@@ -591,23 +591,25 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 
 ## 1-18. cae00 — 11-30 반영분(MCP 현대화 — stateless · 공통 계약 · SDK 2.x · 포털 자동 파이프라인 · KR-10)
 새 Drive 판 `dist-20261130-124051Z`(코드 `40b6ccc` · 바이너리 그대로 `139036f2` · **mcp.sif 새 판** — mcp 2.3.0, 파일 sha256
-`b515cc0540a945b9c4f45d5c4c4248433e613f644fdcdf608187c1986747fc43`). 그 뒤 main `5d2802d` 는 스크립트 하나(start.sh 기동 확인 — 아래)라 Drive 판은 그대로다.
+`b515cc0540a945b9c4f45d5c4c4248433e613f644fdcdf608187c1986747fc43`). 그 뒤 main `5d2802d` 는 스크립트 하나(start.sh 기동 확인 — 아래)라 Drive
+판은 그대로다.
 되돌릴 판 `dist-20261125-161932Z`.
-- 받기 — update-all(Drive 판 · main) → 마이그레이션 0027 · 0028(`migrate.sh` — null 허용 칸 둘과 새 표 하나, 있던 행 그대로) → DynaForge API · MCP
-  재기동. MCP 는 새 mcp.sif 로 떠야 한다(인스턴스 stop → 목록에서 빠진 것 확인 → `start.sh`).
+- 받기 — update-all(Drive 판 · main) → 마이그레이션 0027 · 0028(`migrate.sh` — null 허용 칸 둘과 새 표 하나, 있던 행 그대로) → DynaForge API ·
+  MCP 재기동. MCP 는 새 mcp.sif 로 떠야 한다(인스턴스 stop → 목록에서 빠진 것 확인 → `start.sh`).
 - 바뀐 것
-  - MCP 가 세션을 쥐지 않는다(stateless) — `Mcp-Session-Id` 를 내지 않고, initialize 없이 온 호출 · 재기동 전의 세션 번호를 단 호출도 받는다(예전
-    400 · 404). 게이트웨이가 MCP 재기동 뒤 다시 붙을 일이 없다.
+  - MCP 가 세션을 쥐지 않는다(stateless) — `Mcp-Session-Id` 를 내지 않고, initialize 없이 온 호출 · 재기동 전의 세션 번호를 단 호출도
+    받는다(예전 400 · 404). 게이트웨이가 MCP 재기동 뒤 다시 붙을 일이 없다.
   - SDK 2.3 — 같은 `/mcp` 가 2026-07-28 새 세대와 옛 세대(initialize)를 모두 받는다. 도구 오류 글이 새 세대 클라이언트에도 그대로 간다.
-  - 공통 계약 — 도구마다 읽기 · 쓰기 표지 · 인자 설명 · 닫힌 어휘 enum · 숫자 경계 · 결과 꼴(outputSchema). 도구 · 인자 이름 · 기본값 · 백엔드로 가는
-    요청은 그대로다 — 백엔드가 원래 거절하던 값은 스키마가 먼저 거절한다(거절 글만 SDK 꼴). 결과는 글과 structuredContent 두 벌로 간다.
-  - 도구 120 → 127 — 포털 자동 파이프라인 auto_* 일곱(아래 설정 전에는 꺼진 채). 세션에 허브 과제 · 개발 단계 칸(update_session · 콘솔 세션 화면).
+  - 공통 계약 — 도구마다 읽기 · 쓰기 표지 · 인자 설명 · 닫힌 어휘 enum · 숫자 경계 · 결과 꼴(outputSchema). 도구 · 인자 이름 · 기본값 · 백엔드로
+    가는 요청은 그대로다 — 백엔드가 원래 거절하던 값은 스키마가 먼저 거절한다(거절 글만 SDK 꼴). 결과는 글과 structuredContent 두 벌로 간다.
+  - 도구 120 → 127 — 포털 자동 파이프라인 auto_* 일곱(아래 설정 전에는 꺼진 채). 세션에 허브 과제 · 개발 단계 칸(update_session · 콘솔 세션
+    화면).
   - KR-10 — stcx 잡의 끝을 KooSlurm job_status 의 state 로 가른다(끝난 실패 잡을 성공으로 읽던 잠정 규칙은 그 칸이 없을 때만). 운영 stcx 에
     KooSlurm 새 판(`058c601c`)이 들어가기 전에는 예전 규칙 그대로 돈다.
   - MCP 요청 본문 상한 1 GiB — 2.x 기본(4 MiB)이면 큰 덱의 upload_kfile 이 막혔다.
   - start.sh 기동 확인이 HTTP 코드를 본다(`5d2802d`) — stateless MCP 의 GET 은 열린 SSE 라, 예전 확인은 산 MCP 를 「인스턴스는 떴는데 응답하지
-    않는다: mcp」 로 읽고 exit 1 이었다. **`5d2802d` 앞 코드의 start.sh 를 새 mcp.sif 와 돌리면 MCP 가 살아 있어도 그 줄이 뜬다** — update-all 이
-    main 을 받으면 생기지 않는다.
+    않는다: mcp」 로 읽고 exit 1 이었다. **`5d2802d` 앞 코드의 start.sh 를 새 mcp.sif 와 돌리면 MCP 가 살아 있어도 그 줄이 뜬다** — update-all
+    이 main 을 받으면 생기지 않는다.
 - 설정(선택 · 비우면 자동 파이프라인은 꺼진 채) — `KOORM_AUTO_SERVICE_EMAILS`(게이트웨이 서비스 계정 이메일 — 그 계정으로 부르면 auto_changes 가
   모든 세션) · `KOORM_AUTO_SUBMIT_EMAIL`(제출 계정 — 비면 auto_check 가 permission 으로 막는다) · `KOORM_AUTO_DROP_INFRA_READY`(클러스터 공유
   폴더가 준비된 뒤 1). 값은 포털 자동 파이프라인과 맞춰 정한다. 넣으면 API 재기동.
