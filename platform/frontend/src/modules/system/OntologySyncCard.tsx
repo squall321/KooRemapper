@@ -156,11 +156,12 @@ export function OntologySyncCard() {
               </div>
             )}
 
-            {/* 합쳐진 과제 — 저절로 옮기지 않는다(사용자 결정 10-30). 누르면 우리 개정 · 별칭을 합쳐진 곳으로 */}
+            {/* 합쳐진 과제 — 저절로 옮기지 않는다(사용자 결정 10-30). 누르면 우리 개정 · 별칭을 합쳐진 곳으로.
+                다른 타입으로 옮겨진 과제(키트 11-28)도 알리기만 한다(사용자 결정 11-30) — 사람이 그쪽 과제로 판을 다시 확정한다 */}
             {!!merged.data?.length && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1 text-xs text-warning">
-                  <GitMerge size={12} /> 허브에서 합쳐진 과제 {merged.data.length}건 — 우리 개정이 아직 진 쪽에 있다
+                  <GitMerge size={12} /> 허브에서 합쳐지거나 다른 타입으로 옮겨진 과제 {merged.data.length}건 — 우리 개정이 아직 옛 과제에 있다
                 </div>
                 {merged.data.map((m) => (
                   <div key={m.key} className="flex items-center gap-2 flex-wrap text-xs">
@@ -169,7 +170,9 @@ export function OntologySyncCard() {
                     <b className="mono">{m.into}</b>
                     {m.into_label && <span className="text-muted">({m.into_label})</span>}
                     <span className="text-muted">· 개정 {m.revisions.length} · 리포트 {m.reports} · 별칭 {m.aliases}</span>
-                    {m.into_active ? (
+                    {m.moved_to ? (
+                      <span className="text-muted">다른 타입 <b className="mono">{m.moved_to}</b> 로 옮겨짐 — 그쪽의 맞는 과제로 판을 다시 확정한다</span>
+                    ) : m.into_active ? (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => {
                         if (window.confirm(`${m.key} 의 개정 ${m.revisions.length}개 · 별칭 ${m.aliases}개를 ${m.into} 로 옮깁니다.`)) move.mutate(m.key)
                       }}>{m.into} 로 옮기기</Button>

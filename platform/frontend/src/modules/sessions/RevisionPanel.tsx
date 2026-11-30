@@ -276,6 +276,7 @@ function TaskStateNotice({ st, reportId }: { st: TaskState; reportId: string }) 
     hidden: `과제 ${st.key} 는 이 자격으로 더 이상 안 보인다(소유 부서가 옮겨 갔을 수 있다) — 이어 둔 것은 그대로다`,
     deprecated: `과제 ${st.key} 는 허브가 그만 쓰라고 한 과제다 — 새 리포트에는 고르지 않는다`,
     renamed: `과제 ${st.key} 는 허브에서 ${st.now ?? ''} 로 바뀌었다 — 다음 받기가 개정을 옮긴다`,
+    moved: `과제 ${st.key} 는 허브에서 다른 타입(${st.moved_to ?? ''})으로 옮겨졌다 — 이어 둔 개정은 그대로다. 그쪽의 맞는 과제로 판을 다시 확정한다`,
   }
   const text = said[st.state]
   if (!text) return null

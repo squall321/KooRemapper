@@ -623,7 +623,7 @@ async def ontology_objects(
 
 def _obj_out(r: OntoObject, *, full: bool = False) -> dict:
     out = {"type": r.type_slug, "key": r.key, "label": r.label, "status": r.status,
-           "active": not r.deleted, "hidden": r.hidden, "merged_into": r.merged_into,
+           "active": not r.deleted, "hidden": r.hidden, "merged_into": r.merged_into, "moved_to": r.moved_to,
            "source": r.source, "updated_at": r.updated_at, "synced_at": r.synced_at}
     if full:
         out.update(properties=r.properties or {}, previous_keys=r.previous_keys or [])

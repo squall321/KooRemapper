@@ -1333,6 +1333,8 @@ async def task_exists(db, key: str) -> bool:
 # 별칭 표 · 개정의 모델 칸 — 은 여기서 **사본 표만 읽고** 맞춘다. SP API 를 부르지 않는다.
 #   식별자 바뀜 — 같은 것이다. 저절로 옮긴다(키트 §6: 같은 레코드의 key 만 바꾼다. 새 레코드를 만들지 않는다).
 #   합침(`merged_into`) — 저절로 옮기지 않는다. 알리고 관리자가 누른다(사용자 결정 10-30 「알리고 사람이 옮긴다」).
+#   다른 타입으로 옮김(`moved_to` — 키트 11-28 · 규칙 17) — 합침과 같게 저절로 옮기지 않고 알린다(사용자 결정 11-30). 우리 개정은 과제
+#   (plm_task)에만 매달리므로 한 번 눌러 옮기는 길은 없다 — 사람이 그쪽의 맞는 과제로 판을 다시 확정하거나 별칭을 고친다.
 
 MOVE_RENAME = "hub_rename"
 MOVE_MERGE = "hub_merge"
@@ -1390,6 +1392,7 @@ async def task_state(db, key: str) -> dict:
     """과제 하나의 지금 처지 — 화면이 띄울 알림 재료.
 
     state — `active` · `deprecated`(그만 씀 — 새로 고르는 목록에서만 숨긴다) · `merged`(합쳐짐 — 관리자가 옮긴다) ·
+    `moved`(허브가 다른 타입으로 옮김 — moved_to 의 같은 key, 사람이 그쪽으로 다시 확정한다) ·
     `gone`(허브에서 사라짐 — 「사용 안 함」) · `hidden`(이 자격으로 안 보임) · `renamed`(옛 식별자 — 다음 반영이 옮긴다) ·
     `unknown`(허브에 없는 자유 문자열). 사용자 결정 10-30(지시서 기본안).
     """
@@ -1403,6 +1406,13 @@ async def task_state(db, key: str) -> dict:
     base = {"key": key, "label": row.label}
     if row.deleted and row.hidden:
         return {**base, "state": "hidden"}
+    if row.deleted and row.moved_to and not row.merged_into:
+        there = (await db.execute(select(OntoObject).where(
+            OntoObject.type_slug == row.moved_to, OntoObject.key == row.key,
+            OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
+        return {**base, "state": "moved", "moved_to": row.moved_to, "into": row.key,
+                "into_label": there.label if there is not None else None,
+                "into_active": bool(there is not None and not there.deleted)}
     if row.deleted and row.merged_into:
         into, end = await _merge_end(db, row.merged_into)
         return {**base, "state": "merged", "merged_into": row.merged_into, "into": into,
@@ -1638,10 +1648,11 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
 
 
 async def merged_tasks(db) -> list[dict]:
-    """허브에서 합쳐졌는데(`merged_into`) 우리 것(개정 · 별칭)이 아직 진 쪽에 매달린 과제 — 관리자가 옮길 목록."""
+    """허브에서 합쳐졌거나(`merged_into`) 다른 타입으로 옮겨졌는데(`moved_to`) 우리 것(개정 · 별칭)이 아직 옛 과제에 매달린 것 — 관리자에게
+    알리는 목록. 합침은 「B 로 옮기기」 를 누를 수 있고(`movable`), 옮김은 사람이 그쪽 과제로 다시 확정한다(사용자 결정 11-30)."""
     gone = (await db.execute(select(OntoObject).where(
         OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(True),
-        OntoObject.hidden.is_(False), OntoObject.merged_into.isnot(None)))).scalars().all()
+        OntoObject.hidden.is_(False), or_(OntoObject.merged_into.isnot(None), OntoObject.moved_to.isnot(None))))).scalars().all()
     if not gone:
         return []
     keys = {g.key for g in gone}
@@ -1666,8 +1677,15 @@ async def merged_tasks(db) -> list[dict]:
             reports = len((await db.execute(select(OntoRelation.id).where(
                 OntoRelation.relation == REL_MEASURED, OntoRelation.dst_type == TYPE_REVISION,
                 OntoRelation.dst_key.in_(mine), OntoRelation.deleted.is_(False)))).all())
-        into, end = await _merge_end(db, g.merged_into)
-        out.append({"key": g.key, "label": g.label, "merged_into": g.merged_into, "into": into,
+        if g.merged_into:
+            into, end = await _merge_end(db, g.merged_into)
+        else:
+            into = g.key
+            end = (await db.execute(select(OntoObject).where(
+                OntoObject.type_slug == g.moved_to, OntoObject.key == g.key,
+                OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
+        out.append({"key": g.key, "label": g.label, "merged_into": g.merged_into,
+                    "moved_to": None if g.merged_into else g.moved_to, "movable": bool(g.merged_into), "into": into,
                     "into_label": end.label if end is not None else None,
                     "into_active": bool(end is not None and not end.deleted),
                     "revisions": mine, "reports": reports, "aliases": aliases.get(g.key, 0)})
@@ -1682,6 +1700,10 @@ async def move_merged_task(db, key: str, *, by: str = "", note: str = "") -> dic
     `busy` 로 돌려준다(까닭은 `detail` 에 일어난 그대로 — 재검토 11-14 F-08, 예전엔 끝없이 기다리거나 일어나지 않은 까닭을 댔다).
     """
     row = await _hub_task(db, (key or "").strip())
+    if row is not None and row.deleted and row.moved_to and not row.merged_into and not row.hidden:
+        return {"ok": False, "error": "moved_type", "moved_to": row.moved_to,
+                "detail": f"허브가 {key!r} 를 다른 타입({row.moved_to})으로 옮겼다 — 우리 개정은 과제(plm_task)에만 매달려 한 번에 옮기지 "
+                          "않는다. 그쪽의 맞는 과제로 판을 다시 확정하거나(set_report_revision) 별칭을 고친다(confirm_task_alias)"}
     if row is None or not row.deleted or not row.merged_into or row.hidden:
         return {"ok": False, "error": "not_merged", "detail": f"{key!r} 는 허브에서 합쳐진 과제가 아니다"}
     into, end = await _merge_end(db, row.merged_into)

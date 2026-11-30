@@ -979,3 +979,32 @@ async def test_a_move_whose_revisions_changed_meanwhile_says_so_and_moves_on_the
             assert again.status_code == 200 and again.json()["data"]["revisions"] == 2, again.text[:300]
     finally:
         await _wipe(db, t, *users, session_id=sid)
+
+
+async def test_a_task_moved_to_another_type_is_announced_and_not_moved(db):
+    """키트 11-28 · 규칙 17 — 허브가 과제 타입을 다른 타입으로 합쳐 옮기면(층 1 이 옛 행을 비활성 · moved_to 로 둔다) 우리 개정 · 별칭은
+    그대로 두고 관리자 목록에 알린다(사용자 결정 11-30 「합침과 같게 — 알리고 사람이 옮긴다」). 한 번 눌러 옮기는 길은 없다."""
+    t = _tag()
+    a, there = f"L2M-{t}", f"plm_moved_{t[-8:]}"
+    try:
+        await _task(db, a)
+        rep = _report(project=a, code="dv1")
+        await _rev(db, rep, a, "dv1")
+        assert (await onto.confirm_alias(db, alias=f"free-{t}", key=a))["ok"]
+        await _hub(db, there, {"key": a, "label": f"옮긴 {a}", "updated_at": "T2"})
+        await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a)
+                         .values(deleted=True, moved_to=there))            # 층 1 이 옮겨 놓은 모양(_settle_moved)
+
+        got = await onto.reflect_after_sync(db)
+        assert got["merged_waiting"] >= 1, got
+        assert [x["code"] for x in await onto.history(db, a)] == ["dv1"], "옮김을 저절로 따라갔다(사용자 결정 위반)"
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["moved_to"], waiting[0]["movable"], waiting[0]["into"], waiting[0]["into_active"]) \
+            == (there, False, a, True), waiting
+        assert (waiting[0]["revisions"], waiting[0]["aliases"]) == ([f"{a}@dv1"], 1)
+        st = await onto.task_state(db, a)
+        assert (st["state"], st["moved_to"], st["into_label"]) == ("moved", there, f"옮긴 {a}"), st
+        refused = await onto.move_merged_task(db, a, by="admin@x")
+        assert not refused["ok"] and refused["error"] == "moved_type" and there in refused["detail"], refused
+    finally:
+        await db.rollback()

@@ -4408,7 +4408,8 @@ ReportRevisionOut = _shape("ReportRevisionOut", {
     "resolved_how": "어떻게 풀렸나 — exact · task_code · previous_key · alias · hub_alias",
     "linked": "이어진 판 {key, task, code, source(manual · rule · eng_meta · null)} — 없으면 null",
     "unlinked": "사람이 끊은 기록 {by, at, was} — 없으면 null",
-    "task_state": "그 과제의 허브 처지 {key, state(active · deprecated · merged · gone · hidden · renamed · unknown), into …} — 과제가 "
+    "task_state": "그 과제의 허브 처지 {key, state(active · deprecated · merged · moved · gone · hidden · renamed · unknown), into · "
+                  "moved_to …} — 과제가 "
                   "없으면 null",
     "mismatch": "수동 메타와 이어진 판의 어긋남 {kind(differs · renamed · merged · eng_meta_missing), linked, eng_meta, said} — 없으면 null",
     "candidates": "개정 코드 후보 — code · source · evidence · valid(false 면 why) · phase · round · rev_seq",
@@ -4437,7 +4438,7 @@ OntologySyncStateOut = _shape("OntologySyncStateOut", {
                 "problems · error — 없으면 null",
     "catalog": "마지막 허브 카탈로그 {revision, received_at, system, types(타입 수)} — 없으면 null",
     "full_every_days": "처음부터 다시 받는 주기(일)",
-    "merged_waiting": "관리자가 옮기기를 기다리는 합쳐진 과제 수",
+    "merged_waiting": "관리자에게 알린 과제 수 — 허브에서 합쳐졌거나 다른 타입으로 옮겨졌는데 우리 개정 · 별칭이 아직 옛 과제에 있다",
 })
 OntologyTypesOut = _shape("OntologyTypesOut", {
     "types": "타입 — slug · label · description · source(hub · dynaforge · null) · catalog_revision · properties(칸) · relations · "
@@ -4448,10 +4449,11 @@ OntologyFindOut = _shape("OntologyFindOut", {
     "type": "물은 타입 slug",
     "total": "거른 전체 수(페이지와 무관)",
     "offset": "이 페이지의 시작 위치",
-    "items": "객체(key 순) — type · key · label · status · active(false 면 사라짐) · hidden · merged_into · source · updated_at · synced_at",
+    "items": "객체(key 순) — type · key · label · status · active(false 면 사라짐) · hidden · merged_into · moved_to · source · updated_at · "
+             "synced_at",
 })
 OntologyObjectOut = _shape("OntologyObjectOut", {
-    "object": "객체 — type · key · label · status · active · hidden · merged_into · source · properties(칸) · previous_keys. 옛 식별자로 "
+    "object": "객체 — type · key · label · status · active · hidden · merged_into · moved_to · source · properties(칸) · previous_keys. 옛 식별자로 "
               "물었으면 null",
     "renamed_to": "옛 식별자로 물었을 때만 — 지금 key",
     "merged_into_now": "합쳐진 객체면 바뀜 · 합침을 끝까지 푼 지금 key — 아니면 null",
@@ -4623,7 +4625,8 @@ async def report_revision(
       보여 주고 고르게 한다. kind `renamed` · `merged` 는 잘못이 아니다(허브가 과제명을 바꿨거나 합쳤고 판이 옮겨졌다). 수동 메타의
       이름이 과제코드 · 별칭이어도 같은 판으로 풀리면 어긋남이 아니다.
     - `task_state.state` — active · deprecated(그만 씀) · merged(`into` 로 합쳐짐 — 옮기기는 시스템 관리자가 화면에서 누른다, 저절로
-      옮기지 않는다) · gone(허브에서 사라짐) · hidden · renamed · unknown.
+      옮기지 않는다) · moved(허브가 다른 타입 `moved_to` 로 옮김 — 그쪽 과제로 판을 다시 확정한다) · gone(허브에서 사라짐) · hidden ·
+      renamed · unknown.
     - `candidates` — 개정 코드 후보와 근거(`valid:false` 도 버리지 않고 보인다). `ambiguous:true` 면 글자 그대로 맞는 과제가 둘 이상이라
       잇지 않았다(`task_candidates`). 그만 쓴 과제는 살아 있는 과제가 하나도 안 맞을 때만 센다.
     - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어 그 별칭으로는 잇지 않았다(remove_task_alias 로 떼고 다시 붙인다).
@@ -4674,7 +4677,7 @@ async def ontology_sync_state(ctx: Context) -> OntologySyncStateOut:
       없어서(`not_published`) 더 받지 않는다. 그 줄의 상태 · 건수는 마지막으로 받았을 때 그대로다.
     - 맨 위 `problems` 는 지금 상태에서 본 문제다 — 비어 있지 않으면 `last_run.result` 가 `ok` 여도 다 받고 있는 것이 아니다. 받을
       타입을 넓히는 것은 박스 설정 KOORM_SP_CORE_TYPES 다.
-    - `object_states` 는 타입별 활성 · 그만 씀 · 사용 안 함 건수, `merged_waiting` 은 관리자가 옮길 합쳐진 과제 수다.
+    - `object_states` 는 타입별 활성 · 그만 씀 · 사용 안 함 건수, `merged_waiting` 은 관리자에게 알린 과제(합쳐짐 · 다른 타입으로 옮겨짐) 수다.
     ★시스템 관리자에게만 오는 것 — 오류 원문(`last_run.problems` · `last_run.error` · 타입 줄의 `last_error`), 받기 뒤 과제 잇기
     결과 `last_run.counts.task_links`(리포트 전부를 센 것 — `skipped: off` 면 그때 과제·개정 기능이 꺼져 잇지 않았다), 층 2 반영의
     예외 · 못 옮긴 앞 판 줄 · 옮긴 리포트 수. 일반 사용자에게는 빈 목록 · null 이고 `last_run.counts.reflected` 에는 반영 수(renamed ·
@@ -4711,8 +4714,9 @@ async def ontology_find(
 
     type_slug 는 ontology_types 의 slug 다. 과제는 list_tasks 가 낫다(과제코드 · 별칭 · 순위). 객체 하나의 칸 · 선은 ontology_object.
     돌려주는 것 — `type` · `total`(거른 전체 수) · `offset` · `items[]`(type · key · label · status · active · hidden · merged_into ·
-    source · updated_at · synced_at). key 순이다.
-    ★사라진 것도 지우지 않았다 — `active:false` 로 함께 온다(합쳐졌으면 `merged_into`). `state` 로 거른다.
+    moved_to · source · updated_at · synced_at). key 순이다.
+    ★사라진 것도 지우지 않았다 — `active:false` 로 함께 온다(합쳐졌으면 `merged_into`, 허브가 다른 타입으로 옮겼으면 `moved_to`). `state` 로
+    거른다.
     ★`offset + items 수` 가 `total` 보다 작으면 더 있다 — 다음 페이지를 부른다. 리포트에서 나온 행(cae_*)은 여기 오지 않는다."""
     params: dict = {"type": type_slug, "state": state, "limit": limit, "offset": offset}
     if q:
@@ -4730,7 +4734,7 @@ async def ontology_object(
     """받은 객체 하나를 칸 · 상태 · 옛 식별자 · 지금 이어진 선과 함께 준다.
 
     key 는 ontology_find 의 items[].key(과제면 list_tasks 의 key)다. 목록 · 검색은 ontology_find, 과제의 판 줄은 task_revisions.
-    돌려주는 것 — `object`(type · key · label · status · active · hidden · merged_into · source · properties(칸) · previous_keys) ·
+    돌려주는 것 — `object`(type · key · label · status · active · hidden · merged_into · moved_to · source · properties(칸) · previous_keys) ·
     `merged_into_now`(바뀜 · 합침을 끝까지 푼 지금 key — 합쳐진 객체만) · `previous`(옛 식별자) · `out` · `in`(나가는 · 들어오는 선 —
     relation · type · key · label · source · evidence_note(근거 메모) · updated_at, 지금 이어진 것만) · `scope`.
     ★허브가 바꾼 옛 식별자로 물으면 `object:null` 과 `renamed_to`(지금 key)가 온다 — 「없다」 가 아니다. 받은 적이 없는 key 는

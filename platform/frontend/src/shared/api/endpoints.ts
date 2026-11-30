@@ -195,8 +195,10 @@ export interface TaskCandidate { key: string; label: string; why: string }
 export interface TaskState {
   key: string
   label?: string
-  state: 'active' | 'deprecated' | 'merged' | 'gone' | 'hidden' | 'renamed' | 'unknown'
+  state: 'active' | 'deprecated' | 'merged' | 'moved' | 'gone' | 'hidden' | 'renamed' | 'unknown'
   merged_into?: string
+  /** 허브가 이 과제를 다른 타입으로 옮겼으면 간 곳(같은 key) — 키트 11-28 */
+  moved_to?: string
   /** 합쳐진 곳을 끝까지 따라간 것(B 가 다시 바뀌었거나 합쳐졌으면 그 끝) */
   into?: string
   into_label?: string | null
@@ -313,7 +315,9 @@ export async function runOntologySync(opts: { full?: boolean; allowShrink?: bool
   return unwrap(data)
 }
 export interface MergedTask {
-  key: string; label: string; merged_into: string; into: string; into_label: string | null; into_active: boolean
+  key: string; label: string; merged_into: string | null; into: string; into_label: string | null; into_active: boolean
+  /** 다른 타입으로 옮겨졌으면 간 곳 — 한 번 눌러 옮기지 않는다(movable false) */
+  moved_to?: string | null; movable?: boolean
   revisions: string[]; reports: number; aliases: number
 }
 export async function mergedTasks(): Promise<MergedTask[]> {
@@ -340,7 +344,7 @@ export async function ontologyTypes(): Promise<{ types: OntoTypeOut[]; relation_
 export type OntoState = 'all' | 'active' | 'deprecated' | 'inactive'
 export interface OntoObjectRow {
   type: string; key: string; label: string; status: string; active: boolean; hidden: boolean
-  merged_into: string | null; source: string; updated_at: string | null; synced_at: string
+  merged_into: string | null; moved_to?: string | null; source: string; updated_at: string | null; synced_at: string
 }
 export async function ontologyObjects(p: { type: string; q?: string; state?: OntoState; limit?: number; offset?: number }):
   Promise<{ type: string; total: number; offset: number; items: OntoObjectRow[] }> {
