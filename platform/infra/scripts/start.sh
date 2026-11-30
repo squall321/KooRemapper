@@ -240,9 +240,13 @@ fi
 # 성공으로 돌아오므로, 예전엔 api·mcp 가 통째로 죽은 상태에서도 "✓ stack started" 가
 # 찍혔다. 그 거짓 초록은 한참 뒤 다른 얼굴로 나타난다 — 게이트웨이의 kr_ PAT 발급 실패,
 # heax 앱 502, MCP 도구 0개. 전부 여기서 안 뜬 것이 원인인데 원인처럼 보이지 않는다.
-wait_http() {  # $1: URL, $2: 이름 → 응답이 오면 0. 상태코드는 안 따진다(MCP 루트는 400/404 가 정상).
+wait_http() {  # $1: URL, $2: 이름 → HTTP 응답이 오면(상태코드 아무거나) 0. MCP 루트는 400/404/406 이 정상이다.
+  # 코드를 본다(감독자와 같은 규칙) — stateless MCP(SDK 2.x)의 GET 은 200 을 보낸 뒤 비어 있는 SSE 를 열어 두어 curl 이 시간 초과(28)로
+  # 끝난다. curl 의 종료 코드만 보면 산 MCP 를 「응답하지 않는다」 로 읽고 exit 1 이었다(11-30 dev 실측).
+  local _code
   for _i in $(seq 1 40); do
-    curl -s -o /dev/null -m 3 "$1" && return 0
+    _code="$(curl -s -o /dev/null -w '%{http_code}' -m 3 "$1" 2>/dev/null || true)"
+    [ -n "$_code" ] && [ "$_code" != "000" ] && return 0
     sleep 1
   done
   return 1

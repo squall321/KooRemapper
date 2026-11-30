@@ -111,3 +111,31 @@ def test_MCP_인스턴스가_없으면_같은_회차에_띄우고_끝까지_간�
     assert calls == ["start", "koorm_mcp"], (calls, r.stdout, r.stderr)
     assert "mcp down → start" in r.stdout and "mcp restart 성공" in r.stdout, r.stdout
     assert r.returncode == 0 and "✓ supervise check done" in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+# ── start.sh 의 기동 확인(wait_http) — 감독자와 같은 규칙: HTTP 코드가 오면 산 것 ────────────────────────────
+
+def _wait_http(tmp_path, curl_body: str) -> str:
+    import re
+    src = (SCRIPTS / "start.sh").read_text(encoding="utf-8")
+    fn = re.search(r"^wait_http\(\) \{.*?^\}\n", src, re.S | re.M).group(0)
+    fake = tmp_path / "fakebin"
+    fake.mkdir(exist_ok=True)
+    _stub(fake / "curl", curl_body)
+    _stub(fake / "sleep", "exit 0\n")             # 실패 갈래의 40 번 기다림을 건너뛴다
+    script = tmp_path / "w.sh"
+    script.write_text(fn + 'wait_http "http://127.0.0.1:8701/mcp" mcp && echo ALIVE || echo DOWN\n', encoding="utf-8")
+    got = subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=60,
+                         env={"PATH": f"{fake}:/usr/bin:/bin"})
+    return got.stdout.strip()
+
+
+def test_start_reads_a_held_open_mcp_get_as_alive(tmp_path):
+    """stateless MCP(SDK 2.x)의 GET /mcp 는 200 을 보낸 뒤 SSE 를 열어 두어 curl 이 시간 초과(28)로 끝난다 — 산 것이다."""
+    assert _wait_http(tmp_path, 'printf "200"; exit 28\n') == "ALIVE"
+    assert _wait_http(tmp_path, 'printf "406"; exit 0\n') == "ALIVE"
+
+
+def test_start_still_reports_a_dead_mcp(tmp_path):
+    """연결이 안 되면(000) 끝까지 기다린 뒤 죽은 것으로 — 거짓 초록을 다시 만들지 않는다."""
+    assert _wait_http(tmp_path, 'printf "000"; exit 7\n') == "DOWN"
