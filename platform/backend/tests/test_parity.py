@@ -44,7 +44,11 @@ def test_advertised_mcp_tool_count_is_derived_from_server():
     """
     from app.modules.system.routes import _mcp_tool_count
 
-    actual = _MCP_SERVER.read_text(encoding="utf-8").count("@mcp.tool(")
+    import ast
+    tree = ast.parse(_MCP_SERVER.read_text(encoding="utf-8"))
+    # 진짜 도구 수 — mcp.tool(…) 데코레이터가 달린 함수. 글자 세기와 견주면 주석 속 같은 글자가 걸러지는지도 본다
+    actual = sum(1 for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                 and any(isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "tool" for d in n.decorator_list))
     assert actual >= 20, f"unexpectedly few MCP tools: {actual}"
     assert _mcp_tool_count() == actual
 

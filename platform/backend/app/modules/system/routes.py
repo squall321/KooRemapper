@@ -35,9 +35,11 @@ def _mcp_tool_count() -> int | None:
     개수 없이 'MCP 도구' 로만 표시한다(하드코딩 리터럴을 두지 않기 위함).
     """
     try:
-        return _MCP_SERVER_SRC.read_text(encoding="utf-8").count("@mcp.tool(")
+        src = _MCP_SERVER_SRC.read_text(encoding="utf-8")
     except OSError:
         return None
+    # 줄 머리의 데코레이터만 센다 — 주석 · 설명 글 속의 같은 글자는 도구가 아니다(11-30 주석 한 줄이 127 을 128 로 셌다)
+    return sum(1 for line in src.splitlines() if line.startswith("@mcp.tool("))
 
 
 def _gmsh_available() -> bool:
