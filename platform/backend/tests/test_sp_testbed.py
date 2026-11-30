@@ -1,5 +1,5 @@
-# SP 키트 2026-11-06 시험장(가짜 SP 8단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
-"""SP `backend/app/modules/coreapi/kit/01-AI-GUIDE.md`@ab41cff §8 — 「시험장 8단계를 도는 자동 시험을 이 저장소의
+# SP 키트 2026-11-28 시험장(가짜 SP 9단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
+"""SP `backend/app/modules/coreapi/kit/01-AI-GUIDE.md`@ab41cff §8 — 「시험장 9단계를 도는 자동 시험을 이 저장소의
 시험에 넣었다」 가 완료 조건이다. 시험장은 실제 SP 에서 일부러 만들 수 없는 상황(식별자 두 번 바뀜 · 합치기 · 안 보이게
 됨 · 오래 안 받음 · 커서 오류 · 정의 판 바뀜 · 공개 거둠 · 범위 줄어듦)을 겪게 하는 유일한 자리다.
 
@@ -79,7 +79,7 @@ async def _interface_ends(db, step: int) -> list[str]:
 
 
 @_aio
-async def test_the_receiver_passes_all_eight_testbed_steps(db, tmp_path):
+async def test_the_receiver_passes_all_nine_testbed_steps(db, tmp_path):
     srv = subprocess.Popen([sys.executable, "-I", "-B", str(KIT / "testbed" / "fake_sp.py"), "--port", "0", "--quiet"],
                            stdout=subprocess.PIPE, text=True, cwd=str(tmp_path))
     client = None
@@ -93,9 +93,15 @@ async def test_the_receiver_passes_all_eight_testbed_steps(db, tmp_path):
         human = OntoRelation(relation="supplied_by", src_type="part", src_key="P-2", dst_type="vendor", dst_key="V-4",
                              source=SOURCE_SELF, properties={"note": "사람이 이음"}, deleted=False)
         db.add(human)
+        # 규칙 17 · 사용자 결정 11-30 「합침과 같게 — 알리고 사람이 옮긴다」 — 9단계에서 plant 가 site 로 옮겨져도 사람이 이은 연결은
+        #   그대로 plant 를 가리킨다(받기는 허브 선만 옮긴다).
+        # 허브에 없는 선이어야 한다 — 허브도 같은 다섯 칸(made_at P-2→PL-1)을 보내면 그 행은 허브 선이 된다(받기가 덮는다)
+        made = OntoRelation(relation="inspected_by", src_type="part", src_key="P-2", dst_type="plant", dst_key="PL-1",
+                            source=SOURCE_SELF, properties={"note": "사람이 이음"}, deleted=False)
+        db.add(made)
         await db.flush()
-        human_id = human.id
-        for _ in range(8):
+        human_id, made_id = human.id, made.id
+        for _ in range(9):
             info = _post(base + "/_step")
             got = await sp_core.sync_all(db, client, full=info.get("run") == "처음부터")
             types.update(got.get("opened") or [])
@@ -115,6 +121,20 @@ async def test_the_receiver_passes_all_eight_testbed_steps(db, tmp_path):
                                 f"({None if mine is None else (mine.deleted, mine.source, mine.properties)})")
             if info["step"] in (6, 8):         # 8단계는 정리를 멈췄으니 6단계 뒤와 같아야 한다
                 failures += await _interface_ends(db, info["step"])
+        mine = (await db.execute(select(OntoRelation).where(OntoRelation.id == made_id)
+                                 .execution_options(populate_existing=True))).scalar_one_or_none()
+        if mine is None or mine.deleted or (mine.dst_type, mine.dst_key) != ("plant", "PL-1"):
+            failures.append(f"9단계 — 사람이 이은 연결 P-2 검사처→plant PL-1 을 받기가 옮기거나 끊었다"
+                            f"({None if mine is None else (mine.deleted, mine.dst_type, mine.dst_key)})")
+        rows = {(o.type_slug, o.key): o for o in (await db.execute(select(OntoObject).where(
+            OntoObject.type_slug.in_(["plant", "site"]), OntoObject.key.in_(["PL-1", "K-1"]))
+            .execution_options(populate_existing=True))).scalars()}
+        for key in ("PL-1", "K-1"):
+            old, new = rows.get(("plant", key)), rows.get(("site", key))
+            if old is None or not old.deleted or old.moved_to != "site" or new is None or new.deleted:
+                failures.append(f"9단계 — plant {key} 가 비활성 · moved_to site 이고 site 에 같은 key 가 살아 있어야 한다"
+                                f"(plant {None if old is None else (old.deleted, old.moved_to)} · "
+                                f"site {None if new is None else new.deleted})")
         shown = [(e["type"], e["key"], e["source"]) for e in (await _browse(db, "part", "P-2"))["out"]
                  if e["relation"] == "supplied_by"]
         if ("vendor", "V-4", SOURCE_SELF) not in shown:

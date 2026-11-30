@@ -41,7 +41,7 @@ from app.models import (
     OntoType,
 )
 
-KIT_VERSION = "2026-11-06"
+KIT_VERSION = "2026-11-28"
 DEFAULT_TIMEOUT = 60.0
 # 규칙 11 — 연결 오류 · 429 · 5xx 는 2초 · 4초 뒤 다시(모두 세 번 시도). 시험은 (0, 0) 을 준다.
 RETRY_WAITS = (2.0, 4.0)
@@ -185,7 +185,8 @@ class SpCoreClient:
 
 def _new_counts() -> dict[str, int]:
     return {"rows": 0, "deleted": 0, "pages": 0, "reset": 0, "restarted": 0, "full": 0,
-            "renamed": 0, "revived": 0, "cut": 0, "gone": 0, "held_back": 0, "skipped_gone": 0}
+            "renamed": 0, "revived": 0, "cut": 0, "gone": 0, "held_back": 0, "skipped_gone": 0,
+            "moved": 0, "moved_waiting": 0}
 
 
 async def _pages(client: SpCoreClient, path: str, since: str, counts: dict[str, int],
@@ -367,7 +368,7 @@ async def save_rows(db, type_slug: str, rows: list[dict]) -> dict:
                 # 규칙 6 — **모르는 칸도 그대로 담는다**(층 2 가 무시한다). 참조 칸의 값은 상대의 key 다 — 풀지 않는다.
                 "properties": row.get("properties") or {},
                 "deleted": bool(row.get("deleted")), "hidden": False,
-                "merged_into": row.get("merged_into"), "source": SOURCE_HUB,
+                "merged_into": row.get("merged_into"), "moved_to": None, "source": SOURCE_HUB,
                 "updated_at": row.get("updated_at"), "synced_at": now}
 
     if alive:
@@ -376,7 +377,7 @@ async def save_rows(db, type_slug: str, rows: list[dict]) -> dict:
         await db.execute(stmt.on_conflict_do_update(
             constraint="uq_onto_objects_type_key",
             set_={c: stmt.excluded[c] for c in ("label", "status", "properties", "deleted", "hidden",
-                                                  "merged_into", "source", "updated_at", "synced_at")}))
+                                                  "merged_into", "moved_to", "source", "updated_at", "synced_at")}))
     if dead:
         # 규칙 4 — 지운 행은 칸이 빈 채로 온다. **가진 칸은 두고**(이미 쓴 기록이 그 값을 보인다) 비활성 + merged_into.
         #   가진 적 없으면 비활성 행으로 만든다(merged_into 를 남기려고).
@@ -456,10 +457,118 @@ async def save_relations(db, type_slug: str, rows: list[dict]) -> dict:
 # ── 처음부터 받았을 때 — 부재 대조(규칙 7) ─────────────────────────────────
 
 def _too_many(gone: int, held: int) -> bool:
+    """한 번에 너무 많이 안 왔나 — 비율은 GONE_FLOOR 위에서만 보지만, 가진 것이 **전부** 안 왔으면 작은 표여도 멈춘다(키트 11-27 —
+    예전에는 10건 이하인 표가 빈 응답 한 번에 전부 비활성이 됐다)."""
+    if gone <= 0:
+        return False
+    if gone >= held:
+        return True
     return gone > GONE_FLOOR and gone > GONE_LIMIT * held
 
 
-async def _prune_rows(db, type_slug: str, seen: set[str], *, allow_shrink: bool) -> tuple[int, int]:
+# ── 다른 타입으로 옮긴 타입(키트 11-28 · 규칙 17) ─────────────────────────────
+
+def _moved_types(catalog: Mapping[str, Any]) -> dict[str, tuple[str, str]]:
+    """카탈로그에서 다른 타입으로 옮긴 타입 — slug → (moved_to 또는 "", moved_at). 이 칸이 없는 허브(그 판 전)면 빈 사전."""
+    return {str(one["slug"]): (str(one.get("moved_to") or ""), str(one["moved_at"]))
+            for one in catalog.get("types") or [] if one.get("slug") and one.get("moved_at")}
+
+
+def _before(at: Any, moved_at: str) -> bool:
+    """이 행의 시각(허브 updated_at)이 옮긴 때와 같거나 앞인가 — 시각을 못 읽으면 앞으로 본다(키트 before 와 같다)."""
+    if not at:
+        return True
+    try:
+        return (datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+                <= datetime.fromisoformat(moved_at.replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return str(at) <= moved_at
+
+
+async def _waiting_keys(db, type_slug: str, moved_at: str) -> set[str]:
+    """옮긴 타입에서 아직 옮겨 놓지 못한 허브 행(활성이고 옮긴 때 앞) — 정리(부재 대조)에서 뺀다."""
+    if not moved_at:
+        return set()
+    rows = (await db.execute(select(OntoObject.key, OntoObject.updated_at).where(
+        OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(False)))).all()
+    return {str(k) for k, at in rows if _before(at, moved_at)}
+
+
+async def _relocate_relations(db, type_slug: str, moved_to: str, keys: list[str]) -> None:
+    """옮긴 행의 **허브** 선을 간 곳으로 — 나가는 선은 출발 타입을, 들어오는 선은 도착 타입을 moved_to 로. 허브는 이 선들을 다시
+    보내지 않는다(선은 그대로고 끝 객체의 타입만 바뀌었다). 같은 선(다섯 칸)이 이미 있으면 하나로 둔다. 우리 선(사람이 이은 것)은
+    옮기지 않는다 — 사용자 결정 11-30 「합침과 같게 — 알리고 사람이 옮긴다」(층 2 가 알린다)."""
+    if not keys:
+        return
+    now = datetime.now(timezone.utc)
+    for part in _chunks(keys):
+        for side in ("src", "dst"):
+            col_type, col_key = ((OntoRelation.src_type, OntoRelation.src_key) if side == "src"
+                                 else (OntoRelation.dst_type, OntoRelation.dst_key))
+            types = [type_slug] if side == "src" else [type_slug, ""]
+            rows = (await db.execute(select(OntoRelation).where(
+                OntoRelation.source == SOURCE_HUB, col_type.in_(types), col_key.in_(part),
+                OntoRelation.deleted.is_(False)))).scalars().all()
+            for r in rows:
+                want = {"relation": r.relation, "src_type": moved_to if side == "src" else r.src_type,
+                        "src_key": r.src_key, "dst_type": moved_to if side == "dst" else r.dst_type, "dst_key": r.dst_key}
+                there = (await db.execute(select(OntoRelation).where(
+                    *(getattr(OntoRelation, c) == v for c, v in want.items())))).scalar_one_or_none()
+                if there is None:
+                    setattr(r, f"{side}_type", moved_to)
+                    r.synced_at = now
+                else:
+                    if there.source == SOURCE_HUB and there.deleted:
+                        there.deleted, there.synced_at = False, now
+                    r.deleted, r.synced_at = True, now
+            await db.flush()
+
+
+async def _settle_moved(db, type_slug: str, moved_to: str, moved_at: str) -> tuple[int, int]:
+    """허브가 이 타입의 객체를 **다른 타입으로 옮겼다**(카탈로그의 moved_at) — (옮겨 놓은 수, 아직 못 옮긴 수). 규칙 17 · §5.4-7.
+
+    옮긴 때 앞의 활성 행만 본다(그 뒤의 것은 이 타입에 새로 생긴 것이다). moved_to 가 있으면 그 타입에 **같은 key 가 온 것만**
+    비활성(지우지 않음 · `moved_to` 에 간 곳)으로 두고 그 허브 선을 간 곳으로 옮긴다. 아직 안 온 것은 그대로 두고 알린다(간 곳을 안
+    받거나 받기가 실패했다). moved_to 가 비었으면 공개하지 않은 타입으로 옮긴 것 — hidden 처럼 비활성으로 두고 선을 끊는다.
+    몇 번 불러도 같다(이미 옮겨 놓은 행은 비활성이라 다시 안 본다)."""
+    due = sorted(await _waiting_keys(db, type_slug, moved_at))
+    if not due:
+        return 0, 0
+    if moved_to:
+        there: set[str] = set()
+        for part in _chunks(due):
+            there.update(str(k) for k in (await db.execute(select(OntoObject.key).where(
+                OntoObject.type_slug == moved_to, OntoObject.key.in_(part),
+                OntoObject.source == SOURCE_HUB))).scalars())
+        done = [k for k in due if k in there]
+    else:
+        done = due
+    now = datetime.now(timezone.utc)
+    for part in _chunks(done):
+        await db.execute(update(OntoObject).where(
+            OntoObject.type_slug == type_slug, OntoObject.key.in_(part), OntoObject.source == SOURCE_HUB
+        ).values(deleted=True, moved_to=moved_to or None, hidden=not moved_to, synced_at=now))
+    if moved_to:
+        await _relocate_relations(db, type_slug, moved_to, done)
+    else:
+        await _cut_touching(db, type_slug, done)
+    return len(done), len(due) - len(done)
+
+
+def _alive_wins(items: list[dict], seen: set[str]) -> list[dict]:
+    """한 번 받기 안에서 **같은 key 의 산 행이 이긴다**(키트 11-28 · §5.4-5) — 그 key 의 무덤은 버린다.
+
+    한 흐름에 같은 key 가 둘 오면 서로 다른 객체다 — 지웠다 같은 key 로 다시 만들었거나, 다른 타입에서 옮겨 와 같은 key 의 객체로
+    병합됐다(진 쪽의 무덤은 `merged_into` 가 제 key 다). 이미 이 받기에서 산 채로 왔거나(`seen`) 이 쪽에 산 채로 있으면 무덤을
+    버리고, 제 key 로 합쳐졌다는 무덤도 버린다. 무덤을 뒤에 적용하면 산 행을 비활성으로 만든다."""
+    here = {str(one.get("key")) for one in items if one.get("key") and not one.get("deleted")}
+    return [one for one in items
+            if not (one.get("deleted") and (str(one.get("key")) in seen or str(one.get("key")) in here
+                                            or (one.get("merged_into") and one.get("merged_into") == one.get("key"))))]
+
+
+async def _prune_rows(db, type_slug: str, seen: set[str], *, allow_shrink: bool,
+                      moved_at: str = "") -> tuple[int, int]:
     """처음부터 받았으면 **이번에 안 온 허브 객체를 비활성으로** — (정리한 수, 멈춘 수).
 
     `since` 없이 받으면 지워진 것은 오지 않는다 — 부재로만 안다. 마지막 쪽까지 받은 뒤에만 부른다(중간에 대조하면
@@ -468,6 +577,8 @@ async def _prune_rows(db, type_slug: str, seen: set[str], *, allow_shrink: bool)
     held = set((await db.execute(select(OntoObject.key).where(
         OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB,
         OntoObject.deleted.is_(False)))).scalars().all())
+    # 규칙 17 — 옮긴 타입이면 옮긴 때 앞의 행은 안 온 것이 아니라 옮겨 간 것이다(옮겨 놓지 못한 것도 지우지 않고 남긴다)
+    held -= await _waiting_keys(db, type_slug, moved_at)
     gone = sorted(held - seen)
     if _too_many(len(gone), len(held)) and not allow_shrink:
         return 0, len(gone)       # 안전장치 — 토큰의 부서 · 공개 범위가 바뀐 날 전부를 비활성으로 만들지 않는다
@@ -480,11 +591,12 @@ async def _prune_rows(db, type_slug: str, seen: set[str], *, allow_shrink: bool)
 
 
 async def _prune_relations(db, type_slug: str, seen: set[tuple[str, str, str, str]], *,
-                           allow_shrink: bool) -> tuple[int, int]:
-    """선도 같다 — 처음부터 받았으면 이번에 안 온 허브 선을 끊는다. (끊은 수, 멈춘 수)."""
+                           allow_shrink: bool, moved_at: str = "") -> tuple[int, int]:
+    """선도 같다 — 처음부터 받았으면 이번에 안 온 허브 선을 끊는다. (끊은 수, 멈춘 수). 옮긴 때 앞의 행에서 나가는 선은 대조하지 않는다."""
+    waiting = await _waiting_keys(db, type_slug, moved_at)
     held = {(r.src_key, r.relation, r.dst_key, r.dst_type): r.id for r in (await db.execute(
         select(OntoRelation).where(OntoRelation.src_type == type_slug, OntoRelation.source == SOURCE_HUB,
-                                   OntoRelation.deleted.is_(False)))).scalars().all()}
+                                   OntoRelation.deleted.is_(False)))).scalars().all() if r.src_key not in waiting}
     gone = [rid for edge, rid in held.items() if edge not in seen]
     if _too_many(len(gone), len(held)) and not allow_shrink:
         return 0, len(gone)
@@ -497,13 +609,16 @@ async def _prune_relations(db, type_slug: str, seen: set[tuple[str, str, str, st
 # ── 흐름 ───────────────────────────────────────────────────────────────────
 
 async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
-                     allow_shrink: bool) -> tuple[dict[str, int], str | None]:
-    """한 타입의 객체. 처음부터 받았으면 끝까지 받은 뒤 안 온 것을 비활성으로 둔다. → (건수, 마지막 as_of)."""
+                     allow_shrink: bool, moved: tuple[str, str] | None = None) -> tuple[dict[str, int], str | None]:
+    """한 타입의 객체. 처음부터 받았으면 끝까지 받은 뒤 안 온 것을 비활성으로 둔다. → (건수, 마지막 as_of).
+
+    `moved` — 카탈로그가 이 타입을 다른 타입으로 옮겼다고 하면 (moved_to, moved_at). 받은 뒤 그때 앞의 행을 옮겨 놓고(규칙 17),
+    정리는 그 뒤에 생긴 행만 대조한다. 간 곳을 **먼저** 받아야 옮겨 놓을 수 있다 — sync_all 이 그 차례로 부른다."""
     counts = _new_counts()
     seen: set[str] = set()
     last: dict[str, Any] = {}
     async for body in _pages(client, f"/core/{type_slug}", since, counts, type_slug):
-        items = body.get("items") or []
+        items = _alive_wins(body.get("items") or [], seen)
         done = await save_rows(db, type_slug, items)
         for k in ("renamed", "revived", "cut"):
             counts[k] += done[k]
@@ -511,14 +626,17 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
         counts["deleted"] += done["deleted"]
         seen.update(str(r["key"]) for r in items if r.get("key") and not r.get("deleted"))
         last = body
+    if moved is not None:
+        counts["moved"], counts["moved_waiting"] = await _settle_moved(db, type_slug, *moved)
     if counts["full"]:
-        counts["gone"], counts["held_back"] = await _prune_rows(db, type_slug, seen, allow_shrink=allow_shrink)
+        counts["gone"], counts["held_back"] = await _prune_rows(db, type_slug, seen, allow_shrink=allow_shrink,
+                                                                moved_at=moved[1] if moved else "")
     # 규칙 1 · 2 — **끝까지 받았을 때만** 서버가 준 as_of 를 글자 그대로 둔다(`next` 가 있으면 as_of 는 null 이다).
     return counts, (str(last["as_of"]) if last.get("as_of") else None)
 
 
 async def _pull_relations(db, client: SpCoreClient, type_slug: str, since: str, *,
-                          allow_shrink: bool) -> tuple[dict[str, int], str | None]:
+                          allow_shrink: bool, moved_at: str = "") -> tuple[dict[str, int], str | None]:
     """그 타입에서 출발하는 선 — 객체와 **같은 규칙**. 기준 시각은 따로 둔다."""
     counts = _new_counts()
     seen: set[tuple[str, str, str, str]] = set()
@@ -533,7 +651,8 @@ async def _pull_relations(db, client: SpCoreClient, type_slug: str, since: str, 
                     for r in items if not r.get("deleted"))
         last = body
     if counts["full"]:
-        counts["gone"], counts["held_back"] = await _prune_relations(db, type_slug, seen, allow_shrink=allow_shrink)
+        counts["gone"], counts["held_back"] = await _prune_relations(db, type_slug, seen, allow_shrink=allow_shrink,
+                                                                     moved_at=moved_at)
     return counts, (str(last["as_of"]) if last.get("as_of") else None)
 
 
@@ -558,6 +677,10 @@ def _diff_catalog(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[s
         was, now = set(old[slug].get("relations") or []), set(new[slug].get("relations") or [])
         out += [f"+ {slug} 관계 {one}" for one in sorted(now - was)]
         out += [f"- {slug} 관계 {one}" for one in sorted(was - now)]
+    for slug in sorted(new):
+        at = new[slug].get("moved_at")
+        if at and at != (old.get(slug) or {}).get("moved_at"):
+            out.append(f"> 타입 {slug} 의 객체를 {new[slug].get('moved_to') or '공개하지 않은 타입'}(으)로 옮김({at})")
     return out
 
 
@@ -623,7 +746,7 @@ async def _state(db, type_slug: str) -> OntoSyncState:
 
 
 def _held_problem(label: str, counts: Mapping[str, int]) -> str:
-    return (f"{label}: 처음부터 받았는데 가진 것 중 {counts['held_back']}건이 안 와서(절반 넘음) 정리하지 않았다 — "
+    return (f"{label}: 처음부터 받았는데 가진 것 중 {counts['held_back']}건이 안 와서(절반이 넘거나 전부) 정리하지 않았다 — "
             "토큰의 부서 · 공개 범위를 허브에 확인하고, 정말 줄어든 것이면 「강제 정리」 로 한 번 더 받는다")
 
 
@@ -658,6 +781,9 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
         out["skipped"] = missing
     wanted = [t for t in requested if t in opened]
     has_rel = {str(t.get("slug")): bool(t.get("relations")) for t in (catalog.get("types") or [])}
+    # 규칙 17 — 다른 타입으로 옮긴 타입은 **간 곳을 먼저** 받는다(그래야 옮겨 놓을 행이 그 타입에 있다)
+    moved = _moved_types(catalog)
+    wanted = sorted(wanted, key=lambda slug: slug in moved)
 
     restart = bool(full)
     if changed:
@@ -678,7 +804,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
             st = await _state(db, slug)
             try:
                 counts, as_of = await _pull_type(db, client, slug, "" if restart else (st.objects_as_of or ""),
-                                                 allow_shrink=allow_shrink)
+                                                 allow_shrink=allow_shrink, moved=moved.get(slug))
             except _NotPublished as exc:
                 problems.append(f"{slug}: 공개되지 않은 타입이라 건너뛰었다 — {exc}")
                 st.last_status, st.last_error, st.last_run_at = "skipped", str(exc)[:400], now
@@ -690,6 +816,12 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
             pulled.append(slug)
             if counts["held_back"]:
                 problems.append(_held_problem(slug, counts))
+            if counts["moved_waiting"]:
+                to, at = moved[slug]
+                why = (f"{to} 를 받지 않아서다 — 받을 타입(KOORM_SP_CORE_TYPES)에 {to} 를 더한다" if to not in wanted
+                       else f"{to} 에 아직 안 왔다 — 다음 실행에서 다시 본다")
+                problems.append(f"{slug}: 허브가 객체를 {to}(으)로 옮겼는데({at}) {counts['moved_waiting']}건을 옮겨 놓지 못해 "
+                                f"그대로 두었다(지우지 않음). {why}")
             revived = revived or counts["revived"] > 0
         if revived:
             out["notes"].append("되살아난 객체가 있어 선을 처음부터 다시 받는다")
@@ -701,7 +833,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
             try:
                 counts, as_of = await _pull_relations(
                     db, client, slug, "" if (restart or revived) else (st.relations_as_of or ""),
-                    allow_shrink=allow_shrink)
+                    allow_shrink=allow_shrink, moved_at=(moved.get(slug) or ("", ""))[1])
             except _NotPublished as exc:
                 problems.append(f"{slug} 관계: 공개되지 않아 건너뛰었다 — {exc}")
                 continue

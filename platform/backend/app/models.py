@@ -372,6 +372,8 @@ class OntoObject(Base):
     # 안 오므로 가진 값은 두고 비활성만 한다 — 없던 것은 만들지 않는다(규칙 4).
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     merged_into: Mapped[str | None] = mapped_column(String(300))
+    # 허브가 이 행의 타입을 다른 타입으로 합쳐 옮겼으면 간 곳(같은 key) — 비활성 행에만 찬다(키트 11-28 · 규칙 17 · 0029).
+    moved_to: Mapped[str | None] = mapped_column(String(80))
     source: Mapped[str] = mapped_column(String(20), default=SOURCE_SELF, nullable=False)
     updated_at: Mapped[str | None] = mapped_column(String(40))   # 허브가 준 ISO 문자열 그대로
     # 리포트에서 나온 행(해석 어휘 cae_* — 0020)이면 그 리포트. 리포트를 지우면 함께 사라지고, 읽기는 리포트 가시성을 따른다.

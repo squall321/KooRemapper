@@ -94,8 +94,9 @@ async def slug(db):
     floor = (await db.execute(select(func.coalesce(func.max(OntoCatalog.id), 0)))).scalar_one()
     yield s
     await db.rollback()
-    await db.execute(delete(OntoObject).where(OntoObject.type_slug == s))
-    await db.execute(delete(OntoRelation).where((OntoRelation.src_type == s) | (OntoRelation.dst_type == s)))
+    await db.execute(delete(OntoObject).where(OntoObject.type_slug.in_([s, f"{s}_b"])))
+    await db.execute(delete(OntoRelation).where(OntoRelation.src_type.in_([s, f"{s}_b"])
+                                                | OntoRelation.dst_type.in_([s, f"{s}_b"])))
     await db.execute(delete(OntoSyncState).where(OntoSyncState.type_slug.in_([s, f"{s}_b"])))
     await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.type_slug == s))
     await db.execute(delete(OntoType).where(OntoType.slug.in_([s, f"{s}_b"]), OntoType.source == SOURCE_HUB))
@@ -286,15 +287,28 @@ async def test_rule7_a_full_pull_deactivates_what_did_not_come(db, slug):
     assert got["types"][slug]["gone"] == 1 and got["result"] == "ok"
 
 
-async def test_rule7_a_small_set_is_cleaned_even_when_nothing_came(db, slug):
-    """★10-14 판은 「전량인데 0건이면 아무것도 안 한다」 였다. 키트 10-21 판은 안전장치를 **10건 · 절반** 으로 정했다 —
-    10건 이하는 정말 줄어든 것으로 보고 정리한다(규칙 7). 그 넘는 것은 아래 시험."""
+async def test_rule7_a_small_set_that_all_went_missing_is_held_back(db, slug):
+    """★키트 11-27 — 가진 것이 **전부** 안 왔으면 건수와 상관없이 정리하지 않고 「확인 필요」 다(공개 측이 자기 원천에 쓰는 규칙과 같다).
+    예전(10-21 판)에는 10건 이하면 정리해, 빈 응답 한 번에 작은 표가 전부 비활성이 됐다(선도 끊김). 사람이 확인한 뒤 강제 정리로만."""
     await _sync(db, _Hub(slug, pages=[_page([_row("A"), _row("B")])]), slug)
     await db.commit()
     got = await _sync(db, _Hub(slug, pages=[_page([], as_of="T2")]), slug, full=True)
     await db.commit()
-    assert got["types"][slug]["gone"] == 2 and got["result"] == "ok"
-    assert all(o.deleted for o in (await _objects(db, slug)).values())
+    assert got["result"] == "needs_check" and got["types"][slug]["held_back"] == 2, got
+    assert not any(o.deleted for o in (await _objects(db, slug)).values()), "전부 안 왔는데 정리했다"
+    forced = await _sync(db, _Hub(slug, pages=[_page([], as_of="T3")]), slug, full=True, allow_shrink=True)
+    await db.commit()
+    assert forced["types"][slug]["gone"] == 2 and all(o.deleted for o in (await _objects(db, slug)).values())
+
+
+async def test_rule7_a_small_set_with_some_missing_is_still_cleaned(db, slug):
+    """전부가 아니면 10건 · 절반 안전장치 그대로 — 10건 이하에서 하나 빠진 것은 정리한다."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A"), _row("B")])]), slug)
+    await db.commit()
+    got = await _sync(db, _Hub(slug, pages=[_page([_row("A")], as_of="T2")]), slug, full=True)
+    await db.commit()
+    objs = await _objects(db, slug)
+    assert got["types"][slug]["gone"] == 1 and got["result"] == "ok" and objs["B"].deleted and not objs["A"].deleted
 
 
 async def test_rule7_more_than_half_missing_is_held_back_and_needs_a_check(db, slug):
@@ -487,3 +501,113 @@ async def test_an_unreplaced_placeholder_address_stops_plainly_without_calling(d
     await db.commit()
     assert got["result"] == "failed" and got["error"].startswith("bad_url"), got
     assert "자리표시" in str(got) and hub.asked == [] and sleeps == []
+
+
+# ── 키트 11-28 — 한 번 받기 안에서 산 행이 이긴다 · 다른 타입으로 옮긴 타입(규칙 17) ────────────────────────
+
+async def test_alive_wins_over_a_tombstone_of_the_same_key_in_one_fetch(db, slug):
+    """병합된 진 쪽의 무덤(merged_into 가 제 key)이나 같은 받기에서 산 채로 온 key 의 무덤은 버린다 — 뒤에 적용하면 산 행을 죽인다."""
+    got = await _sync(db, _Hub(slug, pages=[
+        _page([_row("A"), _row("A", deleted=True, merged_into="A"), _row("B")], as_of=None, next_="c2"),
+        _page([_row("B", deleted=True)], as_of="T1")]), slug)
+    await db.commit()
+    objs = await _objects(db, slug)
+    assert got["result"] == "ok" and not objs["A"].deleted and not objs["B"].deleted, \
+        {k: (o.deleted, o.merged_into) for k, o in objs.items()}
+
+
+class _MoveHub:
+    """두 타입(옛 · 간 곳) 가짜 허브 — 카탈로그의 옛 타입에 moved_at · moved_to 를 싣는다."""
+
+    def __init__(self, old, new, *, pages, moved_to, moved_at="2026-11-28T00:00:00Z", relations=None, revision="r2"):
+        self.old, self.new, self.pages, self.relations = old, new, dict(pages), dict(relations or {})
+        self.moved_to, self.moved_at, self.revision = moved_to, moved_at, revision
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/core"):
+            types = [{"slug": self.old, "label": self.old, "count": 0, "properties": [],
+                      "relations": ["belongs_to"] if self.relations else [],
+                      "moved_at": self.moved_at, "moved_to": self.moved_to or None}]
+            if self.moved_to:
+                types.append({"slug": self.new, "label": self.new, "count": 0, "properties": [], "relations": []})
+            return httpx.Response(200, json={"system": "테스트허브", "revision": self.revision, "as_of": "T0", "types": types})
+        if path.endswith("/relations"):
+            slug = path.split("/")[-2]
+            return httpx.Response(200, json={"items": self.relations.pop(slug, []), "as_of": "T1", "next": None})
+        slug = path.rsplit("/", 1)[-1]
+        return httpx.Response(200, json={"items": self.pages.pop(slug, []), "as_of": "T1", "next": None})
+
+
+async def _move_sync(db, hub, types, **kw):
+    client = SpCoreClient("http://hub.test/api", "tok", retry_waits=(0.0, 0.0),
+                          client=httpx.AsyncClient(transport=httpx.MockTransport(hub.handler)))
+    try:
+        return await sync_all(db, client, types=types, **kw)
+    finally:
+        await client.close()
+
+
+async def test_rule17_moved_rows_go_inactive_and_their_hub_edges_follow(db, slug):
+    """간 곳을 먼저 받고, 옮긴 때 앞의 행 가운데 간 곳에 같은 key 가 온 것만 비활성(moved_to) · 허브 선의 출발 타입을 간 곳으로. 옮긴 뒤
+    새로 생긴 행 · 간 곳에 아직 없는 행은 그대로(없는 것은 「확인 필요」). 처음부터 받아 옛 타입이 비어 와도 정리를 멈추지 않는다."""
+    new = f"{slug}_b"
+    old_rows = [_row("A", updated_at="2026-11-01T00:00:00Z"), _row("B", updated_at="2026-11-01T00:00:00Z"),
+                _row("C", updated_at="2026-11-01T00:00:00Z")]
+    await _sync(db, _Hub(slug, pages=[_page(old_rows)], relations=[{"items": [
+        {"src": "A", "relation": "belongs_to", "dst": "A", "dst_type": slug}], "as_of": "T1", "next": None}]), slug)
+    db.add(OntoRelation(relation="belongs_to", src_type=slug, src_key="B", dst_type=slug, dst_key="C", source=SOURCE_SELF,
+                        properties={}, deleted=False))          # 사람이 이은 선 — 옮기지 않는다
+    await db.commit()
+    hub = _MoveHub(slug, new, moved_to=new, pages={
+        new: [_row("A", updated_at="2026-11-28T00:00:00Z"), _row("B", updated_at="2026-11-28T00:00:00Z")],
+        slug: [_row("D", updated_at="2026-11-29T00:00:00Z")]})
+    got = await _move_sync(db, hub, [slug, new], full=True)
+    await db.commit()
+    old, moved = await _objects(db, slug), await _objects(db, new)
+    assert (old["A"].deleted, old["A"].moved_to, old["B"].moved_to) == (True, new, new), \
+        {k: (o.deleted, o.moved_to) for k, o in old.items()}
+    assert not old["C"].deleted and old["C"].moved_to is None, "간 곳에 없는 행을 비활성으로 만들었다"
+    assert not old["D"].deleted, "옮긴 뒤 새로 생긴 행을 건드렸다"
+    assert not moved["A"].deleted and not moved["B"].deleted
+    assert got["types"][slug]["moved"] == 2 and got["types"][slug]["moved_waiting"] == 1
+    assert got["types"][slug]["held_back"] == 0, "옮겨 간 행을 「안 온 것」 으로 세어 정리를 멈췄다"
+    assert got["result"] == "needs_check" and any("옮겨 놓지 못해" in p for p in got["problems"]), got["problems"]
+    edges = (await db.execute(select(OntoRelation).where(OntoRelation.src_key.in_(["A", "B"]))
+                              .execution_options(populate_existing=True))).scalars().all()
+    hub_edge = [e for e in edges if e.source == SOURCE_HUB and not e.deleted]
+    assert [(e.src_type, e.src_key) for e in hub_edge] == [(new, "A")], [(e.src_type, e.src_key, e.source) for e in edges]
+    mine = [e for e in edges if e.source == SOURCE_SELF]
+    assert [(e.src_type, e.src_key, e.deleted) for e in mine] == [(slug, "B", False)], "사람이 이은 선을 옮겼다"
+    again = await _move_sync(db, _MoveHub(slug, new, moved_to=new, pages={}), [slug, new])
+    await db.commit()
+    assert again["types"][slug]["moved"] == 0, "두 번째에 다시 옮겼다(멱등이 아니다)"
+
+
+async def test_rule17_moved_to_an_unpublished_type_hides_the_rows(db, slug):
+    """moved_to 가 비면 공개하지 않은 타입으로 옮긴 것 — 그때 앞의 행을 hidden 처럼(비활성 · 이름 · 칸 그대로) 두고 허브 선을 끊는다."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", updated_at="2026-11-01T00:00:00Z")])]), slug)
+    await db.commit()
+    got = await _move_sync(db, _MoveHub(slug, "", moved_to="", pages={}), [slug], full=True)
+    await db.commit()
+    a = (await _objects(db, slug))["A"]
+    assert (a.deleted, a.hidden, a.moved_to, a.label) == (True, True, None, "이름-A"), (a.deleted, a.hidden, a.moved_to, a.label)
+    assert got["result"] == "ok" and got["types"][slug]["moved"] == 1
+
+
+async def test_rule17_an_unsubscribed_destination_leaves_rows_and_says_to_add_it(db, slug):
+    """간 곳을 받지 않으면 아무것도 비활성으로 만들지 않고 「확인 필요」 — 받을 타입에 간 곳을 더하라고 말한다."""
+    new = f"{slug}_b"
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", updated_at="2026-11-01T00:00:00Z")])]), slug)
+    await db.commit()
+    got = await _move_sync(db, _MoveHub(slug, new, moved_to=new, pages={}), [slug])
+    await db.commit()
+    assert not (await _objects(db, slug))["A"].deleted
+    assert got["result"] == "needs_check" and any("KOORM_SP_CORE_TYPES" in p for p in got["problems"]), got["problems"]
+
+
+def test_catalog_diff_says_which_type_moved():
+    from app.runner.sp_core import _diff_catalog
+    before = {"types": [{"slug": "plant"}, {"slug": "site"}]}
+    after = {"types": [{"slug": "plant", "moved_at": "2026-11-28T00:00:00Z", "moved_to": "site"}, {"slug": "site"}]}
+    assert any("plant" in line and "site" in line and "옮김" in line for line in _diff_catalog(before, after))
