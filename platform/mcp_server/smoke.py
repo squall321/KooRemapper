@@ -37,8 +37,9 @@ ADMIN_PASSWORD = os.environ.get("KOORM_ADMIN_PASSWORD", "admin")
 # 도구 수는 하드코딩하지 않고 server.py 의 @mcp.tool( 수에서 뽑는다
 # (backend/tests/test_parity.py 와 system/routes._mcp_tool_count() 가 쓰는 방식과 동일 —
 #  22 로 박아둬 도구가 50개로 늘어난 뒤 스모크가 항상 실패했다).
-EXPECTED_TOOLS = (Path(__file__).with_name("server.py")
-                  .read_text(encoding="utf-8").count("@mcp.tool("))
+# 줄 머리의 데코레이터만 센다 — 주석 · 설명 글 속의 같은 글자는 도구가 아니다(11-30 주석 한 줄이 127 을 128 로 셌다).
+EXPECTED_TOOLS = sum(1 for line in Path(__file__).with_name("server.py").read_text(encoding="utf-8").splitlines()
+                     if line.startswith("@mcp.tool("))
 
 
 def _p(*a):
