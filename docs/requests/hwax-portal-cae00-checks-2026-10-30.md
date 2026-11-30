@@ -4,8 +4,8 @@
 **정본** DynaForge 쪽 결정 · 계약은 KooRemapper `platform/docs/REQUEST-postprocess-operation.md` §10, `docs/01-plan/features/{postprocess-reservation-1028,sphere-risk-map-1029}.plan.md`, 총괄 `drop-twin-1028.checklist.md`. KooSlurm 쪽은 KooSlurm `docs/sso_enable_20261029/{icn401_apply_check,sso_enable_procedure}.md`(origin `46c647e4`).
 
 ## 0. 순서 — 한 줄씩
-1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261125-161932Z` 를 받는다) →
-   §1 · §1-1 · §1-2 · §1-3 · §1-4 · §1-5 · §1-6 · §1-7 · §1-8 · §1-9 · §1-10 · §1-11 · §1-12 · §1-13 · §1-14 · §1-15 · §1-16 · §1-17 확인.
+1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261130-124051Z` 를 받는다) →
+   §1 · §1-1 · §1-2 · §1-3 · §1-4 · §1-5 · §1-6 · §1-7 · §1-8 · §1-9 · §1-10 · §1-11 · §1-12 · §1-13 · §1-14 · §1-15 · §1-16 · §1-17 · §1-18 확인.
 2. **icn401** — `git pull && sudo ./dashboard/start_production.sh` → §3 확인(KooSlurm 문서 §2).
 3. **비밀 하나를 두 곳에** — icn401 `HEAX_GATEWAY_SECRET`(backend_5010/.env) = cae00 `KOORM_KOOSLURM_SSO_SECRET`(KooRemapper platform/.env) → §2 · §3-3.
 4. **cae00** — `KOORM_STCX_BACKEND_URL` 확인 → DynaForge 재기동 → §2 확인.
@@ -17,7 +17,7 @@ SSO 켜기는 **이번에 하지 않는다**(§7 — 조건이 안 섰다).
 
 ## 1. cae00 — DynaForge 받기(update-all 뒤)
 10-30 판에 든 것 — 반입 속도(raw_decode `288afb7` · sphere 블록 분리 `c7970dc`) · 후처리 예약 `postprocess`(`4ff9a79` → 위임 창구 `e62f601` · rc 3 경고) · 구면 위험도 맵(3D · 허용비 · 상위 N, `f366816`) · 렌더 결과 반입 C-11(`85ba2f0`) · postprocess 의 비운 선택 칸 null 을 없는 칸으로(`07679d7`) · `dev_rev` 를 예약 때 반입 규칙으로(`3574342`) · **변형 뷰어 1단계** — 리포트에 StepForge fe_cad 묶음 붙이기(REST `POST /reports/{id}/cad` · MCP `attach_cad`, `aa63e2a`) · 맵에서 각도를 고르면 「형상 보기」(`d37fcbb`). 그 판의 **마이그레이션 셋**(0015 · 0016 · 0017 — 모두 null 허용 칸 · 유일 제약, 옛 코드에 영향 없음) — 그 뒤 0018 · 0019 · 0020 · 0021 이 더해져
-지금은 0015 ~ 0026 열둘이다(아래 표 · §8). 바이너리는 그 판까지 그대로(`8c7c4f87`)였고 **11-07 판에서 바뀌었고**(`15d013ec` — §1-3) **11-08 판에서 또 바뀌었다**(`c5f74c18` — §1-4). 11-15 판에서는 그대로였고(§1-5) **11-17 판에서 다시 바뀌었다**(`248ec9bc` — §1-6). **11-21 판에서 또 바뀌었다**(`f20d5d5b` — §1-7). **11-21 밤 판에서 다시 바뀌었다**(`d1e2ce96` — §1-8). **11-22 판에서 또 바뀌었다**(`1106bef1` — §1-9). **11-22 낮 판에서 다시 바뀌었다**(`4b8fe975` — §1-10). **11-22 오후 판에서 또 바뀌었다**(`066e21a3` — §1-11).
+지금은 0015 ~ 0028 열넷이다(아래 표 · §8). 바이너리는 그 판까지 그대로(`8c7c4f87`)였고 **11-07 판에서 바뀌었고**(`15d013ec` — §1-3) **11-08 판에서 또 바뀌었다**(`c5f74c18` — §1-4). 11-15 판에서는 그대로였고(§1-5) **11-17 판에서 다시 바뀌었다**(`248ec9bc` — §1-6). **11-21 판에서 또 바뀌었다**(`f20d5d5b` — §1-7). **11-21 밤 판에서 다시 바뀌었다**(`d1e2ce96` — §1-8). **11-22 판에서 또 바뀌었다**(`1106bef1` — §1-9). **11-22 낮 판에서 다시 바뀌었다**(`4b8fe975` — §1-10). **11-22 오후 판에서 또 바뀌었다**(`066e21a3` — §1-11).
 
 **어디서 재나(11-24 바로잡음 — cae00 넘김)** — cae00 은 DynaForge 를 운영 노드로 넘겨 띄운다. 이 문서 표들의 `curl -s
 http://127.0.0.1:8700/api/health` 는 **DynaForge API 가 도는 자리**의 health 다 — cae00 에서는 운영 노드의 것을 보고, cae00 박스의 8700 은
@@ -29,9 +29,9 @@ localhost:9110/tools-map` 의 `apps` 가운데 `heax-kooremapper_mcp` 의 `tool_
 
 | 확인 | 명령 | 기대값 |
 |---|---|---|
-| 판 | 운영 노드의 DynaForge `/api/health`(위 「어디서 재나」) | `"status":"ok"` · `revision` 이 이번 게시 BUILD_INFO 의 커밋(`6a90a41`) · `revision_matches_binary` true · `binary_sha256` `139036f2…` |
-| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` | `4f8f73e` 이거나 그 뒤 — 위 `revision` 은 Drive 판의 커밋이라 그 뒤에 파이썬만 바뀐 커밋은 여기서만 보인다. `4f8f73e` 보다 앞이면 §1-17 의 것(maps_to 공통 블록 새 판)이 없고, `664a2f2` 보다 앞이면 §1-16 의 것(진행 중 올리기를 기다리는 재기동 · 레시피 마지막 자리)이 없고, `6a90a41` 보다 앞이면 §1-15 의 것(낙하 ⑥ 이미지 출처 · 배포 기다리기 · 판 확정 풀기 · 레시피 자리)이 없고, `6ac0f7e` 보다 앞이면 §1-14 의 바이너리(권취 강체 방향 · battery 카드 꼴 · ale EOS 제목 · 들여 쓴 `*` 줄 나머지)가 옛 판이고, `f0cc07d` 보다 앞이면 §1-13 의 바이너리(battery phase_modes · contact.depth · 나선 판 · 들여 쓴 `*` 줄)가 옛 판이고, `4cca82a` 보다 앞이면 §1-12 의 캠페인 분석 · 핫스팟 자리 · 세션 판(REST 열여덟 · MCP 열일곱)이 없고(Drive 판은 §1-11 그대로다), `87632b1` 보다도 앞이면 §1-11 의 보고서용 묶음(REST 넷 · MCP 셋)이 없고(`2cbdc84` 판은 파이썬이 `9614bb8` 과 같다 — §1-10 은 판 · 바이너리 줄로 본다), `9614bb8` 보다도 앞이면 §1-10 의 추출 완전성 · 삭제 허가(REST 셋 · MCP 셋 · 피크 표지)가 없고(`a50bcc3` 판은 파이썬이 `53028a2` 과 같다 — §1-9 는 판 · 바이너리 줄로 본다), `53028a2` 보다도 앞이면 §1-9 의 캠페인 출처 · 건강 판정(REST 넷 · MCP 넷)과 받기 줄의 연결 놓기가 없고(`98f5ec6` 판은 파이썬 · 콘솔이 `e7a6ef7` 과 같다 — §1-8 은 판 · 바이너리 줄로 본다), `e7a6ef7` 보다 앞이면 §1-7 의 것(캠페인 묶음 적재 · 리포트 받기 한 줄)이 없고, `c37bd03` 보다도 앞이면 §1-6 의 것(적재 공식 답 `intake` · `environment` · inspect `sha256`)이 없고, `8b49d2a` 보다도 앞이면 §1-5 의 것(MCP 도구 90 · 낙하 파이프라인 API 셋 · 핵심 잇기)이 없다. `3574342` 보다도 앞이면 null 을 보내는 손님(MCP 직접 호출 — Claude 등)이 비운 선택 칸에서 422 를 받고(포털 R2a 는 칸째 빼고 보내 영향 없음), 틀린 `dev_rev` 가 예약은 되고 잡이 끝난 뒤 반입에서야 실패한다 |
-| 마이그레이션 | KooRemapper 리포 루트에서 `bash platform/infra/scripts/migrate.sh` | 「Running upgrade」 줄 없이 「✓ migrations applied」 = 이미 0026 까지 올라 있다(빠졌으면 이 명령이 그 자리에서 올린다 — 0015 · 0016 · 0017 · 0018 · 0019 · 0020 · 0021 · 0022 · 0023 · 0024 · 0025 · 0026). ★0019 는 **지운 리포트의 개정 선**을 한 번 지운다 — 개정 비교의 「리포트」 수가 지운 리포트만큼 줄 수 있다(정상, 사용자 결정 10-30) |
+| 판 | 운영 노드의 DynaForge `/api/health`(위 「어디서 재나」) | `"status":"ok"` · `revision` 이 이번 게시 BUILD_INFO 의 커밋(`40b6ccc`) · `revision_matches_binary` true · `binary_sha256` `139036f2…` |
+| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` | `5d2802d` 이거나 그 뒤 — 위 `revision` 은 Drive 판의 커밋이라 그 뒤에 파이썬만 바뀐 커밋은 여기서만 보인다. `5d2802d` 보다 앞이면 §1-18 의 기동 확인(start.sh 가 stateless MCP 를 죽은 것으로 읽던 것)이 옛 판이고, `40b6ccc` 보다 앞이면 §1-18 의 것(MCP 현대화 · 자동 파이프라인 · KR-10)이 없고, `4f8f73e` 보다 앞이면 §1-17 의 것(maps_to 공통 블록 새 판)이 없고, `664a2f2` 보다 앞이면 §1-16 의 것(진행 중 올리기를 기다리는 재기동 · 레시피 마지막 자리)이 없고, `6a90a41` 보다 앞이면 §1-15 의 것(낙하 ⑥ 이미지 출처 · 배포 기다리기 · 판 확정 풀기 · 레시피 자리)이 없고, `6ac0f7e` 보다 앞이면 §1-14 의 바이너리(권취 강체 방향 · battery 카드 꼴 · ale EOS 제목 · 들여 쓴 `*` 줄 나머지)가 옛 판이고, `f0cc07d` 보다 앞이면 §1-13 의 바이너리(battery phase_modes · contact.depth · 나선 판 · 들여 쓴 `*` 줄)가 옛 판이고, `4cca82a` 보다 앞이면 §1-12 의 캠페인 분석 · 핫스팟 자리 · 세션 판(REST 열여덟 · MCP 열일곱)이 없고(Drive 판은 §1-11 그대로다), `87632b1` 보다도 앞이면 §1-11 의 보고서용 묶음(REST 넷 · MCP 셋)이 없고(`2cbdc84` 판은 파이썬이 `9614bb8` 과 같다 — §1-10 은 판 · 바이너리 줄로 본다), `9614bb8` 보다도 앞이면 §1-10 의 추출 완전성 · 삭제 허가(REST 셋 · MCP 셋 · 피크 표지)가 없고(`a50bcc3` 판은 파이썬이 `53028a2` 과 같다 — §1-9 는 판 · 바이너리 줄로 본다), `53028a2` 보다도 앞이면 §1-9 의 캠페인 출처 · 건강 판정(REST 넷 · MCP 넷)과 받기 줄의 연결 놓기가 없고(`98f5ec6` 판은 파이썬 · 콘솔이 `e7a6ef7` 과 같다 — §1-8 은 판 · 바이너리 줄로 본다), `e7a6ef7` 보다 앞이면 §1-7 의 것(캠페인 묶음 적재 · 리포트 받기 한 줄)이 없고, `c37bd03` 보다도 앞이면 §1-6 의 것(적재 공식 답 `intake` · `environment` · inspect `sha256`)이 없고, `8b49d2a` 보다도 앞이면 §1-5 의 것(MCP 도구 90 · 낙하 파이프라인 API 셋 · 핵심 잇기)이 없다. `3574342` 보다도 앞이면 null 을 보내는 손님(MCP 직접 호출 — Claude 등)이 비운 선택 칸에서 422 를 받고(포털 R2a 는 칸째 빼고 보내 영향 없음), 틀린 `dev_rev` 가 예약은 되고 잡이 끝난 뒤 반입에서야 실패한다 |
+| 마이그레이션 | KooRemapper 리포 루트에서 `bash platform/infra/scripts/migrate.sh` | 「Running upgrade」 줄 없이 「✓ migrations applied」 = 이미 0028 까지 올라 있다(빠졌으면 이 명령이 그 자리에서 올린다 — 0015 · 0016 · 0017 · 0018 · 0019 · 0020 · 0021 · 0022 · 0023 · 0024 · 0025 · 0026 · 0027 · 0028). ★0019 는 **지운 리포트의 개정 선**을 한 번 지운다 — 개정 비교의 「리포트」 수가 지운 리포트만큼 줄 수 있다(정상, 사용자 결정 10-30) |
 | MCP 도구 | 게이트웨이 `curl -s --noproxy '*' localhost:9110/tools-map` 의 `apps` 가운데 `heax-kooremapper_mcp`(읽기 전용 — 운영에서 smoke.py 는 돌리지 않는다) · 개발 박스에서는 `platform/mcp_server/venv/bin/python platform/mcp_server/smoke.py` | `tool_count` 120 · `reachable` true(smoke 는 120 · `MCP SMOKE: PASS` — 판마다 늘어난 도구 이름은 그 판의 §1-x 표) |
 | 화면 | 세션 → 전각도 리포트 펼치기 → 「부품 위치·방향 시각화」 → 보기 「구(3D)」 | 3D 구가 뜬다(three.js 는 묶음 안에 있다 — 망 밖에 안 나간다) · 허용값을 넣으면 「초과 · 경고」 수가 보인다 |
 | 형상 보기 | 같은 맵의 상위 표에서 각도 한 줄을 누른다 | 「고른 각도 …」 줄이 생긴다. CAD 묶음을 붙인 리포트면 「형상 보기」 로 glb 가 열리고 파트가 칠해진다(「속 보기」 로 속 파트). 안 붙였으면 붙이는 길(MCP `attach_cad` · REST)이 적힌다 — 운영에서 누가 붙일지는 §9 |
@@ -589,6 +589,39 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 | 블록 지문 | `python3 -c "import json,hashlib;d=json.load(open('platform/core/ontology/dynaforge-core.json'));b=[r for r in d['relation_types'] if r['slug']=='maps_to'][0];print(hashlib.sha256(json.dumps(b,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest())"` | `8cc5a705…c171`(StepForge 의 같은 블록과 같다) |
 | 허브 | 허브 관리 화면에서 네 타입의 코어 공개 | `part_role` · `cae_part` · `cad_part` · `part` 모두 공개 |
 
+## 1-18. cae00 — 11-30 반영분(MCP 현대화 — stateless · 공통 계약 · SDK 2.x · 포털 자동 파이프라인 · KR-10)
+새 Drive 판 `dist-20261130-124051Z`(코드 `40b6ccc` · 바이너리 그대로 `139036f2` · **mcp.sif 새 판** — mcp 2.3.0, 파일 sha256
+`b515cc0540a945b9c4f45d5c4c4248433e613f644fdcdf608187c1986747fc43`). 그 뒤 main `5d2802d` 는 스크립트 하나(start.sh 기동 확인 — 아래)라 Drive 판은 그대로다.
+되돌릴 판 `dist-20261125-161932Z`.
+- 받기 — update-all(Drive 판 · main) → 마이그레이션 0027 · 0028(`migrate.sh` — null 허용 칸 둘과 새 표 하나, 있던 행 그대로) → DynaForge API · MCP
+  재기동. MCP 는 새 mcp.sif 로 떠야 한다(인스턴스 stop → 목록에서 빠진 것 확인 → `start.sh`).
+- 바뀐 것
+  - MCP 가 세션을 쥐지 않는다(stateless) — `Mcp-Session-Id` 를 내지 않고, initialize 없이 온 호출 · 재기동 전의 세션 번호를 단 호출도 받는다(예전
+    400 · 404). 게이트웨이가 MCP 재기동 뒤 다시 붙을 일이 없다.
+  - SDK 2.3 — 같은 `/mcp` 가 2026-07-28 새 세대와 옛 세대(initialize)를 모두 받는다. 도구 오류 글이 새 세대 클라이언트에도 그대로 간다.
+  - 공통 계약 — 도구마다 읽기 · 쓰기 표지 · 인자 설명 · 닫힌 어휘 enum · 숫자 경계 · 결과 꼴(outputSchema). 도구 · 인자 이름 · 기본값 · 백엔드로 가는
+    요청은 그대로다 — 백엔드가 원래 거절하던 값은 스키마가 먼저 거절한다(거절 글만 SDK 꼴). 결과는 글과 structuredContent 두 벌로 간다.
+  - 도구 120 → 127 — 포털 자동 파이프라인 auto_* 일곱(아래 설정 전에는 꺼진 채). 세션에 허브 과제 · 개발 단계 칸(update_session · 콘솔 세션 화면).
+  - KR-10 — stcx 잡의 끝을 KooSlurm job_status 의 state 로 가른다(끝난 실패 잡을 성공으로 읽던 잠정 규칙은 그 칸이 없을 때만). 운영 stcx 에
+    KooSlurm 새 판(`058c601c`)이 들어가기 전에는 예전 규칙 그대로 돈다.
+  - MCP 요청 본문 상한 1 GiB — 2.x 기본(4 MiB)이면 큰 덱의 upload_kfile 이 막혔다.
+  - start.sh 기동 확인이 HTTP 코드를 본다(`5d2802d`) — stateless MCP 의 GET 은 열린 SSE 라, 예전 확인은 산 MCP 를 「인스턴스는 떴는데 응답하지
+    않는다: mcp」 로 읽고 exit 1 이었다. **`5d2802d` 앞 코드의 start.sh 를 새 mcp.sif 와 돌리면 MCP 가 살아 있어도 그 줄이 뜬다** — update-all 이
+    main 을 받으면 생기지 않는다.
+- 설정(선택 · 비우면 자동 파이프라인은 꺼진 채) — `KOORM_AUTO_SERVICE_EMAILS`(게이트웨이 서비스 계정 이메일 — 그 계정으로 부르면 auto_changes 가
+  모든 세션) · `KOORM_AUTO_SUBMIT_EMAIL`(제출 계정 — 비면 auto_check 가 permission 으로 막는다) · `KOORM_AUTO_DROP_INFRA_READY`(클러스터 공유
+  폴더가 준비된 뒤 1). 값은 포털 자동 파이프라인과 맞춰 정한다. 넣으면 API 재기동.
+
+| 확인 | 명령 | 기대값 |
+|---|---|---|
+| 판 | 운영 노드의 DynaForge `/api/health` | `revision` `40b6ccc` · `revision_matches_binary` true · `binary_sha256` `139036f2…` · `published_utc` `2026-11-30T12:40:54Z` |
+| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` | `5d2802d` 이거나 그 뒤 |
+| 마이그레이션 | `bash platform/infra/scripts/migrate.sh` | 처음 한 번 「Running upgrade 0026_hotspot_session -> 0027_session_task」 · 「0027_session_task -> 0028_auto_runs」, 그 뒤엔 「✓ migrations applied」 만 |
+| MCP SDK | `apptainer exec platform/infra/apptainer/mcp.sif python3 -I -c "import importlib.metadata as m;print(m.version('mcp'))"` | `2.3.0` |
+| MCP 도구 | 게이트웨이 `curl -s --noproxy '*' localhost:9110/tools-map` 의 `heax-kooremapper_mcp` | `tool_count` 127 · `reachable` true |
+| stateless | 운영 노드 MCP `/mcp` 에 initialize 한 번(`curl -s -i -X POST … -H 'accept: application/json, text/event-stream'`) | HTTP 200 · `mcp-session-id` 머리 없음 |
+| dev 실측(11-30) | smoke · deckops · allops · reports · figures · recipe 스모크 | PASS(도구 127) · 29/29 · 64/64(외부 잡 하나 건너뜀) · 59/59 · 26/26 · 19/19 |
+
 ## 2. cae00 — 후처리 예약(7-1) 설정
 `platform/.env`(KooRemapper)에 둘. **값은 화면 · 로그 · 채팅에 붙이지 않는다.**
 ```
@@ -697,7 +730,7 @@ KooSlurm `docs/sso_enable_20261029/sso_enable_procedure.md`. 켜기 전에 설 �
 - 걸린 예약이 없을 때 켠다 — 켜는 순간 신원이 admin → 실제 사용자로 바뀌어 켜기 전 예약은 403 으로 닫힌다.
 
 ## 8. 되돌리기
-- **DynaForge** — 아티팩트: `rclone copy ApptainerImages:KooRemapper/dist/dist-<이전 판>/ ApptainerImages:KooRemapper/dist/latest/`(이번 판 바로 앞은 `dist-20261123-094507Z` — 코드 `6ac0f7e` · 바이너리 `139036f2` · Drive 에는 11-22 오후 · 11-23 아침 · 11-23 · 11-25 넷이 있다) 뒤 `update-all`(또는 `dist-from-drive.sh --restart`). 코드: 이전 커밋으로. 마이그레이션 0015 · 0016 · 0017 은 null 허용 칸 · 유일 제약, 0018 은 새 표 셋과 null 허용 칸 둘, 0019 는 트리거, 0020 은 null 허용 칸 셋(FK 둘 · JSONB 하나), 0021 은 새 표 둘(있던 표는 그대로 · 리포트를 가리키는 FK 는 SET NULL), 0022 는 캠페인 · 런 표의 null 허용 칸 다섯, 0023 은 같은 표의 null 허용 칸 둘, 0024 는 새 표 둘이라 옛 코드가 그대로 돈다 — 되돌리지 않아도 된다(0019 가 지운 「지운 리포트의 선」 은 되살리지 않는다 — 리포트가 없다). 11-15 판은 마이그레이션이 없다 — 새 코드가 적은 다리 선 · 끊은 기록을 옛 코드로 읽는 것은 재지 않았다. 11-17 판도 마이그레이션이 없고 새 칸은 응답에만 있다(DB 에 남는 것이 없다) — 되돌리면 겹친 덱을 쓰는 op 이 다시 그 요소가 빠진 덱을 낸다. 11-21 판을 되돌리면 캠페인 길(REST 셋 · MCP 셋)이 없어지고(표 둘과 그 행은 남는다 — 옛 코드를 0021 DB 에 돌려 재지는 않았다 · 표 꼴로 본 것이다) 이번에 고친 조용한 틀림(펼치기의 바꿔 끼운 요소 · 칸이 붙은 덱 · BOM 인클루드에서 지워진 절점 — §1-7)이 돌아온다. 11-21 밤 판을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 덱 · 번들 BOM 이 다시 산출에 실리고 matswap BOM 번들 · ale 재료 파일 · 격자 첫 행의 조용한 틀림과 strain · squeeze 의 빈 산출(§1-8)이 돌아온다. 11-22 판을 되돌리면 캠페인 출처 · 건강 판정 길(REST 넷 · MCP 넷)이 없어지고(0022 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다) 동시 올리기의 500 이 돌아오며, 바이너리는 LONG=Y 덱에 10 칸 카드 · 넘친 음수 번호 · extract_surface 의 정의 안 된 파트로 돌아간다(§1-9 — extract_surface 의 두께 필수 계약도 풀린다). 11-22 낮 판을 되돌리면 추출 완전성 · 삭제 허가 길(REST 셋 · MCP 셋)과 피크 표지가 없어지고(0023 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다), 바이너리는 쌓인 카드 묶음을 블록째 지우거나 그 번호를 다시 내는 판 · 첫 정의만 보는 `--strict` 겹침으로 돌아간다(§1-10). 11-22 저녁 반영(파이썬만)을 되돌리면 캠페인 분석 · 핫스팟 · 세션 판 길이 없어진다(0025 · 0026 의 칸과 표는 남는다 — 옛 코드는 읽지 않는다). 11-25 판(`dist-20261125-161932Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬 · 스크립트 · 콘솔만 바뀐다 — ⑥ 이미지 칸이 응답에서 빠지고(원장에 남은 칸은 옛 코드가 읽지 않는다), 판 확정이 다시 글자 그대로 잇고, 레시피를 다시 리포 폴더에 내보내며, stop 이 다시 기다리지 않는다(§1-15). 11-23 판(7판 · `dist-20261123-094507Z`)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 권취 바닥판 · PCM 이 다시 뒤집히고 tied Card 3 정수꼴 · 빈 탭 PART · ale EOS 제목 줄 · 들여 쓴 `*` 줄 나머지(§1-14)가 예전으로 돌아간다. 11-23 아침 판(6판)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — phase_modes swell 판의 고정구 · 맨 위 swell 의 dent 판 · 권취 탭 · PCM 차례 · contact.depth · 나선 판 섹션 33 · 들여 쓴 `*` 줄(§1-13)이 예전으로 돌아간다. 11-22 오후 판을 되돌리면 보고서용 묶음 길(REST 넷 · MCP 셋)이 없어지고(0024 표와 행은 남는다 — 옛 코드는 그 표를 읽지 않는다), 바이너리는 없는 재질 · 세트를 가리키는 battery 덱 · 크기를 보지 않는 인클루드 펼치기 · 자기를 끌어오는 산출로 돌아간다(§1-11).
+- **DynaForge** — 아티팩트: `rclone copy ApptainerImages:KooRemapper/dist/dist-<이전 판>/ ApptainerImages:KooRemapper/dist/latest/`(이번 판 바로 앞은 `dist-20261125-161932Z` — 코드 `6a90a41` · 바이너리 `139036f2` · Drive 에는 11-23 아침 · 11-23 · 11-25 · 11-30 넷이 있다) 뒤 `update-all`(또는 `dist-from-drive.sh --restart`). 코드: 이전 커밋으로. 마이그레이션 0015 · 0016 · 0017 은 null 허용 칸 · 유일 제약, 0018 은 새 표 셋과 null 허용 칸 둘, 0019 는 트리거, 0020 은 null 허용 칸 셋(FK 둘 · JSONB 하나), 0021 은 새 표 둘(있던 표는 그대로 · 리포트를 가리키는 FK 는 SET NULL), 0022 는 캠페인 · 런 표의 null 허용 칸 다섯, 0023 은 같은 표의 null 허용 칸 둘, 0024 는 새 표 둘이라 옛 코드가 그대로 돈다 — 되돌리지 않아도 된다(0019 가 지운 「지운 리포트의 선」 은 되살리지 않는다 — 리포트가 없다). 11-15 판은 마이그레이션이 없다 — 새 코드가 적은 다리 선 · 끊은 기록을 옛 코드로 읽는 것은 재지 않았다. 11-17 판도 마이그레이션이 없고 새 칸은 응답에만 있다(DB 에 남는 것이 없다) — 되돌리면 겹친 덱을 쓰는 op 이 다시 그 요소가 빠진 덱을 낸다. 11-21 판을 되돌리면 캠페인 길(REST 셋 · MCP 셋)이 없어지고(표 둘과 그 행은 남는다 — 옛 코드를 0021 DB 에 돌려 재지는 않았다 · 표 꼴로 본 것이다) 이번에 고친 조용한 틀림(펼치기의 바꿔 끼운 요소 · 칸이 붙은 덱 · BOM 인클루드에서 지워진 절점 — §1-7)이 돌아온다. 11-21 밤 판을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 덱 · 번들 BOM 이 다시 산출에 실리고 matswap BOM 번들 · ale 재료 파일 · 격자 첫 행의 조용한 틀림과 strain · squeeze 의 빈 산출(§1-8)이 돌아온다. 11-22 판을 되돌리면 캠페인 출처 · 건강 판정 길(REST 넷 · MCP 넷)이 없어지고(0022 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다) 동시 올리기의 500 이 돌아오며, 바이너리는 LONG=Y 덱에 10 칸 카드 · 넘친 음수 번호 · extract_surface 의 정의 안 된 파트로 돌아간다(§1-9 — extract_surface 의 두께 필수 계약도 풀린다). 11-22 낮 판을 되돌리면 추출 완전성 · 삭제 허가 길(REST 셋 · MCP 셋)과 피크 표지가 없어지고(0023 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다), 바이너리는 쌓인 카드 묶음을 블록째 지우거나 그 번호를 다시 내는 판 · 첫 정의만 보는 `--strict` 겹침으로 돌아간다(§1-10). 11-22 저녁 반영(파이썬만)을 되돌리면 캠페인 분석 · 핫스팟 · 세션 판 길이 없어진다(0025 · 0026 의 칸과 표는 남는다 — 옛 코드는 읽지 않는다). 11-30 판(`dist-20261130-124051Z`)을 되돌리면 MCP 가 옛 SIF(mcp 1.28.0 — 세션을 쥔다)로 돌아가고 도구 127 → 120 · auto_* · 세션 과제 칸 · 계약 표지가 없어지며 KR-10 판정이 예전 squeue 규칙으로 돌아간다(0027 · 0028 의 칸과 표는 남는다 — null 칸과 새 표라 옛 코드가 그대로 돈다 · server.py 는 1.x 로도 돈다). 11-25 판(`dist-20261125-161932Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬 · 스크립트 · 콘솔만 바뀐다 — ⑥ 이미지 칸이 응답에서 빠지고(원장에 남은 칸은 옛 코드가 읽지 않는다), 판 확정이 다시 글자 그대로 잇고, 레시피를 다시 리포 폴더에 내보내며, stop 이 다시 기다리지 않는다(§1-15). 11-23 판(7판 · `dist-20261123-094507Z`)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 권취 바닥판 · PCM 이 다시 뒤집히고 tied Card 3 정수꼴 · 빈 탭 PART · ale EOS 제목 줄 · 들여 쓴 `*` 줄 나머지(§1-14)가 예전으로 돌아간다. 11-23 아침 판(6판)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — phase_modes swell 판의 고정구 · 맨 위 swell 의 dent 판 · 권취 탭 · PCM 차례 · contact.depth · 나선 판 섹션 33 · 들여 쓴 `*` 줄(§1-13)이 예전으로 돌아간다. 11-22 오후 판을 되돌리면 보고서용 묶음 길(REST 넷 · MCP 셋)이 없어지고(0024 표와 행은 남는다 — 옛 코드는 그 표를 읽지 않는다), 바이너리는 없는 재질 · 세트를 가리키는 battery 덱 · 크기를 보지 않는 인클루드 펼치기 · 자기를 끌어오는 산출로 돌아간다(§1-11).
 - **KooSlurm** — 그쪽 문서의 되돌리기 절.
 
 ## 9. 남은 사람 결정(참고)
