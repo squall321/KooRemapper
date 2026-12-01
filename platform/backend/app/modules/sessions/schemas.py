@@ -8,6 +8,14 @@ from pydantic import BaseModel, Field
 class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
+    # 비우면 같은 그룹(department — 사용자 결정 12-01 「같은 그룹 공개로 시작」). 그룹이 빈 사람의 세션은 아무에게도 안 보인다.
+    visibility: str | None = Field(default=None, pattern="^(company|department|team|private)$")
+
+
+class FileImport(BaseModel):
+    """남의 세션(보이는 것)의 파일을 내 세션으로 가져온다 — 덱과 인클루드를 한 번에 가져오게 여럿."""
+    from_session_id: str = Field(min_length=1, max_length=26)
+    file_ids: list[int] = Field(min_length=1, max_length=50)
 
 
 class SessionUpdate(BaseModel):

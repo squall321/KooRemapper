@@ -67,6 +67,8 @@ class UserRead(BaseModel):
     display_name: str | None
     is_active: bool = True
     is_system_admin: bool
+    # 같은 그룹 공유의 그룹 — 포털이 서명한 소속(게이트웨이 호출 때 맞춘다) 또는 관리자가 넣은 값. 비면 아무와도 같은 그룹이 아니다.
+    department: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

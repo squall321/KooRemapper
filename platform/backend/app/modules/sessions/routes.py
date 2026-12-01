@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -9,6 +13,7 @@ from app.models import User
 from app.modules.ontology import services as onto_svc
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
+    FileImport,
     FileRead,
     PartRename,
     SessionCreate,
@@ -17,6 +22,7 @@ from app.modules.sessions.schemas import (
 )
 from app.config import settings
 from app.shared import storage
+from app.shared import visibility as vis
 from app.shared.auth import get_current_user
 from app.shared.ratelimit import rate_limit
 from app.reports.datahub import DataHubError, parse_stage
@@ -34,13 +40,25 @@ def _revision_warning(label: str | None, cad: dict | None) -> str | None:
     return f"덱 판 「{label}」 과 연결된 CAD 판 「{rev}」 이 다르다 — 리포트를 근거로 쓰기 전에 판을 맞추세요"
 
 
-def _session_out(s, **extra) -> dict:
-    """세션 응답 — 환경 · 덱 판 · CAD 연결 · 판 경고를 싣는다(DF-15 — 모든 세션 응답에 environment)."""
+def _session_out(s, *, viewer: User | None = None, owner: User | None = None, **extra) -> dict:
+    """세션 응답 — 환경 · 덱 판 · CAD 연결 · 판 경고를 싣는다(DF-15 — 모든 세션 응답에 environment).
+
+    같은 그룹 공유(12-01) — `mine`(부른 사람이 주인인가 — 아니면 읽기 전용) · `owner`(주인 이메일 · 이름)."""
     d = SessionRead.model_validate(s).model_dump()
     d["environment"] = settings.environment
     d["revision_warning"] = _revision_warning(s.deck_revision_label, s.linked_cad)
+    if viewer is not None:
+        d["mine"] = s.user_id == viewer.id
+        who = viewer if s.user_id == viewer.id else owner
+        d["owner"] = {"email": who.email, "display_name": who.display_name} if who is not None else None
     d.update(extra)
     return d
+
+
+async def _owners(db: AsyncSession, user_ids: set[int]) -> dict[int, User]:
+    if not user_ids:
+        return {}
+    return {u.id: u for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars()}
 
 
 @router.get("/sessions")
@@ -51,9 +69,10 @@ async def list_sessions(
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await svc.list_sessions(db, user))[offset : offset + limit]
+    owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
     for s, count in rows:
-        data.append(_session_out(s, file_count=count))
+        data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count))
     return ok(data)
 
 
@@ -63,8 +82,9 @@ async def create_session(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    s = await svc.create_session(db, user.id, body.name, body.description)
-    return ok(_session_out(s), message="세션 생성됨", status_code=201)
+    s = await svc.create_session(db, user.id, body.name, body.description,
+                                 visibility=body.visibility or vis.DEPARTMENT)   # 사용자 결정 12-01 — 같은 그룹 공개로 시작
+    return ok(_session_out(s, viewer=user), message="세션 생성됨", status_code=201)
 
 
 async def _require_session(db, user, session_id):
@@ -98,7 +118,9 @@ async def get_session(
 ):
     s = await _require_viewable(db, user, session_id)
     files = await svc.list_files(db, session_id)
-    return ok(_session_out(s, file_count=len(files), files=[FileRead.model_validate(f).model_dump() for f in files]))
+    owner = None if s.user_id == user.id else await db.get(User, s.user_id)
+    return ok(_session_out(s, viewer=user, owner=owner, file_count=len(files),
+                           files=[FileRead.model_validate(f).model_dump() for f in files]))
 
 
 @router.patch("/sessions/{session_id}")
@@ -145,7 +167,7 @@ async def update_session(
         s.dev_rev = dev_rev
     await db.commit()
     await db.refresh(s)
-    return ok(_session_out(s), message="수정됨")
+    return ok(_session_out(s, viewer=user), message="수정됨")
 
 
 @router.patch("/sessions/{session_id}/parts/{part_id}")
@@ -241,6 +263,60 @@ async def upload_files(
     # ⚠ data 는 **리스트 그대로** 둔다 — 프론트·MCP·회귀가 `data[0]` 을 읽는다.
     missing = await svc.include_status(db, session_id)
     msg = f"{len(created)}개 파일 업로드됨"
+    if missing:
+        n = sum(len(v["missing"]) for v in missing.values())
+        msg += f" — ⚠ 참조된 *INCLUDE {n}개가 세션에 없습니다 (GET /sessions/{session_id}/includes)"
+    return ok(created, message=msg, status_code=201)
+
+
+@router.post(
+    "/sessions/{session_id}/files/import",
+    dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
+)
+async def import_files(
+    session_id: str,
+    body: FileImport,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """보이는 남의 세션의 파일을 내 세션으로 가져온다(같은 그룹 공유 · 사용자 결정 12-01 「보기 · 받기 + 내 세션으로 가져오기」).
+
+    원본 세션은 읽기 판정(보이면)으로, 대상 세션은 주인만. 원본은 건드리지 않는다. 파일은 원본 세션 안의 상대 경로 그대로(인클루드 꼴 —
+    이름이 겹치면 업로드처럼 `_1`) 넣고 `meta.imported_from` 에 출처(세션 · 파일 · 주인 · sha256 · 때)를 남긴다. 하나라도 못 찾으면 아무것도
+    가져오지 않는다."""
+    target = await _require_session(db, user, session_id)
+    if body.from_session_id == session_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "같은 세션이다 — 가져올 것이 없다")
+    src = await svc.get_viewable_session(db, user, body.from_session_id)
+    if src is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "원본 세션을 찾을 수 없거나 볼 수 없습니다.")
+    picked = []
+    for fid in dict.fromkeys(body.file_ids):
+        f = await svc.get_viewable_file(db, user, body.from_session_id, fid)
+        if f is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"원본 세션에 file_id={fid} 가 없습니다.")
+        picked.append(f)
+    cap = settings.max_upload_mb * 1024 * 1024
+    owner = await db.get(User, src.user_id)
+    created = []
+    for f in picked:
+        path = storage.abs_path(f.rel_path)
+        if not path.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{f.filename}: 원본 파일이 디스크에 없습니다.")
+        if path.stat().st_size > cap:
+            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                f"{f.filename}: 파일이 너무 큽니다 (최대 {settings.max_upload_mb}MB)")
+        raw = await asyncio.to_thread(path.read_bytes)
+        row = await svc.add_uploaded_file(db, target, filename=f.filename, raw=raw)
+        row.meta = {**(row.meta or {}), "imported_from": {
+            "session_id": src.id, "session_name": src.name, "file_id": f.id, "filename": f.filename,
+            "owner": owner.email if owner is not None else None, "sha256": f.sha256,
+            "at": datetime.now(timezone.utc).isoformat()}}
+        await db.commit()
+        await db.refresh(row)
+        created.append(FileRead.model_validate(row).model_dump())
+    missing = await svc.include_status(db, session_id)
+    msg = f"{len(created)}개 파일을 가져옴(원본 {src.name})"
     if missing:
         n = sum(len(v["missing"]) for v in missing.values())
         msg += f" — ⚠ 참조된 *INCLUDE {n}개가 세션에 없습니다 (GET /sessions/{session_id}/includes)"

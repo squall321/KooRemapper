@@ -20,8 +20,9 @@ logger = logging.getLogger(__name__)
 
 
 async def create_session(
-    db: AsyncSession, user_id: int, name: str, description: str | None
+    db: AsyncSession, user_id: int, name: str, description: str | None, visibility: str | None = None
 ) -> Session:
+    """visibility 를 주지 않으면 모델 기본(private) — 사람이 만드는 길(REST · MCP)만 같은 그룹을 넘긴다(내부가 만드는 세션은 넓히지 않는다)."""
     sid = ulid.new().str
     row = Session(
         id=sid,
@@ -30,6 +31,8 @@ async def create_session(
         description=description,
         storage_path=storage.session_rel_dir(user_id, sid),
     )
+    if visibility:
+        row.visibility = visibility
     db.add(row)
     await db.commit()
     await db.refresh(row)

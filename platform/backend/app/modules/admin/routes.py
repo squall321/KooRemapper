@@ -38,6 +38,8 @@ class UserPatch(BaseModel):
     is_active: bool | None = None
     is_system_admin: bool | None = None
     display_name: str | None = None
+    # 같은 그룹 공유의 그룹(포털 소속 id 와 같은 글자 — 예 CAEG). 빈 글이면 지운다. 게이트웨이가 서명한 소속이 오면 그 값으로 바뀐다(12-01).
+    department: str | None = Field(default=None, max_length=120)
 
 
 class PasswordReset(BaseModel):
@@ -132,6 +134,8 @@ async def patch_user(
         u.is_system_admin = body.is_system_admin
     if body.display_name is not None:
         u.display_name = body.display_name
+    if body.department is not None:
+        u.department = body.department.strip() or None
     await db.commit()
     await db.refresh(u)
     return ok(UserRead.model_validate(u).model_dump(), message="수정됨")

@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select, update
@@ -75,7 +75,22 @@ async def _resolve_jwt(db: AsyncSession, token: str) -> User:
     return user
 
 
+async def _sync_group(db: AsyncSession, user: User, request: Request) -> None:
+    """같은 그룹 공유(사용자 결정 12-01) — 게이트웨이가 서명해 보낸 소속이 오면 사용자 그룹(`department`)을 그 값으로 둔다.
+
+    소속 머리 두 장을 이메일에 묶인 hmac 으로 검증한다(`shared/affiliation.py` — 헤더 하나만 믿으면 권한 상승). 머리가 없거나 검증이
+    틀리면 그대로 둔다(지우지 않는다) — 콘솔(브라우저) 길에는 이 머리가 오지 않아(포털 확인 12-01) 관리자가 넣은 값이 그 사람의 그룹이다.
+    서명된 값이 오면 관리자 값보다 이긴다. 바뀔 때만 쓴다."""
+    from app.config import settings
+    from app.shared.affiliation import verified_affiliation
+    aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret)
+    if aff and aff != (user.department or ""):
+        user.department = aff
+        await db.commit()
+
+
 async def get_current_user(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> User:
@@ -94,8 +109,10 @@ async def get_current_user(
                 "토큰이 유효하지 않거나 취소·만료되었습니다.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return user
-    return await _resolve_jwt(db, token)
+    else:
+        user = await _resolve_jwt(db, token)
+    await _sync_group(db, user, request)
+    return user
 
 
 async def require_system_admin(
