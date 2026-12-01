@@ -159,6 +159,15 @@ async def test_a_group_member_imports_files_into_their_own_session_with_the_sour
                 assert f["sha256"] == src_by_name[f["filename"]]["sha256"]
             assert "INCLUDE" not in r.json()["message"], r.json()["message"]       # 인클루드까지 함께 와서 빠진 것이 없다
             assert len(src_by_name) == 2, "원본 세션이 바뀌었다"
+            # 출처는 잰 값이 아니다 — 인클루드가 뒤따라 들어와 가리키는 덱을 다시 재도(_reinspect_includers) 남는다.
+            # 응답 행은 다시 재기 전에 찍혀서, 저장된 행을 읽어야 보인다(12-01 화면 확인 — main.k 출처가 사라졌다).
+            async def stored():
+                return {f["filename"]: f for f in (await c.get(f"/api/v1/sessions/{mine['id']}", headers=_auth(b))).json()["data"]["files"]}
+            now = await stored()
+            assert all("imported_from" in now[n]["meta"] for n in ("main.k", "sub/part.k")), {n: sorted(f["meta"]) for n, f in now.items()}
+            up = await c.post(f"/api/v1/sessions/{mine['id']}/files", files=[("files", ("part.k", b"*NODE\n*END\n"))], headers=_auth(b))
+            assert up.status_code in (200, 201), up.text
+            assert "imported_from" in (await stored())["main.k"]["meta"], "주인이 인클루드를 올려 덱을 다시 재자 출처가 사라졌다"
             # 거절 — 남의 세션으로 · 안 보이는 원본에서 · 같은 세션 · 없는 파일(아무것도 안 가져온다)
             # 남의 세션(보이기만 하는 원본)을 대상으로 — 내 세션에 있는 파일이라도 넣지 못한다
             into_theirs = await c.post(f"/api/v1/sessions/{src['id']}/files/import",

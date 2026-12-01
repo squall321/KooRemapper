@@ -204,7 +204,11 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
         incs = f.meta.get("includes") or []
         if not any(_norm_include(r) == new_filename or _norm_include(r).rsplit("/", 1)[-1] == base for r in incs):
             continue
-        f.meta = await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path))
+        meta = await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path))
+        # 출처(같은 그룹 공유로 가져온 파일)는 잰 값이 아니다 — 다시 재도 남긴다(12-01 — 덱 · 인클루드를 함께 가져오면 덱의 출처가 사라졌다)
+        if isinstance(meta, dict) and "imported_from" in f.meta:
+            meta["imported_from"] = f.meta["imported_from"]
+        f.meta = meta
         redone.append(f.filename)
     if redone:
         await db.commit()
