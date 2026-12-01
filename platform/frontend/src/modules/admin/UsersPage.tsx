@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UserPlus, KeyRound, ShieldCheck, ShieldOff, Power, PowerOff } from 'lucide-react'
+import { UserPlus, KeyRound, ShieldCheck, ShieldOff, Power, PowerOff, Users } from 'lucide-react'
 import { api, unwrap, errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Label, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -14,6 +14,8 @@ interface AdminUser {
   display_name: string | null
   is_system_admin: boolean
   is_active: boolean
+  // 같은 그룹 공유의 그룹 — 포털이 서명한 소속이 오면 그 값이 이긴다(게이트웨이 호출 때 맞춘다)
+  department: string | null
   created_at: string
   session_count: number
 }
@@ -146,6 +148,40 @@ function ResetPasswordModal({ user, onClose }: { user: AdminUser; onClose: () =>
   )
 }
 
+// ── 그룹 ─────────────────────────────────────────────────────────────────────
+// 콘솔로만 들어오는 사람은 소속이 안 와서 그룹이 비고, 빈 그룹은 아무와도 같은 그룹이 아니다 — 그때 관리자가 넣는다.
+function GroupModal({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [group, setGroup] = useState(user.department ?? '')
+  const [err, setErr] = useState<string | null>(null)
+  const save = useMutation({
+    mutationFn: async () => {
+      const { data } = await api.patch(`/admin/users/${user.id}`, { department: group })
+      return unwrap<AdminUser>(data)
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: USERS_KEY }); onClose() },
+    onError: (e) => setErr(errorMessage(e)),
+  })
+  return (
+    <Modal title={`그룹 — ${user.email}`} onClose={onClose}>
+      <div className="space-y-1">
+        <Label>그룹</Label>
+        <Input value={group} maxLength={120} onChange={(e) => setGroup(e.target.value)} placeholder="예: 기구해석팀" autoFocus />
+        <div className="text-xs text-muted">
+          같은 그룹 사람끼리 「같은 그룹」 공개 세션을 보고 파일을 가져간다. 비우면 그룹이 없다. 포털로 들어오면 포털이 서명한 소속이 이 값을 덮는다.
+        </div>
+      </div>
+      {err && <div className="text-sm text-danger">{err}</div>}
+      <div className="flex justify-end gap-2 pt-1">
+        <Button size="sm" variant="ghost" onClick={onClose}>취소</Button>
+        <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => { setErr(null); save.mutate() }}>
+          {save.isPending ? <Spinner /> : <Users size={14} />} 저장
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 export function UsersPage() {
   const qc = useQueryClient()
@@ -153,6 +189,7 @@ export function UsersPage() {
   const { data, isLoading, isError, error } = useQuery({ queryKey: USERS_KEY, queryFn: fetchUsers })
   const [creating, setCreating] = useState(false)
   const [resetFor, setResetFor] = useState<AdminUser | null>(null)
+  const [groupFor, setGroupFor] = useState<AdminUser | null>(null)
   const [pending, setPending] = useState<{ u: AdminUser; kind: 'active' | 'admin' } | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
@@ -221,6 +258,7 @@ export function UsersPage() {
                 <tr>
                   <th className="text-left p-3 font-medium">이메일</th>
                   <th className="text-left p-3 font-medium">이름</th>
+                  <th className="text-left p-3 font-medium">그룹</th>
                   <th className="text-left p-3 font-medium">권한</th>
                   <th className="text-left p-3 font-medium">상태</th>
                   <th className="text-left p-3 font-medium">세션</th>
@@ -239,6 +277,7 @@ export function UsersPage() {
                         {isSelf && <span className="ml-1.5 text-[11px] text-muted">(나)</span>}
                       </td>
                       <td className="p-3 text-muted">{u.display_name || '—'}</td>
+                      <td className="p-3 text-muted whitespace-nowrap">{u.department || '—'}</td>
                       <td className="p-3">
                         <Badge tone={u.is_system_admin ? 'running' : 'default'}>{u.is_system_admin ? 'admin' : 'user'}</Badge>
                       </td>
@@ -254,6 +293,9 @@ export function UsersPage() {
                           </Button>
                           <Button size="sm" variant="ghost" disabled={busy || isSelf} title={isSelf ? '본인 계정은 비활성화할 수 없습니다' : u.is_active ? '비활성화' : '활성화'} onClick={() => setPending({ u, kind: 'active' })}>
                             {u.is_active ? <PowerOff size={14} /> : <Power size={14} />}
+                          </Button>
+                          <Button size="sm" variant="ghost" title="그룹 정하기" onClick={() => setGroupFor(u)}>
+                            <Users size={14} />
                           </Button>
                           <Button size="sm" variant="ghost" title="비밀번호 재설정" onClick={() => setResetFor(u)}>
                             <KeyRound size={14} />
@@ -271,6 +313,7 @@ export function UsersPage() {
 
       {creating && <CreateUserModal onClose={() => setCreating(false)} />}
       {resetFor && <ResetPasswordModal user={resetFor} onClose={() => setResetFor(null)} />}
+      {groupFor && <GroupModal user={groupFor} onClose={() => setGroupFor(null)} />}
       <ConfirmDialog
         open={pending !== null}
         title={confirmProps?.title ?? ''}

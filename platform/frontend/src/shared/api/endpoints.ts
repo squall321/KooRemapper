@@ -4,7 +4,7 @@ import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
-  SessionFile, SessionSummary, TokenCreated, TokenInfo, User,
+  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
 
@@ -57,9 +57,14 @@ export async function getSession(id: string): Promise<SessionDetail> {
   const { data } = await api.get(`/sessions/${id}`)
   return unwrap<SessionDetail>(data)
 }
-export async function updateSession(id: string, patch: Partial<{ name: string; description: string; status: string; task_key: string | null; dev_rev: string | null }>): Promise<SessionSummary> {
+export async function updateSession(id: string, patch: Partial<{ name: string; description: string; status: string; task_key: string | null; dev_rev: string | null; visibility: SessionVisibility }>): Promise<SessionSummary> {
   const { data } = await api.patch(`/sessions/${id}`, patch)
   return unwrap<SessionSummary>(data)
+}
+// 보이는 남의 세션의 파일을 내 세션으로 복사한다(같은 그룹 공유 — 하나라도 못 가져오면 아무것도 안 가져온다)
+export async function importSessionFiles(sessionId: string, fromSessionId: string, fileIds: number[]): Promise<SessionFile[]> {
+  const { data } = await api.post(`/sessions/${sessionId}/files/import`, { from_session_id: fromSessionId, file_ids: fileIds })
+  return unwrap<SessionFile[]>(data)
 }
 export async function deleteSession(id: string): Promise<void> {
   await api.delete(`/sessions/${id}`)

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, Plus, FileText } from 'lucide-react'
+import { FolderOpen, Plus, FileText, Users } from 'lucide-react'
 import { createSession, listSessions } from '@/shared/api/endpoints'
-import { Button, Card, CardBody, EmptyState, Input, Spinner } from '@/shared/ui/ui'
+import { Badge, Button, Card, CardBody, EmptyState, Input, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
+import { VIS_LABEL } from './sharing'
 
 export function SessionsPage() {
   const qc = useQueryClient()
@@ -50,12 +51,16 @@ export function SessionsPage() {
                 <CardBody>
                   <div className="flex items-center gap-2 mb-2">
                     <FolderOpen size={18} className="text-primary" />
-                    <span className="font-medium truncate">{s.name}</span>
+                    <span className="font-medium truncate flex-1">{s.name}</span>
+                    {s.mine === false
+                      ? <Badge tone="running"><Users size={11} className="mr-1" />공유받음</Badge>
+                      : s.visibility && <Badge>{VIS_LABEL[s.visibility]}</Badge>}
                   </div>
                   {s.description && <p className="text-xs text-muted line-clamp-2 mb-2">{s.description}</p>}
                   <div className="flex items-center gap-3 text-xs text-muted">
                     <span className="flex items-center gap-1"><FileText size={12} /> {s.file_count ?? 0} 파일</span>
                     <span>{fmtDate(s.updated_at)}</span>
+                    {s.mine === false && s.owner && <span className="truncate">{s.owner.display_name || s.owner.email}</span>}
                   </div>
                 </CardBody>
               </Card>

@@ -151,8 +151,8 @@ function Matrix({ parts, cardEdges, geoEdges, highlight, onHover }: {
   )
 }
 
-export function ConnectivityView({ sessionId, fileId, meta }: {
-  sessionId: string; fileId: number; meta: ModelMeta
+export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: {
+  sessionId: string; fileId: number; meta: ModelMeta; readOnly?: boolean
 }) {
   const qc = useQueryClient()
   const [err, setErr] = useState<string | null>(null)
@@ -186,7 +186,8 @@ export function ConnectivityView({ sessionId, fileId, meta }: {
           {c.geometric_edges ? ` · 기하 ${c.geometric_edges.length}` : ''}
           {ss.length ? ` · 자기접촉 ${ss.length}` : ''}</span>
         <div className="flex-1" />
-        {!mm.detect && (
+        {/* 기하 탐지는 결과를 파일 meta 에 쓴다 — 주인만(공유받은 세션에선 숨긴다) */}
+        {!mm.detect && !readOnly && (
           <Button size="sm" variant="ghost" onClick={() => detect.mutate()} disabled={detect.isPending}
             title="*CONTACT 만으로 파트쌍이 안 나오는 모델(자기접촉 등)에서 기하학적으로 닿는 파트쌍을 찾습니다 (수십 초 소요)">
             {detect.isPending ? <Spinner /> : <Sparkles size={13} />} 기하 탐지

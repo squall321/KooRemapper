@@ -12,6 +12,8 @@ export interface User {
   email: string
   display_name: string | null
   is_system_admin: boolean
+  // 같은 그룹 공유의 그룹 — 포털이 서명한 소속 또는 관리자가 넣은 값(비면 아무와도 같은 그룹이 아니다)
+  department?: string | null
   created_at: string
 }
 
@@ -43,7 +45,13 @@ export interface SessionSummary {
   // 허브 과제(과제명) · 개발 단계 — 자동 파이프라인이 이 세션의 과제 · 차수로 읽는다(KR-AP1 · 비면 null)
   task_key?: string | null
   dev_rev?: string | null
+  // 같은 그룹 공유 — 공개 범위 · 부른 사람이 주인인가(false 면 읽기 · 내려받기 · 가져오기만) · 주인
+  visibility?: SessionVisibility
+  mine?: boolean
+  owner?: { email: string; display_name: string | null } | null
 }
+
+export type SessionVisibility = 'company' | 'department' | 'team' | 'private'
 
 export interface ModelPart {
   pid: number

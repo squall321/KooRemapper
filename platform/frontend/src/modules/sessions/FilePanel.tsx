@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriangle } from 'lucide-react'
+import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriangle, CopyPlus } from 'lucide-react'
 import { deleteFile, downloadFile, getIncludeStatus, uploadFiles } from '@/shared/api/endpoints'
 import type { SessionFile } from '@/shared/api/types'
 import type { RefDangling } from '@/shared/api/endpoints'
@@ -9,14 +9,18 @@ import { fmtBytes } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { ConnectivityView } from './ConnectivityView'
+import { ImportPicker } from './sharing'
 
-export function FilePanel({ sessionId, files }: { sessionId: string; files: SessionFile[] }) {
+// readOnly — 공유받은 남의 세션(같은 그룹 공유): 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다.
+export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: string; files: SessionFile[]; readOnly?: boolean }) {
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SessionFile | null>(null)
+  const [importing, setImporting] = useState<number | 'inputs' | null>(null)
+  const inputIds = files.filter((f) => f.kind === 'input').map((f) => f.id)
 
   const inc = useQuery({
     queryKey: ['session', sessionId, 'includes'],
@@ -37,6 +41,15 @@ export function FilePanel({ sessionId, files }: { sessionId: string; files: Sess
     <Card>
       <CardHeader className="flex items-center justify-between">
         <span className="font-medium text-sm">파일 ({files.length})</span>
+        {readOnly ? (
+          // 한 번에 50개까지(서버 상한) — 넘으면 파일마다 가져온다
+          inputIds.length > 0 && inputIds.length <= 50 && (
+            <Button size="sm" variant={importing === 'inputs' ? 'primary' : 'ghost'} onClick={() => setImporting(importing === 'inputs' ? null : 'inputs')}
+                    title="올린 파일(input) 전부를 내 세션으로 복사합니다 — *INCLUDE 가 딸린 덱은 이쪽으로 같이 가져가세요">
+              <CopyPlus size={14} /> 올린 파일 {inputIds.length}개 가져오기
+            </Button>
+          )
+        ) : (
         <div className="flex items-center gap-1.5">
           <input ref={inputRef} type="file" multiple hidden onChange={(e) => {
             const fl = Array.from(e.target.files ?? [])
@@ -58,7 +71,13 @@ export function FilePanel({ sessionId, files }: { sessionId: string; files: Sess
             {upload.isPending ? <Spinner /> : <Upload size={14} />} 업로드
           </Button>
         </div>
+        )}
       </CardHeader>
+      {readOnly && importing === 'inputs' && (
+        <div className="px-3 py-2 border-b border-border">
+          <ImportPicker fromSessionId={sessionId} fileIds={inputIds} label="가져오기" />
+        </div>
+      )}
       <CardBody className="p-0">
         {err && <div className="px-3 py-2 text-xs text-danger border-b border-border">{err}</div>}
         {/* 인클루드가 빠져 있으면 op 은 성공하고 산출물이 깨진다 — 실행 전에 보이게 한다. */}
@@ -137,11 +156,24 @@ export function FilePanel({ sessionId, files }: { sessionId: string; files: Sess
                     <Badge tone={f.kind === 'output' ? 'succeeded' : 'default'}>{f.kind}</Badge>
                     {typeof m.nodes === 'number' && <span className="text-xs text-muted">{m.nodes}N/{m.elements}E</span>}
                     <Button size="sm" variant="ghost" onClick={() => downloadFile(sessionId, f.id, f.filename)}><Download size={14} /></Button>
-                    <Button size="sm" variant="ghost" onClick={() => setPendingDelete(f)}><Trash2 size={14} /></Button>
+                    {readOnly ? (
+                      <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기"
+                              onClick={() => setImporting(importing === f.id ? null : f.id)}><CopyPlus size={14} /></Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => setPendingDelete(f)}><Trash2 size={14} /></Button>
+                    )}
                   </div>
+                  {readOnly && importing === f.id && (
+                    <div className="px-9 pb-2"><ImportPicker fromSessionId={sessionId} fileIds={[f.id]} label="가져오기" /></div>
+                  )}
                   {open && (
                     <div className="px-9 pb-3 text-xs text-muted space-y-1">
                       <div>크기: {fmtBytes(f.size_bytes)}</div>
+                      {/* 같은 그룹 공유로 남의 세션에서 가져온 파일 — 어디서 왔는지 */}
+                      {(() => {
+                        const src = m.imported_from as { session_name?: string; filename?: string; owner?: string } | undefined
+                        return src ? <div>가져옴: {src.owner ?? '?'} 의 「{src.session_name ?? '?'}」 · {src.filename}</div> : null
+                      })()}
                       {m.parts !== undefined && <div>노드 {m.nodes} · 요소 {m.elements} · 파트 {m.parts}</div>}
                       {m.bbox_min && m.bbox_max && (
                         <div>bbox(요소 기준): [{m.bbox_min.map((n) => n.toFixed(1)).join(', ')}] → [{m.bbox_max.map((n) => n.toFixed(1)).join(', ')}]</div>
@@ -206,7 +238,7 @@ export function FilePanel({ sessionId, files }: { sessionId: string; files: Sess
                       {m.modelmeta && !m.modelmeta.error && (
                         <div className="pt-2 mt-1 border-t border-border">
                           <div className="font-medium text-foreground mb-2">파트 연결도 · 메트릭</div>
-                          <ConnectivityView sessionId={sessionId} fileId={f.id} meta={m.modelmeta} />
+                          <ConnectivityView sessionId={sessionId} fileId={f.id} meta={m.modelmeta} readOnly={readOnly} />
                         </div>
                       )}
                     </div>
