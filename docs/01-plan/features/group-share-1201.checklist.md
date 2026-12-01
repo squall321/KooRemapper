@@ -7,4 +7,5 @@
 - [x] 2 가져오기 REST · 시험(보이는 원본 · 남의 대상 · 같은 세션 · 출처 · 인클루드 꼴)
 - [x] 3 MCP — create_session · update_session visibility · import_session_files · 계약 시험
 - [x] 4 콘솔 — 공유받음 표시 · 읽기 전용 · 공개 범위 고르기 · 가져오기
-- [ ] 5 전체 회귀 · 스모크 · 올림(main · dev · Drive · cae00 점검 문서 절)
+- [x] 5 전체 회귀 1229 · 스모크 여섯(도구 128) · 살아 있는 MCP 공유 실측 12/12 → main `308baaa` · dev 재기동(이관 없음) ·
+  Drive `dist-20261201-073854Z` · cae00 점검 문서 §1-20
