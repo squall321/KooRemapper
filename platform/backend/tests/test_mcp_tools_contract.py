@@ -72,7 +72,8 @@ def test_every_argument_of_the_requested_tools_is_described(schemas):
     n = sum(len(schemas["tools"][t].get("properties") or {}) for t in TOOLS)
     # 36 → 37: find_reports 에 external_job_key 를 덧붙였다(2026-11-12, 포털 낙하 파이프라인 (b))
     # 37 → 38: find_reports 에 config_generation 을 덧붙였다(2026-11-22, DF-02 설정 세대)
-    assert n == 38 and not missing, (n, missing)
+    # 38 → 39: create_session 에 visibility 를 덧붙였다(2026-12-01, 같은 그룹 공유)
+    assert n == 39 and not missing, (n, missing)
 
 
 @needs_mcp
@@ -697,6 +698,12 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     assert _mx(_gq("/api/v1/bundles/{bundle_id}", "version"), "ge") == 1
     assert _mx(_gq("/api/v1/bundles/{bundle_id}", "limit"), "le") == c["BUNDLE_ITEMS_PAGE_MAX"]
     assert _mx(_gq("/api/v1/bundles/{bundle_id}/diff", "from"), "ge") == 1 and _mx(_gq("/api/v1/bundles/{bundle_id}/diff", "to"), "ge") == 1
+    # 같은 그룹 공유(12-01) — 세션 공개 범위 · 가져오기 상한
+    from app.modules.sessions.schemas import FileImport
+    from app.shared import visibility as VIS
+    assert c["SESSION_VISIBILITIES"] == tuple(VIS.LEVELS)
+    fi = FileImport.model_fields["file_ids"]
+    assert (_mx(fi, "min_length"), _mx(fi, "max_length")) == (1, c["IMPORT_FILES_MAX"])
     # 과제 · 온톨로지 · 레시피
     from app.modules.ontology import routes as OR
     assert c["ONTO_STATES"] == tuple(OR._STATES)

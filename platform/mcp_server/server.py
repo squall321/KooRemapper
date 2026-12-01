@@ -179,6 +179,10 @@ def _shape(name: str, fields: dict[str, str]) -> type[_Out]:
 # 「이 심각도 이상」, report_findings 의 severity 는 「같은 것만」 이다.
 REPORT_KINDS = ("deep", "sphere", "impact")
 DEV_REV_CODES = ("pre", "dv1", "dv2", "dv3", "dvr", "pv1", "pv2", "pv3", "pvr", "pra", "mp")  # 개발 단계(datahub.parse_stage)
+SESSION_VISIBILITIES = ("company", "department", "team", "private")   # 세션 공개 범위(shared/visibility.LEVELS — 넓은 순)
+IMPORT_FILES_MAX = 50                                                  # 가져오기 한 번의 파일 수 상한(FileImport.file_ids)
+_A_VISIBILITY = ("세션 공개 범위 — company(전사) · department(같은 그룹 — 포털이 서명한 소속 또는 관리자가 넣은 그룹이 같은 사람) · "
+                 "team(쓰지 않는다 — 팀 칸을 채우는 곳이 없다) · private(나만). 그룹이 빈 사람의 department 세션은 아무에게도 안 보인다.")
 SEVERITIES = ("CRITICAL", "WARNING", "INFO")            # 높은 것부터
 FIND_SORTS = ("created_at", "worst_stress", "worst_g", "drop_height")
 SORT_ORDERS = ("asc", "desc")
@@ -292,6 +296,8 @@ _CORE_SESSION_FIELDS = {
     "visibility": "공개 범위 — company · department · team · private(만들 때 private).",
     "deck_revision_label": "덱 판 라벨(없으면 null).",
     "linked_cad": "연결된 StepForge 과제 {project_id, revision}(없으면 null).",
+    "mine": "부른 사람이 주인인가 — false 면 같은 그룹 · 전사 공개로 보이는 남의 세션이라 읽기 · 내려받기 · 가져오기만 된다.",
+    "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
     "created_at": "만든 시각(ISO 8601).",
@@ -481,14 +487,14 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
 @mcp.tool(annotations=_READ)
 async def list_sessions(ctx: Context) -> list[ListSessionsRow]:
-    """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 조직에 공개된(company · department · team) 남의 세션이다.
+    """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 같은 그룹(department) · 전사(company)에 공개된 남의 세션이다.
 
     기존 작업을 이어갈 때 먼저 찾는다. 새 작업 공간은 create_session, 세션 하나의 파일까지 보려면 get_session. 빈 목록이어도 전사에
     없다는 뜻은 아니다 — 전사 집계는 corpus_summary.
 
-    반환: 행 목록(최근 수정 순) — 행마다 id · name · description · status(active · archived) · visibility · deck_revision_label ·
-    linked_cad · created_at · updated_at · file_count · environment · revision_warning. 남의 공개 세션은 읽기만 된다(올리기 ·
-    실행 · 고치기 · 지우기는 주인만).
+    반환: 행 목록(최근 수정 순) — 행마다 id · name · description · status(active · archived) · visibility · mine · owner ·
+    deck_revision_label · linked_cad · created_at · updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은
+    읽기 · 내려받기만 되고, 쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는 주인만).
 
     한계: 최근 수정 순 앞 200개만 온다(백엔드 기본 상한 — 이 도구는 쪽 넘김을 주지 않는다). 200개가 꽉 차 오면 뒤가 잘렸을 수 있다."""
     return await _get(ctx, "/sessions")
@@ -499,15 +505,21 @@ async def create_session(
     name: Annotated[str, Field(description=f"세션 이름(1~{SESSION_NAME_MAX}자) — 사람이 알아보는 이름.")],
     ctx: Context,
     description: Annotated[str | None, Field(description="세션 설명(선택) — 무엇을 하는 세션인지 한 줄.")] = None,
+    visibility: Annotated[Literal[SESSION_VISIBILITIES] | None, Field(description=(
+        _A_VISIBILITY + " 비우면 department(같은 그룹 공개로 시작)."))] = None,
 ) -> CreateSessionOut:
     """새 세션(작업 공간)을 만든다 — K파일 업로드 · 오퍼레이션 실행을 담는 그릇이라 새 작업의 첫 도구다.
 
     기존 작업을 이어가려면 list_sessions 로 먼저 찾는다(같은 이름으로 또 만들면 세션이 하나 더 생긴다). 만든 뒤 upload_kfile ·
-    upload_local_path 로 덱을 올리고 run_operation 으로 돌린다. 이름 · 설명은 update_session 으로 바꾼다.
+    upload_local_path 로 덱을 올리고 run_operation 으로 돌린다. 이름 · 설명 · 공개 범위는 update_session 으로 바꾼다. 새 세션은 같은 그룹
+    공개로 시작한다 — 같은 그룹 사람이 보고 · 내려받고 · 자기 세션으로 가져갈 수 있다(올리기 · 실행 · 고치기 · 지우기는 주인만).
 
-    반환: 만든 세션 — id(이후 도구의 session_id) · name · description · status(active) · visibility(private — 나만 본다) ·
+    반환: 만든 세션 — id(이후 도구의 session_id) · name · description · status(active) · visibility · mine(true) · owner ·
     deck_revision_label · linked_cad · created_at · updated_at · environment · revision_warning."""
-    return await _post(ctx, "/sessions", {"name": name, "description": description})
+    body = {"name": name, "description": description}
+    if visibility is not None:
+        body["visibility"] = visibility
+    return await _post(ctx, "/sessions", body)
 
 
 @mcp.tool(annotations=_READ)
@@ -629,6 +641,29 @@ async def save_result_to_path(
         fh.write(r.content)
     return {"saved": dest_path, "bytes": len(r.content)}
 
+
+
+@mcp.tool(annotations=_ADD)
+async def import_session_files(
+    session_id: Annotated[str, Field(description="가져올 곳 — 내 세션 id(create_session · list_sessions 의 mine true 인 것).")],
+    from_session_id: Annotated[str, Field(description="원본 세션 id — 내가 볼 수 있는 남의 세션(list_sessions 의 mine false 인 것)이나 내 다른 세션.")],
+    file_ids: Annotated[list[int], Field(min_length=1, max_length=IMPORT_FILES_MAX, description=(
+        f"가져올 원본 파일 id 목록(1~{IMPORT_FILES_MAX}개) — get_session · list_session_files 의 id. 덱과 그 *INCLUDE 파일을 함께 주면 "
+        "인클루드 꼴이 그대로 맞는다."))],
+    ctx: Context,
+) -> list[CoreSessionFileRow]:
+    """남의 세션(같은 그룹 · 전사 공개로 보이는 것)의 파일을 내 세션으로 복사해 온다 — 남이 올린 덱으로 내가 오퍼레이션을 돌릴 때.
+
+    언제 — 남의 세션은 읽기 · 내려받기만 되므로 그 덱을 고치거나 run_operation 으로 돌리려면 먼저 내 세션으로 가져온다. 원본 세션은 그대로다.
+    한 파일만 볼 거면 download_result, 이 기계 경로로 저장은 save_result_to_path.
+
+    돌려주는 것 — 가져온 파일 행(내 세션의 새 id · filename · kind · size_bytes · sha256 · meta). 원본 세션 안의 상대 경로를 그대로 쓰고(이름이
+    겹치면 _1 을 붙인다), meta.imported_from 에 출처(session_id · session_name · file_id · filename · owner · sha256 · at)가 남는다.
+
+    한도 — 원본이 안 보이거나 대상이 내 세션이 아니면 404, 같은 세션이면 400. 파일 하나라도 없으면 아무것도 가져오지 않는다. 파일당 업로드와
+    같은 크기 상한이 있고, 업로드와 같은 분당 한도(429)를 쓴다. 인클루드가 빠져 있으면 메시지에 알린다(session_includes)."""
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/files/import",
+                       {"from_session_id": from_session_id, "file_ids": file_ids})
 
 @mcp.tool(annotations=_READ)
 async def list_session_files(
@@ -771,17 +806,19 @@ async def update_session(
         "후보 — 이름은 list_tasks 로 찾는다). 빈 글이면 지운다 · null(기본)이면 그대로."))] = None,
     dev_rev: Annotated[Literal[DEV_REV_CODES] | Literal[""] | None, Field(description=(
         f"개발 단계 — {_one_of(DEV_REV_CODES)}. 빈 글이면 지운다 · null(기본)이면 그대로."))] = None,
+    visibility: Annotated[Literal[SESSION_VISIBILITIES] | None, Field(description=(
+        _A_VISIBILITY + " null(기본)이면 그대로."))] = None,
 ) -> UpdateSessionOut:
-    """세션의 이름 · 설명 · 허브 과제 · 개발 단계를 바꾼다 — 작업이 바뀌어 이름이 안 맞을 때, 또는 자동 파이프라인이 읽을 과제를 둘 때.
+    """세션의 이름 · 설명 · 허브 과제 · 개발 단계 · 공개 범위를 바꾼다 — 이름이 안 맞을 때, 자동 파이프라인이 읽을 과제를 둘 때, 같은 그룹에 열거나 닫을 때.
 
     준 칸만 바꾸고 null 인 칸은 그대로 둔다. 세션 주인만 바꿀 수 있다(아니면 404). task_key · dev_rev 는 자동 파이프라인이 이 세션의
     과제 · 차수로 읽는다(auto_changes 의 subject). 과제를 못 풀면 400 task_unresolved 와 후보, 단계가 틀리면 400 bad_dev_rev 이고 그때는
-    다른 칸도 바꾸지 않는다. 공개 범위 · 상태 · 덱 판 라벨 · CAD 연결은 이 도구로 바꿀 수 없다(REST PATCH /sessions/{id}). 파트 제목은
-    rename_session_part.
+    다른 칸도 바꾸지 않는다. 상태 · 덱 판 라벨 · CAD 연결은 이 도구로 바꿀 수 없다(REST
+    PATCH /sessions/{id}). 파트 제목은 rename_session_part.
 
-    반환: 바뀐 세션 — id · name · description · status · visibility · task_key · dev_rev · deck_revision_label · linked_cad · created_at ·
-    updated_at · environment · revision_warning."""
-    body = {k: v for k, v in {"name": name, "description": description}.items() if v is not None}
+    반환: 바뀐 세션 — id · name · description · status · visibility · mine · owner · task_key · dev_rev · deck_revision_label · linked_cad ·
+    created_at · updated_at · environment · revision_warning."""
+    body = {k: v for k, v in {"name": name, "description": description, "visibility": visibility}.items() if v is not None}
     for k, v in (("task_key", task_key), ("dev_rev", dev_rev)):
         if v is not None:
             body[k] = v.strip() or None          # 빈 글 = 지운다(REST 는 null 을 지움으로 읽는다)

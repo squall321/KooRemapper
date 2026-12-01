@@ -5,6 +5,8 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 응답 봉투 `{success,data,message,errors}`를 벗겨 반환하며, 백엔드 오류 시 **예외를
 던져** Claude가 툴 에러(isError)로 인식한다.
 
+같은 그룹 공유(2026-12-01) — 그룹은 포털이 서명한 소속(게이트웨이 호출 때 맞춘다) 또는 관리자가 넣은 값이다. 새 세션은 같은 그룹 공개로 시작하고, 같은 그룹 사람은 보고 · 내려받고 · `import_session_files` 로 자기 세션에 가져간다.
+
 서버는 세션을 쥐지 않는다(stateless — 2026-11-27). `Mcp-Session-Id` 를 내지 않고, initialize 없이 온 호출 · MCP 재기동 전의 세션 번호를
 단 호출도 그대로 받는다. 서버가 먼저 묻거나 미는 일(elicit · sampling · 목록 바뀜 알림)은 없다 — 같은 호출의 진행 알림만 그 응답으로 간다.
 
@@ -19,10 +21,10 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 세션
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `list_sessions` | — | GET /sessions | 내 세션 + 조직에 보이게 둔 남의 세션(읽기만 — 올리기 · 실행 · 고치기 · 지우기는 주인만) · 최신 200개까지 |
-| `create_session` | name, description? | POST /sessions | 새 세션 생성 |
+| `list_sessions` | — | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` · 최신 200개까지 |
+| `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
 | `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
-| `update_session` | session_id, name?, description?, task_key?, dev_rev? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) |
+| `update_session` | session_id, name?, description?, task_key?, dev_rev?, visibility? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) · 공개 범위(visibility) |
 | `delete_session` | session_id | DELETE /sessions/{id} | 세션 + 전체 파일 삭제 |
 
 ## 파일
@@ -31,6 +33,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `upload_kfile` | session_id, filename, content, base64_encoded? | POST /sessions/{id}/files | 내용(텍스트/base64)으로 업로드 |
 | `upload_local_path` | session_id, path, filename? | POST /sessions/{id}/files | 로컬 디스크 파일 업로드(대형 메쉬, 같은 머신) |
 | `list_session_files` | session_id | GET /sessions/{id}/files | 파일 목록 + meta(노드/요소/bbox/*INCLUDE) |
+| `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
 | `session_includes` | session_id | GET /sessions/{id}/includes | 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다) |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 |
 | `delete_file` | session_id, file_id | DELETE …/files/{id} | 파일 1건 삭제 |
