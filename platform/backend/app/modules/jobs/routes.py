@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Job, SessionFile, User
 from app.modules.jobs.schemas import JobCreate, JobRead
-from app.modules.sessions.services import get_owned_session
+from app.modules.sessions.services import get_owned_session, get_viewable_session
 from app.runner import catalog
 from app.config import settings
 from app.shared import diagnostics, storage
@@ -32,10 +32,20 @@ async def _require_session(db, user, session_id):
 
 
 async def _require_job(db, user, job_id) -> Job:
+    """쓰기(취소) 관문 — 잡 주인만."""
     job = await db.get(Job, job_id)
     if job is None or job.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
     return job
+
+
+async def _require_viewable_job(db, user, job_id) -> Job:
+    """읽기 관문 — 잡 주인이거나 잡이 든 세션이 보이면(같은 그룹 보기 · 12-02 — 세션 공개 범위 판정 그대로)."""
+    job = await db.get(Job, job_id)
+    if job is not None and (job.user_id == user.id
+                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)):
+        return job
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
 
 
 @router.post("/sessions/{session_id}/jobs")
@@ -184,7 +194,8 @@ async def list_session_jobs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _require_session(db, user, session_id)
+    if await get_viewable_session(db, user, session_id) is None:   # 읽기는 보이면(같은 그룹 보기 · 12-02)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
     rows = (
         await db.execute(
             select(Job)
@@ -227,7 +238,7 @@ async def get_job(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    job = await _require_job(db, user, job_id)
+    job = await _require_viewable_job(db, user, job_id)
     data = JobRead.model_validate(job).model_dump()
     if job.status == "running" and data.get("progress") is None:
         data["progress"] = _live_progress(job.stdout_path)
@@ -241,7 +252,7 @@ async def get_job_logs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    job = await _require_job(db, user, job_id)
+    job = await _require_viewable_job(db, user, job_id)
 
     def _read(path: str | None) -> str:
         if not path:
@@ -325,7 +336,7 @@ async def get_job_diagnostics(
     db: AsyncSession = Depends(get_db),
 ):
     """이 잡 하나를 '재현 없이 고칠 수 있는' 한 덩어리로 낸다. `summary` 는 클립보드용이다."""
-    job = await _require_job(db, user, job_id)
+    job = await _require_viewable_job(db, user, job_id)
     diag = await _assemble_diagnostic(db, job, deck_lines)
     return ok({"diagnostic": diag, "summary": diagnostics.summary_text(diag)})
 
@@ -337,7 +348,7 @@ async def get_job_diagnostics_zip(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    job = await _require_job(db, user, job_id)
+    job = await _require_viewable_job(db, user, job_id)
     diag = await _assemble_diagnostic(db, job, deck_lines)
     blob = diagnostics.zip_bytes(job, diag)
     return Response(
@@ -356,7 +367,7 @@ async def get_job_outputs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    job = await _require_job(db, user, job_id)
+    job = await _require_viewable_job(db, user, job_id)
     if not job.output_file_ids:
         return ok([])
     rows = (

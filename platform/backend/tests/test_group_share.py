@@ -9,23 +9,20 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import shutil
 import sys
 import time
-import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import httpx
 import pytest
-from sqlalchemy import delete, select
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Session, SessionFile, User
-from app.shared import security, storage
+from app.models import User
+from group_helpers import auth, client, drop, make_user
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 SECRET = "test-gateway-secret"
@@ -38,34 +35,7 @@ def _sign(email: str, aff: str, exp: int | None = None) -> dict:
             "x-heax-aff-proof": "v1.%d.%s" % (exp, hmac.new(SECRET.encode(), msg.encode(), hashlib.sha256).hexdigest())}
 
 
-async def _user(db, department=None) -> User:
-    u = User(email=f"gs_{uuid.uuid4().hex}@kooremapper.test", password_hash=security.hash_password("x"), is_active=True,
-             department=department)
-    db.add(u)
-    await db.commit()
-    await db.refresh(u)
-    return u
-
-
-def _client():
-    from app.main import create_app
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False), base_url="http://t")
-
-
-def _auth(u: User, **extra) -> dict:
-    return {"authorization": f"Bearer {security.create_access_token(u.id)}", **extra}
-
-
-async def _drop(*users: User):
-    async with SessionLocal() as db:
-        for u in users:
-            sids = (await db.execute(select(Session.id).where(Session.user_id == u.id))).scalars().all()
-            await db.execute(delete(SessionFile).where(SessionFile.session_id.in_(sids)))
-            await db.execute(delete(Session).where(Session.user_id == u.id))
-            await db.execute(delete(User).where(User.id == u.id))
-            for sid in sids:
-                shutil.rmtree(storage.session_abs_dir(u.id, sid), ignore_errors=True)
-        await db.commit()
+_user, _client, _auth, _drop = make_user, client, auth, drop   # 공용 도우미(group_helpers — 같은 그룹 보기 시험도 쓴다)
 
 
 async def _dept(uid: int) -> str | None:

@@ -27,6 +27,7 @@ from app.modules.reports import bridges
 from app.reports.scenario import ScenarioParseError, summarize_scenario
 from app.modules.sessions import services as sess_svc
 from app.shared import storage
+from app.shared import visibility as vis
 
 # 케이스 랭킹에 허용되는 정렬 키(승격 컬럼) — 그 외 값은 거부해 임의 컬럼 정렬을 막는다.
 _SORT_COLS = {
@@ -568,9 +569,11 @@ async def get_owned_report(
 
 
 async def get_readable_report(
-    db: AsyncSession, user_id: int, report_id: str, affiliation: str = ""
+    db: AsyncSession, user_id: int, report_id: str, affiliation: str = "", *, viewer=None
 ) -> Optional[ImpactReport]:
-    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같을 때.
+    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같거나, 리포트가 든 세션이 보일 때.
+
+    세션 길(같은 그룹 보기 · 12-02)은 `viewer`(User)를 줄 때만 — 세션 공개 범위 판정(`shared/visibility.py`)을 그대로 쓴다.
 
     ⚠ 빈 소속은 매칭하지 않는다. 소속 없는 사람끼리 서로의 리포트를 읽게 되면
     '소속 공유' 가 사실상 전체 공개가 된다(shared/visibility.py 가 team·department 에서 지키는 규칙과 같다).
@@ -582,6 +585,8 @@ async def get_readable_report(
     if row.user_id == user_id:
         return row
     if affiliation and row.shared_affiliation and row.shared_affiliation == affiliation:
+        return row
+    if viewer is not None and row.session_id and await sess_svc.get_viewable_session(db, viewer, row.session_id) is not None:
         return row
     return None
 
@@ -876,17 +881,20 @@ _REPORT_SORTS = {
 }
 
 
-def _readable_scope(user_id: int, affiliation: str = ""):
-    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것.
+def _readable_scope(user_id: int, affiliation: str = "", viewer=None):
+    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것 + (viewer 를 주면) 보이는 세션에 든 것.
 
     빈 소속은 매칭하지 않는다(get_readable_report 와 같은 규칙). 상세를 열 수 있는 것과
     찾을 수 있는 것이 어긋나면 비교가 안 되므로 두 자리가 같은 술어를 쓴다.
     """
-    own = ImpactReport.user_id == user_id
-    if not affiliation:
-        return own
     from sqlalchemy import or_ as _or
-    return _or(own, ImpactReport.shared_affiliation == affiliation)
+    conds = [ImpactReport.user_id == user_id]
+    if affiliation:
+        conds.append(ImpactReport.shared_affiliation == affiliation)
+    if viewer is not None:
+        # 같은 그룹 보기(12-02) — 세션 공개 범위와 같은 술어(get_viewable_session 과 같은 규칙)
+        conds.append(ImpactReport.session_id.in_(select(Session.id).where(vis.visible_filter(viewer))))
+    return conds[0] if len(conds) == 1 else _or(*conds)
 
 
 def _find_reports_query(
@@ -894,6 +902,7 @@ def _find_reports_query(
     *,
     is_admin: bool,
     affiliation: str = "",
+    viewer=None,
     session_id: str | None = None,
     kind: str | None = None,
     project: str | None = None,
@@ -920,7 +929,7 @@ def _find_reports_query(
     from sqlalchemy import func as _f, or_
     stmt = select(ImpactReport)
     if not is_admin:
-        stmt = stmt.where(_readable_scope(user_id, affiliation))
+        stmt = stmt.where(_readable_scope(user_id, affiliation, viewer))
     if session_id:
         stmt = stmt.where(ImpactReport.session_id == session_id)
     if kind:
@@ -988,6 +997,7 @@ async def find_reports(
     *,
     is_admin: bool = False,
     affiliation: str = "",
+    viewer=None,
     sort: str = "created_at",
     order: str = "desc",
     limit: int = 100,
@@ -1000,7 +1010,7 @@ async def find_reports(
     kfile_id·focus·doe_strategy·scenario_type·drop_height(±height_tol)·severity·
     min_worst_stress·min_worst_g·has_part·q_text·since·until·external_job_key·config_generation.
     """
-    stmt = _find_reports_query(user_id, is_admin=is_admin, affiliation=affiliation, **filters)
+    stmt = _find_reports_query(user_id, is_admin=is_admin, affiliation=affiliation, viewer=viewer, **filters)
     col = _REPORT_SORTS.get(sort, ImpactReport.created_at)
     direction = asc if order == "asc" else desc
     stmt = stmt.order_by(col.is_(None), direction(col), ImpactReport.id.desc()).limit(limit).offset(offset)
@@ -1008,14 +1018,14 @@ async def find_reports(
 
 
 async def report_facets(
-    db: AsyncSession, user_id: int, *, is_admin: bool = False, affiliation: str = ""
+    db: AsyncSession, user_id: int, *, is_admin: bool = False, affiliation: str = "", viewer=None
 ) -> dict:
     """리포트 검색 facet — 어떤 kind·과제·rev·설계안·방향컨셉·초점·심각도가 있나 + 건수.
 
     목표지향 접근의 '먼저 뭐가 있나' 화면. distinct 값과 개수를 서버 집계로 준다.
     """
     from sqlalchemy import func as _f
-    base = _readable_scope(user_id, affiliation)
+    base = _readable_scope(user_id, affiliation, viewer)
 
     async def _count_by(expr):
         q = select(expr, _f.count()).group_by(expr)
@@ -1698,7 +1708,7 @@ async def ontology_view(db: AsyncSession, report: ImpactReport) -> dict:
 
 
 async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_admin: bool = False,
-                        affiliation: str = "", project: str | None = None, kind: str | None = None,
+                        affiliation: str = "", viewer=None, project: str | None = None, kind: str | None = None,
                         min_severity: str | None = None, max_safety_factor: float | None = None,
                         min_engage_ratio: float | None = None, sort: str | None = None,
                         limit: int = 100) -> list[dict]:
@@ -1712,7 +1722,7 @@ async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_ad
     stmt = (select(OntoObject, ImpactReport).join(ImpactReport, ImpactReport.id == OntoObject.report_id)
             .where(OntoObject.type_slug == type_slug))
     if not is_admin:
-        stmt = stmt.where(_readable_scope(user_id, affiliation))
+        stmt = stmt.where(_readable_scope(user_id, affiliation, viewer))
     if kind:
         stmt = stmt.where(ImpactReport.kind == kind)
     if project:

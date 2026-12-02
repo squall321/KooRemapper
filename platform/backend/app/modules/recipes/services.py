@@ -301,7 +301,7 @@ async def create_run(db: AsyncSession, user, session: Session, *, recipe_name: s
 
     report_kinds = []
     for rid in report_ids:
-        rep = await report_svc.get_readable_report(db, user.id, rid)
+        rep = await report_svc.get_readable_report(db, user.id, rid, viewer=user)   # 보이는 세션의 리포트도(12-02)
         if rep is None:
             raise RecipeServiceError(f"리포트를 찾을 수 없거나 권한이 없다: {rid}")
         if rep.kind not in kinds_ok:

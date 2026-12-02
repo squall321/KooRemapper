@@ -95,7 +95,7 @@ async def _require_session(db, user, session_id):
 
 
 async def _require_report(db, user, report_id, request: Request | None = None):
-    """읽기 관문 — 소유자거나 같은 소속(게이트웨이 서명 검증)이면 연다.
+    """읽기 관문 — 소유자거나 같은 소속(게이트웨이 서명 검증)이거나 리포트가 든 세션이 보이면(같은 그룹 보기 · 12-02) 연다.
 
     소속은 요청마다 새로 검증한다. 리포트 쪽 값은 반입 때 얼린 것이라 소유자가 소속을 옮겨도
     과거 리포트의 공유 범위는 움직이지 않는다(요청서 §8).
@@ -103,7 +103,7 @@ async def _require_report(db, user, report_id, request: Request | None = None):
     aff = ""
     if request is not None:
         aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret)
-    r = await svc.get_readable_report(db, user.id, report_id, aff)
+    r = await svc.get_readable_report(db, user.id, report_id, aff, viewer=user)
     if r is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다.")
     return r
@@ -398,7 +398,8 @@ async def list_reports(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _require_session(db, user, session_id)
+    if await sess_svc.get_viewable_session(db, user, session_id) is None:   # 같은 그룹 보기(12-02) — 읽기는 보이면
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
     rows = await svc.list_reports(db, session_id, kfile_id=kfile_id)
     return ok([ReportListItem.model_validate(r).model_dump() for r in rows])
 
@@ -480,7 +481,7 @@ async def report_facets(
     목표를 정하기 전 '먼저 뭐가 있나'를 보는 화면. 소유분 + 같은 소속 공유분(관리자는 전사)."""
     return ok(await svc.report_facets(
         db, user.id, is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret),
+        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
     ))
 
 
@@ -534,7 +535,7 @@ async def find_reports(
     """
     rows = await svc.find_reports(
         db, user.id, is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret),
+        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
         sort=sort, order=order, limit=limit, offset=offset,
         session_id=session_id, kind=kind, project=project, dev_rev=dev_rev,
         variation=variation, doe=doe, kfile_id=kfile_id, focus=focus,
@@ -1215,7 +1216,7 @@ async def find_cae_parts(
     (소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어)."""
     rows = await svc.find_cae_rows(
         db, user.id, type_slug="cae_part", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret),
+        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
         project=project, kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor, limit=limit)
     return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
 
@@ -1234,7 +1235,7 @@ async def find_cae_load_paths(
     """리포트를 건너 하중 경로(파트 쌍)를 찾는다 — sort 가 큰 것부터. 읽을 수 있는 리포트의 것만."""
     rows = await svc.find_cae_rows(
         db, user.id, type_slug="cae_load_path", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret),
+        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
         project=project, kind=kind, min_engage_ratio=min_engage_ratio, sort=sort, limit=limit)
     return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
 
