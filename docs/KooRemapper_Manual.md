@@ -643,7 +643,7 @@ flatten_includes: true
 - **펼치지 않는 것** — 못 읽는 인클루드(없는 파일) · `*INCLUDE_TRANSFORM` 등 따라가지 않는 변종 · 깊이 상한 · 순환 · 그 파일의 폭을
   바꾸는 `*INCLUDE +`·`-` · 인클루드 `*KEYWORD` 의 폭이 주 덱과 다를 때. 까닭을 말하고 쓰지 않는다(짐작해 펼치지 않는다).
 - 값은 true·yes·1 / false·no·0 이다. 그 밖이면 「참·거짓으로 읽지 못했다」고 말하고 펼치지 않는다.
-- 분석 op(info·modelmeta·section·surfview·stackdiagram)은 이 키가 없어도 닫힘을 읽는다(§45). 제어 카드만 더하는 op(implicit·
+- 분석 op(info·modelmeta·section·surfview·surfmesh·stackdiagram)은 이 키가 없어도 닫힘을 읽는다(§45). 제어 카드만 더하는 op(implicit·
   relax·stabilize·database·contact·hfdamp …)은 쪼갠 덱에서도 예전과 같다 — 이 키를 받지 않는다.
 
 **인클루드 크기 관문(2026-11-22 · 미룬 결함 3차 4판 L-01).** 닫힘을 읽는 모든 op 은 끌어온 파일을 **열기 전에** 크기를 본다 — 줄로 담는
@@ -1278,7 +1278,7 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 > 메시 파일을 뺀 폴더)로 갈린다.
 >
 > ⚠ ~~「없는 노드를 가리키는 요소」 축은 지금도 인클루드가 있으면 단정하지 않는다~~ → **(2026-10-16) 리더가 인클루드
-> 닫힘까지 읽는다** — 분석 op(info · modelmeta · section · surfview · stackdiagram)의 메시는 닫힘을 정본으로 펼쳐 같은
+> 닫힘까지 읽는다** — 분석 op(info · modelmeta · section · surfview · surfmesh · stackdiagram)의 메시는 닫힘을 정본으로 펼쳐 같은
 > 파서로 읽는다(`KFileReader::readFileWithIncludes`). 그래서 마스터 덱의 절점·요소·파트 수와 bbox 가 실제 모델 값이고
 > (예전에는 0 · 「Mesh has no nodes」), 닫힘을 다 읽었으면 「없는 노드를 가리키는 요소」도 **단정한다**. 정수 칸 폭은 주
 > 덱 `*KEYWORD` 가 정한다(인클루드 안의 `*KEYWORD` 줄은 뺀다 · LS-DYNA 규칙). `*INCLUDE +`·`*INCLUDE -`(그 파일의 폭을
@@ -5298,6 +5298,58 @@ KooRemapper surfview <config.yaml>    # <output>_surface.svg
 
 **이 그림은 등축이다.** 3D 형상을 비등방으로 늘이면 모양 자체가 거짓이다. 적층이 얇게 보이는
 것이 사실이고 **층 두께는 `section`(실제 단면) 또는 `stackdiagram`(모식도)이 답한다.**
+
+### 45.3a `surfmesh` — 파트별 경계면 메시 (3D 뷰어 · 2026-12-02)
+
+```
+KooRemapper surfmesh <config.yaml>    # <output>_surfmesh.bin + <output>_surfmesh.json
+```
+
+웹 3D 뷰어(돌려 보기 · 파트 켜고 끄기)와 뷰어 안의 실시간 단면 비교가 읽는 **삼각형 메시**다. 그림이 아니라 데이터를 낸다 —
+그리는 것은 브라우저다. 설정 키는 `model`(필수) · `output`(필수 — 두 산출의 접두) · `max_triangles`(기본 8,000,000) 셋이다.
+
+**전체 자유면이 아니라 파트별 경계면이다.** `surfview`(§45.3)는 덱 전체에서 한 번만 나오는 면을 그린다 — 두 파트가 맞닿은 면은
+두 번 나와 묻히고, 그래서 적층의 층 경계가 없다. 뷰어는 평면으로 잘라 속을 보여야 하고 그 단면에서 층 경계가 보여야 두 과제를
+견줄 수 있다. 그래서 면을 **파트 안에서** 센다.
+
+- 솔리드 · 두께 셸 — 면은 위상 정본 `topo::facesOf` 에서 나온다. 면 열쇠는 정렬한 고유 절점 번호이고 셋 미만이면 찌그러진 면으로
+  세고 버린다. **한 파트 안에서 한 번만 나오는 열쇠**를 낸다 — 같은 파트의 두 요소가 나눈 면은 빠지고, 두 파트 사이 면은 파트마다
+  하나씩(감김은 각자 바깥) 남는다. 그 수가 `faces.interfaces` 다(실측 `flat_stack.k` 3층 360 HEX8 — 경계면 894 · 사이 면 480).
+- 셸 — 제 면(사각 · 삼각)을 낸다. 같은 파트 안에서 절점 집합이 같은 셸은 하나만 낸다.
+- 사각면은 `(0,1,2)` · `(0,2,3)` 으로 쪼갠다(위상 표의 감김 그대로). 같은 절점을 두 번 쓰는 삼각형(삼각 셸 `[a,b,c,c]` 의 둘째 ·
+  찌그러진 사각면을 쪼갠 쪽)은 내지 않는다.
+- 2차 솔리드 — 그림 op 과 **같은 판정**(`figure::secondOrderSolidPids`)이지만 거절하지 않는다. 기하를 믿을 수 없는 파트(ELFORM
+  25~28 · 칸이 모자란 카드)만 빼고 나머지를 낸다(rc 0 · `skipped.second_order_pids` · `second_order_reason`). 코너를 아는 2차
+  (16·17·23·24·29)는 코너로 내고 `notes` 에 적는다.
+- 보 · 이산 · 안전띠 · 플롯 · 질량 요소는 면이 없다. 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 `skipped.line_elements`
+  에 적고(키워드별 수는 `notes`) 아무것도 내지 않는다. 카드 줄 수를 확정할 수 없는 변형은 세지 않고 이름을 적는다.
+
+**산출 형식** — 받는 쪽이 이 꼴로 읽는다(바꾸면 `version` 을 올린다).
+
+| `<output>_surfmesh.bin`(리틀 엔디언 · 빈틈 없음) | |
+|---|---|
+| 0–3 | ASCII `KRSM` |
+| u32 · u32 · u32 · u32 | version = 1 · n_vertices · n_triangles · n_parts |
+| f32[3 × n_vertices] | 위치 xyz |
+| u32[n_vertices] | 꼭짓점의 덱 절점 번호 |
+| u32[3 × n_triangles] | 꼭짓점 차례(셋씩) |
+| u32[n_triangles] | 삼각형의 덱 요소 번호 |
+
+꼭짓점은 낸 삼각형이 쓰는 절점만 처음 쓰인 차례로 모은다. 삼각형은 **pid 오름차순**이고 파트마다 한 구간이다.
+`<output>_surfmesh.json` 은 `format` · `version` · `model` · `bin` · `bin_bytes` · `n_vertices` · `n_triangles` · `bbox_min` ·
+`bbox_max` · `parts`(구간과 같은 차례 — `pid` · `title` · `kind`(solid · shell · tshell · mixed) · `n_elements` · `first_triangle` ·
+`triangle_count` · `bbox_min` · `bbox_max`) · `faces`(`part_boundary` · `interfaces` · `degenerate`) · `skipped`(`line_elements` ·
+`second_order_pids` · `second_order_reason`) · `notes` 다. 삼각형이 하나도 없는 파트는 구간 길이가 0 이고 bbox 가 null 이다.
+파트 제목이 UTF-8 이 아니면(CP949 덱) 비 ASCII 바이트를 `?` 로 바꾸고 `notes` 에 적는다.
+
+**거절(rc 1 · 아무것도 쓰지 않는다)** — 요소가 없다 · 낼 삼각형이 없다(남은 파트가 없다) · 삼각형 수가 `max_triangles` 를 넘는다
+(그 수를 말한다) · 두 산출 가운데 하나가 설정 · 모델 · 그 인클루드와 같은 파일이다. 쓰다 멈추면 두 파일을 다 지운다.
+
+메모리 — 면을 해시 표 대신 파트마다 정렬로 센다. 한 번에 쥐는 것은 가장 큰 파트의 면 기록(면당 24 바이트)이고 삼각형은 상한까지만
+담는다. 실측(12-02 · 호스트 빌드 · `prlimit --as=8G`) — 권취 셀 덱 464 MB(2,945,892 요소 · 8 파트)가 **6.4 초 · 최대 RSS 1.6 GB** ·
+삼각형 7,853,600 · `.bin` 180 MB. 611 MB 덱(4,183,168 요소 · 10 파트 · 파트 사이 면 4,435,200)은 삼각형이 10,810,548 개라 기본
+상한에서 rc 1(9.7 초 · 아무것도 쓰지 않는다), `max_triangles: 20000000` 이면 9.6 초 · 2.0 GB · `.bin` 209 MB 다.
+회귀는 `tools/regress/test_surfmesh.py` 다.
 
 ### 45.4 `stackdiagram` — 층 모식도
 

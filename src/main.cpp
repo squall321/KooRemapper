@@ -82,6 +82,7 @@
 #include "commands/applyfold.h"
 #include "commands/section.h"
 #include "commands/surfview.h"
+#include "commands/surfmesh.h"
 #include "commands/stackdiagram.h"
 #include "commands/cleanup_nodes.h"
 #include "commands/extract_parts.h"
@@ -3113,6 +3114,26 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runSurfView(argv[2], console);
+    }
+
+    // Per-part boundary surface mesh (binary + JSON) for the 3D viewer
+    // @lat: [[commands/surfmesh]]
+    if (command == "surfmesh") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper surfmesh <config.yaml>");
+            console.info("Writes each part's boundary faces as triangles for a 3D viewer:");
+            console.info("<output>_surfmesh.bin (vertices, node ids, indices, element ids) and");
+            console.info("<output>_surfmesh.json (part ranges, face counts, what was skipped).");
+            console.info("A face shared by two parts is kept once per part, so layer interfaces");
+            console.info("stay visible when the mesh is cut by a plane.");
+            console.info("Minimal config:");
+            console.info("  model: stack.k");
+            console.info("  output: stack");
+            console.info("  max_triangles: 8000000   # refuse (rc 1, nothing written) above this");
+            return 1;
+        }
+        printBanner(console);
+        return runSurfMesh(argv[2], console);
     }
 
     // Layer stack diagram (schematic, with the neutral axis drawn on it)

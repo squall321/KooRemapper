@@ -1093,6 +1093,14 @@ elevation: 25
      {"KooRemapper surfview sv.yaml"},
      {"examples/stackwrap/flat_stack.k"},
      {"★2차 솔리드는 **코너로 그린다**(TET10 ELFORM 16·17 · 20/27/64절점 육면체 23·24·29 — 휜 모서리는 곧게).", "  실측: `convert type: tet10` 덱의 단면 총면적이 1차 원본과 같은 0.665(예전 리더는 앞 8칸만 담아 0.19).", "  **거절하는 것** — 코너 차례를 매뉴얼이 적지 않은 ELFORM 25~28 · 절점 칸이 모자란 카드(노드 8+2 쪼갬)", "자유면만 그린다 — 실측 286k 요소 덱에서 전체 면 855,575 중 자유면 57,098(6.7%)뿐이다", "★면도 **종류별 표**다 — 육면체 표로 세면 TET4 자유면이 4면이 아니라 5면(3개가 가짜)이 된다", "사각면은 삼각형 둘로 쪼갠다 — 그래야 TET 의 자유면 집합이 완전해진다", "음영은 법선과 보는 방향의 **절대** 각이다 — 부호를 쓰면 뒤집힌 요소에서 명암이 거꾸로 된다.", "  대신 **등진 삼각형 수**를 보고한다(닫힌 볼록체면 정확히 절반이어야 한다)", "★이 그림은 **등축**이다 — 3D 형상을 비등방으로 늘이면 모양 자체가 거짓이다.", "  적층이 얇게 보이는 것이 사실이고, 층 두께를 보려면 `section` 을 쓴다", "`wire: true` 면 모서리만. `ink_ratio` 가 1.0 을 넘으면 포화라고 경고한다(실측 1.94)", "삼각형을 **솎지 않는다** — 구멍이 뚫리면 그림이 거짓이다. 대신 SVG 크기를 말하고", "  5MB 를 넘으면 MCP 다운로드가 거절한다고 알린다(실측 12.2MB)", "메시를 **인클루드 닫힘까지** 읽는다(2026-10-16) — 마스터 덱도 그린다. 인클루드를 못 찾아 요소가 없으면 거절하고 그 까닭을 말한다"}},
+    {"surfmesh", "정보·메타", "파트별 경계면을 삼각형 메시(바이너리 + JSON)로 — 3D 뷰어용", "표면 메시 surfmesh 3D 뷰어 경계면 삼각형 웹", "KooRemapper surfmesh <config.yaml>",
+     {{"sm.yaml", R"KRH(model: examples/stackwrap/flat_stack.k
+output: stack
+max_triangles: 8000000
+)KRH"}},
+     {"KooRemapper surfmesh sm.yaml"},
+     {"examples/stackwrap/flat_stack.k"},
+     {"★**파트별** 경계면이다(전체 자유면이 아니다) — 한 파트 안에서 한 번만 나오는 면을 낸다. 두 파트 사이 면은 파트마다", "  하나씩(감김은 각자 바깥) 남아 평면으로 자른 단면에서 층 경계가 보인다. 그 수를 faces.interfaces 로 말한다", "  (실측 flat_stack.k 3층 360 HEX8 — 경계면 894 · 파트 사이 480 · 삼각형 1,788)", "면은 위상 정본(`topo::facesOf`)이다 — HEX8 6면 · TET4 4면 · PENTA6 5면. 사각면은 (0,1,2)·(0,2,3) 으로 쪼갠다", "셸은 제 면을 낸다(같은 파트 안에서 절점이 같은 셸은 하나만). 두께 셸(*ELEMENT_TSHELL)은 솔리드처럼 센다", "산출 — <output>_surfmesh.bin(리틀 엔디언: \"KRSM\" · u32 version 1 · n_vertices · n_triangles · n_parts ·", "  f32 위치 xyz · u32 절점 번호 · u32 꼭짓점 차례 셋씩 · u32 요소 번호) + <output>_surfmesh.json(파트 구간 ·", "  면 셈 · 뺀 것 · 알림). 삼각형은 pid 오름차순으로 파트마다 한 구간이다", "★2차 솔리드 — 기하를 믿을 수 없는 파트(ELFORM 25~28 · 칸이 모자란 카드)는 **거절하지 않고 그 파트만 뺀다**(rc 0 ·", "  skipped.second_order_pids · second_order_reason). 코너를 아는 2차(16·17·23·24·29)는 코너로 내고 notes 에 적는다", "보 · 이산 · 안전띠 · 플롯 · 질량 요소는 면이 없다 — 닫힘의 카드를 세어 skipped.line_elements 에 적기만 한다", "삼각형이 max_triangles(기본 8,000,000)를 넘으면 수를 말하고 rc 1 — 아무것도 쓰지 않는다. 요소가 없어도 rc 1", "메시를 **인클루드 닫힘까지** 읽는다 — 마스터 덱도 낸다. 산출이 설정 · 모델 · 그 인클루드와 같은 파일이면 거절한다"}},
     {"stackdiagram", "정보·메타", "파트 축범위로 층 모식도 + 중립축", "적층 모식도 층 다이어그램 stackdiagram 중립축 두께", "KooRemapper stackdiagram <config.yaml>",
      {{"sd.yaml", R"KRH(model: examples/stackwrap/flat_stack.k
 output: stack
