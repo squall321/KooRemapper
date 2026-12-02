@@ -7,4 +7,4 @@
 - [x] 2 A MCP set_campaign_settings · 옛 일곱 설명 · 계약 시험 33 · 도구 130 계약 문제 0
 - [x] 3 B 대표 업무 표(guide.json) · get_guide · 시험(이름 · 입구 · 쓰기 표지 — 변이 둘)
 - [ ] 4 C section YAML 따옴표 · 회귀 · 가지 section-yaml(다음 바이너리 판)
-- [ ] 5 전체 회귀 · 스모크 · 올림(main · dev · Drive · cae00 절) · 포털 71 에 R2 · R3 알림
+- [x] 5 전체 회귀 1243 · 스모크 여섯(도구 130) · 실측 7/7 → main `b3e688f` · Drive `dist-20261202-232119Z` · cae00 §1-22 · 포털 71 알림
