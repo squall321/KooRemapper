@@ -46,6 +46,7 @@ async def compare(deck_a: Path, sig_a: list, deck_b: Path | None, sig_b: list | 
     lock = surfmesh._LOCKS.setdefault("sec:" + key, asyncio.Lock())
     async with lock:
         if (d / "done.json").exists():
+            (d / "done.json").touch()
             st = json.loads((d / "done.json").read_text(encoding="utf-8"))
             return st, (d / "section.svg").read_text(encoding="utf-8"), "hit"
         async with surfmesh._SEM:
@@ -63,4 +64,5 @@ async def compare(deck_a: Path, sig_a: list, deck_b: Path | None, sig_b: list | 
         (d / "section.svg").write_text(r["svg"], encoding="utf-8")
         (d / "done.json").write_text(json.dumps(r["summary"], ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(d / "work", ignore_errors=True)
+        surfmesh.prune(keep=d)
         return r["summary"], r["svg"], "miss"

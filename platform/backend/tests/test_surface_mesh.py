@@ -130,3 +130,21 @@ def test_paths_that_yaml_would_reread_are_refused_before_the_binary_runs():
         with pytest.raises(surfmesh.SurfMeshError) as e:
             surfmesh.yaml_path(Path(bad))
         assert e.value.status == 422
+
+
+@needs_bin
+async def test_the_cache_keeps_under_its_cap_by_dropping_the_least_recently_used(db, monkeypatch):
+    b = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            s, ids = await _setup(c, b)
+            url = f"/api/v1/sessions/{s['id']}/files/{ids['two.k']}/surface-mesh"
+            monkeypatch.setattr(settings, "surface_mesh_cache_mb", 0)     # 상한 0 — 새로 쓴 것만 남는다
+            assert (await c.get(url, params={"mode": "parts"}, headers=auth(b))).json()["data"]["cache"] == "miss"
+            assert (await c.get(url, params={"mode": "outer"}, headers=auth(b))).json()["data"]["cache"] == "miss"
+            again = (await c.get(url, params={"mode": "parts"}, headers=auth(b))).json()["data"]
+            assert again["cache"] == "miss" and again["n_triangles"] == 24, "상한을 넘었는데 오래된 항목이 남았다"
+            monkeypatch.setattr(settings, "surface_mesh_cache_mb", 5000)
+            assert (await c.get(url, params={"mode": "parts"}, headers=auth(b))).json()["data"]["cache"] == "hit"
+    finally:
+        await drop(b)

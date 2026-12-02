@@ -48,6 +48,32 @@ def cache_root() -> Path:
     return Path(settings.storage_dir) / ".cache" / "surfmesh"
 
 
+def prune(keep: Path | None = None) -> int:
+    """캐시(표면 · 단면) 전체가 상한(KOORM_SURFACE_MESH_CACHE_MB)을 넘으면 오래 안 쓴 항목(done.json 시각)부터 지운다 — 지운 수.
+
+    keep 은 방금 쓴 항목이라 지우지 않는다. 다른 요청이 쓰는 중인 항목(done.json 이 아직 없다)은 건드리지 않는다.
+    """
+    root = cache_root().parent
+    entries = []
+    for done in root.glob("*/*/*/done.json"):
+        d = done.parent
+        try:
+            size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
+            entries.append((done.stat().st_mtime, size, d))
+        except OSError:
+            continue
+    total, cap, n = sum(e[1] for e in entries), settings.surface_mesh_cache_mb * 1024 * 1024, 0
+    for _, size, d in sorted(entries):
+        if total <= cap:
+            break
+        if keep is not None and d == keep:
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        total -= size
+        n += 1
+    return n
+
+
 def _bin_identity() -> str:
     b = Path(settings.kooremapper_bin)
     try:
@@ -111,6 +137,8 @@ async def get_surface(deck: Path, *, file_sha: str, session_sig: str, mode: str,
         async with lock:
             state = json.loads(done.read_text(encoding="utf-8")) if done.exists() else None
             hit = state is not None
+            if hit:
+                done.touch()
             if state is None:
                 async with _SEM:
                     try:
@@ -132,6 +160,7 @@ async def get_surface(deck: Path, *, file_sha: str, session_sig: str, mode: str,
                     raise SurfMeshError(422, "표면을 만들지 못했다 — " + (r["message"] or "까닭 모름"))
                 shutil.rmtree(d / "work", ignore_errors=True)
                 done.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                prune(keep=d)
         if state["ok"]:
             fb = None
             if first_refusal is not None:

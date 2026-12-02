@@ -207,6 +207,8 @@ class Settings(BaseSettings):
     surface_mesh_max_triangles: int = 4_000_000
     surface_mesh_outer_max_triangles: int = 4_000_000
     surface_mesh_timeout_s: int = 300
+    # 표면 · 단면 캐시(<storage>/.cache) 상한 MB — 새로 쓴 뒤 넘으면 오래 안 쓴 것부터 지운다(지워도 다음에 다시 만든다)
+    surface_mesh_cache_mb: int = 5000
 
     @property
     def is_development(self) -> bool:
