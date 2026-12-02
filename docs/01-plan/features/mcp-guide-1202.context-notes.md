@@ -8,3 +8,14 @@
   import_session_files 로 가져오는 차례로 짰다(REST · 콘솔은 가져오지 않고 바로 견준다).
 - 「확인할 쓰기」 는 차례 안의 쓰기 표지 도구 전부 — 표가 쓰기를 빠뜨리면 에이전트가 사람에게 묻지 않고 쓴다(시험이 막는다).
 - MCP 이미지에는 의존만 있고 server.py 는 리포에서 읽는다 — guide.json 도 git 으로 간다(SIF 다시 굽기 없음).
+
+## 2. section 따옴표 — 가지 section-yaml(다음 바이너리 판)
+- `section` 과 같은 한 줄 읽기를 쓰던 일곱(surfview · stackdiagram · stackwrap · refshell · linkage-fit · foldsurface · applyfold)도 함께 고쳤다 —
+  고치기 전엔 따옴표 값이 아예 안 돌아(경로를 못 열거나 `"wrapped".k` 같은 이름) 지금 쓰는 설정이 달라질 것이 없다. extract-parts ·
+  cleanup-nodes 는 다른 결함 — 줄 전체에서 주석을 먼저 떼어 따옴표 안 ` #` 를 잘랐다(`output: "ex #2.k"` 가 rc 0 으로 `"ex` 를 썼다).
+- 큰따옴표 안 이스케이프를 푼다(PyYAML 과 같다). 플랫폼 YAML 쓰기(argbuild `_dump_yaml` · pyKooCAE `_IndentDumper`)는 역슬래시를 큰따옴표로
+  쓰지 않는다(평문 · 홑따옴표 · 큰따옴표면 `\\`) — 26 경우를 새 바이너리가 yaml.safe_load 와 같게 읽는다(옛 바이너리 14 어긋남).
+- 바이너리가 나간 뒤 할 수 있는 것 — `surfmesh.yaml_path` 가 `#` 든 경로를 거절하는 대신 따옴표로 감싸 쓰기(그 주석 · 시험 문장도 함께).
+- 남은 기존 문제(이번 범위 밖 · 사용자 결정 거리) — ① extract-parts · cleanup-nodes 가 흐름 목록을 따옴표 안 쉼표에서도 가른다(`['a, b']`).
+  ② 옛 op 서른쯤은 바깥 따옴표만 벗기고 이스케이프를 풀지 않는다 — pyKooCAE 쓰기가 비 ASCII 경로를 큰따옴표 `\uD55C…` 로 내면 그 op 은 못 연다
+  (플랫폼 쓰기는 allow_unicode 라 닿지 않는다).
