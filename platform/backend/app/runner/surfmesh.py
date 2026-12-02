@@ -67,11 +67,22 @@ def session_signature(files: list[tuple[str, str | None]]) -> str:
     return hashlib.sha256(json.dumps(sorted((n, s or "") for n, s in files)).encode()).hexdigest()[:24]
 
 
+def yaml_path(p: Path) -> str:
+    """YAML 값으로 쓸 경로 — 따옴표 없이 쓴다(`section` 은 따옴표를 벗기지 않아 글자 그대로 경로에 붙인다 · 12-02 실측). 그래서 YAML 에서
+    뜻이 바뀌는 글자(# · 따옴표 · 앞뒤 공백 · 줄바꿈)가 든 경로는 부르기 전에 거절한다. 세션 파일 이름은 이미 [A-Za-z0-9._-] 만 남기므로
+    이 거절은 설정된 저장 경로(KOORM_STORAGE_DIR)를 지키는 안전띠다."""
+    s = str(p)
+    if any(c in s for c in "#\"'\n\r") or s != s.strip():
+        raise SurfMeshError(422, "경로에 YAML 에서 뜻이 바뀌는 글자가 있다 — 저장 경로 설정을 보라.")
+    return s
+
+
 def _run_once(deck: Path, out_dir: Path, *, outer: bool, pids: list[int] | None, limit: int, timeout: int) -> dict:
     """바이너리를 한 번 — {ok, summary?, bin?, too_many?, message}. 예외를 내지 않는다(바이너리가 없으면 FileNotFoundError)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg = out_dir / "surfmesh.yaml"
-    lines = [f"model: {deck}", f"output: {out_dir / 'm'}", f"max_triangles: {limit}", f"outer_only: {'true' if outer else 'false'}"]
+    lines = [f"model: {yaml_path(deck)}", f"output: {yaml_path(out_dir / 'm')}", f"max_triangles: {limit}",
+             f"outer_only: {'true' if outer else 'false'}"]
     if pids:
         lines.append("pids: [" + ", ".join(str(int(p)) for p in pids) + "]")
     cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")

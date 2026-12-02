@@ -120,3 +120,13 @@ async def test_an_old_binary_that_lacks_surfmesh_answers_501_not_500(db, tmp_pat
     finally:
         await drop(b)
     assert os.access(fake, os.X_OK)
+
+
+def test_paths_that_yaml_would_reread_are_refused_before_the_binary_runs():
+    # section 은 따옴표를 벗기지 않는다(12-02 실측) — 따옴표로 감쌀 수 없어 뜻이 바뀌는 글자가 든 경로는 부르기 전에 거절한다
+    from app.runner import surfmesh
+    assert surfmesh.yaml_path(Path("/data/svc/kooremapper/storage/u1/s1/main.k")).endswith("main.k")
+    for bad in ("/data/a #b/m.k", '/data/a"b/m.k', "/data/a'b/m.k", "/data/a\nb/m.k", " /data/m.k"):
+        with pytest.raises(surfmesh.SurfMeshError) as e:
+            surfmesh.yaml_path(Path(bad))
+        assert e.value.status == 422

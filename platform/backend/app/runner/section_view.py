@@ -23,12 +23,12 @@ def _key(parts: list) -> str:
 
 def _run(deck_a: Path, deck_b: Path | None, out: Path, p: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    lines = [f"model: {deck_a}", f"output: {out / 's'}", f"axis: {p['axis']}", f"mode: {p['mode']}",
+    lines = [f"model: {surfmesh.yaml_path(deck_a)}", f"output: {surfmesh.yaml_path(out / 's')}", f"axis: {p['axis']}", f"mode: {p['mode']}",
              f"isotropic: {'true' if p['isotropic'] else 'false'}", f"width: {p['width']}", f"height: {p['height']}"]
     if p.get("at") is not None:
         lines.append(f"at: {float(p['at']):.17g}")
     if deck_b is not None:
-        lines.append(f"compare: {deck_b}")
+        lines.append(f"compare: {surfmesh.yaml_path(deck_b)}")
     (out / "section.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     res = run_kooremapper(["section", str(out / "section.yaml")], cwd=out, timeout=settings.surface_mesh_timeout_s)
     text = (res.stdout or "") + "\n" + (res.stderr or "")
