@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section 과 같은 꼴 파서 일곱이 따옴표째 경로로 읽던 것을 막는다
-"""`section` 과 같은 꼴 파서 일곱의 YAML 값 따옴표 (2026-12-02).
+# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section · 같은 꼴 일곱 · extract-parts · cleanup-nodes 의 따옴표 값
+"""`section` · 같은 꼴 파서 일곱 · extract-parts · cleanup-nodes 의 YAML 값 따옴표 (2026-12-02).
 
 왜 이 시험이 있나.
 
@@ -18,6 +18,11 @@
   함께 들인 여덟과 같은 묶음 — test_yaml_dir_paths 의 EIGHT). 예전엔 입력 경로를 따옴표째 찾다 rc=1 이었고, foldsurface 처럼
   입력이 없는 op 은 rc=0 으로 '"fold"_curve.csv' 같은 따옴표 든 이름의 파일을 썼다. 묶음 시험은 help 사례(tools/help/ops_help.py)를
   돌려, 입력 경로 값은 공백 · ' #' 든 이름의 사본 + 큰따옴표 + 뒤 주석으로, output 값은 작은따옴표로 바꿔 같은 산출 이름이 나오는지 본다.
+
+  extract-parts · cleanup-nodes 는 따옴표는 벗겼지만 주석을 **줄 전체**에서 먼저 뗐다 — 줄 맨 앞이 키라 값의 따옴표를 인용으로
+  보지 못해 따옴표 안 ' #' 을 주석으로 잘랐다. 'model: "a #1.k"' 는 '"a' 를 찾다 rc=1, 'output: "ex #2.k"' 는 **rc=0 으로 '"ex' 라는
+  파일**을 썼고(가장 나쁜 꼴 — 조용히 틀린 이름), 목록 항목 '- "part #1 solid"' 는 '"part' 가 되어 고를 파트가 없었다(rc=1).
+  흐름 목록 '["part #1*"]' 은 '[' 뒤 따옴표를 인용으로 봐 예전에도 됐다(E-5 — 고친 뒤에도 같은지 본다).
 
 usage: test_yaml_quoted_values.py <KooRemapper 바이너리>
 """
@@ -233,6 +238,92 @@ def family_case(binary, root, spec):
           (missing, quoted_names(tmp)))
 
 
+def report_of(path):
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def extract_cleanup_cases(binary, d):
+    """extract-parts · cleanup-nodes — 값 · 목록 항목의 따옴표 안 ' #' 은 값, 따옴표 밖 ' #' 은 주석."""
+    sp = "in #1"
+    asm = os.path.join(d, sp, "asm #1.k")
+    os.makedirs(os.path.join(d, sp))
+    os.makedirs(os.path.join(d, "plain"))
+    src = open(os.path.join(KR, "examples", "extract-parts", "assembly.k"), encoding="utf-8").read()
+    assert "\npart one solid\n" in src
+    src = src.replace("\npart one solid\n", "\npart #1 solid\n")      # 제목에 ' #' 이 든 파트(PID 1)
+    for folder, name in ((sp, "asm #1.k"), ("plain", "asm.k")):
+        with open(os.path.join(d, folder, name), "w", newline="\n", encoding="utf-8") as f:
+            f.write(src)
+        shutil.copy(os.path.join(KR, "examples", "extract-parts", "part2_include.k"), os.path.join(d, folder))
+    demo = os.path.join(KR, "examples", "cleanup-nodes", "cleanup_demo.k")
+    shutil.copy(demo, os.path.join(d, sp, "demo #1.k"))
+    shutil.copy(demo, os.path.join(d, "demo.k"))
+
+    # ── E: extract-parts ──
+    write(os.path.join(d, "e1.yaml"), ['model: "%s/asm #1.k"' % sp, 'output: "ex #1.k"   # 산출', "parts: [1]",
+                                       'report: "er #1.json"'])
+    rc, out = run(binary, d, "extract-parts", "e1.yaml")
+    check("E-1 큰따옴표 model · output · report(' #') — rc=0", rc == 0, out[-300:])
+    check("E-1 산출 'ex #1.k' · 보고 'er #1.json' (따옴표 · 주석 없이)",
+          os.path.exists(os.path.join(d, "ex #1.k")) and report_of(os.path.join(d, "er #1.json")).get("ok") is True,
+          os.listdir(d))
+    write(os.path.join(d, "e1b.yaml"), ["model: plain/asm.k", 'output: "ex #1b.k"', "parts: [1]"])
+    rc, out = run(binary, d, "extract-parts", "e1b.yaml")
+    check("E-1b 따옴표 output 만 — 예전엔 rc=0 으로 '\"ex' 를 썼다",
+          rc == 0 and os.path.exists(os.path.join(d, "ex #1b.k")), (rc, os.listdir(d)))
+    write(os.path.join(d, "e2.yaml"), ["model: plain/asm.k", "output: e2.k", "report: e2.json", "part_titles:",
+                                       '  - "part #1 solid"   # 제목에 #'])
+    rc, out = run(binary, d, "extract-parts", "e2.yaml")
+    check("E-2 큰따옴표 목록 항목 '- \"part #1 solid\"' → 파트 1", rc == 0 and
+          report_of(os.path.join(d, "e2.json")).get("parts_selected") == [1], out[-300:])
+    write(os.path.join(d, "e3.yaml"), ["model: plain/asm.k", "output: e3.k", "report: e3.json", "part_titles:",
+                                       "  - 'part #1 solid'"])
+    rc, out = run(binary, d, "extract-parts", "e3.yaml")
+    check("E-3 작은따옴표 목록 항목 → 파트 1", rc == 0 and
+          report_of(os.path.join(d, "e3.json")).get("parts_selected") == [1], out[-300:])
+    write(os.path.join(d, "e4.yaml"), ["model: plain/asm.k", "output: e4.k   # 산출 #2", "report: e4.json",
+                                       "part_titles:", "  - part*solid*   # 메모 #3"])
+    rc, out = run(binary, d, "extract-parts", "e4.yaml")
+    check("E-4 따옴표 없는 ' #' 은 주석(값 · 목록 항목) → e4.k · 파트 1, 2", rc == 0 and
+          os.path.exists(os.path.join(d, "e4.k")) and
+          report_of(os.path.join(d, "e4.json")).get("parts_selected") == [1, 2], out[-300:])
+    write(os.path.join(d, "e5.yaml"), ["model: plain/asm.k", "output: e5.k", "report: e5.json",
+                                       'part_titles: ["part #1*"]   # 흐름 목록'])
+    rc, out = run(binary, d, "extract-parts", "e5.yaml")
+    check("E-5 흐름 목록의 따옴표 항목(' #') → 파트 1", rc == 0 and
+          report_of(os.path.join(d, "e5.json")).get("parts_selected") == [1], out[-300:])
+
+    # ── C: cleanup-nodes ──
+    write(os.path.join(d, "c1.yaml"), ['model: "%s/demo #1.k"' % sp, 'output: "cl #1.k"   # 산출', "mode: safe",
+                                       'report: "cr #1.json"'])
+    rc, out = run(binary, d, "cleanup-nodes", "c1.yaml")
+    check("C-1 큰따옴표 model · output · report(' #') — rc=0", rc == 0, out[-300:])
+    check("C-1 산출 'cl #1.k' · 보고 'cr #1.json'",
+          os.path.exists(os.path.join(d, "cl #1.k")) and os.path.exists(os.path.join(d, "cr #1.json")), os.listdir(d))
+    write(os.path.join(d, "c2.yaml"), ["model: demo.k", "output: 'cl #2.k'", "mode: safe"])
+    rc, out = run(binary, d, "cleanup-nodes", "c2.yaml")
+    check("C-2 작은따옴표 output 만 — 예전엔 rc=0 으로 \"'cl\" 을 썼다",
+          rc == 0 and os.path.exists(os.path.join(d, "cl #2.k")), (rc, os.listdir(d)))
+    write(os.path.join(d, "c3.yaml"), ["model: demo.k", "output: c3.k", "mode: safe", "report: c3.json",
+                                       "keep_referenced_by:", '  - "*CONSTRAINED_NODAL_RIGID_BODY"   # 강체 #2'])
+    rc, out = run(binary, d, "cleanup-nodes", "c3.yaml")
+    check("C-3 큰따옴표 목록 항목 + 뒤 주석 → kept_by 에 강체",
+          rc == 0 and "*CONSTRAINED_NODAL_RIGID_BODY" in report_of(os.path.join(d, "c3.json")).get("kept_by", {}),
+          out[-300:])
+    write(os.path.join(d, "c4.yaml"), ["model: demo.k", "output: c4.k   # 산출 #2", "mode: safe", "report: c4.json",
+                                       "keep_referenced_by:", "  - CONSTRAINED_NODAL_RIGID_BODY # 강체"])
+    rc, out = run(binary, d, "cleanup-nodes", "c4.yaml")
+    check("C-4 따옴표 없는 ' #' 은 주석(값 · 목록 항목)",
+          rc == 0 and os.path.exists(os.path.join(d, "c4.k")) and
+          "*CONSTRAINED_NODAL_RIGID_BODY" in report_of(os.path.join(d, "c4.json")).get("kept_by", {}), out[-300:])
+
+    check("E/C 따옴표가 든 이름의 파일을 만들지 않았다", not quoted_names(d) and
+          not [f for f in os.listdir(d) if f.startswith("'")], quoted_names(d))
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: test_yaml_quoted_values.py <KooRemapper 바이너리>")
@@ -250,6 +341,9 @@ def main():
         specs = {sp["name"]: sp for sp in OPS}
         for name in FAMILY:
             family_case(binary, os.path.join(d, "family"), specs[name])
+        print("[extract-parts · cleanup-nodes — 줄 전체가 아니라 값에서 주석을 뗀다]")
+        os.makedirs(os.path.join(d, "ec"))
+        extract_cleanup_cases(binary, os.path.join(d, "ec"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

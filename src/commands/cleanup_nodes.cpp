@@ -64,11 +64,10 @@ namespace {
 // 작은 보조
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::string stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                          (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+// YAML 값 하나 — 주석을 떼고(따옴표 안 ' #' 은 값) 감싼 따옴표를 벗긴다(공통 규칙 · util/YamlComment.h).
+// 예전엔 줄 전체에서 주석을 먼저 떼고 따옴표만 벗겨, 따옴표가 값 맨 앞이 아니라 따옴표 안 ' #' 을 주석으로 봤다(2026-12-02)
+std::string yamlValue(const std::string& s) {
+    return KooRemapper::yamlDecodeQuotedScalar(trim(KooRemapper::yamlStripComment(s)));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -854,18 +853,22 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     bool inKeepList = false;
     std::string raw;
     while (std::getline(yf, raw)) {
+        // ★줄 구조(빈 줄 · 목록 항목 · 쌍점 자리)는 예전처럼 줄 전체에서 주석을 뗀 꼴(tr)로 보고, 값은 원래 줄(full)의 값 부분에서
+        //   yamlValue 로 읽는다 — 예전엔 'model: "a #1.k"' 가 '"a' 를 찾다 rc 1, 'output: "ex #2.k"' 는 rc 0 으로 '"ex' 파일을 썼고
+        //   keep_referenced_by 의 목록 항목도 같은 규칙이다(2026-12-02 실측). tr 은 full 의 앞부분이라 대시 · 쌍점 자리가 같다
         std::string l = KooRemapper::yamlStripComment(raw);
         std::string tr = trim(l);
         if (tr.empty()) continue;
+        const std::string full = trim(raw);
         if (inKeepList && tr.substr(0, 2) == "- ") {
-            o.keepKeywords.push_back(stripQuotes(trim(tr.substr(2))));
+            o.keepKeywords.push_back(yamlValue(full.substr(2)));
             continue;
         }
         inKeepList = false;
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
-        std::string val = stripQuotes(trim(tr.substr(c + 1)));
+        std::string val = yamlValue(full.substr(c + 1));
         if (key == "model" || key == "input") o.model = val;
         else if (key == "output") o.output = val;
         else if (key == "report") o.reportPath = val;
@@ -882,7 +885,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
                 std::istringstream ss(inner);
                 std::string tok;
                 while (std::getline(ss, tok, ',')) {
-                    tok = stripQuotes(trim(tok));
+                    tok = yamlValue(tok);
                     if (!tok.empty()) o.keepKeywords.push_back(tok);
                 }
             } else {
