@@ -16,11 +16,13 @@ from app.modules.sessions.schemas import (
     FileImport,
     FileRead,
     PartRename,
+    SectionCompare,
     SessionCreate,
     SessionRead,
     SessionUpdate,
 )
 from app.config import settings
+from app.runner import section_view, surfmesh
 from app.shared import part_search, storage
 from app.shared import visibility as vis
 from app.shared.auth import get_current_user
@@ -375,6 +377,98 @@ async def inspect_file(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     # sha256 은 파일 행의 것(덱 판을 가리는 지문 — 리스크 앱 RK-06 이 여기서 찾는다, 2026-11-17)
     return ok({"filename": f.filename, "sha256": f.sha256, "meta": f.meta or {}})
+
+
+def _pid_list(pids: str | None) -> list[int] | None:
+    if not pids:
+        return None
+    out = sorted({int(x) for x in pids.split(",")})
+    if len(out) > 500:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pids 는 500 개까지다.")
+    return out
+
+
+async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
+    """보이는 파일의 표면을 캐시에서 꺼내거나 만든다 — 세션의 올린 파일 지문 묶음이 열쇠에 든다(인클루드가 바뀌면 다시 잰다)."""
+    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    if f is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
+    pl = _pid_list(pids)
+    files = await svc.list_files(db, session_id)
+    sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    try:
+        sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
+                                        mode=mode, pids=pl)
+    except surfmesh.SurfMeshError as e:
+        raise HTTPException(e.status, e.message)
+    return sm, pl
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/surface-mesh",
+            dependencies=[Depends(rate_limit("surface", settings.ratelimit_upload_per_min))])
+async def surface_mesh(
+    session_id: str,
+    file_id: int,
+    mode: str = Query("auto", pattern="^(auto|parts|outer)$", description="parts 파트별 경계면 · outer 겉면 · auto 파트별을 해 보고 넘치면 겉면"),
+    pids: str | None = Query(None, pattern=r"^\d+(,\d+)*$", max_length=4000, description="이 파트들만(쉼표) — 큰 덱에서 고른 부품을 자세히"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """3D 뷰어 표면의 요지 — 파트 표(삼각형 구간 · bbox) · 셈 · 뺀 것 · 쓴 꼴(`mode_used` · `fallback`) · 바이너리 주소(`bin_url`).
+
+    같은 그룹 보기 B(사용자 결정 12-02). 읽기 판정(보이면). 잡 없이 API 에서 바이너리 `surfmesh` 를 돌려 캐시에 둔다(같은 덱 · 같은 꼴은 한 번).
+    """
+    sm, pl = await _surface(db, user, session_id, file_id, mode, pids)
+    q = f"?mode={sm.mode_used}" + (f"&pids={','.join(map(str, pl))}" if pl else "")
+    return ok({**sm.summary, "mode_requested": mode, "mode_used": sm.mode_used, "fallback": sm.fallback, "cache": sm.cache,
+               "bin_url": f"/sessions/{session_id}/files/{file_id}/surface-mesh.bin{q}"})
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/surface-mesh.bin")
+async def surface_mesh_bin(
+    session_id: str,
+    file_id: int,
+    mode: str = Query("auto", pattern="^(auto|parts|outer)$"),
+    pids: str | None = Query(None, pattern=r"^\d+(,\d+)*$", max_length=4000),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """3D 뷰어 표면 바이너리(KRSM v1 — 꼭짓점 · 절점 번호 · 삼각형 · 요소 번호). 요지(`…/surface-mesh`)와 같은 열쇠의 캐시다."""
+    sm, _ = await _surface(db, user, session_id, file_id, mode, pids)
+    return FileResponse(sm.bin_path, media_type="application/octet-stream", filename="surface.krsm")
+
+
+async def _deck_and_sig(db, user, ref) -> tuple:
+    f = await svc.get_viewable_file(db, user, ref.session_id, ref.file_id)
+    if f is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"덱을 찾을 수 없습니다(세션 {ref.session_id} · 파일 {ref.file_id}).")
+    files = await svc.list_files(db, ref.session_id)
+    sig = [f.sha256 or f"file:{f.id}", surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])]
+    return f, sig
+
+
+@router.post("/section-compare", dependencies=[Depends(rate_limit("surface", settings.ratelimit_upload_per_min))])
+async def section_compare(
+    body: SectionCompare,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """두 덱을 한 평면으로 잘라 단면 그림(SVG)과 요지 — 다른 세션 · 다른 과제의 덱도(둘 다 보이면). 엔진은 `section`.
+
+    같은 그룹 보기 C1(사용자 결정 12-02 — 두 과제 단면 비교 「둘 다」 의 그림 쪽). 잡 없이 API 에서 그리고 캐시에 둔다. panels 는 덱마다 축 ·
+    축척을 따로, overlay 는 같은 평면으로 겹친다(두 번째 덱이 점선). at 을 비우면 bbox 가운데.
+    """
+    fa, sa = await _deck_and_sig(db, user, body.a)
+    fb, sb = (await _deck_and_sig(db, user, body.b)) if body.b else (None, None)
+    params = body.model_dump(include={"axis", "at", "mode", "isotropic", "width", "height"})
+    try:
+        summary, svg, cache = await section_view.compare(storage.abs_path(fa.rel_path), sa,
+                                                         storage.abs_path(fb.rel_path) if fb else None, sb, params)
+    except surfmesh.SurfMeshError as e:
+        raise HTTPException(e.status, e.message)
+    return ok({"summary": summary, "svg": svg, "cache": cache,
+               "a": {"session_id": body.a.session_id, "file_id": fa.id, "filename": fa.filename},
+               "b": {"session_id": body.b.session_id, "file_id": fb.id, "filename": fb.filename} if fb else None})
 
 
 @router.get("/sessions/{session_id}/files/{file_id}/parts/search")

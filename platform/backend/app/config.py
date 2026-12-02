@@ -200,6 +200,13 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_timeout_s: float = 20.0
 
+    # --- 3D 뷰어 표면(같은 그룹 보기 B — 바이너리 `surfmesh` 를 API 에서) ---
+    # 파트별 경계면 상한(삼각형) — 넘으면 auto 가 겉면(전체 자유면)으로 넘어간다. 400만 삼각형 ≈ .bin 80 ~ 100 MB(브라우저가 받는 크기).
+    # 실측(12-02): 권취 배터리 418만 요소 덱은 파트별 1,081만 · 209 MB 라 겉면으로 간다.
+    surface_mesh_max_triangles: int = 4_000_000
+    surface_mesh_outer_max_triangles: int = 8_000_000
+    surface_mesh_timeout_s: int = 300
+
     @property
     def is_development(self) -> bool:
         return self.app_env.lower() == "development"

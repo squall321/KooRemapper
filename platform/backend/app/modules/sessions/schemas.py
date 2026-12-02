@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +17,23 @@ class FileImport(BaseModel):
     """남의 세션(보이는 것)의 파일을 내 세션으로 가져온다 — 덱과 인클루드를 한 번에 가져오게 여럿."""
     from_session_id: str = Field(min_length=1, max_length=26)
     file_ids: list[int] = Field(min_length=1, max_length=50)
+
+
+class DeckRef(BaseModel):
+    session_id: str = Field(min_length=1, max_length=26)
+    file_id: int = Field(ge=1)
+
+
+class SectionCompare(BaseModel):
+    """두 덱(보이는 아무 세션 — 과제가 달라도)을 한 평면으로 잘라 단면 그림 — 엔진은 `section`. b 가 없으면 a 하나만."""
+    a: DeckRef
+    b: DeckRef | None = None
+    axis: Literal["auto", "x", "y", "z"] = "auto"
+    at: float | None = None
+    mode: Literal["panels", "overlay"] = "panels"
+    isotropic: bool = False
+    width: int = Field(default=1200, ge=430, le=4000)
+    height: int = Field(default=900, ge=240, le=4000)
 
 
 class SessionUpdate(BaseModel):
