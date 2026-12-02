@@ -6,6 +6,7 @@ import { LoginPage } from '@/modules/auth/LoginPage'
 import { DashboardPage } from '@/modules/dashboard/DashboardPage'
 import { SessionsPage } from '@/modules/sessions/SessionsPage'
 import { SessionDetailPage } from '@/modules/sessions/SessionDetailPage'
+import { MeshViewerPage } from '@/modules/sessions/MeshViewerPage'
 import { OperationsPage } from '@/modules/operations/OperationsPage'
 import { TokensPage } from '@/modules/tokens/TokensPage'
 import { AccountPage } from '@/modules/account/AccountPage'
@@ -40,6 +41,7 @@ export function App() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/sessions/:id" element={<SessionDetailPage />} />
+        <Route path="/sessions/:id/files/:fid/view" element={<MeshViewerPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/tokens" element={<TokensPage />} />
         <Route path="/system" element={<SystemPage />} />

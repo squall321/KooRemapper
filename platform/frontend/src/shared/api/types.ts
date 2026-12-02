@@ -754,3 +754,57 @@ export interface ReportContactProfile {
   matrix?: { pairs: string[]; values: (number | null)[][] } | null
   matrix_note?: string
 }
+
+// ── 3D 뷰어(같은 그룹 보기 B · C · D) ──
+export interface SurfPart {
+  pid: number
+  title: string
+  kind: 'solid' | 'shell' | 'tshell' | 'mixed'
+  n_elements: number
+  first_triangle: number
+  triangle_count: number
+  bbox_min: [number, number, number] | null
+  bbox_max: [number, number, number] | null
+}
+
+export interface SurfaceMesh {
+  format: 'KRSM'
+  version: number
+  model: string
+  n_vertices: number
+  n_triangles: number
+  bin_bytes: number
+  bbox_min: [number, number, number]
+  bbox_max: [number, number, number]
+  parts: SurfPart[]
+  faces: { part_boundary: number; interfaces: number; degenerate: number }
+  skipped: { line_elements: number; second_order_pids: number[]; second_order_reason: string | null }
+  notes: string[]
+  mode?: 'part_boundary' | 'outer'
+  pids_filter?: number[] | null
+  pids_missing?: number[]
+  mode_requested: 'auto' | 'parts' | 'outer'
+  mode_used: 'parts' | 'outer'
+  fallback: string | null
+  cache: 'hit' | 'miss'
+  bin_url: string
+}
+
+export interface PartSearchItem { pid: number; title: string; score: number; how: string; why: string[] }
+export interface PartSearch {
+  query: string
+  n_parts: number
+  total: number
+  items: PartSearchItem[]
+  llm: { state: 'off' | 'skipped' | 'ok' | 'error'; note: string; why: string; cached?: boolean }
+}
+
+export interface DeckRef { session_id: string; file_id: number }
+export interface SectionCompareResult {
+  summary: Record<string, unknown> & { axis?: string; at?: number }
+  svg: string
+  cache: 'hit' | 'miss'
+  a: DeckRef & { filename: string }
+  b: (DeckRef & { filename: string }) | null
+}
+

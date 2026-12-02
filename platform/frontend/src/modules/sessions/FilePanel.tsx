@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriangle, CopyPlus } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriangle, CopyPlus, Box } from 'lucide-react'
 import { deleteFile, downloadFile, getIncludeStatus, uploadFiles } from '@/shared/api/endpoints'
 import type { SessionFile } from '@/shared/api/types'
 import type { RefDangling } from '@/shared/api/endpoints'
@@ -155,6 +156,12 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                     <span className="truncate flex-1">{f.filename}</span>
                     <Badge tone={f.kind === 'output' ? 'succeeded' : 'default'}>{f.kind}</Badge>
                     {typeof m.nodes === 'number' && <span className="text-xs text-muted">{m.nodes}N/{m.elements}E</span>}
+                    {/* 3D 뷰어 — 요소가 있는 덱만(돌려 보기 · 부품 찾기 · 단면 넘겨 보기 · 다른 과제 덱과 비교) */}
+                    {typeof m.elements === 'number' && m.elements > 0 && (
+                      <Link to={`/sessions/${sessionId}/files/${f.id}/view`} title="3D 로 보기 · 부품 찾기 · 단면">
+                        <Button size="sm" variant="ghost"><Box size={14} /></Button>
+                      </Link>
+                    )}
                     <Button size="sm" variant="ghost" onClick={() => downloadFile(sessionId, f.id, f.filename)}><Download size={14} /></Button>
                     {readOnly ? (
                       <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기"

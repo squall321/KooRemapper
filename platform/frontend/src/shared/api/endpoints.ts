@@ -5,6 +5,7 @@ import type {
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
   SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User,
+  DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
 
@@ -669,3 +670,26 @@ export async function mediaBlobUrl(sessionId: string, fileId: number, path: stri
   const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
   return URL.createObjectURL(new Blob([res.data as Blob], { type: mediaMime(path) }))
 }
+
+// ── 3D 뷰어 — 표면 요지 · 표면 바이너리(KRSM) · 부품 찾기 · 두 덱 단면 그림 ──
+export async function getSurfaceMesh(sessionId: string, fileId: number, opts: { mode?: 'auto' | 'parts' | 'outer'; pids?: number[] } = {}): Promise<SurfaceMesh> {
+  const params: Record<string, string> = { mode: opts.mode ?? 'auto' }
+  if (opts.pids?.length) params.pids = opts.pids.join(',')
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/surface-mesh`, { params })
+  return unwrap<SurfaceMesh>(data)
+}
+export async function getSurfaceMeshBin(binUrl: string): Promise<ArrayBuffer> {
+  const res = await api.get(binUrl, { responseType: 'arraybuffer' })
+  return res.data as ArrayBuffer
+}
+export async function searchParts(sessionId: string, fileId: number, q: string): Promise<PartSearch> {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/parts/search`, { params: { q } })
+  return unwrap<PartSearch>(data)
+}
+export async function sectionCompare(body: {
+  a: DeckRef; b?: DeckRef | null; axis: 'auto' | 'x' | 'y' | 'z'; at?: number | null; mode: 'panels' | 'overlay'; isotropic?: boolean
+}): Promise<SectionCompareResult> {
+  const { data } = await api.post('/section-compare', body)
+  return unwrap<SectionCompareResult>(data)
+}
+
