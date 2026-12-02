@@ -40,6 +40,7 @@ DECLARED = {
     "src/commands/modelmeta.cpp": (1, "덱 아님 — 메타 JSON"),
     "src/commands/section.cpp": (2, "덱 아님 — 단면 다각형 JSON + 그림 SVG(덱은 읽기만 한다)"),
     "src/commands/surfview.cpp": (1, "덱 아님 — 자유면 그림 SVG(덱은 읽기만 한다)"),
+    "src/commands/surfmesh.cpp": (2, "덱 아님 — 파트별 경계면 삼각형 바이너리 + 요지 JSON(덱은 읽기만 한다)"),
     "src/commands/stackdiagram.cpp": (1, "덱 아님 — 층 모식도 SVG(덱은 읽기만 한다)"),
     "src/commands/cleanup_nodes.cpp": (1, "덱 아님 — 분류 리포트 JSON. 덱은 KooRemapper::DeckWriter 로 쓴다(rewriteDeck)"),
     "src/commands/standalone_ops.cpp": (2, "덱 아님 — 옮긴 조각 대응표 JSON(cad_solid_merge_to_deck) · 번호 바닥 JSON(id_floor). "
