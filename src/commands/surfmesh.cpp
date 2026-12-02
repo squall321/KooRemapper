@@ -16,7 +16,8 @@
 //
 // 면 표는 위상 정본(`topo::facesOf`)이다(TET4 를 육면체 표로 세면 가짜 면이 나온다 — `surfview` 머리말). 2차 솔리드는 그림 op 과 같은
 // 판정(`figure::secondOrderSolidPids`)을 쓰되 **거절하지 않고 그 파트만 뺀다** — 뷰어는 나머지라도 보여야 한다. 뺀 파트와 까닭은 JSON 에
-// 적는다. 보 · 이산 · 질량 요소는 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 둔다(면이 없어 내지 않는다).
+// 적는다. 보 · 이산 · 질량 요소는 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 둔다(면이 없어 내지 않는다). 리더가 읽지 않는
+// 솔리드 · 셸 변형(`_ORTHO` · `_H20` · COMPOSITE …)도 같은 걸음으로 세어 `skipped.unread_elements` 에 적는다 — 그 파트는 그리지 못한다.
 //
 // 산출 형식 — 받는 쪽(백엔드 API · 콘솔 뷰어)이 이 꼴로 읽는다. 바꾸면 version 을 올린다.
 //   <output>_surfmesh.bin  — 리틀 엔디언 · 빈틈 없음: "KRSM" · u32 version(1) · u32 n_vertices · u32 n_triangles · u32 n_parts ·
@@ -119,6 +120,8 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         // 값을 감싼 따옴표는 벗긴다(공통 규칙 — 플랫폼이 쓰는 YAML 은 공백 든 이름을 따옴표로 싼다)
         const std::string val = yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
         if (key == "pids") {
+            c.pids.clear();          // 같은 키가 또 나오면 뒤의 것이 이긴다(YAML 과 같다 — 예전엔 둘을 합쳤다 · 리뷰 12-02)
+            c.hasPids = false;
             // 흐름 꼴 `[1, 2]` · 한 값 `3` · 아래 `- 1` 목록. 빈 값 · null · ~ 는 주지 않은 것(덱 전체), `[]` 은 고른 것이 없어 거절한다
             if (val.empty()) { inPids = true; continue; }
             if (val == "null" || val == "~") continue;
@@ -198,16 +201,22 @@ bool faceKey(const Element& e, const topo::Face& fd, int k[4]) {
     return true;
 }
 
-// 면 하나를 삼각형으로 — 사각면은 (0,1,2) · (0,2,3), 감김은 위상 표 그대로. 같은 절점을 두 번 쓰는 삼각형(찌그러진 사각면을
-// 쪼갠 쪽 · 삼각 셸 `[a,b,c,c]` 의 둘째)은 내지 않는다 — 면적이 0 이고 뷰어의 법선 셈을 망친다.
+// 면 하나를 삼각형으로 — 절점 목록에서 겹친 절점을 차례를 지켜 한 번만 남긴 뒤(감김은 위상 표 그대로) 넷이면 (0,1,2) · (0,2,3),
+// 셋이면 하나를 낸다. 셋 미만은 열쇠(`faceKey`)가 이미 찌그러진 면으로 셌다 — 낸 면 수와 삼각형이 어긋나지 않는다.
+//   · 셸의 넷째 절점이 비었거나 0 이면 삼각 셸이다(`[a,b,c,0]` — 0 을 없는 절점으로 읽어 「빠진 절점」 이라 말하지 않는다 · 리뷰 12-02)
+//   · 찌그러진 사각 셸 `1 2 3 2` · `5 6 5 7` — 예전엔 앞은 겹친 삼각형 둘(감김이 반대), 뒤는 면으로 세고 삼각형 0 이었다
 template <class F>
 void faceTriangles(const Element& e, const topo::Face& fd, F&& out) {
-    const int a = e.nodeIds[fd.v[0]], b = e.nodeIds[fd.v[1]], c = e.nodeIds[fd.v[2]];
-    auto put = [&](int x, int y, int z) {
-        if (x != y && y != z && x != z) out(x, y, z);
-    };
-    put(a, b, c);
-    if (fd.n == 4) put(a, c, e.nodeIds[fd.v[3]]);
+    int ids[4];
+    int n = 0;
+    for (int j = 0; j < fd.n; ++j) {
+        const int nid = e.nodeIds[fd.v[j]];
+        if (j == 3 && nid == 0 && e.type == ElementType::QUAD4) continue;   // 셸의 빈 넷째 칸
+        if (std::find(ids, ids + n, nid) == ids + n) ids[n++] = nid;
+    }
+    if (n < 3) return;
+    out(ids[0], ids[1], ids[2]);
+    if (n == 4) out(ids[0], ids[2], ids[3]);
 }
 
 struct Tri {
@@ -215,17 +224,25 @@ struct Tri {
     int eid;
 };
 
-// ── 면이 없는 요소(보 · 이산 · 안전띠 · 플롯 · 질량) — 리더는 이 족을 메시에 담지 않는다. 닫힘의 파일을 흘려 읽어 카드만 센다. ──
-// 카드 한 장의 줄 수는 공용 판정기(`auxElementCard`)가 말한다. 줄 수를 확정할 수 없는 변형은 세지 않고 이름을 적는다(짐작하지 않는다).
-struct LineScan {
-    long long total = 0;
-    std::map<std::string, long long> byKeyword;
-    std::set<std::string> unsure;
-    std::string error;   // 닫힘을 못 읽었다
+// ── 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 — 닫힘의 파일을 흘려 읽어 그 블록만 모으고, 공용 걸음(`forEachNonGridElementCard`)이
+//    카드로 가른다. 둘로 나눠 적는다.
+//    · 줄 · 점 요소(보 · 이산 · 안전띠 · 플롯 · 질량) — 면이 없다. `skipped.line_elements` 에 세기만 한다
+//    · 그 밖(리더가 읽지 않는 솔리드 · 셸 · 두께 셸 변형 `_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_TSHELL_BETA` ·
+//      모르는 족) — 면이 있을 수 있는데 메시에 없다. `skipped.unread_elements` 에 키워드별로 적는다(리뷰 12-02 — 예전엔 그 파트가
+//      말없이 사라졌고, 그런 카드만 있는 덱은 「기하가 없다」 는 거짓 말로 거절했다)
+//    카드 줄 수를 모르는 변형은 공용 걸음이 데이터 줄마다 하나로 센다 — 그 수는 상한이고 그렇다고 적는다. 폭은 주 덱의 첫 `*KEYWORD`
+//    (리더와 같다 — 인클루드 안의 `*KEYWORD` 는 폭을 정하지 않는다). 담는 것은 그 블록의 줄뿐이라 큰 덱도 메모리가 늘지 않는다.
+struct NonGridScan {
+    long long lineTotal = 0;                       // 줄 · 점 요소 카드
+    std::map<std::string, long long> lineByKeyword;
+    std::set<std::string> lineUnsure;              // 칸 자리를 확정할 수 없는 줄 · 점 변형(세지 않는다)
+    std::map<std::string, long long> unread;       // 리더가 읽지 않는 요소 — 키워드 → 수
+    std::set<std::string> unreadByLine;            // 카드 줄 수를 몰라 데이터 줄로 센 키워드(수가 상한이다)
+    std::string error;                             // 닫힘을 못 읽었다
 };
 
-LineScan countLineElements(const std::string& model) {
-    LineScan s;
+NonGridScan scanNonGrid(const std::string& model) {
+    NonGridScan s;
     std::vector<std::string> paths{model};
     try {
         const auto clo = include_closure::readPaths(model);
@@ -234,41 +251,60 @@ LineScan countLineElements(const std::string& model) {
         s.error = e.what();
         return s;
     }
-    for (const auto& p : paths) {
-        std::ifstream in(p, std::ios::binary);
+    std::vector<std::string> keep;   // 주 덱의 첫 `*KEYWORD` 줄 + 리더가 담지 않는 요소 블록
+    bool keywordCard = false;
+    for (size_t fi = 0; fi < paths.size(); ++fi) {
+        std::ifstream in(paths[fi], std::ios::binary);
         if (!in.is_open()) continue;
-        std::string line, kw;
-        AuxElementCard aux;
-        bool on = false;
-        int remaining = 0;
+        std::string line;
+        bool firstLine = true, inBlock = false;
         while (std::getline(in, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (firstLine && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
+            firstLine = false;
             if (deckscan::isKeywordLine(line)) {
-                const std::string tok = deckscan::kwBare(deckscan::keywordToken(line));
-                if (tok == "*END") break;                    // 그 파일은 여기서 끝난다(닫힘과 같다)
-                on = false;
-                remaining = 0;
-                if (tok.rfind("*ELEMENT_", 0) != 0) continue;
-                aux = auxElementCard(line);
-                if (aux.family == AuxFamily::NONE) continue;   // 격자 족 · 모르는 변형 — 리더 소관
-                if (!aux.supported) { s.unsure.insert(aux.keyword); continue; }
-                if (!aux.hasEid) continue;                     // 질량 얹기(`*ELEMENT_MASS_PART`)는 요소가 아니다
-                on = true;
-                kw = aux.keyword;
+                const std::string name = gridReaderKeywordName(line);
+                if (name == "END") break;                    // 그 파일은 여기서 끝난다(닫힘과 같다)
+                inBlock = false;
+                if (fi == 0 && !keywordCard && isKeywordCardLine(line)) {
+                    keep.push_back(line);
+                    keywordCard = true;
+                    continue;
+                }
+                if (name.rfind("ELEMENT_", 0) == 0 && !gridReaderReadsKeyword(line)) {
+                    keep.push_back(line);
+                    inBlock = true;
+                }
                 continue;
             }
-            if (!on) continue;
-            const size_t g = line.find_first_not_of(" \t");
-            if (g != std::string::npos && line[g] == '$') continue;
-            if (remaining > 0) { --remaining; continue; }   // 옵션 카드 — 비워 둔 줄도 카드다
-            if (g == std::string::npos) continue;            // 카드 밖의 빈 줄
-            if (!std::isdigit(static_cast<unsigned char>(line[g]))) continue;   // 요소 번호로 시작하지 않는 줄(제목)은 카드가 아니다
-            ++s.total;
-            ++s.byKeyword[kw];
-            remaining = aux.lines - 1;
+            if (inBlock) keep.push_back(line);
         }
     }
+    forEachNonGridElementCard(keep, [&](const NonGridElementCard& c) {
+        const AuxElementCard a = auxElementCard(c.keyword);
+        if (a.family != AuxFamily::NONE) {
+            if (a.supported) {
+                ++s.lineTotal;
+                ++s.lineByKeyword[c.keyword];
+            } else {
+                s.lineUnsure.insert(c.keyword);
+            }
+            return;
+        }
+        ++s.unread[c.keyword];
+        if (!c.known) s.unreadByLine.insert(c.keyword);
+    });
     return s;
+}
+
+// 리더가 읽지 않는 요소 카드를 한 줄로 — 「*ELEMENT_SOLID_ORTHO 2(줄 수 — 상한) · *ELEMENT_SOLID_H20 1」
+std::string unreadList(const NonGridScan& s) {
+    std::string o;
+    for (const auto& kv : s.unread) {
+        o += (o.empty() ? "" : " · ") + kv.first + " " + std::to_string(kv.second);
+        if (s.unreadByLine.count(kv.first)) o += "(카드 줄 수를 몰라 데이터 줄로 셌다 — 상한)";
+    }
+    return o;
 }
 
 // ── JSON ──
@@ -354,8 +390,20 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load mesh: " + std::string(e.what()));
         return 1;
     }
+    // 리더가 담지 않는 요소 카드(줄 · 점 요소 · 읽지 않는 변형) — 요소가 없다는 말을 하기 전에 센다(그런 카드만 있는 덱에 「기하가 없다」 고
+    // 하면 거짓이다)
+    const NonGridScan ng = scanNonGrid(c.model);
+    const std::string unreadText = unreadList(ng);
     if (mesh.elements.empty()) {
-        console.error("요소가 없다 — 이 덱에는 기하가 없다. 아무것도 쓰지 않는다.");
+        if (!ng.unread.empty()) {
+            console.error("읽을 수 있는 요소가 없다 — 리더가 읽지 않는 요소 카드만 있다: " + unreadText +
+                          ". 그 요소는 그리지 못한다. 아무것도 쓰지 않는다.");
+        } else if (ng.lineTotal > 0) {
+            std::string kws;
+            for (const auto& kv : ng.lineByKeyword) kws += (kws.empty() ? "" : " · ") + kv.first + " " + std::to_string(kv.second);
+            console.error("면을 낼 요소가 없다 — 줄 · 점 요소만 있다(" + kws + "). 아무것도 쓰지 않는다.");
+        } else
+            console.error("요소가 없다 — 이 덱에는 기하가 없다. 아무것도 쓰지 않는다.");
         if (!closureNote.empty()) console.info("  " + closureNote);
         return 1;
     }
@@ -366,6 +414,11 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     if (!closureNote.empty()) {
         console.info(closureNote);
         notes.push_back(closureNote);
+    }
+    if (!ng.unread.empty()) {
+        const std::string n = "리더가 읽지 않는 요소 카드는 그리지 않았다(그 요소는 메시에 없다 — 파트가 통째로 빠질 수 있다): " + unreadText;
+        console.warning(n);
+        notes.push_back(n);
     }
 
     std::map<int, std::vector<const Element*>> byPart;   // pid 오름차순 · 파트 안은 요소 번호 차례
@@ -380,7 +433,9 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
         std::string ms;
         for (int p : pidsMissing) ms += (ms.empty() ? "" : ", ") + std::to_string(p);
         if (pidsMissing.size() == c.pids.size()) {
-            console.error("pids 가 고른 파트가 덱에 하나도 없다(요소가 있는 파트가 아니다): " + ms + " — 아무것도 쓰지 않는다.");
+            console.error("pids 가 고른 파트가 덱에 하나도 없다(요소가 있는 파트가 아니다): " + ms +
+                          (ng.unread.empty() ? std::string() : " — 리더가 읽지 않는 요소 카드에 있을 수 있다: " + unreadText) +
+                          " — 아무것도 쓰지 않는다.");
             return 1;
         }
         if (!pidsMissing.empty()) {
@@ -554,14 +609,17 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
         std::sort(solid.begin(), solid.end(), recLess);
         std::sort(shell.begin(), shell.end(), recLess);
         std::vector<std::pair<uint32_t, uint8_t>> em;
-        // 솔리드 · 두께 셸 면 — 덱 전체에서 한 번만 나오고 셸이 덮지 않았으면 바깥이다(두 정렬을 나란히 걷는다)
+        // 솔리드 · 두께 셸 면 — 덱 전체에서 한 번만 나오고 셸이 덮지 않았으면 바깥이다(두 정렬을 나란히 걷는다). 덮었다는 것은 그 셸을
+        // **낼 때**뿐이다 — 고르지 않은 파트의 셸은 내지 않으니 덮지도 않는다(예전엔 `pids: [1]` 이 파트 2 셸 아래 윗면을 빼 구멍이 났다 · 리뷰 12-02)
         size_t sp = 0;
         for (size_t a = 0; a < solid.size();) {
             size_t b = a + 1;
             while (b < solid.size() && sameKey(solid[a].k, solid[b].k)) ++b;
             if (b - a == 1) {
                 while (sp < shell.size() && keyLess(shell[sp].k, solid[a].k)) ++sp;
-                const bool covered = sp < shell.size() && sameKey(shell[sp].k, solid[a].k);
+                bool covered = false;
+                for (size_t i = sp; i < shell.size() && sameKey(shell[i].k, solid[a].k) && !covered; ++i)
+                    covered = listed(els[shell[i].ei]->partId);
                 if (!covered && listed(els[solid[a].ei]->partId)) em.push_back({solid[a].ei, solid[a].fi});
             }
             a = b;
@@ -605,6 +663,7 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
                       (!anyKept ? "남은 파트가 없다(2차 솔리드 파트를 뺐다)"
                                 : (c.outerOnly ? "고른 파트에 바깥 면이 없다(outer_only — 덱 전체의 바깥만 낸다)"
                                                : "면이 모두 찌그러졌다")) +
+                      (ng.unread.empty() ? std::string() : " · 리더가 읽지 않는 요소 카드: " + unreadText) +
                       ". 아무것도 쓰지 않는다.");
         return 1;
     }
@@ -632,40 +691,52 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     uniq.shrink_to_fit();
     const size_t U = uniq.size();
     std::vector<float> upos(3 * U, 0.0f);
+    // 절점 상태 — 0 = `*NODE` 에 없다 · 1 = 쓸 수 있다 · 2 = 좌표가 f32 로 유한하지 않다(1e39 → inf · nan — 리뷰 12-02: 예전엔 그대로 실어
+    // bbox 가 inf · nan 이 됐다)
     std::vector<char> have(U, 0);
     {
         auto it = mesh.nodes.begin();
         for (size_t r = 0; r < U; ++r) {
             while (it != mesh.nodes.end() && it->first < uniq[r]) ++it;
             if (it == mesh.nodes.end() || it->first != uniq[r]) continue;
-            have[r] = 1;
             const Vector3D& p = it->second.position;
             upos[3 * r] = static_cast<float>(p.x);
             upos[3 * r + 1] = static_cast<float>(p.y);
             upos[3 * r + 2] = static_cast<float>(p.z);
+            const bool finite = std::isfinite(upos[3 * r]) && std::isfinite(upos[3 * r + 1]) && std::isfinite(upos[3 * r + 2]);
+            have[r] = finite ? 1 : 2;
         }
     }
     auto rank = [&](int id) { return static_cast<size_t>(std::lower_bound(uniq.begin(), uniq.end(), id) - uniq.begin()); };
-    if (std::find(have.begin(), have.end(), 0) != have.end()) {
-        // `*NODE` 에 없는 절점을 쓰는 삼각형은 뺀다 — 파트 구간을 다시 잰다
-        long long dropped = 0;
+    if (std::find_if(have.begin(), have.end(), [](char h) { return h != 1; }) != have.end()) {
+        // 없는 절점 · 유한하지 않은 좌표를 쓰는 삼각형은 뺀다 — 파트 구간을 다시 잰다(없는 절점이 있으면 그쪽으로 센다)
+        long long droppedMissing = 0, droppedNonFinite = 0;
         size_t w = 0;
         for (auto& po : parts) {
             const size_t f = po.first, n = po.count;
             po.first = w;
             for (size_t i = f; i < f + n; ++i) {
                 const Tri& t = tris[i];
-                if (have[rank(t.n[0])] && have[rank(t.n[1])] && have[rank(t.n[2])]) tris[w++] = t;
-                else ++dropped;
+                const char h0 = have[rank(t.n[0])], h1 = have[rank(t.n[1])], h2 = have[rank(t.n[2])];
+                if (h0 == 1 && h1 == 1 && h2 == 1) tris[w++] = t;
+                else if (h0 == 0 || h1 == 0 || h2 == 0) ++droppedMissing;
+                else ++droppedNonFinite;
             }
             po.count = w - po.first;
         }
         tris.resize(w);
-        const std::string n = "`*NODE` 에 없는 절점을 쓰는 삼각형 " + std::to_string(dropped) + "개를 뺐다";
-        console.warning(n);
-        notes.push_back(n);
+        if (droppedMissing > 0) {
+            const std::string n = "`*NODE` 에 없는 절점을 쓰는 삼각형 " + std::to_string(droppedMissing) + "개를 뺐다";
+            console.warning(n);
+            notes.push_back(n);
+        }
+        if (droppedNonFinite > 0) {
+            const std::string n = "좌표가 유한하지 않은 절점(f32 를 넘거나 nan)을 쓰는 삼각형 " + std::to_string(droppedNonFinite) + "개를 뺐다";
+            console.warning(n);
+            notes.push_back(n);
+        }
         if (tris.empty()) {
-            console.error("낼 삼각형이 없다 — 모두 없는 절점을 쓴다. 아무것도 쓰지 않는다.");
+            console.error("낼 삼각형이 없다 — 모두 없는 절점이나 유한하지 않은 좌표를 쓴다. 아무것도 쓰지 않는다.");
             return 1;
         }
     }
@@ -698,26 +769,26 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     // ── 면이 없는 요소 · 알림 ──
-    const LineScan ls = countLineElements(c.model);
-    const long long lineElems = ls.total + noFaceElems;
-    if (!ls.error.empty()) notes.push_back("줄 · 점 요소를 세지 못했다(닫힘을 못 읽었다): " + ls.error);
+    const long long lineElems = ng.lineTotal + noFaceElems;
+    if (!ng.error.empty()) notes.push_back("리더가 담지 않는 요소 카드를 세지 못했다(닫힘을 못 읽었다): " + ng.error);
     if (lineElems > 0) {
         std::string n = "면이 없는 줄 · 점 요소 " + std::to_string(lineElems) + "개는 세기만 했다" +
                         (c.hasPids ? std::string("(덱 전체 수 — pids 와 무관)") : std::string()) + " —";
-        for (const auto& kv : ls.byKeyword) n += " " + kv.first + " " + std::to_string(kv.second);
+        for (const auto& kv : ng.lineByKeyword) n += " " + kv.first + " " + std::to_string(kv.second);
         if (noFaceElems > 0) n += " · 면 표가 없는 요소 " + std::to_string(noFaceElems);
         notes.push_back(n);
     }
-    if (!ls.unsure.empty()) {
-        std::string n = "카드 줄 수를 확정할 수 없어 세지 못한 요소 키워드:";
-        for (const auto& k : ls.unsure) n += " " + k;
+    if (!ng.lineUnsure.empty()) {
+        std::string n = "칸 자리를 확정할 수 없어 세지 못한 줄 · 점 요소 키워드:";
+        for (const auto& k : ng.lineUnsure) n += " " + k;
         notes.push_back(n);
     }
     if (shellDup > 0)
         notes.push_back(c.outerOnly ? "절점이 같은 셸 " + std::to_string(shellDup) + "개는 하나만 냈다(파트를 가리지 않는다 — 파트 번호가 작은 쪽)"
                                     : "같은 파트 안에서 절점이 같은 셸 " + std::to_string(shellDup) + "개는 하나만 냈다");
 
-    // ── 쓰기 — 다 만든 뒤에만 연다. 하나라도 실패하면 둘 다 지운다(반쪽 산출을 남기지 않는다) ──
+    // ── 쓰기 — 다 만든 뒤에만 연다(거절이면 아무것도 쓰지 않는다 — 앞선 실행의 같은 이름 산출은 그대로 남는다). 쓰다 멈추면(열지
+    //    못함 포함) 이 실행의 두 이름을 다 지운다 — 앞선 실행의 짝이 남아 새 .bin 과 옛 .json 이 섞이지 않게(리뷰 12-02) ──
     const uint32_t V = static_cast<uint32_t>(vNode.size());
     const uint32_t T = static_cast<uint32_t>(tris.size());
     const uint32_t P = static_cast<uint32_t>(parts.size());
@@ -728,7 +799,7 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     };
     {
         std::ofstream b(binPath, std::ios::binary);
-        if (!b.is_open()) { console.error("Cannot write: " + binPath); return 1; }
+        if (!b.is_open()) { console.error("Cannot write: " + binPath); dropBoth(); return 1; }
         const uint32_t hdr[4] = {1u, V, T, P};
         b.write("KRSM", 4);
         b.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
@@ -740,7 +811,7 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
         b.write(reinterpret_cast<const char*>(eids.data()), static_cast<std::streamsize>(eids.size() * sizeof(uint32_t)));
         if (std::string why; !KooRemapper::deck_write::finish(b, binPath, &why)) {
             console.error("바이너리 쓰기가 멈췄다: " + why);
-            std::remove(binPath.c_str());
+            dropBoth();   // 앞선 실행의 .json 이 남으면 짝이 어긋난다 — 이 실행의 두 이름을 다 지운다
             return 1;
         }
     }
@@ -784,6 +855,15 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     j += "  \"faces\": {\"part_boundary\": " + std::to_string(faceBoundary) + ", \"interfaces\": " +
          std::to_string(interfaces) + ", \"degenerate\": " + std::to_string(faceDegenerate) + "},\n";
     j += "  \"skipped\": {\"line_elements\": " + std::to_string(lineElems) + ", \"second_order_pids\": " + intList(skipShown);
+    j += ", \"unread_elements\": {";
+    {
+        bool firstKw = true;
+        for (const auto& kv : ng.unread) {
+            j += (firstKw ? "\"" : ", \"") + jesc(kv.first) + "\": " + std::to_string(kv.second);
+            firstKw = false;
+        }
+    }
+    j += "}";
     j += ", \"second_order_reason\": " + (why2nd.empty() ? std::string("null") : jtext(why2nd, nameNotUtf8)) + "},\n";
     if (partTitleNotUtf8 > 0)
         notes.push_back("제목이 UTF-8 이 아닌 파트 " + std::to_string(partTitleNotUtf8) +
