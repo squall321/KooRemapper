@@ -192,6 +192,14 @@ class Settings(BaseSettings):
     # --- frontend (combined deploy, optional) ---
     serve_frontend_dist: Path | None = None
 
+    # --- 부품 찾기 LLM 보조(같은 그룹 보기 D · 사용자 결정 12-02 「사전 + LLM 보조」) ---
+    # OpenAI 꼴 `/v1` 주소(끝에 /chat/completions 를 붙인다). 비면 꺼진 것이다 — 부품 찾기는 사전 · 흐린 일치만으로 돈다.
+    # 운영 주소는 포털 LLM 풀(update-all 1i)이 관리하는 사본이다 — 풀을 켜면 라우터 주소로 바뀐다. 키는 비어도 된다(vLLM 이 키를 안 받으면).
+    llm_base_url: str = ""
+    llm_model: str = ""
+    llm_api_key: str = ""
+    llm_timeout_s: float = 20.0
+
     @property
     def is_development(self) -> bool:
         return self.app_env.lower() == "development"

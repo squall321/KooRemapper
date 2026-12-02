@@ -21,7 +21,7 @@ from app.modules.sessions.schemas import (
     SessionUpdate,
 )
 from app.config import settings
-from app.shared import storage
+from app.shared import part_search, storage
 from app.shared import visibility as vis
 from app.shared.auth import get_current_user
 from app.shared.ratelimit import rate_limit
@@ -375,6 +375,49 @@ async def inspect_file(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     # sha256 은 파일 행의 것(덱 판을 가리는 지문 — 리스크 앱 RK-06 이 여기서 찾는다, 2026-11-17)
     return ok({"filename": f.filename, "sha256": f.sha256, "meta": f.meta or {}})
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/parts/search")
+async def search_parts(
+    session_id: str,
+    file_id: int,
+    q: str = Query(..., min_length=1, max_length=200, description="찾을 부품 — 한글 · 영문 · 약어 · PID"),
+    limit: int = Query(20, ge=1, le=100),
+    llm: str = Query("auto", pattern="^(auto|off)$", description="auto 면 사전으로 다 채우는 파트가 없을 때 LLM 보조(설정이 있을 때만)"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱의 파트 표에서 부품을 찾는다 — 부품 사전(한글 ↔ 영문 · 약어) · 흐린 일치, 그래도 다 채우는 파트가 없으면 LLM 보조.
+
+    같은 그룹 보기 D(사용자 결정 12-02 「사전 + LLM 보조」). 읽기 판정(보이면). 결과마다 점수 · 까닭. `llm.state` — off(설정 없음) ·
+    skipped(사전으로 충분 · 끔) · ok · error(닿지 않음 · 늦음 · 꼴 틀림 — 사전 결과만 돌려준다, 그렇다고 `note` 에 적는다).
+    """
+    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    if f is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
+    parts = [p for p in (((f.meta or {}).get("modelmeta") or {}).get("parts") or []) if isinstance(p, dict) and "pid" in p]
+    if not parts:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "이 파일에는 파트 표가 없다 — K파일(덱)이 아니거나 메타를 재지 못했다.")
+    hits = part_search.search_lexicon(parts, q)
+    on = bool(settings.llm_base_url and settings.llm_model)
+    info: dict = {"state": "off" if not on else "skipped", "note": "", "why": ""}
+    if on and llm == "auto" and (not hits or hits[0].score < part_search.FULL_AT):
+        res = await part_search.ask_llm(parts, q, base_url=settings.llm_base_url, model=settings.llm_model,
+                                        api_key=settings.llm_api_key, timeout_s=settings.llm_timeout_s,
+                                        cache_key=f.sha256 or f"file:{f.id}")
+        info = {"state": res["state"], "note": res.get("note") or "", "why": res.get("why") or "", "cached": bool(res.get("cached"))}
+        if res["state"] == "ok":
+            by = {h.pid: h for h in hits}
+            titles = {int(p["pid"]): str(p.get("title") or "") for p in parts}
+            for rank, pid in enumerate(res["pids"]):
+                sc = 0.88 - 0.01 * rank   # 사전으로 다 채운 것(0.9 이상)보다 아래, 반만 채운 것보다 위
+                if pid in by:
+                    by[pid].score = max(by[pid].score, sc)
+                    by[pid].why.append("LLM")
+                else:
+                    by[pid] = part_search.Hit(pid, titles[pid], sc, "llm", ["LLM"])
+            hits = sorted(by.values(), key=lambda h: (-h.score, h.pid))
+    return ok({"query": q, "n_parts": len(parts), "total": len(hits), "items": [h.out() for h in hits[:limit]], "llm": info})
 
 
 @router.post(
