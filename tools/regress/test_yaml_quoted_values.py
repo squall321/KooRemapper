@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section 이 따옴표째 경로로 읽던 것을 막는다
-"""`section` YAML 값의 따옴표 (2026-12-02).
+# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section 과 같은 꼴 파서 일곱이 따옴표째 경로로 읽던 것을 막는다
+"""`section` 과 같은 꼴 파서 일곱의 YAML 값 따옴표 (2026-12-02).
 
 왜 이 시험이 있나.
 
@@ -13,10 +13,17 @@
     ② 값을 감싼 큰 · 작은따옴표를 벗긴다(yamlDecodeQuotedScalar — 작은따옴표 안 '' 는 ' 하나)
   따옴표 없는 값은 예전과 같다(붙은 '#' 은 값 · 공백 뒤 '#' 은 주석).
 
+  같은 줄(`trim(yamlStripComment(...))` — 따옴표를 벗기지 않는다)을 쓰던 일곱 op 도 같이 고쳤다 —
+  foldsurface · refshell · stackwrap · linkage-fit · applyfold · surfview · stackdiagram(2026-11-07 에 YAML 폴더 기준 경로를
+  함께 들인 여덟과 같은 묶음 — test_yaml_dir_paths 의 EIGHT). 예전엔 입력 경로를 따옴표째 찾다 rc=1 이었고, foldsurface 처럼
+  입력이 없는 op 은 rc=0 으로 '"fold"_curve.csv' 같은 따옴표 든 이름의 파일을 썼다. 묶음 시험은 help 사례(tools/help/ops_help.py)를
+  돌려, 입력 경로 값은 공백 · ' #' 든 이름의 사본 + 큰따옴표 + 뒤 주석으로, output 값은 작은따옴표로 바꿔 같은 산출 이름이 나오는지 본다.
+
 usage: test_yaml_quoted_values.py <KooRemapper 바이너리>
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +31,14 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
+KR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(KR, "tools", "help"))
+from ops_help import OPS  # noqa: E402
+
 FAILS = []
+# section 과 같은 줄로 값을 읽던 일곱 — section 은 위에서 따로 자세히 본다
+FAMILY = ("foldsurface", "refshell", "stackwrap", "linkage-fit", "applyfold", "surfview", "stackdiagram")
+KV = re.compile(r"^(\s*[A-Za-z_][\w.\-]*\s*:\s*)(\S.*)$")
 
 
 def check(name, cond, detail=""):
@@ -165,6 +179,60 @@ def section_cases(binary, d):
     check("Q-8 따옴표가 든 이름의 파일을 만들지 않았다", not quoted_names(d), quoted_names(d))
 
 
+def family_case(binary, root, spec):
+    """help 사례를 돌린 뒤 대상 YAML 의 입력 경로 · output 값을 따옴표로 바꿔 다시 돌린다."""
+    name = spec["name"]
+    tmp = os.path.join(root, name)
+    os.makedirs(tmp)
+    target = [a for a in spec["cmds"][-1].split() if a.endswith((".yaml", ".yml"))][-1]
+    for need in spec["needs"]:
+        os.makedirs(os.path.dirname(os.path.join(tmp, need)), exist_ok=True)
+        shutil.copy(os.path.join(KR, need), os.path.join(tmp, need))
+    for fname, content in spec["files"].items():
+        # 값이 가리키는 리포 파일도 옮긴다(applyfold 의 groups · linkage-fit 의 folded 는 needs 에 없다)
+        for ln in content.split("\n"):
+            m = KV.match(ln)
+            v = m.group(2).strip() if m else ""
+            if "/" in v and os.path.isfile(os.path.join(KR, v)) and not os.path.exists(os.path.join(tmp, v)):
+                os.makedirs(os.path.dirname(os.path.join(tmp, v)), exist_ok=True)
+                shutil.copy(os.path.join(KR, v), os.path.join(tmp, v))
+        with open(os.path.join(tmp, fname), "w", newline="\n", encoding="utf-8") as f:
+            f.write(content)
+    for c in spec["cmds"][:-1]:
+        p = subprocess.run([binary] + c.split()[1:], cwd=tmp, capture_output=True, text=True, timeout=600)
+        if p.returncode != 0:
+            check("%s 앞 명령 rc=0 (%s)" % (name, c), False, (p.stdout + p.stderr)[-300:])
+            return
+    out_lines, inputs, outputs = [], [], 0
+    for ln in spec["files"][target].split("\n"):
+        m = KV.match(ln)
+        if not m:
+            out_lines.append(ln)
+            continue
+        key, v = m.group(1).strip().rstrip(":").strip(), m.group(2).rstrip()
+        if os.path.isfile(os.path.join(tmp, v)):
+            stem, ext = os.path.splitext(v)
+            nv = stem + " x #1" + ext                     # 공백 · ' #' 이 든 이름의 사본
+            shutil.copy(os.path.join(tmp, v), os.path.join(tmp, nv))
+            out_lines.append('%s"%s"   # 입력' % (m.group(1), nv))
+            inputs.append(key)
+        elif key == "output":
+            out_lines.append("%s'%s'" % (m.group(1), v))
+            outputs += 1
+        else:
+            out_lines.append(ln)
+    with open(os.path.join(tmp, target), "w", newline="\n", encoding="utf-8") as f:
+        f.write("\n".join(out_lines))
+    p = subprocess.run([binary] + spec["cmds"][-1].split()[1:], cwd=tmp, capture_output=True, text=True,
+                       timeout=600)
+    what = "+".join(inputs + (["output"] if outputs else []))
+    check("%s 따옴표 값(%s) — rc=0" % (name, what), p.returncode == 0,
+          [l for l in (p.stdout + p.stderr).splitlines() if "ERROR" in l][-1:])
+    missing = [o for o in spec["outputs"] if not os.path.exists(os.path.join(tmp, o))]
+    check("%s 산출 이름이 따옴표 없이 같다 %s" % (name, spec["outputs"]), not missing and not quoted_names(tmp),
+          (missing, quoted_names(tmp)))
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: test_yaml_quoted_values.py <KooRemapper 바이너리>")
@@ -178,6 +246,10 @@ def main():
     try:
         print("[section]")
         section_cases(binary, d)
+        print("[같은 꼴 파서 일곱 — help 사례]")
+        specs = {sp["name"]: sp for sp in OPS}
+        for name in FAMILY:
+            family_case(binary, os.path.join(d, "family"), specs[name])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
