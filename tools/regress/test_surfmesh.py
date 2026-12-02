@@ -16,6 +16,10 @@
     · 마스터 덱(기하가 *INCLUDE 안) · 믿을 수 없는 2차 파트는 빼고 rc 0 · 코너를 아는 2차는 코너로
     · 요소 없음 · max_triangles 넘음 · 남은 파트 없음 → rc 1 · 파일 없음
     · 절점 · 요소 번호가 덱 번호 · 파트 구간이 이어 붙는다 · JSON 수 · bbox 가 .bin 과 같다
+    · outer_only — 덱 전체의 바깥 면(다른 파트 HEX8 둘 → 10면 · 20 · 파트마다 10) · 셸이 덮은 솔리드 면은 바깥이 아니고 셸은 낸다
+      (surfview 는 둘 다 지워 구멍이 난다 — 10) · 파트를 건넌 같은 셸은 하나
+    · pids — 파트별 갈래는 고른 파트만 센다 · 바깥 갈래는 덱 전체로 가린 뒤 고른 파트만 · 없는 번호는 pids_missing · 다 없으면 rc 1 ·
+      max_triangles 는 고른 뒤의 수에 · 꼴(흐름 · 목록 · 한 값 · null)과 잘못된 값
 
 usage: test_surfmesh.py <KooRemapper 바이너리>
 """
@@ -223,6 +227,9 @@ def body(binary, d):
         check("A-5 interfaces 0 · degenerate 0 · 줄 요소 0 · 2차 뺀 것 없음",
               js["faces"]["interfaces"] == 0 and js["faces"]["degenerate"] == 0 and
               js["skipped"] == {"line_elements": 0, "second_order_pids": [], "second_order_reason": None}, js["skipped"])
+        check("A-6 mode part_boundary · pids_filter null · pids_missing []",
+              js["mode"] == "part_boundary" and js["pids_filter"] is None and js["pids_missing"] == [],
+              (js.get("mode"), js.get("pids_filter"), js.get("pids_missing")))
         consistent("A", js, bn, {1: 1}, range(1, 9))
 
     print("[B 면을 나눈 HEX8 둘 — 같은 파트 → 면 10 · 삼각형 20]")
@@ -431,6 +438,113 @@ def body(binary, d):
               99 not in bn["nids"] and bn["V"] == 7 and bn["T"] == 12 - 4 and
               any("없는 절점" in n for n in js["notes"]), (bn["T"], bn["nids"], js["notes"]))
         consistent("N", js, bn, {1: 1})
+
+    print("[O outer_only — 덱 전체의 바깥 면]")
+    rc, out, js, bn = go(binary, d, "oc", deck(TWO, solids=twoC, nid0=101), outer_only="true")
+    if check("O-1 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("O-2 ★다른 파트 HEX8 둘 → 면 10 · 삼각형 20 · 파트마다 10(사이 면은 바깥이 아니다)",
+              js["faces"]["part_boundary"] == 10 and bn["T"] == 20 and
+              [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(3, 10), (7, 10)], (js["faces"], js["parts"]))
+        check("O-3 mode outer · interfaces 0", js["mode"] == "outer" and js["faces"]["interfaces"] == 0,
+              (js["mode"], js["faces"]))
+        c3 = {501: (0.5, 0.5, 0.5), 502: (0.5, 0.5, 1.5)}
+        outward = all(sum(n * (q - cc) for n, q, cc in zip(normal(tri_pts(bn, t)),
+                                                           [sum(p[k] for p in tri_pts(bn, t)) / 3 for k in range(3)],
+                                                           c3[bn["eids"][t]])) > 0 for t in range(bn["T"]))
+        check("O-4 감김은 그대로 바깥", outward)
+        consistent("OC", js, bn, {501: 7, 502: 3}, range(101, 113))
+    rc, out, js, bn = go(binary, d, "ob", deck(TWO, solids=two), outer_only="true")
+    check("O-5 같은 파트 HEX8 둘 → 삼각형 20", rc == 0 and bn and bn["T"] == 20, (rc, bn and bn["T"], out[-200:]))
+    rc, out, js, bn = go(binary, d, "ofs", deck(CUBE, solids=[(1, 1, list(range(1, 9)))], shells=[(20, 2, [5, 6, 7, 8])]),
+                         outer_only="true")
+    if check("O-6 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("O-7 ★셸이 덮은 솔리드 윗면은 바깥이 아니고 셸은 낸다 — 솔리드 10 + 셸 2 (surfview 는 둘 다 지워 10 · 구멍)",
+              [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 10), (2, 2)] and
+              js["faces"]["part_boundary"] == 6, (js["parts"], js["faces"]))
+    fs2 = deck(CUBE, solids=[(1, 1, list(range(1, 9)))], shells=[(20, 2, [5, 6, 7, 8]), (21, 3, [5, 6, 7, 8])])
+    rc, out, js, bn = go(binary, d, "ofs2", fs2, outer_only="true")
+    if check("O-8 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("O-9 파트를 건넌 같은 셸은 하나(파트 번호가 작은 2) · 파트 3 은 구간 0 · notes",
+              [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 10), (2, 2), (3, 0)] and
+              js["parts"][2]["bbox_min"] is None and any("하나만" in n for n in js["notes"]), (js["parts"], js["notes"]))
+    rc, out, js, bn = go(binary, d, "ofs3", fs2, outer_only="true", pids="[3]")
+    check("O-10 pids [3] 이면 그 셸을 낸다(고른 파트 가운데 하나) · 솔리드는 고르지 않았다",
+          rc == 0 and js and [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(3, 2)], (rc, js and js["parts"], out[-200:]))
+    rc, out, js, bn = go(binary, d, "oa", deck(CUBE, solids=[(1, 1, list(range(1, 9)))]), outer_only="true")
+    check("O-11 파트 하나 덱은 두 갈래가 같다(삼각형 12)", rc == 0 and bn and bn["T"] == 12, (rc, out[-200:]))
+    for bad in ("maybe", "2"):
+        rc, out, js, bn = go(binary, d, "obad", deck(CUBE, solids=[(1, 1, list(range(1, 9)))]), outer_only=bad)
+        check("O-12 outer_only: %s → rc 1 · 파일 없음" % bad, rc == 1 and js is None and bn is None, (rc, out[-200:]))
+
+    print("[P pids — 고른 파트만]")
+    COL = [(x, y, z) for z in range(4) for (x, y) in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    col = deck(COL, solids=[(10 + z, z + 1, [4 * z + k for k in range(1, 9)]) for z in range(3)])   # 파트 1 · 2 · 3 을 쌓았다
+    rc, out, js, bn = go(binary, d, "pc", col, pids="[2]")
+    if check("P-1 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("P-2 파트별 · pids [2] → 파트 2 만 · 삼각형 12(제 경계를 그대로)",
+              [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(2, 12)] and js["pids_filter"] == [2] and
+              js["pids_missing"] == [], (js["parts"], js["pids_filter"]))
+        consistent("PC", js, bn, {11: 2})
+    rc, out, js, bn = go(binary, d, "pco", col, pids="[2]", outer_only="true")
+    check("P-3 ★바깥 · pids [2] → 덱 전체로 가린 뒤 파트 2 만 — 옆면 넷 · 삼각형 8",
+          rc == 0 and js and [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(2, 8)] and js["mode"] == "outer",
+          (rc, js and js["parts"], out[-200:]))
+    write(os.path.join(d, "pcl.k"), col)
+    write(os.path.join(d, "pcl.yaml"), "model: pcl.k\noutput: pcl\npids:\n  - 2   # 가운데\n  - 3\n")
+    rc, out = run(binary, d, "pcl.yaml")
+    js = json.load(open(os.path.join(d, "pcl_surfmesh.json"))) if rc == 0 else None
+    check("P-4 아래 `- n` 목록 꼴 · 파트 2 · 3 → 삼각형 24 · interfaces 2(고른 파트끼리)",
+          js and js["pids_filter"] == [2, 3] and js["n_triangles"] == 24 and js["faces"]["interfaces"] == 2, (rc, out[-200:]))
+    rc, out, js, bn = go(binary, d, "pcs", col, pids="3")
+    check("P-5 한 값 꼴 pids: 3", rc == 0 and js and js["pids_filter"] == [3] and bn["T"] == 12, (rc, out[-200:]))
+    rc, out, js, bn = go(binary, d, "pcn", col, pids="null")
+    check("P-6 pids: null → 덱 전체(pids_filter null)", rc == 0 and js and js["pids_filter"] is None and bn["T"] == 36,
+          (rc, out[-200:]))
+    rc, out, js, bn = go(binary, d, "pcm", col, pids="[2, 99]")
+    if check("P-7 없는 번호가 섞여도 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("P-8 pids_missing [99] · notes 에 99", js["pids_missing"] == [99] and
+              any("99" in n and "pids" in n for n in js["notes"]) and [p["pid"] for p in js["parts"]] == [2],
+              (js["pids_missing"], js["notes"]))
+    rc, out, js, bn = go(binary, d, "pcx", col, pids="[98, 99]")
+    check("P-9 고른 번호가 하나도 없으면 rc 1 · 파일 없음 · 까닭", rc == 1 and js is None and bn is None and "98" in out,
+          (rc, out[-300:]))
+    rc, out, js, bn = go(binary, d, "pct", col, pids="[2]", max_triangles=12)
+    check("P-10 ★max_triangles 는 고른 뒤의 수에(전체 36 · 고른 12 ≤ 12 → rc 0)", rc == 0 and bn and bn["T"] == 12,
+          (rc, out[-200:]))
+    rc, out, js, bn = go(binary, d, "pct2", col, pids="[2]", max_triangles=11)
+    check("P-11 고른 12 > 11 → rc 1 · 파일 없음", rc == 1 and js is None and bn is None, (rc, out[-200:]))
+    for bad in ("[]", "[a]", "[1.5]", "[0]", "[2,]", "[2"):
+        rc, out, js, bn = go(binary, d, "pbad", col, pids=bad)
+        check("P-12 pids: %s → rc 1 · 파일 없음" % bad, rc == 1 and js is None and bn is None, (rc, out[-200:]))
+    # 3x3x3 덩이의 가운데 요소만 파트 2 — 바깥 갈래에서 고르면 바깥 면이 없다
+    G = [(i, j, k) for k in range(4) for j in range(4) for i in range(4)]
+    nid = lambda i, j, k: 1 + i + 4 * j + 16 * k
+    blk = []
+    for k in range(3):
+        for j in range(3):
+            for i in range(3):
+                cs = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k)]
+                cs += [n + 16 for n in cs]
+                blk.append((1 + i + 3 * j + 9 * k, 2 if (i, j, k) == (1, 1, 1) else 1, cs))
+    rc, out, js, bn = go(binary, d, "pin", deck(G, solids=blk), pids="[2]", outer_only="true")
+    check("P-13 바깥 · 속에 묻힌 파트만 고르면 낼 것이 없다 → rc 1 · 파일 없음 · 까닭", rc == 1 and js is None and bn is None and
+          "바깥 면이 없다" in out, (rc, out[-300:]))
+    rc, out, js, bn = go(binary, d, "pin2", deck(G, solids=blk), pids="[2]")
+    check("P-14 파트별 · 같은 파트 → 제 경계 12", rc == 0 and bn and bn["T"] == 12, (rc, out[-200:]))
+    rc, out, js, bn = go(binary, d, "pin3", deck(G, solids=blk), outer_only="true")
+    check("P-15 바깥 · 3x3x3 덩이 → 바깥 54면 · 삼각형 108 · 파트 2 는 구간 0",
+          rc == 0 and js and js["faces"]["part_boundary"] == 54 and bn["T"] == 108 and
+          [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 108), (2, 0)], (rc, js and js["faces"], out[-200:]))
+    # 2차 — 고르지 않은 파트의 뺌은 파트별 갈래가 적지 않고, 바깥 갈래는 적는다(덱 전체로 셈한다)
+    nodes2 = CUBE + [(2, 0, 0), (3, 0, 0), (2, 1, 0), (2, 0, 1)]
+    h = deck(nodes2, solids=[(1, 1, list(range(1, 9))), (2, 2, [9, 10, 11, 12, 12, 12, 12, 12])],
+             parts={1: ("hex", "solid", 1), 2: ("t15", "solid", 26)})
+    rc, out, js, bn = go(binary, d, "p2a", h, pids="[1]")
+    check("P-16 파트별 · pids [1] — 고르지 않은 2차 파트는 적지 않는다", rc == 0 and js and
+          js["skipped"]["second_order_pids"] == [] and js["skipped"]["second_order_reason"] is None, (rc, js and js["skipped"]))
+    rc, out, js, bn = go(binary, d, "p2b", h, pids="[1]", outer_only="true")
+    check("P-17 바깥 · pids [1] — 덱 전체로 셈하니 뺀 2차 파트를 적는다", rc == 0 and js and
+          js["skipped"]["second_order_pids"] == [2], (rc, js and js["skipped"]))
 
     print("[L 되풀이해도 같은 바이트]")
     a1 = open(os.path.join(d, "c_surfmesh.bin"), "rb").read() if os.path.exists(os.path.join(d, "c_surfmesh.bin")) else b""
