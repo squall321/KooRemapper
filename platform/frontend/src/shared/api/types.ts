@@ -778,7 +778,8 @@ export interface SurfaceMesh {
   bbox_max: [number, number, number]
   parts: SurfPart[]
   faces: { part_boundary: number; interfaces: number; degenerate: number }
-  skipped: { line_elements: number; second_order_pids: number[]; second_order_reason: string | null }
+  // 그리지 않은 것 — 줄 · 점 요소 수 · 기하를 믿을 수 없는 2차 파트 · 리더가 읽지 않는 요소 카드(키워드 → 수)
+  skipped: { line_elements: number; second_order_pids: number[]; second_order_reason: string | null; unread_elements?: Record<string, number> }
   notes: string[]
   mode?: 'part_boundary' | 'outer'
   pids_filter?: number[] | null

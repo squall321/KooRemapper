@@ -223,6 +223,17 @@ export function MeshViewerPage() {
         {sa && <span className="text-xs text-muted">파트 {partsA.length.toLocaleString()} · 삼각형 {sa.n_triangles.toLocaleString()} · {fmtBytes(sa.bin_bytes)}</span>}
       </div>
       {sa?.fallback && <div className="text-xs text-warning">{sa.fallback}</div>}
+      {/* 그리지 않은 것을 말한다 — 리더가 읽지 않는 요소 카드 · 믿을 수 없는 2차 파트 · 빠진 절점 등(바이너리 알림 그대로) */}
+      {sa && (sa.notes.length > 0 || Object.keys(sa.skipped.unread_elements ?? {}).length > 0 || sa.skipped.second_order_pids.length > 0) && (
+        <details className="text-xs text-warning">
+          <summary className="cursor-pointer">
+            표면 알림 {sa.notes.length}
+            {Object.keys(sa.skipped.unread_elements ?? {}).length > 0 && ` · 그리지 않은 요소 카드 ${Object.entries(sa.skipped.unread_elements ?? {}).map(([k, n]) => `${k} ${n}`).join(', ')}`}
+            {sa.skipped.second_order_pids.length > 0 && ` · 뺀 2차 파트 ${sa.skipped.second_order_pids.length}`}
+          </summary>
+          <ul className="list-disc pl-5 text-muted">{sa.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </details>
+      )}
       {a.tooBig && (
         <div className="text-xs text-warning">
           {errorMessage(a.whole.error)} — 부품을 찾거나 목록의 눈 단추로 고른 부품만 받아 본다({picksA.length}개 받음).
