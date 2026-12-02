@@ -202,9 +202,10 @@ class Settings(BaseSettings):
 
     # --- 3D 뷰어 표면(같은 그룹 보기 B — 바이너리 `surfmesh` 를 API 에서) ---
     # 파트별 경계면 상한(삼각형) — 넘으면 auto 가 겉면(전체 자유면)으로 넘어간다. 400만 삼각형 ≈ .bin 80 ~ 100 MB(브라우저가 받는 크기).
-    # 실측(12-02): 권취 배터리 418만 요소 덱은 파트별 1,081만 · 209 MB 라 겉면으로 간다.
+    # 실측(12-02): 권취 배터리 418만 요소 덱은 파트별 1,081만 · 겉면 574만, 295만 요소 덱은 층이 절점을 나누지 않아 둘 다 785만 —
+    # 둘 다 겉면 상한도 넘는다(413). 그런 덱은 뷰어가 파트 표(파일 메타)로 부품부터 고르게 하고 고른 파트만 받는다(pids).
     surface_mesh_max_triangles: int = 4_000_000
-    surface_mesh_outer_max_triangles: int = 8_000_000
+    surface_mesh_outer_max_triangles: int = 4_000_000
     surface_mesh_timeout_s: int = 300
 
     @property
