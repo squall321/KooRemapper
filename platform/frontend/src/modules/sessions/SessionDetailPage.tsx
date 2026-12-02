@@ -60,8 +60,8 @@ export function SessionDetailPage() {
   if (!session.data) return <div className="text-muted">세션을 찾을 수 없습니다.</div>
 
   const files = session.data.files ?? []
-  // 공유받은 남의 세션(같은 그룹 공유) — 파일 보기 · 내려받기 · 내 세션으로 가져오기만. 작업 · 리포트 목록과 실행 · 고치기는
-  // 서버가 주인에게만 연다(404) — 그 칸은 그리지 않는다.
+  // 공유받은 남의 세션(같은 그룹 공유 · 보기) — 파일 · 작업 결과 · 리포트는 보고 내려받고, 파일은 내 세션으로 가져간다. 실행 · 취소 ·
+  // 고치기 · 지우기는 서버가 주인에게만 연다(404) — 그 단추는 그리지 않는다.
   const mine = session.data.mine !== false
   const owner = session.data.owner
 
@@ -75,13 +75,19 @@ export function SessionDetailPage() {
             <Users size={14} className="text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="font-medium">공유받은 세션 — 주인 {owner?.display_name || owner?.email || '?'}{owner?.display_name ? ` (${owner.email})` : ''}</div>
-              <div className="text-muted">파일을 보고 내려받고 내 세션으로 가져갈 수 있다. 오퍼레이션 실행 · 작업 · 리포트는 주인만 — 가져간 내 세션에서 돌리라.</div>
+              <div className="text-muted">파일 · 작업 결과 · 리포트를 보고 내려받고, 파일은 내 세션으로 가져갈 수 있다. 오퍼레이션 실행 · 고치기 · 지우기는 주인만 — 돌리려면 가져간 내 세션에서.</div>
             </div>
           </CardBody>
         </Card>
-        <div className="space-y-4">
-          <FilePanel sessionId={id} files={files} readOnly />
-          {files.length >= 2 && <ComparePanel files={files} />}
+        <div className="grid lg:grid-cols-2 gap-4">
+          <div className="space-y-4">
+            <FilePanel sessionId={id} files={files} readOnly />
+            {files.length >= 2 && <ComparePanel files={files} />}
+          </div>
+          <JobPanel sessionId={id} readOnly />
+        </div>
+        <div className="mt-4">
+          <ReportsPanel sessionId={id} files={files} readOnly />
         </div>
       </div>
     )

@@ -24,7 +24,8 @@ function fmt(n: number | null | undefined, d = 1): string {
   return n == null ? '—' : Number(n).toFixed(d)
 }
 
-export function ReportsPanel({ sessionId, files = [] }: { sessionId: string; files?: SessionFile[] }) {
+// readOnly — 공유받은 세션(같은 그룹 보기): 리포트 · 분석은 그대로 보고, 올리기 · 반입 · 지우기 · 메타 · 개정 · 게시 · 꾸러미는 숨긴다
+export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sessionId: string; files?: SessionFile[]; readOnly?: boolean }) {
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -70,12 +71,12 @@ export function ReportsPanel({ sessionId, files = [] }: { sessionId: string; fil
           if (f) upload.mutate(f)
           e.target.value = ''
         }} />
-        <div className="flex items-center gap-1">
+        {!readOnly && <div className="flex items-center gap-1">
           <Button size="sm" variant="ghost" onClick={() => setShowIntake((v) => !v)}>+ K 한 번에</Button>
           <Button size="sm" variant="primary" onClick={() => inputRef.current?.click()} disabled={upload.isPending}>
             {upload.isPending ? <Spinner /> : <Upload size={14} />} 리포트 업로드
           </Button>
-        </div>
+        </div>}
       </CardHeader>
       <CardBody className="p-0">
         {err && <div className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-wrap">{err}</div>}
@@ -121,11 +122,13 @@ export function ReportsPanel({ sessionId, files = [] }: { sessionId: string; fil
                   <Badge tone="running">{KIND_LABEL[r.kind] ?? r.kind}</Badge>
                   <span className="truncate flex-1">{r.label ?? r.project_name ?? r.id}</span>
                   <span className="text-xs text-muted">{r.n_cases} 케이스</span>
-                  <button className="text-muted hover:text-danger" onClick={() => setPendingDelete(r)}>
-                    <Trash2 size={13} />
-                  </button>
+                  {!readOnly && (
+                    <button className="text-muted hover:text-danger" onClick={() => setPendingDelete(r)}>
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </div>
-                {openId === r.id && <ReportDetail sessionId={sessionId} reportId={r.id} files={files} />}
+                {openId === r.id && <ReportDetail sessionId={sessionId} reportId={r.id} files={files} readOnly={readOnly} />}
               </li>
             ))}
           </ul>
@@ -142,7 +145,7 @@ export function ReportsPanel({ sessionId, files = [] }: { sessionId: string; fil
   )
 }
 
-function ReportDetail({ sessionId, reportId, files }: { sessionId: string; reportId: string; files: SessionFile[] }) {
+function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean }) {
   const report = useQuery<Report>({ queryKey: ['report', reportId], queryFn: () => getReport(reportId) })
   const cases = useQuery<ReportCase[]>({
     queryKey: ['report-cases', reportId], queryFn: () => listReportCases(reportId, 'max_stress', 'desc', 10),
@@ -179,7 +182,7 @@ function ReportDetail({ sessionId, reportId, files }: { sessionId: string; repor
       )}
 
       {/* key: 메타/링크가 갱신되면 리마운트해 편집기·프리필 상태가 낡지 않게 한다 */}
-      <MetaEditor key={metaKey(r)} report={r} files={files} />
+      {!readOnly && <MetaEditor key={metaKey(r)} report={r} files={files} />}
 
       {findings.length > 0 && <Findings items={findings} />}
 
@@ -217,9 +220,10 @@ function ReportDetail({ sessionId, reportId, files }: { sessionId: string; repor
 
       {/* 개정 — 어긋남을 보여 주고 사람이 확정한다. 서버가 조용히 맞추지 않은 것을
           화면이 받아 보여 주는 자리다(안 보여 주면 "말했다" 는 사실에 의미가 없다). */}
-      <RevisionPanel reportId={reportId} />
+      {/* 개정 보기는 리포트 주인에게만 열린다(서버) — 공유받은 쪽은 칸째 그리지 않는다 */}
+      {!readOnly && <RevisionPanel reportId={reportId} />}
 
-      <CaePanel reportId={reportId} />
+      <CaePanel reportId={reportId} readOnly={readOnly} />
 
       <div className="flex items-center gap-2 flex-wrap">
         {r.source_file_id != null && (
@@ -227,9 +231,9 @@ function ReportDetail({ sessionId, reportId, files }: { sessionId: string; repor
             <ExternalLink size={13} /> 원본 리포트 보기
           </Button>
         )}
-        <PublishDatahub key={metaKey(r)} reportId={reportId}
+        {!readOnly && <PublishDatahub key={metaKey(r)} reportId={reportId}
                         defaultProject={em.project ?? ''}
-                        defaultStage={em.dev_revision?.code ?? ''} />
+                        defaultStage={em.dev_revision?.code ?? ''} />}
       </div>
 
       {htmlUrl && (

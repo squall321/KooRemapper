@@ -31,7 +31,8 @@ function figCaption(name: string): string {
   return '그림과 함께 잡 로그의 숫자를 읽으라 — 그것이 그림이 거짓말하지 않게 하는 장치다.'
 }
 
-export function JobPanel({ sessionId }: { sessionId: string }) {
+// readOnly — 공유받은 세션(같은 그룹 보기): 이력 · 기록 · 산출은 보고 취소는 숨긴다(서버가 주인에게만 연다)
+export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; readOnly?: boolean }) {
   const { data, isLoading } = useQuery({
     queryKey: ['jobs', sessionId],
     queryFn: () => listSessionJobs(sessionId),
@@ -51,7 +52,7 @@ export function JobPanel({ sessionId }: { sessionId: string }) {
           : !data?.length ? <EmptyState title="아직 실행한 작업이 없습니다" />
           : (
             <ul className="divide-y divide-border">
-              {data.map((j) => <JobRow key={j.id} job={j} sessionId={sessionId} onLogs={() => setLogsFor(j.id)} />)}
+              {data.map((j) => <JobRow key={j.id} job={j} sessionId={sessionId} readOnly={readOnly} onLogs={() => setLogsFor(j.id)} />)}
             </ul>
           )}
       </CardBody>
@@ -60,7 +61,7 @@ export function JobPanel({ sessionId }: { sessionId: string }) {
   )
 }
 
-function JobRow({ job, sessionId, onLogs }: { job: Job; sessionId: string; onLogs: () => void }) {
+function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: string; readOnly: boolean; onLogs: () => void }) {
   // 그림 산출물을 받기 전에 볼 수 있게 — blob URL 은 닫을 때 반드시 해제한다(누수).
   const [figUrl, setFigUrl] = useState<string | null>(null)
   const [figName, setFigName] = useState<string>('')
@@ -85,7 +86,7 @@ function JobRow({ job, sessionId, onLogs }: { job: Job; sessionId: string; onLog
         {job.exit_code !== null && <span className="text-xs text-muted">exit {job.exit_code}</span>}
         <span className="text-xs text-muted">{fmtDate(job.created_at)}</span>
         <Button size="sm" variant="ghost" onClick={onLogs}><ScrollText size={14} /></Button>
-        {active && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}><Ban size={14} /></Button>}
+        {active && !readOnly && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}><Ban size={14} /></Button>}
       </div>
       {job.status === 'running' && (
         <div className="mt-1.5 h-1.5 rounded-full bg-bg overflow-hidden">

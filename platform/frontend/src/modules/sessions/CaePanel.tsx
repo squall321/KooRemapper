@@ -19,7 +19,8 @@ function fmt(n: number | null | undefined, d = 1): string {
  *  여기 보이는 파트 판정 · 하중 경로가 리포트를 건너는 질의(`/cae/parts` · `/cae/load-paths` · MCP find_cae_*)가
  *  찾는 바로 그 행이다. 안 실었으면 한 줄로 말하고 붙이는 길을 준다 — 조용히 없어지면 "왜 못 찾나" 를 알 수 없다.
  */
-export function CaePanel({ reportId }: { reportId: string }) {
+// readOnly — 공유받은 세션(같은 그룹 보기): 꾸러미 보기만(붙이기는 리포트 주인 · 관리자)
+export function CaePanel({ reportId, readOnly = false }: { reportId: string; readOnly?: boolean }) {
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [all, setAll] = useState(false)
@@ -48,7 +49,7 @@ export function CaePanel({ reportId }: { reportId: string }) {
   const d = view.data
   if (!d) return null
 
-  const picker = (
+  const picker = readOnly ? null : (
     <>
       <input ref={inputRef} type="file" accept=".json,application/json" className="hidden"
              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) attach.mutate(f) }} />
