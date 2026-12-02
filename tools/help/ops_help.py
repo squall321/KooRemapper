@@ -1092,6 +1092,8 @@ op("surfmesh", "정보·메타", "파트별 경계면을 삼각형 메시(바이
    files={"sm.yaml": """model: examples/stackwrap/flat_stack.k
 output: stack
 max_triangles: 8000000
+outer_only: false        # true = 덱 전체의 바깥 면만(파트 사이 면 없음 — 실사용 덱에서 삼각형이 준다)
+pids: [1, 2]             # 이 파트의 삼각형만(빼면 덱 전체)
 """},
    cmds=["KooRemapper surfmesh sm.yaml"], outputs=["stack_surfmesh.bin", "stack_surfmesh.json"],
    notes=["★**파트별** 경계면이다(전체 자유면이 아니다) — 한 파트 안에서 한 번만 나오는 면을 낸다. 두 파트 사이 면은 파트마다",
@@ -1105,7 +1107,14 @@ max_triangles: 8000000
           "★2차 솔리드 — 기하를 믿을 수 없는 파트(ELFORM 25~28 · 칸이 모자란 카드)는 **거절하지 않고 그 파트만 뺀다**(rc 0 ·",
           "  skipped.second_order_pids · second_order_reason). 코너를 아는 2차(16·17·23·24·29)는 코너로 내고 notes 에 적는다",
           "보 · 이산 · 안전띠 · 플롯 · 질량 요소는 면이 없다 — 닫힘의 카드를 세어 skipped.line_elements 에 적기만 한다",
-          "삼각형이 max_triangles(기본 8,000,000)를 넘으면 수를 말하고 rc 1 — 아무것도 쓰지 않는다. 요소가 없어도 rc 1",
+          "★outer_only: true — 덱 **전체의** 바깥 면만(surfview 자유면과 같은 셈). 솔리드 · 두께 셸 면은 모든 파트를 통틀어 한 번만",
+          "  나오면 낸다. 셸은 늘 내되 같은 절점 집합은 하나(파트 번호가 작은 쪽). 셸이 덮은 솔리드 면은 바깥이 아니다 — surfview 는",
+          "  그 셸까지 지워 구멍이 나지만 여기서는 셸을 낸다. 삼각형은 제 요소의 파트 구간에 놓인다 · faces.interfaces 0 · mode outer",
+          "  (실측 611 MB 덱 — 파트별 10,810,548 → 바깥 5,741,748 · .bin 209 → 131 MB. 파트끼리 절점을 나누지 않는 덱은 줄지 않는다)",
+          "★pids: [..] — 그 파트의 삼각형만(흐름 꼴 · `- n` 목록 · 한 값). 파트별 갈래는 고른 파트의 면만 세고, 바깥 갈래는 덱 전체로",
+          "  가린 뒤 고른 파트 것만 남긴다. 요소가 없는 번호는 pids_missing · notes, 하나도 없으면 rc 1. `[]` 은 거절 · null 은 덱 전체",
+          "JSON 머리에 mode(part_boundary · outer) · pids_filter(목록 또는 null) · pids_missing. .bin 형식은 같다",
+          "삼각형이 max_triangles(기본 8,000,000 — 고른 뒤의 수)를 넘으면 수를 말하고 rc 1 — 아무것도 쓰지 않는다. 요소가 없어도 rc 1",
           "메시를 **인클루드 닫힘까지** 읽는다 — 마스터 덱도 낸다. 산출이 설정 · 모델 · 그 인클루드와 같은 파일이면 거절한다"])
 op("stackdiagram", "정보·메타", "파트 축범위로 층 모식도 + 중립축", "적층 모식도 층 다이어그램 stackdiagram 중립축 두께",
    "KooRemapper stackdiagram <config.yaml>",

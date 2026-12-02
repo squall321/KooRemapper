@@ -5306,7 +5306,8 @@ KooRemapper surfmesh <config.yaml>    # <output>_surfmesh.bin + <output>_surfmes
 ```
 
 웹 3D 뷰어(돌려 보기 · 파트 켜고 끄기)와 뷰어 안의 실시간 단면 비교가 읽는 **삼각형 메시**다. 그림이 아니라 데이터를 낸다 —
-그리는 것은 브라우저다. 설정 키는 `model`(필수) · `output`(필수 — 두 산출의 접두) · `max_triangles`(기본 8,000,000) 셋이다.
+그리는 것은 브라우저다. 설정 키는 `model`(필수) · `output`(필수 — 두 산출의 접두) · `max_triangles`(기본 8,000,000) ·
+`outer_only`(기본 false) · `pids`(기본 덱 전체) 다섯이다.
 
 **전체 자유면이 아니라 파트별 경계면이다.** `surfview`(§45.3)는 덱 전체에서 한 번만 나오는 면을 그린다 — 두 파트가 맞닿은 면은
 두 번 나와 묻히고, 그래서 적층의 층 경계가 없다. 뷰어는 평면으로 잘라 속을 보여야 하고 그 단면에서 층 경계가 보여야 두 과제를
@@ -5324,6 +5325,34 @@ KooRemapper surfmesh <config.yaml>    # <output>_surfmesh.bin + <output>_surfmes
 - 보 · 이산 · 안전띠 · 플롯 · 질량 요소는 면이 없다. 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 `skipped.line_elements`
   에 적고(키워드별 수는 `notes`) 아무것도 내지 않는다. 카드 줄 수를 확정할 수 없는 변형은 세지 않고 이름을 적는다.
 
+**두 갈래와 파트 고르기(2026-12-02)** — 파트별 경계면은 실사용 덱에서 너무 컸다(611 MB 덱이 삼각형 10,810,548 · `.bin` 209 MB).
+
+- `outer_only: true` — 덱 **전체의** 바깥 면만 낸다(`mode: "outer"`). 솔리드 · 두께 셸 면은 모든 파트를 통틀어 한 번만 나오면 낸다
+  — `surfview` 의 자유면과 같은 셈이다(실측 `flat_stack.k` · `tetramesh.k` · `load/mesh.k` 셋에서 면 수 · 삼각형 수가 같다).
+  셸은 늘 내되 같은 절점 집합은 하나만(파트 번호가 작은 쪽) 낸다. 삼각형은 제 요소의 파트 구간에 놓이고 `faces.interfaces` 는 0 이다.
+- **셸이 덮은 솔리드 면** — `surfview` 는 셸과 솔리드를 한 셈에 넣어 솔리드 윗면에 얹힌 셸이 그 면과 **함께** 사라진다(실측 HEX8 +
+  윗면 셸 → 5면 · 삼각형 10 — 구멍). `outer_only` 는 「그 솔리드 면은 바깥이 아니다」 까지만 따르고 셸은 낸다(6면 · 12 — 구멍 없음).
+- `pids: [1, 2]` — 그 파트의 삼각형만 낸다(흐름 꼴 · 아래 `- 1` 목록 · 한 값 `pids: 3`). 파트별 갈래는 고른 파트의 면만 센다(다른
+  파트의 면 기록을 짓지 않는다 — `interfaces` 도 고른 파트끼리다). 바깥 갈래는 바깥을 덱 전체로 가린 뒤 고른 파트 것만 남긴다 —
+  고른 파트가 다른 파트 속에 묻혔으면 낼 것이 없어 rc 1 이다. 고르지 않은 파트는 `parts` 에 없다. 요소가 없는 번호는
+  `pids_missing` 과 `notes` 에 적고, 하나도 없으면 rc 1(아무것도 쓰지 않는다). `pids: []` 은 거절하고 `pids: null` 은 덱 전체다.
+  `max_triangles` 는 고른 뒤의 수에 건다. `skipped.line_elements` 는 덱 전체 수다(줄 요소는 파트를 가리지 않고 센다).
+- 뺀 2차 파트(`skipped.second_order_pids`)는 이 실행이 본 파트만 적는다 — 파트별 갈래는 고른 파트, 바깥 갈래는 덱 전체(뺀 파트의
+  면은 셈에 들지 않아 이웃의 맞닿은 면이 바깥이 된다).
+- 실측(12-02 · `prlimit --as=8G` · 최대 RSS 는 덱 읽기가 정한다 — 갈래와 거의 무관하다)
+
+| 덱 | 갈래 | 삼각형 | 시간 | 최대 RSS | `.bin` |
+|---|---|---|---|---|---|
+| 611 MB · 4,183,168 요소 | 파트별(전체) | 10,810,548 | 9.6 s | 2.0 GB | 209 MB(상한 20,000,000) |
+| 〃 | `outer_only` | 5,741,748 | 8.0 s | 2.0 GB | 131 MB |
+| 〃 | 파트별 `pids: [2004]` | 2,549,200 | 6.6 s | 2.0 GB | 58 MB |
+| 464 MB · 2,945,892 요소 | 파트별(전체) | 7,853,600 | 6.4 s | 1.6 GB | 180 MB |
+| 〃 | `outer_only` | 7,853,600 | 6.7 s | 1.6 GB | 180 MB |
+| 〃 | 파트별 `pids: [2004]` | 1,950,720 | 5.4 s | 1.6 GB | 45 MB |
+
+464 MB 덱은 바깥 갈래로도 줄지 않는다 — 파트끼리 절점을 나누지 않아(층이 접촉으로만 붙는다) 파트 사이 면이 0 이고, 층마다 제 겉이
+덱의 바깥이다. 그런 덱은 `pids` 로 줄인다.
+
 **산출 형식** — 받는 쪽이 이 꼴로 읽는다(바꾸면 `version` 을 올린다).
 
 | `<output>_surfmesh.bin`(리틀 엔디언 · 빈틈 없음) | |
@@ -5336,17 +5365,19 @@ KooRemapper surfmesh <config.yaml>    # <output>_surfmesh.bin + <output>_surfmes
 | u32[n_triangles] | 삼각형의 덱 요소 번호 |
 
 꼭짓점은 낸 삼각형이 쓰는 절점만 처음 쓰인 차례로 모은다. 삼각형은 **pid 오름차순**이고 파트마다 한 구간이다.
-`<output>_surfmesh.json` 은 `format` · `version` · `model` · `bin` · `bin_bytes` · `n_vertices` · `n_triangles` · `bbox_min` ·
+`<output>_surfmesh.json` 은 `format` · `version` · `mode`(part_boundary · outer) · `pids_filter`(목록 또는 null) · `pids_missing` ·
+`model` · `bin` · `bin_bytes` · `n_vertices` · `n_triangles` · `bbox_min` ·
 `bbox_max` · `parts`(구간과 같은 차례 — `pid` · `title` · `kind`(solid · shell · tshell · mixed) · `n_elements` · `first_triangle` ·
 `triangle_count` · `bbox_min` · `bbox_max`) · `faces`(`part_boundary` · `interfaces` · `degenerate`) · `skipped`(`line_elements` ·
 `second_order_pids` · `second_order_reason`) · `notes` 다. 삼각형이 하나도 없는 파트는 구간 길이가 0 이고 bbox 가 null 이다.
 파트 제목이 UTF-8 이 아니면(CP949 덱) 비 ASCII 바이트를 `?` 로 바꾸고 `notes` 에 적는다.
 
-**거절(rc 1 · 아무것도 쓰지 않는다)** — 요소가 없다 · 낼 삼각형이 없다(남은 파트가 없다) · 삼각형 수가 `max_triangles` 를 넘는다
-(그 수를 말한다) · 두 산출 가운데 하나가 설정 · 모델 · 그 인클루드와 같은 파일이다. 쓰다 멈추면 두 파일을 다 지운다.
+**거절(rc 1 · 아무것도 쓰지 않는다)** — 요소가 없다 · 낼 삼각형이 없다(남은 파트가 없다 · 고른 파트에 바깥 면이 없다) · 삼각형
+수가 `max_triangles` 를 넘는다(그 수를 말한다) · `pids` 가 고른 파트가 덱에 하나도 없다 · `pids` · `outer_only` · `max_triangles`
+값을 읽지 못했다 · 두 산출 가운데 하나가 설정 · 모델 · 그 인클루드와 같은 파일이다. 쓰다 멈추면 두 파일을 다 지운다.
 
-메모리 — 면을 해시 표 대신 파트마다 정렬로 센다. 한 번에 쥐는 것은 가장 큰 파트의 면 기록(면당 24 바이트)이고 삼각형은 상한까지만
-담는다. 실측(12-02 · 호스트 빌드 · `prlimit --as=8G`) — 권취 셀 덱 464 MB(2,945,892 요소 · 8 파트)가 **6.4 초 · 최대 RSS 1.6 GB** ·
+메모리 — 면을 해시 표 대신 정렬로 센다. 파트별 갈래는 파트마다 — 한 번에 쥐는 것은 가장 큰 (고른) 파트의 면 기록(면당 24 바이트)
+이고, 바깥 갈래는 덱 전체의 면 기록을 한 번 정렬한다. 삼각형은 상한까지만 담는다. 실측(12-02 · 호스트 빌드 · `prlimit --as=8G`) — 권취 셀 덱 464 MB(2,945,892 요소 · 8 파트)가 **6.4 초 · 최대 RSS 1.6 GB** ·
 삼각형 7,853,600 · `.bin` 180 MB. 611 MB 덱(4,183,168 요소 · 10 파트 · 파트 사이 면 4,435,200)은 삼각형이 10,810,548 개라 기본
 상한에서 rc 1(9.7 초 · 아무것도 쓰지 않는다), `max_triangles: 20000000` 이면 9.6 초 · 2.0 GB · `.bin` 209 MB 다.
 회귀는 `tools/regress/test_surfmesh.py` 다.
