@@ -494,7 +494,8 @@ async def list_sessions(ctx: Context) -> list[ListSessionsRow]:
 
     반환: 행 목록(최근 수정 순) — 행마다 id · name · description · status(active · archived) · visibility · mine · owner ·
     deck_revision_label · linked_cad · created_at · updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은
-    읽기 · 내려받기만 되고, 쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는 주인만).
+    파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고, 쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는
+    주인만).
 
     한계: 최근 수정 순 앞 200개만 온다(백엔드 기본 상한 — 이 도구는 쪽 넘김을 주지 않는다). 200개가 꽉 차 오면 뒤가 잘렸을 수 있다."""
     return await _get(ctx, "/sessions")
@@ -512,7 +513,8 @@ async def create_session(
 
     기존 작업을 이어가려면 list_sessions 로 먼저 찾는다(같은 이름으로 또 만들면 세션이 하나 더 생긴다). 만든 뒤 upload_kfile ·
     upload_local_path 로 덱을 올리고 run_operation 으로 돌린다. 이름 · 설명 · 공개 범위는 update_session 으로 바꾼다. 새 세션은 같은 그룹
-    공개로 시작한다 — 같은 그룹 사람이 보고 · 내려받고 · 자기 세션으로 가져갈 수 있다(올리기 · 실행 · 고치기 · 지우기는 주인만).
+    공개로 시작한다 — 같은 그룹 사람이 파일 · 잡 결과 · 리포트를 보고 · 내려받고 · 파일을 자기 세션으로 가져갈 수 있다(올리기 · 실행 ·
+    고치기 · 지우기는 주인만).
 
     반환: 만든 세션 — id(이후 도구의 session_id) · name · description · status(active) · visibility · mine(true) · owner ·
     deck_revision_label · linked_cad · created_at · updated_at · environment · revision_warning."""
@@ -1389,7 +1391,8 @@ async def list_session_jobs(
     """세션에서 실행된 잡 이력을 최신순으로 돌려준다.
 
     「이 세션에서 무엇을 돌렸나 · 어느 잡이 실패했나」 를 볼 때 쓴다. 잡 하나의 자세한 상태 · 로그는 `get_job`(include_logs), 잡의
-    산출 파일은 `get_job_outputs`, 새 잡은 `run_operation`. 내 세션만 보인다(남의 세션 id 면 찾을 수 없다는 오류).
+    산출 파일은 `get_job_outputs`, 새 잡은 `run_operation`. 내 세션과 보이는 남의 세션(같은 그룹 · 전사 공개)의 잡이 보인다 — 안 보이는
+    세션 id 면 찾을 수 없다는 오류. 잡 내기 · 취소는 주인만.
 
     돌려주는 것 — 잡 행의 목록. 행마다 `id` · `operation` · `args` · `status`(queued · running · succeeded · failed · canceled) ·
     `progress` · `exit_code` · `error_summary` · `warnings` · `input_file_ids` · `output_file_ids` · `created_at` · `started_at` ·
@@ -3152,7 +3155,8 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
     """리포트 하나에 실린 해석 온톨로지(캠페인 · 파트 판정 · 하중 경로 · 접촉 · 소견 · 응력 집중)와 코어 다리를 본다.
 
     한 리포트를 캠페인 수준으로 볼 때, 꾸러미가 실렸는지 확인할 때 쓴다. 여러 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths,
-    런마다의 값은 report_case · report_part_series, 꾸러미 싣기는 attach_cae_package. 리포트를 읽을 수 있는 사람(소유 · 같은 소속)만.
+    런마다의 값은 report_case · report_part_series, 꾸러미 싣기는 attach_cae_package. 리포트를 읽을 수 있는 사람(소유 · 같은 소속 ·
+    보이는 세션)만.
 
     돌려주는 것 — campaign(단위계 · 낙하 높이 · 충돌 속도 …) · parts(위험한 것부터 — 판정 · 최소 안전율 · 최악 응력과 그 런의 case_key ·
     identity) · load_paths(충격량 큰 것부터 — 파트 쌍 · 맞닿은 비율) · contacts(sides — 양쪽 파트) · findings(about) · hotspots · summary
@@ -3187,7 +3191,7 @@ async def find_cae_parts(
 
     「어느 리포트의 어느 파트가 항복에 가깝나」 처럼 여러 캠페인을 견줄 때 쓴다. 한 리포트 안을 다 볼 때는 report_cae, 리포트 자체를
     조건으로 거르기는 find_reports. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package). 읽을 수 있는 리포트(소유 · 같은
-    소속, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key(part/3 꼴) · label 과 파트 칸 — part_id · name ·
     material_name · yield_limit · severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g ·
@@ -3218,7 +3222,7 @@ async def find_cae_load_paths(
 
     「충격이 어디로 흘렀나」 를 캠페인끼리 견줄 때 쓴다. 한 리포트의 경로 전부는 report_cae 의 load_paths, 각도(위치)마다의 접촉 스칼라는
     report_contact_profile, 하중경로 그래프 상세는 report_energy_flow. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package).
-    읽을 수 있는 리포트(소유 · 같은 소속, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key · label 과 경로 칸 — part_a · part_b(파트 key) ·
     n_runs_engaged · engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) ·
@@ -3303,10 +3307,10 @@ async def list_reports(
 ) -> list[ReportListRow]:
     """세션 하나에 반입된 리포트 목록을 최신 것부터 돌려준다 — kfile_id 를 주면 그 K파일에 매달린 리포트만(K파일 하나 ↔ 해석 결과 여럿).
 
-    내 세션의 리포트 id 를 찾을 때 쓴다. 세션을 건너 조건으로 찾기는 find_reports, 리포트 하나의 내용은 report_summary. 세션 주인만
-    부를 수 있다.
+    세션의 리포트 id 를 찾을 때 쓴다. 세션을 건너 조건으로 찾기는 find_reports, 리포트 하나의 내용은 report_summary. 내 세션과
+    보이는 남의 세션(같은 그룹 · 전사 공개)에서 부를 수 있다.
 
-    ⚠ 세션 주인 스코프다 — 빈 배열은 「전사에 리포트가 없다」 가 아니라 「이 호출자 계정의 이 세션에 없다」 는 뜻이다. 빈 배열을 부재
+    ⚠ 그 세션 스코프다 — 빈 배열은 「전사에 리포트가 없다」 가 아니라 「이 세션에 없다」 는 뜻이다. 빈 배열을 부재
     증거로 읽지 말라. 전사 규모의 유사 해석 유무는 corpus_summary · report_corpus(개인 식별 없는 집계)로 물어라.
 
     돌려주는 것 — 행마다 id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · worst_stress(MPa) ·
@@ -3788,7 +3792,7 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
     peak_provenance(피크 출처 — report_extraction 참고). 후처리 예약으로 들어온 리포트면 `reservation` 에 예약 원장 — 잡 키 ·
     해석 조건 · 매니페스트 요약(이미지 출처가 실려 왔으면 `manifest.images` 원본 칸과 `manifest.images_observed` 관측 — get_job 의
     `external.images` 와 같은 꼴). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
-    소유자이거나 같은 소속으로 공유된 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
+    소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
     return await _get(ctx, f"/reports/{_seg(report_id)}")
 
 
@@ -3885,7 +3889,7 @@ async def report_facets(ctx: Context) -> _ReportFacetsOut:
     돌려주는 것 — 칸마다 [{value, count}] 목록이다 — kind · project(수동 메타 과제, 없으면 리포트의 project_name) · dev_rev(개발
     단계 코드) · design_variation(설계안 — find_reports 의 variation) · doe_strategy(방향 컨셉) · scenario_type(조건 종류) ·
     focus(초점 라벨) · max_severity(리포트 최고 심각도) · drop_height(낙하 높이 mm). 값이 null 인 리포트는 세지 않는다. 범위는
-    소유분과 같은 소속으로 공유된 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
+    소유분 · 같은 소속으로 공유된 리포트 · 보이는 세션에 든 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
     return await _get(ctx, "/reports/facets")
 
 
@@ -4042,7 +4046,8 @@ async def find_reports(
                                 description=f"최대 건수(1~{FIND_LIMIT_MAX}) · 기본 100. 결과가 이만큼이면 truncated:true — "
                                             "더 있을 수 있다(다음 쪽은 없다 — 조건을 좁혀라).")] = 100,
 ) -> FindReportsOut:
-    """조건으로 리포트를 찾는다 — 전 세션에서 내 것 + 같은 소속으로 공유된 것(관리자는 전사)을 서버(SQL)가 걸러 한 쪽만 준다.
+    """조건으로 리포트를 찾는다 — 내 것 + 같은 소속으로 공유된 것 + 보이는 세션(같은 그룹 · 전사 공개)에 든 것(관리자는 전사)을 서버(SQL)가
+    걸러 한 쪽만 준다.
 
     리포트 id 를 모를 때 맨 먼저 쓴다. 어떤 과제 · 개발 단계 · 설계안 · 방향 컨셉 · 초점 · 조건 종류 · 높이가 있는지는 report_facets 로
     먼저 훑고 그 값을 그대로 넣는다(같은 것만 걸린다). 같은 전각도라도 방향 컨셉 · 초점 · 조건 · 높이로 따로 골라낸다. 한 세션의 리포트를
@@ -4640,7 +4645,8 @@ async def task_revisions(task_key: Annotated[str, Field(description=_A_TASK_KEY)
     사람이 확정한 판) · decided_by · decided_at · model · supersedes · reports) · `scope`. 상한 · 페이지 없이 전부 온다.
     ★`task_found:false`(reason `unknown_task`)면 정본에 그 과제가 없다 — 개정이 0 인 것과 다르다. 과제코드를 넣었을 수 있으니
     list_tasks 로 과제명을 먼저 찾는다.
-    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속)만 온다 — `scope` 가 readable 이면 전사 수가 아니다(시스템
+    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션)만 온다 — `scope` 가 readable 이면 전사 수가
+    아니다(시스템
     관리자는 all)."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/revisions")
 
@@ -4803,7 +4809,8 @@ async def plan_task_links(
       이어져 있다가 허브가 그 과제를 내거나 사람이 별칭을 붙인 뒤 자동 잇기가 옮긴다.
     - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 합쳐짐 · 받은 적 없음) 그 별칭으로는 잇지 않았다.
       `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
-    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가 아니다). 시스템
+    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
+    아니다). 시스템
     관리자는 전부다(`all`)."""
     # ⚠`{"limit": None}` 을 넘기면 httpx 가 `limit=` 를 빈 값으로 보내고 `int` 쿼리가
     #   **422 로 거절한다**(실측 — 기본 호출이 그래서 깨져 있었다). 키를 아예 뺀다.
@@ -4823,7 +4830,8 @@ async def compare_task_revisions(task_key: Annotated[str, Field(description=_A_T
     ★안 잰 것은 `null` 이고 0 이 아니다 — 0 으로 읽으면 「쟀는데 0」 이 된다. `d_worst_stress` 는 앞 판과 양쪽에 값이 있을 때만
     수이고 아니면 null 이다.
     ★`measured_from` 은 그 판의 몇 건에서 최악값을 모았는지다 — 한 건과 열 건의 최악값은 같은 뜻이 아니다.
-    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 · readable).
+    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 ·
+    readable).
     `task_found:false`(reason `unknown_task`)면 정본에 없는 과제다 — list_tasks 로 과제명을 찾는다."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/compare")
 
