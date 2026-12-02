@@ -20,6 +20,9 @@
       (surfview 는 둘 다 지워 구멍이 난다 — 10) · 파트를 건넌 같은 셸은 하나
     · pids — 파트별 갈래는 고른 파트만 센다 · 바깥 갈래는 덱 전체로 가린 뒤 고른 파트만 · 없는 번호는 pids_missing · 다 없으면 rc 1 ·
       max_triangles 는 고른 뒤의 수에 · 꼴(흐름 · 목록 · 한 값 · null)과 잘못된 값
+    · 리뷰(12-02) — 리더가 읽지 않는 요소 카드(_ORTHO · _H20 · COMPOSITE · TSHELL_BETA)는 skipped.unread_elements · 그것만 있는 덱의 까닭 ·
+      감김을 부호 있는 부피로(TET4 · PENTA6 · 육면체 꼴 쐐기) · 찌그러진 면 셈 · 빠진 절점 뒤 파트 구간 · 삼각 셸의 빈 N4 · 찌그러진
+      사각 셸 · 바깥+pids 의 셸 덮개 · 쓰다 멈추면 앞선 짝까지 지운다(거절이면 그대로) · 유한하지 않은 좌표 · 겹친 pids 키
 
 usage: test_surfmesh.py <KooRemapper 바이너리>
 """
@@ -133,6 +136,17 @@ def normal(p):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
+def signed_volume(bn, first=0, count=None):
+    """닫힌 겉면의 부호 있는 부피(발산 정리 — 삼각형마다 p0·(p1×p2)/6). 감김이 다 바깥이면 +부피, 하나라도 뒤집히면 어긋난다."""
+    count = bn["T"] - first if count is None else count
+    v = 0.0
+    for t in range(first, first + count):
+        p0, p1, p2 = tri_pts(bn, t)
+        c = (p1[1] * p2[2] - p1[2] * p2[1], p1[2] * p2[0] - p1[0] * p2[2], p1[0] * p2[1] - p1[1] * p2[0])
+        v += (p0[0] * c[0] + p0[1] * c[1] + p0[2] * c[2]) / 6.0
+    return v
+
+
 def consistent(tag, js, bn, eid_pid=None, deck_nids=None):
     """JSON 과 .bin 이 서로 맞나 — 크기 · 수 · 파트 구간 · 꼭짓점 차례 · bbox · 번호."""
     ok = check("%s 머리 KRSM · version 1 · JSON 형식" % tag,
@@ -226,7 +240,8 @@ def body(binary, d):
         check("A-4 ★삼각형 12개 모두 바깥을 본다(위상 표의 감김)", outward)
         check("A-5 interfaces 0 · degenerate 0 · 줄 요소 0 · 2차 뺀 것 없음",
               js["faces"]["interfaces"] == 0 and js["faces"]["degenerate"] == 0 and
-              js["skipped"] == {"line_elements": 0, "second_order_pids": [], "second_order_reason": None}, js["skipped"])
+              js["skipped"] == {"line_elements": 0, "second_order_pids": [], "unread_elements": {}, "second_order_reason": None},
+              js["skipped"])
         check("A-6 mode part_boundary · pids_filter null · pids_missing []",
               js["mode"] == "part_boundary" and js["pids_filter"] is None and js["pids_missing"] == [],
               (js.get("mode"), js.get("pids_filter"), js.get("pids_missing")))
@@ -422,13 +437,22 @@ def body(binary, d):
             tag = "m" + which
             write(os.path.join(d, tag + ".k"), deck(CUBE, solids=[(1, 1, list(range(1, 9)))]))
             write_cfg(os.path.join(d, tag + ".yaml"), model=tag + ".k", output=tag)
+            write(os.path.join(d, tag + "_surfmesh." + other), "stale — 앞선 실행의 산출\n")   # 앞선 실행이 남긴 짝
             os.symlink("/dev/full", os.path.join(d, tag + "_surfmesh." + which))
             rc, out = run(binary, d, tag + ".yaml")
-            check("M .%s 가 /dev/full → rc 1 · 「멈췄다」 · .%s 없음" % (which, other),
+            check("M .%s 가 /dev/full → rc 1 · 「멈췄다」 · 앞선 실행의 .%s 도 지운다(짝이 어긋나지 않게)" % (which, other),
                   rc == 1 and "멈췄다" in out and not os.path.exists(os.path.join(d, tag + "_surfmesh." + other)),
                   (rc, out[-300:]))
     else:
         print("  (건너뜀 — /dev/full 이 없다)")
+    # 거절(쓰기 전)이면 아무것도 건드리지 않는다 — 앞선 실행의 같은 이름 산출은 그대로
+    write(os.path.join(d, "mr.k"), deck(CUBE, solids=[(1, 1, list(range(1, 9)))]))
+    write_cfg(os.path.join(d, "mr.yaml"), model="mr.k", output="mr", max_triangles=11)
+    for ext in ("bin", "json"):
+        write(os.path.join(d, "mr_surfmesh." + ext), "old " + ext + "\n")
+    rc, out = run(binary, d, "mr.yaml")
+    check("M 거절(max_triangles)이면 앞선 실행의 두 산출을 건드리지 않는다",
+          rc == 1 and all(open(os.path.join(d, "mr_surfmesh." + e)).read() == "old %s\n" % e for e in ("bin", "json")), (rc, out[-200:]))
 
     print("[N `*NODE` 에 없는 절점 — 그 삼각형만 빼고 적는다]")
     rc, out, js, bn = go(binary, d, "n", deck(CUBE[:7], solids=[(1, 1, [1, 2, 3, 4, 5, 6, 7, 99])]))
@@ -545,6 +569,114 @@ def body(binary, d):
     rc, out, js, bn = go(binary, d, "p2b", h, pids="[1]", outer_only="true")
     check("P-17 바깥 · pids [1] — 덱 전체로 셈하니 뺀 2차 파트를 적는다", rc == 0 and js and
           js["skipped"]["second_order_pids"] == [2], (rc, js and js["skipped"]))
+
+    print("[Q 리더가 읽지 않는 요소 카드 — 말없이 사라지지 않는다]")
+    TWOK = "".join("%8d%16.6f%16.6f%16.6f\n" % (i, *p) for i, p in enumerate(TWO, 1))
+    ortho = ("*KEYWORD\n*NODE\n" + TWOK + "*ELEMENT_SOLID\n" + "%8d%8d" % (1, 1) + "".join("%8d" % i for i in range(1, 9)) + "\n"
+             "*ELEMENT_SOLID_ORTHO\n" + "%8d%8d" % (2, 2) + "".join("%8d" % i for i in range(5, 13)) + "\n" +
+             "%16.6f%16.6f%16.6f\n%16.6f%16.6f%16.6f\n" % (1, 0, 0, 0, 1, 0) +
+             "*PART\np1\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n" % (1, 1, 1, 1, 1) +
+             "*PART\np2\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*END\n" % (2, 2, 1, 2, 1))
+    rc, out, js, bn = go(binary, d, "q1", ortho)
+    if check("Q-1 _ORTHO 파트가 있어도 rc 0", rc == 0 and js and bn, out[-300:]):
+        ue = js["skipped"]["unread_elements"]
+        check("Q-2 ★skipped.unread_elements 에 *ELEMENT_SOLID_ORTHO · notes 에 그리지 않았다고",
+              list(ue) == ["*ELEMENT_SOLID_ORTHO"] and ue["*ELEMENT_SOLID_ORTHO"] >= 1 and
+              any("*ELEMENT_SOLID_ORTHO" in n and "그리지 않았다" in n for n in js["notes"]), (ue, js["notes"]))
+        check("Q-3 읽은 파트 1 만 낸다(12)", [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 12)], js["parts"])
+    # 20절점 육면체를 *ELEMENT_SOLID_H20 으로만 적은 덱 — 「기하가 없다」 가 아니라 읽지 않는 카드라고 말한다
+    C20 = CUBE + [tuple((CUBE[a][k] + CUBE[b][k]) / 2 for k in range(3)) for a, b in
+                  ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))]
+    h20 = ("*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (i, *p) for i, p in enumerate(C20, 1)) +
+           "*ELEMENT_SOLID_H20\n%8d%8d\n" % (1, 1) + "".join("%8d" % n for n in range(1, 11)) + "\n" +
+           "".join("%8d" % n for n in range(11, 21)) + "\n" +
+           "*PART\nh20\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*END\n" % (1, 1, 1, 1, 23))
+    rc, out, js, bn = go(binary, d, "q2", h20)
+    check("Q-4 ★_H20 카드만 있는 덱 → rc 1 · 파일 없음 · 「리더가 읽지 않는 요소 카드」(「기하가 없다」 가 아니다)",
+          rc == 1 and js is None and bn is None and "리더가 읽지 않는" in out and "*ELEMENT_SOLID_H20" in out and
+          "기하가 없다" not in out, (rc, out[-300:]))
+    # 인클루드 안의 COMPOSITE 셸 · TSHELL_BETA 도 센다
+    inc = ("*ELEMENT_SHELL_COMPOSITE\n" + "%8d%8d%8d%8d%8d%8d\n" % (3, 3, 5, 6, 7, 8) + "%10d%10.3f%10.3f\n" % (1, 0.1, 0.0) +
+           "*ELEMENT_TSHELL_BETA\n" + "%8d%8d" % (4, 4) + "".join("%8d" % i for i in range(5, 13)) + "\n%16.6f\n" % 0.0)
+    master = ("*KEYWORD\n*NODE\n" + TWOK + "*ELEMENT_SOLID\n" + "%8d%8d" % (1, 1) + "".join("%8d" % i for i in range(1, 9)) +
+              "\n*INCLUDE\nq3_inc.k\n*PART\np1\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*END\n" % (1, 1, 1, 1, 1))
+    rc, out, js, bn = go(binary, d, "q3", master, files={"q3_inc.k": inc})
+    if check("Q-5 rc 0", rc == 0 and js and bn, out[-300:]):
+        ue = js["skipped"]["unread_elements"]
+        check("Q-6 인클루드 안의 *ELEMENT_SHELL_COMPOSITE · *ELEMENT_TSHELL_BETA(카드 1)도 센다",
+              set(ue) == {"*ELEMENT_SHELL_COMPOSITE", "*ELEMENT_TSHELL_BETA"} and ue["*ELEMENT_TSHELL_BETA"] == 1, ue)
+    rc, out, js, bn = go(binary, d, "q4", ortho, pids="[2]")
+    check("Q-7 pids 가 읽지 않는 카드의 파트만 고르면 rc 1 · 그 카드를 짚는다", rc == 1 and js is None and
+          "*ELEMENT_SOLID_ORTHO" in out, (rc, out[-300:]))
+
+    beams = deck(CUBE, extra=["*ELEMENT_BEAM", "%8d%8d%8d%8d%8d" % (11, 5, 1, 2, 3)])
+    rc, out, js, bn = go(binary, d, "q5", beams)
+    check("Q-8 보만 있는 덱 → rc 1 · 「줄 · 점 요소만 있다」(「기하가 없다」 가 아니다)", rc == 1 and js is None and
+          "줄 · 점 요소만" in out and "*ELEMENT_BEAM 1" in out, (rc, out[-200:]))
+
+    print("[R 감김 · 찌그러진 면 셈 · 빠진 절점 뒤 구간 — 살아남은 변이를 잡는다]")
+    rc, out, js, bn = go(binary, d, "r1", deck([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], solids=[(1, 1, [1, 2, 3, 4, 4, 4, 4, 4])]))
+    check("R-1 ★TET4 겉면의 부호 있는 부피 = +1/6(삼각면 감김이 다 바깥)", rc == 0 and bn and abs(signed_volume(bn) - 1 / 6) < 1e-6,
+          bn and signed_volume(bn))
+    rc, out, js, bn = go(binary, d, "r2", deck([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1)],
+                                               solids=[(1, 1, [1, 2, 3, 3, 4, 5, 6, 6])]))
+    check("R-2 ★PENTA6 겉면의 부호 있는 부피 = +0.5", rc == 0 and bn and abs(signed_volume(bn) - 0.5) < 1e-6, bn and signed_volume(bn))
+    rc, out, js, bn = go(binary, d, "r3", deck(CUBE, solids=[(1, 1, list(range(1, 9)))]))
+    check("R-3 HEX8 겉면의 부호 있는 부피 = +1", rc == 0 and bn and abs(signed_volume(bn) - 1.0) < 1e-6, bn and signed_volume(bn))
+    # 육면체 꼴로 적은 쐐기(정규화되지 않은 꼴 — 육면체 표로 떨군다): 윗면 [5,5,6,6] 은 찌그러진 면이다
+    wedge = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0.5, 0, 1), (0.5, 1, 1)]
+    rc, out, js, bn = go(binary, d, "r4", deck(wedge, solids=[(1, 1, [1, 2, 3, 4, 5, 5, 6, 6])]))
+    if check("R-4 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("R-5 ★`1 2 3 4 5 5 6 6` → 찌그러진 면 1 · 면 5 · 삼각형 8 · 부피 +0.5",
+              js["faces"]["degenerate"] == 1 and js["faces"]["part_boundary"] == 5 and bn["T"] == 8 and
+              abs(signed_volume(bn) - 0.5) < 1e-6, (js["faces"], bn["T"], signed_volume(bn)))
+    # 파트 1 이 *NODE 에 없는 절점(99)을 쓴다 — 뺀 뒤 파트 구간을 다시 잰다
+    two99 = deck(TWO, solids=[(1, 1, [1, 2, 3, 4, 5, 6, 7, 99]), (2, 2, [5, 6, 7, 8, 9, 10, 11, 12])])
+    rc, out, js, bn = go(binary, d, "r5", two99)
+    if check("R-6 rc 0", rc == 0 and js and bn, out[-300:]):
+        check("R-7 ★구간 [(1,0,8),(2,8,12)] · 삼각형이 다 제 파트 것",
+              [(p["pid"], p["first_triangle"], p["triangle_count"]) for p in js["parts"]] == [(1, 0, 8), (2, 8, 12)],
+              js["parts"])
+        consistent("R5", js, bn, {1: 1, 2: 2})
+
+    print("[S 셸 꼴 — 빈 N4 · 찌그러진 사각]")
+    Q4 = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1)]
+    blank = deck(Q4, parts={1: ("p1", "shell", 16)}).replace("*PART", "*ELEMENT_SHELL\n%8d%8d%8d%8d%8d%8s\n*PART" % (1, 1, 1, 2, 3, ""), 1)
+    rc, out, js, bn = go(binary, d, "s1", blank)
+    check("S-1 ★넷째 칸이 빈 삼각 셸 → 삼각형 1 · 빠진 절점 알림 없음", rc == 0 and bn and bn["T"] == 1 and
+          not any("없는 절점" in n for n in js["notes"]) and "없는 절점" not in out, (rc, bn and bn["T"], js and js["notes"]))
+    rc, out, js, bn = go(binary, d, "s2", deck(Q4, shells=[(1, 1, [1, 2, 3, 0])]))
+    check("S-2 넷째 칸이 0 인 삼각 셸 → 삼각형 1 · 알림 없음", rc == 0 and bn and bn["T"] == 1 and js["notes"] == [],
+          (rc, bn and bn["T"], js and js["notes"]))
+    rc, out, js, bn = go(binary, d, "s3", deck(Q4, shells=[(1, 1, [1, 2, 3, 2]), (2, 1, [5, 6, 5, 7])]))
+    if check("S-3 rc 0", rc == 0 and js and bn, out[-300:]):
+        tri = [tuple(bn["nids"][bn["idx"][3 * t + k]] for k in range(3)) for t in range(bn["T"])]
+        check("S-4 ★찌그러진 사각 셸 `1 2 3 2` · `5 6 5 7` → 겹친 절점을 빼고 삼각형 하나씩(1,2,3) · (5,6,7) · 면 2",
+              tri == [(1, 2, 3), (5, 6, 7)] and js["faces"]["part_boundary"] == 2, (tri, js["faces"]))
+    rc, out, js, bn = go(binary, d, "s4", deck(Q4, shells=[(1, 1, [1, 2, 1, 2])]))
+    check("S-5 고유 절점 둘 → 찌그러진 면 1 · 낼 삼각형 없음(rc 1)", rc == 1 and js is None and "찌그러졌다" in out, (rc, out[-200:]))
+
+    print("[T 바깥 + pids — 고르지 않은 셸은 덮지 않는다]")
+    rc, out, js, bn = go(binary, d, "t1", deck(CUBE, solids=[(1, 1, list(range(1, 9)))], shells=[(20, 2, [5, 6, 7, 8])]),
+                         outer_only="true", pids="[1]")
+    check("T-1 ★pids [1] 이면 파트 2 셸 아래 윗면도 낸다 — 삼각형 12 · 부피 +1(구멍 없음)",
+          rc == 0 and bn and bn["T"] == 12 and abs(signed_volume(bn) - 1.0) < 1e-6, (rc, bn and bn["T"], out[-200:]))
+
+    print("[U 유한하지 않은 좌표 · 겹친 pids 키]")
+    for tag, val in (("u1", "1.0e39"), ("u2", "nan")):
+        txt = deck(CUBE, solids=[(1, 1, list(range(1, 9)))])
+        lines = txt.split("\n")
+        k = next(i for i, l in enumerate(lines) if l.startswith("%8d" % 8) and len(l) == 56)
+        lines[k] = "%8d%16s%16s%16s" % (8, "0.0", "1.0", val)
+        rc, out, js, bn = go(binary, d, tag, "\n".join(lines))
+        check("U-1 ★절점 8 좌표 %s → 그 절점의 삼각형만 뺀다(8) · bbox 가 유한 · 알림" % val,
+              rc == 0 and bn and bn["T"] == 8 and all(abs(v) < 2 for v in js["bbox_min"] + js["bbox_max"]) and
+              any("유한하지 않은" in n for n in js["notes"]), (rc, js and (js["bbox_min"], js["bbox_max"], js["notes"])))
+    write(os.path.join(d, "u3.k"), col)
+    write(os.path.join(d, "u3.yaml"), "model: u3.k\noutput: u3\npids: [1]\npids: [2]\n")
+    rc, out = run(binary, d, "u3.yaml")
+    js = json.load(open(os.path.join(d, "u3_surfmesh.json"))) if rc == 0 else None
+    check("U-2 겹친 pids 키는 뒤의 것이 이긴다([2])", js and js["pids_filter"] == [2], (rc, out[-200:]))
 
     print("[L 되풀이해도 같은 바이트]")
     a1 = open(os.path.join(d, "c_surfmesh.bin"), "rb").read() if os.path.exists(os.path.join(d, "c_surfmesh.bin")) else b""
