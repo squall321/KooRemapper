@@ -135,6 +135,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `set_campaign_pair_rule` | campaign_id, metrics[]({metric, group_key?, max_diff_pct}), rank_corr_min?, max_failed_pairs? | PUT /campaigns/{id}/pair-rule | 설정 쌍 합격 규칙 |
 | `compare_config_pairs` | campaign_id, old, new | GET /campaigns/{id}/config-pairs | 같은 DOE 의 옛 · 새 세대 쌍 — 차 % · 순위 상관 · 넘은 쌍 · 판정(pass · rerun_required · no_pairs) |
 | `set_campaign_frame_offset` | campaign_id, dx, dy, dz, source? | PUT /campaigns/{id}/frame-offset | 결과(d3plot) 틀 → 덱 틀 이동값 |
+| `set_campaign_settings` | campaign_id, health_thresholds?, required_extractions?, part_groups?, criteria?, sites?, pair_rule?, frame_offset? | PATCH /campaigns/{id}/settings | 위 일곱 구역을 **한 번에** — 모두 검사한 뒤 한 커밋, 하나라도 틀리거나 쓰다 실패하면 아무것도 안 바뀐다(null = 그대로 · 빈 목록 = 지움). 둘 이상을 바꿀 때는 이것 |
 | `campaign_hotspot_sites` | campaign_id, part_id, criterion?, radius_mm?, dx?, dy?, dz?, include_invalid?, include_ke_jump?, config_generation? | GET /campaigns/{id}/hotspot-sites | 핫스팟 군집을 덱 틀로 묶은 자리 — 덱 중심 · 되풀이 각도 · 응력 분포 · 대표 각도 · bbox 포함률 |
 | `rename_session_part` | session_id, part_id, file_id, title | PATCH /sessions/{id}/parts/{pid} | *PART 제목을 제자리에서 바꾼다(70 자 · ASCII) |
 | `campaign_ingest_status` | campaign_id, state?, limit?, offset? | GET /campaigns/{id}/ingest-status | 목록 수 · 상태별 수(`listed = pending + received + skipped + rejected` · `with_report`) · 런마다 상태 · report_id · sha256 · 거절 까닭 |
@@ -225,7 +226,8 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 ## 시스템 / 신원
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `whoami` | — | GET /me | 현재 토큰의 사용자 정보 |
+| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수 · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
+| `whoami` | — | GET /me | 현재 토큰의 사용자 정보(그룹 `department` 포함) |
 | `system_status` | — | GET /system/status | 플랫폼 헬스(api/db/worker/gmsh/op수) + `postprocess_versions`(최근 90일 7-1 반입 리포트가 실어 온 후처리 판 — name(tool) · adapter · version · 수 · 마지막 시각) + `observed_images`(같은 기간 매니페스트가 관측한 SIF — post · manifest_node_pre(배포 상태) 칸마다 sha256 · version · 수 · 노드 수 · 마지막 시각) |
 | `system_capabilities` | — | GET /system/capabilities | 기능 카탈로그 + 웹/MCP 패리티 + 연결 힌트 |
 

@@ -276,6 +276,11 @@ async def _put(ctx, path, json_body=None):
         return _unwrap(await c.put(path, json=json_body, headers=_forward_headers(ctx)))
 
 
+async def _patch(ctx, path, json_body=None):
+    async with _client() as c:
+        return _unwrap(await c.patch(path, json=json_body, headers=_forward_headers(ctx)))
+
+
 async def _delete(ctx, path, params=None):
     # ⚠쿼리를 **문자열로 이어 붙이지 않는다** — 값에 공백·`&`·`=` 가 들어오면 조용히
     #   다른 요청이 된다(별칭은 사람이 쓰는 자유 문자열이라 그런 글자가 들어온다).
@@ -454,6 +459,49 @@ async def describe_operation(
     return await _get(ctx, f"/operations/{_seg(operation)}")
 
 
+# ── 앱 입구(포털 공통 계약 R3) ─────────────────────────────────────────
+# 대표 업무 표의 정본은 guide.json 하나다 — 도구 이름 · 쓰기 표지는 백엔드 시험 test_mcp_guide.py 가 이 파일과 대조한다.
+_GUIDE = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide.json"), encoding="utf-8").read())
+_SESSIONS_LIST_CAP = 200   # list_sessions(GET /sessions)가 주는 최대 행 수 — 꽉 차면 「이상」 으로 말한다
+
+_GetGuideOut = _shape("GetGuideOut", {
+    "app": "이 앱이 하는 일 한 줄.", "entry": "앱 입구 도구 이름(이 도구).",
+    "you": "지금 사람 {email, display_name, group(같은 그룹 공유의 그룹 — 비면 null)}.",
+    "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것), capped(목록 상한에 닿아 실제는 더 많을 수 있다)}.",
+    "features": "켜진 기능 {ontology(과제 · 개정), part_search_llm(부품 찾기 LLM 보조)}.",
+    "workflows": "대표 업무 [{key, title, purpose, steps(도구 차례), entry_tool, writes(부르기 전에 확인할 쓰기 도구), note}].",
+    "next": "지금 상태로 본 다음 한 걸음(글)."})
+
+
+@mcp.tool(annotations=_READ)
+async def get_guide(ctx: Context) -> _GetGuideOut:
+    """이 앱을 처음 부를 때 먼저 부른다 — 지금 사람 · 그룹 · 세션 수 · 켜진 기능과 대표 업무 다섯을 돌려준다.
+
+    업무마다 목적 · 도구 차례 · 입구 도구 · 부르기 전에 사람에게 확인할 쓰기 도구가 있다(덱 올리기 → 오퍼레이션 · 리포트 보기 · 덱 모양
+    보기 · 다른 과제 두 덱 단면 비교 · 자동 파이프라인). 업무를 고른 뒤 그 차례대로 부르고, 오퍼레이션 인자는 describe_operation 에서 본다.
+    누구 권한인지만 볼 때는 whoami, 플랫폼 상태는 system_status.
+
+    돌려주는 것 — app · entry · you · sessions · features · workflows · next.
+    """
+    me = await _get(ctx, "/me")
+    rows = await _get(ctx, "/sessions")
+    caps = await _get(ctx, "/system/capabilities")
+    mine = sum(1 for r in rows if r.get("mine", True))
+    shared = len(rows) - mine
+    if not rows:
+        nxt = "세션이 없다 — 덱 올리기(deck_ops)는 create_session 으로 시작한다."
+    elif shared:
+        nxt = (f"공유받은 세션 {shared}개가 보인다 — list_sessions 에서 mine 이 false 인 세션은 읽기 · 내려받기만 되고, 쓰려면 "
+               "import_session_files 로 내 세션에 가져온다.")
+    else:
+        nxt = "list_sessions 로 이어서 할 세션을 고르거나, 업무 하나를 골라 그 entry_tool 부터 부른다."
+    return {"app": _GUIDE["app"], "entry": _GUIDE["entry"],
+            "you": {"email": me.get("email"), "display_name": me.get("display_name"), "group": me.get("department") or None},
+            "sessions": {"mine": mine, "shared": shared, "capped": len(rows) >= _SESSIONS_LIST_CAP},
+            "features": {"ontology": bool((caps.get("ontology") or {}).get("enabled")), "part_search_llm": caps.get("part_search_llm")},
+            "workflows": _GUIDE["workflows"], "next": nxt}
+
+
 # ── 세션 / 파일 ──────────────────────────────────────────────────────
 @mcp.tool(annotations=_READ)
 async def whoami(ctx: Context) -> WhoamiOut:
@@ -462,7 +510,8 @@ async def whoami(ctx: Context) -> WhoamiOut:
     모든 도구는 이 사용자 권한으로 백엔드를 부른다(세션 · 잡은 이 사용자 것만 고치고 지울 수 있다). 플랫폼 상태는 system_status,
     기능 범위는 system_capabilities.
 
-    반환: id · email · display_name · is_active · is_system_admin · created_at."""
+    반환: id · email · display_name · is_active · is_system_admin · department(같은 그룹 공유의 그룹 — 비면 null) · created_at.
+    이 앱을 처음 부를 때는 get_guide 가 먼저다(대표 업무 · 세션 수까지)."""
     return await _get(ctx, "/me")
 
 
@@ -1410,7 +1459,7 @@ async def system_capabilities(ctx: Context) -> _O_SYSTEM_CAPABILITIES:
     오퍼레이션 목록 · 인자는 `list_operations` · `describe_operation`, 리포트 파일을 올리는 명령은 `report_upload_instructions`.
 
     돌려주는 칸 — `operations`(오퍼레이션 수) · `mcp_tools`(MCP 도구 수, 못 세면 null) · `ontology`(과제 · 개정 기능 스위치
-    `{enabled, source, reason, missing}` — 꺼짐은 까닭과 함께 온다) · `parity`(기능마다 `{feature, web, mcp, note?}`) · `mcp_url` ·
+    `{enabled, source, reason, missing}` — 꺼짐은 까닭과 함께 온다) · `part_search_llm`(부품 찾기 LLM 보조가 켜졌나) · `parity`(기능마다 `{feature, web, mcp, note?}`) · `mcp_url` ·
     `mcp_add_hint`(붙여넣을 `claude mcp add` 명령 — 공개 주소를 모르면 무엇을 설정할지 알리는 글) · `mcp_desktop_hint` ·
     `intake`(외부 적재의 공식 답 — `method` · `path` · `public_url`(운영자가 KOORM_PUBLIC_BASE 를 넣지 않았으면 null) · `token`(kr_pat) ·
     `portal_auth_required` · `max_upload_mb` · `max_report_mb` · `batch`(캠페인 묶음 적재가 있다) · `reports_per_call` ·
@@ -2038,6 +2087,7 @@ async def set_campaign_health_thresholds(
     (`build_report_bundle`)에 든다. 캠페인을 만들 때 함께 주려면 `create_campaign` 의 health_thresholds. 런의 건강 수치는
     `ingest_campaign_manifest` 의 health 칸으로 올린다. 정상 종료 아님 · NaN · 잘린 JSON · 첫 KE 0 이하는 문턱 없이 invalid 다.
     미끄럼 에너지는 문턱이 없다. 캠페인 주인만 바꾼다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · thresholds(values — 지금 쓰는 다섯 값 · ref — 묶음 이름표로 런의 `health.thresholds_ref` 와 같다 ·
     changed — 기본값에서 바뀐 열쇠 · defaults)."""
@@ -2135,6 +2185,7 @@ async def set_campaign_required_extractions(
     목록이 없는 캠페인은 모든 런의 삭제가 보류다(`required_extractions_unset`). 허가는 읽을 때 세므로 바꾼 목록이 곧바로
     `campaign_deletion_clearance` · `report_extraction` 에 든다. 런마다 뽑은 것은 `ingest_campaign_manifest` 의 extraction 칸으로
     올린다. 캠페인을 만들 때 함께 주려면 `create_campaign` 의 required_extractions. 빈 목록이면 지운다. 캠페인 주인만 바꾼다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · required_extractions(저장한 목록 — 파트는 정렬 · 겹침 없이, 지웠으면 null)."""
     return await _put(ctx, f"/campaigns/{_seg(campaign_id)}/required-extractions",
@@ -2434,6 +2485,11 @@ _CompareConfigPairsOut = _shape("CompareConfigPairsOut", {
     "reasons": "판정 까닭 — failed_pairs · rank_corr · no_common_doe.", "environment": _CA_ENV})
 _SetCampaignFrameOffsetOut = _shape("SetCampaignFrameOffsetOut", {
     "campaign_id": "캠페인 id.", "frame_offset": "저장된 이동값 {dx, dy, dz(mm), source}.", "environment": _CA_ENV})
+_SetCampaignSettingsOut = _shape("SetCampaignSettingsOut", {
+    "campaign_id": "캠페인 id.", "changed": "바꾼 구역 이름 목록(준 순서가 아니라 정해진 순서).",
+    "health_thresholds": "바꿨으면 문턱 묶음(구역 도구와 같은 꼴).", "required_extractions": "바꿨으면 저장된 필수 추출 목록(비면 null).",
+    "part_groups": "바꿨으면 저장된 무리 목록.", "criteria": "바꿨으면 저장된 기준값 목록.", "sites": "바꿨으면 저장한 자리 수.",
+    "pair_rule": "바꿨으면 저장된 쌍 규칙.", "frame_offset": "바꿨으면 저장된 이동값.", "environment": _CA_ENV})
 _CampaignHotspotSitesOut = _shape("CampaignHotspotSitesOut", {
     "campaign_id": "캠페인 id.", "header": _CA_HEADER, "part_id": "파트 번호.", "criterion": "쓴 판정 기준(없으면 null).",
     "criteria_seen": "그 파트에서 본 판정 기준 목록.", "frame_offset": "쓴 이동값 {dx, dy, dz, source(query · campaign · none)}.",
@@ -2464,6 +2520,7 @@ async def set_campaign_part_groups(
     정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. 기준값의 group_key(set_campaign_criteria)가 여기 없는 무리면 여유에서
     group_unknown 이 되고, 쌍 규칙(set_campaign_pair_rule)의 무리가 없으면 compare_config_pairs 가 거절한다. 목록은 덮어쓴다 — 빈 목록이면
     지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이면 거절된다. 캠페인 주인만 쓸 수 있다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · groups(저장된 무리 — part_ids 는 겹친 번호를 빼고 정렬) · environment.
     """
@@ -2587,6 +2644,7 @@ async def set_campaign_criteria(
     정했으면 all). 출처 칸(source_platform · source_record_id · version)은 MatNexus 기준 id · 판을 적는 자리다. 목록은 덮어쓴다 — 빈 목록이면
     지운다(그러면 여유는 모두 criterion_unset). 같은 대상 · 지표 축 · 고장모드가 둘이거나 단위가 축과 맞지 않으면 거절된다. 캠페인 주인만
     쓸 수 있다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · criteria(저장된 항목 — unit 은 축의 표준 단위 MPa · µε · 빈 글로 고쳐 적힌다) · environment.
     """
@@ -2677,6 +2735,7 @@ async def set_campaign_sites(
     peak_principal_strain · peak_g · peak_disp) · 건강 에너지비로 채운다. 자리 지표의 metric 이 여유의 지표 축 이름(예 board_strain_ue)이고
     part 가 기준값을 둔 파트 번호면 기준 대비 비를 센다(set_campaign_criteria). footprint 는 measured 가 참이어야 실제 측정으로 본다 — 아니면
     자리 표 · 지도가 합성이라고 경고한다. 목록은 덮어쓴다 — 빈 목록이면 지운다. 같은 site_id 가 둘이면 거절된다. 캠페인 주인만 쓸 수 있다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · sites(저장한 자리 수) · environment.
     """
@@ -2808,6 +2867,7 @@ async def set_campaign_pair_rule(
     compare_config_pairs 가 이 규칙으로 옛 · 새 설정 세대를 판정한다 — 규칙이 없으면 그 도구가 거절한다. 지표는 별칭(MET-*)을 받아 리포트
     지표 이름으로 고쳐 저장하고, 모르는 지표는 거절한다. group_key 는 set_campaign_part_groups 의 무리 키(비우면 all)이고, 캠페인에 없는
     무리는 비교 때 거절된다. 덮어쓰기라 같은 규칙을 다시 보내도 결과가 같다. 캠페인 주인만 쓸 수 있다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · pair_rule{metrics[{metric, group_key, max_diff_pct}], rank_corr_min, max_failed_pairs} · environment.
     """
@@ -2855,6 +2915,7 @@ async def set_campaign_frame_offset(
     campaign_hotspot_sites 가 핫스팟 군집 중심을 덱 좌표로 옮길 때, 그 도구에 dx · dy · dz 를 주지 않으면 이 값을 쓴다. 그 도구가 bbox 포함률
     경고(99 % 아래)를 내면 이동값을 의심하고 여기서 고친다. source 에 근거를 적어 둔다. 덮어쓰기라 같은 값을 다시 보내도 결과가 같다.
     캠페인 주인만 쓸 수 있다.
+    여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · frame_offset{dx, dy, dz, source} · environment.
     """
@@ -2862,6 +2923,41 @@ async def set_campaign_frame_offset(
     if source is not None:
         body["source"] = source
     return await _put(ctx, f"/campaigns/{_seg(campaign_id)}/frame-offset", body)
+
+
+@mcp.tool(annotations=_SET)
+async def set_campaign_settings(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+    health_thresholds: Annotated[dict | None, Field(description=(
+        "건강 판정 문턱 {energy_ratio_max, hg_over_ie_max, added_mass_pct_max, ke0_rel_tol, contact_energy_min_mJ} — 열쇠 뜻은 "
+        "set_campaign_health_thresholds 와 같다. 안 보낸 열쇠는 기본값. null(기본)이면 이 구역은 그대로."))] = None,
+    required_extractions: Annotated[list[dict] | None, Field(max_length=REQUIRED_EXTRACTIONS_MAX, description=(
+        "필수 추출 목록 — 항목 꼴은 set_campaign_required_extractions 와 같다. 빈 목록이면 지운다 · null(기본)이면 그대로."))] = None,
+    part_groups: Annotated[list[dict] | None, Field(max_length=ANALYSIS_GROUPS_MAX, description=(
+        "부품 무리 목록 — 항목 꼴은 set_campaign_part_groups 의 groups 와 같다. 빈 목록이면 지운다 · null(기본)이면 그대로."))] = None,
+    criteria: Annotated[list[dict] | None, Field(max_length=ANALYSIS_CRITERIA_MAX, description=(
+        "기준값 목록 — 항목 꼴은 set_campaign_criteria 와 같다. 빈 목록이면 지운다 · null(기본)이면 그대로."))] = None,
+    sites: Annotated[list[dict] | None, Field(max_length=ANALYSIS_SITES_MAX, description=(
+        "부분충격 자리 표 — 항목 꼴은 set_campaign_sites 와 같다. 빈 목록이면 지운다 · null(기본)이면 그대로."))] = None,
+    pair_rule: Annotated[dict | None, Field(description=(
+        "설정 쌍 합격 규칙 {metrics, rank_corr_min, max_failed_pairs} — 꼴은 set_campaign_pair_rule 과 같다. null(기본)이면 그대로."))] = None,
+    frame_offset: Annotated[dict | None, Field(description=(
+        "결과 틀 → 덱 틀 이동값 {dx, dy, dz, source?}(mm) — 꼴은 set_campaign_frame_offset 과 같다. null(기본)이면 그대로."))] = None,
+) -> _SetCampaignSettingsOut:
+    """캠페인 설정 여럿(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 한 번에 바꾼다 — 반만 바뀐 채 남지 않는다.
+
+    준 구역을 모두 검사한 뒤 한 번에 쓰고, 하나라도 틀리거나 쓰다 실패하면 아무것도 바꾸지 않는다. 구역 도구(set_campaign_*)를 차례로
+    부르면 중간에 실패할 때 앞의 것만 바뀐 채 남는다 — 둘 이상을 바꿀 때는 이것을 쓴다. 구역마다 검사 · 저장 꼴은 그 구역 도구와 같다.
+    null 인 구역은 그대로, 빈 목록은 지운다. 바꿀 구역이 하나도 없으면 거절된다. 덮어쓰기라 같은 값을 다시 보내도 결과가 같다.
+    캠페인 주인만 쓸 수 있다.
+
+    돌려주는 것 — campaign_id · changed(바꾼 구역 이름) · 바꾼 구역마다 지금 값 · environment.
+    """
+    body = {k: v for k, v in {"health_thresholds": health_thresholds, "required_extractions": required_extractions,
+                              "part_groups": part_groups, "criteria": criteria, "sites": sites, "pair_rule": pair_rule,
+                              "frame_offset": frame_offset}.items() if v is not None}
+    return await _patch(ctx, f"/campaigns/{_seg(campaign_id)}/settings", body)
 
 
 @mcp.tool(annotations=_READ)

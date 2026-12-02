@@ -1,0 +1,52 @@
+{
+  "_comment": "DynaForge(KooRemapper) 대표 업무 표 — get_guide(앱 입구 · 포털 공통 계약 R3)가 돌려주고 포털 목적 표(R2)의 씨앗이 된다. 도구 이름 · 쓰기 표지는 백엔드 시험 test_mcp_guide.py 가 server.py 와 대조한다.",
+  "app": "DynaForge(KooRemapper) — LS-DYNA K파일 덱을 고치고 만들고, 낙하 · 충격 해석 리포트를 판독하는 앱",
+  "entry": "get_guide",
+  "workflows": [
+    {
+      "key": "deck_ops",
+      "title": "덱 올리기 → 오퍼레이션",
+      "purpose": "K파일 덱을 세션에 올리고 오퍼레이션(매핑 · 메시 고치기 · 접촉 · 재질 · 모델 만들기 등)을 돌려 산출 덱을 받는다.",
+      "steps": ["list_sessions", "create_session", "upload_kfile", "session_includes", "list_operations", "describe_operation", "run_operation", "get_job", "get_job_outputs", "download_result"],
+      "entry_tool": "list_sessions",
+      "writes": ["create_session", "upload_kfile", "run_operation"],
+      "note": "큰 덱은 upload_kfile 대신 upload_local_path(같은 머신). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨진다 — run_operation 전에 session_includes."
+    },
+    {
+      "key": "report_review",
+      "title": "리포트 보기",
+      "purpose": "전각도 낙하 · 전위치 부분충격 · 단일 해석 리포트를 찾아 최악 케이스 · 파트 위험 · 방향 · 소견을 판독한다.",
+      "steps": ["find_reports", "report_summary", "report_worst_cases", "report_part_risk", "report_directional", "report_findings", "report_image"],
+      "entry_tool": "find_reports",
+      "writes": ["ingest_report"],
+      "note": "새 리포트 HTML 을 들일 때만 ingest_report. 같은 그룹이 공유한 세션의 리포트도 찾아진다(읽기만)."
+    },
+    {
+      "key": "deck_view",
+      "title": "3D — 덱 모양 보기",
+      "purpose": "덱의 겉모습 · 단면 · 적층 구조를 그림으로 본다(사람이 돌려 보는 3D 는 콘솔 뷰어).",
+      "steps": ["list_sessions", "list_session_files", "inspect_file", "mesh_surface_figure", "mesh_section_figure", "mesh_stack_diagram"],
+      "entry_tool": "list_session_files",
+      "writes": ["mesh_surface_figure", "mesh_section_figure", "mesh_stack_diagram"],
+      "note": "그림 도구는 세션에 잡 · 산출 파일을 남긴다. 콘솔 3D 뷰어 — /sessions/{session_id}/files/{file_id}/view(부품 찾기 → 그 부품 단면 넘겨 보기)."
+    },
+    {
+      "key": "section_compare",
+      "title": "단면 비교 — 다른 과제 두 덱",
+      "purpose": "두 과제의 덱을 한 평면으로 잘라 층 · 두께 · 재질 차를 본다.",
+      "steps": ["list_sessions", "get_session", "import_session_files", "mesh_section_figure"],
+      "entry_tool": "list_sessions",
+      "writes": ["import_session_files", "mesh_section_figure"],
+      "note": "mesh_section_figure 의 compare_file_id 는 같은 세션의 덱만 받는다 — 다른 세션(같은 그룹 공유) 덱은 import_session_files 로 먼저 가져온다. 콘솔 뷰어와 REST POST /section-compare 는 가져오지 않고 두 세션 덱을 바로 견준다."
+    },
+    {
+      "key": "auto_pipeline",
+      "title": "자동 파이프라인",
+      "purpose": "허브 과제 · 개발 단계가 붙은 세션의 바뀐 덱을 정해진 프로파일로 검사하고 해석을 낸 뒤 결과를 받는다.",
+      "steps": ["auto_profiles", "auto_changes", "auto_check", "auto_submit", "auto_status", "auto_result"],
+      "entry_tool": "auto_changes",
+      "writes": ["auto_submit"],
+      "note": "세션에 과제(task_key) · 단계(dev_rev)가 없으면 막힘으로 선다 — update_session 으로 둔다. 운영 스위치가 꺼져 있으면 auto_submit 은 거절된다."
+    }
+  ]
+}

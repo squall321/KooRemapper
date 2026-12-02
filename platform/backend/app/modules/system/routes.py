@@ -243,6 +243,8 @@ async def capabilities(request: Request, _user: User = Depends(get_current_user)
         # 「켜졌나」를 여기서 확인한다. 꺼짐은 **사유와 함께** 낸다 — 꺼짐과 고장을 같은
         # 모양으로 만들지 않는다. 판정은 `shared/features.py` 한 곳에서만 한다.
         "ontology": ontology_state(),
+        # 부품 찾기 LLM 보조가 켜졌나(KOORM_LLM_BASE_URL · _MODEL) — 꺼져 있으면 사전 · 흐린 일치만(get_guide 가 읽는다)
+        "part_search_llm": bool(settings.llm_base_url and settings.llm_model),
         "parity": _PARITY,
         # ⚠ 주소를 모를 때 f-string 에 빈 값을 끼우면 **URL 칸만 빈 명령**이 나온다 — 화면이 그것을
         # 복사 버튼과 함께 그리고, 붙여넣으면 claude 가 `--header` 값을 URL 로 먹는다. 토큰 화면과
