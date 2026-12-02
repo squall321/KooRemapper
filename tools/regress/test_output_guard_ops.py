@@ -553,6 +553,7 @@ def main():
         yaml_op(st, binary, "modelmeta", S("_modelmeta.json"))
         yaml_op(st, binary, "section", S("_section.json"))
         yaml_op(st, binary, "surfview", S("_surface.svg"))
+        yaml_op(st, binary, "surfmesh", S("_surfmesh.json"))   # 두 산출(.bin · .json)을 함께 견준다 — 판은 .json 자리
         yaml_op(st, binary, "stackdiagram", S("_stackdiagram.svg"))
         yaml_op(st, binary, "linkage-fit", S(".yaml"), "reference", extras=("folded",))
         yaml_op(st, binary, "id_floor", "json", extras=("fragment_map",))
