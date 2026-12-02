@@ -82,11 +82,19 @@ async def part_groups(db: AsyncSession, campaign_id: str) -> list[dict]:
             )).scalars()]
 
 
-async def set_part_groups(db: AsyncSession, campaign_id: str, groups: list[dict]) -> list[dict]:
+async def _done(db: AsyncSession, commit: bool) -> None:
+    """설정 쓰기의 끝 — 보통은 커밋, 한 번 바꾸기(PATCH /campaigns/{id}/settings)는 flush 만 하고 커밋은 그 길이 끝에 한 번."""
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
+
+
+async def set_part_groups(db: AsyncSession, campaign_id: str, groups: list[dict], *, commit: bool = True) -> list[dict]:
     await db.execute(delete(CampaignPartGroup).where(CampaignPartGroup.campaign_id == campaign_id))
     if groups:
         await db.execute(insert(CampaignPartGroup), [{"campaign_id": campaign_id, **g} for g in groups])
-    await db.commit()
+    await _done(db, commit)
     return await part_groups(db, campaign_id)
 
 
@@ -101,11 +109,11 @@ async def criteria(db: AsyncSession, campaign_id: str) -> list[dict]:
             )).scalars()]
 
 
-async def set_criteria(db: AsyncSession, campaign_id: str, items: list[dict]) -> list[dict]:
+async def set_criteria(db: AsyncSession, campaign_id: str, items: list[dict], *, commit: bool = True) -> list[dict]:
     await db.execute(delete(CriteriaBinding).where(CriteriaBinding.campaign_id == campaign_id))
     if items:
         await db.execute(insert(CriteriaBinding), [{"campaign_id": campaign_id, **c} for c in items])
-    await db.commit()
+    await _done(db, commit)
     return await criteria(db, campaign_id)
 
 
@@ -128,7 +136,7 @@ async def sites(db: AsyncSession, campaign_id: str) -> list[dict]:
     return [{**{c: getattr(r, c) for c in _SITE_COLS}, "metrics": mets.get(r.id, [])} for r in rows]
 
 
-async def set_sites(db: AsyncSession, campaign_id: str, items: list[dict]) -> int:
+async def set_sites(db: AsyncSession, campaign_id: str, items: list[dict], *, commit: bool = True) -> int:
     await db.execute(delete(CampaignSite).where(CampaignSite.campaign_id == campaign_id))
     for it in items:
         mets = it.pop("metrics", None) or []
@@ -137,7 +145,7 @@ async def set_sites(db: AsyncSession, campaign_id: str, items: list[dict]) -> in
         await db.flush()
         if mets:
             await db.execute(insert(CampaignSiteMetric), [{"site_row_id": row.id, **m} for m in mets])
-    await db.commit()
+    await _done(db, commit)
     return len(items)
 
 
@@ -189,17 +197,17 @@ async def report_parts(db: AsyncSession, report_ids: set[str]) -> dict[str, list
 
 # ── 쌍 규칙 ──────────────────────────────────────────────────────────────────
 
-async def set_pair_rule(db: AsyncSession, campaign: Campaign, rule: dict | None) -> dict | None:
+async def set_pair_rule(db: AsyncSession, campaign: Campaign, rule: dict | None, *, commit: bool = True) -> dict | None:
     campaign.pair_rule = rule
-    await db.commit()
+    await _done(db, commit)
     return campaign.pair_rule
 
 
 # ── 핫스팟 자리(DF-07) ───────────────────────────────────────────────────────
 
-async def set_frame_offset(db: AsyncSession, campaign: Campaign, offset: dict | None) -> dict | None:
+async def set_frame_offset(db: AsyncSession, campaign: Campaign, offset: dict | None, *, commit: bool = True) -> dict | None:
     campaign.frame_offset = offset
-    await db.commit()
+    await _done(db, commit)
     return campaign.frame_offset
 
 

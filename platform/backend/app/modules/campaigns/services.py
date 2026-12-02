@@ -182,12 +182,12 @@ def _superseded_problems(sup: dict[str, str | None], keys: set[str]) -> str | No
     return None
 
 
-async def set_thresholds(db: AsyncSession, campaign: Campaign, changed: dict | None) -> dict:
+async def set_thresholds(db: AsyncSession, campaign: Campaign, changed: dict | None, *, commit: bool = True) -> dict:
     """캠페인의 건강 문턱 — 기본값에서 바꾼 열쇠만 둔다(빈 것 · 기본값과 같은 값은 지운다). 묶음을 돌려준다."""
     vals = H.effective(changed)
     keep = {k: v for k, v in vals.items() if v != H.DEFAULTS[k]}
     campaign.health_thresholds = keep or None
-    await db.commit()
+    await (db.commit() if commit else db.flush())   # 한 번 바꾸기는 그 길이 끝에 한 번 커밋
     return H.bundle(campaign.health_thresholds)
 
 
@@ -272,10 +272,10 @@ def judged_run(run: CampaignRun, campaign: Campaign) -> dict:
     return {**_judged(run, tb["values"], tb["ref"]), "thresholds": tb}
 
 
-async def set_required(db: AsyncSession, campaign: Campaign, items: list[dict]) -> list[dict] | None:
+async def set_required(db: AsyncSession, campaign: Campaign, items: list[dict], *, commit: bool = True) -> list[dict] | None:
     """캠페인의 필수 추출 목록을 통째로 바꾼다 — 빈 목록이면 지운다(null). 저장한 목록을 돌려준다."""
     campaign.required_extractions = items or None
-    await db.commit()
+    await (db.commit() if commit else db.flush())   # 한 번 바꾸기는 그 길이 끝에 한 번 커밋
     return campaign.required_extractions
 
 

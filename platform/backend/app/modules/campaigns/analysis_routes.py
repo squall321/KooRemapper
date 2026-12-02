@@ -18,6 +18,7 @@ from app.modules.campaigns import angles as G
 from app.modules.campaigns import hotspots as HS
 from app.modules.campaigns import services as svc
 from app.modules.campaigns import sphere as SP
+from app.modules.campaigns.routes import _REQUIRED_MAX, RequiredItem, ThresholdsBody, _required_items
 from app.shared.auth import get_current_user
 from app.shared.responses import ok
 
@@ -100,16 +101,21 @@ class GroupsBody(_Strict):
     groups: list[GroupItem] = Field(max_length=_GROUPS_MAX)
 
 
+def _groups_items(groups: list[GroupItem]) -> list[dict]:
+    """무리 → 저장 꼴(파트 정렬 · 겹침 없이). 같은 group_key 가 둘이면 422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
+    keys = [g.group_key for g in groups]
+    dup = sorted({k for k in keys if keys.count(k) > 1})
+    if dup:
+        raise HTTPException(_UNPROCESSABLE, f"같은 group_key 가 둘 이상입니다 — {', '.join(dup)}")
+    return [{**g.model_dump(), "part_ids": sorted(set(g.part_ids))} for g in groups]
+
+
 @router.put("/{campaign_id}/part-groups")
 async def set_campaign_part_groups(campaign_id: str, body: GroupsBody, user: User = Depends(get_current_user),
                                    db: AsyncSession = Depends(get_db)):
     """부품 무리를 통째로 바꾼다(DF-05) — 빈 목록이면 지운다(그러면 무리 하나 `all` = 모든 파트로 센다). 같은 group_key 가 둘이면 422."""
     c = await _campaign(db, user, campaign_id)
-    keys = [g.group_key for g in body.groups]
-    dup = sorted({k for k in keys if keys.count(k) > 1})
-    if dup:
-        raise HTTPException(_UNPROCESSABLE, f"같은 group_key 가 둘 이상입니다 — {', '.join(dup)}")
-    got = await A.set_part_groups(db, c.id, [{**g.model_dump(), "part_ids": sorted(set(g.part_ids))} for g in body.groups])
+    got = await A.set_part_groups(db, c.id, _groups_items(body.groups))
     return ok({"campaign_id": campaign_id, "groups": got, "environment": settings.environment},
               message=f"무리 {len(got)}개" if got else "무리를 지웠습니다 — 모든 파트를 무리 하나(all)로 셉니다.")
 
@@ -225,14 +231,10 @@ class CriteriaBody(_Strict):
     criteria: list[CriterionItem] = Field(max_length=1000)
 
 
-@router.put("/{campaign_id}/criteria")
-async def set_campaign_criteria(campaign_id: str, body: CriteriaBody, user: User = Depends(get_current_user),
-                                db: AsyncSession = Depends(get_db)):
-    """기준값 묶음을 통째로 바꾼다(DF-08) — 항목마다 파트(`part_id`) 또는 무리(`group_key`) 하나 · 고장모드 · 지표 축 · 값 · 단위 · 출처
-    (`source_platform` · `source_record_id` · `version`). 빈 목록이면 지운다. 같은 대상 · 지표 축 · 고장모드가 둘이면 422."""
-    c = await _campaign(db, user, campaign_id)
+def _criteria_items(criteria: list[CriterionItem]) -> list[dict]:
+    """기준값 → 저장 꼴(단위는 지표 축에서). 같은 대상 · 지표 축 · 고장모드가 둘이면 422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
     seen, items = set(), []
-    for it in body.criteria:
+    for it in criteria:
         k = (it.part_id, it.group_key, it.metric_axis, it.failure_mode)
         if k in seen:
             raise HTTPException(_UNPROCESSABLE, f"같은 대상 · 지표 축 · 고장모드가 둘 이상입니다 — {k}")
@@ -240,7 +242,16 @@ async def set_campaign_criteria(campaign_id: str, body: CriteriaBody, user: User
         d = it.model_dump()
         d["unit"] = G.MARGIN_AXES[it.metric_axis][2]
         items.append(d)
-    got = await A.set_criteria(db, c.id, items)
+    return items
+
+
+@router.put("/{campaign_id}/criteria")
+async def set_campaign_criteria(campaign_id: str, body: CriteriaBody, user: User = Depends(get_current_user),
+                                db: AsyncSession = Depends(get_db)):
+    """기준값 묶음을 통째로 바꾼다(DF-08) — 항목마다 파트(`part_id`) 또는 무리(`group_key`) 하나 · 고장모드 · 지표 축 · 값 · 단위 · 출처
+    (`source_platform` · `source_record_id` · `version`). 빈 목록이면 지운다. 같은 대상 · 지표 축 · 고장모드가 둘이면 422."""
+    c = await _campaign(db, user, campaign_id)
+    got = await A.set_criteria(db, c.id, _criteria_items(body.criteria))
     return ok({"campaign_id": campaign_id, "criteria": got, "environment": settings.environment},
               message=f"기준값 {len(got)}개" if got else "기준값을 지웠습니다 — 여유는 모두 「기준 미지정」 입니다.")
 
@@ -384,17 +395,22 @@ class SitesBody(_Strict):
     sites: list[SiteItem] = Field(max_length=_ROWS_MAX)
 
 
+def _sites_items(sites: list[SiteItem]) -> list[dict]:
+    """자리 → 저장 꼴. 같은 site_id 가 둘이면 422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
+    keys = [s.site_id for s in sites]
+    dup = sorted({k for k in keys if keys.count(k) > 1})
+    if dup:
+        raise HTTPException(_UNPROCESSABLE, f"같은 site_id 가 둘 이상입니다 — {', '.join(dup[:10])}")
+    return [s.model_dump(mode="json") for s in sites]
+
+
 @router.put("/{campaign_id}/sites")
 async def set_campaign_sites(campaign_id: str, body: SitesBody, user: User = Depends(get_current_user),
                              db: AsyncSession = Depends(get_db)):
     """부분충격 자리 표를 통째로 바꾼다(DF-10) — 자리 · 면(TOP · BOT) · 열 · 행 · x · y · 받침 분류 · 충격추 · 그 자리를 친 런 · footprint
     (`measured` 가 참이어야 실측으로 본다) · 자리 지표(부품 · 지표 · 값 · 시각 ms · 요소 · 비). 빈 목록이면 지운다. 같은 site_id 가 둘이면 422."""
     c = await _campaign(db, user, campaign_id)
-    keys = [s.site_id for s in body.sites]
-    dup = sorted({k for k in keys if keys.count(k) > 1})
-    if dup:
-        raise HTTPException(_UNPROCESSABLE, f"같은 site_id 가 둘 이상입니다 — {', '.join(dup[:10])}")
-    n = await A.set_sites(db, c.id, [s.model_dump(mode="json") for s in body.sites])
+    n = await A.set_sites(db, c.id, _sites_items(body.sites))
     return ok({"campaign_id": campaign_id, "sites": n, "environment": settings.environment}, message=f"자리 {n}개")
 
 
@@ -634,14 +650,19 @@ class PairRuleBody(_Strict):
     max_failed_pairs: int = Field(default=2, ge=0)
 
 
+def _pair_rule(body: PairRuleBody) -> dict:
+    """쌍 규칙 → 저장 꼴(지표 이름 정규화 — 모르는 지표면 422) — PUT 과 한 번 바꾸기가 함께 쓴다."""
+    return {"metrics": [{"metric": _metric(x.metric), "group_key": x.group_key, "max_diff_pct": x.max_diff_pct} for x in body.metrics],
+            "rank_corr_min": body.rank_corr_min, "max_failed_pairs": body.max_failed_pairs}
+
+
 @router.put("/{campaign_id}/pair-rule")
 async def set_campaign_pair_rule(campaign_id: str, body: PairRuleBody, user: User = Depends(get_current_user),
                                  db: AsyncSession = Depends(get_db)):
     """설정 쌍 합격 규칙(DF-12) — 지표 · 무리(비우면 all)마다 최대 차 %, 순위 상관 하한(기본 0.9), 넘은 쌍 상한(기본 2 — 넘으면 전량
     재실행). 통째로 바꾼다."""
     c = await _campaign(db, user, campaign_id)
-    rule = {"metrics": [{"metric": _metric(x.metric), "group_key": x.group_key, "max_diff_pct": x.max_diff_pct} for x in body.metrics],
-            "rank_corr_min": body.rank_corr_min, "max_failed_pairs": body.max_failed_pairs}
+    rule = _pair_rule(body)
     got = await A.set_pair_rule(db, c, rule)
     return ok({"campaign_id": campaign_id, "pair_rule": got, "environment": settings.environment},
               message=f"쌍 규칙 — 지표 {len(rule['metrics'])} · 순위 상관 ≥ {rule['rank_corr_min']} · 넘은 쌍 ≤ {rule['max_failed_pairs']}")
@@ -744,3 +765,70 @@ async def campaign_hotspot_sites(
                "radius_mm": r, "n_clusters": len(items), "sites": sites, "bbox": bb, "bbox_containment": cont,
                "merged_part": None, "warnings": warnings, "environment": settings.environment},
               message=f"자리 {len(sites)} · 군집 {len(items)} · " + hd["line"])
+
+
+# ── 설정 한 번에(사용자 결정 12-02 — 캠페인 설정만 묶기) ─────────────────────────────
+
+SETTING_SECTIONS = ("health_thresholds", "required_extractions", "part_groups", "criteria", "sites", "pair_rule", "frame_offset")
+
+
+class SettingsPatch(_Strict):
+    """캠페인 설정 일곱 구역 — 준 구역만 바꾼다(null · 안 줌 = 그대로). 목록은 빈 목록이면 지운다(구역마다 PUT 과 같은 뜻)."""
+    health_thresholds: ThresholdsBody | None = None
+    required_extractions: list[RequiredItem] | None = Field(default=None, max_length=_REQUIRED_MAX)
+    part_groups: list[GroupItem] | None = Field(default=None, max_length=_GROUPS_MAX)
+    criteria: list[CriterionItem] | None = Field(default=None, max_length=1000)
+    sites: list[SiteItem] | None = Field(default=None, max_length=_ROWS_MAX)
+    pair_rule: PairRuleBody | None = None
+    frame_offset: FrameOffsetBody | None = None
+
+
+@router.patch("/{campaign_id}/settings")
+async def set_campaign_settings(campaign_id: str, body: SettingsPatch, user: User = Depends(get_current_user),
+                                db: AsyncSession = Depends(get_db)):
+    """캠페인 설정 여럿을 **한 번에** 바꾼다 — 준 구역을 모두 검사한 뒤 한 커밋으로 쓰고, 하나라도 틀리거나 쓰다 실패하면 아무것도
+    바꾸지 않는다(구역마다 PUT 을 차례로 부르면 중간에 실패할 때 앞의 것만 바뀐 채 남는다). 검사 · 저장 꼴은 구역마다 PUT 과 같다.
+    응답 — 바꾼 구역 이름(`changed`)과 구역마다 지금 값."""
+    c = await _campaign(db, user, campaign_id)
+    given = [k for k in SETTING_SECTIONS if getattr(body, k) is not None]
+    if not given:
+        raise HTTPException(_UNPROCESSABLE, f"바꿀 구역이 없습니다 — {', '.join(SETTING_SECTIONS)} 가운데 하나 이상을 줍니다.")
+    # ① 모두 검사 · 정규화 — 여기서 422 면 아무것도 쓰지 않았다
+    plan: dict = {}
+    if body.health_thresholds is not None:
+        plan["health_thresholds"] = body.health_thresholds.model_dump(exclude_none=True)
+    if body.required_extractions is not None:
+        plan["required_extractions"] = _required_items(body.required_extractions)
+    if body.part_groups is not None:
+        plan["part_groups"] = _groups_items(body.part_groups)
+    if body.criteria is not None:
+        plan["criteria"] = _criteria_items(body.criteria)
+    if body.sites is not None:
+        plan["sites"] = _sites_items(body.sites)
+    if body.pair_rule is not None:
+        plan["pair_rule"] = _pair_rule(body.pair_rule)
+    if body.frame_offset is not None:
+        plan["frame_offset"] = body.frame_offset.model_dump()
+    # ② 쓰기 — 구역마다 flush 만 하고 커밋은 끝에 한 번. 쓰다 실패하면 되돌린다(앞 구역도 함께)
+    out: dict = {}
+    try:
+        if "health_thresholds" in plan:
+            out["health_thresholds"] = await svc.set_thresholds(db, c, plan["health_thresholds"], commit=False)
+        if "required_extractions" in plan:
+            out["required_extractions"] = await svc.set_required(db, c, plan["required_extractions"], commit=False)
+        if "part_groups" in plan:
+            out["part_groups"] = await A.set_part_groups(db, c.id, plan["part_groups"], commit=False)
+        if "criteria" in plan:
+            out["criteria"] = await A.set_criteria(db, c.id, plan["criteria"], commit=False)
+        if "sites" in plan:
+            out["sites"] = await A.set_sites(db, c.id, plan["sites"], commit=False)
+        if "pair_rule" in plan:
+            out["pair_rule"] = await A.set_pair_rule(db, c, plan["pair_rule"], commit=False)
+        if "frame_offset" in plan:
+            out["frame_offset"] = await A.set_frame_offset(db, c, plan["frame_offset"], commit=False)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    return ok({"campaign_id": campaign_id, "changed": given, **out, "environment": settings.environment},
+              message=f"설정 {len(given)}개 구역을 한 번에 바꿨습니다 — {', '.join(given)}")
