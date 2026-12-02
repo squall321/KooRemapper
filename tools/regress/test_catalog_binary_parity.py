@@ -678,12 +678,14 @@ def main():
 
     # ── 7. MCP 도구 수는 소스에서 도출된다 ──────────────────────────────────
     print("[MCP 도구 수]")
-    tool_count = open(MCP_SERVER, encoding="utf-8").read().count("@mcp.tool(")
+    # 줄 머리의 데코레이터만 센다 — 주석 · 설명 글 속의 같은 글자는 도구가 아니다(smoke.py · system/routes 와 같은 셈 —
+    #   11-30 주석 한 줄이 127 을 128 로, 12-02 에는 128 을 129 로 셌다)
+    tool_count = sum(1 for line in open(MCP_SERVER, encoding="utf-8").read().splitlines() if line.startswith("@mcp.tool("))
     smoke_src = open(MCP_SMOKE, encoding="utf-8").read()
     check("smoke.py 에 EXPECTED_TOOLS 숫자 리터럴이 없다",
           not re.search(r"EXPECTED_TOOLS\s*=\s*\d+", smoke_src))
-    check("smoke.py 의 EXPECTED_TOOLS 는 server.py 의 @mcp.tool( 수",
-          '.count("@mcp.tool(")' in smoke_src)
+    check("smoke.py 의 EXPECTED_TOOLS 는 server.py 의 줄 머리 @mcp.tool( 수",
+          'line.startswith("@mcp.tool(")' in smoke_src)
     md = open(MCP_TOOLS_MD, encoding="utf-8").read()
     md_tools = set(re.findall(r"^\| `([a-z_]+)`", md, re.M))
     py_tools = set(re.findall(r"@mcp\.tool\([^)]*\)\s*\n(?:async )?def (\w+)",
