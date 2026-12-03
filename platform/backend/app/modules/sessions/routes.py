@@ -468,6 +468,9 @@ async def section_compare(
     fa, sa = await _deck_and_sig(db, user, body.a)
     fb, sb = (await _deck_and_sig(db, user, body.b)) if body.b else (None, None)
     params = body.model_dump(include={"axis", "at", "mode", "isotropic", "width", "height"})
+    # 읽기는 끝났다 — 단면을 그리는 바이너리(캐시가 없으면 덱마다 한 번)가 도는 동안 트랜잭션을 열어 두지 않는다(_surface 와 같은 까닭 —
+    # 바뀐 것 목록의 울타리가 그 시작에 멈춘다). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
     try:
         summary, svg, cache = await section_view.compare(storage.abs_path(fa.rel_path), sa,
                                                          storage.abs_path(fb.rel_path) if fb else None, sb, params)

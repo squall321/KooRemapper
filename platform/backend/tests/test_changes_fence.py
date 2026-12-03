@@ -366,6 +366,62 @@ async def test_a_slow_receiver_does_not_keep_the_requests_transaction_open(db, m
         await drop(u)
 
 
+def _slow_async(pids: list[int], seen: list):
+    """느린 부름(코루틴)의 대역을 짓는 것 — 불릴 때 그 요청의 DB 접속 상태(다른 접속에서 본다)를 seen 에 적고 result 를 돌려준다."""
+    def make(result):
+        async def slow(*_a, **_k):
+            seen.append(await _state_of(pids[-1]))
+            return result
+        return slow
+    return make
+
+
+def _slow_sync(loop, pids: list[int], seen: list):
+    """스레드로 도는 느린 부름(asyncio.to_thread)의 대역 — 상태는 이벤트 루프에 맡겨 본다(루프는 스레드를 기다리는 동안 비어 있다)."""
+    def make(result):
+        def slow(*_a, **_k):
+            seen.append(asyncio.run_coroutine_threadsafe(_state_of(pids[-1]), loop).result(timeout=30))
+            return result
+        return slow
+    return make
+
+
+async def _slow_section(monkeypatch, u, sid, fid, slow, slow_sync):
+    from app.modules.sessions import routes as sroutes
+    monkeypatch.setattr(sroutes.section_view, "compare", slow(({}, "<svg/>", "miss")))
+    return "POST", "/api/v1/section-compare", {"json": {"a": {"session_id": sid, "file_id": fid}}}
+
+
+_SLOW = {"section_compare": _slow_section}
+
+
+@pytest.mark.parametrize("what", sorted(_SLOW))
+async def test_a_slow_call_inside_a_request_does_not_hold_its_transaction(db, monkeypatch, what):
+    """요청 안의 느린 부름(바이너리 · LLM · DataHub · 샌드박스 · 덱 검사)이 도는 동안 그 요청의 DB 트랜잭션은 끝나 있다 — 열어 두면 바뀐 것
+    목록의 울타리가 그 시작에 멈춘다(검토 3차 probe_slow_paths). 표면(_surface)과 같은 꼴 — 읽고 · 커밋하고 · 부르고 · 쓸 것은 새
+    트랜잭션에서. 실제 앱을 부르고 대역이 불린 그 순간 요청의 백엔드 상태를 다른 접속에서 본다."""
+    import httpx
+    monkeypatch.setattr(settings, "ratelimit_enabled", False)
+    u = await _user()
+    try:
+        sid = await _session(u)
+        async with client() as c:
+            r = await c.post(f"/api/v1/sessions/{sid}/files", files={"files": ("a.txt", b"hello")}, headers=auth(u))
+            assert r.status_code == 201, r.text
+            fid = r.json()["data"][0]["id"]
+        pids: list[int] = []
+        seen: list[str | None] = []
+        app = _app_tracking_db(pids)
+        method, path, kw = await _SLOW[what](monkeypatch, u, sid, fid, _slow_async(pids, seen),
+                                             _slow_sync(asyncio.get_running_loop(), pids, seen))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+            r = await c.request(method, path, headers=auth(u), **kw)
+        assert r.status_code in (200, 201), (what, r.status_code, r.text[:300])
+        assert seen and "idle in transaction" not in seen, ("느린 부름이 도는 동안 그 요청의 트랜잭션이 열려 있다", what, seen)
+    finally:
+        await drop(u)
+
+
 async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):
     """pg_stat_activity 는 트랜잭션 안에서 처음 읽을 때 굳는다 — 같은 트랜잭션에서 두 번 물어도 그사이 열린 트랜잭션을 본다."""
     async with SessionLocal() as s:
