@@ -28,13 +28,12 @@ NET_ARGS=()
 
 # /data 레지스트리 바인드(D9 storage 마이그레이션) — storage 가 /data/svc/kooremapper 로 이전됐고
 # platform/storage 는 그쪽 심링크라, 컨테이너에 바인드하지 않으면 심링크가 깨져 기동 실패한다.
-# start.sh 와 동일하게 맞춘다(이 줄들이 없어 restart-api-only 만 D9 후 깨졌었다).
-KOORM_DATA_BINDS=(); _r="${HWAX_DATA_ROOT:-/data}"; case "$_r" in /*) ;; *) _r=/data ;; esac
-_d="$_r/svc/kooremapper"; [ -d "$_d" ] && KOORM_DATA_BINDS+=(--bind "$_d:$_d")
+# start.sh 와 같은 한 벌(_common.sh 의 koorm_data_args)이다(이 줄들이 없어 restart-api-only 만 D9 후 깨졌었다).
+koorm_data_args
 
 echo "→ start $INST_API"
 "$APPTAINER" instance start "${NET_ARGS[@]}" \
-  ${KOORM_DATA_BINDS[@]+"${KOORM_DATA_BINDS[@]}"} ${KOORM_STORAGE_DIR:+--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"} \
+  ${KOORM_DATA_ARGS[@]+"${KOORM_DATA_ARGS[@]}"} \
   --bind "$REPO_ROOT:/workspace" \
   --env "KOORM_API_PORT=${KOORM_API_PORT}" \
   --env "KOORM_DATABASE_URL=${KOORM_DATABASE_URL}" \
