@@ -703,7 +703,8 @@ async def resolve_confirm_task(db, free: str) -> dict:
 
 
 def missing_alias(found: list[tuple[str, str]]) -> str | None:
-    """끝이 거울에 없는 사람의 별칭이 가리키는 key — 있으면 엇갈림이라 그 이름을 허브 과제에 잇지 않는다(그 끝은 후보로도 안 낸다)."""
+    """끝이 거울에 없는 사람의 별칭이 가리키는 key — 있으면 엇갈림이라 그 이름을 허브 과제에 잇지 않는다(그 끝은 까닭과 함께 후보로 낸다
+    — `candidates_for`, 사용자 결정 D10 ①. 예전엔 후보로도 안 냈다)."""
     return next((k for k, how in found if how == "alias_missing"), None)
 
 

@@ -490,13 +490,15 @@ export interface CaeSummary {
 /** 다리 선 — 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다(그 밖에는 note 없이 note_hidden: true).
  *  dst_state — 코어 끝이 살아 있지 않을 때의 처지(과제 task_state 와 같은 낱말 — merged · moved · gone · hidden · renamed · unknown,
  *  살아 있으면 null). 그런 끝의 사람 선은 지우지 않고 남는다.
- *  src_label — 지금 보이는 이름(해석 객체의 label), confirmed_label — 사람 선을 확정할 때 남긴 부르는 글(규칙 선은 null). */
+ *  src_label — 지금 보이는 이름(해석 객체의 label), confirmed_label — 사람 선을 확정할 때 남긴 부르는 글(규칙 선은 null).
+ *  matched_from — 규칙 선이 부르는 글을 해석 객체의 어느 칸에서 가져왔나(소견 indicates 선만 — failure_mode · title, 사람 선은 없다). */
 export interface CaeBridgeLine {
   relation: string; basis: 'rule' | 'human'; src_type: string; src_key: string; src_label?: string | null
   confirmed_label?: string | null
   dst_type: string; dst_key: string; dst_label?: string | null; dst_active?: boolean; dst_deprecated?: boolean
   dst_state?: string | null
-  matched_by?: string; matched_text?: string; decided_by?: string; decided_at?: string; note?: string
+  matched_by?: string; matched_text?: string; matched_from?: string
+  decided_by?: string; decided_at?: string; note?: string
   note_by?: string; note_hidden?: boolean
   renamed_from?: string
 }

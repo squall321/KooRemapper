@@ -78,7 +78,8 @@
   `cae_part_response` 의 `peak_von_mises` · `peak_max_principal` · `min_principal` · `peak_plastic_strain` 설명과 `cae_part` 의 `worst_*` 포락 설명에 넣는다.
   설명만 바꿔도 지문이 바뀌어 판이 오르므로 따로 올리지 않고 다음 판에 같이 넣는다(생산 쪽 동의 — 그쪽 문서에도 그 판 항목으로 적힌다).
 - (12-03) **정본 0.6** — 사용자 결정 「고장 종류 칸까지 넣어 0.6」(위 11-07 의 설명만 바뀐 판을 따로 올리지 않고 진짜 판에 묶는다는
-  생산 쪽 합의를 따른다). 0.5 에서 바뀐 것은 둘이다 — ① 셸 · 두꺼운 셸 응력 칸 여덟의 설명 끝(11-07) ② `cae_finding` 끝에 선택 칸
+  생산 쪽 합의를 따른다). 0.5 에서 바뀐 것은 셋이다 — ① 셸 · 두꺼운 셸 응력 칸 여덟의 설명 끝(11-07) ② `cae_part.severity` 의 설명을 SP
+  가져오기 상한(도움말 200자) 안으로 줄였다(211 → 184자 · 규칙 그대로 — `61643808`, 사용자 결정 12-03) ③ `cae_finding` 끝에 선택 칸
   `failure_mode`(고장 종류 — `text`, 모양 규칙 `pattern` `^\S(?:[^\r\n]{0,118}\S)?$` = 한 줄 · 앞뒤 공백 없이 1 ~ 120자, 설명은 「코어
   고장모드의 이름이나 별칭 · 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보」). 0.6 sha256 `2a7f61f3…4335`. 0.5
   바이트는 `history/dynaforge-cae-0.5.json` 그대로(생산 쪽 v47 ~ 배포판) — 0.3 · 0.4 · 0.5 · 0.6 을 받는다.
@@ -93,7 +94,8 @@
   실리면 renamed 로 센다. `dynaforge-core.json` 의 `indicates` 설명 · `src_label` 이름 · 도움말을 고쳤다(StepForge 정의에는 `indicates` 가
   없다 — 공유 블록 `maps_to` 는 그대로).
   **생산 쪽(KooD3plotReader) 계약** — ① 정본 바이트를 `python/koo_deep_report/koo_deep_report/ontology/dynaforge-cae.json` 으로 그대로 옮기고
-  꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "2a7f61f3…4335"}`(전문은 `onto_package.ACCEPTED`)로 낸다. ② 소견마다 고장 종류를
+  꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "2a7f61f3…4335"}`(전문은 `onto_package.ACCEPTED`)로 낸다(설명만 바뀐 `severity` 도
+  바이트째 따라온다). ② 소견마다 고장 종류를
   알면 `objects[].properties.failure_mode` 에 코어 고장모드(failure_mode)의 이름이나 별칭(예 `crack` · `delamination`)을 한 줄로 싣는다 —
   모르면 **칸을 뺀다**(빈 글 · null · 앞뒤 공백 · 줄바꿈(\r · \n 말고도 `str.splitlines` 가 나누는 글자 전부) · 121자 이상은 꾸러미째 거절된다
   — 어느 칸이든 NUL · 짝 없는 대리 문자도). ③ 다른 칸 · 관계는 0.5 그대로다. 0.5 지문을 단

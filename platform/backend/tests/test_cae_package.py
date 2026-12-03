@@ -103,10 +103,11 @@ FAILURE_MODE = {"key": "failure_mode", "label": "고장 종류", "data_type": "t
 
 
 def test_the_canonical_is_0_5_with_the_shell_layer_help_and_a_finding_failure_mode():
-    """0.6 = 0.5 에서 ① 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더하고 ② 소견
-    (cae_finding) 끝에 선택 칸 `failure_mode`(고장 종류 — 글 · 한 줄 120자 안) 하나를 더한 것뿐이다(사용자 결정 「고장 종류 칸까지 넣어
-    0.6」 — 설명만 바뀐 판을 따로 올리지 않고 다음 진짜 판에 묶는다, 생산 쪽 합의 11-07). 그 밖의 칸 이름 · 꼴 · 열거값 · 단위 · 관계는
-    그대로다. 생산 쪽이 바이트 그대로 옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
+    """0.6 = 0.5 에서 ① 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더하고 ② 파트 판정
+    (cae_part.severity)의 설명을 SP 가져오기 상한(200자) 안으로 줄이고(규칙 그대로 — 사용자 결정 12-03) ③ 소견(cae_finding) 끝에 선택 칸
+    `failure_mode`(고장 종류 — 글 · 한 줄 120자 안) 하나를 더한 것뿐이다(사용자 결정 「고장 종류 칸까지 넣어 0.6」 — 설명만 바뀐 판을 따로
+    올리지 않고 다음 진짜 판에 묶는다, 생산 쪽 합의 11-07). 그 밖의 칸 이름 · 꼴 · 열거값 · 단위 · 관계는 그대로다. 생산 쪽이 바이트 그대로
+    옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
     raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
     doc = json.loads(raw)
     assert doc["_version"] == "0.6" and op.ACCEPTED.get(hashlib.sha256(raw).hexdigest()) == op.CANONICAL
