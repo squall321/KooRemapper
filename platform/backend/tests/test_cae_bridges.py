@@ -272,24 +272,32 @@ def test_live_objects_decide_and_a_deprecated_one_counts_only_when_none_matches(
     assert (g["verdict"], g["key"], g["matched_by"], g["deprecated"]) == ("rule", "D", "alias", True), "별칭만 있고 살아 있는 맞음이 없다"
 
 
-def test_a_stray_alias_never_draws_a_line_and_shows_only_beside_a_live_exact_match():
-    """끝이 거울에 없는 우리 별칭이 걸린 글은 어느 갈래에서도 규칙 선이 안 된다 — 사람이 그 글을 다른 객체로 정했다는 기록이다.
-    ① 그만 쓴 객체 하나만 글자 그대로 맞음 → 못 붙임(별칭이 없으면 그 객체로 선이다 — 검토 3차 13a · 변이 g5) ② 살아 있는 객체가 글자
-    그대로 맞음 → 후보, 까닭에 별칭의 끝이 보인다 ③ 아무것도 안 맞음 → 못 붙임 ④ 살아 있는 객체가 느슨하게만 맞음 → 후보, 까닭은 느슨한
-    것뿐(별칭은 안 보인다 — 13b). 응답의 규칙 설명(`RULE_TEXT`)이 이 꼴을 말한다 — 동작을 바꾸면 그 글도 함께 바꾼다."""
+def test_a_stray_alias_never_draws_a_line_and_its_end_leads_the_candidates():
+    """따라갈 곳 없는 우리 별칭(끝이 지워짐 · 받은 적 없음 · 옮김)이 걸린 글은 어느 갈래에서도 규칙 선이 안 된다 — 사람이 그 글을 그 객체로
+    정했다는 기록이다. 그 끝은 까닭 · `dst_state` 와 함께 후보 맨 앞이다(사용자 결정 D10 ① — 예전엔 후보로 내지 않아 ① ③ 이 까닭 없는
+    못 붙임이었다). ① 그만 쓴 객체 하나만 글자 그대로 맞음 → 별칭의 끝만 후보(별칭이 없으면 그 객체로 선이다 — 검토 3차 13a) ② 살아 있는
+    객체가 글자 그대로 맞음 → 별칭의 끝 · 그 객체(까닭에 별칭의 끝) ③ 아무것도 안 맞음 → 별칭의 끝만 ④ 살아 있는 객체가 느슨하게만 맞음 →
+    별칭의 끝 · 느슨한 것. 응답의 규칙 설명(`RULE_TEXT`)이 이 꼴을 말한다 — 동작을 바꾸면 그 글도 함께 바꾼다."""
     stray = {"Frame": "GONE"}
+    dead = ("GONE", br._WHY_DEAD_END.format(key="GONE", said="받은 적이 없다"), "unknown")
+
+    def opts(m):
+        return [(o["key"], o["why"], o.get("dst_state")) for o in m["options"]]
     a = br.match(_pool(objs={"D": "Frame"}, quiet={"D"}, stray=stray), "Frame")
-    assert (a["verdict"], a["options"]) == ("unmatched", []) and "key" not in a, a
+    assert a["verdict"] == "candidates" and "key" not in a and opts(a) == [dead], a
     assert br.match(_pool(objs={"D": "Frame"}, quiet={"D"}), "Frame")["verdict"] == "rule", "별칭이 없으면 그만 쓴 하나로 선이다"
     b = br.match(_pool(objs={"A": "Frame"}, stray=stray), "Frame")
     assert b["verdict"] == "candidates" and "key" not in b
-    assert [(o["key"], o["why"]) for o in b["options"]] == [("A", br._WHY_STRAY.format(key="GONE") + "(이름)")], b
+    assert opts(b) == [dead, ("A", br._WHY_STRAY.format(key="GONE") + "(이름)", None)], b
     c = br.match(_pool(objs={"Z": "Other"}, stray=stray), "Frame")
-    assert (c["verdict"], c["options"]) == ("unmatched", []), c
+    assert c["verdict"] == "candidates" and opts(c) == [dead], c
     d = br.match(_pool(objs={"L": "frame"}, stray=stray), "Frame")
-    assert d["verdict"] == "candidates" and [(o["key"], o["why"]) for o in d["options"]] == [("L", br._WHY_SAME["label"])], d
-    assert "끝이 거울에 없는 우리 별칭이 걸려 있으면 못 붙임" in br.RULE_TEXT, "규칙 설명이 ① 을 말하지 않는다"
-    assert "살아 있는 객체가 글자 그대로 맞을 때만 후보 까닭에 보인다" in br.RULE_TEXT, "규칙 설명이 ② ~ ④ 를 말하지 않는다"
+    assert d["verdict"] == "candidates" and opts(d) == [dead, ("L", br._WHY_SAME["label"], None)], d
+    assert "따라갈 곳이 없으면(지워짐 · 받은 적 없음 · 옮김) 그 글로는 규칙 선을 긋지 않고 그 끝을 까닭 · dst_state 와 함께 후보 맨 " \
+           "앞에 낸다" in br.RULE_TEXT, "규칙 설명이 별칭의 끝을 말하지 않는다"
+    many = _pool(objs={f"F{i}": f"Frame {i}" for i in range(9)}, stray=stray)
+    e = br.match(many, "Frame")
+    assert len(e["options"]) == br.CANDIDATES_PER_OBJECT and e["options"][0]["key"] == "GONE" and e["more"] == 9 - 4, e
 
 
 @ON_SESSION_LOOP
@@ -1910,21 +1918,25 @@ async def test_a_human_line_confirmed_on_an_unnamed_object_is_flagged_once_the_o
 # ── 끝이 거울에 없는 우리 별칭도 엇갈림이다(검토 2차 11-11 항목 9) ─────────────────────────────────────────
 
 def test_an_alias_whose_target_is_not_in_the_mirror_is_a_disagreement():
-    """우리 별칭의 끝이 거울에 없어도(지워짐 · 허브가 바꾼 옛 key) 사람이 그 글을 다른 객체로 정했다는 기록이다 — 다른 칸이 한 객체로 맞아도
-    규칙 선이 아니라 후보다. 그 끝은 확정할 수 없어 후보로 내지 않는다. 다른 데 맞는 것이 없으면 못 붙임이다."""
+    """우리 별칭의 끝이 따라갈 곳 없이 사라졌으면(지워짐) 사람이 그 글을 그 객체로 정했다는 기록이다 — 다른 칸이 한 객체로 맞아도 규칙 선이
+    아니라 후보다. 그 끝은 까닭 · 처지와 함께 후보 맨 앞이다(D10 ① — 확정은 못 한다). 다른 데 맞는 것이 없어도 그 끝이 후보다."""
     p = _pool(objs={"Q1": "Holder"})
     p.stray["Holder"] = "Q-gone"
+    p.ends["Q-gone"] = ("옛 홀더", "gone")
     got = br.match(p, "Holder")
     assert got["verdict"] == "candidates" and "key" not in got
-    assert [(o["key"], o["why"]) for o in got["options"]] == [("Q1", br._WHY_STRAY.format(key="Q-gone") + "(이름)")]
+    assert [(o["key"], o["label"], o.get("dst_state")) for o in got["options"]] == [("Q-gone", "옛 홀더", "gone"), ("Q1", "Holder", None)]
+    assert "허브에서 지워졌다" in got["options"][0]["why"] and got["options"][1]["why"] == br._WHY_STRAY.format(key="Q-gone") + "(이름)"
     p.stray["Lone"] = "Q-gone"
-    assert br.match(p, "Lone")["verdict"] == "unmatched"
+    lone = br.match(p, "Lone")
+    assert lone["verdict"] == "candidates" and [o["key"] for o in lone["options"]] == ["Q-gone"], lone
 
 
 @ON_SESSION_LOOP
 async def test_a_stray_alias_turns_an_exact_line_into_a_candidate(db, mirror):
-    """실물 꾸러미로 — part/3(PCB\\PCB)은 이름으로 cbt:pcb 에 규칙 선이었다. 같은 글을 거울에 없는 key 로 가리키는 우리 별칭이 생기면
-    규칙 선이 아니라 후보다. 허브가 key 를 바꿔 옛 key 를 가리키는 별칭도 같다(옛 key 를 따라가지 않는다)."""
+    """실물 꾸러미로 — part/3(PCB\\PCB)은 이름으로 cbt:pcb 에 규칙 선이었다. 같은 글을 받은 적 없는 key 로 가리키는 우리 별칭이 생기면
+    규칙 선이 아니라 후보다(그 끝이 맨 앞 — D10 ①). 허브가 key 를 바꿔 옛 key 를 가리키는 별칭은 지금 key 로 따라간다 — 그 글의 이름이
+    다른 객체와 같으면 둘이 엇갈려 후보다(예전엔 옛 key 를 따라가지 않아 끝이 없는 별칭으로 봤다)."""
     gone = ("part", "cbt:gone-pcb")
     u, rep = await _make(db)
     try:
@@ -1940,14 +1952,51 @@ async def test_a_stray_alias_turns_an_exact_line_into_a_candidate(db, mirror):
         assert ("part/3", "cbt:pcb") not in await _lines(db, rep.id)
         view = (await svc.ontology_view(db, rep))["bridges"]
         c = next(x for x in view["candidates"] if x["src_key"] == "part/3")
-        assert [(o["key"], o["why"]) for o in c["options"]][:1] == [("cbt:pcb", br._WHY_STRAY.format(key=gone[1]) + "(이름)")], c
+        assert [(o["key"], o.get("dst_state")) for o in c["options"]][:2] == [(gone[1], "unknown"), ("cbt:pcb", None)], c
+        assert c["options"][1]["why"] == br._WHY_STRAY.format(key=gone[1]) + "(이름)" and "받은 적이 없다" in c["options"][0]["why"]
         hit = br.match(await br._pool(db, "part"), "CBT Holder")
-        assert hit["verdict"] == "candidates" and [o["key"] for o in hit["options"]] == ["cbt:holder"], hit
+        assert hit["verdict"] == "candidates" and [o["key"] for o in hit["options"]] == ["cbt:holder", "cbt:holder-new"], hit
     finally:
         await db.rollback()
         await db.execute(delete(OntoObject).where(OntoObject.key.in_(["cbt:holder", "cbt:holder-new"]),
                                                   OntoObject.report_id.is_(None)))
         await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == "cbt:holder-old"))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_an_alias_follows_a_merged_core_object_and_a_deleted_end_is_a_candidate_it_cannot_confirm(db, mirror):
+    """사용자 결정 D10 ① — 우리 별칭의 끝이 허브에서 합쳐졌으면 합친 곳으로 따라가 규칙 선(맞은 칸 alias)이고, 지워졌으면 그 끝을 까닭 ·
+    `dst_state: gone` 과 함께 후보로 보인다(저절로 잇지 않는다). 그 끝을 확정하면 거절이다(허브에서 사용 안 함 — 422)."""
+    extra = ["cbt:merged-from", "cbt:merged-into", "cbt:deleted-end"]
+    u, rep = await _make(db)
+    try:
+        db.add(OntoObject(type_slug="part", key="cbt:merged-into", label="합친 곳", status="active", source=SOURCE_HUB))
+        db.add(OntoObject(type_slug="part", key="cbt:merged-from", label="합쳐진 것", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:merged-into"))
+        db.add(OntoObject(type_slug="part", key="cbt:deleted-end", label="지운 것", status="active", source=SOURCE_HUB, deleted=True))
+        db.add(OntoAlias(type_slug="part", alias="PKG\\PKG 2", key="cbt:merged-from", source="manual", confirmed_by="test", note=TAG))
+        db.add(OntoAlias(type_slug="part", alias="PKG\\PKG 5", key="cbt:deleted-end", source="manual", confirmed_by="test", note=TAG))
+        await db.commit()
+        pool = await br._pool(db, "part")
+        assert pool.ours["PKG\\PKG 2"] == "cbt:merged-into" and "PKG\\PKG 5" in pool.stray
+        got = br.match(pool, "PKG\\PKG 2")
+        assert (got["verdict"], got["key"], got["matched_by"]) == ("rule", "cbt:merged-into", "alias"), got
+        dead = br.match(pool, "PKG\\PKG 5")
+        assert dead["verdict"] == "candidates" and [(o["key"], o["label"], o["dst_state"]) for o in dead["options"]][:1] == \
+            [("cbt:deleted-end", "지운 것", "gone")], dead
+        assert "허브에서 지워졌다" in dead["options"][0]["why"]
+        await svc.attach_ontology(db, rep, FIX.read_bytes())         # part/14 = PKG\\PKG 2 · part/7 = PKG\\PKG 5
+        assert ("part/14", "cbt:merged-into") in await _lines(db, rep.id), "합친 곳으로 따라간 별칭이 규칙 선이 아니다"
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        c = next(x for x in view["candidates"] if x["src_key"] == "part/7")
+        assert (c["options"][0]["key"], c["options"][0]["dst_state"]) == ("cbt:deleted-end", "gone"), c
+        r = await br.confirm(db, rep, src_key="part/7", dst_key="cbt:deleted-end", by="o")
+        assert (r["ok"], r["status"], r["error"]) == (False, 422, "inactive"), r
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_(extra), OntoObject.report_id.is_(None)))
         await db.commit()
         await _drop(db, u)
 

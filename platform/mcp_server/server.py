@@ -3073,7 +3073,8 @@ ReportCaeOut = _shape("ReportCaeOut", {
                "dst_deprecated, rule 이면 matched_by · matched_text, human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
                "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from). stale — 가리키던 "
                "해석 객체가 다시 반입에서 사라진 사람 선(지우지 않는다). candidates — 정확히 하나로 안 맞은 해석 객체와 후보 key · "
-               "까닭(선이 아니다). unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
+               "까닭(선이 아니다 — 우리 별칭의 끝이 지워졌거나 받은 적 없으면 그 끝이 dst_state 와 함께 맨 앞이고 확정할 수 없다). "
+               "unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
                "객체를 부르는 글이 바뀌었으면 renamed",
     "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",
 })
@@ -4561,7 +4562,8 @@ ReportRevisionOut = _shape("ReportRevisionOut", {
     "candidates": "개정 코드 후보 — code · source · evidence · valid(false 면 why) · phase · round · rev_seq",
     "task_candidates": "과제가 하나로 안 풀렸을 때의 과제 후보와 근거",
     "ambiguous": "글자 그대로 맞는 과제가 둘 이상이면 true(잇지 않았다)",
-    "alias_missing": "끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null",
+    "alias_missing": "따라갈 곳 없이(지워짐 · 받은 적 없음 · 옮김) 끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null. "
+                     "그 끝은 task_candidates 에 까닭과 함께 온다(합쳐진 과제는 합친 곳으로 따라가 여기 오지 않는다)",
 })
 SetReportRevisionOut = _shape("SetReportRevisionOut", {
     "ok": "확정했으면 true",
@@ -4777,7 +4779,8 @@ async def report_revision(
       renamed · unknown.
     - `candidates` — 개정 코드 후보와 근거(`valid:false` 도 버리지 않고 보인다). `ambiguous:true` 면 글자 그대로 맞는 과제가 둘 이상이라
       잇지 않았다(`task_candidates`). 그만 쓴 과제는 살아 있는 과제가 하나도 안 맞을 때만 센다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어 그 별칭으로는 잇지 않았다(remove_task_alias 로 떼고 다시 붙인다).
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 지워졌거나 받은 적 없거나 옮겨져 그 별칭으로는 잇지 않았다(그 끝은
+      `task_candidates` 에 까닭과 함께 온다 · remove_task_alias 로 떼고 다시 붙인다). 합쳐진 과제는 합친 곳으로 따라간다.
     - `unlinked` — 사람이 연결을 끊은 기록 `{by, at, was}` — 자동 잇기가 다시 잇지 않는다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/revision",
                       {"task_key": task_key} if task_key else None)
@@ -4915,7 +4918,8 @@ async def plan_task_links(
     - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트는 옮기지 않는다) — 그래서 대개 이미
       이어져 있다. 반입 · 수동 메타 고침(update_report_meta)도 같은 판정을 따르고, 허브가 모르는 이름만 글자 그대로의 판에
       이어져 있다가 허브가 그 과제를 내거나 사람이 별칭을 붙인 뒤 자동 잇기가 옮긴다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 합쳐짐 · 받은 적 없음) 그 별칭으로는 잇지 않았다.
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은
+      까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다.
       `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
     ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
     아니다). 시스템
@@ -4990,8 +4994,9 @@ async def confirm_task_alias(
     한 번 붙이면 다음 자동 잇기(허브 받기 뒤 · 리포트 반입 뒤)부터 그 이름의 리포트가 그 과제에 이어진다. 단 다른 정확 일치(과제명 ·
     과제코드 · 옛 과제명 · 허브 별칭 · 같은 이름)가 다른 과제를 가리키면 엇갈림이라 잇지 않고 후보로 남는다(`ambiguous` — 그만 쓴
     과제는 살아 있는 과제를 막지 못한다).
-    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing`) — 그 과제가 거울에 오면 자동
-    잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로 본다(합쳐 없어진 과제는 따라가지 않는다).
+    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing` — 그 끝은 까닭과 함께 후보로 온다)
+    — 그 과제가 거울에 오면 자동 잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로, 합쳐 없어진 과제면 합친
+    곳으로 본다.
     한 문자열은 한 과제만 가리킨다 — 다른 과제에 붙어 있으면 거절된다(HTTP 409 `already_bound` — 먼저 뗀다). 같은 과제에 다시
     붙이면 새 행 없이 붙인 사람 · 메모만 고친다.
     돌려주는 것 — `ok` · `alias` · `key`."""

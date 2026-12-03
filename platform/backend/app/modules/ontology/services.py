@@ -633,13 +633,15 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
     ★살아 있는 과제가 정한다(사용자 결정 11-12 — SRC-08 다리와 같은 규칙) — 그만 쓴(deprecated) 과제는 살아 있는 과제가 하나도 안
     맞을 때만 센다. 그만 쓴 과제는 살아 있는 과제의 일치를 막지 못한다(재검토 rr2b — 그만 쓴 과제의 이름이 다른 과제의 과제코드와
     같아 엇갈림이 됐다). 살아 있는 과제가 안 맞으면 그만 쓴 과제 하나는 예전처럼 잇고, 여럿이면 못 붙임이다(후보로도 내지 않는다).
-    ★사람이 붙인 별칭의 끝이 거울에 없으면(허브에서 지워짐 · 합쳐짐 · 받은 적 없음) `alias_missing` — 엇갈림이다. 다른 원천이 한 과제로
-    맞아도 잇지 않고 후보로 낸다. 그 끝은 거울에 없어 고를 수 없으니 후보로 내지 않는다(SRC-08 다리와 같은 규칙 — 재검토 11-12, 예전엔
-    거울에 없는 그 key 로 풀렸다). 그 별칭**만** 맞는 이름은 거울의 과제를 가리키는 원천이 없다 — 자동 잇기 · 미리 보기는 잇지 않고
-    까닭(`alias_missing`)을 보이고, 인제스트 때 잇기(`link_from_eng_meta`)는 허브가 모르는 이름으로 보고 수동 메타 글자 그대로 잇는다.
-    끝이 허브가 이름을 바꾼 **옛 과제명**이면 없는 것이 아니다 — 지금 이름의 과제로 본다(리포트의 이름을 풀 때와 같다. 재검토 11-14 F-05 —
-    예전엔 끝이 없는 별칭으로 읽혀 잇지 못했다. 별칭 표는 다음 받기가 새 key 로 고쳐 쓴다). 합쳐 없어진 과제는 따라가지 않는다(알리고
-    사람이 옮긴다 — 10-30).
+    ★사람이 붙인 별칭의 끝은 따라간다 — 허브가 이름을 바꾼 **옛 과제명**이면 지금 이름의 과제(리포트의 이름을 풀 때와 같다. 재검토 11-14
+    F-05 — 별칭 표는 다음 받기가 새 key 로 고쳐 쓴다), 허브가 **합친** 과제면 합친 곳(끝까지 — 사용자 결정 D10 ① 「합친 과제는 합친 곳으로
+    따라간다」, 예전엔 `alias_missing` 이었다). 원천 이름은 그대로 `alias` 다. 우리 개정을 옮기는 것(합침은 알리고 사람이 옮긴다 — 10-30)과는
+    다른 일이다 — 이 이름이 어느 과제를 말하는지만 푼다.
+    ★따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 합친 곳도 살아 있지 않음) `alias_missing` — 엇갈림이다. 다른
+    원천이 한 과제로 맞아도 잇지 않는다. 그 끝은 **까닭과 함께 후보**로 보인다(`candidates_for` — 사용자 결정 D10 ①, 저절로 잇지 않는다.
+    예전엔 고를 수 없다고 후보에서 뺐다). 그 별칭**만** 맞는 이름은 거울의 과제를 가리키는 원천이 없다 — 자동 잇기 · 미리 보기는 잇지 않고
+    까닭(`alias_missing`)과 그 후보를 보이고, 인제스트 때 잇기(`link_from_eng_meta`)는 허브가 모르는 이름으로 보고 수동 메타 글자 그대로
+    잇는다(SRC-08 다리와 같은 규칙).
     """
     free = (free or "").strip()
     if not free:
@@ -655,8 +657,10 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
     al = (await db.execute(select(OntoAlias.key).where(
         OntoAlias.type_slug == TYPE_TASK, OntoAlias.alias == free))).scalar_one_or_none()
     if al is not None:
-        al_now = await current_key(db, TYPE_TASK, al)      # 옛 과제명에 붙인 별칭 — 허브가 바꾼 지금 이름으로(F-05)
-        out.append((al_now, "alias") if await task_exists(db, al_now) else (al, "alias_missing"))
+        # 별칭의 끝을 따라간다 — 허브가 바꾼 옛 과제명이면 지금 이름(F-05), 합쳐졌으면 합친 곳(끝까지 — 사용자 결정 D10 ①). 지워졌거나
+        # 받은 적 없거나 다른 타입으로 옮겨졌으면 따라갈 곳이 없다 — `alias_missing`(잇지 않고 그 끝을 까닭과 함께 후보로 — `candidates_for`)
+        end, row = await _merge_end(db, al)
+        out.append((end, "alias") if row is not None and not row.deleted else (al, "alias_missing"))
     out += [(t.key, "hub_alias") for t in (await db.execute(select(OntoObject).where(
         *live, OntoObject.properties["aliases"].contains([free])).order_by(OntoObject.key))).scalars()
         if free in hub_aliases(t)]
@@ -718,8 +722,19 @@ async def candidates_for(db, free: str, *, found: list[tuple[str, str]] | None =
     stray = missing_alias(found)
     out: list[dict] = []
     for k, how in found:
-        if how == "alias_missing" or k in quiet or any(c["key"] == k for c in out):
-            continue        # 끝이 거울에 없는 별칭 · 그만 쓴 과제는 후보로 내지 않는다(고를 수 없다 · 새로 고르는 목록 — 다리와 같다)
+        if any(c["key"] == k for c in out):
+            continue
+        if how == "alias_missing":
+            # 사람이 붙인 별칭의 끝 — 따라갈 곳이 없다(지움 · 받은 적 없음 · 옮김). 저절로 잇지 않고 까닭과 함께 보인다(사용자 결정
+            # D10 ① — 사람이 별칭을 고치거나 살아 있는 과제로 확정한다. 다리 후보와 같은 규칙)
+            _, row = await _merge_end(db, k)        # 바뀐 이름 · 합친 곳을 따라간 마지막 행 — 그 처지가 까닭이다
+            st = hub_state(row)
+            out.append({"key": k, "label": row.label if row is not None else None, "rank": -1,
+                        "why": f"사람이 붙인 별칭이 가리키는 과제 {k!r} 는 {STATE_SAID.get(st, st)} — 저절로 잇지 않는다(별칭을 "
+                               "고치거나 살아 있는 과제로 확정한다)"})
+            continue
+        if k in quiet:
+            continue        # 그만 쓴 과제는 후보로 내지 않는다(새로 고르는 목록 — 다리와 같다)
         why = _EXACT_WHY[how] + (f" — 사람이 붙인 별칭은 거울에 없는 과제 {stray!r} 를 가리킨다" if stray else "")
         out.append({"key": k, "label": labels.get(k), "why": why, "rank": -1})
     seen = {c["key"] for c in out}
@@ -1391,6 +1406,27 @@ async def _merge_end(db, key: str) -> tuple[str, OntoObject | None]:
     return cur, row
 
 
+def hub_state(row: OntoObject | None) -> str:
+    """허브 거울 행 하나의 처지 낱말 — 과제의 `task_state` 와 코어 다리 끝의 `dst_state`(리포트 보기)가 **같은 낱말**을 쓴다(한 곳).
+    `hidden` · `moved` · `merged` · `gone`(사라짐 — 「사용 안 함」) · `deprecated` · `active`, 행이 없으면 `unknown`(받은 적 없음)."""
+    if row is None:
+        return "unknown"
+    if row.deleted and row.hidden:
+        return "hidden"
+    if row.deleted and row.moved_to and not row.merged_into:
+        return "moved"
+    if row.deleted and row.merged_into:
+        return "merged"
+    if row.deleted:
+        return "gone"
+    return "deprecated" if row.status == "deprecated" else "active"
+
+
+# 끝이 살아 있지 않은 처지를 사람 말로 — 별칭의 끝(과제 · 코어 다리 후보의 까닭)이 쓴다
+STATE_SAID = {"gone": "허브에서 지워졌다", "unknown": "받은 적이 없다", "moved": "허브가 다른 타입으로 옮겼다",
+              "hidden": "이 자격으로는 안 보인다", "merged": "합쳐졌는데 합친 곳이 살아 있지 않다"}
+
+
 async def task_state(db, key: str) -> dict:
     """과제 하나의 지금 처지 — 화면이 띄울 알림 재료.
 
@@ -1407,25 +1443,20 @@ async def task_state(db, key: str) -> dict:
             return {"key": key, "state": "renamed", "now": now}
         return {"key": key, "state": "unknown"}
     base = {"key": key, "label": row.label}
-    if row.deleted and row.hidden:
-        return {**base, "state": "hidden"}
-    if row.deleted and row.moved_to and not row.merged_into:
+    state = hub_state(row)
+    if state == "moved":
         there = (await db.execute(select(OntoObject).where(
             OntoObject.type_slug == row.moved_to, OntoObject.key == row.key,
             OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
         return {**base, "state": "moved", "moved_to": row.moved_to, "into": row.key,
                 "into_label": there.label if there is not None else None,
                 "into_active": bool(there is not None and not there.deleted)}
-    if row.deleted and row.merged_into:
+    if state == "merged":
         into, end = await _merge_end(db, row.merged_into)
         return {**base, "state": "merged", "merged_into": row.merged_into, "into": into,
                 "into_label": end.label if end is not None else None,
                 "into_active": bool(end is not None and not end.deleted)}
-    if row.deleted:
-        return {**base, "state": "gone"}
-    if row.status == "deprecated":
-        return {**base, "state": "deprecated"}
-    return {**base, "state": "active"}
+    return {**base, "state": state}
 
 
 async def _same_edge(db, r: OntoRelation, src: str, dst: str) -> OntoRelation | None:

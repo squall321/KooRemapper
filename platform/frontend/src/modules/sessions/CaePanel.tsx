@@ -283,7 +283,8 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
   )
 }
 
-/** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체. 고르지 않는다 — 까닭을 함께 띄우고 사람이 확정한다. */
+/** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체. 고르지 않는다 — 까닭을 함께 띄우고 사람이 확정한다. 우리 별칭의 끝이
+ *  지워졌거나 받은 적 없는 짝(`dst_state`)은 까닭만 보인다 — 거울에 살아 있는 것에만 확정된다(별칭을 고친다). */
 function Candidates({ items, editable, busy, onPick }: {
   items: CaeBridgeCandidate[]; editable: boolean; busy: boolean; onPick: (c: CaeBridgeCandidate, key: string) => void
 }) {
@@ -299,7 +300,8 @@ function Candidates({ items, editable, busy, onPick }: {
             <div key={o.key} className="flex items-center gap-2 pl-3">
               <span className="truncate max-w-[220px]" title={o.key}>{o.label || o.key}</span>
               <span className="text-muted truncate">{o.why}</span>
-              {editable && (
+              {/* 우리 별칭의 끝이 사라진 짝(dst_state)은 확정할 수 없다 — 단추 없이 까닭만 */}
+              {editable && !o.dst_state && (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => onPick(cd, o.key)} title="이 짝을 사람 선으로 확정">
                   <Check size={13} /> 확정
                 </Button>

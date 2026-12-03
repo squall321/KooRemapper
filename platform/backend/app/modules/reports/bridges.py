@@ -21,18 +21,18 @@
     않는다.
   - 둘 다 — 맞은 칸이 모두 객체 하나를 가리켜야 하고(아니면 후보) 살아 있는 객체가 먼저다(사용자 결정 11-12).
     다만 판정까지 같지는 않다(검토 3차 11-14 결함 5 · F-04 · F-05). 우리 별칭이 그만 쓴 객체를 가리키는데 살아 있는 객체가 글자로
-    맞으면 다리는 긋지 않고 후보로 내고(아래 ★) 과제 잇기는 살아 있는 과제로 잇는다. 우리 별칭의 끝이 허브가 key 를 바꾼 옛 key 면
-    다리는 끝이 거울에 없는 별칭으로 보고(엇갈림 — 아래 ★) 과제 잇기는 지금 key 의 과제로 본다. 어느 쪽으로 맞출지는 정하지 않았다.
+    맞으면 다리는 긋지 않고 후보로 내고(아래 ★) 과제 잇기는 살아 있는 과제로 잇는다. 어느 쪽으로 맞출지는 정하지 않았다. 우리 별칭의
+    끝은 둘이 같다(사용자 결정 D10 ① — 아래 ★).
   ★이 칸들이 모두 **코어 객체 하나**로 모일 때만 규칙 선이다. 칸끼리 엇갈리면(우리 별칭은 X 인데 다른 객체 Y 의 key · 이름 ·
   허브 별칭이 같은 글) 어느 쪽도 정하지 않고 둘 다 후보로 낸다 — 예전에는 우리 별칭이 먼저라 X 로 그었다(검토 11-11 — 과제 잇기도
   같은 규칙으로 바뀐다). 여러 칸이 같은 객체를 가리키면 맞은 칸(`matched_by`)은 우리 별칭 > key > 이름 > 허브 별칭 > 옛 key 차례로
   하나를 적는다.
-  ★우리 별칭의 끝이 거울에 없어도(허브에서 지워짐 · 허브가 key 를 바꿔 옛 key 를 가리킴 · 받은 적 없음) 엇갈림이다 — 사람이 그 글을
-  다른 객체로 정했다는 기록이라, 다른 칸이 한 객체로 맞아도 규칙 선을 긋지 않고 후보로 낸다(그 끝은 거울에 없어 확정할 수 없으니
-  후보로 내지 않는다). 예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다(검토 2차 11-11 항목 9).
-  그 까닭이 보이는 것은 살아 있는 객체가 글자 그대로 맞을 때뿐이다 — 그 별칭 혼자이거나 느슨한 후보 · 그만 쓴 객체만 맞으면 그 별칭은
-  어디에도 나오지 않고, 살아 있는 것이 하나도 안 맞고 그만 쓴 객체 하나가 글자 그대로 맞아도 선을 긋지 않아 못 붙임이 된다(아래
-  「글자 그대로 하나면 규칙 선」 의 예외다 — 검토 3차 11-14 결함 13a · 13b. 까닭을 보일 칸이 아직 없다).
+  ★우리 별칭의 끝은 따라간다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다) — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지).
+  따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김) 엇갈림이다 — 사람이 그 글을 그 객체로 정했다는 기록이라, 다른
+  칸이 한 객체로 맞아도 규칙 선을 긋지 않는다(예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다 — 검토 2차 11-11 항목 9). 그 끝은
+  **까닭 · 처지(`dst_state` — 과제 `task_state` 와 같은 낱말)와 함께 후보 맨 앞**에 나온다 — 확정은 거울에 살아 있는 것에만 되므로(422)
+  사람은 별칭을 고치거나 살아 있는 객체로 확정한다. 예전에는 그 끝을 후보로 내지 않아, 그 별칭 혼자 맞거나 그만 쓴 객체만 맞으면 까닭
+  없이 못 붙임이었다(검토 3차 11-14 결함 13a · 13b).
   ★**살아 있는 객체가 정한다**(사용자 결정 11-12). 견주기는 살아 있는 객체(그만 씀 deprecated 가 아닌 것)로 한다 — 그만 쓴 객체는
   살아 있는 맞음을 막지 못하고(같은 이름의 그만 쓴 객체가 있어도 살아 있는 하나로 긋는다) 후보로도 나오지 않는다(10-30 결정).
   살아 있는 객체가 하나도 안 맞을 때만(글자 그대로도 후보로도) 그만 쓴 객체가 센다 — 글자 그대로 하나면 규칙 선을 긋고 보기에서 그
@@ -69,7 +69,7 @@ from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias, OntoObject, OntoRelation
-from app.modules.ontology.services import hub_aliases, normalize, renamed_keys
+from app.modules.ontology.services import STATE_SAID, hub_aliases, hub_state, normalize, renamed_keys
 from app.reports.onto_package import VOCAB_DIR
 from app.shared.errors import short_error  # noqa: F401 — 재수출(app/shared/errors.py 로 옮겼다 — 부르는 쪽은 bridges.short_error 그대로)
 
@@ -84,9 +84,10 @@ CANDIDATES_PER_OBJECT = 5
 MIN_CONTAINED = 2           # 품는 쪽 후보 — 짧은 쪽이 이보다 짧으면 아무 글에나 걸린다
 RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode — 없으면 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 "
              "key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷고) 같고 그 칸들이 모두 객체 하나를 가리킬 때. "
-             "그만 쓴(deprecated) 객체는 "
-             "살아 있는 객체가 하나도 안 맞을 때만 센다 — 글자 그대로 하나면 규칙 선(그 끝에 dst_deprecated), 여럿이거나 끝이 거울에 없는 "
-             "우리 별칭이 걸려 있으면 못 붙임(그 별칭은 살아 있는 객체가 글자 그대로 맞을 때만 후보 까닭에 보인다). "
+             "그만 쓴(deprecated) 객체는 살아 있는 객체가 하나도 안 맞을 때만 센다 — 글자 그대로 하나면 규칙 선(그 끝에 "
+             "dst_deprecated), 여럿이면 못 붙임. 우리 별칭의 끝은 따라간다(허브가 바꾼 key → 지금 key · 합쳐짐 → 합친 곳). 따라갈 곳이 "
+             "없으면(지워짐 · 받은 적 없음 · 옮김) 그 글로는 규칙 선을 긋지 않고 그 끝을 까닭 · dst_state 와 함께 후보 맨 앞에 낸다(확정할 "
+             "수 없다 — 별칭을 고친다). "
              "후보 = 여럿이 맞음(칸끼리 엇갈림 · 끝이 거울에 없거나 그만 쓴 객체인 우리 별칭 포함) · 구분기호와 대소문자만 다름 · 한쪽이 "
              "다른 쪽을 품음 — 선이 아니고 사람이 고른다(그만 쓴 객체는 후보로 안 낸다). "
              "사람 선은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 stale, 그 해석 쪽 이름이 바뀌면 drift.renamed 로 보인다(같은 짝을 "
@@ -101,6 +102,7 @@ _WHY_HELD = {"key": "코어 key 가 해석 쪽 글을 품고 있다", "label": "
              "hub_alias": "허브 별칭이 해석 쪽 글을 품고 있다", "alias": "우리 별칭이 해석 쪽 글을 품고 있다"}
 _WHY_MANY = "글자 그대로 맞는 코어 객체가 여럿이다"
 _WHY_STRAY = "글자 그대로 맞지만 우리 별칭은 거울에 없는 {key!r} 를 가리킨다"
+_WHY_DEAD_END = "우리 별칭이 가리키는 {key!r} 는 {said} — 확정할 수 없다(별칭을 고치거나 살아 있는 객체로 확정한다)"
 _WHY_GONE_ALIAS = "글자 그대로 맞지만 우리 별칭은 그만 쓴(deprecated) {key!r} 를 가리킨다"
 # 정확 일치의 칸 — 같은 객체를 여러 칸이 가리키면 맞은 칸은 이 차례로 하나를 적고, 여럿이 맞으면 후보 까닭에 칸 이름을 단다
 _EXACT_ORDER = ("alias", "key", "label", "hub_alias", "previous_key")
@@ -202,6 +204,7 @@ class _Pool:
     labels: dict[str, str] = field(default_factory=dict)               # 살아 있는 코어 key → 이름
     stray: dict[str, str] = field(default_factory=dict)                # 끝이 거울에 없는 우리 별칭 → 그 key — 엇갈림(후보)으로 센다
     quiet: set[str] = field(default_factory=set)                       # 그만 씀(deprecated) — 살아 있는 것이 하나도 안 맞을 때만 센다
+    ends: dict[str, tuple[str, str]] = field(default_factory=dict)     # 그 끝 key → (이름, 처지 낱말 `hub_state`) — 후보 까닭 · dst_state
 
 
 async def _pool(db, dst_type: str) -> _Pool:
@@ -220,20 +223,45 @@ async def _pool(db, dst_type: str) -> _Pool:
             pool.exact.setdefault(text, {}).setdefault(o.key, set()).add(how)
             if o.key not in quiet and normalize(text):
                 pool.names.append((o.key, normalize(text), how))
-    for old, new in (await renamed_keys(db, dst_type)).items():
+    renamed = await renamed_keys(db, dst_type)
+    for old, new in renamed.items():
         if new in pool.labels:
             pool.exact.setdefault(old, {}).setdefault(new, set()).add("previous_key")
-    for alias, key in (await db.execute(select(OntoAlias.alias, OntoAlias.key).where(
-            OntoAlias.type_slug == dst_type))).all():
-        if key in pool.labels:
-            pool.ours[alias] = key
-            if key not in quiet and normalize(alias):
-                pool.names.append((key, normalize(alias), "alias"))
+    aliases = (await db.execute(select(OntoAlias.alias, OntoAlias.key).where(OntoAlias.type_slug == dst_type))).all()
+    dead = {o.key: o for o in (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == dst_type, OntoObject.report_id.is_(None), OntoObject.source == SOURCE_HUB,
+        OntoObject.deleted.is_(True)))).scalars().all()} if any(k not in pool.labels for _, k in aliases) else {}
+    for alias, key in aliases:
+        end, last = _follow(key, pool.labels, renamed, dead)
+        if end is not None:
+            # 끝이 살아 있다 — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지 — 사용자 결정 D10 ①, 과제 잇기의 별칭과 같다)
+            pool.ours[alias] = end
+            if end not in quiet and normalize(alias):
+                pool.names.append((end, normalize(alias), "alias"))
         else:
-            # 끝이 거울에 없다(지워짐 · 허브가 바꾼 옛 key · 받은 적 없음) — 그 key 로는 긋지 않고(끊긴 선이 된다), 사람이 이 글을 다른
-            # 객체로 정했다는 기록이라 다른 칸이 맞아도 그 글로는 규칙 선을 긋지 않는다(검토 2차 항목 9 — 예전에는 조용히 건너뛰었다)
+            # 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 다른 타입으로 옮김) — 그 key 로는 긋지 않고, 사람이 이 글을 그 객체로 정했다는
+            # 기록이라 다른 칸이 맞아도 그 글로는 규칙 선을 긋지 않는다(검토 2차 항목 9). 그 끝은 까닭과 함께 후보로 보인다(D10 ①)
             pool.stray[alias] = key
+            pool.ends[key] = ((last.label or "") if last is not None else "", hub_state(last))
     return pool
+
+
+def _follow(key: str, live: dict, renamed: dict, dead: dict) -> tuple[str | None, OntoObject | None]:
+    """우리 별칭의 끝 key → (살아 있는 끝 key 또는 None, 마지막에 본 사라진 행). 허브가 바꾼 옛 key 는 지금 key 로, 합쳐진 객체는 합친
+    곳으로 끝까지 따라간다(돌면 멈춘다 — `_HOPS` 와 같은 한도)."""
+    last, seen = None, set()
+    for _ in range(10):
+        key = renamed.get(key, key)
+        if key in live:
+            return key, None
+        if key in seen:
+            break
+        seen.add(key)
+        last = dead.get(key)
+        if last is None or not last.merged_into:
+            break
+        key = last.merged_into
+    return None, last
 
 
 def _rule(key: str, hows: set[str], t: str) -> dict:
@@ -245,8 +273,8 @@ def match(pool: _Pool, text: Any) -> dict:
 
     살아 있는 객체가 정한다(사용자 결정 11-12) — ① 살아 있는 객체 하나로 모이고 우리 별칭이 엇갈리지 않으면(끝이 거울에 없음 · 그만 씀)
     규칙 선 ② 아니면 살아 있는 것만 후보(글자 그대로 여럿 · 엇갈림 · 정규화) ③ 살아 있는 것이 하나도 안 맞을 때만 그만 쓴 객체 —
-    글자 그대로 하나면 규칙 선(`deprecated: True` — 보기가 그 끝을 표시한다), 여럿이거나 끝이 거울에 없는 우리 별칭이 걸려 있으면
-    못 붙임.
+    글자 그대로 하나면 규칙 선(`deprecated: True` — 보기가 그 끝을 표시한다), 여럿이면 못 붙임. 우리 별칭의 끝이 따라갈 곳 없이
+    사라졌으면 규칙 선은 없고 그 끝이 까닭 · `dst_state` 와 함께 후보 맨 앞이다(D10 ① — 그만 쓴 객체 하나가 맞아도 선이 아니다).
     """
     t = text.strip() if isinstance(text, str) else ""     # 앞뒤 공백만 걷는다(글자 견줌은 resolve_task 와 같다 — 판정은 머리말)
     if not t:
@@ -278,18 +306,25 @@ def match(pool: _Pool, text: Any) -> dict:
         if key not in best or got < best[key]:
             best[key] = got
     ranked = sorted(best.items(), key=lambda kv: (kv[1][0], kv[1][1], kv[0]))
-    options = [{"key": k, "label": pool.labels.get(k, ""), "why": why} for k, (_, _, why) in ranked[:CANDIDATES_PER_OBJECT]]
+    room = CANDIDATES_PER_OBJECT - (stray is not None)
+    options = [{"key": k, "label": pool.labels.get(k, ""), "why": why} for k, (_, _, why) in ranked[:room]]
+    if stray is not None:
+        # 우리 별칭의 끝 — 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 옮김). 저절로 잇지 않고 그 끝을 까닭 · 처지(`dst_state` — 과제
+        # `task_state` 와 같은 낱말)와 함께 맨 앞에 보인다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다). 확정은 거울에 살아 있는 것에만
+        # 되므로(422) 사람은 별칭을 고치거나 살아 있는 객체로 확정한다
+        lab, st = pool.ends.get(stray, ("", "unknown"))
+        options.insert(0, {"key": stray, "label": lab, "why": _WHY_DEAD_END.format(key=stray, said=STATE_SAID.get(st, st)),
+                           "dst_state": st})
     if not options:
-        # 살아 있는 것이 하나도 안 맞았다 — 그만 쓴 객체가 센다. 글자 그대로 하나면 선(보기에서 그만 씀 표시), 여럿이거나 끝이 거울에
-        # 없는 우리 별칭이 걸려 있으면 못 붙임
+        # 살아 있는 것이 하나도 안 맞았다 — 그만 쓴 객체가 센다. 글자 그대로 하나면 선(보기에서 그만 씀 표시), 여럿이면 못 붙임
         dead = {k: hows for k, hows in hits.items() if k in pool.quiet}
-        if len(dead) == 1 and stray is None:
+        if len(dead) == 1:
             (key, hows), = dead.items()
             return {**_rule(key, hows, t), "deprecated": True}
         return {"verdict": "unmatched", "text": t, "options": []}
     out = {"verdict": "candidates", "text": t, "options": options}
-    if len(ranked) > CANDIDATES_PER_OBJECT:
-        out["more"] = len(ranked) - CANDIDATES_PER_OBJECT
+    if len(ranked) > room:
+        out["more"] = len(ranked) - room
     return out
 
 

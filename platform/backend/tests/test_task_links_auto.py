@@ -1341,7 +1341,8 @@ async def test_a_name_whose_only_match_is_an_alias_to_a_task_not_in_the_mirror_i
 async def test_a_dangling_alias_beside_a_hub_match_is_undecided_and_nothing_is_written(db):
     """끝이 거울에 없는 우리 별칭과 거울의 과제를 가리키는 다른 원천(과제코드)이 **함께** 맞는다 — 허브가 아는 이름이고 둘이 엇갈린다.
     인제스트 때 잇기도 자동 잇기와 같은 판정으로 잇지 않는다(`undecided` — 판도 선도 쓰지 않는다. 별칭만 맞을 때와 달리 글자 그대로
-    잇지도 않는다). 미리 보기는 그 과제를 후보로, 별칭의 끝을 `alias_missing` 으로 보인다 — 사람이 별칭을 떼거나 고른다."""
+    잇지도 않는다). 미리 보기는 그 과제와 별칭의 끝(까닭과 함께 — D10 ①)을 후보로, 별칭의 끝을 `alias_missing` 으로 보인다 — 사람이
+    별칭을 떼거나 고른다."""
     t = _tag()
     task, word, gone = f"AL-{t}", f"ALC-{t}", f"ALG-{t}"
     try:
@@ -1358,7 +1359,7 @@ async def test_a_dangling_alias_beside_a_hub_match_is_undecided_and_nothing_is_w
         assert (after["linked"], after["already"], after["candidates"]) == (0, 0, 1), after
         entry = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r.id])))["plan"][0]
         assert entry["verdict"] == "proposal" and entry["ambiguous"] and entry["alias_missing"] == gone, entry
-        assert [c["key"] for c in entry["candidates"] if c["rank"] == -1] == [task], entry
+        assert [c["key"] for c in entry["candidates"] if c["rank"] == -1] == [task, gone], entry     # 별칭의 끝도 까닭과 함께(D10 ①)
     finally:
         await db.rollback()
 
@@ -1394,11 +1395,13 @@ async def test_the_revision_view_names_an_alias_whose_task_is_not_in_the_mirror(
         await _drop(db, *mine, keys=[gone])
 
 
-async def test_an_alias_to_a_name_the_hub_renamed_follows_the_rename_and_one_to_a_merged_task_does_not(db):
+async def test_an_alias_follows_a_renamed_task_and_a_merged_one_but_not_a_deleted_one(db):
     """사람이 붙인 별칭의 끝이 허브가 이름을 바꾼 **옛 과제명**이면 지금 이름의 과제로 본다(재검토 11-14 F-05) — 리포트에 적힌 이름을 풀
     때와 같다. 예전엔 「끝이 거울에 없는 별칭」 으로 읽혀 그 이름의 리포트를 잇지 못했다. 이런 별칭은 이름이 바뀐 뒤 옛 이름으로 붙였거나
     이름 바뀜 옮기기가 미뤄진 동안 생기고, 다음 받기가 별칭 표를 새 key 로 고쳐 쓴다(10-30 결정 — 별칭 표의 대상도 저절로 옮긴다).
-    합쳐 없어진 과제를 가리키는 별칭은 여전히 `alias_missing` 이다 — 합침은 저절로 따라가지 않는다(알리고 사람이 옮긴다)."""
+    합쳐 없어진 과제를 가리키는 별칭은 합친 곳으로 따라간다(사용자 결정 D10 ① — 예전엔 `alias_missing` 이었다. 이름을 푸는 일이고, 우리
+    개정을 옮기는 것은 그대로 알리고 사람이 옮긴다). 지운 과제를 가리키는 별칭은 따라갈 곳이 없어 `alias_missing` 이고 그 끝이 까닭과 함께
+    후보다(저절로 잇지 않는다)."""
     t = _tag()
     a, n, m, into = f"AL-{t}", f"ALN-{t}", f"ALM-{t}", f"ALT-{t}"
     word, word2 = f"별칭-{t}", f"별칭2-{t}"
@@ -1430,10 +1433,22 @@ async def test_an_alias_to_a_name_the_hub_renamed_follows_the_rename_and_one_to_
         await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": m, "deleted": True, "merged_into": into, "status": "active",
                                                       "updated_at": "T2"}])
         assert (await onto.confirm_alias(db, alias=word2, key=m, by="kim@x"))["ok"]
-        assert await onto.resolve_task(db, word2) == ("", ""), "합쳐 없어진 과제를 가리키는 별칭을 저절로 따라갔다"
+        assert await onto.resolve_task(db, word2) == (into, "alias"), "합쳐 없어진 과제를 가리키는 별칭이 합친 곳으로 따라가지 않았다"
         r2 = await _rep(db, s, project=word2, code="dv1")
         entry2 = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r2.id])))["plan"][0]
-        assert entry2["verdict"] != "links" and entry2["alias_missing"] == m, entry2
+        assert (entry2["verdict"], entry2["task_key"], entry2["how"]) == ("links", into, "alias"), entry2
+        assert "alias_missing" not in entry2, entry2
+
+        d, word3 = f"ALD-{t}", f"별칭3-{t}"
+        await _task(db, d)
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": d, "deleted": True, "status": "active", "updated_at": "T2"}])
+        assert (await onto.confirm_alias(db, alias=word3, key=d, by="kim@x"))["ok"]
+        assert await onto.resolve_task(db, word3) == ("", ""), "지운 과제를 가리키는 별칭을 이었다"
+        r3 = await _rep(db, s, project=word3, code="dv1")
+        entry3 = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r3.id])))["plan"][0]
+        assert (entry3["verdict"], entry3["alias_missing"]) == ("proposal", d), entry3
+        assert [c["key"] for c in entry3["candidates"]] == [d] and "허브에서 지워졌다" in entry3["candidates"][0]["why"], entry3
+        assert (await onto.auto_link_tasks(db, report_ids=[r3.id]))["linked"] == 0
     finally:
         await db.rollback()
 

@@ -236,7 +236,8 @@ export interface ReportRevisionOut {
   task_candidates: TaskCandidate[]
   /** 글자 그대로 맞는 과제가 둘 이상(원천이 엇갈린다) — 잇지 않고 후보로 둔다 */
   ambiguous?: boolean
-  /** 사람이 붙인 별칭의 끝(과제)이 거울에 없다 — 그 별칭으로는 허브 과제에 잇지 않았다(재검토 11-12). 그 별칭만 맞는 이름이면
+  /** 사람이 붙인 별칭의 끝(과제)이 거울에 없다(지워짐 · 받은 적 없음 · 옮김 — 합쳐진 과제는 합친 곳으로 따라가 여기 오지 않는다) —
+   *  그 별칭으로는 허브 과제에 잇지 않았다(재검토 11-12). 그 끝은 task_candidates 에 까닭과 함께 온다. 그 별칭만 맞는 이름이면
    *  리포트는 글자 그대로의 판에 있을 수 있다(source 가 eng_meta) */
   alias_missing?: string | null
 }
@@ -497,7 +498,8 @@ export interface CaeBridgeLine {
 /** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체(선이 아니다 — 사람이 확정한다). more 는 목록 밖에 더 있는 수. */
 export interface CaeBridgeCandidate {
   src_type: string; src_key: string; src_label?: string | null; name: string; relation: string; dst_type: string
-  options: { key: string; label: string; why: string }[]; more?: number
+  // dst_state — 우리 별칭의 끝이 따라갈 곳 없이 사라졌을 때만(gone · unknown · moved …) — 그 짝은 확정할 수 없다(서버 422)
+  options: { key: string; label: string; why: string; dst_state?: string }[]; more?: number
 }
 /** 다리 셈 — rule · human · stale · renamed 는 선 수, candidates · unmatched · unnamed 는 선이 없는 해석 객체 수. */
 export interface CaeBridgeCounts {
