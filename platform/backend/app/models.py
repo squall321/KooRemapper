@@ -544,9 +544,12 @@ class Recipe(Base):
     origin: Mapped[str] = mapped_column(String(10), default="platform", nullable=False)  # platform | git
     # 지금 등록된 판 — 다른 사용자가 검색 · 실행하는 판이다. 없으면 아직 등록 전이다.
     current_version: Mapped[int | None] = mapped_column(Integer)
-    # 사람이 내린 것 — 검색 · 남의 실행에서 빠진다. 판의 상태는 그대로 둔다(기록이다).
+    # 사람이 내린 것 — 검색에서 빠진다. 이름으로 부른 get · run 은 재현성을 위해 그대로 돌고 경고를 싣는다(12-03 D2).
+    # 판의 상태는 그대로 둔다(기록이다).
     deprecated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deprecated_reason: Mapped[str | None] = mapped_column(Text)
+    # 내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null.
+    replaced_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

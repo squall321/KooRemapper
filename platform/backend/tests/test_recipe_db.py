@@ -160,3 +160,39 @@ async def test_full_lifecycle(db, tmp_path):
     finally:
         settings.recipe_export_dir = old_export
         await _cleanup(db, u, s, name)
+
+
+async def test_deprecate_keeps_running_with_warning(db):
+    """내린 레시피 — 찾기에서만 빠지고 이름으로는 돈다. get · run 응답에 표지 · 대신 쓸 레시피 · 경고(사용자 결정 12-03 D2)."""
+    u, s = await _mk(db)
+    old, alt, gone = (f"t_{ulid.new().str.lower()[:12]}" for _ in range(3))
+    try:
+        for n in (old, alt, gone):
+            db.add(Recipe(name=n, created_by=u.id, origin="platform"))
+        await db.commit()
+        await rsvc.deprecate(db, u, name=gone, reason="틀린 결과")
+        # 대신 쓸 레시피 검사 — 없는 이름 · 자기 자신 · 내린 것은 거절.
+        for bad, word in ((f"{old}_none", "찾을 수 없다"), (old, "자기 자신"), (gone, "내린 것")):
+            with pytest.raises(rsvc.RecipeServiceError) as exc:
+                await rsvc.deprecate(db, u, name=old, reason="x", replaced_by=bad)
+            assert word in str(exc.value)
+        r = await rsvc.get_recipe(db, old)
+        assert r.deprecated_at is None, "거절된 내림은 아무것도 바꾸지 않는다"
+        assert rsvc.deprecation_note(r) == {"deprecated": False}
+
+        out = await rsvc.deprecate(db, u, name=old, reason="더 나은 것으로 바뀜", replaced_by=alt)
+        assert out == {"name": old, "deprecated": True, "reason": "더 나은 것으로 바뀜", "replaced_by": alt}
+        await db.refresh(r)
+        note = rsvc.deprecation_note(r)
+        assert note["deprecated"] is True and note["replaced_by"] == alt and alt in note["warning"]
+        detail = await rsvc.get_detail(db, old, u.id)
+        assert detail["deprecated"] is True and detail["replaced_by"] == alt and detail["warning"] == note["warning"]
+        # 대신 쓸 것을 안 적은 내림은 「재현용으로만」.
+        g = rsvc.deprecation_note(await rsvc.get_recipe(db, gone))
+        assert g["replaced_by"] is None and "재현용" in g["warning"]
+        # 찾기에서는 빠진다(옛 동작 그대로).
+        assert old not in {d["name"] for d in await rsvc.search(db, u.id, q=old)}
+    finally:
+        for n in (alt, gone):
+            await db.execute(delete(Recipe).where(Recipe.name == n))
+        await _cleanup(db, u, s, old)
