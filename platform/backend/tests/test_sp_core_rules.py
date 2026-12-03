@@ -352,6 +352,37 @@ async def test_rule8_a_deleted_row_comes_back_and_its_edges_are_pulled_again(db,
     assert any("되살아난" in n for n in got["notes"])
 
 
+class _BreaksAt(_Hub):
+    """쪽 목록에서 "boom" 차례가 오면 그 쪽 요청을 늘 500 으로 거절한다(앞 쪽은 받는다 — 받다가 멈추는 꼴)."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if not path.endswith(("/core", "/relations")) and self.pages[:1] == ["boom"]:
+            self.asked.append({"path": path, "params": dict(request.url.params)})
+            return httpx.Response(500, json={"error": {"code": "X-CORE-9", "message": "깨짐"}})
+        return super().handler(request)
+
+
+async def test_rule8_a_revival_still_restarts_the_edges_after_a_run_that_stopped_midway(db, slug):
+    """되살아난 객체의 선은 처음부터 받는다 — 되살린 쪽을 받은 뒤 받기가 멈춰도(쪽마다 커밋하는 받기 — plm_sync) 되살린 행만 굳고 선 다시
+    받기가 빠지면 안 된다. 선 흐름의 기준 시각을 되살린 때 비워 다음 실행이 처음부터 받는다(키트 §5.4-5)."""
+    from app.worker.plm_sync import _CommitBeforeCall
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", deleted=True)])], relations_on=True), slug)
+    await db.commit()
+    assert (await db.get(OntoSyncState, slug)).relations_as_of == "T1"
+    hub = _BreaksAt(slug, pages=[_page([_row("A")], as_of=None, next_="c2"), "boom"], relations_on=True)
+    stopped = await sync_all(db, _CommitBeforeCall(_client(hub), db), types=[slug])
+    await db.commit()
+    assert stopped["result"] == "failed" and (await _objects(db, slug))["A"].deleted is False, stopped
+    db.expire_all()
+    assert (await db.get(OntoSyncState, slug)).relations_as_of is None, "되살린 행만 굳고 선의 기준 시각은 그대로다"
+    again = _Hub(slug, pages=[_page([_row("A")], as_of="T3")], relations_on=True)
+    await _sync(db, again, slug)
+    await db.commit()
+    rel_asks = [a for a in again.asked if a["path"].endswith("/relations")]
+    assert rel_asks and "since" not in rel_asks[0]["params"], "멈춘 실행이 되살린 객체의 선을 다음 실행이 증분으로 물었다"
+
+
 # ── 규칙 10 — 사라진 것의 선 ───────────────────────────────────────────────
 
 async def test_rule10_the_losers_old_edges_are_cut_and_ours_are_kept(db, slug):
@@ -469,6 +500,30 @@ async def test_rule12_definitions_are_mirrored_and_a_revision_change_restarts_ev
     asks = [a for a in hub.asked if a["path"].endswith(slug)]
     assert "since" not in asks[0]["params"], "정의가 바뀌었는데 증분으로 받았다"
     assert (await db.get(OntoSyncState, slug)).catalog_revision == "r-2"
+
+
+async def test_rule12_a_revision_change_still_restarts_after_a_run_that_stopped_midway(db, slug):
+    """정의 판이 바뀐 실행이 받다 멈춰도(쪽마다 커밋하는 받기 — plm_sync · 멈춘 실행도 부르는 쪽이 커밋한다) 바뀐 판의 기억만 굳고 다시
+    받기가 빠지면 안 된다 — 모든 흐름의 기준 시각을 비운 채 남아 다음 실행이 처음부터 받는다."""
+    from app.worker.plm_sync import _CommitBeforeCall
+
+    def cat(rev):
+        return {"system": "h", "revision": rev, "as_of": "T0",
+                "types": [{"slug": slug, "label": "시험", "count": 1, "properties": [], "relations": []}]}
+    await _sync(db, _Hub(slug, catalog=cat("r-1"), pages=[_page([_row("A")])]), slug)
+    await db.commit()
+    assert (await db.get(OntoSyncState, slug)).objects_as_of == "T1"
+    stopped = await sync_all(db, _CommitBeforeCall(_client(_BreaksAt(slug, catalog=cat("r-2"), pages=["boom"])), db),
+                             types=[slug])
+    await db.commit()
+    assert stopped["result"] == "failed" and any("r-1 → r-2" in n for n in stopped["notes"]), stopped
+    db.expire_all()
+    assert (await db.get(OntoSyncState, slug)).objects_as_of is None, "바뀐 판의 기억만 굳고 기준 시각은 그대로다"
+    hub = _Hub(slug, catalog=cat("r-2"), pages=[_page([_row("A")], as_of="T3")])
+    await _sync(db, hub, slug)
+    await db.commit()
+    asks = [a for a in hub.asked if a["path"].endswith(slug)]
+    assert asks and "since" not in asks[0]["params"], "판이 바뀐 뒤 멈춘 실행 다음에 증분으로 받았다(규칙 12)"
 
 
 async def test_rule16_a_requested_type_the_hub_does_not_publish_is_skipped_with_notice(db, slug):

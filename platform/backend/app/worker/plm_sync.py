@@ -14,12 +14,15 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.database import SessionLocal
+from app.database import CONNECT_ARGS, SessionLocal
 from app.models import OntoSyncRun
 from app.runner.sp_core import SpCoreClient, sync_all
 from app.shared.errors import short_error
@@ -63,8 +66,12 @@ def stopped_types(slugs, *, opened: set[str] | None) -> dict[str, str]:
     return out
 
 
-# 규칙 14 — 두 실행이 겹치지 않게(워커 주기와 관리자 버튼은 다른 프로세스다). 트랜잭션 advisory 잠금이라 커밋 ·
-# 실패 때 저절로 풀린다 — 세션 잠금은 풀에서 연결이 바뀌면 다른 연결로 풀려 남는다.
+# 규칙 14 — 두 실행이 겹치지 않게(워커 주기와 관리자 버튼은 다른 프로세스다). 쥐는 길 가운데 받기(`sync_once`)만 **세션** advisory
+# 잠금이고 나머지는 트랜잭션 잠금(`try_lock` — 커밋 · 실패 때 저절로 풀린다)이다. 받기는 허브를 부를 때마다 커밋하므로(트랜잭션을 연 채
+# 망을 기다리지 않으려고 — `_CommitBeforeCall`) 트랜잭션 잠금으로는 잠금이 첫 커밋에 풀린다. 세션 잠금은 받기 전용 연결(풀 밖 —
+# `_sync_connection`)에 쥐고 그 연결로 받는다 — 받기가 끝나면 연결이 닫히고 닫히면 잠금이 풀린다(어느 길로 나가도 · 예외 · 취소 · 프로세스
+# 죽음). 풀에 잠금 쥔 연결이 돌아가 남는 일이 없다. 세션 잠금과 트랜잭션 잠금은 다른 백엔드끼리 서로 막고, 같은 연결(받기 뒤 잇기)은 막지
+# 않는다.
 LOCK_NAME = "dynaforge.sp_core_sync"
 # 이 잠금을 쥐는 길 전부 — 못 쥐어 건너뛰거나 거절하는 문구가 함께 쓴다. 문구마다 따로 적다가 새로 생긴 길(리포트 하나의 과제 잇기)이
 # 빠져, 반입끼리 겹친 것을 받기 탓으로 말했다(재검토 11-14 F-14). 쥐는 길을 더하면 여기에 더한다.
@@ -74,6 +81,48 @@ LOCK_HOLDERS = "받기(뒤따르는 자동 잇기까지) · 합친 과제 옮기
 async def try_lock(db) -> bool:
     """이 트랜잭션에 받기 잠금을 건다(못 걸면 `False` — `LOCK_HOLDERS` 가운데 하나가 쥐고 있다)."""
     return bool((await db.execute(text("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": LOCK_NAME})).scalar())
+
+
+_SYNC_ENGINE = None
+
+
+@asynccontextmanager
+async def _sync_connection():
+    """받기 전용 연결 — 풀 밖(NullPool)이라 나가면 정말 닫힌다(그때 그 연결이 쥔 세션 잠금도 풀린다). 앱 접속과 같은 세션 설정(유휴 한도)."""
+    global _SYNC_ENGINE
+    if _SYNC_ENGINE is None:
+        _SYNC_ENGINE = create_async_engine(settings.database_url, poolclass=NullPool, connect_args=CONNECT_ARGS)
+    async with _SYNC_ENGINE.connect() as conn:
+        yield conn
+
+
+async def _hold_lock(conn) -> bool:
+    """이 연결에 받기 잠금을 **세션** 잠금으로 건다(못 걸면 `False`). 트랜잭션은 바로 끝낸다 — 잠금은 연결이 닫힐 때까지 남는다."""
+    got = bool((await conn.execute(text("SELECT pg_try_advisory_lock(hashtext(:k))"), {"k": LOCK_NAME})).scalar())
+    await conn.commit()
+    return got
+
+
+class _CommitBeforeCall:
+    """허브를 부르기 **전에** 받기 세션을 커밋하는 감싸개 — 쪽을 받는 동안(망 · 재시도 기다림) 트랜잭션을 열어 두지 않는다. 열어 두면 바뀐 것
+    목록의 울타리가 받기 내내 그 시작에 멈춘다(changes/services.py 머리글 · 검토 2차). 키트 §5.3 「쪽마다 커밋해도 된다 — 같은 행이 두 번
+    와도 덮어쓰면 그만이다. 기준 시각만 마지막 쪽 뒤에 저장한다」 — 기준 시각은 sync_all 이 흐름을 끝까지 받았을 때만 옮기고, 처음부터
+    다시 받아야 하는 것은 상태에 남긴다(sp_core.sync_all 머리글)."""
+
+    def __init__(self, client: SpCoreClient, db) -> None:
+        self._client, self._db = client, db
+
+    @property
+    def page_size(self) -> int:
+        return self._client.page_size
+
+    async def catalog(self) -> dict:
+        await self._db.commit()
+        return await self._client.catalog()
+
+    async def get(self, path: str, params=None) -> dict:
+        await self._db.commit()
+        return await self._client.get(path, params)
 
 
 async def _open_run(*, mode: str, allow_shrink: bool, trigger: str, requested_by: str) -> int:
@@ -105,8 +154,8 @@ async def _close_run(run_id: int, got: dict) -> None:
 async def _link_tasks(db) -> dict:
     """받은 것을 **커밋한 뒤에** 과제 잇기(붙는 것만 · 리포트 전부 — SRC-09). 깨져도 받은 것은 남고 `error` 로 돌려준다.
 
-    커밋이 받기 잠금(트랜잭션 잠금)을 풀었으므로 새 트랜잭션에서 다시 건다 — 잇기도 층 2 쓰기다(개정 · 리포트 선). 그새 다른
-    받기 · 합친 과제 옮기기 · 관리자 일괄 적용이 쥐었으면 건너뛰고 로그에 한 줄 남긴다(다음 받기가 전부를 다시 본다).
+    잇기도 층 2 쓰기다(개정 · 리포트 선) — 이 트랜잭션에도 받기 잠금을 건다. 받기에서 부르면 같은 연결이 세션 잠금을 쥐고 있어 그대로
+    걸린다. 못 걸면(다른 받기 · 합친 과제 옮기기 · 관리자 일괄 적용이 쥐었다) 건너뛰고 로그에 한 줄 남긴다(다음 받기가 전부를 다시 본다).
     ★받기 자체는 허브 설정만 보고 돈다(`enabled`) — 과제·개정 기능이 꺼져 있으면(`KOORM_ONTOLOGY=0` · 허브 설정 없음) 잇지 않고
     `skipped: off` 다(반입 뒤 잇기 · 라우트와 같은 판정 — 재검토 11-12). 층 2 반영(`reflect_after_sync` — 허브 이름 바뀜 옮기기)은
     예전처럼 스위치와 따로 돈다.
@@ -148,6 +197,8 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
 
     결과는 셋이다(규칙 16) — ok · needs_check · failed. 잠금이 잡혀 있으면(`LOCK_HOLDERS`) 시작하지 않고 `busy` 를 돌려준다(규칙 14).
     `client` 는 시험이 넣는다(MockTransport 를 실은 것) — 망 없이 계약을 고정하려면 필요하다.
+    허브를 부를 때마다 커밋한다(`_CommitBeforeCall`) — 멈춘 실행 · 깨진 실행도 그때까지 받은 쪽은 남는다(키트 §5.3). 잠금은 받기 전용
+    연결의 세션 잠금이다(`LOCK_NAME` 머리글).
     """
     if not enabled():
         return {"ok": False, "result": "failed", "error": "disabled",
@@ -157,15 +208,15 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                                     page_size=settings.sp_core_page_size)
     mode = "full" if full else "normal"
     try:
-        async with SessionLocal() as db:
-            if not await try_lock(db):
-                await db.rollback()
+        async with _sync_connection() as conn, AsyncSession(bind=conn, expire_on_commit=False) as db:
+            if not await _hold_lock(conn):
                 return {"ok": False, "result": "busy", "error": "busy",
                         "detail": f"{LOCK_HOLDERS} 가운데 하나가 잠금을 쥐고 있다 — 끝난 뒤 다시 한다"}
             run_id = await _open_run(mode=mode, allow_shrink=allow_shrink, trigger=trigger,
                                      requested_by=requested_by)
             try:
-                got = await sync_all(db, client, types=wanted_types(), full=full, allow_shrink=allow_shrink)
+                got = await sync_all(db, _CommitBeforeCall(client, db), types=wanted_types(), full=full,
+                                     allow_shrink=allow_shrink)
                 # 층 2 — 사본 표만 읽어 이 플랫폼에 반영한다(식별자 바뀜 → 우리 개정 · 별칭). 멈춘 실행도 끝까지
                 # 받은 흐름은 이미 사본에 있으므로 반영한다. ★저장점 안에서 — 반영이 깨져도 받은 것(층 1)은 남기고
                 # 「확인 필요」 로 알린다(반영 결함 하나가 받기를 영영 막으면 안 된다).

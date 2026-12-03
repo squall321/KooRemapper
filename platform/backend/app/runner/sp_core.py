@@ -620,6 +620,10 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
     async for body in _pages(client, f"/core/{type_slug}", since, counts, type_slug):
         items = _alive_wins(body.get("items") or [], seen)
         done = await save_rows(db, type_slug, items)
+        if done["revived"]:
+            # §5.4-5 — 되살아난 객체의 선은 증분으로 다시 오지 않는다 — 모든 선 흐름의 기준 시각을 **지금** 비운다. 이번 실행은 `revived` 로
+            # 처음부터 받고, 부르는 쪽이 쪽마다 커밋하다(plm_sync) 받기가 멈춰도 다음 실행이 선을 처음부터 받는다(되살린 쪽만 굳고 빠지지 않게)
+            await db.execute(update(OntoSyncState).values(relations_as_of=None))
         for k in ("renamed", "revived", "cut"):
             counts[k] += done[k]
         counts["rows"] += len(items)
@@ -757,7 +761,9 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
     """카탈로그를 읽고 공개된 타입을 받는다 — 객체를 **모든 타입 먼저**, 선은 그 뒤에(규칙 13).
 
     커밋은 부르는 쪽이 한다(잠금 · 실행 기록도 부르는 쪽 — `app/worker/plm_sync.py`). 멈춘 실행(`failed`)도
-    그때까지 끝까지 받은 흐름의 기준 시각은 옮겨 둔다 — 다음 실행이 거기서 잇는다.
+    그때까지 끝까지 받은 흐름의 기준 시각은 옮겨 둔다 — 다음 실행이 거기서 잇는다. 부르는 쪽은 허브를 부를 때마다 커밋해도 된다(키트
+    §5.3 「쪽마다 커밋해도 된다」 — plm_sync 가 그렇게 한다). 그래서 처음부터 다시 받아야 하는 것(정의 판이 바뀜 · 되살아난 객체의 선)은
+    실행 안의 표시로만 두지 않고 기준 시각을 비워 상태에 남긴다 — 중간에 멈춰도 다음 실행이 처음부터 받는다.
     """
     out: dict[str, Any] = {"ok": False, "result": "failed", "kit": KIT_VERSION, "system": None, "revision": None,
                            "opened": [], "skipped": [], "types": {}, "relations": {}, "problems": [], "notes": [],
@@ -790,9 +796,11 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
         held = (await db.execute(select(func.count()).select_from(OntoSyncState).where(
             or_(OntoSyncState.objects_as_of.is_not(None), OntoSyncState.relations_as_of.is_not(None))))).scalar_one()
         if held:
-            # 규칙 12 — 새로 열린 칸 · 관계의 기존 값은 바뀐 것이 아니라 증분으로 오지 않는다.
+            # 규칙 12 — 새로 열린 칸 · 관계의 기존 값은 바뀐 것이 아니라 증분으로 오지 않는다. 「모든 흐름을 처음부터」 를 기준 시각을 비워
+            # 상태로 남긴다 — 부르는 쪽이 쪽마다 커밋하다(plm_sync) 받기가 멈춰도 바뀐 판의 기억만 굳고 다시 받기가 빠지지 않게
             out["notes"].append("정의가 바뀌어 전부 처음부터 다시 받는다")
             restart = True
+            await db.execute(update(OntoSyncState).values(objects_as_of=None, relations_as_of=None))
 
     now = datetime.now(timezone.utc)
     current = ""

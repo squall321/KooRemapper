@@ -517,6 +517,7 @@ async def run_sync(
     full: bool = Query(default=False, description="처음부터 다시 받는다(부재 대조 — 안 온 것은 「사용 안 함」)"),
     allow_shrink: bool = Query(default=False, description="강제 정리 — 「절반 넘게 안 옴」 을 사람이 확인한 뒤에만"),
     actor: User = Depends(require_system_admin),
+    db: AsyncSession = Depends(get_db),
 ):
     """지금 한 번 받는다. 꺼져 있으면 **조용히 성공하지 않고** 꺼졌다고 말한다.
 
@@ -525,6 +526,8 @@ async def run_sync(
     타입별 결과(`types`)와 함께 돌려준다(KR-13). 아예 못 돈 것(꺼짐 · 잠금이 잡힘 · 예외 · 카탈로그 불가 — `types` 가 비었다)만 409 다.
     `allow_shrink` 는 `full` 일 때만 뜻이 있다 — 증분은 부재 대조를 안 한다."""
     from app.worker import plm_sync
+    # 인증이 연 읽기 트랜잭션을 끝낸다 — 받기(허브를 여러 번 부른다) 내내 이 요청의 트랜잭션이 바뀐 것 목록의 울타리를 묶지 않게(검토 2차)
+    await db.commit()
     got = await plm_sync.sync_once(full=full, allow_shrink=allow_shrink and full, trigger="admin",
                                    requested_by=actor.email)
     if got.get("result") == "ok":

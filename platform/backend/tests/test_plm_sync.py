@@ -69,12 +69,15 @@ async def _forget(db, slug: str, got: dict | None, mark: int) -> None:
     await db.commit()
 
 
-def _one_task_hub(slug: str):
+def _one_task_hub(slug: str, watch=None):
+    """과제 하나를 내는 가짜 허브. `watch(request)` 를 주면 요청마다 먼저 부른다."""
     cat = {"system": "허브", "revision": "r1", "as_of": "T0",
            "types": [{"slug": slug, "label": "과제", "count": 1, "properties": [],
                       "endpoint": f"/core/{slug}", "relations": []}]}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if watch is not None:
+            watch(request)
         if request.url.path.endswith("/core"):
             return httpx.Response(200, json=cat)
         return httpx.Response(200, json={"items": [
@@ -174,6 +177,146 @@ async def test_a_run_does_not_start_while_another_holds_the_lock(db, on):
     assert plm_sync.LOCK_HOLDERS in got["detail"], "쥔 쪽이 받기라고 단정하지 않는다 — 쥐는 길을 모두 댄다(재검토 11-14 F-14)"
     rows = (await db.execute(select(OntoObject).where(OntoObject.type_slug == slug))).scalars().all()
     assert rows == [], "잠겨 있는데 받았다"
+
+
+async def _lock_free_elsewhere() -> bool:
+    """풀 밖의 새 접속(다른 백엔드)에서 받기 잠금(트랜잭션 잠금)을 쥘 수 있나 — 같은 백엔드면 잠금이 남아 있어도 다시 쥐어진다."""
+    from sqlalchemy import text as sql
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.config import settings
+    eng = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with eng.connect() as c:
+            got = bool((await c.execute(sql("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": plm_sync.LOCK_NAME})).scalar())
+            await c.rollback()
+            return got
+    finally:
+        await eng.dispose()
+
+
+async def test_the_hub_is_called_with_no_transaction_open_and_the_lock_still_holds(db, on, monkeypatch):
+    """허브를 부르는 동안 받기의 DB 트랜잭션은 닫혀 있다 — 열어 두면 받기 내내 바뀐 것 목록의 울타리가 그 시작에 멈춘다(검토 2차). 그래서
+    허브를 부를 때마다 커밋하고(키트 §5.3) 잠금은 받기 전용 연결의 세션 잠금이다. 규칙 14 는 그대로 — 받는 동안 다른 받기는 busy, 다른
+    길의 트랜잭션 잠금(try_lock)도 못 쥔다. 끝나면 풀린다."""
+    slug = f"t_{ulid.new().str.lower()}"
+    mark, got = await _cat_mark(db), None
+    real = plm_sync.sync_all
+    box: dict = {}
+    calls: list[tuple[str, bool]] = []
+
+    def watch(request):
+        calls.append((request.url.path, box["db"].in_transaction()))
+
+    async def spy(sdb, client, **kw):
+        box["db"] = sdb
+        box["busy"] = await plm_sync.sync_once(client=_one_task_hub(f"{slug}_x"))
+        box["other_lock"] = await _lock_free_elsewhere()
+        return await real(sdb, client, **kw)
+
+    monkeypatch.setattr(plm_sync, "sync_all", spy)
+    try:
+        got = await plm_sync.sync_once(client=_one_task_hub(slug, watch))
+        assert got["result"] == "ok", got
+        assert box["busy"]["result"] == "busy" and "run_id" not in box["busy"], ("받는 동안 다른 받기가 시작했다", box["busy"])
+        assert box["other_lock"] is False, "받는 동안 다른 길이 받기 잠금을 쥐었다(규칙 14)"
+        assert [p for p, _ in calls] == ["/api/core", f"/api/core/{slug}"], calls
+        assert not [p for p, open_ in calls if open_], f"트랜잭션을 연 채 허브를 불렀다: {calls}"
+        assert await _lock_free_elsewhere(), "받기가 끝났는데 잠금이 남았다"
+    finally:
+        await _forget(db, slug, got, mark)
+
+
+async def test_the_sync_lock_is_released_when_a_run_breaks_or_is_cancelled(db, on, monkeypatch):
+    """받기 잠금은 세션 잠금이다 — 받기가 깨지거나(예외) 취소돼도(재기동) 남으면 다음 받기 · 옮기기 · 일괄 적용이 영영 busy 다. 받기 전용
+    연결이 닫히면 풀린다(풀로 돌아가 남지 않는다)."""
+    import asyncio
+    import contextlib
+
+    tag = f"lock-{ulid.new().str.lower()}"
+    free = _lock_free_elsewhere
+
+    async def boom(sdb, client, **kw):
+        raise RuntimeError("받기 결함")
+
+    started, never = asyncio.Event(), asyncio.Event()
+
+    async def hang(sdb, client, **kw):
+        started.set()
+        await never.wait()
+
+    try:
+        monkeypatch.setattr(plm_sync, "sync_all", boom)
+        got = await plm_sync.sync_once(client=_one_task_hub("t_unused"), requested_by=tag)
+        assert got["result"] == "failed" and "받기 결함" in got["detail"], got
+        assert await free(), "깨진 받기가 잠금을 남겼다"
+        monkeypatch.setattr(plm_sync, "sync_all", hang)
+        task = asyncio.create_task(plm_sync.sync_once(client=_one_task_hub("t_unused"), requested_by=tag))
+        await asyncio.wait_for(started.wait(), 10)
+        assert not await free(), "받는 중인데 잠금이 없다"
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        assert await free(), "취소된 받기가 잠금을 남겼다"
+    finally:
+        await db.execute(delete(OntoSyncRun).where(OntoSyncRun.requested_by == tag))
+        await db.commit()
+
+
+async def test_the_admin_button_ends_its_request_transaction_before_the_sync(db, monkeypatch):
+    """관리자 「지금 받기」 — 인증이 연 요청 트랜잭션을 받기 전에 끝낸다. 열어 두면 받기(허브를 여러 번 부른다) 내내 그 요청이 바뀐 것
+    목록의 울타리를 묶는다(검토 2차). 진짜 인증(토큰 → 사용자 읽기)으로 부르고, 받기가 시작할 때 그 요청의 백엔드 상태를 다른 접속에서 본다."""
+    import httpx
+    from sqlalchemy import text as sql
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.config import settings
+    from app.database import SessionLocal, get_db
+    from app.main import create_app
+    from app.models import User
+    from app.modules.ontology.routes import require_ontology
+    from app.shared import security
+    u = User(email=f"plm_{ulid.new().str}@kooremapper.test", password_hash=security.hash_password("x"), is_active=True,
+             is_system_admin=True)
+    db.add(u)
+    await db.commit()
+    await db.refresh(u)
+    pids: list[int] = []
+    states: list = []
+
+    async def tracked():
+        async with SessionLocal() as s:
+            pids.append((await s.execute(sql("SELECT pg_backend_pid()"))).scalar_one())
+            try:
+                yield s
+            except Exception:
+                await s.rollback()
+                raise
+
+    async def fake_sync_once(**kw):
+        eng = create_async_engine(settings.database_url, poolclass=NullPool)
+        try:
+            async with eng.connect() as c:
+                states.append((await c.execute(sql("SELECT state FROM pg_stat_activity WHERE pid = :p"), {"p": pids[-1]})).scalar())
+        finally:
+            await eng.dispose()
+        return {"ok": True, "result": "ok", "types": {}}
+
+    app = create_app()
+    app.dependency_overrides[get_db] = tracked
+    app.dependency_overrides[require_ontology] = lambda: {"enabled": True, "reason": None}
+    monkeypatch.setattr(plm_sync, "sync_once", fake_sync_once)
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post("/api/v1/ontology/sync", headers={"authorization": f"Bearer {security.create_access_token(u.id)}"})
+        assert r.status_code == 200, r.text[:300]
+        assert states and states[0] is not None and states[0] != "idle in transaction", (
+            "요청 트랜잭션을 연 채 받기를 시작했다", states)
+    finally:
+        await db.execute(delete(User).where(User.id == u.id))
+        await db.commit()
 
 
 async def test_a_broken_reflect_keeps_what_was_received_and_says_so(db, on, monkeypatch):
