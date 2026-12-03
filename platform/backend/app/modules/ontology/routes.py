@@ -27,7 +27,7 @@ from app.modules.reports import services as rsvc
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user, require_system_admin
 from app.shared.features import ontology_state
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 logger = logging.getLogger("koorm.ontology")
 
@@ -601,7 +601,7 @@ async def ontology_objects(
     q: str | None = Query(default=None, max_length=200, description="key · 이름 일부"),
     state: str = Query(default="all", description="all · active · deprecated(그만 씀) · inactive(사용 안 함)"),
     limit: int = Query(default=100, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     _user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

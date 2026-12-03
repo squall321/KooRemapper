@@ -20,7 +20,7 @@ from app.modules.campaigns import services as svc
 from app.modules.campaigns import sphere as SP
 from app.modules.campaigns.routes import _REQUIRED_MAX, RequiredItem, ThresholdsBody, _alive, _required_items
 from app.shared.auth import get_current_user
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 
 router = APIRouter(tags=["campaigns"], prefix="/campaigns")
 part_maps_router = APIRouter(tags=["campaigns"], prefix="/part-maps")
@@ -130,7 +130,7 @@ async def campaign_angle_table(
     thickness_axis: Literal["X", "Y", "Z"] | None = Query(default=None, description="두께축 — 비우면 캠페인의 것, 그것도 없으면 Z"),
     include_invalid: bool = _Filters["include_invalid"], include_ke_jump: bool = _Filters["include_ke_jump"],
     config_generation: str | None = _Filters["config_generation"],
-    limit: int = Query(default=1000, ge=1, le=_ROWS_MAX), offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=1000, ge=1, le=_ROWS_MAX), offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """캠페인 각도 표(DF-05) — 각도마다 방향 벡터(덱 틀) · 범주(face · edge · vertex) · 라벨(가장 가까운 26 방향) · 충격 수 · 두 번째 충격
@@ -179,7 +179,7 @@ async def campaign_peak_table(
     groups: str | None = Query(default=None, description="무리 키(쉼표로 여럿) — 비우면 정한 무리 전부"),
     include_invalid: bool = _Filters["include_invalid"], include_ke_jump: bool = _Filters["include_ke_jump"],
     config_generation: str | None = _Filters["config_generation"],
-    limit: int = Query(default=1000, ge=1, le=_ROWS_MAX), offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=1000, ge=1, le=_ROWS_MAX), offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """각도별 피크 표(DF-06) — 각도 × 무리마다 값 · 파트 · 피크 시각(ms) · 피크가 난 충격 차수 · 그 충격의 KE 비 · 충격 수 · 피크 출처

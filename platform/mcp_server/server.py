@@ -191,7 +191,7 @@ HEIGHT_TOL_MM = 1.0
 SESSION_NAME_MAX = 255
 SESSIONS_LIST_MAX = 1000                                # GET /sessions 의 limit 상한
 SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
-LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한(백엔드는 0 이상만 본다)
+LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한 — 백엔드 OFFSET_MAX(app/shared/responses.py)와 같다
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
 
 
@@ -2065,7 +2065,7 @@ async def list_campaigns(
         "이름에 이 글이 든 캠페인만(선택 · 255자까지 · 대소문자 무시 · % 와 _ 도 글자 그대로). 비우면 모두."))] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGNS_LIST_MAX, description=(
         f"한 번에 받을 캠페인 수(1~{CAMPAIGNS_LIST_MAX} · 기본 50). total 은 이 값과 무관한 전체 수다."))] = 50,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 캠페인 수(0 이상) — offset + limit 이 total 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> ListCampaignsOut:
     """내 캠페인 목록을 최근에 만든 것부터 돌려준다 — campaign_id 를 잊었거나 어떤 캠페인이 있는지 볼 때 쓴다.
@@ -2197,7 +2197,7 @@ async def campaign_ingest_status(
         description=f"이 상태의 런만(선택) — {_one_of(CAMPAIGN_STATES)}. 비우면 모두.")] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 수(`counts`)는 이 값과 무관하게 캠페인 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상 · 목록 순서) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignIngestStatusOut:
     """캠페인의 적재 상태 — 목록 수 · 상태별 수 · 런마다 상태 · report_id · 지문(sha256) · 거절 까닭을 본다.
@@ -2261,7 +2261,7 @@ async def campaign_provenance(
         "이 설정 세대의 런만(선택 · 64자까지 · 같은 글만) — 세대 이름은 이 도구의 generations 에 있다. 비우면 모두."))] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 분포 · 수는 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상 · 목록 순서) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignProvenanceOut:
     """캠페인의 런 출처 — 설정 세대별 런 수 · 세대가 섞였는지 · 출처가 빈 런 · 대체된 런과 런마다 출처를 본다.
@@ -2288,7 +2288,7 @@ async def campaign_health_table(
                                                        "통계에 넣는 런만).")] = False,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 머리 줄은 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignHealthTableOut:
     """캠페인의 런 건강 표 — 머리 줄 · 판정에 쓴 문턱 묶음 · 런마다 건강 수치 · 판정 · 제외 까닭을 본다.
@@ -2355,7 +2355,7 @@ async def campaign_deletion_clearance(
         description=f"이 허가 상태의 런만(선택) — {_one_of(CLEARANCE_STATUSES)}. 비우면 모두.")] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 머리 줄은 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignDeletionClearanceOut:
     """캠페인 런마다 d3plot 을 지워도 되는지(삭제 허가)를 본다 — 조회만 한다(지우기는 KooChainRun 이 한다).
@@ -2457,7 +2457,7 @@ async def report_bundle(
         "참이면 숫자 항목(item_key · value · unit · source_path · source)을 쪽으로 싣는다. 기본 거짓 — 항목 없이 머리 · 표 · 그림만."))] = False,
     limit: Annotated[int, Field(ge=1, le=BUNDLE_ITEMS_PAGE_MAX, description=(
         f"한 쪽의 항목 수(1~{BUNDLE_ITEMS_PAGE_MAX} · 기본 1000) — items 가 참일 때만 쓴다."))] = 1000,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 항목 수(0 이상) — offset + limit 이 items.total 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> ReportBundleOut:
     """묶음의 판 하나를 읽는다 — bundle_id 의 판(기본 마지막 판) 또는 campaign_id 를 담은 묶음 가운데 가장 늦게 지은 판.
@@ -2695,7 +2695,7 @@ async def campaign_angle_table(
     config_generation: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=_A_ANALYSIS_GEN)] = None,
     limit: Annotated[int, Field(ge=1, le=ANALYSIS_ROWS_MAX,
                                 description=f"한 번에 받을 행 수(1~{ANALYSIS_ROWS_MAX} · 기본 1000).")] = 1000,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 행 수(0 이상 · 기본 0) — matched 가 offset + limit 보다 크면 offset 을 "
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 행 수(0 이상 · 기본 0) — matched 가 offset + limit 보다 크면 offset 을 "
                                                    "늘려 이어 받는다.")] = 0,
 ) -> _CampaignAngleTableOut:
     """캠페인의 각도 표 — 넣은 런(전각도 리포트면 케이스)마다 한 행으로 방향 · 범주 · 라벨 · 충격 · 무리별 피크를 준다.
@@ -2763,7 +2763,7 @@ async def campaign_peak_table(
     config_generation: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=_A_ANALYSIS_GEN)] = None,
     limit: Annotated[int, Field(ge=1, le=ANALYSIS_ROWS_MAX,
                                 description=f"한 번에 받을 피크 행 수(1~{ANALYSIS_ROWS_MAX} · 기본 1000).")] = 1000,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 피크 행 수(0 이상 · 기본 0).")] = 0,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 피크 행 수(0 이상 · 기본 0).")] = 0,
 ) -> _CampaignPeakTableOut:
     """캠페인 각도 × 무리마다 지표 하나의 피크 행과, 런의 충격 구간마다의 충격별 행을 한 번에 준다.
 
@@ -5025,7 +5025,7 @@ async def ontology_find(
                                                              "inactive(사용 안 함 — 사라짐 · 합쳐짐).")] = "all",
     limit: Annotated[int, Field(ge=1, le=ONTO_FIND_LIMIT_MAX,
                                 description=f"한 페이지의 최대 객체 수(1~{ONTO_FIND_LIMIT_MAX}). 기본 100.")] = 100,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 객체 수(0 이상) — 다음 페이지는 앞 offset + 받은 수. 기본 0(처음부터).")] = 0,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 객체 수(0 이상) — 다음 페이지는 앞 offset + 받은 수. 기본 0(처음부터).")] = 0,
 ) -> OntologyFindOut:
     """받은 한 타입의 객체를 key · 이름 일부로 찾는다 — 페이지(limit · offset)로 넘긴다.
 

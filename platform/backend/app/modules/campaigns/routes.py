@@ -16,7 +16,7 @@ from app.modules.campaigns import health as H
 from app.modules.campaigns import services as svc
 from app.reports.datahub import DataHubError, parse_stage
 from app.shared.auth import get_current_user
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 router = APIRouter(tags=["campaigns"], prefix="/campaigns")
 
@@ -272,7 +272,7 @@ async def list_campaigns(
     project: str | None = Query(default=None, max_length=64, description="이 과제명의 캠페인만(같은 글)"),
     q: str | None = Query(default=None, max_length=255, description="이름에 이 글이 든 캠페인만(대소문자 무시)"),
     limit: int = Query(default=50, ge=1, le=_LIST_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -397,7 +397,7 @@ async def campaign_ingest_status(
     campaign_id: str,
     state: str | None = Query(default=None, description="이 상태의 런만 — pending · received · skipped · rejected"),
     limit: int = Query(default=200, ge=1, le=_RUNS_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -439,7 +439,7 @@ async def campaign_provenance(
     campaign_id: str,
     config_generation: str | None = Query(default=None, max_length=64, description="이 설정 세대의 런만"),
     limit: int = Query(default=200, ge=1, le=_RUNS_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -456,7 +456,7 @@ async def campaign_health_table(
     campaign_id: str,
     include_invalid: bool = Query(default=False, description="true 면 invalid · 대체 · 출처 빈 런도 싣는다"),
     limit: int = Query(default=200, ge=1, le=_RUNS_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -502,7 +502,7 @@ async def campaign_deletion_clearance(
     status_: Literal["allow", "hold", "deleted"] | None = Query(default=None, alias="status",
                                                                  description="이 허가 상태의 런만 — allow · hold · deleted"),
     limit: int = Query(default=200, ge=1, le=_RUNS_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -638,7 +638,7 @@ async def report_bundle(
     version: int | None = Query(default=None, ge=1, description="판 — 없으면 마지막 판"),
     items: bool = Query(default=False, description="참이면 숫자 항목 쪽을 싣는다(출처 경로를 푼 `source` 칸과 함께)"),
     limit: int = Query(default=1000, ge=1, le=_ITEMS_PAGE_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -681,7 +681,7 @@ async def campaign_latest_bundle(
     campaign_id: str,
     items: bool = Query(default=False, description="참이면 숫자 항목 쪽을 싣는다"),
     limit: int = Query(default=1000, ge=1, le=_ITEMS_PAGE_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

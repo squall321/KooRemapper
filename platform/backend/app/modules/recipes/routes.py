@@ -10,7 +10,7 @@ from app.models import RecipeRun, User
 from app.modules.recipes import services as svc
 from app.modules.sessions import services as sess_svc
 from app.shared.auth import get_current_user
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 
 router = APIRouter(tags=["recipes"], prefix="/recipes")
 
@@ -68,7 +68,7 @@ async def list_recipes(
     kind: str = Query(default=""),
     tag: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

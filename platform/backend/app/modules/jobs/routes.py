@@ -17,7 +17,7 @@ from app.config import settings
 from app.shared import diagnostics, storage
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 from app.worker import postprocess_return
 from app.worker.runner_loop import request_cancel
 
@@ -201,7 +201,7 @@ async def create_job(
 async def list_session_jobs(
     session_id: str,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

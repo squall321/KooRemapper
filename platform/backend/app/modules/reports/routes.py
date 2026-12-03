@@ -27,7 +27,7 @@ from app.reports import bundle as bundle_mod
 from app.reports.cad_bundle import CadBundleError
 from app.reports.onto_package import OntoPackageError
 from app.reports.render_result import RenderResultError
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 logger = logging.getLogger("koorm.reports")
 
@@ -524,7 +524,7 @@ async def find_reports(
     sort: str = Query("created_at", pattern="^(created_at|worst_stress|worst_g|drop_height)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -673,7 +673,7 @@ async def list_report_cases(
     sort: str = Query("max_stress"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(50, ge=1, le=2000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -946,7 +946,7 @@ async def report_energy(
     request: Request,
     report_id: str,
     case_key: str | None = Query(default=None),
-    offset: int = Query(default=0, ge=0, description="상세가 없는 케이스를 물었을 때 싣는 available_case_keys 의 쪽 시작"),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX, description="상세가 없는 케이스를 물었을 때 싣는 available_case_keys 의 쪽 시작"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1216,7 +1216,7 @@ async def find_cae_parts(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1239,7 +1239,7 @@ async def find_cae_load_paths(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

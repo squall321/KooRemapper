@@ -221,3 +221,48 @@ async def test_system_status_says_how_many_versions_and_images_it_cut():
         assert set(d["observed_images_total"]) == set(d["observed_images"]) == {"post", "manifest_node_pre"}
     finally:
         await drop(u)
+
+
+# ── offset 상한(검토 2차) — bigint 를 넘는 offset 이 SQL OFFSET 에 닿아 500 이던 것 ─────────────────────────────────
+def test_every_paging_offset_has_the_same_upper_bound_on_both_surfaces():
+    """REST 의 offset 질의 칸은 모두 0 ~ OFFSET_MAX 이고 MCP 의 offset 인자도 모두 같은 상한(LIST_OFFSET_MAX)이다 — 새 쪽 넘김 라우트 · 도구가
+    상한 없이 생기면 여기서 걸린다."""
+    import re
+
+    from app.main import create_app
+    from app.shared.responses import OFFSET_MAX
+    spec = create_app().openapi()
+    seen, loose = [], []
+    for path, ops in spec["paths"].items():
+        for method, op in ops.items():
+            for prm in op.get("parameters") or []:
+                if prm.get("name") == "offset" and prm.get("in") == "query":
+                    seen.append(f"{method.upper()} {path}")
+                    sch = prm.get("schema") or {}
+                    if (sch.get("minimum"), sch.get("maximum")) != (0, OFFSET_MAX):
+                        loose.append((f"{method.upper()} {path}", sch))
+    assert len(seen) >= 19, seen
+    assert not loose, f"offset 상한이 없거나 다르다: {loose}"
+    src = (Path(__file__).resolve().parents[2] / "mcp_server" / "server.py").read_text(encoding="utf-8")
+    assert re.search(r"^LIST_OFFSET_MAX = 1_000_000\b", src, re.M) and OFFSET_MAX == 1_000_000
+    tools = re.findall(r"^    offset: Annotated\[int, Field\(([^)]*?)(?:, description|\))", src, re.M)
+    assert len(tools) >= 15 and all("le=LIST_OFFSET_MAX" in t for t in tools), tools
+
+
+async def test_an_offset_past_the_bound_is_refused_not_a_500(monkeypatch):
+    """10^20 · 상한 + 1 은 422 로 거절하고, 상한 그대로는 빈 쪽이다(검토 2차 — 세션 잡 이력 · /cae/parts · /cae/load-paths 가 500)."""
+    from app.config import settings
+    from app.shared.responses import OFFSET_MAX
+    monkeypatch.setattr(settings, "ratelimit_enabled", False)
+    u = await _user()
+    try:
+        async with client() as c:
+            sid = (await c.post(f"{API}/sessions", json={"name": "off"}, headers=auth(u))).json()["data"]["id"]
+            for path in (f"/sessions/{sid}/jobs", "/cae/parts", "/cae/load-paths", "/sessions", "/recipes", "/campaigns"):
+                for bad in (10 ** 20, OFFSET_MAX + 1):
+                    r = await c.get(f"{API}{path}", params={"offset": bad}, headers=auth(u))
+                    assert r.status_code == 422, (path, bad, r.status_code, r.text[:200])
+                r = await c.get(f"{API}{path}", params={"offset": OFFSET_MAX}, headers=auth(u))
+                assert r.status_code == 200, (path, r.status_code, r.text[:200])
+    finally:
+        await drop(u)

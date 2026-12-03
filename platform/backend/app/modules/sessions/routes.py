@@ -28,7 +28,7 @@ from app.shared import visibility as vis
 from app.shared.auth import get_current_user
 from app.shared.ratelimit import rate_limit
 from app.reports.datahub import DataHubError, parse_stage
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 router = APIRouter(tags=["sessions"])
 
@@ -66,7 +66,7 @@ async def _owners(db: AsyncSession, user_ids: set[int]) -> dict[int, User]:
 @router.get("/sessions")
 async def list_sessions(
     limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

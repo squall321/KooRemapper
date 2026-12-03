@@ -11,7 +11,7 @@ from app.models import Session as SessionModel
 from app.models import User
 from app.modules.auth.schemas import UserRead, normalize_email, reject_blank_password
 from app.shared.auth import require_system_admin
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 from app.shared.security import hash_password
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_system_admin)])
@@ -66,7 +66,7 @@ async def _remaining_active_admins(db: AsyncSession, exclude_id: int) -> int:
 @router.get("/admin/users")
 async def list_users(
     limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (
