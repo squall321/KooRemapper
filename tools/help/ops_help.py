@@ -1262,6 +1262,8 @@ output: deck_applied.k
           "  format · version(1 · 2) · unit(mm-t-s) · frame(world)이 다르면 거절. 판 2 의 summary 는 actions · sections · failed 를 줄과 대조한다",
           "  동반 파일(field_<PID>.bin · fragment_<PID>.k · 판 2 의 section_<PID>.k)은 **plan.json 폴더**에서 이름으로 찾고 sha256 · 바이트로",
           "  대조한다. 조각만은 바이트가 달라도(개행 · 공백) **값 대조**(번호 구간 · 수 · PID · SECID · MID · 요소 꼴 · 섹션 카드)가 지나면 받고 경고",
+          "  조각 맨 앞의 UTF-8 BOM 은 떼고 받는다 — 조각 이름을 대는 경고 fragment_bom 한 줄 · 지문은 뗀 바이트로도 견준다(2026-12-03 —",
+          "  예전엔 거절 rc 1) · 계획(plan.json)의 BOM 은 거절 그대로(plan_json)",
           "★계획은 **그 덱의 것**이어야 한다(deck.sha256 = 덱 파일 바이트). long 폭 덱은 받지 않는다. 지문은 담은 줄을 낸 바이트의",
           "  것이어야 한다 — 담은 뒤 주 덱 · 인클루드 파일이 바뀌면(잰 바이트가 담은 줄을 내지 않으면) deck_changed 로 거절",
           "★`*INCLUDE` 가 있는 덱은 판 2 만 받는다 — deck.includes(주 덱 폴더 기준 상대 경로 · 바이트 sha256 · LS-DYNA 가 읽는 차례 · 파일마다",

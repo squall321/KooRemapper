@@ -33,7 +33,8 @@ bool parse(const std::string& text, Value& out, std::string& err);
 // 맨 앞 UTF-8 BOM(EF BB BF — 윈도우 메모장이 붙인다)을 뗀다. 뗐으면 true — 부르는 쪽이 `bomWarning` 한 줄을 낸다(2026-12-03 · B12).
 // 대응표(id_floor · cad_solid_merge_to_deck) · range_diff · 재질 DB 가 읽기 전에 부른다 — 예전엔 0째 바이트에서 「값이 아니다」 로
 // 거절했고(재질 DB 는 「Cannot load database」) 까닭 글이 BOM 을 말하지 않았다.
-// ⚠ `parse` 는 BOM 을 떼지 않는다 — apply_carryover_plan 의 계획은 거절 그대로다(사용자 결정 대기)
+// apply_carryover_plan 의 조각(.k)도 이것으로 뗀다(2026-12-03 D15 사용자 결정 「떼고 경고로 받는다」).
+// ⚠ `parse` 는 BOM 을 떼지 않는다 — apply_carryover_plan 의 계획(plan.json)은 거절 그대로다(정하지 않았다)
 bool stripBom(std::string& text);
 
 // `stripBom` 이 뗀 뒤 내는 경고 글 — 파일 이름을 댄다

@@ -16,6 +16,7 @@
   · 거절 — rc 1 · 보고 ok false · output_written false · 그 갈래(kind)가 있다 · 산출 덱이 없다 · 임시 파일이 남지 않는다 ·
     다른 줄도 적용하지 않았다
   · 개행 — CRLF 덱은 CRLF 로 나간다 · CRLF 로 바뀐 조각은 값 대조로 받고 경고한다
+  · 조각 맨 앞의 UTF-8 BOM — 떼고 받고 경고한다(fragment_bom · 2026-12-03 D15 — 예전엔 거절 rc 1)
 
 무엇을 보나.
   A 진리값 판(examples/apply_carryover_plan) · B 12 파트 덱(mesh12) · C 거절 · D 개행 · E YAML · F 바닥(보 요소) · G 품질 관문
@@ -470,7 +471,7 @@ def part_c(binary):
 
 
 def part_d(binary):
-    print("[D 개행 — CRLF 덱은 CRLF 로 · CRLF 로 바뀐 조각은 값 대조로 받고 경고]")
+    print("[D 개행 — CRLF 덱은 CRLF 로 · CRLF 로 바뀐 조각은 값 대조로 받고 경고 · 조각 BOM 은 떼고 경고]")
     d = stage(EX, "d1")
     txt = open(os.path.join(d, "deck.k"), encoding="utf-8").read()
     write(os.path.join(d, "deck.k"), txt, newline="\r\n")
@@ -501,6 +502,43 @@ def part_d(binary):
     rc, out, rep = apply_case(binary, d)
     check("D-3 어느 줄도 안 쓰는 조각 파일의 바이트가 다르다 → 적용하되 file_mismatch_unused 경고",
           rc == 0 and "file_mismatch_unused" in {x["kind"] for x in rep.get("warnings", [])}, (rc, out[-300:]))
+
+    # D-4 ~ D-5 조각 맨 앞의 UTF-8 BOM — 떼고 경고로 받는다(2026-12-03 D15 사용자 결정 · 다른 JSON 입력과 같은 꼴).
+    #   예전엔 조각 검사가 「UTF-8 BOM 으로 시작한다 — 조각은 BOM 없이 싣는다」 로 거절했다(rc 1)
+    def body_wo_comments(path):
+        return [l for l in open(path, "rb").read().split(b"\n") if not l.startswith(b"$")]
+
+    dp = stage(EX, "d4p")
+    rc0, _out0, _rep0 = apply_case(binary, dp)
+    d = stage(EX, "d4")
+    fp = os.path.join(d, "fragment_4.k")
+    raw = open(fp, "rb").read()
+    open(fp, "wb").write(b"\xef\xbb\xbf" + raw)
+    rc, out, rep = apply_case(binary, d)
+    warn = {(x.get("pid"), x["kind"]) for x in rep.get("warnings", [])}
+    pr = {r["pid"]: r for r in rep.get("parts", [])}
+    bom_lines = [l for l in out.splitlines() if "UTF-8 BOM" in l]
+    applied = os.path.join(d, "deck_applied.k")
+    check("★D-4 BOM 으로 시작하는 조각 → rc 0 · fragment_bom 경고(PID 4) · fragment_bytes 없음(뗀 바이트가 계획 지문과 같다)",
+          rc0 == 0 and rc == 0 and (4, "fragment_bom") in warn and (4, "fragment_bytes") not in warn and
+          pr.get(4, {}).get("result") == "applied" and not kinds(rep), (rc0, rc, sorted(warn), sorted(kinds(rep)), out[-300:]))
+    check("D-4 화면에 「UTF-8 BOM」 줄이 딱 하나 · 조각 이름을 댄다",
+          len(bom_lines) == 1 and bom_lines[0].startswith("[WARN]") and "fragment_4.k" in bom_lines[0], bom_lines)
+    check("D-4 산출 덱이 BOM 없는 조각의 산출과 같다($ 줄 빼고) · 산출에 BOM 없음",
+          rc == 0 and body_wo_comments(applied) == body_wo_comments(os.path.join(dp, "deck_applied.k")) and
+          b"\xef\xbb\xbf" not in open(applied, "rb").read(), rc)
+
+    d = stage(EX, "d5")
+    fp = os.path.join(d, "fragment_4.k")
+    txt = open(fp, encoding="utf-8").read()
+    open(fp, "wb").write(b"\xef\xbb\xbf" + txt.replace("\n", "\r\n").encode("utf-8"))
+    rc, out, rep = apply_case(binary, d)
+    warn = {(x.get("pid"), x["kind"]) for x in rep.get("warnings", [])}
+    fn, _fe = frag_lines(fp)
+    n1 = read_deck(os.path.join(d, "deck_applied.k"))[0] if rc == 0 else {}
+    check("D-5 BOM + CRLF 조각 → 값 대조로 받는다 · fragment_bom · fragment_bytes 경고 · 좌표 글자 그대로",
+          rc == 0 and {(4, "fragment_bom"), (4, "fragment_bytes")} <= warn and
+          bool(fn) and all(n1.get(n, ("",))[0] == t for n, t in fn.items()), (rc, sorted(warn), out[-300:]))
 
 
 def part_e(binary):

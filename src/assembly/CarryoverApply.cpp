@@ -14,6 +14,7 @@
 #include "parser/NodeRefs.h"
 #include "util/RelPath.h"   // relpathOf — 주 덱 폴더 기준 상대 경로(assemble battery 의 *INCLUDE 이름과 같은 셈)
 #include "util/Sha256.h"
+#include "util/StrictJson.h"   // stripBom · bomWarning — 조각 맨 앞의 BOM(D15)
 #include "util/Validator.h"
 #include "validation/ElementQualityChecker.h"
 
@@ -682,7 +683,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         if (fieldFiles.count(n) || fragmentFiles.count(n))
             problem(0, "plan_inconsistent", n + " 을 새 셸 섹션과 " + (fieldFiles.count(n) ? "변위장" : "조각") + "이 함께 가리킨다 — 한 파일의 몫은 하나다");
     const fs::path planDir = fs::path(planPath).parent_path();
-    struct Companion { bool exists = false, exact = false; std::string text, mismatch; long long claimBytes = 0; };
+    struct Companion { bool exists = false, exact = false, bom = false; std::string text, mismatch; long long claimBytes = 0; };
     std::map<std::string, Companion> comp;
     for (const auto& fe : plan.files) {
         Companion& c = comp[fe.name];
@@ -694,8 +695,18 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             continue;
         }
         c.exists = true;
-        const std::string sha = util::sha256Hex(c.text);
+        std::string sha = util::sha256Hex(c.text);
         c.exact = (sha == fe.sha256 && static_cast<long long>(c.text.size()) == fe.bytes);
+        // 조각 맨 앞의 UTF-8 BOM(윈도우 편집기가 붙인다)은 떼고 읽는다 — 다른 JSON 입력과 같은 꼴(⑧ 이 경고 한 줄 · 2026-12-03 D15 사용자
+        //   결정 「떼고 경고로 받는다」). 예전엔 조각 검사가 「BOM 으로 시작한다」 로 거절했다(rc 1). 지문은 뗀 바이트로도 견준다 — 계획을 낸
+        //   쪽(StepForge)은 BOM 없이 쓴다. 변위장 · 새 섹션은 바이트가 곧 값이라 떼지 않는다 · 계획(plan.json)의 BOM 은 거절 그대로
+        if (fragmentFiles.count(fe.name) && json::stripBom(c.text)) {
+            c.bom = true;
+            if (!c.exact) {
+                sha = util::sha256Hex(c.text);
+                c.exact = (sha == fe.sha256 && static_cast<long long>(c.text.size()) == fe.bytes);
+            }
+        }
         if (c.exact) continue;
         const std::string detail = fe.name + " — 실물 sha256 " + sha.substr(0, 16) + "… · " + std::to_string(c.text.size()) +
                                    " 바이트가 계획의 " + fe.sha256.substr(0, 16) + "… · " + std::to_string(fe.bytes) + " 바이트와 다르다";
@@ -1428,6 +1439,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         const Companion* c = companion(j.pid, h.file, h.bytes, "조각");
         if (!c) continue;
         j.lines = splitLines(c->text);
+        if (c->bom) warn(j.pid, "fragment_bom", "조각 " + json::bomWarning(h.file));   // ③ 이 뗐다 — 값 대조 · 덱에는 BOM 이 없다
         std::vector<std::string> fp;
         if (carryover::scanFragment(j.lines, j.scan, fp)) carryover::checkFragment(j.scan, h, j.pid, fp);
         size_t shells = 0;

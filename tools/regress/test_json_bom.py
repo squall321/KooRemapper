@@ -10,12 +10,14 @@
     · rebind_entities_after_remesh 의 range_diff — 「range_diff JSON — 0째 바이트: 값이 아니다」
     · matdb 의 재질 DB — 「Cannot load database from: …」
   이제 이 넷은 BOM 을 떼고 읽고 파일 이름을 대는 경고 한 줄을 낸다(공용 `json::stripBom` · `json::bomWarning`).
-  ⚠ apply_carryover_plan 의 계획(plan.json)은 바꾸지 않았다 — BOM 이면 거절 그대로다(사용자 결정 대기). 그것도 여기서 못 박는다.
+  ⚠ apply_carryover_plan 의 계획(plan.json)은 바꾸지 않았다 — BOM 이면 거절 그대로다(정하지 않았다). 그것도 여기서 못 박는다.
+  apply_carryover_plan 의 **조각**(.k)은 2026-12-03(D15 사용자 결정 「떼고 경고로 받는다」)부터 같은 꼴이다 — 예전엔 rc 1.
 
 무엇을 보나(도움말 사례를 판으로 쓴다).
   op 마다 JSON 입력에 BOM 을 붙여 돌린다 → rc 0 · rc 가 쌍둥이와 같다 · 산출 파일이 쌍둥이와 바이트로 같다(날짜 · 시각 줄은 가린다) ·
   화면에 그 파일 이름을 대는 「UTF-8 BOM」 경고가 딱 한 줄 · 그 줄을 빼면 화면도 같다(시각 · 걸린 시간은 가린다).
-  apply_carryover_plan — 계획에 BOM → rc 1 · 덱을 쓰지 않는다 · 「BOM 을 떼고 읽었다」 경고가 없다.
+  apply_carryover_plan — 계획에 BOM → rc 1 · 덱을 쓰지 않는다 · 「BOM 을 떼고 읽었다」 경고가 없다. 조각에 BOM → rc 0 · 산출 덱이
+  쌍둥이와 같다 · 조각 이름을 대는 경고 한 줄 · 그 줄을 빼면 화면이 같다.
 
 usage: test_json_bom.py <KooRemapper 바이너리>
 """
@@ -142,6 +144,24 @@ def main():
         check("★apply_carryover_plan · plan.json 에 BOM → rc 1 · 덱을 쓰지 않는다 · 「BOM 을 떼고 읽었다」 경고 없음(거절 그대로)",
               rc == 1 and not any(r.endswith(".k") for r in outs) and "UTF-8 BOM(" not in text,
               (rc, sorted(outs), [l for l in text.splitlines() if "ERROR" in l or "BOM" in l][:4]))
+
+        # apply_carryover_plan 의 조각 — 떼고 경고로 받는다(2026-12-03 D15 사용자 결정 「다른 JSON 입력과 같은 꼴」 · 예전엔 rc 1
+        #   「UTF-8 BOM 으로 시작한다 — 조각은 BOM 없이 싣는다」). 보고(JSON)는 경고 칸이 하나 늘므로 덱만 바이트로 견준다
+        frag = "examples/apply_carryover_plan/fragment_4.k"
+        p_rc, p_text, p_outs = go(binary, base, cmd)
+        rc, text, outs = go(binary, base, cmd, frag)
+        same = sorted(r for r in set(p_outs) | set(outs) if r.endswith(".k") and p_outs.get(r) != outs.get(r))
+        check("★apply_carryover_plan · 조각 fragment_4.k 에 BOM → rc 0 · 산출 덱이 쌍둥이와 바이트로 같다 · BOM 없음",
+              p_rc == 0 and rc == 0 and not same and any(r.endswith(".k") for r in outs) and
+              not any(BOM in d for d in outs.values()),
+              (rc, same, [l for l in text.splitlines() if "ERROR" in l][:3] or text[-300:]))
+        warn = [l for l in text.splitlines() if "UTF-8 BOM" in l]
+        check("apply_carryover_plan · 조각 · 「UTF-8 BOM」 경고가 딱 한 줄 · 조각 이름을 댄다",
+              len(warn) == 1 and "fragment_4.k" in warn[0] and "[WARN]" in warn[0], warn or text[-300:])
+        rest = screen("\n".join(l for l in text.splitlines() if "UTF-8 BOM" not in l))
+        diff = [(a, b) for a, b in zip(screen(p_text), rest) if a != b]
+        check("apply_carryover_plan · 조각 · 경고 줄을 빼면 화면이 쌍둥이와 같다",
+              len(screen(p_text)) == len(rest) and not diff, diff[:2] or (len(screen(p_text)), len(rest)))
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

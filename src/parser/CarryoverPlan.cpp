@@ -948,10 +948,10 @@ bool scanFragment(const std::vector<std::string>& in, FragmentScan& s, std::vect
     auto where = [](size_t i) { return "조각 " + std::to_string(i + 1) + "째 줄"; };
     auto bad = [&](size_t i, const std::string& what) { problems.push_back(where(i) + " — " + what); };
     // 맨 앞의 UTF-8 BOM(윈도우 편집기가 붙인다) — 그대로 읽으면 첫 `*KEYWORD` 가 키워드로 안 보여 「키워드 밖의 데이터 줄」 이라는 엉뚱한
-    // 까닭만 남았다(2026-11-21). 고치지 않고 거절하되 까닭은 BOM 을 말하고, 나머지 검사는 BOM 을 뗀 첫 줄로 잇는다
+    // 까닭만 남았다(2026-11-21). 부르는 쪽(apply_carryover_plan ③)이 떼고 경고한다(2026-12-03 D15 — 예전엔 여기서 거절했다).
+    // 여기서도 첫 줄의 BOM 을 떼고 본다(다른 부르는 쪽이 생겨도 엉뚱한 까닭을 내지 않게)
     std::string first = in.empty() ? std::string() : in[0];
     yamlStripBOM(first);
-    if (!in.empty() && first.size() != in[0].size()) bad(0, "UTF-8 BOM 으로 시작한다 — 조각은 BOM 없이 싣는다");
 
     // *PART · *SECTION 블록을 닫는다 — 빈 줄도 카드다(제목이 비었을 수 있다) · 끝의 빈 줄은 여백이다
     auto flush = [&]() {
