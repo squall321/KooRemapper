@@ -68,11 +68,17 @@ async def list_recipes(
     kind: str = Query(default=""),
     tag: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """등록된(그리고 내 초안·후보) 레시피를 검색한다. 새 분석 코드를 쓰기 전에 여기부터 보라."""
-    return ok(await svc.search(db, user.id, q=q, kind=kind, tag=tag, limit=limit))
+    """등록된(그리고 내 초안·후보) 레시피를 검색한다. 새 분석 코드를 쓰기 전에 여기부터 보라.
+
+    {items(이 쪽), total(걸린 전체 수 — 자르기 전), truncated(이 쪽 뒤에 더 있다), limit, offset} — 다음 쪽은 offset 을 offset + limit 로."""
+    every = await svc.search(db, user.id, q=q, kind=kind, tag=tag)
+    page = every[offset:offset + limit]
+    return ok({"items": page, "total": len(every), "truncated": offset + len(page) < len(every), "limit": limit,
+               "offset": offset})
 
 
 @router.get("/runs/{run_id}")

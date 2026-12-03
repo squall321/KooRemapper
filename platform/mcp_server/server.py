@@ -4791,14 +4791,11 @@ RemoveTaskAliasOut = _shape("RemoveTaskAliasOut", {
     "was": "가리키던 과제명",
     "detail": "덧붙임 글",
 })
-RecipeSearchRow = _shape("RecipeSearchRow", {
-    "name": "레시피 이름",
-    "domain": "영역(report)",
-    "registered": "등록 판이 있으면 true",
-    "current_version": "등록 판 번호 — 없으면 null",
-    "meta": "title · question · when_to_use · kinds · needs · inputs · params · tags",
-    "useful_count": "등록 판에 붙은 '쓸모 있었다' 평가 수",
-    "has_draft": "내가 올린 초안 · 후보가 있으면 true",
+RecipeSearchOut = _shape("RecipeSearchOut", {
+    "items": "이 쪽의 레시피(등록 판 먼저 · '쓸모 있었다' 많은 것부터 · 같으면 이름) — 행마다 name · domain(report) · registered(등록 "
+             "판이 있으면 true) · current_version(없으면 null) · meta(title · question · when_to_use · kinds · needs · inputs · params · "
+             "tags) · useful_count · has_draft(내가 올린 초안 · 후보가 있으면 true).",
+    **_PAGE_FIELDS,
 })
 RecipeGetOut = _shape("RecipeGetOut", {
     "name": "레시피 이름",
@@ -5171,18 +5168,20 @@ async def recipe_search(
                                            "모두. 다른 값은 거절되지 않고 빈 목록이 된다.")] = "",
     tag: Annotated[str, Field(description="태그 — meta.tags 에 글자 그대로 든 레시피만. 비우면 모두.")] = "",
     limit: Annotated[int, Field(ge=1, le=RECIPE_SEARCH_LIMIT_MAX,
-                                description=f"돌려줄 최대 레시피 수(1~{RECIPE_SEARCH_LIMIT_MAX}). 기본 50.")] = 50,
-) -> list[RecipeSearchRow]:
+                                description=f"한 쪽의 최대 레시피 수(1~{RECIPE_SEARCH_LIMIT_MAX}). 기본 50. total 은 이 값과 무관한 "
+                                            "전체 수다.")] = 50,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 레시피 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> RecipeSearchOut:
     """쌓인 레시피(빌드 없이 쌓이는 분석 함수)를 검색어 · 종류 · 태그로 찾는다 — 분석 · 비교 코드를 쓰기 전에 먼저 본다.
 
     등록된 레시피와 내가 올린 초안 · 후보가 온다(내려진 것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
     것부터다. 쓸 만한 게 있으면 recipe_get 으로 코드 · 인자를 보고 recipe_run, 없으면 직접 분석하고 효과를 보면 recipe_propose 로
     올린다.
-    돌려주는 것 — 목록(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
-    params) · useful_count · has_draft).
-    ★limit 에서 조용히 잘린다 — 전체 수 · 잘림 표시가 없다. 받은 수가 limit 과 같으면 더 있을 수 있으니 q · kind · tag 로
-    좁히거나 limit 을 올린다."""
-    params = {"q": q, "kind": kind, "tag": tag, "limit": limit}
+    돌려주는 것 — items(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
+    params) · useful_count · has_draft) · total(걸린 전체 수) · truncated(이 쪽 뒤에 더 있으면 true — offset 을 올리거나 q · kind ·
+    tag 로 좁힌다) · limit · offset."""
+    params = {"q": q, "kind": kind, "tag": tag, "limit": limit, "offset": offset}
     return await _get(ctx, "/recipes", params={k: v for k, v in params.items() if v != ""})
 
 

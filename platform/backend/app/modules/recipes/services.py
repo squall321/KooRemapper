@@ -85,10 +85,10 @@ async def _versions(db: AsyncSession, recipe_id: int) -> list[RecipeVersion]:
 
 
 async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
-                 tag: str = "", limit: int = 50) -> list[dict]:
-    """등록된(그리고 자기 소유의 초안·후보) 레시피 — 검색어·종류·태그로 좁힌다.
+                 tag: str = "", limit: int | None = None) -> list[dict]:
+    """등록된(그리고 자기 소유의 초안·후보) 레시피 — 검색어·종류·태그로 좁힌다. limit 이 없으면 걸린 것 모두(라우트가 쪽을 자른다).
 
-    순위: 등록 판 가운데 '쓸모 있었다' 평가가 많은 것부터(경험이 쌓이는 길). 내려진 것은 뺀다.
+    순위: 등록 판 가운데 '쓸모 있었다' 평가가 많은 것부터(경험이 쌓이는 길 · 같으면 이름). 내려진 것은 뺀다.
     """
     rows = list((await db.execute(
         select(Recipe).where(Recipe.deprecated_at.is_(None))
@@ -127,7 +127,7 @@ async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
             "has_draft": bool(mine_vers),
         })
     out.sort(key=lambda d: (not d["registered"], -d["useful_count"], d["name"]))
-    return out[:limit]
+    return out if limit is None else out[:limit]
 
 
 async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:

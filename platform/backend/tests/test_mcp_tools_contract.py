@@ -750,7 +750,8 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
 def test_paged_lists_carry_the_backend_bounds():
     """잘리던 목록(B2) — 쪽 넘김 도구의 limit 상한이 백엔드 Query 와 같고 offset 은 0 부터다(total · truncated 는 백엔드가 센다)."""
     c = _server_constants()
-    for path, const in (("/api/v1/sessions", "SESSIONS_LIST_MAX"), ("/api/v1/sessions/{session_id}/jobs", "SESSION_JOBS_LIST_MAX")):
+    for path, const in (("/api/v1/sessions", "SESSIONS_LIST_MAX"), ("/api/v1/sessions/{session_id}/jobs", "SESSION_JOBS_LIST_MAX"),
+                        ("/api/v1/recipes", "RECIPE_SEARCH_LIMIT_MAX")):
         assert _mx(_gq(path, "limit"), "le") == c[const], path
         assert _mx(_gq(path, "offset"), "ge") == 0, path
 

@@ -17,9 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
 import ulid
+from sqlalchemy import delete
 
 from app.database import SessionLocal
-from app.models import Job, Session
+from app.models import Job, Recipe, RecipeVersion, Session
 from app.shared import storage
 from group_helpers import auth, client, drop, make_user
 
@@ -98,4 +99,34 @@ async def test_session_jobs_say_total_and_truncated_and_offset_pages_cover_each_
             whole = (await c.get(f"{API}/sessions/{sid}/jobs", params={"limit": 5}, headers=auth(u))).json()["data"]
             assert whole["truncated"] is False and [r["id"] for r in whole["items"]] == ids, "쪽으로 넘긴 차례가 한 번에 받은 것과 다르다"
     finally:
+        await drop(u)
+
+
+async def test_recipe_search_says_total_and_truncated_and_offset_pages_cover_each_once():
+    """내 초안 다섯(이 시험만의 태그)을 둘씩 — 걸린 전체 수 · 이 쪽 뒤에 더 있음 · 쪽마다 한 번씩(이름 차례)."""
+    u = await _user()
+    tag = f"b2{uuid.uuid4().hex[:10]}"
+    ids: list[int] = []
+    try:
+        async with SessionLocal() as s:
+            for i in range(5):
+                rc = Recipe(name=f"b2_{tag}_{i}", created_by=u.id)
+                s.add(rc)
+                await s.flush()
+                s.add(RecipeVersion(recipe_id=rc.id, version=1, code="def run(r, p):\n    return {}\n", code_sha256="0" * 64,
+                                    meta={"title": tag, "tags": [tag]}, status="draft", created_by=u.id))
+                ids.append(rc.id)
+            await s.commit()
+        async with client() as c:
+            first = (await c.get(f"{API}/recipes", params={"q": tag, "limit": 2}, headers=auth(u))).json()["data"]
+            assert (first["total"], first["truncated"], len(first["items"])) == (5, True, 2), first
+            rows, heads = await _pages(c, u, "/recipes", 2, q=tag)
+            assert [r["name"] for r in rows] == [f"b2_{tag}_{i}" for i in range(5)], rows
+            assert [h["truncated"] for h in heads] == [True, True, False] and {h["total"] for h in heads} == {5}, heads
+            whole = (await c.get(f"{API}/recipes", params={"q": tag, "limit": 5}, headers=auth(u))).json()["data"]
+            assert whole["truncated"] is False and whole["total"] == 5
+    finally:
+        async with SessionLocal() as s:
+            await s.execute(delete(Recipe).where(Recipe.id.in_(ids)))
+            await s.commit()
         await drop(u)

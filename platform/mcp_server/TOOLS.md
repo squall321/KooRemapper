@@ -204,7 +204,7 @@ C++·백엔드에 박아 **빌드·배포**하는 대신, 분석 함수 하나�
 
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
-| `recipe_search` | q?·kind?·tag?·limit? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 |
+| `recipe_search` | q?·kind?·tag?·limit?·offset? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 — 한 쪽 `{items, total, truncated, limit, offset}` |
 | `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 · 내린 레시피면 `deprecated` · `replaced_by` · `warning` |
 | `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 · 내린 레시피도 재현용으로 돌고 `deprecated` · `replaced_by` · `warning` 을 싣는다 |
 | `recipe_propose` | name, code, meta? | POST /recipes/propose | `run(reports,params)`+`test_*`. 정적 검사→자기 시험→후보. 허용 import 는 stdlib 일부·numpy·scipy·recipe_kit 뿐 |
