@@ -165,6 +165,10 @@ async def add_uploaded_file(
     await asyncio.to_thread(dest.write_bytes, raw)
 
     rel = f"{session.storage_path}/{safe}"
+    # 덱 검사(info · modelmeta — 덱 하나에 최대 240초)가 도는 동안 트랜잭션을 열어 두지 않는다 — 세션을 읽은(부르는 쪽) 트랜잭션을 여기서
+    # 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한 트랜잭션에서
+    # 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
+    await db.commit()
     meta = await asyncio.to_thread(inspect_kfile, dest)
     sha = await asyncio.to_thread(storage.sha256_of, dest)
     row = SessionFile(
@@ -197,21 +201,28 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
     한 번이다(큰 마스터면 그 업로드가 그만큼 걸린다). 맞춤 규칙은 `include_status` 와 같다(경로 · 이름).
     """
     base = new_filename.rsplit("/", 1)[-1]
-    redone: list[str] = []
+    targets = []
     for f in await list_files(db, session.id):
         if f.id == skip_id or not isinstance(f.meta, dict):
             continue
         incs = f.meta.get("includes") or []
         if not any(_norm_include(r) == new_filename or _norm_include(r).rsplit("/", 1)[-1] == base for r in incs):
             continue
-        meta = await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path))
+        targets.append(f)
+    if not targets:
+        return []
+    # 읽기는 끝났다 — 가리키는 덱을 다시 재는 동안(덱마다 최대 240초) 트랜잭션을 열어 두지 않는다(울타리). 잰 값은 끝에 한 트랜잭션에서
+    # 적는다(예전처럼 한 커밋 — 재다 깨지면 아무것도 바꾸지 않는다).
+    await db.commit()
+    metas = [await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path)) for f in targets]
+    redone: list[str] = []
+    for f, meta in zip(targets, metas):
         # 출처(같은 그룹 공유로 가져온 파일)는 잰 값이 아니다 — 다시 재도 남긴다(12-01 — 덱 · 인클루드를 함께 가져오면 덱의 출처가 사라졌다)
         if isinstance(meta, dict) and "imported_from" in f.meta:
             meta["imported_from"] = f.meta["imported_from"]
         f.meta = meta
         redone.append(f.filename)
-    if redone:
-        await db.commit()
+    await db.commit()
     return redone
 
 

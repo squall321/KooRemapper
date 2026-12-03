@@ -262,14 +262,17 @@ async def test_the_nightly_backup_dump_does_not_hold_the_fence(db):
         await other.dispose()
 
 
-def _app_tracking_db(pids: list[int]):
-    """실제 앱 — 요청의 DB 세션이 붙은 백엔드 pid 를 적는 get_db 로 바꿔 둔다(그 pid 의 상태를 다른 접속에서 본다)."""
+def _app_tracking_db(pids: list[int], sessions: list | None = None):
+    """실제 앱 — 요청의 DB 세션이 붙은 백엔드 pid 를 적는 get_db 로 바꿔 둔다(그 pid 의 상태를 다른 접속에서 본다). sessions 를 주면 요청의
+    세션도 적는다 — 커밋 뒤 다시 연 트랜잭션은 풀에서 다른 접속을 집을 수 있어 첫 pid 만으로는 못 본다."""
     from app.database import get_db
     from app.main import create_app
     app = create_app()
 
     async def tracked():
         async with SessionLocal() as s:
+            if sessions is not None:
+                sessions.append(s)
             pids.append((await s.execute(text("SELECT pg_backend_pid()"))).scalar_one())
             try:
                 yield s
@@ -366,21 +369,29 @@ async def test_a_slow_receiver_does_not_keep_the_requests_transaction_open(db, m
         await drop(u)
 
 
-def _slow_async(pids: list[int], seen: list):
-    """느린 부름(코루틴)의 대역을 짓는 것 — 불릴 때 그 요청의 DB 접속 상태(다른 접속에서 본다)를 seen 에 적고 result 를 돌려준다."""
+_OPEN = "idle in transaction"
+
+
+def _slow_async(pids: list[int], sessions: list, seen: list):
+    """느린 부름(코루틴)의 대역을 짓는 것 — 불릴 때 그 요청의 첫 DB 접속 상태(다른 접속에서 본다)와 요청 세션이 트랜잭션 안인지를 seen 에
+    적고 result 를 돌려준다."""
     def make(result):
         async def slow(*_a, **_k):
             seen.append(await _state_of(pids[-1]))
+            if sessions[-1].in_transaction():
+                seen.append(f"{_OPEN} (요청 세션)")
             return result
         return slow
     return make
 
 
-def _slow_sync(loop, pids: list[int], seen: list):
+def _slow_sync(loop, pids: list[int], sessions: list, seen: list):
     """스레드로 도는 느린 부름(asyncio.to_thread)의 대역 — 상태는 이벤트 루프에 맡겨 본다(루프는 스레드를 기다리는 동안 비어 있다)."""
     def make(result):
         def slow(*_a, **_k):
             seen.append(asyncio.run_coroutine_threadsafe(_state_of(pids[-1]), loop).result(timeout=30))
+            if sessions[-1].in_transaction():
+                seen.append(f"{_OPEN} (요청 세션)")
             return result
         return slow
     return make
@@ -462,8 +473,36 @@ async def _slow_recipe_propose(monkeypatch, u, sid, fid, slow, slow_sync):
     return "POST", "/api/v1/recipes/propose", {"json": {"name": name, "code": code, "meta": {}}}, stored
 
 
+async def _slow_upload(monkeypatch, u, sid, fid, slow, slow_sync):
+    from app.models import SessionFile
+    meta = {"filename": "b.k", "nodes": 8}
+    monkeypatch.setattr(ssvc, "inspect_kfile", slow_sync(meta))
+
+    async def registered(r):                      # 파일 행은 검사 뒤에 잰 값과 함께 들어간다
+        got = r.json()["data"][0]
+        async with SessionLocal() as s:
+            assert (await s.get(SessionFile, got["id"])).meta == meta and got["filename"] == "b.k", got
+    return "POST", f"/api/v1/sessions/{sid}/files", {"files": {"files": ("b.k", b"*KEYWORD\n*END\n")}}, registered
+
+
+async def _slow_reinspect(monkeypatch, u, sid, fid, slow, slow_sync):
+    """앞서 올린 파일이 inc.k 를 인클루드하는 덱이다 — inc.k 를 올리면 그 덱을 다시 잰다(검사 둘 다 트랜잭션 밖)."""
+    from app.models import SessionFile
+    async with SessionLocal() as s:
+        (await s.get(SessionFile, fid)).meta = {"includes": ["inc.k"]}
+        await s.commit()
+    meta = {"filename": "re", "includes": ["inc.k"], "nodes": 3}
+    monkeypatch.setattr(ssvc, "inspect_kfile", slow_sync(meta))
+
+    async def remeasured(_r):
+        async with SessionLocal() as s:
+            assert (await s.get(SessionFile, fid)).meta == meta, "가리키는 덱을 다시 재지 않았다"
+    return "POST", f"/api/v1/sessions/{sid}/files", {"files": {"files": ("inc.k", b"*KEYWORD\n*END\n")}}, remeasured
+
+
 _SLOW = {"section_compare": _slow_section, "part_search_llm": _slow_part_search, "connectivity_modelmeta": _slow_connectivity,
-         "datahub_publish": _slow_datahub, "recipe_propose_selftest": _slow_recipe_propose}
+         "datahub_publish": _slow_datahub, "recipe_propose_selftest": _slow_recipe_propose, "upload_inspect": _slow_upload,
+         "upload_reinspect_includer": _slow_reinspect}
 
 
 @pytest.mark.parametrize("what", sorted(_SLOW))
@@ -481,14 +520,15 @@ async def test_a_slow_call_inside_a_request_does_not_hold_its_transaction(db, mo
             assert r.status_code == 201, r.text
             fid = r.json()["data"][0]["id"]
         pids: list[int] = []
+        sessions: list = []
         seen: list[str | None] = []
-        app = _app_tracking_db(pids)
-        method, path, kw, verify = await _SLOW[what](monkeypatch, u, sid, fid, _slow_async(pids, seen),
-                                                     _slow_sync(asyncio.get_running_loop(), pids, seen))
+        app = _app_tracking_db(pids, sessions)
+        method, path, kw, verify = await _SLOW[what](monkeypatch, u, sid, fid, _slow_async(pids, sessions, seen),
+                                                     _slow_sync(asyncio.get_running_loop(), pids, sessions, seen))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
             r = await c.request(method, path, headers=auth(u), **kw)
         assert r.status_code in (200, 201), (what, r.status_code, r.text[:300])
-        assert seen and "idle in transaction" not in seen, ("느린 부름이 도는 동안 그 요청의 트랜잭션이 열려 있다", what, seen)
+        assert seen and not [x for x in seen if str(x).startswith(_OPEN)], ("느린 부름이 도는 동안 그 요청의 트랜잭션이 열려 있다", what, seen)
         if verify is not None:
             await verify(r)
     finally:
