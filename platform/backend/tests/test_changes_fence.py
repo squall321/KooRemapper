@@ -389,10 +389,34 @@ def _slow_sync(loop, pids: list[int], seen: list):
 async def _slow_section(monkeypatch, u, sid, fid, slow, slow_sync):
     from app.modules.sessions import routes as sroutes
     monkeypatch.setattr(sroutes.section_view, "compare", slow(({}, "<svg/>", "miss")))
-    return "POST", "/api/v1/section-compare", {"json": {"a": {"session_id": sid, "file_id": fid}}}
+    return "POST", "/api/v1/section-compare", {"json": {"a": {"session_id": sid, "file_id": fid}}}, None
 
 
-_SLOW = {"section_compare": _slow_section}
+async def _slow_part_search(monkeypatch, u, sid, fid, slow, slow_sync):
+    from app.models import SessionFile
+    from app.shared import part_search
+    async with SessionLocal() as s:
+        f = await s.get(SessionFile, fid)
+        f.meta = {"modelmeta": {"parts": [{"pid": 1, "title": "SHELL_A"}, {"pid": 2, "title": "SOLID_B"}]}}
+        await s.commit()
+    monkeypatch.setattr(settings, "llm_base_url", "http://127.0.0.1:9")
+    monkeypatch.setattr(settings, "llm_model", "m")
+    monkeypatch.setattr(part_search, "ask_llm", slow({"state": "error", "why": "대역"}))
+    return "GET", f"/api/v1/sessions/{sid}/files/{fid}/parts/search", {"params": {"q": "zzzqqq"}}, None
+
+
+async def _slow_connectivity(monkeypatch, u, sid, fid, slow, slow_sync):
+    from app.models import SessionFile
+    mm = {"parts": [{"pid": 7}], "contacts": []}
+    monkeypatch.setattr(ssvc, "run_modelmeta", slow_sync(mm))
+
+    async def written(_r):                        # 결과는 새 트랜잭션에서 그대로 적힌다
+        async with SessionLocal() as s:
+            assert (await s.get(SessionFile, fid)).meta["modelmeta"] == mm
+    return "POST", f"/api/v1/sessions/{sid}/files/{fid}/connectivity", {}, written
+
+
+_SLOW = {"section_compare": _slow_section, "part_search_llm": _slow_part_search, "connectivity_modelmeta": _slow_connectivity}
 
 
 @pytest.mark.parametrize("what", sorted(_SLOW))
@@ -412,12 +436,14 @@ async def test_a_slow_call_inside_a_request_does_not_hold_its_transaction(db, mo
         pids: list[int] = []
         seen: list[str | None] = []
         app = _app_tracking_db(pids)
-        method, path, kw = await _SLOW[what](monkeypatch, u, sid, fid, _slow_async(pids, seen),
-                                             _slow_sync(asyncio.get_running_loop(), pids, seen))
+        method, path, kw, verify = await _SLOW[what](monkeypatch, u, sid, fid, _slow_async(pids, seen),
+                                                     _slow_sync(asyncio.get_running_loop(), pids, seen))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
             r = await c.request(method, path, headers=auth(u), **kw)
         assert r.status_code in (200, 201), (what, r.status_code, r.text[:300])
         assert seen and "idle in transaction" not in seen, ("느린 부름이 도는 동안 그 요청의 트랜잭션이 열려 있다", what, seen)
+        if verify is not None:
+            await verify(r)
     finally:
         await drop(u)
 

@@ -293,9 +293,11 @@ async def run_file_connectivity(
 ) -> dict:
     """온디맨드 connectivity 재추출 (detect=기하 탐지). 결과를 file.meta 에 갱신.
 
-    modelmeta 는 별도 프로세스라 이벤트 루프를 막지 않게 스레드로 오프로드한다.
+    modelmeta 는 별도 프로세스라 이벤트 루프를 막지 않게 스레드로 오프로드한다. 도는 동안(최대 300초) 트랜잭션을 열어 두지 않는다 — 파일 행을
+    읽은 트랜잭션을 끝내고 부른 뒤 결과는 새 트랜잭션에서 적는다(바뀐 것 목록의 울타리 · 검토 3차). 읽은 객체는 만료되지 않는다.
     """
     p = storage.abs_path(f.rel_path)
+    await db.commit()
     mm = await asyncio.to_thread(run_modelmeta, p, detect=detect, timeout=300)
     if mm is not None:
         meta = dict(f.meta or {})
