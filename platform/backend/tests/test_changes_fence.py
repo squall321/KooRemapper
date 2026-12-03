@@ -117,15 +117,16 @@ async def test_an_open_transaction_holds_back_newer_events_until_it_commits(db):
         await drop(u)
 
 
-async def test_a_slow_upload_does_not_lose_its_file_event(db, monkeypatch):
-    """덱 검사가 오래 걸리는 업로드(트랜잭션은 세션을 읽을 때 열린다) 동안 잡 하나가 끝나 커밋된다. 그사이 묻는 사람에게 잡은 미뤄지고,
-    업로드가 끝나면 같은 커서로 파일(시각은 업로드 트랜잭션의 시작 — 잡보다 앞) · 잡이 차례로 온다."""
+async def test_a_slow_upload_does_not_hold_the_fence_and_its_file_event_still_comes(db, monkeypatch):
+    """덱 검사가 오래 걸리는 업로드 동안 잡 하나가 끝나 커밋된다. 업로드는 검사하는 동안 트랜잭션을 열어 두지 않으므로(검토 3차 — 예전에는 세션을
+    읽은 트랜잭션이 검사 내내 열려 울타리가 잡을 미뤘다) 잡은 검사 중에 바로 나온다. 파일 행은 검사 뒤 짧은 트랜잭션에서 들어가고 그 시각은 그
+    트랜잭션의 시작(잡보다 뒤)이라 같은 커서로 다음에 온다 — 빠지지 않는다."""
     monkeypatch.setattr(settings, "ratelimit_enabled", False)
     u = await _user()
     real = ssvc.inspect_kfile
 
     def slow(p):
-        time.sleep(2.5)
+        time.sleep(6)
         return real(p)
     try:
         async with client() as c:
@@ -144,15 +145,13 @@ async def test_a_slow_upload_does_not_lose_its_file_event(db, monkeypatch):
                 s.add(Job(id=jid, session_id=sid, user_id=u.id, operation="info", args={}, status="succeeded",
                           finished_at=func.clock_timestamp()))
                 await s.commit()
-            await asyncio.sleep(1.1)
-            d1 = await _feed(c, u, cursor=d0["next_cursor"])
-            assert jid not in _ids(d1), ("업로드가 열린 동안 잡이 나왔다 — 파일 사건이 커서 뒤로 빠진다", d1)
-            assert d1["held_back_since"], d1
+            d1 = await _until(c, u, [jid], cursor=d0["next_cursor"])
+            assert _ids(d1) == [jid] and not up.done(), ("업로드가 검사하는 동안 잡이 미뤄졌다 — 검사 내내 트랜잭션이 열려 있다", d1)
             r = await up
             assert r.status_code == 201, r.text
             fid = str(r.json()["data"][0]["id"])
-            d2 = await _until(c, u, [fid, jid], cursor=d1["next_cursor"])
-            assert _ids(d2) == [fid, jid], ("늦게 커밋된 업로드의 파일 사건이 빠졌다", d2)
+            d2 = await _until(c, u, [fid], cursor=d1["next_cursor"])
+            assert _ids(d2) == [fid], ("업로드의 파일 사건이 빠졌다", d2)
     finally:
         monkeypatch.setattr(ssvc, "inspect_kfile", real)
         await drop(u)
