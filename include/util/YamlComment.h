@@ -18,6 +18,20 @@ namespace KooRemapper {
 // 따옴표는 값 맨 앞과 '[' '{' ',' 뒤(사이 공백 허용)에서 열린다 — 예전엔 맨 앞 따옴표만 봐
 // 'keywords: ["*NODE # x", "*ELEMENT_SOLID"]' 가 '#' 에서 잘려 '"*NODE' 하나만 남았다.
 // 평문 스칼라 중간의 따옴표(it's)는 인용을 열지 않는다(YAML 규칙) — 뒤의 주석을 값으로 남기지 않으려는 것.
+// 닫는 따옴표는 YAML 이스케이프를 건너뛰고 찾는다 — 작은따옴표 안 '' 와 큰따옴표 안 역슬래시 이스케이프(\" 포함)는
+// 따옴표를 닫지 않는다(yamlFlowListItems · yamlJoinQuotedScalar 와 같은 규칙). 예전엔 첫 ' 에서 닫아
+// "part_titles: ['it''s #1']" 이 ' #' 에서 잘려 "['it''s" 가 됐다(2026-12-03).
+inline size_t yamlQuoteClose(const std::string& s, size_t open) {
+    const char q = s[open];
+    for (size_t j = open + 1; j < s.size(); ++j) {
+        if (q == '"' && s[j] == '\\') { ++j; continue; }
+        if (s[j] != q) continue;
+        if (q == '\'' && j + 1 < s.size() && s[j + 1] == '\'') { ++j; continue; }
+        return j;
+    }
+    return std::string::npos;
+}
+
 inline std::string yamlStripComment(const std::string& s) {
     size_t start = s.find_first_not_of(" \t");
     if (start == std::string::npos) return s;
@@ -29,7 +43,7 @@ inline std::string yamlStripComment(const std::string& s) {
                           (prev != std::string::npos && prev < i &&
                            (s[prev] == '[' || s[prev] == '{' || s[prev] == ','));
         if ((s[i] == '"' || s[i] == '\'') && quoteStart) {
-            size_t close = s.find(s[i], i + 1);
+            size_t close = yamlQuoteClose(s, i);
             if (close == std::string::npos) {
                 if (i == start) return s;  // 닫히지 않은 맨 앞 따옴표 — 통째로 값
                 continue;                  // 중간의 짝 없는 따옴표는 글자로 본다

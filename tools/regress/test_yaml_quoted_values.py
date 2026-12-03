@@ -32,6 +32,10 @@
   battery(batch.model_types · phase_modes). 따옴표 없는 흐름 목록은 예전과 같다(F-6).
   assemble 의 contact include · exclude · fillet faces 는 같은 한 줄이라 따로 돌리지 않는다(strip keywords 를 F-10 이 본다).
 
+  따옴표 안 이스케이프(2026-12-03 · G) — 공통 yamlStripComment 가 닫는 따옴표를 첫 ' · " 에서 찾아 작은따옴표 안 '' · 큰따옴표 안
+  \\" 뒤의 ' #' 을 주석으로 뗐다. "part_titles: ['it''s #1']" 이 "['it''s" 가 되어 rc 1(고를 파트 없음) — 흐름 목록 · 목록 항목 ·
+  스칼라 값 모두. 이제 이스케이프는 따옴표를 닫지 않는다(모든 op 이 같은 도우미를 쓴다).
+
 usage: test_yaml_quoted_values.py <KooRemapper 바이너리>
 """
 import json
@@ -461,6 +465,50 @@ def flow_list_cases(binary, d):
           rc == 0 and made == ["bt_stacked_tier0_phase1.k", "bt_wound_tier0_phase1.k"], (rc, made, out[-300:]))
 
 
+def escaped_quote_cases(binary, d):
+    """따옴표 안 이스케이프(작은따옴표 '' · 큰따옴표 \\") 뒤의 ' #' 도 값이다 — 공통 yamlStripComment(2026-12-03).
+
+    예전엔 닫는 따옴표를 첫 ' · " 에서 찾아 'it''s #1' 이 ' #' 에서 잘렸다 — 흐름 목록은 "['it''s" 로 칸이 깨져
+    고를 파트가 없었고, 목록 항목 · 스칼라 값도 같은 자리에서 잘렸다."""
+    title_deck(os.path.join(d, "t"), "it's #1", 'say "hi" #2', "plain three")
+    pre = os.path.join(d, "it's #5.k")
+    cube(pre)
+
+    def ep(tag, lines):
+        write(os.path.join(d, tag + ".yaml"), ["model: t/asm.k", "output: %s.k" % tag, "report: %s.json" % tag] + lines)
+        rc, out = run(binary, d, "extract-parts", tag + ".yaml")
+        return rc, out, report_of(os.path.join(d, tag + ".json")).get("parts_selected")
+
+    rc, out, sel = ep("g1", ["part_titles: ['it''s #1']   # 흐름 목록"])
+    check("G-1 흐름 목록 ['it''s #1'] → 파트 1", rc == 0 and sel == [1], (rc, sel, out[-300:]))
+    rc, out, sel = ep("g2", ["part_titles:", "  - 'it''s #1'   # 목록 항목"])
+    check("G-2 목록 항목 - 'it''s #1' → 파트 1", rc == 0 and sel == [1], (rc, sel, out[-300:]))
+    rc, out, sel = ep("g3", ['part_titles: ["say \\"hi\\" #2"]   # 흐름 목록'])
+    check('G-3 흐름 목록 ["say \\"hi\\" #2"] → 파트 2(인클루드)', rc == 0 and sel == [2], (rc, sel, out[-300:]))
+    rc, out, sel = ep("g4", ["part_titles:", '  - "say \\"hi\\" #2"   # 목록 항목'])
+    check('G-4 목록 항목 - "say \\"hi\\" #2" → 파트 2', rc == 0 and sel == [2], (rc, sel, out[-300:]))
+    rc, out, sel = ep("g4b", ["part_titles: ['it''s #1', \"say \\\"hi\\\" #2\", plain*]   # 섞음"])
+    check("G-4b 흐름 목록 섞음 → 파트 1, 2, 3", rc == 0 and sel == [1, 2, 3], (rc, sel, out[-300:]))
+
+    # 스칼라 값 — section model 의 작은따옴표 안 '' 뒤 ' #'
+    write(os.path.join(d, "g5.yaml"), ["model: 'it''s #5.k'   # 모델", "output: g5"])
+    rc, out = run(binary, d, "section", "g5.yaml")
+    check("G-5 스칼라 model: 'it''s #5.k' → 그 덱", rc == 0 and deck_of(d, load(d, "g5")) == pre, out[-300:])
+
+    # contact include 목록 항목(t.substr(1) 꼴 파서) — 이름 "it's #1" 파트를 고른다
+    two_part_deck(os.path.join(d, "two.k"), ["it's #1", "c"])
+    write(os.path.join(d, "g6.yaml"), ["model: two.k", "output: g6.k", "contacts:", "  - action: detect",
+                                       "    include:", "      - 'it''s #1'   # 이름"])
+    rc, out = run(binary, d, "contact", "g6.yaml")
+    check("G-6 contact include 목록 항목 - 'it''s #1' → 파트 하나",
+          rc == 0 and "Part selection: 1 target" in out and "no target parts matched" not in out, out[-300:])
+    write(os.path.join(d, "g7.yaml"), ["model: two.k", "output: g7.k", "contacts:", "  - action: detect",
+                                       "    include: ['it''s #1']"])
+    rc, out = run(binary, d, "contact", "g7.yaml")
+    check("G-7 contact include: ['it''s #1'] → 파트 하나",
+          rc == 0 and "Part selection: 1 target" in out and "no target parts matched" not in out, out[-300:])
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: test_yaml_quoted_values.py <KooRemapper 바이너리>")
@@ -484,6 +532,9 @@ def main():
         print("[흐름 목록 칸 — 따옴표 안 쉼표는 칸의 글자]")
         os.makedirs(os.path.join(d, "fl"))
         flow_list_cases(binary, os.path.join(d, "fl"))
+        print("[따옴표 안 이스케이프 뒤 ' #' — 작은따옴표 '' · 큰따옴표 \\\"]")
+        os.makedirs(os.path.join(d, "eq"))
+        escaped_quote_cases(binary, os.path.join(d, "eq"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
