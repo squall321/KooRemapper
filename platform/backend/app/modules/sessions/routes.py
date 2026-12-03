@@ -70,12 +70,16 @@ async def list_sessions(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = (await svc.list_sessions(db, user))[offset : offset + limit]
+    """보이는 세션(내 것 · 같은 그룹 · 전사 공개)을 최근 수정 순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더
+    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로."""
+    every = await svc.list_sessions(db, user)
+    rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
     for s, count in rows:
         data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count))
-    return ok(data)
+    return ok({"items": data, "total": len(every), "truncated": offset + len(rows) < len(every), "limit": limit,
+               "offset": offset})
 
 
 @router.post("/sessions")

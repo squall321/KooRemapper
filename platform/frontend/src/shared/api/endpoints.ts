@@ -3,7 +3,7 @@ import { api, unwrap } from './client'
 import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
-  ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
+  Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
   SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User,
   DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
@@ -48,7 +48,7 @@ export async function revokeToken(id: number): Promise<void> {
 // sessions
 export async function listSessions(): Promise<SessionSummary[]> {
   const { data } = await api.get('/sessions')
-  return unwrap<SessionSummary[]>(data)
+  return unwrap<Page<SessionSummary>>(data).items
 }
 export async function createSession(name: string, description?: string): Promise<SessionSummary> {
   const { data } = await api.post('/sessions', { name, description })
@@ -389,7 +389,7 @@ export async function createJob(sessionId: string, operation: string, args: Reco
 }
 export async function listSessionJobs(sessionId: string): Promise<Job[]> {
   const { data } = await api.get(`/sessions/${sessionId}/jobs`)
-  return unwrap<Job[]>(data)
+  return unwrap<Page<Job>>(data).items
 }
 export async function getJob(jobId: string): Promise<Job> {
   const { data } = await api.get(`/jobs/${jobId}`)

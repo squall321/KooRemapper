@@ -5,7 +5,7 @@ from pathlib import Path
 import ulid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -205,18 +205,21 @@ async def list_session_jobs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """세션의 잡 이력을 최신순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}."""
     if await get_viewable_session(db, user, session_id) is None:   # 읽기는 보이면(같은 그룹 보기 · 12-02)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
+    total = (await db.execute(select(func.count()).select_from(Job).where(Job.session_id == session_id))).scalar_one()
     rows = (
         await db.execute(
             select(Job)
             .where(Job.session_id == session_id)
-            .order_by(Job.created_at.desc())
+            .order_by(Job.created_at.desc(), Job.id.desc())      # 같은 때는 id — offset 쪽이 겹치거나 빠지지 않게
             .limit(limit)
             .offset(offset)
         )
-    ).scalars()
-    return ok([JobRead.model_validate(j).model_dump() for j in rows])
+    ).scalars().all()
+    return ok({"items": [JobRead.model_validate(j).model_dump() for j in rows], "total": total,
+               "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 import re

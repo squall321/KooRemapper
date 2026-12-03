@@ -21,7 +21,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 세션
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `list_sessions` | — | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` · 최신 200개까지 |
+| `list_sessions` | limit?, offset? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) |
 | `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
 | `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
 | `update_session` | session_id, name?, description?, task_key?, dev_rev?, visibility? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) · 공개 범위(visibility) |
@@ -45,7 +45,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 |---|---|---|---|
 | `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id |
 | `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
-| `list_session_jobs` | session_id | GET /sessions/{id}/jobs | 세션의 Job 이력 |
+| `list_session_jobs` | session_id, limit?, offset? | GET /sessions/{id}/jobs | 세션의 Job 이력 — 최신순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~500 · 기본 100) |
 | `cancel_job` | job_id | POST /jobs/{id}/cancel | 대기/실행 중 Job 취소 |
 | `get_job_outputs` | job_id | GET /jobs/{id}/outputs | Job이 만든 산출 파일 목록 |
 | `mesh_section_figure` | session_id, file_id, axis?, at?, compare_file_id?, mode?, isotropic?, width?, height? | POST /sessions/{id}/jobs (section) + 폴링 + 매니페스트 | 격자를 평면으로 잘라 **단면 SVG** 와 그 매니페스트를 한 번에. 그림은 **이미지 블록**(PNG, 크면 JPEG — 폭 1500px 안팎·256KB 이하 목표)으로도 온다(`figure_png`, 못 만들면 `figure_png_error`). 그림의 요지는 **숫자로** 함께 준다(축과 고른 까닭·맞은 파트 수·ε 비킴·확대 배율·최소피처와 px·파트별 두께와 출처). 다각형은 **돌려주지 않는다**(286k 요소 덱의 단면 JSON 이 455KB 다) |
@@ -241,7 +241,7 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 ## 시스템 / 신원
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수 · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
+| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수(첫 쪽의 mine · shared · 전체 total · capped) · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
 | `whoami` | — | GET /me | 현재 토큰의 사용자 정보(그룹 `department` 포함) |
 | `system_status` | — | GET /system/status | 플랫폼 헬스(api/db/worker/gmsh/op수) + `postprocess_versions`(최근 90일 7-1 반입 리포트가 실어 온 후처리 판 — name(tool) · adapter · version · 수 · 마지막 시각) + `observed_images`(같은 기간 매니페스트가 관측한 SIF — post · manifest_node_pre(배포 상태) 칸마다 sha256 · version · 수 · 노드 수 · 마지막 시각) |
 | `system_capabilities` | — | GET /system/capabilities | 기능 카탈로그 + 웹/MCP 패리티 + 연결 힌트 |

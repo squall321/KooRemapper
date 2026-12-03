@@ -50,7 +50,7 @@ async def test_jobs_of_a_group_session_are_read_by_the_group_and_only_the_owner_
                 await db2.commit()
 
             rows = await c.get(f"/api/v1/sessions/{s['id']}/jobs", headers=auth(a))
-            assert rows.status_code == 200 and [j["id"] for j in rows.json()["data"]] == [jid], rows.text
+            assert rows.status_code == 200 and [j["id"] for j in rows.json()["data"]["items"]] == [jid], rows.text
             assert (await c.get(f"/api/v1/jobs/{jid}", headers=auth(a))).status_code == 200
             assert "손님에게 보일 기록" in (await c.get(f"/api/v1/jobs/{jid}/logs", headers=auth(a))).text
             outs = await c.get(f"/api/v1/jobs/{jid}/outputs", headers=auth(a))

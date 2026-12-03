@@ -7,6 +7,15 @@ export interface Envelope<T> {
   errors: unknown
 }
 
+/** 쪽 넘김 목록 — total 은 자르기 전 전체 수, truncated 는 이 쪽 뒤에 더 있다(GET /sessions · /sessions/{id}/jobs). */
+export interface Page<T> {
+  items: T[]
+  total: number
+  truncated: boolean
+  limit: number
+  offset: number
+}
+
 export interface User {
   id: number
   email: string

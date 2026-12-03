@@ -52,7 +52,7 @@ async def list_sessions(db: AsyncSession, viewer: User) -> list[tuple[Session, i
             .outerjoin(SessionFile, SessionFile.session_id == Session.id)
             .where(vis.visible_filter(viewer))
             .group_by(Session.id)
-            .order_by(Session.updated_at.desc())
+            .order_by(Session.updated_at.desc(), Session.id.desc())   # 같은 때는 id — offset 쪽이 겹치거나 빠지지 않게
         )
     ).all()
     return [(s, c) for s, c in rows]

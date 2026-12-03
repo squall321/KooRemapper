@@ -189,6 +189,9 @@ SORT_ORDERS = ("asc", "desc")
 FIND_LIMIT_MAX = 500
 HEIGHT_TOL_MM = 1.0
 SESSION_NAME_MAX = 255
+SESSIONS_LIST_MAX = 1000                                # GET /sessions 의 limit 상한
+SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
+LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한(백엔드는 0 이상만 본다)
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
 
 
@@ -395,7 +398,16 @@ SystemStatusOut = _shape("SystemStatusOut", {
     "postprocess_versions_window_days": "postprocess_versions · observed_images 가 보는 기간(일).",
     "observed_images": "매니페스트가 관측한 SIF {post: [...], manifest_node_pre: [...]}(칸마다 10줄 · null = 못 셌다).",
 })
-ListSessionsRow = _shape("ListSessionsRow", _CORE_SESSION_FIELDS)
+# 쪽 넘김 목록의 공통 칸 — total 은 자르기 전 전체 수, truncated 는 이 쪽 뒤에 더 있다는 뜻이다
+_PAGE_FIELDS = {
+    "total": "거른 전체 수 — 자르기 전(쪽과 무관).",
+    "truncated": "이 쪽 뒤에 더 있으면 true — offset 을 offset + limit 로 올려 다시 부른다.",
+    "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
+}
+ListSessionsOut = _shape("ListSessionsOut", {
+    "items": "이 쪽의 세션(최근 수정 순) — 행마다 " + " · ".join(_CORE_SESSION_FIELDS) + ".",
+    **_PAGE_FIELDS,
+})
 CreateSessionOut = _shape("CreateSessionOut", _CORE_SESSION_FIELDS)
 GetSessionOut = _shape("GetSessionOut", {
     **_CORE_SESSION_FIELDS,
@@ -462,12 +474,12 @@ async def describe_operation(
 # ── 앱 입구(포털 공통 계약 R3) ─────────────────────────────────────────
 # 대표 업무 표의 정본은 guide.json 하나다 — 도구 이름 · 쓰기 표지는 백엔드 시험 test_mcp_guide.py 가 이 파일과 대조한다.
 _GUIDE = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide.json"), encoding="utf-8").read())
-_SESSIONS_LIST_CAP = 200   # list_sessions(GET /sessions)가 주는 최대 행 수 — 꽉 차면 「이상」 으로 말한다
 
 _GetGuideOut = _shape("GetGuideOut", {
     "app": "이 앱이 하는 일 한 줄.", "entry": "앱 입구 도구 이름(이 도구).",
     "you": "지금 사람 {email, display_name, group(같은 그룹 공유의 그룹 — 비면 null)}.",
-    "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것), capped(목록 상한에 닿아 실제는 더 많을 수 있다)}.",
+    "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것) — 최근 수정 순 첫 쪽에서 센 것, total(보이는 세션 "
+                "전체 수), capped(첫 쪽 뒤에 더 있어 mine · shared 가 일부만 센 것)}.",
     "features": "켜진 기능 {ontology(과제 · 개정), part_search_llm(부품 찾기 LLM 보조)}.",
     "workflows": "대표 업무 [{key, title, purpose, steps(도구 차례), entry_tool, writes(부르기 전에 확인할 쓰기 도구), note}].",
     "next": "지금 상태로 본 다음 한 걸음(글)."})
@@ -484,7 +496,8 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
     돌려주는 것 — app · entry · you · sessions · features · workflows · next.
     """
     me = await _get(ctx, "/me")
-    rows = await _get(ctx, "/sessions")
+    page = await _get(ctx, "/sessions")
+    rows = page["items"]
     caps = await _get(ctx, "/system/capabilities")
     mine = sum(1 for r in rows if r.get("mine", True))
     shared = len(rows) - mine
@@ -497,7 +510,7 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
         nxt = "list_sessions 로 이어서 할 세션을 고르거나, 업무 하나를 골라 그 entry_tool 부터 부른다."
     return {"app": _GUIDE["app"], "entry": _GUIDE["entry"],
             "you": {"email": me.get("email"), "display_name": me.get("display_name"), "group": me.get("department") or None},
-            "sessions": {"mine": mine, "shared": shared, "capped": len(rows) >= _SESSIONS_LIST_CAP},
+            "sessions": {"mine": mine, "shared": shared, "total": page["total"], "capped": page["truncated"]},
             "features": {"ontology": bool((caps.get("ontology") or {}).get("enabled")), "part_search_llm": caps.get("part_search_llm")},
             "workflows": _GUIDE["workflows"], "next": nxt}
 
@@ -535,19 +548,23 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
 
 @mcp.tool(annotations=_READ)
-async def list_sessions(ctx: Context) -> list[ListSessionsRow]:
+async def list_sessions(
+    ctx: Context,
+    limit: Annotated[int, Field(ge=1, le=SESSIONS_LIST_MAX, description=(
+        f"한 쪽의 최대 세션 수(1~{SESSIONS_LIST_MAX} · 기본 200). total 은 이 값과 무관한 전체 수다."))] = 200,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 세션 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> ListSessionsOut:
     """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 같은 그룹(department) · 전사(company)에 공개된 남의 세션이다.
 
     기존 작업을 이어갈 때 먼저 찾는다. 새 작업 공간은 create_session, 세션 하나의 파일까지 보려면 get_session. 빈 목록이어도 전사에
     없다는 뜻은 아니다 — 전사 집계는 corpus_summary.
 
-    반환: 행 목록(최근 수정 순) — 행마다 id · name · description · status(active · archived) · visibility · mine · owner ·
-    deck_revision_label · linked_cad · created_at · updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은
-    파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고, 쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는
-    주인만).
-
-    한계: 최근 수정 순 앞 200개만 온다(백엔드 기본 상한 — 이 도구는 쪽 넘김을 주지 않는다). 200개가 꽉 차 오면 뒤가 잘렸을 수 있다."""
-    return await _get(ctx, "/sessions")
+    반환: items(최근 수정 순 한 쪽) · total(보이는 세션 전체 수) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. 행마다 id ·
+    name · description · status(active · archived) · visibility · mine · owner · deck_revision_label · linked_cad · created_at ·
+    updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은 파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고,
+    쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는 주인만)."""
+    return await _get(ctx, "/sessions", {"limit": limit, "offset": offset})
 
 
 @mcp.tool(annotations=_ADD)
@@ -1115,7 +1132,7 @@ _A_MESH_HEIGHT = f"SVG 높이(px) — {MESH_FIG_MIN_HEIGHT_PX} 이상."
 _A_MESH_TIMEOUT = (f"잡이 끝나기를 기다릴 최대 초. 이 도구 호출의 기한({API_TIMEOUT_S:g}초 · {API_TIMEOUT_KNOB})보다 길게 줘도 그 기한까지만 "
                    "기다린다. 그 안에 안 끝나면 잡은 계속 돌고 job_id 가 든 오류가 난다 — get_job 으로 지켜본다.")
 
-_O_SESSION_JOB = _shape("SessionJobRow", {
+_SESSION_JOB_FIELDS = {
     "id": "잡 id — get_job · get_job_outputs · cancel_job 에 준다.",
     "session_id": "세션 id.",
     "operation": "오퍼레이션 이름(list_operations 의 name).",
@@ -1132,6 +1149,10 @@ _O_SESSION_JOB = _shape("SessionJobRow", {
     "started_at": "시작 시각(없으면 null).",
     "finished_at": "끝난 시각(없으면 null).",
     "external": "외부 잡(stcx 제출 · 후처리 예약) 요약 {kind, cluster_state, ontology, images?} — 로컬 잡이면 null.",
+}
+_O_SESSION_JOBS = _shape("SessionJobsOut", {
+    "items": "이 쪽의 잡(최신순) — 행마다 " + " · ".join(_SESSION_JOB_FIELDS) + ".",
+    **_PAGE_FIELDS,
 })
 _O_SYSTEM_CAPABILITIES = _shape("SystemCapabilitiesOut", {
     "operations": "오퍼레이션 수.",
@@ -1436,19 +1457,23 @@ async def mesh_stack_diagram(
 async def list_session_jobs(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
-) -> list[_O_SESSION_JOB]:
+    limit: Annotated[int, Field(ge=1, le=SESSION_JOBS_LIST_MAX, description=(
+        f"한 쪽의 최대 잡 수(1~{SESSION_JOBS_LIST_MAX} · 기본 100). total 은 이 값과 무관한 전체 수다."))] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 잡 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> _O_SESSION_JOBS:
     """세션에서 실행된 잡 이력을 최신순으로 돌려준다.
 
     「이 세션에서 무엇을 돌렸나 · 어느 잡이 실패했나」 를 볼 때 쓴다. 잡 하나의 자세한 상태 · 로그는 `get_job`(include_logs), 잡의
     산출 파일은 `get_job_outputs`, 새 잡은 `run_operation`. 내 세션과 보이는 남의 세션(같은 그룹 · 전사 공개)의 잡이 보인다 — 안 보이는
     세션 id 면 찾을 수 없다는 오류. 잡 내기 · 취소는 주인만.
 
-    돌려주는 것 — 잡 행의 목록. 행마다 `id` · `operation` · `args` · `status`(queued · running · succeeded · failed · canceled) ·
+    돌려주는 것 — `items`(최신순 한 쪽) · `total`(이 세션의 잡 전체 수) · `truncated`(이 쪽 뒤에 더 있으면 true — offset 을 올려
+    이어 받는다) · `limit` · `offset`. 행마다 `id` · `operation` · `args` · `status`(queued · running · succeeded · failed · canceled) ·
     `progress` · `exit_code` · `error_summary` · `warnings` · `input_file_ids` · `output_file_ids` · `created_at` · `started_at` ·
-    `finished_at` · `external`(외부 잡 요약, 로컬 잡이면 null). ⚠ 최신 100건까지만 온다 — 더 오래된 잡은 빠지고 잘렸다는 표시가 없다
-    (이 도구는 페이지를 넘기지 못한다). 100건이 꽉 차 왔으면 더 있을 수 있다.
+    `finished_at` · `external`(외부 잡 요약, 로컬 잡이면 null).
     """
-    return await _get(ctx, f"/sessions/{_seg(session_id)}/jobs")
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/jobs", {"limit": limit, "offset": offset})
 
 
 @mcp.tool(annotations=_READ)

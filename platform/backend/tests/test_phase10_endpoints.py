@@ -411,7 +411,7 @@ async def test_report_intake_cleans_up_on_failure(client, make_user):
     # 원샷 원자성 — 리포트 파싱 실패 시 신규 세션·K파일이 orphan 으로 남지 않는다.
     u = await make_user()
     h = _auth(u["token"])
-    before = (await client.get(f"{API}/sessions", headers=h)).json()["data"]
+    before = (await client.get(f"{API}/sessions", headers=h)).json()["data"]["total"]
     r = await client.post(
         f"{API}/reports/intake", headers=h,
         files={"file": ("bad.html", b"<html>not a report</html>", "text/html"),
@@ -419,5 +419,5 @@ async def test_report_intake_cleans_up_on_failure(client, make_user):
         data={"kind": "sphere"},
     )
     assert r.status_code == 400, r.text
-    after = (await client.get(f"{API}/sessions", headers=h)).json()["data"]
-    assert len(after) == len(before)   # 실패 intake 가 세션을 안 남김(정리됨)
+    after = (await client.get(f"{API}/sessions", headers=h)).json()["data"]["total"]
+    assert after == before   # 실패 intake 가 세션을 안 남김(정리됨)
