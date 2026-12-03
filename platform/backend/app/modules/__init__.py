@@ -15,6 +15,7 @@ def register_routers(app: FastAPI) -> None:
     from app.modules.campaigns.routes import bundles_router
     from app.modules.campaigns.analysis_routes import part_maps_router
     from app.modules.campaigns.analysis_routes import router as campaign_analysis_router
+    from app.modules.changes.routes import router as changes_router
     from app.modules.corpus.routes import router as corpus_router
     from app.modules.jobs.routes import router as jobs_router
     from app.modules.ontology.routes import admin as ontology_admin_router
@@ -50,3 +51,5 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(system_router, prefix=API_PREFIX)
     # 전사 통계 — 개인 식별 없는 집계라 인증만 되면 누구나(심의 근거용).
     app.include_router(corpus_router, prefix=API_PREFIX)
+    # 바뀐 것 목록(포털 공통 계약 R1) — 게이트웨이가 커서로 묻고 이벤트로 다시 낸다
+    app.include_router(changes_router, prefix=API_PREFIX)
