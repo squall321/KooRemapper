@@ -83,7 +83,7 @@ static const std::map<std::string, std::vector<std::string>>& batteryKnownKeys()
         {"indenter", {"radius", "height", "offset", "cx", "cy", "n_circ", "n_radial", "type", "length", "nail_tip_length",
                       "nail_tip_radius", "nail_shaft_radius"}},
         {"ground_plate", {"thickness", "gap", "margin", "n_elem", "n_x", "n_y"}},
-        {"swelling", {"soc", "graphite_cte", "nmc_cte", "sei_enabled"}},
+        {"swelling", {"enabled", "soc", "graphite_cte", "nmc_cte", "sei_enabled"}},
         {"contact", {"soft", "sofscl_base", "sofscl_power", "sst_external", "sst_self", "depth"}},
         {"materials", {"al_cc", "cu_cc", "nmc_cathode", "graphite_anode", "separator", "pouch"}},
         {"materials.al_cc", {"name", "E", "nu", "rho"}},
@@ -234,7 +234,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "n_y")       cfg.plate.nY        = bat_toInt(val);
         }
         else if (section == "swelling" && indent == 2) {
-            if      (key == "soc")           cfg.swelling.soc          = bat_toDouble(val);
+            // enabled — 카탈로그가 적는 키(2026-12-03 전엔 읽지 않아 D12 경고만 났고 phase 2 · swell 은 늘 켰다)
+            if      (key == "enabled")     { cfg.swelling.enabled = bat_toBool(val); cfg.swelling.enabledSet = true; }
+            else if (key == "soc")           cfg.swelling.soc          = bat_toDouble(val);
             else if (key == "graphite_cte")  cfg.swelling.graphiteCte  = bat_toDouble(val);
             else if (key == "nmc_cte")       cfg.swelling.nmcCte       = bat_toDouble(val);
             else if (key == "sei_enabled")   cfg.swelling.seiEnabled   = bat_toBool(val);
@@ -340,8 +342,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         }
     }
 
-    // Phase 2 swelling: enable if phase==2
-    if (cfg.phase == 2) {
+    // Phase 2 swelling: enable if phase==2 — ★swelling.enabled 를 적었으면 그 값이 이긴다(2026-12-03 · 사용자 결정 「모두 읽게 고친다」).
+    //   예전엔 enabled 를 읽지 않아 phase 2 · mode: swell 은 늘 켜고 그 밖은 늘 껐다
+    if (cfg.phase == 2 && !cfg.swelling.enabledSet) {
         cfg.swelling.enabled = true;
     }
 
@@ -355,9 +358,19 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         cfg.noFixture = true;
     }
 
-    // swell mode: initial strain + DR — enable swelling
-    if (cfg.mode == "swell") {
+    // swell mode: initial strain + DR — enable swelling(적은 enabled 가 이긴다 — 위와 같다)
+    if (cfg.mode == "swell" && !cfg.swelling.enabledSet) {
         cfg.swelling.enabled = true;
+    }
+    // enabled: true 를 적었는데 스웰링을 쓰는 덱(phase 2 · mode: swell)이 하나도 없으면 쓰이지 않는다 — 알린다(rc 그대로).
+    //   batch 면 phases · phase_modes 의 조합 가운데 하나라도 그 꼴이면 그 덱에 쓰인다
+    if (cfg.swelling.enabledSet && cfg.swelling.enabled) {
+        bool applies = (cfg.phase == 2 || cfg.mode == "swell");
+        for (int ph : cfg.batch.phases) applies = applies || ph == 2;
+        for (const auto& m : cfg.batch.phaseModes) applies = applies || m == "swell";
+        if (!applies)
+            cfg.warnings.push_back("[battery] swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다 — 이 설정(phase " +
+                                   std::to_string(cfg.phase) + " · mode " + cfg.mode + ")의 덱에는 스웰링 카드가 없다");
     }
 
     // no_fixture: implies no_pcm + no_impactor + no tabs
@@ -711,8 +724,8 @@ static int generateBatch(const BatteryConfig& baseCfg,
                     cur.noImpactor = baseCfg.userNoImpactor || cur.noFixture || cur.mode == "bare" || cur.mode == "swell";
                 }
 
-                // Enable swelling for phase 2 or swell mode
-                cur.swelling.enabled = (ph == 2 || cur.mode == "swell");
+                // Enable swelling for phase 2 or swell mode — swelling.enabled 를 적었으면 그 값 그대로(2026-12-03)
+                if (!cur.swelling.enabledSet) cur.swelling.enabled = (ph == 2 || cur.mode == "swell");
 
                 // Auto-chain: later phases get *INCLUDE_DYNAIN from the previous phase output
                 if (autoChain && pi > 0 && cur.dynainFile.empty()) {

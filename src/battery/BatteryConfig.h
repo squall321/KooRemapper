@@ -178,6 +178,7 @@ struct BatteryContactParams {
 // ── Swelling parameters (Phase 2) ─────────────────────────────
 struct BatterySwellingParams {
     bool   enabled      = false;
+    bool   enabledSet   = false;   // 설정에 swelling.enabled 를 적었나 — 적었으면 그 값이 이긴다(phase 2 · swell 의 자동 켜기보다 · 2026-12-03)
     double soc          = 0.8;     // state of charge snapshot (0–1)
     double graphiteCte  = 0.035;   // override mat anode cte
     double nmcCte       = 0.015;   // override mat cathode cte

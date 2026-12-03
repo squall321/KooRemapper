@@ -13,6 +13,9 @@
       블록 목록(값이 빈 줄 + 「- N」)은 assemble 처럼 읽지 않고 경고 한 줄
   K-2 단독 formstrain · bend 의 dynain_embed: true — 초기 카드가 <output>.k 안에 들고 .dynain · *INCLUDE 가 없다(예전엔 늘 .dynain).
       false · 생략은 그대로(.dynain + *INCLUDE). 단독 산출 == assemble 산출 · D12 경고 없음
+  K-3 battery swelling.enabled — 적은 값이 이긴다: mode: swell 에 false 면 열팽창 카드(*MAT_ADD_THERMAL_EXPANSION ·
+      *LOAD_THERMAL_*)가 없고 phase 2 에 false 면 *INITIAL_STRAIN_SOLID 가 없다(예전엔 둘 다 늘 켰다). true · 생략은 예전과 같은 덱.
+      스웰링 덱이 없는 설정(phase 1 · dent)에 true 면 경고 한 줄 · 덱은 생략과 같다. D12 경고 없음
 
 usage: test_ignored_keys_read.py <KooRemapper 바이너리>
 """
@@ -254,6 +257,60 @@ def k2_dynain_embed(binary, root):
         check("%s dynain_embed: true — 단독 덱이 assemble 덱과 같다(주석 줄 빼고)" % op, same, (rc, out[-300:]))
 
 
+def battery_cfg(out, phase=1, mode="swell", enabled=None):
+    """적층 swell 예제(examples/battery/swell/stacked/stacked_swell.yaml)를 tier -1 로 — 덱 하나 몇 초."""
+    src = read(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"))
+    lines = []
+    for l in src.splitlines():
+        if l.startswith("output:"):
+            l = "output: " + out
+        elif l.startswith("tier:"):
+            l = "tier: -1"
+        elif l.startswith("phase:"):
+            l = "phase: %d" % phase
+        elif l.startswith("mode:"):
+            l = "mode: " + mode
+        lines.append(l)
+        if l.startswith("swelling:") and enabled is not None:
+            lines.append("  enabled: %s" % enabled)
+    return "\n".join(lines) + "\n"
+
+
+def k3_swelling_enabled(binary, root):
+    print("[K-3 battery swelling.enabled]")
+    d = os.path.join(root, "k3")
+    os.makedirs(d)
+    decks = {}
+    for tag, phase, mode, en in (("sw_none", 1, "swell", None), ("sw_on", 1, "swell", "true"), ("sw_off", 1, "swell", "false"),
+                                 ("p2_none", 2, "dent", None), ("p2_off", 2, "dent", "false"),
+                                 ("dn_none", 1, "dent", None), ("dn_on", 1, "dent", "true")):
+        write(os.path.join(d, tag + ".yaml"), battery_cfg(tag, phase, mode, en))
+        rc, out = run(binary, d, "battery", tag + ".yaml")
+        deck = os.path.join(d, "%s_tier-1_phase%d.k" % (tag, phase))
+        text = read(deck) if rc == 0 and os.path.exists(deck) else ""
+        decks[tag] = (rc, out, text)
+        check("%s — rc 0 · D12 「모르는 키 enabled」 경고 없음" % tag, rc == 0 and text and "모르는 키 enabled" not in out,
+              (rc, out[-300:]))
+
+    def thermal(t):
+        return t.count("*MAT_ADD_THERMAL_EXPANSION") + t.count("*LOAD_THERMAL")
+
+    def same(a, b):
+        return [l.replace(a, "X") for l in decks[a][2].splitlines()] == [l.replace(b, "X") for l in decks[b][2].splitlines()]
+    check("swell · 생략 — 열팽창 카드가 있다(자동 켜기 · 예전과 같다)", thermal(decks["sw_none"][2]) > 0, thermal(decks["sw_none"][2]))
+    check("swell · enabled: true — 생략과 같은 덱(이름만 다르다)", same("sw_none", "sw_on"))
+    check("★swell · enabled: false — 열팽창 카드가 없다(예전엔 늘 켰다)", thermal(decks["sw_off"][2]) == 0 and decks["sw_none"][2],
+          thermal(decks["sw_off"][2]))
+    n_none = decks["p2_none"][2].count("*INITIAL_STRAIN_SOLID")
+    n_off = decks["p2_off"][2].count("*INITIAL_STRAIN_SOLID")
+    check("★phase 2 · enabled: false — *INITIAL_STRAIN_SOLID 없음(생략은 %d 개 · 예전엔 false 여도 같았다)" % n_none,
+          n_none > 0 and n_off == 0, (n_none, n_off))
+    warn = "swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다"
+    check("phase 1 · dent · enabled: true — 「%s」 경고 한 줄 · 덱은 생략과 같다" % warn[:24],
+          decks["dn_on"][1].count(warn) == 1 and warn not in decks["dn_none"][1] and same("dn_none", "dn_on"),
+          decks["dn_on"][1][-300:])
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -263,6 +320,7 @@ def main():
     try:
         k1_target_pids(binary, root)
         k2_dynain_embed(binary, root)
+        k3_swelling_enabled(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
