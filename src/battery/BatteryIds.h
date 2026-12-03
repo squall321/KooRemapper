@@ -70,9 +70,6 @@ constexpr int SID_TSHELL_SEP = 23;
 constexpr int SID_TSHELL_ANO = 24;
 constexpr int SID_TSHELL_CU  = 25;
 
-// Rigid section for impactor / plate
-constexpr int SID_RIGID = 50;
-
 // ─────────────────────────────────────────────────────────────
 // SECID — Wound model sections (single-sided electrode coating)
 // ─────────────────────────────────────────────────────────────

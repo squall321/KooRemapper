@@ -17,6 +17,9 @@
   · ★모든 *PART 카드의 PID 에 요소가 있다(빈 PART 없음)
   · ★접촉(SSTYP · MSTYP 3)과 *SET_PART_LIST 가 가리키는 PID 는 모두 요소가 있다 — no_impactor 면 PID 100 · 101 을 아무도 가리키지 않는다
   · ★강체 섹션(SECID 11) · 강체 재질(MID 7)은 그것을 쓰는 PART 가 있을 때만 있다
+  · ★안 쓰는 카드 둘을 뺐다(2026-12-03 사용자 결정 「둘 다 뺀다」) — 옛 강체 셸 섹션 SECID 50(어느 PART 도 안 가리켰다)은 어느 덱에도
+    없다 · 곡선 9901 은 가리키는 카드(압입자 처방 운동 · bare 의 세그먼트 하중)가 있을 때만 있다 — 예전엔 no_impactor dent · side 덱이
+    아무도 안 가리키는 Indenter_Displacement 9901 을 실었다
   · 대조 — 압입자를 지으면 PART 100 · 101 에 요소가 있고 압입자 접촉이 있으며 MID 7 · SECID 11 이 있다
 
 usage: test_battery_no_impactor_cards.py <KooRemapper 바이너리>
@@ -53,7 +56,14 @@ def read_deck(path):
         elif cur is not None and not l.startswith("$"):
             cur[1].append(l)
     parts, elem_pids, secids, mids, contacts, psets = {}, set(), set(), set(), [], {}
+    curves, curve_refs = set(), set()   # *DEFINE_CURVE 의 LCID · 처방 운동(LCID 칸 3) · 세그먼트 하중(칸 1)이 가리키는 LCID
     for kw, data in blocks:
+        if kw.startswith("*DEFINE_CURVE"):
+            curves.add(int(fld(data[1 if kw.endswith("_TITLE") else 0], 0)))
+        elif kw.startswith("*BOUNDARY_PRESCRIBED_MOTION"):
+            curve_refs |= {int(fld(l, 3)) for l in data if l.strip() and fld(l, 3)}
+        elif kw == "*LOAD_SEGMENT_SET":
+            curve_refs |= {int(fld(l, 1)) for l in data if l.strip() and fld(l, 1)}
         title = 1 if kw.endswith("_TITLE") else 0
         if kw == "*PART":
             c = data[1]
@@ -72,6 +82,7 @@ def read_deck(path):
         elif kw.startswith("*SET_PART_LIST"):
             sid = int(fld(data[title], 0))
             psets[sid] = {int(fld(l, k)) for l in data[title + 1:] for k in range(8) if fld(l, k) and int(fld(l, k)) > 0}
+    read_deck.curves, read_deck.curve_refs = curves, curve_refs
     return parts, elem_pids, secids, mids, contacts, psets
 
 
@@ -123,6 +134,12 @@ def main():
         check("★%s — 강체 섹션 SECID 11 · 재질 MID 7 은 쓰는 PART 가 있을 때만 있다" % label,
               (SEC_RIGID in secids) == uses_sec and (MID_RIGID in mids) == uses_mid,
               ("sec11", SEC_RIGID in secids, uses_sec, "mid7", MID_RIGID in mids, uses_mid))
+        # 안 쓰는 카드 둘(2026-12-03 사용자 결정 「둘 다 뺀다」) — 옛 강체 셸 섹션 SECID 50 · 압입자 변위 곡선 9901
+        check("★%s — 옛 강체 셸 섹션 SECID 50 이 없다 · 그것을 가리키는 PART 도 없다" % label,
+              50 not in secids and not any(sc == 50 for sc, _m in parts.values()), sorted(secids))
+        curves, refs = read_deck.curves, read_deck.curve_refs
+        check("★%s — 곡선 9901 은 가리키는 카드(처방 운동 · 세그먼트 하중)가 있을 때만 있다 · 가리키면 있다" % label,
+              (9901 in curves) == (9901 in refs), (sorted(curves), sorted(refs)))
         if impactor:
             check("%s — 대조: 압입자 · 바닥판 PART 100 · 101 에 요소 · 압입자 접촉이 PID 100 이나 그 세트를 가리킨다 · MID 7 있음" % label,
                   IMP <= set(parts) and IMP <= elem_pids and MID_RIGID in mids and

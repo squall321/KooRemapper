@@ -214,8 +214,9 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
         return;
     }
 
-    // Impact modes — Indenter displacement ramp + hold
-    {
+    // Impact modes — Indenter displacement ramp + hold. 압입자를 짓지 않으면(no_impactor) 이 곡선을 가리키는 처방 운동도 없다
+    //   (writeBoundaryCards) — 아무도 안 쓰는 곡선 9901 을 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
+    if (!cfg.noImpactor) {
         double tEnd = cfg.terminationTime;
         double tRamp = cfg.rampTime;
         double disp  = cfg.displacement;

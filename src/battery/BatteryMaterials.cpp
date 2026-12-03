@@ -39,8 +39,7 @@ void writeSections_Phase1(std::ostream& out,
     if (cfg.solidElectrode)
         writeSectionSolid(out, SID_SOLID_ELEC_STACK, cfg.solidElform);
 
-    // RIGID section shell (kept for backward-compat, not used)
-    writeSectionShell(out, SID_RIGID, 2, 5.0, 5, 0.8333);
+    // ★SECID 50(옛 강체 셸 섹션 — 어느 PART 도 가리키지 않았다)은 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
 
     // Hourglass for shells and solids
     writeHourglass(out, HGID_SOLID, 6, 0.10);  // Belytschko-Bindeman (SOLID/TSHELL)
@@ -73,7 +72,7 @@ void writeSections_Wound(std::ostream& out, const BatteryConfig& cfg) {
     // Rigid (impactor, ground plate, PCM) — 강체를 하나도 짓지 않으면 쓰지 않는다(B11)
     if (batteryHasRigidBody(cfg))
         writeSectionSolid(out, SID_SOLID_RIGID, 1);
-    writeSectionShell(out, SID_RIGID, 2, 5.0, 5, 0.8333);
+    // SECID 50(옛 강체 셸 섹션 — 아무도 안 썼다)은 쓰지 않는다(2026-12-03)
 
     writeHourglass(out, HGID_SOLID, 6, 0.10);
     writeHourglass(out, HGID_SHELL, 4, 0.10);

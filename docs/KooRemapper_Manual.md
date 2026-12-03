@@ -4481,6 +4481,10 @@ KooRemapper battery <config.yaml>
 > `Indenter_to_Cell` 도 쓰지 않습니다 — 전엔 `no_impactor: true` 의 `dent` · `side` 덱이 요소 없는 두 PART 를 쓰고 그 접촉이 PID 100 을
 > 가리켰습니다(종료 코드 0 · `info --strict` 도 PART 카드가 있어 통과). 강체(압입자 · 바닥판 · PCM)를 하나도 짓지 않는 덱은 강체 섹션
 > (SECID 11) · 재질(MID 7 `*MAT_RIGID`)도 쓰지 않습니다(적층 · 권취 — 전엔 늘 썼습니다 · 회귀 `test_battery_no_impactor_cards.py`).
+> 같은 날 아무도 가리키지 않는 카드 둘을 뺐습니다 — 옛 강체 셸 섹션 `*SECTION_SHELL` SECID 50(어느 PART 도 쓰지 않았습니다 · 모든 덱)과,
+> 압입자를 짓지 않는 `dent` · `side` 덱(`no_impactor` · `no_fixture`)의 압입자 변위 곡선 `Indenter_Displacement`(LCID 9901 — 그 덱엔
+> 처방 운동이 없습니다). 곡선 9901 은 압입자 처방 운동(`dent` · `side`) · 겉 압력(`bare` 의 `External_Pressure_Ramp`)이 가리킬 때만
+> 씁니다.
 >
 > **`batch.phase_modes` 판의 고정구(2026-11-22 · 사용자 결정)**: 단독 `mode: swell` · `bare` 는 고정구 넷(압입자 · 바닥판 · PCM · 탭)을
 > 다 뺍니다(그대로). `batch.phase_modes` 가 mode 를 정한 판은 그 판의 mode 와 설정에 **적은** `no_fixture` · `no_pcm` · `no_impactor` 로
