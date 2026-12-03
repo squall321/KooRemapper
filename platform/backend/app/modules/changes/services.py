@@ -34,6 +34,8 @@
     _common.sh 가 POSTGRES_USER 와 같은지 본다 — 초기화 슈퍼유저)라 가려지는 세션이 없다. 그래도 가려진(또는 track_activities 가 꺼진)
     세션이 있으면 시작을 알 수 없으므로 읽은 때 − 설정 changes_max_txn_age_s(KOORM_CHANGES_MAX_TXN_AGE_S) 이후를 미룬다(`held_back` 에 까닭).
     보이는 세션의 xact_start 가 비었으면(접속 중 · 커밋 직후) 트랜잭션 밖이라 세지 않는다(`_ACTIVITY`).
+  · 트랜잭션을 연 채 잊은 앱 접속(새는 접속)이 울타리를 묶는 시간은 앱 접속의 idle_in_transaction_session_timeout(설정
+    db_idle_in_txn_timeout_s · 기본 30분 — app/database.py)이 끊는다 — 그 뒤 DB 가 그 접속을 닫아 트랜잭션이 끝난다.
 """
 from __future__ import annotations
 

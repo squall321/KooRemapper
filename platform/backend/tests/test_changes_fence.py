@@ -217,6 +217,23 @@ async def test_connecting_and_just_committed_sessions_are_not_of_unknown_start(d
     assert seen == 0, f"트랜잭션 밖의 세션을 시작을 알 수 없는 세션으로 {reads}번 읽어 {seen}번 셌다"
 
 
+async def test_app_connections_end_a_forgotten_transaction_after_the_idle_limit(db):
+    """앱 접속은 트랜잭션을 연 채 잊혀도 db_idle_in_txn_timeout_s(기본 30분) 뒤 DB 가 끊는다 — 새는 접속이 울타리를 묶는 시간의 상한(사용자
+    결정 「유휴 트랜잭션 30분 한도」). DB 전역 설정이 아니라 앱 접속이 붙을 때 건다(출처 client) — 설정 없이 붙은 접속에는 없다."""
+    q = text("SELECT current_setting('idle_in_transaction_session_timeout'), source FROM pg_settings "
+             "WHERE name = 'idle_in_transaction_session_timeout'")
+    assert settings.db_idle_in_txn_timeout_s == 1800
+    async with engine.connect() as c:
+        assert (await c.execute(text("SHOW idle_in_transaction_session_timeout"))).scalar_one() == "30min"
+        assert tuple((await c.execute(q)).one()) == ("30min", "client")
+    bare = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with bare.connect() as c:
+            assert (await c.execute(q)).one().source != "client", "앱 밖 접속에도 걸렸다 — 전역 설정이 아니어야 한다"
+    finally:
+        await bare.dispose()
+
+
 async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):
     """pg_stat_activity 는 트랜잭션 안에서 처음 읽을 때 굳는다 — 같은 트랜잭션에서 두 번 물어도 그사이 열린 트랜잭션을 본다."""
     async with SessionLocal() as s:

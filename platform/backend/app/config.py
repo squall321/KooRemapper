@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # 포트 5436 — 5433 은 Debian/Ubuntu 의 두 번째 시스템 PostgreSQL 클러스터가 쓴다.
     # 배정표: HWAXPortal/docs/PORT-MAP.md. 바꿀 때 platform/.env 의 POSTGRES_PORT 와 함께.
     database_url: str = "postgresql+asyncpg://koorm:koorm@127.0.0.1:5436/koorm"
+    # 앱 접속(API · 워커)의 idle_in_transaction_session_timeout(초) — 트랜잭션을 연 채 잊은 접속을 DB 가 이만큼 뒤에 끊는다. 바뀐 것 목록의
+    # 울타리가 그런 접속의 시작 시각에 멈춰 있는 시간의 상한이다(사용자 결정 「유휴 트랜잭션 30분 한도」 · changes/services.py 머리글).
+    # 앱 접속에만 건다 — DB 전역 설정이 아니다(백업 pg_dump · psql 은 그대로). 0 이면 끈다(KOORM_DB_IDLE_IN_TXN_TIMEOUT_S).
+    db_idle_in_txn_timeout_s: int = 1800
 
     # --- auth ---
     jwt_secret: str = "dev-insecure-change-me"
