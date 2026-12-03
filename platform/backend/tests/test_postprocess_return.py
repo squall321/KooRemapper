@@ -975,6 +975,38 @@ async def test_a_crash_in_the_package_step_is_recorded_and_warned(db, owner, slu
 
 @_aio
 @needs_sphere
+@pytest.mark.parametrize("unknown", [True, False])
+async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(db, owner, slurm, own_key, monkeypatch, unknown):
+    """싣는 커밋이 깨졌고 다시 읽지도 못해 실렸는지 모르면(`OntoAttachError.unknown`) 원장 상태는 다섯째 `unknown` 이다 — 까닭 글은
+    그대로(「꾸러미를 싣다 깨졌다 — … 실렸는지 모른다 …」)이고 경고도 「실렸는지 모른다」 로 오른다(사용자 결정 D10 ③ — 예전엔 failed 라
+    「안 실렸다」 로 읽혔다). 되감겨 안 실린 것이 분명하면 그대로 failed 다. 잡은 어느 쪽이든 성공이다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+
+    async def lost(*a, **kw):
+        raise pr.report_svc.OntoAttachError("ConnectionDoesNotExistError: connection was closed", unknown=unknown)
+    monkeypatch.setattr(pr.report_svc, "attach_ontology", lost)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    onto = j.external_ref["ontology"]
+    assert onto["state"] == ("unknown" if unknown else "failed"), onto
+    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — " if unknown else "")
+    assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
+    if unknown:
+        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings
+        assert not any("싣지 못했다" in w for w in j.warnings or []), j.warnings
+    else:
+        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했다 — ") for w in j.warnings or []), j.warnings
+    from app.modules.jobs.schemas import external_summary
+    assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
+
+
+@_aio
+@needs_sphere
 async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, owner, slurm, own_key):
     """거절 까닭에 꾸러미의 key 가 실려도 원장에 남는다 — 겹친 관계의 key 에 NUL 이 있으면 예전에는 까닭이 그 글자를 날것으로 실어 원장(JSONB)
     쓰기가 깨졌고, 잡은 표지도 경고도 없이 성공으로 끝났다(검토 3차 11-14 결함 2e). 2만 자 key 도 까닭을 부풀리지 않는다(6b)."""

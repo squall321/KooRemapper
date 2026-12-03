@@ -339,7 +339,8 @@ _CORE_JOB_FIELDS = {
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
-    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state, why?}, images?} — 로컬 잡은 null.",
+    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state(loaded · absent · no_field · failed · "
+                "unknown — 실렸는지 모른다), why?}, images?} — 로컬 잡은 null.",
 }
 _CORE_MESSAGE_FIELD = {"message": "백엔드가 돌려준 결과 문구."}
 ListOperationsRow = _shape("ListOperationsRow", {
@@ -814,7 +815,8 @@ async def get_job(
     · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점을 가리킨다는 경고 등이다(막지 않고
       남긴다 · LS-DYNA 는 키워드 단계에서 멈춘다).
     · `external` — 외부 잡(stcx 제출 · 후처리 예약)의 요약 `{kind, cluster_state, ontology: {state, why?}}`(경로 · 토큰은 가린 꼴),
-      로컬 잡은 null. 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
+      로컬 잡은 null. ontology.state 는 다섯 — loaded · absent(꾸러미 없음) · no_field(옛 작성기) · failed(안 실렸다 · why) ·
+      unknown(실렸는지 모른다 · why — report_cae 로 확인). 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
       실어 온 후처리 예약이면 `external.images` 도 온다 — `post`(리포트를 만든 노드의 후처리 SIF `{from, node, present, size,
       sha256, version}` · 리포트 노드를 모르면 `{from: null, node, why}`) · `manifest_node_pre`(매니페스트를 쓴 노드에 깔려 있던
       전처리 SIF `{node, present, size, sha256, version, kooremapper_commit}` — 배포 상태이고 전처리가 실제로 쓴 판의 증거가
@@ -3232,8 +3234,8 @@ async def attach_cae_package(
     """후처리 해석 온톨로지 꾸러미(`dynaforge.onto_package`, <리포트 이름>.ontology.json)를 리포트에 싣는다 — 캠페인 수준만 행으로.
 
     리포트를 꾸러미 없이 올렸거나 후처리를 다시 돌려 새 꾸러미가 생겼을 때 쓴다. 리포트를 번들(.zip)로 올리면 같은 폴더 · 같은 이름 줄기의
-    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — null 인 성공 잡도
-    있다). 실렸는지 · 내용은 report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
+    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — loaded · absent ·
+    no_field · failed · unknown(실렸는지 모른다), null 인 성공 잡도 있다). 실렸는지 · 내용은 report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
     같은 머신에서만 된다. 리포트 소유자만.
 
     싣는 것은 캠페인 · 파트 판정 · 접촉 · 하중 경로 · 소견 · 응력 집중이다(런 · 파트 응답은 리포트의 케이스가 정본이라 행으로 싣지 않는다).
