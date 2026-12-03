@@ -30,9 +30,9 @@ import app as app_pkg
 import app.modules.sessions.services as ssvc
 from app.config import settings
 from app.database import SessionLocal, engine
-from app.models import ImpactReport, Job, Session
+from app.models import ImpactCase, ImpactReport, Job, Session
 from app.modules.changes import services as svc
-from app.shared import storage
+from app.shared import security, storage
 from app.worker import postprocess_return as pr
 from group_helpers import auth, client, drop, make_user
 
@@ -260,6 +260,110 @@ async def test_the_nightly_backup_dump_does_not_hold_the_fence(db):
     finally:
         await dump.dispose()
         await other.dispose()
+
+
+def _app_tracking_db(pids: list[int]):
+    """실제 앱 — 요청의 DB 세션이 붙은 백엔드 pid 를 적는 get_db 로 바꿔 둔다(그 pid 의 상태를 다른 접속에서 본다)."""
+    from app.database import get_db
+    from app.main import create_app
+    app = create_app()
+
+    async def tracked():
+        async with SessionLocal() as s:
+            pids.append((await s.execute(text("SELECT pg_backend_pid()"))).scalar_one())
+            try:
+                yield s
+            except Exception:
+                await s.rollback()
+                raise
+    app.dependency_overrides[get_db] = tracked
+    return app
+
+
+async def _slow_receiver(app, path: str, u, check) -> dict:
+    """ASGI 로 바로 GET 하고 첫 본문 조각에서 멈춘 채(느린 받는 쪽) check() 를 부른다 — {status, chunks, checked}."""
+    raw, _, qs = path.partition("?")
+    tok = security.create_access_token(u.id).encode()
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+             "path": raw, "raw_path": raw.encode(), "query_string": qs.encode(), "root_path": "",
+             "headers": [(b"host", b"t"), (b"authorization", b"Bearer " + tok)], "client": ("127.0.0.1", 1), "server": ("t", 80)}
+    got: dict = {"status": None, "chunks": 0, "checked": None}
+
+    async def receive():
+        await asyncio.sleep(3600)
+        return {"type": "http.disconnect"}
+
+    async def send(msg):
+        if msg["type"] == "http.response.start":
+            got["status"] = msg["status"]
+        elif msg["type"] == "http.response.body":
+            got["chunks"] += 1
+            if got["checked"] is None:
+                await asyncio.sleep(0.3)
+                got["checked"] = await check()
+    await app(scope, receive, send)
+    return got
+
+
+async def _state_of(pid: int) -> str | None:
+    """그 백엔드의 상태 — 요청의 연결을 다시 집지 않게 풀 밖의 새 접속으로 본다."""
+    eng = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with eng.connect() as c:
+            return (await c.execute(text("SELECT state FROM pg_stat_activity WHERE pid = :p"), {"p": pid})).scalar()
+    finally:
+        await eng.dispose()
+
+
+@pytest.mark.parametrize("what", ["download", "ndjson", "surface_bin"])
+async def test_a_slow_receiver_does_not_keep_the_requests_transaction_open(db, monkeypatch, what):
+    """응답 본문을 받는 쪽이 느려도 그 요청의 DB 트랜잭션은 이미 끝났다 — get_db 는 본문을 다 보낸 뒤에야 닫혀(FastAPI 0.136) 여러 조각으로
+    보내는 파일 · NDJSON 을 받는 내내 idle in transaction 이 울타리를 묶었다(검토 2차). 표면(surface.krsm)은 바이너리가 도는 동안에도 열어 두지
+    않는다. (한 조각 본문(JSON)은 상관자 미들웨어(BaseHTTPMiddleware)가 넘겨받는 즉시 라우트 쪽이 끝나 원래 묶지 않았다.)"""
+    from app.modules.sessions import routes as sroutes
+    from app.runner import surfmesh
+    monkeypatch.setattr(settings, "ratelimit_enabled", False)
+    u = await _user()
+    try:
+        sid = await _session(u)
+        async with client() as c:
+            r = await c.post(f"/api/v1/sessions/{sid}/files", files={"files": ("big.txt", b"x" * (3 * 1024 * 1024))},
+                             headers=auth(u))
+            assert r.status_code == 201, r.text
+            fid = r.json()["data"][0]["id"]
+        pids: list[int] = []
+        app = _app_tracking_db(pids)
+        path = {"download": f"/api/v1/sessions/{sid}/files/{fid}/download",
+                "surface_bin": f"/api/v1/sessions/{sid}/files/{fid}/surface-mesh.bin"}.get(what)
+        during_binary: list[str | None] = []
+        if what == "ndjson":
+            rid = ulid.new().str
+            async with SessionLocal() as s:
+                s.add(ImpactReport(id=rid, session_id=sid, user_id=u.id, kind="sphere", label="fence-ndjson"))
+                await s.flush()
+                s.add_all([ImpactCase(report_id=rid, case_key=f"Run_{i:03d}") for i in range(30)])
+                await s.commit()
+            path = f"/api/v1/analysis/runs/{rid}/export.ndjson"
+        if what == "surface_bin":
+            krsm = storage.session_abs_dir(u.id, sid) / "fake.krsm"
+            krsm.write_bytes(b"k" * (1024 * 1024))
+
+            async def fake_surface(deck, **kw):
+                during_binary.append(await _state_of(pids[-1]))
+                return surfmesh.SurfMesh(summary={}, bin_path=krsm, mode_used="parts", fallback=None, cache="miss")
+            monkeypatch.setattr(sroutes.surfmesh, "get_surface", fake_surface)
+
+        async def check():
+            return await _state_of(pids[-1])
+        got = await _slow_receiver(app, path, u, check)
+        assert got["status"] == 200, got
+        assert got["checked"] is not None and got["checked"] != "idle in transaction", (
+            "받는 쪽이 느린 동안 그 요청의 트랜잭션이 열려 있다 — 울타리가 그 시작에 묶인다", what, got)
+        if what == "surface_bin":
+            assert during_binary and during_binary[0] != "idle in transaction", ("표면 바이너리가 도는 동안 트랜잭션이 열려 있다",
+                                                                                 during_binary)
+    finally:
+        await drop(u)
 
 
 async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):

@@ -400,6 +400,9 @@ async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str
     pl = _pid_list(pids)
     files = await svc.list_files(db, session_id)
     sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    # 읽기는 끝났다 — 표면을 만드는 바이너리(캐시가 없으면 최대 surface_mesh_timeout_s)가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것
+    # 목록의 울타리가 그 시작에 멈춘다 · changes/services.py 머리글). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
     try:
         sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
                                         mode=mode, pids=pl)
