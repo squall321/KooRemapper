@@ -27,6 +27,11 @@ check('display', twMerge('inline-flex hidden'), 'hidden')
 check('대괄호 안 쌍점은 머리가 아니다', twMerge('grid-cols-[a:b] w-1 w-2'), 'grid-cols-[a:b] w-2')
 check('정렬은 따로', twMerge('text-left text-sm text-right'), 'text-sm text-right')
 check('빈 칸 정리', twMerge('  a   b  '), 'a b')
+check('굵기도 뒤가 이긴다', twMerge('text-base font-semibold text-sm font-medium'), 'text-sm font-medium')
+check('줄 높이 붙은 크기는 크기다(색을 지우지 않는다)', twMerge('text-danger text-sm text-sm/6'), 'text-danger text-sm/6')
+check('점으로 시작하는 임의 크기', twMerge('text-sm text-[.8rem] text-muted'), 'text-[.8rem] text-muted')
+check('!important 는 따로 센다', twMerge('w-full !w-24 w-28'), '!w-24 w-28')
+check('space-x-reverse 는 간격과 다르다', twMerge('space-x-2 space-x-reverse'), 'space-x-2 space-x-reverse')
 
 if (failed) { console.log(`${failed} FAILED`); throw new Error('twMerge check failed') }
 console.log('all ok')

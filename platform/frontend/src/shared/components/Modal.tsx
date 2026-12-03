@@ -35,6 +35,8 @@ export function Modal({ open, onClose, title, children, className, titleClassNam
       const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => n.offsetParent !== null)
       if (!items.length) { e.preventDefault(); el.focus(); return }
       const a = items[0], z = items[items.length - 1]
+      // 초점이 창 밖으로 빠졌으면(누른 단추가 꺼지거나 내용이 바뀌어 body 로) 창 안으로 되돌린다
+      if (!el.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? z : a).focus(); return }
       if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus() }
       else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus() }
     }
