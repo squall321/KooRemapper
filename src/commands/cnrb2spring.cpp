@@ -1174,6 +1174,7 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     // '죽은 PID 하나 → 새 PID 하나' 이관 가정이 성립하지 않고, 어느 쪽 강체가 원 경계조건을
     // 이어받아야 하는지는 물리로 정할 수 없다(사람이 정해야 한다).
     KooRemapper::ModelAssembler ma;
+    ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
     std::vector<std::string> addedBlocks, refLines;
     std::string headerBlock;
     bool pidOk = ma.processDeadReferences(work, deadPids, {}, {}, {}, "cnrb2spring",
@@ -1275,6 +1276,9 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     console.println(cg_fmt("[cnrb2spring] 죽은 참조: PID 축 %s, SID 축 %zu건",
                            pidOk ? "0건" : "남음", sidFindings.size()));
 
+    // `--strict-no-write` — 덱 머리에 실리던 목록(PID 축 · SID 축)을 콘솔로 다 낸다(덱은 원래부터 쓰지 않는다)
+    if (cfg.strictNoWrite && (!pidOk || !sidOk))
+        for (const auto& l : head) console.println(l);
     if (!pidOk) {
         console.error("[cnrb2spring] 지운 CNRB 의 PID 를 가리키는 자리가 남았습니다 "
                       "(pid_refs: warn 으로 낮출 수 있습니다)");
@@ -1297,9 +1301,9 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
 // 'eps 가 아직 뭔가 한다' 는 거짓 안내가 되지 않게 전용 [WARN] 을 내기 위해서다.
 static const char* CG_KEYS[] = {
     "model", "output", "axis", "target_pids", "gap", "k_engage", "k_axial", "k_rot", "eps",
-    "curve_range", "node_id_start", "elem_id_start", "card_id_start", "pid_refs", "flatten_includes"};
+    "curve_range", "node_id_start", "elem_id_start", "card_id_start", "pid_refs", "flatten_includes", "strict_no_write"};
 
-int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
+int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::string tabLine;
         if (KooRemapper::yamlScanTabIndent(yamlFile, tabLine)) {
@@ -1367,6 +1371,13 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
                 console.error("[cnrb2spring] axis 값 '" + val + "' 를 모릅니다. 허용값: x, y, z");
                 bad = true;
             }
+        } else if (key == "strict_no_write") {
+            bool ok = true;
+            cfg.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+            if (!ok) {
+                console.error("[cnrb2spring] strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
+                bad = true;
+            }
         } else if (key == "pid_refs") {
             if (val == "strict" || val == "warn") cfg.pidRefs = val;
             else {
@@ -1415,6 +1426,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "card_id_start") { if (cg_parseIntStrict(val, i)) cfg.cardIdStart = i;   else numErr(key, val); }
     }
     if (bad) { console.error("[cnrb2spring] 설정 값을 읽지 못해 멈췄습니다"); return 1; }
+    cfg.strictNoWrite = cfg.strictNoWrite || strictNoWrite;
     if (modelFile.empty())  { console.error("[cnrb2spring] 'model' 이 없습니다");  return 1; }
     if (outputFile.empty()) { console.error("[cnrb2spring] 'output' 이 없습니다"); return 1; }
 

@@ -477,7 +477,7 @@ static bool validateLikeAssemble(AssemblyOperation::Type type, Op AssemblyOperat
 }
 
 // ── Standalone restack ──────────────────────────────────────────────────────
-int runRestack(const std::string& yamlFile, ConsoleOutput& console) {
+int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::string tabLine;
         if (KooRemapper::yamlScanTabIndent(yamlFile, tabLine)) {
@@ -593,6 +593,13 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console) {
             // pid_refs 는 rc=1 강제의 유일한 탈출구다 — 읽는 자리가 없어 'warn' 이 통하지 않았다.
             // op 구조체(ModelAssembler 가 읽는 자리)와 검증용 원문 둘 다 채운다.
             else if (key == "pid_refs") { op.pidRefs = val; pidRefsRaw = val; }
+            // `--strict-no-write` 의 YAML 꼴(2026-12-03 D18) — 참 · 거짓 말고는 거절
+            else if (key == "strict_no_write") {
+                bool ok = true;
+                const bool on = KooRemapper::yamlBoolValue(val, ok);
+                if (!ok) { console.error("[restack] strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라"); return 1; }
+                strictNoWrite = strictNoWrite || on;
+            }
             else if (key == "layers") { inLayers = true; layersIndent = y.keyIndent(tr, indent); }
             continue;
         }
@@ -670,9 +677,19 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console) {
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
+    assembler.setStrictNoWrite(strictNoWrite);
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyRestack(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
+    {   // `--strict-no-write` — 못 옮긴 자리가 남으면 아무 파일도 쓰지 않고 목록을 콘솔로(마지막 줄은 [ERROR])
+        std::vector<std::string> listing;
+        const std::string why = assembler.strictNoWriteRefusal(listing);
+        if (!why.empty()) {
+            for (const auto& l : listing) console.println(l);
+            console.error("[restack] " + why);
+            return 1;
+        }
+    }
     if (!writeOutputChecked(assembler, outputPrefix, "restack", console)) return 1;
     console.println("[restack] Done -> " + outputPrefix + ".k");
     return 0;

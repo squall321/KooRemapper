@@ -121,6 +121,8 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    잘렸다고 말한다). 바로 쓰는 op 의 그 파일은 잘렸을 수 있다. op 이 [WARN] 으로 견디는 임시 쓰기(map 의 앞처리 평판)는\n";
     os << "    종료 코드를 바꾸지 않는다(2026-11-08)\n";
     os << "  - restack·merge 는 비운 PID 를 가리키던 자리를 옮기고, 못 옮기면 rc=1 (pid_refs: warn 으로 끌 수 있다)\n";
+    os << "    --strict-no-write(YAML strict_no_write: true)를 주면 그때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다\n";
+    os << "    (restack · merge · assemble · cnrb2spring · 2026-12-03 — 없으면 덱은 쓰고 rc=1)\n";
     os << "  - 실패하면 [ERROR] 줄을 찍고 종료 코드 1\n";
     os << "  - SIF 안 경로: /opt/kooremapper/bin/KooRemapper, 번들 재질 DB /opt/kooremapper/materials/material_db.json\n";
 }

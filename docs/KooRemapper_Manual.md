@@ -1353,6 +1353,7 @@ layers:
 | `pid_start` | 자동 PID 를 이 번호부터 발급 — 이미 쓰는 번호는 건너뜁니다(예약 대역 회피) | `0`(= 모델 최대 PID + 1) |
 | `layers[].pid` | 그 층 `*PART` 의 PID 를 직접 지정 — 이미 쓰는 번호면 **rc=1** | `0`(자동) |
 | `pid_refs` | 빈 파트를 가리키는 자리를 못 옮겼을 때의 종료 코드 — **`strict` / `warn` 만**. `strict` 는 rc=1(덱은 씁니다), `warn` 은 같은 보고 + rc=0 ([아래](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)) | `strict` |
+| `strict_no_write` | `true` 면 `strict` 에서 못 옮긴 자리가 남을 때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로(명령줄 `--strict-no-write` 와 같다 · 2026-12-03 · [아래](#--strict-no-write--못-옮긴-자리가-남으면-아무것도-쓰지-않기-2026-12-03)) | `false` |
 
 > **`element_type` 허용값(2026-09-18 변경)**: `solid`·`tshell`·`shell` **세 값만** 받습니다. 대소문자도 구분해
 > `SOLID` 조차 거절합니다 — `[ERROR] restack: unsupported element_type 'hex' (allowed: solid, tshell, shell)` 와 함께
@@ -1606,6 +1607,27 @@ rc=1 일 때의 마지막 출력입니다(위 예제 덱에서 `pid_refs` 를 �
 
 > `pid_refs: warn` 을 줘도 `[WARN] …` 요약 안의 **"못 옮긴 자리가 남아 rc=1 로 끝냅니다"** 줄은 그대로 나옵니다 —
 > 같은 보고를 그대로 내기 때문입니다. 실제 종료 코드는 0 이고, `[ERROR]` 마무리 줄은 나오지 않습니다.
+
+### `--strict-no-write` — 못 옮긴 자리가 남으면 아무것도 쓰지 않기 (2026-12-03)
+
+**플래그로만 켭니다** — 명령줄 `--strict-no-write` 또는 YAML 맨 위 `strict_no_write: true`(둘 중 하나면 켜집니다). `restack` · `merge` ·
+`assemble` · `cnrb2spring` 이 받습니다. `pid_refs: strict`(기본)에서 못 옮긴 자리가 남으면 **덱 · dynain · IGA 를 하나도 쓰지 않고**
+종료 코드 1 입니다 — 이미 있던 산출 파일도 그대로 둡니다. 덱 머리에 실리던 `$ KOOREMAPPER-PIDREF` 블록은 **콘솔로** 같은 줄 그대로
+내고, 마지막 줄은 `[ERROR] … --strict-no-write — … 덱 · dynain · IGA 를 하나도 쓰지 않았습니다 …` 한 줄입니다.
+
+```bash
+KooRemapper restack stacked.yaml --strict-no-write
+```
+
+- **없으면 오늘과 같습니다** — 덱을 쓰고 종료 코드 1(위 표). `pid_refs: warn` 은 플래그가 있어도 그대로입니다(덱을 쓰고 종료 코드 0).
+- `strict_no_write` 에 참 · 거짓(`true` · `false` · `yes` · `no` · `1` · `0`) 말고 다른 값을 주면 종료 코드 1 입니다.
+- `assemble` 은 그 자리를 낸 처리 **바로 뒤에** 멈춥니다 — 뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전입니다. 뒤에 `pid_refs: warn` 인
+  restack · merge 가 있으면 끝 판정이 바뀔 수 있어 끝까지 간 뒤 판정합니다. **앞 처리가 이미 쓴 곁 파일**(battery 덱 · warpage 진단)은
+  남습니다.
+- `cnrb2spring` 은 원래부터 strict 에서 남은 자리가 있으면 아무것도 쓰지 않습니다(종료 코드 1). 플래그를 주면 목록(`$ KOOREMAPPER-PIDREF`
+  · `$ KOOREMAPPER-SETREF`)을 콘솔로 다 냅니다.
+- 덱 계약 2차 계획 P1-11 의 「dangling 이면 덱을 아예 안 쓴다」 를 확인 전에는 플래그로만 넣은 것입니다(기본값은 오늘과 같다). 회귀
+  `test_strict_no_write.py`.
 
 ### 빈 파트 참조 예제 (2026-09-18 실행 확인)
 
@@ -3766,7 +3788,8 @@ operations:
 > **원 파트는 빈 파트로 남습니다** — 층마다 새 PID 가 생기므로 그 PID 를 가리키던 세트·접촉·이력은
 > 빈 파트를 가리키게 됩니다. `assemble` 도 단독 명령과 **같은 코드**로 옮길 수 있는 것을 옮기고,
 > 못 옮긴 자리가 남으면 **rc=1** 로 끝냅니다(덱은 씁니다). `pid_refs: warn` 이 유일한 탈출구입니다
-> ([§12](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)).
+> ([§12](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)). `--strict-no-write`(맨 위 `strict_no_write: true`)를 주면 그때 아무 파일도
+> 쓰지 않습니다([§12](#--strict-no-write--못-옮긴-자리가-남으면-아무것도-쓰지-않기-2026-12-03)).
 > 허용값 밖의 `pid_refs` 는 config 를 읽는 단계에서 거절합니다 —
 > `[ERROR] Failed to read config: Operation 1: invalid pid_refs 'loose' (must be one of strict, warn)`.
 
@@ -4924,6 +4947,7 @@ merge:
 | `method` | `voigt` / `reuss` / `vrh` | `vrh` |
 | `merge[]` | 병합 그룹(`pids` 합칠 리스트 + `name` 결과 파트 이름) | — |
 | `pid_refs` | 빈 파트를 가리키는 자리를 못 옮겼을 때의 종료 코드 — **`strict` / `warn` 만**. `strict` 는 rc=1(덱은 쓴다), `warn` 은 같은 보고 + rc=0 | `strict` |
+| `strict_no_write` | `true` 면 `strict` 에서 못 옮긴 자리가 남을 때 아무 파일도 쓰지 않고 목록을 콘솔로(명령줄 `--strict-no-write` 와 같다 · 2026-12-03) | `false` |
 
 `assemble` 안에서도 같은 op 를 쓸 수 있다. 다만 **표기가 다르다** — `merge:` 그룹 리스트가 아니라
 `pids:` / `name:` 을 op 항목에 바로 적는다(2026-09-18 실행 확인).
@@ -5076,6 +5100,7 @@ KooRemapper cnrb2spring <config.yaml>
 | `curve_range` | 1.0 | 병진 곡선 가로축 반범위 [mm] (`gap` 보다 커야 한다) |
 | `node_id_start` / `elem_id_start` / `card_id_start` | 90000001 / 9900001 / 990001 | 새 ID 시작 번호. 원본과 겹치면 조용히 밀지 않고 rc=1 |
 | `pid_refs` | strict | 지운 CNRB PID·SET SID 를 가리키던 참조가 남았을 때 `strict`=rc=1, `warn`=경고만 |
+| `strict_no_write` | false | `true` 면(명령줄 `--strict-no-write` 와 같다 · 2026-12-03) `strict` 에서 남은 자리의 목록(`$ KOOREMAPPER-PIDREF` · `SETREF`)을 콘솔로 다 낸다 — 덱은 원래부터 쓰지 않는다 |
 
 `eps` 는 더 이상 쓰지 않는다. 옛 설정을 그대로 돌리면 rc 는 0 이고 `[WARN] 'eps' 는 더 이상 쓰지 않습니다` 한 줄이 나온다.
 

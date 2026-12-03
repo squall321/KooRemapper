@@ -8,7 +8,8 @@ namespace KooRemapper { class ConsoleOutput; }
 
 int runWrap(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
 int runUpdate(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
-int runRestack(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
+// strictNoWrite — 명령줄 `--strict-no-write`(YAML `strict_no_write: true` 와 같다)
+int runRestack(const std::string& yamlFile, KooRemapper::ConsoleOutput& console, bool strictNoWrite = false);
 int runBend(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
 int runIndent(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
 int runFormstrain(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);

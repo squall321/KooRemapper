@@ -298,7 +298,7 @@ tension: 100.0
    cmds=["KooRemapper wrap wrap.yaml"], outputs=["cylinder_wrapped.k"],
    notes=["입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]"])
 op("restack", "메시 편집", "extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔", "적층 layer stack 두께분할",
-   "KooRemapper restack <config.yaml>",
+   "KooRemapper restack <config.yaml> [--strict-no-write]",
    files=boxed({"restack.yaml": """base_model: box.k
 output: box_stack
 operations:
@@ -347,6 +347,7 @@ operations:
           "*INCLUDE 가 있는 덱은 세트의 소비자를 다 볼 수 없어 세트를 펴지 않고 보고만 한다",
           "못 옮긴 자리가 하나라도 남으면 rc=1 이고 덱은 쓴다. 전체 목록은 덱 머리(*KEYWORD 바로 뒤)의 '$ KOOREMAPPER-PIDREF' 블록에 moved/left/manual/unknown/maybe 등급과 입력 덱 기준 줄 번호로 들어간다. maybe(화이트리스트 밖)는 rc 에 넣지 않는다",
           "pid_refs: strict(기본) | warn — warn 은 같은 보고를 하고 rc=0 으로 끝낸다(기존 파이프라인의 탈출구). 그 밖의 값은 rc=1 + invalid pid_refs. assemble 은 operations[] 항목 안에, 단독 restack 은 YAML 에 그대로 적는다",
+          "--strict-no-write(또는 YAML strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 · 덱 머리에 실리던 $ KOOREMAPPER-PIDREF 목록을 콘솔로 낸다(마지막 줄 [ERROR]). 없으면 오늘과 같다(덱을 쓰고 rc 1) · warn 은 그대로",
           "strict 가 기본인 이유 — pyKooCAE 체인과 플랫폼 워커는 종료 코드로만 성공을 판정한다. rc=0 이면 콘솔 경고가 자동화에 안 보인 채 그대로 솔버까지 간다"])
 op("update", "메시 편집", "dynain·k 파일의 *NODE 좌표로 모델 절점 좌표 덮어쓰기", "좌표갱신 dynain node",
    "KooRemapper update <config.yaml>",
@@ -465,7 +466,7 @@ r_tolerance: 0.5
           "키워드는 1열의 * 만(리더와 같다) — 들여 쓴 * 줄(제목 「  *Bolt」 등)은 데이터다(2026-11-22 — 전엔 그 제목에서 세트를",
           "  닫아 「NSID not found or empty」 로 CNRB 를 건너뛰고 rc 0)"])
 op("merge", "표면·재메시", "적층 파트들을 하나의 균질화 재질 층으로 병합 (voigt/reuss/vrh)", "병합 균질화 homogenize",
-   "KooRemapper merge <config.yaml>",
+   "KooRemapper merge <config.yaml> [--strict-no-write]",
    needs=["examples/merge/three_layer.k"],
    files={"merge.yaml": """model: examples/merge/three_layer.k
 output: three_layer_merged.k
@@ -483,6 +484,7 @@ merge:
           "*ELEMENT_MASS(_PART 포함)는 merge 에서도 옮기지 않고 manual 로 남긴다 — 변형마다 PID 칸 자리가 달라(EID·노드 ID·MASS·PID / _PART 는 PID·MASS) 잘못 짚으면 노드 ID 를 덮어쓴다. 집중질량은 직접 배분해라",
           "못 옮긴 자리가 하나라도 남으면 rc=1 이고 덱은 쓴다. 전체 목록은 덱 머리(*KEYWORD 바로 뒤)의 '$ KOOREMAPPER-PIDREF' 블록에 moved/left/manual/unknown/maybe 등급과 입력 덱 기준 줄 번호로 들어간다. maybe(화이트리스트 밖)는 rc 에 넣지 않는다",
           "pid_refs: strict(기본) | warn — warn 은 같은 보고를 하고 rc=0 으로 끝낸다. 그 밖의 값은 rc=1 + invalid pid_refs. assemble 은 operations[] 항목 안에, 단독 merge 는 YAML 에 그대로 적는다",
+          "--strict-no-write(또는 YAML strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 · 덱 머리에 실리던 $ KOOREMAPPER-PIDREF 목록을 콘솔로 낸다(마지막 줄 [ERROR]). 없으면 오늘과 같다(덱을 쓰고 rc 1) · warn 은 그대로",
           "위 사례의 three_layer.k 는 *MAT_ADD_THERMAL_EXPANSION 2 건이 죽은 PID 를 가리켜 '옮김' 으로 보고된다 — 못 옮긴 자리가 없어 rc=0 이다",
           "assemble 의 merge 는 모르는 *MAT_* 를 Card 1 = MID RO E PR 로 읽어 본다(GENERIC) — 열 재질(*MAT_THERMAL_* · *MAT_T01~T18)은 읽지 않는다",
           "  (2026-11-08 — 예전엔 *MAT_T01 의 TMID TRO TGRLC 를 읽어 같은 번호 구조 재질의 E 를 TGRLC 로 덮었다)"])
@@ -661,7 +663,7 @@ swaps:
           "  쌓인 다른 재질은 둔다(예전엔 첫 칸이 그 MID 인 *MAT_ 블록을 다 지웠다). 번들이 그 번호를 다시 받고 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 새 재질에 붙는다",
           "pids: [..] / swap_all: true 도 가능. PART 카드가 PID SECID MID 3필드뿐인 모델(generate box 출력 등)도 된다"])
 op("assemble", "재료·어셈블리", "replace·squeeze·restack·update 등 여러 파트 연산을 순차 적용하고 초기응력 누적", "조립 복합 pipeline",
-   "KooRemapper assemble <config.yaml>",
+   "KooRemapper assemble <config.yaml> [--strict-no-write]",
    files=boxed({"asm.yaml": """base_model: box.k
 output: box_assembled
 operations:
@@ -677,6 +679,9 @@ material:
    cmds=[BOX_CMD, "KooRemapper assemble asm.yaml"], outputs=["box_assembled.k"],
    notes=["operations[].type 는 각 op 이름(replace squeeze restack offset disconnect update generate ...)",
           "restack·merge 항목은 operations[] 안에 pid_refs: strict(기본) | warn 을 받는다 — 비운 PID 를 가리키던 자리를 못 옮기면 strict 는 rc=1(덱은 쓴다), warn 은 같은 보고에 rc=0. 자세한 것은 help restack·help merge",
+          "--strict-no-write(또는 맨 위 strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 ·",
+          "  목록($ KOOREMAPPER-PIDREF)은 콘솔로. 그 자리를 낸 처리 바로 뒤에 멈춘다(뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전 — 뒤에",
+          "  pid_refs: warn 인 restack · merge 가 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일은 남는다",
           "output == base_model(in-place)은 assemble 만 받는다 — 다 읽은 뒤 덱만 그 자리에 쓴다. 인클루드 · 설정 · 처리의 입력",
           "  (detail_flat · dat_file · bundle · dynain …) · .dynain/IGA 곁 파일이 읽는 파일과 같으면 아무것도 쓰지 않고 rc 1(2026-11-07)",
           "루프 안에서 덱보다 먼저 쓰는 곁 파일(warpage debug 진단 · battery 덱)은 처리 전에 **모든** 처리의 입력과 견준다 —",
@@ -753,7 +758,7 @@ rbe:
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1"])
 op("cnrb2spring", "하중·경계·접촉", "CNRB 체결점을 두 강체 + 유격 discrete beam 조인트로 분할",
    "볼트 유격 gap clearance 나사 체결 스프링 discrete beam 측면낙하",
-   "KooRemapper cnrb2spring <config.yaml>",
+   "KooRemapper cnrb2spring <config.yaml> [--strict-no-write]",
    needs=["examples/cnrb2spring/two_plate_bolt.k"],
    files={"spring.yaml": """model: examples/cnrb2spring/two_plate_bolt.k
 output: two_plate_bolt_spring.k
@@ -783,7 +788,9 @@ pid_refs: strict
           "gap·k_engage·k_axial·k_rot 는 실측이 아닌 가정값이다 — 기본값을 쓰면 콘솔에 그 사실을 알린다.",
           "새 ID 는 고정 번호대(노드 9000만·요소 990만·카드 99만)다. 원본과 겹치면 조용히 밀지 않고 rc=1 이다.",
           "  재질 번호대는 공용 재질 훑기로 견준다(2026-11-08) — 열 재질의 TMID 는 MID 가 아니고(예전 거짓 겹침) 쌓인 재질 묶음의 MID 는 센다",
-          "CNRB 가 잇는 두 파트는 요소 연결성으로 판정한다. 세트 안의 '*NODE 에 없는 ID' 는 제외하고 몇 개인지 알린다."])
+          "CNRB 가 잇는 두 파트는 요소 연결성으로 판정한다. 세트 안의 '*NODE 에 없는 ID' 는 제외하고 몇 개인지 알린다.",
+          "pid_refs: strict(기본)에서 지운 CNRB 의 PID · SID 를 가리키는 자리가 남으면 원래부터 아무것도 쓰지 않고 rc 1 이다.",
+          "  --strict-no-write(또는 strict_no_write: true · 2026-12-03)를 주면 그 목록($ KOOREMAPPER-PIDREF · SETREF)을 콘솔로 다 낸다"])
 op("contact", "하중·경계·접촉", "접촉 정의 분석·생성·자동감지·변환·수정·삭제를 한 YAML 로 순차 실행", "접촉 contact tied detect",
    "KooRemapper contact <config.yaml>",
    files=boxed({"contact.yaml": """model: box.k

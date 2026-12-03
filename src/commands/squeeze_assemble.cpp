@@ -506,7 +506,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 /**
  * Assemble: combine operations (replace, squeeze) on a full model
  */
-int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
+int runAssemble(const std::string& configFile, const ConsoleOutput& console, bool strictNoWrite) {
     Timer timer;
 
     // Determine config directory for relative paths
@@ -564,6 +564,16 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
     assembler.setDynamicRelaxation(config.dynamicRelaxation);
     assembler.setDynainEmbed(config.dynainEmbed);
     assembler.setFlattenIncludes(config.flattenIncludes);   // 로드 전에 — base_model 의 닫힘을 펼쳐 읽는다
+    assembler.setStrictNoWrite(strictNoWrite || config.strictNoWrite);
+    // `--strict-no-write` 로 멈출 때 — 덱 머리에 실리던 목록을 콘솔로 내고 마지막 줄은 [ERROR] 한 줄(플랫폼은 끝 줄로 요약한다)
+    auto refuseNoWrite = [&]() -> bool {
+        std::vector<std::string> listing;
+        const std::string why = assembler.strictNoWriteRefusal(listing);
+        if (why.empty()) return false;
+        for (const auto& l : listing) console.println(l);
+        console.error("[assemble] " + why);
+        return true;
+    };
     bool firstIsGenerate = !config.operations.empty() &&
                            config.operations[0].type == AssemblyOperation::GENERATE;
     if (!firstIsGenerate) {
@@ -731,10 +741,20 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
             console.println(msg);
         }
         assembler.infoMessages.clear();
+        // `--strict-no-write` — 못 옮긴 자리가 생기면 그 자리에서 멈춘다(덱은 어차피 쓰지 않는다 — 뒤 처리가 곁 파일을 쓰기 전에).
+        //   뒤에 pid_refs: warn 인 restack · merge 가 있으면 끝 판정이 warn 으로 바뀔 수 있어 끝까지 간다(플래그 없는 판정과 같게)
+        bool laterWarn = false;
+        for (size_t j = i + 1; j < config.operations.size(); ++j) {
+            const auto& o = config.operations[j];
+            if ((o.type == AssemblyOperation::RESTACK && o.restack.pidRefs == "warn") ||
+                (o.type == AssemblyOperation::MERGE && o.merge.pidRefs == "warn")) laterWarn = true;
+        }
+        if (!laterWarn && refuseNoWrite()) return 1;
     }
 
     // 4. Write output
     std::cout << "\n";
+    if (refuseNoWrite()) return 1;
     console.info("Writing output: " + outputPrefix + ".k");
     if (!assembler.writeOutput(outputPrefix)) {
         console.error(assembler.getErrorMessage());

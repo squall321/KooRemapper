@@ -194,6 +194,12 @@ public:
     // pid_refs: strict(기본) | warn — strict 는 옮기지 못한 참조가 남으면 덱을 쓴 뒤 rc=1 로 끝낸다
     void setPidRefPolicy(const std::string& policy) { pidRefPolicy_ = policy; }
     const std::string& getPidRefPolicy() const { return pidRefPolicy_; }
+    // `--strict-no-write` · YAML `strict_no_write: true`(2026-12-03 D18 — 플래그로만 켠다). pid_refs: strict 에서 못 옮긴 자리가 남으면
+    // 덱 · dynain · IGA 를 하나도 쓰지 않는다(writeOutput 이 거절한다 · 끄면 오늘과 같다 — 덱은 쓰고 rc 1)
+    void setStrictNoWrite(bool on) { strictNoWrite_ = on; }
+    // 켜져 있고 strict 에서 못 옮긴 자리가 남았으면 거절 까닭 한 줄(아니면 빈 문자열). listing 에 덱 머리에 실리던
+    // $ KOOREMAPPER-PIDREF 블록 줄을 담는다 — 부르는 쪽이 콘솔로 낸다(덱을 쓰지 않으니 목록이 갈 자리가 콘솔뿐이다)
+    std::string strictNoWriteRefusal(std::vector<std::string>& listing) const;
 
     // 자기 구현으로 덱을 쓰는 경로(단독 merge)도 assemble 과 똑같은 참조 처리를 쓰게 하는 진입점.
     // lines 를 그 자리에서 고치고(옮길 수 있는 참조 이관), 덱 머리에 넣을 $ 블록을 headerBlock 에,
@@ -448,6 +454,7 @@ private:
     std::string buildPidRefHeaderBlock() const;
     std::vector<PidRefFinding> pidRefFindings_;
     std::string pidRefPolicy_ = "strict";
+    bool strictNoWrite_ = false;   // `--strict-no-write` — strictNoWriteRefusal
 
     // Restack helpers
     int detectExtrusionAxis(const std::vector<const Element*>& elems) const;

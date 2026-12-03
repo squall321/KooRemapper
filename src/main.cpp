@@ -404,7 +404,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  3. Generates reverse (tensile) prestress via Hooke's law");
         console.println("  Use with LS-DYNA dynamic relaxation to model interference fits.");
     } else if (helpCmd == "assemble") {
-        console.println("Usage: KooRemapper assemble <config.yaml>");
+        console.println("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");
         std::cout << "\n";
         console.println("Assemble a full model with sequential part operations.");
         std::cout << "\n";
@@ -420,6 +420,8 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  output: result               # Output prefix (no extension)");
         console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION");
         console.println("  dynain_embed: true           # Embed dynain inline (no .dynain file)");
+        console.println("  strict_no_write: true        # = --strict-no-write: leftover restack/merge refs (pid_refs: strict)");
+        console.println("                               #   -> write nothing (deck/.dynain/IGA), list to console, exit 1");
         console.println("  material:");
         console.println("    E: 210000.0                # Global Young's modulus");
         console.println("    nu: 0.3                    # Global Poisson's ratio");
@@ -1201,7 +1203,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  spider  One centroid master node for the whole selection");
         console.println("  face    One centroid master node per selected face");
     } else if (helpCmd == "restack") {
-        console.println("Usage: KooRemapper restack <config.yaml>");
+        console.println("Usage: KooRemapper restack <config.yaml> [--strict-no-write]");
         std::cout << "\n";
         console.println("Re-divide an extruded solid part into stacked layers.");
         console.println("In-plane mesh is kept; only the thickness direction is rebuilt.");
@@ -1235,6 +1237,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  - PID: layers[].pid pins one layer, pid_start moves the automatic run to a free band");
         console.println("    (default = max PID + 1). A pid already used by the model exits 1 — nothing is renumbered");
         console.println("  - References to that empty PID are migrated where possible; leftovers exit 1 (pid_refs: warn)");
+        console.println("    --strict-no-write (or strict_no_write: true): leftovers write nothing and go to the console");
         console.println("  - disconnect op can follow restack for CZM/Peri separation");
         console.println("  - See examples/assemble_display/restack_guide.md for full docs");
     } else if (helpCmd == "bend") {
@@ -1567,6 +1570,19 @@ static int runHelp(ConsoleOutput& console, int argc, char* argv[]) {
         std::cout << "  " << n << " " << op->summary << "   [" << op->category << "]\n";
     }
     return 0;
+}
+
+// `--strict-no-write`(2026-12-03 D18 — 플래그로만 켠다) — restack · merge · assemble · cnrb2spring. pid_refs: strict 에서 못 옮긴 자리가
+// 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다(YAML `strict_no_write: true` 와 같다). 설정 경로는 플래그가 아닌 첫 인자다
+static std::string configArgWithStrictNoWrite(int argc, char* argv[], bool& strictNoWrite) {
+    strictNoWrite = false;
+    std::string cfg;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--strict-no-write") strictNoWrite = true;
+        else if (cfg.empty()) cfg = a;
+    }
+    return cfg;
 }
 
 static int runMain(int argc, char* argv[]) {
@@ -2314,12 +2330,14 @@ static int runMain(int argc, char* argv[]) {
     // Assemble command
     // @lat: [[commands/assemble]]
     if (command == "assemble") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper assemble <config.yaml>");
+        bool strictNoWrite = false;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runAssemble(argv[2], console);
+        return runAssemble(cfgPath, console, strictNoWrite);
     }
 
     // Matswap command
@@ -2635,12 +2653,14 @@ static int runMain(int argc, char* argv[]) {
     // Restack command
     // @lat: [[commands/restack]]
     if (command == "restack") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper restack <config.yaml>");
+        bool strictNoWrite = false;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper restack <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runRestack(argv[2], console);
+        return runRestack(cfgPath, console, strictNoWrite);
     }
 
     // Bend command
@@ -2863,12 +2883,14 @@ static int runMain(int argc, char* argv[]) {
     // Cnrb2Spring command
     // @lat: [[commands/cnrb2spring]]
     if (command == "cnrb2spring") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper cnrb2spring <config.yaml>");
+        bool strictNoWrite = false;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper cnrb2spring <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runCnrb2Spring(argv[2], console);
+        return runCnrb2Spring(cfgPath, console, strictNoWrite);
     }
 
     // HFDamp command
@@ -2894,12 +2916,14 @@ static int runMain(int argc, char* argv[]) {
 
     // Merge command
     if (command == "merge") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper merge <config.yaml>");
+        bool strictNoWrite = false;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper merge <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runMerge(argv[2], console);
+        return runMerge(cfgPath, console, strictNoWrite);
     }
 
     // Strip command

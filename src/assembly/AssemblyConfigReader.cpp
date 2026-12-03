@@ -369,6 +369,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     config.flattenIncludes = KooRemapper::yamlBoolValue(val, ok);
                     if (!ok) throw std::runtime_error("flatten_includes 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
                     section = Section::NONE;
+                } else if (key == "strict_no_write") {
+                    // `--strict-no-write` 의 YAML 꼴(2026-12-03 D18) — 참 · 거짓 말고는 거절(오타를 조용히 거짓으로 읽지 않는다)
+                    bool ok = true;
+                    config.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+                    if (!ok) throw std::runtime_error("strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
+                    section = Section::NONE;
                 } else if (key == "operations") {
                     section = Section::OPERATIONS;
                     inOperationItem = false;

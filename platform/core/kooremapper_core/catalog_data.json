@@ -3661,6 +3661,15 @@
           "description": "지운 CNRB PID·SET SID 를 가리키던 참조가 남았을 때: strict=rc=1, warn=경고만"
         },
         {
+          "name": "strict_no_write",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "strict_no_write",
+          "required": false,
+          "default": false,
+          "description": "Optional, default false (since 2026-12-03; the same as the command-line flag --strict-no-write). This op already writes nothing when references to the deleted CNRB PID or *SET_NODE_LIST SID are left under pid_refs: strict (rc 1); with this on it also prints the full list (the $ KOOREMAPPER-PIDREF and $ KOOREMAPPER-SETREF blocks that pid_refs: warn puts at the head of the deck) to the console. pid_refs: warn is unchanged. A value other than true/false is refused (rc 1)."
+        },
+        {
           "name": "flatten_includes",
           "type": "boolean",
           "role": "yaml_field",
@@ -3788,6 +3797,13 @@
             "warn"
           ],
           "desc": "Policy for references left pointing at the deleted CNRB PID (scanned by the shared restack/merge dead-reference code) or at the deleted *SET_NODE_LIST SID (scanned by this op). 'strict' (default) reports them and ends with rc=1; 'warn' reports them and ends with rc=0. No other failure can be lowered by this key. Nothing is migrated automatically: splitting one rigid body into two means the tool cannot decide which half should inherit a boundary condition."
+        },
+        {
+          "path": "strict_no_write",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "desc": "Optional, default false (since 2026-12-03; the same as the command-line flag --strict-no-write). This op already writes nothing when references to the deleted CNRB PID or *SET_NODE_LIST SID are left under pid_refs: strict (rc 1); with this on it also prints the full list (the $ KOOREMAPPER-PIDREF and $ KOOREMAPPER-SETREF blocks that pid_refs: warn puts at the head of the deck) to the console. pid_refs: warn is unchanged. A value other than true/false is refused (rc 1)."
         },
         {
           "path": "flatten_includes",
@@ -8962,7 +8978,7 @@
             "strict",
             "warn"
           ],
-          "desc": "(restack, merge) Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config."
+          "desc": "(restack, merge) Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config. With strict_no_write: true (or --strict-no-write) strict writes nothing instead (since 2026-12-03)."
         },
         {
           "path": "operations[].pid_start",
@@ -10636,6 +10652,13 @@
           "required": false,
           "desc": "Optional, default false (since 2026-10-17). When the model *INCLUDEs other files, read the whole closure flattened into one standalone deck — each *INCLUDE card replaced by its file's body in LS-DYNA reading order, the include files' *KEYWORD lines dropped — and write the result as one file without *INCLUDE. Without it the op edits only the main deck and stops with exit code 1 (naming this key) when its target parts, materials or cards live only inside an include. Refused when the closure cannot be read completely, has a cycle, or an *INCLUDE + / - or an include *KEYWORD changes the field width.",
           "default": "false"
+        },
+        {
+          "path": "strict_no_write",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "desc": "Optional, default false (since 2026-12-03; the same as the command-line flag --strict-no-write — either one turns it on). With pid_refs: strict (the default), if any reference to what restack/merge emptied could not be migrated, nothing is written — no deck, no .dynain, no IGA file; an existing output file is left as it was — the run exits 1 and the dangling list (the $ KOOREMAPPER-PIDREF block that would head the deck) is printed to the console, ending with one [ERROR] line. Without it the deck is still written and the run exits 1, as before. pid_refs: warn is unchanged (deck written, rc 0). A value other than true/false is refused (rc 1). In assemble the run stops right after the operation that left such references (before later operations write side files such as battery decks), unless a later restack/merge sets pid_refs: warn; side files that earlier operations already wrote stay."
         }
       ],
       "presets": null
@@ -10752,7 +10775,14 @@
             "strict",
             "warn"
           ],
-          "desc": "Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config."
+          "desc": "Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config. With strict_no_write: true (or --strict-no-write) strict writes nothing instead (since 2026-12-03)."
+        },
+        {
+          "path": "strict_no_write",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "desc": "Optional, default false (since 2026-12-03; the same as the command-line flag --strict-no-write — either one turns it on). With pid_refs: strict (the default), if any reference to what restack/merge emptied could not be migrated, nothing is written — no deck, no .dynain, no IGA file; an existing output file is left as it was — the run exits 1 and the dangling list (the $ KOOREMAPPER-PIDREF block that would head the deck) is printed to the console, ending with one [ERROR] line. Without it the deck is still written and the run exits 1, as before. pid_refs: warn is unchanged (deck written, rc 0). A value other than true/false is refused (rc 1)."
         },
         {
           "path": "merge",
@@ -11032,12 +11062,19 @@
           "path": "pid_refs",
           "type": "enum",
           "required": false,
-          "desc": "Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config.",
+          "desc": "Policy for references that still point at what restack/merge emptied — the dead PID, the deleted elements, the deleted nodes. strict (default): the deck is still written, but if anything could not be migrated the run ends with rc=1. warn: the same report, rc=0 — the escape hatch for existing pipelines (못 옮기면 rc=1, warn 은 rc=0). Any other value is rejected with rc=1 and \"invalid pid_refs '<value>' (must be one of strict, warn)\", and no output is written. The full list is in the `$ KOOREMAPPER-PIDREF` block at the head of the output deck (right after *KEYWORD); findings graded `maybe` are reported but never raise rc. MCP/web jobs and the pyKooCAE chain judge success by exit code only, so rc=1 shows up as a failed job — read the deck-head block, not the config. With strict_no_write: true (or --strict-no-write) strict writes nothing instead (since 2026-12-03).",
           "values": [
             "strict",
             "warn"
           ],
           "default": "strict"
+        },
+        {
+          "path": "strict_no_write",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "desc": "Optional, default false (since 2026-12-03; the same as the command-line flag --strict-no-write — either one turns it on). With pid_refs: strict (the default), if any reference to what restack/merge emptied could not be migrated, nothing is written — no deck, no .dynain, no IGA file; an existing output file is left as it was — the run exits 1 and the dangling list (the $ KOOREMAPPER-PIDREF block that would head the deck) is printed to the console, ending with one [ERROR] line. Without it the deck is still written and the run exits 1, as before. pid_refs: warn is unchanged (deck written, rc 0). A value other than true/false is refused (rc 1)."
         },
         {
           "path": "pid_start",

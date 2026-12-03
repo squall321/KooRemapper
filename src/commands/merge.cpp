@@ -121,6 +121,7 @@ struct mg_Config {
     // 옮기지 못한 PID 참조가 남았을 때의 정책(기본 strict) — 값은 assemble 의 merge op 과 같은 표에서 온다.
     KooRemapper::PidRefPolicy pidRefs = KooRemapper::PidRefPolicy::STRICT;
     bool badValue = false;  // 지원하지 않는 direction/method/pid_refs 값을 만났다
+    bool strictNoWrite = false;   // `--strict-no-write` · `strict_no_write: true` — strict 에서 못 옮긴 자리가 남으면 덱을 쓰지 않는다(D18)
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -280,6 +281,14 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
             // 단독 merge 에서는 그냥 통과해, strict 게이트의 유일한 탈출구가 명령마다 달랐다.
             if (!KooRemapper::parsePidRefPolicy(val, cfg.pidRefs)) {
                 console.error("merge: invalid pid_refs '" + val + "' (must be one of strict, warn)");
+                cfg.badValue = true;
+            }
+        } else if (key == "strict_no_write") {
+            // `--strict-no-write` 의 YAML 꼴(2026-12-03 D18) — 참 · 거짓 말고는 거절
+            bool ok = true;
+            cfg.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+            if (!ok) {
+                console.error("merge: strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
                 cfg.badValue = true;
             }
         } else if (key == "merge") {
@@ -879,7 +888,7 @@ static mg_MatProps mg_homogenize(
 // Main: runMerge
 // ─────────────────────────────────────────────────────────────
 
-int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
+int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::string tabLine;
         if (KooRemapper::yamlScanTabIndent(yamlFile, tabLine)) {
@@ -889,6 +898,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     }
     mg_Config cfg = mg_parseConfig(yamlFile, console);
     if (cfg.badValue) return 1;
+    cfg.strictNoWrite = cfg.strictNoWrite || strictNoWrite;
     if (cfg.modelPath.empty() || cfg.groups.empty()) {
         console.error("Invalid config: model and merge groups required");
         return 1;
@@ -1165,17 +1175,6 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     }
 
-    console.info("\nWriting output: " + cfg.outputPath);
-
-    // 원본 덱의 개행을 따른다 — 안 그러면 원본 줄만 CRLF 로 남고 새 줄이 LF 가 되어 갈린다.
-    KooRemapper::DeckWriter outf_w(cfg.outputPath,
-                                   KooRemapper::deck_newline::detect(cfg.modelPath));
-    std::ostream& outf = outf_w.stream();
-    if (!outf_w.ok()) {
-        console.error("Cannot open output: " + cfg.outputPath);
-        return 1;
-    }
-
     // Build set of nodes still in use (remaining + new elements) for orphan removal
     std::set<int> usedNodeIds;
     for (auto& [eid, el] : mdl.elems) {
@@ -1190,8 +1189,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     // 매달린 채 해석까지 조용히 통과한다. assemble 의 merge 와 **같은 코드**로 옮길 수 있는 것은
     // 옮기고(세트 구성원·비-tied 접촉을 합친 PID 로), 못 옮긴 것은 덱 머리 블록과 콘솔로 알린다.
     // 옮기지 못한 자리가 남으면 rc=1 (pid_refs: warn 이면 같은 보고를 하고 rc=0).
+    // ★출력 파일을 열기 전에 한다(2026-12-03 D18) — `--strict-no-write` 면 못 옮긴 자리가 남을 때 아무것도 쓰지 않는다.
+    //   콘솔 말은 예전 자리(출력 파일을 연 뒤)에서 낸다 — 플래그가 없으면 화면이 예전과 같다
     std::string pidRefBlock;
     std::vector<std::string> pidRefAddedBlocks;
+    std::vector<std::string> pidRefLines;
     bool pidRefOk = true;
     {
         std::set<int> deadPids;
@@ -1214,13 +1216,34 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         for (const auto& gr : results) newPids.push_back(gr.pid);
 
         KooRemapper::ModelAssembler ma;
-        std::vector<std::string> pidRefLines;
+        ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
         pidRefOk = ma.processDeadReferences(
             mdl.rawLines, deadPids, deadEids, deadNodes, newPids, "merge",
             (cfg.pidRefs == KooRemapper::PidRefPolicy::WARN) ? "warn" : "strict",
             pidRefAddedBlocks, pidRefBlock, pidRefLines);
-        for (const auto& ln : pidRefLines) console.info(ln);
     }
+
+    if (!pidRefOk && cfg.strictNoWrite) {
+        for (const auto& ln : pidRefLines) console.info(ln);
+        std::istringstream bs(pidRefBlock);
+        for (std::string bl; std::getline(bs, bl);) console.println(bl);
+        console.error("[merge] --strict-no-write — 합친 파트를 가리키던 자리를 다 옮기지 못해 덱을 쓰지 않았습니다: " + cfg.outputPath +
+                      " (목록은 위 $ KOOREMAPPER-PIDREF 줄 · 덱을 쓰고 rc 1 로 끝내려면 플래그를 빼고, 알고도 넘기려면 pid_refs: warn)");
+        return 1;
+    }
+
+    console.info("\nWriting output: " + cfg.outputPath);
+
+    // 원본 덱의 개행을 따른다 — 안 그러면 원본 줄만 CRLF 로 남고 새 줄이 LF 가 되어 갈린다.
+    KooRemapper::DeckWriter outf_w(cfg.outputPath,
+                                   KooRemapper::deck_newline::detect(cfg.modelPath));
+    std::ostream& outf = outf_w.stream();
+    if (!outf_w.ok()) {
+        console.error("Cannot open output: " + cfg.outputPath);
+        return 1;
+    }
+    for (const auto& ln : pidRefLines) console.info(ln);
+
 
     // Copy raw lines, filtering removed elements and orphan nodes
     bool inElemBlock = false;

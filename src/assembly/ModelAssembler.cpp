@@ -4001,7 +4001,9 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
     }
     if (found.size() > kShow) {
         infoMessages.push_back("    ... 그 밖 " + std::to_string(found.size() - kShow) +
-                               " 건은 출력 덱 머리의 $ KOOREMAPPER-PIDREF 블록에 있습니다");
+                               (strictNoWrite_ && pidRefPolicy_ != "warn"
+                                    ? " 건은 아래 콘솔의 $ KOOREMAPPER-PIDREF 줄에 있습니다"
+                                    : " 건은 출력 덱 머리의 $ KOOREMAPPER-PIDREF 블록에 있습니다"));
     }
     if (maybeCount > 0) {
         infoMessages.push_back("    (그 중 모르는 자리 " + std::to_string(maybeCount) +
@@ -4012,6 +4014,9 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
         if (pidRefPolicy_ == "warn") {
             // 로그만 읽는 사람이 rc 를 잘못 읽지 않게 한다 — 예전엔 warn 으로 돌려도 'rc=1' 이라고 찍었다
             infoMessages.push_back("    못 옮긴 자리가 남았지만 pid_refs: warn 이라 rc=0 으로 끝냅니다(덱은 씁니다).");
+        } else if (strictNoWrite_) {
+            infoMessages.push_back("    못 옮긴 자리가 남아 rc=1 로 끝냅니다 — --strict-no-write 라 덱 · dynain · IGA 를 쓰지 않습니다"
+                                   "(목록은 콘솔의 $ KOOREMAPPER-PIDREF 줄).");
         } else {
             infoMessages.push_back("    못 옮긴 자리가 남아 rc=1 로 끝냅니다(덱은 씁니다)."
                                    " pid_refs: warn 을 주면 같은 보고를 하고 rc=0 으로 끝냅니다.");
@@ -5719,9 +5724,34 @@ static bool finishDeckFile(std::ofstream& f, const std::string& path, std::strin
     return deck_write::finish(f, path, &why);   // 공용 자리로 옮겼다(3차 4판 L-18 — 덱 아닌 쓰기도 같이 쓴다)
 }
 
+std::string ModelAssembler::strictNoWriteRefusal(std::vector<std::string>& listing) const {
+    listing.clear();
+    if (!strictNoWrite_ || pidRefPolicy_ == "warn") return std::string();
+    size_t left = 0;   // writeOutput 끝의 rc 판정과 같은 셈 — maybe 는 넣지 않는다
+    for (const auto& f : pidRefFindings_)
+        if (f.grade != "moved" && f.grade != "maybe") ++left;
+    if (left == 0) return std::string();
+    std::istringstream bs(buildPidRefHeaderBlock());
+    for (std::string ln; std::getline(bs, ln);) listing.push_back(ln);
+    return "--strict-no-write — restack/merge 가 비운 PID·지운 요소·지운 노드를 아직 가리키는 자리가 " + std::to_string(left) +
+           " 건 남아 덱 · dynain · IGA 를 하나도 쓰지 않았습니다(목록은 위 $ KOOREMAPPER-PIDREF 줄 · 덱을 쓰고 rc 1 로 끝내려면 플래그를 빼고, "
+           "알고도 넘기려면 pid_refs: warn)";
+}
+
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::string outputFile = outputPrefix + ".k";
     std::string dynainFile = outputPrefix + ".dynain";
+
+    // `--strict-no-write`(D18) — 파일을 하나라도 열기 전에 거절한다. 목록은 부르는 쪽이 strictNoWriteRefusal 로 먼저 내지만, 놓친 길이
+    //   있어도 덱이 나가지 않게 여기서도 막는다
+    {
+        std::vector<std::string> listing;
+        const std::string why = strictNoWriteRefusal(listing);
+        if (!why.empty()) {
+            errorMessage_ = why;
+            return false;
+        }
+    }
 
     // ★쓰기 관문(2026-11-07 · 헤더의 `noteInput` 주석) — 파일을 하나라도 열기 **전에** 이번에 쓸 파일 전부(덱 · dynain · IGA ·
     //   부르는 쪽이 적은 곁 파일)를 읽은 파일(모델 · 인클루드 닫힘 · apply* 와 부르는 쪽이 적은 입력 · 명령줄 설정)과 견준다.
