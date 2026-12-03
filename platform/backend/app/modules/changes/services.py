@@ -36,7 +36,7 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Text, cast, func, literal, or_, select, text, true, tuple_, union_all
+from sqlalchemy import Text, and_, cast, func, literal, or_, select, text, true, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -97,35 +97,54 @@ def _cols(at, event: str, id_, session_id, **extra) -> tuple:
 
 
 def _sources(viewer: User, affiliation: str) -> dict:
-    """사건 이름 → 그 사건 줄을 내는 SELECT(시야를 건 것)."""
+    """사건 이름 → (그 사건 줄을 내는 SELECT(시야를 건 것), 시각 칸, id 칸). 시각 칸마다 색인이 있다(0032 · 리포트는 처음부터)."""
     seen = select(Session.id).where(visibility.visible_filter(viewer))
     return {
-        SESSION_CREATED: select(*_cols(Session.created_at, SESSION_CREATED, Session.id, Session.id, name=Session.name))
-        .where(visibility.visible_filter(viewer)),
-        FILE_UPLOADED: select(*_cols(SessionFile.created_at, FILE_UPLOADED, SessionFile.id, SessionFile.session_id,
-                                     filename=SessionFile.filename, size_bytes=SessionFile.size_bytes))
-        .where(SessionFile.kind == "input", SessionFile.session_id.in_(seen)),
-        JOB_FINISHED: select(*_cols(Job.finished_at, JOB_FINISHED, Job.id, Job.session_id, operation=Job.operation,
-                                    status=Job.status))
-        .where(Job.finished_at.is_not(None), or_(Job.user_id == viewer.id, Job.session_id.in_(seen))),
-        REPORT_INGESTED: select(*_cols(ImpactReport.created_at, REPORT_INGESTED, ImpactReport.id, ImpactReport.session_id,
-                                       kind=ImpactReport.kind, label=ImpactReport.label))
-        .where(_readable_scope(viewer.id, affiliation, viewer)),
+        SESSION_CREATED: (select(*_cols(Session.created_at, SESSION_CREATED, Session.id, Session.id, name=Session.name))
+                          .where(visibility.visible_filter(viewer)), Session.created_at, Session.id),
+        FILE_UPLOADED: (select(*_cols(SessionFile.created_at, FILE_UPLOADED, SessionFile.id, SessionFile.session_id,
+                                      filename=SessionFile.filename, size_bytes=SessionFile.size_bytes))
+                        .where(SessionFile.kind == "input", SessionFile.session_id.in_(seen)),
+                        SessionFile.created_at, SessionFile.id),
+        JOB_FINISHED: (select(*_cols(Job.finished_at, JOB_FINISHED, Job.id, Job.session_id, operation=Job.operation,
+                                     status=Job.status))
+                       .where(Job.finished_at.is_not(None), or_(Job.user_id == viewer.id, Job.session_id.in_(seen))),
+                       Job.finished_at, Job.id),
+        REPORT_INGESTED: (select(*_cols(ImpactReport.created_at, REPORT_INGESTED, ImpactReport.id, ImpactReport.session_id,
+                                        kind=ImpactReport.kind, label=ImpactReport.label))
+                          .where(_readable_scope(viewer.id, affiliation, viewer)), ImpactReport.created_at, ImpactReport.id),
         # 리포트를 잃은 런(지워져 report_id 가 빈 런)은 받은 시각도 없는 것으로 본다 — ingest_status 와 같다
-        CAMPAIGN_RUN_INGESTED: select(*_cols(CampaignRun.ingested_at, CAMPAIGN_RUN_INGESTED, CampaignRun.id,
-                                             ImpactReport.session_id, campaign_id=CampaignRun.campaign_id,
-                                             run_key=CampaignRun.run_key, report_id=CampaignRun.report_id))
-        .select_from(CampaignRun).join(Campaign, Campaign.id == CampaignRun.campaign_id)
-        .join(ImpactReport, ImpactReport.id == CampaignRun.report_id)
-        .where(Campaign.created_by == viewer.id, CampaignRun.ingested_at.is_not(None)),
-        AUTO_RUN_FINISHED: select(*_cols(AutoRun.finished_at, AUTO_RUN_FINISHED, AutoRun.run_ref, AutoRun.run_session_id,
-                                         state=AutoRun.stage, profile=AutoRun.profile, report_id=AutoRun.report_id))
-        .where(AutoRun.finished_at.is_not(None), true() if is_service(viewer) else AutoRun.created_by == viewer.id),
-        RECIPE_RUN_FINISHED: select(*_cols(RecipeRun.finished_at, RECIPE_RUN_FINISHED, RecipeRun.id, RecipeRun.session_id,
-                                           status=RecipeRun.status, recipe=Recipe.name, version=RecipeRun.version))
-        .select_from(RecipeRun).join(Recipe, Recipe.id == RecipeRun.recipe_id)
-        .where(RecipeRun.finished_at.is_not(None), true() if viewer.is_system_admin else RecipeRun.user_id == viewer.id),
+        CAMPAIGN_RUN_INGESTED: (select(*_cols(CampaignRun.ingested_at, CAMPAIGN_RUN_INGESTED, CampaignRun.id,
+                                              ImpactReport.session_id, campaign_id=CampaignRun.campaign_id,
+                                              run_key=CampaignRun.run_key, report_id=CampaignRun.report_id))
+                                .select_from(CampaignRun).join(Campaign, Campaign.id == CampaignRun.campaign_id)
+                                .join(ImpactReport, ImpactReport.id == CampaignRun.report_id)
+                                .where(Campaign.created_by == viewer.id, CampaignRun.ingested_at.is_not(None)),
+                                CampaignRun.ingested_at, CampaignRun.id),
+        AUTO_RUN_FINISHED: (select(*_cols(AutoRun.finished_at, AUTO_RUN_FINISHED, AutoRun.run_ref, AutoRun.run_session_id,
+                                          state=AutoRun.stage, profile=AutoRun.profile, report_id=AutoRun.report_id))
+                            .where(AutoRun.finished_at.is_not(None),
+                                   true() if is_service(viewer) else AutoRun.created_by == viewer.id),
+                            AutoRun.finished_at, AutoRun.run_ref),
+        RECIPE_RUN_FINISHED: (select(*_cols(RecipeRun.finished_at, RECIPE_RUN_FINISHED, RecipeRun.id, RecipeRun.session_id,
+                                            status=RecipeRun.status, recipe=Recipe.name, version=RecipeRun.version))
+                              .select_from(RecipeRun).join(Recipe, Recipe.id == RecipeRun.recipe_id)
+                              .where(RecipeRun.finished_at.is_not(None),
+                                     true() if viewer.is_system_admin else RecipeRun.user_id == viewer.id),
+                              RecipeRun.finished_at, RecipeRun.id),
     }
+
+
+def _after(event: str, at, id_, cur: tuple[datetime, str, str]):
+    """이 갈래에서 커서 뒤의 줄 — (at, event, id) > (t, e, i) 는 at > t OR (at = t AND (event, id) > (e, i)) 다. 갈래 안에서 event 는
+    상수라 (event, id) > (e, i) 가 참 · 거짓 · id > i 가운데 하나로 풀리고, 식은 시각 칸의 범위 조건이 되어 시각 색인이 걸린다(줄 묶음
+    비교 그대로는 색인을 못 쓴다). 견줌은 바이트 순(C)이다 — ORDER BY 와 같다."""
+    t, e, i = cur
+    if event.encode() > e.encode():
+        return at >= t
+    if event.encode() < e.encode():
+        return at > t
+    return and_(at >= t, or_(at > t, cast(id_, Text).collate(_BYTES) > i))
 
 
 async def _horizon(db: AsyncSession) -> tuple[datetime, str]:
@@ -150,14 +169,18 @@ async def changes(db: AsyncSession, viewer: User, *, affiliation: str, cursor: s
     `held_back_since` · `held_back`(울타리에 걸려 미룬 사건이 있으면 울타리 시각과 까닭, 없으면 null)."""
     after = decode_cursor(cursor) if cursor else None
     fence, why = await _horizon(db)
-    src = _sources(viewer, affiliation)
-    ev = union_all(*(src[k] for k in (kinds or EVENTS))).subquery("ev")
+    since = since if since is None or since.tzinfo else since.replace(tzinfo=timezone.utc)
+    src, branches = _sources(viewer, affiliation), []
+    for k in kinds or EVENTS:
+        q, at, rid = src[k]
+        if since is not None:
+            q = q.where(at >= since)
+        if after is not None:
+            q = q.where(_after(k, at, rid, after))
+        branches.append(q)
+    ev = union_all(*branches).subquery("ev")
     event, id_ = ev.c.event.collate(_BYTES), ev.c.id.collate(_BYTES)
     q = select(ev.c.at, ev.c.event, ev.c.id, ev.c.session_id, ev.c.extra)
-    if since is not None:
-        q = q.where(ev.c.at >= (since if since.tzinfo else since.replace(tzinfo=timezone.utc)))
-    if after is not None:
-        q = q.where(tuple_(ev.c.at, event, id_) > tuple_(*after))
     rows = (await db.execute(q.order_by(ev.c.at, event, id_).limit(limit + 1))).all()
     ready = [r for r in rows if r.at < fence]       # 시각 오름이라 앞부분이다 — 울타리 뒤의 줄은 미룬 것
     page, more = ready[:limit], len(ready) > limit

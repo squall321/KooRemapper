@@ -96,8 +96,8 @@ class Session(Base):
     visibility: Mapped[str] = mapped_column(
         String(16), default="private", server_default="private", index=True, nullable=False
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    created_at: Mapped[datetime] = mapped_column(   # 바뀐 것 목록(0032)
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -122,8 +122,8 @@ class SessionFile(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     sha256: Mapped[str | None] = mapped_column(String(64))
     meta: Mapped[dict | None] = mapped_column(JSONB)  # info parse: nodes/elems/parts/bbox/includes
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    created_at: Mapped[datetime] = mapped_column(   # 바뀐 것 목록(0032)
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
 
     session: Mapped[Session] = relationship(back_populates="files")
@@ -274,7 +274,7 @@ class Job(Base):
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
     # ── 외부 잡(다른 클러스터에 던진 것) ───────────────────────────────────
     # 로컬 잡은 워커의 자식 프로세스라 워커가 죽으면 같이 죽는다. 외부 잡은 아니다 —
     # stcx 에 던진 4시간짜리는 API 를 재기동해도 계속 돈다. 그래서 수명 판정을
@@ -627,7 +627,7 @@ class RecipeRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
 
 
 # ───────────── 캠페인 — 런 묶음과 그 적재 상태(요청서 DF-01 · 마이그레이션 0021) ─────────────
@@ -686,7 +686,7 @@ class CampaignRun(Base):
     content_sha256: Mapped[str | None] = mapped_column(String(64))
     ingest_state: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending", nullable=False)
     reject_reason: Mapped[str | None] = mapped_column(Text)
-    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
     # ② 출처 · 유효성(DF-02 · DF-03 · 2026-11-22) — 런 목록이 보낸 그대로 둔다. 판정은 저장하지 않고 읽을 때 캠페인 문턱으로 센다.
     provenance: Mapped[dict | None] = mapped_column(JSONB)          # 래퍼 · 처방 · 설정 sha · SIF · tool_commit …
     config_generation: Mapped[str | None] = mapped_column(String(64))   # 사람이 붙이는 설정 세대 이름표
@@ -855,5 +855,5 @@ class AutoRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
                                                  nullable=False)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
 
