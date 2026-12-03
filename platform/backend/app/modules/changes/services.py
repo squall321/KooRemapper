@@ -8,8 +8,12 @@
   job.finished           jobs.finished_at             잡 주인이거나 세션이 보이면(jobs/routes 의 읽기 관문)
   report.ingested        impact_reports.created_at    reports/services._readable_scope(주인 · 같은 소속 · 보이는 세션)
   campaign_run.ingested  campaign_runs.ingested_at    캠페인 주인 · 리포트를 가진 런만(ingest_status 가 받은 시각을 그렇게 읽는다)
-  auto_run.finished      auto_runs.finished_at        만든 사람 · 게이트웨이 서비스 계정(auto/drop._run)
+  auto_run.finished      auto_runs.finished_at        만든 사람(auto/drop._run)
   recipe_run.finished    recipe_runs.finished_at      돌린 사람 · 시스템 관리자(recipes/routes 의 실행 읽기)
+
+게이트웨이 서비스 계정(auto 와 같은 KOORM_AUTO_SERVICE_EMAILS — auto/services.is_service)은 위 술어 대신 **모든** 사건을 보되 머리 칸
+(event · at · id · session_id)만 받는다 — 이름 · 파일명 · 종류 · 라벨 같은 요약 칸은 싣지 않고, 내용은 사용자 신원으로 다시 읽는다(사용자
+결정 「서비스 계정은 전부, 머리만」).
 
 차례는 (at, event, id) 오름이다. 커서가 마지막 줄의 셋을 다 들고 다음 쪽은 그보다 큰 줄부터라, 같은 시각이 여럿이어도 겹치거나 빠지지
 않는다. 이름 · id 는 "C" 정렬(바이트 순)로 견준다 — DB 로캘과 무관하다. 행이 지워지면(세션 · 리포트 · 캠페인) 그 사건도 목록에서
@@ -97,40 +101,47 @@ def _cols(at, event: str, id_, session_id, **extra) -> tuple:
 
 
 def _sources(viewer: User, affiliation: str) -> dict:
-    """사건 이름 → (그 사건 줄을 내는 SELECT(시야를 건 것), 시각 칸, id 칸). 시각 칸마다 색인이 있다(0032 · 리포트는 처음부터)."""
+    """사건 이름 → (그 사건 줄을 내는 SELECT(시야를 건 것), 시각 칸, id 칸). 시각 칸마다 색인이 있다(0032 · 리포트는 처음부터).
+    게이트웨이 서비스 계정은 시야 술어 없이 모든 사건을 머리 칸만으로 본다(머리글)."""
+    head_only = is_service(viewer)
+
+    def see(cond):
+        return true() if head_only else cond
+
+    def cols(at, event: str, id_, session_id, **extra) -> tuple:
+        return _cols(at, event, id_, session_id, **({} if head_only else extra))
     seen = select(Session.id).where(visibility.visible_filter(viewer))
     return {
-        SESSION_CREATED: (select(*_cols(Session.created_at, SESSION_CREATED, Session.id, Session.id, name=Session.name))
-                          .where(visibility.visible_filter(viewer)), Session.created_at, Session.id),
-        FILE_UPLOADED: (select(*_cols(SessionFile.created_at, FILE_UPLOADED, SessionFile.id, SessionFile.session_id,
-                                      filename=SessionFile.filename, size_bytes=SessionFile.size_bytes))
-                        .where(SessionFile.kind == "input", SessionFile.session_id.in_(seen)),
+        SESSION_CREATED: (select(*cols(Session.created_at, SESSION_CREATED, Session.id, Session.id, name=Session.name))
+                          .where(see(visibility.visible_filter(viewer))), Session.created_at, Session.id),
+        FILE_UPLOADED: (select(*cols(SessionFile.created_at, FILE_UPLOADED, SessionFile.id, SessionFile.session_id,
+                                     filename=SessionFile.filename, size_bytes=SessionFile.size_bytes))
+                        .where(SessionFile.kind == "input", see(SessionFile.session_id.in_(seen))),
                         SessionFile.created_at, SessionFile.id),
-        JOB_FINISHED: (select(*_cols(Job.finished_at, JOB_FINISHED, Job.id, Job.session_id, operation=Job.operation,
-                                     status=Job.status))
-                       .where(Job.finished_at.is_not(None), or_(Job.user_id == viewer.id, Job.session_id.in_(seen))),
+        JOB_FINISHED: (select(*cols(Job.finished_at, JOB_FINISHED, Job.id, Job.session_id, operation=Job.operation,
+                                    status=Job.status))
+                       .where(Job.finished_at.is_not(None), see(or_(Job.user_id == viewer.id, Job.session_id.in_(seen)))),
                        Job.finished_at, Job.id),
-        REPORT_INGESTED: (select(*_cols(ImpactReport.created_at, REPORT_INGESTED, ImpactReport.id, ImpactReport.session_id,
-                                        kind=ImpactReport.kind, label=ImpactReport.label))
-                          .where(_readable_scope(viewer.id, affiliation, viewer)), ImpactReport.created_at, ImpactReport.id),
+        REPORT_INGESTED: (select(*cols(ImpactReport.created_at, REPORT_INGESTED, ImpactReport.id, ImpactReport.session_id,
+                                       kind=ImpactReport.kind, label=ImpactReport.label))
+                          .where(see(_readable_scope(viewer.id, affiliation, viewer))), ImpactReport.created_at, ImpactReport.id),
         # 리포트를 잃은 런(지워져 report_id 가 빈 런)은 받은 시각도 없는 것으로 본다 — ingest_status 와 같다
-        CAMPAIGN_RUN_INGESTED: (select(*_cols(CampaignRun.ingested_at, CAMPAIGN_RUN_INGESTED, CampaignRun.id,
-                                              ImpactReport.session_id, campaign_id=CampaignRun.campaign_id,
-                                              run_key=CampaignRun.run_key, report_id=CampaignRun.report_id))
+        CAMPAIGN_RUN_INGESTED: (select(*cols(CampaignRun.ingested_at, CAMPAIGN_RUN_INGESTED, CampaignRun.id,
+                                             ImpactReport.session_id, campaign_id=CampaignRun.campaign_id,
+                                             run_key=CampaignRun.run_key, report_id=CampaignRun.report_id))
                                 .select_from(CampaignRun).join(Campaign, Campaign.id == CampaignRun.campaign_id)
                                 .join(ImpactReport, ImpactReport.id == CampaignRun.report_id)
-                                .where(Campaign.created_by == viewer.id, CampaignRun.ingested_at.is_not(None)),
+                                .where(see(Campaign.created_by == viewer.id), CampaignRun.ingested_at.is_not(None)),
                                 CampaignRun.ingested_at, CampaignRun.id),
-        AUTO_RUN_FINISHED: (select(*_cols(AutoRun.finished_at, AUTO_RUN_FINISHED, AutoRun.run_ref, AutoRun.run_session_id,
-                                          state=AutoRun.stage, profile=AutoRun.profile, report_id=AutoRun.report_id))
-                            .where(AutoRun.finished_at.is_not(None),
-                                   true() if is_service(viewer) else AutoRun.created_by == viewer.id),
+        AUTO_RUN_FINISHED: (select(*cols(AutoRun.finished_at, AUTO_RUN_FINISHED, AutoRun.run_ref, AutoRun.run_session_id,
+                                         state=AutoRun.stage, profile=AutoRun.profile, report_id=AutoRun.report_id))
+                            .where(AutoRun.finished_at.is_not(None), see(AutoRun.created_by == viewer.id)),
                             AutoRun.finished_at, AutoRun.run_ref),
-        RECIPE_RUN_FINISHED: (select(*_cols(RecipeRun.finished_at, RECIPE_RUN_FINISHED, RecipeRun.id, RecipeRun.session_id,
-                                            status=RecipeRun.status, recipe=Recipe.name, version=RecipeRun.version))
+        RECIPE_RUN_FINISHED: (select(*cols(RecipeRun.finished_at, RECIPE_RUN_FINISHED, RecipeRun.id, RecipeRun.session_id,
+                                           status=RecipeRun.status, recipe=Recipe.name, version=RecipeRun.version))
                               .select_from(RecipeRun).join(Recipe, Recipe.id == RecipeRun.recipe_id)
                               .where(RecipeRun.finished_at.is_not(None),
-                                     true() if viewer.is_system_admin else RecipeRun.user_id == viewer.id),
+                                     see(true() if viewer.is_system_admin else RecipeRun.user_id == viewer.id)),
                               RecipeRun.finished_at, RecipeRun.id),
     }
 

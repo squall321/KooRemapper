@@ -50,8 +50,9 @@ async def list_changes(
     `held_back`(까닭 글)이 실리고, 없으면 둘 다 null 이다. 긴 쓰기(큰 덱 검사 · 리포트 반입)가 열린 동안 목록은 기다린다.
 
     시야는 각 대상의 읽기와 같다 — 세션 · 파일 · 잡은 세션이 보이면(잡은 주인도), 리포트는 리포트 읽기 술어, 캠페인 런은 캠페인 주인, 자동
-    실행은 만든 사람(게이트웨이 서비스 계정은 모두), 레시피 실행은 돌린 사람(시스템 관리자는 모두). 울타리의 근거는 changes/services.py
-    머리글.
+    실행은 만든 사람, 레시피 실행은 돌린 사람(시스템 관리자는 모두). 게이트웨이 서비스 계정(KOORM_AUTO_SERVICE_EMAILS)은 모든 사건을 보되
+    머리 칸(event · at · id · session_id)만 받는다 — 요약 칸이 없고, 내용은 사용자 신원으로 다시 읽는다. 울타리의 근거는
+    changes/services.py 머리글.
     """
     picked = _kinds(kinds)
     aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret)

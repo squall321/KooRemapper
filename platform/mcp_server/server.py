@@ -5325,7 +5325,7 @@ ListChangesOut = _shape("ListChangesOut", {
     "events": ("사건 줄(시각 · 이름 · id 오름) — [{event, at(ISO 8601), id, session_id(없으면 null), 요약 칸}]. 요약 칸 — "
                "session.created: name · file.uploaded: filename · size_bytes · job.finished: operation · status · report.ingested: "
                "kind · label · campaign_run.ingested: campaign_id · run_key · report_id · auto_run.finished: state · profile · report_id · "
-               "recipe_run.finished: status · recipe · version."),
+               "recipe_run.finished: status · recipe · version. 게이트웨이 서비스 계정에는 요약 칸이 없다(머리 칸 넷만)."),
     "next_cursor": "다음 호출의 cursor — 사건이 없으면 받은 cursor 그대로(cursor 없이 불렀는데 사건이 없으면 null).",
     "truncated": "true 면 이 쪽 뒤에 사건이 더 있다 — next_cursor 로 곧바로 이어 받는다.",
     "held_back_since": ("미룬 사건이 있으면 울타리 시각(ISO 8601) — 아직 열린 쓰기가 끝나지 않아 이 시각 이후의 사건은 다음 호출에 온다. "
@@ -5360,8 +5360,10 @@ async def list_changes(
     다음 호출에 낸다. 미뤘으면 held_back_since(그 시각)와 held_back(까닭)이 실리고 next_cursor 는 그 시각을 넘지 않는다 — 같은 cursor
     로 잠시 뒤 다시 부른다.
 
-    시야 — 부른 사람이 그 대상을 읽을 수 있는 사건만 나온다(세션 · 파일 · 잡 · 리포트는 공개 범위와 리포트 읽기 규칙, 캠페인 런 · 자동 실행 ·
-    레시피 실행은 주인 것). 지워진 대상의 사건은 나오지 않는다. 틀린 cursor 는 오류다. 읽기만 한다."""
+    시야 — 부른 사람이 그 대상을 읽을 수 있는 사건만 나온다(세션 · 파일 · 잡 · 리포트는 공개 범위와 리포트 읽기 규칙, 캠페인 런 · 자동
+    실행은 주인 것, 레시피 실행은 돌린 사람 · 시스템 관리자는 모두). 게이트웨이 서비스 계정은 모든 사건을 보되 머리 칸(event · at · id ·
+    session_id)만 받는다 — 내용은 사용자 신원으로 그 대상의 도구를 다시 부른다. 지워진 대상의 사건은 나오지 않는다. 틀린 cursor 는
+    오류다. 읽기만 한다."""
     params: dict = {"limit": limit}
     if cursor:
         params["cursor"] = cursor

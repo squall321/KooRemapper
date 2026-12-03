@@ -221,7 +221,7 @@ file.uploaded(입력 파일) · job.finished(잡) · report.ingested(리포트) 
 
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `list_changes` | cursor?, since?, kinds?, limit? | GET /changes | 읽을 수 있는 사건을 (시각 · 이름 · id) 오름으로 한 쪽씩(limit 1~500 · 기본 100) — events[{event, at, id, session_id, 요약 칸}] · next_cursor(사건이 없으면 받은 커서) · truncated · held_back_since · held_back. 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면 낸다(늦은 커밋도 빠지지 않는다 — 미뤘으면 held_back_since · held_back, 커서는 그 시각을 넘지 않는다). 시야는 대상의 읽기와 같다(세션 · 파일 · 잡 · 리포트는 공개 범위 · 리포트 읽기 술어, 캠페인 런은 주인, 자동 실행은 만든 사람 · 서비스 계정, 레시피 실행은 돌린 사람 · 시스템 관리자). 틀린 커서는 400 |
+| `list_changes` | cursor?, since?, kinds?, limit? | GET /changes | 읽을 수 있는 사건을 (시각 · 이름 · id) 오름으로 한 쪽씩(limit 1~500 · 기본 100) — events[{event, at, id, session_id, 요약 칸}] · next_cursor(사건이 없으면 받은 커서) · truncated · held_back_since · held_back. 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면 낸다(늦은 커밋도 빠지지 않는다 — 미뤘으면 held_back_since · held_back, 커서는 그 시각을 넘지 않는다). 시야는 대상의 읽기와 같다(세션 · 파일 · 잡 · 리포트는 공개 범위 · 리포트 읽기 술어, 캠페인 런은 주인, 자동 실행은 만든 사람, 레시피 실행은 돌린 사람 · 시스템 관리자). 게이트웨이 서비스 계정은 모든 사건을 머리 칸(event · at · id · session_id)만으로 본다 — 요약 칸이 없고 내용은 사용자 신원으로 다시 읽는다. 틀린 커서는 400 |
 
 ## 자동 파이프라인 (포털 계약 v1.1 — 서비스 신원이 부른다)
 

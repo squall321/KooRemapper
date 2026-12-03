@@ -227,7 +227,8 @@ async def test_the_kinds_filter_and_unknown_names(db):
 
 async def test_each_event_follows_the_read_rule_of_its_target(db, monkeypatch):
     """같은 그룹은 공개 세션의 세션 · 파일 · 잡 · 리포트를 보고, 다른 그룹은 아무것도 못 본다. 세션을 닫으면 바로 안 보인다.
-    캠페인 런 · 자동 실행 · 레시피 실행은 주인 것(자동 실행은 게이트웨이 서비스 계정, 레시피 실행은 시스템 관리자도)."""
+    캠페인 런 · 자동 실행 · 레시피 실행은 주인 것(레시피 실행은 시스템 관리자도). 게이트웨이 서비스 계정은 모든 사건을 머리 칸만으로 본다
+    (사용자 결정 「서비스 계정은 전부, 머리만」 — 요약 칸이 없다)."""
     g = _dept()
     owner, mate, other = await make_user(db, g), await make_user(db, g), await make_user(db, _dept())
     admin, service = await make_user(db, _dept()), await make_user(db, _dept())
@@ -258,13 +259,24 @@ async def test_each_event_follows_the_read_rule_of_its_target(db, monkeypatch):
             assert await ids(mate) == shared | {mates_job}, "같은 그룹은 세션 · 파일 · 잡 · 리포트만(캠페인 · 자동 · 레시피는 주인 것)"
             assert await ids(other) == set(), "다른 그룹이 사건을 봤다"
             assert await ids(admin) == {rr}, "시스템 관리자는 레시피 실행만 모두 본다(세션 · 리포트는 공개 범위 그대로)"
-            assert await ids(service) == {auto}, "게이트웨이 서비스 계정은 자동 실행만 모두 본다"
+            everything = shared | {run, auto, rr, closed, mates_job}
+
+            async def service_heads() -> list[dict]:
+                """서비스 계정은 모두를 본다 — 공유 시험 DB 에 남은 먼 앞날의 남의 행은 이 시험의 창(분 단위) 밖이다."""
+                return [e for e in (await _all(c, service, t0, 500))[0] if datetime.fromisoformat(e["at"]) < t0 + timedelta(minutes=1)]
+            heads = await service_heads()
+            assert {e["id"] for e in heads} == everything, "게이트웨이 서비스 계정은 모든 사건을 본다"
+            assert all(set(e) == {"event", "at", "id", "session_id"} for e in heads), [e for e in heads if len(e) != 4]
+            assert {e["event"] for e in heads} == set(svc.EVENTS)
+            by_owner = {e["id"]: e for e in (await _all(c, owner, t0, 500))[0]}
+            assert by_owner[sid]["name"] and by_owner[fid]["filename"] and by_owner[rr]["recipe"], "주인은 요약 칸을 그대로 받는다"
             # 세션을 닫으면 같은 그룹에서 바로 사라진다 — 주인은 그대로
             async with SessionLocal() as s:
                 await s.execute(update(Session).where(Session.id == sid).values(visibility="private"))
                 await s.commit()
             assert await ids(mate) == {mates_job}
             assert await ids(owner) == shared | {run, auto, rr, closed, mates_job}
+            assert {e["id"] for e in await service_heads()} == everything, "서비스 계정은 닫힌 세션의 사건도 머리 칸으로 본다"
     finally:
         await rows.clear(owner, mate, other, admin, service)
 
