@@ -1,6 +1,5 @@
 #include "assembly/WarpageGrid.h"
 #include "util/YamlComment.h"  // yamlSkipBOM — 격자 파일 맨 앞의 BOM
-#include "cli/ConsoleOutput.h"   // 가장자리 곡률 경고 — 다른 처리의 경고와 같은 출력(stdout · [WARN])
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -259,9 +258,10 @@ void WarpageGrid::computeCurvatures() {
     //   1차 미분 — 가장자리 방향이면 한쪽 3점 (−3f0 + 4f1 − f2)/(2h), 가장자리를 따라가는 방향이면 중심 차분(이차식에 정확하다).
     //   2차 미분 — 가장자리 방향이면 한쪽 4점 (2f0 − 5f1 + 4f2 − f3)/h²(삼차식에 정확하다), 따라가는 방향이면 중심 3점.
     //   κxy — ∂/∂y(∂w/∂x): 위 기울기 표(∂w/∂x)를 y 로 한 번 더 — 안쪽 행은 중심, 가장자리 행은 한쪽 3점. 안쪽 점에서 이 합성은 옛 4점 식과
-    //   같은 식이다(그래서 안쪽은 손대지 않는다). 한 방향 점이 4 개 미만이면 그 방향 가장자리의 2차 미분은 0 으로 두고 경고 한 줄
-    //   (한쪽 4점을 쓸 수 없다 — 격자는 3×3 부터 읽는다)
+    //   같은 식이다(그래서 안쪽은 손대지 않는다). 한 방향 점이 4 개 미만이면 그 방향 가장자리의 2차 미분은 0 으로 두고 경고 글을
+    //   edgeWarnings_ 에 담는다(한쪽 4점을 쓸 수 없다 — 격자는 3×3 부터 읽는다 · 곡률을 쓰는 쪽이 낸다)
     const int R = nRows_, C = nCols_;
+    edgeWarnings_.clear();
     auto d1 = [](double f0, double f1, double f2, double h) { return (-3.0 * f0 + 4.0 * f1 - f2) / (2.0 * h); };   // h < 0 이면 뒤쪽
     auto d2 = [](double f0, double f1, double f2, double f3, double h) { return (2.0 * f0 - 5.0 * f1 + 4.0 * f2 - f3) / (h * h); };
 
@@ -293,7 +293,7 @@ void WarpageGrid::computeCurvatures() {
             kappa_xx_[i][C-1] = -d2(data_[i][C-1], data_[i][C-2], data_[i][C-3], data_[i][C-4], hx);
         }
     } else {
-        ConsoleOutput().warning("warpage 격자 열이 " + std::to_string(C) + " 개(4 개 미만)라 가장자리 열(첫 · 끝 열)의 κxx 를 0 으로 "
+        edgeWarnings_.push_back("warpage 격자 열이 " + std::to_string(C) + " 개(4 개 미만)라 가장자리 열(첫 · 끝 열)의 κxx 를 0 으로 "
                                 "둔다 — 한쪽 4점 차분을 쓸 수 없다");
     }
     // κyy — 가장자리 열의 안쪽 행은 중심 3점, 가장자리 행은 한쪽 4점(행이 4 개 미만이면 0)
@@ -306,7 +306,7 @@ void WarpageGrid::computeCurvatures() {
             kappa_yy_[R-1][j] = -d2(data_[R-1][j], data_[R-2][j], data_[R-3][j], data_[R-4][j], hy);
         }
     } else {
-        ConsoleOutput().warning("warpage 격자 행이 " + std::to_string(R) + " 개(4 개 미만)라 가장자리 행(첫 · 끝 행)의 κyy 를 0 으로 "
+        edgeWarnings_.push_back("warpage 격자 행이 " + std::to_string(R) + " 개(4 개 미만)라 가장자리 행(첫 · 끝 행)의 κyy 를 0 으로 "
                                 "둔다 — 한쪽 4점 차분을 쓸 수 없다");
     }
     // κxy = −∂/∂y(∂w/∂x) — 가장자리 행은 한쪽 3점, 가장자리 열의 안쪽 행은 중심(∂w/∂x 는 위에서 채운 한쪽 값)

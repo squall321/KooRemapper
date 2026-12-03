@@ -23,6 +23,7 @@
   G-2 ★이차식 w — 격자 점 42 개 모두 막 응력(½gx² · ½gy² · gx·gy)이 정확 — 가장자리 기울기가 한쪽 3점
   G-3 격자 열 3 개(4 개 미만) — rc 0 · 「격자 열이 3 개」 경고 한 줄 · 가장자리 열의 κxx = 0 · 가장자리 행 κyy 는 정확(행 5 개)
   G-4 격자 행 3 개 — 「격자 행이 3 개」 경고 한 줄 · 가장자리 행의 κyy = 0 · κxx 는 정확
+  G-5 mode: deform 의 격자 행 3 개 — 경고 없음(deform 은 곡률을 쓰지 않는다 · 도움말 예제가 3 행 격자 deform) · debug: true 면 경고
 
 usage: test_warpage_grid_edges.py <KooRemapper 바이너리>
 """
@@ -242,6 +243,18 @@ def main():
                 check("%s 3 개 — 다른 방향 곡률(%s)은 모든 점에서 정확" % (short, "κyy" if other == 1 else "κxx"),
                       all(kclose(g[other], w[other], oscale) for g, w in res.values()),
                       [(k, g[other], w[other]) for k, (g, w) in list(res.items())[:4]])
+        print("[G-5 deform 의 3 행 격자]")
+        for dbg in (False, True):
+            d = stage(root, "g5" + ("d" if dbg else ""), cubic, 3, 5, 2.0, False)
+            y = open(os.path.join(d, "w.yaml"), encoding="utf-8").read().replace("mode: prestress", "mode: deform")
+            if dbg:
+                y += "    debug: true\n    debug_prefix: dbg/w\n"
+            write(os.path.join(d, "w.yaml"), y)
+            run(binary, d, "generate", "box", "box.yaml")
+            rc, out = run(binary, d, "warpage", "w.yaml")
+            n = out.count("격자 행이 3 개")
+            check("deform%s — rc 0 · 「격자 행이 3 개」 경고 %s" % (" · debug: true" if dbg else "", "한 줄(진단 셋에 곡률을 쓴다)" if dbg
+                  else "없음(곡률을 쓰지 않는다)"), rc == 0 and n == (1 if dbg else 0), (rc, n, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
