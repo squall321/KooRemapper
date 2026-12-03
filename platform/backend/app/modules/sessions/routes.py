@@ -67,12 +67,21 @@ async def _owners(db: AsyncSession, user_ids: set[int]) -> dict[int, User]:
 async def list_sessions(
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0, le=OFFSET_MAX),
+    q: str | None = Query(None, max_length=200, description="이름 · 설명 · 과제에 든 글(대소문자 무시) — 비우면 모두"),
+    scope: str = Query("all", pattern="^(all|mine|shared)$", description="all 보이는 것 모두 · mine 내 세션 · shared 공유받은 세션"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """보이는 세션(내 것 · 같은 그룹 · 전사 공개)을 최근 수정 순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더
-    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로."""
+    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로. `q` · `scope` 는 자르기 전에 거른다(total 은 거른 뒤의 수) — 콘솔의
+    세션 찾기와 가져갈 세션 · 두 번째 덱 고르기가 200 개를 넘어서도 찾게(12-03 콘솔 UX)."""
     every = await svc.list_sessions(db, user)
+    if scope != "all":
+        every = [(s, n) for s, n in every if (s.user_id == user.id) == (scope == "mine")]
+    needle = (q or "").strip().casefold()
+    if needle:
+        every = [(s, n) for s, n in every
+                 if needle in " ".join(x for x in (s.name, s.description, s.task_key) if x).casefold()]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
