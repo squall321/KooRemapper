@@ -28,11 +28,12 @@
   같은 규칙으로 바뀐다). 여러 칸이 같은 객체를 가리키면 맞은 칸(`matched_by`)은 우리 별칭 > key > 이름 > 허브 별칭 > 옛 key 차례로
   하나를 적는다.
   ★우리 별칭의 끝은 따라간다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다) — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지).
-  따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김) 엇갈림이다 — 사람이 그 글을 그 객체로 정했다는 기록이라, 다른
-  칸이 한 객체로 맞아도 규칙 선을 긋지 않는다(예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다 — 검토 2차 11-11 항목 9). 그 끝은
-  **까닭 · 처지(`dst_state` — 과제 `task_state` 와 같은 낱말)와 함께 후보 맨 앞**에 나온다 — 확정은 거울에 살아 있는 것에만 되므로(422)
-  사람은 별칭을 고치거나 살아 있는 객체로 확정한다. 예전에는 그 끝을 후보로 내지 않아, 그 별칭 혼자 맞거나 그만 쓴 객체만 맞으면 까닭
-  없이 못 붙임이었다(검토 3차 11-14 결함 13a · 13b).
+  따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 합친 곳도 살아 있지 않음) 엇갈림이다 — 사람이 그 글을 그 객체로
+  정했다는 기록이라, 다른 칸이 한 객체로 맞아도 규칙 선을 긋지 않는다(예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다 — 검토 2차
+  11-11 항목 9). 그 끝은 **까닭 · 처지(`dst_state` — 과제 `task_state` 와 같은 낱말로 그 끝의 처지다. 합쳐졌으면 merged 이고 까닭이 합친
+  곳과 그 처지를 댄다)와 함께 후보 맨 앞**에 나온다 — 확정은 거울에 살아 있는 것에만 되므로(422) 사람은 별칭을 고치거나 살아 있는 객체로
+  확정한다. 예전에는 그 끝을 후보로 내지 않아, 그 별칭 혼자 맞거나 그만 쓴 객체만 맞으면 까닭 없이 못 붙임이었다(검토 3차 11-14 결함
+  13a · 13b).
   ★**살아 있는 객체가 정한다**(사용자 결정 11-12). 견주기는 살아 있는 객체(그만 씀 deprecated 가 아닌 것)로 한다 — 그만 쓴 객체는
   살아 있는 맞음을 막지 못하고(같은 이름의 그만 쓴 객체가 있어도 살아 있는 하나로 긋는다) 후보로도 나오지 않는다(10-30 결정).
   살아 있는 객체가 하나도 안 맞을 때만(글자 그대로도 후보로도) 그만 쓴 객체가 센다 — 글자 그대로 하나면 규칙 선을 긋고 보기에서 그
@@ -69,7 +70,7 @@ from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias, OntoObject, OntoRelation
-from app.modules.ontology.services import STATE_SAID, hub_aliases, hub_state, normalize, renamed_keys
+from app.modules.ontology.services import STATE_SAID, dead_end_said, hub_aliases, hub_state, normalize, renamed_keys
 from app.reports.onto_package import VOCAB_DIR
 from app.shared.errors import short_error  # noqa: F401 — 재수출(app/shared/errors.py 로 옮겼다 — 부르는 쪽은 bridges.short_error 그대로)
 
@@ -214,7 +215,8 @@ class _Pool:
     labels: dict[str, str] = field(default_factory=dict)               # 살아 있는 코어 key → 이름
     stray: dict[str, str] = field(default_factory=dict)                # 끝이 거울에 없는 우리 별칭 → 그 key — 엇갈림(후보)으로 센다
     quiet: set[str] = field(default_factory=set)                       # 그만 씀(deprecated) — 살아 있는 것이 하나도 안 맞을 때만 센다
-    ends: dict[str, tuple[str, str]] = field(default_factory=dict)     # 그 끝 key → (이름, 처지 낱말 `hub_state`) — 후보 까닭 · dst_state
+    # 그 끝 key → (그 끝의 이름, 그 끝의 처지 낱말 `hub_state` — dst_state, 까닭 글 `dead_end_said` — 합친 곳까지의 줄)
+    ends: dict[str, tuple[str, str, str]] = field(default_factory=dict)
 
 
 async def _pool(db, dst_type: str) -> _Pool:
@@ -242,7 +244,7 @@ async def _pool(db, dst_type: str) -> _Pool:
         OntoObject.type_slug == dst_type, OntoObject.report_id.is_(None), OntoObject.source == SOURCE_HUB,
         OntoObject.deleted.is_(True)))).scalars().all()} if any(k not in pool.labels for _, k in aliases) else {}
     for alias, key in aliases:
-        end, last = _follow(key, pool.labels, renamed, dead)
+        end, path, last = _follow(key, pool.labels, renamed, dead)
         if end is not None:
             # 끝이 살아 있다 — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지 — 사용자 결정 D10 ①, 과제 잇기의 별칭과 같다)
             pool.ours[alias] = end
@@ -251,27 +253,33 @@ async def _pool(db, dst_type: str) -> _Pool:
         else:
             # 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 다른 타입으로 옮김) — 그 key 로는 긋지 않고, 사람이 이 글을 그 객체로 정했다는
             # 기록이라 다른 칸이 맞아도 그 글로는 규칙 선을 긋지 않는다(검토 2차 항목 9). 그 끝은 까닭과 함께 후보로 보인다(D10 ①)
+            # 이름 · 처지는 그 끝(path[0] — 합쳐졌으면 merged)의 것이고, 까닭은 합친 곳까지의 줄을 다 말한다(「'B' 로 합쳐졌고 'B' 는
+            # 허브에서 지워졌다」). 예전엔 마지막 행의 이름 · 처지만 실어 합쳐진 첫 걸음을 잃었다(검토 rv_beta2)
             pool.stray[alias] = key
-            pool.ends[key] = ((last.label or "") if last is not None else "", hub_state(last))
+            first = dead.get(path[0])
+            pool.ends[key] = ((first.label or "") if first is not None else "", hub_state(first),
+                              dead_end_said(path[1:], hub_state(last)))
     return pool
 
 
-def _follow(key: str, live: dict, renamed: dict, dead: dict) -> tuple[str | None, OntoObject | None]:
-    """우리 별칭의 끝 key → (살아 있는 끝 key 또는 None, 마지막에 본 사라진 행). 허브가 바꾼 옛 key 는 지금 key 로, 합쳐진 객체는 합친
-    곳으로 끝까지 따라간다(돌면 멈춘다 — `_HOPS` 와 같은 한도)."""
-    last, seen = None, set()
+def _follow(key: str, live: dict, renamed: dict, dead: dict) -> tuple[str | None, list[str], OntoObject | None]:
+    """우리 별칭의 끝 key → (살아 있는 끝 key 또는 None, 지나온 key 들, 마지막에 본 사라진 행). 허브가 바꾼 옛 key 는 지금 key 로, 합쳐진
+    객체는 합친 곳으로 끝까지 따라간다(돌면 멈춘다 — `_HOPS` 와 같은 한도). 지나온 key 는 그 끝(바뀐 key 는 지금 key)부터 차례로 —
+    돌면 다시 만난 key 까지다."""
+    last, path = None, []
     for _ in range(10):
         key = renamed.get(key, key)
         if key in live:
-            return key, None
-        if key in seen:
+            return key, [*path, key], None
+        seen = key in path
+        path.append(key)
+        if seen:
             break
-        seen.add(key)
         last = dead.get(key)
         if last is None or not last.merged_into:
             break
         key = last.merged_into
-    return None, last
+    return None, path, last
 
 
 def _rule(key: str, hows: set[str], t: str) -> dict:
@@ -322,9 +330,8 @@ def match(pool: _Pool, text: Any) -> dict:
         # 우리 별칭의 끝 — 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 옮김). 저절로 잇지 않고 그 끝을 까닭 · 처지(`dst_state` — 과제
         # `task_state` 와 같은 낱말)와 함께 맨 앞에 보인다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다). 확정은 거울에 살아 있는 것에만
         # 되므로(422) 사람은 별칭을 고치거나 살아 있는 객체로 확정한다
-        lab, st = pool.ends.get(stray, ("", "unknown"))
-        options.insert(0, {"key": stray, "label": lab, "why": _WHY_DEAD_END.format(key=stray, said=STATE_SAID.get(st, st)),
-                           "dst_state": st})
+        lab, st, said = pool.ends.get(stray, ("", "unknown", STATE_SAID["unknown"]))
+        options.insert(0, {"key": stray, "label": lab, "why": _WHY_DEAD_END.format(key=stray, said=said), "dst_state": st})
     if not options:
         # 살아 있는 것이 하나도 안 맞았다 — 그만 쓴 객체가 센다. 글자 그대로 하나면 선(보기에서 그만 씀 표시), 여럿이면 못 붙임
         dead = {k: hows for k, hows in hits.items() if k in pool.quiet}

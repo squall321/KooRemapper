@@ -283,6 +283,35 @@ async def test_an_alias_whose_task_is_missing_disagrees_and_never_links(db, tag)
         await _wipe(db, u, s, keys=[live, gone, word])
 
 
+@pytest.mark.parametrize("end", ["gone", "never", "moved", "cycle"])
+async def test_an_alias_end_merged_into_a_dead_task_names_the_whole_chain(db, tag, end):
+    """별칭의 끝 A 가 B 로 합쳐졌는데 B 가 살아 있지 않으면(지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 다시 A 로 합쳐져 돎) 그 끝은
+    까닭과 함께 후보다(D10 ①) — 까닭은 줄을 다 말하고(「'A' 는 'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」) 이름은 A 의 것이다. 예전엔
+    마지막 행(B)의 처지 · 이름만 실어 「'A' 는 허브에서 지워졌다」 에 B 의 이름이 붙었다(검토 rv_beta2 탐침 2). 코어 다리 후보와 같은 글이다."""
+    a, b, word = f"A-{tag}", f"B-{tag}", f"W-{tag}"
+    try:
+        first = await _task(db, a, label="Alpha 과제")
+        first.deleted, first.merged_into = True, b
+        if end != "never":
+            then = await _task(db, b, label="Beta 과제")
+            then.deleted = True
+            then.moved_to = "plm_model" if end == "moved" else None
+            then.merged_into = a if end == "cycle" else None
+        await db.flush()
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim"))["ok"]
+        found = await onto.exact_matches(db, word)
+        assert found == [(a, "alias_missing")], found
+        cands, _ = await onto.candidates_for(db, word, found=found)
+        c = next(x for x in cands if x["key"] == a)
+        said = {"gone": f"{b!r} 로 합쳐졌고 {b!r} 는 허브에서 지워졌다", "never": f"{b!r} 로 합쳐졌고 {b!r} 는 받은 적이 없다",
+                "moved": f"{b!r} 로 합쳐졌고 {b!r} 는 허브가 다른 타입으로 옮겼다",
+                "cycle": f"{b!r} → {a!r} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않는다"}[end]
+        assert c["label"] == "Alpha 과제" and c["why"].startswith(f"사람이 붙인 별칭이 가리키는 과제 {a!r} 는 {said}"), c
+        assert (await onto.task_state(db, a))["state"] == "merged"       # 그 끝의 처지 — 첫 걸음(합쳐짐)이다
+    finally:
+        await _wipe(db, keys=[a, b, word])
+
+
 async def test_a_missing_alias_beside_a_match_on_a_deprecated_task_only_still_disagrees(db, tag, monkeypatch):
     """끝이 거울에 없는 별칭과 **그만 쓴 과제만** 맞는 원천(과제코드)이 함께 맞으면 엇갈림을 그대로 둔다 — 그만 쓴 과제를 덜어 낸 뒤
     남는 것이 `alias_missing` 뿐이면 덜어 내지 않는다(`exact_matches` 의 끝줄 — SRC-09~11 재검토 M7h: `alive or out` 으로 바꿔도

@@ -2039,7 +2039,7 @@ def test_an_alias_whose_target_is_not_in_the_mirror_is_a_disagreement():
     아니라 후보다. 그 끝은 까닭 · 처지와 함께 후보 맨 앞이다(D10 ① — 확정은 못 한다). 다른 데 맞는 것이 없어도 그 끝이 후보다."""
     p = _pool(objs={"Q1": "Holder"})
     p.stray["Holder"] = "Q-gone"
-    p.ends["Q-gone"] = ("옛 홀더", "gone")
+    p.ends["Q-gone"] = ("옛 홀더", "gone", "허브에서 지워졌다")
     got = br.match(p, "Holder")
     assert got["verdict"] == "candidates" and "key" not in got
     assert [(o["key"], o["label"], o.get("dst_state")) for o in got["options"]] == [("Q-gone", "옛 홀더", "gone"), ("Q1", "Holder", None)]
@@ -2116,6 +2116,56 @@ async def test_an_alias_follows_a_merged_core_object_and_a_deleted_end_is_a_cand
         await db.execute(delete(OntoObject).where(OntoObject.key.in_(extra), OntoObject.report_id.is_(None)))
         await db.commit()
         await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_an_alias_end_merged_into_a_dead_object_is_a_merged_candidate_that_names_the_chain(db):
+    """우리 별칭의 끝 A 가 B 로 합쳐졌는데 B 가 살아 있지 않으면(지워짐 · 받은 적 없음) 그 끝은 후보 맨 앞이다 — `dst_state` 는 그 끝의 처지
+    (merged), 이름은 A 의 것, 까닭은 줄을 다 말한다(「'A' 는 'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」). 예전엔 마지막에 본 행(B)의 처지 ·
+    이름을 실어 dst_state gone 에 B 의 이름, 까닭은 「'A' 는 허브에서 지워졌다」 였다(검토 rv_beta2 탐침 2 — 첫 걸음을 잃었다)."""
+    keys = ["cbt:mfrom-a", "cbt:mto-gone", "cbt:mfrom-b"]
+    try:
+        db.add(OntoObject(type_slug="part", key="cbt:mfrom-a", label="합쳐진 것 A", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:mto-gone"))
+        db.add(OntoObject(type_slug="part", key="cbt:mto-gone", label="지운 합친 곳", status="active", source=SOURCE_HUB,
+                          deleted=True))
+        db.add(OntoObject(type_slug="part", key="cbt:mfrom-b", label="합쳐진 것 B", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:mto-never"))
+        db.add(OntoAlias(type_slug="part", alias="별칭 갈 곳 지움", key="cbt:mfrom-a", source="manual", confirmed_by="test", note=TAG))
+        db.add(OntoAlias(type_slug="part", alias="별칭 갈 곳 없음", key="cbt:mfrom-b", source="manual", confirmed_by="test", note=TAG))
+        await db.commit()
+        pool = await br._pool(db, "part")
+        for text, key, label, tail in (("별칭 갈 곳 지움", "cbt:mfrom-a", "합쳐진 것 A", "'cbt:mto-gone' 는 허브에서 지워졌다"),
+                                       ("별칭 갈 곳 없음", "cbt:mfrom-b", "합쳐진 것 B", "'cbt:mto-never' 는 받은 적이 없다")):
+            got = br.match(pool, text)
+            head = got["options"][0]
+            assert got["verdict"] == "candidates" and (head["key"], head["label"], head["dst_state"]) == (key, label, "merged"), got
+            to = tail.split(" 는 ")[0]
+            assert head["why"] == br._WHY_DEAD_END.format(key=key, said=f"{to} 로 합쳐졌고 {tail}"), head["why"]
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_(keys), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoAlias).where(OntoAlias.note == TAG, OntoAlias.key.in_(keys)))
+        await db.commit()
+
+
+def test_follow_keeps_every_key_it_passed_and_the_last_dead_row():
+    """`_follow` 는 지나온 key 를 다 돌려준다 — 까닭 글이 첫 걸음부터 말하려면 그 줄이 있어야 한다(바뀐 key 는 지금 key 로, 돌면 다시 만난
+    key 까지)."""
+    class Row:
+        def __init__(self, key, merged_into=None):
+            self.key, self.label, self.merged_into = key, key.upper(), merged_into
+            self.deleted, self.hidden, self.moved_to, self.status = True, False, None, "active"
+    dead = {"A": Row("A", "B"), "B": Row("B")}
+    end, path, last = br._follow("A", {}, {}, dead)
+    assert (end, path, last.key) == (None, ["A", "B"], "B")
+    assert br._follow("A0", {"C": "씨"}, {"A0": "A", "B": "C"}, dead)[:2] == ("C", ["A", "C"]), "바뀐 key 는 지금 key 로"
+    loop = {"A": Row("A", "B"), "B": Row("B", "A")}
+    end, path, last = br._follow("A", {}, {}, loop)
+    assert (end, path, last.key) == (None, ["A", "B", "A"], "B")
+    assert br.dead_end_said(path[1:], br.hub_state(last)).endswith("살아 있는 끝에 닿지 않는다(돌거나 너무 길다)")
+    end, path, last = br._follow("Z", {}, {}, dead)
+    assert (end, path, last) == (None, ["Z"], None) and br.dead_end_said(path[1:], br.hub_state(last)) == "받은 적이 없다"
 
 
 # ── 사람 다리 선의 끝 — key 만 바뀌면 따라가고, 지워지거나 합쳐지거나 옮겨지면 남아서 dst_state 로 말한다(사용자 결정 D10 ②) ─────────

@@ -503,7 +503,8 @@ export interface CaeBridgeLine {
 /** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체(선이 아니다 — 사람이 확정한다). more 는 목록 밖에 더 있는 수. */
 export interface CaeBridgeCandidate {
   src_type: string; src_key: string; src_label?: string | null; name: string; relation: string; dst_type: string
-  // dst_state — 우리 별칭의 끝이 따라갈 곳 없이 사라졌을 때만(gone · unknown · moved …) — 그 짝은 확정할 수 없다(서버 422)
+  // dst_state — 우리 별칭의 끝이 따라갈 곳 없이 사라졌을 때만(gone · unknown · moved …, 합친 곳도 살아 있지 않으면 그 끝의 처지
+  // merged — 까닭 why 가 합친 곳과 그 처지를 댄다) — 그 짝은 확정할 수 없다(서버 422)
   options: { key: string; label: string; why: string; dst_state?: string }[]; more?: number
 }
 /** 다리 셈 — rule · human · stale · renamed 는 선 수, candidates · unmatched · unnamed 는 선이 없는 해석 객체 수. */

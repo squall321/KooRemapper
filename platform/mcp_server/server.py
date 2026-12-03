@@ -3079,7 +3079,8 @@ ReportCaeOut = _shape("ReportCaeOut", {
                "끝이 살아 있지 않을 때의 처지(merged · moved · gone · hidden · renamed · unknown — 과제 task_state 와 같은 낱말, 살아 "
                "있으면 null · 그런 사람 선은 남는다 · key 만 바뀐 끝은 받기가 새 key 로 옮긴다)). stale — 가리키던 "
                "해석 객체가 다시 반입에서 사라진 사람 선(지우지 않는다). candidates — 정확히 하나로 안 맞은 해석 객체와 후보 key · "
-               "까닭(선이 아니다 — 우리 별칭의 끝이 지워졌거나 받은 적 없으면 그 끝이 dst_state 와 함께 맨 앞이고 확정할 수 없다). "
+               "까닭(선이 아니다 — 우리 별칭의 끝이 지워졌거나 받은 적 없거나 합친 곳도 살아 있지 않으면 그 끝이 dst_state(그 끝의 "
+               "처지 — 합쳐졌으면 merged, 까닭이 합친 곳과 그 처지를 댄다)와 함께 맨 앞이고 확정할 수 없다). "
                "unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
                "객체를 부르는 글이 바뀌었으면 renamed",
     "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",

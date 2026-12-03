@@ -729,13 +729,16 @@ async def candidates_for(db, free: str, *, found: list[tuple[str, str]] | None =
         if any(c["key"] == k for c in out):
             continue
         if how == "alias_missing":
-            # 사람이 붙인 별칭의 끝 — 따라갈 곳이 없다(지움 · 받은 적 없음 · 옮김). 저절로 잇지 않고 까닭과 함께 보인다(사용자 결정
-            # D10 ① — 사람이 별칭을 고치거나 살아 있는 과제로 확정한다. 다리 후보와 같은 규칙)
-            _, row = await _merge_end(db, k)        # 바뀐 이름 · 합친 곳을 따라간 마지막 행 — 그 처지가 까닭이다
-            st = hub_state(row)
-            out.append({"key": k, "label": row.label if row is not None else None, "rank": -1,
-                        "why": f"사람이 붙인 별칭이 가리키는 과제 {k!r} 는 {STATE_SAID.get(st, st)} — 저절로 잇지 않는다(별칭을 "
-                               "고치거나 살아 있는 과제로 확정한다)"})
+            # 사람이 붙인 별칭의 끝 — 따라갈 곳이 없다(지움 · 받은 적 없음 · 옮김 · 합친 곳도 살아 있지 않음). 저절로 잇지 않고 까닭과 함께
+            # 보인다(사용자 결정 D10 ① — 사람이 별칭을 고치거나 살아 있는 과제로 확정한다. 다리 후보와 같은 규칙). 까닭은 줄을 다 말한다 —
+            # 그 끝이 합쳐졌으면 합친 곳과 그 처지(「'A' 는 'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」), 이름은 그 끝(A)의 것이다. 예전엔
+            # 마지막 행(B)의 처지 · 이름만 실어 「'A' 는 허브에서 지워졌다」 에 B 의 이름이 붙었다(검토 rv_beta2)
+            hops: list[str] = []
+            _, row = await _merge_end(db, k, hops=hops)        # 바뀐 이름 · 합친 곳을 따라간 마지막 행 — 그 처지가 줄의 끝이다
+            first = await _hub_task(db, await current_key(db, TYPE_TASK, k)) if hops else row
+            out.append({"key": k, "label": first.label if first is not None else None, "rank": -1,
+                        "why": f"사람이 붙인 별칭이 가리키는 과제 {k!r} 는 {dead_end_said(hops, hub_state(row))} — 저절로 잇지 "
+                               "않는다(별칭을 고치거나 살아 있는 과제로 확정한다)"})
             continue
         if k in quiet:
             continue        # 그만 쓴 과제는 후보로 내지 않는다(새로 고르는 목록 — 다리와 같다)
@@ -1427,11 +1430,14 @@ async def _hub_task(db, key: str) -> OntoObject | None:
         OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
 
 
-async def _merge_end(db, key: str) -> tuple[str, OntoObject | None]:
-    """합쳐진 곳을 끝까지 — A→B 로 합쳤는데 B 도 C 로 합쳐졌거나 이름이 바뀌었으면 C."""
+async def _merge_end(db, key: str, *, hops: list[str] | None = None) -> tuple[str, OntoObject | None]:
+    """합쳐진 곳을 끝까지 — A→B 로 합쳤는데 B 도 C 로 합쳐졌거나 이름이 바뀌었으면 C. `hops` 를 주면 합쳐 옮겨 간 곳을 차례로 담는다
+    (처음 key 는 빼고 — 바뀐 이름은 지금 이름으로. 돌면 다시 만난 key 까지) — 까닭 글(`dead_end_said`)이 쓴다."""
     cur, row, seen = key, None, set()
-    for _ in range(_HOPS):
+    for i in range(_HOPS):
         cur = await current_key(db, TYPE_TASK, cur)
+        if i and hops is not None:
+            hops.append(cur)
         if cur in seen:
             break
         seen.add(cur)
@@ -1458,9 +1464,22 @@ def hub_state(row: OntoObject | None) -> str:
     return "deprecated" if row.status == "deprecated" else "active"
 
 
-# 끝이 살아 있지 않은 처지를 사람 말로 — 별칭의 끝(과제 · 코어 다리 후보의 까닭)이 쓴다
+# 끝이 살아 있지 않은 처지를 사람 말로 — 별칭의 끝(과제 · 코어 다리 후보의 까닭)이 쓴다(`dead_end_said`)
 STATE_SAID = {"gone": "허브에서 지워졌다", "unknown": "받은 적이 없다", "moved": "허브가 다른 타입으로 옮겼다",
               "hidden": "이 자격으로는 안 보인다", "merged": "합쳐졌는데 합친 곳이 살아 있지 않다"}
+
+
+def dead_end_said(hops: list[str], state: str) -> str:
+    """따라갈 곳이 없는 별칭의 끝 — 그 처지를 사람 말로(과제 후보 · 코어 다리 후보의 까닭이 같은 글을 쓴다). `hops` 는 그 끝에서 합쳐 옮겨
+    간 곳들(차례대로), `state` 는 마지막 곳의 처지 낱말(`hub_state`). 합친 곳이 없으면 그 끝의 처지(「허브에서 지워졌다」), 있으면 줄을 다
+    말한다 — 「'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」(첫 걸음을 잃지 않는다 — 검토 rv_beta2). 합친 곳을 따라가다 돌거나 한도에 닿아
+    마지막 곳도 합쳐진 채면 끝이 없다고 말한다."""
+    if not hops:
+        return STATE_SAID.get(state, state)
+    path = " → ".join(repr(k) for k in hops)
+    if state == "merged":
+        return f"{path} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않는다(돌거나 너무 길다)"
+    return f"{path} 로 합쳐졌고 {hops[-1]!r} 는 {STATE_SAID.get(state, state)}"
 
 
 async def task_state(db, key: str) -> dict:
