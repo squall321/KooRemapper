@@ -786,3 +786,50 @@ async def test_a_campaign_deleted_between_check_and_commit_is_not_ready_and_a_ra
     finally:
         await _cleanup([uid])
         await _drop_campaigns(cids)
+
+
+async def test_the_run_list_shows_my_runs_newest_first_with_their_state_and_advances_them(db, ready):
+    """GET /auto/runs(콘솔 자동 파이프라인 화면 · 12-03 콘솔 UX U2) — 낸 사람의 실행만 최근 것부터 · 쪽 넘김 total · 줄마다 다섯 낱말 state ·
+    detail · idem_key · subject. 끝나지 않은 실행은 status 처럼 사슬을 민다 — 안의 잡이 실패했으면 목록이 바로 failed 를 말한다."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    u, other = await _user(db), await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        k1, k2 = uuid.uuid4().hex * 2, uuid.uuid4().hex * 2
+        first, run1 = await _submit(db, u, s, k1)
+        second, run2 = await _submit(db, u, s, k2)
+        async with client() as c:
+            r = await c.get("/api/v1/auto/runs", headers=auth(u))
+            assert r.status_code == 200, r.text
+            page = r.json()["data"]
+            assert (page["total"], page["truncated"]) == (2, False)
+            assert [x["run_ref"] for x in page["items"]] == [second["run_ref"], first["run_ref"]], "최근 것부터"
+            row = page["items"][1]
+            assert (row["state"], row["idem_key"], row["profile"], row["subject"]) == ("running", k1, "fullangle_162", _subject(s))
+            assert row["report_id"] is None and row["finished_at"] is None and row["detail"]
+
+            # 안의 잡이 실패했다 — 목록이 사슬을 밀어 failed 와 까닭을 낸다
+            await db.execute(update(Job).where(Job.id == run1.stcx_job_id).values(status="failed", error_summary="덱 반입 실패"))
+            await db.commit()
+            page = (await c.get("/api/v1/auto/runs", headers=auth(u))).json()["data"]
+            row = next(x for x in page["items"] if x["run_ref"] == first["run_ref"])
+            assert row["state"] == "failed" and "덱 반입 실패" in row["detail"] and row["finished_at"], row
+
+            # 쪽 넘김 · 남의 목록에는 없다 · 422 · 401
+            page = (await c.get("/api/v1/auto/runs", params={"limit": 1, "offset": 1}, headers=auth(u))).json()["data"]
+            assert [x["run_ref"] for x in page["items"]] == [first["run_ref"]] and (page["total"], page["truncated"]) == (2, False)
+            page = (await c.get("/api/v1/auto/runs", params={"limit": 1}, headers=auth(u))).json()["data"]
+            assert page["truncated"] is True
+            page = (await c.get("/api/v1/auto/runs", headers=auth(other))).json()["data"]
+            assert all(x["run_ref"] not in (first["run_ref"], second["run_ref"]) for x in page["items"]), "남의 실행이 보였다"
+            assert (await c.get("/api/v1/auto/runs", params={"limit": 0}, headers=auth(u))).status_code == 422
+            assert (await c.get("/api/v1/auto/runs")).status_code == 401
+            # 같은 idem_key 로 다시 내면 같은 실행 — 목록 수가 그대로다
+            r = await c.post("/api/v1/auto/submit", headers=auth(u),
+                             json={"subject": _subject(s), "profile": "fullangle_162", "idem_key": k2})
+            assert r.json()["data"] == {"run_ref": second["run_ref"], "state": "running", "created": False}, r.text
+            assert (await c.get("/api/v1/auto/runs", headers=auth(u))).json()["data"]["total"] == 2
+    finally:
+        await _cleanup([u, other])

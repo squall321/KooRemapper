@@ -376,6 +376,30 @@ def state_of(run: AutoRun, jobs: tuple[Job | None, Job | None]) -> dict:
     return {"state": "running", "detail": f"sphere 리포트 반입을 기다린다(Slurm {slurm})"}
 
 
+async def list_runs(db, user: User, *, limit: int, offset: int) -> dict:
+    """내가 낸 실행 목록 — 최근 것부터 한 쪽 {items, total, truncated, limit, offset}(콘솔 자동 파이프라인 화면 · 12-03 콘솔 UX U2).
+
+    시야는 실행 하나(_run)와 같다 — 낸 사람, 서비스 계정은 모두. 이 쪽의 끝나지 않은 실행은 status 처럼 사슬을 한 걸음 민 뒤 state 를
+    낸다 — 목록과 실행 하나의 상태가 갈리지 않게(안의 잡이 막 끝났는데 목록만 running 이던 것)."""
+    conds = [] if src.is_service(user) else [AutoRun.created_by == user.id]
+    total = (await db.execute(select(func.count()).select_from(AutoRun).where(*conds))).scalar_one()
+    runs = list((await db.execute(select(AutoRun).where(*conds).order_by(AutoRun.created_at.desc(), AutoRun.run_ref.desc())
+                                  .limit(limit).offset(offset))).scalars())
+    for r in runs:
+        if r.stage not in TERMINAL:
+            await advance(db, r)
+    ids = {i for r in runs for i in (r.stcx_job_id, r.postprocess_job_id) if i}
+    jobs = {j.id: j for j in (await db.execute(select(Job).where(Job.id.in_(ids)))).scalars()} if ids else {}
+    items = []
+    for r in runs:
+        st = state_of(r, (jobs.get(r.stcx_job_id), jobs.get(r.postprocess_job_id)))
+        items.append({"run_ref": r.run_ref, "idem_key": r.idem_key, "profile": r.profile, "subject": r.subject,
+                      "campaign_id": r.campaign_id, "report_id": r.report_id, **st,
+                      "created_at": src.zulu(r.created_at), "updated_at": src.zulu(r.updated_at),
+                      "finished_at": src.zulu(r.finished_at)})
+    return {"items": items, "total": total, "truncated": offset + len(runs) < total, "limit": limit, "offset": offset}
+
+
 async def status(db, user: User, run_ref: str) -> dict:
     run = await _run(db, user, run_ref)
     await advance(db, run)

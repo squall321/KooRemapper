@@ -10,7 +10,7 @@ from app.models import User
 from app.modules.auto import drop
 from app.modules.auto import services as svc
 from app.shared.auth import get_current_user
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 router = APIRouter(prefix="/auto", tags=["auto"])
 
@@ -65,6 +65,13 @@ async def auto_check(body: CheckIn, user: User = Depends(get_current_user), db: 
 async def auto_submit(body: SubmitIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """같은 idem_key 면 같은 run_ref(created false) — 계약 §2 · §4-1."""
     return await _call(drop.submit(db, user, body.subject, body.profile, body.idem_key, body.campaign_id))
+
+
+@router.get("/runs")
+async def auto_runs(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=OFFSET_MAX),
+                    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """내가 낸 실행 목록 — 최근 것부터 한 쪽(콘솔 자동 파이프라인 화면). 끝나지 않은 실행은 status 처럼 사슬을 민 뒤 state 를 낸다."""
+    return await _call(drop.list_runs(db, user, limit=limit, offset=offset))
 
 
 @router.get("/runs/{run_ref}/status")
