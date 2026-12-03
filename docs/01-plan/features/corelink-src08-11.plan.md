@@ -418,6 +418,15 @@ cae00 운영의 11-09 제안서 「플랫폼 데이터 온톨로지화 · 코어
     `dynaforge` 로는 오류 없이 들어간다. `dynaforge` 출처로 넣었던 허브에 손으로 넣으면 통째로 거절되고(오류 넷) 고름 목록은 네 값인 채다.
   - StepForge main(`27b2132b`)의 정의 파일은 이제 공통 `maps_to` 블록을 같은 지문(`e5749ad4…6d07`)으로 싣는다(읽기 전용으로 확인 — 셋째 검토
     때는 그쪽 가지에만 있었다). `revision_of` · `supersedes` 는 여전히 다르다(그쪽 끝은 `cad_revision`).
+- (12-03 D11 — StepForge 합의) `revision_of` · `supersedes` 는 이제 **같은 정의**다 — 두 앱이 같은 두 블록을 바이트 그대로 싣는다(출발 · 도착에
+  `cad_revision` · `dev_revision`, 우리 것이던 `supersedes` 의 transitive 는 뺐다 · 앞 판은 같은 타입끼리만 — 설명이 말한다). 지문(정렬한 키 ·
+  `,` `:` 만 · 글자 그대로의 sha256 — `maps_to` 와 같은 셈) `revision_of` `96fae15f…e7ca` · `supersedes` `23007428…0dfb` 를 두 앱의 회귀가 묶는다
+  (우리 `test_ontology_def` — StepForge 파일이 이 박스에 있으면 맞대 보고, 그쪽이 D-716 전 블록이면 실패 대신 알린다). 검사기는 `cad_revision`
+  을 바깥 타입으로 받고, 개정 줄(`history`)의 앞 판 선은 출발 타입(dev_revision)까지 본다(허브에서 받은 CAD 개정 선이 같은 key 로 와도 안 섞인다).
+  SP 의 진짜 가져오기(`f530538` · 메모리 SQLite · 탐침)로 쟀다 — StepForge 가 두 블록을 실은 파일과는 어느 차례 · 어느 출처로 넣어도 오류가
+  없고(주인은 나중에 넣은 앱이 된다), 지금 StepForge 파일(D-716 전)과는 뒤에 넣는 쪽이 두 관계 오류로 통째로 거절된다. 다만 그 탐침은 SP 의
+  예약 키 규칙을 경고로 돌린 길(`keep_reserved` — 스냅샷 되돌리기 · 구독의 길)이다 — 손 가져오기(`POST /ontology/import`)는 두 앱 다
+  개정 타입의 `status` 칸(`dev_revision.status` · `cad_revision.status`)을 「플랫폼 칸과 겹친다」 로 거절한다(D11 전부터 — 결정할 일로 넘김).
 
 ## 끝 알림에 함께 싣는 것 (dropline-1112)
 - 다른 세션(`kooremapper-fd`, 가지 `dropline-1112`)이 써 준 글의 마지막 판이다(11-15 09:13 UTC 에 받았다). 그대로 옮겨 둔다. 두 갈래를 합친

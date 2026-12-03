@@ -9,7 +9,7 @@
       "nav_group_slug": "dynaforge",
       "icon": "GitBranch",
       "key_policy": "required",
-      "description": "해석 결과가 어느 과제의 어느 개발 단계·차수인가. 식별자는 `<과제코드>@<code>`. ★StepForge 의 `cad_revision` 과 같은 꼴이되 **다른 축**이다 — 그쪽은 CAD 데이터의 판(`C2`), 이쪽은 개발 단계(`dv1`). 둘 다 같은 `plm_task` 에 매달리므로 허브에서 만나도 안 부딪히게 slug 를 갈랐다. 관계 이름 `revision_of`·`supersedes` 는 그쪽과 같지만 정의가 다르다 — 각 관계의 설명이 말한다.",
+      "description": "해석 결과가 어느 과제의 어느 개발 단계·차수인가. 식별자는 `<과제코드>@<code>`. ★StepForge 의 `cad_revision` 과 같은 꼴이되 **다른 축**이다 — 그쪽은 CAD 데이터의 판(`C2`), 이쪽은 개발 단계(`dv1`). 둘 다 같은 `plm_task` 에 매달리므로 허브에서 만나도 안 부딪히게 slug 를 갈랐다. 관계 `revision_of`·`supersedes` 는 그쪽과 **같은 정의**다 — 두 앱이 같은 블록을 바이트 그대로 싣고, 출발 · 도착에 두 타입이 함께 있다(앞 판은 같은 타입끼리만 잇는다).",
       "properties": [
         {
           "key": "task",
@@ -81,25 +81,22 @@
   "relation_types": [
     {
       "slug": "revision_of",
-      "label": "과제",
-      "inverse_label": "개발 개정",
-      "description": "같은 과제의 개정들. ★StepForge 와 같은 이름 · 다른 정의다(StepForge 는 출발이 cad_revision, 우리는 dev_revision) — 한 허브에 두 앱 정의를 함께 싣기 전에 맞춰야 한다.",
+      "label": "PLM 과제",
+      "inverse_label": "개정",
+      "description": "개정이 어느 PLM 과제의 판인가 — StepForge 는 CAD 개정(cad_revision — 원 표 cad_revisions 의 task_code 칸, 허브 과제코드 = plm_task 의 key), DynaForge 는 개발 개정(dev_revision — 과제명@개발 단계). 과제는 허브가 정본이다(읽기 전용 거울). 두 앱은 이 블록을 바이트 그대로 싣는다.",
       "cardinality": "many_to_one",
-      "transitive": false,
-      "acyclic": false,
-      "src_type_slugs": ["dev_revision"],
+      "src_type_slugs": ["cad_revision", "dev_revision"],
       "dst_type_slugs": ["plm_task"]
     },
     {
       "slug": "supersedes",
       "label": "앞 판",
-      "inverse_label": "뒤 판",
-      "description": "줄의 순서. ★StepForge 와 같은 이름 · 다른 정의다(StepForge 는 양 끝이 cad_revision 이고 transitive 가 아니다, 우리는 dev_revision · transitive) — 한 허브에 두 앱 정의를 함께 싣기 전에 맞춰야 한다. 자기 타입을 가리키므로 순환을 막아야 한다 — 막지 않으면 개정 줄을 따라가는 질의가 영원히 돈다.",
+      "inverse_label": "다음 판",
+      "description": "이 판이 대신하는 앞 판 — 같은 타입끼리만 잇는다(CAD 개정은 CAD 개정 · 개발 개정은 개발 개정). 개정의 줄은 이 관계를 따라 순서를 이룬다 — 돌아오는 길은 없다(순환 금지). 두 앱은 이 블록을 바이트 그대로 싣는다.",
       "cardinality": "many_to_one",
-      "transitive": true,
       "acyclic": true,
-      "src_type_slugs": ["dev_revision"],
-      "dst_type_slugs": ["dev_revision"]
+      "src_type_slugs": ["cad_revision", "dev_revision"],
+      "dst_type_slugs": ["cad_revision", "dev_revision"]
     },
     {
       "slug": "measured_at",

@@ -163,30 +163,66 @@ def test_the_code_pattern_matches_the_one_the_reports_already_use():
         assert not ours.fullmatch(bad), bad
 
 
-# ── 결 맞추기 — StepForge 와 같은 관계 이름 · 다른 정의 ─────────────────────────
+# ── 결 맞추기 — StepForge 와 같은 정의(revision_of · supersedes — D11) ─────────────────────────
+# ★두 앱이 이 두 블록을 **바이트 그대로** 싣는다(StepForge D-716 과 함께) — 지문은 정렬한 키 · 쉼표와 쌍점만 · 글자 그대로의 JSON 의
+# sha256(maps_to 와 같은 셈). StepForge 회귀도 같은 값을 묶는다. 고칠 때는 두 앱이 함께 고치고 이 지문을 같이 바꾼다.
+REVISION_OF_SHA256 = "96fae15fa5e2ab9b07710d8158f6623a7f7375db99d765bf8e51f02596f0e7ca"
+SUPERSEDES_SHA256 = "230074288566726df14ff4db19255e6474b2d983fcf1b0d079d7c39e519e0dfb"
+SHARED = {"maps_to": MAPS_TO_SHA256, "revision_of": REVISION_OF_SHA256, "supersedes": SUPERSEDES_SHA256}
+# StepForge 의 D-716 전 블록 — 그쪽이 아직 안 옮겼으면 이 지문이다(교차 확인은 실패 대신 알린다)
+STEPFORGE_BEFORE_D716 = {"revision_of": "c7b1f0707dc5d7d5d05eb1d7109dbf23463feb9290618de48eafdb9ed868b8ed",
+                         "supersedes": "42d9ae17d33d80e4f5de5e393331d92bfc37dda1474a75435f8e3b49feee1876"}
+STEPFORGE_CORE = Path("/home/koopark/claude/StepForge/core/data/ontology/stepforge-core.json")
 
-def test_the_revision_relations_share_names_with_stepforge_but_not_definitions():
-    """`revision_of` · `supersedes` 는 StepForge 와 **이름만 같다** — 그쪽은 끝 타입이 cad_revision 이고 supersedes 가 transitive 가
-    아니다(사용자 결정 11-12 — 정의는 그대로, 글만 고친다). 「한 질의로 두 앱의 개정을 묻는다」 는 약속은 거뒀다 — 설명은 한 허브에 두 앱
-    정의를 함께 싣기 전에 맞춰야 한다고 말해야 한다. 타입 slug 는 **달라야** 한다(같은 꼴 다른 축 — 허브에서 만날 수 있다)."""
+
+def _fingerprint(block: dict) -> str:
+    return hashlib.sha256(json.dumps(block, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def test_the_revision_relations_are_the_blocks_stepforge_carries_unchanged():
+    """`revision_of` · `supersedes` 는 StepForge 와 **같은 정의**다(D11) — 한 허브가 두 앱 정의를 받아도 서로 덮거나(주인 없음) 뒤 파일이
+    통째로 거절되지(주인 있음 — `importer._refuse_managed`) 않는다. 출발 · 도착에 두 앱 타입이 함께 있고, 우리 것이던 transitive 는
+    없다(SP 기본값 거짓). 타입 slug 는 여전히 **다르다**(같은 꼴 다른 축 — 그쪽 CAD 판 · 이쪽 개발 단계)."""
     doc, _ = load(OURS)
     rels = {r["slug"]: r for r in doc["relation_types"]}
-    assert {"revision_of", "supersedes"} <= set(rels)
-    assert doc["types"][0]["slug"] == "dev_revision"
-    assert doc["types"][0]["slug"] != "cad_revision", "StepForge 의 축과 섞였다"
+    assert {slug: _fingerprint(rels[slug]) for slug in ("revision_of", "supersedes")} == {
+        "revision_of": REVISION_OF_SHA256, "supersedes": SUPERSEDES_SHA256}
+    assert list(rels["revision_of"]) == ["slug", "label", "inverse_label", "description", "cardinality", "src_type_slugs",
+                                         "dst_type_slugs"], "칸 차례도 StepForge 파일과 같게 둔다"
+    assert list(rels["supersedes"]) == ["slug", "label", "inverse_label", "description", "cardinality", "acyclic",
+                                        "src_type_slugs", "dst_type_slugs"]
     for slug in ("revision_of", "supersedes"):
-        text = rels[slug]["description"]
-        assert "다른 정의" in text and "cad_revision" in text and "맞춰야 한다" in text, (slug, text)
-        assert "한 질의" not in text, f"{slug} 설명이 거둔 약속(한 질의로 두 앱)을 아직 한다"
+        assert "transitive" not in rels[slug] and rels[slug]["src_type_slugs"] == ["cad_revision", "dev_revision"], slug
+        assert "바이트 그대로 싣는다" in rels[slug]["description"], slug
+    assert rels["revision_of"]["dst_type_slugs"] == ["plm_task"]
+    assert [t["slug"] for t in doc["types"]] == ["dev_revision"], "StepForge 의 cad_revision 은 그쪽 타입이다 — 여기 만들지 않는다"
+    assert "cad_revision" in EXTERNAL_TYPES
     kind = doc["types"][0]["description"]
-    assert "똑같이 쓴다" not in kind and "정의가 다르다" in kind, "타입 설명이 두 관계 이름을 아직 「똑같이 쓴다」 고 한다(검토 3차 12)"
+    assert "같은 정의" in kind and "정의가 다르다" not in kind, "타입 설명이 두 관계를 아직 「정의가 다르다」 고 한다"
+
+
+def test_the_shared_blocks_match_stepforges_file_when_it_is_here():
+    """StepForge 파일과 맞대 본다(이 박스에 있을 때만). maps_to 는 이미 같아야 하고, revision_of · supersedes 는 그쪽이 D-716 을 아직
+    싣지 않았으면(옛 지문 그대로) 실패하지 않고 알린다 — 그 밖의 다른 값은 실패다(어느 한쪽이 바이트를 바꿨다)."""
+    if not STEPFORGE_CORE.exists():
+        pytest.skip(f"StepForge 정의가 이 박스에 없다: {STEPFORGE_CORE}")
+    theirs = {r["slug"]: _fingerprint(r) for r in json.loads(STEPFORGE_CORE.read_text(encoding="utf-8"))["relation_types"]
+              if r.get("slug") in SHARED}
+    assert theirs.get("maps_to") == MAPS_TO_SHA256, theirs
+    waiting = [slug for slug in ("revision_of", "supersedes") if theirs.get(slug) == STEPFORGE_BEFORE_D716[slug]]
+    wrong = {slug: theirs.get(slug) for slug in ("revision_of", "supersedes")
+             if slug not in waiting and theirs.get(slug) != SHARED[slug]}
+    assert not wrong, f"StepForge 블록이 합의한 바이트와 다르다(D-716 전 블록도 아니다): {wrong}"
+    if waiting:
+        pytest.skip(f"StepForge 는 아직 D-716 전 블록이다 — {', '.join(waiting)} (우리 지문은 위 시험이 묶는다)")
 
 
 def test_the_revision_chain_cannot_loop():
+    """앞 판은 같은 타입끼리만 잇는다(설명) — 출발 · 도착이 같은 두 타입이라 순환 금지가 켜져 있어야 한다."""
     doc, _ = load(OURS)
     sup = [r for r in doc["relation_types"] if r["slug"] == "supersedes"][0]
     assert sup["acyclic"] is True
-    assert sup["src_type_slugs"] == sup["dst_type_slugs"] == ["dev_revision"]
+    assert sup["src_type_slugs"] == sup["dst_type_slugs"] == ["cad_revision", "dev_revision"]
 
 
 def test_the_task_reference_points_at_the_hub_mirror():

@@ -559,9 +559,11 @@ async def history(db, task_key: str, *, scope=None) -> list[dict]:
     by_rev: dict[str, list[str]] = {}
     for e in edges:
         by_rev.setdefault(e.dst_key, []).append(e.src_key)
-    # 한 판에 앞 판 선이 둘이면 나중에 만든 선(id 가 큰 것)을 보인다 — 순환 검사 · 접기가 읽는 선과 같다(`_prev_of`)
+    # 한 판에 앞 판 선이 둘이면 나중에 만든 선(id 가 큰 것)을 보인다 — 순환 검사 · 접기가 읽는 선과 같다(`_prev_of`). 출발 타입도 본다 —
+    # supersedes 는 StepForge 와 같은 정의라(D11) 허브에서 받은 CAD 개정(cad_revision)의 선이 같은 관계 이름으로 올 수 있다
     sups = (await db.execute(
         select(OntoRelation).where(OntoRelation.relation == REL_SUPERSEDES,
+                                   OntoRelation.src_type == TYPE_REVISION,
                                    OntoRelation.src_key.in_(keys),
                                    OntoRelation.deleted.is_(False))
         .order_by(OntoRelation.id))).scalars().all()
