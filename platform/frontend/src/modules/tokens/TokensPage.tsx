@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Plus, Trash2, Check } from 'lucide-react'
 import { createToken, listTokens, revokeToken } from '@/shared/api/endpoints'
-import type { TokenCreated } from '@/shared/api/types'
+import type { TokenCreated, TokenInfo } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 
 function CopyBtn({ text }: { text: string }) {
   const [done, setDone] = useState(false)
@@ -24,6 +25,7 @@ export function TokensPage() {
   const [name, setName] = useState('')
   const [created, setCreated] = useState<TokenCreated | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [pendingRevoke, setPendingRevoke] = useState<TokenInfo | null>(null)
 
   const create = useMutation({
     mutationFn: () => createToken(name || 'MCP 토큰'),
@@ -105,7 +107,7 @@ export function TokensPage() {
                     <td className="p-3 text-xs text-muted">{fmtDate(t.expires_at)}</td>
                     <td className="p-3 text-right">
                       {t.status === 'active' && (
-                        <Button size="sm" variant="ghost" onClick={() => revoke.mutate(t.id)}><Trash2 size={14} /></Button>
+                        <Button size="sm" variant="ghost" className="hover:text-danger" onClick={() => setPendingRevoke(t)}><Trash2 size={14} /></Button>
                       )}
                     </td>
                   </tr>
@@ -113,6 +115,15 @@ export function TokensPage() {
               </tbody>
             </table>
           )}
+          <ConfirmDialog
+            open={pendingRevoke !== null}
+            title="토큰 폐기"
+            message={pendingRevoke ? `'${pendingRevoke.name}'(${pendingRevoke.token_prefix}…) 토큰을 폐기합니다. 이 토큰을 쓰는 MCP 연결은 바로 끊기고 되돌릴 수 없습니다.` : undefined}
+            confirmLabel="폐기"
+            danger
+            onConfirm={() => { if (pendingRevoke) revoke.mutate(pendingRevoke.id); setPendingRevoke(null) }}
+            onCancel={() => setPendingRevoke(null)}
+          />
         </CardBody>
       </Card>
     </div>

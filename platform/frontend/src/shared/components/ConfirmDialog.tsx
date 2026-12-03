@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react'
 import { Button, Card, CardBody, CardHeader } from '@/shared/ui/ui'
 
 interface ConfirmDialogProps {
@@ -31,7 +32,9 @@ export function ConfirmDialog({
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
       >
         <CardHeader>
-          <h2 className="text-base font-semibold text-fg">{title}</h2>
+          <h2 className={danger ? 'text-base font-semibold text-danger flex items-center gap-2' : 'text-base font-semibold text-fg'}>
+            {danger && <AlertTriangle size={16} aria-hidden />}{title}
+          </h2>
         </CardHeader>
         <CardBody className="space-y-4">
           {message && <p className="text-sm text-muted">{message}</p>}

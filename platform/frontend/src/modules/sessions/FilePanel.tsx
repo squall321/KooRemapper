@@ -170,7 +170,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기"
                               onClick={() => setImporting(importing === f.id ? null : f.id)}><CopyPlus size={14} /></Button>
                     ) : (
-                      <Button size="sm" variant="ghost" onClick={() => setPendingDelete(f)}><Trash2 size={14} /></Button>
+                      <Button size="sm" variant="ghost" className="hover:text-danger" onClick={() => setPendingDelete(f)}><Trash2 size={14} /></Button>
                     )}
                   </div>
                   {readOnly && importing === f.id && (
@@ -262,7 +262,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
       <ConfirmDialog
         open={pendingDelete !== null}
         title="파일 삭제"
-        message={pendingDelete ? `'${pendingDelete.filename}' 파일을 삭제하시겠습니까?` : undefined}
+        message={pendingDelete ? `'${pendingDelete.filename}' 파일을 삭제합니다. 되돌릴 수 없습니다.` : undefined}
         confirmLabel="삭제"
         danger
         onConfirm={() => {

@@ -141,7 +141,9 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
       <ConfirmDialog
         open={!!pendingDelete}
         title="리포트 삭제"
-        message={`'${pendingDelete?.label ?? pendingDelete?.id}' 리포트를 삭제할까요? (원본 HTML 포함)`}
+        message={`'${pendingDelete?.label ?? pendingDelete?.id}' 리포트를 삭제할까요? 원본 HTML 과 분석 결과도 함께 지워지고 되돌릴 수 없습니다.`}
+        confirmLabel="삭제"
+        danger
         onConfirm={() => { if (pendingDelete) del.mutate(pendingDelete.id); setPendingDelete(null) }}
         onCancel={() => setPendingDelete(null)}
       />
