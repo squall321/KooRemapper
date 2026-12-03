@@ -33,7 +33,7 @@ from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
 from app.runner.newline_audit import audit_newlines
-from app.runner.stcx_client import (StcxClient, StcxUploader, parse_status, parse_submit,
+from app.runner.stcx_client import (StcxClient, StcxUploader, details_from_status, parse_status, parse_submit,
                                     registry_id_of, result_dir_of)
 from app.shared import storage
 from app.worker import plm_sync
@@ -524,10 +524,12 @@ async def _poll_external_once() -> int:
                 ref = dict(job.external_ref or {})
                 rid = ref.get("registry_id")
                 where = str(ref.get("work_dir") or "")
-                # **두 번 부른다.** 끝났는지 판정할 근거(`slurm_job_ids`)가 상태 응답에
-                # 없다 — 자세한 이유는 `parse_status` 의 주석에 있다.
+                # 끝났는지 판정할 근거(`slurm_job_ids`)가 옛 판 상태 응답에는 없다 — 그때는 두 번 부른다(이유는 `parse_status`
+                # 의 주석). 상태 응답이 낱말과 id 목록을 함께 실으면(KR-10 판) 두 번째 부름을 건너뛴다(12-03 D22).
                 status = await client.job_status(rid, work_dir=where)
-                details = await client.job_details(rid, work_dir=where)
+                own = details_from_status(status.get("result")) if status.get("ok") else None
+                details = ({"ok": True, "result": own} if own is not None
+                           else await client.job_details(rid, work_dir=where))
                 if not status.get("ok") or not details.get("ok"):
                     verdict = {
                         "state": "unknown",
