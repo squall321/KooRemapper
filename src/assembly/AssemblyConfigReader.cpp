@@ -72,6 +72,42 @@ static std::vector<int> parsePidList(const std::string& raw) {
     return out;
 }
 
+// operations[] 항목의 target_pid · target_pids · pids · pid 값을 그 형의 자리에 넣는다 — 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은
+// 함수(parsePidValue). 한 줄 값과 블록 목록(값이 빈 키 아래 「- N」 줄 — 항목마다 [N] 으로 · 2026-12-03)이 같이 쓴다
+static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
+    // Helper lambda: set single PID on the relevant struct
+    auto setSingle = [&](int pid) {
+        if (op.type == AssemblyOperation::REPLACE)       op.replace.targetPid    = pid;
+        else if (op.type == AssemblyOperation::SQUEEZE)  op.squeeze.targetPid    = pid;
+        else if (op.type == AssemblyOperation::RESTACK)  op.restack.targetPid    = pid;
+        else if (op.type == AssemblyOperation::BEND)     op.bend.targetPid       = pid;
+        else if (op.type == AssemblyOperation::INDENT)   op.indent.targetPid     = pid;
+        else if (op.type == AssemblyOperation::FORMSTRAIN) op.formstrain.targetPid = pid;
+        else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPid  = pid;
+        else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPid     = pid;
+        else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPid     = pid;
+        else if (op.type == AssemblyOperation::DISCONNECT) op.disconnect.targetPid = pid;
+        else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPid    = pid;
+        else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPid     = pid;
+        else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPid      = pid;
+        else if (op.type == AssemblyOperation::EXTRACT_SURFACE) op.extractSurface.targetPid = pid;
+    };
+    // Helper: push to targetPids list on structs that support it
+    auto pushMulti = [&](int pid) {
+        if (op.type == AssemblyOperation::BEND)          op.bend.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::FORMSTRAIN)    op.formstrain.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::MERGE)   op.merge.pids.push_back(pid);
+        else setSingle(pid); // ops without multi-pid: use first value
+    };
+    AssemblyConfigReader::parsePidValue(val, setSingle, pushMulti);
+}
+
 AssemblyConfig AssemblyConfigReader::readFile(const std::string& filename) {
     std::ifstream file(filename);
     if (!file.is_open()) {
@@ -210,6 +246,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     bool inRbeItem = false;
     int rbeListKeyIndent = 0;
     int pendingOpDashIndent = -1;   // '-' 만 있는 줄로 연 operations 항목 — 키는 다음 줄부터다
+    int opPidBlockIndent = -1;      // 값이 빈 target_pid(s) 키의 열 — 그 아래 「- N」 줄이 블록 목록이다(2026-12-03)
 
     // 카드류 키(material_card·czm_material_card·material_cards 항목)의 값을 한 규칙으로 읽는다.
     // 예전엔 val == "|" 정확 비교라 '|-' '|+' '>' '|2' 와 따옴표 스칼라가 else 로 빠져 그 값 한 줄이
@@ -390,6 +427,21 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
         }
 
         if (trimmed.empty() || trimmed[0] == '#') continue;
+
+        // ★op 항목의 target_pid(s) 블록 목록 — 값이 빈 키 아래 「- N」 줄(2026-12-03 · 사용자 결정 「모두 읽게」 · elform 카탈로그가
+        //   약속한 꼴). 예전엔 이 줄을 operations 항목 첫 줄로 보아 버려 목록이 비었고(-1 · 빈 목록) 경고도 없었다. 항목마다 [N] 으로
+        //   같은 값 규칙(N · N-M)에 넘긴다 — 숫자가 아닌 항목은 한 줄 목록처럼 건너뛴다. 키 열보다 얕거나 ':' 가 있는 줄에서 끝난다
+        if (opPidBlockIndent >= 0) {
+            if (trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ') && indent >= opPidBlockIndent &&
+                !config.operations.empty()) {
+                const std::string v = stripQuotes(trim(stripComment(trimmed.substr(1))));
+                if (!v.empty() && v.find(':') == std::string::npos) {
+                    try { readOpPidValue(config.operations.back(), "[" + v + "]"); } catch (...) {}
+                    continue;
+                }
+            }
+            opPidBlockIndent = -1;
+        }
 
         // 'operations:' 아래 항목 대시를 열 0 에 쓰는 것도 YAML 에서 합법이다. 예전엔 열 0 줄을 무조건
         // 최상위 키로 보고 '- type: quad8' 을 키 '- type' 으로 버려 'No operations defined' 로 끝났고,
@@ -1236,39 +1288,10 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                              op.type != AssemblyOperation::MATDB &&
                              op.type != AssemblyOperation::CONTROL &&
                              op.type != AssemblyOperation::GENERATE)) {
-                            // Helper lambda: set single PID on the relevant struct
-                            auto setSingle = [&](int pid) {
-                                if (op.type == AssemblyOperation::REPLACE)       op.replace.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::SQUEEZE)  op.squeeze.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::RESTACK)  op.restack.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::BEND)     op.bend.targetPid       = pid;
-                                else if (op.type == AssemblyOperation::INDENT)   op.indent.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::FORMSTRAIN) op.formstrain.targetPid = pid;
-                                else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPid  = pid;
-                                else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::DISCONNECT) op.disconnect.targetPid = pid;
-                                else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPid      = pid;
-                                else if (op.type == AssemblyOperation::EXTRACT_SURFACE) op.extractSurface.targetPid = pid;
-                            };
-                            // Helper: push to targetPids list on structs that support it
-                            auto pushMulti = [&](int pid) {
-                                if (op.type == AssemblyOperation::BEND)          op.bend.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::FORMSTRAIN)    op.formstrain.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::MERGE)   op.merge.pids.push_back(pid);
-                                else setSingle(pid); // ops without multi-pid: use first value
-                            };
-
-                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue
-                            parsePidValue(val, setSingle, pushMulti);
+                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue(readOpPidValue)
+                            readOpPidValue(op, val);
+                            // 값이 비면 아래 「- N」 줄이 블록 목록이다 — 다음 줄부터 항목마다 읽는다(2026-12-03)
+                            if (val.empty()) opPidBlockIndent = indent;
                         } else if (key == "pid_refs") {
                             // 연산 공통 키 — 여기서 읽어 restack/merge 쪽으로 내려 준다.
                             // 예전엔 읽는 자리가 아예 없어 기본 strict 가 강제됐고,

@@ -10,7 +10,7 @@
 무엇을 보나.
   K-1 단독 refine · elform · bend · formstrain 의 target_pids — 세 파트 가운데 [1, 3] 만 고친다(예전엔 모든 파트 · D12 경고 한 줄).
       target_pid 에 목록을 줘도 같다(예전엔 std::stoi 가 실패해 0 = 모든 파트). 단독 산출 == assemble 산출(같은 값 읽기 함수).
-      블록 목록(값이 빈 줄 + 「- N」)은 assemble 처럼 읽지 않고 경고 한 줄
+      (블록 목록은 K-7 — 2026-12-03 둘째 묶음부터 읽는다)
   K-2 단독 formstrain · bend 의 dynain_embed: true — 초기 카드가 <output>.k 안에 들고 .dynain · *INCLUDE 가 없다(예전엔 늘 .dynain).
       false · 생략은 그대로(.dynain + *INCLUDE). 단독 산출 == assemble 산출 · D12 경고 없음
   K-3 battery swelling.enabled — 적은 값이 이긴다: mode: swell 에 false 면 열팽창 카드(*MAT_ADD_THERMAL_EXPANSION ·
@@ -18,6 +18,14 @@
       스웰링 덱이 없는 설정(phase 1 · dent)에 true 면 경고 한 줄 · 덱은 생략과 같다. D12 경고 없음
   K-4 battery wound: 아래 layer_gap_frac — 읽는다(권취 스웰 예제 아홉이 그 자리에 적는다 · 예전엔 버려 0). 맨 위에 적은 것과 같은 덱 ·
       둘 다 다른 값이면 wound: 쪽 + 경고 한 줄 · 같은 값이면 경고 없음 · D12 경고 없음
+  K-5 단독 convert 의 target_pids · target_pid 목록 — [1, 3] 만 HEX20(예전엔 target_pids 를 D12 경고와 함께 버리고 target_pid 목록은
+      stoi 실패 0 = 모든 파트) · 단독 == assemble · D12 경고 없음
+  K-6 다른 단독 op 의 dynain_embed — 초기응력을 내는 indent(stress: true) · warpage(prestress) · offset(dual_offset) · wrap 이 true 면
+      카드를 <output>.k 안에 · .dynain · *INCLUDE 없음(예전엔 늘 .dynain) · false 는 그대로 · 응력을 내지 않는 restack 은 어느 쪽이든
+      .dynain 없음 · D12 경고 없음
+  K-7 ★target_pids 블록 목록(값이 빈 키 아래 「- N」 줄) — 단독(refine · elform · convert · bend · formstrain)과 assemble 이 모두 읽는다
+      (예전엔 단독은 「블록 목록은 읽지 않는다」 경고 · assemble 은 말없이 버려 모든 파트). 대시가 키 열과 같은 꼴 · 「- 1-2」 범위 ·
+      주석도 · 정말 빈 값(항목 없음)이면 단독은 「값이 비었다」 경고 한 줄 · 단독 == assemble
 
 usage: test_ignored_keys_read.py <KooRemapper 바이너리>
 """
@@ -202,12 +210,6 @@ def k1_target_pids(binary, root):
                 check("★%s %s: [1, 3] — 셸 초기 카드(EPS)는 파트 1 · 3 의 요소뿐(예전엔 셋 다)" % (op, key),
                       rc == 0 and parts == [1, 3], (rc, parts, out[-300:]))
             check("%s %s — D12 「모르는 키 target_pids」 경고가 없다" % (op, key), no_unknown(out, "target_pids"), out[-300:])
-        # 블록 목록(값이 빈 줄 + 「- N」)은 assemble 도 읽지 않는다 — 예전 단독 명령이 내던 D12 경고 대신 그 사실을 한 줄로 알린다
-        if op == "refine":
-            write(os.path.join(d, "blk.yaml"), "model: cubes.k\noutput: blk_out.k\ntarget_pids:\n  - 1\n  - 3\nratio: 2\n")
-            rc, out = run(binary, d, op, "blk.yaml")
-            check("refine target_pids 블록 목록 — 「값이 비었다 — 블록 목록(「- N」 줄)은 읽지 않는다」 경고 한 줄(assemble 과 같이 읽지 않는다)",
-                  rc == 0 and out.count("target_pids 값이 비었다") == 1, (rc, out[-300:]))
         # 단독 == assemble — 같은 값 읽기 함수(AssemblyConfigReader::parsePidValue)와 같은 PID 마다 펼치기. 산출 이름이 같아야
         #   덱 안의 *INCLUDE 이름도 같다 — assemble 은 아래 폴더에서 같은 이름으로 쓴다
         a = os.path.join(d, "asm_" + op)
@@ -376,6 +378,187 @@ def k4_layer_gap(binary, root):
           res["w_same"][1][-300:])
 
 
+def k5_convert_target_pids(binary, root):
+    print("[K-5 단독 convert target_pids]")
+    d = os.path.join(root, "k5")
+    os.makedirs(d)
+    write(os.path.join(d, "cubes.k"), cubes())
+    for key in ("target_pids", "target_pid"):
+        tag = "cv_" + key
+        write(os.path.join(d, tag + ".yaml"), "model: cubes.k\noutput: %s_out.k\n%s: [1, 3]\nconvert_type: hex20\n" % (tag, key))
+        rc, out = run(binary, d, "convert", tag + ".yaml")
+        deck = os.path.join(d, tag + "_out.k")
+        sol = solids(deck) if rc == 0 and os.path.exists(deck) else []
+        twenty = sorted(p for p, n in sol if n == 20)
+        eight = sorted(p for p, n in sol if n == 8)
+        check("★convert %s: [1, 3] — 파트 1 · 3 은 HEX20 · 파트 2 는 HEX8 그대로(예전엔 셋 다 HEX20)" % key,
+              rc == 0 and twenty == [1, 3] and eight == [2], (rc, twenty, eight, out[-300:]))
+        check("convert %s — D12 「모르는 키 target_pids」 경고가 없다" % key, no_unknown(out, "target_pids"), out[-300:])
+    a = os.path.join(d, "asm")
+    os.makedirs(a)
+    shutil.copy(os.path.join(d, "cubes.k"), a)
+    write(os.path.join(a, "a.yaml"), "base_model: cubes.k\noutput: cv_target_pids_out\noperations:\n  - type: hex20\n"
+                                     "    target_pids: [1, 3]\n")
+    rc, out = run(binary, a, "assemble", "a.yaml")
+    check("convert — 단독 산출 덱이 assemble 산출 덱과 같다(주석 줄 빼고)",
+          rc == 0 and body(os.path.join(a, "cv_target_pids_out.k")) == body(os.path.join(d, "cv_target_pids_out.k")), (rc, out[-300:]))
+
+
+def warp_plate():
+    """두 층 솔리드 판 20 × 10 × 2(요소 2 × 2 × 1 씩 · 10 × 5 × 2) — generate box 덱."""
+    nodes, els = [], []
+    nid = 0
+    idx = {}
+    for k in range(3):
+        for j in range(6):
+            for i in range(11):
+                nid += 1
+                idx[(i, j, k)] = nid
+                nodes.append((nid, 2.0 * i, 2.0 * j, 1.0 * k))
+    e = 0
+    for k in range(2):
+        for j in range(5):
+            for i in range(10):
+                e += 1
+                c = [idx[(i, j, k)], idx[(i + 1, j, k)], idx[(i + 1, j + 1, k)], idx[(i, j + 1, k)]]
+                c += [idx[(i, j, k + 1)], idx[(i + 1, j, k + 1)], idx[(i + 1, j + 1, k + 1)], idx[(i, j + 1, k + 1)]]
+                els.append((e, c))
+    s = "*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % t for t in nodes)
+    s += "*ELEMENT_SOLID\n" + "".join("%8d%8d" % (e, 1) + "".join("%8d" % x for x in c) + "\n" for e, c in els)
+    s += "*PART\nPLATE\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n" % (1, 1, 1, 1, 1)
+    return s + "*MAT_ELASTIC\n%10d%10.3e%10.1f%10.2f\n*END\n" % (1, 7.85e-9, 210000.0, 0.3)
+
+
+def shell_plate():
+    L = ["*KEYWORD", "*NODE"]
+    for j in range(6):
+        for i in range(11):
+            L.append("%8d%16.6f%16.6f%16.6f" % (j * 11 + i + 1, 2.0 * i, 2.0 * j, 0.0))
+    L.append("*ELEMENT_SHELL")
+    e = 0
+    for j in range(5):
+        for i in range(10):
+            e += 1
+            n = [j * 11 + i + 1, j * 11 + i + 2, (j + 1) * 11 + i + 2, (j + 1) * 11 + i + 1]
+            L.append("%8d%8d" % (e, 1) + "".join("%8d" % x for x in n))
+    L += ["*PART", "SHELL", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1),
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def k6_dynain_embed_others(binary, root):
+    print("[K-6 다른 단독 op 의 dynain_embed — indent · warpage · offset · wrap · restack]")
+    d = os.path.join(root, "k6")
+    os.makedirs(d)
+    write(os.path.join(d, "plate.k"), warp_plate())
+    write(os.path.join(d, "sh.k"), shell_plate())
+    shutil.copy(os.path.join(REPO, "examples", "wrap", "cylinder_2layer.k"), d)
+    write(os.path.join(d, "w.dat"), "\n".join(" ".join("%.6f" % (0.1 * (j / 6.0) ** 2) for j in range(7)) for _ in range(5)) + "\n")
+    mat = "material:\n  E: 210000\n  nu: 0.3\n"
+    card = "  *MAT_ELASTIC\n  $#     mid        ro         e        pr\n       @MID@  7.85E-09  2.10E+05       0.3\n"
+    spec = {
+        "indent": ("plate.k", "*INITIAL_STRESS_SOLID", "target_pid: 1\nplane: xy\ndirection: -z\ndepth: 0.5\nr1: 0.5\nr2: 1.0\n"
+                   "bottom_ratio: 0.0\nstress: true\nshape:\n  type: polygon\n  points:\n    - [6, 3]\n    - [12, 3]\n    - [12, 7]\n"
+                   "    - [6, 7]\n"),
+        "warpage": ("plate.k", "*INITIAL_STRESS_SOLID", "target_pid: 1\ndat_file: w.dat\nplane: xy\ndeflection_axis: \"+z\"\nunit: mm\n"
+                    "mode: prestress\n"),
+        "offset": ("sh.k", "*INITIAL_STRESS_SOLID", "source_pid: 1\nelement_type: solid\nthickness: 1.0\nnum_layers: 1\n"
+                   "offset_direction: +normal\nprestress_mode: dual_offset\ninner_offset: -0.5\nouter_offset: 0.5\nnew_pid: 10\n"
+                   "material_card: |\n" + card),
+        "wrap": ("cylinder_2layer.k", "*INITIAL_STRESS_SOLID", "target_pid: [1, 2]\naxis: z\ntension: 100.0\n"),
+    }
+    for op, (model, kw, keys) in spec.items():
+        for embed in ("true", "false"):
+            tag = "%s_%s" % (op, embed)
+            write(os.path.join(d, tag + ".yaml"), "model: %s\noutput: %s\n%sdynain_embed: %s\n%s" % (model, tag, mat, embed, keys))
+            rc, out = run(binary, d, op, tag + ".yaml")
+            deck, dyn = os.path.join(d, tag + ".k"), os.path.join(d, tag + ".dynain")
+            text = read(deck) if rc == 0 and os.path.exists(deck) else ""
+            if embed == "true":
+                check("★%s dynain_embed: true — %s 이 덱 안 · .dynain 없음 · *INCLUDE 없음(예전엔 .dynain 을 따로)" % (op, kw),
+                      rc == 0 and kw in text and not os.path.exists(dyn) and "*INCLUDE" not in text,
+                      (rc, kw in text, os.path.exists(dyn), out[-300:]))
+                check("%s dynain_embed — D12 「모르는 키」 경고가 없다" % op, "모르는 키" not in out, out[-300:])
+            else:
+                check("%s dynain_embed: false — 그대로 .dynain + 덱의 *INCLUDE %s.dynain" % (op, tag),
+                      rc == 0 and os.path.exists(dyn) and kw in read(dyn) and (tag + ".dynain") in text and kw not in text,
+                      (rc, os.path.exists(dyn), out[-300:]))
+    # 응력을 내지 않는 op — 읽어도 쓸 것이 없다(어느 쪽이든 .dynain 없음 · 같은 덱)
+    rs = ("target_pid: 1\ndirection: z\nelement_type: solid\nlayers:\n  - thickness: 1.0\n    material_card: |\n      *MAT_ELASTIC\n"
+          "      $#     mid        ro         e        pr\n          MID001  7.85E-09  2.10E+05       0.3\n  - thickness: 1.0\n"
+          "    material_card: |\n      *MAT_ELASTIC\n      $#     mid        ro         e        pr\n          MID002  7.85E-09  2.10E+05       0.3\n")
+    outs = {}
+    for embed in ("true", "false"):
+        tag = "restack_" + embed
+        write(os.path.join(d, tag + ".yaml"), "model: plate.k\noutput: rs\n%sdynain_embed: %s\n%s" % (mat, embed, rs))
+        rc, out = run(binary, d, "restack", tag + ".yaml")
+        outs[embed] = (rc, read(os.path.join(d, "rs.k")) if rc == 0 else "", os.path.exists(os.path.join(d, "rs.dynain")), out)
+    check("restack(응력 없음) — dynain_embed true · false 둘 다 rc 0 · 같은 덱 · .dynain 없음 · D12 경고 없음",
+          outs["true"][0] == 0 and outs["false"][0] == 0 and outs["true"][1] == outs["false"][1] and not outs["true"][2]
+          and not outs["false"][2] and "모르는 키" not in outs["true"][3], [(v[0], v[2], v[3][-200:]) for v in outs.values()])
+
+
+def outputs(d, stem, rename=None):
+    """덱 · (있으면) .dynain 의 $ 주석 뺀 줄 — rename 을 주면 stem 글자를 그것으로 바꿔 견준다(*INCLUDE 이름)."""
+    out = []
+    for ext in (".k", ".dynain"):
+        p = os.path.join(d, stem + ext)
+        if os.path.exists(p):
+            out.append([l.replace(stem, rename) if rename else l for l in body(p)])
+        else:
+            out.append(None)
+    return out
+
+
+def k7_block_list(binary, root):
+    print("[K-7 target_pids 블록 목록 — 단독 · assemble]")
+    d = os.path.join(root, "k7")
+    os.makedirs(d)
+    write(os.path.join(d, "cubes.k"), cubes())
+    write(os.path.join(d, "bent3.k"), bent3())
+    forms = {
+        "들여쓴 대시": "target_pids:\n  - 1\n  - 3\n",
+        "키 열의 대시 · 주석": "target_pids:   # 블록\n- 1   # 첫째\n- \"3\"\n",
+        "범위 항목": "target_pids:\n  - 1\n  - 3-3\n",
+    }
+    for fname, blk in forms.items():
+        write(os.path.join(d, "r.yaml"), "model: cubes.k\noutput: r_out.k\n%sratio: 2\n" % blk)
+        rc, out = run(binary, d, "refine", "r.yaml")
+        got = solid_counts(os.path.join(d, "r_out.k")) if rc == 0 else {}
+        check("★단독 refine 블록 목록(%s) — 파트 1 · 3 만 8 개(예전엔 「블록 목록은 읽지 않는다」 경고 · 모든 파트) · 경고 없음" % fname,
+              got == {1: 8, 2: 1, 3: 8} and "값이 비었다" not in out and "모르는 키" not in out, (rc, got, out[-300:]))
+    cases = {
+        "elform": ("cubes.k", "target_elform: hex20\n"),
+        "hex20": ("cubes.k", ""),
+        "bend": ("cubes.k", "plane: xy\nmode: deform\nsource: formula\nexpression: \"0.1*x1\"\n"),
+        "formstrain": ("bent3.k", ""),
+        "refine": ("cubes.k", "ratio: 2\n"),
+    }
+    for op, (model, keys) in cases.items():
+        cmd = "convert" if op == "hex20" else op
+        extra = "convert_type: hex20\n" if op == "hex20" else ""
+        tag = "blk_" + op
+        write(os.path.join(d, tag + ".yaml"), "model: %s\noutput: %s_out.k\ntarget_pids:\n  - 1\n  - 3\n%s%s" % (model, tag, extra, keys))
+        rc1, out1 = run(binary, d, cmd, tag + ".yaml")
+        write(os.path.join(d, tag + "_flow.yaml"), "model: %s\noutput: %s_flow_out.k\ntarget_pids: [1, 3]\n%s%s" % (model, tag, extra, keys))
+        rc2, _ = run(binary, d, cmd, tag + "_flow.yaml")
+        same = rc1 == 0 and rc2 == 0 and outputs(d, tag + "_out") == outputs(d, tag + "_flow_out", tag + "_out")
+        check("단독 %s 블록 목록 == 한 줄 [1, 3] (같은 덱 · 같은 .dynain)" % cmd, same, (rc1, rc2, out1[-300:]))
+        a = os.path.join(d, "asm_" + op)
+        os.makedirs(a)
+        shutil.copy(os.path.join(d, model), a)
+        write(os.path.join(a, "a.yaml"), "base_model: %s\noutput: %s_out\noperations:\n  - type: %s\n    target_pids:\n      - 1\n"
+              "      - 3\n%s" % (model, tag, op, "".join("    " + l + "\n" for l in keys.splitlines())))
+        rc, out = run(binary, a, "assemble", "a.yaml")
+        check("★assemble %s 블록 목록 — 단독 블록 목록 산출과 같은 덱 · .dynain(예전엔 말없이 버려 모든 파트)" % op,
+              rc == 0 and outputs(a, tag + "_out") == outputs(d, tag + "_out"), (rc, out[-300:]))
+    # 정말 빈 값 — 항목이 없다
+    write(os.path.join(d, "empty.yaml"), "model: cubes.k\noutput: e_out.k\ntarget_pids:\nratio: 2\n")
+    rc, out = run(binary, d, "refine", "empty.yaml")
+    check("단독 refine target_pids 빈 값(항목 없음) — 「target_pids 값이 비었다」 경고 한 줄", out.count("target_pids 값이 비었다") == 1,
+          (rc, out[-300:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -387,6 +570,9 @@ def main():
         k2_dynain_embed(binary, root)
         k3_swelling_enabled(binary, root)
         k4_layer_gap(binary, root)
+        k5_convert_target_pids(binary, root)
+        k6_dynain_embed_others(binary, root)
+        k7_block_list(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

@@ -435,7 +435,7 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
 - `assemble` 의 `operations[]` 항목은 형마다 따로 보지 않습니다 — 어느 형에도 없는 키만 알립니다(다른 형의 키를 적으면 예전처럼 말없이
   건너뜁니다). 하위 목록(`contacts` · `loads` · `boundaries` · `constraints` · `materials` 규칙 · `layers` · `targets` · `data_bbox`)은 그 목록의 키로
   봅니다. 단독 명령(`convert` · `bend` …)은 assemble 꼴로 줄 때의 머리 키(`base_model` · `operations` · `type` · `material` · `dynain_embed` ·
-  `dynamic_relaxation`)를 아는 키로 봅니다 — 단독에서 쓰지 않는 `dynain_embed` 도 경고하지 않습니다.
+  `dynamic_relaxation`)를 아는 키로 봅니다 — `dynain_embed` 는 모든 단독 op 이 읽습니다(2026-12-03 · §15 의 주석).
 - 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
 
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
@@ -1825,8 +1825,13 @@ operations:
 > **target_pid · target_pids (2026-12-03 — bend · formstrain · refine · elform 단독 명령)**: 단독 명령도 assemble 항목과 **같은 함수**로
 > 읽는다 — `all` · `N` · `N-M` · `[1, 3, 5-7]`(생략 · `0` = 모든 파트). 목록이면 bend 는 그 파트들을 한 번에, formstrain · refine ·
 > elform 은 assemble 처럼 PID 마다 한 번씩 적용한다. 고치기 전 단독 명령은 `target_pid` 를 정수 하나로만 읽고 `target_pids` 는 말없이
-> 버려(D12 경고 「모르는 키 target_pids」 만 났다) **모든 파트**를 고쳤다 — `target_pid: [1, 3]` 도 정수로 못 읽어 모든 파트였다. 값을 비우고
-> 아래 줄에 `- 1` · `- 3` 으로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 단독 명령은 「값이 비었다」 경고 한 줄을 낸다.
+> 버려(D12 경고 「모르는 키 target_pids」 만 났다) **모든 파트**를 고쳤다 — `target_pid: [1, 3]` 도 정수로 못 읽어 모든 파트였다. 단독
+> `convert` 도 같다(§16 · 2026-12-03 둘째 묶음).
+>
+> **블록 목록도 읽는다(2026-12-03 · 사용자 결정 「모두 읽게」)**: 값을 비우고 아래 줄에 `- 1` · `- 3`(범위 `- 3-5` 도) 으로 적는 블록 목록을
+> 단독 명령(bend · formstrain · refine · elform · convert)과 `assemble` 의 `operations[]` 항목이 **둘 다** 한 줄 목록 `[1, 3]` 과 같이
+> 읽는다 — 대시를 키와 같은 열에 써도 된다. 고치기 전엔 assemble 이 그 줄을 항목 첫 줄로 보아 말없이 버려(목록이 빈 채 모든 파트) 단독
+> 명령은 「블록 목록은 읽지 않는다」 경고만 냈다. 정말 비운 값(항목 없음)이면 단독 명령은 「<키> 값이 비었다」 경고 한 줄을 낸다.
 
 ### 수식 변수
 
@@ -1973,8 +1978,10 @@ operations:
 
 > **dynain_embed (2026-12-03)**: 단독 `formstrain` · `bend` 도 맨 위 `dynain_embed` 를 assemble 과 같은 판정(`true` · `yes` · `1`)으로
 > 읽는다 — 켜면 초기 카드를 `<output>.k` 안(첫 `*END` 앞)에 넣고 `.dynain` 을 따로 쓰지 않는다. 고치기 전 단독 명령은 이 키를 알기만 하고
-> 버려(D12 경고도 없었다) 도움말 예제처럼 `true` 를 줘도 늘 `<output>.dynain` 을 따로 쓰고 덱에 `*INCLUDE` 를 적었다. 다른 단독 명령
-> (indent · warpage · restack …)은 여전히 이 키를 쓰지 않는다.
+> 버려(D12 경고도 없었다) 도움말 예제처럼 `true` 를 줘도 늘 `<output>.dynain` 을 따로 쓰고 덱에 `*INCLUDE` 를 적었다. 둘째 묶음
+> (2026-12-03 · 사용자 결정 「모두 읽게」)부터는 **모든 단독 op**(wrap · update · restack · bend · indent · formstrain · convert · refine ·
+> elform · disconnect · iga · warpage · offset)이 같은 공통 키로 읽는다 — 초기응력을 내는 indent(`stress: true`) · warpage(`mode:
+> prestress`) · offset(`prestress_mode: dual_offset`) · wrap 에서 효과가 있고, 응력을 내지 않는 op(restack · convert …)은 쓸 것이 없다.
 
 > **v1.8.0 정정**: 출력 카드는 `*INITIAL_STRAIN_SHELL`(초기 변형률)입니다(help 기준. 구버전의 `*INITIAL_STRESS_SHELL` 표기 정정). config 는 최상위 `base_model`/`output`/`dynain_embed` + `operations[].type: formstrain` 구조입니다.
 
@@ -2008,10 +2015,14 @@ KooRemapper.exe convert <config.yaml>
 ```yaml
 model: base.k
 output: converted
-target_pid: 0            # 0 = 전체 파트
+target_pid: 0            # 0 = 전체 파트 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다)
 convert_type: tet10      # tet10 | hex20 | quad8 | tria6
 elform: 0                # ELFORM 지정 (0=자동)
 ```
+
+> **target_pids (2026-12-03)**: 단독 `convert` 도 `target_pid` · `target_pids` 를 assemble 항목과 같은 함수로 읽는다(`all` · `N` · `N-M` ·
+> `[1, 3]` · 「- N」 블록 목록) — 목록이면 assemble 처럼 PID 마다 한 번씩 바꾼다. 고치기 전엔 `target_pids` 를 D12 경고 「모르는 키
+> target_pids」 와 함께 버리고 `target_pid: [1, 3]` 도 정수로 못 읽어 **모든 파트**를 2차 요소로 바꿨다.
 
 ### 자동 ELFORM 매핑
 

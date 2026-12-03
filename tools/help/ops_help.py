@@ -227,7 +227,10 @@ operations:
     elform: 23
 """}),
    cmds=[BOX_CMD, "KooRemapper convert convert.yaml"], outputs=["box_hex20.k"],
-   notes=["operations[].type: tet10 | hex20 | quad8 | tria6"])
+   notes=["operations[].type: tet10 | hex20 | quad8 | tria6",
+          "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] · 「- N」 블록 목록(생략 · 0 = 모든",
+          "  파트). 목록이면 PID 마다 한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 D12 경고와 함께 버리고 target_pid 의",
+          "  목록도 못 읽어 모든 파트를 바꿨다)"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -239,7 +242,7 @@ operations:
    cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"],
    notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -251,7 +254,7 @@ operations:
    cmds=[BOX_CMD, "KooRemapper elform elform.yaml"], outputs=["box_elform2.k"],
    notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
@@ -297,7 +300,9 @@ operations:
           "material_card·czm_material_card 의 MID 칸(@MID@·@CZM_MID@·숫자·라벨)은 새 MID 로 바뀐다. 값은 10열 칸 안에 둘 것",
           "material_cards: 목록으로 층마다 다른 재질 (단독 offset·assemble 모두)",
           "★material_card(또는 material_cards)는 필수다(2026-11-08) — 없으면 rc 1. 예전엔 새 *PART 에 새 MID 를 쓰고 재질 카드는 쓰지 않아",
-          "  정의되지 않은 재질을 가리킨 덱이 rc 0 으로 나갔다. 원 파트와 같은 재질이면 그 카드를 MID 칸만 @MID@ 로 바꿔 적는다"])
+          "  정의되지 않은 재질을 가리킨 덱이 rc 0 으로 나갔다. 원 파트와 같은 재질이면 그 카드를 MID 칸만 @MID@ 로 바꿔 적는다",
+          "dynain_embed: true 면 초기응력 카드(prestress_mode: dual_offset 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로",
+          "  쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
 op("wrap", "메시 편집", "원통 파트에 와인딩 인장 초기응력(후프+반경) 부여", "와인딩 인장 hoop 압입",
    "KooRemapper wrap <config.yaml>",
    needs=["examples/wrap/cylinder_2layer.k"],
@@ -311,7 +316,9 @@ axis: z
 tension: 100.0
 """},
    cmds=["KooRemapper wrap wrap.yaml"], outputs=["cylinder_wrapped.k"],
-   notes=["입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]"])
+   notes=["입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]",
+          "dynain_embed: true 면 초기응력 카드(*INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
+          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
 op("restack", "메시 편집", "extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔", "적층 layer stack 두께분할",
    "KooRemapper restack <config.yaml> [--strict-no-write]",
    files=boxed({"restack.yaml": """base_model: box.k
@@ -571,7 +578,7 @@ operations:
           "target_pid 를 생략하면 조건에 맞는 모든 셸 파트",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
 op("warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp",
    "KooRemapper warpage <config.yaml>",
    files=boxed({"warpage.yaml": """base_model: box.k
@@ -612,7 +619,9 @@ operations:
           "debug: true 면 <debug_prefix>_raw.dat · _curvature.dat · _warpage.vtk 를 쓴다 — debug_prefix(기본 debug/warp)는 YAML 폴더",
           "  기준(2026-11-07 전엔 작업 폴더)이고 그 폴더가 없으면 만든다. 폴더를 못 만들거나 하나라도 못 쓰면 덱을 쓰기 전에 rc 1",
           "  (2026-11-08 전엔 없는 폴더면 아무것도 쓰지 않고 「Exported」 를 찍었다). 진단 셋을 쓰기 전에 덱 산출도 입력과 견준다",
-          "  (2026-11-08 전엔 output == model 이면 진단 셋 · 그 폴더를 써 둔 뒤 멈췄다)"])
+          "  (2026-11-08 전엔 output == model 이면 진단 셋 · 그 폴더를 써 둔 뒤 멈췄다)",
+          "dynain_embed: true 면 초기응력 카드(prestress 의 *INITIAL_STRESS_SOLID · _SHELL)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
+          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
 op("bend", "변형·초기응력", "처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산", "굽힘 bending 곡률 formula",
    "KooRemapper bend <config.yaml>",
    files=boxed({"bend.yaml": """base_model: box.k
@@ -637,7 +646,7 @@ operations:
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
 op("indent", "변형·초기응력", "다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)", "압입 엠보싱 찍힘 dent emboss",
    "KooRemapper indent <config.yaml>",
    files=boxed({"indent.yaml": """base_model: box.k
@@ -660,7 +669,9 @@ operations:
         - [12, 7]
         - [6, 7]
 """}),
-   cmds=[BOX_CMD, "KooRemapper indent indent.yaml"], outputs=["box_indent.k"])
+   cmds=[BOX_CMD, "KooRemapper indent indent.yaml"], outputs=["box_indent.k"],
+   notes=["dynain_embed: true 면 초기응력 카드(stress: true 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
+          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
 
 # ── 재료·어셈블리 ──
 op("matdb", "재료·어셈블리", "JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체", "재질 material database 재료교체",

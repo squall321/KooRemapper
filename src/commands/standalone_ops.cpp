@@ -157,6 +157,11 @@ struct StandaloneYamlBase {
     }
 
     bool flattenIncludes = false;   // `flatten_includes: true`
+    // `dynain_embed` — assemble 맨 위 키와 같은 판정(true · yes · 1 이면 켠다 · AssemblyConfigReader). 2026-12-03 — 단독 bend · formstrain 만
+    //   읽던 것을 이 공통 키로 옮겨 모든 단독 op(wrap · update · restack · bend · indent · formstrain · convert · refine · elform · disconnect ·
+    //   iga · warpage · offset)이 읽는다(사용자 결정 「모두 읽게」). 예전엔 아는 키(D12 표)이면서 버려 초기응력을 늘 <output>.dynain 에 따로 썼다.
+    //   초기응력을 내지 않는 op 에선 쓸 것이 없다
+    bool dynainEmbed = false;
     std::string flattenBad;         // 참·거짓으로 못 읽은 값(비면 없음)
 
     std::string getOutputPrefix() const {
@@ -176,13 +181,14 @@ struct StandaloneYamlBase {
             if (!ok) flattenBad = val;
         }
         else if (key == "output") outputFile = val;
+        else if (key == "dynain_embed") dynainEmbed = (val == "true" || val == "yes" || val == "1");
         else if (key == "E")  { try { matE = std::stod(val); } catch(...) {} }
         else if (key == "nu") { try { matNu = std::stod(val); } catch(...) {} }
     }
 };
 
 // D12(2026-12-03 사용자 결정 「경고 한 줄 — rc 는 그대로」) — 단독 명령이 아는 키 표: 공통 키(parseCommonKey) + assemble 꼴로 줄 때의
-//   머리 키(단독 명령은 assemble 과 같은 YAML 을 받는다 — dynain_embed 는 bend · formstrain 만 읽고(2026-12-03) 다른 op 과
+//   머리 키(단독 명령은 assemble 과 같은 YAML 을 받는다 — dynain_embed 는 모든 단독 op 이 읽고(2026-12-03 · parseCommonKey)
 //   dynamic_relaxation 은 단독에서 쓰지 않지만 도움말 예제가 적는다)
 //   + op 키. 모르는 키는 「[op] 모르는 키 X (비슷한 키: Y)」 경고 한 줄. 이 파서들은 들여쓰기와 무관하게 줄마다 키를 읽으므로 표도 하나다
 static KooRemapper::YamlKeyGuard standaloneKeys(const char* tag, std::initializer_list<const char*> opKeys) {
@@ -258,7 +264,7 @@ static bool deckHasNonFinite(const std::string& path, std::string& where) {
 
 // 이번 writeOutput 이 실제로 쓴 파일 목록. ModelAssembler 는 경로를 내주지 않아 같은 규칙으로 되짚는다 —
 //   <prefix>.k        항상
-//   <prefix>.dynain   초기응력이 쌓였을 때만 · dynain_embed 면 덱 안에 들어가 따로 쓰지 않는다(단독 bend · formstrain · 2026-12-03)
+//   <prefix>.dynain   초기응력이 쌓였을 때만 · dynain_embed 면 덱 안에 들어가 따로 쓰지 않는다(모든 단독 op · 2026-12-03)
 //   <prefix>_iga_pN.k 덱에 들어간 *INCLUDE 이름으로 찾는다
 // 남의 파일은 건드리지 않아야 하므로 '있으면 우리 것' 이 아니라 '이번에 쓴 것' 만 고른다.
 static std::vector<std::string> writtenOutputs(const ModelAssembler& assembler, const std::string& outputPrefix) {
@@ -393,6 +399,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
 
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(y.resolvePath(y.modelFile))) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -458,6 +465,7 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
 
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -471,29 +479,57 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     return 0;
 }
 
-// dynain_embed — assemble 맨 위 키와 같은 판정(true · yes · 1 이면 켠다 · AssemblyConfigReader)으로 읽는다(2026-12-03 · bend · formstrain).
-//   예전 단독 명령은 이 키를 알기만 하고(D12 표) 버려, 도움말 예제의 `dynain_embed: true` 가 있어도 초기응력을 늘 따로 <output>.dynain 에 썼다
-static bool readDynainEmbed(const std::string& key, const std::string& val, bool& embed) {
-    if (key != "dynain_embed") return false;
-    embed = (val == "true" || val == "yes" || val == "1");
-    return true;
-}
+// target_pid · target_pids 의 블록 목록 — 값이 빈 키 아래 「- N」 줄(2026-12-03 · 사용자 결정 「모두 읽게」 · elform 카탈로그가 약속한 꼴).
+//   assemble 항목(AssemblyConfigReader)과 같이 항목마다 [N] 으로 같은 값 함수에 넘긴다 — 숫자가 아닌 항목은 한 줄 목록처럼 건너뛴다.
+//   키 열보다 얕거나 ':' 가 있는 줄에서 끝난다. 항목이 하나도 없으면(정말 빈 값) 경고 한 줄 — 예전 경고(「블록 목록은 읽지 않는다」)는 뺐다
+struct PidBlock {
+    int keyCol = -1;      // 열린 키의 열(목록 항목 첫 줄의 키면 대시 다음) — 항목 대시는 이 열 이상
+    int items = 0;
+    std::string key;
+
+    // 블록 항목이면 읽고 true — 블록 밖 줄이면 블록을 닫고(항목이 없었으면 경고) false
+    template <typename Op>
+    bool take(const std::string& ln, const std::string& tr, Op& op, const char* tag, ConsoleOutput& console) {
+        if (keyCol < 0) return false;
+        if (tr[0] == '-' && (tr.size() == 1 || tr[1] == ' ') && StandaloneYamlBase::countIndent(ln) >= keyCol) {
+            const std::string v = StandaloneYamlBase::stripQuotes(
+                StandaloneYamlBase::trim(KooRemapper::yamlStripComment(tr.substr(1))));
+            if (!v.empty() && v.find(':') == std::string::npos) {
+                try {
+                    AssemblyConfigReader::parsePidValue("[" + v + "]", [&](int p) { op.targetPid = p; },
+                                                        [&](int p) { op.targetPids.push_back(p); });
+                } catch (...) {}
+                ++items;
+                return true;
+            }
+        }
+        finish(tag, console);
+        return false;
+    }
+    void finish(const char* tag, ConsoleOutput& console) {
+        if (keyCol >= 0 && items == 0)
+            console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — [1, 3] 처럼 한 줄에 적거나 「- N」 줄로 적어라");
+        keyCol = -1;
+    }
+};
 
 // target_pid · target_pids — assemble 항목과 같은 함수로 읽는다(all · N · N-M · [목록] · 2026-12-03). 예전엔 단독 bend · formstrain ·
 //   refine · elform 이 target_pid 를 std::stoi 하나로 읽고 target_pids 는 버렸다 — 「target_pids: [1, 2]」 가 모든 파트를 고쳤고,
 //   「target_pid: [1, 2]」 도 stoi 가 실패해 0(모든 파트)이 됐다. 숫자가 아닌 값은 예전처럼 건너뛴다(assemble 과 같다).
-//   값이 빈 줄(블록 목록 「- N」 을 아래에 적은 꼴)은 assemble 도 읽지 않는다 — 예전 단독 명령은 이 키에 D12 경고를 냈으므로 그 알림을
-//   잃지 않게 경고 한 줄을 낸다(값 처리는 assemble 과 같다)
+//   값이 빈 줄은 아래 「- N」 줄을 블록 목록으로 읽는다(PidBlock · assemble 도 같다 · 2026-12-03 — 전엔 둘 다 읽지 않았다)
 template <typename Op>
-static bool readTargetPid(const std::string& key, const std::string& val, Op& op, const char* tag, ConsoleOutput& console) {
+static bool readTargetPid(const std::string& key, const std::string& val, Op& op, PidBlock& blk, const std::string& ln,
+                          const std::string& tr) {
     if (key != "target_pid" && key != "target_pids") return false;
-    if (val.empty())
-        console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — 블록 목록(「- N」 줄)은 읽지 않는다. [1, 3] 처럼 한 줄에 "
-                        "적어라(assemble 항목도 같다)");
     try {
         AssemblyConfigReader::parsePidValue(val, [&](int p) { op.targetPid = p; },
                                             [&](int p) { op.targetPids.push_back(p); });
     } catch (...) {}
+    if (val.empty()) {
+        blk.keyCol = StandaloneYamlBase::keyIndent(tr, StandaloneYamlBase::countIndent(ln));
+        blk.items = 0;
+        blk.key = key;
+    }
     return true;
 }
 
@@ -740,6 +776,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
                               pidRefsRaw)) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     assembler.setStrictNoWrite(strictNoWrite);
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
@@ -777,7 +814,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BendOperation op;
-    bool dynainEmbed = false;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
     auto keyGuard = standaloneKeys("bend", {"target_pid", "target_pids", "plane", "mode", "source", "dat_file", "dat_top", "dat_bottom",
                                             "expression"});
     std::string ln;
@@ -785,6 +822,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "bend", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -792,8 +830,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readDynainEmbed(key, val, dynainEmbed)) {}
-        else if (readTargetPid(key, val, op, "bend", console)) {}
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "plane") op.plane = val;
         else if (key == "mode") op.mode = val;
         else if (key == "source") op.source = val;
@@ -803,6 +840,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "expression") op.expression = val;
     }
     f.close();
+    pidBlock.finish("bend", console);
 
     if (y.modelFile.empty()) { console.error("[bend] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -813,9 +851,9 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     if (!validateLikeAssemble(AssemblyOperation::BEND, &AssemblyOperation::bend, op, "bend", console)) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    assembler.setDynainEmbed(dynainEmbed);   // 초기응력을 덱 안에(assemble 의 dynain_embed 와 같다)
     if (!assembler.applyBend(op, y.matE, y.matNu, y.configDir)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "bend", console)) return 1;
@@ -903,6 +941,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     if (!validateLikeAssemble(AssemblyOperation::INDENT, &AssemblyOperation::indent, op, "indent", console)) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyIndent(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
@@ -930,13 +969,14 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     FormStrainOperation op;
-    bool dynainEmbed = false;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
     auto keyGuard = standaloneKeys("formstrain", {"target_pid", "target_pids", "shell_thickness", "min_curvature"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "formstrain", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -944,12 +984,12 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readDynainEmbed(key, val, dynainEmbed)) {}
-        else if (readTargetPid(key, val, op, "formstrain", console)) {}
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
         else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
     }
     f.close();
+    pidBlock.finish("formstrain", console);
 
     if (y.modelFile.empty()) { console.error("[formstrain] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -959,9 +999,9 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[formstrain] Model: " + modelPath);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    assembler.setDynainEmbed(dynainEmbed);   // 셸 초기 카드를 덱 안에(assemble 의 dynain_embed 와 같다)
     if (!applyPerPid(op, [&](const FormStrainOperation& o) { return assembler.applyFormStrain(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
     }
@@ -989,12 +1029,14 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     Tet10ConvertOperation op;
-    auto keyGuard = standaloneKeys("convert", {"target_pid", "elform", "convert_type"});
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    auto keyGuard = standaloneKeys("convert", {"target_pid", "target_pids", "elform", "convert_type"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "convert", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -1002,11 +1044,12 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "elform") { try { op.elform = std::stoi(val); } catch(...) {} }
         else if (key == "convert_type" || key == "type") op.convertType = val;
     }
     f.close();
+    pidBlock.finish("convert", console);
 
     if (y.modelFile.empty()) { console.error("[convert] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1017,9 +1060,12 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[convert] Type: " + op.convertType);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyTet10Convert(op)) { console.error(assembler.getErrorMessage()); return 1; }
+    if (!applyPerPid(op, [&](const Tet10ConvertOperation& o) { return assembler.applyTet10Convert(o); })) {
+        console.error(assembler.getErrorMessage()); return 1;
+    }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "convert", console)) return 1;
     console.println("[convert] Done -> " + outputPrefix + ".k");
@@ -1044,12 +1090,14 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RefineOperation op;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
     auto keyGuard = standaloneKeys("refine", {"target_pid", "target_pids", "ratio"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "refine", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -1057,10 +1105,11 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readTargetPid(key, val, op, "refine", console)) {}
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "ratio") { try { op.ratio = std::stoi(val); } catch(...) {} }
     }
     f.close();
+    pidBlock.finish("refine", console);
 
     if (y.modelFile.empty()) { console.error("[refine] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1070,6 +1119,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[refine] Model: " + modelPath);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const RefineOperation& o) { return assembler.applyRefine(o); })) {
@@ -1099,12 +1149,14 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     ElformOperation op;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
     auto keyGuard = standaloneKeys("elform", {"target_pid", "target_pids", "target_elform"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "elform", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -1112,10 +1164,11 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readTargetPid(key, val, op, "elform", console)) {}
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "target_elform") op.targetElform = val;
     }
     f.close();
+    pidBlock.finish("elform", console);
 
     if (y.modelFile.empty()) { console.error("[elform] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1125,6 +1178,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[elform] Model: " + modelPath);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const ElformOperation& o) { return assembler.applyElform(o); })) {
@@ -1182,6 +1236,7 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[disconnect] Model: " + modelPath);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyDisconnect(op)) { console.error(assembler.getErrorMessage()); return 1; }
@@ -1325,6 +1380,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     if (!validateLikeAssemble(AssemblyOperation::IGA, &AssemblyOperation::iga, igaOp, "iga", console)) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyIGA(igaOp, outputPrefix)) { console.error(assembler.getErrorMessage()); return 1; }
@@ -1407,6 +1463,7 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[warpage] Model: " + modelPath);
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     // ★진단 셋(debug: true)은 덱보다 먼저 쓴다 — 무엇이든 쓰기 전에 덱 산출 · 진단 셋을 입력과 견준다(2026-11-08 · 6차 검토 G4).
@@ -1628,6 +1685,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
     if (!validateLikeAssemble(AssemblyOperation::OFFSET, &AssemblyOperation::offset, op, "offset", console)) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
+    assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyOffset(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
