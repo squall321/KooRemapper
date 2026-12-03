@@ -950,3 +950,42 @@ async def test_a_campaign_deleted_between_check_and_commit_is_not_ready_and_a_ra
     finally:
         await _cleanup([uid])
         await _drop_campaigns(cids)
+
+
+async def test_a_racing_duplicate_of_someone_elses_run_is_not_found_like_the_sequential_path(db, ready, monkeypatch):
+    """같은 idem_key 를 남이 그사이 먼저 냈으면(확인 뒤 · 커밋 전) 커밋이 unique 에 부딪혀 그 실행을 다시 읽는다 — 그때도 차례대로 온
+    중복과 같이 부른 사람이 그 실행의 주인이거나 서비스 계정일 때만 돌려준다. 예전엔 남의 run_ref · 상태를 그대로 돌려줬다(차례대로 오면
+    not_found 인데 부딪히면 보였다)."""
+    u, other = await _user(db), await _user(db)
+    uid, oid = u.id, other.id
+    try:
+        ready(u)
+        s = await _source(db, u)
+        subject = _subject(s)
+        real_check = drop.check
+
+        def racing(ref, key):
+            async def check_then(db_, user, subject_, profile, campaign_id=None):
+                out = await real_check(db_, user, subject_, profile, campaign_id)
+                async with SessionLocal() as o:          # 확인이 끝난 뒤 · 커밋 전에 남이 같은 키로 냈다
+                    o.add(AutoRun(run_ref=ref, idem_key=key, profile="fullangle_26", subject=subject, stage="stcx",
+                                  created_by=oid))
+                    await o.commit()
+                return out
+            return check_then
+
+        key, ref = uuid.uuid4().hex * 2, uuid.uuid4().hex[:26].upper()
+        monkeypatch.setattr(drop, "check", racing(ref, key))
+        with pytest.raises(AutoError) as e:
+            await drop.submit(db, await db.get(User, uid), subject, "fullangle_26", key)
+        assert e.value.error == "not_found", "부딪힌 중복이 남의 실행을 돌려줬다"
+        await db.rollback()
+
+        key2, ref2 = uuid.uuid4().hex * 2, uuid.uuid4().hex[:26].upper()
+        monkeypatch.setattr(drop, "check", racing(ref2, key2))
+        me = await db.get(User, uid)
+        monkeypatch.setattr(type(settings), "auto_service_email_set", property(lambda self: frozenset({me.email.lower()})))
+        got = await drop.submit(db, me, subject, "fullangle_26", key2)
+        assert got == {"run_ref": ref2, "state": "running", "created": False}, "서비스 계정은 그 실행을 받는다"
+    finally:
+        await _cleanup([uid, oid])

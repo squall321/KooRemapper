@@ -182,10 +182,12 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
     p = _profile(profile)
     if not isinstance(idem_key, str) or not _IDEM.fullmatch(idem_key):
         raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수다(계약 §2)")
+    # 부른 사람이 그 실행을 볼 수 있나 — 차례대로 온 중복과 커밋에서 부딪힌 중복이 같은 규칙을 쓴다. 되감으면 user 가 만료되므로 먼저 읽어 둔다
+    uid, service = user.id, src.is_service(user)
     old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
     if old is not None:
         # 같은 idem_key 는 처음 낸 실행 그대로 — subject · profile · campaign_id 가 달라도 견주지 않는다(계약 §2 · MCP auto_submit · TOOLS.md)
-        if not (src.is_service(user) or old.created_by == user.id):
+        if not (service or old.created_by == uid):
             raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
         await advance(db, old)
         return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
@@ -227,7 +229,9 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         await db.rollback()
         dest.unlink(missing_ok=True)
         old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
-        if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 그 실행을 돌려준다
+        if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 볼 수 있으면 그 실행을 돌려준다
+            if not (service or old.created_by == uid):      # 남이 냈다 — 차례대로 온 중복과 같은 답(예전엔 남의 실행을 돌려줬다)
+                raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
             return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
         from app.models import Campaign
         if campaign_id and await db.get(Campaign, str(campaign_id)) is None:
