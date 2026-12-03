@@ -14813,7 +14813,7 @@
           "role": "value",
           "required": false,
           "group": "과제 메타",
-          "description": "과제(AI DataHub 과제명 또는 과제코드). 비교 화면 · 검색이 이 값으로 묶는다."
+          "description": "과제(허브 과제명 · 과제코드 · 옛 과제명 · 별칭). 허브 과제 거울이 있으면 과제 하나로 풀어 과제명을 싣고, 못 풀면 거절한다(task_unresolved · 후보). 거울이 빈 박스는 적은 그대로. 비교 화면 · 검색이 이 값으로 묶는다."
         },
         {
           "name": "dev_rev",
