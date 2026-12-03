@@ -254,7 +254,8 @@ function Toast({ note, onDismiss, onOpen }: { note: Note; onDismiss: (k: string)
   }, [hover, note.key, onDismiss])
   const Icon = TONE_ICON[note.tone]
   return (
-    <div role="status" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+    // 읽어 주기는 바깥 상자(aria-live)가 한다 — 토스트마다 role=status 를 두면 두 번 읽힌다
+    <div onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}
          className="rounded-lg border border-border bg-surface shadow-lg p-3 text-sm flex gap-2">
       <Icon size={16} className={cn('shrink-0 mt-0.5', TONE_CLS[note.tone])} aria-hidden />
       <div className="min-w-0 flex-1">
