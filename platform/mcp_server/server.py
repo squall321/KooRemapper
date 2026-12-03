@@ -3223,14 +3223,12 @@ ReportCaeOut = _shape("ReportCaeOut", {
 FindCaePartsOut = _shape("FindCaePartsOut", {
     "items": "파트 판정, 위험한 것부터 — report_id · report_label · kind · project · key · label · part_id · name · material_name · "
              "severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g · worst_g_run_case …",
-    "total": "돌려준 건수(items 길이) — 전체 건수가 아니다",
-    "truncated": "limit 만큼 찼으면 true — 더 있을 수 있다(limit 을 올리거나 거름을 좁힌다)",
+    **_PAGE_FIELDS,
 })
 FindCaeLoadPathsOut = _shape("FindCaeLoadPathsOut", {
     "items": "하중 경로, sort 가 큰 것부터 — report_id · report_label · kind · project · key · label · part_a · part_b · n_runs_engaged · "
              "engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) · work_max(mJ)",
-    "total": "돌려준 건수(items 길이) — 전체 건수가 아니다",
-    "truncated": "limit 만큼 찼으면 true — 더 있을 수 있다(limit 을 올리거나 거름을 좁힌다)",
+    **_PAGE_FIELDS,
 })
 AttachCadOut = _shape("AttachCadOut", {
     "key": "묶음 열쇠",
@@ -3431,7 +3429,9 @@ async def find_cae_parts(
     project: Annotated[str | None, Field(description=_A_CAE_PROJECT)] = None,
     kind: Annotated[Literal[REPORT_KINDS] | None, Field(description=_A_CAE_KIND)] = None,
     limit: Annotated[int, Field(ge=1, le=CAE_LIMIT_MAX,
-                                description=f"최대 건수(1~{CAE_LIMIT_MAX}) — 위험한 순으로 매긴 뒤 자른다. 기본 100.")] = 100,
+                                description=f"한 쪽의 최대 건수(1~{CAE_LIMIT_MAX}) — 위험한 순으로 매긴 뒤 자른다. 기본 100.")] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 건수(0 이상) — 같은 차례에서 이어 받는다. truncated 가 true 면 offset 을 offset + limit 로 올린다."))] = 0,
 ) -> FindCaePartsOut:
     """리포트를 건너 파트 판정(cae_part)을 위험한 것부터 찾는다 — 판정 · 최소 안전율 · 최악 응력 순으로 매긴 뒤 limit 에서 자른다.
 
@@ -3441,9 +3441,9 @@ async def find_cae_parts(
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key(part/3 꼴) · label 과 파트 칸 — part_id · name ·
     material_name · yield_limit · severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g ·
-    worst_g_run_case …) · total(돌려준 건수 — 전체 건수가 아니다) · truncated(limit 만큼 찼으면 true — 더 있을 수 있으니 limit 을
-    올리거나 거름을 좁힌다)."""
-    params: dict = {"limit": limit}
+    worst_g_run_case …) · total(거름에 걸린 전체 건수 — 자르기 전) · truncated(이 쪽 뒤에 더 있으면 true — offset 을 올려 이어
+    받는다) · limit · offset."""
+    params: dict = {"limit": limit, "offset": offset}
     for k, v in {"min_severity": min_severity, "max_safety_factor": max_safety_factor,
                  "project": project, "kind": kind}.items():
         if v is not None:
@@ -3462,7 +3462,9 @@ async def find_cae_load_paths(
     project: Annotated[str | None, Field(description=_A_CAE_PROJECT)] = None,
     kind: Annotated[Literal[REPORT_KINDS] | None, Field(description=_A_CAE_KIND)] = None,
     limit: Annotated[int, Field(ge=1, le=CAE_LIMIT_MAX,
-                                description=f"최대 건수(1~{CAE_LIMIT_MAX}) — 정렬 기준으로 매긴 뒤 자른다. 기본 100.")] = 100,
+                                description=f"한 쪽의 최대 건수(1~{CAE_LIMIT_MAX}) — 정렬 기준으로 매긴 뒤 자른다. 기본 100.")] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 건수(0 이상) — 같은 sort 로 이어 받는다. truncated 가 true 면 offset 을 offset + limit 로 올린다."))] = 0,
 ) -> FindCaeLoadPathsOut:
     """리포트를 건너 하중 경로(하중을 주고받은 파트 쌍, cae_load_path)를 sort 칸이 큰 것부터 찾는다.
 
@@ -3472,9 +3474,9 @@ async def find_cae_load_paths(
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key · label 과 경로 칸 — part_a · part_b(파트 key) ·
     n_runs_engaged · engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) ·
-    work_max(mJ)) · total(돌려준 건수 — 전체 건수가 아니다) · truncated(limit 만큼 찼으면 true — 더 있을 수 있다). sort 칸이 빈 경로는
-    뒤로 간다."""
-    params: dict = {"sort": sort, "limit": limit}
+    work_max(mJ)) · total(거름에 걸린 전체 건수 — 자르기 전) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. sort 칸이 빈
+    경로는 뒤로 간다."""
+    params: dict = {"sort": sort, "limit": limit, "offset": offset}
     for k, v in {"min_engage_ratio": min_engage_ratio, "project": project, "kind": kind}.items():
         if v is not None:
             params[k] = v

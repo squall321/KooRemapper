@@ -1709,17 +1709,11 @@ async def ontology_view(db: AsyncSession, report: ImpactReport) -> dict:
             "bridges": bridge_view}
 
 
-async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_admin: bool = False,
-                        affiliation: str = "", viewer=None, project: str | None = None, kind: str | None = None,
-                        min_severity: str | None = None, max_safety_factor: float | None = None,
-                        min_engage_ratio: float | None = None, sort: str | None = None,
-                        limit: int = 100) -> list[dict]:
-    """리포트를 건너는 해석 온톨로지 질의 — **읽을 수 있는 리포트의 행만**(소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어).
-
-    `cae_part` — 판정이 min_severity 이상이거나 최소 안전율이 max_safety_factor 이하인 파트, 위험한 것부터.
-    `cae_load_path` — 맞닿은 비율이 min_engage_ratio 이상인 경로, sort(impulse_max · engage_ratio · …) 큰 것부터.
-    """
-    from sqlalchemy import Float, case, or_
+def _cae_query(user_id: int, *, type_slug: str, is_admin: bool = False, affiliation: str = "", viewer=None,
+               project: str | None = None, kind: str | None = None, min_severity: str | None = None,
+               max_safety_factor: float | None = None, min_engage_ratio: float | None = None):
+    """리포트를 건너는 해석 온톨로지 질의의 거름(차례 · 자르기 없이) — find_cae_rows · count_cae_rows 가 같은 것을 쓴다."""
+    from sqlalchemy import Float, or_
 
     stmt = (select(OntoObject, ImpactReport).join(ImpactReport, ImpactReport.id == OntoObject.report_id)
             .where(OntoObject.type_slug == type_slug))
@@ -1737,6 +1731,31 @@ async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_ad
         stmt = stmt.where(OntoObject.properties["min_safety_factor"].astext.cast(Float) <= max_safety_factor)
     if min_engage_ratio is not None:
         stmt = stmt.where(OntoObject.properties["engage_ratio"].astext.cast(Float) >= min_engage_ratio)
+    return stmt
+
+
+async def count_cae_rows(db: AsyncSession, user_id: int, **filters) -> int:
+    """find_cae_rows 와 같은 거름에 걸린 전체 수 — 자르기 전(B2 · 응답의 total)."""
+    stmt = _cae_query(user_id, **filters).with_only_columns(func.count(OntoObject.id)).order_by(None)
+    return (await db.execute(stmt)).scalar_one()
+
+
+async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_admin: bool = False,
+                        affiliation: str = "", viewer=None, project: str | None = None, kind: str | None = None,
+                        min_severity: str | None = None, max_safety_factor: float | None = None,
+                        min_engage_ratio: float | None = None, sort: str | None = None,
+                        limit: int = 100, offset: int = 0) -> list[dict]:
+    """리포트를 건너는 해석 온톨로지 질의 — **읽을 수 있는 리포트의 행만**(소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어).
+
+    `cae_part` — 판정이 min_severity 이상이거나 최소 안전율이 max_safety_factor 이하인 파트, 위험한 것부터.
+    `cae_load_path` — 맞닿은 비율이 min_engage_ratio 이상인 경로, sort(impulse_max · engage_ratio · …) 큰 것부터.
+    같은 값의 차례는 객체 id 로 갈라 offset 쪽이 겹치거나 빠지지 않는다. 걸린 전체 수는 count_cae_rows.
+    """
+    from sqlalchemy import Float, case
+
+    stmt = _cae_query(user_id, type_slug=type_slug, is_admin=is_admin, affiliation=affiliation, viewer=viewer, project=project,
+                      kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor,
+                      min_engage_ratio=min_engage_ratio)
     num = lambda name: OntoObject.properties[name].astext.cast(Float)          # noqa: E731 — 칸 하나를 수로
     # ★순위를 SQL 에서 매긴 **뒤** 자른다(KR-16 의 교훈 — 창을 먼저 자르면 위험한 것이 창 밖으로 밀린다).
     if type_slug == "cae_load_path":
@@ -1746,7 +1765,7 @@ async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_ad
         rank = case(CAE_SEVERITY_RANK, value=OntoObject.properties["severity"].astext, else_=2)
         stmt = stmt.order_by(rank.desc(), num("min_safety_factor").asc().nulls_last(),
                              num("worst_von_mises").desc().nulls_last(), OntoObject.id)
-    rows = (await db.execute(stmt.limit(max(limit, 1)))).all()
+    rows = (await db.execute(stmt.limit(max(limit, 1)).offset(max(offset, 0)))).all()
     return [{"report_id": r.id, "report_label": r.label, "kind": r.kind,
              "project": (r.eng_meta or {}).get("project") or r.project_name,
              "key": _rel(r.id, o.key), "label": o.label, **_cae_props(r.id, o.properties)} for o, r in rows]

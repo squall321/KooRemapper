@@ -1213,16 +1213,19 @@ async def find_cae_parts(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """리포트를 건너 파트 판정을 찾는다 — 위험한 것부터(판정 · 안전율 · 최악 응력 순으로 매긴 뒤 자른다). **읽을 수 있는 리포트의 것만**
-    (소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어)."""
-    rows = await svc.find_cae_rows(
-        db, user.id, type_slug="cae_part", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
-        project=project, kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor, limit=limit)
-    return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
+    (소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어). {items, total(걸린 전체 수 — 자르기 전), truncated(이 쪽 뒤에 더
+    있다), limit, offset}."""
+    q = dict(type_slug="cae_part", is_admin=user.is_system_admin,
+             affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
+             project=project, kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor)
+    total = await svc.count_cae_rows(db, user.id, **q)
+    rows = await svc.find_cae_rows(db, user.id, **q, limit=limit, offset=offset)
+    return ok({"items": rows, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 @router.get("/cae/load-paths")
@@ -1233,15 +1236,18 @@ async def find_cae_load_paths(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """리포트를 건너 하중 경로(파트 쌍)를 찾는다 — sort 가 큰 것부터. 읽을 수 있는 리포트의 것만."""
-    rows = await svc.find_cae_rows(
-        db, user.id, type_slug="cae_load_path", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
-        project=project, kind=kind, min_engage_ratio=min_engage_ratio, sort=sort, limit=limit)
-    return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
+    """리포트를 건너 하중 경로(파트 쌍)를 찾는다 — sort 가 큰 것부터. 읽을 수 있는 리포트의 것만. {items, total(걸린 전체 수 — 자르기
+    전), truncated(이 쪽 뒤에 더 있다), limit, offset}."""
+    q = dict(type_slug="cae_load_path", is_admin=user.is_system_admin,
+             affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
+             project=project, kind=kind, min_engage_ratio=min_engage_ratio)
+    total = await svc.count_cae_rows(db, user.id, **q)
+    rows = await svc.find_cae_rows(db, user.id, **q, sort=sort, limit=limit, offset=offset)
+    return ok({"items": rows, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 @router.post("/reports/{report_id}/publish-datahub")

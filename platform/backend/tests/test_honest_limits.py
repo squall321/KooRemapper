@@ -20,7 +20,7 @@ import ulid
 from sqlalchemy import delete
 
 from app.database import SessionLocal
-from app.models import Job, Recipe, RecipeVersion, Session
+from app.models import ImpactReport, Job, OntoObject, Recipe, RecipeVersion, Session
 from app.shared import storage
 from group_helpers import auth, client, drop, make_user
 
@@ -130,3 +130,33 @@ async def test_recipe_search_says_total_and_truncated_and_offset_pages_cover_eac
             await s.execute(delete(Recipe).where(Recipe.id.in_(ids)))
             await s.commit()
         await drop(u)
+
+
+@pytest.mark.parametrize("path,type_slug,prop", [("/cae/parts", "cae_part", "min_safety_factor"),
+                                                 ("/cae/load-paths", "cae_load_path", "impulse_max")])
+async def test_cae_queries_say_the_real_total_and_page_with_offset(path, type_slug, prop):
+    """해석 온톨로지 질의의 total 은 돌려준 수가 아니라 걸린 전체 수다 — 이 시험만의 과제로 거른 다섯을 둘씩 넘긴다(차례 그대로 한 번씩)."""
+    u = await _user()
+    project = f"B2-{uuid.uuid4().hex[:10]}"
+    try:
+        sid, rid = ulid.new().str, ulid.new().str
+        async with SessionLocal() as s:
+            s.add(Session(id=sid, user_id=u.id, name="b2-cae", storage_path=storage.session_rel_dir(u.id, sid)))
+            await s.flush()
+            s.add(ImpactReport(id=rid, session_id=sid, user_id=u.id, kind="sphere", project_name=project))
+            await s.flush()
+            for i in range(5):       # 파트는 안전율이 작은 것부터, 경로는 충격량이 큰 것부터 — 0 · 1 · 2 · 3 · 4 차례가 되게
+                val = 0.5 + i * 0.1 if prop == "min_safety_factor" else 50.0 - i
+                s.add(OntoObject(type_slug=type_slug, key=f"{rid}/{type_slug}/{i}", label=f"o{i}", report_id=rid,
+                                 properties={"severity": "CRITICAL", prop: val}))
+            await s.commit()
+        async with client() as c:
+            first = (await c.get(f"{API}{path}", params={"project": project, "limit": 2}, headers=auth(u))).json()["data"]
+            assert (first["total"], first["truncated"], len(first["items"])) == (5, True, 2), first
+            rows, heads = await _pages(c, u, path, 2, project=project)
+            assert [r["label"] for r in rows] == [f"o{i}" for i in range(5)], [r["label"] for r in rows]
+            assert [h["truncated"] for h in heads] == [True, True, False] and {h["total"] for h in heads} == {5}, heads
+            whole = (await c.get(f"{API}{path}", params={"project": project, "limit": 5}, headers=auth(u))).json()["data"]
+            assert (whole["total"], whole["truncated"]) == (5, False), "꼭 찬 쪽을 「더 있다」 로 말했다"
+    finally:
+        await drop(u)            # 세션 → 리포트 → 온톨로지 객체(report_id FK)가 함께 간다
