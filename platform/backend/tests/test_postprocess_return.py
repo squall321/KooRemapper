@@ -1010,6 +1010,68 @@ async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(
     assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
 
 
+async def _scan_until_cut(db, job) -> Job:
+    """스캔이 도중에 취소돼도(재기동 — `CancelledError` 는 스캔의 except 를 지난다) 굳은 것만 남는다 — 남은 잡 행을 새로 읽는다."""
+    import asyncio
+
+    from app.database import SessionLocal
+    with pytest.raises(asyncio.CancelledError):
+        async with SessionLocal() as scan:
+            await pr._poll_jobs(scan, [job.id], FAR + timedelta(minutes=1))
+    j = await db.get(Job, job.id)
+    await db.refresh(j)
+    return j
+
+
+def _unsure(j: Job) -> None:
+    onto = (j.external_ref or {}).get("ontology")
+    assert onto and onto["state"] == "unknown" and "꾸러미 단계가 끝나지 않았다" in onto["why"], onto
+    assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — 꾸러미 단계가 끝나지 않았다") for w in j.warnings or []), j.warnings
+
+
+@_aio
+@needs_sphere
+@pytest.mark.parametrize("cut", ["in_package_stage", "after_report_commit", "marker_commit_lost"])
+async def test_a_job_cut_after_the_report_still_says_the_package_may_not_have_loaded(db, owner, slurm, own_key, monkeypatch, cut):
+    """7-1 잡이 리포트를 반입한 뒤 끊겨도 원장에 `external_ref.ontology` 와 경고가 남는다(검토 3차 11-14 SRC-08 결함 2a · 2b · 2c ·
+    2d). 반입 · 잡 성공 · 꾸러미 칸의 첫 상태(꾸러미가 있으면 「실렸는지 모른다」 — `unknown`, 사용자 결정 D10 ③)를 한 커밋으로 굳히고, 꾸러미
+    단계가 끝나면 그 칸과 경고를 바꾼다. 예전엔 반입 커밋 뒤 · 잡 성공 커밋 앞에서 끊기면 잡이 running 으로 남아 다음 스캔이 꾸러미 없이
+    `already_ingested` 로 닫았고(2b), 꾸러미 단계에서 취소되거나(2a) 원장을 적는 커밋을 잃으면(2c · 2d) 잡은 성공인데 칸도 경고도 없었다."""
+    import asyncio
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+    job = await _reserved(db, u, s)
+    if cut == "in_package_stage":
+        async def cancelled(*a, **kw):
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr, "_attach_package", cancelled)
+        j = await _scan_until_cut(db, job)
+    elif cut == "after_report_commit":
+        real_ingest = pr.report_svc.ingest_report
+
+        async def ingest_then_cut(*a, **kw):
+            await real_ingest(*a, **kw)
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr.report_svc, "ingest_report", ingest_then_cut)
+        j = await _scan_until_cut(db, job)
+    else:
+        real_attach = pr._attach_package
+
+        async def attach_then_lose(dbx, *a, **kw):
+            got = await real_attach(dbx, *a, **kw)
+            await _kill_connection(dbx)
+            return got
+        monkeypatch.setattr(pr, "_attach_package", attach_then_lose)
+        j = await _scan_one(db, job)
+    assert j.status == "succeeded", (j.status, j.error_summary)
+    assert j.external_ref.get("report_ids") and not j.external_ref.get("already_ingested"), j.external_ref
+    _unsure(j)
+
+
 @_aio
 @needs_sphere
 async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, owner, slurm, own_key):

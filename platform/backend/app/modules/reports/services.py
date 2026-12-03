@@ -243,6 +243,7 @@ async def _ingest_report(
     shared_affiliation: str = "",
     reservation: dict | None = None,
     campaign_run_id: int | None = None,
+    before_commit=None,
 ) -> ImpactReport:
     """리포트 HTML 을 파싱·정규화해 ImpactReport + ImpactCase 로 저장한다.
 
@@ -255,6 +256,8 @@ async def _ingest_report(
 
     `campaign_run_id` — 캠페인 런의 것으로 받을 때(DF-01). 쓰기 직전에 그 런 행을 잠그고, 이미 리포트를 가졌으면 아무것도
     쓰지 않고 `campaigns.RunTaken` 을 던진다. 리포트와 같은 커밋으로 런에 묶는다(리포트는 들어갔는데 런이 빈 중간 상태가 없다).
+
+    `before_commit(report)` — 리포트를 굳히는 커밋 바로 앞에서 부른다(같은 커밋에 실을 것 — 7-1 반입의 잡 성공 · 원장).
     """
     text = raw.decode("utf-8", errors="replace")
     # 파싱을 스레드로 오프로드(대형 HTML JSON 로드가 이벤트 루프를 막지 않게).
@@ -365,6 +368,8 @@ async def _ingest_report(
     await _link_revision(db, report)
     if campaign_run_id is not None:
         await camp_svc.bind_run(db, campaign_run_id, report_id=rid, sha256=file_row.sha256)
+    if before_commit is not None:
+        before_commit(report)
     await db.commit()
     await db.refresh(report)
     # SRC-09 — 반입을 굳힌 **뒤에** 과제 잇기(붙는 것만 · 이 리포트만). 깨져도 반입은 그대로고, 결과는 부르는 쪽이 응답 · 잡 경고에 싣는다.

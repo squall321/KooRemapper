@@ -615,6 +615,14 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         "manifest": {**ref["manifest"], "report_path": entry["path"], "sha256": entry["sha256"]},
     }
     job.external_ref = ref
+
+    def settle(report: ImpactReport) -> None:
+        # 리포트를 굳히는 커밋에 잡 성공과 꾸러미 칸의 첫 상태를 함께 싣는다 — 반입 커밋 뒤 · 잡 성공 커밋 앞에서 끊기면(재기동) 잡이
+        # running 으로 남아 다음 스캔이 꾸러미 없이 `already_ingested` 로 닫았다(검토 3차 11-14 결함 2b)
+        _succeed(job, report)
+        if verdict["warnings"]:
+            job.warnings = [*(job.warnings or []), *verdict["warnings"]]
+        _set_package_state(job, _package_state_before(entry))
     try:
         report = await report_svc.ingest_report(
             db, session, filename=PurePosixPath(str(entry["path"])).name, raw=raw,
@@ -625,6 +633,7 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
             shared_affiliation=str(ref.get("affiliation") or ""),
             reservation=reservation,
             keep_transaction=True,   # 잡 원장(external_ref)과 리포트가 한 커밋이다 — 줄 앞에서 커밋하지 않는다
+            before_commit=settle,    # 잡 성공 · 꾸러미 칸의 첫 상태도 그 커밋에
         )
     except ValueError as exc:
         _close(job, status="failed", why=f"리포트 반입 실패: {exc}")
@@ -645,9 +654,6 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         return
     finally:
         del raw
-    _succeed(job, report)
-    if verdict["warnings"]:
-        job.warnings = [*(job.warnings or []), *verdict["warnings"]]
     # 반입 뒤 과제 잇기(SRC-09 — `ingest_report` 가 굳힌 뒤에 돌았다). 원장에 남기고, 깨졌으면 경고로만 — 잡은 성공 그대로다.
     links = getattr(report, "auto_task_links", None)
     if links is not None:
@@ -660,10 +666,10 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
     # 되감는데, 그때 굳히지 않은 반입까지 함께 되감기면 안 된다(리포트가 정본이고 꾸러미는 덧붙이는 산출물이다).
     # ★이 단계의 여느 예외는 원장(`external_ref.ontology`)에 남기고 경고로 올린다 — 잡은 이미 성공으로 굳었으니 여기서 예외가 새면
     # 스캔이 되감아 원장도 경고도 없이 빠졌다(검토 2차 11-11 항목 6). 다리만 깨진 것(`bridges.error`)도 경고로 — 꾸러미는 실렸다.
-    # 「늘 남는다」 는 아니다(검토 3차 11-14 결함 2 — main 에도 있는 틈). 이 단계에서 스캔이 취소되거나(재기동 — `CancelledError` 는
-    # 잡지 않는다) 원장을 적어 굳히기 전에 연결이 끊기면(아래 `db.get` · `_poll_jobs` 의 커밋) 잡은 성공인데 `ontology` 칸도 경고도
-    # 없다. 같은 잡 키의 리포트가 이미 있어 닫는 길(`already_ingested`)은 이 단계를 타지 않는다 — 반입과 잡 성공 사이에 끊겨 다음
-    # 스캔이 닫은 잡도 그렇다.
+    # ★이 단계에서 스캔이 취소되거나(재기동 — `CancelledError` 는 잡지 않는다) 원장을 적어 굳히기 전에 연결이 끊겨도 칸과 경고는 남는다 —
+    # 반입 커밋이 꾸러미 칸의 첫 상태(꾸러미가 있으면 `unknown` 「꾸러미 단계가 끝나지 않았다」 와 그 경고)를 이미 굳혔고(`settle`), 이
+    # 단계가 끝나면 그것을 바꾼다(검토 3차 11-14 결함 2a · 2c · 2d — 예전엔 잡은 성공인데 칸도 경고도 없었다). 같은 잡 키의 리포트가 이미
+    # 있어 닫는 길(`already_ingested`)은 이 단계를 타지 않는다.
     jid, rid = job.id, report.id
     await db.commit()
     try:
@@ -673,13 +679,8 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         await db.rollback()
         onto = {"state": "failed", "why": f"꾸러미 단계가 깨졌다 — {short_error(exc)}"}
     j = await db.get(Job, jid)
-    j.external_ref = {**(j.external_ref or {}), "ontology": onto}
-    if onto["state"] == "failed":
-        j.warnings = [*(j.warnings or []), f"해석 온톨로지 꾸러미를 싣지 못했다 — {onto['why']} (리포트는 반입됐다)"]
-    elif onto["state"] == "unknown":
-        j.warnings = [*(j.warnings or []), f"해석 온톨로지 꾸러미가 실렸는지 모른다 — {onto['why']} (리포트는 반입됐다 — GET "
-                                           "/reports/{id}/cae · report_cae 로 실렸는지 보고, 안 실렸으면 꾸러미만 다시 붙인다)"]
-    elif isinstance(onto.get("bridges"), dict) and onto["bridges"].get("error"):
+    _set_package_state(j, onto)
+    if isinstance(onto.get("bridges"), dict) and onto["bridges"].get("error"):
         j.warnings = [*(j.warnings or []), f"코어 다리를 못 지었다 — {onto['bridges']['error']} (꾸러미는 실렸다 — 같은 꾸러미를 "
                                            "다시 붙이면 다시 짓는다)"]
 
@@ -696,6 +697,40 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
     j.external_ref = {**(j.external_ref or {}), "provenance": prov}
     if prov["state"] == "failed":
         j.warnings = [*(j.warnings or []), f"런 출처(provenance.json)를 싣지 못했다 — {prov['why']} (리포트는 반입됐다)"]
+
+
+PACKAGE_PENDING = "꾸러미 단계가 끝나지 않았다 — 반입 · 잡 성공을 굳힌 뒤 싣는 중이거나 그사이 끊겼다(재기동 · 연결 끊김)"
+
+
+def _package_state_before(entry: dict) -> dict:
+    """꾸러미 단계 앞의 원장 칸 — 매니페스트만 보고 아는 것(칸 없음 · 꾸러미 없음)은 그대로, 꾸러미가 있으면 `unknown`
+    (`PACKAGE_PENDING`). 반입 커밋에 함께 굳혀 이 단계에서 끊겨도 칸이 남는다(검토 3차 11-14 결함 2)."""
+    pkg = entry.get("ontology")
+    if not isinstance(pkg, dict):
+        return {"state": "no_field"}
+    if not pkg.get("present"):
+        return {"state": "absent"}
+    return {"state": "unknown", "why": PACKAGE_PENDING}
+
+
+def _package_warning(onto: dict) -> str | None:
+    if onto["state"] == "failed":
+        return f"해석 온톨로지 꾸러미를 싣지 못했다 — {onto['why']} (리포트는 반입됐다)"
+    if onto["state"] == "unknown":
+        return (f"해석 온톨로지 꾸러미가 실렸는지 모른다 — {onto['why']} (리포트는 반입됐다 — GET "
+                "/reports/{id}/cae · report_cae 로 실렸는지 보고, 안 실렸으면 꾸러미만 다시 붙인다)")
+    return None
+
+
+def _set_package_state(job: Job, onto: dict) -> None:
+    """원장의 꾸러미 칸을 바꾸고 그 경고를 맞춘다 — 앞 상태가 올린 경고는 걷는다(첫 상태 `unknown` 의 경고가 단계가 끝난 뒤 남지
+    않게)."""
+    old = (job.external_ref or {}).get("ontology")
+    stale = _package_warning(old) if isinstance(old, dict) and old.get("state") else None
+    warnings = [w for w in job.warnings or [] if w != stale]
+    new = _package_warning(onto)
+    job.external_ref = {**(job.external_ref or {}), "ontology": onto}
+    job.warnings = [*warnings, new] if new else warnings
 
 
 async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry: dict, cap: int) -> dict:

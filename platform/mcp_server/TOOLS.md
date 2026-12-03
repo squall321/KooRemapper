@@ -44,7 +44,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
 | `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id. stcx 로 나가는 op(stcx_fullangle_drop)은 권한 관문 스위치(`KOORM_STCX_REQUIRE_PLAT` — 기본 꺼짐)가 켜지면 게이트웨이가 서명한 `plat:smarttwin` 이 없을 때 403 `{error: plat_required, job_id}`(막은 기록은 실패한 잡) · 후처리 예약(postprocess)과 자동 파이프라인(`auto_submit`)은 관문 밖(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
-| `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다 · `ontology.state` 는 다섯 — `loaded` · `absent` · `no_field` · `failed`(안 실렸다) · `unknown`(굳히다 깨지고 다시 읽지 못해 실렸는지 모른다 — `report_cae` 로 확인)) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
+| `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다 · `ontology.state` 는 다섯 — `loaded` · `absent` · `no_field` · `failed`(안 실렸다) · `unknown`(굳히다 깨지고 다시 읽지 못했거나 꾸러미 단계가 끝나기 전 · 그사이 끊겨 실렸는지 모른다 — `report_cae` 로 확인) — 반입한 잡은 반입과 같은 커밋에 이 칸을 싣는다 · 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫은 잡은 null) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
 | `list_session_jobs` | session_id, limit?, offset? | GET /sessions/{id}/jobs | 세션의 Job 이력 — 최신순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~500 · 기본 100) |
 | `cancel_job` | job_id | POST /jobs/{id}/cancel | 대기/실행 중 Job 취소 |
 | `get_job_outputs` | job_id | GET /jobs/{id}/outputs | Job이 만든 산출 파일 목록 |
