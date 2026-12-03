@@ -19,7 +19,7 @@ import re
 import shutil
 
 import ulid
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
@@ -504,10 +504,17 @@ async def cancel(db, user: User, run_ref: str) -> dict:
     if run.stage in TERMINAL:
         raise AutoError("not_cancellable", f"이미 끝난 실행이다({run.stage})")
     stcx, _ = await _jobs(db, run)
+    submitted = "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)"
     if run.stage != "stcx" or stcx is None or stcx.status != "queued":
-        raise AutoError("not_cancellable", "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)")
+        raise AutoError("not_cancellable", submitted)
+    # 읽은 status 는 낡았을 수 있다(세션이 들고 있던 잡 · 그사이 워커가 집어 stcx 에 내는 중) — 아직 큐에 있을 때만 바꾸는 조건부 고침으로
+    # 가린다. 못 바꿨으면 이미 낸 것과 같게 답한다(검토 3차 — 예전에는 running 을 canceled 로 덮고 실행을 닫았다).
     # 끝난 시각은 이 트랜잭션 안의 DB 시각 — 없으면 바뀐 것 목록에 job.finished 가 영영 안 났다(검토 2차 · changes/services.py 머리글)
-    stcx.status, stcx.error_summary, stcx.finished_at = "canceled", "자동 파이프라인 취소", func.clock_timestamp()
+    got = await db.execute(update(Job).where(Job.id == stcx.id, Job.status == "queued")
+                           .values(status="canceled", error_summary="자동 파이프라인 취소", finished_at=func.clock_timestamp()))
+    if got.rowcount != 1:
+        await db.rollback()
+        raise AutoError("not_cancellable", submitted)
     _close(run, "cancelled", "내기 전에 취소했다")
     await db.commit()
     return {"run_ref": run.run_ref, "state": "cancelled"}

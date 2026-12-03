@@ -355,6 +355,40 @@ async def test_a_run_cancelled_before_the_cluster_stamps_its_stcx_job_so_job_fin
         await _cleanup([u])
 
 
+async def test_cancel_loses_to_a_worker_that_picked_the_job_between_read_and_update(db, ready, monkeypatch):
+    """취소가 잡을 queued 로 읽은 뒤 · 고치기 전에 워커가 그 잡을 집으면(running) 취소는 not_cancellable 이다 — 예전에는 낡은 status 를 보고
+    WHERE 없이 고쳐 running 을 canceled 로 덮고 실행을 닫았다(stcx 에 내는 중인 잡 · 검토 3차). 잡 · 실행은 그대로 둔다."""
+    u = await _user(db)
+    uid = u.id                                   # 진 취소는 되감는다 — 읽은 객체가 만료된다
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got = await drop.submit(db, u, _subject(s), "fullangle_26", uuid.uuid4().hex * 2)
+        run = await db.get(AutoRun, got["run_ref"])
+        jid = run.stcx_job_id
+        real_jobs, calls = drop._jobs, []
+
+        async def worker_picks_after_read(dbx, r):
+            out = await real_jobs(dbx, r)
+            calls.append(out[0].status if out[0] is not None else None)
+            if len(calls) == 2:                  # 취소 자신의 읽기(첫째는 advance) — 읽은 뒤 워커가 집는다
+                async with SessionLocal() as worker:
+                    await worker.execute(update(Job).where(Job.id == jid).values(status="running"))
+                    await worker.commit()
+            return out
+        monkeypatch.setattr(drop, "_jobs", worker_picks_after_read)
+        with pytest.raises(AutoError) as e:
+            await drop.cancel(db, u, got["run_ref"])
+        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈다" in e.value.detail, (e.value.error, e.value.detail)
+        assert calls == ["queued", "queued"], calls
+        async with SessionLocal() as v:
+            job, left = await v.get(Job, jid), await v.get(AutoRun, got["run_ref"])
+            assert (job.status, job.finished_at, left.stage, left.finished_at) == ("running", None, "stcx", None), \
+                (job.status, left.stage)
+    finally:
+        await _cleanup([uid])
+
+
 async def test_a_finished_stcx_job_without_a_slurm_number_fails_plainly(db, ready):
     """제출 응답을 잃고 work_dir 로 되찾은 잡은 Slurm 번호가 없을 수 있다 — 후처리 예약을 걸 키가 없으니 까닭과 함께 실패다."""
     u = await _user(db)
