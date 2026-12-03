@@ -10446,6 +10446,9 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     if (usingLocalNormals) {
         std::cout << "[INFO] Using local normals (per-node averaged)\n";
     }
+    // ★솔리드 원천은 방향에 맞는 면만 돌출한다(2026-12-03 D13 사용자 결정) — 한 방향으로 돌출할 때 바깥면을 다 밀면 옆면 · 아랫면이
+    //   뒤집히거나 납작한 요소가 됐다(2×2×2 상자 +z → 음의 야코비안 16 · rc 0). 면마다 제 방향(국소 법선)으로 미는 길은 그대로다
+    if (!usingLocalNormals && !selectSolidFacesAlong(op.sourcePid, sourceSurface, offsetDir)) return false;
 
     // "both" mode: shift source surface nodes by -thickness/2 along normal
     if (isBothMode) {
@@ -10917,6 +10920,71 @@ void ModelAssembler::extractSourceSurface(int sourcePid,
 
     std::cout << "[INFO] Extracted " << surfaceShells.size()
               << " surface faces from solid\n";
+}
+
+bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir) {
+    // 그 PID 의 부피 요소(셸 QUAD4 밖 — 솔리드 · 두께 셸)의 면 → {나온 수, 주인 요소 중심}. 한 번 나온 면이 바깥면이고(extractSourceSurface 와
+    // 같은 셈) 주인 중심에서 면 중심으로 가는 쪽이 바깥이다 — 면 꼭짓점 차례(위상 표)에 기대지 않고 법선을 바깥으로 맞춘다
+    std::map<std::array<int, 4>, std::pair<int, Vector3D>> owner;
+    auto scan = [&](const Element& e) {
+        if (e.type == ElementType::QUAD4) return;
+        const Vector3D c = computeElementCenter(e);
+        for (int fi : e.getValidFaceIndices()) {
+            auto f = e.getFaceNodeIds(fi);
+            std::sort(f.begin(), f.end());
+            auto& o = owner[{f[0], f[1], f[2], f[3]}];
+            if (o.first++ == 0) o.second = c;
+        }
+    };
+    for (const auto& pair : baseMesh_.getElements())
+        if (pair.second.partId == sourcePid) scan(pair.second);
+    for (const auto& ae : addedElements_) {
+        if (ae.pid != sourcePid) continue;
+        Element e;
+        e.nodeIds = ae.nodeIds;
+        e.type = ae.type;
+        scan(e);
+    }
+    // 45° — 면이 방향에 「같은 쪽」 인 것은 여섯 축 가운데 그 축이 가장 가까울 때다(상자의 옆면은 90° · 기울어진 윗면은 45° 까지).
+    //   그보다 기운 면을 한 방향으로 밀면 요소가 납작해지고(60° 에서 야코비안 비 0.5 · 80° 에서 0.17) 이웃 윗면의 돌출과 겹친다
+    const double cosLimit = std::cos(M_PI / 4.0) - 1e-9;
+    std::vector<ShellElement> kept;
+    size_t solidFaces = 0, picked = 0;
+    for (const auto& sh : surface) {
+        std::array<int, 4> k = {sh.nodeIds[0], sh.nodeIds[1], sh.nodeIds[2], sh.nodeIds[3]};
+        std::sort(k.begin(), k.end());
+        auto it = owner.find(k);
+        if (it == owner.end() || it->second.first != 1) {   // 셸 · 표면 원천 면 — 그대로 둔다
+            kept.push_back(sh);
+            continue;
+        }
+        ++solidFaces;
+        Vector3D n = computeElementNormal(sh);
+        std::set<int> uniq(sh.nodeIds.begin(), sh.nodeIds.end());
+        uniq.erase(0);
+        Vector3D fc(0, 0, 0);
+        for (int nid : uniq) fc = fc + getNodePosition(nid);
+        if (!uniq.empty()) fc = fc * (1.0 / static_cast<double>(uniq.size()));
+        if (n.dot(fc - it->second.second) < 0.0) n = n * -1.0;   // 바깥 법선
+        if (n.dot(dir) >= cosLimit) {
+            kept.push_back(sh);
+            ++picked;
+        }
+    }
+    if (solidFaces == 0) return true;
+    std::ostringstream d;
+    d << "(" << dir.x << ", " << dir.y << ", " << dir.z << ")";
+    if (picked == 0) {
+        errorMessage_ = "offset: 솔리드 원천 PID " + std::to_string(sourcePid) + " 의 바깥면 " + std::to_string(solidFaces) +
+                        " 개 가운데 바깥 법선이 offset 방향 " + d.str() +
+                        " 과 같은 쪽(45° 안)인 면이 없다 — 솔리드는 방향에 맞는 면만 돌출한다. offset_direction 을 돌출할 면의 바깥쪽으로 "
+                        "주거나(±x · ±y · ±z) 면마다 바깥으로 돌출하려면 offset_direction: +normal 과 use_local_normals: true 를 준다";
+        return false;
+    }
+    std::cout << "[INFO] offset: 솔리드 원천 — 바깥 법선이 offset 방향 " << d.str() << " 과 45° 안인 면 " << picked << " / "
+              << solidFaces << " 개만 돌출한다\n";
+    surface = std::move(kept);
+    return true;
 }
 
 // ========== PHASE 6: HELPER METHODS ==========

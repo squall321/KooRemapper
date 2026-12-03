@@ -503,6 +503,9 @@ private:
 
     // Offset operation helpers
     void extractSourceSurface(int sourcePid, std::vector<ShellElement>& surfaceShells);
+    // 솔리드(부피 요소) 원천의 바깥면 가운데 바깥 법선이 dir 과 같은 쪽(45° 안)인 면만 남긴다(D13). 셸 · 표면 원천 면은 그대로 둔다.
+    // 솔리드 면이 있는데 하나도 안 골라지면 false + errorMessage_
+    bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir);
     Vector3D parseOffsetDirection(const std::string& direction,
                                   const std::vector<ShellElement>& surface);
     void extrudeToSolid(const std::vector<ShellElement>& surface,

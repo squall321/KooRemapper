@@ -24,6 +24,9 @@
     tied(기본) = 아랫면이 **원래 절점** · czm = 아랫면이 새 복제 절점이고 원본 면과 그것을 잇는 코히시브가 면 수만큼 ·
     contact = 아랫면이 새 복제 절점이고 접촉 안내가 붙는다
 
+  C · E 의 사면체는 -z 바닥면(삼각)을 돌출한다 — 솔리드 원천은 바깥 법선이 방향과 45° 안인 면만 돌출한다(2026-12-03 D13 · 회귀
+    test_offset_solid_faces). 예전엔 +z 로 네 면을 다 밀었다.
+
 usage: test_offset_tshell_deck.py <KooRemapper 바이너리>
 """
 import math
@@ -111,11 +114,11 @@ CZM_CARD = ("    czm_material_card: |\n      *MAT_COHESIVE_MIXED_MODE\n"
             "             2.0       1.0       1.0\n")
 
 
-def run(binary, deck_body, layers, mode=None, raw=False):
+def run(binary, deck_body, layers, mode=None, raw=False, direction="+z"):
     d = tempfile.mkdtemp(prefix="otd_")
     try:
         open(os.path.join(d, "deck.k"), "w", encoding="utf-8").write(deck_body)
-        y = YAML % layers
+        y = (YAML % layers).replace("offset_direction: +z", "offset_direction: " + direction)
         if mode:
             y += "    connection_mode: %s\n" % mode + (CZM_CARD if mode == "czm" else "")
         open(os.path.join(d, "c.yaml"), "w", encoding="utf-8").write(y)
@@ -173,7 +176,9 @@ def main():
         check("B 1층 윗면 = 2층 아랫면(절점 공유)", len(tops & bots) == n_faces, len(tops & bots))
 
     print("[C 삼각 바닥 — 쐐기]")
-    bl3, log = run(binary, TET, 1)
+    # 사면체의 -z 바닥면(삼각)을 돌출한다 — 솔리드 원천은 방향에 맞는 면만 돌출한다(2026-12-03 D13). +z 에는 맞는 면이 없다
+    #   (빗면 법선 (1,1,1)/√3 은 +z 와 54.7° — 45° 밖) — 예전엔 +z 로 네 면을 다 밀었다
+    bl3, log = run(binary, TET, 1, direction="-z")
     if check("C rc 0", bl3 is not None, log):
         ts3, sh3 = tshell_lines(bl3)
         check("C 삼각 면 → TSHELL(셸 0)", len(ts3) >= 1 and not sh3, "tshell=%d shell=%d" % (len(ts3), len(sh3)))
@@ -218,7 +223,8 @@ def main():
         d = tempfile.mkdtemp(prefix="otd_sh_")
         try:
             open(os.path.join(d, "deck.k"), "w", encoding="utf-8").write(TET)
-            y = (YAML % 1).replace("element_type: tshell", "element_type: shell")
+            y = (YAML % 1).replace("element_type: tshell", "element_type: shell").replace(
+                "offset_direction: +z", "offset_direction: -z")   # 바닥면 하나(D13 — C 와 같은 까닭)
             if mode:
                 y += "    connection_mode: %s\n" % mode + (CZM_CARD if mode == "czm" else "")
             open(os.path.join(d, "c.yaml"), "w", encoding="utf-8").write(y)
