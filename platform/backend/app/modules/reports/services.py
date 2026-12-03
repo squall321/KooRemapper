@@ -706,11 +706,15 @@ async def publish_to_datahub(
                 html_bytes = await asyncio.to_thread(p.read_bytes)
     if not html_bytes:
         raise ValueError("원본 리포트 HTML 을 찾을 수 없어 등재할 수 없습니다.")
+    hotspots = await _datahub_hotspot_summary(db, report)
+    # 읽기는 여기까지 — DataHub 를 부르는 동안(번호 받기 · 묶음 올리기) 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 · 검토 3차).
+    # 등재는 DB 에 쓰는 것이 없고, 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
 
     return await datahub.publish(
         report, cases, hub_url=hub_url, html_bytes=html_bytes, html_name=html_name,
         project=project, stage=stage, variation=variation, doe=doe, unit=unit, title=title,
-        hotspots=await _datahub_hotspot_summary(db, report),
+        hotspots=hotspots,
     )
 
 

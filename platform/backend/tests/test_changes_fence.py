@@ -416,7 +416,23 @@ async def _slow_connectivity(monkeypatch, u, sid, fid, slow, slow_sync):
     return "POST", f"/api/v1/sessions/{sid}/files/{fid}/connectivity", {}, written
 
 
-_SLOW = {"section_compare": _slow_section, "part_search_llm": _slow_part_search, "connectivity_modelmeta": _slow_connectivity}
+async def _slow_datahub(monkeypatch, u, sid, fid, slow, slow_sync):
+    from app.reports import datahub
+    rid = ulid.new().str
+    async with SessionLocal() as s:
+        s.add(ImpactReport(id=rid, session_id=sid, user_id=u.id, kind="impact", label="fence-hub", source_file_id=fid,
+                           eng_meta={"project": "P", "dev_revision": {"code": "DV1"}}))
+        await s.commit()
+    monkeypatch.setattr(settings, "datahub_url", "http://127.0.0.1:9")
+    monkeypatch.setattr(datahub, "publish", slow({"record_id": "SIM-FENCE-1"}))
+
+    async def published(r):
+        assert r.json()["data"]["record_id"] == "SIM-FENCE-1", r.text
+    return "POST", f"/api/v1/reports/{rid}/publish-datahub", {"json": {}}, published
+
+
+_SLOW = {"section_compare": _slow_section, "part_search_llm": _slow_part_search, "connectivity_modelmeta": _slow_connectivity,
+         "datahub_publish": _slow_datahub}
 
 
 @pytest.mark.parametrize("what", sorted(_SLOW))
