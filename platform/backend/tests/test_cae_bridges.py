@@ -945,6 +945,31 @@ async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mir
 
 
 @ON_SESSION_LOOP
+async def test_the_removed_lines_was_carries_its_core_end_like_the_lines_of_the_view(db, mirror):
+    """지우기 응답의 `was` 는 보기의 선과 같은 꼴이다 — 코어 끝의 이름 · 살아 있나 · 그만 씀 · 처지(`dst_label` · `dst_active` ·
+    `dst_deprecated` · `dst_state`)까지. 예전엔 그 넷을 빼고 돌려줘 무엇을 지웠는지(끝의 이름 · 처지)를 응답만으로는 몰랐다(다음 판 목록
+    11-15). 살아 있는 끝 · 그만 쓴 끝 · 허브에서 지워진 끝."""
+    from sqlalchemy import update
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        for dst, want in (("cbt:metal-a", ("Front\\Metal", True, False, None)),
+                          ("cbt:part23", ("Part 23", True, True, None)),
+                          ("cbt:pcb", ("PCB\\PCB", False, False, "gone"))):
+            assert (await br.confirm(db, rep, src_key="part/1", dst_key=dst, by="owner@x"))["ok"]
+            if want[3] == "gone":                 # 확정한 뒤 허브가 그 끝을 지웠다(층 1 이 남기는 꼴)
+                await db.execute(update(OntoObject).where(OntoObject.type_slug == "part", OntoObject.key == dst,
+                                                          OntoObject.report_id.is_(None)).values(deleted=True))
+            got = await br.remove(db, rep, src_key="part/1", dst_key=dst)
+            assert got["ok"], got
+            w = got["was"]
+            assert (w["dst_label"], w["dst_active"], w["dst_deprecated"], w["dst_state"]) == want, (dst, w)
+            await db.commit()
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
 async def test_reconfirming_an_unchanged_pair_with_a_new_memo_records_the_memo_and_its_writer(db, mirror):
     """부르는 글이 그대로인 짝을 새 메모와 함께 다시 확정하면 메모와 쓴 사람(`note_by`)만 새로 적는다(`noted`) — 확정한 사람 · 때 · 남긴
     이름은 그대로다. 예전에는 `already` 로 돌아가며 메모를 말없이 버렸다. 메모가 없거나 같은 사람의 같은 메모면 아무것도 쓰지 않는다."""

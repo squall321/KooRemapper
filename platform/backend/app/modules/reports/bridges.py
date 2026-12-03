@@ -805,9 +805,14 @@ async def remove(db, report: ImpactReport, *, src_key: str, dst_key: str) -> dic
                        "사람 선으로 확정하면 그것이 이긴다. 다대다(소견)의 규칙 선을 걷는 길은 아직 없다")
     obj = (await db.execute(select(OntoObject.key, OntoObject.label).where(
         OntoObject.report_id == rid, OntoObject.key == key))).first()
-    was = _line(rid, line, {key: obj.label} if obj is not None else {}, {})
-    for k in ("dst_label", "dst_active", "dst_deprecated", "dst_state"):
-        was.pop(k, None)
+    # 지운 선도 보기의 선과 같은 꼴 — 코어 끝의 이름 · 살아 있나 · 그만 씀 · 처지까지(예전엔 그 넷을 빼 무엇을 지웠는지 몰랐다 — 다음 판
+    # 목록 11-15). 끝은 지금 거울로 읽는다(살아 있으면 그 이름, 아니면 `_ends` 의 처지)
+    core = (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == line.dst_type, OntoObject.key == line.dst_key, OntoObject.report_id.is_(None),
+        OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
+    end = ({(line.dst_type, line.dst_key): (core.label, True, core.status == "deprecated", None)}
+           if core is not None and not core.deleted else await _ends(db, [line], {}))
+    was = _line(rid, line, {key: obj.label} if obj is not None else {}, end)
     await db.delete(line)
     await db.flush()
     got = await rebuild(db, report)

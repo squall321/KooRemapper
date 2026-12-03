@@ -1263,7 +1263,8 @@ async def remove_cae_bridge(
 ):
     """코어 다리의 **사람 선**을 지운다 — 끊긴 사람 선(가리키던 해석 객체가 다시 반입에서 사라진 것)도 지운다. 리포트 주인과 시스템 관리자만.
     규칙 선은 지우지 않는다(409 — 다시 지으면 다시 선다). 지운 뒤 다리를 다시 짓는다 — 그 짝이 정확히 맞으면 규칙 선으로 다시 선다.
-    리포트가 그사이 지워졌으면 404. 응답 `was` 의 메모 · 사람 칸은 보기와 같이 가린다."""
+    리포트가 그사이 지워졌으면 404. 응답 `was` 는 보기의 선과 같은 꼴이다(코어 끝의 `dst_label` · `dst_active` · `dst_deprecated` ·
+    `dst_state` 까지 — 지운 때의 거울로) — 메모 · 사람 칸은 보기와 같이 가린다."""
     r = await _require_bridge_editor(db, user, report_id, request)
     got = await bridges.remove(db, r, src_key=src_key, dst_key=dst_key)
     if not got.get("ok"):
