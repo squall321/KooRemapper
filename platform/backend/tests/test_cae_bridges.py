@@ -764,6 +764,7 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
             app.dependency_overrides[get_current_user] = lambda: reader
             seen = await c.get(f"/api/v1/reports/{rep.id}/cae", headers=_aff_headers(reader.email))
             assert seen.status_code == 200 and seen.json()["data"]["bridges"]["candidates"], "같은 소속은 다리 후보를 본다"
+            assert seen.json()["data"]["can_edit_bridges"] is False, "같은 소속 읽기에는 확정 · 지우기 단추를 그리지 않는다"
             r = await c.post(url, json=pick, headers=_aff_headers(reader.email))
             assert r.status_code == 403 and "리포트 주인과 시스템 관리자" in r.json()["message"], r.text
             app.dependency_overrides[get_current_user] = lambda: stranger
@@ -771,6 +772,7 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
                 "소속이 다른(증명 없는) 사람 — 읽지도 못하니 리포트가 있다는 것도 알리지 않는다"
 
             app.dependency_overrides[get_current_user] = lambda: owner
+            assert (await c.get(f"/api/v1/reports/{rep.id}/cae")).json()["data"]["can_edit_bridges"] is True
             r = await c.post(url, json=pick)
             assert r.status_code == 200, r.text
             got = r.json()["data"]

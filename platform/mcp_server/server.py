@@ -3069,6 +3069,7 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "findings": "소견, 심각한 것부터 — 칸들과 about[파트 key]",
     "hotspots": "응력 집중 행",
     "bridges": "코어 다리 {rule, counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 {error}",
+    "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",
 })
 FindCaePartsOut = _shape("FindCaePartsOut", {
     "items": "파트 판정, 위험한 것부터 — report_id · report_label · kind · project · key · label · part_id · name · material_name · "

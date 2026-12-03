@@ -1106,10 +1106,13 @@ async def report_ontology(
     """리포트 하나의 해석 온톨로지(cae — 과제 · 개정 스위치와 무관하게 돈다) — 캠페인 · 파트 판정(위험한 것부터, 최악 런의 각도 · 위치) · 하중 경로(충격량 큰 것부터) ·
     접촉(양쪽 파트) · 소견 · 응력 집중. 리포트를 읽을 수 있는 사람만(소유 · 같은 소속). 안 실었으면 `loaded: false` 와 까닭.
     코어 다리의 사람 선을 확정한 사람(`bridges.lines[]` · `stale[]` 의 `decided_by`)은 리포트 주인 · 시스템 관리자 · 그 사람 자신에게만
-    이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09)."""
+    이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09).
+    `can_edit_bridges` — 부른 사람이 사람 선을 확정 · 지울 수 있나(`_require_bridge_editor` 와 같은 자리 — 리포트 주인 · 시스템 관리자).
+    화면이 확정 · 지우기 단추를 그릴지 이것으로 정한다(서버 관문은 그대로 403 을 낸다)."""
     r = await _require_report(db, user, report_id, request)
     got = await svc.ontology_view(db, r)
     await _shown_bridge_people(db, user, r, got.get("bridges"))
+    got["can_edit_bridges"] = bool(user.is_system_admin or r.user_id == user.id)
     return ok(got)
 
 
