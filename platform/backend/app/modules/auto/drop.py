@@ -259,7 +259,8 @@ async def advance(db, run: AutoRun) -> None:
     if run.stage in TERMINAL:
         return
     run_session = select(AutoRun.run_session_id).where(AutoRun.run_ref == run.run_ref).scalar_subquery()
-    await db.execute(select(Session.id).where(Session.id == run_session).with_for_update(key_share=True))
+    # read=True 와 함께여야 FOR KEY SHARE 다 — key_share 만 주면 FOR NO KEY UPDATE(세션 고치기와 부딪힌다 · 검토 3차)
+    await db.execute(select(Session.id).where(Session.id == run_session).with_for_update(read=True, key_share=True))
     await db.execute(select(AutoRun).where(AutoRun.run_ref == run.run_ref).with_for_update()
                      .execution_options(populate_existing=True))
     stcx, pp = await _jobs(db, run)

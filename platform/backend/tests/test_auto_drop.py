@@ -514,6 +514,61 @@ async def test_advancing_while_the_run_session_is_deleted_does_not_deadlock(db, 
         await _cleanup([u])
 
 
+async def test_advance_locks_the_run_session_for_key_share_and_a_session_edit_is_not_blocked(db, ready, monkeypatch):
+    """advance 는 실행 세션 행을 FOR KEY SHARE 로 잠근다(독스트링 그대로) — with_for_update(key_share=True) 만 주면 SQLAlchemy 는 FOR NO KEY
+    UPDATE 를 내 세션 고치기(이름 · 공개 범위 — 열쇠가 아닌 칸)와 부딪혔다(검토 3차). 실제로 나간 SQL 에서 잠금 글을 못 박고, 잠근 채 다른
+    접속이 그 세션 이름을 고쳐도 기다리지 않는 것을 본다. 실행 행은 FOR UPDATE."""
+    import asyncio
+    import re
+
+    from sqlalchemy import event, text
+
+    from app.database import engine
+    u = await _user(db)
+    sent: list[str] = []
+
+    def grab(_conn, _cursor, statement, *_a):
+        if re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", statement):
+            sent.append(statement)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        rsid = run.run_session_id
+        held, edited = asyncio.Event(), asyncio.Event()
+        real_jobs = drop._jobs
+
+        async def gated(dbx, r):
+            held.set()                          # 두 잠금을 쥔 채
+            await asyncio.wait_for(edited.wait(), 20)
+            return await real_jobs(dbx, r)
+        monkeypatch.setattr(drop, "_jobs", gated)
+
+        async def push():
+            async with SessionLocal() as x:
+                await drop.advance(x, await x.get(AutoRun, got["run_ref"]))
+
+        async def edit():
+            await asyncio.wait_for(held.wait(), 20)
+            try:
+                async with SessionLocal() as y:
+                    await y.execute(text("SET LOCAL lock_timeout = '3s'"))
+                    await y.execute(update(Session).where(Session.id == rsid).values(name="고친 이름"))
+                    await y.commit()
+            finally:
+                edited.set()
+        event.listen(engine.sync_engine, "before_cursor_execute", grab)
+        try:
+            res = await asyncio.wait_for(asyncio.gather(push(), edit(), return_exceptions=True), 60)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", grab)
+        assert not [r for r in res if isinstance(r, BaseException)], f"세션 고치기가 advance 의 잠금에 막혔다: {res}"
+        locks = [re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", q).group(0) for q in sent]
+        assert locks[:2] == ["FOR KEY SHARE", "FOR UPDATE"] and "sessions" in sent[0] and "auto_runs" in sent[1], sent
+    finally:
+        await _cleanup([u])
+
+
 async def test_a_run_that_keeps_breaking_the_sweep_is_failed_with_its_reason_and_then_skipped(db, ready, monkeypatch):
     """advance 가 실행 하나에서 계속 깨지면(예상 밖 예외) 쓸기가 스캔마다 그 실행을 다시 골라 끝없이 되풀이했다 — 그런 실행 50개면 새 실행이
     밀리지 않는다(검토 2차). 잇달아 세 번 깨지면 까닭과 함께 failed 로 닫고(끝난 시각 — auto_run.finished), 다음 쓸기는 고르지 않는다. 다른
