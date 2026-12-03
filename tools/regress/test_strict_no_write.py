@@ -17,6 +17,10 @@
   N-5 못 옮긴 자리가 없는 덱 + 플래그 — rc 0 · 덱이 플래그 없는 산출과 바이트로 같다
   N-6 `strict_no_write: maybe` — rc 1(참 · 거짓으로 못 읽는다) · 덱 없음
   assemble 은 squeeze(초기응력 → .dynain) 뒤에 restack 을 두어 dynain 도 안 쓰는지 본다.
+  S-1 ★assemble 의 곁 파일(2026-12-03 · D18 사용자 결정 「이번 실행이 쓴 것은 지운다」) — restack 앞에 warpage 진단 셋(debug_prefix
+      dbg/warp — 없는 폴더를 만든다)과 battery 덱(*INCLUDE)을 두고 --strict-no-write 로 멈추면 이 실행이 쓴 셋 · 덱 · 만든 폴더를 지우고
+      「지움: …」 목록을 낸다(예전엔 남았다). 실행 전부터 있던 곁 파일(미리 둔 battery 덱)은 지우지 않고 「남김: …」. 마지막 줄은
+      그대로 [ERROR]. 플래그가 없으면 곁 파일은 그대로 남는다(덱도 쓰고 rc 1)
 
 usage: test_strict_no_write.py <KooRemapper 바이너리>
 """
@@ -138,6 +142,58 @@ def clean_case(binary, root, tag, prepare, cmd, yaml_of, stem):
     check("%s N-5 못 옮긴 자리가 없으면 플래그가 있어도 rc 0 · 같은 덱" % tag, same, (rca, rcb, outb[-300:]))
 
 
+def side_files(binary, root):
+    """S-1 — warpage 진단 셋 · battery 덱(처리 루프가 덱보다 먼저 쓰는 곁 파일) 뒤에 restack 이 못 옮긴 자리를 남긴다."""
+    print("[S-1 assemble 곁 파일 — --strict-no-write 로 멈추면 이 실행이 쓴 것만 지운다]")
+    d = os.path.join(root, "side")
+    os.makedirs(d)
+    write(os.path.join(d, "box.yaml"), BOX)
+    run(binary, d, "generate", "box", "box.yaml")
+    write(os.path.join(d, "m.k"), read(os.path.join(d, "box.k")).replace("*END", REF_CARDS + "*END", 1))
+    write(os.path.join(d, "w.dat"), "0 0 0 0 0\n0 50 100 50 0\n0 0 0 0 0\n")
+    bat = read(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"))
+    bat = "\n".join("output: bt" if l.startswith("output:") else "tier: -1" if l.startswith("tier:") else l for l in bat.splitlines())
+    write(os.path.join(d, "bat.yaml"), bat + "\n")
+    layers = RESTACK_YAML.split("layers:\n", 1)[1]
+
+    def yaml(out, prefix):
+        return ("base_model: m.k\noutput: %s\noperations:\n  - type: warpage\n    target_pid: 1\n    dat_file: w.dat\n    plane: xy\n"
+                "    deflection_axis: +z\n    unit: um\n    mode: deform\n    debug: true\n    debug_prefix: %s\n"
+                "  - type: battery\n    config: bat.yaml\n  - type: restack\n    target_pid: 1\n    direction: z\n    layers:\n%s"
+                "material:\n  E: 210000.0\n  nu: 0.3\n"
+                % (out, prefix, "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n"))))
+    deck = os.path.join(d, "bt_tier-1_phase1.k")
+    dbg = [os.path.join(d, "dbg", "warp" + x) for x in ("_raw.dat", "_curvature.dat", "_warpage.vtk")]
+    # 플래그 없음 — 곁 파일은 남고 덱도 쓴다(rc 1 · 오늘과 같다)
+    write(os.path.join(d, "s0.yaml"), yaml("s0", "dbg/warp"))
+    rc, out = run(binary, d, "assemble", "s0.yaml")
+    check("S-1 플래그 없음 — rc 1 · 덱 · 진단 셋 · battery 덱이 다 있다(오늘과 같다)",
+          rc == 1 and os.path.exists(os.path.join(d, "s0.k")) and os.path.exists(deck) and all(os.path.exists(f) for f in dbg),
+          (rc, out[-300:]))
+    shutil.rmtree(os.path.join(d, "dbg"))
+    os.remove(deck)
+    # ★플래그 — 이 실행이 쓴 넷(셋 + battery 덱)과 만든 폴더 dbg/ 를 지운다
+    write(os.path.join(d, "s1.yaml"), yaml("s1", "dbg/warp"))
+    rc, out = run(binary, d, "assemble", "s1.yaml", "--strict-no-write")
+    gone = not os.path.exists(deck) and not os.path.exists(os.path.join(d, "dbg"))
+    # 목록은 이 실행이 쓴 그 경로 그대로다 — 여기선 YAML 이 작업 폴더에 있어 상대 이름
+    rel = ["dbg/warp_raw.dat", "dbg/warp_curvature.dat", "dbg/warp_warpage.vtk", "bt_tier-1_phase1.k", "dbg/"]
+    listed = all(("  지움: " + f + "\n") in out for f in rel)
+    check("★S-1 --strict-no-write — rc 1 · 덱 없음 · 진단 셋 셋 · battery 덱 · 만든 폴더 dbg/ 가 지워졌다(예전엔 남았다)",
+          rc == 1 and not os.path.exists(os.path.join(d, "s1.k")) and gone, (rc, os.listdir(d), out[-400:]))
+    check("S-1 --strict-no-write — 「이 실행이 앞서 쓴 곁 파일 5 개를 지웠다」 · 「지움: <경로>」 다섯 줄",
+          "곁 파일 5 개를 지웠다" in out and listed, out[-700:])
+    ll = last_line(out)
+    check("S-1 --strict-no-write — 마지막 줄은 그대로 [ERROR](플래그를 말한다)", ll.startswith("[ERROR]") and "--strict-no-write" in ll, ll)
+    # 실행 전부터 있던 battery 덱 — 지우지 않는다(덮어쓴 채 「남김」)
+    write(deck, SENTINEL)
+    write(os.path.join(d, "s2.yaml"), yaml("s2", "dbg/warp"))
+    rc, out = run(binary, d, "assemble", "s2.yaml", "--strict-no-write")
+    check("★S-1 실행 전부터 있던 battery 덱 — 지우지 않는다 · 「남김: <경로>」 · 이 실행이 만든 진단 셋 · 폴더는 지운다",
+          rc == 1 and os.path.exists(deck) and "  남김: bt_tier-1_phase1.k\n" in out and "지움: bt_tier-1_phase1.k" not in out
+          and not os.path.exists(os.path.join(d, "dbg")) and "곁 파일 1 개는 지우지 않았다" in out, (rc, out[-500:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -206,6 +262,7 @@ def main():
             return block(read(p), ("$ KOOREMAPPER-PIDREF", "$ KOOREMAPPER-SETREF")) if os.path.exists(p) else []
         case(binary, root, "cnrb2spring", cs_prep, "cnrb2spring", cs_yaml, "cs",
              tags=("$ KOOREMAPPER-PIDREF", "$ KOOREMAPPER-SETREF"), writes_without_flag=False, ref_block_from=cs_ref)
+        side_files(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

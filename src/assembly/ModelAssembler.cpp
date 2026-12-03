@@ -860,6 +860,30 @@ bool ModelAssembler::guardDynainBeforeMidRun(const std::string& who) {
     return false;
 }
 
+void ModelAssembler::noteMidRunTarget(const std::string& path) {
+    if (!midRunNoted_.insert(path).second) return;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) midRunPreExisting_.insert(path);
+}
+
+void ModelAssembler::removeMidRunWrites(std::vector<std::string>& removed, std::vector<std::string>& kept) {
+    removed.clear();
+    kept.clear();
+    std::set<std::string> done;
+    for (const auto& f : midRunWritten_) {
+        if (!done.insert(f).second) continue;
+        if (midRunPreExisting_.count(f)) { kept.push_back(f); continue; }
+        if (std::remove(f.c_str()) == 0) removed.push_back(f);
+    }
+    // 진단 셋이 만든 폴더 — 깊은 것부터, 비었을 때만(std::filesystem::remove 는 빈 폴더만 지운다)
+    for (auto it = midRunCreatedDirs_.rbegin(); it != midRunCreatedDirs_.rend(); ++it) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(*it, ec) && std::filesystem::remove(*it, ec)) removed.push_back(*it + "/");
+    }
+    midRunWritten_.clear();
+    midRunCreatedDirs_.clear();
+}
+
 std::string ModelAssembler::midRunLeftover() const {
     if (midRunWritten_.empty()) return std::string();
     std::string list;
@@ -9926,6 +9950,15 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
             return false;
         }
         if (!guardDynainBeforeMidRun("warpage debug")) return false;
+        // ★쓰기 직전 — 셋이 실행 전부터 있었는지 · 만들 폴더(없는 조상 전부)를 적는다(--strict-no-write 로 멈추면 이 실행이 쓴 것만 지운다 · D18)
+        for (const char* sfx : {"_raw.dat", "_curvature.dat", "_warpage.vtk"}) noteMidRunTarget(debugPrefix + sfx);
+        std::vector<std::string> newDirs;
+        {
+            std::error_code ec;
+            for (std::filesystem::path dir = std::filesystem::path(debugPrefix).parent_path();
+                 !dir.empty() && !std::filesystem::exists(dir, ec); dir = dir.parent_path())
+                newDirs.insert(newDirs.begin(), dir.string());
+        }
         // ★없는 폴더는 만들고, 진단 셋을 다 쓰지 못하면 덱을 쓰기 전에 멈춘다(2026-11-08) — 예전엔 쓰지 못하고도 rc 0 에 「Exported」
         std::string exportErr;
         if (!grid.exportDebugData(debugPrefix, exportErr)) {
@@ -9933,6 +9966,7 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
             return false;
         }
         for (const char* sfx : {"_raw.dat", "_curvature.dat", "_warpage.vtk"}) midRunWritten_.push_back(debugPrefix + sfx);
+        for (const auto& nd : newDirs) midRunCreatedDirs_.push_back(nd);
     }
 
     // 12. Validation
@@ -18887,6 +18921,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     std::string kPath;
     if (op.useInclude) {
         if (!guardDynainBeforeMidRun("[battery]")) return false;   // 앞 처리가 응력을 냈으면 그 dynain 을 먼저(R2)
+        noteMidRunTarget(deckPath);   // 쓰기 직전 — 실행 전부터 있던 덱이면 --strict-no-write 가 지우지 않는다(D18)
         if (!writeBatteryKFileText(deckPath, wide, console)) {
             errorMessage_ = "[battery] Cannot write output: " + deckPath;
             return false;

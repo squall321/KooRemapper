@@ -579,12 +579,25 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     assembler.setDynainEmbed(config.dynainEmbed);
     assembler.setFlattenIncludes(config.flattenIncludes);   // 로드 전에 — base_model 의 닫힘을 펼쳐 읽는다
     assembler.setStrictNoWrite(strictNoWrite || config.strictNoWrite);
-    // `--strict-no-write` 로 멈출 때 — 덱 머리에 실리던 목록을 콘솔로 내고 마지막 줄은 [ERROR] 한 줄(플랫폼은 끝 줄로 요약한다)
+    // `--strict-no-write` 로 멈출 때 — 덱 머리에 실리던 목록을 콘솔로 내고 마지막 줄은 [ERROR] 한 줄(플랫폼은 끝 줄로 요약한다).
+    //   ★처리 루프가 앞서 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 지우고 목록을 낸다 — 실행 전에 있던 파일은 지우지 않는다(2026-12-03 ·
+    //   D18 사용자 결정 「이번 실행이 쓴 것은 지운다」). 예전엔 덱 · dynain 만 쓰지 않고 곁 파일은 남았다
     auto refuseNoWrite = [&]() -> bool {
         std::vector<std::string> listing;
         const std::string why = assembler.strictNoWriteRefusal(listing);
         if (why.empty()) return false;
         for (const auto& l : listing) console.println(l);
+        std::vector<std::string> removed, kept;
+        assembler.removeMidRunWrites(removed, kept);
+        if (!removed.empty()) {
+            console.warning("[assemble] --strict-no-write — 이 실행이 앞서 쓴 곁 파일 " + std::to_string(removed.size()) + " 개를 지웠다");
+            for (const auto& f : removed) console.println("  지움: " + f);
+        }
+        if (!kept.empty()) {
+            console.warning("[assemble] --strict-no-write — 실행 전부터 있던 곁 파일 " + std::to_string(kept.size()) +
+                            " 개는 지우지 않았다(이 실행이 덮어썼다)");
+            for (const auto& f : kept) console.println("  남김: " + f);
+        }
         console.error("[assemble] " + why);
         return true;
     };

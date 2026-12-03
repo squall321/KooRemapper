@@ -201,6 +201,10 @@ public:
     // 켜져 있고 strict 에서 못 옮긴 자리가 남았으면 거절 까닭 한 줄(아니면 빈 문자열). listing 에 덱 머리에 실리던
     // $ KOOREMAPPER-PIDREF 블록 줄을 담는다 — 부르는 쪽이 콘솔로 낸다(덱을 쓰지 않으니 목록이 갈 자리가 콘솔뿐이다)
     std::string strictNoWriteRefusal(std::vector<std::string>& listing) const;
+    // `--strict-no-write` 로 멈출 때 — 이 실행의 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · warpage 진단 셋)을 지운다(2026-12-03 ·
+    // D18 사용자 결정 「이번 실행이 쓴 것은 지운다」). 실행 전에 있던 파일(쓰기 직전에 본다)은 지우지 않고 kept 에 담는다 — 덮어쓴 채다.
+    // 진단 셋이 만든 폴더는 지운 뒤 비었으면 지운다(removed 에 「폴더/」 로)
+    void removeMidRunWrites(std::vector<std::string>& removed, std::vector<std::string>& kept);
 
     // 자기 구현으로 덱을 쓰는 경로(단독 merge)도 assemble 과 똑같은 참조 처리를 쓰게 하는 진입점.
     // lines 를 그 자리에서 고치고(옮길 수 있는 참조 이관), 덱 머리에 넣을 $ 블록을 headerBlock 에,
@@ -259,6 +263,11 @@ private:
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)
     std::vector<std::string> midRunWritten_;         // 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · 진단 셋) — 뒤에 멈추면 말에 적는다
     std::string midRunLeftover() const;              // 「앞서 쓴 곁 파일은 남았다: …」(없으면 빈 글자)
+    // 곁 파일을 쓰기 **직전**에 부른다 — 이 실행에서 처음 쓰는 자리면 지금 있는지 적는다(있었으면 removeMidRunWrites 가 지우지 않는다)
+    void noteMidRunTarget(const std::string& path);
+    std::set<std::string> midRunNoted_;              // 있는지 이미 적은 자리
+    std::set<std::string> midRunPreExisting_;        // 실행 전부터 있던 곁 파일
+    std::vector<std::string> midRunCreatedDirs_;     // 진단 셋이 만든 폴더(얕은 것부터)
     bool flattenIncludes_ = false;
     std::vector<output_guard::Input> guardInputs_;   // 읽은 파일(모델 · 인클루드 · 다른 입력) — writeOutput 의 쓰기 관문이 본다
     std::vector<std::string> plannedWrites_;         // 덱 말고 부르는 쪽이 이 실행에서 쓸 곁 파일(대응표 · 보고)
