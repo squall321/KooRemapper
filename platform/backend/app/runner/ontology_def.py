@@ -116,9 +116,22 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         rep.fault("(문서)", "최상위가 객체가 아니다")
         return rep
 
-    groups = doc.get("groups") or []
-    types = doc.get("types") or []
-    rels = doc.get("relation_types") or []
+    def listed(name: str) -> list[dict]:
+        # 목록 자리 — 목록이 아니거나 표(객체)가 아닌 항목이 있으면 흠이다(SP 가져오기도 모양부터 거절한다). 예전엔 그대로 돌다 AttributeError ·
+        # TypeError 로 깨졌다(다음 판 목록 11-15). 표인 항목만 이어서 본다
+        v = doc.get(name)
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            rep.fault(name, f"{name} 가 목록이 아니다({type(v).__name__})")
+            return []
+        if any(not isinstance(x, dict) for x in v):
+            rep.fault(name, f"{name} 에 표(객체)가 아닌 항목이 있다")
+        return [x for x in v if isinstance(x, dict)]
+
+    groups = listed("groups")
+    types = listed("types")
+    rels = listed("relation_types")
     group_slugs = {str(g.get("slug")) for g in groups if isinstance(g, dict)}
     own = [str(t.get("slug")) for t in types if isinstance(t, dict)]
     pool = set(own) | set(known_types if known_types is not None else EXTERNAL_TYPES)
@@ -162,8 +175,14 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         card = r.get("cardinality")
         if card is not None and str(card) not in CARDINALITIES:
             rep.fault(where, f"cardinality 가 {card!r} — {sorted(CARDINALITIES)} 중 하나여야 한다")
-        src = [str(x) for x in (r.get("src_type_slugs") or [])]
-        dst = [str(x) for x in (r.get("dst_type_slugs") or [])]
+        ends_of = {}
+        for name in ("src_type_slugs", "dst_type_slugs"):
+            v = r.get(name)
+            if v is not None and not isinstance(v, list):
+                rep.fault(where, f"{name} 가 목록이 아니다({type(v).__name__})")
+                v = None
+            ends_of[name] = [str(x) for x in (v or [])]
+        src, dst = ends_of["src_type_slugs"], ends_of["dst_type_slugs"]
         for name, ends in (("src_type_slugs", src), ("dst_type_slugs", dst)):
             for end in ends:
                 if end not in pool:

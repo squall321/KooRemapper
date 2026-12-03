@@ -794,6 +794,20 @@ def test_the_validator_actually_catches_each_fault(doc, says):
     assert any(says in f for f in rep.faults), rep.faults
 
 
+@pytest.mark.parametrize("doc", [
+    _doc(types=["a"]), _doc(types=[{"slug": "a", "label": "A", "properties": []}, 7]), _doc(types="abc"), _doc(types=5),
+    _doc(types={"a": 1}), _doc(groups=["g"]), _doc(groups="g"), _doc(relation_types=[1]), _doc(relation_types=None, groups={}),
+    _doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역", "src_type_slugs": "a", "dst_type_slugs": ["a"],
+                          "acyclic": True}]),
+    _doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역", "src_type_slugs": ["a"], "dst_type_slugs": 3}]),
+])
+def test_a_list_place_holding_something_else_is_a_fault_not_a_crash(doc):
+    """목록 자리(groups · types · relation_types · 관계의 끝 타입)에 목록이 아닌 값이나 표(객체)가 아닌 항목이 오면 검사기가 AttributeError ·
+    TypeError 로 깨졌다 — 흠으로 말한다(다음 판 목록 11-15 · 시험에서만 닿는 자리). SP 가져오기도 그 모양을 거절한다."""
+    rep = validate(doc)
+    assert not rep.ok and any("목록" in f or "표(객체)" in f for f in rep.faults), (doc, rep.faults)
+
+
 def test_an_unknown_key_is_a_note_not_a_fault():
     """수신 규칙 5 와 같은 자세 — 허브가 칸을 늘려도 우리가 안 깨진다."""
     rep = validate(_doc(types=[{"slug": "a", "label": "A", "미래칸": 1,
