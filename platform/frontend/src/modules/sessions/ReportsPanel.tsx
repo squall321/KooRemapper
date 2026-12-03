@@ -15,7 +15,7 @@ import { ReportAnalysis } from './ReportAnalysis'
 import { CaePanel } from './CaePanel'
 import { RevisionPanel } from './RevisionPanel'
 import { ReportVisuals } from './ReportVisuals'
-import { identityLabel } from './caseIdentity'
+import { WorstCases } from '@/modules/reports/WorstCases'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { SeverityBadge } from '@/shared/components/Labels'
@@ -23,10 +23,6 @@ import { REPORT_KIND_LABEL } from '@/shared/lib/labels'
 import axios from 'axios'
 import type { UploadProgress } from '@/shared/api/endpoints'
 import { UploadBar } from '@/shared/components/UploadBar'
-
-function fmt(n: number | null | undefined, d = 1): string {
-  return n == null ? '—' : Number(n).toFixed(d)
-}
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 리포트 · 분석은 그대로 보고, 올리기 · 반입 · 지우기 · 메타 · 개정 · 게시 · 꾸러미는 숨긴다
 export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sessionId: string; files?: SessionFile[]; readOnly?: boolean }) {
@@ -180,6 +176,7 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
   sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean; tab?: string | null; onTab?: (t: string) => void
 }) {
   const report = useQuery<Report>({ queryKey: ['report', reportId], queryFn: () => getReport(reportId) })
+  // 분석 탭(파트 시계열)의 케이스 고르기에 쓰는 최대 응력 상위 10 — 최악 케이스 표는 WorstCases 가 지표 · 쪽을 따로 고른다
   const cases = useQuery<ReportCase[]>({
     queryKey: ['report-cases', reportId], queryFn: () => listReportCases(reportId, 'max_stress', 'desc', 10),
   })
@@ -218,35 +215,7 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
 
       {findings.length > 0 && <Findings items={findings} />}
 
-      <div>
-        <div className="text-muted mb-1">최악 케이스 (최대 응력순)</div>
-        {cases.isLoading ? <Spinner /> : cases.isError ? (
-          <QueryError error={cases.error} onRetry={() => cases.refetch()} what="최악 케이스를 불러오지 못했습니다" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[11px]">
-              <thead className="text-muted">
-                <tr className="text-left">
-                  <th className="py-1 pr-2">케이스 (각도/위치)</th>
-                  <th className="py-1 px-2 text-right">최대응력</th>
-                  <th className="py-1 px-2 text-right">최대 G</th>
-                  <th className="py-1 px-2 text-right">최대변위</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(cases.data ?? []).map((c) => (
-                  <tr key={c.id} className="border-t border-border">
-                    <td className="py-1 pr-2 truncate max-w-[180px]">{caseLabel(c)}</td>
-                    <td className="py-1 px-2 text-right">{fmt(c.max_stress)}</td>
-                    <td className="py-1 px-2 text-right">{fmt(c.max_g, 0)}</td>
-                    <td className="py-1 px-2 text-right">{fmt(c.max_disp, 2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <PanelBoundary name="최악 케이스" resetKey={r.id}><WorstCases reportId={r.id} nCases={r.n_cases} /></PanelBoundary>
 
       <PanelBoundary name="부품 위치 · 구면 지도" resetKey={r.id}><ReportVisuals report={r} /></PanelBoundary>
 
@@ -309,10 +278,6 @@ function Findings({ items }: { items: ReportFinding[] }) {
       ))}
     </div>
   )
-}
-
-function caseLabel(c: ReportCase): string {
-  return identityLabel(c.identity, c.case_key)
 }
 
 /** 메타 상태 키 — 이 값이 바뀌면 편집기/등재폼을 리마운트해 낡은 state 를 버린다. */
