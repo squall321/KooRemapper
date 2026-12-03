@@ -3,7 +3,7 @@ export const JOB_STATUS_LABEL: Record<string, string> = {
   queued: '대기', running: '실행 중', succeeded: '성공', failed: '실패', canceled: '취소됨',
 }
 export const FILE_KIND_LABEL: Record<string, string> = {
-  input: '올린 파일', output: '산출', generated: '생성',
+  input: '올린 파일', output: '산출', generated: '생성', report: '리포트', media: '결과 그림', scenario: '시뮬 조건',
 }
 export const INVOCATION_LABEL: Record<string, string> = {
   positional: '인자 칸', yaml: 'YAML 설정', external: '외부 클러스터',
