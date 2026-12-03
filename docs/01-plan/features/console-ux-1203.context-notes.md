@@ -9,3 +9,10 @@
   화면 없이 들어오지 못하게.
 - 이름 「화면은 DynaForge, CLI 는 KooRemapper」 — 콘솔 머리 · 탭 제목 · 길잡이 · 연산 화면은 DynaForge. 바이너리 · op 설명에서는 KooRemapper
   엔진. PreFit 은 지운다.
+
+## 2. U1 뒤 사용자 결정(12-03)
+- 알림 기본 「내 세션 것만」 — 종 단추에서 「보이는 것 모두」 로 바꿀 수 있다.
+- 전체 작업 목록 「내 잡 기본 + 공유 보기 거름」 — 기본은 내가 낸 잡, 「공유받은 세션 포함」 거름(세션 목록 scope 와 같은 꼴). U2 에서 짓는다.
+- 화면 이름 「이대로」 — 사이드바 오퍼레이션 목록 · MCP / Claude 연결 · 작업 목록 · 길잡이, 호출 꼴 · 설정 꼴 라벨, op 17 한글 설명
+  (`shared/lib/operations.ts`). 새 라우트 `/jobs` · `/system/guide` · `…/link` · `/dl/{token}` · `/sessions` 의 q · scope.
+- 새 세션은 만든 뒤 「바로 들어간다」.
