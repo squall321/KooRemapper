@@ -1453,6 +1453,54 @@ async def test_an_alias_follows_a_renamed_task_and_a_merged_one_but_not_a_delete
         await db.rollback()
 
 
+async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the_admin_moves_it(db):
+    """사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」 — 별칭의 끝이 합쳐진 과제면 그 이름은 합친 곳으로 풀리지만(D10 ①), 그것은 아직 안
+    이은 리포트를 이을 때뿐이다. 이미 합쳐진 과제의 판에 이어진 리포트는 받기 뒤 자동 잇기 · 일괄 적용이 옮기지 않고 `kept_merged` 로 센다 —
+    과제명 그대로 적힌 리포트(합친 뒤엔 아무 데로도 안 풀린다)와 같은 자리에 남고, 관리 화면의 합친 과제 목록이 둘 다 세며, 관리자가 「합친
+    과제 옮기기」 로 옮긴다(10-30 「알리고 사람이 옮긴다」). 예전(042edcfc 뒤)엔 별칭으로 적힌 리포트만 조용히 합친 곳의 새 판으로 옮겨져
+    같은 판의 리포트가 둘로 갈렸다(검토 rv_beta2 탐침 4)."""
+    t = _tag()
+    a, c, word = f"ALA-{t}", f"ALC-{t}", f"별칭M-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        await _task(db, c)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]
+        r1 = await _rep(db, s, project=word, code="dv1")        # 별칭 이름으로 적힌 리포트
+        r2 = await _rep(db, s, project=a, code="dv1")           # 과제명 그대로 적힌 리포트
+        for r in (r1, r2):
+            assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": c, "status": "active",
+                                                      "updated_at": "T2"}])
+        assert await onto.resolve_task(db, word) == (c, "alias"), "이름 풀기는 그대로 합친 곳을 따른다(D10 ①)"
+
+        got = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id])
+        assert (got["linked"], got["kept_merged"], got["already"], got["unmatched"]) == (0, 1, 0, 1), got
+        assert await _linked(db, r1.id) == [f"{a}@dv1"] and await _linked(db, r2.id) == [f"{a}@dv1"], "합친 곳으로 옮겼다"
+        assert await _rev(db, f"{c}@dv1") is None, "합친 곳에 새 판을 만들었다"
+        applied = await onto.apply_task_links(db, only=[word])          # 관리자 일괄 적용도 같은 길 — 옮기지 않는다
+        assert (applied["linked"], applied["kept_merged"]) == (0, 1), applied
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["revisions"], waiting[0]["reports"], waiting[0]["into"]) == ([f"{a}@dv1"], 2, c), waiting
+
+        # 아직 안 이은 리포트는 그 이름으로 합친 곳에 잇는다 — 자동 잇기도 반입 때 잇기도
+        r3 = await _rep(db, s, project=word, code="dv2")
+        assert (await onto.auto_link_tasks(db, report_ids=[r3.id]))["linked"] == 1
+        assert await _linked(db, r3.id) == [f"{c}@dv2"]
+        r4 = await _rep(db, s, project=word, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r4))["key"] == f"{c}@dv1"
+
+        # 관리자가 옮기면 둘 다 합친 곳의 판에 모이고, 다음 자동 잇기는 쓰지 않는다
+        moved = await onto.move_merged_task(db, a, by="admin@x")
+        assert moved["ok"], moved
+        for r in (r1, r2, r4):
+            assert await _linked(db, r.id) == [f"{c}@dv1"], r.id
+        again = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id, r3.id, r4.id])
+        assert (again["linked"], again["kept_merged"], again["already"]) == (0, 0, 3), again
+    finally:
+        await db.rollback()
+
+
 @pytest.mark.parametrize("case", ["label_only", "deprecated_many", "deprecated_one", "deleted_only"])
 async def test_label_only_deprecated_and_deleted_names_follow_the_same_judgement_at_ingest(db, case):
     """판정 함수를 같이 쓰니 「그렇게 된다」 고 읽지 않고 인제스트 때 잇기로 돌려 본다 — 자동 잇기가 가르는 나머지 갈래 넷.

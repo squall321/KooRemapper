@@ -217,7 +217,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
         logger.warning("plm sync %s — %s", got.get("result"), got.get("error") or got.get("problems"))
     links = got.get("task_links") or {}
     if "linked" in links:
-        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s",
+        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s · 합친 과제 %s",
                     links["linked"], links["candidates"], links["unmatched"], links["reports_without_a_name"],
-                    links["already"], links["kept_manual"])
+                    links["already"], links["kept_manual"], links["kept_merged"])
     return got

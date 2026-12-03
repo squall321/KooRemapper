@@ -1641,7 +1641,7 @@ _REPORT_META_ROW_OUT = {
 }
 IngestReportOut = _shape("IngestReportOut", {
     **_REPORT_META_ROW_OUT,
-    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, refused, …}. 깨졌으면 {error}, "
+    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, kept_merged, refused, …}. 깨졌으면 {error}, "
                    "과제 · 개정 기능이 꺼져 있으면 {skipped: off}, 잠금을 다른 일이 쥐었으면 {skipped: busy}."),
 })
 UpdateReportMetaOut = _shape("UpdateReportMetaOut", _REPORT_META_ROW_OUT)
@@ -4922,11 +4922,13 @@ async def plan_task_links(
     - verdict `links`(붙는다)는 글자 그대로 맞는 원천(과제명 · 과제코드 · 옛 과제명 · 사람이 붙인 별칭 · 허브 별칭)이 과제 하나로
       모일 때만이다. 엇갈리면(`ambiguous:true`) `proposal`(후보 있음), 없으면 `unmatched`. 그만 쓴(deprecated) 과제는 살아 있는
       과제가 하나도 안 맞을 때만 센다 — 하나면 잇고 여럿이면 못 붙임이다. 짐작으로 붙이지 마라.
-    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트는 옮기지 않는다) — 그래서 대개 이미
+    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트 · 이어진 판의 과제를 허브가 합친 리포트는
+      옮기지 않는다 — 합친 것은 관리자가 합친 과제 옮기기로) — 그래서 대개 이미
       이어져 있다. 반입 · 수동 메타 고침(update_report_meta)도 같은 판정을 따르고, 허브가 모르는 이름만 글자 그대로의 판에
       이어져 있다가 허브가 그 과제를 내거나 사람이 별칭을 붙인 뒤 자동 잇기가 옮긴다.
     - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은
-      까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다.
+      까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다 — 아직 안 이은 리포트만이다
+      (이미 합쳐진 과제의 판에 이어진 리포트는 자동 잇기 · 일괄 적용이 옮기지 않는다).
       `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
     ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
     아니다). 시스템

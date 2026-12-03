@@ -366,7 +366,8 @@ class ApplyLinks(BaseModel):
 async def apply_links(body: ApplyLinks, actor: User = Depends(require_system_admin),
                       db: AsyncSession = Depends(get_db)):
     """붙는 것만 잇는다 — 받기 뒤 자동 잇기와 같은 길 · 같은 기계 출처(`rule`): 사람이 끊은 리포트 · 손으로 확정한 리포트는
-    건너뛰고 세며(`skipped_unlinked` · `kept_manual`) 판에 관리자 이름을 찍지 않는다(검토 반영 11-11). 받기와 같은 잠금을 건다 —
+    건너뛰고 세며(`skipped_unlinked` · `kept_manual` — 이어진 판의 과제를 허브가 합친 리포트도 옮기지 않고 `kept_merged`, 사용자 결정
+    12-03) 판에 관리자 이름을 찍지 않는다(검토 반영 11-11). 받기와 같은 잠금을 건다 —
     그 잠금을 쥐는 길(`plm_sync.LOCK_HOLDERS`) 가운데 하나가 돌고 있으면 409 `busy`."""
     from app.worker import plm_sync
     if not await plm_sync.try_lock(db):
@@ -374,8 +375,8 @@ async def apply_links(body: ApplyLinks, actor: User = Depends(require_system_adm
                             f"busy: 지금 {plm_sync.LOCK_HOLDERS} 가운데 하나가 돈다 — 끝난 뒤 다시 누르세요")
     done = await svc.apply_task_links(db, only=body.only)
     await db.commit()
-    logger.info("task links applied by %s — 이음 %s · 사람 판 %s · 끊음 %s", actor.email,
-                done["linked"], done["kept_manual"], done["skipped_unlinked"])
+    logger.info("task links applied by %s — 이음 %s · 사람 판 %s · 합친 과제 %s · 끊음 %s", actor.email,
+                done["linked"], done["kept_manual"], done["kept_merged"], done["skipped_unlinked"])
     return ok(done, message="붙는 것만 이었습니다.")
 
 

@@ -638,7 +638,9 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
     ★사람이 붙인 별칭의 끝은 따라간다 — 허브가 이름을 바꾼 **옛 과제명**이면 지금 이름의 과제(리포트의 이름을 풀 때와 같다. 재검토 11-14
     F-05 — 별칭 표는 다음 받기가 새 key 로 고쳐 쓴다), 허브가 **합친** 과제면 합친 곳(끝까지 — 사용자 결정 D10 ① 「합친 과제는 합친 곳으로
     따라간다」, 예전엔 `alias_missing` 이었다). 원천 이름은 그대로 `alias` 다. 우리 개정을 옮기는 것(합침은 알리고 사람이 옮긴다 — 10-30)과는
-    다른 일이다 — 이 이름이 어느 과제를 말하는지만 푼다.
+    다른 일이다 — 이 이름이 어느 과제를 말하는지만 푼다. 그래서 합친 곳을 따르는 것은 **아직 안 이은** 리포트를 이을 때뿐이다 — 그 이름의
+    리포트가 이미 합쳐진 과제의 판에 이어져 있으면 자동 잇기는 옮기지 않는다(`auto_link_tasks` 의 `kept_merged` — 사용자 결정 12-03
+    「이미 이어진 것은 옮기지 않는다」, 관리자가 합친 과제 옮기기로 옮긴다).
     ★따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 합친 곳도 살아 있지 않음) `alias_missing` — 엇갈림이다. 다른
     원천이 한 과제로 맞아도 잇지 않는다. 그 끝은 **까닭과 함께 후보**로 보인다(`candidates_for` — 사용자 결정 D10 ①, 저절로 잇지 않는다.
     예전엔 고를 수 없다고 후보에서 뺐다). 그 별칭**만** 맞는 이름은 거울의 과제를 가리키는 원천이 없다 — 자동 잇기 · 미리 보기는 잇지 않고
@@ -1009,7 +1011,7 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
     """계획 중 **붙는 것만** 스스로 잇는다(SRC-09). 후보 · 못 붙인 것은 **세기만** 한다 — 짐작으로 잇지 않는다.
 
     「붙는 것」 은 계획의 `links` 다 — 과제명 · 과제코드 · 옛 과제명 · 우리 별칭 · 하나뿐인 허브 별칭이 **글자 그대로** 같은 것
-    (`resolve_task`). 리포트마다 다섯으로 가른다.
+    (`resolve_task`). 리포트마다 여섯으로 가른다.
       `skipped_unlinked` ★사람이 이 리포트의 연결을 끊었다(끊은 기록) — 다시 잇지 않는다(11-11). 손으로 다시 잇거나 기록을
                         지우면 풀린다
       `linked`          이었다(새로 · 기계가 이은 다른 판에서 옮김) — `rev_source=rule`
@@ -1018,12 +1020,17 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
       `kept_manual`     ★사람이 **이 리포트를** 손으로 확정해 두었다(선의 `link_source=manual`) — 옮기지 않는다. 리포트마다
                         가른다(남이 자기 리포트를 같은 판에 확정했다고 내 기계 선이 굳지 않는다 — 검토 R5). set_revision 도
                         기계 출처면 같은 까닭으로 거절한다
+      `kept_merged`     ★이 리포트가 이어진 판의 과제를 허브가 **합쳤다**(그 과제의 처지가 merged — `hub_state`) — 옮기지 않는다.
+                        이름이 합친 곳으로 풀려도 그렇다(별칭의 끝이 합쳐진 과제면 `exact_matches` 가 합친 곳으로 푼다 — 그것은 아직
+                        안 이은 리포트에만 쓴다. 사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」). 관리자가 「합친 과제 옮기기」 로
+                        옮긴다(10-30 「알리고 사람이 옮긴다」) — 관리 화면의 합친 과제 목록(`merged_tasks`)이 그 판 · 리포트를 센다.
+                        과제명 그대로 적힌 리포트(합친 뒤엔 아무 과제로도 안 풀린다)와 같은 자리에 남는다
       `skipped_no_code` 과제는 풀렸는데 개정 코드가 없다 — 만들어 내지 않는다
     `report_ids` 를 주면 그 리포트만(반입 뒤 — 반입은 과제 · 별칭을 바꾸지 않아 다른 리포트의 판정은 그대로다), 비우면 전부
     (받기 뒤 — 과제 · 별칭이 바뀌면 어느 리포트든 새로 풀릴 수 있고, 지난번에 못 이은 것도 다시 본다). 받기 잠금 · 커밋은
     부르는 쪽, 리포트 행 잠금은 여기서 — 쓸 리포트만 id 차례로 잠그고 잠근 뒤 상태를 다시 읽어 가른다(`lock_reports`).
 
-    수의 단위 — `linked` · `already` · `kept_manual` · `skipped_no_code` · `skipped_unlinked` · `reports` ·
+    수의 단위 — `linked` · `already` · `kept_manual` · `kept_merged` · `skipped_no_code` · `skipped_unlinked` · `reports` ·
     `reports_without_a_name` 은 리포트, `candidates` · `unmatched` 는 자유 문자열이다(미리 보기 `counts` 의 `proposal` ·
     `unmatched` 와 같은 단위).
     """
@@ -1031,7 +1038,8 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
     planned = await plan_task_links(db, scope=scope)
     c = planned["counts"]
     out: dict[str, Any] = {"scope": "all" if report_ids is None else "reports", "reports": c["reports"],
-                           "linked": 0, "already": 0, "kept_manual": 0, "skipped_no_code": 0, "skipped_unlinked": 0,
+                           "linked": 0, "already": 0, "kept_manual": 0, "kept_merged": 0, "skipped_no_code": 0,
+                           "skipped_unlinked": 0,
                            "refused": [],
                            "candidates": c["proposal"], "unmatched": c["unmatched"],
                            "reports_without_a_name": c["reports_without_a_name"]}
@@ -1050,6 +1058,8 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
             return "already"
         if s["human"] - {key}:
             return "kept_manual"
+        if s["merged"] - {key}:
+            return "kept_merged"        # 이어진 판의 과제를 허브가 합쳤다 — 관리자가 옮긴다(사용자 결정 12-03)
         return "write"
 
     pending = []
@@ -1089,10 +1099,11 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
 
 
 async def _link_state(db, ids: list[str]) -> dict[str, dict]:
-    """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human"}`. 잠그기 전에 고를 때와 잠근 뒤 다시 볼 때
-    같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들이다.
+    """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human", "merged"}`. 잠그기 전에 고를 때와 잠근 뒤 다시 볼 때
+    같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는 허브가 합친
+    과제의 판으로 이어진 선의 판 key 들이다(`_revisions_of_merged_tasks`).
     """
-    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set()} for rid in ids}
+    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set()} for rid in ids}
     if not ids:
         return st
     for row in (await db.execute(select(ImpactReport.id, ImpactReport.eng_meta, ImpactReport.project_name)
@@ -1103,10 +1114,13 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.src_key.in_(ids), OntoRelation.deleted.is_(False)))).all()
     legacy = await _manual_revisions(db, [dst for _, dst, props in edges if not (props or {}).get("link_source")])
+    merged = await _revisions_of_merged_tasks(db, [dst for _, dst, _ in edges])
     for src, dst, props in edges:
         st[src]["live"].add(dst)
         if _human_link(props, dst, legacy):         # 리포트마다 — 이 리포트의 선을 사람이 이었나(R5)
             st[src]["human"].add(dst)
+        if dst in merged:
+            st[src]["merged"].add(dst)
     for rid in await unlinked_reports(db, ids):
         st[rid]["marked"] = True
     return st
@@ -1118,6 +1132,26 @@ def _human_link(props: dict | None, key: str, legacy_manual: set[str]) -> bool:
     적는다(`_stamp_old_machine_lines`, 11-15) — 이 옛 선 규칙에 닿는 것은 **그 전부터 사람 판이던** 판의 옛 선뿐이다."""
     src = (props or {}).get("link_source")
     return src == "manual" if src else key in legacy_manual
+
+
+async def _revisions_of_merged_tasks(db, keys) -> set[str]:
+    """이 판 key 가운데 허브가 **합친** 과제(거울 행이 지워졌고 `merged_into` 가 있고 안 보이게 되지 않았다 — `hub_state` 의 merged)에
+    매달린 우리 판. 관리 화면의 합친 과제 목록(`merged_tasks`)이 세고 「합친 과제 옮기기」(`move_merged_task`)가 옮기는 판과 같은 것
+    (살아 있는 우리 개정 행의 `properties.task`)이다."""
+    keys = sorted(set(keys))
+    if not keys:
+        return set()
+    task_of = {k: str((props or {}).get("task") or "") for k, props in (await db.execute(select(
+        OntoObject.key, OntoObject.properties).where(
+        OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
+        OntoObject.key.in_(keys)))).all()}
+    tasks = sorted({t for t in task_of.values() if t})
+    if not tasks:
+        return set()
+    merged = set((await db.execute(select(OntoObject.key).where(
+        OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(True),
+        OntoObject.hidden.is_(False), OntoObject.merged_into.isnot(None), OntoObject.key.in_(tasks)))).scalars())
+    return {k for k, t in task_of.items() if t in merged}
 
 
 async def _manual_revisions(db, keys) -> set[str]:
