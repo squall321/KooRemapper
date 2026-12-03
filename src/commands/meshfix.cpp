@@ -43,8 +43,21 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cctype>
+#include <cerrno>
+#include <cstring>
+#include <chrono>
+#include <deque>
 #ifndef _WIN32
 #include <unistd.h>   // readlink (findGmshExe, POSIX)
+#include <fcntl.h>    // gmsh 로그 · 관(runGmsh 상한 — B9)
+#include <poll.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#ifdef __linux__
+#include <sys/prctl.h>   // PR_SET_PDEATHSIG — 이 프로세스가 죽으면 gmsh 도
+#endif
 #endif
 
 namespace fs = std::filesystem;
@@ -89,6 +102,10 @@ struct Cfg {
     std::string algorithm   = "hxt"; // hxt | frontal3d | del3d
     bool optimizeNetgen     = true;
     int  optimizePasses     = 3;     // extra OptimizeMesh "Netgen" calls after Mesh 3
+    // gmsh 한 번 부를 때의 상한(2026-12-03 · B9) — 벽시계 초 · 로그(gmsh 의 stdout+stderr) MB. 넘으면 gmsh 프로세스 그룹을 죽이고 rc 1.
+    // 예전엔 상한이 없어 퇴화한 면에서 gmsh 가 7 분을 돌며 로그 2.7 GB 를 썼다(3차 1판 5-3)
+    double gmshTimeoutS     = 900.0;
+    double gmshLogMaxMb     = 64.0;
 
     // surface pre-processing before Gmsh
     int  refineSurface  = -1;  // -1 = auto (from lc_min); 0 = off; N = N levels
@@ -131,6 +148,18 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
     std::ifstream f(path);
     if (!f.is_open()) { err = "Cannot open " + path; return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+
+    // gmsh 상한 두 키(B9) — 0 보다 큰 수만 받는다(소수 가능). 수가 아니거나 0 이하면 그 키를 대고 멈춘다
+    std::string limitErr;
+    auto limitNum = [&](const std::string& k, const std::string& v, double& out) {
+        char* end = nullptr;
+        const double d = std::strtod(v.c_str(), &end);
+        if (v.empty() || end == v.c_str() || *end != '\0' || !std::isfinite(d) || d <= 0.0) {
+            if (limitErr.empty()) limitErr = k + " 는 0 보다 큰 수다: '" + v + "'";
+            return;
+        }
+        out = d;
+    };
 
     std::string line, section;
     int secIndent = -1;
@@ -178,6 +207,8 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="algorithm")      { cfg.algorithm = val; continue; }
             if (key=="optimize_netgen"){ cfg.optimizeNetgen  = mf_bool(val); continue; }
             if (key=="optimize_passes"){ cfg.optimizePasses  = std::stoi(val); continue; }
+            if (key=="gmsh_timeout_s") { limitNum(key, val, cfg.gmshTimeoutS); continue; }
+            if (key=="gmsh_log_max_mb"){ limitNum(key, val, cfg.gmshLogMaxMb); continue; }
             if (key=="quality_check")  { cfg.qualityCheck    = mf_bool(val); continue; }
             if (key=="warn_min_jac")   { cfg.warnMinJac      = std::stod(val); continue; }
             if (key=="refine_surface") { cfg.refineSurface   = (val=="auto")?-1:std::stoi(val); continue; }
@@ -205,6 +236,8 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="algorithm")      cfg.algorithm      = val;
             if (key=="optimize_netgen")cfg.optimizeNetgen = mf_bool(val);
             if (key=="optimize_passes")cfg.optimizePasses = std::stoi(val);
+            if (key=="gmsh_timeout_s") limitNum(key, val, cfg.gmshTimeoutS);
+            if (key=="gmsh_log_max_mb")limitNum(key, val, cfg.gmshLogMaxMb);
             if (key=="warn_min_jac")   cfg.warnMinJac     = std::stod(val);
             if (key=="refine_surface") cfg.refineSurface  = (val=="auto")?-1:std::stoi(val);
             if (key=="smooth_surface") cfg.smoothSurface  = std::stoi(val);
@@ -214,6 +247,7 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="polish_max_iter")cfg.polishMaxIter  = std::stoi(val);
         }
     }
+    if (!limitErr.empty())  { err = limitErr; return false; }
     if (cfg.model.empty())  { err = "Missing 'model'";  return false; }
     if (cfg.output.empty()) { err = "Missing 'output'"; return false; }
     if (cfg.pid < 0)        { err = "Missing 'pid'";    return false; }
@@ -1334,11 +1368,31 @@ static bool batUnsafe(const std::string& p) {
 }
 #endif
 
+// gmsh 가 상한에 걸려 멈췄는가(B9) — 부르는 쪽이 「gmsh 실패」 와 갈라 말하고 polish 도 멈춘다
+enum class GmshStop { None, Timeout, LogCap };
+
+#ifndef _WIN32
+static void writeAllFd(int fd, const char* p, size_t n) {
+    while (n > 0) {
+        const ssize_t w = ::write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return;   // 로그는 살펴보기용이다 — 못 써도 gmsh 출력은 계속 비운다(관이 차서 gmsh 가 멈추지 않게)
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+}
+#endif
+
 static bool runGmsh(const std::string& gmshExe,
                     const std::string& geoPath,
                     const std::string& mshPath,   // check for output as success criterion
-                    const std::string& logPath, std::string& err) {
+                    const std::string& logPath, std::string& err,
+                    double timeoutS, double logMaxMb, GmshStop& stop) {
+    stop = GmshStop::None;
 #ifdef _WIN32
+    (void)timeoutS; (void)logMaxMb;   // Windows 판은 상한을 걸지 않는다(예전 그대로 — 못 쟀다)
     // All paths normalized to backslash for cmd.exe; geo path stays forward-slash for Gmsh
     std::string gmshNative = backSlash(gmshExe);
     std::string geoNative  = backSlash(geoPath);
@@ -1363,9 +1417,103 @@ static bool runGmsh(const std::string& gmshExe,
     int ret = std::system(cmd.c_str());
     { std::error_code ec; fs::remove(batPath, ec); }
 #else
-    std::string cmd = shQuote(gmshExe) + " " + shQuote(geoPath) + " -v 3 -parse_and_exit"
-                    + " > " + shQuote(logPath) + " 2>&1";
-    int ret = std::system(cmd.c_str());
+    // ★상한(2026-12-03 · B9) — 예전엔 `std::system` 한 줄(`> log 2>&1`)이라 시간 · 로그 크기에 끝이 없었다. 이제 gmsh 를 자식으로 띄워
+    //   그 출력을 관으로 받아 로그에 쓰고, 벽시계 `gmsh_timeout_s` 나 로그 `gmsh_log_max_mb` 를 넘으면 자식의 **프로세스 그룹**을
+    //   SIGKILL 로 죽인다(래퍼 스크립트가 띄운 gmsh 까지). 자식은 제 그룹을 만드므로 바깥에서 이 바이너리의 그룹을 죽이면(플랫폼
+    //   실행기 `_kill_proc_group`) 못 닿는다 — 그래서 자식은 이 프로세스가 죽으면 SIGKILL 을 받는다(PR_SET_PDEATHSIG · 셸은 exec 로
+    //   gmsh 가 되므로 그 신호가 gmsh 에 걸린다. 래퍼가 exec 없이 띄운 손주는 못 받는다 — 관이 닫혀 다음 출력에서 SIGPIPE 로 죽는다).
+    //   로그 상한은 이 프로세스의 파일 크기 상한(`prlimit --fsize`)이 더 작으면 그것까지다 — 넘겨 쓰면 SIGXFSZ 가 이 프로세스를 죽인다
+    const double capBytes = logMaxMb * 1024.0 * 1024.0;
+    const long long capWanted = capBytes >= 9.0e18 ? std::numeric_limits<long long>::max() : (long long)capBytes;
+    long long logCap = capWanted;
+    {
+        struct rlimit rl{};
+        if (::getrlimit(RLIMIT_FSIZE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && (long long)rl.rlim_cur < logCap)
+            logCap = (long long)rl.rlim_cur;
+    }
+    const std::string cmd = "exec " + shQuote(gmshExe) + " " + shQuote(geoPath) + " -v 3 -parse_and_exit";
+    const int logFd = ::open(logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (logFd < 0) {
+        err = "Gmsh 로그를 열지 못했다: " + logPath + " — " + std::strerror(errno);
+        return false;
+    }
+    int pfd[2];
+    if (::pipe2(pfd, O_CLOEXEC) != 0) {
+        err = std::string("gmsh 출력 관을 열지 못했다 — ") + std::strerror(errno);
+        ::close(logFd);
+        return false;
+    }
+    const pid_t parent = ::getpid();
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        err = std::string("gmsh 를 띄우지 못했다(fork) — ") + std::strerror(errno);
+        ::close(pfd[0]); ::close(pfd[1]); ::close(logFd);
+        return false;
+    }
+    if (pid == 0) {   // 자식 — exec 앞에서는 비동기 신호에 안전한 호출만
+#ifdef __linux__
+        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (::getppid() != parent) ::_exit(127);   // 그 사이에 부모가 이미 죽었다
+#else
+        (void)parent;
+#endif
+        ::setpgid(0, 0);
+        ::dup2(pfd[1], STDOUT_FILENO);
+        ::dup2(pfd[1], STDERR_FILENO);
+        ::execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
+        ::_exit(127);
+    }
+    ::setpgid(pid, pid);   // 부모 쪽에서도 — 자식이 setpgid 앞일 때 그룹을 죽이는 틈을 없앤다(이미 exec 했으면 EACCES · 상관없다)
+    ::close(pfd[1]);
+
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    long long received = 0;
+    bool eof = false, exited = false;
+    int ret = 0;
+    Clock::time_point exitedAt{};
+    std::vector<char> buf(1 << 16);
+    while (!(eof && exited)) {
+        if (!exited && ::waitpid(pid, &ret, WNOHANG) == pid) { exited = true; exitedAt = Clock::now(); }
+        // 자식은 끝났는데 출력이 안 닫힌다(래퍼가 뒤에 띄운 프로세스가 쥐고 있다) — 2 초 비운 뒤 놓는다(예전 `system` 도 그것은 안 기다렸다)
+        if (exited && Clock::now() - exitedAt > std::chrono::seconds(2)) break;
+        const double left = timeoutS - std::chrono::duration<double>(Clock::now() - t0).count();
+        if (left <= 0.0) { stop = GmshStop::Timeout; break; }
+        const int waitMs = (int)std::max(1.0, std::min(200.0, left * 1000.0));
+        if (eof) { ::poll(nullptr, 0, std::min(waitMs, 20)); continue; }   // 출력은 닫혔고 아직 돈다 — 끝나기를 본다
+        struct pollfd pf{pfd[0], POLLIN, 0};
+        const int pr = ::poll(&pf, 1, waitMs);
+        if (pr < 0 && errno != EINTR) eof = true;
+        if (pr <= 0) continue;
+        const ssize_t n = ::read(pfd[0], buf.data(), buf.size());
+        if (n < 0) { if (errno != EINTR && errno != EAGAIN) eof = true; continue; }
+        if (n == 0) { eof = true; continue; }
+        const long long room = logCap - received;
+        writeAllFd(logFd, buf.data(), (size_t)std::max(0LL, std::min<long long>(n, room)));
+        received += n;
+        if (received > logCap) { stop = GmshStop::LogCap; break; }
+    }
+    if (stop != GmshStop::None) {
+        ::kill(-pid, SIGKILL);   // 그룹째 — 래퍼가 띄운 gmsh · 고아가 된 그룹원까지
+        if (!exited) while (::waitpid(pid, &ret, 0) < 0 && errno == EINTR) {}
+    }
+    ::close(pfd[0]);
+    ::close(logFd);
+    if (stop != GmshStop::None) {
+        std::error_code ec;
+        fs::remove(mshPath, ec);   // 반쯤 쓴 .msh 는 남기지 않는다 — 덱은 아예 쓰지 않는다
+        char what[256];
+        if (stop == GmshStop::Timeout)
+            std::snprintf(what, sizeof(what), "gmsh 가 시간 상한 gmsh_timeout_s = %g 초를 넘어 gmsh 프로세스 그룹을 죽였다", timeoutS);
+        else if (logCap < capWanted)
+            std::snprintf(what, sizeof(what), "gmsh 로그가 상한 %lld 바이트(이 프로세스의 파일 크기 상한 — gmsh_log_max_mb = %g MB 보다 "
+                          "작다)를 넘어 gmsh 프로세스 그룹을 죽였다", logCap, logMaxMb);
+        else
+            std::snprintf(what, sizeof(what), "gmsh 로그가 상한 gmsh_log_max_mb = %g MB 를 넘어 gmsh 프로세스 그룹을 죽였다", logMaxMb);
+        err = std::string(what) + " — 덱을 쓰지 않았다" + (stop == GmshStop::LogCap ? "(로그는 상한에서 잘렸다)" : "") +
+              ". See log: " + logPath;
+        return false;
+    }
 #endif
     // Gmsh may return exit code 1 for warnings (e.g. ClassifySurfaces recursion)
     // even when the mesh was successfully written. Trust the output file.
@@ -1935,7 +2083,8 @@ static bool polishMesh(
     const Cfg& cfg,
     const std::string& workDir,
     const std::string& stem,
-    ConsoleOutput& console) {
+    ConsoleOutput& console,
+    std::string& limitErr) {   // gmsh 가 상한에 걸리면 그 말 — 부르는 쪽이 rc 1 로 멈춘다(B9)
 
     // TET4 face tables (indices into e.nodes[0..3])
     static const int GFW[4][3]={{0,2,1},{0,1,3},{1,2,3},{0,3,2}}; // outward winding
@@ -2131,8 +2280,17 @@ static bool polishMesh(
 
             // Run Gmsh
             std::string gerr;
-            if (!runGmsh(gmshExe,pGeo,pMsh,pLog,gerr)) {
-                cleanup(); continue; // skip silently; Gmsh warns are common for small patches
+            GmshStop gstop = GmshStop::None;
+            if (!runGmsh(gmshExe,pGeo,pMsh,pLog,gerr,cfg.gmshTimeoutS,cfg.gmshLogMaxMb,gstop)) {
+                cleanup();
+                // 상한에 걸리면 덩어리를 건너뛰지 않고 polish 를 멈춘다 — 덩어리마다 상한까지 돌면 끝이 없다(B9)
+                if (gstop != GmshStop::None) {
+                    const size_t at = gerr.find(". See log: ");   // 그 로그는 방금 지웠다
+                    limitErr = (at == std::string::npos ? gerr : gerr.substr(0, at)) + "(polish 덩어리 " +
+                               std::to_string(iter) + "_" + std::to_string(ci) + ")";
+                    return anyImproved;
+                }
+                continue; // skip silently; Gmsh warns are common for small patches
             }
 
             // Parse
@@ -2518,18 +2676,26 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     console.info("Running Gmsh (" + cfg.algorithm + ")...");
     console.println("  geo: " + geoPath);
     console.println("  stl: " + stlPath);
-    if (!runGmsh(gmshExe, geoPath, mshPath, logPath, err)) {
+    GmshStop gstop = GmshStop::None;
+    if (!runGmsh(gmshExe, geoPath, mshPath, logPath, err, cfg.gmshTimeoutS, cfg.gmshLogMaxMb, gstop)) {
         // Do NOT delete temp files on failure so user can inspect — 보이는 이름으로 남기고 말도 그 이름을 댄다
         const auto kept = keepForInspection(err);
         console.error(err);
-        // Print log (kept for diagnosis)
+        // Print log (kept for diagnosis) — 끝 100 줄만(B9 — 상한까지 찬 로그를 화면에 다 쏟지 않는다 · 전체는 남긴 파일에)
         std::string logAt = logPath;
         for (const auto& k : kept) if (k.first == logPath) logAt = k.second;
         std::ifstream logF(logAt); std::string ln;
-        int logLines = 0;
-        while (std::getline(logF,ln)) { console.println("  "+ln); ++logLines; }
+        std::deque<std::string> tail;
+        size_t logLines = 0;
+        while (std::getline(logF,ln)) { if (tail.size() == 100) tail.pop_front(); tail.push_back(ln); ++logLines; }
+        if (logLines > tail.size())
+            console.println("  … 앞 " + std::to_string(logLines - tail.size()) + " 줄 생략 — 전체: " + logAt);
+        for (const auto& l : tail) console.println("  " + l);
         if (logLines==0) console.println("  (log empty — bat/redirect may have failed)");
         printKept(kept);
+        if (gstop != GmshStop::None)
+            console.println("  · 상한은 gmsh_timeout_s(기본 900 초) · gmsh_log_max_mb(기본 64 MB)로 바꾼다 — 퇴화한 면 · 아주 작은 lc_min 이면 "
+                            "gmsh 가 오래 돌며 로그를 쏟는다");
         return 1;
     }
     console.success("Gmsh done");
@@ -2564,8 +2730,14 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         if (badCount>0) {
             console.header("Polishing bad patches");
             console.keyValue("Bad elements (J<"+[&](){std::ostringstream s;s<<cfg.polishJac;return s.str();}()+")", std::to_string(badCount));
+            std::string polishLimit;
             bool improved = polishMesh(gmshNodes, gmshElems, gmshExe, ar, cfg,
-                                       outDir.string(), stem, console);
+                                       outDir.string(), stem, console, polishLimit);
+            if (!polishLimit.empty()) {   // gmsh 상한(B9) — 덱을 쓰지 않고 멈춘다(이 실행의 임시 파일도 지운다)
+                console.error("[meshfix] polish: " + polishLimit);
+                for (auto& p : {stlPath, geoPath, mshPath, logPath}) { std::error_code ec; fs::remove(p, ec); }
+                return 1;
+            }
             if (improved && cfg.qualityCheck) {
                 console.header("Post-Polish Quality");
                 reportQuality(gmshNodes, gmshElems, cfg.warnMinJac, console);

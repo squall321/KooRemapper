@@ -2597,6 +2597,8 @@ static int runMain(int argc, char* argv[]) {
             console.println("");
             console.println("  algorithm:      hxt              # hxt | frontal3d | del3d");
             console.println("  optimize_netgen: true");
+            console.println("  gmsh_timeout_s: 900              # per gmsh run, s (Linux) -> rc 1");
+            console.println("  gmsh_log_max_mb: 64              # gmsh stdout+stderr, MB -> rc 1");
             console.println("  warn_min_jac:   0.15");
             console.println("");
             console.println("  refine_surface: 0                # 0=off; 1-3 = conforming feature");

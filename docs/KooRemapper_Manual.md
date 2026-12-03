@@ -4110,6 +4110,8 @@ decay_factor: 8.0     # 코너 세밀 영역 크기 = lc_min × decay_factor
 algorithm:       hxt  # 3D 메셔: hxt (병렬, 기본) | frontal3d | del3d
 optimize_netgen: true # Gmsh 내장 Netgen 최적화 활성화
 optimize_passes: 3    # Mesh 3 이후 추가 OptimizeMesh "Netgen" 호출 횟수
+gmsh_timeout_s:  900  # gmsh 한 번 부를 때의 벽시계 상한(초 · 소수 가능)
+gmsh_log_max_mb: 64   # gmsh 로그(stdout+stderr) 상한(MB · 소수 가능)
 
 # ─── 표면 STL 전처리 ───────────────────────────────────────────────────────
 refine_surface:  auto # auto | 0(off) | 1~3 (conforming feature-edge 세분화)
@@ -4139,9 +4141,20 @@ polish_max_iter: 2     # 최대 반복 횟수
 | `adaptive` | true | MathEval bbox 코너 거리 필드 |
 | `algorithm` | hxt | Gmsh 3D 메셔 선택 |
 | `optimize_passes` | 3 | 추가 Netgen 최적화 횟수 |
+| `gmsh_timeout_s` | 900 | gmsh 한 번의 벽시계 상한(초) — 넘으면 rc 1 |
+| `gmsh_log_max_mb` | 64 | gmsh 로그 상한(MB) — 넘으면 rc 1 |
 | `refine_surface` | auto | STL feature-edge 세분화 레벨 |
 | `warn_min_jac` | 0.15 | 품질 경고 임계값 |
 | `polish` | false | 나쁜 요소 로컬 재메시 |
+
+> **gmsh 상한(2026-12-03)**: gmsh 를 부를 때마다(polish 덩어리마다도) 벽시계 `gmsh_timeout_s`(기본 900 초)와 로그 `gmsh_log_max_mb`
+> (기본 64 MB — gmsh 의 stdout+stderr)를 잽니다. 넘으면 gmsh 의 프로세스 그룹(래퍼 스크립트가 띄운 gmsh 까지)을 SIGKILL 로 죽이고 종료
+> 코드 1 — `[ERROR]` 가 어느 상한인지 말하고, 덱도 반쯤 쓴 `.msh` 도 남기지 않습니다(`.stl` · `.geo` · 상한에서 잘린 로그는 살펴보라고
+> `<줄기>__mf.*` 로 남깁니다). polish 에서 걸려도 멈춥니다(덩어리를 건너뛰지 않습니다 — 덩어리마다 상한까지 돌면 끝이 없습니다). 이
+> 프로세스의 파일 크기 상한(`prlimit --fsize`)이 로그 상한보다 작으면 로그는 그것까지만 씁니다. 실패 때 화면에는 로그의 끝 100 줄만
+> 찍습니다. 두 키는 0 보다 큰 수(소수 가능)이고 최상위나 `gmsh:` 절 안에 씁니다 — 아니면 종료 코드 1(`Config: …`). meshfix 가 죽으면
+> gmsh 도 같이 죽습니다(리눅스 `PR_SET_PDEATHSIG`). Windows 판은 상한을 걸지 않습니다(예전 그대로). 고치기 전 판은 상한이 없어 퇴화한
+> 면에서 gmsh 가 7 분을 돌며 로그 2.7 GB 를 썼고, 그 로그를 화면에 통째로 찍었습니다(회귀 `test_meshfix_gmsh_limits.py`).
 
 ### 동작 파이프라인
 
