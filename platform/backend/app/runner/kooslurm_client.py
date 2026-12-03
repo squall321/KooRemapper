@@ -172,6 +172,28 @@ class KooSlurmClient:
         return {"ok": True, "found": True, "state": words[0].upper() if words else "",
                 "exit_code": str(job.get("exitCode") or "")}
 
+    async def read_small(self, job_id: str, path: str, *, max_bytes: int) -> dict:
+        """작은 파일 하나를 메모리로 — `{"ok": True, "found": False}`(404) · `{"ok": True, "found": True, "body": bytes}`.
+
+        흘려 받으며 `max_bytes` 를 넘는 순간 끊는다(`too_large`) — 남이 쓴 파일이라 크기를 믿지 않는다."""
+        buf = bytearray()
+        try:
+            async with self._http().stream("GET", self._url(job_id, "files/download"),
+                                           params={"path": path}, headers=self._headers) as r:
+                if r.status_code == 404:
+                    await r.aread()
+                    return {"ok": True, "found": False}
+                if r.status_code != 200:
+                    await r.aread()
+                    return _failed(r)
+                async for chunk in r.aiter_bytes(_CHUNK):
+                    buf += chunk
+                    if len(buf) > max_bytes:
+                        return {"ok": False, "error": "too_large", "detail": f"{max_bytes} 바이트를 넘었다"}
+        except httpx.HTTPError as exc:
+            return _transport(exc)
+        return {"ok": True, "found": True, "body": bytes(buf)}
+
     async def download(self, job_id: str, path: str, dest: Path, *, max_bytes: int) -> dict:
         """파일 하나를 `dest` 로 흘려 쓴다 — `{"ok": True, "bytes": n, "sha256": hex}`. 실패면 `dest` 를 지운다."""
         h = hashlib.sha256()

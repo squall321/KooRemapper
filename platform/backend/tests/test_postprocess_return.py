@@ -12,6 +12,8 @@
   · 라우트 시험은 queued 잡이 생기므로 같은 세션에 `running` 로컬 잡을 하나 먼저 둔다 — 세션 직렬화 규칙
     (`_claim_one`) 때문에 워커가 그 세션의 queued 잡을 집지 않는다.
 """
+import copy
+import functools
 import hashlib
 import json
 import re
@@ -72,6 +74,7 @@ class FakeSlurm:
         self.prev = False
         self.info = {"state": "RUNNING", "exitCode": "0:0"}   # None 이면 404
         self.files: dict[str, bytes] = {}
+        self.status_of: dict[str, int] = {}   # 파일 경로 → 그 파일만 이 상태로 답한다
         self.fail_with = None         # 401 · 403 · 500 이면 REST 모든 요청에 그 상태
         self.sso_status = 200
         self.sso_body = None          # 200 이 아닐 때 돌려줄 본문
@@ -120,6 +123,8 @@ class FakeSlurm:
         if path == "output/return_manifest.prev.json":
             return (httpx.Response(200, content=b"{}") if self.prev
                     else httpx.Response(404, json={"success": False, "error": "File not found"}))
+        if path in self.status_of:
+            return httpx.Response(self.status_of[path], json={"success": False, "error": f"nope {self.status_of[path]}"})
         if path in self.files:
             return httpx.Response(200, content=self.files[path])
         return httpx.Response(404, json={"success": False, "error": f"File not found: {path}"})
@@ -1036,3 +1041,300 @@ async def test_the_project_is_resolved_to_a_hub_task_or_refused(db, owner, api):
             await d2.execute(delete(OntoRelation).where(OntoRelation.dst_key.like(f"{name}@%")))
             await d2.execute(delete(OntoObject).where(OntoObject.key == name))
             await d2.commit()
+
+
+# ── 런마다 쓴 SIF(D20 — 런별 provenance.json) ─────────────────────────────────────────────────
+# 픽스처는 pyKooCAE RunProvenance(`build_provenance` · `finish_provenance` · `write_provenance`)를 scratch 에서 가짜 SIF · 덱으로
+# 돌려 얻은 실물이다 — 경로 · 노드 이름만 바꿨다. SIF 경로는 일부러 `/home/kim/…`(사용자 홈)이다 — 싣지 않는지 본다.
+_PROV = json.loads((Path(__file__).parent / "fixtures" / "kcr_provenance_run.json").read_text(encoding="utf-8"))
+KMM_SHA, LSD_SHA, POST_SHA = (_PROV["sif"][r]["sha256"] for r in ("kmm", "lsdyna", "post"))
+KMM2_SHA = "e" * 64
+
+
+@functools.lru_cache(maxsize=1)
+def _sample_folders() -> list[str]:
+    """sphere 샘플 리포트의 런 폴더(케이스 키 — 리포트의 `results[].folder`)."""
+    from app.reports import parser
+    return sorted({c["case_key"] for c in parser.parse_html(_SPHERE.read_text(encoding="utf-8"))["cases"]})
+
+
+def _prov(**sif) -> bytes:
+    d = copy.deepcopy(_PROV)
+    for role, over in sif.items():
+        d["sif"][role] = None if over is None else {**d["sif"][role], **over}
+    return json.dumps(d).encode()
+
+
+def _prov_at(folder: str) -> str:
+    return f"output/{folder}/provenance.json"
+
+
+async def _ingest_with(db, u, s, slurm, files: dict[str, bytes]) -> Job:
+    raw = _SPHERE.read_bytes()
+    slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
+    slurm.files.update(files)
+    job = await _reserved(db, u, s)
+    await _poll(db, job)
+    assert job.status == "succeeded", job.error_summary
+    return job
+
+
+async def _report_of(db, job) -> ImpactReport:
+    rep = await db.get(ImpactReport, job.external_ref["report_ids"][0])
+    await db.refresh(rep)
+    return rep
+
+
+def _no_home(*objs) -> bool:
+    blob = json.dumps(objs, ensure_ascii=False, default=str)
+    return "/home/kim" not in blob and "apptainers" not in blob and "campaigns/phone" not in blob
+
+
+@needs_sphere
+@_aio
+async def test_the_sifs_each_run_used_are_counted_onto_the_report(db, owner, slurm, own_key):
+    """두 런이 같은 SIF, 한 런이 다른 KMM — 역할마다 서로 다른 {version, sha256} 과 런 수. 나머지 런은 파일이 없다(404)."""
+    u, s = owner
+    f = _sample_folders()
+    other = _prov(kmm={"sha256": KMM2_SHA, "version": "pre-143"})
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): _prov(), _prov_at(f[5]): _prov(), _prov_at(f[9]): other})
+    n = len(f)
+    assert job.external_ref["provenance"] == {
+        "state": "loaded",
+        "runs": {"listed": n, "asked": n, "read": 3, "absent": n - 3, "refused": 0, "errors": 0}}
+    rep = await _report_of(db, job)
+    assert rep.reservation["images_used"] == {
+        "sif": {"kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 2},
+                        {"version": "pre-143", "sha256": KMM2_SHA, "n_runs": 1}],
+                "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 3}],
+                "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 3}]},
+        "runs": {"listed": n, "read": 3}}
+    assert rep.reservation["job_key"] == KEY and rep.reservation["manifest"]["sha256"], "예약 원장의 다른 칸은 그대로"
+    assert not [w for w in job.warnings or [] if "런 출처" in w]
+    asked = sorted(p for _, p, _ in slurm.calls if p and p.endswith("/provenance.json"))
+    assert asked == sorted(_prov_at(x) for x in f), "리포트 곁의 런 폴더마다 한 번"
+    assert _no_home(rep.reservation, job.external_ref), "SIF · 런의 절대 경로가 실렸다"
+
+
+@needs_sphere
+@_aio
+async def test_without_run_provenance_the_report_field_stays_empty(db, owner, slurm, own_key):
+    u, s = owner
+    n = len(_sample_folders())
+    job = await _ingest_with(db, u, s, slurm, {})
+    assert job.external_ref["provenance"] == {
+        "state": "absent", "why": f"런 폴더에 provenance.json 이 없다(0/{n})",
+        "runs": {"listed": n, "asked": n, "read": 0, "absent": n, "refused": 0, "errors": 0}}
+    rep = await _report_of(db, job)
+    assert "images_used" not in rep.reservation, "모르는 것을 빈 집계로 싣지 않는다"
+    assert not [w for w in job.warnings or [] if "런 출처" in w], "없는 것은 경고가 아니다"
+
+
+def test_only_run_folder_keys_are_looked_up():
+    """런 폴더 이름만 — impact 의 위치 id · 각도 이름 · 경로를 품은 글은 받으러 가지 않는다."""
+    keys = ["Run_20260207_211809_06e06e", "F1_Run_001_pos_x010_y020", "F1_Back", "P0001", "Run_", "Run_a/b",
+            "Run_a\n", "../Run_x", "Run_" + "x" * 121, None, 3, "Run_20260207_211809_06e06e"]
+    assert pr._run_folders(keys) == ["Run_20260207_211809_06e06e"]
+
+
+class _Files:
+    """KooSlurm 클라이언트의 `read_small` 대역 — 경로마다 답과 늦춤."""
+
+    def __init__(self, answers: dict | None = None, delays: dict | None = None):
+        self.answers, self.delays, self.asked = answers or {}, delays or {}, []
+
+    async def read_small(self, sid, path, *, max_bytes):
+        import asyncio
+        self.asked.append((path, max_bytes))
+        if self.delays.get(path):
+            await asyncio.sleep(self.delays[path])
+        return self.answers.get(path) or {"ok": True, "found": False}
+
+
+class _Db:
+    """`_attach_provenance` 가 쓰는 두 가지(케이스 키 읽기 · 리포트 읽기)만."""
+
+    def __init__(self, keys, report=None):
+        self.keys, self.report = keys, report
+
+    async def execute(self, stmt):
+        from types import SimpleNamespace
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: list(self.keys)))
+
+    async def get(self, model, key):
+        return self.report
+
+
+@_aio
+async def test_a_report_without_run_folders_asks_for_nothing():
+    c = _Files()
+    got = await pr._attach_provenance(_Db(["F1_Run_001_pos_x010_y020", "F2_Run_002_pos_x020_y010"]), c, "1", "r",
+                                      {"path": "output/impact_report.html"})
+    assert got == {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없다 — 런 출처를 찾을 자리를 모른다"}
+    assert c.asked == []
+
+
+@_aio
+async def test_at_most_400_runs_are_asked_spread_over_the_campaign():
+    folders = [f"Run_{i:04d}" for i in range(1000)]
+    c = _Files()
+    got = await pr._read_provenance(c, "1", "output", folders)
+    assert got["runs"]["listed"] == 1000 and got["runs"]["asked"] == len(c.asked) == 400 == pr.PROV_FILES_MAX
+    asked = [p for p, _ in c.asked]
+    assert len(set(asked)) == 400 and asked[0] == "output/Run_0000/provenance.json"
+    assert "output/Run_0997/provenance.json" in asked, "앞 400 개만 보면 캠페인 뒤쪽에서 바뀐 판을 놓친다"
+    assert {m for _, m in c.asked} == {64 * 1024}, "파일 하나 상한"
+
+
+@_aio
+async def test_the_time_budget_keeps_what_was_read_and_never_waits_longer(monkeypatch):
+    import time as _t
+    monkeypatch.setattr(pr, "PROV_BUDGET_S", 0.3)
+    good = {"ok": True, "found": True, "body": _prov()}
+    fast, slow = "output/Run_a/provenance.json", "output/Run_b/provenance.json"
+    report = type("R", (), {"reservation": {"job_key": "stcx:1"}})()
+    t0 = _t.monotonic()
+    got = await pr._attach_provenance(_Db(["Run_a", "Run_b"], report), _Files({fast: good, slow: good}, {slow: 30}),
+                                      "1", "r", {"path": "output/sphere_report.html"})
+    assert _t.monotonic() - t0 < 5, "시간 상한을 넘겨 기다렸다"
+    assert got["state"] == "loaded" and got["timed_out"] is True and got["runs"]["read"] == 1, got
+    assert report.reservation["images_used"]["runs"] == {"listed": 2, "read": 1}
+    assert report.reservation["job_key"] == "stcx:1"
+    nothing = await pr._attach_provenance(_Db(["Run_b"]), _Files({slow: good}, {slow: 30}), "1", "r",
+                                          {"path": "output/sphere_report.html"})
+    assert nothing["state"] == "failed" and "하나도 받지 못했다" in nothing["why"], nothing
+
+
+@needs_sphere
+@_aio
+async def test_malformed_provenance_fields_are_filtered_not_stored(db, owner, slurm, own_key):
+    """꼴이 틀린 칸은 버리고(대문자 · 끝 줄바꿈 sha, 글자 `"true"` 의 exists, 없던 SIF), 판 글자는 한 줄 · 80자로 접는다. 모르는 꼴 ·
+    JSON 아님 · 깊이 쌓은 괄호는 그 파일만 거절한다 — 잡 · 다른 런은 그대로."""
+    u, s = owner
+    f = _sample_folders()
+    hostile = _prov(kmm={"sha256": KMM_SHA.upper(), "version": "pre-142\n\x1b[31m" + "x" * 500,
+                         "path": "/home/kim/" + "p" * 5000},
+                    lsdyna={"exists": "true"},
+                    post={"sha256": POST_SHA + "\n", "version": None})
+    files = {_prov_at(f[0]): _prov(), _prov_at(f[1]): hostile,
+             _prov_at(f[2]): json.dumps({**_PROV, "schema": "kcr.provenance/2"}).encode(),
+             _prov_at(f[3]): b"\xff\xfe not json",
+             _prov_at(f[4]): b"[" * 60000,
+             _prov_at(f[5]): json.dumps({"schema": "kcr.provenance/1", "sif": "not a dict"}).encode(),
+             _prov_at(f[6]): _prov(kmm={"exists": False})}
+    job = await _ingest_with(db, u, s, slurm, files)
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "loaded" and prov["runs"]["read"] == 4 and prov["runs"]["refused"] == 3, prov
+    assert prov["refused_why"].startswith((f[2], f[3], f[4])), prov["refused_why"]
+    used = (await _report_of(db, job)).reservation["images_used"]
+    folded = "pre-142 [31m" + "x" * 68
+    assert used["sif"] == {
+        "kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 1}, {"version": folded, "sha256": None, "n_runs": 1}],
+        "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 2}],
+        "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 2}]}, used
+    assert not [w for w in job.warnings or [] if "런 출처" in w]
+    assert _no_home(used, job.external_ref)
+
+
+@needs_sphere
+@_aio
+async def test_an_oversize_provenance_file_is_refused(db, owner, slurm, own_key):
+    """한 파일 64 KB — 딱 그만큼은 받고 한 바이트 넘으면 그 파일을 거절한다(흘려 받다 끊는다)."""
+    u, s = owner
+    f = _sample_folders()
+
+    def sized(n: int) -> bytes:
+        d = {**_PROV, "pad": ""}
+        d["pad"] = "x" * (n - len(json.dumps(d).encode()))
+        raw = json.dumps(d).encode()
+        assert len(raw) == n
+        return raw
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): sized(64 * 1024 + 1), _prov_at(f[1]): sized(64 * 1024)})
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "loaded" and prov["runs"]["read"] == 1 and prov["runs"]["refused"] == 1, prov
+    assert prov["refused_why"] == f"{f[0]} — 64 KB 를 넘는다", prov
+    assert (await _report_of(db, job)).reservation["images_used"]["runs"]["read"] == 1
+
+
+@needs_sphere
+@_aio
+async def test_when_nothing_could_be_read_it_warns_and_keeps_the_report(db, owner, slurm, own_key):
+    """받기가 모두 깨졌다(5xx) — 원장에 failed · 첫 까닭, 경고 하나. 잡 · 리포트 · 꾸러미 원장은 그대로다."""
+    u, s = owner
+    f = _sample_folders()
+    slurm.status_of[_prov_at(f[0])] = 500
+    job = await _ingest_with(db, u, s, slurm, {})
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "failed" and prov["why"] == f"provenance.json 을 받지 못했다 — {f[0]} — http_500: nope 500", prov
+    assert prov["runs"]["errors"] == 1 and prov["runs"]["absent"] == len(f) - 1
+    assert any(w.startswith("런 출처(provenance.json)를 싣지 못했다 — ") and "http_500" in w for w in job.warnings), job.warnings
+    assert job.external_ref["ontology"] == {"state": "no_field"}
+    assert "images_used" not in (await _report_of(db, job)).reservation
+
+
+@_aio
+@needs_sphere
+async def test_a_crash_in_the_provenance_step_is_recorded_and_keeps_the_package_ledger(db, owner, slurm, own_key,
+                                                                                      monkeypatch):
+    """출처 단계가 예외를 내도 잡은 성공 그대로이고 원장에 실패 · 경고가 남는다. 그 단계의 되감기가 앞서 적은 꾸러미 원장을 지우지 않는다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
+
+    async def crash(*a, **kw):
+        raise RuntimeError("출처 단계가 깨졌다(시험)")
+    monkeypatch.setattr(pr, "_attach_provenance", crash)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    assert j.external_ref["provenance"] == {"state": "failed",
+                                            "why": "런 출처 단계가 깨졌다 — RuntimeError: 출처 단계가 깨졌다(시험)"}
+    assert j.external_ref["ontology"] == {"state": "no_field"}, "꾸러미 원장이 되감겼다"
+    assert any("런 출처(provenance.json)를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+
+
+@_aio
+async def test_when_every_file_is_refused_the_step_fails():
+    big = {"ok": False, "error": "too_large", "detail": "넘었다"}
+    junk = {"ok": True, "found": True, "body": b"{}"}
+    got = await pr._attach_provenance(_Db(["Run_a", "Run_b"]),
+                                      _Files({"output/Run_a/provenance.json": big, "output/Run_b/provenance.json": junk}),
+                                      "1", "r", {"path": "output/sphere_report.html"})
+    assert got["state"] == "failed" and got["why"].startswith("provenance.json 을 받지 않았다 — Run_"), got
+    assert got["runs"]["refused"] == 2 and got["runs"]["read"] == 0
+
+
+@needs_sphere
+@_aio
+async def test_find_reports_rows_and_get_report_carry_the_images_used(db, owner, slurm, own_key, api):
+    """찾기 행(find_reports · 세션 목록)과 리포트 하나(get_report)가 같은 칸 · 같은 값을 낸다 — 목록 행에 예약 원장 전체는 싣지 않는다."""
+    u, s = owner
+    f = _sample_folders()
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): _prov()})
+    rid = job.external_ref["report_ids"][0]
+    want = {"sif": {"kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 1}],
+                    "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 1}],
+                    "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 1}]},
+            "runs": {"listed": len(f), "read": 1}}
+    h = await _login(api, u)
+    found = (await api.get("/api/v1/reports", headers=h, params={"external_job_key": KEY})).json()["data"]
+    one = (await api.get(f"/api/v1/reports/{rid}", headers=h)).json()["data"]
+    listed = (await api.get(f"/api/v1/sessions/{s.id}/reports", headers=h)).json()["data"]
+    assert [r["id"] for r in found] == [rid] and found[0]["images_used"] == want, found
+    assert one["images_used"] == want == one["reservation"]["images_used"]
+    assert next(r for r in listed if r["id"] == rid)["images_used"] == want
+    assert "reservation" not in found[0] and "reservation" not in listed[0], "목록 행에 예약 원장 전체가 실렸다"
+
+
+@pytest.mark.parametrize("reservation", [None, {}, {"job_key": "stcx:1"}, {"images_used": "x"}, {"images_used": [1]}])
+def test_without_a_stored_images_used_the_row_field_is_null(reservation):
+    """예약 리포트가 아니거나 런 출처를 못 읽었다 — 칸은 있고 값은 null(목록 행 · 리포트 하나 모두)."""
+    from types import SimpleNamespace
+
+    from app.modules.reports.schemas import ReportListItem, ReportRead
+    row = SimpleNamespace(id="r1", session_id="s1", kind="sphere", label=None, source_file_id=None, generator=None,
+                          generator_version=None, project_name=None, test_dir=None, sim_params=None, parts=None,
+                          findings=None, summary=None, n_cases=1, created_at=datetime.now(timezone.utc),
+                          reservation=reservation)
+    for schema in (ReportListItem, ReportRead):
+        dumped = schema.model_validate(row).model_dump()
+        assert "images_used" in dumped and dumped["images_used"] is None, (schema.__name__, dumped.get("images_used"))

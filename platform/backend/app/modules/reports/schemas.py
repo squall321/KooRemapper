@@ -3,9 +3,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 
 from app.config import settings
+
+
+def _images_used(reservation) -> dict | None:
+    """런마다 실제로 쓴 SIF — 7-1 반입이 런 폴더의 provenance.json 을 읽어 예약 원장에 둔 `images_used`
+    (`{sif: {kmm · lsdyna · post: [{version, sha256, n_runs}]}, runs: {listed, read}}`). 못 읽었거나 예약 리포트가 아니면 None.
+    목록 행(find_reports)과 리포트 하나(get_report)가 이 하나로 같은 값을 낸다."""
+    got = reservation.get("images_used") if isinstance(reservation, dict) else None
+    return got if isinstance(got, dict) else None
 
 
 class ReportRead(BaseModel):
@@ -51,6 +59,12 @@ class ReportRead(BaseModel):
     def environment(self) -> str:
         return settings.environment
 
+    # 런마다 실제로 쓴 SIF(D20) — 목록 행과 같은 칸 · 같은 값
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def images_used(self) -> dict | None:
+        return _images_used(self.reservation)
+
 
 class ReportListItem(BaseModel):
     id: str
@@ -67,6 +81,7 @@ class ReportListItem(BaseModel):
     eng_meta: dict | None = None
     n_cases: int
     created_at: datetime
+    reservation: dict | None = Field(default=None, exclude=True)   # images_used 를 꺼내려고만 읽는다 — 행에 원장 전체를 싣지 않는다
 
     model_config = {"from_attributes": True}
 
@@ -76,6 +91,12 @@ class ReportListItem(BaseModel):
     @property
     def environment(self) -> str:
         return settings.environment
+
+    # 런마다 실제로 쓴 SIF(D20) — get_report 와 같은 칸 · 같은 값. 없으면 null
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def images_used(self) -> dict | None:
+        return _images_used(self.reservation)
 
 
 class CaseRead(BaseModel):
