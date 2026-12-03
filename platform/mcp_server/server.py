@@ -5181,8 +5181,8 @@ async def clear_report_unlink(report_id: Annotated[str, Field(description=_A_OWN
 
     unlink_report_revision 을 되돌릴 때 쓴다. 특정 판에 바로 이으려면 set_report_revision 이 낫다(기록도 함께 지운다).
     지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다 — 과제명 · 과제코드 · 별칭이 글자 그대로 과제 하나로 풀리고 개정 코드가
-    있으면 지금 이어진다(`task_links`). 허브가 모르는 이름은 지금 이어지지 않는다(세기만 한다) — 글자 그대로의 선은 project 나
-    dev_rev 를 주는 다음 메타 저장(update_report_meta) 때 다시 생긴다.
+    있으면 지금 이어진다(`task_links`). 그래도 선이 없으면 반입 · 메타 고침과 같은 잇기를 한 번 돈다 — 허브가 모르는 이름은 끊기 전처럼
+    글자 그대로의 판에 지금 이어진다(`task_links` 는 자동 잇기의 수 그대로라 그 이름은 못 붙임으로 센다 — 선은 report_revision 으로 본다).
     돌려주는 것 — `was`(기록에 있던 개정 key) · `detail` · `task_links`(이 리포트의 자동 잇기 결과 — 기능 꺼짐 · 잠금이면 `skipped`,
     실패면 `error`). 기록이 없으면 거절된다(HTTP 409 `not_unlinked` — 조용히 성공하지 않는다). 기록은 report_revision 의
     `unlinked` 로 본다."""

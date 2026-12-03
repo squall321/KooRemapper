@@ -316,8 +316,9 @@ async def clear_report_unlink(
 ):
     """사람이 끊은 기록을 **지운다**(11-11) — 그 리포트를 자동 잇기가 다시 본다. 소유자만(끊기 · 잇기와 같은 자세).
 
-    지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다(`task_links` — 붙는 것이면 지금 이어진다, 아니면 수만 센다).
-    기록이 없으면 409 — 조용히 성공하지 않는다.
+    지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다(`task_links` — 붙는 것이면 지금 이어진다, 아니면 수만 센다). 그래도 선이
+    없으면 인제스트 · 메타 고침과 같은 잇기를 한 번 돈다 — 허브가 모르는 이름은 끊기 전처럼 글자 그대로의 판에 지금 이어진다(예전엔
+    다음 메타 저장 때에야 — 기계 잇기 둘 P4). 하나로 정해지지 않는 이름은 그대로 안 잇는다. 기록이 없으면 409 — 조용히 성공하지 않는다.
     """
     rep = await rsvc.get_owned_report(db, user.id, report_id)
     if rep is None:
@@ -328,6 +329,9 @@ async def clear_report_unlink(
                             f"{got.get('error')}: {got.get('detail') or ''}")
     await db.commit()
     got["task_links"] = await svc.link_report(db, rep)
+    if await svc.linked_revision(db, rep) is None:
+        await rsvc._link_revision(db, rep)        # 인제스트 · 메타 고침의 잇기 — 저장점 안에서, 깨져도 로그만(P4)
+        await db.commit()
     return ok(got, message="끊은 기록을 지웠습니다.")
 
 

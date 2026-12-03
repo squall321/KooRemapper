@@ -969,6 +969,34 @@ async def test_the_unlink_routes_record_show_and_clear(db):
         await _drop(db, u, s, keys=[task])
 
 
+async def test_clearing_the_unlink_of_a_hub_unknown_name_brings_its_literal_line_back_at_once(db):
+    """허브가 모르는 이름의 리포트 — 끊었다가 기록을 지우면 그 자리에서 끊기 전처럼 글자 그대로의 판에 다시 잇는다. 예전엔 지운 뒤 자동 잇기만
+    돌아(허브가 아는 이름만 잇는다) 다음 메타 저장 때에야 선이 돌아왔다(기계 잇기 둘 P4). 응답의 `task_links` 는 예전 그대로 자동 잇기의 수다."""
+    from app.main import create_app
+    from app.modules.ontology.routes import require_ontology
+    t = _tag()
+    name = f"UNK-{t}"                                               # 허브가 모르는 이름
+    u, s = await _owner(db, commit=True)
+    try:
+        r = await _rep(db, s, project=name, code="dv1", commit=True)
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{name}@dv1"
+        await db.commit()
+        app = create_app()
+        app.dependency_overrides[require_ontology] = lambda: {"enabled": True, "reason": None}
+        mine = {"authorization": f"Bearer {security.create_access_token(u.id)}"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                     base_url="http://test") as c:
+            assert (await c.delete(f"{P}/reports/{r.id}/revision", headers=mine)).status_code == 200
+            clear = await c.delete(f"{P}/reports/{r.id}/revision/unlinked", headers=mine)
+            after = await c.get(f"{P}/reports/{r.id}/revision", headers=mine)
+        assert clear.status_code == 200, clear.text[:300]
+        assert clear.json()["data"]["task_links"]["linked"] == 0, clear.json()["data"]
+        a = after.json()["data"]
+        assert a["unlinked"] is None and (a["linked"] or {}).get("key") == f"{name}@dv1", a
+    finally:
+        await _drop(db, u, s, keys=[name])
+
+
 # ── ⑥ 관리자 일괄 적용 — 자동 잇기와 같은 길 · 같은 기계 출처(검토 반영 11-11) ─────────────────────────
 # 예전엔 manual 로 이어서 그새 끊은 기록을 지우고(R1) 주인이 확정한 판에서 옮기고(R4) 판에 관리자 이름을 찍었다.
 
