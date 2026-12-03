@@ -378,14 +378,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (v.empty()) { pendingKeyList = &tgt; continue; }   // 블록 리스트 형식
                 if (!v.empty() && v.front() == '[') v.erase(v.begin());
                 if (!v.empty() && v.back() == ']') v.pop_back();
-                std::istringstream kss(v);
-                std::string kw;
-                while (std::getline(kss, kw, ',')) {
-                    size_t s = kw.find_first_not_of(" \t");
-                    size_t e = kw.find_last_not_of(" \t");
-                    if (s != std::string::npos && e != std::string::npos)
-                        tgt.push_back(stripQuotes(kw.substr(s, e - s + 1)));  // 예전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
-                }
+                // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h). 예전엔 쉼표마다 갈라
+                //   "['a, b']" 가 "'a" · "b'" 가 됐다(2026-12-03) — 그 전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
+                for (const std::string& kw : yamlFlowListItems(v))
+                    if (!kw.empty()) tgt.push_back(kw);
                 continue;
             }
 

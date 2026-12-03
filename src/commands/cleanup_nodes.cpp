@@ -882,12 +882,9 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = yamlValue(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner))
                     if (!tok.empty()) o.keepKeywords.push_back(tok);
-                }
             } else {
                 inKeepList = true;
             }

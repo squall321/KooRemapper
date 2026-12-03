@@ -1576,10 +1576,9 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = yamlValue(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h) — 예전엔 쉼표마다 갈라
+                //   "['a, b']" 가 "'a" · "b'" 두 칸이 되어 그 제목의 파트를 고르지 못했다(2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner)) {
                     if (tok.empty()) continue;
                     if (isParts) { int v = 0; if (toInt(tok, v)) o.parts.push_back(v); }
                     else o.partTitles.push_back(tok);

@@ -180,12 +180,9 @@ std::vector<std::string> cc_parseInlineStrList(const std::string& v) {
     std::vector<std::string> out;
     std::string s = cc_trim(v);
     if (s.size() >= 2 && s.front() == '[' && s.back() == ']') s = s.substr(1, s.size() - 2);
-    std::stringstream ss(s);
-    std::string it;
-    while (std::getline(ss, it, ',')) {
-        std::string t = cc_stripQuotes(cc_trim(it));
+    // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+    for (const std::string& t : KooRemapper::yamlFlowListItems(s))
         if (!t.empty()) out.push_back(t);
-    }
     return out;
 }
 

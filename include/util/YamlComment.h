@@ -360,6 +360,49 @@ inline std::string yamlDecodeQuotedScalar(const std::string& v) {
     return out;
 }
 
+// 흐름 목록 '[a, 'b, c', "d"]' 의 괄호 안(inner)을 칸으로 가르고 칸마다 공통 규칙으로 푼다(yamlDecodeQuotedScalar).
+// YAML 규칙대로 따옴표 안 쉼표는 칸의 글자다 — 작은따옴표 안 '' 와 큰따옴표 안 \x 는 따옴표를 닫지 않는다.
+// 따옴표는 칸 맨 앞(앞 공백 뒤)에서만 열린다 — 평문 칸 중간의 따옴표(it's)는 글자다. 닫히지 않은 따옴표도 글자로 보고
+// 예전처럼 쉼표에서 가른다. 칸 나누기는 std::getline(…, ',') 과 같다(빈 칸도 돌려준다 · 끝 쉼표 뒤 빈 칸은 없다) —
+// 빈 칸을 버리는 것은 부르는 쪽이다. 주석은 부르는 쪽이 줄 값에서 이미 뗐다(yamlStripComment).
+// 예전엔 op 마다 쉼표마다 갈라 PyYAML 이 쓰는 "['a, b', x]" 가 "'a" · "b'" · "x" 세 칸이 됐다(2026-12-03).
+inline std::vector<std::string> yamlFlowListItems(const std::string& inner) {
+    std::vector<std::string> pieces;
+    std::string cur;
+    bool atStart = true;   // 칸 첫 글자 자리(앞 공백만 지났다)
+    for (size_t i = 0; i < inner.size(); ++i) {
+        const char c = inner[i];
+        if (c == ',') { pieces.push_back(cur); cur.clear(); atStart = true; continue; }
+        if (atStart && (c == ' ' || c == '\t')) { cur += c; continue; }
+        if (atStart && (c == '"' || c == '\'')) {
+            size_t j = i + 1;
+            bool closed = false;
+            while (j < inner.size()) {
+                if (c == '"' && inner[j] == '\\') { j += 2; continue; }
+                if (inner[j] == c) {
+                    if (c == '\'' && j + 1 < inner.size() && inner[j + 1] == '\'') { j += 2; continue; }
+                    closed = true;
+                    break;
+                }
+                ++j;
+            }
+            if (closed) {
+                cur.append(inner, i, j - i + 1);
+                i = j;
+                atStart = false;
+                continue;
+            }
+        }
+        atStart = false;
+        cur += c;
+    }
+    if (!cur.empty()) pieces.push_back(cur);
+    std::vector<std::string> out;
+    out.reserve(pieces.size());
+    for (const auto& p : pieces) out.push_back(yamlDecodeQuotedScalar(yamlTrimEdges(p)));
+    return out;
+}
+
 // 값이 따옴표로 열렸는데 그 줄에서 닫히지 않으면 YAML 은 다음 줄로 이어 읽는다.
 // PyYAML(yaml.safe_dump)은 80칸이 넘는 카드를 '\' + 줄바꿈으로 접어 내보내므로, 이어 읽지 않으면
 // 체인·웹에서 온 긴 카드가 통째로 깨진다. lines[li] 의 값이 firstVal 일 때 닫는 따옴표까지 이어 붙여

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section · 같은 꼴 일곱 · extract-parts · cleanup-nodes 의 따옴표 값
+# YAML 값을 감싼 따옴표를 벗기는 공통 규칙 회귀 시험 — section · 같은 꼴 일곱 · extract-parts · cleanup-nodes 의 따옴표 값 · 흐름 목록 칸
 """`section` · 같은 꼴 파서 일곱 · extract-parts · cleanup-nodes 의 YAML 값 따옴표 (2026-12-02).
 
 왜 이 시험이 있나.
@@ -23,6 +23,14 @@
   보지 못해 따옴표 안 ' #' 을 주석으로 잘랐다. 'model: "a #1.k"' 는 '"a' 를 찾다 rc=1, 'output: "ex #2.k"' 는 **rc=0 으로 '"ex' 라는
   파일**을 썼고(가장 나쁜 꼴 — 조용히 틀린 이름), 목록 항목 '- "part #1 solid"' 는 '"part' 가 되어 고를 파트가 없었다(rc=1).
   흐름 목록 '["part #1*"]' 은 '[' 뒤 따옴표를 인용으로 봐 예전에도 됐다(E-5 — 고친 뒤에도 같은지 본다).
+
+  흐름 목록 칸(2026-12-03) — 손으로 짠 흐름 목록 파서는 쉼표마다 갈랐다. 플랫폼 YAML 쓰기(PyYAML)가 실제로 내는
+  "part_titles: ['part #1 solid', 'a, b', 한글]" 이 "'a" · "b'" 두 칸이 되어 extract-parts 가 rc 0 으로 파트 3 을 빼고 냈다
+  (경고 한 줄뿐). 이제 칸은 따옴표 밖 쉼표에서만 가르고(작은따옴표 안 '' · 큰따옴표 안 역슬래시 이스케이프는 닫지 않는다) 칸마다 공통 규칙으로
+  푼다(util/YamlComment.h 의 yamlFlowListItems). 같은 도우미를 쓰는 자리 — extract-parts · cleanup-nodes · strip ·
+  contact(include · exclude) · assemble(strip keywords · contact include · exclude · fillet faces) · cclip(keywords) ·
+  battery(batch.model_types · phase_modes). 따옴표 없는 흐름 목록은 예전과 같다(F-6).
+  assemble 의 contact include · exclude · fillet faces 는 같은 한 줄이라 따로 돌리지 않는다(strip keywords 를 F-10 이 본다).
 
 usage: test_yaml_quoted_values.py <KooRemapper 바이너리>
 """
@@ -324,6 +332,135 @@ def extract_cleanup_cases(binary, d):
           not [f for f in os.listdir(d) if f.startswith("'")], quoted_names(d))
 
 
+def title_deck(folder, t1, t2, t3):
+    """extract-parts 예제 덱(파트 1 · 3 주 덱, 파트 2 인클루드)의 파트 제목을 바꿔 쓴다."""
+    os.makedirs(folder)
+    src = open(os.path.join(KR, "examples", "extract-parts", "assembly.k"), encoding="utf-8").read()
+    inc = open(os.path.join(KR, "examples", "extract-parts", "part2_include.k"), encoding="utf-8").read()
+    assert "\npart one solid\n" in src and "\npart three shell\n" in src and "\npart two solid in include\n" in inc
+    src = src.replace("\npart one solid\n", "\n%s\n" % t1).replace("\npart three shell\n", "\n%s\n" % t3)
+    with open(os.path.join(folder, "asm.k"), "w", newline="\n", encoding="utf-8") as f:
+        f.write(src)
+    with open(os.path.join(folder, "part2_include.k"), "w", newline="\n", encoding="utf-8") as f:
+        f.write(inc.replace("\npart two solid in include\n", "\n%s\n" % t2))
+
+
+def two_part_deck(path, names):
+    """나란한 HEX8 정육면체 파트 둘(이름 names) — contact include 가 이름으로 고른다."""
+    L = ["*KEYWORD", "*NODE"]
+    pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    for k in range(len(names)):
+        for i, (x, y, z) in enumerate(pts, start=1):
+            L.append("%8d%16.9f%16.9f%16.9f" % (8 * k + i, x + k, y, z))
+    L.append("*ELEMENT_SOLID")
+    for k in range(len(names)):
+        L.append("%8d%8d" % (k + 1, k + 1) + "".join("%8d" % (8 * k + i) for i in range(1, 9)))
+    for k, nm in enumerate(names):
+        L += ["*PART", nm, "%10d%10d%10d" % (k + 1, 1, 1)]
+    L += ["*SECTION_SOLID", "%10d%10d" % (1, 1),
+          "*MAT_ELASTIC", "%10d%10.4g%10.6g%10.4g" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    with open(path, "w", newline="\n", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+
+
+def flow_list_cases(binary, d):
+    """흐름 목록 칸 — 따옴표 안 쉼표는 칸의 글자, 칸마다 공통 규칙으로 푼다(yamlFlowListItems)."""
+    title_deck(os.path.join(d, "d1"), "part #1 solid", "한글", "a, b")          # 플랫폼이 쓴 예 그대로
+    title_deck(os.path.join(d, "d2"), "part #1, solid", "it's, ok", "a, b")
+    title_deck(os.path.join(d, "p"), "part one solid", "part two solid in include", "part three shell")
+
+    def ep(tag, folder, lines):
+        write(os.path.join(d, tag + ".yaml"), ["model: %s/asm.k" % folder, "output: %s.k" % tag,
+                                              "report: %s.json" % tag] + lines)
+        rc, out = run(binary, d, "extract-parts", tag + ".yaml")
+        return rc, out, report_of(os.path.join(d, tag + ".json")).get("parts_selected")
+
+    def ok_sel(rc, out, sel, want):
+        return rc == 0 and sel == want and "맞는 파트가 없다" not in out
+
+    rc, out, sel = ep("f1", "d2", ["part_titles: ['a, b']"])
+    check("F-1 작은따옴표 칸 안 쉼표 ['a, b'] → 파트 3", ok_sel(rc, out, sel, [3]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f2", "d2", ['part_titles: ["a, b"]'])
+    check('F-2 큰따옴표 칸 안 쉼표 ["a, b"] → 파트 3', ok_sel(rc, out, sel, [3]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f3", "d2", ["part_titles: ['it''s, ok']"])
+    check("F-3 작은따옴표 안 '' + 쉼표 ['it''s, ok'] → 파트 2(인클루드)", ok_sel(rc, out, sel, [2]),
+          (rc, sel, out[-300:]))
+    rc, out, sel = ep("f4", "d2", ["part_titles: ['part #1, solid']   # 주석 #2"])
+    check("F-4 따옴표 칸 안 ' #' + 쉼표 + 뒤 주석 → 파트 1", ok_sel(rc, out, sel, [1]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f5", "d1", ["part_titles: ['part #1 solid', 'a, b', 한글]"])
+    check("F-5 플랫폼 꼴 ['part #1 solid', 'a, b', 한글] → 파트 1, 2, 3(예전 rc 0 으로 3 을 뺐다)",
+          ok_sel(rc, out, sel, [1, 2, 3]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f6", "p", ["part_titles: [part one*, part three*]"])
+    check("F-6 따옴표 없는 흐름 목록은 그대로 [part one*, part three*] → 1, 3", ok_sel(rc, out, sel, [1, 3]),
+          (rc, sel, out[-300:]))
+    rc, out, sel = ep("f6b", "p", ["parts: [1, 3]"])
+    check("F-6b 따옴표 없는 수 목록 parts: [1, 3] → 1, 3", ok_sel(rc, out, sel, [1, 3]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f6c", "d1", ["part_titles: [한글, part*]"])
+    check("F-6c 따옴표 없는 비 ASCII 칸 [한글, part*] → 1, 2", ok_sel(rc, out, sel, [1, 2]), (rc, sel, out[-300:]))
+    rc, out, sel = ep("f7", "d2", ["""part_titles: [ "a, b" , 'it''s, ok' ,"part #1, solid"]"""])
+    check("F-7 칸 앞뒤 공백 · 두 따옴표 섞음 → 1, 2, 3", ok_sel(rc, out, sel, [1, 2, 3]), (rc, sel, out[-300:]))
+
+    # cleanup-nodes — 키워드에 쉼표가 들 일은 없다. 칸이 공통 규칙(큰따옴표 \u 이스케이프)으로 풀리는지 본다
+    shutil.copy(os.path.join(KR, "examples", "cleanup-nodes", "cleanup_demo.k"), os.path.join(d, "demo.k"))
+    write(os.path.join(d, "fc.yaml"), ["model: demo.k", "output: fc.k", "mode: safe", "report: fc.json",
+                                       """keep_referenced_by: ["*CONSTRAINED\\u005FNODAL_RIGID_BODY", 'x, y']"""])
+    rc, out = run(binary, d, "cleanup-nodes", "fc.yaml")
+    check("F-8 cleanup-nodes 흐름 목록 칸 \\u005F 를 푼다 → kept_by 에 강체",
+          rc == 0 and "*CONSTRAINED_NODAL_RIGID_BODY" in report_of(os.path.join(d, "fc.json")).get("kept_by", {}),
+          out[-300:])
+
+    # strip · assemble(strip) — keywords 흐름 목록(지울 키워드). '\u005F' 칸이 풀려야 *ELEMENT_SOLID 를 지운다
+    two_part_deck(os.path.join(d, "two.k"), ["a, b", "c"])
+    kw = """keywords: ["*NODE", "*ELEMENT\\u005FSOLID", 'x, y']"""
+    write(os.path.join(d, "fs.yaml"), ["model: two.k", "output: fs.k", kw])
+    rc, out = run(binary, d, "strip", "fs.yaml")
+    body = open(os.path.join(d, "fs.k"), encoding="utf-8").read() if os.path.exists(os.path.join(d, "fs.k")) else ""
+    check("F-9 strip keywords 칸을 풀어 *NODE · *ELEMENT_SOLID 를 지운다",
+          rc == 0 and body and "*NODE" not in body and "*ELEMENT_SOLID" not in body and "*PART" in body, out[-300:])
+    write(os.path.join(d, "fa.yaml"), ["base_model: two.k", "output: fa", "operations:", "  - type: strip",
+                                       "    " + kw])
+    rc, out = run(binary, d, "assemble", "fa.yaml")
+    body = open(os.path.join(d, "fa.k"), encoding="utf-8").read() if os.path.exists(os.path.join(d, "fa.k")) else ""
+    check("F-10 assemble strip keywords 도 같다",
+          rc == 0 and body and "*NODE" not in body and "*ELEMENT_SOLID" not in body and "*PART" in body, out[-300:])
+
+    # contact include — 이름 'a, b' 인 파트를 고른다(예전엔 "'a" · "b'" 로 아무것도 못 골라 경고 뒤 rc 0)
+    for tag, inc in (("ft", "['a, b']"), ("ft2", '["a, b"]')):
+        write(os.path.join(d, tag + ".yaml"), ["model: two.k", "output: %s.k" % tag, "contacts:",
+                                              "  - action: detect", "    include: %s" % inc])
+        rc, out = run(binary, d, "contact", tag + ".yaml")
+        check("F-11 contact include: %s → 파트 하나를 고른다" % inc,
+              rc == 0 and "Part selection: 1 target" in out and "no target parts matched" not in out, out[-300:])
+
+    # cclip keywords — help 사례의 판(파트 제목만 'clip, a')을 auto + keywords 로 고른다(예전엔 rc 1 'no target parts')
+    spec = {sp["name"]: sp for sp in OPS}["cclip"]
+    board = spec["files"]["board.yaml"].replace("part_title: CCLIP_ANT_01", "part_title: clip, a")
+    assert board != spec["files"]["board.yaml"]
+    cfg = spec["files"]["cclip.yaml"].replace("  - pid: 2\n", "  - auto: true\n    keywords: ['clip, a']\n")
+    assert cfg != spec["files"]["cclip.yaml"]
+    with open(os.path.join(d, "board.yaml"), "w", newline="\n", encoding="utf-8") as f:
+        f.write(board)
+    with open(os.path.join(d, "cclip.yaml"), "w", newline="\n", encoding="utf-8") as f:
+        f.write(cfg)
+    p = subprocess.run([binary, "generate", "box", "board.yaml"], cwd=d, capture_output=True, text=True, timeout=600)
+    rc, out = run(binary, d, "cclip", "cclip.yaml")
+    check("F-12 cclip keywords: ['clip, a'] → 'clip, a' 파트를 고른다",
+          p.returncode == 0 and rc == 0 and "auto-detected clip: PID 2" in out, out[-300:])
+
+    # battery batch.model_types — 따옴표 친 칸(PyYAML 은 'yes' 같은 낱말을 따옴표로 쓴다)이 따옴표째 종류가 됐다
+    src = open(os.path.join(KR, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
+    assert "output: battery_stacked_swell" in src
+    bd = os.path.join(d, "bat")
+    os.makedirs(bd)
+    with open(os.path.join(bd, "b.yaml"), "w", newline="\n", encoding="utf-8") as f:
+        f.write(src.replace("output: battery_stacked_swell", "output: bt") +
+                """\nbatch:\n  model_types: ['stacked', "wound"]   # 주석\n  phases: [1]\n""")
+    rc, out = run(binary, bd, "battery", "b.yaml")
+    made = sorted(f for f in os.listdir(bd) if f.endswith(".k"))
+    check("F-13 battery batch.model_types: ['stacked', \"wound\"] → 덱 둘(종류 이름)",
+          rc == 0 and made == ["bt_stacked_tier0_phase1.k", "bt_wound_tier0_phase1.k"], (rc, made, out[-300:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: test_yaml_quoted_values.py <KooRemapper 바이너리>")
@@ -344,6 +481,9 @@ def main():
         print("[extract-parts · cleanup-nodes — 줄 전체가 아니라 값에서 주석을 뗀다]")
         os.makedirs(os.path.join(d, "ec"))
         extract_cleanup_cases(binary, os.path.join(d, "ec"))
+        print("[흐름 목록 칸 — 따옴표 안 쉼표는 칸의 글자]")
+        os.makedirs(os.path.join(d, "fl"))
+        flow_list_cases(binary, os.path.join(d, "fl"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
