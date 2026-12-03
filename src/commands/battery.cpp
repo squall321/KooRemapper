@@ -95,7 +95,7 @@ static const std::map<std::string, std::vector<std::string>>& batteryKnownKeys()
         {"pouch", {"r_fillet", "n_fillet_segs", "buf_x", "buf_y", "dome_cap"}},
         {"tabs", {"width", "height", "pos_x_center", "neg_x_center"}},
         {"pcm", {"width", "height", "thickness"}},
-        {"wound", {"flat", "flat_ratio", "n_winds", "mandrel", "mesh_size_path"}},
+        {"wound", {"flat", "flat_ratio", "n_winds", "mandrel", "mesh_size_path", "layer_gap_frac"}},
         {"batch", {"tiers", "model_types", "phases", "phase_modes"}},
     };
     return k;
@@ -112,6 +112,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     std::string subsect;   // sub-section (e.g. "al_cc" inside materials)
     // D12 — 키가 놓인 구역(맨 위 · 구역 · 재료)의 표로 본다. 표가 없는 구역(모르는 구역 머리 아래)은 구역 머리에서 한 번 알렸다
     std::set<std::string> warned;
+    // layer_gap_frac — 맨 위와 wound: 아래 둘 다 받는다(2026-12-03 · 권취 스웰 예제 아홉이 wound: 아래에 적는다). 둘 다면 wound: 쪽이 이긴다
+    double gapTop = 0.0, gapWound = 0.0;
+    bool gapTopSet = false, gapWoundSet = false;
     auto checkKey = [&](const std::string& where, const std::string& key) {
         const auto& known = batteryKnownKeys();
         auto it = known.find(where);
@@ -190,7 +193,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "pouch_gap")         cfg.pouchGap         = bat_toDouble(val);
             else if (key == "core_void")         cfg.coreVoid         = bat_toBool(val);
             else if (key == "target_thickness")  cfg.targetThickness  = bat_toDouble(val);
-            else if (key == "layer_gap_frac")    cfg.layerGapFrac     = bat_toDouble(val);
+            else if (key == "layer_gap_frac")    { gapTop = bat_toDouble(val); gapTopSet = true; }
             // Phase chaining
             else if (key == "use_dynain")  cfg.useDynain  = bat_toBool(val);
             else if (key == "dynain_file") cfg.dynainFile = val;
@@ -320,6 +323,8 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "n_winds")         cfg.woundNWinds       = (int)bat_toDouble(val);
             else if (key == "mandrel")         cfg.woundMandrel      = bat_toDouble(val);
             else if (key == "mesh_size_path")  cfg.woundMeshSizePath = bat_toDouble(val);
+            // 예전엔 맨 위에서만 읽어 wound: 아래 값은 말없이 버렸다(예제 아홉의 0.1 이 0 이었다)
+            else if (key == "layer_gap_frac")  { gapWound = bat_toDouble(val); gapWoundSet = true; }
         }
         else if (section == "batch" && indent == 2) {
             // batch.tiers / model_types / phases parsed as simple scalar for now
@@ -340,6 +345,21 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                 }
             }
         }
+    }
+
+    // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
+    if (gapWoundSet) {
+        if (gapTopSet && gapTop != gapWound) {
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%g", gapTop);
+            std::string top = buf;
+            snprintf(buf, sizeof(buf), "%g", gapWound);
+            cfg.warnings.push_back("[battery] layer_gap_frac 을 맨 위(" + top + ")와 wound: 아래(" + buf +
+                                   ") 둘 다 다른 값으로 적었다 — wound: 아래 값 " + buf + " 를 쓴다");
+        }
+        cfg.layerGapFrac = gapWound;
+    } else if (gapTopSet) {
+        cfg.layerGapFrac = gapTop;
     }
 
     // Phase 2 swelling: enable if phase==2 — ★swelling.enabled 를 적었으면 그 값이 이긴다(2026-12-03 · 사용자 결정 「모두 읽게 고친다」).

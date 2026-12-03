@@ -12856,6 +12856,13 @@
           "desc": "Mesh size along spiral path (mm); 0 = auto (meshSize × 0.8)"
         },
         {
+          "path": "wound.layer_gap_frac",
+          "type": "number",
+          "required": false,
+          "default": "0.0",
+          "desc": "Same as the top-level layer_gap_frac (inter-winding gap as a fraction of the unit-cell thickness, flat wound only). If both are given the wound: value wins; differing values print one warning. Read since 2026-12-03 (before, silently ignored)."
+        },
+        {
           "path": "swelling.enabled",
           "type": "boolean",
           "required": false,
@@ -13109,7 +13116,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "Inter-winding gap as fraction of unit cell height (flat wound only; debug parameter)"
+          "desc": "Inter-winding gap as fraction of unit cell height (flat wound only; debug parameter) Also read under wound: (wound.layer_gap_frac — where the nine wound swell examples put it); if both are given the wound: value wins and differing values print one warning (since 2026-12-03 — before, only the top-level key was read and the wound: value was silently dropped, so those examples ran with 0)."
         },
         {
           "path": "use_dynain",

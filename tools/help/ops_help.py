@@ -172,6 +172,8 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "swelling.enabled 는 적으면 그 값이 이긴다 — false 면 mode: swell 덱의 열팽창 카드 · phase 2 덱의 *INITIAL_STRAIN_SOLID 를",
           "  쓰지 않는다. 생략하면 phase 2 · mode: swell 에서 켠다(2026-12-03 — 전엔 읽지 않아 false 여도 늘 켰다). 스웰링 덱이 하나도",
           "  없는 설정(phase 1 · dent …)에 true 면 경고 한 줄",
+          "(wound) layer_gap_frac 은 맨 위와 wound: 아래 둘 다 받는다 — 둘 다면 wound: 쪽이 이기고 값이 다르면 경고 한 줄(2026-12-03 —",
+          "  전엔 맨 위만 읽어 wound: 아래에 적은 권취 스웰 예제 아홉의 0.1 이 0 이었다 · 그 예제 덱은 감은 층 사이가 벌어진다)",
           "contact.depth 는 모든 자동 접촉 Card A 의 DEPTH 칸에 쓴다(기본 5 · 2026-11-22 · 사용자 결정 — 전엔 읽기만 하고 늘 5). 정수 0",
           "  이상만 받는다 — 음수(하중 곡선 번호)나 정수가 아닌 값은 덱을 쓰지 않고 rc 1. contact.soft 는 읽기만 한다(SOFT 는 접촉마다",
           "  면 대 면 1 · 셀 자기 접촉 2) — 적으면 [WARN]",

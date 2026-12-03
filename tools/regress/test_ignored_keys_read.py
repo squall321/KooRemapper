@@ -16,6 +16,8 @@
   K-3 battery swelling.enabled — 적은 값이 이긴다: mode: swell 에 false 면 열팽창 카드(*MAT_ADD_THERMAL_EXPANSION ·
       *LOAD_THERMAL_*)가 없고 phase 2 에 false 면 *INITIAL_STRAIN_SOLID 가 없다(예전엔 둘 다 늘 켰다). true · 생략은 예전과 같은 덱.
       스웰링 덱이 없는 설정(phase 1 · dent)에 true 면 경고 한 줄 · 덱은 생략과 같다. D12 경고 없음
+  K-4 battery wound: 아래 layer_gap_frac — 읽는다(권취 스웰 예제 아홉이 그 자리에 적는다 · 예전엔 버려 0). 맨 위에 적은 것과 같은 덱 ·
+      둘 다 다른 값이면 wound: 쪽 + 경고 한 줄 · 같은 값이면 경고 없음 · D12 경고 없음
 
 usage: test_ignored_keys_read.py <KooRemapper 바이너리>
 """
@@ -311,6 +313,69 @@ def k3_swelling_enabled(binary, root):
           decks["dn_on"][1][-300:])
 
 
+def wound_cfg(out, top=None, wound="0.1"):
+    """권취 스웰 예제(examples/battery/swell/wound/wound_swell_small.yaml — wound: 아래 layer_gap_frac: 0.1)를 tier -1 로."""
+    src = read(os.path.join(REPO, "examples", "battery", "swell", "wound", "wound_swell_small.yaml"))
+    lines = []
+    for l in src.splitlines():
+        if l.startswith("output:"):
+            l = "output: " + out
+        elif l.startswith("tier:"):
+            l = "tier: -1"
+        elif l.strip().startswith("layer_gap_frac:"):
+            if wound is None:
+                continue
+            l = "  layer_gap_frac: " + wound
+        lines.append(l)
+    if top is not None:
+        lines.append("layer_gap_frac: " + top)
+    return "\n".join(lines) + "\n"
+
+
+def zspan(path):
+    zs = [float(l[40:56]) for l in node_lines(path)]
+    return round(max(zs) - min(zs), 6) if zs else 0.0
+
+
+def node_lines(path):
+    out, kw = [], None
+    for l in open(path, encoding="utf-8", errors="replace"):
+        if l.startswith("*"):
+            kw = l.strip()
+            continue
+        if kw == "*NODE" and l.strip() and not l.startswith("$"):
+            out.append(l)
+    return out
+
+
+def k4_layer_gap(binary, root):
+    print("[K-4 battery wound: 아래 layer_gap_frac]")
+    d = os.path.join(root, "k4")
+    os.makedirs(d)
+    res = {}
+    for tag, top, wound in (("w_ex", None, "0.1"), ("w_none", None, None), ("w_top", "0.1", None),
+                            ("w_both", "0.3", "0.1"), ("w_same", "0.1", "0.1")):
+        write(os.path.join(d, tag + ".yaml"), wound_cfg(tag, top, wound))
+        rc, out = run(binary, d, "battery", tag + ".yaml")
+        deck = os.path.join(d, tag + "_tier-1_phase1.k")
+        ok = rc == 0 and os.path.exists(deck)
+        res[tag] = (rc, out, deck if ok else None)
+        check("%s — rc 0 · D12 「모르는 키 layer_gap_frac」 경고 없음" % tag, ok and "모르는 키 layer_gap_frac" not in out, (rc, out[-300:]))
+
+    def same(a, b):
+        return res[a][2] and res[b][2] and node_lines(res[a][2]) == node_lines(res[b][2])
+    if res["w_ex"][2] and res["w_none"][2]:
+        z_ex, z_none = zspan(res["w_ex"][2]), zspan(res["w_none"][2])
+        check("★예제 그대로(wound: 아래 0.1) — 감은 층 사이가 벌어져 두께가 늘었다(%.4g > 키 없음 %.4g · 예전엔 같았다)" % (z_ex, z_none),
+              z_ex > z_none + 1e-3, (z_ex, z_none))
+    check("맨 위 layer_gap_frac: 0.1 — wound: 아래 0.1 과 같은 절점", same("w_ex", "w_top"))
+    warn = "layer_gap_frac 을 맨 위(0.3)와 wound: 아래(0.1) 둘 다 다른 값으로 적었다 — wound: 아래 값 0.1 를 쓴다"
+    check("둘 다 다른 값(맨 위 0.3 · wound: 0.1) — wound: 쪽 · 「%s」 경고 한 줄" % warn[:30],
+          same("w_ex", "w_both") and res["w_both"][1].count(warn) == 1, res["w_both"][1][-300:])
+    check("둘 다 같은 값 — 경고 없음 · 같은 절점", same("w_ex", "w_same") and "layer_gap_frac 을 맨 위" not in res["w_same"][1],
+          res["w_same"][1][-300:])
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -321,6 +386,7 @@ def main():
         k1_target_pids(binary, root)
         k2_dynain_embed(binary, root)
         k3_swelling_enabled(binary, root)
+        k4_layer_gap(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
