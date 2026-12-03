@@ -119,6 +119,41 @@ async def test_uploaded_subpath_lands_on_disk_and_in_db(db, sess):
 
 
 @_aio
+@pytest.mark.parametrize("where", ["inspect", "sha", "insert"])
+async def test_a_crashed_upload_leaves_no_file_without_a_row(db, sess, monkeypatch, where):
+    """올린 파일은 디스크에 먼저 쓰고 덱 검사 뒤에 행을 넣는다(9d3a1979 — 검사 동안 트랜잭션을 열어 두지 않는다). 검사 · 지문 · 행 넣기가
+    깨지면 행이 없으니 쓴 파일도 지운다 — 예전엔 행 없는 파일이 세션 폴더에 남아 같은 이름의 다음 올리기가 `_1` 로 비켜 갔다. 덱 검사는
+    깨지지 않게 지었지만(best-effort) 그 밖의 것(끊김 · 메모리 · 세션이 그사이 지워져 FK)으로 깨질 수 있다."""
+    u, s = sess
+    uid, sid = u.id, s.id
+
+    def boom(*_a, **_k):
+        raise RuntimeError("검사가 깨졌다")
+    if where == "inspect":
+        monkeypatch.setattr(svc, "inspect_kfile", boom)
+    elif where == "sha":
+        monkeypatch.setattr(svc.storage, "sha256_of", boom)
+    else:
+        real_flush = db.flush
+
+        async def flush_then_fail(*a, **k):
+            await real_flush(*a, **k)
+            raise RuntimeError("행 넣기가 깨졌다")
+        monkeypatch.setattr(db, "flush", flush_then_fail)
+    with pytest.raises(RuntimeError):
+        await svc.add_uploaded_file(db, s, filename="sub/crash.k", raw=_PART)
+    monkeypatch.undo()
+    await db.rollback()
+    await db.get(User, uid)                     # 되감기가 만료시킨 픽스처 객체를 다시 읽어 둔다(뒷정리가 쓴다)
+    s = await db.get(Session, sid)
+    d = storage.session_abs_dir(uid, sid)
+    assert not (d / "sub" / "crash.k").exists(), "행 없는 파일이 남았다"
+    assert await svc.list_files(db, sid) == []
+    again = await svc.add_uploaded_file(db, s, filename="sub/crash.k", raw=_PART)
+    assert again.filename == "sub/crash.k", "남은 파일 탓에 다음 올리기가 옆 이름으로 비켜 갔다"
+
+
+@_aio
 async def test_dedup_counts_inside_the_subdirectory(db, sess):
     """같은 이름을 또 올리면 그 하위 폴더 안에서 비켜 간다(다른 폴더와 안 섞인다)."""
     _u, s = sess

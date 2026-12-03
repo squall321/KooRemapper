@@ -169,18 +169,26 @@ async def add_uploaded_file(
     # 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한 트랜잭션에서
     # 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
     await db.commit()
-    meta = await asyncio.to_thread(inspect_kfile, dest)
-    sha = await asyncio.to_thread(storage.sha256_of, dest)
-    row = SessionFile(
-        session_id=session.id,
-        filename=safe,
-        rel_path=rel,
-        kind=kind,
-        size_bytes=dest.stat().st_size,
-        sha256=sha,
-        meta=meta,
-    )
-    db.add(row)
+    try:
+        meta = await asyncio.to_thread(inspect_kfile, dest)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+        row = SessionFile(
+            session_id=session.id,
+            filename=safe,
+            rel_path=rel,
+            kind=kind,
+            size_bytes=dest.stat().st_size,
+            sha256=sha,
+            meta=meta,
+        )
+        db.add(row)
+        await db.flush()                # 행 넣기의 거절(세션이 그사이 지워져 FK …)은 굳히기 전에 여기서 난다
+    except BaseException:
+        # 검사 · 지문 · 행 넣기가 깨졌다(끊김 · 취소 포함) — 행은 굳지 않으니 방금 쓴 파일도 지운다(이름은 위에서 비어 있던 자리를 골랐다 —
+        # 이번 올리기가 쓴 것이다). 예전엔 행 없는 파일이 남아 같은 이름의 다음 올리기가 옆 이름으로 비켜 갔다. 굳히는 문장(아래 commit)이
+        # 깨진 것은 굳었는지 몰라 건드리지 않는다
+        dest.unlink(missing_ok=True)
+        raise
     await db.commit()
     await db.refresh(row)
     await _reinspect_includers(db, session, safe, row.id)
