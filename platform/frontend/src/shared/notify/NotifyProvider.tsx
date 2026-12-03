@@ -50,6 +50,7 @@ const ERROR_MS = 30_000
 const MAX_PAGES = 5         // 한 번에 이어 받는 쪽(truncated 면 다음 쪽)
 const KEEP = 30             // 목록에 남기는 수
 const BURST = 5             // 이보다 많으면(여섯부터) 토스트 하나로 묶는다
+const SHOWN = 4             // 한꺼번에 띄우는 토스트 — 넘치면 오래된 것부터 내린다(쌓아 두면 나중에 낡은 토스트가 줄줄이 다시 뜬다)
 
 function pref(key: string, dflt: boolean): boolean {
   try { const v = localStorage.getItem(key); return v == null ? dflt : v === '1' } catch { return dflt }
@@ -152,16 +153,18 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
       mine = await load(true).catch(() => mine)
     }
     const names = new Map((mine?.items ?? []).map((s) => [s.id, s.name]))
-    const fresh = events.map((e) => toNote(e, names)).filter((n) => !live.current.onlyMine || n.mine)
+    // 내 세션 목록을 못 받았으면 거르지 않는다 — 「내 것 아님」 으로 버리면 그 사건은 다시 오지 않는다
+    const fresh = events.map((e) => toNote(e, names)).filter((n) => !mine || !live.current.onlyMine || n.mine)
     if (!fresh.length) return
     setNotes((old) => [...fresh.slice().reverse(), ...old].slice(0, KEEP))
     if (fresh.length > BURST) {
-      setToasts((t) => [...t, {
+      const burst: Note = {
         key: `burst-${Date.now()}`, at: new Date().toISOString(), title: `새 소식 ${fresh.length}건`,
         body: '종 단추의 알림 목록에서 하나씩 볼 수 있습니다.', to: null, linkLabel: '', tone: 'info', mine: true, read: false,
-      }])
+      }
+      setToasts((t) => [...t, burst].slice(-SHOWN))
     } else {
-      setToasts((t) => [...t, ...fresh])
+      setToasts((t) => [...t, ...fresh].slice(-SHOWN))
     }
     // 브라우저 알림 — 켰고 다른 탭에 있을 때만(보고 있으면 토스트로 충분하다)
     if (live.current.browserOn && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -194,7 +197,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
           const { page } = await fetchChanges({ cursor: st.cursor, since: st.since, kinds: WATCHED })
           if (page.next_cursor) st.cursor = page.next_cursor      // 사건이 없으면 받은 커서 그대로 — 바꾸지 않는다
           got.push(...page.events)
-          if (page.held_back_since) delay = Math.min(delay, HELD_MS)   // 미룬 사건은 울타리가 풀리면 다음 호출에 온다
+          // 미룬 사건은 울타리가 풀리면 다음 호출에 온다 — 보는 동안만 곧 다시(다른 탭이면 그대로 — 울타리가 오래 갈 수 있다)
+          if (page.held_back_since && !document.hidden) delay = Math.min(delay, HELD_MS)
           if (!page.truncated) break
           if (i === MAX_PAGES - 1) delay = 500                    // 아직 더 있다 — 곧 이어 받는다
         }
@@ -208,6 +212,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         if (fresh.length && !stop) await deliver(fresh)
       } catch (e) {
         if (axios.isAxiosError(e) && e.response?.status === 401) return   // 로그인이 끝났다 — 인증 처리기가 로그인 화면으로 보낸다
+        // 커서를 못 읽는다(400 — 배포가 바뀐 뒤 등) — 같은 커서로 되풀이하지 않고 「지금」 부터 다시 잡는다
+        if (axios.isAxiosError(e) && e.response?.status === 400) { st.cursor = null; st.since = null }
         delay = ERROR_MS
       }
       schedule(delay)
@@ -240,7 +246,7 @@ const TONE_CLS = { success: 'text-success', danger: 'text-danger', info: 'text-p
 function Toaster({ toasts, onDismiss, onOpen }: { toasts: Note[]; onDismiss: (k: string) => void; onOpen: (n: Note) => void }) {
   return (
     <div className="fixed bottom-4 right-4 z-[60] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2" aria-live="polite" aria-label="알림">
-      {toasts.slice(-4).map((t) => <Toast key={t.key} note={t} onDismiss={onDismiss} onOpen={onOpen} />)}
+      {toasts.map((t) => <Toast key={t.key} note={t} onDismiss={onDismiss} onOpen={onOpen} />)}
     </div>
   )
 }
