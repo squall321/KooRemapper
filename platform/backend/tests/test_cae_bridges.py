@@ -2402,6 +2402,97 @@ async def test_a_delete_queued_behind_an_attach_removes_the_file_the_attach_land
         await _drop(db, u)
 
 
+def _pause_after_lock(monkeypatch, who):
+    """`who` 세션이 리포트 행 잠금(`bridges.lock_report`)을 쥔 직후 멈춘다 — 붙이기 · 리포트 지우기가 쓰기 전에 다른 길을 끼워 넣는다."""
+    import asyncio
+    paused, go = asyncio.Event(), asyncio.Event()
+    orig = br.lock_report
+
+    async def hook(dbx, rid):
+        await orig(dbx, rid)
+        if dbx is who and not go.is_set():
+            paused.set()
+            await go.wait()
+    monkeypatch.setattr(br, "lock_report", hook)
+    return paused, go
+
+
+@ON_SESSION_LOOP
+async def test_a_report_delete_and_a_delete_of_its_source_file_take_the_same_lock_order(db, monkeypatch):
+    """리포트 지우기는 리포트 행 → 그 파일 행 차례로 잠근다. 파일 지우기(그 리포트의 원본 HTML)는 예전엔 파일 행을 먼저 지우고 FK(SET NULL)로
+    리포트 행에 가 거꾸로 엇갈려 교착했다(검토 3차 11-14 SRC-08 결함 8 — main 에도 있던 것). 이제 파일 지우기도 그 파일을 가리키는 리포트
+    행을 먼저 잠그고, 리포트 지우기가 굳은 뒤엔 지울 파일 행이 없어 그대로 끝난다. 둘 다 오류 없이 끝나고 리포트 · 파일 행 · 디스크 파일이
+    없다."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.database import SessionLocal
+    from app.modules.sessions import services as sess_svc
+
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        html = await db.get(SessionFile, rep.source_file_id)
+        hid, hpath = html.id, storage.abs_path(html.rel_path)
+        hpath.parent.mkdir(parents=True, exist_ok=True)
+        hpath.write_text("<html></html>")
+        async with SessionLocal() as sr, SessionLocal() as sf:
+            rr = await sr.get(ImpactReport, rid)
+            ff = await sf.get(SessionFile, hid)
+            paused, go = _pause_after_lock(monkeypatch, sr)
+            tr = asyncio.create_task(svc.delete_report(sr, rr))
+            await asyncio.wait_for(paused.wait(), 15)           # 리포트 지우기가 리포트 행을 쥐었다 — 아직 파일 행은 안 건드렸다
+            pid = (await sf.execute(text("select pg_backend_pid()"))).scalar_one()
+            tf = asyncio.create_task(sess_svc.delete_file(sf, ff))
+            try:
+                await _waits_for_a_lock(pid)
+            finally:
+                go.set()
+                res = await asyncio.gather(asyncio.wait_for(tr, 60), asyncio.wait_for(tf, 60), return_exceptions=True)
+        assert not any(isinstance(x, BaseException) for x in res), res
+        assert await _count(db, ImpactReport, ImpactReport.id == rid) == 0
+        assert await _count(db, SessionFile, SessionFile.id == hid) == 0 and not hpath.exists()
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_session_delete_behind_an_attach_leaves_no_package_file_on_disk(db, monkeypatch):
+    """세션 지우기는 세션 행을 먼저 잠그고(붙이기의 세션 KEY SHARE 뒤에 선다) 행을 지워 굳힌 **뒤에** 폴더를 지운다. 예전엔 폴더부터 지우고
+    세션 행 앞에서 기다렸다 — 그새 붙이기가 세션 폴더를 다시 만들어 꾸러미 파일을 쓰고 굳히면, 지우기가 연쇄로 행을 다 지운 뒤 그 파일이
+    주인 없이 디스크에 남았다(검토 3차 11-14 SRC-08 결함 9 — main 에도 있던 것)."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.database import SessionLocal
+    from app.modules.sessions import services as sess_svc
+
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        async with SessionLocal() as sa, SessionLocal() as sd:
+            ra = await sa.get(ImpactReport, rid)
+            sess = await sd.get(Session, sid)
+            paused, go = _pause_after_lock(monkeypatch, sa)
+            ta = asyncio.create_task(svc.attach_ontology(sa, ra, FIX.read_bytes()))
+            await asyncio.wait_for(paused.wait(), 15)           # 붙이기가 세션 행(KEY SHARE) · 리포트 행을 쥐었다 — 아직 안 썼다
+            pid = (await sd.execute(text("select pg_backend_pid()"))).scalar_one()
+            td = asyncio.create_task(sess_svc.delete_session(sd, sess))
+            try:
+                await _waits_for_a_lock(pid)
+            finally:
+                go.set()
+                res = await asyncio.gather(asyncio.wait_for(ta, 60), asyncio.wait_for(td, 60), return_exceptions=True)
+        assert not any(isinstance(x, BaseException) for x in res), res
+        assert await _count(db, Session, Session.id == sid) == 0
+        assert not storage.session_abs_dir(uid, sid).exists(), \
+            f"지운 세션의 폴더가 남았다: {[str(p) for p in storage.session_abs_dir(uid, sid).rglob('*')]}"
+    finally:
+        await _drop(db, u)
+
+
 # ── 꾸러미에 같은 관계가 두 번이면 검사가 거절한다(결정 11-12) ───────────────────────────────────────────
 
 @ON_SESSION_LOOP

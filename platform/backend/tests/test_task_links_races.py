@@ -131,6 +131,36 @@ async def _waits_on(holder, job) -> bool:
     return False
 
 
+async def test_a_session_delete_during_an_open_auto_link_round_waits_instead_of_deadlocking(db):
+    """세션 지우기는 그 세션의 리포트 행을 id 차례로 잠근 뒤 지운다 — 자동 잇기 회차 · 받기 반영과 같은 차례다. 예전엔 연쇄(ON DELETE
+    CASCADE)가 리포트를 힙 차례로 지워, 회차가 앞 리포트를 쥔 채 뒤 리포트를 기다리는 동안 지우기는 뒤 리포트를 쥔 채 앞 리포트를 기다려
+    교착(40P01)했다 — 회차 전체가 되감기거나 세션 지우기가 500 이었다(재검토 11-14 F-03). 힙 차례를 id 차례와 거꾸로 넣어 잰다."""
+    from app.modules.sessions import services as sess_svc
+    uid, sid = await _owner(db)
+    lo, hi = "0" + uuid.uuid4().hex[:25].upper(), "Z" + uuid.uuid4().hex[:25].upper()
+    for rid in (hi, lo):                                          # 힙 차례 hi → lo · id 차례 lo → hi
+        db.add(ImpactReport(id=rid, session_id=sid, user_id=uid, kind="sphere", n_cases=0))
+        await db.commit()
+    try:
+        async with SessionLocal() as round_, SessionLocal() as sd:
+            await onto.lock_reports(round_, [lo])                # 회차가 id 차례의 앞 리포트를 쥐었다
+            job = asyncio.create_task(sess_svc.delete_session(sd, await sd.get(Session, sid)))
+            assert await _waits_on(round_, job), "세션 지우기가 회차의 리포트를 기다리지 않았다"
+            try:
+                await onto.lock_reports(round_, [hi])            # 회차가 다음 리포트로 — 교착이면 여기나 지우기가 깨진다
+                await round_.commit()
+                second = "ok"
+            except Exception as exc:  # noqa: BLE001 — 깨진 모양을 단언에 보인다
+                await round_.rollback()
+                second = f"{type(exc).__name__}: {str(exc)[:160]}"
+            deleted = (await asyncio.gather(asyncio.wait_for(job, 60), return_exceptions=True))[0]
+        assert second == "ok" and deleted is None, (second, deleted)
+        async with SessionLocal() as f:
+            assert (await f.execute(select(Session.id).where(Session.id == sid))).scalar_one_or_none() is None
+    finally:
+        await _drop(uid, sid)
+
+
 async def test_a_hand_confirm_during_an_open_auto_link_waits_and_leaves_one_link(db):
     """R11 — 사람이 손으로 확정(PUT)하면 자동 잇기가 커밋할 때까지 기다렸다가 그때의 선을 떼고 잇는다. 선은 하나다."""
     t = _tag()

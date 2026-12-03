@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Optional
 
 import ulid
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Job, Session, SessionFile, User
+from app.models import ImpactReport, Job, Session, SessionFile, User
 from app.shared import visibility as vis
 from app.runner.kfile_inspect import inspect_kfile
 from app.runner.kfile_modelmeta import run_modelmeta
@@ -327,14 +327,29 @@ async def run_file_connectivity(
     return mm or {"error": "not a keyword deck"}
 
 
+# ★지우기의 잠금 차례는 하나다 — 세션 행 → 리포트 행(id 차례) → 파일 행. 꾸러미 붙이기(세션 KEY SHARE → 리포트), 자동 잇기 회차 ·
+#   받기 반영(리포트 id 차례), 리포트 지우기(리포트 → 그 파일들)와 같다. 파일 행 · 세션 행을 지우면 FK 연쇄(SET NULL · CASCADE)가 리포트
+#   행에 닿는데, 그 차례가 위와 거꾸로면 교착이었다(검토 3차 11-14 SRC-08 결함 8 · 재검토 F-03 — main 에도 있던 것).
+async def _lock_reports_of_session(db: AsyncSession, session_id: str) -> None:
+    await db.execute(select(ImpactReport.id).where(ImpactReport.session_id == session_id)
+                     .order_by(ImpactReport.id).with_for_update())
+
+
 async def delete_file(db: AsyncSession, f: SessionFile) -> None:
-    p = storage.abs_path(f.rel_path)
+    """파일 하나를 지운다 — 이 파일을 가리키는 리포트 행(원본 HTML · 시나리오 · K 파일 — FK SET NULL)을 먼저 id 차례로 잠그고 그다음 파일
+    행이다(위 잠금 차례). 그사이 리포트 지우기가 이 파일 행까지 지웠으면 지울 행이 없다. 디스크 파일은 행이 굳은 뒤에 지운다 — 커밋이
+    깨지면 행이 그대로라 파일도 그대로여야 한다(리포트 지우기의 꾸러미 파일과 같은 규칙 · 결함 10)."""
+    fid, p = f.id, storage.abs_path(f.rel_path)
+    await db.execute(select(ImpactReport.id).where(or_(
+        ImpactReport.source_file_id == fid, ImpactReport.scenario_file_id == fid, ImpactReport.source_kfile_id == fid))
+        .order_by(ImpactReport.id).with_for_update())
+    if (await db.execute(select(SessionFile.id).where(SessionFile.id == fid).with_for_update())).scalar_one_or_none() is not None:
+        await db.delete(f)
+    await db.commit()
     try:
         p.unlink(missing_ok=True)
     except OSError:
         pass
-    await db.delete(f)
-    await db.commit()
 
 
 # 세션 삭제 시 도는 잡이 멈출 때까지 기다리는 상한. 사용자는 삭제를 눌렀으니 무한정 붙잡지
@@ -410,8 +425,18 @@ async def delete_session(db: AsyncSession, session: Session) -> None:
             "(그 잡은 러너가 크래시 로그로 남긴다)",
             session.id, ",".join(stuck), _STOP_WAIT_SEC,
         )
-    # remove files on disk
-    d = storage.session_abs_dir(session.user_id, session.id)
+    # 행 먼저 — 세션 행을 잠그고(붙이기의 KEY SHARE · 진행 중인 반입 뒤에 선다) 그 리포트 행을 id 차례로 잠근 뒤 지운다(위 잠금 차례).
+    # 연쇄는 리포트를 힙 차례로 지워 자동 잇기 회차와 교착했다(재검토 F-03). 폴더는 행이 굳은 **뒤에** 지운다 — 예전엔 폴더부터 지우고 세션
+    # 행 앞에서 기다려, 그새 붙이기가 다시 만든 폴더에 쓴 꾸러미 파일이 주인 없이 남았고(결함 9), 행 지우기가 깨지면(교착의 희생) 행은
+    # 있는데 파일이 없는 세션이 남았다.
+    sid, uid = session.id, session.user_id
+    if (await db.execute(select(Session.id).where(Session.id == sid).with_for_update())).scalar_one_or_none() is None:
+        await db.commit()
+        return                  # 그사이 다른 지우기가 굳혔다 — 폴더도 그쪽이 지운다
+    await _lock_reports_of_session(db, sid)
+    await db.delete(session)
+    await db.commit()
+    d = storage.session_abs_dir(uid, sid)
     if d.exists():
         shutil.rmtree(d, ignore_errors=True)
         if d.exists():
@@ -427,7 +452,5 @@ async def delete_session(db: AsyncSession, session: Session) -> None:
                 logger.warning(
                     "session %s 삭제: 폴더가 남았다(항목 %d개, 그중 .nfs* %d개) — 다른 노드가 아직 파일을 "
                     "쥐고 있을 수 있다",
-                    session.id, len(left), sum(x.name.startswith(".nfs") for x in left),
+                    sid, len(left), sum(x.name.startswith(".nfs") for x in left),
                 )
-    await db.delete(session)
-    await db.commit()
