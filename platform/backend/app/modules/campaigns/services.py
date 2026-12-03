@@ -33,6 +33,20 @@ class RunTaken(Exception):
     """잠그고 보니 그 런이 이미 리포트를 가졌다 — 같은 런이 동시에 왔고 이쪽이 늦었다."""
 
 
+class CampaignGone(LookupError):
+    """쓰려고 잠그니 캠페인 행이 없다 — 읽은 뒤 다른 요청이 지웠다. 라우트가 404 로 돌린다."""
+
+
+async def lock_alive(db: AsyncSession, campaign_id: str) -> Campaign:
+    """쓰기 전에 캠페인 행을 잠그고 새로 읽는다(커밋까지 쥔다) — 그사이 지워졌으면 CampaignGone. 잠근 뒤에는 지우기가 이 커밋을
+    기다리므로 고치기가 0 행에 걸리거나(StaleDataError) 자식 행이 FK 에 걸리지(지운 캠페인의 런 · 무리 · 기준값 · 자리) 않는다."""
+    row = (await db.execute(select(Campaign).where(Campaign.id == campaign_id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one_or_none()
+    if row is None:
+        raise CampaignGone(campaign_id)
+    return row
+
+
 async def create_campaign(db: AsyncSession, user_id: int, fields: dict) -> Campaign | None:
     """캠페인을 만든다. 같은 사람이 같은 이름을 이미 썼으면 None(부르는 쪽이 `find_by_name` 으로 id 를 준다)."""
     row = Campaign(id=ulid.new().str, created_by=user_id, **fields)
@@ -101,7 +115,7 @@ async def delete_campaign(db: AsyncSession, campaign: Campaign) -> dict:
     from app.models import CampaignPartGroup, CampaignSite, CampaignSiteMetric, CriteriaBinding, ReportBundle
 
     cid, name = campaign.id, campaign.name
-    await db.execute(select(Campaign.id).where(Campaign.id == cid).with_for_update())   # 런 목록 올리기와 줄 세운다
+    await lock_alive(db, cid)   # 런 목록 올리기와 줄 세운다 — 다른 지우기가 먼저 지웠으면 CampaignGone
 
     async def count(q) -> int:
         return (await db.execute(q)).scalar_one()
@@ -133,7 +147,7 @@ async def upsert_runs(db: AsyncSession, campaign_id: str, items: list[dict]) -> 
     상태 · 리포트는 건드리지 않고 목록에서 빼지도 않는다. 같은 캠페인의 목록 올리기는 캠페인 행 잠금으로 줄 세운다.
     다 맞춘 뒤 `superseded_by` 가 같은 캠페인의 다른 런을 가리키는지 · 고리가 없는지 보고, 깨졌으면 되감고 `BadManifest`.
     """
-    await db.execute(select(Campaign.id).where(Campaign.id == campaign_id).with_for_update())
+    await lock_alive(db, campaign_id)
     have = {r.run_key: r for r in (await db.execute(
         select(CampaignRun).where(CampaignRun.campaign_id == campaign_id)
     )).scalars()}

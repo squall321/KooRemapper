@@ -236,3 +236,50 @@ async def test_delete_takes_the_campaign_rows_and_leaves_reports_and_bundles(db)
             assert r.status_code == 200 and r.json()["data"]["campaign"] is None, r.text
     finally:
         await drop(u)
+
+
+# ── 지우기와 겹친 쓰기 — 읽은 뒤 다른 요청이 지웠으면 404(FK 위반 · StaleDataError 로 500 이던 것) ────────────────────────────
+_WRITES = [
+    ("patch", "", {"project": "x"}),
+    ("delete", "", None),
+    ("post", "/runs", {"runs": [{"run_key": "a"}]}),
+    ("put", "/health-thresholds", {"hg_over_ie_max": 0.2}),
+    ("put", "/required-extractions", {"required_extractions": [{"field": "von_mises"}]}),
+    ("put", "/part-groups", {"groups": GROUPS}),
+    ("put", "/criteria", {"criteria": [{"part_id": 1, "metric_axis": "von_mises", "criterion_value": 100, "unit": "MPa"}]}),
+    ("put", "/sites", {"sites": SITES}),
+    ("put", "/pair-rule", {"metrics": [{"metric": "MET-STRESS", "max_diff_pct": 3}]}),
+    ("put", "/frame-offset", {"dx": 1, "dy": 2, "dz": 3}),
+    ("patch", "/settings", {"part_groups": GROUPS, "criteria": CRITERIA, "sites": SITES, "health_thresholds": {"hg_over_ie_max": 0.2}}),
+]
+
+
+@pytest.mark.parametrize("method,path,body", _WRITES, ids=[f"{m} {p or '/'}" for m, p, _ in _WRITES])
+async def test_a_write_that_loses_the_race_to_a_delete_is_404(db, monkeypatch, method, path, body):
+    """라우트가 캠페인을 읽은 바로 뒤에 다른 요청이 지우고 커밋한다(읽기를 감싸 그 사이에 지운다). 쓰기는 404 「캠페인이 지워졌습니다」 고
+    아무것도 남기지 않는다 — 잠그지 않으면 자식 행은 FK 위반, 캠페인 칸 고치기는 StaleDataError 로 500 이었다(지우기 둘은 200 · 0건)."""
+    from sqlalchemy import delete as sql_delete
+
+    from app.modules.campaigns import services as camp_svc
+    u = await make_user(db)
+    try:
+        async with client() as c:
+            cid = (await _create(c, u))["campaign_id"]
+            real = camp_svc.get_owned
+
+            async def read_then_lose(dbx, uid, campaign_id):
+                got = await real(dbx, uid, campaign_id)
+                async with SessionLocal() as other:          # 다른 요청의 지우기 — 이 요청이 읽은 뒤 · 쓰기 전에 커밋한다
+                    await other.execute(sql_delete(Campaign).where(Campaign.id == campaign_id))
+                    await other.commit()
+                return got
+            monkeypatch.setattr(camp_svc, "get_owned", read_then_lose)
+            kw = {"json": body} if body is not None else {}
+            r = await c.request(method.upper(), f"{API}/{cid}{path}", headers=auth(u), **kw)
+            assert r.status_code == 404 and "캠페인이 지워졌습니다" in r.json()["message"], r.text
+        async with SessionLocal() as s:
+            for model in (Campaign, CampaignRun, CampaignPartGroup, CriteriaBinding, CampaignSite):
+                col = model.id if model is Campaign else model.campaign_id
+                assert (await s.execute(select(func.count()).select_from(model).where(col == cid))).scalar_one() == 0, model
+    finally:
+        await drop(u)

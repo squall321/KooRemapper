@@ -226,6 +226,15 @@ async def _require_campaign(db: AsyncSession, user: User, campaign_id: str) -> C
     return c
 
 
+async def _alive(db: AsyncSession, c: Campaign) -> None:
+    """쓰기 바로 앞 — 캠페인 행을 잠그고 새로 읽는다. 읽은 뒤 다른 요청이 지웠으면 404(그대로 쓰면 자식 행의 FK 위반 · 고치기의
+    StaleDataError 로 500 이었다)."""
+    try:
+        await svc.lock_alive(db, c.id)
+    except svc.CampaignGone:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "캠페인이 지워졌습니다 — 읽은 뒤 다른 요청이 지웠습니다.") from None
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_campaign(
     body: CampaignBody,
@@ -314,6 +323,7 @@ async def update_campaign(
     if not body.model_fields_set:
         raise HTTPException(_UNPROCESSABLE, f"바꿀 칸이 없습니다 — {', '.join(CampaignPatch.model_fields)} 가운데 하나 이상을 줍니다.")
     fields = _descriptive(body.model_dump(include=body.model_fields_set))
+    await _alive(db, c)
     changed = await svc.update_campaign(db, c, fields)
     if changed is None:
         cid = await svc.find_by_name(db, uid, fields["name"])
@@ -336,6 +346,7 @@ async def delete_campaign(
     판도 남는다(지은 때의 숫자 그대로 · 같은 주소로 다시 짓기는 404). 응답 — 지운 행 수(`removed`) · 남긴 것의 수(`kept`).
     """
     c = await _require_campaign(db, user, campaign_id)
+    await _alive(db, c)
     got = await svc.delete_campaign(db, c)
     rm, kept = got["removed"], got["kept"]
     return ok({"campaign_id": campaign_id, **got, "environment": settings.environment},
@@ -372,6 +383,7 @@ async def ingest_campaign_manifest(
     if dup:
         raise HTTPException(_UNPROCESSABLE,
                             f"한 요청 안에 같은 run_key 가 둘 이상입니다 — {', '.join(sorted(set(dup))[:10])}")
+    await _alive(db, c)
     try:
         got = await svc.upsert_runs(db, c.id, items)
     except svc.BadManifest as exc:
@@ -416,6 +428,7 @@ async def set_campaign_health_thresholds(
     에너지 −100 mJ 아래 warn. 미끄럼 에너지는 문턱이 없다. 판정은 읽을 때 세므로 바꾼 문턱이 곧바로 건강 표에 든다.
     """
     c = await _require_campaign(db, user, campaign_id)
+    await _alive(db, c)
     tb = await svc.set_thresholds(db, c, body.model_dump(exclude_none=True))
     return ok({"campaign_id": campaign_id, "thresholds": tb, "environment": settings.environment},
               message=("문턱을 바꿨습니다 — " + ", ".join(tb["changed"])) if tb["changed"] else "문턱을 기본값으로 두었습니다.")
@@ -476,7 +489,9 @@ async def set_campaign_required_extractions(
     목록이 없는 캠페인은 모든 런의 삭제가 보류다(`required_extractions_unset` — 무엇을 지켜야 할지 모르면 지워도 된다고 하지 않는다).
     """
     c = await _require_campaign(db, user, campaign_id)
-    got = await svc.set_required(db, c, _required_items(body.required_extractions))
+    items = _required_items(body.required_extractions)
+    await _alive(db, c)
+    got = await svc.set_required(db, c, items)
     return ok({"campaign_id": campaign_id, "required_extractions": got, "environment": settings.environment},
               message=f"필수 추출 {len(got or [])}항목" if got else "필수 추출 목록을 지웠습니다 — 모든 런의 삭제가 보류됩니다.")
 
