@@ -49,7 +49,7 @@ const HELD_MS = 4_000       // 울타리에 걸려 미룬 사건이 있으면 �
 const ERROR_MS = 30_000
 const MAX_PAGES = 5         // 한 번에 이어 받는 쪽(truncated 면 다음 쪽)
 const KEEP = 30             // 목록에 남기는 수
-const BURST = 4             // 이보다 많으면 토스트 하나로 묶는다
+const BURST = 5             // 이보다 많으면(여섯부터) 토스트 하나로 묶는다
 
 function pref(key: string, dflt: boolean): boolean {
   try { const v = localStorage.getItem(key); return v == null ? dflt : v === '1' } catch { return dflt }
