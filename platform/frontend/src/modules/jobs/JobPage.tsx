@@ -1,11 +1,11 @@
-// 작업 하나의 화면 — 상태 · 쓴 인자 · 걸린 시간 · 산출(그림 보기 · 모두 받기) · 로그(도는 동안 새로 고침) · 외부 클러스터 상태 · 다시 돌리기
-import { useEffect, useRef } from 'react'
+// 작업 하나의 화면 — 상태 · 쓴 인자 · 걸린 시간 · 산출(그림 보기 · 모두 받기) · 로그(도는 동안 붙은 줄만 이어 받기) · 외부 클러스터 상태 · 다시 돌리기
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import yaml from 'js-yaml'
-import { ArrowLeft, Ban, RefreshCw, RotateCcw, Server } from 'lucide-react'
-import { cancelJob, getJob, getJobLogs, getSession } from '@/shared/api/endpoints'
+import { ArrowLeft, Ban, FileText, RefreshCw, RotateCcw, Server } from 'lucide-react'
+import { cancelJob, getJob, getSession } from '@/shared/api/endpoints'
 import type { Job } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -13,9 +13,10 @@ import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { errorMessage } from '@/shared/api/client'
-import { fmtDate } from '@/shared/lib/cn'
+import { fmtBytes, fmtDate } from '@/shared/lib/cn'
 import { opLabel } from '@/shared/lib/operations'
-import { DiagnosticsActions, JobOutputs, JobWarnings, jobDuration } from './parts'
+import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal, jobDuration } from './parts'
+import { getJobLogChunk, type LogPiece } from './api'
 
 const isActive = (j?: Job) => j?.status === 'queued' || j?.status === 'running'
 
@@ -160,41 +161,128 @@ function Info({ k, children }: { k: string; children: React.ReactNode }) {
   )
 }
 
-/** 로그 — 도는 동안 3초마다 새로 고침 · 맨 아래에 있으면 따라 내려간다. */
+// 로그 — 처음엔 꼬리(끝에서 256 KiB)만, 도는 동안 2초마다 앞 조각의 next 부터 붙은 만큼만 이어 받는다(GET /jobs/{id}/logs/chunk).
+// 브라우저에는 출력마다 KEEP 글자까지만 둔다 — 넘치면 앞을 버리고 「앞부분 생략」 으로 말한다(통째는 「전체 로그 열기」).
+const KEEP = 1_000_000
+const PULL_MS = 2000
+interface Stream { text: string; next: number; head: number }
+const EMPTY: Stream = { text: '', next: -1, head: 0 }
+const enc = new TextEncoder()
+
+function mergePiece(s: Stream, p: LogPiece): Stream {
+  // 첫 조각(꼬리)이거나 파일이 새로 쓰였다 — 그 조각부터 다시
+  const base = p.reset || s.next < 0 ? { text: p.text, next: p.next, head: p.from } : { text: s.text + p.text, next: p.next, head: s.head }
+  if (base.text.length <= KEEP) return base
+  const nl = base.text.indexOf('\n', base.text.length - KEEP)
+  const drop = nl >= 0 ? nl + 1 : base.text.length - KEEP
+  return { text: base.text.slice(drop), next: base.next, head: base.head + enc.encode(base.text.slice(0, drop)).length }
+}
+
 function LogCard({ job }: { job: Job }) {
   const active = isActive(job)
-  const logs = useQuery({ queryKey: ['joblogs', job.id], queryFn: () => getJobLogs(job.id), refetchInterval: active ? 3000 : false })
-  const box = useRef<HTMLPreElement>(null)
-  const stick = useRef(true)
+  const [streams, setStreams] = useState<{ out: Stream; err: Stream }>({ out: EMPTY, err: EMPTY })
+  const [error, setError] = useState<unknown>(null)
+  const [loading, setLoading] = useState(true)
+  const [pulling, setPulling] = useState(false)
+  const [full, setFull] = useState(false)
+  const cur = useRef(streams)
+  const busy = useRef(false)
+
+  const pull = useCallback(async () => {
+    if (busy.current) return
+    busy.current = true
+    setPulling(true)
+    try {
+      // 한 번에 다 못 받았으면(eof 거짓) 곧바로 이어 받는다 — 한 번 부를 때 여덟 조각까지
+      for (let i = 0; i < 8; i++) {
+        const c = await getJobLogChunk(job.id, cur.current.out.next, cur.current.err.next)
+        cur.current = { out: mergePiece(cur.current.out, c.stdout), err: mergePiece(cur.current.err, c.stderr) }
+        setStreams(cur.current)
+        if (c.stdout.eof && c.stderr.eof) break
+      }
+      setError(null)
+    } catch (e) {
+      setError(e)
+    } finally {
+      busy.current = false
+      setPulling(false)
+      setLoading(false)
+    }
+  }, [job.id])
+
+  // 다른 작업으로 옮기면 처음(꼬리)부터
+  useEffect(() => {
+    cur.current = { out: EMPTY, err: EMPTY }
+    setStreams(cur.current)
+    setLoading(true)
+    pull()
+  }, [pull])
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(pull, PULL_MS)
+    return () => clearInterval(t)
+  }, [active, pull])
   // 끝나면 한 번 더 받는다(마지막 줄이 빠지지 않게)
   const wasActive = useRef(active)
-  useEffect(() => { if (wasActive.current && !active) logs.refetch(); wasActive.current = active }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wasActive.current && !active) pull(); wasActive.current = active }, [active, pull])
+
+  const { out, err } = streams
+  const skipped = out.head + err.head
+  return (
+    <Card>
+      <CardHeader className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-sm">로그</span>
+        {active && <span className="text-xs text-muted">도는 동안 2초마다 붙은 줄만 이어 받습니다</span>}
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={() => setFull(true)}>
+          <FileText size={13} aria-hidden /> 전체 로그 열기
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => pull()} disabled={pulling}>
+          <RefreshCw size={13} className={pulling ? 'animate-spin' : ''} aria-hidden /> 새로 고침
+        </Button>
+      </CardHeader>
+      <CardBody className="space-y-2">
+        {error != null && <QueryError error={error} onRetry={() => pull()} what="로그를 불러오지 못했습니다" />}
+        {loading ? <Spinner /> : (
+          <>
+            {skipped > 0 && (
+              <div className="text-xs text-muted">
+                앞부분 {fmtBytes(skipped)} 은 건너뛰고 끝부분부터 보입니다 — 처음부터 보려면 「전체 로그 열기」.
+              </div>
+            )}
+            {!out.text && !err.text ? (
+              <div className="text-xs text-muted">(로그 없음)</div>
+            ) : (
+              <>
+                {out.text && <LogBox label="표준 출력" text={out.text} />}
+                {err.text && <LogBox label="오류 출력" text={err.text} />}
+              </>
+            )}
+          </>
+        )}
+      </CardBody>
+      {full && <LogModal jobId={job.id} onClose={() => setFull(false)} />}
+    </Card>
+  )
+}
+
+/** 로그 상자 하나 — 맨 아래에 있으면 새 줄을 따라 내려간다(위로 올려 읽는 중이면 그대로). */
+function LogBox({ label, text }: { label: string; text: string }) {
+  const box = useRef<HTMLPreElement>(null)
+  const stick = useRef(true)
   useEffect(() => {
     const el = box.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [logs.data])
+  }, [text])
   return (
-    <Card>
-      <CardHeader className="flex items-center gap-2">
-        <span className="font-medium text-sm">로그</span>
-        {active && <span className="text-xs text-muted">도는 동안 3초마다 새로 고칩니다</span>}
-        <span className="flex-1" />
-        <Button size="sm" variant="ghost" onClick={() => logs.refetch()} disabled={logs.isFetching}>
-          <RefreshCw size={13} className={logs.isFetching ? 'animate-spin' : ''} aria-hidden /> 새로 고침
-        </Button>
-      </CardHeader>
-      <CardBody>
-        {logs.isLoading ? <Spinner />
-          : logs.isError ? <QueryError error={logs.error} onRetry={() => logs.refetch()} what="로그를 불러오지 못했습니다" />
-          : (
-            <pre ref={box} tabIndex={0} aria-label="작업 로그"
-                 onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}
-                 className="mono text-xs whitespace-pre-wrap break-all bg-bg rounded p-2 max-h-[28rem] overflow-auto">
-              {logs.data || '(로그 없음)'}
-            </pre>
-          )}
-      </CardBody>
-    </Card>
+    <div className="space-y-1">
+      <div className="text-[11px] text-muted">{label}</div>
+      <pre ref={box} tabIndex={0} aria-label={`작업 로그 — ${label}`}
+           onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}
+           className="mono text-xs whitespace-pre-wrap break-all bg-bg rounded p-2 max-h-[28rem] overflow-auto">
+        {text}
+      </pre>
+    </div>
   )
 }
 
