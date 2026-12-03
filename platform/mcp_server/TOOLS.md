@@ -108,7 +108,11 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런의 마지막 시도 결과 · `report_id` 는 그 런이 가진 리포트다.
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `create_campaign` | name, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, health_thresholds?, required_extractions? | POST /campaigns | 캠페인을 만든다. 같은 이름을 이미 썼으면 오류(409) — 글에 있던 캠페인의 id 가 있다. 만든 사람만 본다(목록 · 고침 · 지우기는 없다) |
+| `create_campaign` | name, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, health_thresholds?, required_extractions? | POST /campaigns | 캠페인을 만든다. 같은 이름을 이미 썼으면 오류(409) — 글에 있던 캠페인의 id 가 있다. 만든 사람만 본다(목록 · 하나 · 고침 · 지우기는 아래 네 도구) |
+| `list_campaigns` | project?, q?, limit?, offset? | GET /campaigns | 내 캠페인 목록(최근에 만든 것부터) — total · 쪽(limit 1~200 · 기본 50) · 줄마다 만들기 칸 + runs_listed. 과제(같은 글) · 이름 일부(대소문자 무시)로 거른다 |
+| `get_campaign` | campaign_id | GET /campaigns/{id} | 캠페인 하나 — 만들기 칸 + 상태별 런 수(`counts` — 적재 상태와 같은 셈) |
+| `update_campaign` | campaign_id, name?, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, clear? | PATCH /campaigns/{id} | 설명 칸을 고친다 — 준 칸만 · `clear` 의 칸은 비운다(REST 는 null) · 검사는 만들기와 같다 · 같은 이름은 409(그 id · 아무것도 안 바뀐다) · `changed`. 설정 구역은 `set_campaign_settings` |
+| `delete_campaign` | campaign_id | DELETE /campaigns/{id} | 캠페인 · 런 목록 · 무리 · 기준값 · 자리(지표)를 지운다 — **런에 묶였던 리포트 · 세션 · 파일과 묶음 판은 남긴다**(캠페인 밖 리포트가 된다 · 런의 출처 · 건강 · 추출은 함께 사라진다). `removed` · `kept` 수. 주인만 · 다시 지우면 404 |
 | `ingest_campaign_manifest` | campaign_id, runs[]({run_key, doe?, pitch?, roll?, provenance?, config_generation?, superseded_by?, health?, extraction?}) | POST /campaigns/{id}/runs | 런 목록을 올린다 — 새 run_key 는 pending 으로 더하고, 있는 것은 상태 · 리포트를 둔 채 보낸 칸만 맞춘다(객체 칸은 통째로 · null 은 비운다). 한 요청 5,000 런까지 · 한 요청 안 겹친 run_key 는 거절 · 런을 빼는 길은 없다 · superseded_by 는 같은 캠페인의 다른 run_key(자기 자신 · 고리는 거절) · provenance · health · extraction 안의 모르는 열쇠는 거절 |
 | `set_campaign_health_thresholds` | campaign_id, energy_ratio_max?, hg_over_ie_max?, added_mass_pct_max?, ke0_rel_tol?, contact_energy_min_mJ? | PUT /campaigns/{id}/health-thresholds | 건강 판정 문턱을 바꾼다 — 안 준 열쇠는 기본값(1.05 · 0.10 · 0.5 % · 0.10 · −100 mJ). 판정은 읽을 때 세므로 곧바로 든다 |
 | `campaign_provenance` | campaign_id, config_generation?, limit?, offset? | GET /campaigns/{id}/provenance | 설정 세대별 런 수 · `mixed_config` · 출처가 빈 런 수 · 대체된 런 수 · 런마다 출처 |
@@ -208,6 +212,17 @@ C++·백엔드에 박아 **빌드·배포**하는 대신, 분석 함수 하나�
 | `recipe_register` | name, version? | POST /recipes/{name}/register | **사람 승인 없이** 자동 관문(정적 검사 · 자기 시험 · 호환 시험 + 실데이터 성공 ≥1 + 쓸모 평가 ≥1)만 넘으면 모두에게 열린다(사용자 결정 10-26) · 파일 내보내기(커밋·푸시는 사람이) · 잘못 올라간 것은 `recipe_deprecate` |
 | `recipe_deprecate` | name, reason | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 된다. 판 기록은 남는다 |
 
+## 바뀐 것 목록 (포털 공통 계약 R1)
+
+게이트웨이가 커서로 묻고 `io.modelcontextprotocol/events` 로 다시 낸다. 사건 이름은 `dynaforge.<대상>.<일>` — session.created(세션) ·
+file.uploaded(입력 파일) · job.finished(잡) · report.ingested(리포트) · campaign_run.ingested(캠페인 런이 리포트를 받음) · auto_run.finished
+(자동 실행) · recipe_run.finished(레시피 실행). 시각은 있는 칸(만든 때 · 끝난 때 · 받은 때)에서 짓고 새 표는 없다 — 지워진 대상의 사건은
+사라지고, 오래 걸린 쓰기가 늦게 커밋되면 이미 지난 커서 뒤로 오지 않을 수 있다(백엔드 `changes/services.py` 머리글).
+
+| 도구 | 인자 | REST | 설명 |
+|---|---|---|---|
+| `list_changes` | cursor?, since?, kinds?, limit? | GET /changes | 읽을 수 있는 사건을 (시각 · 이름 · id) 오름으로 한 쪽씩(limit 1~500 · 기본 100) — events[{event, at, id, session_id, 요약 칸}] · next_cursor(사건이 없으면 받은 커서) · truncated. 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 시야는 대상의 읽기와 같다(세션 · 파일 · 잡 · 리포트는 공개 범위 · 리포트 읽기 술어, 캠페인 런은 주인, 자동 실행은 만든 사람 · 서비스 계정, 레시피 실행은 돌린 사람 · 시스템 관리자). 틀린 커서는 400 |
+
 ## 자동 파이프라인 (포털 계약 v1.1 — 서비스 신원이 부른다)
 
 실패는 isError true 와 본문 `{error, detail(, missing)}` JSON, 성공에는 error 칸이 없다. 게이트웨이 서비스 계정(`KOORM_AUTO_SERVICE_EMAILS`)은
@@ -244,7 +259,7 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 120개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 135개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

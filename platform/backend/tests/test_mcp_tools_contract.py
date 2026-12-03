@@ -203,7 +203,9 @@ CAMPAIGN_TOOLS = ("create_campaign", "ingest_campaign_manifest", "campaign_inges
                   "set_campaign_criteria", "campaign_part_margin", "campaign_sphere_map", "set_campaign_sites", "campaign_site_table",
                   "campaign_site_map", "import_part_map", "compare_campaigns", "set_campaign_pair_rule", "compare_config_pairs",
                   # ⑥ 핫스팟 자리 · 덱 세션(DF-07 · DF-15 · 11-22)
-                  "set_campaign_frame_offset", "campaign_hotspot_sites", "rename_session_part")
+                  "set_campaign_frame_offset", "campaign_hotspot_sites", "rename_session_part",
+                  # 목록 · 하나 · 고치기 · 지우기
+                  "list_campaigns", "get_campaign", "update_campaign", "delete_campaign")
 
 
 @needs_mcp
@@ -278,6 +280,12 @@ def test_the_campaign_tools_describe_every_argument_and_mirror_the_rest_body():
     from app.modules.sessions.schemas import PartRename
     assert set(got["set_campaign_frame_offset"]["properties"]) == set(FrameOffsetBody.model_fields) | {"campaign_id"}
     assert set(got["rename_session_part"]["properties"]) == set(PartRename.model_fields) | {"session_id", "part_id"}
+    # 목록 · 하나 · 고치기 · 지우기 — 고치기 인자 = REST 고치기 본문의 칸(+ campaign_id · clear) · 비울 칸 = 본문에서 이름을 뺀 칸
+    from app.modules.campaigns.routes import CampaignPatch
+    assert set(got["update_campaign"]["properties"]) == set(CampaignPatch.model_fields) | {"campaign_id", "clear"}
+    assert c["CAMPAIGN_CLEARABLE"] == tuple(k for k in CampaignPatch.model_fields if k != "name")
+    assert all(k in got["update_campaign"]["properties"]["clear"]["description"] for k in c["CAMPAIGN_CLEARABLE"])
+    assert f"1~{c['CAMPAIGNS_LIST_MAX']}" in got["list_campaigns"]["properties"]["limit"]["description"]
 
 
 def test_the_campaign_allowed_values_are_the_backend_constraints():
@@ -312,6 +320,26 @@ def test_the_campaign_allowed_values_are_the_backend_constraints():
     assert c["MARGIN_AXES"] == tuple(G.MARGIN_AXES) and c["THICKNESS_AXES"] == G.AXES_THICK
     for path in ("/api/v1/campaigns/{campaign_id}/angle-table", "/api/v1/campaigns/{campaign_id}/peaks"):
         assert c["ANALYSIS_ROWS_MAX"] == next(m.le for m in _query(path, "limit").metadata if hasattr(m, "le")), path
+    # 목록 쪽 상한 = GET /campaigns 의 limit 상한
+    assert c["CAMPAIGNS_LIST_MAX"] == next(m.le for m in _query("/api/v1/campaigns", "limit").metadata if hasattr(m, "le"))
+
+
+def test_the_change_events_and_page_bound_are_the_backend_ones():
+    """바뀐 것 목록(포털 공통 계약 R1) — MCP 의 사건 이름 · 쪽 상한이 백엔드 GET /changes 가 받는 것과 같다(이름은 dynaforge. 머리)."""
+    c = _server_constants()
+    from app.modules.changes import services as CH
+    assert c["CHANGE_EVENTS"] == CH.EVENTS and all(e.startswith("dynaforge.") and e.count(".") == 2 for e in CH.EVENTS)
+    assert c["CHANGES_LIMIT_MAX"] == CH.LIMIT_MAX == next(m.le for m in _query("/api/v1/changes", "limit").metadata
+                                                          if hasattr(m, "le"))
+
+
+@needs_mcp
+def test_the_change_feed_tool_names_every_event_and_its_bounds():
+    got = _probe("schemas", "list_changes")["tools"]["list_changes"]["properties"]
+    c = _server_constants()
+    assert all(e in got["kinds"]["description"] for e in c["CHANGE_EVENTS"])
+    assert f"1~{c['CHANGES_LIMIT_MAX']}" in got["limit"]["description"]
+    assert set(got) == {"cursor", "since", "kinds", "limit"}
 
 
 # ── 경로 칸 감싸기(검토 반영 11-11 · 재검토 11-12) ─────────────────────────────────────
@@ -360,6 +388,7 @@ PATHS = {   # 도구 → 백엔드가 받아야 할 경로(s 는 `_seg` 로 감�
     "ontology_object": "/api/v1/ontology/objects/{s}/{k}",
     "recipe_get": "/api/v1/recipes/{s}",
     "ingest_campaign_manifest": "/api/v1/campaigns/{s}/runs",
+    "delete_campaign": "/api/v1/campaigns/{s}",
 }
 
 

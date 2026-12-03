@@ -202,8 +202,9 @@ _PARITY = [
      "note": "보기는 report_cae 의 bridges(선 · 끊긴 사람 선 · 후보) — 확정 · 지우기는 REST POST · DELETE /reports/{id}/cae/bridges"
              "(리포트 주인 · 시스템 관리자). 웹 화면은 아직 없다"},
     {"feature": "캠페인 묶음 적재(런 목록 · 적재 상태)", "web": False, "mcp": True,
-     "note": "create_campaign · ingest_campaign_manifest · campaign_ingest_status(REST /campaigns …) — 리포트 본문은 REST intake 에 "
-             "campaign_id · run_key 를 붙여 보낸다. 웹 화면은 아직 없다"},
+     "note": "create_campaign · ingest_campaign_manifest · campaign_ingest_status · list_campaigns · get_campaign · update_campaign · "
+             "delete_campaign(REST /campaigns … — 지우기는 리포트를 남긴다) — 리포트 본문은 REST intake 에 campaign_id · run_key 를 붙여 "
+             "보낸다. 웹 화면은 아직 없다"},
     {"feature": "캠페인 런 출처 · 유효성(설정 세대 · 건강 판정)", "web": False, "mcp": True,
      "note": "campaign_provenance · campaign_health_table · report_health · set_campaign_health_thresholds — 출처 · 건강 수치는 "
              "런 목록(ingest_campaign_manifest)에 싣는다. 웹 화면은 아직 없다"},
@@ -219,6 +220,9 @@ _PARITY = [
              "set_campaign_criteria · set_campaign_sites · import_part_map · set_campaign_pair_rule). 웹 화면은 아직 없다"},
     {"feature": "캠페인 핫스팟 자리(덱 좌표 · 각도 사이 되풀이)", "web": False, "mcp": True,
      "note": "campaign_hotspot_sites · set_campaign_frame_offset — 결과 틀 + 이동값 = 덱 틀, bbox 포함률. 웹 화면은 아직 없다"},
+    {"feature": "바뀐 것 목록(사건 커서 — 포털 공통 계약 R1)", "web": False, "mcp": True,
+     "note": "list_changes(REST GET /changes) — 세션 · 파일 · 잡 · 리포트 · 캠페인 런 · 자동 실행 · 레시피 실행 사건을 시각 차례로. "
+             "게이트웨이가 묻고 이벤트로 다시 낸다"},
     {"feature": "덱 세션 판 · CAD 연결 · 파트 이름", "web": False, "mcp": True,
      "note": "get_session 응답의 environment · deck_revision_label · linked_cad · revision_warning(라벨 · 연결은 REST PATCH /sessions/{id}) · "
              "rename_session_part(*PART 제목 제자리 바꾸기)"},

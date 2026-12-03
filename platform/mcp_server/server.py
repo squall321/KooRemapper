@@ -1618,6 +1618,10 @@ async def report_upload_instructions(
 # 받는다 — intake 폼에선 비운 칸(FastAPI 가 None 으로 읽는다), 메타 고침에선 지우기, 캠페인에선 검사 없이 그대로 둔다.
 CAMPAIGN_THICKNESS_INPUTS = ("X", "Y", "Z", "x", "y", "z")   # 백엔드 CampaignBody.thickness_axis — 소문자는 대문자로 저장한다
 REQUIRED_EXTRACTIONS_MAX = 200                                 # 백엔드 campaigns/routes.py `_REQUIRED_MAX`
+CAMPAIGNS_LIST_MAX = 200                                       # 백엔드 campaigns/routes.py `_LIST_MAX`(GET /campaigns 의 limit 상한)
+# update_campaign 의 clear 로 비울 수 있는 칸 — 백엔드 CampaignPatch 의 칸에서 name(비울 수 없다)을 뺀 것
+CAMPAIGN_CLEARABLE = ("project", "dev_rev", "analysis_method", "analysis_target", "doe_strategy", "drop_height_mm", "duration_ms",
+                      "thickness_axis", "impactor")
 BUNDLE_CAMPAIGNS_MAX = 20                                      # 백엔드 campaigns/routes.py `_BUNDLE_CAMPAIGNS_MAX`
 _REPORT_META_ROW_OUT = {
     "id": "리포트 id — 다른 report_* 도구의 report_id.",
@@ -1662,6 +1666,27 @@ _CAMPAIGN_CREATED_OUT = {
     "created_at": "만든 시각(ISO 8601).",
 }
 CreateCampaignOut = _shape("CreateCampaignOut", {**_CAMPAIGN_CREATED_OUT, "environment": "응답을 낸 서버 환경."})
+ListCampaignsOut = _shape("ListCampaignsOut", {
+    "total": "거른 전체 캠페인 수(쪽과 무관).",
+    "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
+    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수).",
+    "environment": "응답을 낸 서버 환경.",
+})
+_CAMPAIGN_COUNTS_OUT = "런 수 — {listed, pending, received, skipped, rejected, with_report}. listed = 넷의 합(campaign_ingest_status 와 같은 셈)."
+GetCampaignOut = _shape("GetCampaignOut", {**_CAMPAIGN_CREATED_OUT, "counts": _CAMPAIGN_COUNTS_OUT,
+                                           "environment": "응답을 낸 서버 환경."})
+UpdateCampaignOut = _shape("UpdateCampaignOut", {
+    **_CAMPAIGN_CREATED_OUT,
+    "changed": "값이 바뀐 칸 이름 목록(같은 값을 다시 주면 빈 목록).",
+    "environment": "응답을 낸 서버 환경.",
+})
+DeleteCampaignOut = _shape("DeleteCampaignOut", {
+    "campaign_id": "지운 캠페인 id.",
+    "name": "지운 캠페인 이름.",
+    "removed": "함께 지운 행 수 — {runs, part_groups, criteria, sites, site_metrics}.",
+    "kept": "남긴 것의 수 — {reports(런에 묶였던 리포트 — 캠페인 밖 리포트로 남는다), bundles(이 캠페인을 담은 묶음 주소)}.",
+    "environment": "응답을 낸 서버 환경.",
+})
 IngestCampaignManifestOut = _shape("IngestCampaignManifestOut", {
     "campaign_id": "캠페인 id.",
     "added": "새로 더한 런 수(pending 으로 들어간다).",
@@ -1941,7 +1966,7 @@ CAMPAIGN_RUNS_MAX = 5000
 CLEARANCE_STATUSES = ("allow", "hold", "deleted")   # 백엔드 GET /campaigns/{id}/deletion-clearance 의 status 와 같아야 한다
 _A_REQUIRED = ("필수 추출 목록 — 항목마다 field(자유 글 128자까지 · 대소문자 · 앞뒤 공백은 가리지 않는다) · parts(정수 목록 · 없으면 모든 파트) · "
                "states(all · sampled — 기본 all, 모든 상태를 읽은 추출이어야 채워진다). 같은 항목이 둘이면 거절된다.")
-_A_CAMPAIGN_ID = "캠페인 id — create_campaign 응답의 campaign_id(같은 이름으로 다시 만들면 오류 글에 그 id 가 있다)."
+_A_CAMPAIGN_ID = "캠페인 id — create_campaign 응답 · list_campaigns 의 campaign_id."
 # 건강 판정 문턱(DF-03) — 열쇠 · 기본값은 백엔드 campaigns/health.py `DEFAULTS` 와 같아야 한다(test_mcp_tools_contract 가 대조한다)
 HEALTH_THRESHOLD_DEFAULTS = {"energy_ratio_max": 1.05, "hg_over_ie_max": 0.10, "added_mass_pct_max": 0.5, "ke0_rel_tol": 0.10,
                              "contact_energy_min_mJ": -100.0}
@@ -1985,9 +2010,10 @@ async def create_campaign(
     리포트를 보낸다(`report_upload_instructions`) → `campaign_ingest_status` 로 수를 맞춘다. 리포트 한 건을 세션에 바로 들이는 것은
     `ingest_report` 다.
 
-    같은 이름을 이미 썼으면 오류고 그 글에 있던 캠페인의 id 가 있다(id 를 잊었을 때도 이렇게 찾는다 — 캠페인 목록 · 고침 · 지우기
-    도구는 없다). 문턱 · 필수 추출은 나중에 `set_campaign_health_thresholds` · `set_campaign_required_extractions` 로 통째로 바꾼다.
-    필수 추출은 선택이지만 없으면 모든 런의 d3plot 삭제가 보류된다(`campaign_deletion_clearance`). 캠페인은 만든 사람만 본다.
+    같은 이름을 이미 썼으면 오류고 그 글에 있던 캠페인의 id 가 있다(id 를 잊었으면 `list_campaigns` 로 찾는다). 이름 · 과제 같은 설명
+    칸은 나중에 `update_campaign`, 문턱 · 필수 추출은 `set_campaign_health_thresholds` · `set_campaign_required_extractions` 로 통째로
+    바꾼다. 필수 추출은 선택이지만 없으면 모든 런의 d3plot 삭제가 보류된다(`campaign_deletion_clearance`). 캠페인은 만든 사람만 본다
+    (지우기는 `delete_campaign`).
 
     돌려주는 것 — campaign_id · 적은 칸 그대로 · health_thresholds(문턱 묶음 — values · ref · changed · defaults) ·
     required_extractions · created_at."""
@@ -1998,6 +2024,105 @@ async def create_campaign(
         "health_thresholds": health_thresholds, "required_extractions": required_extractions,
     }.items() if v is not None}
     return await _post(ctx, "/campaigns", body)
+
+
+@mcp.tool(annotations=_READ)
+async def list_campaigns(
+    ctx: Context,
+    project: Annotated[str | None, Field(max_length=64, description=(
+        "이 과제명의 캠페인만(선택 · 64자까지) — create_campaign 의 project 와 같은 글만 걸린다. 비우면 모두."))] = None,
+    q: Annotated[str | None, Field(max_length=255, description=(
+        "이름에 이 글이 든 캠페인만(선택 · 255자까지 · 대소문자 무시 · % 와 _ 도 글자 그대로). 비우면 모두."))] = None,
+    limit: Annotated[int, Field(ge=1, le=CAMPAIGNS_LIST_MAX, description=(
+        f"한 번에 받을 캠페인 수(1~{CAMPAIGNS_LIST_MAX} · 기본 50). total 은 이 값과 무관한 전체 수다."))] = 50,
+    offset: Annotated[int, Field(ge=0, description=(
+        "건너뛸 캠페인 수(0 이상) — offset + limit 이 total 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
+) -> ListCampaignsOut:
+    """내 캠페인 목록을 최근에 만든 것부터 돌려준다 — campaign_id 를 잊었거나 어떤 캠페인이 있는지 볼 때 쓴다.
+
+    한 캠페인의 칸과 상태별 런 수는 `get_campaign`, 런마다의 적재 상태는 `campaign_ingest_status`. 캠페인은 만든 사람만 본다 — 남의
+    캠페인은 목록에 없다. 과제(같은 글) · 이름 일부로 거를 수 있다.
+
+    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수)]."""
+    params: dict = {"limit": limit, "offset": offset}
+    if project:
+        params["project"] = project
+    if q:
+        params["q"] = q
+    return await _get(ctx, "/campaigns", params)
+
+
+@mcp.tool(annotations=_READ)
+async def get_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+) -> GetCampaignOut:
+    """캠페인 하나의 칸(이름 · 과제 · 개발단계 · 해석 칸 · 문턱 · 필수 추출)과 상태별 런 수를 돌려준다.
+
+    고치거나 지우기 전에 무엇인지 확인할 때, 런이 얼마나 들어왔는지 한눈에 볼 때 쓴다. 런마다의 상태 · 거절 까닭은
+    `campaign_ingest_status`, 내 캠페인 목록은 `list_campaigns`. 남의 캠페인 · 없는 캠페인은 오류(찾을 수 없다)다.
+
+    돌려주는 것 — create_campaign 응답의 칸 · counts{listed, pending, received, skipped, rejected, with_report}."""
+    return await _get(ctx, f"/campaigns/{_seg(campaign_id)}")
+
+
+@mcp.tool(annotations=_SET)
+async def update_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+    name: Annotated[str | None, Field(min_length=1, max_length=255, description=(
+        "새 이름(1~255자 · 앞뒤 공백은 떼고 저장한다) — 내 캠페인 안에서 하나뿐이어야 한다. null(기본)이면 그대로 · 이름은 비울 수 "
+        "없다."))] = None,
+    project: Annotated[str | None, Field(max_length=64, description="과제명(64자까지). null(기본)이면 그대로.")] = None,
+    dev_rev: Annotated[Literal[DEV_REV_CODES] | Literal[""] | None, Field(description=(
+        f"개발단계 — {_one_of(DEV_REV_CODES)}. 빈 글은 검사 없이 그대로 둔다. null(기본)이면 그대로."))] = None,
+    analysis_method: Annotated[str | None, Field(max_length=64, description="해석 방법(64자까지). null(기본)이면 그대로.")] = None,
+    analysis_target: Annotated[str | None, Field(max_length=64, description="해석 대상(64자까지). null(기본)이면 그대로.")] = None,
+    doe_strategy: Annotated[str | None, Field(max_length=64, description="DOE 전략(64자까지). null(기본)이면 그대로.")] = None,
+    drop_height_mm: Annotated[float | None, Field(ge=0, description="낙하 높이 mm(0 이상). null(기본)이면 그대로.")] = None,
+    duration_ms: Annotated[float | None, Field(ge=0, description="해석 지속 시간 ms(0 이상). null(기본)이면 그대로.")] = None,
+    thickness_axis: Annotated[Literal[CAMPAIGN_THICKNESS_INPUTS] | None, Field(description=(
+        "두께 축 — X · Y · Z(소문자도 받아 대문자로 저장한다). null(기본)이면 그대로."))] = None,
+    impactor: Annotated[dict | None, Field(description=(
+        "충격자 {mass_g(g), height_mm(mm), ke_mj(mJ)} — 통째로 바뀐다(안 준 열쇠는 null · 모두 0 이상 · 다른 열쇠는 거절). 예 "
+        "{\"mass_g\": 32.5}. null(기본)이면 그대로."))] = None,
+    clear: Annotated[list[Literal[CAMPAIGN_CLEARABLE]] | None, Field(max_length=len(CAMPAIGN_CLEARABLE), description=(
+        f"비울 칸 이름(선택) — {_one_of(CAMPAIGN_CLEARABLE)}. 같은 칸을 값과 함께 주면 거절된다."))] = None,
+) -> UpdateCampaignOut:
+    """캠페인의 설명 칸(이름 · 과제 · 개발단계 · 해석 방법 · 해석 대상 · DOE 전략 · 낙하 높이 · 지속 시간 · 두께 축 · 충격자)을 고친다.
+
+    이름을 잘못 지었거나 과제 · 높이 같은 칸을 바로잡을 때 쓴다. 준 칸만 바꾸고 null 인 칸은 그대로 두며, 비우려면 clear 에 칸 이름을 준다.
+    검사는 create_campaign 과 같다. 문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값은 이 도구가 아니라 `set_campaign_settings`
+    (또는 구역마다 set_campaign_*)다. 바꾼 이름이 내 다른 캠페인과 같으면 오류고 그 글에 그 캠페인의 id 가 있다 — 그때는 아무것도 바뀌지
+    않는다. 바꿀 칸이 하나도 없으면 거절된다. 캠페인 주인만 바꾼다. 덮어쓰기라 같은 값을 다시 보내도 결과가 같다.
+
+    돌려주는 것 — 고친 캠페인 칸(create_campaign 응답과 같은 꼴) · changed(값이 바뀐 칸 이름)."""
+    body = {k: v for k, v in {
+        "name": name, "project": project, "dev_rev": dev_rev, "analysis_method": analysis_method,
+        "analysis_target": analysis_target, "doe_strategy": doe_strategy, "drop_height_mm": drop_height_mm,
+        "duration_ms": duration_ms, "thickness_axis": thickness_axis, "impactor": impactor,
+    }.items() if v is not None}
+    both = sorted(set(body) & set(clear or ()))
+    if both:
+        raise ValueError(f"같은 칸을 값과 함께 비울 수 없다 — {', '.join(both)}")
+    body.update(dict.fromkeys(clear or ()))          # REST 는 null 을 비움으로 읽는다
+    return await _patch(ctx, f"/campaigns/{_seg(campaign_id)}", body)
+
+
+@mcp.tool(annotations=_DELETE)
+async def delete_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+) -> DeleteCampaignOut:
+    """캠페인과 그 런 목록 · 부품 무리 · 기준값 · 자리를 지운다(되돌릴 수 없다) — 런에 묶였던 리포트는 지우지 않고 남긴다.
+
+    잘못 만든 캠페인 · 다 쓴 캠페인을 정리할 때 쓴다. 지우기 전에 `get_campaign` 으로 무엇인지 확인한다. 리포트 · 세션 · 파일은 그대로
+    남아 캠페인 밖 리포트가 된다 — 런에 실렸던 출처 · 건강 · 추출 · 설정 세대는 런과 함께 사라진다(`report_health` 는 캠페인 없음으로
+    답한다). 이 캠페인을 담은 보고서용 묶음의 판도 남는다(지은 때의 숫자 그대로 · 같은 주소로 다시 짓기는 안 된다). 리포트까지 지우려면
+    `delete_report`. 캠페인 주인만 지운다 — 남의 캠페인 · 없는 캠페인 · 이미 지운 캠페인은 오류(찾을 수 없다)다.
+
+    돌려주는 것 — campaign_id · name · removed{runs, part_groups, criteria, sites, site_metrics} · kept{reports, bundles}."""
+    return await _delete(ctx, f"/campaigns/{_seg(campaign_id)}")
 
 
 @mcp.tool(annotations=_SET)
@@ -5172,6 +5297,57 @@ async def recipe_deprecate(
     return await _post(ctx, f"/recipes/{_seg(name)}/deprecate", {"reason": reason})
 
 
+
+
+# ── 바뀐 것 목록(포털 공통 계약 R1) — 게이트웨이가 커서로 묻고 io.modelcontextprotocol/events 로 다시 낸다 ─────────────────────
+# 사건 이름 · 쪽 상한은 백엔드 changes/services.py `EVENTS` · `LIMIT_MAX` 와 같아야 한다(test_mcp_tools_contract 가 대조한다)
+CHANGE_EVENTS = ("dynaforge.session.created", "dynaforge.file.uploaded", "dynaforge.job.finished", "dynaforge.report.ingested",
+                 "dynaforge.campaign_run.ingested", "dynaforge.auto_run.finished", "dynaforge.recipe_run.finished")
+CHANGES_LIMIT_MAX = 500
+ListChangesOut = _shape("ListChangesOut", {
+    "events": ("사건 줄(시각 · 이름 · id 오름) — [{event, at(ISO 8601), id, session_id(없으면 null), 요약 칸}]. 요약 칸 — "
+               "session.created: name · file.uploaded: filename · size_bytes · job.finished: operation · status · report.ingested: "
+               "kind · label · campaign_run.ingested: campaign_id · run_key · report_id · auto_run.finished: state · profile · report_id · "
+               "recipe_run.finished: status · recipe · version."),
+    "next_cursor": "다음 호출의 cursor — 사건이 없으면 받은 cursor 그대로(cursor 없이 불렀는데 사건이 없으면 null).",
+    "truncated": "true 면 이 쪽 뒤에 사건이 더 있다 — next_cursor 로 곧바로 이어 받는다.",
+    "environment": "응답을 낸 서버 환경 — dev · prod · unknown.",
+})
+
+
+@mcp.tool(annotations=_READ)
+async def list_changes(
+    ctx: Context,
+    cursor: Annotated[str | None, Field(max_length=512, description=(
+        "앞 호출의 next_cursor 를 그대로(불투명 글 · 512자까지). 비우면 since 부터, since 도 비우면 맨 처음부터 읽는다."))] = None,
+    since: Annotated[str | None, Field(max_length=64, description=(
+        "이 시각 이후(같은 시각 포함)의 사건만(선택) — ISO 8601 꼴 YYYY-MM-DDThh:mm:ssZ(시간대가 없으면 UTC로 읽는다). cursor 와 함께 "
+        "주면 둘 다 건다."))] = None,
+    kinds: Annotated[list[Literal[CHANGE_EVENTS]] | None, Field(max_length=len(CHANGE_EVENTS), description=(
+        f"이 사건만(선택 · 비우면 모두) — {_one_of(CHANGE_EVENTS)}. 거르기를 바꿔도 같은 cursor 로 이어 받을 수 있다."))] = None,
+    limit: Annotated[int, Field(ge=1, le=CHANGES_LIMIT_MAX, description=(
+        f"한 쪽의 최대 사건 수(1~{CHANGES_LIMIT_MAX} · 기본 100). truncated 가 true 면 next_cursor 로 이어 받는다."))] = 100,
+) -> ListChangesOut:
+    """DynaForge 에서 바뀐 것(새 세션 · 올린 파일 · 끝난 잡 · 들인 리포트 · 캠페인 런 반입 · 끝난 자동 실행 · 끝난 레시피 실행)을 시각 차례로 돌려준다.
+
+    언제 — 마지막으로 본 뒤 무엇이 생겼는지 물을 때 주기적으로 부른다. 첫 호출은 cursor 없이(since 로 시작 시각을 줄 수 있다), 다음은
+    앞 응답의 next_cursor 를 그대로 준다. 사건 하나의 자세한 것은 그 대상의 도구 — get_session · get_job · report_summary ·
+    get_campaign · campaign_ingest_status · auto_status · recipe_get. 자동 파이프라인이 다시 해석할 덱을 고르는 것은 auto_changes 다.
+
+    돌려주는 것 — events[{event, at, id, session_id, 요약 칸}] · next_cursor · truncated. 차례는 (시각 · 이름 · id) 오름이라 같은 시각이
+    여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다.
+
+    시야 — 부른 사람이 그 대상을 읽을 수 있는 사건만 나온다(세션 · 파일 · 잡 · 리포트는 공개 범위와 리포트 읽기 규칙, 캠페인 런 · 자동 실행 ·
+    레시피 실행은 주인 것). 지워진 대상의 사건은 나오지 않는다. 시각은 행에 적힌 때라, 오래 걸린 반입이 늦게 커밋되면 이미 지난 cursor
+    뒤로 오지 않을 수 있다. 틀린 cursor 는 오류다. 읽기만 한다."""
+    params: dict = {"limit": limit}
+    if cursor:
+        params["cursor"] = cursor
+    if since:
+        params["since"] = since
+    if kinds:
+        params["kinds"] = ",".join(dict.fromkeys(kinds))
+    return await _get(ctx, "/changes", params)
 
 
 # ── 자동 파이프라인(포털 계약 v1.1 — 계획 docs/01-plan/features/auto-pipeline-1127.plan.md) ─────────────────────
