@@ -754,3 +754,56 @@ async def test_a_hand_confirm_racing_a_report_delete_is_a_404_and_leaves_no_line
         assert await _live(rid) == [], "지운 리포트의 선이 남았다"
     finally:
         await _drop(uid, sid, [task])
+
+
+async def test_a_meta_save_racing_a_report_delete_is_a_404(db, monkeypatch):
+    """메타 저장(PATCH /reports/{id})이 리포트를 읽은 뒤 그 리포트가 지워지면 예전엔 쓰기가 StaleDataError(0 행)로 깨져 일반 500 이었다
+    (재검토 11-14 F-10 · 기계 잇기 둘 P6 — main 에도 있던 것). 이제 저장은 리포트 행을 먼저 잠그고, 잠글 행이 없으면 404 다."""
+    import httpx
+
+    from app.main import create_app
+    from app.modules.reports import services as rsvc
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="P0", code="dv1")
+        real = rsvc.update_report_meta
+
+        async def delete_first(sdb, report, **kw):
+            async with SessionLocal() as other:                  # 라우트가 리포트를 읽은 뒤 · 쓰기 전에 주인이 지운다(커밋)
+                await other.execute(delete(ImpactReport).where(ImpactReport.id == rid))
+                await other.commit()
+            return await real(sdb, report, **kw)
+        monkeypatch.setattr(rsvc, "update_report_meta", delete_first)
+        app = create_app()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                     base_url="http://test") as c:
+            r = await c.patch(f"/api/v1/reports/{rid}", json={"label": "새 이름", "dev_rev": "dv2"},
+                              headers={"authorization": f"Bearer {security.create_access_token(uid)}"})
+        assert r.status_code == 404, (r.status_code, r.text[:300])
+        assert await _live(rid) == [], "지운 리포트의 선이 남았다"
+    finally:
+        await _drop(uid, sid)
+
+
+async def test_two_overlapping_meta_saves_end_on_the_later_one_over_the_earlier(db):
+    """한 리포트의 메타 저장 둘이 겹치면(둘 다 저장 전에 리포트를 읽었다) 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고, 선은 그
+    결과(합친 메타)를 따른다. 예전엔 뒤의 저장이 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 옛 이름으로 선을 옮겼다(기계 잇기 둘 발견 7
+    — 다음 자동 잇기 회차까지 메타와 선이 어긋났다). 허브가 모르는 이름이라 선은 글자 그대로의 판이다."""
+    from app.modules.reports import services as rsvc
+    t = _tag()
+    p0, p1 = f"MO0-{t}", f"MO1-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project=p0, code="dv1")
+        async with SessionLocal() as a, SessionLocal() as b:
+            rb = await b.get(ImpactReport, rid)                  # 뒤의 저장이 먼저 읽어 둔 리포트(옛 메타)
+            await b.commit()
+            ra = await a.get(ImpactReport, rid)
+            await rsvc.update_report_meta(a, ra, project=p1)     # 앞 저장 — 과제명을 바꾸고 굳힌다
+            await rsvc.update_report_meta(b, rb, dev_rev="dv2")  # 뒤 저장 — 판만 바꾼다
+        async with SessionLocal() as f:
+            em = (await f.execute(select(ImpactReport.eng_meta).where(ImpactReport.id == rid))).scalar_one()
+        assert (em.get("project"), em.get("dev_revision", {}).get("code")) == (p1, "dv2"), em
+        assert await _live(rid) == [f"{p1}@dv2"], "선이 합친 메타를 따르지 않는다"
+    finally:
+        await _drop(uid, sid, [p0, p1])

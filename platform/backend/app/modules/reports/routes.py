@@ -444,6 +444,8 @@ async def patch_report_meta(
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    except bridges.ReportGone:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌다")
     return ok(ReportRead.model_validate(r).model_dump(), message="메타 갱신됨")
 
 

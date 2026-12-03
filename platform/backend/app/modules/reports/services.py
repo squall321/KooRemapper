@@ -499,7 +499,14 @@ async def update_report_meta(
     시맨틱: None=건드리지 않음, **빈 문자열("")=그 필드 삭제**, 값=설정. (빈 값을
     조용히 무시하면 '칸 비우고 저장'이 no-op 이 되어 낡은 과제로 등재될 수 있다.)
     kfile_id 는 세션 소속 검증.
+
+    ★리포트 행을 먼저 잠그고 **새로 읽은 뒤** 고친다 — 겹친 저장 둘이면 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고 선도 그 결과를
+    따른다(예전엔 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 이름으로 선을 옮겼다 — 기계 잇기 둘 발견 7). 그사이 리포트가 지워졌으면
+    `bridges.ReportGone`(→ 404 — 예전엔 쓰기가 StaleDataError 로 깨져 500, 재검토 11-14 F-10). 잠금 차례는 리포트 행 먼저 — 잇기
+    (`lock_reports` → 판 이름)와 같다.
     """
+    await bridges.lock_report(db, report.id)
+    await db.refresh(report)
     if label is not None:
         report.label = label or None
     if focus is not None:
