@@ -987,7 +987,7 @@ async def test_a_move_pressed_while_the_sync_lock_is_held_is_refused_and_names_w
             finally:
                 await other.rollback()
             msg = r.json()["message"]
-            assert r.status_code == 409 and msg.startswith("busy: ") and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
+            assert r.status_code == 409 and msg == plm_sync.BUSY_PRESS, (r.status_code, r.text[:300])   # 두 누름이 같은 글
             listed = (await c.get(f"{P}/ontology/merged-tasks")).json()["data"]
             assert [m["revisions"] for m in listed if m["key"] == a] == [[f"{a}@dv1"]], "busy 로 답하고도 옮겼다"
     finally:

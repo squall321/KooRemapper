@@ -377,8 +377,7 @@ async def apply_links(body: ApplyLinks, actor: User = Depends(require_system_adm
     그 잠금을 쥐는 길(`plm_sync.LOCK_HOLDERS`) 가운데 하나가 돌고 있으면 409 `busy`."""
     from app.worker import plm_sync
     if not await plm_sync.try_lock(db):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"busy: 지금 {plm_sync.LOCK_HOLDERS} 가운데 하나가 돈다 — 끝난 뒤 다시 누르세요")
+        raise HTTPException(status.HTTP_409_CONFLICT, plm_sync.BUSY_PRESS)
     done = await svc.apply_task_links(db, only=body.only)
     await db.commit()
     logger.info("task links applied by %s — 이음 %s · 사람 판 %s · 합친 과제 %s · 끊음 %s", actor.email,
@@ -614,8 +613,7 @@ async def move_merged(task_key: str, body: MoveIn, actor: User = Depends(require
     누른다. 까닭은 문구에 일어난 그대로 적힌다)."""
     from app.worker import plm_sync
     if not await plm_sync.try_lock(db):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"busy: 지금 {plm_sync.LOCK_HOLDERS} 가운데 하나가 돌고 있습니다 — 끝난 뒤 다시 누르세요")
+        raise HTTPException(status.HTTP_409_CONFLICT, plm_sync.BUSY_PRESS)
     got = await svc.move_merged_task(db, task_key, by=actor.email, note=body.note)
     if not got.get("ok"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{got.get('error')}: {got.get('detail') or ''}")

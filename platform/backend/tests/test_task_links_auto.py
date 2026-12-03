@@ -1071,7 +1071,7 @@ async def test_the_admin_apply_is_refused_while_a_receive_holds_the_lock(db):
                                  headers={"authorization": f"Bearer {security.create_access_token(a.id)}"})
             await holder.rollback()
         msg = r.json()["message"]
-        assert r.status_code == 409 and msg.startswith("busy: ") and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
+        assert r.status_code == 409 and msg == plm_sync.BUSY_PRESS and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
     finally:
         await _drop(db, a, sa)
 
