@@ -470,6 +470,37 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     return 0;
 }
 
+// target_pid · target_pids — assemble 항목과 같은 함수로 읽는다(all · N · N-M · [목록] · 2026-12-03). 예전엔 단독 bend · formstrain ·
+//   refine · elform 이 target_pid 를 std::stoi 하나로 읽고 target_pids 는 버렸다 — 「target_pids: [1, 2]」 가 모든 파트를 고쳤고,
+//   「target_pid: [1, 2]」 도 stoi 가 실패해 0(모든 파트)이 됐다. 숫자가 아닌 값은 예전처럼 건너뛴다(assemble 과 같다).
+//   값이 빈 줄(블록 목록 「- N」 을 아래에 적은 꼴)은 assemble 도 읽지 않는다 — 예전 단독 명령은 이 키에 D12 경고를 냈으므로 그 알림을
+//   잃지 않게 경고 한 줄을 낸다(값 처리는 assemble 과 같다)
+template <typename Op>
+static bool readTargetPid(const std::string& key, const std::string& val, Op& op, const char* tag, ConsoleOutput& console) {
+    if (key != "target_pid" && key != "target_pids") return false;
+    if (val.empty())
+        console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — 블록 목록(「- N」 줄)은 읽지 않는다. [1, 3] 처럼 한 줄에 "
+                        "적어라(assemble 항목도 같다)");
+    try {
+        AssemblyConfigReader::parsePidValue(val, [&](int p) { op.targetPid = p; },
+                                            [&](int p) { op.targetPids.push_back(p); });
+    } catch (...) {}
+    return true;
+}
+
+// target_pids 목록이면 PID 마다 한 번씩 적용한다 — assemble(runAssemble)이 formstrain · refine · elform 을 펼치는 꼴 그대로
+template <typename Op, typename Fn>
+static bool applyPerPid(const Op& op, Fn apply) {
+    if (op.targetPids.empty()) return apply(op);
+    for (int pid : op.targetPids) {
+        Op one = op;
+        one.targetPid = pid;
+        one.targetPids.clear();
+        if (!apply(one)) return false;
+    }
+    return true;
+}
+
 // 단독 명령도 assemble 과 같은 규칙으로 값을 검사한다 — 예전엔 검증 없이 적용해 bend(source 누락)는 SIGSEGV,
 // indent(points·r1/r2 누락)는 abort 했고, offset connection_mode: shared·iga element_size: 0 같은 값은 조용히 통과했다.
 // pidRefsRaw — op 구조체가 아니라 AssemblyOperation 에 있는 키(pid_refs)의 원문. 빈 값이면 키를 안 준 것이다.
@@ -737,7 +768,8 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BendOperation op;
-    auto keyGuard = standaloneKeys("bend", {"target_pid", "plane", "mode", "source", "dat_file", "dat_top", "dat_bottom", "expression"});
+    auto keyGuard = standaloneKeys("bend", {"target_pid", "target_pids", "plane", "mode", "source", "dat_file", "dat_top", "dat_bottom",
+                                            "expression"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -750,7 +782,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (readTargetPid(key, val, op, "bend", console)) {}
         else if (key == "plane") op.plane = val;
         else if (key == "mode") op.mode = val;
         else if (key == "source") op.source = val;
@@ -886,7 +918,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     FormStrainOperation op;
-    auto keyGuard = standaloneKeys("formstrain", {"target_pid", "shell_thickness", "min_curvature"});
+    auto keyGuard = standaloneKeys("formstrain", {"target_pid", "target_pids", "shell_thickness", "min_curvature"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -899,7 +931,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (readTargetPid(key, val, op, "formstrain", console)) {}
         else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
         else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
     }
@@ -915,7 +947,9 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyFormStrain(op)) { console.error(assembler.getErrorMessage()); return 1; }
+    if (!applyPerPid(op, [&](const FormStrainOperation& o) { return assembler.applyFormStrain(o); })) {
+        console.error(assembler.getErrorMessage()); return 1;
+    }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "formstrain", console)) return 1;
     console.println("[formstrain] Done -> " + outputPrefix + ".k");
@@ -995,7 +1029,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RefineOperation op;
-    auto keyGuard = standaloneKeys("refine", {"target_pid", "ratio"});
+    auto keyGuard = standaloneKeys("refine", {"target_pid", "target_pids", "ratio"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -1008,7 +1042,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (readTargetPid(key, val, op, "refine", console)) {}
         else if (key == "ratio") { try { op.ratio = std::stoi(val); } catch(...) {} }
     }
     f.close();
@@ -1023,7 +1057,9 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyRefine(op)) { console.error(assembler.getErrorMessage()); return 1; }
+    if (!applyPerPid(op, [&](const RefineOperation& o) { return assembler.applyRefine(o); })) {
+        console.error(assembler.getErrorMessage()); return 1;
+    }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "refine", console)) return 1;
     console.println("[refine] Done -> " + outputPrefix + ".k");
@@ -1048,7 +1084,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     ElformOperation op;
-    auto keyGuard = standaloneKeys("elform", {"target_pid", "target_elform"});
+    auto keyGuard = standaloneKeys("elform", {"target_pid", "target_pids", "target_elform"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -1061,7 +1097,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (readTargetPid(key, val, op, "elform", console)) {}
         else if (key == "target_elform") op.targetElform = val;
     }
     f.close();
@@ -1076,7 +1112,9 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyElform(op)) { console.error(assembler.getErrorMessage()); return 1; }
+    if (!applyPerPid(op, [&](const ElformOperation& o) { return assembler.applyElform(o); })) {
+        console.error(assembler.getErrorMessage()); return 1;
+    }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "elform", console)) return 1;
     console.println("[elform] Done -> " + outputPrefix + ".k");

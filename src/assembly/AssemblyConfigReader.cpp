@@ -1267,58 +1267,8 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 else setSingle(pid); // ops without multi-pid: use first value
                             };
 
-                            std::string v = val;
-                            // Normalize case for "all"
-                            std::string vl = v;
-                            for (auto& c : vl) c = (char)tolower((unsigned char)c);
-
-                            // Helper: expand a single token that may be "N", "N-M" range
-                            auto expandToken = [](const std::string& tok, std::vector<int>& out) {
-                                size_t a = tok.find_first_not_of(" \t");
-                                if (a == std::string::npos) return;
-                                std::string s = tok.substr(a);
-                                // Trim trailing whitespace
-                                size_t b = s.find_last_not_of(" \t");
-                                if (b != std::string::npos) s = s.substr(0, b + 1);
-                                // Check for range: "N-M"
-                                size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
-                                if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
-                                    int lo = std::stoi(s.substr(0, dash));
-                                    int hi = std::stoi(s.substr(dash + 1));
-                                    if (lo > hi) std::swap(lo, hi);
-                                    for (int p = lo; p <= hi; ++p) out.push_back(p);
-                                } else {
-                                    out.push_back(std::stoi(s));
-                                }
-                            };
-
-                            if (vl == "all") {
-                                setSingle(0);  // 0 = all
-                            } else if (!v.empty() && v.front() == '[') {
-                                // List: [1, 2, 3] or [1-3, 5, 7-9]
-                                std::string inner = v.substr(1, v.size() - 2);
-                                std::istringstream ss(inner);
-                                std::string tok;
-                                bool first = true;
-                                while (std::getline(ss, tok, ',')) {
-                                    std::vector<int> pids;
-                                    expandToken(tok, pids);
-                                    for (int pid : pids) {
-                                        if (first) { setSingle(-1); first = false; }
-                                        pushMulti(pid);
-                                    }
-                                }
-                            } else {
-                                // Single value or range: "3" or "1-5"
-                                std::vector<int> pids;
-                                expandToken(v, pids);
-                                if (pids.size() == 1) {
-                                    setSingle(pids[0]);
-                                } else {
-                                    setSingle(-1);
-                                    for (int pid : pids) pushMulti(pid);
-                                }
-                            }
+                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue
+                            parsePidValue(val, setSingle, pushMulti);
                         } else if (key == "pid_refs") {
                             // 연산 공통 키 — 여기서 읽어 restack/merge 쪽으로 내려 준다.
                             // 예전엔 읽는 자리가 아예 없어 기본 strict 가 강제됐고,
@@ -1874,6 +1824,64 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
 // 오퍼레이션 값 검증 — assemble 과 단독 명령(bend·indent·offset·restack·iga 등)이 같은 규칙을 쓴다.
 // 단독 명령은 검증 없이 적용 함수로 넘겨 bend(source 누락)는 SIGSEGV, indent(points·r1/r2 누락)는 abort 했다.
+// target_pid · target_pids 값 — 예전엔 이 읽기가 위 operations[] 항목 안에만 있어 단독 bend · formstrain · refine · elform 은 target_pid 를
+//   std::stoi 하나로 읽고 target_pids 는 말없이 버렸다(목록 「[1, 2]」 는 stoi 가 실패해 0 = 모든 파트). 2026-12-03 부터 둘이 이 함수를 쓴다
+void AssemblyConfigReader::parsePidValue(const std::string& val, const std::function<void(int)>& setSingle,
+                                         const std::function<void(int)>& pushMulti) {
+    std::string v = val;
+    // Normalize case for "all"
+    std::string vl = v;
+    for (auto& c : vl) c = (char)tolower((unsigned char)c);
+
+    // Helper: expand a single token that may be "N", "N-M" range
+    auto expandToken = [](const std::string& tok, std::vector<int>& out) {
+        size_t a = tok.find_first_not_of(" \t");
+        if (a == std::string::npos) return;
+        std::string s = tok.substr(a);
+        // Trim trailing whitespace
+        size_t b = s.find_last_not_of(" \t");
+        if (b != std::string::npos) s = s.substr(0, b + 1);
+        // Check for range: "N-M"
+        size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
+        if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
+            int lo = std::stoi(s.substr(0, dash));
+            int hi = std::stoi(s.substr(dash + 1));
+            if (lo > hi) std::swap(lo, hi);
+            for (int p = lo; p <= hi; ++p) out.push_back(p);
+        } else {
+            out.push_back(std::stoi(s));
+        }
+    };
+
+    if (vl == "all") {
+        setSingle(0);  // 0 = all
+    } else if (!v.empty() && v.front() == '[') {
+        // List: [1, 2, 3] or [1-3, 5, 7-9]
+        std::string inner = v.substr(1, v.size() - 2);
+        std::istringstream ss(inner);
+        std::string tok;
+        bool first = true;
+        while (std::getline(ss, tok, ',')) {
+            std::vector<int> pids;
+            expandToken(tok, pids);
+            for (int pid : pids) {
+                if (first) { setSingle(-1); first = false; }
+                pushMulti(pid);
+            }
+        }
+    } else {
+        // Single value or range: "3" or "1-5"
+        std::vector<int> pids;
+        expandToken(v, pids);
+        if (pids.size() == 1) {
+            setSingle(pids[0]);
+        } else {
+            setSingle(-1);
+            for (int pid : pids) pushMulti(pid);
+        }
+    }
+}
+
 void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t i) {
     // pid_refs — 허용값 밖은 조용히 기본값(strict)으로 떨어지지 않게 값을 찍고 거부한다(D1).
     // restack·merge 두 op 만 읽는 키라 그 두 파서만 원문을 채운다.

@@ -1798,7 +1798,7 @@ material:                   # 선택 — 생략하면 대상 파트의 *MAT_ELAS
   nu: 0.3
 operations:
   - type: bend
-    target_pid: 1           # 0 또는 생략 = 모든 파트
+    target_pid: 1           # 0 또는 생략 = 모든 파트 · 여러 파트면 target_pids: [1, 3] (N-M 범위도)
     plane: xy               # xy | yz | zx  (x1,x2 = X,Y | Y,Z | Z,X)
     mode: deform            # deform(노드 이동 + 역응력) | stress(노드 그대로, 정응력)
     source: formula         # formula | dat | dat_pair
@@ -1809,6 +1809,12 @@ operations:
 ```
 
 > **v1.8.0 정정**: (1) 굽힘 평면 값은 `xy | yz | zx` 입니다. `xz` 는 거부됩니다(이전 help 와 이 문서의 `xz` 표기가 틀렸음). (2) config 는 최상위 `base_model`/`output` + `operations[].type: bend` 구조입니다. (3) `mode` 는 `deform | stress`, `source` 는 `formula | dat | dat_pair` 이고 모두 필수 검사 대상입니다(이전 help 의 `mode: formula` 는 거부). 단독 `bend` 명령도 assemble 과 같은 검사를 거칩니다(예전엔 검사 없이 source 누락 시 비정상 종료).
+
+> **target_pid · target_pids (2026-12-03 — bend · formstrain · refine · elform 단독 명령)**: 단독 명령도 assemble 항목과 **같은 함수**로
+> 읽는다 — `all` · `N` · `N-M` · `[1, 3, 5-7]`(생략 · `0` = 모든 파트). 목록이면 bend 는 그 파트들을 한 번에, formstrain · refine ·
+> elform 은 assemble 처럼 PID 마다 한 번씩 적용한다. 고치기 전 단독 명령은 `target_pid` 를 정수 하나로만 읽고 `target_pids` 는 말없이
+> 버려(D12 경고 「모르는 키 target_pids」 만 났다) **모든 파트**를 고쳤다 — `target_pid: [1, 3]` 도 정수로 못 읽어 모든 파트였다. 값을 비우고
+> 아래 줄에 `- 1` · `- 3` 으로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 단독 명령은 「값이 비었다」 경고 한 줄을 낸다.
 
 ### 수식 변수
 
@@ -1948,7 +1954,7 @@ output: formstrain_result
 dynain_embed: true           # 출력에 초기 변형률 셸 카드 임베드
 operations:
   - type: formstrain
-    target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지
+    target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다)
     shell_thickness: 0.0     # 0 = *SECTION_SHELL에서 자동
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
@@ -2020,7 +2026,7 @@ KooRemapper.exe refine <config.yaml>
 ```yaml
 model: base.k
 output: refined
-target_pid: 0            # 0 = 전체
+target_pid: 0            # 0 = 전체 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다 — PID 마다 한 번씩)
 ratio: 2                 # 2 또는 3
 ```
 
@@ -2054,7 +2060,7 @@ KooRemapper.exe elform <config.yaml>
 ```yaml
 model: base.k
 output: modified
-target_pid: 0
+target_pid: 0            # 0 = 전체 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다 — PID 마다 한 번씩)
 target_elform: "2"       # 숫자 또는 별칭
 ```
 

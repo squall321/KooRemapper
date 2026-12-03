@@ -2211,7 +2211,7 @@
           "type": "array",
           "required": false,
           "default": "null",
-          "desc": "List of part IDs to deform (e.g., [1, 2, 3]). When non-empty, overrides target_pid."
+          "desc": "List of part IDs to deform (e.g., [1, 2, 3]). When non-empty, overrides target_pid. The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines) is not read, as in assemble; the standalone command prints one warning for it."
         },
         {
           "path": "plane",
@@ -2592,7 +2592,7 @@
           "path": "operations[].target_pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs when target_pid = -1 or when multiple PIDs need processing. Each element is a positive integer (part ID). Range syntax supported (e.g., '1-5' expands to [1,2,3,4,5])."
+          "desc": "List of part IDs when target_pid = -1 or when multiple PIDs need processing. Each element is a positive integer (part ID). Range syntax supported (e.g., '1-5' expands to [1,2,3,4,5]). The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines) is not read, as in assemble; the standalone command prints one warning for it."
         },
         {
           "path": "operations[].shell_thickness",
@@ -3989,7 +3989,7 @@
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "List of part IDs to refine (alternative to target_pid); each element is an integer"
+          "desc": "List of part IDs to refine (alternative to target_pid); each element is an integer The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines) is not read, as in assemble; the standalone command prints one warning for it."
         },
         {
           "path": "ratio",
@@ -4080,7 +4080,7 @@
           "path": "target_pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs to modify (alternative to target_pid for multiple parts). Expands ranges like '1-5' to [1,2,3,4,5]",
+          "desc": "List of part IDs to modify (alternative to target_pid for multiple parts). Expands ranges like '1-5' to [1,2,3,4,5] The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines) is not read, as in assemble; the standalone command prints one warning for it.",
           "default": null
         },
         {

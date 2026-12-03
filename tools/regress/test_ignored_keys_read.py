@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+# D12 경고가 드러낸 「문서엔 있는데 op 이 말없이 버리던 키」 를 이제 읽어 산출이 그 값대로 바뀌는지 보는 회귀 시험
+"""무시하던 키를 읽는다 (2026-12-03 · 사용자 결정 「모두 읽게 고친다」).
+
+왜 이 시험이 있나.
+
+  D12(모르는 키 경고)를 넣고 보니 카탈로그 · 도움말 · 예제가 적는 키 몇이 op 에서 말없이 버려지고 있었다. 이 시험은 키마다 값이 산출을
+  바꾸는지(예전 판과 다른지) · D12 경고가 그 키에 더는 나오지 않는지를 본다.
+
+무엇을 보나.
+  K-1 단독 refine · elform · bend · formstrain 의 target_pids — 세 파트 가운데 [1, 3] 만 고친다(예전엔 모든 파트 · D12 경고 한 줄).
+      target_pid 에 목록을 줘도 같다(예전엔 std::stoi 가 실패해 0 = 모든 파트). 단독 산출 == assemble 산출(같은 값 읽기 함수).
+      블록 목록(값이 빈 줄 + 「- N」)은 assemble 처럼 읽지 않고 경고 한 줄
+
+usage: test_ignored_keys_read.py <KooRemapper 바이너리>
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+FAILS, OKS = [], []
+
+
+def check(name, cond, detail=""):
+    (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[-400:]))
+    print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
+    return cond
+
+
+def run(binary, d, *args):
+    p = subprocess.run([binary, *args], cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    return p.returncode, p.stdout + p.stderr
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def cubes(n=3):
+    """떨어진 육면체 n 개 — PID 마다 하나 · 섹션 · 재질도 PID 마다(elform 이 섹션을 바꿔도 남의 파트에 닿지 않게)."""
+    nodes, els, nid = [], [], 0
+    for p in range(1, n + 1):
+        base = nid
+        for z in (0, 1):
+            for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                nid += 1
+                nodes.append((nid, (p - 1) * 2.0 + x, y, z))
+        els.append((p, p, [base + i for i in range(1, 9)]))
+    s = "*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % t for t in nodes)
+    s += "*ELEMENT_SOLID\n" + "".join("%8d%8d" % (e, p) + "".join("%8d" % x for x in ns) + "\n" for e, p, ns in els)
+    for p in range(1, n + 1):
+        s += "*PART\nP%d\n%10d%10d%10d\n" % (p, p, p, 1)
+        s += "*SECTION_SOLID\n%10d%10d\n" % (p, 1)
+    s += "*MAT_ELASTIC\n%10d%10.3e%10.1f%10.2f\n*END\n" % (1, 7.85e-9, 210000.0, 0.3)
+    return s
+
+
+def bent3():
+    """formstrain 예제 덱(ㄱ 자로 꺾인 셸 판)을 세 벌 — PID 1 · 2 · 3, 번호는 1000 씩 띄운다."""
+    src = read(os.path.join(REPO, "examples", "formstrain", "bent_shell.k"))
+    nodes, els, kw = [], [], None
+    for l in src.splitlines():
+        if l.startswith("*"):
+            kw = l.strip()
+            continue
+        if l.startswith("$") or not l.strip():
+            continue
+        t = l.split()
+        if kw == "*NODE":
+            nodes.append((int(t[0]), float(t[1]), float(t[2]), float(t[3])))
+        elif kw == "*ELEMENT_SHELL":
+            els.append([int(x) for x in t])
+    out = "*KEYWORD\n*NODE\n"
+    for c in range(3):
+        out += "".join("%8d%16.6f%16.6f%16.6f\n" % (n + 1000 * c, x + 10 * c, y, z) for n, x, y, z in nodes)
+    out += "*ELEMENT_SHELL\n"
+    for c in range(3):
+        out += "".join("%8d%8d" % (e[0] + 1000 * c, c + 1) + "".join("%8d" % (x + 1000 * c) for x in e[2:6]) + "\n" for e in els)
+    for c in range(3):
+        out += "*PART\nBent %d\n%10d%10d%10d\n" % (c + 1, c + 1, 1, 1)
+    return out + src[src.index("*SECTION_SHELL"):]
+
+
+def blocks(path):
+    """{키워드: [데이터 줄]} — 주석 줄은 뺀다."""
+    out, kw = {}, None
+    for l in read(path).splitlines():
+        if l.startswith("*"):
+            kw = l.strip().split()[0]
+            out.setdefault(kw, [])
+            continue
+        if kw and l.strip() and not l.startswith("$"):
+            out[kw].append(l)
+    return out
+
+
+def solids(path):
+    """[(PID, 절점 수)] — 한 줄 꼴(eid pid n1..n8)과 머리 줄(eid pid) + 절점 두 줄 꼴(HEX20)을 차례로 읽는다."""
+    out, rows, i = [], blocks(path).get("*ELEMENT_SOLID", []), 0
+    while i < len(rows):
+        t = rows[i].split()
+        if len(t) == 2:
+            out.append((int(t[1]), 20))
+            i += 3
+        else:
+            out.append((int(t[1]), len(t) - 2))
+            i += 1
+    return out
+
+
+def solid_counts(path):
+    cnt = {}
+    for pid, _n in solids(path):
+        cnt[pid] = cnt.get(pid, 0) + 1
+    return cnt
+
+
+def nodes_of(path):
+    """번호 → 좌표(맨 8 · 16 칸 고정 폭)."""
+    return {int(l[:8]): tuple(float(l[8 + 16 * k:24 + 16 * k]) for k in range(3)) for l in blocks(path).get("*NODE", [])}
+
+
+def strain_shell_eids(path):
+    """formstrain 이 쓴 셸 초기 카드(*INITIAL_STRESS_SHELL — EPS 칸에 소성 변형률)의 카드 1 EID — 「eid nplane nthick ...」 줄
+    (칸 여덟 · 둘째 칸 1 · 셋째 칸 2)."""
+    eids, kw = [], None
+    for l in read(path).splitlines():
+        if l.startswith("*"):
+            kw = l.strip()
+            continue
+        if kw and kw.startswith("*INITIAL_STRESS_SHELL") and not l.startswith("$"):
+            t = l.split()
+            if len(t) == 8 and t[1] == "1" and t[2] == "2":
+                eids.append(int(t[0]))
+    return eids
+
+
+def no_unknown(out, key):
+    return ("모르는 키 %s " % key) not in out and ("모르는 키 %s\n" % key) not in out
+
+
+def body(path):
+    """$ 주석 줄을 뺀 덱 — 단독 · assemble 산출을 견준다(머리 주석에 경로 · 명령 이름이 들어간다)."""
+    return [l for l in read(path).splitlines() if not l.startswith("$")]
+
+
+def k1_target_pids(binary, root):
+    print("[K-1 단독 target_pids — refine · elform · bend · formstrain]")
+    d = os.path.join(root, "k1")
+    os.makedirs(d)
+    write(os.path.join(d, "cubes.k"), cubes())
+    write(os.path.join(d, "bent3.k"), bent3())
+    cases = {
+        "refine": "ratio: 2\n",
+        "elform": "target_elform: hex20\n",
+        "bend": "plane: xy\nmode: deform\nsource: formula\nexpression: \"0.1*x1\"\n",
+        "formstrain": "",
+    }
+    model = {"refine": "cubes.k", "elform": "cubes.k", "bend": "cubes.k", "formstrain": "bent3.k"}
+    for op, keys in cases.items():
+        for key in ("target_pids", "target_pid"):
+            tag = "%s_%s" % (op, key)
+            write(os.path.join(d, tag + ".yaml"), "model: %s\noutput: %s_out.k\n%s: [1, 3]\n%s" % (model[op], tag, key, keys))
+            rc, out = run(binary, d, op, tag + ".yaml")
+            deck = os.path.join(d, tag + "_out.k")
+            ok = rc == 0 and os.path.exists(deck)
+            if op == "refine":
+                got = solid_counts(deck) if ok else {}
+                check("★%s %s: [1, 3] — 파트 1 · 3 만 8 개로 나뉘고 파트 2 는 1 개(예전엔 셋 다 8)" % (op, key),
+                      got == {1: 8, 2: 1, 3: 8}, (rc, got, out[-300:]))
+            elif op == "elform":
+                sol = solids(deck) if ok else []
+                twenty = sorted(p for p, n in sol if n == 20)
+                eight = sorted(p for p, n in sol if n == 8)
+                check("★%s %s: [1, 3] — 파트 1 · 3 은 HEX20(세 줄 꼴) · 파트 2 는 HEX8 그대로(예전엔 셋 다 HEX20)" % (op, key),
+                      twenty == [1, 3] and eight == [2], (rc, twenty, eight, out[-300:]))
+            elif op == "bend":
+                before, after = nodes_of(os.path.join(d, "cubes.k")), (nodes_of(deck) if ok else {})
+                moved = sorted({(n - 1) // 8 + 1 for n in before if n in after and after[n] != before[n]})
+                check("★%s %s: [1, 3] — 파트 1 · 3 의 절점만 움직인다(파트 2 그대로 · 예전엔 셋 다)" % (op, key),
+                      moved == [1, 3], (rc, moved, out[-300:]))
+            else:
+                dyn = os.path.join(d, tag + "_out.dynain")
+                parts = sorted({e // 1000 + 1 for e in strain_shell_eids(dyn)}) if os.path.exists(dyn) else []
+                check("★%s %s: [1, 3] — 셸 초기 카드(EPS)는 파트 1 · 3 의 요소뿐(예전엔 셋 다)" % (op, key),
+                      rc == 0 and parts == [1, 3], (rc, parts, out[-300:]))
+            check("%s %s — D12 「모르는 키 target_pids」 경고가 없다" % (op, key), no_unknown(out, "target_pids"), out[-300:])
+        # 블록 목록(값이 빈 줄 + 「- N」)은 assemble 도 읽지 않는다 — 예전 단독 명령이 내던 D12 경고 대신 그 사실을 한 줄로 알린다
+        if op == "refine":
+            write(os.path.join(d, "blk.yaml"), "model: cubes.k\noutput: blk_out.k\ntarget_pids:\n  - 1\n  - 3\nratio: 2\n")
+            rc, out = run(binary, d, op, "blk.yaml")
+            check("refine target_pids 블록 목록 — 「값이 비었다 — 블록 목록(「- N」 줄)은 읽지 않는다」 경고 한 줄(assemble 과 같이 읽지 않는다)",
+                  rc == 0 and out.count("target_pids 값이 비었다") == 1, (rc, out[-300:]))
+        # 단독 == assemble — 같은 값 읽기 함수(AssemblyConfigReader::parsePidValue)와 같은 PID 마다 펼치기. 산출 이름이 같아야
+        #   덱 안의 *INCLUDE 이름도 같다 — assemble 은 아래 폴더에서 같은 이름으로 쓴다
+        a = os.path.join(d, "asm_" + op)
+        os.makedirs(a)
+        shutil.copy(os.path.join(d, model[op]), a)
+        tag = "%s_target_pids" % op
+        write(os.path.join(a, "a.yaml"), "base_model: %s\noutput: %s_out\noperations:\n  - type: %s\n    target_pids: [1, 3]\n%s"
+              % (model[op], tag, op, "".join("    " + l + "\n" for l in keys.splitlines())))
+        rc, out = run(binary, a, "assemble", "a.yaml")
+        same = rc == 0 and body(os.path.join(a, tag + "_out.k")) == body(os.path.join(d, tag + "_out.k"))
+        check("%s — 단독 산출 덱이 assemble 산출 덱과 같다(주석 줄 빼고)" % op, same, (rc, out[-300:]))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[-1])
+        return 2
+    binary = os.path.abspath(sys.argv[1])
+    root = tempfile.mkdtemp(prefix="ikr_")
+    try:
+        k1_target_pids(binary, root)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print()
+    if FAILS:
+        print("FAIL — %d 항 실패 / %d" % (len(FAILS), len(FAILS) + len(OKS)))
+        for f in FAILS:
+            print("  -", f)
+        return 1
+    print("ALL PASS — %d 항" % len(OKS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

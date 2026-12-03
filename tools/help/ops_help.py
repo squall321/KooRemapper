@@ -231,7 +231,10 @@ operations:
   - type: refine
     ratio: 2
 """}),
-   cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"])
+   cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"],
+   notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
+          "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
+          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -240,7 +243,10 @@ operations:
   - type: elform
     target_elform: 2
 """}),
-   cmds=[BOX_CMD, "KooRemapper elform elform.yaml"], outputs=["box_elform2.k"])
+   cmds=[BOX_CMD, "KooRemapper elform elform.yaml"], outputs=["box_elform2.k"],
+   notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
+          "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
+          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
@@ -549,7 +555,10 @@ operations:
    cmds=["KooRemapper formstrain fs.yaml"],
    outputs=["bent_formstrain.dynain"],
    notes=["대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다",
-          "target_pid 를 생략하면 조건에 맞는 모든 셸 파트"])
+          "target_pid 를 생략하면 조건에 맞는 모든 셸 파트",
+          "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
+          "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
+          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
 op("warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp",
    "KooRemapper warpage <config.yaml>",
    files=boxed({"warpage.yaml": """base_model: box.k
@@ -595,7 +604,10 @@ operations:
 """}),
    cmds=[BOX_CMD, "KooRemapper bend bend.yaml"], outputs=["box_bent.k"],
    notes=["plane: xy | yz | zx (x1,x2 = X,Y | Y,Z | Z,X). L1·L2 는 파트 평면 길이",
-          "mode: deform(노드 이동 + 역응력) | stress(응력만), source: formula | dat | dat_pair — 모두 필수 값 검사"])
+          "mode: deform(노드 이동 + 역응력) | stress(응력만), source: formula | dat | dat_pair — 모두 필수 값 검사",
+          "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
+          "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
+          "  값을 비우고 「- N」 줄로 적는 블록 목록은 assemble 처럼 읽지 않는다 — 경고 한 줄"])
 op("indent", "변형·초기응력", "다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)", "압입 엠보싱 찍힘 dent emboss",
    "KooRemapper indent <config.yaml>",
    files=boxed({"indent.yaml": """base_model: box.k
