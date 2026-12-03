@@ -1,0 +1,54 @@
+// 대표 업무의 MCP 도구 차례를 콘솔 화면의 길로 — 도구 하나 → 어디서 무엇을 누르나 · 갈 화면. 표에 없는 도구는 「화면 연결 없음」 으로 드러난다
+export interface ConsoleStep {
+  /** 무엇을 하나(한 줄) */
+  what: string
+  /** 어디서(화면 · 칸 · 단추) */
+  where: string
+  to: string
+  /** 아직 화면이 없거나 일부만 — 다음 판에서 채운다 */
+  pending?: string
+}
+
+const SESSION = '/sessions'
+export const STEP_MAP: Record<string, ConsoleStep> = {
+  list_sessions: { what: '세션 고르기', where: '세션 목록 — 이름으로 찾기 · 내 세션/공유받은 세션', to: SESSION },
+  create_session: { what: '세션 만들기', where: '세션 목록의 「새 세션」 — 이름 · 설명 · 공개 범위', to: `${SESSION}?new=1` },
+  get_session: { what: '세션 열기', where: '세션 화면 — 파일 · 작업 · 리포트', to: SESSION },
+  upload_kfile: { what: '덱(K파일) 올리기', where: '세션 화면의 파일 칸 「업로드」(인클루드가 하위 폴더면 「폴더」)', to: SESSION },
+  session_includes: { what: '*INCLUDE 빠짐 확인', where: '세션 화면 파일 칸 위의 경고(빠진 인클루드 · 정의 안 된 참조)', to: SESSION },
+  list_operations: { what: '할 수 있는 일 보기', where: '오퍼레이션 목록 — 분류별 · 찾기', to: '/operations' },
+  describe_operation: { what: '인자 · 옵션 알아보기', where: '오퍼레이션 목록에서 이름을 누르거나 세션의 실행 칸에서 고른다', to: '/operations' },
+  run_operation: { what: '오퍼레이션 실행', where: '세션 화면의 「오퍼레이션 실행」 — 고르고 · 칸을 채우고(「예제 채우기」) · 실행', to: SESSION },
+  get_job: { what: '작업 상태 보기', where: '작업 목록 · 작업 화면(끝나면 오른쪽 아래 알림)', to: '/jobs' },
+  get_job_outputs: { what: '산출 보기', where: '작업 화면의 산출 — SVG 는 「그림 보기」', to: '/jobs' },
+  download_result: { what: '결과 받기', where: '산출 파일 단추 · 「출력 모두 받기(zip)」', to: '/jobs' },
+  find_reports: { what: '리포트 찾기', where: '세션 화면의 리포트 칸', to: SESSION, pending: '세션을 건너 찾기 · 여러 리포트 비교는 다음 판' },
+  ingest_report: { what: '리포트 들이기', where: '세션 화면 리포트 칸의 「리포트 업로드」 · 「K 한 번에」(리포트 + 원본 K파일)', to: SESSION },
+  report_summary: { what: '요약 읽기', where: '리포트 화면 머리 — 과제 · 방향 · 높이 · 최고 심각도', to: SESSION },
+  report_worst_cases: { what: '최악 케이스', where: '리포트 화면의 「최악 케이스」 표', to: SESSION },
+  report_part_risk: { what: '파트 위험도', where: '리포트 화면 분석 탭 「파트 위험도」(?tab=parts)', to: SESSION },
+  report_directional: { what: '방향 취약도', where: '리포트 화면 분석 탭 「방향 취약도」(?tab=directional)', to: SESSION },
+  report_findings: { what: '발견사항', where: '리포트 화면의 발견사항 — 위험 · 경고 · 정보, 펼치면 권고', to: SESSION },
+  report_image: { what: '결과 이미지', where: '리포트 화면 분석 탭 「결과 이미지」(?tab=media)', to: SESSION },
+  list_session_files: { what: '세션 파일 보기', where: '세션 화면의 파일 칸', to: SESSION },
+  inspect_file: { what: '덱 살펴보기', where: '파일 줄을 펼친다 — 노드 · 요소 · 파트 · bbox · 연결도', to: SESSION },
+  mesh_surface_figure: { what: '겉모습 보기', where: '파일 줄의 상자 단추(3D 뷰어) — 돌려 보기 · 부품 찾기. 그림 파일은 오퍼레이션 surfview', to: SESSION },
+  mesh_section_figure: { what: '단면 보기', where: '3D 뷰어의 단면 — 방향 · 넘겨 보기 · 그림 받기. 그림 파일은 오퍼레이션 section', to: SESSION },
+  mesh_stack_diagram: { what: '층 모식도', where: '오퍼레이션 stackdiagram 실행 → 작업 화면에서 「그림 보기」', to: SESSION },
+  import_session_files: { what: '다른 과제 덱 가져오기', where: '공유받은 세션의 파일 칸 「내 세션으로 가져오기」(3D 뷰어의 두 번째 덱은 가져오지 않고 바로 견준다)', to: SESSION },
+  auto_profiles: { what: '프로파일 고르기', where: '자동 파이프라인', to: '/auto', pending: '화면은 다음 판' },
+  auto_changes: { what: '바뀐 덱 찾기', where: '자동 파이프라인', to: '/auto', pending: '화면은 다음 판' },
+  auto_check: { what: '제출 전 확인', where: '자동 파이프라인', to: '/auto', pending: '화면은 다음 판' },
+  auto_submit: { what: '해석 내기', where: '자동 파이프라인', to: '/auto', pending: '화면은 다음 판' },
+  auto_status: { what: '진행 보기', where: '자동 파이프라인(끝나면 알림)', to: '/auto', pending: '화면은 다음 판' },
+  auto_result: { what: '판정 받기', where: '자동 파이프라인 → 리포트 화면', to: '/auto', pending: '화면은 다음 판' },
+}
+
+// 업무마다 콘솔에서 알아 둘 것 — guide.json 의 note 는 MCP 도구 말로 적혀 있어 콘솔 말로 따로 둔다
+export const CONSOLE_NOTE: Record<string, string> = {
+  deck_ops: '*INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨진다 — 실행 전에 파일 칸 위의 경고를 본다. 큰 덱은 올리는 동안 진행 막대가 뜬다.',
+  report_review: '같은 그룹이 공유한 세션의 리포트도 열린다(읽기만). 분석 탭은 주소(?tab=)에 남아 링크로 건넬 수 있다.',
+  deck_view: '3D 뷰어 — 파일 줄의 상자 단추. 부품을 찾고 그 부품 단면을 넘겨 본다. 그림 오퍼레이션은 세션에 작업 · 산출 파일을 남긴다.',
+  section_compare: '3D 뷰어의 「두 번째 덱」 은 보이는 다른 세션(다른 과제)의 덱을 가져오지 않고 바로 견준다.',
+  auto_pipeline: '세션에 과제 · 개발 단계가 없으면 막힌다 — 세션 화면 맨 위 「허브 과제 · 개발 단계」 에서 정한다. 운영 스위치가 꺼져 있으면 제출이 거절된다.',
+}

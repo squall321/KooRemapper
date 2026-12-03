@@ -1,4 +1,4 @@
-// PreFit 기능·도구 카탈로그 — 실제 /operations(MCP와 동일 카탈로그)에 연결된 브랜딩 화면.
+// 오퍼레이션 목록 — /operations 카탈로그(MCP 와 같은 표)를 분류별로 · 찾기 · 이름을 누르면 인자 · 옵션 표
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search, Box } from 'lucide-react'
@@ -6,13 +6,11 @@ import { getOperation, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
 import { Badge, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
 import { OptionReference } from './OptionReference'
+import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
 import { CAT_LABEL, OP_KO, groupOps, opLabel } from '@/shared/lib/operations'
 import { InvocationBadges } from '@/shared/components/Labels'
 import { Modal } from '@/shared/components/Modal'
-
-// PreFit 서사에서 앞세우는 카테고리(설계 선반영의 두 기둥)
-const HOT_CATS = new Set(['material', 'deform'])
 
 export function OperationsPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['operations'], queryFn: listOperations })
@@ -29,42 +27,10 @@ export function OperationsPage() {
 
   return (
     <div>
-      {/* PreFit MCP 히어로 */}
-      <div
-        className="relative overflow-hidden rounded-xl p-6 mb-5 text-white"
-        style={{ background: 'linear-gradient(135deg,#0E1A54,#141E3B 60%,#0B1440)' }}
-      >
-        <div className="mono text-[11px] tracking-[0.2em] uppercase" style={{ color: '#8FA0F0' }}>
-          Capabilities · Model Context Protocol
-        </div>
-        <h1 className="mt-2 text-2xl font-extrabold leading-tight" style={{ letterSpacing: '-0.02em' }}>
-          PreFit의 모든 기능은 <span style={{ color: '#FF8A6B' }}>MCP 도구로 열려 있습니다.</span>
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed" style={{ color: '#B7C2E6', maxWidth: 640 }}>
-          재료 교체부터 굽힘 응력 반영·메시 변환·해석 설정까지 — 모든 기능을 Claude 같은 AI에서 자연어로 호출할 수 있습니다.
-          소수의 MCP 도구가 전체 기능을 감싸므로, 기능이 늘어도 같은 방식으로 바로 쓸 수 있습니다.
-        </p>
-        <div
-          className="mono mt-4 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px]"
-          style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(143,160,240,0.3)', color: '#DDE4FF' }}
-        >
-          <span style={{ color: '#8592BC' }}>mcp ▸</span> run_operation(<b style={{ color: '#7FE0A0' }}>"matdb"</b>, {'{'} materials: […] {'}'})
-        </div>
-        <div className="mt-5 flex flex-wrap gap-6">
-          {[
-            [data?.length ?? '—', '기능 (op)'],
-            [22, 'MCP 도구'],
-            [525, '재료 DB'],
-            [3, 'CLI · 웹 · MCP'],
-          ].map(([n, l]) => (
-            <div key={l as string}>
-              <div className="mono text-xl font-extrabold tabular-nums">{n}</div>
-              <div className="mono text-[11px] uppercase tracking-wide" style={{ color: '#8FA0F0' }}>{l}</div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-5 h-1 rounded-full" style={{ background: 'linear-gradient(90deg,#2E5BFF,#23A7D6,#46C36A,#F4C33E,#F6883E,#E8402C)' }} />
-      </div>
+      <PageHeader
+        title="오퍼레이션 목록"
+        desc={`덱에 할 수 있는 일 ${data?.length ?? '–'}가지 — KooRemapper 엔진이 돌린다. 이름을 누르면 인자 · 옵션 표를 보고, 실행은 세션 화면의 「오퍼레이션 실행」 에서 합니다.`}
+      />
 
       <div className="flex items-center gap-3 mb-4">
         <div className="relative flex-1 max-w-sm">
@@ -90,16 +56,18 @@ export function OperationsPage() {
                   <Card
                     key={o.name}
                     className="cursor-pointer hover:border-primary transition"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${o.name} — ${opLabel(o.name, o.summary)} 설명 보기`}
                     onClick={() => setSel(o.name)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(o.name) } }}
                   >
                     <CardBody className="py-3">
                       <div className="flex items-center gap-2 mb-1">
-                        <Box size={14} style={{ color: HOT_CATS.has(o.category) ? '#FF5A3C' : undefined }} className={HOT_CATS.has(o.category) ? '' : 'text-primary'} />
+                        <Box size={14} className="text-primary" aria-hidden />
                         <code className="text-sm font-medium">{o.name}</code>
-                        <span className="ml-auto inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide mono" style={{ color: '#1E9E63', border: '1px solid rgba(30,158,99,0.4)' }}>
-                          MCP
-                        </span>
-                        {o.requires_gmsh && <Badge tone="canceled">gmsh</Badge>}
+                        <span className="flex-1" />
+                        {o.requires_gmsh && <Badge tone="canceled" title="gmsh 가 있어야 돈다">gmsh 필요</Badge>}
                       </div>
                       <p className="text-xs text-muted line-clamp-2">{opLabel(o.name, o.summary)}</p>
                     </CardBody>
@@ -125,13 +93,12 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
             <>
               <div className="flex items-center gap-2 mb-1">
                 <InvocationBadges invocation={data.invocation} configStyle={data.config_style} />
-                <span className="ml-auto inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide mono" style={{ color: '#1E9E63', border: '1px solid rgba(30,158,99,0.4)' }}>MCP</span>
               </div>
               {OP_KO[data.name] && <p className="text-sm mb-1">{OP_KO[data.name]}</p>}
               <p className="text-sm text-muted mb-3">{data.description}</p>
-              <div className="mono text-[11px] text-muted mb-3 rounded-md p-2" style={{ background: 'var(--tw-prose-pre-bg,rgba(127,127,127,0.06))' }}>
-                run_operation("{data.name}", {'{'} … {'}'})  <span className="opacity-60">· MCP로 동일 호출</span>
-              </div>
+              <p className="text-xs text-muted mb-3">
+                실행은 세션 화면의 「오퍼레이션 실행」 에서 이 오퍼레이션을 고릅니다. Claude(MCP)에서는 <code>run_operation("{data.name}", …)</code> 로 같은 일을 합니다.
+              </p>
               <h3 className="text-xs font-semibold text-muted mb-1">인자</h3>
               <div className="space-y-1 mb-3">
                 {data.params.map((p) => (

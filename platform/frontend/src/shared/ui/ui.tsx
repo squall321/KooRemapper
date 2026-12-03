@@ -20,18 +20,19 @@ const btnSizes: Record<Size, string> = {
   md: 'h-9 px-3.5 text-sm',
 }
 
+/** 단추 모양 클래스 — 링크를 단추처럼 그릴 때(링크 안에 단추를 넣지 않는다 — 겹친 대화형) */
+export function buttonClass(variant: Variant = 'outline', size: Size = 'md', className?: string): string {
+  return cn(
+    'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition disabled:opacity-50 disabled:pointer-events-none',
+    btnVariants[variant], btnSizes[size], className,
+  )
+}
+
 export const Button = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }
 >(({ className, variant = 'outline', size = 'md', ...props }, ref) => (
-  <button
-    ref={ref}
-    className={cn(
-      'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition disabled:opacity-50 disabled:pointer-events-none',
-      btnVariants[variant], btnSizes[size], className,
-    )}
-    {...props}
-  />
+  <button ref={ref} className={buttonClass(variant, size, className)} {...props} />
 ))
 Button.displayName = 'Button'
 
