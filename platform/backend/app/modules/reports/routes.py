@@ -1075,7 +1075,11 @@ async def attach_ontology(
     길(GET · 같은 꾸러미 다시 붙이기)을 말한다. 굳히다 깨진 그 틈에 다른 붙이기가 굳었으면 답은 여느 500 인데 실려 있는 것은 그 붙이기의
     꾸러미다 — 글의 「옛 꾸러미 · 행 그대로」 가 그때는 맞지 않는다(재검토 11-15 RF-A-1, 글은 그대로 뒀다)."""
     r = await _require_owned_report(db, user, report_id)
-    raw, name = await _read_upload(file, what="온톨로지 꾸러미")
+    # 꾸러미 크기 상한(푼 뒤) — .gz 는 푸는 동안 끊고, 안 눌린 것도 같은 한도로 본다(사용자 결정 12-03 D9).
+    raw, name = await _read_upload(file, what="온톨로지 꾸러미", decompress_cap_mb=settings.max_onto_package_mb)
+    if len(raw) > settings.max_onto_package_mb * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            f"온톨로지 꾸러미가 상한(최대 {settings.max_onto_package_mb}MB)을 넘었습니다.")
     try:
         summary = await svc.attach_ontology(db, r, raw, filename=name or "")
     except OntoPackageError as exc:

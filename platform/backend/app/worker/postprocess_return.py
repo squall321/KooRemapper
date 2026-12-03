@@ -626,8 +626,9 @@ async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry:
     size, sha = pkg.get("size"), str(pkg.get("sha256") or "")
     if not isinstance(size, int) or not sha:
         return {"state": "failed", "why": "매니페스트의 꾸러미 칸에 크기 · sha256 이 없다"}
+    cap = min(cap, settings.max_onto_package_mb * 1024 * 1024)   # 꾸러미 상한 — 반입 상한보다 작다(사용자 결정 12-03 D9)
     if size > cap:
-        return {"state": "failed", "why": f"꾸러미가 반입 상한({settings.max_upload_mb} MB)보다 크다({size} 바이트)"}
+        return {"state": "failed", "why": f"꾸러미가 상한({cap // (1024 * 1024)} MB)보다 크다({size} 바이트)"}
     incoming = settings.storage_dir / ".incoming"
     incoming.mkdir(parents=True, exist_ok=True)
     part = incoming / f"{rid}.ontology.part"
