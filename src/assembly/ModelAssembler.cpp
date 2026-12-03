@@ -5747,6 +5747,7 @@ static bool ma_resultsHaveNonFinite(const std::vector<ElementResult>& results) {
     for (const auto& er : results) {
         if (!er.isValid) continue;
         if (badTensor(er.stress) || badTensor(er.strain)) return true;
+        for (const auto& t : er.ipStress) if (badTensor(t)) return true;
         if (er.isShell && (badTensor(er.stressTop) || badTensor(er.stressBottom) ||
                            !std::isfinite(er.epsTop) || !std::isfinite(er.epsBottom))) return true;
     }
@@ -5838,6 +5839,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (!er.isValid) continue;
             auto it = merged.find(er.elementId);
             if (it != merged.end()) {
+                // 적분점마다 쓴 쪽이 있으면 점마다 더한다 — 한 점(NINT 1)인 쪽은 그 값을 모든 점에 고르게 더한다(2026-12-03)
+                if (!er.ipStress.empty() || !it->second.ipStress.empty()) {
+                    auto& acc = it->second.ipStress;
+                    const size_t n = acc.empty() ? er.ipStress.size() : acc.size();
+                    if (acc.empty()) acc.assign(n, it->second.stress);
+                    for (size_t k = 0; k < n; ++k) acc[k] += er.ipStress.empty() ? er.stress : er.ipStress[k];
+                }
                 it->second.stress += er.stress;
                 it->second.strain += er.strain;
                 if (er.isShell) {
@@ -6121,19 +6129,24 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                             bool firstElem = true;
                             emb << std::scientific << std::setprecision(3);
                             for (const auto* er : solidResults) {
+                                // 적분점마다 쓴 요소(ipStress)는 NINT = 그 수 · Card 2 를 점마다 한 장(warpage 한 층 ELFORM 2 · 2026-12-03)
+                                const size_t nint = er->ipStress.empty() ? 1 : er->ipStress.size();
                                 if (firstElem) emb << initial_stress::card1Comment() << "\n";
-                                emb << initial_stress::card1(er->elementId) << "\n";   // I10×8 — InitialStressCard.h
+                                emb << initial_stress::card1(er->elementId, static_cast<int>(nint)) << "\n";   // I10×8 — InitialStressCard.h
                                 if (firstElem) {
                                     emb << "$#  sigxx     sigyy     sigzz     sigxy     sigyz     sigxz       eps\n";
                                     firstElem = false;
                                 }
-                                emb << std::setw(10) << er->stress.xx
-                                       << std::setw(10) << er->stress.yy
-                                       << std::setw(10) << er->stress.zz
-                                       << std::setw(10) << er->stress.xy
-                                       << std::setw(10) << er->stress.yz
-                                       << std::setw(10) << er->stress.xz
-                                       << std::setw(10) << 0.0 << "\n";
+                                for (size_t k = 0; k < nint; ++k) {
+                                    const StressTensor& t = er->ipStress.empty() ? er->stress : er->ipStress[k];
+                                    emb << std::setw(10) << t.xx
+                                           << std::setw(10) << t.yy
+                                           << std::setw(10) << t.zz
+                                           << std::setw(10) << t.xy
+                                           << std::setw(10) << t.yz
+                                           << std::setw(10) << t.xz
+                                           << std::setw(10) << 0.0 << "\n";
+                                }
                             }
                         }
 
@@ -6772,19 +6785,24 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 bool firstElem = true;
                 for (const auto& er : accumulatedResults_) {
                     if (!er.isValid || er.isShell) continue;
+                    // 적분점마다 쓴 요소(ipStress)는 NINT = 그 수 · Card 2 를 점마다 한 장(warpage 한 층 ELFORM 2 · 2026-12-03)
+                    const size_t nint = er.ipStress.empty() ? 1 : er.ipStress.size();
                     if (firstElem) dynBuf << initial_stress::card1Comment() << "\n";
-                    dynBuf << initial_stress::card1(er.elementId) << "\n";   // I10×8 — InitialStressCard.h
+                    dynBuf << initial_stress::card1(er.elementId, static_cast<int>(nint)) << "\n";   // I10×8 — InitialStressCard.h
                     if (firstElem) {
                         dynBuf << "$#  sigxx     sigyy     sigzz     sigxy     sigyz     sigxz       eps\n";
                         firstElem = false;
                     }
-                    dynBuf << std::setw(10) << er.stress.xx
-                           << std::setw(10) << er.stress.yy
-                           << std::setw(10) << er.stress.zz
-                           << std::setw(10) << er.stress.xy
-                           << std::setw(10) << er.stress.yz
-                           << std::setw(10) << er.stress.xz
-                           << std::setw(10) << 0.0 << "\n";
+                    for (size_t k = 0; k < nint; ++k) {
+                        const StressTensor& t = er.ipStress.empty() ? er.stress : er.ipStress[k];
+                        dynBuf << std::setw(10) << t.xx
+                               << std::setw(10) << t.yy
+                               << std::setw(10) << t.zz
+                               << std::setw(10) << t.xy
+                               << std::setw(10) << t.yz
+                               << std::setw(10) << t.xz
+                               << std::setw(10) << 0.0 << "\n";
+                    }
                 }
             }
 
@@ -10061,7 +10079,10 @@ bool ModelAssembler::calculateWarpagePrestress(
     //   (von Kármán 은 굽힘 부호를 바꿔 아래층 값이 옛 값이다 — 아래).
     //   솔리드 — 요소 중심의 z = 중심 좌표 − 중면. 중면은 그 자리 판의 (최소 + 최대)/2 — 면내 칸(요소 면내 크기의 중앙값)에 절점을 모아
     //   요소의 면내 범위에 걸친 칸들의 최소 · 최대를 쓴다(쌓은 육면체면 제 모서리 절점 기둥이다). 한 층뿐인 솔리드는 중심이 중면이라 굽힘
-    //   응력이 0 이다 — *INITIAL_STRESS_SOLID 는 적분점 하나(NINT 1)라 한 요소 안의 선형 분포를 실을 수 없다 → 경고 한 줄로 센다.
+    //   응력이 0 이다 — 적분점 하나(NINT 1)로는 한 요소 안의 선형 분포를 실을 수 없다 → 경고 한 줄로 센다. ★단 그 파트가 ELFORM 2(완전 적분
+    //   8 점)면 적분점마다 쓴다(2026-12-03 · 사용자 결정 「적분점마다 쓴다」) — 점마다 등매개 형상함수로 제 위치를 잡아 그 z(중면에서)로
+    //   응력을 셈하고 *INITIAL_STRESS_SOLID 를 NINT 8 로 쓴다(점 차례는 ElementResult::ipStress). 곡률 · 기울기는 요소 중심 값 그대로다.
+    //   ELFORM 3 은 적분점이 14 개라(Theory Manual §4.9 · Vol_I 「NINT may be 1, 8, or 14」) 8 점으로 쓰지 않고 경고에 남긴다(결정 대기).
     //   셸 — z = ±t/2(t 는 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
     //   von Kármán(finite_strain · 기본 true)의 막 변형률 ½(∂w/∂x)² 은 두께 방향으로 같고 굽힘 항만 z 에 선형이다. ★굽힘 항의 부호는
     //   Kirchhoff 와 같다(+z·κ·s · 2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」) — 예전엔 −z·κ·s 로 Kirchhoff 와 거꾸로였다. 풀었을 때
@@ -10114,7 +10135,11 @@ bool ModelAssembler::calculateWarpagePrestress(
 
     // 솔리드 중면 — 면내 칸에 절점의 deflection 축 최소 · 최대
     std::map<int, std::pair<double, double>> column;   // EID → {판 아래, 판 위} (deflection 축 전역 좌표)
-    size_t singleLayer = 0;
+    std::set<int> singleIds;                           // 두께 방향 한 층뿐인 솔리드
+    // 대상 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1) — 2 면 한 층 솔리드를 적분점마다 쓴다
+    int elform = 1;
+    if (auto it = baseMesh_.partSolidElform.find(op.targetPid); it != baseMesh_.partSolidElform.end()) elform = it->second;
+    const bool perIp = (elform == 2);
     if (!solids.empty()) {
         std::vector<double> sizes;
         double lo1 = std::numeric_limits<double>::max(), lo2 = std::numeric_limits<double>::max();
@@ -10165,10 +10190,11 @@ bool ModelAssembler::calculateWarpagePrestress(
                     top = std::max(top, it->second.second);
                 }
             column[e->id] = {bottom, top};
-            if (top - bottom > 0.0 && (hi - lo) >= 0.999 * (top - bottom)) ++singleLayer;
+            if (top - bottom > 0.0 && (hi - lo) >= 0.999 * (top - bottom)) singleIds.insert(e->id);
         }
     }
 
+    size_t perIpCount = 0;   // 적분점마다 쓴 한 층 솔리드
     auto process = [&](const Element& elem, bool isShell) {
         // Compute element centroid
         Vector3D centroid(0, 0, 0);
@@ -10244,6 +10270,30 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             er.isShell = false;
             er.stress = stressAt(z, kxx, kyy, kxy, gx, gy);
+            if (perIp && singleIds.count(elem.id)) {
+                // 적분점 8 개(±1/√3) — 차례는 Vol_I *INITIAL_STRESS_SOLID: ζ = −1/√3 에서 (ξ, η) = (−,−) (+,−) (+,+) (−,+), 다음 ζ = +1/√3.
+                //   점의 위치는 형상함수 Σ N_a(ξ, η, ζ)·x_a(절점 1-8 의 자연 좌표도 같은 부호 차례)라 요소의 ζ 가 두께 방향이 아니어도 맞다.
+                //   대표 값(stress — 검증 한 줄이 본다)은 z 가 가장 큰 점(셸의 T = +1 면처럼)
+                static const int sg[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+                                             {-1, -1, 1},  {1, -1, 1},  {1, 1, 1},  {-1, 1, 1}};
+                const double gp = 1.0 / std::sqrt(3.0);
+                const double mid = 0.5 * (c.first + c.second);
+                Vector3D xa[8];
+                for (int a = 0; a < 8; ++a) xa[a] = getNodePosition(elem.nodeIds[a]);
+                double zMax = -std::numeric_limits<double>::max();
+                for (int k = 0; k < 8; ++k) {
+                    Vector3D p(0, 0, 0);
+                    for (int a = 0; a < 8; ++a) {
+                        const double n = (1.0 + gp * sg[k][0] * sg[a][0]) * (1.0 + gp * sg[k][1] * sg[a][1]) *
+                                         (1.0 + gp * sg[k][2] * sg[a][2]) / 8.0;
+                        p = p + xa[a] * n;
+                    }
+                    const double zk = p[deflAxis] - mid;
+                    er.ipStress.push_back(stressAt(zk, kxx, kyy, kxy, gx, gy));
+                    if (zk > zMax) { zMax = zk; er.stress = er.ipStress.back(); }
+                }
+                ++perIpCount;
+            }
             er.stressTop = er.stress;
             er.stressBottom = er.stress;
         }
@@ -10260,11 +10310,16 @@ bool ModelAssembler::calculateWarpagePrestress(
     for (const auto* e : solids) process(*e, false);
     for (const auto* e : shells) process(*e, true);
 
+    if (perIpCount > 0)
+        std::cout << "[INFO] warpage PID " << op.targetPid << ": 두께 방향 한 층뿐인 ELFORM 2 솔리드 요소 " << perIpCount
+                  << " 개는 적분점 8 개마다 썼다(*INITIAL_STRESS_SOLID NINT 8 · 점마다 중면에서 잰 z)\n";
+    const size_t singleLayer = singleIds.size() - perIpCount;
     if (singleLayer > 0) {
         ConsoleOutput wc;
         wc.warning("warpage PID " + std::to_string(op.targetPid) + ": 두께 방향 한 층뿐인 솔리드 요소 " + std::to_string(singleLayer) +
-                   " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(*INITIAL_STRESS_SOLID 는 적분점 하나). 두께 방향을 2 층 "
-                   "이상으로 나누거나 셸로 주라");
+                   " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(ELFORM " + std::to_string(elform) + " — *INITIAL_STRESS_SOLID 를 "
+                   "적분점 하나로 쓴다" + (elform == 3 ? std::string(" · ELFORM 3 은 적분점이 14 개라 8 점으로 쓰지 않는다") : std::string()) +
+                   "). 두께 방향을 2 층 이상으로 나누거나 ELFORM 2(적분점 8 개마다 쓴다) · 셸로 주라");
     }
     return true;
 }

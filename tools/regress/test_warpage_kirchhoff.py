@@ -28,6 +28,11 @@
   W-7 assemble 의 type: warpage 가 단독과 같은 dynain
   W-8 ★assemble 에 warpage 둘(파트 1 · 2) — 파트 1 의 응력이 warpage 하나일 때와 같다(예전엔 둘째 처리가 누적 표를 통째로 다시 실어
       덱 쓰기의 합치기에서 파트 1 이 두 배)
+  W-9 ★한 층 판 · ELFORM 2(완전 적분 — 2026-12-03 사용자 결정 「적분점마다 쓴다」) — *INITIAL_STRESS_SOLID 가 요소마다 NINT 8 ·
+      점 1-4(ζ = −1/√3) == −점 5-8(중면 대칭) · 점 5-8 == Kirchhoff 의 z = (t/2)/√3 값 · σyy = ν·σxx · 경고 없음 · 「적분점 8 개마다」 한 줄
+      · 요소의 ζ 가 두께 방향이 아닌 절점 차례(ξ 가 두께)여도 점마다 제 z(형상함수로 잡은 위치) · dynain_embed 면 덱 안에 같은 카드 ·
+      셸이 섞인 dynain(셸 · 솔리드 한 파일)에도 같은 카드 ·
+      ELFORM 3 은 적분점 14 개라 NINT 1 · 경고(「ELFORM 3 은 적분점이 14 개」) · 같은 요소에 squeeze(NINT 1)를 더하면 점마다 그 값을 더한다
 
 usage: test_warpage_kirchhoff.py <KooRemapper 바이너리>
 """
@@ -166,6 +171,35 @@ def shell_stress(path):
             v = f10(l)
             out[eid][v[0]] = v[1]
     return out
+
+
+def solid_ip(path):
+    """*INITIAL_STRESS_SOLID — {EID: [(σxx, σyy, σxy) × NINT]} (NINT 는 Card 1 둘째 칸)."""
+    out, kw, eid, left = {}, None, None, 0
+    for l in open(path, encoding="utf-8", errors="replace"):
+        if l.startswith("*"):
+            kw, eid, left = l.strip(), None, 0
+            continue
+        if kw != "*INITIAL_STRESS_SOLID" or l.startswith("$") or not l.strip():
+            continue
+        if left == 0:
+            t = l.split()
+            eid, left = int(t[0]), int(t[1])
+            out[eid] = []
+        else:
+            v = f10(l)
+            out[eid].append((v[0], v[1], v[3]))
+            left -= 1
+    return out
+
+
+def set_elform(path, ef):
+    """generate 덱의 *SECTION_SOLID ELFORM(둘째 칸)을 바꾼다."""
+    L = open(path, encoding="utf-8").read().splitlines(True)
+    i = next(k for k, l in enumerate(L) if l.startswith("*SECTION_SOLID"))
+    j = next(k for k in range(i + 1, len(L)) if not L[k].startswith("$"))
+    L[j] = "%10d%10d\n" % (1, ef)
+    open(path, "w", encoding="utf-8").write("".join(L))
 
 
 def layers(d, deck, dyn):
@@ -355,6 +389,108 @@ def main():
         check("★warpage 둘 — 파트 1 응력이 하나일 때와 같다(예전엔 두 배) · 파트 2 도 같은 값(같은 판)",
               s1 and s2 and all(close(s2[e][0], s1[e][0]) for e in p1) and all(close(s2[e + 1000][0], s1[e][0]) for e in p1),
               ([(s1.get(e), s2.get(e)) for e in p1[:2]], out[-200:]))
+        print("[W-9 한 층 판 · ELFORM 2 — 적분점 8 개]")
+        G = (T / 2.0) / 3 ** 0.5          # 적분점의 z — 반두께 × 1/√3
+        d = stage(root, "w9", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 2)
+        write(os.path.join(d, "w.yaml"), warp_yaml("plate.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        ip = solid_ip(os.path.join(d, "o.dynain")) if rc == 0 else {}
+        ok = rc == 0 and len(ip) == 50 and all(len(v) == 8 for v in ip.values())
+        check("ELFORM 2 한 층 — rc 0 · 요소 50 개 모두 NINT 8 · 「적분점 8 개마다 썼다」 한 줄 · 한 층 경고 없음",
+              ok and out.count("ELFORM 2 솔리드 요소 50 개는 적분점 8 개마다") == 1 and "두께 방향 한 층뿐인 솔리드 요소" not in out,
+              (rc, len(ip), out[-400:]))
+        if ok:
+            ref = kirchhoff(G)
+            check("★ELFORM 2 — 점 1-4(ζ = −1/√3) == −점 5-8 (중면 대칭) · 점 5-8 σxx == Kirchhoff z = (t/2)/√3 = %.4f 값 %.4g" % (G, ref),
+                  all(close(v[k][0], -v[k + 4][0]) and close(v[k + 4][0], ref) for v in ip.values() for k in range(4)),
+                  list(ip.values())[0])
+            check("ELFORM 2 — 점마다 σyy = ν·σxx · σxy = 0",
+                  all(close(p[1], NU * p[0]) and abs(p[2]) < 1e-6 for v in ip.values() for p in v), list(ip.values())[0][:2])
+        # 요소의 ζ 가 두께 방향이 아니다 — 절점 차례 [n1 n5 n6 n2 n4 n8 n7 n3](ξ = 두께 · η = x · ζ = y · 오른손 그대로)
+        d = stage(root, "w9r", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 2)
+        L = open(os.path.join(d, "plate.k"), encoding="utf-8").read().splitlines(True)
+        kw = None
+        for k, l in enumerate(L):
+            if l.startswith("*"):
+                kw = l.strip()
+                continue
+            if kw == "*ELEMENT_SOLID" and not l.startswith("$") and l.strip():
+                t = [int(x) for x in l.split()]
+                n = t[2:10]
+                r = [n[0], n[4], n[5], n[1], n[3], n[7], n[6], n[2]]
+                L[k] = "%8d%8d" % (t[0], t[1]) + "".join("%8d" % x for x in r) + "\n"
+        open(os.path.join(d, "plate.k"), "w", encoding="utf-8").write("".join(L))
+        write(os.path.join(d, "w.yaml"), warp_yaml("plate.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        ipr = solid_ip(os.path.join(d, "o.dynain")) if rc == 0 else {}
+        ref = kirchhoff(G)
+        sign = [-1, 1, 1, -1, -1, 1, 1, -1]   # ξ 부호(점 차례) — ξ 가 두께(+z) 방향
+        check("★ζ 가 두께가 아닌 절점 차례 — NINT 8 · 점마다 ξ 부호대로 ±Kirchhoff(z = ±(t/2)/√3) — 점 위치를 형상함수로 잡는다",
+              rc == 0 and len(ipr) == 50 and all(len(v) == 8 and all(close(v[k][0], sign[k] * ref) for k in range(8)) for v in ipr.values()),
+              (rc, list(ipr.values())[:1], out[-300:]))
+        # dynain_embed — 덱 안에 같은 카드
+        d = stage(root, "w9e", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 2)
+        write(os.path.join(d, "a.yaml"), warp_yaml("plate.k", "o").replace("output: o\n", "output: o\ndynain_embed: true\n"))
+        rc, out = run(binary, d, "assemble", "a.yaml")
+        emb = solid_ip(os.path.join(d, "o.k")) if rc == 0 else {}
+        check("dynain_embed(assemble) — <output>.k 안의 *INITIAL_STRESS_SOLID 도 NINT 8 · 값이 단독 .dynain 과 같다 · .dynain 없음",
+              rc == 0 and len(emb) == 50 and all(len(v) == 8 for v in emb.values()) and emb == ip
+              and not os.path.exists(os.path.join(d, "o.dynain")), (rc, len(emb), out[-300:]))
+        # 셸이 섞인 덱(셸 · 솔리드를 한 dynain 에 쓰는 길) — 솔리드는 NINT 8 그대로
+        d = stage(root, "w9s", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 2)
+        plate = open(os.path.join(d, "plate.k"), encoding="utf-8").read()
+        sh = "*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (j * 11 + i + 1001, 2.0 * i, 2.0 * j + 20.0, 0.0)
+                                  for j in range(6) for i in range(11))
+        sh += "*ELEMENT_SHELL\n" + "".join("%8d%8d" % (1000 + j * 10 + i + 1, 2) + "".join(
+            "%8d" % (x + 1000) for x in (j * 11 + i + 1, j * 11 + i + 2, (j + 1) * 11 + i + 2, (j + 1) * 11 + i + 1)) + "\n"
+            for j in range(5) for i in range(10))
+        sh += "*PART\nSHELL\n%10d%10d%10d\n*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (2, 2, 1, 2, 2, T, T, T, T)
+        write(os.path.join(d, "mix.k"), plate.replace("*END", sh + "*END", 1))
+        one = warp_yaml("mix.k", "o")
+        two = one + one.split("operations:\n", 1)[1].replace("target_pid: 1", "target_pid: 2").replace(
+            "y_min: -4", "y_min: 16").replace("y_max: 14", "y_max: 34")
+        write(os.path.join(d, "a.yaml"), two)
+        rc, out = run(binary, d, "assemble", "a.yaml")
+        dyn = os.path.join(d, "o.dynain")
+        ipm = solid_ip(dyn) if rc == 0 else {}
+        shm = shell_stress(dyn) if rc == 0 else {}
+        check("셸이 섞인 dynain(셸 · 솔리드 한 파일) — 솔리드 50 개 NINT 8 · 값이 솔리드만일 때와 같다 · 셸 50 개",
+              rc == 0 and len(ipm) == 50 and ipm == ip and len(shm) == 50, (rc, len(ipm), len(shm), out[-300:]))
+        # ELFORM 3 — 적분점 14 개라 8 점으로 쓰지 않는다(결정 대기 — 경고)
+        d = stage(root, "w9t", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 3)
+        write(os.path.join(d, "w.yaml"), warp_yaml("plate.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        ip3 = solid_ip(os.path.join(d, "o.dynain")) if rc == 0 else {}
+        check("ELFORM 3 — NINT 1 · σ = 0 · 한 층 경고에 「ELFORM 3 은 적분점이 14 개」",
+              rc == 0 and len(ip3) == 50 and all(len(v) == 1 and abs(v[0][0]) < 1e-6 for v in ip3.values())
+              and out.count("두께 방향 한 층뿐인 솔리드 요소 50 개") == 1 and "ELFORM 3 은 적분점이 14 개" in out, (rc, out[-400:]))
+        # 같은 요소에 squeeze(NINT 1)를 더한다 — 합치기가 그 값을 점마다 더한다
+        d = stage(root, "w9m", 1)
+        run(binary, d, "generate", "box", "box.yaml")
+        set_elform(os.path.join(d, "plate.k"), 2)
+        warp = warp_yaml("plate.k", "w")
+        sq = "  - type: squeeze\n    target_pid: 1\n    eps_x: 0.0\n    eps_y: -0.001\n    eps_z: 0.0\n"
+        write(os.path.join(d, "w.yaml"), warp)
+        write(os.path.join(d, "q.yaml"), warp.split("operations:\n")[0].replace("output: w", "output: q") + "operations:\n" + sq)
+        write(os.path.join(d, "m.yaml"), warp.replace("output: w", "output: m") + sq)
+        rcs = [run(binary, d, "assemble", y)[0] for y in ("w.yaml", "q.yaml", "m.yaml")]
+        if check("squeeze 더하기 — 셋 다 rc 0", rcs == [0, 0, 0], rcs):
+            a, q, m = (solid_ip(os.path.join(d, n + ".dynain")) for n in ("w", "q", "m"))
+            check("★합치기 — NINT 8 + NINT 1 = NINT 8 · 점마다 warpage 점 값 + squeeze 요소 값(σxx · σyy)",
+                  len(m) == 50 and all(len(m[e]) == 8 and len(q[e]) == 1 and
+                                       all(close(m[e][k][c], a[e][k][c] + q[e][0][c], absl=2e-2) for k in range(8) for c in (0, 1))
+                                       for e in m),
+                  (list(m.values())[:1], list(q.values())[:1]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
