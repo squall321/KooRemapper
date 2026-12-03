@@ -1344,8 +1344,8 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         std::string key = cg_trim(tr.substr(0, cp));
         std::string val = cg_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
         if (key == "operations") {
             console.error("[cnrb2spring] 최상위에 'operations:' 가 있습니다 — cnrb2spring 은 flat 설정 op 입니다"
                           " (assemble 설정을 그대로 쓰면 아무 일도 일어나지 않습니다)");

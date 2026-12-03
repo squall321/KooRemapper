@@ -10,7 +10,6 @@
 #include <vector>
 #include <set>
 #include <fstream>
-#include <sstream>
 #include <algorithm>
 
 // Knowledge graph (lat.md):
@@ -30,12 +29,10 @@ static std::string st_trim(const std::string& s) {
     return s.substr(a, b - a + 1);
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string st_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 &&
-        ((s.front() == '"' && s.back() == '"') ||
-         (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 static std::string st_toUpper(const std::string& s) {
@@ -114,13 +111,9 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = st_trim(tok);
-                    tok = st_stripQuotes(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner))
                     if (!tok.empty()) stripKeywords.push_back(tok);
-                }
                 inKeywordsList = false;
             }
         } else {

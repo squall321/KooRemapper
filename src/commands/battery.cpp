@@ -102,8 +102,8 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (indent == 2) subsect = key;
             continue;
         }
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
 
         // Dispatch by section
         if (indent == 0) {
@@ -278,10 +278,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                 std::string v = val;
                 if (!v.empty() && v.front() == '[') v = v.substr(1);
                 if (!v.empty() && v.back()  == ']') v.pop_back();
-                std::istringstream ss(v);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = bat_trim(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐고
+                //   "['stacked']" 의 따옴표가 칸에 남았다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(v)) {
                     if (tok.empty()) continue;
                     if (key == "tiers")             cfg.batch.tiers.push_back(bat_toDouble(tok));
                     else if (key == "phases")        cfg.batch.phases.push_back(bat_toInt(tok));

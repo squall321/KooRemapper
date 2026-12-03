@@ -547,7 +547,9 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
             const size_t cp = t.find(':');
             if (cp == std::string::npos) continue;
             const std::string key = trim(t.substr(0, cp));
-            const std::string val = trim(yamlStripComment(t.substr(cp + 1)));
+            // 값을 감싼 따옴표는 벗긴다(공통 규칙 — surfmesh 와 같다). 예전엔 이 op 만 따옴표를 남겨
+            //   'model: "a #1.k"' 가 '<yaml 폴더>/"a #1.k"' 를 찾다 열지 못했다(2026-12-02 실측)
+            const std::string val = yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
             if (val.empty()) continue;
             try {
                 if      (key == "model")     c.model = val;

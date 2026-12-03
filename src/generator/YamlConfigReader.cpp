@@ -107,13 +107,8 @@ YamlConfigReader::ParsedLine YamlConfigReader::parseLine(const std::string& line
     result.key = trim(content.substr(0, colonPos));
     if (colonPos + 1 < content.length()) {
         result.value = trim(yamlStripComment(content.substr(colonPos + 1)));
-        // Remove quotes if present
-        if (result.value.length() >= 2) {
-            if ((result.value.front() == '"' && result.value.back() == '"') ||
-                (result.value.front() == '\'' && result.value.back() == '\'')) {
-                result.value = result.value.substr(1, result.value.length() - 2);
-            }
-        }
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        result.value = yamlDecodeQuotedScalar(result.value);
     }
     
     return result;

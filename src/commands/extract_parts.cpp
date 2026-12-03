@@ -50,11 +50,10 @@ using namespace KooRemapper::deckscan;   // NOLINT(google-build-using-namespace)
 
 namespace {
 
-std::string stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                          (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+// YAML 값 하나 — 주석을 떼고(따옴표 안 ' #' 은 값) 감싼 따옴표를 벗긴다(공통 규칙 · util/YamlComment.h).
+// 예전엔 줄 전체에서 주석을 먼저 떼고 따옴표만 벗겨, 따옴표가 값 맨 앞이 아니라 따옴표 안 ' #' 을 주석으로 봤다(2026-12-02)
+std::string yamlValue(const std::string& s) {
+    return KooRemapper::yamlDecodeQuotedScalar(trim(KooRemapper::yamlStripComment(s)));
 }
 
 // `batt*` · `*case` · `cell_?` — 쉘 글롭 중 `*` 와 `?` 만. 대소문자를 무시한다.
@@ -1537,12 +1536,16 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     std::string raw;
     auto boolOf = [](const std::string& v) { return upper(v) != "FALSE" && v != "0" && upper(v) != "NO"; };
     while (std::getline(yf, raw)) {
+        // ★줄 구조(빈 줄 · 목록 항목 · 쌍점 자리)는 예전처럼 줄 전체에서 주석을 뗀 꼴(tr)로 보고, 값은 원래 줄(full)의 값 부분에서
+        //   yamlValue 로 읽는다 — 예전엔 'model: "a #1.k"' 가 '"a' 를 찾다 rc 1, 'output: "ex #2.k"' 는 rc 0 으로 '"ex' 파일을 썼고
+        //   목록 항목 '- "part #1"' 은 '"part' 가 됐다(2026-12-02 실측). tr 은 full 의 앞부분이라 대시 · 쌍점 자리가 같다
         std::string l = KooRemapper::yamlStripComment(raw);
         if (trim(l).empty()) continue;
         const size_t indent = l.find_first_not_of(' ');
         std::string tr = trim(l);
+        const std::string full = trim(raw);
         if (inList != List::NONE && tr.substr(0, 2) == "- ") {
-            std::string item = stripQuotes(trim(tr.substr(2)));
+            std::string item = yamlValue(full.substr(2));
             if (inList == List::PARTS) { int v = 0; if (toInt(item, v)) o.parts.push_back(v); }
             else o.partTitles.push_back(item);
             continue;
@@ -1551,7 +1554,7 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
-        std::string val = stripQuotes(trim(tr.substr(c + 1)));
+        std::string val = yamlValue(full.substr(c + 1));
         if (inInclude && indent > 0) {
             if (key == "nodes") o.incNodes = boolOf(val);
             else if (key == "materials") o.incMaterials = boolOf(val);
@@ -1573,10 +1576,9 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = stripQuotes(trim(tok));
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h) — 예전엔 쉼표마다 갈라
+                //   "['a, b']" 가 "'a" · "b'" 두 칸이 되어 그 제목의 파트를 고르지 못했다(2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner)) {
                     if (tok.empty()) continue;
                     if (isParts) { int v = 0; if (toInt(tok, v)) o.parts.push_back(v); }
                     else o.partTitles.push_back(tok);

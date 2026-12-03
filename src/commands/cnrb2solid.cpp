@@ -1018,8 +1018,8 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
         std::string key = cs_trim(tr.substr(0, cp));
         // 예전엔 값의 첫 '#' 에서 자르고 따옴표도 떼지 않아 'model: "bolt.k"' 를 못 열고 'output: solid#1.k' 는 'solid' 로 썼다
         std::string val = cs_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
         if (val.empty()) continue;
         try {
             if      (key == "model")               modelFile        = val;

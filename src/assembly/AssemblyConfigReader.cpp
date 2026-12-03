@@ -37,10 +37,10 @@ static int countIndent(const std::string& line) {
     return n;
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-        return s.substr(1, s.size()-2);
-    return s;
+    return yamlDecodeQuotedScalar(s);
 }
 
 // 숫자 하나를 끝까지 읽는다 — 못 읽으면 false(조용히 버리지 않는다 · 단독 contact 의 규칙과 같다)
@@ -729,16 +729,14 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     else if (key == "auto_create") cact.autoCreate = truthy(val);
                     else if (key == "skip_existing") cact.skipExisting = val;
                     else if (key == "subtract_existing") cact.subtractExisting = truthy(val);
+                    // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
+                    //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)
                     else if (key == "include" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        while (std::getline(iss, tok, ',')) cact.includeKeys.push_back(trim(tok));
+                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
+                            cact.includeKeys.push_back(tok);
                     } else if (key == "exclude" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        while (std::getline(iss, tok, ',')) cact.excludeKeys.push_back(trim(tok));
+                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
+                            cact.excludeKeys.push_back(tok);
                     }
                     // 필수 카드(TIEBREAK Card 4 · THRM 1) — 단독 contact 와 같은 키 · 같은 규칙(ct_applyMandatory, 10-24)
                     else if (key == "option") oint(cact.card.option);
@@ -1573,15 +1571,9 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 // Strip brackets
                                 if (!list.empty() && list.front() == '[') list = list.substr(1);
                                 if (!list.empty() && list.back()  == ']') list.pop_back();
-                                std::istringstream ss(list);
-                                std::string tok;
-                                while (std::getline(ss, tok, ',')) {
-                                    // trim
-                                    size_t a = tok.find_first_not_of(" \t");
-                                    size_t b = tok.find_last_not_of(" \t");
-                                    if (a != std::string::npos)
-                                        op.fillet.faces.push_back(tok.substr(a, b - a + 1));
-                                }
+                                // 칸은 따옴표 밖 쉼표에서만 가르고 따옴표를 푼다(공통 규칙 — 예전엔 "['z_max']" 의 따옴표가 남았다 · 2026-12-03)
+                                for (const std::string& tok : yamlFlowListItems(list))
+                                    if (!tok.empty()) op.fillet.faces.push_back(tok);
                             } else if (key == "angle_min") {
                                 try { op.fillet.angleMin = std::stod(val); } catch (...) {}
                             } else if (key == "angle_max") {
@@ -1672,15 +1664,9 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 std::string inner = val.substr(1);
                                 size_t rb = inner.rfind(']');
                                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                                std::istringstream ss(inner);
-                                std::string tok;
-                                while (std::getline(ss, tok, ',')) {
-                                    tok = trim(tok);
-                                    if (tok.size() >= 2 && ((tok.front() == '"' && tok.back() == '"') ||
-                                        (tok.front() == '\'' && tok.back() == '\'')))
-                                        tok = tok.substr(1, tok.size() - 2);
+                                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                                for (const std::string& tok : yamlFlowListItems(inner))
                                     if (!tok.empty()) op.strip.keywords.push_back(tok);
-                                }
                             }
                         } else if (op.type == AssemblyOperation::BATTERY) {
                             if      (key == "config")         op.battery.configFile   = val;

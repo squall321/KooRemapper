@@ -139,10 +139,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
         };
 
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+        //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
         auto stripQuotes = [](const std::string& s) -> std::string {
-            if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-                return s.substr(1, s.size()-2);
-            return s;
+            return KooRemapper::yamlDecodeQuotedScalar(s);
         };
 
         // 숫자 칸 — 글자 전체가 수여야 한다. ⚠ 예전엔 `catch(...){}` 로 못 읽은 값을 조용히 버렸다
@@ -378,14 +378,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (v.empty()) { pendingKeyList = &tgt; continue; }   // 블록 리스트 형식
                 if (!v.empty() && v.front() == '[') v.erase(v.begin());
                 if (!v.empty() && v.back() == ']') v.pop_back();
-                std::istringstream kss(v);
-                std::string kw;
-                while (std::getline(kss, kw, ',')) {
-                    size_t s = kw.find_first_not_of(" \t");
-                    size_t e = kw.find_last_not_of(" \t");
-                    if (s != std::string::npos && e != std::string::npos)
-                        tgt.push_back(stripQuotes(kw.substr(s, e - s + 1)));  // 예전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
-                }
+                // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h). 예전엔 쉼표마다 갈라
+                //   "['a, b']" 가 "'a" · "b'" 가 됐다(2026-12-03) — 그 전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
+                for (const std::string& kw : yamlFlowListItems(v))
+                    if (!kw.empty()) tgt.push_back(kw);
                 continue;
             }
 

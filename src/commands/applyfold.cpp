@@ -172,7 +172,8 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
             const size_t cp = t.find(':');
             if (cp == std::string::npos) continue;
             const std::string key = trim(t.substr(0, cp));
-            const std::string val = trim(yamlStripComment(t.substr(cp + 1)));
+            // 값을 감싼 따옴표는 벗긴다(공통 규칙 — section · surfmesh 와 같다 · 12-02 전엔 따옴표째 경로 · 이름으로 읽었다)
+            const std::string val = KooRemapper::yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
             if (val.empty()) continue;
             if      (key == "model")  model = val;
             else if (key == "groups") groupsFile = val;

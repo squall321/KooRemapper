@@ -464,10 +464,10 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
     // 예전엔 따옴표를 떼지 않아 output: "x.k" 가 '"x.k".k', bundle: "rubber.k" 가 Cannot open bundle 이었다
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     // 예전엔 'pid:'/'mid:' 를 try/catch 밖 stoi 로 읽어 숫자가 아니면 '[ERROR] Unhandled error: stoi' 로 끝났다
