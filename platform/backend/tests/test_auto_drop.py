@@ -646,6 +646,26 @@ async def test_a_run_that_keeps_breaking_the_sweep_is_failed_with_its_reason_and
         await _cleanup([u])
 
 
+async def test_a_run_that_ends_by_any_path_forgets_its_crash_count(db, ready, monkeypatch):
+    """쓸기가 센 깨짐 수(_CRASHES)는 실행이 어느 길로 끝나든 지운다 — auto_status 가 닫은 실행 · 취소한 실행. 끝난 실행은 쓸기가 다시 고르지
+    않아 예전에는 수가 프로세스 내내 남았다(검토 3차)."""
+    monkeypatch.setattr(drop, "_CRASHES", {})
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        failed, failed_run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        cancelled = await drop.submit(db, u, _subject(s), "fullangle_26", uuid.uuid4().hex * 2)
+        drop._CRASHES.update({failed["run_ref"]: 2, cancelled["run_ref"]: 1, "남의-실행": 1})
+        await db.execute(update(Job).where(Job.id == failed_run.stcx_job_id).values(status="failed", error_summary="해석 실패"))
+        await db.commit()
+        assert (await drop.status(db, u, failed["run_ref"]))["state"] == "failed"
+        assert (await drop.cancel(db, u, cancelled["run_ref"]))["state"] == "cancelled"
+        assert drop._CRASHES == {"남의-실행": 1}, drop._CRASHES
+    finally:
+        await _cleanup([u])
+
+
 async def test_the_worker_loop_runs_the_sweep(monkeypatch):
     """워커 고리가 스캔마다 쓸기를 부른다 — 고리를 한 바퀴 돌려 본다(다른 스캔 · 잡 집기는 빈 대역)."""
     import asyncio

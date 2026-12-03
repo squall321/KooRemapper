@@ -245,8 +245,10 @@ async def _jobs(db, run: AutoRun) -> tuple[Job | None, Job | None]:
 
 def _close(run: AutoRun, stage: str, detail: str | None = None) -> None:
     """끝낸다 — 끝난 시각은 이 실행을 적는 트랜잭션 안의 DB 시각(바뀐 것 목록의 울타리 · changes/services.py 머리글). 커밋 뒤
-    refresh 로 값을 다시 받는다(advance)."""
+    refresh 로 값을 다시 받는다(advance). 끝나는 길이 무엇이든(쓸기 · auto_status · auto_result · 취소) 쓸기가 센 깨짐 수를 지운다 — 끝난
+    실행은 쓸기가 다시 고르지 않아 남은 수가 프로세스 내내 쌓였다(검토 3차)."""
     run.stage, run.detail, run.finished_at = stage, detail, func.clock_timestamp()
+    _CRASHES.pop(run.run_ref, None)
 
 
 async def advance(db, run: AutoRun) -> None:
