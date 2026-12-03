@@ -23,6 +23,7 @@ from jose import JWTError, jwt
 from app.config import settings
 
 TTL_S = 60
+_KEEP_S = 60                # 쓴 표를 끝난 뒤에도 이만큼 더 기억한다
 _ALG = "HS256"
 _used: dict[str, float] = {}          # jti → exp(지난 것은 거둔다)
 _lock = threading.Lock()
@@ -60,7 +61,8 @@ def redeem(token: str) -> dict:
         raise BadLink("내려받기 주소를 읽을 수 없습니다.")
     now = time.time()
     with _lock:
-        for k in [k for k, exp in _used.items() if exp < now]:
+        # 끝난 뒤에도 잠깐 더 적어 둔다 — jose 는 exp 를 초 단위로 보아 끝 무렵 1초 동안 다시 쓰일 틈이 있었다
+        for k in [k for k, exp in _used.items() if exp + _KEEP_S < now]:
             _used.pop(k, None)
         if claims["jti"] in _used:
             raise BadLink("이미 쓴 내려받기 주소입니다 — 화면에서 다시 누르세요.", gone=True)

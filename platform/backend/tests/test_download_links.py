@@ -126,20 +126,54 @@ async def test_outputs_zip_holds_every_output_and_names_the_missing(db):
             assert zf.read("sub/part.k") == DECK + b"sub/part.k"
             note = zf.read("_빠진_파일.txt").decode()
             assert "gone.k" in note and "987654321" in note
-            assert not list((settings.storage_dir / ".dl_tmp").glob("*.zip")), "보낸 묶음은 응답 뒤 지운다"
+            from app.modules.downloads import routes as dl_routes
+            assert dl_routes._zip_active == 0, "흘려 보낸 뒤 자리를 돌려준다"
+            assert not (settings.storage_dir / ".dl_tmp").exists() or not list((settings.storage_dir / ".dl_tmp").glob("*.zip")), "임시 파일을 남기지 않는다"
             assert (await c.get(_api(link["path"]))).status_code == 410
+            # 동시에 짓는 묶음이 가득이면 429(표는 쓴 뒤라도 다시 받으면 된다)
+            again = (await c.post(f"/api/v1/jobs/{jid}/outputs/link", headers=auth(owner))).json()["data"]
+            dl_routes._zip_active = dl_routes._ZIP_SLOTS
+            try:
+                busy = await c.get(_api(again["path"]))
+                assert busy.status_code == 429 and "짓는 중" in busy.json()["message"]
+            finally:
+                dl_routes._zip_active = 0
     finally:
         await drop(owner, mate)
 
 
 async def test_zip_names_are_relative_and_unique(tmp_path):
-    from app.modules.downloads.routes import _arcname, _build_zip
+    from app.modules.downloads import routes as dl_routes
+    from app.modules.downloads.routes import _arcname, _zip_stream
     seen: set[str] = set()
     assert _arcname("/etc/passwd", seen) == "etc/passwd"
     assert _arcname("../../x.k", seen) == "x.k"
     assert _arcname("x.k", seen) == "x (2).k"
     assert _arcname("noext", seen) == "noext" and _arcname("noext", seen) == "noext (2)"
-    p = tmp_path / "a.k"
-    p.write_bytes(b"A")
-    z = _build_zip([("a.k", p), ("a.k", p)], tmp_path / "t")
-    assert zipfile.ZipFile(z).namelist() == ["a.k", "a (2).k"]
+    # 확장자는 마지막 마디에서만 — 점이 든 폴더 이름을 건드리지 않는다
+    assert _arcname("dir.v2/part", seen) == "dir.v2/part" and _arcname("dir.v2/part", seen) == "dir.v2/part (2)"
+    assert _arcname("dir.v2/p.k", seen) == "dir.v2/p.k" and _arcname("dir.v2/p.k", seen) == "dir.v2/p (2).k"
+    # 흘려 지은 zip 이 온전하다(큰 파일은 여러 조각으로 나온다) · 없는 파일은 적는다 · 자리를 돌려준다
+    a = tmp_path / "a.k"
+    a.write_bytes(b"A")
+    big = tmp_path / "big.k"
+    big.write_bytes(bytes(range(256)) * 12_000)          # 약 3 MB(잘 안 줄어드는 바이트)
+    chunks = list(_zip_stream([("a.k", a), ("a.k", a), ("big.k", big), ("gone.k", tmp_path / "없음.k")]))
+    assert len(chunks) > 2 and dl_routes._zip_active == 0
+    zf = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+    assert zf.namelist() == ["a.k", "a (2).k", "big.k", "_빠진_파일.txt"]
+    assert zf.read("big.k") == big.read_bytes() and zf.testzip() is None
+    assert "gone.k" in zf.read("_빠진_파일.txt").decode()
+
+
+async def test_used_link_stays_refused_past_its_expiry(monkeypatch):
+    """끝난 뒤에도 쓴 표를 잠깐 더 기억한다 — jose 는 exp 를 초 단위로 보아 끝 무렵 1초 동안 다시 쓰일 틈이 있었다(검토 12-03)."""
+    from app.shared import download_links as links
+    tok = links.issue(1, 0, "file", session_id="s", file_id=1)
+    claims = links.redeem(tok)
+    now = links.time.time()
+    monkeypatch.setattr(links.time, "time", lambda: claims["exp"] + 0.5)   # 끝난 직후 — jose 는 아직 받는다
+    with pytest.raises(links.BadLink) as e:
+        links.redeem(tok)
+    assert e.value.gone and "이미 쓴" in str(e.value)
+    assert now < claims["exp"]

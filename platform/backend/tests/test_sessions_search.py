@@ -52,5 +52,8 @@ async def test_q_and_scope_filter_before_paging(db):
             got, _ = ids(await c.get("/api/v1/sessions", params={"q": "   "}, headers=auth(b)))     # 빈 글은 거르지 않는다
             assert shared in got
             assert (await c.get("/api/v1/sessions", params={"scope": "theirs"}, headers=auth(a))).status_code == 422
+            # 칸마다 따로 본다 — 이름(커버)과 설명(bracket-…)에 걸친 글은 맞지 않는다
+            got, page = ids(await c.get("/api/v1/sessions", params={"q": f"커버 bracket-{tag}"}, headers=auth(a)))
+            assert own2 not in got and page["total"] == 0
     finally:
         await drop(a, b)

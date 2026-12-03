@@ -1,23 +1,21 @@
 # 내려받기 주소 REST — 인증된 요청이 한 번 쓰는 짧은 주소를 받고(POST …/link), 브라우저가 그 주소(GET /dl/{표})로 파일 · 산출 zip 을 흘려 받는다
 """표의 꼴 · 한 번 · TTL 은 app/shared/download_links.py 머리글. 받을 때 사용자 · 로그인 판 · 읽기 권한을 다시 본다 — 표를 낸 뒤 공개 범위가
-닫혔으면 404. 산출 묶음은 출력 파일을 저장소 안 임시 폴더(.dl_tmp)에 zip 으로 지어(스레드 · 메모리에 올리지 않는다) 보낸 뒤 지운다."""
+닫혔으면 404. 산출 묶음은 zip 을 지으면서 흘려 보낸다(임시 파일 없음 · 1 MB 씩 — 다 지은 뒤 보내면 큰 산출에서 프록시 시간 한도에 걸리고
+표는 이미 쓴 뒤라 다시 받을 길이 없었다). 동시에 짓는 묶음은 _ZIP_SLOTS 개까지(넘으면 429)."""
 from __future__ import annotations
 
-import asyncio
-import os
+import io
 import re
-import tempfile
-import time
+import threading
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
-from app.config import settings
 from app.database import get_db
 from app.models import Job, SessionFile, User
 from app.modules.sessions.services import get_viewable_file, get_viewable_session
@@ -28,7 +26,10 @@ from app.shared.responses import ok
 
 router = APIRouter(tags=["downloads"])
 
-_TMP_MAX_AGE_S = 3600
+_ZIP_SLOTS = 3                 # 동시에 짓는 산출 묶음 — 압축은 CPU 를 쓴다
+_zip_active = 0                # 지금 흘려 보내는 묶음 수 — 생성기가 시작할 때 늘고 끝날 때(끊겨도) 준다
+_zip_lock = threading.Lock()
+_CHUNK = 1 << 20
 
 
 async def _viewable_job(db: AsyncSession, user: User, job_id: str) -> Job | None:
@@ -38,6 +39,14 @@ async def _viewable_job(db: AsyncSession, user: User, job_id: str) -> Job | None
                             or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)):
         return job
     return None
+
+
+def _real_path(rel: str) -> Path:
+    """저장 경로 → 실물 경로. 저장소 밖을 가리키는 행은 500 이 아니라 404 로."""
+    try:
+        return storage.abs_path(rel)
+    except ValueError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.") from None
 
 
 def _link(token: str, filename: str) -> dict:
@@ -51,7 +60,7 @@ async def file_link(session_id: str, file_id: int, user: User = Depends(get_curr
     f = await get_viewable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
-    if not storage.abs_path(f.rel_path).exists():
+    if not _real_path(f.rel_path).exists():
         raise HTTPException(status.HTTP_410_GONE, "파일 실물이 없습니다.")
     tok = links.issue(user.id, user.token_version, "file", session_id=session_id, file_id=file_id)
     return ok(_link(tok, f.filename))
@@ -74,49 +83,72 @@ async def outputs_link(job_id: str, user: User = Depends(get_current_user), db: 
 
 
 def _arcname(name: str, seen: set[str]) -> str:
-    """zip 안 이름 — 하위 경로(sub/part.k)는 살리되 절대 경로 · .. 는 뗀다. 같은 이름은 (2) 를 붙인다."""
+    """zip 안 이름 — 하위 경로(sub/part.k)는 살리되 절대 경로 · .. 는 뗀다. 같은 이름은 (2) 를 붙인다(확장자는 마지막 마디에서만 — dir.v2/part
+    가 dir (2).v2/part 가 되지 않게)."""
     parts = [p for p in re.split(r"[\\/]+", name) if p not in ("", ".", "..")]
     base = "/".join(parts) or "file"
+    head, _, leaf = base.rpartition("/")
+    stem, dot, ext = leaf.rpartition(".")
     out, n = base, 2
     while out in seen:
-        stem, dot, ext = base.rpartition(".")
-        out = f"{stem} ({n}).{ext}" if dot and stem else f"{base} ({n})"
+        leaf_n = f"{stem} ({n}).{ext}" if dot and stem else f"{leaf} ({n})"
+        out = f"{head}/{leaf_n}" if head else leaf_n
         n += 1
     seen.add(out)
     return out
 
 
-def _build_zip(entries: list[tuple[str, Path | None]], tmp_dir: Path) -> Path:
-    """(파일 이름, 실물 경로 | None) → 임시 zip. 실물이 없는 산출은 「_빠진_파일.txt」 에 적는다(조용히 빼지 않는다)."""
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    now = time.time()
-    for old in tmp_dir.glob("*.zip"):          # 보내다 끊긴 옛 묶음
-        try:
-            if now - old.stat().st_mtime > _TMP_MAX_AGE_S:
-                old.unlink()
-        except OSError:
-            pass
-    fd, name = tempfile.mkstemp(suffix=".zip", dir=tmp_dir)
-    os.close(fd)
+class _Sink(io.RawIOBase):
+    """zipfile 이 쓰는 곳 — 쌓인 바이트를 생성기가 꺼내 보낸다. tell/seek 가 없어 zipfile 은 흘려 쓰기(데이터 서술자)로 짓는다."""
+
+    def __init__(self) -> None:
+        self.buf = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:
+        self.buf += b
+        return len(b)
+
+    def take(self) -> bytes:
+        out = bytes(self.buf)
+        self.buf.clear()
+        return out
+
+
+def _zip_stream(entries: list[tuple[str, Path | None]]) -> Iterator[bytes]:
+    """(파일 이름, 실물 경로 | None) → zip 바이트를 1 MB 씩. 실물이 없는 산출은 「_빠진_파일.txt」 에 적는다(조용히 빼지 않는다).
+    세는 것은 생성기 안에서 한다 — 라우트에서 자리를 잡으면 응답이 끝내 시작되지 않을 때 자리가 샌다."""
+    global _zip_active
+    with _zip_lock:
+        _zip_active += 1
+    sink = _Sink()
     seen: set[str] = set()
     missing: list[str] = []
-    with zipfile.ZipFile(name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as zf:
-        for fname, path in entries:
-            if path is None or not path.exists():
-                missing.append(fname)
-                continue
-            zf.write(path, arcname=_arcname(fname, seen))
-        if missing:
-            zf.writestr(_arcname("_빠진_파일.txt", seen),
-                        "아래 산출은 기록에는 있지만 저장소에 실물이 없어 넣지 못했습니다:\n" + "\n".join(missing) + "\n")
-    return Path(name)
-
-
-def _unlink(p: Path) -> None:
     try:
-        p.unlink()
-    except OSError:
-        pass
+        with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as zf:
+            for fname, path in entries:
+                try:
+                    src = open(path, "rb") if path is not None else None
+                except OSError:
+                    src = None
+                if src is None:
+                    missing.append(fname)
+                    continue
+                with src, zf.open(_arcname(fname, seen), "w", force_zip64=True) as dst:
+                    while chunk := src.read(_CHUNK):
+                        dst.write(chunk)
+                        if len(sink.buf) >= _CHUNK:
+                            yield sink.take()
+                yield sink.take()
+            if missing:
+                zf.writestr(_arcname("_빠진_파일.txt", seen),
+                            "아래 산출은 기록에는 있지만 저장소에 실물이 없어 넣지 못했습니다:\n" + "\n".join(missing) + "\n")
+        yield sink.take()
+    finally:
+        with _zip_lock:
+            _zip_active -= 1
 
 
 @router.get("/dl/{token}")
@@ -133,7 +165,7 @@ async def redeem(token: str, db: AsyncSession = Depends(get_db)):
         f = await get_viewable_file(db, user, claims["s"], claims["f"])
         if f is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
-        path = storage.abs_path(f.rel_path)
+        path = _real_path(f.rel_path)
         if not path.exists():
             raise HTTPException(status.HTTP_410_GONE, "파일 실물이 없습니다.")
         return FileResponse(path, filename=f.filename, media_type="application/octet-stream")
@@ -152,6 +184,9 @@ async def redeem(token: str, db: AsyncSession = Depends(get_db)):
         except ValueError:
             entries.append((f.filename, None))
     name = _outputs_name(job)
-    await db.commit()     # 묶는 동안 트랜잭션을 쥐지 않는다(바뀐 것 목록의 울타리 — changes/services.py)
-    zpath = await asyncio.to_thread(_build_zip, entries, settings.storage_dir / ".dl_tmp")
-    return FileResponse(zpath, filename=name, media_type="application/zip", background=BackgroundTask(_unlink, zpath))
+    await db.commit()     # 보내는 동안 트랜잭션을 쥐지 않는다(바뀐 것 목록의 울타리 — changes/services.py)
+    if _zip_active >= _ZIP_SLOTS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "다른 산출 묶음을 짓는 중입니다 — 잠시 뒤 화면에서 다시 누르세요.")
+    # 파일 이름은 RFC 5987 꼴로(FileResponse 와 같다) — ASCII 이름이라 그대로도 된다
+    return StreamingResponse(_zip_stream(entries), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})

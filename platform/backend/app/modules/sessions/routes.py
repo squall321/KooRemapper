@@ -80,8 +80,9 @@ async def list_sessions(
         every = [(s, n) for s, n in every if (s.user_id == user.id) == (scope == "mine")]
     needle = (q or "").strip().casefold()
     if needle:
+        # 칸마다 따로 본다 — 이어 붙이면 띄어 쓴 글이 두 칸에 걸쳐 맞았다
         every = [(s, n) for s, n in every
-                 if needle in " ".join(x for x in (s.name, s.description, s.task_key) if x).casefold()]
+                 if any(needle in x.casefold() for x in (s.name, s.description, s.task_key) if x)]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
