@@ -1118,6 +1118,39 @@ async def test_the_sifs_each_run_used_are_counted_onto_the_report(db, owner, slu
 
 @needs_sphere
 @_aio
+async def test_kooslurm_is_never_called_while_a_db_transaction_is_open(db, owner, slurm, own_key):
+    """KooSlurm 을 부르는 동안(위임 창구 · 매니페스트 · 리포트 · 꾸러미 · 런 출처) 이 잡의 DB 트랜잭션은 닫혀 있다 — 열어 두면 바뀐 것
+    목록의 울타리가 그 시작에 멈춘다(검토 2차 — 런 출처 단계가 KooSlurm 을 60초까지 읽는 내내 쥐었다)."""
+    u, s = owner
+    f = _sample_folders()
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+    slurm.files.update({_prov_at(f[0]): _prov(), _prov_at(f[1]): _prov()})
+    job = await _reserved(db, u, s)
+    seen: list[tuple] = []
+    real = slurm.handler
+    from app.database import SessionLocal
+    async with SessionLocal() as scan:          # 스캔(poll_due)처럼 새 세션으로 — 세션 · 잡을 처음 읽는 꼴
+
+        def watched(request):
+            seen.append((request.url.path, request.url.params.get("path"), scan.in_transaction()))
+            return real(request)
+        slurm.handler = watched
+        await pr._poll_jobs(scan, [job.id], FAR + timedelta(minutes=1))
+    await db.refresh(job)
+    assert job.status == "succeeded", job.error_summary
+    assert job.external_ref["ontology"]["state"] == "loaded" and job.external_ref["provenance"]["state"] == "loaded", job.external_ref
+    asked = {p for _, p, _ in seen}
+    assert {"output/return_manifest.json", REPORT, ONTO, _prov_at(f[0])} <= asked and any(p is None for p in asked), asked
+    held = [(path, p) for path, p, open_ in seen if open_]
+    assert not held, f"DB 트랜잭션을 연 채 KooSlurm 을 불렀다: {held}"
+
+
+@needs_sphere
+@_aio
 async def test_without_run_provenance_the_report_field_stays_empty(db, owner, slurm, own_key):
     u, s = owner
     n = len(_sample_folders())
@@ -1152,10 +1185,13 @@ class _Files:
 
 
 class _Db:
-    """`_attach_provenance` 가 쓰는 두 가지(케이스 키 읽기 · 리포트 읽기)만."""
+    """`_attach_provenance` 가 쓰는 셋(케이스 키 읽기 · 읽기 뒤 커밋 · 리포트 읽기)만."""
 
     def __init__(self, keys, report=None):
         self.keys, self.report = keys, report
+
+    async def commit(self):
+        pass
 
     async def execute(self, stmt):
         from types import SimpleNamespace

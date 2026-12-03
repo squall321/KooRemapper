@@ -440,6 +440,10 @@ async def poll_one(db, job: Job, now: datetime) -> None:
     if owner is None or not owner.email:
         _close(job, status="failed", why="잡 소유자를 찾을 수 없다")
         return
+    # 읽기는 여기까지 — KooSlurm(위임 창구 · 매니페스트 · 잡 정보 · 리포트 내려받기)을 부르는 동안 트랜잭션을 열어 두지 않는다. 열어 두면
+    # 바뀐 것 목록의 울타리가 그 시작에 멈춘다(changes/services.py 머리글 · 검토 2차). 아직 고친 칸이 없어 읽기만 굳는다. 잡 객체는
+    # 만료되지 않고(expire_on_commit=False) 고친 칸은 다음 커밋(`_poll_jobs`)이 새 트랜잭션에서 적는다 — 잡 행을 잠그지 않는 것은 예전과 같다.
+    await db.commit()
     tok = await _owner_token(owner.email)
     if not tok.get("ok"):
         err = str(tok.get("error") or "")
@@ -576,6 +580,9 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         job.external_ref = ref
         _close(job, status="failed", why="세션을 찾을 수 없다")
         return
+    # 세션을 읽은 트랜잭션을 끝낸다 — 리포트를 내려받는 동안(반입 상한까지) 열어 두지 않는다(울타리 · 검토 2차). 반입과 잡 원장은 받은 뒤
+    # 한 트랜잭션이다(아래 keep_transaction).
+    await db.commit()
 
     # 세션 폴더 밖에 받는다 — 안에 두면 같은 세션의 로컬 잡이 이 파일을 자기 산출물로 잘못 등록할 수 있다.
     incoming = settings.storage_dir / ".incoming"
@@ -786,9 +793,13 @@ async def _attach_provenance(db, client: KooSlurmClient, sid: str, rid: str, ent
     → 잡 원장(`external_ref.provenance`)에 남길 `{"state": …}` — `loaded`(한 개라도 읽었다) · `absent`(런 폴더를 모르거나 파일이
     없다 — 리포트 칸은 비운다) · `failed`(+ `why` — 받기 · 꼴이 모두 틀렸거나 시간 안에 하나도 못 받았다). 읽은 몫이 있으면
     `runs`(listed · asked · read · absent · refused · errors)와 첫 까닭(`refused_why` · `error_why`)도. **무엇이 깨져도 잡을 실패로
-    만들지 않는다** — 부르는 쪽이 `failed` 만 경고로 올린다.
+    만들지 않는다** — 부르는 쪽이 `failed` 만 경고로 올린다. ★케이스 키를 읽은 뒤 이 세션을 커밋한다(KooSlurm 을 읽는 동안 트랜잭션을
+    열어 두지 않으려고) — 부르는 쪽은 굳힐 것을 먼저 굳혀 둔다.
     """
     keys = (await db.execute(select(ImpactCase.case_key).where(ImpactCase.report_id == rid))).scalars().all()
+    # 읽기를 끝낸다 — 런 폴더를 KooSlurm 에서 읽는 동안(PROV_BUDGET_S 초까지) 트랜잭션을 열어 두지 않는다(울타리 · 검토 2차). 부르는 쪽은
+    # 앞 단계(반입 · 꾸러미 원장)를 이미 굳혔다 — 여기서 굳는 것은 이 읽기뿐이다.
+    await db.commit()
     folders = _run_folders(keys)
     if not folders:
         return {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없다 — 런 출처를 찾을 자리를 모른다"}
