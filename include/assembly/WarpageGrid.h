@@ -20,7 +20,7 @@ public:
     // 양방향 선형 보간
     double interpolate(double u, double v) const;  // u,v ∈ [0, 1]
 
-    // 곡률 및 기울기 계산 (유한 차분)
+    // 곡률 및 기울기 계산 (유한 차분 — 안쪽은 중심, 가장자리는 2차 정확도 한쪽 차분 · 2026-12-03)
     void computeCurvatures();
     double getCurvatureXX(int i, int j) const;
     double getCurvatureYY(int i, int j) const;
@@ -61,13 +61,6 @@ private:
     void removeNoise(double threshold);
     int countMaskedCells(double maskValue) const;
     bool detectIsolatedMaskedRegions(double maskValue);
-
-    // 경계 곡률
-    double forwardDifferenceX(int i, int j) const;
-    double backwardDifferenceX(int i, int j) const;
-    double forwardDifferenceY(int i, int j) const;
-    double backwardDifferenceY(int i, int j) const;
-    double forwardDifferenceXY(int i, int j) const;
 
     // 보간 구현
     double interpolateImpl(double u, double v) const;

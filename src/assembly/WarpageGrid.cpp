@@ -252,107 +252,70 @@ void WarpageGrid::computeCurvatures() {
         }
     }
 
-    // 경계 노드: 단측 차분
-    for (int j = 0; j < nCols_; ++j) {
-        kappa_yy_[0][j] = forwardDifferenceY(0, j);
-        kappa_yy_[nRows_-1][j] = backwardDifferenceY(nRows_-1, j);
+    // ★가장자리 — 2차 정확도 한쪽 차분으로 채운다(2026-12-03 · 사용자 결정 「한쪽 차분으로 채운다」). 예전엔 κxx 를 가장자리 행에서,
+    //   κyy 를 가장자리 열에서, κxy 를 모서리 밖 가장자리에서 채우지 않아 0 이었고(요소 중심이 그 칸을 고르면 그 방향 굽힘이 빠졌다),
+    //   채운 자리도 1차 정확도였다(곡률은 3점 f0 − 2f1 + f2 — 사실상 한 칸 안쪽 값 · 기울기는 2점 (f1 − f0)/h). 안쪽 점은 그대로다.
+    //   1차 미분 — 가장자리 방향이면 한쪽 3점 (−3f0 + 4f1 − f2)/(2h), 가장자리를 따라가는 방향이면 중심 차분(이차식에 정확하다).
+    //   2차 미분 — 가장자리 방향이면 한쪽 4점 (2f0 − 5f1 + 4f2 − f3)/h²(삼차식에 정확하다), 따라가는 방향이면 중심 3점.
+    //   κxy — ∂/∂y(∂w/∂x): 위 기울기 표(∂w/∂x)를 y 로 한 번 더 — 안쪽 행은 중심, 가장자리 행은 한쪽 3점. 안쪽 점에서 이 합성은 옛 4점 식과
+    //   같은 식이다(그래서 안쪽은 손대지 않는다). 한 방향 점이 4 개 미만이면 그 방향 가장자리의 2차 미분은 0 으로 두고 경고 한 줄
+    //   (한쪽 4점을 쓸 수 없다 — 격자는 3×3 부터 읽는다)
+    const int R = nRows_, C = nCols_;
+    auto d1 = [](double f0, double f1, double f2, double h) { return (-3.0 * f0 + 4.0 * f1 - f2) / (2.0 * h); };   // h < 0 이면 뒤쪽
+    auto d2 = [](double f0, double f1, double f2, double f3, double h) { return (2.0 * f0 - 5.0 * f1 + 4.0 * f2 - f3) / (h * h); };
 
-        // 1차 미분 (gradients) for boundaries in y-direction
-        if (j > 0 && j < nCols_ - 1) {
-            grad_x_[0][j] = (data_[0][j+1] - data_[0][j-1]) / (2*hx);
-            grad_x_[nRows_-1][j] = (data_[nRows_-1][j+1] - data_[nRows_-1][j-1]) / (2*hx);
+    // 1차 미분 — 가장자리 행(∂w/∂x 는 따라가는 방향 · ∂w/∂y 는 한쪽)
+    for (int j = 0; j < C; ++j) {
+        for (int i : {0, R - 1}) {
+            if (j > 0 && j < C - 1) grad_x_[i][j] = (data_[i][j+1] - data_[i][j-1]) / (2*hx);
+            else if (j == 0) grad_x_[i][j] = d1(data_[i][0], data_[i][1], data_[i][2], hx);
+            else grad_x_[i][j] = d1(data_[i][C-1], data_[i][C-2], data_[i][C-3], -hx);
         }
-        // Forward/backward difference for y-gradient at top/bottom boundaries
-        grad_y_[0][j] = (data_[1][j] - data_[0][j]) / hy;  // forward
-        grad_y_[nRows_-1][j] = (data_[nRows_-1][j] - data_[nRows_-2][j]) / hy;  // backward
+        grad_y_[0][j] = d1(data_[0][j], data_[1][j], data_[2][j], hy);
+        grad_y_[R-1][j] = d1(data_[R-1][j], data_[R-2][j], data_[R-3][j], -hy);
+    }
+    // 1차 미분 — 가장자리 열의 안쪽 행(∂w/∂x 는 한쪽 · ∂w/∂y 는 따라가는 방향)
+    for (int i = 1; i < R - 1; ++i) {
+        grad_x_[i][0] = d1(data_[i][0], data_[i][1], data_[i][2], hx);
+        grad_x_[i][C-1] = d1(data_[i][C-1], data_[i][C-2], data_[i][C-3], -hx);
+        grad_y_[i][0] = (data_[i+1][0] - data_[i-1][0]) / (2*hy);
+        grad_y_[i][C-1] = (data_[i+1][C-1] - data_[i-1][C-1]) / (2*hy);
     }
 
-    for (int i = 0; i < nRows_; ++i) {
-        kappa_xx_[i][0] = forwardDifferenceX(i, 0);
-        kappa_xx_[i][nCols_-1] = backwardDifferenceX(i, nCols_-1);
-
-        // 1차 미분 (gradients) for boundaries in x-direction
-        if (i > 0 && i < nRows_ - 1) {
-            grad_y_[i][0] = (data_[i+1][0] - data_[i-1][0]) / (2*hy);
-            grad_y_[i][nCols_-1] = (data_[i+1][nCols_-1] - data_[i-1][nCols_-1]) / (2*hy);
+    // κxx — 가장자리 행의 안쪽 열은 중심 3점, 가장자리 열은 한쪽 4점(열이 4 개 미만이면 0)
+    for (int i : {0, R - 1})
+        for (int j = 1; j < C - 1; ++j)
+            kappa_xx_[i][j] = -(data_[i][j-1] - 2*data_[i][j] + data_[i][j+1]) / (hx*hx);
+    if (C >= 4) {
+        for (int i = 0; i < R; ++i) {
+            kappa_xx_[i][0] = -d2(data_[i][0], data_[i][1], data_[i][2], data_[i][3], hx);
+            kappa_xx_[i][C-1] = -d2(data_[i][C-1], data_[i][C-2], data_[i][C-3], data_[i][C-4], hx);
         }
-        // Forward/backward difference for x-gradient at left/right boundaries
-        grad_x_[i][0] = (data_[i][1] - data_[i][0]) / hx;  // forward
-        grad_x_[i][nCols_-1] = (data_[i][nCols_-1] - data_[i][nCols_-2]) / hx;  // backward
+    } else {
+        std::cerr << "[WARNING] Warpage 격자 열이 " << C << " 개(4 개 미만)라 가장자리 열(첫 · 끝 열)의 κxx 를 0 으로 둔다 — "
+                     "한쪽 4점 차분을 쓸 수 없다\n";
     }
-
-    // 코너 (단측 차분 조합)
-    for (int i : {0, nRows_-1}) {
-        for (int j : {0, nCols_-1}) {
-            kappa_xy_[i][j] = forwardDifferenceXY(i, j);
-
-            // Corner gradients using forward/backward differences
-            if (i == 0 && j == 0) {
-                grad_x_[i][j] = (data_[i][j+1] - data_[i][j]) / hx;
-                grad_y_[i][j] = (data_[i+1][j] - data_[i][j]) / hy;
-            } else if (i == 0 && j == nCols_-1) {
-                grad_x_[i][j] = (data_[i][j] - data_[i][j-1]) / hx;
-                grad_y_[i][j] = (data_[i+1][j] - data_[i][j]) / hy;
-            } else if (i == nRows_-1 && j == 0) {
-                grad_x_[i][j] = (data_[i][j+1] - data_[i][j]) / hx;
-                grad_y_[i][j] = (data_[i][j] - data_[i-1][j]) / hy;
-            } else if (i == nRows_-1 && j == nCols_-1) {
-                grad_x_[i][j] = (data_[i][j] - data_[i][j-1]) / hx;
-                grad_y_[i][j] = (data_[i][j] - data_[i-1][j]) / hy;
-            }
+    // κyy — 가장자리 열의 안쪽 행은 중심 3점, 가장자리 행은 한쪽 4점(행이 4 개 미만이면 0)
+    for (int j : {0, C - 1})
+        for (int i = 1; i < R - 1; ++i)
+            kappa_yy_[i][j] = -(data_[i-1][j] - 2*data_[i][j] + data_[i+1][j]) / (hy*hy);
+    if (R >= 4) {
+        for (int j = 0; j < C; ++j) {
+            kappa_yy_[0][j] = -d2(data_[0][j], data_[1][j], data_[2][j], data_[3][j], hy);
+            kappa_yy_[R-1][j] = -d2(data_[R-1][j], data_[R-2][j], data_[R-3][j], data_[R-4][j], hy);
         }
+    } else {
+        std::cerr << "[WARNING] Warpage 격자 행이 " << R << " 개(4 개 미만)라 가장자리 행(첫 · 끝 행)의 κyy 를 0 으로 둔다 — "
+                     "한쪽 4점 차분을 쓸 수 없다\n";
     }
-}
-
-double WarpageGrid::forwardDifferenceX(int i, int j) const {
-    double hx = 1.0 / (nCols_ - 1);
-    if (j + 2 < nCols_) {
-        return -(data_[i][j+2] - 2*data_[i][j+1] + data_[i][j]) / (hx*hx);
-    } else if (j + 1 < nCols_) {
-        return -(data_[i][j+1] - data_[i][j]) / (hx*hx);
+    // κxy = −∂/∂y(∂w/∂x) — 가장자리 행은 한쪽 3점, 가장자리 열의 안쪽 행은 중심(∂w/∂x 는 위에서 채운 한쪽 값)
+    for (int j = 0; j < C; ++j) {
+        kappa_xy_[0][j] = -d1(grad_x_[0][j], grad_x_[1][j], grad_x_[2][j], hy);
+        kappa_xy_[R-1][j] = -d1(grad_x_[R-1][j], grad_x_[R-2][j], grad_x_[R-3][j], -hy);
     }
-    return 0.0;
-}
-
-double WarpageGrid::backwardDifferenceX(int i, int j) const {
-    double hx = 1.0 / (nCols_ - 1);
-    if (j - 2 >= 0) {
-        return -(data_[i][j] - 2*data_[i][j-1] + data_[i][j-2]) / (hx*hx);
-    } else if (j - 1 >= 0) {
-        return -(data_[i][j] - data_[i][j-1]) / (hx*hx);
-    }
-    return 0.0;
-}
-
-double WarpageGrid::forwardDifferenceY(int i, int j) const {
-    double hy = 1.0 / (nRows_ - 1);
-    if (i + 2 < nRows_) {
-        return -(data_[i+2][j] - 2*data_[i+1][j] + data_[i][j]) / (hy*hy);
-    } else if (i + 1 < nRows_) {
-        return -(data_[i+1][j] - data_[i][j]) / (hy*hy);
-    }
-    return 0.0;
-}
-
-double WarpageGrid::backwardDifferenceY(int i, int j) const {
-    double hy = 1.0 / (nRows_ - 1);
-    if (i - 2 >= 0) {
-        return -(data_[i][j] - 2*data_[i-1][j] + data_[i-2][j]) / (hy*hy);
-    } else if (i - 1 >= 0) {
-        return -(data_[i][j] - data_[i-1][j]) / (hy*hy);
-    }
-    return 0.0;
-}
-
-double WarpageGrid::forwardDifferenceXY(int i, int j) const {
-    double hx = 1.0 / (nCols_ - 1);
-    double hy = 1.0 / (nRows_ - 1);
-
-    // 간단한 단측 근사
-    if (i + 1 < nRows_ && j + 1 < nCols_) {
-        return -(data_[i+1][j+1] - data_[i+1][j] - data_[i][j+1] + data_[i][j]) / (hx*hy);
-    }
-    return 0.0;
+    for (int i = 1; i < R - 1; ++i)
+        for (int j : {0, C - 1})
+            kappa_xy_[i][j] = -(grad_x_[i+1][j] - grad_x_[i-1][j]) / (2*hy);
 }
 
 double WarpageGrid::getCurvatureXX(int i, int j) const {
