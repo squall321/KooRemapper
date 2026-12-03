@@ -83,6 +83,54 @@ async def _rev_obj(db, key: str) -> OntoObject | None:
 
 # ── 식별자 바뀜 — 저절로 옮긴다 ───────────────────────────────────────────────
 
+@pytest.mark.parametrize("how", ["rename", "fold"])
+async def test_an_unlink_record_moves_with_the_revision_it_names(db, how):
+    """사람이 끊은 기록(그 판을 가리킨 끊은 표시)도 판과 함께 옮긴다 — 이름 바뀜이면 새 key 로, 합침 옮기기의 접기면 남는 판으로. 예전엔 살아
+    있는 선만 옮겨 기록이 사라진 key · 숨은 판을 가리켰다(개정 보기의 `unlinked.was` 가 없는 판을 말했다 — 다음 판 목록 11-15). 기록은
+    리포트마다 찾으므로 막는 것은 그대로다 — 자동 잇기는 건너뛴다."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        cut = _report(project=a, code="dv1")
+        await _rev(db, cut, a, "dv1")
+        assert (await onto.unlink_revision(db, cut, by="o@x"))["ok"]
+        if how == "rename":
+            await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+            got = await onto.reflect_after_sync(db)
+            assert got["revisions"] >= 1 and not got["deferred"], got
+        else:
+            await _rev(db, _report(project=b, code="dv1"), b, "dv1")         # 남는 판 — 접힌다
+            await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": b, "updated_at": "T2"})
+            got = await onto.move_merged_task(db, a, by="admin@x")
+            assert got["ok"] and got["collapsed"] == 1, got
+        assert (await onto.unlinked_reports(db, [cut.id]))[cut.id]["was"] == [f"{b}@dv1"]
+        assert [m.dst_key for m in await onto.unlink_rows(db, cut.id)] == [f"{b}@dv1"]
+    finally:
+        await db.rollback()
+
+
+async def test_the_revision_a_fold_lands_on_records_the_move_too(db):
+    """합침 옮기기가 판을 남는 판으로 접으면 남는 판의 옮긴 기록(`moves`)에도 그 줄을 적는다 — 누가 · 왜(관리자 메모) 옮겼는지가 접힌
+    판(숨은 행)에만 남아 남는 판에서는 보이지 않았다(다음 판 목록 11-15 「접힌 판을 받은 판의 감사 줄」)."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        await _rev(db, _report(project=a, code="dv1"), a, "dv1")
+        await _rev(db, _report(project=b, code="dv1"), b, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": b, "updated_at": "T2"})
+        got = await onto.move_merged_task(db, a, by="admin@x", note="같은 과제다")
+        assert got["ok"] and got["collapsed"] == 1, got
+        last = (await _rev_obj(db, f"{b}@dv1")).properties["moves"][-1]
+        assert (last["from"], last["to"], last["by"], last["why"]) == (f"{a}@dv1", f"{b}@dv1", "admin@x",
+                                                                         f"{onto.MOVE_MERGE} — 같은 과제다"), last
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_task_carries_our_revisions_reports_and_aliases(db):
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"

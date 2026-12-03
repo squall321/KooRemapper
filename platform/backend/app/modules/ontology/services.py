@@ -1617,6 +1617,15 @@ async def _repoint(db, old: str, new: str, *, incoming_only: bool) -> dict:
             r.src_key, r.dst_key = src, dst
         await db.flush()
         done["reports" if r.relation == REL_MEASURED else "edges"] += 1
+    # 사람이 끊은 기록(그 판을 가리킨 끊은 표시)도 같은 판을 따라간다 — 예전엔 살아 있는 선만 옮겨 기록이 사라진 key · 숨은 판을
+    # 가리켰다(다음 판 목록 11-15). 그 자리에 같은 리포트의 선(산 것이든 표시든)이 이미 있으면 두고 옮기지 않는다 — 기록은 리포트마다
+    # 찾아 막으므로 막는 것은 그대로다
+    for m in (await db.execute(select(OntoRelation).where(
+            *_unlink_marks(), OntoRelation.source == SOURCE_SELF, OntoRelation.dst_type == TYPE_REVISION,
+            OntoRelation.dst_key == old))).scalars().all():
+        if await _same_edge(db, m, m.src_key, new) is None:
+            m.dst_key = new
+            await db.flush()
     return done
 
 
@@ -1791,6 +1800,9 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
                         tp.pop("note_by", None)
             if props.get("model") and not tp.get("model"):
                 tp["model"] = props["model"]
+            # 남는 판에도 옮긴 줄을 적는다 — 누가 · 왜(관리자 메모) 접었는지가 접힌 판(숨은 행)에만 남았다(다음 판 목록 11-15). 보이는 칸은 접힌
+            # 판의 것과 같다(누른 사람은 그 사람 · 시스템 관리자만 — 라우트)
+            tp["moves"] = [*(tp.get("moves") or []), note]
             there.properties = tp
             prev, own = await _prev_of(db, old), await _prev_of(db, new)
             if prev and going.get(prev, prev) != going.get(own, own):
