@@ -160,9 +160,9 @@ void writeContacts(std::ostream& out, const BatteryConfig& cfg,
                                     cfg.contact.sofscl_pow);
 
     // 1. Indenter → Cell (part 100 → part set 102)
-    //    Skipped in bare/swell mode (no impactor)
-    bool isBare = (cfg.mode == "bare" || cfg.mode == "swell");
-    if (!isBare) {
+    //    압입자를 짓지 않으면 쓰지 않는다 — bare · swell · no_impactor(2026-12-03 · B11 — 예전엔 mode 만 보아 no_impactor 덱에서
+    //    없는 PART 100 을 가리켰다)
+    if (batteryBuildsImpactor(cfg)) {
         writeA2S(out, CID_INDENT_TO_CELL, "Indenter_to_Cell",
                  PID_INDENTER,          // slave: indenter part
                  SID_PART_CELL,         // master: all cell parts (set)

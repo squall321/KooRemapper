@@ -388,3 +388,15 @@ inline std::string batteryTierSuffix(double tier) {
     if (tier <   1.3) return "_tier1";
     return "_tier2";
 }
+
+// 압입자 · 바닥판을 짓는가(2026-12-03 · B11) — mode 가 dent · side 이고 no_impactor 가 아닐 때(bare · swell 은 no_fixture 를 거쳐 늘
+// no_impactor). 짓지 않으면 그 PART · 압입자 접촉 · 세트를 쓰지 않는다 — 예전 적층 no_impactor 덱은 요소 없는 Impactor · Ground_Plate
+// PART 와 그 PID 를 가리키는 Indenter_to_Cell 접촉을 썼다
+inline bool batteryBuildsImpactor(const BatteryConfig& c) {
+    return !c.noImpactor && (c.mode == "dent" || c.mode == "side");
+}
+
+// 강체(압입자 · 바닥판 · PCM)를 하나라도 짓는가 — 없으면 그 몸만 쓰는 강체 섹션(SECID 11) · 재질(MID 7)도 쓰지 않는다(B11)
+inline bool batteryHasRigidBody(const BatteryConfig& c) {
+    return !c.noPcm || batteryBuildsImpactor(c);
+}

@@ -12928,7 +12928,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "Skip indenter/punch and ground rigid plate — and their SPC / prescribed-motion cards (since 2026-11-22; before, those cards bound the missing sets 2 and 3)"
+          "desc": "Skip indenter/punch and ground rigid plate — and their SPC / prescribed-motion cards (since 2026-11-22; before, those cards bound the missing sets 2 and 3), their *PART cards (PID 100 · 101) and the Indenter_to_Cell contact (since 2026-12-03; before, a stacked dent/side deck still wrote both PART cards without elements and the contact pointed at PID 100). A deck with no rigid body at all (no impactor, no PCM) also drops the rigid *SECTION_SOLID 11 and *MAT_RIGID 7"
         },
         {
           "path": "no_fixture",

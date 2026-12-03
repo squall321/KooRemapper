@@ -660,8 +660,8 @@ void WoundMeshGen::buildFlatCell() {
         buildPcm(meshSize);
     }
 
-    // Fixture
-    if (!cfg_.noImpactor) {
+    // Fixture — 강체 섹션 · 재질을 쓰는 판정(`batteryHasRigidBody`)과 같은 조건(B11)
+    if (batteryBuildsImpactor(cfg_)) {
         if (cfg_.mode == "dent")
             buildDentImpactor();
         else
@@ -1415,7 +1415,7 @@ void WoundMeshGen::buildSpiralCell() {
         buildPcm(meshSize);
     }
 
-    if (!cfg_.noImpactor) {
+    if (batteryBuildsImpactor(cfg_)) {   // 강체 섹션 · 재질의 판정과 같은 조건(B11)
         if (cfg_.mode == "dent") buildDentImpactor();
         else                     buildSideImpactor();
         buildGroundPlate();
