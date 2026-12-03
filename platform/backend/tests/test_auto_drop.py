@@ -486,6 +486,49 @@ async def test_advancing_while_the_run_session_is_deleted_does_not_deadlock(db, 
         await _cleanup([u])
 
 
+async def test_a_run_that_keeps_breaking_the_sweep_is_failed_with_its_reason_and_then_skipped(db, ready, monkeypatch):
+    """advance 가 실행 하나에서 계속 깨지면(예상 밖 예외) 쓸기가 스캔마다 그 실행을 다시 골라 끝없이 되풀이했다 — 그런 실행 50개면 새 실행이
+    밀리지 않는다(검토 2차). 잇달아 세 번 깨지면 까닭과 함께 failed 로 닫고(끝난 시각 — auto_run.finished), 다음 쓸기는 고르지 않는다. 다른
+    실행은 그동안에도 민다. 밀리면 센 것을 지운다."""
+    monkeypatch.setattr(drop, "_CRASHES", {})
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        bad, bad_run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        good, good_run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        for r in (bad_run, good_run):
+            await db.execute(update(Job).where(Job.id == r.stcx_job_id).values(external_ref={"slurm_job_id": "4646"}))
+        await db.commit()
+        real, calls = drop.advance, []
+
+        async def flaky(dbx, run):
+            calls.append(run.run_ref)
+            if run.run_ref == bad["run_ref"]:
+                raise RuntimeError("사슬 결함")
+            return await real(dbx, run)
+        monkeypatch.setattr(drop, "advance", flaky)
+        for _ in range(2):
+            await drop.advance_due()
+        await db.refresh(bad_run)
+        await db.refresh(good_run)
+        assert bad_run.stage == "stcx" and bad_run.finished_at is None, "잠깐의 탈일 수 있다 — 두 번으로는 닫지 않는다"
+        assert good_run.stage == "postprocess", "깨진 실행 때문에 다른 실행이 밀리지 않았다"
+        assert drop._CRASHES.get(bad["run_ref"]) == 2
+        await drop.advance_due()
+        await db.refresh(bad_run)
+        assert bad_run.stage == "failed" and bad_run.finished_at is not None, (bad_run.stage, bad_run.detail)
+        assert "3번 잇달아" in bad_run.detail and "RuntimeError: 사슬 결함" in bad_run.detail, bad_run.detail
+        assert bad["run_ref"] not in drop._CRASHES
+        st = drop.state_of(bad_run, (None, None))
+        assert st["state"] == "failed" and "사슬 결함" in st["detail"], st
+        calls.clear()
+        await drop.advance_due()
+        assert bad["run_ref"] not in calls, "닫은 실행을 다음 쓸기가 다시 골랐다"
+    finally:
+        await _cleanup([u])
+
+
 async def test_the_worker_loop_runs_the_sweep(monkeypatch):
     """워커 고리가 스캔마다 쓸기를 부른다 — 고리를 한 바퀴 돌려 본다(다른 스캔 · 잡 집기는 빈 대역)."""
     import asyncio

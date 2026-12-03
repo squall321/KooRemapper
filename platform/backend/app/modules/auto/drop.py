@@ -28,6 +28,7 @@ from app.modules.auto import services as src
 from app.modules.auto.services import AutoError
 from app.runner import catalog
 from app.shared import storage, visibility
+from app.shared.errors import short_error
 
 logger = logging.getLogger(__name__)
 STCX_OP = "stcx_fullangle_drop"
@@ -41,6 +42,11 @@ _IDEM = re.compile(r"[0-9a-f]{64}")
 _JOB_FAILED = {"failed", "error", "timeout"}
 _JOB_CANCELLED = {"canceled", "cancelled"}
 TERMINAL = {"done", "failed", "cancelled"}
+# 쓸기(advance_due)가 사슬을 밀다 깨진 실행 → 이 프로세스 안에서 잇달아 깨진 수(밀면 지운다). _CRASH_LIMIT 번 잇달아 깨지면 그 실행을 까닭과
+# 함께 failed 로 닫는다 — 실행 하나의 결함이 스캔마다 다시 골라져 쓸기의 자리(50)를 막고 끝없이 되풀이되지 않게(검토 2차). 잠깐의 DB 탈
+# (교착 · 끊김)은 대개 다음 스캔에 지나가므로 한 번에 닫지 않는다. 다시 띄우면 처음부터 센다.
+_CRASH_LIMIT = 3
+_CRASHES: dict[str, int] = {}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
 _STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
 
@@ -279,7 +285,7 @@ async def advance(db, run: AutoRun) -> None:
 async def advance_due(limit: int = 50) -> int:
     """워커가 스캔마다 부른다 — 안의 잡이 움직인 실행(stcx 잡이 끝났거나 Slurm 번호를 얻었다 · 후처리 예약이 끝났다 · 잡이 없다)을
     민다. 포털이 auto_status 를 묻지 않아도 실행이 끝나고 끝난 시각은 그 트랜잭션 안에서 적힌다. 실행마다 따로 커밋하고, 하나가 깨져도
-    다음 실행을 본다. 민 실행 수를 돌려준다."""
+    다음 실행을 본다 — 같은 실행이 _CRASH_LIMIT 번 잇달아 깨지면 failed 로 닫아 다음 쓸기가 고르지 않는다. 민 실행 수를 돌려준다."""
     stcx, pp = aliased(Job), aliased(Job)
     ended = sorted(_JOB_FAILED | _JOB_CANCELLED | {"succeeded"})
     moved = or_(
@@ -299,10 +305,32 @@ async def advance_due(limit: int = 50) -> int:
                 run = await db.get(AutoRun, ref)
                 if run is not None:
                     await advance(db, run)
-            except Exception:  # noqa: BLE001 — 실행 하나가 깨져도 다음 실행을 민다
+                _CRASHES.pop(ref, None)
+            except Exception as exc:  # noqa: BLE001 — 실행 하나가 깨져도 다음 실행을 민다
                 logger.exception("auto run %s advance crashed", ref)
                 await db.rollback()
+                n = _CRASHES[ref] = _CRASHES.get(ref, 0) + 1
+                if n >= _CRASH_LIMIT:
+                    await _fail_crashed(db, ref, n, exc)
     return len(refs)
+
+
+async def _fail_crashed(db, ref: str, n: int, exc: Exception) -> None:
+    """잇달아 깨진 실행을 까닭과 함께 failed 로 닫는다(끝난 시각은 이 트랜잭션 안 — auto_run.finished 가 난다). 안의 잡(stcx · 후처리
+    예약)은 건드리지 않는다 — 클러스터 잡은 여기서 멈추지 않는다. 실행 행만 잠근다(세션 지우기와 교착하지 않는다 — 넣는 행이 없다)."""
+    try:
+        run = (await db.execute(select(AutoRun).where(AutoRun.run_ref == ref).with_for_update()
+                                .execution_options(populate_existing=True))).scalar_one_or_none()
+        if run is not None and run.stage not in TERMINAL:
+            _close(run, "failed", f"사슬을 {n}번 잇달아 밀지 못했다 — {short_error(exc)} (안의 잡은 그대로다)")
+            await db.commit()
+            logger.warning("auto run %s failed after %d crashes in a row", ref, n)
+        else:
+            await db.rollback()
+        _CRASHES.pop(ref, None)
+    except Exception:  # noqa: BLE001 — 실패를 적다 깨져도 다음 실행은 민다(다음 쓸기가 다시 센다)
+        logger.exception("auto run %s: 잇달아 깨진 것을 적지 못했다", ref)
+        await db.rollback()
 
 
 def state_of(run: AutoRun, jobs: tuple[Job | None, Job | None]) -> dict:
