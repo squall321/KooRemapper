@@ -173,8 +173,8 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 **같은 정의** — 두 앱이 같은 블록을 바이트 그대로 싣는다. 다만 두 앱 정의를 한 허브에 함께 넣는 방법은 아직 정하지 않았다 — `revision_of` ·
 `supersedes` 가 이름은 같고 정의가 달라, 먼저 든 정의에 주인이 있으면(출처를 적은 묶음) 뒤 파일이 통째로 거절되고 주인이 없으면(손으로 넣음) 뒤
 파일이 앞 정의를 덮는다(11-14 SP 가져오기 실측 — 정할 일)) · 소견 → 고장모드 `indicates`(다대다) · 캠페인 → 해석 방법
-`follows_method`(다대일). 공유 블록의 설명은 앱 중립이라 아래가 DynaForge 쪽 규칙이다. 부르는 칸은 파트 `name` · 소견 `title` ·
-캠페인 `scenario_kind`. 그 글이 코어 거울 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 **글자 그대로**(앞뒤 공백만 걷고 — 과제 잇기와
+`follows_method`(다대일). 공유 블록의 설명은 앱 중립이라 아래가 DynaForge 쪽 규칙이다. 부르는 칸은 파트 `name` · 소견 `failure_mode`(없으면 `title` — 소견의
+규칙 선은 어느 칸의 글인지 `matched_from` 에 적는다) · 캠페인 `scenario_kind`. 그 글이 코어 거울 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 **글자 그대로**(앞뒤 공백만 걷고 — 과제 잇기와
 같은 견줌이지만 칸은 다르다 — 여기는 이름도 온전한 칸이라 이름만 맞아도 되고, 과제 잇기는 이름만으로 잇지 않는다) 맞고 그 칸들이 모두 객체
 **하나**를 가리킬 때만 규칙 선(`basis: rule`)을 긋는다. 여럿(칸끼리 엇갈림 — 우리 별칭은 X 인데
 다른 객체의 이름이 같은 글 — 포함. 끝이 거울에 없는 우리 별칭(허브에서 지워짐 · 허브가 key 를 바꿈)도 엇갈림이다) · 구분기호만 다름 · 품음은 후보로만 낸다(그만 쓴 객체는 후보에 안 낸다). 끝이 거울에 없는 우리 별칭은 살아 있는 객체가 글자 그대로 맞을 때만 그 후보의 까닭에 보인다 — 그 별칭 혼자이거나 그만 쓴 객체만 맞으면 까닭 없이 못 붙임(`unmatched`)이다(그만 쓴 객체 하나가 글자 그대로 맞아도 선을 긋지 않는다).
@@ -188,7 +188,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
 | `attach_cae_package` | report_id, path | POST /reports/{id}/cae | 꾸러미를 싣는다(소유자). 어휘 판 · 짝 HTML 지문 · 종류 · 런 키가 맞아야 — 아니면 아무것도 안 바뀐다(같은 관계가 두 번 나오는 꾸러미도 거절 — 오류 글에 `duplicate_relation`). 같은 꾸러미는 행을 그대로 둔다. 붙일 때마다 **코어 다리**(maps_to · indicates · follows_method)를 지금 거울로 다시 짓는다 — 결과 `bridges`(규칙 · 사람 · 끊긴 사람 · 이름 바뀐 사람 선 수 · 후보 · 못 붙인 수 — 다리 짓기만 깨지면 꾸러미는 실리고 `bridges.error`). 싣다 깨지면 오류고 아무것도 안 바뀐다 — 오류 글이 「실렸는지 모른다」 면 실렸을 수 있다(`report_cae` 로 확인). 번들 반입은 같은 이름 줄기를, 후처리 예약(postprocess) 반입은 귀환 매니페스트의 꾸러미를 저절로 |
-| `report_cae` | report_id | GET /reports/{id}/cae | 리포트 하나 — 파트 판정(위험한 것부터 · 최악 런 각도) · 하중 경로(충격량 큰 것부터) · 접촉 · 소견 · 응력 집중 · **코어 다리** `bridges`(선 rule · human · 끊긴 사람 선 stale · 이름 바뀐 사람 선 drift.renamed · 후보 · 못 붙인 것 · 셈). 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 — 리포트 주인도 남의 메모는 `note_hidden`. 선의 해석 쪽 이름은 둘 — `src_label`(지금 보이는 이름) · `confirmed_label`(사람 선을 확정할 때 남긴 부르는 글, 규칙 선은 null). 선의 `dst_state` — 코어 끝이 살아 있지 않을 때의 처지(`merged` · `moved` · `gone` · `hidden` · `renamed` · `unknown` — 과제 `task_state` 와 같은 낱말, 살아 있으면 null). 그런 사람 선은 남고, key 만 바뀐 끝은 허브 받기가 새 key 로 옮긴다. 안 실었으면 `loaded:false` |
+| `report_cae` | report_id | GET /reports/{id}/cae | 리포트 하나 — 파트 판정(위험한 것부터 · 최악 런 각도) · 하중 경로(충격량 큰 것부터) · 접촉 · 소견 · 응력 집중 · **코어 다리** `bridges`(선 rule · human · 끊긴 사람 선 stale · 이름 바뀐 사람 선 drift.renamed · 후보 · 못 붙인 것 · 셈). 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 — 리포트 주인도 남의 메모는 `note_hidden`. 선의 해석 쪽 이름은 둘 — `src_label`(지금 보이는 이름) · `confirmed_label`(사람 선을 확정할 때 남긴 부르는 글, 규칙 선은 null). 소견의 규칙 선(`indicates`)은 `matched_from` — 맞은 글(`matched_text`)을 소견의 어느 칸에서 가져왔나(`failure_mode` · 없으면 `title`). 선의 `dst_state` — 코어 끝이 살아 있지 않을 때의 처지(`merged` · `moved` · `gone` · `hidden` · `renamed` · `unknown` — 과제 `task_state` 와 같은 낱말, 살아 있으면 null). 그런 사람 선은 남고, key 만 바뀐 끝은 허브 받기가 새 key 로 옮긴다. 안 실었으면 `loaded:false` |
 | `find_cae_parts` | min_severity?·max_safety_factor?·project?·kind?·limit? | GET /cae/parts | 리포트를 건너 파트 판정 — 위험한 순으로 매긴 뒤 자른다. 읽을 수 있는 리포트의 것만 |
 | `find_cae_load_paths` | sort?·min_engage_ratio?·project?·kind?·limit? | GET /cae/load-paths | 리포트를 건너 하중 경로(파트 쌍) — 충격량 · 맞닿은 비율 … 큰 것부터 |
 

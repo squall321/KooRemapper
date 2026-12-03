@@ -80,6 +80,10 @@ CORE_DEFS = "dynaforge-core.json"
 # (소견 — 고장 종류가 있으면 그것, 없으면 제목). 마지막 칸은 모든 받아들인 어휘 판에 있다(시험이 본다)
 NAME_PROP = {"cae_campaign": ("scenario_kind",), "cae_part": ("name",), "cae_finding": ("failure_mode", "title")}
 RULE, HUMAN = "rule", "human"
+# 규칙 선의 부른 칸(`matched_from` — 부르는 글을 해석 객체의 어느 칸에서 가져왔나)은 부르는 칸이 여럿인 다리에만 적는다 — 지금은 소견
+# (indicates: failure_mode · title). 칸이 하나인 다리(파트 · 캠페인)는 늘 그 칸이라 적지 않는다(공유 블록 maps_to 에는 그 칸이 없다).
+# 정의 파일의 그 관계가 같은 값 목록으로 칸을 적는다(시험이 본다)
+_FROM_FIELD = "matched_from"
 CANDIDATES_PER_OBJECT = 5
 MIN_CONTAINED = 2           # 품는 쪽 후보 — 짧은 쪽이 이보다 짧으면 아무 글에나 걸린다
 RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode — 없으면 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 "
@@ -184,11 +188,16 @@ def _name(o: OntoObject, b: Bridge) -> str:
     """해석 객체를 부르는 글 — 규칙이 견주는 칸(`NAME_PROP` 차례로 처음 빈 글이 아닌 것 — 소견은 고장 종류, 없으면 제목) 그대로, 앞뒤
     공백만 걷는다(`match` 의 「정확」 과 같다). 사람 선의 `src_label` 은 확정 때의 이 글이다 — 다시 반입해 이 글이 달라지면 renamed
     다(객체 이름 label 이 아니다, 검토 2차 항목 8). 소견에 고장 종류가 새로 실리면 부르는 글이 제목에서 그것으로 바뀌어 renamed 다."""
+    return _called(o, b)[0]
+
+
+def _called(o: OntoObject, b: Bridge) -> tuple[str, str | None]:
+    """(부르는 글, 그 글을 가져온 칸) — 칸이 다 비면 `("", None)`. 칸은 규칙 선의 `matched_from` 이다(`_FROM_FIELD`)."""
     for k in b.name_props:
         v = (o.properties or {}).get(k)
         if isinstance(v, str) and v.strip():
-            return v.strip()
-    return ""
+            return v.strip(), k
+    return "", None
 
 
 def _order(o: OntoObject) -> tuple:
@@ -365,14 +374,15 @@ async def plan(db, report: ImpactReport, *, rows: list | None = None, edges: lis
         c["objects"] += 1
         mine = human.get(o.key, set())
         c["human"] += len(mine)
-        text = _name(o, b)
+        text, field = _called(o, b)
         if mine and b.single:
             states.append({"obj": o, "bridge": b, "state": "human"})
             continue
         m = match(pools[b.dst_type], text)
         if m["verdict"] == "rule" and m["key"] not in mine:
             rules.append({"relation": b.relation, "src_type": o.type_slug, "src_key": o.key, "dst_type": b.dst_type,
-                          "dst_key": m["key"], "matched_by": m["matched_by"], "matched_text": m["text"]})
+                          "dst_key": m["key"], "matched_by": m["matched_by"], "matched_text": m["text"],
+                          **({_FROM_FIELD: field} if len(b.name_props) > 1 else {})})
             c["rule"] += 1
         state = "linked" if (mine or m["verdict"] == "rule") else m["verdict"]
         if state != "linked":
@@ -426,7 +436,8 @@ async def rebuild(db, report: ImpactReport) -> dict:
         func.coalesce(OntoRelation.properties["basis"].astext, "") != HUMAN))
     db.add_all([OntoRelation(relation=r["relation"], src_type=r["src_type"], src_key=r["src_key"], dst_type=r["dst_type"],
                              dst_key=r["dst_key"], source=SOURCE_SELF, deleted=False, report_id=report.id,
-                             properties={"basis": RULE, "matched_by": r["matched_by"], "matched_text": r["matched_text"]})
+                             properties={"basis": RULE, "matched_by": r["matched_by"], "matched_text": r["matched_text"],
+                                         **({_FROM_FIELD: r[_FROM_FIELD]} if _FROM_FIELD in r else {})})
                 for r in p["rules"]])
     onto = {**(report.ontology if isinstance(report.ontology, dict) else {}), "bridges": p["counts"]}
     # 리포트 행은 ORM 으로 더럽히지 않고 문장으로 쓴다 — 저장점(rebuild_after_attach)이 되감기면 더럽혀진 객체는 만료되고,
@@ -597,7 +608,7 @@ def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: 
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
            "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state,
            "confirmed_label": p.get("src_label") if (p.get("basis") or RULE) == HUMAN else None}
-    for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note", "note_by"):
+    for k in ("matched_by", "matched_text", _FROM_FIELD, "decided_by", "decided_at", "note", "note_by"):
         if p.get(k):
             out[k] = p[k]
     if out["basis"] == HUMAN and "src_label" in p and called and e.src_key in called and called[e.src_key] != p["src_label"]:
@@ -670,7 +681,8 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     다르다(422 wrong_relation) · 끝 타입이 다르다(422 wrong_type — cae_part 는 part 에만) · 거울에 없는 코어 객체(422 not_in_mirror) ·
     허브에서 사용 안 함(422 inactive) · 다대일인데 다른 사람 선이 이미 있다(409 already_bound — 먼저 지운다) · 리포트가 그사이
     지워졌다(404 report_gone).
-    같은 짝의 규칙 선이 있으면 그 선을 사람 선으로 올린다 — 규칙이 적은 맞은 칸 · 글(`matched_by` · `matched_text`)은 걷는다(사람 선에는
+    같은 짝의 규칙 선이 있으면 그 선을 사람 선으로 올린다 — 규칙이 적은 맞은 칸 · 글 · 부른 칸(`matched_by` · `matched_text` ·
+    `matched_from`)은 걷는다(사람 선에는
     없다 — 지우면 다시 짓기가 규칙 선을 새로 긋는다). 다대일이면 그 객체의 다른 규칙 선은 다시 짓기에서 빠진다(사람이 이긴다).
     같은 짝의 사람 선이 이미 있으면 `already` — 그 객체를 부르는 이름이 확정 때와 달라졌으면(renamed) 남긴 이름을 지금 것으로 맞추고
     확정한 사람 · 때를 새로 적는다(`relabeled` — 사람이 「같은 것」 이라 했다, 검토 2차 항목 8).

@@ -3073,7 +3073,8 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "bridges": "코어 다리 {rule(맞추는 규칙 전문), counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 "
                "{error}. lines — 선(basis rule · human, relation · src_key · src_label(지금 보이는 이름) · confirmed_label(사람 "
                "선을 확정할 때 남긴 부르는 글 · 규칙 선은 null) · dst_key · dst_label · dst_active · "
-               "dst_deprecated, rule 이면 matched_by · matched_text, human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
+               "dst_deprecated, rule 이면 matched_by · matched_text(소견 indicates 선은 matched_from — 그 글을 가져온 소견 칸 "
+               "failure_mode · title), human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
                "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from, dst_state — 코어 "
                "끝이 살아 있지 않을 때의 처지(merged · moved · gone · hidden · renamed · unknown — 과제 task_state 와 같은 낱말, 살아 "
                "있으면 null · 그런 사람 선은 남는다 · key 만 바뀐 끝은 받기가 새 key 로 옮긴다)). stale — 가리키던 "
@@ -3273,7 +3274,8 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
 
     bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). 칸(lines · stale ·
     candidates · drift …)은 결과 꼴의 bridges 설명에 있다. 규칙 선은 부르는 칸(파트 name · 소견 failure_mode, 없으면 title · 캠페인
-    scenario_kind)의 글이 살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다. 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
+    scenario_kind)의 글이 살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다(소견의 규칙 선은 그 글을 가져온 칸을 matched_from 에
+    적는다). 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
     사람 선으로 확정하거나 지우는 것은 MCP 도구가 아니라 REST POST · DELETE /reports/{id}/cae/bridges 다(리포트 주인 · 시스템 관리자).
     사람 선의 decided_by(확정한 사람) · note_by(메모를 쓴 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로
     읽는 사람에게는 이름 · 가린 이메일이다. 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다 — 리포트 주인도

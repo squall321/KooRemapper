@@ -338,6 +338,14 @@ def test_the_code_names_the_calling_properties_and_the_vocabulary_has_them():
             assert b.name_props[-1] in types[t], (sha[:12], t, b.name_props)
             if op.ACCEPTED[sha] == op.CANONICAL:
                 assert set(b.name_props) <= types[t], (t, b.name_props)
+    # 규칙 선의 부른 칸(matched_from)은 부르는 칸이 여럿인 다리(소견 indicates)에만 있다 — 정의 파일의 그 관계가 같은 값 목록으로 적고,
+    # 칸이 하나인 다리(공유 블록 maps_to 포함)에는 없다
+    core = {r["slug"]: r for r in json.loads((op.VOCAB_DIR / br.CORE_DEFS).read_text(encoding="utf-8"))["relation_types"]}
+    declared = {b.relation: next((p for p in core[b.relation].get("properties") or [] if p["key"] == "matched_from"), None)
+                for b in got.values()}
+    assert {r: (p or {}).get("enum_options") for r, p in declared.items()} == {
+        "follows_method": None, "maps_to": None, "indicates": ["failure_mode", "title"]}, declared
+    assert declared["indicates"]["data_type"] == "enum"
 
 
 # ── 붙이기 — 실물 v14 와 거울 픽스처 ───────────────────────────────────────────────────────
@@ -356,6 +364,9 @@ async def test_attaching_v14_draws_exact_lines_and_lists_candidates(db, mirror):
         assert {k[0]: (r.relation, k[1], r.properties["matched_by"]) for k, r in lines.items()} == RULES
         assert all(r.properties["basis"] == "rule" and r.source == "dynaforge" for r in lines.values())
         assert lines[("part/18", "cbt:motor")].properties["matched_text"] == "PKG\\Motor"
+        assert {k[0]: r.properties.get("matched_from") for k, r in lines.items()} == {k: "title" if k == "finding/3" else None
+                                                                                     for k in RULES}, \
+            "고장 종류가 없는 소견은 제목으로 불렀다 — 부른 칸은 소견 선에만 적는다"
         assert not [k for k in lines if k[0] == "part/1"], "같은 이름이 둘이면 선이 아니라 후보다"
 
         view = (await svc.ontology_view(db, rep))["bridges"]
@@ -371,6 +382,8 @@ async def test_attaching_v14_draws_exact_lines_and_lists_candidates(db, mirror):
         assert (ln["dst_label"], ln["dst_active"], ln["src_label"], ln["basis"]) == ("PCB\\PCB", True, "PCB\\PCB", "rule")
         assert {x["src_key"]: x["dst_deprecated"] for x in view["lines"]} == {k: k == "part/23" for k in RULES}, \
             "그만 쓴 끝으로 그은 선(part/23 → cbt:part23)만 표시한다"
+        assert {x["src_key"]: x.get("matched_from") for x in view["lines"]} == {k: "title" if k == "finding/3" else None
+                                                                               for k in RULES}, "보기의 선도 부른 칸을 보인다"
     finally:
         await _drop(db, u)
 
@@ -1818,7 +1831,8 @@ async def test_a_findings_failure_mode_is_its_calling_text_before_the_title(db, 
             {"finding/1": "Motor", "finding/3": "zz-모르는 고장", "finding/5": "Motor crack"})))["bridges"]
         lines = await _lines(db, rep.id)
         got = lines[("finding/1", "cbt:fm-motor")].properties
-        assert (got["basis"], got["matched_by"], got["matched_text"]) == ("rule", "label", "Motor"), got
+        assert (got["basis"], got["matched_by"], got["matched_text"], got["matched_from"]) == \
+            ("rule", "label", "Motor", "failure_mode"), got
         assert ("finding/3", "cbt:fm-shock") not in lines, "고장 종류가 있으면 제목으로 다시 견주지 않는다"
         view = (await svc.ontology_view(db, rep))["bridges"]
         cands = {c["src_key"]: c for c in view["candidates"]}
@@ -1826,12 +1840,21 @@ async def test_a_findings_failure_mode_is_its_calling_text_before_the_title(db, 
         assert cands["finding/18"]["name"] == "Part 18 (PKG\\Motor): peak 0.07 MG", "고장 종류가 없으면 제목으로 부른다"
         assert [o["key"] for o in cands["finding/18"]["options"]] == ["cbt:fm-motor"]
         assert "finding/3" in view["unmatched"]["cae_finding"], view["unmatched"]
+        assert [x.get("matched_from") for x in view["lines"] if x["src_key"] == "finding/1"] == ["failure_mode"], view["lines"]
         by = b["by_type"]["cae_finding"]
         assert (by["rule"], by["candidates"]) == (1, 2), by          # 예전(제목만): 규칙 finding/3 · 후보 finding/18
+        # 그 규칙 선을 사람 선으로 올리면 규칙이 적은 칸 셋(맞은 칸 · 글 · 부른 칸)을 걷는다
+        up = await br.confirm(db, rep, src_key="finding/1", dst_key="cbt:fm-motor", by="o")
+        assert up["promoted_rule"] and not {"matched_by", "matched_text", "matched_from"} & set(up["line"]), up["line"]
+        assert (await br.remove(db, rep, src_key="finding/1", dst_key="cbt:fm-motor"))["ok"]
+        await db.commit()
+        assert (await _lines(db, rep.id))[("finding/1", "cbt:fm-motor")].properties["matched_from"] == "failure_mode", \
+            "지우면 다시 짓기가 규칙 선을 부른 칸과 함께 다시 긋는다"
         # 고장 종류를 걷은 같은 꾸러미 — 제목으로 돌아간다(규칙 finding/3 · 후보 finding/18)
         b = (await svc.attach_ontology(db, rep, FIX.read_bytes()))["bridges"]
         assert (b["by_type"]["cae_finding"]["rule"], b["by_type"]["cae_finding"]["candidates"]) == (1, 1)
-        assert ("finding/3", "cbt:fm-shock") in await _lines(db, rep.id)
+        back = await _lines(db, rep.id)
+        assert back[("finding/3", "cbt:fm-shock")].properties["matched_from"] == "title", "제목으로 부르면 부른 칸은 title"
     finally:
         await _drop(db, u)
 
