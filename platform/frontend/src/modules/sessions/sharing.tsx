@@ -48,7 +48,7 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
 // 남의 세션 파일을 내 세션으로 — 대상은 내 세션만 고른다. 한 번에 50개까지, 하나라도 못 가져오면 아무것도 안 가져온다.
 export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId: string; fileIds: number[]; label: string }) {
   const qc = useQueryClient()
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
+  const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
   const mine = (sessions.data?.items ?? []).filter((s) => s.mine !== false && s.id !== fromSessionId)
   const [target, setTarget] = useState('')
   const [err, setErr] = useState<string | null>(null)

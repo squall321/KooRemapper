@@ -11,6 +11,8 @@ import { useAuth } from '@/shared/auth/AuthContext'
 import { useTheme } from '@/shared/theme/ThemeContext'
 import { cn } from '@/shared/lib/cn'
 import { PRODUCT } from '@/shared/lib/title'
+import { NotifyProvider } from '@/shared/notify/NotifyProvider'
+import { Bell } from '@/shared/notify/Bell'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
@@ -65,6 +67,7 @@ export function AppShell() {
   )
 
   return (
+    <NotifyProvider>
     <div className="flex h-full">
       {/* 좁은 화면 — 서랍이 열리면 뒤를 덮는다(누르면 닫힌다) */}
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden />}
@@ -79,6 +82,7 @@ export function AppShell() {
       >
         <div className="px-4 h-14 flex items-center justify-between border-b border-border">
           {brand}
+          <div className="hidden lg:block"><Bell /></div>
           <button className="lg:hidden rounded-md p-1.5 text-muted hover:text-fg hover:bg-bg" onClick={() => setOpen(false)} aria-label="메뉴 닫기">
             <X size={18} />
           </button>
@@ -127,6 +131,8 @@ export function AppShell() {
             <Menu size={20} />
           </button>
           {brand}
+          <span className="flex-1" />
+          <Bell align="right" />
         </header>
         <main className="flex-1 overflow-auto">
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
@@ -136,5 +142,6 @@ export function AppShell() {
         </main>
       </div>
     </div>
+    </NotifyProvider>
   )
 }

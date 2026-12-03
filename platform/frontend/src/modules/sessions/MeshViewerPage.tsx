@@ -418,7 +418,7 @@ export function MeshViewerPage() {
 
 /** 두 번째 덱 고르기 — 보이는 세션(내 것 · 같은 그룹 · 전사)을 과제별로 묶고, 그 세션의 덱을 고른다. */
 function DeckPicker({ value, exclude, onChange }: { value: DeckRef | null; exclude: DeckRef; onChange: (r: DeckRef | null) => void }) {
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
+  const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
   const [sid, setSid] = useState(value?.session_id ?? '')
   const files = useQuery({ queryKey: ['session-files', sid], queryFn: () => listFiles(sid), enabled: !!sid })
   const groups = useMemo(() => {

@@ -47,8 +47,10 @@ export async function revokeToken(id: number): Promise<void> {
 
 // sessions
 // 한 쪽(서버 기본 200개) — items 와 함께 total(전체 수) · truncated(뒤에 더 있다)를 그대로 넘긴다. 화면이 잘렸다고 말한다(B2)
-export async function listSessions(): Promise<Page<SessionSummary>> {
-  const { data } = await api.get('/sessions')
+// q — 이름 · 설명 · 과제에 든 글 · scope — all · mine · shared(서버가 자르기 전에 거른다 — total 은 거른 뒤의 수)
+export type SessionQuery = { q?: string; scope?: 'all' | 'mine' | 'shared'; limit?: number; offset?: number }
+export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSummary>> {
+  const { data } = await api.get('/sessions', { params: { ...p, q: p.q?.trim() || undefined } })
   return unwrap<Page<SessionSummary>>(data)
 }
 export async function createSession(name: string, description?: string): Promise<SessionSummary> {

@@ -8,7 +8,7 @@ import { fmtDate } from '@/shared/lib/cn'
 import { QueryError } from '@/shared/components/QueryError'
 
 export function DashboardPage() {
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
+  const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
   const ops = useQuery({ queryKey: ['operations'], queryFn: listOperations })
 
   const stat = (label: string, value: number | string, icon: React.ReactNode, to: string) => (

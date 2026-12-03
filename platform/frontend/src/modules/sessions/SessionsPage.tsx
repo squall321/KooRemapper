@@ -12,7 +12,7 @@ import { QueryError } from '@/shared/components/QueryError'
 
 export function SessionsPage() {
   const qc = useQueryClient()
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
   const [name, setName] = useState('')
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
