@@ -402,7 +402,7 @@ async def test_a_fold_carries_the_line_to_a_previous_revision_that_already_moved
 
         line = {x["code"]: x for x in await onto.history(db, b)}
         assert line["dv2"]["supersedes"] == f"{b}@dv1", line
-        assert await onto._chain_keys(db, f"{b}@dv2") == [f"{b}@dv2", f"{b}@dv1"]
+        assert await onto._ancestors(db, f"{b}@dv2") == {f"{b}@dv2", f"{b}@dv1"}
     finally:
         await db.rollback()
 
@@ -425,7 +425,8 @@ async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
         ahead = sorted(e.dst_key for e in await _our_edges(db, onto.REL_SUPERSEDES, src_key=f"{a}@dv3"))
         assert ahead == [first, second], ahead
         assert {x["code"]: x for x in await onto.history(db, a)}["dv3"]["supersedes"] == second
-        assert await onto._chain_keys(db, f"{a}@dv3") == [f"{a}@dv3", second], "순환 검사가 개정 줄과 다른 앞 판을 따라간다"
+        assert await onto._prev_of(db, f"{a}@dv3") == second, "접기가 개정 줄과 다른 앞 판을 읽는다"
+        assert await onto._ancestors(db, f"{a}@dv3") == {f"{a}@dv3", first, second}, "순환 검사는 앞 판 선을 모두 따라간다"
 
         await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
         got = await onto.reflect_after_sync(db)
@@ -440,8 +441,9 @@ async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
 
 
 async def test_the_previous_revision_is_the_line_made_last_however_the_rows_are_stored(db):
-    """앞 판 선이 둘일 때 개정 줄 · 순환 검사 · 접기가 **같은 선**(나중에 만든 것)을 읽는다 — 차례를 적지 않은 읽기는 행이 고쳐 쓰이면
-    (이름 바뀜이 선의 끝을 옮길 때 그렇다) 달라져, 셋이 서로 다른 앞 판을 말할 수 있었다(재검토 11-15 RF-B-2)."""
+    """앞 판 선이 둘일 때 개정 줄 · 접기가 **같은 선**(나중에 만든 것)을 읽는다 — 차례를 적지 않은 읽기는 행이 고쳐 쓰이면(이름 바뀜이
+    선의 끝을 옮길 때 그렇다) 달라져, 서로 다른 앞 판을 말할 수 있었다(재검토 11-15 RF-B-2). 순환 검사는 선을 **모두** 따라간다 — 한 선만
+    따라가면 옛 선을 거쳐 도는 줄을 놓쳤다(다음 판 목록 11-15)."""
     t = _tag()
     a = f"L2A-{t}"
     try:
@@ -456,7 +458,7 @@ async def test_the_previous_revision_is_the_line_made_last_however_the_rows_are_
         await db.execute(update(OntoRelation).where(OntoRelation.id == older.id).values(deleted=False))
 
         assert {x["code"]: x for x in await onto.history(db, a)}["dv3"]["supersedes"] == first
-        assert await onto._chain_keys(db, f"{a}@dv3") == [f"{a}@dv3", first]
+        assert await onto._ancestors(db, f"{a}@dv3") == {f"{a}@dv3", first, second}
         assert await onto._prev_of(db, f"{a}@dv3") == first
     finally:
         await db.rollback()
@@ -641,7 +643,7 @@ async def test_a_supersedes_line_that_would_loop_is_cut_not_moved(db):
         got = await onto.move_merged_task(db, a)
         assert got["ok"] and got["collapsed"] == 1, got
         assert got["dropped"] == [f"{b1} → {a2}"], got     # b1 → b2 로 옮기면 b2 → b1 → b2 가 돈다
-        assert await onto._chain_keys(db, b2) == [b2, b1]
+        assert await onto._ancestors(db, b2) == {b2, b1}
     finally:
         await db.rollback()
 
