@@ -19,6 +19,7 @@
 #include "parser/DeckWriter.h"    // deck_write — 덱 쓰기 실패를 공용 기록에(잘린 덱을 rc 0 으로 내지 않는다)
 #include "parser/CardCut.h"       // isKeywordLine · isCommentLine — 절점 · 요소 번호 겹침 판정(info)
 #include "parser/ElementCardLayout.h"   // 요소 카드 줄 수 판정 — 리더와 쓰기가 같은 표를 쓴다
+#include "parser/GridCardWalk.h"     // 셸 요소 두께 카드(*ELEMENT_SHELL_THICKNESS) — warpage 가 읽는다(이월 적용과 같은 걸음)
 #include "parser/ShellReader.h"
 #include "parser/DynainWriter.h"
 #include "mapper/ShellMapper.h"
@@ -10118,17 +10119,45 @@ bool ModelAssembler::calculateWarpagePrestress(
         (elem.type == ElementType::QUAD4 ? shells : solids).push_back(&elem);
     }
 
-    // 셸 두께 — formstrain 과 같은 자리(*PART 의 SECID → *SECTION_SHELL T1). 없으면 지어내지 않고 멈춘다
+    // 셸 두께 — ★요소마다 두께(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC1-4)가 있으면 그 요소는 코너 두께의 평균을 쓰고(0 인
+    //   칸은 섹션 T1 — Vol_I *ELEMENT_SHELL 주석 1 · 삼각형(N3 == N4)은 THIC1-3), 없으면 *PART 의 SECID → *SECTION_SHELL T1(formstrain 과
+    //   같은 자리), 둘 다 없으면 지어내지 않고 멈춘다(2026-12-03 · 사용자 결정 「요소 두께도 읽는다」 — 예전엔 리더가 요소 두께 카드를
+    //   건너뛰어 섹션 T1 만 썼다). 요소 두께는 리더를 고치지 않고 주 덱 줄(rawLines_ — baseMesh_ 를 읽은 그 덱)에서 공용 걸음으로 읽는다
     double shellT = 0.0;
+    std::map<int, double> elemT;   // EID → 요소 두께(요소 두께 카드가 있는 셸만)
     if (!shells.empty()) {
         auto pit = baseMesh_.parts.find(op.targetPid);
         if (pit != baseMesh_.parts.end()) {
             auto sit = baseMesh_.shellSections.find(pit->second.sectionId);
             if (sit != baseMesh_.shellSections.end()) shellT = sit->second.thickness;
         }
-        if (!(shellT > 0.0)) {
-            errorMessage_ = "warpage: 셸 PID " + std::to_string(op.targetPid) + " 의 두께를 *SECTION_SHELL(T1)에서 찾지 못했다 — "
-                            "셸의 위 · 아래 면 응력(±t/2)을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
+        std::set<int> shellIds;
+        for (const auto* e : shells) shellIds.insert(e->id);
+        long long badEid = 0, noSecEid = 0;
+        forEachGridCard(rawLines_, baseMesh_, [&](const GridCard& c) {
+            if (c.family != ElemFamily::SHELL || !c.thicknessCard || deckscan::fieldInt(c.f, 1) != op.targetPid) return;
+            const int eid = deckscan::fieldInt(c.f, 0);
+            if (!shellIds.count(eid) || badEid || noSecEid) return;
+            const std::vector<double> th = shellCardThickness(rawLines_, c);
+            const size_t corners = (deckscan::fieldInt(c.f, 4) == deckscan::fieldInt(c.f, 5)) ? 3 : 4;
+            double sum = 0.0;
+            for (size_t q = 0; q < corners; ++q) {
+                const double t = q < th.size() ? th[q] : 0.0;
+                if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
+                if (t == 0.0 && !(shellT > 0.0)) { noSecEid = eid; return; }
+                sum += (t > 0.0) ? t : shellT;
+            }
+            elemT[eid] = sum / static_cast<double>(corners);
+        });
+        if (badEid) {
+            errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸)를 읽지 못했다(음수 · "
+                            "숫자 아님) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        if (noSecEid || (elemT.size() < shells.size() && !(shellT > 0.0))) {
+            errorMessage_ = "warpage: 셸 PID " + std::to_string(op.targetPid) + " 의 두께를 요소(*ELEMENT_SHELL_THICKNESS)에서도 *SECTION_SHELL(T1)"
+                            "에서도 찾지 못했다" + (noSecEid ? " (요소 " + std::to_string(noSecEid) + " 의 THIC 칸이 0)" : std::string()) +
+                            " — 셸의 위 · 아래 면 응력(±t/2)을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -10251,10 +10280,12 @@ bool ModelAssembler::calculateWarpagePrestress(
             const Vector3D p2 = getNodePosition(elem.nodeIds[2]), p3 = getNodePosition(elem.nodeIds[3]);
             const Vector3D n = (p2 - p0).cross(p3 - p1);
             const double tSide = (n[deflAxis] >= 0.0) ? 1.0 : -1.0;
+            const auto et = elemT.find(elem.id);
+            const double t = (et != elemT.end()) ? et->second : shellT;   // 요소 두께가 있으면 그것 · 없으면 섹션 T1
             er.isShell = true;
-            er.shellThickness = shellT;
-            er.stressTop = stressAt(tSide * shellT / 2.0, kxx, kyy, kxy, gx, gy);
-            er.stressBottom = stressAt(-tSide * shellT / 2.0, kxx, kyy, kxy, gx, gy);
+            er.shellThickness = t;
+            er.stressTop = stressAt(tSide * t / 2.0, kxx, kyy, kxy, gx, gy);
+            er.stressBottom = stressAt(-tSide * t / 2.0, kxx, kyy, kxy, gx, gy);
             er.stress = er.stressTop;
         } else {
             const auto& c = column[elem.id];

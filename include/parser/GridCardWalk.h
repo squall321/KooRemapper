@@ -1,0 +1,37 @@
+// 리더가 메시에 담는 격자 요소 카드(솔리드 · 셸 · 티쉘)를 덱 줄에서 카드마다 걷는 공용 도우미와 셸 요소 두께 카드 읽기
+#pragma once
+// 왜 한 곳인가 (2026-12-03). 이 걸음은 이월 적용(`CarryoverApply.cpp` — 중간절점 · 요소 두께 · 격자 카드 세기)에만 있었고, warpage 가
+// 셸 요소마다 두께(`*ELEMENT_SHELL_THICKNESS` 의 THIC1-4)를 읽어야 해서 두 번째 쓰는 곳이 생겼다 — 베끼지 않고 옮겼다. 리더
+// (`KFileReader`)는 그 카드를 건너뛰고 담지 않는다(다른 가지가 리더를 고치므로 리더는 건드리지 않는다).
+//
+// @lat: [[modules/parser]]
+
+#include "core/Mesh.h"
+#include "parser/ElementCardLayout.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace KooRemapper {
+
+// 리더가 담는 격자 요소 카드 한 장 — Card 1 줄과 그 칸
+struct GridCard {
+    size_t line = 0;
+    ElemFamily family = ElemFamily::NONE;
+    const std::string* keyword = nullptr;
+    std::vector<std::string> f;
+    int fw = 8;                     // 그 블록의 정수 칸 폭(키워드 접미사까지)
+    bool thicknessCard = false;     // 셸 THICKNESS · BETA · MCID — Card 2(중간절점이면 Card 3 도)가 두께다
+};
+
+// 리더가 담는 격자 요소 카드를 카드마다 한 번 — Card 1 줄과 그 칸. 카드 경계는 정본(`elementCardSpan`)이 정하고, 2차 솔리드의 절점
+// 수는 리더가 담은 PID → ELFORM(`Mesh::partSolidElform`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
+void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn);
+
+// 셸 카드(`thicknessCard` — THICKNESS · BETA · MCID 옵션)의 두께 칸 — THIC1-4, 중간절점(N5-N8)이 있으면 THIC5-8 까지(Vol_I
+// *ELEMENT_SHELL Card 2 · 3 — 실수 칸 폭은 `realFieldWidth`). 빈 칸은 0(설명서 주석 1 — 0 이면 *SECTION_SHELL 두께), 못 읽은 칸은 NaN.
+// 카드가 모자라면(키워드 · 덱 끝) 있는 것만 — 두께 카드가 없는 셸이면 빈 목록
+std::vector<double> shellCardThickness(const std::vector<std::string>& L, const GridCard& c);
+
+}  // namespace KooRemapper

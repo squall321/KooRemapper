@@ -33,6 +33,9 @@
       · 요소의 ζ 가 두께 방향이 아닌 절점 차례(ξ 가 두께)여도 점마다 제 z(형상함수로 잡은 위치) · dynain_embed 면 덱 안에 같은 카드 ·
       셸이 섞인 dynain(셸 · 솔리드 한 파일)에도 같은 카드 ·
       ELFORM 3 은 적분점 14 개라 NINT 1 · 경고(「ELFORM 3 은 적분점이 14 개」) · 같은 요소에 squeeze(NINT 1)를 더하면 점마다 그 값을 더한다
+  W-10 ★셸 요소 두께(*ELEMENT_SHELL_THICKNESS — 2026-12-03 사용자 결정 「요소 두께도 읽는다」) — 요소마다 T = +1 == Kirchhoff z = t_e/2
+      (t_e = 코너 THIC 의 평균 · 0 인 칸은 섹션 T1 · 삼각형은 THIC1-3) · 두께 카드 없는 *ELEMENT_SHELL 요소는 섹션 T1 · 섹션이 없어도
+      모든 요소에 두께가 있으면 rc 0 · 섹션도 없고 THIC 가 0 인 요소가 있으면 rc 1 · 못 읽는 칸이면 rc 1(예전엔 섹션 T1 만 썼다)
 
 usage: test_warpage_kirchhoff.py <KooRemapper 바이너리>
 """
@@ -171,6 +174,36 @@ def shell_stress(path):
             v = f10(l)
             out[eid][v[0]] = v[1]
     return out
+
+
+def thick_shell_deck(sec=True, thic=None, plain=()):
+    """셸 판 10 × 5(z = 0) — 요소 e 는 *ELEMENT_SHELL_THICKNESS 에 THIC1-4 = thic(e)(4 칸 목록 · None 이면 빈 칸) · plain 의 요소는
+    두께 카드 없는 *ELEMENT_SHELL. 요소 50 은 삼각형(N3 == N4). sec 이면 *SECTION_SHELL T1 = T."""
+    L = ["*KEYWORD", "*NODE"]
+    for j in range(6):
+        for i in range(11):
+            L.append("%8d%16.6f%16.6f%16.6f" % (j * 11 + i + 1, 2.0 * i, 2.0 * j, 0.0))
+    th, pl = ["*ELEMENT_SHELL_THICKNESS"], ["*ELEMENT_SHELL"]
+    e = 0
+    for j in range(5):
+        for i in range(10):
+            e += 1
+            n = [j * 11 + i + 1, j * 11 + i + 2, (j + 1) * 11 + i + 2, (j + 1) * 11 + i + 1]
+            if e == 50:
+                n[3] = n[2]
+            c1 = "%8d%8d" % (e, 1) + "".join("%8d" % x for x in n)
+            if e in plain:
+                pl.append(c1)
+            else:
+                th.append(c1)
+                v = thic(e)
+                th.append("".join(" " * 16 if x is None else "%16.4f" % x for x in v))
+    L += th + (pl if len(pl) > 1 else [])
+    L += ["*PART", "SHELL", "%10d%10d%10d" % (1, 1, 1)]
+    if sec:
+        L += ["*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (T, T, T, T)]
+    L += ["*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, E, NU), "*END"]
+    return "\n".join(L) + "\n"
 
 
 def solid_ip(path):
@@ -491,6 +524,54 @@ def main():
                                        all(close(m[e][k][c], a[e][k][c] + q[e][0][c], absl=2e-2) for k in range(8) for c in (0, 1))
                                        for e in m),
                   (list(m.values())[:1], list(q.values())[:1]))
+        print("[W-10 셸 요소 두께 — *ELEMENT_SHELL_THICKNESS]")
+
+        def thic(e):
+            if e == 7:
+                return [1.0, 2.0, 3.0, 4.0]          # 코너마다 다르다 — 평균 2.5
+            if e == 9:
+                return [None, None, None, None]      # 빈 칸 — 섹션 T1
+            if e == 11:
+                return [1.0, None, 3.0, None]        # 섞임 — (1 + T + 3 + T)/4
+            if e == 50:
+                return [1.0, 2.0, 3.0, None]         # 삼각형 — THIC1-3 평균 2
+            return [1.0 + 0.02 * e] * 4
+
+        want = {e: (1.0 + 0.02 * e) for e in range(1, 51)}
+        want.update({7: 2.5, 9: T, 11: (1.0 + T + 3.0 + T) / 4.0, 50: 2.0, 20: T, 21: T})
+        d = stage(root, "w10", 1)
+        write(os.path.join(d, "s.k"), thick_shell_deck(thic=thic, plain=(20, 21)))
+        write(os.path.join(d, "w.yaml"), warp_yaml("s.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        sh = shell_stress(os.path.join(d, "o.dynain")) if rc == 0 else {}
+        bad = {e: (round(v[1.0], 4), round(kirchhoff(want[e] / 2.0), 4)) for e, v in sh.items() if not close(v[1.0], kirchhoff(want[e] / 2.0))}
+        check("★요소 두께 — rc 0 · 셸 50 개 · T = +1 == Kirchhoff z = t_e/2(요소마다 THIC · 코너 평균 · 0 칸은 T1 · 삼각형 THIC1-3 · "
+              "두께 카드 없는 요소는 T1)", rc == 0 and len(sh) == 50 and not bad, (rc, len(sh), list(bad.items())[:5], out[-300:]))
+        check("요소 두께 — 순수 굽힘(T = +1 == −(T = −1))", sh and all(close(v[1.0], -v[-1.0]) for v in sh.values()))
+        # 섹션 없이 모든 요소에 두께 — rc 0
+        d = stage(root, "w10n", 1)
+        write(os.path.join(d, "s.k"), thick_shell_deck(sec=False, thic=lambda e: [1.0 + 0.02 * e] * 4))
+        write(os.path.join(d, "w.yaml"), warp_yaml("s.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        sh = shell_stress(os.path.join(d, "o.dynain")) if rc == 0 else {}
+        check("섹션 없음 · 모든 요소에 두께 — rc 0 · 요소마다 그 두께(예전엔 「*SECTION_SHELL(T1)에서 찾지 못했다」 rc 1)",
+              rc == 0 and len(sh) == 50 and all(close(v[1.0], kirchhoff((1.0 + 0.02 * e) / 2.0)) for e, v in sh.items()), (rc, out[-300:]))
+        # 섹션 없음 · THIC 0 인 요소 — rc 1
+        d = stage(root, "w10z", 1)
+        write(os.path.join(d, "s.k"), thick_shell_deck(sec=False, thic=lambda e: [None] * 4 if e == 9 else [1.5] * 4))
+        write(os.path.join(d, "w.yaml"), warp_yaml("s.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        check("섹션 없음 · THIC 가 0 인 요소 9 — rc 1 · 「요소(*ELEMENT_SHELL_THICKNESS)에서도 *SECTION_SHELL(T1)에서도 찾지 못했다 (요소 9 …)」 · "
+              "덱 없음", rc == 1 and "*SECTION_SHELL(T1)에서도 찾지 못했다 (요소 9 의 THIC 칸이 0)" in out
+              and not os.path.exists(os.path.join(d, "o.k")), (rc, out[-300:]))
+        # 못 읽는 칸 — rc 1
+        d = stage(root, "w10b", 1)
+        deck = thick_shell_deck(thic=lambda e: [1.5] * 4).replace("%16.4f" % 1.5 * 4, "%16s" % "abc" + "%16.4f" % 1.5 * 3, 1)
+        write(os.path.join(d, "s.k"), deck)
+        write(os.path.join(d, "w.yaml"), warp_yaml("s.k", "o"))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        check("못 읽는 THIC 칸(「abc」) — rc 1 · 「셸 요소 1 의 요소 두께 … 를 읽지 못했다」", rc == 1 and "셸 요소 1 의 요소 두께" in out,
+              (rc, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

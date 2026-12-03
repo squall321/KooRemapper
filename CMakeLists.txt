@@ -53,6 +53,7 @@ set(CORE_SOURCES
 # Source files - Parser
 set(PARSER_SOURCES
     src/parser/ElementCardLayout.cpp
+    src/parser/GridCardWalk.cpp
     src/parser/FragmentMap.cpp
     src/parser/CarryoverPlan.cpp
     src/parser/IncludeClosure.cpp

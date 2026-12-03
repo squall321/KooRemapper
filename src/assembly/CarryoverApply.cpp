@@ -8,6 +8,7 @@
 #include "parser/CarryoverPlan.h"
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/GridCardWalk.h"   // 격자 요소 카드 걸음 · 셸 요소 두께 카드(warpage 와 같이 쓴다)
 #include "parser/IdRefs.h"
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
@@ -217,52 +218,8 @@ bool gridTitleBlock(const std::string& line) {
     return false;
 }
 
-// 리더가 담는 격자 요소 카드를 카드마다 한 번 — Card 1 줄과 그 칸. 카드 경계는 정본(`elementCardSpan`)이 정하고, 2차 솔리드의 절점
-// 수는 리더가 담은 PID → ELFORM(`Mesh::partSolidElform`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
-struct GridCard {
-    size_t line = 0;
-    ElemFamily family = ElemFamily::NONE;
-    const std::string* keyword = nullptr;
-    std::vector<std::string> f;
-    int fw = 8;                     // 그 블록의 정수 칸 폭(키워드 접미사까지)
-    bool thicknessCard = false;     // 셸 THICKNESS · BETA · MCID — Card 2(중간절점이면 Card 3 도)가 두께다
-};
-void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
-    const int deckFw = deckFieldWidth(L);
-    ElementKeywordInfo info;
-    bool in = false;
-    int fw = deckFw, remaining = 0;
-    GridCard c;
-    for (size_t i = 0; i < L.size(); ++i) {
-        const std::string& l = L[i];
-        const size_t g = l.find_first_not_of(" \t");
-        if (deckscan::isKeywordLine(l)) {
-            in = gridReaderReadsKeyword(l);
-            if (in) info = parseElementKeyword(l);
-            fw = keywordFieldWidth(l, deckFw);
-            remaining = 0;
-            continue;
-        }
-        if (!in) continue;
-        if (g != std::string::npos && l[g] == '$') continue;
-        if (g == std::string::npos && remaining == 0) continue;
-        if (remaining == 0) {
-            c.line = i;
-            c.family = info.family;
-            c.keyword = &info.keyword;
-            c.f = deckscan::cardFields(l, fw);
-            c.fw = fw;
-            c.thicknessCard = info.thicknessCard;
-            int pidN = 0;
-            if (info.family == ElemFamily::SOLID)
-                if (auto it = m.partSolidElform.find(deckscan::fieldInt(c.f, 1)); it != m.partSolidElform.end())
-                    pidN = solidNodesFromElform(it->second);
-            remaining = elementCardSpan(info, c.f, pidN).lines;
-            fn(c);
-        }
-        --remaining;
-    }
-}
+// 격자 요소 카드 걸음(`GridCard` · `forEachGridCard`)은 `parser/GridCardWalk.h` 로 옮겼다(2026-12-03 — warpage 가 셸 요소 두께를 읽는 두 번째
+// 쓰는 곳이 되었다).
 
 // 8절점 셸의 중간절점(N5-N8) — 리더(`KFileReader`)는 셸 코너 넷만 담는다. 옮기면 중간절점도 옮겨야 하고, 나눠 쓴 절점을 셀 때도
 // 세야 한다. EID → 중간절점.
@@ -418,22 +375,9 @@ long long perElementThickness(const std::vector<std::string>& L, const Mesh& m, 
     long long n = 0;
     forEachGridCard(L, m, [&](const GridCard& c) {
         if (c.family != ElemFamily::SHELL || !c.thicknessCard || deckscan::fieldInt(c.f, 1) != pid) return;
-        const int rw = realFieldWidth(c.fw);
-        bool mid = false;
-        for (size_t q = 6; q < 10; ++q) mid = mid || deckscan::fieldInt(c.f, q) > 0;
         bool thick = false;
-        size_t j = c.line;
-        for (int card = 0; card < (mid ? 2 : 1); ++card) {
-            ++j;
-            while (j < L.size() && cardcut::isCommentLine(L[j])) ++j;
-            if (j >= L.size() || cardcut::isKeywordLine(L[j])) break;
-            const auto f = cards::fieldsFixed(L[j], rw);
-            for (size_t q = 0; q < 4 && q < f.size(); ++q) {
-                char* end = nullptr;
-                const double t = f[q].empty() ? 0.0 : std::strtod(f[q].c_str(), &end);
-                if (!f[q].empty() && (end != f[q].c_str() + f[q].size() || t != 0.0)) thick = true;   // 못 읽는 칸도 0 이라 단정하지 않는다
-            }
-        }
+        for (const double t : shellCardThickness(L, c))
+            if (t != 0.0) thick = true;   // 못 읽는 칸(NaN)도 0 이라 단정하지 않는다
         n += thick ? 1 : 0;
     });
     return n;
