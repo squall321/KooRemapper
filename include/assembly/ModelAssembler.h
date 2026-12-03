@@ -489,18 +489,20 @@ private:
 
     // Warpage helpers
     bool validateWarpageOperation(const WarpageOperation& op, const std::string& configDir);
-    void calculateWarpagePrestress(const WarpageOperation& op,
+    // 초기 응력(prestress 모드) — 이 처리의 요소 결과를 results 에 담는다(솔리드는 중면에서 잰 z · 셸은 T = ±1 · B17).
+    //   셸 두께를 *SECTION_SHELL 에서 못 찾으면 false + errorMessage_
+    bool calculateWarpagePrestress(const WarpageOperation& op,
                                    const class WarpageGrid& grid,
                                    double dataBboxXmin, double dataBboxXmax,
                                    double dataBboxYmin, double dataBboxYmax,
                                    double unitScale,
                                    int axis1, int axis2, int deflAxis,
-                                   double E, double nu);
+                                   double E, double nu,
+                                   std::vector<ElementResult>& results);
     double getUnitScale(const std::string& unit) const;
     void parseAxes(const std::string& plane,
                   const std::string& deflAxis,
                   int& axis1, int& axis2, int& deflection) const;
-    double getElementThickness(const Element& elem) const;
     void validateWarpageResults(const WarpageOperation& op, const class WarpageGrid& grid) const;
     void exportStressDistribution(const std::string& filename) const;
     Vector3D getNodePosition(int nid) const;
@@ -514,7 +516,6 @@ private:
      * 무엇이든 결과가 바로 선다. 0-3 과 4-7 을 맞바꾸면 기하는 그대로이고 부호만 뒤집힌다
      * (TRIA3 축퇴 패턴 `n3==n2, n7==n6` 도 보존된다). */
     void uprightHex(AddedElement& elem);
-    double getShellThickness(int pid) const;
 
     // Post-fillet Laplacian smoothing: relax interior nodes
     void laplacianSmoothInterior(const std::vector<int>& pids, int iterations);

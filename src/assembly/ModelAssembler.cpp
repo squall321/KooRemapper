@@ -9911,28 +9911,18 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
         std::cout << "[INFO] Applied deform mode - nodes moved\n";
 
     } else if (op.mode == "prestress") {
-        // Reverse initial stress calculation
-        calculateWarpagePrestress(op, grid,
-                                 dataBboxXmin, dataBboxXmax,
-                                 dataBboxYmin, dataBboxYmax,
-                                 unitScale, axis1, axis2, deflAxis,
-                                 E, nu);
-
-        // Transfer elementStresses_ to accumulatedResults_
-        for (const auto& [eid, stressTensor] : elementStresses_) {
-            ElementResult er;
-            er.isValid = true;
-            er.elementId = eid;
-            er.isShell = false;  // Warpage currently only supports solid elements
-
-            // Convert stress tensor to element result format
-            er.stress = stressTensor;
-            er.stressTop = stressTensor;
-            er.stressBottom = stressTensor;  // Uniform through thickness (TODO: vary with z)
-            er.vonMisesStress = stressTensor.vonMises();
-
-            accumulatedResults_.push_back(er);
+        // Reverse initial stress calculation — 이 처리의 요소 결과만 쌓는다(B17 · 2026-12-03). 예전엔 누적 표(elementStresses_)를 통째로
+        //   옮겨 둘째 warpage 가 앞 처리의 요소를 다시 실었고(덱 쓰기의 합치기에서 앞 파트 응력이 두 배 — 실측), 셸도 솔리드로
+        //   (isShell = false) 두께 방향 같은 값을 썼다
+        std::vector<ElementResult> opResults;
+        if (!calculateWarpagePrestress(op, grid,
+                                       dataBboxXmin, dataBboxXmax,
+                                       dataBboxYmin, dataBboxYmax,
+                                       unitScale, axis1, axis2, deflAxis,
+                                       E, nu, opResults)) {
+            return false;
         }
+        accumulatedResults_.insert(accumulatedResults_.end(), opResults.begin(), opResults.end());
 
         std::cout << "[INFO] Applied prestress mode - initial stress generated\n";
     }
@@ -10045,28 +10035,138 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
     return true;
 }
 
-void ModelAssembler::calculateWarpagePrestress(
+bool ModelAssembler::calculateWarpagePrestress(
     const WarpageOperation& op,
     const WarpageGrid& grid,
     double dataBboxXmin, double dataBboxXmax,
     double dataBboxYmin, double dataBboxYmax,
     double unitScale,
     int axis1, int axis2, int deflAxis,
-    double E, double nu)
+    double E, double nu,
+    std::vector<ElementResult>& results)
 {
     if (E <= 0) {
         std::cout << "[ERROR] Material E not defined for prestress mode\n";
-        return;
+        return true;
     }
 
     double factor = E / (1 - nu*nu);
     std::cout << "[INFO] Material: E=" << E << ", nu=" << nu << "\n";
     if (op.debug) std::cout << "[DEBUG] useFiniteStrain = " << (op.useFiniteStrain ? "TRUE" : "FALSE") << "\n";
 
-    // Process each element
-    for (auto& [eid, elem] : baseMesh_.getElements()) {
-        if (elem.partId != op.targetPid) continue;
+    // ★B17(2026-12-03 · 사용자 결정 「Kirchhoff 판 이론대로」) — 두께 방향 거리 z 를 그 자리 판 두께의 중면에서 잰다(중면 0 · 두께 방향 선형).
+    //   z 는 deflection_axis 의 **전역 축**(x · y · z) 양의 쪽이 + 다 — `-z` 를 줘도 z 는 +z 쪽이 + 이고, 부호는 아래 식의 deflSign_ 이 맡는다
+    //   (그래서 -z 설정은 +z 설정의 거울이다). 옛 판은 요소마다 z = (그 요소의 전역 z 폭)/2 를 써서 두께 방향 모든 층이 같은 응력이었고
+    //   (굽힘 모멘트 0) 셸은 솔리드로 적었다. 위(+) 면의 값이 옛 식과 같다: 옛 요소 두께가 판의 반이면(두 층 판) 위층 값 == 옛 값.
+    //   솔리드 — 요소 중심의 z = 중심 좌표 − 중면. 중면은 그 자리 판의 (최소 + 최대)/2 — 면내 칸(요소 면내 크기의 중앙값)에 절점을 모아
+    //   요소의 면내 범위에 걸친 칸들의 최소 · 최대를 쓴다(쌓은 육면체면 제 모서리 절점 기둥이다). 한 층뿐인 솔리드는 중심이 중면이라 굽힘
+    //   응력이 0 이다 — *INITIAL_STRESS_SOLID 는 적분점 하나(NINT 1)라 한 요소 안의 선형 분포를 실을 수 없다 → 경고 한 줄로 센다.
+    //   셸 — z = ±t/2(t 는 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
+    //   von Kármán(finite_strain · 기본 true)의 막 변형률 ½(∂w/∂x)² 은 두께 방향으로 같고 굽힘 항만 z 에 선형이다(옛 부호 그대로)
+    auto stressAt = [&](double z, double kxx, double kyy, double kxy, double gx, double gy) {
+        double eps_xx, eps_yy, eps_xy;
+        if (op.useFiniteStrain) {
+            // von Kármán: 막(비선형 · 두께 방향 일정) + 굽힘(z 에 선형)
+            eps_xx = 0.5 * gx * gx - z * kxx * deflSign_;
+            eps_yy = 0.5 * gy * gy - z * kyy * deflSign_;
+            eps_xy = gx * gy - z * kxy * deflSign_;
+        } else {
+            // Kirchhoff-Love: ε = z·κ (굽힘만)
+            eps_xx = z * kxx * deflSign_;
+            eps_yy = z * kyy * deflSign_;
+            eps_xy = z * kxy * deflSign_;
+        }
+        // Stresses (plane stress) — Reverse sign
+        StressTensor st;
+        st.xx = -factor * (eps_xx + nu * eps_yy);
+        st.yy = -factor * (eps_yy + nu * eps_xx);
+        st.zz = 0.0;  // Plane stress
+        st.xy = -(E / (1 + nu)) * eps_xy;
+        st.yz = 0.0;
+        st.xz = 0.0;
+        return st;
+    };
 
+    // 대상 파트의 솔리드(셸 QUAD4 밖 — 두께 셸도 예전처럼 여기) · 셸
+    std::vector<const Element*> solids, shells;
+    for (const auto& [eid, elem] : baseMesh_.getElements()) {
+        if (elem.partId != op.targetPid) continue;
+        (elem.type == ElementType::QUAD4 ? shells : solids).push_back(&elem);
+    }
+
+    // 셸 두께 — formstrain 과 같은 자리(*PART 의 SECID → *SECTION_SHELL T1). 없으면 지어내지 않고 멈춘다
+    double shellT = 0.0;
+    if (!shells.empty()) {
+        auto pit = baseMesh_.parts.find(op.targetPid);
+        if (pit != baseMesh_.parts.end()) {
+            auto sit = baseMesh_.shellSections.find(pit->second.sectionId);
+            if (sit != baseMesh_.shellSections.end()) shellT = sit->second.thickness;
+        }
+        if (!(shellT > 0.0)) {
+            errorMessage_ = "warpage: 셸 PID " + std::to_string(op.targetPid) + " 의 두께를 *SECTION_SHELL(T1)에서 찾지 못했다 — "
+                            "셸의 위 · 아래 면 응력(±t/2)을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
+
+    // 솔리드 중면 — 면내 칸에 절점의 deflection 축 최소 · 최대
+    std::map<int, std::pair<double, double>> column;   // EID → {판 아래, 판 위} (deflection 축 전역 좌표)
+    size_t singleLayer = 0;
+    if (!solids.empty()) {
+        std::vector<double> sizes;
+        double lo1 = std::numeric_limits<double>::max(), lo2 = std::numeric_limits<double>::max();
+        for (const auto* e : solids) {
+            double a1 = std::numeric_limits<double>::max(), b1 = -a1, a2 = a1, b2 = -a1;
+            for (int ni = 0; ni < 8; ++ni) {
+                if (e->nodeIds[ni] <= 0) continue;
+                const Vector3D p = getNodePosition(e->nodeIds[ni]);
+                a1 = std::min(a1, p[axis1]); b1 = std::max(b1, p[axis1]);
+                a2 = std::min(a2, p[axis2]); b2 = std::max(b2, p[axis2]);
+            }
+            sizes.push_back(std::max(b1 - a1, b2 - a2));
+            lo1 = std::min(lo1, a1);
+            lo2 = std::min(lo2, a2);
+        }
+        std::nth_element(sizes.begin(), sizes.begin() + sizes.size() / 2, sizes.end());
+        double cellSize = sizes[sizes.size() / 2];
+        if (!(cellSize > 0.0) || !std::isfinite(cellSize)) cellSize = 1.0;
+        auto cellOf = [&](double c, double lo) { return static_cast<long long>(std::floor((c - lo) / cellSize)); };
+        std::map<std::pair<long long, long long>, std::pair<double, double>> bins;
+        std::set<int> seen;
+        for (const auto* e : solids) {
+            for (int ni = 0; ni < 8; ++ni) {
+                const int nid = e->nodeIds[ni];
+                if (nid <= 0 || !seen.insert(nid).second) continue;
+                const Vector3D p = getNodePosition(nid);
+                auto key = std::make_pair(cellOf(p[axis1], lo1), cellOf(p[axis2], lo2));
+                auto it = bins.find(key);
+                if (it == bins.end()) bins[key] = {p[deflAxis], p[deflAxis]};
+                else { it->second.first = std::min(it->second.first, p[deflAxis]); it->second.second = std::max(it->second.second, p[deflAxis]); }
+            }
+        }
+        for (const auto* e : solids) {
+            double a1 = std::numeric_limits<double>::max(), b1 = -a1, a2 = a1, b2 = -a1, lo = a1, hi = -a1;
+            for (int ni = 0; ni < 8; ++ni) {
+                if (e->nodeIds[ni] <= 0) continue;
+                const Vector3D p = getNodePosition(e->nodeIds[ni]);
+                a1 = std::min(a1, p[axis1]); b1 = std::max(b1, p[axis1]);
+                a2 = std::min(a2, p[axis2]); b2 = std::max(b2, p[axis2]);
+                lo = std::min(lo, p[deflAxis]); hi = std::max(hi, p[deflAxis]);
+            }
+            double bottom = lo, top = hi;
+            for (long long i1 = cellOf(a1, lo1); i1 <= cellOf(b1, lo1); ++i1)
+                for (long long i2 = cellOf(a2, lo2); i2 <= cellOf(b2, lo2); ++i2) {
+                    auto it = bins.find({i1, i2});
+                    if (it == bins.end()) continue;
+                    bottom = std::min(bottom, it->second.first);
+                    top = std::max(top, it->second.second);
+                }
+            column[e->id] = {bottom, top};
+            if (top - bottom > 0.0 && (hi - lo) >= 0.999 * (top - bottom)) ++singleLayer;
+        }
+    }
+
+    auto process = [&](const Element& elem, bool isShell) {
         // Compute element centroid
         Vector3D centroid(0, 0, 0);
         int nodeCount = 0;
@@ -10077,7 +10177,7 @@ void ModelAssembler::calculateWarpagePrestress(
             centroid = centroid + pos;
             nodeCount++;
         }
-        if (nodeCount == 0) continue;
+        if (nodeCount == 0) return;
         centroid = centroid * (1.0 / nodeCount);
 
         // Normalized coordinates
@@ -10086,7 +10186,7 @@ void ModelAssembler::calculateWarpagePrestress(
 
         if (u < 0 || u > 1 || v < 0 || v > 1) {
             if (op.outsideBehavior != "clamp" && op.outsideBehavior != "extrapolate") {
-                continue; // zero behavior
+                return; // zero behavior
             }
             if (op.outsideBehavior == "clamp") {
                 u = std::clamp(u, 0.0, 1.0);
@@ -10104,74 +10204,66 @@ void ModelAssembler::calculateWarpagePrestress(
         double physicalLenX = dataBboxXmax - dataBboxXmin;
         double physicalLenY = dataBboxYmax - dataBboxYmin;
 
-        double scaledKappaXX = grid.getCurvatureXX(i, j) * unitScale / (physicalLenX * physicalLenX) * op.morphFactor;
-        double scaledKappaYY = grid.getCurvatureYY(i, j) * unitScale / (physicalLenY * physicalLenY) * op.morphFactor;
-        double scaledKappaXY = grid.getCurvatureXY(i, j) * unitScale / (physicalLenX * physicalLenY) * op.morphFactor;
-
-        // Distance from neutral surface
-        double thickness = getElementThickness(elem);
-        double z_neutral = thickness / 2.0;
-
-        // Strains
-        double eps_xx, eps_yy, eps_xy;
-
+        double kxx = grid.getCurvatureXX(i, j) * unitScale / (physicalLenX * physicalLenX) * op.morphFactor;
+        double kyy = grid.getCurvatureYY(i, j) * unitScale / (physicalLenY * physicalLenY) * op.morphFactor;
+        double kxy = grid.getCurvatureXY(i, j) * unitScale / (physicalLenX * physicalLenY) * op.morphFactor;
+        double gx = 0.0, gy = 0.0;
         if (op.useFiniteStrain) {
-            // von Kármán plate theory: finite strain with geometric nonlinearity
-            // ε_xx = (1/2)(∂w/∂x)² - z·κ_xx
-            // ε_yy = (1/2)(∂w/∂y)² - z·κ_yy
-            // γ_xy = (∂w/∂x)(∂w/∂y) - 2z·κ_xy
+            gx = grid.getGradientX(i, j) * unitScale / physicalLenX * op.morphFactor;
+            gy = grid.getGradientY(i, j) * unitScale / physicalLenY * op.morphFactor;
+        }
 
-            double gradX = grid.getGradientX(i, j) * unitScale / physicalLenX * op.morphFactor;
-            double gradY = grid.getGradientY(i, j) * unitScale / physicalLenY * op.morphFactor;
-
+        ElementResult er;
+        er.isValid = true;
+        er.elementId = elem.id;
+        if (isShell) {
+            // T = +1 은 셸 법선 쪽(절점 차례의 오른손) — 그쪽이 전역 + 쪽이면 위(+t/2), 아니면 아래(−t/2)
+            const Vector3D p0 = getNodePosition(elem.nodeIds[0]), p1 = getNodePosition(elem.nodeIds[1]);
+            const Vector3D p2 = getNodePosition(elem.nodeIds[2]), p3 = getNodePosition(elem.nodeIds[3]);
+            const Vector3D n = (p2 - p0).cross(p3 - p1);
+            const double tSide = (n[deflAxis] >= 0.0) ? 1.0 : -1.0;
+            er.isShell = true;
+            er.shellThickness = shellT;
+            er.stressTop = stressAt(tSide * shellT / 2.0, kxx, kyy, kxy, gx, gy);
+            er.stressBottom = stressAt(-tSide * shellT / 2.0, kxx, kyy, kxy, gx, gy);
+            er.stress = er.stressTop;
+        } else {
+            const auto& c = column[elem.id];
+            const double z = centroid[deflAxis] - 0.5 * (c.first + c.second);
             // Debug output for first element
             static bool firstTime = true;
-            if (op.debug && firstTime && eid == 1) {
+            if (op.debug && op.useFiniteStrain && firstTime && elem.id == 1) {
                 std::cout << "[DEBUG] Finite strain enabled\n";
-                std::cout << "[DEBUG] Element 1: gradX=" << gradX << ", gradY=" << gradY << "\n";
-                std::cout << "[DEBUG] Membrane strain: eps_mem=" << (0.5*gradX*gradX) << "\n";
-                std::cout << "[DEBUG] Bending strain: eps_bend=" << (z_neutral*scaledKappaXX*deflSign_) << "\n";
+                std::cout << "[DEBUG] Element 1: gradX=" << gx << ", gradY=" << gy << ", z=" << z << "\n";
+                std::cout << "[DEBUG] Membrane strain: eps_mem=" << (0.5*gx*gx) << "\n";
+                std::cout << "[DEBUG] Bending strain: eps_bend=" << (z*kxx*deflSign_) << "\n";
                 firstTime = false;
             }
-
-            // Membrane strain (nonlinear) + bending strain (linear)
-            eps_xx = 0.5 * gradX * gradX - z_neutral * scaledKappaXX * deflSign_;
-            eps_yy = 0.5 * gradY * gradY - z_neutral * scaledKappaYY * deflSign_;
-            eps_xy = gradX * gradY - z_neutral * scaledKappaXY * deflSign_;
-        } else {
-            // Kirchhoff-Love plate theory: small strain (bending only)
-            // ε = z·κ
-            eps_xx = z_neutral * scaledKappaXX * deflSign_;
-            eps_yy = z_neutral * scaledKappaYY * deflSign_;
-            eps_xy = z_neutral * scaledKappaXY * deflSign_;
+            er.isShell = false;
+            er.stress = stressAt(z, kxx, kyy, kxy, gx, gy);
+            er.stressTop = er.stress;
+            er.stressBottom = er.stress;
         }
+        er.vonMisesStress = er.stress.vonMises();
+        results.push_back(er);
 
-        // Stresses (plane stress)
-        double sig_xx = factor * (eps_xx + nu * eps_yy);
-        double sig_yy = factor * (eps_yy + nu * eps_xx);
-        double sig_xy = (E / (1 + nu)) * eps_xy;
-
-        // Reverse sign
-        sig_xx = -sig_xx;
-        sig_yy = -sig_yy;
-        sig_xy = -sig_xy;
-
-        // Create stress tensor
-        StressTensor stress;
-        stress.xx = sig_xx;
-        stress.yy = sig_yy;
-        stress.zz = 0.0;  // Plane stress
-        stress.xy = sig_xy;
-        stress.yz = 0.0;
-        stress.xz = 0.0;
-
-        // Accumulate
-        if (elementStresses_.count(eid)) {
-            elementStresses_[eid] = elementStresses_[eid] + stress;
+        // 검증 · 내보내기(validateWarpageResults · exportStressDistribution)가 보는 값 — 셸은 T = +1 면
+        if (elementStresses_.count(elem.id)) {
+            elementStresses_[elem.id] = elementStresses_[elem.id] + er.stress;
         } else {
-            elementStresses_[eid] = stress;
+            elementStresses_[elem.id] = er.stress;
         }
+    };
+    for (const auto* e : solids) process(*e, false);
+    for (const auto* e : shells) process(*e, true);
+
+    if (singleLayer > 0) {
+        ConsoleOutput wc;
+        wc.warning("warpage PID " + std::to_string(op.targetPid) + ": 두께 방향 한 층뿐인 솔리드 요소 " + std::to_string(singleLayer) +
+                   " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(*INITIAL_STRESS_SOLID 는 적분점 하나). 두께 방향을 2 층 "
+                   "이상으로 나누거나 셸로 주라");
     }
+    return true;
 }
 
 double ModelAssembler::getUnitScale(const std::string& unit) const {
@@ -10227,26 +10319,6 @@ void ModelAssembler::parseAxes(const std::string& plane,
     if (deflection == axis1 || deflection == axis2) {
         throw std::runtime_error("deflection_axis must be perpendicular to plane");
     }
-}
-
-double ModelAssembler::getElementThickness(const Element& elem) const {
-    // Estimate thickness from element bbox Z range
-    double zmin = 1e99, zmax = -1e99;
-    for (int i = 0; i < 8; ++i) {
-        int nid = elem.nodeIds[i];
-        if (nid <= 0) continue;
-        Vector3D pos = getNodePosition(nid);
-        zmin = std::min(zmin, pos.z);
-        zmax = std::max(zmax, pos.z);
-    }
-
-    double thickness = zmax - zmin;
-    if (thickness < 1e-6) {
-        // Shell-like thin element: use shell thickness
-        return getShellThickness(elem.partId);
-    }
-
-    return thickness;
 }
 
 void ModelAssembler::validateWarpageResults(const WarpageOperation& op, const WarpageGrid& grid) const {
@@ -10341,67 +10413,6 @@ Vector3D ModelAssembler::getNodePosition(int nid) const {
     }
 
     return Vector3D(0, 0, 0);
-}
-
-double ModelAssembler::getShellThickness(int pid) const {
-    // Find SECID for this PID from rawLines_
-    int secid = 0;
-    for (size_t i = 0; i < rawLines_.size(); ++i) {
-        const std::string& line = rawLines_[i];
-        if (line.find("*PART") == 0) {
-            // Skip title line
-            ++i;
-            if (i >= rawLines_.size()) break;
-
-            // Data line: PID SECID ...
-            const std::string& dataLine = rawLines_[i];
-            if (dataLine.empty() || dataLine[0] == '$') continue;
-
-            std::istringstream iss(dataLine);
-            int foundPid = 0;
-            int foundSecid = 0;
-            iss >> foundPid >> foundSecid;
-
-            if (foundPid == pid) {
-                secid = foundSecid;
-                break;
-            }
-        }
-    }
-
-    if (secid == 0) return 1.0;  // Default thickness
-
-    // Find *SECTION_SHELL with this SECID
-    for (size_t i = 0; i < rawLines_.size(); ++i) {
-        const std::string& line = rawLines_[i];
-        if (line.find("*SECTION_SHELL") == 0) {
-            ++i;
-            if (i >= rawLines_.size()) break;
-
-            // Data line: SECID ELFORM SHRF NIP PROPT QR/IRID ICOMP SETYP
-            const std::string& dataLine = rawLines_[i];
-            if (dataLine.empty() || dataLine[0] == '$') continue;
-
-            std::istringstream iss(dataLine);
-            int foundSecid = 0;
-            iss >> foundSecid;
-
-            if (foundSecid == secid) {
-                // Next line: T1 T2 T3 T4 NLOC
-                ++i;
-                if (i >= rawLines_.size()) break;
-                const std::string& t_line = rawLines_[i];
-                if (t_line.empty() || t_line[0] == '$') continue;
-
-                std::istringstream tiss(t_line);
-                double t1 = 0.0;
-                tiss >> t1;
-                return t1;
-            }
-        }
-    }
-
-    return 1.0;  // Default
 }
 
 // ========== OFFSET OPERATION ==========
