@@ -38,6 +38,7 @@ from app.runner.stcx_client import (StcxClient, StcxUploader, details_from_statu
 from app.shared import storage
 from app.worker import plm_sync
 from app.shared.buildinfo import build_info
+from app.shared.errors import short_error
 from app.shared.logctx import reset_correlator, set_correlator
 
 logger = logging.getLogger("koorm.worker")
@@ -154,7 +155,7 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
                 f"\n===== KOORM WORKER CRASH {stamp} =====\n"
                 f"job    : {job_id}\n"
                 f"reason : {why}\n"
-                f"error  : {type(exc).__name__}: {exc}\n"
+                f"error  : {short_error(exc)}\n"           # 잡 주인이 읽는 로그 — 짧은 꼴(전문은 위 서버 로그, 재검토 11-14 P-05)
                 f"=====================================\n"
             )
         return True
@@ -163,6 +164,34 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
         logger.warning("job %s: 크래시 기록을 파일에 쓰지 못했다(%s) — 로그가 정본이다",
                        job_id, type(werr).__name__)
         return False
+
+
+async def _record_crash(jid: str, exc: Exception) -> None:
+    """워커 예외로 깨진 잡을 남긴다 — 파일(잡 로그)에 먼저, 그다음 잡 행에(`failed` · 짧은 꼴의 `error_summary`).
+
+    ⚠ **DB 에만 쓰려 하면 안 된다.** 잡 행은 도는 중에 사라질 수 있고(세션 삭제 + ON DELETE CASCADE) 그러면 복구가 None 을 받아 아무것도
+    남기지 못한다. 실측 — 그렇게 사라진 잡 4건이 로그에만 있고 DB 에는 없었으며 `error_summary='worker exception'` 인 잡은 **0건**이었다
+    (복구가 한 번도 성공한 적이 없다). 그래서 파일에 **먼저** 적는다.
+    잡 주인이 읽는 두 자리(잡 로그 · `error_summary`)는 짧은 꼴이다 — 코드와 뜻만(사용자 결정 D10 ⑤). 예전엔 날것(「클래스: 전문」,
+    2000자까지)이라 DB 오류면 SQL 문 · 매개변수 값이 실렸다(재검토 11-14 P-05). 전문은 서버 로그(`logger.exception`)에 있다.
+    """
+    noted = _note_crash(jid, exc)
+    async with SessionLocal() as db:
+        j = await db.get(Job, jid)
+        if j is None:
+            # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
+            # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
+            logger.error(
+                "job %s crashed and its row is gone — %s",
+                jid,
+                ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
+                else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
+            )
+        elif j.status == "running":
+            j.status = "failed"
+            j.error_summary = f"worker exception: {short_error(exc)}"[:2000]
+            j.finished_at = func.clock_timestamp()
+            await db.commit()
 
 
 async def _claim_one(db) -> str | None:
@@ -790,8 +819,9 @@ async def _execute(job_id: str) -> None:
                 _run_blocking, job_id, built.argv, work_dir, out_path, err_path
             )
         except FileNotFoundError as exc:
+            logger.error("job %s: 실행 파일을 찾지 못했다 — %s", job_id, exc)
             job.status = "failed"
-            job.error_summary = str(exc)
+            job.error_summary = short_error(exc)           # 짧은 꼴 — 서버 경로는 위 로그에(재검토 11-14 P-05)
             job.finished_at = func.clock_timestamp()
             await db.commit()
             return
@@ -1049,30 +1079,7 @@ async def _loop() -> None:
                 await _execute(jid)
             except Exception as exc:
                 logger.exception("job %s crashed", jid)
-                # ⚠ **DB 에만 쓰려 하면 안 된다.** 잡 행은 도는 중에 사라질 수 있고(세션 삭제 +
-                # ON DELETE CASCADE) 그러면 아래 복구가 None 을 받아 아무것도 남기지 못한다.
-                # 실측 — 그렇게 사라진 잡 4건이 로그에만 있고 DB 에는 없었으며
-                # `error_summary='worker exception'` 인 잡은 **0건**이었다(복구가 한 번도 성공한
-                # 적이 없다). 그래서 파일에 **먼저** 적는다.
-                noted = _note_crash(jid, exc)
-                async with SessionLocal() as db:
-                    j = await db.get(Job, jid)
-                    if j is None:
-                        # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
-                        # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
-                        logger.error(
-                            "job %s crashed and its row is gone — %s",
-                            jid,
-                            ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
-                            else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
-                        )
-                    elif j.status == "running":
-                        j.status = "failed"
-                        j.error_summary = (
-                            "worker exception: %s: %s" % (type(exc).__name__, exc)
-                        )[:2000]
-                        j.finished_at = func.clock_timestamp()
-                        await db.commit()
+                await _record_crash(jid, exc)
             finally:
                 reset_correlator(token)
                 _err_paths.pop(jid, None)
