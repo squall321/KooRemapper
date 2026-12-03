@@ -857,4 +857,6 @@ class AutoRun(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
                                                  nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
+    # 판정에 쓸 캠페인 — 그 캠페인의 기준값 묶음으로 pass · fail(0033 · 12-03 D3). 없으면 판정은 unknown, 캠페인을 지우면 비운다.
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"))
 

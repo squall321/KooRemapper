@@ -430,7 +430,8 @@ def _assert_stateless(got: dict) -> None:
     call = got["call_without_initialize"]
     assert call["status"] == 200 and call["error"] is None and call["ctype"] == "text/event-stream", call
     assert got["forwarded"] == {"authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff",
-                                "x-heax-aff-proof": None}, "stateless 호출에서 머리를 나르지 않았다 — 백엔드가 401 로 막는다"
+                                "x-heax-aff-proof": None, "x-heax-user-plat": "plat:smarttwin", "x-heax-plat-proof": None}, \
+        "stateless 호출에서 머리를 나르지 않았다 — 백엔드가 401 로 막는다(권한 머리를 안 나르면 stcx 제출이 막힌다)"
     stale = got["stale_session_id"]
     assert stale["status"] == 200 and stale["error"] is None and stale["tools"] > 0, stale
     assert got["big_body"]["status"] == 200, f"본문 5 MiB 가 막혔다 — 큰 덱의 upload_kfile 이 끊긴다: {got['big_body']}"

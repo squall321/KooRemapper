@@ -132,7 +132,10 @@ def patched(monkeypatch):
         up = uploader if uploader is not None else _FakeUploader()
         fake.uploader = up
         monkeypatch.setattr(runner_loop, "_stcx", lambda: fake)
-        monkeypatch.setattr(runner_loop, "StcxUploader", lambda _url: up)
+        def _make(_url, **kw):
+            up.made_with = kw
+            return up
+        monkeypatch.setattr(runner_loop, "StcxUploader", _make)
         return fake
 
     return _install
@@ -620,7 +623,8 @@ async def test_the_raw_reply_is_recorded_every_time(db, patched):
         await _cleanup(u.id)
 
 
-async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, monkeypatch):
+@pytest.mark.parametrize("delegated", [False, True])
+async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, monkeypatch, delegated):
     """덱을 훑고 올리고 제출하는 동안(_submit_external) · 상태를 묻는 동안(_poll_external_once) 워커의 DB 트랜잭션은 닫혀 있다 — 열어 두면
     바뀐 것 목록의 울타리가 그 시작에 멈추고(검토 2차), 유휴 한도(30분)를 넘는 올리기는 DB 가 접속을 끊어 제출 기록을 못 적는다."""
     from app.database import SessionLocal
@@ -660,6 +664,16 @@ async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, 
 
     patched(Stcx(status={"ok": True, "result": _status_env({})}), Up())
     monkeypatch.setattr(runner_loop, "SessionLocal", tracking)
+    if delegated:                                    # 위임 토큰으로 올리는 박스(12-03 D5) — 주인을 읽은 뒤 창구를 부르기 전에 닫는다
+        from app.config import settings
+        from app.worker import postprocess_return as pr
+
+        async def _mint(email):
+            note("mint")
+            return {"ok": True, "token": "kst_probe_owner_1234"}
+        monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+        monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+        monkeypatch.setattr(pr, "_owner_token", _mint)
     u, sid, wd = await _mk(db)
     try:
         jid = ulid.new().str
@@ -678,7 +692,40 @@ async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, 
         await runner_loop._poll_external_once()
         async with SessionLocal() as s:
             assert (await s.get(Job, jid)).status == "succeeded"
-        assert {w for w, _ in seen} >= {"upload", "submit", "delete", "status", "details"}, seen
+        assert {w for w, _ in seen} >= {"upload", "submit", "delete", "status", "details"} | ({"mint"} if delegated else set()), seen
         assert not [w for w, open_ in seen if open_], f"DB 트랜잭션을 연 채 stcx 를 불렀다: {seen}"
     finally:
         await _cleanup(u.id)
+
+async def test_the_deck_upload_carries_the_owners_delegated_token_only_when_switched_on(db, patched, monkeypatch):
+    """대시보드 SSO 를 켠 박스 — 스위치를 켜면 잡 소유자의 위임 토큰으로 올리고 지운다. 꺼져 있으면 이름 없이(예전 그대로). 토큰을
+    못 받으면 올리지 않고 까닭과 함께 실패(사용자 결정 12-03 D5)."""
+    from app.config import settings
+    from app.worker import postprocess_return as pr
+    u, sid, wd = await _mk(db)
+    uid, email = u.id, u.email
+    try:
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": None}, "스위치가 꺼져 있는데 신원을 실었다"
+
+        asked = []
+
+        async def _mint(email):
+            asked.append(email)
+            return {"ok": True, "token": "kst_owner_token_1234"}
+        monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+        monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+        monkeypatch.setattr(pr, "_owner_token", _mint)
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": "kst_owner_token_1234"} and asked == [email]
+
+        async def _deny(email):
+            return {"ok": False, "error": "sso_403", "detail": "위임 거절"}
+        monkeypatch.setattr(pr, "_owner_token", _deny)
+        fake = _Fake()
+        job = await _poll_with(db, uid, sid, wd, fake, patched)
+        assert job.status == "failed" and "덱 반입 신원" in job.error_summary and fake.uploader.calls == [], job.error_summary
+    finally:
+        await _cleanup(uid)

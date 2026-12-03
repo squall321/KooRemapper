@@ -85,8 +85,8 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `report_angle_stats` | report_id, metric?·part_id?·category?/angle_name?/near_lon+near_lat+tol_deg?·top_parts? | GET /reports/{id}/angle-stats | 특정 각도군 표준 통계(분포 n/mean/std/CoV/백분위/IQR/최악 + 부품별 위험·민감도). available_metrics 자동 감지 |
 | `update_report_meta` | report_id, label?·project?·dev_rev?·variation?·doe?·focus?·kfile_id? | PATCH /reports/{id} | 과제명·rev·초점·K파일 링크 수동 설정(""=삭제). project 나 dev_rev 를 주면 **기계가 이은** 개정 연결이 따라간다 — 자동 잇기와 **같은 판정**이다(11-12). 이름이 허브 과제 하나로 풀리면 그 과제의 판으로(이미 거기면 그대로), 허브 과제와 맞는데 하나로 정해지지 않으면 어디로도 가지 않고(있던 연결은 그대로다 — 그 연결이 메타 글자와 다른 판이면 `report_revision` 의 `mismatch` 가 말하고, 메타 글자 그대로의 판이면 `mismatch` 는 비어 있다 — 그때는 `ambiguous` · `task_candidates` · `plan_task_links` 의 그 이름 줄로 본다), 허브가 모르는 이름이면 글자 그대로의 판으로 간다. 과제·개정 기능이 꺼져 있으면 판정을 따르지 않고 어느 이름이든 글자 그대로의 판으로 간다(거울에 허브 과제가 남아 있어도). 사람이 손으로 확정한 연결 · 사람이 끊은 리포트는 그대로(메타만 저장), 설계안 · DOE 만 고치면 연결을 보지 않는다. 응답은 연결이 어떻게 됐는지 싣지 않는다 — `report_revision` 으로 확인한다 |
 | `attach_report_scenario` | report_id, scenario_content | POST /reports/{id}/scenario | 시뮬 조건 scenario.json 첨부 — 요약 캐시 + K파일 자동매칭 |
-| `attach_render` | report_id, path(결과 폴더 또는 zip) | POST /reports/{id}/renders | SceneForge 렌더 결과(C-11)를 리포트 미디어에 **더한다** — render_id 멱등 · sha256 · 크기 전부 맞아야(전부 아니면 전무) · 실패한 렌더는 기록만 · 소유자만 |
-| `attach_cad` | report_id, path(fe_cad 묶음 폴더 또는 zip) | POST /reports/{id}/cad | StepForge fe_cad 묶음(C-6 가중치 · C-7 glb)을 리포트의 형상으로 붙인다 — 리포트 하나에 하나 · 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움 · sha256 · 크기 · 열쇠 · 가중치 배열 · glb 정점 · 파트 겹침 전부 맞아야(전부 아니면 전무) · 소유자만. 붙이면 맵에서 「형상 보기」 |
+| `attach_render` | report_id, path?(결과 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/renders | SceneForge 렌더 결과(C-11)를 리포트 미디어에 **더한다** — render_id 멱등 · sha256 · 크기 전부 맞아야(전부 아니면 전무) · 실패한 렌더는 기록만 · 소유자만 |
+| `attach_cad` | report_id, path?(fe_cad 묶음 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/cad | StepForge fe_cad 묶음(C-6 가중치 · C-7 glb)을 리포트의 형상으로 붙인다 — 리포트 하나에 하나 · 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움 · sha256 · 크기 · 열쇠 · 가중치 배열 · glb 정점 · 파트 겹침 전부 맞아야(전부 아니면 전무) · 소유자만. 붙이면 맵에서 「형상 보기」 |
 | `report_summary` | report_id | GET /reports/{id} | kind·과제메타·scenario·sim_params·parts·findings·전역 최악·검색축 · 7-1 반입이면 `reservation`(예약 원장 · 매니페스트 요약 · 이미지 출처) · `images_used`(런마다 실제로 쓴 SIF — find_reports 행과 같은 꼴) |
 | `report_worst_cases` | report_id, metric?, top_n? | GET /reports/{id}/cases | 최악 케이스 랭킹(sphere=방향, impact=위치, deep=단건) |
 | `report_part_risk` | report_id, part_id? | GET /reports/{id}/parts | 파트별 최악값·발생 케이스·최소 안전율 |
@@ -231,11 +231,11 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
 | `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready |
-| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source null · service_identity(제출 계정 있나) |
-| `auto_check` | subject, profile, upstream? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) |
-| `auto_submit` | subject, profile, idem_key, upstream? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
+| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
+| `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
+| `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
 | `auto_status` | run_ref | GET /auto/runs/{run_ref}/status | 다섯 낱말(queued · running · done · failed · cancelled) · 부를 때 사슬을 민다 |
-| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict unknown(기준 없음) · metrics(최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
+| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
 | `auto_cancel` | run_ref | POST /auto/runs/{run_ref}/cancel | stcx 에 내기 전만 취소 |
 
 ## 시스템 / 신원

@@ -276,6 +276,23 @@ def _stcx() -> StcxClient:
     return StcxClient(settings.gateway_mcp, settings.gateway_pat)
 
 
+async def _upload_token(db, job: Job) -> dict:
+    """덱 올리기에 실을 신원 — 스위치(`stcx_upload_delegated`)가 꺼져 있으면 없음(`token: None` — 예전처럼 이름 없이), 켜져 있으면
+    잡 소유자의 위임 토큰(kst_ — 7-1 과 같은 KooSlurm 위임 창구 · 들고 있는 것이 살아 있으면 그것). 받지 못하면 실패를 돌려준다 —
+    이름 없이 올려 401 을 받느니 까닭을 말하고 잡을 닫는다(사용자 결정 12-03 D5)."""
+    if not settings.stcx_upload_delegated:
+        return {"ok": True, "token": None}
+    if not str(settings.kooslurm_sso_secret or "").strip():
+        return {"ok": False, "error": "not_configured", "detail": "KOORM_KOOSLURM_SSO_SECRET 가 비었다(위임 창구 공유 비밀)"}
+    from app.models import User
+    from app.worker.postprocess_return import _owner_token
+    owner = await db.get(User, job.user_id)
+    if owner is None or not owner.email:
+        return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없다"}
+    got = await _owner_token(owner.email)
+    return {"ok": True, "token": got["token"]} if got.get("ok") else got
+
+
 def _fail(job: Job, why: str) -> None:
     job.status = "failed"
     job.error_summary = why[:2000]
@@ -419,8 +436,13 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
         await db.commit()
         return
 
-    # ① 반입 — stcx 는 이 서버의 경로를 못 연다.
-    uploader = StcxUploader(settings.stcx_backend_url)
+    # ① 반입 — stcx 는 이 서버의 경로를 못 연다. 대시보드 SSO 를 켠 박스는 잡 소유자의 위임 토큰으로 올린다(12-03 D5).
+    tok = await _upload_token(db, job)
+    if not tok["ok"]:
+        _fail(job, f"덱 반입 신원을 받지 못했다({tok.get('error')}): {str(tok.get('detail'))[:300]}")
+        await db.commit()
+        return
+    uploader = StcxUploader(settings.stcx_backend_url, token=tok["token"])
     try:
         up = await uploader.upload(model_path, job_id=str(job.id))
     finally:
@@ -498,7 +520,7 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     #   보낸다(`fullangle_drop_simulation/latest/script.sh`). `registry_id` 는 그 뒤에야 생기므로
     #   그것이 있다는 것이 복사가 끝났다는 근거다 — 못 받았으면 위에서 실패로 닫혀 여기 안 온다.
     #   잡을 **먼저 커밋하고** 지운다. 지우기가 걸리거나 실패해도 제출 기록은 남고, 경고뿐이다.
-    uploader = StcxUploader(settings.stcx_backend_url)
+    uploader = StcxUploader(settings.stcx_backend_url, token=tok["token"])   # 지우기는 올린 사람만 — 같은 신원
     try:
         gone = await uploader.delete(str(up.get("upload_id") or ""))
     finally:

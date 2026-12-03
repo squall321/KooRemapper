@@ -203,6 +203,8 @@ _A_SESSION_ID = "세션 id — create_session 응답의 id · list_sessions 의 
 _A_REPORT_ID = "리포트 id — find_reports 의 items[].id · ingest_report 응답의 id."
 _A_PART_ID_OPT = "파트 번호(LS-DYNA PID) — report_summary 의 parts[].part_id. 비우면 모든 파트."
 _A_FACET = "report_facets 가 주는 값 그대로(같은 것만 걸린다)."
+_A_ATTACH_FILE_ID = ("먼저 세션에 올린 zip 파일의 id(upload_kfile 응답 · list_session_files 의 id) — 부른 사람이 볼 수 있는 세션의 파일이어야 "
+                     "한다. MCP 박스 밖의 결과를 붙일 때 path 대신 쓴다. path 와 둘 중 하나만.")
 
 
 def _forward_headers(ctx: Context) -> dict:
@@ -212,9 +214,9 @@ def _forward_headers(ctx: Context) -> dict:
         v = req.headers.get("authorization")
         if v:
             headers["Authorization"] = v
-        # 소속 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
-        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정).
-        for h in ("x-heax-user-affiliation", "x-heax-aff-proof"):
+        # 소속 헤더 둘 · 플랫폼 권한 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
+        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정) · 포털 followups-1017 §2(stcx 제출 권한).
+        for h in ("x-heax-user-affiliation", "x-heax-aff-proof", "x-heax-user-plat", "x-heax-plat-proof"):
             hv = req.headers.get(h)
             if hv:
                 headers[h] = hv
@@ -1948,15 +1950,16 @@ async def update_report_meta(
 @mcp.tool(annotations=_ADD_OUT)
 async def attach_render(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description=(
-        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
-        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다."))],
     ctx: Context,
+    path: Annotated[str | None, Field(description=(
+        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
+        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다. file_id 와 둘 중 하나만."))] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachRenderOut:
     """SceneForge 렌더 결과(결과 폴더 또는 zip)를 리포트의 미디어로 더한다.
 
-    MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
-    폴더는 빠진다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
+    path 는 MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
+    폴더는 빠진다. 다른 머신의 결과는 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
     붙은 그림 보기는 `report_media`.
 
     기존 미디어를 지우지 않고 더한다. 같은 render_id 를 같은 출력으로 다시 붙이면 바꾸는 것이 없고(`already: true`), 출력이 다르면
@@ -1966,6 +1969,12 @@ async def attach_render(
     남는다.
 
     돌려주는 것 — render_id · ok · already · stored(이번에 붙인 파일 수) · media_total(리포트의 미디어 수) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf
@@ -3496,22 +3505,29 @@ async def find_cae_load_paths(
 @mcp.tool(annotations=_SET_OUT)
 async def attach_cad(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 있는 "
-                                           "경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다).")],
     ctx: Context,
+    path: Annotated[str | None, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 "
+                                                  "있는 경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다). file_id 와 둘 중 하나만.")] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachCadOut:
     """StepForge fe_cad 묶음(가중치 · glb — 묶음 폴더 또는 그 폴더를 묶은 zip)을 리포트의 기기 형상으로 붙인다.
 
     묶음 폴더에는 manifest.json · glb · weights.json · weights.bin · parts.json · pairs.json 이 있다. 리포트 화면의 구면 위험도 맵에서
     각도를 골라 「형상 보기」 로 그 기기를 열려면 붙인다. MCP 서버가 `path` 를 읽을 수 있는 같은 머신에서만 된다(upload_local_path 와
-    같다). 해석 온톨로지 꾸러미는 attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는
-    attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
+    같다) — 다른 머신의 묶음은 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 해석 온톨로지 꾸러미는
+    attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는 attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
 
     리포트 하나에 묶음 하나다. 같은 묶음(열쇠 · 파일 sha256 같음)을 다시 붙이면 바꾸는 것이 없고(already=true), 다른 열쇠의 묶음이면
     갈아 끼우고 옛 파일을 지운다. 같은 열쇠인데 파일이 다르면 거절한다. 받는 쪽 검사(파일마다 sha256 · 크기, 열쇠, 가중치 배열, glb 정점
     수, 묶음 파트가 리포트 파트와 겹치는가)에 하나라도 걸리면 통째로 거절한다(전부 아니면 전무).
 
     돌려주는 것 — key(묶음 열쇠) · already · stored(저장한 파일 수) · n_parts · replaced(갈아 끼운 옛 열쇠, 처음이면 null) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf
@@ -5488,6 +5504,8 @@ _A_SUBJECT = ("무엇에 대한 일인가 — auto_changes 가 준 subject 그�
 _A_PROFILE = "auto_profiles 의 profile id(예 fullangle_162 · fullangle_26)."
 _A_UPSTREAM = "앞 해석 단계의 결과 봉투 {단계 id: 봉투}(선택) — 전각도 낙하는 쓰지 않는다."
 _A_RUN_REF = "auto_submit 이 돌려준 run_ref."
+_A_AUTO_CAMPAIGN = ("판정에 쓸 DynaForge 캠페인 id(list_campaigns 의 id) — 주면 그 캠페인의 기준값 묶음(set_campaign_criteria)으로 "
+                    "auto_result 의 verdict 를 pass · fail 로 낸다. 비우면 기준 없이 verdict unknown. 만든 사람 · 서비스 계정만 쓸 수 있다.")
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5498,8 +5516,9 @@ async def auto_profiles(ctx: Context) -> CallToolResult:
 
     돌려주는 것 — app_version · service_identity(제출 계정이 정해졌나 — false 면 포털이 막힘으로 세운다) · profiles[] — id
     (fullangle_162 · fullangle_26 — Fibonacci 162 · 26 방향, 높이 · 바닥 · 시간은 stcx 제출 op 기본값) · title · inputs(덱 하나 필수) ·
-    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(null — 판정 기준이
-    아직 없어 auto_result 의 verdict 는 늘 unknown) · outputs(metrics · artifacts).
+    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(판정 기준의
+    출처 글 — auto_check · auto_submit 에 campaign_id 를 주면 그 캠페인의 기준값, 안 주면 기준 없이 verdict unknown) ·
+    outputs(verdict · metrics · artifacts).
 
     실패는 isError 와 {error, detail} JSON. 읽기만 한다."""
     return await _auto_call(ctx, "GET", "/auto/profiles")
@@ -5511,6 +5530,7 @@ async def auto_check(
     subject: Annotated[dict, Field(description=_A_SUBJECT)],
     profile: Annotated[str, Field(description=_A_PROFILE)],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 이 세션을 지금 낼 수 있는지 본다 — 아무것도 바꾸지 않는다.
 
@@ -5518,10 +5538,12 @@ async def auto_check(
 
     돌려주는 것 — ready · missing[{kind, name?, why}] · inputs. kind 는 project_key · revision(세션의 과제 · 단계 칸이 비었다 —
     update_session 으로 넣는다) · input(세션 없음 · 덱이 정확히 하나가 아님 · 덱에 *INCLUDE) · infra(stcx 꺼짐 · 클러스터 공유 폴더가 아직
-    준비 전) · permission(제출 계정 없음). ready 면 inputs 가 이번에 낼 덱(이름 · sha256)이다.
+    준비 전) · permission(제출 계정 없음) · campaign(campaign_id 의 캠페인이 없거나 못 본다). ready 면 inputs 가 이번에 낼 덱(이름 ·
+    sha256)이다.
 
     실패는 isError 와 {error, detail} JSON(모르는 profile 은 bad_profile). 본문이 커서 POST 로 보내지만 읽기만 한다."""
-    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream})
+    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream,
+                                                               "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_SUBMIT)
@@ -5532,6 +5554,7 @@ async def auto_submit(
     idem_key: Annotated[str, Field(description="포털이 만든 64자 소문자 16진수 — 같은 값으로 다시 부르면 새로 내지 않고 같은 run_ref 를 "
                                                "created false 로 돌려준다.")],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 전각도 낙하 해석을 낸다 — 세션 덱을 stcx 클러스터에 제출하고 결과 리포트까지 run_ref 하나로 묶는다.
 
@@ -5542,7 +5565,8 @@ async def auto_submit(
     갖춰지지 않았으면 내지 않고 isError 와 {error: not_ready, detail, missing}(auto_check 의 missing 과 같다). 그 밖의 실패도 isError 와
     {error, detail} JSON."""
     return await _auto_call(ctx, "POST", "/auto/submit",
-                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream})
+                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream,
+                                  "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5563,9 +5587,11 @@ async def auto_result(ctx: Context, run_ref: Annotated[str, Field(description=_A
 
     언제 — auto_status 가 done 일 때. 숫자를 더 깊이 볼 때는 report_id 로 report_summary · report_part_risk 를 연다.
 
-    돌려주는 것 — run_ref · subject · profile · app_version · verdict(늘 unknown — 판정 기준이 아직 없다) · metrics(sphere 리포트의 최대
-    응력 MPa · 최대 가속도 G — 단위계를 알 때만, 모르면 빼고 notes 에 까닭 · 끝난 각도 수 · 실패한 각도 수) · figures([]) · artifacts(결과
-    폴더 · 리포트) · inputs(낸 덱 · sha256) · notes · finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
+    돌려주는 것 — run_ref · subject · profile · app_version · verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 — 하나라도 넘으면
+    fail · 모두 재어 안 넘으면 pass · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source(기준 출처 글 또는 null) ·
+    metrics(기준마다 「축:대상」 값 · limit · limit_source · verdict, 그리고 sphere 리포트의 최대 응력 MPa · 최대 가속도 G — 단위계를 알 때만
+    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · figures([]) · artifacts(결과 폴더) · inputs(낸 덱 · sha256) · notes ·
+    finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
     return await _auto_call(ctx, "GET", f"/auto/runs/{_seg(run_ref)}/result")
 
 

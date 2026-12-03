@@ -277,7 +277,8 @@ class _Who(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        got = {h: self.headers.get(h) for h in ("authorization", "x-heax-user-affiliation", "x-heax-aff-proof")}
+        got = {h: self.headers.get(h) for h in ("authorization", "x-heax-user-affiliation", "x-heax-aff-proof",
+                                                "x-heax-user-plat", "x-heax-plat-proof")}
         raw = json.dumps({"success": True, "data": {"headers": got}, "message": None}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -323,7 +324,8 @@ def stateless() -> dict:
                 r = await c.post("/mcp", json=rpc(1, "initialize", init), headers=accept)
                 out["initialize"] = seen(r, _rpc_body(r))
                 # initialize 도 세션 번호도 없이 바로 부른다 — 게이트웨이가 재기동 뒤 · 다른 대로 보내는 꼴
-                h = {**accept, "authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff"}
+                h = {**accept, "authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff",
+                     "x-heax-user-plat": "plat:smarttwin"}
                 r = await c.post("/mcp", json=rpc(2, "tools/call", {"name": "whoami", "arguments": {}}), headers=h)
                 b = _rpc_body(r)
                 out["call_without_initialize"] = seen(r, b)

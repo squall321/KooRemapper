@@ -46,3 +46,32 @@ def verified_affiliation(headers: Mapping[str, str], user_email: str, secret: st
     msg = f"v1|{user_email.strip().lower()}|{aff}|{exp_i}"
     want = hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
     return aff if hmac.compare_digest(sig, want) else ""
+
+
+# ── 플랫폼 권한(plat:*) — 같은 키 · 같은 꼴의 서명 두 장(포털 요청 followups-1017 §2 · 사용자 결정 12-03 D6) ─────────────────────
+PLAT_HEADER = "x-heax-user-plat"
+PLAT_PROOF_HEADER = "x-heax-plat-proof"
+
+
+def verified_plats(headers: Mapping[str, str], user_email: str, secret: str) -> list[str]:
+    """게이트웨이가 이 사람에게 찍은 `plat:` 권한 목록(정렬). 하나라도 안 맞으면 [] (= 권한 없음 — 닫힌 쪽).
+
+    `X-Heax-User-Plat` 는 정렬해 쉼표로 이은 목록(퍼센트 인코딩), `X-Heax-Plat-Proof` 는 `v1.<exp>.<hmac>` — 서명 대상은
+    `v1|<이메일>|<정렬해 쉼표로 이은 목록>|<exp>` 이다. 소속 두 장(verified_affiliation)과 같은 규칙이다."""
+    if not secret or not user_email:
+        return []
+    raw = headers.get(PLAT_HEADER) or headers.get(PLAT_HEADER.title()) or ""
+    proof = headers.get(PLAT_PROOF_HEADER) or headers.get(PLAT_PROOF_HEADER.title()) or ""
+    items = sorted(x.strip() for x in unquote(raw).split(",") if x.strip())
+    if not items or not proof:
+        return []
+    try:
+        ver, exp, sig = proof.split(".")
+        exp_i = int(exp)
+    except ValueError:
+        return []
+    if ver != "v1" or exp_i < time.time():
+        return []
+    msg = f"v1|{user_email.strip().lower()}|{','.join(items)}|{exp_i}"
+    want = hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
+    return items if hmac.compare_digest(sig, want) else []

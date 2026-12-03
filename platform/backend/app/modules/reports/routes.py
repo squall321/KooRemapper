@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.models import ImpactReport, User
+from app.models import ImpactReport, SessionFile, User
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges, services as svc
 from app.modules.reports.schemas import CaseRead, ReportListItem, ReportRead
@@ -27,6 +27,7 @@ from app.reports import bundle as bundle_mod
 from app.reports.cad_bundle import CadBundleError
 from app.reports.onto_package import OntoPackageError
 from app.reports.render_result import RenderResultError
+from app.shared import storage
 from app.shared.responses import OFFSET_MAX, fail, ok
 
 logger = logging.getLogger("koorm.reports")
@@ -1007,23 +1008,47 @@ class PublishDataHubBody(BaseModel):
     title: str | None = None
 
 
+async def _upload_or_file(db, user: User, file: UploadFile | None, file_id: int | None, *, what: str) -> bytes:
+    """업로드 본문 또는 먼저 올린 세션 파일(`file_id` — 부른 사람이 볼 수 있는 세션의 파일) 둘 중 하나의 바이트(사용자 결정 12-03 D7 —
+    MCP 가 자기 박스 경로만 읽던 것을 「올리기 → 붙이기」 로도 쓴다). 둘 다거나 둘 다 없으면 422, 못 보는 파일은 404, 크기는 업로드
+    상한과 같다."""
+    if (file is None) == (file_id is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{what} — file(업로드) · file_id(세션 파일) 가운데 하나만 줍니다")
+    if file is not None:
+        raw, _ = await _read_upload(file, what=what)
+        return raw
+    f = await db.get(SessionFile, file_id)
+    if f is None or await sess_svc.get_viewable_session(db, user, f.session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} — 세션 파일 {file_id} 를 찾을 수 없습니다")
+    path = storage.abs_path(f.rel_path)
+    size = path.stat().st_size if path.is_file() else None
+    if size is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} — 세션 파일 {file_id} 가 디스크에 없습니다")
+    if size > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            f"{what}이 너무 큽니다 (최대 {settings.max_upload_mb}MB)")
+    return await asyncio.to_thread(path.read_bytes)
+
+
 @router.post(
     "/reports/{report_id}/renders",
     dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
 )
 async def attach_render(
     report_id: str,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    file_id: int | None = Form(None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """SceneForge 렌더 결과(C-11 — `render_result.json` + mp4 · 정지 화면을 담은 zip)를 리포트에 더한다.
+    """SceneForge 렌더 결과(C-11 — `render_result.json` + mp4 · 정지 화면을 담은 zip)를 리포트에 더한다. 본문은 업로드(`file`) 또는
+    먼저 올린 세션 파일(`file_id`) 하나.
 
     소유자만(리포트 수정은 소유자 — 요청서 §7). 기존 미디어를 지우지 않고 더하며, 같은 render_id 는 멱등이다.
     계약에 안 맞으면 422 — 아무것도 저장하지 않는다(전부 아니면 전무). 실패한 렌더(`ok: false`)는 기록만 남긴다.
     """
     r = await _require_owned_report(db, user, report_id)
-    raw, _ = await _read_upload(file, what="렌더 결과 묶음")
+    raw = await _upload_or_file(db, user, file, file_id, what="렌더 결과 묶음")
     try:
         summary = await svc.attach_render(db, r, raw)
     except RenderResultError as exc:
@@ -1039,17 +1064,19 @@ async def attach_render(
 )
 async def attach_cad(
     report_id: str,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    file_id: int | None = Form(None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """StepForge fe_cad 묶음(C-6 가중치 · C-7 glb — manifest.json + 적힌 파일을 담은 zip)을 리포트의 형상으로 붙인다.
+    """StepForge fe_cad 묶음(C-6 가중치 · C-7 glb — manifest.json + 적힌 파일을 담은 zip)을 리포트의 형상으로 붙인다. 본문은
+    업로드(`file`) 또는 먼저 올린 세션 파일(`file_id`) 하나.
 
     소유자만(리포트 수정은 소유자). 리포트 하나에 묶음 하나 — 같은 묶음은 멱등, 다른 열쇠면 갈아 끼운다.
     받는 쪽 검사(파일 sha · 열쇠 · 가중치 배열 · glb 정점 수 · 이 리포트의 파트인가)에 안 맞으면 422 — 아무것도 저장하지 않는다.
     """
     r = await _require_owned_report(db, user, report_id)
-    raw, _ = await _read_upload(file, what="CAD 묶음")
+    raw = await _upload_or_file(db, user, file, file_id, what="CAD 묶음")
     try:
         summary = await svc.attach_cad(db, r, raw)
     except CadBundleError as exc:

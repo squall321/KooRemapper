@@ -99,7 +99,7 @@ async def test_profiles_say_two_profiles_and_whether_a_submit_identity_exists(db
         monkeypatch.setattr(settings, "auto_submit_email", "")
         got = await drop.profiles(db)
         assert [p["id"] for p in got["profiles"]] == ["fullangle_162", "fullangle_26"] and got["service_identity"] is False
-        assert got["profiles"][0]["cost"]["cores"] == 324 and got["profiles"][0]["criteria_source"] is None
+        assert got["profiles"][0]["cost"]["cores"] == 324 and "campaign_id" in got["profiles"][0]["criteria_source"]
         monkeypatch.setattr(settings, "auto_submit_email", u.email)
         assert (await drop.profiles(db))["service_identity"] is True
     finally:
@@ -566,3 +566,145 @@ async def test_the_worker_loop_runs_the_sweep(monkeypatch):
     finally:
         rl._stop.clear()
     assert called, "워커 고리가 자동 실행 쓸기를 부르지 않았다"
+
+
+
+# ── 캠페인 기준으로 판정(사용자 결정 12-03 D3) ───────────────────────────────
+
+async def _campaign(db, u, criteria, groups=()):
+    from app.models import Campaign
+    from app.modules.campaigns import analysis as A
+    cid = uuid.uuid4().hex[:26].upper()
+    db.add(Campaign(id=cid, created_by=u.id, name=f"판정-{cid[:6]}"))
+    await db.commit()
+    if groups:
+        await A.set_part_groups(db, cid, list(groups))
+    await A.set_criteria(db, cid, [{"part_id": None, "group_key": None, "failure_mode": None, "source_platform": None,
+                                    "source_record_id": None, "version": None, **c} for c in criteria])
+    return cid
+
+
+async def _finish(db, u, run, *, cases, unit_system=None):
+    """사슬을 끝까지 민다 — Slurm 번호 → 예약 → 리포트(각도별 파트 값) 반입."""
+    from app.models import ImpactCase
+    await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "77"}))
+    await db.commit()
+    await drop.status(db, u, run.run_ref)
+    await db.refresh(run)
+    pp = await db.get(Job, run.postprocess_job_id)
+    rid = uuid.uuid4().hex[:26].upper()
+    db.add(ImpactReport(id=rid, session_id=pp.session_id, user_id=u.id, kind="sphere", n_cases=len(cases),
+                        summary={"unit_system": unit_system or {"id": "ton-mm-s", "detected": True}}))
+    await db.flush()
+    for i, pm in enumerate(cases):
+        db.add(ImpactCase(report_id=rid, case_key=f"Run_{i}", parts_metrics=pm))
+    await db.execute(update(Job).where(Job.id == pp.id).values(status="succeeded", external_ref={"report_ids": [rid]}))
+    await db.commit()
+    return await drop.result(db, u, run.run_ref)
+
+
+async def _drop_campaigns(ids):
+    from app.models import Campaign
+    async with SessionLocal() as db:
+        await db.execute(delete(Campaign).where(Campaign.id.in_(ids)))
+        await db.commit()
+
+
+async def test_a_campaign_judges_pass_and_fail_with_its_criteria(db, ready):
+    """기준마다 각도 최댓값을 기준과 견준다 — 같거나 넘으면 fail, 하나라도 fail 이면 fail. 기준 출처는 limit_source · criteria_source."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 300.0, "peak_plastic_strain": 0.01}, "2": {"peak_stress": 90.0}},
+                 {"1": {"peak_stress": 812.5, "peak_plastic_strain": 0.02}, "2": {"peak_stress": 120.0}}]
+        fail_c = await _campaign(db, u, [{"part_id": 1, "metric_axis": "von_mises", "criterion_value": 800.0, "unit": "MPa",
+                                          "source_platform": "AIDH", "source_record_id": "R-1"},
+                                         {"group_key": "all", "metric_axis": "effective_plastic_strain", "criterion_value": 0.05,
+                                          "unit": ""}])
+        pass_c = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 900.0, "unit": "MPa"}])
+        cids += [fail_c, pass_c]
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=fail_c))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases)
+        m = {x["name"]: x for x in env["metrics"]}
+        assert env["verdict"] == "fail" and fail_c in env["criteria_source"], env
+        assert (m["von_mises:part1"]["value"], m["von_mises:part1"]["limit"], m["von_mises:part1"]["verdict"]) == (812.5, 800.0, "fail")
+        assert "AIDH R-1" in m["von_mises:part1"]["limit_source"]
+        assert (m["effective_plastic_strain:all"]["value"], m["effective_plastic_strain:all"]["verdict"]) == (0.02, "pass")
+        assert not any("기준이 정해지지 않았다" in n for n in env["notes"]), env["notes"]
+
+        _, run2 = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run2.run_ref).values(campaign_id=pass_c))
+        await db.commit()
+        await db.refresh(run2)
+        env2 = await _finish(db, u, run2, cases=cases)
+        assert env2["verdict"] == "pass" and env2["metrics"][0]["value"] == 812.5, env2
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
+async def test_unmeasurable_criteria_leave_the_verdict_unknown(db, ready):
+    """잴 수 없는 기준이 남으면 unknown(fail 이 없을 때) — 단위계를 모르는 응력 축 · 값이 없는 파트 · 캠페인에 없는 무리. 지운 캠페인도."""
+    from app.models import Campaign
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 10.0, "peak_plastic_strain": 0.001}}]
+        cid = await _campaign(db, u, [{"group_key": "all", "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+                                      {"part_id": 9, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+                                      {"part_id": 1, "metric_axis": "von_mises", "criterion_value": 100.0, "unit": "MPa"}])
+        cids.append(cid)
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases, unit_system={"id": "ton-mm-ms", "detected": True})
+        assert env["verdict"] == "unknown" and [x["verdict"] for x in env["metrics"] if x["limit"] is not None] == ["pass"], env
+        assert any("MPa 를 정할 수 없어" in n for n in env["notes"]) and any("파트 9" in n for n in env["notes"])
+        await db.execute(delete(Campaign).where(Campaign.id == cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await drop.result(db, u, run.run_ref)
+        assert env["verdict"] == "unknown" and env["criteria_source"] is None and run.campaign_id is None
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
+async def test_check_and_submit_refuse_a_campaign_the_caller_cannot_see(db, ready):
+    """남의 캠페인 · 없는 캠페인은 missing campaign — 제출은 not_ready 로 아무것도 만들지 않는다. 내 캠페인은 실행에 남는다."""
+    u, other = await _user(db), await _user(db)
+    uids, cids = [u.id, other.id], []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        subject = _subject(s)
+        theirs = await _campaign(db, other, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 1.0, "unit": "MPa"}])
+        mine = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 1.0, "unit": "MPa"}])
+        cids += [theirs, mine]
+        for bad in (theirs, "NOPE"):
+            me = await db.get(User, uids[0])
+            got = await drop.check(db, me, subject, "fullangle_162", bad)
+            assert not got["ready"] and [m["kind"] for m in got["missing"]] == ["campaign"], got
+            with pytest.raises(AutoError) as e:
+                await drop.submit(db, me, subject, "fullangle_162", uuid.uuid4().hex * 2, bad)
+            assert e.value.error == "not_ready"
+            await db.rollback()
+        me = await db.get(User, uids[0])
+        assert (await drop.check(db, me, subject, "fullangle_162", mine))["ready"]
+        got = await drop.submit(db, me, subject, "fullangle_162", uuid.uuid4().hex * 2, mine)
+        run = await db.get(AutoRun, got["run_ref"])
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(status="running"))
+        await db.commit()
+        await db.refresh(run)
+        assert run.campaign_id == mine
+    finally:
+        await _cleanup(uids)
+        await _drop_campaigns(cids)

@@ -48,6 +48,29 @@ async def _require_viewable_job(db, user, job_id) -> Job:
     raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
 
 
+PLAT_SMARTTWIN = "plat:smarttwin"
+
+
+async def _plat_gate(request: Request, db, user: User, session_id: str, body, entry: dict):
+    """stcx 로 나가는 잡의 권한 관문 — 스위치(`stcx_require_plat`)가 켜져 있고 요청자의 검증된 권한에 `plat:smarttwin` 이 없으면 잡을
+    내지 않고 막은 기록(실패한 잡 — 누가 · 언제 · 무엇을)을 남긴 뒤 403 을 돌려준다. 꺼져 있거나 다른 op 이면 None(사용자 결정 12-03 D6)."""
+    from app.shared.affiliation import verified_plats
+    from app.shared.responses import fail
+    if not settings.stcx_require_plat or entry.get("invocation") != "external" \
+            or body.operation == postprocess_return.OPERATION:
+        return None
+    plats = verified_plats(request.headers, user.email, settings.heax_gateway_secret)
+    if PLAT_SMARTTWIN in plats:
+        return None
+    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하라. 게이트웨이가 서명한 권한에 없다"
+           f"(받은 권한: {', '.join(plats) or '없음'})")
+    job = Job(id=ulid.new().str, session_id=session_id, user_id=user.id, operation=body.operation, args=body.args or {},
+              status="failed", error_summary=why, finished_at=func.clock_timestamp())
+    db.add(job)
+    await db.commit()
+    return fail(why, status_code=status.HTTP_403_FORBIDDEN, data={"error": "plat_required", "job_id": job.id})
+
+
 @router.post("/sessions/{session_id}/jobs")
 async def create_job(
     request: Request,
@@ -87,6 +110,10 @@ async def create_job(
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                     f"인자 검증 실패: task_unresolved: project {got['detail']} — 후보: {names}")
             body.args["project"] = got["key"]
+
+    blocked = await _plat_gate(request, db, user, session_id, body, entry)
+    if blocked is not None:
+        return blocked
 
     # gmsh 가 필요한 op 은 **큐에 넣기 전에** 확인한다(P1-9). 예전에는 그냥 넣었고, 잡이 한참
     # 돌다 `Gmsh failed (exit 32512)` 로 죽었다 — 사람은 자기 덱이 잘못된 줄 안다.
