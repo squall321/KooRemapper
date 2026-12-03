@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Network, Upload } from 'lucide-react'
 
 import { attachCae, reportCae, type CaeLoadPath, type CaePart } from '@/shared/api/endpoints'
-import { Badge, Button, Spinner } from '@/shared/ui/ui'
+import { Button, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { identityLabel } from './caseIdentity'
+import { SeverityBadge } from '@/shared/components/Labels'
 
 const TOP = 8
 
@@ -136,11 +137,7 @@ function PartTable({ parts, u }: { parts: CaePart[]; u: (unit: string) => string
                 {p.label}{p.part_id != null && <span className="text-muted"> · {p.part_id}</span>}
               </td>
               <td className="py-1 px-2">
-                {p.severity && (
-                  <Badge tone={p.severity === 'CRITICAL' ? 'failed' : p.severity === 'WARNING' ? 'canceled' : 'default'}>
-                    {p.severity}
-                  </Badge>
-                )}
+                {p.severity && <SeverityBadge severity={p.severity} />}
               </td>
               <td className="py-1 px-2 text-right">
                 {fmt(p.min_safety_factor, 2)}

@@ -91,9 +91,9 @@ const toneMap: Record<string, string> = {
   default: 'bg-muted/15 text-muted',
 }
 
-export function Badge({ tone = 'default', children, className }: { tone?: string; children: React.ReactNode; className?: string }) {
+export function Badge({ tone = 'default', children, className, title }: { tone?: string; children: React.ReactNode; className?: string; title?: string }) {
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', toneMap[tone] ?? toneMap.default, className)}>
+    <span title={title} className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', toneMap[tone] ?? toneMap.default, className)}>
       {children}
     </span>
   )

@@ -18,10 +18,8 @@ import { VisibilityControl } from './sharing'
 import { SchemaForm, type ArgValues } from './SchemaForm'
 import { OptionReference } from '@/modules/operations/OptionReference'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
-
-const CAT_LABEL: Record<string, string> = {
-  core: '코어', deform: '변형', mesh: '메쉬', material: '재료', analysis: '해석', bc: '하중/경계', model: '모델',
-}
+import { CAT_LABEL, groupOps, opLabel } from '@/shared/lib/operations'
+import { InvocationBadges } from '@/shared/components/Labels'
 
 export function SessionDetailPage() {
   const { id = '' } = useParams()
@@ -43,11 +41,7 @@ export function SessionDetailPage() {
     onError: (e) => setErr(errorMessage(e)),
   })
 
-  const grouped = useMemo(() => {
-    const by: Record<string, typeof ops.data> = {}
-    for (const o of ops.data ?? []) (by[o.category] ??= []).push(o)
-    return by
-  }, [ops.data])
+  const grouped = useMemo(() => groupOps(ops.data ?? []), [ops.data])
 
   function selectOp(name: string) {
     setOpName(name)
@@ -126,9 +120,9 @@ export function SessionDetailPage() {
           <CardBody className="space-y-3">
             <Select value={opName} onChange={(e) => selectOp(e.target.value)}>
               <option value="">오퍼레이션 선택…</option>
-              {Object.entries(grouped).map(([cat, list]) => (
+              {grouped.map(([cat, list]) => (
                 <optgroup key={cat} label={CAT_LABEL[cat] ?? cat}>
-                  {list!.map((o) => <option key={o.name} value={o.name}>{o.name} — {o.summary}</option>)}
+                  {list.map((o) => <option key={o.name} value={o.name} title={o.summary}>{opLabel(o.name, o.summary)} · {o.name}</option>)}
                 </optgroup>
               ))}
             </Select>
@@ -139,8 +133,7 @@ export function SessionDetailPage() {
             {opDetail.data && (
               <>
                 <div className="flex items-center gap-2 text-xs text-muted">
-                  <Badge>{opDetail.data.invocation}</Badge>
-                  {opDetail.data.config_style && <Badge>{opDetail.data.config_style}</Badge>}
+                  <InvocationBadges invocation={opDetail.data.invocation} configStyle={opDetail.data.config_style} />
                   {opDetail.data.requires_gmsh && <Badge tone="canceled">gmsh 필요</Badge>}
                   <span className="flex-1" />
                   <Button size="sm" variant="ghost" onClick={fillExample}>예제 채우기</Button>

@@ -10,6 +10,7 @@ import {
 import { Badge, Button, Input, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
+import { SEVERITY_LABEL, label } from '@/shared/lib/labels'
 
 /** 개정 패널.
  *
@@ -334,7 +335,7 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
                       : `${r.d_worst_stress > 0 ? '+' : ''}${r.d_worst_stress}`}
                   </td>
                   <td className="pr-3 text-right mono">{r.worst_g ?? '—'}</td>
-                  <td className="pr-3">{r.max_severity ?? '—'}</td>
+                  <td className="pr-3" title={r.max_severity ?? undefined}>{label(SEVERITY_LABEL, r.max_severity)}</td>
                   <td className="pr-3 text-right mono">{r.n_cases || '—'}</td>
                   <td className="pr-3 text-right mono" title={`최악값을 ${r.measured_from}건에서 모았다`}>
                     {r.n_reports}

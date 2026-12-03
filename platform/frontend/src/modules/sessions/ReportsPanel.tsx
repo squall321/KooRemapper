@@ -17,10 +17,8 @@ import { ReportVisuals } from './ReportVisuals'
 import { identityLabel } from './caseIdentity'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
-
-const KIND_LABEL: Record<string, string> = {
-  deep: '단건 심층', sphere: '전각도 낙하', impact: '전위치 부분충격',
-}
+import { SeverityBadge } from '@/shared/components/Labels'
+import { REPORT_KIND_LABEL } from '@/shared/lib/labels'
 
 function fmt(n: number | null | undefined, d = 1): string {
   return n == null ? '—' : Number(n).toFixed(d)
@@ -123,7 +121,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
                   <button onClick={() => setOpenId(openId === r.id ? null : r.id)} className="text-muted">
                     <ChevronRight size={14} className={openId === r.id ? 'rotate-90 transition' : 'transition'} />
                   </button>
-                  <Badge tone="running">{KIND_LABEL[r.kind] ?? r.kind}</Badge>
+                  <Badge tone="running">{REPORT_KIND_LABEL[r.kind] ?? r.kind}</Badge>
                   <span className="truncate flex-1">{r.label ?? r.project_name ?? r.id}</span>
                   <span className="text-xs text-muted">{r.n_cases} 케이스</span>
                   {!readOnly && (
@@ -180,11 +178,7 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
         {r.doe_strategy && <span>방향 <b className="text-fg">{r.doe_strategy}</b></span>}
         {r.drop_height != null && <span>높이 <b className="text-fg">{r.drop_height}mm</b></span>}
         <span>케이스 <b className="text-fg">{r.n_cases}</b></span>
-        {r.max_severity && (
-          <Badge tone={r.max_severity === 'CRITICAL' ? 'failed' : r.max_severity === 'WARNING' ? 'canceled' : 'default'}>
-            {r.max_severity}
-          </Badge>
-        )}
+        {r.max_severity && <span className="inline-flex items-center gap-1">최고 심각도 <SeverityBadge severity={r.max_severity} /></span>}
       </div>
       {scenarioLabel(r.scenario) && (
         <div className="text-muted">시뮬 조건 — <span className="text-fg">{scenarioLabel(r.scenario)}</span></div>
@@ -264,15 +258,13 @@ function Findings({ items }: { items: ReportFinding[] }) {
   return (
     <div className="space-y-1">
       <div className="text-muted">
-        발견사항 {sorted.length}건{crit > 0 && <span className="text-danger"> · CRITICAL {crit}</span>}
+        발견사항 {sorted.length}건{crit > 0 && <span className="text-danger" title="CRITICAL"> · 위험 {crit}</span>}
       </div>
       {sorted.map((f, i) => (
         <div key={i} className="rounded border border-border">
           <button className="w-full flex items-start gap-2 px-2 py-1 text-left"
                   onClick={() => setOpen(open === i ? null : i)}>
-            <Badge tone={f.severity === 'CRITICAL' ? 'failed' : f.severity === 'WARNING' ? 'canceled' : 'default'}>
-              {f.severity}
-            </Badge>
+            <SeverityBadge severity={f.severity} />
             <span className="text-fg flex-1">{f.title}</span>
             <ChevronRight size={12} className={`text-muted mt-0.5 ${open === i ? 'rotate-90 transition' : 'transition'}`} />
           </button>

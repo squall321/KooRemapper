@@ -5,13 +5,14 @@ import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriang
 import { deleteFile, downloadFile, getIncludeStatus, uploadFiles } from '@/shared/api/endpoints'
 import type { SessionFile } from '@/shared/api/types'
 import type { RefDangling } from '@/shared/api/endpoints'
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
+import { Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { ConnectivityView } from './ConnectivityView'
 import { ImportPicker } from './sharing'
 import { QueryError } from '@/shared/components/QueryError'
+import { FileKindBadge } from '@/shared/components/Labels'
 
 // readOnly — 공유받은 남의 세션(같은 그룹 공유): 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다.
 export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: string; files: SessionFile[]; readOnly?: boolean }) {
@@ -157,7 +158,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                     </button>
                     <FileText size={14} className="text-muted shrink-0" />
                     <span className="truncate flex-1">{f.filename}</span>
-                    <Badge tone={f.kind === 'output' ? 'succeeded' : 'default'}>{f.kind}</Badge>
+                    <FileKindBadge kind={f.kind} />
                     {typeof m.nodes === 'number' && <span className="text-xs text-muted">{m.nodes}N/{m.elements}E</span>}
                     {/* 3D 뷰어 — 요소가 있는 덱만(돌려 보기 · 부품 찾기 · 단면 넘겨 보기 · 다른 과제 덱과 비교) */}
                     {typeof m.elements === 'number' && m.elements > 0 && (

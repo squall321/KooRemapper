@@ -9,6 +9,7 @@ import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { TOKEN_STATUS_LABEL, label } from '@/shared/lib/labels'
 
 function CopyBtn({ text }: { text: string }) {
   const [done, setDone] = useState(false)
@@ -102,7 +103,7 @@ export function TokensPage() {
                   <tr key={t.id} className="border-b border-border last:border-0">
                     <td className="p-3">{t.name}</td>
                     <td className="p-3 mono text-xs">{t.token_prefix}…</td>
-                    <td className="p-3"><Badge tone={t.status === 'active' ? 'succeeded' : t.status === 'revoked' ? 'failed' : 'canceled'}>{t.status}</Badge></td>
+                    <td className="p-3"><Badge tone={t.status === 'active' ? 'succeeded' : t.status === 'revoked' ? 'failed' : 'canceled'} title={t.status}>{label(TOKEN_STATUS_LABEL, t.status)}</Badge></td>
                     <td className="p-3 text-xs text-muted">{fmtDate(t.last_used_at)}</td>
                     <td className="p-3 text-xs text-muted">{fmtDate(t.expires_at)}</td>
                     <td className="p-3 text-right">

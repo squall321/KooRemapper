@@ -6,10 +6,12 @@ import {
   getJobOutputs, listSessionJobs,
 } from '@/shared/api/endpoints'
 import type { Job } from '@/shared/api/types'
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
+import { Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
+import { JobStatusBadge } from '@/shared/components/Labels'
+import { opLabel } from '@/shared/lib/operations'
 
 // 그림마다 **있는 숫자가 다르다** — 한 캡션을 세 그림에 돌려 쓰면 없는 것을 읽으라고 말한다.
 //   · 단면: 확대 배율·최소피처가 그림에 있다. 축 선택 근거는 **매니페스트·콘솔**에 있다(그림 아님).
@@ -81,8 +83,8 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
   return (
     <li className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
-        <Badge tone={job.status}>{job.status}</Badge>
-        <code className="font-medium">{job.operation}</code>
+        <JobStatusBadge status={job.status} />
+        <code className="font-medium" title={opLabel(job.operation)}>{job.operation}</code>
         {job.status === 'running' && <Spinner className="text-primary" />}
         <span className="flex-1" />
         {job.exit_code !== null && <span className="text-xs text-muted">exit {job.exit_code}</span>}
