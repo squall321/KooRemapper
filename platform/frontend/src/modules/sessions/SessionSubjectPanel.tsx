@@ -35,13 +35,13 @@ export function SessionSubjectPanel({ session }: { session: SessionSummary }) {
             : `과제 ${session.task_key} · 단계 ${session.dev_rev}`}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Input value={task} onChange={(e) => setTask(e.target.value)} placeholder="과제명 · 과제코드" className="w-48 text-xs" />
-          <Input value={rev} onChange={(e) => setRev(e.target.value)} placeholder="dv1 · pv2 · pre · mp" className="w-32 text-xs" />
+          <Input value={task} onChange={(e) => setTask(e.target.value)} placeholder="과제명 · 과제코드" aria-label="허브 과제(과제명 · 과제코드)" className="w-48 text-xs" />
+          <Input value={rev} onChange={(e) => setRev(e.target.value)} placeholder="dv1 · pv2 · pre · mp" aria-label="개발 단계" className="w-32 text-xs" />
           <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>
             {save.isPending ? <Spinner /> : <><Check size={13} /> 저장</>}
           </Button>
         </div>
-        {err && <div className="text-danger whitespace-pre-line">{err}</div>}
+        {err && <div role="alert" className="text-danger whitespace-pre-line">{err}</div>}
       </CardBody>
     </Card>
   )
