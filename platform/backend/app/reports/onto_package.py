@@ -25,7 +25,8 @@ VOCAB_DIR = Path(__file__).resolve().parents[3] / "core" / "ontology"
 CANONICAL = "dynaforge-cae.json"
 # 받아들인 판 — 어휘 바이트의 sha256 → 그 바이트가 든 파일(VOCAB_DIR 기준). 정본을 올리면 옛 바이트는 history/ 로 옮겨 여기 남긴다.
 ACCEPTED = {
-    "c42d02b34bb11404af9a15d829fa6d7565caea8b06a70d8860f6e2474ecf277b": CANONICAL,                         # 0.5 — 핫스팟 소성 기준(11-07)
+    "638490cc53dd34b7abeb6a4348bbed49236a5264900986f99b23d5d61989b2d1": CANONICAL,                         # 0.6 — 셸 · 두꺼운 셸 응력은 적분점 층 극값(설명만, 12-03)
+    "c42d02b34bb11404af9a15d829fa6d7565caea8b06a70d8860f6e2474ecf277b": "history/dynaforge-cae-0.5.json",  # 0.5 — 핫스팟 소성 기준(11-07)
     "59b4e70b3d308b46574a28dc4b5745a909e4923a5a062fe5ddbdaf17522124fa": "history/dynaforge-cae-0.4.json",  # 0.4 — cae_run.flow_scalars_only
     "72ff9b49edd5a38bc1112268df85de5b61eb36cba09bf3e2bc4c07a08d4c4d64": "history/dynaforge-cae-0.3.json",  # 0.3 — 생산 쪽 첫 배포판
 }

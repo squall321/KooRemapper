@@ -65,12 +65,16 @@ def test_0_4_is_0_3_plus_flow_scalars_only():
     assert doc == old, "0.3 에서 칸 하나 말고 바뀐 것이 있다"
 
 
-def test_the_canonical_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_format():
+SHA05 = "c42d02b34bb11404af9a15d829fa6d7565caea8b06a70d8860f6e2474ecf277b"   # 0.5 — 생산 쪽 v47(f8f0e22) ~ 배포판
+
+
+def test_0_5_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_format():
     """0.5 = 0.4 에 핫스팟 소성 기준 둘(plastic_strain · plastic_work)과 기준별 값 칸 넷 — 칸마다 단위가 하나다(사용자 결정 11-07).
-    생산 쪽이 바이트 그대로 옮기므로 꼴이 정해져 있다."""
-    raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
+    생산 쪽이 바이트 그대로 옮기므로 꼴이 정해져 있다. 0.6 을 올린 뒤에는 history 에 남는다(생산 쪽 배포판이 싣는다)."""
+    assert op.ACCEPTED[SHA05] == "history/dynaforge-cae-0.5.json"
+    raw = (op.VOCAB_DIR / op.ACCEPTED[SHA05]).read_bytes()
     doc = json.loads(raw)
-    assert doc["_version"] == "0.5" and hashlib.sha256(raw).hexdigest() in op.ACCEPTED
+    assert doc["_version"] == "0.5" and hashlib.sha256(raw).hexdigest() == SHA05
     assert raw == (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), "정본 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)"
     hs = next(t for t in doc["types"] if t["slug"] == "cae_hotspot")
     by = {p["key"]: p for p in hs["properties"]}
@@ -85,6 +89,38 @@ def test_the_canonical_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_for
     rest = {k: v for k, v in doc.items() if k not in ("_version", "types")}
     assert rest == {k: v for k, v in old.items() if k not in ("_version", "types")}
     assert [t for t in doc["types"] if t["slug"] != "cae_hotspot"] == [t for t in old["types"] if t["slug"] != "cae_hotspot"]
+
+
+# 0.6 — 셸 · 두꺼운 셸 응력 칸의 뜻(생산 쪽 동의 11-07 · cae-ontology-1031 계획 「다음 어휘 판」). 설명(help)만 바뀐다
+SHELL_LAYER = {("cae_part_response", "peak_von_mises"): "최대", ("cae_part_response", "peak_max_principal"): "최대",
+               ("cae_part_response", "min_principal"): "최소", ("cae_part_response", "peak_plastic_strain"): "최대",
+               ("cae_part", "worst_von_mises"): "최대", ("cae_part", "worst_max_principal"): "최대",
+               ("cae_part", "worst_min_principal"): "최소", ("cae_part", "worst_plastic_strain"): "최대"}
+
+
+def test_the_canonical_is_0_5_with_the_shell_layer_meaning_in_eight_help_texts_only():
+    """0.6 = 0.5 에서 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더한 것뿐이다 — 칸 이름 ·
+    꼴 · 열거값 · 단위 · 관계는 그대로다. 생산 쪽이 바이트 그대로 옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
+    raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
+    doc = json.loads(raw)
+    assert doc["_version"] == "0.6" and op.ACCEPTED.get(hashlib.sha256(raw).hexdigest()) == op.CANONICAL
+    assert raw == (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), "정본 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)"
+    old = _vocab(SHA05)
+    changed = {}
+    for t, ot in zip(doc["types"], old["types"], strict=True):
+        assert t["slug"] == ot["slug"]
+        for p, op_ in zip(t.get("properties") or [], ot.get("properties") or [], strict=True):
+            if p != op_:
+                assert {k for k in set(p) | set(op_) if p.get(k) != op_.get(k)} == {"help"}, (t["slug"], p["key"])
+                assert p["help"].startswith(op_["help"] + " "), "옛 설명을 지우지 않고 뒤에 더한다"
+                changed[(t["slug"], p["key"])] = p["help"][len(op_["help"]):]
+    assert set(changed) == set(SHELL_LAYER), set(changed) ^ set(SHELL_LAYER)
+    for k, extreme in SHELL_LAYER.items():
+        assert "셸 · 두꺼운 셸" in changed[k] and f"적분점 층 가운데 {extreme}" in changed[k], (k, changed[k])
+    strip = lambda d: {**d, "_version": None, "types": [{**t, "properties": [{k: v for k, v in p.items() if k != "help"}
+                                                                            for p in t.get("properties") or []]}
+                                                        for t in d["types"]]}
+    assert strip(doc) == strip(old), "설명 말고 바뀐 것이 있다"
 
 
 def test_every_accepted_version_is_on_disk_with_its_fingerprint():
@@ -149,7 +185,7 @@ def test_each_package_is_checked_with_its_own_version():
 
 def test_a_plastic_hotspot_is_taken_from_0_5_and_refused_by_0_4():
     """핫스팟 소성 기준은 0.5 꾸러미만 실을 수 있다 — 0.4 꾸러미가 실으면 열거값 밖으로 거절한다(판마다 그 판의 어휘)."""
-    sha05 = next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+    sha05 = SHA05
     response = _obj(_pkg(), "cae_part_response")["key"]
     hotspot = {"type": "cae_hotspot", "key": "hs/plastic/1", "label": "소성 1",
                "properties": {"response": response, "criterion": "plastic_strain", "element_type": "solid", "rank": 1,
@@ -166,6 +202,23 @@ def test_a_plastic_hotspot_is_taken_from_0_5_and_refused_by_0_4():
     with pytest.raises(op.OntoPackageError) as exc:
         _check(pkg4)
     assert "어휘" in str(exc.value), str(exc.value)
+
+
+def test_a_0_6_package_loads_like_the_same_0_5_package():
+    """0.6 은 설명만 바뀐 판이다 — 같은 객체를 0.6 지문으로 실은 꾸러미가 0.5 와 같은 행 · 선으로 들어온다(소성 핫스팟 포함)."""
+    sha06 = next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+    response = _obj(_pkg(), "cae_part_response")["key"]
+    hotspot = {"type": "cae_hotspot", "key": "hs/plastic/1", "label": "소성 1",
+               "properties": {"response": response, "criterion": "plastic_strain", "element_type": "shell", "rank": 1,
+                              "element_count": 3, "plastic_strain_mean": 0.012, "plastic_strain_max": 0.03}}
+    got = {}
+    for ver, sha in (("0.5", SHA05), ("0.6", sha06)):
+        pkg = _pkg()
+        pkg["vocabulary"].update(version=ver, sha256=sha)
+        pkg["objects"].append(copy.deepcopy(hotspot))
+        got[ver] = _check(pkg)
+    assert got["0.6"]["vocabulary"] == {"version": "0.6", "sha256": sha06}
+    assert got["0.6"]["rows"] == got["0.5"]["rows"] and got["0.6"]["edges"] == got["0.5"]["edges"]
 
 
 # ── 거절 — 아무것도 싣지 않는다 ─────────────────────────────────────────────
