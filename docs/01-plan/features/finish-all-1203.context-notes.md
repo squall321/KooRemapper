@@ -59,3 +59,19 @@
 - D10 이름 — ④ lines[] 의 새 칸 `confirmed_label`(확정 때 남긴 이름 · 규칙 선은 null) ③ 7-1 원장의 다섯째 상태 `unknown`.
 - 이름 둘 — D18 플래그 `--strict-no-write`(YAML `strict_no_write: true`) · D10 ② 사람 다리 끝 표지 `dst_state`(merged · gone · moved — 과제
   task_state 와 같은 낱말).
+
+## 5. 사용자 결정 넷째 · 다섯째 묶음(12-03 — 둘째 검토 · δ1 · β 보고에서)
+- B17 「Kirchhoff 판 이론대로」 — 요소 중심의 z 를 그 자리 판 두께의 중면에서 잰다(위 + · 아래 −, 중면 0 · 두께 방향 선형). 셸은 위 ·
+  아래 면에 ±t/2 를 주고 받는다. 산출 응력이 바뀌므로 옛 결과와 다르다.
+- 유휴 트랜잭션 「30분 한도」 — 앱(API · 워커) 연결에만 idle_in_transaction_session_timeout 30분.
+- 이름 `matched_from`(indicates 규칙 선이 소견의 어느 칸 — failure_mode · title — 으로 맞았나).
+- D12 가 드러낸 무시된 키 「모두 읽게 고친다」 — bend · formstrain · refine · elform 단독 target_pids · battery swelling.enabled ·
+  wound 아래 layer_gap_frac · formstrain · bend 단독 dynain_embed.
+- 섞인 파트 squeeze 「솔리드만 쓰고 경고」 — 솔리드 요소에만 초기 응력, 「셸 n 개는 뛰었다」 한 줄. 예제 assemble_tshell_test.yaml 은
+  솔리드 파트를 쓰도록 고친다.
+- 옛 메모(쓴 사람 기록 없음) 「관리자만」.
+- dst_state 낱말 · moved 별칭은 후보만 · 다리도 key 바뀐 별칭 끝을 따라감 — 「이대로」.
+- D13 ±normal 닫힌 솔리드 「rc 1 로 거절」 — 축 방향을 주거나 use_local_normals 를 켜라.
+- D18 곁 파일 「이번 실행이 쓴 것은 지운다」 — 실행 전에 있던 파일은 건드리지 않고 목록을 콘솔에.
+- D11 — StepForge 가 두 블록을 문구 · 라벨까지 그대로 받음(12-03 그쪽 사용자 「맞춤 — 이번 착지에」). 지문(키 정렬 · 압축 ·
+  ensure_ascii=False sha256) revision_of `96fae15f…e0e7ca` · supersedes `23007428…e0dfb` — 두 앱이 회귀에 같은 값으로 묶는다.
