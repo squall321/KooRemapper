@@ -15,6 +15,9 @@
     swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다.
   - squeeze 는 솔리드만(2026-12-03 D16 ②) — 대상 파트에 솔리드가 없으면(셸 · 두께 셸뿐) 단독 · assemble 모두 rc 1.
     예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다.
+  - 솔리드와 셸 · 두께 셸이 섞인 파트(2026-12-03 사용자 결정 「솔리드만 쓰고 경고」) — 초기 응력(strain_mode 면 초기 변형률)은
+    솔리드 요소에만 쓰고 「셸 n 개 · 두께 셸 m 개는 뛰었다」 경고 한 줄. 예전엔 셸 번호에도 *INITIAL_STRESS_SOLID 를 썼다.
+    예제 examples/replace_test/assemble_tshell_test.yaml 은 솔리드 파트(PID 3)를 누른다.
   - 쓰레기 enum 값을 조용히 삼켰다: merge method/direction → VRH/Z, contact contact_type → *CONTACT_BOGUS_TITLE,
     meshfix algorithm → hxt, stabilize level -1 은 no-op, 13/99 는 12 로 클램프
     (level: 0 은 문서에 적힌 수동 모드라 계속 받는다).
@@ -292,6 +295,74 @@ def test_squeeze_solid_only(binary):
     check("assemble squeeze 솔리드 파트 → rc 0", rc == 0 and os.path.exists(os.path.join(d, "a1.k")), f"rc={rc} {out[-300:]}")
 
 
+def mixed_deck():
+    """PID 1 에 솔리드 둘(위아래로 쌓은 육면체) · 셸 하나(위 육면체 윗면 절점) · 두께 셸 하나(따로) — PID 2 는 솔리드 하나."""
+    pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    L = ["*KEYWORD", "*NODE"]
+    for lv in range(3):
+        for i, (x, y, _z) in enumerate(pts, start=1):
+            L.append("%8d%16.6f%16.6f%16.6f" % (4 * lv + i, x, y, float(lv)))
+    for k, base in ((1, 100), (2, 200)):
+        for lv in range(2):
+            for i, (x, y, _z) in enumerate(pts, start=1):
+                L.append("%8d%16.6f%16.6f%16.6f" % (base + 4 * lv + i, x + 3 * k, y, float(lv)))
+    L += ["*ELEMENT_SOLID",
+          "%8d%8d" % (1, 1) + "".join("%8d" % n for n in (1, 2, 3, 4, 5, 6, 7, 8)),
+          "%8d%8d" % (2, 1) + "".join("%8d" % n for n in (5, 6, 7, 8, 9, 10, 11, 12)),
+          "%8d%8d" % (5, 2) + "".join("%8d" % n for n in range(201, 209)),
+          "*ELEMENT_SHELL", "%8d%8d" % (3, 1) + "".join("%8d" % n for n in (9, 10, 11, 12)),
+          "*ELEMENT_TSHELL", "%8d%8d" % (4, 1) + "".join("%8d" % n for n in range(101, 109)),
+          "*PART", "mixed", "%10d%10d%10d" % (1, 1, 1), "*PART", "solid", "%10d%10d%10d" % (2, 1, 1),
+          "*SECTION_SOLID", "%10d%10d" % (1, 1),
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def initial_eids(path, kw):
+    """그 키워드 블록의 카드 1(칸 여덟 · 둘째 칸 NINT 1) EID."""
+    eids, cur = [], None
+    for l in open(path, errors="replace"):
+        if l.startswith("*"):
+            cur = l.strip()
+            continue
+        t = l.split()
+        if cur == kw and not l.startswith("$") and len(t) in (4, 6, 8) and t[1] == "1":
+            eids.append(int(t[0]))
+    return sorted(eids)
+
+
+def test_squeeze_mixed(binary):
+    print("[squeeze 섞인 파트 — 솔리드에만 초기 응력 · 뛴 셸 수 경고(2026-12-03)]")
+    d = mkd("sq_mixed_")
+    write(d, "m.k", mixed_deck())
+    mat = "material:\n  E: 210000.0\n  nu: 0.3\n"
+    warn = "PID 1 은 솔리드와 셸이 섞였다 — 솔리드 2 개에만 초기 응력을 쓰고 셸 1 개 · 두께 셸 1 개는 뛰었다"
+    for tag, extra, kw in (("st", "", "*INITIAL_STRESS_SOLID"), ("sn", "strain_mode: true\n", "*INITIAL_STRAIN_SOLID")):
+        write(d, tag + ".yaml", "parts:\n  - pid: 1\n    eps_x: -0.01\n  - pid: 2\n    eps_x: -0.01\n" + extra + mat)
+        rc, out = run(binary, d, "squeeze", "m.k", tag + ".yaml", "o_" + tag)
+        dyn = os.path.join(d, "o_%s.dynain" % tag)
+        eids = initial_eids(dyn, kw) if rc == 0 and os.path.exists(dyn) else None
+        check("★단독 squeeze %s 섞인 PID 1 — %s 는 솔리드 1 · 2(+ PID 2 의 5)만 · 셸 3 · 두께 셸 4 없음(예전엔 1~5)" % (tag, kw),
+              eids == [1, 2, 5], f"rc={rc} eids={eids} {out[-300:]}")
+        check("단독 squeeze %s — 「%s」 경고 한 줄(PID 2 는 경고 없음)" % (tag, warn[:30]),
+              out.count(warn) == 1 and out.count("섞였다") == 1, out[-400:])
+    write(d, "a.yaml", "base_model: m.k\noutput: a\noperations:\n  - type: squeeze\n    target_pid: 1\n    eps_x: -0.01\n" + mat)
+    rc, out = run(binary, d, "assemble", "a.yaml")
+    dyn = os.path.join(d, "a.dynain")
+    eids = initial_eids(dyn, "*INITIAL_STRESS_SOLID") if rc == 0 and os.path.exists(dyn) else None
+    check("★assemble squeeze 섞인 PID 1 — *INITIAL_STRESS_SOLID 는 솔리드 1 · 2 만(예전엔 1~4)",
+          eids == [1, 2], f"rc={rc} eids={eids} {out[-300:]}")
+    check("assemble squeeze — 같은 경고 한 줄", out.count(warn) == 1, out[-400:])
+    # 예제 — 솔리드 파트(PID 3)를 누른다(예전 예제는 두께 셸 · 셸 파트를 눌러 D16 ② 뒤로 rc 1 이었다)
+    e = mkd("sq_example_")
+    for f in ("assemble_tshell_test.yaml", "tshell_base.k"):
+        shutil.copy(os.path.join(REPO, "examples", "replace_test", f), e)
+    rc, out = run(binary, e, "assemble", "assemble_tshell_test.yaml")
+    dyn = os.path.join(e, "tshell_result.dynain")
+    eids = initial_eids(dyn, "*INITIAL_STRESS_SOLID") if rc == 0 and os.path.exists(dyn) else None
+    check("예제 assemble_tshell_test.yaml — rc 0 · 솔리드 파트 PID 3 의 요소 3 만", eids == [3], f"rc={rc} eids={eids} {out[-300:]}")
+
+
 def test_meshfix_stabilize(binary):
     print("[meshfix algorithm · stabilize level — 허용값 밖은 rc=1]")
     d = mkd("en_guard_")
@@ -331,6 +402,7 @@ def main():
     test_tab_indent(binary)
     test_squeeze_keywords(binary)
     test_squeeze_solid_only(binary)
+    test_squeeze_mixed(binary)
     test_meshfix_stabilize(binary)
 
     print()

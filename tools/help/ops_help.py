@@ -541,6 +541,8 @@ material:
    notes=["material 이 없으면 k 파일 재질을 쓴다 — 둘 다 없으면 실패. 등방 팽윤은 parts[].swelling",
           "squeeze 는 솔리드만 — parts 의 파트에 솔리드 요소가 없으면(셸 · 두께 셸뿐 · swelling 도) 아무것도 쓰지 않고 rc 1(2026-12-03 —",
           "  예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다). assemble 의 type: squeeze 도 같다. 덱에 없는 파트는 경고하고 건너뛴다",
+          "솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드 요소에만 초기 응력(strain_mode 면 초기 변형률)을 쓰고 「셸 n 개 · 두께 셸 m 개는",
+          "  뛰었다」 경고 한 줄(2026-12-03 — 전엔 셸 번호에도 *INITIAL_STRESS_SOLID). 절점 이동(압축)은 그 파트의 절점 전부 그대로다",
           "config YAML 은 BOM 없이 저장할 것 — 이 op 만은 아직 BOM 이 붙으면 "
           "'No parts defined in squeeze config' 로 rc=1 이다(메모장은 BOM 을 붙인다)",
           "칸 폭은 입력 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",

@@ -95,6 +95,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
     //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
     //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. 없는 파트는 예전처럼 경고하고 건너뛴다
+    //   ★솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드에만 초기 응력을 쓰고 뛴 셸 · 두께 셸 수를 경고 한 줄로(2026-12-03 · 사용자 결정
+    //   「솔리드만 쓰고 경고」) — 예전엔 셸 번호에도 *INITIAL_STRESS_SOLID(strain_mode 면 _STRAIN_SOLID)를 썼다. 절점 이동(압축)은 그
+    //   파트의 절점 전부 그대로다(셸이 솔리드와 절점을 나누면 따로 움직이면 찢어진다). swelling 파트는 초기 응력을 쓰지 않아 해당 없다
     {
         std::map<int, std::array<size_t, 3>> kinds;   // PID → {솔리드, 셸, 두께 셸}
         for (const auto& [eid, elem] : mesh.getElements()) {
@@ -106,7 +109,14 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         bool bad = false;
         for (const auto& pc : config.parts) {
             auto it = kinds.find(pc.pid);
-            if (it == kinds.end() || it->second[0] > 0) continue;
+            if (it == kinds.end()) continue;
+            if (it->second[0] > 0) {
+                if (!pc.hasSwelling() && it->second[1] + it->second[2] > 0)
+                    console.warning("[squeeze] PID " + std::to_string(pc.pid) + " 은 솔리드와 셸이 섞였다 — 솔리드 " +
+                                    std::to_string(it->second[0]) + " 개에만 초기 응력을 쓰고 셸 " + std::to_string(it->second[1]) +
+                                    " 개 · 두께 셸 " + std::to_string(it->second[2]) + " 개는 뛰었다");
+                continue;
+            }
             console.error("[squeeze] squeeze 는 솔리드만 — PID " + std::to_string(pc.pid) + " 에 솔리드 요소가 없다(셸 " +
                           std::to_string(it->second[1]) + " · 두께 셸 " + std::to_string(it->second[2]) +
                           ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(아무 파일도 쓰지 않았다)");
@@ -288,6 +298,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (it == partConfigMap.end()) continue;
             const auto& pc = *(it->second);
             if (pc.hasSwelling()) continue;
+            if (elem.type == ElementType::QUAD4 || mesh.thickShellIds.count(eid)) continue;   // 솔리드만(섞인 파트 · 위 경고)
             // Card 1
             sf << std::setw(10) << eid
                << std::setw(8)  << 1
@@ -318,6 +329,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
             const auto& pc = *(it->second);
             if (pc.hasSwelling()) continue;
+            if (elem.type == ElementType::QUAD4 || mesh.thickShellIds.count(eid)) continue;   // 솔리드만(섞인 파트 · 위 경고)
 
             double matE = 0, matNu = 0;
             if (hasYamlMaterial) {

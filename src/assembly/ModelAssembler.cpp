@@ -1338,6 +1338,12 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
                             ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다";
             return false;
         }
+        // ★섞인 파트는 솔리드에만 초기 응력 — 뛴 셸 · 두께 셸 수를 한 줄로(2026-12-03 · 단독 squeeze 와 같은 규칙 · 아래 4a · 4b 가 거른다).
+        //   절점 이동은 파트의 절점 전부 그대로다
+        if (shells + tshells > 0)
+            infoMessages.push_back("  [WARN] squeeze PID " + std::to_string(op.targetPid) + " 은 솔리드와 셸이 섞였다 — 솔리드 " +
+                                   std::to_string(solids) + " 개에만 초기 응력을 쓰고 셸 " + std::to_string(shells) + " 개 · 두께 셸 " +
+                                   std::to_string(tshells) + " 개는 뛰었다");
     }
 
     // Helper: get node position (from addedNodes_ or baseMesh_)
@@ -1421,10 +1427,11 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
         }
     };
 
-    // 4a. Base model elements
+    // 4a. Base model elements — 솔리드만(셸 · 두께 셸은 위에서 센 대로 뛴다)
     for (int eid : basePartElemIds) {
         const auto* elem = baseMesh_.getElement(eid);
         if (!elem) continue;
+        if (elem->type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
 
         double matE = 0, matNu = 0;
         if (hasYamlMat) {
@@ -1451,8 +1458,12 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
         accumulatedResults_.push_back(er);
     }
 
-    // 4b. Added elements (from prior replace)
+    // 4b. Added elements (from prior replace) — 솔리드만
+    std::set<int> addedNonSolid;
+    for (const auto& ae : addedElements_)
+        if (ae.pid == op.targetPid && (ae.type == ElementType::QUAD4 || ae.isTshell)) addedNonSolid.insert(ae.id);
     for (int eid : addedPartElemIds) {
+        if (addedNonSolid.count(eid)) continue;
         double matE = 0, matNu = 0;
         getPartMaterial(matE, matNu);
         if (matE <= 0) continue;
