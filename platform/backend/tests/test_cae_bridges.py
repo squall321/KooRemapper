@@ -835,6 +835,116 @@ async def test_the_bridge_decider_shows_in_full_only_to_the_report_owner(db, mir
 
 
 @ON_SESSION_LOOP
+async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mirror, monkeypatch):
+    """다리 메모(사용자 결정 「쓴 사람 · 관리자만」) — 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다. 리포트
+    주인이어도 남(관리자)이 쓴 메모는 못 보고, 같은 소속 읽기는 어느 메모도 못 본다 — 그 밖에는 칸이 빠지고 `note_hidden`. 확정 응답의
+    `line` · 지우기 응답의 `was` 도 같은 규칙을 지난다. 이름 바뀐 짝을 다시 확정하며(relabel) 메모를 쓰면 쓴 사람이 바뀌고, 메모 없이
+    맞추면 옛 메모와 쓴 사람이 남는다."""
+    from app.config import settings
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    from app.shared.identity import mask_email
+
+    monkeypatch.setattr(settings, "heax_gateway_secret", SECRET)
+    owner, rep = await _make(db, shared=AFF)
+    reader, _ = await _make(db, with_report=False)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        app = create_app()
+        rid = rep.id
+        url = f"/api/v1/reports/{rid}/cae/bridges"
+
+        async def props_of(src: str, dst: str) -> dict:      # REST 가 다른 세션에서 쓴 것 — 정체 맵의 옛 값을 믿지 않는다
+            return (await db.execute(select(OntoRelation).where(
+                OntoRelation.report_id == rid, OntoRelation.src_key == f"{rid}/{src}", OntoRelation.dst_key == dst)
+                .execution_options(populate_existing=True))).scalar_one().properties
+
+        async def call(who, method, path, headers=None, **kw):
+            app.dependency_overrides[get_current_user] = lambda: who
+            async with _client(app) as c:
+                r = await c.request(method, path, headers=headers or {}, **kw)
+            assert r.status_code == 200, r.text
+            return r.json()["data"], r.text
+
+        got, _ = await call(admin, "POST", url, json={"src_key": "part/1", "dst_key": "cbt:metal-a", "note": "관리자 메모"})
+        assert got["line"]["note"] == "관리자 메모" and got["line"]["note_by"] == admin.email, "쓴 사람은 제 메모를 본다"
+        got, _ = await call(owner, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock", "note": "주인 메모"})
+        assert got["line"]["note"] == "주인 메모"
+        assert (await props_of("part/1", "cbt:metal-a"))["note_by"] == admin.email
+        assert (await props_of("finding/22", "cbt:fm-shock"))["note_by"] == owner.email
+
+        async def memos(who, headers=None):
+            data, text = await call(who, "GET", f"/api/v1/reports/{rep.id}/cae", headers=headers)
+            b = data["bridges"]
+            return ({x["src_key"]: (x.get("note"), x.get("note_hidden"), x.get("note_by"))
+                     for x in b["lines"] + b["stale"] if x["basis"] == "human"}, text)
+
+        seen, text = await memos(owner)
+        assert seen == {"part/1": (None, True, admin.email), "finding/22": ("주인 메모", None, owner.email)}, seen
+        assert "관리자 메모" not in text, "리포트 주인이어도 관리자가 쓴 메모는 못 본다"
+        seen, text = await memos(reader, _aff_headers(reader.email))
+        assert seen == {"part/1": (None, True, mask_email(admin.email)), "finding/22": (None, True, mask_email(owner.email))}, seen
+        assert "관리자 메모" not in text and "주인 메모" not in text
+
+        # 관리자는 이 보기를 열지 못한다(읽기 관문 그대로) — 확정 응답의 line 으로 본다. 이름이 그대로라 쓰지 않고 지금 선을 돌려준다
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})
+        assert got["already"] and got["line"]["note"] == "주인 메모", "시스템 관리자는 남의 메모를 본다"
+        # 이름 바뀐 짝을 관리자가 메모 없이 다시 확정 — 이름 · 확정한 사람은 바뀌고 메모와 쓴 사람은 그대로
+        pkg = _pkg()
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/22":
+                o["label"] = o["properties"]["title"] = "바뀐 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})
+        assert got["relabeled"]["now"] == "바뀐 소견 제목"
+        kept = await props_of("finding/22", "cbt:fm-shock")
+        assert (kept["decided_by"], kept["note"], kept["note_by"]) == (admin.email, "주인 메모", owner.email), kept
+        seen, _ = await memos(owner)
+        assert seen["finding/22"][0] == "주인 메모", "메모 없이 다시 확정해도 메모는 쓴 사람의 것이다"
+        # 다시 바꾸고 관리자가 메모를 달아 확정 — 이제 그 메모는 관리자 것이다(주인에게 가린다)
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/22":
+                o["label"] = o["properties"]["title"] = "또 바뀐 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock", "note": "관리자 새 메모"})
+        assert got["relabeled"]["now"] == "또 바뀐 소견 제목" and got["line"]["note_by"] == admin.email
+        seen, text = await memos(owner)
+        assert seen["finding/22"][:2] == (None, True) and "관리자 새 메모" not in text, seen
+        # 지우기 응답의 was 도 — 주인이 관리자 메모가 달린 선을 지운다
+        got, text = await call(owner, "DELETE", url, params={"src_key": "part/1", "dst_key": "cbt:metal-a"})
+        assert "note" not in got["was"] and got["was"]["note_hidden"] is True and "관리자 메모" not in text, got["was"]
+    finally:
+        await _drop(db, owner, reader, admin)
+
+
+@ON_SESSION_LOOP
+async def test_an_old_bridge_memo_without_its_writer_is_shown_only_to_a_system_admin(db, mirror):
+    """옛 선 — 메모는 있는데 쓴 사람(`note_by`)이 안 적혔다(이 칸을 두기 전에 확정한 것). 누가 썼는지 몰라 리포트 주인 · 확정한 사람에게도
+    가리고 시스템 관리자만 본다."""
+    from app.modules.reports.routes import _shown_bridge_lines
+
+    owner, rep = await _make(db)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by=owner.email, note="옛 메모"))["ok"]
+        await db.commit()
+        line = (await _lines(db, rep.id))[("part/1", "cbt:metal-a")]
+        line.properties = {k: v for k, v in line.properties.items() if k != "note_by"}
+        await db.commit()
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        shown = {}
+        for who in (owner, admin):
+            lines = [dict(x) for x in view["lines"] if x["basis"] == "human"]
+            await _shown_bridge_lines(db, who, rep, lines)
+            shown[who.id] = (lines[0].get("note"), lines[0].get("note_hidden"))
+        assert shown == {owner.id: (None, True), admin.id: ("옛 메모", None)}, shown
+    finally:
+        await _drop(db, owner, admin)
+
+
+@ON_SESSION_LOOP
 async def test_rest_refusals_carry_their_status_and_reason(db, mirror):
     from app.main import create_app
     from app.shared.auth import get_current_user

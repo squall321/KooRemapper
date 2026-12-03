@@ -22,7 +22,7 @@ from app.modules.reports.schemas import CaseRead, ReportListItem, ReportRead
 from app.modules.sessions import services as sess_svc
 from app.shared.auth import get_current_user
 from app.shared.affiliation import verified_affiliation
-from app.shared.identity import shown_names
+from app.shared.identity import shown_names, shown_note
 from app.shared.ratelimit import rate_limit
 from app.reports import bundle as bundle_mod
 from app.reports.cad_bundle import CadBundleError
@@ -1105,8 +1105,10 @@ async def report_ontology(
 ):
     """리포트 하나의 해석 온톨로지(cae — 과제 · 개정 스위치와 무관하게 돈다) — 캠페인 · 파트 판정(위험한 것부터, 최악 런의 각도 · 위치) · 하중 경로(충격량 큰 것부터) ·
     접촉(양쪽 파트) · 소견 · 응력 집중. 리포트를 읽을 수 있는 사람만(소유 · 같은 소속). 안 실었으면 `loaded: false` 와 까닭.
-    코어 다리의 사람 선을 확정한 사람(`bridges.lines[]` · `stale[]` 의 `decided_by`)은 리포트 주인 · 시스템 관리자 · 그 사람 자신에게만
-    이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09).
+    코어 다리의 사람 선을 확정한 사람 · 메모를 쓴 사람(`bridges.lines[]` · `stale[]` 의 `decided_by` · `note_by`)은 리포트 주인 · 시스템
+    관리자 · 그 사람 자신에게만 이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09). 사람 선의 메모(`note`)는 그
+    메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다 — 리포트 주인이어도 남이 쓴 메모는 칸이 빠지고 `note_hidden: true` 다(사용자 결정
+    「쓴 사람 · 관리자만」). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만.
     `can_edit_bridges` — 부른 사람이 사람 선을 확정 · 지울 수 있나(`_require_bridge_editor` 와 같은 자리 — 리포트 주인 · 시스템 관리자).
     화면이 확정 · 지우기 단추를 그릴지 이것으로 정한다(서버 관문은 그대로 403 을 낸다)."""
     r = await _require_report(db, user, report_id, request)
@@ -1117,14 +1119,25 @@ async def report_ontology(
 
 
 async def _shown_bridge_people(db, user: User, report: ImpactReport, view) -> None:
-    """다리 보기의 사람 선 `decided_by` 를 보는 사람에 맞춘다(제자리에서) — 리포트 주인은 제 리포트의 선을 그대로 본다."""
+    """다리 보기(`lines` · `stale`)의 사람 칸을 보는 사람에 맞춘다(제자리에서) — `_shown_bridge_lines`."""
     if not isinstance(view, dict):
         return
-    lines = [ln for k in ("lines", "stale") for ln in view.get(k) or [] if isinstance(ln, dict)]
-    names = await shown_names(db, user, [ln.get("decided_by") for ln in lines], full=report.user_id == user.id)
+    await _shown_bridge_lines(db, user, report, [ln for k in ("lines", "stale") for ln in view.get(k) or []])
+
+
+async def _shown_bridge_lines(db, user: User, report: ImpactReport, lines: list) -> None:
+    """다리 선의 사람 칸(제자리에서) — 메모(`note`)는 쓴 사람(`note_by`) · 시스템 관리자만(`shown_note` — 리포트 주인이어도 남의 메모는
+    못 본다), 확정한 사람 · 메모를 쓴 사람(`decided_by` · `note_by`)은 리포트 주인은 제 리포트의 선을 그대로, 그 밖에는 `shown_names`.
+    보기 · 확정 응답의 `line` · 지우기 응답의 `was` 가 이것을 지난다."""
+    lines = [ln for ln in lines if isinstance(ln, dict)]
     for ln in lines:
-        if ln.get("decided_by"):
-            ln["decided_by"] = names[ln["decided_by"]]
+        shown_note(user, ln)                # 메모를 가리는 것은 쓴 사람의 이메일(가리기 전 값)로 본다
+    names = await shown_names(db, user, [ln.get(k) for ln in lines for k in ("decided_by", "note_by")],
+                              full=report.user_id == user.id)
+    for ln in lines:
+        for k in ("decided_by", "note_by"):
+            if ln.get(k):
+                ln[k] = names[ln[k]]
 
 
 # ── 코어 다리의 사람 선(core-link SRC-08) — 확정 · 지우기는 리포트 주인과 시스템 관리자(사용자 결정 11-10) ───────────────
@@ -1138,7 +1151,8 @@ class BridgeIn(BaseModel):
                           description="주면 다리의 끝 타입과 맞는지 본다(part · failure_mode · analysis_method)")
     relation: str = Field(default="", max_length=80,
                           description="주면 다리 이름과 맞는지 본다(maps_to · indicates · follows_method)")
-    note: str = Field(default="", max_length=2000)
+    note: str = Field(default="", max_length=2000,
+                      description="메모 — 쓴 사람(note_by)이 함께 적히고 그 사람 · 시스템 관리자만 본다. 비우면 옛 메모를 그대로 둔다")
 
 
 async def _require_bridge_editor(db, user, report_id, request: Request) -> ImpactReport:
@@ -1179,7 +1193,8 @@ async def confirm_cae_bridge(
     part 에만) · 거울에 없음 · 허브에서 사용 안 함 422 · 다대일(파트 · 캠페인)인데 다른 사람 선이 이미 있음 409(먼저 지운다).
     같은 짝의 규칙 선은 사람 선으로 오르고, 다대일이면 그 객체의 다른 규칙 선은 빠진다(사람이 이긴다). 같은 짝의 사람 선이 이미 있으면
     `already` — 그 객체를 부르는 글이 확정 때와 달라졌으면(renamed) 지금 글로 맞추고 `relabeled`(was · now)를 준다. 리포트가 그사이
-    지워졌으면 404. 응답 `bridges` 는 다시 지은 셈."""
+    지워졌으면 404. 응답 `bridges` 는 다시 지은 셈. 메모(`note`)를 주면 쓴 사람(`note_by`)을 함께 적는다 — 메모는 그 사람 · 시스템
+    관리자만 본다(응답 `line` 도 보기와 같이 가린다)."""
     r = await _require_bridge_editor(db, user, report_id, request)
     if not isinstance(r.ontology, dict):
         raise HTTPException(status.HTTP_409_CONFLICT, "이 리포트에 실은 해석 온톨로지가 없다 — 꾸러미부터 붙인다(POST /reports/{id}/cae)")
@@ -1188,6 +1203,7 @@ async def confirm_cae_bridge(
     if not got.get("ok"):
         raise _refused(got)
     await db.commit()
+    await _shown_bridge_lines(db, user, r, [got["line"]])
     line, re_ = got["line"], got.get("relabeled")
     msg = (f"이미 이은 사람 선이다 — {line['src_key']} → {line['dst_key']}"
            + (f" (부르는 이름을 지금 것으로 맞췄다 — 「{re_['was']}」 → 「{re_['now']}」)" if re_ else "") if got.get("already")
@@ -1208,12 +1224,13 @@ async def remove_cae_bridge(
 ):
     """코어 다리의 **사람 선**을 지운다 — 끊긴 사람 선(가리키던 해석 객체가 다시 반입에서 사라진 것)도 지운다. 리포트 주인과 시스템 관리자만.
     규칙 선은 지우지 않는다(409 — 다시 지으면 다시 선다). 지운 뒤 다리를 다시 짓는다 — 그 짝이 정확히 맞으면 규칙 선으로 다시 선다.
-    리포트가 그사이 지워졌으면 404."""
+    리포트가 그사이 지워졌으면 404. 응답 `was` 의 메모 · 사람 칸은 보기와 같이 가린다."""
     r = await _require_bridge_editor(db, user, report_id, request)
     got = await bridges.remove(db, r, src_key=src_key, dst_key=dst_key)
     if not got.get("ok"):
         raise _refused(got)
     await db.commit()
+    await _shown_bridge_lines(db, user, r, [got["was"]])
     was = got["was"]
     return ok(got, message=f"사람 선을 지웠다 — {was['src_key']} → {was['dst_key']}"
                            + (" (끊긴 사람 선)" if got.get("was_stale") else ""))

@@ -3068,7 +3068,13 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "contacts": "접촉 — 칸들과 sides[{part, name …}]",
     "findings": "소견, 심각한 것부터 — 칸들과 about[파트 key]",
     "hotspots": "응력 집중 행",
-    "bridges": "코어 다리 {rule, counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 {error}",
+    "bridges": "코어 다리 {rule(맞추는 규칙 전문), counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 "
+               "{error}. lines — 선(basis rule · human, relation · src_key · src_label · dst_key · dst_label · dst_active · "
+               "dst_deprecated, rule 이면 matched_by · matched_text, human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
+               "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from). stale — 가리키던 "
+               "해석 객체가 다시 반입에서 사라진 사람 선(지우지 않는다). candidates — 정확히 하나로 안 맞은 해석 객체와 후보 key · "
+               "까닭(선이 아니다). unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
+               "객체를 부르는 글이 바뀌었으면 renamed",
     "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",
 })
 FindCaePartsOut = _shape("FindCaePartsOut", {
@@ -3259,15 +3265,14 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
     identity) · load_paths(충격량 큰 것부터 — 파트 쌍 · 맞닿은 비율) · contacts(sides — 양쪽 파트) · findings(about) · hotspots · summary
     · bridges. 키는 꾸러미의 상대 키(part/3 · finding/2 · campaign)다. 실은 적이 없으면 loaded=false 와 붙이는 길(why).
 
-    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). lines(basis 가 rule ·
-    human — 코어 끝 key · 이름 · dst_active · dst_deprecated, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from) · stale(가리키던 해석
-    객체가 다시 반입에서 사라진 사람 선 — 지우지 않는다) · candidates(정확히 하나로 안 맞은 것 — 후보 key · 까닭, 선이 아니다) · unmatched
-    · unnamed(타입별 key) · counts · rule(맞추는 규칙 전문) · drift(있을 때만 — 붙인 뒤 거울이 바뀌어 저장된 규칙 선이 지금 셈과 다르면
-    add · drop, 사람 선 객체를 부르는 글이 바뀌었으면 renamed). 규칙 선은 부르는 칸(파트 name · 소견 title · 캠페인 scenario_kind)의 글이
+    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). 칸(lines · stale ·
+    candidates · drift …)은 결과 꼴의 bridges 설명에 있다. 규칙 선은 부르는 칸(파트 name · 소견 title · 캠페인 scenario_kind)의 글이
     살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다. 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
     사람 선으로 확정하거나 지우는 것은 MCP 도구가 아니라 REST POST · DELETE /reports/{id}/cae/bridges 다(리포트 주인 · 시스템 관리자).
-    사람 선의 decided_by(확정한 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린
-    이메일이다. 다리 보기만 깨지면 bridges 는 {"error": …} 이고 나머지는 그대로 온다."""
+    사람 선의 decided_by(확정한 사람) · note_by(메모를 쓴 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로
+    읽는 사람에게는 이름 · 가린 이메일이다. 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다 — 리포트 주인도
+    남의 메모는 note 없이 note_hidden:true 다(쓴 사람이 안 적힌 옛 메모는 관리자만). 다리 보기만 깨지면 bridges 는 {"error": …} 이고
+    나머지는 그대로 온다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/cae")
 
 

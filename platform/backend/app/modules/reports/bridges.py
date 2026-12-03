@@ -484,7 +484,7 @@ def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: 
     out = {"relation": e.relation, "basis": p.get("basis") or RULE, "src_type": e.src_type, "src_key": _rel(rid, e.src_key),
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
            "dst_label": lab, "dst_active": alive, "dst_deprecated": dep}
-    for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note"):
+    for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note", "note_by"):
         if p.get(k):
             out[k] = p[k]
     if out["basis"] == HUMAN and "src_label" in p and called and e.src_key in called and called[e.src_key] != p["src_label"]:
@@ -561,6 +561,8 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     없다 — 지우면 다시 짓기가 규칙 선을 새로 긋는다). 다대일이면 그 객체의 다른 규칙 선은 다시 짓기에서 빠진다(사람이 이긴다).
     같은 짝의 사람 선이 이미 있으면 `already` — 그 객체를 부르는 이름이 확정 때와 달라졌으면(renamed) 남긴 이름을 지금 것으로 맞추고
     확정한 사람 · 때를 새로 적는다(`relabeled` — 사람이 「같은 것」 이라 했다, 검토 2차 항목 8).
+    메모(`note`)를 쓰면 쓴 사람(`note_by`)을 함께 적는다 — 보이는 사람은 그 사람 · 시스템 관리자다(라우트 · `identity.shown_note`).
+    메모 없이 이름만 맞추면 옛 메모와 그 쓴 사람이 그대로 남는다.
     """
     rid, bmap = report.id, bridges()
     try:
@@ -608,7 +610,7 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
             return {"ok": True, "already": True, "line": _line(rid, same, {key: obj.label}, end, {key: name}),
                     "bridges": (report.ontology or {}).get("bridges") if isinstance(report.ontology, dict) else None}
         same.properties = {**(same.properties or {}), "src_label": name, "decided_by": by or "", "decided_at": now,
-                           **({"note": note} if note else {})}
+                           **({"note": note, "note_by": by or ""} if note else {})}
         await db.flush()
         got = await rebuild(db, report)
         return {"ok": True, "already": True, "relabeled": {"was": was, "now": name},
@@ -619,7 +621,8 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
             return _refuse(409, "already_bound", f"{_rel(rid, key)} 에는 사람 선이 이미 있다(→ {bound[0]}) — {b.relation} 는 "
                            "한 객체에 하나다. 먼저 그 선을 지운다", existing=bound[0])
     replaced = [e.dst_key for e in lines if b.single and _basis(e) != HUMAN and e.dst_key != dst_key]
-    props = {"basis": HUMAN, "decided_by": by or "", "decided_at": now, "src_label": name, **({"note": note} if note else {})}
+    props = {"basis": HUMAN, "decided_by": by or "", "decided_at": now, "src_label": name,
+             **({"note": note, "note_by": by or ""} if note else {})}
     if same is not None:
         # 규칙이 적은 맞은 칸 · 글은 걷는다 — 정의의 설명이 「다른 근거 층에서는 비운다」 다(`maps_to` 공통 블록 · 재검토 11-15 RF-C-2).
         # 예전에는 그 둘을 남겨 사람이 이은 선이 「옛 key 와 글자 그대로 맞았다」 고 말했다(읽는 코드는 없었다)

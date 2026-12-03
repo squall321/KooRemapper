@@ -486,10 +486,12 @@ export interface CaeSummary {
 /** 코어 다리(core-link SRC-08)의 선 하나 — 해석 객체(파트 · 소견 · 캠페인) → 코어 객체(부품 · 고장모드 · 해석 방법).
  *  basis rule — 부르는 글이 살아 있는 코어 객체 하나와 글자 그대로 맞아 저절로 섰다 · human — 사람이 확정했다(다시 붙여도 남는다).
  *  decided_by 는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 그 밖에는 이름 · 가린 이메일이다(F-09). */
+/** 다리 선 — 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다(그 밖에는 note 없이 note_hidden: true). */
 export interface CaeBridgeLine {
   relation: string; basis: 'rule' | 'human'; src_type: string; src_key: string; src_label?: string | null
   dst_type: string; dst_key: string; dst_label?: string | null; dst_active?: boolean; dst_deprecated?: boolean
   matched_by?: string; matched_text?: string; decided_by?: string; decided_at?: string; note?: string
+  note_by?: string; note_hidden?: boolean
   renamed_from?: string
 }
 /** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체(선이 아니다 — 사람이 확정한다). more 는 목록 밖에 더 있는 수. */

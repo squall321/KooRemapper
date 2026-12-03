@@ -220,7 +220,8 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
   )
 }
 
-/** 이은 선(규칙 · 사람) — 사람 선만 지울 수 있다. 코어 끝이 허브에서 사용 안 함 · 그만 씀이면 표시한다. */
+/** 이은 선(규칙 · 사람) — 사람 선만 지울 수 있다. 코어 끝이 허브에서 사용 안 함 · 그만 씀이면 표시한다. 사람 선의 메모는 쓴 사람 ·
+ *  시스템 관리자에게만 오고(서버가 가린다), 가린 메모는 「메모 가림」 으로만 띄운다. */
 function LineTable({ title, lines, editable, busy, onRemove }: {
   title: string; lines: CaeBridgeLine[]; editable: boolean; busy: boolean; onRemove: (l: CaeBridgeLine) => void
 }) {
@@ -253,7 +254,8 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
                 {l.dst_deprecated && <span className="text-warning"> · 그만 씀</span>}
               </td>
               <td className="py-1 px-2 whitespace-nowrap"
-                  title={l.basis === 'human' ? (l.note ?? '') : (l.matched_text ? `「${l.matched_text}」 이 글자 그대로 맞았다` : '')}>
+                  title={l.basis === 'human' ? (l.note ?? (l.note_hidden ? '메모 가림' : ''))
+                    : (l.matched_text ? `「${l.matched_text}」 이 글자 그대로 맞았다` : '')}>
                 {l.basis === 'human' ? (
                   <><Badge tone="running">사람</Badge>
                     {l.decided_by && <span className="text-muted"> {l.decided_by}</span>}
