@@ -11,6 +11,7 @@
 #include "cli/ConsoleOutput.h"
 #include "parser/OutputGuard.h"   // 단독 battery 의 덱이 설정 YAML(링크 · 철자가 달라도)을 덮지 않게
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <map>
 #include <set>
@@ -66,6 +67,40 @@ static bool bat_toBool(const std::string& s) {
 // Config parser
 // ─────────────────────────────────────────────────────────────
 
+// D12(2026-12-03) — 구역마다 아는 키 표(아래 파서가 읽는 그대로). "" 은 맨 위(스칼라 키 + 구역 머리), "materials" 는 재료 이름,
+//   "materials.<이름>" 은 그 재료의 칸이다. 모르는 키는 경고 한 줄 — rc 그대로
+static const std::map<std::string, std::vector<std::string>>& batteryKnownKeys() {
+    static const std::map<std::string, std::vector<std::string>> k = {
+        {"", {"output", "model_type", "tier", "phase", "mode", "displacement", "ramp_time", "hold", "plate_gap", "airbag_fill",
+              "no_pcm", "core_fill", "no_impactor", "all_shell", "solid_electrode", "solid_elform", "pouch_expand_ratio",
+              "em_randles", "merge_cc", "no_thermal", "no_fixture", "termination_time", "timestep_safety", "dt2ms",
+              "output_interval", "external_pressure", "dr_tolerance", "dr_endtim", "dr_factor", "dr_nrcyck", "pouch_gap",
+              "core_void", "target_thickness", "layer_gap_frac", "use_dynain", "dynain_file",
+              "geometry", "layer_thickness", "indenter", "ground_plate", "swelling", "contact", "materials", "pouch", "tabs",
+              "pcm", "wound", "batch"}},
+        {"geometry", {"cell_width", "cell_height", "n_unit_cells", "capacity"}},
+        {"layer_thickness", {"al_cc", "cathode", "separator", "anode", "cu_cc", "sep_overhang", "pouch", "electrolyte_buffer"}},
+        {"indenter", {"radius", "height", "offset", "cx", "cy", "n_circ", "n_radial", "type", "length", "nail_tip_length",
+                      "nail_tip_radius", "nail_shaft_radius"}},
+        {"ground_plate", {"thickness", "gap", "margin", "n_elem", "n_x", "n_y"}},
+        {"swelling", {"soc", "graphite_cte", "nmc_cte", "sei_enabled"}},
+        {"contact", {"soft", "sofscl_base", "sofscl_power", "sst_external", "sst_self", "depth"}},
+        {"materials", {"al_cc", "cu_cc", "nmc_cathode", "graphite_anode", "separator", "pouch"}},
+        {"materials.al_cc", {"name", "E", "nu", "rho"}},
+        {"materials.cu_cc", {"name", "E", "nu", "rho"}},
+        {"materials.nmc_cathode", {"name", "rho", "G0", "G_inf", "beta", "bulk", "E_elastic", "nu_elastic", "cte_intercalation"}},
+        {"materials.graphite_anode", {"name", "rho", "G0", "G_inf", "beta", "bulk", "E_elastic", "nu_elastic", "cte_intercalation"}},
+        {"materials.separator", {"name", "rho", "E", "nu"}},
+        {"materials.pouch", {"name", "rho", "E", "nu"}},
+        {"pouch", {"r_fillet", "n_fillet_segs", "buf_x", "buf_y", "dome_cap"}},
+        {"tabs", {"width", "height", "pos_x_center", "neg_x_center"}},
+        {"pcm", {"width", "height", "thickness"}},
+        {"wound", {"flat", "flat_ratio", "n_winds", "mandrel", "mesh_size_path"}},
+        {"batch", {"tiers", "model_types", "phases", "phase_modes"}},
+    };
+    return k;
+}
+
 BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     std::ifstream f(yamlFile);
     if (!f.is_open())
@@ -75,6 +110,16 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     BatteryConfig cfg;
     std::string section;   // current top-level section (geometry, materials, etc.)
     std::string subsect;   // sub-section (e.g. "al_cc" inside materials)
+    // D12 — 키가 놓인 구역(맨 위 · 구역 · 재료)의 표로 본다. 표가 없는 구역(모르는 구역 머리 아래)은 구역 머리에서 한 번 알렸다
+    std::set<std::string> warned;
+    auto checkKey = [&](const std::string& where, const std::string& key) {
+        const auto& known = batteryKnownKeys();
+        auto it = known.find(where);
+        if (it == known.end() || KooRemapper::yamlKnownKey(key, it->second)) return;
+        if (!warned.insert(where + "\x1f" + key).second) return;
+        cfg.warnings.push_back(KooRemapper::yamlUnknownKeyMessage("battery", key, it->second,
+                                                                  where.empty() ? "" : where + " 아래"));
+    };
 
     std::string line;
     while (std::getline(f, line)) {
@@ -98,10 +143,14 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
 
         // Detect section headers (value empty = section start)
         if (val.empty()) {
-            if (indent == 0) section = key;
-            else if (indent == 2) subsect = key;
+            if (indent == 0) { section = key; checkKey("", key); }
+            else if (indent == 2) { subsect = key; checkKey(section, key); }
             continue;
         }
+        // D12 — 모르는 키는 경고 한 줄(파서가 읽는 자리 그대로 — 맨 위 · 구역의 2칸 · materials 의 4칸)
+        if (indent == 0) checkKey("", key);
+        else if (indent == 2 && section != "materials") checkKey(section, key);
+        else if (indent == 4 && section == "materials") checkKey("materials." + subsect, key);
         // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
         val = KooRemapper::yamlDecodeQuotedScalar(val);
 
@@ -755,6 +804,7 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
         console.error(e.what());
         return 1;
     }
+    for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).
     // 예전엔 battery 만 작업 폴더 기준이라 'battery cfg/bat.yaml' 이 산출 덱을 작업 폴더에 떨궜다.

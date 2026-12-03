@@ -11,6 +11,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -1008,6 +1009,10 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     Cnrb2SolidConfig cfg;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("cnrb2solid", {"model", "flatten_includes", "output", "E", "PR", "pr", "RHO", "rho",
+        "radius_scale", "num_circum_nodes", "inner_radius_ratio", "axis_direction", "z_tolerance", "r_tolerance", "head_offset_r",
+        "head_thickness", "head_position"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -1016,6 +1021,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = cs_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 값의 첫 '#' 에서 자르고 따옴표도 떼지 않아 'model: "bolt.k"' 를 못 열고 'output: solid#1.k' 는 'solid' 로 썼다
         std::string val = cs_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
         // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)

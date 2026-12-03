@@ -1,5 +1,6 @@
 #include "load_boundary.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "assembly/ModelAssembler.h"
 #include "assembly/AssemblyConfig.h"
 #include "cli/ConsoleOutput.h"
@@ -50,6 +51,9 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("load", {"model", "flatten_includes", "output", "loads"});
+    KooRemapper::YamlKeyGuard itemG("load", {"part", "mode", "value", "select", "angle", "set_id", "contact_id", "curve", "direction"});
     LoadOperation loadOp;
     bool inLoadsList = false;
     int loadsListIndent = 0;
@@ -110,6 +114,7 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
                 inLoadsList = true;
                 loadsListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
@@ -124,6 +129,7 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
             if (rcp != std::string::npos) {
                 std::string rk = trim(rest.substr(0, rcp));
                 std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
+                if (auto m = itemG.check(rk, "loads[] 항목"); !m.empty()) console.warning(m);   // D12
                 auto& lcase = loadOp.loads.back();
                 if      (rk == "part") {
                     try { lcase.pid = std::stoi(rv); } catch(...) { lcase.partName = rv; }
@@ -141,6 +147,7 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         // Sub-keys of current load item
         if (inLoadItem && indent > loadItemIndent) {
             auto& lcase = loadOp.loads.back();
+            if (auto m = itemG.check(key, "loads[] 항목"); !m.empty()) console.warning(m);   // D12
 
             if (key == "curve") {
                 inCurveList = true;
@@ -267,6 +274,10 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("boundary", {"model", "flatten_includes", "output", "boundaries"});
+    KooRemapper::YamlKeyGuard itemG("boundary", {"part", "dof", "select", "angle", "set_id", "dofx", "dofy", "dofz", "dofrx",
+                                                 "dofry", "dofrz", "direction"});
     BoundaryOperation boundaryOp;
     bool inBoundariesList = false;
     int boundariesListIndent = 0;
@@ -298,6 +309,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
                 inBoundariesList = true;
                 boundariesListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
@@ -310,6 +322,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             if (rcp != std::string::npos) {
                 std::string rk = trim(rest.substr(0, rcp));
                 std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
+                if (auto m = itemG.check(rk, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
                 auto& bc = boundaryOp.boundaries.back();
                 if (rk == "part") {
                     try { bc.pid = std::stoi(rv); } catch(...) { bc.partName = rv; }
@@ -322,6 +335,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
         // Sub-keys of boundary item
         if (inBoundaryItem && !boundaryOp.boundaries.empty()) {
             auto& bc = boundaryOp.boundaries.back();
+            if (auto m = itemG.check(key, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
                 try { bc.pid = std::stoi(val); } catch(...) { bc.partName = val; }
             } else if (key == "dof") bc.dof = val;
@@ -430,6 +444,9 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("rbe", {"model", "flatten_includes", "output", "rbe"});
+    KooRemapper::YamlKeyGuard itemG("rbe", {"part", "select", "type", "mode", "angle", "direction"});
     RbeOperation rbeOp;
     bool inRbeList = false;
     int rbeListIndent = 0;
@@ -461,6 +478,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
                 inRbeList = true;
                 rbeListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
@@ -473,6 +491,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             if (rcp != std::string::npos) {
                 std::string rk = trim(rest.substr(0, rcp));
                 std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
+                if (auto m = itemG.check(rk, "rbe[] 항목"); !m.empty()) console.warning(m);   // D12
                 auto& rc = rbeOp.constraints.back();
                 if (rk == "part") {
                     try { rc.pid = std::stoi(rv); } catch(...) { rc.partName = rv; }
@@ -486,6 +505,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
         // Sub-keys of rbe item
         if (inRbeItem && !rbeOp.constraints.empty()) {
             auto& rc = rbeOp.constraints.back();
+            if (auto m = itemG.check(key, "rbe[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
                 try { rc.pid = std::stoi(val); } catch(...) { rc.partName = val; }
             } else if (key == "select") rc.select = val;

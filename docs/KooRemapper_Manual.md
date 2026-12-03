@@ -416,6 +416,28 @@ BOM 을 싣지 않습니다. 도움말 예시 밖의 설정 꼴은 재지 않았
 `restack`·`merge` 의 `pid_refs` 도 같은 규칙(종료 코드 1 + 출력 파일 없음)이지만 문구가 다릅니다 —
 `invalid pid_refs '<값>' (must be one of strict, warn)` ([§12](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)).
 
+#### (o) 모르는 키는 경고 한 줄 — 종료 코드는 그대로 (2026-12-03)
+
+op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내고 그대로 돕니다(종료 코드는 그대로). 오타로 보이면 가장 가까운 아는 키를
+괄호에 붙이고, 하위 구역 · 목록 항목 안의 키면 자리를 ` — ` 뒤에 붙입니다.
+
+```
+[WARN] [contact] 모르는 키 frction (비슷한 키: friction) — contacts[] 항목
+[WARN] [assemble] 모르는 키 notes
+```
+
+- 같은 키가 여러 번 나와도 한 줄입니다. 「비슷한 키」 는 대소문자를 무시한 편집 거리(이웃 두 글자 바꿈도 1)가 키 길이 4 글자 이하면 1, 8 글자
+  이하면 2, 그 위면 3 안일 때만 붙입니다.
+- 예전엔 마흔 op 이 모르는 키를 말없이 건너뛰어 오타(`frction` · `outptu`)가 기본값으로 돌았습니다.
+- 이미 거절하던 op(`id_floor` · `rebind_entities_after_remesh` · `cad_solid_merge_to_deck` · `apply_carryover_plan`)은 그대로 거절합니다(종료 코드
+  1). 이미 경고하던 op(`cnrb2spring` · `extract-parts` · `cleanup-nodes` · `foldsurface` · `stackwrap` · `applyfold` · `linkage-fit` · `refshell` ·
+  `section` · `surfview` · `surfmesh` · `stackdiagram`)은 예전 문구 그대로입니다(「비슷한 키」 는 붙이지 않습니다).
+- `assemble` 의 `operations[]` 항목은 형마다 따로 보지 않습니다 — 어느 형에도 없는 키만 알립니다(다른 형의 키를 적으면 예전처럼 말없이
+  건너뜁니다). 하위 목록(`contacts` · `loads` · `boundaries` · `constraints` · `materials` 규칙 · `layers` · `targets` · `data_bbox`)은 그 목록의 키로
+  봅니다. 단독 명령(`convert` · `bend` …)은 assemble 꼴로 줄 때의 머리 키(`base_model` · `operations` · `type` · `material` · `dynain_embed` ·
+  `dynamic_relaxation`)를 아는 키로 봅니다 — 단독에서 쓰지 않는 `dynain_embed` 도 경고하지 않습니다.
+- 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
+
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
 `assemble` 과, 덱을 같은 길(`ModelAssembler`)로 읽는 단독 op(`load`·`boundary`·`rbe`·`matswap`(YAML)·`matdb`·

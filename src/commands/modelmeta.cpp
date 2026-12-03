@@ -23,6 +23,7 @@
 #include "core/Element.h"
 #include "util/FigureSvg.h"      // secondOrderSolidPids — 세 그림 op 과 **같은 판정**
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
 #include <array>
@@ -113,6 +114,9 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
         return false;
     }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("modelmeta", {"model", "output", "detect", "gap_tol", "normal_angle", "material_db",
+                                                     "db_mid_fallback", "max_edges"});
     std::string line;
     while (std::getline(f, line)) {
         std::string s = mm_trim(line);
@@ -120,6 +124,7 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
         size_t c = s.find(':');
         if (c == std::string::npos) continue;
         std::string key = mm_trim(s.substr(0, c));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 값 어디에 있든 따옴표 한 짝에 상태가 뒤집혀("it's_meta   # note" 의 ') 주석이 값에 남았고,
         // 공백 없이 붙은 #('run#2.k')도 잘랐다
         std::string val = mm_unquote(mm_trim(KooRemapper::yamlStripComment(s.substr(c + 1))));

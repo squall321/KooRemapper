@@ -7,6 +7,7 @@
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글
 #include "merge.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 #include "assembly/AssemblyConfig.h"   // pid_refs 허용값 표 — assemble 과 단독이 같은 표를 쓴다
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 assemble 과 같은 코드로 한다
@@ -147,6 +148,10 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     bool inPidsList = false;
     int mergeListIndent = 0;
     mg_MergeGroup curGroup;
+    // D12(2026-12-03) — 맨 위 키와 merge[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("merge", {"model", "input", "flatten_includes", "output", "direction", "method", "pid_refs",
+                                             "strict_no_write", "merge"});
+    KooRemapper::YamlKeyGuard itemG("merge", {"pids", "name", "layers"});
 
     std::string line;
     while (std::getline(yf, line)) {
@@ -207,7 +212,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                         curGroup.name = v;
                     } else if (k == "layers") {
                         curGroup.layers = std::max(1, mg_toInt(v));
-                    }
+                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;
             } else if (indent > mergeListIndent) {
@@ -235,7 +240,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                         curGroup.name = v;
                     } else if (k == "layers") {
                         curGroup.layers = std::max(1, mg_toInt(v));
-                    }
+                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;
             }
@@ -247,6 +252,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         std::string key = mg_trim(trimmed.substr(0, colon));
         std::string val = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(colon + 1)));
         val = mg_stripQuotes(val);
+        if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
 
         if (key == "model" || key == "input") {
             cfg.modelPath = val;

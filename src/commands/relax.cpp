@@ -4,6 +4,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -107,6 +108,9 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
     bool d3drlf = true;
     bool fixShellElform = false;
     bool stripMode = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("relax", {"model", "output", "mode", "level", "drterm", "endtime", "nrcyck", "drtol",
+        "drfctr", "tssfdr", "irelal", "edttl", "d3drlf", "fix_shell_elform", "strip"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -115,6 +119,7 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = kw_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "explicit" → 오류)
         std::string val = relax_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1))));
         if (val.empty()) continue;

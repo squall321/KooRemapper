@@ -6,6 +6,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -143,6 +144,8 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     bool keepDrCurves = false;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("explicit", {"model", "output", "keep_dr_curves", "flatten_includes"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -151,6 +154,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = t.find(':');
         if (cp == std::string::npos) continue;
         std::string key = kw_trim(t.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (output: "x.k" → '"x.k"')
         std::string val = impl_stripQuotes(kw_trim(KooRemapper::yamlStripComment(t.substr(cp + 1))));
         if (val.empty()) continue;
@@ -283,6 +287,9 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
     bool fixShellElform = false;
     bool keepDrCurves   = false;
     bool stripMode      = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("implicit", {"model", "output", "mode", "level", "endtime", "dctol", "ectol", "dt0", "dtmax",
+        "nsolvr", "kfail", "lsolvr", "rctol", "stab", "stab_scale", "arc_length", "fix_shell_elform", "keep_dr_curves", "strip"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -291,6 +298,7 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp==std::string::npos) continue;
         std::string key = kw_trim(tr.substr(0,cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "static" → 오류)
         std::string val = impl_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
         if (val.empty()) continue;

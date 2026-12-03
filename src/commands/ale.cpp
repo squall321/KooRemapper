@@ -9,6 +9,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -481,6 +482,11 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         bool fsiPendingItem = false;  // '-' 만 있는 항목 — 값은 다음 줄에 온다
         AlePartEntry curEntry{0, ""};
         int aleIndent = 0;
+        // D12(2026-12-03) — 맨 위 키 · ale_parts[] 항목 · detonation 아래(분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+        KooRemapper::YamlKeyGuard topG("ale", {"model", "output", "flatten_includes", "fsi_pids", "elform", "dct", "nadv", "meth",
+                                               "ctype", "direc", "nquad", "pfac", "ale_parts", "detonation"});
+        KooRemapper::YamlKeyGuard partG("ale", {"pid", "material"});
+        KooRemapper::YamlKeyGuard detG("ale", {"pid", "x", "y", "z", "lt"});
         while (std::getline(yin, line)) {
             std::string raw = line;
             int indent = 0;
@@ -558,7 +564,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                         try { curEntry.pid = std::stoi(val); } catch (...) {}
                     } else if (ikey == "material") {
                         curEntry.material = val;
-                    }
+                    } else if (auto m = partG.check(ikey, "ale_parts[] 항목"); !m.empty()) console.warning(m);   // D12
                     continue;
                 }
             }
@@ -588,6 +594,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "direc")    try { direc  = std::stoi(val); } catch (...) {}
             else if (key == "nquad")    try { nquad  = std::stoi(val); } catch (...) {}
             else if (key == "pfac")     try { pfac   = std::stod(val); } catch (...) {}
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
         if (curEntry.pid > 0) aleEntries.push_back(curEntry);
     }

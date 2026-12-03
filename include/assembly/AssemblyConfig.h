@@ -612,6 +612,7 @@ struct AssemblyConfig {
     bool dynainEmbed = false;        // true: embed *INITIAL_STRESS_SOLID inline (no separate .dynain)
     bool flattenIncludes = false;    // true: base_model 의 *INCLUDE 닫힘을 펼쳐 한 덱으로 고친다(2026-10-17)
     bool strictNoWrite = false;      // true: pid_refs: strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않는다(D18)
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — runAssemble 이 낸다
     bool hasMaterial() const { return E > 0 && nu > 0 && nu < 0.5; }
 };
 

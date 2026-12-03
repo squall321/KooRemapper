@@ -5,6 +5,7 @@
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "kw_util.h"
 #include "optimize.h"
 #include "cli/ConsoleOutput.h"
@@ -491,6 +492,10 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
     bool inSwapItem = false;
     int swapItemIndent = 0;
     std::vector<int>* blockList = nullptr;  // 값 없는 'pids:'/'mids:' 다음 '- 1' 줄들이 채울 목록
+    // D12(2026-12-03) — 맨 위 키와 swaps[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("matswap", {"model", "flatten_includes", "output", "swaps", "bundle", "pid", "pids", "mid", "mids",
+                                               "swap_all", "optimize", "tssfac", "analysis_type"});
+    KooRemapper::YamlKeyGuard swapG("matswap", {"bundle", "swap_all", "pid", "pids", "mid", "mids"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -532,6 +537,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                 else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
                 else if (key=="mid")  parseId("mid", val, swaps.back().mids);
                 else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
+                else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
             }
             continue;
         }
@@ -556,6 +562,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                     else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
                     else if (key=="mid")  parseId("mid", val, swaps.back().mids);
                     else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
+                    else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
                 } catch(...) {}
             }
             continue;
@@ -609,6 +616,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key=="optimize")       optimizeMode = val;
             else if (key=="tssfac")         { try { optimizeTssfac = std::stod(val); } catch(...) {} }
             else if (key=="analysis_type")  optimizeAnalysisType = val;
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
     }
 

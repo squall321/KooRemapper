@@ -3,6 +3,7 @@
 #include "parser/DeckWriter.h"
 #include "core_ops.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/FigureSvg.h"          // secondOrderSolidPids — 그림 op·modelmeta 와 **같은 판정**
 #include "core/Platform.h"
 #include <cstdio>
@@ -1914,6 +1915,9 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
     int mid = 1, secid = 1, pid = 1;
     std::string partTitle = "Box";
     std::string outputPath;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("generate", {"output", "lx", "ly", "lz", "nx", "ny", "nz", "rho", "E", "nu", "mid", "secid",
+                                                    "pid", "part_title"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -1923,6 +1927,7 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         std::string val = trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
         // 따옴표 값은 공통 규칙으로 푼다(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도). tr 은 줄 끝 따옴표 글자까지 깎인 꼴이라
         //   값은 공백만 뗀 줄에서 다시 읽는다 — 2026-12-03 전엔 따옴표 글자만 깎아 "\uD55C…" 경로를 그 글자 그대로 썼다
@@ -2067,6 +2072,7 @@ int runGenerateVar(const std::string& configFile, const std::string& outputFile,
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
+    for (const auto& w : yamlReader.warnings()) console.warning(w);   // D12 — 모르는 키(rc 그대로)
     // ★쓰기 관문(2026-11-07 · output_guard) — 산출이 설정 · 기준 메시(그 인클루드까지)와 같은 파일이면 쓰기 전에 거절한다
     {
         std::vector<KooRemapper::output_guard::Input> reads{{configFile, "설정 YAML"}};

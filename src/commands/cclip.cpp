@@ -15,6 +15,7 @@
 #include "battery/BatteryWriter.h"
 #include "kw_util.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
 #include <array>
@@ -247,6 +248,21 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
     // YAML dumper): 0=none 1=point 2=curve — always resolved before any exit logic.
     CcCalib* curCalib = nullptr; int calibSub = 0; int calibSubIndent = 0;
 
+    // D12(2026-12-03) — 자리마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("cclip", {"model", "flatten_includes", "output", "mode", "attach", "stress_output", "axis", "open",
+        "element", "attach_tol", "report", "free_output", "material", "calibration", "clips"});
+    KooRemapper::YamlKeyGuard matG("cclip", {"E", "nu", "rho", "sigy"});
+    KooRemapper::YamlKeyGuard calibG("cclip", {"point", "curve", "operating_deflection", "tolerance", "calibrate", "t_min", "t_max"});
+    KooRemapper::YamlKeyGuard clipG("cclip", {"pid", "match_part", "auto", "keywords", "free_height", "overtravel", "width", "thickness",
+        "n_arc", "n_flat", "n_width", "n_thick", "elform", "match_mass", "axis", "open", "profile", "material", "calibration"});
+    KooRemapper::YamlKeyGuard profileG("cclip", {"flat_bottom", "flat_top", "radius", "tip_rise"});
+    auto warnKey = [&](KooRemapper::YamlKeyGuard& g, const std::string& k, const std::string& where) {
+        if (auto m = g.check(k, where); !m.empty()) console.warning(m);
+    };
+    auto warnInline = [&](KooRemapper::YamlKeyGuard& g, const std::string& v, const std::string& where) {
+        for (const auto& kv : cc_parseInlineMap(v)) warnKey(g, kv.first, where);
+    };
+
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back()=='\r') ln.pop_back();
@@ -285,13 +301,13 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         std::string val = val0;
 
         if (!inClips) {
-            if (topBlock == 1) { cc_applyMaterialKey(cfg.material, key, val); continue; }
+            if (topBlock == 1) { warnKey(matG, key, "material 아래"); cc_applyMaterialKey(cfg.material, key, val); continue; }
             if (topBlock == 2) {
                 if ((key == "point" || key == "curve") && val.empty()) {
                     curCalib = &cfg.calib; calibSub = (key == "point") ? 1 : 2; calibSubIndent = indent;
                     if (key == "point") cfg.calib.hasPoint = true;
                     cfg.calib.set = true;
-                } else cc_applyCalibKey(cfg.calib, key, val);
+                } else { warnKey(calibG, key, "calibration 아래"); cc_applyCalibKey(cfg.calib, key, val); }
                 continue;
             }
 
@@ -308,16 +324,17 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "report")        cfg.report = cc_toBool(val);
             else if (key == "free_output")   cfg.freeOutput = cc_toBool(val);
             else if (key == "material") {
-                if (!val.empty()) for (const auto& kv : cc_parseInlineMap(val))
-                    cc_applyMaterialKey(cfg.material, kv.first, kv.second);
+                if (!val.empty()) { warnInline(matG, val, "material 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                    cc_applyMaterialKey(cfg.material, kv.first, kv.second); }
                 else { topBlock = 1; topBlockIndent = indent; }
             }
             else if (key == "calibration") {
-                if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                    cc_applyCalibKey(cfg.calib, kv.first, kv.second);
+                if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                    cc_applyCalibKey(cfg.calib, kv.first, kv.second); }
                 else { topBlock = 2; topBlockIndent = indent; }
             }
             else if (key == "clips") { inClips = true; clipsIndent = indent; }
+            else warnKey(topG, key, "");   // D12
             continue;
         }
 
@@ -344,15 +361,16 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "flat_top")    r.profile.flatTop = cc_toD(val);
             else if (key == "radius")      r.profile.radius = cc_toD(val);
             else if (key == "tip_rise")    r.profile.tipRise = cc_toD(val);
+            else warnKey(profileG, key, "clips[].profile 아래");   // D12
             continue;
         }
-        if (clipBlock == 2) { cc_applyMaterialKey(r.material, key, val); continue; }
+        if (clipBlock == 2) { warnKey(matG, key, "clips[].material 아래"); cc_applyMaterialKey(r.material, key, val); continue; }
         if (clipBlock == 3) {
             if ((key == "point" || key == "curve") && val.empty()) {
                 curCalib = &r.calib; calibSub = (key == "point") ? 1 : 2; calibSubIndent = keyIndent;
                 if (key == "point") r.calib.hasPoint = true;
                 r.calib.set = true;
-            } else cc_applyCalibKey(r.calib, key, val);
+            } else { warnKey(calibG, key, "clips[].calibration 아래"); cc_applyCalibKey(r.calib, key, val); }
             continue;
         }
 
@@ -373,6 +391,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         else if (key == "axis")        r.axis = val;
         else if (key == "open")        r.open = val;
         else if (key == "profile") {
+            if (!val.empty() && val[0]=='{') warnInline(profileG, val, "clips[].profile 아래");
             if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val)) {
                 if      (kv.first == "flat_bottom") r.profile.flatBottom = cc_toD(kv.second);
                 else if (kv.first == "flat_top")    r.profile.flatTop = cc_toD(kv.second);
@@ -382,15 +401,16 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else { clipBlock = 1; clipBlockIndent = keyIndent; }
         }
         else if (key == "material") {
-            if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                cc_applyMaterialKey(r.material, kv.first, kv.second);
+            if (!val.empty() && val[0]=='{') { warnInline(matG, val, "clips[].material 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                cc_applyMaterialKey(r.material, kv.first, kv.second); }
             else { clipBlock = 2; clipBlockIndent = keyIndent; }
         }
         else if (key == "calibration") {
-            if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                cc_applyCalibKey(r.calib, kv.first, kv.second);
+            if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "clips[].calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                cc_applyCalibKey(r.calib, kv.first, kv.second); }
             else { clipBlock = 3; clipBlockIndent = keyIndent; }
         }
+        else warnKey(clipG, key, "clips[] 항목");   // D12
     }
     return true;
 }

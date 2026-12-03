@@ -2,6 +2,7 @@
 #include "standalone_ops.h"
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "assembly/ModelAssembler.h"
 #include "assembly/AssemblyConfig.h"
 #include "assembly/AssemblyConfigReader.h"
@@ -180,6 +181,16 @@ struct StandaloneYamlBase {
     }
 };
 
+// D12(2026-12-03 사용자 결정 「경고 한 줄 — rc 는 그대로」) — 단독 명령이 아는 키 표: 공통 키(parseCommonKey) + assemble 꼴로 줄 때의
+//   머리 키(단독 명령은 assemble 과 같은 YAML 을 받는다 — dynain_embed · dynamic_relaxation 은 단독에서 쓰지 않지만 도움말 예제가 적는다)
+//   + op 키. 모르는 키는 「[op] 모르는 키 X (비슷한 키: Y)」 경고 한 줄. 이 파서들은 들여쓰기와 무관하게 줄마다 키를 읽으므로 표도 하나다
+static KooRemapper::YamlKeyGuard standaloneKeys(const char* tag, std::initializer_list<const char*> opKeys) {
+    KooRemapper::YamlKeyGuard g(tag, {"model", "base_model", "output", "flatten_includes", "E", "nu",
+                                      "operations", "type", "material", "dynain_embed", "dynamic_relaxation"});
+    g.add(opKeys);
+    return g;
+}
+
 // operations 가 여러 개인 YAML 은 단독 명령에서 키가 서로 덮여 마지막 항목만 적용됐다
 // (quad8 다음 tria6 이면 tria6 만). 조용히 하나만 하지 말고 assemble 로 안내한다.
 static bool rejectMultiOperation(const std::string& yamlFile, const char* tag, const ConsoleOutput& console) {
@@ -331,6 +342,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
     std::ifstream f(yamlFile);
     if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+    auto keyGuard = standaloneKeys("wrap", {"target_pid", "axis", "tension", "center"});
     std::string ln;
     while (std::getline(f, ln)) {
         std::string tr = y.trim(ln);
@@ -341,6 +353,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
 
         if (key == "target_pid") {
             if (!val.empty() && val.front() == '[') {
@@ -410,6 +423,7 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     std::ifstream f(yamlFile);
     if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+    auto keyGuard = standaloneKeys("update", {"dynain"});
     std::string ln;
     while (std::getline(f, ln)) {
         std::string tr = y.trim(ln);
@@ -420,6 +434,7 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
 
         if (key == "dynain") {
             op.dynainFile = val;
@@ -494,6 +509,11 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RestackOperation op;
+    // D12 — 맨 위(op) 키와 layers[] 항목 키를 따로 본다
+    auto keyGuard = standaloneKeys("restack", {"target_pid", "direction", "element_type", "element_size", "interface_contact",
+        "czm_normal", "czm_shear", "drop_height", "pid_start", "pid_refs", "strict_no_write", "layers"});
+    KooRemapper::YamlKeyGuard layerGuard("restack", {"thickness", "num_elements", "nz", "element_type", "title", "name", "pid",
+        "czm_normal", "czm_shear", "material_card"});
     // pid_refs 는 AssemblyOperation 쪽 키라 RestackOperation 에 담을 자리가 없다 — 원문을 들고 있다가
     // assemble 과 같은 검증(validateOperation)에 넘긴다. 빈 값 = 키 없음 = strict(기본).
     std::string pidRefsRaw;
@@ -601,6 +621,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
                 strictNoWrite = strictNoWrite || on;
             }
             else if (key == "layers") { inLayers = true; layersIndent = y.keyIndent(tr, indent); }
+            else if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
             continue;
         }
 
@@ -616,6 +637,9 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
             else if (k == "pid")          { try { L.pid = std::stoi(v); } catch(...) {} }
             else if (k == "czm_normal")   { try { L.czmNormal = std::stod(v); } catch(...) {} }
             else if (k == "czm_shear")    { try { L.czmShear = std::stod(v); } catch(...) {} }
+            else if (k != "material_card") {   // D12 — 층 항목의 모르는 키
+                if (auto m = layerGuard.check(k, "layers[] 항목"); !m.empty()) console.warning(m);
+            }
             else if (k == "material_card") {
                 // assemble(AssemblyConfigReader)과 같은 규칙 — 블록 지시자 전 종류와 따옴표 스칼라를
                 // 똑같이 다룬다. 예전엔 v == "|" 정확 비교라 '|-' 나 따옴표 카드가 그대로 카드가 됐다.
@@ -713,6 +737,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BendOperation op;
+    auto keyGuard = standaloneKeys("bend", {"target_pid", "plane", "mode", "source", "dat_file", "dat_top", "dat_bottom", "expression"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -724,6 +749,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "plane") op.plane = val;
         else if (key == "mode") op.mode = val;
@@ -775,6 +801,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     int pointsIndent = 0;
     bool inShape = false;
 
+    auto keyGuard = standaloneKeys("indent", {"target_pid", "plane", "direction", "depth", "r1", "r2", "bottom_ratio", "stress", "shell_thickness", "shape", "points"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -807,6 +834,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "plane") op.plane = val;
         else if (key == "direction") op.direction = val;
@@ -858,6 +886,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     FormStrainOperation op;
+    auto keyGuard = standaloneKeys("formstrain", {"target_pid", "shell_thickness", "min_curvature"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -869,6 +898,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
         else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
@@ -910,6 +940,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     Tet10ConvertOperation op;
+    auto keyGuard = standaloneKeys("convert", {"target_pid", "elform", "convert_type"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -921,6 +952,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "elform") { try { op.elform = std::stoi(val); } catch(...) {} }
         else if (key == "convert_type" || key == "type") op.convertType = val;
@@ -963,6 +995,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RefineOperation op;
+    auto keyGuard = standaloneKeys("refine", {"target_pid", "ratio"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -974,6 +1007,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "ratio") { try { op.ratio = std::stoi(val); } catch(...) {} }
     }
@@ -1014,6 +1048,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     ElformOperation op;
+    auto keyGuard = standaloneKeys("elform", {"target_pid", "target_elform"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -1025,6 +1060,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "target_elform") op.targetElform = val;
     }
@@ -1065,6 +1101,7 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     DisconnectOperation op;
+    auto keyGuard = standaloneKeys("disconnect", {"target_pid", "mode", "cohesive_part_id", "failure_strain"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -1076,6 +1113,7 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "mode") op.mode = val;
         else if (key == "cohesive_part_id") { try { op.cohesivePartId = std::stoi(val); } catch(...) {} }
@@ -1118,6 +1156,11 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     IGAOperation igaOp;
+    // D12 — 맨 위 키와 targets[] 항목 키를 따로 본다
+    auto keyGuard = standaloneKeys("iga", {"targets"});
+    KooRemapper::YamlKeyGuard targetGuard("iga", {"target_pid", "target_pids", "target_name", "exclude_name", "element_size",
+        "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s", "bbox_scale_t",
+        "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist"});
     bool inTargets = false;
     int targetsIndent = 0;
     bool inTargetItem = false;
@@ -1142,6 +1185,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
         if (!inTargets) {
             y.parseCommonKey(key, val);
             if (key == "targets") { inTargets = true; targetsIndent = y.keyIndent(tr, indent); }
+            else if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
             continue;
         }
 
@@ -1178,6 +1222,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
             else if (k == "nisr") { try { t.nisr = std::stoi(v); } catch(...) {} }
             else if (k == "niss") { try { t.niss = std::stoi(v); } catch(...) {} }
             else if (k == "nist") { try { t.nist = std::stoi(v); } catch(...) {} }
+            else if (auto m = targetGuard.check(k, "targets[] 항목"); !m.empty()) console.warning(m);   // D12
         };
 
         if (tr.substr(0,2) == "- " && indent > targetsIndent) {
@@ -1254,9 +1299,11 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     WarpageOperation op;
+    KooRemapper::YamlKeyGuard bboxGuard("warpage", {"x_min", "x_max", "y_min", "y_max"});
     bool inDataBbox = false;
     int dataBboxIndent = 0;
 
+    auto keyGuard = standaloneKeys("warpage", {"target_pid", "dat_file", "plane", "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "mode", "finite_strain", "outside_behavior", "debug", "debug_prefix", "data_bbox"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -1276,10 +1323,12 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "x_max") { try { op.dataBboxXmax = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
             else if (key == "y_min") { try { op.dataBboxYmin = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
             else if (key == "y_max") { try { op.dataBboxYmax = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
+            else if (auto m = bboxGuard.check(key, "data_bbox 아래"); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
         else if (key == "dat_file") op.datFile = val;
         else if (key == "plane") op.plane = val;
@@ -1411,6 +1460,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         KooRemapper::yamlChompBlock(dst, ' ');
     };
 
+    auto keyGuard = standaloneKeys("offset", {"source_pid", "material_cards", "offset_direction", "thickness", "thickness_formula", "num_layers", "use_local_normals", "element_type", "connection_mode", "czm_part_id", "czm_mid", "prestress_mode", "inner_offset", "outer_offset", "new_pid", "new_secid", "new_mid", "part_title", "shell_thickness", "shell_offset", "material_card", "czm_material_card", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin", "bbox_zmax", "node_id_min", "node_id_max", "element_id_min", "element_id_max"});
     for (li = 0; li < lines.size(); ++li) {
         if (!cardError.empty()) { console.error("[offset] " + cardError); return 1; }
         const std::string& ln = lines[li];
@@ -1469,6 +1519,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         std::string rawVal = y.trim(tr.substr(cp+1));   // 카드 키는 따옴표를 스스로 푼다
 
         y.parseCommonKey(key, val);
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "source_pid") { try { op.sourcePid = std::stoi(val); } catch(...) {} }
         else if (key == "material_cards" && val.empty()) { inMatCardsList = true; sawMatCardsKey = true; matCardsKeyIndent = y.keyIndent(tr, indent); }
         else if (key == "offset_direction") op.offsetDirection = val;

@@ -5,6 +5,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -100,6 +101,9 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
         std::ifstream yin(yamlFile);
         if (!yin.is_open()) { console.error("Cannot open YAML: " + yamlFile); return 1; }
         KooRemapper::yamlSkipBOM(yin);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+        // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+        KooRemapper::YamlKeyGuard keyGuard("modal", {"model", "output", "nmode", "fmin", "fmax", "center", "eigmth", "solver",
+                                                     "fix_shell_elform", "keep_dr_curves", "strip"});
         std::string line;
         while (std::getline(yin, line)) {
             std::string t = kw_trim(line);
@@ -107,6 +111,7 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             size_t colon = t.find(':');
             if (colon == std::string::npos) continue;
             std::string key = kw_trim(t.substr(0, colon));
+            if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
             // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (output: "x.k" → '"x.k"')
             std::string val = modal_stripQuotes(kw_trim(KooRemapper::yamlStripComment(t.substr(colon+1))));
             if (val.empty()) continue;

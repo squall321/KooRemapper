@@ -1,5 +1,6 @@
 #include "assembly/AssemblyConfigReader.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "validation/MaterialCardValidator.h"
 #include <fstream>
 #include <sstream>
@@ -83,6 +84,65 @@ AssemblyConfig AssemblyConfigReader::readFile(const std::string& filename) {
 
 AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) {
     AssemblyConfig config;
+    // ★모르는 키는 경고 한 줄 — rc 는 그대로(2026-12-03 D12 사용자 결정). 예전엔 맨 위 · material · operations[] 항목 · 하위 목록의 모르는 키를
+    //   말없이 건너뛰었다(`frction: 0.2` 는 기본 마찰로 돌았다). 경고는 config.warnings 에 모아 runAssemble 이 낸다.
+    //   operations[] 항목은 형마다 키 표를 따로 두지 않는다 — 이 파일이 견주는 키 글자 전부(어느 형에도 없는 키만 알린다 · 그 형이 안
+    //   쓰는 다른 형의 키는 알리지 못한다). 하위 목록(contacts · loads · boundaries · constraints · materials 규칙 · layers · targets ·
+    //   data_bbox)은 그 목록의 키 표로 본다
+    KooRemapper::YamlKeyGuard topGuard("assemble", {"base_model", "output", "dynamic_relaxation", "dynain_embed", "flatten_includes",
+                                                    "strict_no_write", "operations", "material"});
+    KooRemapper::YamlKeyGuard materialGuard("assemble", {"E", "nu"});
+    KooRemapper::YamlKeyGuard opGuard("assemble", {
+        "base_model", "output", "dynamic_relaxation", "dynain_embed", "flatten_includes", "strict_no_write",
+        "operations", "material", "target_pid", "target_pids", "target_name", "exclude_name", "element_size",
+        "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s",
+        "bbox_scale_t", "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist", "thickness", "num_elements",
+        "nz", "element_type", "title", "name", "pid", "czm_normal", "czm_shear", "material_card", "match",
+        "match_part", "mid", "mat_type", "thermal", "pids", "as_segment", "facing", "slave", "master", "action",
+        "type", "contact_type", "friction", "title_prefix", "scope", "tolerance", "normal_angle", "auto_create",
+        "skip_existing", "subtract_existing", "include", "exclude", "option", "nfls", "sfls", "param", "eraten",
+        "erates", "ct2cn", "k", "frad", "h0", "lmin", "lmax", "ftosa", "chlm", "bc_flag", "bc_flg", "algo", "part",
+        "mode", "value", "select", "curve", "direction", "angle", "set_id", "contact_id", "dof", "dofx", "dofy",
+        "dofz", "dofrx", "dofry", "dofrz", "x_min", "x_max", "y_min", "y_max", "pid_refs", "source_pid", "plane",
+        "source", "dat_file", "dat_top", "dat_bottom", "expression", "detail_flat", "shell_bent", "simple_bent",
+        "prestress", "flip_input_x", "flip_input_y", "flip_input_z", "flip_x", "flip_y", "flip_z", "eps_x", "eps_y",
+        "eps_z", "interface_contact", "drop_height", "pid_start", "layers", "depth", "r1", "r2", "bottom_ratio",
+        "stress", "shell_thickness", "shape", "points", "min_curvature", "elform", "ratio", "target_elform",
+        "cohesive_part_id", "failure_strain", "face", "output_pid", "mid_surface", "midsurface", "targets",
+        "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "finite_strain",
+        "outside_behavior", "debug", "debug_prefix", "data_bbox", "offset_direction", "thickness_formula",
+        "num_layers", "use_local_normals", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin",
+        "bbox_zmax", "node_id_min", "node_id_max", "element_id_min", "element_id_max", "connection_mode",
+        "czm_part_id", "czm_mid", "prestress_mode", "inner_offset", "outer_offset", "new_pid", "new_secid",
+        "new_mid", "part_title", "shell_offset", "czm_material_card", "material_cards", "bundle", "mids", "swap_all",
+        "loads", "contacts", "actions", "boundaries", "constraints", "rbe", "axis", "tension", "center", "dynain",
+        "lx", "ly", "lz", "nx", "ny", "rho", "E", "nu", "secid", "endtime", "tssfac", "dt2ms", "hgen", "rwen",
+        "slnten", "rylen", "ihq", "qh", "q1", "q2", "bulk_type", "energy", "preset", "dt", "dt_plot", "dt_thdt",
+        "extent", "neiph", "radius", "faces", "angle_min", "angle_max", "fix_jacobian", "smooth_iter", "database",
+        "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz",
+        "damping_freq_hz", "damping_preset", "materials", "PR", "RHO", "radius_scale", "num_circum_nodes",
+        "inner_radius_ratio", "axis_direction", "z_tolerance", "r_tolerance", "head_offset_r", "head_thickness",
+        "head_position", "dt_target", "cdamp", "fhigh_ratio", "divisions", "method", "tol", "keywords", "config",
+        "node_id_offset", "elem_id_offset", "use_include"});
+    KooRemapper::YamlKeyGuard igaTargetGuard("assemble", {"target_pid", "target_pids", "target_name", "exclude_name", "element_size",
+        "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s", "bbox_scale_t",
+        "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist"});
+    KooRemapper::YamlKeyGuard layerGuard("assemble", {"thickness", "num_elements", "nz", "element_type", "title", "name", "pid",
+        "czm_normal", "czm_shear", "material_card"});
+    KooRemapper::YamlKeyGuard matdbRuleGuard("assemble", {"match", "match_part", "mid", "mat_type", "thermal"});
+    KooRemapper::YamlKeyGuard contactGuard("assemble", {"pid", "pids", "as_segment", "facing", "slave", "master", "action", "type",
+        "contact_type", "friction", "title", "title_prefix", "scope", "tolerance", "normal_angle", "auto_create", "skip_existing",
+        "subtract_existing", "include", "exclude", "option", "nfls", "sfls", "param", "eraten", "erates", "ct2cn", "k", "frad", "h0",
+        "lmin", "lmax", "ftosa", "chlm", "bc_flag", "bc_flg", "algo"});
+    KooRemapper::YamlKeyGuard loadGuard("assemble", {"part", "mode", "value", "select", "curve", "direction", "angle", "set_id",
+        "contact_id"});
+    KooRemapper::YamlKeyGuard boundaryGuard("assemble", {"part", "dof", "select", "angle", "set_id", "dofx", "dofy", "dofz",
+        "dofrx", "dofry", "dofrz", "direction"});
+    KooRemapper::YamlKeyGuard rbeGuard("assemble", {"part", "select", "type", "mode", "angle", "direction"});
+    KooRemapper::YamlKeyGuard dataBboxGuard("assemble", {"x_min", "x_max", "y_min", "y_max"});
+    auto warnKey = [&](KooRemapper::YamlKeyGuard& g, const std::string& key, const std::string& where) {
+        if (auto m = g.check(key, where); !m.empty()) config.warnings.push_back(m);
+    };
 
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::istringstream tabStream(yamlContent);
@@ -384,6 +444,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 } else {
                     // 모르는 최상위 키(notes·tags·version 등)도 앞 블록을 닫는다 — 예전엔 section 이
                     // OPERATIONS 로 남아, operations 가 끝난 뒤 열 0 의 '- ' 줄이 유령 operation 으로 실행됐다
+                    warnKey(topGuard, key, "");   // D12 — 경고 한 줄(rc 그대로)
                     section = Section::NONE;
                     inOperationItem = false;
                 }
@@ -419,6 +480,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
                     if (!config.operations.empty() &&
                         config.operations.back().type == AssemblyOperation::IGA) {
+                        warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
                         IGATargetConfig tgt;
                         if (key == "target_pid") {
                             try { tgt.targetPid = std::stoi(val); } catch (...) {}
@@ -445,6 +507,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
                     auto& tgt = config.operations.back().iga.targets.back();
+                    warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
                     // String fields handled outside the try (std::stoi would throw)
                     if (key == "target_name") { tgt.targetName = stripQuotes(val); continue; }
                     if (key == "exclude_name") { tgt.excludeName = stripQuotes(val); continue; }
@@ -519,6 +582,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         config.operations.back().type == AssemblyOperation::RESTACK &&
                         !config.operations.back().restack.layers.empty()) {
                         auto& layer = config.operations.back().restack.layers.back();
+                        warnKey(layerGuard, key, "layers[] 항목");   // D12
                         if (key == "thickness") {
                             try { layer.thickness = std::stod(val); } catch (...) {}
                         } else if (key == "num_elements" || key == "nz") {
@@ -552,6 +616,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
                     if (!config.operations.empty() &&
                         config.operations.back().type == AssemblyOperation::MATDB) {
+                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
                         MatdbMaterialRule rule;
                         if (key == "match") rule.match = stripQuotes(val);
                         else if (key == "match_part") rule.matchPart = stripQuotes(val);
@@ -574,6 +639,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         config.operations.back().type == AssemblyOperation::MATDB &&
                         !config.operations.back().matdb.rules.empty()) {
                         auto& rule = config.operations.back().matdb.rules.back();
+                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
                         if (key == "match") rule.match = stripQuotes(val);
                         else if (key == "match_part") rule.matchPart = stripQuotes(val);
                         else if (key == "mid") { try { rule.mid = std::stoi(val); } catch (...) {} }
@@ -656,6 +722,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     // contact·load·boundary·rbe 목록 값은 예전엔 주석을 떼지 않아 '- action: create   # 주석' 을 모르는 action 으로 봤다
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& cact = config.operations.back().contact.actions.back();
+                    warnKey(contactGuard, key, "contacts[] 항목");   // D12
                     auto bad = [&](bool integer) {
                         return std::runtime_error("[contact] '" + key + ": " + val + "' — " + (integer ? "정수" : "수") +
                                                   "로 읽을 수 없다");
@@ -781,6 +848,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     config.operations.back().type == AssemblyOperation::LOAD) {
                     std::string key = trim(afterDash.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
+                    warnKey(loadGuard, key, "loads[] 항목");   // D12
                     LoadCase lcase;
                     if (key == "part") {
                         try { lcase.pid = std::stoi(val); } catch(...) { lcase.partName = val; }
@@ -804,6 +872,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& lcase = config.operations.back().load.loads.back();
+                    warnKey(loadGuard, key, "loads[] 항목");   // D12
 
                     if (key == "curve") {
                         inLoadCurveList = true;
@@ -845,6 +914,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     config.operations.back().type == AssemblyOperation::BOUNDARY) {
                     std::string key = trim(afterDash.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
+                    warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
                     BoundaryCase bcase;
                     if (key == "part") {
                         try { bcase.pid = std::stoi(val); } catch(...) { bcase.partName = val; }
@@ -866,6 +936,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& bcase = config.operations.back().boundary.boundaries.back();
+                    warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
 
                     if (key == "part") {
                         try { bcase.pid = std::stoi(val); } catch(...) { bcase.partName = val; }
@@ -908,6 +979,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     config.operations.back().type == AssemblyOperation::RBE) {
                     std::string key = trim(afterDash.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
+                    warnKey(rbeGuard, key, "constraints[] 항목");   // D12
                     RbeCase rcase;
                     if (key == "part") {
                         try { rcase.pid = std::stoi(val); } catch(...) { rcase.partName = val; }
@@ -930,6 +1002,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& rcase = config.operations.back().rbe.constraints.back();
+                    warnKey(rbeGuard, key, "constraints[] 항목");   // D12
 
                     if (key == "part") {
                         try { rcase.pid = std::stoi(val); } catch(...) { rcase.partName = val; }
@@ -1126,6 +1199,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         std::string key = trim(trimmed.substr(0, colonPos));
                         std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
                         auto& wp = config.operations.back().warpage;
+                        warnKey(dataBboxGuard, key, "data_bbox 아래");   // D12
                         try {
                             if (key == "x_min") wp.dataBboxXmin = std::stod(val);
                             else if (key == "x_max") wp.dataBboxXmax = std::stod(val);
@@ -1148,6 +1222,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string opRawVal = trim(trimmed.substr(colonPos + 1));
 
                     auto& op = config.operations.back();
+                    warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
                     try {
                         if (key == "target_pid" ||
                             key == "target_pids" ||
@@ -1720,6 +1795,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 std::string key = trim(trimmed.substr(0, colonPos));
                 std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
 
+                warnKey(materialGuard, key, "material 아래");   // D12
                 try {
                     if (key == "E") config.E = std::stod(val);
                     else if (key == "nu") config.nu = std::stod(val);

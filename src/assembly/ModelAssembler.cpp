@@ -18751,6 +18751,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         errorMessage_ = std::string("[battery] Failed to parse config: ") + e.what();
         return false;
     }
+    for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
 
     // Output prefix override — 어느 쪽이든 그 값을 적은 YAML 의 폴더 기준(ma_batteryOutput · 2026-11-07)
     const std::string writtenOut = op.output.empty() ? cfg.output : op.output;   // YAML 에 적힌 그대로 — *INCLUDE 이름을 정할 때

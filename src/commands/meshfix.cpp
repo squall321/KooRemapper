@@ -27,6 +27,7 @@
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <filesystem>
 #include <fstream>
@@ -69,6 +70,7 @@ using namespace KooRemapper;
 namespace {
 
 struct Cfg {
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로)
     std::string model;
     std::string output;
     int pid = -1;
@@ -162,6 +164,16 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
 
     std::string line, section;
     int secIndent = -1;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로 — 구역 머리 다섯 아래는 구역과 무관하게 같은 표). 경고 한 줄 · rc 그대로
+    //   attractor_ratio · attractor_min_jac 는 옛 키(읽지 않는다 — 아래 주석)라 아는 키로 둔다
+    KooRemapper::YamlKeyGuard topG("meshfix", {"model", "output", "pid", "lc_target", "lc_min", "lc_max", "min_dt", "density", "E",
+        "nu", "min_layers_thin", "adaptive", "decay_factor", "boundary_nodes", "snap_tolerance", "algorithm", "optimize_netgen",
+        "optimize_passes", "gmsh_timeout_s", "gmsh_log_max_mb", "quality_check", "warn_min_jac", "refine_surface",
+        "smooth_surface", "polish", "preview", "polish_jac", "polish_max_iter", "material", "gmsh", "boundary", "quality",
+        "attractor_ratio", "attractor_min_jac"});
+    KooRemapper::YamlKeyGuard secG("meshfix", {"min_dt", "density", "E", "nu", "min_layers_thin", "decay_factor", "nodes",
+        "snap_tolerance", "algorithm", "optimize_netgen", "optimize_passes", "gmsh_timeout_s", "gmsh_log_max_mb", "warn_min_jac",
+        "refine_surface", "smooth_surface", "polish", "polish_jac", "polish_max_iter", "attractor_ratio", "attractor_min_jac"});
     while (std::getline(f, line)) {
         // 예전엔 줄 전체를 첫 '#' 에서 잘라 'output: "mf # x.k"' 가 '"mf' 로 남았다(따옴표가 짝이 안 맞아 gmsh 가 멈춤)
         size_t h = line.find_first_not_of(" \t\r\n");
@@ -184,6 +196,10 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             }
             return false;
         };
+
+        // D12 — 모르는 키는 경고 한 줄(맨 위 · 구역 안)
+        if (indent == 0) { if (auto m = topG.check(key); !m.empty()) cfg.warnings.push_back(m); }
+        else if (!section.empty()) { if (auto m = secG.check(key, section + " 아래"); !m.empty()) cfg.warnings.push_back(m); }
 
         // top-level
         if (indent == 0) {
@@ -2440,6 +2456,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     Cfg cfg;
     std::string err;
     if (!readConfig(configPath, cfg, err)) { console.error("Config: "+err); return 1; }
+    for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).
     // 예전엔 meshfix 만 작업 폴더 기준이라 'meshfix cfg/mf.yaml' 의 '../data/box.k' 를 열지 못했다.

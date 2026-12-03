@@ -253,6 +253,7 @@ struct BatteryBatch {
 struct BatteryConfig {
     // ── Output ──────────────────────────────────────────────
     std::string output     = "battery";   // output prefix
+    std::vector<std::string> warnings;    // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — 부르는 쪽이 낸다
     std::string modelType  = "stacked";   // stacked | wound
     // batch 에 모델 종류가 둘 이상이면 종류를 덱 이름에 넣는다 — <output>_<model_type><tier>_phase{1|2}.k(2026-11-07 · 사용자 결정).
     // 하나뿐이면(배치가 아니어도) 예전 이름 <output><tier>_phase{1|2}.k 그대로다

@@ -106,6 +106,8 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 단독 op 명령은 operations 항목이 2개 이상인 YAML 을 거절하고 종료 코드 1 (assemble 로 실행할 것)\n";
     os << "  - 값 뒤 '# 주석' 은 떼어내고 값을 감싼 따옴표도 벗긴다. 따옴표 안의 '#' 는 값으로 남는다\n";
     os << "    (작은따옴표 안 '' · 큰따옴표 안 \\\" 는 따옴표를 닫지 않는다 — ['it''s #1'] 의 ' #1' 도 값)\n";
+    os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
+    os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";
     os << "  - YAML 들여쓰기에 탭은 못 쓴다 — [ERROR] + 종료 코드 1 (파일 전체 검사. '|' 블록 안 줄도 공백)\n";
     os << "    예외: 되감을 수 없는 입력(파이프·프로세스 치환·/dev/stdin)에는 이 검사가 없다\n";
     os << "  - 파일 앞 UTF-8 BOM 은 무시한다 (윈도우 편집기가 붙여도 그대로 돈다)\n";

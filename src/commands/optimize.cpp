@@ -3,6 +3,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
@@ -335,6 +336,8 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
     OptimizeConfig cfg;
     cfg.mode = "rubber";  // default
     bool inPidsBlock = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("optimize", {"model", "output", "optimize", "tssfac", "analysis_type", "pid", "pids"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -351,6 +354,7 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 따옴표를 떼지 않아 optimize: "rubber" 가 Unknown mode, output: "x.k" 가 '"x.k"' 파일이 됐다
         std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 

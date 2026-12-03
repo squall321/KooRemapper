@@ -3,6 +3,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
@@ -427,6 +428,11 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     StabilizeConfig cfg;
     cfg.mode = "explicit";
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("stabilize", {"model", "output", "stabilize", "level", "confirm_erosion", "tssfac", "erode",
+        "ihq", "qh", "osu", "inn", "esort_solid", "esort_shell", "bwc", "miter", "irnxx", "wrpang", "orien", "shlthk", "enmass",
+        "islchk", "xpene", "nsbcs", "soft", "sbopt", "depth", "maxpar", "ignore", "bulk_q1", "bulk_q2", "hgen", "rwen", "slnten",
+        "rylen"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -436,6 +442,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = kw_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 따옴표를 떼지 않아 stabilize: "explicit" 가 Unknown mode, output: "x.k" 가 '"x.k"' 파일이 됐다
         std::string val = stab_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
         if (val.empty()) continue;

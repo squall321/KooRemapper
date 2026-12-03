@@ -15,12 +15,14 @@
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include <cstdint>
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
+#include <map>
 #include <vector>
 
 // Knowledge graph (lat.md):
@@ -50,6 +52,7 @@ namespace {
 //     min_dihedral_deg: 10.0
 
 struct Cfg {
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로)
     std::string model;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     std::string flattenBad;         // 참·거짓으로 못 읽은 값(실행할 때 말한다)
@@ -121,6 +124,17 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
     std::string line;
     std::string section;  // "" / "quality" / "patch" / "improve" / "tetgen"
     int sectionIndent = -1;
+    // D12(2026-12-03) — 구역마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("tetremesh", {"model", "flatten_includes", "output", "backend", "fallback", "report_only",
+        "target_pids", "selection_mode", "element_ids", "ring_mode", "iterate", "quality", "patch", "improve", "tetgen", "selection"});
+    const std::map<std::string, std::vector<std::string>> secKeys = {
+        {"selection", {"mode", "element_ids", "ring_mode", "ring_expand"}},
+        {"iterate", {"max_iterations", "quality_target", "convergence_tol", "keep_best"}},
+        {"quality", {"min_jacobian", "max_aspect_ratio"}},
+        {"patch", {"ring_expand", "surface_flatness_deg", "surface_move_tolerance", "preserve_multi_material"}},
+        {"improve", {"laplacian_iters", "max_outer_iters", "allow_subdivide"}},
+        {"tetgen", {"quality_ratio", "min_dihedral_deg"}}};
+    std::vector<std::string> warned;
     while (std::getline(f, line)) {
         // 예전엔 줄 전체를 첫 '#' 에서 잘라 따옴표 안 #('"tet # 1.k"')이나 붙은 #('tet#1.k')까지 날아갔다
         size_t first = line.find_first_not_of(" \t\r\n");
@@ -149,6 +163,17 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             }
         } else if (sectionIndent < 0 || indent <= sectionIndent) {
             section.clear();
+        }
+
+        // D12 — 모르는 키는 경고 한 줄
+        if (section.empty()) {
+            if (auto m = topG.check(key); !m.empty()) cfg.warnings.push_back(m);
+        } else if (auto it = secKeys.find(section); it != secKeys.end() && !KooRemapper::yamlKnownKey(key, it->second)) {
+            const std::string id = section + "." + key;
+            if (!KooRemapper::yamlKnownKey(id, warned)) {
+                warned.push_back(id);
+                cfg.warnings.push_back(KooRemapper::yamlUnknownKeyMessage("tetremesh", key, it->second, section + " 아래"));
+            }
         }
 
         // Top-level keys
@@ -244,6 +269,7 @@ int runTetRemesh(const std::string& configPath,
         console.error("tetremesh config: " + err);
         return 1;
     }
+    for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).
     // 예전엔 tetremesh 만 작업 폴더 기준이라 'tetremesh cfg/tr.yaml' 의 '../data/box.k' 를 열지 못했다.

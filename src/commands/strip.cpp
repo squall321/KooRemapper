@@ -4,6 +4,7 @@
 #include "parser/OutputGuard.h"      // 쓸 파일이 읽는 파일을 덮나 — 공용 관문
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 
 #include <string>
@@ -66,6 +67,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     std::vector<std::string> stripKeywords;
     bool inKeywordsList = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("strip", {"flatten_includes", "model", "input", "output", "keywords"});
 
     std::string yline;
     while (std::getline(yf, yline)) {
@@ -118,6 +121,7 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
             }
         } else {
             inKeywordsList = false;
+            if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         }
     }
     yf.close();

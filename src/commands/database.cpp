@@ -3,6 +3,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 
 #include <string>
@@ -202,6 +203,15 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
     std::string line;
     enum class Section { NONE, ASCII, BINARY, EXTENT };
     Section section = Section::NONE;
+    // D12(2026-12-03) — 맨 위 키 · extent 칸 · ascii/binary 의 카드 이름(표 DB_ASCII · DB_BINARY). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("database", {"model", "output", "preset", "dt", "dt_plot", "dt_thdt", "dt_dump", "ascii",
+                                                "binary", "extent"});
+    KooRemapper::YamlKeyGuard extentG("database", {"neiph", "neips", "maxint", "strflg", "sigflg", "epsflg", "rltflg", "engflg",
+                                                   "cmpflg"});
+    KooRemapper::YamlKeyGuard asciiG("database", {});
+    for (int i = 0; i < DB_ASCII_COUNT; ++i) asciiG.known.emplace_back(DB_ASCII[i].name);
+    KooRemapper::YamlKeyGuard binaryG("database", {});
+    for (int i = 0; i < DB_BINARY_COUNT; ++i) binaryG.known.emplace_back(DB_BINARY[i].name);
 
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -235,6 +245,12 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
             if (vs != std::string::npos) val = val.substr(vs, ve - vs + 1);
             else val = "";
         }
+
+        // D12 — 구역마다 그 표로 본다
+        if (section == Section::NONE) { if (auto m = topG.check(key); !m.empty()) console.warning(m); }
+        else if (section == Section::ASCII) { if (auto m = asciiG.check(key, "ascii 아래"); !m.empty()) console.warning(m); }
+        else if (section == Section::BINARY) { if (auto m = binaryG.check(key, "binary 아래"); !m.empty()) console.warning(m); }
+        else if (auto m = extentG.check(key, "extent 아래"); !m.empty()) console.warning(m);
 
         if (section == Section::NONE) {
             if (key == "model") {

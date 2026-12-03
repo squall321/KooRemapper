@@ -6,6 +6,7 @@
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -555,6 +556,8 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string modelFile, outputFile;
     HFDampConfig cfg;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("hfdamp", {"model", "output", "dt_target", "cdamp", "fhigh_ratio", "mode", "tssfac"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -565,6 +568,7 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
         size_t colon = t.find(':');
         if (colon == std::string::npos) continue;
         std::string key = hf_trim(t.substr(0, colon));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "selective" → 조용히 global)
         std::string val = hf_stripQuotes(hf_trim(KooRemapper::yamlStripComment(t.substr(colon + 1))));
         if (val.empty()) continue;

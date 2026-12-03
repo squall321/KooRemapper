@@ -3,6 +3,7 @@
 #include "assembly/AssemblyConfig.h"
 #include "assembly/ModelAssembler.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <fstream>
@@ -57,6 +58,11 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
     int materialsIndent = 0;
     bool inMaterialItem = false;
     int materialItemIndent = 0;
+    // D12(2026-12-03) — 맨 위 키와 materials[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("matdb", {"model", "flatten_includes", "output", "database", "mat_type", "thermal",
+        "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz", "damping_freq_hz",
+        "damping_preset", "materials"});
+    KooRemapper::YamlKeyGuard ruleG("matdb", {"match", "match_part", "mid", "mat_type", "thermal"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -101,6 +107,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                 inMaterialsList = true;
                 materialsIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
 
         if (inMaterialsList) {
@@ -119,6 +126,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                     else if (rk == "mid")        { try { rule.mid = std::stoi(rv); } catch(...) {} }
                     else if (rk == "mat_type")   rule.matType = rv;
                     else if (rk == "thermal")    rule.thermalOverride = (rv == "true" || rv == "yes" || rv == "1") ? 1 : 0;
+                    else if (auto m = ruleG.check(rk, "materials[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
             } else if (inMaterialItem && indent > materialItemIndent) {
                 auto& rule = op.rules.back();
@@ -127,6 +135,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                 else if (key == "mid")        { try { rule.mid = std::stoi(val); } catch(...) {} }
                 else if (key == "mat_type")   rule.matType = val;
                 else if (key == "thermal")    rule.thermalOverride = (val == "true" || val == "yes" || val == "1") ? 1 : 0;
+                else if (auto m = ruleG.check(key, "materials[] 항목"); !m.empty()) console.warning(m);   // D12
             }
         }
     }

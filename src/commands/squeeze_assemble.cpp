@@ -90,6 +90,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         return 1;
     }
     console.success("Config: " + std::to_string(config.parts.size()) + " part(s) to squeeze");
+    for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
     //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
@@ -535,6 +536,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         return 1;
     }
     console.success("Config: " + std::to_string(config.operations.size()) + " operation(s)");
+    for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // Resolve base model path relative to config
     std::string baseModelPath = config.baseModel;

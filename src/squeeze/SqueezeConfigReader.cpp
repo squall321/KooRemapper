@@ -1,5 +1,6 @@
 #include "squeeze/SqueezeConfigReader.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -39,6 +40,15 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
     enum class Section { NONE, PARTS, MATERIAL, RELAX };
     Section section = Section::NONE;
     bool inPartItem = false;
+    // D12(2026-12-03) — 구역마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    YamlKeyGuard topG("squeeze", {"parts", "material", "relax", "strain_mode"});
+    YamlKeyGuard partG("squeeze", {"pid", "eps_x", "eps_y", "eps_z", "swelling"});
+    YamlKeyGuard matG("squeeze", {"E", "nu"});
+    YamlKeyGuard relaxG("squeeze", {"enabled", "level", "mode", "drterm", "endtime", "d3drlf", "nrcyck", "drtol", "drfctr",
+                                    "tssfdr", "irelal", "edttl"});
+    auto warnKey = [&](YamlKeyGuard& g, const std::string& k, const std::string& where) {
+        if (auto m = g.check(k, where); !m.empty()) config.warnings.push_back(m);
+    };
 
     // 예전엔 'strain_mode: true   # 주석' 의 주석·따옴표까지 값으로 읽어 조용히 false/기본값이 됐다
     auto value = [this](const std::string& raw) {
@@ -88,6 +98,7 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
             if (colonPos != std::string::npos) {
                 std::string key = trim(trimmed.substr(0, colonPos));
                 std::string val = value(trimmed.substr(colonPos + 1));
+                warnKey(topG, key, "");   // D12
                 if (key == "strain_mode")
                     config.strainMode = (val == "true" || val == "yes" || val == "1");
             }
@@ -104,6 +115,7 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
                 if (colonPos != std::string::npos) {
                     std::string key = trim(afterDash.substr(0, colonPos));
                     std::string val = value(afterDash.substr(colonPos + 1));
+                    warnKey(partG, key, "parts[] 항목");   // D12
 
                     PartSqueezeConfig part;
                     if (key == "pid") {
@@ -123,6 +135,7 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
                     std::string val = value(trimmed.substr(colonPos + 1));
 
                     auto& part = config.parts.back();
+                    if (indent > 0) warnKey(partG, key, "parts[] 항목");   // D12 — 0칸 줄은 맨 위 키로 이미 봤다
                     try {
                         if (key == "pid") part.pid = std::stoi(val);
                         else if (key == "eps_x") part.eps_x = std::stod(val);
@@ -138,6 +151,7 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
             if (colonPos != std::string::npos) {
                 std::string key = trim(trimmed.substr(0, colonPos));
                 std::string val = value(trimmed.substr(colonPos + 1));
+                if (indent > 0) warnKey(matG, key, "material 아래");   // D12
 
                 try {
                     if (key == "E") config.E = std::stod(val);
@@ -150,6 +164,7 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
             if (colonPos != std::string::npos) {
                 std::string key = trim(trimmed.substr(0, colonPos));
                 std::string val = value(trimmed.substr(colonPos + 1));
+                if (indent > 0) warnKey(relaxG, key, "relax 아래");   // D12
                 auto& r = config.relax;
                 try {
                     if      (key == "enabled") r.enabled = (val == "true" || val == "yes" || val == "1");

@@ -8,6 +8,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/ContactKeywords.h"
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
@@ -227,6 +228,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             {"ct2cn", &ContactAction::tb_ct2cn, nullptr},
         };
 
+        // D12(2026-12-03) — 맨 위 키와 contacts[] 항목 키(아래 분기 · 카드 칸 표 kNumKeys 가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+        KooRemapper::YamlKeyGuard topG("contact", {"model", "output", "contacts"});
+        KooRemapper::YamlKeyGuard actionG("contact", {"action", "type", "title", "contact_index", "slave_to", "master_to", "facing",
+            "scope", "contact_type", "tolerance", "normal_angle", "auto_create", "title_prefix", "skip_existing", "subtract_existing",
+            "include", "exclude", "slave", "master", "pid", "pids", "as_segment"});
+        for (const auto& nk : kNumKeys) actionG.known.emplace_back(nk.key);
+
         auto parsePidList = [](const std::string& s) -> std::vector<int> {
             std::vector<int> result;
             std::string buf;
@@ -301,7 +309,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 continue;
             }
 
-            if (!inContacts) continue;
+            if (!inContacts) {
+                if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
+                continue;
+            }
 
             if (!hasAction) continue;
 
@@ -439,6 +450,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (key == "as_segment") { side.asSegment = (val=="true"||val=="yes"||val=="1"); continue; }
                 if (key == "facing") { side.facing = (val=="true"||val=="yes"||val=="1"); continue; }
             }
+            // D12 — 어느 분기도 읽지 않은 키. 표에 없으면 경고 한 줄(contacts 열 이하의 대시 없는 줄은 맨 위 키다)
+            if (!itemStart && indent <= contactsIndent) {
+                if (auto m = topG.check(key); !m.empty()) console.warning(m);
+            } else if (auto m = actionG.check(key, "contacts[] 항목"); !m.empty()) console.warning(m);
         }
         flushAction();
     }
