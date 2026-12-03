@@ -33,6 +33,7 @@
   · pg_stat_activity 는 다른 DB 롤의 세션의 상태 · 시작 시각을 가린다. 이 배포는 API 와 워커가 한 프로세스 · 한 접속 주소(롤 하나 ·
     _common.sh 가 POSTGRES_USER 와 같은지 본다 — 초기화 슈퍼유저)라 가려지는 세션이 없다. 그래도 가려진(또는 track_activities 가 꺼진)
     세션이 있으면 시작을 알 수 없으므로 읽은 때 − 설정 changes_max_txn_age_s(KOORM_CHANGES_MAX_TXN_AGE_S) 이후를 미룬다(`held_back` 에 까닭).
+    보이는 세션의 xact_start 가 비었으면(접속 중 · 커밋 직후) 트랜잭션 밖이라 세지 않는다(`_ACTIVITY`).
 """
 from __future__ import annotations
 
@@ -63,12 +64,16 @@ LIMIT_DEFAULT = 100
 LIMIT_MAX = 500
 _BYTES = "C"   # 이름 · id 를 견주는 정렬 — 커서 비교와 ORDER BY 가 같은 것을 써야 겹치거나 빠지지 않는다
 _SETTLE = timedelta(seconds=1)   # 읽은 때보다 이만큼 앞에서 자른다 — 막 시작한 트랜잭션이 시작 시각을 내걸기 전의 틈
-# 이 DB 의 다른 클라이언트 세션 가운데 트랜잭션 안인 것(시작 시각이 보이는 것)과 시작을 알 수 없는 것(다른 롤이라 가려졌거나 수집이 꺼진 것).
-# 가려진 줄은 backend_type 도 비므로 NULL 을 함께 받는다. 상태가 idle 로 보이는 세션은 트랜잭션 밖이다.
+# 이 DB 의 다른 클라이언트 세션 가운데 트랜잭션 안인 것의 가장 이른 시작(xact_start 가 보이는 것)과 시작을 알 수 없는 것의 수.
+# 「알 수 없다」 는 둘뿐이다 — 다른 롤이라 가려진 줄(backend_type 까지 비어 NULL 로 받는다)과 활동 수집이 꺼진 줄(state 'disabled').
+# 보이는 클라이언트 줄의 xact_start 가 비었으면 트랜잭션 밖이다 — 접속하는 중(state NULL) · 커밋 직후 · 문장을 받고 트랜잭션을 열기 전
+# (active)이라 커밋 안 된 옛 행을 쥘 수 없다(막 연 트랜잭션이 시작 시각을 내걸기 전의 틈은 읽은 때 − 1초가 덮는다). 예전엔 이 줄까지 세어
+# 새 접속 · 커밋 직후마다 울타리가 changes_max_txn_age_s 만큼 물러났다(검토 2차 — 접속을 되풀이하는 동안 600번 읽어 34번).
 _ACTIVITY = text(
-    "SELECT statement_timestamp() AS read_at, min(xact_start) AS oldest, count(*) FILTER (WHERE xact_start IS NULL) AS unknown "
+    "SELECT statement_timestamp() AS read_at, min(xact_start) AS oldest, "
+    "count(*) FILTER (WHERE backend_type IS NULL OR state = 'disabled') AS unknown "
     "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
-    "AND (backend_type = 'client backend' OR backend_type IS NULL) AND (xact_start IS NOT NULL OR state IS DISTINCT FROM 'idle')"
+    "AND (backend_type = 'client backend' OR backend_type IS NULL)"
 )
 
 

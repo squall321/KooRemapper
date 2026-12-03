@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pytest
 import ulid
 from sqlalchemy import func, text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 import app as app_pkg
 import app.modules.sessions.services as ssvc
@@ -181,6 +183,38 @@ async def test_sessions_whose_start_is_hidden_hold_back_the_recent_max_age(db, m
         assert recent not in {e["id"] for e in got["events"]}
     finally:
         await drop(u)
+
+
+async def test_connecting_and_just_committed_sessions_are_not_of_unknown_start(db):
+    """시작을 알 수 없는 세션은 가려진 줄 · 수집이 꺼진 줄뿐이다. 막 접속하는 세션(state NULL)과 커밋 직후 · 문장을 막 받은 세션(xact_start
+    NULL)은 트랜잭션 밖이다 — 그것까지 세면 새 접속 · 커밋마다 울타리가 changes_max_txn_age_s 만큼 물러나 방금 사건이 한 시간 밀렸다
+    (검토 2차 — 접속을 되풀이하는 동안 600번 읽어 34번)."""
+    stop = asyncio.Event()
+
+    async def churn(pooled: bool):
+        eng = create_async_engine(settings.database_url, **({} if pooled else {"poolclass": NullPool}))
+        try:
+            while not stop.is_set():
+                async with eng.connect() as c:
+                    await c.execute(text("SELECT 1"))
+                    await c.commit()
+        finally:
+            await eng.dispose()
+
+    workers = [asyncio.create_task(churn(pooled)) for pooled in (False, False, False, True, True)]
+    seen = reads = 0
+    try:
+        for _ in range(400):
+            async with SessionLocal() as s:
+                await s.execute(text("SELECT pg_stat_clear_snapshot()"))
+                seen += (await s.execute(svc._ACTIVITY)).one().unknown
+                await s.commit()
+            reads += 1
+            await asyncio.sleep(0.003)
+    finally:
+        stop.set()
+        await asyncio.gather(*workers)
+    assert seen == 0, f"트랜잭션 밖의 세션을 시작을 알 수 없는 세션으로 {reads}번 읽어 {seen}번 셌다"
 
 
 async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):
