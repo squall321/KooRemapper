@@ -187,14 +187,30 @@ async def candidates(db, report: ImpactReport, *, task_key: str = "") -> list[di
 
 # ── 확정 ───────────────────────────────────────────────────────────────────
 
-async def _chain_keys(db, start_key: str) -> list[str]:
-    """`supersedes` 를 따라 앞으로 거슬러 간 키들(자기 포함). 한 판에 앞 판 선이 둘이면 개정 줄이 보이는 선을 따라간다(`_prev_of`)."""
-    seen: list[str] = []
-    cur = start_key
-    while cur and cur not in seen:
-        seen.append(cur)
-        cur = await _prev_of(db, cur)
+async def _ancestors(db, start_key: str) -> set[str]:
+    """`supersedes` 를 따라 앞으로 거슬러 닿는 판 key 들(자기 포함) — 순환 검사가 쓴다. ★살아 있는 앞 판 선을 **모두** 따라간다 — 한 판에
+    앞 판 선이 둘일 수 있다(앞 판을 바꿔 다시 확정하면 옛 선이 남는다). 예전엔 개정 줄이 보이는 선(나중 선) 하나만 따라가 옛 선을 거쳐
+    도는 줄을 놓쳤다(다음 판 목록 11-15)."""
+    seen: set[str] = set()
+    todo = [start_key] if start_key else []
+    while todo:
+        seen.update(todo)
+        nxt = set((await db.execute(select(OntoRelation.dst_key).where(
+            OntoRelation.relation == REL_SUPERSEDES, OntoRelation.src_type == TYPE_REVISION,
+            OntoRelation.src_key.in_(todo), OntoRelation.deleted.is_(False)))).scalars())
+        todo = sorted(nxt - seen)
     return seen
+
+
+async def lock_supersedes(db, *, wait: bool = True) -> None:
+    """앞 판 줄(`supersedes`) 잠금 — 앞 판 선을 새로 긋거나 옮기는 길이 순환 검사 **앞에서** 쥔다(트랜잭션이 끝날 때 풀린다). 판 이름 잠금은
+    판마다라 서로 다른 판 둘을 고치는 확정 둘(X@dv1 ← X@pv1 · X@pv1 ← X@dv1)을 줄 세우지 못했다 — 둘 다 상대의 굳지 않은 선을 못 보고
+    검사를 지나 고리가 굳었다(재검토 11-14 F-11). ★잠금 차례 — 리포트 행 → 판 이름 → 이것. 판 이름과 다른 열쇠 공간이다
+    (`hashtext('dynaforge.supersedes')`). `wait=False` 면 기다리지 않고 `ReportsBusy`(합침 옮기기의 누름)."""
+    if wait:
+        await db.execute(text("select pg_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))
+    elif not (await db.execute(text("select pg_try_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))).scalar():
+        raise ReportsBusy("누가 지금 앞 판 줄을 고치는 중이다")
 
 
 async def _edge(db, relation: str, src_type: str, src_key: str,
@@ -280,17 +296,19 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
                                  OntoObject.key == task_key))).scalar_one_or_none()
     unverified = task is None
 
-    if supersedes:
-        if supersedes == key:
-            return {"ok": False, "error": "self_supersede", "detail": "자기를 앞 판으로 둘 수 없다"}
-        # ★순환을 막는다 — 막지 않으면 개정 줄을 따라가는 질의가 **영원히 돈다.**
-        if key in await _chain_keys(db, supersedes):
-            return {"ok": False, "error": "cycle",
-                    "detail": f"{supersedes!r} 의 앞줄에 이미 {key!r} 가 있다"}
+    if supersedes and supersedes == key:
+        return {"ok": False, "error": "self_supersede", "detail": "자기를 앞 판으로 둘 수 없다"}
 
     # ★판 이름 잠금(리포트 행 다음) — 같은 새 판을 다른 리포트가 지금 만들고 있으면 그것이 끝날 때까지 기다렸다가 그때의 판을
     #   읽는다(재검토 11-12 rr1 — 예전엔 둘째가 유일 제약에 걸렸다). 잠근 뒤 새로 읽는다(정체 맵의 옛 판 객체를 믿지 않는다).
     await lock_revision_names(db, [key])
+    if supersedes:
+        # ★순환을 막는다 — 막지 않으면 개정 줄을 따라가는 질의가 **영원히 돈다.** 앞 판 줄 잠금(판 이름 다음)을 쥔 뒤에 본다 — 겹친
+        #   확정 둘이 서로의 굳지 않은 선을 못 보고 고리를 굳혔다(F-11). 살아 있는 앞 판 선을 모두 따라간다(`_ancestors`)
+        await lock_supersedes(db)
+        if key in await _ancestors(db, supersedes):
+            return {"ok": False, "error": "cycle",
+                    "detail": f"{supersedes!r} 의 앞줄에 이미 {key!r} 가 있다"}
     obj = (await db.execute(
         select(OntoObject).where(OntoObject.type_slug == TYPE_REVISION,
                                  OntoObject.key == key)
@@ -1562,7 +1580,7 @@ async def _repoint(db, old: str, new: str, *, incoming_only: bool) -> dict:
     for r in rows:
         src = new if (not incoming_only and r.src_type == TYPE_REVISION and r.src_key == old) else r.src_key
         dst = new if (r.dst_type == TYPE_REVISION and r.dst_key == old) else r.dst_key
-        if r.relation == REL_SUPERSEDES and (src == dst or src in await _chain_keys(db, dst)):
+        if r.relation == REL_SUPERSEDES and (src == dst or src in await _ancestors(db, dst)):
             r.deleted = True
             done["dropped"].append(f"{r.src_key} → {r.dst_key}")
             await db.flush()
@@ -1613,7 +1631,8 @@ async def _reports_on(db, keys: list[str]) -> list[str]:
 
 
 async def _prev_of(db, key: str) -> str:
-    """이 판의 앞 판 key(살아 있는 `supersedes` 선 — 없으면 빈 문자열). 순환 검사(`_chain_keys`)와 접기가 이것으로 읽는다.
+    """이 판의 앞 판 key(살아 있는 `supersedes` 선 — 없으면 빈 문자열). 접기가 이것으로 읽는다(순환 검사는 선을 모두 따라간다 —
+    `_ancestors`).
 
     ★선이 **둘**일 수 있다 — 사람이 앞 판을 바꿔 다시 확정하면 앞 선이 남는다(main 부터 그랬다. 정의는 many_to_one 이다). 그때는
     나중에 만든 선(id 가 큰 것 — 되살린 선은 처음 만든 차례 그대로다)이다. 개정 줄(`history`)도 같은 선을 보인다 — 예전엔 차례를 적지
@@ -1690,6 +1709,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     try:
         held = await lock_reports(db, await _reports_on(db, names), wait=wait)
         await lock_revision_names(db, names, wait=wait)
+        await lock_supersedes(db, wait=wait)     # 앞 판 선을 옮기고 순환을 끊는다 — 확정의 순환 검사와 줄 세운다(F-11)
         revs = await _task_revisions(db, [from_key])
         if [r.key for r in revs] != [k for k, _ in first]:
             raise ReportsBusy("옮길 판이 그새 달라졌다")
@@ -1750,7 +1770,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
             there.properties = tp
             prev, own = await _prev_of(db, old), await _prev_of(db, new)
             if prev and going.get(prev, prev) != going.get(own, own):
-                if own or prev == new or new in await _chain_keys(db, prev):
+                if own or prev == new or new in await _ancestors(db, prev):
                     # 남는 판에 다른 앞 판이 있거나 이으면 줄이 돈다 — 잇지 않고 알린다(끊은 줄과 같은 자리로 돌려준다)
                     done["dropped"].append(f"{old} → {prev}")
                 else:

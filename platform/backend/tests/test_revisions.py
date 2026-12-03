@@ -212,6 +212,23 @@ async def test_a_cycle_in_the_chain_is_refused(db, task):
         await _clean(db, task)
 
 
+async def test_a_cycle_through_an_older_previous_line_is_refused_too(db, task):
+    """한 판에 앞 판 선이 둘일 수 있다 — 앞 판을 바꿔 다시 확정하면 옛 선이 남는다(그 뿌리는 결정 거리). 순환 검사는 개정 줄이 보이는 선
+    하나(나중 선)만 따라가 옛 선을 거쳐 도는 줄을 놓쳤다 — dv3 → {dv1(옛) · dv2(나중)} 일 때 dv1 이 dv3 를 앞 판으로 삼으면 dv1 → dv3 →
+    dv1 이 굳었다(다음 판 목록 11-15). 이제 살아 있는 앞 판 선을 모두 따라간다."""
+    try:
+        for code in ("dv1", "dv2"):
+            await onto.set_revision(db, _report(), task_key=task, code=code)
+        await onto.set_revision(db, _report(), task_key=task, code="dv3", supersedes=f"{task}@dv1")
+        await onto.set_revision(db, _report(), task_key=task, code="dv3", supersedes=f"{task}@dv2")   # 옛 선 dv3 → dv1 이 남는다
+        assert sorted(e.dst_key for e in await _edges(db, onto.REL_SUPERSEDES, src_key=f"{task}@dv3")) == \
+            [f"{task}@dv1", f"{task}@dv2"], "이 시험은 앞 판 선이 둘인 판을 만든다"
+        got = await onto.set_revision(db, _report(), task_key=task, code="dv1", supersedes=f"{task}@dv3")
+        assert got["ok"] is False and got["error"] == "cycle", got
+    finally:
+        await _clean(db, task)
+
+
 # ── ② 사람의 확정을 기계가 덮지 않는다 ────────────────────────────────────
 
 async def test_a_manual_decision_survives_a_later_automatic_pass(db, task):

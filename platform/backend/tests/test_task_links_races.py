@@ -807,3 +807,29 @@ async def test_two_overlapping_meta_saves_end_on_the_later_one_over_the_earlier(
         assert await _live(rid) == [f"{p1}@dv2"], "선이 합친 메타를 따르지 않는다"
     finally:
         await _drop(uid, sid, [p0, p1])
+
+
+async def test_two_overlapping_hand_confirms_cannot_commit_a_supersedes_cycle(db):
+    """손 확정 둘이 겹치면 — 리포트 1 을 X@dv1(앞 판 X@pv1)로, 리포트 2 를 X@pv1(앞 판 X@dv1)로 — 서로 다른 리포트 · 판 이름을 잠가 아무것도
+    둘을 줄 세우지 않았고, 순환 검사가 상대의 굳지 않은 선을 못 봐 둘 다 ok 로 고리가 굳었다(재검토 11-14 F-11 — main 에도 있던 것). 이제
+    앞 판을 적는 확정은 앞 판 줄 잠금(판 이름 다음)을 쥐고 검사한다 — 뒤의 확정은 앞 것이 굳을 때까지 기다렸다가 `cycle` 로 거절된다."""
+    t = _tag()
+    task = f"CY-{t}"
+    uid, sid = await _owner(db)
+    try:
+        r1 = await _rep(db, uid, sid, project="", code="")
+        r2 = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as a, SessionLocal() as b:
+            got_a = await onto.set_revision(a, await a.get(ImpactReport, r1), task_key=task, code="dv1",
+                                            supersedes=f"{task}@pv1", decided_by="a@x")
+            assert got_a["ok"], got_a
+            job = asyncio.create_task(onto.set_revision(b, await b.get(ImpactReport, r2), task_key=task, code="pv1",
+                                                        supersedes=f"{task}@dv1", decided_by="b@x"))
+            waited = await _waits_on(a, job)
+            await a.commit()
+            got_b = await asyncio.wait_for(job, 60)
+            await b.commit()
+        assert waited, "뒤의 확정이 앞 확정을 기다리지 않았다"
+        assert got_b["ok"] is False and got_b["error"] == "cycle", got_b
+    finally:
+        await _drop(uid, sid, [task])
