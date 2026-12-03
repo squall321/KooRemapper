@@ -1,4 +1,4 @@
-# 캠페인 REST 라우트 (/api/v1/campaigns) — 만들기 · 런 목록 올리기 · 적재 상태 · 출처 · 건강. 리포트 본문은 /reports/intake 로 온다.
+# 캠페인 REST 라우트 (/api/v1/campaigns) — 만들기 · 목록 · 하나 · 고치기 · 지우기 · 런 목록 올리기 · 적재 상태 · 출처 · 건강. 리포트 본문은 /reports/intake 로 온다.
 from __future__ import annotations
 
 from datetime import datetime
@@ -69,7 +69,8 @@ def _required_items(items: list[RequiredItem] | None) -> list[dict]:
     return out
 
 
-class CampaignBody(_Strict):
+class CampaignFields(_Strict):
+    """캠페인의 설명 칸 — 만들기(CampaignBody)와 고치기(CampaignPatch)가 같은 검사를 쓴다(`_descriptive` 도 함께)."""
     name: str = Field(min_length=1, max_length=255)
     project: str | None = Field(default=None, max_length=64)   # 과제명 — intake 폼의 project 와 같은 길이
     dev_rev: str | None = Field(default=None, max_length=8)    # 개발단계 (pre|dv1..dvr|pv..|pra|mp) — intake 와 같은 꼴
@@ -80,9 +81,35 @@ class CampaignBody(_Strict):
     duration_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     thickness_axis: Literal["X", "Y", "Z", "x", "y", "z"] | None = None
     impactor: ImpactorBody | None = None
+
+
+class CampaignBody(CampaignFields):
     health_thresholds: ThresholdsBody | None = None   # 건강 판정 문턱 — 나중엔 PUT /campaigns/{id}/health-thresholds
     # 필수 추출 목록(DF-04) — 삭제 허가가 본다. 나중엔 PUT /campaigns/{id}/required-extractions
     required_extractions: list[RequiredItem] | None = Field(default=None, max_length=_REQUIRED_MAX)
+
+
+class CampaignPatch(CampaignFields):
+    # 준 칸만 바꾼다 — 안 준 칸은 그대로, null 은 비운다(이름은 비울 수 없다). 설정 구역은 PATCH /campaigns/{id}/settings 다
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+def _descriptive(fields: dict) -> dict:
+    """설명 칸 검사 · 정규화 — 만들기와 고치기가 같이 쓴다. 이름은 앞뒤 공백을 떼고(비면 422), 개발단계는 intake 와 같은 꼴(빈 글은
+    검사 없이 그대로), 두께 축은 대문자로."""
+    out = dict(fields)
+    if "name" in out:
+        out["name"] = (out["name"] or "").strip()
+        if not out["name"]:
+            raise HTTPException(_UNPROCESSABLE, "name 이 비었습니다.")
+    if out.get("dev_rev"):
+        try:
+            parse_stage(out["dev_rev"])
+        except DataHubError as exc:
+            raise HTTPException(_UNPROCESSABLE, f"dev_rev — {exc}")
+    if out.get("thickness_axis"):
+        out["thickness_axis"] = out["thickness_axis"].upper()
+    return out
 
 
 class ProvenanceBody(_Strict):
@@ -211,17 +238,8 @@ async def create_campaign(
     붙여 리포트를 보낸다.
     """
     uid = user.id  # 이름이 겹쳐 되감으면 user 가 만료된다 — 먼저 꺼내 둔다
-    fields = body.model_dump()
-    fields["name"] = name = body.name.strip()
-    if not name:
-        raise HTTPException(_UNPROCESSABLE, "name 이 비었습니다.")
-    if body.dev_rev:
-        try:
-            parse_stage(body.dev_rev)
-        except DataHubError as exc:
-            raise HTTPException(_UNPROCESSABLE, f"dev_rev — {exc}")
-    if body.thickness_axis:
-        fields["thickness_axis"] = body.thickness_axis.upper()
+    fields = _descriptive(body.model_dump())
+    name = fields["name"]
     # 문턱은 기본값에서 바꾼 열쇠만 둔다(안 보냈거나 기본값과 같으면 null)
     changed = {k: v for k, v in (body.health_thresholds.model_dump(exclude_none=True) if body.health_thresholds else {}).items()
                if v != H.DEFAULTS[k]}
@@ -235,6 +253,94 @@ async def create_campaign(
     return ok({**_campaign_dict(row), "environment": settings.environment},
               message="캠페인을 만들었습니다 — 런 목록을 POST /campaigns/{id}/runs 로 올리세요.",
               status_code=status.HTTP_201_CREATED)
+
+
+_LIST_MAX = 200
+
+
+@router.get("")
+async def list_campaigns(
+    project: str | None = Query(default=None, max_length=64, description="이 과제명의 캠페인만(같은 글)"),
+    q: str | None = Query(default=None, max_length=255, description="이름에 이 글이 든 캠페인만(대소문자 무시)"),
+    limit: int = Query(default=50, ge=1, le=_LIST_MAX),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """내 캠페인 목록 — 최근에 만든 것부터. `total` 은 거른 전체 수고, 줄마다 만들기 응답의 칸과 런 수(`runs_listed`).
+
+    캠페인은 만든 사람만 본다(남의 캠페인은 목록에 없다). 한 캠페인의 상태별 런 수는 `GET /campaigns/{id}`.
+    """
+    total, rows = await svc.list_owned(db, user.id, project=project or None, q=(q or "").strip() or None,
+                                       limit=limit, offset=offset)
+    return ok({"total": total, "limit": limit, "offset": offset,
+               "campaigns": [{**_campaign_dict(c), "runs_listed": n} for c, n in rows], "environment": settings.environment},
+              message=f"캠페인 {len(rows)}건(전체 {total})")
+
+
+# ── 캠페인 하나 — 읽기 · 고치기 · 지우기 ───────────────────────────────────────────────────────────────────────
+# /campaigns/compare(analysis_routes) 뒤에 등록한다 — 이 라우터를 앞에 두면 GET /campaigns/compare 를 캠페인 id 「compare」 로 받는다
+
+item_router = APIRouter(tags=["campaigns"], prefix="/campaigns")
+
+
+@item_router.get("/{campaign_id}")
+async def get_campaign(
+    campaign_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """캠페인 하나 — 만들기 응답의 칸과 런 수(`counts` — listed · pending · received · skipped · rejected · with_report, 적재 상태와 같은
+    셈). 남의 캠페인 · 없는 캠페인은 404."""
+    c = await _require_campaign(db, user, campaign_id)
+    return ok({**_campaign_dict(c), "counts": await svc.run_counts(db, c.id), "environment": settings.environment})
+
+
+@item_router.patch("/{campaign_id}")
+async def update_campaign(
+    campaign_id: str,
+    body: CampaignPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """캠페인의 설명 칸(이름 · 과제 · 개발단계 · 해석 방법 · 해석 대상 · DOE 전략 · 낙하 높이 · 지속 시간 · 두께 축 · 충격자)을 고친다.
+
+    준 칸만 바꾸고 null 은 비운다(이름은 비울 수 없다). 검사는 만들기와 같다(모르는 칸 · 틀린 개발단계 · 빈 이름 · 두께 축 · 음수는 422).
+    설정(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)은 `PATCH /campaigns/{id}/settings` 다. 바꾼 이름이 내 다른 캠페인과
+    같으면 409 — 글과 `data.campaign_id` 가 그 id 다. 응답 — 고친 캠페인 칸 · `changed`(값이 바뀐 칸 이름).
+    """
+    uid = user.id   # 이름이 겹쳐 되감으면 user 가 만료된다 — 먼저 꺼내 둔다
+    c = await _require_campaign(db, user, campaign_id)
+    if not body.model_fields_set:
+        raise HTTPException(_UNPROCESSABLE, f"바꿀 칸이 없습니다 — {', '.join(CampaignPatch.model_fields)} 가운데 하나 이상을 줍니다.")
+    fields = _descriptive(body.model_dump(include=body.model_fields_set))
+    changed = await svc.update_campaign(db, c, fields)
+    if changed is None:
+        cid = await svc.find_by_name(db, uid, fields["name"])
+        return fail(f"같은 이름의 캠페인이 이미 있습니다 — campaign_id {cid}", status_code=status.HTTP_409_CONFLICT,
+                    data={"campaign_id": cid})
+    return ok({**_campaign_dict(c), "changed": changed, "environment": settings.environment},
+              message=("고쳤습니다 — " + ", ".join(changed)) if changed else "바뀐 칸이 없습니다.")
+
+
+@item_router.delete("/{campaign_id}")
+async def delete_campaign(
+    campaign_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """캠페인을 지운다(되돌릴 수 없다) — 주인만. 남의 캠페인 · 없는 캠페인 · 이미 지운 캠페인은 404.
+
+    캠페인의 런 목록 · 부품 무리 · 기준값 · 자리(자리 지표 포함)가 함께 지워진다. ★런에 묶였던 리포트는 지우지 않는다 — 리포트 · 세션 ·
+    파일은 남고 캠페인 밖 리포트가 된다(런에 실렸던 출처 · 건강 · 추출 · 설정 세대는 런과 함께 사라진다). 이 캠페인을 담은 보고서용 묶음의
+    판도 남는다(지은 때의 숫자 그대로 · 같은 주소로 다시 짓기는 404). 응답 — 지운 행 수(`removed`) · 남긴 것의 수(`kept`).
+    """
+    c = await _require_campaign(db, user, campaign_id)
+    got = await svc.delete_campaign(db, c)
+    rm, kept = got["removed"], got["kept"]
+    return ok({"campaign_id": campaign_id, **got, "environment": settings.environment},
+              message=(f"캠페인 「{got['name']}」 을 지웠습니다 — 런 {rm['runs']} · 무리 {rm['part_groups']} · 기준값 {rm['criteria']} · "
+                       f"자리 {rm['sites']}. 리포트 {kept['reports']}건 · 묶음 {kept['bundles']}개는 남겼습니다."))
 
 
 @router.post("/{campaign_id}/runs")

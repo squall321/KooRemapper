@@ -15,6 +15,7 @@ def register_routers(app: FastAPI) -> None:
     from app.modules.campaigns.routes import bundles_router
     from app.modules.campaigns.analysis_routes import part_maps_router
     from app.modules.campaigns.analysis_routes import router as campaign_analysis_router
+    from app.modules.campaigns.routes import item_router as campaign_item_router
     from app.modules.changes.routes import router as changes_router
     from app.modules.corpus.routes import router as corpus_router
     from app.modules.jobs.routes import router as jobs_router
@@ -39,6 +40,8 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(bundles_router, prefix=API_PREFIX)
     # 캠페인 분석(DF-05 · 06 · 08 ~ 12) — 각도 표 · 통계 · 피크 · 여유 · 구면 지도 · 자리 · 리비전 비교 · 설정 쌍. /campaigns/compare 가 있다
     app.include_router(campaign_analysis_router, prefix=API_PREFIX)
+    # 캠페인 하나(GET · PATCH · DELETE /campaigns/{id}) — /campaigns/compare 뒤에 둔다(앞에 두면 GET compare 를 id 로 받는다)
+    app.include_router(campaign_item_router, prefix=API_PREFIX)
     app.include_router(part_maps_router, prefix=API_PREFIX)
     app.include_router(recipes_router, prefix=API_PREFIX)
     app.include_router(analysis_router, prefix=API_PREFIX)
