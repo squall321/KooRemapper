@@ -561,7 +561,7 @@ material:
           "칸 폭은 입력 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)"])
-op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRAIN_SHELL", "성형 forming 곡률",
+op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률",
    "KooRemapper formstrain <config.yaml>",
    needs=["examples/formstrain/bent_shell.k"],
    files={"fs.yaml": """base_model: examples/formstrain/bent_shell.k
@@ -573,6 +573,8 @@ operations:
    cmds=["KooRemapper formstrain fs.yaml"],
    outputs=["bent_formstrain.k"],
    notes=["대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다",
+          "산출 카드는 *INITIAL_STRESS_SHELL 이다(NPLANE 1 · NTHICK 2) — 응력 칸은 0 이고 소성 변형률은 두께 점 T = ±1 의 EPS 칸에 든다.",
+          "  *INITIAL_STRAIN_SHELL 이 아니다(2026-12-03 문서 바로잡음 — 전 도움말 · 설명서가 *INITIAL_STRAIN_SHELL 로 적었다)",
           "dynain_embed: true 면 셸 초기 카드를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔",
           "  단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다). 빼면(false) <output>.dynain + 덱의 *INCLUDE",
           "target_pid 를 생략하면 조건에 맞는 모든 셸 파트",

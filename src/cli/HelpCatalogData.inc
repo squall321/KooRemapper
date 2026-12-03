@@ -454,7 +454,7 @@ material:
      {"KooRemapper generate box box.yaml", "KooRemapper squeeze box.k sq.yaml box_sq"},
      {},
      {"material 이 없으면 k 파일 재질을 쓴다 — 둘 다 없으면 실패. 등방 팽윤은 parts[].swelling", "squeeze 는 솔리드만 — parts 의 파트에 솔리드 요소가 없으면(셸 · 두께 셸뿐 · swelling 도) 아무것도 쓰지 않고 rc 1(2026-12-03 —", "  예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다). assemble 의 type: squeeze 도 같다. 덱에 없는 파트는 경고하고 건너뛴다", "솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드 요소에만 초기 응력(strain_mode 면 초기 변형률)을 쓰고 「셸 n 개 · 두께 셸 m 개는", "  뛰었다」 경고 한 줄(2026-12-03 — 전엔 셸 번호에도 *INITIAL_STRESS_SOLID). 절점 이동(압축)은 그 파트의 절점 전부 그대로다", "config YAML 은 BOM 없이 저장할 것 — 이 op 만은 아직 BOM 이 붙으면 'No parts defined in squeeze config' 로 rc=1 이다(메모장은 BOM 을 붙인다)", "칸 폭은 입력 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·", "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면", "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)"}},
-    {"formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRAIN_SHELL", "성형 forming 곡률", "KooRemapper formstrain <config.yaml>",
+    {"formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률", "KooRemapper formstrain <config.yaml>",
      {{"fs.yaml", R"KRH(base_model: examples/formstrain/bent_shell.k
 output: bent_formstrain
 dynain_embed: true
@@ -463,7 +463,7 @@ operations:
 )KRH"}},
      {"KooRemapper formstrain fs.yaml"},
      {"examples/formstrain/bent_shell.k"},
-     {"대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다", "dynain_embed: true 면 셸 초기 카드를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔", "  단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다). 빼면(false) <output>.dynain + 덱의 *INCLUDE", "target_pid 를 생략하면 조건에 맞는 모든 셸 파트", "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다", "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).", "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"}},
+     {"대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다", "산출 카드는 *INITIAL_STRESS_SHELL 이다(NPLANE 1 · NTHICK 2) — 응력 칸은 0 이고 소성 변형률은 두께 점 T = ±1 의 EPS 칸에 든다.", "  *INITIAL_STRAIN_SHELL 이 아니다(2026-12-03 문서 바로잡음 — 전 도움말 · 설명서가 *INITIAL_STRAIN_SHELL 로 적었다)", "dynain_embed: true 면 셸 초기 카드를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔", "  단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다). 빼면(false) <output>.dynain + 덱의 *INCLUDE", "target_pid 를 생략하면 조건에 맞는 모든 셸 파트", "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다", "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).", "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"}},
     {"warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp", "KooRemapper warpage <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

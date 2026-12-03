@@ -1310,7 +1310,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Config Format:");
         console.println("  base_model: bent_shell.k");
         console.println("  output: formstrain_result");
-        console.println("  dynain_embed: true          # Embed *INITIAL_STRAIN_SHELL in output");
+        console.println("  dynain_embed: true          # Embed *INITIAL_STRESS_SHELL (EPS columns) in output");
         console.println("  operations:");
         console.println("    - type: formstrain");
         console.println("      target_pid: 1            # Omit to auto-detect all shell parts");

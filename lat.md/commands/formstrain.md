@@ -30,7 +30,7 @@ _Excerpted from [`KooRemapper_Manual.md`](../../docs/KooRemapper_Manual.md) §15
 
 ### 용도
 셸 메시의 **이면각(dihedral angle)**으로부터 굽힘 곡률을 계산하여
-등가 소성 변형률(EPS)을 `*INITIAL_STRAIN_SHELL`(초기 변형률)로 출력합니다.
+등가 소성 변형률(EPS)을 `*INITIAL_STRESS_SHELL` 의 EPS 칸(응력 칸은 0 · 두께 점 T = ±1 둘)으로 출력합니다.
 재료 항복응력 sigy 는 `*MAT_024` 에서 읽어 EPS 스케일에 씁니다.
 
 ### 사용법
@@ -44,7 +44,7 @@ KooRemapper.exe formstrain <config.yaml>
 ```yaml
 base_model: bent_shell.k
 output: formstrain_result
-dynain_embed: true           # 출력에 초기 변형률 셸 카드 임베드
+dynain_embed: true           # 셸 초기 카드(*INITIAL_STRESS_SHELL — EPS 칸)를 출력 덱에 임베드
 operations:
   - type: formstrain
     target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지
@@ -52,7 +52,10 @@ operations:
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
 
-> **v1.8.0 정정**: 출력 카드는 `*INITIAL_STRAIN_SHELL`(초기 변형률)입니다(help 기준. 구버전의 `*INITIAL_STRESS_SHELL` 표기 정정). config 는 최상위 `base_model`/`output`/`dynain_embed` + `operations[].type: formstrain` 구조입니다.
+> **출력 카드 (2026-12-03 바로잡음)**: 출력 카드는 `*INITIAL_STRESS_SHELL`(NPLANE 1 · NTHICK 2)입니다 — 응력 칸은 0 이고 소성 변형률은 두께 점
+> T = −1 · +1 의 EPS 칸에 같은 값으로 듭니다. `*INITIAL_STRAIN_SHELL`(초기 변형률 카드)이 **아닙니다** — v1.8.0 정정이 help 를 따라
+> `*INITIAL_STRAIN_SHELL` 로 적었지만 코드는 `*INITIAL_STRESS_SHELL` 의 EPS 칸을 씁니다(도움말도 함께 바로잡았다). config 는 최상위
+> `base_model`/`output`/`dynain_embed` + `operations[].type: formstrain` 구조입니다.
 
 ### 이론
 
