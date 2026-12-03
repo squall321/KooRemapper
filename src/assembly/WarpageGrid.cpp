@@ -1,5 +1,6 @@
 #include "assembly/WarpageGrid.h"
 #include "util/YamlComment.h"  // yamlSkipBOM — 격자 파일 맨 앞의 BOM
+#include "cli/ConsoleOutput.h"   // 가장자리 곡률 경고 — 다른 처리의 경고와 같은 출력(stdout · [WARN])
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -292,8 +293,8 @@ void WarpageGrid::computeCurvatures() {
             kappa_xx_[i][C-1] = -d2(data_[i][C-1], data_[i][C-2], data_[i][C-3], data_[i][C-4], hx);
         }
     } else {
-        std::cerr << "[WARNING] Warpage 격자 열이 " << C << " 개(4 개 미만)라 가장자리 열(첫 · 끝 열)의 κxx 를 0 으로 둔다 — "
-                     "한쪽 4점 차분을 쓸 수 없다\n";
+        ConsoleOutput().warning("warpage 격자 열이 " + std::to_string(C) + " 개(4 개 미만)라 가장자리 열(첫 · 끝 열)의 κxx 를 0 으로 "
+                                "둔다 — 한쪽 4점 차분을 쓸 수 없다");
     }
     // κyy — 가장자리 열의 안쪽 행은 중심 3점, 가장자리 행은 한쪽 4점(행이 4 개 미만이면 0)
     for (int j : {0, C - 1})
@@ -305,8 +306,8 @@ void WarpageGrid::computeCurvatures() {
             kappa_yy_[R-1][j] = -d2(data_[R-1][j], data_[R-2][j], data_[R-3][j], data_[R-4][j], hy);
         }
     } else {
-        std::cerr << "[WARNING] Warpage 격자 행이 " << R << " 개(4 개 미만)라 가장자리 행(첫 · 끝 행)의 κyy 를 0 으로 둔다 — "
-                     "한쪽 4점 차분을 쓸 수 없다\n";
+        ConsoleOutput().warning("warpage 격자 행이 " + std::to_string(R) + " 개(4 개 미만)라 가장자리 행(첫 · 끝 행)의 κyy 를 0 으로 "
+                                "둔다 — 한쪽 4점 차분을 쓸 수 없다");
     }
     // κxy = −∂/∂y(∂w/∂x) — 가장자리 행은 한쪽 3점, 가장자리 열의 안쪽 행은 중심(∂w/∂x 는 위에서 채운 한쪽 값)
     for (int j = 0; j < C; ++j) {
