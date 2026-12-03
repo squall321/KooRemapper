@@ -5,7 +5,7 @@ from pathlib import Path
 import ulid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -14,7 +14,7 @@ from app.modules.jobs.schemas import JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
 from app.runner import catalog
 from app.config import settings
-from app.shared import diagnostics, storage
+from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user
 from app.shared.responses import OFFSET_MAX, ok
@@ -265,19 +265,25 @@ async def list_my_jobs(
     status_: str | None = Query(None, alias="status", pattern="^(active|queued|running|succeeded|failed|canceled)$",
                                 description="상태 하나 — active 는 queued · running 둘"),
     operation: str | None = Query(None, min_length=1, max_length=40, description="오퍼레이션 이름(같은 것만)"),
+    scope: str = Query("mine", pattern="^(mine|all|shared)$",
+                       description="mine 내가 낸 잡(기본) · all 공유받은 세션의 잡 포함 · shared 공유받은 세션의 잡만"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """내가 낸 잡을 세션을 건너 최신순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}.
+    """잡을 세션을 건너 최신순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}.
 
-    콘솔의 전체 작업 목록 · 대시보드의 최근 작업이 부른다. 줄마다 잡 칸(GET /jobs/{id} 와 같다)에 `session_name` 을 더한다. 남이 낸 잡
-    (공유받은 세션의 잡)은 싣지 않는다 — 그 잡은 세션 화면(/sessions/{id}/jobs)에서 본다."""
-    conds = [Job.user_id == user.id]
+    콘솔의 전체 작업 목록 · 대시보드의 최근 작업이 부른다. 줄마다 잡 칸(GET /jobs/{id} 와 같다)에 `session_name` 과 `mine`(내가 낸
+    잡인가)을 더한다. 기본(`scope=mine`)은 내가 낸 잡만이다. `all` 은 공유받은 세션(보이는 남의 세션 — 같은 그룹 · 전사 공개, 세션 목록의
+    scope 와 같은 판정)의 잡을 더하고, `shared` 는 그 잡만이다(사용자 결정 12-03 「내 잡 기본 + 공유 보기 거름」). 그 잡은 세션 화면
+    (/sessions/{id}/jobs)에서 보이는 것과 같다 — 넓히는 것은 모아 보기뿐이다."""
+    shared = and_(Session.user_id != user.id, visibility.visible_filter(user))
+    conds = [{"mine": Job.user_id == user.id, "all": or_(Job.user_id == user.id, shared), "shared": shared}[scope]]
     if status_:
         conds.append(Job.status.in_(_STATUS_FILTER[status_]))
     if operation:
         conds.append(Job.operation == operation)
-    total = (await db.execute(select(func.count()).select_from(Job).where(*conds))).scalar_one()
+    total = (await db.execute(select(func.count()).select_from(Job).outerjoin(Session, Session.id == Job.session_id)
+                              .where(*conds))).scalar_one()
     rows = (
         await db.execute(
             select(Job, Session.name)
@@ -288,7 +294,7 @@ async def list_my_jobs(
             .offset(offset)
         )
     ).all()
-    items = [{**JobRead.model_validate(j).model_dump(), "session_name": name} for j, name in rows]
+    items = [{**JobRead.model_validate(j).model_dump(), "session_name": name, "mine": j.user_id == user.id} for j, name in rows]
     return ok({"items": items, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 

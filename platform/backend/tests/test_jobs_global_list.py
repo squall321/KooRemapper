@@ -1,5 +1,6 @@
-# 전체 작업 목록(GET /jobs — 12-03 콘솔 UX U1) — 내가 낸 잡만 세션을 건너 최신순 · 쪽 넘김 total · 상태/오퍼레이션 거르기 · 세션 이름
-"""계획 docs/01-plan/features/console-ux-1203.plan.md U1. 남이 낸 잡(공유받은 세션의 잡)은 이 목록에 없다 — 세션 화면에서 본다."""
+# 전체 작업 목록(GET /jobs — 12-03 콘솔 UX U1 · U2) — 내 잡 기본 · 세션을 건너 최신순 · 쪽 넘김 total · 상태/오퍼레이션 거르기 · 세션 이름 · 공유 거름
+"""계획 docs/01-plan/features/console-ux-1203.plan.md U1 · U2. 기본은 내가 낸 잡만, scope=all · shared 가 공유받은 세션의 잡을 더한다
+(사용자 결정 12-03 「내 잡 기본 + 공유 보기 거름」 — 세션 목록 scope 와 같은 판정)."""
 from __future__ import annotations
 
 import sys
@@ -75,3 +76,50 @@ async def test_my_jobs_across_sessions_newest_first_with_paging_and_filters(db):
             assert (await c.get(f"/api/v1/jobs/{ids[0]}", headers=auth(a))).json()["data"]["id"] == ids[0]
     finally:
         await drop(a, b)
+
+
+async def test_scope_all_and_shared_add_jobs_of_sessions_shared_with_me_only(db):
+    """scope=all 은 내 잡 + 보이는 남의 세션(같은 그룹 공개)의 잡, shared 는 그 잡만이다. 남의 비공개 세션 · 다른 그룹 세션의 잡은 어느
+    범위에도 없다. 줄마다 mine 이 내가 낸 잡인가를 말한다. 기본(scope 없음)은 예전 그대로 내 잡만이다. 공유 시험 DB 에는 남의 전사 공개
+    세션이 있을 수 있어 공유 범위는 이 시험이 만든 잡으로 좁혀 잰다."""
+    a, b, c_ = await make_user(db, "JG2"), await make_user(db, "JG2"), await make_user(db, "JG2-다른")
+    try:
+        async with client() as c:
+            sa = await _session(c, a, "내 세션")
+            sb = await _session(c, b, "같은 그룹 공유")          # 만들 때 기본 공개 범위는 같은 그룹(department)
+            r = await c.post("/api/v1/sessions", json={"name": "b 의 비공개", "visibility": "private"}, headers=auth(b))
+            assert r.status_code == 201, r.text
+            sp = r.json()["data"]["id"]
+            sc = await _session(c, c_, "다른 그룹")
+            t0 = datetime.now(timezone.utc) - timedelta(hours=1)
+            mine, theirs, private, other = (ulid.new().str for _ in range(4))
+            async with SessionLocal() as d:
+                d.add(Job(id=mine, session_id=sa, user_id=a.id, operation="info", args={}, status="succeeded", created_at=t0))
+                d.add(Job(id=theirs, session_id=sb, user_id=b.id, operation="map", args={}, status="failed",
+                          created_at=t0 + timedelta(minutes=1)))
+                d.add(Job(id=private, session_id=sp, user_id=b.id, operation="info", args={}, status="succeeded"))
+                d.add(Job(id=other, session_id=sc, user_id=c_.id, operation="info", args={}, status="succeeded"))
+                await d.commit()
+            ours = {mine, theirs, private, other}
+
+            async def got(u, **params):
+                r = await c.get("/api/v1/jobs", params={"limit": 500, **params}, headers=auth(u))
+                assert r.status_code == 200, r.text
+                return [(j["id"], j["mine"]) for j in r.json()["data"]["items"] if j["id"] in ours]
+
+            r = await c.get("/api/v1/jobs", headers=auth(a))
+            assert r.json()["data"]["total"] == 1 and [j["id"] for j in r.json()["data"]["items"]] == [mine], "기본은 내 잡만"
+            assert await got(a, scope="mine") == [(mine, True)]
+            assert await got(a, scope="all") == [(theirs, False), (mine, True)]
+            assert await got(a, scope="shared") == [(theirs, False)]
+            row = next(j for j in (await c.get("/api/v1/jobs", params={"scope": "shared", "limit": 500}, headers=auth(a))).json()["data"]["items"]
+                       if j["id"] == theirs)
+            assert row["session_name"] == "같은 그룹 공유"
+            # 거르기와 함께 — 공유 잡도 상태 · 오퍼레이션으로 걸린다
+            assert await got(a, scope="all", status="failed") == [(theirs, False)]
+            assert await got(a, scope="all", operation="info") == [(mine, True)]
+            # 다른 그룹 사람에게는 a · b 의 잡이 없다(제 것만)
+            assert await got(c_, scope="all") == [(other, True)]
+            assert (await c.get("/api/v1/jobs", params={"scope": "everyone"}, headers=auth(a))).status_code == 422
+    finally:
+        await drop(a, b, c_)
