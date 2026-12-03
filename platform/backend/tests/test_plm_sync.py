@@ -251,6 +251,26 @@ async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
         await _forget(db, slug, got, mark)
 
 
+async def test_a_reflect_that_skipped_the_bridge_ends_is_a_needs_check_with_a_reason(db, on, monkeypatch):
+    """층 2 반영이 코어 다리 사람 선의 끝 옮기기만 건너뛰었으면(`bridge_ends_error` — 다리 정의를 못 읽었다) 나머지는 반영됐어도 실행
+    결과를 「확인 필요」 로 낮추고 사유 줄에 적는다 — 조용히 넘어가면 받기마다 건너뛰어도 아무도 모른다(검토 rv_beta2)."""
+    from app.modules.ontology import services as onto
+
+    monkeypatch.setattr(onto, "reflect_after_sync", _reflect(bridge_ends_error="ValueError: 정의 파일"))
+    slug = f"t_{ulid.new().str.lower()}"
+    mark, got = await _cat_mark(db), None
+    try:
+        got = await plm_sync.sync_once(client=_one_task_hub(slug))
+        assert got["result"] == "needs_check", got
+        said = [p for p in got["problems"] if "층 2 반영 일부 건너뜀" in p]
+        assert len(said) == 1 and "ValueError: 정의 파일" in said[0], got["problems"]
+        run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
+                                .execution_options(populate_existing=True))).scalar_one()
+        assert run.result == "needs_check" and said[0] in run.problems, (run.result, run.problems)
+    finally:
+        await _forget(db, slug, got, mark)
+
+
 async def test_a_run_that_deferred_nothing_says_nothing_about_it(db, on, monkeypatch):
     """미룬 것이 없으면 그 줄도 없다 — 알림 줄은 일이 있을 때만 는다."""
     from app.modules.ontology import services as onto

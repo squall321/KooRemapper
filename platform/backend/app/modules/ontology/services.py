@@ -1823,12 +1823,21 @@ async def reflect_after_sync(db) -> dict:
     (`maps_to` · `indicates` · `follows_method`)의 끝을 새 key 로 옮긴다(사용자 결정 D10 ② — 같은 것이다. 지워지거나 합쳐진 끝은
     옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). 매번 전체 대조다(키트 §6 — 수만 건 이하면
     그것이 가장 단순하고 틀릴 일이 적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
+    ★④ 가 다리 정의(파일)를 못 읽거나 그 선을 못 찾으면 ④ 만 건너뛰고 ① ~ ③ 은 돈다 — 로그에 남기고 결과의 `bridge_ends_error`(짧은
+    꼴)에 적는다(받기 실행 기록이 「확인 필요」 로 알린다 — `plm_sync`). 다리 하나가 과제 이름 바뀜 반영 전체를 막으면 안 된다(다시 붙일
+    때의 `bridges.keep_on_reattach` 와 같은 자세 — 검토 rv_beta2). 다음 받기가 다시 본다.
     """
     from app.modules.reports import bridges          # 다리가 이 모듈을 읽는다 — 여기서는 부를 때 읽는다(돌아 읽기를 피한다)
     out: dict[str, Any] = {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0,
                            "models": 0, "dropped": [], "merged_waiting": 0, "deferred": 0}
     renamed = sorted((await renamed_keys(db, TYPE_TASK)).items())
-    ends = await bridges.renamed_human_ends(db)
+    try:
+        async with db.begin_nested():               # 읽기뿐 — DB 에서 깨져도 이 저장점만 되감고 나머지 반영은 돈다
+            ends = await bridges.renamed_human_ends(db)
+    except Exception as exc:                        # noqa: BLE001 — 다리 정의 하나가 층 2 반영 전체를 막으면 안 된다
+        logger.exception("코어 다리 사람 선의 끝 옮기기를 건너뛴다 — 다리 정의 · 선을 못 읽었다(과제 · 모델 반영은 그대로 돈다)")
+        out["bridge_ends_error"] = short_error(exc)
+        ends = []
     if renamed or ends:
         # 옮길 선이 달린 리포트 행을 **한꺼번에 · 한 번** 먼저 잠근다(아직 판 이름을 쥐지 않았다 — 기다려도 된다). 과제마다 옮기는 동안
         # 그새 새로 이어진 리포트는 기다리지 않고(판 이름을 쥐었다) 그 과제를 미룬다 — `deferred`, 다음 받기가 옮긴다(재검토 rr5).

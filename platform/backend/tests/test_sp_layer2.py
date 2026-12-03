@@ -124,6 +124,43 @@ async def test_a_renamed_task_carries_our_revisions_reports_and_aliases(db):
         await db.rollback()
 
 
+@pytest.mark.parametrize("how", ["definition", "database"])
+async def test_bridges_that_cannot_be_read_skip_only_the_bridge_ends(db, monkeypatch, how):
+    """층 2 의 ④(코어 다리 사람 선의 끝 옮기기)가 다리 정의(파일)를 못 읽거나 DB 에서 깨져도 나머지(과제 이름 바뀜 → 우리 개정 · 리포트 선 ·
+    별칭)는 돈다 — ④ 만 건너뛰고 `bridge_ends_error` 에 짧은 꼴로 적는다(다시 붙일 때의 `keep_on_reattach` 와 같은 자세). 예전엔 반영
+    전체가 깨져 과제 이름 바뀜도 옮기지 못했다(검토 rv_beta2 탐침 3 — 별칭이 옛 key 에 남았다). DB 에서 깨진 것은 그 읽기의 저장점만
+    되감는다 — 뒤의 옮기기가 깨진 트랜잭션에서 돌지 않는다."""
+    from sqlalchemy import text as sql
+
+    from app.modules.reports import bridges as br
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        rep = _report(project=a, code="dv1")
+        await _rev(db, rep, a, "dv1")
+        assert (await onto.confirm_alias(db, alias=f"free-{t}", key=a))["ok"]
+        await _hub(db, onto.TYPE_TASK, {"key": b, "label": f"과제 {b}", "renamed_from": a, "previous_keys": [a],
+                                        "updated_at": "T2"})
+        if how == "definition":
+            def unreadable():
+                raise ValueError("다리 정의를 못 읽었다(시험)")
+            monkeypatch.setattr(br, "bridges", unreadable)
+            want = "ValueError"
+        else:
+            async def broken(sdb):
+                await sdb.execute(sql("select 1/0"))
+            monkeypatch.setattr(br, "renamed_human_ends", broken)
+            want = "DivisionByZeroError"
+        got = await onto.reflect_after_sync(db)
+        assert want in got["bridge_ends_error"] and got["revisions"] >= 1 and got["aliases"] >= 1, got
+        assert (await db.execute(select(OntoAlias.key).where(OntoAlias.alias == f"free-{t}"))).scalar_one() == b
+        assert [(x["code"], x["reports"]) for x in await onto.history(db, b)] == [("dv1", [rep.id])]
+        assert await onto.history(db, a) == []
+    finally:
+        await db.rollback()
+
+
 async def test_a_rename_onto_a_revision_we_already_have_folds_into_it(db):
     """B 로 이미 받은 뒤에 「A 가 B 로 바뀜」 이 오면(오래 안 받았을 때) A 쪽 판은 B 쪽 같은 판으로 접힌다 — 지우지 않는다."""
     t = _tag()
