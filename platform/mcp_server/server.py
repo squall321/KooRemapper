@@ -4760,7 +4760,8 @@ ReportRevisionOut = _shape("ReportRevisionOut", {
     "task_state": "그 과제의 허브 처지 {key, state(active · deprecated · merged · moved · gone · hidden · renamed · unknown), into · "
                   "moved_to …} — 과제가 "
                   "없으면 null",
-    "mismatch": "수동 메타와 이어진 판의 어긋남 {kind(differs · renamed · merged · eng_meta_missing), linked, eng_meta, said} — 없으면 null",
+    "mismatch": "수동 메타(없으면 리포트에 박힌 과제명)와 이어진 판의 어긋남 {kind(differs · renamed · merged · eng_meta_missing — 둘 다 "
+                "비었다), linked, eng_meta, said} — 없으면 null",
     "candidates": "개정 코드 후보 — code · source · evidence · valid(false 면 why) · phase · round · rev_seq",
     "task_candidates": "과제가 하나로 안 풀렸을 때의 과제 후보와 근거",
     "ambiguous": "글자 그대로 맞는 과제가 둘 이상이면 true(잇지 않았다)",

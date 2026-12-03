@@ -494,7 +494,7 @@ async def _dead_revisions(db, keys) -> set[str]:
 # ── 어긋남 ─────────────────────────────────────────────────────────────────
 
 async def mismatch(db, report: ImpactReport) -> dict | None:
-    """`eng_meta` 와 이어진 개정이 다르면 그 사실을 돌려준다(없으면 `None`).
+    """`eng_meta`(과제명이 없으면 리포트에 박힌 이름 — 잇는 쪽과 같다)와 이어진 개정이 다르면 그 사실을 돌려준다(없으면 `None`).
 
     ★**관계가 정본**이다. 그러나 조용히 맞추지 않는다 — 맞추면 사람이 넣은 값과 저장된
     값이 달라지고 그 차이는 아무 데도 안 뜬다. 화면이 보여 주고 사람이 고른다.
@@ -510,7 +510,9 @@ async def mismatch(db, report: ImpactReport) -> dict | None:
         return None
     linked = edge.dst_key
     em = report.eng_meta or {}
-    task = str(em.get("project") or "").strip()
+    # 과제명은 잇는 쪽과 같은 것으로 — 수동 메타가 먼저, 없으면 리포트에 박힌 이름(`report_free_task`). 예전엔 수동 메타만 읽어 박힌 이름으로
+    # 이은 리포트에 「수동 메타가 비었다」 고 말했다(기계 잇기 둘 P5)
+    task = report_free_task(report)
     code = str((em.get("dev_revision") or {}).get("code") or "").strip()
     if not task or not code:
         return {"kind": "eng_meta_missing", "linked": linked,

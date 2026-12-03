@@ -318,6 +318,24 @@ async def test_a_link_without_eng_meta_is_also_said(db, task):
         await _clean(db, task)
 
 
+async def test_a_report_linked_by_its_embedded_task_name_is_not_a_mismatch(db, task):
+    """수동 메타에 과제명이 없고 리포트에 박힌 이름(`project_name`)으로 이어진 리포트 — 잇는 쪽이 쓰는 그 이름(`report_free_task`)으로 견준다.
+    예전엔 수동 메타만 읽어 「이어진 개정은 있는데 수동 메타가 비었다」(eng_meta_missing)고 말했다(기계 잇기 둘 P5 — main 에도 있던 것).
+    박힌 이름과 다른 판에 이어져 있으면 그대로 「다르다」 다."""
+    try:
+        rep = _report(code="dv1", embed=task)
+        got = await onto.link_from_eng_meta(db, rep)
+        assert got["ok"] and got["key"] == f"{task}@dv1", got
+        await db.commit()
+        assert await onto.mismatch(db, rep) is None
+        other = _report(code="dv1", embed=task)
+        await onto.set_revision(db, other, task_key=task, code="dv2")
+        said = await onto.mismatch(db, other)
+        assert said and said["kind"] == "differs" and said["eng_meta"] == f"{task}@dv1", said
+    finally:
+        await _clean(db, task)
+
+
 async def test_no_link_at_all_is_not_a_mismatch(db, task):
     assert await onto.mismatch(db, _report(project=task, code="dv1")) is None
 
