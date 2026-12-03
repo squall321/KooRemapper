@@ -857,3 +857,39 @@ async def test_a_confirm_waiting_on_the_previous_line_lock_holds_no_revision_nam
         assert got["ok"], got
     finally:
         await _drop(uid, sid, [task])
+
+
+async def test_the_model_rename_leg_does_not_write_back_a_stale_copy_over_a_hand_confirm(db, monkeypatch):
+    """받기 반영의 모델 이름 바뀜(`properties.model` 고치기)은 판 이름을 쥐고 **새로 읽은 뒤** 고친다 — 예전엔 이름 잠금 없이 우리 판을
+    통째로 읽어 두고 고쳐, 그새 같은 판을 확정한 사람의 칸(메모 · 확정한 사람)을 옛 사본으로 덮었다(재검토 11-14 P-04). 확정이 굳을 때까지
+    기다렸다가 그 위에 모델만 바꾼다."""
+    t = _tag()
+    task, old_m, new_m = f"PM-{t}", f"MOD-old-{t}", f"MOD-new-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as s0:
+            assert (await onto.set_revision(s0, await s0.get(ImpactReport, rid), task_key=task, code="dv1", model_key=old_m))["ok"]
+            await s0.commit()
+        real = onto.renamed_keys
+
+        async def models_renamed(sdb, type_slug):
+            return {old_m: new_m} if type_slug == onto.TYPE_MODEL else await real(sdb, type_slug)
+        monkeypatch.setattr(onto, "renamed_keys", models_renamed)
+        async with SessionLocal() as hand, SessionLocal() as sync:
+            got = await onto.set_revision(hand, await hand.get(ImpactReport, rid), task_key=task, code="dv1",
+                                          decided_by="h@x", note="사람이 다시 봤다")
+            assert got["ok"], got
+            job = asyncio.create_task(onto.reflect_after_sync(sync))
+            waited = await _waits_on(hand, job)
+            await hand.commit()
+            out = await asyncio.wait_for(job, 60)
+            await sync.commit()
+        assert waited, "모델 반영이 확정을 기다리지 않았다"
+        assert out["models"] >= 1, out
+        async with SessionLocal() as f:
+            props = (await f.execute(select(OntoObject.properties).where(
+                OntoObject.type_slug == onto.TYPE_REVISION, OntoObject.key == f"{task}@dv1"))).scalar_one()
+        assert (props.get("model"), props.get("note"), props.get("decided_by")) == (new_m, "사람이 다시 봤다", "h@x"), props
+    finally:
+        await _drop(uid, sid, [task])

@@ -1935,12 +1935,21 @@ async def reflect_after_sync(db) -> dict:
         out["dropped"] += got["dropped"]
     models = await renamed_keys(db, TYPE_MODEL)
     if models:
-        for r in (await db.execute(select(OntoObject).where(
-                OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF))).scalars().all():
-            was = str((r.properties or {}).get("model") or "")
-            if was in models:
-                r.properties = {**(r.properties or {}), "model": models[was]}
-                out["models"] += 1
-        await db.flush()
+        # 고칠 판을 칸만 읽어 고르고 그 판 이름을 쥔 뒤 **새로 읽어** 고친다 — 예전엔 이름 잠금 없이 판을 통째로 읽어 두고 고쳐, 그새 같은 판을
+        # 확정한 사람의 칸(메모 · 확정한 사람)을 옛 사본으로 덮었다(재검토 11-14 P-04). 판 이름을 쥔 길은 이름 뒤에 아무것도 기다리지 않아
+        # (앞 판 줄 잠금은 이름 앞이다) 여기서 기다려도 돌지 않는다
+        keys = sorted(k for k, props in (await db.execute(select(OntoObject.key, OntoObject.properties).where(
+            OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF))).all()
+            if str((props or {}).get("model") or "") in models)
+        if keys:
+            await lock_revision_names(db, keys)
+            for r in (await db.execute(select(OntoObject).where(
+                    OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.key.in_(keys))
+                    .execution_options(populate_existing=True))).scalars().all():
+                was = str((r.properties or {}).get("model") or "")
+                if was in models:
+                    r.properties = {**(r.properties or {}), "model": models[was]}
+                    out["models"] += 1
+            await db.flush()
     out["merged_waiting"] = len(await merged_tasks(db))
     return out
