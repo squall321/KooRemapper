@@ -1796,6 +1796,7 @@ output: bent
 material:                   # 선택 — 생략하면 대상 파트의 *MAT_ELASTIC
   E: 210000
   nu: 0.3
+dynain_embed: true          # 선택 — 초기응력을 bent.k 안에(빼면 bent.dynain 을 따로 · §15 의 주석)
 operations:
   - type: bend
     target_pid: 1           # 0 또는 생략 = 모든 파트 · 여러 파트면 target_pids: [1, 3] (N-M 범위도)
@@ -1951,13 +1952,18 @@ KooRemapper.exe formstrain <config.yaml>
 ```yaml
 base_model: bent_shell.k
 output: formstrain_result
-dynain_embed: true           # 출력에 초기 변형률 셸 카드 임베드
+dynain_embed: true           # 출력에 초기 변형률 셸 카드 임베드(단독 명령도 · 2026-12-03)
 operations:
   - type: formstrain
     target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다)
     shell_thickness: 0.0     # 0 = *SECTION_SHELL에서 자동
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
+
+> **dynain_embed (2026-12-03)**: 단독 `formstrain` · `bend` 도 맨 위 `dynain_embed` 를 assemble 과 같은 판정(`true` · `yes` · `1`)으로
+> 읽는다 — 켜면 초기 카드를 `<output>.k` 안(첫 `*END` 앞)에 넣고 `.dynain` 을 따로 쓰지 않는다. 고치기 전 단독 명령은 이 키를 알기만 하고
+> 버려(D12 경고도 없었다) 도움말 예제처럼 `true` 를 줘도 늘 `<output>.dynain` 을 따로 쓰고 덱에 `*INCLUDE` 를 적었다. 다른 단독 명령
+> (indent · warpage · restack …)은 여전히 이 키를 쓰지 않는다.
 
 > **v1.8.0 정정**: 출력 카드는 `*INITIAL_STRAIN_SHELL`(초기 변형률)입니다(help 기준. 구버전의 `*INITIAL_STRESS_SHELL` 표기 정정). config 는 최상위 `base_model`/`output`/`dynain_embed` + `operations[].type: formstrain` 구조입니다.
 

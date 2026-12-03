@@ -175,6 +175,7 @@ public:
     int getWarpagePartCount() const { return warpageParts_; }
     void setDynamicRelaxation(bool enabled) { dynamicRelaxation_ = enabled; }
     void setDynainEmbed(bool enabled) { dynainEmbed_ = enabled; }
+    bool isDynainEmbed() const { return dynainEmbed_; }   // 단독 명령이 이번에 쓴 파일(.dynain 이 따로 있나)을 되짚을 때
 
     // Info strings for console output
     std::vector<std::string> infoMessages;

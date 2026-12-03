@@ -2214,6 +2214,13 @@
           "desc": "List of part IDs to deform (e.g., [1, 2, 3]). When non-empty, overrides target_pid. The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines) is not read, as in assemble; the standalone command prints one warning for it."
         },
         {
+          "path": "dynain_embed",
+          "type": "boolean",
+          "required": false,
+          "default": "false",
+          "desc": "If true, the initial stress (*INITIAL_STRESS_SOLID) is embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+        },
+        {
           "path": "plane",
           "type": "enum",
           "required": false,
@@ -2570,7 +2577,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, embeds *INITIAL_STRAIN_SHELL inline in output .k file. If false, skips stress output keyword (strain-only mode)."
+          "desc": "If true, the shell initial cards (*INITIAL_STRESS_SHELL — the plastic strain goes in the EPS column) are embedded in <output>.k before the first *END and no .dynain is written. False or omitted writes them to <output>.dynain and adds an *INCLUDE to the deck. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "operations[].type",

@@ -182,7 +182,8 @@ struct StandaloneYamlBase {
 };
 
 // D12(2026-12-03 사용자 결정 「경고 한 줄 — rc 는 그대로」) — 단독 명령이 아는 키 표: 공통 키(parseCommonKey) + assemble 꼴로 줄 때의
-//   머리 키(단독 명령은 assemble 과 같은 YAML 을 받는다 — dynain_embed · dynamic_relaxation 은 단독에서 쓰지 않지만 도움말 예제가 적는다)
+//   머리 키(단독 명령은 assemble 과 같은 YAML 을 받는다 — dynain_embed 는 bend · formstrain 만 읽고(2026-12-03) 다른 op 과
+//   dynamic_relaxation 은 단독에서 쓰지 않지만 도움말 예제가 적는다)
 //   + op 키. 모르는 키는 「[op] 모르는 키 X (비슷한 키: Y)」 경고 한 줄. 이 파서들은 들여쓰기와 무관하게 줄마다 키를 읽으므로 표도 하나다
 static KooRemapper::YamlKeyGuard standaloneKeys(const char* tag, std::initializer_list<const char*> opKeys) {
     KooRemapper::YamlKeyGuard g(tag, {"model", "base_model", "output", "flatten_includes", "E", "nu",
@@ -257,14 +258,14 @@ static bool deckHasNonFinite(const std::string& path, std::string& where) {
 
 // 이번 writeOutput 이 실제로 쓴 파일 목록. ModelAssembler 는 경로를 내주지 않아 같은 규칙으로 되짚는다 —
 //   <prefix>.k        항상
-//   <prefix>.dynain   초기응력이 쌓였을 때만(단독 명령은 dynain_embed 를 쓰지 않는다)
+//   <prefix>.dynain   초기응력이 쌓였을 때만 · dynain_embed 면 덱 안에 들어가 따로 쓰지 않는다(단독 bend · formstrain · 2026-12-03)
 //   <prefix>_iga_pN.k 덱에 들어간 *INCLUDE 이름으로 찾는다
 // 남의 파일은 건드리지 않아야 하므로 '있으면 우리 것' 이 아니라 '이번에 쓴 것' 만 고른다.
 static std::vector<std::string> writtenOutputs(const ModelAssembler& assembler, const std::string& outputPrefix) {
     std::vector<std::string> out;
     std::string deck = outputPrefix + ".k";
     out.push_back(deck);
-    if (!assembler.getAccumulatedResults().empty()) out.push_back(outputPrefix + ".dynain");
+    if (!assembler.getAccumulatedResults().empty() && !assembler.isDynainEmbed()) out.push_back(outputPrefix + ".dynain");
     if (assembler.getIGACount() <= 0) return out;
 
     size_t slash = outputPrefix.find_last_of("/\\");
@@ -468,6 +469,14 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     if (!writeOutputChecked(assembler, outputPrefix, "update", console)) return 1;
     console.success("Update output: " + outputPrefix + ".k");
     return 0;
+}
+
+// dynain_embed — assemble 맨 위 키와 같은 판정(true · yes · 1 이면 켠다 · AssemblyConfigReader)으로 읽는다(2026-12-03 · bend · formstrain).
+//   예전 단독 명령은 이 키를 알기만 하고(D12 표) 버려, 도움말 예제의 `dynain_embed: true` 가 있어도 초기응력을 늘 따로 <output>.dynain 에 썼다
+static bool readDynainEmbed(const std::string& key, const std::string& val, bool& embed) {
+    if (key != "dynain_embed") return false;
+    embed = (val == "true" || val == "yes" || val == "1");
+    return true;
 }
 
 // target_pid · target_pids — assemble 항목과 같은 함수로 읽는다(all · N · N-M · [목록] · 2026-12-03). 예전엔 단독 bend · formstrain ·
@@ -768,6 +777,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BendOperation op;
+    bool dynainEmbed = false;
     auto keyGuard = standaloneKeys("bend", {"target_pid", "target_pids", "plane", "mode", "source", "dat_file", "dat_top", "dat_bottom",
                                             "expression"});
     std::string ln;
@@ -782,7 +792,8 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readTargetPid(key, val, op, "bend", console)) {}
+        if      (readDynainEmbed(key, val, dynainEmbed)) {}
+        else if (readTargetPid(key, val, op, "bend", console)) {}
         else if (key == "plane") op.plane = val;
         else if (key == "mode") op.mode = val;
         else if (key == "source") op.source = val;
@@ -804,6 +815,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
+    assembler.setDynainEmbed(dynainEmbed);   // 초기응력을 덱 안에(assemble 의 dynain_embed 와 같다)
     if (!assembler.applyBend(op, y.matE, y.matNu, y.configDir)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
     if (!writeOutputChecked(assembler, outputPrefix, "bend", console)) return 1;
@@ -918,6 +930,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     FormStrainOperation op;
+    bool dynainEmbed = false;
     auto keyGuard = standaloneKeys("formstrain", {"target_pid", "target_pids", "shell_thickness", "min_curvature"});
     std::string ln;
     while (std::getline(f, ln)) {
@@ -931,7 +944,8 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (readTargetPid(key, val, op, "formstrain", console)) {}
+        if      (readDynainEmbed(key, val, dynainEmbed)) {}
+        else if (readTargetPid(key, val, op, "formstrain", console)) {}
         else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
         else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
     }
@@ -947,6 +961,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
+    assembler.setDynainEmbed(dynainEmbed);   // 셸 초기 카드를 덱 안에(assemble 의 dynain_embed 와 같다)
     if (!applyPerPid(op, [&](const FormStrainOperation& o) { return assembler.applyFormStrain(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
     }

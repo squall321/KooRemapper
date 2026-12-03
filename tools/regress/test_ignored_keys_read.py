@@ -11,6 +11,8 @@
   K-1 단독 refine · elform · bend · formstrain 의 target_pids — 세 파트 가운데 [1, 3] 만 고친다(예전엔 모든 파트 · D12 경고 한 줄).
       target_pid 에 목록을 줘도 같다(예전엔 std::stoi 가 실패해 0 = 모든 파트). 단독 산출 == assemble 산출(같은 값 읽기 함수).
       블록 목록(값이 빈 줄 + 「- N」)은 assemble 처럼 읽지 않고 경고 한 줄
+  K-2 단독 formstrain · bend 의 dynain_embed: true — 초기 카드가 <output>.k 안에 들고 .dynain · *INCLUDE 가 없다(예전엔 늘 .dynain).
+      false · 생략은 그대로(.dynain + *INCLUDE). 단독 산출 == assemble 산출 · D12 경고 없음
 
 usage: test_ignored_keys_read.py <KooRemapper 바이너리>
 """
@@ -214,6 +216,44 @@ def k1_target_pids(binary, root):
         check("%s — 단독 산출 덱이 assemble 산출 덱과 같다(주석 줄 빼고)" % op, same, (rc, out[-300:]))
 
 
+def k2_dynain_embed(binary, root):
+    print("[K-2 단독 dynain_embed — formstrain · bend]")
+    d = os.path.join(root, "k2")
+    os.makedirs(d)
+    write(os.path.join(d, "bent3.k"), bent3())
+    write(os.path.join(d, "cubes.k"), cubes())
+    spec = {"formstrain": ("bent3.k", "*INITIAL_STRESS_SHELL", ""),
+            "bend": ("cubes.k", "*INITIAL_STRESS_SOLID",
+                     "target_pid: 1\nplane: xy\nmode: deform\nsource: formula\nexpression: \"0.1*x1*x1\"\n")}
+    for op, (model, card, keys) in spec.items():
+        mat = "material:\n  E: 210000\n  nu: 0.3\n" if op == "bend" else ""
+        for embed in ("true", "false", None):
+            tag = "%s_%s" % (op, embed or "none")
+            write(os.path.join(d, tag + ".yaml"), "model: %s\noutput: %s\n%s%s%s"
+                  % (model, tag, mat, "" if embed is None else "dynain_embed: %s\n" % embed, keys))
+            rc, out = run(binary, d, op, tag + ".yaml")
+            deck, dyn = os.path.join(d, tag + ".k"), os.path.join(d, tag + ".dynain")
+            text = read(deck) if rc == 0 and os.path.exists(deck) else ""
+            if embed == "true":
+                check("★%s dynain_embed: true — %s 이 덱 안 · .dynain 없음 · *INCLUDE 없음(예전엔 .dynain 을 따로)" % (op, card),
+                      rc == 0 and card in text and not os.path.exists(dyn) and "*INCLUDE" not in text,
+                      (rc, card in text, os.path.exists(dyn), out[-300:]))
+                check("%s dynain_embed — D12 「모르는 키」 경고가 없다" % op, "모르는 키" not in out, out[-300:])
+            else:
+                check("%s dynain_embed: %s — 그대로 .dynain + 덱의 *INCLUDE %s.dynain" % (op, embed or "(생략)", tag),
+                      rc == 0 and os.path.exists(dyn) and card in read(dyn) and (tag + ".dynain") in text and card not in text,
+                      (rc, os.path.exists(dyn), out[-300:]))
+        a = os.path.join(d, "asm_" + op)
+        os.makedirs(a)
+        shutil.copy(os.path.join(d, model), a)
+        tag = "%s_true" % op
+        write(os.path.join(a, "a.yaml"), "base_model: %s\noutput: %s\n%sdynain_embed: true\noperations:\n  - type: %s\n%s"
+              % (model, tag, mat, op, "".join("    " + l + "\n" for l in keys.splitlines())))
+        rc, out = run(binary, a, "assemble", "a.yaml")
+        same = rc == 0 and body(os.path.join(a, tag + ".k")) == body(os.path.join(d, tag + ".k"))
+        check("%s dynain_embed: true — 단독 덱이 assemble 덱과 같다(주석 줄 빼고)" % op, same, (rc, out[-300:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -222,6 +262,7 @@ def main():
     root = tempfile.mkdtemp(prefix="ikr_")
     try:
         k1_target_pids(binary, root)
+        k2_dynain_embed(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
