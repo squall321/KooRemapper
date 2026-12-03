@@ -205,12 +205,12 @@ C++·백엔드에 박아 **빌드·배포**하는 대신, 분석 함수 하나�
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
 | `recipe_search` | q?·kind?·tag?·limit? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 |
-| `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 |
-| `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 |
+| `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 · 내린 레시피면 `deprecated` · `replaced_by` · `warning` |
+| `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 · 내린 레시피도 재현용으로 돌고 `deprecated` · `replaced_by` · `warning` 을 싣는다 |
 | `recipe_propose` | name, code, meta? | POST /recipes/propose | `run(reports,params)`+`test_*`. 정적 검사→자기 시험→후보. 허용 import 는 stdlib 일부·numpy·scipy·recipe_kit 뿐 |
 | `recipe_evaluate` | run_id, useful, note | POST /recipes/runs/{id}/evaluate | useful=true+글(20자↑)이 등록 근거 |
 | `recipe_register` | name, version? | POST /recipes/{name}/register | **사람 승인 없이** 자동 관문(정적 검사 · 자기 시험 · 호환 시험 + 실데이터 성공 ≥1 + 쓸모 평가 ≥1)만 넘으면 모두에게 열린다(사용자 결정 10-26) · 파일 내보내기(커밋·푸시는 사람이) · 잘못 올라간 것은 `recipe_deprecate` |
-| `recipe_deprecate` | name, reason | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 된다. 판 기록은 남는다 |
+| `recipe_deprecate` | name, reason, replaced_by? | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 되고 경고(`warning` · 대신 쓸 `replaced_by`)를 싣는다. 판 기록은 남는다 |
 
 ## 바뀐 것 목록 (포털 공통 계약 R1)
 

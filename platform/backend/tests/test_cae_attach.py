@@ -185,3 +185,35 @@ async def test_a_bundle_pairs_the_package_with_the_same_stem_only():
     assert got["ontology"] == {"name": "report_g1.ontology.json", "data": b"{}"}
     got2 = bundle_mod.extract(zipped({"report.html": html, "other.ontology.json": b"{}"}), "b.zip")
     assert got2["ontology"] is None, "줄기가 다른 꾸러미를 짝으로 집었다"
+
+
+async def test_package_size_cap(db, monkeypatch):
+    """꾸러미 크기 상한(푼 뒤) — 올리기는 .gz 든 아니든 413, 7-1 반입 길은 내려받기 전에 failed(사용자 결정 12-03 D9)."""
+    import gzip
+
+    import httpx
+    from httpx import ASGITransport
+
+    from app.config import settings
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    from app.worker import postprocess_return as pr
+
+    monkeypatch.setattr(settings, "max_onto_package_mb", 1)
+    owner, rep = await _make(db)
+    try:
+        app = create_app()
+        app.dependency_overrides[get_current_user] = lambda: owner
+        big = b" " * (2 * 1024 * 1024)                       # 푼 뒤 2 MB — 압축하면 수 KB
+        async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post(f"{P}/reports/{rep.id}/cae", files={"file": ("p.ontology.json.gz", gzip.compress(big))})
+            assert r.status_code == 413 and "1MB" in r.text, r.text
+            r = await c.post(f"{P}/reports/{rep.id}/cae", files={"file": ("p.ontology.json", big)})
+            assert r.status_code == 413, "안 눌린 큰 꾸러미가 상한을 지났다"
+            r = await c.post(f"{P}/reports/{rep.id}/cae", files={"file": ("p.ontology.json", FIX.read_bytes())})
+            assert r.status_code == 200, r.text
+        entry = {"ontology": {"present": True, "path": "out/report.ontology.json", "size": 2 * 1024 * 1024, "sha256": "ab"}}
+        got = await pr._attach_package(db, None, "1", rep.id, entry, 512 * 1024 * 1024)
+        assert got["state"] == "failed" and "상한(1 MB)" in got["why"], got
+    finally:
+        await _drop(db, owner)

@@ -435,6 +435,23 @@ def result_dir_of(status: Any) -> str:
     return str(_envelope(status)["result"].get("work_dir") or "")
 
 
+def details_from_status(status: Any) -> dict | None:
+    """상태 응답이 낱말(`state`)과 id 목록(`slurm_job_ids` · `sphere_job_id`)을 함께 실으면(KooSlurm KR-10 판 — `job_status/1.0.0/
+    script.sh` 가 둘 다 낸다) 그것으로 `get_job_details` 꼴을 만든다 — 그러면 두 번째 부름이 필요 없다(사용자 결정 12-03 D22
+    「있으면 건너뛴다」). 둘 중 하나라도 없는 옛 판이면 None — 지금처럼 두 번 부른다."""
+    env = _envelope(status)
+    inner = env.get("result")
+    if not env.get("ok") or not isinstance(inner, Mapping) or not inner.get("ok"):
+        return None
+    if not (isinstance(inner.get("state"), str) and inner["state"] in STATE_WORDS
+            and isinstance(inner.get("slurm_job_ids"), list)):
+        return None
+    job = {"slurm_job_ids": list(inner["slurm_job_ids"])}
+    if inner.get("sphere_job_id"):
+        job["sphere_job_id"] = inner["sphere_job_id"]
+    return {"ok": True, "result": {"ok": True, "job": job}}
+
+
 def parse_status(status: Any, details: Any) -> dict:
     """두 응답을 합쳐 → {"state": "active"|"succeeded"|"failed"|"unknown", …}.
 

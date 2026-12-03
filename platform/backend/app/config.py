@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     # 리포트 HTML 압축 해제 후 상한 (MB) — .gz 를 서버가 풀 때의 크기 가드(zip-bomb·메모리 보호).
     # 대용량(GB) 리포트는 .gz 로 올리면 전송은 작고 여기서만 크기를 본다. 필요 시 KOORM_MAX_REPORT_MB.
     max_report_mb: int = 2048
+    # 온톨로지 꾸러미(`*.ontology.json`) 크기 상한(MB) — 푼 뒤 크기. 정의 꾸러미는 수십 KB ~ 수 MB 라 넘는 것은 거의 압축 폭탄이다
+    # (리포트 한도 2,048 MB 를 쓰던 때 29 KB 올림이 메모리 742 MB 를 썼다 — 사용자 결정 12-03 D9). KOORM_MAX_ONTO_PACKAGE_MB.
+    max_onto_package_mb: int = 64
 
     # --- 레시피 샌드박스(docs/01-plan/features/recipes-1026.plan.md) ---
     # LLM 이 올린 분석 함수를 격리해서 돌릴 때의 상한. 이 박스는 earlyoom 이 가용 6% 아래면 남의

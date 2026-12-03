@@ -186,12 +186,44 @@ async def test_password_change_flow(client, make_user):
                             json={"current_password": "oldpassword1", "new_password": "newpassword1"}, headers=h)
     assert okr.status_code == 200
     # PWD-001 fix: data carries the message so unwrap()-based clients see it
-    assert "변경" in okr.json()["data"]
+    assert "변경" in okr.json()["data"]["message"]
 
-    assert (await client.post(f"{API}/auth/login",
-            json={"email": u["email"], "password": "newpassword1"})).status_code == 200
+    login = await client.post(f"{API}/auth/login", json={"email": u["email"], "password": "newpassword1"})
+    assert login.status_code == 200
     assert (await client.post(f"{API}/auth/login",
             json={"email": u["email"], "password": "oldpassword1"})).status_code == 401
+
+    # B7(12-03) — 바꾸기 전 JWT 는 끊기고, 응답의 새 토큰 · 새 로그인 토큰은 통한다.
+    old = await client.get(f"{API}/me", headers=h)
+    assert old.status_code == 401 and "비밀번호가 바뀌어" in old.text
+    assert (await client.get(f"{API}/me", headers=_auth(okr.json()["data"]["access_token"]))).status_code == 200
+    assert (await client.get(f"{API}/me", headers=_auth(login.json()["data"]["access_token"]))).status_code == 200
+
+
+async def test_password_reset_cuts_jwt_keeps_pat(client, make_user):
+    """관리자 재설정도 옛 JWT 를 끊는다 — 발급한 PAT 는 그대로(사용자 결정 12-03 B7 「JWT 만 끊는다」)."""
+    u = await make_user(password="oldpassword1")
+    admin = await make_user(is_admin=True)
+    h = _auth(u["token"])
+    pat = await client.post(f"{API}/me/tokens", json={"name": "b7"}, headers=h)
+    assert pat.status_code in (200, 201), pat.text
+    ph = _auth(pat.json()["data"]["token"])
+    assert (await client.get(f"{API}/me", headers=ph)).status_code == 200
+
+    r = await client.post(f"{API}/admin/users/{u['id']}/password", json={"new_password": "newpassword2"},
+                          headers=_auth(admin["token"]))
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 401, "재설정 전 JWT 가 살아 있다"
+    assert (await client.get(f"{API}/me", headers=ph)).status_code == 200, "PAT 까지 끊겼다"
+    again = await client.post(f"{API}/auth/login", json={"email": u["email"], "password": "newpassword2"})
+    assert (await client.get(f"{API}/me", headers=_auth(again.json()["data"]["access_token"]))).status_code == 200
+    # 판을 싣지 않은 옛 꼴 JWT(배포 전 발급)는 판이 0 일 때만 통한다 — 이 사용자는 판이 올랐다.
+    from jose import jwt as _jwt
+    from app.config import settings
+    payload = _jwt.decode(u["token"], settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    payload.pop("tv", None)
+    legacy = _jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    assert (await client.get(f"{API}/me", headers=_auth(legacy))).status_code == 401
 
 
 # ── admin guard + management ────────────────────────────────────────────────

@@ -40,6 +40,9 @@ class User(Base):
     # 정규화는 값이 쌓인 뒤에. 빈 값끼리는 매칭되지 않는다(미설정끼리 보이면 사고다).
     department: Mapped[str | None] = mapped_column(String(120))
     team: Mapped[str | None] = mapped_column(String(120))
+    # 로그인 토큰 판 — JWT 가 이 값을 싣고, 다르면 거절한다. 비밀번호를 바꾸면(본인 · 관리자 재설정) 올린다 — 옛 JWT 가 끊긴다.
+    # PAT 는 이 값을 보지 않는다(사용자 결정 12-03 B7 「JWT 만 끊는다」).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -544,9 +547,12 @@ class Recipe(Base):
     origin: Mapped[str] = mapped_column(String(10), default="platform", nullable=False)  # platform | git
     # 지금 등록된 판 — 다른 사용자가 검색 · 실행하는 판이다. 없으면 아직 등록 전이다.
     current_version: Mapped[int | None] = mapped_column(Integer)
-    # 사람이 내린 것 — 검색 · 남의 실행에서 빠진다. 판의 상태는 그대로 둔다(기록이다).
+    # 사람이 내린 것 — 검색에서 빠진다. 이름으로 부른 get · run 은 재현성을 위해 그대로 돌고 경고를 싣는다(12-03 D2).
+    # 판의 상태는 그대로 둔다(기록이다).
     deprecated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deprecated_reason: Mapped[str | None] = mapped_column(Text)
+    # 내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null.
+    replaced_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

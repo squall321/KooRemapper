@@ -4782,6 +4782,9 @@ RecipeGetOut = _shape("RecipeGetOut", {
     "current_version": "등록 판 번호 — 없으면 null",
     "deprecated_at": "내린 때 — 안 내렸으면 null",
     "deprecated_reason": "내린 까닭",
+    "deprecated": "내렸으면 true — 내린 레시피도 이름으로는 그대로 돈다",
+    "replaced_by": "내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null",
+    "warning": "내린 레시피면 경고 한 문장(대신 쓸 레시피 포함) — 안 내렸으면 없다",
     "versions": "판(새 것부터) — version · status(draft · candidate · registered · superseded) · meta · checks · gate · code(볼 수 없으면 "
                 "null) · created_at · registered_at",
 })
@@ -4795,6 +4798,9 @@ RecipeRunOut = _shape("RecipeRunOut", {
     "error": "실패 까닭 — 성공이면 null",
     "sandbox": "샌드박스 층 정보",
     "elapsed_ms": "실행 시간(ms)",
+    "deprecated": "내린 레시피를 돌렸으면 true — 그래도 돈다(재현용)",
+    "replaced_by": "내린 레시피의 대신 쓸 레시피 이름 — 없으면 null",
+    "warning": "내린 레시피면 경고 한 문장 — 안 내렸으면 null",
     "hint": "다음 할 일",
 })
 RecipeProposeOut = _shape("RecipeProposeOut", {
@@ -4822,6 +4828,7 @@ RecipeDeprecateOut = _shape("RecipeDeprecateOut", {
     "name": "레시피 이름",
     "deprecated": "내렸으면 true",
     "reason": "남긴 까닭",
+    "replaced_by": "대신 쓸 레시피 이름 — 안 적었으면 null",
 })
 
 
@@ -5161,7 +5168,8 @@ async def recipe_get(name: Annotated[str, Field(description=_A_RECIPE_NAME)], ct
     recipe_run 전에 무엇을 하는지, 어떤 params 를 받는지 본다(`versions[].meta.params` 와 코드의 `params.get(...)`). 찾기는
     recipe_search.
     돌려주는 것 — `name` · `domain` · `origin`(platform 이 플랫폼에서 올림 · git 씨앗 · 내보낸 파일) · `current_version`(등록 판 —
-    없으면 null) · `deprecated_at` · `deprecated_reason` · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
+    없으면 null) · `deprecated_at` · `deprecated_reason` · `deprecated`(내렸으면 true — 그래도 돈다) · `replaced_by`(대신 쓸 레시피) ·
+    `warning`(내렸을 때만) · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
     후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 · 앞 판 호환) · gate(등록 근거) · code ·
     created_at · registered_at).
     ★코드는 등록 · 물러난 판과 내가 올린 판만 보인다 — 남의 초안 · 후보는 `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
@@ -5191,7 +5199,8 @@ async def recipe_run(
     recipe_search · recipe_get 으로 고른 레시피를 돌릴 때 쓴다. 결과가 쓸모 있었으면 recipe_evaluate 로 평가를 남겨라 — 그래야 그
     판이 등록 관문(recipe_register)에 걸린다. 부를 때마다 새 실행 · 새 잡이 생긴다.
     돌려주는 것 — `run_id` · `job_id` · `status`(queued · running · succeeded · failed) · `result` · `result_truncated` ·
-    `output_file_id` · `error` · `sandbox` · `elapsed_ms` · `hint`. 결과 전체는 세션 산출 파일(output_file_id — download_result)에 있고,
+    `output_file_id` · `error` · `sandbox` · `elapsed_ms` · `deprecated` · `replaced_by` · `warning`(내린 레시피도 재현용으로 돌고
+    경고를 싣는다 — 새 분석이면 replaced_by 를 쓴다) · `hint`. 결과 전체는 세션 산출 파일(output_file_id — download_result)에 있고,
     크면(기본 256 KB 넘음) `result` 에는 안내만 오고 `result_truncated:true` 다.
     ★wait_sec 안에 안 끝나면 그때 상태(queued · running)로 돌아온다 — 잡은 계속 돈다. get_job(job_id) 로 상태를, 끝난 뒤
     get_job_outputs · download_result 로 결과 파일을 본다. 도구 호출 기한에 걸려 run_id 를 못 받았으면 list_session_jobs 로 잡을 찾는다.
@@ -5213,6 +5222,7 @@ async def recipe_run(
         "result": last.get("result"), "result_truncated": last.get("result_truncated"),
         "output_file_id": last.get("output_file_id"), "error": last.get("error"),
         "sandbox": last.get("sandbox"), "elapsed_ms": last.get("elapsed_ms"),
+        "deprecated": bool(sub.get("deprecated")), "replaced_by": sub.get("replaced_by"), "warning": sub.get("warning"),
         "hint": "쓸모 있었으면 recipe_evaluate(run_id, useful=true, note=...) 로 근거를 남겨라",
     }
 
@@ -5287,14 +5297,21 @@ async def recipe_deprecate(
     reason: Annotated[str, Field(description="내리는 까닭(틀린 결과 · 더 나은 레시피로 대체 등) — recipe_get 의 deprecated_reason 으로 "
                                              "남는다. 최대 1000자.")],
     ctx: Context,
+    replaced_by: Annotated[str | None, Field(max_length=64, description="대신 쓸 레시피 이름 — 있는 · 안 내린 레시피여야 한다(아니면 "
+                                                                        "거절). 이름으로 부른 recipe_get · recipe_run 의 경고에 실린다. "
+                                                                        "비우면 없음.")] = None,
 ) -> RecipeDeprecateOut:
     """레시피를 내린다(올린 사람 · 시스템 관리자) — recipe_search 에서 빠지고 판 기록은 남는다.
 
     틀린 결과를 내거나 더 나은 레시피로 바뀌었을 때 쓴다. 판 하나가 아니라 레시피 전체를 내린다 — 코드만 고치려면 recipe_propose 로
     새 판을 올려 recipe_register 로 등록한다(앞 판은 물러난다). 왜 내리는지 reason 에 남긴다. 되살리는 도구는 없다.
-    ★검색에서만 빠진다 — 이름을 아는 사람의 recipe_get · recipe_run 은 막지 않는다.
-    돌려주는 것 — `name` · `deprecated` · `reason`."""
-    return await _post(ctx, f"/recipes/{_seg(name)}/deprecate", {"reason": reason})
+    ★검색에서만 빠진다 — 이름을 아는 사람의 recipe_get · recipe_run 은 재현성을 위해 그대로 돌고 deprecated · replaced_by ·
+    warning 을 싣는다.
+    돌려주는 것 — `name` · `deprecated` · `reason` · `replaced_by`."""
+    body = {"reason": reason}
+    if replaced_by:
+        body["replaced_by"] = replaced_by
+    return await _post(ctx, f"/recipes/{_seg(name)}/deprecate", body)
 
 
 

@@ -549,6 +549,31 @@ async def test_poll_asks_both_tools_with_the_registry_id(db, patched):
         await _cleanup(u.id)
 
 
+async def test_poll_skips_details_when_the_status_carries_word_and_ids(db, patched):
+    """KR-10 판 상태 응답은 낱말과 id 목록을 함께 싣는다 — 그러면 get_job_details 를 부르지 않는다(사용자 결정 12-03 D22). 판정은
+    두 번 부를 때와 같다(id 목록이 비면 아직 도는 것 · 낱말 completed 면 성공)."""
+    u, sid, wd = await _mk(db)
+    try:
+        for extra, expect in (({"state": "completed", "slurm_job_ids": ["101"]}, "succeeded"),
+                              ({"state": "unknown", "slurm_job_ids": []}, "running"),
+                              ({"state": "failed", "slurm_job_ids": [], "sphere_job_id": "202",
+                                "slurm_states": {"202": "FAILED"}}, "failed")):
+            env = _status_env({})
+            env["result"].update(extra)
+            fake = _Fake(status={"ok": True, "result": env}, details={"ok": False, "error": "should_not_be_called"})
+            job = await _poll_with(db, u.id, sid, wd, fake, patched)
+            assert fake.detail_calls == [], "id 목록이 상태에 있는데 get_job_details 를 불렀다"
+            assert job.status == expect, (extra, job.status)
+        # 낱말만 있고 id 목록이 없는 판 — 지금처럼 두 번 부른다.
+        env = _status_env({})
+        env["result"]["state"] = "completed"
+        fake = _Fake(status={"ok": True, "result": env})
+        await _poll_with(db, u.id, sid, wd, fake, patched)
+        assert fake.detail_calls, "id 목록이 없는 옛 판인데 get_job_details 를 건너뛰었다"
+    finally:
+        await _cleanup(u.id)
+
+
 async def test_an_unreadable_status_never_becomes_done(db, patched):
     """**이 시험이 이 파일의 이유다.** 모름이 완료로 새면 결과 없이 succeeded 가 뜬다."""
     u, sid, wd = await _mk(db)

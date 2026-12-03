@@ -142,6 +142,7 @@ async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:
         "current_version": r.current_version,
         "deprecated_at": r.deprecated_at.isoformat() if r.deprecated_at else None,
         "deprecated_reason": r.deprecated_reason,
+        **deprecation_note(r),
         "versions": [{
             "version": v.version, "status": v.status, "meta": v.meta,
             "checks": v.checks, "gate": v.gate,
@@ -507,17 +508,38 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
     }
 
 
-async def deprecate(db: AsyncSession, user, *, name: str, reason: str) -> dict:
+def deprecation_note(r: Recipe) -> dict:
+    """이름으로 부른 get · run 이 싣는 내림 표지 — 내린 레시피도 재현성을 위해 그대로 돈다(사용자 결정 12-03 D2).
+
+    안 내렸으면 `{"deprecated": False}`. 내렸으면 까닭 · 대신 쓸 레시피(적었으면) · 경고 한 문장.
+    """
+    if r.deprecated_at is None:
+        return {"deprecated": False}
+    warn = f"내린 레시피다({r.deprecated_reason or '까닭 없음'})"
+    warn += f" — 대신 {r.replaced_by} 를 쓴다" if r.replaced_by else " — 재현용으로만 쓴다"
+    return {"deprecated": True, "replaced_by": r.replaced_by, "warning": warn}
+
+
+async def deprecate(db: AsyncSession, user, *, name: str, reason: str, replaced_by: str | None = None) -> dict:
     from datetime import datetime, timezone
     r = await get_recipe(db, name)
     if r is None:
         raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
     if r.created_by != user.id and not user.is_system_admin:
         raise RecipeServiceError("올린 사람 또는 관리자만 내릴 수 있다")
+    if replaced_by:
+        if replaced_by == name:
+            raise RecipeServiceError("대신 쓸 레시피가 자기 자신이다")
+        alt = await get_recipe(db, replaced_by)
+        if alt is None:
+            raise RecipeServiceError(f"대신 쓸 레시피를 찾을 수 없다: {replaced_by}")
+        if alt.deprecated_at is not None:
+            raise RecipeServiceError(f"대신 쓸 레시피도 내린 것이다: {replaced_by}")
     r.deprecated_at = datetime.now(timezone.utc)
     r.deprecated_reason = (reason or "")[:1000]
+    r.replaced_by = replaced_by or None
     await db.commit()
-    return {"name": name, "deprecated": True, "reason": r.deprecated_reason}
+    return {"name": name, "deprecated": True, "reason": r.deprecated_reason, "replaced_by": r.replaced_by}
 
 
 # ── 기동 때 리포 씨앗 · 데이터 뿌리에서 읽어 들이기 ──────────────────────────

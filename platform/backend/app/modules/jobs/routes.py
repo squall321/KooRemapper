@@ -76,6 +76,17 @@ async def create_job(
             build_eng_meta(*(body.args.get(k) for k in ("project", "dev_rev", "variation", "doe")))
         except ValueError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"인자 검증 실패: 과제 메타 — {exc}")
+        # 과제 이름(project) — 판 확정과 같은 규칙(R-09)으로 허브 과제 하나로 풀어 그 과제명을 싣는다. 못 풀면 거절하고 후보를 낸다.
+        # 허브 거울이 빈 박스는 예전처럼 글자 그대로다(사용자 결정 12-03 B14 「R-09 와 같게」 · 요청 7-4).
+        if isinstance(body.args.get("project"), str) and body.args["project"].strip():
+            from app.modules.ontology import services as onto_svc
+
+            got = await onto_svc.resolve_confirm_task(db, body.args["project"])
+            if not got["ok"]:
+                names = " · ".join(c["key"] for c in got["candidates"]) or "없음"
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    f"인자 검증 실패: task_unresolved: project {got['detail']} — 후보: {names}")
+            body.args["project"] = got["key"]
 
     # gmsh 가 필요한 op 은 **큐에 넣기 전에** 확인한다(P1-9). 예전에는 그냥 넣었고, 잡이 한참
     # 돌다 `Gmsh failed (exit 32512)` 로 죽었다 — 사람은 자기 덱이 잘못된 줄 안다.

@@ -43,6 +43,7 @@ class RegisterBody(BaseModel):
 
 class DeprecateBody(BaseModel):
     reason: str = Field(default="", max_length=1000)
+    replaced_by: str | None = Field(default=None, max_length=64)   # 대신 쓸 레시피 이름(있는 · 안 내린 것)
 
 
 @router.post("/propose", status_code=status.HTTP_201_CREATED)
@@ -138,7 +139,9 @@ async def run_recipe(
         )
     except svc.RecipeServiceError as exc:
         raise _svc_error(exc)
-    return ok({"job_id": job.id, "run_id": run.id, "status": job.status})
+    # 내린 레시피도 돈다 — 표지와 경고를 싣는다(12-03 D2).
+    return ok({"job_id": job.id, "run_id": run.id, "status": job.status,
+               **svc.deprecation_note(await svc.get_recipe(db, name))})
 
 
 @router.post("/{name}/register")
@@ -162,8 +165,8 @@ async def deprecate_recipe(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """레시피를 내린다(올린 사람 · 관리자). 검색과 남의 실행에서 빠진다 — 판 기록은 남는다."""
+    """레시피를 내린다(올린 사람 · 관리자). 검색에서 빠진다 — 이름으로 부른 get · run 은 경고와 함께 돈다. 판 기록은 남는다."""
     try:
-        return ok(await svc.deprecate(db, user, name=name, reason=body.reason))
+        return ok(await svc.deprecate(db, user, name=name, reason=body.reason, replaced_by=body.replaced_by))
     except svc.RecipeServiceError as exc:
         raise _svc_error(exc)

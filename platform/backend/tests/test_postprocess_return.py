@@ -999,3 +999,40 @@ async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, own
     assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w and "duplicate_relation" in w for w in j.warnings or []), j.warnings
     rid = j.external_ref["report_ids"][0]
     assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
+
+
+@_aio
+async def test_the_project_is_resolved_to_a_hub_task_or_refused(db, owner, api):
+    """과제 이름(project)은 판 확정과 같은 규칙(R-09)으로 푼다 — 과제코드를 적으면 과제명으로 싣고, 못 풀면 422 와 후보
+    (사용자 결정 12-03 B14 「R-09 와 같게」). 허브 거울이 빈 박스는 글자 그대로다 — 위의 시험들이 `DEMO` 로 잰다."""
+    import uuid
+
+    from app.database import SessionLocal
+    from app.models import OntoObject, OntoRelation
+    from app.modules.ontology import services as onto
+    from app.runner import sp_core
+
+    u, s = owner
+    await _hold_session(db, u, s)
+    h = await _login(api, u)
+    t = uuid.uuid4().hex[:12]
+    name, code = f"과제-{t}", f"TC{t}"
+    await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": name, "label": f"과제 {name}", "status": "active",
+                                                  "updated_at": "T1", "properties": {"task_code": code}}])
+    await db.commit()
+    try:
+        r = await api.post(f"/api/v1/sessions/{s.id}/jobs", headers=h,
+                           json={"operation": "postprocess", "args": _args(job_key="stcx:0", project=f" {code} ")})
+        assert r.status_code == 201, r.text
+        job = await db.get(Job, r.json()["data"]["id"])
+        await db.refresh(job)
+        assert job.args["project"] == name, job.args
+        r = await api.post(f"/api/v1/sessions/{s.id}/jobs", headers=h,
+                           json={"operation": "postprocess", "args": _args(job_key="stcx:0", project=name.upper() + "x")})
+        assert r.status_code == 422 and "task_unresolved" in r.text, r.text
+    finally:
+        async with SessionLocal() as d2:
+            await d2.execute(delete(OntoRelation).where(OntoRelation.src_key.like(f"{name}@%")))
+            await d2.execute(delete(OntoRelation).where(OntoRelation.dst_key.like(f"{name}@%")))
+            await d2.execute(delete(OntoObject).where(OntoObject.key == name))
+            await d2.commit()

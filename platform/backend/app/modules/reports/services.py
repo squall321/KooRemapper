@@ -967,7 +967,9 @@ def _find_reports_query(
     if drop_height is not None:
         stmt = stmt.where(ImpactReport.drop_height.between(drop_height - height_tol, drop_height + height_tol))
     if severity:
-        want = {"CRITICAL": ["CRITICAL"], "WARNING": ["CRITICAL", "WARNING"]}.get(severity.upper(), [severity.upper()])
+        # 「이 심각도 이상」 — INFO 는 셋 모두(예전엔 INFO 만 걸렸다 · 사용자 결정 12-03 D1).
+        sev = severity.upper()
+        want = [k for k, v in _SEVERITY_RANK.items() if v >= _SEVERITY_RANK[sev]] if sev in _SEVERITY_RANK else [sev]
         stmt = stmt.where(ImpactReport.max_severity.in_(want))
     if min_worst_stress is not None:
         stmt = stmt.where(ImpactReport.worst_stress >= min_worst_stress)
