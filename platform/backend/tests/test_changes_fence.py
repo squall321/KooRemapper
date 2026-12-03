@@ -70,6 +70,14 @@ async def _session(u, **cols) -> str:
     return sid
 
 
+@pytest.fixture(autouse=True)
+def _fresh_only(monkeypatch):
+    """이 시험이 시작한 뒤 열린 트랜잭션만 센다 — 질의의 나머지는 그대로. 같은 프로세스의 앞 시험이 끊고 남긴 접속(idle in transaction)
+    이나 공유 시험 DB 의 남의 긴 트랜잭션이 울타리를 그 시각에 묶으면(울타리는 맞게 도는 것이다) 「나왔다」 를 볼 수 없다."""
+    t = datetime.now(timezone.utc)
+    monkeypatch.setattr(svc, "_ACTIVITY", text(svc._ACTIVITY.text + f" AND (xact_start IS NULL OR xact_start >= '{t.isoformat()}')"))
+
+
 def _ids(d: dict) -> list[str]:
     return [e["id"] for e in d["events"]]
 

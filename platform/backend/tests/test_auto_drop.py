@@ -338,17 +338,21 @@ async def test_app_version_is_never_empty_even_without_a_binary_revision(info, m
 
 async def test_the_worker_sweep_finishes_a_run_and_emits_its_event_without_anyone_asking(db, ready, monkeypatch):
     """stcx 잡이 Slurm 번호를 얻으면 쓸기가 후처리를 예약하고, 예약이 리포트를 들이면 done 으로 닫는다 — auto_status · auto_result 를
-    부르지 않는다. 끝난 시각은 닫는 트랜잭션 안의 DB 시각이고 만든 사람의 바뀐 것 목록에 auto_run.finished 가 난다."""
-    import asyncio
-    import time
+    부르지 않는다. 끝난 시각은 닫는 트랜잭션 안의 DB 시각이고 만든 사람의 바뀐 것 목록에 auto_run.finished 가 난다.
+    울타리는 걷는다 — 공유 시험 DB 의 남의 열린 트랜잭션이 울타리를 쥘 수 있고, 울타리는 test_changes_fence 가 잰다."""
+    from app.modules.changes import services as changes_svc
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from group_helpers import auth, client
 
     async def nobody(*_a, **_k):
         raise AssertionError("이 시험은 auto_status · auto_result 를 부르지 않는다")
+
+    async def open_ended(_db):
+        return datetime.max.replace(tzinfo=timezone.utc), ""
     monkeypatch.setattr(drop, "status", nobody)
     monkeypatch.setattr(drop, "result", nobody)
+    monkeypatch.setattr(changes_svc, "_horizon", open_ended)
     u = await _user(db)
     try:
         ready(u)
@@ -367,17 +371,11 @@ async def test_the_worker_sweep_finishes_a_run_and_emits_its_event_without_anyon
         assert await drop.advance_due() >= 1
         await db.refresh(run)
         assert (run.stage, run.report_id) == ("done", rid) and run.finished_at is not None
-        await db.commit()                            # 이 시험의 읽기 트랜잭션을 닫는다 — 열어 두면 울타리가 그 시각에 묶인다
         async with client() as c:
-            deadline, seen = time.monotonic() + 30, []
-            while time.monotonic() < deadline:
-                r = await c.get("/api/v1/changes", params={"kinds": "dynaforge.auto_run.finished", "limit": 500,
-                                                           "since": run.created_at.isoformat()}, headers=auth(u))
-                assert r.status_code == 200, r.text
-                seen = [e for e in r.json()["data"]["events"] if e["id"] == run.run_ref]
-                if seen:
-                    break
-                await asyncio.sleep(0.4)
+            r = await c.get("/api/v1/changes", params={"kinds": "dynaforge.auto_run.finished", "limit": 500,
+                                                       "since": run.created_at.isoformat()}, headers=auth(u))
+        assert r.status_code == 200, r.text
+        seen = [e for e in r.json()["data"]["events"] if e["id"] == run.run_ref]
         assert seen and seen[0]["state"] == "done" and seen[0]["report_id"] == rid, seen
         assert datetime.fromisoformat(seen[0]["at"]) == run.finished_at
     finally:
