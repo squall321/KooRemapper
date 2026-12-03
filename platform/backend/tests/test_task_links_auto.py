@@ -35,12 +35,23 @@ from app.runner import sp_core
 from app.shared import security, storage
 from app.worker import plm_sync
 
-# 받기 잠금은 시험마다 제 이름으로(`conftest.own_sync_lock`) — 진짜 받기를 돌리는 시험은 이 파일에 없다
+# 받기 잠금은 시험마다 제 이름으로(`conftest.own_sync_lock`). 받기(`sync_once`)를 돌리는 시험은 허브 쪽(`sync_all`)과 층 2 반영
+# (`reflect_after_sync` — DB 의 우리 판 전부를 본다)을 가짜로 바꾸고(`quiet_reflect`) 받기 뒤 잇기만 진짜로 돈다 — 시험 이름의 잠금 아래에서
+# 진짜 반영이 떠 있는 워커의 받기와 겹치지 않게(다음 판 목록 11-15)
 pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.usefixtures("own_sync_lock")]
 
 P = "/api/v1"
 _SPHERE = Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html")
 needs_sphere = pytest.mark.skipif(not _SPHERE.exists(), reason="sphere 샘플 없음")
+
+
+@pytest.fixture()
+def quiet_reflect(monkeypatch):
+    """받기 안의 층 2 반영을 옮긴 것 없는 수로 — 이 파일의 받기 시험은 받기 뒤 잇기를 잰다(반영은 test_plm_sync · test_sp_layer2 가 잰다)."""
+    async def fake(_db):
+        return {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0, "models": 0,
+                "dropped": [], "merged_waiting": 0, "deferred": 0}
+    monkeypatch.setattr(onto, "reflect_after_sync", fake)
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +63,20 @@ def ontology_on(monkeypatch):
 
 def _tag() -> str:
     return ulid.new().str.lower()          # 통째로 — 앞자리는 시각이라 잘라 쓰면 1초 안에 겹친다(시험 격리)
+
+
+async def test_every_receive_in_this_file_runs_with_a_quiet_reflect():
+    """받기(`sync_once`)를 부르는 시험은 모두 `quiet_reflect` 를 쓴다 — 빠지면 시험 이름의 잠금 아래에서 진짜 층 2 반영이 DB 의 우리 판
+    전부를 고칠 수 있다(다음 판 목록 11-15 — 넷이 그랬다)."""
+    import ast
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    def calls_receive(f) -> bool:
+        return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "sync_once"
+                   for n in ast.walk(f))
+    tests = [f for f in tree.body if isinstance(f, ast.AsyncFunctionDef) and f.name.startswith("test_")]
+    receiving = [f for f in tests if calls_receive(f)]
+    bad = [f.name for f in receiving if "quiet_reflect" not in [a.arg for a in f.args.args]]
+    assert len(receiving) >= 4 and bad == [], (len(receiving), bad)
 
 
 async def test_this_file_takes_its_own_receive_lock():
@@ -484,7 +509,7 @@ def _fake_receive(task: str, code: str):
     return fake
 
 
-async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_on, monkeypatch):
+async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_on, monkeypatch, quiet_reflect):
     t = _tag()
     task, code = f"AL-{t}", f"ALC-{t}"
     u, s = await _owner(db, commit=True)
@@ -552,7 +577,7 @@ async def test_with_the_feature_off_a_receive_does_not_link(db, monkeypatch):
     assert got["skipped"] == "off" and "KOORM_ONTOLOGY=0" in got["detail"], got
 
 
-async def test_a_broken_link_after_a_receive_keeps_what_was_received(db, hub_on, monkeypatch):
+async def test_a_broken_link_after_a_receive_keeps_what_was_received(db, hub_on, monkeypatch, quiet_reflect):
     async def boom(_db, **_kw):
         raise RuntimeError("잇기 결함")
 
@@ -895,7 +920,7 @@ async def test_a_link_that_breaks_in_the_database_never_drops_the_metadata_save(
         await _drop(db, *mine, keys=[task, other])
 
 
-async def test_a_receive_leaves_an_unlinked_report_unlinked_and_counts_it(db, hub_on, monkeypatch):
+async def test_a_receive_leaves_an_unlinked_report_unlinked_and_counts_it(db, hub_on, monkeypatch, quiet_reflect):
     t = _tag()
     task, code = f"AL-{t}", f"ALC-{t}"
     u, s = await _owner(db, commit=True)
@@ -1729,7 +1754,7 @@ async def test_label_only_deprecated_and_deleted_names_follow_the_same_judgement
         await db.rollback()
 
 
-async def test_a_receive_leaves_a_line_linked_literally_through_a_dangling_alias_where_it_is(db, hub_on, monkeypatch):
+async def test_a_receive_leaves_a_line_linked_literally_through_a_dangling_alias_where_it_is(db, hub_on, monkeypatch, quiet_reflect):
     """받기 한 번을 끝까지 돌려도(층 1 받기 → 층 2 반영 → 커밋 → 받기 뒤 자동 잇기) 끝이 거울에 없는 별칭만 맞아 글자 그대로 이은 선은
     그대로다 — 옮기지도 떼지도 다시 찍지도 않고 수로만 센다(자동 잇기는 그 이름을 잇지 않는다 — 판정 그대로). 받기가 그 별칭의 끝을
     가져오면 그때 그 과제의 판으로 옮긴다(`rule`) — 같은 받기 길이 이 리포트를 정말 본다는 대조이기도 하다."""
