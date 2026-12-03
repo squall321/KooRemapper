@@ -332,3 +332,114 @@ async def test_app_version_is_never_empty_even_without_a_binary_revision(info, m
     monkeypatch.setattr(bi, "build_info", lambda _p: {"revision": "6a90a4166a4e34613d71f6ab11bfc2831fd23973"})
     assert drop.app_version() == "6a90a416"
 
+
+
+# ── 워커의 쓸기 — 아무도 auto_status 를 묻지 않아도 실행이 끝난다(바뀐 것 목록 auto_run.finished) ──────────────────────────
+
+async def test_the_worker_sweep_finishes_a_run_and_emits_its_event_without_anyone_asking(db, ready, monkeypatch):
+    """stcx 잡이 Slurm 번호를 얻으면 쓸기가 후처리를 예약하고, 예약이 리포트를 들이면 done 으로 닫는다 — auto_status · auto_result 를
+    부르지 않는다. 끝난 시각은 닫는 트랜잭션 안의 DB 시각이고 만든 사람의 바뀐 것 목록에 auto_run.finished 가 난다."""
+    import asyncio
+    import time
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+
+    async def nobody(*_a, **_k):
+        raise AssertionError("이 시험은 auto_status · auto_result 를 부르지 않는다")
+    monkeypatch.setattr(drop, "status", nobody)
+    monkeypatch.setattr(drop, "result", nobody)
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "4343"}))
+        await db.commit()
+        assert await drop.advance_due() >= 1
+        await db.refresh(run)
+        assert run.stage == "postprocess" and run.postprocess_job_id, run.stage
+        rid = uuid.uuid4().hex[:26].upper()
+        db.add(ImpactReport(id=rid, session_id=run.run_session_id, user_id=u.id, kind="sphere"))
+        await db.execute(update(Job).where(Job.id == run.postprocess_job_id)
+                         .values(status="succeeded", finished_at=func.clock_timestamp(), external_ref={"report_ids": [rid]}))
+        await db.commit()
+        assert await drop.advance_due() >= 1
+        await db.refresh(run)
+        assert (run.stage, run.report_id) == ("done", rid) and run.finished_at is not None
+        await db.commit()                            # 이 시험의 읽기 트랜잭션을 닫는다 — 열어 두면 울타리가 그 시각에 묶인다
+        async with client() as c:
+            deadline, seen = time.monotonic() + 30, []
+            while time.monotonic() < deadline:
+                r = await c.get("/api/v1/changes", params={"kinds": "dynaforge.auto_run.finished", "limit": 500,
+                                                           "since": run.created_at.isoformat()}, headers=auth(u))
+                assert r.status_code == 200, r.text
+                seen = [e for e in r.json()["data"]["events"] if e["id"] == run.run_ref]
+                if seen:
+                    break
+                await asyncio.sleep(0.4)
+        assert seen and seen[0]["state"] == "done" and seen[0]["report_id"] == rid, seen
+        assert datetime.fromisoformat(seen[0]["at"]) == run.finished_at
+    finally:
+        await _cleanup([u])
+
+
+async def test_two_advances_at_once_reserve_one_postprocess(db, ready):
+    """쓸기와 auto_status 가 같은 실행을 함께 밀어도 후처리 예약은 하나다 — 실행 행을 잠그고 새로 읽는다."""
+    import asyncio
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "4444"}))
+        await db.commit()
+
+        async def push():
+            async with SessionLocal() as x:
+                await drop.advance(x, await x.get(AutoRun, got["run_ref"]))
+        await asyncio.gather(push(), push(), push())
+        n = (await db.execute(select(func.count()).select_from(Job).where(
+            Job.session_id == run.run_session_id, Job.operation == drop.POSTPROCESS_OP))).scalar_one()
+        assert n == 1, f"후처리 예약이 {n}개 생겼다"
+    finally:
+        await _cleanup([u])
+
+
+async def test_the_worker_loop_runs_the_sweep(monkeypatch):
+    """워커 고리가 스캔마다 쓸기를 부른다 — 고리를 한 바퀴 돌려 본다(다른 스캔 · 잡 집기는 빈 대역)."""
+    import asyncio
+
+    from app.worker import postprocess_return, runner_loop as rl
+
+    class _NoDb:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def _noop(*_a, **_k):
+        return 0
+
+    async def _none(_db):
+        return None
+    called = []
+
+    async def sweep(*_a, **_k):
+        called.append(1)
+        rl._stop.set()
+        return 0
+    monkeypatch.setattr(rl, "SessionLocal", _NoDb)
+    monkeypatch.setattr(rl, "_claim_one", _none)
+    monkeypatch.setattr(rl, "reconcile_orphans", _noop)
+    monkeypatch.setattr(rl, "_poll_external_once", _noop)
+    monkeypatch.setattr(postprocess_return, "poll_due", _noop)
+    monkeypatch.setattr(rl.plm_sync, "enabled", lambda: False)
+    monkeypatch.setattr(drop, "advance_due", sweep)
+    rl._stop.clear()
+    try:
+        await asyncio.wait_for(rl._loop(), 15)
+    finally:
+        rl._stop.clear()
+    assert called, "워커 고리가 자동 실행 쓸기를 부르지 않았다"

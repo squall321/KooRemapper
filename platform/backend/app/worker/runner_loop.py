@@ -930,6 +930,12 @@ async def _loop() -> None:
                 await postprocess_return.poll_due()
             except Exception:
                 logger.exception("postprocess reservation poll failed")
+            # 자동 파이프라인 실행을 민다 — 안의 잡이 끝나면 포털이 묻지 않아도 실행이 끝난다(바뀐 것 목록의 auto_run.finished)
+            try:
+                from app.modules.auto import drop as auto_drop
+                await auto_drop.advance_due()
+            except Exception:
+                logger.exception("auto run sweep failed")
 
         if plm_sync.enabled() and loop_now >= next_plm:
             next_plm = loop_now + max(60, settings.sp_core_sync_sec)

@@ -2,8 +2,9 @@
 """포털 계약 v1.1 §2 · 계획 docs/01-plan/features/auto-pipeline-1127.plan.md · 사용자 결정 11-27(맥락 1 · 3절).
 
 사슬 — 원천 세션의 덱 → 실행 세션(제출 계정 소유)에 복사 → op `stcx_fullangle_drop` 잡 → 그 잡이 Slurm 잡 번호를 얻으면 op
-`postprocess` 예약(job_key `stcx:<번호>`) → 예약이 sphere 리포트를 반입하면 done. 사슬은 `auto_status` · `auto_result` 를 부를 때
-앞으로 민다(포털이 상태를 묻는다). 제출 잡 · 예약 잡은 워커가 평소처럼 돌린다.
+`postprocess` 예약(job_key `stcx:<번호>`) → 예약이 sphere 리포트를 반입하면 done. 사슬은 `auto_status` · `auto_result` 를 부를 때와
+워커가 스캔마다 쓸 때(`advance_due` — 안의 잡이 끝났거나 Slurm 번호를 얻은 실행) 앞으로 민다 — 아무도 묻지 않아도 끝나고
+`dynaforge.auto_run.finished` 가 난다. 제출 잡 · 예약 잡은 워커가 평소처럼 돌린다.
 
 판정 — 기준이 없다(사용자 결정 「기준 없이 수치만」). verdict 는 늘 unknown 이고 metrics 에 limit 이 없다. 수치의 단위는 sphere
 리포트의 단위계에서 읽는다 — KooD3plotReader `koo_deep_report/ontology/package.py` 의 환산표와 같다(ton-mm-s · g-mm-ms 는 MPa,
@@ -11,20 +12,24 @@ SI 는 Pa 를 MPa 로, ton-mm-ms 는 일관 단위계가 아니라 모름). 단�
 """
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 
 import ulid
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
+from app.database import SessionLocal
 from app.models import AutoRun, ImpactReport, Job, Session, SessionFile, User
 from app.modules.auto import services as src
 from app.modules.auto.services import AutoError
 from app.runner import catalog
 from app.shared import storage, visibility
 
+logger = logging.getLogger(__name__)
 STCX_OP = "stcx_fullangle_drop"
 POSTPROCESS_OP = "postprocess"
 NCPU_DEFAULT = 2                       # stcx 는 각도마다 Slurm 잡 하나 — ncpu 기본 2(SmartTwinMCP)
@@ -208,9 +213,13 @@ def _close(run: AutoRun, stage: str, detail: str | None = None) -> None:
 
 
 async def advance(db, run: AutoRun) -> None:
-    """사슬을 한 걸음씩 민다 — 여러 번 불러도 같다. 끝난 실행은 그대로."""
+    """사슬을 한 걸음씩 민다 — 여러 번 불러도 같다. 끝난 실행은 그대로.
+
+    실행 행을 잠그고 새로 읽은 뒤 판단한다 — 워커의 쓸기와 auto_status 가 같은 실행을 함께 밀면 후처리 예약이 둘 생겼다."""
     if run.stage in TERMINAL:
         return
+    await db.execute(select(AutoRun).where(AutoRun.run_ref == run.run_ref).with_for_update()
+                     .execution_options(populate_existing=True))
     stcx, pp = await _jobs(db, run)
     if run.stage == "stcx":
         if stcx is None:
@@ -259,6 +268,35 @@ async def advance(db, run: AutoRun) -> None:
             _close(run, "cancelled", "후처리 예약이 취소됐다")
     await db.commit()
     await db.refresh(run)               # updated_at 은 DB 가 고친다(onupdate) — 읽기 전에 다시 받는다
+
+
+async def advance_due(limit: int = 50) -> int:
+    """워커가 스캔마다 부른다 — 안의 잡이 움직인 실행(stcx 잡이 끝났거나 Slurm 번호를 얻었다 · 후처리 예약이 끝났다 · 잡이 없다)을
+    민다. 포털이 auto_status 를 묻지 않아도 실행이 끝나고 끝난 시각은 그 트랜잭션 안에서 적힌다. 실행마다 따로 커밋하고, 하나가 깨져도
+    다음 실행을 본다. 민 실행 수를 돌려준다."""
+    stcx, pp = aliased(Job), aliased(Job)
+    ended = sorted(_JOB_FAILED | _JOB_CANCELLED | {"succeeded"})
+    moved = or_(
+        and_(AutoRun.stage == "stcx", or_(stcx.id.is_(None), stcx.status.in_(ended),
+                                          stcx.external_ref["slurm_job_id"].astext.is_not(None))),
+        and_(AutoRun.stage == "postprocess", or_(pp.id.is_(None), pp.status.in_(ended))),
+    )
+    async with SessionLocal() as db:
+        refs = list((await db.execute(
+            select(AutoRun.run_ref).outerjoin(stcx, stcx.id == AutoRun.stcx_job_id)
+            .outerjoin(pp, pp.id == AutoRun.postprocess_job_id)
+            .where(AutoRun.stage.not_in(TERMINAL), moved).order_by(AutoRun.created_at).limit(limit)
+        )).scalars())
+        await db.commit()
+        for ref in refs:
+            try:
+                run = await db.get(AutoRun, ref)
+                if run is not None:
+                    await advance(db, run)
+            except Exception:  # noqa: BLE001 — 실행 하나가 깨져도 다음 실행을 민다
+                logger.exception("auto run %s advance crashed", ref)
+                await db.rollback()
+    return len(refs)
 
 
 def state_of(run: AutoRun, jobs: tuple[Job | None, Job | None]) -> dict:

@@ -751,6 +751,8 @@ async def test_v9_the_concurrency_cap_holds_through_a_launcher(tmp_path, monkeyp
     monkeypatch.setattr(rl, "reconcile_orphans", _noop)
     monkeypatch.setattr(rl, "_poll_external_once", _noop)
     monkeypatch.setattr(rl.plm_sync, "enabled", lambda: False)
+    from app.modules.auto import drop as auto_drop
+    monkeypatch.setattr(auto_drop, "advance_due", _noop)        # 공유 시험 DB 의 남의 자동 실행을 밀지 않는다
     rl._stop.clear()
     loop_task = asyncio.create_task(rl._loop())
     try:
