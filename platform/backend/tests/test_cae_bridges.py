@@ -791,6 +791,48 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
 
 
 @ON_SESSION_LOOP
+async def test_the_bridge_decider_shows_in_full_only_to_the_report_owner(db, mirror, monkeypatch):
+    """F-09 — 같은 소속으로 리포트를 읽는 사람은 사람 선을 확정한 사람(`decided_by`)을 이름 · 가린 이메일로 본다(이 시험의 사용자는
+    이름이 없어 가린 이메일). 리포트 주인은 그대로다(관리자가 그은 선도). 끊긴 사람 선(stale)도 같다."""
+    from app.config import settings
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    from app.shared.identity import mask_email
+
+    monkeypatch.setattr(settings, "heax_gateway_secret", SECRET)
+    owner, rep = await _make(db, shared=AFF)
+    reader, _ = await _make(db, with_report=False)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        app = create_app()
+        url = f"/api/v1/reports/{rep.id}/cae/bridges"
+        async with _client(app) as c:
+            app.dependency_overrides[get_current_user] = lambda: admin
+            assert (await c.post(url, json={"src_key": "part/1", "dst_key": "cbt:metal-a"})).status_code == 200
+            app.dependency_overrides[get_current_user] = lambda: owner
+            assert (await c.post(url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})).status_code == 200
+        await svc.attach_ontology(db, rep, _raw(_without_finding(_pkg(), "finding/22")))     # finding/22 의 선이 끊긴 선이 된다
+
+        async def deciders(who, headers=None):
+            app.dependency_overrides[get_current_user] = lambda: who
+            async with _client(app) as c:
+                r = await c.get(f"/api/v1/reports/{rep.id}/cae", headers=headers or {})
+            assert r.status_code == 200, r.text
+            b = r.json()["data"]["bridges"]
+            return ({x["src_key"]: x["decided_by"] for x in b["lines"] + b["stale"] if x["basis"] == "human"}, r.text)
+
+        full = {"part/1": admin.email, "finding/22": owner.email}
+        assert (await deciders(owner))[0] == full, "리포트 주인은 제 리포트의 선을 그대로 본다(관리자가 그은 것도)"
+        # 시스템 관리자는 이 보기를 열지 못한다(읽기 관문은 소유 · 같은 소속 · 보이는 세션 — 그대로다). 관리자 규칙은 identity 시험이 잰다
+        seen, text = await deciders(reader, _aff_headers(reader.email))
+        assert seen == {"part/1": mask_email(admin.email), "finding/22": mask_email(owner.email)}, seen
+        assert owner.email not in text and admin.email not in text, "같은 소속 읽기 응답 어디에도 이메일이 없어야 한다"
+    finally:
+        await _drop(db, owner, reader, admin)
+
+
+@ON_SESSION_LOOP
 async def test_rest_refusals_carry_their_status_and_reason(db, mirror):
     from app.main import create_app
     from app.shared.auth import get_current_user

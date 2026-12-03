@@ -3265,7 +3265,8 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
     add · drop, 사람 선 객체를 부르는 글이 바뀌었으면 renamed). 규칙 선은 부르는 칸(파트 name · 소견 title · 캠페인 scenario_kind)의 글이
     살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다. 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
     사람 선으로 확정하거나 지우는 것은 MCP 도구가 아니라 REST POST · DELETE /reports/{id}/cae/bridges 다(리포트 주인 · 시스템 관리자).
-    다리 보기만 깨지면 bridges 는 {"error": …} 이고 나머지는 그대로 온다."""
+    사람 선의 decided_by(확정한 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린
+    이메일이다. 다리 보기만 깨지면 bridges 는 {"error": …} 이고 나머지는 그대로 온다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/cae")
 
 
@@ -4532,8 +4533,9 @@ ListTasksOut = _shape("ListTasksOut", {
 TaskRevisionsOut = _shape("TaskRevisionsOut", {
     "task": "물은 과제명",
     "task_found": "거울에 있는 과제거나 개정이 있으면 true — false 면 모르는 과제",
-    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by · "
-                 "decided_at · model · supersedes(앞 판 key) · reports(읽을 수 있는 리포트 id)",
+    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by(확정한 "
+                 "사람 — 본인 · 시스템 관리자만 이메일, 그 밖에는 이름 · 가린 이메일) · decided_at · model · supersedes(앞 판 key) · "
+                 "reports(읽을 수 있는 리포트 id)",
     "scope": "all(시스템 관리자 — 리포트 전부) · readable(읽을 수 있는 리포트만)",
     "reason": "unknown_task — task_found 가 false 일 때만",
     "hint": "모르는 과제일 때 다음 할 일",
@@ -4739,6 +4741,7 @@ async def task_revisions(task_key: Annotated[str, Field(description=_A_TASK_KEY)
     어느 판인지는 report_revision 이다. 판끼리 리포트를 파트별로 견주려면 여기서 얻은 id 를 compare_reports 로 넘긴다.
     돌려주는 것 — `task` · `task_found` · `revisions[]`(key `<과제명>@<code>` · code · phase · round · rev_seq · rev_source(manual 이면
     사람이 확정한 판) · decided_by · decided_at · model · supersedes · reports) · `scope`. 상한 · 페이지 없이 전부 온다.
+    decided_by(확정한 사람)는 본인 · 시스템 관리자에게만 이메일 그대로이고, 그 밖에는 이름 · 가린 이메일(`k***@도메인`)이다.
     ★`task_found:false`(reason `unknown_task`)면 정본에 그 과제가 없다 — 개정이 0 인 것과 다르다. 과제코드를 넣었을 수 있으니
     list_tasks 로 과제명을 먼저 찾는다.
     ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션)만 온다 — `scope` 가 readable 이면 전사 수가
@@ -4879,7 +4882,10 @@ async def ontology_object(
     ★허브가 바꾼 옛 식별자로 물으면 `object:null` 과 `renamed_to`(지금 key)가 온다 — 「없다」 가 아니다. 받은 적이 없는 key 는
     거절된다(HTTP 404).
     ★끝이 리포트인 선(개정에 달린 리포트)은 읽을 수 있는 리포트만 보인다 — `scope` 가 readable 이면 전부가 아니다(시스템 관리자는
-    all). 선 수에 상한 · 페이지는 없다."""
+    all). 선 수에 상한 · 페이지는 없다.
+    ★개정(dev_revision)의 사람 칸 — decided_by 와 옮긴 기록(moves[].by)은 본인 · 시스템 관리자만 이메일 그대로(그 밖에는 이름 · 가린
+    이메일), 판의 메모(note)와 옮긴 기록의 관리자 메모는 쓴 사람 · 시스템 관리자만 본다(그 밖에는 note 가 빠지고 note_hidden ·
+    why_hidden 이 true)."""
     return await _get(ctx, f"/ontology/objects/{_seg(type_slug)}/{_seg_key(key)}")
 
 
