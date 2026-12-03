@@ -2262,6 +2262,50 @@ async def test_a_human_line_follows_its_core_end_when_the_hub_changes_the_key(db
         await _drop(db, u)
 
 
+@ON_SESSION_LOOP
+async def test_a_human_line_dropped_onto_an_existing_pair_hands_its_memo_over(db, mirror):
+    """허브가 코어 끝의 key 를 바꿨는데 같은 해석 객체에서 새 key 로 가는 사람 선이 이미 있으면 옛 줄을 지운다 — 그때 옛 줄의 메모를 버리지
+    않는다. 남는 줄에 메모가 없으면 옛 줄의 메모 · 쓴 사람을 한 벌로 옮기고(쓴 사람이 안 적힌 옛 메모는 그대로 안 적힌 채 — 관리자만 본다),
+    둘 다 있으면 남는 줄 것 그대로다(덧붙이지 않는다). 확정한 사람은 남는 줄 것이다. 예전엔 옛 줄의 메모 · 쓴 사람 · 확정한 사람이 말없이
+    사라졌다(검토 rv_beta2)."""
+    from app.modules.ontology import services as onto
+    old, new = "cbt:fm-memo-old", "cbt:fm-memo-new"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        for k in (old, new):
+            db.add(OntoObject(type_slug="failure_mode", key=k, label=k, status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        # finding/7 — 옛 줄에만 메모 · finding/9 — 둘 다 메모 · finding/11 — 옛 줄에만 쓴 사람이 안 적힌 메모(그 칸을 두기 전의 행)
+        for src, (old_by, old_note), (new_by, new_note) in (("finding/7", ("o@x", "옛 메모"), ("p@x", "")),
+                                                             ("finding/9", ("o@x", "옛 메모"), ("p@x", "새 메모")),
+                                                             ("finding/11", ("o@x", "쓴 사람 없는 메모"), ("p@x", ""))):
+            assert (await br.confirm(db, rep, src_key=src, dst_key=old, by=old_by, note=old_note))["ok"]
+            assert (await br.confirm(db, rep, src_key=src, dst_key=new, by=new_by, note=new_note))["ok"]
+        legacy = (await _lines(db, rid))[("finding/11", old)]
+        legacy.properties = {k: v for k, v in legacy.properties.items() if k != "note_by"}
+        await db.commit()
+        await db.execute(delete(OntoObject).where(OntoObject.key == old, OntoObject.report_id.is_(None)))
+        db.add(OntoPreviousKey(type_slug="failure_mode", old_key=old, key=new))
+        await db.commit()
+
+        await onto.reflect_after_sync(db)
+        lines = await _lines(db, rid)
+        memo = {k: {f: lines[(k, new)].properties.get(f) for f in ("note", "note_by", "decided_by")}
+                for k in ("finding/7", "finding/9", "finding/11")}
+        assert not [k for k in lines if k[1] == old and k[0] in memo], "옛 줄이 남았다"
+        assert memo == {"finding/7": {"note": "옛 메모", "note_by": "o@x", "decided_by": "p@x"},
+                        "finding/9": {"note": "새 메모", "note_by": "p@x", "decided_by": "p@x"},
+                        "finding/11": {"note": "쓴 사람 없는 메모", "note_by": None, "decided_by": "p@x"}}, memo
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new]), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == old))
+        await db.commit()
+        await _drop(db, u)
+
+
 # ── 리포트를 지우면 그 꾸러미 파일도(검토 2차 11-11) ─────────────────────────────────────────────────────
 
 @ON_SESSION_LOOP

@@ -540,7 +540,11 @@ async def follow_renamed_ends(db, ids: list[int]) -> int:
     """리포트 행을 잠근 뒤 — 그 사람 선을 다시 읽어 끝을 지금 key 로 옮긴다. 옮긴 선 수. 커밋은 부르는 쪽(받기).
 
     같은 해석 객체에서 새 key 로 가는 선이 이미 있으면 — 사람 선이면 옛 줄을 지운다(남은 것이 그 짝이다), 규칙 선이면 그 규칙 선을
-    지우고 사람 선을 옮긴다(사람이 이긴다 — 다시 지으면 다대일은 규칙이 그 객체를 건너뛰고 다대다는 같은 짝을 다시 긋지 않는다)."""
+    지우고 사람 선을 옮긴다(사람이 이긴다 — 다시 지으면 다대일은 규칙이 그 객체를 건너뛰고 다대다는 같은 짝을 다시 긋지 않는다).
+    ★옛 줄을 지울 때 그 메모는 버리지 않는다 — 남는 줄에 메모가 없으면 옛 줄의 메모와 쓴 사람(`note` · `note_by` — 한 벌로, 쓴 사람이 안
+    적힌 옛 메모는 그대로 안 적힌 채 — 시스템 관리자만 본다)을 옮기고, 둘 다 있으면 남는 줄 것 그대로다(덧붙이지 않는다). 확정한 사람 ·
+    때(`decided_by` · `decided_at`)는 남는 줄 것이다 — 그 짝을 확정한 기록이 거기 있다. 예전엔 옛 줄의 메모 · 쓴 사람 · 확정한 사람이 말없이
+    사라졌다(검토 rv_beta2)."""
     if not ids:
         return 0
     moved, maps = 0, {}
@@ -558,6 +562,11 @@ async def follow_renamed_ends(db, ids: list[int]) -> int:
             OntoRelation.relation == e.relation, OntoRelation.src_type == e.src_type, OntoRelation.src_key == e.src_key,
             OntoRelation.dst_type == e.dst_type, OntoRelation.dst_key == new))).scalar_one_or_none()
         if there is not None and _basis(there) == HUMAN:
+            was, keep = e.properties or {}, there.properties or {}
+            if was.get("note") and not keep.get("note"):
+                # 남는 줄에 메모가 없다 — 옛 줄의 메모를 쓴 사람과 한 벌로 옮긴다(남는 줄에 남은 쓴 사람 칸은 그 메모의 것이 아니다)
+                there.properties = {**{k: v for k, v in keep.items() if k != "note_by"}, "note": was["note"],
+                                    **({"note_by": was["note_by"]} if was.get("note_by") else {})}
             await db.delete(e)
         else:
             if there is not None:
