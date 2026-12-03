@@ -133,9 +133,13 @@ async def _run(pat: str) -> bool:
                 outs = await s.call_tool("get_job_outputs", {"job_id": jid})
                 _p(f"[get_job_outputs] blocks={len(outs.content)}")
                 ok &= len(outs.content) >= 1
+                # 쪽 객체 {items, total, truncated, limit, offset}(B2) — 블록 수는 늘 1 이라 잡 수를 말하지 않는다(검토 2차)
                 jobs = await s.call_tool("list_session_jobs", {"session_id": sid})
-                _p(f"[list_session_jobs] blocks={len(jobs.content)} isError={jobs.isError}")
-                ok &= len(jobs.content) >= 1 and not jobs.isError
+                jd = _data(jobs)
+                n_jobs = len(jd.get("items") or []) if isinstance(jd, dict) else -1
+                _p(f"[list_session_jobs] items={n_jobs} total={jd.get('total') if isinstance(jd, dict) else '?'} "
+                   f"isError={jobs.isError}")
+                ok &= n_jobs >= 1 and not jobs.isError
                 # backend errors must surface as a tool error, not a fake-success result
                 bad = await s.call_tool("describe_operation", {"operation": "no_such_op"})
                 _p(f"[describe bad-op] isError={bad.isError}")

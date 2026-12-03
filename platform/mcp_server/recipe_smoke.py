@@ -24,18 +24,6 @@ SPHERE_NEW = pathlib.Path("/data/koopark/report_fixtures/sphere_hotspot_v1018/re
 SEEDS = {"compare_part_worst", "angles_over_threshold", "hotspot_envelope", "contact_pair_peaks"}
 
 
-def _list(res):
-    """리스트 반환 도구 — FastMCP 가 원소마다 text 블록 하나로 준다. 블록별로 JSON 을 푼다."""
-    out = []
-    import json as _json
-    for c in res.content:
-        if getattr(c, "type", None) == "text":
-            try:
-                out.append(_json.loads(c.text))
-            except Exception:
-                pass
-    return out
-
 OK = []
 
 
@@ -81,9 +69,21 @@ async def main():
                           "recipe_evaluate", "recipe_register", "recipe_deprecate"):
                     chk("도구 %s 노출" % t, t in names)
 
-                # ① 검색 — 씨앗 넷이 등록돼 보인다(값으로)
-                found = _list(await s.call_tool("recipe_search", {}))
-                got = {x.get("name") for x in found} if isinstance(found, list) else set()
+                # ① 검색 — 씨앗 넷이 등록돼 보인다(값으로). recipe_search 는 쪽 객체 {items, total, truncated, limit, offset}(B2) —
+                #    맨 목록이던 때처럼 블록마다 풀면 쪽 객체 하나만 나와 씨앗이 안 보였다(검토 2차). 끝까지 넘겨 모은다.
+                found, page, offset = [], {}, 0
+                for _ in range(20):
+                    page = S._data(await s.call_tool("recipe_search", {"limit": 200, "offset": offset}))
+                    if not isinstance(page, dict):
+                        break
+                    found += page.get("items") or []
+                    if not page.get("truncated"):
+                        break
+                    offset += 200
+                chk("검색 결과가 쪽 객체다(items · total · truncated)",
+                    isinstance(page, dict) and {"items", "total", "truncated"} <= set(page) and page.get("total", -1) >= len(found),
+                    str(page)[:300])
+                got = {x.get("name") for x in found}
                 chk("씨앗 넷이 검색된다", SEEDS <= got, sorted(got))
                 chk("검색 결과가 등록 표식을 든다",
                     all(x.get("registered") for x in found if x.get("name") in SEEDS), found)
