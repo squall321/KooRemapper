@@ -184,6 +184,7 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수다(계약 §2)")
     old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
     if old is not None:
+        # 같은 idem_key 는 처음 낸 실행 그대로 — subject · profile · campaign_id 가 달라도 견주지 않는다(계약 §2 · MCP auto_submit · TOOLS.md)
         if not (src.is_service(user) or old.created_by == user.id):
             raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
         await advance(db, old)

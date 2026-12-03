@@ -5563,7 +5563,9 @@ async def auto_submit(
     언제 — auto_check 가 ready 일 때. 세션 덱을 실행 세션(제출 계정 소유)에 복사해 stcx 에 내고, Slurm 잡 번호가 서면 후처리 예약을 걸어
     sphere 리포트 반입까지 이어 간다. 진행은 auto_status, 끝난 결과는 auto_result, 아직 내기 전이면 auto_cancel.
 
-    돌려주는 것 — run_ref · state(queued) · created. 같은 idem_key 로 다시 부르면 새로 내지 않고 같은 run_ref 를 created false 로 준다.
+    돌려주는 것 — run_ref · state(queued) · created. 같은 idem_key 로 다시 부르면 새로 내지 않고 같은 run_ref 를 created false 로 준다 —
+    다른 인자(subject · profile · campaign_id)가 달라도 처음 낸 실행 그대로다(판정 캠페인도 처음 것 · 다시 확인하지 않는다). 판정 캠페인을
+    바꾸려면 새 idem_key 로 낸다.
     갖춰지지 않았으면 내지 않고 isError 와 {error: not_ready, detail, missing}(auto_check 의 missing 과 같다). 그 밖의 실패도 isError 와
     {error, detail} JSON.
 

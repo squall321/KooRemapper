@@ -824,6 +824,32 @@ async def test_a_campaign_with_nothing_measured_says_so_instead_of_asking_for_a_
         await _drop_campaigns(cids)
 
 
+async def test_the_same_idem_key_with_another_campaign_returns_the_first_run_unchanged(db, ready):
+    """같은 idem_key 로 다른 campaign_id(없는 캠페인도)를 주고 다시 내면 처음 낸 실행 그대로다 — 계약(같은 키 = 같은 실행)이고 MCP
+    auto_submit · TOOLS.md 에 적었다. 판정 캠페인은 처음 것이 남는다."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        first_c = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 1.0, "unit": "MPa"}])
+        other_c = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 2.0, "unit": "MPa"}])
+        cids += [first_c, other_c]
+        key = uuid.uuid4().hex * 2
+        got = await drop.submit(db, u, _subject(s), "fullangle_26", key, first_c)
+        run = await db.get(AutoRun, got["run_ref"])
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(status="running"))
+        await db.commit()
+        for again_c in (other_c, "NOPE", None):
+            again = await drop.submit(db, u, _subject(s), "fullangle_26", key, again_c)
+            assert again == {"run_ref": got["run_ref"], "state": "running", "created": False}, (again_c, again)
+        await db.refresh(run)
+        assert run.campaign_id == first_c
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
 async def test_check_and_submit_refuse_a_campaign_the_caller_cannot_see(db, ready):
     """남의 캠페인 · 없는 캠페인은 missing campaign — 제출은 not_ready 로 아무것도 만들지 않는다. 내 캠페인은 실행에 남는다."""
     u, other = await _user(db), await _user(db)
