@@ -1506,6 +1506,26 @@ def _package_dest(session: Session, filename: str) -> tuple[str, Path]:
     return safe, dest
 
 
+def _drop_package_file(dest: Path, *, folder: bool) -> None:
+    """실패한 붙이기가 이번에 쓴 꾸러미 파일을 지운다 — 못 지우면(권한 · 입출력) 경고 로그 한 줄로 두고 올리지 않는다(치우기의 오류가
+    원래 까닭을 가리지 않게 — 다음 판 목록 11-15). `folder` 면 비게 된 지문 폴더도 — 리포트 행 잠금을 쥔 동안에만 준다(그 폴더에 쓰는
+    붙이기는 모두 그 잠금 아래에서 쓴다. 잠금이 풀린 뒤에 지우면 뒤의 붙이기가 만든 폴더를 쓰기 직전에 걷을 수 있다)."""
+    try:
+        dest.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("꾸러미 파일을 못 지웠다(%s) — %s", bridges.short_error(exc), dest.name)
+        return
+    if folder:
+        try:
+            dest.parent.rmdir()             # 비었을 때만 — 다른 파일이 있으면 그대로
+        except OSError:
+            pass
+
+
+def _package_intact(row: SessionFile | None) -> bool:
+    return row is not None and storage.abs_path(row.rel_path).is_file()
+
+
 async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *, filename: str = "") -> dict:
     """후처리 온톨로지 꾸러미(`dynaforge.onto_package`)를 리포트에 싣는다. 검사(`onto_package.check`)에 걸리면 OntoPackageError —
     아무것도 바꾸지 않는다(전부 아니면 전무).
@@ -1513,7 +1533,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     - 짝 — 꾸러미가 적은 HTML 지문이 리포트 원본 HTML 과 같아야 하고, 종류가 같아야 하고, 런 키가 리포트 각도와 맞아야 한다.
     - 캠페인 수준만 행으로(campaign · part · contact · load_path · finding · hotspot). 런 · 파트 응답의 정본은 impact_cases 다.
     - 다시 실으면 그 리포트의 행 · 선을 통째로 바꾼다(정본은 리포트, 꾸러미는 거기서 다시 만든다) — 코어 다리의 **사람 선만 남긴다**.
-      같은 바이트면 행은 그대로 둔다(멱등).
+      같은 바이트면 행은 그대로 둔다(멱등) — 그 꾸러미의 파일 행 · 디스크 파일이 온전할 때만. 없어졌으면 다시 싣는다.
     - 끝에 코어 다리(`bridges` — cae_part → part · cae_finding → failure_mode · cae_campaign → analysis_method, core-link SRC-08)를
       지금 거울로 다시 짓는다(같은 바이트여도). 셈은 요약의 `bridges` 에 — 다리가 깨져도 꾸러미는 실린다(`bridges.error`).
     - 꾸러미 파일은 리포트 세션에 둔다 — 하중 전달(런 × 접촉)은 거기에만 있다. 옛 파일 **행**은 새 행과 한 트랜잭션에서 지우고, 옛 디스크
@@ -1533,7 +1553,8 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
       이번 것도 붙이기 전 것도 아니면 그 틈에 다른 붙이기가 굳은 것이다 — 답은 같은 `OntoAttachError` 이되 지우지 않는다. 이번 것이 굳었다가
       바뀐 것이면 그 붙이기가 이 파일을 옛 파일로 걷었고 뒤의 붙이기가 같은 자리를 다시 썼을 수 있다(예전에는 지워서 뒤의 붙이기가 굳힌
       꾸러미의 파일이 사라졌고, 같은 꾸러미를 다시 붙여도 「이미 실었다」 라 돌아오지 않았다). 이번 것이 굳지 않았던 것이면 행 없는 파일
-      하나가 남는다 — 세션 폴더가 지워질 때 함께 간다.
+      하나가 남는다 — 세션 폴더가 지워질 때 함께 간다. 굳히는 문장을 보내기 전에 깨지거나 끊긴(`CancelledError`) 붙이기는 잠금을 쥔 채
+      이번 파일과 비게 된 지문 폴더를 걷고, 파일을 못 지워도(권한 · 입출력) 원래 까닭을 올린다.
     """
     import hashlib
     from datetime import datetime, timezone
@@ -1550,8 +1571,11 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     await bridges.lock_report(db, rid)
     await db.refresh(report, attribute_names=["ontology"])
     prior = report.ontology if isinstance(report.ontology, dict) else None
-    if prior and prior.get("sha256") == sha:
+    if prior and prior.get("sha256") == sha and _package_intact(
+            await db.get(SessionFile, prior["file_id"]) if isinstance(prior.get("file_id"), int) else None):
         # 행은 그대로 — 다리만 지금 거울 · 별칭으로 다시 짓는다(거울이 바뀐 뒤 다시 붙이면 규칙 선이 맞춰진다). 잠근 채로 짓고 커밋한다.
+        # 그 꾸러미의 파일 행이 없거나 디스크 파일이 없으면 아래로 내려가 다시 싣는다 — 예전엔 `already` 라 파일이 돌아오지 않았다
+        # (다음 판 목록 11-15 — 세션 파일 지우기 · 밖에서 지운 파일)
         return {**prior, "bridges": await bridges.rebuild_after_attach(db, report), "already": True}
     src = await db.get(SessionFile, report.source_file_id) if report.source_file_id is not None else None
     case_keys = set((await db.execute(
@@ -1569,6 +1593,16 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     # 굳힌 뒤 디스크에서 지울 옛 파일 — 지금 디스크에 있는 것만. 있는 자리는 뒤에 오는 붙이기가 다시 쓰지 않으므로(`_package_dest` 가 옆 이름을
     # 쓴다) 늦게 지워도 새 파일을 건드리지 않는다. 행만 있고 파일이 없는 자리는 이번이나 뒤의 붙이기가 다시 쓸 수 있어 지우지 않는다.
     old_paths = [p for f in old_files if (p := storage.abs_path(f.rel_path)).is_file()]
+    # 빈 지문 폴더 — 앞 붙이기들이 옛 파일을 지우고 남긴 것(잠금이 풀린 뒤라 거기서는 못 걷는다). 이 잠금 아래에서는 이 리포트의 꾸러미 자리에
+    # 쓰는 다른 붙이기가 없어 걷어도 된다
+    place = storage.session_abs_dir(session.user_id, session.id) / "ontology" / rid
+    if place.is_dir():
+        for d in place.iterdir():
+            try:
+                if d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                pass
     safe, dest = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
     file_id = None                          # 굳히는 문장(COMMIT)을 보내기 직전에 채운다 — 그 뒤에 깨지면 굳었는지는 다시 읽어야 안다
     before = prior.get("file_id") if prior else None        # 잠근 채 읽은, 붙이기 전 요약이 가리키는 파일 행 — 굳히다 깨지면 견준다
@@ -1602,11 +1636,23 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
         counts = await bridges.rebuild_quietly(db, report)      # 저장점 — 다리가 깨져도 꾸러미는 실린다(`bridges.error`)
         file_id = stored.id
         await db.commit()
+    except asyncio.CancelledError:
+        # 끊겼다(재기동) — 굳히는 문장을 보내기 전이면 이 자리의 파일은 이번 붙이기만 쓴 것이 분명하다(잠금을 아직 쥐었다) — 지우고 끊김을
+        # 올린다. 트랜잭션은 부르는 쪽이 세션을 닫을 때 되감긴다. 보낸 뒤면 굳었는지 몰라 둔다. 예전엔 `except Exception` 을 지나 파일이 행
+        # 없이 남았다(다음 판 목록 11-15)
+        if file_id is None and os.path.exists(dest):
+            _drop_package_file(dest, folder=True)
+        raise
     except Exception as exc:
         logger.exception("꾸러미 싣기 실패 — report %s", rid)
         # 되감기 전에 본다 — 이 자리는 잠근 때 비어 있었고, 굳히는 문장을 보내기 전에는 이번 붙이기만 쓴다. 없으면(쓰기가 파일을 만들지 못하고
         # 깨졌다) 지울 것이 없다 — 되감은 뒤 이 자리에 서는 파일은 뒤의 붙이기 것이다
         on_disk = os.path.exists(dest)
+        if file_id is None and on_disk:
+            # 굳히는 문장을 보내기 전이다 — 되감기 전에(잠금을 쥔 채) 지운다. 비게 된 지문 폴더도 — 실패한 붙이기마다 빈 폴더가 남았다
+            # (다음 판 목록 11-15). 아래 「이번 것이 분명한 파일」 갈래의 앞 절반이다
+            _drop_package_file(dest, folder=True)
+            on_disk = False
         await db.rollback()                 # 굳지 않았으면 파일 행 · 해석 행 · 요약이 함께 되감긴다 — 옛 것이 그대로다
         fresh = await bridges.reread(db, report, rid)
         if file_id is not None and not fresh:
@@ -1615,9 +1661,10 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
         # 굳히는 문장을 보냈으면 다시 읽은 요약이 가리키는 파일 행으로 가른다 — 이번 것이면 굳었고, 붙이기 전 것(`before`)이면 굳지 않았다
         now = report.ontology.get("file_id") if file_id is not None and isinstance(report.ontology, dict) else None
         if file_id is None or now != file_id:
-            if on_disk and (file_id is None or now == before):
-                # 이번에 쓴 것이 분명한 파일만 — 굳히는 문장을 보내지 않았거나, 요약이 붙이기 전 그대로다(그 틈에 굳은 붙이기가 없다)
-                dest.unlink(missing_ok=True)
+            if on_disk and now == before:
+                # 이번에 쓴 것이 분명한 파일만 — 굳히는 문장을 보냈는데 요약이 붙이기 전 그대로다(그 틈에 굳은 붙이기가 없다). 보내기 전의
+                # 것은 위에서 잠근 채 지웠다. 잠금이 풀렸으니 폴더는 두고, 못 지워도 원래 까닭을 올린다
+                _drop_package_file(dest, folder=False)
             elif on_disk:
                 # 요약이 붙이기 전 것도 이번 것도 아니다 — 그 틈에 다른 붙이기가 굳었다. 이번 것이 굳었다가 바뀐 것이면 그 붙이기가 이 파일을
                 # 옛 파일로 걷었고 뒤의 붙이기가 같은 자리를 다시 썼을 수 있다. 지우지 않는다 — 굳지 않았던 것이면 행 없는 파일이 남는다

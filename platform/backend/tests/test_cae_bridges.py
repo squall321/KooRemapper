@@ -1267,6 +1267,12 @@ def _disk_files(uid: int, sid: str, rid: str) -> list[str]:
     return sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()) if d.exists() else []
 
 
+def _empty_dirs(uid: int, sid: str, rid: str) -> list[str]:
+    """꾸러미 자리(`ontology/<리포트 id>/`) 아래의 빈 폴더 — 실패한 붙이기가 지문별 폴더를 남기지 않는지 본다."""
+    d = storage.session_abs_dir(uid, sid) / "ontology" / rid
+    return sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_dir() and not any(p.iterdir())) if d.exists() else []
+
+
 def _variant(tag: str) -> bytes:
     pkg = _pkg()
     pkg["_note"] = str(pkg.get("_note") or "") + f" ({tag})"
@@ -1314,6 +1320,7 @@ async def test_a_package_write_that_fails_rolls_back_and_leaves_no_file(db, monk
         assert (await db.execute(text("select 1"))).scalar_one() == 1
         assert await _package_files(db, sid, rid) == files, "이번 파일 행이 남았다"
         assert _disk_files(uid, sid, rid) == disk, "이번 디스크 파일이 남았다"
+        assert _empty_dirs(uid, sid, rid) == [], "실패한 붙이기의 지문 폴더가 빈 채로 남았다(다음 판 목록 11-15 「빈 폴더」)"
         stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
         assert (stored["sha256"], stored["file_id"]) == (first["sha256"], first["file_id"])
         assert await _count(db, OntoObject, OntoObject.report_id == rid) == rows
@@ -1697,6 +1704,102 @@ async def test_an_attach_whose_commit_died_before_landing_changes_nothing(db, mo
         assert await _package_files(db, sid, rid) == files, "이번 파일 행이 남았다"
         assert _disk_files(uid, sid, rid) == disk, "이번 디스크 파일이 남았다"
         assert await _count(db, OntoObject, OntoObject.report_id == rid) == rows
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_cancelled_attach_leaves_no_file_and_no_folder(db, monkeypatch):
+    """파일을 쓰고 굳히기 전에 끊긴 붙이기(재기동 — `CancelledError` 는 `except Exception` 을 지난다)는 이번에 쓴 파일과 그 지문 폴더를
+    걷고 끊김을 그대로 올린다. 굳히는 문장을 보내기 전이라 이 파일은 이번 붙이기만 쓴 것이 분명하다. 예전엔 파일이 행 없이 남았다(다음 판
+    목록 11-15). 트랜잭션은 부르는 쪽이 세션을 닫을 때 되감긴다 — 옛 꾸러미 · 행 · 파일이 그대로다."""
+    import asyncio
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        files, disk = await _package_files(db, sid, rid), _disk_files(uid, sid, rid)
+
+        async def cut(dbx, report):
+            raise asyncio.CancelledError
+        monkeypatch.setattr(br, "rebuild_quietly", cut)
+        with pytest.raises(asyncio.CancelledError):
+            await svc.attach_ontology(db, rep, _variant("끊긴 판"))
+        await db.rollback()
+        assert await _package_files(db, sid, rid) == files and _disk_files(uid, sid, rid) == disk, "끊긴 붙이기의 파일이 남았다"
+        assert _empty_dirs(uid, sid, rid) == [], "끊긴 붙이기의 지문 폴더가 남았다"
+        stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
+        assert stored["sha256"] == first["sha256"]
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_cleanup_that_cannot_remove_the_file_still_gives_the_original_reason(db, monkeypatch):
+    """굳히지 못한 붙이기가 이번 파일을 지우다 깨져도(권한 · 입출력) 치우기의 오류가 원래 까닭을 가리지 않는다 — OntoAttachError 는 원래
+    까닭(굳히다 끊긴 연결)이고 못 지운 파일은 경고 로그 한 줄이다. 예전엔 치우기의 OSError 가 새 원래 까닭이 사라졌다(다음 판 목록 11-15)."""
+    real_unlink = Path.unlink
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        real_commit = db.commit
+
+        async def dead_commit():
+            monkeypatch.setattr(db, "commit", real_commit)
+            await _kill_connection(db)
+            await real_commit()
+
+        def stuck(self, missing_ok=False):
+            if f"ontology/{rid}/" in str(self):
+                raise PermissionError(13, "Permission denied(시험)", str(self))
+            return real_unlink(self, missing_ok=missing_ok)
+        monkeypatch.setattr(db, "commit", dead_commit)
+        monkeypatch.setattr(Path, "unlink", stuck)
+        with pytest.raises(svc.OntoAttachError) as err:
+            await svc.attach_ontology(db, rep, _variant("못 지우는 판"))
+        assert "PermissionError" not in str(err.value) and err.value.unknown is False, str(err.value)
+    finally:
+        monkeypatch.setattr(Path, "unlink", real_unlink)
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_reattaching_leaves_at_most_the_last_emptied_folder(db):
+    """다시 붙이면 옛 꾸러미 파일은 굳힌 뒤(잠금이 풀린 뒤)에 지워 그 지문 폴더가 빈다 — 그때는 걷지 못하고(뒤의 붙이기가 그 폴더에 쓰려는
+    참일 수 있다) 다음 붙이기가 리포트 잠금 아래에서 걷는다. 그래서 빈 폴더는 붙일 때마다 쌓이지 않고 마지막에 비운 하나뿐이다."""
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        for tag in ("A", "B", "C", "D"):
+            await svc.attach_ontology(db, rep, _variant(tag))
+        assert len(_disk_files(uid, sid, rid)) == 1 and len(_empty_dirs(uid, sid, rid)) == 1, \
+            (_disk_files(uid, sid, rid), _empty_dirs(uid, sid, rid))
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("lost", ["disk_only", "row_and_disk"])
+async def test_reattaching_the_same_package_brings_back_its_missing_file(db, lost):
+    """같은 바이트를 다시 붙이면 행은 그대로 두는데(멱등) — 그 꾸러미의 파일이 디스크에 없거나(밖에서 지움) 파일 행째 사라졌으면(세션 파일
+    지우기) 「이미 실었다」 로 끝내지 않고 다시 싣는다. 예전엔 `already` 라 파일이 돌아오지 않았다(다음 판 목록 11-15)."""
+    from app.modules.sessions import services as sess_svc
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        path = await _stored_file(db, first)
+        if lost == "disk_only":
+            path.unlink()
+        else:
+            await sess_svc.delete_file(db, await db.get(SessionFile, first["file_id"]))
+        again = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert again["already"] is False and again["sha256"] == first["sha256"], again
+        back = await _stored_file(db, again)
+        assert back.is_file() and hashlib.sha256(back.read_bytes()).hexdigest() == first["sha256"]
+        assert await _package_files(db, sid, rid) == [again["file"]]
+        assert (await svc.attach_ontology(db, rep, FIX.read_bytes()))["already"] is True, "파일이 온전하면 예전처럼 멱등"
     finally:
         await _drop(db, u)
 

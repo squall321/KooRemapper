@@ -47,10 +47,13 @@ async def _make(db, *, admin: bool = False, with_report: bool = True):
     if not with_report:
         return u, None
     pkg = _pkg()
-    s = Session(id=ulid.new().str, user_id=u.id, name="cae", storage_path=f"{u.id}/cae")
+    sid = ulid.new().str
+    # 세션 자리는 진짜 꼴로 — 붙이기는 꾸러미를 `storage.session_abs_dir(사용자, 세션)` 에 쓰고 행에는 `storage_path` 를 적는다. 둘이 다르면
+    # 파일 행이 가리키는 자리에 파일이 없어, 같은 꾸러미 다시 붙이기가 「파일이 없다」 로 읽고 다시 싣는다
+    s = Session(id=sid, user_id=u.id, name="cae", storage_path=storage.session_rel_dir(u.id, sid))
     db.add(s)
     await db.flush()
-    html = SessionFile(session_id=s.id, filename="report.html", rel_path=f"{u.id}/cae/report.html", kind="input",
+    html = SessionFile(session_id=s.id, filename="report.html", rel_path=f"{s.storage_path}/report.html", kind="input",
                        size_bytes=1, sha256=pkg["source"]["html"]["sha256"])
     db.add(html)
     await db.flush()
