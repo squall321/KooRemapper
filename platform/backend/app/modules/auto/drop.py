@@ -384,7 +384,8 @@ async def status(db, user: User, run_ref: str) -> dict:
     return {**st, "progress": None, "updated_at": src.zulu(run.updated_at)}
 
 
-def _metrics(report: ImpactReport, *, judged: bool = False) -> tuple[list[dict], list[str]]:
+def _metrics(report: ImpactReport, *, judged: bool = False, campaign: bool = False) -> tuple[list[dict], list[str]]:
+    """수치와 notes — judged 는 캠페인 기준으로 잰 수치가 하나라도 있나, campaign 은 실행에 판정 캠페인이 있나."""
     summ = report.summary or {}
     us = summ.get("unit_system") if isinstance(summ.get("unit_system"), dict) else None
     out, notes = [], []
@@ -410,7 +411,10 @@ def _metrics(report: ImpactReport, *, judged: bool = False) -> tuple[list[dict],
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out.append({"name": key, "label": label, "unit": "runs", "value": float(v), "limit": None,
                         "limit_source": None, "verdict": "unknown"})
-    if not judged:
+    if not judged and campaign:
+        # 캠페인을 줬는데 잰 기준이 없다 — 「campaign_id 를 주면」 은 틀린 말이다(검토 3차). 까닭은 판정이 앞에 적었다.
+        notes.append("판정 캠페인의 기준값을 하나도 재지 못했다 — verdict 는 unknown 이다(까닭은 위 notes)")
+    elif not judged:
         notes.append("판정 기준이 정해지지 않았다 — verdict 는 unknown 이다(요청에 campaign_id 를 주면 그 캠페인의 기준값으로 판정한다)")
     if report.max_severity:
         notes.append(f"리포트 생성기의 최고 심각도 표시: {report.max_severity}(공학 합부가 아니다)")
@@ -429,7 +433,7 @@ async def result(db, user: User, run_ref: str) -> dict:
     verdict, judged, jnotes, source = "unknown", [], [], None
     if run.campaign_id:
         verdict, judged, jnotes, source = await _judge(db, run.campaign_id, report)
-    metrics, notes = _metrics(report, judged=bool(judged))
+    metrics, notes = _metrics(report, judged=bool(judged), campaign=bool(run.campaign_id))
     metrics, notes = judged + metrics, jnotes + notes
     manifest = (report.reservation or {}).get("manifest") or {}
     artifacts = [{"kind": "result_dir", "location": manifest["result_dir"]}] if manifest.get("result_dir") else []

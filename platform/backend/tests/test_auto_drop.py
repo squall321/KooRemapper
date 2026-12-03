@@ -795,6 +795,35 @@ async def test_unmeasurable_criteria_leave_the_verdict_unknown(db, ready):
         await _drop_campaigns(cids)
 
 
+async def test_a_campaign_with_nothing_measured_says_so_instead_of_asking_for_a_campaign(db, ready):
+    """캠페인을 주고 냈는데 잰 기준이 하나도 없으면(값이 없는 파트 · 기준값 없는 캠페인) notes 는 「판정 캠페인의 기준값을 재지 못했다」 다 —
+    「판정 기준이 정해지지 않았다 … campaign_id 를 주면」 은 틀린 말이었다(검토 3차). 캠페인 없이 낸 실행은 예전 글 그대로."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 10.0}}]
+        absent = await _campaign(db, u, [{"part_id": 9, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""}])
+        empty = await _campaign(db, u, [])
+        cids += [absent, empty]
+        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없다")):
+            _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+            await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+            await db.commit()
+            await db.refresh(run)
+            env = await _finish(db, u, run, cases=cases)
+            notes = " | ".join(env["notes"])
+            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했다" in notes, notes
+            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았다" not in notes, notes
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        env = await _finish(db, u, run, cases=cases)
+        assert any("campaign_id 를 주면" in n for n in env["notes"]), env["notes"]
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
 async def test_check_and_submit_refuse_a_campaign_the_caller_cannot_see(db, ready):
     """남의 캠페인 · 없는 캠페인은 missing campaign — 제출은 not_ready 로 아무것도 만들지 않는다. 내 캠페인은 실행에 남는다."""
     u, other = await _user(db), await _user(db)
