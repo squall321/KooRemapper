@@ -72,6 +72,12 @@ export function SessionDetailPage() {
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }, [location.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 주소의 #subject(자동 파이프라인 「고칠 곳」 링크) — 세션을 받은 뒤 그 칸으로 내려간다
+  const loaded = !!session.data
+  useEffect(() => {
+    if (loaded && location.hash === '#subject') setTimeout(() => document.getElementById('subject')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }, [loaded, location.hash])
+
   if (session.isLoading) return <div className="p-10 text-center"><Spinner /></div>
   // 404 는 「없다(또는 볼 수 없다)」, 그 밖의 실패는 못 읽은 것이다 — 둘을 같은 글로 내지 않는다
   if (session.isError || !session.data) {
@@ -132,7 +138,7 @@ export function SessionDetailPage() {
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="space-y-4">
-          <PanelBoundary name="과제 · 개발 단계"><SessionSubjectPanel session={session.data} /></PanelBoundary>
+          <div id="subject" className="scroll-mt-4"><PanelBoundary name="과제 · 개발 단계"><SessionSubjectPanel session={session.data} /></PanelBoundary></div>
           <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} /></PanelBoundary>
           {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>
