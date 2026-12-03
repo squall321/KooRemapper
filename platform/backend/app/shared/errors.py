@@ -85,23 +85,49 @@ def register_exception_handlers(app: FastAPI) -> None:
 # 코어 다리(reports/bridges.py)에서 처음 썼고, 과제 잇기(ontology) · 7-1 스캔이 두 번째 · 세 번째 소비자라 여기로 옮겼다(재검토 11-12).
 # `bridges.short_error` 는 이것을 다시 내보낸다(부르는 쪽이 그대로 쓴다).
 
-# 응답 · 원장에 싣지 않는 줄 — SQL 문 · 매개변수 · DETAIL(값이 든다) · 배경 링크 · autoflush 안내
+# 응답 · 원장에 싣지 않는 줄(드라이버 오류가 아닌 것의 한 줄을 고를 때) — SQL 문 · 매개변수 · DETAIL(값이 든다) · 배경 링크 · autoflush 안내
 _NOISE = ("[SQL", "[parameters", "DETAIL:", "(Background on this error", "(raised as a result of Query-invoked autoflush")
 
 
-def short_error(exc: BaseException, limit: int = 300) -> str:
-    """응답 · 원장에 싣는 오류의 짧은 꼴 — 「클래스: 한 줄」(`limit` 자 안). SQL 문 · 매개변수 · DETAIL · 배경 링크는 싣지 않는다 —
-    전문은 서버 로그(`logger.exception`)에 남긴다. 예전에는 SQLAlchemy 오류 전문(약 1.6 KB — 문장과 값까지)이 API 응답 · 7-1 원장 ·
-    받기 기록에 실렸다(검토 2차 11-11 항목 7 · 재검토 11-12).
+def _driver_error(exc: BaseException) -> tuple[str | None, str] | None:
+    """드라이버(DB)가 준 오류면 (SQLSTATE 코드, 뜻 — 드라이버 예외 이름), 아니면 None.
 
-    ★「값이 안 실린다」 는 아니다 — 남기는 그 한 줄에 값이 적혀 오는 오류가 있다(`invalid input syntax for type integer: "…"`, asyncpg 의
-    `invalid input for query argument $1: …`, 트리거가 `RAISE` 한 글, `OSError` 의 파일 경로 — 재검토 11-14 F-13 · 6a). 걷어 낼지는
-    정하지 않았다."""
-    inner = exc.orig if isinstance(exc, StatementError) and exc.orig is not None else None   # 드라이버 오류 — 문장 없이 까닭만
-    text = str(inner if inner is not None else exc)
+    SQLAlchemy 가 감싼 것(`StatementError.orig` — asyncpg 어댑터는 `sqlstate` 와 원래 asyncpg 예외(`__cause__`)를 단다, 글은
+    「<class 'asyncpg…Error'>: 한 줄」)과 asyncpg 예외를 바로 받은 것 둘 다 본다."""
+    inner = exc.orig if isinstance(exc, StatementError) and exc.orig is not None else None
+    if inner is None:
+        if type(exc).__module__.startswith("asyncpg"):
+            return getattr(exc, "sqlstate", None), type(exc).__name__
+        return None
+    cause = inner.__cause__
+    if cause is not None and type(cause).__module__.startswith("asyncpg"):
+        meaning = type(cause).__name__
+    else:
+        m = re.match(r"<class '(?:[\w.]+\.)?(\w+)'>", str(inner).strip())
+        meaning = m.group(1) if m else type(inner).__name__
+    return getattr(inner, "sqlstate", None) or getattr(cause, "sqlstate", None), meaning
+
+
+def short_error(exc: BaseException, limit: int = 300) -> str:
+    """응답 · 원장에 싣는 오류의 짧은 꼴(`limit` 자 안) — **코드와 그 뜻만**(사용자 결정 D10 ⑤ · SRC-08 6a · F-13).
+
+    - 드라이버(DB) 오류 — 「클래스: 드라이버 예외 이름 (SQLSTATE 코드)」. 예 `IntegrityError: UniqueViolationError (SQLSTATE 23505)`.
+      드라이버가 한 줄에 적어 오는 글(`invalid input syntax for type integer: "…"` · asyncpg 의 `invalid input for query argument $1:
+      …` · 트리거가 `RAISE` 한 글 · 제약 이름)은 싣지 않는다.
+    - 파일 오류(`OSError`) — 「클래스: [Errno 번호] 그 뜻」. 경로는 싣지 않는다.
+    - 그 밖(우리가 낸 예외 · SQLAlchemy 자신의 안내) — 예전처럼 「클래스: 한 줄」. 그 글은 우리가 짓는다 — 값을 싣지 않는 것은 짓는 쪽의
+      몫이다(`OntoAttachError` 는 안의 오류를 이미 이 꼴로 줄여 싣는다).
+    SQL 문 · 매개변수 · DETAIL · 배경 링크 · 드라이버 글 · 경로는 **긴 꼴**에만 있다 — 부르는 자리마다 먼저 `logger.exception` 으로 서버
+    로그에 전문을 남긴다. 예전에는 SQLAlchemy 오류 전문(약 1.6 KB — 문장과 값까지)이 API 응답 · 7-1 원장 · 받기 기록에 실렸고(검토 2차
+    11-11 항목 7 · 재검토 11-12), 그 뒤에도 드라이버가 한 줄에 적은 값은 남았다(재검토 11-14 F-13 · 6a)."""
+    name = type(exc).__name__
+    drv = _driver_error(exc)
+    if drv is not None:
+        code, meaning = drv
+        return ((f"{name}: {meaning}" if meaning != name else name) + (f" (SQLSTATE {code})" if code else ""))[:limit]
+    if isinstance(exc, OSError) and exc.errno is not None:
+        return f"{name}: [Errno {exc.errno}] {exc.strerror or ''}".rstrip()[:limit]
+    text = str(exc)
     line = next((ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith(_NOISE)), "")
     line = re.sub(r"\s*\(Background on this error at: [^)]*\)\s*$", "", line)
-    m = re.match(r"<class '(?:[\w.]+\.)?(\w+)'>:\s*(.*)", line)     # asyncpg 어댑터 꼴 「<class 'asyncpg…Error'>: 까닭」
-    if m:
-        line = m.group(2) if m.group(1) == type(exc).__name__ else f"{m.group(1)}: {m.group(2)}"
-    return (f"{type(exc).__name__}: {line}" if line else type(exc).__name__)[:limit]
+    return (f"{name}: {line}" if line else name)[:limit]

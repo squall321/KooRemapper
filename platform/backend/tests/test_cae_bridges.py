@@ -1114,16 +1114,21 @@ async def test_a_broken_bridge_definition_fails_only_the_bridges(db, mirror, mon
 # ── 오류는 짧은 꼴로(검토 2차 11-11 항목 7) ─────────────────────────────────────────────────────
 
 def test_an_error_goes_out_as_class_and_one_line_without_sql_or_parameters():
-    """응답 · 7-1 원장의 오류(`bridges.error` · 보기 · 꾸러미 실패 까닭)는 「클래스: 한 줄」(300자 안) — SQL 문 · 매개변수 · DETAIL(값) ·
-    배경 링크를 싣지 않는다(전문은 서버 로그). 예전에는 SQLAlchemy 오류 전문(약 1.6 KB)이 그대로 실렸다."""
+    """응답 · 7-1 원장의 오류(`bridges.error` · 보기 · 꾸러미 실패 까닭)는 짧은 꼴(300자 안) — SQL 문 · 매개변수 · DETAIL(값) · 배경 링크를
+    싣지 않는다(전문은 서버 로그). 예전에는 SQLAlchemy 오류 전문(약 1.6 KB)이 그대로 실렸다. 드라이버 오류는 코드와 뜻(드라이버 예외
+    이름)만이다 — 드라이버가 한 줄에 적은 글(제약 이름 · 값)도 싣지 않는다(사용자 결정 D10 ⑤ — 아래 실제 DB 시험). 우리가 지은 글은
+    「클래스: 한 줄」 그대로다."""
     from sqlalchemy.exc import IntegrityError, PendingRollbackError
 
     orig = Exception("<class 'asyncpg.exceptions.UniqueViolationError'>: duplicate key value violates unique constraint "
                      "\"uq_onto_relations_edge\"\nDETAIL:  Key (src_key)=(비밀-값) already exists.")
     exc = IntegrityError("INSERT INTO onto_relations (relation, src_key) VALUES ($1, $2)", ("maps_to", "비밀-값"), orig)
     assert "[SQL" in str(exc) and "비밀-값" in str(exc), "전문은 문장 · 값까지 든다"
-    assert br.short_error(exc) == ('IntegrityError: UniqueViolationError: duplicate key value violates unique constraint '
-                                   '"uq_onto_relations_edge"')
+    assert br.short_error(exc) == "IntegrityError: UniqueViolationError", "드라이버 글(제약 이름)은 긴 꼴에만"
+    orig.sqlstate = "23505"
+    assert br.short_error(exc) == "IntegrityError: UniqueViolationError (SQLSTATE 23505)"
+    gone = FileNotFoundError(2, "No such file or directory", "/data/svc/kooremapper/비밀-경로/x.json")
+    assert br.short_error(gone) == "FileNotFoundError: [Errno 2] No such file or directory", "경로는 긴 꼴에만"
     pending = PendingRollbackError("Can't reconnect until invalid transaction is rolled back.  Please rollback() fully "
                                    "before proceeding", code="8s2b")
     assert "Background on this error" in str(pending)
@@ -1131,6 +1136,31 @@ def test_an_error_goes_out_as_class_and_one_line_without_sql_or_parameters():
                                        "Please rollback() fully before proceeding")
     assert br.short_error(RuntimeError("x" * 1000)) == ("RuntimeError: " + "x" * 1000)[:300]
     assert br.short_error(RuntimeError()) == "RuntimeError"
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("sql, params, want", [
+    ("select 'rr-비밀-글자'::int", {}, "DBAPIError: InvalidTextRepresentationError (SQLSTATE 22P02)"),      # 값이 오류 글에 든다(F-13)
+    ("select (:v)::int", {"v": "rr-비밀-인자"}, "DBAPIError: DataError (SQLSTATE 22000)"),                  # asyncpg 가 인자를 적는다(6a)
+    ("select 1/0", {}, "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"),
+])
+async def test_a_real_driver_error_goes_out_as_code_and_meaning_only(db, sql, params, want):
+    """실제 DB 오류 — 짧은 꼴은 드라이버 예외 이름과 SQLSTATE 뿐이다. 드라이버가 한 줄에 적은 값(`invalid input syntax for type integer:
+    "…"` · asyncpg 의 `invalid input for query argument $1: '…'`)은 응답 · 원장에 나가지 않고 긴 꼴(서버 로그)에만 있다(사용자 결정
+    D10 ⑤ — 예전엔 그 한 줄이 그대로 나갔다)."""
+    from sqlalchemy import text as sq
+    try:
+        await db.execute(sq(sql), params)
+    except Exception as exc:  # noqa: BLE001
+        if "rr-" in sql + str(params):
+            assert "rr-비밀" in str(exc), "긴 꼴에는 값이 든다(이 시험의 전제)"
+        got = br.short_error(exc)
+    else:
+        raise AssertionError("오류가 나야 한다")
+    finally:
+        await db.rollback()
+    assert got == want, got
+    assert "rr-비밀" not in got and "invalid input" not in got and "division by zero" not in got, got
 
 
 @ON_SESSION_LOOP

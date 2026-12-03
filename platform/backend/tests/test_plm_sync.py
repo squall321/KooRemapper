@@ -198,8 +198,8 @@ async def test_a_broken_reflect_keeps_what_was_received_and_says_so(db, on, monk
 
 async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db, on, monkeypatch):
     """층 2 반영이 DB 쪽에서 깨지면 실행 기록의 `counts.reflected.error` 와 사유 줄(「층 2 반영 실패 — …」)은 짧은 꼴
-    (「클래스: 한 줄」)이다 — SQL 문 · `[parameters` 줄 · 배경 링크는 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 —
-    `short_error` 의 ★. 전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
+    (드라이버 오류는 코드 · 뜻만 — 사용자 결정 D10 ⑤)이다 — SQL 문 · `[parameters` 줄 · 배경 링크 · 드라이버가 한 줄에 적은 글은 싣지
+    않는다(전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
     from sqlalchemy import text as sql
 
     from app.modules.ontology import services as onto
@@ -209,7 +209,7 @@ async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db,
                           {"v": "rr_short_error_value"})
 
     monkeypatch.setattr(onto, "reflect_after_sync", broken)
-    short = "DBAPIError: DivisionByZeroError: division by zero"
+    short = "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"      # 코드 · 뜻만 — 드라이버 글은 긴 꼴(로그)에만(D10 ⑤)
     slug = f"t_{ulid.new().str.lower()}"
     mark, got = await _cat_mark(db), None
     try:
