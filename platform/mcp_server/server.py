@@ -214,9 +214,9 @@ def _forward_headers(ctx: Context) -> dict:
         v = req.headers.get("authorization")
         if v:
             headers["Authorization"] = v
-        # 소속 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
-        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정).
-        for h in ("x-heax-user-affiliation", "x-heax-aff-proof"):
+        # 소속 헤더 둘 · 플랫폼 권한 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
+        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정) · 포털 followups-1017 §2(stcx 제출 권한).
+        for h in ("x-heax-user-affiliation", "x-heax-aff-proof", "x-heax-user-plat", "x-heax-plat-proof"):
             hv = req.headers.get(h)
             if hv:
                 headers[h] = hv

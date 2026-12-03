@@ -154,6 +154,11 @@ class Settings(BaseSettings):
     # 이름 없는 올리기가 401 이 된다 — 그때 함께 켠다(사용자 결정 12-03 D5 「사용자 위임 토큰」 · 지어 두고 꺼 둔다).
     # KOORM_STCX_UPLOAD_DELEGATED.
     stcx_upload_delegated: bool = False
+    # stcx 로 나가는 잡(invocation external · 후처리 예약은 빼고)을 만들 때 요청자의 플랫폼 권한 `plat:smarttwin` 을 본다 — 게이트웨이가
+    # 서명해 싣는 두 장(X-Heax-User-Plat · X-Heax-Plat-Proof)이 없거나 틀리면 막고 막은 기록을 잡으로 남긴다(사용자 결정 12-03 D6
+    # 「지어 두고 스위치 끔」). 게이트웨이 KOORM_SEND_PLAT 를 먼저 켜 두 장이 오는 것을 본 뒤 켠다 — 먼저 켜면 MCP · 웹 콘솔 제출이 모두
+    # 막힌다(웹 콘솔은 이 권한을 받지 않는다). KOORM_STCX_REQUIRE_PLAT.
+    stcx_require_plat: bool = False
     # 매니페스트를 기다리는 기한(일). 지나면 잡을 실패로 닫는다.
     postprocess_wait_days: int = 7
     # KooSlurm 호출 한 번의 상한(초). 리포트 내려받기에는 읽기 사이 간격으로 걸린다.

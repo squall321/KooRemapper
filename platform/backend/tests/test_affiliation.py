@@ -79,3 +79,35 @@ def test_bad_version_is_rejected():
 def test_malformed_proof_is_rejected():
     for bad in ("", "v1", "v1.notanint.deadbeef", "junk"):
         assert verified_affiliation(headers("CAEG", bad), EMAIL, SECRET) == ""
+
+
+# ── 플랫폼 권한(plat:*) 두 장 — 같은 키 · 같은 꼴(포털 followups-1017 §2 · 12-03 D6) ─────────────────────
+
+def _plat(items: list[str], exp: int, email: str = EMAIL, secret: str = SECRET, header: str | None = None) -> dict:
+    joined = ",".join(sorted(items))
+    msg = f"v1|{email.strip().lower()}|{joined}|{exp}"
+    proof = "v1.%d.%s" % (exp, hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest())
+    return {"x-heax-user-plat": header if header is not None else joined, "x-heax-plat-proof": proof}
+
+
+def test_plats_verify_and_come_back_sorted():
+    from urllib.parse import quote
+
+    from app.shared.affiliation import verified_plats
+    exp = int(time.time()) + 60
+    assert verified_plats(_plat(["plat:smarttwin", "plat:dynaforge"], exp), EMAIL, SECRET) == ["plat:dynaforge", "plat:smarttwin"]
+    # 퍼센트 인코딩 · 정렬 안 된 머리도 푼 뒤 정렬해 같은 서명 대상을 만든다
+    h = _plat(["plat:smarttwin", "plat:dynaforge"], exp, header=quote("plat:smarttwin,plat:dynaforge", safe=""))
+    assert verified_plats(h, EMAIL, SECRET) == ["plat:dynaforge", "plat:smarttwin"]
+
+
+def test_plats_fail_closed():
+    from app.shared.affiliation import verified_plats
+    exp = int(time.time()) + 60
+    good = _plat(["plat:smarttwin"], exp)
+    assert verified_plats(good, "lee@heax.local", SECRET) == [], "남의 증명"
+    assert verified_plats(_plat(["plat:smarttwin"], int(time.time()) - 1), EMAIL, SECRET) == [], "만료"
+    assert verified_plats({**good, "x-heax-user-plat": "plat:smarttwin,plat:admin"}, EMAIL, SECRET) == [], "목록을 늘렸다"
+    assert verified_plats(good, EMAIL, "") == [], "시크릿 없음"
+    assert verified_plats({"x-heax-user-plat": "plat:smarttwin"}, EMAIL, SECRET) == [], "증명 없음"
+    assert verified_plats({**good, "x-heax-plat-proof": "v2." + good["x-heax-plat-proof"][3:]}, EMAIL, SECRET) == []
