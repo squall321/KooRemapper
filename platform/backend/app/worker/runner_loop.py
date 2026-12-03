@@ -22,7 +22,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
@@ -279,7 +279,7 @@ def _stcx() -> StcxClient:
 def _fail(job: Job, why: str) -> None:
     job.status = "failed"
     job.error_summary = why[:2000]
-    job.finished_at = datetime.now(timezone.utc)
+    job.finished_at = func.clock_timestamp()
 
 
 def _next_poll_delay(prev: int | None) -> int:
@@ -541,13 +541,13 @@ async def _poll_external_once() -> int:
                 state = verdict["state"]
                 if state == "succeeded":
                     job.status, job.progress = "succeeded", 100
-                    job.finished_at = now
+                    job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)
                 elif state == "failed":
                     job.status = "failed"
                     job.error_summary = (f"클러스터 잡 {rid} 실패 — 각도 {verdict['runs_failed']} 개 실패(드라이버 잡은 끝났다)"
                                          if verdict.get("runs_failed") else
                                          f"클러스터 잡 {rid} 실패 — slurm 상태 {verdict.get('slurm')}")
-                    job.finished_at = now
+                    job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)
                 else:
                     # **모르면 접지 않는다.** 도구가 고장 난 것과 잡이 끝난 것을 같은 모양으로
                     # 만들지 않는다 — 다음에 다시 본다. 대신 왜 몰랐는지는 남겨 화면에 뜨게 한다.
@@ -621,7 +621,7 @@ async def _execute(job_id: str) -> None:
         if session is None:
             job.status = "failed"
             job.error_summary = "session not found"
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -651,7 +651,7 @@ async def _execute(job_id: str) -> None:
             job.status = "failed"
             job.error_summary = built.error
             job.resolved_cmd = {"error": built.error}
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -703,6 +703,10 @@ async def _execute(job_id: str) -> None:
             ).scalars()
         }
 
+        # 바이너리가 도는 동안 읽기 트랜잭션을 열어 두지 않는다 — 위 SELECT 가 연 트랜잭션이 잡 시간(최대 job_timeout_sec) 내내
+        # 열려 있으면 바뀐 것 목록이 그 시작 시각에서 멈춘다(열린 트랜잭션의 울타리 — changes/services.py 머리글).
+        await db.commit()
+
         try:
             exit_code = await asyncio.to_thread(
                 _run_blocking, job_id, built.argv, work_dir, out_path, err_path
@@ -710,7 +714,7 @@ async def _execute(job_id: str) -> None:
         except FileNotFoundError as exc:
             job.status = "failed"
             job.error_summary = str(exc)
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -769,7 +773,7 @@ async def _execute(job_id: str) -> None:
 
         job.exit_code = exit_code
         job.output_file_ids = output_ids
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         reaped = await asyncio.to_thread(reap_orphan_tmp, work_dir)   # 주인 없는 오래된 임시 파일(L-13)
         if reaped:
             logger.info("job %s: 주인 없는 임시 파일 %d개를 치웠다", job_id, len(reaped))
@@ -946,7 +950,7 @@ async def _loop() -> None:
                 j = await db.get(Job, job_id)
                 if j:
                     j.status = "canceled"
-                    j.finished_at = datetime.now(timezone.utc)
+                    j.finished_at = func.clock_timestamp()
                     await db.commit()
             _CANCELED.discard(job_id)
             continue
@@ -983,7 +987,7 @@ async def _loop() -> None:
                         j.error_summary = (
                             "worker exception: %s: %s" % (type(exc).__name__, exc)
                         )[:2000]
-                        j.finished_at = datetime.now(timezone.utc)
+                        j.finished_at = func.clock_timestamp()
                         await db.commit()
             finally:
                 reset_correlator(token)

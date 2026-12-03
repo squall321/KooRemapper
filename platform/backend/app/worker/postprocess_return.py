@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import islice
 from pathlib import PurePosixPath
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
@@ -94,12 +94,13 @@ async def _owner_token(email: str) -> dict:
     return {"ok": True, "token": got["token"], "fresh": True, "username": got.get("username")}
 
 
-def _close(job: Job, *, status: str, now: datetime, why: str | None = None, **extra) -> None:
-    """잡을 끝낸다."""
+def _close(job: Job, *, status: str, why: str | None = None, **extra) -> None:
+    """잡을 끝낸다. 끝난 시각은 이 잡을 적는 트랜잭션 안의 DB 시각이다 — 스캔이 처음에 잰 시각을 쓰면 잡마다 따로 커밋하는 뒤 잡의
+    시각이 그 트랜잭션보다 앞서 바뀐 것 목록의 울타리 밖에 놓인다(changes/services.py 머리글)."""
     if extra:
         job.external_ref = {**(job.external_ref or {}), **extra}
     job.status = status
-    job.finished_at = now
+    job.finished_at = func.clock_timestamp()
     job.external_poll_at = None
     if why:
         job.error_summary = why[:2000]
@@ -107,11 +108,11 @@ def _close(job: Job, *, status: str, now: datetime, why: str | None = None, **ex
 
 def cancel(job: Job) -> None:
     """사용자 취소 — 이 종류는 클러스터에 손대지 않으므로 기다림만 멈춘다."""
-    _close(job, status="canceled", now=datetime.now(timezone.utc))
+    _close(job, status="canceled")
 
 
-def _succeed(job: Job, report: ImpactReport, now: datetime, *, already: bool = False) -> None:
-    _close(job, status="succeeded", now=now, report_ids=[report.id], already_ingested=already)
+def _succeed(job: Job, report: ImpactReport, *, already: bool = False) -> None:
+    _close(job, status="succeeded", report_ids=[report.id], already_ingested=already)
     job.progress = 100
     job.resolved_cmd = {**(job.resolved_cmd or {}), "report_ids": [report.id]}
     if already:
@@ -295,7 +296,7 @@ async def start(db, job: Job, now: datetime | None = None) -> None:
     ref = dict(job.external_ref or {})
     missing = _missing_config()
     if missing:
-        _close(job, status="failed", now=now,
+        _close(job, status="failed",
                why="구성 안 됨 — " + " · ".join(missing) + " 이(가) 비었다. 후처리 예약은 KooSlurm 대시보드 주소와 "
                    "위임 창구가 있어야 귀환 매니페스트를 본다(값을 지어내지 않는다)")
         await db.commit()
@@ -304,12 +305,12 @@ async def start(db, job: Job, now: datetime | None = None) -> None:
     m = JOB_KEY.match(key)
     sim_type = str(args.get("sim_type") or "")
     if not m or sim_type not in REPORT_KIND:
-        _close(job, status="failed", now=now, why=f"인자가 맞지 않다(job_key={key!r}, sim_type={sim_type!r})")
+        _close(job, status="failed", why=f"인자가 맞지 않다(job_key={key!r}, sim_type={sim_type!r})")
         await db.commit()
         return
     existing = await _report_by_key(db, key)
     if existing is not None:
-        _succeed(job, existing, now, already=True)
+        _succeed(job, existing, already=True)
         await db.commit()
         return
     deadline = (job.created_at or now) + timedelta(days=settings.postprocess_wait_days)
@@ -357,7 +358,7 @@ async def _poll_jobs(db, ids: list[str], now: datetime) -> None:
                 await db.rollback()
                 j = await db.get(Job, jid)
                 if j is not None and j.status == "running":
-                    _close(j, status="failed", now=now,
+                    _close(j, status="failed",
                            why=f"worker exception: {short_error(exc)}")     # 짧은 꼴 — 전문은 위 로그(재검토 11-12)
                     await db.commit()
             except Exception:  # noqa: BLE001 — 실패를 적다 깨져도 다음 잡은 본다
@@ -368,18 +369,18 @@ async def poll_one(db, job: Job, now: datetime) -> None:
     ref = dict(job.external_ref or {})
     existing = await _report_by_key(db, str(ref.get("job_key") or ""))
     if existing is not None:          # 같은 키를 다른 예약이 먼저 반입했다(7-2)
-        _succeed(job, existing, now, already=True)
+        _succeed(job, existing, already=True)
         return
     owner = await db.get(User, job.user_id)
     if owner is None or not owner.email:
-        _close(job, status="failed", now=now, why="잡 소유자를 찾을 수 없다")
+        _close(job, status="failed", why="잡 소유자를 찾을 수 없다")
         return
     tok = await _owner_token(owner.email)
     if not tok.get("ok"):
         err = str(tok.get("error") or "")
         if err.startswith("sso_") and not err.startswith("sso_5"):
             # 4xx · 토큰 없는 응답 — 비밀 · 허용 클라이언트 · 사용자 매핑 문제다. 기다려도 안 바뀐다.
-            _close(job, status="failed", now=now,
+            _close(job, status="failed",
                    why=f"KooSlurm 위임 창구가 잡 소유자의 토큰을 내주지 않았다({err}): {tok.get('detail') or ''}"
                        .rstrip(": "))
             return
@@ -400,7 +401,7 @@ def _wait(job: Job, ref: dict, now: datetime) -> None:
     if now >= deadline:
         last = f" — 마지막 오류: {ref['last_error']}" if ref.get("last_error") else ""
         job.external_ref = ref
-        _close(job, status="failed", now=now,
+        _close(job, status="failed",
                why=f"기한({settings.postprocess_wait_days}일) 안에 귀환 매니페스트가 오지 않았다{last}")
         return
     delay = _next_poll_delay(ref.get("poll_interval"))
@@ -429,7 +430,7 @@ async def _step(db, job: Job, ref: dict, client: KooSlurmClient, now: datetime, 
                    f"이 잡은 잡 소유자의 것이 아니다(403 — KooSlurm 소유 검사, {ref['job_key']}, "
                    f"KooSlurm 사용자 {ref.get('cluster_user') or '?'})")
             job.external_ref = ref
-            _close(job, status="failed", now=now, why=f"{why}: {got.get('detail') or ''}".rstrip(": "))
+            _close(job, status="failed", why=f"{why}: {got.get('detail') or ''}".rstrip(": "))
             return
         # 시간 초과 · 연결 · 5xx · 깨진 매니페스트는 다시 본다 — 기한이 상한이다.
         ref["last_error"] = f"{err}: {got.get('detail') or ''}"[:500]
@@ -439,7 +440,7 @@ async def _step(db, job: Job, ref: dict, client: KooSlurmClient, now: datetime, 
         ended = await _ended_without_manifest(client, sid, ref, now)
         if ended:
             job.external_ref = ref
-            _close(job, status="failed", now=now, why=ended)
+            _close(job, status="failed", why=ended)
             return
         _wait(job, ref, now)
         return
@@ -449,7 +450,7 @@ async def _step(db, job: Job, ref: dict, client: KooSlurmClient, now: datetime, 
     verdict = judge(manifest, sim_type=ref["sim_type"])
     if not verdict["ok"]:
         job.external_ref = ref
-        _close(job, status="failed", now=now, why=verdict["why"])
+        _close(job, status="failed", why=verdict["why"])
         return
     await _fetch_and_ingest(db, job, ref, client, verdict, manifest, now)
 
@@ -502,13 +503,13 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
     cap = settings.max_upload_mb * 1024 * 1024
     if size > cap:
         job.external_ref = ref
-        _close(job, status="failed", now=now,
+        _close(job, status="failed",
                why=f"리포트가 반입 상한({settings.max_upload_mb} MB)보다 크다({size} 바이트) — 손으로 올릴 때와 같은 상한이다")
         return
     session = await db.get(Session, job.session_id)
     if session is None:
         job.external_ref = ref
-        _close(job, status="failed", now=now, why="세션을 찾을 수 없다")
+        _close(job, status="failed", why="세션을 찾을 수 없다")
         return
 
     # 세션 폴더 밖에 받는다 — 안에 두면 같은 세션의 로컬 잡이 이 파일을 자기 산출물로 잘못 등록할 수 있다.
@@ -524,7 +525,7 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
             return
         if got["bytes"] != size or got["sha256"] != entry["sha256"]:
             job.external_ref = ref
-            _close(job, status="failed", now=now,
+            _close(job, status="failed",
                    why=(f"내려받은 리포트가 매니페스트와 다르다(크기 {got['bytes']}/{size} · sha256 "
                         f"{got['sha256'][:12]}/{str(entry['sha256'])[:12]}) — 그사이 C 가 리포트를 다시 썼을 수 있다."
                         " 다시 예약하라"))
@@ -554,7 +555,7 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
             keep_transaction=True,   # 잡 원장(external_ref)과 리포트가 한 커밋이다 — 줄 앞에서 커밋하지 않는다
         )
     except ValueError as exc:
-        _close(job, status="failed", now=now, why=f"리포트 반입 실패: {exc}")
+        _close(job, status="failed", why=f"리포트 반입 실패: {exc}")
         return
     except IntegrityError:
         # 같은 키를 다른 예약이 그사이 반입했다 — 유일 제약(7-2)이 막은 것이다.
@@ -564,15 +565,15 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         if j is None:
             return
         if existing is None:
-            _close(j, status="failed", now=now, why="리포트 반입이 유일 제약에 걸렸는데 기존 리포트를 못 찾았다")
+            _close(j, status="failed", why="리포트 반입이 유일 제약에 걸렸는데 기존 리포트를 못 찾았다")
             return
         logger.warning("postprocess job %s: %s 는 이미 반입됐다 — 이번에 쓴 HTML 은 세션 폴더에 남았을 수 있다",
                        job.id, ref["job_key"])
-        _succeed(j, existing, now, already=True)
+        _succeed(j, existing, already=True)
         return
     finally:
         del raw
-    _succeed(job, report, now)
+    _succeed(job, report)
     if verdict["warnings"]:
         job.warnings = [*(job.warnings or []), *verdict["warnings"]]
     # 반입 뒤 과제 잇기(SRC-09 — `ingest_report` 가 굳힌 뒤에 돌았다). 원장에 남기고, 깨졌으면 경고로만 — 잡은 성공 그대로다.

@@ -335,7 +335,6 @@ async def create_run(db: AsyncSession, user, session: Session, *, recipe_name: s
 # ── 워커가 부르는 실행 ────────────────────────────────────────────────
 async def execute_run(db: AsyncSession, job) -> None:
     """워커(_run_recipe)가 부른다 — 번들을 만들고 샌드박스에서 돌려 RecipeRun·Job 을 적는다."""
-    from datetime import datetime, timezone
     from app.models import SessionFile
     from app.shared import storage
 
@@ -345,7 +344,7 @@ async def execute_run(db: AsyncSession, job) -> None:
     if run is None or v is None:
         job.status = "failed"
         job.error_summary = "recipe run/version row missing"
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
         return
     run.status = "running"
@@ -408,21 +407,21 @@ async def execute_run(db: AsyncSession, job) -> None:
         run.stdout_tail = sb.stdout_tail
         run.elapsed_ms = sb.elapsed_ms
         run.sandbox = sb.layers
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = func.clock_timestamp()
 
         job.status = "succeeded" if sb.ok else "failed"
         job.output_file_ids = [fid]
         job.error_summary = None if sb.ok else (sb.error or "recipe run failed")[:2000]
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
     except Exception as exc:   # noqa: BLE001 — 실패도 기록으로 남긴다
         logger.exception("recipe run %s failed", run.id if run else "?")
         run.status = "failed"
         run.error = f"{type(exc).__name__}: {exc}"[:2000]
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = func.clock_timestamp()
         job.status = "failed"
         job.error_summary = run.error
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
     finally:
         import shutil

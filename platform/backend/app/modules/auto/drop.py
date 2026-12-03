@@ -13,10 +13,9 @@ from __future__ import annotations
 
 import re
 import shutil
-from datetime import datetime, timezone
 
 import ulid
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
@@ -39,10 +38,6 @@ _JOB_CANCELLED = {"canceled", "cancelled"}
 TERMINAL = {"done", "failed", "cancelled"}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
 _STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def app_version() -> str:
@@ -207,7 +202,9 @@ async def _jobs(db, run: AutoRun) -> tuple[Job | None, Job | None]:
 
 
 def _close(run: AutoRun, stage: str, detail: str | None = None) -> None:
-    run.stage, run.detail, run.finished_at = stage, detail, _now()
+    """끝낸다 — 끝난 시각은 이 실행을 적는 트랜잭션 안의 DB 시각(바뀐 것 목록의 울타리 · changes/services.py 머리글). 커밋 뒤
+    refresh 로 값을 다시 받는다(advance)."""
+    run.stage, run.detail, run.finished_at = stage, detail, func.clock_timestamp()
 
 
 async def advance(db, run: AutoRun) -> None:
