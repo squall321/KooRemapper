@@ -454,7 +454,9 @@ void KFileWriter::copyShellBlocks(std::ostream& file, std::istream& src) {
             if (name == "END") break;   // 리더도 첫 `*END` 에서 멈춘다
             const bool shellFamily = name.rfind("ELEMENT_SHELL", 0) == 0 || name.rfind("ELEMENT_TSHELL", 0) == 0;
             const bool reads = gridReaderReadsKeyword(line);
-            copying = shellFamily && reads;
+            // 스칼라 절점(`*NODE_SCALAR` · `_VALUE`)도 줄째 옮긴다 — 리더가 담지 않아 메시에 없고, 예전엔 산출에서 말없이 빠졌다
+            //   (2026-12-03 D16 ① 사용자 결정 「그대로 옮긴다」). 새 절점 번호는 부르는 쪽이 그 번호 위로 낸다(`scalarNodeMaxIdFile`)
+            copying = (shellFamily && reads) || isScalarNodeKeyword("*" + name);
             skipped = -1;
             if ((shellFamily || name.rfind("ELEMENT_SOLID", 0) == 0) && !reads) {
                 // 리더가 읽지 않는 격자 변형 — 메시에 없어 산출에도 없다. 무엇이 빠졌는지 부르는 쪽이 알리게 센다

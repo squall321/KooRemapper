@@ -4853,6 +4853,8 @@ KooRemapper tetremesh <config.yaml>
 것과 같은지 보고 다르면 rc 1 로 쓰지 않는다. 예전엔 메시에서 `*ELEMENT_SHELL`(EID PID N1-N4)로 다시 써서 두께 카드를 버리고 8절점 셸을
 4절점으로 냈다(rc 0 · 그보다 앞 2026-11-08 전엔 다 `*ELEMENT_SOLID` 로 써서 셸은 n5-n8 = n1-n4 인 부피 0 육면체로, 두께 셸은 솔리드로
 나갔다 · 회귀 `test_kfilewriter_blocks.py` B-1 · B-2).
+스칼라 절점(`*NODE_SCALAR` · `*NODE_SCALAR_VALUE` — 보 `_WARPAGE` 의 SN 이 가리킨다)도 **읽은 덱에서 줄째 옮긴다**(2026-12-03 — 그 전엔 리더가
+담지 않아 산출에서 말없이 빠졌다 · rc 0). 새 절점 번호는 원래대로 스칼라 절점 번호 위로 낸다(회귀 `test_scalar_node_ids.py` S-1 · S-2).
 칸 폭은 읽은 덱의 `*KEYWORD` 선언을 따르고 산출 첫 줄이 그 폭을 선언한다 — 예전엔 `I10=Y` 덱도 맨 `*KEYWORD` 아래 8칸으로 써서 9자리
 번호의 칸이 붙었다(rc 0). 번호가 그 칸에 안 들어가면 rc 1 이다([§3.1(n)](#31-yaml-공통-규칙-모든-op) · 회귀
 `test_writer_width_shells.py` S · T · W-3). 첫 `*END` 뒤의 셸 블록은 옮기지 않는다(리더도 거기서 멈춘다 · T-7).

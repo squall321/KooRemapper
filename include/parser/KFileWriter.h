@@ -84,6 +84,7 @@ public:
      * `*ELEMENT_TSHELL` 블록만(`gridReaderReadsKeyword`), 첫 `*END` 앞까지. 메시는 셸을 4절점 · 파트 번호로만 담아 8절점 셸의
      * 중간절점 · `_THICKNESS` 의 두께 카드 · 옵션 변형의 키워드를 되쓸 수 없다(2026-11-21 — tetremesh 가 그것들을 rc 0 으로 잃었다).
      * 부르는 쪽이 메시의 셸이 그 덱에서 읽은 그대로임을 지킨다.
+     * 스칼라 절점 블록(`*NODE_SCALAR` · `_VALUE` — 리더가 메시에 담지 않는다)도 같이 줄째 옮긴다(2026-12-03 D16 ① — 예전엔 빠졌다).
      */
     void setVerbatimShellSource(const std::string& path) { verbatimShellSource_ = path; }
 

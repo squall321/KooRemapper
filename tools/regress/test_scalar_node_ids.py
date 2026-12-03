@@ -15,6 +15,7 @@
   op 마다 주 덱(또는 인클루드)에 `*NODE` 최대 + 1 … + 20 을 스칼라 절점으로 두고 돌린다 — 새 절점이 그 번호와 겹치지 않고 그 위다
   (cnrb2spring 은 번호대 안의 스칼라 절점을 「겹친다」 로 거절한다). `info --strict` 는 스칼라 절점을 가리키는 세트 · SPC 를 미정의로
   세지 않는다(정의 판정 `noderefs::defined` 가 `*NODE` 계열 블록의 첫 칸을 다 센다 — 지킴이).
+  S-1 · S-2 — tetremesh 는 스칼라 절점 블록을 산출에 줄째 옮긴다(2026-12-03 D16 ① 사용자 결정 「그대로 옮긴다」 — 예전엔 빠졌다).
 
 usage: test_scalar_node_ids.py <KooRemapper 바이너리>
 """
@@ -96,6 +97,41 @@ def issuer(binary, label, op, base, yaml_tmpl, extra_files=()):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def tetremesh_passthrough(binary, tet):
+    """tetremesh 는 스칼라 절점 블록을 읽은 덱에서 줄째 옮긴다(2026-12-03 D16 ① — 예전엔 산출에서 말없이 빠졌다)."""
+    print("[tetremesh — *NODE_SCALAR · _VALUE 를 그대로 옮긴다(D16 ①)]")
+    mx = max(deck_ids(tet)["NODE"])
+    scal = ["*NODE_SCALAR", "%8d%8d" % (mx + 1, 1), "%8d%8d" % (mx + 2, 3)]
+    val = ["*NODE_SCALAR_VALUE", "%8d%16s%16s%16s%8d" % (mx + 3, "0.5", "0.0", "0.0", 1)]
+    d = tempfile.mkdtemp(prefix="sni_tp_")
+    try:
+        k = next(i for i, l in enumerate(tet) if l.upper().startswith("*KEYWORD"))
+        lines = tet[:k + 1] + scal + val + tet[k + 1:]
+        open(os.path.join(d, "m.k"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+        open(os.path.join(d, "m.yaml"), "w", encoding="utf-8").write(
+            "model: m.k\noutput: o.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.9\n")
+        rc, log = run(binary, d, "tetremesh", "m.yaml")
+        out = read_lines(os.path.join(d, "o.k")) if rc == 0 else []
+
+        def block(ls, kw):
+            i = next((j for j, l in enumerate(ls) if l.rstrip().upper() == kw), None)
+            if i is None:
+                return None
+            body = []
+            for l in ls[i + 1:]:
+                if l.startswith("*"):
+                    break
+                if not l.startswith("$") and l.strip():
+                    body.append(l.rstrip())
+            return body
+        check("S-1 ★tetremesh — 산출에 *NODE_SCALAR 블록이 줄째 그대로(%d 줄)" % (len(scal) - 1),
+              rc == 0 and block(out, "*NODE_SCALAR") == scal[1:], (rc, block(out, "*NODE_SCALAR"), log[-300:]))
+        check("S-2 ★tetremesh — 산출에 *NODE_SCALAR_VALUE 블록이 줄째 그대로",
+              rc == 0 and block(out, "*NODE_SCALAR_VALUE") == val[1:], (rc, block(out, "*NODE_SCALAR_VALUE")))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -107,6 +143,7 @@ def main():
     tet = tet_src[s:tet_src.index('"""', s)].splitlines()
     issuer(binary, "tetremesh", "tetremesh", tet,
            "model: @MODEL@\noutput: @OUT@.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.9\n")
+    tetremesh_passthrough(binary, tet)
 
     g = tempfile.mkdtemp(prefix="sni_cc_")
     try:
