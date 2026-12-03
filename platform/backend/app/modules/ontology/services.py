@@ -1087,7 +1087,16 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
         rep = await db.get(ImpactReport, rid)
         if rep is None:
             continue
-        got = await set_revision(db, rep, task_key=target[rid], code=s["code"], source=SOURCE_RULE)
+        # 리포트마다 저장점 — 한 리포트의 쓰기가 DB 에서 깨져도(긴 key · 교착 …) 그 리포트만 되감고 거절 줄에 적는다. 예전엔 회차 전체가
+        # 되감겨 다음 받기까지 아무 리포트도 안 이어졌다(재검토 11-14 F-07)
+        try:
+            async with db.begin_nested():
+                got = await set_revision(db, rep, task_key=target[rid], code=s["code"], source=SOURCE_RULE)
+        except DBAPIError as exc:
+            logger.exception("자동 잇기 — report %s 를 잇다 깨졌다(그 리포트만 되감았다)", rid)
+            if len(out["refused"]) < _REFUSED_KEEP:
+                out["refused"].append({"report": rid, "why": short_error(exc)})
+            continue
         if got.get("ok"):
             out["linked"] += 1
         elif got.get("error") == "unlinked":       # set_revision 이 잠근 뒤 다시 본 끊은 기록 — 여기까지 올 일은 없다

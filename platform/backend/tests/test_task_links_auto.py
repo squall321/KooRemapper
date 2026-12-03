@@ -593,6 +593,31 @@ async def test_a_database_error_in_the_link_after_a_receive_is_recorded_in_the_s
     assert got == {"scope": "all", "error": "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"}, got
 
 
+async def test_one_report_that_breaks_does_not_roll_back_the_rest_of_the_round(db, monkeypatch):
+    """자동 잇기 회차에서 리포트 하나의 쓰기가 DB 에서 깨져도(긴 key · 교착 …) 그 리포트만 되감고 거절 줄(`refused` — 짧은 꼴)에 적고
+    나머지는 잇는다. 예전엔 저장점이 없어 회차 전체가 되감겼다 — 받기 뒤 회차면 다음 받기까지 아무 리포트도 안 이어졌다(재검토 11-14 F-07)."""
+    from sqlalchemy import text as sql
+    t = _tag()
+    task = f"F07-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, task)
+        bad, good = await _rep(db, s, project=task, code="dv1"), await _rep(db, s, project=task, code="dv2")
+        real = onto.set_revision
+
+        async def breaks_for_one(sdb, rep, **kw):
+            if rep.id == bad.id:
+                await sdb.execute(sql("select 1/0"))
+            return await real(sdb, rep, **kw)
+        monkeypatch.setattr(onto, "set_revision", breaks_for_one)
+        got = await onto.auto_link_tasks(db, report_ids=[bad.id, good.id])
+        assert got["linked"] == 1 and got["refused"] == [
+            {"report": bad.id, "why": "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"}], got
+        assert await _linked(db, good.id) == [f"{task}@dv2"] and await _linked(db, bad.id) == []
+    finally:
+        await db.rollback()
+
+
 # ── ④ 받기 뒤 수는 관리자에게만 ──────────────────────────────────────────────
 
 async def test_the_fleet_wide_counts_reach_only_a_system_admin(db):
