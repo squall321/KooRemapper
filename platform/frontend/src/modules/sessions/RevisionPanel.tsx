@@ -11,6 +11,7 @@ import { Badge, Button, Input, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { SEVERITY_LABEL, label } from '@/shared/lib/labels'
+import { QueryError } from '@/shared/components/QueryError'
 
 /** 개정 패널.
  *
@@ -297,6 +298,8 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
     queryKey: ['task-revisions', taskKey],
     queryFn: () => compareTaskRevisions(taskKey),
   })
+  // 못 읽었으면 「개정 줄 없음」 처럼 숨기지 않는다
+  if (line.isError) return <QueryError error={line.error} onRetry={() => line.refetch()} what="같은 과제의 개정 줄을 불러오지 못했습니다" />
   if (line.isLoading || !line.data || line.data.revisions.length === 0) return null
   return (
     <div className="space-y-1">

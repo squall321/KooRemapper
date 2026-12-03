@@ -8,6 +8,7 @@ import {
 } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
 
 const RESULT: Record<SyncRun['result'], { tone: string; label: string }> = {
   ok: { tone: 'succeeded', label: '정상' },
@@ -158,6 +159,7 @@ export function OntologySyncCard() {
 
             {/* 합쳐진 과제 — 저절로 옮기지 않는다(사용자 결정 10-30). 누르면 우리 개정 · 별칭을 합쳐진 곳으로.
                 다른 타입으로 옮겨진 과제(키트 11-28)도 알리기만 한다(사용자 결정 11-30) — 사람이 그쪽 과제로 판을 다시 확정한다 */}
+            {merged.isError && <QueryError error={merged.error} onRetry={() => merged.refetch()} what="합쳐진 과제 목록을 불러오지 못했습니다" />}
             {!!merged.data?.length && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1 text-xs text-warning">
@@ -186,7 +188,9 @@ export function OntologySyncCard() {
               <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => setShowRuns((v) => !v)}>
                 {showRuns ? '▾' : '▸'} 최근 실행
               </button>
-              {showRuns && (runs.isLoading ? <Spinner /> : (
+              {showRuns && (runs.isLoading ? <Spinner /> : runs.isError ? (
+                <QueryError className="mt-1" error={runs.error} onRetry={() => runs.refetch()} what="최근 실행을 불러오지 못했습니다" />
+              ) : (
                 <table className="mt-1 text-xs w-full">
                   <tbody>
                     {(runs.data ?? []).map((r) => (
