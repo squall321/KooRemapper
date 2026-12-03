@@ -431,8 +431,39 @@ async def _slow_datahub(monkeypatch, u, sid, fid, slow, slow_sync):
     return "POST", f"/api/v1/reports/{rid}/publish-datahub", {"json": {}}, published
 
 
+_AFTER: list = []          # 갈래가 남긴 것을 치우는 일(시험 끝에 한 번)
+
+
+async def _slow_recipe_propose(monkeypatch, u, sid, fid, slow, slow_sync):
+    from sqlalchemy import delete, select
+
+    from app.models import Recipe, RecipeVersion
+    from app.modules.recipes import services as recsvc
+    from app.recipes.sandbox import SandboxResult
+    name = f"fence_{uuid.uuid4().hex[:10]}"
+    monkeypatch.setattr(recsvc, "run_in_sandbox", slow(SandboxResult(ok=True, tests_passed=["test_x"])))
+
+    async def gone():
+        async with SessionLocal() as s:
+            rid = (await s.execute(select(Recipe.id).where(Recipe.name == name))).scalar()
+            if rid is not None:
+                await s.execute(delete(RecipeVersion).where(RecipeVersion.recipe_id == rid))
+                await s.execute(delete(Recipe).where(Recipe.id == rid))
+            await s.commit()
+    _AFTER.append(gone)
+
+    async def stored(r):                          # 레시피 행 · 판은 시험 뒤 한 트랜잭션에서 들어간다
+        assert r.json()["data"]["status"] == "candidate", r.text
+        async with SessionLocal() as s:
+            rec = (await s.execute(select(Recipe).where(Recipe.name == name))).scalar_one()
+            v = (await s.execute(select(RecipeVersion).where(RecipeVersion.recipe_id == rec.id))).scalar_one()
+            assert (v.version, v.status, rec.created_by) == (1, "candidate", u.id)
+    code = "def run(reports, params):\n    return {'n': len(reports)}\n\n\ndef test_x():\n    assert run([], {}) == {'n': 0}\n"
+    return "POST", "/api/v1/recipes/propose", {"json": {"name": name, "code": code, "meta": {}}}, stored
+
+
 _SLOW = {"section_compare": _slow_section, "part_search_llm": _slow_part_search, "connectivity_modelmeta": _slow_connectivity,
-         "datahub_publish": _slow_datahub}
+         "datahub_publish": _slow_datahub, "recipe_propose_selftest": _slow_recipe_propose}
 
 
 @pytest.mark.parametrize("what", sorted(_SLOW))
@@ -461,6 +492,8 @@ async def test_a_slow_call_inside_a_request_does_not_hold_its_transaction(db, mo
         if verify is not None:
             await verify(r)
     finally:
+        while _AFTER:
+            await _AFTER.pop()()
         await drop(u)
 
 
