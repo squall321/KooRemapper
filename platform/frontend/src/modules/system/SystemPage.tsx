@@ -135,7 +135,7 @@ export function SystemPage() {
         <div className="p-10 text-center"><Spinner /></div>
       ) : status.isError ? (
         <Card className="mb-6 border-danger">
-          <CardBody className="text-sm text-danger">상태를 불러오지 못했습니다: {errorMessage(status.error)}</CardBody>
+          <CardBody className="text-sm text-danger whitespace-pre-line">상태를 불러오지 못했습니다: {errorMessage(status.error)}</CardBody>
         </Card>
       ) : s ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-7">
@@ -251,7 +251,7 @@ export function SystemPage() {
           {caps.isLoading ? (
             <div className="p-6 text-center"><Spinner /></div>
           ) : caps.isError ? (
-            <div className="p-4 text-sm text-danger">패리티 정보를 불러오지 못했습니다: {errorMessage(caps.error)}</div>
+            <div className="p-4 text-sm text-danger whitespace-pre-line">패리티 정보를 불러오지 못했습니다: {errorMessage(caps.error)}</div>
           ) : !c?.parity.length ? (
             <div className="p-6 text-sm text-muted text-center">패리티 정보가 없습니다.</div>
           ) : (
@@ -288,7 +288,7 @@ export function SystemPage() {
           {caps.isLoading ? (
             <Spinner />
           ) : caps.isError ? (
-            <div className="text-sm text-danger">연결 정보를 불러오지 못했습니다: {errorMessage(caps.error)}</div>
+            <div className="text-sm text-danger whitespace-pre-line">연결 정보를 불러오지 못했습니다: {errorMessage(caps.error)}</div>
           ) : c ? (
             <>
               {/* 공개 주소를 모르면 붙여넣을 명령이 없다 — 복사 버튼이 달린 코드 블록 대신

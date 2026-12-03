@@ -6,6 +6,7 @@ import { getOperation, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
 import { Badge, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
 import { OptionReference } from './OptionReference'
+import { QueryError } from '@/shared/components/QueryError'
 
 const CAT_LABEL: Record<string, string> = {
   material: '재료', deform: '변형 · 전처리', core: '코어 · 매핑', mesh: '메쉬',
@@ -69,7 +70,7 @@ const KO: Record<string, string> = {
 }
 
 export function OperationsPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['operations'], queryFn: listOperations })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['operations'], queryFn: listOperations })
   const [q, setQ] = useState('')
   const [sel, setSel] = useState<string | null>(null)
 
@@ -136,6 +137,8 @@ export function OperationsPage() {
 
       {isLoading ? (
         <div className="p-10 text-center"><Spinner /></div>
+      ) : isError ? (
+        <QueryError error={error} onRetry={() => refetch()} what="오퍼레이션 목록을 불러오지 못했습니다" />
       ) : (
         <div className="space-y-6">
           {groups.map(([cat, ops]) => (
@@ -180,7 +183,7 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
     <div className="fixed inset-0 bg-black/50 grid place-items-center p-6 z-50" onClick={onClose}>
       <Card className="max-w-2xl w-full max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <CardBody>
-          {error ? <div className="text-sm text-danger">불러오기 실패: {String((error as Error).message)}</div> : !data ? <Spinner /> : (
+          {error ? <QueryError error={error} what="오퍼레이션 설명을 불러오지 못했습니다" /> : !data ? <Spinner /> : (
             <>
               <div className="flex items-center gap-2 mb-1">
                 <code className="text-lg font-semibold">{data.name}</code>

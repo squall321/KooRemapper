@@ -8,6 +8,7 @@ import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import type { SessionSummary, SessionVisibility } from '@/shared/api/types'
 import { Button, Select, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
 
 export const VIS_LABEL: Record<SessionVisibility, string> = {
   private: '비공개', department: '같은 그룹', team: '같은 팀', company: '전사',
@@ -39,7 +40,7 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
       </label>
       {cur === 'department' && user?.department && <span className="text-muted">그룹 「{user.department}」 사람이 보고 가져갈 수 있다</span>}
       {noGroup && <span className="text-warning">내 그룹이 비어 있어 아무에게도 안 보인다 — 포털로 들어오거나 관리자에게 그룹을 받으라</span>}
-      {err && <span className="text-danger">{err}</span>}
+      {err && <span className="text-danger whitespace-pre-line">{err}</span>}
     </div>
   )
 }
@@ -63,6 +64,7 @@ export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId:
     onError: (e) => setErr(errorMessage(e)),
   })
   if (sessions.isLoading) return <Spinner />
+  if (sessions.isError) return <QueryError error={sessions.error} onRetry={() => sessions.refetch()} what="내 세션 목록을 불러오지 못했습니다" />
   if (!mine.length) return <div className="text-xs text-muted">가져갈 내 세션이 없다 — <Link to="/sessions" className="text-primary">세션 목록</Link>에서 먼저 만들라.</div>
   return (
     <div className="space-y-1 text-xs">

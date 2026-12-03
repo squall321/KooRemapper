@@ -162,7 +162,7 @@ function ObjectField({ value, onChange }: { value: unknown; onChange: (v: unknow
           catch (x) { setErr((x as Error).message) }
         }}
       />
-      {err && <div className="text-xs text-danger mt-1">파싱 오류: {err}</div>}
+      {err && <div className="text-xs text-danger mt-1 whitespace-pre-line">파싱 오류: {err}</div>}
     </div>
   )
 }
@@ -187,7 +187,7 @@ function ConfigEditor({ value, onChange, example }: { value: ArgValues; onChange
           } catch (x) { setErr((x as Error).message) }
         }}
       />
-      {err && <div className="text-xs text-danger mt-1">파싱 오류: {err}</div>}
+      {err && <div className="text-xs text-danger mt-1 whitespace-pre-line">파싱 오류: {err}</div>}
     </div>
   )
 }

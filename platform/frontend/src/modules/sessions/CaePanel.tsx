@@ -60,7 +60,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
   )
   const msgs = (
     <>
-      {err && <div className="text-xs text-danger">{err}</div>}
+      {err && <div className="text-xs text-danger whitespace-pre-line">{err}</div>}
       {note && <div className="text-xs text-muted">{note}</div>}
     </>
   )

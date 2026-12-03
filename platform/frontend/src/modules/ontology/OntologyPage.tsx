@@ -71,7 +71,7 @@ export function OntologyPage() {
       {!on ? (
         <Card><CardBody className="text-sm text-warning">과제·개정 기능이 꺼져 있다 — {feat.data?.reason}</CardBody></Card>
       ) : types.isError ? (
-        <Card><CardBody className="text-sm text-danger">타입을 읽지 못했다 — {errorMessage(types.error)}</CardBody></Card>
+        <Card><CardBody className="text-sm text-danger whitespace-pre-line">타입을 읽지 못했다 — {errorMessage(types.error)}</CardBody></Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Card className="self-start">
@@ -119,7 +119,7 @@ export function OntologyPage() {
                 </CardHeader>
                 <CardBody className="p-0">
                   {objects.isLoading ? <div className="p-6 text-center"><Spinner /></div>
-                    : objects.isError ? <div className="p-4 text-sm text-danger">{errorMessage(objects.error)}</div>
+                    : objects.isError ? <div className="p-4 text-sm text-danger whitespace-pre-line">{errorMessage(objects.error)}</div>
                     : !objects.data?.items.length ? <EmptyState title="없다" hint={q ? `「${q}」 에 걸린 것이 없다` : undefined} />
                     : (
                       <table className="w-full text-xs">
@@ -161,7 +161,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
 }) {
   const one = useQuery({ queryKey: ['onto-object', type, objKey], queryFn: () => ontologyObject(type, objKey) })
   if (one.isLoading) return <Card><CardBody><Spinner /></CardBody></Card>
-  if (one.isError) return <Card><CardBody className="text-sm text-danger">{errorMessage(one.error)}</CardBody></Card>
+  if (one.isError) return <Card><CardBody className="text-sm text-danger whitespace-pre-line">{errorMessage(one.error)}</CardBody></Card>
   const d = one.data
   if (!d) return null
   if (!d.object) {

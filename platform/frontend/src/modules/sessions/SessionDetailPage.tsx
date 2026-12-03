@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
+import axios from 'axios'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Play, Users, Wand2 } from 'lucide-react'
 import { createJob, getOperation, getSession, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
-import { Badge, Button, Card, CardBody, CardHeader, Select, Spinner } from '@/shared/ui/ui'
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Select, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { errorMessage } from '@/shared/api/client'
+import { QueryError } from '@/shared/components/QueryError'
 import { FilePanel } from './FilePanel'
 import { JobPanel } from './JobPanel'
 import { ComparePanel } from './ComparePanel'
@@ -57,7 +59,18 @@ export function SessionDetailPage() {
   }
 
   if (session.isLoading) return <div className="p-10 text-center"><Spinner /></div>
-  if (!session.data) return <div className="text-muted">세션을 찾을 수 없습니다.</div>
+  // 404 는 「없다(또는 볼 수 없다)」, 그 밖의 실패는 못 읽은 것이다 — 둘을 같은 글로 내지 않는다
+  if (session.isError || !session.data) {
+    const notFound = axios.isAxiosError(session.error) && session.error.response?.status === 404
+    return (
+      <div className="space-y-3">
+        <Link to="/sessions" className="text-xs text-muted flex items-center gap-1"><ArrowLeft size={12} /> 세션 목록</Link>
+        {notFound
+          ? <EmptyState title="세션을 찾을 수 없습니다" hint="지워졌거나 볼 수 있는 범위 밖의 세션입니다." />
+          : <QueryError error={session.error} onRetry={() => session.refetch()} what="세션을 불러오지 못했습니다" />}
+      </div>
+    )
+  }
 
   const files = session.data.files ?? []
   // 공유받은 남의 세션(같은 그룹 공유 · 보기) — 파일 · 작업 결과 · 리포트는 보고 내려받고, 파일은 내 세션으로 가져간다. 실행 · 취소 ·
@@ -119,7 +132,9 @@ export function SessionDetailPage() {
               ))}
             </Select>
 
+            {ops.isError && <QueryError error={ops.error} onRetry={() => ops.refetch()} what="오퍼레이션 목록을 불러오지 못했습니다" />}
             {opName && opDetail.isLoading && <Spinner />}
+            {opDetail.isError && <QueryError error={opDetail.error} onRetry={() => opDetail.refetch()} what="오퍼레이션 설명을 불러오지 못했습니다" />}
             {opDetail.data && (
               <>
                 <div className="flex items-center gap-2 text-xs text-muted">

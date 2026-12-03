@@ -8,10 +8,11 @@ import { PageHeader } from '@/shared/components/PageHeader'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { VIS_LABEL } from './sharing'
+import { QueryError } from '@/shared/components/QueryError'
 
 export function SessionsPage() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
   const [name, setName] = useState('')
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -35,7 +36,7 @@ export function SessionsPage() {
             <Input autoFocus placeholder="세션 이름" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create.mutate()} />
             <Button variant="primary" onClick={() => create.mutate()} disabled={create.isPending}>생성</Button>
           </CardBody>
-          {err && <div className="px-4 pb-3 text-xs text-danger">{err}</div>}
+          {err && <div className="px-4 pb-3 text-xs text-danger whitespace-pre-line">{err}</div>}
         </Card>
       )}
 
@@ -44,6 +45,8 @@ export function SessionsPage() {
       )}
       {isLoading ? (
         <div className="p-10 text-center"><Spinner /></div>
+      ) : isError ? (
+        <QueryError error={error} onRetry={() => refetch()} what="세션 목록을 불러오지 못했습니다" />
       ) : !data?.items.length ? (
         <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드하세요." />
       ) : (

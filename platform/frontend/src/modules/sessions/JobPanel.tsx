@@ -9,6 +9,7 @@ import type { Job } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
+import { QueryError } from '@/shared/components/QueryError'
 
 // 그림마다 **있는 숫자가 다르다** — 한 캡션을 세 그림에 돌려 쓰면 없는 것을 읽으라고 말한다.
 //   · 단면: 확대 배율·최소피처가 그림에 있다. 축 선택 근거는 **매니페스트·콘솔**에 있다(그림 아님).
@@ -33,7 +34,7 @@ function figCaption(name: string): string {
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 이력 · 기록 · 산출은 보고 취소는 숨긴다(서버가 주인에게만 연다)
 export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; readOnly?: boolean }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['jobs', sessionId],
     queryFn: () => listSessionJobs(sessionId),
     // poll while any job is active
@@ -49,6 +50,7 @@ export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; r
       <CardHeader className="font-medium text-sm">작업 히스토리</CardHeader>
       <CardBody className="p-0">
         {isLoading ? <div className="p-6 text-center"><Spinner /></div>
+          : isError ? <QueryError className="m-3" error={error} onRetry={() => refetch()} what="작업 이력을 불러오지 못했습니다" />
           : !data?.length ? <EmptyState title="아직 실행한 작업이 없습니다" />
           : (
             <ul className="divide-y divide-border">
@@ -96,7 +98,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
           />
         </div>
       )}
-      {cancel.isError && <div className="text-xs text-danger mt-1">취소 실패: {errorMessage(cancel.error)}</div>}
+      {cancel.isError && <div className="text-xs text-danger mt-1 whitespace-pre-line">취소 실패: {errorMessage(cancel.error)}</div>}
       {job.status === 'failed' && job.error_summary && (
         <pre className="mono text-xs text-danger bg-bg rounded p-2 mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{job.error_summary}</pre>
       )}
@@ -113,6 +115,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
           ))}
         </ul>
       )}
+      {outs.isError && <QueryError className="mt-1" error={outs.error} onRetry={() => outs.refetch()} what="산출 파일 목록을 불러오지 못했습니다" />}
       {job.status === 'succeeded' && !!outs.data?.length && (
         <div className="flex flex-wrap gap-1 mt-1">
           {outs.data.map((f) => (
@@ -200,7 +203,7 @@ function DiagnosticsActions({ jobId }: { jobId: string }) {
       <div className="text-[11px] text-muted mt-1">
         로그에는 도구가 출력한 덱 줄이 이미 포함될 수 있습니다. 이 항목은 <b>그 밖의 발췌</b>를 더할지만 정합니다.
       </div>
-      {err && <div className="text-xs text-danger mt-1">진단 정보를 가져오지 못했습니다: {err}</div>}
+      {err && <div className="text-xs text-danger mt-1 whitespace-pre-line">진단 정보를 가져오지 못했습니다: {err}</div>}
       {fallback && (
         <div className="mt-1">
           <div className="text-xs text-muted mb-1">클립보드를 쓸 수 없습니다 — 아래 내용을 직접 복사해 주세요.</div>

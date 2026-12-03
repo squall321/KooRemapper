@@ -149,7 +149,7 @@ export function AccountPage() {
                 />
               </Label>
 
-              {err && <div className="text-sm text-danger">{err}</div>}
+              {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}
               {ok && <div className="text-sm text-success">{ok}</div>}
 
               <Button type="submit" variant="primary" disabled={change.isPending} className="w-full">

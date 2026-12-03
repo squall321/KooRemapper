@@ -7,6 +7,7 @@ import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Spinner }
 import { PageHeader } from '@/shared/components/PageHeader'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
+import { QueryError } from '@/shared/components/QueryError'
 
 function CopyBtn({ text }: { text: string }) {
   const [done, setDone] = useState(false)
@@ -19,7 +20,7 @@ function CopyBtn({ text }: { text: string }) {
 
 export function TokensPage() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['tokens'], queryFn: listTokens })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['tokens'], queryFn: listTokens })
   const [name, setName] = useState('')
   const [created, setCreated] = useState<TokenCreated | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -49,7 +50,7 @@ export function TokensPage() {
         </CardBody>
       </Card>
 
-      {err && <div className="text-sm text-danger mb-3">{err}</div>}
+      {err && <div className="text-sm text-danger mb-3 whitespace-pre-line">{err}</div>}
 
       {created && (
         <Card className="mb-4 border-primary">
@@ -85,6 +86,8 @@ export function TokensPage() {
         <CardBody className="p-0">
           {isLoading ? (
             <div className="p-6 text-center"><Spinner /></div>
+          ) : isError ? (
+            <QueryError className="m-3" error={error} onRetry={() => refetch()} what="토큰 목록을 불러오지 못했습니다" />
           ) : !data?.length ? (
             <EmptyState title="아직 발급된 토큰이 없습니다" />
           ) : (

@@ -20,6 +20,7 @@ import type {
   ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric,
 } from '@/shared/api/types'
 import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
 import { ContactHeatmap, LoadPathGraph } from './ContactGraphs'
 
 // ── 표시 유틸 ────────────────────────────────────────────────────────────────
@@ -212,6 +213,7 @@ export function ReportAnalysis({ report, cases }: { report: Report; cases: Repor
 function PartsView({ reportId }: { reportId: string }) {
   const q = useQuery<ReportPartRisk>({ queryKey: ['report-parts', reportId], queryFn: () => reportPartRisk(reportId) })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="파트 위험도를 불러오지 못했습니다" />
   const parts = q.data?.parts ?? []
   if (!parts.length) return <EmptyState title="파트 정보 없음" hint="리포트에 파트별 지표가 없습니다." />
   const rows = [...parts].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
@@ -242,6 +244,7 @@ function DirectionalView({ reportId }: { reportId: string }) {
     queryKey: ['report-directional', reportId], queryFn: () => reportDirectional(reportId),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 취약도를 불러오지 못했습니다" />
   const dirs = (q.data?.directions ?? []).filter((d) => d.n_cases > 0)
   if (!dirs.length) return <EmptyState title="방향 정보 없음" hint="방향 범주가 있는 리포트에서만 표시됩니다." />
   const rows = [...dirs].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
@@ -269,6 +272,7 @@ function ScatterView({ reportId }: { reportId: string }) {
     queryKey: ['report-scatter', reportId, metric], queryFn: () => reportScatter(reportId, metric),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 산포를 불러오지 못했습니다" />
   const dirs = q.data?.groups ?? []
   if (!dirs.length) return <EmptyState title="산포 데이터 없음" hint={q.data?.note ?? '전각도(sphere) 리포트에서만 계산됩니다.'} />
   const domainMax = Math.max(...dirs.map((d) => d.max ?? d.worst_value ?? 0), 0) || 1
@@ -336,6 +340,7 @@ function EnergyView({ reportId, cases }: { reportId: string; cases: ReportCase[]
     queryKey: ['report-energy', reportId, caseKey], queryFn: () => reportEnergy(reportId, caseKey || undefined),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="에너지 · 접촉을 불러오지 못했습니다" />
   const eb = q.data?.energy_balance
   const contacts = (q.data?.contacts ?? []).filter((c) => c.peak_fmag != null)
   const cmax = contacts[0]?.peak_fmag ?? 0
@@ -491,6 +496,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
     enabled: !!pick,
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="접촉 전개를 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) {
     return <EmptyState title="파트쌍 접촉 프로파일 없음" hint={d?.note ?? d?.error ?? '이 리포트에는 접촉 프로파일이 없습니다.'} />
@@ -542,7 +548,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
         칸을 누르면 그 {word}의 접촉 그래프
       </div>
       {pick && (
-        at.isLoading ? <Spinner /> : at.data?.at?.found ? (
+        at.isLoading ? <Spinner /> : at.isError ? <QueryError error={at.error} onRetry={() => at.refetch()} what="이 각도의 접촉을 불러오지 못했습니다" /> : at.data?.at?.found ? (
           <div className="space-y-1">
             <div className="text-muted">{word} {at.data.at.label ?? pick} — 파트쌍 엣지 {atEdges.length}
               {(at.data.at.edges?.length ?? 0) > atEdges.length && ` (파트로 안 풀린 접촉 ${(at.data.at.edges?.length ?? 0) - atEdges.length} 제외)`}
@@ -640,6 +646,7 @@ function SeriesView({ report, cases }: { report: Report; cases: ReportCase[] }) 
         {seriesLabel && <Badge tone="running">{seriesLabel}</Badge>}
       </div>
       {q.isLoading ? <Spinner />
+        : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="시계열을 불러오지 못했습니다" />
         : q.data?.note ? <EmptyState title="시계열 없음" hint={q.data.note} />
         : <Sparkline xs={xs} ys={ys} />}
     </div>
@@ -660,6 +667,7 @@ function AngleStatsView({ reportId }: { reportId: string }) {
     if (avail.length && !avail.includes(metric)) setMetric(avail[0])
   }, [avail.join(',')])  // eslint-disable-line react-hooks/exhaustive-deps
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="각도군 통계를 불러오지 못했습니다" />
   const d = q.data
   const groups = d?.groups ?? []
   const domainMax = Math.max(...groups.map((g) => g.stats.max ?? 0), 0) || 1
@@ -713,6 +721,7 @@ function PartEnergyView({ reportId }: { reportId: string }) {
   })
   const [pid, setPid] = useState<number | null>(null)
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="파트 에너지를 불러오지 못했습니다" />
   const d = q.data
   const parts = d?.parts ?? []
   if (!parts.length) {
@@ -757,6 +766,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
     queryFn: () => reportHotspots(reportId, { criterion: criterion || undefined, top: 50, case_key: caseKey || undefined }),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="핫스팟 군집을 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) {
     return (
@@ -895,6 +905,7 @@ function ClustersView({ reportId }: { reportId: string }) {
     queryKey: ['report-clusters', reportId], queryFn: () => reportBehaviorClusters(reportId),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="거동 군집을 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) return <EmptyState title="거동 군집 없음" hint={d?.note ?? ''} />
   return (
@@ -956,6 +967,7 @@ function MediaView({ report }: { report: Report }) {
     queryFn: () => reportMedia(report.id, { case_key: caseKey || undefined }),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="결과 이미지 목록을 불러오지 못했습니다" />
   const d = q.data
   if (!d || d.n_total === 0) {
     return <EmptyState title="결과 이미지 없음" hint={d?.note ?? ''} />
@@ -1046,6 +1058,7 @@ function AnalyticsView({ reportId }: { reportId: string }) {
   })
   const bq = useQuery({ queryKey: ['report-blocks', reportId], queryFn: () => reportBlocks(reportId) })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="분석 블록을 불러오지 못했습니다" />
   const blocks = (q.data?.blocks ?? []).filter((b) => b.available)
   if (!blocks.length) return <EmptyState title="분석 블록 없음" hint="이 리포트에는 큰 분석 블록이 없습니다." />
   return (

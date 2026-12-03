@@ -145,7 +145,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
       )}
 
       {/* 폼을 닫은 채 누른 단추가 거절된 까닭 — 폼이 열려 있으면 폼 안에 보인다 */}
-      {!open && err && <div className="text-danger">{err}</div>}
+      {!open && err && <div className="text-danger whitespace-pre-line">{err}</div>}
 
       {/* 과제의 허브 처지 — 합쳐짐은 알리고 관리자가 옮긴다(저절로 옮기지 않는다 — 사용자 결정 10-30) */}
       {d.task_state && <TaskStateNotice st={d.task_state} reportId={reportId} />}
@@ -215,7 +215,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
           </Button>
           <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setErr(null) }}>취소</Button>
           <span className="text-muted">확정하면 재인제스트에도 지워지지 않는다</span>
-          {err && <span className="text-danger">{err}</span>}
+          {err && <span className="text-danger whitespace-pre-line">{err}</span>}
         </div>
       )}
 
@@ -262,7 +262,7 @@ function TaskStateNotice({ st, reportId }: { st: TaskState; reportId: string }) 
                 {move.isPending ? <Spinner /> : <>{st.into} 로 옮기기</>}
               </Button>
               <span className="text-muted">이 과제의 개정 전부가 옮겨진다</span>
-              {err && <span className="text-danger">{err}</span>}
+              {err && <span className="text-danger whitespace-pre-line">{err}</span>}
             </div>
           ) : (
             <div className="text-muted">옮기는 것은 시스템 관리자가 한다(시스템 상태 → 허브 받기)</div>

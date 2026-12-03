@@ -15,6 +15,7 @@ import { CaePanel } from './CaePanel'
 import { RevisionPanel } from './RevisionPanel'
 import { ReportVisuals } from './ReportVisuals'
 import { identityLabel } from './caseIdentity'
+import { QueryError } from '@/shared/components/QueryError'
 
 const KIND_LABEL: Record<string, string> = {
   deep: '단건 심층', sphere: '전각도 낙하', impact: '전위치 부분충격',
@@ -64,7 +65,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
     <Card>
       <CardHeader className="flex items-center justify-between">
         <span className="font-medium text-sm flex items-center gap-2">
-          <FileBarChart size={14} className="text-primary" /> 낙하/충격 리포트 ({reports.data?.length ?? 0})
+          <FileBarChart size={14} className="text-primary" /> 낙하/충격 리포트 ({reports.data?.length ?? '–'})
         </span>
         <input ref={inputRef} type="file" accept=".html,.htm" hidden onChange={(e) => {
           const f = e.target.files?.[0]
@@ -109,6 +110,8 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
         )}
         {reports.isLoading ? (
           <div className="p-6 text-center"><Spinner /></div>
+        ) : reports.isError ? (
+          <QueryError className="m-3" error={reports.error} onRetry={() => reports.refetch()} what="리포트 목록을 불러오지 못했습니다" />
         ) : !reports.data?.length ? (
           <EmptyState title="리포트 없음" hint="deep/sphere/impact 리포트 HTML 을 올리면 자동 구조화됩니다." />
         ) : (
@@ -154,7 +157,10 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
   // blob URL 은 교체·언마운트 시 해제(메모리 누수 방지).
   useEffect(() => () => { if (htmlUrl) URL.revokeObjectURL(htmlUrl) }, [htmlUrl])
 
-  if (report.isLoading || !report.data) return <div className="px-4 py-3"><Spinner /></div>
+  if (report.isLoading) return <div className="px-4 py-3"><Spinner /></div>
+  if (report.isError || !report.data) {
+    return <div className="px-4 py-3"><QueryError error={report.error} onRetry={() => report.refetch()} what="리포트를 불러오지 못했습니다" /></div>
+  }
   const r = report.data
   const findings = r.findings ?? []
   const em = (r.eng_meta ?? {}) as { project?: string; dev_revision?: { code?: string }; design_variation?: string }
@@ -188,7 +194,9 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
 
       <div>
         <div className="text-muted mb-1">최악 케이스 (최대 응력순)</div>
-        {cases.isLoading ? <Spinner /> : (
+        {cases.isLoading ? <Spinner /> : cases.isError ? (
+          <QueryError error={cases.error} onRetry={() => cases.refetch()} what="최악 케이스를 불러오지 못했습니다" />
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[11px]">
               <thead className="text-muted">
@@ -399,7 +407,7 @@ function PublishDatahub({ reportId, defaultProject, defaultStage = 'dv1' }:
         {pub.isPending ? <Spinner /> : '등재'}
       </Button>
       {result && <span className="text-success">✓ {result}</span>}
-      {err && <span className="text-danger">{err}</span>}
+      {err && <span className="text-danger whitespace-pre-line">{err}</span>}
     </div>
   )
 }

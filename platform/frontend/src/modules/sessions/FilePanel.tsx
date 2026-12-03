@@ -11,6 +11,7 @@ import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { ConnectivityView } from './ConnectivityView'
 import { ImportPicker } from './sharing'
+import { QueryError } from '@/shared/components/QueryError'
 
 // readOnly — 공유받은 남의 세션(같은 그룹 공유): 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다.
 export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: string; files: SessionFile[]; readOnly?: boolean }) {
@@ -80,7 +81,9 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
         </div>
       )}
       <CardBody className="p-0">
-        {err && <div className="px-3 py-2 text-xs text-danger border-b border-border">{err}</div>}
+        {err && <div className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-line">{err}</div>}
+        {/* 인클루드 검사가 실패하면 「빠진 것 없음」 이 아니다 — 못 쟀다고 말한다 */}
+        {inc.isError && <QueryError className="m-2" error={inc.error} onRetry={() => inc.refetch()} what="*INCLUDE 검사를 하지 못했습니다" />}
         {/* 인클루드가 빠져 있으면 op 은 성공하고 산출물이 깨진다 — 실행 전에 보이게 한다. */}
         {inc.data && !inc.data.ok && (
           <div className="px-3 py-2 text-xs text-warning border-b border-border flex gap-2">

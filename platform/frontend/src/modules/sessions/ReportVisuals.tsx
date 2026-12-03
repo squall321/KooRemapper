@@ -1,6 +1,7 @@
 // 부품 리스크의 공간 컨텍스트 시각화 — 낙하 방향(구면)·충격 위치(디바이스)에 값 마커.
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { QueryError } from '@/shared/components/QueryError'
 import { Download } from 'lucide-react'
 import { reportGeometry, reportQuery } from '@/shared/api/endpoints'
 import type { Report, ReportFact, ReportGeometry } from '@/shared/api/types'
@@ -440,7 +441,12 @@ export function ReportVisuals({ report }: { report: Report }) {
         <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보인다.</div>
       ))}
 
-      {facts.isLoading || (report.kind === 'impact' && geom.isLoading) ? <Spinner /> : !plot ? (
+      {report.kind === 'impact' && geom.isError && (
+        <QueryError error={geom.error} onRetry={() => geom.refetch()} what="기기 외곽을 불러오지 못했습니다 — 외곽선 없이 그립니다" />
+      )}
+      {facts.isLoading || (report.kind === 'impact' && geom.isLoading) ? <Spinner />
+        : facts.isError ? <QueryError error={facts.error} onRetry={() => facts.refetch()} what="값을 불러오지 못했습니다" />
+        : !plot ? (
         <div className="text-muted text-[11px]">이 부품·물리량의 값이 없습니다.</div>
       ) : (
         <div className="space-y-1">

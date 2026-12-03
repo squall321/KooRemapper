@@ -66,7 +66,7 @@ export function OntologySyncCard() {
       </CardHeader>
       <CardBody className="space-y-4 text-sm">
         {state.isLoading ? <Spinner /> : state.isError ? (
-          <div className="text-danger">받기 상태를 읽지 못했다 — {errorMessage(state.error)}</div>
+          <div className="text-danger whitespace-pre-line">받기 상태를 읽지 못했다 — {errorMessage(state.error)}</div>
         ) : s && (
           <>
             {!s.enabled && (
@@ -89,7 +89,7 @@ export function OntologySyncCard() {
                 }}>강제 정리</Button>
               )}
               {/* 실행 기록에 남은 실패는 아래 「마지막 실행」 이 말한다 — 기록이 없는 거절(잠금이 잡힘 · 꺼짐)만 여기 */}
-              {err && err !== last?.error && <span className="text-danger text-xs">{err}</span>}
+              {err && err !== last?.error && <span className="text-danger text-xs whitespace-pre-line">{err}</span>}
             </div>
 
             {last && (

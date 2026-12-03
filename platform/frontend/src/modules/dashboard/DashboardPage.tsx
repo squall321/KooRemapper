@@ -5,6 +5,7 @@ import { listOperations, listSessions } from '@/shared/api/endpoints'
 import { Card, CardBody, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { fmtDate } from '@/shared/lib/cn'
+import { QueryError } from '@/shared/components/QueryError'
 
 export function DashboardPage() {
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
@@ -41,6 +42,8 @@ export function DashboardPage() {
           </div>
           {sessions.isLoading ? (
             <Spinner />
+          ) : sessions.isError ? (
+            <QueryError error={sessions.error} onRetry={() => sessions.refetch()} what="세션 목록을 불러오지 못했습니다" />
           ) : !sessions.data?.items.length ? (
             <p className="text-sm text-muted">세션이 없습니다. <Link to="/sessions" className="text-primary">새로 만들기</Link></p>
           ) : (

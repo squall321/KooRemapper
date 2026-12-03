@@ -194,7 +194,7 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: 
           </Button>
         )}
       </div>
-      {err && <div className="text-xs text-danger">{err}</div>}
+      {err && <div className="text-xs text-danger whitespace-pre-line">{err}</div>}
       {/* ★못 푼 접촉 면 — 그 면의 파트쌍은 그림에 없다. 개수만 내면 「무엇이 왜」 를 모른다. */}
       {(c.unresolved_sides ?? 0) > 0 && (
         <div className="text-[11px] rounded border border-border p-2 space-y-0.5">

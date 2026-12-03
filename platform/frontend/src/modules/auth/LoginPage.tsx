@@ -71,7 +71,7 @@ export function LoginPage() {
               <Label>비밀번호</Label>
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
             </div>
-            {err && <div className="text-xs text-danger">{err}</div>}
+            {err && <div className="text-xs text-danger whitespace-pre-line">{err}</div>}
             {DEV_PREFILL && mode === 'login' && (
               <div className="text-xs text-muted-foreground">
                 개발 서버 기본 계정이 입력되어 있습니다 (admin@kooremapper.local).

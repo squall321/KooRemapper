@@ -16,6 +16,7 @@ import { SectionPlot, type PlotLayer } from './SectionPlot'
 import {
   AXES, centerOf, dot, extentAlong, norm3, parseKrsm, planeBasis, sectionSegments, sliceStops, toPlane2D, type Krsm, type Plane, type Vec3,
 } from './meshView'
+import { QueryError } from '@/shared/components/QueryError'
 
 type Dir = 'x' | 'y' | 'z' | 'view'
 const STEPS = 40
@@ -242,8 +243,8 @@ export function MeshViewerPage() {
         </div>
       )}
       {(a.whole.isLoading || a.base.isLoading) && <div className="text-sm text-muted flex items-center gap-2"><Spinner /> 표면을 만드는 중… 큰 덱은 처음 한 번 수십 초 걸린다</div>}
-      {a.whole.isError && !a.tooBig && <div className="text-sm text-danger">{errorMessage(a.whole.error)}</div>}
-      {a.base.isError && a.tooBig && <div className="text-sm text-danger">{errorMessage(a.base.error)}</div>}
+      {a.whole.isError && !a.tooBig && <div className="text-sm text-danger whitespace-pre-line">{errorMessage(a.whole.error)}</div>}
+      {a.base.isError && a.tooBig && <div className="text-sm text-danger whitespace-pre-line">{errorMessage(a.base.error)}</div>}
 
       {(a.base.data || a.tooBig) && (
         <div className="grid gap-3 lg:grid-cols-[300px_1fr]">
@@ -257,7 +258,7 @@ export function MeshViewerPage() {
                 </Button>
               </form>
               <div className="text-muted">글자를 치면 목록을 거르고, 찾기는 뜻으로 찾는다(사전 · 약어 · 필요하면 LLM).</div>
-              {search.isError && <div className="text-danger">{errorMessage(search.error)}</div>}
+              {search.isError && <div className="text-danger whitespace-pre-line">{errorMessage(search.error)}</div>}
               {found && (
                 <div className="space-y-1 border-t border-border pt-2">
                   {!found.a.items.length && <div className="text-muted">「{found.a.query}」 에 맞는 부품이 없다</div>}
@@ -382,7 +383,7 @@ export function MeshViewerPage() {
                     <label className="flex items-center gap-1"><input type="checkbox" checked={showB} onChange={(e) => setShowB(e.target.checked)} /> 보이기</label>
                     <label className="flex items-center gap-1"><input type="checkbox" checked={align} onChange={(e) => setAlign(e.target.checked)} /> 중심 맞추기(고른 부품끼리 · 없으면 덱끼리)</label>
                     {b.base.isLoading && <span className="flex items-center gap-1 text-muted"><Spinner /> 두 번째 덱 표면을 만드는 중</span>}
-                    {b.base.isError && <span className="text-danger">{errorMessage(b.base.error)}</span>}
+                    {b.base.isError && <span className="text-danger whitespace-pre-line">{errorMessage(b.base.error)}</span>}
                     {b.base.data?.summary.fallback && <span className="text-warning">{b.base.data.summary.fallback}</span>}
                     {focusB != null && <span>두 번째 덱의 부품 <b>{titleOf(bDeckForFocus, focusB) || `PID ${focusB}`}</b></span>}
                   </div>
@@ -394,7 +395,7 @@ export function MeshViewerPage() {
                   </Button>
                   <span className="text-muted">지금 방향 · 위치로 엔진이 그린다 — 두 덱은 원래 좌표 그대로(중심 맞추기는 반영 안 됨)</span>
                 </div>
-                {exact.isError && <div className="text-danger">{errorMessage(exact.error)}</div>}
+                {exact.isError && <div className="text-danger whitespace-pre-line">{errorMessage(exact.error)}</div>}
                 {svgUrl && exact.data && (
                   <div className="space-y-1">
                     <img src={svgUrl} alt="단면 그림" className="w-full border border-border rounded bg-white" />
@@ -447,6 +448,8 @@ function DeckPicker({ value, exclude, onChange }: { value: DeckRef | null; exclu
           </Select>
         </div>
       )}
+      {sessions.isError && <QueryError error={sessions.error} onRetry={() => sessions.refetch()} what="세션 목록을 불러오지 못했습니다" />}
+      {files.isError && <QueryError error={files.error} onRetry={() => files.refetch()} what="이 세션의 파일을 불러오지 못했습니다" />}
       {sid && files.data && !decks.length && <span className="text-muted">이 세션에는 덱이 없다</span>}
       {value && <Button size="sm" variant="ghost" onClick={() => { onChange(null); setSid('') }}>빼기</Button>}
     </div>

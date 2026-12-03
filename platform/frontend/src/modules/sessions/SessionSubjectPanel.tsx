@@ -41,7 +41,7 @@ export function SessionSubjectPanel({ session }: { session: SessionSummary }) {
             {save.isPending ? <Spinner /> : <><Check size={13} /> 저장</>}
           </Button>
         </div>
-        {err && <div className="text-danger">{err}</div>}
+        {err && <div className="text-danger whitespace-pre-line">{err}</div>}
       </CardBody>
     </Card>
   )
