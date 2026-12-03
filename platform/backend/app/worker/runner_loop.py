@@ -377,6 +377,10 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     ★예전에는 파일을 나르지 않고 이 서버의 절대경로를 넘겼다 — 두 쪽이 같은 경로를 본다는
     전제였는데 사실이 아니다. cae00 `/data` 는 로컬 디스크, stcx `/data` 는 다른 NFS 다.
     """
+    # 읽기는 끝났다(잡 · 세션 — `_execute`) — 덱을 훑고(GB) 올리고 제출하는 동안 트랜잭션을 열어 두지 않는다. 열어 두면 바뀐 것 목록의
+    # 울타리가 그 시작에 멈추고(changes/services.py 머리글 · 검토 2차) 유휴 한도(db_idle_in_txn_timeout_s)를 넘는 올리기는 DB 가 접속을
+    # 끊어 제출 기록을 못 적는다. 잡에는 아직 고친 칸이 없다 — 아래 쓰기는 저마다 새 트랜잭션에서 커밋한다.
+    await db.commit()
     args = dict(job.args or {})
     errs = catalog.validate_args(job.operation, args)
     if errs:
@@ -518,6 +522,9 @@ async def _poll_external_once() -> int:
         )).scalars().all()
         if not due:
             return 0
+        # 읽기를 끝낸다 — stcx 를 잡마다 한두 번 부르는 동안 트랜잭션을 열어 두지 않는다(울타리 · 검토 2차). 아래 고침은 메모리에만 하고
+        # 마지막 커밋이 새 트랜잭션에서 한꺼번에 적는다(끝난 시각은 그 트랜잭션 안의 clock_timestamp — 예전과 같은 한 커밋).
+        await db.commit()
         client = _stcx()
         try:
             for job in due:

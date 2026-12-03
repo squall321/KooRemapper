@@ -618,3 +618,67 @@ async def test_the_raw_reply_is_recorded_every_time(db, patched):
         assert "101" in job.external_ref["last_raw"]
     finally:
         await _cleanup(u.id)
+
+
+async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, monkeypatch):
+    """덱을 훑고 올리고 제출하는 동안(_submit_external) · 상태를 묻는 동안(_poll_external_once) 워커의 DB 트랜잭션은 닫혀 있다 — 열어 두면
+    바뀐 것 목록의 울타리가 그 시작에 멈추고(검토 2차), 유휴 한도(30분)를 넘는 올리기는 DB 가 접속을 끊어 제출 기록을 못 적는다."""
+    from app.database import SessionLocal
+    from app.worker import runner_loop
+    made: list = []
+    seen: list[tuple[str, bool]] = []
+
+    def tracking():
+        s = SessionLocal()
+        made.append(s)
+        return s
+
+    def note(what):
+        seen.append((what, any(x.in_transaction() for x in made)))
+
+    class Up(_FakeUploader):
+        async def upload(self, src, *, job_id):
+            note("upload")
+            return await super().upload(src, job_id=job_id)
+
+        async def delete(self, upload_id):
+            note("delete")
+            return await super().delete(upload_id)
+
+    class Stcx(_Fake):
+        async def submit_fullangle_drop(self, args, *, dry_run=False):
+            note("submit")
+            return await super().submit_fullangle_drop(args, dry_run=dry_run)
+
+        async def job_status(self, registry_id=None, *, work_dir=""):
+            note("status")
+            return await super().job_status(registry_id, work_dir=work_dir)
+
+        async def job_details(self, registry_id=None, *, work_dir=""):
+            note("details")
+            return await super().job_details(registry_id, work_dir=work_dir)
+
+    patched(Stcx(status={"ok": True, "result": _status_env({})}), Up())
+    monkeypatch.setattr(runner_loop, "SessionLocal", tracking)
+    u, sid, wd = await _mk(db)
+    try:
+        jid = ulid.new().str
+        async with SessionLocal() as s:
+            s.add(Job(id=jid, session_id=sid, user_id=u.id, operation=OP, args={"model": "model.k"}, status="running"))
+            await s.commit()
+        async with tracking() as s:                  # _execute 처럼 잡 · 세션을 읽은 채로 넘긴다
+            job = await s.get(Job, jid)
+            await s.get(Session, sid)
+            await runner_loop._submit_external(s, job, wd)
+        async with SessionLocal() as s:
+            j = await s.get(Job, jid)
+            assert j.status == "running" and j.external_ref["registry_id"] == 12, (j.status, j.error_summary)
+            j.external_poll_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            await s.commit()
+        await runner_loop._poll_external_once()
+        async with SessionLocal() as s:
+            assert (await s.get(Job, jid)).status == "succeeded"
+        assert {w for w, _ in seen} >= {"upload", "submit", "delete", "status", "details"}, seen
+        assert not [w for w, open_ in seen if open_], f"DB 트랜잭션을 연 채 stcx 를 불렀다: {seen}"
+    finally:
+        await _cleanup(u.id)
