@@ -314,6 +314,13 @@ async def capabilities(request: Request, _user: User = Depends(get_current_user)
                 "frame_offset": "/api/v1/campaigns/{campaign_id}/frame-offset",
                 "hotspot_sites": "/api/v1/campaigns/{campaign_id}/hotspot-sites",
                 "rename_session_part": "/api/v1/sessions/{session_id}/parts/{part_id}",
+                # ⑦ 캠페인 목록 · 하나(GET) · 고치기(PATCH) · 지우기(DELETE) · 설정 한 번에 · 바뀐 것 목록(갈래 α B4 · B1 · 2026-12-03)
+                "list": "/api/v1/campaigns",
+                "get": "/api/v1/campaigns/{campaign_id}",
+                "update": "/api/v1/campaigns/{campaign_id}",
+                "delete": "/api/v1/campaigns/{campaign_id}",
+                "settings": "/api/v1/campaigns/{campaign_id}/settings",
+                "changes": "/api/v1/changes",
                 "form_fields": ["campaign_id", "run_key"],
                 "states": list(CAMPAIGN_STATES),
             },

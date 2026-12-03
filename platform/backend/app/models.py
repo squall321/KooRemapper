@@ -636,7 +636,8 @@ class RecipeRun(Base):
 
 class Campaign(Base):
     __tablename__ = "campaigns"
-    # 이름은 만든 사람 안에서 유일 — id 를 잊었을 때 같은 이름으로 다시 만들기를 부르면 409 가 id 를 돌려준다.
+    # 이름은 만든 사람 안에서 유일 — id 를 잊었으면 목록(GET /campaigns · MCP list_campaigns, q 로 이름 거르기)에서 찾는다. 같은
+    # 이름으로 다시 만들면 409 가 그 id 를 함께 돌려준다.
     __table_args__ = (UniqueConstraint("created_by", "name", name="uq_campaigns_owner_name"),)
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)  # ULID

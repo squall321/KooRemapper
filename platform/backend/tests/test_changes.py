@@ -153,10 +153,6 @@ async def _all(c, u: User, since: datetime, limit: int, **params) -> tuple[list[
     raise AssertionError("쪽이 끝나지 않는다")
 
 
-def _key(e: dict) -> tuple:
-    return datetime.fromisoformat(e["at"]), e["event"].encode(), e["id"].encode()
-
-
 async def test_events_come_in_time_name_id_order_and_every_page_size_gives_each_once(db):
     """같은 시각(t2)에 파일 둘 · 잡 · 리포트가 겹친다 — 어느 쪽 크기로 넘겨도 한 번씩 · 차례대로 · 마지막 쪽만 truncated 가 거짓이다."""
     a = await make_user(db, _dept())

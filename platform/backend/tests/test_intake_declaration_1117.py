@@ -77,6 +77,10 @@ def test_capabilities_declares_intake(monkeypatch):
                               "frame_offset": "/api/v1/campaigns/{campaign_id}/frame-offset",
                               "hotspot_sites": "/api/v1/campaigns/{campaign_id}/hotspot-sites",
                               "rename_session_part": "/api/v1/sessions/{session_id}/parts/{part_id}",
+                              # ⑦ 캠페인 목록 · 하나 · 고치기 · 지우기 · 설정 한 번에 · 바뀐 것 목록(12-03)
+                              "list": "/api/v1/campaigns", "get": "/api/v1/campaigns/{campaign_id}",
+                              "update": "/api/v1/campaigns/{campaign_id}", "delete": "/api/v1/campaigns/{campaign_id}",
+                              "settings": "/api/v1/campaigns/{campaign_id}/settings", "changes": "/api/v1/changes",
                               "form_fields": ["campaign_id", "run_key"],
                               "states": ["pending", "received", "skipped", "rejected"]}, it
     monkeypatch.setattr(settings, "ratelimit_enabled", True)
@@ -85,6 +89,21 @@ def test_capabilities_declares_intake(monkeypatch):
     assert _caps()["intake"]["rate_limit_per_min"] is None       # 한도를 껐으면 숫자를 내지 않는다
     assert it["max_upload_mb"] == settings.max_upload_mb and it["max_report_mb"] == settings.max_report_mb, it
     assert it["public_url"] is None, it   # 주소를 모르면 지어내지 않는다
+
+
+def test_every_campaign_path_in_the_declaration_is_a_route_with_its_method():
+    """적재 선언의 캠페인 주소가 모두 있는 라우트다 — 이름이 말하는 메서드(list · get 은 GET, update 는 PATCH, delete 는 DELETE)까지."""
+    from app.main import create_app
+    routes = {}
+    for r in create_app().routes:
+        for m in getattr(r, "methods", None) or ():
+            routes.setdefault(r.path, set()).add(m)
+    camp = _caps()["intake"]["campaign"]
+    missing = sorted(k for k, v in camp.items() if isinstance(v, str) and v not in routes)
+    assert not missing, missing
+    for key, method in (("list", "GET"), ("get", "GET"), ("update", "PATCH"), ("delete", "DELETE"), ("settings", "PATCH"),
+                        ("changes", "GET"), ("create", "POST"), ("manifest", "POST")):
+        assert method in routes[camp[key]], (key, routes[camp[key]])
 
 
 def test_capabilities_public_url_from_public_base(monkeypatch):

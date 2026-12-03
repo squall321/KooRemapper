@@ -5355,7 +5355,8 @@ async def list_changes(
     get_campaign · campaign_ingest_status · auto_status · recipe_get. 자동 파이프라인이 다시 해석할 덱을 고르는 것은 auto_changes 다.
 
     돌려주는 것 — events[{event, at, id, session_id, 요약 칸}] · next_cursor · truncated · held_back_since · held_back. 차례는 (시각 · 이름 ·
-    id) 오름이라 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다.
+    id) 오름이라 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다. 다시 받은 캠페인 런은
+    같은 (event, id) 가 새 at 으로 다시 오므로 겹침은 (event, id, at) 으로 거른다.
     늦게 커밋되는 쓰기(큰 덱 검사 · 리포트 반입)도 빠지지 않는다 — 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면
     다음 호출에 낸다. 미뤘으면 held_back_since(그 시각)와 held_back(까닭)이 실리고 next_cursor 는 그 시각을 넘지 않는다 — 같은 cursor
     로 잠시 뒤 다시 부른다.

@@ -43,7 +43,8 @@ async def list_changes(
     사건 이름은 `dynaforge.session.created` · `file.uploaded` · `job.finished` · `report.ingested` · `campaign_run.ingested` ·
     `auto_run.finished` · `recipe_run.finished`(모두 `dynaforge.` 머리). 줄마다 event · at · id · session_id(없으면 null)와 싸게 얻는 요약
     칸. 다음 쪽은 `next_cursor` 를 그대로 `cursor` 로 준다 — 같은 시각이 여럿이어도 겹치거나 빠지지 않는다. `truncated` 가 참이면 더 있다.
-    사건이 없으면 `next_cursor` 는 받은 커서 그대로다. 커서를 못 읽으면 400.
+    사건이 없으면 `next_cursor` 는 받은 커서 그대로다. 커서를 못 읽으면 400. 다시 받은 캠페인 런은 같은 (event, id) 가 새 시각으로 다시
+    오므로 받는 쪽은 (event, id, at) 으로 겹침을 거른다.
 
     늦게 커밋되는 사건도 빠지지 않는다 — 아직 열린 DB 트랜잭션 가운데 가장 먼저 시작한 때(그리고 읽은 때 − 1초) 이후의 사건은 미루고,
     그 트랜잭션이 끝나면 다음 호출에 낸다. 미룬 사건이 있으면 `held_back_since`(울타리 시각 · 커서는 이 시각을 넘지 않는다)와
