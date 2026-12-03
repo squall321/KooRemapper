@@ -22,7 +22,8 @@ function fmt(n: number | null | undefined, d = 1): string {
  *  여기 보이는 파트 판정 · 하중 경로가 리포트를 건너는 질의(`/cae/parts` · `/cae/load-paths` · MCP find_cae_*)가
  *  찾는 바로 그 행이다. 안 실었으면 한 줄로 말하고 붙이는 길을 준다 — 조용히 없어지면 "왜 못 찾나" 를 알 수 없다.
  */
-// readOnly — 공유받은 세션(같은 그룹 보기): 꾸러미 · 다리 보기만(붙이기는 리포트 주인, 다리 확정 · 지우기는 리포트 주인 · 관리자)
+// readOnly — 공유받은 세션(같은 그룹 보기): 꾸러미 붙이기 단추를 그리지 않는다(리포트 주인만). 다리 확정 · 지우기 단추는 readOnly 와
+// 상관없이 서버의 can_edit_bridges 그대로다 — 공유 보기로 연 시스템 관리자도 된다(서버 관문과 같은 자리)
 export function CaePanel({ reportId, readOnly = false }: { reportId: string; readOnly?: boolean }) {
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -112,7 +113,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
           {all ? `위 ${TOP}개씩만` : '전부 보기'}
         </button>
       )}
-      {d.bridges && <BridgeSection reportId={reportId} b={d.bridges} editable={!readOnly && d.can_edit_bridges === true} />}
+      {d.bridges && <BridgeSection reportId={reportId} b={d.bridges} editable={d.can_edit_bridges === true} />}
     </div>
   )
 }
@@ -132,7 +133,8 @@ function bridgeError(e: unknown): string {
  *  규칙 선은 부르는 글이 살아 있는 코어 객체 하나와 글자 그대로 맞을 때 저절로 서고, 정확히 하나로 안 맞은 것은 후보로만 온다 —
  *  **고르지 않는다**(짐작으로 이으면 틀려도 그럴듯하다). 사람이 후보를 확정하면 사람 선이 되고(다시 붙여도 남는다), 사람 선은 여기서
  *  지운다(규칙 선은 지우지 않는다 — 다시 지으면 다시 선다). 확정 · 지우기는 리포트 주인 · 시스템 관리자만(`editable` — 서버
- *  `can_edit_bridges` 이고 공유 보기는 읽기 전용). 거절되면 까닭을 보이고 보기를 다시 읽는다(보기가 낡아 거절됐을 수 있다).
+ *  `can_edit_bridges` 그대로. 공유 보기로 연 시스템 관리자도 단추를 받는다 — 예전엔 공유 보기면 단추를 숨겨 관리자가 「주인 · 관리자만」
+ *  안내만 봤다). 거절되면 까닭을 보이고 보기를 다시 읽는다(보기가 낡아 거절됐을 수 있다).
  */
 function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBridges; editable: boolean }) {
   const qc = useQueryClient()
