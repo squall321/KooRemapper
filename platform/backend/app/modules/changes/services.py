@@ -34,6 +34,9 @@
     _common.sh 가 POSTGRES_USER 와 같은지 본다 — 초기화 슈퍼유저)라 가려지는 세션이 없다. 그래도 가려진(또는 track_activities 가 꺼진)
     세션이 있으면 시작을 알 수 없으므로 읽은 때 − 설정 changes_max_txn_age_s(KOORM_CHANGES_MAX_TXN_AGE_S) 이후를 미룬다(`held_back` 에 까닭).
     보이는 세션의 xact_start 가 비었으면(접속 중 · 커밋 직후) 트랜잭션 밖이라 세지 않는다(`_ACTIVITY`).
+  · 밤 백업의 pg_dump(application_name `koorm-backup` — infra/scripts/backup-db.sh 가 PGAPPNAME 으로 단다)는 울타리에서 뺀다. 덤프 내내
+    스냅숏 트랜잭션을 열지만 읽기만 해 늦게 커밋되는 사건을 낼 수 없다 — 세면 매일 04:10 부터 덤프가 끝날 때까지 목록이 멈췄다. 같은 이름으로
+    붙어 쓰는 클라이언트를 두지 않는다(그 트랜잭션의 사건은 울타리 밖으로 빠질 수 있다).
   · 트랜잭션을 연 채 잊은 앱 접속(새는 접속)이 울타리를 묶는 시간은 앱 접속의 idle_in_transaction_session_timeout(설정
     db_idle_in_txn_timeout_s · 기본 30분 — app/database.py)이 끊는다 — 그 뒤 DB 가 그 접속을 닫아 트랜잭션이 끝난다.
 """
@@ -71,11 +74,14 @@ _SETTLE = timedelta(seconds=1)   # 읽은 때보다 이만큼 앞에서 자른�
 # 보이는 클라이언트 줄의 xact_start 가 비었으면 트랜잭션 밖이다 — 접속하는 중(state NULL) · 커밋 직후 · 문장을 받고 트랜잭션을 열기 전
 # (active)이라 커밋 안 된 옛 행을 쥘 수 없다(막 연 트랜잭션이 시작 시각을 내걸기 전의 틈은 읽은 때 − 1초가 덮는다). 예전엔 이 줄까지 세어
 # 새 접속 · 커밋 직후마다 울타리가 changes_max_txn_age_s 만큼 물러났다(검토 2차 — 접속을 되풀이하는 동안 600번 읽어 34번).
+# 밤 백업(infra/scripts/backup-db.sh · 04:10)의 pg_dump 는 이 이름(PGAPPNAME)으로 붙는다 — 덤프 내내 스냅숏 트랜잭션을 열지만 읽기만 하므로
+# 늦게 커밋되는 사건을 낼 수 없어 울타리에서 뺀다. 두 곳의 이름이 같아야 한다(tests/test_changes_fence.py 가 본다).
+BACKUP_APP = "koorm-backup"
 _ACTIVITY = text(
     "SELECT statement_timestamp() AS read_at, min(xact_start) AS oldest, "
     "count(*) FILTER (WHERE backend_type IS NULL OR state = 'disabled') AS unknown "
     "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
-    "AND (backend_type = 'client backend' OR backend_type IS NULL)"
+    f"AND (backend_type = 'client backend' OR backend_type IS NULL) AND application_name IS DISTINCT FROM '{BACKUP_APP}'"
 )
 
 

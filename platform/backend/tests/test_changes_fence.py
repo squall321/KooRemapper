@@ -234,6 +234,34 @@ async def test_app_connections_end_a_forgotten_transaction_after_the_idle_limit(
         await bare.dispose()
 
 
+async def test_the_nightly_backup_dump_does_not_hold_the_fence(db):
+    """밤 백업의 pg_dump(application_name koorm-backup)는 덤프 내내 스냅숏 트랜잭션을 연다 — 읽기만 해 늦게 커밋되는 사건이 없으므로
+    울타리에서 뺀다. 같은 꼴의 트랜잭션이라도 다른 이름이면 그대로 쥔다(이 시험이 쥐는 것을 볼 수 있다는 대조)."""
+    dump = create_async_engine(settings.database_url, poolclass=NullPool,
+                               connect_args={"server_settings": {"application_name": svc.BACKUP_APP}})
+    other = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with dump.connect() as d, other.connect() as o:
+            td = await d.begin()
+            await d.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            d_start = (await d.execute(text("SELECT now()"))).scalar_one()
+            await asyncio.sleep(1.3)
+            async with SessionLocal() as s:
+                fence, why = await svc._horizon(s)
+            assert fence > d_start, ("백업 덤프의 트랜잭션이 울타리를 쥐었다", fence, d_start, why)
+            to = await o.begin()
+            o_start = (await o.execute(text("SELECT now()"))).scalar_one()
+            await asyncio.sleep(1.3)
+            async with SessionLocal() as s:
+                fence2, why2 = await svc._horizon(s)
+            await to.rollback()
+            await td.rollback()
+        assert fence2 <= o_start, ("다른 이름의 열린 트랜잭션도 울타리를 쥐지 않았다 — 이 시험이 아무것도 재지 않는다", fence2, o_start, why2)
+    finally:
+        await dump.dispose()
+        await other.dispose()
+
+
 async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):
     """pg_stat_activity 는 트랜잭션 안에서 처음 읽을 때 굳는다 — 같은 트랜잭션에서 두 번 물어도 그사이 열린 트랜잭션을 본다."""
     async with SessionLocal() as s:
