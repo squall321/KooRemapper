@@ -65,7 +65,7 @@ _PROP_KNOWN = frozenset({
 })
 _TYPE_KNOWN = frozenset({
     "slug", "label", "nav_group_slug", "icon", "key_policy", "key_scope", "description",
-    "properties", "temporal_kind", "entry_policy", "kind_class", "list_view", "managed_by",
+    "properties", "temporal_kind", "entry_policy", "kind_class", "list_view", "form_view", "detail_view", "managed_by",
     "system_source", "interfaces",
 })
 _REL_KNOWN = frozenset({

@@ -366,6 +366,8 @@ def _refused_by_sp(doc: dict, rules) -> list[str]:
         for name, value in one.items():
             if name in (ident, "properties") or value is None:
                 continue
+            if table == "NavGroup" and name == "color":
+                continue                # 묶음의 색은 글자 칸 상한이 아니라 SP 의 제 규칙(group_color_error)이 본다 — ⑤ 의 눈
             if name in choices and value not in choices[name]:
                 bad.append(f"{where}.{name}={value!r} 는 {choices[name]} 밖이다")
             limit = tables[table].get(name, "없음")
@@ -385,6 +387,27 @@ def _refused_by_sp(doc: dict, rules) -> list[str]:
             for prop in one.get("properties") or []:
                 check(f"{where}.{prop.get('key')}", prop, "PropertyDef", ident="key", ident_re=key_re)
     return bad
+
+
+@pytest.mark.parametrize("color", [0, False, " #8b5cf6 ", "#8b5cf6\n"])
+def test_a_group_colour_sp_takes_is_not_flagged_by_the_value_check(color):
+    """묶음의 색은 SP 가 글자 칸 상한(String(7))이 아니라 제 규칙(group_color_error — 앞뒤 공백을 걷고 빈 것은 받는다)으로 본다. 값 눈(④)이
+    그것을 글자 칸으로 읽어 SP 가 받는 넷(0 · false · 앞뒤 공백 · 끝 줄바꿈)에 빨개졌다(헛경보 — 다음 판 목록 11-15). 색은 규칙 눈(⑤)이 SP 처럼
+    본다."""
+    if not (SP_MODELS.exists() and SP_SERVICES.exists()):
+        pytest.skip(f"submodule 이 없다: {SP_MODELS}")
+    doc = {"groups": [{"slug": "g", "label": "G", "color": color}], "types": [], "relation_types": []}
+    assert _refused_by_sp(doc, _sp_value_rules()) == []
+
+
+@pytest.mark.parametrize("view", ["form_view", "detail_view"])
+@pytest.mark.parametrize("empty", [{}, None])
+def test_an_empty_form_or_detail_view_is_not_an_unknown_key(view, empty):
+    """SP 타입 칸(TYPE_FIELDS)의 form_view · detail_view 를 우리 검사기가 몰라 빈 화면({} · null)을 「모르는 키」 로 적었다 — 정의 시험
+    (`test_our_definition_passes_cleanly` — 메모가 없어야 한다)이 SP 가 받는 꼴에 빨개졌다(헛경보 — 다음 판 목록 11-15). 채운 화면은 따로
+    잡는다(`_uses_what_is_not_mirrored`)."""
+    rep = validate(_doc(types=[{"slug": "a", "label": "A", "nav_group_slug": "g", "properties": [], view: empty}]))
+    assert rep.ok and not rep.notes, (rep.faults, rep.notes)
 
 
 def test_our_definition_values_fit_what_sp_stores():
