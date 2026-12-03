@@ -335,6 +335,17 @@ async def get_job(
     return ok(data)
 
 
+def _log_file(path: str | None) -> Path | None:
+    """잡 로그 파일 — 저장소 폴더 안의 것만 연다(defense in depth). 밖이거나 없으면 None."""
+    if not path:
+        return None
+    try:
+        rp = Path(path).resolve()
+    except OSError:
+        return None
+    return rp if settings.storage_dir.resolve() in rp.parents else None
+
+
 @router.get("/jobs/{job_id}/logs", response_class=PlainTextResponse)
 async def get_job_logs(
     job_id: str,
@@ -345,16 +356,10 @@ async def get_job_logs(
     job = await _require_viewable_job(db, user, job_id)
 
     def _read(path: str | None) -> str:
-        if not path:
+        rp = _log_file(path)
+        if rp is None:
             return ""
-        # defense in depth: only read log files inside the storage dir
-        from app.config import settings as _s
-
         try:
-            rp = Path(path).resolve()
-            root = _s.storage_dir.resolve()
-            if root not in rp.parents:
-                return ""
             with open(rp, encoding="utf-8", errors="ignore") as fh:
                 return fh.read()
         except OSError:
@@ -365,6 +370,70 @@ async def get_job_logs(
     if which == "stderr":
         return _read(job.stderr_path)
     return f"===== STDOUT =====\n{_read(job.stdout_path)}\n===== STDERR =====\n{_read(job.stderr_path)}"
+
+
+LOG_CHUNK_DEFAULT = 256 * 1024
+LOG_CHUNK_MAX = 2 * 1024 * 1024
+
+
+def _utf8_complete(b: bytes) -> int:
+    """끝에 걸친 덜 쓴 UTF-8 글자를 빼고 읽을 바이트 수 — 남긴 바이트는 다음 호출이 그 자리부터 읽는다(글자가 깨지지 않게)."""
+    for k in range(1, min(4, len(b)) + 1):
+        c = b[-k]
+        if c & 0xC0 == 0x80:                        # 이어지는 바이트 — 더 앞에서 글자 머리를 찾는다
+            continue
+        if c < 0x80:
+            return len(b)
+        need = 2 if c & 0xE0 == 0xC0 else 3 if c & 0xF0 == 0xE0 else 4 if c & 0xF8 == 0xF0 else 1
+        return len(b) if k >= need else len(b) - k
+    return len(b)
+
+
+def _log_chunk(path: str | None, offset: int, max_bytes: int) -> dict:
+    """로그 파일 한 조각 — offset(바이트)부터 max_bytes 까지. offset -1 은 꼬리(끝에서 max_bytes · 첫 줄바꿈 뒤부터). offset 이 파일
+    크기를 넘으면(파일이 새로 쓰였다) 처음부터 읽고 reset 을 참으로 한다. 돌려주는 next 를 다음 호출의 offset 으로 준다."""
+    rp = _log_file(path)
+    try:
+        size = rp.stat().st_size if rp is not None and rp.is_file() else 0
+    except OSError:
+        size = 0
+    reset = offset > size
+    start = 0 if reset else (max(0, size - max_bytes) if offset < 0 else offset)
+    data = b""
+    if size and start < size:
+        try:
+            with open(rp, "rb") as fh:
+                fh.seek(start)
+                data = fh.read(max_bytes)
+        except OSError:
+            data = b""
+        if offset < 0 and start > 0:                # 꼬리는 줄 머리부터 — 잘린 첫 줄은 버린다(읽은 만큼 앞으로)
+            nl = data.find(b"\n")
+            if 0 <= nl < len(data) - 1:
+                start, data = start + nl + 1, data[nl + 1:]
+    cut = _utf8_complete(data)
+    nxt = start + cut
+    return {"from": start, "next": nxt, "size": size, "text": data[:cut].decode("utf-8", errors="replace"),
+            "eof": nxt >= size, "reset": reset}
+
+
+@router.get("/jobs/{job_id}/logs/chunk")
+async def get_job_log_chunk(
+    job_id: str,
+    stdout_offset: int = Query(-1, ge=-1, le=1 << 50, description="표준 출력의 읽을 자리(바이트) — 앞 호출의 stdout.next. -1 이면 꼬리"),
+    stderr_offset: int = Query(-1, ge=-1, le=1 << 50, description="오류 출력의 읽을 자리(바이트) — 앞 호출의 stderr.next. -1 이면 꼬리"),
+    max_bytes: int = Query(LOG_CHUNK_DEFAULT, ge=1024, le=LOG_CHUNK_MAX, description="출력마다 한 번에 읽는 상한(바이트)"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """로그를 이어 받는다 — 도는 잡의 로그를 매번 통째로 받지 않고 앞 호출 뒤에 붙은 만큼만(콘솔 작업 화면 · 12-03 콘솔 UX U2).
+
+    {status, stdout, stderr} — 출력마다 {from(읽기 시작한 바이트) · next(다음 offset) · size(지금 파일 크기) · text · eof(끝까지 읽었다) ·
+    reset(offset 이 크기를 넘어 처음부터 읽었다)}. 첫 호출은 -1(꼬리)로 끝에서 max_bytes 만 받는다 — from 이 0 보다 크면 앞부분을
+    건너뛴 것이다(통째는 GET /jobs/{id}/logs). 끝에 걸친 덜 쓴 UTF-8 글자는 다음 조각으로 넘긴다. 읽기 판정은 /logs 와 같다."""
+    job = await _require_viewable_job(db, user, job_id)
+    return ok({"status": job.status, "stdout": _log_chunk(job.stdout_path, stdout_offset, max_bytes),
+               "stderr": _log_chunk(job.stderr_path, stderr_offset, max_bytes)})
 
 
 async def _assemble_diagnostic(db: AsyncSession, job: Job, deck_lines: bool) -> dict:
