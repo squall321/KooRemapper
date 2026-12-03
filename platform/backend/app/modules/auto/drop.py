@@ -215,9 +215,15 @@ def _close(run: AutoRun, stage: str, detail: str | None = None) -> None:
 async def advance(db, run: AutoRun) -> None:
     """사슬을 한 걸음씩 민다 — 여러 번 불러도 같다. 끝난 실행은 그대로.
 
-    실행 행을 잠그고 새로 읽은 뒤 판단한다 — 워커의 쓸기와 auto_status 가 같은 실행을 함께 밀면 후처리 예약이 둘 생겼다."""
+    실행 행을 잠그고 새로 읽은 뒤 판단한다 — 워커의 쓸기와 auto_status 가 같은 실행을 함께 밀면 후처리 예약이 둘 생겼다.
+    잠금 차례는 실행 세션 행(FOR KEY SHARE) → 실행 행(FOR UPDATE)이다. 세션 지우기는 세션 행을 잠근 뒤 SET NULL 로 실행 행에 오고, 후처리
+    예약 잡을 넣으면 FK 가 세션 행에 KEY SHARE 를 건다 — 실행 행부터 잠그면 둘이 서로를 기다려 교착이었다(검토 2차). 세션 행의 KEY SHARE
+    는 세션 고치기(이름 · 공개 범위 — 열쇠가 아닌 칸)와는 부딪히지 않는다. 세션이 이미 지워졌으면 잠글 행이 없고 안의 잡도 함께 지워져
+    아래에서 「잡이 없다」 로 닫는다."""
     if run.stage in TERMINAL:
         return
+    run_session = select(AutoRun.run_session_id).where(AutoRun.run_ref == run.run_ref).scalar_subquery()
+    await db.execute(select(Session.id).where(Session.id == run_session).with_for_update(key_share=True))
     await db.execute(select(AutoRun).where(AutoRun.run_ref == run.run_ref).with_for_update()
                      .execution_options(populate_existing=True))
     stcx, pp = await _jobs(db, run)

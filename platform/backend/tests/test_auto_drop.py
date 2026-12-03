@@ -429,6 +429,63 @@ async def test_two_advances_at_once_reserve_one_postprocess(db, ready):
         await _cleanup([u])
 
 
+async def test_advancing_while_the_run_session_is_deleted_does_not_deadlock(db, ready, monkeypatch):
+    """사슬을 밀며 후처리 예약을 넣는 동안(advance) 실행 세션을 지워도 교착이 없다 — 지우기는 세션 행을 잠근 뒤 SET NULL 로 실행 행에 오고,
+    예약 잡을 넣으면 FK 가 세션 행에 KEY SHARE 를 건다. advance 가 실행 행부터 잠그면 둘이 서로를 기다렸다(검토 2차). 두 세션의 차례를
+    맞춰 잰다 — advance 가 잠근 채 멈춘 사이 지우기를 걸고, 지우기가 잠금을 기다리는 것을 본 뒤 advance 를 놓는다."""
+    import asyncio
+
+    from sqlalchemy import text
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "4545"}))
+        await db.commit()
+        rsid = run.run_session_id
+        held, waiting = asyncio.Event(), asyncio.Event()
+        real_jobs = drop._jobs
+
+        async def gated(dbx, r):
+            out = await real_jobs(dbx, r)
+            held.set()                          # advance 가 잠금을 쥔 채 — 예약 잡을 넣기 전
+            await asyncio.wait_for(waiting.wait(), 20)
+            return out
+        monkeypatch.setattr(drop, "_jobs", gated)
+
+        async def push():
+            async with SessionLocal() as x:
+                await drop.advance(x, await x.get(AutoRun, got["run_ref"]))
+
+        async def erase():
+            await asyncio.wait_for(held.wait(), 20)
+            async with SessionLocal() as y:
+                pid = (await y.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+
+                async def watch():
+                    for _ in range(200):
+                        async with SessionLocal() as z:
+                            w = (await z.execute(text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :p"),
+                                                 {"p": pid})).scalar()
+                        if w == "Lock":
+                            break
+                        await asyncio.sleep(0.05)
+                    waiting.set()
+                watcher = asyncio.create_task(watch())
+                await y.execute(delete(Session).where(Session.id == rsid))
+                await y.commit()
+                await watcher
+
+        res = await asyncio.wait_for(asyncio.gather(push(), erase(), return_exceptions=True), 60)
+        assert not [r for r in res if isinstance(r, BaseException)], f"교착(또는 다른 실패): {res}"
+        async with SessionLocal() as v:
+            left = await v.get(AutoRun, got["run_ref"])
+            assert left.run_session_id is None and await v.get(Session, rsid) is None
+    finally:
+        await _cleanup([u])
+
+
 async def test_the_worker_loop_runs_the_sweep(monkeypatch):
     """워커 고리가 스캔마다 쓸기를 부른다 — 고리를 한 바퀴 돌려 본다(다른 스캔 · 잡 집기는 빈 대역)."""
     import asyncio
