@@ -434,6 +434,9 @@ export interface ReportEnergy {
   /** 상세(시계열)는 생성기가 상위 각도에만 싣는다 — 그 사유. */
   detail_note?: string
   available_case_keys?: string[]
+  /** 상세가 있는 케이스 전체 수 · available_case_keys 뒤에 더 있음(한 쪽 200 개 — offset 으로 넘긴다) */
+  available_case_keys_total?: number
+  available_case_keys_truncated?: boolean
   contacts?: Array<{ id: number | null; name: string | null; side: number | string | null; peak_fmag: number | null }>
   contact_metrics?: Record<string, unknown> | null
   has_matsum?: boolean

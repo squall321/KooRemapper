@@ -946,17 +946,20 @@ async def report_energy(
     request: Request,
     report_id: str,
     case_key: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0, description="상세가 없는 케이스를 물었을 때 싣는 available_case_keys 의 쪽 시작"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """에너지/접촉 상세(원본 재파싱). deep=에너지밸런스·접촉력, sphere/impact=하중경로 그래프.
 
     sphere/impact 는 HTML 압축본·중립 꼴을 둘 다 읽는다(`energy_flow.form`). `case_key` 에 상세가 없으면 **다른 각도로
-    떨어지지 않고** null + 까닭이다 — 상세는 생성기가 상위 각도에만 싣는다(`detail_note`). 실제로 쓴 케이스는 `flow_case_key`.
+    떨어지지 않고** null + 까닭이다 — 상세는 생성기가 상위 각도에만 싣는다(`detail_note`). 그때 상세가 있는 케이스를 offset 부터 200 개
+    싣고 `available_case_keys_total`(전체 수) · `available_case_keys_truncated`(이 쪽 뒤에 더 있다)를 함께 싣는다. 실제로 쓴 케이스는
+    `flow_case_key`.
     """
     r = await _require_report(db, user, report_id, request)
     try:
-        return ok(await svc.case_energy(db, r, case_key))
+        return ok(await svc.case_energy(db, r, case_key, offset))
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 

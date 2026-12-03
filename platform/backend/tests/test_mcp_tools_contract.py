@@ -747,6 +747,7 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     assert c["RECIPE_NOTE_MIN"] == RSV._MIN_NOTE
 
 
+@needs_mcp
 def test_paged_lists_carry_the_backend_bounds():
     """잘리던 목록(B2) — 쪽 넘김 도구의 limit 상한이 백엔드 Query 와 같고 offset 은 0 부터다(total · truncated 는 백엔드가 센다)."""
     c = _server_constants()
@@ -755,6 +756,10 @@ def test_paged_lists_carry_the_backend_bounds():
                         ("/api/v1/cae/load-paths", "CAE_LIMIT_MAX")):
         assert _mx(_gq(path, "limit"), "le") == c[const], path
         assert _mx(_gq(path, "offset"), "ge") == 0, path
+    assert _mx(_gq("/api/v1/reports/{report_id}/energy", "offset"), "ge") == 0
+    from app.reports.parser import CASE_KEYS_PAGE
+    got = _probe("schemas", "report_energy_flow")["tools"]["report_energy_flow"]["properties"]
+    assert f"{CASE_KEYS_PAGE} 개" in got["offset"]["description"], "MCP 가 말하는 한 쪽 크기가 파서와 다르다"
 
 
 @needs_mcp

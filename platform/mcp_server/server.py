@@ -4209,7 +4209,10 @@ ReportEnergyFlowOut = _shape("ReportEnergyFlowOut", {
     "n_flows": "sphere · impact — 하중경로 상세가 실린 케이스 수",
     "energy_flow": "sphere · impact — 하중경로 그래프(form · impactor_ke_* · energy_dissipated · propagation_order · nodes · "
                    "edges · form_note)",
-    "detail_note": "생성기가 상세를 일부 케이스에만 실었다는 글", "available_case_keys": "상세가 있는 케이스(200 개까지)",
+    "detail_note": "생성기가 상세를 일부 케이스에만 실었다는 글",
+    "available_case_keys": "물은 케이스에 상세가 없을 때 — 상세가 있는 케이스(이름 차례로 offset 부터 200 개)",
+    "available_case_keys_total": "상세가 있는 케이스 전체 수(n_flows 와 같다)",
+    "available_case_keys_truncated": "available_case_keys 뒤에 더 있으면 true — offset 을 200 올려 다시 부른다",
     "note": "값이 없을 때 까닭",
 })
 ReportGeometryOut = _shape("ReportGeometryOut", {
@@ -4479,6 +4482,9 @@ async def report_energy_flow(
     case_key: Annotated[str | None, Field(description="케이스 열쇠(sphere 는 각도 폴더 · impact 는 위치 id) — "
                                                       "report_worst_cases 의 case_key. 비우면(빈 글 포함) 상세가 실린 첫 "
                                                       "케이스. deep 은 보지 않는다.")] = None,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "물은 case_key 에 상세가 없을 때 싣는 available_case_keys 의 쪽 시작(0 이상 · 한 쪽 200 개) — "
+        "available_case_keys_truncated 가 true 면 200 을 더해 다시 부른다. 상세가 있으면 보지 않는다."))] = 0,
 ) -> ReportEnergyFlowOut:
     """에너지 · 접촉 상세를 원본 리포트에서 다시 읽어 준다 — deep 은 에너지 밸런스 · 접촉력, sphere · impact 는 한 케이스의 하중경로 그래프다.
 
@@ -4487,12 +4493,12 @@ async def report_energy_flow(
     sphere · impact — `energy_flow`(nodes 파트별 에너지 · edges 접촉마다 peak_force · total_work · total_impulse · confidence ·
     propagation_order) · `flow_case_key`(실제로 쓴 케이스) · `n_flows`. case_key 를 비우면 첫 케이스를 쓰고 flow_case_key 로 알린다.
     상세는 생성기가 상위 각도(위치)에만 싣는다 — 없는 케이스를 물으면 다른 케이스로 떨어지지 않고 energy_flow:null 과
-    `detail_note` · `available_case_keys`(200 개까지) · `note` 가 온다. HTML 압축본이면 빠진 칸(원해상도 피크 등)을
-    `energy_flow.form_note` 가 말한다.
+    `detail_note` · `available_case_keys`(상세가 있는 케이스 — offset 부터 한 쪽 200 개) · `available_case_keys_total` ·
+    `available_case_keys_truncated` · `note` 가 온다. HTML 압축본이면 빠진 칸(원해상도 피크 등)을 `energy_flow.form_note` 가 말한다.
 
     전 각도의 파트쌍 접촉력은 report_contact_profile, 파트별 에너지 시간이력은 report_part_energy 다."""
-    params = {"case_key": case_key} if case_key else None
-    return await _get(ctx, f"/reports/{_seg(report_id)}/energy", params=params)
+    params = {k: v for k, v in (("case_key", case_key), ("offset", offset)) if v}
+    return await _get(ctx, f"/reports/{_seg(report_id)}/energy", params=params or None)
 
 
 @mcp.tool(annotations=_READ)

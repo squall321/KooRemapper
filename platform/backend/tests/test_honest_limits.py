@@ -160,3 +160,36 @@ async def test_cae_queries_say_the_real_total_and_page_with_offset(path, type_sl
             assert (whole["total"], whole["truncated"]) == (5, False), "꼭 찬 쪽을 「더 있다」 로 말했다"
     finally:
         await drop(u)            # 세션 → 리포트 → 온톨로지 객체(report_id FK)가 함께 간다
+
+
+async def test_energy_flow_case_keys_say_total_and_truncated_and_page_with_offset(monkeypatch):
+    """물은 케이스에 하중경로 상세가 없을 때 싣는 「상세가 있는 케이스」 는 한 쪽 200 개 — 250 개면 첫 쪽이 truncated 이고 offset 200 이
+    나머지 50 을 준다(겹침 · 빠짐 없이 이름 차례). 원본 리포트 읽기는 대역이다(라우트 → 서비스 → 파서 배선을 잰다)."""
+    from app.modules.reports import services as rsvc
+    flows = {f"Run_{i:03d}": {"nodes": [], "edges": []} for i in range(250)}
+
+    async def fake_load(_db, _report, **_kw):
+        return {"energy_flows": flows}, "sphere"
+    monkeypatch.setattr(rsvc, "_load_detail_data", fake_load)
+    u = await _user()
+    try:
+        sid, rid = ulid.new().str, ulid.new().str
+        async with SessionLocal() as s:
+            s.add(Session(id=sid, user_id=u.id, name="b2-energy", storage_path=storage.session_rel_dir(u.id, sid)))
+            await s.flush()
+            s.add(ImpactReport(id=rid, session_id=sid, user_id=u.id, kind="sphere"))
+            await s.commit()
+        async with client() as c:
+            got, offset = [], 0
+            for want_trunc in (True, False):
+                r = await c.get(f"{API}/reports/{rid}/energy", params={"case_key": "Run_nope", "offset": offset}, headers=auth(u))
+                assert r.status_code == 200, r.text
+                d = r.json()["data"]
+                assert d["energy_flow"] is None and d["available_case_keys_total"] == 250 == d["n_flows"], d.keys()
+                assert d["available_case_keys_truncated"] is want_trunc, (offset, d["available_case_keys_truncated"])
+                got += d["available_case_keys"]
+                offset += 200
+            assert got == sorted(flows), "쪽이 겹치거나 빠졌다"
+            assert (await c.get(f"{API}/reports/{rid}/energy", params={"offset": -1}, headers=auth(u))).status_code == 422
+    finally:
+        await drop(u)

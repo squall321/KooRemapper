@@ -1145,10 +1145,11 @@ async def _load_detail_data(db: AsyncSession, report: ImpactReport, *,
     return slim, report.kind
 
 
-async def case_energy(db: AsyncSession, report: ImpactReport, case_key: str | None) -> dict:
-    """케이스 에너지/접촉 상세. deep=에너지밸런스·접촉, sphere/impact=하중경로(최상위 energy_flows)."""
+async def case_energy(db: AsyncSession, report: ImpactReport, case_key: str | None, keys_offset: int = 0) -> dict:
+    """케이스 에너지/접촉 상세. deep=에너지밸런스·접촉, sphere/impact=하중경로(최상위 energy_flows). keys_offset 은 상세가 없는
+    케이스를 물었을 때 싣는 케이스 열쇠 목록의 쪽 시작."""
     data, kind = await _load_detail_data(db, report)
-    return await asyncio.to_thread(parser.case_energy, data, kind, case_key)
+    return await asyncio.to_thread(parser.case_energy, data, kind, case_key, keys_offset)
 
 
 async def part_series(db: AsyncSession, report: ImpactReport, case_key: str, part_id: int) -> dict:
