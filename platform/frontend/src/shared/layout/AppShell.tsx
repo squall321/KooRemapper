@@ -75,8 +75,9 @@ export function AppShell() {
         id="app-nav"
         className={cn(
           'w-60 shrink-0 border-r border-border bg-surface flex flex-col z-40',
-          'fixed inset-y-0 left-0 transition-transform lg:static lg:translate-x-0',
-          open ? 'translate-x-0' : '-translate-x-full',
+          'fixed inset-y-0 left-0 transition-[transform,visibility] duration-200 lg:static lg:translate-x-0 lg:visible',
+          // 닫힌 서랍은 보이지 않게(invisible) — 화면 밖 링크에 Tab 초점이 가지 않는다(lg 이상은 늘 보인다)
+          open ? 'translate-x-0 visible' : '-translate-x-full invisible',
         )}
         aria-label="주 메뉴"
       >
