@@ -37,7 +37,7 @@ export function TokensPage() {
 
   return (
     <div>
-      <PageHeader title="MCP 토큰" desc="Claude(MCP)에서 KooRemapper를 쓰기 위한 개인 액세스 토큰을 발급·관리합니다." />
+      <PageHeader title="MCP / Claude 연결" desc="Claude(MCP)에서 DynaForge 를 쓰기 위한 개인 액세스 토큰을 발급·관리합니다. 콘솔만 쓴다면 필요 없습니다." />
 
       <Card className="mb-4">
         <CardHeader className="font-medium text-sm">새 토큰 발급</CardHeader>

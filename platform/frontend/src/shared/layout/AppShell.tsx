@@ -1,72 +1,138 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Boxes, FolderOpen, LayoutDashboard, KeyRound, BookOpen, Moon, Sun, LogOut, Activity, UserCog, Users, Network } from 'lucide-react'
+import {
+  Activity, BookOpen, Boxes, Compass, FlaskConical, FolderOpen, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu,
+  Moon, Network, Sun, Target, UserCog, Users, Workflow, X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { ontologyState } from '@/shared/api/endpoints'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { useTheme } from '@/shared/theme/ThemeContext'
 import { cn } from '@/shared/lib/cn'
+import { PRODUCT } from '@/shared/lib/title'
 
-const nav = [
-  { to: '/', label: '대시보드', icon: LayoutDashboard, end: true },
-  { to: '/sessions', label: '세션', icon: FolderOpen },
-  { to: '/operations', label: '기능 · 도구', icon: BookOpen },
-  { to: '/system', label: '시스템 상태', icon: Activity },
-  { to: '/tokens', label: 'MCP 토큰', icon: KeyRound },
-  { to: '/account', label: '내 계정', icon: UserCog },
-]
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
+type NavGroup = { label: string; items: NavItem[] }
 
 export function AppShell() {
   const { user, logout } = useAuth()
   const { theme, toggle } = useTheme()
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)   // 좁은 화면의 서랍
   // 과제·개정 기능이 꺼져 있으면 메뉴도 **없어진다**(개정 패널과 같은 규율 — 포탈 옵션이 정한다)
   const onto = useQuery({ queryKey: ['ontology-state'], queryFn: ontologyState, staleTime: 60_000, enabled: !!user })
-  const base = onto.data?.enabled
-    ? [...nav.slice(0, 3), { to: '/ontology', label: '온톨로지', icon: Network }, ...nav.slice(3)]
-    : nav
-  const items = user?.is_system_admin
-    ? [...base, { to: '/admin/users', label: '사용자 관리', icon: Users }]
-    : base
+
+  const groups: NavGroup[] = [
+    { label: '시작', items: [
+      { to: '/', label: '대시보드', icon: LayoutDashboard, end: true },
+      { to: '/guide', label: '길잡이', icon: Compass },
+    ] },
+    { label: '작업', items: [
+      { to: '/sessions', label: '세션', icon: FolderOpen },
+      { to: '/jobs', label: '작업 목록', icon: ListChecks },
+      { to: '/campaigns', label: '캠페인', icon: Target },
+      { to: '/auto', label: '자동 파이프라인', icon: Workflow },
+      { to: '/recipes', label: '레시피', icon: FlaskConical },
+    ] },
+    { label: '참고', items: [
+      { to: '/operations', label: '오퍼레이션 목록', icon: BookOpen },
+      ...(onto.data?.enabled ? [{ to: '/ontology', label: '온톨로지', icon: Network }] : []),
+      { to: '/system', label: '시스템 상태', icon: Activity },
+    ] },
+    { label: '계정', items: [
+      { to: '/account', label: '내 계정', icon: UserCog },
+      { to: '/tokens', label: 'MCP / Claude 연결', icon: KeyRound },
+      ...(user?.is_system_admin ? [{ to: '/admin/users', label: '사용자 관리', icon: Users }] : []),
+    ] },
+  ]
+
+  // 화면을 옮기면 서랍을 닫는다 · Escape 로도 닫는다
+  useEffect(() => { setOpen(false) }, [pathname])
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
+  const brand = (
+    <div className="flex items-center gap-2">
+      <Boxes className="text-primary" size={20} aria-hidden />
+      <span className="font-semibold">{PRODUCT}</span>
+    </div>
+  )
+
   return (
     <div className="flex h-full">
-      <aside className="w-56 shrink-0 border-r border-border bg-surface flex flex-col">
-        <div className="px-4 h-14 flex items-center gap-2 border-b border-border">
-          <Boxes className="text-primary" size={20} />
-          <span className="font-semibold">KooRemapper</span>
+      {/* 좁은 화면 — 서랍이 열리면 뒤를 덮는다(누르면 닫힌다) */}
+      {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden />}
+      <aside
+        id="app-nav"
+        className={cn(
+          'w-60 shrink-0 border-r border-border bg-surface flex flex-col z-40',
+          'fixed inset-y-0 left-0 transition-transform lg:static lg:translate-x-0',
+          open ? 'translate-x-0' : '-translate-x-full',
+        )}
+        aria-label="주 메뉴"
+      >
+        <div className="px-4 h-14 flex items-center justify-between border-b border-border">
+          {brand}
+          <button className="lg:hidden rounded-md p-1.5 text-muted hover:text-fg hover:bg-bg" onClick={() => setOpen(false)} aria-label="메뉴 닫기">
+            <X size={18} />
+          </button>
         </div>
-        <nav className="flex-1 p-2 space-y-1">
-          {items.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition',
-                  isActive ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:bg-bg hover:text-fg',
-                )
-              }
-            >
-              <n.icon size={16} />
-              {n.label}
-            </NavLink>
+        <nav className="flex-1 overflow-y-auto p-2 space-y-3">
+          {groups.map((g) => (
+            <div key={g.label}>
+              <div className="px-3 pb-1 text-[11px] font-medium text-muted/80">{g.label}</div>
+              <div className="space-y-0.5">
+                {g.items.map((n) => (
+                  <NavLink
+                    key={n.to}
+                    to={n.to}
+                    end={n.end}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm transition',
+                        isActive ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:bg-bg hover:text-fg',
+                      )
+                    }
+                  >
+                    <n.icon size={16} aria-hidden />
+                    {n.label}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
         <div className="p-2 border-t border-border space-y-1">
           <button onClick={toggle} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}
             {theme === 'dark' ? '라이트 모드' : '다크 모드'}
           </button>
-          <div className="px-3 py-1 text-xs text-muted truncate">{user?.email}</div>
+          <div className="px-3 py-1 text-xs text-muted truncate" title={user?.email}>{user?.email}</div>
           <button onClick={logout} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">
-            <LogOut size={16} /> 로그아웃
+            <LogOut size={16} aria-hidden /> 로그아웃
           </button>
         </div>
       </aside>
-      <main className="flex-1 overflow-auto">
-        <div className="mx-auto max-w-6xl p-6">
-          <Outlet />
-        </div>
-      </main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* 좁은 화면의 머리 — 메뉴 단추와 제품 이름 */}
+        <header className="lg:hidden h-12 shrink-0 flex items-center gap-2 px-3 border-b border-border bg-surface">
+          <button className="rounded-md p-1.5 text-muted hover:text-fg hover:bg-bg" onClick={() => setOpen(true)}
+                  aria-label="메뉴 열기" aria-expanded={open} aria-controls="app-nav">
+            <Menu size={20} />
+          </button>
+          {brand}
+        </header>
+        <main className="flex-1 overflow-auto">
+          <div className="mx-auto max-w-6xl p-4 sm:p-6">
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

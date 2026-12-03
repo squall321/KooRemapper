@@ -4,6 +4,7 @@ import { useAuth } from '@/shared/auth/AuthContext'
 import { Button, Card, CardBody, Input, Label } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { getAuthConfig } from '@/shared/api/endpoints'
+import { PRODUCT, usePageTitle } from '@/shared/lib/title'
 
 // 개발 기본 계정 프리필 (seed.sh 기본값) — 배포 빌드에서 끄려면 VITE_DEV_LOGIN=off
 const DEV_PREFILL = import.meta.env.VITE_DEV_LOGIN !== 'off'
@@ -12,6 +13,7 @@ const DEV_PASSWORD = DEV_PREFILL ? 'admin' : ''
 
 export function LoginPage() {
   const { login, signup } = useAuth()
+  usePageTitle('로그인')
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [allowSignup, setAllowSignup] = useState(false)
   const [email, setEmail] = useState(DEV_EMAIL)
@@ -52,7 +54,7 @@ export function LoginPage() {
         <CardBody>
           <div className="flex items-center gap-2 mb-5">
             <Boxes className="text-primary" />
-            <span className="font-semibold text-lg">KooRemapper</span>
+            <span className="font-semibold text-lg">{PRODUCT}</span>
           </div>
           <form onSubmit={submit} className="space-y-3">
             <div>

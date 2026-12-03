@@ -13,6 +13,13 @@ import { AccountPage } from '@/modules/account/AccountPage'
 import { SystemPage } from '@/modules/system/SystemPage'
 import { OntologyPage } from '@/modules/ontology/OntologyPage'
 import { UsersPage } from '@/modules/admin/UsersPage'
+import { GuidePage } from '@/modules/guide/GuidePage'
+import { JobsPage } from '@/modules/jobs/JobsPage'
+import { JobPage } from '@/modules/jobs/JobPage'
+import { ReportPage } from '@/modules/reports/ReportPage'
+import { CampaignsPage } from '@/modules/campaigns/CampaignsPage'
+import { AutoPage } from '@/modules/auto/AutoPage'
+import { RecipesPage } from '@/modules/recipes/RecipesPage'
 
 export function App() {
   const { user, loading } = useAuth()
@@ -39,9 +46,17 @@ export function App() {
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<DashboardPage />} />
+        <Route path="/guide" element={<GuidePage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/sessions/:id" element={<SessionDetailPage />} />
         <Route path="/sessions/:id/files/:fid/view" element={<MeshViewerPage />} />
+        <Route path="/jobs" element={<JobsPage />} />
+        <Route path="/jobs/:id" element={<JobPage />} />
+        <Route path="/reports/:id" element={<ReportPage />} />
+        {/* 아래 셋은 다음 판에서 채운다 — 지금은 「준비 중」 */}
+        <Route path="/campaigns" element={<CampaignsPage />} />
+        <Route path="/auto" element={<AutoPage />} />
+        <Route path="/recipes" element={<RecipesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/tokens" element={<TokensPage />} />
         <Route path="/system" element={<SystemPage />} />

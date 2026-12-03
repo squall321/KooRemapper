@@ -10,6 +10,7 @@ import type { DeckRef, PartSearch, SessionFile, SessionSummary, SurfaceMesh, Sur
 import { errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
+import { usePageTitle } from '@/shared/lib/title'
 import MeshViewer3D, { type SectionLines, type ViewLayer } from './MeshViewer3D'
 import { SectionPlot, type PlotLayer } from './SectionPlot'
 import {
@@ -80,6 +81,7 @@ export function MeshViewerPage() {
   const A: DeckRef = useMemo(() => ({ session_id: id, file_id: Number(fid) }), [id, fid])
   const session = useQuery({ queryKey: ['session', id], queryFn: () => getSession(id) })
   const fileA = session.data?.files?.find((f) => f.id === A.file_id)
+  usePageTitle(`${fileA?.filename ?? `파일 ${fid}`} — 3D`)
 
   const [focusA, setFocusA] = useState<number | null>(null)
   const [focusB, setFocusB] = useState<number | null>(null)
