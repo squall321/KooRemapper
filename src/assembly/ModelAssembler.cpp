@@ -10057,19 +10057,22 @@ bool ModelAssembler::calculateWarpagePrestress(
     // ★B17(2026-12-03 · 사용자 결정 「Kirchhoff 판 이론대로」) — 두께 방향 거리 z 를 그 자리 판 두께의 중면에서 잰다(중면 0 · 두께 방향 선형).
     //   z 는 deflection_axis 의 **전역 축**(x · y · z) 양의 쪽이 + 다 — `-z` 를 줘도 z 는 +z 쪽이 + 이고, 부호는 아래 식의 deflSign_ 이 맡는다
     //   (그래서 -z 설정은 +z 설정의 거울이다). 옛 판은 요소마다 z = (그 요소의 전역 z 폭)/2 를 써서 두께 방향 모든 층이 같은 응력이었고
-    //   (굽힘 모멘트 0) 셸은 솔리드로 적었다. 위(+) 면의 값이 옛 식과 같다: 옛 요소 두께가 판의 반이면(두 층 판) 위층 값 == 옛 값.
+    //   (굽힘 모멘트 0) 셸은 솔리드로 적었다. Kirchhoff 는 위(+) 면의 값이 옛 식과 같다: 옛 요소 두께가 판의 반이면(두 층 판) 위층 값 == 옛 값
+    //   (von Kármán 은 굽힘 부호를 바꿔 아래층 값이 옛 값이다 — 아래).
     //   솔리드 — 요소 중심의 z = 중심 좌표 − 중면. 중면은 그 자리 판의 (최소 + 최대)/2 — 면내 칸(요소 면내 크기의 중앙값)에 절점을 모아
     //   요소의 면내 범위에 걸친 칸들의 최소 · 최대를 쓴다(쌓은 육면체면 제 모서리 절점 기둥이다). 한 층뿐인 솔리드는 중심이 중면이라 굽힘
     //   응력이 0 이다 — *INITIAL_STRESS_SOLID 는 적분점 하나(NINT 1)라 한 요소 안의 선형 분포를 실을 수 없다 → 경고 한 줄로 센다.
     //   셸 — z = ±t/2(t 는 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
-    //   von Kármán(finite_strain · 기본 true)의 막 변형률 ½(∂w/∂x)² 은 두께 방향으로 같고 굽힘 항만 z 에 선형이다(옛 부호 그대로)
+    //   von Kármán(finite_strain · 기본 true)의 막 변형률 ½(∂w/∂x)² 은 두께 방향으로 같고 굽힘 항만 z 에 선형이다. ★굽힘 항의 부호는
+    //   Kirchhoff 와 같다(+z·κ·s · 2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」) — 예전엔 −z·κ·s 로 Kirchhoff 와 거꾸로였다. 풀었을 때
+    //   잰 휨을 되살리는 쪽이 Kirchhoff 부호다. 막 항은 그대로
     auto stressAt = [&](double z, double kxx, double kyy, double kxy, double gx, double gy) {
         double eps_xx, eps_yy, eps_xy;
         if (op.useFiniteStrain) {
-            // von Kármán: 막(비선형 · 두께 방향 일정) + 굽힘(z 에 선형)
-            eps_xx = 0.5 * gx * gx - z * kxx * deflSign_;
-            eps_yy = 0.5 * gy * gy - z * kyy * deflSign_;
-            eps_xy = gx * gy - z * kxy * deflSign_;
+            // von Kármán: 막(비선형 · 두께 방향 일정) + 굽힘(z 에 선형 · Kirchhoff 와 같은 부호)
+            eps_xx = 0.5 * gx * gx + z * kxx * deflSign_;
+            eps_yy = 0.5 * gy * gy + z * kyy * deflSign_;
+            eps_xy = gx * gy + z * kxy * deflSign_;
         } else {
             // Kirchhoff-Love: ε = z·κ (굽힘만)
             eps_xx = z * kxx * deflSign_;

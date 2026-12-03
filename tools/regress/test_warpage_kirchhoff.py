@@ -21,8 +21,9 @@
   W-4 deflection_axis: -z — +z 의 거울(위층 값 == +z 의 아래층 값)
   W-5 ★셸 판(두께 2) — *INITIAL_STRESS_SHELL · T = +1 == -(T = -1) · T = +1 이 z = +t/2 값(법선 +z) · 법선이 -z 인 셸(절점 차례
       거꾸로)은 T = +1 이 z = -t/2 값 · *INITIAL_STRESS_SOLID 없음(예전엔 셸 번호를 솔리드 카드로)
-  W-6 finite_strain: true(기본 · von Kármán) — 두 층 판의 위층이 옛 식(막 ½(∂w/∂x)² − z·κ·s · z = 0.5) 그대로 · 아래층은
-      굽힘 항만 부호가 바뀐다 · 네 층 판의 막 항(위아래 평균)은 층 짝마다 같고 굽힘 항(반차)은 z 에 선형
+  W-6 finite_strain: true(기본 · von Kármán) — σ = −E'(½(∂w/∂x)² + z·κ·s) · ★굽힘 항(위아래 반차)이 Kirchhoff(W-1)와 같은 부호 ·
+      같은 값(2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」 — 예전엔 −z·κ·s 로 거꾸로) · 네 층 판의 막 항(위아래 평균)은 층 짝마다
+      같고 굽힘 항(반차)은 z 에 선형
   W-1 ~ W-5 는 finite_strain: false(Kirchhoff)
   W-7 assemble 의 type: warpage 가 단독과 같은 dynain
   W-8 ★assemble 에 warpage 둘(파트 1 · 2) — 파트 1 의 응력이 warpage 하나일 때와 같다(예전엔 둘째 처리가 누적 표를 통째로 다시 실어
@@ -280,11 +281,21 @@ def main():
                 j = int((xc + 4.0) / DLX * 14)          # 요소 중심이 고르는 격자 열(잘라 내림 — 앱과 같다)
                 gx = 2.0 * A * (j / 14.0) / DLX          # 중심 차분이 이차식에 정확하다
                 z = zc - 1.0
-                want = -FACTOR * (0.5 * gx * gx - z * KXX)
+                want = -FACTOR * (0.5 * gx * gx + z * KXX)
                 seen.append((round(xc, 3), round(z, 3), st[eid][0], round(want, 3)))
                 good = good and close(st[eid][0], want, rel=3e-3, absl=2e-3)
-            check("★von Kármán 두 층 — σxx = -E/(1-ν²)·(½gx² − z·κxx) · 위층(z = +0.5)은 옛 식 그대로 · 아래층(z = -0.5)은 굽힘 항만 부호가 바뀐다",
+            check("★von Kármán 두 층 — σxx = -E/(1-ν²)·(½gx² + z·κxx) · 굽힘 항이 Kirchhoff 부호(아래층 z = -0.5 가 옛 식 ½gx² − 0.5·κxx)",
                   good, seen[:4])
+            # 같은 기둥의 위아래 반차 = 굽힘 항 — Kirchhoff 두 층 판(W-1)의 위층 값과 같은 부호 · 같은 값
+            cols = {}
+            for eid, ns in elems.items():
+                xy = tuple(round(sum(nodes[n][k] for n in ns) / 8.0, 6) for k in (0, 1))
+                zc = round(sum(nodes[n][2] for n in ns) / 8.0, 6)
+                cols.setdefault(xy, {})[zc] = st[eid][0]
+            bend = [(c[1.5] - c[0.5]) / 2 for c in cols.values()]
+            check("★von Kármán 굽힘 항 == Kirchhoff — (위층 − 아래층)/2 가 모든 기둥에서 Kirchhoff 위층 값 %.4g(예전엔 -%.4g)"
+                  % (kirchhoff(0.5), kirchhoff(0.5)),
+                  len(bend) == 50 and all(close(b, kirchhoff(0.5), rel=3e-3, absl=2e-3) for b in bend), bend[:4])
         d = stage(root, "w6", 4)
         run(binary, d, "generate", "box", "box.yaml")
         write(os.path.join(d, "w.yaml"), warp_yaml("plate.k", "o", extra=""))
