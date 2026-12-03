@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Play, Users, Wand2 } from 'lucide-react'
 import { createJob, getOperation, getSession, listOperations } from '@/shared/api/endpoints'
@@ -44,6 +44,7 @@ export function SessionDetailPage() {
   const grouped = useMemo(() => groupOps(ops.data ?? []), [ops.data])
 
   function selectOp(name: string) {
+    setRerunFrom(null)
     setOpName(name)
     setArgs({})
     setErr(null)
@@ -52,6 +53,22 @@ export function SessionDetailPage() {
   function fillExample() {
     if (opDetail.data) { setArgs(opDetail.data.example.args as ArgValues); setFormKey((k) => k + 1) }
   }
+
+  // 다시 돌리기(작업 화면 → 여기) — 같은 오퍼레이션 · 같은 인자로 칸을 채운다. 바로 내지 않는다(살펴보고 실행).
+  // 주소의 state 는 한 번 쓰고 비운다(새로 고침 · 뒤로 가기로 다시 채우지 않게).
+  const location = useLocation()
+  const navigate = useNavigate()
+  const formRef = useRef<HTMLDivElement>(null)
+  const [rerunFrom, setRerunFrom] = useState<string | null>(null)
+  useEffect(() => {
+    const r = (location.state as { rerun?: { operation: string; args: ArgValues; from?: string } } | null)?.rerun
+    if (!r) return
+    selectOp(r.operation)
+    setArgs(r.args ?? {})
+    setRerunFrom(r.from ?? '')
+    navigate(location.pathname, { replace: true, state: null })
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }, [location.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (session.isLoading) return <div className="p-10 text-center"><Spinner /></div>
   // 404 는 「없다(또는 볼 수 없다)」, 그 밖의 실패는 못 읽은 것이다 — 둘을 같은 글로 내지 않는다
@@ -115,9 +132,14 @@ export function SessionDetailPage() {
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>
         </div>
 
-        <Card className="self-start">
-          <CardHeader className="font-medium text-sm flex items-center gap-2"><Wand2 size={14} className="text-primary" /> 오퍼레이션 실행</CardHeader>
+        <Card className="self-start" ref={formRef}>
+          <CardHeader className="font-medium text-sm flex items-center gap-2"><Wand2 size={14} className="text-primary" aria-hidden /> 오퍼레이션 실행</CardHeader>
           <CardBody className="space-y-3">
+            {rerunFrom != null && opName && (
+              <div className="rounded border border-primary/40 bg-primary/10 px-2 py-1.5 text-xs">
+                다시 돌리기 — {rerunFrom ? <Link to={`/jobs/${rerunFrom}`} className="underline">작업 {rerunFrom.slice(-6)}</Link> : '앞 작업'} 의 인자를 채웠습니다. 살펴보고 실행하세요.
+              </div>
+            )}
             <Select value={opName} onChange={(e) => selectOp(e.target.value)}>
               <option value="">오퍼레이션 선택…</option>
               {grouped.map(([cat, list]) => (

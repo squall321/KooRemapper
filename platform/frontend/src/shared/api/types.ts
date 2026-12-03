@@ -186,6 +186,20 @@ export interface Job {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  /** 외부 잡(stcx · 후처리 예약)의 요약 — 아니면 null. 원본 external_ref 는 내보내지 않는다(경로 · id 는 접는다) */
+  external?: JobExternal | null
+  /** 전체 작업 목록(GET /jobs)에만 — 잡이 든 세션의 이름 */
+  session_name?: string | null
+}
+
+export interface JobExternal {
+  kind: string
+  /** 클러스터 쪽 상태(SmartTwinMCP 의 잡 상태 글) */
+  cluster_state: string | null
+  /** 후처리 꾸러미(해석 온톨로지)를 실었나 */
+  ontology: { state: string | null; why?: string } | null
+  /** 7-1 매니페스트가 실어 온 이미지 출처(있을 때만) */
+  images?: Record<string, unknown>
 }
 
 export interface OperationSummary {

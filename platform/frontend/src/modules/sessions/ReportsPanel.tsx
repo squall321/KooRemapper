@@ -1,7 +1,8 @@
 // 낙하/충격 리포트(deep/sphere/impact) 인제스트·요약·최악케이스·DataHub 등재 패널.
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Upload, Trash2, ChevronRight, FileBarChart, ExternalLink, UploadCloud, Pencil } from 'lucide-react'
+import { Upload, Trash2, ChevronRight, FileBarChart, ExternalLink, UploadCloud, Pencil, Maximize2 } from 'lucide-react'
 import {
   attachReportScenario, deleteReport, getReport, ingestReport, listReportCases, listReports, reportIntake,
   patchReportMeta, publishReportToDatahub, reportHtmlBlobUrl,
@@ -144,13 +145,17 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
                   <Badge tone="running">{REPORT_KIND_LABEL[r.kind] ?? r.kind}</Badge>
                   <span className="truncate flex-1">{r.label ?? r.project_name ?? r.id}</span>
                   <span className="text-xs text-muted">{r.n_cases} 케이스</span>
+                  {/* 리포트 화면 — 넓은 화면 · 탭이 주소에 남아 링크로 건넬 수 있다 */}
+                  <Link to={`/reports/${r.id}`} className="text-muted hover:text-primary" aria-label={`리포트 ${r.label ?? r.id} 화면으로 열기`} title="리포트 화면으로 열기">
+                    <Maximize2 size={13} aria-hidden />
+                  </Link>
                   {!readOnly && (
                     <button className="text-muted hover:text-danger" onClick={() => setPendingDelete(r)} aria-label={`리포트 ${r.label ?? r.id} 삭제`} title="삭제">
                       <Trash2 size={13} />
                     </button>
                   )}
                 </div>
-                {openId === r.id && <ReportDetail sessionId={sessionId} reportId={r.id} files={files} readOnly={readOnly} />}
+                {openId === r.id && <ReportBody sessionId={sessionId} reportId={r.id} files={files} readOnly={readOnly} />}
               </li>
             ))}
           </ul>
@@ -169,7 +174,11 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
   )
 }
 
-function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean }) {
+/** 리포트 한 건의 본문 — 요약 · 메타 · 발견사항 · 최악 케이스 · 지도 · 분석 탭 · 개정 · 해석 온톨로지 · 원본 보기 · DataHub.
+ *  세션 화면의 펼침과 리포트 화면(/reports/:id)이 함께 쓴다. tab · onTab 을 주면 분석 탭이 주소에 산다. */
+export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }: {
+  sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean; tab?: string | null; onTab?: (t: string) => void
+}) {
   const report = useQuery<Report>({ queryKey: ['report', reportId], queryFn: () => getReport(reportId) })
   const cases = useQuery<ReportCase[]>({
     queryKey: ['report-cases', reportId], queryFn: () => listReportCases(reportId, 'max_stress', 'desc', 10),
@@ -241,7 +250,7 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
 
       <PanelBoundary name="부품 위치 · 구면 지도" resetKey={r.id}><ReportVisuals report={r} /></PanelBoundary>
 
-      <PanelBoundary name="결과 분석" resetKey={r.id}><ReportAnalysis report={r} cases={cases.data ?? []} /></PanelBoundary>
+      <PanelBoundary name="결과 분석" resetKey={r.id}><ReportAnalysis report={r} cases={cases.data ?? []} tab={tab} onTab={onTab} /></PanelBoundary>
 
       {/* 개정 — 어긋남을 보여 주고 사람이 확정한다. 서버가 조용히 맞추지 않은 것을
           화면이 받아 보여 주는 자리다(안 보여 주면 "말했다" 는 사실에 의미가 없다). */}

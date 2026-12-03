@@ -1,6 +1,60 @@
-// 리포트 하나의 화면 — 요약과 분석 탭을 주소(?tab=)와 함께 연다
-import { ComingSoon } from '@/shared/components/ComingSoon'
+// 리포트 하나의 화면 — 세션 화면의 리포트 본문(요약 · 분석 탭 열둘 …)을 넓게, 분석 탭은 주소(?tab=)에 둔다(새로 고침 · 링크로 건넴)
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import axios from 'axios'
+import { ArrowLeft } from 'lucide-react'
+import { getReport, getSession } from '@/shared/api/endpoints'
+import { Badge, Card, EmptyState, Spinner } from '@/shared/ui/ui'
+import { PageHeader } from '@/shared/components/PageHeader'
+import { QueryError } from '@/shared/components/QueryError'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
+import { REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
+import { fmtDate } from '@/shared/lib/cn'
+import { ReportBody } from '@/modules/sessions/ReportsPanel'
 
 export function ReportPage() {
-  return <ComingSoon title="리포트" what="리포트 하나의 요약과 분석 탭을 보는 화면입니다." now={[{ to: '/sessions', label: '세션' }]} />
+  const { id = '' } = useParams()
+  const [sp, setSp] = useSearchParams()
+  const report = useQuery({ queryKey: ['report', id], queryFn: () => getReport(id) })
+  const r = report.data
+  // 세션 — 파일 이름(원본 K파일 고르기)과 주인인가(고치기 칸). 세션은 못 봐도 리포트는 읽을 수 있다(같은 소속) — 그때는 읽기만.
+  const session = useQuery({ queryKey: ['session', r?.session_id], queryFn: () => getSession(r!.session_id), enabled: !!r?.session_id, retry: false })
+
+  if (report.isLoading) return <div className="p-10 text-center"><Spinner /></div>
+  if (report.isError || !r) {
+    const notFound = axios.isAxiosError(report.error) && report.error.response?.status === 404
+    return (
+      <div className="space-y-3">
+        <Link to="/sessions" className="text-xs text-muted flex items-center gap-1"><ArrowLeft size={12} aria-hidden /> 세션 목록</Link>
+        {notFound
+          ? <EmptyState title="리포트를 찾을 수 없습니다" hint="지워졌거나 볼 수 있는 범위 밖의 리포트입니다." />
+          : <QueryError error={report.error} onRetry={() => report.refetch()} what="리포트를 불러오지 못했습니다" />}
+      </div>
+    )
+  }
+  const readOnly = !session.data || session.data.mine === false
+  const title = r.label ?? r.project_name ?? r.id
+  return (
+    <div className="space-y-3">
+      <Link to={`/sessions/${r.session_id}`} className="text-xs text-muted flex items-center gap-1">
+        <ArrowLeft size={12} aria-hidden /> {session.data?.name ?? '세션'}
+      </Link>
+      <PageHeader
+        title={title}
+        desc={<span className="inline-flex flex-wrap items-center gap-2">
+          <Badge tone="running" title={r.kind}>{label(REPORT_KIND_LABEL, r.kind)}</Badge>
+          <span>케이스 {r.n_cases} · 반입 {fmtDate(r.created_at)}</span>
+          {readOnly && <span className="text-muted">· 읽기 전용(내 세션이 아님)</span>}
+        </span>}
+      />
+      {session.isLoading ? <Spinner /> : (
+        <Card className="overflow-hidden">
+          <PanelBoundary name="리포트" resetKey={r.id}>
+            <ReportBody sessionId={r.session_id} reportId={r.id} files={session.data?.files ?? []} readOnly={readOnly}
+                        tab={sp.get('tab')} onTab={(t) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }) }} />
+          </PanelBoundary>
+        </Card>
+      )}
+    </div>
+  )
 }

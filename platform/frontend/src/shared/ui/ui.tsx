@@ -35,9 +35,10 @@ export const Button = forwardRef<
 ))
 Button.displayName = 'Button'
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-surface', className)} {...props} />
-}
+export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
+  <div ref={ref} className={cn('rounded-lg border border-border bg-surface', className)} {...props} />
+))
+Card.displayName = 'Card'
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('px-4 py-3 border-b border-border', className)} {...props} />
 }

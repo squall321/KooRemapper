@@ -168,31 +168,39 @@ const TABS: Array<{ key: TabKey; label: string; icon: typeof Layers; kinds?: str
   { key: 'analytics', label: '분석 블록', icon: Table2 },
 ]
 
-export function ReportAnalysis({ report, cases }: { report: Report; cases: ReportCase[] }) {
-  const [tab, setTab] = useState<TabKey>('parts')
+/** tab · onTab 을 주면 탭이 바깥(주소 ?tab=)에 산다 — 리포트 화면이 그렇게 쓴다. 이 리포트 종류에 없는 탭이면 첫 탭. */
+export function ReportAnalysis({ report, cases, tab: tabProp, onTab }: {
+  report: Report; cases: ReportCase[]; tab?: string | null; onTab?: (t: string) => void
+}) {
+  const [tabState, setTabState] = useState<TabKey>('parts')
   // sphere 전용 탭은 다른 리포트에서 아예 숨긴다 — 눌러서 "지원 안 함"을 보는 것보다 낫다.
   const tabs = TABS.filter((t) => !t.kinds || t.kinds.includes(report.kind))
+  const wanted = (onTab ? tabProp : tabState) ?? 'parts'
+  const tab: TabKey = (tabs.find((t) => t.key === wanted)?.key ?? tabs[0]?.key ?? 'parts') as TabKey
+  const setTab = (t: TabKey) => (onTab ? onTab(t) : setTabState(t))
 
   return (
     <div className="border border-border rounded">
-      <div className="flex flex-wrap gap-1 p-1 border-b border-border bg-muted/10">
+      <div className="flex flex-wrap gap-1 p-1 border-b border-border bg-muted/10" role="tablist" aria-label="결과 분석">
         {tabs.map((t) => {
           const Icon = t.icon
           const on = tab === t.key
           return (
             <button
               key={t.key}
+              role="tab"
+              aria-selected={on}
               onClick={() => setTab(t.key)}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] transition ${
                 on ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'
               }`}
             >
-              <Icon size={12} /> {t.label}
+              <Icon size={12} aria-hidden /> {t.label}
             </button>
           )
         })}
       </div>
-      <div className="p-3">
+      <div className="p-3" role="tabpanel">
         <PanelBoundary name={tabs.find((t) => t.key === tab)?.label ?? tab} resetKey={`${report.id}:${tab}`}>
         {tab === 'parts' && <PartsView reportId={report.id} />}
         {tab === 'directional' && <DirectionalView reportId={report.id} />}
