@@ -8,6 +8,7 @@
 #include "parser/ElementCardLayout.h"
 #include "parser/FragmentMap.h"
 #include "parser/KFileReader.h"
+#include "util/StrictJson.h"    // stripBom — 대응표 맨 앞의 BOM
 #include "util/YamlComment.h"   // yamlSkipBOM — 조각 맨 앞의 BOM
 
 #include <algorithm>
@@ -204,6 +205,8 @@ bool ModelAssembler::applyCadSolidMerge(const CadSolidMergeOperation& op) {
         ss << f.rdbuf();
         mapText = ss.str();
     }
+    if (json::stripBom(mapText))   // 윈도우 편집기의 BOM — 떼고 읽는다(2026-12-03 · B12)
+        infoMessages.push_back("[WARN] " + tag + "대응표 " + json::bomWarning(op.fragmentMap));
     fragment::Map m;
     std::string err;
     if (!fragment::parseMap(mapText, m, err)) { errorMessage_ = tag + err; return false; }

@@ -373,8 +373,11 @@ int run(const Input& in, ConsoleOutput& console) {
         if (!jf.is_open()) { console.error(tag + "range_diff 를 열 수 없다: " + in.rangeDiff); return 1; }
         std::stringstream ss;
         ss << jf.rdbuf();
+        std::string diffText = ss.str();
+        if (json::stripBom(diffText))   // 윈도우 편집기의 BOM — 떼고 읽는다(2026-12-03 · B12)
+            console.warning(tag + "range_diff " + json::bomWarning(in.rangeDiff));
         json::Value root;
-        if (!json::parse(ss.str(), root, err)) { console.error(tag + "range_diff JSON — " + err); return 1; }
+        if (!json::parse(diffText, root, err)) { console.error(tag + "range_diff JSON — " + err); return 1; }
         const json::Value* parts = root.get("parts");
         if (root.type != json::Value::Type::Object || !parts || parts->type != json::Value::Type::Array) {
             console.error(tag + "range_diff 에 `parts` 배열이 없다 — 저쪽 구간 표(§3-6)의 꼴이 아니다");

@@ -366,8 +366,12 @@ BOM 을 붙인 설정으로 둘 다 **종료 코드 0** 으로 정상 산출물�
   의 격자 파일(`dat_file` · `dat_top` · `dat_bottom`)도 뗍니다.
 - **인클루드 파일** 맨 앞의 BOM 은 이번에도 결과를 바꾸지 않았습니다 — 덱을 인클루드로 쪼개 돌린 58 op(쪼갠 덱을 그대로 받는 16 · 거절하는
   42), `flatten_includes: true` 로 펼쳐 돌린 50 op(도는 41) 모두 BOM 없는 인클루드와 종료 코드 · 화면 · 산출이 같았습니다.
-- **JSON 입력은 떼지 않습니다** — 계획 · 대응표 · `range_diff` · 재료 DB 가 BOM 으로 시작하면 종료 코드 1 이고 까닭 글은 BOM 을 말하지
-  않습니다(「0째 바이트: 값이 아니다」 · `Cannot load database from: …`). JSON 은 BOM 없이 저장하십시오.
+- **JSON 입력 셋도 뗍니다**(2026-12-03 고침) — 대응표(`id_floor` · `cad_solid_merge_to_deck` 의 `fragment_map`) · `range_diff` · 재료 DB
+  (`matdb` 의 `database`)가 BOM 으로 시작하면 떼고 읽고, 파일 이름을 대는 `[WARN] … 맨 앞의 UTF-8 BOM(…)을 떼고 읽었다: <파일>` 한 줄을
+  냅니다. 종료 코드 · 화면 · 산출은 BOM 없는 쪽과 같습니다(회귀 `test_json_bom.py`). 고치기 전 판은 종료 코드 1 이었고 까닭 글이 BOM 을
+  말하지 않았습니다(「0째 바이트: 값이 아니다」 · `Cannot load database from: …`).
+- **`apply_carryover_plan` 의 계획(plan.json)은 떼지 않습니다** — BOM 으로 시작하면 종료 코드 1(「plan_json — 계획 JSON 문법 — 0째 바이트:
+  값이 아니다」)이고 덱을 쓰지 않습니다. 계획은 BOM 없이 저장하십시오.
 
 **고치기 전 판은 이렇게 됐습니다**(2026-11-21 에 잰 것 — ★ 셋은 종료 코드 0 으로 틀린 덱입니다). 옛 판을 쓰는 자리에서는 덱 · 번들 · 조각 ·
 격자 파일을 BOM 없이 저장하십시오.

@@ -1607,9 +1607,12 @@ int runIdFloor(const std::string& yamlFile, ConsoleOutput& console) {
         if (!mf.is_open()) { console.error(std::string("[") + tag + "] 대응표를 열 수 없다: " + mapPath); return 1; }
         std::stringstream ss;
         ss << mf.rdbuf();
+        std::string mapText = ss.str();
+        if (KooRemapper::json::stripBom(mapText))   // 윈도우 편집기의 BOM — 떼고 읽는다(2026-12-03 · B12)
+            console.warning(std::string("[") + tag + "] 대응표 " + KooRemapper::json::bomWarning(mapPath));
         KooRemapper::fragment::Map m;
         std::string err;
-        if (!KooRemapper::fragment::parseMap(ss.str(), m, err)) {
+        if (!KooRemapper::fragment::parseMap(mapText, m, err)) {
             console.error(std::string("[") + tag + "] 대응표 — " + err);
             return 1;
         }

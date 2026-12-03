@@ -33,6 +33,7 @@
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
+#include "util/StrictJson.h"           // stripBom — 재질 DB 맨 앞의 BOM(B12)
 #include "commands/contact_helpers.h"   // ct_getPreset — 단독 contact 와 같은 짧은 이름 표
 #include <filesystem>
 #include <fstream>
@@ -13088,12 +13089,16 @@ struct MdMaterialDatabase {
     std::map<int, MdDbMaterial> materials;
 };
 
-static MdMaterialDatabase md_loadDatabase(const std::string& jsonPath) {
+// `hadBom` — 맨 앞 UTF-8 BOM 을 떼고 읽었으면 true(부르는 쪽이 경고한다 · 2026-12-03 B12 — 예전엔 BOM 앞에서 값을 못 읽어
+// 「Cannot load database」 로 멈췄다)
+static MdMaterialDatabase md_loadDatabase(const std::string& jsonPath, bool& hadBom) {
     MdMaterialDatabase db;
+    hadBom = false;
     std::ifstream f(jsonPath);
     if (!f.is_open()) return db;
     std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     f.close();
+    hadBom = KooRemapper::json::stripBom(text);
 
     MdJsonValue root = md_parseJson(text);
     auto* mats = root.get("materials");
@@ -13818,7 +13823,9 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     noteInput(dbPath, "재질 DB");   // 쓰기 관문이 산출과 견준다(2026-11-07)
 
     // 2. Load database
-    MdMaterialDatabase db = md_loadDatabase(dbPath);
+    bool dbBom = false;
+    MdMaterialDatabase db = md_loadDatabase(dbPath, dbBom);
+    if (dbBom) infoMessages.push_back("[WARN] [matdb] 재질 DB " + KooRemapper::json::bomWarning(dbPath));
     if (db.materials.empty()) {
         errorMessage_ = "[matdb] ERROR: Cannot load database from: " + dbPath;
         return false;
