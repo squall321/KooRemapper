@@ -1,12 +1,31 @@
-// 작업(잡) 화면의 API — 전체 작업 목록(GET /jobs · 내가 낸 잡을 세션을 건너)
+// 작업(잡) 화면의 API — 전체 작업 목록(GET /jobs · 세션을 건너, 공유받은 세션 거름) · 로그 이어 받기(GET /jobs/{id}/logs/chunk)
 import { api, unwrap } from '@/shared/api/client'
 import type { Job, Page } from '@/shared/api/types'
 
 export type JobStatusFilter = '' | 'active' | 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
+/** mine 내가 낸 작업(기본) · all 공유받은 세션의 작업 포함 · shared 공유받은 세션의 작업만 — 세션 목록 scope 와 같은 판정 */
+export type JobScope = 'mine' | 'all' | 'shared'
+/** 목록 줄 — 잡 칸 + 세션 이름 · 내가 낸 작업인가 */
+export type JobRow = Job & { mine?: boolean }
 
-export async function listMyJobs(p: { limit?: number; offset?: number; status?: JobStatusFilter; operation?: string } = {}): Promise<Page<Job>> {
+export async function listMyJobs(p: { limit?: number; offset?: number; status?: JobStatusFilter; operation?: string; scope?: JobScope } = {}): Promise<Page<JobRow>> {
   const { data } = await api.get('/jobs', {
-    params: { limit: p.limit ?? 50, offset: p.offset ?? 0, status: p.status || undefined, operation: p.operation || undefined },
+    params: {
+      limit: p.limit ?? 50, offset: p.offset ?? 0, status: p.status || undefined, operation: p.operation || undefined,
+      scope: p.scope && p.scope !== 'mine' ? p.scope : undefined,
+    },
   })
-  return unwrap<Page<Job>>(data)
+  return unwrap<Page<JobRow>>(data)
+}
+
+/** 로그 한 조각 — from(읽기 시작한 바이트) · next(다음 offset) · size(지금 파일 크기) · eof · reset(파일이 새로 쓰여 처음부터) */
+export interface LogPiece { from: number; next: number; size: number; text: string; eof: boolean; reset: boolean }
+export interface LogChunk { status: string; stdout: LogPiece; stderr: LogPiece }
+
+/** offset -1 은 꼬리(끝에서 maxBytes — 줄 머리부터). 다음 호출은 앞 조각의 next 를 준다. */
+export async function getJobLogChunk(jobId: string, stdoutOffset: number, stderrOffset: number, maxBytes?: number): Promise<LogChunk> {
+  const { data } = await api.get(`/jobs/${jobId}/logs/chunk`, {
+    params: { stdout_offset: stdoutOffset, stderr_offset: stderrOffset, max_bytes: maxBytes },
+  })
+  return unwrap<LogChunk>(data)
 }
