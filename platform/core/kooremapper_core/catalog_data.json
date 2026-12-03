@@ -2902,7 +2902,7 @@
             "+z",
             "-z"
           ],
-          "desc": "Offset direction: +normal or -normal for adaptive surface normals; 'both' offsets to both sides (inner + outer); ±x/±y/±z for fixed global axes. Optional — defaults to '+normal'. For a SOLID source part (volume elements, thick shells included) extruded along one direction (±x/±y/±z, or ±normal without use_local_normals — then the direction is the average of the outer-face normals), only the outer faces whose outward normal lies within 45° of that direction are extruded; if no face qualifies the op exits 1 and writes nothing (since 2026-12-03 — before, every outer face was pushed that way, so bottom and side faces became inverted or flat elements: a 2×2×2 box with +z gave 24 new elements and 16 negative Jacobians at rc 0). Shell/surface sources and per-face normals (+normal with use_local_normals: true, both) are unchanged."
+          "desc": "Offset direction: +normal or -normal for adaptive surface normals; 'both' offsets to both sides (inner + outer); ±x/±y/±z for fixed global axes. Optional — defaults to '+normal'. For a SOLID source part (volume elements, thick shells included) extruded along one direction (±x/±y/±z, or ±normal without use_local_normals — then the direction is the average of the outer-face normals), only the outer faces whose outward normal lies within 45° of that direction are extruded; if no face qualifies the op exits 1 and writes nothing (since 2026-12-03 — before, every outer face was pushed that way, so bottom and side faces became inverted or flat elements: a 2×2×2 box with +z gave 24 new elements and 16 negative Jacobians at rc 0). Shell/surface sources and per-face normals (+normal with use_local_normals: true, both) are unchanged. With ±normal and no use_local_normals on a solid source whose outer faces (after region filtering) are closed — area-weighted outward-normal sum / area sum below 1e-3 — the average normal is undefined and the op exits 1 with advice to give an axis (±x/±y/±z) or use_local_normals: true (since 2026-12-03 — before, it silently fell back to (0, 0, 1)). In material_cards multi-layer offsets, layers 2+ inherit the direction layer 1 resolved (before, their source — the previous layer's closed solid — fell back to (0, 0, 1))."
         },
         {
           "path": "thickness",
@@ -9528,7 +9528,7 @@
             "+z",
             "-z"
           ],
-          "desc": "(offset) Direction of surface extrusion: '+normal' = outward, '-normal' = inward, 'both' = both sides, ±x/±y/±z = fixed global axes."
+          "desc": "(offset) Direction of surface extrusion: '+normal' = outward, '-normal' = inward, 'both' = both sides, ±x/±y/±z = fixed global axes. On a solid source, ±normal without use_local_normals needs an open outer surface — a closed one (area-weighted outward-normal sum / area sum < 1e-3) is refused with rc 1; give an axis or use_local_normals: true (since 2026-12-03, see offset.offset_direction)."
         },
         {
           "path": "operations[].thickness",

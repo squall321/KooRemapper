@@ -10476,20 +10476,28 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 
     // For "both" mode, treat as +normal internally
     std::string effectiveDirection = isBothMode ? "+normal" : op.offsetDirection;
-    Vector3D offsetDir = parseOffsetDirection(effectiveDirection, sourceSurface);
-    std::cout << "[INFO] Offset direction: ("
-              << offsetDir.x << ", " << offsetDir.y << ", " << offsetDir.z << ")\n";
-
+    const bool normalDirection = (effectiveDirection == "+normal" || effectiveDirection == "normal" ||
+                                  effectiveDirection == "-normal");
     // Check if using local normals
-    bool usingLocalNormals = (op.useLocalNormals || isBothMode) &&
-                             (effectiveDirection == "+normal" || effectiveDirection == "normal" ||
-                              effectiveDirection == "-normal");
+    bool usingLocalNormals = (op.useLocalNormals || isBothMode) && normalDirection;
+    Vector3D offsetDir = parseOffsetDirection(effectiveDirection, sourceSurface);
+    // ★다층(material_cards)의 둘째 층부터는 첫 층이 정한 방향을 물려받는다(2026-12-03) — 원천이 앞 층 솔리드(닫힌 몸)라 ±normal 의
+    //   평균 법선이 0 에 가까워 예전엔 (0, 0, 1)로 떨어졌다(yz 면 셸 판 +normal 이면 첫 층은 +x · 둘째 층은 +z 옆면으로)
+    const bool inherited = inheritOffsetDir_ && normalDirection && !usingLocalNormals;
+    if (inherited) offsetDir = lastOffsetDir_;
+    std::cout << "[INFO] Offset direction: ("
+              << offsetDir.x << ", " << offsetDir.y << ", " << offsetDir.z << ")"
+              << (inherited ? " — 첫 층의 방향을 물려받는다" : "") << "\n";
+    lastOffsetDir_ = offsetDir;
+
     if (usingLocalNormals) {
         std::cout << "[INFO] Using local normals (per-node averaged)\n";
     }
     // ★솔리드 원천은 방향에 맞는 면만 돌출한다(2026-12-03 D13 사용자 결정) — 한 방향으로 돌출할 때 바깥면을 다 밀면 옆면 · 아랫면이
-    //   뒤집히거나 납작한 요소가 됐다(2×2×2 상자 +z → 음의 야코비안 16 · rc 0). 면마다 제 방향(국소 법선)으로 미는 길은 그대로다
-    if (!usingLocalNormals && !selectSolidFacesAlong(op.sourcePid, sourceSurface, offsetDir)) return false;
+    //   뒤집히거나 납작한 요소가 됐다(2×2×2 상자 +z → 음의 야코비안 16 · rc 0). 면마다 제 방향(국소 법선)으로 미는 길은 그대로다.
+    //   ±normal(국소 법선 없이)이 닫힌 솔리드의 평균 법선이면 거절한다(같은 날 사용자 결정 「rc 1 로 거절」 — selectSolidFacesAlong)
+    if (!usingLocalNormals &&
+        !selectSolidFacesAlong(op.sourcePid, sourceSurface, offsetDir, normalDirection && !inherited)) return false;
 
     // "both" mode: shift source surface nodes by -thickness/2 along normal
     if (isBothMode) {
@@ -10963,7 +10971,8 @@ void ModelAssembler::extractSourceSurface(int sourcePid,
               << " surface faces from solid\n";
 }
 
-bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir) {
+bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir,
+                                          bool fromAverageNormal) {
     // 그 PID 의 부피 요소(셸 QUAD4 밖 — 솔리드 · 두께 셸)의 면 → {나온 수, 주인 요소 중심}. 한 번 나온 면이 바깥면이고(extractSourceSurface 와
     // 같은 셈) 주인 중심에서 면 중심으로 가는 쪽이 바깥이다 — 면 꼭짓점 차례(위상 표)에 기대지 않고 법선을 바깥으로 맞춘다
     std::map<std::array<int, 4>, std::pair<int, Vector3D>> owner;
@@ -10991,6 +11000,10 @@ bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellEleme
     const double cosLimit = std::cos(M_PI / 4.0) - 1e-9;
     std::vector<ShellElement> kept;
     size_t solidFaces = 0, picked = 0;
+    // 면적 가중 바깥 법선의 합 · 면적의 합 — 닫힌 면(솔리드의 바깥면 전부)이면 합이 0 이다(발산 정리 ∮n dA = 0 · 면마다 「벡터 면적」 을
+    //   쓰면 휜 사각형도 정확히 0 이다). ±normal 의 평균 법선이 정해지는지 본다(아래 fromAverageNormal)
+    Vector3D areaSum(0, 0, 0);
+    double areaAbs = 0.0;
     for (const auto& sh : surface) {
         std::array<int, 4> k = {sh.nodeIds[0], sh.nodeIds[1], sh.nodeIds[2], sh.nodeIds[3]};
         std::sort(k.begin(), k.end());
@@ -11007,12 +11020,36 @@ bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellEleme
         for (int nid : uniq) fc = fc + getNodePosition(nid);
         if (!uniq.empty()) fc = fc * (1.0 / static_cast<double>(uniq.size()));
         if (n.dot(fc - it->second.second) < 0.0) n = n * -1.0;   // 바깥 법선
+        {
+            // 벡터 면적 — 사각형은 ½(대각선 × 대각선), 삼각형(절점 셋)은 ½(변 × 변). 방향은 위의 바깥 법선 쪽으로
+            const Vector3D p0 = getNodePosition(sh.nodeIds[0]), p1 = getNodePosition(sh.nodeIds[1]);
+            const Vector3D p2 = getNodePosition(sh.nodeIds[2]);
+            Vector3D a = (uniq.size() >= 4) ? (p2 - p0).cross(getNodePosition(sh.nodeIds[3]) - p1) * 0.5
+                                            : (p1 - p0).cross(p2 - p0) * 0.5;
+            if (a.dot(n) < 0.0) a = a * -1.0;
+            areaSum = areaSum + a;
+            areaAbs += a.magnitude();
+        }
         if (n.dot(dir) >= cosLimit) {
             kept.push_back(sh);
             ++picked;
         }
     }
     if (solidFaces == 0) return true;
+    // ★±normal(국소 법선 없이)의 평균 법선이 닫힌 솔리드에서 나왔으면 거절한다(2026-12-03 · D13 사용자 결정 「rc 1 로 거절 — 축
+    //   방향을 주거나 use_local_normals 를 켜라」). 예전엔 평균이 0 에 가까우면 말없이 (0, 0, 1)로 떨어졌다.
+    //   문턱 1e-3 — 닫힌 면은 이 비가 반올림 크기(1e-13 아래)이고, 판 · 휜 판처럼 열린 면은 1 가까이 · 반구도 0.5 다. 1e-3 아래면 면이
+    //   면적 0.1% 보다 작은 구멍만 남기고 닫힌 꼴이라 「평균 법선」 은 그 구멍을 가리킬 뿐 사용자가 뜻한 방향이 아니다
+    const double closure = areaAbs > 0.0 ? areaSum.magnitude() / areaAbs : 0.0;
+    if (fromAverageNormal && closure < 1e-3) {
+        std::ostringstream r;
+        r << closure;
+        errorMessage_ = "offset: 솔리드 원천 PID " + std::to_string(sourcePid) + " 의 바깥면 " + std::to_string(solidFaces) +
+                        " 개가 닫혀 있어(면적 가중 바깥 법선 합 / 면적 합 = " + r.str() + " < 1e-3) offset_direction ±normal 의 평균 법선이 "
+                        "정해지지 않는다 — 축 방향(±x · ±y · ±z)을 주거나 use_local_normals: true 로 면마다 제 법선을 써라 "
+                        "(예전엔 말없이 그 평균 — 0 에 가까우면 (0, 0, 1) — 으로 돌출했다)";
+        return false;
+    }
     std::ostringstream d;
     d << "(" << dir.x << ", " << dir.y << ", " << dir.z << ")";
     if (picked == 0) {
@@ -12281,8 +12318,10 @@ bool ModelAssembler::applyMultiMaterialOffset(const OffsetOperation& op, double 
             layerOp.newMid = bumpId(maxMaterialId_, "재질 번호");
         }
 
-        // Apply single-layer offset
+        // Apply single-layer offset — 둘째 층부터는 첫 층이 정한 방향을 물려받는다(applyOffset 의 inheritOffsetDir_)
+        inheritOffsetDir_ = (layerIdx > 0);
         bool success = applyOffset(layerOp, E, nu);
+        inheritOffsetDir_ = false;
         if (!success) {
             return false;
         }

@@ -456,6 +456,10 @@ private:
     std::vector<PidRefFinding> pidRefFindings_;
     std::string pidRefPolicy_ = "strict";
     bool strictNoWrite_ = false;   // `--strict-no-write` — strictNoWriteRefusal
+    // offset 다층(material_cards)의 둘째 층부터 — 첫 층이 정한 방향을 물려받는다(원천이 앞 층의 닫힌 솔리드라 ±normal 의 평균이
+    //   정해지지 않는다 · 2026-12-03). lastOffsetDir_ 은 applyOffset 이 마지막으로 쓴 방향
+    bool inheritOffsetDir_ = false;
+    Vector3D lastOffsetDir_;
 
     // Restack helpers
     int detectExtrusionAxis(const std::vector<const Element*>& elems) const;
@@ -512,8 +516,9 @@ private:
     // Offset operation helpers
     void extractSourceSurface(int sourcePid, std::vector<ShellElement>& surfaceShells);
     // 솔리드(부피 요소) 원천의 바깥면 가운데 바깥 법선이 dir 과 같은 쪽(45° 안)인 면만 남긴다(D13). 셸 · 표면 원천 면은 그대로 둔다.
-    // 솔리드 면이 있는데 하나도 안 골라지면 false + errorMessage_
-    bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir);
+    // 솔리드 면이 있는데 하나도 안 골라지면 false + errorMessage_. fromAverageNormal — dir 이 ±normal 의 평균 법선이면 솔리드 바깥면이
+    // 닫혀 그 평균이 정해지지 않을 때(면적 가중 바깥 법선 합 / 면적 합 < 1e-3) false + errorMessage_(2026-12-03 · D13 사용자 결정)
+    bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir, bool fromAverageNormal);
     Vector3D parseOffsetDirection(const std::string& direction,
                                   const std::vector<ShellElement>& surface);
     void extrudeToSolid(const std::vector<ShellElement>& surface,

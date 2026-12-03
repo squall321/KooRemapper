@@ -18,6 +18,11 @@
   O-5 셸 원천(QUAD4 판 2×2) +z → 셸 넷을 다 돌출(그대로)
   O-6 +normal + use_local_normals: true 솔리드 → 바깥면 24 개를 제 법선으로(그대로) · 음의 야코비안 0
   O-7 material_cards 두 층 +z → 층마다 윗면 4 개(둘째 층은 첫 층의 윗면에서) · 새 요소 8 · 음의 야코비안 0
+  O-8 ★±normal(use_local_normals 없이) 닫힌 솔리드 → rc 1 · 「평균 법선이 정해지지 않는다 — 축 방향 · use_local_normals」 · 산출 없음
+      (2026-12-03 · D13 사용자 결정 「rc 1 로 거절」 — 예전엔 평균 0 이 (0, 0, 1)로 떨어져 윗면을 돌출했다)
+  O-9 같은 상자 +normal 에 region(bbox_zmin 1.9 — 윗면 넷만) → 열린 면이라 rc 0 · 윗면 넷을 +z 로
+  O-10 ★material_cards 두 층 +normal · yz 면 셸 판(법선 +x) → 둘째 층도 +x 로 첫 층 위에(첫 층의 방향을 물려받는다 — 예전엔 둘째 층의
+      원천(첫 층 솔리드)이 닫혀 (0, 0, 1)로 떨어져 옆면 둘을 +z 로) · xy 면 판 +normal · -normal 은 예전과 같다
 
 usage: test_offset_solid_faces.py <KooRemapper 바이너리>
 """
@@ -126,6 +131,29 @@ def shell_plate():
     return "\n".join(L) + "\n"
 
 
+def yz_plate():
+    """yz 면(x = 0)의 셸 판 2×2 — 법선 +x."""
+    L = ["*KEYWORD", "*NODE"]
+    nid = lambda i, j: 3 * j + i + 1
+    for j in range(3):
+        for i in range(3):
+            L.append("%8d%16.6f%16.6f%16.6f" % (nid(i, j), 0.0, float(i), float(j)))
+    L.append("*ELEMENT_SHELL")
+    e = 0
+    for j in range(2):
+        for i in range(2):
+            e += 1
+            L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in (nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1))))
+    L += ["*PART", "plate", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f" % 0.1,
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def bbox_of(nodes, elems, pid):
+    pts = [nodes[n] for _kw, p, ns in elems if p == pid for n in ns]
+    return [round(min(q[k] for q in pts), 6) for k in range(3)], [round(max(q[k] for q in pts), 6) for k in range(3)]
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -219,6 +247,51 @@ def main():
         check("★두 층 +z → 새 요소 8(층마다 윗면 넷 · 둘째 층은 첫 층 윗면에서) · z 2 · 2.25 · 2.5 · 음의 야코비안 0",
               ok and len(added) == 8 and zs == [2.0, 2.25, 2.5] and not negative_jacobians(binary, d, "out.k"),
               (rc, len(added), zs, out[-200:]))
+
+        print("[O-8 ±normal 닫힌 솔리드 → rc 1]")
+        for direction in ("+normal", "-normal"):
+            d = stage(root, "o8" + direction[0].replace("+", "p").replace("-", "m"), binary=binary)
+            with open(os.path.join(d, "o.yaml"), "w") as f:
+                f.write(offset_yaml(direction))
+            rc, out = run(binary, d, "offset", "o.yaml")
+            check("★%s 2×2×2 상자(국소 법선 없이) → rc 1 · 「평균 법선이 정해지지 않는다」 · 축 방향 · use_local_normals 안내 · 산출 없음"
+                  % direction, rc == 1 and "평균 법선이" in out and "정해지지 않는다" in out and "use_local_normals" in out
+                  and "±x" in out and not os.path.exists(os.path.join(d, "out.k")), (rc, out[-400:]))
+
+        print("[O-9 region 으로 연 면은 ±normal 그대로]")
+        d = stage(root, "o9", binary=binary)
+        with open(os.path.join(d, "o.yaml"), "w") as f:
+            f.write(offset_yaml("+normal", extra="    bbox_zmin: 1.9\n"))
+        rc, out = run(binary, d, "offset", "o.yaml")
+        deck = os.path.join(d, "out.k")
+        ok = rc == 0 and os.path.exists(deck)
+        nodes, new = new_part(deck) if ok else ({}, [])
+        check("+normal · region bbox_zmin 1.9(윗면 넷만 — 열린 면) → rc 0 · 새 요소 4 · z 2 ~ 2.5",
+              ok and len(new) == 4 and bbox_of(nodes, new, 10)[0][2] == 2.0 and bbox_of(nodes, new, 10)[1][2] == 2.5,
+              (rc, len(new), out[-300:]))
+
+        print("[O-10 material_cards 두 층 ±normal — 둘째 층은 첫 층의 방향]")
+        cards = ("    material_cards:\n" + "".join(
+            "      - |\n        *MAT_ELASTIC\n        $#     mid        ro         e        pr\n"
+            "             @MID@  7.85E-09  2.10E+05       0.3\n" for _ in range(2)))
+        for tag, deck_text, direction, want in (
+                ("yzP", yz_plate(), "+normal", {10: ([0.0, 0.0, 0.0], [0.5, 2.0, 2.0]), 11: ([0.5, 0.0, 0.0], [1.0, 2.0, 2.0])}),
+                ("xyP", shell_plate(), "+normal", {10: ([0.0, 0.0, 0.0], [2.0, 2.0, 0.5]), 11: ([0.0, 0.0, 0.5], [2.0, 2.0, 1.0])}),
+                ("xyM", shell_plate(), "-normal", {10: ([0.0, 0.0, -0.5], [2.0, 2.0, 0.0]), 11: ([0.0, 0.0, -1.0], [2.0, 2.0, -0.5])})):
+            d = stage(root, "o10" + tag, deck_text=deck_text)
+            with open(os.path.join(d, "o.yaml"), "w") as f:
+                f.write(offset_yaml(direction, mat=cards).replace("thickness: 0.5", "thickness: 1.0"))
+            rc, out = run(binary, d, "offset", "o.yaml")
+            deck = os.path.join(d, "out.k")
+            ok = rc == 0 and os.path.exists(deck)
+            nodes, elems = read(deck) if ok else ({}, [])
+            got = {pid: bbox_of(nodes, elems, pid) for pid in (10, 11)} if ok else {}
+            counts = {pid: len([e for e in elems if e[1] == pid]) for pid in (10, 11)}
+            star = "★" if tag == "yzP" else ""
+            check("%s%s 판 %s 두 층 → 층마다 4 개 · 둘째 층이 첫 층 바깥으로 같은 방향%s" % (star, tag[:2], direction,
+                  "(예전엔 둘째 층이 +z 옆면 둘)" if tag == "yzP" else "(예전과 같다)"),
+                  ok and counts == {10: 4, 11: 4} and got == {k: (list(v[0]), list(v[1])) for k, v in want.items()}
+                  and not negative_jacobians(binary, d, "out.k"), (rc, counts, got, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
