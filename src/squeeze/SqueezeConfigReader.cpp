@@ -42,10 +42,8 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
 
     // 예전엔 'strain_mode: true   # 주석' 의 주석·따옴표까지 값으로 읽어 조용히 false/기본값이 됐다
     auto value = [this](const std::string& raw) {
-        std::string v = trim(yamlStripComment(raw));
-        if (v.size() >= 2 && ((v.front() == '"' && v.back() == '"') || (v.front() == '\'' && v.back() == '\'')))
-            v = v.substr(1, v.size() - 2);
-        return v;
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        return yamlDecodeQuotedScalar(trim(yamlStripComment(raw)));
     };
 
     while (std::getline(stream, line)) {

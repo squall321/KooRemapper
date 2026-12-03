@@ -224,10 +224,17 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         std::string key = trimmed.substr(0, cp);
         std::string val = KooRemapper::yamlStripComment(trimmed.substr(cp + 1));
-        size_t vs = val.find_first_not_of(" \t\"'");
-        size_t ve = val.find_last_not_of(" \t\"'");
-        if (vs != std::string::npos) val = val.substr(vs, ve - vs + 1);
-        else val = "";
+        // 따옴표 값은 공통 규칙으로 푼다(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 — 2026-12-03 전엔 앞뒤 따옴표 글자만
+        //   깎아 pyKooCAE 가 쓴 "\uD55C…" 경로를 그 글자 그대로 찾았다). 따옴표 아닌 값은 예전처럼 앞뒤 공백 · 따옴표 글자를 깎는다
+        const std::string quoted = KooRemapper::yamlTrimEdges(val);
+        if (KooRemapper::yamlIsQuotedScalar(quoted)) {
+            val = KooRemapper::yamlDecodeQuotedScalar(quoted);
+        } else {
+            size_t vs = val.find_first_not_of(" \t\"'");
+            size_t ve = val.find_last_not_of(" \t\"'");
+            if (vs != std::string::npos) val = val.substr(vs, ve - vs + 1);
+            else val = "";
+        }
 
         if (section == Section::NONE) {
             if (key == "model") {

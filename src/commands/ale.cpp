@@ -525,8 +525,8 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             std::string key = kw_trim(t.substr(0, colon));
             // 예전엔 값의 첫 '#' 에서 잘라 '"air # x"' 같은 따옴표 안 주석 기호까지 잘렸고 따옴표도 남았다
             std::string val = kw_trim(KooRemapper::yamlStripComment(t.substr(colon+1)));
-            if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-                val = val.substr(1, val.size() - 2);
+            // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+            val = KooRemapper::yamlDecodeQuotedScalar(val);
 
             if (key == "ale_parts" && indent < 4) {
                 inAleParts = true;

@@ -1924,6 +1924,13 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         std::string key = trim(tr.substr(0, cp));
         std::string val = trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
+        // 따옴표 값은 공통 규칙으로 푼다(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도). tr 은 줄 끝 따옴표 글자까지 깎인 꼴이라
+        //   값은 공백만 뗀 줄에서 다시 읽는다 — 2026-12-03 전엔 따옴표 글자만 깎아 "\uD55C…" 경로를 그 글자 그대로 썼다
+        {
+            const std::string full = KooRemapper::yamlTrimEdges(ln);
+            const std::string q = KooRemapper::yamlTrimEdges(KooRemapper::yamlStripComment(full.substr(full.find(':') + 1)));
+            if (KooRemapper::yamlIsQuotedScalar(q)) val = KooRemapper::yamlDecodeQuotedScalar(q);
+        }
 
         if      (key == "output")     outputPath = resolvePath(val);
         else if (key == "lx")         { try { lx = std::stod(val); } catch (...) {} }
