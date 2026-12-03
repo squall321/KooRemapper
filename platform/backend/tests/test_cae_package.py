@@ -98,14 +98,25 @@ SHELL_LAYER = {("cae_part_response", "peak_von_mises"): "최대", ("cae_part_res
                ("cae_part", "worst_min_principal"): "최소", ("cae_part", "worst_plastic_strain"): "최대"}
 
 
-def test_the_canonical_is_0_5_with_the_shell_layer_meaning_in_eight_help_texts_only():
-    """0.6 = 0.5 에서 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더한 것뿐이다 — 칸 이름 ·
-    꼴 · 열거값 · 단위 · 관계는 그대로다. 생산 쪽이 바이트 그대로 옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
+FAILURE_MODE = {"key": "failure_mode", "label": "고장 종류", "data_type": "text", "pattern": r"^\S(?:[^\r\n]{0,118}\S)?$"}
+
+
+def test_the_canonical_is_0_5_with_the_shell_layer_help_and_a_finding_failure_mode():
+    """0.6 = 0.5 에서 ① 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더하고 ② 소견
+    (cae_finding) 끝에 선택 칸 `failure_mode`(고장 종류 — 글 · 한 줄 120자 안) 하나를 더한 것뿐이다(사용자 결정 「고장 종류 칸까지 넣어
+    0.6」 — 설명만 바뀐 판을 따로 올리지 않고 다음 진짜 판에 묶는다, 생산 쪽 합의 11-07). 그 밖의 칸 이름 · 꼴 · 열거값 · 단위 · 관계는
+    그대로다. 생산 쪽이 바이트 그대로 옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
     raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
     doc = json.loads(raw)
     assert doc["_version"] == "0.6" and op.ACCEPTED.get(hashlib.sha256(raw).hexdigest()) == op.CANONICAL
     assert raw == (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), "정본 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)"
     old = _vocab(SHA05)
+    finding = next(t for t in doc["types"] if t["slug"] == "cae_finding")
+    added = finding["properties"][-1]
+    assert {k: v for k, v in added.items() if k != "help"} == FAILURE_MODE, added
+    assert not added.get("required"), "선택 칸이다 — 0.3 ~ 0.5 꾸러미 · 고장 종류를 모르는 소견은 싣지 않는다"
+    assert "닫힌 목록이 아니다" in added["help"] and "코어 다리(indicates)" in added["help"] and len(added["help"]) <= 200, added
+    doc = {**doc, "types": [{**t, "properties": t["properties"][:-1]} if t["slug"] == "cae_finding" else t for t in doc["types"]]}
     changed = {}
     for t, ot in zip(doc["types"], old["types"], strict=True):
         assert t["slug"] == ot["slug"]
@@ -120,7 +131,7 @@ def test_the_canonical_is_0_5_with_the_shell_layer_meaning_in_eight_help_texts_o
     strip = lambda d: {**d, "_version": None, "types": [{**t, "properties": [{k: v for k, v in p.items() if k != "help"}
                                                                             for p in t.get("properties") or []]}
                                                         for t in d["types"]]}
-    assert strip(doc) == strip(old), "설명 말고 바뀐 것이 있다"
+    assert strip(doc) == strip(old), "설명 · 고장 종류 칸 말고 바뀐 것이 있다"
 
 
 def test_every_accepted_version_is_on_disk_with_its_fingerprint():
@@ -219,6 +230,47 @@ def test_a_0_6_package_loads_like_the_same_0_5_package():
         got[ver] = _check(pkg)
     assert got["0.6"]["vocabulary"] == {"version": "0.6", "sha256": sha06}
     assert got["0.6"]["rows"] == got["0.5"]["rows"] and got["0.6"]["edges"] == got["0.5"]["edges"]
+
+
+def _sha06() -> str:
+    return next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+
+
+def _finding_pkg(ver: str, sha: str, value) -> dict:
+    pkg = _pkg()
+    pkg["vocabulary"].update(version=ver, sha256=sha)
+    _obj(pkg, "cae_finding")["properties"]["failure_mode"] = value
+    return pkg
+
+
+def test_a_0_6_finding_carries_its_failure_mode_and_older_versions_refuse_it():
+    """0.6 소견은 고장 종류(`failure_mode`)를 실을 수 있고 그 값이 행에 그대로 간다 — 0.5 꾸러미가 그 칸을 실으면 어휘에 없는 칸으로
+    거절한다(판마다 그 판의 어휘). 칸이 없는 0.6 소견도 그대로다(선택 칸)."""
+    got = _check(_finding_pkg("0.6", _sha06(), "crack"))
+    rows = [r for r in got["rows"] if r["type_slug"] == "cae_finding"]
+    assert [r["properties"].get("failure_mode") for r in rows].count("crack") == 1, rows
+    plain = _pkg()
+    plain["vocabulary"].update(version="0.6", sha256=_sha06())
+    assert all("failure_mode" not in r["properties"] for r in _check(plain)["rows"] if r["type_slug"] == "cae_finding")
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.5", SHA05, "crack"))
+    assert "어휘에 없는 칸" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+@pytest.mark.parametrize("value, word", [
+    (3, "꼴(text)"), (None, "꼴(text)"), ("x" * 121, "모양 규칙"), ("", "모양 규칙"), (" crack", "모양 규칙"),
+    ("crack ", "모양 규칙"), ("crack\n", "모양 규칙"), ("solder\njoint", "모양 규칙")])
+def test_a_failure_mode_that_is_not_one_short_line_is_refused(value, word):
+    """고장 종류는 글 한 줄 · 앞뒤 공백 없이 120자 안이다(어휘의 모양 규칙 — 받는 쪽은 그 글을 코어 다리의 부르는 글로 쓴다). 어긋나면
+    통째로 거절한다 — 끝 줄바꿈 하나도(`fullmatch`)."""
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.6", _sha06(), value))
+    assert word in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+def test_a_failure_mode_of_exactly_120_characters_is_taken():
+    got = _check(_finding_pkg("0.6", _sha06(), "균" * 120))
+    assert any(r["properties"].get("failure_mode") == "균" * 120 for r in got["rows"])
 
 
 # ── 거절 — 아무것도 싣지 않는다 ─────────────────────────────────────────────

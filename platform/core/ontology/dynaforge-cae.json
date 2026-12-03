@@ -1008,6 +1008,13 @@
           "key": "recommendation",
           "label": "권고",
           "data_type": "text_long"
+        },
+        {
+          "key": "failure_mode",
+          "label": "고장 종류",
+          "data_type": "text",
+          "pattern": "^\\S(?:[^\\r\\n]{0,118}\\S)?$",
+          "help": "소견이 가리키는 고장 종류 — 코어 고장모드(failure_mode)의 이름이나 별칭(예 crack · delamination). 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보로 보인다. 모르면 싣지 않는다(그때는 제목으로 부른다). 한 줄 · 앞뒤 공백 없이 120자 안."
         }
       ]
     }

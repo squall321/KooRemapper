@@ -44,7 +44,8 @@
 - [x] 백엔드 전체(813) · 스모크(MCP 89 · 리포트 54/54) · 화면 확인 · dev 반영 · 커밋 · Drive 게시(`dist-20261031-214338Z`) · KooSlurm 매니페스트 요청 · KooD3plotReader 알림 (`eea5098` · `4646a82`)
 - [x] 7-1 길 받는 쪽(`postprocess_return` — 반입을 굳힌 뒤 꾸러미 받아 싣기, 실패는 경고 · 원장 `external_ref.ontology.state`) + 시험 여섯
 - [x] Post v47(`f8f0e22`, 0.5 를 내는 배포판) 받기 확인 — 받는 쪽 무변경 · 실측 셋(아래 11-07) · cae00 점검 §5-1 (`bc3a9ab`)
-- [ ] 다음 어휘 판 — 셸 · 두꺼운 셸 응력 칸의 뜻(아래 11-07, 생산 쪽 동의)
+- [x] 다음 어휘 판 0.6 — 셸 · 두꺼운 셸 응력 칸의 뜻(아래 11-07, 생산 쪽 동의 · `ddb4d125`) + 소견 고장 종류 `failure_mode`(아래 12-03 —
+  가지 `fix-small-1203`, main 에 오르면 생산 쪽에 판을 알린다)
 
 ## 결정 기록
 - (10-31) 위 사용자 결정.
@@ -67,7 +68,8 @@
   적재 · 질의는 바뀌지 않는다(검사만 판마다).
 - (11-07) **정본 0.5** — KooD3plotReader `f218f49` 요청(핫스팟 소성 기준). 사용자 결정 「기준별 값 칸을 따로 둔다」 — `cae_hotspot.criterion` 에
   `plastic_strain` · `plastic_work`, 값 칸 `plastic_strain_mean/max`(무차원) · `plastic_work_mean/max`(mJ/mm³). `stress_*` 는 응력 기준에만.
-  0.4 바이트는 `history/dynaforge-cae-0.4.json`(생산 쪽 `eccde7f` 배포판) — 0.3 · 0.4 · 0.5 를 모두 받는다. sha256 `c42d02b3…`.
+  0.4 바이트는 `history/dynaforge-cae-0.4.json`(생산 쪽 `eccde7f` 배포판) — 0.3 · 0.4 · 0.5 를 모두 받는다(12-03 부터 0.6 까지 넷 —
+  아래 12-03). sha256 `c42d02b3…`.
 - (11-07) **Post v47 `f8f0e22`** — 0.5 를 내는 첫 배포판. 받는 쪽은 바꿀 것이 없었다(어휘가 응력 칸을 솔리드로 묶지 않는다). 실측(검사는 구운 api.sif
   안) — v14 sphere 꾸러미 행 94 · 선 115 · 런 20/20 · 경고 0, 캠페인 폴더를 안 묶으면 행 89 · 선 64 와 머리 경고(`07d3e96`)가 검사 결과로 넘어와
   `report.ontology.warnings` → 리포트 화면에 노란 줄(7-1 자동 반입도 같은 자리), 셸 파우치 deep 꾸러미 행 144 · 선 1 · 런 1/1 · 경고 0 · 핫스팟 79
@@ -75,3 +77,21 @@
 - (11-07) **다음 어휘 판에 넣을 것** — 셸 · 두꺼운 셸 파트의 응력 값은 적분점 층 극값이다(σvm · σ1 · εp 는 층 최대, σ3 는 층 최소). 그 뜻을
   `cae_part_response` 의 `peak_von_mises` · `peak_max_principal` · `min_principal` · `peak_plastic_strain` 설명과 `cae_part` 의 `worst_*` 포락 설명에 넣는다.
   설명만 바꿔도 지문이 바뀌어 판이 오르므로 따로 올리지 않고 다음 판에 같이 넣는다(생산 쪽 동의 — 그쪽 문서에도 그 판 항목으로 적힌다).
+- (12-03) **정본 0.6** — 사용자 결정 「고장 종류 칸까지 넣어 0.6」(위 11-07 의 설명만 바뀐 판을 따로 올리지 않고 진짜 판에 묶는다는
+  생산 쪽 합의를 따른다). 0.5 에서 바뀐 것은 둘이다 — ① 셸 · 두꺼운 셸 응력 칸 여덟의 설명 끝(11-07) ② `cae_finding` 끝에 선택 칸
+  `failure_mode`(고장 종류 — `text`, 모양 규칙 `pattern` `^\S(?:[^\r\n]{0,118}\S)?$` = 한 줄 · 앞뒤 공백 없이 1 ~ 120자, 설명은 「코어
+  고장모드의 이름이나 별칭 · 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보」). 0.6 sha256 `e888470e…976d`. 0.5
+  바이트는 `history/dynaforge-cae-0.5.json` 그대로(생산 쪽 v47 ~ 배포판) — 0.3 · 0.4 · 0.5 · 0.6 을 받는다.
+  받는 쪽 — 꾸러미 검사(`onto_package._check_value`)가 어휘 칸의 `pattern` 을 글 전체로 본다(`fullmatch` — 끝 줄바꿈도 거절. 0.3 ~ 0.5 에는
+  `pattern` 칸이 없어 그대로다). 코어 다리 `indicates` 는 소견의 고장 종류를 제목보다 먼저 부르는 글로 쓴다 — 없으면 제목, 있는데 안
+  맞으면 제목으로 다시 견주지 않고 그 글로 후보 · 못 붙임이다. 사람 선의 `src_label` 도 그 글이라 제목으로 확정한 소견에 고장 종류가 새로
+  실리면 renamed 로 센다. `dynaforge-core.json` 의 `indicates` 설명 · `src_label` 이름 · 도움말을 고쳤다(StepForge 정의에는 `indicates` 가
+  없다 — 공유 블록 `maps_to` 는 그대로).
+  **생산 쪽(KooD3plotReader) 계약** — ① 정본 바이트를 `python/koo_deep_report/koo_deep_report/ontology/dynaforge-cae.json` 으로 그대로 옮기고
+  꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "e888470e…976d"}`(전문은 `onto_package.ACCEPTED`)로 낸다. ② 소견마다 고장 종류를
+  알면 `objects[].properties.failure_mode` 에 코어 고장모드(failure_mode)의 이름이나 별칭(예 `crack` · `delamination`)을 한 줄로 싣는다 —
+  모르면 **칸을 뺀다**(빈 글 · null · 앞뒤 공백 · 줄바꿈 · 121자 이상은 꾸러미째 거절된다). ③ 다른 칸 · 관계는 0.5 그대로다. 0.5 지문을 단
+  꾸러미가 `failure_mode` 를 실으면 「어휘에 없는 칸」 으로 거절된다 — 판과 칸을 함께 올린다. 어휘에 처음 든 `pattern` 칸을 그쪽 검사기가
+  모르면 받아들이게 한다(SP 속성 칸의 이름이다).
+  짓지 않은 것 — 규칙 선이 부르는 글을 어느 칸(`failure_mode` · `title`)에서 가져왔는지 적는 칸(맞은 칸 `matched_by` 처럼)은 새 이름이
+  필요해 사용자 확인을 기다린다. 그때까지는 규칙 선의 `matched_text` 와 후보의 `name` 이 부르는 글을 보인다.

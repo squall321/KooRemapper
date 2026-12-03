@@ -3,12 +3,14 @@
 `docs/01-plan/features/corelink-src08-11.plan.md`, 계약 HWAXPortal `docs/core-link/design.md` §8.
 
 다리 셋은 자체 정의(`platform/core/ontology/dynaforge-core.json`)의 관계다 — 끝 타입 · 카디널리티는 그 파일에서 읽는다(코드에
-두 벌을 두지 않는다). 코드가 정하는 것은 **해석 객체를 부르는 칸**(`NAME_PROP`) 하나다.
+두 벌을 두지 않는다). 코드가 정하는 것은 **해석 객체를 부르는 칸**(`NAME_PROP`) 하나다(소견은 칸 둘의 차례 — 아래).
   ★`maps_to` 는 StepForge 와 **같은 정의**다(사용자 결정 11-11) — 두 앱이 같은 블록을 바이트 그대로 싣는다(출발 `part_role` · `cae_part` ·
   `cad_part` — ST-25 11-26, 근거 층 human · other · rule — other 는 StepForge 의 값이라 우리는 쓰지 않는다 · 맞은 칸 label_en 은 그쪽 규칙 선의 값). 그 설명은 앱 중립이라 **우리 쪽 규칙은 여기(아래)와
   MCP `report_cae` 설명에 둔다** — 정확 일치만 규칙 선 · 후보 · 사람 선은 다시 붙여도 남는다 · 끊긴 사람 선 · 이름 바뀐 사람 선.
   - 파트(cae_part)는 이름(`name` — 덱 *PART 제목).
-  - 소견(cae_finding)은 제목(`title`) — 해석 어휘에 고장 종류를 따로 적는 칸이 없고 제목이 판정 문장이다.
+  - 소견(cae_finding)은 고장 종류(`failure_mode` — 해석 어휘 0.6 부터 선택 칸, 코어 고장모드의 이름이나 별칭)가 있으면 그것, 없으면
+    제목(`title` — 판정 문장이라 대개 파트 이름 · 수치를 품어 규칙 선이 드물다). 고장 종류가 있는데 안 맞으면 제목으로 다시 견주지
+    않는다(그 글로 후보 · 못 붙임이다 — 사용자 결정 「고장 종류 칸까지 넣어 0.6」 · 코어 다리 규칙 선도 이 칸을 읽는다).
   - 캠페인(cae_campaign)은 해석 종류(`scenario_kind` — drop_all_angle · impact_all_position · single_run).
 
 **정확**은 앞뒤 공백만 걷고 글자 그대로 견주는 것이다(대소문자 · 구분기호 그대로 — 과제 잇기 `ontology.services.resolve_task` 와
@@ -74,13 +76,15 @@ from app.shared.errors import short_error  # noqa: F401 — 재수출(app/shared
 logger = logging.getLogger("koorm.reports")
 
 CORE_DEFS = "dynaforge-core.json"
-# 해석 객체를 부르는 칸 — 정의 파일에는 없는, 코드가 정하는 단 하나(위 머리말).
-NAME_PROP = {"cae_campaign": "scenario_kind", "cae_part": "name", "cae_finding": "title"}
+# 해석 객체를 부르는 칸 — 정의 파일에는 없는, 코드가 정하는 단 하나(위 머리말). 차례대로 보아 처음으로 빈 글이 아닌 칸이 부르는 글이다
+# (소견 — 고장 종류가 있으면 그것, 없으면 제목). 마지막 칸은 모든 받아들인 어휘 판에 있다(시험이 본다)
+NAME_PROP = {"cae_campaign": ("scenario_kind",), "cae_part": ("name",), "cae_finding": ("failure_mode", "title")}
 RULE, HUMAN = "rule", "human"
 CANDIDATES_PER_OBJECT = 5
 MIN_CONTAINED = 2           # 품는 쪽 후보 — 짧은 쪽이 이보다 짧으면 아무 글에나 걸린다
-RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 key · 이름 · 허브 별칭 · "
-             "옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷고) 같고 그 칸들이 모두 객체 하나를 가리킬 때. 그만 쓴(deprecated) 객체는 "
+RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode — 없으면 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 "
+             "key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷고) 같고 그 칸들이 모두 객체 하나를 가리킬 때. "
+             "그만 쓴(deprecated) 객체는 "
              "살아 있는 객체가 하나도 안 맞을 때만 센다 — 글자 그대로 하나면 규칙 선(그 끝에 dst_deprecated), 여럿이거나 끝이 거울에 없는 "
              "우리 별칭이 걸려 있으면 못 붙임(그 별칭은 살아 있는 객체가 글자 그대로 맞을 때만 후보 까닭에 보인다). "
              "후보 = 여럿이 맞음(칸끼리 엇갈림 · 끝이 거울에 없거나 그만 쓴 객체인 우리 별칭 포함) · 구분기호와 대소문자만 다름 · 한쪽이 "
@@ -109,7 +113,7 @@ class Bridge:
     src_type: str
     dst_type: str
     cardinality: str
-    name_prop: str
+    name_props: tuple[str, ...]          # 부르는 칸의 차례(`NAME_PROP`)
 
     @property
     def single(self) -> bool:
@@ -174,10 +178,14 @@ def _natural(key: str) -> list:
 
 
 def _name(o: OntoObject, b: Bridge) -> str:
-    """해석 객체를 부르는 글 — 규칙이 견주는 칸(`NAME_PROP`) 그대로, 앞뒤 공백만 걷는다(`match` 의 「정확」 과 같다). 사람 선의
-    `src_label` 은 확정 때의 이 글이다 — 다시 반입해 이 글이 달라지면 renamed 다(객체 이름 label 이 아니다, 검토 2차 항목 8)."""
-    v = (o.properties or {}).get(b.name_prop)
-    return v.strip() if isinstance(v, str) else ""
+    """해석 객체를 부르는 글 — 규칙이 견주는 칸(`NAME_PROP` 차례로 처음 빈 글이 아닌 것 — 소견은 고장 종류, 없으면 제목) 그대로, 앞뒤
+    공백만 걷는다(`match` 의 「정확」 과 같다). 사람 선의 `src_label` 은 확정 때의 이 글이다 — 다시 반입해 이 글이 달라지면 renamed
+    다(객체 이름 label 이 아니다, 검토 2차 항목 8). 소견에 고장 종류가 새로 실리면 부르는 글이 제목에서 그것으로 바뀌어 renamed 다."""
+    for k in b.name_props:
+        v = (o.properties or {}).get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
 
 
 def _order(o: OntoObject) -> tuple:
@@ -321,7 +329,7 @@ async def plan(db, report: ImpactReport, *, rows: list | None = None, edges: lis
         c["objects"] += 1
         mine = human.get(o.key, set())
         c["human"] += len(mine)
-        text = (o.properties or {}).get(b.name_prop)
+        text = _name(o, b)
         if mine and b.single:
             states.append({"obj": o, "bridge": b, "state": "human"})
             continue
@@ -530,7 +538,7 @@ async def view(db, report: ImpactReport, *, rows: list, edges: list) -> dict:
         drift["renamed"] = [{"relation": e.relation, "src_key": _rel(rid, e.src_key), "dst_key": e.dst_key,
                              "src_label_then": (e.properties or {})["src_label"], "src_label_now": called.get(e.src_key)}
                             for e in sorted(p["renamed"], key=lambda e: _natural(e.src_key))]
-        notes.append("다시 반입한 꾸러미에서 사람 선이 가리키는 해석 객체를 부르는 이름(파트 name · 소견 title · 캠페인 "
+        notes.append("다시 반입한 꾸러미에서 사람 선이 가리키는 해석 객체를 부르는 이름(파트 name · 소견 failure_mode(없으면 title) · 캠페인 "
                      "scenario_kind)이 확정 때와 다르다 — 사람 선은 그대로 남고 규칙은 그 객체를 건너뛴다. 같은 것을 가리키는지 사람이 "
                      "본다(같으면 같은 짝을 다시 확정해 지금 이름으로 맞추고, 아니면 그 사람 선을 지우고 다시 확정한다).")
     if drift:

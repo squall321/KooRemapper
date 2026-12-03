@@ -314,17 +314,22 @@ async def test_a_deprecated_object_never_vetoes_a_live_match_nor_becomes_a_candi
     assert got["verdict"] == "candidates" and [o["key"] for o in got["options"]] == ["cbt:frame-live", "cbt:frame-live2"], got
 
 
-def test_the_code_names_one_property_per_bridge_and_the_vocabulary_has_it():
-    """끝 타입 · 카디널리티는 정의 파일에서 읽는다 — 코드는 부르는 칸만 정하고, 그 칸은 해석 어휘(모든 받아들인 판)에 있어야 한다."""
+def test_the_code_names_the_calling_properties_and_the_vocabulary_has_them():
+    """끝 타입 · 카디널리티는 정의 파일에서 읽는다 — 코드는 부르는 칸(차례)만 정한다. 마지막 칸(소견 제목)은 모든 받아들인 판에 있어야
+    하고(옛 꾸러미도 부를 수 있다), 앞 칸(소견 고장 종류)은 정본에 있어야 한다."""
     got = br.bridges()
     assert {t: (b.relation, b.dst_type, b.cardinality) for t, b in got.items()} == {
         "cae_campaign": ("follows_method", "analysis_method", "many_to_one"),
         "cae_part": ("maps_to", "part", "many_to_one"),
         "cae_finding": ("indicates", "failure_mode", "many_to_many")}
+    assert {t: b.name_props for t, b in got.items()} == {
+        "cae_campaign": ("scenario_kind",), "cae_part": ("name",), "cae_finding": ("failure_mode", "title")}
     for sha in op.ACCEPTED:
         types = {t["slug"]: {p["key"] for p in t["properties"]} for t in op.vocabulary(sha)["types"]}
         for t, b in got.items():
-            assert b.name_prop in types[t], (sha[:12], t, b.name_prop)
+            assert b.name_props[-1] in types[t], (sha[:12], t, b.name_props)
+            if op.ACCEPTED[sha] == op.CANONICAL:
+                assert set(b.name_props) <= types[t], (t, b.name_props)
 
 
 # ── 붙이기 — 실물 v14 와 거울 픽스처 ───────────────────────────────────────────────────────
@@ -1745,6 +1750,72 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
         assert await _package_files(db, sid, rid) == [later["file"]], "파일 행은 뒤의 붙이기 것 하나다"
         path = await _stored_file(db, stored)
         assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == x_sha, "뒤의 붙이기가 굳힌 꾸러미의 파일을 지웠다"
+    finally:
+        await _drop(db, u)
+
+
+# ── 소견의 고장 종류(failure_mode — 해석 어휘 0.6)가 부르는 글이다 · 없으면 제목(사용자 결정 「고장 종류 칸까지 넣어 0.6」) ─────────
+
+def _with_failure_modes(modes: dict[str, str]) -> bytes:
+    """0.6 지문을 단 꾸러미 — 소견 key → 고장 종류. 0.3 픽스처는 0.6 어휘로도 통과한다(0.6 은 칸을 더하기만 했다)."""
+    pkg = _pkg()
+    pkg["vocabulary"].update(version="0.6", sha256=next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL))
+    for o in pkg["objects"]:
+        if o["type"] == "cae_finding" and o["key"] in modes:
+            o["properties"]["failure_mode"] = modes[o["key"]]
+    return _raw(pkg)
+
+
+@ON_SESSION_LOOP
+async def test_a_findings_failure_mode_is_its_calling_text_before_the_title(db, mirror):
+    """고장 종류가 있으면 그것이 부르는 글이다 — 코어 고장모드와 맞으면 규칙 선(맞은 글 = 고장 종류), 모르는 값이면 후보 · 못 붙임이고
+    제목으로 다시 견주지 않는다. 고장 종류가 없는 소견은 예전처럼 제목으로 부른다.
+      finding/1 「Motor」 — 고장모드 cbt:fm-motor 의 이름과 글자 그대로 → 규칙 선
+      finding/3 「zz-모르는 고장」 — 제목은 cbt:fm-shock 의 이름과 같지만(제목만이면 규칙 선) 고장 종류가 앞선다 → 못 붙임
+      finding/5 「Motor crack」 — 「Motor」 를 품는다 → 후보(cbt:fm-motor), 까닭 · 부르는 글이 보인다
+      finding/18 — 고장 종류 없음 → 제목으로 후보(cbt:fm-motor) 그대로"""
+    u, rep = await _make(db)
+    try:
+        b = (await svc.attach_ontology(db, rep, _with_failure_modes(
+            {"finding/1": "Motor", "finding/3": "zz-모르는 고장", "finding/5": "Motor crack"})))["bridges"]
+        lines = await _lines(db, rep.id)
+        got = lines[("finding/1", "cbt:fm-motor")].properties
+        assert (got["basis"], got["matched_by"], got["matched_text"]) == ("rule", "label", "Motor"), got
+        assert ("finding/3", "cbt:fm-shock") not in lines, "고장 종류가 있으면 제목으로 다시 견주지 않는다"
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        cands = {c["src_key"]: c for c in view["candidates"]}
+        assert cands["finding/5"]["name"] == "Motor crack" and [o["key"] for o in cands["finding/5"]["options"]] == ["cbt:fm-motor"]
+        assert cands["finding/18"]["name"] == "Part 18 (PKG\\Motor): peak 0.07 MG", "고장 종류가 없으면 제목으로 부른다"
+        assert [o["key"] for o in cands["finding/18"]["options"]] == ["cbt:fm-motor"]
+        assert "finding/3" in view["unmatched"]["cae_finding"], view["unmatched"]
+        by = b["by_type"]["cae_finding"]
+        assert (by["rule"], by["candidates"]) == (1, 2), by          # 예전(제목만): 규칙 finding/3 · 후보 finding/18
+        # 고장 종류를 걷은 같은 꾸러미 — 제목으로 돌아간다(규칙 finding/3 · 후보 finding/18)
+        b = (await svc.attach_ontology(db, rep, FIX.read_bytes()))["bridges"]
+        assert (b["by_type"]["cae_finding"]["rule"], b["by_type"]["cae_finding"]["candidates"]) == (1, 1)
+        assert ("finding/3", "cbt:fm-shock") in await _lines(db, rep.id)
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_on_a_finding_records_the_failure_mode_and_counts_a_new_one_as_renamed(db, mirror):
+    """사람 선의 `src_label` 은 확정 때 부르던 글이다 — 고장 종류가 있으면 그것. 제목으로 확정한 소견에 다시 반입에서 고장 종류가
+    실리면 부르는 글이 바뀐 것이라 renamed 로 센다(같은 것인지 사람이 본다)."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, _with_failure_modes({"finding/5": "Motor crack"}))
+        assert (await br.confirm(db, rep, src_key="finding/5", dst_key="cbt:fm-motor", by="o"))["ok"]
+        await br.confirm(db, rep, src_key="finding/18", dst_key="cbt:fm-motor", by="o")
+        await db.commit()
+        lines = await _lines(db, rep.id)
+        assert lines[("finding/5", "cbt:fm-motor")].properties["src_label"] == "Motor crack"
+        title18 = lines[("finding/18", "cbt:fm-motor")].properties["src_label"]
+        b = (await svc.attach_ontology(db, rep, _with_failure_modes({"finding/5": "Motor crack", "finding/18": "motor"})))["bridges"]
+        assert b["by_type"]["cae_finding"]["renamed"] == 1, b
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        assert view["drift"]["renamed"] == [{"relation": "indicates", "src_key": "finding/18", "dst_key": "cbt:fm-motor",
+                                             "src_label_then": title18, "src_label_now": "motor"}]
     finally:
         await _drop(db, u)
 
