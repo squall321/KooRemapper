@@ -15,6 +15,7 @@ import { ComparePanel } from './ComparePanel'
 import { ReportsPanel } from './ReportsPanel'
 import { SessionSubjectPanel } from './SessionSubjectPanel'
 import { VisibilityControl } from './sharing'
+import { SessionActionButtons, SessionEditor } from './SessionActions'
 import { SchemaForm, type ArgValues } from './SchemaForm'
 import { OptionReference } from '@/modules/operations/OptionReference'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
@@ -60,6 +61,7 @@ export function SessionDetailPage() {
   const navigate = useNavigate()
   const formRef = useRef<HTMLDivElement>(null)
   const [rerunFrom, setRerunFrom] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   useEffect(() => {
     const r = (location.state as { rerun?: { operation: string; args: ArgValues; from?: string } } | null)?.rerun
     if (!r) return
@@ -122,7 +124,11 @@ export function SessionDetailPage() {
     <div>
       <Link to="/sessions" className="text-xs text-muted flex items-center gap-1 mb-2"><ArrowLeft size={12} /> 세션 목록</Link>
       <PageHeader title={session.data.name} desc={session.data.description ?? `${files.length}개 파일`}
-                  actions={<VisibilityControl session={session.data} />} />
+                  actions={<div className="flex flex-wrap items-start gap-3">
+                    <SessionActionButtons session={session.data} onEdit={() => setEditing(true)} />
+                    <VisibilityControl session={session.data} />
+                  </div>} />
+      {editing && <SessionEditor key={session.data.id} session={session.data} onClose={() => setEditing(false)} />}
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="space-y-4">

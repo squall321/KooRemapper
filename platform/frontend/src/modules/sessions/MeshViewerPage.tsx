@@ -4,12 +4,13 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Pause, Play, Scissors, Search } from 'lucide-react'
 import {
-  getSession, getSurfaceMesh, getSurfaceMeshBin, listFiles, listSessions, searchParts, sectionCompare,
+  getSession, getSurfaceMesh, getSurfaceMeshBin, listFiles, searchParts, sectionCompare,
 } from '@/shared/api/endpoints'
-import type { DeckRef, PartSearch, SessionFile, SessionSummary, SurfaceMesh, SurfPart } from '@/shared/api/types'
+import type { DeckRef, PartSearch, SessionFile, SurfaceMesh, SurfPart } from '@/shared/api/types'
 import { errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
+import { SessionPicker } from './SessionPicker'
 import { usePageTitle } from '@/shared/lib/title'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import MeshViewer3D, { type SectionLines, type ViewLayer } from './MeshViewer3D'
@@ -416,42 +417,24 @@ export function MeshViewerPage() {
   )
 }
 
-/** 두 번째 덱 고르기 — 보이는 세션(내 것 · 같은 그룹 · 전사)을 과제별로 묶고, 그 세션의 덱을 고른다. */
+/** 두 번째 덱 고르기 — 보이는 세션(내 것 · 같은 그룹 · 전사)을 서버에서 찾아 과제별로 묶고, 그 세션의 덱을 고른다. */
 function DeckPicker({ value, exclude, onChange }: { value: DeckRef | null; exclude: DeckRef; onChange: (r: DeckRef | null) => void }) {
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
   const [sid, setSid] = useState(value?.session_id ?? '')
   const files = useQuery({ queryKey: ['session-files', sid], queryFn: () => listFiles(sid), enabled: !!sid })
-  const groups = useMemo(() => {
-    const m = new Map<string, SessionSummary[]>()
-    for (const s of sessions.data?.items ?? []) {
-      const k = s.task_key || '과제 없음'
-      m.set(k, [...(m.get(k) ?? []), s])
-    }
-    return [...m].sort(([x], [y]) => (x === '과제 없음' ? 1 : y === '과제 없음' ? -1 : x.localeCompare(y)))
-  }, [sessions.data])
   const decks = (files.data ?? []).filter((f) => isDeck(f) && !(sid === exclude.session_id && f.id === exclude.file_id))
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <span className="text-muted">두 번째 덱</span>
-      <div className="w-64">
-        <Select value={sid} onChange={(e) => { setSid(e.target.value); onChange(null) }} className="text-xs">
-          <option value="">과제 · 세션…</option>
-          {groups.map(([task, list]) => (
-            <optgroup key={task} label={task}>
-              {list!.map((s) => <option key={s.id} value={s.id}>{s.name}{s.mine === false ? ` (${s.owner?.display_name || s.owner?.email || '공유'})` : ''}</option>)}
-            </optgroup>
-          ))}
-        </Select>
-      </div>
+      <SessionPicker scope="all" groupByTask value={sid} placeholder="과제 · 세션…" onChange={(id) => { setSid(id); onChange(null) }} />
       {sid && (
         <div className="w-56">
-          <Select value={value?.file_id ?? ''} onChange={(e) => onChange(e.target.value ? { session_id: sid, file_id: Number(e.target.value) } : null)} className="text-xs">
+          <Select value={value?.file_id ?? ''} onChange={(e) => onChange(e.target.value ? { session_id: sid, file_id: Number(e.target.value) } : null)}
+                  className="h-8 text-xs" aria-label="두 번째 덱 고르기">
             <option value="">덱…</option>
             {decks.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
           </Select>
         </div>
       )}
-      {sessions.isError && <QueryError error={sessions.error} onRetry={() => sessions.refetch()} what="세션 목록을 불러오지 못했습니다" />}
       {files.isError && <QueryError error={files.error} onRetry={() => files.refetch()} what="이 세션의 파일을 불러오지 못했습니다" />}
       {sid && files.data && !decks.length && <span className="text-muted">이 세션에는 덱이 없다</span>}
       {value && <Button size="sm" variant="ghost" onClick={() => { onChange(null); setSid('') }}>빼기</Button>}

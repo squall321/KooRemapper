@@ -53,8 +53,9 @@ export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSu
   const { data } = await api.get('/sessions', { params: { ...p, q: p.q?.trim() || undefined } })
   return unwrap<Page<SessionSummary>>(data)
 }
-export async function createSession(name: string, description?: string): Promise<SessionSummary> {
-  const { data } = await api.post('/sessions', { name, description })
+// 공개 범위를 비우면 서버가 같은 그룹으로 시작한다(사용자 결정 12-01)
+export async function createSession(name: string, description?: string, visibility?: SessionVisibility): Promise<SessionSummary> {
+  const { data } = await api.post('/sessions', { name, description: description || undefined, visibility })
   return unwrap<SessionSummary>(data)
 }
 export async function getSession(id: string): Promise<SessionDetail> {
@@ -413,9 +414,10 @@ export async function createJob(sessionId: string, operation: string, args: Reco
   const { data } = await api.post(`/sessions/${sessionId}/jobs`, { operation, args })
   return unwrap<Job>(data)
 }
-export async function listSessionJobs(sessionId: string): Promise<Job[]> {
-  const { data } = await api.get(`/sessions/${sessionId}/jobs`)
-  return unwrap<Page<Job>>(data).items
+// 세션의 작업 이력 한 쪽 — total 로 쪽 넘김(최신순)
+export async function listSessionJobs(sessionId: string, p: { limit?: number; offset?: number } = {}): Promise<Page<Job>> {
+  const { data } = await api.get(`/sessions/${sessionId}/jobs`, { params: { limit: p.limit ?? 20, offset: p.offset ?? 0 } })
+  return unwrap<Page<Job>>(data)
 }
 export async function getJob(jobId: string): Promise<Job> {
   const { data } = await api.get(`/jobs/${jobId}`)

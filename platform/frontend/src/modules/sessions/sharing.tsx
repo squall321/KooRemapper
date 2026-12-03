@@ -1,14 +1,14 @@
 // 같은 그룹 공유 화면 조각 — 공개 범위 고르기 · 남의 세션 파일을 내 세션으로 가져오기
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CopyPlus } from 'lucide-react'
-import { importSessionFiles, listSessions, updateSession } from '@/shared/api/endpoints'
+import { importSessionFiles, updateSession } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import type { SessionSummary, SessionVisibility } from '@/shared/api/types'
 import { Button, Select, Spinner } from '@/shared/ui/ui'
-import { QueryError } from '@/shared/components/QueryError'
+import { SessionPicker } from './SessionPicker'
 
 export const VIS_LABEL: Record<SessionVisibility, string> = {
   private: '비공개', department: '같은 그룹', team: '같은 팀', company: '전사',
@@ -48,44 +48,33 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
 // 남의 세션 파일을 내 세션으로 — 대상은 내 세션만 고른다. 한 번에 50개까지, 하나라도 못 가져오면 아무것도 안 가져온다.
 export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId: string; fileIds: number[]; label: string }) {
   const qc = useQueryClient()
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions() })
-  const mine = (sessions.data?.items ?? []).filter((s) => s.mine !== false && s.id !== fromSessionId)
   const [target, setTarget] = useState('')
+  const [targetName, setTargetName] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<{ id: string; name: string; n: number } | null>(null)
   const run = useMutation({
     mutationFn: () => importSessionFiles(target, fromSessionId, fileIds),
     onSuccess: (rows) => {
       setErr(null)
-      setDone({ id: target, name: mine.find((s) => s.id === target)?.name ?? target, n: rows.length })
+      setDone({ id: target, name: targetName || target, n: rows.length })
       qc.invalidateQueries({ queryKey: ['session', target] })
       qc.invalidateQueries({ queryKey: ['sessions'] })
     },
     onError: (e) => setErr(errorMessage(e)),
   })
-  if (sessions.isLoading) return <Spinner />
-  if (sessions.isError) return <QueryError error={sessions.error} onRetry={() => sessions.refetch()} what="내 세션 목록을 불러오지 못했습니다" />
-  if (!mine.length) return <div className="text-xs text-muted">가져갈 내 세션이 없다 — <Link to="/sessions" className="text-primary">세션 목록</Link>에서 먼저 만들라.</div>
   return (
     <div className="space-y-1 text-xs">
       <div className="flex items-center gap-2 flex-wrap">
-        <div className="w-56 shrink-0">
-          <Select value={target} onChange={(e) => { setTarget(e.target.value); setDone(null) }} className="text-xs">
-            <option value="">가져갈 내 세션…</option>
-            {mine.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </Select>
-        </div>
+        {/* 내 세션만 — 서버에서 찾고 쪽으로 넘긴다(200 개를 넘어도 고른다) */}
+        <SessionPicker scope="mine" exclude={fromSessionId} value={target} placeholder="가져갈 내 세션…"
+                       onChange={(id, s) => { setTarget(id); setTargetName(s?.name ?? ''); setDone(null) }}
+                       onEmpty={<span className="text-muted">가져갈 내 세션이 없다 — <Link to="/sessions?new=1" className="text-primary">새 세션</Link>을 먼저 만들라.</span>} />
         <Button size="sm" variant="primary" disabled={!target || run.isPending} onClick={() => run.mutate()}>
-          {run.isPending ? <Spinner /> : <CopyPlus size={13} />} {label}
+          {run.isPending ? <Spinner /> : <CopyPlus size={13} aria-hidden />} {label}
         </Button>
       </div>
-      {sessions.data?.truncated && (
-        <div className="text-muted">
-          세션 {sessions.data.items.length} / 전체 {sessions.data.total} 가운데서 고른다 — 최근 수정한 세션만 보인다
-        </div>
-      )}
       {done && <div className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔다.</div>}
-      {err && <div className="text-danger whitespace-pre-wrap">{err}</div>}
+      {err && <div role="alert" className="text-danger whitespace-pre-wrap">{err}</div>}
     </div>
   )
 }

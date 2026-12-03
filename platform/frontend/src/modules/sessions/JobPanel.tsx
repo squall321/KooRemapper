@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ScrollText, Ban } from 'lucide-react'
 import { cancelJob, listSessionJobs } from '@/shared/api/endpoints'
-import type { Job } from '@/shared/api/types'
+import type { Job, Page } from '@/shared/api/types'
 import { Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
@@ -12,31 +12,42 @@ import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { opLabel } from '@/shared/lib/operations'
 import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal } from '@/modules/jobs/parts'
+import { Pagination } from '@/shared/components/Pagination'
+
+const LIMIT = 20
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 이력 · 기록 · 산출은 보고 취소는 숨긴다(서버가 주인에게만 연다)
 export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; readOnly?: boolean }) {
+  const [offset, setOffset] = useState(0)
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['jobs', sessionId],
-    queryFn: () => listSessionJobs(sessionId),
-    // poll while any job is active
+    queryKey: ['jobs', sessionId, offset],
+    queryFn: () => listSessionJobs(sessionId, { limit: LIMIT, offset }),
+    // 이 쪽에 도는 작업이 있으면 자주 — 끝난 것은 알림(바뀐 것 목록)이 캐시를 새로 한다
     refetchInterval: (q) => {
-      const jobs = q.state.data as Job[] | undefined
-      return jobs?.some((j) => j.status === 'queued' || j.status === 'running') ? 1500 : false
+      const page = q.state.data as Page<Job> | undefined
+      return page?.items.some((j) => j.status === 'queued' || j.status === 'running') ? 1500 : false
     },
+    placeholderData: (prev) => prev,
   })
   const [logsFor, setLogsFor] = useState<string | null>(null)
 
   return (
     <Card>
-      <CardHeader className="font-medium text-sm">작업 히스토리</CardHeader>
+      <CardHeader className="font-medium text-sm flex items-center gap-2">
+        작업 히스토리{data && <span className="text-xs text-muted font-normal">전체 {data.total}</span>}
+      </CardHeader>
       <CardBody className="p-0">
         {isLoading ? <div className="p-6 text-center"><Spinner /></div>
           : isError ? <QueryError className="m-3" error={error} onRetry={() => refetch()} what="작업 이력을 불러오지 못했습니다" />
-          : !data?.length ? <EmptyState title="아직 실행한 작업이 없습니다" />
+          : !data?.items.length ? <EmptyState title="아직 실행한 작업이 없습니다" />
           : (
-            <ul className="divide-y divide-border">
-              {data.map((j) => <JobRow key={j.id} job={j} sessionId={sessionId} readOnly={readOnly} onLogs={() => setLogsFor(j.id)} />)}
-            </ul>
+            <>
+              <ul className="divide-y divide-border">
+                {data.items.map((j) => <JobRow key={j.id} job={j} sessionId={sessionId} readOnly={readOnly} onLogs={() => setLogsFor(j.id)} />)}
+              </ul>
+              <Pagination className="flex items-center gap-2 px-3 py-2 border-t border-border" offset={offset} limit={LIMIT}
+                          count={data.items.length} total={data.total} onChange={setOffset} />
+            </>
           )}
       </CardBody>
       {logsFor && <LogModal jobId={logsFor} onClose={() => setLogsFor(null)} />}
@@ -49,7 +60,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
   const active = job.status === 'queued' || job.status === 'running'
   const cancel = useMutation({
     mutationFn: () => cancelJob(job.id),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', sessionId] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', sessionId] }),  // 쪽마다의 키를 머리로 함께
   })
   return (
     <li className="px-3 py-2 text-sm">
