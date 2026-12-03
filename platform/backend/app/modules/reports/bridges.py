@@ -91,7 +91,8 @@ RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode 
              "후보 = 여럿이 맞음(칸끼리 엇갈림 · 끝이 거울에 없거나 그만 쓴 객체인 우리 별칭 포함) · 구분기호와 대소문자만 다름 · 한쪽이 "
              "다른 쪽을 품음 — 선이 아니고 사람이 고른다(그만 쓴 객체는 후보로 안 낸다). "
              "사람 선은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 stale, 그 해석 쪽 이름이 바뀌면 drift.renamed 로 보인다(같은 짝을 "
-             "다시 확정하면 지금 이름으로 맞춘다). counts 는 지금 거울로 센 것이다 — 저장된 규칙 선과 다르면 drift 가 말한다(다시 붙이면 "
+             "다시 확정하면 지금 이름으로 맞춘다). 코어 끝의 key 가 바뀌면 허브 받기가 사람 선을 새 key 로 옮기고, 끝이 지워지거나 "
+             "합쳐지거나 옮겨지면 선은 남고 dst_state 가 그 처지를 말한다. counts 는 지금 거울로 센 것이다 — 저장된 규칙 선과 다르면 drift 가 말한다(다시 붙이면 "
              "맞춰진다).")
 
 _WHY_SAME = {"key": "key 가 구분기호 · 대소문자만 다르다", "label": "이름이 구분기호 · 대소문자만 다르다",
@@ -497,36 +498,97 @@ def brief(counts: dict | None) -> str:
     return out + (f" · 이름 바뀐 사람 선 {counts['renamed']}" if counts.get("renamed") else "")
 
 
+# ── 층 2 — 허브가 끝의 key 를 바꾸면 사람 선도 따라간다(사용자 결정 D10 ② · 10-30 「식별자 바뀜 — 같은 것이다」) ───────────────
+# 지워지거나 합쳐지거나 다른 타입으로 옮겨진 끝은 옮기지 않는다 — 선은 남고 보기가 `dst_state` 로 말한다(사람이 본다). 규칙 선은
+# 다시 붙일 때 지금 거울로 다시 그어지므로 옮기지 않는다(그사이 보기의 drift 가 말한다).
+
+async def renamed_human_ends(db) -> list[tuple[int, str]]:
+    """허브가 key 를 바꾼 코어 끝을 가리키는 리포트의 사람 다리 선 — `(선 id, 리포트 id)`. 읽기만 한다 — 층 2(`reflect_after_sync`)가
+    이 리포트 행들을 다른 옮기기와 한 문장으로 잠근 뒤 `follow_renamed_ends` 로 옮긴다."""
+    out: list[tuple[int, str]] = []
+    for b in {(x.relation, x.dst_type): x for x in bridges().values()}.values():
+        old = await renamed_keys(db, b.dst_type)
+        if not old:
+            continue
+        out += [(i, r) for i, r in (await db.execute(select(OntoRelation.id, OntoRelation.report_id).where(
+            OntoRelation.relation == b.relation, OntoRelation.dst_type == b.dst_type, OntoRelation.dst_key.in_(sorted(old)),
+            OntoRelation.report_id.isnot(None),
+            func.coalesce(OntoRelation.properties["basis"].astext, "") == HUMAN))).all()]
+    return out
+
+
+async def follow_renamed_ends(db, ids: list[int]) -> int:
+    """리포트 행을 잠근 뒤 — 그 사람 선을 다시 읽어 끝을 지금 key 로 옮긴다. 옮긴 선 수. 커밋은 부르는 쪽(받기).
+
+    같은 해석 객체에서 새 key 로 가는 선이 이미 있으면 — 사람 선이면 옛 줄을 지운다(남은 것이 그 짝이다), 규칙 선이면 그 규칙 선을
+    지우고 사람 선을 옮긴다(사람이 이긴다 — 다시 지으면 다대일은 규칙이 그 객체를 건너뛰고 다대다는 같은 짝을 다시 긋지 않는다)."""
+    if not ids:
+        return 0
+    moved, maps = 0, {}
+    lines = (await db.execute(select(OntoRelation).where(OntoRelation.id.in_(ids))
+                              .execution_options(populate_existing=True))).scalars().all()
+    for e in lines:
+        if _basis(e) != HUMAN:
+            continue
+        if e.dst_type not in maps:
+            maps[e.dst_type] = await renamed_keys(db, e.dst_type)
+        new = maps[e.dst_type].get(e.dst_key)
+        if not new or new == e.dst_key:
+            continue
+        there = (await db.execute(select(OntoRelation).where(
+            OntoRelation.relation == e.relation, OntoRelation.src_type == e.src_type, OntoRelation.src_key == e.src_key,
+            OntoRelation.dst_type == e.dst_type, OntoRelation.dst_key == new))).scalar_one_or_none()
+        if there is not None and _basis(there) == HUMAN:
+            await db.delete(e)
+        else:
+            if there is not None:
+                await db.delete(there)
+                await db.flush()
+            e.dst_key = new
+        moved += 1
+    await db.flush()
+    return moved
+
+
 # ── 보기 ────────────────────────────────────────────────────────────────────────────────
 
-async def _ends(db, lines: list, pools: dict) -> dict[tuple[str, str], tuple[str, bool, bool]]:
-    """선의 코어 끝 → (이름, 살아 있나, 그만 씀). 거울에 살아 있는 것은 계획이 읽은 것으로, 사라진 것은 한 번 더 읽는다."""
-    out: dict[tuple[str, str], tuple[str, bool, bool]] = {}
+async def _ends(db, lines: list, pools: dict) -> dict[tuple[str, str], tuple[str, bool, bool, str | None]]:
+    """선의 코어 끝 → (이름, 살아 있나, 그만 씀, 처지). 거울에 살아 있는 것은 계획이 읽은 것으로(처지 None), 사라진 것은 한 번 더
+    읽는다 — 처지는 과제 `task_state` 와 같은 낱말(`hub_state` — merged · moved · gone · hidden, 행이 없으면 허브가 바꾼 옛 key 면
+    renamed · 아니면 unknown — 사용자 결정 D10 ②)."""
+    out: dict[tuple[str, str], tuple[str, bool, bool, str | None]] = {}
     gone = set()
     for e in lines:
         pool = pools.get(e.dst_type)
         if pool is not None and e.dst_key in pool.labels:
-            out[(e.dst_type, e.dst_key)] = (pool.labels[e.dst_key], True, e.dst_key in pool.quiet)
+            out[(e.dst_type, e.dst_key)] = (pool.labels[e.dst_key], True, e.dst_key in pool.quiet, None)
         else:
             gone.add((e.dst_type, e.dst_key))
     if gone:
-        for t, k, lab, st in (await db.execute(select(OntoObject.type_slug, OntoObject.key, OntoObject.label, OntoObject.status)
-                                               .where(OntoObject.report_id.is_(None),
-                                                      OntoObject.key.in_(sorted({k for _, k in gone}))))).all():
-            if (t, k) in gone:
-                out[(t, k)] = (lab, False, st == "deprecated")
+        for o in (await db.execute(select(OntoObject).where(
+                OntoObject.report_id.is_(None), OntoObject.source == SOURCE_HUB,
+                OntoObject.key.in_(sorted({k for _, k in gone}))))).scalars().all():
+            if (o.type_slug, o.key) in gone:
+                out[(o.type_slug, o.key)] = (o.label, False, o.status == "deprecated", hub_state(o))
+        for t in sorted({t for t, k in gone if (t, k) not in out}):
+            old = await renamed_keys(db, t)
+            for tt, k in gone:
+                if tt == t and (t, k) not in out:
+                    out[(t, k)] = (None, False, False, "renamed" if k in old else "unknown")
     return out
 
 
 def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: dict[str, str] | None = None) -> dict:
     """선 하나 — `names` 는 해석 객체 key → 이름(label, 보이기), `called` 는 key → 지금 부르는 이름(renamed 견주기)."""
     p = e.properties or {}
-    lab, alive, dep = ends.get((e.dst_type, e.dst_key), (None, False, False))
+    lab, alive, dep, state = ends.get((e.dst_type, e.dst_key), (None, False, False, "unknown"))
     # dst_active — 허브에 살아 있나(사용 안 함 · 사라짐이면 거짓), dst_deprecated — 허브가 그만 쓰라고 한 끝(살아 있는 것이 하나도 안 맞아
-    # 그만 쓴 객체로 그은 규칙 선 · 사람이 그만 쓴 객체에 이은 선 — 사용자 결정 11-12)
+    # 그만 쓴 객체로 그은 규칙 선 · 사람이 그만 쓴 객체에 이은 선 — 사용자 결정 11-12), dst_state — 살아 있지 않은 끝의 처지(과제
+    # task_state 와 같은 낱말 — merged · moved · gone · hidden · renamed · unknown, 살아 있으면 null — 사용자 결정 D10 ②). 그런 끝의 사람
+    # 선은 지우지 않고 남는다(합친 곳으로 옮기지 않는다 — 사람이 본다). key 만 바뀐 끝은 받기(층 2)가 새 key 로 옮긴다
     out = {"relation": e.relation, "basis": p.get("basis") or RULE, "src_type": e.src_type, "src_key": _rel(rid, e.src_key),
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
-           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep}
+           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state}
     for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note", "note_by"):
         if p.get(k):
             out[k] = p[k]
@@ -646,7 +708,7 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
         OntoRelation.report_id == rid, OntoRelation.relation == b.relation, OntoRelation.src_key == key))).scalars().all()
     same = next((e for e in lines if e.dst_key == dst_key), None)
     name, now = _name(obj, b), datetime.now(timezone.utc).isoformat()
-    end = {(b.dst_type, dst_key): (core.label, True, core.status == "deprecated")}
+    end = {(b.dst_type, dst_key): (core.label, True, core.status == "deprecated", None)}
     if same is not None and _basis(same) == HUMAN:
         was = (same.properties or {}).get("src_label") or ""
         if was == name:
@@ -701,7 +763,7 @@ async def remove(db, report: ImpactReport, *, src_key: str, dst_key: str) -> dic
     obj = (await db.execute(select(OntoObject.key, OntoObject.label).where(
         OntoObject.report_id == rid, OntoObject.key == key))).first()
     was = _line(rid, line, {key: obj.label} if obj is not None else {}, {})
-    for k in ("dst_label", "dst_active", "dst_deprecated"):
+    for k in ("dst_label", "dst_active", "dst_deprecated", "dst_state"):
         was.pop(k, None)
     await db.delete(line)
     await db.flush()

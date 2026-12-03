@@ -119,6 +119,11 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
 }
 
 const REL: Record<string, string> = { maps_to: '부품', indicates: '고장모드', follows_method: '해석 방법' }
+// 코어 끝의 처지(dst_state — 과제 task_state 와 같은 낱말). 살아 있지 않은 끝의 선은 남는다 — 사람이 본다
+const END_STATE: Record<string, string> = {
+  merged: '허브에서 합쳐짐', moved: '허브가 다른 타입으로 옮김', gone: '허브에서 사용 안 함', hidden: '이 자격으로 안 보임',
+  renamed: '허브가 key 를 바꿈(다음 받기가 옮긴다)', unknown: '거울에 없음',
+}
 
 /** 다리 쓰기 거절 — 상태로 무엇이 막혔는지 먼저 말한다(403 권한 · 404 없음 · 409 충돌 · 422 받지 않음). 글은 서버가 준 까닭 그대로. */
 function bridgeError(e: unknown): string {
@@ -222,7 +227,8 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
   )
 }
 
-/** 이은 선(규칙 · 사람) — 사람 선만 지울 수 있다. 코어 끝이 허브에서 사용 안 함 · 그만 씀이면 표시한다. 사람 선의 메모는 쓴 사람 ·
+/** 이은 선(규칙 · 사람) — 사람 선만 지울 수 있다. 코어 끝이 살아 있지 않으면 그 처지(dst_state — 합쳐짐 · 옮김 · 사용 안 함 …) ·
+ *  그만 씀이면 표시한다. 사람 선의 메모는 쓴 사람 ·
  *  시스템 관리자에게만 오고(서버가 가린다), 가린 메모는 「메모 가림」 으로만 띄운다. */
 function LineTable({ title, lines, editable, busy, onRemove }: {
   title: string; lines: CaeBridgeLine[]; editable: boolean; busy: boolean; onRemove: (l: CaeBridgeLine) => void
@@ -252,7 +258,9 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
               </td>
               <td className="py-1 px-2 truncate max-w-[220px]" title={l.dst_key}>
                 <span className="text-muted">{REL[l.relation] ?? l.relation} </span>{l.dst_label ?? l.dst_key}
-                {l.dst_active === false && <span className="text-danger"> · 허브에서 사용 안 함</span>}
+                {l.dst_active === false && (
+                  <span className="text-danger"> · {END_STATE[l.dst_state ?? ''] ?? '허브에서 사용 안 함'}</span>
+                )}
                 {l.dst_deprecated && <span className="text-warning"> · 그만 씀</span>}
               </td>
               <td className="py-1 px-2 whitespace-nowrap"

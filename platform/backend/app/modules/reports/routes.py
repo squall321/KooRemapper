@@ -1108,7 +1108,8 @@ async def report_ontology(
     코어 다리의 사람 선을 확정한 사람 · 메모를 쓴 사람(`bridges.lines[]` · `stale[]` 의 `decided_by` · `note_by`)은 리포트 주인 · 시스템
     관리자 · 그 사람 자신에게만 이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09). 사람 선의 메모(`note`)는 그
     메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다 — 리포트 주인이어도 남이 쓴 메모는 칸이 빠지고 `note_hidden: true` 다(사용자 결정
-    「쓴 사람 · 관리자만」). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만.
+    「쓴 사람 · 관리자만」). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만. 선의 `dst_state` 는 코어 끝이 살아 있지 않을 때의 처지(과제
+    `task_state` 와 같은 낱말 — 그런 사람 선은 남는다).
     `can_edit_bridges` — 부른 사람이 사람 선을 확정 · 지울 수 있나(`_require_bridge_editor` 와 같은 자리 — 리포트 주인 · 시스템 관리자).
     화면이 확정 · 지우기 단추를 그릴지 이것으로 정한다(서버 관문은 그대로 403 을 낸다)."""
     r = await _require_report(db, user, report_id, request)

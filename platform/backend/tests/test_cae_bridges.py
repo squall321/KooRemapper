@@ -2001,6 +2001,100 @@ async def test_an_alias_follows_a_merged_core_object_and_a_deleted_end_is_a_cand
         await _drop(db, u)
 
 
+# ── 사람 다리 선의 끝 — key 만 바뀌면 따라가고, 지워지거나 합쳐지거나 옮겨지면 남아서 dst_state 로 말한다(사용자 결정 D10 ②) ─────────
+
+@ON_SESSION_LOOP
+async def test_a_human_line_whose_core_end_is_gone_merged_or_moved_stays_and_says_so(db, mirror):
+    """사람 선의 코어 끝이 허브에서 합쳐지거나(merged) 다른 타입으로 옮겨지거나(moved) 사용 안 함이 되면(gone) 선은 남고(지우지 않는다 ·
+    합친 곳으로 옮기지 않는다) 보기의 `dst_state` 가 과제 `task_state` 와 같은 낱말로 말한다. 행째 사라졌으면 unknown. 살아 있으면 null."""
+    from app.modules.ontology.services import hub_state
+    key = "cbt:st-end"
+    u, rep = await _make(db)
+    try:
+        db.add(OntoObject(type_slug="part", key=key, label="처지 시험", status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/6", dst_key=key, by="o"))["ok"]
+        await db.commit()
+
+        async def state() -> dict:
+            v = (await svc.ontology_view(db, rep))["bridges"]
+            line = next(x for x in v["lines"] if x["src_key"] == "part/6")
+            return {k: line[k] for k in ("dst_key", "dst_active", "dst_state", "basis")}
+
+        assert await state() == {"dst_key": key, "dst_active": True, "dst_state": None, "basis": "human"}
+        row = (await db.execute(select(OntoObject).where(OntoObject.key == key, OntoObject.report_id.is_(None)))).scalar_one()
+        for change, want in (({"deleted": True, "merged_into": "cbt:metal-a"}, "merged"),
+                             ({"merged_into": None, "moved_to": "part_role"}, "moved"),
+                             ({"moved_to": None}, "gone"), ({"hidden": True}, "hidden")):
+            for k, v in change.items():
+                setattr(row, k, v)
+            await db.commit()
+            assert hub_state(row) == want
+            assert await state() == {"dst_key": key, "dst_active": False, "dst_state": want, "basis": "human"}, want
+        await db.delete(row)
+        await db.commit()
+        assert (await state())["dst_state"] == "unknown", "행째 사라진 끝은 받은 적 없는 것과 같다"
+        assert (await br.remove(db, rep, src_key="part/6", dst_key=key))["ok"], "그런 사람 선도 지울 수 있다"
+        await db.commit()
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key == key, OntoObject.report_id.is_(None)))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_follows_its_core_end_when_the_hub_changes_the_key(db, mirror):
+    """허브가 코어 끝의 key 를 바꾸면(식별자 바뀜 — 같은 것이다) 받기 뒤 층 2(`reflect_after_sync`)가 사람 선의 끝을 새 key 로 옮긴다 —
+    보기에서 살아 있는 끝이 된다. 같은 해석 객체에서 새 key 로 가는 선이 이미 있으면 사람 선은 옛 줄을 지우고, 규칙 선은 지우고 사람 선을
+    옮긴다(사람이 이긴다)."""
+    from app.modules.ontology import services as onto
+    old, new, fm_old, fm_new = "cbt:ren-old", "cbt:ren-new", "cbt:fm-ren-old", "cbt:fm-ren-new"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        db.add(OntoObject(type_slug="part", key=old, label="이름 바뀔 부품", status="active", source=SOURCE_HUB))
+        for k in (fm_old, fm_new):
+            db.add(OntoObject(type_slug="failure_mode", key=k, label=k, status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=old, by="o", note="메모"))["ok"]
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fm_old, by="o"))["ok"]
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fm_new, by="o"))["ok"]     # 새 key 의 사람 선이 이미 있다
+        assert (await br.confirm(db, rep, src_key="finding/9", dst_key=fm_old, by="o"))["ok"]
+        db.add(OntoRelation(relation="indicates", src_type="cae_finding", src_key=f"{rid}/finding/9", dst_type="failure_mode",
+                            dst_key=fm_new, properties={"basis": "rule", "matched_by": "label", "matched_text": "x"},
+                            source="self", deleted=False, report_id=rid))                       # 새 key 의 규칙 선이 이미 있다
+        await db.commit()
+        # 허브가 key 를 바꿨다 — 층 1 이 남기는 꼴(행의 key 가 바뀌고 옛 key → 새 key)
+        (await db.execute(select(OntoObject).where(OntoObject.key == old, OntoObject.report_id.is_(None)))).scalar_one().key = new
+        await db.execute(delete(OntoObject).where(OntoObject.key == fm_old, OntoObject.report_id.is_(None)))
+        db.add(OntoPreviousKey(type_slug="part", old_key=old, key=new))
+        db.add(OntoPreviousKey(type_slug="failure_mode", old_key=fm_old, key=fm_new))
+        await db.commit()
+        assert len([x for x in await br.renamed_human_ends(db) if x[1] == rid]) == 3
+
+        await onto.reflect_after_sync(db)
+        lines = {(k, d): e for (k, d), e in (await _lines(db, rid)).items()}
+        assert (("part/5", new) in lines and ("part/5", old) not in lines), sorted(lines)
+        assert (lines[("part/5", new)].properties["basis"], lines[("part/5", new)].properties["note"]) == ("human", "메모")
+        assert [d for (k, d) in lines if k == "finding/7"] == [fm_new], "같은 짝의 사람 선이 있으면 옛 줄을 지운다"
+        assert [(d, lines[(k, d)].properties["basis"]) for (k, d) in lines if k == "finding/9"] == [(fm_new, "human")], \
+            "같은 짝의 규칙 선은 지우고 사람 선을 옮긴다"
+        # 굳히지 않는다 — 층 2 는 공유 DB 의 다른 과제 이름 바뀜도 함께 옮긴다(시험이 남의 것을 굳히면 안 된다). 같은 세션으로 본다
+        v = (await svc.ontology_view(db, rep))["bridges"]
+        ln = next(x for x in v["lines"] if x["src_key"] == "part/5")
+        assert (ln["dst_key"], ln["dst_active"], ln["dst_state"]) == (new, True, None), ln
+        assert not [x for x in await br.renamed_human_ends(db) if x[1] == rid], "다 옮겼다"
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new, fm_old, fm_new]), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.in_([old, fm_old])))
+        await db.commit()
+        await _drop(db, u)
+
+
 # ── 리포트를 지우면 그 꾸러미 파일도(검토 2차 11-11) ─────────────────────────────────────────────────────
 
 @ON_SESSION_LOOP

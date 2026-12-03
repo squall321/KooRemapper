@@ -1764,22 +1764,31 @@ async def reflect_after_sync(db) -> dict:
     """층 2 — 받은 사본만 읽고 이 플랫폼의 것에 반영한다(받기 한 번마다 `plm_sync.sync_once` 가 부른다).
 
     ① 과제 식별자 바뀜 — 우리 개정 · 별칭을 새 key 로 저절로 옮긴다. ② 모델 식별자 바뀜 — 개정의 `model` 칸.
-    ③ 합쳐진 과제 — **옮기지 않고 센다**(실행 기록 · 관리 화면이 띄운다). 매번 전체 대조다(키트 §6 — 수만 건 이하면
+    ③ 합쳐진 과제 — **옮기지 않고 센다**(실행 기록 · 관리 화면이 띄운다). ④ 코어 다리 끝의 식별자 바뀜 — 리포트의 사람 다리 선
+    (`maps_to` · `indicates` · `follows_method`)의 끝을 새 key 로 옮긴다(사용자 결정 D10 ② — 같은 것이다. 지워지거나 합쳐진 끝은
+    옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). 매번 전체 대조다(키트 §6 — 수만 건 이하면
     그것이 가장 단순하고 틀릴 일이 적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
     """
+    from app.modules.reports import bridges          # 다리가 이 모듈을 읽는다 — 여기서는 부를 때 읽는다(돌아 읽기를 피한다)
     out: dict[str, Any] = {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0,
                            "models": 0, "dropped": [], "merged_waiting": 0, "deferred": 0}
     renamed = sorted((await renamed_keys(db, TYPE_TASK)).items())
-    if renamed:
+    ends = await bridges.renamed_human_ends(db)
+    if renamed or ends:
         # 옮길 선이 달린 리포트 행을 **한꺼번에 · 한 번** 먼저 잠근다(아직 판 이름을 쥐지 않았다 — 기다려도 된다). 과제마다 옮기는 동안
         # 그새 새로 이어진 리포트는 기다리지 않고(판 이름을 쥐었다) 그 과제를 미룬다 — `deferred`, 다음 받기가 옮긴다(재검토 rr5).
         # 판은 열만 읽는다 — 정체 맵에 옛 판 객체를 남기지 않는다(옮기기가 잠근 뒤 새로 읽는다). 옮겨 갈 자리의 판(새 key)에 이어진
-        # 리포트도 함께 잠근다 — 접으면 그 판의 옛 선에도 적는다(`move_task_revisions` 의 잠금 차례 ①과 같은 범위).
+        # 리포트도 함께 잠근다 — 접으면 그 판의 옛 선에도 적는다(`move_task_revisions` 의 잠금 차례 ①과 같은 범위). 끝의 key 가 바뀐
+        # 다리 사람 선의 리포트도 같은 문장으로 잠근다(두 문장으로 나눠 잠그면 다른 길과 차례가 엇갈린다).
         names: list[str] = []
         for old, new in renamed:
             for k, code in await _task_revision_keys(db, [old]):
                 names += [k, revision_key(new, code)]
-        await lock_reports(db, await _reports_on(db, names))
+        await lock_reports(db, [*await _reports_on(db, names), *{rid for _, rid in ends}])
+    if ends:
+        moved = await bridges.follow_renamed_ends(db, [i for i, _ in ends])     # 판 이름을 쥐기 전에 — 잠근 뒤 다시 읽고 옮긴다
+        if moved:
+            logger.info("코어 다리 사람 선 %d 개의 끝을 허브가 바꾼 key 로 옮겼다", moved)
     for old, new in renamed:
         got = await move_task_revisions(db, old, new, reason=MOVE_RENAME)
         if got["deferred"]:
