@@ -729,3 +729,82 @@ async def test_the_deck_upload_carries_the_owners_delegated_token_only_when_swit
         assert job.status == "failed" and "덱 반입 신원" in job.error_summary and fake.uploader.calls == [], job.error_summary
     finally:
         await _cleanup(uid)
+
+
+async def test_a_rejected_delegated_token_is_dropped_and_minted_once_again(db, patched, monkeypatch):
+    """덱 올리기 · 지우기가 들고 있던 위임 토큰으로 401 · 403 을 받으면(같은 이름으로 다른 곳이 다시 받아 회수됐다) 그 토큰을 버리고 한 번
+    새로 받아 한 번만 다시 한다 — 버리지 않으면 들고 있는 동안(최대 10분) 그 사람의 잡이 모두 같은 토큰으로 실패했다(검토 3차). 다시 받은
+    것도 거절되면 잡은 지금처럼 실패하고 그 토큰도 버린다 — 다음 잡이 새로 받는다. 위임 창구(mint)만 대역이고 들고 있기는 진짜다."""
+    import time
+
+    from app.config import settings
+    from app.worker import postprocess_return as pr
+    from app.worker import runner_loop
+
+    class Up(_FakeUploader):
+        def __init__(self):
+            super().__init__()
+            self.token, self.rejects, self.delete_rejects, self.used = None, set(), set(), []
+
+        async def upload(self, src, *, job_id):
+            self.used.append(("up", self.token))
+            if self.token in self.rejects:
+                return {"ok": False, "error": "http_401", "detail": "token revoked"}
+            return await super().upload(src, job_id=job_id)
+
+        async def delete(self, upload_id):
+            self.used.append(("del", self.token))
+            if self.token in self.delete_rejects:
+                return {"ok": False, "error": "http_403", "detail": "not yours"}
+            return await super().delete(upload_id)
+
+    mints: list[str] = []
+
+    async def mint(url, secret, email, timeout=30.0):
+        mints.append(email)
+        return {"ok": True, "token": f"kst_fresh_{len(mints)}", "expires_in": 3600, "username": "u"}
+
+    monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+    monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+    monkeypatch.setattr(pr, "mint_user_token", mint)
+    up = Up()
+    patched(_Fake(), up)
+
+    def _make(_url, **kw):
+        up.token = kw.get("token")
+        return up
+    monkeypatch.setattr(runner_loop, "StcxUploader", _make)
+    u, sid, wd = await _mk(db)
+    email = u.email
+
+    async def job():
+        up.used.clear()
+        return await _submit(db, u.id, sid, wd, {"model": "model.k"})
+    try:
+        # ① 들고 있던 토큰이 회수됐다 — 버리고 새로 받아 한 번 더 올린다. 다음 잡은 새로 받은 것을 들고 쓴다(창구는 한 번)
+        pr._TOKENS[email] = ("kst_revoked", time.monotonic() + 600, "u")
+        up.rejects = {"kst_revoked"}
+        j1 = await job()
+        assert j1.status == "running" and j1.external_ref["registry_id"] == 12, (j1.status, j1.error_summary)
+        assert up.used == [("up", "kst_revoked"), ("up", "kst_fresh_1"), ("del", "kst_fresh_1")], up.used
+        j2 = await job()
+        assert j2.status == "running" and up.used == [("up", "kst_fresh_1"), ("del", "kst_fresh_1")], up.used
+        assert mints == [email] and pr._TOKENS[email][0] == "kst_fresh_1"
+
+        # ② 새로 받은 것도 거절된다 — 한 번만 다시 하고 지금처럼 실패, 그 토큰도 버린다. 다음 잡은 들고 있던 것 없이 새로 받는다
+        pr._TOKENS[email] = ("kst_revoked", time.monotonic() + 600, "u")
+        up.rejects = {"kst_revoked", "kst_fresh_2"}
+        j3 = await job()
+        assert j3.status == "failed" and "덱 반입 실패(http_401)" in j3.error_summary, (j3.status, j3.error_summary)
+        assert up.used == [("up", "kst_revoked"), ("up", "kst_fresh_2")] and email not in pr._TOKENS, (up.used, pr._TOKENS.get(email))
+        j4 = await job()
+        assert j4.status == "running" and up.used[0] == ("up", "kst_fresh_3") and len(mints) == 3, (up.used, mints)
+
+        # ③ 제출하는 사이 회수됐다 — 지우기가 거절되면 새로 받아 한 번 더 지운다
+        up.delete_rejects = {"kst_fresh_3"}
+        j5 = await job()
+        assert j5.status == "running" and up.used == [("up", "kst_fresh_3"), ("del", "kst_fresh_3"), ("del", "kst_fresh_4")], up.used
+        assert up.deleted[-2:] == ["up-1", "up-1"] and pr._TOKENS[email][0] == "kst_fresh_4"
+    finally:
+        pr._TOKENS.pop(email, None)
+        await _cleanup(u.id)

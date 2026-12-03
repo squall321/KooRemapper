@@ -293,7 +293,47 @@ async def _upload_token(db, job: Job) -> dict:
     if not email:
         return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없다"}
     got = await _owner_token(email)
-    return {"ok": True, "token": got["token"]} if got.get("ok") else got
+    return {"ok": True, "token": got["token"], "fresh": bool(got.get("fresh")), "email": email} if got.get("ok") else got
+
+
+def _drop_rejected(tok: dict, reply: dict) -> bool:
+    """올리기 · 지우기가 위임 토큰으로 401 · 403 을 받았으면 그 토큰을 들고 있는 자리(`postprocess_return._TOKENS`)에서 버리고 True.
+    그사이 다른 곳이 새로 받아 둔 토큰은 두고 거절된 그 토큰만 버린다."""
+    if reply.get("ok") or reply.get("error") not in ("http_401", "http_403") or not tok.get("token"):
+        return False
+    from app.worker import postprocess_return as pr
+    hit = pr._TOKENS.get(tok["email"])
+    if hit and hit[0] == tok["token"]:
+        pr._TOKENS.pop(tok["email"], None)
+    return True
+
+
+async def _token_after_reject(tok: dict, reply: dict) -> dict | None:
+    """올리기 · 지우기가 위임 토큰으로 401 · 403 을 받았다 — 들고 있던 토큰을 버리고, 그것이 들고 있던 것(fresh 아님)이면 한 번 새로 받아
+    돌려준다(부르는 쪽이 한 번만 다시 한다). 같은 사람 · 같은 이름으로 다른 곳(7-1 확인 · 다른 잡)이 다시 받으면 들고 있던 것은 회수된다 —
+    버리지 않으면 들고 있는 동안(최대 10분) 그 사람의 잡이 모두 같은 토큰으로 실패했다(검토 3차). 7-1 확인(`postprocess_return._step`)과
+    같은 꼴이다. 다시 할 까닭이 없으면 None — 성공 · 다른 오류 · 이름 없이 올림 · 방금 받은 토큰도 거절됨(그때는 지금처럼 실패한다)."""
+    if not _drop_rejected(tok, reply) or tok.get("fresh"):
+        return None
+    from app.worker import postprocess_return as pr
+    got = await pr._owner_token(tok["email"])
+    return {"ok": True, "token": got["token"], "fresh": bool(got.get("fresh")), "email": tok["email"]} if got.get("ok") else got
+
+
+async def _upload_deck(model_path: Path, job_id: str, token: str | None) -> dict:
+    uploader = StcxUploader(settings.stcx_backend_url, token=token)
+    try:
+        return await uploader.upload(model_path, job_id=job_id)
+    finally:
+        await uploader.close()
+
+
+async def _delete_upload(upload_id: str, token: str | None) -> dict:
+    uploader = StcxUploader(settings.stcx_backend_url, token=token)   # 지우기는 올린 사람만 — 같은 신원
+    try:
+        return await uploader.delete(upload_id)
+    finally:
+        await uploader.close()
 
 
 def _fail(job: Job, why: str) -> None:
@@ -445,11 +485,16 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
         _fail(job, f"덱 반입 신원을 받지 못했다({tok.get('error')}): {str(tok.get('detail'))[:300]}")
         await db.commit()
         return
-    uploader = StcxUploader(settings.stcx_backend_url, token=tok["token"])
-    try:
-        up = await uploader.upload(model_path, job_id=str(job.id))
-    finally:
-        await uploader.close()
+    up = await _upload_deck(model_path, str(job.id), tok["token"])
+    again = await _token_after_reject(tok, up)      # 들고 있던 토큰이 회수됐으면 버리고 새로 받아 한 번 더
+    if again is not None:
+        if not again["ok"]:
+            _fail(job, f"덱 반입 신원을 받지 못했다({again.get('error')}): {str(again.get('detail'))[:300]}")
+            await db.commit()
+            return
+        tok = again
+        up = await _upload_deck(model_path, str(job.id), tok["token"])
+        _drop_rejected(tok, up)                     # 다시 받은 것도 거절되면 버리기만 한다(다시 하지 않는다 — 다음 잡이 새로 받는다)
     if not up.get("ok"):
         _fail(job, f"덱 반입 실패({up.get('error')}): {str(up.get('detail'))[:400]}")
         await db.commit()
@@ -523,11 +568,12 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     #   보낸다(`fullangle_drop_simulation/latest/script.sh`). `registry_id` 는 그 뒤에야 생기므로
     #   그것이 있다는 것이 복사가 끝났다는 근거다 — 못 받았으면 위에서 실패로 닫혀 여기 안 온다.
     #   잡을 **먼저 커밋하고** 지운다. 지우기가 걸리거나 실패해도 제출 기록은 남고, 경고뿐이다.
-    uploader = StcxUploader(settings.stcx_backend_url, token=tok["token"])   # 지우기는 올린 사람만 — 같은 신원
-    try:
-        gone = await uploader.delete(str(up.get("upload_id") or ""))
-    finally:
-        await uploader.close()
+    gone = await _delete_upload(str(up.get("upload_id") or ""), tok["token"])
+    # 올릴 때 받은 토큰도 제출하는 사이 회수될 수 있다 — 지금은 들고 있던 것으로 보고 거절되면 새로 받아 한 번 더(못 받으면 아래 경고)
+    again = await _token_after_reject({**tok, "fresh": False}, gone)
+    if again is not None and again["ok"]:
+        gone = await _delete_upload(str(up.get("upload_id") or ""), again["token"])
+        _drop_rejected(again, gone)
     if not gone.get("ok"):
         logger.warning("job %s: stcx 업로드 %s 를 지우지 못했다(%s): %s — 잡에는 영향 없음",
                        job.id, up.get("upload_id") or "-", gone.get("error"),
