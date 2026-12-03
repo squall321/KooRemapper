@@ -50,7 +50,7 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."
         )
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, user.token_version)
     return ok(
         TokenResponse(access_token=token).model_dump(), message="로그인 성공"
     )
@@ -153,7 +153,7 @@ async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
     db.add(user)
     await db.commit()
     await db.refresh(user)
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, user.token_version)
     return ok(
         {"access_token": token, "user": UserRead.model_validate(user).model_dump()},
         message="가입 완료", status_code=201,
@@ -175,6 +175,8 @@ async def change_password(
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다.")
     user.password_hash = hash_password(body.new_password)
+    # 판을 올려 옛 JWT 를 끊는다 — 지금 이 요청의 토큰도 끊기므로 새 토큰을 돌려준다(PAT 는 그대로 · 12-03 B7).
+    user.token_version = (user.token_version or 0) + 1
     await db.commit()
-    # data carries the message too so unwrap()-based clients receive it
-    return ok(data="비밀번호가 변경되었습니다.", message="비밀번호가 변경되었습니다.")
+    msg = "비밀번호가 변경되었습니다. 다른 곳의 로그인은 끝났습니다(발급한 토큰은 그대로)."
+    return ok(data={"message": msg, "access_token": create_access_token(user.id, user.token_version)}, message=msg)

@@ -40,6 +40,9 @@ class User(Base):
     # 정규화는 값이 쌓인 뒤에. 빈 값끼리는 매칭되지 않는다(미설정끼리 보이면 사고다).
     department: Mapped[str | None] = mapped_column(String(120))
     team: Mapped[str | None] = mapped_column(String(120))
+    # 로그인 토큰 판 — JWT 가 이 값을 싣고, 다르면 거절한다. 비밀번호를 바꾸면(본인 · 관리자 재설정) 올린다 — 옛 JWT 가 끊긴다.
+    # PAT 는 이 값을 보지 않는다(사용자 결정 12-03 B7 「JWT 만 끊는다」).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
