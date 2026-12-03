@@ -86,13 +86,14 @@ function toNote(e: ChangeEvent, sessions: Map<string, string>): Note {
       to: `/reports/${e.id}`, linkLabel: '리포트 열기', tone: 'success',
     }
   }
-  // 자동 파이프라인 — stage done · failed · cancelled
+  // 자동 파이프라인 — stage done · failed · cancelled. 실행 세션은 제출 계정의 것이라(「공유받은 세션」 이 아니다) 세션 이름을 싣지 않고,
+  // 리포트도 낸 사람이 못 여는 박스가 있어 실행 화면(판정 · 결과 봉투 · 리포트 링크)으로 보낸다
   const st = e.state ?? ''
   return {
     key, at: e.at, mine, read: false,
     title: `자동 파이프라인 ${st === 'done' ? '끝남' : st === 'failed' ? '실패' : st === 'cancelled' ? '취소됨' : st}`,
-    body: [e.profile, where].filter(Boolean).join(' · '),
-    to: e.report_id ? `/reports/${e.report_id}` : '/auto', linkLabel: e.report_id ? '리포트 열기' : '자동 파이프라인',
+    body: e.profile ?? '',
+    to: `/auto?run=${encodeURIComponent(e.id)}`, linkLabel: '실행 보기',
     tone: st === 'done' ? 'success' : st === 'failed' ? 'danger' : 'info',
   }
 }
@@ -139,6 +140,10 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
       if (e.event === JOB_FINISHED) {
         qc.invalidateQueries({ queryKey: ['job', e.id] })
         qc.invalidateQueries({ queryKey: ['joboutputs', e.id] })
+      }
+      if (e.event === AUTO_RUN_FINISHED) {          // 자동 파이프라인 화면 — 실행 목록 · 그 실행의 상태
+        qc.invalidateQueries({ queryKey: ['auto-runs'] })
+        qc.invalidateQueries({ queryKey: ['auto-run', e.id] })
       }
     }
     qc.invalidateQueries({ queryKey: ['my-jobs'] })
