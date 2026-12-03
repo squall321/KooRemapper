@@ -53,7 +53,10 @@ PLAT_SMARTTWIN = "plat:smarttwin"
 
 async def _plat_gate(request: Request, db, user: User, session_id: str, body, entry: dict):
     """stcx 로 나가는 잡의 권한 관문 — 스위치(`stcx_require_plat`)가 켜져 있고 요청자의 검증된 권한에 `plat:smarttwin` 이 없으면 잡을
-    내지 않고 막은 기록(실패한 잡 — 누가 · 언제 · 무엇을)을 남긴 뒤 403 을 돌려준다. 꺼져 있거나 다른 op 이면 None(사용자 결정 12-03 D6)."""
+    내지 않고 막은 기록(실패한 잡 — 누가 · 언제 · 무엇을)을 남긴 뒤 403 을 돌려준다. 꺼져 있거나 다른 op 이면 None(사용자 결정 12-03 D6).
+
+    이 라우트(잡 만들기)에만 있다 — 자동 파이프라인(auto_submit → drop.submit)은 제출 계정(서비스 신원) 명의로 잡을 바로 넣어 이 관문을
+    지나지 않는다. 막지 않는 것이 결정이다(사용자 결정 12-03 「자동 파이프라인은 빼고 문서로」 — config `stcx_require_plat` · TOOLS.md)."""
     from app.shared.affiliation import verified_plats
     from app.shared.responses import fail
     if not settings.stcx_require_plat or entry.get("invocation") != "external" \

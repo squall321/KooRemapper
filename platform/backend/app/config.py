@@ -161,7 +161,9 @@ class Settings(BaseSettings):
     # stcx 로 나가는 잡(invocation external · 후처리 예약은 빼고)을 만들 때 요청자의 플랫폼 권한 `plat:smarttwin` 을 본다 — 게이트웨이가
     # 서명해 싣는 두 장(X-Heax-User-Plat · X-Heax-Plat-Proof)이 없거나 틀리면 막고 막은 기록을 잡으로 남긴다(사용자 결정 12-03 D6
     # 「지어 두고 스위치 끔」). 게이트웨이 KOORM_SEND_PLAT 를 먼저 켜 두 장이 오는 것을 본 뒤 켠다 — 먼저 켜면 MCP · 웹 콘솔 제출이 모두
-    # 막힌다(웹 콘솔은 이 권한을 받지 않는다). KOORM_STCX_REQUIRE_PLAT.
+    # 막힌다(웹 콘솔은 이 권한을 받지 않는다). 자동 파이프라인(auto_submit)은 이 관문 밖이다 — 잡 만들기 라우트를 거치지 않고 제출 계정
+    # (auto_submit_email — 서비스 신원) 명의로 잡을 내며, 막지 않는 것을 문서로 둔다(사용자 결정 12-03 「자동 파이프라인은 빼고 문서로」).
+    # KOORM_STCX_REQUIRE_PLAT.
     stcx_require_plat: bool = False
     # 매니페스트를 기다리는 기한(일). 지나면 잡을 실패로 닫는다.
     postprocess_wait_days: int = 7

@@ -43,7 +43,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 실행 / Job
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id |
+| `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id. stcx 로 나가는 op(stcx_fullangle_drop)은 권한 관문 스위치(`KOORM_STCX_REQUIRE_PLAT` — 기본 꺼짐)가 켜지면 게이트웨이가 서명한 `plat:smarttwin` 이 없을 때 403 `{error: plat_required, job_id}`(막은 기록은 실패한 잡) · 후처리 예약(postprocess)과 자동 파이프라인(`auto_submit`)은 관문 밖(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
 | `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
 | `list_session_jobs` | session_id, limit?, offset? | GET /sessions/{id}/jobs | 세션의 Job 이력 — 최신순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~500 · 기본 100) |
 | `cancel_job` | job_id | POST /jobs/{id}/cancel | 대기/실행 중 Job 취소 |
@@ -233,7 +233,7 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 | `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready |
 | `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
 | `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
-| `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
+| `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 · stcx 권한 관문(`plat:smarttwin` · `KOORM_STCX_REQUIRE_PLAT`) 밖이다 — 제출 계정(서비스 신원) 명의로 내며 켜져 있어도 막지 않는다(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
 | `auto_status` | run_ref | GET /auto/runs/{run_ref}/status | 다섯 낱말(queued · running · done · failed · cancelled) · 부를 때 사슬을 민다 |
 | `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
 | `auto_cancel` | run_ref | POST /auto/runs/{run_ref}/cancel | stcx 에 내기 전만 취소 |

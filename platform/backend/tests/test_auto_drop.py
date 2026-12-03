@@ -210,6 +210,34 @@ async def test_submit_refuses_when_not_ready_and_creates_nothing(db, monkeypatch
         await _cleanup([uid])
 
 
+async def test_auto_submit_is_outside_the_stcx_plat_gate(db, ready, monkeypatch):
+    """자동 파이프라인은 stcx 권한 관문(plat:smarttwin) 밖이다(사용자 결정 12-03 「자동 파이프라인은 빼고 문서로」) — 스위치를 켜고 plat 머리
+    없이 불러도 auto_submit 은 제출 계정 명의의 stcx 잡을 queued 로 낸다. 같은 사람이 잡 만들기 라우트로 같은 op 을 내면 막힌다(스위치가
+    정말 켜져 있다는 대조)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    monkeypatch.setattr(settings, "stcx_require_plat", True)
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        async with client() as c:
+            r = await c.post("/api/v1/auto/submit", headers=auth(u),
+                             json={"subject": _subject(s), "profile": "fullangle_26", "idem_key": uuid.uuid4().hex * 2})
+            assert r.status_code == 200 and r.json()["data"]["created"] is True, r.text
+            run = await db.get(AutoRun, r.json()["data"]["run_ref"])
+            job = await db.get(Job, run.stcx_job_id)
+            got = (job.operation, job.status, job.error_summary)
+            await db.execute(update(Job).where(Job.id == job.id).values(status="running"))   # 떠 있는 워커가 집지 않게
+            await db.commit()
+            assert got == ("stcx_fullangle_drop", "queued", None), got
+            r = await c.post(f"/api/v1/sessions/{s.id}/jobs", headers=auth(u),
+                             json={"operation": "stcx_fullangle_drop", "args": {"model": "main.k", "num_directions": 26}})
+            assert r.status_code == 403 and r.json()["data"]["error"] == "plat_required", r.text
+    finally:
+        await _cleanup([u])
+
+
 async def test_the_chain_runs_to_a_result_with_units_and_an_unknown_verdict(db, ready):
     u = await _user(db)
     try:

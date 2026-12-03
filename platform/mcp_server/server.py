@@ -811,8 +811,10 @@ async def run_operation(
     (stcx · KooSlurm)에 잡을 내거나 그쪽 결과를 기다린다.
 
     제출 때 막는 것(도구 오류로 돌아온다): 없는 오퍼레이션(400) · args 검증 실패(422) · gmsh 가 필요한데 서버에 없음(422) · 파일 인자가
-    세션에 없음(422) · 덱이 가리키는 `*INCLUDE` 가 세션에 없음(422 — session_includes 로 미리 본다, 넘김값은 REST 전용). 덱이 정의되지
-    않은 세트 · 파트 · 재질 · 절점을 가리키면 막지 않고 잡의 warnings 에 남긴다.
+    세션에 없음(422) · 덱이 가리키는 `*INCLUDE` 가 세션에 없음(422 — session_includes 로 미리 본다, 넘김값은 REST 전용) · stcx 로 나가는
+    op 은 운영이 권한 관문을 켰고 게이트웨이가 서명한 plat:smarttwin 이 없을 때(403 — {error: plat_required, job_id}, 막은 기록은 실패한
+    잡으로 남는다 · 후처리 예약과 자동 파이프라인 auto_submit 은 관문 밖). 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점을 가리키면 막지
+    않고 잡의 warnings 에 남긴다.
 
     반환: 잡 — id(이후 도구의 job_id) · session_id · operation · args · status(queued) · warnings · created_at · external 등
     get_job 과 같은 칸."""
@@ -5563,7 +5565,10 @@ async def auto_submit(
 
     돌려주는 것 — run_ref · state(queued) · created. 같은 idem_key 로 다시 부르면 새로 내지 않고 같은 run_ref 를 created false 로 준다.
     갖춰지지 않았으면 내지 않고 isError 와 {error: not_ready, detail, missing}(auto_check 의 missing 과 같다). 그 밖의 실패도 isError 와
-    {error, detail} JSON."""
+    {error, detail} JSON.
+
+    stcx 권한 관문(plat:smarttwin — run_operation 이 보는 것)은 거치지 않는다 — 제출 계정(서비스 신원) 명의로 내므로 관문 스위치가
+    켜져 있어도 막지 않는다."""
     return await _auto_call(ctx, "POST", "/auto/submit",
                             body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream,
                                   "campaign_id": campaign_id})
