@@ -72,7 +72,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
         </Link>
         {job.status === 'running' && <Spinner className="text-primary" />}
         <span className="flex-1" />
-        {job.exit_code !== null && <span className="text-xs text-muted">exit {job.exit_code}</span>}
+        {job.exit_code !== null && <span className="text-xs text-muted" title="exit code">종료 코드 {job.exit_code}</span>}
         <span className="text-xs text-muted">{fmtDate(job.created_at)}</span>
         <Button size="sm" variant="ghost" onClick={onLogs} aria-label="로그 보기" title="로그 보기"><ScrollText size={14} aria-hidden /></Button>
         {active && !readOnly && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()} aria-label="작업 취소" title="작업 취소"><Ban size={14} aria-hidden /></Button>}
