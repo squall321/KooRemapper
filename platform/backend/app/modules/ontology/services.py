@@ -205,8 +205,10 @@ async def _ancestors(db, start_key: str) -> set[str]:
 async def lock_supersedes(db, *, wait: bool = True) -> None:
     """앞 판 줄(`supersedes`) 잠금 — 앞 판 선을 새로 긋거나 옮기는 길이 순환 검사 **앞에서** 쥔다(트랜잭션이 끝날 때 풀린다). 판 이름 잠금은
     판마다라 서로 다른 판 둘을 고치는 확정 둘(X@dv1 ← X@pv1 · X@pv1 ← X@dv1)을 줄 세우지 못했다 — 둘 다 상대의 굳지 않은 선을 못 보고
-    검사를 지나 고리가 굳었다(재검토 11-14 F-11). ★잠금 차례 — 리포트 행 → 판 이름 → 이것. 판 이름과 다른 열쇠 공간이다
-    (`hashtext('dynaforge.supersedes')`). `wait=False` 면 기다리지 않고 `ReportsBusy`(합침 옮기기의 누름)."""
+    검사를 지나 고리가 굳었다(재검토 11-14 F-11). ★잠금 차례 — 리포트 행 → **이것** → 판 이름. 판 이름보다 먼저다 — 받기의 이름 바뀜
+    반영은 과제마다 판 이름을 나눠 쥐는데(이것을 쥔 채 다음 과제의 이름을 기다린다), 이름을 쥔 확정이 이것을 기다리면 둘이 서로를
+    기다린다. 판 이름과 다른 열쇠 공간이다(`hashtext('dynaforge.supersedes')`). `wait=False` 면 기다리지 않고 `ReportsBusy`(합침 옮기기의
+    누름)."""
     if wait:
         await db.execute(text("select pg_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))
     elif not (await db.execute(text("select pg_try_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))).scalar():
@@ -299,13 +301,14 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
     if supersedes and supersedes == key:
         return {"ok": False, "error": "self_supersede", "detail": "자기를 앞 판으로 둘 수 없다"}
 
+    if supersedes:
+        await lock_supersedes(db)       # 앞 판 줄 잠금 — 리포트 행 다음 · 판 이름 앞(차례는 `lock_supersedes`)
     # ★판 이름 잠금(리포트 행 다음) — 같은 새 판을 다른 리포트가 지금 만들고 있으면 그것이 끝날 때까지 기다렸다가 그때의 판을
     #   읽는다(재검토 11-12 rr1 — 예전엔 둘째가 유일 제약에 걸렸다). 잠근 뒤 새로 읽는다(정체 맵의 옛 판 객체를 믿지 않는다).
     await lock_revision_names(db, [key])
     if supersedes:
-        # ★순환을 막는다 — 막지 않으면 개정 줄을 따라가는 질의가 **영원히 돈다.** 앞 판 줄 잠금(판 이름 다음)을 쥔 뒤에 본다 — 겹친
-        #   확정 둘이 서로의 굳지 않은 선을 못 보고 고리를 굳혔다(F-11). 살아 있는 앞 판 선을 모두 따라간다(`_ancestors`)
-        await lock_supersedes(db)
+        # ★순환을 막는다 — 막지 않으면 개정 줄을 따라가는 질의가 **영원히 돈다.** 앞 판 줄 잠금을 쥔 뒤에 본다 — 겹친 확정 둘이 서로의
+        #   굳지 않은 선을 못 보고 고리를 굳혔다(F-11). 살아 있는 앞 판 선을 모두 따라간다(`_ancestors`)
         if key in await _ancestors(db, supersedes):
             return {"ok": False, "error": "cycle",
                     "detail": f"{supersedes!r} 의 앞줄에 이미 {key!r} 가 있다"}
@@ -1729,8 +1732,8 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     names = [k for k, _ in first] + [revision_key(to_key, c) for _, c in first]
     try:
         held = await lock_reports(db, await _reports_on(db, names), wait=wait)
+        await lock_supersedes(db, wait=wait)     # 앞 판 선을 옮기고 순환을 끊는다 — 확정의 순환 검사와 줄 세운다(F-11 · 판 이름 앞)
         await lock_revision_names(db, names, wait=wait)
-        await lock_supersedes(db, wait=wait)     # 앞 판 선을 옮기고 순환을 끊는다 — 확정의 순환 검사와 줄 세운다(F-11)
         revs = await _task_revisions(db, [from_key])
         if [r.key for r in revs] != [k for k, _ in first]:
             raise ReportsBusy("옮길 판이 그새 달라졌다")

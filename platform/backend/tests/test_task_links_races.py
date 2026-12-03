@@ -833,3 +833,27 @@ async def test_two_overlapping_hand_confirms_cannot_commit_a_supersedes_cycle(db
         assert got_b["ok"] is False and got_b["error"] == "cycle", got_b
     finally:
         await _drop(uid, sid, [task])
+
+
+async def test_a_confirm_waiting_on_the_previous_line_lock_holds_no_revision_name(db):
+    """앞 판 줄 잠금은 판 이름보다 **먼저** 쥔다 — 받기의 이름 바뀜 반영은 그 잠금을 쥔 채 과제마다 판 이름을 나눠 쥐는데, 이름을 쥔 확정이
+    그 잠금을 기다리면 둘이 서로를 기다렸다(교착). 반영이 줄 잠금 · 판 이름 하나를 쥔 동안 앞 판을 적는 확정은 판 이름을 쥐지 않고 줄
+    잠금 앞에서 기다리므로, 반영이 그 확정의 판 이름을 이어서 쥘 수 있다."""
+    t = _tag()
+    task = f"LO-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as reflect, SessionLocal() as hand:
+            await onto.lock_supersedes(reflect)                                  # 반영이 앞 과제를 옮기며 쥔 것
+            await onto.lock_revision_names(reflect, [f"{task}@pre"])
+            job = asyncio.create_task(onto.set_revision(hand, await hand.get(ImpactReport, rid), task_key=task, code="dv1",
+                                                        supersedes=f"{task}@pre", decided_by="h@x"))
+            assert await _waits_on(reflect, job), "확정이 줄 잠금을 기다리지 않았다"
+            await asyncio.wait_for(onto.lock_revision_names(reflect, [f"{task}@dv1"]), 10)   # 다음 과제의 이름 — 교착이면 깨진다
+            await reflect.commit()
+            got = await asyncio.wait_for(job, 60)
+            await hand.commit()
+        assert got["ok"], got
+    finally:
+        await _drop(uid, sid, [task])
