@@ -128,13 +128,17 @@ async def _campaign(db, user: User, campaign_id: str | None):
     return c if c is not None and (src.is_service(user) or c.created_by == user.id) else None
 
 
+def _missing_campaign(campaign_id: str) -> dict:
+    return {"kind": "campaign", "why": f"판정에 쓸 캠페인 {campaign_id!r} 를 찾을 수 없거나 볼 수 없다(list_campaigns 의 id)"}
+
+
 async def check(db, user: User, subject: dict, profile: str, campaign_id: str | None = None) -> dict:
     """제출하지 않는다 — 읽기만(계약 §2 · §4-2). 빠진 것을 모두 모아 한 번에 말한다."""
     _profile(profile)
     missing: list[dict] = []
     subject = subject or {}
     if campaign_id and await _campaign(db, user, campaign_id) is None:
-        missing.append({"kind": "campaign", "why": f"판정에 쓸 캠페인 {campaign_id!r} 를 찾을 수 없거나 볼 수 없다(list_campaigns 의 id)"})
+        missing.append(_missing_campaign(campaign_id))
     if not subject.get("project"):
         missing.append({"kind": "project_key", "why": "이 세션의 허브 과제가 비었다 — update_session 의 task_key 로 넣는다"})
     if not subject.get("revision"):
@@ -217,11 +221,18 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
     db.add(run)
     try:
         await db.commit()
-    except IntegrityError:                       # 같은 idem_key 를 그사이 다른 호출이 냈다 — 그 실행을 돌려준다
+    except IntegrityError:
+        # 무엇이 어긋났는지는 다시 읽어 가린다 — 되감으면 읽은 객체(user …)가 만료돼 속성을 읽지 못한다(비동기 세션). 받은 글자만 쓴다.
         await db.rollback()
         dest.unlink(missing_ok=True)
-        old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one()
-        return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
+        old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
+        if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 그 실행을 돌려준다
+            return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
+        from app.models import Campaign
+        if campaign_id and await db.get(Campaign, str(campaign_id)) is None:
+            # 확인 뒤 · 커밋 전에 캠페인이 지워졌다(FK) — 중복으로 읽어 없는 실행을 찾다 500 이던 것(검토 3차). 확인과 같은 답을 준다.
+            raise AutoError("not_ready", "입력이 갖춰지지 않았다 — missing 을 본다", missing=[_missing_campaign(campaign_id)])
+        raise
     return {"run_ref": run_ref, "state": "queued", "created": True}
 
 

@@ -736,3 +736,53 @@ async def test_check_and_submit_refuse_a_campaign_the_caller_cannot_see(db, read
     finally:
         await _cleanup(uids)
         await _drop_campaigns(cids)
+
+
+async def test_a_campaign_deleted_between_check_and_commit_is_not_ready_and_a_racing_duplicate_returns_its_run(db, ready, monkeypatch):
+    """확인 뒤 · 커밋 전에 캠페인이 지워지면 FK 가 어긋난다 — 같은 idem_key 의 중복으로 읽어 없는 실행을 찾다 500 이던 것(검토 3차). 이제
+    다시 읽어 가린다: 그 idem_key 의 실행이 있으면 중복(그 실행을 돌려준다 — 예전 그대로), 캠페인이 사라졌으면 확인과 같은 not_ready(missing
+    campaign). 어느 쪽이든 실행 세션에 복사한 덱을 남기지 않는다."""
+    from app.models import Campaign
+    u = await _user(db)
+    uid, cids = u.id, []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        sid, subject = s.id, _subject(s)
+        root = storage.abs_path(storage.session_rel_dir(uid, "x")).parent
+        cid = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 100.0, "unit": "MPa"}])
+        cids.append(cid)
+        real_check, after_check = drop.check, []
+
+        async def check_then(db_, user, subject_, profile, campaign_id=None):
+            out = await real_check(db_, user, subject_, profile, campaign_id)
+            async with SessionLocal() as other:          # 확인이 끝난 뒤 · 커밋 전에 다른 요청이 한 일
+                await after_check[-1](other)
+                await other.commit()
+            return out
+        monkeypatch.setattr(drop, "check", check_then)
+
+        async def erase(other):
+            await other.execute(delete(Campaign).where(Campaign.id == cid))
+        after_check.append(erase)
+        key = uuid.uuid4().hex * 2
+        with pytest.raises(AutoError) as e:
+            await drop.submit(db, await db.get(User, uid), subject, "fullangle_26", key, cid)
+        assert e.value.error == "not_ready" and [m["kind"] for m in e.value.extra["missing"]] == ["campaign"], e.value.extra
+        await db.rollback()
+        assert (await db.execute(select(AutoRun).where(AutoRun.idem_key == key))).scalar_one_or_none() is None
+        assert [p for p in root.rglob("main.k") if sid not in str(p)] == [], "실행 세션에 복사한 덱이 남았다"
+
+        racing = uuid.uuid4().hex * 2
+        other_ref = uuid.uuid4().hex[:26].upper()
+
+        async def same_key(other):                       # 같은 idem_key 를 다른 호출이 먼저 냈다
+            other.add(AutoRun(run_ref=other_ref, idem_key=racing, profile="fullangle_26", subject=subject, stage="stcx",
+                              created_by=uid))
+        after_check.append(same_key)
+        got = await drop.submit(db, await db.get(User, uid), subject, "fullangle_26", racing)
+        assert got == {"run_ref": other_ref, "state": "running", "created": False}, got
+        assert [p for p in root.rglob("main.k") if sid not in str(p)] == [], "부딪힌 제출이 복사한 덱이 남았다"
+    finally:
+        await _cleanup([uid])
+        await _drop_campaigns(cids)
