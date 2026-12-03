@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ast
 import hashlib
 import json
+import shutil
+import subprocess
 
 import pytest
 
@@ -423,9 +425,11 @@ _SP_KIND = {"String": str, "Text": str, "Boolean": bool, "Integer": int, "Float"
 
 
 def _sp_named(path: Path, name: str):
-    """SP 소스의 모듈 수준 이름 하나 — 리터럴은 그 값, `re.compile("…")` 은 그 꼴(글자). AST 로 읽는다(import 하지 않는다)."""
+    """SP 소스의 모듈 수준 이름 하나 — 리터럴은 그 값, `re.compile("…")` 은 그 꼴(글자). AST 로 읽는다(import 하지 않는다). 형을 단
+    이름(`X: tuple[str, ...] = (…)`)도 읽는다."""
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == name:
+        target = node.targets[0] if isinstance(node, ast.Assign) else node.target if isinstance(node, ast.AnnAssign) else None
+        if getattr(target, "id", None) == name and node.value is not None:
             return node.value.args[0].value if isinstance(node.value, ast.Call) else ast.literal_eval(node.value)
     raise AssertionError(f"SP {path.name} 에 {name} 이 없다")
 
@@ -655,6 +659,87 @@ def test_our_definition_has_the_shape_sp_plans_with():
                       [{"slug": "a", "properties": [{"key": "k"}]}]):
             assert _wrong_shape_for_sp({name: value}) == [], (name, value)
     assert _wrong_shape_for_sp({}) == [] and _wrong_shape_for_sp([]) == ["(최상위) 표(객체)가 아니다"]
+
+
+# ── ⑦ 가져오기 사본 — 맨 위 `_` 칸을 뺀 정본(tools/ontology/make_import_copy.py) ─────────────────
+# SP 가져오기는 맨 위 모르는 칸(`_note` · `_version`)에 파일째 거절한다 — 정본 해석 어휘는 생산 쪽과 바이트 사본이라 그 칸을 싣고, 허브에는
+# 사본을 넣는다. 사본은 그 칸만 뺀 같은 꼴이다(머리말을 달 자리가 없다 — 맨 위 칸을 더하면 다시 거절된다).
+MAKE_COPY = ROOT / "tools" / "ontology" / "make_import_copy.py"
+CAE_COPY = OURS.with_name("dynaforge-cae.import.json")
+# 사본 · 우리 정의를 SP(f530538)가 아직 거절하는 자리 — 빈 허브 · 손 가져오기(`POST /ontology/import`)에서. 진짜 계획(importer.plan, 메모리
+# SQLite 탐침)도 이 둘로만 거절했다. 고칠 길은 사본 밖이다 — 어휘 칸의 도움말(정본 0.3 부터 211자 — 어휘 판으로 고친다)과 개정 타입의 `status`
+# (SP 예약 키 — StepForge cad_revision 도 같다. 예약 키를 경고로 돌리는 길 keep_reserved 는 받는다). 고치면 목록을 비운다.
+KNOWN_SP_REFUSALS = {"cae": ["types/cae_part.severity.help 211자 > 200자"], "core": ["types/dev_revision.status 는 SP 예약 키다"]}
+
+
+def _reserved_for_sp(doc: dict, reserved) -> list[str]:
+    """SP 가 새 타입 속성으로 거절하는 예약 키(`services.RESERVED_PROPERTY_KEYS` — 객체 행의 플랫폼 칸). 관계의 칸은 겹치지 않아 안 본다."""
+    return [f"types/{t.get('slug')}.{prop.get('key')} 는 SP 예약 키다" for t in doc.get("types") or []
+            for prop in t.get("properties") or [] if prop.get("key") in reserved]
+
+
+def test_the_committed_import_copy_is_what_the_generator_makes():
+    """사본은 손으로 고치지 않는다 — 생성기의 --check 가 커밋본과 같다고 해야 하고, 사본은 정본에서 맨 위 `_` 칸만 뺀 같은 꼴이다.
+    `_` 칸이 없는 우리 정의(dynaforge-core.json)는 그대로 넣으므로 사본이 없다."""
+    r = subprocess.run([sys.executable, "-I", str(MAKE_COPY), "--check"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in OURS.parent.glob("*.import.json")) == [CAE_COPY.name]
+    canon, raw = json.loads(CAE.read_text(encoding="utf-8")), CAE_COPY.read_text(encoding="utf-8")
+    copy = json.loads(raw)
+    assert {"_note", "_version"} <= set(canon) and copy == {k: v for k, v in canon.items() if not k.startswith("_")}
+    assert raw == json.dumps(copy, ensure_ascii=False, indent=2) + "\n" and \
+        CAE.read_text(encoding="utf-8") == json.dumps(canon, ensure_ascii=False, indent=2) + "\n", "정본과 같은 꼴이 아니다"
+    assert not [k for k in json.loads(OURS.read_text(encoding="utf-8")) if k.startswith("_")]
+
+
+def test_the_generator_check_catches_a_stale_or_a_stray_copy(tmp_path):
+    """판별력 — 사본이 정본과 다르거나(정본을 고치고 안 돌림) 정본 없는 사본이 남으면 --check 가 1, 생성기를 돌리면 다시 맞는다."""
+    tool = tmp_path / "tools" / "ontology" / MAKE_COPY.name
+    onto = tmp_path / "platform" / "core" / "ontology"
+    tool.parent.mkdir(parents=True)
+    onto.mkdir(parents=True)
+    shutil.copy(MAKE_COPY, tool)
+    for name in (CAE.name, CAE_COPY.name, OURS.name):
+        shutil.copy(OURS.with_name(name), onto / name)
+
+    def check() -> int:
+        return subprocess.run([sys.executable, "-I", str(tool), "--check"], capture_output=True, timeout=60).returncode
+
+    assert check() == 0
+    canon = json.loads((onto / CAE.name).read_text(encoding="utf-8"))
+    canon["groups"][0]["label"] += " 고침"
+    (onto / CAE.name).write_text(json.dumps(canon, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert check() == 1, "정본을 고치고 사본을 안 만들었다"
+    (onto / "old.import.json").write_text("{}\n", encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", str(tool)], capture_output=True, timeout=60).returncode == 0
+    assert check() == 0 and not (onto / "old.import.json").exists(), "생성기가 사본을 맞추고 정본 없는 사본을 지운다"
+    assert json.loads((onto / CAE_COPY.name).read_text(encoding="utf-8"))["groups"][0]["label"].endswith(" 고침")
+    (onto / CAE.name).write_text(json.dumps(canon, ensure_ascii=False), encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", str(tool), "--check"], capture_output=True, timeout=60).returncode != 0, \
+        "정본이 들여쓰기 2 꼴이 아니면 같은 꼴로 적을 수 없어 멈춘다"
+
+
+def test_the_import_copy_and_our_definition_pass_what_sp_import_checks():
+    """정본은 맨 위 칸에서 파일째 거절되고 사본은 그 자리를 지난다 — SP 가 모양 · 맨 위 칸 · 칸 이름 · 값의 길이와 허용값 · 종류 · 규칙 ·
+    예약 키로 거절할 자리를 우리 정의와 함께 본다(위 ③ ~ ⑥ 의 거울 그대로 + 예약 키). 남은 거절은 알려 둔 것뿐이어야 한다."""
+    if not (SP_IMPORTER.exists() and SP_MODELS.exists() and SP_SERVICES.exists()):
+        pytest.skip(f"submodule 이 없다: {SP_IMPORTER}")
+    sets, rules, color_re = _sp_key_sets(), _sp_value_rules(), _sp_named(SP_SERVICES, "COLOR_RE")
+    kinds = _sp_column_kinds()
+    shapes = [_sp_named(SP_IMPORTER, name) for name in ("LIST_FIELDS", "DICT_FIELDS", "SLUG_FIELDS")]
+    reserved = set(_sp_named(SP_SERVICES, "RESERVED_PROPERTY_KEYS"))
+    assert {"status", "key", "label"} <= reserved, "SP 의 예약 키를 읽지 못했다"
+    canon = json.loads(CAE.read_text(encoding="utf-8"))
+    assert [g for g in _unknown_to_sp(canon, sets) if g.startswith("(최상위)")] == ["(최상위) _note", "(최상위) _version"]
+    for name, doc in (("cae", json.loads(CAE_COPY.read_text(encoding="utf-8"))), ("core", json.loads(OURS.read_text(encoding="utf-8")))):
+        assert _wrong_shape_for_sp(doc) == [] and _unknown_to_sp(doc, sets) == [], name
+        assert _wrong_kind_for_sp(doc, kinds, shapes) == [] and _refused_by_sp_rules(doc, color_re) == [], name
+        assert _uses_what_is_not_mirrored(doc) == [], name
+        assert _refused_by_sp(doc, rules) + _reserved_for_sp(doc, reserved) == KNOWN_SP_REFUSALS[name], name
+    # 판별력 — 예약 키는 타입 칸에서만 잡는다(관계의 칸은 행의 properties 안이라 SP 도 안 막는다)
+    assert _reserved_for_sp({"types": [{"slug": "t", "properties": [{"key": "label"}, {"key": "x"}]}],
+                             "relation_types": [{"slug": "r", "properties": [{"key": "status"}]}]}, reserved) == \
+        ["types/t.label 는 SP 예약 키다"]
 
 
 # ── 판별력 — 흠을 정말 잡는가 ──────────────────────────────────────────────
