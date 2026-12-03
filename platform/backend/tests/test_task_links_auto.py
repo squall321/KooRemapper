@@ -1473,6 +1473,8 @@ async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the
         await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": c, "status": "active",
                                                       "updated_at": "T2"}])
         assert await onto.resolve_task(db, word) == (c, "alias"), "이름 풀기는 그대로 합친 곳을 따른다(D10 ①)"
+        seen = await onto.plan_task_links(db, scope=ImpactReport.id.in_([r1.id, r2.id]), count_kept=True)
+        assert seen["counts"]["kept_merged"] == 1, seen["counts"]       # 미리 보기도 적용 · 자동 잇기와 같은 수를 낸다
 
         got = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id])
         assert (got["linked"], got["kept_merged"], got["already"], got["unmatched"]) == (0, 1, 0, 1), got
@@ -1513,20 +1515,24 @@ async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
         await _task(db, a, task_code=code)
         r1 = await _rep(db, s, project=code, code="dv1")
         assert (await onto.link_from_eng_meta(db, r1))["key"] == f"{a}@dv1"
+        r0 = await _rep(db, s, project=code, code="dv1")                # 같은 판에 사람이 확정한 리포트 — kept_manual 이 먼저다
+        assert (await onto.set_revision(db, r0, task_key=a, code="dv1", decided_by="kim@x"))["ok"]
         await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a)
                          .values(deleted=True, moved_to=there))         # 층 1 이 옮겨 놓은 꼴(_settle_moved)
         await _task(db, b, task_code=code)                               # 같은 과제코드의 새 과제 — 이름은 이제 B 로 풀린다
         assert await onto.resolve_task(db, code) == (b, "task_code")
+        seen = await onto.plan_task_links(db, scope=ImpactReport.id.in_([r0.id, r1.id]), count_kept=True)
+        assert seen["counts"]["kept_merged"] == 1, seen["counts"]       # 미리 보기도 같은 판정 — 사람 판의 r0 은 kept_manual 이다
 
-        got = await onto.auto_link_tasks(db, report_ids=[r1.id])
-        assert (got["linked"], got["kept_merged"], got["already"]) == (0, 1, 0), got
+        got = await onto.auto_link_tasks(db, report_ids=[r0.id, r1.id])
+        assert (got["linked"], got["kept_merged"], got["kept_manual"], got["already"]) == (0, 1, 1, 0), got
         assert await _linked(db, r1.id) == [f"{a}@dv1"], "옮긴 과제의 판에서 새 과제의 판으로 옮겼다"
         assert await _rev(db, f"{b}@dv1") is None, "새 과제에 판을 만들었다"
         applied = await onto.apply_task_links(db, only=[code])          # 관리자 일괄 적용도 같은 길
-        assert (applied["linked"], applied["kept_merged"]) == (0, 1), applied
+        assert (applied["linked"], applied["kept_merged"], applied["kept_manual"]) == (0, 1, 1), applied
         waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
         assert waiting and (waiting[0]["moved_to"], waiting[0]["revisions"], waiting[0]["reports"]) \
-            == (there, [f"{a}@dv1"], 1), waiting
+            == (there, [f"{a}@dv1"], 2), waiting
 
         r2 = await _rep(db, s, project=code, code="dv1")                # 아직 안 이은 리포트는 새 과제로
         assert (await onto.auto_link_tasks(db, report_ids=[r2.id]))["linked"] == 1

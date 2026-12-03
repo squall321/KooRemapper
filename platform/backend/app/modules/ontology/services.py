@@ -886,7 +886,7 @@ def report_free_task(report: ImpactReport) -> str:
     return str(em.get("project") or report.project_name or "").strip()
 
 
-async def plan_task_links(db, *, limit: int | None = None, scope=None) -> dict:
+async def plan_task_links(db, *, limit: int | None = None, scope=None, count_kept: bool = False) -> dict:
     """★**계획이다 — 아무것도 쓰지 않는다.**
 
     자유 문자열별로 묶어서 「붙는 것」·「후보가 있는 것」·「못 붙인 것」 을 가른다.
@@ -896,6 +896,9 @@ async def plan_task_links(db, *, limit: int | None = None, scope=None) -> dict:
     리포트 검색과 같은 술어(소유 · 같은 소속)를 넘긴다 — 목록도 수도 그 사람이 읽을 수 있는 리포트만으로 센다(SRC-10).
     사람이 끊은 리포트(11-11)는 항목마다 `unlinked` 로, 수는 `counts.unlinked` 로 보인다 — 판정이 `links` 여도 적용 · 자동
     잇기가 건너뛴다.
+    `count_kept` 를 주면(미리 보기 라우트) 이미 이어진 판에 그대로 둘 리포트 수 `counts.kept_merged` 도 센다 — 판정이 `links` 인데
+    이어진 판의 과제를 허브가 합쳤거나 옮긴 리포트, 적용 · 자동 잇기가 내는 `kept_merged` 와 같은 판정(`_link_verdict`)이다. 자동
+    잇기는 제 판정을 따로 하므로 이 셈을 건너뛴다.
     """
     # 칸 셋만 읽는다 — 리포트 행 통째(parts · findings · summary …)는 수천 건이면 수백 MB 이고, 받기마다 도는 자동 잇기
     # (SRC-09 — `auto_link_tasks`)가 이 길로 전부를 본다. 행은 `report_free_task` 가 읽는 칸(eng_meta · project_name)을 다 가졌다.
@@ -954,6 +957,10 @@ async def plan_task_links(db, *, limit: int | None = None, scope=None) -> dict:
         "unmatched": sum(1 for e in plan if e["verdict"] == "unmatched"),
         "unlinked": sum(1 for r in reps if r.id in marks),
     }
+    if count_kept:
+        target = {rid: e["task_key"] for e in plan if e["verdict"] == "links" for rid in e["reports"]}
+        counts["kept_merged"] = sum(1 for rid, st in (await _link_state(db, sorted(target))).items()
+                                    if _link_verdict(target[rid], st) == "kept_merged")
     # ★붙은 수만 말하지 않는다. 못 붙인 수와 **이름조차 없는 리포트 수**를 같이 말한다 —
     #   그것을 빼면 "다 붙었다" 가 거짓이 된다.
     return {"counts": counts, "plan": plan, "reports_without_a_name": sorted(no_name)}
@@ -1054,18 +1061,7 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
         return out
 
     def decide(rid: str, s: dict) -> str:
-        if s["marked"]:
-            return "skipped_unlinked"
-        if not s["code"]:
-            return "skipped_no_code"
-        key = revision_key(target[rid], s["code"])
-        if s["live"] == {key}:
-            return "already"
-        if s["human"] - {key}:
-            return "kept_manual"
-        if s["merged"] - {key}:
-            return "kept_merged"        # 이어진 판의 과제를 허브가 합쳤거나 옮겼다 — 관리자가 옮긴다(사용자 결정 12-03 · 11-30)
-        return "write"
+        return _link_verdict(target[rid], s)
 
     pending = []
     for rid, s in (await _link_state(db, sorted(target))).items():
@@ -1101,6 +1097,23 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
         elif len(out["refused"]) < _REFUSED_KEEP:
             out["refused"].append({"report": rid, "why": got.get("error")})
     return out
+
+
+def _link_verdict(task_key: str, s: dict) -> str:
+    """자동 잇기가 리포트 하나를 어떻게 가르나 — `task_key` 는 이름이 풀린 과제, `s` 는 `_link_state` 의 한 줄. 쓸 것이면 `write`,
+    아니면 그 수의 이름(`auto_link_tasks` 머리글). 미리 보기의 `counts.kept_merged` 도 이 판정으로 센다 — 두 벌로 두면 갈린다."""
+    if s["marked"]:
+        return "skipped_unlinked"
+    if not s["code"]:
+        return "skipped_no_code"
+    key = revision_key(task_key, s["code"])
+    if s["live"] == {key}:
+        return "already"
+    if s["human"] - {key}:
+        return "kept_manual"
+    if s["merged"] - {key}:
+        return "kept_merged"        # 이어진 판의 과제를 허브가 합쳤거나 옮겼다 — 관리자가 옮긴다(사용자 결정 12-03 · 11-30)
+    return "write"
 
 
 async def _link_state(db, ids: list[str]) -> dict[str, dict]:

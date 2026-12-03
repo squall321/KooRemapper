@@ -4812,7 +4812,8 @@ OntologyObjectOut = _shape("OntologyObjectOut", {
 })
 PlanTaskLinksOut = _shape("PlanTaskLinksOut", {
     "scope": "all(시스템 관리자 — 리포트 전부) · readable(읽을 수 있는 리포트만)",
-    "counts": "reports · reports_without_a_name · strings(자유 문자열 전체 수) · links · proposal · unmatched(판정한 문자열 기준) · unlinked",
+    "counts": "reports · reports_without_a_name · strings(자유 문자열 전체 수) · links · proposal · unmatched(판정한 문자열 기준) · unlinked · "
+              "kept_merged(붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 적용 · 자동 잇기가 그대로 둘 리포트 수 — 적용이 내는 수와 같은 판정)",
     "plan": "자유 문자열별 판정(문자열 정렬 순) — free · reports · n_reports · codes · task_key · how · verdict(links · proposal · "
             "unmatched) · candidates · ambiguous · alias_missing · unlinked",
     "reports_without_a_name": "과제 이름조차 없는 리포트 id",
@@ -5126,7 +5127,8 @@ async def plan_task_links(
     - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은
       까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다 — 아직 안 이은 리포트만이다
       (이미 합쳐진 과제의 판에 이어진 리포트는 자동 잇기 · 일괄 적용이 옮기지 않는다).
-      `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
+      `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다). `counts.kept_merged` — 붙는 것인데
+      이어진 판의 과제를 허브가 합쳤거나 옮겨 자동 잇기 · 일괄 적용이 그대로 둘 리포트 수(적용이 내는 `kept_merged` 와 같은 판정).
     ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
     아니다). 시스템
     관리자는 전부다(`all`)."""

@@ -345,9 +345,11 @@ async def plan_links(
     로그인한 누구나 읽는다(SRC-10, 11-10). ★일반 사용자에게는 **읽을 수 있는 리포트만**(소유 · 같은 소속 — 리포트 검색과
     같은 술어) 들고, 수도 그것으로 센다 — 리포트 수치가 새지 않게(일반 보기에서 `cae_*` 를 뺀 10-31 결정과 같은 까닭, 사용자
     결정 11-10). 시스템 관리자는 전부다. `scope` 가 어느 쪽인지 말한다(`all` · `readable`). 적용(POST …/apply)은 관리자 그대로다.
+    `counts.kept_merged` — 붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 적용 · 자동 잇기가 옮기지 않고 그대로 둘 리포트 수(적용이
+    내는 수와 같은 판정).
     """
     scope = _report_scope(request, user)            # 리포트 검색 · 상세와 같은 술어 — 두 벌로 두면 갈린다
-    got = await svc.plan_task_links(db, limit=limit, scope=scope)
+    got = await svc.plan_task_links(db, limit=limit, scope=scope, count_kept=True)
     return ok({"scope": _scope_label(scope), **got})
 
 
