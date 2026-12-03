@@ -2,10 +2,11 @@
 MCP system tools. Shows what's healthy and what web/MCP each support."""
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -243,6 +244,24 @@ _PARITY = [
     {"feature": "MCP 토큰 발급", "web": True, "mcp": False, "note": "보안상 웹 전용"},
     {"feature": "사용자 관리(admin)", "web": True, "mcp": False},
 ]
+
+
+# 대표 업무 표 — 정본은 MCP 서버 옆 guide.json 하나다(MCP get_guide 가 읽는 그 파일 · 백엔드 시험 test_mcp_guide.py 가 도구 이름을 대조).
+# API · MCP 인스턴스 둘 다 리포를 /workspace 로 붙여(infra/scripts/start.sh) 같은 파일을 읽는다 — 위 도구 수 세기와 같은 길이다. 사본을 두지
+# 않는다(두 벌이면 한쪽만 고쳐진다).
+_GUIDE_JSON = _MCP_SERVER_SRC.parent / "guide.json"
+
+
+@router.get("/system/guide")
+async def guide(_user: User = Depends(get_current_user)):
+    """대표 업무 다섯(guide.json) — 콘솔 길잡이 화면이 읽는다. 업무마다 key · title · purpose · steps(MCP 도구 이름 차례) · entry_tool ·
+    writes · note. `_` 로 시작하는 칸(주석)은 싣지 않는다. 파일을 못 읽으면 503(빈 표로 답하지 않는다)."""
+    try:
+        raw = json.loads(_GUIDE_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            f"길잡이 표(guide.json)를 읽지 못했습니다 — {type(exc).__name__}")
+    return ok({k: v for k, v in raw.items() if not k.startswith("_")})
 
 
 @router.get("/system/capabilities")
