@@ -19,6 +19,9 @@ import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { SeverityBadge } from '@/shared/components/Labels'
 import { REPORT_KIND_LABEL } from '@/shared/lib/labels'
+import axios from 'axios'
+import type { UploadProgress } from '@/shared/api/endpoints'
+import { UploadBar } from '@/shared/components/UploadBar'
 
 function fmt(n: number | null | undefined, d = 1): string {
   return n == null ? '—' : Number(n).toFixed(d)
@@ -34,10 +37,22 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
 
   const reports = useQuery({ queryKey: ['reports', sessionId], queryFn: () => listReports(sessionId) })
 
+  // 올리기 진행 · 멈추기 — 리포트 HTML 은 수백 MB 까지 간다(올리는 동안 멈춘 화면처럼 보이지 않게)
+  const [prog, setProg] = useState<UploadProgress | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const track = (size: number) => {
+    const ac = new AbortController()
+    abortRef.current = ac
+    setProg({ loaded: 0, total: size || null })
+    return { onProgress: setProg, signal: ac.signal }
+  }
+  const failed = (e: unknown) => setErr(axios.isCancel(e) ? '올리기를 멈췄습니다.' : errorMessage(e))
+  const settled = () => { setProg(null); abortRef.current = null }
   const upload = useMutation({
-    mutationFn: (f: File) => ingestReport(sessionId, f),
+    mutationFn: (f: File) => ingestReport(sessionId, f, undefined, track(f.size)),
     onSuccess: (r) => { setErr(null); setOpenId(r.id); qc.invalidateQueries({ queryKey: ['reports', sessionId] }) },
-    onError: (e) => setErr(errorMessage(e)),
+    onError: failed,
+    onSettled: settled,
   })
   const del = useMutation({
     mutationFn: (id: string) => deleteReport(id),
@@ -51,13 +66,15 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
   const [proj, setProj] = useState('')
   const intake = useMutation({
     mutationFn: (v: { file: File; kfile: File | null; project: string }) =>
-      reportIntake({ file: v.file, kfile: v.kfile, session_id: sessionId, project: v.project || undefined }),
+      reportIntake({ file: v.file, kfile: v.kfile, session_id: sessionId, project: v.project || undefined },
+                   track(v.file.size + (v.kfile?.size ?? 0))),
     onSuccess: (r) => {
       setErr(null); setOpenId(r.report_id); setShowIntake(false)
       setRptFile(null); setKFile(null); setProj('')
       qc.invalidateQueries({ queryKey: ['reports', sessionId] })
     },
-    onError: (e) => setErr(errorMessage(e)),
+    onError: failed,
+    onSettled: settled,
   })
 
   return (
@@ -79,7 +96,10 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
         </div>}
       </CardHeader>
       <CardBody className="p-0">
-        {err && <div className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-wrap">{err}</div>}
+        {(upload.isPending || intake.isPending) && (
+          <UploadBar progress={prog} label="리포트를 올리는 중" onCancel={() => abortRef.current?.abort()} />
+        )}
+        {err && <div role="alert" className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-wrap">{err}</div>}
         {showIntake && (
           <div className="px-3 py-2 border-b border-border space-y-1.5 text-xs bg-muted/5">
             <div className="text-muted">리포트 + 원본 K파일을 한 번에 반입 — 세션·링크까지 자동. 대용량은 .gz 로.</div>

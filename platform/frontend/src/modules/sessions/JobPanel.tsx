@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, FileText, ScrollText, Ban, AlertTriangle, ClipboardCopy, LifeBuoy, Image as ImageIcon } from 'lucide-react'
+import { Download, FileText, ScrollText, Ban, AlertTriangle, ClipboardCopy, LifeBuoy, Image as ImageIcon, PackageOpen } from 'lucide-react'
 import {
-  cancelJob, downloadFile, downloadJobDiagnostics, getJobDiagnostics, getJobLogs, svgBlobUrl,
+  cancelJob, downloadFile, downloadJobDiagnostics, downloadJobOutputs, getJobDiagnostics, getJobLogs, svgBlobUrl,
   getJobOutputs, listSessionJobs,
 } from '@/shared/api/endpoints'
 import type { Job } from '@/shared/api/types'
@@ -81,6 +81,14 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
     mutationFn: () => cancelJob(job.id),
     onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', sessionId] }),
   })
+  // 내려받기 · 묶음 받기 실패(주소 발급 410 · 409 등)를 조용히 삼키지 않는다
+  const [dlErr, setDlErr] = useState<string | null>(null)
+  const fetchOne = (id: number, name: string) => downloadFile(sessionId, id, name).then(() => setDlErr(null)).catch((e) => setDlErr(errorMessage(e)))
+  const fetchAll = useMutation({
+    mutationFn: () => downloadJobOutputs(job.id),
+    onSuccess: () => setDlErr(null),
+    onError: (e) => setDlErr(errorMessage(e)),
+  })
   return (
     <li className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
@@ -123,9 +131,9 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
         <div className="flex flex-wrap gap-1 mt-1">
           {outs.data.map((f) => (
             <span key={f.id} className="inline-flex items-center gap-1">
-              <button onClick={() => downloadFile(sessionId, f.id, f.filename)}
+              <button onClick={() => fetchOne(f.id, f.filename)} title={`${f.filename} 내려받기`}
                 className="inline-flex items-center gap-1 text-xs rounded bg-success/15 text-success px-2 py-0.5 hover:opacity-80">
-                <Download size={11} /> {f.filename}
+                <Download size={11} aria-hidden /> {f.filename}
               </button>
               {/* 그림 산출물은 받기 전에 **볼 수** 있어야 한다 — 지금까지 프런트에 서버가 구운
                   그림을 띄울 자리가 아예 없었다(`<img` 태그 0건). */}
@@ -137,8 +145,16 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
               )}
             </span>
           ))}
+          {/* 산출이 여럿이면 하나씩 누르지 않게 — 서버가 zip 으로 묶어 흘려 보낸다 */}
+          {outs.data.length > 1 && (
+            <button onClick={() => fetchAll.mutate()} disabled={fetchAll.isPending}
+              className="inline-flex items-center gap-1 text-xs rounded border border-success/40 text-success px-2 py-0.5 hover:bg-success/10 disabled:opacity-50">
+              {fetchAll.isPending ? <Spinner /> : <PackageOpen size={11} aria-hidden />} 출력 모두 받기(zip)
+            </button>
+          )}
         </div>
       )}
+      {dlErr && <div role="alert" className="text-xs text-danger mt-1 whitespace-pre-line">내려받지 못했습니다 — {dlErr}</div>}
       {figUrl && (
         <div className="mt-2">
           {/* ⚠ `<img>` 로만 띄운다 — SVG 안 스크립트가 실행되지 않는 유일한 경로다.

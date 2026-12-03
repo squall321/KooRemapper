@@ -73,13 +73,24 @@ export async function deleteSession(id: string): Promise<void> {
 }
 
 // files
-export async function uploadFiles(sessionId: string, files: File[]): Promise<SessionFile[]> {
+/** 올리기 진행 — 보낸 바이트 · 전체(모르면 null). 큰 덱 · 리포트를 올리는 동안 화면이 멈춘 것처럼 보이지 않게. */
+export type UploadProgress = { loaded: number; total: number | null }
+export type UploadOpts = { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal }
+function progressOpts(o?: UploadOpts) {
+  return {
+    signal: o?.signal,
+    onUploadProgress: o?.onProgress
+      ? (e: { loaded: number; total?: number }) => o.onProgress!({ loaded: e.loaded, total: e.total ?? null })
+      : undefined,
+  }
+}
+export async function uploadFiles(sessionId: string, files: File[], opts?: UploadOpts): Promise<SessionFile[]> {
   const fd = new FormData()
   // 폴더로 고른 파일은 `webkitRelativePath` 에 하위 경로가 들어 있다. 그 경로를 파트 이름으로
   // 실어 보내야 서버가 `sub/part.k` 를 그대로 저장한다 — 눕히면 산출물의 `*INCLUDE sub/part.k`
   // 가 가리킬 곳이 없어지고, LS-DYNA 는 인클루드를 따라가므로 거기서 깨진다.
   for (const f of files) fd.append('files', f, f.webkitRelativePath || f.name)
-  const { data } = await api.post(`/sessions/${sessionId}/files`, fd)
+  const { data } = await api.post(`/sessions/${sessionId}/files`, fd, progressOpts(opts))
   return unwrap<SessionFile[]>(data)
 }
 
@@ -111,14 +122,26 @@ export async function extractConnectivity(
   )
   return unwrap<ModelMeta>(data)
 }
-export async function downloadFile(sessionId: string, fileId: number, filename: string): Promise<void> {
-  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const url = URL.createObjectURL(res.data as Blob)
+/** 한 번 쓰는 짧은 주소로 브라우저가 직접 흘려 받는다 — 예전처럼 통째로 메모리 blob 을 만들지 않는다(수백 MB 덱이면 탭이 그만큼
+ *  먹고 다 받기 전에는 내려받기 표시도 없었다). 주소는 60초 · 한 번(백엔드 app/shared/download_links.py). */
+type DownloadLink = { path: string; filename: string; expires_in: number }
+function followLink(link: DownloadLink) {
   const a = document.createElement('a')
-  a.href = url
-  a.download = filename
+  a.href = `${api.defaults.baseURL}${link.path}`
+  a.download = link.filename
+  a.rel = 'noopener'
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  a.remove()
+}
+export async function downloadFile(sessionId: string, fileId: number, _filename?: string): Promise<void> {
+  const { data } = await api.post(`/sessions/${sessionId}/files/${fileId}/link`)
+  followLink(unwrap<DownloadLink>(data))
+}
+/** 작업 산출 전부를 zip 하나로(서버가 묶는다) — 같은 한 번 쓰는 주소. 산출이 없으면 409. */
+export async function downloadJobOutputs(jobId: string): Promise<void> {
+  const { data } = await api.post(`/jobs/${jobId}/outputs/link`)
+  followLink(unwrap<DownloadLink>(data))
 }
 
 // operations
@@ -433,11 +456,11 @@ export async function listReports(sessionId: string): Promise<ReportListItem[]> 
   const { data } = await api.get(`/sessions/${sessionId}/reports`)
   return unwrap<ReportListItem[]>(data)
 }
-export async function ingestReport(sessionId: string, file: File, kind?: string): Promise<Report> {
+export async function ingestReport(sessionId: string, file: File, kind?: string, opts?: UploadOpts): Promise<Report> {
   const fd = new FormData()
   fd.append('file', file)
   if (kind) fd.append('kind', kind)
-  const { data } = await api.post(`/sessions/${sessionId}/reports`, fd)
+  const { data } = await api.post(`/sessions/${sessionId}/reports`, fd, progressOpts(opts))
   return unwrap<Report>(data)
 }
 /** 원샷 반입 — 리포트+K파일(+scenario)을 한 호출로. .gz 가능(서버가 해제). */
@@ -448,7 +471,7 @@ export interface ReportIntakeResult {
 export async function reportIntake(opts: {
   file: File; kfile?: File | null; scenario?: File | null; session_id?: string;
   kind?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
-}): Promise<ReportIntakeResult> {
+}, up?: UploadOpts): Promise<ReportIntakeResult> {
   const fd = new FormData()
   fd.append('file', opts.file)
   if (opts.kfile) fd.append('kfile', opts.kfile)
@@ -457,7 +480,7 @@ export async function reportIntake(opts: {
     const v = opts[k]
     if (v) fd.append(k, v)
   }
-  const { data } = await api.post('/reports/intake', fd)
+  const { data } = await api.post('/reports/intake', fd, progressOpts(up))
   return unwrap<ReportIntakeResult>(data)
 }
 export async function getReport(reportId: string): Promise<Report> {

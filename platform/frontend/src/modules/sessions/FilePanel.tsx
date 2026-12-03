@@ -13,6 +13,9 @@ import { ConnectivityView } from './ConnectivityView'
 import { ImportPicker } from './sharing'
 import { QueryError } from '@/shared/components/QueryError'
 import { FileKindBadge } from '@/shared/components/Labels'
+import axios from 'axios'
+import type { UploadProgress } from '@/shared/api/endpoints'
+import { UploadBar } from '@/shared/components/UploadBar'
 
 // readOnly — 공유받은 남의 세션(같은 그룹 공유): 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다.
 export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: string; files: SessionFile[]; readOnly?: boolean }) {
@@ -29,11 +32,21 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
     queryKey: ['session', sessionId, 'includes'],
     queryFn: () => getIncludeStatus(sessionId),
   })
+  // 올리기 진행 · 멈추기 — 큰 덱은 몇 분이 걸린다(멈추면 서버는 아무것도 남기지 않는다)
+  const [prog, setProg] = useState<UploadProgress | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
   const upload = useMutation({
-    mutationFn: (fl: File[]) => uploadFiles(sessionId, fl),
+    mutationFn: (fl: File[]) => {
+      const ac = new AbortController()
+      abortRef.current = ac
+      setProg({ loaded: 0, total: fl.reduce((n, f) => n + f.size, 0) || null })
+      return uploadFiles(sessionId, fl, { onProgress: setProg, signal: ac.signal })
+    },
     onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }); inc.refetch() },
-    onError: (e) => setErr(errorMessage(e)),
+    onError: (e) => setErr(axios.isCancel(e) ? '올리기를 멈췄습니다.' : errorMessage(e)),
+    onSettled: () => { setProg(null); abortRef.current = null },
   })
+  const download = (f: SessionFile) => downloadFile(sessionId, f.id, f.filename).catch((e) => setErr(errorMessage(e)))
   const del = useMutation({
     mutationFn: (id: number) => deleteFile(sessionId, id),
     onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }); inc.refetch() },
@@ -82,7 +95,8 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
         </div>
       )}
       <CardBody className="p-0">
-        {err && <div className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-line">{err}</div>}
+        {upload.isPending && <UploadBar progress={prog} label="파일을 올리는 중" onCancel={() => abortRef.current?.abort()} />}
+        {err && <div role="alert" className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-line">{err}</div>}
         {/* 인클루드 검사가 실패하면 「빠진 것 없음」 이 아니다 — 못 쟀다고 말한다 */}
         {inc.isError && <QueryError className="m-2" error={inc.error} onRetry={() => inc.refetch()} what="*INCLUDE 검사를 하지 못했습니다" />}
         {/* 인클루드가 빠져 있으면 op 은 성공하고 산출물이 깨진다 — 실행 전에 보이게 한다. */}
@@ -167,7 +181,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                         <Box size={14} aria-hidden />
                       </Link>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => downloadFile(sessionId, f.id, f.filename)} aria-label={`${f.filename} 내려받기`} title="내려받기"><Download size={14} aria-hidden /></Button>
+                    <Button size="sm" variant="ghost" onClick={() => download(f)} aria-label={`${f.filename} 내려받기`} title="내려받기"><Download size={14} aria-hidden /></Button>
                     {readOnly ? (
                       <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기" aria-label={`${f.filename} 내 세션으로 가져오기`} aria-expanded={importing === f.id}
                               onClick={() => setImporting(importing === f.id ? null : f.id)}><CopyPlus size={14} /></Button>
