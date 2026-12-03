@@ -379,7 +379,8 @@ async def cancel(db, user: User, run_ref: str) -> dict:
     stcx, _ = await _jobs(db, run)
     if run.stage != "stcx" or stcx is None or stcx.status != "queued":
         raise AutoError("not_cancellable", "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)")
-    stcx.status, stcx.error_summary = "canceled", "자동 파이프라인 취소"
+    # 끝난 시각은 이 트랜잭션 안의 DB 시각 — 없으면 바뀐 것 목록에 job.finished 가 영영 안 났다(검토 2차 · changes/services.py 머리글)
+    stcx.status, stcx.error_summary, stcx.finished_at = "canceled", "자동 파이프라인 취소", func.clock_timestamp()
     _close(run, "cancelled", "내기 전에 취소했다")
     await db.commit()
     return {"run_ref": run.run_ref, "state": "cancelled"}

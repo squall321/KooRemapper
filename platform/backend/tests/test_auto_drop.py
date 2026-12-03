@@ -302,6 +302,31 @@ async def test_cancel_only_before_it_reaches_the_cluster_and_others_cannot_see_t
         await _cleanup([u, other])
 
 
+async def test_a_run_cancelled_before_the_cluster_stamps_its_stcx_job_so_job_finished_comes(db, ready, monkeypatch):
+    """내기 전에 취소한 실행의 stcx 잡은 끝난 시각을 취소 트랜잭션 안의 DB 시각으로 단다 — 없으면 그 잡의 job.finished 가 바뀐 것 목록에
+    영영 안 났다(검토 2차). 울타리는 걷는다(test_changes_fence 가 잰다)."""
+    from app.modules.changes import services as changes_svc
+
+    async def open_ended(_db):
+        return datetime.max.replace(tzinfo=timezone.utc), ""
+    monkeypatch.setattr(changes_svc, "_horizon", open_ended)
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got = await drop.submit(db, u, _subject(s), "fullangle_26", uuid.uuid4().hex * 2)
+        assert (await drop.cancel(db, u, got["run_ref"]))["state"] == "cancelled"
+        job = await db.get(Job, (await db.get(AutoRun, got["run_ref"])).stcx_job_id)
+        await db.refresh(job)
+        assert job.status == "canceled" and job.finished_at is not None and job.finished_at >= job.created_at, job.finished_at
+        feed = await changes_svc.changes(db, u, affiliation="", cursor=None, since=job.created_at,
+                                         kinds=[changes_svc.JOB_FINISHED], limit=500)
+        seen = [e for e in feed["events"] if e["id"] == job.id]
+        assert seen and seen[0]["status"] == "canceled" and seen[0]["at"] == job.finished_at, seen
+    finally:
+        await _cleanup([u])
+
+
 async def test_a_finished_stcx_job_without_a_slurm_number_fails_plainly(db, ready):
     """제출 응답을 잃고 work_dir 로 되찾은 잡은 Slurm 번호가 없을 수 있다 — 후처리 예약을 걸 키가 없으니 까닭과 함께 실패다."""
     u = await _user(db)
