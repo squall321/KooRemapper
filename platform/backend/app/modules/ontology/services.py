@@ -474,9 +474,21 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
     live = set((await db.execute(select(OntoRelation.dst_key).where(
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.src_key == str(report.id), OntoRelation.deleted.is_(False)))).scalars().all())
-    if live == {target}:
+    if live == {target} and not await _dead_revisions(db, [target]):
         return {"ok": True, "key": target, "already": True}
     return await set_revision(db, report, task_key=key, code=code, source=SOURCE_RULE)
+
+
+async def _dead_revisions(db, keys) -> set[str]:
+    """이 판 key 가운데 우리 판 객체가 없거나 지워진 것 — 그 판에 선이 살아 있어도 「이미 이어져 있다」 가 아니다(쓰는 길이 판 객체를
+    되살린다 — `set_revision`). 예전엔 `already` 로 지나가 지워진 판 객체가 남았다(기계 잇기 둘 P1)."""
+    keys = sorted(set(keys))
+    if not keys:
+        return set()
+    alive = set((await db.execute(select(OntoObject.key).where(
+        OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
+        OntoObject.key.in_(keys)))).scalars())
+    return set(keys) - alive
 
 
 # ── 어긋남 ─────────────────────────────────────────────────────────────────
@@ -1136,7 +1148,7 @@ def _link_verdict(task_key: str, s: dict) -> str:
     if not s["code"]:
         return "skipped_no_code"
     key = revision_key(task_key, s["code"])
-    if s["live"] == {key}:
+    if s["live"] == {key} and key not in s["dead"]:
         return "already"
     if s["human"] - {key}:
         return "kept_manual"
@@ -1146,11 +1158,13 @@ def _link_verdict(task_key: str, s: dict) -> str:
 
 
 async def _link_state(db, ids: list[str]) -> dict[str, dict]:
-    """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human", "merged"}`. 잠그기 전에 고를 때와 잠근 뒤 다시 볼 때
-    같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는 허브가 합쳤거나
-    다른 타입으로 옮긴 과제의 판으로 이어진 선의 판 key 들이다(`_revisions_of_merged_tasks`).
+    """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human", "merged", "dead"}`. 잠그기 전에 고를 때와 잠근 뒤
+    다시 볼 때 같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는
+    허브가 합쳤거나 다른 타입으로 옮긴 과제의 판으로 이어진 선의 판 key 들(`_revisions_of_merged_tasks`), `dead` 는 선은 살아 있는데 우리
+    판 객체가 없거나 지워진 판 key 들이다(`_dead_revisions`).
     """
-    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set()} for rid in ids}
+    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set(), "dead": set()}
+          for rid in ids}
     if not ids:
         return st
     for row in (await db.execute(select(ImpactReport.id, ImpactReport.eng_meta, ImpactReport.project_name)
@@ -1162,8 +1176,11 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
         OntoRelation.src_key.in_(ids), OntoRelation.deleted.is_(False)))).all()
     legacy = await _manual_revisions(db, [dst for _, dst, props in edges if not (props or {}).get("link_source")])
     merged = await _revisions_of_merged_tasks(db, [dst for _, dst, _ in edges])
+    dead = await _dead_revisions(db, [dst for _, dst, _ in edges])
     for src, dst, props in edges:
         st[src]["live"].add(dst)
+        if dst in dead:
+            st[src]["dead"].add(dst)
         if _human_link(props, dst, legacy):         # 리포트마다 — 이 리포트의 선을 사람이 이었나(R5)
             st[src]["human"].add(dst)
         if dst in merged:

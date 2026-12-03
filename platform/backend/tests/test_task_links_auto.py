@@ -1558,6 +1558,33 @@ async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revisio
         await db.rollback()
 
 
+@pytest.mark.parametrize("via", ["ingest", "round"])
+async def test_a_line_on_a_deleted_revision_object_is_not_already_and_brings_the_object_back(db, via):
+    """선은 그 판에 살아 있는데 판 객체가 지워져 있으면(손으로 만든 꼴 — 앱의 길로는 안 생긴다고 읽었다) 「이미 이어져 있다」 가 아니다 —
+    예전엔 `already` 로 쓰지 않고 지나가 판 객체가 지워진 채 남았다(보기는 선을 보이는데 과제 이력에는 리포트가 없다 — 기계 잇기 둘 P1).
+    이제 쓰는 길로 가 판 객체를 되살린다. 인제스트 때 잇기 · 자동 잇기 둘 다."""
+    from sqlalchemy import update as upd
+    t = _tag()
+    a = f"P1A-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        await db.execute(upd(OntoObject).where(OntoObject.type_slug == onto.TYPE_REVISION, OntoObject.key == f"{a}@dv1")
+                         .values(deleted=True))
+        if via == "ingest":
+            got = await onto.link_from_eng_meta(db, r)
+            assert got["ok"] and not got.get("already"), got
+        else:
+            got = await onto.auto_link_tasks(db, report_ids=[r.id])
+            assert (got["linked"], got["already"]) == (1, 0), got
+        assert not (await _rev(db, f"{a}@dv1")).deleted, "지워진 판 객체가 그대로다"
+        assert await _linked(db, r.id) == [f"{a}@dv1"]
+    finally:
+        await db.rollback()
+
+
 async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
     """허브가 과제를 다른 타입으로 옮겼을 때(`moved_to` — 키트 11-28 · 규칙 17)도 합침과 같다(사용자 결정 11-30 층 2 「알리고 사람이
     옮긴다」 · 12-03 「이미 이어진 것은 옮기지 않는다」). 같은 과제코드의 새 과제가 와서 이름이 그쪽으로 풀려도, 옮긴 과제의 판에 이미 이어진
