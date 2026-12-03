@@ -57,3 +57,5 @@
 - subtract_existing 빈 세트 「그 쌍은 건너뛴다」 — 한쪽이라도 비면 세트 · 접촉을 쓰지 않고 「다 묶여 있어 건너뛴다」 한 줄. 두 op 모두.
 - battery 안 쓰는 카드 「둘 다 뺀다」 — SECID 50 · no_impactor dent/side 의 변위 곡선 9901.
 - D10 이름 — ④ lines[] 의 새 칸 `confirmed_label`(확정 때 남긴 이름 · 규칙 선은 null) ③ 7-1 원장의 다섯째 상태 `unknown`.
+- 이름 둘 — D18 플래그 `--strict-no-write`(YAML `strict_no_write: true`) · D10 ② 사람 다리 끝 표지 `dst_state`(merged · gone · moved — 과제
+  task_state 와 같은 낱말).
