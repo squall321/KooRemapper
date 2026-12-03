@@ -153,7 +153,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
               return (
                 <li key={f.id} className="text-sm">
                   <div className="flex items-center gap-2 px-3 py-2">
-                    <button onClick={() => setExpanded(open ? null : f.id)} className="text-muted">
+                    <button onClick={() => setExpanded(open ? null : f.id)} className="text-muted" aria-expanded={open} aria-label={`${f.filename} ${open ? '접기' : '자세히'}`}>
                       <ChevronRight size={14} className={open ? 'rotate-90 transition' : 'transition'} />
                     </button>
                     <FileText size={14} className="text-muted shrink-0" />
@@ -162,16 +162,17 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                     {typeof m.nodes === 'number' && <span className="text-xs text-muted">{m.nodes}N/{m.elements}E</span>}
                     {/* 3D 뷰어 — 요소가 있는 덱만(돌려 보기 · 부품 찾기 · 단면 넘겨 보기 · 다른 과제 덱과 비교) */}
                     {typeof m.elements === 'number' && m.elements > 0 && (
-                      <Link to={`/sessions/${sessionId}/files/${f.id}/view`} title="3D 로 보기 · 부품 찾기 · 단면">
-                        <Button size="sm" variant="ghost"><Box size={14} /></Button>
+                      <Link to={`/sessions/${sessionId}/files/${f.id}/view`} title="3D 로 보기 · 부품 찾기 · 단면" aria-label={`${f.filename} 3D 로 보기`}
+                            className="inline-flex h-8 items-center rounded-md px-2.5 text-fg hover:bg-surface">
+                        <Box size={14} aria-hidden />
                       </Link>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => downloadFile(sessionId, f.id, f.filename)}><Download size={14} /></Button>
+                    <Button size="sm" variant="ghost" onClick={() => downloadFile(sessionId, f.id, f.filename)} aria-label={`${f.filename} 내려받기`} title="내려받기"><Download size={14} aria-hidden /></Button>
                     {readOnly ? (
-                      <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기"
+                      <Button size="sm" variant={importing === f.id ? 'primary' : 'ghost'} title="내 세션으로 가져오기" aria-label={`${f.filename} 내 세션으로 가져오기`} aria-expanded={importing === f.id}
                               onClick={() => setImporting(importing === f.id ? null : f.id)}><CopyPlus size={14} /></Button>
                     ) : (
-                      <Button size="sm" variant="ghost" className="hover:text-danger" onClick={() => setPendingDelete(f)}><Trash2 size={14} /></Button>
+                      <Button size="sm" variant="ghost" className="hover:text-danger" onClick={() => setPendingDelete(f)} aria-label={`${f.filename} 삭제`} title="삭제"><Trash2 size={14} aria-hidden /></Button>
                     )}
                   </div>
                   {readOnly && importing === f.id && (
@@ -192,7 +193,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       {/* ★요소 번호가 겹쳐 리더가 잃은 요소가 있으면 **말한다**(DF-14). 솔리드 · 셸처럼 족을 건넌 번호는
                           LS-DYNA 는 받지만 이 도구는 한 표로 읽어 파트가 목록에서 조용히 빠졌다 — 덱을 쓰는 op 은 이 덱을 거절한다. */}
                       {!!m.modelmeta?.element_id_collisions && (
-                        <div className="text-[11px]" style={{ color: '#a33' }}>
+                        <div className="text-[11px] text-danger">
                           ⚠ 요소 번호가 겹쳐 앞 정의 {m.modelmeta.element_id_collisions.toLocaleString()}개를 잃었다
                           {m.modelmeta.parts_missing ? ` — 요소가 다 빠진 파트 ${m.modelmeta.parts_missing.toLocaleString()}개는 목록에 없다` : ''}.
                           덱을 쓰는 오퍼레이션은 이 덱을 거절한다 — 겹친 번호를 옮긴 덱을 올리라.
@@ -201,7 +202,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       {/* ★고아 절점이 있으면 **말한다.** bbox 로 낙하판을 놓는 쪽이 `*NODE`
                           전체를 쓰면 기기 밖에 생긴다 — 현장에서 53mm 밖이었다. */}
                       {!!m.modelmeta?.orphan_nodes && (
-                        <div className="text-[11px]" style={{ color: '#a33' }}>
+                        <div className="text-[11px] text-danger">
                           ⚠ 고아 절점 {m.modelmeta.orphan_nodes.toLocaleString()}개 — 위 bbox 는
                           요소 기준이다. `*NODE` 전체는
                           {m.modelmeta.bbox_all_min && m.modelmeta.bbox_all_max
@@ -223,7 +224,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                         return (
                           <>
                             {!!bad.length && (
-                              <div className="text-[11px]" style={{ color: '#a33' }}>
+                              <div className="text-[11px] text-danger">
                                 ⚠ 기하를 믿을 수 없는 2차 솔리드 파트 {bad.length}개 (PID {list(bad)}) — 그 파트의 부피·면적은
                                 비어 있다(코너 차례를 모르는 ELFORM 이거나 절점 칸이 모자란 카드). 1차 요소 덱으로 재라.
                               </div>
@@ -248,7 +249,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       {m.info_error && <div className="text-danger">분석 오류: {m.info_error}</div>}
                       {m.modelmeta && !m.modelmeta.error && (
                         <div className="pt-2 mt-1 border-t border-border">
-                          <div className="font-medium text-foreground mb-2">파트 연결도 · 메트릭</div>
+                          <div className="font-medium text-fg mb-2">파트 연결도 · 메트릭</div>
                           <ConnectivityView sessionId={sessionId} fileId={f.id} meta={m.modelmeta} readOnly={readOnly} />
                         </div>
                       )}

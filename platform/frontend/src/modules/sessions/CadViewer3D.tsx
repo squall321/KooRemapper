@@ -231,9 +231,9 @@ export default function CadViewer3D(props: Props) {
         <button type="button" className="ml-auto underline text-muted" onClick={onClose}>닫기</button>
       </div>
       <div ref={hostRef} className="w-full border border-border rounded overflow-hidden" style={{ maxWidth: 720, cursor: 'grab' }} />
-      {loadErr && <div className="text-[11px] text-red-600">glb 를 열지 못했다 — {loadErr}</div>}
+      {loadErr && <div className="text-[11px] text-danger">glb 를 열지 못했다 — {loadErr}</div>}
       {!loaded && !loadErr && <div className="text-[11px] text-muted">glb 받는 중…</div>}
-      {kase.isError && <div className="text-[11px] text-red-600">이 각도의 파트 값을 받지 못했다 — 형상만 회색으로 보인다</div>}
+      {kase.isError && <div className="text-[11px] text-danger">이 각도의 파트 값을 받지 못했다 — 형상만 회색으로 보인다</div>}
       <div className="flex items-center gap-2 text-[10px] text-muted">
         <span>{fmt(shade.lo)}</span>
         <div className="flex h-2 w-40">
@@ -254,8 +254,8 @@ export default function CadViewer3D(props: Props) {
         묶음 {cad.key.slice(0, 12)} · 덱 {deck} · 과제 {cad.cad_project?.name ?? '–'} · 파트 {cad.n_parts}(리포트와 겹침 {cad.pids_matched})
         · 가중치 행 {cad.rows.toLocaleString()} · nnz {cad.nnz.toLocaleString()} — 받는 쪽 검사 통과
       </div>
-      {cad.warnings.length > 0 && <div className="text-[10px] text-amber-600">{cad.warnings.join(' · ')}</div>}
-      <div className="text-[10px] text-amber-600">
+      {cad.warnings.length > 0 && <div className="text-[10px] text-warning">{cad.warnings.join(' · ')}</div>}
+      <div className="text-[10px] text-warning">
         덱 좌표 그대로의 형상이다 — 각도별 자세(바닥 · 낙하 방향)와 변형 프레임은 S1(C-3)이 운영에 들어오면 붙는다.
       </div>
     </div>

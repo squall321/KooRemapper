@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Boxes } from 'lucide-react'
 import { useAuth } from '@/shared/auth/AuthContext'
-import { Button, Card, CardBody, Input, Label } from '@/shared/ui/ui'
+import { Button, Card, CardBody, FormField, Input } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { getAuthConfig } from '@/shared/api/endpoints'
 import { PRODUCT, usePageTitle } from '@/shared/lib/title'
@@ -57,23 +57,20 @@ export function LoginPage() {
             <span className="font-semibold text-lg">{PRODUCT}</span>
           </div>
           <form onSubmit={submit} className="space-y-3">
-            <div>
-              <Label>이메일</Label>
+            <FormField label="이메일">
               <Input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
-            </div>
+            </FormField>
             {mode === 'signup' && (
-              <div>
-                <Label>이름 (선택)</Label>
+              <FormField label="이름 (선택)">
                 <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-              </div>
+              </FormField>
             )}
-            <div>
-              <Label>비밀번호</Label>
+            <FormField label="비밀번호">
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
-            </div>
+            </FormField>
             {err && <div className="text-xs text-danger whitespace-pre-line">{err}</div>}
             {DEV_PREFILL && mode === 'login' && (
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted">
                 개발 서버 기본 계정이 입력되어 있습니다 (admin@kooremapper.local).
               </div>
             )}

@@ -8,8 +8,9 @@ import { getStcxOptions, type StcxOptions } from '@/shared/api/endpoints'
 import { Input, Select } from '@/shared/ui/ui'
 
 export function StcxPresetField({
-  value, onChange,
+  id, value, onChange,
 }: {
+  id?: string
   value: string
   onChange: (v: string) => void
 }) {
@@ -30,6 +31,7 @@ export function StcxPresetField({
     return (
       <div>
         <Input
+          id={id}
           value={value}
           placeholder="프리셋 이름 (예: fibonacci-100)"
           onChange={(e) => onChange(e.target.value)}
@@ -42,11 +44,11 @@ export function StcxPresetField({
     )
   }
 
-  if (!opts) return <Select disabled><option>불러오는 중…</option></Select>
+  if (!opts) return <Select id={id} disabled><option>불러오는 중…</option></Select>
 
   return (
     <div>
-      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">(기본 — 도구 기본 각도원)</option>
         {opts.presets.map((p) => <option key={p} value={p}>{p}</option>)}
       </Select>

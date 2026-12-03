@@ -47,8 +47,10 @@ export function SchemaForm({
   const field = ([name, def]: [string, PropDef]) => {
         const isFile = def['x-kind'] === 'session_file'
         const req = required.has(name)
+        // 이름표와 칸을 잇는 id — 오퍼레이션 · 인자 이름으로 정해 둔다(같은 화면에 폼이 하나뿐이다)
+        const fid = `opf-${op.name}-${name}`
         const label = (
-          <Label className="flex items-center gap-1">
+          <Label htmlFor={fid} className="flex items-center gap-1">
             {name}{req && <span className="text-danger">*</span>}
             <span className="text-muted/70 font-normal">— {def.description}</span>
           </Label>
@@ -59,7 +61,7 @@ export function SchemaForm({
           return (
             <div key={name}>
               {label}
-              <StcxPresetField value={(value[name] as string) ?? ''}
+              <StcxPresetField id={fid} value={(value[name] as string) ?? ''}
                 onChange={(v) => setOpt(name, v)} />
             </div>
           )
@@ -67,7 +69,7 @@ export function SchemaForm({
         if (def.type === 'boolean') {
           return (
             <label key={name} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={!!value[name]} onChange={(e) => set(name, e.target.checked)} />
+              <input id={fid} type="checkbox" checked={!!value[name]} onChange={(e) => set(name, e.target.checked)} />
               <span>{name}</span>
               <span className="text-xs text-muted">— {def.description}</span>
             </label>
@@ -78,7 +80,7 @@ export function SchemaForm({
           return (
             <div key={name}>
               {label}
-              <ObjectField value={value[name]} onChange={(v) => set(name, v)} />
+              <ObjectField id={fid} value={value[name]} onChange={(v) => set(name, v)} />
             </div>
           )
         }
@@ -86,17 +88,18 @@ export function SchemaForm({
           <div key={name}>
             {label}
             {def.enum ? (
-              <Select value={(value[name] as string) ?? ''} onChange={(e) => setOpt(name, e.target.value)}>
+              <Select id={fid} value={(value[name] as string) ?? ''} onChange={(e) => setOpt(name, e.target.value)}>
                 <option value="">(선택)</option>
                 {def.enum.map((o) => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
               </Select>
             ) : isFile ? (
-              <Select value={(value[name] as string) ?? ''} onChange={(e) => setOpt(name, e.target.value)}>
+              <Select id={fid} value={(value[name] as string) ?? ''} onChange={(e) => setOpt(name, e.target.value)}>
                 <option value="">(파일 선택)</option>
                 {files.map((f) => <option key={f.id} value={f.filename}>{f.filename}</option>)}
               </Select>
             ) : (
               <Input
+                id={fid}
                 type={def.type === 'number' || def.type === 'integer' ? 'number' : 'text'}
                 value={(value[name] as string | number) ?? ''}
                 placeholder={def.default !== undefined ? `기본값: ${String(def.default)}` : ''}
@@ -146,12 +149,13 @@ export function SchemaForm({
 
 // YAML editor for a single object/array-typed parameter (initialized once;
 // the parent remounts SchemaForm via key when the op changes or example is filled).
-function ObjectField({ value, onChange }: { value: unknown; onChange: (v: unknown) => void }) {
+function ObjectField({ id, value, onChange }: { id?: string; value: unknown; onChange: (v: unknown) => void }) {
   const [text, setText] = useState(() => (value == null ? '' : yaml.dump(value, { lineWidth: 100 })))
   const [err, setErr] = useState<string | null>(null)
   return (
     <div>
       <Textarea
+        id={id}
         rows={10}
         value={text}
         placeholder="YAML 또는 JSON"
@@ -174,8 +178,9 @@ function ConfigEditor({ value, onChange, example }: { value: ArgValues; onChange
   const [err, setErr] = useState<string | null>(null)
   return (
     <div>
-      <Label>config (YAML/JSON) — 이 작업은 자유 형식 설정 객체를 받습니다</Label>
+      <Label htmlFor="opf-config">config (YAML/JSON) — 이 작업은 자유 형식 설정 객체를 받습니다</Label>
       <Textarea
+        id="opf-config"
         rows={14}
         value={text}
         onChange={(e) => {

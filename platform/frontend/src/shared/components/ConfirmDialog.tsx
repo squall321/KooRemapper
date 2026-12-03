@@ -1,5 +1,7 @@
+// 확인 창 — 지우기 같은 되돌릴 수 없는 일은 danger 로(위험 색 제목 · 확인 단추) · Escape/취소로 닫고 초점은 취소 단추에서 시작한다
 import { AlertTriangle } from 'lucide-react'
-import { Button, Card, CardBody, CardHeader } from '@/shared/ui/ui'
+import { Button } from '@/shared/ui/ui'
+import { Modal } from './Modal'
 
 interface ConfirmDialogProps {
   open: boolean
@@ -20,38 +22,26 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={onCancel}
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={<>{danger && <AlertTriangle size={16} aria-hidden />}{title}</>}
+      titleClassName={danger ? 'text-danger' : undefined}
+      initialFocus="[data-autofocus]"
     >
-      <Card
-        className="w-full max-w-md"
-        onClick={(e: React.MouseEvent) => e.stopPropagation()}
-      >
-        <CardHeader>
-          <h2 className={danger ? 'text-base font-semibold text-danger flex items-center gap-2' : 'text-base font-semibold text-fg'}>
-            {danger && <AlertTriangle size={16} aria-hidden />}{title}
-          </h2>
-        </CardHeader>
-        <CardBody className="space-y-4">
-          {message && <p className="text-sm text-muted">{message}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={onCancel}>
-              취소
-            </Button>
-            <Button
-              variant={danger ? 'danger' : 'primary'}
-              size="sm"
-              onClick={onConfirm}
-            >
-              {confirmLabel}
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
-    </div>
+      <div className="space-y-4">
+        {message && <p className="text-sm text-muted whitespace-pre-line">{message}</p>}
+        <div className="flex justify-end gap-2">
+          {/* 되돌릴 수 없는 일은 취소에 먼저 초점 — Enter 한 번에 지워지지 않게 */}
+          <Button variant="ghost" size="sm" onClick={onCancel} data-autofocus>
+            취소
+          </Button>
+          <Button variant={danger ? 'danger' : 'primary'} size="sm" onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   )
 }

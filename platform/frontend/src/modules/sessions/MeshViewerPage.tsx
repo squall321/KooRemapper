@@ -291,12 +291,12 @@ export function MeshViewerPage() {
                 {listed.slice(0, 400).map((p) => (
                   <div key={p.pid} className={`flex items-center gap-1.5 rounded px-1 ${focusA === p.pid ? 'bg-primary/10' : ''}`}>
                     {a.tooBig ? (
-                      <button type="button" title={picksA.includes(p.pid) ? '빼기' : '받아 보기'} className="text-muted"
+                      <button type="button" title={picksA.includes(p.pid) ? '빼기' : '받아 보기'} aria-label={`${p.title || `PID ${p.pid}`} ${picksA.includes(p.pid) ? '빼기' : '받아 보기'}`} className="text-muted"
                               onClick={() => setPicksA((s) => (s.includes(p.pid) ? s.filter((x) => x !== p.pid) : [...s, p.pid]))}>
                         {picksA.includes(p.pid) ? <Eye size={12} /> : <EyeOff size={12} />}
                       </button>
                     ) : (
-                      <button type="button" title={hiddenA.has(p.pid) ? '보이기' : '숨기기'} className="text-muted"
+                      <button type="button" title={hiddenA.has(p.pid) ? '보이기' : '숨기기'} aria-label={`${p.title || `PID ${p.pid}`} ${hiddenA.has(p.pid) ? '보이기' : '숨기기'}`} className="text-muted"
                               onClick={() => setHiddenA((h) => { const x = new Set(h); if (x.has(p.pid)) x.delete(p.pid); else x.add(p.pid); return x })}>
                         {hiddenA.has(p.pid) ? <EyeOff size={12} /> : <Eye size={12} />}
                       </button>
@@ -354,9 +354,9 @@ export function MeshViewerPage() {
                   <Button size="sm" variant={dir === 'view' ? 'primary' : 'ghost'} title="지금 3D 에서 보고 있는 방향으로 자른다"
                           onClick={() => { setViewN(norm3(viewDir.current)); setDir('view'); setCutOn(true) }}>보는 방향</Button>
                   <span className="mx-2 text-muted">|</span>
-                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setStop((s) => Math.max(0, s - 1))}><ChevronLeft size={14} /></Button>
-                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={13} /> : <Play size={13} />}</Button>
-                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setStop((s) => Math.min(STEPS - 1, s + 1))}><ChevronRight size={14} /></Button>
+                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setStop((s) => Math.max(0, s - 1))} aria-label="앞 단면"><ChevronLeft size={14} aria-hidden /></Button>
+                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setPlaying((p) => !p)} aria-label={playing ? '단면 넘기기 멈춤' : '단면 자동 넘기기'}>{playing ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}</Button>
+                  <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setStop((s) => Math.min(STEPS - 1, s + 1))} aria-label="다음 단면"><ChevronRight size={14} aria-hidden /></Button>
                   <span className="ml-auto text-muted">{stop + 1} / {STEPS}</span>
                 </div>
                 <input type="range" min={0} max={STEPS - 1} value={stop} disabled={!cutOn} className="w-full"

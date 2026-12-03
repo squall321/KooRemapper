@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, FileText, ScrollText, X, Ban, AlertTriangle, ClipboardCopy, LifeBuoy, Image as ImageIcon } from 'lucide-react'
+import { Download, FileText, ScrollText, Ban, AlertTriangle, ClipboardCopy, LifeBuoy, Image as ImageIcon } from 'lucide-react'
 import {
   cancelJob, downloadFile, downloadJobDiagnostics, getJobDiagnostics, getJobLogs, svgBlobUrl,
   getJobOutputs, listSessionJobs,
@@ -12,6 +12,7 @@ import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { opLabel } from '@/shared/lib/operations'
+import { Modal } from '@/shared/components/Modal'
 
 // 그림마다 **있는 숫자가 다르다** — 한 캡션을 세 그림에 돌려 쓰면 없는 것을 읽으라고 말한다.
 //   · 단면: 확대 배율·최소피처가 그림에 있다. 축 선택 근거는 **매니페스트·콘솔**에 있다(그림 아님).
@@ -89,8 +90,8 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
         <span className="flex-1" />
         {job.exit_code !== null && <span className="text-xs text-muted">exit {job.exit_code}</span>}
         <span className="text-xs text-muted">{fmtDate(job.created_at)}</span>
-        <Button size="sm" variant="ghost" onClick={onLogs}><ScrollText size={14} /></Button>
-        {active && !readOnly && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}><Ban size={14} /></Button>}
+        <Button size="sm" variant="ghost" onClick={onLogs} aria-label="로그 보기" title="로그 보기"><ScrollText size={14} aria-hidden /></Button>
+        {active && !readOnly && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()} aria-label="작업 취소" title="작업 취소"><Ban size={14} aria-hidden /></Button>}
       </div>
       {job.status === 'running' && (
         <div className="mt-1.5 h-1.5 rounded-full bg-bg overflow-hidden">
@@ -130,7 +131,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
                   그림을 띄울 자리가 아예 없었다(`<img` 태그 0건). */}
               {/\.svg$/i.test(f.filename) && (
                 <button onClick={async () => { setFigName(f.filename); setFigUrl(await svgBlobUrl(sessionId, f.id)) }}
-                  className="inline-flex items-center gap-1 text-xs rounded bg-accent/15 text-accent px-2 py-0.5 hover:opacity-80">
+                  className="inline-flex items-center gap-1 text-xs rounded bg-primary/15 text-primary px-2 py-0.5 hover:opacity-80">
                   <ImageIcon size={11} /> 그림 보기
                 </button>
               )}
@@ -218,18 +219,13 @@ function DiagnosticsActions({ jobId }: { jobId: string }) {
 }
 
 function LogModal({ jobId, onClose }: { jobId: string; onClose: () => void }) {
-  const { data, isLoading, error } = useQuery({ queryKey: ['joblogs', jobId], queryFn: () => getJobLogs(jobId) })
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['joblogs', jobId], queryFn: () => getJobLogs(jobId) })
   return (
-    <div className="fixed inset-0 bg-black/50 grid place-items-center p-6 z-50" onClick={onClose}>
-      <Card className="max-w-3xl w-full max-h-[80vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <CardHeader className="flex items-center justify-between">
-          <span className="font-medium text-sm flex items-center gap-2"><FileText size={14} /> 로그 — {jobId}</span>
-          <Button size="sm" variant="ghost" onClick={onClose}><X size={14} /></Button>
-        </CardHeader>
-        <CardBody className="overflow-auto">
-          {isLoading ? <Spinner /> : error ? <div className="text-sm text-danger">로그를 불러오지 못했습니다: {errorMessage(error)}</div> : <pre className="mono text-xs whitespace-pre-wrap">{data || '(로그 없음)'}</pre>}
-        </CardBody>
-      </Card>
-    </div>
+    <Modal open onClose={onClose} className="max-w-3xl" titleClassName="text-sm font-medium"
+           title={<><FileText size={14} aria-hidden /> 로그 — <span className="mono truncate">{jobId}</span></>}>
+      {isLoading ? <Spinner />
+        : error ? <QueryError error={error} onRetry={() => refetch()} what="로그를 불러오지 못했습니다" />
+        : <pre className="mono text-xs whitespace-pre-wrap">{data || '(로그 없음)'}</pre>}
+    </Modal>
   )
 }

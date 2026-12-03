@@ -321,7 +321,7 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
             {line.data.revisions.map((r) => {
               const mine = r.reports.includes(here)
               return (
-                <tr key={r.key} className={mine ? 'text-accent' : 'text-muted'}>
+                <tr key={r.key} className={mine ? 'text-primary' : 'text-muted'}>
                   <td className="pr-3 py-0.5">
                     {r.code}
                     {mine && hereSource === 'manual' && <span className="ml-1" title="이 리포트를 사람이 이 판에 확정했다">✓</span>}

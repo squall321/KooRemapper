@@ -247,7 +247,7 @@ function MarkerFigure({ plot, caption, vmin, vmax, unit, fileBase }: {
         <g transform={`translate(0,${CAP})`}>{plot.inner}</g>
         {legendGroup(vmin, vmax, unit, legX, CAP + plot.h + GAP)}
       </svg>
-      {plot.note && <div className="text-[10px] text-amber-600">{plot.note}</div>}
+      {plot.note && <div className="text-[10px] text-warning">{plot.note}</div>}
       <div className="flex gap-1">
         <Button size="sm" variant="ghost" onClick={() => svgRef.current && exportPng(svgRef.current, fileBase)}>
           <Download size={12} /> PNG
@@ -429,7 +429,7 @@ export function ReportVisuals({ report }: { report: Report }) {
         </div>
       )}
       {isSphere && allowIsDefault && (
-        <div className="text-[10px] text-amber-600">
+        <div className="text-[10px] text-warning">
           허용값은 리포트 기본값이다 — 연구 전체 항복응력 하나라 부품별 값이 아니다. 부품에 맞는 값을 넣어 바꿀 수 있다(이 브라우저에만 남는다).
         </div>
       )}
@@ -461,12 +461,12 @@ export function ReportVisuals({ report }: { report: Report }) {
             <MarkerFigure plot={plot} caption={caption} vmin={lo} vmax={hi} unit={legendUnit} fileBase={fileBase} />
           )}
           {facts.data?.truncated && (
-            <div className="text-[10px] text-amber-600">
+            <div className="text-[10px] text-warning">
               값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보세요.
             </div>
           )}
           {isSphere && view === '3d' && field && (
-            <div className="text-[10px] text-amber-600">면 색은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.</div>
+            <div className="text-[10px] text-warning">면 색은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.</div>
           )}
         </div>
       )}
@@ -510,8 +510,8 @@ export function ReportVisuals({ report }: { report: Report }) {
               const r = ratioOf(s.value, allowable)
               const lv = levelOf(r, warnRatio)
               return (
-                <tr key={s.key} onClick={() => setSelected(s.key)} className="cursor-pointer border-t border-border"
-                    style={selected === s.key ? { background: '#fff1f2' } : undefined}>
+                <tr key={s.key} onClick={() => setSelected(s.key)}
+                    className={selected === s.key ? 'cursor-pointer border-t border-border bg-danger/10' : 'cursor-pointer border-t border-border'}>
                   <td className="pr-2">{i + 1}</td>
                   <td className="pr-2">{s.name}</td>
                   <td className="pr-2 text-right">{fmtVal(s.value)}</td>

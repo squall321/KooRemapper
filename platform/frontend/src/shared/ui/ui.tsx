@@ -1,7 +1,7 @@
 // Lightweight Tailwind UI primitives (no external component lib).
-import { forwardRef } from 'react'
+import { cloneElement, forwardRef, useId } from 'react'
 import type {
-  ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes,
+  ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, LabelHTMLAttributes, ReactElement, ReactNode,
   SelectHTMLAttributes, TextareaHTMLAttributes,
 } from 'react'
 import { cn } from '@/shared/lib/cn'
@@ -78,8 +78,23 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 )
 Select.displayName = 'Select'
 
-export function Label({ className, ...props }: HTMLAttributes<HTMLLabelElement>) {
+export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn('text-xs font-medium text-muted', className)} {...props} />
+}
+
+/** 이름표 + 입력 칸 하나 — 칸에 id 를 주고(없으면 만든다) 이름표의 htmlFor 로 잇는다. */
+export function FormField({ label, hint, children, className }: {
+  label: ReactNode; hint?: ReactNode; children: ReactElement<{ id?: string }>; className?: string
+}) {
+  const auto = useId()
+  const id = children.props.id ?? auto
+  return (
+    <div className={cn('space-y-1', className)}>
+      <Label htmlFor={id} className="block">{label}</Label>
+      {cloneElement(children, { id })}
+      {hint && <div className="text-xs text-muted">{hint}</div>}
+    </div>
+  )
 }
 
 const toneMap: Record<string, string> = {

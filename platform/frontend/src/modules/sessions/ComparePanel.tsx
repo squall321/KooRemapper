@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Card, CardBody, CardHeader, EmptyState, Label, Select } from '@/shared/ui/ui'
+import { Card, CardBody, CardHeader, EmptyState, FormField, Select } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
 import type { SessionFile } from '@/shared/api/types'
 
@@ -66,22 +66,20 @@ export function ComparePanel({ files }: { files: SessionFile[] }) {
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 mb-3">
-              <div className="space-y-1">
-                <Label>A (기준)</Label>
+              <FormField label="A (기준)">
                 <Select value={aId ?? ''} onChange={(e) => pickA(Number(e.target.value))}>
                   {files.map((f) => (
                     <option key={f.id} value={f.id} disabled={f.id === bId}>{f.filename}</option>
                   ))}
                 </Select>
-              </div>
-              <div className="space-y-1">
-                <Label>B (대상)</Label>
+              </FormField>
+              <FormField label="B (대상)">
                 <Select value={bId ?? ''} onChange={(e) => pickB(Number(e.target.value))}>
                   {files.map((f) => (
                     <option key={f.id} value={f.id} disabled={f.id === aId}>{f.filename}</option>
                   ))}
                 </Select>
-              </div>
+              </FormField>
             </div>
 
             <table className="w-full text-sm">

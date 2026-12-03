@@ -811,10 +811,10 @@ function HotspotsView({ reportId }: { reportId: string }) {
       {d.order_note && <div className="text-[10px] text-muted">{d.order_note}</div>}
       {/* ★값이 고른 레코드의 군집은 '가장 뜨거운 곳' 이 아니다. */}
       {d.uniform_note && (
-        <div className="text-[11px]" style={{ color: '#a33' }}>⚠ {d.uniform_note}</div>
+        <div className="text-[11px] text-danger">⚠ {d.uniform_note}</div>
       )}
       {/* ★생성기가 상한으로 골라 실었다 — 조용히 자른 것처럼 보이지 않게 */}
-      {d.cap_note && <div className="text-[11px]" style={{ color: '#a33' }}>⚠ {d.cap_note}</div>}
+      {d.cap_note && <div className="text-[11px] text-danger">⚠ {d.cap_note}</div>}
       {d.compact_note && <div className="text-[10px] text-muted">{d.compact_note}</div>}
       {sphere && (d.envelope?.length ?? 0) > 0 && (
         <div className="overflow-x-auto">
@@ -875,7 +875,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
                 {sphere && <td className="py-1 pr-2 mono">{c.angle?.name ?? c.case_key ?? '—'}</td>}
                 <td className="py-1 pr-2">
                   {c.part_id}
-                  {c.uniform && <span style={{ color: '#a33' }} title="값이 고르다 — 핫스팟이 아니다"> ⚠</span>}
+                  {c.uniform && <span className="text-danger" title="값이 고르다 — 핫스팟이 아니다"> ⚠</span>}
                 </td>
                 <td className="pr-2 mono">{c.criterion}</td>
                 <td className="pr-2">{c.rank ?? '—'}</td>
@@ -915,13 +915,13 @@ function ClustersView({ reportId }: { reportId: string }) {
     <div className="space-y-2 text-[11px]">
       {/* ★합성 군집을 실측으로 읽으면 결론이 거짓이 된다 — 가장 먼저 크게 적는다. */}
       {d.is_mock && (
-        <div className="rounded border px-2 py-1" style={{ color: '#a33', borderColor: '#a33' }}>
+        <div className="rounded border border-danger px-2 py-1 text-danger">
           ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마세요.'}
         </div>
       )}
       {/* ★선언 수와 쓰인 수가 다르면 "N 가지 거동" 으로 읽어선 안 된다. */}
       {d.degenerate && (
-        <div className="rounded border px-2 py-1" style={{ color: '#a33', borderColor: '#a33' }}>
+        <div className="rounded border border-danger px-2 py-1 text-danger">
           ★ {d.degenerate_note}
         </div>
       )}
@@ -1084,14 +1084,14 @@ function AnalyticsView({ reportId }: { reportId: string }) {
                 <div className="flex items-center gap-2">
                   <span className="mono">{sub.name}</span>
                   {sub.not_computed && (
-                    <span style={{ color: '#a33' }} title={sub.not_computed_note}>
+                    <span className="text-danger" title={sub.not_computed_note}>
                       ★미계산 ({sub.not_computed.join(', ')})
                     </span>
                   )}
                 </div>
                 {/* ★'미계산' 은 "값이 0" 이 아니다 — 그 문구를 그대로 보인다. */}
                 {sub.not_computed_note && (
-                  <div className="text-[10px]" style={{ color: '#a33' }}>{sub.not_computed_note}</div>
+                  <div className="text-[10px] text-danger">{sub.not_computed_note}</div>
                 )}
                 {sub.summary != null && (
                   <pre className="text-[10px] mono whitespace-pre-wrap break-all text-muted">

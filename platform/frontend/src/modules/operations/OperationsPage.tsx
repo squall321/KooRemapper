@@ -9,6 +9,7 @@ import { OptionReference } from './OptionReference'
 import { QueryError } from '@/shared/components/QueryError'
 import { CAT_LABEL, OP_KO, groupOps, opLabel } from '@/shared/lib/operations'
 import { InvocationBadges } from '@/shared/components/Labels'
+import { Modal } from '@/shared/components/Modal'
 
 // PreFit 서사에서 앞세우는 카테고리(설계 선반영의 두 기둥)
 const HOT_CATS = new Set(['material', 'deform'])
@@ -118,13 +119,11 @@ export function OperationsPage() {
 function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void }) {
   const { data, error } = useQuery<OperationDetail>({ queryKey: ['operation', op], queryFn: () => getOperation(op) })
   return (
-    <div className="fixed inset-0 bg-black/50 grid place-items-center p-6 z-50" onClick={onClose}>
-      <Card className="max-w-2xl w-full max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <CardBody>
+    <Modal open onClose={onClose} className="max-w-2xl" title={<code>{op}</code>} titleClassName="text-lg">
+        <div>
           {error ? <QueryError error={error} what="오퍼레이션 설명을 불러오지 못했습니다" /> : !data ? <Spinner /> : (
             <>
               <div className="flex items-center gap-2 mb-1">
-                <code className="text-lg font-semibold">{data.name}</code>
                 <InvocationBadges invocation={data.invocation} configStyle={data.config_style} />
                 <span className="ml-auto inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide mono" style={{ color: '#1E9E63', border: '1px solid rgba(30,158,99,0.4)' }}>MCP</span>
               </div>
@@ -154,8 +153,7 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
               {data.notes && <p className="text-xs text-muted mt-3">{data.notes}</p>}
             </>
           )}
-        </CardBody>
-      </Card>
-    </div>
+        </div>
+    </Modal>
   )
 }

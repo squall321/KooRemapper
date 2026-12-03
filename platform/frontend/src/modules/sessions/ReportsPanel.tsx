@@ -118,14 +118,14 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
             {reports.data.map((r) => (
               <li key={r.id} className="text-sm">
                 <div className="flex items-center gap-2 px-3 py-2">
-                  <button onClick={() => setOpenId(openId === r.id ? null : r.id)} className="text-muted">
+                  <button onClick={() => setOpenId(openId === r.id ? null : r.id)} className="text-muted" aria-expanded={openId === r.id} aria-label={`${r.label ?? r.project_name ?? r.id} ${openId === r.id ? '접기' : '펼치기'}`}>
                     <ChevronRight size={14} className={openId === r.id ? 'rotate-90 transition' : 'transition'} />
                   </button>
                   <Badge tone="running">{REPORT_KIND_LABEL[r.kind] ?? r.kind}</Badge>
                   <span className="truncate flex-1">{r.label ?? r.project_name ?? r.id}</span>
                   <span className="text-xs text-muted">{r.n_cases} 케이스</span>
                   {!readOnly && (
-                    <button className="text-muted hover:text-danger" onClick={() => setPendingDelete(r)}>
+                    <button className="text-muted hover:text-danger" onClick={() => setPendingDelete(r)} aria-label={`리포트 ${r.label ?? r.id} 삭제`} title="삭제">
                       <Trash2 size={13} />
                     </button>
                   )}

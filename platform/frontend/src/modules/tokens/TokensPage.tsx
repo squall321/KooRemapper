@@ -108,7 +108,7 @@ export function TokensPage() {
                     <td className="p-3 text-xs text-muted">{fmtDate(t.expires_at)}</td>
                     <td className="p-3 text-right">
                       {t.status === 'active' && (
-                        <Button size="sm" variant="ghost" className="hover:text-danger" onClick={() => setPendingRevoke(t)}><Trash2 size={14} /></Button>
+                        <Button size="sm" variant="ghost" className="hover:text-danger" aria-label={`토큰 ${t.name} 폐기`} title="폐기" onClick={() => setPendingRevoke(t)}><Trash2 size={14} aria-hidden /></Button>
                       )}
                     </td>
                   </tr>
