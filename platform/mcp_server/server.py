@@ -203,6 +203,8 @@ _A_SESSION_ID = "세션 id — create_session 응답의 id · list_sessions 의 
 _A_REPORT_ID = "리포트 id — find_reports 의 items[].id · ingest_report 응답의 id."
 _A_PART_ID_OPT = "파트 번호(LS-DYNA PID) — report_summary 의 parts[].part_id. 비우면 모든 파트."
 _A_FACET = "report_facets 가 주는 값 그대로(같은 것만 걸린다)."
+_A_ATTACH_FILE_ID = ("먼저 세션에 올린 zip 파일의 id(upload_kfile 응답 · list_session_files 의 id) — 부른 사람이 볼 수 있는 세션의 파일이어야 "
+                     "한다. MCP 박스 밖의 결과를 붙일 때 path 대신 쓴다. path 와 둘 중 하나만.")
 
 
 def _forward_headers(ctx: Context) -> dict:
@@ -1948,15 +1950,16 @@ async def update_report_meta(
 @mcp.tool(annotations=_ADD_OUT)
 async def attach_render(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description=(
-        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
-        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다."))],
     ctx: Context,
+    path: Annotated[str | None, Field(description=(
+        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
+        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다. file_id 와 둘 중 하나만."))] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachRenderOut:
     """SceneForge 렌더 결과(결과 폴더 또는 zip)를 리포트의 미디어로 더한다.
 
-    MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
-    폴더는 빠진다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
+    path 는 MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
+    폴더는 빠진다. 다른 머신의 결과는 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
     붙은 그림 보기는 `report_media`.
 
     기존 미디어를 지우지 않고 더한다. 같은 render_id 를 같은 출력으로 다시 붙이면 바꾸는 것이 없고(`already: true`), 출력이 다르면
@@ -1966,6 +1969,12 @@ async def attach_render(
     남는다.
 
     돌려주는 것 — render_id · ok · already · stored(이번에 붙인 파일 수) · media_total(리포트의 미디어 수) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf
@@ -3496,22 +3505,29 @@ async def find_cae_load_paths(
 @mcp.tool(annotations=_SET_OUT)
 async def attach_cad(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 있는 "
-                                           "경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다).")],
     ctx: Context,
+    path: Annotated[str | None, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 "
+                                                  "있는 경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다). file_id 와 둘 중 하나만.")] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachCadOut:
     """StepForge fe_cad 묶음(가중치 · glb — 묶음 폴더 또는 그 폴더를 묶은 zip)을 리포트의 기기 형상으로 붙인다.
 
     묶음 폴더에는 manifest.json · glb · weights.json · weights.bin · parts.json · pairs.json 이 있다. 리포트 화면의 구면 위험도 맵에서
     각도를 골라 「형상 보기」 로 그 기기를 열려면 붙인다. MCP 서버가 `path` 를 읽을 수 있는 같은 머신에서만 된다(upload_local_path 와
-    같다). 해석 온톨로지 꾸러미는 attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는
-    attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
+    같다) — 다른 머신의 묶음은 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 해석 온톨로지 꾸러미는
+    attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는 attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
 
     리포트 하나에 묶음 하나다. 같은 묶음(열쇠 · 파일 sha256 같음)을 다시 붙이면 바꾸는 것이 없고(already=true), 다른 열쇠의 묶음이면
     갈아 끼우고 옛 파일을 지운다. 같은 열쇠인데 파일이 다르면 거절한다. 받는 쪽 검사(파일마다 sha256 · 크기, 열쇠, 가중치 배열, glb 정점
     수, 묶음 파트가 리포트 파트와 겹치는가)에 하나라도 걸리면 통째로 거절한다(전부 아니면 전무).
 
     돌려주는 것 — key(묶음 열쇠) · already · stored(저장한 파일 수) · n_parts · replaced(갈아 끼운 옛 열쇠, 처음이면 null) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf

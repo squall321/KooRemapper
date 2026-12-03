@@ -271,3 +271,39 @@ async def test_only_the_owner_can_attach(db, api, owned):
     finally:
         await db.execute(delete(User).where(User.id == other.id))
         await db.commit()
+
+
+@_aio
+async def test_a_render_can_come_from_a_session_file_id(db, api, owned):
+    """MCP 박스 밖의 결과 — zip 을 세션에 먼저 올리고 그 id 로 붙인다(사용자 결정 12-03 D7). 업로드와 둘 다 · 둘 다 없음은 422,
+    볼 수 없는 세션의 파일은 404."""
+    o = owned
+    raw = _zip(_result(o["rid"], o["key"], [_out("mp4", "render.mp4", MP4)]), {"render.mp4": MP4})
+    rel = f"{storage.session_rel_dir(o['uid'], o['sid'])}/render_up.zip"
+    storage.abs_path(rel).write_bytes(raw)
+    f = SessionFile(session_id=o["sid"], filename="render_up.zip", rel_path=rel, kind="input", size_bytes=len(raw))
+    db.add(f)
+    await db.commit()
+    fid = f.id
+    r = await api.post(f"/api/v1/reports/{o['rid']}/renders", headers=o["h"], data={"file_id": str(fid)})
+    assert r.status_code == 200 and r.json()["data"]["render_id"] == "r1", r.text
+    assert await _render_files(db, o) == ["renders/r1/render.mp4", "renders/r1/render_result.json"]
+    both = await api.post(f"/api/v1/reports/{o['rid']}/renders", headers=o["h"], data={"file_id": str(fid)},
+                          files={"file": ("render.zip", raw, "application/zip")})
+    assert both.status_code == 422 and "하나만" in both.text
+    assert (await api.post(f"/api/v1/reports/{o['rid']}/renders", headers=o["h"])).status_code == 422
+    other = await _mk_user(db, tag="rndfile")
+    oid, osid = other.id, ulid.new().str
+    try:
+        db.add(Session(id=osid, user_id=oid, name="x", storage_path=storage.session_rel_dir(oid, osid)))
+        await db.flush()
+        g = SessionFile(session_id=osid, filename="theirs.zip", rel_path=rel, kind="input", size_bytes=len(raw))
+        db.add(g)
+        await db.commit()
+        r = await api.post(f"/api/v1/reports/{o['rid']}/renders", headers=o["h"], data={"file_id": str(g.id)})
+        assert r.status_code == 404, "볼 수 없는 세션의 파일로 붙였다"
+    finally:
+        await db.execute(delete(SessionFile).where(SessionFile.session_id == osid))
+        await db.execute(delete(Session).where(Session.id == osid))
+        await db.execute(delete(User).where(User.id == oid))
+        await db.commit()
