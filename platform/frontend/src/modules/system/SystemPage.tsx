@@ -10,6 +10,7 @@ import { PageHeader } from '@/shared/components/PageHeader'
 import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { OntologySyncCard } from './OntologySyncCard'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 // ---- API response shapes (from /system/status & /system/capabilities) ----
 type SystemStatus = {
@@ -234,7 +235,7 @@ export function SystemPage() {
       )}
 
       {/* 허브 받기 관리 — 기능이 켜졌고 관리자일 때만(받기 실행은 전사 데이터를 움직인다) */}
-      {c?.ontology?.enabled && user?.is_system_admin && <OntologySyncCard />}
+      {c?.ontology?.enabled && user?.is_system_admin && <PanelBoundary name="허브 받기"><OntologySyncCard /></PanelBoundary>}
 
       {/* ---------- Parity matrix ---------- */}
       <Card className="mb-6">

@@ -11,6 +11,7 @@ import { useAuth } from '@/shared/auth/AuthContext'
 import { useTheme } from '@/shared/theme/ThemeContext'
 import { cn } from '@/shared/lib/cn'
 import { PRODUCT } from '@/shared/lib/title'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
 type NavGroup = { label: string; items: NavItem[] }
@@ -129,7 +130,8 @@ export function AppShell() {
         </header>
         <main className="flex-1 overflow-auto">
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
-            <Outlet />
+            {/* 화면 하나가 터져도 사이드바는 남는다 — 주소를 옮기면 다시 그린다 */}
+            <PanelBoundary name="화면" resetKey={pathname}><Outlet /></PanelBoundary>
           </div>
         </main>
       </div>

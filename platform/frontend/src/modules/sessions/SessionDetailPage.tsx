@@ -17,6 +17,7 @@ import { SessionSubjectPanel } from './SessionSubjectPanel'
 import { VisibilityControl } from './sharing'
 import { SchemaForm, type ArgValues } from './SchemaForm'
 import { OptionReference } from '@/modules/operations/OptionReference'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 const CAT_LABEL: Record<string, string> = {
   core: '코어', deform: '변형', mesh: '메쉬', material: '재료', analysis: '해석', bc: '하중/경계', model: '모델',
@@ -94,13 +95,13 @@ export function SessionDetailPage() {
         </Card>
         <div className="grid lg:grid-cols-2 gap-4">
           <div className="space-y-4">
-            <FilePanel sessionId={id} files={files} readOnly />
-            {files.length >= 2 && <ComparePanel files={files} />}
+            <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} readOnly /></PanelBoundary>
+            {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
           </div>
-          <JobPanel sessionId={id} readOnly />
+          <PanelBoundary name="작업 이력"><JobPanel sessionId={id} readOnly /></PanelBoundary>
         </div>
         <div className="mt-4">
-          <ReportsPanel sessionId={id} files={files} readOnly />
+          <PanelBoundary name="리포트"><ReportsPanel sessionId={id} files={files} readOnly /></PanelBoundary>
         </div>
       </div>
     )
@@ -114,10 +115,10 @@ export function SessionDetailPage() {
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="space-y-4">
-          <SessionSubjectPanel session={session.data} />
-          <FilePanel sessionId={id} files={files} />
-          {files.length >= 2 && <ComparePanel files={files} />}
-          <JobPanel sessionId={id} />
+          <PanelBoundary name="과제 · 개발 단계"><SessionSubjectPanel session={session.data} /></PanelBoundary>
+          <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} /></PanelBoundary>
+          {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
+          <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>
         </div>
 
         <Card className="self-start">
@@ -163,7 +164,7 @@ export function SessionDetailPage() {
       {/* 리포트는 2열 그리드 밖에 둔다 — 방향 산포·시계열은 폭이 곧 가독성이라,
           431px 컬럼에 넣으면 케이스 키와 방향 라벨이 전부 잘린다(실측). */}
       <div className="mt-4">
-        <ReportsPanel sessionId={id} files={files} />
+        <PanelBoundary name="리포트"><ReportsPanel sessionId={id} files={files} /></PanelBoundary>
       </div>
     </div>
   )

@@ -22,6 +22,7 @@ import type {
 import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { ContactHeatmap, LoadPathGraph } from './ContactGraphs'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 // ── 표시 유틸 ────────────────────────────────────────────────────────────────
 function fmt(n: number | null | undefined, d = 1): string {
@@ -192,6 +193,7 @@ export function ReportAnalysis({ report, cases }: { report: Report; cases: Repor
         })}
       </div>
       <div className="p-3">
+        <PanelBoundary name={tabs.find((t) => t.key === tab)?.label ?? tab} resetKey={`${report.id}:${tab}`}>
         {tab === 'parts' && <PartsView reportId={report.id} />}
         {tab === 'directional' && <DirectionalView reportId={report.id} />}
         {tab === 'scatter' && <ScatterView reportId={report.id} />}
@@ -204,6 +206,7 @@ export function ReportAnalysis({ report, cases }: { report: Report; cases: Repor
         {tab === 'clusters' && <ClustersView reportId={report.id} />}
         {tab === 'media' && <MediaView report={report} />}
         {tab === 'analytics' && <AnalyticsView reportId={report.id} />}
+        </PanelBoundary>
       </div>
     </div>
   )

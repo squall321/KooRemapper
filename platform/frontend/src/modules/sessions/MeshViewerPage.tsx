@@ -11,6 +11,7 @@ import { errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
 import { usePageTitle } from '@/shared/lib/title'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import MeshViewer3D, { type SectionLines, type ViewLayer } from './MeshViewer3D'
 import { SectionPlot, type PlotLayer } from './SectionPlot'
 import {
@@ -323,9 +324,11 @@ export function MeshViewerPage() {
                 {a.tooBig && !picksA.length && (
                   <div className="text-xs text-muted">이 덱은 커서 전체를 보내지 않는다 — 왼쪽에서 부품을 찾거나 고르면 그 부품이 여기 보인다.</div>
                 )}
-                <MeshViewer3D layers={layers} focus={focusA != null ? { key: a.detail?.data ? 'a:detail' : 'a', pid: focusA } : null}
-                              xray={xray} clip={plane} sections={sections3d} frame={frame} viewDir={viewDir}
-                              onPick={(key, pid, elem) => setPicked(pid != null ? { key, pid, elem } : null)} />
+                <PanelBoundary name="3D 뷰어">
+                  <MeshViewer3D layers={layers} focus={focusA != null ? { key: a.detail?.data ? 'a:detail' : 'a', pid: focusA } : null}
+                                xray={xray} clip={plane} sections={sections3d} frame={frame} viewDir={viewDir}
+                                onPick={(key, pid, elem) => setPicked(pid != null ? { key, pid, elem } : null)} />
+                </PanelBoundary>
                 <div className="text-xs">
                   {picked ? (
                     <span>

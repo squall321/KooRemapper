@@ -16,6 +16,7 @@ import { RevisionPanel } from './RevisionPanel'
 import { ReportVisuals } from './ReportVisuals'
 import { identityLabel } from './caseIdentity'
 import { QueryError } from '@/shared/components/QueryError'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 
 const KIND_LABEL: Record<string, string> = {
   deep: '단건 심층', sphere: '전각도 낙하', impact: '전위치 부분충격',
@@ -222,16 +223,16 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
         )}
       </div>
 
-      <ReportVisuals report={r} />
+      <PanelBoundary name="부품 위치 · 구면 지도" resetKey={r.id}><ReportVisuals report={r} /></PanelBoundary>
 
-      <ReportAnalysis report={r} cases={cases.data ?? []} />
+      <PanelBoundary name="결과 분석" resetKey={r.id}><ReportAnalysis report={r} cases={cases.data ?? []} /></PanelBoundary>
 
       {/* 개정 — 어긋남을 보여 주고 사람이 확정한다. 서버가 조용히 맞추지 않은 것을
           화면이 받아 보여 주는 자리다(안 보여 주면 "말했다" 는 사실에 의미가 없다). */}
       {/* 개정 보기는 리포트 주인에게만 열린다(서버) — 공유받은 쪽은 칸째 그리지 않는다 */}
-      {!readOnly && <RevisionPanel reportId={reportId} />}
+      {!readOnly && <PanelBoundary name="개정" resetKey={reportId}><RevisionPanel reportId={reportId} /></PanelBoundary>}
 
-      <CaePanel reportId={reportId} readOnly={readOnly} />
+      <PanelBoundary name="해석 온톨로지" resetKey={reportId}><CaePanel reportId={reportId} readOnly={readOnly} /></PanelBoundary>
 
       <div className="flex items-center gap-2 flex-wrap">
         {r.source_file_id != null && (
