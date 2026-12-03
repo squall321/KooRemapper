@@ -2337,14 +2337,17 @@ async def test_deleting_a_report_removes_its_package_files(db):
 @ON_SESSION_LOOP
 async def test_a_delete_whose_commit_fails_keeps_the_package_file(db, monkeypatch):
     """지우기의 커밋이 깨지면 리포트 · 꾸러미 파일 행이 그대로이므로 디스크의 꾸러미 파일도 그대로여야 한다 — 예전에는 커밋 전에 디스크에서
-    먼저 지워 행만 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다(검토 3차 11-14 결함 10). 커밋이 굳으면
-    예전처럼 행 · 디스크가 함께 사라진다."""
+    먼저 지워 행만 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다(검토 3차 11-14 결함 10). 원본 HTML 도
+    같다 — 예전엔 커밋 앞에서 지워 리포트는 있는데 원본(시계열 다시 읽기의 자리)이 없었다. 커밋이 굳으면 예전처럼 행 · 디스크가 함께
+    사라지고, 이 리포트의 꾸러미 자리(`ontology/<리포트 id>/`)도 빈 폴더째 없어진다(다음 판 목록 11-15 「빈 폴더」)."""
     u, rep = await _make(db)
     uid, rid, sid = u.id, rep.id, rep.session_id
     try:
         await svc.attach_ontology(db, rep, FIX.read_bytes())
         rows, disk = await _package_files(db, sid, rid), _disk_files(uid, sid, rid)
         assert len(rows) == 1 and len(disk) == 1
+        html = storage.abs_path((await db.get(SessionFile, rep.source_file_id)).rel_path)
+        html.write_text("<html></html>")
 
         async def lost():
             raise RuntimeError("커밋 유실")
@@ -2355,9 +2358,10 @@ async def test_a_delete_whose_commit_fails_keeps_the_package_file(db, monkeypatc
         await db.rollback()
         rep = await db.get(ImpactReport, rid)
         assert rep is not None and await _package_files(db, sid, rid) == rows
-        assert _disk_files(uid, sid, rid) == disk
+        assert _disk_files(uid, sid, rid) == disk and html.is_file(), "커밋이 깨졌는데 디스크 파일을 지웠다"
         await svc.delete_report(db, rep)
-        assert await _package_files(db, sid, rid) == [] and _disk_files(uid, sid, rid) == []
+        assert await _package_files(db, sid, rid) == [] and _disk_files(uid, sid, rid) == [] and not html.exists()
+        assert not (storage.session_abs_dir(uid, sid) / "ontology" / rid).exists(), "지운 리포트의 꾸러미 자리(빈 폴더)가 남았다"
     finally:
         await _drop(db, u)
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -1298,16 +1299,13 @@ async def delete_report(db: AsyncSession, report: ImpactReport) -> None:
         await bridges.lock_report(db, report.id)
     except bridges.ReportGone:
         return
+    sources = []
     for fid in (report.source_file_id, report.scenario_file_id):
         if fid is None:
             continue
         f = await db.get(SessionFile, fid)
         if f is not None:
-            try:
-                blockstore.remove(storage.abs_path(f.rel_path))  # 곁파일(sphere 상세 질의용)도 같이
-                storage.abs_path(f.rel_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            sources.append(storage.abs_path(f.rel_path))
             await db.delete(f)
     packages = []
     for f in (await db.execute(select(SessionFile).where(
@@ -1315,16 +1313,26 @@ async def delete_report(db: AsyncSession, report: ImpactReport) -> None:
             SessionFile.filename.like(f"ontology/{report.id}/%")))).scalars().all():
         packages.append(storage.abs_path(f.rel_path))
         await db.delete(f)
+    session = await db.get(Session, report.session_id)
+    place = storage.session_abs_dir(session.user_id, session.id) / "ontology" / report.id if session is not None else None
     await db.delete(report)
     await db.commit()
-    # 꾸러미 파일은 커밋이 굳은 뒤에 디스크에서 지운다 — 커밋이 깨지면 리포트 · 파일 행이 그대로라 파일도 그대로여야 한다(예전에는 먼저 지워
-    # 행만 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다 — 검토 3차 11-14 결함 10). 리포트가 지워졌으니 그
-    # 자리에 새 꾸러미가 올 일은 없다.
+    # 디스크 파일은 커밋이 굳은 뒤에 지운다 — 커밋이 깨지면 리포트 · 파일 행이 그대로라 파일도 그대로여야 한다(예전에는 먼저 지워 행만
+    # 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다 — 검토 3차 11-14 결함 10. 원본 HTML · 시나리오도 같다).
+    # 리포트가 지워졌으니 그 자리에 새 꾸러미가 올 일은 없다 — 꾸러미 자리(`ontology/<리포트 id>/`)는 빈 폴더 · 행 없는 남은 것째 지운다.
+    for p in sources:
+        try:
+            blockstore.remove(p)            # 곁파일(sphere 상세 질의용)도 같이
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
     for p in packages:
         try:
             p.unlink(missing_ok=True)
         except OSError:
             pass
+    if place is not None:
+        shutil.rmtree(place, ignore_errors=True)
 
 
 def _bump(slot: dict, value, case_key: str) -> None:
