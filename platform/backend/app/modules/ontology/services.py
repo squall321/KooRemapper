@@ -366,7 +366,9 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
             props.update({k: v for k, v in keep.items() if v is not None})
         obj.properties = {**(obj.properties or {}), **props}
         obj.label = f"{task_key} {code}"
-        obj.deleted = False
+        # 되살리는 판은 접힌 표지도 걷는다 — 합친 과제 옮기기가 접은 판(합쳐진 과제명 그대로 들어온 리포트가 글자 그대로 잇는다)이 살아 있는데
+        # 「합쳐졌다」 고 말했다(재검토 11-14 F-12). 합친 과제 목록이 다시 세고 관리자가 다시 옮긴다
+        obj.deleted, obj.merged_into = False, None
     await db.flush()
 
     await _edge(db, REL_OF, TYPE_REVISION, key, TYPE_TASK, task_key)

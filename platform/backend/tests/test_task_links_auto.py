@@ -1528,6 +1528,36 @@ async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the
         await db.rollback()
 
 
+async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revision_as_merged(db):
+    """합친 과제를 옮겨 그 판(A@dv1)이 합친 곳의 판(B@dv1)으로 접힌 뒤에, 리포트가 아직 합쳐진 과제명 A 로 들어오면 — A 는 허브에서 지워진
+    이름이라 글자 그대로 A@dv1 에 잇는다(그 이름을 합친 곳으로 따라갈지는 결정 거리). 그때 접힌 판을 되살리며 `merged_into` 를 남겨,
+    살아 있는 판이 「B@dv1 로 합쳐졌다」 고 말했다(재검토 11-14 F-12). 이제 되살린 판은 합쳐진 표지를 걷는다 — 관리 화면의 합친 과제
+    목록이 A 를 다시 보이고 관리자가 다시 옮긴다(10-30 「알리고 사람이 옮긴다」)."""
+    t = _tag()
+    a, b = f"F12A-{t}", f"F12B-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        await _task(db, b)
+        r1 = await _rep(db, s, project=a, code="dv1")
+        rb = await _rep(db, s, project=b, code="dv1")
+        for r in (r1, rb):
+            assert (await onto.link_from_eng_meta(db, r))["ok"]
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": b, "status": "active",
+                                                      "updated_at": "T2"}])
+        assert (await onto.move_merged_task(db, a, by="admin@x"))["ok"]
+        folded = await _rev(db, f"{a}@dv1")
+        assert folded.deleted and folded.merged_into == f"{b}@dv1", "이 시험은 A@dv1 을 B@dv1 로 접는다"
+
+        r2 = await _rep(db, s, project=a, code="dv1")              # 아직 합쳐진 과제명으로 들어온 리포트
+        assert (await onto.link_from_eng_meta(db, r2))["key"] == f"{a}@dv1"
+        back = await _rev(db, f"{a}@dv1")
+        assert (back.deleted, back.merged_into) == (False, None), (back.deleted, back.merged_into)
+        assert [m["key"] for m in await onto.merged_tasks(db) if m["key"] == a], "되살린 판이 관리 화면에 다시 보이지 않는다"
+    finally:
+        await db.rollback()
+
+
 async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
     """허브가 과제를 다른 타입으로 옮겼을 때(`moved_to` — 키트 11-28 · 규칙 17)도 합침과 같다(사용자 결정 11-30 층 2 「알리고 사람이
     옮긴다」 · 12-03 「이미 이어진 것은 옮기지 않는다」). 같은 과제코드의 새 과제가 와서 이름이 그쪽으로 풀려도, 옮긴 과제의 판에 이미 이어진
