@@ -666,10 +666,10 @@ def test_our_definition_has_the_shape_sp_plans_with():
 # 사본을 넣는다. 사본은 그 칸만 뺀 같은 꼴이다(머리말을 달 자리가 없다 — 맨 위 칸을 더하면 다시 거절된다).
 MAKE_COPY = ROOT / "tools" / "ontology" / "make_import_copy.py"
 CAE_COPY = OURS.with_name("dynaforge-cae.import.json")
-# 사본 · 우리 정의를 SP(f530538)가 아직 거절하는 자리 — 빈 허브 · 손 가져오기(`POST /ontology/import`)에서. 진짜 계획(importer.plan, 메모리
-# SQLite 탐침)도 이 둘로만 거절했다. 고칠 길은 사본 밖이다 — 어휘 칸의 도움말(정본 0.3 부터 211자 — 어휘 판으로 고친다)과 개정 타입의 `status`
-# (SP 예약 키 — StepForge cad_revision 도 같다. 예약 키를 경고로 돌리는 길 keep_reserved 는 받는다). 고치면 목록을 비운다.
-KNOWN_SP_REFUSALS = {"cae": ["types/cae_part.severity.help 211자 > 200자"], "core": ["types/dev_revision.status 는 SP 예약 키다"]}
+# 사본 · 우리 정의를 SP(f530538)가 아직 거절하는 자리 — 빈 허브 · 손 가져오기(`POST /ontology/import`)에서. 어휘 칸의 도움말(0.3 부터
+# 211자)은 0.6 에서 200자 안으로 줄였다(사용자 결정 12-03). 개정 타입의 `status` 는 SP 예약 키라 손 가져오기가 거절한다 — StepForge
+# cad_revision 도 같다. 칸은 그대로 두고 허브에는 예약 키를 경고로 돌리는 길(keep_reserved — 구독 · 스냅숏 복원)로 넣는다(사용자 결정 12-03).
+KNOWN_SP_REFUSALS = {"cae": [], "core": ["types/dev_revision.status 는 SP 예약 키다"]}
 
 
 def _reserved_for_sp(doc: dict, reserved) -> list[str]:

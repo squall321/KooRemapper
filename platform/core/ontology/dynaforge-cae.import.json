@@ -452,7 +452,7 @@
             "CRITICAL",
             "UNKNOWN"
           ],
-          "help": "어휘 공통: 안전율 < 1 CRITICAL, < 1.5 WARNING(불완전하면 WARNING). 전각도 낙하만 가속도 > 200,000 G CRITICAL, > 50,000 G WARNING 을 더한다(그 리포트의 규칙 — 부분충격 리포트는 가속도 절대 기준을 두지 않는다). 응력 한계가 없고 가속도도 안 걸리면 UNKNOWN. 철자는 DynaForge 소견 심각도와 같다."
+          "help": "어휘 공통: 안전율 < 1 CRITICAL, < 1.5 WARNING(불완전하면 WARNING). 전각도 낙하만 가속도 > 200,000 G CRITICAL, > 50,000 G WARNING 을 더한다(부분충격은 가속도 기준 없음). 응력 한계도 가속도도 안 걸리면 UNKNOWN. 철자는 DynaForge 소견 심각도와 같다."
         },
         {
           "key": "von_mises_cov",

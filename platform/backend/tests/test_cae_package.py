@@ -123,6 +123,12 @@ def test_the_canonical_is_0_5_with_the_shell_layer_help_and_a_finding_failure_mo
         for p, op_ in zip(t.get("properties") or [], ot.get("properties") or [], strict=True):
             if p != op_:
                 assert {k for k in set(p) | set(op_) if p.get(k) != op_.get(k)} == {"help"}, (t["slug"], p["key"])
+                if (t["slug"], p["key"]) == ("cae_part", "severity"):
+                    # SP 가져오기 상한(도움말 200자)에 맞춰 줄였다 — 규칙(안전율 · 가속도 문턱 · UNKNOWN)은 그대로(사용자 결정 12-03)
+                    assert len(p["help"]) <= 200 < len(op_["help"]), p["help"]
+                    for word in ("< 1 CRITICAL", "< 1.5 WARNING", "> 200,000 G CRITICAL", "> 50,000 G WARNING", "UNKNOWN"):
+                        assert word in p["help"], word
+                    continue
                 assert p["help"].startswith(op_["help"] + " "), "옛 설명을 지우지 않고 뒤에 더한다"
                 changed[(t["slug"], p["key"])] = p["help"][len(op_["help"]):]
     assert set(changed) == set(SHELL_LAYER), set(changed) ^ set(SHELL_LAYER)
@@ -132,6 +138,16 @@ def test_the_canonical_is_0_5_with_the_shell_layer_help_and_a_finding_failure_mo
                                                                             for p in t.get("properties") or []]}
                                                         for t in d["types"]]}
     assert strip(doc) == strip(old), "설명 · 고장 종류 칸 말고 바뀐 것이 있다"
+
+
+def test_every_help_in_the_canonical_fits_the_sp_importer():
+    """SP 가져오기는 도움말이 200자를 넘으면 파일째 거절한다 — 정본(그리고 가져오기 사본)의 모든 도움말이 그 안이어야 한다."""
+    doc = json.loads((op.VOCAB_DIR / op.CANONICAL).read_bytes())
+    long_ = [(t["slug"], p["key"], len(p.get("help", ""))) for t in doc["types"] for p in t.get("properties") or []
+             if len(p.get("help", "")) > 200]
+    long_ += [(r["slug"], p["key"], len(p.get("help", ""))) for r in doc.get("relation_types") or []
+              for p in r.get("properties") or [] if len(p.get("help", "")) > 200]
+    assert not long_, long_
 
 
 def test_every_accepted_version_is_on_disk_with_its_fingerprint():

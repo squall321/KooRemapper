@@ -80,7 +80,7 @@
 - (12-03) **정본 0.6** — 사용자 결정 「고장 종류 칸까지 넣어 0.6」(위 11-07 의 설명만 바뀐 판을 따로 올리지 않고 진짜 판에 묶는다는
   생산 쪽 합의를 따른다). 0.5 에서 바뀐 것은 둘이다 — ① 셸 · 두꺼운 셸 응력 칸 여덟의 설명 끝(11-07) ② `cae_finding` 끝에 선택 칸
   `failure_mode`(고장 종류 — `text`, 모양 규칙 `pattern` `^\S(?:[^\r\n]{0,118}\S)?$` = 한 줄 · 앞뒤 공백 없이 1 ~ 120자, 설명은 「코어
-  고장모드의 이름이나 별칭 · 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보」). 0.6 sha256 `e888470e…976d`. 0.5
+  고장모드의 이름이나 별칭 · 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보」). 0.6 sha256 `2a7f61f3…4335`. 0.5
   바이트는 `history/dynaforge-cae-0.5.json` 그대로(생산 쪽 v47 ~ 배포판) — 0.3 · 0.4 · 0.5 · 0.6 을 받는다.
   받는 쪽 — 꾸러미 검사(`onto_package._check_value`)가 어휘 칸의 `pattern` 을 글 전체로 본다(`fullmatch` — 끝 줄바꿈도 거절. 0.3 ~ 0.5 에는
   `pattern` 칸이 없어 그대로다). 코어 다리 `indicates` 는 소견의 고장 종류를 제목보다 먼저 부르는 글로 쓴다 — 없으면 제목, 있는데 안
@@ -88,7 +88,7 @@
   실리면 renamed 로 센다. `dynaforge-core.json` 의 `indicates` 설명 · `src_label` 이름 · 도움말을 고쳤다(StepForge 정의에는 `indicates` 가
   없다 — 공유 블록 `maps_to` 는 그대로).
   **생산 쪽(KooD3plotReader) 계약** — ① 정본 바이트를 `python/koo_deep_report/koo_deep_report/ontology/dynaforge-cae.json` 으로 그대로 옮기고
-  꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "e888470e…976d"}`(전문은 `onto_package.ACCEPTED`)로 낸다. ② 소견마다 고장 종류를
+  꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "2a7f61f3…4335"}`(전문은 `onto_package.ACCEPTED`)로 낸다. ② 소견마다 고장 종류를
   알면 `objects[].properties.failure_mode` 에 코어 고장모드(failure_mode)의 이름이나 별칭(예 `crack` · `delamination`)을 한 줄로 싣는다 —
   모르면 **칸을 뺀다**(빈 글 · null · 앞뒤 공백 · 줄바꿈 · 121자 이상은 꾸러미째 거절된다). ③ 다른 칸 · 관계는 0.5 그대로다. 0.5 지문을 단
   꾸러미가 `failure_mode` 를 실으면 「어휘에 없는 칸」 으로 거절된다 — 판과 칸을 함께 올린다. 어휘에 처음 든 `pattern` 칸을 그쪽 검사기가
