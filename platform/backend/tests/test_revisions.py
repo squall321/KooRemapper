@@ -371,6 +371,26 @@ async def test_the_history_is_ordered_and_carries_the_reports(db, task):
         await _clean(db, task)
 
 
+async def test_a_cad_revision_line_under_the_same_key_does_not_enter_our_history(db, task):
+    """`revision_of` · `supersedes` 는 StepForge 와 같은 정의다(D11 — 출발 · 도착에 cad_revision · dev_revision) — 허브에서 받은 CAD 개정의
+    선이 같은 관계 이름 · 같은 출발 key 로 와도 개발 개정 줄은 제 타입(dev_revision)의 선만 읽는다. 예전에는 key 만 보아 나중 선(id 가
+    큰 것)을 앞 판으로 보였다."""
+    try:
+        await onto.set_revision(db, _report(), task_key=task, code="pre")
+        await onto.set_revision(db, _report(), task_key=task, code="dv1", supersedes=f"{task}@pre")
+        await db.flush()
+        db.add(OntoRelation(relation="supersedes", src_type="cad_revision", src_key=f"{task}@dv1", dst_type="cad_revision",
+                            dst_key=f"{task}@C1", source=SOURCE_HUB, deleted=False))
+        db.add(OntoRelation(relation="revision_of", src_type="cad_revision", src_key=f"{task}@C1", dst_type="plm_task",
+                            dst_key=task, source=SOURCE_HUB, deleted=False))
+        await db.commit()
+        line = {x["code"]: x for x in await onto.history(db, task)}
+        assert sorted(line) == ["dv1", "pre"] and line["dv1"]["supersedes"] == f"{task}@pre", line
+        assert await onto._prev_of(db, f"{task}@dv1") == f"{task}@pre"
+    finally:
+        await _clean(db, task)
+
+
 async def test_an_unknown_task_has_an_empty_history(db, task):
     assert await onto.history(db, task) == []
 

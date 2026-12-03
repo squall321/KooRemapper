@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ast
 import hashlib
 import json
+import shutil
+import subprocess
 
 import pytest
 
@@ -163,30 +165,66 @@ def test_the_code_pattern_matches_the_one_the_reports_already_use():
         assert not ours.fullmatch(bad), bad
 
 
-# ── 결 맞추기 — StepForge 와 같은 관계 이름 · 다른 정의 ─────────────────────────
+# ── 결 맞추기 — StepForge 와 같은 정의(revision_of · supersedes — D11) ─────────────────────────
+# ★두 앱이 이 두 블록을 **바이트 그대로** 싣는다(StepForge D-716 과 함께) — 지문은 정렬한 키 · 쉼표와 쌍점만 · 글자 그대로의 JSON 의
+# sha256(maps_to 와 같은 셈). StepForge 회귀도 같은 값을 묶는다. 고칠 때는 두 앱이 함께 고치고 이 지문을 같이 바꾼다.
+REVISION_OF_SHA256 = "96fae15fa5e2ab9b07710d8158f6623a7f7375db99d765bf8e51f02596f0e7ca"
+SUPERSEDES_SHA256 = "230074288566726df14ff4db19255e6474b2d983fcf1b0d079d7c39e519e0dfb"
+SHARED = {"maps_to": MAPS_TO_SHA256, "revision_of": REVISION_OF_SHA256, "supersedes": SUPERSEDES_SHA256}
+# StepForge 의 D-716 전 블록 — 그쪽이 아직 안 옮겼으면 이 지문이다(교차 확인은 실패 대신 알린다)
+STEPFORGE_BEFORE_D716 = {"revision_of": "c7b1f0707dc5d7d5d05eb1d7109dbf23463feb9290618de48eafdb9ed868b8ed",
+                         "supersedes": "42d9ae17d33d80e4f5de5e393331d92bfc37dda1474a75435f8e3b49feee1876"}
+STEPFORGE_CORE = Path("/home/koopark/claude/StepForge/core/data/ontology/stepforge-core.json")
 
-def test_the_revision_relations_share_names_with_stepforge_but_not_definitions():
-    """`revision_of` · `supersedes` 는 StepForge 와 **이름만 같다** — 그쪽은 끝 타입이 cad_revision 이고 supersedes 가 transitive 가
-    아니다(사용자 결정 11-12 — 정의는 그대로, 글만 고친다). 「한 질의로 두 앱의 개정을 묻는다」 는 약속은 거뒀다 — 설명은 한 허브에 두 앱
-    정의를 함께 싣기 전에 맞춰야 한다고 말해야 한다. 타입 slug 는 **달라야** 한다(같은 꼴 다른 축 — 허브에서 만날 수 있다)."""
+
+def _fingerprint(block: dict) -> str:
+    return hashlib.sha256(json.dumps(block, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def test_the_revision_relations_are_the_blocks_stepforge_carries_unchanged():
+    """`revision_of` · `supersedes` 는 StepForge 와 **같은 정의**다(D11) — 한 허브가 두 앱 정의를 받아도 서로 덮거나(주인 없음) 뒤 파일이
+    통째로 거절되지(주인 있음 — `importer._refuse_managed`) 않는다. 출발 · 도착에 두 앱 타입이 함께 있고, 우리 것이던 transitive 는
+    없다(SP 기본값 거짓). 타입 slug 는 여전히 **다르다**(같은 꼴 다른 축 — 그쪽 CAD 판 · 이쪽 개발 단계)."""
     doc, _ = load(OURS)
     rels = {r["slug"]: r for r in doc["relation_types"]}
-    assert {"revision_of", "supersedes"} <= set(rels)
-    assert doc["types"][0]["slug"] == "dev_revision"
-    assert doc["types"][0]["slug"] != "cad_revision", "StepForge 의 축과 섞였다"
+    assert {slug: _fingerprint(rels[slug]) for slug in ("revision_of", "supersedes")} == {
+        "revision_of": REVISION_OF_SHA256, "supersedes": SUPERSEDES_SHA256}
+    assert list(rels["revision_of"]) == ["slug", "label", "inverse_label", "description", "cardinality", "src_type_slugs",
+                                         "dst_type_slugs"], "칸 차례도 StepForge 파일과 같게 둔다"
+    assert list(rels["supersedes"]) == ["slug", "label", "inverse_label", "description", "cardinality", "acyclic",
+                                        "src_type_slugs", "dst_type_slugs"]
     for slug in ("revision_of", "supersedes"):
-        text = rels[slug]["description"]
-        assert "다른 정의" in text and "cad_revision" in text and "맞춰야 한다" in text, (slug, text)
-        assert "한 질의" not in text, f"{slug} 설명이 거둔 약속(한 질의로 두 앱)을 아직 한다"
+        assert "transitive" not in rels[slug] and rels[slug]["src_type_slugs"] == ["cad_revision", "dev_revision"], slug
+        assert "바이트 그대로 싣는다" in rels[slug]["description"], slug
+    assert rels["revision_of"]["dst_type_slugs"] == ["plm_task"]
+    assert [t["slug"] for t in doc["types"]] == ["dev_revision"], "StepForge 의 cad_revision 은 그쪽 타입이다 — 여기 만들지 않는다"
+    assert "cad_revision" in EXTERNAL_TYPES
     kind = doc["types"][0]["description"]
-    assert "똑같이 쓴다" not in kind and "정의가 다르다" in kind, "타입 설명이 두 관계 이름을 아직 「똑같이 쓴다」 고 한다(검토 3차 12)"
+    assert "같은 정의" in kind and "정의가 다르다" not in kind, "타입 설명이 두 관계를 아직 「정의가 다르다」 고 한다"
+
+
+def test_the_shared_blocks_match_stepforges_file_when_it_is_here():
+    """StepForge 파일과 맞대 본다(이 박스에 있을 때만). maps_to 는 이미 같아야 하고, revision_of · supersedes 는 그쪽이 D-716 을 아직
+    싣지 않았으면(옛 지문 그대로) 실패하지 않고 알린다 — 그 밖의 다른 값은 실패다(어느 한쪽이 바이트를 바꿨다)."""
+    if not STEPFORGE_CORE.exists():
+        pytest.skip(f"StepForge 정의가 이 박스에 없다: {STEPFORGE_CORE}")
+    theirs = {r["slug"]: _fingerprint(r) for r in json.loads(STEPFORGE_CORE.read_text(encoding="utf-8"))["relation_types"]
+              if r.get("slug") in SHARED}
+    assert theirs.get("maps_to") == MAPS_TO_SHA256, theirs
+    waiting = [slug for slug in ("revision_of", "supersedes") if theirs.get(slug) == STEPFORGE_BEFORE_D716[slug]]
+    wrong = {slug: theirs.get(slug) for slug in ("revision_of", "supersedes")
+             if slug not in waiting and theirs.get(slug) != SHARED[slug]}
+    assert not wrong, f"StepForge 블록이 합의한 바이트와 다르다(D-716 전 블록도 아니다): {wrong}"
+    if waiting:
+        pytest.skip(f"StepForge 는 아직 D-716 전 블록이다 — {', '.join(waiting)} (우리 지문은 위 시험이 묶는다)")
 
 
 def test_the_revision_chain_cannot_loop():
+    """앞 판은 같은 타입끼리만 잇는다(설명) — 출발 · 도착이 같은 두 타입이라 순환 금지가 켜져 있어야 한다."""
     doc, _ = load(OURS)
     sup = [r for r in doc["relation_types"] if r["slug"] == "supersedes"][0]
     assert sup["acyclic"] is True
-    assert sup["src_type_slugs"] == sup["dst_type_slugs"] == ["dev_revision"]
+    assert sup["src_type_slugs"] == sup["dst_type_slugs"] == ["cad_revision", "dev_revision"]
 
 
 def test_the_task_reference_points_at_the_hub_mirror():
@@ -387,9 +425,11 @@ _SP_KIND = {"String": str, "Text": str, "Boolean": bool, "Integer": int, "Float"
 
 
 def _sp_named(path: Path, name: str):
-    """SP 소스의 모듈 수준 이름 하나 — 리터럴은 그 값, `re.compile("…")` 은 그 꼴(글자). AST 로 읽는다(import 하지 않는다)."""
+    """SP 소스의 모듈 수준 이름 하나 — 리터럴은 그 값, `re.compile("…")` 은 그 꼴(글자). AST 로 읽는다(import 하지 않는다). 형을 단
+    이름(`X: tuple[str, ...] = (…)`)도 읽는다."""
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == name:
+        target = node.targets[0] if isinstance(node, ast.Assign) else node.target if isinstance(node, ast.AnnAssign) else None
+        if getattr(target, "id", None) == name and node.value is not None:
             return node.value.args[0].value if isinstance(node.value, ast.Call) else ast.literal_eval(node.value)
     raise AssertionError(f"SP {path.name} 에 {name} 이 없다")
 
@@ -619,6 +659,87 @@ def test_our_definition_has_the_shape_sp_plans_with():
                       [{"slug": "a", "properties": [{"key": "k"}]}]):
             assert _wrong_shape_for_sp({name: value}) == [], (name, value)
     assert _wrong_shape_for_sp({}) == [] and _wrong_shape_for_sp([]) == ["(최상위) 표(객체)가 아니다"]
+
+
+# ── ⑦ 가져오기 사본 — 맨 위 `_` 칸을 뺀 정본(tools/ontology/make_import_copy.py) ─────────────────
+# SP 가져오기는 맨 위 모르는 칸(`_note` · `_version`)에 파일째 거절한다 — 정본 해석 어휘는 생산 쪽과 바이트 사본이라 그 칸을 싣고, 허브에는
+# 사본을 넣는다. 사본은 그 칸만 뺀 같은 꼴이다(머리말을 달 자리가 없다 — 맨 위 칸을 더하면 다시 거절된다).
+MAKE_COPY = ROOT / "tools" / "ontology" / "make_import_copy.py"
+CAE_COPY = OURS.with_name("dynaforge-cae.import.json")
+# 사본 · 우리 정의를 SP(f530538)가 아직 거절하는 자리 — 빈 허브 · 손 가져오기(`POST /ontology/import`)에서. 어휘 칸의 도움말(0.3 부터
+# 211자)은 0.6 에서 200자 안으로 줄였다(사용자 결정 12-03). 개정 타입의 `status` 는 SP 예약 키라 손 가져오기가 거절한다 — StepForge
+# cad_revision 도 같다. 칸은 그대로 두고 허브에는 예약 키를 경고로 돌리는 길(keep_reserved — 구독 · 스냅숏 복원)로 넣는다(사용자 결정 12-03).
+KNOWN_SP_REFUSALS = {"cae": [], "core": ["types/dev_revision.status 는 SP 예약 키다"]}
+
+
+def _reserved_for_sp(doc: dict, reserved) -> list[str]:
+    """SP 가 새 타입 속성으로 거절하는 예약 키(`services.RESERVED_PROPERTY_KEYS` — 객체 행의 플랫폼 칸). 관계의 칸은 겹치지 않아 안 본다."""
+    return [f"types/{t.get('slug')}.{prop.get('key')} 는 SP 예약 키다" for t in doc.get("types") or []
+            for prop in t.get("properties") or [] if prop.get("key") in reserved]
+
+
+def test_the_committed_import_copy_is_what_the_generator_makes():
+    """사본은 손으로 고치지 않는다 — 생성기의 --check 가 커밋본과 같다고 해야 하고, 사본은 정본에서 맨 위 `_` 칸만 뺀 같은 꼴이다.
+    `_` 칸이 없는 우리 정의(dynaforge-core.json)는 그대로 넣으므로 사본이 없다."""
+    r = subprocess.run([sys.executable, "-I", str(MAKE_COPY), "--check"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in OURS.parent.glob("*.import.json")) == [CAE_COPY.name]
+    canon, raw = json.loads(CAE.read_text(encoding="utf-8")), CAE_COPY.read_text(encoding="utf-8")
+    copy = json.loads(raw)
+    assert {"_note", "_version"} <= set(canon) and copy == {k: v for k, v in canon.items() if not k.startswith("_")}
+    assert raw == json.dumps(copy, ensure_ascii=False, indent=2) + "\n" and \
+        CAE.read_text(encoding="utf-8") == json.dumps(canon, ensure_ascii=False, indent=2) + "\n", "정본과 같은 꼴이 아니다"
+    assert not [k for k in json.loads(OURS.read_text(encoding="utf-8")) if k.startswith("_")]
+
+
+def test_the_generator_check_catches_a_stale_or_a_stray_copy(tmp_path):
+    """판별력 — 사본이 정본과 다르거나(정본을 고치고 안 돌림) 정본 없는 사본이 남으면 --check 가 1, 생성기를 돌리면 다시 맞는다."""
+    tool = tmp_path / "tools" / "ontology" / MAKE_COPY.name
+    onto = tmp_path / "platform" / "core" / "ontology"
+    tool.parent.mkdir(parents=True)
+    onto.mkdir(parents=True)
+    shutil.copy(MAKE_COPY, tool)
+    for name in (CAE.name, CAE_COPY.name, OURS.name):
+        shutil.copy(OURS.with_name(name), onto / name)
+
+    def check() -> int:
+        return subprocess.run([sys.executable, "-I", str(tool), "--check"], capture_output=True, timeout=60).returncode
+
+    assert check() == 0
+    canon = json.loads((onto / CAE.name).read_text(encoding="utf-8"))
+    canon["groups"][0]["label"] += " 고침"
+    (onto / CAE.name).write_text(json.dumps(canon, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert check() == 1, "정본을 고치고 사본을 안 만들었다"
+    (onto / "old.import.json").write_text("{}\n", encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", str(tool)], capture_output=True, timeout=60).returncode == 0
+    assert check() == 0 and not (onto / "old.import.json").exists(), "생성기가 사본을 맞추고 정본 없는 사본을 지운다"
+    assert json.loads((onto / CAE_COPY.name).read_text(encoding="utf-8"))["groups"][0]["label"].endswith(" 고침")
+    (onto / CAE.name).write_text(json.dumps(canon, ensure_ascii=False), encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", str(tool), "--check"], capture_output=True, timeout=60).returncode != 0, \
+        "정본이 들여쓰기 2 꼴이 아니면 같은 꼴로 적을 수 없어 멈춘다"
+
+
+def test_the_import_copy_and_our_definition_pass_what_sp_import_checks():
+    """정본은 맨 위 칸에서 파일째 거절되고 사본은 그 자리를 지난다 — SP 가 모양 · 맨 위 칸 · 칸 이름 · 값의 길이와 허용값 · 종류 · 규칙 ·
+    예약 키로 거절할 자리를 우리 정의와 함께 본다(위 ③ ~ ⑥ 의 거울 그대로 + 예약 키). 남은 거절은 알려 둔 것뿐이어야 한다."""
+    if not (SP_IMPORTER.exists() and SP_MODELS.exists() and SP_SERVICES.exists()):
+        pytest.skip(f"submodule 이 없다: {SP_IMPORTER}")
+    sets, rules, color_re = _sp_key_sets(), _sp_value_rules(), _sp_named(SP_SERVICES, "COLOR_RE")
+    kinds = _sp_column_kinds()
+    shapes = [_sp_named(SP_IMPORTER, name) for name in ("LIST_FIELDS", "DICT_FIELDS", "SLUG_FIELDS")]
+    reserved = set(_sp_named(SP_SERVICES, "RESERVED_PROPERTY_KEYS"))
+    assert {"status", "key", "label"} <= reserved, "SP 의 예약 키를 읽지 못했다"
+    canon = json.loads(CAE.read_text(encoding="utf-8"))
+    assert [g for g in _unknown_to_sp(canon, sets) if g.startswith("(최상위)")] == ["(최상위) _note", "(최상위) _version"]
+    for name, doc in (("cae", json.loads(CAE_COPY.read_text(encoding="utf-8"))), ("core", json.loads(OURS.read_text(encoding="utf-8")))):
+        assert _wrong_shape_for_sp(doc) == [] and _unknown_to_sp(doc, sets) == [], name
+        assert _wrong_kind_for_sp(doc, kinds, shapes) == [] and _refused_by_sp_rules(doc, color_re) == [], name
+        assert _uses_what_is_not_mirrored(doc) == [], name
+        assert _refused_by_sp(doc, rules) + _reserved_for_sp(doc, reserved) == KNOWN_SP_REFUSALS[name], name
+    # 판별력 — 예약 키는 타입 칸에서만 잡는다(관계의 칸은 행의 properties 안이라 SP 도 안 막는다)
+    assert _reserved_for_sp({"types": [{"slug": "t", "properties": [{"key": "label"}, {"key": "x"}]}],
+                             "relation_types": [{"slug": "r", "properties": [{"key": "status"}]}]}, reserved) == \
+        ["types/t.label 는 SP 예약 키다"]
 
 
 # ── 판별력 — 흠을 정말 잡는가 ──────────────────────────────────────────────

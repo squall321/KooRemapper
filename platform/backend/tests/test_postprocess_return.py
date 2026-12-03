@@ -808,8 +808,8 @@ async def test_one_job_rolling_back_does_not_stop_the_scan(db, owner, slurm, mon
 @_aio
 async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slurm, own_key, monkeypatch):
     """스캔이 잡 하나를 보다 DB 쪽에서 깨지면 그 잡을 실패로 닫되 `error_summary` 는 짧은 꼴(「클래스: 한 줄」)이다 — SQL 문 ·
-    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 — `short_error` 의 ★. 재검토
-    11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
+    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버 오류는 코드 · 뜻만 — 드라이버가 한 줄에 적은 글도 싣지 않는다, 사용자 결정 D10 ⑤.
+    재검토 11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
     from sqlalchemy import text as sql
     u, s = owner
     job = await _reserved(db, u, s)
@@ -819,7 +819,7 @@ async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slu
     monkeypatch.setattr(pr, "poll_one", crash)
     j = await _scan_one(db, job)
     assert j.status == "failed", j.status
-    assert j.error_summary.startswith("worker exception: ") and "division by zero" in j.error_summary, j.error_summary
+    assert j.error_summary == "worker exception: DBAPIError: DivisionByZeroError (SQLSTATE 22012)", j.error_summary
     assert "[SQL" not in j.error_summary and "rr_scan_probe" not in j.error_summary, j.error_summary
 
 
@@ -976,6 +976,38 @@ async def test_a_crash_in_the_package_step_is_recorded_and_warned(db, owner, slu
     assert j.status == "succeeded", j.error_summary
     assert j.external_ref["ontology"] == {"state": "failed", "why": "꾸러미 단계가 깨졌다 — RuntimeError: 꾸러미 단계가 깨졌다(시험)"}
     assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+
+
+@_aio
+@needs_sphere
+@pytest.mark.parametrize("unknown", [True, False])
+async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(db, owner, slurm, own_key, monkeypatch, unknown):
+    """싣는 커밋이 깨졌고 다시 읽지도 못해 실렸는지 모르면(`OntoAttachError.unknown`) 원장 상태는 다섯째 `unknown` 이다 — 까닭 글은
+    그대로(「꾸러미를 싣다 깨졌다 — … 실렸는지 모른다 …」)이고 경고도 「실렸는지 모른다」 로 오른다(사용자 결정 D10 ③ — 예전엔 failed 라
+    「안 실렸다」 로 읽혔다). 되감겨 안 실린 것이 분명하면 그대로 failed 다. 잡은 어느 쪽이든 성공이다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+
+    async def lost(*a, **kw):
+        raise pr.report_svc.OntoAttachError("ConnectionDoesNotExistError: connection was closed", unknown=unknown)
+    monkeypatch.setattr(pr.report_svc, "attach_ontology", lost)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    onto = j.external_ref["ontology"]
+    assert onto["state"] == ("unknown" if unknown else "failed"), onto
+    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — " if unknown else "")
+    assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
+    if unknown:
+        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings
+        assert not any("싣지 못했다" in w for w in j.warnings or []), j.warnings
+    else:
+        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했다 — ") for w in j.warnings or []), j.warnings
+    from app.modules.jobs.schemas import external_summary
+    assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
 
 
 @_aio

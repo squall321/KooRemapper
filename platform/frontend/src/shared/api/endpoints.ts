@@ -237,7 +237,8 @@ export interface ReportRevisionOut {
   task_candidates: TaskCandidate[]
   /** 글자 그대로 맞는 과제가 둘 이상(원천이 엇갈린다) — 잇지 않고 후보로 둔다 */
   ambiguous?: boolean
-  /** 사람이 붙인 별칭의 끝(과제)이 거울에 없다 — 그 별칭으로는 허브 과제에 잇지 않았다(재검토 11-12). 그 별칭만 맞는 이름이면
+  /** 사람이 붙인 별칭의 끝(과제)이 거울에 없다(지워짐 · 받은 적 없음 · 옮김 — 합쳐진 과제는 합친 곳으로 따라가 여기 오지 않는다) —
+   *  그 별칭으로는 허브 과제에 잇지 않았다(재검토 11-12). 그 끝은 task_candidates 에 까닭과 함께 온다. 그 별칭만 맞는 이름이면
    *  리포트는 글자 그대로의 판에 있을 수 있다(source 가 eng_meta) */
   alias_missing?: string | null
 }
@@ -484,16 +485,72 @@ export interface CaeSummary {
   producer?: { tool?: string; adapter?: string; version?: string } | null
   runs?: { package: number; matched: number; missing: string[] }; warnings?: string[]; loaded_at?: string
 }
+/** 코어 다리(core-link SRC-08)의 선 하나 — 해석 객체(파트 · 소견 · 캠페인) → 코어 객체(부품 · 고장모드 · 해석 방법).
+ *  basis rule — 부르는 글이 살아 있는 코어 객체 하나와 글자 그대로 맞아 저절로 섰다 · human — 사람이 확정했다(다시 붙여도 남는다).
+ *  decided_by 는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 그 밖에는 이름 · 가린 이메일이다(F-09). */
+/** 다리 선 — 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다(그 밖에는 note 없이 note_hidden: true).
+ *  dst_state — 코어 끝이 살아 있지 않을 때의 처지(과제 task_state 와 같은 낱말 — merged · moved · gone · hidden · renamed · unknown,
+ *  살아 있으면 null). 그런 끝의 사람 선은 지우지 않고 남는다.
+ *  src_label — 지금 보이는 이름(해석 객체의 label), confirmed_label — 사람 선을 확정할 때 남긴 부르는 글(규칙 선은 null).
+ *  matched_from — 규칙 선이 부르는 글을 해석 객체의 어느 칸에서 가져왔나(소견 indicates 선만 — failure_mode · title, 사람 선은 없다). */
+export interface CaeBridgeLine {
+  relation: string; basis: 'rule' | 'human'; src_type: string; src_key: string; src_label?: string | null
+  confirmed_label?: string | null
+  dst_type: string; dst_key: string; dst_label?: string | null; dst_active?: boolean; dst_deprecated?: boolean
+  dst_state?: string | null
+  matched_by?: string; matched_text?: string; matched_from?: string
+  decided_by?: string; decided_at?: string; note?: string
+  note_by?: string; note_hidden?: boolean
+  renamed_from?: string
+}
+/** 후보 — 정확히 하나로 안 맞은 해석 객체와 고를 코어 객체(선이 아니다 — 사람이 확정한다). more 는 목록 밖에 더 있는 수. */
+export interface CaeBridgeCandidate {
+  src_type: string; src_key: string; src_label?: string | null; name: string; relation: string; dst_type: string
+  // dst_state — 우리 별칭의 끝이 따라갈 곳 없이 사라졌을 때만(gone · unknown · moved …, 합친 곳도 살아 있지 않으면 그 끝의 처지
+  // merged — 까닭 why 가 합친 곳과 그 처지를 댄다) — 그 짝은 확정할 수 없다(서버 422)
+  options: { key: string; label: string; why: string; dst_state?: string }[]; more?: number
+}
+/** 다리 셈 — rule · human · stale · renamed 는 선 수, candidates · unmatched · unnamed 는 선이 없는 해석 객체 수. */
+export interface CaeBridgeCounts {
+  rule: number; human: number; stale: number; renamed: number; candidates: number; unmatched: number; unnamed: number
+  notes?: string[]; computed_at?: string
+}
+export type CaeBridges =
+  | { error: string }
+  | {
+      rule: string; counts: CaeBridgeCounts; lines: CaeBridgeLine[]; stale: CaeBridgeLine[]; candidates: CaeBridgeCandidate[]
+      unmatched: Record<string, string[]>; unnamed: Record<string, string[]>; drift?: { note: string } & Record<string, unknown>
+    }
 export type CaeView =
-  | { report_id: string; loaded: false; why: string }
+  // can_edit_bridges — 부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자). 단추를 그릴지 정한다(서버는 그대로 403)
+  | { report_id: string; loaded: false; why: string; can_edit_bridges?: boolean }
   | {
       report_id: string; loaded: true; summary: CaeSummary
       campaign: { label: string; values_normalized?: boolean; unit_system?: string; unit_note?: string } | null
       parts: CaePart[]; load_paths: CaeLoadPath[]; contacts: unknown[]; findings: unknown[]; hotspots: unknown[]
+      bridges?: CaeBridges; can_edit_bridges?: boolean
     }
 export async function reportCae(reportId: string): Promise<CaeView> {
   const { data } = await api.get(`/reports/${reportId}/cae`)
   return unwrap<CaeView>(data)
+}
+/** 사람 선을 확정한다 — 리포트 주인 · 시스템 관리자(같은 소속 읽기는 403). 후보의 짝이든 타입이 맞는 아무 짝이든 된다.
+ *  거절 — 해석 객체 없음 · 리포트가 그사이 지워짐 404 · 타입 · 거울 · 사용 안 함 422 · 다대일인데 다른 사람 선이 이미 있음 409(먼저 지운다). */
+export interface CaeBridgeConfirmed {
+  ok: true; already: boolean; line: CaeBridgeLine; bridges: CaeBridgeCounts | null
+  promoted_rule?: boolean; replaced_rule?: string[]; relabeled?: { was: string; now: string }
+}
+export async function confirmCaeBridge(
+  reportId: string, body: { src_key: string; dst_key: string; dst_type?: string; relation?: string; note?: string },
+): Promise<CaeBridgeConfirmed> {
+  const { data } = await api.post(`/reports/${reportId}/cae/bridges`, body)
+  return unwrap<CaeBridgeConfirmed>(data)
+}
+/** 사람 선을 지운다(끊긴 사람 선도) — 리포트 주인 · 시스템 관리자. 규칙 선은 지우지 않는다(409), 없는 선은 404. */
+export interface CaeBridgeRemoved { ok: true; was: Partial<CaeBridgeLine>; was_stale: boolean; bridges: CaeBridgeCounts }
+export async function removeCaeBridge(reportId: string, srcKey: string, dstKey: string): Promise<CaeBridgeRemoved> {
+  const { data } = await api.delete(`/reports/${reportId}/cae/bridges`, { params: { src_key: srcKey, dst_key: dstKey } })
+  return unwrap<CaeBridgeRemoved>(data)
 }
 /** 꾸러미(<리포트 이름>.ontology.json)를 싣는다 — 소유자만. 짝이 안 맞으면 422(아무것도 안 바뀐다). */
 export async function attachCae(reportId: string, file: File): Promise<CaeSummary & { already: boolean }> {

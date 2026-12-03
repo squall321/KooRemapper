@@ -188,13 +188,10 @@ if [ -f "$REPO_ROOT/platform/frontend/dist/index.html" ]; then
   KOORM_SPA_DIST=/workspace/platform/frontend/dist
   echo "  → API will also serve SPA from frontend/dist"
 fi
-# /data 레지스트리 바인드(HWAXPortal docs/data-migration D9) — 컨테이너는 호스트 /data 를 못 본다(실측). 대상 디렉터리가
-# **존재하면** 동일경로로 바인드한다(env 조건 없이 — 이관 도구가 디렉터리를 만든 뒤 재기동해 가시성을 확인한다).
-# KOORM_STORAGE_DIR 는 레지스트리가 이동 뒤에만 주입한다(pydantic env_prefix KOORM_ 로 storage_dir 오버라이드).
-KOORM_DATA_BINDS=(); _r="${HWAX_DATA_ROOT:-/data}"; case "$_r" in /*) ;; *) _r=/data ;; esac   # 상대값이면 apptainer --bind 거부 → 기동 사망
-_d="$_r/svc/kooremapper"; [ -d "$_d" ] && KOORM_DATA_BINDS+=(--bind "$_d:$_d")
+# /data 레지스트리 바인드 · 저장 자리 env 는 _common.sh 의 koorm_data_args 한 벌이다(restart-api-only.sh · 감독자와 같다).
+koorm_data_args
 start_instance "$INST_API" "$API_SIF" \
-  ${KOORM_DATA_BINDS[@]+"${KOORM_DATA_BINDS[@]}"} ${KOORM_STORAGE_DIR:+--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"} \
+  ${KOORM_DATA_ARGS[@]+"${KOORM_DATA_ARGS[@]}"} \
   --bind "$REPO_ROOT:/workspace" \
   --env "KOORM_API_PORT=${KOORM_API_PORT}" \
   --env "KOORM_DATABASE_URL=${KOORM_DATABASE_URL}" \
@@ -217,15 +214,9 @@ start_instance "$INST_API" "$API_SIF" \
 #   있는 같은 머신 경로" 를 전제로 하는데, 여기 바인드가 /workspace 하나뿐이라 해석 결과가 실제로
 #   사는 /data 에 닿지 못했다(실측: 인스턴스 bindpath 가 /workspace 뿐). 그래서 대용량 반입·반출이
 #   MCP 로 닫히지 않고 사람이 셸에 앉아 파일을 날라야 했다. api 인스턴스와 같은 규율이다.
-start_instance "$INST_MCP" "$MCP_SIF" \
-  ${KOORM_DATA_BINDS[@]+"${KOORM_DATA_BINDS[@]}"} \
-  ${KOORM_STORAGE_DIR:+--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"} \
-  --bind "$REPO_ROOT:/workspace" \
-  --env "KOOREMAPPER_API_BASE=http://127.0.0.1:${KOORM_API_PORT}" \
-  --env "KOORM_MCP_PORT=${KOORM_MCP_PORT}" \
-  --env "MCP_HOST=${MCP_HOST:-127.0.0.1}" \
-  --env "MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-}" \
-  --env "KOORM_MCP_API_TIMEOUT_S=${KOORM_MCP_API_TIMEOUT_S:-}"
+#   인자는 _common.sh 의 koorm_mcp_args 한 벌이다 — 감독자가 MCP 를 되살릴 때도 같은 것을 쓴다.
+koorm_mcp_args
+start_instance "$INST_MCP" "$MCP_SIF" "${KOORM_MCP_ARGS[@]}"
 
 # ── nginx (optional TLS reverse proxy) ──────────────────────────────
 if [ "${KOORM_ENABLE_NGINX:-0}" = "1" ]; then

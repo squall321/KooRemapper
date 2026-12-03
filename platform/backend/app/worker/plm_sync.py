@@ -230,6 +230,14 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     got["problems"] = [*(got.get("problems") or []), f"층 2 반영 실패 — {short_error(exc)}"]
                     if got.get("result") == "ok":
                         got["result"] = "needs_check"      # ok 는 그대로 — 받기는 끝까지 돌았다(sync_all 과 같은 뜻)
+                skipped = (got.get("reflected") or {}).get("bridge_ends_error")
+                if skipped:
+                    # 층 2 반영의 일부(코어 다리 사람 선의 끝 옮기기)만 건너뛰었다 — 나머지는 반영됐다. 받기는 끝까지 돌았으니 ok 를
+                    # 「확인 필요」 로만 낮춘다(층 2 반영 실패와 같은 자세)
+                    got["problems"] = [*(got.get("problems") or []),
+                                       f"층 2 반영 일부 건너뜀 — 코어 다리 사람 선의 끝 옮기기({skipped}). 다음 받기가 다시 본다"]
+                    if got.get("result") == "ok":
+                        got["result"] = "needs_check"
                 deferred = (got.get("reflected") or {}).get("deferred")
                 if deferred:
                     # 미룬 옮기기는 실패가 아니다(다음 받기가 옮긴다) — 그래도 그 사이 그 과제의 개정은 옛 이름에 남아 있으니 실행 기록의
@@ -268,7 +276,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
         logger.warning("plm sync %s — %s", got.get("result"), got.get("error") or got.get("problems"))
     links = got.get("task_links") or {}
     if "linked" in links:
-        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s",
+        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s · 합친 과제 %s",
                     links["linked"], links["candidates"], links["unmatched"], links["reports_without_a_name"],
-                    links["already"], links["kept_manual"])
+                    links["already"], links["kept_manual"], links["kept_merged"])
     return got

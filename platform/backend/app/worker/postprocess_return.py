@@ -676,6 +676,9 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
     j.external_ref = {**(j.external_ref or {}), "ontology": onto}
     if onto["state"] == "failed":
         j.warnings = [*(j.warnings or []), f"해석 온톨로지 꾸러미를 싣지 못했다 — {onto['why']} (리포트는 반입됐다)"]
+    elif onto["state"] == "unknown":
+        j.warnings = [*(j.warnings or []), f"해석 온톨로지 꾸러미가 실렸는지 모른다 — {onto['why']} (리포트는 반입됐다 — GET "
+                                           "/reports/{id}/cae · report_cae 로 실렸는지 보고, 안 실렸으면 꾸러미만 다시 붙인다)"]
     elif isinstance(onto.get("bridges"), dict) and onto["bridges"].get("error"):
         j.warnings = [*(j.warnings or []), f"코어 다리를 못 지었다 — {onto['bridges']['error']} (꾸러미는 실렸다 — 같은 꾸러미를 "
                                            "다시 붙이면 다시 짓는다)"]
@@ -699,8 +702,10 @@ async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry:
     """매니페스트 리포트 항목의 `ontology`(KooSlurm `b6a3d75c` — 짝 HTML 곁 `<kind>_report.ontology.json` 의 경로 · 크기 · sha256)를
     받아 그 리포트에 싣는다(`attach_ontology` — 어휘 판 · 짝 HTML 지문 · 종류 · 런 키를 검사한다).
 
-    → 원장(`external_ref.ontology`)에 남길 `{"state": …}` — `loaded` · `absent`(이번 잡에 꾸러미가 없다) · `no_field`(칸을 모르는 옛
-    작성기) · `failed`(+ `why`). **무엇이 깨져도 잡을 실패로 만들지 않는다** — 부르는 쪽이 `failed` 만 경고로 올린다.
+    → 원장(`external_ref.ontology`)에 남길 `{"state": …}` — 다섯 가지 — `loaded` · `absent`(이번 잡에 꾸러미가 없다) · `no_field`(칸을
+    모르는 옛 작성기) · `failed`(+ `why` — 안 실렸다) · `unknown`(+ `why` — 싣는 커밋이 깨졌고 다시 읽지도 못해 **실렸는지 모른다**,
+    사용자 결정 D10 ③. 예전엔 failed 였다). **무엇이 깨져도 잡을 실패로 만들지 않는다** — 부르는 쪽이 `failed` · `unknown` 을 경고로
+    올린다.
     """
     pkg = entry.get("ontology")
     if not isinstance(pkg, dict):
@@ -739,7 +744,9 @@ async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry:
     except Exception as exc:  # noqa: BLE001 — 꾸러미 하나가 반입한 리포트 · 잡 성공을 무르게 하면 안 된다(리포트가 지워짐 · 쓰기 깨짐)
         logger.exception("postprocess report %s: ontology package attach crashed", rid)
         await db.rollback()
-        return {"state": "failed", "why": f"꾸러미를 싣다 깨졌다 — {short_error(exc)}"}
+        # 굳히다 깨졌고 다시 읽지도 못했다 — 실렸을 수 있다(`OntoAttachError.unknown`). failed 로 적으면 「안 실렸다」 로 읽힌다(D10 ③)
+        unknown = isinstance(exc, report_svc.OntoAttachError) and exc.unknown
+        return {"state": "unknown" if unknown else "failed", "why": f"꾸러미를 싣다 깨졌다 — {short_error(exc)}"}
     return {"state": "loaded", "sha256": summary["sha256"], "rows": summary["counts"]["loaded"],
             "warnings": summary.get("warnings") or [], "bridges": summary.get("bridges")}
 

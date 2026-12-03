@@ -341,8 +341,8 @@ async def test_a_broken_reflect_keeps_what_was_received_and_says_so(db, on, monk
 
 async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db, on, monkeypatch):
     """층 2 반영이 DB 쪽에서 깨지면 실행 기록의 `counts.reflected.error` 와 사유 줄(「층 2 반영 실패 — …」)은 짧은 꼴
-    (「클래스: 한 줄」)이다 — SQL 문 · `[parameters` 줄 · 배경 링크는 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 —
-    `short_error` 의 ★. 전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
+    (드라이버 오류는 코드 · 뜻만 — 사용자 결정 D10 ⑤)이다 — SQL 문 · `[parameters` 줄 · 배경 링크 · 드라이버가 한 줄에 적은 글은 싣지
+    않는다(전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
     from sqlalchemy import text as sql
 
     from app.modules.ontology import services as onto
@@ -352,7 +352,7 @@ async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db,
                           {"v": "rr_short_error_value"})
 
     monkeypatch.setattr(onto, "reflect_after_sync", broken)
-    short = "DBAPIError: DivisionByZeroError: division by zero"
+    short = "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"      # 코드 · 뜻만 — 드라이버 글은 긴 꼴(로그)에만(D10 ⑤)
     slug = f"t_{ulid.new().str.lower()}"
     mark, got = await _cat_mark(db), None
     try:
@@ -390,6 +390,26 @@ async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
         run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
                                 .execution_options(populate_existing=True))).scalar_one()
         assert said[0] in (run.notes or []) and run.result == "ok", (run.notes, run.result)
+    finally:
+        await _forget(db, slug, got, mark)
+
+
+async def test_a_reflect_that_skipped_the_bridge_ends_is_a_needs_check_with_a_reason(db, on, monkeypatch):
+    """층 2 반영이 코어 다리 사람 선의 끝 옮기기만 건너뛰었으면(`bridge_ends_error` — 다리 정의를 못 읽었다) 나머지는 반영됐어도 실행
+    결과를 「확인 필요」 로 낮추고 사유 줄에 적는다 — 조용히 넘어가면 받기마다 건너뛰어도 아무도 모른다(검토 rv_beta2)."""
+    from app.modules.ontology import services as onto
+
+    monkeypatch.setattr(onto, "reflect_after_sync", _reflect(bridge_ends_error="ValueError: 정의 파일"))
+    slug = f"t_{ulid.new().str.lower()}"
+    mark, got = await _cat_mark(db), None
+    try:
+        got = await plm_sync.sync_once(client=_one_task_hub(slug))
+        assert got["result"] == "needs_check", got
+        said = [p for p in got["problems"] if "층 2 반영 일부 건너뜀" in p]
+        assert len(said) == 1 and "ValueError: 정의 파일" in said[0], got["problems"]
+        run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
+                                .execution_options(populate_existing=True))).scalar_one()
+        assert run.result == "needs_check" and said[0] in run.problems, (run.result, run.problems)
     finally:
         await _forget(db, slug, got, mark)
 

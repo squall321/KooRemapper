@@ -344,7 +344,8 @@ _CORE_JOB_FIELDS = {
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
-    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state, why?}, images?} — 로컬 잡은 null.",
+    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state(loaded · absent · no_field · failed · "
+                "unknown — 실렸는지 모른다), why?}, images?} — 로컬 잡은 null.",
 }
 _CORE_MESSAGE_FIELD = {"message": "백엔드가 돌려준 결과 문구."}
 ListOperationsRow = _shape("ListOperationsRow", {
@@ -840,7 +841,8 @@ async def get_job(
     · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점을 가리킨다는 경고 등이다(막지 않고
       남긴다 · LS-DYNA 는 키워드 단계에서 멈춘다).
     · `external` — 외부 잡(stcx 제출 · 후처리 예약)의 요약 `{kind, cluster_state, ontology: {state, why?}}`(경로 · 토큰은 가린 꼴),
-      로컬 잡은 null. 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
+      로컬 잡은 null. ontology.state 는 다섯 — loaded · absent(꾸러미 없음) · no_field(옛 작성기) · failed(안 실렸다 · why) ·
+      unknown(실렸는지 모른다 · why — report_cae 로 확인). 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
       실어 온 후처리 예약이면 `external.images` 도 온다 — `post`(리포트를 만든 노드의 후처리 SIF `{from, node, present, size,
       sha256, version}` · 리포트 노드를 모르면 `{from: null, node, why}`) · `manifest_node_pre`(매니페스트를 쓴 노드에 깔려 있던
       전처리 SIF `{node, present, size, sha256, version, kooremapper_commit}` — 배포 상태이고 전처리가 실제로 쓴 판의 증거가
@@ -1677,7 +1679,7 @@ _REPORT_META_ROW_OUT = {
 }
 IngestReportOut = _shape("IngestReportOut", {
     **_REPORT_META_ROW_OUT,
-    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, refused, …}. 깨졌으면 {error}, "
+    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, kept_merged, refused, …}. 깨졌으면 {error}, "
                    "과제 · 개정 기능이 꺼져 있으면 {skipped: off}, 잠금을 다른 일이 쥐었으면 {skipped: busy}."),
 })
 UpdateReportMetaOut = _shape("UpdateReportMetaOut", _REPORT_META_ROW_OUT)
@@ -3234,7 +3236,20 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "contacts": "접촉 — 칸들과 sides[{part, name …}]",
     "findings": "소견, 심각한 것부터 — 칸들과 about[파트 key]",
     "hotspots": "응력 집중 행",
-    "bridges": "코어 다리 {rule, counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 {error}",
+    "bridges": "코어 다리 {rule(맞추는 규칙 전문), counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 "
+               "{error}. lines — 선(basis rule · human, relation · src_key · src_label(지금 보이는 이름) · confirmed_label(사람 "
+               "선을 확정할 때 남긴 부르는 글 · 규칙 선은 null) · dst_key · dst_label · dst_active · "
+               "dst_deprecated, rule 이면 matched_by · matched_text(소견 indicates 선은 matched_from — 그 글을 가져온 소견 칸 "
+               "failure_mode · title), human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
+               "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from, dst_state — 코어 "
+               "끝이 살아 있지 않을 때의 처지(merged · moved · gone · hidden · renamed · unknown — 과제 task_state 와 같은 낱말, 살아 "
+               "있으면 null · 그런 사람 선은 남는다 · key 만 바뀐 끝은 받기가 새 key 로 옮긴다)). stale — 가리키던 "
+               "해석 객체가 다시 반입에서 사라진 사람 선(지우지 않는다). candidates — 정확히 하나로 안 맞은 해석 객체와 후보 key · "
+               "까닭(선이 아니다 — 우리 별칭의 끝이 지워졌거나 받은 적 없거나 합친 곳도 살아 있지 않으면 그 끝이 dst_state(그 끝의 "
+               "처지 — 합쳐졌으면 merged, 까닭이 합친 곳과 그 처지를 댄다)와 함께 맨 앞이고 확정할 수 없다). "
+               "unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
+               "객체를 부르는 글이 바뀌었으면 renamed",
+    "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",
 })
 FindCaePartsOut = _shape("FindCaePartsOut", {
     "items": "파트 판정, 위험한 것부터 — report_id · report_label · kind · project · key · label · part_id · name · material_name · "
@@ -3391,8 +3406,8 @@ async def attach_cae_package(
     """후처리 해석 온톨로지 꾸러미(`dynaforge.onto_package`, <리포트 이름>.ontology.json)를 리포트에 싣는다 — 캠페인 수준만 행으로.
 
     리포트를 꾸러미 없이 올렸거나 후처리를 다시 돌려 새 꾸러미가 생겼을 때 쓴다. 리포트를 번들(.zip)로 올리면 같은 폴더 · 같은 이름 줄기의
-    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — null 인 성공 잡도
-    있다). 실렸는지 · 내용은 report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
+    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — loaded · absent ·
+    no_field · failed · unknown(실렸는지 모른다), null 인 성공 잡도 있다). 실렸는지 · 내용은 report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
     같은 머신에서만 된다. 리포트 소유자만.
 
     싣는 것은 캠페인 · 파트 판정 · 접촉 · 하중 경로 · 소견 · 응력 집중이다(런 · 파트 응답은 리포트의 케이스가 정본이라 행으로 싣지 않는다).
@@ -3427,14 +3442,15 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
     identity) · load_paths(충격량 큰 것부터 — 파트 쌍 · 맞닿은 비율) · contacts(sides — 양쪽 파트) · findings(about) · hotspots · summary
     · bridges. 키는 꾸러미의 상대 키(part/3 · finding/2 · campaign)다. 실은 적이 없으면 loaded=false 와 붙이는 길(why).
 
-    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). lines(basis 가 rule ·
-    human — 코어 끝 key · 이름 · dst_active · dst_deprecated, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from) · stale(가리키던 해석
-    객체가 다시 반입에서 사라진 사람 선 — 지우지 않는다) · candidates(정확히 하나로 안 맞은 것 — 후보 key · 까닭, 선이 아니다) · unmatched
-    · unnamed(타입별 key) · counts · rule(맞추는 규칙 전문) · drift(있을 때만 — 붙인 뒤 거울이 바뀌어 저장된 규칙 선이 지금 셈과 다르면
-    add · drop, 사람 선 객체를 부르는 글이 바뀌었으면 renamed). 규칙 선은 부르는 칸(파트 name · 소견 title · 캠페인 scenario_kind)의 글이
-    살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다. 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
+    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). 칸(lines · stale ·
+    candidates · drift …)은 결과 꼴의 bridges 설명에 있다. 규칙 선은 부르는 칸(파트 name · 소견 failure_mode, 없으면 title · 캠페인
+    scenario_kind)의 글이 살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다(소견의 규칙 선은 그 글을 가져온 칸을 matched_from 에
+    적는다). 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
     사람 선으로 확정하거나 지우는 것은 MCP 도구가 아니라 REST POST · DELETE /reports/{id}/cae/bridges 다(리포트 주인 · 시스템 관리자).
-    다리 보기만 깨지면 bridges 는 {"error": …} 이고 나머지는 그대로 온다."""
+    사람 선의 decided_by(확정한 사람) · note_by(메모를 쓴 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로
+    읽는 사람에게는 이름 · 가린 이메일이다. 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다 — 리포트 주인도
+    남의 메모는 note 없이 note_hidden:true 다(쓴 사람이 안 적힌 옛 메모는 관리자만). 다리 보기만 깨지면 bridges 는 {"error": …} 이고
+    나머지는 그대로 온다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/cae")
 
 
@@ -4724,8 +4740,9 @@ ListTasksOut = _shape("ListTasksOut", {
 TaskRevisionsOut = _shape("TaskRevisionsOut", {
     "task": "물은 과제명",
     "task_found": "거울에 있는 과제거나 개정이 있으면 true — false 면 모르는 과제",
-    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by · "
-                 "decided_at · model · supersedes(앞 판 key) · reports(읽을 수 있는 리포트 id)",
+    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by(확정한 "
+                 "사람 — 본인 · 시스템 관리자만 이메일, 그 밖에는 이름 · 가린 이메일) · decided_at · model · supersedes(앞 판 key) · "
+                 "reports(읽을 수 있는 리포트 id)",
     "scope": "all(시스템 관리자 — 리포트 전부) · readable(읽을 수 있는 리포트만)",
     "reason": "unknown_task — task_found 가 false 일 때만",
     "hint": "모르는 과제일 때 다음 할 일",
@@ -4745,7 +4762,8 @@ ReportRevisionOut = _shape("ReportRevisionOut", {
     "candidates": "개정 코드 후보 — code · source · evidence · valid(false 면 why) · phase · round · rev_seq",
     "task_candidates": "과제가 하나로 안 풀렸을 때의 과제 후보와 근거",
     "ambiguous": "글자 그대로 맞는 과제가 둘 이상이면 true(잇지 않았다)",
-    "alias_missing": "끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null",
+    "alias_missing": "따라갈 곳 없이(지워짐 · 받은 적 없음 · 옮김) 끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null. "
+                     "그 끝은 task_candidates 에 까닭과 함께 온다(합쳐진 과제는 합친 곳으로 따라가 여기 오지 않는다)",
 })
 SetReportRevisionOut = _shape("SetReportRevisionOut", {
     "ok": "확정했으면 true",
@@ -4935,6 +4953,7 @@ async def task_revisions(task_key: Annotated[str, Field(description=_A_TASK_KEY)
     어느 판인지는 report_revision 이다. 판끼리 리포트를 파트별로 견주려면 여기서 얻은 id 를 compare_reports 로 넘긴다.
     돌려주는 것 — `task` · `task_found` · `revisions[]`(key `<과제명>@<code>` · code · phase · round · rev_seq · rev_source(manual 이면
     사람이 확정한 판) · decided_by · decided_at · model · supersedes · reports) · `scope`. 상한 · 페이지 없이 전부 온다.
+    decided_by(확정한 사람)는 본인 · 시스템 관리자에게만 이메일 그대로이고, 그 밖에는 이름 · 가린 이메일(`k***@도메인`)이다.
     ★`task_found:false`(reason `unknown_task`)면 정본에 그 과제가 없다 — 개정이 0 인 것과 다르다. 과제코드를 넣었을 수 있으니
     list_tasks 로 과제명을 먼저 찾는다.
     ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션)만 온다 — `scope` 가 readable 이면 전사 수가
@@ -4964,7 +4983,8 @@ async def report_revision(
       renamed · unknown.
     - `candidates` — 개정 코드 후보와 근거(`valid:false` 도 버리지 않고 보인다). `ambiguous:true` 면 글자 그대로 맞는 과제가 둘 이상이라
       잇지 않았다(`task_candidates`). 그만 쓴 과제는 살아 있는 과제가 하나도 안 맞을 때만 센다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어 그 별칭으로는 잇지 않았다(remove_task_alias 로 떼고 다시 붙인다).
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 지워졌거나 받은 적 없거나 옮겨져 그 별칭으로는 잇지 않았다(그 끝은
+      `task_candidates` 에 까닭과 함께 온다 · remove_task_alias 로 떼고 다시 붙인다). 합쳐진 과제는 합친 곳으로 따라간다.
     - `unlinked` — 사람이 연결을 끊은 기록 `{by, at, was}` — 자동 잇기가 다시 잇지 않는다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/revision",
                       {"task_key": task_key} if task_key else None)
@@ -5075,7 +5095,10 @@ async def ontology_object(
     ★허브가 바꾼 옛 식별자로 물으면 `object:null` 과 `renamed_to`(지금 key)가 온다 — 「없다」 가 아니다. 받은 적이 없는 key 는
     거절된다(HTTP 404).
     ★끝이 리포트인 선(개정에 달린 리포트)은 읽을 수 있는 리포트만 보인다 — `scope` 가 readable 이면 전부가 아니다(시스템 관리자는
-    all). 선 수에 상한 · 페이지는 없다."""
+    all). 선 수에 상한 · 페이지는 없다.
+    ★개정(dev_revision)의 사람 칸 — decided_by · note_by(메모를 쓴 사람)와 옮긴 기록(moves[].by)은 본인 · 시스템 관리자만 이메일
+    그대로(그 밖에는 이름 · 가린 이메일). 판의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만, 옮긴 기록의 관리자 메모는 누른
+    관리자 · 시스템 관리자만 본다(그 밖에는 note 가 빠지고 note_hidden · why_hidden 이 true). 쓴 사람이 안 적힌 옛 메모는 관리자만."""
     return await _get(ctx, f"/ontology/objects/{_seg(type_slug)}/{_seg_key(key)}")
 
 
@@ -5096,10 +5119,13 @@ async def plan_task_links(
     - verdict `links`(붙는다)는 글자 그대로 맞는 원천(과제명 · 과제코드 · 옛 과제명 · 사람이 붙인 별칭 · 허브 별칭)이 과제 하나로
       모일 때만이다. 엇갈리면(`ambiguous:true`) `proposal`(후보 있음), 없으면 `unmatched`. 그만 쓴(deprecated) 과제는 살아 있는
       과제가 하나도 안 맞을 때만 센다 — 하나면 잇고 여럿이면 못 붙임이다. 짐작으로 붙이지 마라.
-    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트는 옮기지 않는다) — 그래서 대개 이미
+    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트 · 이어진 판의 과제를 허브가 합친 리포트는
+      옮기지 않는다 — 합친 것은 관리자가 합친 과제 옮기기로) — 그래서 대개 이미
       이어져 있다. 반입 · 수동 메타 고침(update_report_meta)도 같은 판정을 따르고, 허브가 모르는 이름만 글자 그대로의 판에
       이어져 있다가 허브가 그 과제를 내거나 사람이 별칭을 붙인 뒤 자동 잇기가 옮긴다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 합쳐짐 · 받은 적 없음) 그 별칭으로는 잇지 않았다.
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은
+      까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다 — 아직 안 이은 리포트만이다
+      (이미 합쳐진 과제의 판에 이어진 리포트는 자동 잇기 · 일괄 적용이 옮기지 않는다).
       `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
     ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
     아니다). 시스템
@@ -5174,8 +5200,9 @@ async def confirm_task_alias(
     한 번 붙이면 다음 자동 잇기(허브 받기 뒤 · 리포트 반입 뒤)부터 그 이름의 리포트가 그 과제에 이어진다. 단 다른 정확 일치(과제명 ·
     과제코드 · 옛 과제명 · 허브 별칭 · 같은 이름)가 다른 과제를 가리키면 엇갈림이라 잇지 않고 후보로 남는다(`ambiguous` — 그만 쓴
     과제는 살아 있는 과제를 막지 못한다).
-    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing`) — 그 과제가 거울에 오면 자동
-    잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로 본다(합쳐 없어진 과제는 따라가지 않는다).
+    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing` — 그 끝은 까닭과 함께 후보로 온다)
+    — 그 과제가 거울에 오면 자동 잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로, 합쳐 없어진 과제면 합친
+    곳으로 본다.
     한 문자열은 한 과제만 가리킨다 — 다른 과제에 붙어 있으면 거절된다(HTTP 409 `already_bound` — 먼저 뗀다). 같은 과제에 다시
     붙이면 새 행 없이 붙인 사람 · 메모만 고친다.
     돌려주는 것 — `ok` · `alias` · `key`."""

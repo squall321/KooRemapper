@@ -272,24 +272,32 @@ def test_live_objects_decide_and_a_deprecated_one_counts_only_when_none_matches(
     assert (g["verdict"], g["key"], g["matched_by"], g["deprecated"]) == ("rule", "D", "alias", True), "별칭만 있고 살아 있는 맞음이 없다"
 
 
-def test_a_stray_alias_never_draws_a_line_and_shows_only_beside_a_live_exact_match():
-    """끝이 거울에 없는 우리 별칭이 걸린 글은 어느 갈래에서도 규칙 선이 안 된다 — 사람이 그 글을 다른 객체로 정했다는 기록이다.
-    ① 그만 쓴 객체 하나만 글자 그대로 맞음 → 못 붙임(별칭이 없으면 그 객체로 선이다 — 검토 3차 13a · 변이 g5) ② 살아 있는 객체가 글자
-    그대로 맞음 → 후보, 까닭에 별칭의 끝이 보인다 ③ 아무것도 안 맞음 → 못 붙임 ④ 살아 있는 객체가 느슨하게만 맞음 → 후보, 까닭은 느슨한
-    것뿐(별칭은 안 보인다 — 13b). 응답의 규칙 설명(`RULE_TEXT`)이 이 꼴을 말한다 — 동작을 바꾸면 그 글도 함께 바꾼다."""
+def test_a_stray_alias_never_draws_a_line_and_its_end_leads_the_candidates():
+    """따라갈 곳 없는 우리 별칭(끝이 지워짐 · 받은 적 없음 · 옮김)이 걸린 글은 어느 갈래에서도 규칙 선이 안 된다 — 사람이 그 글을 그 객체로
+    정했다는 기록이다. 그 끝은 까닭 · `dst_state` 와 함께 후보 맨 앞이다(사용자 결정 D10 ① — 예전엔 후보로 내지 않아 ① ③ 이 까닭 없는
+    못 붙임이었다). ① 그만 쓴 객체 하나만 글자 그대로 맞음 → 별칭의 끝만 후보(별칭이 없으면 그 객체로 선이다 — 검토 3차 13a) ② 살아 있는
+    객체가 글자 그대로 맞음 → 별칭의 끝 · 그 객체(까닭에 별칭의 끝) ③ 아무것도 안 맞음 → 별칭의 끝만 ④ 살아 있는 객체가 느슨하게만 맞음 →
+    별칭의 끝 · 느슨한 것. 응답의 규칙 설명(`RULE_TEXT`)이 이 꼴을 말한다 — 동작을 바꾸면 그 글도 함께 바꾼다."""
     stray = {"Frame": "GONE"}
+    dead = ("GONE", br._WHY_DEAD_END.format(key="GONE", said="받은 적이 없다"), "unknown")
+
+    def opts(m):
+        return [(o["key"], o["why"], o.get("dst_state")) for o in m["options"]]
     a = br.match(_pool(objs={"D": "Frame"}, quiet={"D"}, stray=stray), "Frame")
-    assert (a["verdict"], a["options"]) == ("unmatched", []) and "key" not in a, a
+    assert a["verdict"] == "candidates" and "key" not in a and opts(a) == [dead], a
     assert br.match(_pool(objs={"D": "Frame"}, quiet={"D"}), "Frame")["verdict"] == "rule", "별칭이 없으면 그만 쓴 하나로 선이다"
     b = br.match(_pool(objs={"A": "Frame"}, stray=stray), "Frame")
     assert b["verdict"] == "candidates" and "key" not in b
-    assert [(o["key"], o["why"]) for o in b["options"]] == [("A", br._WHY_STRAY.format(key="GONE") + "(이름)")], b
+    assert opts(b) == [dead, ("A", br._WHY_STRAY.format(key="GONE") + "(이름)", None)], b
     c = br.match(_pool(objs={"Z": "Other"}, stray=stray), "Frame")
-    assert (c["verdict"], c["options"]) == ("unmatched", []), c
+    assert c["verdict"] == "candidates" and opts(c) == [dead], c
     d = br.match(_pool(objs={"L": "frame"}, stray=stray), "Frame")
-    assert d["verdict"] == "candidates" and [(o["key"], o["why"]) for o in d["options"]] == [("L", br._WHY_SAME["label"])], d
-    assert "끝이 거울에 없는 우리 별칭이 걸려 있으면 못 붙임" in br.RULE_TEXT, "규칙 설명이 ① 을 말하지 않는다"
-    assert "살아 있는 객체가 글자 그대로 맞을 때만 후보 까닭에 보인다" in br.RULE_TEXT, "규칙 설명이 ② ~ ④ 를 말하지 않는다"
+    assert d["verdict"] == "candidates" and opts(d) == [dead, ("L", br._WHY_SAME["label"], None)], d
+    assert "따라갈 곳이 없으면(지워짐 · 받은 적 없음 · 옮김) 그 글로는 규칙 선을 긋지 않고 그 끝을 까닭 · dst_state 와 함께 후보 맨 " \
+           "앞에 낸다" in br.RULE_TEXT, "규칙 설명이 별칭의 끝을 말하지 않는다"
+    many = _pool(objs={f"F{i}": f"Frame {i}" for i in range(9)}, stray=stray)
+    e = br.match(many, "Frame")
+    assert len(e["options"]) == br.CANDIDATES_PER_OBJECT and e["options"][0]["key"] == "GONE" and e["more"] == 9 - 4, e
 
 
 @ON_SESSION_LOOP
@@ -314,17 +322,30 @@ async def test_a_deprecated_object_never_vetoes_a_live_match_nor_becomes_a_candi
     assert got["verdict"] == "candidates" and [o["key"] for o in got["options"]] == ["cbt:frame-live", "cbt:frame-live2"], got
 
 
-def test_the_code_names_one_property_per_bridge_and_the_vocabulary_has_it():
-    """끝 타입 · 카디널리티는 정의 파일에서 읽는다 — 코드는 부르는 칸만 정하고, 그 칸은 해석 어휘(모든 받아들인 판)에 있어야 한다."""
+def test_the_code_names_the_calling_properties_and_the_vocabulary_has_them():
+    """끝 타입 · 카디널리티는 정의 파일에서 읽는다 — 코드는 부르는 칸(차례)만 정한다. 마지막 칸(소견 제목)은 모든 받아들인 판에 있어야
+    하고(옛 꾸러미도 부를 수 있다), 앞 칸(소견 고장 종류)은 정본에 있어야 한다."""
     got = br.bridges()
     assert {t: (b.relation, b.dst_type, b.cardinality) for t, b in got.items()} == {
         "cae_campaign": ("follows_method", "analysis_method", "many_to_one"),
         "cae_part": ("maps_to", "part", "many_to_one"),
         "cae_finding": ("indicates", "failure_mode", "many_to_many")}
+    assert {t: b.name_props for t, b in got.items()} == {
+        "cae_campaign": ("scenario_kind",), "cae_part": ("name",), "cae_finding": ("failure_mode", "title")}
     for sha in op.ACCEPTED:
         types = {t["slug"]: {p["key"] for p in t["properties"]} for t in op.vocabulary(sha)["types"]}
         for t, b in got.items():
-            assert b.name_prop in types[t], (sha[:12], t, b.name_prop)
+            assert b.name_props[-1] in types[t], (sha[:12], t, b.name_props)
+            if op.ACCEPTED[sha] == op.CANONICAL:
+                assert set(b.name_props) <= types[t], (t, b.name_props)
+    # 규칙 선의 부른 칸(matched_from)은 부르는 칸이 여럿인 다리(소견 indicates)에만 있다 — 정의 파일의 그 관계가 같은 값 목록으로 적고,
+    # 칸이 하나인 다리(공유 블록 maps_to 포함)에는 없다
+    core = {r["slug"]: r for r in json.loads((op.VOCAB_DIR / br.CORE_DEFS).read_text(encoding="utf-8"))["relation_types"]}
+    declared = {b.relation: next((p for p in core[b.relation].get("properties") or [] if p["key"] == "matched_from"), None)
+                for b in got.values()}
+    assert {r: (p or {}).get("enum_options") for r, p in declared.items()} == {
+        "follows_method": None, "maps_to": None, "indicates": ["failure_mode", "title"]}, declared
+    assert declared["indicates"]["data_type"] == "enum"
 
 
 # ── 붙이기 — 실물 v14 와 거울 픽스처 ───────────────────────────────────────────────────────
@@ -343,6 +364,9 @@ async def test_attaching_v14_draws_exact_lines_and_lists_candidates(db, mirror):
         assert {k[0]: (r.relation, k[1], r.properties["matched_by"]) for k, r in lines.items()} == RULES
         assert all(r.properties["basis"] == "rule" and r.source == "dynaforge" for r in lines.values())
         assert lines[("part/18", "cbt:motor")].properties["matched_text"] == "PKG\\Motor"
+        assert {k[0]: r.properties.get("matched_from") for k, r in lines.items()} == {k: "title" if k == "finding/3" else None
+                                                                                     for k in RULES}, \
+            "고장 종류가 없는 소견은 제목으로 불렀다 — 부른 칸은 소견 선에만 적는다"
         assert not [k for k in lines if k[0] == "part/1"], "같은 이름이 둘이면 선이 아니라 후보다"
 
         view = (await svc.ontology_view(db, rep))["bridges"]
@@ -358,6 +382,8 @@ async def test_attaching_v14_draws_exact_lines_and_lists_candidates(db, mirror):
         assert (ln["dst_label"], ln["dst_active"], ln["src_label"], ln["basis"]) == ("PCB\\PCB", True, "PCB\\PCB", "rule")
         assert {x["src_key"]: x["dst_deprecated"] for x in view["lines"]} == {k: k == "part/23" for k in RULES}, \
             "그만 쓴 끝으로 그은 선(part/23 → cbt:part23)만 표시한다"
+        assert {x["src_key"]: x.get("matched_from") for x in view["lines"]} == {k: "title" if k == "finding/3" else None
+                                                                               for k in RULES}, "보기의 선도 부른 칸을 보인다"
     finally:
         await _drop(db, u)
 
@@ -764,6 +790,7 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
             app.dependency_overrides[get_current_user] = lambda: reader
             seen = await c.get(f"/api/v1/reports/{rep.id}/cae", headers=_aff_headers(reader.email))
             assert seen.status_code == 200 and seen.json()["data"]["bridges"]["candidates"], "같은 소속은 다리 후보를 본다"
+            assert seen.json()["data"]["can_edit_bridges"] is False, "같은 소속 읽기에는 확정 · 지우기 단추를 그리지 않는다"
             r = await c.post(url, json=pick, headers=_aff_headers(reader.email))
             assert r.status_code == 403 and "리포트 주인과 시스템 관리자" in r.json()["message"], r.text
             app.dependency_overrides[get_current_user] = lambda: stranger
@@ -771,6 +798,7 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
                 "소속이 다른(증명 없는) 사람 — 읽지도 못하니 리포트가 있다는 것도 알리지 않는다"
 
             app.dependency_overrides[get_current_user] = lambda: owner
+            assert (await c.get(f"/api/v1/reports/{rep.id}/cae")).json()["data"]["can_edit_bridges"] is True
             r = await c.post(url, json=pick)
             assert r.status_code == 200, r.text
             got = r.json()["data"]
@@ -788,6 +816,193 @@ async def test_only_the_owner_and_a_system_admin_confirm_or_delete(db, mirror, m
         assert ("part/1", "cbt:metal-a") not in lines and lines[("part/4", "cbt:pkg1")].properties["basis"] == "human"
     finally:
         await _drop(db, owner, reader, stranger, admin)
+
+
+@ON_SESSION_LOOP
+async def test_the_bridge_decider_shows_in_full_only_to_the_report_owner(db, mirror, monkeypatch):
+    """F-09 — 같은 소속으로 리포트를 읽는 사람은 사람 선을 확정한 사람(`decided_by`)을 이름 · 가린 이메일로 본다(이 시험의 사용자는
+    이름이 없어 가린 이메일). 리포트 주인은 그대로다(관리자가 그은 선도). 끊긴 사람 선(stale)도 같다."""
+    from app.config import settings
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    from app.shared.identity import mask_email
+
+    monkeypatch.setattr(settings, "heax_gateway_secret", SECRET)
+    owner, rep = await _make(db, shared=AFF)
+    reader, _ = await _make(db, with_report=False)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        app = create_app()
+        url = f"/api/v1/reports/{rep.id}/cae/bridges"
+        async with _client(app) as c:
+            app.dependency_overrides[get_current_user] = lambda: admin
+            assert (await c.post(url, json={"src_key": "part/1", "dst_key": "cbt:metal-a"})).status_code == 200
+            app.dependency_overrides[get_current_user] = lambda: owner
+            assert (await c.post(url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})).status_code == 200
+        await svc.attach_ontology(db, rep, _raw(_without_finding(_pkg(), "finding/22")))     # finding/22 의 선이 끊긴 선이 된다
+
+        async def deciders(who, headers=None):
+            app.dependency_overrides[get_current_user] = lambda: who
+            async with _client(app) as c:
+                r = await c.get(f"/api/v1/reports/{rep.id}/cae", headers=headers or {})
+            assert r.status_code == 200, r.text
+            b = r.json()["data"]["bridges"]
+            return ({x["src_key"]: x["decided_by"] for x in b["lines"] + b["stale"] if x["basis"] == "human"}, r.text)
+
+        full = {"part/1": admin.email, "finding/22": owner.email}
+        assert (await deciders(owner))[0] == full, "리포트 주인은 제 리포트의 선을 그대로 본다(관리자가 그은 것도)"
+        # 시스템 관리자는 이 보기를 열지 못한다(읽기 관문은 소유 · 같은 소속 · 보이는 세션 — 그대로다). 관리자 규칙은 identity 시험이 잰다
+        seen, text = await deciders(reader, _aff_headers(reader.email))
+        assert seen == {"part/1": mask_email(admin.email), "finding/22": mask_email(owner.email)}, seen
+        assert owner.email not in text and admin.email not in text, "같은 소속 읽기 응답 어디에도 이메일이 없어야 한다"
+    finally:
+        await _drop(db, owner, reader, admin)
+
+
+@ON_SESSION_LOOP
+async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mirror, monkeypatch):
+    """다리 메모(사용자 결정 「쓴 사람 · 관리자만」) — 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다. 리포트
+    주인이어도 남(관리자)이 쓴 메모는 못 보고, 같은 소속 읽기는 어느 메모도 못 본다 — 그 밖에는 칸이 빠지고 `note_hidden`. 확정 응답의
+    `line` · 지우기 응답의 `was` 도 같은 규칙을 지난다. 이름 바뀐 짝을 다시 확정하며(relabel) 메모를 쓰면 쓴 사람이 바뀌고, 메모 없이
+    맞추면 옛 메모와 쓴 사람이 남는다."""
+    from app.config import settings
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    from app.shared.identity import mask_email
+
+    monkeypatch.setattr(settings, "heax_gateway_secret", SECRET)
+    owner, rep = await _make(db, shared=AFF)
+    reader, _ = await _make(db, with_report=False)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        app = create_app()
+        rid = rep.id
+        url = f"/api/v1/reports/{rid}/cae/bridges"
+
+        async def props_of(src: str, dst: str) -> dict:      # REST 가 다른 세션에서 쓴 것 — 정체 맵의 옛 값을 믿지 않는다
+            return (await db.execute(select(OntoRelation).where(
+                OntoRelation.report_id == rid, OntoRelation.src_key == f"{rid}/{src}", OntoRelation.dst_key == dst)
+                .execution_options(populate_existing=True))).scalar_one().properties
+
+        async def call(who, method, path, headers=None, **kw):
+            app.dependency_overrides[get_current_user] = lambda: who
+            async with _client(app) as c:
+                r = await c.request(method, path, headers=headers or {}, **kw)
+            assert r.status_code == 200, r.text
+            return r.json()["data"], r.text
+
+        got, _ = await call(admin, "POST", url, json={"src_key": "part/1", "dst_key": "cbt:metal-a", "note": "관리자 메모"})
+        assert got["line"]["note"] == "관리자 메모" and got["line"]["note_by"] == admin.email, "쓴 사람은 제 메모를 본다"
+        got, _ = await call(owner, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock", "note": "주인 메모"})
+        assert got["line"]["note"] == "주인 메모"
+        assert (await props_of("part/1", "cbt:metal-a"))["note_by"] == admin.email
+        assert (await props_of("finding/22", "cbt:fm-shock"))["note_by"] == owner.email
+
+        async def memos(who, headers=None):
+            data, text = await call(who, "GET", f"/api/v1/reports/{rep.id}/cae", headers=headers)
+            b = data["bridges"]
+            return ({x["src_key"]: (x.get("note"), x.get("note_hidden"), x.get("note_by"))
+                     for x in b["lines"] + b["stale"] if x["basis"] == "human"}, text)
+
+        seen, text = await memos(owner)
+        assert seen == {"part/1": (None, True, admin.email), "finding/22": ("주인 메모", None, owner.email)}, seen
+        assert "관리자 메모" not in text, "리포트 주인이어도 관리자가 쓴 메모는 못 본다"
+        seen, text = await memos(reader, _aff_headers(reader.email))
+        assert seen == {"part/1": (None, True, mask_email(admin.email)), "finding/22": (None, True, mask_email(owner.email))}, seen
+        assert "관리자 메모" not in text and "주인 메모" not in text
+
+        # 관리자는 이 보기를 열지 못한다(읽기 관문 그대로) — 확정 응답의 line 으로 본다. 이름이 그대로라 쓰지 않고 지금 선을 돌려준다
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})
+        assert got["already"] and got["line"]["note"] == "주인 메모", "시스템 관리자는 남의 메모를 본다"
+        # 이름 바뀐 짝을 관리자가 메모 없이 다시 확정 — 이름 · 확정한 사람은 바뀌고 메모와 쓴 사람은 그대로
+        pkg = _pkg()
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/22":
+                o["label"] = o["properties"]["title"] = "바뀐 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})
+        assert got["relabeled"]["now"] == "바뀐 소견 제목" and "noted" not in got
+        kept = await props_of("finding/22", "cbt:fm-shock")
+        assert (kept["decided_by"], kept["note"], kept["note_by"]) == (admin.email, "주인 메모", owner.email), kept
+        seen, _ = await memos(owner)
+        assert seen["finding/22"][0] == "주인 메모", "메모 없이 다시 확정해도 메모는 쓴 사람의 것이다"
+        # 다시 바꾸고 관리자가 메모를 달아 확정 — 이제 그 메모는 관리자 것이다(주인에게 가린다)
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/22":
+                o["label"] = o["properties"]["title"] = "또 바뀐 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock", "note": "관리자 새 메모"})
+        assert got["relabeled"]["now"] == "또 바뀐 소견 제목" and got["line"]["note_by"] == admin.email and got["noted"]
+        seen, text = await memos(owner)
+        assert seen["finding/22"][:2] == (None, True) and "관리자 새 메모" not in text, seen
+        # 지우기 응답의 was 도 — 주인이 관리자 메모가 달린 선을 지운다
+        got, text = await call(owner, "DELETE", url, params={"src_key": "part/1", "dst_key": "cbt:metal-a"})
+        assert "note" not in got["was"] and got["was"]["note_hidden"] is True and "관리자 메모" not in text, got["was"]
+    finally:
+        await _drop(db, owner, reader, admin)
+
+
+@ON_SESSION_LOOP
+async def test_reconfirming_an_unchanged_pair_with_a_new_memo_records_the_memo_and_its_writer(db, mirror):
+    """부르는 글이 그대로인 짝을 새 메모와 함께 다시 확정하면 메모와 쓴 사람(`note_by`)만 새로 적는다(`noted`) — 확정한 사람 · 때 · 남긴
+    이름은 그대로다. 예전에는 `already` 로 돌아가며 메모를 말없이 버렸다. 메모가 없거나 같은 사람의 같은 메모면 아무것도 쓰지 않는다."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+
+        async def props() -> dict:
+            return dict((await db.execute(select(OntoRelation).where(
+                OntoRelation.report_id == rep.id, OntoRelation.src_key == f"{rep.id}/part/1",
+                OntoRelation.dst_key == "cbt:metal-a").execution_options(populate_existing=True))).scalar_one().properties)
+
+        assert (await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="a@x", note="첫 메모"))["ok"]
+        await db.commit()
+        first = await props()
+        got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="b@x", note="새 메모")
+        await db.commit()
+        assert got["already"] and got["noted"] and "relabeled" not in got, got
+        assert (got["line"]["note"], got["line"]["note_by"], got["line"]["decided_by"]) == ("새 메모", "b@x", "a@x"), got["line"]
+        now = await props()
+        assert now == {**first, "note": "새 메모", "note_by": "b@x"}, (first, now)
+        for again in ({"by": "b@x", "note": "새 메모"}, {"by": "c@x", "note": ""}):
+            got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", **again)
+            assert got["already"] and "noted" not in got, (again, got)
+        await db.commit()
+        assert await props() == now, "같은 메모 · 메모 없는 다시 확정은 아무것도 바꾸지 않는다"
+        # 같은 글을 다른 사람이 다시 적으면 그 사람의 메모다
+        got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="c@x", note="새 메모")
+        await db.commit()
+        assert got["noted"] and (await props())["note_by"] == "c@x"
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_an_old_bridge_memo_without_its_writer_is_shown_only_to_a_system_admin(db, mirror):
+    """옛 선 — 메모는 있는데 쓴 사람(`note_by`)이 안 적혔다(이 칸을 두기 전에 확정한 것). 누가 썼는지 몰라 리포트 주인 · 확정한 사람에게도
+    가리고 시스템 관리자만 본다."""
+    from app.modules.reports.routes import _shown_bridge_lines
+
+    owner, rep = await _make(db)
+    admin, _ = await _make(db, admin=True, with_report=False)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by=owner.email, note="옛 메모"))["ok"]
+        await db.commit()
+        line = (await _lines(db, rep.id))[("part/1", "cbt:metal-a")]
+        line.properties = {k: v for k, v in line.properties.items() if k != "note_by"}
+        await db.commit()
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        shown = {}
+        for who in (owner, admin):
+            lines = [dict(x) for x in view["lines"] if x["basis"] == "human"]
+            await _shown_bridge_lines(db, who, rep, lines)
+            shown[who.id] = (lines[0].get("note"), lines[0].get("note_hidden"))
+        assert shown == {owner.id: (None, True), admin.id: ("옛 메모", None)}, shown
+    finally:
+        await _drop(db, owner, admin)
 
 
 @ON_SESSION_LOOP
@@ -947,16 +1162,21 @@ async def test_a_broken_bridge_definition_fails_only_the_bridges(db, mirror, mon
 # ── 오류는 짧은 꼴로(검토 2차 11-11 항목 7) ─────────────────────────────────────────────────────
 
 def test_an_error_goes_out_as_class_and_one_line_without_sql_or_parameters():
-    """응답 · 7-1 원장의 오류(`bridges.error` · 보기 · 꾸러미 실패 까닭)는 「클래스: 한 줄」(300자 안) — SQL 문 · 매개변수 · DETAIL(값) ·
-    배경 링크를 싣지 않는다(전문은 서버 로그). 예전에는 SQLAlchemy 오류 전문(약 1.6 KB)이 그대로 실렸다."""
+    """응답 · 7-1 원장의 오류(`bridges.error` · 보기 · 꾸러미 실패 까닭)는 짧은 꼴(300자 안) — SQL 문 · 매개변수 · DETAIL(값) · 배경 링크를
+    싣지 않는다(전문은 서버 로그). 예전에는 SQLAlchemy 오류 전문(약 1.6 KB)이 그대로 실렸다. 드라이버 오류는 코드와 뜻(드라이버 예외
+    이름)만이다 — 드라이버가 한 줄에 적은 글(제약 이름 · 값)도 싣지 않는다(사용자 결정 D10 ⑤ — 아래 실제 DB 시험). 우리가 지은 글은
+    「클래스: 한 줄」 그대로다."""
     from sqlalchemy.exc import IntegrityError, PendingRollbackError
 
     orig = Exception("<class 'asyncpg.exceptions.UniqueViolationError'>: duplicate key value violates unique constraint "
                      "\"uq_onto_relations_edge\"\nDETAIL:  Key (src_key)=(비밀-값) already exists.")
     exc = IntegrityError("INSERT INTO onto_relations (relation, src_key) VALUES ($1, $2)", ("maps_to", "비밀-값"), orig)
     assert "[SQL" in str(exc) and "비밀-값" in str(exc), "전문은 문장 · 값까지 든다"
-    assert br.short_error(exc) == ('IntegrityError: UniqueViolationError: duplicate key value violates unique constraint '
-                                   '"uq_onto_relations_edge"')
+    assert br.short_error(exc) == "IntegrityError: UniqueViolationError", "드라이버 글(제약 이름)은 긴 꼴에만"
+    orig.sqlstate = "23505"
+    assert br.short_error(exc) == "IntegrityError: UniqueViolationError (SQLSTATE 23505)"
+    gone = FileNotFoundError(2, "No such file or directory", "/data/svc/kooremapper/비밀-경로/x.json")
+    assert br.short_error(gone) == "FileNotFoundError: [Errno 2] No such file or directory", "경로는 긴 꼴에만"
     pending = PendingRollbackError("Can't reconnect until invalid transaction is rolled back.  Please rollback() fully "
                                    "before proceeding", code="8s2b")
     assert "Background on this error" in str(pending)
@@ -964,6 +1184,31 @@ def test_an_error_goes_out_as_class_and_one_line_without_sql_or_parameters():
                                        "Please rollback() fully before proceeding")
     assert br.short_error(RuntimeError("x" * 1000)) == ("RuntimeError: " + "x" * 1000)[:300]
     assert br.short_error(RuntimeError()) == "RuntimeError"
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("sql, params, want", [
+    ("select 'rr-비밀-글자'::int", {}, "DBAPIError: InvalidTextRepresentationError (SQLSTATE 22P02)"),      # 값이 오류 글에 든다(F-13)
+    ("select (:v)::int", {"v": "rr-비밀-인자"}, "DBAPIError: DataError (SQLSTATE 22000)"),                  # asyncpg 가 인자를 적는다(6a)
+    ("select 1/0", {}, "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"),
+])
+async def test_a_real_driver_error_goes_out_as_code_and_meaning_only(db, sql, params, want):
+    """실제 DB 오류 — 짧은 꼴은 드라이버 예외 이름과 SQLSTATE 뿐이다. 드라이버가 한 줄에 적은 값(`invalid input syntax for type integer:
+    "…"` · asyncpg 의 `invalid input for query argument $1: '…'`)은 응답 · 원장에 나가지 않고 긴 꼴(서버 로그)에만 있다(사용자 결정
+    D10 ⑤ — 예전엔 그 한 줄이 그대로 나갔다)."""
+    from sqlalchemy import text as sq
+    try:
+        await db.execute(sq(sql), params)
+    except Exception as exc:  # noqa: BLE001
+        if "rr-" in sql + str(params):
+            assert "rr-비밀" in str(exc), "긴 꼴에는 값이 든다(이 시험의 전제)"
+        got = br.short_error(exc)
+    else:
+        raise AssertionError("오류가 나야 한다")
+    finally:
+        await db.rollback()
+    assert got == want, got
+    assert "rr-비밀" not in got and "invalid input" not in got and "division by zero" not in got, got
 
 
 @ON_SESSION_LOOP
@@ -1595,6 +1840,82 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
         await _drop(db, u)
 
 
+# ── 소견의 고장 종류(failure_mode — 해석 어휘 0.6)가 부르는 글이다 · 없으면 제목(사용자 결정 「고장 종류 칸까지 넣어 0.6」) ─────────
+
+def _with_failure_modes(modes: dict[str, str]) -> bytes:
+    """0.6 지문을 단 꾸러미 — 소견 key → 고장 종류. 0.3 픽스처는 0.6 어휘로도 통과한다(0.6 은 칸을 더하기만 했다)."""
+    pkg = _pkg()
+    pkg["vocabulary"].update(version="0.6", sha256=next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL))
+    for o in pkg["objects"]:
+        if o["type"] == "cae_finding" and o["key"] in modes:
+            o["properties"]["failure_mode"] = modes[o["key"]]
+    return _raw(pkg)
+
+
+@ON_SESSION_LOOP
+async def test_a_findings_failure_mode_is_its_calling_text_before_the_title(db, mirror):
+    """고장 종류가 있으면 그것이 부르는 글이다 — 코어 고장모드와 맞으면 규칙 선(맞은 글 = 고장 종류), 모르는 값이면 후보 · 못 붙임이고
+    제목으로 다시 견주지 않는다. 고장 종류가 없는 소견은 예전처럼 제목으로 부른다.
+      finding/1 「Motor」 — 고장모드 cbt:fm-motor 의 이름과 글자 그대로 → 규칙 선
+      finding/3 「zz-모르는 고장」 — 제목은 cbt:fm-shock 의 이름과 같지만(제목만이면 규칙 선) 고장 종류가 앞선다 → 못 붙임
+      finding/5 「Motor crack」 — 「Motor」 를 품는다 → 후보(cbt:fm-motor), 까닭 · 부르는 글이 보인다
+      finding/18 — 고장 종류 없음 → 제목으로 후보(cbt:fm-motor) 그대로"""
+    u, rep = await _make(db)
+    try:
+        b = (await svc.attach_ontology(db, rep, _with_failure_modes(
+            {"finding/1": "Motor", "finding/3": "zz-모르는 고장", "finding/5": "Motor crack"})))["bridges"]
+        lines = await _lines(db, rep.id)
+        got = lines[("finding/1", "cbt:fm-motor")].properties
+        assert (got["basis"], got["matched_by"], got["matched_text"], got["matched_from"]) == \
+            ("rule", "label", "Motor", "failure_mode"), got
+        assert ("finding/3", "cbt:fm-shock") not in lines, "고장 종류가 있으면 제목으로 다시 견주지 않는다"
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        cands = {c["src_key"]: c for c in view["candidates"]}
+        assert cands["finding/5"]["name"] == "Motor crack" and [o["key"] for o in cands["finding/5"]["options"]] == ["cbt:fm-motor"]
+        assert cands["finding/18"]["name"] == "Part 18 (PKG\\Motor): peak 0.07 MG", "고장 종류가 없으면 제목으로 부른다"
+        assert [o["key"] for o in cands["finding/18"]["options"]] == ["cbt:fm-motor"]
+        assert "finding/3" in view["unmatched"]["cae_finding"], view["unmatched"]
+        assert [x.get("matched_from") for x in view["lines"] if x["src_key"] == "finding/1"] == ["failure_mode"], view["lines"]
+        by = b["by_type"]["cae_finding"]
+        assert (by["rule"], by["candidates"]) == (1, 2), by          # 예전(제목만): 규칙 finding/3 · 후보 finding/18
+        # 그 규칙 선을 사람 선으로 올리면 규칙이 적은 칸 셋(맞은 칸 · 글 · 부른 칸)을 걷는다
+        up = await br.confirm(db, rep, src_key="finding/1", dst_key="cbt:fm-motor", by="o")
+        assert up["promoted_rule"] and not {"matched_by", "matched_text", "matched_from"} & set(up["line"]), up["line"]
+        assert (await br.remove(db, rep, src_key="finding/1", dst_key="cbt:fm-motor"))["ok"]
+        await db.commit()
+        assert (await _lines(db, rep.id))[("finding/1", "cbt:fm-motor")].properties["matched_from"] == "failure_mode", \
+            "지우면 다시 짓기가 규칙 선을 부른 칸과 함께 다시 긋는다"
+        # 고장 종류를 걷은 같은 꾸러미 — 제목으로 돌아간다(규칙 finding/3 · 후보 finding/18)
+        b = (await svc.attach_ontology(db, rep, FIX.read_bytes()))["bridges"]
+        assert (b["by_type"]["cae_finding"]["rule"], b["by_type"]["cae_finding"]["candidates"]) == (1, 1)
+        back = await _lines(db, rep.id)
+        assert back[("finding/3", "cbt:fm-shock")].properties["matched_from"] == "title", "제목으로 부르면 부른 칸은 title"
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_on_a_finding_records_the_failure_mode_and_counts_a_new_one_as_renamed(db, mirror):
+    """사람 선의 `src_label` 은 확정 때 부르던 글이다 — 고장 종류가 있으면 그것. 제목으로 확정한 소견에 다시 반입에서 고장 종류가
+    실리면 부르는 글이 바뀐 것이라 renamed 로 센다(같은 것인지 사람이 본다)."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, _with_failure_modes({"finding/5": "Motor crack"}))
+        assert (await br.confirm(db, rep, src_key="finding/5", dst_key="cbt:fm-motor", by="o"))["ok"]
+        await br.confirm(db, rep, src_key="finding/18", dst_key="cbt:fm-motor", by="o")
+        await db.commit()
+        lines = await _lines(db, rep.id)
+        assert lines[("finding/5", "cbt:fm-motor")].properties["src_label"] == "Motor crack"
+        title18 = lines[("finding/18", "cbt:fm-motor")].properties["src_label"]
+        b = (await svc.attach_ontology(db, rep, _with_failure_modes({"finding/5": "Motor crack", "finding/18": "motor"})))["bridges"]
+        assert b["by_type"]["cae_finding"]["renamed"] == 1, b
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        assert view["drift"]["renamed"] == [{"relation": "indicates", "src_key": "finding/18", "dst_key": "cbt:fm-motor",
+                                             "src_label_then": title18, "src_label_now": "motor"}]
+    finally:
+        await _drop(db, u)
+
+
 # ── 이름 바뀐 사람 선은 부르는 이름으로 · 다시 확정하면 풀린다(검토 2차 11-11 항목 8) ───────────────────────────────
 
 @ON_SESSION_LOOP
@@ -1635,6 +1956,35 @@ async def test_renamed_follows_the_name_the_rule_matches_on_and_a_reconfirm_clea
         same = await br.confirm(db, rep, src_key="campaign", dst_key="cbt:am-drop", by="o")
         await db.commit()
         assert same["already"] and "relabeled" not in same, "이름이 그대로면 고칠 것이 없다"
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_lines_carry_the_confirmed_label_beside_the_visible_name(db, mirror):
+    """`lines[]` 의 해석 쪽 이름은 칸 둘이다(사용자 결정 D10 ④) — `src_label` 은 지금 보이는 이름(그대로), `confirmed_label` 은 사람 선을
+    확정할 때 남긴 부르는 글(규칙 선은 null). 캠페인은 이름(label)과 부르는 글(scenario_kind)이 처음부터 다르고, 소견은 다시 반입해
+    제목이 바뀌면 둘이 갈린다(`renamed_from` 과 같은 글)."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="campaign", dst_key="cbt:am-drop", by="o"))["ok"]
+        f = await br.confirm(db, rep, src_key="finding/1", dst_key="cbt:fm-motor", by="o")
+        await db.commit()
+        old_title = f["line"]["confirmed_label"]
+        assert old_title and f["line"]["src_label"] == old_title, "확정 응답의 선에도 있다 — 확정 때는 둘이 같은 글일 수 있다"
+        pkg = _pkg()
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/1":
+                o["label"] = o["properties"]["title"] = "다른 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        lines = {x["src_key"]: x for x in (await svc.ontology_view(db, rep))["bridges"]["lines"]}
+        camp = lines["campaign"]
+        assert (camp["basis"], camp["confirmed_label"]) == ("human", "drop_all_angle") and camp["src_label"] != "drop_all_angle", camp
+        fl = lines["finding/1"]
+        assert (fl["src_label"], fl["confirmed_label"], fl["renamed_from"]) == ("다른 소견 제목", old_title, old_title), fl
+        rule = lines["part/3"]
+        assert rule["basis"] == "rule" and "confirmed_label" in rule and rule["confirmed_label"] is None, rule
     finally:
         await _drop(db, u)
 
@@ -1685,21 +2035,25 @@ async def test_a_human_line_confirmed_on_an_unnamed_object_is_flagged_once_the_o
 # ── 끝이 거울에 없는 우리 별칭도 엇갈림이다(검토 2차 11-11 항목 9) ─────────────────────────────────────────
 
 def test_an_alias_whose_target_is_not_in_the_mirror_is_a_disagreement():
-    """우리 별칭의 끝이 거울에 없어도(지워짐 · 허브가 바꾼 옛 key) 사람이 그 글을 다른 객체로 정했다는 기록이다 — 다른 칸이 한 객체로 맞아도
-    규칙 선이 아니라 후보다. 그 끝은 확정할 수 없어 후보로 내지 않는다. 다른 데 맞는 것이 없으면 못 붙임이다."""
+    """우리 별칭의 끝이 따라갈 곳 없이 사라졌으면(지워짐) 사람이 그 글을 그 객체로 정했다는 기록이다 — 다른 칸이 한 객체로 맞아도 규칙 선이
+    아니라 후보다. 그 끝은 까닭 · 처지와 함께 후보 맨 앞이다(D10 ① — 확정은 못 한다). 다른 데 맞는 것이 없어도 그 끝이 후보다."""
     p = _pool(objs={"Q1": "Holder"})
     p.stray["Holder"] = "Q-gone"
+    p.ends["Q-gone"] = ("옛 홀더", "gone", "허브에서 지워졌다")
     got = br.match(p, "Holder")
     assert got["verdict"] == "candidates" and "key" not in got
-    assert [(o["key"], o["why"]) for o in got["options"]] == [("Q1", br._WHY_STRAY.format(key="Q-gone") + "(이름)")]
+    assert [(o["key"], o["label"], o.get("dst_state")) for o in got["options"]] == [("Q-gone", "옛 홀더", "gone"), ("Q1", "Holder", None)]
+    assert "허브에서 지워졌다" in got["options"][0]["why"] and got["options"][1]["why"] == br._WHY_STRAY.format(key="Q-gone") + "(이름)"
     p.stray["Lone"] = "Q-gone"
-    assert br.match(p, "Lone")["verdict"] == "unmatched"
+    lone = br.match(p, "Lone")
+    assert lone["verdict"] == "candidates" and [o["key"] for o in lone["options"]] == ["Q-gone"], lone
 
 
 @ON_SESSION_LOOP
 async def test_a_stray_alias_turns_an_exact_line_into_a_candidate(db, mirror):
-    """실물 꾸러미로 — part/3(PCB\\PCB)은 이름으로 cbt:pcb 에 규칙 선이었다. 같은 글을 거울에 없는 key 로 가리키는 우리 별칭이 생기면
-    규칙 선이 아니라 후보다. 허브가 key 를 바꿔 옛 key 를 가리키는 별칭도 같다(옛 key 를 따라가지 않는다)."""
+    """실물 꾸러미로 — part/3(PCB\\PCB)은 이름으로 cbt:pcb 에 규칙 선이었다. 같은 글을 받은 적 없는 key 로 가리키는 우리 별칭이 생기면
+    규칙 선이 아니라 후보다(그 끝이 맨 앞 — D10 ①). 허브가 key 를 바꿔 옛 key 를 가리키는 별칭은 지금 key 로 따라간다 — 그 글의 이름이
+    다른 객체와 같으면 둘이 엇갈려 후보다(예전엔 옛 key 를 따라가지 않아 끝이 없는 별칭으로 봤다)."""
     gone = ("part", "cbt:gone-pcb")
     u, rep = await _make(db)
     try:
@@ -1715,14 +2069,239 @@ async def test_a_stray_alias_turns_an_exact_line_into_a_candidate(db, mirror):
         assert ("part/3", "cbt:pcb") not in await _lines(db, rep.id)
         view = (await svc.ontology_view(db, rep))["bridges"]
         c = next(x for x in view["candidates"] if x["src_key"] == "part/3")
-        assert [(o["key"], o["why"]) for o in c["options"]][:1] == [("cbt:pcb", br._WHY_STRAY.format(key=gone[1]) + "(이름)")], c
+        assert [(o["key"], o.get("dst_state")) for o in c["options"]][:2] == [(gone[1], "unknown"), ("cbt:pcb", None)], c
+        assert c["options"][1]["why"] == br._WHY_STRAY.format(key=gone[1]) + "(이름)" and "받은 적이 없다" in c["options"][0]["why"]
         hit = br.match(await br._pool(db, "part"), "CBT Holder")
-        assert hit["verdict"] == "candidates" and [o["key"] for o in hit["options"]] == ["cbt:holder"], hit
+        assert hit["verdict"] == "candidates" and [o["key"] for o in hit["options"]] == ["cbt:holder", "cbt:holder-new"], hit
     finally:
         await db.rollback()
         await db.execute(delete(OntoObject).where(OntoObject.key.in_(["cbt:holder", "cbt:holder-new"]),
                                                   OntoObject.report_id.is_(None)))
         await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == "cbt:holder-old"))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_an_alias_follows_a_merged_core_object_and_a_deleted_end_is_a_candidate_it_cannot_confirm(db, mirror):
+    """사용자 결정 D10 ① — 우리 별칭의 끝이 허브에서 합쳐졌으면 합친 곳으로 따라가 규칙 선(맞은 칸 alias)이고, 지워졌으면 그 끝을 까닭 ·
+    `dst_state: gone` 과 함께 후보로 보인다(저절로 잇지 않는다). 그 끝을 확정하면 거절이다(허브에서 사용 안 함 — 422)."""
+    extra = ["cbt:merged-from", "cbt:merged-into", "cbt:deleted-end"]
+    u, rep = await _make(db)
+    try:
+        db.add(OntoObject(type_slug="part", key="cbt:merged-into", label="합친 곳", status="active", source=SOURCE_HUB))
+        db.add(OntoObject(type_slug="part", key="cbt:merged-from", label="합쳐진 것", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:merged-into"))
+        db.add(OntoObject(type_slug="part", key="cbt:deleted-end", label="지운 것", status="active", source=SOURCE_HUB, deleted=True))
+        db.add(OntoAlias(type_slug="part", alias="PKG\\PKG 2", key="cbt:merged-from", source="manual", confirmed_by="test", note=TAG))
+        db.add(OntoAlias(type_slug="part", alias="PKG\\PKG 5", key="cbt:deleted-end", source="manual", confirmed_by="test", note=TAG))
+        await db.commit()
+        pool = await br._pool(db, "part")
+        assert pool.ours["PKG\\PKG 2"] == "cbt:merged-into" and "PKG\\PKG 5" in pool.stray
+        got = br.match(pool, "PKG\\PKG 2")
+        assert (got["verdict"], got["key"], got["matched_by"]) == ("rule", "cbt:merged-into", "alias"), got
+        dead = br.match(pool, "PKG\\PKG 5")
+        assert dead["verdict"] == "candidates" and [(o["key"], o["label"], o["dst_state"]) for o in dead["options"]][:1] == \
+            [("cbt:deleted-end", "지운 것", "gone")], dead
+        assert "허브에서 지워졌다" in dead["options"][0]["why"]
+        await svc.attach_ontology(db, rep, FIX.read_bytes())         # part/14 = PKG\\PKG 2 · part/7 = PKG\\PKG 5
+        assert ("part/14", "cbt:merged-into") in await _lines(db, rep.id), "합친 곳으로 따라간 별칭이 규칙 선이 아니다"
+        view = (await svc.ontology_view(db, rep))["bridges"]
+        c = next(x for x in view["candidates"] if x["src_key"] == "part/7")
+        assert (c["options"][0]["key"], c["options"][0]["dst_state"]) == ("cbt:deleted-end", "gone"), c
+        r = await br.confirm(db, rep, src_key="part/7", dst_key="cbt:deleted-end", by="o")
+        assert (r["ok"], r["status"], r["error"]) == (False, 422, "inactive"), r
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_(extra), OntoObject.report_id.is_(None)))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_an_alias_end_merged_into_a_dead_object_is_a_merged_candidate_that_names_the_chain(db):
+    """우리 별칭의 끝 A 가 B 로 합쳐졌는데 B 가 살아 있지 않으면(지워짐 · 받은 적 없음) 그 끝은 후보 맨 앞이다 — `dst_state` 는 그 끝의 처지
+    (merged), 이름은 A 의 것, 까닭은 줄을 다 말한다(「'A' 는 'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」). 예전엔 마지막에 본 행(B)의 처지 ·
+    이름을 실어 dst_state gone 에 B 의 이름, 까닭은 「'A' 는 허브에서 지워졌다」 였다(검토 rv_beta2 탐침 2 — 첫 걸음을 잃었다)."""
+    keys = ["cbt:mfrom-a", "cbt:mto-gone", "cbt:mfrom-b"]
+    try:
+        db.add(OntoObject(type_slug="part", key="cbt:mfrom-a", label="합쳐진 것 A", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:mto-gone"))
+        db.add(OntoObject(type_slug="part", key="cbt:mto-gone", label="지운 합친 곳", status="active", source=SOURCE_HUB,
+                          deleted=True))
+        db.add(OntoObject(type_slug="part", key="cbt:mfrom-b", label="합쳐진 것 B", status="active", source=SOURCE_HUB,
+                          deleted=True, merged_into="cbt:mto-never"))
+        db.add(OntoAlias(type_slug="part", alias="별칭 갈 곳 지움", key="cbt:mfrom-a", source="manual", confirmed_by="test", note=TAG))
+        db.add(OntoAlias(type_slug="part", alias="별칭 갈 곳 없음", key="cbt:mfrom-b", source="manual", confirmed_by="test", note=TAG))
+        await db.commit()
+        pool = await br._pool(db, "part")
+        for text, key, label, tail in (("별칭 갈 곳 지움", "cbt:mfrom-a", "합쳐진 것 A", "'cbt:mto-gone' 는 허브에서 지워졌다"),
+                                       ("별칭 갈 곳 없음", "cbt:mfrom-b", "합쳐진 것 B", "'cbt:mto-never' 는 받은 적이 없다")):
+            got = br.match(pool, text)
+            head = got["options"][0]
+            assert got["verdict"] == "candidates" and (head["key"], head["label"], head["dst_state"]) == (key, label, "merged"), got
+            to = tail.split(" 는 ")[0]
+            assert head["why"] == br._WHY_DEAD_END.format(key=key, said=f"{to} 로 합쳐졌고 {tail}"), head["why"]
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_(keys), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoAlias).where(OntoAlias.note == TAG, OntoAlias.key.in_(keys)))
+        await db.commit()
+
+
+def test_follow_keeps_every_key_it_passed_and_the_last_dead_row():
+    """`_follow` 는 지나온 key 를 다 돌려준다 — 까닭 글이 첫 걸음부터 말하려면 그 줄이 있어야 한다(바뀐 key 는 지금 key 로, 돌면 다시 만난
+    key 까지)."""
+    class Row:
+        def __init__(self, key, merged_into=None):
+            self.key, self.label, self.merged_into = key, key.upper(), merged_into
+            self.deleted, self.hidden, self.moved_to, self.status = True, False, None, "active"
+    dead = {"A": Row("A", "B"), "B": Row("B")}
+    end, path, last = br._follow("A", {}, {}, dead)
+    assert (end, path, last.key) == (None, ["A", "B"], "B")
+    assert br._follow("A0", {"C": "씨"}, {"A0": "A", "B": "C"}, dead)[:2] == ("C", ["A", "C"]), "바뀐 key 는 지금 key 로"
+    loop = {"A": Row("A", "B"), "B": Row("B", "A")}
+    end, path, last = br._follow("A", {}, {}, loop)
+    assert (end, path, last.key) == (None, ["A", "B", "A"], "B")
+    assert br.dead_end_said(path[1:], br.hub_state(last)).endswith("살아 있는 끝에 닿지 않는다(돌거나 너무 길다)")
+    end, path, last = br._follow("Z", {}, {}, dead)
+    assert (end, path, last) == (None, ["Z"], None) and br.dead_end_said(path[1:], br.hub_state(last)) == "받은 적이 없다"
+
+
+# ── 사람 다리 선의 끝 — key 만 바뀌면 따라가고, 지워지거나 합쳐지거나 옮겨지면 남아서 dst_state 로 말한다(사용자 결정 D10 ②) ─────────
+
+@ON_SESSION_LOOP
+async def test_a_human_line_whose_core_end_is_gone_merged_or_moved_stays_and_says_so(db, mirror):
+    """사람 선의 코어 끝이 허브에서 합쳐지거나(merged) 다른 타입으로 옮겨지거나(moved) 사용 안 함이 되면(gone) 선은 남고(지우지 않는다 ·
+    합친 곳으로 옮기지 않는다) 보기의 `dst_state` 가 과제 `task_state` 와 같은 낱말로 말한다. 행째 사라졌으면 unknown. 살아 있으면 null."""
+    from app.modules.ontology.services import hub_state
+    key = "cbt:st-end"
+    u, rep = await _make(db)
+    try:
+        db.add(OntoObject(type_slug="part", key=key, label="처지 시험", status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/6", dst_key=key, by="o"))["ok"]
+        await db.commit()
+
+        async def state() -> dict:
+            v = (await svc.ontology_view(db, rep))["bridges"]
+            line = next(x for x in v["lines"] if x["src_key"] == "part/6")
+            return {k: line[k] for k in ("dst_key", "dst_active", "dst_state", "basis")}
+
+        assert await state() == {"dst_key": key, "dst_active": True, "dst_state": None, "basis": "human"}
+        row = (await db.execute(select(OntoObject).where(OntoObject.key == key, OntoObject.report_id.is_(None)))).scalar_one()
+        for change, want in (({"deleted": True, "merged_into": "cbt:metal-a"}, "merged"),
+                             ({"merged_into": None, "moved_to": "part_role"}, "moved"),
+                             ({"moved_to": None}, "gone"), ({"hidden": True}, "hidden")):
+            for k, v in change.items():
+                setattr(row, k, v)
+            await db.commit()
+            assert hub_state(row) == want
+            assert await state() == {"dst_key": key, "dst_active": False, "dst_state": want, "basis": "human"}, want
+        await db.delete(row)
+        await db.commit()
+        assert (await state())["dst_state"] == "unknown", "행째 사라진 끝은 받은 적 없는 것과 같다"
+        assert (await br.remove(db, rep, src_key="part/6", dst_key=key))["ok"], "그런 사람 선도 지울 수 있다"
+        await db.commit()
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key == key, OntoObject.report_id.is_(None)))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_follows_its_core_end_when_the_hub_changes_the_key(db, mirror):
+    """허브가 코어 끝의 key 를 바꾸면(식별자 바뀜 — 같은 것이다) 받기 뒤 층 2(`reflect_after_sync`)가 사람 선의 끝을 새 key 로 옮긴다 —
+    보기에서 살아 있는 끝이 된다. 같은 해석 객체에서 새 key 로 가는 선이 이미 있으면 사람 선은 옛 줄을 지우고, 규칙 선은 지우고 사람 선을
+    옮긴다(사람이 이긴다)."""
+    from app.modules.ontology import services as onto
+    old, new, fm_old, fm_new = "cbt:ren-old", "cbt:ren-new", "cbt:fm-ren-old", "cbt:fm-ren-new"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        db.add(OntoObject(type_slug="part", key=old, label="이름 바뀔 부품", status="active", source=SOURCE_HUB))
+        for k in (fm_old, fm_new):
+            db.add(OntoObject(type_slug="failure_mode", key=k, label=k, status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=old, by="o", note="메모"))["ok"]
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fm_old, by="o"))["ok"]
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fm_new, by="o"))["ok"]     # 새 key 의 사람 선이 이미 있다
+        assert (await br.confirm(db, rep, src_key="finding/9", dst_key=fm_old, by="o"))["ok"]
+        db.add(OntoRelation(relation="indicates", src_type="cae_finding", src_key=f"{rid}/finding/9", dst_type="failure_mode",
+                            dst_key=fm_new, properties={"basis": "rule", "matched_by": "label", "matched_text": "x"},
+                            source="self", deleted=False, report_id=rid))                       # 새 key 의 규칙 선이 이미 있다
+        await db.commit()
+        # 허브가 key 를 바꿨다 — 층 1 이 남기는 꼴(행의 key 가 바뀌고 옛 key → 새 key)
+        (await db.execute(select(OntoObject).where(OntoObject.key == old, OntoObject.report_id.is_(None)))).scalar_one().key = new
+        await db.execute(delete(OntoObject).where(OntoObject.key == fm_old, OntoObject.report_id.is_(None)))
+        db.add(OntoPreviousKey(type_slug="part", old_key=old, key=new))
+        db.add(OntoPreviousKey(type_slug="failure_mode", old_key=fm_old, key=fm_new))
+        await db.commit()
+        assert len([x for x in await br.renamed_human_ends(db) if x[1] == rid]) == 3
+
+        await onto.reflect_after_sync(db)
+        lines = {(k, d): e for (k, d), e in (await _lines(db, rid)).items()}
+        assert (("part/5", new) in lines and ("part/5", old) not in lines), sorted(lines)
+        assert (lines[("part/5", new)].properties["basis"], lines[("part/5", new)].properties["note"]) == ("human", "메모")
+        assert [d for (k, d) in lines if k == "finding/7"] == [fm_new], "같은 짝의 사람 선이 있으면 옛 줄을 지운다"
+        assert [(d, lines[(k, d)].properties["basis"]) for (k, d) in lines if k == "finding/9"] == [(fm_new, "human")], \
+            "같은 짝의 규칙 선은 지우고 사람 선을 옮긴다"
+        # 굳히지 않는다 — 층 2 는 공유 DB 의 다른 과제 이름 바뀜도 함께 옮긴다(시험이 남의 것을 굳히면 안 된다). 같은 세션으로 본다
+        v = (await svc.ontology_view(db, rep))["bridges"]
+        ln = next(x for x in v["lines"] if x["src_key"] == "part/5")
+        assert (ln["dst_key"], ln["dst_active"], ln["dst_state"]) == (new, True, None), ln
+        assert not [x for x in await br.renamed_human_ends(db) if x[1] == rid], "다 옮겼다"
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new, fm_old, fm_new]), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.in_([old, fm_old])))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_dropped_onto_an_existing_pair_hands_its_memo_over(db, mirror):
+    """허브가 코어 끝의 key 를 바꿨는데 같은 해석 객체에서 새 key 로 가는 사람 선이 이미 있으면 옛 줄을 지운다 — 그때 옛 줄의 메모를 버리지
+    않는다. 남는 줄에 메모가 없으면 옛 줄의 메모 · 쓴 사람을 한 벌로 옮기고(쓴 사람이 안 적힌 옛 메모는 그대로 안 적힌 채 — 관리자만 본다),
+    둘 다 있으면 남는 줄 것 그대로다(덧붙이지 않는다). 확정한 사람은 남는 줄 것이다. 예전엔 옛 줄의 메모 · 쓴 사람 · 확정한 사람이 말없이
+    사라졌다(검토 rv_beta2)."""
+    from app.modules.ontology import services as onto
+    old, new = "cbt:fm-memo-old", "cbt:fm-memo-new"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        for k in (old, new):
+            db.add(OntoObject(type_slug="failure_mode", key=k, label=k, status="active", source=SOURCE_HUB))
+        await db.commit()
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        # finding/7 — 옛 줄에만 메모 · finding/9 — 둘 다 메모 · finding/11 — 옛 줄에만 쓴 사람이 안 적힌 메모(그 칸을 두기 전의 행)
+        for src, (old_by, old_note), (new_by, new_note) in (("finding/7", ("o@x", "옛 메모"), ("p@x", "")),
+                                                             ("finding/9", ("o@x", "옛 메모"), ("p@x", "새 메모")),
+                                                             ("finding/11", ("o@x", "쓴 사람 없는 메모"), ("p@x", ""))):
+            assert (await br.confirm(db, rep, src_key=src, dst_key=old, by=old_by, note=old_note))["ok"]
+            assert (await br.confirm(db, rep, src_key=src, dst_key=new, by=new_by, note=new_note))["ok"]
+        legacy = (await _lines(db, rid))[("finding/11", old)]
+        legacy.properties = {k: v for k, v in legacy.properties.items() if k != "note_by"}
+        await db.commit()
+        await db.execute(delete(OntoObject).where(OntoObject.key == old, OntoObject.report_id.is_(None)))
+        db.add(OntoPreviousKey(type_slug="failure_mode", old_key=old, key=new))
+        await db.commit()
+
+        await onto.reflect_after_sync(db)
+        lines = await _lines(db, rid)
+        memo = {k: {f: lines[(k, new)].properties.get(f) for f in ("note", "note_by", "decided_by")}
+                for k in ("finding/7", "finding/9", "finding/11")}
+        assert not [k for k in lines if k[1] == old and k[0] in memo], "옛 줄이 남았다"
+        assert memo == {"finding/7": {"note": "옛 메모", "note_by": "o@x", "decided_by": "p@x"},
+                        "finding/9": {"note": "새 메모", "note_by": "p@x", "decided_by": "p@x"},
+                        "finding/11": {"note": "쓴 사람 없는 메모", "note_by": None, "decided_by": "p@x"}}, memo
+    finally:
+        await db.rollback()
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new]), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == old))
         await db.commit()
         await _drop(db, u)
 
@@ -1887,5 +2466,40 @@ async def test_a_422_that_names_package_keys_is_one_bounded_printable_line(db):
         assert msg.isprintable() and len(msg) <= op.WHY_LIMIT + 40, (len(msg), msg[:300])
         assert "part/\\x00줄\\n바꿈\\udcff/kkk" in msg and msg.endswith("한 번만 싣는다"), msg[:300]
         assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("bad", ["\x00", "\ud800"], ids=["NUL", "lone_surrogate"])
+async def test_a_package_carrying_a_character_postgres_cannot_store_is_a_422_and_changes_nothing(db, bad):
+    """0.6 고장 종류의 모양 규칙은 NUL · 짝 없는 대리 문자를 지나보냈고, 다른 글 칸(제목 · 이름)은 원래 규칙이 없었다 — 검사를 지나 본 쓰기에서
+    깨져 500 이었다(검토 rv_beta2 — 22P05 · 22P02). 이제 검사가 422 로 거절하고 아무것도 바꾸지 않는다 — 앞서 실은 꾸러미 · 행 · 파일 그대로."""
+    import httpx
+    from httpx import ASGITransport
+
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        files, disk = await _package_files(db, sid, rid), _disk_files(uid, sid, rid)
+        app = create_app()
+        app.dependency_overrides[get_current_user] = lambda: u
+        for field in ("failure_mode", "title"):
+            pkg = _pkg()
+            pkg["vocabulary"].update(version="0.6", sha256=next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL))
+            finding = next(o for o in pkg["objects"] if o["type"] == "cae_finding")
+            finding["properties"][field] = f"cr{bad}ack"
+            async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+                r = await c.post(f"/api/v1/reports/{rid}/cae",
+                                 files={"file": ("report.ontology.json", json.dumps(pkg).encode(), "application/json")})
+            msg = r.json().get("message") or ""
+            assert r.status_code == 422 and "저장할 수 없는 글자" in msg and f"properties.{field}" in msg, (field, r.status_code, r.text[:400])
+            stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
+            assert (stored["sha256"], stored["file_id"]) == (first["sha256"], first["file_id"]), field
+            assert await _package_files(db, sid, rid) == files and _disk_files(uid, sid, rid) == disk, field
     finally:
         await _drop(db, u)
