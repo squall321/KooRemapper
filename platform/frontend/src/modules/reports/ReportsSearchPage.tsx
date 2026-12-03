@@ -169,8 +169,8 @@ export function ReportsSearchPage() {
               <FormField label="낙하 높이(mm)" className="w-36">
                 <FacetSelect value={get('drop_height')} onChange={(v) => set({ drop_height: v })} values={facets.data?.drop_height} />
               </FormField>
-              <FormField label="높이 허용(± mm)" className="w-32" hint="기본 1">
-                <LazyInput type="number" min={0} step="any" value={get('height_tol')} onCommit={(v) => set({ height_tol: v })} placeholder="1" />
+              <FormField label="높이 허용(± mm)" className="w-32">
+                <LazyInput type="number" min={0} step="any" value={get('height_tol')} onCommit={(v) => set({ height_tol: v })} placeholder="기본 1" />
               </FormField>
               <FormField label="최악 응력 하한(MPa)" className="w-40">
                 <LazyInput type="number" step="any" value={get('min_worst_stress')} onCommit={(v) => set({ min_worst_stress: v })} />
@@ -187,7 +187,7 @@ export function ReportsSearchPage() {
               <FormField label="반입 끝날" className="w-40">
                 <Input type="date" value={get('until')} onChange={(e) => set({ until: e.target.value })} />
               </FormField>
-              <FormField label="외부 잡 키" className="w-48" hint="stcx:<Slurm 잡 번호>">
+              <FormField label="외부 잡 키(stcx:<Slurm 잡 번호>)" className="w-56">
                 <LazyInput value={get('external_job_key')} onCommit={(v) => set({ external_job_key: v })} placeholder="stcx:4242" />
               </FormField>
             </div>
