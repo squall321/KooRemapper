@@ -2818,6 +2818,11 @@ contacts:
 | `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 |
 | `subtract_existing` | `false` | 기존 tied 세그먼트 차집합 제외 |
 
+`subtract_existing` 은 `scope` · `include` 꼴에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
+감지한 면에서 빼고 남은 면으로 세트를 만든다(두 쪽이 다 비면 그 쌍은 건너뛴다). 접촉은 주 덱 줄에서 읽는다(인클루드 안의 접촉은 보지
+않는다). `assemble` 의 `- type: contact` 도 같은 함수로 같은 뜻이다(2026-12-03 — 전엔 읽기만 하고 버려 면 전체로 만들었다 · 회귀
+`test_assemble_contact_subtract.py`).
+
 ---
 
 ### 25.7 세부 옵션 (Optional Cards A~G)

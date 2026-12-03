@@ -15643,6 +15643,19 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 if (!faces.empty()) pidFaces[pid] = std::move(faces);
             }
 
+            // subtract_existing — 이 쌍을 묶은 TIED 접촉(파트 · SET_PART · SET_SEGMENT 쪽)의 세그먼트를 감지한 면에서 뺀다. 단독
+            // contact 와 같은 함수 · 같은 뜻이다(2026-12-03 · B10 — 예전엔 읽기만 하고 TODO 로 버렸다). 접촉 · 세트는 지금 주 덱 줄에서
+            // 읽는다(단독 op 과 같다 — 인클루드 안의 접촉은 보지 않는다). SET_SEGMENT 쪽은 세그먼트를 가진 파트로 푼다
+            std::vector<ContactDef> exContacts;
+            std::vector<SetDef> exSets;
+            ct_SegOwners segOwners;
+            if (act.subtractExisting) {
+                exContacts = ct_parseContacts(rawLines_);
+                exSets = ct_parseSets(rawLines_);
+                ct_resolveSetRanges(exSets, baseMesh_);
+                segOwners = ct_segmentOwners(pidFaces);
+            }
+
             // All-pairs detection
             int detectedPairs = 0;
             std::vector<int> pids;
@@ -15669,10 +15682,22 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                     for (int idx : sIdxSet) sf.push_back(pidFaces[pidA][idx]);
                     for (int idx : mIdxSet) mf.push_back(pidFaces[pidB][idx]);
 
-                    // Subtract existing tied faces if requested
-                    if (act.subtractExisting && !sf.empty()) {
-                        // TODO: parse existing tied segment sets for this pair
-                        // For now, skip subtraction in assemble mode
+                    // Subtract existing tied faces if requested — 단독 contact(`contact.cpp` detect)와 같은 갈래 · 같은 말
+                    if (act.subtractExisting) {
+                        auto [tiedA, tiedB] = ct_getExistingTiedSegments(pidA, pidB, exContacts, exSets, baseMesh_,
+                                                                          act.tolerance, act.normalAngle, &segOwners);
+                        if (!tiedA.empty() || !tiedB.empty()) {
+                            auto newA = ct_subtractFaces(sf, tiedA);
+                            auto newB = ct_subtractFaces(mf, tiedB);
+                            if (newA.empty() && newB.empty()) {
+                                std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": all segments tied, skipped\n";
+                                continue;
+                            }
+                            std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": subtracted "
+                                      << (sf.size() - newA.size()) << "/" << (mf.size() - newB.size()) << " tied segments\n";
+                            sf = std::move(newA);
+                            mf = std::move(newB);
+                        }
                     }
 
                     std::cout << "[contact] Detected PID " << pidA << " <-> PID " << pidB

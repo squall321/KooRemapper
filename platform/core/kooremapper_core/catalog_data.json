@@ -9978,7 +9978,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "(contact action detect) If true, exclude already-detected contact pairs from new list."
+          "desc": "(contact action detect) Same key and meaning as the standalone contact command's contacts[].subtract_existing (since 2026-12-03; before, assemble read it and ignored it): remove from the detected faces of each pair the segments already in TIED contacts for the same PID pair (part ID, SET_PART or SET_SEGMENT sides) and create the contact from the rest; a pair whose faces are all tied is skipped. Existing contacts are read from the main deck. scope/include mode only."
         },
         {
           "path": "operations[].contact.actions[].option",
