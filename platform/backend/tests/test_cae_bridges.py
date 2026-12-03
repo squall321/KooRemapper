@@ -1873,6 +1873,35 @@ async def test_renamed_follows_the_name_the_rule_matches_on_and_a_reconfirm_clea
 
 
 @ON_SESSION_LOOP
+async def test_lines_carry_the_confirmed_label_beside_the_visible_name(db, mirror):
+    """`lines[]` 의 해석 쪽 이름은 칸 둘이다(사용자 결정 D10 ④) — `src_label` 은 지금 보이는 이름(그대로), `confirmed_label` 은 사람 선을
+    확정할 때 남긴 부르는 글(규칙 선은 null). 캠페인은 이름(label)과 부르는 글(scenario_kind)이 처음부터 다르고, 소견은 다시 반입해
+    제목이 바뀌면 둘이 갈린다(`renamed_from` 과 같은 글)."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        assert (await br.confirm(db, rep, src_key="campaign", dst_key="cbt:am-drop", by="o"))["ok"]
+        f = await br.confirm(db, rep, src_key="finding/1", dst_key="cbt:fm-motor", by="o")
+        await db.commit()
+        old_title = f["line"]["confirmed_label"]
+        assert old_title and f["line"]["src_label"] == old_title, "확정 응답의 선에도 있다 — 확정 때는 둘이 같은 글일 수 있다"
+        pkg = _pkg()
+        for o in pkg["objects"]:
+            if o["type"] == "cae_finding" and o["key"] == "finding/1":
+                o["label"] = o["properties"]["title"] = "다른 소견 제목"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        lines = {x["src_key"]: x for x in (await svc.ontology_view(db, rep))["bridges"]["lines"]}
+        camp = lines["campaign"]
+        assert (camp["basis"], camp["confirmed_label"]) == ("human", "drop_all_angle") and camp["src_label"] != "drop_all_angle", camp
+        fl = lines["finding/1"]
+        assert (fl["src_label"], fl["confirmed_label"], fl["renamed_from"]) == ("다른 소견 제목", old_title, old_title), fl
+        rule = lines["part/3"]
+        assert rule["basis"] == "rule" and "confirmed_label" in rule and rule["confirmed_label"] is None, rule
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
 async def test_a_human_line_confirmed_on_an_unnamed_object_is_flagged_once_the_object_gets_a_name(db, mirror):
     """부르는 칸이 빈 해석 객체(단건 심층 리포트의 이름 없는 파트 — 만드는 쪽이 빈 칸을 뺀다)에 확정한 사람 선은 남긴 이름이 빈 글이다.
     다시 반입에서 그 객체에 이름이 생기면 「이름 바뀐 사람 선」 이다 — 빈 글도 확정 때 부르던 이름이다(검토 3차 11-14 F1. 남긴 이름이

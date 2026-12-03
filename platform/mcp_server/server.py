@@ -3071,7 +3071,8 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "findings": "소견, 심각한 것부터 — 칸들과 about[파트 key]",
     "hotspots": "응력 집중 행",
     "bridges": "코어 다리 {rule(맞추는 규칙 전문), counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 "
-               "{error}. lines — 선(basis rule · human, relation · src_key · src_label · dst_key · dst_label · dst_active · "
+               "{error}. lines — 선(basis rule · human, relation · src_key · src_label(지금 보이는 이름) · confirmed_label(사람 "
+               "선을 확정할 때 남긴 부르는 글 · 규칙 선은 null) · dst_key · dst_label · dst_active · "
                "dst_deprecated, rule 이면 matched_by · matched_text, human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
                "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from, dst_state — 코어 "
                "끝이 살아 있지 않을 때의 처지(merged · moved · gone · hidden · renamed · unknown — 과제 task_state 와 같은 낱말, 살아 "

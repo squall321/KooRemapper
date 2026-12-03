@@ -579,7 +579,14 @@ async def _ends(db, lines: list, pools: dict) -> dict[tuple[str, str], tuple[str
 
 
 def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: dict[str, str] | None = None) -> dict:
-    """선 하나 — `names` 는 해석 객체 key → 이름(label, 보이기), `called` 는 key → 지금 부르는 이름(renamed 견주기)."""
+    """선 하나 — `names` 는 해석 객체 key → 이름(label, 보이기), `called` 는 key → 지금 부르는 이름(renamed 견주기).
+
+    해석 쪽 이름 칸 둘(사용자 결정 D10 ④ — `src_label` 은 그대로 두고 칸을 하나 더한다):
+      `src_label`        지금 보이는 이름 — 해석 객체의 이름(label). 그 객체가 사라진 선(stale)은 확정 때 남긴 글
+      `confirmed_label`  사람 선을 확정할 때 남긴 부르는 글(파트 name · 소견 failure_mode 없으면 title · 캠페인 scenario_kind — 선의
+                         `src_label` 칸 그대로). 규칙 선은 null. 다른 응답의 `src_label`(stale 의 남긴 글 · `drift.renamed` 의
+                         `src_label_then` · `relabeled.was`)과 같은 뜻이다
+    """
     p = e.properties or {}
     lab, alive, dep, state = ends.get((e.dst_type, e.dst_key), (None, False, False, "unknown"))
     # dst_active — 허브에 살아 있나(사용 안 함 · 사라짐이면 거짓), dst_deprecated — 허브가 그만 쓰라고 한 끝(살아 있는 것이 하나도 안 맞아
@@ -588,7 +595,8 @@ def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: 
     # 선은 지우지 않고 남는다(합친 곳으로 옮기지 않는다 — 사람이 본다). key 만 바뀐 끝은 받기(층 2)가 새 key 로 옮긴다
     out = {"relation": e.relation, "basis": p.get("basis") or RULE, "src_type": e.src_type, "src_key": _rel(rid, e.src_key),
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
-           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state}
+           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state,
+           "confirmed_label": p.get("src_label") if (p.get("basis") or RULE) == HUMAN else None}
     for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note", "note_by"):
         if p.get(k):
             out[k] = p[k]
