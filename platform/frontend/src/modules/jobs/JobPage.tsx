@@ -187,31 +187,38 @@ function LogCard({ job }: { job: Job }) {
   const [full, setFull] = useState(false)
   const cur = useRef(streams)
   const busy = useRef(false)
+  const gen = useRef(0)            // 다른 작업으로 옮기면 올린다 — 앞 작업의 늦게 온 조각을 버린다
 
   const pull = useCallback(async () => {
     if (busy.current) return
     busy.current = true
+    const g = gen.current
     setPulling(true)
     try {
       // 한 번에 다 못 받았으면(eof 거짓) 곧바로 이어 받는다 — 한 번 부를 때 여덟 조각까지
       for (let i = 0; i < 8; i++) {
         const c = await getJobLogChunk(job.id, cur.current.out.next, cur.current.err.next)
+        if (g !== gen.current) return
         cur.current = { out: mergePiece(cur.current.out, c.stdout), err: mergePiece(cur.current.err, c.stderr) }
         setStreams(cur.current)
         if (c.stdout.eof && c.stderr.eof) break
       }
       setError(null)
     } catch (e) {
-      setError(e)
+      if (g === gen.current) setError(e)
     } finally {
-      busy.current = false
-      setPulling(false)
-      setLoading(false)
+      if (g === gen.current) {
+        busy.current = false
+        setPulling(false)
+        setLoading(false)
+      }
     }
   }, [job.id])
 
   // 다른 작업으로 옮기면 처음(꼬리)부터
   useEffect(() => {
+    gen.current += 1
+    busy.current = false
     cur.current = { out: EMPTY, err: EMPTY }
     setStreams(cur.current)
     setLoading(true)
