@@ -75,3 +75,14 @@
 - D18 곁 파일 「이번 실행이 쓴 것은 지운다」 — 실행 전에 있던 파일은 건드리지 않고 목록을 콘솔에.
 - D11 — StepForge 가 두 블록을 문구 · 라벨까지 그대로 받음(12-03 그쪽 사용자 「맞춤 — 이번 착지에」). 지문(키 정렬 · 압축 ·
   ensure_ascii=False sha256) revision_of `96fae15f…e0e7ca` · supersedes `23007428…e0dfb` — 두 앱이 회귀에 같은 값으로 묶는다.
+
+## 6. 사용자 결정 여섯째 묶음(12-03 — δ2 · 셋째 검토에서)
+- 어휘 0.6 severity 도움말 「200자 안으로」(61643808 · 지문 2a7f61f3) · dev_revision.status 는 SP 예약 키 — 「keep_reserved 길로」. StepForge 는
+  export=hub 의 hub_import 가 칸 이름을 바꿔(cad_revision_status) 보통 가져오기 — 허브 관리자에게 앱마다 다른 절차 한 줄씩.
+- warpage 기본(von Kármán) 굽힘 부호 「Kirchhoff 부호로 맞춘다」 · 휨 격자 가장자리 곡률 「한쪽 차분으로 채운다」 · 한 층 솔리드 「적분점마다
+  쓴다」(ELFORM 2 · 3 은 NINT 8, ELFORM 1 은 경고) · 다층 offset ±normal 「첫 층 방향을 물려받는다」.
+- 남은 무시된 키 「모두 읽게」(convert target_pids · 다른 단독 op dynain_embed · 블록 목록 target_pids) · warpage 셸 두께 「요소 두께도 읽는다」
+  (*ELEMENT_SHELL_THICKNESS 먼저, 없으면 섹션 T1, 둘 다 없으면 rc 1) · squeeze 섞인 파트 절점 「지금대로 파트 전부」 · swelling.enabled 「이대로」.
+- 합친 과제의 별칭 「이미 이어진 것은 옮기지 않는다」 — 별칭이 합친 곳을 따라가는 것은 새로 풀 때만. 이미 판에 이어진 리포트는 자동 잇기가
+  옮기지 않고 관리자가 「합친 과제 옮기기」 로 옮긴다(10-30 그대로).
+- D6 관문 「자동 파이프라인은 빼고 문서로」 — auto_submit(서비스 신원)은 관문 밖, 스위치 · 도구 설명에 적는다.
