@@ -145,6 +145,69 @@ async def test_the_revision_object_hides_the_memo_from_others(world):
     assert MEMO not in r.text and w["owner"].email not in r.text
 
 
+async def test_a_second_confirmer_without_a_memo_does_not_see_the_first_memo(world, db):
+    """검토 재현 — A(판을 처음 확정한 사람)가 메모를 달고, B 가 제 리포트를 같은 판에 메모 없이 확정한다. 판의 `decided_by` 는 B 가
+    되지만 메모는 A 의 것이 남는다 — 메모는 쓴 사람(`note_by` = A) · 시스템 관리자만 본다. 예전엔 `decided_by` 로 가려 B 에게 A 의
+    메모가 보였다(F-09 검토)."""
+    w, app = world, _app()
+    b = w["other"]
+    sid = uuid.uuid4().hex[:26]
+    db.add(Session(id=sid, user_id=b.id, name="f09b", storage_path=storage.session_rel_dir(b.id, sid)))
+    await db.flush()
+    rid_b = uuid.uuid4().hex[:26].upper()
+    db.add(ImpactReport(id=rid_b, session_id=sid, user_id=b.id, kind="sphere", n_cases=0, eng_meta={}))
+    await db.commit()
+    try:
+        await _confirm(app, w)
+        r = await _as(app, b, "PUT", f"/reports/{rid_b}/revision", json={"task_key": w["task"], "code": "dv1"})
+        assert r.status_code == 200, r.text
+        path = f"/ontology/objects/{onto.TYPE_REVISION}/{w['rev']}"
+        got = {}
+        for who in ("owner", "other", "admin"):
+            r = await _as(app, w[who], "GET", path)
+            assert r.status_code == 200, r.text
+            got[who] = r.json()["data"]["object"]["properties"]
+        assert got["admin"]["decided_by"] == b.email, "둘째 확정이 decided_by 를 B 로 바꾼다(이 시험의 전제)"
+        assert got["other"]["decided_by"] == b.email, "B 는 자기 이메일을 그대로 본다"
+        assert "note" not in got["other"] and got["other"]["note_hidden"] is True, got["other"]
+        assert got["other"]["note_by"] == NAME, "메모를 쓴 사람은 B 에게 이름 · 가린 이메일이다"
+        for who in ("owner", "admin"):
+            assert got[who]["note"] == MEMO and "note_hidden" not in got[who], (who, got[who])
+            assert got[who]["note_by"] == w["owner"].email, (who, got[who])
+        r = await _as(app, b, "GET", path)
+        assert MEMO not in r.text and w["owner"].email not in r.text
+    finally:
+        async with SessionLocal() as x:
+            await x.execute(delete(OntoRelation).where(OntoRelation.src_key == rid_b))
+            await x.execute(delete(ImpactReport).where(ImpactReport.id == rid_b))
+            await x.execute(delete(Session).where(Session.id == sid))
+            await x.commit()
+        shutil.rmtree(storage.session_abs_dir(b.id, sid), ignore_errors=True)
+
+
+async def test_a_memo_without_its_writer_is_shown_only_to_an_admin(world, db):
+    """옛 행 — 메모는 있는데 쓴 사람(`note_by`)이 안 적혔다(이 칸을 두기 전에 쓴 것). 누가 썼는지 몰라 확정한 사람에게도 가리고 시스템
+    관리자만 본다."""
+    w, app = world, _app()
+    await _confirm(app, w)
+    async with SessionLocal() as x:
+        rev = (await x.execute(select(OntoObject).where(OntoObject.type_slug == onto.TYPE_REVISION,
+                                                        OntoObject.key == w["rev"]))).scalar_one()
+        props = dict(rev.properties)
+        assert props.pop("note_by") == w["owner"].email, "메모를 쓰면 쓴 사람이 적힌다"
+        rev.properties = props
+        await x.commit()
+    path = f"/ontology/objects/{onto.TYPE_REVISION}/{w['rev']}"
+    got = {}
+    for who in ("owner", "other", "admin"):
+        r = await _as(app, w[who], "GET", path)
+        assert r.status_code == 200, r.text
+        got[who] = r.json()["data"]["object"]["properties"]
+    assert got["admin"]["note"] == MEMO and "note_hidden" not in got["admin"]
+    for who in ("owner", "other"):
+        assert "note" not in got[who] and got[who]["note_hidden"] is True, (who, got[who])
+
+
 async def test_move_records_hide_the_admins_email_and_memo_but_keep_the_machine_reason(world, db):
     """합친 과제 옮기기 기록(`moves[]`)은 누른 관리자의 이메일과 그가 더한 메모를 싣는다 — 기계 글(hub_merge)만 남는다."""
     w = world

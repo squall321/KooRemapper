@@ -162,7 +162,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `ontology_sync_state` | — | GET /ontology/sync | 허브 수신 상태(읽기는 로그인한 사용자 누구나 — KR-17). 마지막 실행 결과는 셋(`ok` · `needs_check` · `failed`)과 사유 수 `problem_count` — 오류 원문(사유 줄 · 오류 글 · 층 2 반영의 `error` · 끊은 줄과 접을 때 못 옮긴 앞 판 줄 `dropped` · 옮긴 리포트 수 · 타입 줄 `last_error`)은 **시스템 관리자에게만**, 일반 사용자는 수(`problem_count` · 반영 수 — 미룬 이름 바뀜 `deferred` 포함 — 미뤘으면 `notes` 에도 한 줄)와 `last_status` 까지 · 정의 판 · 타입별 건수 · 옮길 합쳐진 과제 수. 타입의 `skipped` 는 **공개 안 된 타입**이라 건너뛴 것. ★타입 줄의 `stopped`(+`stopped_why`) 는 **멈춘 타입** — 받을 타입(`receive_types`) 밖이거나 카탈로그에 없어 더 받지 않는다(그 줄의 `last_status` · 건수는 마지막으로 받았을 때 그대로 — SRC-11). 맨 위 `problems` 는 지금 상태에서 본 문제(멈춘 타입 등). `last_run.counts.task_links` 는 받기 뒤 과제 잇기 결과(이음 · 후보 · 못 붙임 · 이름 없음 · 사람이 끊어 건너뜀 `skipped_unlinked` — 리포트 전부를 센 것이라 **시스템 관리자에게만**, 과제·개정 기능이 꺼져 있으면 `skipped: off`). 받기 실행은 관리자 화면에만 |
 | `ontology_types` | — | GET /ontology/types | 받은 타입 정의(칸 · 관계)와 타입별 건수(활성 · 그만 씀 · 사용 안 함) — 읽기 전용 |
 | `ontology_find` | type_slug, q?·state?·limit?·offset? | GET /ontology/objects | 받은 한 타입의 객체 — 사라진 것도 `active:false` 로 함께(지우지 않는다) |
-| `ontology_object` | type_slug, key | GET /ontology/objects/{t}/{k} | 객체 하나 — 칸 · 상태 · 합쳐진 곳 · 옛 식별자 · 선. 옛 식별자로 물으면 `renamed_to`. 끝이 리포트인 선은 읽을 수 있는 리포트만(`scope`) |
+| `ontology_object` | type_slug, key | GET /ontology/objects/{t}/{k} | 객체 하나 — 칸 · 상태 · 합쳐진 곳 · 옛 식별자 · 선. 옛 식별자로 물으면 `renamed_to`. 끝이 리포트인 선은 읽을 수 있는 리포트만(`scope`). 개정의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만(그 밖에는 `note_hidden` — 쓴 사람이 안 적힌 옛 메모는 관리자만) |
 
 ## 해석 온톨로지 (cae — 후처리 꾸러미)
 

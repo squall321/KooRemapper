@@ -3,6 +3,7 @@
 
     그대로      시스템 관리자 · 그 사람 자신(값이 부른 사람의 이메일과 같다) · 부르는 쪽이 `full` 로 연 사람(리포트 주인 등)
     그 밖       이름(display_name)이 있으면 이름, 없으면 가린 이메일 — `k***@example.com`
+    메모        쓴 사람(`note_by`) · 시스템 관리자만 — 그 밖에는 칸을 빼고 `note_hidden`(`shown_note` — `full` 과 상관없다)
 
 이름에 `@` 가 들었으면 이름도 이메일일 수 있어 가린 꼴을 쓴다(포털 SSO 가 이름 칸에 무엇을 실을지 우리가 정하지 않는다).
 `viewer` 가 없으면 안쪽 호출(시험장 · 워커)이라 그대로 둔다 — `_report_scope` 와 같은 자세다.
@@ -30,6 +31,18 @@ def sees_full(viewer: User | None, value: str | None) -> bool:
     if viewer is None or viewer.is_system_admin:
         return True
     return bool(value) and str(value).strip().lower() == (viewer.email or "").strip().lower()
+
+
+def shown_note(viewer: User | None, item: dict) -> dict:
+    """메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다 — 그 밖에는 칸을 빼고 `note_hidden: true`(받은 dict 를
+    제자리에서 고치고 돌려준다). 개정 메모 · 코어 다리 사람 선 메모가 이 규칙 하나를 쓴다(사용자 결정 「쓴 사람 · 관리자만」).
+    ★확정한 사람(`decided_by`)으로 가리지 않는다 — 메모 없이 다시 확정한 남이 앞 사람의 메모를 봤다(F-09 검토). 리포트 주인이어도 남이
+    쓴 메모는 못 본다.
+    ★쓴 사람이 안 적힌 메모(`note_by` 가 없거나 빈 글 — 이 칸을 두기 전에 쓴 옛 행)는 누가 썼는지 몰라 시스템 관리자만 본다."""
+    if item.get("note") and not sees_full(viewer, item.get("note_by")):
+        item.pop("note")
+        item["note_hidden"] = True
+    return item
 
 
 async def shown_names(db, viewer: User | None, values: Iterable[str | None], *, full: bool = False) -> dict[str, str]:

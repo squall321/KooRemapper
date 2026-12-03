@@ -325,7 +325,10 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
     if model_key:
         props["model"] = model_key
     if note:
+        # 메모는 쓴 사람과 한 벌이다(`note_by`) — 보이는 사람은 그 사람 · 시스템 관리자다. 메모 없이 확정하면 아래 합치기가 옛 메모와 그
+        # 쓴 사람을 그대로 둔다(예전엔 확정한 사람 `decided_by` 로 가려, 메모 없이 다시 확정한 남에게 앞 사람의 메모가 보였다 — F-09 검토)
         props["note"] = note
+        props["note_by"] = decided_by or ""
     if source == "manual":
         props["decided_by"] = decided_by or ""
         props["decided_at"] = _now()
@@ -341,7 +344,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         was = (obj.properties or {}).get("rev_source")
         if was == "manual" and source != "manual":
             keep = {k: (obj.properties or {}).get(k)
-                    for k in ("rev_source", "decided_by", "decided_at", "note")}
+                    for k in ("rev_source", "decided_by", "decided_at", "note", "note_by")}
             props.update({k: v for k, v in keep.items() if v is not None})
         obj.properties = {**(obj.properties or {}), **props}
         obj.label = f"{task_key} {code}"
@@ -1550,9 +1553,9 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     ★B 에 같은 코드 개정이 이미 있으면 A 쪽 리포트 선(`measured_at`)과 A 쪽을 앞 판으로 둔 선만 B 개정으로 옮기고,
     A 쪽 개정은 지우지 않고 비활성(`merged_into`)으로 둔다 — 지우면 되돌릴 수 없다. 옮긴 사람 · 까닭은 개정 칸에 남긴다.
     ★그렇게 접을 때 **사람이 정한 것은 남는다**(재검토 11-14 F-01 · F-02) — A 쪽만 사람 판이면 남는 B 판이 사람이 정한 칸
-    (`rev_source` · `decided_by` · `decided_at` · `note`)을 받는다. 한쪽만 사람 판이면 기계 판 쪽의 옛 선(누가 이었는지 안 적힌 선)에
-    기계가 이었다고 먼저 적는다(`_stamp_old_machine_lines`) — 안 적으면 그 기계 선이 사람 판에 얹혀 사람 선으로 굳는다. 예전엔 반대로
-    사람의 옛 선이 기계 판에 얹혀 다음 자동 잇기가 옮겼다. A 쪽의 앞 판 선은 B 판에 앞 판이 없으면 B 판에 잇는다 — B 판에 다른 앞 판이
+    (`rev_source` · `decided_by` · `decided_at` · `note` — 메모는 쓴 사람 `note_by` 와 한 벌)을 받는다. 한쪽만 사람 판이면 기계 판
+    쪽의 옛 선(누가 이었는지 안 적힌 선)에 기계가 이었다고 먼저 적는다(`_stamp_old_machine_lines`) — 안 적으면 그 기계 선이 사람
+    판에 얹혀 사람 선으로 굳는다. 예전엔 반대로 사람의 옛 선이 기계 판에 얹혀 다음 자동 잇기가 옮겼다. A 쪽의 앞 판 선은 B 판에 앞 판이 없으면 B 판에 잇는다 — B 판에 다른 앞 판이
     있거나 이으면 줄이 돌 때는 잇지 않고 `dropped` 에 적어 돌려준다(끊은 줄과 같은 자리 — 남는 판의 줄에서 빠진 것이다). `model` 은 B 판이
     비어 있을 때만 받는다. 둘 다 사람 판이면 남는 판의 것이 남고, 접힌 판의 것은 그 판 행에 기록으로 남는다.
     ★잠금 차례(다른 모든 길과 같다) — ① 옮길 판과 **옮겨 갈 자리의 판**에 이어진 리포트 행(`lock_reports` — 접으면 그 자리 판의 옛
@@ -1619,9 +1622,17 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
                 # 한쪽만 사람 판 — 선이 섞이기 전에 기계 판 쪽의 옛 선에 기계가 이었다고 적는다. 남는 판은 어느 쪽이든 사람 판이 된다
                 await _stamp_old_machine_lines(db, new if mine_manual else old)
             if mine_manual and not there_manual:
-                for k in ("rev_source", "decided_by", "decided_at", "note"):
+                for k in ("rev_source", "decided_by", "decided_at"):
                     if props.get(k) is not None:
                         tp[k] = props[k]
+                if props.get("note") is not None:
+                    # 메모는 쓴 사람(`note_by`)과 한 벌로 옮긴다 — 쓴 사람이 안 적힌 옛 메모면 남는 판의 쓴 사람도 걷는다(그 메모를
+                    # 남는 판에 적힌 사람이 쓴 것으로 읽지 않게 — 쓴 사람을 모르는 메모는 시스템 관리자만 본다)
+                    tp["note"] = props["note"]
+                    if props.get("note_by") is not None:
+                        tp["note_by"] = props["note_by"]
+                    else:
+                        tp.pop("note_by", None)
             if props.get("model") and not tp.get("model"):
                 tp["model"] = props["model"]
             there.properties = tp

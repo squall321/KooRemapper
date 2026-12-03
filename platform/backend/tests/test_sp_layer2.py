@@ -234,8 +234,8 @@ async def test_a_fold_keeps_what_a_person_decided(db):
         assert got["collapsed"] >= 1 and not got["deferred"], got
 
         kept = (await _rev_obj(db, f"{b}@dv1")).properties
-        assert [kept.get(k) for k in ("rev_source", "decided_by", "decided_at", "note")] == \
-               ["manual", "t@x", was["decided_at"], "사람이 정했다"], kept
+        assert [kept.get(k) for k in ("rev_source", "decided_by", "decided_at", "note", "note_by")] == \
+               ["manual", "t@x", was["decided_at"], "사람이 정했다", "t@x"], kept     # 메모는 쓴 사람과 한 벌로 옮는다
         line = {x["code"]: x for x in await onto.history(db, b)}
         assert line["dv1"]["supersedes"] == f"{b}@pv1", "앞 판 선이 접힌 판에 남았다"
         assert sorted(line["dv1"]["reports"]) == sorted([r_h.id, r_m.id]), line

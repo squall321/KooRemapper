@@ -4884,9 +4884,9 @@ async def ontology_object(
     거절된다(HTTP 404).
     ★끝이 리포트인 선(개정에 달린 리포트)은 읽을 수 있는 리포트만 보인다 — `scope` 가 readable 이면 전부가 아니다(시스템 관리자는
     all). 선 수에 상한 · 페이지는 없다.
-    ★개정(dev_revision)의 사람 칸 — decided_by 와 옮긴 기록(moves[].by)은 본인 · 시스템 관리자만 이메일 그대로(그 밖에는 이름 · 가린
-    이메일), 판의 메모(note)와 옮긴 기록의 관리자 메모는 쓴 사람 · 시스템 관리자만 본다(그 밖에는 note 가 빠지고 note_hidden ·
-    why_hidden 이 true)."""
+    ★개정(dev_revision)의 사람 칸 — decided_by · note_by(메모를 쓴 사람)와 옮긴 기록(moves[].by)은 본인 · 시스템 관리자만 이메일
+    그대로(그 밖에는 이름 · 가린 이메일). 판의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만, 옮긴 기록의 관리자 메모는 누른
+    관리자 · 시스템 관리자만 본다(그 밖에는 note 가 빠지고 note_hidden · why_hidden 이 true). 쓴 사람이 안 적힌 옛 메모는 관리자만."""
     return await _get(ctx, f"/ontology/objects/{_seg(type_slug)}/{_seg_key(key)}")
 
 

@@ -7,8 +7,9 @@
                   최악값 · 심각도 · 케이스 수 · 객체 보기의 리포트 선)는 읽을 수 있는 리포트만(사용자 결정 11-11)
   과거 붙이기 계획  로그인한 누구나 — 단 **읽을 수 있는 리포트만**(소유 · 같은 소속, 시스템 관리자는 전부 — SRC-10)
   리포트의 개정   그 리포트 **소유자**(리포트를 바꾸는 일이다 — `_require_owned_report` 와 같은 자세). 확정 · 끊기 · 끊은 기록 지우기
-  사람 칸         판을 확정한 사람(`decided_by`)은 본인 · 시스템 관리자에게만 이메일 그대로, 그 밖에는 이름 · 가린 이메일이다. 판의
-                  메모(`note`)와 옮긴 기록의 관리자 메모는 쓴 사람 · 시스템 관리자만(F-09 — `_shown_revisions` · `_shown_revision_props`)
+  사람 칸         판을 확정한 사람(`decided_by`) · 메모를 쓴 사람(`note_by`)은 본인 · 시스템 관리자에게만 이메일 그대로, 그 밖에는
+                  이름 · 가린 이메일이다. 판의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만, 옮긴 기록의 관리자 메모는
+                  누른 관리자 · 시스템 관리자만(F-09 — `_shown_revisions` · `_shown_revision_props`)
   과거 붙이기 적용·별칭·수신  **시스템 관리자**(전사 데이터를 움직인다)
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ from app.modules.reports import services as rsvc
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user, require_system_admin
 from app.shared.features import ontology_state
-from app.shared.identity import sees_full, shown_names
+from app.shared.identity import sees_full, shown_names, shown_note
 from app.shared.responses import fail, ok
 
 logger = logging.getLogger("koorm.ontology")
@@ -77,18 +78,18 @@ async def _shown_revisions(db, user: User, revs: list[dict]) -> list[dict]:
 
 
 async def _shown_revision_props(db, user: User, props: dict) -> dict:
-    """개정 객체 칸(객체 보기)의 사람 칸 — 확정한 사람(`decided_by`)은 위와 같고, 판의 메모(`note`)는 쓴 사람(확정한 사람) · 시스템
-    관리자만 본다(그 밖에는 칸을 빼고 `note_hidden: true`). 합친 과제 옮기기 기록(`moves[]`)의 `by` 도 같고, `why` 의 관리자 메모(기계 글
-    `hub_merge` 뒤 「 — 」 다음)는 그 관리자 · 시스템 관리자만(그 밖에는 기계 글만 남기고 `why_hidden: true`)."""
+    """개정 객체 칸(객체 보기)의 사람 칸 — 확정한 사람(`decided_by`) · 메모를 쓴 사람(`note_by`)은 위와 같고, 판의 메모(`note`)는 그
+    메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다(그 밖에는 칸을 빼고 `note_hidden: true` — `shown_note`). 확정한 사람으로 가리지
+    않는다 — 같은 판을 메모 없이 다시 확정한 남에게 앞 사람의 메모가 보였다(F-09 검토). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만
+    본다. 합친 과제 옮기기 기록(`moves[]`)의 `by` 도 같고, `why` 의 관리자 메모(기계 글 `hub_merge` 뒤 「 — 」 다음)는 그 관리자 ·
+    시스템 관리자만(그 밖에는 기계 글만 남기고 `why_hidden: true`)."""
     moves = [m for m in props.get("moves") or [] if isinstance(m, dict)] if isinstance(props.get("moves"), list) else []
-    who = props.get("decided_by")
-    names = await shown_names(db, user, [who, *(m.get("by") for m in moves)])
-    out = dict(props)
-    if who:
-        out["decided_by"] = names[who]
-    if out.get("note") and not sees_full(user, who):
-        out.pop("note")
-        out["note_hidden"] = True
+    who, wrote = props.get("decided_by"), props.get("note_by")
+    names = await shown_names(db, user, [who, wrote, *(m.get("by") for m in moves)])
+    out = shown_note(user, dict(props))
+    for k in ("decided_by", "note_by"):
+        if out.get(k):
+            out[k] = names[out[k]]
     if isinstance(props.get("moves"), list):
         shown = []
         for m in props["moves"]:
