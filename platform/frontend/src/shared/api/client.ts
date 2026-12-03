@@ -49,12 +49,31 @@ export interface ErrorInfo {
   requestId: string | null
 }
 
+// 자주 나오는 Pydantic 오류 종류의 한글 글 — 모르는 종류는 서버 글(msg) 그대로
+const PYDANTIC_KO: Record<string, (c: Record<string, unknown>) => string> = {
+  missing: () => '꼭 넣어야 합니다',
+  string_too_long: (c) => `${c.max_length}자 이하여야 합니다`,
+  string_too_short: (c) => `${c.min_length}자 이상이어야 합니다`,
+  string_pattern_mismatch: (c) => `꼴이 맞지 않습니다(${c.pattern})`,
+  int_parsing: () => '정수여야 합니다',
+  float_parsing: () => '수여야 합니다',
+  bool_parsing: () => '참/거짓이어야 합니다',
+  greater_than_equal: (c) => `${c.ge} 이상이어야 합니다`,
+  less_than_equal: (c) => `${c.le} 이하여야 합니다`,
+  literal_error: (c) => `다음 가운데 하나여야 합니다 — ${c.expected}`,
+  extra_forbidden: () => '받지 않는 칸입니다',
+  too_long: (c) => `${c.max_length}개 이하여야 합니다`,
+  too_short: (c) => `${c.min_length}개 이상이어야 합니다`,
+}
+
 // Pydantic 항목 {loc, msg} → 「name: 글」. loc 의 머리(body · query · path)는 사람에게 뜻이 없어 뗀다.
 function detailLine(e: unknown): string {
   if (typeof e === 'string') return e
   if (e && typeof e === 'object') {
-    const o = e as { loc?: unknown; msg?: unknown; message?: unknown }
-    const msg = typeof o.msg === 'string' ? o.msg : typeof o.message === 'string' ? o.message : null
+    const o = e as { loc?: unknown; msg?: unknown; message?: unknown; type?: unknown; ctx?: unknown }
+    const ko = typeof o.type === 'string' ? PYDANTIC_KO[o.type] : undefined
+    const msg = ko ? ko((o.ctx ?? {}) as Record<string, unknown>)
+      : typeof o.msg === 'string' ? o.msg : typeof o.message === 'string' ? o.message : null
     if (msg != null) {
       const loc = Array.isArray(o.loc) ? o.loc.filter((x, i) => !(i === 0 && ['body', 'query', 'path'].includes(String(x)))) : []
       return loc.length ? `${loc.join('.')}: ${msg}` : msg
