@@ -39,7 +39,13 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
       setNote(r.already ? '이미 실은 꾸러미다 — 바뀐 것이 없다' : null)
       qc.invalidateQueries({ queryKey: ['report-cae', reportId] })
     },
-    onError: (e) => { setNote(null); setErr(errorMessage(e)) },
+    // 깨져도 다시 읽는다 — 실렸는지 모르는 끝(굳히다 깨짐)이거나 그사이 다른 붙이기가 굳었을 수 있다. 예전엔 옛 보기를 그대로 두었다(다음 판
+    // 목록 11-15 — 다리 확정 · 지우기의 거절은 b7a34586 부터 다시 읽는다)
+    onError: (e) => {
+      setNote(null)
+      setErr(errorMessage(e))
+      qc.invalidateQueries({ queryKey: ['report-cae', reportId] })
+    },
   })
 
   if (view.isLoading) return <div className="text-xs text-muted"><Spinner /> 해석 온톨로지 확인…</div>
