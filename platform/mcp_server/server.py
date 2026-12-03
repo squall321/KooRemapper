@@ -3102,6 +3102,10 @@ AttachReportScenarioOut = _shape("AttachReportScenarioOut", {
     "n_cases": "케이스 수",
     "environment": "응답을 낸 서버 환경(dev · prod · unknown)",
 })
+_OUT_IMAGES_USED = ("런마다 실제로 쓴 SIF — `{sif: {kmm · lsdyna · post: [{version, sha256, n_runs}]}, runs: {listed, read}}`. 후처리 "
+                    "예약으로 들어온 리포트에서 런 폴더의 provenance.json 을 읽었을 때만 있고 아니면 null 이다. n_runs 는 읽은 런"
+                    "(runs.read) 가운데 그 SIF 를 쓴 런 수 — 런이 많으면 일부만 읽으니 runs.listed 와 견준다. 노드에 깔린 판"
+                    "(reservation.manifest.images_observed)과 다르다")
 ReportListRow = _shape("ReportListRow", {
     "id": "리포트 id",
     "kind": "리포트 종류(deep · sphere · impact)",
@@ -3117,6 +3121,7 @@ ReportListRow = _shape("ReportListRow", {
     "eng_meta": "과제 · rev · 설계안 수동 메타",
     "n_cases": "케이스 수",
     "created_at": "반입 시각",
+    "images_used": _OUT_IMAGES_USED,
     "environment": "응답을 낸 서버 환경(dev · prod · unknown)",
 })
 ReportBlocksOut = _shape("ReportBlocksOut", {
@@ -3410,7 +3415,8 @@ async def list_reports(
     증거로 읽지 말라. 전사 규모의 유사 해석 유무는 corpus_summary · report_corpus(개인 식별 없는 집계)로 물어라.
 
     돌려주는 것 — 행마다 id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · worst_stress(MPa) ·
-    max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · environment. 자르지 않고 전부 준다."""
+    max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · images_used(런마다 실제로 쓴 SIF —
+    find_reports 행과 같은 칸) · environment. 자르지 않고 전부 준다."""
     params = {"kfile_id": kfile_id} if kfile_id is not None else None
     return await _get(ctx, f"/sessions/{_seg(session_id)}/reports", params=params)
 
@@ -3677,6 +3683,7 @@ _ReportSummaryOut = _shape("ReportSummaryOut", {
     "max_severity": f"가장 높은 소견 심각도 — {_one_of(SEVERITIES)}",
     "n_cases": "케이스 수",
     "reservation": "후처리 예약 원장 — 예약으로 들어온 리포트만",
+    "images_used": _OUT_IMAGES_USED,
     "created_at": "반입 시각",
     "environment": "응답을 낸 서버 환경 — dev · prod · unknown",
     "peak_provenance": _OUT_PEAK_PROVENANCE,
@@ -3887,7 +3894,8 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
     summary(전역 최악 롤업) · worst_stress(MPa) · worst_g(G) · max_severity · n_cases · created_at · environment ·
     peak_provenance(피크 출처 — report_extraction 참고). 후처리 예약으로 들어온 리포트면 `reservation` 에 예약 원장 — 잡 키 ·
     해석 조건 · 매니페스트 요약(이미지 출처가 실려 왔으면 `manifest.images` 원본 칸과 `manifest.images_observed` 관측 — get_job 의
-    `external.images` 와 같은 꼴). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
+    `external.images` 와 같은 꼴). 런마다 실제로 쓴 SIF 는 `images_used` — find_reports 행과 같은 칸 · 같은 꼴이다(런 폴더의
+    provenance.json 을 못 읽었으면 null). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
     소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
     return await _get(ctx, f"/reports/{_seg(report_id)}")
 
@@ -4010,7 +4018,8 @@ _A_PEAK_PROV = "피크 출처 표지 — 캠페인 런에서 온 리포트만 �
 
 FindReportsOut = _shape("FindReportsOut", {
     "items": "리포트 행 — id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · "
-             "worst_stress(MPa) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · environment",
+             "worst_stress(MPa) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · images_used(런마다 실제로 쓴 "
+             "SIF — 읽은 런 출처가 없으면 null) · environment",
     "total": "돌려준 행 수(items 의 길이) — 조건에 맞는 전체 수가 아니다",
     "reason": "0 건일 때 까닭 글(도구 실패가 아니라 맞는 리포트가 없다는 뜻). 있으면 null",
     "truncated": "true 면 limit 에서 잘렸을 수 있다 — 다음 쪽은 없으니 조건을 좁혀 다시 부른다",
@@ -4151,7 +4160,9 @@ async def find_reports(
     report_findings(소견)로 간다.
 
     돌려주는 것 — `{items, total, reason, truncated}`. items 는 리포트 행(id · kind · label · project_name · drop_height ·
-    worst_stress · max_severity · n_cases · eng_meta · created_at …)이고 total 은 돌려준 행 수다(조건에 맞는 전체 수가 아니다).
+    worst_stress · max_severity · n_cases · eng_meta · created_at · images_used …)이고 total 은 돌려준 행 수다(조건에 맞는 전체 수가
+    아니다). images_used 는 런마다 실제로 쓴 SIF — 역할(kmm · lsdyna · post)마다 version · sha256 · n_runs 와 읽은 런 수(runs)다.
+    후처리 예약이 런 폴더의 provenance.json 을 읽은 리포트에만 있고 아니면 null 이다(report_summary 와 같은 칸).
     0 건이어도 빈 봉투(`items:[]` · `total:0` · `reason`)를 준다 — 도구 실패가 아니라 「이 조건에 맞는 리포트가 없다」 는 뜻이다.
     한 번에 limit 건까지이고 다음 쪽은 없다 — `truncated:true` 면 잘렸을 수 있으니 조건을 좁히거나 sort · order 를 바꿔 다시 부른다."""
     params: dict = {"sort": sort, "order": order, "limit": limit}

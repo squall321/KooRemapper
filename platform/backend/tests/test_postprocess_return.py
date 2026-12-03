@@ -1301,3 +1301,40 @@ async def test_when_every_file_is_refused_the_step_fails():
                                       "1", "r", {"path": "output/sphere_report.html"})
     assert got["state"] == "failed" and got["why"].startswith("provenance.json 을 받지 않았다 — Run_"), got
     assert got["runs"]["refused"] == 2 and got["runs"]["read"] == 0
+
+
+@needs_sphere
+@_aio
+async def test_find_reports_rows_and_get_report_carry_the_images_used(db, owner, slurm, own_key, api):
+    """찾기 행(find_reports · 세션 목록)과 리포트 하나(get_report)가 같은 칸 · 같은 값을 낸다 — 목록 행에 예약 원장 전체는 싣지 않는다."""
+    u, s = owner
+    f = _sample_folders()
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): _prov()})
+    rid = job.external_ref["report_ids"][0]
+    want = {"sif": {"kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 1}],
+                    "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 1}],
+                    "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 1}]},
+            "runs": {"listed": len(f), "read": 1}}
+    h = await _login(api, u)
+    found = (await api.get("/api/v1/reports", headers=h, params={"external_job_key": KEY})).json()["data"]
+    one = (await api.get(f"/api/v1/reports/{rid}", headers=h)).json()["data"]
+    listed = (await api.get(f"/api/v1/sessions/{s.id}/reports", headers=h)).json()["data"]
+    assert [r["id"] for r in found] == [rid] and found[0]["images_used"] == want, found
+    assert one["images_used"] == want == one["reservation"]["images_used"]
+    assert next(r for r in listed if r["id"] == rid)["images_used"] == want
+    assert "reservation" not in found[0] and "reservation" not in listed[0], "목록 행에 예약 원장 전체가 실렸다"
+
+
+@pytest.mark.parametrize("reservation", [None, {}, {"job_key": "stcx:1"}, {"images_used": "x"}, {"images_used": [1]}])
+def test_without_a_stored_images_used_the_row_field_is_null(reservation):
+    """예약 리포트가 아니거나 런 출처를 못 읽었다 — 칸은 있고 값은 null(목록 행 · 리포트 하나 모두)."""
+    from types import SimpleNamespace
+
+    from app.modules.reports.schemas import ReportListItem, ReportRead
+    row = SimpleNamespace(id="r1", session_id="s1", kind="sphere", label=None, source_file_id=None, generator=None,
+                          generator_version=None, project_name=None, test_dir=None, sim_params=None, parts=None,
+                          findings=None, summary=None, n_cases=1, created_at=datetime.now(timezone.utc),
+                          reservation=reservation)
+    for schema in (ReportListItem, ReportRead):
+        dumped = schema.model_validate(row).model_dump()
+        assert "images_used" in dumped and dumped["images_used"] is None, (schema.__name__, dumped.get("images_used"))
