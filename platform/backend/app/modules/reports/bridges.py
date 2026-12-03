@@ -687,7 +687,8 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     같은 짝의 사람 선이 이미 있으면 `already` — 그 객체를 부르는 이름이 확정 때와 달라졌으면(renamed) 남긴 이름을 지금 것으로 맞추고
     확정한 사람 · 때를 새로 적는다(`relabeled` — 사람이 「같은 것」 이라 했다, 검토 2차 항목 8).
     메모(`note`)를 쓰면 쓴 사람(`note_by`)을 함께 적는다 — 보이는 사람은 그 사람 · 시스템 관리자다(라우트 · `identity.shown_note`).
-    메모 없이 이름만 맞추면 옛 메모와 그 쓴 사람이 그대로 남는다.
+    메모 없이 이름만 맞추면 옛 메모와 그 쓴 사람이 그대로 남는다. 이름이 그대로인 짝을 새 메모와 함께 다시 확정하면 메모와 쓴 사람만
+    새로 적는다(확정한 사람 · 때는 그대로 — 예전에는 그 메모를 말없이 버렸다). 메모를 새로 적었으면 `noted`(이름을 맞출 때도).
     """
     rid, bmap = report.id, bridges()
     try:
@@ -730,15 +731,20 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     name, now = _name(obj, b), datetime.now(timezone.utc).isoformat()
     end = {(b.dst_type, dst_key): (core.label, True, core.status == "deprecated", None)}
     if same is not None and _basis(same) == HUMAN:
-        was = (same.properties or {}).get("src_label") or ""
+        p = same.properties or {}
+        was = p.get("src_label") or ""
+        noted = {"note": note, "note_by": by or ""} if note and (p.get("note"), p.get("note_by")) != (note, by or "") else {}
         if was == name:
-            return {"ok": True, "already": True, "line": _line(rid, same, {key: obj.label}, end, {key: name}),
+            if noted:
+                same.properties = {**p, **noted}
+                await db.flush()
+            return {"ok": True, "already": True, **({"noted": True} if noted else {}),
+                    "line": _line(rid, same, {key: obj.label}, end, {key: name}),
                     "bridges": (report.ontology or {}).get("bridges") if isinstance(report.ontology, dict) else None}
-        same.properties = {**(same.properties or {}), "src_label": name, "decided_by": by or "", "decided_at": now,
-                           **({"note": note, "note_by": by or ""} if note else {})}
+        same.properties = {**p, "src_label": name, "decided_by": by or "", "decided_at": now, **noted}
         await db.flush()
         got = await rebuild(db, report)
-        return {"ok": True, "already": True, "relabeled": {"was": was, "now": name},
+        return {"ok": True, "already": True, "relabeled": {"was": was, "now": name}, **({"noted": True} if noted else {}),
                 "line": _line(rid, same, {key: obj.label}, end, {key: name}), "bridges": got["counts"]}
     if b.single:
         bound = [e.dst_key for e in lines if _basis(e) == HUMAN and e.dst_key != dst_key]

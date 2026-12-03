@@ -923,7 +923,7 @@ async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mir
                 o["label"] = o["properties"]["title"] = "바뀐 소견 제목"
         await svc.attach_ontology(db, rep, _raw(pkg))
         got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock"})
-        assert got["relabeled"]["now"] == "바뀐 소견 제목"
+        assert got["relabeled"]["now"] == "바뀐 소견 제목" and "noted" not in got
         kept = await props_of("finding/22", "cbt:fm-shock")
         assert (kept["decided_by"], kept["note"], kept["note_by"]) == (admin.email, "주인 메모", owner.email), kept
         seen, _ = await memos(owner)
@@ -934,7 +934,7 @@ async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mir
                 o["label"] = o["properties"]["title"] = "또 바뀐 소견 제목"
         await svc.attach_ontology(db, rep, _raw(pkg))
         got, _ = await call(admin, "POST", url, json={"src_key": "finding/22", "dst_key": "cbt:fm-shock", "note": "관리자 새 메모"})
-        assert got["relabeled"]["now"] == "또 바뀐 소견 제목" and got["line"]["note_by"] == admin.email
+        assert got["relabeled"]["now"] == "또 바뀐 소견 제목" and got["line"]["note_by"] == admin.email and got["noted"]
         seen, text = await memos(owner)
         assert seen["finding/22"][:2] == (None, True) and "관리자 새 메모" not in text, seen
         # 지우기 응답의 was 도 — 주인이 관리자 메모가 달린 선을 지운다
@@ -942,6 +942,41 @@ async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mir
         assert "note" not in got["was"] and got["was"]["note_hidden"] is True and "관리자 메모" not in text, got["was"]
     finally:
         await _drop(db, owner, reader, admin)
+
+
+@ON_SESSION_LOOP
+async def test_reconfirming_an_unchanged_pair_with_a_new_memo_records_the_memo_and_its_writer(db, mirror):
+    """부르는 글이 그대로인 짝을 새 메모와 함께 다시 확정하면 메모와 쓴 사람(`note_by`)만 새로 적는다(`noted`) — 확정한 사람 · 때 · 남긴
+    이름은 그대로다. 예전에는 `already` 로 돌아가며 메모를 말없이 버렸다. 메모가 없거나 같은 사람의 같은 메모면 아무것도 쓰지 않는다."""
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+
+        async def props() -> dict:
+            return dict((await db.execute(select(OntoRelation).where(
+                OntoRelation.report_id == rep.id, OntoRelation.src_key == f"{rep.id}/part/1",
+                OntoRelation.dst_key == "cbt:metal-a").execution_options(populate_existing=True))).scalar_one().properties)
+
+        assert (await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="a@x", note="첫 메모"))["ok"]
+        await db.commit()
+        first = await props()
+        got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="b@x", note="새 메모")
+        await db.commit()
+        assert got["already"] and got["noted"] and "relabeled" not in got, got
+        assert (got["line"]["note"], got["line"]["note_by"], got["line"]["decided_by"]) == ("새 메모", "b@x", "a@x"), got["line"]
+        now = await props()
+        assert now == {**first, "note": "새 메모", "note_by": "b@x"}, (first, now)
+        for again in ({"by": "b@x", "note": "새 메모"}, {"by": "c@x", "note": ""}):
+            got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", **again)
+            assert got["already"] and "noted" not in got, (again, got)
+        await db.commit()
+        assert await props() == now, "같은 메모 · 메모 없는 다시 확정은 아무것도 바꾸지 않는다"
+        # 같은 글을 다른 사람이 다시 적으면 그 사람의 메모다
+        got = await br.confirm(db, rep, src_key="part/1", dst_key="cbt:metal-a", by="c@x", note="새 메모")
+        await db.commit()
+        assert got["noted"] and (await props())["note_by"] == "c@x"
+    finally:
+        await _drop(db, u)
 
 
 @ON_SESSION_LOOP
