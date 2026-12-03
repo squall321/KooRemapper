@@ -132,7 +132,10 @@ def patched(monkeypatch):
         up = uploader if uploader is not None else _FakeUploader()
         fake.uploader = up
         monkeypatch.setattr(runner_loop, "_stcx", lambda: fake)
-        monkeypatch.setattr(runner_loop, "StcxUploader", lambda _url: up)
+        def _make(_url, **kw):
+            up.made_with = kw
+            return up
+        monkeypatch.setattr(runner_loop, "StcxUploader", _make)
         return fake
 
     return _install
@@ -618,3 +621,38 @@ async def test_the_raw_reply_is_recorded_every_time(db, patched):
         assert "101" in job.external_ref["last_raw"]
     finally:
         await _cleanup(u.id)
+
+
+
+async def test_the_deck_upload_carries_the_owners_delegated_token_only_when_switched_on(db, patched, monkeypatch):
+    """대시보드 SSO 를 켠 박스 — 스위치를 켜면 잡 소유자의 위임 토큰으로 올리고 지운다. 꺼져 있으면 이름 없이(예전 그대로). 토큰을
+    못 받으면 올리지 않고 까닭과 함께 실패(사용자 결정 12-03 D5)."""
+    from app.config import settings
+    from app.worker import postprocess_return as pr
+    u, sid, wd = await _mk(db)
+    uid, email = u.id, u.email
+    try:
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": None}, "스위치가 꺼져 있는데 신원을 실었다"
+
+        asked = []
+
+        async def _mint(email):
+            asked.append(email)
+            return {"ok": True, "token": "kst_owner_token_1234"}
+        monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+        monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+        monkeypatch.setattr(pr, "_owner_token", _mint)
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": "kst_owner_token_1234"} and asked == [email]
+
+        async def _deny(email):
+            return {"ok": False, "error": "sso_403", "detail": "위임 거절"}
+        monkeypatch.setattr(pr, "_owner_token", _deny)
+        fake = _Fake()
+        job = await _poll_with(db, uid, sid, wd, fake, patched)
+        assert job.status == "failed" and "덱 반입 신원" in job.error_summary and fake.uploader.calls == [], job.error_summary
+    finally:
+        await _cleanup(uid)

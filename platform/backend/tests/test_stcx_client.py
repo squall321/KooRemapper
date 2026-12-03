@@ -451,3 +451,28 @@ async def test_delete_without_a_url_or_an_id_calls_nothing(base, upload_id):
 
 async def test_the_size_cap_matches_the_server():
     assert MAX_UPLOAD_BYTES == 50 * 1024 * 1024 * 1024
+
+
+async def test_the_uploader_sends_the_token_on_every_call_only_when_given(tmp_path):
+    """위임 토큰(12-03 D5) — 주면 올리기 시작 · 조각 · 끝 · 지우기에 모두 싣고, 안 주면 머리 없이(예전 그대로)."""
+    import httpx
+
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.headers.get("authorization"))
+        path = req.url.path
+        if path.endswith("/init"):
+            return httpx.Response(200, json={"upload_id": "u1", "chunk_size": 4, "total_chunks": 1})
+        if path.endswith("/complete"):
+            return httpx.Response(200, json={"file_path": "/data/up/x.k"})
+        return httpx.Response(200, json={})
+
+    src = tmp_path / "m.k"
+    src.write_bytes(b"*END")
+    for token, want in (("kst_abc", "Bearer kst_abc"), (None, None)):
+        seen.clear()
+        up = StcxUploader("http://stcx.test", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), token=token)
+        assert (await up.upload(src, job_id="J1"))["ok"]
+        assert (await up.delete("u1"))["ok"]
+        assert seen == [want] * 4, seen

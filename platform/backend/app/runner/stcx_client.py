@@ -725,11 +725,13 @@ class StcxUploader:
     """
 
     def __init__(self, base_url: str, *, client: httpx.AsyncClient | None = None,
-                 timeout: float = UPLOAD_TIMEOUT) -> None:
+                 timeout: float = UPLOAD_TIMEOUT, token: str | None = None) -> None:
         self._base = (base_url or "").strip().rstrip("/")
         self._timeout = timeout
         self._client = client
         self._owns_client = client is None
+        # 잡 소유자의 위임 토큰(kst_) — 대시보드 SSO 가 켜진 박스에서 올리기 · 지우기에 싣는다(12-03 D5). 없으면 이름 없이.
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     @property
     def available(self) -> bool:
@@ -742,7 +744,7 @@ class StcxUploader:
 
     async def _json(self, path: str, payload: dict, *, timeout: float | None = None) -> dict:
         try:
-            res = await self._http().post(self._base + path, json=payload,
+            res = await self._http().post(self._base + path, json=payload, headers=self._headers,
                                           timeout=timeout or self._timeout)
         except httpx.HTTPError as exc:
             return {"ok": False, "error": "transport_error",
@@ -763,7 +765,7 @@ class StcxUploader:
                     data={"upload_id": upload_id, "chunk_index": str(index),
                           "checksum": digest},
                     files={"chunk": (name, blob, "application/octet-stream")},
-                    timeout=self._timeout)
+                    headers=self._headers, timeout=self._timeout)
             except httpx.HTTPError as exc:
                 return {"ok": False, "error": "transport_error",
                         "detail": f"{type(exc).__name__}: {exc} (chunk {index})"}
@@ -840,7 +842,7 @@ class StcxUploader:
                     "detail": "반입 주소 또는 upload_id 가 없다"}
         try:
             res = await self._http().delete(
-                f"{self._base}/api/v2/files/uploads/{upload_id}", timeout=DELETE_TIMEOUT)
+                f"{self._base}/api/v2/files/uploads/{upload_id}", headers=self._headers, timeout=DELETE_TIMEOUT)
         except httpx.HTTPError as exc:
             return {"ok": False, "error": "transport_error",
                     "detail": f"{type(exc).__name__}: {exc}"}

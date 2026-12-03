@@ -150,6 +150,10 @@ class Settings(BaseSettings):
     # 받는다(사용자 결정 10-29 — 토큰을 도구 인자로 나르면 포털 절차 원장 · 챗 문맥에 남는다). 게이트웨이 per_user_sso 와
     # 같은 규격이고, 값은 KooSlurm 쪽 `HEAX_GATEWAY_SECRET` 과 같아야 한다. 비면 후처리 예약은 「구성 안 됨」 으로 실패한다.
     kooslurm_sso_secret: str = ""
+    # stcx 덱 올리기(`/api/v2/files/upload/*`)를 잡 소유자의 위임 토큰(kst_ — 위 위임 창구)으로 한다. KooSlurm 대시보드 SSO 를 켜면
+    # 이름 없는 올리기가 401 이 된다 — 그때 함께 켠다(사용자 결정 12-03 D5 「사용자 위임 토큰」 · 지어 두고 꺼 둔다).
+    # KOORM_STCX_UPLOAD_DELEGATED.
+    stcx_upload_delegated: bool = False
     # 매니페스트를 기다리는 기한(일). 지나면 잡을 실패로 닫는다.
     postprocess_wait_days: int = 7
     # KooSlurm 호출 한 번의 상한(초). 리포트 내려받기에는 읽기 사이 간격으로 걸린다.
