@@ -1315,6 +1315,30 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
         errorMessage_ = "Part " + std::to_string(op.targetPid) + " not found for squeeze";
         return false;
     }
+    // ★squeeze 는 솔리드만(2026-12-03 D16 ② · 단독 squeeze 와 같은 규칙) — 대상에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 멈춘다.
+    //   예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 썼다
+    {
+        size_t solids = 0, shells = 0, tshells = 0;
+        for (int eid : basePartElemIds) {
+            const auto* elem = baseMesh_.getElement(eid);
+            if (!elem) continue;
+            if (elem->type == ElementType::QUAD4) ++shells;
+            else if (baseMesh_.thickShellIds.count(eid)) ++tshells;
+            else ++solids;
+        }
+        for (const auto& ae : addedElements_) {
+            if (ae.pid != op.targetPid) continue;
+            if (ae.type == ElementType::QUAD4) ++shells;
+            else if (ae.isTshell) ++tshells;
+            else ++solids;
+        }
+        if (solids == 0) {
+            errorMessage_ = "squeeze 는 솔리드만 — PID " + std::to_string(op.targetPid) + " 에 솔리드 요소가 없다(셸 " +
+                            std::to_string(shells) + " · 두께 셸 " + std::to_string(tshells) +
+                            ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다";
+            return false;
+        }
+    }
 
     // Helper: get node position (from addedNodes_ or baseMesh_)
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {

@@ -26,6 +26,8 @@
 #include <set>
 #include <unordered_map>
 #include <iomanip>
+#include <array>
+#include <map>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
@@ -88,6 +90,29 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         return 1;
     }
     console.success("Config: " + std::to_string(config.parts.size()) + " part(s) to squeeze");
+
+    // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
+    //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
+    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. 없는 파트는 예전처럼 경고하고 건너뛴다
+    {
+        std::map<int, std::array<size_t, 3>> kinds;   // PID → {솔리드, 셸, 두께 셸}
+        for (const auto& [eid, elem] : mesh.getElements()) {
+            auto& k = kinds[elem.partId];
+            if (elem.type == ElementType::QUAD4) ++k[1];
+            else if (mesh.thickShellIds.count(eid)) ++k[2];
+            else ++k[0];
+        }
+        bool bad = false;
+        for (const auto& pc : config.parts) {
+            auto it = kinds.find(pc.pid);
+            if (it == kinds.end() || it->second[0] > 0) continue;
+            console.error("[squeeze] squeeze 는 솔리드만 — PID " + std::to_string(pc.pid) + " 에 솔리드 요소가 없다(셸 " +
+                          std::to_string(it->second[1]) + " · 두께 셸 " + std::to_string(it->second[2]) +
+                          ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(아무 파일도 쓰지 않았다)");
+            bad = true;
+        }
+        if (bad) return 1;
+    }
 
     // Determine material source
     bool hasYamlMaterial = config.hasMaterial();

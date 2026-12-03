@@ -17,7 +17,8 @@
   C. 인클루드도 메시도 없는 덱 — rc 1 · 산출 없음 · 까닭 글이 `*INCLUDE` 를 지어내지 않는다(`*INCLUDE_PATH` 만 있는 덱도)
   D. 절점만 있는 덱(요소 0) — rc 1 · 산출 없음 · 까닭 글이 「요소」 를 말한다(절점이 없으면 「절점」)
   E. 이미 있던 산출 파일은 거절 때 건드리지 않는다
-  F. 셸뿐인 덱(솔리드 0)은 squeeze 가 예전처럼 rc 0 으로 돈다 — 리더는 셸도 요소로 센다. 거절을 솔리드에만 걸면 여기가 빨갛다
+  F. 셸뿐인 덱(솔리드 0) — 빈 메시 거절은 셸도 요소로 센다(거절을 솔리드에만 걸면 여기가 빨갛다). squeeze 는 2026-12-03(D16 ②)부터
+     솔리드 없는 대상을 따로 rc 1 「squeeze 는 솔리드만」 으로 멈춘다 — 까닭 글이 빈 메시가 아니라 그 규칙을 말한다
 
 usage: test_include_only_main.py <KooRemapper 바이너리>
 """
@@ -185,7 +186,9 @@ def main():
         refused("squeeze", "E 쪼갠 덱 · 이미 있던 산출",
                 run_case(binary, top, base, cmd, "q_e", lambda d: split(d, deck), outs, sentinel=True), deck, True)
         rc, text, touched = run_case(binary, top, base, cmd, "q_f", lambda d: write(os.path.join(d, deck), SHELL_DECK), outs)
-        check("squeeze · F 셸뿐인 덱(솔리드 0) → 예전처럼 rc 0 · `.k` · `.dynain` 을 쓴다", rc == 0 and touched == outs,
+        # 2026-12-03 D16 ② — squeeze 는 솔리드만: 셸뿐인 대상은 rc 1 이되 빈 메시 거절(「요소(솔리드 · 셸)를」)이 아니라 솔리드 규칙으로 멈춘다
+        check("squeeze · F 셸뿐인 덱(솔리드 0) → rc 1 「squeeze 는 솔리드만」(빈 메시 거절 글이 아니다) · 산출 없음",
+              rc == 1 and not touched and "squeeze 는 솔리드만" in text and "요소(솔리드 · 셸)를" not in text,
               (rc, touched, text[-300:]))
     finally:
         shutil.rmtree(top, ignore_errors=True)

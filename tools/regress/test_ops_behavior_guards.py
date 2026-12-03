@@ -13,6 +13,8 @@
     '[boundary] Done' rc=0 인데 출력이 입력과 똑같았다.
   - 단독 squeeze 출력 .k 에 *KEYWORD/*PART/*SECTION/*MAT 이 없어 해석에 바로 넣을 수 없었고,
     swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다.
+  - squeeze 는 솔리드만(2026-12-03 D16 ②) — 대상 파트에 솔리드가 없으면(셸 · 두께 셸뿐) 단독 · assemble 모두 rc 1.
+    예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다.
   - 쓰레기 enum 값을 조용히 삼켰다: merge method/direction → VRH/Z, contact contact_type → *CONTACT_BOGUS_TITLE,
     meshfix algorithm → hxt, stabilize level -1 은 no-op, 13/99 는 12 로 클램프
     (level: 0 은 문서에 적힌 수동 모드라 계속 받는다).
@@ -240,6 +242,56 @@ def test_squeeze_keywords(binary):
           f"rc={rc} swMid={swMid} mids={mids} {out[-200:]}")
 
 
+def three_kind_deck():
+    """PID 1 솔리드 육면체 · PID 2 셸 · PID 3 두께 셸 — 하나씩."""
+    pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    L = ["*KEYWORD", "*NODE"]
+    for k in range(3):
+        for i, (x, y, z) in enumerate(pts, start=1):
+            L.append("%8d%16.6f%16.6f%16.6f" % (10 * k + i, x + 2 * k, y, z))
+    L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % n for n in range(1, 9)),
+          "*ELEMENT_SHELL", "%8d%8d" % (2, 2) + "".join("%8d" % n for n in range(11, 15)),
+          "*ELEMENT_TSHELL", "%8d%8d" % (3, 3) + "".join("%8d" % n for n in range(21, 29)),
+          "*PART", "solid", "%10d%10d%10d" % (1, 1, 1), "*PART", "shell", "%10d%10d%10d" % (2, 2, 1),
+          "*PART", "tshell", "%10d%10d%10d" % (3, 3, 1),
+          "*SECTION_SOLID", "%10d%10d" % (1, 1), "*SECTION_SHELL", "%10d%10d" % (2, 2), "%10.3f" % 0.5,
+          "*SECTION_TSHELL", "%10d%10d" % (3, 1),
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def test_squeeze_solid_only(binary):
+    print("[squeeze 는 솔리드만 — 대상에 솔리드가 없으면 rc 1(2026-12-03 D16 ②)]")
+    d = mkd("sq_solid_")
+    write(d, "m.k", three_kind_deck())
+    mat = "material:\n  E: 210000.0\n  nu: 0.3\n"
+    for tag, parts, want in (("s1", "  - pid: 1\n    eps_z: -0.01\n", 0),
+                             ("s2", "  - pid: 2\n    eps_z: -0.01\n", 1),
+                             ("s3", "  - pid: 3\n    eps_z: -0.01\n", 1),
+                             ("s12", "  - pid: 1\n    eps_z: -0.01\n  - pid: 2\n    eps_z: -0.01\n", 1),
+                             ("sw2", "  - pid: 2\n    swelling: 0.05\n", 1)):
+        write(d, tag + ".yaml", "parts:\n" + parts + mat)
+        rc, out = run(binary, d, "squeeze", "m.k", tag + ".yaml", "o_" + tag)
+        made = [f for f in ("o_%s.k" % tag, "o_%s.dynain" % tag) if os.path.exists(os.path.join(d, f))]
+        if want == 0:
+            dyn = open(os.path.join(d, "o_%s.dynain" % tag), errors="replace").read() if rc == 0 else ""
+            check("squeeze %s 솔리드 파트 → rc 0 · *INITIAL_STRESS_SOLID 는 솔리드 1 하나" % tag,
+                  rc == 0 and len(made) == 2 and "*INITIAL_STRESS_SOLID" in dyn, f"rc={rc} {out[-200:]}")
+        else:
+            check("squeeze %s ★솔리드 없는 대상 → rc 1 「squeeze 는 솔리드만」 · 아무 파일도 쓰지 않는다" % tag,
+                  rc == 1 and "squeeze 는 솔리드만" in out and not made, f"rc={rc} made={made} {out[-300:]}")
+    write(d, "a2.yaml", "base_model: m.k\noutput: a2\noperations:\n  - type: squeeze\n    target_pid: 2\n"
+          "    eps_z: -0.01\n" + mat)
+    rc, out = run(binary, d, "assemble", "a2.yaml")
+    check("assemble squeeze 셸 파트 → rc 1 「squeeze 는 솔리드만」 · 덱을 쓰지 않는다",
+          rc == 1 and "squeeze 는 솔리드만" in out and not os.path.exists(os.path.join(d, "a2.k")),
+          f"rc={rc} {out[-300:]}")
+    write(d, "a1.yaml", "base_model: m.k\noutput: a1\noperations:\n  - type: squeeze\n    target_pid: 1\n"
+          "    eps_z: -0.01\n" + mat)
+    rc, out = run(binary, d, "assemble", "a1.yaml")
+    check("assemble squeeze 솔리드 파트 → rc 0", rc == 0 and os.path.exists(os.path.join(d, "a1.k")), f"rc={rc} {out[-300:]}")
+
+
 def test_meshfix_stabilize(binary):
     print("[meshfix algorithm · stabilize level — 허용값 밖은 rc=1]")
     d = mkd("en_guard_")
@@ -278,6 +330,7 @@ def main():
     test_load_select_mode(binary)
     test_tab_indent(binary)
     test_squeeze_keywords(binary)
+    test_squeeze_solid_only(binary)
     test_meshfix_stabilize(binary)
 
     print()
