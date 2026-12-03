@@ -83,14 +83,20 @@
   고장모드의 이름이나 별칭 · 닫힌 목록이 아니다 — 받는 쪽이 코어 다리(indicates)로 풀고 안 풀리면 후보」). 0.6 sha256 `2a7f61f3…4335`. 0.5
   바이트는 `history/dynaforge-cae-0.5.json` 그대로(생산 쪽 v47 ~ 배포판) — 0.3 · 0.4 · 0.5 · 0.6 을 받는다.
   받는 쪽 — 꾸러미 검사(`onto_package._check_value`)가 어휘 칸의 `pattern` 을 글 전체로 본다(`fullmatch` — 끝 줄바꿈도 거절. 0.3 ~ 0.5 에는
-  `pattern` 칸이 없어 그대로다). 코어 다리 `indicates` 는 소견의 고장 종류를 제목보다 먼저 부르는 글로 쓴다 — 없으면 제목, 있는데 안
+  `pattern` 칸이 없어 그대로다). (12-03 검토 rv_beta2) 규칙 글의 `[^\r\n]` 은 \r · \n 만 막아 VT · FF · FS · GS · RS · NEL · U+2028 · U+2029 와
+  NUL · 짝 없는 대리 문자가 지나갔다(뒤의 둘은 쓰기에서 500). 규칙 글은 고치지 않고(0.6 지문 `2a7f61f3…4335` 그대로 — 그 글은 SP 가져오기 ·
+  생산 쪽 검사기가 저마다의 정규식으로 읽고, 짝 없는 대리 문자는 정규식으로 옮겨 적을 꼴이 없다) 검사가 막는다 — 모양 규칙이 있는 칸은
+  `str.splitlines` 의 줄 경계 전부를 한 줄 밖으로 보고(지금 받아들인 판의 규칙은 모두 한 줄 규칙 — 시험이 본다), 꾸러미 어디든(칸 값 · 이름 ·
+  key · 선 속성 · 만든 쪽 · 짝 HTML · 단위 · 경고) NUL · 짝 없는 대리 문자가 있으면 다른 검사를 다 지난 뒤 통째로 422 다(`_unstorable`).
+  코어 다리 `indicates` 는 소견의 고장 종류를 제목보다 먼저 부르는 글로 쓴다 — 없으면 제목, 있는데 안
   맞으면 제목으로 다시 견주지 않고 그 글로 후보 · 못 붙임이다. 사람 선의 `src_label` 도 그 글이라 제목으로 확정한 소견에 고장 종류가 새로
   실리면 renamed 로 센다. `dynaforge-core.json` 의 `indicates` 설명 · `src_label` 이름 · 도움말을 고쳤다(StepForge 정의에는 `indicates` 가
   없다 — 공유 블록 `maps_to` 는 그대로).
   **생산 쪽(KooD3plotReader) 계약** — ① 정본 바이트를 `python/koo_deep_report/koo_deep_report/ontology/dynaforge-cae.json` 으로 그대로 옮기고
   꾸러미 머리 `vocabulary` 를 `{version: "0.6", sha256: "2a7f61f3…4335"}`(전문은 `onto_package.ACCEPTED`)로 낸다. ② 소견마다 고장 종류를
   알면 `objects[].properties.failure_mode` 에 코어 고장모드(failure_mode)의 이름이나 별칭(예 `crack` · `delamination`)을 한 줄로 싣는다 —
-  모르면 **칸을 뺀다**(빈 글 · null · 앞뒤 공백 · 줄바꿈 · 121자 이상은 꾸러미째 거절된다). ③ 다른 칸 · 관계는 0.5 그대로다. 0.5 지문을 단
+  모르면 **칸을 뺀다**(빈 글 · null · 앞뒤 공백 · 줄바꿈(\r · \n 말고도 `str.splitlines` 가 나누는 글자 전부) · 121자 이상은 꾸러미째 거절된다
+  — 어느 칸이든 NUL · 짝 없는 대리 문자도). ③ 다른 칸 · 관계는 0.5 그대로다. 0.5 지문을 단
   꾸러미가 `failure_mode` 를 실으면 「어휘에 없는 칸」 으로 거절된다 — 판과 칸을 함께 올린다. 어휘에 처음 든 `pattern` 칸을 그쪽 검사기가
   모르면 받아들이게 한다(SP 속성 칸의 이름이다).
   규칙 선이 부르는 글을 어느 칸(`failure_mode` · `title`)에서 가져왔는지는 선의 `matched_from` 에 적는다(이름은 사용자 확인 12-03) —

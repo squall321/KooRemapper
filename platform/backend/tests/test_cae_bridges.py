@@ -2374,3 +2374,38 @@ async def test_a_422_that_names_package_keys_is_one_bounded_printable_line(db):
         assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
     finally:
         await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("bad", ["\x00", "\ud800"], ids=["NUL", "lone_surrogate"])
+async def test_a_package_carrying_a_character_postgres_cannot_store_is_a_422_and_changes_nothing(db, bad):
+    """0.6 고장 종류의 모양 규칙은 NUL · 짝 없는 대리 문자를 지나보냈고, 다른 글 칸(제목 · 이름)은 원래 규칙이 없었다 — 검사를 지나 본 쓰기에서
+    깨져 500 이었다(검토 rv_beta2 — 22P05 · 22P02). 이제 검사가 422 로 거절하고 아무것도 바꾸지 않는다 — 앞서 실은 꾸러미 · 행 · 파일 그대로."""
+    import httpx
+    from httpx import ASGITransport
+
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        files, disk = await _package_files(db, sid, rid), _disk_files(uid, sid, rid)
+        app = create_app()
+        app.dependency_overrides[get_current_user] = lambda: u
+        for field in ("failure_mode", "title"):
+            pkg = _pkg()
+            pkg["vocabulary"].update(version="0.6", sha256=next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL))
+            finding = next(o for o in pkg["objects"] if o["type"] == "cae_finding")
+            finding["properties"][field] = f"cr{bad}ack"
+            async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+                r = await c.post(f"/api/v1/reports/{rid}/cae",
+                                 files={"file": ("report.ontology.json", json.dumps(pkg).encode(), "application/json")})
+            msg = r.json().get("message") or ""
+            assert r.status_code == 422 and "저장할 수 없는 글자" in msg and f"properties.{field}" in msg, (field, r.status_code, r.text[:400])
+            stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
+            assert (stored["sha256"], stored["file_id"]) == (first["sha256"], first["file_id"]), field
+            assert await _package_files(db, sid, rid) == files and _disk_files(uid, sid, rid) == disk, field
+    finally:
+        await _drop(db, u)

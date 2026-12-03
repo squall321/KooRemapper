@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -287,6 +288,99 @@ def test_a_failure_mode_that_is_not_one_short_line_is_refused(value, word):
 def test_a_failure_mode_of_exactly_120_characters_is_taken():
     got = _check(_finding_pkg("0.6", _sha06(), "균" * 120))
     assert any(r["properties"].get("failure_mode") == "균" * 120 for r in got["rows"])
+
+
+# `str.splitlines` 가 줄을 나누는 글자 가운데 \r · \n 이 아닌 것 — 어휘 규칙 글의 `[^\r\n]` 이 지나보내던 것
+LINE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", " ", " "]
+
+
+@pytest.mark.parametrize("sep", LINE_BREAKS, ids=lambda s: f"U+{ord(s):04X}")
+def test_a_failure_mode_split_by_any_unicode_line_boundary_is_refused(sep):
+    """「한 줄」 은 `str.splitlines` 의 줄 경계 전부다 — 어휘의 규칙 글 `[^\\r\\n]` 은 \\r · \\n 만 막아 VT · FF · FS · GS · RS · NEL ·
+    U+2028 · U+2029 가 가운데에서 지나갔다(검토 rv_beta2). 규칙 글(0.6 지문)은 그대로 두고 검사가 막는다(`_check_value`)."""
+    assert len(f"a{sep}b".splitlines()) == 2, "시험의 전제 — 이 글자는 줄을 나눈다"
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.6", _sha06(), f"solder{sep}joint"))
+    assert "한 줄이 아니다" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+def test_every_shape_rule_we_accept_is_a_one_line_rule():
+    """검사는 모양 규칙(`pattern`)이 있는 칸을 한 줄로 본다(`_check_value` — str.splitlines) — 받아들인 판의 규칙이 모두 줄바꿈을 막는
+    규칙이라 그렇다. 여러 줄을 허락하는 규칙이 생기면 이 시험이 먼저 알린다(그때 검사를 고친다)."""
+    seen = []
+    for sha in op.ACCEPTED:
+        for t in _vocab(sha)["types"]:
+            for p in t.get("properties") or []:
+                if p.get("pattern"):
+                    seen.append((t["slug"], p["key"]))
+                    assert re.fullmatch(p["pattern"], "a\nb") is None, (t["slug"], p["key"], p["pattern"])
+    assert ("cae_finding", "failure_mode") in seen, seen
+
+
+def _put(pkg: dict, where: str, bad: str) -> str:
+    """꾸러미의 한 자리(`where`)에 그 글자를 넣고 까닭이 댈 자리 조각을 돌려준다."""
+    f, i = _obj(pkg, "cae_finding"), pkg["objects"].index(_obj(pkg, "cae_finding"))
+    if where == "failure_mode":
+        f["properties"]["failure_mode"] = f"cr{bad}ack"
+        return f"objects[{i}].properties.failure_mode 에"
+    if where == "title":
+        f["properties"]["title"] += bad
+        return f"objects[{i}].properties.title 에"
+    if where == "label":
+        f["label"] += bad
+        return f"objects[{i}].label 에"
+    if where == "detail":
+        f["properties"]["detail"] = bad + f["properties"]["detail"]
+        return f"objects[{i}].properties.detail 에"
+    if where == "relation_property":
+        pkg["relations"][0]["properties"]["role"] += bad
+        return "relations[0].properties.role 에"
+    if where == "producer":
+        pkg["producer"]["version"] = f"v{bad}"
+        return "producer.version 에"
+    if where == "html_file":
+        pkg["source"]["html"]["file"] = f"report{bad}.html"
+        return "source.html.file 에"
+    if where == "field_name":
+        pkg["units"] = {**(pkg.get("units") or {}), f"x{bad}": "y"}
+        return "units 에"
+    assert where == "warning", where
+    pkg["warnings"] = ["멀쩡한 경고", f"경고{bad}"]
+    return "warnings[1] 에"
+
+
+@pytest.mark.parametrize("bad", ["\x00", "\ud800", "\udcff"], ids=["NUL", "lone_high_surrogate", "lone_low_surrogate"])
+@pytest.mark.parametrize("where", ["failure_mode", "title", "label", "detail", "relation_property", "producer", "html_file",
+                                   "field_name", "warning"])
+def test_a_character_postgres_cannot_store_is_refused_wherever_it_sits(where, bad):
+    """NUL · 짝 없는 대리 문자는 Postgres 에 못 실린다 — 예전엔 검사를 지나 쓰기에서 깨져 500(22P05 · 22P02)이었다(검토 rv_beta2 — 0.6
+    고장 종류의 모양 규칙도 그 글자를 지나보냈다). 칸마다가 아니라 꾸러미 통째로 본다 — 저장하는 글(행의 칸 · 이름 · key, 선의 속성, 요약의
+    만든 쪽 · 짝 HTML · 단위 · 경고)이 다 거기 있다. 까닭은 자리를 대고 그 글자를 찍히는 꼴로 푼다. 고장 종류가 없는 소견 · 0.3 꾸러미도
+    같다(판과 상관없다)."""
+    pkg = _finding_pkg("0.6", _sha06(), "crack")
+    at = _put(pkg, where, bad)
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(pkg)
+    msg = str(exc.value)
+    assert msg.startswith("저장할 수 없는 글자다 — ") and at in msg, msg
+    assert msg.isprintable() and bad.encode("unicode_escape").decode("ascii") in msg, msg
+    if where != "failure_mode":
+        old = _pkg()                    # 0.3 꾸러미(고장 종류 칸이 없는 판)도 같은 자리에서 거절한다
+        _put(old, where, bad)
+        with pytest.raises(op.OntoPackageError) as exc03:
+            _check(old)
+        assert str(exc03.value).startswith("저장할 수 없는 글자다"), str(exc03.value)
+
+
+def test_a_storable_odd_character_still_passes():
+    """막는 것은 Postgres 가 못 싣는 글자(NUL · 짝 없는 대리 문자)와 고장 종류의 줄 경계뿐이다 — 찍히지 않는 다른 글자(폭 없는 빈칸 ·
+    제어 문자 · 짝 맞는 대리 문자로 쓰는 이모지)는 예전처럼 싣는다."""
+    pkg = _finding_pkg("0.6", _sha06(), "​crack")
+    f = _obj(pkg, "cae_finding")
+    f["properties"]["title"] += "\x01\x7f🔥"
+    f["label"] += " "
+    rows = [r for r in _check(pkg)["rows"] if r["key"].endswith("/" + f["key"])]
+    assert rows[0]["properties"]["failure_mode"] == "​crack" and rows[0]["properties"]["title"].endswith("\x01\x7f🔥"), rows
 
 
 # ── 거절 — 아무것도 싣지 않는다 ─────────────────────────────────────────────
