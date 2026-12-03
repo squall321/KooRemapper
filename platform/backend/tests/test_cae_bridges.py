@@ -945,6 +945,29 @@ async def test_a_bridge_memo_shows_only_to_its_writer_and_a_system_admin(db, mir
 
 
 @ON_SESSION_LOOP
+async def test_a_key_shared_by_two_bridged_types_is_confirmed_on_the_type_the_call_names(db, mirror):
+    """꾸러미 키는 타입 안에서만 유일하다 — 파트 `part/6` 과 소견 `part/6` 이 함께 있을 수 있다. 확정이 관계 · 코어 타입을 말하면 그 다리의
+    해석 객체를 고른다. 예전엔 다리가 있는 타입 가운데 먼저 읽힌 것을 골라 소견 쪽은 확정할 길이 없었다(422 wrong_relation — 다음 판 목록
+    11-15 「타입이 달라도 key 가 같은 때」). 말하지 않으면 예전처럼 먼저 읽힌 것이다."""
+    u, rep = await _make(db)
+    try:
+        pkg = _pkg()
+        finding = next(o for o in pkg["objects"] if o["type"] == "cae_finding" and o["key"] == "finding/5")
+        finding["key"] = "part/6"
+        for r in pkg["relations"]:
+            for end in (r["src"], r["dst"]):
+                if end == ["cae_finding", "finding/5"]:
+                    end[1] = "part/6"
+        await svc.attach_ontology(db, rep, _raw(pkg))
+        got = await br.confirm(db, rep, src_key="part/6", relation="indicates", dst_key="cbt:fm-motor", by="owner@x")
+        assert got["ok"] and got["line"]["src_type"] == "cae_finding", got
+        got = await br.confirm(db, rep, src_key="part/6", dst_type="part", dst_key="cbt:wall", by="owner@x")
+        assert got["ok"] and got["line"]["src_type"] == "cae_part", got
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
 async def test_the_removed_lines_was_carries_its_core_end_like_the_lines_of_the_view(db, mirror):
     """지우기 응답의 `was` 는 보기의 선과 같은 꼴이다 — 코어 끝의 이름 · 살아 있나 · 그만 씀 · 처지(`dst_label` · `dst_active` ·
     `dst_deprecated` · `dst_state`)까지. 예전엔 그 넷을 빼고 돌려줘 무엇을 지웠는지(끝의 이름 · 처지)를 응답만으로는 몰랐다(다음 판 목록

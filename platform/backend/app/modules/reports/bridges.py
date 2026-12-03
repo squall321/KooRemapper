@@ -716,8 +716,13 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     key = _full(rid, src_key)
     found = (await db.execute(select(OntoObject).where(
         OntoObject.report_id == rid, OntoObject.key == key))).scalars().all()
-    # 꾸러미 키는 타입 안에서만 유일하다 — 같은 키가 두 타입에 있으면 다리가 있는 타입을 고른다
-    obj = next((o for o in found if o.type_slug in bmap), found[0] if found else None)
+    # 꾸러미 키는 타입 안에서만 유일하다 — 같은 키가 두 타입에 있으면 부른 관계 · 코어 타입의 다리가 있는 타입을, 말하지 않았으면 다리가 있는
+    # 타입을 고른다(예전엔 늘 먼저 읽힌 쪽이라 다른 쪽은 확정할 길이 없었다 — 다음 판 목록 11-15)
+    def fits(o) -> bool:
+        b_ = bmap.get(o.type_slug)
+        return b_ is not None and (not relation or b_.relation == relation) and (not dst_type or b_.dst_type == dst_type)
+    obj = next((o for o in sorted(found, key=lambda o: o.type_slug) if fits(o)),
+               next((o for o in found if o.type_slug in bmap), found[0] if found else None))
     if obj is None:
         return _refuse(404, "not_found", f"이 리포트에 해석 객체 {_rel(rid, key)!r} 가 없다 — report_cae 의 key(예 part/3)를 쓴다")
     b = bmap.get(obj.type_slug)
