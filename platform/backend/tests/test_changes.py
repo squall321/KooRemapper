@@ -34,6 +34,15 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 API = "/api/v1/changes"
 
 
+@pytest.fixture(autouse=True)
+def _no_fence(monkeypatch):
+    """이 파일의 사건은 먼 앞날에 둔다 — 울타리(읽은 때 − 1초 · 열린 트랜잭션의 시작)는 늘 그 앞이라 모두 미뤄진다. 차례 · 쪽 · 시야
+    시험이므로 울타리를 걷는다(울타리는 test_changes_fence.py)."""
+    async def open_ended(db):
+        return datetime.max.replace(tzinfo=timezone.utc), ""
+    monkeypatch.setattr(svc, "_horizon", open_ended)
+
+
 def _window() -> datetime:
     """이 시험만의 창 — 먼 앞날의 아무 때(다른 시험의 행은 지금 시각이라 창 밖이다)."""
     return datetime(2090, 1, 1, tzinfo=timezone.utc) + timedelta(days=random.randrange(3650), seconds=random.randrange(86400))

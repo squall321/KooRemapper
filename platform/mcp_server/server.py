@@ -5328,6 +5328,9 @@ ListChangesOut = _shape("ListChangesOut", {
                "recipe_run.finished: status · recipe · version."),
     "next_cursor": "다음 호출의 cursor — 사건이 없으면 받은 cursor 그대로(cursor 없이 불렀는데 사건이 없으면 null).",
     "truncated": "true 면 이 쪽 뒤에 사건이 더 있다 — next_cursor 로 곧바로 이어 받는다.",
+    "held_back_since": ("미룬 사건이 있으면 울타리 시각(ISO 8601) — 아직 열린 쓰기가 끝나지 않아 이 시각 이후의 사건은 다음 호출에 온다. "
+                        "next_cursor 는 이 시각을 넘지 않는다. 미룬 것이 없으면 null."),
+    "held_back": "미룬 까닭 글(열린 트랜잭션 · 방금 적힌 것 · 시작을 볼 수 없는 DB 세션). 미룬 것이 없으면 null.",
     "environment": "응답을 낸 서버 환경 — dev · prod · unknown.",
 })
 
@@ -5351,12 +5354,14 @@ async def list_changes(
     앞 응답의 next_cursor 를 그대로 준다. 사건 하나의 자세한 것은 그 대상의 도구 — get_session · get_job · report_summary ·
     get_campaign · campaign_ingest_status · auto_status · recipe_get. 자동 파이프라인이 다시 해석할 덱을 고르는 것은 auto_changes 다.
 
-    돌려주는 것 — events[{event, at, id, session_id, 요약 칸}] · next_cursor · truncated. 차례는 (시각 · 이름 · id) 오름이라 같은 시각이
-    여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다.
+    돌려주는 것 — events[{event, at, id, session_id, 요약 칸}] · next_cursor · truncated · held_back_since · held_back. 차례는 (시각 · 이름 ·
+    id) 오름이라 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다.
+    늦게 커밋되는 쓰기(큰 덱 검사 · 리포트 반입)도 빠지지 않는다 — 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면
+    다음 호출에 낸다. 미뤘으면 held_back_since(그 시각)와 held_back(까닭)이 실리고 next_cursor 는 그 시각을 넘지 않는다 — 같은 cursor
+    로 잠시 뒤 다시 부른다.
 
     시야 — 부른 사람이 그 대상을 읽을 수 있는 사건만 나온다(세션 · 파일 · 잡 · 리포트는 공개 범위와 리포트 읽기 규칙, 캠페인 런 · 자동 실행 ·
-    레시피 실행은 주인 것). 지워진 대상의 사건은 나오지 않는다. 시각은 행에 적힌 때라, 오래 걸린 반입이 늦게 커밋되면 이미 지난 cursor
-    뒤로 오지 않을 수 있다. 틀린 cursor 는 오류다. 읽기만 한다."""
+    레시피 실행은 주인 것). 지워진 대상의 사건은 나오지 않는다. 틀린 cursor 는 오류다. 읽기만 한다."""
     params: dict = {"limit": limit}
     if cursor:
         params["cursor"] = cursor

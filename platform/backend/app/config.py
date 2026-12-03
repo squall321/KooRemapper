@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     auto_submit_email: str = ""
     # 공유 폴더(KooSlurm SH-01 · 02)가 풀려 업로드 덱을 계산 노드가 읽을 수 있으면 참으로 — 거짓이면 auto_check 가 infra 로 막는다.
     auto_drop_infra_ready: bool = False
+    # 바뀐 것 목록(GET /changes)의 울타리 — 시작 시각을 볼 수 없는 DB 세션(다른 롤 · 활동 수집 꺼짐)이 있으면 최근 이 초의 사건을 미룬다.
+    # 앱의 가장 긴 쓰기 트랜잭션보다 길어야 빠지는 것이 없다(changes/services.py 머리글). 이 배포는 롤이 하나라 보통 쓰이지 않는다.
+    changes_max_txn_age_s: int = 3600
 
     # --- stcx(356대 클러스터) 전각도 낙하 — 게이트웨이 MCP 경유 ---
     # **파일을 나른다.** cae00 `/data` 와 stcx `/data` 는 다른 저장소다 — 같은 경로를 보지

@@ -45,9 +45,13 @@ async def list_changes(
     칸. 다음 쪽은 `next_cursor` 를 그대로 `cursor` 로 준다 — 같은 시각이 여럿이어도 겹치거나 빠지지 않는다. `truncated` 가 참이면 더 있다.
     사건이 없으면 `next_cursor` 는 받은 커서 그대로다. 커서를 못 읽으면 400.
 
+    늦게 커밋되는 사건도 빠지지 않는다 — 아직 열린 DB 트랜잭션 가운데 가장 먼저 시작한 때(그리고 읽은 때 − 1초) 이후의 사건은 미루고,
+    그 트랜잭션이 끝나면 다음 호출에 낸다. 미룬 사건이 있으면 `held_back_since`(울타리 시각 · 커서는 이 시각을 넘지 않는다)와
+    `held_back`(까닭 글)이 실리고, 없으면 둘 다 null 이다. 긴 쓰기(큰 덱 검사 · 리포트 반입)가 열린 동안 목록은 기다린다.
+
     시야는 각 대상의 읽기와 같다 — 세션 · 파일 · 잡은 세션이 보이면(잡은 주인도), 리포트는 리포트 읽기 술어, 캠페인 런은 캠페인 주인, 자동
-    실행은 만든 사람(게이트웨이 서비스 계정은 모두), 레시피 실행은 돌린 사람(시스템 관리자는 모두). 시각은 행에 적힌 값이라, 오래 걸린
-    쓰기가 커밋 전에 지나간 커서보다 앞 시각으로 늦게 나타나면 그 줄은 오지 않는다(changes/services.py 머리글).
+    실행은 만든 사람(게이트웨이 서비스 계정은 모두), 레시피 실행은 돌린 사람(시스템 관리자는 모두). 울타리의 근거는 changes/services.py
+    머리글.
     """
     picked = _kinds(kinds)
     aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret)
@@ -57,4 +61,5 @@ async def list_changes(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
     n = len(got["events"])
     return ok({**got, "environment": settings.environment},
-              message=f"사건 {n}건" + (" — 더 있다(next_cursor 로 이어 받는다)" if got["truncated"] else ""))
+              message=f"사건 {n}건" + (" — 더 있다(next_cursor 로 이어 받는다)" if got["truncated"] else "")
+              + (f" — {got['held_back']}" if got["held_back"] else ""))

@@ -12,22 +12,35 @@
   recipe_run.finished    recipe_runs.finished_at      돌린 사람 · 시스템 관리자(recipes/routes 의 실행 읽기)
 
 차례는 (at, event, id) 오름이다. 커서가 마지막 줄의 셋을 다 들고 다음 쪽은 그보다 큰 줄부터라, 같은 시각이 여럿이어도 겹치거나 빠지지
-않는다. 이름 · id 는 "C" 정렬(바이트 순)로 견준다 — DB 로캘과 무관하다.
+않는다. 이름 · id 는 "C" 정렬(바이트 순)로 견준다 — DB 로캘과 무관하다. 행이 지워지면(세션 · 리포트 · 캠페인) 그 사건도 목록에서
+사라진다.
 
-⚠ 시각은 행에 적힌 값이다(대개 그 쓰기 트랜잭션이 시작한 때). 오래 걸리는 쓰기(큰 리포트 반입은 파싱을 마친 뒤 커밋한다)가 커밋되기
-전에 다른 호출이 그보다 늦은 사건까지 읽어 커서를 넘기면, 늦게 나타난 그 줄은 다음 쪽에 오지 않는다. 빠짐 없는 원장이 필요하면 사건
-표를 따로 둬야 한다. 행이 지워지면(세션 · 리포트 · 캠페인) 그 사건도 목록에서 사라진다.
+울타리(사용자 결정 「열린 트랜잭션으로 막기」) — 늦게 커밋되는 사건이 빠지지 않게, 아직 열린 트랜잭션 가운데 가장 먼저 시작한 때(그리고
+읽은 때 − 1초) 이후의 사건은 내지 않는다. 그 트랜잭션이 끝나면 다음 호출에 온다 — 커서는 울타리를 넘지 않으므로 빠지는 것이 없고, 긴
+트랜잭션이 열린 동안 목록은 기다린다(응답 `held_back_since` · `held_back`).
+  · 불변식 — 사건 시각은 그 행을 쓰는 트랜잭션 **안에서** 잰 DB 시각이다. created_at(세션 · 파일 · 리포트)은 서버 기본값 now()(트랜잭션
+    시작), 캠페인 런의 ingested_at 은 bind_run 의 now(), 잡 · 자동 실행 · 레시피 실행의 finished_at 은 clock_timestamp()(쓰는 문장의 때).
+    그래서 아직 커밋되지 않은 사건의 시각은 늘 그 트랜잭션의 시작 시각 이상이다. 트랜잭션 밖에서 잰 시각(파이썬 시계 · 스캔 첫 시각)을
+    적으면 울타리를 빠져나간다 — tests/test_changes_fence.py 가 앱 코드를 훑는다.
+  · 울타리는 이 DB 의 다른 클라이언트 세션 전부(idle in transaction · aborted 포함 — xid 가 아직 없는 읽기만 한 트랜잭션도 끝에 적는 행은
+    그 시작 시각을 단다)에서 xact_start 의 최솟값을 사건 질의 **앞의** 따로 된 문장으로 읽는다(pg_stat_activity 는 트랜잭션마다 처음 읽을
+    때 굳으므로 pg_stat_clear_snapshot 뒤에). 읽은 때 − 1초로도 자른다 — 읽은 뒤 시작한 트랜잭션은 목록에 없고, 막 시작해 시작 시각을
+    아직 내걸지 않은 트랜잭션의 틈(마이크로초)도 덮는다.
+  · pg_stat_activity 는 다른 DB 롤의 세션의 상태 · 시작 시각을 가린다. 이 배포는 API 와 워커가 한 프로세스 · 한 접속 주소(롤 하나 ·
+    _common.sh 가 POSTGRES_USER 와 같은지 본다 — 초기화 슈퍼유저)라 가려지는 세션이 없다. 그래도 가려진(또는 track_activities 가 꺼진)
+    세션이 있으면 시작을 알 수 없으므로 읽은 때 − 설정 changes_max_txn_age_s(KOORM_CHANGES_MAX_TXN_AGE_S) 이후를 미룬다(`held_back` 에 까닭).
 """
 from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Text, cast, func, literal, or_, select, true, tuple_, union_all
+from sqlalchemy import Text, cast, func, literal, or_, select, text, true, tuple_, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models import AutoRun, Campaign, CampaignRun, ImpactReport, Job, Recipe, RecipeRun, Session, SessionFile, User
 from app.modules.auto.services import is_service
 from app.modules.reports.services import _readable_scope
@@ -45,6 +58,14 @@ EVENTS = (SESSION_CREATED, FILE_UPLOADED, JOB_FINISHED, REPORT_INGESTED, CAMPAIG
 LIMIT_DEFAULT = 100
 LIMIT_MAX = 500
 _BYTES = "C"   # 이름 · id 를 견주는 정렬 — 커서 비교와 ORDER BY 가 같은 것을 써야 겹치거나 빠지지 않는다
+_SETTLE = timedelta(seconds=1)   # 읽은 때보다 이만큼 앞에서 자른다 — 막 시작한 트랜잭션이 시작 시각을 내걸기 전의 틈
+# 이 DB 의 다른 클라이언트 세션 가운데 트랜잭션 안인 것(시작 시각이 보이는 것)과 시작을 알 수 없는 것(다른 롤이라 가려졌거나 수집이 꺼진 것).
+# 가려진 줄은 backend_type 도 비므로 NULL 을 함께 받는다. 상태가 idle 로 보이는 세션은 트랜잭션 밖이다.
+_ACTIVITY = text(
+    "SELECT statement_timestamp() AS read_at, min(xact_start) AS oldest, count(*) FILTER (WHERE xact_start IS NULL) AS unknown "
+    "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
+    "AND (backend_type = 'client backend' OR backend_type IS NULL) AND (xact_start IS NOT NULL OR state IS DISTINCT FROM 'idle')"
+)
 
 
 class BadCursor(ValueError):
@@ -107,10 +128,28 @@ def _sources(viewer: User, affiliation: str) -> dict:
     }
 
 
+async def _horizon(db: AsyncSession) -> tuple[datetime, str]:
+    """울타리 — (이 시각 이후(같은 시각 포함)의 사건은 아직 내지 않는다, 그 까닭 글). 사건 질의 앞의 따로 된 문장으로 읽는다."""
+    await db.execute(text("SELECT pg_stat_clear_snapshot()"))      # 이 트랜잭션이 앞서 읽은 활동 스냅숏을 버린다
+    read_at, oldest, unknown = (await db.execute(_ACTIVITY)).one()
+    fence, why = read_at - _SETTLE, f"방금({_SETTLE.seconds}초 안) 적힌 사건은 다음 호출에 온다"
+    if oldest is not None and oldest < fence:
+        fence, why = oldest, (f"{oldest.astimezone(timezone.utc).isoformat()} 에 시작한 트랜잭션이 아직 열려 있어 그 뒤의 사건을 미뤘다 — "
+                              "끝나면 다음 호출에 온다(빠지지 않는다)")
+    if unknown:
+        floor = read_at - timedelta(seconds=settings.changes_max_txn_age_s)
+        if floor < fence:
+            fence, why = floor, (f"시작 시각을 볼 수 없는 DB 세션이 {unknown}개 있어(다른 DB 롤 · 활동 수집 꺼짐) 최근 "
+                                 f"{settings.changes_max_txn_age_s}초의 사건을 미뤘다(KOORM_CHANGES_MAX_TXN_AGE_S)")
+    return fence, why
+
+
 async def changes(db: AsyncSession, viewer: User, *, affiliation: str, cursor: str | None, since: datetime | None,
                   kinds: list[str] | None, limit: int) -> dict:
-    """사건 한 쪽 — `events`(시각 오름) · `next_cursor`(다음 호출에 그대로 · 사건이 없으면 받은 커서) · `truncated`(더 있다)."""
+    """사건 한 쪽 — `events`(시각 오름) · `next_cursor`(다음 호출에 그대로 · 사건이 없으면 받은 커서) · `truncated`(더 있다) ·
+    `held_back_since` · `held_back`(울타리에 걸려 미룬 사건이 있으면 울타리 시각과 까닭, 없으면 null)."""
     after = decode_cursor(cursor) if cursor else None
+    fence, why = await _horizon(db)
     src = _sources(viewer, affiliation)
     ev = union_all(*(src[k] for k in (kinds or EVENTS))).subquery("ev")
     event, id_ = ev.c.event.collate(_BYTES), ev.c.id.collate(_BYTES)
@@ -120,8 +159,10 @@ async def changes(db: AsyncSession, viewer: User, *, affiliation: str, cursor: s
     if after is not None:
         q = q.where(tuple_(ev.c.at, event, id_) > tuple_(*after))
     rows = (await db.execute(q.order_by(ev.c.at, event, id_).limit(limit + 1))).all()
-    page, more = rows[:limit], len(rows) > limit
+    ready = [r for r in rows if r.at < fence]       # 시각 오름이라 앞부분이다 — 울타리 뒤의 줄은 미룬 것
+    page, more = ready[:limit], len(ready) > limit
+    held = not more and len(ready) < len(rows)
     events = [{"event": r.event, "at": r.at, "id": r.id, "session_id": r.session_id, **(r.extra or {})} for r in page]
     last = page[-1] if page else None
     return {"events": events, "next_cursor": encode_cursor(last.at, last.event, last.id) if last else (cursor or None),
-            "truncated": more}
+            "truncated": more, "held_back_since": fence if held else None, "held_back": why if held else None}

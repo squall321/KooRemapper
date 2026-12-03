@@ -1,14 +1,17 @@
-# 바뀐 것 목록의 울타리 — 사건 시각은 그 행을 쓰는 트랜잭션 안에서 잰다(DB 시각) · 후처리 스캔이 잡마다 제 트랜잭션 시각을 적는다
-"""계획 docs/01-plan/features/finish-all-1203.plan.md 갈래 α(B1) 검토 반영 — 늦게 커밋되는 사건이 빠지지 않게.
+# 바뀐 것 목록의 울타리 — 열린 트랜잭션 뒤의 사건을 미뤘다 커밋되면 낸다 · 늦은 업로드 · 가려진 세션 · 사건 시각은 쓰는 트랜잭션 안의 DB 시각
+"""계획 docs/01-plan/features/finish-all-1203.plan.md 갈래 α(B1) 검토 반영 — 늦게 커밋되는 사건이 빠지지 않게(사용자 결정 「열린 트랜잭션으로 막기」).
 
 울타리(changes/services.py 머리글)는 「열린 트랜잭션이 아직 적지 않은 사건의 시각은 그 트랜잭션의 시작 시각 이상이다」 에 기댄다. 쓰는 쪽이
-트랜잭션 밖에서 잰 시각(스캔 첫 시각 · 파이썬 시계)을 적으면 그 기댐이 깨진다 — 여기서 쓰는 자리를 못박는다.
+트랜잭션 밖에서 잰 시각(스캔 첫 시각 · 파이썬 시계)을 적으면 그 기댐이 깨진다 — 여기서 쓰는 자리도 못박는다.
+
+공유 시험 DB 라 다른 세션의 열린 트랜잭션이 울타리를 더 앞으로 당길 수 있다 — 「미뤘다」 는 그래도 참이고, 「나왔다」 는 잠깐씩 다시 묻는다.
 """
 from __future__ import annotations
 
 import asyncio
 import re
 import sys
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,16 +22,170 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
 import ulid
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 import app as app_pkg
-from app.database import SessionLocal
+import app.modules.sessions.services as ssvc
+from app.config import settings
+from app.database import SessionLocal, engine
 from app.models import ImpactReport, Job, Session
+from app.modules.changes import services as svc
 from app.shared import storage
 from app.worker import postprocess_return as pr
-from group_helpers import drop, make_user
+from group_helpers import auth, client, drop, make_user
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+API = "/api/v1/changes"
+_SLACK = 30          # 다른 세션의 트랜잭션이 울타리를 쥐고 있을 때 기다리는 상한(초)
+
+
+async def _feed(c, u, **params) -> dict:
+    r = await c.get(API, params={"limit": 500, **params}, headers=auth(u))
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+async def _until(c, u, want: list[str], **params) -> dict:
+    """사건 id 가 want 와 같아질 때까지(또는 _SLACK 초) 다시 묻는다 — 마지막 응답을 돌려준다."""
+    deadline = time.monotonic() + _SLACK
+    while True:
+        d = await _feed(c, u, **params)
+        if [e["id"] for e in d["events"]] == want or time.monotonic() > deadline:
+            return d
+        await asyncio.sleep(0.4)
+
+
+async def _user():
+    """시험 사용자 — 제 세션에서 만들고 닫는다. `db` 고정물의 세션은 refresh 가 연 읽기 트랜잭션을 시험 내내 쥐고 있어 울타리를 그
+    시각에 묶는다(그것도 울타리가 맞게 도는 것이다)."""
+    async with SessionLocal() as s:
+        return await make_user(s, f"FENCE-{uuid.uuid4().hex[:8]}")
+
+
+async def _session(u, **cols) -> str:
+    sid = ulid.new().str
+    async with SessionLocal() as s:
+        s.add(Session(id=sid, user_id=u.id, name=f"fence-{sid[-6:]}", storage_path=storage.session_rel_dir(u.id, sid), **cols))
+        await s.commit()
+    return sid
+
+
+def _ids(d: dict) -> list[str]:
+    return [e["id"] for e in d["events"]]
+
+
+async def test_an_open_transaction_holds_back_newer_events_until_it_commits(db):
+    """B 가 트랜잭션을 연 뒤 E1 이 먼저 커밋되고 B 의 행(시각은 B 의 시작 — E1 보다 앞)이 나중에 커밋된다. B 가 열린 동안 E1 은 미뤄지고
+    커서는 그대로다. B 가 커밋되면 같은 커서로 B 의 행 · E1 이 시각 차례로 온다(울타리가 없으면 E1 이 먼저 나가 커서가 B 의 행을 넘는다)."""
+    u = await _user()
+    try:
+        t0 = datetime.now(timezone.utc) - timedelta(seconds=1)
+        e0 = await _session(u)
+        async with client() as c:
+            d0 = await _until(c, u, [e0], since=t0.isoformat())
+            assert _ids(d0) == [e0], d0
+            cur = d0["next_cursor"]
+            async with engine.connect() as b:
+                tb = await b.begin()
+                b_start = (await b.execute(text("SELECT now()"))).scalar_one()
+                e1 = await _session(u)
+                await asyncio.sleep(1.3)                 # 「방금 적힌 것」(1초) 밖으로
+                d1 = await _feed(c, u, cursor=cur)
+                assert _ids(d1) == [], ("B 가 열린 동안 E1 이 나왔다 — 커서가 B 의 행을 넘는다", d1)
+                assert d1["next_cursor"] == cur, d1
+                assert d1["held_back_since"] and datetime.fromisoformat(d1["held_back_since"]) <= b_start, (d1, b_start)
+                assert d1["held_back"] and "열려 있어" in d1["held_back"], d1
+                late = ulid.new().str
+                await b.execute(Session.__table__.insert().values(id=late, user_id=u.id, name="fence-late", visibility="private",
+                                                                  storage_path=storage.session_rel_dir(u.id, late)))
+                await tb.commit()
+            d2 = await _until(c, u, [late, e1], cursor=d1["next_cursor"])
+            assert _ids(d2) == [late, e1], ("B 의 행이 빠졌거나 차례가 틀렸다", d2)
+            assert datetime.fromisoformat(d2["events"][0]["at"]) == b_start, (d2, b_start)
+            assert d2["held_back_since"] is None and d2["held_back"] is None, d2
+    finally:
+        await drop(u)
+
+
+async def test_a_slow_upload_does_not_lose_its_file_event(db, monkeypatch):
+    """덱 검사가 오래 걸리는 업로드(트랜잭션은 세션을 읽을 때 열린다) 동안 잡 하나가 끝나 커밋된다. 그사이 묻는 사람에게 잡은 미뤄지고,
+    업로드가 끝나면 같은 커서로 파일(시각은 업로드 트랜잭션의 시작 — 잡보다 앞) · 잡이 차례로 온다."""
+    monkeypatch.setattr(settings, "ratelimit_enabled", False)
+    u = await _user()
+    real = ssvc.inspect_kfile
+
+    def slow(p):
+        time.sleep(2.5)
+        return real(p)
+    try:
+        async with client() as c:
+            t0 = datetime.now(timezone.utc) - timedelta(seconds=1)
+            r = await c.post("/api/v1/sessions", json={"name": "fence-upload"}, headers=auth(u))
+            assert r.status_code in (200, 201), r.text
+            sid = r.json()["data"]["id"]
+            d0 = await _until(c, u, [sid], since=t0.isoformat())
+            assert _ids(d0) == [sid], d0
+            monkeypatch.setattr(ssvc, "inspect_kfile", slow)
+            up = asyncio.create_task(c.post(f"/api/v1/sessions/{sid}/files", files={"files": ("a.k", b"*KEYWORD\n*END\n")},
+                                            headers=auth(u)))
+            await asyncio.sleep(0.8)                     # 업로드가 세션을 읽고 덱을 검사하는 중
+            jid = ulid.new().str
+            async with SessionLocal() as s:
+                s.add(Job(id=jid, session_id=sid, user_id=u.id, operation="info", args={}, status="succeeded",
+                          finished_at=func.clock_timestamp()))
+                await s.commit()
+            await asyncio.sleep(1.1)
+            d1 = await _feed(c, u, cursor=d0["next_cursor"])
+            assert jid not in _ids(d1), ("업로드가 열린 동안 잡이 나왔다 — 파일 사건이 커서 뒤로 빠진다", d1)
+            assert d1["held_back_since"], d1
+            r = await up
+            assert r.status_code == 201, r.text
+            fid = str(r.json()["data"][0]["id"])
+            d2 = await _until(c, u, [fid, jid], cursor=d1["next_cursor"])
+            assert _ids(d2) == [fid, jid], ("늦게 커밋된 업로드의 파일 사건이 빠졌다", d2)
+    finally:
+        monkeypatch.setattr(ssvc, "inspect_kfile", real)
+        await drop(u)
+
+
+async def test_sessions_whose_start_is_hidden_hold_back_the_recent_max_age(db, monkeypatch):
+    """다른 DB 롤의 세션은 시작 시각이 가려진다(pg_stat_activity) — 그런 세션이 있으면 읽은 때 − changes_max_txn_age_s 이후를 미룬다.
+    가려진 꼴을 진짜로 만든다 — 읽는 트랜잭션이 통계 권한 없는 롤(pg_read_all_data)로 바꿔 읽으면 다른 세션이 모두 가려진다."""
+    monkeypatch.setattr(settings, "changes_max_txn_age_s", 600)
+    u = await _user()
+    now = datetime.now(timezone.utc)
+    try:
+        old = await _session(u, created_at=now - timedelta(minutes=20))
+        recent = await _session(u, created_at=now - timedelta(minutes=2))
+        async with engine.connect() as b:                 # 가려질 다른 세션이 적어도 하나
+            tb = await b.begin()
+            await b.execute(text("SELECT 1"))
+            async with SessionLocal() as s:
+                fence, why = await svc._horizon(s)            # 같은 롤로 보면 가려진 세션이 없다(이 배포의 꼴)
+                assert "볼 수 없는" not in why, why
+            async with SessionLocal() as s:
+                await s.execute(text("SET LOCAL ROLE pg_read_all_data"))
+                got = await svc.changes(s, u, affiliation="", cursor=None, since=now - timedelta(minutes=30), kinds=None, limit=100)
+            await tb.rollback()
+        assert [e["id"] for e in got["events"]] == [old], got
+        assert got["held_back"] and "볼 수 없는" in got["held_back"] and "600" in got["held_back"], got
+        assert abs((got["held_back_since"] - (now - timedelta(seconds=600))).total_seconds()) < 30, got["held_back_since"]
+        assert recent not in {e["id"] for e in got["events"]}
+    finally:
+        await drop(u)
+
+
+async def test_the_horizon_reads_a_fresh_activity_snapshot_each_time(db):
+    """pg_stat_activity 는 트랜잭션 안에서 처음 읽을 때 굳는다 — 같은 트랜잭션에서 두 번 물어도 그사이 열린 트랜잭션을 본다."""
+    async with SessionLocal() as s:
+        await svc._horizon(s)
+        async with engine.connect() as b:
+            tb = await b.begin()
+            b_start = (await b.execute(text("SELECT now()"))).scalar_one()
+            await asyncio.sleep(1.3)
+            fence, why = await svc._horizon(s)
+            await tb.rollback()
+    assert fence <= b_start, ("굳은 스냅숏으로 읽었다 — 그사이 열린 트랜잭션을 못 봤다", fence, b_start, why)
 
 # 사건 시각 칸 — 세션 · 파일 · 리포트의 created_at 은 서버 기본값(now())뿐이고, 끝난 시각 · 받은 시각은 DB 시각 식으로만 적는다
 _WRITE = re.compile(r"\.(finished_at|ingested_at)\s*=[^=]|\b(finished_at|ingested_at)=|\.created_at\s*=[^=]|\bcreated_at=")
@@ -55,7 +212,7 @@ async def test_event_time_columns_are_only_written_with_db_time():
 async def test_a_postprocess_scan_stamps_each_job_inside_its_own_transaction(db, monkeypatch):
     """후처리 스캔은 잡마다 따로 커밋한다 — 스캔 첫 시각(now)을 끝난 시각으로 적으면 잡의 트랜잭션보다 앞선다. 끝난 시각은 그 잡을
     적는 트랜잭션이 시작한 뒤의 시각이어야 한다(두 잡 모두)."""
-    u = await make_user(db, f"FENCE-{uuid.uuid4().hex[:8]}")
+    u = await _user()
     sid = ulid.new().str
     keys = [f"stcx:{uuid.uuid4().int % 10**12}" for _ in range(2)]
     jids = [ulid.new().str for _ in keys]
