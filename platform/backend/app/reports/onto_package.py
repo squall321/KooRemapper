@@ -91,10 +91,16 @@ def _enum_values(prop: dict) -> set:
 
 def _check_value(where: str, prop: dict, value: Any) -> None:
     kind = prop.get("data_type")
-    ok = {"number": isinstance(value, (int, float)) and not isinstance(value, bool),
-          "bool": isinstance(value, bool),
-          "enum": value in _enum_values(prop),
-          "object_ref": isinstance(value, str) and bool(value)}.get(kind, isinstance(value, str))
+    if kind == "number":
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+    elif kind == "bool":
+        ok = isinstance(value, bool)
+    elif kind == "enum":        # 목록 · 사전은 열거값과 견주기 전에 거른다 — 견주면 TypeError(unhashable)로 깨졌다(검토 3차 11-14 결함 11)
+        ok = isinstance(value, (str, int, float, bool)) and value in _enum_values(prop)
+    elif kind == "object_ref":
+        ok = isinstance(value, str) and bool(value)
+    else:
+        ok = isinstance(value, str)
     if not ok:
         raise OntoPackageError(f"{where} 값이 어휘의 꼴({kind})과 다르다: {value!r}")
     # 모양 규칙(`pattern` — SP 속성 정의의 그 칸) — 글 칸의 길이 · 한 줄을 어휘가 정한다(0.6 소견 failure_mode 부터). 글 전체가 맞아야
@@ -159,13 +165,17 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
         warnings.append("꾸러미에 짝 HTML 지문(source.html)이 없다 — 붙인 사람이 고른 리포트를 믿는다")
 
     objects = pkg.get("objects") if isinstance(pkg.get("objects"), list) else None
-    relations = pkg.get("relations") if isinstance(pkg.get("relations"), list) else []
     if not objects:
         raise OntoPackageError("objects 가 비었거나 목록이 아니다")
+    # 목록 자리에 다른 꼴이 오면 거절한다 — 예전엔 relations 가 사전이면 관계를 조용히 버리고 받아들였고 warnings 가 수면 깨졌다(결함 11)
+    for name in ("relations", "warnings"):
+        if pkg.get(name) is not None and not isinstance(pkg.get(name), list):
+            raise OntoPackageError(f"{name} 가 목록이 아니다({type(pkg.get(name)).__name__})")
+    relations = pkg.get("relations") or []
     keys: dict[str, set[str]] = {}
     for o in objects:
         t, k = (o.get("type"), o.get("key")) if isinstance(o, dict) else (None, None)
-        if t not in types or not isinstance(k, str) or not k:
+        if not isinstance(t, str) or t not in types or not isinstance(k, str) or not k:
             raise OntoPackageError(f"모르는 타입이거나 key 가 없다: {t!r} · {k!r}")
         if k in keys.setdefault(t, set()):
             raise OntoPackageError(f"{t} {k!r} 가 두 번 나온다")
@@ -203,7 +213,9 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
     for r in relations:
         slug = r.get("relation") if isinstance(r, dict) else None
         src_, dst_ = (r.get("src"), r.get("dst")) if isinstance(r, dict) else (None, None)
-        if slug not in rels or not (isinstance(src_, list) and isinstance(dst_, list) and len(src_) == len(dst_) == 2):
+        if not isinstance(slug, str) or slug not in rels or not (
+                isinstance(src_, list) and isinstance(dst_, list) and len(src_) == len(dst_) == 2
+                and all(isinstance(x, str) for x in src_ + dst_)):        # 끝은 [타입, key] 글 둘 — 목록 · 수는 깨지지 않고 거절
             raise OntoPackageError(f"모르는 관계이거나 끝의 꼴이 틀렸다: {slug!r}")
         d = rels[slug]
         for (typ, key), allowed in ((src_, d.get("src_type_slugs") or []), (dst_, d.get("dst_type_slugs") or [])):
@@ -230,7 +242,8 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
     edges.append({"relation": CAMPAIGN_REPORT, "src_type": "cae_campaign", "src_key": campaigns[0]["key"],
                   "dst_type": REPORT_TYPE, "dst_key": report_id, "properties": None})
 
-    run_keys = {str((o.get("properties") or {}).get("case_key") or "") for o in objects if o["type"] == "cae_run"}
+    run_keys = {str(o["properties"].get("case_key") or "") for o in objects
+                if o["type"] == "cae_run" and isinstance(o.get("properties"), dict)}
     matched = sorted(run_keys & case_keys)
     missing_runs = sorted(run_keys - case_keys)
     if run_keys and not matched:

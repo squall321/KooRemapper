@@ -414,6 +414,56 @@ def test_refusals():
     _bad(lambda p: p["relations"].append(copy.deepcopy(p["relations"][0])), word="duplicate_relation")
 
 
+def _shape_spots(pkg) -> list[tuple]:
+    """꾸러미의 자리마다 하나씩(목록의 번호는 무늬로 접어 같은 무늬의 첫 자리만) — 값을 다른 꼴로 바꿔 볼 자리."""
+    out, seen = [], set()
+
+    def walk(v, path):
+        pattern = tuple("*" if isinstance(x, int) else x for x in path)
+        if path and pattern not in seen:
+            seen.add(pattern)
+            out.append(path)
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, path + (k,))
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, path + (i,))
+    walk(pkg, ())
+    return out
+
+
+def test_a_value_of_the_wrong_shape_anywhere_is_refused_not_crashed():
+    """글이 올 자리에 목록 · 사전 · 수가 오거나(칸 값 · 관계 끝 · 관계 이름 · 객체 type) `relations` · `warnings` 가 목록이 아니면 검사가
+    TypeError 로 깨져 REST 는 일반 500, 번들은 「꾸러미만 다시 붙여라」 를 내고 그 길도 늘 500 이었다(검토 3차 11-14 결함 11). 이제 어느
+    자리든 다른 꼴의 값은 거절(OntoPackageError → 422)이거나 받아들여진다 — 다른 예외로 깨지지 않는다. 목록이 아닌 `relations`(예전엔
+    조용히 관계를 버리고 받아들였다) · `warnings` 는 거절이다."""
+    base = _pkg()
+    args = {"report_id": RID, "report_kind": "sphere", "html_sha256": base["source"]["html"]["sha256"], "case_keys": _cases(base)}
+    crashed = []
+    for path in _shape_spots(base):
+        for odd in (["x"], {"x": 1}, 5, None, True):
+            pkg = copy.deepcopy(base) if path[0] in ("objects", "relations") else dict(base)
+            node = pkg
+            for k in path[:-1]:
+                node[k] = copy.deepcopy(node[k]) if node is pkg else node[k]
+                node = node[k]
+            node[path[-1]] = odd
+            try:
+                op.check(pkg, **args)
+            except op.OntoPackageError:
+                pass
+            except Exception as exc:  # noqa: BLE001 — 깨진 자리를 모아 한 번에 보인다
+                crashed.append(f"{'.'.join(map(str, path))} = {odd!r}: {type(exc).__name__}: {exc}")
+    assert not crashed, f"{len(crashed)}곳에서 깨졌다 — " + " | ".join(crashed[:8])
+    for name, odd in (("relations", {}), ("relations", "x"), ("warnings", 5), ("warnings", {"a": 1}), ("warnings", "글")):
+        pkg = copy.deepcopy(base)
+        pkg[name] = odd
+        with pytest.raises(op.OntoPackageError) as exc:
+            op.check(pkg, **args)
+        assert name in str(exc.value), str(exc.value)
+
+
 def test_a_relation_listed_twice_is_refused_by_name():
     """같은 관계(이름 · 양 끝)가 두 번이면 검사가 거절하고 어느 선인지 말한다 — 속성만 달라도 같은 관계다(선의 유일 제약 · 만든 쪽
     package.relate 의 열쇠와 같다). 예전에는 검사를 지나 본 쓰기가 유일 제약에서 깨졌다(결정 11-12)."""
