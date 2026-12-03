@@ -1185,6 +1185,11 @@ std::vector<std::array<int,4>> ct_subtractFaces(
     return result;
 }
 
+std::string ct_allTiedSkipNote(size_t leftA, size_t leftB) {
+    return "다 묶여 있어 건너뛴다 — 묶이지 않고 남은 세그먼트 " + std::to_string(leftA) + "/" + std::to_string(leftB) +
+           "(한쪽이라도 비면 세트 · 접촉을 쓰지 않는다)";
+}
+
 // ---- Generation helpers ----
 
 std::string ct_generateSetSegment(int setId,

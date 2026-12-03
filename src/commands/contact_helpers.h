@@ -81,6 +81,10 @@ std::vector<std::array<int,4>> ct_subtractFaces(
         const std::vector<std::array<int,4>>& a,
         const std::vector<std::array<int,4>>& b);
 
+// subtract_existing 로 뺀 뒤 한쪽이라도 비어 그 쌍을 건너뛸 때의 한 줄(단독 contact · assemble 이 같은 말을 쓴다 · 2026-12-03 사용자 결정
+// 「그 쌍은 건너뛴다」). leftA · leftB 는 빼고 남은 세그먼트 수
+std::string ct_allTiedSkipNote(size_t leftA, size_t leftB);
+
 std::map<int, std::vector<std::array<int,4>>> ct_extractAllSurfaces(
         const KooRemapper::Mesh& mesh, const std::vector<int>& pids);
 

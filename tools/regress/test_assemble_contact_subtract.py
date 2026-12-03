@@ -17,7 +17,10 @@
   C TIED 접촉이 SET_PART 로 묶었다 → B 와 같다
   D 기존 접촉이 TIED 가 아니다(AUTOMATIC) → 빼지 않는다 · N 씩
   E subtract_existing 없음(대조) → A 덱에서도 N 씩
-  · assemble 화면이 단독 op 과 같은 말을 한다(A — 「subtracted 2/2 tied segments」 · B — 「all segments tied, skipped」)
+  F TIED SET_SEGMENT 가 PID 1 쪽은 바깥면 전부 · PID 2 쪽은 두 면만 묶었다 → 빼면 PID 1 쪽이 빈다 · 그 쌍은 건너뛴다(세트 · 접촉 없음 —
+    2026-12-03 사용자 결정 「그 쌍은 건너뛴다」 · ★예전엔 둘 다 빌 때만 건너뛰어 세그먼트 0 개인 SET_SEGMENT 와 그 접촉을 rc 0 으로 썼다)
+  · assemble 화면이 단독 op 과 같은 말을 한다(A — 「subtracted 2/2 tied segments」 · B · C · F — 「다 묶여 있어 건너뛴다 — 묶이지 않고 남은
+    세그먼트 a/b」 — 예전 말은 「all segments tied, skipped」)
 
 usage: test_assemble_contact_subtract.py <KooRemapper 바이너리>
 """
@@ -81,7 +84,23 @@ def variant(name):
         L += contact_card("TIED_SURFACE_TO_SURFACE", 1, 7, 8, 2, 2)
     elif name == "D":
         L += contact_card("AUTOMATIC_SURFACE_TO_SURFACE", 1, 1, 2, 3, 3)
+    elif name == "F":   # TIED SET_SEGMENT — PID 1 쪽은 바깥면 전부 · PID 2 쪽은 두 면만 → 빼면 PID 1 쪽이 빈다
+        L += seg_set(1, outer_faces(L, 1)) + seg_set(2, bot_of_2[0::2]) + contact_card("TIED_SURFACE_TO_SURFACE", 1, 1, 2, 0, 0)
     return "\n".join(L + ["*END"]) + "\n"
+
+
+def outer_faces(L, pid):
+    """덱 줄 L 의 *ELEMENT_SOLID 에서 그 PID 육면체들의 바깥면(한 번만 나오는 면) — 네 절점."""
+    hexf = ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+    seen, i = {}, L.index("*ELEMENT_SOLID") + 1
+    while i < len(L) and not L[i].startswith("*"):
+        f = [int(L[i][8 * k:8 * k + 8]) for k in range(10)]
+        if f[1] == pid:
+            for t in hexf:
+                face = tuple(f[2 + k] for k in t)
+                seen.setdefault(tuple(sorted(face)), []).append(face)
+        i += 1
+    return [v[0] for v in seen.values() if len(v) == 1]
 
 
 def sets(path):
@@ -126,11 +145,13 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="asm_ct_sub_")
     # 덱 → (기대 새 세트의 세그먼트 수 [쪽마다] — N 은 대조 E 의 수, 기대 새 접촉 수, 화면에 나와야 할 말). E 를 먼저 돌려 N 을 잰다
+    SKIP = "다 묶여 있어 건너뛴다"
     cases = [("E", False, ["N", "N"], 1, None),
              ("A", True, ["N-2", "N-2"], 1, "subtracted 2/2 tied segments"),
-             ("B", True, [], 0, "all segments tied, skipped"),
-             ("C", True, [], 0, "all segments tied, skipped"),
-             ("D", True, ["N", "N"], 1, None)]
+             ("B", True, [], 0, SKIP + " — 묶이지 않고 남은 세그먼트 0/0"),
+             ("C", True, [], 0, SKIP + " — 묶이지 않고 남은 세그먼트 0/0"),
+             ("D", True, ["N", "N"], 1, None),
+             ("F", True, [], 0, SKIP + " — 묶이지 않고 남은 세그먼트 0/")]
     N = None
     try:
         for name, sub, want_sym, want_new, phrase in cases:
@@ -149,7 +170,7 @@ def main():
             rc_c, out_c = run(binary, d, "contact", "c.yaml")
             rc_a, out_a = run(binary, d, "assemble", "a.yaml")
             tag = "%s(%s)" % (name, {"A": "TIED SET_SEGMENT 두 면씩", "B": "TIED PID", "C": "TIED SET_PART", "D": "AUTOMATIC",
-                                    "E": "subtract 없음 대조"}[name])
+                                    "E": "subtract 없음 대조", "F": "★한쪽만 다 묶임"}[name])
             if not check("%s · 단독 contact · assemble 둘 다 rc 0" % tag, rc_c == 0 and rc_a == 0, (rc_c, out_c[-300:], rc_a, out_a[-300:])):
                 continue
             sc = {k: v for k, v in sets(os.path.join(d, "c_out.k")).items() if k not in before_sets}

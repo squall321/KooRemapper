@@ -15713,8 +15713,10 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(sf, tiedA);
                             auto newB = ct_subtractFaces(mf, tiedB);
-                            if (newA.empty() && newB.empty()) {
-                                std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": all segments tied, skipped\n";
+                            // 한쪽이라도 비면 그 쌍은 건너뛴다 — 단독 contact 와 같은 규칙 · 같은 말(2026-12-03 사용자 결정)
+                            if (newA.empty() || newB.empty()) {
+                                std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": "
+                                          << ct_allTiedSkipNote(newA.size(), newB.size()) << "\n";
                                 continue;
                             }
                             std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": subtracted "

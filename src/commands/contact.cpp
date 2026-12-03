@@ -1181,10 +1181,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(facesA, tiedA);
                             auto newB = ct_subtractFaces(facesB, tiedB);
-                            if (newA.empty() && newB.empty()) {
+                            // ★한쪽이라도 비면 그 쌍은 건너뛴다(2026-12-03 사용자 결정 「그 쌍은 건너뛴다」 · assemble 과 같다) — 예전엔
+                            //   둘 다 빌 때만 건너뛰고, 한쪽만 비면 세그먼트 0 개인 SET_SEGMENT 와 그것을 가리키는 접촉을 rc 0 으로 썼다
+                            if (newA.empty() || newB.empty()) {
                                 console.println("  PID " + std::to_string(pr.pidA) +
                                     " (" + nameA + ") <-> PID " + std::to_string(pr.pidB) +
-                                    " (" + nameB + "): all segments tied, skipped");
+                                    " (" + nameB + "): " + ct_allTiedSkipNote(newA.size(), newB.size()));
                                 skippedPairs++;
                                 continue;
                             }
