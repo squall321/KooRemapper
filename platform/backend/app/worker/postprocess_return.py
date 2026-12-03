@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -28,7 +29,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import ImpactReport, Job, Session, User
+from app.models import ImpactCase, ImpactReport, Job, Session, User
 from app.modules.reports import services as report_svc
 from app.modules.reports.bridges import short_error
 from app.reports.onto_package import OntoPackageError
@@ -69,6 +70,20 @@ IMAGE_TEXT_MAX = 80        # 노드 · 판 글자
 IMAGE_LONG_MAX = 160       # SIF 경로 · 수집 실패 글
 IMAGE_KINDS_MAX = 4        # 곁 파일 종류(sphere · impact …)
 NO_REPORT_NODE = "리포트 노드 출처 없음"
+
+# 런마다 실제로 쓴 SIF(D20 「읽어서 싣는다」). 위 이미지 출처는 노드에 깔린 판(관측)이고, 런이 쓴 판은 런 폴더의 `provenance.json`
+# (pyKooCAE RunProvenance `kcr.provenance/1` — `sif{kmm, lsdyna, post}`)이 정본이다(KooSlurm 11-24). 런 폴더는 리포트 케이스 키로
+# 안다 — sphere 는 `results[].folder`(KooChainRun `Run_<id>`)가 키이고, 그 폴더는 리포트 곁(`<output_dir>/Run_*` — pyKooCAE
+# `build_manifest` 가 훑는 자리)이다. 한 파일로 모은 `return_manifest.jsonl` 은 7-1 흐름이 만들지 않는다(`KooChainRun manifest` 를
+# 손으로 부를 때만) — 그래서 런 파일을 상한 안에서 받는다. SIF 의 절대 경로(`path`)는 싣지 않는다(사용자 홈 경로가 샌다).
+PROV_SCHEMA = "kcr.provenance/1"
+PROV_ROLES = ("kmm", "lsdyna", "post")
+PROV_FILES_MAX = 400          # 받는 provenance.json 수 — 런이 더 많으면 고르게 고른다
+PROV_FILE_MAX = 64 * 1024     # 한 파일 상한(바이트)
+PROV_BUDGET_S = 60.0          # 이 단계 전체 시간 — 스캔은 잡을 차례로 보므로 다음 잡이 이만큼 늦을 수 있다
+PROV_PARALLEL = 4             # 한 번에 받는 수
+PROV_ROWS_MAX = 10            # 역할마다 서로 다른 SIF 줄 수
+_RUN_FOLDER = re.compile(r"Run_[A-Za-z0-9._-]{1,120}")
 
 
 def _missing_config() -> list[str]:
@@ -283,6 +298,56 @@ def _digest(manifest: dict, kind: str) -> dict:
     if images is not None:
         out["images"] = images
         out["images_observed"] = _observed(images, kind)
+    return out
+
+
+def _run_folders(case_keys) -> list[str]:
+    """리포트 케이스 키 중 런 폴더 이름인 것(정렬 · 겹침 없이). impact 의 키는 위치 id(`F1_Run_…`)라 걸리지 않는다 — 부분충격(DWI)
+    런은 provenance.json 을 쓰지도 않는다(pyKooCAE DropWeightImpactWorkflow)."""
+    return sorted({k for k in case_keys if isinstance(k, str) and _RUN_FOLDER.fullmatch(k)})
+
+
+def _spread(items: list, n: int) -> list:
+    """n 개를 고르게 — 앞 n 개만 받으면 캠페인 도중에 바뀐 판을 놓친다."""
+    if len(items) <= n:
+        return items
+    return [items[i * len(items) // n] for i in range(n)]
+
+
+def _run_sifs(raw: bytes) -> dict:
+    """provenance.json 하나 → `{"ok": True, "sif": {역할: (version, sha256)}}` · `{"ok": False, "why": …}`.
+
+    아는 칸만 꼴을 보고 옮긴다 — 있었던(`exists` 가 true) SIF 의 sha256(hex 64)과 판 글자(한 줄 · 80자). 둘 다 없으면 그 역할은
+    모른다(세지 않는다). `path` 는 읽지 않는다."""
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):     # 깨진 UTF-8 도 ValueError 다 · 깊이 쌓은 괄호는 RecursionError
+        return {"ok": False, "why": "JSON 이 아니다"}
+    schema = data.get("schema") if isinstance(data, dict) else None
+    if schema != PROV_SCHEMA:
+        return {"ok": False, "why": f"모르는 꼴이다(schema={one_line(schema, IMAGE_TEXT_MAX)!r}) — {PROV_SCHEMA} 만 읽는다"}
+    sif = data.get("sif") if isinstance(data.get("sif"), dict) else {}
+    out = {}
+    for role in PROV_ROLES:
+        v = sif.get(role)
+        if not isinstance(v, dict) or v.get("exists") is not True:
+            continue
+        sha, ver = _match(v.get("sha256"), _SHA256), one_line(v.get("version"), IMAGE_TEXT_MAX)
+        if sha or ver:
+            out[role] = (ver, sha)
+    return {"ok": True, "sif": out}
+
+
+def _sif_rows(runs: list[dict]) -> dict:
+    """런마다의 `{역할: (version, sha256)}` → `{역할: [{version, sha256, n_runs}]}` — 많이 쓴 것부터, 역할마다 PROV_ROWS_MAX 줄."""
+    out = {}
+    for role in PROV_ROLES:
+        n: dict = {}
+        for r in runs:
+            if role in r:
+                n[r[role]] = n.get(r[role], 0) + 1
+        rows = sorted(n.items(), key=lambda kv: (-kv[1], kv[0][0] or "", kv[0][1] or ""))
+        out[role] = [{"version": v, "sha256": s, "n_runs": c} for (v, s), c in rows[:PROV_ROWS_MAX]]
     return out
 
 
@@ -607,6 +672,20 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         j.warnings = [*(j.warnings or []), f"코어 다리를 못 지었다 — {onto['bridges']['error']} (꾸러미는 실렸다 — 같은 꾸러미를 "
                                            "다시 붙이면 다시 짓는다)"]
 
+    # 런마다 쓴 SIF(D20) — 위 원장 · 경고를 먼저 굳힌다. 이 단계는 KooSlurm 을 여러 번 부르고(PROV_BUDGET_S 초까지) 깨지면 되감는데,
+    # 그 되감기가 꾸러미 원장을 지우면 안 된다. 꾸러미 단계와 같은 규율 — 예외도 원장 · 경고로 남기고 잡은 성공 그대로다.
+    await db.commit()
+    try:
+        prov = await _attach_provenance(db, client, str(ref["slurm_job_id"]), rid, entry)
+    except Exception as exc:  # noqa: BLE001 — 반입한 리포트 · 잡 성공은 그대로다
+        logger.exception("postprocess report %s: provenance step crashed", rid)
+        await db.rollback()
+        prov = {"state": "failed", "why": f"런 출처 단계가 깨졌다 — {short_error(exc)}"}
+    j = await db.get(Job, jid)
+    j.external_ref = {**(j.external_ref or {}), "provenance": prov}
+    if prov["state"] == "failed":
+        j.warnings = [*(j.warnings or []), f"런 출처(provenance.json)를 싣지 못했다 — {prov['why']} (리포트는 반입됐다)"]
+
 
 async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry: dict, cap: int) -> dict:
     """매니페스트 리포트 항목의 `ontology`(KooSlurm `b6a3d75c` — 짝 HTML 곁 `<kind>_report.ontology.json` 의 경로 · 크기 · sha256)를
@@ -655,3 +734,82 @@ async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry:
         return {"state": "failed", "why": f"꾸러미를 싣다 깨졌다 — {short_error(exc)}"}
     return {"state": "loaded", "sha256": summary["sha256"], "rows": summary["counts"]["loaded"],
             "warnings": summary.get("warnings") or [], "bridges": summary.get("bridges")}
+
+
+async def _read_provenance(client: KooSlurmClient, sid: str, out_dir: str, folders: list[str]) -> dict:
+    """런 폴더들의 provenance.json — 상한(PROV_FILES_MAX 개 · 한 개 PROV_FILE_MAX 바이트 · 모두 PROV_BUDGET_S 초) 안에서 받는다.
+
+    → `{"runs": {listed, asked, read, absent, refused, errors}, "sifs": [런마다 {역할: (version, sha256)}], "first": {refused_why?,
+    error_why?}, "timed_out": bool}`. 받은 몫은 시간이 다 돼 끊겨도 남는다(런마다 받는 즉시 센다)."""
+    picked = _spread(folders, PROV_FILES_MAX)
+    runs = {"listed": len(folders), "asked": len(picked), "read": 0, "absent": 0, "refused": 0, "errors": 0}
+    sifs: list[dict] = []
+    first: dict = {}
+
+    async def one(folder: str) -> None:
+        got = await client.read_small(sid, str(PurePosixPath(out_dir, folder, "provenance.json")), max_bytes=PROV_FILE_MAX)
+        if got.get("ok") and not got.get("found"):
+            runs["absent"] += 1
+        elif got.get("error") == "too_large":
+            runs["refused"] += 1
+            first.setdefault("refused_why", f"{folder} — {PROV_FILE_MAX // 1024} KB 를 넘는다")
+        elif not got.get("ok"):
+            runs["errors"] += 1
+            first.setdefault("error_why", f"{folder} — {got.get('error')}: {got.get('detail') or ''}".rstrip(": "))
+        else:
+            parsed = _run_sifs(got["body"])
+            if parsed["ok"]:
+                runs["read"] += 1
+                sifs.append(parsed["sif"])
+            else:
+                runs["refused"] += 1
+                first.setdefault("refused_why", f"{folder} — {parsed['why']}")
+
+    async def every() -> None:
+        for i in range(0, len(picked), PROV_PARALLEL):
+            await asyncio.gather(*(one(f) for f in picked[i:i + PROV_PARALLEL]))
+
+    timed_out = False
+    try:
+        await asyncio.wait_for(every(), timeout=PROV_BUDGET_S)
+    except asyncio.TimeoutError:
+        timed_out = True
+    return {"runs": runs, "sifs": sifs, "first": first, "timed_out": timed_out}
+
+
+async def _attach_provenance(db, client: KooSlurmClient, sid: str, rid: str, entry: dict) -> dict:
+    """반입한 리포트의 런마다 쓴 SIF(D20) — 런 폴더의 provenance.json 을 읽어 역할(kmm · lsdyna · post)마다 서로 다른
+    {version, sha256} 과 그것을 쓴 런 수를 리포트 예약 원장(`reservation.images_used` — `{sif: {역할: [{version, sha256, n_runs}]},
+    runs: {listed, read}}`)에 싣는다.
+
+    → 잡 원장(`external_ref.provenance`)에 남길 `{"state": …}` — `loaded`(한 개라도 읽었다) · `absent`(런 폴더를 모르거나 파일이
+    없다 — 리포트 칸은 비운다) · `failed`(+ `why` — 받기 · 꼴이 모두 틀렸거나 시간 안에 하나도 못 받았다). 읽은 몫이 있으면
+    `runs`(listed · asked · read · absent · refused · errors)와 첫 까닭(`refused_why` · `error_why`)도. **무엇이 깨져도 잡을 실패로
+    만들지 않는다** — 부르는 쪽이 `failed` 만 경고로 올린다.
+    """
+    keys = (await db.execute(select(ImpactCase.case_key).where(ImpactCase.report_id == rid))).scalars().all()
+    folders = _run_folders(keys)
+    if not folders:
+        return {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없다 — 런 출처를 찾을 자리를 모른다"}
+    # 런 폴더는 리포트 곁이다 — KooSlurm 작성기는 리포트를 `<output_dir>/<kind>_report.html` 에서 보고(`_report_entry`),
+    # KooChainRun 은 런을 `<output_dir>/Run_<id>` 에 둔다. 리포트 경로는 판정(`judge`)이 결과 폴더 안인지 이미 봤다.
+    got = await _read_provenance(client, sid, str(PurePosixPath(str(entry["path"])).parent), folders)
+    runs = got["runs"]
+    ledger: dict = {"runs": runs, **{k: one_line(v, IMAGE_LONG_MAX) for k, v in got["first"].items()}}
+    if got["timed_out"]:
+        ledger["timed_out"] = True
+    if not runs["read"]:
+        if runs["errors"]:
+            return {"state": "failed", "why": f"provenance.json 을 받지 못했다 — {ledger['error_why']}", **ledger}
+        if runs["refused"]:
+            return {"state": "failed", "why": f"provenance.json 을 받지 않았다 — {ledger['refused_why']}", **ledger}
+        if got["timed_out"]:
+            return {"state": "failed", "why": f"{PROV_BUDGET_S:g}초 안에 provenance.json 을 하나도 받지 못했다", **ledger}
+        return {"state": "absent", "why": f"런 폴더에 provenance.json 이 없다(0/{runs['asked']})", **ledger}
+    report = await db.get(ImpactReport, rid)
+    if report is None:
+        return {"state": "failed", "why": "반입한 리포트를 찾지 못했다", **ledger}
+    report.reservation = {**(report.reservation or {}),
+                          "images_used": {"sif": _sif_rows(got["sifs"]),
+                                          "runs": {"listed": runs["listed"], "read": runs["read"]}}}
+    return {"state": "loaded", **ledger}
