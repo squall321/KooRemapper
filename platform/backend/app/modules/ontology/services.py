@@ -1024,10 +1024,11 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
       `kept_manual`     ★사람이 **이 리포트를** 손으로 확정해 두었다(선의 `link_source=manual`) — 옮기지 않는다. 리포트마다
                         가른다(남이 자기 리포트를 같은 판에 확정했다고 내 기계 선이 굳지 않는다 — 검토 R5). set_revision 도
                         기계 출처면 같은 까닭으로 거절한다
-      `kept_merged`     ★이 리포트가 이어진 판의 과제를 허브가 **합쳤다**(그 과제의 처지가 merged — `hub_state`) — 옮기지 않는다.
-                        이름이 합친 곳으로 풀려도 그렇다(별칭의 끝이 합쳐진 과제면 `exact_matches` 가 합친 곳으로 푼다 — 그것은 아직
+      `kept_merged`     ★이 리포트가 이어진 판의 과제를 허브가 **합쳤거나 다른 타입으로 옮겼다**(그 과제의 처지가 merged · moved —
+                        `hub_state`) — 옮기지 않는다. 이름이 합친 곳(옮긴 뒤엔 같은 과제코드의 새 과제)으로 풀려도 그렇다(별칭의 끝이 합쳐진 과제면 `exact_matches` 가 합친 곳으로 푼다 — 그것은 아직
                         안 이은 리포트에만 쓴다. 사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」). 관리자가 「합친 과제 옮기기」 로
-                        옮긴다(10-30 「알리고 사람이 옮긴다」) — 관리 화면의 합친 과제 목록(`merged_tasks`)이 그 판 · 리포트를 센다.
+                        옮긴다(10-30 「알리고 사람이 옮긴다」 — 다른 타입으로 옮긴 과제는 사람이 그쪽 과제로 다시 확정한다, 11-30) —
+                        관리 화면의 합친 과제 목록(`merged_tasks` — 옮긴 과제도 든다)이 그 판 · 리포트를 센다.
                         과제명 그대로 적힌 리포트(합친 뒤엔 아무 과제로도 안 풀린다)와 같은 자리에 남는다
       `skipped_no_code` 과제는 풀렸는데 개정 코드가 없다 — 만들어 내지 않는다
     `report_ids` 를 주면 그 리포트만(반입 뒤 — 반입은 과제 · 별칭을 바꾸지 않아 다른 리포트의 판정은 그대로다), 비우면 전부
@@ -1063,7 +1064,7 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
         if s["human"] - {key}:
             return "kept_manual"
         if s["merged"] - {key}:
-            return "kept_merged"        # 이어진 판의 과제를 허브가 합쳤다 — 관리자가 옮긴다(사용자 결정 12-03)
+            return "kept_merged"        # 이어진 판의 과제를 허브가 합쳤거나 옮겼다 — 관리자가 옮긴다(사용자 결정 12-03 · 11-30)
         return "write"
 
     pending = []
@@ -1104,8 +1105,8 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
 
 async def _link_state(db, ids: list[str]) -> dict[str, dict]:
     """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human", "merged"}`. 잠그기 전에 고를 때와 잠근 뒤 다시 볼 때
-    같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는 허브가 합친
-    과제의 판으로 이어진 선의 판 key 들이다(`_revisions_of_merged_tasks`).
+    같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는 허브가 합쳤거나
+    다른 타입으로 옮긴 과제의 판으로 이어진 선의 판 key 들이다(`_revisions_of_merged_tasks`).
     """
     st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set()} for rid in ids}
     if not ids:
@@ -1139,9 +1140,10 @@ def _human_link(props: dict | None, key: str, legacy_manual: set[str]) -> bool:
 
 
 async def _revisions_of_merged_tasks(db, keys) -> set[str]:
-    """이 판 key 가운데 허브가 **합친** 과제(거울 행이 지워졌고 `merged_into` 가 있고 안 보이게 되지 않았다 — `hub_state` 의 merged)에
-    매달린 우리 판. 관리 화면의 합친 과제 목록(`merged_tasks`)이 세고 「합친 과제 옮기기」(`move_merged_task`)가 옮기는 판과 같은 것
-    (살아 있는 우리 개정 행의 `properties.task`)이다."""
+    """이 판 key 가운데 허브가 **합쳤거나 다른 타입으로 옮긴** 과제(거울 행이 지워졌고 `merged_into` 나 `moved_to` 가 있고 안 보이게 되지
+    않았다 — `hub_state` 의 merged · moved)에 매달린 우리 판. 관리 화면의 합친 과제 목록(`merged_tasks` — 옮긴 과제도 든다)이 세는 판과
+    같은 것(살아 있는 우리 개정 행의 `properties.task`)이다. 합친 것은 「합친 과제 옮기기」 가, 옮긴 것은 사람이 그쪽 과제로 다시 확정해
+    옮긴다(사용자 결정 11-30 — 층 2 는 합침과 같게 「알리고 사람이 옮긴다」)."""
     keys = sorted(set(keys))
     if not keys:
         return set()
@@ -1154,7 +1156,8 @@ async def _revisions_of_merged_tasks(db, keys) -> set[str]:
         return set()
     merged = set((await db.execute(select(OntoObject.key).where(
         OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(True),
-        OntoObject.hidden.is_(False), OntoObject.merged_into.isnot(None), OntoObject.key.in_(tasks)))).scalars())
+        OntoObject.hidden.is_(False), or_(OntoObject.merged_into.isnot(None), OntoObject.moved_to.isnot(None)),
+        OntoObject.key.in_(tasks)))).scalars())
     return {k for k, t in task_of.items() if t in merged}
 
 

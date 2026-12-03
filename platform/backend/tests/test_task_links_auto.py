@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 import pytest
 import ulid
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.database import SessionLocal
 from app.models import (ImpactReport, OntoAlias, OntoObject, OntoPreviousKey, OntoRelation, OntoSyncRun, Session,
@@ -1497,6 +1497,40 @@ async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the
             assert await _linked(db, r.id) == [f"{c}@dv1"], r.id
         again = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id, r3.id, r4.id])
         assert (again["linked"], again["kept_merged"], again["already"]) == (0, 0, 3), again
+    finally:
+        await db.rollback()
+
+
+async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
+    """허브가 과제를 다른 타입으로 옮겼을 때(`moved_to` — 키트 11-28 · 규칙 17)도 합침과 같다(사용자 결정 11-30 층 2 「알리고 사람이
+    옮긴다」 · 12-03 「이미 이어진 것은 옮기지 않는다」). 같은 과제코드의 새 과제가 와서 이름이 그쪽으로 풀려도, 옮긴 과제의 판에 이미 이어진
+    리포트는 자동 잇기 · 일괄 적용이 옮기지 않고 `kept_merged` 로 센다 — 관리 화면의 합친 과제 목록(옮긴 과제도 든다)이 세고 관리자가 그쪽
+    과제로 다시 확정한다. 예전엔 `kept_merged` 가 합친 과제만 봐서 조용히 새 과제의 판으로 옮겼다. 아직 안 이은 리포트는 새 과제로 잇는다."""
+    t = _tag()
+    a, b, code, there = f"MVA-{t}", f"MVB-{t}", f"MVC-{t}", f"plm_moved_{t[-8:]}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a, task_code=code)
+        r1 = await _rep(db, s, project=code, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r1))["key"] == f"{a}@dv1"
+        await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a)
+                         .values(deleted=True, moved_to=there))         # 층 1 이 옮겨 놓은 꼴(_settle_moved)
+        await _task(db, b, task_code=code)                               # 같은 과제코드의 새 과제 — 이름은 이제 B 로 풀린다
+        assert await onto.resolve_task(db, code) == (b, "task_code")
+
+        got = await onto.auto_link_tasks(db, report_ids=[r1.id])
+        assert (got["linked"], got["kept_merged"], got["already"]) == (0, 1, 0), got
+        assert await _linked(db, r1.id) == [f"{a}@dv1"], "옮긴 과제의 판에서 새 과제의 판으로 옮겼다"
+        assert await _rev(db, f"{b}@dv1") is None, "새 과제에 판을 만들었다"
+        applied = await onto.apply_task_links(db, only=[code])          # 관리자 일괄 적용도 같은 길
+        assert (applied["linked"], applied["kept_merged"]) == (0, 1), applied
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["moved_to"], waiting[0]["revisions"], waiting[0]["reports"]) \
+            == (there, [f"{a}@dv1"], 1), waiting
+
+        r2 = await _rep(db, s, project=code, code="dv1")                # 아직 안 이은 리포트는 새 과제로
+        assert (await onto.auto_link_tasks(db, report_ids=[r2.id]))["linked"] == 1
+        assert await _linked(db, r2.id) == [f"{b}@dv1"]
     finally:
         await db.rollback()
 
