@@ -46,9 +46,10 @@ export async function revokeToken(id: number): Promise<void> {
 }
 
 // sessions
-export async function listSessions(): Promise<SessionSummary[]> {
+// 한 쪽(서버 기본 200개) — items 와 함께 total(전체 수) · truncated(뒤에 더 있다)를 그대로 넘긴다. 화면이 잘렸다고 말한다(B2)
+export async function listSessions(): Promise<Page<SessionSummary>> {
   const { data } = await api.get('/sessions')
-  return unwrap<Page<SessionSummary>>(data).items
+  return unwrap<Page<SessionSummary>>(data)
 }
 export async function createSession(name: string, description?: string): Promise<SessionSummary> {
   const { data } = await api.post('/sessions', { name, description })
