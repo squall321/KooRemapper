@@ -287,9 +287,12 @@ async def _upload_token(db, job: Job) -> dict:
     from app.models import User
     from app.worker.postprocess_return import _owner_token
     owner = await db.get(User, job.user_id)
-    if owner is None or not owner.email:
+    email = owner.email if owner is not None else None
+    # 위임 창구를 부르고 덱을 올리는 동안 트랜잭션을 열어 두지 않는다 — 바뀐 것 목록의 울타리가 멈추고 유휴 한도에 끊긴다
+    await db.commit()
+    if not email:
         return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없다"}
-    got = await _owner_token(owner.email)
+    got = await _owner_token(email)
     return {"ok": True, "token": got["token"]} if got.get("ok") else got
 
 
