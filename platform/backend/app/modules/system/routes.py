@@ -51,7 +51,8 @@ def _gmsh_available() -> bool:
     return shutil.which("gmsh") is not None
 
 
-#: 후처리 판을 볼 기간 · 판 수 — 운영에서 「지금 어느 판이 도는가」 를 보는 칸이라 오래된 판은 뺀다.
+#: 후처리 판을 볼 기간 · 응답에 싣는 줄 수 — 운영에서 「지금 어느 판이 도는가」 를 보는 칸이라 오래된 판은 뺀다. 자른 것은 전체 수 ·
+#: 잘림으로 말한다(postprocess_versions_total · _truncated · observed_images_total · _truncated — B2).
 POSTPROCESS_VERSION_DAYS = 90
 POSTPROCESS_VERSION_MAX = 10
 
@@ -67,6 +68,7 @@ def _one_line(v, cap: int = POSTPROCESS_TEXT_MAX) -> str | None:
 
 async def _postprocess_versions(db: AsyncSession) -> list[dict]:
     """최근 7-1 반입 리포트에 실려 온 후처리 판 — `ontology.producer` 의 서로 다른 {name, adapter, version} · 수 · 마지막 시각.
+    최근 것부터 **모두** 낸다(응답에 싣는 줄 수는 system_status 가 자르고 전체 수를 함께 싣는다).
 
     왜(2026-11-12, 포털 낙하 파이프라인 (c)) — stcx 에 접속하지 않고도 운영에서 실제로 어느 후처리 판(예 v51)이
     도는지 본다. 꾸러미가 없거나 판이 빈 리포트는 세지 않는다 — 판을 모르는 것을 판이 없다고 하지 않는다.
@@ -91,7 +93,7 @@ async def _postprocess_versions(db: AsyncSession) -> list[dict]:
         select(tool, adapter, ver, func.count(), last)
         .where(ImpactReport.external_job_key.is_not(None), ver.is_not(None), ver != "",
                ImpactReport.created_at >= since)
-        .group_by(tool, adapter, ver).order_by(last.desc()).limit(POSTPROCESS_VERSION_MAX * 5))).all()
+        .group_by(tool, adapter, ver).order_by(last.desc()))).all()
     # 접은 뒤 같아진 줄은 합친다 — 접기 전에는 달랐어도 사람에게는 같은 판이다.
     merged: dict[tuple, dict] = {}
     for n, a, v, c, t in rows:
@@ -103,12 +105,13 @@ async def _postprocess_versions(db: AsyncSession) -> list[dict]:
         m["last"] = t if m["last"] is None or (t and t > m["last"]) else m["last"]
     out = sorted(merged.values(), key=lambda m: m["last"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     return [{"name": m["name"], "adapter": m["adapter"], "version": m["version"], "n": m["n"],
-             "last_at": m["last"].isoformat() if m["last"] else None} for m in out[:POSTPROCESS_VERSION_MAX]]
+             "last_at": m["last"].isoformat() if m["last"] else None} for m in out]
 
 
 async def _observed_images(db: AsyncSession) -> dict:
     """최근 7-1 반입 리포트가 관측한 이미지(⑥, 2026-11-24) — 칸(post · manifest_node_pre)마다 서로 다른 {sha256, version(,
-    kooremapper_commit)} · 리포트 수 · 노드 수 · 마지막 시각. 기간 · 줄 수는 `postprocess_versions` 와 같다.
+    kooremapper_commit)} · 리포트 수 · 노드 수 · 마지막 시각. 기간은 `postprocess_versions` 와 같고, 칸마다 최근 것부터 모두 낸다(자르기는
+    system_status).
 
     반입(`postprocess_return._digest`)이 고른 `reservation.manifest.images_observed` 를 센다 — `post` 는 리포트를 만든 노드의
     후처리 SIF, `manifest_node_pre` 는 매니페스트 노드에 깔려 있던 전처리 SIF(배포 상태 — 전처리가 쓴 판의 증거가 아니다)다.
@@ -130,7 +133,7 @@ async def _observed_images(db: AsyncSession) -> dict:
             select(*keys, func.count(), func.count(func.distinct(node)), last)
             .where(ImpactReport.external_job_key.is_not(None), ImpactReport.created_at >= since,
                    obs["present"].astext == "true", or_(sha.is_not(None), ver.is_not(None)))
-            .group_by(*keys).order_by(last.desc()).limit(POSTPROCESS_VERSION_MAX))).all()
+            .group_by(*keys).order_by(last.desc()))).all()
         out[field] = []
         for row in rows:
             n, nodes, t = row[-3:]
@@ -160,6 +163,7 @@ async def system_status(request: Request, _user: User = Depends(get_current_user
         observed_images = await _observed_images(db) if db_ok else None
     except Exception:          # 같은 까닭 — 못 셌으면 None
         observed_images = None
+    cap = POSTPROCESS_VERSION_MAX
     return ok({
         "version": APP_VERSION,
         "env": settings.app_env,
@@ -179,10 +183,14 @@ async def system_status(request: Request, _user: User = Depends(get_current_user
         "rate_limit": {"enabled": settings.ratelimit_enabled},
         "signup": {"enabled": settings.allow_signup},
         "operations": len(catalog.operation_names()),
-        # 최근 리포트가 실어 온 후처리 판 — None 이면 못 셌다, [] 이면 그 기간에 꾸러미 실린 리포트가 없다
-        "postprocess_versions": pp_versions,
+        # 최근 리포트가 실어 온 후처리 판 — None 이면 못 셌다, [] 이면 그 기간에 꾸러미 실린 리포트가 없다. 최근 것부터 10줄 · 전체 수 · 잘림
+        "postprocess_versions": None if pp_versions is None else pp_versions[:cap],
+        "postprocess_versions_total": None if pp_versions is None else len(pp_versions),
+        "postprocess_versions_truncated": None if pp_versions is None else len(pp_versions) > cap,
         "postprocess_versions_window_days": POSTPROCESS_VERSION_DAYS,
-        "observed_images": observed_images,
+        "observed_images": None if observed_images is None else {k: v[:cap] for k, v in observed_images.items()},
+        "observed_images_total": None if observed_images is None else {k: len(v) for k, v in observed_images.items()},
+        "observed_images_truncated": None if observed_images is None else any(len(v) > cap for v in observed_images.values()),
     })
 
 

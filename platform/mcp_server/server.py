@@ -395,8 +395,12 @@ SystemStatusOut = _shape("SystemStatusOut", {
     "operations": "오퍼레이션 수.",
     "postprocess_versions": "최근 반입 리포트가 실어 온 후처리 판 [{name, adapter, version, n, last_at}](최근 것부터 10줄 · "
                             "null = 못 셌다 · [] = 그 기간에 없다).",
+    "postprocess_versions_total": "그 기간의 후처리 판 전체 수(자르기 전 · null = 못 셌다).",
+    "postprocess_versions_truncated": "10줄 뒤에 판이 더 있으면 true(null = 못 셌다).",
     "postprocess_versions_window_days": "postprocess_versions · observed_images 가 보는 기간(일).",
-    "observed_images": "매니페스트가 관측한 SIF {post: [...], manifest_node_pre: [...]}(칸마다 10줄 · null = 못 셌다).",
+    "observed_images": "매니페스트가 관측한 SIF {post: [...], manifest_node_pre: [...]}(칸마다 최근 것부터 10줄 · null = 못 셌다).",
+    "observed_images_total": "칸마다 전체 수 {post, manifest_node_pre}(자르기 전 · null = 못 셌다).",
+    "observed_images_truncated": "어느 칸이든 10줄 뒤에 더 있으면 true(null = 못 셌다).",
 })
 # 쪽 넘김 목록의 공통 칸 — total 은 자르기 전 전체 수, truncated 는 이 쪽 뒤에 더 있다는 뜻이다
 _PAGE_FIELDS = {
@@ -536,7 +540,8 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
     반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running} · binary{present} · gmsh{available,
     note} · mcp{port, url, url_note} · rate_limit{enabled} · signup{enabled} · operations · postprocess_versions ·
-    postprocess_versions_window_days(90) · observed_images.
+    postprocess_versions_total · postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images ·
+    observed_images_total · observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
     · postprocess_versions — 최근 90일 외부 잡으로 반입된(external_job_key 가 있는) 리포트가 실어 온 후처리 판
       [{name(producer.tool), adapter, version, n, last_at}] — 어댑터가 다르면 다른 줄, 빈 판은 안 센다, 글은 한 줄 80자, 최근 것부터
       10줄까지. stcx 에 닿지 않고도 운영에서 어느 후처리 판이 도는지 본다(None = 못 셌다, [] = 그 기간에 그런 리포트가 없다).

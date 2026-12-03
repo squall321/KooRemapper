@@ -193,3 +193,31 @@ async def test_energy_flow_case_keys_say_total_and_truncated_and_page_with_offse
             assert (await c.get(f"{API}/reports/{rid}/energy", params={"offset": -1}, headers=auth(u))).status_code == 422
     finally:
         await drop(u)
+
+
+async def test_system_status_says_how_many_versions_and_images_it_cut():
+    """후처리 판 · 관측 이미지는 최근 것부터 10줄만 싣는다 — 판 열둘 · post 이미지 열하나를 7-1 반입 꼴로 넣으면 전체 수가 그 이상이고
+    잘림이 참이다(공유 DB 의 남의 행이 더해질 수 있어 「적어도」). 줄 자체는 10 이다."""
+    u = await _user()
+    tag = uuid.uuid4().hex[:10]
+    try:
+        sid = ulid.new().str
+        async with SessionLocal() as s:
+            s.add(Session(id=sid, user_id=u.id, name="b2-status", storage_path=storage.session_rel_dir(u.id, sid)))
+            await s.flush()
+            for i in range(12):
+                obs = {"present": True, "sha256": f"{i:02d}" * 32, "version": f"b2{tag}-{i}", "node": "cn-b2"}
+                s.add(ImpactReport(
+                    id=ulid.new().str, session_id=sid, user_id=u.id, kind="sphere", external_job_key=f"stcx:b2{tag}{i}",
+                    ontology={"producer": {"tool": f"b2.{tag}", "adapter": "sphere", "version": f"v{i}"}},
+                    reservation={"manifest": {"images_observed": {"post": obs} if i < 11 else {}}}))
+            await s.commit()
+        async with client() as c:
+            d = (await c.get(f"{API}/system/status", headers=auth(u))).json()["data"]
+        assert d["postprocess_versions_total"] >= 12 and d["postprocess_versions_truncated"] is True, d
+        assert len(d["postprocess_versions"]) == 10
+        assert d["observed_images_total"]["post"] >= 11 and d["observed_images_truncated"] is True, d["observed_images_total"]
+        assert len(d["observed_images"]["post"]) == 10
+        assert set(d["observed_images_total"]) == set(d["observed_images"]) == {"post", "manifest_node_pre"}
+    finally:
+        await drop(u)
