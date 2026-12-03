@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, BookOpen, Boxes, Compass, FlaskConical, FolderOpen, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu,
+  Activity, BookOpen, Boxes, Compass, FileBarChart, FlaskConical, FolderOpen, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu,
   Moon, Network, Sun, Target, UserCog, Users, Workflow, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -34,6 +34,7 @@ export function AppShell() {
     { label: '작업', items: [
       { to: '/sessions', label: '세션', icon: FolderOpen },
       { to: '/jobs', label: '작업 목록', icon: ListChecks },
+      { to: '/reports', label: '리포트', icon: FileBarChart },
       { to: '/campaigns', label: '캠페인', icon: Target },
       { to: '/auto', label: '자동 파이프라인', icon: Workflow },
       { to: '/recipes', label: '레시피', icon: FlaskConical },

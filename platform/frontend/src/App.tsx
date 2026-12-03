@@ -17,6 +17,8 @@ import { GuidePage } from '@/modules/guide/GuidePage'
 import { JobsPage } from '@/modules/jobs/JobsPage'
 import { JobPage } from '@/modules/jobs/JobPage'
 import { ReportPage } from '@/modules/reports/ReportPage'
+import { ReportsSearchPage } from '@/modules/reports/ReportsSearchPage'
+import { ReportsComparePage } from '@/modules/reports/ReportsComparePage'
 import { CampaignsPage } from '@/modules/campaigns/CampaignsPage'
 import { AutoPage } from '@/modules/auto/AutoPage'
 import { RecipesPage } from '@/modules/recipes/RecipesPage'
@@ -52,6 +54,8 @@ export function App() {
         <Route path="/sessions/:id/files/:fid/view" element={<MeshViewerPage />} />
         <Route path="/jobs" element={<JobsPage />} />
         <Route path="/jobs/:id" element={<JobPage />} />
+        <Route path="/reports" element={<ReportsSearchPage />} />
+        <Route path="/reports/compare" element={<ReportsComparePage />} />
         <Route path="/reports/:id" element={<ReportPage />} />
         {/* 아래 셋은 다음 판에서 채운다 — 지금은 「준비 중」 */}
         <Route path="/campaigns" element={<CampaignsPage />} />
