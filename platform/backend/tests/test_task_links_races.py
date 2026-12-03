@@ -893,3 +893,31 @@ async def test_the_model_rename_leg_does_not_write_back_a_stale_copy_over_a_hand
         assert (props.get("model"), props.get("note"), props.get("decided_by")) == (new_m, "사람이 다시 봤다", "h@x"), props
     finally:
         await _drop(uid, sid, [task])
+
+
+async def test_the_merged_move_press_does_not_wait_on_a_held_alias_row(db):
+    """합친 과제 옮기기 누름은 기다리지 않는다(F-08) — 그 과제를 가리키는 별칭 행을 다른 트랜잭션이 고치는 중이어도 마지막 별칭 고침에서
+    기다리지 않고 바로 409 `busy` 다. 예전엔 리포트 · 판 이름은 NOWAIT 로 봤지만 별칭 행은 보지 않아 그 트랜잭션이 끝날 때까지 답이 없었다
+    (다음 판 목록 11-15)."""
+    t = _tag()
+    a, b, word = f"MA-{t}", f"MB-{t}", f"별칭W-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        rid = await _rep(db, uid, sid, project=a, code="dv1")
+        async with SessionLocal() as s0:
+            assert (await onto.link_from_eng_meta(s0, await s0.get(ImpactReport, rid)))["ok"]
+            assert (await onto.confirm_alias(s0, alias=word, key=a, by="k@x"))["ok"]
+            await s0.commit()
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": b, "status": "active",
+                                                      "updated_at": "T2"}])
+        await db.commit()
+        async with SessionLocal() as holder, SessionLocal() as admin:
+            assert (await onto.confirm_alias(holder, alias=word, key=a, by="h@x", note="고치는 중"))["ok"]   # 커밋 전
+            got = await asyncio.wait_for(onto.move_merged_task(admin, a, by="admin@x"), 10)
+            await admin.rollback()
+            await holder.rollback()
+        assert not got["ok"] and got["error"] == "busy", got
+    finally:
+        await _drop(uid, sid, [a, b])

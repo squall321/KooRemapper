@@ -1752,6 +1752,8 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
         if [r.key for r in revs] != [k for k, _ in first]:
             raise ReportsBusy("옮길 판이 그새 달라졌다")
         await lock_reports(db, set(await _reports_on(db, names)) - held)
+        if not wait:
+            await _lock_aliases_nowait(db, from_key)
     except ReportsBusy as exc:
         done["deferred"] = True
         done["detail"] = f"{exc} — 이번엔 옮기지 않았다"
@@ -1829,6 +1831,19 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     done["aliases"] = int(res.rowcount or 0)
     await db.flush()
     return done
+
+
+async def _lock_aliases_nowait(db, key: str) -> None:
+    """이 과제를 가리키는 별칭 행을 기다리지 않고 잠근다 — 누름(wait=False)이 마지막 별칭 고침에서 그 행을 고치는 중인 트랜잭션(별칭
+    붙이기 · 떼기)을 기다리지 않게(F-08 의 남은 자리 — 다음 판 목록 11-15). 못 잠그면 그 저장점만 되감고 `ReportsBusy`."""
+    try:
+        async with db.begin_nested():
+            await db.execute(select(OntoAlias.id).where(OntoAlias.type_slug == TYPE_TASK, OntoAlias.key == key)
+                             .with_for_update(nowait=True))
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "55P03":          # lock_not_available
+            raise ReportsBusy("누가 지금 그 과제의 별칭을 고치는 중이다") from exc
+        raise
 
 
 async def merged_tasks(db) -> list[dict]:
