@@ -749,7 +749,8 @@ async def _attach_package(db, client: KooSlurmClient, sid: str, rid: str, entry:
         return {"state": "absent"}
     path = str(pkg.get("path") or "")
     if not path or path.startswith("/") or ".." in PurePosixPath(path).parts:
-        return {"state": "failed", "why": f"꾸러미가 결과 폴더 밖에 있다(path={path!r}) — 파일 REST 로 받을 수 없다"}
+        return {"state": "failed",
+                "why": f"꾸러미가 결과 폴더 밖에 있다(path={one_line(repr(path), IMAGE_LONG_MAX)}) — 파일 REST 로 받을 수 없다"}
     size, sha = pkg.get("size"), str(pkg.get("sha256") or "")
     if not isinstance(size, int) or not sha:
         return {"state": "failed", "why": "매니페스트의 꾸러미 칸에 크기 · sha256 이 없다"}

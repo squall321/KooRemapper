@@ -464,6 +464,22 @@ def test_a_value_of_the_wrong_shape_anywhere_is_refused_not_crashed():
         assert name in str(exc.value), str(exc.value)
 
 
+def test_text_from_an_accepted_package_is_one_bounded_printable_line():
+    """받아들인 꾸러미의 글(꾸러미 경고 · 리포트에 없는 런 키와 그 경고)도 거절 까닭과 같은 한 줄 다듬기(`_one_line`)를 거친다 —
+    요약 · 7-1 원장 · 잡 경고에 그대로 실려 여러 줄 · 수만 자 글이 들어갔다(재검토 11-15 A 의 관찰 — main 에도 있던 것)."""
+    pkg = copy.deepcopy(_pkg())
+    pkg["warnings"] = ["첫 줄\n둘째 줄\x0b셋째", "가" * 30000, 7]
+    keys = _cases(pkg)
+    run = next(o for o in pkg["objects"] if o["type"] == "cae_run")
+    run["properties"]["case_key"] = "없는 런\n" + "x" * 5000
+    got = _check(pkg, case_keys=keys)
+    texts = got["warnings"] + got["runs"]["missing"]
+    assert len(got["warnings"]) == 4 and got["runs"]["missing"], got["warnings"]
+    for t in texts:
+        assert t.isprintable() and len(t) <= op.WHY_LIMIT, (len(t), t[:120])
+    assert got["warnings"][1] == "첫 줄\\n둘째 줄\\x0b셋째" and got["warnings"][3] == "7", got["warnings"]
+
+
 def test_a_relation_listed_twice_is_refused_by_name():
     """같은 관계(이름 · 양 끝)가 두 번이면 검사가 거절하고 어느 선인지 말한다 — 속성만 달라도 같은 관계다(선의 유일 제약 · 만든 쪽
     package.relate 의 열쇠와 같다). 예전에는 검사를 지나 본 쓰기가 유일 제약에서 깨졌다(결정 11-12)."""

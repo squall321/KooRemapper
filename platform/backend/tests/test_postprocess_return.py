@@ -1010,6 +1010,31 @@ async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(
     assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
 
 
+@_aio
+async def test_the_kooslurm_client_says_a_failure_in_one_line_without_a_local_path(tmp_path):
+    """KooSlurm 이 돌려준 오류 본문(HTML 오류 쪽 같은 여러 줄)과 로컬 쓰기 실패가 원장 · 잡 경고에 실리는 detail 은 한 줄이고, 쓰기
+    실패에는 저장 자리의 절대 경로가 없다(짧은 꼴 — 7-1 원장 · 잡 경고는 리포트 주인이 읽는다. 재검토 11-15 A · 검토 3차 P2)."""
+    def handler(req):
+        if "boom" in str(req.url):
+            return httpx.Response(502, text="<html>\n<h1>Bad Gateway</h1>\n</html>")
+        return httpx.Response(200, content=b"x" * 10)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        c = KooSlurmClient("http://kooslurm.test/", "kst_x", client=hc)
+        gone = tmp_path / "없는 폴더" / "x.part"
+        got = await c.download("1", "out/a.html", gone, max_bytes=100)
+        assert got["error"] == "write_failed" and str(tmp_path) not in got["detail"], got
+        assert got["detail"] == "FileNotFoundError: [Errno 2] No such file or directory", got
+        bad = await c.download("boom", "out/a.html", tmp_path / "y.part", max_bytes=100)
+        assert bad["error"] == "http_502" and bad["detail"].isprintable() and "Bad Gateway" in bad["detail"], bad
+
+
+@_aio
+async def test_a_package_path_outside_the_result_folder_is_said_in_one_line():
+    entry = {"ontology": {"present": True, "path": "/abs\n" + "p" * 3000, "size": 1, "sha256": "a"}}
+    got = await pr._attach_package(None, None, "1", "r", entry, 10)
+    assert got["state"] == "failed" and got["why"].isprintable() and len(got["why"]) <= 1000, got
+
+
 async def _scan_until_cut(db, job) -> Job:
     """스캔이 도중에 취소돼도(재기동 — `CancelledError` 는 스캔의 except 를 지난다) 굳은 것만 남는다 — 남은 잡 행을 새로 읽는다."""
     import asyncio

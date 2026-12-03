@@ -249,7 +249,7 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
     if run_keys and not matched:
         raise OntoPackageError(f"꾸러미의 런 {len(run_keys)}개가 이 리포트의 각도와 하나도 맞지 않는다 — 다른 리포트의 꾸러미다")
     if missing_runs:
-        warnings.append(f"꾸러미의 런 {len(missing_runs)}개가 이 리포트에 없다(예 {missing_runs[:3]})")
+        warnings.append(_one_line(f"꾸러미의 런 {len(missing_runs)}개가 이 리포트에 없다(예 {missing_runs[:3]})"))
     # 저장할 수 없는 글자 — 어느 칸이든, 쓰기 앞에서 422 로(예전엔 쓰기에서 깨져 500). 다른 거절(꼴 · 짝 · 겹침 …)이 먼저다 — 그 까닭이 더
     # 구체적이고, 그 까닭에 실린 글자는 한 줄 꼴로 풀려 나간다(`_one_line`)
     bad = _unstorable(pkg)
@@ -259,5 +259,7 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
               "loaded": {t: sum(1 for x in rows if x["type_slug"] == t) for t in LOADED_TYPES},
               "edges": len(edges)}
     return {"vocabulary": {"version": voc.get("version"), "sha256": voc.get("sha256")}, "rows": rows, "edges": edges,
-            "counts": counts, "runs": {"package": len(run_keys), "matched": len(matched), "missing": missing_runs[:20]},
-            "warnings": warnings + [str(w) for w in pkg.get("warnings") or []]}
+            "counts": counts, "runs": {"package": len(run_keys), "matched": len(matched),
+                                       "missing": [_one_line(k) for k in missing_runs[:20]]},
+            # 받아들인 꾸러미의 글도 거절 까닭과 같은 한 줄 다듬기 — 요약 · 7-1 원장 · 잡 경고에 실린다(재검토 11-15 A — 여러 줄 · 수만 자)
+            "warnings": warnings + [_one_line(str(w)) for w in pkg.get("warnings") or []]}
