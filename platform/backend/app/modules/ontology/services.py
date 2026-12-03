@@ -1013,9 +1013,14 @@ async def confirm_alias(db, *, alias: str, key: str, by: str = "", note: str = "
         select(OntoAlias).where(OntoAlias.type_slug == type_slug,
                                 OntoAlias.alias == alias))).scalar_one_or_none()
     if found is not None and found.key != key:
-        # 조용히 갈아치우지 않는다 — 앞서 붙인 사람의 판단을 덮는 일이다.
-        return {"ok": False, "error": "already_bound", "existing": found.key,
-                "detail": f"{alias!r} 는 이미 {found.key!r} 에 붙어 있다 — 먼저 떼야 한다"}
+        # 별칭 표는 허브가 바꾼 이름을 다음 반영 때 고쳐 쓴다 — 그 전이면 지금 이름으로 견준다. 같은 과제면 지금 고쳐 쓰고, 다른 과제면
+        # 지금 이름을 댄다(예전엔 다음 반영까지 옛 key 를 대고 같은 과제로 붙이기도 거절했다 — 다음 판 목록 11-15)
+        now = await current_key(db, type_slug, found.key)
+        if now != key:
+            # 조용히 갈아치우지 않는다 — 앞서 붙인 사람의 판단을 덮는 일이다.
+            return {"ok": False, "error": "already_bound", "existing": now,
+                    "detail": f"{alias!r} 는 이미 {now!r} 에 붙어 있다 — 먼저 떼야 한다"}
+        found.key = key
     if found is None:
         db.add(OntoAlias(type_slug=type_slug, alias=alias, key=key, source="manual",
                          confirmed_by=by or "", note=note or ""))

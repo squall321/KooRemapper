@@ -1613,6 +1613,31 @@ async def test_a_line_on_a_deleted_revision_object_is_not_already_and_brings_the
         await db.rollback()
 
 
+async def test_an_alias_bound_to_a_renamed_task_answers_with_its_current_name(db):
+    """별칭 X → A 인데 허브가 A 를 B 로 바꿨고 아직 반영 전이면(별칭 표는 다음 반영이 새 key 로 고쳐 쓴다) — X 를 B 에 붙이는 것은 같은
+    과제라 거절하지 않고 지금 고쳐 쓴다. 다른 과제 C 에 붙이면 `already_bound` 의 `existing` 은 옛 key A 가 아니라 지금 이름 B 다. 예전엔
+    다음 반영까지 B 로 붙이기도 거절하고 「A 에 붙어 있다」 고 했다(다음 판 목록 11-15)."""
+    t = _tag()
+    a, b, c, word = f"CAA-{t}", f"CAB-{t}", f"CAC-{t}", f"별칭R-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, c)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": b, "label": f"과제 {b}", "status": "active", "renamed_from": a,
+                                                      "previous_keys": [a], "updated_at": "T2"}])
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == b, "이 시험은 허브가 A 를 B 로 바꾼 꼴을 만든다"
+        same = await onto.confirm_alias(db, alias=word, key=b, by="lee@x")
+        assert same["ok"] and same["key"] == b, same
+        assert (await db.execute(select(OntoAlias.key).where(OntoAlias.alias == word))).scalar_one() == b
+        other = await onto.confirm_alias(db, alias=word, key=c, by="lee@x")
+        assert not other["ok"] and other["error"] == "already_bound" and other["existing"] == b, other
+        await db.execute(update(OntoAlias).where(OntoAlias.alias == word).values(key=a))      # 반영 전 꼴로 되돌려 남이 붙인 경우도
+        other = await onto.confirm_alias(db, alias=word, key=c, by="lee@x")
+        assert not other["ok"] and other["existing"] == b and b in other["detail"], other
+    finally:
+        await db.rollback()
+
+
 async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
     """허브가 과제를 다른 타입으로 옮겼을 때(`moved_to` — 키트 11-28 · 규칙 17)도 합침과 같다(사용자 결정 11-30 층 2 「알리고 사람이
     옮긴다」 · 12-03 「이미 이어진 것은 옮기지 않는다」). 같은 과제코드의 새 과제가 와서 이름이 그쪽으로 풀려도, 옮긴 과제의 판에 이미 이어진
