@@ -36,6 +36,7 @@ class CheckIn(BaseModel):
     subject: dict = Field(default_factory=dict)
     profile: str = Field(min_length=1, max_length=32)
     upstream: dict | None = None            # 앞 단계 결과 봉투 — 이 해석은 쓰지 않는다
+    campaign_id: str | None = Field(default=None, min_length=1, max_length=26)   # 판정에 쓸 캠페인(선택 · 12-03 D3)
 
 
 class SubmitIn(CheckIn):
@@ -57,13 +58,13 @@ async def auto_profiles(user: User = Depends(get_current_user), db: AsyncSession
 @router.post("/check")
 async def auto_check(body: CheckIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """읽기만 한다(계약 §4-2)."""
-    return await _call(drop.check(db, user, body.subject, body.profile))
+    return await _call(drop.check(db, user, body.subject, body.profile, body.campaign_id))
 
 
 @router.post("/submit")
 async def auto_submit(body: SubmitIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """같은 idem_key 면 같은 run_ref(created false) — 계약 §2 · §4-1."""
-    return await _call(drop.submit(db, user, body.subject, body.profile, body.idem_key))
+    return await _call(drop.submit(db, user, body.subject, body.profile, body.idem_key, body.campaign_id))
 
 
 @router.get("/runs/{run_ref}/status")

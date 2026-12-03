@@ -6,7 +6,9 @@
 워커가 스캔마다 쓸 때(`advance_due` — 안의 잡이 끝났거나 Slurm 번호를 얻은 실행) 앞으로 민다 — 아무도 묻지 않아도 끝나고
 `dynaforge.auto_run.finished` 가 난다. 제출 잡 · 예약 잡은 워커가 평소처럼 돌린다.
 
-판정 — 기준이 없다(사용자 결정 「기준 없이 수치만」). verdict 는 늘 unknown 이고 metrics 에 limit 이 없다. 수치의 단위는 sphere
+판정 — 요청에 campaign_id(선택)를 주면 그 캠페인의 기준값 묶음(set_campaign_criteria)으로 리포트의 각도별 파트 값을 재어 pass · fail 을
+낸다(사용자 결정 12-03 D3 — 기준 출처는 criteria_source · limit_source 에 캠페인으로). 주지 않으면 예전처럼 기준이 없다(11-27 「기준
+없이 수치만」) — verdict 는 unknown 이고 metrics 에 limit 이 없다. 수치의 단위는 sphere
 리포트의 단위계에서 읽는다 — KooD3plotReader `koo_deep_report/ontology/package.py` 의 환산표와 같다(ton-mm-s · g-mm-ms 는 MPa,
 SI 는 Pa 를 MPa 로, ton-mm-ms 는 일관 단위계가 아니라 모름). 단위계를 모르거나 검출되지 않았으면 응력 · G 는 싣지 않고 notes 에 까닭.
 """
@@ -43,6 +45,11 @@ _JOB_CANCELLED = {"canceled", "cancelled"}
 TERMINAL = {"done", "failed", "cancelled"}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
 _STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
+CRITERIA_SOURCE = ("요청의 campaign_id — DynaForge 캠페인 기준값 묶음(set_campaign_criteria). 주지 않으면 기준이 없다(verdict unknown)")
+# 캠페인 기준의 지표 축 → 결과 봉투의 글(축 · 단위 · 값 읽기는 campaigns.angles.MARGIN_AXES 가 정본)
+_AXIS_LABEL = {"tension_principal_stress": "최대 주응력(인장)", "von_mises": "von Mises 응력", "compressive_strain": "압축 변형률",
+               "board_strain_ue": "보드 변형률", "effective_plastic_strain": "유효 소성 변형률"}
+_STRESS_AXES = {"tension_principal_stress", "von_mises"}
 
 
 def app_version() -> str:
@@ -69,7 +76,7 @@ async def profiles(db) -> dict:
         "service_identity": await submit_user(db) is not None,
         "profiles": [{"id": pid, "title": p["title"], "inputs": [{"kind": "deck", "required": True}],
                       "cost": {"cores": p["num_directions"] * NCPU_DEFAULT, "minutes": None, "cluster": "stcx"},
-                      "sync": False, "criteria_source": None, "outputs": ["metrics", "artifacts"]}
+                      "sync": False, "criteria_source": CRITERIA_SOURCE, "outputs": ["verdict", "metrics", "artifacts"]}
                      for pid, p in PROFILES.items()],
     }
 
@@ -106,11 +113,22 @@ async def _stcx_off() -> list[str]:
     return _stcx_disabled()
 
 
-async def check(db, user: User, subject: dict, profile: str) -> dict:
+async def _campaign(db, user: User, campaign_id: str | None):
+    """판정에 쓸 캠페인 — 만든 사람 또는 서비스 계정(auto_* 는 모두 읽는다)만. 없거나 못 보면 None."""
+    from app.models import Campaign
+    if not campaign_id:
+        return None
+    c = await db.get(Campaign, str(campaign_id))
+    return c if c is not None and (src.is_service(user) or c.created_by == user.id) else None
+
+
+async def check(db, user: User, subject: dict, profile: str, campaign_id: str | None = None) -> dict:
     """제출하지 않는다 — 읽기만(계약 §2 · §4-2). 빠진 것을 모두 모아 한 번에 말한다."""
     _profile(profile)
     missing: list[dict] = []
     subject = subject or {}
+    if campaign_id and await _campaign(db, user, campaign_id) is None:
+        missing.append({"kind": "campaign", "why": f"판정에 쓸 캠페인 {campaign_id!r} 를 찾을 수 없거나 볼 수 없다(list_campaigns 의 id)"})
     if not subject.get("project"):
         missing.append({"kind": "project_key", "why": "이 세션의 허브 과제가 비었다 — update_session 의 task_key 로 넣는다"})
     if not subject.get("revision"):
@@ -150,7 +168,7 @@ async def _run(db, user: User, run_ref: str) -> AutoRun:
     return run
 
 
-async def submit(db, user: User, subject: dict, profile: str, idem_key: str) -> dict:
+async def submit(db, user: User, subject: dict, profile: str, idem_key: str, campaign_id: str | None = None) -> dict:
     p = _profile(profile)
     if not isinstance(idem_key, str) or not _IDEM.fullmatch(idem_key):
         raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수다(계약 §2)")
@@ -160,7 +178,7 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str) -> 
             raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
         await advance(db, old)
         return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
-    got = await check(db, user, subject, profile)
+    got = await check(db, user, subject, profile, campaign_id)
     if not got["ready"]:
         raise AutoError("not_ready", "입력이 갖춰지지 않았다 — missing 을 본다", missing=got["missing"])
     owner = await submit_user(db)
@@ -188,7 +206,8 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str) -> 
     job = Job(id=ulid.new().str, session_id=sid, user_id=owner.id, operation=STCX_OP, args=args, status="queued")
     db.add(job)
     run = AutoRun(run_ref=run_ref, idem_key=idem_key, profile=profile, subject=subject, inputs=got["inputs"],
-                  source_session_id=source.id, run_session_id=sid, stcx_job_id=job.id, stage="stcx", created_by=user.id)
+                  source_session_id=source.id, run_session_id=sid, stcx_job_id=job.id, stage="stcx", created_by=user.id,
+                  campaign_id=campaign_id or None)
     db.add(run)
     try:
         await db.commit()
@@ -319,7 +338,7 @@ async def status(db, user: User, run_ref: str) -> dict:
     return {**st, "progress": None, "updated_at": src.zulu(run.updated_at)}
 
 
-def _metrics(report: ImpactReport) -> tuple[list[dict], list[str]]:
+def _metrics(report: ImpactReport, *, judged: bool = False) -> tuple[list[dict], list[str]]:
     summ = report.summary or {}
     us = summ.get("unit_system") if isinstance(summ.get("unit_system"), dict) else None
     out, notes = [], []
@@ -345,7 +364,8 @@ def _metrics(report: ImpactReport) -> tuple[list[dict], list[str]]:
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out.append({"name": key, "label": label, "unit": "runs", "value": float(v), "limit": None,
                         "limit_source": None, "verdict": "unknown"})
-    notes.append("판정 기준이 정해지지 않았다 — verdict 는 unknown 이다(사용자 결정 11-27 「기준 없이 수치만」)")
+    if not judged:
+        notes.append("판정 기준이 정해지지 않았다 — verdict 는 unknown 이다(요청에 campaign_id 를 주면 그 캠페인의 기준값으로 판정한다)")
     if report.max_severity:
         notes.append(f"리포트 생성기의 최고 심각도 표시: {report.max_severity}(공학 합부가 아니다)")
     return out, notes
@@ -360,15 +380,76 @@ async def result(db, user: User, run_ref: str) -> dict:
     report = await db.get(ImpactReport, run.report_id)
     if report is None:
         raise AutoError("not_found", "반입된 리포트가 이 박스에 없다(지워졌을 수 있다)")
-    metrics, notes = _metrics(report)
+    verdict, judged, jnotes, source = "unknown", [], [], None
+    if run.campaign_id:
+        verdict, judged, jnotes, source = await _judge(db, run.campaign_id, report)
+    metrics, notes = _metrics(report, judged=bool(judged))
+    metrics, notes = judged + metrics, jnotes + notes
     manifest = (report.reservation or {}).get("manifest") or {}
     artifacts = [{"kind": "result_dir", "location": manifest["result_dir"]}] if manifest.get("result_dir") else []
     if not metrics:
         notes.append("실을 수 있는 수치가 없다 — 값이 없는 것이지 박스에 리포트가 없는 것이 아니다(report_summary 로 본다)")
     return {"run_ref": run.run_ref, "subject": run.subject, "profile": run.profile, "app_version": app_version(),
-            "verdict": "unknown", "metrics": metrics, "figures": [], "artifacts": artifacts,
+            "verdict": verdict, "criteria_source": source, "metrics": metrics, "figures": [], "artifacts": artifacts,
             "inputs": run.inputs or [], "notes": notes, "finished_at": src.zulu(run.finished_at),
             "report_id": run.report_id}
+
+
+async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[dict], list[str], str | None]:
+    """캠페인 기준값 묶음으로 리포트를 판정한다 → (verdict, 판정 수치, notes, 기준 출처 글).
+
+    기준마다 그 대상(파트 하나 · 무리 · 무리가 없으면 all = 모든 파트)의 지표 축 값을 각도마다 재어(campaigns.angles.axis_value — 캠페인
+    여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
+    모든 기준을 잴 수 있었고 모두 넘지 않았으면 pass, 잴 수 없는 기준이 남으면 unknown(지어내지 않는다 — 계약 §4-4). 응력 축은 리포트
+    단위계로 MPa 를 정할 수 있을 때만 잰다."""
+    from app.models import Campaign, ImpactCase
+    from app.modules.campaigns import analysis as A
+    from app.modules.campaigns import angles as G
+    c = await db.get(Campaign, campaign_id)
+    if c is None:
+        return "unknown", [], ["판정에 쓸 캠페인이 지워졌다 — 기준 없이 unknown"], None
+    crit = await A.criteria(db, c.id)
+    source = f"DynaForge 캠페인 {c.name}({c.id}) 기준값 {len(crit)}개"
+    if not crit:
+        return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없다(set_campaign_criteria) — verdict 는 unknown"], source
+    groups = {g["group_key"]: g for g in await A.part_groups(db, c.id)}
+    cases = [pm for pm in (await db.execute(select(ImpactCase.parts_metrics).where(ImpactCase.report_id == report.id))).scalars()
+             if isinstance(pm, dict)]
+    us = (report.summary or {}).get("unit_system")
+    unit = _STRESS.get(str(us.get("id"))) if isinstance(us, dict) and us.get("detected") else None
+    out, notes, states = [], [], []
+    for b in crit:
+        axis = b["metric_axis"]
+        if b["part_id"] is not None:
+            ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
+        elif b["group_key"] in groups or (b["group_key"] == "all" and not groups):
+            ids = groups[b["group_key"]]["part_ids"] if b["group_key"] in groups else None
+            who, tag = f"무리 {b['group_key']}", b["group_key"]
+        else:
+            notes.append(f"기준의 무리 {b['group_key']!r} 가 캠페인에 없다 — 그 기준은 재지 못했다")
+            states.append("unknown")
+            continue
+        if axis in _STRESS_AXES and unit is None:
+            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했다")
+            states.append("unknown")
+            continue
+        scale = unit[1] if axis in _STRESS_AXES else 1.0
+        vals = [v * scale for pm in cases if (v := G.axis_value(pm, ids, axis)) is not None]
+        if not vals:
+            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했다")
+            states.append("unknown")
+            continue
+        value, limit = max(vals), float(b["criterion_value"])
+        v = "fail" if value >= limit else "pass"
+        states.append(v)
+        src_txt = " ".join(str(b[k]) for k in ("source_platform", "source_record_id", "version") if b.get(k))
+        out.append({"name": f"{axis}:{tag}", "label": f"{_AXIS_LABEL[axis]} — {who}" + (f" · {b['failure_mode']}" if b.get("failure_mode") else ""),
+                    "unit": G.MARGIN_AXES[axis][2] or "-", "value": float(f"{value:.9g}"), "limit": limit,
+                    "limit_source": f"캠페인 {c.name}" + (f" · {src_txt}" if src_txt else ""), "verdict": v})
+    verdict = "fail" if "fail" in states else "pass" if states and all(s == "pass" for s in states) else "unknown"
+    notes.insert(0, f"캠페인 {c.name} 의 기준값 {len(crit)}개로 판정했다 — 넘은 기준 {states.count('fail')} · 못 잰 기준 "
+                    f"{states.count('unknown')} · 판정 {verdict}")
+    return verdict, out, notes, source
 
 
 async def cancel(db, user: User, run_ref: str) -> dict:

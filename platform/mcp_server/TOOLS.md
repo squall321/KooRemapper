@@ -231,11 +231,11 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
 | `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready |
-| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source null · service_identity(제출 계정 있나) |
-| `auto_check` | subject, profile, upstream? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) |
-| `auto_submit` | subject, profile, idem_key, upstream? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
+| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
+| `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
+| `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
 | `auto_status` | run_ref | GET /auto/runs/{run_ref}/status | 다섯 낱말(queued · running · done · failed · cancelled) · 부를 때 사슬을 민다 |
-| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict unknown(기준 없음) · metrics(최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
+| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
 | `auto_cancel` | run_ref | POST /auto/runs/{run_ref}/cancel | stcx 에 내기 전만 취소 |
 
 ## 시스템 / 신원

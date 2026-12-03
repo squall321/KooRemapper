@@ -5488,6 +5488,8 @@ _A_SUBJECT = ("무엇에 대한 일인가 — auto_changes 가 준 subject 그�
 _A_PROFILE = "auto_profiles 의 profile id(예 fullangle_162 · fullangle_26)."
 _A_UPSTREAM = "앞 해석 단계의 결과 봉투 {단계 id: 봉투}(선택) — 전각도 낙하는 쓰지 않는다."
 _A_RUN_REF = "auto_submit 이 돌려준 run_ref."
+_A_AUTO_CAMPAIGN = ("판정에 쓸 DynaForge 캠페인 id(list_campaigns 의 id) — 주면 그 캠페인의 기준값 묶음(set_campaign_criteria)으로 "
+                    "auto_result 의 verdict 를 pass · fail 로 낸다. 비우면 기준 없이 verdict unknown. 만든 사람 · 서비스 계정만 쓸 수 있다.")
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5498,8 +5500,9 @@ async def auto_profiles(ctx: Context) -> CallToolResult:
 
     돌려주는 것 — app_version · service_identity(제출 계정이 정해졌나 — false 면 포털이 막힘으로 세운다) · profiles[] — id
     (fullangle_162 · fullangle_26 — Fibonacci 162 · 26 방향, 높이 · 바닥 · 시간은 stcx 제출 op 기본값) · title · inputs(덱 하나 필수) ·
-    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(null — 판정 기준이
-    아직 없어 auto_result 의 verdict 는 늘 unknown) · outputs(metrics · artifacts).
+    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(판정 기준의
+    출처 글 — auto_check · auto_submit 에 campaign_id 를 주면 그 캠페인의 기준값, 안 주면 기준 없이 verdict unknown) ·
+    outputs(verdict · metrics · artifacts).
 
     실패는 isError 와 {error, detail} JSON. 읽기만 한다."""
     return await _auto_call(ctx, "GET", "/auto/profiles")
@@ -5511,6 +5514,7 @@ async def auto_check(
     subject: Annotated[dict, Field(description=_A_SUBJECT)],
     profile: Annotated[str, Field(description=_A_PROFILE)],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 이 세션을 지금 낼 수 있는지 본다 — 아무것도 바꾸지 않는다.
 
@@ -5518,10 +5522,12 @@ async def auto_check(
 
     돌려주는 것 — ready · missing[{kind, name?, why}] · inputs. kind 는 project_key · revision(세션의 과제 · 단계 칸이 비었다 —
     update_session 으로 넣는다) · input(세션 없음 · 덱이 정확히 하나가 아님 · 덱에 *INCLUDE) · infra(stcx 꺼짐 · 클러스터 공유 폴더가 아직
-    준비 전) · permission(제출 계정 없음). ready 면 inputs 가 이번에 낼 덱(이름 · sha256)이다.
+    준비 전) · permission(제출 계정 없음) · campaign(campaign_id 의 캠페인이 없거나 못 본다). ready 면 inputs 가 이번에 낼 덱(이름 ·
+    sha256)이다.
 
     실패는 isError 와 {error, detail} JSON(모르는 profile 은 bad_profile). 본문이 커서 POST 로 보내지만 읽기만 한다."""
-    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream})
+    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream,
+                                                               "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_SUBMIT)
@@ -5532,6 +5538,7 @@ async def auto_submit(
     idem_key: Annotated[str, Field(description="포털이 만든 64자 소문자 16진수 — 같은 값으로 다시 부르면 새로 내지 않고 같은 run_ref 를 "
                                                "created false 로 돌려준다.")],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 전각도 낙하 해석을 낸다 — 세션 덱을 stcx 클러스터에 제출하고 결과 리포트까지 run_ref 하나로 묶는다.
 
@@ -5542,7 +5549,8 @@ async def auto_submit(
     갖춰지지 않았으면 내지 않고 isError 와 {error: not_ready, detail, missing}(auto_check 의 missing 과 같다). 그 밖의 실패도 isError 와
     {error, detail} JSON."""
     return await _auto_call(ctx, "POST", "/auto/submit",
-                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream})
+                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream,
+                                  "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5563,9 +5571,11 @@ async def auto_result(ctx: Context, run_ref: Annotated[str, Field(description=_A
 
     언제 — auto_status 가 done 일 때. 숫자를 더 깊이 볼 때는 report_id 로 report_summary · report_part_risk 를 연다.
 
-    돌려주는 것 — run_ref · subject · profile · app_version · verdict(늘 unknown — 판정 기준이 아직 없다) · metrics(sphere 리포트의 최대
-    응력 MPa · 최대 가속도 G — 단위계를 알 때만, 모르면 빼고 notes 에 까닭 · 끝난 각도 수 · 실패한 각도 수) · figures([]) · artifacts(결과
-    폴더 · 리포트) · inputs(낸 덱 · sha256) · notes · finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
+    돌려주는 것 — run_ref · subject · profile · app_version · verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 — 하나라도 넘으면
+    fail · 모두 재어 안 넘으면 pass · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source(기준 출처 글 또는 null) ·
+    metrics(기준마다 「축:대상」 값 · limit · limit_source · verdict, 그리고 sphere 리포트의 최대 응력 MPa · 최대 가속도 G — 단위계를 알 때만
+    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · figures([]) · artifacts(결과 폴더) · inputs(낸 덱 · sha256) · notes ·
+    finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
     return await _auto_call(ctx, "GET", f"/auto/runs/{_seg(run_ref)}/result")
 
 
