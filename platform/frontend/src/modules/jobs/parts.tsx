@@ -1,5 +1,5 @@
 // 작업 한 건의 조각 — 산출(받기 · 그림 보기 · 모두 받기) · 경고 · 실패 진단 · 로그 창 · 걸린 시간. 세션의 작업 이력과 작업 화면이 함께 쓴다
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardCopy, Download, FileText, Image as ImageIcon, LifeBuoy, PackageOpen } from 'lucide-react'
 import {
@@ -66,9 +66,12 @@ export function JobWarnings({ job }: { job: Job }) {
 /** 산출 — 파일마다 받기 · SVG 는 받기 전에 그림 보기 · 여럿이면 「출력 모두 받기(zip)」. 성공한 잡만 묻는다. */
 export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: boolean }) {
   const sessionId = job.session_id
-  // 그림 산출물을 받기 전에 볼 수 있게 — blob URL 은 닫을 때 반드시 해제한다(누수).
+  // 그림 산출물을 받기 전에 볼 수 있게 — blob URL 은 닫을 때 · 다른 그림으로 바꿀 때 · 화면을 떠날 때 반드시 해제한다(누수).
   const [figUrl, setFigUrl] = useState<string | null>(null)
   const [figName, setFigName] = useState<string>('')
+  const figRef = useRef<string | null>(null)
+  const putFig = (u: string | null) => { if (figRef.current) URL.revokeObjectURL(figRef.current); figRef.current = u; setFigUrl(u) }
+  useEffect(() => () => { if (figRef.current) URL.revokeObjectURL(figRef.current) }, [])
   const outs = useQuery({
     queryKey: ['joboutputs', job.id],
     queryFn: () => getJobOutputs(job.id),
@@ -98,7 +101,7 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
               {/* 그림 산출물은 받기 전에 **볼 수** 있어야 한다 — 지금까지 프런트에 서버가 구운
                   그림을 띄울 자리가 아예 없었다(`<img` 태그 0건). */}
               {/\.svg$/i.test(f.filename) && (
-                <button onClick={async () => { setFigName(f.filename); setFigUrl(await svgBlobUrl(sessionId, f.id)) }}
+                <button onClick={() => svgBlobUrl(sessionId, f.id).then((u) => { setFigName(f.filename); putFig(u) }).catch((e) => setDlErr(errorMessage(e)))}
                   className="inline-flex items-center gap-1 text-xs rounded bg-primary/15 text-primary px-2 py-0.5 hover:opacity-80">
                   <ImageIcon size={11} /> 그림 보기
                 </button>
@@ -121,7 +124,7 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
               `dangerouslySetInnerHTML`·`<object>`·`<iframe>` 으로 바꾸면 저장형 XSS 가 된다. */}
           <img src={figUrl} alt={figAlt(figName)} className="max-w-full border border-border rounded bg-white" />
           <div className="mt-1 flex items-center gap-2">
-            <button onClick={() => { URL.revokeObjectURL(figUrl); setFigUrl(null) }}
+            <button onClick={() => putFig(null)}
               className="text-xs text-muted hover:underline">닫기</button>
             <span className="text-[11px] text-muted">{figCaption(figName)}</span>
           </div>
