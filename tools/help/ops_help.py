@@ -593,7 +593,8 @@ material:
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
           "재질은 material: 아래 E · nu 만 읽는다 — 맨 위(들여쓰지 않은) 키는 앞 구역을 닫는다(2026-12-04 — 전엔 material: 뒤 맨 위 E 를",
-          "  「모르는 키 E」 로 알리고도 E 로 썼다)"])
+          "  「모르는 키 E」 로 알리고도 E 로 썼다)",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다) · 부풂 온도(*INITIAL_TEMPERATURE_NODE)도 중간절점에"])
 op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률",
    "KooRemapper formstrain <config.yaml>",
    needs=["examples/formstrain/bent_shell.k"],
@@ -671,7 +672,8 @@ operations:
           "  (2026-11-08 전엔 없는 폴더면 아무것도 쓰지 않고 「Exported」 를 찍었다). 진단 셋을 쓰기 전에 덱 산출도 입력과 견준다",
           "  (2026-11-08 전엔 output == model 이면 진단 셋 · 그 폴더를 써 둔 뒤 멈췄다)",
           "dynain_embed: true 면 초기응력 카드(prestress 의 *INITIAL_STRESS_SOLID · _SHELL)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
-          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
+          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(mode: deform)(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
 op("bend", "변형·초기응력", "처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산", "굽힘 bending 곡률 formula",
    "KooRemapper bend <config.yaml>",
    files=boxed({"bend.yaml": """base_model: box.k
@@ -698,7 +700,8 @@ operations:
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
           "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
-          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
 op("indent", "변형·초기응력", "다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)", "압입 엠보싱 찍힘 dent emboss",
    "KooRemapper indent <config.yaml>",
    files=boxed({"indent.yaml": """base_model: box.k
@@ -723,7 +726,8 @@ operations:
 """}),
    cmds=[BOX_CMD, "KooRemapper indent indent.yaml"], outputs=["box_indent.k"],
    notes=["dynain_embed: true 면 초기응력 카드(stress: true 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
-          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"])
+          "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
 
 # ── 재료·어셈블리 ──
 op("matdb", "재료·어셈블리", "JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체", "재질 material database 재료교체",
@@ -1133,7 +1137,8 @@ output: arm_refolded
           "  (절점으로 붙은 파트는 접힘이 정의되지 않는다 — `disconnect` 로 떼라)",
           "★군의 절점을 **전부** 옮겼는지 세고, 되읽어 **요구한 변환과 대조**한다",
           "'미이동 0' 만 보면 틀린다 — 회전축 위 절점은 제대로 변환해도 제자리다",
-          "bbox 와 바이트 크기를 전후로 찍는다 — 기대 범위를 눈으로 확인하라"])
+          "bbox 와 바이트 크기를 전후로 찍는다 — 기대 범위를 눈으로 확인하라",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 강체 변환으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
 op("linkage-fit", "정보·메타", "접힌 덱에서 군별 강체변환 역산 (축·각·피벗·축이동)", "링키지 역산 힌지 피벗 강체 fit 접힘",
    "KooRemapper linkage-fit <config.yaml>",
    needs=["examples/linkage_fit/arm_flat.k"],

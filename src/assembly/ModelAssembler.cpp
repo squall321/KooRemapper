@@ -1378,11 +1378,10 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (elem.partId == op.targetPid && removedElementIds_.count(eid) == 0) {
             basePartElemIds.insert(eid);
-            for (int i = 0; i < Element::NUM_NODES; ++i) {
-                if (removedNodeIds_.count(elem.nodeIds[i]) == 0) {
-                    basePartNodeIds.insert(elem.nodeIds[i]);
-                }
-            }
+            // 2차 솔리드는 중간절점까지 — 코너만 옮기면 중간절점이 제자리에 남아 요소가 찌그러졌다(2026-12-04 · D17 op 사례)
+            baseMesh_.forEachElementNode(elem, [&](int nid) {
+                if (removedNodeIds_.count(nid) == 0) basePartNodeIds.insert(nid);
+            });
         }
     }
 
@@ -5405,11 +5404,10 @@ bool ModelAssembler::applyBend(const BendOperation& op, double E, double nu,
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (isTargetPid(elem.partId) && removedElementIds_.count(eid) == 0) {
             basePartElemIds.insert(eid);
-            for (int i = 0; i < Element::NUM_NODES; ++i) {
-                if (removedNodeIds_.count(elem.nodeIds[i]) == 0) {
-                    basePartNodeIds.insert(elem.nodeIds[i]);
-                }
-            }
+            // 2차 솔리드는 중간절점까지 — 코너만 옮기면 중간절점이 제자리에 남아 요소가 찌그러졌다(2026-12-04 · D17 op 사례)
+            baseMesh_.forEachElementNode(elem, [&](int nid) {
+                if (removedNodeIds_.count(nid) == 0) basePartNodeIds.insert(nid);
+            });
         }
     }
 
@@ -7066,11 +7064,7 @@ std::set<int> ModelAssembler::getPartElementIds(int pid) const {
 std::set<int> ModelAssembler::getPartNodeIds(int pid) const {
     std::set<int> result;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
-        if (elem.partId == pid) {
-            for (int i = 0; i < Element::NUM_NODES; ++i) {
-                result.insert(elem.nodeIds[i]);
-            }
-        }
+        if (elem.partId == pid) baseMesh_.forEachElementNode(elem, [&](int nid) { result.insert(nid); });   // 2차는 중간절점까지
     }
     return result;
 }
@@ -7082,11 +7076,7 @@ std::set<int> ModelAssembler::getPartExclusiveNodeIds(int pid) const {
     // Get all nodes used by OTHER parts
     std::set<int> otherNodes;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
-        if (elem.partId != pid) {
-            for (int i = 0; i < Element::NUM_NODES; ++i) {
-                otherNodes.insert(elem.nodeIds[i]);
-            }
-        }
+        if (elem.partId != pid) baseMesh_.forEachElementNode(elem, [&](int nid) { otherNodes.insert(nid); });
     }
 
     // Exclusive = partNodes - otherNodes
@@ -7255,11 +7245,10 @@ bool ModelAssembler::applyIndent(const IndentOperation& op, double E, double nu)
     std::set<int> basePartNodeIds;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (elem.partId == op.targetPid && removedElementIds_.count(eid) == 0) {
-            for (int i = 0; i < Element::NUM_NODES; ++i) {
-                if (removedNodeIds_.count(elem.nodeIds[i]) == 0) {
-                    basePartNodeIds.insert(elem.nodeIds[i]);
-                }
-            }
+            // 2차 솔리드는 중간절점까지 — 코너만 옮기면 중간절점이 제자리에 남아 요소가 찌그러졌다(2026-12-04 · D17 op 사례)
+            baseMesh_.forEachElementNode(elem, [&](int nid) {
+                if (removedNodeIds_.count(nid) == 0) basePartNodeIds.insert(nid);
+            });
         }
     }
 
@@ -17902,8 +17891,7 @@ bool ModelAssembler::applyRigidTransform(const std::set<int>& pids, const Vector
     for (const auto& [eid, e] : baseMesh_.elements) {
         (void)eid;
         if (pids.count(e.partId) == 0) continue;
-        for (int nid : e.nodeIds)
-            if (nid > 0) nodeIds.insert(nid);
+        baseMesh_.forEachElementNode(e, [&](int nid) { nodeIds.insert(nid); });   // 2차는 중간절점까지(2026-12-04)
     }
     for (const auto& an : addedNodes_) {
         (void)an;  // 앞선 연산이 만든 절점은 파트를 모르므로 건드리지 않는다

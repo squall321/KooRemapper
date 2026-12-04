@@ -173,13 +173,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         }
 
         // Collect nodes belonging to this part
+        // 2차 솔리드는 중간절점까지 — 코너만 옮기면 중간절점이 제자리에 남아 요소가 찌그러졌다(2026-12-04 · D17 op 사례)
         std::set<int> partNodeIds;
         for (const auto& [eid, elem] : mesh.getElements()) {
-            if (elem.partId == partConfig.pid) {
-                for (int i = 0; i < Element::NUM_NODES; ++i) {
-                    partNodeIds.insert(elem.nodeIds[i]);
-                }
-            }
+            if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
         }
 
         // Count shared nodes
@@ -409,13 +406,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             swellingCards += buf;
 
             // Collect nodes for this part for *INITIAL_TEMPERATURE
+            // 2차 솔리드는 중간절점까지 — 온도를 코너에만 주면 중간절점이 0 도라 요소 안 팽창이 고르지 않다(2026-12-04)
             std::set<int> partNodeIds;
             for (const auto& [eid, elem] : mesh.getElements()) {
-                if (elem.partId == partConfig.pid) {
-                    for (int i = 0; i < Element::NUM_NODES; ++i) {
-                        partNodeIds.insert(elem.nodeIds[i]);
-                    }
-                }
+                if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
             }
             swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
             swellingCards += "$#     nid      temp       loc\n";

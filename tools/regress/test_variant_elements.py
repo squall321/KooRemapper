@@ -31,6 +31,9 @@
   W-6 ★matswap · matdb — COMPOSITE 층이 쓰는 MID 는 지우지 않는다(matdb 의 고아 재질 지우기도)
   W-7 ★unfold — 굽은 덱의 육면체 셋을 `_ORTHO` 로 — 펴고 그 카드(A · D 줄)째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」 rc 1) ·
       `_H20` 으로 — 중간절점을 다시 짓지 못해 rc 1 · 산출 없음(코너 여덟만 `_H20` 아래 쓰던 것을 막았다)
+  W-8 ★bend · squeeze(단독 · assemble) · indent · warpage(deform) · applyfold — 2차 솔리드(`_H20` 파트 904 · ELFORM 23 맨 두 카드 파트 911)의 중간절점도 옮긴다:
+      중간절점 셋마다 같은 자리의 쌍둥이 절점(같은 파트의 `_H8TOH20` 작은 육면체 꼭짓점)을 두고 — 자리의 함수인 변형은 둘을 같은 곳으로
+      옮겨야 한다(예전엔 코너만 모아 중간절점이 제자리에 남았다 — 요소가 찌그러졌다 · rc 0)
   F-1 ★refine · convert(hex20) · split · restack · merge(assemble · 단독) · elform 내림 — 변형 파트가 대상이면 rc 1 · 까닭 · 산출 없음
   F-2 tetremesh — `_ORTHO` 사면체를 다시 나누게 되면 rc 1 · meshfix — 그 파트에 변형 요소가 있으면 rc 1
 
@@ -466,6 +469,104 @@ def main():
             else:
                 check("★W-7 unfold — _H20 은 중간절점을 다시 짓지 못해 rc 1 · 산출 없음 · 「중간절점 목록이 없다」",
                       rc == 1 and not f and "중간절점 목록이 없다" in out, (rc, len(f), out[-300:]))
+
+        # W-8 절점을 옮기는 op — 2차 솔리드의 중간절점도(쌍둥이 절점과 같은 곳으로)
+        d9 = os.path.join(root, "w8")
+        os.makedirs(d9)
+        base = read(os.path.join(d, "m.k")).split("\n")
+        xyz, kw = {}, None
+        for l in base:
+            if l.startswith("*"):
+                kw = l.split()[0]
+                continue
+            if kw == "*NODE" and l.strip() and not l.startswith("$"):
+                xyz[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+        g = cards["*ELEMENT_SOLID_H20"][0]
+        h20 = [int(g[1][8 * k:8 * k + 8]) for k in range(10)] + [int(g[2][8 * k:8 * k + 8]) for k in range(10)]
+        nid = max(xyz) + 100
+        new_nodes, blocks, twins = [], [], {904: [], 911: []}
+
+        def mk(p):
+            nonlocal_n[0] += 1
+            new_nodes.append("%8d%16.6f%16.6f%16.6f" % ((nonlocal_n[0],) + tuple(p)))
+            xyz[nonlocal_n[0]] = list(p)
+            return nonlocal_n[0]
+        nonlocal_n = [nid]
+        # 파트 911 — ELFORM 23 맨 두 카드 하나(x 130 ~ 131)
+        cx = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        c911 = [mk((130.0 + a, float(b), float(c))) for a, b, c in cx]
+        e12 = ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))
+        p911 = c911 + [mk([(xyz[c911[a]][q] + xyz[c911[b]][q]) / 2 for q in range(3)]) for a, b in e12]
+        blocks += ["*ELEMENT_SOLID", "%8d%8d" % (EB + 911, PB + 11), "".join("%8d" % v for v in p911[:10]), "".join("%8d" % v for v in p911[10:])]
+        # 쌍둥이 — 중간절점 셋(아래 모서리 1-2 · 위 모서리 7-8 · 세로 모서리 2-6)마다 같은 자리 절점을 꼭짓점 1 로 둔 작은 육면체(안쪽으로 0.05)
+        tw = []
+        eid = EB + 950
+        for pid, allv in ((904, h20), (911, p911)):
+            ctr = [sum(xyz[n][q] for n in allv[:8]) / 8 for q in range(3)]
+            for k in (0, 6, 9):
+                m = allv[8 + k]
+                p0 = xyz[m]
+                dvec = [(ctr[q] - p0[q]) * 0.05 for q in range(3)]
+                t1 = mk(p0)
+                corners = [t1] + [mk([p0[q] + dvec[q] * f[q] for q in range(3)]) for f in
+                                  ((1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))]
+                eid += 1
+                tw += ["%8d%8d" % (eid, PB + pid % 100), "".join("%8d" % v for v in corners)]
+                twins[pid].append((m, t1))
+        blocks += ["*ELEMENT_SOLID_H8TOH20"] + tw
+        blocks += ["*PART", "plain23", "%10d%10d%10d" % (PB + 11, PB + 11, PB + 9), "*SECTION_SOLID", "%10d%10d" % (PB + 11, 23)]
+        k = base.index("*NODE") + 1
+        while not base[k].startswith("*"):
+            k += 1
+        base[k:k] = new_nodes
+        end = base.index("*END")
+        base[end:end] = blocks
+        write(os.path.join(d9, "m.k"), "\n".join(base))
+        write(os.path.join(d9, "warp.dat"), "10 20 40 20 10\n20 50 100 50 20\n40 100 200 100 40\n20 50 100 50 20\n10 20 40 20 10\n")
+
+        def node_xyz(path):
+            nd, kw = {}, None
+            for l in read(path).split("\n"):
+                if l.startswith("*"):
+                    kw = l.split()[0]
+                    continue
+                if kw == "*NODE" and l.strip() and not l.startswith("$"):
+                    nd[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+            return nd
+        for pid in (904, 911):
+            x0 = min(xyz[n][0] for n in (h20 if pid == 904 else p911)[:8])
+            runs = {
+                "bend": ("bend", "b.yaml", "b.k", "base_model: m.k\noutput: b\nmaterial:\n  E: 210000\n  nu: 0.3\noperations:\n  - type: bend\n"
+                         "    target_pid: %d\n    plane: xy\n    mode: deform\n    source: formula\n    expression: \"0.1 * sin(pi*x1/L1)\"\n" % (PB + pid % 100)),
+                "squeeze": ("squeeze", "s.yaml", "s.k", "parts:\n  - pid: %d\n    eps_x: -0.02\n    eps_y: -0.01\n    eps_z: 0.01\n"
+                            "material:\n  E: 210000.0\n  nu: 0.3\n" % (PB + pid % 100)),
+                "indent": ("indent", "i.yaml", "i.k", "base_model: m.k\noutput: i\noperations:\n  - type: indent\n    target_pid: %d\n    plane: xy\n"
+                           "    direction: -z\n    depth: 0.2\n    r1: 0.3\n    r2: 0.6\n    bottom_ratio: 0.0\n    stress: false\n    shape:\n"
+                           "      type: polygon\n      points:\n        - [%g, 0.3]\n        - [%g, 0.3]\n        - [%g, 0.7]\n        - [%g, 0.7]\n"
+                           % (PB + pid % 100, x0 + 0.3, x0 + 0.7, x0 + 0.7, x0 + 0.3)),
+                "asm-sq": ("assemble", "a.yaml", "a.k", "base_model: m.k\noutput: a\nmaterial:\n  E: 210000\n  nu: 0.3\noperations:\n"
+                           "  - type: squeeze\n    target_pid: %d\n    eps_x: -0.02\n    eps_y: -0.01\n    eps_z: 0.01\n" % (PB + pid % 100)),
+                "fold": ("applyfold", "f.yaml", "f.k", "model: m.k\ngroups: g.yaml\noutput: f\n"),
+                "warpage": ("warpage", "w.yaml", "w.k", "base_model: m.k\noutput: w\nmaterial:\n  E: 210000\n  nu: 0.3\noperations:\n  - type: warpage\n"
+                            "    target_pid: %d\n    dat_file: warp.dat\n    plane: xy\n    deflection_axis: +z\n    unit: mm\n    mode: deform\n"
+                            % (PB + pid % 100)),
+            }
+            write(os.path.join(d9, "g.yaml"), "groups:\n  - parts: [%d]\n    angle: 30\n    axis: [0, 0, 1]\n    pivot: [%g, 0, 0]\n"
+                                              "    slide: 0\n" % (PB + pid % 100, x0))
+            for name, (op, y, outk, text) in runs.items():
+                write(os.path.join(d9, y), text)
+                args = (op, "m.k", y, outk[:-2]) if op == "squeeze" else (op, y)
+                rc, out = run(binary, d9, *args)
+                o = node_xyz(os.path.join(d9, outk)) if rc == 0 and os.path.exists(os.path.join(d9, outk)) else {}
+                pairs = twins[pid]
+                same = bool(o) and all(max(abs(o[m][q] - o[t][q]) for q in range(3)) < 1e-6 for m, t in pairs)
+                moved = bool(o) and any(max(abs(o[m][q] - xyz[m][q]) for q in range(3)) > 1e-6 for m, _ in pairs)
+                check("★W-8 %-7s %s — 중간절점 셋이 쌍둥이 절점과 같은 곳(1e-6) · 옮겨졌다" %
+                      (name, "_H20 파트 904" if pid == 904 else "ELFORM 23 맨 카드 파트 911"),
+                      rc == 0 and same and moved,
+                      (rc, [(m, o.get(m), o.get(t)) for m, t in pairs][:2] if o else None, out[-300:]))
+                if os.path.exists(os.path.join(d9, outk)):
+                    os.remove(os.path.join(d9, outk))
 
         print("[F 덧카드를 물려줄 규칙이 없는 op — 거절]")
         ops = [

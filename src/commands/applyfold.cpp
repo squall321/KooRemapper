@@ -233,10 +233,11 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
 
     // 파트별 절점 — 절점에는 파트가 없으니 요소에서 모은다
     std::map<int, std::set<int>> partNodes;
+    // 2차 솔리드는 중간절점까지 — 강체 변환(applyRigidTransform)이 중간절점도 옮긴다. 여기서 코너만 세면 옮긴 중간절점이
+    // 「옮기지 말아야 할 절점」 으로 잡힌다(2026-12-04 · D17 op 사례)
     for (const auto& [eid, e] : mesh.elements) {
         (void)eid;
-        for (int nid : e.nodeIds)
-            if (nid > 0) partNodes[e.partId].insert(nid);
+        mesh.forEachElementNode(e, [&](int nid) { partNodes[e.partId].insert(nid); });
     }
 
     // ★ 안전장치 ① — yaml 이 가리키는 파트가 덱에 **다 있나**

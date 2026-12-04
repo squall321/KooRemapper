@@ -542,10 +542,14 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 - **map 은 2차 솔리드의 중간절점도 옮깁니다**(2026-12-04) — `_H20` 변형도 ELFORM 23 맨 두 카드도. 이 전 판은 코너만 「요소가 쓰는 절점」 으로
   세어 중간절점을 고아로 그대로 두었고(「Orphan nodes passed through unchanged」 — 요소가 찌그러졌다) 맨 카드는 코너 여덟의 한 줄 꼴로 써
   중간절점이 덱에서 빠졌습니다(rc 0). 이제 카드는 절점 전부(표준 두 카드 꼴 — 그 블록의 1차 카드도 같은 꼴)로 씁니다.
+- **절점을 옮기는 op 도 중간절점을 옮깁니다**(2026-12-04) — bend · squeeze(단독 · assemble) · indent · warpage(`mode: deform`) · applyfold 가
+  대상 파트의 절점을 코너로만 모아 2차 솔리드(`_H20` · ELFORM 23 맨 카드)의 중간절점이 제자리에 남았습니다(요소가 찌그러졌다 · rc 0).
+  이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 부풂(`*INITIAL_TEMPERATURE_NODE`)도 중간절점에 씁니다. 응력 셈은
+  지금처럼 코너로 잰 요소 중심입니다.
 - **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14).
 - **ORTHO 방향 · BETA 는 돌리지 않습니다** — map · bend · warpage 처럼 절점을 옮기는 op 도 A · D(전역 좌표)를 원문 그대로 둡니다. 휜 뒤 재질
   방향을 따라 돌릴지는 아직 정하지 않았습니다.
-- 회귀 `test_variant_elements.py`(R · W · F 31 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
+- 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
