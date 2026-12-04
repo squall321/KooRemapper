@@ -465,6 +465,39 @@ async def test_the_same_job_key_is_not_ingested_twice(db, owner, slurm):
     assert len(slurm.calls) == calls, "이미 있는 키는 다시 받지 않는다"
 
 
+@needs_sphere
+@_aio
+@pytest.mark.parametrize("with_package", [True, False])
+async def test_a_job_closed_on_an_existing_report_records_that_reports_package_state(db, owner, slurm, with_package):
+    """사용자 결정 12-03 2f — 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫는 잡은 꾸러미 단계를 타지 않는다. 예전엔 원장에
+    `ontology` 칸이 없어 get_job 의 `external.ontology` 가 null 이었다. 이제 그 리포트에 실린 꾸러미의 상태를 적는다 — 실렸으면 `loaded`
+    와 그 sha256, 아니면 `unknown`(이 잡은 매니페스트를 받지 않아 꾸러미가 있었는지 모른다 — 새 상태 없이 D10 ③ 의 낱말)과 그 경고."""
+    from app.modules.jobs.schemas import external_summary
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    m = _manifest(raw)
+    slurm.files[REPORT] = raw
+    if with_package:
+        pkg = _package_for(raw)
+        m["reports"][0]["ontology"] = _onto_field(pkg)
+        slurm.files[ONTO] = pkg
+    slurm.manifest = m
+    first = await _reserved(db, u, s)
+    await _poll(db, first)
+    assert first.external_ref["ontology"]["state"] == ("loaded" if with_package else "no_field"), first.external_ref
+    second = await _reserved(db, u, s)
+    assert second.status == "succeeded" and second.external_ref["already_ingested"] is True
+    onto = second.external_ref["ontology"]
+    if with_package:
+        assert onto == {"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}, onto
+        assert not [w for w in second.warnings or [] if "온톨로지" in w], second.warnings
+    else:
+        assert onto == {"state": "unknown", "why": pr.PACKAGE_NOT_ON_EXISTING}, onto
+        assert [w for w in second.warnings or [] if "실렸는지 모른다" in w], second.warnings
+    out = external_summary(second.external_kind, second.external_ref)["ontology"]     # get_job 의 가린 꼴
+    assert out["state"] == onto["state"], out
+
+
 @_aio
 async def test_a_missing_report_fails_with_the_manifests_own_words(db, owner, slurm):
     u, s = owner
@@ -849,10 +882,12 @@ async def test_a_bridge_failure_while_attaching_does_not_stop_the_scan(db, owner
         await db.refresh(j)
         states.append((j.status, (j.external_ref or {}).get("ontology")))
     assert [st for st, _ in states] == ["succeeded", "succeeded"], states
-    loaded = [o for _, o in states if o and o.get("state") == "loaded"]
+    loaded = [o for _, o in states if o and o.get("state") == "loaded" and "rows" in o]
     assert len(loaded) == 1, states          # 둘째 잡은 같은 키 — 먼저 반입한 리포트를 알린다(7-2)
     assert loaded[0]["bridges"] == {"error": "RuntimeError: 다리 계획이 깨졌다(시험)"} and loaded[0]["rows"]["cae_part"] == 23
-    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o and o.get("state") == "loaded"))
+    # 둘째 잡은 꾸러미 단계를 타지 않고 그 리포트에 실린 꾸러미의 상태를 적는다(사용자 결정 12-03 2f)
+    assert [o for _, o in states if o is not loaded[0]] == [{"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}], states
+    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o is loaded[0]))
     assert any("코어 다리를 못 지었다" in w and "다리 계획이 깨졌다" in w for w in j.warnings or []), j.warnings
 
 

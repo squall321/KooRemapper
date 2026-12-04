@@ -133,6 +133,10 @@ def _succeed(job: Job, report: ImpactReport, *, already: bool = False) -> None:
     if already:
         job.warnings = [*(job.warnings or []),
                         f"같은 잡 키({report.external_job_key})의 리포트가 이미 있어 새로 반입하지 않았다 — 리포트 {report.id}"]
+        # 꾸러미 단계를 타지 않는다 — 그 리포트에 실린 꾸러미의 상태를 적는다(사용자 결정 12-03 2f · 예전엔 칸이 없었다). 걸기 전에 닫는
+        # 길(`start`)은 외부 종류가 아직 비어 get_job 의 `external` 이 null 이었다 — 같은 종류를 적어 그 칸이 보이게 한다
+        job.external_kind = KIND
+        _set_package_state(job, _existing_package_state(report))
     elif report.source_file_id:
         job.output_file_ids = [report.source_file_id]
 
@@ -669,7 +673,7 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
     # ★이 단계에서 스캔이 취소되거나(재기동 — `CancelledError` 는 잡지 않는다) 원장을 적어 굳히기 전에 연결이 끊겨도 칸과 경고는 남는다 —
     # 반입 커밋이 꾸러미 칸의 첫 상태(꾸러미가 있으면 `unknown` 「꾸러미 단계가 끝나지 않았다」 와 그 경고)를 이미 굳혔고(`settle`), 이
     # 단계가 끝나면 그것을 바꾼다(검토 3차 11-14 결함 2a · 2c · 2d — 예전엔 잡은 성공인데 칸도 경고도 없었다). 같은 잡 키의 리포트가 이미
-    # 있어 닫는 길(`already_ingested`)은 이 단계를 타지 않는다.
+    # 있어 닫는 길(`already_ingested`)은 이 단계를 타지 않고 그 리포트에 실린 꾸러미의 상태를 적는다(`_existing_package_state`).
     jid, rid = job.id, report.id
     await db.commit()
     try:
@@ -700,6 +704,18 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
 
 
 PACKAGE_PENDING = "꾸러미 단계가 끝나지 않았다 — 반입 · 잡 성공을 굳힌 뒤 싣는 중이거나 그사이 끊겼다(재기동 · 연결 끊김)"
+PACKAGE_NOT_ON_EXISTING = ("같은 잡 키의 리포트가 이미 있어 반입하지 않았다 — 그 리포트에 실린 꾸러미가 없다(이 잡은 귀환 매니페스트를 "
+                           "받지 않아 꾸러미가 있었는지 모른다 · 먼저 반입한 잡이 아직 싣는 중일 수 있다)")
+
+
+def _existing_package_state(report: ImpactReport) -> dict:
+    """같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫는 잡(`already_ingested`)의 원장 칸 — 그 리포트에 실린 꾸러미의 상태(사용자 결정
+    12-03 2f — 새 상태 없이). 실렸으면 `loaded` 와 그 sha256, 아니면 `unknown` — 이 잡은 매니페스트를 받지 않아 꾸러미가 있었는지
+    모른다(`PACKAGE_NOT_ON_EXISTING`)."""
+    onto = report.ontology if isinstance(report.ontology, dict) else {}
+    if onto.get("sha256"):
+        return {"state": "loaded", "sha256": onto["sha256"]}
+    return {"state": "unknown", "why": PACKAGE_NOT_ON_EXISTING}
 
 
 def _package_state_before(entry: dict) -> dict:
