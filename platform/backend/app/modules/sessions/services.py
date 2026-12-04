@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Optional
 
 import ulid
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Job, Session, SessionFile, User
+from app.models import ImpactReport, Job, Session, SessionFile, User
+from app.modules.auto import services as auto_svc
 from app.shared import visibility as vis
 from app.runner.kfile_inspect import inspect_kfile
 from app.runner.kfile_modelmeta import run_modelmeta
@@ -84,10 +86,12 @@ async def get_viewable_session(
 async def get_viewable_file(
     db: AsyncSession, viewer: User, session_id: str, file_id: int
 ) -> Optional[SessionFile]:
-    """읽기용 파일 — 세션이 보이면 그 안의 파일도 보인다."""
+    """읽기용 파일 — 세션이 보이면 그 안의 파일도 보인다. 부른 사람이 낸 자동 실행의 실행 세션이면 그 파일도(세션은 비공개 그대로 —
+    auto/services.submitted_run_sessions)."""
     sess = await get_viewable_session(db, viewer, session_id)
     if sess is None:
-        return None
+        if not await auto_svc.is_submitted_run_session(db, viewer, session_id):
+            return None
     f = await db.get(SessionFile, file_id)
     if f is None or f.session_id != session_id:
         return None
@@ -133,6 +137,29 @@ async def get_owned_file(
     return f
 
 
+def _reserve_name(sess_dir: Path, safe: str) -> tuple[str, Path, int]:
+    """올린 이름의 자리를 **원자적으로** 잡는다 — foo.k, foo_1.k, …(하위 폴더 안에서 센다) 가운데 처음 비어 있던 자리를 `O_CREAT | O_EXCL`
+    로 만든다 → (이름, 경로, 쓰기로 연 fd). 만든 쪽만 그 자리를 갖는다 — 같은 이름을 같은 순간 올린 둘이 한 자리를 고를 수 없다. 예전엔
+    `exists()` 로 고르고 나중에(쓰레드에서) 써서 둘이 한 파일을 덮어쓰고, 검사 중에 끊긴 쪽의 정리가 남이 굳힌 파일을 지웠다(최종 검토
+    12-04)."""
+    parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
+    stem, suffix = Path(base).stem, Path(base).suffix
+    n = 0
+    while True:
+        name = safe if n == 0 else (f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}")
+        dest = storage.resolve_within(sess_dir, name)   # 쓰기 직전 두 번째 방어
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return name, dest, os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            n += 1
+
+
+def _write_fd(fd: int, raw: bytes) -> None:
+    with os.fdopen(fd, "wb") as f:
+        f.write(raw)
+
+
 async def add_uploaded_file(
     db: AsyncSession,
     session: Session,
@@ -149,34 +176,36 @@ async def add_uploaded_file(
     """
     safe = storage.safe_relpath(filename)
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = storage.resolve_within(sess_dir, safe)   # 쓰기 직전 두 번째 방어
-    # de-dup name collisions: foo.k, foo_1.k, ... (하위 폴더 안에서 센다)
-    if dest.exists():
-        parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
-        stem, suffix = Path(base).stem, Path(base).suffix
-        n = 1
-        while (sess_dir / (f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}")).exists():
-            n += 1
-        safe = f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}"
-        dest = storage.resolve_within(sess_dir, safe)
-    # Offload the blocking I/O + `info` subprocess (up to 120s) off the event loop
-    # so one upload doesn't stall the single-process API for all other requests.
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(dest.write_bytes, raw)
-
+    # 자리를 원자적으로 잡는다(이름이 겹치면 foo_1.k, … — `_reserve_name`). 잡은 자리의 파일은 이 올리기가 만든 것이다
+    safe, dest, fd = _reserve_name(sess_dir, safe)
     rel = f"{session.storage_path}/{safe}"
-    meta = await asyncio.to_thread(inspect_kfile, dest)
-    sha = await asyncio.to_thread(storage.sha256_of, dest)
-    row = SessionFile(
-        session_id=session.id,
-        filename=safe,
-        rel_path=rel,
-        kind=kind,
-        size_bytes=dest.stat().st_size,
-        sha256=sha,
-        meta=meta,
-    )
-    db.add(row)
+    try:
+        # Offload the blocking I/O + `info` subprocess (up to 120s) off the event loop
+        # so one upload doesn't stall the single-process API for all other requests.
+        await asyncio.to_thread(_write_fd, fd, raw)
+        # 덱 검사(info · modelmeta — 덱 하나에 최대 240초)가 도는 동안 트랜잭션을 열어 두지 않는다 — 세션을 읽은(부르는 쪽) 트랜잭션을
+        # 여기서 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한
+        # 트랜잭션에서 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
+        await db.commit()
+        meta = await asyncio.to_thread(inspect_kfile, dest)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+        row = SessionFile(
+            session_id=session.id,
+            filename=safe,
+            rel_path=rel,
+            kind=kind,
+            size_bytes=dest.stat().st_size,
+            sha256=sha,
+            meta=meta,
+        )
+        db.add(row)
+        await db.flush()                # 행 넣기의 거절(세션이 그사이 지워져 FK …)은 굳히기 전에 여기서 난다
+    except BaseException:
+        # 쓰기 · 검사 · 지문 · 행 넣기가 깨졌다(끊김 · 취소 포함) — 행은 굳지 않으니 방금 쓴 파일도 지운다(자리는 위에서 O_EXCL 로 이
+        # 올리기가 만들었다 — 남의 파일이 아니다). 예전엔 행 없는 파일이 남아 같은 이름의 다음 올리기가 옆 이름으로 비켜 갔다. 굳히는 문장
+        # (아래 commit)이 깨진 것은 굳었는지 몰라 건드리지 않는다
+        dest.unlink(missing_ok=True)
+        raise
     await db.commit()
     await db.refresh(row)
     await _reinspect_includers(db, session, safe, row.id)
@@ -197,21 +226,28 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
     한 번이다(큰 마스터면 그 업로드가 그만큼 걸린다). 맞춤 규칙은 `include_status` 와 같다(경로 · 이름).
     """
     base = new_filename.rsplit("/", 1)[-1]
-    redone: list[str] = []
+    targets = []
     for f in await list_files(db, session.id):
         if f.id == skip_id or not isinstance(f.meta, dict):
             continue
         incs = f.meta.get("includes") or []
         if not any(_norm_include(r) == new_filename or _norm_include(r).rsplit("/", 1)[-1] == base for r in incs):
             continue
-        meta = await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path))
+        targets.append(f)
+    if not targets:
+        return []
+    # 읽기는 끝났다 — 가리키는 덱을 다시 재는 동안(덱마다 최대 240초) 트랜잭션을 열어 두지 않는다(울타리). 잰 값은 끝에 한 트랜잭션에서
+    # 적는다(예전처럼 한 커밋 — 재다 깨지면 아무것도 바꾸지 않는다).
+    await db.commit()
+    metas = [await asyncio.to_thread(inspect_kfile, storage.abs_path(f.rel_path)) for f in targets]
+    redone: list[str] = []
+    for f, meta in zip(targets, metas):
         # 출처(같은 그룹 공유로 가져온 파일)는 잰 값이 아니다 — 다시 재도 남긴다(12-01 — 덱 · 인클루드를 함께 가져오면 덱의 출처가 사라졌다)
         if isinstance(meta, dict) and "imported_from" in f.meta:
             meta["imported_from"] = f.meta["imported_from"]
         f.meta = meta
         redone.append(f.filename)
-    if redone:
-        await db.commit()
+    await db.commit()
     return redone
 
 
@@ -293,9 +329,11 @@ async def run_file_connectivity(
 ) -> dict:
     """온디맨드 connectivity 재추출 (detect=기하 탐지). 결과를 file.meta 에 갱신.
 
-    modelmeta 는 별도 프로세스라 이벤트 루프를 막지 않게 스레드로 오프로드한다.
+    modelmeta 는 별도 프로세스라 이벤트 루프를 막지 않게 스레드로 오프로드한다. 도는 동안(최대 300초) 트랜잭션을 열어 두지 않는다 — 파일 행을
+    읽은 트랜잭션을 끝내고 부른 뒤 결과는 새 트랜잭션에서 적는다(바뀐 것 목록의 울타리 · 검토 3차). 읽은 객체는 만료되지 않는다.
     """
     p = storage.abs_path(f.rel_path)
+    await db.commit()
     mm = await asyncio.to_thread(run_modelmeta, p, detect=detect, timeout=300)
     if mm is not None:
         meta = dict(f.meta or {})
@@ -306,14 +344,29 @@ async def run_file_connectivity(
     return mm or {"error": "not a keyword deck"}
 
 
+# ★지우기의 잠금 차례는 하나다 — 세션 행 → 리포트 행(id 차례) → 파일 행. 꾸러미 붙이기(세션 KEY SHARE → 리포트), 자동 잇기 회차 ·
+#   받기 반영(리포트 id 차례), 리포트 지우기(리포트 → 그 파일들)와 같다. 파일 행 · 세션 행을 지우면 FK 연쇄(SET NULL · CASCADE)가 리포트
+#   행에 닿는데, 그 차례가 위와 거꾸로면 교착이었다(검토 3차 11-14 SRC-08 결함 8 · 재검토 F-03 — main 에도 있던 것).
+async def _lock_reports_of_session(db: AsyncSession, session_id: str) -> None:
+    await db.execute(select(ImpactReport.id).where(ImpactReport.session_id == session_id)
+                     .order_by(ImpactReport.id).with_for_update())
+
+
 async def delete_file(db: AsyncSession, f: SessionFile) -> None:
-    p = storage.abs_path(f.rel_path)
+    """파일 하나를 지운다 — 이 파일을 가리키는 리포트 행(원본 HTML · 시나리오 · K 파일 — FK SET NULL)을 먼저 id 차례로 잠그고 그다음 파일
+    행이다(위 잠금 차례). 그사이 리포트 지우기가 이 파일 행까지 지웠으면 지울 행이 없다. 디스크 파일은 행이 굳은 뒤에 지운다 — 커밋이
+    깨지면 행이 그대로라 파일도 그대로여야 한다(리포트 지우기의 꾸러미 파일과 같은 규칙 · 결함 10)."""
+    fid, p = f.id, storage.abs_path(f.rel_path)
+    await db.execute(select(ImpactReport.id).where(or_(
+        ImpactReport.source_file_id == fid, ImpactReport.scenario_file_id == fid, ImpactReport.source_kfile_id == fid))
+        .order_by(ImpactReport.id).with_for_update())
+    if (await db.execute(select(SessionFile.id).where(SessionFile.id == fid).with_for_update())).scalar_one_or_none() is not None:
+        await db.delete(f)
+    await db.commit()
     try:
         p.unlink(missing_ok=True)
     except OSError:
         pass
-    await db.delete(f)
-    await db.commit()
 
 
 # 세션 삭제 시 도는 잡이 멈출 때까지 기다리는 상한. 사용자는 삭제를 눌렀으니 무한정 붙잡지
@@ -389,8 +442,18 @@ async def delete_session(db: AsyncSession, session: Session) -> None:
             "(그 잡은 러너가 크래시 로그로 남긴다)",
             session.id, ",".join(stuck), _STOP_WAIT_SEC,
         )
-    # remove files on disk
-    d = storage.session_abs_dir(session.user_id, session.id)
+    # 행 먼저 — 세션 행을 잠그고(붙이기의 KEY SHARE · 진행 중인 반입 뒤에 선다) 그 리포트 행을 id 차례로 잠근 뒤 지운다(위 잠금 차례).
+    # 연쇄는 리포트를 힙 차례로 지워 자동 잇기 회차와 교착했다(재검토 F-03). 폴더는 행이 굳은 **뒤에** 지운다 — 예전엔 폴더부터 지우고 세션
+    # 행 앞에서 기다려, 그새 붙이기가 다시 만든 폴더에 쓴 꾸러미 파일이 주인 없이 남았고(결함 9), 행 지우기가 깨지면(교착의 희생) 행은
+    # 있는데 파일이 없는 세션이 남았다.
+    sid, uid = session.id, session.user_id
+    if (await db.execute(select(Session.id).where(Session.id == sid).with_for_update())).scalar_one_or_none() is None:
+        await db.commit()
+        return                  # 그사이 다른 지우기가 굳혔다 — 폴더도 그쪽이 지운다
+    await _lock_reports_of_session(db, sid)
+    await db.delete(session)
+    await db.commit()
+    d = storage.session_abs_dir(uid, sid)
     if d.exists():
         shutil.rmtree(d, ignore_errors=True)
         if d.exists():
@@ -406,7 +469,5 @@ async def delete_session(db: AsyncSession, session: Session) -> None:
                 logger.warning(
                     "session %s 삭제: 폴더가 남았다(항목 %d개, 그중 .nfs* %d개) — 다른 노드가 아직 파일을 "
                     "쥐고 있을 수 있다",
-                    session.id, len(left), sum(x.name.startswith(".nfs") for x in left),
+                    sid, len(left), sum(x.name.startswith(".nfs") for x in left),
                 )
-    await db.delete(session)
-    await db.commit()

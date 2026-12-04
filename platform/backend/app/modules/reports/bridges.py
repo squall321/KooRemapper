@@ -3,12 +3,14 @@
 `docs/01-plan/features/corelink-src08-11.plan.md`, 계약 HWAXPortal `docs/core-link/design.md` §8.
 
 다리 셋은 자체 정의(`platform/core/ontology/dynaforge-core.json`)의 관계다 — 끝 타입 · 카디널리티는 그 파일에서 읽는다(코드에
-두 벌을 두지 않는다). 코드가 정하는 것은 **해석 객체를 부르는 칸**(`NAME_PROP`) 하나다.
+두 벌을 두지 않는다). 코드가 정하는 것은 **해석 객체를 부르는 칸**(`NAME_PROP`) 하나다(소견은 칸 둘의 차례 — 아래).
   ★`maps_to` 는 StepForge 와 **같은 정의**다(사용자 결정 11-11) — 두 앱이 같은 블록을 바이트 그대로 싣는다(출발 `part_role` · `cae_part` ·
   `cad_part` — ST-25 11-26, 근거 층 human · other · rule — other 는 StepForge 의 값이라 우리는 쓰지 않는다 · 맞은 칸 label_en 은 그쪽 규칙 선의 값). 그 설명은 앱 중립이라 **우리 쪽 규칙은 여기(아래)와
   MCP `report_cae` 설명에 둔다** — 정확 일치만 규칙 선 · 후보 · 사람 선은 다시 붙여도 남는다 · 끊긴 사람 선 · 이름 바뀐 사람 선.
   - 파트(cae_part)는 이름(`name` — 덱 *PART 제목).
-  - 소견(cae_finding)은 제목(`title`) — 해석 어휘에 고장 종류를 따로 적는 칸이 없고 제목이 판정 문장이다.
+  - 소견(cae_finding)은 고장 종류(`failure_mode` — 해석 어휘 0.6 부터 선택 칸, 코어 고장모드의 이름이나 별칭)가 있으면 그것, 없으면
+    제목(`title` — 판정 문장이라 대개 파트 이름 · 수치를 품어 규칙 선이 드물다). 고장 종류가 있는데 안 맞으면 제목으로 다시 견주지
+    않는다(그 글로 후보 · 못 붙임이다 — 사용자 결정 「고장 종류 칸까지 넣어 0.6」 · 코어 다리 규칙 선도 이 칸을 읽는다).
   - 캠페인(cae_campaign)은 해석 종류(`scenario_kind` — drop_all_angle · impact_all_position · single_run).
 
 **정확**은 앞뒤 공백만 걷고 글자 그대로 견주는 것이다(대소문자 · 구분기호 그대로 — 과제 잇기 `ontology.services.resolve_task` 와
@@ -19,18 +21,19 @@
     않는다.
   - 둘 다 — 맞은 칸이 모두 객체 하나를 가리켜야 하고(아니면 후보) 살아 있는 객체가 먼저다(사용자 결정 11-12).
     다만 판정까지 같지는 않다(검토 3차 11-14 결함 5 · F-04 · F-05). 우리 별칭이 그만 쓴 객체를 가리키는데 살아 있는 객체가 글자로
-    맞으면 다리는 긋지 않고 후보로 내고(아래 ★) 과제 잇기는 살아 있는 과제로 잇는다. 우리 별칭의 끝이 허브가 key 를 바꾼 옛 key 면
-    다리는 끝이 거울에 없는 별칭으로 보고(엇갈림 — 아래 ★) 과제 잇기는 지금 key 의 과제로 본다. 어느 쪽으로 맞출지는 정하지 않았다.
+    맞으면 다리는 긋지 않고 후보로 내고(아래 ★) 과제 잇기는 살아 있는 과제로 잇는다. 어느 쪽으로 맞출지는 정하지 않았다. 우리 별칭의
+    끝은 둘이 같다(사용자 결정 D10 ① — 아래 ★).
   ★이 칸들이 모두 **코어 객체 하나**로 모일 때만 규칙 선이다. 칸끼리 엇갈리면(우리 별칭은 X 인데 다른 객체 Y 의 key · 이름 ·
   허브 별칭이 같은 글) 어느 쪽도 정하지 않고 둘 다 후보로 낸다 — 예전에는 우리 별칭이 먼저라 X 로 그었다(검토 11-11 — 과제 잇기도
   같은 규칙으로 바뀐다). 여러 칸이 같은 객체를 가리키면 맞은 칸(`matched_by`)은 우리 별칭 > key > 이름 > 허브 별칭 > 옛 key 차례로
   하나를 적는다.
-  ★우리 별칭의 끝이 거울에 없어도(허브에서 지워짐 · 허브가 key 를 바꿔 옛 key 를 가리킴 · 받은 적 없음) 엇갈림이다 — 사람이 그 글을
-  다른 객체로 정했다는 기록이라, 다른 칸이 한 객체로 맞아도 규칙 선을 긋지 않고 후보로 낸다(그 끝은 거울에 없어 확정할 수 없으니
-  후보로 내지 않는다). 예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다(검토 2차 11-11 항목 9).
-  그 까닭이 보이는 것은 살아 있는 객체가 글자 그대로 맞을 때뿐이다 — 그 별칭 혼자이거나 느슨한 후보 · 그만 쓴 객체만 맞으면 그 별칭은
-  어디에도 나오지 않고, 살아 있는 것이 하나도 안 맞고 그만 쓴 객체 하나가 글자 그대로 맞아도 선을 긋지 않아 못 붙임이 된다(아래
-  「글자 그대로 하나면 규칙 선」 의 예외다 — 검토 3차 11-14 결함 13a · 13b. 까닭을 보일 칸이 아직 없다).
+  ★우리 별칭의 끝은 따라간다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다) — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지).
+  따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 합친 곳도 살아 있지 않음) 엇갈림이다 — 사람이 그 글을 그 객체로
+  정했다는 기록이라, 다른 칸이 한 객체로 맞아도 규칙 선을 긋지 않는다(예전에는 그런 별칭을 조용히 건너뛰어 다른 객체로 그었다 — 검토 2차
+  11-11 항목 9). 그 끝은 **까닭 · 처지(`dst_state` — 과제 `task_state` 와 같은 낱말로 그 끝의 처지다. 합쳐졌으면 merged 이고 까닭이 합친
+  곳과 그 처지를 댄다)와 함께 후보 맨 앞**에 나온다 — 확정은 거울에 살아 있는 것에만 되므로(422) 사람은 별칭을 고치거나 살아 있는 객체로
+  확정한다. 예전에는 그 끝을 후보로 내지 않아, 그 별칭 혼자 맞거나 그만 쓴 객체만 맞으면 까닭 없이 못 붙임이었다(검토 3차 11-14 결함
+  13a · 13b).
   ★**살아 있는 객체가 정한다**(사용자 결정 11-12). 견주기는 살아 있는 객체(그만 씀 deprecated 가 아닌 것)로 한다 — 그만 쓴 객체는
   살아 있는 맞음을 막지 못하고(같은 이름의 그만 쓴 객체가 있어도 살아 있는 하나로 긋는다) 후보로도 나오지 않는다(10-30 결정).
   살아 있는 객체가 하나도 안 맞을 때만(글자 그대로도 후보로도) 그만 쓴 객체가 센다 — 글자 그대로 하나면 규칙 선을 긋고 보기에서 그
@@ -46,8 +49,9 @@
 **선은 리포트에 묶인다**(`report_id`) — 리포트를 지우면 함께 사라지고 읽기는 리포트 가시성을 따른다(10-31 결정 — 리포트 행은
 전사 보기에 내지 않는다). 규칙 선(`basis: rule`)은 다시 지을 때마다 걷고 다시 긋는다. 사람 선(`basis: human`)은 다시 붙여도
 지우지 않는다(`attach_ontology` 가 사람 선만 남기고 리포트의 선을 걷는다). 가리키던 해석 객체가 다시 반입에서 사라지면 지우지 않고
-「끊긴 사람 선」(stale)으로 보인다. 같은 key 인데 **부르는 이름**(위의 칸 — 파트 name · 소견 title · 캠페인 scenario_kind. 객체
-이름 label 이 아니다 — 캠페인 이름만 바뀌고 종류가 그대로면 같은 다리다)이 바뀌어 다시 반입되면(확정 때 남긴 `src_label` 과 다르면)
+「끊긴 사람 선」(stale)으로 보인다. 같은 key 인데 **부르는 이름**(위의 칸 — 파트 name · 소견 failure_mode(없으면 title) · 캠페인
+scenario_kind. 객체 이름 label 이 아니다 — 캠페인 이름만 바뀌고 종류가 그대로면 같은 다리다)이 바뀌어 다시 반입되면(확정 때 남긴
+`src_label` 과 다르면 — 제목으로 확정한 소견에 고장 종류가 새로 실려도 그렇다)
 사람 선은 그대로 남고 이기지만 조용히 따라가지 않는다 — 셈 `renamed` · 보기 `drift.renamed` 로 보인다(검토 11-11 P7 · 2차 항목 8).
 같은 짝을 다시 확정하면 남긴 이름을 지금 것으로 맞춰 그 표시가 풀린다. 다대일 다리(파트 · 캠페인)는 사람 선이
 있으면 규칙이 그 객체를 건너뛴다(사람이 이긴다).
@@ -67,27 +71,35 @@ from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias, OntoObject, OntoRelation
-from app.modules.ontology.services import hub_aliases, normalize, renamed_keys
+from app.modules.ontology.services import STATE_SAID, dead_end_said, hub_aliases, hub_state, normalize, renamed_keys
 from app.reports.onto_package import VOCAB_DIR
 from app.shared.errors import short_error  # noqa: F401 — 재수출(app/shared/errors.py 로 옮겼다 — 부르는 쪽은 bridges.short_error 그대로)
 
 logger = logging.getLogger("koorm.reports")
 
 CORE_DEFS = "dynaforge-core.json"
-# 해석 객체를 부르는 칸 — 정의 파일에는 없는, 코드가 정하는 단 하나(위 머리말).
-NAME_PROP = {"cae_campaign": "scenario_kind", "cae_part": "name", "cae_finding": "title"}
+# 해석 객체를 부르는 칸 — 정의 파일에는 없는, 코드가 정하는 단 하나(위 머리말). 차례대로 보아 처음으로 빈 글이 아닌 칸이 부르는 글이다
+# (소견 — 고장 종류가 있으면 그것, 없으면 제목). 마지막 칸은 모든 받아들인 어휘 판에 있다(시험이 본다)
+NAME_PROP = {"cae_campaign": ("scenario_kind",), "cae_part": ("name",), "cae_finding": ("failure_mode", "title")}
 RULE, HUMAN = "rule", "human"
+# 규칙 선의 부른 칸(`matched_from` — 부르는 글을 해석 객체의 어느 칸에서 가져왔나)은 부르는 칸이 여럿인 다리에만 적는다 — 지금은 소견
+# (indicates: failure_mode · title). 칸이 하나인 다리(파트 · 캠페인)는 늘 그 칸이라 적지 않는다(공유 블록 maps_to 에는 그 칸이 없다).
+# 정의 파일의 그 관계가 같은 값 목록으로 칸을 적는다(시험이 본다)
+_FROM_FIELD = "matched_from"
 CANDIDATES_PER_OBJECT = 5
 MIN_CONTAINED = 2           # 품는 쪽 후보 — 짧은 쪽이 이보다 짧으면 아무 글에나 걸린다
-RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 key · 이름 · 허브 별칭 · "
-             "옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷고) 같고 그 칸들이 모두 객체 하나를 가리킬 때. 그만 쓴(deprecated) 객체는 "
-             "살아 있는 객체가 하나도 안 맞을 때만 센다 — 글자 그대로 하나면 규칙 선(그 끝에 dst_deprecated), 여럿이거나 끝이 거울에 없는 "
-             "우리 별칭이 걸려 있으면 못 붙임(그 별칭은 살아 있는 객체가 글자 그대로 맞을 때만 후보 까닭에 보인다). "
+RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode — 없으면 title · 캠페인 scenario_kind)이 살아 있는 코어 객체의 "
+             "key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷고) 같고 그 칸들이 모두 객체 하나를 가리킬 때. "
+             "그만 쓴(deprecated) 객체는 살아 있는 객체가 하나도 안 맞을 때만 센다 — 글자 그대로 하나면 규칙 선(그 끝에 "
+             "dst_deprecated), 여럿이면 못 붙임. 우리 별칭의 끝은 따라간다(허브가 바꾼 key → 지금 key · 합쳐짐 → 합친 곳). 따라갈 곳이 "
+             "없으면(지워짐 · 받은 적 없음 · 옮김) 그 글로는 규칙 선을 긋지 않고 그 끝을 까닭 · dst_state 와 함께 후보 맨 앞에 낸다(확정할 "
+             "수 없다 — 별칭을 고친다). "
              "후보 = 여럿이 맞음(칸끼리 엇갈림 · 끝이 거울에 없거나 그만 쓴 객체인 우리 별칭 포함) · 구분기호와 대소문자만 다름 · 한쪽이 "
              "다른 쪽을 품음 — 선이 아니고 사람이 고른다(그만 쓴 객체는 후보로 안 낸다). "
              "사람 선은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 stale, 그 해석 쪽 이름이 바뀌면 drift.renamed 로 보인다(같은 짝을 "
-             "다시 확정하면 지금 이름으로 맞춘다). counts 는 지금 거울로 센 것이다 — 저장된 규칙 선과 다르면 drift 가 말한다(다시 붙이면 "
-             "맞춰진다).")
+             "다시 확정하면 지금 이름으로 맞춘다). 코어 끝의 key 가 바뀌면 허브 받기가 사람 선을 새 key 로 옮기고, 끝이 지워지거나 "
+             "합쳐지거나 옮겨지면 선은 남고 dst_state 가 그 처지를 말한다. counts 는 지금 거울로 센 것이다 — 저장된 규칙 선과 다르면 "
+             "drift 가 말한다(다시 붙이면 맞춰진다).")
 
 _WHY_SAME = {"key": "key 가 구분기호 · 대소문자만 다르다", "label": "이름이 구분기호 · 대소문자만 다르다",
              "hub_alias": "허브 별칭이 구분기호 · 대소문자만 다르다", "alias": "우리 별칭이 구분기호 · 대소문자만 다르다"}
@@ -97,6 +109,7 @@ _WHY_HELD = {"key": "코어 key 가 해석 쪽 글을 품고 있다", "label": "
              "hub_alias": "허브 별칭이 해석 쪽 글을 품고 있다", "alias": "우리 별칭이 해석 쪽 글을 품고 있다"}
 _WHY_MANY = "글자 그대로 맞는 코어 객체가 여럿이다"
 _WHY_STRAY = "글자 그대로 맞지만 우리 별칭은 거울에 없는 {key!r} 를 가리킨다"
+_WHY_DEAD_END = "우리 별칭이 가리키는 {key!r} 는 {said} — 확정할 수 없다(별칭을 고치거나 살아 있는 객체로 확정한다)"
 _WHY_GONE_ALIAS = "글자 그대로 맞지만 우리 별칭은 그만 쓴(deprecated) {key!r} 를 가리킨다"
 # 정확 일치의 칸 — 같은 객체를 여러 칸이 가리키면 맞은 칸은 이 차례로 하나를 적고, 여럿이 맞으면 후보 까닭에 칸 이름을 단다
 _EXACT_ORDER = ("alias", "key", "label", "hub_alias", "previous_key")
@@ -109,7 +122,7 @@ class Bridge:
     src_type: str
     dst_type: str
     cardinality: str
-    name_prop: str
+    name_props: tuple[str, ...]          # 부르는 칸의 차례(`NAME_PROP`)
 
     @property
     def single(self) -> bool:
@@ -174,10 +187,19 @@ def _natural(key: str) -> list:
 
 
 def _name(o: OntoObject, b: Bridge) -> str:
-    """해석 객체를 부르는 글 — 규칙이 견주는 칸(`NAME_PROP`) 그대로, 앞뒤 공백만 걷는다(`match` 의 「정확」 과 같다). 사람 선의
-    `src_label` 은 확정 때의 이 글이다 — 다시 반입해 이 글이 달라지면 renamed 다(객체 이름 label 이 아니다, 검토 2차 항목 8)."""
-    v = (o.properties or {}).get(b.name_prop)
-    return v.strip() if isinstance(v, str) else ""
+    """해석 객체를 부르는 글 — 규칙이 견주는 칸(`NAME_PROP` 차례로 처음 빈 글이 아닌 것 — 소견은 고장 종류, 없으면 제목) 그대로, 앞뒤
+    공백만 걷는다(`match` 의 「정확」 과 같다). 사람 선의 `src_label` 은 확정 때의 이 글이다 — 다시 반입해 이 글이 달라지면 renamed
+    다(객체 이름 label 이 아니다, 검토 2차 항목 8). 소견에 고장 종류가 새로 실리면 부르는 글이 제목에서 그것으로 바뀌어 renamed 다."""
+    return _called(o, b)[0]
+
+
+def _called(o: OntoObject, b: Bridge) -> tuple[str, str | None]:
+    """(부르는 글, 그 글을 가져온 칸) — 칸이 다 비면 `("", None)`. 칸은 규칙 선의 `matched_from` 이다(`_FROM_FIELD`)."""
+    for k in b.name_props:
+        v = (o.properties or {}).get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip(), k
+    return "", None
 
 
 def _order(o: OntoObject) -> tuple:
@@ -194,6 +216,8 @@ class _Pool:
     labels: dict[str, str] = field(default_factory=dict)               # 살아 있는 코어 key → 이름
     stray: dict[str, str] = field(default_factory=dict)                # 끝이 거울에 없는 우리 별칭 → 그 key — 엇갈림(후보)으로 센다
     quiet: set[str] = field(default_factory=set)                       # 그만 씀(deprecated) — 살아 있는 것이 하나도 안 맞을 때만 센다
+    # 그 끝 key → (그 끝의 이름, 그 끝의 처지 낱말 `hub_state` — dst_state, 까닭 글 `dead_end_said` — 합친 곳까지의 줄)
+    ends: dict[str, tuple[str, str, str]] = field(default_factory=dict)
 
 
 async def _pool(db, dst_type: str) -> _Pool:
@@ -212,20 +236,51 @@ async def _pool(db, dst_type: str) -> _Pool:
             pool.exact.setdefault(text, {}).setdefault(o.key, set()).add(how)
             if o.key not in quiet and normalize(text):
                 pool.names.append((o.key, normalize(text), how))
-    for old, new in (await renamed_keys(db, dst_type)).items():
+    renamed = await renamed_keys(db, dst_type)
+    for old, new in renamed.items():
         if new in pool.labels:
             pool.exact.setdefault(old, {}).setdefault(new, set()).add("previous_key")
-    for alias, key in (await db.execute(select(OntoAlias.alias, OntoAlias.key).where(
-            OntoAlias.type_slug == dst_type))).all():
-        if key in pool.labels:
-            pool.ours[alias] = key
-            if key not in quiet and normalize(alias):
-                pool.names.append((key, normalize(alias), "alias"))
+    aliases = (await db.execute(select(OntoAlias.alias, OntoAlias.key).where(OntoAlias.type_slug == dst_type))).all()
+    dead = {o.key: o for o in (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == dst_type, OntoObject.report_id.is_(None), OntoObject.source == SOURCE_HUB,
+        OntoObject.deleted.is_(True)))).scalars().all()} if any(k not in pool.labels for _, k in aliases) else {}
+    for alias, key in aliases:
+        end, path, last = _follow(key, pool.labels, renamed, dead)
+        if end is not None:
+            # 끝이 살아 있다 — 허브가 key 를 바꿨으면 지금 key, 합쳤으면 합친 곳(끝까지 — 사용자 결정 D10 ①, 과제 잇기의 별칭과 같다)
+            pool.ours[alias] = end
+            if end not in quiet and normalize(alias):
+                pool.names.append((end, normalize(alias), "alias"))
         else:
-            # 끝이 거울에 없다(지워짐 · 허브가 바꾼 옛 key · 받은 적 없음) — 그 key 로는 긋지 않고(끊긴 선이 된다), 사람이 이 글을 다른
-            # 객체로 정했다는 기록이라 다른 칸이 맞아도 그 글로는 규칙 선을 긋지 않는다(검토 2차 항목 9 — 예전에는 조용히 건너뛰었다)
+            # 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 다른 타입으로 옮김) — 그 key 로는 긋지 않고, 사람이 이 글을 그 객체로 정했다는
+            # 기록이라 다른 칸이 맞아도 그 글로는 규칙 선을 긋지 않는다(검토 2차 항목 9). 그 끝은 까닭과 함께 후보로 보인다(D10 ①)
+            # 이름 · 처지는 그 끝(path[0] — 합쳐졌으면 merged)의 것이고, 까닭은 합친 곳까지의 줄을 다 말한다(「'B' 로 합쳐졌고 'B' 는
+            # 허브에서 지워졌다」). 예전엔 마지막 행의 이름 · 처지만 실어 합쳐진 첫 걸음을 잃었다(검토 rv_beta2)
             pool.stray[alias] = key
+            first = dead.get(path[0])
+            pool.ends[key] = ((first.label or "") if first is not None else "", hub_state(first),
+                              dead_end_said(path[1:], hub_state(last)))
     return pool
+
+
+def _follow(key: str, live: dict, renamed: dict, dead: dict) -> tuple[str | None, list[str], OntoObject | None]:
+    """우리 별칭의 끝 key → (살아 있는 끝 key 또는 None, 지나온 key 들, 마지막에 본 사라진 행). 허브가 바꾼 옛 key 는 지금 key 로, 합쳐진
+    객체는 합친 곳으로 끝까지 따라간다(돌면 멈춘다 — `_HOPS` 와 같은 한도). 지나온 key 는 그 끝(바뀐 key 는 지금 key)부터 차례로 —
+    돌면 다시 만난 key 까지다."""
+    last, path = None, []
+    for _ in range(10):
+        key = renamed.get(key, key)
+        if key in live:
+            return key, [*path, key], None
+        seen = key in path
+        path.append(key)
+        if seen:
+            break
+        last = dead.get(key)
+        if last is None or not last.merged_into:
+            break
+        key = last.merged_into
+    return None, path, last
 
 
 def _rule(key: str, hows: set[str], t: str) -> dict:
@@ -237,8 +292,8 @@ def match(pool: _Pool, text: Any) -> dict:
 
     살아 있는 객체가 정한다(사용자 결정 11-12) — ① 살아 있는 객체 하나로 모이고 우리 별칭이 엇갈리지 않으면(끝이 거울에 없음 · 그만 씀)
     규칙 선 ② 아니면 살아 있는 것만 후보(글자 그대로 여럿 · 엇갈림 · 정규화) ③ 살아 있는 것이 하나도 안 맞을 때만 그만 쓴 객체 —
-    글자 그대로 하나면 규칙 선(`deprecated: True` — 보기가 그 끝을 표시한다), 여럿이거나 끝이 거울에 없는 우리 별칭이 걸려 있으면
-    못 붙임.
+    글자 그대로 하나면 규칙 선(`deprecated: True` — 보기가 그 끝을 표시한다), 여럿이면 못 붙임. 우리 별칭의 끝이 따라갈 곳 없이
+    사라졌으면 규칙 선은 없고 그 끝이 까닭 · `dst_state` 와 함께 후보 맨 앞이다(D10 ① — 그만 쓴 객체 하나가 맞아도 선이 아니다).
     """
     t = text.strip() if isinstance(text, str) else ""     # 앞뒤 공백만 걷는다(글자 견줌은 resolve_task 와 같다 — 판정은 머리말)
     if not t:
@@ -270,18 +325,24 @@ def match(pool: _Pool, text: Any) -> dict:
         if key not in best or got < best[key]:
             best[key] = got
     ranked = sorted(best.items(), key=lambda kv: (kv[1][0], kv[1][1], kv[0]))
-    options = [{"key": k, "label": pool.labels.get(k, ""), "why": why} for k, (_, _, why) in ranked[:CANDIDATES_PER_OBJECT]]
+    room = CANDIDATES_PER_OBJECT - (stray is not None)
+    options = [{"key": k, "label": pool.labels.get(k, ""), "why": why} for k, (_, _, why) in ranked[:room]]
+    if stray is not None:
+        # 우리 별칭의 끝 — 따라갈 곳이 없다(지워짐 · 받은 적 없음 · 옮김). 저절로 잇지 않고 그 끝을 까닭 · 처지(`dst_state` — 과제
+        # `task_state` 와 같은 낱말)와 함께 맨 앞에 보인다(사용자 결정 D10 ① — 과제 잇기의 별칭과 같다). 확정은 거울에 살아 있는 것에만
+        # 되므로(422) 사람은 별칭을 고치거나 살아 있는 객체로 확정한다
+        lab, st, said = pool.ends.get(stray, ("", "unknown", STATE_SAID["unknown"]))
+        options.insert(0, {"key": stray, "label": lab, "why": _WHY_DEAD_END.format(key=stray, said=said), "dst_state": st})
     if not options:
-        # 살아 있는 것이 하나도 안 맞았다 — 그만 쓴 객체가 센다. 글자 그대로 하나면 선(보기에서 그만 씀 표시), 여럿이거나 끝이 거울에
-        # 없는 우리 별칭이 걸려 있으면 못 붙임
+        # 살아 있는 것이 하나도 안 맞았다 — 그만 쓴 객체가 센다. 글자 그대로 하나면 선(보기에서 그만 씀 표시), 여럿이면 못 붙임
         dead = {k: hows for k, hows in hits.items() if k in pool.quiet}
-        if len(dead) == 1 and stray is None:
+        if len(dead) == 1:
             (key, hows), = dead.items()
             return {**_rule(key, hows, t), "deprecated": True}
         return {"verdict": "unmatched", "text": t, "options": []}
     out = {"verdict": "candidates", "text": t, "options": options}
-    if len(ranked) > CANDIDATES_PER_OBJECT:
-        out["more"] = len(ranked) - CANDIDATES_PER_OBJECT
+    if len(ranked) > room:
+        out["more"] = len(ranked) - room
     return out
 
 
@@ -321,14 +382,15 @@ async def plan(db, report: ImpactReport, *, rows: list | None = None, edges: lis
         c["objects"] += 1
         mine = human.get(o.key, set())
         c["human"] += len(mine)
-        text = (o.properties or {}).get(b.name_prop)
+        text, field = _called(o, b)
         if mine and b.single:
             states.append({"obj": o, "bridge": b, "state": "human"})
             continue
         m = match(pools[b.dst_type], text)
         if m["verdict"] == "rule" and m["key"] not in mine:
             rules.append({"relation": b.relation, "src_type": o.type_slug, "src_key": o.key, "dst_type": b.dst_type,
-                          "dst_key": m["key"], "matched_by": m["matched_by"], "matched_text": m["text"]})
+                          "dst_key": m["key"], "matched_by": m["matched_by"], "matched_text": m["text"],
+                          **({_FROM_FIELD: field} if len(b.name_props) > 1 else {})})
             c["rule"] += 1
         state = "linked" if (mine or m["verdict"] == "rule") else m["verdict"]
         if state != "linked":
@@ -382,7 +444,8 @@ async def rebuild(db, report: ImpactReport) -> dict:
         func.coalesce(OntoRelation.properties["basis"].astext, "") != HUMAN))
     db.add_all([OntoRelation(relation=r["relation"], src_type=r["src_type"], src_key=r["src_key"], dst_type=r["dst_type"],
                              dst_key=r["dst_key"], source=SOURCE_SELF, deleted=False, report_id=report.id,
-                             properties={"basis": RULE, "matched_by": r["matched_by"], "matched_text": r["matched_text"]})
+                             properties={"basis": RULE, "matched_by": r["matched_by"], "matched_text": r["matched_text"],
+                                         **({_FROM_FIELD: r[_FROM_FIELD]} if _FROM_FIELD in r else {})})
                 for r in p["rules"]])
     onto = {**(report.ontology if isinstance(report.ontology, dict) else {}), "bridges": p["counts"]}
     # 리포트 행은 ORM 으로 더럽히지 않고 문장으로 쓴다 — 저장점(rebuild_after_attach)이 되감기면 더럽혀진 객체는 만료되고,
@@ -454,37 +517,115 @@ def brief(counts: dict | None) -> str:
     return out + (f" · 이름 바뀐 사람 선 {counts['renamed']}" if counts.get("renamed") else "")
 
 
+# ── 층 2 — 허브가 끝의 key 를 바꾸면 사람 선도 따라간다(사용자 결정 D10 ② · 10-30 「식별자 바뀜 — 같은 것이다」) ───────────────
+# 지워지거나 합쳐지거나 다른 타입으로 옮겨진 끝은 옮기지 않는다 — 선은 남고 보기가 `dst_state` 로 말한다(사람이 본다). 규칙 선은
+# 다시 붙일 때 지금 거울로 다시 그어지므로 옮기지 않는다(그사이 보기의 drift 가 말한다).
+
+async def renamed_human_ends(db) -> list[tuple[int, str]]:
+    """허브가 key 를 바꾼 코어 끝을 가리키는 리포트의 사람 다리 선 — `(선 id, 리포트 id)`. 읽기만 한다 — 층 2(`reflect_after_sync`)가
+    이 리포트 행들을 다른 옮기기와 한 문장으로 잠근 뒤 `follow_renamed_ends` 로 옮긴다."""
+    out: list[tuple[int, str]] = []
+    for b in {(x.relation, x.dst_type): x for x in bridges().values()}.values():
+        old = await renamed_keys(db, b.dst_type)
+        if not old:
+            continue
+        out += [(i, r) for i, r in (await db.execute(select(OntoRelation.id, OntoRelation.report_id).where(
+            OntoRelation.relation == b.relation, OntoRelation.dst_type == b.dst_type, OntoRelation.dst_key.in_(sorted(old)),
+            OntoRelation.report_id.isnot(None),
+            func.coalesce(OntoRelation.properties["basis"].astext, "") == HUMAN))).all()]
+    return out
+
+
+async def follow_renamed_ends(db, ids: list[int]) -> int:
+    """리포트 행을 잠근 뒤 — 그 사람 선을 다시 읽어 끝을 지금 key 로 옮긴다. 옮긴 선 수. 커밋은 부르는 쪽(받기).
+
+    같은 해석 객체에서 새 key 로 가는 선이 이미 있으면 — 사람 선이면 옛 줄을 지운다(남은 것이 그 짝이다), 규칙 선이면 그 규칙 선을
+    지우고 사람 선을 옮긴다(사람이 이긴다 — 다시 지으면 다대일은 규칙이 그 객체를 건너뛰고 다대다는 같은 짝을 다시 긋지 않는다).
+    ★옛 줄을 지울 때 그 메모는 버리지 않는다 — 남는 줄에 메모가 없으면 옛 줄의 메모와 쓴 사람(`note` · `note_by` — 한 벌로, 쓴 사람이 안
+    적힌 옛 메모는 그대로 안 적힌 채 — 시스템 관리자만 본다)을 옮기고, 둘 다 있으면 남는 줄 것 그대로다(덧붙이지 않는다). 확정한 사람 ·
+    때(`decided_by` · `decided_at`)는 남는 줄 것이다 — 그 짝을 확정한 기록이 거기 있다. 예전엔 옛 줄의 메모 · 쓴 사람 · 확정한 사람이 말없이
+    사라졌다(검토 rv_beta2)."""
+    if not ids:
+        return 0
+    moved, maps = 0, {}
+    lines = (await db.execute(select(OntoRelation).where(OntoRelation.id.in_(ids))
+                              .execution_options(populate_existing=True))).scalars().all()
+    for e in lines:
+        if _basis(e) != HUMAN:
+            continue
+        if e.dst_type not in maps:
+            maps[e.dst_type] = await renamed_keys(db, e.dst_type)
+        new = maps[e.dst_type].get(e.dst_key)
+        if not new or new == e.dst_key:
+            continue
+        there = (await db.execute(select(OntoRelation).where(
+            OntoRelation.relation == e.relation, OntoRelation.src_type == e.src_type, OntoRelation.src_key == e.src_key,
+            OntoRelation.dst_type == e.dst_type, OntoRelation.dst_key == new))).scalar_one_or_none()
+        if there is not None and _basis(there) == HUMAN:
+            was, keep = e.properties or {}, there.properties or {}
+            if was.get("note") and not keep.get("note"):
+                # 남는 줄에 메모가 없다 — 옛 줄의 메모를 쓴 사람과 한 벌로 옮긴다(남는 줄에 남은 쓴 사람 칸은 그 메모의 것이 아니다)
+                there.properties = {**{k: v for k, v in keep.items() if k != "note_by"}, "note": was["note"],
+                                    **({"note_by": was["note_by"]} if was.get("note_by") else {})}
+            await db.delete(e)
+        else:
+            if there is not None:
+                await db.delete(there)
+                await db.flush()
+            e.dst_key = new
+        moved += 1
+    await db.flush()
+    return moved
+
+
 # ── 보기 ────────────────────────────────────────────────────────────────────────────────
 
-async def _ends(db, lines: list, pools: dict) -> dict[tuple[str, str], tuple[str, bool, bool]]:
-    """선의 코어 끝 → (이름, 살아 있나, 그만 씀). 거울에 살아 있는 것은 계획이 읽은 것으로, 사라진 것은 한 번 더 읽는다."""
-    out: dict[tuple[str, str], tuple[str, bool, bool]] = {}
+async def _ends(db, lines: list, pools: dict) -> dict[tuple[str, str], tuple[str, bool, bool, str | None]]:
+    """선의 코어 끝 → (이름, 살아 있나, 그만 씀, 처지). 거울에 살아 있는 것은 계획이 읽은 것으로(처지 None), 사라진 것은 한 번 더
+    읽는다 — 처지는 과제 `task_state` 와 같은 낱말(`hub_state` — merged · moved · gone · hidden, 행이 없으면 허브가 바꾼 옛 key 면
+    renamed · 아니면 unknown — 사용자 결정 D10 ②)."""
+    out: dict[tuple[str, str], tuple[str, bool, bool, str | None]] = {}
     gone = set()
     for e in lines:
         pool = pools.get(e.dst_type)
         if pool is not None and e.dst_key in pool.labels:
-            out[(e.dst_type, e.dst_key)] = (pool.labels[e.dst_key], True, e.dst_key in pool.quiet)
+            out[(e.dst_type, e.dst_key)] = (pool.labels[e.dst_key], True, e.dst_key in pool.quiet, None)
         else:
             gone.add((e.dst_type, e.dst_key))
     if gone:
-        for t, k, lab, st in (await db.execute(select(OntoObject.type_slug, OntoObject.key, OntoObject.label, OntoObject.status)
-                                               .where(OntoObject.report_id.is_(None),
-                                                      OntoObject.key.in_(sorted({k for _, k in gone}))))).all():
-            if (t, k) in gone:
-                out[(t, k)] = (lab, False, st == "deprecated")
+        for o in (await db.execute(select(OntoObject).where(
+                OntoObject.report_id.is_(None), OntoObject.source == SOURCE_HUB,
+                OntoObject.key.in_(sorted({k for _, k in gone}))))).scalars().all():
+            if (o.type_slug, o.key) in gone:
+                out[(o.type_slug, o.key)] = (o.label, False, o.status == "deprecated", hub_state(o))
+        for t in sorted({t for t, k in gone if (t, k) not in out}):
+            old = await renamed_keys(db, t)
+            for tt, k in gone:
+                if tt == t and (t, k) not in out:
+                    out[(t, k)] = (None, False, False, "renamed" if k in old else "unknown")
     return out
 
 
 def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: dict[str, str] | None = None) -> dict:
-    """선 하나 — `names` 는 해석 객체 key → 이름(label, 보이기), `called` 는 key → 지금 부르는 이름(renamed 견주기)."""
+    """선 하나 — `names` 는 해석 객체 key → 이름(label, 보이기), `called` 는 key → 지금 부르는 이름(renamed 견주기).
+
+    해석 쪽 이름 칸 둘(사용자 결정 D10 ④ — `src_label` 은 그대로 두고 칸을 하나 더한다):
+      `src_label`        지금 보이는 이름 — 해석 객체의 이름(label). 그 객체가 사라진 선(stale)은 확정 때 남긴 글
+      `confirmed_label`  사람 선을 확정할 때 남긴 부르는 글(파트 name · 소견 failure_mode 없으면 title · 캠페인 scenario_kind — 선의
+                         `src_label` 칸 그대로). 규칙 선은 null. 다른 응답의 `src_label`(stale 의 남긴 글 · `drift.renamed` 의
+                         `src_label_then` · `relabeled.was`)과 같은 뜻이다
+    """
     p = e.properties or {}
-    lab, alive, dep = ends.get((e.dst_type, e.dst_key), (None, False, False))
+    lab, alive, dep, state = ends.get((e.dst_type, e.dst_key), (None, False, False, "unknown"))
     # dst_active — 허브에 살아 있나(사용 안 함 · 사라짐이면 거짓), dst_deprecated — 허브가 그만 쓰라고 한 끝(살아 있는 것이 하나도 안 맞아
-    # 그만 쓴 객체로 그은 규칙 선 · 사람이 그만 쓴 객체에 이은 선 — 사용자 결정 11-12)
+    # 그만 쓴 객체로 그은 규칙 선 · 사람이 그만 쓴 객체에 이은 선 — 사용자 결정 11-12), dst_state — 살아 있지 않은 끝의 처지(과제
+    # task_state 와 같은 낱말 — merged · moved · gone · hidden · renamed · unknown, 살아 있으면 null — 사용자 결정 D10 ②). 그런 끝의 사람
+    # 선은 지우지 않고 남는다(합친 곳으로 옮기지 않는다 — 사람이 본다). key 만 바뀐 끝은 받기(층 2)가 새 key 로 옮긴다
     out = {"relation": e.relation, "basis": p.get("basis") or RULE, "src_type": e.src_type, "src_key": _rel(rid, e.src_key),
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
-           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep}
-    for k in ("matched_by", "matched_text", "decided_by", "decided_at", "note"):
+           "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state,
+           "confirmed_label": p.get("src_label") if (p.get("basis") or RULE) == HUMAN else None}
+    for k in ("matched_by", "matched_text", _FROM_FIELD, "decided_by", "decided_at", "note", "note_by"):
         if p.get(k):
             out[k] = p[k]
     if out["basis"] == HUMAN and "src_label" in p and called and e.src_key in called and called[e.src_key] != p["src_label"]:
@@ -530,7 +671,7 @@ async def view(db, report: ImpactReport, *, rows: list, edges: list) -> dict:
         drift["renamed"] = [{"relation": e.relation, "src_key": _rel(rid, e.src_key), "dst_key": e.dst_key,
                              "src_label_then": (e.properties or {})["src_label"], "src_label_now": called.get(e.src_key)}
                             for e in sorted(p["renamed"], key=lambda e: _natural(e.src_key))]
-        notes.append("다시 반입한 꾸러미에서 사람 선이 가리키는 해석 객체를 부르는 이름(파트 name · 소견 title · 캠페인 "
+        notes.append("다시 반입한 꾸러미에서 사람 선이 가리키는 해석 객체를 부르는 이름(파트 name · 소견 failure_mode(없으면 title) · 캠페인 "
                      "scenario_kind)이 확정 때와 다르다 — 사람 선은 그대로 남고 규칙은 그 객체를 건너뛴다. 같은 것을 가리키는지 사람이 "
                      "본다(같으면 같은 짝을 다시 확정해 지금 이름으로 맞추고, 아니면 그 사람 선을 지우고 다시 확정한다).")
     if drift:
@@ -557,10 +698,14 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     다르다(422 wrong_relation) · 끝 타입이 다르다(422 wrong_type — cae_part 는 part 에만) · 거울에 없는 코어 객체(422 not_in_mirror) ·
     허브에서 사용 안 함(422 inactive) · 다대일인데 다른 사람 선이 이미 있다(409 already_bound — 먼저 지운다) · 리포트가 그사이
     지워졌다(404 report_gone).
-    같은 짝의 규칙 선이 있으면 그 선을 사람 선으로 올린다 — 규칙이 적은 맞은 칸 · 글(`matched_by` · `matched_text`)은 걷는다(사람 선에는
+    같은 짝의 규칙 선이 있으면 그 선을 사람 선으로 올린다 — 규칙이 적은 맞은 칸 · 글 · 부른 칸(`matched_by` · `matched_text` ·
+    `matched_from`)은 걷는다(사람 선에는
     없다 — 지우면 다시 짓기가 규칙 선을 새로 긋는다). 다대일이면 그 객체의 다른 규칙 선은 다시 짓기에서 빠진다(사람이 이긴다).
     같은 짝의 사람 선이 이미 있으면 `already` — 그 객체를 부르는 이름이 확정 때와 달라졌으면(renamed) 남긴 이름을 지금 것으로 맞추고
     확정한 사람 · 때를 새로 적는다(`relabeled` — 사람이 「같은 것」 이라 했다, 검토 2차 항목 8).
+    메모(`note`)를 쓰면 쓴 사람(`note_by`)을 함께 적는다 — 보이는 사람은 그 사람 · 시스템 관리자다(라우트 · `identity.shown_note`).
+    메모 없이 이름만 맞추면 옛 메모와 그 쓴 사람이 그대로 남는다. 이름이 그대로인 짝을 새 메모와 함께 다시 확정하면 메모와 쓴 사람만
+    새로 적는다(확정한 사람 · 때는 그대로 — 예전에는 그 메모를 말없이 버렸다). 메모를 새로 적었으면 `noted`(이름을 맞출 때도).
     """
     rid, bmap = report.id, bridges()
     try:
@@ -571,8 +716,13 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     key = _full(rid, src_key)
     found = (await db.execute(select(OntoObject).where(
         OntoObject.report_id == rid, OntoObject.key == key))).scalars().all()
-    # 꾸러미 키는 타입 안에서만 유일하다 — 같은 키가 두 타입에 있으면 다리가 있는 타입을 고른다
-    obj = next((o for o in found if o.type_slug in bmap), found[0] if found else None)
+    # 꾸러미 키는 타입 안에서만 유일하다 — 같은 키가 두 타입에 있으면 부른 관계 · 코어 타입의 다리가 있는 타입을, 말하지 않았으면 다리가 있는
+    # 타입을 고른다(예전엔 늘 먼저 읽힌 쪽이라 다른 쪽은 확정할 길이 없었다 — 다음 판 목록 11-15)
+    def fits(o) -> bool:
+        b_ = bmap.get(o.type_slug)
+        return b_ is not None and (not relation or b_.relation == relation) and (not dst_type or b_.dst_type == dst_type)
+    obj = next((o for o in sorted(found, key=lambda o: o.type_slug) if fits(o)),
+               next((o for o in found if o.type_slug in bmap), found[0] if found else None))
     if obj is None:
         return _refuse(404, "not_found", f"이 리포트에 해석 객체 {_rel(rid, key)!r} 가 없다 — report_cae 의 key(예 part/3)를 쓴다")
     b = bmap.get(obj.type_slug)
@@ -601,17 +751,22 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
         OntoRelation.report_id == rid, OntoRelation.relation == b.relation, OntoRelation.src_key == key))).scalars().all()
     same = next((e for e in lines if e.dst_key == dst_key), None)
     name, now = _name(obj, b), datetime.now(timezone.utc).isoformat()
-    end = {(b.dst_type, dst_key): (core.label, True, core.status == "deprecated")}
+    end = {(b.dst_type, dst_key): (core.label, True, core.status == "deprecated", None)}
     if same is not None and _basis(same) == HUMAN:
-        was = (same.properties or {}).get("src_label") or ""
+        p = same.properties or {}
+        was = p.get("src_label") or ""
+        noted = {"note": note, "note_by": by or ""} if note and (p.get("note"), p.get("note_by")) != (note, by or "") else {}
         if was == name:
-            return {"ok": True, "already": True, "line": _line(rid, same, {key: obj.label}, end, {key: name}),
+            if noted:
+                same.properties = {**p, **noted}
+                await db.flush()
+            return {"ok": True, "already": True, **({"noted": True} if noted else {}),
+                    "line": _line(rid, same, {key: obj.label}, end, {key: name}),
                     "bridges": (report.ontology or {}).get("bridges") if isinstance(report.ontology, dict) else None}
-        same.properties = {**(same.properties or {}), "src_label": name, "decided_by": by or "", "decided_at": now,
-                           **({"note": note} if note else {})}
+        same.properties = {**p, "src_label": name, "decided_by": by or "", "decided_at": now, **noted}
         await db.flush()
         got = await rebuild(db, report)
-        return {"ok": True, "already": True, "relabeled": {"was": was, "now": name},
+        return {"ok": True, "already": True, "relabeled": {"was": was, "now": name}, **({"noted": True} if noted else {}),
                 "line": _line(rid, same, {key: obj.label}, end, {key: name}), "bridges": got["counts"]}
     if b.single:
         bound = [e.dst_key for e in lines if _basis(e) == HUMAN and e.dst_key != dst_key]
@@ -619,7 +774,8 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
             return _refuse(409, "already_bound", f"{_rel(rid, key)} 에는 사람 선이 이미 있다(→ {bound[0]}) — {b.relation} 는 "
                            "한 객체에 하나다. 먼저 그 선을 지운다", existing=bound[0])
     replaced = [e.dst_key for e in lines if b.single and _basis(e) != HUMAN and e.dst_key != dst_key]
-    props = {"basis": HUMAN, "decided_by": by or "", "decided_at": now, "src_label": name, **({"note": note} if note else {})}
+    props = {"basis": HUMAN, "decided_by": by or "", "decided_at": now, "src_label": name,
+             **({"note": note, "note_by": by or ""} if note else {})}
     if same is not None:
         # 규칙이 적은 맞은 칸 · 글은 걷는다 — 정의의 설명이 「다른 근거 층에서는 비운다」 다(`maps_to` 공통 블록 · 재검토 11-15 RF-C-2).
         # 예전에는 그 둘을 남겨 사람이 이은 선이 「옛 key 와 글자 그대로 맞았다」 고 말했다(읽는 코드는 없었다)
@@ -654,9 +810,14 @@ async def remove(db, report: ImpactReport, *, src_key: str, dst_key: str) -> dic
                        "사람 선으로 확정하면 그것이 이긴다. 다대다(소견)의 규칙 선을 걷는 길은 아직 없다")
     obj = (await db.execute(select(OntoObject.key, OntoObject.label).where(
         OntoObject.report_id == rid, OntoObject.key == key))).first()
-    was = _line(rid, line, {key: obj.label} if obj is not None else {}, {})
-    for k in ("dst_label", "dst_active", "dst_deprecated"):
-        was.pop(k, None)
+    # 지운 선도 보기의 선과 같은 꼴 — 코어 끝의 이름 · 살아 있나 · 그만 씀 · 처지까지(예전엔 그 넷을 빼 무엇을 지웠는지 몰랐다 — 다음 판
+    # 목록 11-15). 끝은 지금 거울로 읽는다(살아 있으면 그 이름, 아니면 `_ends` 의 처지)
+    core = (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == line.dst_type, OntoObject.key == line.dst_key, OntoObject.report_id.is_(None),
+        OntoObject.source == SOURCE_HUB))).scalar_one_or_none()
+    end = ({(line.dst_type, line.dst_key): (core.label, True, core.status == "deprecated", None)}
+           if core is not None and not core.deleted else await _ends(db, [line], {}))
+    was = _line(rid, line, {key: obj.label} if obj is not None else {}, end)
     await db.delete(line)
     await db.flush()
     got = await rebuild(db, report)

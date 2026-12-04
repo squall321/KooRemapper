@@ -47,10 +47,13 @@ async def _make(db, *, admin: bool = False, with_report: bool = True):
     if not with_report:
         return u, None
     pkg = _pkg()
-    s = Session(id=ulid.new().str, user_id=u.id, name="cae", storage_path=f"{u.id}/cae")
+    sid = ulid.new().str
+    # 세션 자리는 진짜 꼴로 — 붙이기는 꾸러미를 `storage.session_abs_dir(사용자, 세션)` 에 쓰고 행에는 `storage_path` 를 적는다. 둘이 다르면
+    # 파일 행이 가리키는 자리에 파일이 없어, 같은 꾸러미 다시 붙이기가 「파일이 없다」 로 읽고 다시 싣는다
+    s = Session(id=sid, user_id=u.id, name="cae", storage_path=storage.session_rel_dir(u.id, sid))
     db.add(s)
     await db.flush()
-    html = SessionFile(session_id=s.id, filename="report.html", rel_path=f"{u.id}/cae/report.html", kind="input",
+    html = SessionFile(session_id=s.id, filename="report.html", rel_path=f"{s.storage_path}/report.html", kind="input",
                        size_bytes=1, sha256=pkg["source"]["html"]["sha256"])
     db.add(html)
     await db.flush()
@@ -217,3 +220,60 @@ async def test_package_size_cap(db, monkeypatch):
         assert got["state"] == "failed" and "상한(1 MB)" in got["why"], got
     finally:
         await _drop(db, owner)
+
+
+async def test_attach_locks_the_session_for_key_share_and_a_session_edit_is_not_blocked(db, monkeypatch):
+    """붙이기는 세션 행을 FOR KEY SHARE 로 잠근다(주석 그대로 — 꾸러미 파일 행의 FK 검사가 잡는 것과 같은 꼴, 세션 지우기와 같은 차례).
+    with_for_update(key_share=True) 만 주면 SQLAlchemy 는 FOR NO KEY UPDATE 를 내 붙이는 동안 세션 고치기(이름 · 설명 · 공개 범위 —
+    열쇠가 아닌 칸)가 기다렸다(최종 검토 12-04 — 9b7a2f10 이 drop.advance 에서 고친 것과 같은 꼴). 실제로 나간 SQL 의 잠금 글을 못 박고,
+    리포트를 잠근 채 다른 접속이 그 세션을 고쳐도 기다리지 않는 것을 본다."""
+    import asyncio
+    import re
+
+    from sqlalchemy import event, text, update
+
+    from app.database import SessionLocal, engine
+    from app.modules.reports import bridges
+
+    u, rep = await _make(db)
+    rid, sid = rep.id, rep.session_id
+    sent: list[str] = []
+
+    def grab(_conn, _cursor, statement, *_a):
+        if re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", statement):
+            sent.append(statement)
+    try:
+        held, edited = asyncio.Event(), asyncio.Event()
+        real = bridges.lock_report
+
+        async def gated(sdb, r):
+            await real(sdb, r)
+            held.set()                          # 세션 행 · 리포트 행을 쥔 채
+            await asyncio.wait_for(edited.wait(), 20)
+        monkeypatch.setattr(bridges, "lock_report", gated)
+
+        async def attach():
+            async with SessionLocal() as x:
+                return await svc.attach_ontology(x, await x.get(ImpactReport, rid), FIX.read_bytes(),
+                                                 filename="p.ontology.json")
+
+        async def edit():
+            await asyncio.wait_for(held.wait(), 20)
+            try:
+                async with SessionLocal() as y:
+                    await y.execute(text("SET LOCAL lock_timeout = '3s'"))
+                    await y.execute(update(Session).where(Session.id == sid).values(description="고친 설명"))
+                    await y.commit()
+            finally:
+                edited.set()
+        event.listen(engine.sync_engine, "before_cursor_execute", grab)
+        try:
+            res = await asyncio.wait_for(asyncio.gather(attach(), edit(), return_exceptions=True), 60)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", grab)
+        assert not isinstance(res[1], BaseException), f"세션 고치기가 붙이기의 세션 잠금에 막혔다: {res[1]!r}"
+        assert not isinstance(res[0], BaseException), res[0]
+        locks = [re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", q).group(0) for q in sent]
+        assert locks[:2] == ["FOR KEY SHARE", "FOR UPDATE"] and "sessions" in sent[0] and "impact_reports" in sent[1], sent
+    finally:
+        await _drop(db, u)

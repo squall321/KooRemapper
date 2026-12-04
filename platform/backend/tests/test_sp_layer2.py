@@ -83,6 +83,54 @@ async def _rev_obj(db, key: str) -> OntoObject | None:
 
 # ── 식별자 바뀜 — 저절로 옮긴다 ───────────────────────────────────────────────
 
+@pytest.mark.parametrize("how", ["rename", "fold"])
+async def test_an_unlink_record_moves_with_the_revision_it_names(db, how):
+    """사람이 끊은 기록(그 판을 가리킨 끊은 표시)도 판과 함께 옮긴다 — 이름 바뀜이면 새 key 로, 합침 옮기기의 접기면 남는 판으로. 예전엔 살아
+    있는 선만 옮겨 기록이 사라진 key · 숨은 판을 가리켰다(개정 보기의 `unlinked.was` 가 없는 판을 말했다 — 다음 판 목록 11-15). 기록은
+    리포트마다 찾으므로 막는 것은 그대로다 — 자동 잇기는 건너뛴다."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        cut = _report(project=a, code="dv1")
+        await _rev(db, cut, a, "dv1")
+        assert (await onto.unlink_revision(db, cut, by="o@x"))["ok"]
+        if how == "rename":
+            await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+            got = await onto.reflect_after_sync(db)
+            assert got["revisions"] >= 1 and not got["deferred"], got
+        else:
+            await _rev(db, _report(project=b, code="dv1"), b, "dv1")         # 남는 판 — 접힌다
+            await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": b, "updated_at": "T2"})
+            got = await onto.move_merged_task(db, a, by="admin@x")
+            assert got["ok"] and got["collapsed"] == 1, got
+        assert (await onto.unlinked_reports(db, [cut.id]))[cut.id]["was"] == [f"{b}@dv1"]
+        assert [m.dst_key for m in await onto.unlink_rows(db, cut.id)] == [f"{b}@dv1"]
+    finally:
+        await db.rollback()
+
+
+async def test_the_revision_a_fold_lands_on_records_the_move_too(db):
+    """합침 옮기기가 판을 남는 판으로 접으면 남는 판의 옮긴 기록(`moves`)에도 그 줄을 적는다 — 누가 · 왜(관리자 메모) 옮겼는지가 접힌
+    판(숨은 행)에만 남아 남는 판에서는 보이지 않았다(다음 판 목록 11-15 「접힌 판을 받은 판의 감사 줄」)."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        await _rev(db, _report(project=a, code="dv1"), a, "dv1")
+        await _rev(db, _report(project=b, code="dv1"), b, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": b, "updated_at": "T2"})
+        got = await onto.move_merged_task(db, a, by="admin@x", note="같은 과제다")
+        assert got["ok"] and got["collapsed"] == 1, got
+        last = (await _rev_obj(db, f"{b}@dv1")).properties["moves"][-1]
+        assert (last["from"], last["to"], last["by"], last["why"]) == (f"{a}@dv1", f"{b}@dv1", "admin@x",
+                                                                         f"{onto.MOVE_MERGE} — 같은 과제다"), last
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_task_carries_our_revisions_reports_and_aliases(db):
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"
@@ -120,6 +168,43 @@ async def test_a_renamed_task_carries_our_revisions_reports_and_aliases(db):
 
         again = await onto.reflect_after_sync(db)       # 매번 전체 대조 — 두 번째는 옮길 것이 없다
         assert [x["code"] for x in await onto.history(db, b)] == ["dv1", "dv2"], again
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("how", ["definition", "database"])
+async def test_bridges_that_cannot_be_read_skip_only_the_bridge_ends(db, monkeypatch, how):
+    """층 2 의 ④(코어 다리 사람 선의 끝 옮기기)가 다리 정의(파일)를 못 읽거나 DB 에서 깨져도 나머지(과제 이름 바뀜 → 우리 개정 · 리포트 선 ·
+    별칭)는 돈다 — ④ 만 건너뛰고 `bridge_ends_error` 에 짧은 꼴로 적는다(다시 붙일 때의 `keep_on_reattach` 와 같은 자세). 예전엔 반영
+    전체가 깨져 과제 이름 바뀜도 옮기지 못했다(검토 rv_beta2 탐침 3 — 별칭이 옛 key 에 남았다). DB 에서 깨진 것은 그 읽기의 저장점만
+    되감는다 — 뒤의 옮기기가 깨진 트랜잭션에서 돌지 않는다."""
+    from sqlalchemy import text as sql
+
+    from app.modules.reports import bridges as br
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        rep = _report(project=a, code="dv1")
+        await _rev(db, rep, a, "dv1")
+        assert (await onto.confirm_alias(db, alias=f"free-{t}", key=a))["ok"]
+        await _hub(db, onto.TYPE_TASK, {"key": b, "label": f"과제 {b}", "renamed_from": a, "previous_keys": [a],
+                                        "updated_at": "T2"})
+        if how == "definition":
+            def unreadable():
+                raise ValueError("다리 정의를 못 읽었다(시험)")
+            monkeypatch.setattr(br, "bridges", unreadable)
+            want = "ValueError"
+        else:
+            async def broken(sdb):
+                await sdb.execute(sql("select 1/0"))
+            monkeypatch.setattr(br, "renamed_human_ends", broken)
+            want = "DivisionByZeroError"
+        got = await onto.reflect_after_sync(db)
+        assert want in got["bridge_ends_error"] and got["revisions"] >= 1 and got["aliases"] >= 1, got
+        assert (await db.execute(select(OntoAlias.key).where(OntoAlias.alias == f"free-{t}"))).scalar_one() == b
+        assert [(x["code"], x["reports"]) for x in await onto.history(db, b)] == [("dv1", [rep.id])]
+        assert await onto.history(db, a) == []
     finally:
         await db.rollback()
 
@@ -234,8 +319,8 @@ async def test_a_fold_keeps_what_a_person_decided(db):
         assert got["collapsed"] >= 1 and not got["deferred"], got
 
         kept = (await _rev_obj(db, f"{b}@dv1")).properties
-        assert [kept.get(k) for k in ("rev_source", "decided_by", "decided_at", "note")] == \
-               ["manual", "t@x", was["decided_at"], "사람이 정했다"], kept
+        assert [kept.get(k) for k in ("rev_source", "decided_by", "decided_at", "note", "note_by")] == \
+               ["manual", "t@x", was["decided_at"], "사람이 정했다", "t@x"], kept     # 메모는 쓴 사람과 한 벌로 옮는다
         line = {x["code"]: x for x in await onto.history(db, b)}
         assert line["dv1"]["supersedes"] == f"{b}@pv1", "앞 판 선이 접힌 판에 남았다"
         assert sorted(line["dv1"]["reports"]) == sorted([r_h.id, r_m.id]), line
@@ -365,15 +450,16 @@ async def test_a_fold_carries_the_line_to_a_previous_revision_that_already_moved
 
         line = {x["code"]: x for x in await onto.history(db, b)}
         assert line["dv2"]["supersedes"] == f"{b}@dv1", line
-        assert await onto._chain_keys(db, f"{b}@dv2") == [f"{b}@dv2", f"{b}@dv1"]
+        assert await onto._ancestors(db, f"{b}@dv2") == {f"{b}@dv2", f"{b}@dv1"}
     finally:
         await db.rollback()
 
 
 async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
-    """한 판에 앞 판 선이 **둘**일 수 있다 — 사람이 `dv3` 을 앞 판 `dv1` 로 확정했다가 `dv2` 로 다시 확정하면 앞 선이 남는다(main 부터
-    그랬다). 개정 줄(`history`)은 나중에 만든 선을 보인다. 접을 때 남는 판이 받는 앞 판도 그 선이어야 한다 — 예전엔 접기가 먼저 만든
-    선을 집어, 「dv3 의 앞은 dv2」 라던 줄이 과제 이름이 바뀐 뒤 「dv3 의 앞은 dv1」 이 됐다(재검토 11-15 RF-B-2)."""
+    """한 판에 앞 판 선이 **둘**일 수 있다 — 사람이 `dv3` 을 앞 판 `dv1` 로 확정했다가 `dv2` 로 다시 확정하면 앞 선이 남았다(main 부터
+    12-03 까지 — 이제 다시 확정은 옛 선을 걷는다. 이 시험은 그때의 데이터를 손으로 만든다). 개정 줄(`history`)은 나중에 만든 선을
+    보인다. 접을 때 남는 판이 받는 앞 판도 그 선이어야 한다 — 예전엔 접기가 먼저 만든 선을 집어, 「dv3 의 앞은 dv2」 라던 줄이 과제
+    이름이 바뀐 뒤 「dv3 의 앞은 dv1」 이 됐다(재검토 11-15 RF-B-2)."""
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"
     try:
@@ -383,12 +469,16 @@ async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
         first = await _rev(db, r1, a, "dv1")
         second = await _rev(db, r2, a, "dv2")
         await _rev(db, r3, a, "dv3", supersedes=first)
-        await _rev(db, r3, a, "dv3", supersedes=second)          # 다시 확정 — 앞 선(dv3 → dv1)은 남는다
+        # 12-03 전의 다시 확정 — 옛 선(dv3 → dv1)을 걷지 않고 나중 선(dv3 → dv2)을 더했다. 그 데이터를 손으로 둔다
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{a}@dv3",
+                            dst_type=onto.TYPE_REVISION, dst_key=second, source="dynaforge", deleted=False))
+        await db.flush()
         assert (await _machine(db, r_m, b, "dv3"))["ok"]
         ahead = sorted(e.dst_key for e in await _our_edges(db, onto.REL_SUPERSEDES, src_key=f"{a}@dv3"))
         assert ahead == [first, second], ahead
         assert {x["code"]: x for x in await onto.history(db, a)}["dv3"]["supersedes"] == second
-        assert await onto._chain_keys(db, f"{a}@dv3") == [f"{a}@dv3", second], "순환 검사가 개정 줄과 다른 앞 판을 따라간다"
+        assert await onto._prev_of(db, f"{a}@dv3") == second, "접기가 개정 줄과 다른 앞 판을 읽는다"
+        assert await onto._ancestors(db, f"{a}@dv3") == {f"{a}@dv3", first, second}, "순환 검사는 앞 판 선을 모두 따라간다"
 
         await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
         got = await onto.reflect_after_sync(db)
@@ -403,8 +493,9 @@ async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
 
 
 async def test_the_previous_revision_is_the_line_made_last_however_the_rows_are_stored(db):
-    """앞 판 선이 둘일 때 개정 줄 · 순환 검사 · 접기가 **같은 선**(나중에 만든 것)을 읽는다 — 차례를 적지 않은 읽기는 행이 고쳐 쓰이면
-    (이름 바뀜이 선의 끝을 옮길 때 그렇다) 달라져, 셋이 서로 다른 앞 판을 말할 수 있었다(재검토 11-15 RF-B-2)."""
+    """앞 판 선이 둘일 때 개정 줄 · 접기가 **같은 선**(나중에 만든 것)을 읽는다 — 차례를 적지 않은 읽기는 행이 고쳐 쓰이면(이름 바뀜이
+    선의 끝을 옮길 때 그렇다) 달라져, 서로 다른 앞 판을 말할 수 있었다(재검토 11-15 RF-B-2). 순환 검사는 선을 **모두** 따라간다 — 한 선만
+    따라가면 옛 선을 거쳐 도는 줄을 놓쳤다(다음 판 목록 11-15)."""
     t = _tag()
     a = f"L2A-{t}"
     try:
@@ -413,13 +504,16 @@ async def test_the_previous_revision_is_the_line_made_last_however_the_rows_are_
         first = await _rev(db, r1, a, "dv1")
         second = await _rev(db, r2, a, "dv2")
         await _rev(db, r3, a, "dv3", supersedes=second)
-        await _rev(db, r3, a, "dv3", supersedes=first)           # 나중에 만든 선 — dv3 → dv1
+        # 나중에 만든 선 — dv3 → dv1. 12-03 전의 다시 확정은 옛 선을 걷지 않았다(이제는 걷는다) — 그 데이터를 손으로 둔다
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{a}@dv3",
+                            dst_type=onto.TYPE_REVISION, dst_key=first, source="dynaforge", deleted=False))
+        await db.flush()
         older = (await _our_edges(db, onto.REL_SUPERSEDES, src_key=f"{a}@dv3", dst_key=second))[0]
         # 먼저 만든 선의 행을 고쳐 쓴다(값은 그대로) — 저장 자리가 나중 선 뒤로 간다
         await db.execute(update(OntoRelation).where(OntoRelation.id == older.id).values(deleted=False))
 
         assert {x["code"]: x for x in await onto.history(db, a)}["dv3"]["supersedes"] == first
-        assert await onto._chain_keys(db, f"{a}@dv3") == [f"{a}@dv3", first]
+        assert await onto._ancestors(db, f"{a}@dv3") == {f"{a}@dv3", first, second}
         assert await onto._prev_of(db, f"{a}@dv3") == first
     finally:
         await db.rollback()
@@ -466,6 +560,78 @@ async def test_a_reused_old_key_is_not_resolved_away(db):
         await _rev(db, rep, a, "pv1")
         await onto.reflect_after_sync(db)
         assert [x["code"] for x in await onto.history(db, a)] == ["pv1"], "새 A 의 개정을 B 로 옮겼다"
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("reuse", ["deprecated", "deleted"])
+async def test_a_deprecated_or_deleted_reuse_of_an_old_key_does_not_hide_the_rename_move(db, reuse):
+    """사용자 결정 12-03 13e — A→B 로 바뀐 뒤 허브가 A 를 다시 쓴 행이 그만 쓴 것이거나 그냥 지워진 것(합침 · 옮김 표시 없음 — 있으면 다음
+    시험)이면 이름 바뀜을 가리지 않는다. 층 2 는 우리 A@dv1 을 B 로 옮기고(같은 개정 행), A 라는 이름은 B 로 푼다(옛 과제명 — 살아 있는
+    과제가 정한다). 예전엔 어떤 허브 행이든 A 로 있으면 이름 바뀜을 빼 A@dv1 이 옛 이름에 남았고, 그만 쓴 A 면 새 리포트도 그만 쓴 A 에
+    이었다."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        rep = _report(project=a, code="dv1")
+        key = await _rev(db, rep, a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3",
+                                        **({"status": "deprecated"} if reuse == "deprecated" else {"deleted": True})})
+        row = (await db.execute(select(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a,
+                                                         OntoObject.source == SOURCE_HUB))).scalar_one()
+        assert (row.status == "deprecated") if reuse == "deprecated" else row.deleted, "이 시험은 A 를 다시 쓴 허브 행을 만든다"
+        assert (await onto.renamed_keys(db, onto.TYPE_TASK)).get(a) == b
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == b
+        got = await onto.reflect_after_sync(db)
+        assert got["revisions"] >= 1 and not got["deferred"], got
+        assert await _rev_obj(db, key) is None and (await _rev_obj(db, f"{b}@dv1")) is not None, "A@dv1 을 B 로 옮기지 않았다"
+        assert [x["code"] for x in await onto.history(db, b)] == ["dv1"]
+        assert await onto.resolve_task(db, a) == (b, "previous_key"), "A 라는 이름을 B 로 풀지 않았다"
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("reuse", ["merged", "moved"])
+async def test_a_merged_or_moved_reuse_of_an_old_key_hides_the_rename(db, reuse):
+    """사용자 결정 12-04 「합친 재사용은 이름 바뀜을 가린다」 — ① 과제 A → B 이름 바뀜 ② 허브가 A 를 다시 쓰고 사람이 리포트를 A@dv2 에
+    확정 ③ 허브가 다시 쓴 A 를 C 로 합친다(또는 다른 타입으로 옮긴다). 층 2 는 A@dv2 를 B 로 옮기지 않고 「합친 과제 A → C」 로 알린다(10-30
+    「알리고 사람이 옮긴다」). A 라는 이름으로 새로 들어오는 리포트는 F-12 대로 합친 곳 C 로 간다. 예전엔 합쳐진 재사용 행을 그냥 지운 행처럼
+    보아(13e) 사람 확정까지 B@dv2 로 저절로 옮겼고 알림이 사라졌으며, 새 A 리포트는 B 에 「exact」 로 이었다(최종 검토 12-04). 그만 쓴 ·
+    그냥 지운 재사용은 앞 시험 그대로 이름 바뀜을 가리지 않는다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    there = f"plm_moved_{t[-8:]}"
+    try:
+        await _task(db, a)
+        await _rev(db, _report(project=a, code="dv1"), a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        first = await onto.reflect_after_sync(db)
+        assert await _rev_obj(db, f"{b}@dv1") is not None, ("A@dv1 을 B 로 옮기지 않았다(이름 바뀜)", first)
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})    # 허브가 A 를 다시 쓴다
+        k2 = await _rev(db, _report(project=a, code="dv2"), a, "dv2")                             # 재사용 A 에 사람 확정
+        await _task(db, c)
+        if reuse == "merged":
+            await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": c, "updated_at": "T4"})
+        else:
+            await _hub(db, there, {"key": a, "label": f"옮긴 {a}", "updated_at": "T4"})
+            await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a,
+                                                      OntoObject.source == SOURCE_HUB)
+                             .values(deleted=True, moved_to=there))            # 층 1 이 옮겨 놓은 모양(_settle_moved)
+        assert a not in await onto.renamed_keys(db, onto.TYPE_TASK)
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == a
+        got = await onto.reflect_after_sync(db)
+        assert await _rev_obj(db, k2) is not None and await _rev_obj(db, f"{b}@dv2") is None, \
+            ("재사용 A 의 판(사람 확정)을 이름 바뀜 쪽으로 옮겼다", got)
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and waiting[0]["revisions"] == [k2], ("「합친 과제」 알림이 사라졌다", waiting)
+        if reuse == "merged":
+            assert (waiting[0]["into"], waiting[0]["movable"]) == (c, True), waiting
+            assert await onto.exact_matches(db, a) == [(c, "exact")], "A 라는 이름의 새 리포트를 합친 곳으로 보내지 않았다"
+        else:
+            assert (waiting[0]["moved_to"], waiting[0]["movable"]) == (there, False), waiting
+            assert await onto.exact_matches(db, a) == [], "다른 타입으로 옮긴 A 를 이름 바뀜 쪽으로 풀었다"
     finally:
         await db.rollback()
 
@@ -604,7 +770,7 @@ async def test_a_supersedes_line_that_would_loop_is_cut_not_moved(db):
         got = await onto.move_merged_task(db, a)
         assert got["ok"] and got["collapsed"] == 1, got
         assert got["dropped"] == [f"{b1} → {a2}"], got     # b1 → b2 로 옮기면 b2 → b1 → b2 가 돈다
-        assert await onto._chain_keys(db, b2) == [b2, b1]
+        assert await onto._ancestors(db, b2) == {b2, b1}
     finally:
         await db.rollback()
 
@@ -900,7 +1066,7 @@ async def test_a_move_pressed_while_the_sync_lock_is_held_is_refused_and_names_w
             finally:
                 await other.rollback()
             msg = r.json()["message"]
-            assert r.status_code == 409 and msg.startswith("busy: ") and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
+            assert r.status_code == 409 and msg == plm_sync.BUSY_PRESS, (r.status_code, r.text[:300])   # 두 누름이 같은 글
             listed = (await c.get(f"{P}/ontology/merged-tasks")).json()["data"]
             assert [m["revisions"] for m in listed if m["key"] == a] == [[f"{a}@dv1"]], "busy 로 답하고도 옮겼다"
     finally:

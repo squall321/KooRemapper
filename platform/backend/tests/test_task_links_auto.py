@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 import pytest
 import ulid
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.database import SessionLocal
 from app.models import (ImpactReport, OntoAlias, OntoObject, OntoPreviousKey, OntoRelation, OntoSyncRun, Session,
@@ -35,12 +35,23 @@ from app.runner import sp_core
 from app.shared import security, storage
 from app.worker import plm_sync
 
-# 받기 잠금은 시험마다 제 이름으로(`conftest.own_sync_lock`) — 진짜 받기를 돌리는 시험은 이 파일에 없다
+# 받기 잠금은 시험마다 제 이름으로(`conftest.own_sync_lock`). 받기(`sync_once`)를 돌리는 시험은 허브 쪽(`sync_all`)과 층 2 반영
+# (`reflect_after_sync` — DB 의 우리 판 전부를 본다)을 가짜로 바꾸고(`quiet_reflect`) 받기 뒤 잇기만 진짜로 돈다 — 시험 이름의 잠금 아래에서
+# 진짜 반영이 떠 있는 워커의 받기와 겹치지 않게(다음 판 목록 11-15)
 pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.usefixtures("own_sync_lock")]
 
 P = "/api/v1"
 _SPHERE = Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html")
 needs_sphere = pytest.mark.skipif(not _SPHERE.exists(), reason="sphere 샘플 없음")
+
+
+@pytest.fixture()
+def quiet_reflect(monkeypatch):
+    """받기 안의 층 2 반영을 옮긴 것 없는 수로 — 이 파일의 받기 시험은 받기 뒤 잇기를 잰다(반영은 test_plm_sync · test_sp_layer2 가 잰다)."""
+    async def fake(_db):
+        return {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0, "models": 0,
+                "dropped": [], "merged_waiting": 0, "deferred": 0}
+    monkeypatch.setattr(onto, "reflect_after_sync", fake)
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +63,20 @@ def ontology_on(monkeypatch):
 
 def _tag() -> str:
     return ulid.new().str.lower()          # 통째로 — 앞자리는 시각이라 잘라 쓰면 1초 안에 겹친다(시험 격리)
+
+
+async def test_every_receive_in_this_file_runs_with_a_quiet_reflect():
+    """받기(`sync_once`)를 부르는 시험은 모두 `quiet_reflect` 를 쓴다 — 빠지면 시험 이름의 잠금 아래에서 진짜 층 2 반영이 DB 의 우리 판
+    전부를 고칠 수 있다(다음 판 목록 11-15 — 넷이 그랬다)."""
+    import ast
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    def calls_receive(f) -> bool:
+        return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "sync_once"
+                   for n in ast.walk(f))
+    tests = [f for f in tree.body if isinstance(f, ast.AsyncFunctionDef) and f.name.startswith("test_")]
+    receiving = [f for f in tests if calls_receive(f)]
+    bad = [f.name for f in receiving if "quiet_reflect" not in [a.arg for a in f.args.args]]
+    assert len(receiving) >= 4 and bad == [], (len(receiving), bad)
 
 
 async def test_this_file_takes_its_own_receive_lock():
@@ -336,7 +361,7 @@ async def test_a_database_error_in_the_import_link_is_reported_in_the_short_form
         r = await _rep(db, s, project=f"AL-{_tag()}", code="dv1", commit=True)
         got = await onto.link_report(db, r)
         err = got["error"]
-        assert "division by zero" in err and len(err) <= 300, err
+        assert "DivisionByZeroError" in err and "division by zero" not in err and len(err) <= 300, err
         assert "[SQL" not in err and "rr_short_error_probe" not in err and "sqlalche.me" not in err, err
     finally:
         await _drop(db, u, s)
@@ -484,7 +509,7 @@ def _fake_receive(task: str, code: str):
     return fake
 
 
-async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_on, monkeypatch):
+async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_on, monkeypatch, quiet_reflect):
     t = _tag()
     task, code = f"AL-{t}", f"ALC-{t}"
     u, s = await _owner(db, commit=True)
@@ -514,6 +539,73 @@ async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_
         again = await plm_sync.sync_once(client=object())
         runs.append(again["run_id"])
         assert (again["task_links"]["linked"], again["task_links"]["already"]) == (0, 1), again["task_links"]
+    finally:
+        await _drop(db, u, s, keys=[task, code], runs=runs)
+
+
+async def test_a_receive_whose_reflect_deferred_a_rename_skips_the_link_round(db, hub_on, monkeypatch, quiet_reflect):
+    """사용자 결정 12-03 — 층 2 반영이 이름 바뀜 옮기기를 미뤘으면(`deferred`) 그 받기 뒤 자동 잇기 회차를 건너뛰고 `task_links.skipped =
+    "reflect_deferred"` 로 말한다(실행 기록의 counts 에도). 돌리면 옛 이름의 판에 남은 리포트를 새 과제의 판으로 옮겨, 다음 받기의 옮기기가
+    그 판으로 접어야 했다. 미루지 않은 받기는 예전처럼 잇는다."""
+    t = _tag()
+    task, code = f"AL-{t}", f"ALC-{t}"
+    u, s = await _owner(db, commit=True)
+    called: list = []
+
+    async def spy(_db, **kw):
+        called.append(kw)
+        return {"scope": "all", "linked": 0}
+
+    async def deferred(_db):
+        return {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0, "models": 0,
+                "dropped": [], "merged_waiting": 0, "deferred": 1}
+
+    monkeypatch.setattr(plm_sync, "sync_all", _fake_receive(task, code))
+    monkeypatch.setattr(onto, "auto_link_tasks", spy)
+    monkeypatch.setattr(onto, "reflect_after_sync", deferred)
+    runs: list[int] = []
+    try:
+        got = await plm_sync.sync_once(client=object())
+        runs.append(got["run_id"])
+        assert called == [], "미룬 받기 뒤에 자동 잇기를 돌렸다"
+        links = got["task_links"]
+        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "1개" in links["detail"], links
+        run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
+                                .execution_options(populate_existing=True))).scalar_one()
+        assert run.counts["task_links"] == links
+        assert any("미뤘다" in n for n in got["notes"]), got["notes"]
+    finally:
+        await _drop(db, u, s, keys=[task, code], runs=runs)
+
+
+async def test_a_receive_whose_reflect_broke_skips_the_link_round_as_deferred(db, hub_on, monkeypatch, quiet_reflect):
+    """최종 검토 12-04 — 층 2 반영이 깨지면 저장점째 되감겨 이름 바뀜 옮기기도 안 됐다. 그것도 옮기기를 미룬 것으로 보고 그 받기 뒤 자동
+    잇기 회차를 건너뛴다(같은 낱말 `reflect_deferred` — 사용자 결정 12-03). 예전엔 깨진 반영의 결과(`{"error": …}`)에 미룬 수가 없어 회차가
+    돌았고, 옛 이름의 판에 남은 리포트를 새 과제의 판으로 옮겼다(9d6e6d85 가 막으려던 것). 받기는 「확인 필요」 로 끝까지 돈다."""
+    t = _tag()
+    task, code = f"AL-{t}", f"ALC-{t}"
+    u, s = await _owner(db, commit=True)
+    called: list = []
+
+    async def spy(_db, **kw):
+        called.append(kw)
+        return {"scope": "all"}                                  # 셈 칸 없이 — 돌았으면 아래 단언이 말한다
+
+    async def broken(_db):
+        raise RuntimeError("반영 결함")
+
+    monkeypatch.setattr(plm_sync, "sync_all", _fake_receive(task, code))
+    monkeypatch.setattr(onto, "auto_link_tasks", spy)
+    monkeypatch.setattr(onto, "reflect_after_sync", broken)
+    runs: list[int] = []
+    try:
+        got = await plm_sync.sync_once(client=object())
+        runs.append(got["run_id"])
+        assert called == [], "깨진 반영 뒤에 자동 잇기를 돌렸다"
+        links = got["task_links"]
+        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "깨져" in links["detail"], links
+        assert got["result"] == "needs_check" and got["reflected"] == {"error": "RuntimeError: 반영 결함"}, got
+        assert not [n for n in got.get("notes") or [] if "미뤘다" in n], "깨진 반영을 「누가 고치는 중이라 미뤘다」 로 적었다"
     finally:
         await _drop(db, u, s, keys=[task, code], runs=runs)
 
@@ -552,7 +644,7 @@ async def test_with_the_feature_off_a_receive_does_not_link(db, monkeypatch):
     assert got["skipped"] == "off" and "KOORM_ONTOLOGY=0" in got["detail"], got
 
 
-async def test_a_broken_link_after_a_receive_keeps_what_was_received(db, hub_on, monkeypatch):
+async def test_a_broken_link_after_a_receive_keeps_what_was_received(db, hub_on, monkeypatch, quiet_reflect):
     async def boom(_db, **_kw):
         raise RuntimeError("잇기 결함")
 
@@ -581,8 +673,8 @@ async def test_a_broken_link_after_a_receive_keeps_what_was_received(db, hub_on,
 async def test_a_database_error_in_the_link_after_a_receive_is_recorded_in_the_short_form(db, monkeypatch):
     """받기 뒤 잇기(`plm_sync._link_tasks`)가 DB 쪽에서 깨지면 돌려주는 `error` 는 짧은 꼴(「클래스: 한 줄」)이다 — 그 글이 실행 기록
     `counts.task_links.error` 와 사유 줄 「과제 잇기 실패 — …」 에 그대로 실린다. SQL 문 · `[parameters` 줄 · 배경 링크는 싣지 않는다
-    (드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 — `short_error` 의 ★. 전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토
-    M8c — 전문으로 되돌려도 초록이었다)."""
+    (드라이버 오류는 코드 · 뜻만 — 드라이버가 한 줄에 적은 글도 싣지 않는다, 사용자 결정 D10 ⑤. 전문은 서버 로그에 — 재검토 11-12.
+    SRC-09~11 재검토 M8c — 전문으로 되돌려도 초록이었다)."""
     from sqlalchemy import text as sql
 
     async def broken(sdb, **_kw):
@@ -590,7 +682,32 @@ async def test_a_database_error_in_the_link_after_a_receive_is_recorded_in_the_s
 
     monkeypatch.setattr(onto, "auto_link_tasks", broken)
     got = await plm_sync._link_tasks(db)
-    assert got == {"scope": "all", "error": "DBAPIError: DivisionByZeroError: division by zero"}, got
+    assert got == {"scope": "all", "error": "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"}, got
+
+
+async def test_one_report_that_breaks_does_not_roll_back_the_rest_of_the_round(db, monkeypatch):
+    """자동 잇기 회차에서 리포트 하나의 쓰기가 DB 에서 깨져도(긴 key · 교착 …) 그 리포트만 되감고 거절 줄(`refused` — 짧은 꼴)에 적고
+    나머지는 잇는다. 예전엔 저장점이 없어 회차 전체가 되감겼다 — 받기 뒤 회차면 다음 받기까지 아무 리포트도 안 이어졌다(재검토 11-14 F-07)."""
+    from sqlalchemy import text as sql
+    t = _tag()
+    task = f"F07-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, task)
+        bad, good = await _rep(db, s, project=task, code="dv1"), await _rep(db, s, project=task, code="dv2")
+        real = onto.set_revision
+
+        async def breaks_for_one(sdb, rep, **kw):
+            if rep.id == bad.id:
+                await sdb.execute(sql("select 1/0"))
+            return await real(sdb, rep, **kw)
+        monkeypatch.setattr(onto, "set_revision", breaks_for_one)
+        got = await onto.auto_link_tasks(db, report_ids=[bad.id, good.id])
+        assert got["linked"] == 1 and got["refused"] == [
+            {"report": bad.id, "why": "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"}], got
+        assert await _linked(db, good.id) == [f"{task}@dv2"] and await _linked(db, bad.id) == []
+    finally:
+        await db.rollback()
 
 
 # ── ④ 받기 뒤 수는 관리자에게만 ──────────────────────────────────────────────
@@ -870,7 +987,7 @@ async def test_a_link_that_breaks_in_the_database_never_drops_the_metadata_save(
         await _drop(db, *mine, keys=[task, other])
 
 
-async def test_a_receive_leaves_an_unlinked_report_unlinked_and_counts_it(db, hub_on, monkeypatch):
+async def test_a_receive_leaves_an_unlinked_report_unlinked_and_counts_it(db, hub_on, monkeypatch, quiet_reflect):
     t = _tag()
     task, code = f"AL-{t}", f"ALC-{t}"
     u, s = await _owner(db, commit=True)
@@ -942,6 +1059,34 @@ async def test_the_unlink_routes_record_show_and_clear(db):
     finally:
         await _drop(db, o, so)
         await _drop(db, u, s, keys=[task])
+
+
+async def test_clearing_the_unlink_of_a_hub_unknown_name_brings_its_literal_line_back_at_once(db):
+    """허브가 모르는 이름의 리포트 — 끊었다가 기록을 지우면 그 자리에서 끊기 전처럼 글자 그대로의 판에 다시 잇는다. 예전엔 지운 뒤 자동 잇기만
+    돌아(허브가 아는 이름만 잇는다) 다음 메타 저장 때에야 선이 돌아왔다(기계 잇기 둘 P4). 응답의 `task_links` 는 예전 그대로 자동 잇기의 수다."""
+    from app.main import create_app
+    from app.modules.ontology.routes import require_ontology
+    t = _tag()
+    name = f"UNK-{t}"                                               # 허브가 모르는 이름
+    u, s = await _owner(db, commit=True)
+    try:
+        r = await _rep(db, s, project=name, code="dv1", commit=True)
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{name}@dv1"
+        await db.commit()
+        app = create_app()
+        app.dependency_overrides[require_ontology] = lambda: {"enabled": True, "reason": None}
+        mine = {"authorization": f"Bearer {security.create_access_token(u.id)}"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                     base_url="http://test") as c:
+            assert (await c.delete(f"{P}/reports/{r.id}/revision", headers=mine)).status_code == 200
+            clear = await c.delete(f"{P}/reports/{r.id}/revision/unlinked", headers=mine)
+            after = await c.get(f"{P}/reports/{r.id}/revision", headers=mine)
+        assert clear.status_code == 200, clear.text[:300]
+        assert clear.json()["data"]["task_links"]["linked"] == 0, clear.json()["data"]
+        a = after.json()["data"]
+        assert a["unlinked"] is None and (a["linked"] or {}).get("key") == f"{name}@dv1", a
+    finally:
+        await _drop(db, u, s, keys=[name])
 
 
 # ── ⑥ 관리자 일괄 적용 — 자동 잇기와 같은 길 · 같은 기계 출처(검토 반영 11-11) ─────────────────────────
@@ -1018,7 +1163,7 @@ async def test_the_admin_apply_is_refused_while_a_receive_holds_the_lock(db):
                                  headers={"authorization": f"Bearer {security.create_access_token(a.id)}"})
             await holder.rollback()
         msg = r.json()["message"]
-        assert r.status_code == 409 and msg.startswith("busy: ") and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
+        assert r.status_code == 409 and msg == plm_sync.BUSY_PRESS and plm_sync.LOCK_HOLDERS in msg, (r.status_code, r.text[:300])
     finally:
         await _drop(db, a, sa)
 
@@ -1341,7 +1486,8 @@ async def test_a_name_whose_only_match_is_an_alias_to_a_task_not_in_the_mirror_i
 async def test_a_dangling_alias_beside_a_hub_match_is_undecided_and_nothing_is_written(db):
     """끝이 거울에 없는 우리 별칭과 거울의 과제를 가리키는 다른 원천(과제코드)이 **함께** 맞는다 — 허브가 아는 이름이고 둘이 엇갈린다.
     인제스트 때 잇기도 자동 잇기와 같은 판정으로 잇지 않는다(`undecided` — 판도 선도 쓰지 않는다. 별칭만 맞을 때와 달리 글자 그대로
-    잇지도 않는다). 미리 보기는 그 과제를 후보로, 별칭의 끝을 `alias_missing` 으로 보인다 — 사람이 별칭을 떼거나 고른다."""
+    잇지도 않는다). 미리 보기는 그 과제와 별칭의 끝(까닭과 함께 — D10 ①)을 후보로, 별칭의 끝을 `alias_missing` 으로 보인다 — 사람이
+    별칭을 떼거나 고른다."""
     t = _tag()
     task, word, gone = f"AL-{t}", f"ALC-{t}", f"ALG-{t}"
     try:
@@ -1358,7 +1504,7 @@ async def test_a_dangling_alias_beside_a_hub_match_is_undecided_and_nothing_is_w
         assert (after["linked"], after["already"], after["candidates"]) == (0, 0, 1), after
         entry = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r.id])))["plan"][0]
         assert entry["verdict"] == "proposal" and entry["ambiguous"] and entry["alias_missing"] == gone, entry
-        assert [c["key"] for c in entry["candidates"] if c["rank"] == -1] == [task], entry
+        assert [c["key"] for c in entry["candidates"] if c["rank"] == -1] == [task, gone], entry     # 별칭의 끝도 까닭과 함께(D10 ①)
     finally:
         await db.rollback()
 
@@ -1394,11 +1540,13 @@ async def test_the_revision_view_names_an_alias_whose_task_is_not_in_the_mirror(
         await _drop(db, *mine, keys=[gone])
 
 
-async def test_an_alias_to_a_name_the_hub_renamed_follows_the_rename_and_one_to_a_merged_task_does_not(db):
+async def test_an_alias_follows_a_renamed_task_and_a_merged_one_but_not_a_deleted_one(db):
     """사람이 붙인 별칭의 끝이 허브가 이름을 바꾼 **옛 과제명**이면 지금 이름의 과제로 본다(재검토 11-14 F-05) — 리포트에 적힌 이름을 풀
     때와 같다. 예전엔 「끝이 거울에 없는 별칭」 으로 읽혀 그 이름의 리포트를 잇지 못했다. 이런 별칭은 이름이 바뀐 뒤 옛 이름으로 붙였거나
     이름 바뀜 옮기기가 미뤄진 동안 생기고, 다음 받기가 별칭 표를 새 key 로 고쳐 쓴다(10-30 결정 — 별칭 표의 대상도 저절로 옮긴다).
-    합쳐 없어진 과제를 가리키는 별칭은 여전히 `alias_missing` 이다 — 합침은 저절로 따라가지 않는다(알리고 사람이 옮긴다)."""
+    합쳐 없어진 과제를 가리키는 별칭은 합친 곳으로 따라간다(사용자 결정 D10 ① — 예전엔 `alias_missing` 이었다. 이름을 푸는 일이고, 우리
+    개정을 옮기는 것은 그대로 알리고 사람이 옮긴다). 지운 과제를 가리키는 별칭은 따라갈 곳이 없어 `alias_missing` 이고 그 끝이 까닭과 함께
+    후보다(저절로 잇지 않는다)."""
     t = _tag()
     a, n, m, into = f"AL-{t}", f"ALN-{t}", f"ALM-{t}", f"ALT-{t}"
     word, word2 = f"별칭-{t}", f"별칭2-{t}"
@@ -1430,10 +1578,206 @@ async def test_an_alias_to_a_name_the_hub_renamed_follows_the_rename_and_one_to_
         await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": m, "deleted": True, "merged_into": into, "status": "active",
                                                       "updated_at": "T2"}])
         assert (await onto.confirm_alias(db, alias=word2, key=m, by="kim@x"))["ok"]
-        assert await onto.resolve_task(db, word2) == ("", ""), "합쳐 없어진 과제를 가리키는 별칭을 저절로 따라갔다"
+        assert await onto.resolve_task(db, word2) == (into, "alias"), "합쳐 없어진 과제를 가리키는 별칭이 합친 곳으로 따라가지 않았다"
         r2 = await _rep(db, s, project=word2, code="dv1")
         entry2 = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r2.id])))["plan"][0]
-        assert entry2["verdict"] != "links" and entry2["alias_missing"] == m, entry2
+        assert (entry2["verdict"], entry2["task_key"], entry2["how"]) == ("links", into, "alias"), entry2
+        assert "alias_missing" not in entry2, entry2
+
+        d, word3 = f"ALD-{t}", f"별칭3-{t}"
+        await _task(db, d)
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": d, "deleted": True, "status": "active", "updated_at": "T2"}])
+        assert (await onto.confirm_alias(db, alias=word3, key=d, by="kim@x"))["ok"]
+        assert await onto.resolve_task(db, word3) == ("", ""), "지운 과제를 가리키는 별칭을 이었다"
+        r3 = await _rep(db, s, project=word3, code="dv1")
+        entry3 = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r3.id])))["plan"][0]
+        assert (entry3["verdict"], entry3["alias_missing"]) == ("proposal", d), entry3
+        assert [c["key"] for c in entry3["candidates"]] == [d] and "허브에서 지워졌다" in entry3["candidates"][0]["why"], entry3
+        assert (await onto.auto_link_tasks(db, report_ids=[r3.id]))["linked"] == 0
+    finally:
+        await db.rollback()
+
+
+async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the_admin_moves_it(db):
+    """사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」 — 별칭의 끝이 합쳐진 과제면 그 이름은 합친 곳으로 풀리지만(D10 ①), 그것은 아직 안
+    이은 리포트를 이을 때뿐이다. 이미 합쳐진 과제의 판에 이어진 리포트는 받기 뒤 자동 잇기 · 일괄 적용 · 메타 다시 저장이 옮기지 않고
+    `kept_merged` 로 센다 — 합쳐진 과제명 그대로 적힌 리포트도 같다(그 이름도 합친 곳으로 풀린다 — 12-03 F-12, 예전엔 아무 데로도 안 풀려
+    못 붙임이었다). 관리 화면의 합친 과제 목록이 둘 다 세며, 관리자가 「합친 과제 옮기기」 로 옮긴다(10-30 「알리고 사람이 옮긴다」).
+    예전(042edcfc 뒤)엔 별칭으로 적힌 리포트만 조용히 합친 곳의 새 판으로 옮겨져 같은 판의 리포트가 둘로 갈렸다(검토 rv_beta2 탐침 4)."""
+    t = _tag()
+    a, c, word = f"ALA-{t}", f"ALC-{t}", f"별칭M-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        await _task(db, c)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]
+        r1 = await _rep(db, s, project=word, code="dv1")        # 별칭 이름으로 적힌 리포트
+        r2 = await _rep(db, s, project=a, code="dv1")           # 과제명 그대로 적힌 리포트
+        for r in (r1, r2):
+            assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": c, "status": "active",
+                                                      "updated_at": "T2"}])
+        assert await onto.resolve_task(db, word) == (c, "alias"), "이름 풀기는 그대로 합친 곳을 따른다(D10 ①)"
+        assert await onto.resolve_task(db, a) == (c, "exact"), "합쳐진 과제의 제 이름도 합친 곳을 따른다(12-03 F-12)"
+        seen = await onto.plan_task_links(db, scope=ImpactReport.id.in_([r1.id, r2.id]), count_kept=True)
+        assert seen["counts"]["kept_merged"] == 2, seen["counts"]       # 미리 보기도 적용 · 자동 잇기와 같은 수를 낸다
+
+        got = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id])
+        assert (got["linked"], got["kept_merged"], got["already"], got["unmatched"]) == (0, 2, 0, 0), got
+        for r in (r1, r2):                      # 메타를 다시 저장해도(인제스트 · 메타 고침의 잇기) 옮기지 않는다
+            assert (await onto.link_from_eng_meta(db, r))["error"] == "kept_merged"
+        assert await _linked(db, r1.id) == [f"{a}@dv1"] and await _linked(db, r2.id) == [f"{a}@dv1"], "합친 곳으로 옮겼다"
+        assert await _rev(db, f"{c}@dv1") is None, "합친 곳에 새 판을 만들었다"
+        applied = await onto.apply_task_links(db, only=[word])          # 관리자 일괄 적용도 같은 길 — 옮기지 않는다
+        assert (applied["linked"], applied["kept_merged"]) == (0, 1), applied
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["revisions"], waiting[0]["reports"], waiting[0]["into"]) == ([f"{a}@dv1"], 2, c), waiting
+
+        # 아직 안 이은 리포트는 그 이름으로 합친 곳에 잇는다 — 자동 잇기도 반입 때 잇기도
+        r3 = await _rep(db, s, project=word, code="dv2")
+        assert (await onto.auto_link_tasks(db, report_ids=[r3.id]))["linked"] == 1
+        assert await _linked(db, r3.id) == [f"{c}@dv2"]
+        r4 = await _rep(db, s, project=word, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r4))["key"] == f"{c}@dv1"
+        r5 = await _rep(db, s, project=a, code="dv3")           # 합쳐진 과제명으로 새로 들어온 리포트도 합친 곳에(12-03 F-12)
+        assert (await onto.link_from_eng_meta(db, r5))["key"] == f"{c}@dv3"
+        assert await _rev(db, f"{a}@dv3") is None, "합쳐진 과제명 글자 그대로의 판을 만들었다"
+
+        # 관리자가 옮기면 둘 다 합친 곳의 판에 모이고, 다음 자동 잇기는 쓰지 않는다
+        moved = await onto.move_merged_task(db, a, by="admin@x")
+        assert moved["ok"], moved
+        for r in (r1, r2, r4):
+            assert await _linked(db, r.id) == [f"{c}@dv1"], r.id
+        again = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id, r3.id, r4.id, r5.id])
+        assert (again["linked"], again["kept_merged"], again["already"]) == (0, 0, 5), again
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("switch", ["on", "off"])
+async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revision_as_merged(db, monkeypatch, switch):
+    """합친 과제를 옮겨 그 판(A@dv1)이 합친 곳의 판(B@dv1)으로 접힌 뒤에, 리포트가 아직 합쳐진 과제명 A 로 들어오면 — 과제·개정 기능이
+    켜져 있으면 그 이름은 합친 곳으로 풀려 B@dv1 에 잇는다(사용자 결정 12-03 F-12 — 새로 잇는 리포트만. 접힌 판은 접힌 채다). 꺼진 박스는
+    거울로 판정하지 않아 글자 그대로 A@dv1 에 잇는다 — 그때 접힌 판을 되살리며 `merged_into` 를 남겨, 살아 있는 판이 「B@dv1 로
+    합쳐졌다」 고 말했다(재검토 11-14 F-12). 되살린 판은 합쳐진 표지를 걷는다 — 관리 화면의 합친 과제 목록이 A 를 다시 보이고 관리자가 다시
+    옮긴다(10-30 「알리고 사람이 옮긴다」)."""
+    from app.config import settings
+    t = _tag()
+    a, b = f"F12A-{t}", f"F12B-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        await _task(db, b)
+        r1 = await _rep(db, s, project=a, code="dv1")
+        rb = await _rep(db, s, project=b, code="dv1")
+        for r in (r1, rb):
+            assert (await onto.link_from_eng_meta(db, r))["ok"]
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": b, "status": "active",
+                                                      "updated_at": "T2"}])
+        assert (await onto.move_merged_task(db, a, by="admin@x"))["ok"]
+        folded = await _rev(db, f"{a}@dv1")
+        assert folded.deleted and folded.merged_into == f"{b}@dv1", "이 시험은 A@dv1 을 B@dv1 로 접는다"
+
+        r2 = await _rep(db, s, project=a, code="dv1")              # 아직 합쳐진 과제명으로 들어온 리포트
+        if switch == "on":
+            assert (await onto.link_from_eng_meta(db, r2))["key"] == f"{b}@dv1", "합쳐진 과제명이 합친 곳을 따르지 않았다"
+            assert (folded.deleted, folded.merged_into) == (True, f"{b}@dv1"), "접힌 판을 되살렸다"
+            return
+        monkeypatch.setattr(settings, "ontology", "0")             # 꺼진 박스 — 거울로 판정하지 않고 글자 그대로
+        assert (await onto.link_from_eng_meta(db, r2))["key"] == f"{a}@dv1"
+        back = await _rev(db, f"{a}@dv1")
+        assert (back.deleted, back.merged_into) == (False, None), (back.deleted, back.merged_into)
+        assert [m["key"] for m in await onto.merged_tasks(db) if m["key"] == a], "되살린 판이 관리 화면에 다시 보이지 않는다"
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("via", ["ingest", "round"])
+async def test_a_line_on_a_deleted_revision_object_is_not_already_and_brings_the_object_back(db, via):
+    """선은 그 판에 살아 있는데 판 객체가 지워져 있으면(손으로 만든 꼴 — 앱의 길로는 안 생긴다고 읽었다) 「이미 이어져 있다」 가 아니다 —
+    예전엔 `already` 로 쓰지 않고 지나가 판 객체가 지워진 채 남았다(보기는 선을 보이는데 과제 이력에는 리포트가 없다 — 기계 잇기 둘 P1).
+    이제 쓰는 길로 가 판 객체를 되살린다. 인제스트 때 잇기 · 자동 잇기 둘 다."""
+    from sqlalchemy import update as upd
+    t = _tag()
+    a = f"P1A-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        await db.execute(upd(OntoObject).where(OntoObject.type_slug == onto.TYPE_REVISION, OntoObject.key == f"{a}@dv1")
+                         .values(deleted=True))
+        if via == "ingest":
+            got = await onto.link_from_eng_meta(db, r)
+            assert got["ok"] and not got.get("already"), got
+        else:
+            got = await onto.auto_link_tasks(db, report_ids=[r.id])
+            assert (got["linked"], got["already"]) == (1, 0), got
+        assert not (await _rev(db, f"{a}@dv1")).deleted, "지워진 판 객체가 그대로다"
+        assert await _linked(db, r.id) == [f"{a}@dv1"]
+    finally:
+        await db.rollback()
+
+
+async def test_an_alias_bound_to_a_renamed_task_answers_with_its_current_name(db):
+    """별칭 X → A 인데 허브가 A 를 B 로 바꿨고 아직 반영 전이면(별칭 표는 다음 반영이 새 key 로 고쳐 쓴다) — X 를 B 에 붙이는 것은 같은
+    과제라 거절하지 않고 지금 고쳐 쓴다. 다른 과제 C 에 붙이면 `already_bound` 의 `existing` 은 옛 key A 가 아니라 지금 이름 B 다. 예전엔
+    다음 반영까지 B 로 붙이기도 거절하고 「A 에 붙어 있다」 고 했다(다음 판 목록 11-15)."""
+    t = _tag()
+    a, b, c, word = f"CAA-{t}", f"CAB-{t}", f"CAC-{t}", f"별칭R-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, c)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": b, "label": f"과제 {b}", "status": "active", "renamed_from": a,
+                                                      "previous_keys": [a], "updated_at": "T2"}])
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == b, "이 시험은 허브가 A 를 B 로 바꾼 꼴을 만든다"
+        same = await onto.confirm_alias(db, alias=word, key=b, by="lee@x")
+        assert same["ok"] and same["key"] == b, same
+        assert (await db.execute(select(OntoAlias.key).where(OntoAlias.alias == word))).scalar_one() == b
+        other = await onto.confirm_alias(db, alias=word, key=c, by="lee@x")
+        assert not other["ok"] and other["error"] == "already_bound" and other["existing"] == b, other
+        await db.execute(update(OntoAlias).where(OntoAlias.alias == word).values(key=a))      # 반영 전 꼴로 되돌려 남이 붙인 경우도
+        other = await onto.confirm_alias(db, alias=word, key=c, by="lee@x")
+        assert not other["ok"] and other["existing"] == b and b in other["detail"], other
+    finally:
+        await db.rollback()
+
+
+async def test_a_report_already_on_a_moved_tasks_revision_stays_there_too(db):
+    """허브가 과제를 다른 타입으로 옮겼을 때(`moved_to` — 키트 11-28 · 규칙 17)도 합침과 같다(사용자 결정 11-30 층 2 「알리고 사람이
+    옮긴다」 · 12-03 「이미 이어진 것은 옮기지 않는다」). 같은 과제코드의 새 과제가 와서 이름이 그쪽으로 풀려도, 옮긴 과제의 판에 이미 이어진
+    리포트는 자동 잇기 · 일괄 적용이 옮기지 않고 `kept_merged` 로 센다 — 관리 화면의 합친 과제 목록(옮긴 과제도 든다)이 세고 관리자가 그쪽
+    과제로 다시 확정한다. 예전엔 `kept_merged` 가 합친 과제만 봐서 조용히 새 과제의 판으로 옮겼다. 아직 안 이은 리포트는 새 과제로 잇는다."""
+    t = _tag()
+    a, b, code, there = f"MVA-{t}", f"MVB-{t}", f"MVC-{t}", f"plm_moved_{t[-8:]}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a, task_code=code)
+        r1 = await _rep(db, s, project=code, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r1))["key"] == f"{a}@dv1"
+        r0 = await _rep(db, s, project=code, code="dv1")                # 같은 판에 사람이 확정한 리포트 — kept_manual 이 먼저다
+        assert (await onto.set_revision(db, r0, task_key=a, code="dv1", decided_by="kim@x"))["ok"]
+        await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a)
+                         .values(deleted=True, moved_to=there))         # 층 1 이 옮겨 놓은 꼴(_settle_moved)
+        await _task(db, b, task_code=code)                               # 같은 과제코드의 새 과제 — 이름은 이제 B 로 풀린다
+        assert await onto.resolve_task(db, code) == (b, "task_code")
+        seen = await onto.plan_task_links(db, scope=ImpactReport.id.in_([r0.id, r1.id]), count_kept=True)
+        assert seen["counts"]["kept_merged"] == 1, seen["counts"]       # 미리 보기도 같은 판정 — 사람 판의 r0 은 kept_manual 이다
+
+        got = await onto.auto_link_tasks(db, report_ids=[r0.id, r1.id])
+        assert (got["linked"], got["kept_merged"], got["kept_manual"], got["already"]) == (0, 1, 1, 0), got
+        assert await _linked(db, r1.id) == [f"{a}@dv1"], "옮긴 과제의 판에서 새 과제의 판으로 옮겼다"
+        assert await _rev(db, f"{b}@dv1") is None, "새 과제에 판을 만들었다"
+        applied = await onto.apply_task_links(db, only=[code])          # 관리자 일괄 적용도 같은 길
+        assert (applied["linked"], applied["kept_merged"], applied["kept_manual"]) == (0, 1, 1), applied
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["moved_to"], waiting[0]["revisions"], waiting[0]["reports"]) \
+            == (there, [f"{a}@dv1"], 2), waiting
+
+        r2 = await _rep(db, s, project=code, code="dv1")                # 아직 안 이은 리포트는 새 과제로
+        assert (await onto.auto_link_tasks(db, report_ids=[r2.id]))["linked"] == 1
+        assert await _linked(db, r2.id) == [f"{b}@dv1"]
     finally:
         await db.rollback()
 
@@ -1491,7 +1835,7 @@ async def test_label_only_deprecated_and_deleted_names_follow_the_same_judgement
         await db.rollback()
 
 
-async def test_a_receive_leaves_a_line_linked_literally_through_a_dangling_alias_where_it_is(db, hub_on, monkeypatch):
+async def test_a_receive_leaves_a_line_linked_literally_through_a_dangling_alias_where_it_is(db, hub_on, monkeypatch, quiet_reflect):
     """받기 한 번을 끝까지 돌려도(층 1 받기 → 층 2 반영 → 커밋 → 받기 뒤 자동 잇기) 끝이 거울에 없는 별칭만 맞아 글자 그대로 이은 선은
     그대로다 — 옮기지도 떼지도 다시 찍지도 않고 수로만 센다(자동 잇기는 그 이름을 잇지 않는다 — 판정 그대로). 받기가 그 별칭의 끝을
     가져오면 그때 그 과제의 판으로 옮긴다(`rule`) — 같은 받기 길이 이 리포트를 정말 본다는 대조이기도 하다."""
@@ -1565,8 +1909,8 @@ async def test_a_line_resolved_by_task_code_or_alias_is_not_a_mismatch(db):
 
 async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db):
     """허브가 과제명을 바꿨거나 합친 사실은 여전히 그대로 말한다(`renamed` · `merged`) — 「풀리는 과제의 판이면 어긋남이 아니다」 가 그
-    알림을 삼키지 않는다. 옛 과제명은 허브에서 풀리는 이름이라 `rule` 로 잇고, 합쳐 없어진 과제명은 허브가 풀어 주지 않는 이름이라
-    예전처럼 글자 그대로 잇는다(합친 과제는 알리고 사람이 옮긴다 — 10-30)."""
+    알림을 삼키지 않는다. 옛 과제명은 허브에서 풀리는 이름이라 `rule` 로 잇고, 합쳐 없어진 과제명도 새로 잇는 리포트는 합친 곳으로 풀어
+    `rule` 로 잇는다(사용자 결정 12-03 F-12 — 예전엔 글자 그대로 옛 판에 이었다. 이미 이어진 판은 알리고 사람이 옮긴다 — 10-30)."""
     t = _tag()
     a, b, m, n = f"AL-{t}", f"ALN-{t}", f"ALM-{t}", f"ALT-{t}"
     try:
@@ -1588,13 +1932,82 @@ async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db)
                                                       "updated_at": "T2"}])
         r2 = await _rep(db, s, project=m, code="dv1")
         got2 = await onto.link_from_eng_meta(db, r2)
-        assert got2["ok"] and got2["key"] == f"{m}@dv1", got2       # 합쳐 없어진 이름 — 글자 그대로(예전과 같다)
-        assert (await onto.linked_revision(db, r2))["source"] == "eng_meta"
-        moved = await onto.move_merged_task(db, m, by="admin@x")
-        assert moved["ok"], moved
+        assert got2["ok"] and got2["key"] == f"{n}@dv1", got2       # 합쳐 없어진 이름 — 새로 잇는 리포트는 합친 곳으로(12-03 F-12)
+        assert (await onto.linked_revision(db, r2))["source"] == onto.SOURCE_RULE
+        assert await _rev(db, f"{m}@dv1") is None, "합쳐 없어진 이름 글자 그대로의 판을 만들었다"
         assert await _linked(db, r2.id) == [f"{n}@dv1"]
         mm2 = await onto.mismatch(db, r2)
         assert mm2 and mm2["kind"] == "merged", mm2
+    finally:
+        await db.rollback()
+
+
+async def test_a_literal_revision_left_empty_after_switching_the_feature_back_on_is_retired(db, monkeypatch):
+    """사용자 결정 12-03 — 기능이 꺼진 동안 글자 그대로 이은 판(「과제코드@판」)은 켠 뒤 자동 잇기가 선을 과제의 판으로 옮기면 빈 채 개정
+    줄 · 비교에 남았다. 이제 마지막 선이 떠난 기계 판은 걷는다(`deleted` · 그 판의 `revision_of` 선도). 걷지 않는 것 — 다른 리포트 선 ·
+    끊은 기록이 남은 판, 앞 판 선이 걸린 판, 사람이 정한 판. 다시 이어지면 판이 되살아난다."""
+    from app.config import settings
+    t = _tag()
+    task, code = f"EMP-{t}", f"EMC-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, task, task_code=code)
+        monkeypatch.setattr(settings, "ontology", "0")               # 꺼진 동안 — 글자 그대로의 판
+        reps = {c: await _rep(db, s, project=code, code=c) for c in ("dv1", "dv2", "dv3", "pv1")}
+        for c, r in reps.items():
+            assert (await onto.link_from_eng_meta(db, r))["key"] == f"{code}@{c}"
+        stay = await _rep(db, s, project=f"모르는이름-{t}", code="dv3")
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{code}@dv2",
+                            dst_type=onto.TYPE_REVISION, dst_key=f"{code}@pre", source="dynaforge", deleted=False))
+        db.add(OntoRelation(relation=onto.REL_MEASURED, src_type=onto.TYPE_REPORT, src_key=stay.id, dst_type=onto.TYPE_REVISION,
+                            dst_key=f"{code}@dv3", source="dynaforge", deleted=True,
+                            properties={onto.UNLINK_MARK: "2026-12-03T00:00:00+00:00", "unlinked_by": "kim@x"}))
+        await db.flush()
+        human = reps.pop("pv1")
+        assert (await onto.set_revision(db, human, task_key=code, code="pv1", decided_by="kim@x"))["ok"]   # 사람 판으로
+
+        monkeypatch.setattr(settings, "ontology", "1")               # 켠 뒤 — 자동 잇기가 과제의 판으로 옮긴다
+        got = await onto.auto_link_tasks(db, report_ids=[r.id for r in reps.values()])
+        assert got["linked"] == 3, got
+        assert (await onto.set_revision(db, human, task_key=task, code="pv1", decided_by="kim@x"))["ok"]
+        assert (await _rev(db, f"{code}@dv1")).deleted, "빈 글자 그대로의 판이 남았다"
+        assert not await _edges_of(db, onto.REL_OF, f"{code}@dv1"), "걷은 판의 revision_of 선이 남았다"
+        for c in ("dv2", "dv3", "pv1"):                              # 앞 판 선 · 끊은 기록 · 사람 판 — 걷지 않는다
+            assert not (await _rev(db, f"{code}@{c}")).deleted, c
+        assert [x["code"] for x in await onto.history(db, code)] == ["dv2", "dv3", "pv1"]
+
+        monkeypatch.setattr(settings, "ontology", "0")               # 다시 이으면 판이 되살아난다
+        back = await _rep(db, s, project=code, code="dv1")
+        assert (await onto.link_from_eng_meta(db, back))["key"] == f"{code}@dv1"
+        assert not (await _rev(db, f"{code}@dv1")).deleted and await _edges_of(db, onto.REL_OF, f"{code}@dv1")
+    finally:
+        await db.rollback()
+
+
+async def _edges_of(db, relation: str, src_key: str) -> list:
+    return (await db.execute(select(OntoRelation).where(OntoRelation.relation == relation, OntoRelation.src_key == src_key,
+                                                        OntoRelation.deleted.is_(False)))).scalars().all()
+
+
+async def test_an_unlink_record_wins_over_a_live_line_in_both_machine_linkers(db):
+    """사용자 결정 12-03 — 끊은 기록과 살아 있는 선이 함께 있는 꼴(손으로 만든 꼴)에서는 기록이 이긴다. 자동 잇기는 원래 기록을 먼저 봐
+    `skipped_unlinked` 였는데, 반입 · 메타 고침의 잇기는 「이미 그 판에 이어져 있다」 를 먼저 봐 `already` 로 지나갔다 — 두 기계 길이 같은
+    리포트를 달리 말했다. 이제 둘 다 기록을 먼저 본다. 아무것도 쓰지 않는다."""
+    t = _tag()
+    a = f"ULW-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        db.add(OntoRelation(relation=onto.REL_MEASURED, src_type=onto.TYPE_REPORT, src_key=r.id, dst_type=onto.TYPE_REVISION,
+                            dst_key=f"{a}@pv1", source="dynaforge", deleted=True,
+                            properties={onto.UNLINK_MARK: "2026-12-03T00:00:00+00:00", "unlinked_by": "kim@x"}))
+        await db.flush()
+        got = await onto.link_from_eng_meta(db, r)
+        assert (got["ok"], got["error"]) == (False, "unlinked"), got
+        assert (await onto.auto_link_tasks(db, report_ids=[r.id]))["skipped_unlinked"] == 1
+        assert await _linked(db, r.id) == [f"{a}@dv1"] and [m.dst_key for m in await onto.unlink_rows(db, r.id)] == [f"{a}@pv1"]
     finally:
         await db.rollback()
 

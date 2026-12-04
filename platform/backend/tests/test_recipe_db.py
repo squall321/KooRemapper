@@ -196,3 +196,70 @@ async def test_deprecate_keeps_running_with_warning(db):
         for n in (alt, gone):
             await db.execute(delete(Recipe).where(Recipe.name == n))
         await _cleanup(db, u, s, old)
+
+
+async def test_a_self_test_that_breaks_leaves_nothing_and_holds_no_transaction(db, monkeypatch):
+    """제안의 자기 시험(샌드박스)이 도는 동안 트랜잭션이 열려 있지 않고, 시험이 깨지면(예외) 처음 이름의 레시피 행도 남지 않는다 — 레시피
+    행은 시험 뒤 판과 한 트랜잭션에서 넣는다(예전에는 넣은 채 시험 내내 열어 두었다 · 검토 3차)."""
+    from sqlalchemy import select
+
+    from app.database import SessionLocal
+    u, s = await _mk(db)
+    name = f"t_{ulid.new().str.lower()[:12]}"
+    seen = []
+
+    async def broken(**_k):
+        seen.append(db.in_transaction())
+        raise RuntimeError("샌드박스가 깨졌다")
+    monkeypatch.setattr(rsvc, "run_in_sandbox", broken)
+    try:
+        with pytest.raises(RuntimeError):
+            await rsvc.propose(db, u, name=name, code=TOP_PARTS, meta={"kinds": ["sphere"]})
+        assert seen == [False], f"자기 시험 동안 트랜잭션이 열려 있었다: {seen}"
+        async with SessionLocal() as other:
+            assert (await other.execute(select(Recipe).where(Recipe.name == name))).scalar_one_or_none() is None, "레시피 행이 남았다"
+    finally:
+        await db.rollback()
+        await _cleanup(db, u, s, name)
+
+
+async def test_execute_run_holds_no_transaction_while_the_sandbox_runs_and_writes_the_result_after(db, monkeypatch):
+    """워커의 레시피 실행 — 리포트 묶음을 읽고 커밋한 뒤 샌드박스를 부르고(그동안 트랜잭션 없음 · 바뀐 것 목록의 울타리), 결과(산출 파일 ·
+    실행 · 잡)는 새 트랜잭션에서 예전처럼 적는다(검토 3차)."""
+    from app.recipes.sandbox import SandboxResult
+    u, s = await _mk(db)
+    name = f"t_{ulid.new().str.lower()[:12]}"
+    seen = []
+
+    async def sandbox(**_k):
+        seen.append(db.in_transaction())
+        return SandboxResult(ok=True, result={"answer": 42}, layers={"limits": True}, elapsed_ms=5)
+    monkeypatch.setattr(rsvc, "run_in_sandbox", sandbox)
+    try:
+        rep = ImpactReport(id=ulid.new().str, session_id=s.id, user_id=u.id, kind="sphere", label="rcp")
+        r = Recipe(name=name, created_by=u.id, origin="platform")
+        db.add_all([rep, r])
+        await db.flush()
+        v = RecipeVersion(recipe_id=r.id, version=1, code=TOP_PARTS, code_sha256="0" * 64, meta={}, status="candidate",
+                          checks={}, created_by=u.id)
+        db.add(v)
+        await db.flush()
+        run_id = ulid.new().str
+        job = Job(id=ulid.new().str, session_id=s.id, user_id=u.id, operation="recipe", status="running",
+                  args={"recipe": name, "version": 1, "recipe_id": r.id, "version_id": v.id, "run_id": run_id,
+                        "report_ids": [rep.id], "params": {}, "with_data": False})
+        db.add(job)
+        run = RecipeRun(id=run_id, recipe_id=r.id, version_id=v.id, version=1, job_id=job.id, session_id=s.id, user_id=u.id,
+                        report_ids=[rep.id], report_kinds=["sphere"], params={}, status="running")
+        db.add(run)
+        await db.commit()
+
+        await rsvc.execute_run(db, job)
+        assert seen == [False], f"샌드박스가 도는 동안 트랜잭션이 열려 있었다: {seen}"
+        await db.refresh(run)
+        await db.refresh(job)
+        assert (run.status, run.result, job.status) == ("succeeded", {"answer": 42}, "succeeded"), (run.status, run.error)
+        f = await db.get(SessionFile, run.output_file_id)
+        assert f is not None and job.output_file_ids == [f.id] and f.origin_job_id == job.id
+    finally:
+        await _cleanup(db, u, s, name)

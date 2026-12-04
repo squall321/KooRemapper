@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 import httpx
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models import (
@@ -287,6 +287,10 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str]) -> int:
     # A→B 를 남긴 뒤 B→C 가 오면 A 도 C 를 가리키게 한다
     await db.execute(update(OntoPreviousKey).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key.in_(olds)).values(key=key))
+    # 이름이 갔다가 돌아오면(A→B→A) 위 줄이 A → A 를 만든다 — 제 자신을 가리키는 짝은 옛 이름이 아니다(객체 보기의 `previous` 가 지금 key
+    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15)
+    await db.execute(delete(OntoPreviousKey).where(
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key))
     moved = 0
     has_new = (await db.execute(select(OntoObject.id).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None
@@ -300,7 +304,7 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str]) -> int:
             await db.delete(obj)          # 새 key 로 이미 받았다 — 옛 행은 같은 것의 두 번째 줄이다
         else:
             obj.key = key
-            obj.previous_keys = list(dict.fromkeys([*(obj.previous_keys or []), *olds]))
+            obj.previous_keys = [k for k in dict.fromkeys([*(obj.previous_keys or []), *olds]) if k != key]
             has_new = True
         moved += 1
     await db.flush()

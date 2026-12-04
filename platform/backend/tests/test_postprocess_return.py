@@ -401,6 +401,8 @@ async def test_the_return_links_the_task_and_keeps_it_on_the_job(db, owner, slur
         # 인제스트 때 잇기가 먼저 이었다(11-12 결정 — 예전엔 글자 그대로의 「과제코드@판」 에 잇고 반입 뒤 잇기가 옮겨 `linked` 1 이었다)
         assert (links["scope"], links["reports"], links["linked"], links["already"]) == ("reports", 1, 0, 1), links
         assert not [w for w in job.warnings or [] if "과제 잇기" in w]
+        from app.modules.jobs.schemas import external_summary   # get_job 의 external — 가린 사본(사용자 결정 12-03)
+        assert external_summary(job.external_kind, job.external_ref)["task_links"] == links
         rid = job.external_ref["report_ids"][0]
         edges = (await db.execute(select(OntoRelation.dst_key).where(
             OntoRelation.relation == "measured_at", OntoRelation.src_key == rid))).scalars().all()
@@ -463,6 +465,39 @@ async def test_the_same_job_key_is_not_ingested_twice(db, owner, slurm):
     assert second.status == "succeeded" and second.external_ref["already_ingested"] is True
     assert second.external_ref["report_ids"] == first.external_ref["report_ids"]
     assert len(slurm.calls) == calls, "이미 있는 키는 다시 받지 않는다"
+
+
+@needs_sphere
+@_aio
+@pytest.mark.parametrize("with_package", [True, False])
+async def test_a_job_closed_on_an_existing_report_records_that_reports_package_state(db, owner, slurm, with_package):
+    """사용자 결정 12-03 2f — 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫는 잡은 꾸러미 단계를 타지 않는다. 예전엔 원장에
+    `ontology` 칸이 없어 get_job 의 `external.ontology` 가 null 이었다. 이제 그 리포트에 실린 꾸러미의 상태를 적는다 — 실렸으면 `loaded`
+    와 그 sha256, 아니면 `unknown`(이 잡은 매니페스트를 받지 않아 꾸러미가 있었는지 모른다 — 새 상태 없이 D10 ③ 의 낱말)과 그 경고."""
+    from app.modules.jobs.schemas import external_summary
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    m = _manifest(raw)
+    slurm.files[REPORT] = raw
+    if with_package:
+        pkg = _package_for(raw)
+        m["reports"][0]["ontology"] = _onto_field(pkg)
+        slurm.files[ONTO] = pkg
+    slurm.manifest = m
+    first = await _reserved(db, u, s)
+    await _poll(db, first)
+    assert first.external_ref["ontology"]["state"] == ("loaded" if with_package else "no_field"), first.external_ref
+    second = await _reserved(db, u, s)
+    assert second.status == "succeeded" and second.external_ref["already_ingested"] is True
+    onto = second.external_ref["ontology"]
+    if with_package:
+        assert onto == {"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}, onto
+        assert not [w for w in second.warnings or [] if "온톨로지" in w], second.warnings
+    else:
+        assert onto == {"state": "unknown", "why": pr.PACKAGE_NOT_ON_EXISTING}, onto
+        assert [w for w in second.warnings or [] if "실렸는지 모른다" in w], second.warnings
+    out = external_summary(second.external_kind, second.external_ref)["ontology"]     # get_job 의 가린 꼴
+    assert out["state"] == onto["state"], out
 
 
 @_aio
@@ -808,8 +843,8 @@ async def test_one_job_rolling_back_does_not_stop_the_scan(db, owner, slurm, mon
 @_aio
 async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slurm, own_key, monkeypatch):
     """스캔이 잡 하나를 보다 DB 쪽에서 깨지면 그 잡을 실패로 닫되 `error_summary` 는 짧은 꼴(「클래스: 한 줄」)이다 — SQL 문 ·
-    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 — `short_error` 의 ★. 재검토
-    11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
+    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버 오류는 코드 · 뜻만 — 드라이버가 한 줄에 적은 글도 싣지 않는다, 사용자 결정 D10 ⑤.
+    재검토 11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
     from sqlalchemy import text as sql
     u, s = owner
     job = await _reserved(db, u, s)
@@ -819,7 +854,7 @@ async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slu
     monkeypatch.setattr(pr, "poll_one", crash)
     j = await _scan_one(db, job)
     assert j.status == "failed", j.status
-    assert j.error_summary.startswith("worker exception: ") and "division by zero" in j.error_summary, j.error_summary
+    assert j.error_summary == "worker exception: DBAPIError: DivisionByZeroError (SQLSTATE 22012)", j.error_summary
     assert "[SQL" not in j.error_summary and "rr_scan_probe" not in j.error_summary, j.error_summary
 
 
@@ -849,10 +884,12 @@ async def test_a_bridge_failure_while_attaching_does_not_stop_the_scan(db, owner
         await db.refresh(j)
         states.append((j.status, (j.external_ref or {}).get("ontology")))
     assert [st for st, _ in states] == ["succeeded", "succeeded"], states
-    loaded = [o for _, o in states if o and o.get("state") == "loaded"]
+    loaded = [o for _, o in states if o and o.get("state") == "loaded" and "rows" in o]
     assert len(loaded) == 1, states          # 둘째 잡은 같은 키 — 먼저 반입한 리포트를 알린다(7-2)
     assert loaded[0]["bridges"] == {"error": "RuntimeError: 다리 계획이 깨졌다(시험)"} and loaded[0]["rows"]["cae_part"] == 23
-    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o and o.get("state") == "loaded"))
+    # 둘째 잡은 꾸러미 단계를 타지 않고 그 리포트에 실린 꾸러미의 상태를 적는다(사용자 결정 12-03 2f)
+    assert [o for _, o in states if o is not loaded[0]] == [{"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}], states
+    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o is loaded[0]))
     assert any("코어 다리를 못 지었다" in w and "다리 계획이 깨졌다" in w for w in j.warnings or []), j.warnings
 
 
@@ -976,6 +1013,125 @@ async def test_a_crash_in_the_package_step_is_recorded_and_warned(db, owner, slu
     assert j.status == "succeeded", j.error_summary
     assert j.external_ref["ontology"] == {"state": "failed", "why": "꾸러미 단계가 깨졌다 — RuntimeError: 꾸러미 단계가 깨졌다(시험)"}
     assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+
+
+@_aio
+@needs_sphere
+@pytest.mark.parametrize("unknown", [True, False])
+async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(db, owner, slurm, own_key, monkeypatch, unknown):
+    """싣는 커밋이 깨졌고 다시 읽지도 못해 실렸는지 모르면(`OntoAttachError.unknown`) 원장 상태는 다섯째 `unknown` 이다 — 까닭 글은
+    그대로(「꾸러미를 싣다 깨졌다 — … 실렸는지 모른다 …」)이고 경고도 「실렸는지 모른다」 로 오른다(사용자 결정 D10 ③ — 예전엔 failed 라
+    「안 실렸다」 로 읽혔다). 되감겨 안 실린 것이 분명하면 그대로 failed 다. 잡은 어느 쪽이든 성공이다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+
+    async def lost(*a, **kw):
+        raise pr.report_svc.OntoAttachError("ConnectionDoesNotExistError: connection was closed", unknown=unknown)
+    monkeypatch.setattr(pr.report_svc, "attach_ontology", lost)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    onto = j.external_ref["ontology"]
+    assert onto["state"] == ("unknown" if unknown else "failed"), onto
+    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — " if unknown else "")
+    assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
+    if unknown:
+        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings
+        assert not any("싣지 못했다" in w for w in j.warnings or []), j.warnings
+    else:
+        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했다 — ") for w in j.warnings or []), j.warnings
+    from app.modules.jobs.schemas import external_summary
+    assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
+
+
+@_aio
+async def test_the_kooslurm_client_says_a_failure_in_one_line_without_a_local_path(tmp_path):
+    """KooSlurm 이 돌려준 오류 본문(HTML 오류 쪽 같은 여러 줄)과 로컬 쓰기 실패가 원장 · 잡 경고에 실리는 detail 은 한 줄이고, 쓰기
+    실패에는 저장 자리의 절대 경로가 없다(짧은 꼴 — 7-1 원장 · 잡 경고는 리포트 주인이 읽는다. 재검토 11-15 A · 검토 3차 P2)."""
+    def handler(req):
+        if "boom" in str(req.url):
+            return httpx.Response(502, text="<html>\n<h1>Bad Gateway</h1>\n</html>")
+        return httpx.Response(200, content=b"x" * 10)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        c = KooSlurmClient("http://kooslurm.test/", "kst_x", client=hc)
+        gone = tmp_path / "없는 폴더" / "x.part"
+        got = await c.download("1", "out/a.html", gone, max_bytes=100)
+        assert got["error"] == "write_failed" and str(tmp_path) not in got["detail"], got
+        assert got["detail"] == "FileNotFoundError: [Errno 2] No such file or directory", got
+        bad = await c.download("boom", "out/a.html", tmp_path / "y.part", max_bytes=100)
+        assert bad["error"] == "http_502" and bad["detail"].isprintable() and "Bad Gateway" in bad["detail"], bad
+
+
+@_aio
+async def test_a_package_path_outside_the_result_folder_is_said_in_one_line():
+    entry = {"ontology": {"present": True, "path": "/abs\n" + "p" * 3000, "size": 1, "sha256": "a"}}
+    got = await pr._attach_package(None, None, "1", "r", entry, 10)
+    assert got["state"] == "failed" and got["why"].isprintable() and len(got["why"]) <= 1000, got
+
+
+async def _scan_until_cut(db, job) -> Job:
+    """스캔이 도중에 취소돼도(재기동 — `CancelledError` 는 스캔의 except 를 지난다) 굳은 것만 남는다 — 남은 잡 행을 새로 읽는다."""
+    import asyncio
+
+    from app.database import SessionLocal
+    with pytest.raises(asyncio.CancelledError):
+        async with SessionLocal() as scan:
+            await pr._poll_jobs(scan, [job.id], FAR + timedelta(minutes=1))
+    j = await db.get(Job, job.id)
+    await db.refresh(j)
+    return j
+
+
+def _unsure(j: Job) -> None:
+    onto = (j.external_ref or {}).get("ontology")
+    assert onto and onto["state"] == "unknown" and "꾸러미 단계가 끝나지 않았다" in onto["why"], onto
+    assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — 꾸러미 단계가 끝나지 않았다") for w in j.warnings or []), j.warnings
+
+
+@_aio
+@needs_sphere
+@pytest.mark.parametrize("cut", ["in_package_stage", "after_report_commit", "marker_commit_lost"])
+async def test_a_job_cut_after_the_report_still_says_the_package_may_not_have_loaded(db, owner, slurm, own_key, monkeypatch, cut):
+    """7-1 잡이 리포트를 반입한 뒤 끊겨도 원장에 `external_ref.ontology` 와 경고가 남는다(검토 3차 11-14 SRC-08 결함 2a · 2b · 2c ·
+    2d). 반입 · 잡 성공 · 꾸러미 칸의 첫 상태(꾸러미가 있으면 「실렸는지 모른다」 — `unknown`, 사용자 결정 D10 ③)를 한 커밋으로 굳히고, 꾸러미
+    단계가 끝나면 그 칸과 경고를 바꾼다. 예전엔 반입 커밋 뒤 · 잡 성공 커밋 앞에서 끊기면 잡이 running 으로 남아 다음 스캔이 꾸러미 없이
+    `already_ingested` 로 닫았고(2b), 꾸러미 단계에서 취소되거나(2a) 원장을 적는 커밋을 잃으면(2c · 2d) 잡은 성공인데 칸도 경고도 없었다."""
+    import asyncio
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+    job = await _reserved(db, u, s)
+    if cut == "in_package_stage":
+        async def cancelled(*a, **kw):
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr, "_attach_package", cancelled)
+        j = await _scan_until_cut(db, job)
+    elif cut == "after_report_commit":
+        real_ingest = pr.report_svc.ingest_report
+
+        async def ingest_then_cut(*a, **kw):
+            await real_ingest(*a, **kw)
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr.report_svc, "ingest_report", ingest_then_cut)
+        j = await _scan_until_cut(db, job)
+    else:
+        real_attach = pr._attach_package
+
+        async def attach_then_lose(dbx, *a, **kw):
+            got = await real_attach(dbx, *a, **kw)
+            await _kill_connection(dbx)
+            return got
+        monkeypatch.setattr(pr, "_attach_package", attach_then_lose)
+        j = await _scan_one(db, job)
+    assert j.status == "succeeded", (j.status, j.error_summary)
+    assert j.external_ref.get("report_ids") and not j.external_ref.get("already_ingested"), j.external_ref
+    _unsure(j)
 
 
 @_aio

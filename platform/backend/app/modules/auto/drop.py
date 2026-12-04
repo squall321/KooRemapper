@@ -19,7 +19,7 @@ import re
 import shutil
 
 import ulid
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
@@ -182,9 +182,12 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
     p = _profile(profile)
     if not isinstance(idem_key, str) or not _IDEM.fullmatch(idem_key):
         raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수다(계약 §2)")
+    # 부른 사람이 그 실행을 볼 수 있나 — 차례대로 온 중복과 커밋에서 부딪힌 중복이 같은 규칙을 쓴다. 되감으면 user 가 만료되므로 먼저 읽어 둔다
+    uid, service = user.id, src.is_service(user)
     old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
     if old is not None:
-        if not (src.is_service(user) or old.created_by == user.id):
+        # 같은 idem_key 는 처음 낸 실행 그대로 — subject · profile · campaign_id 가 달라도 견주지 않는다(계약 §2 · MCP auto_submit · TOOLS.md)
+        if not (service or old.created_by == uid):
             raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
         await advance(db, old)
         return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
@@ -226,7 +229,9 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         await db.rollback()
         dest.unlink(missing_ok=True)
         old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
-        if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 그 실행을 돌려준다
+        if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 볼 수 있으면 그 실행을 돌려준다
+            if not (service or old.created_by == uid):      # 남이 냈다 — 차례대로 온 중복과 같은 답(예전엔 남의 실행을 돌려줬다)
+                raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
             return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
         from app.models import Campaign
         if campaign_id and await db.get(Campaign, str(campaign_id)) is None:
@@ -244,8 +249,10 @@ async def _jobs(db, run: AutoRun) -> tuple[Job | None, Job | None]:
 
 def _close(run: AutoRun, stage: str, detail: str | None = None) -> None:
     """끝낸다 — 끝난 시각은 이 실행을 적는 트랜잭션 안의 DB 시각(바뀐 것 목록의 울타리 · changes/services.py 머리글). 커밋 뒤
-    refresh 로 값을 다시 받는다(advance)."""
+    refresh 로 값을 다시 받는다(advance). 끝나는 길이 무엇이든(쓸기 · auto_status · auto_result · 취소) 쓸기가 센 깨짐 수를 지운다 — 끝난
+    실행은 쓸기가 다시 고르지 않아 남은 수가 프로세스 내내 쌓였다(검토 3차)."""
     run.stage, run.detail, run.finished_at = stage, detail, func.clock_timestamp()
+    _CRASHES.pop(run.run_ref, None)
 
 
 async def advance(db, run: AutoRun) -> None:
@@ -259,7 +266,8 @@ async def advance(db, run: AutoRun) -> None:
     if run.stage in TERMINAL:
         return
     run_session = select(AutoRun.run_session_id).where(AutoRun.run_ref == run.run_ref).scalar_subquery()
-    await db.execute(select(Session.id).where(Session.id == run_session).with_for_update(key_share=True))
+    # read=True 와 함께여야 FOR KEY SHARE 다 — key_share 만 주면 FOR NO KEY UPDATE(세션 고치기와 부딪힌다 · 검토 3차)
+    await db.execute(select(Session.id).where(Session.id == run_session).with_for_update(read=True, key_share=True))
     await db.execute(select(AutoRun).where(AutoRun.run_ref == run.run_ref).with_for_update()
                      .execution_options(populate_existing=True))
     stcx, pp = await _jobs(db, run)
@@ -407,7 +415,8 @@ async def status(db, user: User, run_ref: str) -> dict:
     return {**st, "progress": None, "updated_at": src.zulu(run.updated_at)}
 
 
-def _metrics(report: ImpactReport, *, judged: bool = False) -> tuple[list[dict], list[str]]:
+def _metrics(report: ImpactReport, *, judged: bool = False, campaign: bool = False) -> tuple[list[dict], list[str]]:
+    """수치와 notes — judged 는 캠페인 기준으로 잰 수치가 하나라도 있나, campaign 은 실행에 판정 캠페인이 있나."""
     summ = report.summary or {}
     us = summ.get("unit_system") if isinstance(summ.get("unit_system"), dict) else None
     out, notes = [], []
@@ -433,7 +442,10 @@ def _metrics(report: ImpactReport, *, judged: bool = False) -> tuple[list[dict],
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out.append({"name": key, "label": label, "unit": "runs", "value": float(v), "limit": None,
                         "limit_source": None, "verdict": "unknown"})
-    if not judged:
+    if not judged and campaign:
+        # 캠페인을 줬는데 잰 기준이 없다 — 「campaign_id 를 주면」 은 틀린 말이다(검토 3차). 까닭은 판정이 앞에 적었다.
+        notes.append("판정 캠페인의 기준값을 하나도 재지 못했다 — verdict 는 unknown 이다(까닭은 위 notes)")
+    elif not judged:
         notes.append("판정 기준이 정해지지 않았다 — verdict 는 unknown 이다(요청에 campaign_id 를 주면 그 캠페인의 기준값으로 판정한다)")
     if report.max_severity:
         notes.append(f"리포트 생성기의 최고 심각도 표시: {report.max_severity}(공학 합부가 아니다)")
@@ -452,7 +464,7 @@ async def result(db, user: User, run_ref: str) -> dict:
     verdict, judged, jnotes, source = "unknown", [], [], None
     if run.campaign_id:
         verdict, judged, jnotes, source = await _judge(db, run.campaign_id, report)
-    metrics, notes = _metrics(report, judged=bool(judged))
+    metrics, notes = _metrics(report, judged=bool(judged), campaign=bool(run.campaign_id))
     metrics, notes = judged + metrics, jnotes + notes
     manifest = (report.reservation or {}).get("manifest") or {}
     artifacts = [{"kind": "result_dir", "location": manifest["result_dir"]}] if manifest.get("result_dir") else []
@@ -526,10 +538,17 @@ async def cancel(db, user: User, run_ref: str) -> dict:
     if run.stage in TERMINAL:
         raise AutoError("not_cancellable", f"이미 끝난 실행이다({run.stage})")
     stcx, _ = await _jobs(db, run)
+    submitted = "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)"
     if run.stage != "stcx" or stcx is None or stcx.status != "queued":
-        raise AutoError("not_cancellable", "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)")
+        raise AutoError("not_cancellable", submitted)
+    # 읽은 status 는 낡았을 수 있다(세션이 들고 있던 잡 · 그사이 워커가 집어 stcx 에 내는 중) — 아직 큐에 있을 때만 바꾸는 조건부 고침으로
+    # 가린다. 못 바꿨으면 이미 낸 것과 같게 답한다(검토 3차 — 예전에는 running 을 canceled 로 덮고 실행을 닫았다).
     # 끝난 시각은 이 트랜잭션 안의 DB 시각 — 없으면 바뀐 것 목록에 job.finished 가 영영 안 났다(검토 2차 · changes/services.py 머리글)
-    stcx.status, stcx.error_summary, stcx.finished_at = "canceled", "자동 파이프라인 취소", func.clock_timestamp()
+    got = await db.execute(update(Job).where(Job.id == stcx.id, Job.status == "queued")
+                           .values(status="canceled", error_summary="자동 파이프라인 취소", finished_at=func.clock_timestamp()))
+    if got.rowcount != 1:
+        await db.rollback()
+        raise AutoError("not_cancellable", submitted)
     _close(run, "cancelled", "내기 전에 취소했다")
     await db.commit()
     return {"run_ref": run.run_ref, "state": "cancelled"}

@@ -5,8 +5,8 @@
 
   session.created        sessions.created_at          세션이 보이면(shared/visibility.visible_filter — 내 것 · 같은 그룹 · 전사)
   file.uploaded          session_files.created_at     kind input 만 · 세션이 보이면
-  job.finished           jobs.finished_at             잡 주인이거나 세션이 보이면(jobs/routes 의 읽기 관문)
-  report.ingested        impact_reports.created_at    reports/services._readable_scope(주인 · 같은 소속 · 보이는 세션)
+  job.finished           jobs.finished_at             잡 주인이거나 세션이 보이거나 낸 자동 실행의 실행 세션이면(jobs/routes 의 읽기 관문)
+  report.ingested        impact_reports.created_at    reports/services._readable_scope(주인 · 같은 소속 · 보이는 세션 · 낸 자동 실행)
   campaign_run.ingested  campaign_runs.ingested_at    캠페인 주인 · 리포트를 가진 런만(ingest_status 가 받은 시각을 그렇게 읽는다)
   auto_run.finished      auto_runs.finished_at        만든 사람(auto/drop._run)
   recipe_run.finished    recipe_runs.finished_at      돌린 사람 · 시스템 관리자(recipes/routes 의 실행 읽기)
@@ -52,7 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models import AutoRun, Campaign, CampaignRun, ImpactReport, Job, Recipe, RecipeRun, Session, SessionFile, User
-from app.modules.auto.services import is_service
+from app.modules.auto.services import is_service, submitted_run_sessions
 from app.modules.reports.services import _readable_scope
 from app.shared import visibility
 
@@ -124,6 +124,8 @@ def _sources(viewer: User, affiliation: str) -> dict:
     def cols(at, event: str, id_, session_id, **extra) -> tuple:
         return _cols(at, event, id_, session_id, **({} if head_only else extra))
     seen = select(Session.id).where(visibility.visible_filter(viewer))
+    runs = submitted_run_sessions(viewer)   # 낸 자동 실행의 실행 세션(12-03 — 서비스 계정은 None · 위에서 모두 본다)
+    job_seen = or_(Job.user_id == viewer.id, Job.session_id.in_(seen), *([Job.session_id.in_(runs)] if runs is not None else []))
     return {
         SESSION_CREATED: (select(*cols(Session.created_at, SESSION_CREATED, Session.id, Session.id, name=Session.name))
                           .where(see(visibility.visible_filter(viewer))), Session.created_at, Session.id),
@@ -133,7 +135,7 @@ def _sources(viewer: User, affiliation: str) -> dict:
                         SessionFile.created_at, SessionFile.id),
         JOB_FINISHED: (select(*cols(Job.finished_at, JOB_FINISHED, Job.id, Job.session_id, operation=Job.operation,
                                     status=Job.status))
-                       .where(Job.finished_at.is_not(None), see(or_(Job.user_id == viewer.id, Job.session_id.in_(seen)))),
+                       .where(Job.finished_at.is_not(None), see(job_seen)),
                        Job.finished_at, Job.id),
         REPORT_INGESTED: (select(*cols(ImpactReport.created_at, REPORT_INGESTED, ImpactReport.id, ImpactReport.session_id,
                                        kind=ImpactReport.kind, label=ImpactReport.label))

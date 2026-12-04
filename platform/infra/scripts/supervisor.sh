@@ -269,10 +269,10 @@ check_once() {
   if gone_for_sure "$INST_MCP"; then
     echo "[$(date '+%F %T')] mcp down → start"
     local net=(); [ "${KOORM_APPT_HOST_NET:-0}" = "1" ] && net=(--net --network=host)
-    "$APPTAINER" instance start "${net[@]}" --bind "$REPO_ROOT:/workspace" \
-      --env "KOOREMAPPER_API_BASE=http://127.0.0.1:${KOORM_API_PORT}" \
-      --env "KOORM_MCP_PORT=${KOORM_MCP_PORT}" --env "MCP_HOST=${MCP_HOST:-127.0.0.1}" \
-      --env "MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-}" "$MCP_SIF" "$INST_MCP" >/tmp/koorm-restart-mcp.log 2>&1 \
+    # 인자는 start.sh 와 같은 한 벌(_common.sh 의 koorm_mcp_args) — 예전엔 /data 바인드 · 저장 자리 · 호출 기한이 빠져, 되살린 MCP 가
+    # /data 경로를 읽고 쓰는 도구에서 실패했다(11-15 실측 · B5)
+    koorm_mcp_args
+    "$APPTAINER" instance start "${net[@]}" "${KOORM_MCP_ARGS[@]}" "$MCP_SIF" "$INST_MCP" >/tmp/koorm-restart-mcp.log 2>&1 \
       && echo "[$(date '+%F %T')] mcp restart 성공" \
       || { rc=$?; echo "[$(date '+%F %T')] mcp restart 실패(rc=$rc) — /tmp/koorm-restart-mcp.log"; tail -5 /tmp/koorm-restart-mcp.log | sed 's/^/    /'; }
   fi

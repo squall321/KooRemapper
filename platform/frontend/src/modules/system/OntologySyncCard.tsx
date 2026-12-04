@@ -89,7 +89,8 @@ export function OntologySyncCard() {
                   if (window.confirm('절반 넘게 안 온 것을 정말 「사용 안 함」 으로 바꿉니다. 토큰의 부서 · 공개 범위가 줄어든 것이 아님을 허브에 확인했나요?')) run.mutate({ full: true, allowShrink: true })
                 }}>강제 정리</Button>
               )}
-              {/* 실행 기록에 남은 실패는 아래 「마지막 실행」 이 말한다 — 기록이 없는 거절(잠금이 잡힘 · 꺼짐)만 여기 */}
+              {/* 받기 · 합친 과제 옮기기의 거절 · 오류 글 — 마지막 실행 기록의 오류와 글이 같으면 아래 「마지막 실행」 이 말하므로 뺀다. 그 밖은
+                  여기 — 기록이 없는 거절(잠금이 잡힘 · 꺼짐), 기록을 연 뒤 깨진 받기의 409 글(기록에는 `exception` 만 남는다), 옮기기의 거절 */}
               {err && err !== last?.error && <span className="text-danger text-xs whitespace-pre-line">{err}</span>}
             </div>
 

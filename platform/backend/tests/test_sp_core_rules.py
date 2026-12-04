@@ -215,6 +215,22 @@ async def test_rule5_previous_keys_move_the_row_even_after_two_renames(db, slug)
     assert pairs == {"V-2": "V-2b", "V-2a": "V-2b"}, "옛 → 새 짝을 남기지 않으면 다른 곳의 옛 값을 못 푼다"
 
 
+async def test_rule5_a_name_that_goes_and_comes_back_leaves_no_row_pointing_at_itself(db, slug):
+    """이름이 갔다가 돌아오면(A → B → A) 옛 → 새 짝에 제 자신을 가리키는 줄(A → A)이 남았고, 행의 옛 식별자 목록에도 지금 이름이 들었다 —
+    객체 보기의 `previous` 가 지금 key 를 옛 이름으로 말했다(다음 판 목록 11-15). 이제 그 줄을 걷는다 — 짝은 B → A 하나다."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("R-A")])]), slug)
+    await _sync(db, _Hub(slug, pages=[_page([_row("R-B", renamed_from="R-A")], as_of="T2")]), slug)
+    await _sync(db, _Hub(slug, pages=[_page([_row("R-A", renamed_from="R-B", previous_keys=["R-A", "R-B"])], as_of="T3")]),
+                slug)
+    await db.commit()
+    objs = await _objects(db, slug)
+    assert set(objs) == {"R-A"}, sorted(objs)
+    pairs = sorted((await db.execute(select(OntoPreviousKey.old_key, OntoPreviousKey.key).where(
+        OntoPreviousKey.type_slug == slug))).all())
+    assert pairs == [("R-B", "R-A")], pairs
+    assert "R-A" not in (objs["R-A"].previous_keys or []), objs["R-A"].previous_keys
+
+
 async def test_rule5_a_rename_moves_hub_edge_ends_but_not_ours(db, slug):
     """허브 선의 끝은 받는 쪽이 옮긴다. **우리 선**(개정 · 리포트)은 층 1 이 건드리지 않는다 — 층 2 가 옮긴다."""
     hub = _Hub(slug, pages=[_page([_row("P-1")])],

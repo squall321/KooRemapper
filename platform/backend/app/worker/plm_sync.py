@@ -76,6 +76,8 @@ LOCK_NAME = "dynaforge.sp_core_sync"
 # 이 잠금을 쥐는 길 전부 — 못 쥐어 건너뛰거나 거절하는 문구가 함께 쓴다. 문구마다 따로 적다가 새로 생긴 길(리포트 하나의 과제 잇기)이
 # 빠져, 반입끼리 겹친 것을 받기 탓으로 말했다(재검토 11-14 F-14). 쥐는 길을 더하면 여기에 더한다.
 LOCK_HOLDERS = "받기(뒤따르는 자동 잇기까지) · 합친 과제 옮기기 · 관리자 일괄 적용 · 리포트 하나의 과제 잇기(반입 뒤 · 끊은 기록을 지운 뒤)"
+# 관리자 누름(일괄 적용 · 합친 과제 옮기기)이 잠금을 못 쥐었을 때의 409 글 — 한 벌(예전엔 둘의 말끝이 달랐다 — 다음 판 목록 11-15)
+BUSY_PRESS = f"busy: 지금 {LOCK_HOLDERS} 가운데 하나가 돌고 있습니다 — 끝난 뒤 다시 누르세요"
 
 
 async def try_lock(db) -> bool:
@@ -151,8 +153,15 @@ async def _close_run(run_id: int, got: dict) -> None:
         await db.commit()
 
 
-async def _link_tasks(db) -> dict:
+REFLECT_DEFERRED = "reflect_deferred"     # 층 2 반영이 이름 바뀜 옮기기를 미뤄 받기 뒤 잇기를 건너뛴 까닭(사용자 결정 12-03 · 이름 확인)
+
+
+async def _link_tasks(db, *, reflect_deferred: int = 0, reflect_failed: bool = False) -> dict:
     """받은 것을 **커밋한 뒤에** 과제 잇기(붙는 것만 · 리포트 전부 — SRC-09). 깨져도 받은 것은 남고 `error` 로 돌려준다.
+    ★층 2 반영이 이름 바뀜 옮기기를 미뤘으면(`reflect_deferred` — 미룬 과제 수) 이번 회차는 건너뛰고 `skipped: reflect_deferred` 다(사용자
+    결정 12-03). 옛 이름의 판에 남은 리포트를 이 회차가 새 이름으로 풀어 새 판(새 과제@판)에 옮기면, 다음 받기의 옮기기가 그 판으로 접어야
+    했다. 다음 받기가 옮긴 뒤에 잇는다. 반영이 깨진 것(`reflect_failed` — 저장점째 되감겨 옮기기도 안 됐다)도 옮기기를 미룬 것으로 보고 같은
+    낱말로 건너뛴다(최종 검토 12-04 — 예전엔 미룬 수가 없어 그 회차가 돌았다).
 
     잇기도 층 2 쓰기다(개정 · 리포트 선) — 이 트랜잭션에도 받기 잠금을 건다. 받기에서 부르면 같은 연결이 세션 잠금을 쥐고 있어 그대로
     걸린다. 못 걸면(다른 받기 · 합친 과제 옮기기 · 관리자 일괄 적용이 쥐었다) 건너뛰고 로그에 한 줄 남긴다(다음 받기가 전부를 다시 본다).
@@ -165,6 +174,12 @@ async def _link_tasks(db) -> dict:
     st = ontology_state()
     if not st["enabled"]:
         return {"scope": "all", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있다 — {st['reason']}"}
+    if reflect_deferred or reflect_failed:
+        why = (("층 2 반영이 깨져 이름이 바뀐 과제의 개정 옮기기를 하지 못했다(미뤘다)" if reflect_failed else
+                f"이름이 바뀐 과제 {reflect_deferred}개의 개정 옮기기를 층 2 반영이 미뤘다")
+               + " — 옛 이름의 판에 있는 리포트를 새 과제의 판으로 잇지 않도록 이번 회차를 건너뛰었다. 다음 받기가 옮긴 뒤 잇는다")
+        logger.warning("plm task links skipped — %s", why)
+        return {"scope": "all", "skipped": REFLECT_DEFERRED, "detail": why}
     try:
         if not await try_lock(db):
             await db.rollback()
@@ -230,6 +245,14 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     got["problems"] = [*(got.get("problems") or []), f"층 2 반영 실패 — {short_error(exc)}"]
                     if got.get("result") == "ok":
                         got["result"] = "needs_check"      # ok 는 그대로 — 받기는 끝까지 돌았다(sync_all 과 같은 뜻)
+                skipped = (got.get("reflected") or {}).get("bridge_ends_error")
+                if skipped:
+                    # 층 2 반영의 일부(코어 다리 사람 선의 끝 옮기기)만 건너뛰었다 — 나머지는 반영됐다. 받기는 끝까지 돌았으니 ok 를
+                    # 「확인 필요」 로만 낮춘다(층 2 반영 실패와 같은 자세)
+                    got["problems"] = [*(got.get("problems") or []),
+                                       f"층 2 반영 일부 건너뜀 — 코어 다리 사람 선의 끝 옮기기({skipped}). 다음 받기가 다시 본다"]
+                    if got.get("result") == "ok":
+                        got["result"] = "needs_check"
                 deferred = (got.get("reflected") or {}).get("deferred")
                 if deferred:
                     # 미룬 옮기기는 실패가 아니다(다음 받기가 옮긴다) — 그래도 그 사이 그 과제의 개정은 옛 이름에 남아 있으니 실행 기록의
@@ -248,7 +271,9 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
             # SRC-09 — 받은 것이 굳은 뒤(멈춘 실행도 받은 타입이 있으면) 과제 잇기. 결과는 실행 기록의 counts.task_links 에 남고,
             # 깨지면 받은 것은 그대로 두고 「확인 필요」 로 알린다(층 2 반영 실패와 같은 자세).
             if got.get("types"):
-                links = got["task_links"] = await _link_tasks(db)
+                reflected = got.get("reflected") or {}
+                links = got["task_links"] = await _link_tasks(
+                    db, reflect_deferred=int(reflected.get("deferred") or 0), reflect_failed="error" in reflected)
                 if links.get("error"):
                     got["problems"] = [*(got.get("problems") or []), f"과제 잇기 실패 — {links['error']}"]
                     if got.get("result") == "ok":
@@ -268,7 +293,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
         logger.warning("plm sync %s — %s", got.get("result"), got.get("error") or got.get("problems"))
     links = got.get("task_links") or {}
     if "linked" in links:
-        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s",
+        logger.info("plm task links — 이음 %s · 후보 %s · 못 붙임 %s · 이름 없음 %s · 이미 %s · 사람 판 %s · 합친 과제 %s",
                     links["linked"], links["candidates"], links["unmatched"], links["reports_without_a_name"],
-                    links["already"], links["kept_manual"])
+                    links["already"], links["kept_manual"], links["kept_merged"])
     return got

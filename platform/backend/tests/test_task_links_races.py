@@ -131,6 +131,36 @@ async def _waits_on(holder, job) -> bool:
     return False
 
 
+async def test_a_session_delete_during_an_open_auto_link_round_waits_instead_of_deadlocking(db):
+    """세션 지우기는 그 세션의 리포트 행을 id 차례로 잠근 뒤 지운다 — 자동 잇기 회차 · 받기 반영과 같은 차례다. 예전엔 연쇄(ON DELETE
+    CASCADE)가 리포트를 힙 차례로 지워, 회차가 앞 리포트를 쥔 채 뒤 리포트를 기다리는 동안 지우기는 뒤 리포트를 쥔 채 앞 리포트를 기다려
+    교착(40P01)했다 — 회차 전체가 되감기거나 세션 지우기가 500 이었다(재검토 11-14 F-03). 힙 차례를 id 차례와 거꾸로 넣어 잰다."""
+    from app.modules.sessions import services as sess_svc
+    uid, sid = await _owner(db)
+    lo, hi = "0" + uuid.uuid4().hex[:25].upper(), "Z" + uuid.uuid4().hex[:25].upper()
+    for rid in (hi, lo):                                          # 힙 차례 hi → lo · id 차례 lo → hi
+        db.add(ImpactReport(id=rid, session_id=sid, user_id=uid, kind="sphere", n_cases=0))
+        await db.commit()
+    try:
+        async with SessionLocal() as round_, SessionLocal() as sd:
+            await onto.lock_reports(round_, [lo])                # 회차가 id 차례의 앞 리포트를 쥐었다
+            job = asyncio.create_task(sess_svc.delete_session(sd, await sd.get(Session, sid)))
+            assert await _waits_on(round_, job), "세션 지우기가 회차의 리포트를 기다리지 않았다"
+            try:
+                await onto.lock_reports(round_, [hi])            # 회차가 다음 리포트로 — 교착이면 여기나 지우기가 깨진다
+                await round_.commit()
+                second = "ok"
+            except Exception as exc:  # noqa: BLE001 — 깨진 모양을 단언에 보인다
+                await round_.rollback()
+                second = f"{type(exc).__name__}: {str(exc)[:160]}"
+            deleted = (await asyncio.gather(asyncio.wait_for(job, 60), return_exceptions=True))[0]
+        assert second == "ok" and deleted is None, (second, deleted)
+        async with SessionLocal() as f:
+            assert (await f.execute(select(Session.id).where(Session.id == sid))).scalar_one_or_none() is None
+    finally:
+        await _drop(uid, sid)
+
+
 async def test_a_hand_confirm_during_an_open_auto_link_waits_and_leaves_one_link(db):
     """R11 — 사람이 손으로 확정(PUT)하면 자동 잇기가 커밋할 때까지 기다렸다가 그때의 선을 떼고 잇는다. 선은 하나다."""
     t = _tag()
@@ -524,8 +554,9 @@ async def test_a_move_defers_when_a_report_linked_after_its_first_look_is_held_b
 
 async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_and_moves_every_task(db, monkeypatch):
     """이름 바뀜 옮기기(받기 뒤 층 2)는 옮길 선이 달린 리포트 행을 과제를 옮기기 **전에 한꺼번에** 잠근다 — 아직 판 이름을 쥐지 않아
-    기다려도 된다. 뒤 과제의 리포트를 다른 트랜잭션이 쥐고 있으면 기다렸다가 과제를 다 옮긴다. 이 잠금이 없으면 앞 과제의 판 이름을 쥔
-    뒤에야 그 리포트를 만나, 기다리지 못하고 뒤 과제를 다음 받기로 미룬다(재검토 11-14 — 이 잠금을 빼도 빨개지는 시험이 없었다)."""
+    기다려도 된다. 뒤 과제의 리포트를 다른 트랜잭션이 쥐고 있으면 한도(`REFLECT_LOCK_TIMEOUT` — 10초, 사용자 결정 12-03 P-03) 안에서
+    기다렸다가 과제를 다 옮긴다. 이 잠금이 없으면 앞 과제의 판 이름을 쥔 뒤에야 그 리포트를 만나, 기다리지 못하고 뒤 과제를 다음 받기로
+    미룬다(재검토 11-14 — 이 잠금을 빼도 빨개지는 시험이 없었다). 한도를 넘기면 미루는 것은 다음 시험이 잰다."""
     t = _tag()
     old1, new1, old2, new2 = f"RP1-{t}", f"RQ1-{t}", f"RP2-{t}", f"RQ2-{t}"
     uid, sid = await _owner(db)
@@ -554,6 +585,181 @@ async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_an
     finally:
         await holder.close()
         await _drop(uid, sid, [old1, new1, old2, new2])
+
+
+async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_past_the_bound(db, monkeypatch):
+    """사용자 결정 12-03 P-03 — 층 2 반영이 옮길 선의 리포트 행을 먼저 잠그며 기다리는 것은 한도(`REFLECT_LOCK_TIMEOUT`)까지다. 넘기면
+    이번 받기의 이름 바뀜 옮기기를 통째로 미룬다(`deferred` = 과제 수 · 아무것도 옮기지 않는다) — 받기 잠금을 쥔 채 끝없이 기다려 그동안
+    반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기가 모두 busy 였다. 손이 놓은 뒤 다음 반영이 다 옮긴다. 한도는 시험에서 줄인다.
+    미룬 수는 이번 받기에서 옮길 것이 있던 과제만 센다 — 이미 다 옮긴 옛 이름 바뀜(RP0 → RQ0)까지 세어 알림이 부풀었다(최종 검토 12-04)."""
+    t = _tag()
+    old1, new1, old2, new2 = f"RP1-{t}", f"RQ1-{t}", f"RP2-{t}", f"RQ2-{t}"
+    old0, new0 = f"RP0-{t}", f"RQ0-{t}"                          # 옮길 것이 남지 않은 옛 이름 바뀜
+    uid, sid = await _owner(db)
+    holder = SessionLocal()
+    try:
+        a = await _rep(db, uid, sid, project="", code="")
+        y = await _rep(db, uid, sid, project="", code="")
+        for rid, task in ((a, old1), (y, old2)):
+            async with SessionLocal() as s:
+                assert (await onto.set_revision(s, await s.get(ImpactReport, rid), task_key=task, code="dv1",
+                                                decided_by="kim@x", source="manual"))["ok"]
+                await s.commit()
+
+        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 셋만(공유 DB)
+            return {old0: new0, old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
+
+        monkeypatch.setattr(onto, "renamed_keys", mine)
+        monkeypatch.setattr(onto, "REFLECT_LOCK_TIMEOUT", "300ms")
+        await onto.lock_reports(holder, [y])                     # 다른 손이 뒤 과제의 리포트를 쥔다(커밋 전) — 한도보다 오래
+        outcome = await asyncio.wait_for(_in_other_session(onto.reflect_after_sync), 30)
+        assert outcome[0] == "ok" and (outcome[1]["renamed"], outcome[1]["deferred"]) == (0, 2), outcome
+        assert "bridge_ends_error" not in outcome[1], outcome          # 이 시험엔 다리 끝이 없다
+        assert (await _live(a), await _live(y)) == ([f"{old1}@dv1"], [f"{old2}@dv1"]), "미룬 받기가 옮겼다"
+        await holder.rollback()                                  # 그 손이 놓는다 — 다음 반영이 다 옮긴다
+        again = await asyncio.wait_for(_in_other_session(onto.reflect_after_sync), 30)
+        assert again[0] == "ok" and (again[1]["renamed"], again[1]["deferred"]) == (2, 0), again
+        assert (await _live(a), await _live(y)) == ([f"{new1}@dv1"], [f"{new2}@dv1"])
+    finally:
+        await holder.close()
+        await _drop(uid, sid, [old1, new1, old2, new2])
+
+
+async def test_the_rename_round_does_not_wait_on_a_report_linked_after_its_first_lock_and_a_session_delete_goes_through(
+        db, monkeypatch):
+    """최종 검토 12-04 — 층 2 반영은 옮길 선의 리포트 행을 한꺼번에 먼저 잠근다(id 차례). 그 뒤 옮기기(`move_task_revisions`)가 그새 같은 판에
+    이어진 리포트까지 다시 잠그는데, 예전엔 그것을 **기다렸다**(아직 판 이름을 쥐지 않아서). 늦게 온 리포트(lo)의 id 가 먼저 쥔 것(hi)보다
+    작으면 id 차례가 깨진다 — 세션 지우기가 세션 → lo 를 쥐고 hi 를 기다리는 동안 반영이 hi 를 쥐고 lo 를 기다려 교착했다(40P01 — 무작위
+    겹치기 약 1000 회에 6 ~ 7). 이제 첫 잠금 뒤에 아직 안 쥔 리포트는 기다리지 않고 그 과제를 미룬다(늦은 리포트와 같은 길 — `deferred`).
+    세션 지우기는 반영이 끝난 뒤 그대로 지운다."""
+    from sqlalchemy.exc import DBAPIError
+
+    from app.modules.sessions import services as ssvc
+    t = _tag()
+    old, new = f"DLK-{t}", f"DLK2-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, old, task_code=f"C-{t}")
+        lo, hi = sorted([await _rep(db, uid, sid, project=old, code="dv1") for _ in range(2)])
+        async with SessionLocal() as s:                          # hi 만 old@dv1 에 있다(손 확정)
+            assert (await onto.set_revision(s, await s.get(ImpactReport, hi), task_key=old, code="dv1",
+                                            source="manual", decided_by="kim@x"))["ok"]
+            await s.commit()
+        first_lock_done, go = asyncio.Event(), asyncio.Event()
+        real_move = onto.move_task_revisions
+
+        async def paused_move(sdb, *a, **k):                     # 반영의 첫 잠금(hi) 뒤 · 옮기기 앞에서 멈춘다
+            first_lock_done.set()
+            await go.wait()
+            return await real_move(sdb, *a, **k)
+
+        monkeypatch.setattr(onto, "move_task_revisions", paused_move)
+        out: dict = {}
+
+        async def reflect():
+            async with SessionLocal() as s:
+                try:
+                    await sp_core.save_rows(s, onto.TYPE_TASK, [{"key": new, "label": new, "status": "active",
+                                                                 "updated_at": "T2", "renamed_from": old,
+                                                                 "previous_keys": [old], "properties": {}}])
+                    out["reflect"] = await onto.reflect_after_sync(s)
+                except DBAPIError as exc:
+                    out["reflect"] = f"db:{getattr(exc.orig, 'sqlstate', None)}"
+                finally:
+                    await s.rollback()                           # 이 이름 바뀜은 남기지 않는다(공유 DB) — 잠금만 겹친다
+
+        async def delete_session():
+            async with SessionLocal() as s:
+                try:
+                    await ssvc.delete_session(s, await s.get(Session, sid))
+                    out["delete"] = "ok"
+                except DBAPIError as exc:
+                    await s.rollback()
+                    out["delete"] = f"db:{getattr(exc.orig, 'sqlstate', None)}"
+
+        tr = asyncio.create_task(reflect())
+        await asyncio.wait_for(first_lock_done.wait(), 15)       # 반영이 hi 를 쥐었다
+        async with SessionLocal() as s:                          # 그사이 lo 가 같은 옛 판에 이어진다(손 확정 · 커밋)
+            assert (await onto.set_revision(s, await s.get(ImpactReport, lo), task_key=old, code="dv1",
+                                            source="manual", decided_by="lee@x"))["ok"]
+            await s.commit()
+        td = asyncio.create_task(delete_session())               # 세션 → lo(잡음) → hi(반영이 쥠 — 기다림)
+        async with SessionLocal() as probe:
+            for _ in range(200):                                 # 세션 지우기가 hi 를 기다리는 것이 DB 에 보일 때까지(10초 안전망)
+                if (await probe.execute(text(
+                        "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid "
+                        "where not l.granted and a.query ilike '%impact_reports.session_id%for update%'"))).scalar():
+                    break
+                await asyncio.sleep(0.05)
+            await probe.rollback()
+        go.set()                                                 # 옮기기가 {lo, hi} 를 다시 잠근다 — lo 는 세션 지우기가 쥐었다
+        await asyncio.wait_for(asyncio.gather(tr, td), 60)
+        assert out["delete"] == "ok", f"세션 지우기가 교착의 희생이 됐다: {out}"
+        assert isinstance(out["reflect"], dict), f"반영이 교착의 희생이 됐다: {out}"
+        assert (out["reflect"]["deferred"], out["reflect"]["revisions"]) == (1, 0), out["reflect"]
+    finally:
+        await _drop(uid, sid, [old, new])
+
+
+async def test_the_rename_round_locks_a_report_whose_unlink_record_it_moves(db, monkeypatch):
+    """최종 검토 12-04 — 이름 바뀜 옮기기는 사람이 끊은 기록(끊은 표시를 단 선)도 같은 판을 따라 옮긴다(`_repoint`). 예전엔 잠그는 리포트를
+    살아 있는 선으로만 모아(`_reports_on`) 기록만 가진 리포트는 잠그지 않았다 — 옮기는 사이 사람이 그 리포트를 다시 확정해 기록을 지우면
+    반영이 StaleDataError 로 깨져 그 받기의 층 2 반영 전체가 되돌아갔다. 이제 기록을 가진 리포트도 잠근다 — 다시 확정은 반영이 끝나기를
+    기다렸다가 그때의 상태로 한다."""
+    t = _tag()
+    old, new = f"MRK-{t}", f"MRK2-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, old, task_code=f"C-{t}")
+        ru = await _rep(db, uid, sid, project=old, code="dv1")
+        rl = await _rep(db, uid, sid, project=old, code="dv1")
+        async with SessionLocal() as s:
+            for rid in (ru, rl):
+                assert (await onto.set_revision(s, await s.get(ImpactReport, rid), task_key=old, code="dv1",
+                                                source="manual", decided_by="kim@x"))["ok"]
+            assert (await onto.unlink_revision(s, await s.get(ImpactReport, ru), by="kim@x"))["ok"]
+            await s.commit()
+        assert await _marks(ru) == [f"{old}@dv1"]
+        paused, go = asyncio.Event(), asyncio.Event()
+        real_same = onto._same_edge
+
+        async def same_edge(sdb, row, src, dst):                 # 반영이 끊은 기록을 옮기려는 바로 그때 멈춘다
+            if row.deleted and not paused.is_set():
+                paused.set()
+                await go.wait()
+            return await real_same(sdb, row, src, dst)
+
+        monkeypatch.setattr(onto, "_same_edge", same_edge)
+        out: dict = {}
+
+        async def reflect():
+            async with SessionLocal() as s:
+                try:
+                    await sp_core.save_rows(s, onto.TYPE_TASK, [{"key": new, "label": new, "status": "active",
+                                                                 "updated_at": "T2", "renamed_from": old,
+                                                                 "previous_keys": [old], "properties": {}}])
+                    out["reflect"] = await onto.reflect_after_sync(s)
+                except Exception as exc:                         # noqa: BLE001 — 깨지면 그 모양을 단언에 보인다
+                    out["reflect"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+                finally:
+                    await s.rollback()                           # 이 이름 바뀜은 남기지 않는다(공유 DB)
+
+        async def relink(other):                                 # 사람이 끊은 리포트를 다른 판으로 다시 확정 — 끊은 기록을 지운다
+            return await onto.set_revision(other, await other.get(ImpactReport, ru), task_key=old, code="dv2",
+                                           source="manual", decided_by="lee@x")
+
+        tr = asyncio.create_task(reflect())
+        await asyncio.wait_for(paused.wait(), 15)
+        th = asyncio.create_task(_in_other_session(relink))
+        done, _ = await asyncio.wait({th}, timeout=1.0)          # 잠갔으면 반영이 끝나기 전에는 끝날 수 없다
+        go.set()
+        await asyncio.wait_for(asyncio.gather(tr, th), 30)
+        assert isinstance(out["reflect"], dict), f"반영이 깨졌다: {out}"
+        assert not done, "다시 확정이 반영이 옮기는 중인 끊은 기록의 리포트를 기다리지 않았다"
+        assert th.result()[0] == "ok" and th.result()[1]["ok"], th.result()
+        assert (await _live(ru), await _marks(ru)) == ([f"{old}@dv2"], []), "다시 확정이 반영 뒤의 상태로 하지 않았다"
+    finally:
+        await _drop(uid, sid, [old, new])
 
 
 # ── 기계 판에 손 확정 — 그 판에 옛 선으로 얹힌 남의 리포트도 잠근다(재검토 11-15 RF-B-1) ────────────
@@ -724,3 +930,198 @@ async def test_a_hand_confirm_racing_a_report_delete_is_a_404_and_leaves_no_line
         assert await _live(rid) == [], "지운 리포트의 선이 남았다"
     finally:
         await _drop(uid, sid, [task])
+
+
+async def test_a_meta_save_racing_a_report_delete_is_a_404(db, monkeypatch):
+    """메타 저장(PATCH /reports/{id})이 리포트를 읽은 뒤 그 리포트가 지워지면 예전엔 쓰기가 StaleDataError(0 행)로 깨져 일반 500 이었다
+    (재검토 11-14 F-10 · 기계 잇기 둘 P6 — main 에도 있던 것). 이제 저장은 리포트 행을 먼저 잠그고, 잠글 행이 없으면 404 다."""
+    import httpx
+
+    from app.main import create_app
+    from app.modules.reports import services as rsvc
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="P0", code="dv1")
+        real = rsvc.update_report_meta
+
+        async def delete_first(sdb, report, **kw):
+            async with SessionLocal() as other:                  # 라우트가 리포트를 읽은 뒤 · 쓰기 전에 주인이 지운다(커밋)
+                await other.execute(delete(ImpactReport).where(ImpactReport.id == rid))
+                await other.commit()
+            return await real(sdb, report, **kw)
+        monkeypatch.setattr(rsvc, "update_report_meta", delete_first)
+        app = create_app()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                     base_url="http://test") as c:
+            r = await c.patch(f"/api/v1/reports/{rid}", json={"label": "새 이름", "dev_rev": "dv2"},
+                              headers={"authorization": f"Bearer {security.create_access_token(uid)}"})
+        assert r.status_code == 404, (r.status_code, r.text[:300])
+        assert await _live(rid) == [], "지운 리포트의 선이 남았다"
+    finally:
+        await _drop(uid, sid)
+
+
+async def test_a_meta_save_whose_report_is_deleted_right_after_its_commit_is_a_404_not_a_500(db, monkeypatch):
+    """최종 검토 12-04 — 메타 저장은 굳힌 뒤 리포트를 다시 읽어 돌려준다. 굳힌 직후 · 다시 읽기 전에 그 리포트가 지워지면 예전엔 다시 읽기가
+    InvalidRequestError(「Could not refresh instance」)로 깨져 일반 500 이었다(저장은 굳었다 — 무작위 겹치기 1000 회에 한 번). 이제 그때
+    리포트가 없으면 `ReportGone`(→ 404 「그사이 지워졌다」 — 라우트) 이다. 리포트가 있는 여느 저장은 그대로 고친 리포트를 돌려준다."""
+    from app.modules.reports import bridges
+    from app.modules.reports import services as rsvc
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="P0", code="dv1")
+        async with SessionLocal() as s:
+            real_commit = s.commit
+
+            async def commit_then_delete():
+                await real_commit()
+                async with SessionLocal() as other:              # 굳힌 직후 · 다시 읽기 전에 주인이 지운다(커밋)
+                    await other.execute(delete(ImpactReport).where(ImpactReport.id == rid))
+                    await other.commit()
+            monkeypatch.setattr(s, "commit", commit_then_delete)
+            with pytest.raises(bridges.ReportGone):
+                await rsvc.update_report_meta(s, await s.get(ImpactReport, rid), label="새 이름")
+        rid2 = await _rep(db, uid, sid, project="P0", code="dv1")
+        async with SessionLocal() as s:
+            got = await rsvc.update_report_meta(s, await s.get(ImpactReport, rid2), label="또 새 이름")
+            assert got.label == "또 새 이름"
+    finally:
+        await _drop(uid, sid)
+
+
+async def test_two_overlapping_meta_saves_end_on_the_later_one_over_the_earlier(db):
+    """한 리포트의 메타 저장 둘이 겹치면(둘 다 저장 전에 리포트를 읽었다) 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고, 선은 그
+    결과(합친 메타)를 따른다. 예전엔 뒤의 저장이 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 옛 이름으로 선을 옮겼다(기계 잇기 둘 발견 7
+    — 다음 자동 잇기 회차까지 메타와 선이 어긋났다). 허브가 모르는 이름이라 선은 글자 그대로의 판이다."""
+    from app.modules.reports import services as rsvc
+    t = _tag()
+    p0, p1 = f"MO0-{t}", f"MO1-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project=p0, code="dv1")
+        async with SessionLocal() as a, SessionLocal() as b:
+            rb = await b.get(ImpactReport, rid)                  # 뒤의 저장이 먼저 읽어 둔 리포트(옛 메타)
+            await b.commit()
+            ra = await a.get(ImpactReport, rid)
+            await rsvc.update_report_meta(a, ra, project=p1)     # 앞 저장 — 과제명을 바꾸고 굳힌다
+            await rsvc.update_report_meta(b, rb, dev_rev="dv2")  # 뒤 저장 — 판만 바꾼다
+        async with SessionLocal() as f:
+            em = (await f.execute(select(ImpactReport.eng_meta).where(ImpactReport.id == rid))).scalar_one()
+        assert (em.get("project"), em.get("dev_revision", {}).get("code")) == (p1, "dv2"), em
+        assert await _live(rid) == [f"{p1}@dv2"], "선이 합친 메타를 따르지 않는다"
+    finally:
+        await _drop(uid, sid, [p0, p1])
+
+
+async def test_two_overlapping_hand_confirms_cannot_commit_a_supersedes_cycle(db):
+    """손 확정 둘이 겹치면 — 리포트 1 을 X@dv1(앞 판 X@pv1)로, 리포트 2 를 X@pv1(앞 판 X@dv1)로 — 서로 다른 리포트 · 판 이름을 잠가 아무것도
+    둘을 줄 세우지 않았고, 순환 검사가 상대의 굳지 않은 선을 못 봐 둘 다 ok 로 고리가 굳었다(재검토 11-14 F-11 — main 에도 있던 것). 이제
+    앞 판을 적는 확정은 앞 판 줄 잠금(판 이름 다음)을 쥐고 검사한다 — 뒤의 확정은 앞 것이 굳을 때까지 기다렸다가 `cycle` 로 거절된다."""
+    t = _tag()
+    task = f"CY-{t}"
+    uid, sid = await _owner(db)
+    try:
+        r1 = await _rep(db, uid, sid, project="", code="")
+        r2 = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as a, SessionLocal() as b:
+            got_a = await onto.set_revision(a, await a.get(ImpactReport, r1), task_key=task, code="dv1",
+                                            supersedes=f"{task}@pv1", decided_by="a@x")
+            assert got_a["ok"], got_a
+            job = asyncio.create_task(onto.set_revision(b, await b.get(ImpactReport, r2), task_key=task, code="pv1",
+                                                        supersedes=f"{task}@dv1", decided_by="b@x"))
+            waited = await _waits_on(a, job)
+            await a.commit()
+            got_b = await asyncio.wait_for(job, 60)
+            await b.commit()
+        assert waited, "뒤의 확정이 앞 확정을 기다리지 않았다"
+        assert got_b["ok"] is False and got_b["error"] == "cycle", got_b
+    finally:
+        await _drop(uid, sid, [task])
+
+
+async def test_a_confirm_waiting_on_the_previous_line_lock_holds_no_revision_name(db):
+    """앞 판 줄 잠금은 판 이름보다 **먼저** 쥔다 — 받기의 이름 바뀜 반영은 그 잠금을 쥔 채 과제마다 판 이름을 나눠 쥐는데, 이름을 쥔 확정이
+    그 잠금을 기다리면 둘이 서로를 기다렸다(교착). 반영이 줄 잠금 · 판 이름 하나를 쥔 동안 앞 판을 적는 확정은 판 이름을 쥐지 않고 줄
+    잠금 앞에서 기다리므로, 반영이 그 확정의 판 이름을 이어서 쥘 수 있다."""
+    t = _tag()
+    task = f"LO-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as reflect, SessionLocal() as hand:
+            await onto.lock_supersedes(reflect)                                  # 반영이 앞 과제를 옮기며 쥔 것
+            await onto.lock_revision_names(reflect, [f"{task}@pre"])
+            job = asyncio.create_task(onto.set_revision(hand, await hand.get(ImpactReport, rid), task_key=task, code="dv1",
+                                                        supersedes=f"{task}@pre", decided_by="h@x"))
+            assert await _waits_on(reflect, job), "확정이 줄 잠금을 기다리지 않았다"
+            await asyncio.wait_for(onto.lock_revision_names(reflect, [f"{task}@dv1"]), 10)   # 다음 과제의 이름 — 교착이면 깨진다
+            await reflect.commit()
+            got = await asyncio.wait_for(job, 60)
+            await hand.commit()
+        assert got["ok"], got
+    finally:
+        await _drop(uid, sid, [task])
+
+
+async def test_the_model_rename_leg_does_not_write_back_a_stale_copy_over_a_hand_confirm(db, monkeypatch):
+    """받기 반영의 모델 이름 바뀜(`properties.model` 고치기)은 판 이름을 쥐고 **새로 읽은 뒤** 고친다 — 예전엔 이름 잠금 없이 우리 판을
+    통째로 읽어 두고 고쳐, 그새 같은 판을 확정한 사람의 칸(메모 · 확정한 사람)을 옛 사본으로 덮었다(재검토 11-14 P-04). 확정이 굳을 때까지
+    기다렸다가 그 위에 모델만 바꾼다."""
+    t = _tag()
+    task, old_m, new_m = f"PM-{t}", f"MOD-old-{t}", f"MOD-new-{t}"
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="", code="")
+        async with SessionLocal() as s0:
+            assert (await onto.set_revision(s0, await s0.get(ImpactReport, rid), task_key=task, code="dv1", model_key=old_m))["ok"]
+            await s0.commit()
+        real = onto.renamed_keys
+
+        async def models_renamed(sdb, type_slug):
+            return {old_m: new_m} if type_slug == onto.TYPE_MODEL else await real(sdb, type_slug)
+        monkeypatch.setattr(onto, "renamed_keys", models_renamed)
+        async with SessionLocal() as hand, SessionLocal() as sync:
+            got = await onto.set_revision(hand, await hand.get(ImpactReport, rid), task_key=task, code="dv1",
+                                          decided_by="h@x", note="사람이 다시 봤다")
+            assert got["ok"], got
+            job = asyncio.create_task(onto.reflect_after_sync(sync))
+            waited = await _waits_on(hand, job)
+            await hand.commit()
+            out = await asyncio.wait_for(job, 60)
+            await sync.commit()
+        assert waited, "모델 반영이 확정을 기다리지 않았다"
+        assert out["models"] >= 1, out
+        async with SessionLocal() as f:
+            props = (await f.execute(select(OntoObject.properties).where(
+                OntoObject.type_slug == onto.TYPE_REVISION, OntoObject.key == f"{task}@dv1"))).scalar_one()
+        assert (props.get("model"), props.get("note"), props.get("decided_by")) == (new_m, "사람이 다시 봤다", "h@x"), props
+    finally:
+        await _drop(uid, sid, [task])
+
+
+async def test_the_merged_move_press_does_not_wait_on_a_held_alias_row(db):
+    """합친 과제 옮기기 누름은 기다리지 않는다(F-08) — 그 과제를 가리키는 별칭 행을 다른 트랜잭션이 고치는 중이어도 마지막 별칭 고침에서
+    기다리지 않고 바로 409 `busy` 다. 예전엔 리포트 · 판 이름은 NOWAIT 로 봤지만 별칭 행은 보지 않아 그 트랜잭션이 끝날 때까지 답이 없었다
+    (다음 판 목록 11-15)."""
+    t = _tag()
+    a, b, word = f"MA-{t}", f"MB-{t}", f"별칭W-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        rid = await _rep(db, uid, sid, project=a, code="dv1")
+        async with SessionLocal() as s0:
+            assert (await onto.link_from_eng_meta(s0, await s0.get(ImpactReport, rid)))["ok"]
+            assert (await onto.confirm_alias(s0, alias=word, key=a, by="k@x"))["ok"]
+            await s0.commit()
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": b, "status": "active",
+                                                      "updated_at": "T2"}])
+        await db.commit()
+        async with SessionLocal() as holder, SessionLocal() as admin:
+            assert (await onto.confirm_alias(holder, alias=word, key=a, by="h@x", note="고치는 중"))["ok"]   # 커밋 전
+            got = await asyncio.wait_for(onto.move_merged_task(admin, a, by="admin@x"), 10)
+            await admin.rollback()
+            await holder.rollback()
+        assert not got["ok"] and got["error"] == "busy", got
+    finally:
+        await _drop(uid, sid, [a, b])

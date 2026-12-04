@@ -544,6 +544,31 @@ def _verbs(fn: ast.AST, funcs: dict, seen: frozenset = frozenset()) -> set:
 
 
 @needs_mcp
+def test_every_registered_tool_runs_inside_the_time_limit_wrapper():
+    """모든 MCP 도구가 시간 한도 감싸개(`_bounded_tool` — 호출 하나에 벽시계 기한 하나 · ToolError 로 바꾸기)를 거친다. 느린 백엔드
+    시험은 도구 셋만 부르고, 소스 글자 시험은 `_register(…)` · `add_tool` · 감싸개를 끼우기 전의 등록을 못 봤다(다음 판 목록 11-15). 등록된
+    도구마다 FastMCP 가 부를 함수의 코드 객체가 감싸개의 것인지 본다 — 목록에 뜨는 도구와 등록부도 같아야 한다."""
+    got = _probe("wrapped")
+    assert got["listed"] == got["registered"] and len(got["listed"]) > 100, (len(got["listed"]), len(got["registered"]))
+    assert got["bare"] == [], f"감싸개를 거치지 않은 도구: {got['bare']}"
+
+
+@needs_mcp
+def test_the_tool_counts_written_in_the_docs_are_the_registered_tools(tools):
+    """글에 적힌 도구 수(README · CLAUDE_DESKTOP · SKILL · TOOLS.md 의 「현재 N개」)와 TOOLS.md 표의 도구 이름이 **등록된** 도구와 같다 —
+    바이너리 회귀(§7)는 소스의 데코레이터 줄을 셌고 「현재 N개」 는 보지 않았다(다음 판 목록 11-15 · 12-02 에는 글이 120 에 멈춰 있었다)."""
+    names = set(tools)
+    md = (PLATFORM / "mcp_server" / "TOOLS.md").read_text(encoding="utf-8")
+    table = set(re.findall(r"^\| `([a-z_]+)`", md, re.M))
+    assert table == names, f"표에만 {sorted(table - names)} · 등록에만 {sorted(names - table)}"
+    for path in (PLATFORM / "README.md", PLATFORM / "mcp_server" / "CLAUDE_DESKTOP.md",
+                 PLATFORM / "mcp_server" / "skill" / "kooremapper" / "SKILL.md", PLATFORM / "mcp_server" / "TOOLS.md"):
+        found = re.findall(r"(?:MCP )?도구 (\d+)개|(\d+)개 도구|현재 (\d+)개", path.read_text(encoding="utf-8"))
+        nums = {int(a or b or c) for a, b, c in found}
+        assert not nums or nums == {len(names)}, (path.name, sorted(nums), len(names))
+
+
+@needs_mcp
 def test_every_tool_says_whether_it_reads_or_writes(tools):
     """C6 — 모든 도구에 readOnlyHint · openWorldHint, 바꾸는 도구는 destructiveHint · idempotentHint 까지."""
     for name, t in tools.items():

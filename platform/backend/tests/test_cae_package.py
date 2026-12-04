@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -65,12 +66,16 @@ def test_0_4_is_0_3_plus_flow_scalars_only():
     assert doc == old, "0.3 에서 칸 하나 말고 바뀐 것이 있다"
 
 
-def test_the_canonical_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_format():
+SHA05 = "c42d02b34bb11404af9a15d829fa6d7565caea8b06a70d8860f6e2474ecf277b"   # 0.5 — 생산 쪽 v47(f8f0e22) ~ 배포판
+
+
+def test_0_5_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_format():
     """0.5 = 0.4 에 핫스팟 소성 기준 둘(plastic_strain · plastic_work)과 기준별 값 칸 넷 — 칸마다 단위가 하나다(사용자 결정 11-07).
-    생산 쪽이 바이트 그대로 옮기므로 꼴이 정해져 있다."""
-    raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
+    생산 쪽이 바이트 그대로 옮기므로 꼴이 정해져 있다. 0.6 을 올린 뒤에는 history 에 남는다(생산 쪽 배포판이 싣는다)."""
+    assert op.ACCEPTED[SHA05] == "history/dynaforge-cae-0.5.json"
+    raw = (op.VOCAB_DIR / op.ACCEPTED[SHA05]).read_bytes()
     doc = json.loads(raw)
-    assert doc["_version"] == "0.5" and hashlib.sha256(raw).hexdigest() in op.ACCEPTED
+    assert doc["_version"] == "0.5" and hashlib.sha256(raw).hexdigest() == SHA05
     assert raw == (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), "정본 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)"
     hs = next(t for t in doc["types"] if t["slug"] == "cae_hotspot")
     by = {p["key"]: p for p in hs["properties"]}
@@ -85,6 +90,66 @@ def test_the_canonical_is_0_4_plus_plastic_hotspot_criteria_in_the_producers_for
     rest = {k: v for k, v in doc.items() if k not in ("_version", "types")}
     assert rest == {k: v for k, v in old.items() if k not in ("_version", "types")}
     assert [t for t in doc["types"] if t["slug"] != "cae_hotspot"] == [t for t in old["types"] if t["slug"] != "cae_hotspot"]
+
+
+# 0.6 — 셸 · 두꺼운 셸 응력 칸의 뜻(생산 쪽 동의 11-07 · cae-ontology-1031 계획 「다음 어휘 판」). 설명(help)만 바뀐다
+SHELL_LAYER = {("cae_part_response", "peak_von_mises"): "최대", ("cae_part_response", "peak_max_principal"): "최대",
+               ("cae_part_response", "min_principal"): "최소", ("cae_part_response", "peak_plastic_strain"): "최대",
+               ("cae_part", "worst_von_mises"): "최대", ("cae_part", "worst_max_principal"): "최대",
+               ("cae_part", "worst_min_principal"): "최소", ("cae_part", "worst_plastic_strain"): "최대"}
+
+
+FAILURE_MODE = {"key": "failure_mode", "label": "고장 종류", "data_type": "text", "pattern": r"^\S(?:[^\r\n]{0,118}\S)?$"}
+
+
+def test_the_canonical_is_0_5_with_the_shell_layer_help_and_a_finding_failure_mode():
+    """0.6 = 0.5 에서 ① 칸 여덟의 설명 끝에 「셸 · 두꺼운 셸은 적분점 층 극값(σvm · σ1 · εp 층 최대, σ3 층 최소)」 을 더하고 ② 파트 판정
+    (cae_part.severity)의 설명을 SP 가져오기 상한(200자) 안으로 줄이고(규칙 그대로 — 사용자 결정 12-03) ③ 소견(cae_finding) 끝에 선택 칸
+    `failure_mode`(고장 종류 — 글 · 한 줄 120자 안) 하나를 더한 것뿐이다(사용자 결정 「고장 종류 칸까지 넣어 0.6」 — 설명만 바뀐 판을 따로
+    올리지 않고 다음 진짜 판에 묶는다, 생산 쪽 합의 11-07). 그 밖의 칸 이름 · 꼴 · 열거값 · 단위 · 관계는 그대로다. 생산 쪽이 바이트 그대로
+    옮기므로 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)도 본다."""
+    raw = (op.VOCAB_DIR / op.CANONICAL).read_bytes()
+    doc = json.loads(raw)
+    assert doc["_version"] == "0.6" and op.ACCEPTED.get(hashlib.sha256(raw).hexdigest()) == op.CANONICAL
+    assert raw == (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), "정본 꼴(indent 2 · 한글 그대로 · 끝 줄바꿈)"
+    old = _vocab(SHA05)
+    finding = next(t for t in doc["types"] if t["slug"] == "cae_finding")
+    added = finding["properties"][-1]
+    assert {k: v for k, v in added.items() if k != "help"} == FAILURE_MODE, added
+    assert not added.get("required"), "선택 칸이다 — 0.3 ~ 0.5 꾸러미 · 고장 종류를 모르는 소견은 싣지 않는다"
+    assert "닫힌 목록이 아니다" in added["help"] and "코어 다리(indicates)" in added["help"] and len(added["help"]) <= 200, added
+    doc = {**doc, "types": [{**t, "properties": t["properties"][:-1]} if t["slug"] == "cae_finding" else t for t in doc["types"]]}
+    changed = {}
+    for t, ot in zip(doc["types"], old["types"], strict=True):
+        assert t["slug"] == ot["slug"]
+        for p, op_ in zip(t.get("properties") or [], ot.get("properties") or [], strict=True):
+            if p != op_:
+                assert {k for k in set(p) | set(op_) if p.get(k) != op_.get(k)} == {"help"}, (t["slug"], p["key"])
+                if (t["slug"], p["key"]) == ("cae_part", "severity"):
+                    # SP 가져오기 상한(도움말 200자)에 맞춰 줄였다 — 규칙(안전율 · 가속도 문턱 · UNKNOWN)은 그대로(사용자 결정 12-03)
+                    assert len(p["help"]) <= 200 < len(op_["help"]), p["help"]
+                    for word in ("< 1 CRITICAL", "< 1.5 WARNING", "> 200,000 G CRITICAL", "> 50,000 G WARNING", "UNKNOWN"):
+                        assert word in p["help"], word
+                    continue
+                assert p["help"].startswith(op_["help"] + " "), "옛 설명을 지우지 않고 뒤에 더한다"
+                changed[(t["slug"], p["key"])] = p["help"][len(op_["help"]):]
+    assert set(changed) == set(SHELL_LAYER), set(changed) ^ set(SHELL_LAYER)
+    for k, extreme in SHELL_LAYER.items():
+        assert "셸 · 두꺼운 셸" in changed[k] and f"적분점 층 가운데 {extreme}" in changed[k], (k, changed[k])
+    strip = lambda d: {**d, "_version": None, "types": [{**t, "properties": [{k: v for k, v in p.items() if k != "help"}
+                                                                            for p in t.get("properties") or []]}
+                                                        for t in d["types"]]}
+    assert strip(doc) == strip(old), "설명 · 고장 종류 칸 말고 바뀐 것이 있다"
+
+
+def test_every_help_in_the_canonical_fits_the_sp_importer():
+    """SP 가져오기는 도움말이 200자를 넘으면 파일째 거절한다 — 정본(그리고 가져오기 사본)의 모든 도움말이 그 안이어야 한다."""
+    doc = json.loads((op.VOCAB_DIR / op.CANONICAL).read_bytes())
+    long_ = [(t["slug"], p["key"], len(p.get("help", ""))) for t in doc["types"] for p in t.get("properties") or []
+             if len(p.get("help", "")) > 200]
+    long_ += [(r["slug"], p["key"], len(p.get("help", ""))) for r in doc.get("relation_types") or []
+              for p in r.get("properties") or [] if len(p.get("help", "")) > 200]
+    assert not long_, long_
 
 
 def test_every_accepted_version_is_on_disk_with_its_fingerprint():
@@ -149,7 +214,7 @@ def test_each_package_is_checked_with_its_own_version():
 
 def test_a_plastic_hotspot_is_taken_from_0_5_and_refused_by_0_4():
     """핫스팟 소성 기준은 0.5 꾸러미만 실을 수 있다 — 0.4 꾸러미가 실으면 열거값 밖으로 거절한다(판마다 그 판의 어휘)."""
-    sha05 = next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+    sha05 = SHA05
     response = _obj(_pkg(), "cae_part_response")["key"]
     hotspot = {"type": "cae_hotspot", "key": "hs/plastic/1", "label": "소성 1",
                "properties": {"response": response, "criterion": "plastic_strain", "element_type": "solid", "rank": 1,
@@ -166,6 +231,157 @@ def test_a_plastic_hotspot_is_taken_from_0_5_and_refused_by_0_4():
     with pytest.raises(op.OntoPackageError) as exc:
         _check(pkg4)
     assert "어휘" in str(exc.value), str(exc.value)
+
+
+def test_a_0_6_package_loads_like_the_same_0_5_package():
+    """0.6 은 설명만 바뀐 판이다 — 같은 객체를 0.6 지문으로 실은 꾸러미가 0.5 와 같은 행 · 선으로 들어온다(소성 핫스팟 포함)."""
+    sha06 = next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+    response = _obj(_pkg(), "cae_part_response")["key"]
+    hotspot = {"type": "cae_hotspot", "key": "hs/plastic/1", "label": "소성 1",
+               "properties": {"response": response, "criterion": "plastic_strain", "element_type": "shell", "rank": 1,
+                              "element_count": 3, "plastic_strain_mean": 0.012, "plastic_strain_max": 0.03}}
+    got = {}
+    for ver, sha in (("0.5", SHA05), ("0.6", sha06)):
+        pkg = _pkg()
+        pkg["vocabulary"].update(version=ver, sha256=sha)
+        pkg["objects"].append(copy.deepcopy(hotspot))
+        got[ver] = _check(pkg)
+    assert got["0.6"]["vocabulary"] == {"version": "0.6", "sha256": sha06}
+    assert got["0.6"]["rows"] == got["0.5"]["rows"] and got["0.6"]["edges"] == got["0.5"]["edges"]
+
+
+def _sha06() -> str:
+    return next(s for s, n in op.ACCEPTED.items() if n == op.CANONICAL)
+
+
+def _finding_pkg(ver: str, sha: str, value) -> dict:
+    pkg = _pkg()
+    pkg["vocabulary"].update(version=ver, sha256=sha)
+    _obj(pkg, "cae_finding")["properties"]["failure_mode"] = value
+    return pkg
+
+
+def test_a_0_6_finding_carries_its_failure_mode_and_older_versions_refuse_it():
+    """0.6 소견은 고장 종류(`failure_mode`)를 실을 수 있고 그 값이 행에 그대로 간다 — 0.5 꾸러미가 그 칸을 실으면 어휘에 없는 칸으로
+    거절한다(판마다 그 판의 어휘). 칸이 없는 0.6 소견도 그대로다(선택 칸)."""
+    got = _check(_finding_pkg("0.6", _sha06(), "crack"))
+    rows = [r for r in got["rows"] if r["type_slug"] == "cae_finding"]
+    assert [r["properties"].get("failure_mode") for r in rows].count("crack") == 1, rows
+    plain = _pkg()
+    plain["vocabulary"].update(version="0.6", sha256=_sha06())
+    assert all("failure_mode" not in r["properties"] for r in _check(plain)["rows"] if r["type_slug"] == "cae_finding")
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.5", SHA05, "crack"))
+    assert "어휘에 없는 칸" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+@pytest.mark.parametrize("value, word", [
+    (3, "꼴(text)"), (None, "꼴(text)"), ("x" * 121, "모양 규칙"), ("", "모양 규칙"), (" crack", "모양 규칙"),
+    ("crack ", "모양 규칙"), ("crack\n", "모양 규칙"), ("solder\njoint", "모양 규칙")])
+def test_a_failure_mode_that_is_not_one_short_line_is_refused(value, word):
+    """고장 종류는 글 한 줄 · 앞뒤 공백 없이 120자 안이다(어휘의 모양 규칙 — 받는 쪽은 그 글을 코어 다리의 부르는 글로 쓴다). 어긋나면
+    통째로 거절한다 — 끝 줄바꿈 하나도(`fullmatch`)."""
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.6", _sha06(), value))
+    assert word in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+def test_a_failure_mode_of_exactly_120_characters_is_taken():
+    got = _check(_finding_pkg("0.6", _sha06(), "균" * 120))
+    assert any(r["properties"].get("failure_mode") == "균" * 120 for r in got["rows"])
+
+
+# `str.splitlines` 가 줄을 나누는 글자 가운데 \r · \n 이 아닌 것 — 어휘 규칙 글의 `[^\r\n]` 이 지나보내던 것
+LINE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", " ", " "]
+
+
+@pytest.mark.parametrize("sep", LINE_BREAKS, ids=lambda s: f"U+{ord(s):04X}")
+def test_a_failure_mode_split_by_any_unicode_line_boundary_is_refused(sep):
+    """「한 줄」 은 `str.splitlines` 의 줄 경계 전부다 — 어휘의 규칙 글 `[^\\r\\n]` 은 \\r · \\n 만 막아 VT · FF · FS · GS · RS · NEL ·
+    U+2028 · U+2029 가 가운데에서 지나갔다(검토 rv_beta2). 규칙 글(0.6 지문)은 그대로 두고 검사가 막는다(`_check_value`)."""
+    assert len(f"a{sep}b".splitlines()) == 2, "시험의 전제 — 이 글자는 줄을 나눈다"
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(_finding_pkg("0.6", _sha06(), f"solder{sep}joint"))
+    assert "한 줄이 아니다" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+
+
+def test_every_shape_rule_we_accept_is_a_one_line_rule():
+    """검사는 모양 규칙(`pattern`)이 있는 칸을 한 줄로 본다(`_check_value` — str.splitlines) — 받아들인 판의 규칙이 모두 줄바꿈을 막는
+    규칙이라 그렇다. 여러 줄을 허락하는 규칙이 생기면 이 시험이 먼저 알린다(그때 검사를 고친다)."""
+    seen = []
+    for sha in op.ACCEPTED:
+        for t in _vocab(sha)["types"]:
+            for p in t.get("properties") or []:
+                if p.get("pattern"):
+                    seen.append((t["slug"], p["key"]))
+                    assert re.fullmatch(p["pattern"], "a\nb") is None, (t["slug"], p["key"], p["pattern"])
+    assert ("cae_finding", "failure_mode") in seen, seen
+
+
+def _put(pkg: dict, where: str, bad: str) -> str:
+    """꾸러미의 한 자리(`where`)에 그 글자를 넣고 까닭이 댈 자리 조각을 돌려준다."""
+    f, i = _obj(pkg, "cae_finding"), pkg["objects"].index(_obj(pkg, "cae_finding"))
+    if where == "failure_mode":
+        f["properties"]["failure_mode"] = f"cr{bad}ack"
+        return f"objects[{i}].properties.failure_mode 에"
+    if where == "title":
+        f["properties"]["title"] += bad
+        return f"objects[{i}].properties.title 에"
+    if where == "label":
+        f["label"] += bad
+        return f"objects[{i}].label 에"
+    if where == "detail":
+        f["properties"]["detail"] = bad + f["properties"]["detail"]
+        return f"objects[{i}].properties.detail 에"
+    if where == "relation_property":
+        pkg["relations"][0]["properties"]["role"] += bad
+        return "relations[0].properties.role 에"
+    if where == "producer":
+        pkg["producer"]["version"] = f"v{bad}"
+        return "producer.version 에"
+    if where == "html_file":
+        pkg["source"]["html"]["file"] = f"report{bad}.html"
+        return "source.html.file 에"
+    if where == "field_name":
+        pkg["units"] = {**(pkg.get("units") or {}), f"x{bad}": "y"}
+        return "units 에"
+    assert where == "warning", where
+    pkg["warnings"] = ["멀쩡한 경고", f"경고{bad}"]
+    return "warnings[1] 에"
+
+
+@pytest.mark.parametrize("bad", ["\x00", "\ud800", "\udcff"], ids=["NUL", "lone_high_surrogate", "lone_low_surrogate"])
+@pytest.mark.parametrize("where", ["failure_mode", "title", "label", "detail", "relation_property", "producer", "html_file",
+                                   "field_name", "warning"])
+def test_a_character_postgres_cannot_store_is_refused_wherever_it_sits(where, bad):
+    """NUL · 짝 없는 대리 문자는 Postgres 에 못 실린다 — 예전엔 검사를 지나 쓰기에서 깨져 500(22P05 · 22P02)이었다(검토 rv_beta2 — 0.6
+    고장 종류의 모양 규칙도 그 글자를 지나보냈다). 칸마다가 아니라 꾸러미 통째로 본다 — 저장하는 글(행의 칸 · 이름 · key, 선의 속성, 요약의
+    만든 쪽 · 짝 HTML · 단위 · 경고)이 다 거기 있다. 까닭은 자리를 대고 그 글자를 찍히는 꼴로 푼다. 고장 종류가 없는 소견 · 0.3 꾸러미도
+    같다(판과 상관없다)."""
+    pkg = _finding_pkg("0.6", _sha06(), "crack")
+    at = _put(pkg, where, bad)
+    with pytest.raises(op.OntoPackageError) as exc:
+        _check(pkg)
+    msg = str(exc.value)
+    assert msg.startswith("저장할 수 없는 글자다 — ") and at in msg, msg
+    assert msg.isprintable() and bad.encode("unicode_escape").decode("ascii") in msg, msg
+    if where != "failure_mode":
+        old = _pkg()                    # 0.3 꾸러미(고장 종류 칸이 없는 판)도 같은 자리에서 거절한다
+        _put(old, where, bad)
+        with pytest.raises(op.OntoPackageError) as exc03:
+            _check(old)
+        assert str(exc03.value).startswith("저장할 수 없는 글자다"), str(exc03.value)
+
+
+def test_a_storable_odd_character_still_passes():
+    """막는 것은 Postgres 가 못 싣는 글자(NUL · 짝 없는 대리 문자)와 고장 종류의 줄 경계뿐이다 — 찍히지 않는 다른 글자(폭 없는 빈칸 ·
+    제어 문자 · 짝 맞는 대리 문자로 쓰는 이모지)는 예전처럼 싣는다."""
+    pkg = _finding_pkg("0.6", _sha06(), "​crack")
+    f = _obj(pkg, "cae_finding")
+    f["properties"]["title"] += "\x01\x7f🔥"
+    f["label"] += " "
+    rows = [r for r in _check(pkg)["rows"] if r["key"].endswith("/" + f["key"])]
+    assert rows[0]["properties"]["failure_mode"] == "​crack" and rows[0]["properties"]["title"].endswith("\x01\x7f🔥"), rows
 
 
 # ── 거절 — 아무것도 싣지 않는다 ─────────────────────────────────────────────
@@ -196,6 +412,72 @@ def test_refusals():
     _bad(lambda p: p["relations"][0].update(dst=["cae_part", "part/999999"]), word="꾸러미에 없다")
     _bad(lambda p: p["objects"].append(copy.deepcopy(_obj(p, "cae_part"))), word="두 번")
     _bad(lambda p: p["relations"].append(copy.deepcopy(p["relations"][0])), word="duplicate_relation")
+
+
+def _shape_spots(pkg) -> list[tuple]:
+    """꾸러미의 자리마다 하나씩(목록의 번호는 무늬로 접어 같은 무늬의 첫 자리만) — 값을 다른 꼴로 바꿔 볼 자리."""
+    out, seen = [], set()
+
+    def walk(v, path):
+        pattern = tuple("*" if isinstance(x, int) else x for x in path)
+        if path and pattern not in seen:
+            seen.add(pattern)
+            out.append(path)
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, path + (k,))
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, path + (i,))
+    walk(pkg, ())
+    return out
+
+
+def test_a_value_of_the_wrong_shape_anywhere_is_refused_not_crashed():
+    """글이 올 자리에 목록 · 사전 · 수가 오거나(칸 값 · 관계 끝 · 관계 이름 · 객체 type) `relations` · `warnings` 가 목록이 아니면 검사가
+    TypeError 로 깨져 REST 는 일반 500, 번들은 「꾸러미만 다시 붙여라」 를 내고 그 길도 늘 500 이었다(검토 3차 11-14 결함 11). 이제 어느
+    자리든 다른 꼴의 값은 거절(OntoPackageError → 422)이거나 받아들여진다 — 다른 예외로 깨지지 않는다. 목록이 아닌 `relations`(예전엔
+    조용히 관계를 버리고 받아들였다) · `warnings` 는 거절이다."""
+    base = _pkg()
+    args = {"report_id": RID, "report_kind": "sphere", "html_sha256": base["source"]["html"]["sha256"], "case_keys": _cases(base)}
+    crashed = []
+    for path in _shape_spots(base):
+        for odd in (["x"], {"x": 1}, 5, None, True):
+            pkg = copy.deepcopy(base) if path[0] in ("objects", "relations") else dict(base)
+            node = pkg
+            for k in path[:-1]:
+                node[k] = copy.deepcopy(node[k]) if node is pkg else node[k]
+                node = node[k]
+            node[path[-1]] = odd
+            try:
+                op.check(pkg, **args)
+            except op.OntoPackageError:
+                pass
+            except Exception as exc:  # noqa: BLE001 — 깨진 자리를 모아 한 번에 보인다
+                crashed.append(f"{'.'.join(map(str, path))} = {odd!r}: {type(exc).__name__}: {exc}")
+    assert not crashed, f"{len(crashed)}곳에서 깨졌다 — " + " | ".join(crashed[:8])
+    for name, odd in (("relations", {}), ("relations", "x"), ("warnings", 5), ("warnings", {"a": 1}), ("warnings", "글")):
+        pkg = copy.deepcopy(base)
+        pkg[name] = odd
+        with pytest.raises(op.OntoPackageError) as exc:
+            op.check(pkg, **args)
+        assert name in str(exc.value), str(exc.value)
+
+
+def test_text_from_an_accepted_package_is_one_bounded_printable_line():
+    """받아들인 꾸러미의 글(꾸러미 경고 · 리포트에 없는 런 키와 그 경고)도 거절 까닭과 같은 한 줄 다듬기(`_one_line`)를 거친다 —
+    요약 · 7-1 원장 · 잡 경고에 그대로 실려 여러 줄 · 수만 자 글이 들어갔다(재검토 11-15 A 의 관찰 — main 에도 있던 것)."""
+    pkg = copy.deepcopy(_pkg())
+    pkg["warnings"] = ["첫 줄\n둘째 줄\x0b셋째", "가" * 30000, 7]
+    keys = _cases(pkg)
+    run = next(o for o in pkg["objects"] if o["type"] == "cae_run")
+    run["properties"]["case_key"] = "없는 런\n" + "x" * 5000
+    got = _check(pkg, case_keys=keys)
+    texts = got["warnings"] + got["runs"]["missing"]
+    assert len(got["warnings"]) == 4 and got["runs"]["missing"], got["warnings"]
+    for t in texts:
+        assert t.isprintable() and len(t) <= op.WHY_LIMIT, (len(t), t[:120])
+    assert got["warnings"][1] == "첫 줄\\n둘째 줄\\x0b셋째" and got["warnings"][3] == "7", got["warnings"]
 
 
 def test_a_relation_listed_twice_is_refused_by_name():

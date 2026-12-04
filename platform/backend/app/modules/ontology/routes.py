@@ -7,6 +7,9 @@
                   최악값 · 심각도 · 케이스 수 · 객체 보기의 리포트 선)는 읽을 수 있는 리포트만(사용자 결정 11-11)
   과거 붙이기 계획  로그인한 누구나 — 단 **읽을 수 있는 리포트만**(소유 · 같은 소속, 시스템 관리자는 전부 — SRC-10)
   리포트의 개정   그 리포트 **소유자**(리포트를 바꾸는 일이다 — `_require_owned_report` 와 같은 자세). 확정 · 끊기 · 끊은 기록 지우기
+  사람 칸         판을 확정한 사람(`decided_by`) · 메모를 쓴 사람(`note_by`)은 본인 · 시스템 관리자에게만 이메일 그대로, 그 밖에는
+                  이름 · 가린 이메일이다. 판의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만, 옮긴 기록의 관리자 메모는
+                  누른 관리자 · 시스템 관리자만(F-09 — `_shown_revisions` · `_shown_revision_props`)
   과거 붙이기 적용·별칭·수신  **시스템 관리자**(전사 데이터를 움직인다)
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ from app.modules.reports import services as rsvc
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user, require_system_admin
 from app.shared.features import ontology_state
+from app.shared.identity import sees_full, shown_names, shown_note
 from app.shared.responses import OFFSET_MAX, fail, ok
 
 logger = logging.getLogger("koorm.ontology")
@@ -50,16 +54,56 @@ router = APIRouter(tags=["ontology"], dependencies=[Depends(require_ontology)])
 
 
 def _report_scope(request: Request | None, user: User | None):
-    """리포트 줄을 거르는 술어 — 리포트 검색 · 상세와 **같은 술어**(소유 · 게이트웨이가 서명한 같은 소속 · 보이는 세션, 두 벌로 두면 갈린다).
+    """리포트 줄을 거르는 술어 — 리포트 검색 · 상세와 **같은 술어**(소유 · 게이트웨이가 서명한 같은 소속 · 보이는 세션 · 낸 자동 실행, 두 벌로 두면 갈린다).
     시스템 관리자는 `None`(전부). `user` 가 없으면 안쪽 호출(시험장 등)이라 거르지 않는다."""
     if user is None or user.is_system_admin:
         return None
     aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret) if request is not None else ""
-    return rsvc._readable_scope(user.id, aff, user)   # 보이는 세션에 든 리포트도(같은 그룹 보기 · 12-02)
+    return rsvc._readable_scope(user.id, aff, user)   # 보이는 세션(같은 그룹 보기 · 12-02) · 낸 자동 실행(12-03)에 든 리포트도
 
 
 def _scope_label(scope) -> str:
     return "all" if scope is None else "readable"
+
+
+# ── 사람 칸 — 개정은 로그인한 누구나 읽는 공용 축이라 남이 확정한 판의 이메일 · 메모가 그대로 새었다(F-09, SRC-09 전부터) ─────────
+
+async def _shown_revisions(db, user: User, revs: list[dict]) -> list[dict]:
+    """개정 줄(`history` · `compare`)의 `decided_by` 를 보는 사람에 맞춘다 — 본인 · 시스템 관리자는 그대로, 그 밖에는 이름 · 가린 이메일."""
+    names = await shown_names(db, user, [r.get("decided_by") for r in revs])
+    for r in revs:
+        if r.get("decided_by"):
+            r["decided_by"] = names[r["decided_by"]]
+    return revs
+
+
+async def _shown_revision_props(db, user: User, props: dict) -> dict:
+    """개정 객체 칸(객체 보기)의 사람 칸 — 확정한 사람(`decided_by`) · 메모를 쓴 사람(`note_by`)은 위와 같고, 판의 메모(`note`)는 그
+    메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다(그 밖에는 칸을 빼고 `note_hidden: true` — `shown_note`). 확정한 사람으로 가리지
+    않는다 — 같은 판을 메모 없이 다시 확정한 남에게 앞 사람의 메모가 보였다(F-09 검토). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만
+    본다. 합친 과제 옮기기 기록(`moves[]`)의 `by` 도 같고, `why` 의 관리자 메모(기계 글 `hub_merge` 뒤 「 — 」 다음)는 그 관리자 ·
+    시스템 관리자만(그 밖에는 기계 글만 남기고 `why_hidden: true`)."""
+    moves = [m for m in props.get("moves") or [] if isinstance(m, dict)] if isinstance(props.get("moves"), list) else []
+    who, wrote = props.get("decided_by"), props.get("note_by")
+    names = await shown_names(db, user, [who, wrote, *(m.get("by") for m in moves)])
+    out = shown_note(user, dict(props))
+    for k in ("decided_by", "note_by"):
+        if out.get(k):
+            out[k] = names[out[k]]
+    if isinstance(props.get("moves"), list):
+        shown = []
+        for m in props["moves"]:
+            if isinstance(m, dict):
+                m = dict(m)
+                by = m.get("by")
+                if by:
+                    m["by"] = names[by]
+                why = m.get("why")
+                if isinstance(why, str) and " — " in why and not sees_full(user, by):
+                    m["why"], m["why_hidden"] = why.split(" — ", 1)[0], True
+            shown.append(m)
+        out["moves"] = shown
+    return out
 
 
 # ── 과제 거울 ──────────────────────────────────────────────────────────────
@@ -112,7 +156,9 @@ async def compare_revisions(
     판은 다 보인다. `scope`(all · readable)가 어느 쪽인지 말한다.
     """
     scope = _report_scope(request, user)
-    return ok({**await svc.compare(db, task_key, scope=scope), "scope": _scope_label(scope)})
+    got = await svc.compare(db, task_key, scope=scope)
+    await _shown_revisions(db, user, got.get("revisions") or [])
+    return ok({**got, "scope": _scope_label(scope)})
 
 
 @router.get("/ontology/tasks/{task_key:path}/revisions")
@@ -128,7 +174,7 @@ async def task_revisions(
     정본에 그 과제가 없다는 뜻이다(개정이 0 인 것과 다르다). 단 개정이 있으면 그 자체로 '아는' 과제다
     (개정은 거울에 없는 자유 문자열 key 에도 붙는다). 판마다 리포트는 **읽을 수 있는 것만** 보인다(사용자 결정 11-11 — `scope`)."""
     scope = _report_scope(request, user)
-    revs = await svc.history(db, task_key, scope=scope)
+    revs = await _shown_revisions(db, user, await svc.history(db, task_key, scope=scope))
     label = _scope_label(scope)
     if revs:
         return ok({"task": task_key, "task_found": True, "revisions": revs, "scope": label})
@@ -270,8 +316,9 @@ async def clear_report_unlink(
 ):
     """사람이 끊은 기록을 **지운다**(11-11) — 그 리포트를 자동 잇기가 다시 본다. 소유자만(끊기 · 잇기와 같은 자세).
 
-    지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다(`task_links` — 붙는 것이면 지금 이어진다, 아니면 수만 센다).
-    기록이 없으면 409 — 조용히 성공하지 않는다.
+    지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다(`task_links` — 붙는 것이면 지금 이어진다, 아니면 수만 센다). 그래도 선이
+    없으면 인제스트 · 메타 고침과 같은 잇기를 한 번 돈다 — 허브가 모르는 이름은 끊기 전처럼 글자 그대로의 판에 지금 이어진다(예전엔
+    다음 메타 저장 때에야 — 기계 잇기 둘 P4). 하나로 정해지지 않는 이름은 그대로 안 잇는다. 기록이 없으면 409 — 조용히 성공하지 않는다.
     """
     rep = await rsvc.get_owned_report(db, user.id, report_id)
     if rep is None:
@@ -282,6 +329,9 @@ async def clear_report_unlink(
                             f"{got.get('error')}: {got.get('detail') or ''}")
     await db.commit()
     got["task_links"] = await svc.link_report(db, rep)
+    if await svc.linked_revision(db, rep) is None:
+        await rsvc._link_revision(db, rep)        # 인제스트 · 메타 고침의 잇기 — 저장점 안에서, 깨져도 로그만(P4)
+        await db.commit()
     return ok(got, message="끊은 기록을 지웠습니다.")
 
 
@@ -299,9 +349,11 @@ async def plan_links(
     로그인한 누구나 읽는다(SRC-10, 11-10). ★일반 사용자에게는 **읽을 수 있는 리포트만**(소유 · 같은 소속 — 리포트 검색과
     같은 술어) 들고, 수도 그것으로 센다 — 리포트 수치가 새지 않게(일반 보기에서 `cae_*` 를 뺀 10-31 결정과 같은 까닭, 사용자
     결정 11-10). 시스템 관리자는 전부다. `scope` 가 어느 쪽인지 말한다(`all` · `readable`). 적용(POST …/apply)은 관리자 그대로다.
+    `counts.kept_merged` — 붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 적용 · 자동 잇기가 옮기지 않고 그대로 둘 리포트 수(적용이
+    내는 수와 같은 판정).
     """
     scope = _report_scope(request, user)            # 리포트 검색 · 상세와 같은 술어 — 두 벌로 두면 갈린다
-    got = await svc.plan_task_links(db, limit=limit, scope=scope)
+    got = await svc.plan_task_links(db, limit=limit, scope=scope, count_kept=True)
     return ok({"scope": _scope_label(scope), **got})
 
 
@@ -320,16 +372,16 @@ class ApplyLinks(BaseModel):
 async def apply_links(body: ApplyLinks, actor: User = Depends(require_system_admin),
                       db: AsyncSession = Depends(get_db)):
     """붙는 것만 잇는다 — 받기 뒤 자동 잇기와 같은 길 · 같은 기계 출처(`rule`): 사람이 끊은 리포트 · 손으로 확정한 리포트는
-    건너뛰고 세며(`skipped_unlinked` · `kept_manual`) 판에 관리자 이름을 찍지 않는다(검토 반영 11-11). 받기와 같은 잠금을 건다 —
+    건너뛰고 세며(`skipped_unlinked` · `kept_manual` — 이어진 판의 과제를 허브가 합쳤거나 다른 타입으로 옮긴 리포트도 옮기지 않고
+    `kept_merged`, 사용자 결정 12-03 · 11-30) 판에 관리자 이름을 찍지 않는다(검토 반영 11-11). 받기와 같은 잠금을 건다 —
     그 잠금을 쥐는 길(`plm_sync.LOCK_HOLDERS`) 가운데 하나가 돌고 있으면 409 `busy`."""
     from app.worker import plm_sync
     if not await plm_sync.try_lock(db):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"busy: 지금 {plm_sync.LOCK_HOLDERS} 가운데 하나가 돈다 — 끝난 뒤 다시 누르세요")
+        raise HTTPException(status.HTTP_409_CONFLICT, plm_sync.BUSY_PRESS)
     done = await svc.apply_task_links(db, only=body.only)
     await db.commit()
-    logger.info("task links applied by %s — 이음 %s · 사람 판 %s · 끊음 %s", actor.email,
-                done["linked"], done["kept_manual"], done["skipped_unlinked"])
+    logger.info("task links applied by %s — 이음 %s · 사람 판 %s · 합친 과제 %s · 끊음 %s", actor.email,
+                done["linked"], done["kept_manual"], done["kept_merged"], done["skipped_unlinked"])
     return ok(done, message="붙는 것만 이었습니다.")
 
 
@@ -561,8 +613,7 @@ async def move_merged(task_key: str, body: MoveIn, actor: User = Depends(require
     누른다. 까닭은 문구에 일어난 그대로 적힌다)."""
     from app.worker import plm_sync
     if not await plm_sync.try_lock(db):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"busy: 지금 {plm_sync.LOCK_HOLDERS} 가운데 하나가 돌고 있습니다 — 끝난 뒤 다시 누르세요")
+        raise HTTPException(status.HTTP_409_CONFLICT, plm_sync.BUSY_PRESS)
     got = await svc.move_merged_task(db, task_key, by=actor.email, note=body.note)
     if not got.get("ok"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{got.get('error')}: {got.get('detail') or ''}")
@@ -676,7 +727,10 @@ async def ontology_object(type_slug: str, key: str, request: Request = None,
         return {"relation": r.relation, "type": t, "key": k, "label": labels.get((t, k)),
                 "source": r.source, "evidence_note": r.evidence_note, "updated_at": r.updated_at}
 
-    return ok({"object": _obj_out(obj, full=True), "merged_into_now": merged,
+    shown = _obj_out(obj, full=True)
+    if obj.type_slug == svc.TYPE_REVISION:          # 우리 판 — 사람 칸을 보는 사람에 맞춘다(F-09)
+        shown["properties"] = await _shown_revision_props(db, _user, shown["properties"])
+    return ok({"object": shown, "merged_into_now": merged,
                "out": [edge(r, r.dst_type, r.dst_key) for r in out_rows],
                "in": [edge(r, r.src_type, r.src_key) for r in in_rows],
                "previous": list(previous), "scope": _scope_label(scope)})

@@ -190,9 +190,11 @@ def _rename_tests(code: str, prefix: str) -> str:
 
 
 async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | None) -> dict:
-    """레시피 판을 올린다 — 정적 검사 → 저장 → 자기 시험 + 앞 판 호환 시험(샌드박스) → candidate/draft.
+    """레시피 판을 올린다 — 정적 검사 → 자기 시험 + 앞 판 호환 시험(샌드박스) → 저장(candidate/draft).
 
-    이름이 처음이면 레시피를 만들고, 있으면 다음 판 번호로 올린다(누구나 새 판을 올릴 수 있다).
+    이름이 처음이면 레시피를 만들고, 있으면 다음 판 번호로 올린다(누구나 새 판을 올릴 수 있다). 샌드박스가 도는 동안 트랜잭션을 열어 두지
+    않는다 — 앞 판을 읽고 커밋한 뒤 시험하고, 레시피 행(처음 이름) · 판 번호 · 판은 시험 뒤 한 트랜잭션에서 넣는다. 시험이 깨지거나(예외)
+    넣다 부딪히면 아무것도 남지 않는다(예전에는 처음 이름의 레시피 행을 넣은 채 시험 내내 트랜잭션을 열어 두었다 — 검토 3차).
     """
     if not re.fullmatch(r"[a-z][a-z0-9_]{2,63}", name):
         raise RecipeServiceError("이름은 소문자·숫자·밑줄 3~64자, 첫 글자는 소문자여야 한다")
@@ -203,18 +205,10 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
     nmeta = normalize_meta(meta)
 
     r = await get_recipe(db, name)
-    if r is None:
-        r = Recipe(name=name, domain="report", created_by=user.id, origin="platform")
-        db.add(r)
-        await db.flush()
     # 앞 등록 판(호환 관문의 기준)
     prev = None
-    if r.current_version is not None:
+    if r is not None and r.current_version is not None:
         prev = await get_version(db, r.id, r.current_version)
-
-    next_v = ((await db.execute(
-        select(func.max(RecipeVersion.version)).where(RecipeVersion.recipe_id == r.id)
-    )).scalar() or 0) + 1
 
     combined = code
     if prev is not None:
@@ -222,6 +216,8 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
         if prev_tests:
             combined = code + "\n\n# ── 앞 판 호환 시험 ──\n" + prev_tests
 
+    # 읽기는 여기까지 — 자기 시험(샌드박스)이 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리). 쓰기는 시험 뒤에.
+    await db.commit()
     sb = await run_in_sandbox(code=combined, mode="selftest")
     checks = {
         "static_ok": True, "tests": info["tests"],
@@ -231,6 +227,15 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
         "layers": sb.layers, "error": sb.error, "stdout_tail": sb.stdout_tail,
     }
     status = "candidate" if sb.ok else "draft"
+    # 쓰기 — 한 트랜잭션. 그사이 같은 이름을 다른 제안이 만들었을 수 있어 다시 읽고, 판 번호도 넣기 직전에 잰다.
+    r = await get_recipe(db, name)
+    if r is None:
+        r = Recipe(name=name, domain="report", created_by=user.id, origin="platform")
+        db.add(r)
+        await db.flush()
+    next_v = ((await db.execute(
+        select(func.max(RecipeVersion.version)).where(RecipeVersion.recipe_id == r.id)
+    )).scalar() or 0) + 1
     v = RecipeVersion(
         recipe_id=r.id, version=next_v, code=code,
         code_sha256=registry.sha256_text(code), meta=nmeta,
@@ -362,6 +367,9 @@ async def execute_run(db: AsyncSession, job) -> None:
             await build_report_bundle(db, rep, d, with_data=bool(args.get("with_data")))
             report_dirs.append(str(d))
 
+        # 읽기(리포트 묶음)는 끝났다 — 샌드박스가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 · 검토 3차). 결과(산출 파일
+        # 행 · 실행 · 잡)는 아래 새 트랜잭션에서 예전처럼 한 번에 적는다 — 읽은 객체는 만료되지 않는다.
+        await db.commit()
         sb = await run_in_sandbox(
             code=v.code, mode="run", report_dirs=report_dirs, params=args.get("params") or {},
         )

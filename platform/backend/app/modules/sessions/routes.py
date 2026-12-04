@@ -516,6 +516,8 @@ async def search_parts(
     on = bool(settings.llm_base_url and settings.llm_model)
     info: dict = {"state": "off" if not on else "skipped", "note": "", "why": ""}
     if on and llm == "auto" and (not hits or hits[0].score < part_search.FULL_AT):
+        # 읽기는 끝났다(파일 · 파트 표) — LLM 을 기다리는 동안(최대 llm_timeout_s) 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리)
+        await db.commit()
         res = await part_search.ask_llm(parts, q, base_url=settings.llm_base_url, model=settings.llm_model,
                                         api_key=settings.llm_api_key, timeout_s=settings.llm_timeout_s,
                                         cache_key=f.sha256 or f"file:{f.id}")

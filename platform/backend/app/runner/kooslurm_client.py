@@ -24,6 +24,9 @@ from typing import Any
 
 import httpx
 
+from app.shared.errors import short_error
+from app.shared.text import one_line
+
 MANIFEST_PATH = "output/return_manifest.json"
 # 위임 창구 — 덱 업로드 · 잡 REST 와 같은 대시보드다(KooSlurm `33bd0da1`, nginx `/api/` 뒤).
 SSO_PATH = "/api/auth/sso"
@@ -43,12 +46,13 @@ def _failed(resp: httpx.Response) -> dict:
     except ValueError:
         body = None
     why = body.get("error") if isinstance(body, dict) else resp.text
-    return {"ok": False, "error": f"http_{resp.status_code}", "detail": str(why or "")[:300]}
+    # 원장 · 잡 경고에 실린다 — 찍히는 한 줄로(오류 쪽 HTML 같은 여러 줄 본문 · 재검토 11-15 A)
+    return {"ok": False, "error": f"http_{resp.status_code}", "detail": one_line(why, 300) or ""}
 
 
 def _transport(exc: Exception) -> dict:
     kind = "timeout" if isinstance(exc, httpx.TimeoutException) else "transport"
-    return {"ok": False, "error": kind, "detail": f"{type(exc).__name__}: {exc}"[:300]}
+    return {"ok": False, "error": kind, "detail": one_line(f"{type(exc).__name__}: {exc}", 300) or ""}
 
 
 def _find_token(o):
@@ -217,7 +221,8 @@ class KooSlurmClient:
         except httpx.HTTPError as exc:
             return _transport(exc)
         except OSError as exc:
-            return {"ok": False, "error": "write_failed", "detail": f"{type(exc).__name__}: {exc}"[:300]}
+            # 짧은 꼴 — 저장 자리의 절대 경로(`<storage>/.incoming/…`)는 싣지 않는다. 원장 · 잡 경고를 리포트 주인이 읽는다(검토 3차 P2)
+            return {"ok": False, "error": "write_failed", "detail": short_error(exc)}
         finally:
             if not done:
                 dest.unlink(missing_ok=True)

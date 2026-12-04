@@ -99,11 +99,11 @@ class _Rows:
             await db.commit()
             return str(r.id)
 
-    async def auto_run(self, owner: User, finished: datetime) -> str:
+    async def auto_run(self, owner: User, finished: datetime, run_session_id: str | None = None) -> str:
         ref = ulid.new().str
         async with SessionLocal() as db:
             db.add(AutoRun(run_ref=ref, idem_key=uuid.uuid4().hex * 2, profile="p", subject={}, stage="done",
-                           created_by=owner.id, finished_at=finished))
+                           created_by=owner.id, finished_at=finished, run_session_id=run_session_id))
             await db.commit()
         self.auto_runs.append(ref)
         return ref
@@ -275,6 +275,34 @@ async def test_each_event_follows_the_read_rule_of_its_target(db, monkeypatch):
             assert {e["id"] for e in await service_heads()} == everything, "서비스 계정은 닫힌 세션의 사건도 머리 칸으로 본다"
     finally:
         await rows.clear(owner, mate, other, admin, service)
+
+
+async def test_the_submitter_of_an_auto_run_sees_the_job_and_report_events_of_its_run_session(db, monkeypatch):
+    """사용자 결정 12-03 「낸 사람에게 그 리포트 읽기」 — 자동 실행을 낸 사람은 제출 계정의 비공개 실행 세션에 든 잡 · 리포트의 사건을 본다
+    (잡 · 리포트 읽기와 같은 술어). 세션 · 파일 사건은 그대로 안 보이고(실행 세션은 비공개), 같은 그룹은 아무것도 못 본다. 서비스 계정은
+    예전처럼 모두를 머리 칸으로 본다."""
+    g = _dept()
+    owner, me, mate, service = await make_user(db, g), await make_user(db, g), await make_user(db, g), await make_user(db, _dept())
+    rows = _Rows()
+    t0 = _window()
+    at = [t0 + timedelta(seconds=s) for s in range(1, 6)]
+    try:
+        monkeypatch.setattr(settings, "auto_service_emails", service.email)
+        sid = await rows.session(owner, at[0])                  # 실행 세션 — 제출 계정 소유 · 비공개
+        fid = await rows.file(sid, at[1])
+        jid = await rows.job(sid, owner, at[2])
+        rep = await rows.report(sid, owner, at[3])
+        ref = await rows.auto_run(me, at[4], run_session_id=sid)
+        async with client() as c:
+            async def ids(u: User) -> set:
+                return {e["id"] for e in (await _all(c, u, t0, 500))[0] if datetime.fromisoformat(e["at"]) < t0 + timedelta(minutes=1)}
+
+            assert await ids(me) == {jid, rep, ref}, "낸 사람이 제 실행의 잡 · 리포트 사건을 못 봤거나 실행 세션이 열렸다"
+            assert await ids(mate) == set(), "같은 그룹이 남의 실행 사건을 봤다"
+            assert await ids(owner) == {sid, fid, jid, rep}
+            assert await ids(service) == {sid, fid, jid, rep, ref}, "서비스 계정은 예전처럼 모두를 본다"
+    finally:
+        await rows.clear(owner, me, mate, service)
 
 
 def _b64(obj) -> str:

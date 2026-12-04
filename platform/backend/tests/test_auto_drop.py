@@ -355,6 +355,40 @@ async def test_a_run_cancelled_before_the_cluster_stamps_its_stcx_job_so_job_fin
         await _cleanup([u])
 
 
+async def test_cancel_loses_to_a_worker_that_picked_the_job_between_read_and_update(db, ready, monkeypatch):
+    """취소가 잡을 queued 로 읽은 뒤 · 고치기 전에 워커가 그 잡을 집으면(running) 취소는 not_cancellable 이다 — 예전에는 낡은 status 를 보고
+    WHERE 없이 고쳐 running 을 canceled 로 덮고 실행을 닫았다(stcx 에 내는 중인 잡 · 검토 3차). 잡 · 실행은 그대로 둔다."""
+    u = await _user(db)
+    uid = u.id                                   # 진 취소는 되감는다 — 읽은 객체가 만료된다
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got = await drop.submit(db, u, _subject(s), "fullangle_26", uuid.uuid4().hex * 2)
+        run = await db.get(AutoRun, got["run_ref"])
+        jid = run.stcx_job_id
+        real_jobs, calls = drop._jobs, []
+
+        async def worker_picks_after_read(dbx, r):
+            out = await real_jobs(dbx, r)
+            calls.append(out[0].status if out[0] is not None else None)
+            if len(calls) == 2:                  # 취소 자신의 읽기(첫째는 advance) — 읽은 뒤 워커가 집는다
+                async with SessionLocal() as worker:
+                    await worker.execute(update(Job).where(Job.id == jid).values(status="running"))
+                    await worker.commit()
+            return out
+        monkeypatch.setattr(drop, "_jobs", worker_picks_after_read)
+        with pytest.raises(AutoError) as e:
+            await drop.cancel(db, u, got["run_ref"])
+        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈다" in e.value.detail, (e.value.error, e.value.detail)
+        assert calls == ["queued", "queued"], calls
+        async with SessionLocal() as v:
+            job, left = await v.get(Job, jid), await v.get(AutoRun, got["run_ref"])
+            assert (job.status, job.finished_at, left.stage, left.finished_at) == ("running", None, "stcx", None), \
+                (job.status, left.stage)
+    finally:
+        await _cleanup([uid])
+
+
 async def test_a_finished_stcx_job_without_a_slurm_number_fails_plainly(db, ready):
     """제출 응답을 잃고 work_dir 로 되찾은 잡은 Slurm 번호가 없을 수 있다 — 후처리 예약을 걸 키가 없으니 까닭과 함께 실패다."""
     u = await _user(db)
@@ -514,6 +548,61 @@ async def test_advancing_while_the_run_session_is_deleted_does_not_deadlock(db, 
         await _cleanup([u])
 
 
+async def test_advance_locks_the_run_session_for_key_share_and_a_session_edit_is_not_blocked(db, ready, monkeypatch):
+    """advance 는 실행 세션 행을 FOR KEY SHARE 로 잠근다(독스트링 그대로) — with_for_update(key_share=True) 만 주면 SQLAlchemy 는 FOR NO KEY
+    UPDATE 를 내 세션 고치기(이름 · 공개 범위 — 열쇠가 아닌 칸)와 부딪혔다(검토 3차). 실제로 나간 SQL 에서 잠금 글을 못 박고, 잠근 채 다른
+    접속이 그 세션 이름을 고쳐도 기다리지 않는 것을 본다. 실행 행은 FOR UPDATE."""
+    import asyncio
+    import re
+
+    from sqlalchemy import event, text
+
+    from app.database import engine
+    u = await _user(db)
+    sent: list[str] = []
+
+    def grab(_conn, _cursor, statement, *_a):
+        if re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", statement):
+            sent.append(statement)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        got, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        rsid = run.run_session_id
+        held, edited = asyncio.Event(), asyncio.Event()
+        real_jobs = drop._jobs
+
+        async def gated(dbx, r):
+            held.set()                          # 두 잠금을 쥔 채
+            await asyncio.wait_for(edited.wait(), 20)
+            return await real_jobs(dbx, r)
+        monkeypatch.setattr(drop, "_jobs", gated)
+
+        async def push():
+            async with SessionLocal() as x:
+                await drop.advance(x, await x.get(AutoRun, got["run_ref"]))
+
+        async def edit():
+            await asyncio.wait_for(held.wait(), 20)
+            try:
+                async with SessionLocal() as y:
+                    await y.execute(text("SET LOCAL lock_timeout = '3s'"))
+                    await y.execute(update(Session).where(Session.id == rsid).values(name="고친 이름"))
+                    await y.commit()
+            finally:
+                edited.set()
+        event.listen(engine.sync_engine, "before_cursor_execute", grab)
+        try:
+            res = await asyncio.wait_for(asyncio.gather(push(), edit(), return_exceptions=True), 60)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", grab)
+        assert not [r for r in res if isinstance(r, BaseException)], f"세션 고치기가 advance 의 잠금에 막혔다: {res}"
+        locks = [re.search(r"\bFOR (NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b", q).group(0) for q in sent]
+        assert locks[:2] == ["FOR KEY SHARE", "FOR UPDATE"] and "sessions" in sent[0] and "auto_runs" in sent[1], sent
+    finally:
+        await _cleanup([u])
+
+
 async def test_a_run_that_keeps_breaking_the_sweep_is_failed_with_its_reason_and_then_skipped(db, ready, monkeypatch):
     """advance 가 실행 하나에서 계속 깨지면(예상 밖 예외) 쓸기가 스캔마다 그 실행을 다시 골라 끝없이 되풀이했다 — 그런 실행 50개면 새 실행이
     밀리지 않는다(검토 2차). 잇달아 세 번 깨지면 까닭과 함께 failed 로 닫고(끝난 시각 — auto_run.finished), 다음 쓸기는 고르지 않는다. 다른
@@ -553,6 +642,26 @@ async def test_a_run_that_keeps_breaking_the_sweep_is_failed_with_its_reason_and
         calls.clear()
         await drop.advance_due()
         assert bad["run_ref"] not in calls, "닫은 실행을 다음 쓸기가 다시 골랐다"
+    finally:
+        await _cleanup([u])
+
+
+async def test_a_run_that_ends_by_any_path_forgets_its_crash_count(db, ready, monkeypatch):
+    """쓸기가 센 깨짐 수(_CRASHES)는 실행이 어느 길로 끝나든 지운다 — auto_status 가 닫은 실행 · 취소한 실행. 끝난 실행은 쓸기가 다시 고르지
+    않아 예전에는 수가 프로세스 내내 남았다(검토 3차)."""
+    monkeypatch.setattr(drop, "_CRASHES", {})
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        failed, failed_run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        cancelled = await drop.submit(db, u, _subject(s), "fullangle_26", uuid.uuid4().hex * 2)
+        drop._CRASHES.update({failed["run_ref"]: 2, cancelled["run_ref"]: 1, "남의-실행": 1})
+        await db.execute(update(Job).where(Job.id == failed_run.stcx_job_id).values(status="failed", error_summary="해석 실패"))
+        await db.commit()
+        assert (await drop.status(db, u, failed["run_ref"]))["state"] == "failed"
+        assert (await drop.cancel(db, u, cancelled["run_ref"]))["state"] == "cancelled"
+        assert drop._CRASHES == {"남의-실행": 1}, drop._CRASHES
     finally:
         await _cleanup([u])
 
@@ -731,6 +840,61 @@ async def test_unmeasurable_criteria_leave_the_verdict_unknown(db, ready):
         await _drop_campaigns(cids)
 
 
+async def test_a_campaign_with_nothing_measured_says_so_instead_of_asking_for_a_campaign(db, ready):
+    """캠페인을 주고 냈는데 잰 기준이 하나도 없으면(값이 없는 파트 · 기준값 없는 캠페인) notes 는 「판정 캠페인의 기준값을 재지 못했다」 다 —
+    「판정 기준이 정해지지 않았다 … campaign_id 를 주면」 은 틀린 말이었다(검토 3차). 캠페인 없이 낸 실행은 예전 글 그대로."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 10.0}}]
+        absent = await _campaign(db, u, [{"part_id": 9, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""}])
+        empty = await _campaign(db, u, [])
+        cids += [absent, empty]
+        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없다")):
+            _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+            await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+            await db.commit()
+            await db.refresh(run)
+            env = await _finish(db, u, run, cases=cases)
+            notes = " | ".join(env["notes"])
+            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했다" in notes, notes
+            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았다" not in notes, notes
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        env = await _finish(db, u, run, cases=cases)
+        assert any("campaign_id 를 주면" in n for n in env["notes"]), env["notes"]
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
+async def test_the_same_idem_key_with_another_campaign_returns_the_first_run_unchanged(db, ready):
+    """같은 idem_key 로 다른 campaign_id(없는 캠페인도)를 주고 다시 내면 처음 낸 실행 그대로다 — 계약(같은 키 = 같은 실행)이고 MCP
+    auto_submit · TOOLS.md 에 적었다. 판정 캠페인은 처음 것이 남는다."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        first_c = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 1.0, "unit": "MPa"}])
+        other_c = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 2.0, "unit": "MPa"}])
+        cids += [first_c, other_c]
+        key = uuid.uuid4().hex * 2
+        got = await drop.submit(db, u, _subject(s), "fullangle_26", key, first_c)
+        run = await db.get(AutoRun, got["run_ref"])
+        await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(status="running"))
+        await db.commit()
+        for again_c in (other_c, "NOPE", None):
+            again = await drop.submit(db, u, _subject(s), "fullangle_26", key, again_c)
+            assert again == {"run_ref": got["run_ref"], "state": "running", "created": False}, (again_c, again)
+        await db.refresh(run)
+        assert run.campaign_id == first_c
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
 async def test_check_and_submit_refuse_a_campaign_the_caller_cannot_see(db, ready):
     """남의 캠페인 · 없는 캠페인은 missing campaign — 제출은 not_ready 로 아무것도 만들지 않는다. 내 캠페인은 실행에 남는다."""
     u, other = await _user(db), await _user(db)
@@ -858,3 +1022,119 @@ async def test_the_run_list_shows_my_runs_newest_first_with_their_state_and_adva
             assert (await c.get("/api/v1/auto/runs", headers=auth(u))).json()["data"]["total"] == 2
     finally:
         await _cleanup([u, other])
+
+
+async def test_a_racing_duplicate_of_someone_elses_run_is_not_found_like_the_sequential_path(db, ready, monkeypatch):
+    """같은 idem_key 를 남이 그사이 먼저 냈으면(확인 뒤 · 커밋 전) 커밋이 unique 에 부딪혀 그 실행을 다시 읽는다 — 그때도 차례대로 온
+    중복과 같이 부른 사람이 그 실행의 주인이거나 서비스 계정일 때만 돌려준다. 예전엔 남의 run_ref · 상태를 그대로 돌려줬다(차례대로 오면
+    not_found 인데 부딪히면 보였다)."""
+    u, other = await _user(db), await _user(db)
+    uid, oid = u.id, other.id
+    try:
+        ready(u)
+        s = await _source(db, u)
+        subject = _subject(s)
+        real_check = drop.check
+
+        def racing(ref, key):
+            async def check_then(db_, user, subject_, profile, campaign_id=None):
+                out = await real_check(db_, user, subject_, profile, campaign_id)
+                async with SessionLocal() as o:          # 확인이 끝난 뒤 · 커밋 전에 남이 같은 키로 냈다
+                    o.add(AutoRun(run_ref=ref, idem_key=key, profile="fullangle_26", subject=subject, stage="stcx",
+                                  created_by=oid))
+                    await o.commit()
+                return out
+            return check_then
+
+        key, ref = uuid.uuid4().hex * 2, uuid.uuid4().hex[:26].upper()
+        monkeypatch.setattr(drop, "check", racing(ref, key))
+        with pytest.raises(AutoError) as e:
+            await drop.submit(db, await db.get(User, uid), subject, "fullangle_26", key)
+        assert e.value.error == "not_found", "부딪힌 중복이 남의 실행을 돌려줬다"
+        await db.rollback()
+
+        key2, ref2 = uuid.uuid4().hex * 2, uuid.uuid4().hex[:26].upper()
+        monkeypatch.setattr(drop, "check", racing(ref2, key2))
+        me = await db.get(User, uid)
+        monkeypatch.setattr(type(settings), "auto_service_email_set", property(lambda self: frozenset({me.email.lower()})))
+        got = await drop.submit(db, me, subject, "fullangle_26", key2)
+        assert got == {"run_ref": ref2, "state": "running", "created": False}, "서비스 계정은 그 실행을 받는다"
+    finally:
+        await _cleanup([uid, oid])
+
+
+async def test_the_submitter_reads_the_report_and_outputs_of_its_run_and_the_run_session_stays_private(db, ready, monkeypatch):
+    """사용자 결정 12-03 「낸 사람에게 그 리포트 읽기」 — 자동 실행을 낸 사람(created_by)은 그 실행이 낸 리포트 · 잡 · 산출 파일을 읽는다
+    (콘솔 /reports/:id · 내려받기). 실행 세션은 제출 계정 소유 · 비공개 그대로 — 낸 사람에게도 세션 보기 · 세션의 리포트 · 잡 목록은
+    404 다. 같은 그룹의 다른 사람은 못 읽고(세션이 따로 보이면 예전처럼 읽는다), 게이트웨이 서비스 계정은 예전 그대로다(제가 낸 실행의
+    리포트도 리포트 읽기로는 못 연다 — auto_* 로 읽는다)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    g = f"AD-{uuid.uuid4().hex[:8]}"
+    owner, me, mate, service = await _user(db), await _user(db), await _user(db), await _user(db)
+    try:
+        await db.execute(update(User).where(User.id.in_([owner.id, me.id, mate.id])).values(department=g))
+        await db.commit()
+        ready(owner)
+        monkeypatch.setattr(type(settings), "auto_service_email_set", property(lambda self: frozenset({service.email.lower()})))
+
+        async def run_to_done(who) -> tuple[AutoRun, str, Job, int]:
+            s = await _source(db, who)
+            got, run = await _submit(db, who, s, uuid.uuid4().hex * 2)
+            await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "4242"}))
+            await db.commit()
+            await drop.status(db, who, got["run_ref"])
+            await db.refresh(run)
+            rid = uuid.uuid4().hex[:26].upper()
+            rel = f"{storage.session_rel_dir(owner.id, run.run_session_id)}/sphere_report.html"
+            storage.abs_path(rel).parent.mkdir(parents=True, exist_ok=True)
+            storage.abs_path(rel).write_bytes(b"<html>run</html>")
+            out = SessionFile(session_id=run.run_session_id, filename="sphere_report.html", rel_path=rel, kind="output", size_bytes=16)
+            db.add(out)
+            db.add(ImpactReport(id=rid, session_id=run.run_session_id, user_id=owner.id, kind="sphere", n_cases=162))
+            await db.flush()
+            await db.execute(update(Job).where(Job.id == run.postprocess_job_id).values(
+                status="succeeded", external_ref={"report_ids": [rid]}, output_file_ids=[out.id]))
+            await db.commit()
+            assert (await drop.status(db, who, got["run_ref"]))["state"] == "done"
+            await db.refresh(run)
+            return run, rid, await db.get(Job, run.postprocess_job_id), out.id
+
+        run, rid, pp, fid = await run_to_done(me)
+        sid = run.run_session_id
+        assert (await db.get(Session, sid)).user_id == owner.id and (await db.get(Session, sid)).visibility == "private"
+        reads = (f"/api/v1/reports/{rid}", f"/api/v1/jobs/{pp.id}", f"/api/v1/jobs/{pp.id}/outputs", f"/api/v1/jobs/{pp.id}/logs",
+                 f"/api/v1/sessions/{sid}/files/{fid}", f"/api/v1/sessions/{sid}/files/{fid}/download")
+        private = (f"/api/v1/sessions/{sid}", f"/api/v1/sessions/{sid}/reports", f"/api/v1/sessions/{sid}/jobs",
+                   f"/api/v1/sessions/{sid}/files")
+        async with client() as c:
+            async def found(u, in_session=sid) -> set:
+                r = await c.get("/api/v1/reports", params={"session_id": in_session}, headers=auth(u))
+                assert r.status_code == 200, r.text
+                return {x["id"] for x in r.json()["data"]}
+
+            for path in reads:
+                r = await c.get(path, headers=auth(me))
+                assert r.status_code == 200, (path, r.text)
+            assert (await c.get(f"/api/v1/sessions/{sid}/files/{fid}/download", headers=auth(me))).content == b"<html>run</html>"
+            assert [f["id"] for f in (await c.get(f"/api/v1/jobs/{pp.id}/outputs", headers=auth(me))).json()["data"]] == [fid]
+            assert await found(me) == {rid}, "낸 사람의 찾기가 상세와 같은 술어가 아니다"
+            for path in private:
+                assert (await c.get(path, headers=auth(me))).status_code == 404, ("실행 세션이 낸 사람에게 열렸다", path)
+            for path in reads + private:
+                assert (await c.get(path, headers=auth(mate))).status_code == 404, ("같은 그룹이 남의 실행을 읽었다", path)
+            assert await found(mate) == set()
+            # 게이트웨이 서비스 계정 — 제가 낸 실행이어도 리포트 · 산출 읽기는 예전 그대로(못 연다). 실행은 auto_* 로 모두 읽는다
+            run2, rid2, pp2, fid2 = await run_to_done(service)
+            for path in (f"/api/v1/reports/{rid2}", f"/api/v1/jobs/{pp2.id}/outputs",
+                         f"/api/v1/sessions/{run2.run_session_id}/files/{fid2}/download", f"/api/v1/reports/{rid}"):
+                assert (await c.get(path, headers=auth(service))).status_code == 404, ("서비스 계정의 읽기가 넓어졌다", path)
+            assert await found(service, run2.run_session_id) == set(), "서비스 계정의 찾기가 넓어졌다"
+            assert (await drop.status(db, service, run.run_ref))["state"] == "done"
+            # 세션이 따로 보이면(같은 그룹 공개) 같은 그룹은 예전처럼 읽는다
+            await db.execute(update(Session).where(Session.id == sid).values(visibility="department"))
+            await db.commit()
+            assert (await c.get(f"/api/v1/reports/{rid}", headers=auth(mate))).status_code == 200
+            assert await found(mate) == {rid}
+    finally:
+        await _cleanup([owner, me, mate, service])
