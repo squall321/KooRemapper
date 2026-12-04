@@ -354,6 +354,8 @@ operations:
    cmds=[BOX_CMD, "KooRemapper offset offset.yaml"], outputs=["box_offset.k"],
    invariants={"box_offset.k": {"bbox": [20.0, 10.0, 3.0]}},
    notes=["connection_mode: tied(기본) | czm | contact | none (assemble 경로도 none 허용)",
+          "★contact 는 원본 면의 절점만 복제해 뗀다(2026-12-04) — 층 사이(num_layers > 1)는 이어진다. 전엔 층마다 아랫면을 복제해 둘째 층부터",
+          "  앞 층에서 떨어졌다(rc 0)",
           "★솔리드 원천(부피 요소)을 한 방향(±x · ±y · ±z · 국소 법선 없는 ±normal)으로 돌출하면 바깥 법선이 그 방향과 45° 안인 면만",
           "  돌출한다(2026-12-03) — 골라진 면이 없으면 rc 1. 예전엔 바깥면 전부를 밀어 아랫면 · 옆면이 뒤집혔다(2×2×2 상자 +z → 음의",
           "  야코비안 16). 셸 원천 · `+normal` + `use_local_normals: true`(면마다 제 법선) 길은 그대로",

@@ -2719,6 +2719,10 @@ operations:
 > (`examples/offset/03` · `tests/offset/regression/02` · `tests/offset_tshell_result.k`)을 다시 구웠다. 회귀
 > `test_offset_tshell_deck.py` D 절(모드 넷 · 옛 바이너리 FAIL 7).
 >
+> **`contact` 는 원본 면만 뗀다(2026-12-04 · 10).** 복제하는 절점은 원본 면의 절점뿐이다 — 층 사이(`num_layers` > 1 · `material_cards`)는
+> 앞 층 윗면 절점을 그대로 나눠 쓴다. 이 전 판은 모든 층 요소의 아랫면(N1-N4)을 복제해 둘째 층부터 앞 층 윗면에서 떨어졌다(층마다 따로 떠
+> 있는 덱 · 층 사이 접촉도 없다 · 종료 코드 0). 회귀 `test_offset_contact_layers.py`.
+>
 > **셸 층은 원본 면과 떨어진 별도 면이다**(절점을 공유하지 않는다). 그래서 연결 모드가 셸에서는 이렇게 갈린다(2026-10-17).
 > `tied`(기본) — 원본 면에 **묶음 접촉**으로 묶는다: 새 `*SET_SEGMENT` 둘(slave = 셸 층 · master = 원본 면 · 삼각형은 n4 = n3)과
 > `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`(sstyp = mstyp = 0) — restack 이 셸 계면에 쓰는 꼴 그대로다. `czm` — **거절**(rc 1 ·

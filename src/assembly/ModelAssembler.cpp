@@ -13908,11 +13908,19 @@ void ModelAssembler::applyConnectionContact(
     std::cout << "[INFO] Connection mode: contact (separate nodes)\n";
 
     // Duplicate nodes for offset layer bottom
+    // ★원본 면의 절점만 복제해 뗀다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 10) — 층 사이는 이어져 있어야 한다. 예전엔 모든 층 요소의
+    //   아랫면(N1-N4)을 복제해 num_layers > 1 이면 둘째 층부터 앞 층 윗면에서 떨어졌다(층마다 따로 떠 있는 덱 · 층 사이 접촉도 없다 · rc 0).
+    //   떼는 자리는 원본 면 하나다(접촉 카드 안내도 원본 파트 ↔ 새 파트 하나)
+    std::set<int> sourceNodes;
+    for (const auto& s : sourceSurface)
+        for (int i = 0; i < 4; ++i)
+            if (s.nodeIds[i] > 0) sourceNodes.insert(s.nodeIds[i]);
     std::map<int, int> origNodeToNewNode;
 
     for (auto& elem : offsetElements) {
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 8; ++i) {
             int origNid = elem.nodeIds[i];
+            if (!sourceNodes.count(origNid)) continue;
 
             if (origNodeToNewNode.find(origNid) == origNodeToNewNode.end()) {
                 int newNid = bumpId(maxNodeId_, "절점 번호");
