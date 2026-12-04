@@ -4,6 +4,7 @@
 #include "validation/MaterialCardValidator.h"
 #include <fstream>
 #include <sstream>
+#include <map>
 #include <stdexcept>
 #include <algorithm>
 #include <cerrno>
@@ -255,6 +256,8 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     int rbeListKeyIndent = 0;
     int pendingOpDashIndent = -1;   // '-' 만 있는 줄로 연 operations 항목 — 키는 다음 줄부터다
     int opPidBlockIndent = -1;      // 값이 빈 target_pid(s) 키의 열 — 그 아래 「- N」 줄이 블록 목록이다(2026-12-03)
+    std::string opPidBlockKey;      // 그 키 이름(오류 글에 쓴다)
+    std::map<size_t, std::string> opPidKeySeen;   // operations[] 항목마다 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(리뷰 8)
 
     // 카드류 키(material_card·czm_material_card·material_cards 항목)의 값을 한 규칙으로 읽는다.
     // 예전엔 val == "|" 정확 비교라 '|-' '|+' '>' '|2' 와 따옴표 스칼라가 else 로 빠져 그 값 한 줄이
@@ -444,7 +447,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 !config.operations.empty()) {
                 const std::string v = stripQuotes(trim(stripComment(trimmed.substr(1))));
                 if (!v.empty() && v.find(':') == std::string::npos) {
-                    try { readOpPidValue(config.operations.back(), "[" + v + "]"); } catch (...) {}
+                    // 못 읽는 칸은 rc 1(2026-12-04 · 리뷰 6) — 예전엔 catch(...) 가 먹어 목록이 빈 채 모든 파트였다
+                    try { readOpPidValue(config.operations.back(), "[" + v + "]"); }
+                    catch (const std::exception& e) {
+                        throw std::runtime_error("Operation " + std::to_string(config.operations.size()) + ": " + opPidBlockKey +
+                                                 " 값 — " + e.what() + " — N · N-M · [N, …] · all 만 받는다");
+                    }
                     continue;
                 }
             }
@@ -1296,10 +1304,27 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                              op.type != AssemblyOperation::MATDB &&
                              op.type != AssemblyOperation::CONTROL &&
                              op.type != AssemblyOperation::GENERATE)) {
-                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue(readOpPidValue)
-                            readOpPidValue(op, val);
+                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue(readOpPidValue).
+                            // ★못 읽는 값은 rc 1(2026-12-04 · 리뷰 6) — 예전엔 둘레의 catch(...) 가 먹어 목록이 빈 채 모든 파트였다.
+                            //   다음 줄 처리 전에 던진다(cardError — 이 분기는 catch(...) 안이다)
+                            const size_t opIdx = config.operations.size();
+                            if (key == "target_pid" || key == "target_pids") {
+                                // ★target_pid 와 target_pids 를 함께 주면 rc 1(리뷰 8) — 예전엔 뒤 키가 앞 키를 말없이 지웠다
+                                //   (설명서 · 도움말은 「target_pid 하나 | target_pids 목록」 둘 중 하나로 적는다)
+                                auto seenIt = opPidKeySeen.find(opIdx);
+                                if (seenIt != opPidKeySeen.end() && seenIt->second != key && cardError.empty())
+                                    cardError = "Operation " + std::to_string(opIdx) + ": target_pid 와 target_pids 를 함께 줬다 — "
+                                                "하나만 적어라(여러 파트면 target_pids: [a, b])";
+                                opPidKeySeen.emplace(opIdx, key);
+                            }
+                            try { readOpPidValue(op, val); }
+                            catch (const std::exception& e) {
+                                if (cardError.empty())
+                                    cardError = "Operation " + std::to_string(opIdx) + ": " + key + " 값 '" + val + "' — " + e.what() +
+                                                " — N · N-M · [N, …] · all 만 받는다";
+                            }
                             // 값이 비면 아래 「- N」 줄이 블록 목록이다 — 다음 줄부터 항목마다 읽는다(2026-12-03)
-                            if (val.empty()) opPidBlockIndent = indent;
+                            if (val.empty()) { opPidBlockIndent = indent; opPidBlockKey = key; }
                         } else if (key == "pid_refs") {
                             // 연산 공통 키 — 여기서 읽어 restack/merge 쪽으로 내려 준다.
                             // 예전엔 읽는 자리가 아예 없어 기본 strict 가 강제됐고,
@@ -1859,8 +1884,11 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 //   std::stoi 하나로 읽고 target_pids 는 말없이 버렸다(목록 「[1, 2]」 는 stoi 가 실패해 0 = 모든 파트). 2026-12-03 부터 둘이 이 함수를 쓴다
 void AssemblyConfigReader::parsePidValue(const std::string& val, const std::function<void(int)>& setSingle,
                                          const std::function<void(int)>& pushMulti) {
-    std::string v = val;
-    // Normalize case for "all"
+    // ★2026-12-04(리뷰 6 · 9) — 칸마다 따옴표를 푼다('2' 는 2 · '2-3' 은 범위 · PyYAML 은 수 같은 글자를 따옴표로 쓴다). 예전엔 칸을 쉼표로만
+    //   갈라 "'2'" 를 stoi 하다 던졌고, 부르는 쪽 catch(...) 가 먹어 목록이 빈 채 0(모든 파트)이 됐다. 이제 파트 번호로 못 읽는 칸은
+    //   그 칸을 대고 던진다 — 부르는 쪽이 rc 1 로 멈춘다. 빈 값은 키를 안 준 것(손대지 않는다 · 블록 목록은 부르는 쪽이 따로 읽는다),
+    //   빈 목록 [] 은 고른 파트가 없다는 뜻이라 던진다(모든 파트로 떨어지지 않는다 — surfmesh pids 와 같은 규칙)
+    const std::string v = KooRemapper::yamlTrimEdges(val);
     std::string vl = v;
     for (auto& c : vl) c = (char)tolower((unsigned char)c);
     if (v.empty()) return;
@@ -1879,24 +1907,25 @@ void AssemblyConfigReader::parsePidValue(const std::string& val, const std::func
         if (s.empty()) throw std::runtime_error("빈 칸이 있다");
         size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
         if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
-            int lo = std::stoi(s.substr(0, dash));
-            int hi = std::stoi(s.substr(dash + 1));
+            int lo = toInt(KooRemapper::yamlTrimEdges(s.substr(0, dash)), s);
+            int hi = toInt(KooRemapper::yamlTrimEdges(s.substr(dash + 1)), s);
             if (lo > hi) std::swap(lo, hi);
             for (int p = lo; p <= hi; ++p) out.push_back(p);
         } else {
-            out.push_back(std::stoi(s));
+            out.push_back(toInt(s, s));
         }
     };
 
     if (vl == "all") {
         setSingle(0);  // 0 = all
-    } else if (!v.empty() && v.front() == '[') {
-        // List: [1, 2, 3] or [1-3, 5, 7-9]
-        std::string inner = v.substr(1, v.size() - 2);
-        std::istringstream ss(inner);
-        std::string tok;
+    } else if (v.front() == '[') {
+        // List: [1, 2, 3] or [1-3, 5, 7-9] · ['2', '3-4']
+        if (v.back() != ']') throw std::runtime_error("목록의 ']' 가 없다: " + v);
+        std::vector<std::string> items = KooRemapper::yamlFlowListItems(v.substr(1, v.size() - 2));
+        while (!items.empty() && KooRemapper::yamlTrimEdges(items.back()).empty()) items.pop_back();   // 끝 쉼표
+        if (items.empty()) throw std::runtime_error("빈 목록 [] — 고른 파트가 없다(키를 빼면 모든 파트)");
         bool first = true;
-        while (std::getline(ss, tok, ',')) {
+        for (const auto& tok : items) {
             std::vector<int> pids;
             expandToken(tok, pids);
             for (int pid : pids) {

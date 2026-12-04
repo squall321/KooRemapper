@@ -486,6 +486,8 @@ struct PidBlock {
     int keyCol = -1;      // 열린 키의 열(목록 항목 첫 줄의 키면 대시 다음) — 항목 대시는 이 열 이상
     int items = 0;
     std::string key;
+    std::string seenKey;  // 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(2026-12-04 · 리뷰 8)
+    std::string error;    // 못 읽은 값 · 두 키 함께 — 비어 있지 않으면 끝에서 rc 1(리뷰 6 — 예전엔 catch(...) 가 먹어 모든 파트)
 
     // 블록 항목이면 읽고 true — 블록 밖 줄이면 블록을 닫고(항목이 없었으면 경고) false
     template <typename Op>
@@ -498,33 +500,49 @@ struct PidBlock {
                 try {
                     AssemblyConfigReader::parsePidValue("[" + v + "]", [&](int p) { op.targetPid = p; },
                                                         [&](int p) { op.targetPids.push_back(p); });
-                } catch (...) {}
+                } catch (const std::exception& e) {
+                    if (error.empty()) error = key + " 값 — " + e.what() + " — N · N-M · [N, …] · all 만 받는다";
+                }
                 ++items;
                 return true;
             }
         }
-        finish(tag, console);
+        closeBlock(tag, console);
         return false;
     }
-    void finish(const char* tag, ConsoleOutput& console) {
+    void closeBlock(const char* tag, ConsoleOutput& console) {
         if (keyCol >= 0 && items == 0)
-            console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — [1, 3] 처럼 한 줄에 적거나 「- N」 줄로 적어라");
+            console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — [1, 3] 처럼 한 줄에 적거나 「- N」 줄로 적어라" +
+                            "(키를 안 준 것으로 본다 — 모든 파트)");
         keyCol = -1;
+    }
+    // 읽기 끝 — 열린 블록을 닫고, 못 읽은 값이 있었으면 [ERROR] 한 줄과 false(부르는 쪽이 rc 1)
+    bool finish(const char* tag, ConsoleOutput& console) {
+        closeBlock(tag, console);
+        if (error.empty()) return true;
+        console.error(std::string("[") + tag + "] " + error);
+        return false;
     }
 };
 
 // target_pid · target_pids — assemble 항목과 같은 함수로 읽는다(all · N · N-M · [목록] · 2026-12-03). 예전엔 단독 bend · formstrain ·
 //   refine · elform 이 target_pid 를 std::stoi 하나로 읽고 target_pids 는 버렸다 — 「target_pids: [1, 2]」 가 모든 파트를 고쳤고,
-//   「target_pid: [1, 2]」 도 stoi 가 실패해 0(모든 파트)이 됐다. 숫자가 아닌 값은 예전처럼 건너뛴다(assemble 과 같다).
+//   「target_pid: [1, 2]」 도 stoi 가 실패해 0(모든 파트)이 됐다. ★파트 번호로 못 읽는 값은 rc 1(2026-12-04 · 리뷰 6 — assemble 과 같다 ·
+//   예전엔 catch(...) 가 먹어 모든 파트였다) · target_pid 와 target_pids 를 함께 주면 rc 1(리뷰 8 — 예전엔 뒤 키가 앞 키를 지웠다).
 //   값이 빈 줄은 아래 「- N」 줄을 블록 목록으로 읽는다(PidBlock · assemble 도 같다 · 2026-12-03 — 전엔 둘 다 읽지 않았다)
 template <typename Op>
 static bool readTargetPid(const std::string& key, const std::string& val, Op& op, PidBlock& blk, const std::string& ln,
                           const std::string& tr) {
     if (key != "target_pid" && key != "target_pids") return false;
+    if (!blk.seenKey.empty() && blk.seenKey != key && blk.error.empty())
+        blk.error = "target_pid 와 target_pids 를 함께 줬다 — 하나만 적어라(여러 파트면 target_pids: [a, b])";
+    if (blk.seenKey.empty()) blk.seenKey = key;
     try {
         AssemblyConfigReader::parsePidValue(val, [&](int p) { op.targetPid = p; },
                                             [&](int p) { op.targetPids.push_back(p); });
-    } catch (...) {}
+    } catch (const std::exception& e) {
+        if (blk.error.empty()) blk.error = key + " 값 '" + val + "' — " + e.what() + " — N · N-M · [N, …] · all 만 받는다";
+    }
     if (val.empty()) {
         blk.keyCol = StandaloneYamlBase::keyIndent(tr, StandaloneYamlBase::countIndent(ln));
         blk.items = 0;
@@ -840,7 +858,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "expression") op.expression = val;
     }
     f.close();
-    pidBlock.finish("bend", console);
+    if (!pidBlock.finish("bend", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
 
     if (y.modelFile.empty()) { console.error("[bend] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -989,7 +1007,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
     }
     f.close();
-    pidBlock.finish("formstrain", console);
+    if (!pidBlock.finish("formstrain", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
 
     if (y.modelFile.empty()) { console.error("[formstrain] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1049,7 +1067,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "convert_type" || key == "type") op.convertType = val;
     }
     f.close();
-    pidBlock.finish("convert", console);
+    if (!pidBlock.finish("convert", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
 
     if (y.modelFile.empty()) { console.error("[convert] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1109,7 +1127,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "ratio") { try { op.ratio = std::stoi(val); } catch(...) {} }
     }
     f.close();
-    pidBlock.finish("refine", console);
+    if (!pidBlock.finish("refine", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
 
     if (y.modelFile.empty()) { console.error("[refine] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1168,7 +1186,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "target_elform") op.targetElform = val;
     }
     f.close();
-    pidBlock.finish("elform", console);
+    if (!pidBlock.finish("elform", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
 
     if (y.modelFile.empty()) { console.error("[elform] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
