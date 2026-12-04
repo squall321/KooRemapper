@@ -253,6 +253,7 @@ operations:
           "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID 의 두 줄 카드로. 이미 2차(_H20 …) · 두께 셸",
           "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다). 셸 *ELEMENT_SHELL_DOF 의 quad8 · tria6 는",
           "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)",
+          "★셸 COMPOSITE 의 quad8 · tria6(2026-12-04) — 층 카드(MID · THICK · B) 그대로 Card 1 의 절점만(전엔 rc 1)",
           "★섹션 ELFORM(2026-12-04) — *SECTION_SOLID_TITLE · *SECTION_SHELL_TITLE 은 제목 줄을 건너 Card 1 을, 한 블록에 쌓인 묶음도 저마다",
           "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「ELFORM -> 23」 이라 말했다(hex20 이 깨진 덱 · rc 0)",
           "★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점)는 hex20 이 그대로 둔다(「N already second-order — unchanged」 ·",

@@ -552,8 +552,10 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   | elform 내림 | `_ORTHO` · `_DOF`(2차 파트의 맨 키워드 카드) · 절점 수 옵션(`_H20` …) · 변환 옵션(`_TET4TOTET10` · `_H8TOH20` … — 2026-12-04) | `_ORTHO` · `_DOF` 는 절점 줄만 8 절점으로(남는 절점 줄은 뺀다). 절점 수 옵션은 떼고 맨 `*ELEMENT_SOLID` 의 8 절점 카드로. 변환 옵션은 1차 ELFORM(13 · 2 …)으로 내리면 떼고 맨 `*ELEMENT_SOLID` 의 같은 4 · 8 절점 카드로(옵션은 섹션 ELFORM 이 2차여야 한다 — Vol_I *ELEMENT_SOLID Remark 1 · 이 전 판은 키워드를 그대로 두어 1차 섹션과 어긋난 덱을 rc 0 으로 냈다) |
 
   **뜻이 정해지지 않은 것은 rc 1 그대로**(결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 ·
-  이미 2차인 요소 convert · 두께 셸 변형(`_BETA` · `_COMPOSITE`)을 쪼개거나 차수 바꾸기 · 셸 COMPOSITE 의 차수 바꾸기 · 여러 옵션을 쌓은 꼴의
-  옵션 떼기 · fillet 이 변환 옵션 육면체를 사면체로 나누기. **restack · merge(assemble · 단독) · tetremesh · meshfix** 는 새 요소가 한 부모 안에
+  이미 2차인 요소 convert · 두께 셸 변형(`_BETA` · `_COMPOSITE`)을 쪼개거나 차수 바꾸기 · 여러 옵션을 쌓은 꼴의
+  옵션 떼기 · fillet 이 변환 옵션 육면체를 사면체로 나누기. 셸 COMPOSITE 의 차수 바꾸기(convert quad8 · tria6 · elform 올림 · 내림)는
+  2026-12-04 부터 받습니다(δ6a 설계 「권고대로 모두」 — 같은 요소라 층 카드(MID · THICK · B)를 그대로 두고 Card 1 의 절점만 · 층은 두께 방향
+  적분점이라 면내 절점 수와 무관하다 · 회귀 `test_variant_b_rules.py` B-1). **restack · merge(assemble · 단독) · tetremesh · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않아(층 경계 · 합친 층 · 다시 나눈 사면체) 물려줄 부모가 하나로 정해지지 않습니다 — 예전처럼 거절합니다(글에 키워드 · 수 · 첫 요소 ·
   `target_pid(s)` 로 그 파트를 빼라). 회귀 `test_variant_inherit.py`(I · 29 항) · `test_variant_elements.py` F.
 

@@ -702,7 +702,7 @@ bool ModelAssembler::variantTargetsRefused(const std::vector<int>& pids, const s
 //     변환 옵션은 convert 가 그 차수로 바꾸면 할 일을 마쳐 옵션을 뗀다(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20 — 다른 차수(`_H8TOH27` …)면
 //     거절). 절점 수 옵션(`_H20` …)은 elform 내림이 떼고 8 절점으로(convert · 올림은 이미 2차라 거절)
 //   · 뜻이 정해지지 않은 것(거절 — 결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 · 두께 셸
-//     변형(`_BETA` · `_COMPOSITE`) · 셸 COMPOSITE 의 차수 바꾸기 · 여러 옵션을 쌓은 꼴의 옵션 떼기. restack · merge · tetremesh · meshfix 는
+//     변형(`_BETA` · `_COMPOSITE`) · 여러 옵션을 쌓은 꼴의 옵션 떼기(셸 COMPOSITE 의 차수 바꾸기는 12-04 부터 층 그대로 받는다). restack · merge · tetremesh · meshfix 는
 //     새 요소가 한 부모 안에 놓이지 않아(층 경계 · 다시 나눈 사면체) 물려줄 부모가 하나로 정해지지 않는다 — 예전처럼 거절
 std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::string& convertTo) const {
     const auto* v = baseMesh_.variantOf(eid);
@@ -721,7 +721,10 @@ std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::strin
     if (info.family == ElemFamily::TSHELL) return kw + " — 두께 셸 변형(BETA 각 · 층)을 쪼개거나 차수를 바꿀 뜻이 정해지지 않았다";
     if (info.family == ElemFamily::SHELL) {
         if (op == InheritOp::Refine) return std::string();   // 면내 쪼갬 — 층(두께 · 각 · MID) 그대로
-        return kw + " — 셸 COMPOSITE 의 차수를 바꿀 뜻이 정해지지 않았다";
+        // ★차수 바꿈(convert quad8 · tria6 · elform 올림 · 내림)은 같은 요소 — 층 카드(MID · THICK · B)를 그대로 두고 Card 1 의 절점만
+        //   (2026-12-04 · δ6a 설계 「권고대로 모두」 — 셸 COMPOSITE quad8 은 층 카드 그대로). 층은 두께 방향 적분점이라 면내 절점 수와 무관하다
+        if (op == InheritOp::Convert || op == InheritOp::ElformUp || op == InheritOp::ElformDown) return std::string();
+        return kw + " — 셸 COMPOSITE 를 이 op 으로 바꿀 뜻이 정해지지 않았다";
     }
     const bool split = op == InheritOp::Refine || op == InheritOp::Split || op == InheritOp::Fillet;
     if (split) {
