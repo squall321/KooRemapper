@@ -1,5 +1,5 @@
 // 캠페인 설정 탭 — 일곱 구역(건강 문턱 · 필수 추출 · 부품 무리 · 기준값 · 부분충격 자리 · 설정 쌍 규칙 · 틀 이동값)을 한 폼에서 고쳐 한 번에 저장(PATCH …/settings — 모두 검사한 뒤 한 커밋, 바뀐 구역만 보낸다 · 틀리면 그 구역에 말한다)
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { FileUp, Plus, Save, Trash2, Undo2 } from 'lucide-react'
@@ -18,23 +18,43 @@ export function SettingsTab({ campaign: c }: { campaign: Campaign }) {
   const st = useQuery({ queryKey: ['campaign-settings', c.campaign_id], queryFn: () => getSettings(c.campaign_id) })
   // 저장한 구역 — 폼이 새 값에서 다시 시작해도(아래 key) 알림은 남는다
   const [saved, setSaved] = useState<SettingSection[] | null>(null)
+  // 폼의 키는 저장이 성공했을 때만 올린다 — 예전엔 받은 때(dataUpdatedAt)라, 다시 연결 · 다른 탭의 새로 고침으로 다시 받기만 해도 폼이 새로
+  // 시작해 고치던 값을 버렸다(검토 12-04). 그 밖에 새 값이 오면 폼이 묻는다(Form 의 drifted)
+  const [formKey, setFormKey] = useState(0)
   if (st.isLoading) return <Spinner />
-  if (st.isError || !st.data) return <QueryError error={st.error} onRetry={() => st.refetch()} what="설정을 불러오지 못했습니다" />
-  // 저장 뒤 새로 읽으면 폼도 새 값에서 다시 시작한다
-  return <Form key={st.dataUpdatedAt} campaign={c} initial={st.data} saved={saved} setSaved={setSaved} />
+  if (!st.data) return <QueryError error={st.error} onRetry={() => st.refetch()} what="설정을 불러오지 못했습니다" />
+  return (
+    <div className="space-y-2">
+      {/* 다시 받기가 실패해도 고치던 폼은 그대로 둔다 */}
+      {st.isError && <QueryError error={st.error} onRetry={() => st.refetch()} what="설정을 다시 받지 못했습니다(고치던 폼은 그대로입니다)" />}
+      <Form key={formKey} campaign={c} latest={st.data} saved={saved} setSaved={setSaved}
+            onSaved={async () => { await st.refetch(); setFormKey((k) => k + 1) }} />
+    </div>
+  )
 }
 
-function Form({ campaign: c, initial, saved, setSaved }: {
-  campaign: Campaign; initial: CampaignSettings; saved: SettingSection[] | null; setSaved: (v: SettingSection[] | null) => void
+// latest — 지금 받아 둔 설정(다시 받으면 바뀐다). 폼은 마운트 때의 값(base)에서 시작한다
+function Form({ campaign: c, latest, saved, setSaved, onSaved }: {
+  campaign: Campaign; latest: CampaignSettings; saved: SettingSection[] | null
+  setSaved: (v: SettingSection[] | null) => void; onSaved: () => Promise<void>
 }) {
   const refresh = useCampaignRefresh(c.campaign_id)
-  const [f, setF] = useState<SettingsForm>(() => fromSettings(initial))
+  // 폼이 시작한 값 — 바뀐 구역은 이것과 견준다. 그 뒤 새로 받은 값(latest)과 섞지 않는다(안 고친 구역에 옛 값을 실어 남의 새 값을 덮지 않게)
+  const [base, setBase] = useState<CampaignSettings>(latest)
+  const [f, setF] = useState<SettingsForm>(() => fromSettings(latest))
   const [tried, setTried] = useState(false)
-  const plan = useMemo(() => planPatch(f, initial), [f, initial])
+  const plan = useMemo(() => planPatch(f, base), [f, base])
   const save = useMutation({
     mutationFn: () => patchSettings(c.campaign_id, plan.body),
-    onSuccess: (r) => { setSaved(r.changed); refresh() },
+    onSuccess: async (r) => { setSaved(r.changed); refresh(); await onSaved() },
   })
+  // 고치는 동안 서버의 설정이 바뀌었다(다른 탭 · 다른 사람 · 건강 탭의 구역 저장) — 고친 것이 없으면 새 값으로 다시 시작하고, 있으면 버리지
+  // 않고 묻는다(사용자 결정 「버리지 않는다」 — 검토 12-04, 이 쿼리의 다시 연결 새로 받기는 그대로 둔다)
+  const drifted = latest !== base && JSON.stringify(latest) !== JSON.stringify(base)
+  const restart = (to: CampaignSettings) => { setBase(to); setF(fromSettings(to)); setTried(false); save.reset() }
+  useEffect(() => {
+    if (drifted && !plan.dirty.length && !save.isPending) restart(latest)
+  }, [drifted, latest]) // eslint-disable-line react-hooks/exhaustive-deps
   const serverBy = save.isError ? sectionsOfError(save.error) : {}
   const blocked = Object.keys(plan.errors).length > 0
   const up = <K extends keyof SettingsForm>(k: K, v: SettingsForm[K]) => { setF((o) => ({ ...o, [k]: v })); setSaved(null) }
@@ -69,11 +89,18 @@ function Form({ campaign: c, initial, saved, setSaved }: {
           {blocked && <span className="text-danger"> · 고칠 것 — {Object.keys(plan.errors).map((k) => SECTION_LABEL[k as SettingSection]).join(' · ')}</span>}
         </span>
         <span className="flex-1" />
-        <Button variant="ghost" disabled={save.isPending} onClick={() => { setF(fromSettings(initial)); setTried(false); save.reset() }}><Undo2 size={14} aria-hidden /> 되돌리기</Button>
+        <Button variant="ghost" disabled={save.isPending} onClick={() => { setF(fromSettings(base)); setTried(false); save.reset() }}><Undo2 size={14} aria-hidden /> 되돌리기</Button>
         <Button variant="primary" disabled={save.isPending || !plan.dirty.length && !blocked} onClick={submit}>
           {save.isPending ? <Spinner /> : <Save size={14} aria-hidden />} 설정 저장(한 번에)
         </Button>
       </CardBody>
+      {drifted && plan.dirty.length > 0 && (
+        <div role="alert" className="px-4 pb-2 text-xs text-warning flex flex-wrap items-center gap-2">
+          <span>고치는 동안 서버의 설정이 바뀌었습니다(다른 탭 · 다른 사람). 고친 것은 그대로 두었습니다 — 저장하면 고친 구역만 내 값으로 덮고 다른 구역의
+            새 값은 건드리지 않습니다.</span>
+          <Button size="sm" variant="outline" onClick={() => restart(latest)}>새 값 불러오기(고친 것 버림)</Button>
+        </div>
+      )}
       {(saved || save.isError || (tried && blocked)) && (
         <div className="px-4 pb-2 text-xs">
           {saved && <div role="status" className="text-success">설정 {saved.length}개 구역을 한 번에 바꿨습니다 — {saved.map((k) => SECTION_LABEL[k]).join(' · ')}</div>}
@@ -94,8 +121,8 @@ function Form({ campaign: c, initial, saved, setSaved }: {
       {sec('health_thresholds', (
         <div className="grid gap-3 sm:grid-cols-3">
           {THRESHOLD_KEYS.map((k) => (
-            <FormField key={k} label={THRESHOLD_INFO[k].label} hint={`기본 ${initial.health_thresholds.defaults[k]}`}>
-              <Input type="number" step="any" value={f.thresholds[k]} placeholder={`기본 ${initial.health_thresholds.defaults[k]}`}
+            <FormField key={k} label={THRESHOLD_INFO[k].label} hint={`기본 ${base.health_thresholds.defaults[k]}`}>
+              <Input type="number" step="any" value={f.thresholds[k]} placeholder={`기본 ${base.health_thresholds.defaults[k]}`}
                      onChange={(e) => up('thresholds', { ...f.thresholds, [k]: e.target.value })} />
             </FormField>
           ))}
