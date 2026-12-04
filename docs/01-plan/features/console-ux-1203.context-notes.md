@@ -35,3 +35,41 @@
   - 결과 봉투 notes — 캠페인을 줬는데 잴 수 있는 기준이 없으면(단위계 없는 리포트) 「판정 기준이 정해지지 않았다(campaign_id 를 주면
     …)」 가 함께 실려 모순으로 읽힌다(`drop.result` 의 judged 판정). 손대지 않았다.
 
+
+## 4. U6 관문(12-04 — 지은 것과 그 자리에서 정한 것)
+- 한 명령 — `KOORM_E2E_DATABASE_URL=<시험 DB> platform/infra/scripts/console-gate.sh`. ① tsc(앱 `tsc -b` · 시험 `tsconfig.test.json`)
+  → ② vitest → ③ MCP 도구 ↔ 화면 대응표 → ④ 콘솔 e2e 차례로, 빨가면 거기서 멈춘다. 올리기 전에는 `--release`(대응표 planned 0 을 엄격히).
+  시험 DB 가 없으면 실패한다(e2e 는 관문의 한 단계). platform/.env 를 읽지 않는다(`_common.sh` 를 들이지 않는다).
+- 자리 — e2e 는 `platform/frontend/e2e/`. 콘솔을 재는 시험이 그 소스 · vitest 설정 옆에 있고, 브라우저 · 임시 API 가 필요해 백엔드 시험
+  모음(dev DB 에 바로 붙는 보통 suite)에 섞이면 안 된다. 러너는 시스템 python3(playwright · pytest)이고 백엔드 쪽 일은 백엔드 venv 의
+  `e2e/backend_helper.py` 가 한다. 대응표는 `platform/mcp_server/ui_coverage.json` — 도구를 더하는 사람이 server.py · TOOLS.md 옆에서
+  본다(TOOLS.md 도 도구마다 한 줄이고 표 시험이 잰다). 대응표 시험은 `platform/backend/tests/test_ui_coverage_map.py` 라 보통 suite 에서 돈다.
+- 대응표 — 135 = 화면 77 · 까닭 4 · planned 54(U3 34 · U4 0 · U5 20). 조사 §0 의 「화면 없음 약 52」 와 맞는다. 코드로 다시 본 판정은
+  whoami(/account) · get_guide(/guide) · import_session_files(FilePanel 「내 세션으로 가져오기」 — 서버 경로가 아니다) · list_changes(알림)는
+  화면, auto_changes 는 까닭(포털이 도는 기계용 커서 피드)이다. U4 몫은 도구 단위로 0 — run_operation 의 note(설정 YAML 날 글)로 남겼다.
+  약한 화면은 note 에 적었다(report_case 는 CAD 색칠뿐 · report_compare · list_tasks · task_revisions · ontology_sync_state 는 관리자만) —
+  U5 에서 다시 본다. 「준비 중」(ComingSoon) 라우트는 화면으로 세지 않는다(시험이 막는다). 변이 일곱으로 시험이 무는 것을 봤다.
+- vitest — 개발 의존만 더했다. vitest 4.1.12 · jsdom 28.1.0 은 node 20 에서 도는 마지막 판이다(vitest 5 · jsdom 29+ 는 node 22).
+  @testing-library/react 16.3.3 은 짝 @testing-library/dom 10.4.2 가 있어야 돈다. 시험 파일은 앱 `tsc -b` 에서 빼고 `tsconfig.test.json` 이
+  따로 검사한다 — 시험 의존이 없어도 앱 빌드는 그대로다. 작업 트리는 제 node_modules 를 pnpm 으로 받았다(주 체크아웃 node_modules 는
+  손대지 않았다 — 합친 뒤 build-frontend.sh 의 pnpm install 이 채운다). 예전 `*.check.ts` 넷은 `src/checks.test.ts` 가 불러 들여 돌린다
+  (node 조리법도 그대로). 알림의 커서 셈은 `shared/notify/cursor.ts` 로 뗐다(동작 그대로 — 시험이 잰다).
+- e2e 하니스에서 정한 것.
+  - 임시 API 는 이 체크아웃 백엔드를 `--lifespan off` · 빈 포트 · 임시 저장소로 띄우고 지은 dist 를 내게 한다(dist 는 매번 vite build — 3초).
+    바깥 KOORM_* 는 버리고 런처 · LLM · 허브 · SP 받기 · SSO 비밀은 빈 값으로 덮는다. 자동 파이프라인은 제출 계정 · stcx 설정이 「있는」
+    박스로(닿지 않는 주소 `stcx.e2e.invalid` · TEST-NET IP).
+  - 잡은 꼬리표 사용자의 queued 로컬 잡만 집는 작은 워커(`backend_helper.py worker`)가 `runner_loop._execute` 로 한 번씩 돌린다. 외부 ·
+    후처리 예약은 손대지 않고 시험이 `auto stcx · pp · done` 으로 상태를 바꾼다. queued 로 남는 틈은 제출 직후 한 걸음뿐이다.
+  - 사용자는 꼬리표 `e2e_<역할>_<tag>@kooremapper.test` 셋(나 · 같은 그룹 동료 · 다른 그룹 제출 계정). 토큰은 0600 파일로 받아 읽고 지운다.
+    끝나면 꼬리표로 지우고 남은 수가 0 인지 잰다(남으면 실패). 멈춘 실행의 찌꺼기는 `backend_helper.py cleanup '*'`.
+  - 자료 심기(세션 · 덱 · 캠페인 · 과제/단계)만 REST · DB 로, 화면 동작은 브라우저로만 잰다. 고정 sleep 없이 역할 · 글로 기다린다.
+- 울타리 — 시험 DB 를 다른 세션과 나눠 쓰면 남의 열린 트랜잭션이 바뀐 것 목록(/changes)을 막는다(12-04 실측 — 같은 scratch DB 에서
+  다른 세션의 pytest 가 idle in transaction 으로 몇 분). 그래서 알림 토스트 단언은 못 보면 서버의 held_back 을 물어 걸렸으면 경고로 남긴다
+  (사건은 빠지지 않고 늦게 온다 — 제품 동작이 맞다). 작업 · 자동 실행의 끝남 자체는 작업 이력 · 상태 부르기로 잰다. 알림까지 엄격히
+  재려면 조용한 DB 에서 돌린다.
+- e2e 가 잡은 결함 — 리포트 찾기의 거르기 칸(FacetSelect)이 FormField 의 id 를 버려 이름표가 칸에 닿지 않았고, 3D 뷰어 「부품 찾기」 칸에
+  이름이 없었다(1a7eb58a 고침).
+- 사용자에게 물을 것.
+  - 올리기 관문에서 알림 울타리 경고를 실패로 볼지(지금은 경고 — 공유 시험 DB 에서는 남의 트랜잭션에 달렸다).
+  - report_review · auto_pipeline 은 /data 의 낙하 리포트 표본 둘(백엔드 시험과 같은 자리)에 기댄다 — 없는 박스에서는 건너뛴다. 작은 표본을
+    리포에 둘지(생산 쪽 산출이라 허락이 필요하다).
