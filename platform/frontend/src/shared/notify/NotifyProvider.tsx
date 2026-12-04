@@ -5,7 +5,6 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react'
-import axios from 'axios'
 import { listSessions } from '@/shared/api/endpoints'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { JOB_STATUS_LABEL, REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
@@ -14,6 +13,7 @@ import { setTitleBadge } from '@/shared/lib/title'
 import { cn } from '@/shared/lib/cn'
 import { AUTO_RUN_FINISHED, JOB_FINISHED, REPORT_INGESTED, WATCHED, fetchChanges } from './api'
 import type { ChangeEvent } from './api'
+import { ERROR_MS, newCursorState, pollChanges } from './cursor'
 
 export interface Note {
   key: string
@@ -43,11 +43,6 @@ interface NotifyCtx {
 const Ctx = createContext<NotifyCtx | null>(null)
 export const useNotify = () => useContext(Ctx)
 
-const VISIBLE_MS = 10_000   // 보는 동안
-const HIDDEN_MS = 60_000    // 다른 탭에 있는 동안
-const HELD_MS = 4_000       // 울타리에 걸려 미룬 사건이 있으면 곧 다시
-const ERROR_MS = 30_000
-const MAX_PAGES = 5         // 한 번에 이어 받는 쪽(truncated 면 다음 쪽)
 const KEEP = 30             // 목록에 남기는 수
 const BURST = 5             // 이보다 많으면(여섯부터) 토스트 하나로 묶는다
 const SHOWN = 4             // 한꺼번에 띄우는 토스트 — 넘치면 오래된 것부터 내린다(쌓아 두면 나중에 낡은 토스트가 줄줄이 다시 뜬다)
@@ -179,47 +174,20 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     }
   }, [qc])
 
-  // 폴링 고리 — 사용자가 있을 때만. 첫 커서는 「지금」(서버 시계)
+  // 폴링 고리 — 사용자가 있을 때만. 첫 커서는 「지금」(서버 시계). 한 번 이어 받기의 셈(커서 · 겹침 · 미룬 사건 · 오류)은 cursor.ts
   useEffect(() => {
     if (!user) return
     let stop = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const st = { cursor: null as string | null, since: null as string | null, seen: new Set<string>() }
+    const st = newCursorState()
     const schedule = (ms: number) => { clearTimeout(timer); if (!stop) timer = setTimeout(poll, ms) }
 
     async function poll() {
-      let delay = document.hidden ? HIDDEN_MS : VISIBLE_MS
-      try {
-        if (st.since == null) {
-          // 사건 없이 서버의 Date 머리만 받는다 — 브라우저 시계가 틀려도 「연 뒤」 의 사건부터 받는다
-          const { serverDate } = await fetchChanges({ since: '2999-01-01T00:00:00Z', kinds: WATCHED, limit: 1 })
-          st.since = (serverDate ?? new Date()).toISOString()
-          schedule(delay)
-          return
-        }
-        const got: ChangeEvent[] = []
-        for (let i = 0; i < MAX_PAGES; i++) {
-          const { page } = await fetchChanges({ cursor: st.cursor, since: st.since, kinds: WATCHED })
-          if (page.next_cursor) st.cursor = page.next_cursor      // 사건이 없으면 받은 커서 그대로 — 바꾸지 않는다
-          got.push(...page.events)
-          // 미룬 사건은 울타리가 풀리면 다음 호출에 온다 — 보는 동안만 곧 다시(다른 탭이면 그대로 — 울타리가 오래 갈 수 있다)
-          if (page.held_back_since && !document.hidden) delay = Math.min(delay, HELD_MS)
-          if (!page.truncated) break
-          if (i === MAX_PAGES - 1) delay = 500                    // 아직 더 있다 — 곧 이어 받는다
-        }
-        const fresh = got.filter((e) => {
-          const k = `${e.event}|${e.id}|${e.at}`
-          if (st.seen.has(k)) return false
-          st.seen.add(k)
-          return true
-        })
-        if (st.seen.size > 2000) st.seen = new Set([...st.seen].slice(-1000))
-        if (fresh.length && !stop) await deliver(fresh)
-      } catch (e) {
-        if (axios.isAxiosError(e) && e.response?.status === 401) return   // 로그인이 끝났다 — 인증 처리기가 로그인 화면으로 보낸다
-        // 커서를 못 읽는다(400 — 배포가 바뀐 뒤 등) — 같은 커서로 되풀이하지 않고 「지금」 부터 다시 잡는다
-        if (axios.isAxiosError(e) && e.response?.status === 400) { st.cursor = null; st.since = null }
-        delay = ERROR_MS
+      const got = await pollChanges(st, fetchChanges, WATCHED, () => document.hidden)
+      if (got.delay === null) return       // 로그인이 끝났다 — 인증 처리기가 로그인 화면으로 보낸다
+      let delay = got.delay
+      if (got.events.length && !stop) {
+        try { await deliver(got.events) } catch { delay = ERROR_MS }
       }
       schedule(delay)
     }
