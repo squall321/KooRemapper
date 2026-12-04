@@ -220,11 +220,38 @@ async def test_a_cycle_through_an_older_previous_line_is_refused_too(db, task):
         for code in ("dv1", "dv2"):
             await onto.set_revision(db, _report(), task_key=task, code=code)
         await onto.set_revision(db, _report(), task_key=task, code="dv3", supersedes=f"{task}@dv1")
-        await onto.set_revision(db, _report(), task_key=task, code="dv3", supersedes=f"{task}@dv2")   # 옛 선 dv3 → dv1 이 남는다
+        # 12-03 전 데이터 — 다시 확정이 옛 선을 걷지 않던 때의 둘째 선(dv3 → dv2)을 손으로 둔다(이제 다시 확정은 옛 선을 걷는다)
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{task}@dv3",
+                            dst_type=onto.TYPE_REVISION, dst_key=f"{task}@dv2", source="dynaforge", deleted=False))
+        await db.flush()
         assert sorted(e.dst_key for e in await _edges(db, onto.REL_SUPERSEDES, src_key=f"{task}@dv3")) == \
             [f"{task}@dv1", f"{task}@dv2"], "이 시험은 앞 판 선이 둘인 판을 만든다"
         got = await onto.set_revision(db, _report(), task_key=task, code="dv1", supersedes=f"{task}@dv3")
         assert got["ok"] is False and got["error"] == "cycle", got
+    finally:
+        await _clean(db, task)
+
+
+async def test_a_manual_reconfirm_retires_the_other_previous_lines_of_the_revision(db, task):
+    """사용자 결정 12-03 — 사람이 앞 판을 바꿔 다시 확정하면 그 판의 다른 살아 있는 앞 판 선을 걷는다(`deleted` — 정의가 many_to_one 이다).
+    예전엔 옛 선이 남아 한 판에 앞 판 선이 둘이 됐고, 처음 앞 판으로 되돌려 다시 확정해도 개정 줄은 나중 선을 보여 바뀐 것이 없었다. 앞 판
+    없이 다시 확정하거나 기계 길로 잇는 것은 앞 판 선을 건드리지 않는다."""
+    try:
+        for code in ("dv1", "dv2"):
+            await onto.set_revision(db, _report(), task_key=task, code=code)
+        r3 = _report()
+        assert (await onto.set_revision(db, r3, task_key=task, code="dv3", supersedes=f"{task}@dv1"))["ok"]
+        assert (await onto.set_revision(db, r3, task_key=task, code="dv3", supersedes=f"{task}@dv2"))["ok"]
+        live = await _edges(db, onto.REL_SUPERSEDES, src_key=f"{task}@dv3")
+        assert [e.dst_key for e in live] == [f"{task}@dv2"], "옛 앞 판 선이 남았다"
+        assert (await onto.set_revision(db, r3, task_key=task, code="dv3", supersedes=f"{task}@dv1"))["ok"]
+        assert [e.dst_key for e in await _edges(db, onto.REL_SUPERSEDES, src_key=f"{task}@dv3")] == [f"{task}@dv1"]
+        assert {x["code"]: x for x in await onto.history(db, task)}["dv3"]["supersedes"] == f"{task}@dv1", \
+            "처음 앞 판으로 되돌린 다시 확정이 개정 줄에 보이지 않는다"
+        assert (await onto.set_revision(db, _report(), task_key=task, code="dv3"))["ok"]           # 앞 판 없이 — 그대로
+        assert (await onto.set_revision(db, _report(project=task, code="dv3"), task_key=task, code="dv3",
+                                        source="eng_meta"))["ok"]                                # 기계 길 — 그대로
+        assert [e.dst_key for e in await _edges(db, onto.REL_SUPERSEDES, src_key=f"{task}@dv3")] == [f"{task}@dv1"]
     finally:
         await _clean(db, task)
 

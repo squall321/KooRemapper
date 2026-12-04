@@ -189,7 +189,7 @@ async def candidates(db, report: ImpactReport, *, task_key: str = "") -> list[di
 
 async def _ancestors(db, start_key: str) -> set[str]:
     """`supersedes` 를 따라 앞으로 거슬러 닿는 판 key 들(자기 포함) — 순환 검사가 쓴다. ★살아 있는 앞 판 선을 **모두** 따라간다 — 한 판에
-    앞 판 선이 둘일 수 있다(앞 판을 바꿔 다시 확정하면 옛 선이 남는다). 예전엔 개정 줄이 보이는 선(나중 선) 하나만 따라가 옛 선을 거쳐
+    앞 판 선이 둘일 수 있다(12-03 전에 앞 판을 바꿔 다시 확정한 판 — 이제 다시 확정은 옛 선을 걷는다). 예전엔 개정 줄이 보이는 선(나중 선) 하나만 따라가 옛 선을 거쳐
     도는 줄을 놓쳤다(다음 판 목록 11-15)."""
     seen: set[str] = set()
     todo = [start_key] if start_key else []
@@ -377,6 +377,15 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
 
     await _edge(db, REL_OF, TYPE_REVISION, key, TYPE_TASK, task_key)
     if supersedes:
+        # ★앞 판을 다시 확정하면(앞 판을 적는 것은 사람의 확정뿐이다 — PUT) 이 판의 다른 살아 있는 앞 판 선을 걷는다(`deleted` — 지우지
+        #   않는다) — 정의가 many_to_one 이다(판 하나에 앞 판 하나). 예전엔 옛 선이 남아 한 판에 앞 판 선이 둘이 됐다(main 부터 — 사용자
+        #   결정 12-03). 앞 판 줄 잠금을 쥐었다. 이미 둘인 옛 데이터는 순환 검사가 모두 따라가고(`_ancestors`) 개정 줄 · 접기는 나중 선을
+        #   본다(`_prev_of`)
+        for e in (await db.execute(select(OntoRelation).where(
+                OntoRelation.relation == REL_SUPERSEDES, OntoRelation.src_type == TYPE_REVISION,
+                OntoRelation.src_key == key, OntoRelation.dst_key != supersedes,
+                OntoRelation.deleted.is_(False)))).scalars().all():
+            e.deleted = True
         await _edge(db, REL_SUPERSEDES, TYPE_REVISION, key, TYPE_REVISION, supersedes)
     # ★리포트 하나에 개정 하나(앞 계획 §7 ③) — 다른 판으로 다시 확정하면 옛 선을 뗀다. 안 떼면 같은 리포트가 두 판에
     #   다 잡혀 판끼리 견준 숫자가 틀어진다(10-30 실측: dv1 → pv1 다시 확정 뒤 선 둘). **살아 있는 선만** 뗀다 — 끊은 기록
@@ -1700,8 +1709,8 @@ async def _prev_of(db, key: str) -> str:
     """이 판의 앞 판 key(살아 있는 `supersedes` 선 — 없으면 빈 문자열). 접기가 이것으로 읽는다(순환 검사는 선을 모두 따라간다 —
     `_ancestors`).
 
-    ★선이 **둘**일 수 있다 — 사람이 앞 판을 바꿔 다시 확정하면 앞 선이 남는다(main 부터 그랬다. 정의는 many_to_one 이다). 그때는
-    나중에 만든 선(id 가 큰 것 — 되살린 선은 처음 만든 차례 그대로다)이다. 개정 줄(`history`)도 같은 선을 보인다 — 예전엔 차례를 적지
+    ★선이 **둘**일 수 있다 — 사람이 앞 판을 바꿔 다시 확정하면 앞 선이 남았다(main 부터 12-03 까지 — 이제 다시 확정은 옛 선을 걷는다,
+    `set_revision`. 정의는 many_to_one 이다). 그때 남은 옛 데이터는 나중에 만든 선(id 가 큰 것 — 되살린 선은 처음 만든 차례 그대로다)이다. 개정 줄(`history`)도 같은 선을 보인다 — 예전엔 차례를 적지
     않아 접기가 개정 줄과 다른 앞 판을 남는 판에 이었다(재검토 11-15 RF-B-2).
     """
     row = (await db.execute(select(OntoRelation).where(

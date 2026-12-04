@@ -456,9 +456,10 @@ async def test_a_fold_carries_the_line_to_a_previous_revision_that_already_moved
 
 
 async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
-    """한 판에 앞 판 선이 **둘**일 수 있다 — 사람이 `dv3` 을 앞 판 `dv1` 로 확정했다가 `dv2` 로 다시 확정하면 앞 선이 남는다(main 부터
-    그랬다). 개정 줄(`history`)은 나중에 만든 선을 보인다. 접을 때 남는 판이 받는 앞 판도 그 선이어야 한다 — 예전엔 접기가 먼저 만든
-    선을 집어, 「dv3 의 앞은 dv2」 라던 줄이 과제 이름이 바뀐 뒤 「dv3 의 앞은 dv1」 이 됐다(재검토 11-15 RF-B-2)."""
+    """한 판에 앞 판 선이 **둘**일 수 있다 — 사람이 `dv3` 을 앞 판 `dv1` 로 확정했다가 `dv2` 로 다시 확정하면 앞 선이 남았다(main 부터
+    12-03 까지 — 이제 다시 확정은 옛 선을 걷는다. 이 시험은 그때의 데이터를 손으로 만든다). 개정 줄(`history`)은 나중에 만든 선을
+    보인다. 접을 때 남는 판이 받는 앞 판도 그 선이어야 한다 — 예전엔 접기가 먼저 만든 선을 집어, 「dv3 의 앞은 dv2」 라던 줄이 과제
+    이름이 바뀐 뒤 「dv3 의 앞은 dv1」 이 됐다(재검토 11-15 RF-B-2)."""
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"
     try:
@@ -468,7 +469,10 @@ async def test_a_fold_carries_the_previous_revision_the_history_shows(db):
         first = await _rev(db, r1, a, "dv1")
         second = await _rev(db, r2, a, "dv2")
         await _rev(db, r3, a, "dv3", supersedes=first)
-        await _rev(db, r3, a, "dv3", supersedes=second)          # 다시 확정 — 앞 선(dv3 → dv1)은 남는다
+        # 12-03 전의 다시 확정 — 옛 선(dv3 → dv1)을 걷지 않고 나중 선(dv3 → dv2)을 더했다. 그 데이터를 손으로 둔다
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{a}@dv3",
+                            dst_type=onto.TYPE_REVISION, dst_key=second, source="dynaforge", deleted=False))
+        await db.flush()
         assert (await _machine(db, r_m, b, "dv3"))["ok"]
         ahead = sorted(e.dst_key for e in await _our_edges(db, onto.REL_SUPERSEDES, src_key=f"{a}@dv3"))
         assert ahead == [first, second], ahead
@@ -500,7 +504,10 @@ async def test_the_previous_revision_is_the_line_made_last_however_the_rows_are_
         first = await _rev(db, r1, a, "dv1")
         second = await _rev(db, r2, a, "dv2")
         await _rev(db, r3, a, "dv3", supersedes=second)
-        await _rev(db, r3, a, "dv3", supersedes=first)           # 나중에 만든 선 — dv3 → dv1
+        # 나중에 만든 선 — dv3 → dv1. 12-03 전의 다시 확정은 옛 선을 걷지 않았다(이제는 걷는다) — 그 데이터를 손으로 둔다
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{a}@dv3",
+                            dst_type=onto.TYPE_REVISION, dst_key=first, source="dynaforge", deleted=False))
+        await db.flush()
         older = (await _our_edges(db, onto.REL_SUPERSEDES, src_key=f"{a}@dv3", dst_key=second))[0]
         # 먼저 만든 선의 행을 고쳐 쓴다(값은 그대로) — 저장 자리가 나중 선 뒤로 간다
         await db.execute(update(OntoRelation).where(OntoRelation.id == older.id).values(deleted=False))
