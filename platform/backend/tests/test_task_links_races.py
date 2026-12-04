@@ -961,6 +961,34 @@ async def test_a_meta_save_racing_a_report_delete_is_a_404(db, monkeypatch):
         await _drop(uid, sid)
 
 
+async def test_a_meta_save_whose_report_is_deleted_right_after_its_commit_is_a_404_not_a_500(db, monkeypatch):
+    """최종 검토 12-04 — 메타 저장은 굳힌 뒤 리포트를 다시 읽어 돌려준다. 굳힌 직후 · 다시 읽기 전에 그 리포트가 지워지면 예전엔 다시 읽기가
+    InvalidRequestError(「Could not refresh instance」)로 깨져 일반 500 이었다(저장은 굳었다 — 무작위 겹치기 1000 회에 한 번). 이제 그때
+    리포트가 없으면 `ReportGone`(→ 404 「그사이 지워졌다」 — 라우트) 이다. 리포트가 있는 여느 저장은 그대로 고친 리포트를 돌려준다."""
+    from app.modules.reports import bridges
+    from app.modules.reports import services as rsvc
+    uid, sid = await _owner(db)
+    try:
+        rid = await _rep(db, uid, sid, project="P0", code="dv1")
+        async with SessionLocal() as s:
+            real_commit = s.commit
+
+            async def commit_then_delete():
+                await real_commit()
+                async with SessionLocal() as other:              # 굳힌 직후 · 다시 읽기 전에 주인이 지운다(커밋)
+                    await other.execute(delete(ImpactReport).where(ImpactReport.id == rid))
+                    await other.commit()
+            monkeypatch.setattr(s, "commit", commit_then_delete)
+            with pytest.raises(bridges.ReportGone):
+                await rsvc.update_report_meta(s, await s.get(ImpactReport, rid), label="새 이름")
+        rid2 = await _rep(db, uid, sid, project="P0", code="dv1")
+        async with SessionLocal() as s:
+            got = await rsvc.update_report_meta(s, await s.get(ImpactReport, rid2), label="또 새 이름")
+            assert got.label == "또 새 이름"
+    finally:
+        await _drop(uid, sid)
+
+
 async def test_two_overlapping_meta_saves_end_on_the_later_one_over_the_earlier(db):
     """한 리포트의 메타 저장 둘이 겹치면(둘 다 저장 전에 리포트를 읽었다) 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고, 선은 그
     결과(합친 메타)를 따른다. 예전엔 뒤의 저장이 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 옛 이름으로 선을 옮겼다(기계 잇기 둘 발견 7

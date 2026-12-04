@@ -17,6 +17,7 @@ from typing import Optional
 
 import ulid
 from sqlalchemy import asc, delete, desc, func, select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import json
@@ -503,8 +504,8 @@ async def update_report_meta(
 
     ★리포트 행을 먼저 잠그고 **새로 읽은 뒤** 고친다 — 겹친 저장 둘이면 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고 선도 그 결과를
     따른다(예전엔 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 이름으로 선을 옮겼다 — 기계 잇기 둘 발견 7). 그사이 리포트가 지워졌으면
-    `bridges.ReportGone`(→ 404 — 예전엔 쓰기가 StaleDataError 로 깨져 500, 재검토 11-14 F-10). 잠금 차례는 리포트 행 먼저 — 잇기
-    (`lock_reports` → 판 이름)와 같다.
+    `bridges.ReportGone`(→ 404 — 예전엔 쓰기가 StaleDataError 로 깨져 500, 재검토 11-14 F-10). 굳힌 직후 · 다시 읽기 전에 지워져도
+    `ReportGone` 이다(저장은 굳었다 — 최종 검토 12-04). 잠금 차례는 리포트 행 먼저 — 잇기(`lock_reports` → 판 이름)와 같다.
     """
     await bridges.lock_report(db, report.id)
     await db.refresh(report)
@@ -538,8 +539,16 @@ async def update_report_meta(
         # 확정한 선 · 사람이 끊은 리포트는 set_revision 이 거절해 그대로 둔다(kept_manual · unlinked). 설계안 · DOE 만 고치면 선을
         # 보지 않는다(검토 R3).
         await _link_revision(db, report)
+    rid = report.id
     await db.commit()
-    await db.refresh(report)
+    try:
+        await db.refresh(report)
+    except InvalidRequestError as exc:
+        # 굳힌 직후 · 다시 읽기 전에 그 리포트가 지워졌다 — 저장은 굳었지만 돌려줄 리포트가 없다. 404 로 말한다(라우트 — 「그사이
+        # 지워졌다」). 예전엔 일반 500 이었다(최종 검토 12-04). 리포트가 있는데 깨진 것이면 그대로 올린다
+        if (await db.execute(select(ImpactReport.id).where(ImpactReport.id == rid))).first() is None:
+            raise bridges.ReportGone(f"리포트 {rid} 가 저장 직후 지워졌다") from exc
+        raise
     return report
 
 
