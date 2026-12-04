@@ -175,7 +175,8 @@
   표는 낱 꼴만 적었다(바이너리는 standaloneKeys 공통 머리로 받는다) · refine 의 ratio 는 표에 맨 위로만 있다. 백엔드
   `test_operation_validate.py`(예제 65 통과 · 거절 꼴이 잡 생성 글과 같다). e2e `test_op_editor.py` — 카탈로그 → 이 세션에서 돌리기 → 파일 ·
   파트 · 키 고르기(키보드) → 모르는 키 경고 → 서버 검사 통과 → 잡 성공(인자에 모르는 키 그대로) → 다시 돌리기 → info 의 필수 빠짐은 서버
-  오류로 막힘. 관문(평소) 초록 — tsc · vitest 55 · 대응표 4 + planned 20 xfail · e2e 10.
+  오류로 막힘. 관문(평소) 초록 — tsc · vitest 55 · 대응표 4 + planned 20 xfail · e2e 10. 백엔드 전체 1369 통과 · 4 실패(test_supervisor_log
+  넷 — `.env` 없는 작업 트리 환경, U3 때와 같다).
 - 키 표 모자람(D12 표 ↔ 카탈로그 — cpp-int-1203 소스 정적 추출 · 고치지 않음). 카탈로그는 손으로 적는 JSON 이다(생성기 없음 — C++ 쪽
   도움말 HelpCatalogData.inc 만 ops_help.py 에서 생성). 구역 머리(battery batch · tetremesh improve …)는 편집기가 경로로 알아 거짓 경고가
   아니다. 순수 부재(platform/core 판 162 · cpp-int 판 150)의 큰 묶음:
