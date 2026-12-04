@@ -733,7 +733,9 @@ std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::strin
     }
     // 차수를 바꾸는 op — 같은 요소
     if (op == InheritOp::ElformDown) {
-        if (conversion) return kw + " — 변환 옵션 요소는 덱에 1차 절점만 든다(내릴 것이 없다)";
+        // 변환 옵션(`_TET4TOTET10` · `_H8TOH20` …)을 1차 ELFORM 으로 내리면 옵션을 떼고 맨 카드로(2026-12-04 · 「열셋 모두 고친다」 9 — 옵션은
+        //   섹션 ELFORM 이 2차여야 한다 · Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」). 쌓은 꼴은 거절
+        if (conversion) return opts.size() > 1 ? kw + " — 변환 옵션을 다른 옵션과 쌓은 꼴의 옵션 떼기는 정하지 않았다" : std::string();
         if (nodeCount && opts.size() > 1) return kw + " — 절점 수 옵션을 다른 옵션과 쌓은 꼴의 옵션 떼기는 정하지 않았다";
         return std::string();
     }
@@ -9053,6 +9055,30 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
                 solidSectionElforms_[it->second.sectionId] = targetElform;
             }
         }
+    }
+
+    // ★변환 옵션을 1차 ELFORM 으로 — 옵션을 뗀다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 9). `_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` ·
+    //   `_H8TOH64` 는 덱에 1차 절점(4 · 8)만 들고 LS-DYNA 가 초기화 때 2차로 바꾼다 — 섹션 ELFORM 이 2차여야 한다(Vol_I *ELEMENT_SOLID
+    //   Remark 1 「the element type must be specified as either 16 or 17」). 예전엔 1차 ELFORM(13 · 2 …)을 섹션에 쓰고 옵션 키워드를 그대로
+    //   두었다(rc 0 — 옵션과 섹션이 어긋난 덱). 이제 그 카드를 맨 *ELEMENT_SOLID 의 같은 절점 카드로 옮긴다(쓰기의 orderMoved). 다른 옵션과
+    //   쌓은 꼴은 거절(inheritBlock — 결정 거리)
+    if (!quadraticElforms.count(targetElform) && !isShell && !baseMesh_.elementVariants.empty()) {
+        std::set<int> want(targetParts.begin(), targetParts.end());
+        std::vector<int> convEids;
+        std::vector<int> convPids;
+        for (const auto& [eid, v] : baseMesh_.elementVariants) {
+            if (removedElementIds_.count(eid) || v.kw < 0 || static_cast<size_t>(v.kw) >= baseMesh_.variantKeywords.size()) continue;
+            auto it = baseMesh_.elements.find(eid);
+            if (it == baseMesh_.elements.end() || !want.count(it->second.partId)) continue;
+            if (!parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v.kw)]).conversion) continue;
+            convEids.push_back(eid);
+            convPids.push_back(it->second.partId);
+        }
+        if (!convPids.empty() && variantInheritRefused(convPids, "elform", InheritOp::ElformDown)) return false;
+        for (int eid : convEids) downgradeElementIds_.insert(eid);
+        if (!convEids.empty())
+            infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size()) +
+                                   " element(s) — written as plain *ELEMENT_SOLID cards (ELFORM " + std::to_string(targetElform) + ")");
     }
 
     // Handle different modes

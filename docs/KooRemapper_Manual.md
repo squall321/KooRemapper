@@ -549,7 +549,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   |----|-------------|----|
   | refine · split · fillet 의 야코비안 고침 | `_ORTHO`(A · D — D 가 0 이면 A1 = BETA 각) · 변환 옵션(`_H8TOH20` … — refine · split 의 육면체 자식 · `_TET4TOTET10` — 사면체 자식) · 셸 COMPOSITE 층(refine 의 면내 쪼갬) | 자식은 부모 안에 놓인다 — 부모의 키워드 · 덧카드를 **그대로**. 자식 카드는 부모의 키워드 블록(Card 1 `EID PID` · 절점 줄 · 덧카드 / 셸은 Card 1 `EID PID N1-N4` · 층 줄) |
   | convert(tet10 · hex20) · elform 올림 | `_ORTHO` · `_DOF`(A · D · NS 그대로) · 그 차수의 변환 옵션(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20) | 같은 요소다 — `_ORTHO` · `_DOF` 는 키워드 · Card 1 · 덧카드를 두고 절점 줄만 10 · 20 절점으로(옛 한 줄 꼴이면 Card 1 을 `EID PID` 로). 변환 옵션은 할 일을 마쳐 떼고 맨 `*ELEMENT_SOLID` 의 두 줄 카드로(그 블록에서 빼 끝에 쓴다) |
-  | elform 내림 | `_ORTHO` · `_DOF`(2차 파트의 맨 키워드 카드) · 절점 수 옵션(`_H20` …) | `_ORTHO` · `_DOF` 는 절점 줄만 8 절점으로(남는 절점 줄은 뺀다). 절점 수 옵션은 떼고 맨 `*ELEMENT_SOLID` 의 8 절점 카드로 |
+  | elform 내림 | `_ORTHO` · `_DOF`(2차 파트의 맨 키워드 카드) · 절점 수 옵션(`_H20` …) · 변환 옵션(`_TET4TOTET10` · `_H8TOH20` … — 2026-12-04) | `_ORTHO` · `_DOF` 는 절점 줄만 8 절점으로(남는 절점 줄은 뺀다). 절점 수 옵션은 떼고 맨 `*ELEMENT_SOLID` 의 8 절점 카드로. 변환 옵션은 1차 ELFORM(13 · 2 …)으로 내리면 떼고 맨 `*ELEMENT_SOLID` 의 같은 4 · 8 절점 카드로(옵션은 섹션 ELFORM 이 2차여야 한다 — Vol_I *ELEMENT_SOLID Remark 1 · 이 전 판은 키워드를 그대로 두어 1차 섹션과 어긋난 덱을 rc 0 으로 냈다) |
 
   **뜻이 정해지지 않은 것은 rc 1 그대로**(결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 ·
   이미 2차인 요소 convert · 두께 셸 변형(`_BETA` · `_COMPOSITE`)을 쪼개거나 차수 바꾸기 · 셸 COMPOSITE 의 차수 바꾸기 · 여러 옵션을 쌓은 꼴의
@@ -2326,6 +2326,12 @@ target_elform: "2"       # 숫자 또는 별칭
 
 섹션 ELFORM 을 고치는 자리는 convert 와 같습니다(§16 「섹션 ELFORM 은 어디를 고치나」 — `_TITLE` 섹션은 제목 줄을 건너 Card 1 · 쌓인
 묶음도 저마다 · 2026-12-04 · 이 전 판은 `_TITLE` 섹션을 그대로 두고 「ELFORM: changed to 2」 라고 말했다).
+
+1차 ELFORM(13 · 10 · 1 · 2 …)으로 내리면 대상 파트의 변환 옵션 요소(`*ELEMENT_SOLID_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64`)는
+옵션을 떼고 맨 `*ELEMENT_SOLID` 의 같은 절점 카드로 옮깁니다(「conversion option dropped from N element(s)」 · 2026-12-04 · 9). 옵션은 섹션
+ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
+고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
+`test_order_change_defects.py` O-4 ~ O-7.
 
 ---
 

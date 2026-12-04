@@ -6,11 +6,17 @@
 
   O(7) convert hex20(과 elform 23 올림)은 육면체를 HEX8 꼴로만 골라, 이미 20 절점인 맨 카드(ELFORM 23 파트의 두 줄 카드 — 리더가 코너를
        HEX8 자리에 담는다)까지 코너로 중간절점 열둘을 새로 지어 고쳐 썼다. 옛 중간절점은 고아로 남았다(rc 0 · 절점 60 가운데 고아 12).
+  O(9) elform 을 1차 ELFORM(13 · 2 …)으로 내리면 변환 옵션(`_TET4TOTET10` · `_H8TOH20` — 섹션 ELFORM 이 2차여야 한다 · Vol_I Remark 1)
+       키워드를 그대로 두었다(rc 0 — 옵션과 섹션이 어긋난 덱). 이제 옵션을 떼고 맨 *ELEMENT_SOLID 의 같은 절점 카드로.
 
 무엇을 보나.
   O-1 ★hex20 — ELFORM 23 맨 두 줄 카드 파트는 그대로(절점 수 · 카드 · 섹션 그대로 · 고아 0 · 「already second-order — unchanged」)
   O-2 ★elform 23 올림 — 같다
   O-3 ★섞인 덱(20 절점 파트 1 + HEX8 파트 2) — 파트 2 만 바뀌고 새 중간절점 12 · 파트 1 의 카드 · 중간절점 그대로 · info --strict rc 0
+  O-4 ★elform 13 — `_TET4TOTET10` 파트(섹션 17)의 옵션을 떼고 맨 *ELEMENT_SOLID 4 절점 카드(N4 겹침) · 섹션 13 · 절점 그대로 · strict rc 0
+  O-5 ★elform 2 — `_H8TOH20` 파트(섹션 23)도 옵션을 떼고 맨 8 절점 카드 · 섹션 2
+  O-6 ★내림 모드(덱에 2차 TET10 파트가 있다) — 2차 파트는 4 절점으로 · 변환 옵션 파트는 옵션을 뗀다 · strict rc 0
+  O-7 대조 — 대상 밖 파트의 변환 옵션은 그대로 · 쌓은 꼴(`_ORTHO` + 변환 옵션)은 rc 1
 
 usage: test_order_change_defects.py <KooRemapper 바이너리>
 """
@@ -85,6 +91,81 @@ def deck_mixed():
         "*END", ""])
 
 
+def deck_conv():
+    """파트 1 — `_TET4TOTET10` 사면체(섹션 17) · 파트 2 — `_H8TOH20` 육면체(섹션 23) · 파트 3 — 맨 HEX8(섹션 1)."""
+    n = [node_line(k + 1, p) for k, p in enumerate([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])]
+    n += [node_line(10 + k + 1, (3.0 + p[0], p[1], p[2])) for k, p in enumerate(PTS)]
+    n += [node_line(30 + k + 1, (6.0 + p[0], p[1], p[2])) for k, p in enumerate(PTS)]
+    return "\n".join(["*KEYWORD", "*NODE"] + n + [
+        "*PART", "tet", "         1         1         1",
+        "*PART", "hex conv", "         2         2         1",
+        "*PART", "hex", "         3         3         1",
+        "*SECTION_SOLID", "         1        17",
+        "*SECTION_SOLID", "         2        23",
+        "*SECTION_SOLID", "         3         1",
+        "*MAT_ELASTIC", "         1    7.8e-9  210000.0       0.3",
+        "*ELEMENT_SOLID_TET4TOTET10", "%8d%8d" % (1, 1), "%8d%8d%8d%8d%8d%8d%8d%8d" % (1, 2, 3, 4, 4, 4, 4, 4),
+        "*ELEMENT_SOLID_H8TOH20", "%8d%8d" % (2, 2), "".join("%8d" % (11 + k) for k in range(8)),
+        "*ELEMENT_SOLID", "%8d%8d" % (3, 3) + "".join("%8d" % (31 + k) for k in range(8)),
+        "*END", ""])
+
+
+def deck_conv_down():
+    """O-6 — 파트 1 `_TET4TOTET10`(섹션 17) + 파트 4 맨 10 절점 사면체(섹션 16)."""
+    base = deck_conv().split("\n")
+    k = base.index("*PART")
+    extra_nodes = [node_line(50 + j + 1, p) for j, p in enumerate([(0, 0, 3), (1, 0, 3), (0, 1, 3), (0, 0, 4),
+                                                                  (0.5, 0, 3), (0.5, 0.5, 3), (0, 0.5, 3), (0, 0, 3.5), (0.5, 0, 3.5), (0, 0.5, 3.5)])]
+    out = base[:k] + extra_nodes + ["*PART", "tet10", "         4         4         1", "*SECTION_SOLID", "         4        16"] + base[k:]
+    e = out.index("*END")
+    return "\n".join(out[:e] + ["*ELEMENT_SOLID", "%8d%8d" % (4, 4), "".join("%8d" % (51 + j) for j in range(10))] + out[e:])
+
+
+def kw_blocks(text):
+    out, kw = {}, None
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            kw = l.split()[0].upper()
+            out.setdefault(kw, [])
+            continue
+        if kw and not l.startswith("$") and l.strip():
+            out[kw].append(l)
+    return out
+
+
+def sec_elform(text, secid):
+    on = False
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            on = l.split()[0].upper() == "*SECTION_SOLID"
+            continue
+        if on and l.strip() and not l.startswith("$") and l[:10].strip() == str(secid):
+            return l[10:20].strip()
+    return None
+
+
+def solid_cards(text):
+    """맨 *ELEMENT_SOLID 블록의 카드 — EID → 절점 목록(한 줄 꼴 · 두 줄 꼴 둘 다)."""
+    out, on, cur = {}, False, None
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            on = l.split()[0].upper() == "*ELEMENT_SOLID"
+            cur = None
+            continue
+        if not on or not l.strip() or l.startswith("$"):
+            continue
+        f = [int(l[i:i + 8]) for i in range(0, len(l.rstrip()), 8)]
+        if len(f) == 2:
+            cur = f[0]
+            out[cur] = []
+        elif cur is not None and len(f) >= 3 and cur in out and len(out[cur]) < 10:
+            out[cur] += f
+        else:
+            out[f[0]] = f[2:]
+            cur = None
+    return out
+
+
 def nodes_of(text):
     out, on = {}, False
     for l in text.split("\n"):
@@ -147,6 +228,53 @@ def main():
               [l for l in t.split("\n") if l.startswith("       1")][:4])
         rc2, orph, o2 = strict(binary, d, "o3.k")
         check("O-3 ★되읽기 info --strict rc 0 · 고아 0", rc2 == 0 and orph == 0, (rc2, orph, o2[-300:]))
+
+        write(os.path.join(d, "c.k"), deck_conv())
+        write(os.path.join(d, "cd.k"), deck_conv_down())
+        print("[O-4] elform 13 — `_TET4TOTET10` 옵션을 뗀다")
+        write(os.path.join(d, "o4.yaml"), "base_model: c.k\noutput: o4\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 13\n")
+        rc, out = run(binary, d, "assemble", "o4.yaml")
+        t = read(os.path.join(d, "o4.k")) if rc == 0 else ""
+        kb = kw_blocks(t)
+        check("O-4 rc 0", rc == 0, out[-300:])
+        check("O-4 ★*ELEMENT_SOLID_TET4TOTET10 블록에 카드가 없다(요소 1 이 빠졌다)", not kb.get("*ELEMENT_SOLID_TET4TOTET10"), kb.get("*ELEMENT_SOLID_TET4TOTET10"))
+        sc = solid_cards(t)
+        check("O-4 ★요소 1 이 맨 *ELEMENT_SOLID 의 4 절점 카드(N4 겹침)", sc.get(1) == [1, 2, 3, 4, 4, 4, 4, 4], sc.get(1))
+        check("O-4 ★섹션 1 ELFORM 13 · 절점 그대로 20(새 절점 없음)", sec_elform(t, 1) == "13" and len(nodes_of(t)) == 20,
+              (sec_elform(t, 1), len(nodes_of(t))))
+        check("O-4 대상 밖 파트 2 의 *ELEMENT_SOLID_H8TOH20 그대로", len(kb.get("*ELEMENT_SOLID_H8TOH20", [])) == 2 and sec_elform(t, 2) == "23", list(kb)[:12])
+        rc2, orph, o2 = strict(binary, d, "o4.k")
+        check("O-4 ★되읽기 info --strict rc 0", rc2 == 0, o2[-300:])
+
+        print("[O-5] elform 2 — `_H8TOH20` 옵션을 뗀다")
+        write(os.path.join(d, "o5.yaml"), "base_model: c.k\noutput: o5\noperations:\n  - type: elform\n    target_pid: 2\n    target_elform: 2\n")
+        rc, out = run(binary, d, "assemble", "o5.yaml")
+        t = read(os.path.join(d, "o5.k")) if rc == 0 else ""
+        kb, sc = kw_blocks(t), solid_cards(t)
+        check("O-5 ★rc 0 · *ELEMENT_SOLID_H8TOH20 블록이 비었다 · 요소 2 가 맨 8 절점 카드 · 섹션 2 ELFORM 2",
+              rc == 0 and not kb.get("*ELEMENT_SOLID_H8TOH20") and sc.get(2) == list(range(11, 19)) and sec_elform(t, 2) == "2",
+              (rc, list(kb)[:12], sc.get(2), sec_elform(t, 2), out[-200:]))
+        check("O-5 되읽기 info --strict rc 0", strict(binary, d, "o5.k")[0] == 0)
+
+        print("[O-6] 내림 모드 — 2차 TET10 파트 + 변환 옵션 파트")
+        write(os.path.join(d, "o6.yaml"), "base_model: cd.k\noutput: o6\noperations:\n  - type: elform\n    target_pids: [1, 4]\n    target_elform: 13\n")
+        rc, out = run(binary, d, "assemble", "o6.yaml")
+        t = read(os.path.join(d, "o6.k")) if rc == 0 else ""
+        kb, sc = kw_blocks(t), solid_cards(t)
+        check("O-6 ★rc 0 · 옵션 블록이 비었다 · 요소 1 맨 4 절점 · 요소 4 는 4 절점으로 내림 · 섹션 1 · 4 ELFORM 13",
+              rc == 0 and not kb.get("*ELEMENT_SOLID_TET4TOTET10") and sc.get(1) == [1, 2, 3, 4, 4, 4, 4, 4] and
+              sc.get(4, [])[:4] == [51, 52, 53, 54] and sec_elform(t, 1) == "13" and sec_elform(t, 4) == "13",
+              (rc, list(kb)[:12], sc.get(1), sc.get(4), sec_elform(t, 1), sec_elform(t, 4), out[-200:]))
+        check("O-6 되읽기 info --strict rc 0", strict(binary, d, "o6.k")[0] == 0)
+
+        print("[O-7] 쌓은 꼴 — 거절")
+        write(os.path.join(d, "s.k"), deck_conv().replace("*ELEMENT_SOLID_TET4TOTET10\n", "*ELEMENT_SOLID_ORTHO_TET4TOTET10\n").replace(
+            "%8d%8d%8d%8d%8d%8d%8d%8d\n" % (1, 2, 3, 4, 4, 4, 4, 4),
+            "%8d%8d%8d%8d%8d%8d%8d%8d\n%16.6f%16.6f%16.6f\n%16.6f%16.6f%16.6f\n" % (1, 2, 3, 4, 4, 4, 4, 4, 1, 0, 0, 0, 1, 0)))
+        write(os.path.join(d, "o7.yaml"), "base_model: s.k\noutput: o7\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 13\n")
+        rc, out = run(binary, d, "assemble", "o7.yaml")
+        check("O-7 쌓은 꼴(_ORTHO_TET4TOTET10)은 rc 1 · 「쌓은 꼴」 · 산출 없음",
+              rc == 1 and "쌓은 꼴" in out and not os.path.exists(os.path.join(d, "o7.k")), (rc, out[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

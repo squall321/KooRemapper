@@ -296,6 +296,8 @@ operations:
           "  올림 · 내림 모두 Card 5(NS1-NS4)를 그대로 둔다(전엔 버렸다)",
           "★섹션 ELFORM(2026-12-04) — *SECTION_SOLID_TITLE · *SECTION_SHELL_TITLE 은 제목 줄을 건너 Card 1 을, 한 블록에 쌓인 묶음도 저마다",
           "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「changed to 2」 라고 말했다(rc 0)",
+          "★변환 옵션 내림(2026-12-04) — 1차 ELFORM 으로 내리면 _TET4TOTET10 · _H8TOH20 … 요소는 옵션을 떼고 맨 *ELEMENT_SOLID 의 같은",
+          "  절점 카드로(옵션은 2차 섹션이어야 한다 — Vol_I). 전엔 섹션만 1차로 고치고 옵션을 남겼다(rc 0). 쌓은 꼴은 rc 1",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
