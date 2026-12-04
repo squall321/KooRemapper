@@ -205,6 +205,14 @@ static KooRemapper::YamlKeyGuard standaloneKeys(const char* tag, std::initialize
     return g;
 }
 
+// 플랫폼(argbuild)은 구조 op(convert · elform · disconnect)의 설정을 맨 위 `config:` 아래로 감싸 쓴다. 이 파서들은 들여쓰기와 무관하게
+//   줄마다 키를 읽어 감싼 안의 키를 그대로 읽고 키 표로 잰다 — 그 감싸기 줄(맨 위 · 값 없음)은 아는 줄이다(D12 · 2026-12-04 사용자 결정
+//   「바이너리가 감싸기를 안다」). 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고가 났다. 값을 준 `config: x` · 들여 쓴 `config:` 는
+//   감싸기가 아니라 그대로 모르는 키다
+static bool isConfigWrapLine(const std::string& ln, const std::string& key, const std::string& val) {
+    return key == "config" && val.empty() && !ln.empty() && ln[0] != ' ' && ln[0] != '\t';
+}
+
 // operations 가 여러 개인 YAML 은 단독 명령에서 키가 서로 덮여 마지막 항목만 적용됐다
 // (quad8 다음 tria6 이면 tria6 만). 조용히 하나만 하지 말고 assemble 로 안내한다.
 static bool rejectMultiOperation(const std::string& yamlFile, const char* tag, const ConsoleOutput& console) {
@@ -1073,6 +1081,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
         std::string key = y.keyOf(tr, cp);
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
+        if (isConfigWrapLine(ln, key, val)) continue;   // 플랫폼의 `config:` 감싸기 — 안의 키는 아래로 읽는다
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
@@ -1195,6 +1204,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
         std::string key = y.keyOf(tr, cp);
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
+        if (isConfigWrapLine(ln, key, val)) continue;   // 플랫폼의 `config:` 감싸기 — 안의 키는 아래로 읽는다
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
@@ -1253,6 +1263,7 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
         std::string key = y.keyOf(tr, cp);
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
+        if (isConfigWrapLine(ln, key, val)) continue;   // 플랫폼의 `config:` 감싸기 — 안의 키는 아래로 읽는다
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }

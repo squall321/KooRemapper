@@ -122,7 +122,7 @@ operations:
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper convert convert.yaml"},
      {},
-     {"operations[].type: tet10 | hex20 | quad8 | tria6", "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] · 「- N」 블록 목록(생략 · 0 = 모든", "  파트). 목록이면 PID 마다 한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 D12 경고와 함께 버리고 target_pid 의", "  목록도 못 읽어 모든 파트를 바꿨다)", "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·", "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · *ELEMENT_TSHELL_BETA · COMPOSITE — 2026-12-04 · D17 부터 리더가 읽는다)이 대상에 있으면 덧카드(재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 없어 rc 1 · 아무것도 쓰지 않는다 — target_pid(s) 로 그 파트를 뺀다"}},
+     {"operations[].type: tet10 | hex20 | quad8 | tria6", "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] · 「- N」 블록 목록(생략 · 0 = 모든", "  파트). 목록이면 PID 마다 한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 D12 경고와 함께 버리고 target_pid 의", "  목록도 못 읽어 모든 파트를 바꿨다)", "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·", "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · *ELEMENT_TSHELL_BETA · COMPOSITE — 2026-12-04 · D17 부터 리더가 읽는다)이 대상에 있으면 덧카드(재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 없어 rc 1 · 아무것도 쓰지 않는다 — target_pid(s) 로 그 파트를 뺀다", "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다", "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"}},
     {"refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀", "KooRemapper refine <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0
@@ -170,7 +170,7 @@ operations:
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper elform elform.yaml"},
      {},
-     {"target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다", "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).", "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)", "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·", "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · *ELEMENT_TSHELL_BETA · COMPOSITE — 2026-12-04 · D17 부터 리더가 읽는다)이 대상에 있으면 덧카드(재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 없어 rc 1 · 아무것도 쓰지 않는다 — target_pid(s) 로 그 파트를 뺀다. 「내림」 은 메시에 2차 요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다)"}},
+     {"target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다", "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).", "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)", "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·", "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · *ELEMENT_TSHELL_BETA · COMPOSITE — 2026-12-04 · D17 부터 리더가 읽는다)이 대상에 있으면 덧카드(재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 없어 rc 1 · 아무것도 쓰지 않는다 — target_pid(s) 로 그 파트를 뺀다. 「내림」 은 메시에 2차 요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다)", "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다", "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"}},
     {"disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface", "KooRemapper disconnect <config.yaml>",
      {{"disc.yaml", R"KRH(base_model: examples/disconnect/two_hex_2part.k
 output: two_hex_disc
@@ -182,7 +182,7 @@ operations:
 )KRH"}},
      {"KooRemapper disconnect disc.yaml"},
      {"examples/disconnect/two_hex_2part.k"},
-     {"입력은 절점을 공유하는 두 파트 이상 (경계면이 없으면 실패). mode: czm | mefem | full, target_pid 0 = 모든 파트 경계", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF … — D17)은 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 둔다. 2차 변형(_H20 …)의 중간절점은 옮기지 못해 rc 1"}},
+     {"입력은 절점을 공유하는 두 파트 이상 (경계면이 없으면 실패). mode: czm | mefem | full, target_pid 0 = 모든 파트 경계", "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF … — D17)은 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 둔다. 2차 변형(_H20 …)의 중간절점은 옮기지 못해 rc 1", "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다", "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"}},
     {"offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer", "KooRemapper offset <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

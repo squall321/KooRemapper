@@ -440,6 +440,10 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
   건너뜁니다). 하위 목록(`contacts` · `loads` · `boundaries` · `constraints` · `materials` 규칙 · `layers` · `targets` · `data_bbox`)은 그 목록의 키로
   봅니다. 단독 명령(`convert` · `bend` …)은 assemble 꼴로 줄 때의 머리 키(`base_model` · `operations` · `type` · `material` · `dynain_embed` ·
   `dynamic_relaxation`)를 아는 키로 봅니다 — `dynain_embed` 는 모든 단독 op 이 읽습니다(2026-12-03 · §15 의 주석).
+- **구조 op(`convert` · `elform` · `disconnect`)의 맨 위 `config:` 감싸기**는 아는 줄입니다(2026-12-04 사용자 결정 「바이너리가 감싸기를
+  안다」). 플랫폼(argbuild)은 이 셋의 설정을 `config:` 아래로 감싸 씁니다 — 이 파서들은 들여쓰기와 무관하게 줄마다 키를 읽으므로 감싼 안의
+  키를 그대로 읽고 키 표로 잽니다(안의 오타는 그대로 경고). 이 전 판은 플랫폼 잡마다 「모르는 키 config」 거짓 경고를 냈습니다. 값을 준
+  `config: x` 와 들여 쓴 `config:` 는 감싸기가 아니라 모르는 키입니다. 회귀 `test_yaml_unknown_keys.py` U-7.
 - 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
 - **설정 오류로 멈출 때도 경고가 먼저입니다**(2026-12-04). `assemble` 의 `sorce: formula`(→ 「invalid source ''」) · `squeeze` 의 `prts:`
   (→ 「No parts defined」) · `meshfix` · `tetremesh` 의 `modle:`(→ model 이 없다)처럼 오타가 멈춤의 까닭이면 그 「모르는 키」 줄이 `[ERROR]`
