@@ -471,16 +471,20 @@ export async function ingestReport(sessionId: string, file: File, kind?: string,
 export interface ReportIntakeResult {
   session_id: string; report_id: string; kfile_id: number | null
   source_kfile_id: number | null; kind: ReportKind; n_cases: number; label: string | null
+  /** 캠페인 런으로 받았을 때(campaign_id · run_key) — received(새로 받음) · skipped(같은 내용을 이미 가져 건너뜀 · 다른 칸은 비어 온다) */
+  campaign_id?: string; run_key?: string; ingest_state?: 'received' | 'skipped'; content_sha256?: string
 }
 export async function reportIntake(opts: {
-  file: File; kfile?: File | null; scenario?: File | null; session_id?: string;
+  file: File; kfile?: File | null; scenario?: File | null; session_id?: string; session_name?: string;
   kind?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
+  /** 캠페인 런의 것으로 받는다 — 둘은 함께 보낸다(런 목록에 있는 run_key) */
+  campaign_id?: string; run_key?: string;
 }, up?: UploadOpts): Promise<ReportIntakeResult> {
   const fd = new FormData()
   fd.append('file', opts.file)
   if (opts.kfile) fd.append('kfile', opts.kfile)
   if (opts.scenario) fd.append('scenario', opts.scenario)
-  for (const k of ['session_id', 'kind', 'project', 'dev_rev', 'variation', 'doe', 'focus'] as const) {
+  for (const k of ['session_id', 'session_name', 'kind', 'project', 'dev_rev', 'variation', 'doe', 'focus', 'campaign_id', 'run_key'] as const) {
     const v = opts[k]
     if (v) fd.append(k, v)
   }

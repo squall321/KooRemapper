@@ -20,6 +20,7 @@ import { ReportPage } from '@/modules/reports/ReportPage'
 import { ReportsSearchPage } from '@/modules/reports/ReportsSearchPage'
 import { ReportsComparePage } from '@/modules/reports/ReportsComparePage'
 import { CampaignsPage } from '@/modules/campaigns/CampaignsPage'
+import { CampaignPage } from '@/modules/campaigns/CampaignPage'
 import { AutoPage } from '@/modules/auto/AutoPage'
 import { RecipesPage } from '@/modules/recipes/RecipesPage'
 
@@ -57,8 +58,9 @@ export function App() {
         <Route path="/reports" element={<ReportsSearchPage />} />
         <Route path="/reports/compare" element={<ReportsComparePage />} />
         <Route path="/reports/:id" element={<ReportPage />} />
-        {/* 캠페인 · 레시피는 다음 판에서 채운다 — 지금은 「준비 중」 */}
         <Route path="/campaigns" element={<CampaignsPage />} />
+        <Route path="/campaigns/:id" element={<CampaignPage />} />
+        {/* 레시피는 다음 판에서 채운다 — 지금은 「준비 중」 */}
         <Route path="/auto" element={<AutoPage />} />
         <Route path="/recipes" element={<RecipesPage />} />
         <Route path="/operations" element={<OperationsPage />} />
