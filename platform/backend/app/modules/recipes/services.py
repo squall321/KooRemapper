@@ -84,25 +84,47 @@ async def _versions(db: AsyncSession, recipe_id: int) -> list[RecipeVersion]:
     )).scalars())
 
 
-async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
+_SHOWN = ("registered", "superseded")      # 등록 · 물러난 판 — 누구나 보고 돌린다
+
+
+def can_use_version(r: Recipe, v: RecipeVersion, user) -> bool:
+    """판을 보고(코드) 돌릴 수 있나 — 등록 · 물러난 판은 누구나, 등록 전 판(초안 · 후보)은 그 판을 올린 사람 · 레시피 주인(처음 만든 사람) ·
+    시스템 관리자(사용자 결정 12-04 「보기 · 돌리기는 둘, 등록은 주인」 — 예전엔 레시피 주인만이라 남의 레시피에 올린 내 후보를 나는 못 돌렸다)."""
+    if v.status in _SHOWN or getattr(user, "is_system_admin", False):
+        return True
+    return (r.created_by is not None and r.created_by == user.id) or (v.created_by is not None and v.created_by == user.id)
+
+
+def can_register(r: Recipe, user) -> bool:
+    """등록 판을 바꿀 수 있나 — 레시피 주인 · 시스템 관리자만. 남이 내 레시피의 등록 판을 바꾸지 못한다(사용자 결정 12-04)."""
+    return bool(getattr(user, "is_system_admin", False)) or (r.created_by is not None and r.created_by == user.id)
+
+
+async def search(db: AsyncSession, user, *, q: str = "", kind: str = "",
                  tag: str = "", limit: int | None = None) -> list[dict]:
-    """등록된(그리고 자기 소유의 초안·후보) 레시피 — 검색어·종류·태그로 좁힌다. limit 이 없으면 걸린 것 모두(라우트가 쪽을 자른다).
+    """등록된 레시피와 볼 수 있는 등록 전 판(초안 · 후보 — can_use_version)이 있는 레시피 — 검색어·종류·태그로 좁힌다. limit 이 없으면
+    걸린 것 모두(라우트가 쪽을 자른다).
 
     순위: 등록 판 가운데 '쓸모 있었다' 평가가 많은 것부터(경험이 쌓이는 길 · 같으면 이름). 내려진 것은 뺀다.
     """
     rows = list((await db.execute(
         select(Recipe).where(Recipe.deprecated_at.is_(None))
     )).scalars())
+    # 볼 수 있는 등록 전 판 — 한 번에(레시피마다 묻지 않는다). 새 판부터
+    drafts_q = (select(RecipeVersion).join(Recipe, Recipe.id == RecipeVersion.recipe_id)
+                .where(RecipeVersion.status.in_(("draft", "candidate"))).order_by(RecipeVersion.version.desc()))
+    if not getattr(user, "is_system_admin", False):
+        drafts_q = drafts_q.where(or_(RecipeVersion.created_by == user.id, Recipe.created_by == user.id))
+    drafts: dict[int, list[RecipeVersion]] = {}
+    for v in (await db.execute(drafts_q)).scalars():
+        drafts.setdefault(v.recipe_id, []).append(v)
     out = []
     for r in rows:
         cur = None
         if r.current_version is not None:
             cur = await get_version(db, r.id, r.current_version)
         visible = cur is not None
-        mine_vers = []
-        if not visible or r.created_by == user_id:
-            mine_vers = [v for v in await _versions(db, r.id)
-                         if v.status in ("draft", "candidate") and r.created_by == user_id]
+        mine_vers = drafts.get(r.id, [])
         if not visible and not mine_vers:
             continue
         meta = (cur.meta if cur else (mine_vers[0].meta if mine_vers else {})) or {}
@@ -130,17 +152,17 @@ async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
     return out if limit is None else out[:limit]
 
 
-async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:
+async def get_detail(db: AsyncSession, name: str, user) -> dict:
     r = await get_recipe(db, name)
     if r is None:
         raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
     vers = await _versions(db, r.id)
-    def _vis(v: RecipeVersion) -> bool:
-        return v.status in ("registered", "superseded") or r.created_by == user_id
     return {
         "name": r.name, "domain": r.domain, "origin": r.origin,
         # 내가 올린 레시피인가 — 화면이 내리기 단추를 주인 · 관리자에게만 그린다(서버 검사는 deprecate 가 그대로 한다)
-        "mine": r.created_by is not None and r.created_by == user_id,
+        "mine": r.created_by is not None and r.created_by == user.id,
+        # 등록할 수 있나(레시피 주인 · 시스템 관리자) — 화면이 등록 단추를 그때만 그린다(서버 검사는 register 가 그대로 한다)
+        "can_register": can_register(r, user),
         "current_version": r.current_version,
         "deprecated_at": r.deprecated_at.isoformat() if r.deprecated_at else None,
         "deprecated_reason": r.deprecated_reason,
@@ -148,7 +170,8 @@ async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:
         "versions": [{
             "version": v.version, "status": v.status, "meta": v.meta,
             "checks": v.checks, "gate": v.gate,
-            "code": v.code if _vis(v) else None,
+            "code": v.code if can_use_version(r, v, user) else None,
+            "mine": v.created_by is not None and v.created_by == user.id,      # 내가 올린 판인가
             "created_at": v.created_at.isoformat(),
             "registered_at": v.registered_at.isoformat() if v.registered_at else None,
         } for v in vers],
@@ -169,10 +192,10 @@ async def my_runs(db: AsyncSession, name: str, user_id: int, *, limit: int = 50)
              "finished_at": x.finished_at.isoformat() if x.finished_at else None} for x in rows]
 
 
-async def get_version_code(db: AsyncSession, name: str, version: int | None, user_id: int) -> tuple[Recipe, RecipeVersion]:
+async def get_version_code(db: AsyncSession, name: str, version: int | None, user) -> tuple[Recipe, RecipeVersion]:
     """실행·등록이 쓸 판을 고른다. version 미지정이면 등록된 current_version.
 
-    등록 판은 누구나, 초안·후보는 올린 사람만. 없으면 RecipeServiceError.
+    등록 판은 누구나, 초안·후보는 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자(can_use_version). 없으면 RecipeServiceError.
     """
     r = await get_recipe(db, name)
     if r is None:
@@ -184,8 +207,8 @@ async def get_version_code(db: AsyncSession, name: str, version: int | None, use
     v = await get_version(db, r.id, version)
     if v is None:
         raise RecipeServiceError(f"{name} v{version} 를 찾을 수 없다")
-    if v.status not in ("registered", "superseded") and r.created_by != user_id:
-        raise RecipeServiceError(f"{name} v{version} 는 아직 등록 전이라 올린 사람만 쓸 수 있다")
+    if not can_use_version(r, v, user):
+        raise RecipeServiceError(f"{name} v{version} 는 아직 등록 전이라 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 쓸 수 있다")
     return r, v
 
 
@@ -260,7 +283,7 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
     db.add(v)
     await db.commit()
     await db.refresh(v)
-    similar = await search(db, user.id, q=(nmeta.get("tags") or [""])[0], limit=5)
+    similar = await search(db, user, q=(nmeta.get("tags") or [""])[0], limit=5)
     return {
         "name": name, "version": next_v, "status": status,
         "checks": checks,
@@ -313,7 +336,7 @@ async def create_run(db: AsyncSession, user, session: Session, *, recipe_name: s
     """
     from app.models import Job   # 지연 import — 순환 피함
 
-    r, v = await get_version_code(db, recipe_name, version, user.id)
+    r, v = await get_version_code(db, recipe_name, version, user)
     meta = v.meta or {}
     mn = (meta.get("inputs") or {}).get("min_reports", 1)
     mx = (meta.get("inputs") or {}).get("max_reports", 8)
@@ -476,7 +499,9 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
     """
     from datetime import datetime, timezone
 
-    r, v = await get_version_code(db, name, version, user.id)
+    r, v = await get_version_code(db, name, version, user)
+    if not can_register(r, user):
+        raise RecipeServiceError("등록은 레시피 주인(처음 만든 사람) · 시스템 관리자만 한다 — 남의 레시피에 올린 후보는 그 주인이 등록한다")
     reasons = []
     ck = v.checks or {}
     if not ck.get("static_ok"):

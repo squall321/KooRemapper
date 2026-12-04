@@ -152,9 +152,9 @@ async def test_full_lifecycle(db, tmp_path):
         assert r.current_version == 1
 
         # ⑥ 검색 · 상세
-        found = await rsvc.search(db, u.id, q="stress")
+        found = await rsvc.search(db, u, q="stress")
         assert any(d["name"] == name and d["registered"] for d in found)
-        detail = await rsvc.get_detail(db, name, u.id)
+        detail = await rsvc.get_detail(db, name, u)
         assert detail["current_version"] == 1
         assert detail["versions"][0]["status"] == "registered"
     finally:
@@ -185,13 +185,13 @@ async def test_deprecate_keeps_running_with_warning(db):
         await db.refresh(r)
         note = rsvc.deprecation_note(r)
         assert note["deprecated"] is True and note["replaced_by"] == alt and alt in note["warning"]
-        detail = await rsvc.get_detail(db, old, u.id)
+        detail = await rsvc.get_detail(db, old, u)
         assert detail["deprecated"] is True and detail["replaced_by"] == alt and detail["warning"] == note["warning"]
         # 대신 쓸 것을 안 적은 내림은 「재현용으로만」.
         g = rsvc.deprecation_note(await rsvc.get_recipe(db, gone))
         assert g["replaced_by"] is None and "재현용" in g["warning"]
         # 찾기에서는 빠진다(옛 동작 그대로).
-        assert old not in {d["name"] for d in await rsvc.search(db, u.id, q=old)}
+        assert old not in {d["name"] for d in await rsvc.search(db, u, q=old)}
     finally:
         for n in (alt, gone):
             await db.execute(delete(Recipe).where(Recipe.name == n))
@@ -313,3 +313,74 @@ async def test_my_runs_and_mine_over_rest(db):
         await db.commit()
         await _cleanup(db, other, s2, name)
         await _cleanup(db, u, s, name)
+
+
+async def test_a_candidate_on_someone_elses_recipe_is_seen_and_run_by_both_but_registered_only_by_the_owner(db, tmp_path):
+    """사용자 결정 12-04 「보기 · 돌리기는 둘, 등록은 주인」 — 등록 전 판(초안 · 후보)을 보고 돌리는 것은 그 판을 올린 사람과 레시피 주인 ·
+    시스템 관리자, 등록은 레시피 주인 · 관리자만. 예전엔 레시피 주인만 보고 돌려서 남의 레시피에 올린 내 후보를 나는 못 돌렸고, 주인은
+    등록했다(등록 판을 남이 바꾸지 못하는 것은 그대로)."""
+    import httpx
+    from httpx import ASGITransport
+
+    from app.main import create_app
+    owner, s1 = await _mk(db)
+    me, s2 = await _mk(db)
+    other, s3 = await _mk(db)
+    admin, s4 = await _mk(db)
+    admin.is_system_admin = True
+    await db.commit()
+    name = f"t_{ulid.new().str.lower()[:12]}"
+    old_export = settings.recipe_export_dir
+    settings.recipe_export_dir = tmp_path / "recipes"
+    try:
+        r = Recipe(name=name, created_by=owner.id, origin="platform", current_version=1)
+        db.add(r)
+        await db.flush()
+        v1 = RecipeVersion(recipe_id=r.id, version=1, code="def run(r, p):\n    return 1\n", code_sha256="1" * 64, meta={},
+                           status="registered", created_by=owner.id, checks={"static_ok": True, "selftest_ok": True})
+        v2 = RecipeVersion(recipe_id=r.id, version=2, code="def run(r, p):\n    return 2\n", code_sha256="2" * 64, meta={},
+                           status="candidate", created_by=me.id, checks={"static_ok": True, "selftest_ok": True})
+        db.add_all([v1, v2])
+        await db.commit()
+        # 내가 올린 후보를 내가 돌려 근거를 남겼다(성공 · 쓸모 있었다 · 글 20자↑)
+        db.add(RecipeRun(id=ulid.new().str, recipe_id=r.id, version_id=v2.id, version=2, user_id=me.id, session_id=s2.id,
+                         status="succeeded", useful=True, note="남의 레시피에 올린 내 후보가 쓸모 있었다 — 충분히 긴 근거 글"))
+        await db.commit()
+
+        def hdr(u):
+            return {"Authorization": f"Bearer {security.create_access_token(u.id, u.token_version or 0)}"}
+        settings.ratelimit_enabled = False
+        async with httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+            async def detail(u):
+                return (await c.get(f"/api/v1/recipes/{name}", headers=hdr(u))).json()["data"]
+            d = await detail(me)                                  # 올린 사람 — 보고(코드) 돌리지만 등록 단추는 없다
+            v = {x["version"]: x for x in d["versions"]}
+            assert v[2]["code"] and v[2]["mine"] is True and v[1]["mine"] is False and d["can_register"] is False and d["mine"] is False
+            d = await detail(owner)                               # 주인 — 보고 등록한다
+            assert {x["version"]: x for x in d["versions"]}[2]["code"] and d["can_register"] is True
+            d = await detail(other)                               # 남 — 등록 전 판의 코드는 없다
+            assert {x["version"]: x for x in d["versions"]}[2]["code"] is None and d["can_register"] is False
+            d = await detail(admin)
+            assert {x["version"]: x for x in d["versions"]}[2]["code"] and d["can_register"] is True
+            # 찾기 — 볼 수 있는 등록 전 판이 있으면 has_draft(올린 사람 · 주인 · 관리자), 남은 아니다
+            for u, want in ((me, True), (owner, True), (admin, True), (other, False)):
+                rows = (await c.get("/api/v1/recipes", params={"q": name, "limit": 200}, headers=hdr(u))).json()["data"]["items"]
+                assert [x["has_draft"] for x in rows if x["name"] == name] == [want], (u.email, rows)
+            # 내가 등록하려면 거절 — 주인이 등록한다
+            r1 = await c.post(f"/api/v1/recipes/{name}/register", json={"version": 2}, headers=hdr(me))
+            assert r1.status_code == 400 and "레시피 주인" in r1.json()["message"], r1.text
+            r2 = await c.post(f"/api/v1/recipes/{name}/register", json={"version": 2}, headers=hdr(other))
+            assert r2.status_code == 400, r2.text                 # 남은 그 판을 보지도 못한다
+        # 돌리기가 쓰는 판 고르기 — 올린 사람 · 주인 · 관리자는 되고 남은 거절
+        for u in (me, owner, admin):
+            assert (await rsvc.get_version_code(db, name, 2, u))[1].version == 2
+        with pytest.raises(rsvc.RecipeServiceError, match="그 판을 올린 사람"):
+            await rsvc.get_version_code(db, name, 2, other)
+        reg = await rsvc.register(db, owner, name=name, version=2)
+        assert reg["status"] == "registered" and reg["superseded"] == 1
+    finally:
+        settings.recipe_export_dir = old_export
+        await db.rollback()
+        await _cleanup(db, me, s2, name)
+        for u, s in ((owner, s1), (other, s3), (admin, s4)):
+            await _cleanup(db, u, s, name)

@@ -126,7 +126,7 @@
   "recipe_run": {"ui": "/recipes/:name", "note": "「내 세션의 리포트로 돌리기」 — 판 · 내 세션 · 받는 종류 · 개수의 리포트 · 인자 JSON. MCP 의 wait_sec 대신 끝날 때까지 2초마다 실행을 묻는다(주소 ?run=) · 내 실행 목록(GET /recipes/{name}/runs)"},
   "recipe_propose": {"ui": "/recipes", "note": "「새 레시피 올리기」 — 이름 · 메타 칸 · 코드. 올린 뒤 그 레시피 화면(?proposed=)에서 후보 · 초안과 검사 결과를 본다"},
   "recipe_evaluate": {"ui": "/recipes/:name", "note": "성공한 실행의 「평가」 — 쓸모 · 까닭(20자 이상이면 등록 근거)"},
-  "recipe_register": {"ui": "/recipes/:name", "note": "「등록(관문)」 — 내가 올린 후보 판만 단추가 보인다(서버가 같은 관문을 다시 잰다)"},
+  "recipe_register": {"ui": "/recipes/:name", "note": "「등록(관문)」 — 레시피 주인 · 시스템 관리자에게만 단추가 보인다(can_register · 서버가 같은 검사 · 관문을 다시 잰다). 남의 레시피에 올린 내 후보는 보고 돌리되 등록은 주인이 한다고 말한다"},
   "recipe_deprecate": {"ui": "/recipes/:name", "note": "「레시피 내리기」 — 올린 사람 · 시스템 관리자에게만 보인다(까닭 · 대신 쓸 레시피 · 확인 창)"},
   "list_changes": {"ui": "src/shared/notify/NotifyProvider.tsx"},
   "auto_changes": {"ui": null, "reason": "포털 자동 파이프라인이 주기적으로 부르는 기계용 커서 피드(바뀐 세션 · 덱) — 사람은 /auto 에서 세션을 골라 같은 subject 를 짓는다"},

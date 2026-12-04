@@ -4867,14 +4867,16 @@ RemoveTaskAliasOut = _shape("RemoveTaskAliasOut", {
 RecipeSearchOut = _shape("RecipeSearchOut", {
     "items": "이 쪽의 레시피(등록 판 먼저 · '쓸모 있었다' 많은 것부터 · 같으면 이름) — 행마다 name · domain(report) · registered(등록 "
              "판이 있으면 true) · current_version(없으면 null) · meta(title · question · when_to_use · kinds · needs · inputs · params · "
-             "tags) · useful_count · has_draft(내가 올린 초안 · 후보가 있으면 true).",
+             "tags) · useful_count · has_draft(볼 수 있는 등록 전 판(초안 · 후보 — 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자)이 "
+             "있으면 true).",
     **_PAGE_FIELDS,
 })
 RecipeGetOut = _shape("RecipeGetOut", {
     "name": "레시피 이름",
     "domain": "영역(report)",
     "origin": "platform(이 플랫폼에서 올림) · git(씨앗 · 내보낸 파일에서 읽음)",
-    "mine": "내가 올린 레시피면 true — 내리기(recipe_deprecate)는 올린 사람 · 시스템 관리자만",
+    "mine": "내가 처음 만든 레시피(주인)면 true — 내리기(recipe_deprecate)는 주인 · 시스템 관리자만",
+    "can_register": "등록(recipe_register)할 수 있으면 true — 레시피 주인 · 시스템 관리자만",
     "current_version": "등록 판 번호 — 없으면 null",
     "deprecated_at": "내린 때 — 안 내렸으면 null",
     "deprecated_reason": "내린 까닭",
@@ -4882,7 +4884,7 @@ RecipeGetOut = _shape("RecipeGetOut", {
     "replaced_by": "내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null",
     "warning": "내린 레시피면 경고 한 문장(대신 쓸 레시피 포함) — 안 내렸으면 없다",
     "versions": "판(새 것부터) — version · status(draft · candidate · registered · superseded) · meta · checks · gate · code(볼 수 없으면 "
-                "null) · created_at · registered_at",
+                "null) · mine(내가 올린 판이면 true) · created_at · registered_at",
 })
 RecipeRunOut = _shape("RecipeRunOut", {
     "run_id": "실행 id — recipe_evaluate 에 넣는다",
@@ -5259,7 +5261,8 @@ async def recipe_search(
 ) -> RecipeSearchOut:
     """쌓인 레시피(빌드 없이 쌓이는 분석 함수)를 검색어 · 종류 · 태그로 찾는다 — 분석 · 비교 코드를 쓰기 전에 먼저 본다.
 
-    등록된 레시피와 내가 올린 초안 · 후보가 온다(내려진 것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
+    등록된 레시피와, 볼 수 있는 등록 전 판(초안 · 후보 — 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자)이 있는 레시피가 온다(내려진
+    것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
     것부터다. 쓸 만한 게 있으면 recipe_get 으로 코드 · 인자를 보고 recipe_run, 없으면 직접 분석하고 효과를 보면 recipe_propose 로
     올린다.
     돌려주는 것 — items(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
@@ -5277,10 +5280,11 @@ async def recipe_get(name: Annotated[str, Field(description=_A_RECIPE_NAME)], ct
     recipe_search.
     돌려주는 것 — `name` · `domain` · `origin`(platform 이 플랫폼에서 올림 · git 씨앗 · 내보낸 파일) · `current_version`(등록 판 —
     없으면 null) · `deprecated_at` · `deprecated_reason` · `deprecated`(내렸으면 true — 그래도 돈다) · `replaced_by`(대신 쓸 레시피) ·
-    `warning`(내렸을 때만) · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
-    후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 · 앞 판 호환) · gate(등록 근거) · code ·
-    created_at · registered_at).
-    ★코드는 등록 · 물러난 판과 내가 올린 판만 보인다 — 남의 초안 · 후보는 `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
+    `warning`(내렸을 때만) · `mine`(레시피 주인) · `can_register`(등록할 수 있나 — 주인 · 시스템 관리자) · `versions[]`(새 판부터 —
+    version · status(draft 자기 시험 실패 · candidate 후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 ·
+    앞 판 호환) · gate(등록 근거) · code · mine(내가 올린 판) · created_at · registered_at).
+    ★코드는 등록 · 물러난 판은 누구나, 등록 전 판(초안 · 후보)은 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 보인다 — 아니면
+    `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
     return await _get(ctx, f"/recipes/{_seg(name)}")
 
 
@@ -5298,7 +5302,7 @@ async def recipe_run(
                                                      '와 코드의 params.get(...)). 예 angles_over_threshold 는 {"metric": '
                                                      '"max_stress", "threshold": 300}. 비우면 {}(레시피의 기본값).')] = None,
     version: Annotated[int | None, Field(description="돌릴 판 번호 — 비우면 등록 판(current_version). 등록 전 판(초안 · 후보)은 "
-                                                     "올린 사람만 돌린다.")] = None,
+                                                     "그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 돌린다.")] = None,
     wait_sec: Annotated[int, Field(description="결과를 기다릴 최대 초(약 1초마다 확인 — 0 이하는 한 번만 본다). 기본 200. 도구 호출 "
                                                "기한(기본 540초)을 넘기면 오류로 끊기고 run_id 를 못 받으니 그보다 작게 둔다.")] = 200,
 ) -> RecipeRunOut:
@@ -5382,9 +5386,10 @@ async def recipe_register(
     name: Annotated[str, Field(description=_A_RECIPE_NAME)],
     ctx: Context,
     version: Annotated[int | None, Field(description="등록할 판 번호 — 비우면 지금 등록 판(current_version)이라, 새 후보를 등록하려면 "
-                                                     "꼭 넣는다(recipe_propose 응답의 version). 내가 올린 후보만 등록할 수 있다.")] = None,
+                                                     "꼭 넣는다(recipe_propose 응답의 version). 레시피 주인(처음 만든 사람) · 시스템 "
+                                                     "관리자만 등록한다 — 남의 레시피에 올린 후보는 그 주인이 등록한다.")] = None,
 ) -> RecipeRegisterOut:
-    """후보 판을 등록한다 — 사람 승인 없이 자동 관문만 넘으면 바로 모두가 검색 · 실행한다.
+    """후보 판을 등록한다(레시피 주인 · 시스템 관리자) — 사람 승인 없이 자동 관문만 넘으면 바로 모두가 검색 · 실행한다.
 
     recipe_propose → recipe_run → recipe_evaluate 뒤에 부른다. 관문 — 정적 검사 · 자기 시험 · (있으면)앞 판 호환 시험 통과, 이 판으로
     성공한 실데이터 실행 1건 이상, 그 실행에 「쓸모 있었다」 평가(글 20자 이상) 1건 이상. 못 넘으면 무엇이 빠졌는지 알려 준다

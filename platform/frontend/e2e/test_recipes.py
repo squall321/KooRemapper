@@ -56,6 +56,21 @@ def test_recipe_lifecycle(open_as, stack):
     expect(peer.get_by_role("button", name="레시피 내리기")).to_have_count(0)
     expect(peer.get_by_role("button", name="등록(관문)")).to_have_count(0)
 
+    # 동료가 내 레시피에 새 후보 v2 를 올린다 — 동료는 보고 돌리되 등록은 주인이 한다(사용자 결정 12-04 「보기 · 돌리기는 둘, 등록은 주인」)
+    code = ('def run(reports, params):\n    return {"reports": [{"report": rep.id, "n_cases": len(rep.cases), "v": 2} for rep in reports]}\n\n\n'
+            'def test_v2():\n    import recipe_kit\n    rep = recipe_kit.make_report(kind="sphere", cases=[{"case_key": "a"}])\n'
+            '    assert run([rep], {})["reports"][0] == {"report": rep.id, "n_cases": 1, "v": 2}\n')   # 앞 판(v1) 시험도 함께 통과해야 후보
+    got = stack.rest("peer", "POST", "/recipes/propose", json_body={"name": name, "code": code, "meta": {"title": "동료 후보"}})["data"]
+    assert (got["version"], got["status"]) == (2, "candidate"), got
+    peer.reload()
+    v2 = peer.get_by_role("listitem").filter(has=peer.get_by_role("button", name=re.compile(r"^v2")))
+    expect(v2.get_by_text("내가 올린 판")).to_be_visible()
+    expect(peer.get_by_label("판", exact=True).locator("option", has_text="v2")).to_have_count(1)     # 동료도 돌린다
+    expect(peer.get_by_text("레시피 주인 · 시스템 관리자가 등록합니다")).to_be_visible()
+    expect(peer.get_by_role("button", name="등록(관문)")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_label("등록할 후보 판").locator("option", has_text="v2")).to_have_count(1)        # 주인은 등록 단추에 v2
+
     # 내리기 — 까닭 · 확인 창 → 경고. 찾기에서는 빠진다
     page.get_by_label("내리는 까닭").fill("e2e 시험이 끝났다")
     page.get_by_role("button", name="레시피 내리기").click()

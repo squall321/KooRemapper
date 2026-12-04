@@ -120,6 +120,7 @@ function VersionRow({ v, open: initial }: { v: RecipeVersionRow; open: boolean }
         <ChevronRight size={14} className={open ? 'rotate-90 transition' : 'transition'} aria-hidden />
         <span className="font-medium">v{v.version}</span>
         <Badge tone={STATUS_TONE[v.status] ?? 'default'}>{STATUS_LABEL[v.status] ?? v.status}</Badge>
+        {v.mine && <Badge tone="running">내가 올린 판</Badge>}
         <span className="text-xs text-muted">올림 {fmtDate(v.created_at)}{v.registered_at ? ` · 등록 ${fmtDate(v.registered_at)}` : ''}</span>
       </button>
       {open && (
@@ -169,7 +170,7 @@ function RunCard({ d, onRun }: { d: RecipeDetail; onRun: (runId: string) => void
   useEffect(() => { setPicked([]) }, [sid])
   const parsed = parseParams(params)
   const problems: string[] = []
-  if (!v) problems.push(versions.length ? '돌릴 판을 고릅니다' : '돌릴 수 있는 판이 없습니다 — 등록 판이 없고 내가 올린 판도 아닙니다')
+  if (!v) problems.push(versions.length ? '돌릴 판을 고릅니다' : '돌릴 수 있는 판이 없습니다 — 등록 판이 없고 볼 수 있는 등록 전 판도 없습니다')
   if (picked.length < Math.max(1, min) || picked.length > max) problems.push(`리포트를 ${Math.max(1, min)} ~ ${max}개 고릅니다(지금 ${picked.length}개)`)
   if (parsed.error) problems.push(parsed.error)
 
@@ -189,7 +190,7 @@ function RunCard({ d, onRun }: { d: RecipeDetail; onRun: (runId: string) => void
     <Card>
       <CardHeader className="text-sm font-medium flex items-center gap-2"><Play size={14} className="text-primary" aria-hidden /> 내 세션의 리포트로 돌리기</CardHeader>
       <CardBody className="space-y-3 text-sm">
-        <p className="text-xs text-muted">격리 샌드박스에서 플랫폼 잡으로 돕니다(하나에 기본 180초까지). 결과 파일은 고른 세션의 산출로 남습니다. 등록 전 판(초안 · 후보)은 올린 사람만 돌립니다.</p>
+        <p className="text-xs text-muted">격리 샌드박스에서 플랫폼 잡으로 돕니다(하나에 기본 180초까지). 결과 파일은 고른 세션의 산출로 남습니다. 등록 전 판(초안 · 후보)은 그 판을 올린 사람과 레시피 주인 · 시스템 관리자만 돌립니다.</p>
         <div className="flex flex-wrap gap-3 items-end">
           <FormField label="판" className="w-48">
             <Select value={version} onChange={(e) => setVersion(e.target.value)}>
@@ -358,11 +359,13 @@ function MyRuns({ name, current, onPick }: { name: string; current: string; onPi
   )
 }
 
-/** 등록(내가 올린 후보 판 — 자동 관문) · 내리기(올린 사람 · 시스템 관리자). 서버가 같은 검사를 다시 한다. */
+/** 등록(후보 판 — 자동 관문 · 레시피 주인 · 시스템 관리자) · 내리기(주인 · 시스템 관리자). 서버가 같은 검사를 다시 한다. */
 function ManageCard({ d }: { d: RecipeDetail }) {
   const { user } = useAuth()
   const qc = useQueryClient()
-  const candidates = d.mine ? d.versions.filter((v) => v.status === 'candidate') : []
+  const candidates = d.can_register ? d.versions.filter((v) => v.status === 'candidate') : []
+  // 남의 레시피에 올린 내 후보 — 보고 돌리고 평가는 내가, 등록은 주인이 한다(사용자 결정 12-04)
+  const myWaiting = d.can_register ? [] : d.versions.filter((v) => v.status === 'candidate' && v.mine)
   const [ver, setVer] = useState<string>(candidates[0] ? String(candidates[0].version) : '')
   const [regMsg, setRegMsg] = useState<string | null>(null)
   const [regErr, setRegErr] = useState<string | null>(null)
@@ -385,7 +388,7 @@ function ManageCard({ d }: { d: RecipeDetail }) {
     onSuccess: () => { setDepErr(null); refresh() },
     onError: (e) => setDepErr(errorMessage(e)),
   })
-  if (!candidates.length && !canDeprecate && !regMsg) return null
+  if (!candidates.length && !canDeprecate && !regMsg && !myWaiting.length) return null
   return (
     <Card>
       <CardHeader className="text-sm font-medium">등록 · 내리기</CardHeader>
@@ -409,6 +412,10 @@ function ManageCard({ d }: { d: RecipeDetail }) {
             {regMsg && <div role="status" className="text-xs text-success">{regMsg}</div>}
             {regErr && <div role="alert" className="text-xs text-danger whitespace-pre-wrap">{regErr}</div>}
           </div>
+        )}
+        {myWaiting.length > 0 && (
+          <p className="text-xs text-muted">내가 올린 후보 {myWaiting.map((v) => `v${v.version}`).join(' · ')} 은 레시피 주인 · 시스템 관리자가 등록합니다 —
+            그 판으로 돌린 실행과 「쓸모 있었습니다」 평가(관문 근거)는 내가 남길 수 있습니다.</p>
         )}
         {canDeprecate && (
           <div className="space-y-2 border-t border-border pt-3">

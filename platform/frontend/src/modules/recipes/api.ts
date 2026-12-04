@@ -36,8 +36,10 @@ export interface RecipeVersionRow {
   meta: RecipeMeta
   checks: RecipeChecks | null
   gate: Record<string, unknown> | null
-  /** 등록 · 물러난 판과 내가 올린 판만 — 남의 초안 · 후보는 null */
+  /** 등록 · 물러난 판은 누구나, 등록 전 판(초안 · 후보)은 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 — 아니면 null */
   code: string | null
+  /** 내가 올린 판인가 */
+  mine?: boolean
   created_at: string
   registered_at: string | null
 }
@@ -45,7 +47,10 @@ export interface RecipeDetail {
   name: string
   domain: string
   origin: 'platform' | 'git' | string
+  /** 레시피 주인(처음 만든 사람)인가 */
   mine: boolean
+  /** 등록할 수 있나 — 레시피 주인 · 시스템 관리자(사용자 결정 12-04) */
+  can_register?: boolean
   current_version: number | null
   deprecated_at: string | null
   deprecated_reason: string | null
@@ -151,7 +156,8 @@ export function parseParams(text: string): { value?: Record<string, unknown>; er
   }
 }
 
-/** 돌릴 수 있는 판 — 등록 판(누구나) · 내가 올린 초안 · 후보(올린 사람만 — 서버 get_version_code 와 같은 규칙). 새 판부터. */
+/** 돌릴 수 있는 판 — 등록 · 물러난 판(누구나) · 등록 전 판(초안 · 후보)은 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자(서버
+ *  get_version_code 와 같은 규칙 — 서버가 그때만 code 를 싣는다). 새 판부터. */
 export function runnableVersions(d: RecipeDetail): RecipeVersionRow[] {
-  return d.versions.filter((v) => v.status === 'registered' || v.status === 'superseded' || d.mine)
+  return d.versions.filter((v) => v.status === 'registered' || v.status === 'superseded' || v.code != null)
 }

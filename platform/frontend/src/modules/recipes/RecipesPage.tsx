@@ -110,7 +110,7 @@ export function RecipesPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
                       {r.registered ? <Badge tone="succeeded">등록 v{r.current_version}</Badge> : <Badge tone="running">등록 전</Badge>}
-                      {r.has_draft && <Badge tone="default" title="내가 올린 초안 · 후보가 있습니다">내 초안 · 후보</Badge>}
+                      {r.has_draft && <Badge tone="default" title="볼 수 있는 등록 전 판(초안 · 후보)이 있습니다 — 내가 올린 판 · 내 레시피의 판(관리자는 모두)">초안 · 후보 있음</Badge>}
                       {(r.meta.kinds ?? []).map((k) => <Badge key={k}>{label(REPORT_KIND_LABEL, k)}</Badge>)}
                       {(r.meta.tags ?? []).map((t) => (
                         <button key={t} type="button" className="text-[11px] text-muted hover:text-primary" onClick={() => set({ tag: t })}
