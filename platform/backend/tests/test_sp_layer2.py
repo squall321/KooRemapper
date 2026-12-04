@@ -557,6 +557,34 @@ async def test_a_reused_old_key_is_not_resolved_away(db):
         await db.rollback()
 
 
+@pytest.mark.parametrize("reuse", ["deprecated", "deleted"])
+async def test_a_deprecated_or_deleted_reuse_of_an_old_key_does_not_hide_the_rename_move(db, reuse):
+    """사용자 결정 12-03 13e — A→B 로 바뀐 뒤 허브가 A 를 다시 쓴 행이 그만 쓴 것이거나 지워진 것이면 이름 바뀜을 가리지 않는다. 층 2 는 우리
+    A@dv1 을 B 로 옮기고(같은 개정 행), A 라는 이름은 B 로 푼다(옛 과제명 — 살아 있는 과제가 정한다). 예전엔 어떤 허브 행이든 A 로 있으면
+    이름 바뀜을 빼 A@dv1 이 옛 이름에 남았고, 그만 쓴 A 면 새 리포트도 그만 쓴 A 에 이었다."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        rep = _report(project=a, code="dv1")
+        key = await _rev(db, rep, a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3",
+                                        **({"status": "deprecated"} if reuse == "deprecated" else {"deleted": True})})
+        row = (await db.execute(select(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a,
+                                                         OntoObject.source == SOURCE_HUB))).scalar_one()
+        assert (row.status == "deprecated") if reuse == "deprecated" else row.deleted, "이 시험은 A 를 다시 쓴 허브 행을 만든다"
+        assert (await onto.renamed_keys(db, onto.TYPE_TASK)).get(a) == b
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == b
+        got = await onto.reflect_after_sync(db)
+        assert got["revisions"] >= 1 and not got["deferred"], got
+        assert await _rev_obj(db, key) is None and (await _rev_obj(db, f"{b}@dv1")) is not None, "A@dv1 을 B 로 옮기지 않았다"
+        assert [x["code"] for x in await onto.history(db, b)] == ["dv1"]
+        assert await onto.resolve_task(db, a) == (b, "previous_key"), "A 라는 이름을 B 로 풀지 않았다"
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_model_is_followed_in_the_revision(db):
     t = _tag()
     task, m1, m2 = f"L2T-{t}", f"M1-{t}", f"M2-{t}"

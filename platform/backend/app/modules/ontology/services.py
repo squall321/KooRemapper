@@ -1471,26 +1471,33 @@ MOVE_MERGE = "hub_merge"
 _HOPS = 10      # 합침 · 바뀜이 줄줄이 이어질 때 따라가는 한도 — 데이터가 돌아도 멈춘다
 
 
+def _reused_live(type_slug: str):
+    """옛 key 를 **다시 쓴** 허브 행 가운데 이름 바뀜을 가리는 것 — 살아 있고(지워지지 않음) 그만 쓰지 않은 행. 그만 쓴(deprecated) 행은
+    살아 있는 객체가 정한다는 규칙(사용자 결정 11-12)대로 바뀐 이름을 가리지 못하고, 지워진 행(합쳐짐 · 옮김 포함)이 쓴 옛 key 는 바뀐
+    이름을 따른다(사용자 결정 12-03 13e — 예전엔 어떤 허브 행이든 그 key 로 있으면 이름 바뀜을 뺐다)."""
+    return (OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(False),
+            OntoObject.status.is_distinct_from("deprecated"))
+
+
 async def renamed_keys(db, type_slug: str) -> dict[str, str]:
-    """(옛 key → 지금 key). 그 옛 key 로 허브 행이 다시 있으면 뺀다 — 다시 쓰인 식별자다(지금 key 로 살아 있다)."""
+    """(옛 key → 지금 key). 그 옛 key 로 살아 있는(지워지지 않고 그만 쓰지 않은) 허브 행이 다시 있으면 뺀다 — 다시 쓰인 식별자다(지금
+    key 로 살아 있다 — `_reused_live`). 층 2 의 이름 바뀜 옮기기 · 코어 다리의 옛 key 일치 · 사람 다리 끝 따라가기가 이것을 쓴다."""
     pairs = [(o, k) for o, k in (await db.execute(select(OntoPreviousKey.old_key, OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug))).all() if o and k and o != k]
     if not pairs:
         return {}
     live = set((await db.execute(select(OntoObject.key).where(
-        OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB,
-        OntoObject.key.in_([o for o, _ in pairs])))).scalars())
+        *_reused_live(type_slug), OntoObject.key.in_([o for o, _ in pairs])))).scalars())
     return {o: k for o, k in pairs if o not in live}
 
 
 async def current_key(db, type_slug: str, key: str) -> str:
-    """옛 식별자면 지금 것으로, 아니면 그대로(키트 §6 — 못 찾으면 옛 → 새 로 풀어 다시 찾는다)."""
+    """옛 식별자면 지금 것으로, 아니면 그대로(키트 §6 — 못 찾으면 옛 → 새 로 풀어 다시 찾는다). 그 key 를 다시 쓴 허브 행이 지워졌거나
+    그만 쓴 것이면 바뀐 이름을 따른다(`renamed_keys` 와 같은 규칙 — `_reused_live`)."""
     key = (key or "").strip()
     if not key:
         return key
-    if (await db.execute(select(OntoObject.id).where(
-            OntoObject.type_slug == type_slug, OntoObject.key == key,
-            OntoObject.source == SOURCE_HUB))).first() is not None:
+    if (await db.execute(select(OntoObject.id).where(*_reused_live(type_slug), OntoObject.key == key))).first() is not None:
         return key
     now = (await db.execute(select(OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key))).scalar_one_or_none()
