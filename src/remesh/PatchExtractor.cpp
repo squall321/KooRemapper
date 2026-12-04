@@ -444,6 +444,25 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
         for (const auto& kv : origToPatchIdx) {
             patch.patchToOrig[kv.second] = kv.first;
         }
+        // 패치 밖 요소가 쓰는 모서리(두 끝이 다 패치 절점) — 엉킨 덱에서 패치 안 뒤집기가 같은 모서리를 새로 지으면 밖 요소와 겹친다(δ7b)
+        {
+            std::set<std::pair<int, int>> outside;
+            for (const auto& [nid, pidx] : origToPatchIdx) {
+                auto it = nodeToElems.find(nid);
+                if (it == nodeToElems.end()) continue;
+                for (int eid : it->second) {
+                    if (patchTets.count(eid)) continue;
+                    const Element& oe = mesh.elements.at(eid);
+                    for (const auto& [i, j] : topo::edgesOf(oe.type)) {
+                        auto a = origToPatchIdx.find(oe.nodeIds[i]);
+                        auto b = origToPatchIdx.find(oe.nodeIds[j]);
+                        if (a == origToPatchIdx.end() || b == origToPatchIdx.end() || a->second == b->second) continue;
+                        outside.insert({std::min(a->second, b->second), std::max(a->second, b->second)});
+                    }
+                }
+            }
+            patch.task.outsideEdges.assign(outside.begin(), outside.end());
+        }
 
         // 5b. node positions
         patch.task.nodes.resize(origToPatchIdx.size());

@@ -2574,7 +2574,8 @@ static int runMain(int argc, char* argv[]) {
             console.println("    min_dihedral_deg: 10.0");
             console.println("");
             console.println("Backends:");
-            console.println("  localimprove   smoothing + 2-3 face-edge swap + subdivide.");
+            console.println("  localimprove   smoothing + 2-3 / 3-2 flips + interior edge split, each kept");
+            console.println("                 only when the worst scaled Jacobian it touches rises.");
             console.println("                 No external lib. Always available.");
             console.println("  tetgen         constrained Delaunay tetrahedralization via");
             console.println("                 third_party/tetgen. Build flag KOOREMAPPER_BUILD_TETGEN");

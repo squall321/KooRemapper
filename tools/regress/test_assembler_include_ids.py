@@ -364,10 +364,10 @@ def main():
     lane(binary, "matswap(위치 인자)", ["matswap", "@MODEL@", "rubber.k", "1", "@OUT@.k"], cubes, None,
          ["HOURGLASS", "CURVE", "SECTION", "MAT"], extra_files=[rubber])
     tet_src = open(os.path.join(HERE, "test_misc_ops_yaml_parsing.py"), encoding="utf-8").read()
-    s = tet_src.index('TET_MODEL = """') + len('TET_MODEL = """')
-    tet = tet_src[s:tet_src.index('"""', s)].splitlines()
+    s = tet_src.index('OCTA_MODEL = """') + len('OCTA_MODEL = """')
+    tet = tet_src[s:tet_src.index('"""', s)].splitlines()   # localimprove 가 긴 대각선을 갈라 절점 · 요소를 낸다(2026-12-04 δ7b)
     lane(binary, "tetremesh", ["tetremesh"], tet,
-         "model: @MODEL@\noutput: @OUT@.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.9\n", ["mesh"])
+         "model: @MODEL@\noutput: @OUT@.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.3\n", ["mesh"])
     g = tempfile.mkdtemp(prefix="aii_cc_")
     try:
         shutil.copy2(os.path.join(EX, "cclip", "gen_board.yaml"), g)

@@ -141,8 +141,10 @@ def main():
     tet_src = open(os.path.join(HERE, "test_misc_ops_yaml_parsing.py"), encoding="utf-8").read()
     s = tet_src.index('TET_MODEL = """') + len('TET_MODEL = """')
     tet = tet_src[s:tet_src.index('"""', s)].splitlines()
-    issuer(binary, "tetremesh", "tetremesh", tet,
-           "model: @MODEL@\noutput: @OUT@.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.9\n")
+    s = tet_src.index('OCTA_MODEL = """') + len('OCTA_MODEL = """')
+    octa = tet_src[s:tet_src.index('"""', s)].splitlines()   # localimprove 가 긴 대각선을 갈라 절점을 낸다(2026-12-04 δ7b)
+    issuer(binary, "tetremesh", "tetremesh", octa,
+           "model: @MODEL@\noutput: @OUT@.k\nbackend: localimprove\nquality:\n  min_jacobian: 0.3\n")
     tetremesh_passthrough(binary, tet)
 
     g = tempfile.mkdtemp(prefix="sni_cc_")
