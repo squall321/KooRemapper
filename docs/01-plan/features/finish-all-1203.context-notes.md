@@ -219,3 +219,35 @@
   2026-11-28). 마이그레이션 0034 — 판 · 별칭은 0034 때로, 짝은 지금 값(위 「이미 있는 값」) · 따로 만든 빈 DB 에서 head 올림 · 0033 으로 내림 ·
   다시 올림을 잼(0033 때 넣은 판 · 별칭은 0034 때로 차고 허브 행은 빈 채 · 그 DB 는 지움). 탐침 둘(재사용 행 지움 · X → A 의 짝 지움)은 층 1 ·
   키트 쪽이라 남은 것 (1) (2) 로 물었다.
+
+## 12. 사용자 결정 열둘째 묶음(12-04 — C++ δ6a · δ6b 보고에서)
+- 범위 「열셋 모두 고친다」 — 물결마다 기존 결함이 나온다(δ4 3 · δ5 9 · δ6a 10 · δ6b 3). 열린 열셋을 이번 판에 모두 제대로 고친다 —
+  elform · convert 가 *SECTION_*_TITLE 의 ELFORM 을 안 바꿈(말뭉치 204 덱) · 맨 셸 덧카드(THICKNESS · BETA · MCID · OFFSET)를 refine ·
+  차수 바꿈이 버림 · tetremesh localimprove 의 망가진 메시 · generate 의 틈 난 사면체 덱 · merge SECID 겹침 · 두 줄 TSHELL 읽기 ·
+  strict 의 SHELL_DOF Card 5 빠짐 · 맨 두께 셸 → 육면체 · hex20 의 ELFORM 23 다시 바꿈 · ORTHO 버림 둘(이월 remesh · disconnect full) ·
+  elform 내림의 _TET4TOTET10 · offset contact 층 여럿 · tetgen.min_dihedral_deg 무시.
+- δ6a 설계 「권고대로 모두」 — 거절 유지 넷(_DOF 쪼개기 · 2차 쪼개기 · 두께 셸 BETA · COMPOSITE 쪼개기 · offset 의 2차 원천 tshell · shell ·
+  czm · contact · both · dual 과 TET10 원천) · 짓기 넷(셸 COMPOSITE quad8 은 층 카드 그대로 · fillet 이 변환 옵션 육면체를 사면체로 나눌 때
+  자식에 _TET4TOTET10 · restack · merge · tetremesh · meshfix 는 부모가 모두 같은 키워드 · 덧카드일 때만 물려줌 · 방향 돌리기를 squeeze ·
+  indent · applyfold · shellmap · 이월 transform/morph 로) · hfdamp 의 COMPOSITE 셸은 가장 빠른 층.
+- 권고 없던 셋 「셋 다 짓는다」 — disconnect czm + 2차 면은 중간절점까지 묶기(방법은 재서 제안) · disconnect full + 두께 셸은 건너뛰고
+  경고 · unfold 2차는 펼친 뒤 모서리 가운데에 중간절점을 다시 둔다.
+- tetremesh localimprove 「고친다」 — 이번 판에(크다).
+- generate 「칸마다 방향을 번갈아」 — 다섯 사면체 나눔을 칸의 짝 · 홀(i+j+k)로 뒤집어 대각선을 맞춘다(사면체 수 그대로).
+- TetGen 없는 빌드 「localimprove 로 경고 뒤 전환」 — backend: tetgen 인데 TetGen 이 없으면 경고 한 줄 뒤 localimprove.
+- 라이선스 「고지 파일을 넣는다」 — THIRD_PARTY_NOTICES(TetGen · gmsh · 그 밖) · 각 LICENSE 사본을 리포 · Drive 판 · SIF 에, README 라이선스
+  절을 고친다. AGPL 소스 제공 방법은 사용자가 정해 알려 준다.
+- YAML 탭 「말뭉치를 재고 rc 1」 — `- x<TAB>` · `c:<TAB>2` 도 PyYAML 처럼 rc 1(「탭 대신 빈칸」). 저장소 · /data YAML 을 먼저 세어 걸리는
+  실물 설정을 보고.
+
+## 13. 사용자 결정 열셋째 묶음(12-04 — 열한째 묶음 고침 보고에서)
+- 키트 규칙 5 「키트 쪽에 알리고 층 1 은 키트대로」 — 허브가 B(옛 A)를 다시 보낼 때마다 거울의 다시 쓴 A 행이 지워진다(규칙 5 와 key 재사용이
+  부딪힘 · 탐침으로 잼). SP(키트 주인)에 재현과 함께 알릴 글을 우리가 쓰고, 층 1 은 키트 지시대로 둔다 — 키트가 바뀌면 따른다(StepForge 와
+  같은 꼴).
+- 짝 지우기 「좁힌다」 — 다른 것이 옛 key 로 이름을 바꾸면(X → A) A→B 짝이 지워지던 것(11-15 의 돌아옴 A→B→A 지우기가 넓었다 · 우리 코드).
+  같은 것이 A 로 돌아올 때(제 자신을 가리키는 짝)만 걷는다.
+- 코어 다리 사람 선 「같은 규칙으로」 — 판 · 별칭처럼 이름 바뀜을 처음 받은 때보다 먼저 만든 선만 새 key 로 따라간다(반영 ④).
+- 0034 올리는 차례 「워커를 멈추고 올린다」 — dev · cae00 모두 워커(받기 포함) 멈춤 → 마이그레이션 → 새 코드로 재기동. cae00 §1-24 에 그 줄과
+  올리기 전 마지막 받기의 미룬 수(reflected.deferred)가 0 인지 보는 줄.
+- 읽기 ⓑ 「이 읽기대로」 — 만들어질 때 A 가 무엇을 뜻했는지로 가른다. 옛 이름 A 가 아직 B 로 풀리던 동안(다시 쓴 A 행이 없거나 · 그만 썼거나
+  · 지웠거나 · 안 보이던 때) A 로 만든 판 · 별칭은 B 로, 다시 쓴 A 가 그 이름을 가리던 때 만든 것은 재사용 A 의 것.

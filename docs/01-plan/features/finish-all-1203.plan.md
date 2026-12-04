@@ -31,7 +31,7 @@ C++ 갈래(γ · δ 일부 · `section-yaml`)는 다음 바이너리 판에 함�
 3. 호환 빌드 — builder.sif 세 단계 -j8(헤더가 바뀌었다) · **TetGen 켬**(δ6b) · glibc 최댓값 ≤ 2.35(SmartTwinPreprocessor 상한) ·
    build/linux/bin · platform/backend/bin 에 설치 · build-cli.sh(cli.sif).
 4. pyKooCAE — 굽는 중이 아닌지 묻고 `scripts/stage-to-appt313.sh --check` → 스테이징 → 굽기는 그쪽에 알린다(계산노드 SIF 는 그쪽 몫).
-5. dev — 잡 확인(도는 잡 없음) → backup-db.sh → migrate.sh(0030 ~ 0033) → build-frontend.sh(pnpm install — CodeMirror 6 새 의존) →
+5. dev — 잡 확인(도는 잡 없음) → 워커 멈춤(받기 포함 — 13절) → backup-db.sh → migrate.sh(0030 ~ 0034) → build-frontend.sh(pnpm install — CodeMirror 6 새 의존) →
    API · 워커 재기동 → MCP stop → 목록에서 빠짐 확인 → `platform/infra/scripts/start.sh`(도구 135 + U5).
 6. 스모크 — 여섯(도구 수 · 29 · 64 · 59 · 26 · 19) · allops(새 바이너리로 플랫폼 전 op) · 살아 있는 API(바뀐 것 목록 · 캠페인 · op 검사 ·
    계약 /me/tokens) · 콘솔 화면 Playwright(다섯 업무 · 캠페인 · op 편집기).
