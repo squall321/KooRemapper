@@ -218,7 +218,10 @@ async def rename_session_part(
     os.replace(tmp, path)
     f.sha256 = await asyncio.to_thread(storage.sha256_of, path)
     f.size_bytes = len(new)
+    # 안쪽 묶음(modelmeta)도 새 묶음으로 — 제자리에서 고치면 옛 값도 함께 바뀌어 JSON 칸이 「안 바뀜」 으로 보이고 저장되지 않는다
     meta = dict(f.meta or {})
+    if isinstance(meta.get("modelmeta"), dict):
+        meta["modelmeta"] = dict(meta["modelmeta"])
     for holder in (meta, meta.get("modelmeta") if isinstance(meta.get("modelmeta"), dict) else None):
         if holder is None or not isinstance(holder.get("parts"), list):
             continue

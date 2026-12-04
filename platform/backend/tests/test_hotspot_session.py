@@ -263,6 +263,10 @@ async def test_rename_session_part(client, user):
     r = await client.post(f"{API}/sessions/{sid}/files", headers=h, files=[("files", ("box.k", DECK, "application/octet-stream"))])
     assert r.status_code in (200, 201), r.text
     fid = (await client.get(f"{API}/sessions/{sid}/files", headers=h)).json()["data"][0]["id"]
+    async with SessionLocal() as s:          # 업로드 메타의 파트 표(바이너리 info 꼴) — 바이너리가 없는 박스에서도 같은 꼴을 둔다
+        row = await s.get(SessionFile, fid)
+        row.meta = {**(row.meta or {}), "modelmeta": {"parts": [{"pid": 1, "title": "Front\\Metal"}, {"pid": 2, "title": "Front\\Wall"}]}}
+        await s.commit()
     r = await client.patch(f"{API}/sessions/{sid}/parts/2", headers=h, json={"file_id": fid, "title": "Wall_v2"})
     assert r.status_code == 200, r.text
     d = r.json()["data"]
@@ -270,7 +274,10 @@ async def test_rename_session_part(client, user):
     got = (await client.get(f"{API}/sessions/{sid}/files/{fid}/download", headers=h)).content
     assert got == DECK.replace(b"Front\\Wall\r\n", b"Wall_v2\r\n") and d["sha256"] == hashlib.sha256(got).hexdigest()
     async with SessionLocal() as s:
-        assert (await s.get(SessionFile, fid)).sha256 == d["sha256"]
+        row = await s.get(SessionFile, fid)
+        assert row.sha256 == d["sha256"]
+        # 메타의 파트 제목도 저장된다(예전에는 안쪽 modelmeta 를 제자리에서 고쳐 JSON 칸이 「안 바뀜」 으로 보여 저장되지 않았다 — 콘솔 U5 e2e 가 잡음)
+        assert [(p["pid"], p["title"]) for p in row.meta["modelmeta"]["parts"]] == [(1, "Front\\Metal"), (2, "Wall_v2")], row.meta
     for pid, body in ((77, {"file_id": fid, "title": "x"}), (1, {"file_id": fid, "title": "한글"}), (1, {"file_id": fid, "title": "x" * 71}),
                       (1, {"file_id": fid}), (1, {"file_id": fid, "title": "x", "z": 1})):
         r = await client.patch(f"{API}/sessions/{sid}/parts/{pid}", headers=h, json=body)
