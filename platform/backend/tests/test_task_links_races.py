@@ -623,6 +623,82 @@ async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_pas
         await _drop(uid, sid, [old1, new1, old2, new2])
 
 
+async def test_the_rename_round_does_not_wait_on_a_report_linked_after_its_first_lock_and_a_session_delete_goes_through(
+        db, monkeypatch):
+    """최종 검토 12-04 — 층 2 반영은 옮길 선의 리포트 행을 한꺼번에 먼저 잠근다(id 차례). 그 뒤 옮기기(`move_task_revisions`)가 그새 같은 판에
+    이어진 리포트까지 다시 잠그는데, 예전엔 그것을 **기다렸다**(아직 판 이름을 쥐지 않아서). 늦게 온 리포트(lo)의 id 가 먼저 쥔 것(hi)보다
+    작으면 id 차례가 깨진다 — 세션 지우기가 세션 → lo 를 쥐고 hi 를 기다리는 동안 반영이 hi 를 쥐고 lo 를 기다려 교착했다(40P01 — 무작위
+    겹치기 약 1000 회에 6 ~ 7). 이제 첫 잠금 뒤에 아직 안 쥔 리포트는 기다리지 않고 그 과제를 미룬다(늦은 리포트와 같은 길 — `deferred`).
+    세션 지우기는 반영이 끝난 뒤 그대로 지운다."""
+    from sqlalchemy.exc import DBAPIError
+
+    from app.modules.sessions import services as ssvc
+    t = _tag()
+    old, new = f"DLK-{t}", f"DLK2-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, old, task_code=f"C-{t}")
+        lo, hi = sorted([await _rep(db, uid, sid, project=old, code="dv1") for _ in range(2)])
+        async with SessionLocal() as s:                          # hi 만 old@dv1 에 있다(손 확정)
+            assert (await onto.set_revision(s, await s.get(ImpactReport, hi), task_key=old, code="dv1",
+                                            source="manual", decided_by="kim@x"))["ok"]
+            await s.commit()
+        first_lock_done, go = asyncio.Event(), asyncio.Event()
+        real_move = onto.move_task_revisions
+
+        async def paused_move(sdb, *a, **k):                     # 반영의 첫 잠금(hi) 뒤 · 옮기기 앞에서 멈춘다
+            first_lock_done.set()
+            await go.wait()
+            return await real_move(sdb, *a, **k)
+
+        monkeypatch.setattr(onto, "move_task_revisions", paused_move)
+        out: dict = {}
+
+        async def reflect():
+            async with SessionLocal() as s:
+                try:
+                    await sp_core.save_rows(s, onto.TYPE_TASK, [{"key": new, "label": new, "status": "active",
+                                                                 "updated_at": "T2", "renamed_from": old,
+                                                                 "previous_keys": [old], "properties": {}}])
+                    out["reflect"] = await onto.reflect_after_sync(s)
+                except DBAPIError as exc:
+                    out["reflect"] = f"db:{getattr(exc.orig, 'sqlstate', None)}"
+                finally:
+                    await s.rollback()                           # 이 이름 바뀜은 남기지 않는다(공유 DB) — 잠금만 겹친다
+
+        async def delete_session():
+            async with SessionLocal() as s:
+                try:
+                    await ssvc.delete_session(s, await s.get(Session, sid))
+                    out["delete"] = "ok"
+                except DBAPIError as exc:
+                    await s.rollback()
+                    out["delete"] = f"db:{getattr(exc.orig, 'sqlstate', None)}"
+
+        tr = asyncio.create_task(reflect())
+        await asyncio.wait_for(first_lock_done.wait(), 15)       # 반영이 hi 를 쥐었다
+        async with SessionLocal() as s:                          # 그사이 lo 가 같은 옛 판에 이어진다(손 확정 · 커밋)
+            assert (await onto.set_revision(s, await s.get(ImpactReport, lo), task_key=old, code="dv1",
+                                            source="manual", decided_by="lee@x"))["ok"]
+            await s.commit()
+        td = asyncio.create_task(delete_session())               # 세션 → lo(잡음) → hi(반영이 쥠 — 기다림)
+        async with SessionLocal() as probe:
+            for _ in range(200):                                 # 세션 지우기가 hi 를 기다리는 것이 DB 에 보일 때까지(10초 안전망)
+                if (await probe.execute(text(
+                        "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid "
+                        "where not l.granted and a.query ilike '%impact_reports.session_id%for update%'"))).scalar():
+                    break
+                await asyncio.sleep(0.05)
+            await probe.rollback()
+        go.set()                                                 # 옮기기가 {lo, hi} 를 다시 잠근다 — lo 는 세션 지우기가 쥐었다
+        await asyncio.wait_for(asyncio.gather(tr, td), 60)
+        assert out["delete"] == "ok", f"세션 지우기가 교착의 희생이 됐다: {out}"
+        assert isinstance(out["reflect"], dict), f"반영이 교착의 희생이 됐다: {out}"
+        assert (out["reflect"]["deferred"], out["reflect"]["revisions"]) == (1, 0), out["reflect"]
+    finally:
+        await _drop(uid, sid, [old, new])
+
+
 # ── 기계 판에 손 확정 — 그 판에 옛 선으로 얹힌 남의 리포트도 잠근다(재검토 11-15 RF-B-1) ────────────
 
 async def _unstamp(*rids: str) -> None:

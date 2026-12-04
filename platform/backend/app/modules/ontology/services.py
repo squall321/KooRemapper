@@ -63,12 +63,18 @@ class ReportsBusy(Exception):
 
 
 _NAMES_HELD = "onto_rev_names_tx"     # 판 이름 잠금을 쥔 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
+_REPORTS_FIRST = "onto_reports_first_tx"   # 층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
+
+
+def _marked(db, name: str) -> bool:
+    """이 세션의 지금 바깥 트랜잭션에 그 표시가 있나(약한 참조 — 그 트랜잭션이 끝나면 표시도 뜻을 잃는다)."""
+    ref, tx = db.info.get(name), db.sync_session.get_transaction()
+    return ref is not None and tx is not None and ref() is tx
 
 
 def _names_held(db) -> bool:
     """이 세션의 지금 바깥 트랜잭션이 판 이름 잠금을 쥐었나(트랜잭션 잠금이라 그 트랜잭션이 끝나면 풀린다)."""
-    ref, tx = db.info.get(_NAMES_HELD), db.sync_session.get_transaction()
-    return ref is not None and tx is not None and ref() is tx
+    return _marked(db, _NAMES_HELD)
 
 
 async def lock_reports(db, ids, *, wait: bool = True) -> set[str]:
@@ -84,12 +90,15 @@ async def lock_reports(db, ids, *, wait: bool = True) -> set[str]:
     그 저장점만 되감고 `ReportsBusy` 다(부르는 쪽 — 옮기기 — 가 미룬다). 이미 쥔 행은 NOWAIT 이어도 그대로 잠긴다.
     `wait=False` 면 판 이름을 쥐기 전에도 기다리지 않는다 — 관리자가 누른 합침 옮기기가 쓴다(재검토 11-14 F-08 — 누름이 그 리포트를
     쥔 트랜잭션이 끝날 때까지 답 없이 기다렸다).
+    ★층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 트랜잭션(`reflect_after_sync` — `_REPORTS_FIRST`)도 그 뒤로는 리포트를 기다리지 않는다.
+    그 뒤에 만나는 리포트는 그새 이어진 것이라 id 가 먼저 쥔 것보다 작을 수 있다 — 기다리면 id 차례가 깨져 세션 지우기(세션 → 리포트 id
+    차례)와 교착했다(최종 검토 12-04 — 옮기기가 판 이름을 쥐기 전의 첫 잠금이 기다렸다). 못 잠그면 위와 같이 `ReportsBusy`(그 과제를 미룬다).
     """
     keys = sorted({str(i) for i in ids if i})
     if not keys:
         return set()
     stmt = select(ImpactReport.id).where(ImpactReport.id.in_(keys)).order_by(ImpactReport.id)
-    if wait and not _names_held(db):
+    if wait and not _names_held(db) and not _marked(db, _REPORTS_FIRST):
         return set((await db.execute(stmt.with_for_update())).scalars().all())
     try:
         async with db.begin_nested():
@@ -1829,7 +1838,8 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     ③ 이름을 쥔 뒤 판 행을 **새로 읽고**(기다리는 동안 사람이 판 칸을 고쳤을 수 있다 — 예전엔 잠그기 전에 읽은 판 객체로 덮어
     `rev_source` · `decided_by` · `note` 가 사라졌다, 재검토 11-12 rr6) 그새 이어진 리포트(늦게 온 선)도 잠근다. 판 이름을 쥔 뒤에는
     리포트를 기다리지 않는다(NOWAIT) — 늦게 온 리포트를 다른 트랜잭션이 쥐고 있거나 그새 옮길 판이 달라졌으면 **아무것도 쓰지 않고**
-    `deferred` 로 돌려준다(이름 바뀜은 다음 받기가, 합침은 관리자가 다시 누른다 — rr5 의 교착 대신).
+    `deferred` 로 돌려준다(이름 바뀜은 다음 받기가, 합침은 관리자가 다시 누른다 — rr5 의 교착 대신). 받기 반영 안에서는 ① 도 기다리지
+    않는다 — 반영이 옮길 리포트를 먼저 한꺼번에 잠갔다(그 뒤에 만난 리포트를 기다리면 id 차례가 깨진다 — `lock_reports`, 최종 검토 12-04).
     `wait=False`(관리자가 누른 합침 옮기기)면 ① · ② 도 기다리지 않는다 — 그 과제의 리포트나 판을 다른 트랜잭션이 쥐고 있으면 바로
     `deferred` 다(재검토 11-14 F-08 — 누름이 그 트랜잭션이 끝날 때까지 답 없이 기다렸다). 까닭은 `detail` 에 일어난 그대로 적힌다.
     """
@@ -2042,7 +2052,8 @@ async def reflect_after_sync(db) -> dict:
         ends = []
     if renamed or ends:
         # 옮길 선이 달린 리포트 행을 **한꺼번에 · 한 번** 먼저 잠근다(아직 판 이름을 쥐지 않았다 — 기다려도 된다). 과제마다 옮기는 동안
-        # 그새 새로 이어진 리포트는 기다리지 않고(판 이름을 쥐었다) 그 과제를 미룬다 — `deferred`, 다음 받기가 옮긴다(재검토 rr5).
+        # 그새 새로 이어진 리포트는 기다리지 않고(이 잠금 뒤다 — id 차례 밖이다) 그 과제를 미룬다 — `deferred`, 다음 받기가 옮긴다(재검토 rr5 ·
+        # 최종 검토 12-04).
         # 판은 열만 읽는다 — 정체 맵에 옛 판 객체를 남기지 않는다(옮기기가 잠근 뒤 새로 읽는다). 옮겨 갈 자리의 판(새 key)에 이어진
         # 리포트도 함께 잠근다 — 접으면 그 판의 옛 선에도 적는다(`move_task_revisions` 의 잠금 차례 ①과 같은 범위). 끝의 key 가 바뀐
         # 다리 사람 선의 리포트도 같은 문장으로 잠근다(두 문장으로 나눠 잠그면 다른 길과 차례가 엇갈린다).
@@ -2058,6 +2069,9 @@ async def reflect_after_sync(db) -> dict:
                 await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REFLECT_LOCK_TIMEOUT})
                 await lock_reports(db, [*await _reports_on(db, names), *{rid for _, rid in ends}])
             await db.execute(text("set local lock_timeout to default"))     # 뒤의 잠금(판 이름 · 줄)은 예전처럼 기다린다
+            # 이제부터 이 트랜잭션은 리포트를 기다리지 않는다 — 옮기기가 그새 이어진 리포트(id 가 더 작을 수 있다)를 만나면 그 과제를
+            # 미룬다(`lock_reports` — 기다리면 id 차례가 깨져 세션 지우기와 교착했다, 최종 검토 12-04)
+            db.info[_REPORTS_FIRST] = weakref.ref(db.sync_session.get_transaction())
         except DBAPIError as exc:
             if getattr(exc.orig, "sqlstate", None) != "55P03":              # lock_not_available — 한도를 넘겼다
                 raise
