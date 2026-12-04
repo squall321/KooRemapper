@@ -524,24 +524,22 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         bat::writeCurves(out, cfg);
         bat::writeDatabaseCards(out, cfg);
 
-        // Swelling for wound: thermal expansion with ramped temperature
-        if (cfg.mode == "swell" && cfg.swelling.enabled) {
-            std::vector<int> catPids = {PID_W_CAT};
-            std::vector<int> anoPids = {PID_W_ANO};
-            bat::writeSwellingThermal(out, cfg, catPids, anoPids);
-            console.println("[battery]   swelling: thermal expansion (wound)");
-        }
-
-        // ★부풂 초기 변형률(2026-12-04 · 사용자 결정 「권취도 쓴다」) — 적층과 같은 규칙: 지은 덱에서 양극 · 음극 요소를 꼴째 모아 꼴마다
-        //   그 키워드로, 두께 방향(요소마다 덱 좌표로 잰다)의 ε_t 를 전역 텐서로 쓴다. 예전엔 솔리드 전극만 메시를 지으며 번호를 모아 전역
-        //   ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(all_shell)은 쓰지 않았다. 켜는 조건은 예전 권취 그대로(phase 2 ·
-        //   mode: swell 둘 다 — swelling.enabled · dynain 사슬이 아닐 때)
-        if ((cfg.phase == 2 || cfg.mode == "swell") && cfg.swelling.enabled && !cfg.useDynain) {
+        // ★부풂 — 적층과 같은 모드 처리(2026-12-04 사용자 결정 「적층과 맞춘다」): phase 2(dynain 사슬이 아닐 때)는 초기 변형률
+        //   (*INITIAL_STRAIN_* — 지은 덱에서 양극 · 음극 요소를 꼴째 모아 꼴마다 그 키워드로, 두께 방향은 요소마다 덱 좌표로 잰 ε_t 를 전역
+        //   텐서로 · 「권취도 쓴다」), 그 밖의 mode: swell 은 열팽창(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_*) — 둘 중 하나만.
+        //   예전 권취는 「phase 2 이거나 swell」 이면 초기 변형률을, mode: swell 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 ·
+        //   phase 2 swell 덱에 열팽창이 겹쳐 실렸다(적층은 둘 중 하나)
+        if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
             auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
             bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
             char buf[64];
             snprintf(buf, sizeof(buf), "%zu", elems.size());
             console.println(std::string("[battery]   swelling elements : ") + buf);
+        } else if (cfg.mode == "swell" && cfg.swelling.enabled) {
+            std::vector<int> catPids = {PID_W_CAT};
+            std::vector<int> anoPids = {PID_W_ANO};
+            bat::writeSwellingThermal(out, cfg, catPids, anoPids);
+            console.println("[battery]   swelling: thermal expansion (wound)");
         }
 
         out << "*END\n";

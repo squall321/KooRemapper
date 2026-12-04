@@ -24,6 +24,12 @@ solid_electrode · all_shell · 나선 wound.flat: false). 권취 전극의 두�
   W-4 호 요소가 있다 — d 가 z 에서 30° 넘게 기운 카드가 있어 W-3 이 돌린 텐서를 잰다(전역 ε_z 만 쓰는 변이를 잡는다)
   ★솔버로 못 쟀다(라이선스 만료) — *INITIAL_STRAIN_* 은 후처리용(Vol_I §28)이라 변형을 몰지 않는다
 
+모드 처리(2026-12-04 · 사용자 결정 「적층과 맞춘다」) — 권취 부풂이 켜지는 조건을 적층과 같게. phase 2 는 초기 변형률만, 그 밖의
+mode: swell 은 열팽창만(둘 중 하나). 예전 권취는 「phase 2 이거나 swell」 이면 초기 변형률을, mode: swell 이면 열팽창도 써서 phase 1 swell
+덱에 초기 변형률이 · phase 2 swell 덱에 열팽창이 겹쳐 실렸다.
+  M-1 ★(phase 1 · swell) · (phase 2 · swell) · (phase 2 · dent) 마다 권취 덱의 카드 묶음(*INITIAL_STRAIN_* 있나 · *MAT_ADD_THERMAL_EXPANSION
+      있나)이 적층 덱과 같다 · 적층은 phase 2 → 변형률만 · phase 1 swell → 열팽창만
+
 usage: test_battery_swell_strain_types.py <KooRemapper 바이너리>
 """
 import os
@@ -191,6 +197,22 @@ def main():
         for tag, extra, kind in (("곧은 · 두께 셸(기본)", "", "TSHELL"), ("곧은 · solid_electrode", "solid_electrode: true\n", "SOLID"),
                                  ("곧은 · all_shell", "all_shell: true\n", "SHELL"), ("나선 · 두께 셸", "wound:\n  flat: false\n", "TSHELL")):
             wound_case(binary, root, tag, extra, kind)
+        print("[모드 처리 — 권취 = 적층]")
+        want = {(1, "swell"): (False, True), (2, "swell"): (True, False), (2, "dent"): (True, False)}
+        for (ph, mode), exp in want.items():
+            got = {}
+            for mt in ("stacked", "wound"):
+                d = os.path.join(root, "m_%s_%d_%s" % (mt, ph, mode))
+                os.makedirs(d)
+                with open(os.path.join(d, "c.yaml"), "w") as f:
+                    f.write("output: d\nmodel_type: %s\ntier: -1\nphase: %d\nmode: %s\n" % (mt, ph, mode))
+                p = subprocess.run([binary, "battery", "c.yaml"], cwd=d, capture_output=True, text=True, timeout=600, errors="replace")
+                decks = [x for x in os.listdir(d) if x.endswith(".k")]
+                t = open(os.path.join(d, decks[0]), errors="replace").read() if p.returncode == 0 and len(decks) == 1 else ""
+                got[mt] = (bool(t), "*INITIAL_STRAIN_" in t, "*MAT_ADD_THERMAL_EXPANSION" in t)
+            check("★M-1 phase %d · %-5s — 권취 (변형률 %s · 열팽창 %s) = 적층 (%s · %s) = 기대 (%s · %s)" % (
+                  ph, mode, got["wound"][1], got["wound"][2], got["stacked"][1], got["stacked"][2], exp[0], exp[1]),
+                  got["wound"][0] and got["stacked"][0] and got["wound"][1:] == got["stacked"][1:] == exp, got)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
