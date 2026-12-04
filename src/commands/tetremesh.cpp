@@ -494,9 +494,9 @@ int runTetRemesh(const std::string& configPath,
             console.error("리메시 뒤의 셸 · 두께 셸 요소가 읽은 것과 다르다 — 그 블록은 읽은 덱에서 그대로 옮기므로 산출을 쓰지 않는다");
             return 1;
         }
-        // ★옵션 변형 솔리드(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)를 리메시가 지웠으면(패치에 들어 새 사면체로 바뀌었다) 쓰지 않는다 — 새 요소에
-        //   덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없다(D17 · 2026-12-04). 예전엔 리더가 그 요소를 읽지 않아 패치에도
-        //   들지 않았다
+        // ★옵션 변형 솔리드(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_TET4TOTET10` …)가 든 패치 — 부모가 모두 같은 키워드 · 덧카드면 새 사면체가
+        //   그대로 물려받는다(RemeshOrchestrator · 2026-12-04 δ6a 설계 「권고대로」). 섞였으면(맨 요소와 변형 · 다른 덧카드) 물려줄 부모가 하나로
+        //   정해지지 않아 그 부모의 표지가 지워진 요소에 남는다 — 쓰지 않는다(D17 · 그 전엔 변형이 든 패치는 늘 rc 1)
         {
             std::vector<int> gone;
             for (const auto& [eid, v] : mesh.elementVariants)
@@ -506,8 +506,9 @@ int runTetRemesh(const std::string& configPath,
                 std::string ids;
                 for (size_t i = 0; i < gone.size() && i < 5; ++i) ids += (i ? ", " : "") + std::to_string(gone[i]);
                 console.error("리메시가 옵션 변형 요소 " + std::to_string(gone.size()) + "개(EID " + ids + (gone.size() > 5 ? " …" : "") +
-                              ")를 새 사면체로 바꿨다 — 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 …)를 물려줄 규칙이 아직 없어 산출을 쓰지 "
-                              "않는다. target_pids · element_ids 로 그 파트를 빼고 돌린다(D17)");
+                              ")를 새 사면체로 바꿨는데 그 패치의 부모 요소가 키워드 · 덧카드가 섞여(맨 요소와 변형 · 덧카드가 다른 변형) "
+                              "물려줄 부모가 하나로 정해지지 않는다 — 산출을 쓰지 않는다. 부모가 모두 같은 키워드 · 덧카드인 패치만 물려받는다 — "
+                              "target_pids · element_ids 로 그 파트를 빼거나 나눠 돌린다(D17)");
                 return 1;
             }
         }

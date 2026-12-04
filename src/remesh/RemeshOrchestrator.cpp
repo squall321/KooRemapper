@@ -125,6 +125,42 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             patchIdxToGlobalId[i] = globalId;
         }
 
+        // ★물려주기(2026-12-04 · δ6a 설계 「권고대로」 · δ7b) — 패치의 부모 사면체가 모두 같은 옵션 변형(키워드 · 칸 폭 · 덧카드 원문 —
+        //   `_ORTHO` 의 A · D · `_DOF` 의 NS · 변환 옵션 `_TET4TOTET10` …)이면 새 사면체가 그 키워드 · 덧카드를 그대로 받는다. 모두 맨 요소면
+        //   할 일이 없다. 섞였으면(맨 요소와 변형 · 다른 덧카드) 물려줄 부모가 하나로 정해지지 않는다 — 부모의 표지를 그대로 두고, 부른 쪽
+        //   (tetremesh)이 지워진 요소의 표지를 보고 쓰지 않는다(rc 1 — 예전과 같다)
+        const Mesh::ElementVariant* inherit = nullptr;
+        bool uniform = true;
+        {
+            auto sameExtra = [](const std::vector<std::string>& a, const std::vector<std::string>& b) {
+                if (a.size() != b.size()) return false;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    std::string x = a[i], y = b[i];
+                    while (!x.empty() && (x.back() == ' ' || x.back() == '\r')) x.pop_back();
+                    while (!y.empty() && (y.back() == ' ' || y.back() == '\r')) y.pop_back();
+                    if (x != y) return false;
+                }
+                return true;
+            };
+            bool first = true;
+            for (int eid : patch.originalElemIds) {
+                const Mesh::ElementVariant* v = mesh.variantOf(eid);
+                if (first) { inherit = v; first = false; continue; }
+                if (!v != !inherit) { uniform = false; break; }
+                if (v && (v->kw != inherit->kw || v->fw != inherit->fw || !sameExtra(v->extra, inherit->extra))) { uniform = false; break; }
+            }
+            if (!uniform) inherit = nullptr;
+        }
+        // 지우기 전에 베껴 둔다(아래에서 부모의 표지를 지운다)
+        const bool doInherit = inherit != nullptr;
+        const Mesh::ElementVariant inheritCopy = doInherit ? *inherit : Mesh::ElementVariant{};
+        std::vector<int> inheritScalars;
+        if (doInherit) {
+            auto ns = mesh.elementScalarNodes.find(*patch.originalElemIds.begin());
+            if (ns != mesh.elementScalarNodes.end()) inheritScalars = ns->second;
+        }
+        inherit = nullptr;
+
         // 2b. Remove original patch elements.
         int origPid = -1;
         for (int eid : patch.originalElemIds) {
@@ -132,6 +168,10 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             if (it == mesh.elements.end()) continue;
             if (origPid < 0) origPid = it->second.partId;
             mesh.elements.erase(it);
+            if (doInherit) {   // 받은 표지는 새 사면체로 옮긴다(섞인 패치는 남겨 부른 쪽이 거절하게)
+                mesh.elementVariants.erase(eid);
+                mesh.elementScalarNodes.erase(eid);
+            }
             ++s.elementsRemoved;
         }
         if (origPid < 0) origPid = 1;
@@ -156,6 +196,10 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             Element e(newId, origPid, nodeIds);
             e.type = ElementType::TET4;
             mesh.addElement(e);
+            if (doInherit) {
+                mesh.elementVariants[newId] = inheritCopy;
+                if (!inheritScalars.empty()) mesh.elementScalarNodes[newId] = inheritScalars;
+            }
             ++s.elementsAdded;
         }
 

@@ -36,7 +36,8 @@
       옮겨야 한다(예전엔 코너만 모아 중간절점이 제자리에 남았다 — 요소가 찌그러졌다 · rc 0)
   F-1 ★refine · split(_DOF) · convert hex20(이미 2차 _H20) · restack · merge(assemble · 단독) — 물려줄 뜻이 정해지지 않은 변형이 대상이면
       rc 1 · 까닭 · 산출 없음(물려주는 것은 test_variant_inherit — 2026-12-04)
-  F-2 tetremesh — `_ORTHO` 사면체를 다시 나누게 되면 rc 1 · meshfix — 그 파트에 변형 요소가 있으면 rc 1
+  F-2 tetremesh — `_ORTHO` 사면체 하나가 맨 사면체와 같은 패치에 들면(부모가 섞였다) rc 1(부모가 모두 같은 변형이면 물려준다 —
+      test_tetremesh_inherit · 2026-12-04) · meshfix — 그 파트에 변형 요소가 있으면 rc 1
 
 usage: test_variant_elements.py <KooRemapper 바이너리>
 """
@@ -610,11 +611,12 @@ def main():
         L[end:end] = ["*ELEMENT_SOLID_ORTHO", card[:16], card[16:].rstrip(), "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0),
                       "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)]
         write(os.path.join(dd, "t.k"), "\n".join(L))
+        # face 고리 — 이웃 맨 사면체가 꼭 같은 패치에 든다(node 고리는 다양체 고침이 씨앗만 남길 수 있다 — 그러면 부모가 하나라 물려준다)
         write(os.path.join(dd, "t.yaml"), "model: t.k\noutput: to.k\nbackend: localimprove\nselection_mode: explicit_ids\n"
-                                          "element_ids: [%d]\n" % int(card[:8]))
+                                          "ring_mode: face\nelement_ids: [%d]\n" % int(card[:8]))
         rc, out = run(binary, dd, "tetremesh", "t.yaml")
-        check("F-2 tetremesh — _ORTHO 사면체를 다시 나누게 되면 rc 1 · 「옵션 변형 요소」 · 산출 없음",
-              rc == 1 and "옵션 변형 요소" in out and not os.path.exists(os.path.join(dd, "to.k")), (rc, out[-300:]))
+        check("F-2 tetremesh — _ORTHO 사면체가 맨 사면체와 같은 패치에 들면(부모가 섞였다) rc 1 · 「옵션 변형 요소」 · 산출 없음",
+              rc == 1 and "옵션 변형 요소" in out and "섞여" in out and not os.path.exists(os.path.join(dd, "to.k")), (rc, out[-300:]))
         write(os.path.join(dd, "mf.yaml"), "model: t.k\noutput: mo.k\npid: 1\nlc_target: 5.0\n")
         rc, out = run(binary, dd, "meshfix", "mf.yaml")
         check("F-2 meshfix — 그 파트에 _ORTHO 요소가 있으면 rc 1 · 「옵션 변형 요소」 · 산출 없음",

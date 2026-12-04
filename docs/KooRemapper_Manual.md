@@ -543,12 +543,14 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   | refine · split · fillet 의 야코비안 고침 | `_ORTHO`(A · D — D 가 0 이면 A1 = BETA 각) · 변환 옵션(`_H8TOH20` … — refine · split 의 육면체 자식 · `_TET4TOTET10` — 사면체 자식) · 셸 COMPOSITE 층(refine 의 면내 쪼갬) | 자식은 부모 안에 놓인다 — 부모의 키워드 · 덧카드를 **그대로**. 자식 카드는 부모의 키워드 블록(Card 1 `EID PID` · 절점 줄 · 덧카드 / 셸은 Card 1 `EID PID N1-N4` · 층 줄) |
   | convert(tet10 · hex20) · elform 올림 | `_ORTHO` · `_DOF`(A · D · NS 그대로) · 그 차수의 변환 옵션(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20) | 같은 요소다 — `_ORTHO` · `_DOF` 는 키워드 · Card 1 · 덧카드를 두고 절점 줄만 10 · 20 절점으로(옛 한 줄 꼴이면 Card 1 을 `EID PID` 로). 변환 옵션은 할 일을 마쳐 떼고 맨 `*ELEMENT_SOLID` 의 두 줄 카드로(그 블록에서 빼 끝에 쓴다) |
   | elform 내림 | `_ORTHO` · `_DOF`(2차 파트의 맨 키워드 카드) · 절점 수 옵션(`_H20` …) | `_ORTHO` · `_DOF` 는 절점 줄만 8 절점으로(남는 절점 줄은 뺀다). 절점 수 옵션은 떼고 맨 `*ELEMENT_SOLID` 의 8 절점 카드로 |
+  | tetremesh(2026-12-04 · δ7b) | 패치의 부모 사면체가 **모두 같은** 키워드 · 칸 폭 · 덧카드일 때 그것(`_ORTHO` 의 A · D · `_DOF` 의 NS · 변환 옵션 `_TET4TOTET10`) | 다시 나눈 사면체는 부모 하나 안에 놓이지 않는다 — 부모가 모두 같으면 새 사면체 모두가 그 키워드 · 덧카드를 받는다. 섞였으면(맨 요소와 변형 · 덧카드가 다른 변형) rc 1 · 산출 없음(글에 「섞여」 · 지운 요소 번호). 회귀 `test_tetremesh_inherit.py` |
 
   **뜻이 정해지지 않은 것은 rc 1 그대로**(결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 ·
   이미 2차인 요소 convert · 두께 셸 변형(`_BETA` · `_COMPOSITE`)을 쪼개거나 차수 바꾸기 · 셸 COMPOSITE 의 차수 바꾸기 · 여러 옵션을 쌓은 꼴의
-  옵션 떼기 · fillet 이 변환 옵션 육면체를 사면체로 나누기. **restack · merge(assemble · 단독) · tetremesh · meshfix** 는 새 요소가 한 부모 안에
+  옵션 떼기 · fillet 이 변환 옵션 육면체를 사면체로 나누기. **restack · merge(assemble · 단독) · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않아(층 경계 · 합친 층 · 다시 나눈 사면체) 물려줄 부모가 하나로 정해지지 않습니다 — 예전처럼 거절합니다(글에 키워드 · 수 · 첫 요소 ·
-  `target_pid(s)` 로 그 파트를 빼라). 회귀 `test_variant_inherit.py`(I · 29 항) · `test_variant_elements.py` F.
+  `target_pid(s)` 로 그 파트를 빼라 · tetremesh 는 위 표 — 부모가 모두 같을 때만 물려준다). 회귀 `test_variant_inherit.py`(I · 29 항) ·
+  `test_variant_elements.py` F.
 
   셸 `*ELEMENT_SHELL_DOF`(맨 셸 갈래가 읽는다 — Card 5 의 NS1-NS4)도 같은 규칙입니다 — convert quad8 · tria6 · elform 올림 · 내림은 같은
   요소라 Card 1 만 고치고 Card 5 를 그대로 둡니다(이 전 판은 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱 — 다음 요소의 Card 1 을 NS 로
@@ -5307,8 +5309,9 @@ KooRemapper tetremesh <config.yaml>
 — 예전엔 번호가 넘쳐 음수 번호의 절점 · 솔리드가 rc 0 으로 나갔다(요소 번호가 상한인 셸 하나만 있어도). 덱의 번호를 낮춘 뒤 다시 돌린다(회귀
 I-2).
 ★**옵션 변형 블록**(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE` …)은 2026-12-04(D17 · §3.1 (s))
-부터 리더가 메시에 담아 **산출에 그 키워드 · 덧카드째 싣는다**(Card 1 · 절점 카드는 표준 꼴 · 덧카드는 원문). 리메시가 그런 요소를 새 사면체로
-바꾸게 되면(패치에 들었다) 덧카드를 물려줄 규칙이 없어 산출을 쓰지 않고 rc 1 이다. 이 전 판은 그 블록을 싣지 않고 `[WARN]` 한 줄만 냈다(그 요소가
+부터 리더가 메시에 담아 **산출에 그 키워드 · 덧카드째 싣는다**(Card 1 · 절점 카드는 표준 꼴 · 덧카드는 원문). 리메시가 그런 사면체를 새 사면체로
+바꾸게 되면(패치에 들었다) 패치의 부모가 모두 같은 키워드 · 덧카드일 때 새 사면체가 그것을 물려받고(2026-12-04 δ7b · §3.1 (s) 표 — 그 전엔 늘
+rc 1), 섞였으면 산출을 쓰지 않고 rc 1 이다(글에 「섞여」 — 회귀 `test_tetremesh_inherit.py`). 이 전 판은 그 블록을 싣지 않고 `[WARN]` 한 줄만 냈다(그 요소가
 산출에서 빠졌다 · 2026-11-21). 리더가 아직 읽지 않는 격자 변형(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 예전처럼 쓴 뒤 `[WARN]` 으로 키워드마다 블록
 수와 데이터 줄 수를 찍고 산출에 싣지 않는다. 빔 · 질량 같은 격자 밖 요소 · `*PART` · `*SECTION_*` · `*MAT_*` 같은 메시 밖 카드는 지금도 **경고
 없이** 없다(원본 덱에서 옮겨 붙인다 · 회귀 `test_writer_width_shells.py` T-8 · `test_variant_elements.py` F-2).
