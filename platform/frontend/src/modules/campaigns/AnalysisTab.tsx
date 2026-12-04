@@ -57,7 +57,10 @@ export function AnalysisTab({ campaign: c }: { campaign: Campaign }) {
             </Select>
           </FormField>
           <fieldset className="text-xs">
-            <legend className="text-xs font-medium text-muted mb-1">부품 무리{defined.length ? '' : ' — 정하지 않아 모든 파트(all) 하나'}</legend>
+            {/* 설정을 못 받았으면 「무리 없음(all)」 으로 보이지 않게 실패를 말한다(검토 12-04) */}
+            <legend className="text-xs font-medium text-muted mb-1">부품 무리{settings.isSuccess && !defined.length ? ' — 정하지 않아 모든 파트(all) 하나' : ''}</legend>
+            {settings.isLoading && <Spinner />}
+            {settings.isError && <QueryError error={settings.error} onRetry={() => settings.refetch()} what="부품 무리(설정)를 불러오지 못했습니다" />}
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {defined.map((g) => (
                 <label key={g.group_key} className="inline-flex items-center gap-1">
@@ -65,7 +68,7 @@ export function AnalysisTab({ campaign: c }: { campaign: Campaign }) {
                   {g.label ? `${g.label}(${g.group_key})` : g.group_key}
                 </label>
               ))}
-              {!defined.length && <Link to={`/campaigns/${c.campaign_id}?tab=settings`} className="text-primary hover:underline">설정 탭에서 무리 정하기 →</Link>}
+              {settings.isSuccess && !defined.length && <Link to={`/campaigns/${c.campaign_id}?tab=settings`} className="text-primary hover:underline">설정 탭에서 무리 정하기 →</Link>}
             </div>
           </fieldset>
         </div>

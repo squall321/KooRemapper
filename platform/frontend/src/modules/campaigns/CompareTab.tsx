@@ -189,6 +189,7 @@ function ConfigPairsView({ campaign: c }: { campaign: Campaign }) {
       <Link to={`/campaigns/${c.campaign_id}?tab=settings`} className="text-xs text-primary hover:underline">쌍 규칙은 설정 탭에서 →</Link>
     }>
       {st.isSuccess && !rule && <div role="alert" className="text-xs text-warning">쌍 규칙이 없습니다 — 설정 탭의 「설정 쌍 규칙」 을 먼저 둡니다.</div>}
+      {st.isError && <QueryError error={st.error} onRetry={() => st.refetch()} what="쌍 규칙(설정)을 불러오지 못했습니다 — 견줄 수 없습니다" />}
       {rule && <div className="text-xs text-muted">규칙 — {rule.metrics.map((m) => `${m.metric}${m.group_key ? `(${m.group_key})` : ''} ≤ ${m.max_diff_pct} %`).join(' · ')} · 순위 상관 ≥ {rule.rank_corr_min} · 넘은 쌍 ≤ {rule.max_failed_pairs}</div>}
       <div className="flex flex-wrap items-end gap-3">
         <FormField label="옛 세대" className="w-44">
