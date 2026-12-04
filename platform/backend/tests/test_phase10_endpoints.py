@@ -384,7 +384,11 @@ async def test_the_token_list_keeps_the_fields_the_gateway_reads(client, make_us
     u = await make_user()
     h = _auth(u["token"])
     pat = (await client.post(f"{API}/me/tokens", json={"name": "gw-contract"}, headers=h)).json()["data"]["token"]
-    rows = (await client.get(f"{API}/me/tokens", headers=_auth(pat))).json()["data"]   # 서비스 PAT 자신으로 읽는다
+    body = (await client.get(f"{API}/me/tokens", headers=_auth(pat))).json()   # 서비스 PAT 자신으로 읽는다
+    # 게이트웨이 provision 은 `json.load(...).get("data")` 가 목록일 때만 줄을 본다 — 맨 목록 · 다른 키로 감싸기 · 쪽 넘김 꼴
+    # (`{items, total, …}`)로 바꾸면 「못 읽음」 으로 떨어져 미리 갈기가 꺼진다(포털 12-04 바로잡음).
+    rows = body.get("data")
+    assert isinstance(rows, list), body
     mine = [r for r in rows if r["token_prefix"] == pat[:12]]
     assert len(mine) == 1, rows
     row = mine[0]
