@@ -394,6 +394,9 @@ private:
 
     // Disconnect: element connectivity rewrite (CZM/MEFEM modes)
     std::map<int, std::array<int,8>> modifiedElementNodes_;  // solid elemId → new nodeIds
+    // 2차 솔리드(20 절점 육면체 · 10 절점 사면체)의 새 **전체 절점**(덱 차례 — 코너 + 중간절점) — disconnect 가 붙은 면의 중간절점까지
+    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」). 쓰기는 Card 1 을 두고 절점 줄만 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
+    std::map<int, std::vector<int>> modifiedSolidAllNodes_;
     std::map<int, std::array<int,4>> modifiedShellElementNodes_;  // shell elemId → new nodeIds
     std::set<int> periSectionIds_;  // Section IDs to convert to *SECTION_SOLID_PERI
 

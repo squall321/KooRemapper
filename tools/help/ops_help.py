@@ -86,7 +86,8 @@ op("unfold", "메시 매핑", "굽힌 구조화 HEX8 메시를 평면으로 전�
           "  맨 *KEYWORD 아래 8칸으로 써서 9자리 번호의 칸이 붙었다(rc 0). 번호가 그 칸에 안 들어가면 쓰지 않고 rc 1",
           "두께 셸(*ELEMENT_TSHELL)은 펼쳐도 제 절점 차례(아랫면 n1-4 · 윗면 n5-8)를 지킨다 — 2026-11-22 전엔 격자 차례로 새로 매겨 두께",
           "  방향이 x · y 인 두께 셸이 다른 축으로 두께를 가졌다(rc 0). 솔리드는 격자 차례 그대로",
-          "★옵션 변형 육면체(*ELEMENT_SOLID_ORTHO · _DOF · 변환 옵션 — D17)는 펴서 그 키워드 · 덧카드째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」). 2차 변형(_H20 …)은 중간절점을 다시 짓지 못해 rc 1"])
+          "★옵션 변형 육면체(*ELEMENT_SOLID_ORTHO · _DOF · 변환 옵션 — D17)는 펴서 그 키워드 · 덧카드째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」). 2차 변형(_H20 …)은 중간절점을 다시 짓지 못해 rc 1",
+          "★2차 솔리드 맨 카드(ELFORM 23 · 16 … 파트)도 rc 1 · 산출 없음 — 「중간절점 목록이 없다」(2026-12-04 — 전엔 코너 여덟의 한 줄 카드로 써 rc 0)"])
 
 # ── 메시 생성 ──
 op("generate", "메시 생성", "시험용 곡면 메시 세트(teardrop·arc·torus…) 또는 YAML 박스 메시 생성", "생성 box 박스 teardrop arc",
@@ -287,7 +288,14 @@ operations:
 """},
    cmds=["KooRemapper disconnect disc.yaml"], outputs=["two_hex_disc.k"],
    notes=["입력은 절점을 공유하는 두 파트 이상 (경계면이 없으면 실패). mode: czm | mefem | full, target_pid 0 = 모든 파트 경계",
-          "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF … — D17)은 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 둔다. 2차 변형(_H20 …)의 중간절점은 옮기지 못해 rc 1"])
+          "★옵션 변형(*ELEMENT_SOLID_ORTHO · _DOF … — D17)은 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 둔다",
+          "★2차 솔리드(20 절점 육면체 — ELFORM 23 맨 두 카드 · _H20 / 10 절점 사면체 — ELFORM 16)는 붙은 면의 중간절점까지 PID 마다 나눠",
+          "  mefem 이 같은 자리 절점끼리 묶고 카드는 Card 1 을 둔 채 절점 줄만 고친다(2026-12-04 — 전엔 코너만 나눠 중간절점이 묶인 채 남았고",
+          "  카드를 코너 여덟의 한 줄로 썼다 · _H20 은 rc 1). czm 은 2차 붙은 면이 있으면 rc 1(접착 요소는 8 절점 — 중간절점을 잇지 못한다) ·",
+          "  27 · 64 절점 같은 그 밖의 2차 솔리드는 czm · mefem 에서 rc 1",
+          "★두께 셸(*ELEMENT_TSHELL)도 나눈다 — 카드의 N1-N8 만 새 절점으로(전엔 쓰기가 두께 셸을 고치지 않아 옛 절점에 묶인 채 새 절점만",
+          "  묶음 · 접착 요소에 들었다). mode full 은 두께 셸이 있으면 rc 1(페리다이나믹 솔리드로 바꾸지 않는다 — 전엔 SECID 가 둘인 덱)",
+          "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k

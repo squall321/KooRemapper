@@ -1056,6 +1056,25 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
         if (flatMesh.elements.count(eid)) flatMesh.thickShellIds.insert(eid);
     // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)도 펼쳐도 그 변형이다 — 같은 번호의 요소를 그 키워드 · 덧카드째 쓴다(D17 · 2026-12-04)
     flatMesh.inheritVariants(bentMesh);
+    // ★2차 솔리드(맨 카드의 ELFORM 23 · 16 … · `_H20` 변형)는 펴지 않는다(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 펼친 메시는
+    //   격자 절점(코너)만 지어 중간절점이 없다. 예전엔 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 그 파트의 2차 섹션 아래에서 카드가 모자랐다
+    //   (`_H20` 은 쓰기 관문이 rc 1 — 같은 까닭 · 같은 글로 모은다)
+    {
+        int first = 0;
+        size_t count = 0, firstN = 0;
+        for (const auto& [eid, all] : bentMesh.solidAllNodes) {
+            if (!flatMesh.elements.count(eid) || flatMesh.allNodesOf(eid)) continue;
+            ++count;
+            if (first == 0 || eid < first) { first = eid; firstN = all.size(); }
+        }
+        if (count > 0) {
+            console.error("요소 " + std::to_string(first) + " 는 2차 솔리드(절점 " + std::to_string(firstN) + " 개 · PID " +
+                          std::to_string(bentMesh.elements.at(first).partId) + ")인데 펼친 메시에 중간절점 목록이 없다 — 코너만 쓰면 그 파트의 절점 "
+                          "카드가 모자란다(2차 솔리드의 중간절점을 다시 짓지 못한다 · 2차 요소 " + std::to_string(count) + " 개) — 출력 파일을 쓰지 "
+                          "않았습니다");
+            return 1;
+        }
+    }
 
     if (flatMesh.getNodeCount() == 0) {
         console.error("Failed to generate flat mesh: " + generator.getErrorMessage());
