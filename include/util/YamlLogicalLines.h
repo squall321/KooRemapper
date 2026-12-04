@@ -449,6 +449,37 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             lineOf.push_back((int)i + 1);
             continue;
         }
+        // ★쌍점 뒤 탭('c:<TAB>2') · 값 뒤 탭('- x<TAB>' · 'c: 2<TAB>' · 'c: 2<TAB># 주석')(2026-12-04 사용자 결정 「말뭉치를 재고 rc 1」 —
+        //   PyYAML 5.4.1 · 6 도 ScannerError). 예전엔 둘 다 빈칸처럼 읽어 rc 0 이었다(같은 YAML 을 PyYAML 쪽은 거절 — 두 읽기가 갈렸다).
+        //   저장소 1,536 · /data 6,365 YAML 에 이 꼴은 0(탭 바이트가 든 55 는 모두 따옴표 · 블록 · 주석 안 — PyYAML 도 읽는다).
+        //   이 줄의 값만 본다 — 따옴표 · 흐름 · 블록이 다음 줄로 이어지는 몸과 줄 끝 주석 안의 탭은 보지 않는다
+        if (s.hasKey) {
+            size_t c = s.valueAt;
+            while (c > 0 && (ln[c - 1] == ' ' || ln[c - 1] == '\t')) --c;
+            if (c > 0 && ln[c - 1] == ':' && ln.find('\t', c) < s.valueAt) {
+                err = "YAML " + std::to_string(i + 1) + "번째 줄: 쌍점 ':' 뒤에 탭이 있다 — 탭 대신 빈칸을 쓰라(YAML 은 쌍점 뒤에 탭을 "
+                      "받지 않는다): " + yamlTrimEdges(ln);
+                return false;
+            }
+        }
+        if (!after.empty() && after[0] != '#') {
+            const bool openQuote = (after[0] == '"' || after[0] == '\'') && yamlQuoteClose(ln, s.valueAt) == std::string::npos;
+            if (!openQuote) {
+                const std::string body = yamlStripComment(after);   // 주석 앞 빈칸 · 탭을 뗀 값(주석이 없으면 그대로)
+                size_t e = body.find_last_not_of(" \t");
+                e = (e == std::string::npos) ? 0 : e + 1;
+                size_t tailEnd = after.size();
+                if (body.size() < after.size()) {   // 주석이 있다 — 값 끝부터 '#' 앞까지
+                    tailEnd = after.find('#', body.size());
+                    if (tailEnd == std::string::npos) tailEnd = after.size();
+                }
+                if (after.find('\t', e) < tailEnd) {
+                    err = "YAML " + std::to_string(i + 1) + "번째 줄: 값 뒤에 탭이 있다 — 탭 대신 빈칸을 쓰라(YAML 은 값 뒤에 탭을 받지 "
+                          "않는다): " + yamlTrimEdges(ln);
+                    return false;
+                }
+            }
+        }
         // 여는 키 스택 — 이 줄의 키 열 · 대시 열보다 깊은 여는 키는 닫혔다
         {
             const int col = s.hasKey ? s.keyCol : (s.dashCol >= 0 ? s.dashCol : s.indent);

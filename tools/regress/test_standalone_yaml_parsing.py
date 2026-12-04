@@ -478,6 +478,36 @@ def main():
         "      - thickness: 0.2\n", "      -   thickness: 0.2\n"))
     check("restack: 대시 뒤 빈칸 여럿('-   thickness')은 그대로 두 층(탭만 막는다)",
           rc == 0 and "2 layers -> 2 layers" in out, f"rc={rc} {out[-250:]}")
+    # 2026-12-04 사용자 결정 「말뭉치를 재고 rc 1」 — 쌍점 뒤 탭('c:<TAB>2') · 값 뒤 탭('- x<TAB>' · 'c: 2<TAB>' · 주석 앞 탭)도 PyYAML 처럼
+    #   rc 1(PyYAML 5.4.1 · 6 도 ScannerError). 예전엔 빈칸처럼 읽어 rc 0 이었다. 저장소 · /data YAML 에 이 꼴은 0
+    for tag, old, new, why in (
+            ("colon", "    target_pid: 1\n", "    target_pid:\t1\n", "쌍점 ':' 뒤에 탭"),
+            ("colon2", "    direction: z\n", "    direction: \tz\n", "쌍점 ':' 뒤에 탭"),
+            ("val", "    target_pid: 1\n", "    target_pid: 1\t\n", "값 뒤에 탭"),
+            ("valc", "    target_pid: 1\n", "    target_pid: 1\t# 메모\n", "값 뒤에 탭"),
+            ("valsc", "    target_pid: 1\n", "    target_pid: 1 \t # 메모\n", "값 뒤에 탭"),
+            ("dashval", "      - thickness: 0.2\n", "      - thickness: 0.2\t\n", "값 뒤에 탭"),
+            ("dashkey", "  - type: restack\n", "  - type:\trestack\n", "쌍점 ':' 뒤에 탭")):
+        name = "rs_vtab_" + tag
+        rc, out = run_yaml(binary, d, "restack", name, RESTACK.format(out=name).replace(old, new, 1))
+        check("restack: %r 는 rc 1 — 「%s」 · 산출 없음" % (new.strip(" \n"), why),
+              rc == 1 and why in out and not os.path.exists(os.path.join(d, name + ".k")), f"rc={rc} {out[-250:]}")
+    rc, out = run_yaml(binary, d, "elform", "ef_dashval", "base_model: box.k\noutput: ef_dashval\noperations:\n  - type: elform\n"
+                       "    target_elform: 2\n    target_pids:\n      - 1\t\n")
+    check("elform: 목록 항목 '- 1<TAB>' 은 rc 1 — 「값 뒤에 탭」 · 산출 없음",
+          rc == 1 and "값 뒤에 탭" in out and not os.path.exists(os.path.join(d, "ef_dashval.k")), f"rc={rc} {out[-250:]}")
+    # 대조 — 주석 안의 탭 · 값 뒤 빈칸 · 큰따옴표 안의 탭은 그대로(PyYAML 도 읽는다)
+    for tag, old, new in (("cmt", "    target_pid: 1\n", "    target_pid: 1   # 메모\t끝\n"),
+                          ("sp", "    target_pid: 1\n", "    target_pid: 1   \n"),
+                          ("dq", "    direction: z\n", "    direction: \"z\"   # \t\n")):
+        name = "rs_vok_" + tag
+        rc, out = run_yaml(binary, d, "restack", name, RESTACK.format(out=name).replace(old, new, 1))
+        check("restack: %r 는 그대로 두 층(탭은 주석 안 · 빈칸만)" % new.strip(" \n"),
+              rc == 0 and "2 layers -> 2 layers" in out, f"rc={rc} {out[-250:]}")
+    # 다음 줄로 이어지는 큰따옴표 값 속 줄 끝 탭은 값이다(PyYAML 도 읽는다) — 모르는 키(notes)라 경고만, 두 층 그대로
+    rc, out = run_yaml(binary, d, "restack", "rs_vok_mlq", RESTACK.format(out="rs_vok_mlq").replace(
+        "    direction: z\n", "    direction: z\n    notes: \"첫 줄\t\n      둘째 줄\"\n", 1))
+    check("restack: 이어지는 큰따옴표 값 속 줄 끝 탭은 그대로 두 층", rc == 0 and "2 layers -> 2 layers" in out, f"rc={rc} {out[-250:]}")
     rc, out = run_yaml(binary, d, "wrap", "wr_top", "model: cylinder_2layer.k\noutput: wr_top\nmaterial:\n"
                        "  E: 210000.0\n  nu: 0.3\ntarget_pid: [1, 2]\naxis: z\ntension: 100.0\n")
     check("wrap: 최상위 target_pid: [1, 2] 그대로", rc == 0 and "2 layers" in out, f"rc={rc} {out[-250:]}")
