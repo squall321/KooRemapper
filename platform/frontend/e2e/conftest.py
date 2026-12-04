@@ -114,13 +114,16 @@ def session_id_from(page: Page) -> str:
 
 def expect_toast(page: Page, stack, role: str, text: str, timeout: int = 45_000) -> bool:
     """알림 토스트를 기다린다. 못 보면 바뀐 것 목록이 울타리에 걸렸는지(같은 DB 의 다른 클라이언트가 트랜잭션을 열어 둠 — 시험 DB 를 나눠
-    쓰면 생긴다) 묻고, 걸렸으면 경고로 남기고 False(사건은 빠지지 않고 늦게 온다 — 제품 동작이 맞다). 걸리지 않았는데 없으면 실패."""
+    쓰면 생긴다) 묻고, 걸렸으면 경고로 남기고 False(사건은 빠지지 않고 늦게 온다 — 제품 동작이 맞다). 걸리지 않았는데 없으면 실패.
+    올리기 관문(KOORM_E2E_STRICT_NOTIFY=1 — 일회 빈 DB)에서는 울타리 탓이어도 실패다(사용자 결정 12-04 「관문은 전용 DB 에서 · 실패로」)."""
     toast = page.get_by_label("알림").filter(has_text=text)
     try:
         expect(toast).to_be_visible(timeout=timeout)
         return True
     except AssertionError:
         held = stack.rest(role, "GET", "/changes?since=2000-01-01T00:00:00Z&limit=1")["data"].get("held_back")
+        if held and os.environ.get("KOORM_E2E_STRICT_NOTIFY") == "1":
+            pytest.fail(f"알림 「{text}」 이 오지 않았다 — 바뀐 것 목록이 울타리에 걸렸다: {held}(올리기 관문의 일회 DB 에서는 실패다)")
         if held:
             warnings.warn(UserWarning(f"알림 「{text}」 을 재지 못했다 — 바뀐 것 목록이 울타리에 걸렸다: {held}"))
             return False
