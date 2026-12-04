@@ -358,7 +358,7 @@ export function ReportVisuals({ report }: { report: Report }) {
   }), [samples, allowable, warnRatio])
 
   if (report.kind === 'deep') {
-    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 봅니다.</div>
+    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 보십시오.</div>
   }
 
   const norm = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5)
@@ -462,7 +462,7 @@ export function ReportVisuals({ report }: { report: Report }) {
           )}
           {facts.data?.truncated && (
             <div className="text-[10px] text-warning">
-              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 봅니다.
+              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보십시오.
             </div>
           )}
           {isSphere && view === '3d' && field && (

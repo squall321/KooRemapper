@@ -130,7 +130,7 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
     <div className="space-y-3">
       {rerunFrom != null && opName && (
         <div className="rounded border border-primary/40 bg-primary/10 px-2 py-1.5 text-xs">
-          다시 돌리기 — {rerunFrom ? <Link to={`/jobs/${rerunFrom}`} className="underline">작업 {rerunFrom.slice(-6)}</Link> : '앞 작업'} 의 인자를 채웠습니다. 살펴보고 실행합니다.
+          다시 돌리기 — {rerunFrom ? <Link to={`/jobs/${rerunFrom}`} className="underline">작업 {rerunFrom.slice(-6)}</Link> : '앞 작업'} 의 인자를 채웠습니다. 살펴보고 실행하십시오.
         </div>
       )}
       <Select value={opName} onChange={(e) => selectOp(e.target.value)} aria-label="오퍼레이션 고르기">

@@ -67,7 +67,7 @@ export function AccountPage() {
     setErr(null)
     setOk(null)
     if (!current || !next) {
-      showErr('현재 비밀번호와 새 비밀번호를 입력합니다.')
+      showErr('현재 비밀번호와 새 비밀번호를 입력하십시오.')
       return
     }
     if (next.length < 8) {

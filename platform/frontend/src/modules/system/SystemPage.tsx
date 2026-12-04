@@ -319,7 +319,7 @@ export function SystemPage() {
               <ConnectBlock icon={<Monitor size={13} />} title="Claude Desktop" cmd={c.mcp_desktop_hint} />
               <p className="text-xs text-muted">
                 연결 후 MCP 도구를 Claude에서 바로 사용할 수 있습니다.
-                토큰 발급은 <span className="font-medium text-fg">MCP 토큰</span> 메뉴에서 진행합니다.
+                토큰 발급은 <span className="font-medium text-fg">MCP 토큰</span> 메뉴에서 진행하십시오.
               </p>
             </>
           ) : (

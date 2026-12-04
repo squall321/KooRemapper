@@ -39,7 +39,7 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
         </div>
       </label>
       {cur === 'department' && user?.department && <span className="text-muted">그룹 「{user.department}」 사람이 보고 가져갈 수 있습니다</span>}
-      {noGroup && <span className="text-warning">내 그룹이 비어 있어 아무에게도 안 보입니다 — 포털로 들어오거나 관리자에게 그룹을 받습니다</span>}
+      {noGroup && <span className="text-warning">내 그룹이 비어 있어 아무에게도 안 보입니다 — 포털로 들어오거나 관리자에게 그룹을 받으십시오</span>}
       {err && <span className="text-danger whitespace-pre-line">{err}</span>}
     </div>
   )

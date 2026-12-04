@@ -84,7 +84,7 @@ export function JobsPage() {
         <QueryError error={jobs.error} onRetry={() => jobs.refetch()} what="작업 목록을 불러오지 못했습니다" />
       ) : !jobs.data?.items.length ? (
         <EmptyState title={status || operation ? '걸리는 작업이 없습니다' : scope === 'shared' ? '공유받은 세션의 작업이 없습니다' : '아직 낸 작업이 없습니다'}
-                    hint={status || operation ? '거르기를 풀어 봅니다.' : scope === 'shared' ? '같은 그룹이 공유한 세션에 작업이 생기면 여기에 보입니다.' : '세션에서 덱을 올리고 오퍼레이션을 실행하면 여기에 쌓입니다.'} />
+                    hint={status || operation ? '거르기를 풀어 보십시오.' : scope === 'shared' ? '같은 그룹이 공유한 세션에 작업이 생기면 여기에 보입니다.' : '세션에서 덱을 올리고 오퍼레이션을 실행하면 여기에 쌓입니다.'} />
       ) : (
         <>
           <Card>

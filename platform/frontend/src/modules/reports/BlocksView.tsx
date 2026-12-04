@@ -149,7 +149,7 @@ function ValueView({ v, onDrill }: { v: ReportBlockValue; onDrill: (key: string)
       {t && (
         <div role="status" className="rounded border border-warning/40 bg-warning/10 px-2 py-1 text-warning">
           {t.kind === 'too_big'
-            ? `통째로는 너무 큽니다(약 ${fmtBytes(t.bytes ?? 0)} · 상한 ${fmtBytes(t.max_bytes ?? 0)}) — 하위 경로로 좁히거나 상한을 올립니다.`
+            ? `통째로는 너무 큽니다(약 ${fmtBytes(t.bytes ?? 0)} · 상한 ${fmtBytes(t.max_bytes ?? 0)}) — 하위 경로로 좁히거나 상한을 올리십시오.`
             : `잘라서 보입니다 — 전체 ${t.total} 가운데 앞 ${t.returned}개(${t.kind === 'limit' ? '「앞 n개」 거름' : '크기 상한'}).`}
         </div>
       )}

@@ -1020,7 +1020,7 @@ function ClustersView({ reportId }: { reportId: string }) {
       {/* ★합성 군집을 실측으로 읽으면 결론이 거짓이 된다 — 가장 먼저 크게 적는다. */}
       {d.is_mock && (
         <div className="rounded border border-danger px-2 py-1 text-danger">
-          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰면 안 됩니다.'}
+          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마십시오.'}
         </div>
       )}
       {/* ★선언 수와 쓰인 수가 다르면 "N 가지 거동" 으로 읽어선 안 된다. */}
@@ -1103,7 +1103,7 @@ function MediaView({ report }: { report: Report }) {
       </div>
       {!!videos.length && (
         <div className="text-[10px] text-muted pt-1">
-          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 봅니다:{' '}
+          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 보십시오:{' '}
           <span className="mono">{videos.slice(0, 3).map((v) => v.path.split('/').pop()).join(', ')}</span>
           {videos.length > 3 && ' …'}
         </div>

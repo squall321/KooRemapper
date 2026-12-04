@@ -30,7 +30,7 @@ export function LoginPage() {
     e.preventDefault()
     setErr(null)
     if (!email || !password) {
-      setErr('이메일과 비밀번호를 입력합니다.')
+      setErr('이메일과 비밀번호를 입력하십시오.')
       return
     }
     if (mode === 'signup' && password.length < 8) {

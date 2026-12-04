@@ -1,4 +1,4 @@
-// 섞인 말투를 잡는 시험 — 콘솔 화면 글(따옴표 · 템플릿 · JSX 글 안 한글)은 모두 합쇼체(「~습니다」)여야 한다. 해라체 · 해요체 끝맺음이 있으면 빨강(사용자 결정 12-04 「모두 합쇼체 · 콘솔 전체」)
+// 섞인 말투를 잡는 시험 — 콘솔 화면 글(따옴표 · 템플릿 · JSX 글 안 한글)은 모두 합쇼체 — 설명은 「~습니다」, 사용자가 할 일은 「~십시오 · ~지 마십시오」. 해라체 · 해요체 끝맺음이 있으면 빨강(사용자 결정 12-04 「모두 합쇼체 · 콘솔 전체」 · 「지시는 -십시오, 설명은 -ㅂ니다」)
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
@@ -53,16 +53,17 @@ export function screenTexts(name: string, src: string): { line: number; text: st
   return out
 }
 
-describe('말투 — 콘솔 화면 글은 모두 합쇼체', () => {
+describe('말투 — 콘솔 화면 글은 모두 합쇼체(설명 -ㅂ니다 · 지시 -십시오)', () => {
   it('규칙이 끝맺음을 가른다', () => {
     expect(toneProblems('파일이 없다')).toEqual([{ kind: '해라체', word: '없다' }])
     expect(toneProblems('받기가 켜졌나?').map((p) => p.word)).toEqual(['켜졌나?'])
     expect(toneProblems('함께 읽으라 — 근거는 로그에').map((p) => p.word)).toEqual(['읽으라'])
     expect(toneProblems('거르기를 풀어 보세요.')).toEqual([{ kind: '해요체', word: '보세요' }])
     expect(toneProblems('리포트를 삭제할까요?')).toEqual([{ kind: '해요체', word: '삭제할까요' }])
-    // 합쇼체 · 명사 · 조사 · 이어지는 말은 걸리지 않는다
+    // 합쇼체(설명 · 지시 · 금지) · 명사 · 조사 · 이어지는 말은 걸리지 않는다
     for (const ok of ['파일이 없습니다.', '삭제하시겠습니까?', '재실행 필요', '수십 초 소요', '목록마다', '없다는 뜻입니다', '0 보다 커야 합니다',
-                      '둘 이상 골라 「나란히 비교」', '카메라', 'MPa · mm-t-s']) {
+                      '둘 이상 골라 「나란히 비교」', '카메라', 'MPa · mm-t-s', '이메일과 비밀번호를 입력하십시오.', '거르기를 풀어 보십시오.',
+                      '결론의 근거로 쓰지 마십시오.', '그 파일도 올리십시오(하위 폴더면 「폴더」 단추)']) {
       expect(toneProblems(ok), ok).toEqual([])
     }
   })
