@@ -34,6 +34,9 @@ struct ElementKeywordInfo {
     // 중간절점을 지으므로 그 파트의 ELFORM(23 · 16 …)이 말하는 절점 수로 카드 줄 수를 정하면 안 된다(2026-12-04 · D17 — 예전엔 ELFORM 23
     // 파트의 H8TOH20 카드를 세 줄로 셌다)
     bool conversion = false;
+    // `_DOF` 옵션(솔리드 Card 6 · 셸 Card 5 — 스칼라 절점 NS 카드)이 있나. 그 카드는 덧카드의 **마지막**이다(솔리드 ORTHO 의 Card 4 · 5 뒤 ·
+    // 셸 두께 · OFFSET 카드 뒤 — Vol_I 카드 차례)
+    bool dof = false;
     // --- 공통 ---
     int  extraCards = 0;          // 노드 카드 뒤에 반드시 따라오는 고정 카드 수
     bool thicknessCard = false;   // shell: THICKNESS/BETA/MCID → Card 2(중간절점이면 Card 3 도)
@@ -323,6 +326,13 @@ bool compositePlyLine(const std::string& line, int intFw);
 // 덱 줄의 COMPOSITE 블록(쌓지 않은 꼴)이 층 카드로 가리키는 MID 전부 — `_COMPOSITE` 는 칸 1 · 5(MID1 · MID2), `_COMPOSITE_LONG` 은 칸 1
 // (10 칸 표 · long 20). 파트 MID 와 다를 수 있어 「다른 파트가 안 쓰는 MID」 를 지우는 쪽(matswap · matdb)이 쓰임으로 센다(D17 · 2026-12-04)
 std::set<int> compositePlyMids(const std::vector<std::string>& lines);
+
+// COMPOSITE 층 카드 한 줄의 층(적분점)들 — `_COMPOSITE` 는 (칸 1 MID1 · 칸 2 THICK1) · (칸 5 MID2 · 칸 6 THICK2), `_COMPOSITE_LONG` 은
+// (칸 1 · 칸 2) 하나(10 칸 표 · long 20 — Vol_I 162317 · 162354). MID 가 0 · 빈 칸인 층은 빼고, 못 읽은 두께는 NaN.
+// 셸 COMPOSITE 의 두께는 층 두께의 합이고(설명서 「The thickness of each shell is the summation of the integration point thicknesses」)
+// 층 MID 가 파트 MID 를 덮는다(「these values overrule values specified elsewhere」) — warpage · hfdamp 가 같이 쓴다(2026-12-04)
+struct CompositePly { int mid = 0; double thick = 0.0; };
+std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm);
 
 // ── 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 ──────────────────────────
 //

@@ -2316,7 +2316,8 @@ std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines) {
     return out;
 }
 
-// ★요소 카드 걸음 — 카드마다 `onCard(시작 줄, 카드 줄들, eid, pid, family)` · 줄 수를 확정 못 한 섹션의 데이터 줄마다 `onOpaque(줄)` ·
+// ★요소 카드 걸음 — 카드마다 `onCard(시작 줄, 카드 줄들, eid, pid, 키워드 정보, 카드 자리(elementCardSpan — COMPOSITE 는 Card 1 의 칸 3
+//   부터), 칸 폭, COMPOSITE 인가)` · 줄 수를 확정 못 한 섹션의 데이터 줄마다 `onOpaque(줄)` ·
 //   그 섹션 키워드마다 `onOpaqueKw(info)`. 색인(`ecBuildIndex`)과 줄마다 칸을 두지 않는 소비자(`batteryTakenSpans` 의 요소 번호 —
 //   3차 4판 L-18: 큰 덱에서 줄마다 18 바이트의 색인을 잠깐 지었다)가 같은 걸음을 쓴다 — 줄 수 판정이 둘이면 갈린다
 template <class OnCard, class OnOpaque, class OnOpaqueKw>
@@ -2365,7 +2366,12 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
                 ++j;
             }
             done = own.back() + 1;
-            onCard(i, own, eid, pid, info.family);
+            ElementCardSpan cs;   // COMPOSITE — 절점은 Card 1 의 칸 3 부터(셸 N1-N4 · 두께 셸 N1-N8)
+            cs.lines = static_cast<int>(own.size());
+            cs.nodeFirst = 0;
+            cs.nodeLines = 1;
+            cs.nodeFieldSkip = 2;
+            onCard(i, own, eid, pid, info, cs, sectionFw, true);
             continue;
         }
         // 줄 수 사다리는 공용 판정기 한 곳에만 둔다(`parser/ElementCardLayout.h` 의
@@ -2376,7 +2382,8 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
             auto pit = pidNodes.find(pid);
             if (pit != pidNodes.end()) pidN = pit->second;
         }
-        const int lines = elementCardSpan(info, f, pidN).lines;
+        const ElementCardSpan span = elementCardSpan(info, f, pidN);
+        const int lines = span.lines;
 
         // 이 카드가 차지하는 데이터 줄을 모은다(사이에 낀 주석·빈 줄은 카드에 넣지 않는다).
         own.clear();
@@ -2400,7 +2407,7 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
             }
         }
         done = own.back() + 1;
-        onCard(i, own, eid, pid, info.family);
+        onCard(i, own, eid, pid, info, span, sectionFw, false);
     }
 }
 
@@ -2414,7 +2421,8 @@ ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict
     idx.famOf.assign(n, 0);
     idx.opaque.assign(n, 0);
     ecWalk(rawLines, strict, deckFw,
-           [&idx](size_t i, const std::vector<size_t>& own, int eid, int pid, ElemFamily fam) {
+           [&idx](size_t i, const std::vector<size_t>& own, int eid, int pid, const ElementKeywordInfo& ki, const ElementCardSpan&, int, bool) {
+               const ElemFamily fam = ki.family;
                for (size_t o : own) idx.owner[o] = (int)i;
                idx.span[i] = (int)own.size();
                idx.eidOf[i] = eid;
@@ -2429,6 +2437,42 @@ ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict
            });
     return idx;
 }
+
+}  // namespace (요소 카드 걸음 공개 — 아래)
+
+// ★격자 요소 카드 걸음의 공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 걸음(`ecWalk`)을 그대로 쓴다. 절점은
+//   그 카드의 정본 자리(`elementCardSpan` 의 절점 줄 · 칸 — COMPOSITE 는 Card 1 의 칸 3 부터)에서 읽는다
+void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
+                        const std::function<void(size_t, const std::string&)>& onOpaque) {
+    std::string opaqueKw;
+    ElementCardView v;
+    ecWalk(lines, false, 0,
+           [&](size_t i, const std::vector<size_t>& own, int eid, int pid, const ElementKeywordInfo& ki, const ElementCardSpan& span, int fw,
+               bool composite) {
+               v.line = i;
+               v.own = &own;
+               v.eid = eid;
+               v.pid = pid;
+               v.family = ki.family;
+               v.keyword = &ki.keyword;
+               v.composite = composite;
+               v.compositeLong = composite && ki.keyword.find("_LONG") != std::string::npos;
+               v.fw = fw;
+               v.nodes.clear();
+               for (int k = span.nodeFirst; k < span.nodeFirst + span.nodeLines && k < static_cast<int>(own.size()); ++k) {
+                   const auto f = ecFields(lines[own[static_cast<size_t>(k)]], fw);
+                   for (size_t q = (k == span.nodeFirst) ? static_cast<size_t>(span.nodeFieldSkip) : 0u; q < f.size() && q < 10; ++q) {
+                       const int n = ecInt(f, q);
+                       if (n > 0) v.nodes.push_back(n);
+                   }
+               }
+               onCard(v);
+           },
+           [&](size_t i) { if (onOpaque) onOpaque(i, opaqueKw); },
+           [&](const ElementKeywordInfo& info) { opaqueKw = info.keyword; });
+}
+
+namespace {
 
 const char* const kAdviceSetVariant =
     "`_SET` 변형으로 바꾸고 전 층 세트를 주세요";
@@ -6421,6 +6465,29 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 dropCurrentCard = true;   // 옛 카드의 나머지 줄을 버린다
                 continue;
             }
+            // ★2차 솔리드의 새 전체 절점(disconnect 가 붙은 면의 중간절점까지 나눴다 — 2026-12-04) — Card 1(EID PID)과 덧카드는 원문
+            //   그대로, 절점 줄(열 칸씩)만 새 절점으로. 맨 카드(ELFORM 23 · 16 …)도 `_H20` 변형도 같다. 예전엔 맨 카드를 코너 여덟의 한 줄로
+            //   써 20 절점 카드가 깨졌고(rc 0) `_H20` 은 rc 1 이었다
+            if (elemId > 0 && modifiedSolidAllNodes_.count(elemId)) {
+                const auto& all = modifiedSolidAllNodes_[elemId];
+                const size_t want = (all.size() + 9) / 10;
+                std::vector<size_t> nodeLines;
+                for (size_t j = i + 1; j < rawLines_.size() && nodeLines.size() < want; ++j)
+                    if (eidx.owner[j] == (int)i) nodeLines.push_back(j);
+                const auto f1 = ecFields(line, curSecFw);
+                if (nodeLines.size() < want || (f1.size() >= 3 && ecInt(f1, 2) > 0)) {
+                    errorMessage_ = "disconnect: 2차 솔리드 " + std::to_string(elemId) + " 의 카드가 Card 1(EID PID) + 절점 줄 " + std::to_string(want) +
+                                    " 장 꼴이 아니다 — 중간절점을 고쳐 쓰지 못한다 — 출력 파일을 쓰지 않았습니다: " + outputFile;
+                    return false;
+                }
+                output << line << "\n";
+                for (size_t k = 0; k < want; ++k) {
+                    std::ostringstream nl;
+                    for (size_t q = k * 10; q < all.size() && q < k * 10 + 10; ++q) nl << std::setw(curSecFw) << all[q];
+                    variantLineReplace[nodeLines[k]] = nl.str();
+                }
+                continue;
+            }
             // Disconnect: modified element nodes (CZM/MEFEM)
             // ★옵션 변형 카드(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 카드 꼴을 그대로 두고 절점 칸만 바꾼다 — Card 1 · 덧카드(ORTHO 의 A · D ·
             //   DOF 의 NS)는 원문 그대로, 절점 줄(옛 한 줄 꼴이면 Card 1, 아니면 Card 2)만 새 절점으로(D17 · 2026-12-04). 예전 갈래(아래)는 한 줄
@@ -6473,6 +6540,17 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             int elemId = (eidx.owner[i] == (int)i) ? eidx.eidOf[i] : parseElementIdFromLine(line);
             if (elemId > 0 && removedElementIds_.count(elemId) > 0) {
                 dropCurrentCard = true;
+                continue;
+            }
+            // ★disconnect 가 나눈 두께 셸의 절점(2026-12-04 · 「2차 · 두께 셸 기존 결함」) — Card 1(EID PID N1-N8)만 새 절점으로, 뒤 카드
+            //   (BETA · 층)는 원문 그대로. 예전엔 이 갈래가 지우기만 알아 두께 셸이 옛 절점에 그대로 묶였고, 새 절점은 아무 요소도 안 쓰는
+            //   채 묶음(mefem) · 접착 요소(czm)에만 들었다(rc 0)
+            if (elemId > 0 && modifiedElementNodes_.count(elemId)) {
+                const auto& nn = modifiedElementNodes_[elemId];
+                std::ostringstream c1;
+                c1 << std::setw(curSecFw) << elemId << std::setw(curSecFw) << partIdForCard(line, curSecFw, elemId);
+                for (int n = 0; n < 8; ++n) c1 << std::setw(curSecFw) << nn[n];
+                output << c1.str() << "\n";
                 continue;
             }
             output << line << "\n";
@@ -6678,7 +6756,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // ★고쳐 쓸 요소(새 절점 · 차수 바꿈)도 같다(D17 · 2026-12-04 — 리더가 COMPOSITE 셸 · 두께 셸을 메시에 담자 disconnect · convert 가 그
     //   요소를 고칠 것으로 적었는데 쓰기는 그 섹션을 그대로 내보내 말없이 고치지 않았다)
     auto rewritten = [&](int eid) {
-        return removedElementIds_.count(eid) || modifiedElementNodes_.count(eid) || modifiedShellElementNodes_.count(eid) ||
+        return removedElementIds_.count(eid) || modifiedElementNodes_.count(eid) || modifiedSolidAllNodes_.count(eid) ||
+               modifiedShellElementNodes_.count(eid) ||
                tet10Elements_.count(eid) || hex20Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid) ||
                downgradeElementIds_.count(eid);
     };
@@ -8840,8 +8919,40 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         return false;
     }
 
-    // --- Step 2: Build face adjacency ---
     using FaceKey = std::array<int, 4>;
+    // ★2차 솔리드(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 붙은 면의 **중간절점**도 PID 마다 나눈다. 다루는 꼴은 덱 차례가
+    //   모서리 표(`topo::edgesOf`)와 같은 둘 — 20 절점 육면체(N9-N20 = 모서리 12 의 가운데 · convert hex20 과 같은 차례)와 10 절점 사면체
+    //   (N5-N10). 예전엔 코너만 나눠 중간절점이 두 파트에 그대로 묶였고, 고친 카드를 코너 여덟의 한 줄로 써 20 절점 카드가 깨졌다(rc 0)
+    std::map<int, const std::vector<int>*> secondOrder;   // 대상 2차 솔리드 EID → 덱 차례 전체 절점
+    for (int eid : targetElems) {
+        const auto& ed = activeElems.at(eid);
+        if (ed.fromAdded) continue;
+        const auto* all = baseMesh_.allNodesOf(eid);
+        if (!all) continue;
+        const auto& el = baseMesh_.elements.at(eid);
+        const bool hex20 = all->size() == 20 && !ed.isTet && !ed.isPenta;
+        const bool tet10 = all->size() == 10 && el.type == ElementType::TET10;
+        if (!hex20 && !tet10 && op.mode != "full") {
+            errorMessage_ = "disconnect: 2차 솔리드 " + std::to_string(eid) + "(절점 " + std::to_string(all->size()) + " 개)는 나누지 못한다 — 붙은 면의 "
+                            "중간절점을 나누는 것은 20 절점 육면체 · 10 절점 사면체뿐이다 — 그 파트를 빼고 돌린다 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        secondOrder[eid] = all;
+    }
+    // 2차 솔리드의 한 면(코너 번호 묶음)에 놓인 중간절점 — 두 끝이 그 면의 코너인 모서리의 가운데
+    auto faceMidsides = [&](int eid, const FaceKey& face, const std::function<void(int)>& f) {
+        auto it = secondOrder.find(eid);
+        if (it == secondOrder.end()) return;
+        const auto& all = *it->second;
+        const bool tet = activeElems.at(eid).isTet;
+        const auto& E = topo::edgesOf(tet ? ElementType::TET4 : ElementType::HEX8);
+        const size_t nc = tet ? 4u : 8u;
+        auto onFace = [&](int n) { return std::find(face.begin(), face.end(), n) != face.end(); };
+        for (size_t k = 0; k < E.size() && nc + k < all.size(); ++k)
+            if (onFace(all[static_cast<size_t>(E[k].first)]) && onFace(all[static_cast<size_t>(E[k].second)])) f(all[nc + k]);
+    };
+
+    // --- Step 2: Build face adjacency ---
     struct FaceEntry { int elemId; int faceIdx; };
     std::map<FaceKey, std::vector<FaceEntry>> faceToElements;
 
@@ -8860,9 +8971,12 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             const auto& TF = topo::facesOf(ElementType::TET4);
             for (int f = 0; f < static_cast<int>(TF.size()); ++f) {
                 const int* v = TF[f].v;
-                FaceKey key = {ed.nodeIds[v[0]], ed.nodeIds[v[1]],
-                               ed.nodeIds[v[2]], ed.nodeIds[v[2]]};
-                std::sort(key.begin(), key.end());
+                // ★세 절점을 먼저 가지런히 놓고 **가장 큰 것**을 넷째 칸에 겹친다(2026-12-04) — 예전엔 면 표의 셋째 절점을 겹친 뒤
+                //   가지런히 놓아, 같은 면도 두 사면체가 셋째로 둔 절점이 다르면 열쇠가 달랐다({2,3,4,4} · {2,3,3,4}) — 붙은 사면체 면을
+                //   못 찾아 「no inter-part faces found」 였다(10 절점 사면체 시험에서 봄 · 4 절점도 같다)
+                std::array<int, 3> tri = {ed.nodeIds[v[0]], ed.nodeIds[v[1]], ed.nodeIds[v[2]]};
+                std::sort(tri.begin(), tri.end());
+                FaceKey key = {tri[0], tri[1], tri[2], tri[2]};
                 faceToElements[key].push_back({eid, f});
             }
         } else {
@@ -8927,6 +9041,20 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     // --- Mode dispatch ---
     if (op.mode == "full") {
         // ===== MODE 1: Full Disconnect (Peridynamics) =====
+        // ★두께 셸은 페리다이나믹 솔리드(ELFORM 48 · *SECTION_SOLID_PERI)로 바꾸지 않는다(2026-12-04) — 그 파트의 섹션은 *SECTION_TSHELL 이라
+        //   예전엔 요소를 *ELEMENT_SOLID 로 옮겨 쓰고 같은 SECID 의 *SECTION_SOLID_PERI 를 더해 SECID 가 둘인 덱을 냈다(rc 0). 두께 셸을 솔리드
+        //   입자로 바꿀지는 정하지 않았다 — 그 파트를 빼고 돌린다
+        {
+            std::vector<int> ts;
+            for (int eid : targetElems)
+                if (!activeElems.at(eid).fromAdded && baseMesh_.thickShellIds.count(eid)) ts.push_back(eid);
+            if (!ts.empty()) {
+                errorMessage_ = "disconnect: mode full 은 두께 셸(*ELEMENT_TSHELL) " + std::to_string(ts.size()) + " 개(첫 EID " + std::to_string(ts.front()) +
+                                " · PID " + std::to_string(activeElems.at(ts.front()).pid) + ")를 페리다이나믹 솔리드로 바꾸지 않는다 — target_pid 로 그 파트를 "
+                                "빼거나 mode czm · mefem 을 쓴다 — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+        }
         int newNodeCount = 0;
         for (int eid : targetElems) {
             const auto& ed = activeElems.at(eid);
@@ -9004,6 +9132,23 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
         for (const auto& sf : shellInterPartFaces)
             for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
+        // 2차 솔리드의 붙은 면 — 그 면의 중간절점도 사이 절점이다(코너와 같이 PID 마다 나눈다)
+        size_t secondOrderFaces = 0;
+        for (const auto& sf : interPartFaces) {
+            const bool q = secondOrder.count(sf.elem1) || secondOrder.count(sf.elem2);
+            if (!q) continue;
+            ++secondOrderFaces;
+            faceMidsides(sf.elem1, sf.faceKey, [&](int n) { interfaceNodeIds.insert(n); });
+            faceMidsides(sf.elem2, sf.faceKey, [&](int n) { interfaceNodeIds.insert(n); });
+        }
+        // ★czm 은 2차 솔리드의 붙은 면을 다루지 않는다 — 접착 요소(ELFORM 19 · 20)는 8 절점이라 두 면의 중간절점을 잇지 못한다. 중간절점을
+        //   묶을지 · 열어 둘지는 정하지 않았다(2026-12-04) — 예전엔 코너만 나눠 중간절점이 그대로 묶였고 20 절점 카드를 깨뜨렸다(rc 0)
+        if (op.mode == "czm" && secondOrderFaces > 0) {
+            errorMessage_ = "disconnect: mode czm 은 2차 솔리드의 붙은 면 " + std::to_string(secondOrderFaces) + " 개를 다루지 않는다 — 접착 요소"
+                            "(ELFORM 19 · 20)는 8 절점이라 두 면의 중간절점을 잇지 못한다. mode mefem(중간절점까지 나눠 묶는다)을 쓰거나 그 파트를 "
+                            "뺀다 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
 
         // Map: nodeId → set of PIDs using it
         std::map<int, std::set<int>> nodeToPartIds;
@@ -9014,6 +9159,9 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 int nid = ed.nodeIds[n];
                 if (interfaceNodeIds.count(nid)) nodeToPartIds[nid].insert(ed.pid);
             }
+            if (auto q = secondOrder.find(eid); q != secondOrder.end())
+                for (int nid : *q->second)
+                    if (interfaceNodeIds.count(nid)) nodeToPartIds[nid].insert(ed.pid);
         }
         for (int eid : targetShellElems) {
             const auto& sed = activeShellElems.at(eid);
@@ -9058,6 +9206,16 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 }
             }
             if (modified) updateElemNodes(eid, newNodes);
+            // 2차 솔리드 — 전체 절점(코너 + 중간절점)을 같은 대응으로. 쓰기가 Card 1 을 두고 절점 줄을 이것으로 바꾼다
+            if (auto q = secondOrder.find(eid); q != secondOrder.end()) {
+                std::vector<int> all = *q->second;
+                bool changed = false;
+                for (int& nid : all) {
+                    auto it = nodePartRemap.find({nid, ed.pid});
+                    if (it != nodePartRemap.end() && it->second != nid) { nid = it->second; changed = true; }
+                }
+                if (changed) modifiedSolidAllNodes_[eid] = std::move(all);
+            }
         }
         // Update shell element connectivity
         for (int eid : targetShellElems) {
@@ -10409,8 +10567,31 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             elemT[eid] = sum / static_cast<double>(corners);
         });
+        // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
+        //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
+        //   values specified elsewhere」 — 섹션 T1 을 덮는다). 예전엔 섹션 T1 을 썼고 없으면 rc 1 이었다. 층 줄은 리더가 담은 덧카드 원문
+        for (const auto* e : shells) {
+            if (badEid) break;
+            const auto* v = baseMesh_.variantOf(e->id);
+            if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) continue;
+            const std::string& kw = baseMesh_.variantKeywords[static_cast<size_t>(v->kw)];
+            if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) continue;
+            const bool lng = kw.find("_LONG") != std::string::npos;
+            double sum = 0.0;
+            size_t plies = 0;
+            for (const auto& l : v->extra)
+                for (const auto& ply : compositePlies(l, v->fw, lng)) {
+                    if (!(ply.thick >= 0.0)) { badEid = e->id; break; }
+                    sum += ply.thick;
+                    ++plies;
+                }
+            if (badEid) break;
+            if (plies > 0 && sum > 0.0) elemT[e->id] = sum;
+            else elemT.erase(e->id);
+        }
         if (badEid) {
-            errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸)를 읽지 못했다(음수 · "
+            errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸 · COMPOSITE 층 두께)를 "
+                            "읽지 못했다(음수 · "
                             "숫자 아님) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
@@ -19327,7 +19508,9 @@ static void ma_nodeIdsIn(const std::vector<std::string>& lines, std::vector<long
 // 요소 — 모든 요소 족(격자 · 보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형)
 static void ma_elemIdsIn(const std::vector<std::string>& lines, std::vector<long long>& out) {
     // 색인을 짓지 않고 걸음만 — 줄마다 칸을 두지 않는다(3차 4판 L-18)
-    ecWalk(lines, false, 0, [&out](size_t, const std::vector<size_t>&, int eid, int, ElemFamily) { if (eid > 0) out.push_back(eid); },
+    ecWalk(lines, false, 0, [&out](size_t, const std::vector<size_t>&, int eid, int, const ElementKeywordInfo&, const ElementCardSpan&, int, bool) {
+               if (eid > 0) out.push_back(eid);
+           },
            [](size_t) {}, [](const ElementKeywordInfo&) {});
     forEachNonGridElementCard(lines, [&out](const NonGridElementCard& c) { if (c.eid > 0) out.push_back(c.eid); });
 }

@@ -467,6 +467,17 @@ def main():
     #   맞았다) — 논리 줄 앞단(YamlLogicalLines.h)이 줄 번호를 대고 rc 1 로 멈춘다(「이을 수 없는 꼴은 rc 1 · 조용히 버리지 않는다」)
     check("restack: '-<TAB>thickness' 는 rc 1 — 「대시 '-' 뒤에 탭」 (층을 말없이 버리지 않는다)",
           rc == 1 and "뒤에 탭" in out, f"rc={rc} {out[-250:]}")
+    # 2026-12-04 사용자 결정 「이것도 rc 1」 — 대시 · 빈칸 · 탭('- <TAB>x' · '-  <TAB>x')도 PyYAML 처럼 rc 1(PyYAML 5.4.1 · 6 도 거절).
+    #   예전엔 '-<TAB>' 만 막아 빈칸이 앞에 있으면 지나갔다
+    for tag, sub in (("sp", "      - \tthickness: 0.2\n"), ("sp2", "      -  \tthickness: 0.2\n"), ("spsp", "      - \t thickness: 0.2\n")):
+        rc, out = run_yaml(binary, d, "restack", "rs_tab_" + tag, RESTACK.format(out="rs_tab_" + tag).replace(
+            "      - thickness: 0.2\n", sub))
+        check("restack: %r 도 rc 1 — 「대시 '-' 뒤에 탭」 · 산출 없음" % sub.strip(" \n"),
+              rc == 1 and "뒤에 탭" in out and not os.path.exists(os.path.join(d, "rs_tab_%s.k" % tag)), f"rc={rc} {out[-250:]}")
+    rc, out = run_yaml(binary, d, "restack", "rs_sp_ok", RESTACK.format(out="rs_sp_ok").replace(
+        "      - thickness: 0.2\n", "      -   thickness: 0.2\n"))
+    check("restack: 대시 뒤 빈칸 여럿('-   thickness')은 그대로 두 층(탭만 막는다)",
+          rc == 0 and "2 layers -> 2 layers" in out, f"rc={rc} {out[-250:]}")
     rc, out = run_yaml(binary, d, "wrap", "wr_top", "model: cylinder_2layer.k\noutput: wr_top\nmaterial:\n"
                        "  E: 210000.0\n  nu: 0.3\ntarget_pid: [1, 2]\naxis: z\ntension: 100.0\n")
     check("wrap: 최상위 target_pid: [1, 2] 그대로", rc == 0 and "2 layers" in out, f"rc={rc} {out[-250:]}")

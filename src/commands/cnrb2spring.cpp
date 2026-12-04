@@ -297,52 +297,36 @@ static std::vector<CgCnrbDef> cg_parseCnrbs(const std::vector<std::string>& line
 }
 
 // 노드 → 그 노드를 쓰는 PART PID 집합. 요소 연결성으로만 판정한다(이름 패턴·가정 금지).
-// *ELEMENT_SOLID 의 ten nodes format 은 한 요소가 두 줄이다 — 1줄 'eid pid', 2줄 노드 10개.
-// 한 줄짜리로 착각해 읽으면 노드 ID 를 PID 로 읽어 완전히 틀린다.
-// ⚠ 이 스캐너는 요소 카드를 **토큰 수로** 가른다(1줄/2줄). 그래서 노드 카드 뒤에 고정 카드가
-// 더 붙는 변형(`_ORTHO` 는 방향 카드 2장, `_DOF` 는 1장)을 만나면 그 카드를 "다음 요소의 첫 줄"
-// 로 오인한다 — 방향 카드 `0.0 1.0 0.0` 은 토큰이 3개라 두 줄 형식의 첫 줄과 구별되지 않는다.
-// 조용히 엉뚱한 PID 쌍을 내놓고 rc=0 으로 끝난다.
-//
-// 공용 계층(`parseElementKeyword`)은 그 변형들을 이미 정확히 안다. 사본을 거기에 맞추는 것이
-// 옳지만 파급이 크므로, 지금은 **모르는 배치를 만나면 추측하지 않고 거절**한다.
-// 조용한 오답보다 시끄러운 거절이 낫다.
-static bool cg_unsupportedElemSection(const std::string& keywordLine, std::string& why) {
-    auto info = KooRemapper::parseElementKeyword(keywordLine);
-    if (!info.supported) { why = info.reason; return true; }
-    if (info.extraCards > 0) {
-        why = keywordLine + " — 노드 카드 뒤에 고정 카드가 " + std::to_string(info.extraCards) +
-              "장 더 붙는 변형입니다. 이 op 의 요소 스캐너가 다루지 못합니다";
-        return true;
-    }
-    if (info.dataDependent) {
-        why = keywordLine + " — 카드 줄 수가 데이터로만 정해지는 변형입니다(COMPOSITE 계열)";
-        return true;
-    }
-    return false;
-}
-
+// ★격자 족(솔리드 · 셸 · 두께 셸 — 옵션 변형 `_ORTHO` · `_DOF` · 2차 · COMPOSITE 까지)은 정본 걸음(`forEachElementCard` — 공용 리더의
+//   카드 자리)으로 읽는다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 예전 이 op 의 걸음은 카드를 **토큰 수로** 갈라 방향 카드
+//   `0.0 1.0 0.0`(ORTHO) · 층 카드(COMPOSITE)를 다음 요소의 첫 줄과 구별하지 못해 그런 블록이 있으면 덱 전체를 거절했다(「다룰 수 없는 요소
+//   카드 배치」). 줄 수를 확정할 수 없는 블록(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 예전처럼 거절한다 — 조용한 오답보다 시끄러운 거절.
+//   보(*ELEMENT_BEAM)는 예전 걸음 그대로다(한 줄 카드 — 토큰)
 static std::map<int, std::set<int>> cg_parseElementOwners(const std::vector<std::string>& lines,
                                                           const std::set<int>& needed,
                                                           std::string* unsupportedWhy = nullptr) {
     std::map<int, std::set<int>> owners;
-    bool inElem = false;
+    KooRemapper::forEachElementCard(lines,
+        [&](const KooRemapper::ElementCardView& c) {
+            if (c.pid <= 0) return;
+            for (int nid : c.nodes)
+                if (needed.count(nid)) owners[nid].insert(c.pid);
+        },
+        [&](size_t, const std::string& kw) {
+            if (unsupportedWhy && unsupportedWhy->empty())
+                *unsupportedWhy = kw + " — 카드 줄 수를 확정할 수 없는 변형입니다(모르는 옵션 · COMPOSITE 를 다른 옵션과 쌓은 꼴)";
+        });
+    bool inBeam = false;
     int pendingPid = 0;       // 두 줄 형식의 첫 줄에서 읽은 PID (다음 데이터 줄이 노드 목록이다)
     for (const auto& ln : lines) {
         std::string tr = cg_trim(ln);
         if (tr.empty()) continue;
         if (cg_isKeyword(ln)) {
-            std::string up = cg_keyword(tr);
-            inElem = (up.rfind("*ELEMENT_SOLID", 0) == 0 || up.rfind("*ELEMENT_SHELL", 0) == 0 ||
-                      up.rfind("*ELEMENT_TSHELL", 0) == 0 || up.rfind("*ELEMENT_BEAM", 0) == 0);
-            if (inElem && unsupportedWhy && unsupportedWhy->empty()) {
-                std::string why;
-                if (cg_unsupportedElemSection(tr, why)) *unsupportedWhy = why;
-            }
+            inBeam = (cg_keyword(tr).rfind("*ELEMENT_BEAM", 0) == 0);
             pendingPid = 0;
             continue;
         }
-        if (!inElem || tr[0] == '$') continue;
+        if (!inBeam || tr[0] == '$') continue;
         auto t = cg_elemTokens(ln);
         if (t.empty()) continue;
         if (pendingPid > 0) {
@@ -397,7 +381,9 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             pendingElem = 0;
             // 스칼라 절점(`*NODE_SCALAR` · `_VALUE`)도 절점 번호를 차지한다 — 고정 번호대가 그 번호와 겹치면 거절해야 한다(셋째 묶음)
             if      (up == "*NODE" || up == "*NODE_SCALAR" || up == "*NODE_SCALAR_VALUE") kind = NODE;
-            else if (up.rfind("*ELEMENT_", 0) == 0)           kind = ELEM;
+            // 격자 족의 EID 는 정본 걸음이 센다(아래 · 2026-12-04) — 여기는 보 · 이산 · 질량 … 격자 밖 요소만 토큰으로
+            else if (up.rfind("*ELEMENT_", 0) == 0)
+                kind = KooRemapper::parseElementKeyword(tr).family == KooRemapper::ElemFamily::NONE ? ELEM : NONE;
             else if (up.rfind("*PART", 0) == 0)               kind = PART;
             else if (up.rfind("*SECTION_", 0) == 0)           kind = SECT;
             else if (up.rfind("*DEFINE_CURVE", 0) == 0)       kind = CURVE;
@@ -460,6 +446,14 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             default: break;
         }
     }
+    // 격자 요소(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)의 EID — 정본 걸음(2026-12-04 · 예전 토큰 셈은 ORTHO 의 방향 줄 ·
+    // COMPOSITE 층 줄의 첫 칸을 EID 로 세었다). 줄 수를 모르는 블록은 데이터 줄마다 첫 칸을 넉넉히 센다(바닥은 높아질 뿐이다)
+    KooRemapper::forEachElementCard(lines,
+        [&u](const KooRemapper::ElementCardView& c) { if (c.eid > 0) u.elem.insert(c.eid); },
+        [&u, &lines](size_t i, const std::string&) {
+            auto t = cg_elemTokens(lines[i]);
+            if (!t.empty()) { int eid = cg_toInt(t[0]); if (eid > 0) u.elem.insert(eid); }
+        });
     // MID 는 공용 재질 훑기로 센다 — 열 재질의 TMID · `*MAT_ADD_*` 의 첫 칸은 MID 가 아니고, 한 키워드 아래 쌓인 재질 묶음은 센다
     // (행 수를 모르는 꼴은 행마다 첫 칸 숫자 — 11-08 (d) · 예전엔 블록마다 첫 데이터 줄을 세어 TMID 로 거짓 겹침을, 쌓인 둘째 MID 는 놓쳤다)
     u.mat = KooRemapper::matids::inUse(lines);

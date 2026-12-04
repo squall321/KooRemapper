@@ -791,61 +791,36 @@ bool cc_idShared(const std::vector<std::string>& lines, int fieldIdx, int target
     return false;
 }
 
-// Remove *ELEMENT_SOLID elements whose PID is in pids. Handles the single-line
-// HEX8 form (>=6 fields), the two-line 10-node form (2-field header + node line),
-// and I10/free-format widths (whitespace-first parse; fixed-8 fallback for jammed
-// decks). Drops the keyword line too if its block becomes empty.
+// Remove *ELEMENT_SOLID elements whose PID is in pids — 카드 경계는 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리)이 정한다
+// (2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 예전 걸음은 줄마다 공백 토큰 수로 갈라 `_ORTHO` 의 방향 줄 둘 · 20 절점
+// 카드의 둘째 절점 줄을 남겼다(그 블록에 고아 줄이 든 덱 · rc 0 — 지운 수는 맞아 아래 대조를 지났다). 줄 수를 모르는 블록은 손대지
+// 않는다(부르는 쪽의 수 대조가 거절한다). Drops the keyword line too if its block becomes empty.
 // Returns removed ELEMENT count — the caller cross-checks it against the parsed mesh.
 int cc_removeSolidElements(std::vector<std::string>& lines, const std::set<int>& pids) {
     std::vector<bool> rm(lines.size(), false);
     int removed = 0;
-    auto wsToks = [](const std::string& s) {
-        std::vector<long> t; std::istringstream iss(s); long v;
-        while (iss >> v) t.push_back(v);
-        return t;
-    };
-    for (int i = 0; i < (int)lines.size(); ) {
-        std::string tr = kw_trim(lines[i]);
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) { ++i; continue; }   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        if (kw_upper(tr).rfind("*ELEMENT_SOLID",0) != 0) { ++i; continue; }
-        int kwLine = i, end = i + 1, kept = 0, removedHere = 0;
-        std::vector<int> data;   // data-line indices of this block
-        while (end < (int)lines.size()) {
-            std::string et = kw_trim(lines[end]);
-            if (KooRemapper::deckscan::isKeywordLine(lines[end])) break;
-            if (!et.empty() && et[0] != '$') data.push_back(end);
-            ++end;
-        }
-        for (size_t d = 0; d < data.size(); ) {
-            int li = data[d];
-            auto toks = wsToks(lines[li]);
-            int pid = -1;
-            size_t consume = 1;
-            if (toks.size() == 2) {                       // two-line 10-node header
-                pid = (int)toks[1];
-                consume = (d + 1 < data.size()) ? 2 : 1;  // header + node line
-            } else if (toks.size() >= 6) {                // single-line element
-                pid = (int)toks[1];
-            } else if (toks.size() <= 1 && (int)lines[li].size() >= 16) {
-                pid = cc_toI(cc_trim(lines[li].substr(8,8)), -1);   // jammed fixed-8
-            }
-            if (pid >= 0 && pids.count(pid)) {
-                for (size_t c = 0; c < consume; ++c) rm[data[d+c]] = true;
-                ++removed; ++removedHere;
-            } else {
-                ++kept;
-            }
-            d += consume;
-        }
-        if (kept == 0 && removedHere > 0) {
-            rm[kwLine] = true;
-            for (int k = kwLine+1; k < end; ++k) rm[k] = true;   // drop leftover comments too
-        }
-        i = end;
+    std::vector<size_t> kwOf(lines.size(), 0);   // 줄 → 그 줄이 든 블록의 키워드 줄
+    for (size_t i = 0, k = 0; i < lines.size(); ++i) {
+        if (KooRemapper::deckscan::isKeywordLine(lines[i])) k = i;
+        kwOf[i] = k;
+    }
+    std::map<size_t, std::pair<int, int>> blocks;   // 솔리드 블록 키워드 줄 → (남는 카드, 지운 카드)
+    KooRemapper::forEachElementCard(lines, [&](const KooRemapper::ElementCardView& c) {
+        if (c.family != KooRemapper::ElemFamily::SOLID) return;
+        auto& b = blocks[kwOf[c.line]];
+        if (!pids.count(c.pid)) { ++b.first; return; }
+        for (size_t o : *c.own) rm[o] = true;
+        ++b.second;
+        ++removed;
+    }, [&](size_t i, const std::string&) { ++blocks[kwOf[i]].first; });
+    for (const auto& [kwLine, kr] : blocks) {
+        if (kr.first != 0 || kr.second == 0) continue;
+        rm[kwLine] = true;
+        for (size_t k = kwLine + 1; k < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[k]); ++k) rm[k] = true;   // drop leftover comments too
     }
     std::vector<std::string> out;
     out.reserve(lines.size());
-    for (int i = 0; i < (int)lines.size(); ++i) if (!rm[i]) out.push_back(lines[i]);
+    for (size_t i = 0; i < lines.size(); ++i) if (!rm[i]) out.push_back(lines[i]);
     lines = std::move(out);
     return removed;
 }
@@ -1150,6 +1125,23 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
                             cc_scanMaxId(scanLines, "*CONSTRAINED_NODAL_RIGID_BODY"));
     for (const auto& [pid, p] : mesh.getParts()) nextPidX = std::max(nextPidX, (long long)pid);
     ++nextPidX;
+
+    // ★대상은 솔리드 파트뿐이다(2026-12-04) — 셸(COMPOSITE 포함) · 두께 셸 요소가 든 대상은 까닭을 대고 멈춘다. 예전엔 COMPOSITE 셸 대상이
+    //   글 없이 rc 1, 두께 셸 대상은 「unsupported *ELEMENT_SOLID layout」 이었다
+    for (const auto& [pid, rulePtr] : targets) {
+        (void)rulePtr;
+        size_t shells = 0, tshells = 0;
+        for (const auto& [eid, el] : mesh.getElements()) {
+            if (el.partId != pid) continue;
+            if (el.type == KooRemapper::ElementType::QUAD4) ++shells;
+            else if (mesh.thickShellIds.count(eid)) ++tshells;
+        }
+        if (shells || tshells) {
+            console.error("[cclip] pid " + std::to_string(pid) + " 은 솔리드 파트가 아니다 — 셸 " + std::to_string(shells) + " 개 · 두께 셸 " +
+                          std::to_string(tshells) + " 개(COMPOSITE 포함) — cclip 은 솔리드 클립 파트만 바꾼다");
+            return 1;
+        }
+    }
 
     std::vector<CcBuilt> builds;
 

@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+# 2차 솔리드 · 두께 셸을 disconnect · unfold 가 맞게 나누거나 거절하는지 수치로 재는 회귀 시험(2026-12-04 「2차 · 두께 셸 기존 결함」)
+"""2차 솔리드 · 두께 셸 — disconnect · unfold 의 기존 결함(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」).
+
+왜 이 시험이 있나.
+
+  disconnect(mefem · czm)는 붙은 면의 **코너**만 PID 마다 나눴다 — 2차 솔리드(ELFORM 23 맨 두 카드 · `_H20` · ELFORM 16 사면체)의 중간절점은
+  두 파트에 그대로 묶였고, 고친 카드를 코너 여덟의 한 줄로 써 20 절점 카드가 깨졌다(rc 0 · `_H20` 은 rc 1). 두께 셸(*ELEMENT_TSHELL)은
+  쓰기가 지우기만 알아 옛 절점에 그대로 묶였고 새 절점은 아무 요소도 안 쓰는 채 묶음 · 접착 요소에만 들었다(rc 0). mode full 은 두께 셸을
+  *ELEMENT_SOLID 로 옮겨 쓰고 같은 SECID 의 *SECTION_SOLID_PERI 를 더했다(SECID 가 둘). unfold 는 ELFORM 23 맨 카드를 코너 여덟으로 썼다.
+
+무엇을 보나(신탁은 이 시험이 덱 절점 좌표로 따로 잰다).
+  D-1 ★mefem · ELFORM 23 맨 두 카드 — 두 요소가 절점을 하나도 나눠 쓰지 않는다 · 둘째 요소 카드가 Card 1(EID PID) + 열 칸 두 줄 ·
+      새 중간절점 넷이 새 코너로 잰 모서리 가운데(1e-9) · 묶음 여덟(코너 넷 + 중간절점 넷)이 같은 자리 절점 둘씩
+  D-1b ★mefem · `_H20` 변형 — 같은 셈 · 키워드 그대로(예전엔 rc 1)
+  D-1c ★mefem · ELFORM 16 10 절점 사면체 둘 — 붙은 면의 중간절점 셋도 나눈다
+  D-1d ★mefem · 4 절점 사면체 둘 — 붙은 면을 찾는다(예전엔 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 — 기존 결함)
+  D-2 ★czm · 2차 붙은 면 → rc 1 · 산출 없음(접착 요소는 8 절점 — 중간절점을 잇지 못한다)
+  D-3 ★mefem · 두께 셸 — 두께 셸 카드가 새 절점을 쓴다(솔리드와 절점을 나눠 쓰지 않는다) · 새 절점이 다 쓰인다
+  D-3b ★czm · 두께 셸 — 접착 요소의 위 넷이 두께 셸의 새 절점 · 아래 넷이 솔리드의 절점
+  D-4 ★full · 두께 셸 → rc 1 · 산출 없음
+  U-1 ★unfold · ELFORM 23 맨 카드 → rc 1 · 산출 없음 · 「중간절점 목록이 없다」(`_H20` 과 같은 글)
+
+usage: test_second_order_tshell_ops.py <KooRemapper 바이너리>
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FAILS, OKS = [], []
+EDGES_HEX = ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))
+EDGES_TET = ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))
+
+
+def check(name, cond, detail=""):
+    (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[-500:]))
+    print("  %-96s %s" % (name, "OK" if cond else "FAIL"))
+    return cond
+
+
+def run(binary, d, *args):
+    p = subprocess.run([binary, *args], cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    return p.returncode, p.stdout + p.stderr
+
+
+def write(path, text):
+    with open(path, "w", newline="\n") as f:
+        f.write(text)
+
+
+def read(path):
+    return open(path, encoding="utf-8", errors="replace").read()
+
+
+def parse(path, nper=20):
+    """(절점 번호 → 좌표, 요소 번호 → (키워드, PID, 절점 목록), *SET_NODE_LIST 묶음들) — 고정 8 칸 덱.
+    요소 카드 — 칸이 둘(EID PID)인 줄은 두 줄 꼴의 머리다: 뒤 줄에서 절점 nper 개를 모은다. 그 밖은 한 줄 꼴(EID PID N1-N8)."""
+    nodes, elems, sets = {}, {}, []
+    kw = None
+    lines = read(path).split("\n")
+    i = 0
+    while i < len(lines):
+        l = lines[i]
+        if l.startswith("*"):
+            kw = l.split()[0].upper()
+            if kw == "*SET_NODE_LIST":
+                data = []
+                i += 1
+                while i < len(lines) and not lines[i].startswith("*"):
+                    if lines[i].strip() and not lines[i].startswith("$"):
+                        data.append(lines[i])
+                    i += 1
+                sets.append([int(x) for row in data[1:] for x in row.split()])
+                kw = None
+                continue
+            i += 1
+            continue
+        if not l.strip() or l.startswith("$"):
+            i += 1
+            continue
+        if kw == "*NODE":
+            nodes[int(l[:8])] = tuple(float(l[8 + 16 * q:24 + 16 * q]) for q in range(3))
+        elif kw and kw.startswith("*ELEMENT"):
+            nums = [int(l[k:k + 8]) for k in range(0, len(l.rstrip()), 8)]
+            if len(nums) == 2:
+                ns = []
+                while len(ns) < nper and i + 1 < len(lines) and not lines[i + 1].startswith("*"):
+                    i += 1
+                    if lines[i].strip() and not lines[i].startswith("$"):
+                        ns += [int(lines[i][k:k + 8]) for k in range(0, len(lines[i].rstrip()), 8)]
+                elems[nums[0]] = (kw, nums[1], ns)
+            else:
+                elems[nums[0]] = (kw, nums[1], nums[2:])
+        i += 1
+    return nodes, elems, sets
+
+
+def deck_two(kind):
+    """두 요소(PID 1 · 2)가 z=1 면을 나눠 쓰는 덱. kind: q(ELFORM 23 맨 두 카드) · h20(둘째를 `_H20`) · t(둘째를 *ELEMENT_TSHELL) · tet(10 절점 사면체 둘)."""
+    co = {}
+    L = ["*KEYWORD", "*NODE"]
+    if kind in ("tet", "tet4"):
+        base = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 5: (1, 1, 1)}
+        co.update(base)
+        tets = [[1, 2, 3, 4], [2, 3, 4, 5]]   # 면 2-3-4 를 나눠 쓴다
+        mids, nid = {}, [100]
+
+        def mid(a, b):
+            k = tuple(sorted((a, b)))
+            if k not in mids:
+                nid[0] += 1
+                mids[k] = nid[0]
+                co[nid[0]] = tuple((co[a][q] + co[b][q]) / 2 for q in range(3))
+            return mids[k]
+        alls = [t + [mid(t[a], t[b]) for a, b in EDGES_TET] for t in tets]
+        L += ["%8d%16.6f%16.6f%16.6f" % (n, *co[n]) for n in sorted(co)]
+        L += ["*ELEMENT_SOLID"]
+        if kind == "tet":
+            for e, a in enumerate(alls, 1):
+                L += ["%8d%8d" % (e, e), "".join("%8d" % v for v in a)]
+            secs = [("*SECTION_SOLID", 1, 16), ("*SECTION_SOLID", 2, 16)]
+        else:   # 4 절점 사면체(옛 한 줄 꼴 — N4 를 넷째 칸부터 겹친다) · ELFORM 10
+            for e, t4 in enumerate(tets, 1):
+                L += ["%8d%8d" % (e, e) + "".join("%8d" % v for v in t4 + [t4[3]] * 4)]
+            secs = [("*SECTION_SOLID", 1, 10), ("*SECTION_SOLID", 2, 10)]
+    else:
+        co.update({1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0), 5: (0, 0, 1), 6: (1, 0, 1), 7: (1, 1, 1), 8: (0, 1, 1),
+                   9: (0, 0, 2), 10: (1, 0, 2), 11: (1, 1, 2), 12: (0, 1, 2)})
+        h1, h2 = [1, 2, 3, 4, 5, 6, 7, 8], [5, 6, 7, 8, 9, 10, 11, 12]
+        mids, nid = {}, [100]
+
+        def mid(a, b):
+            k = tuple(sorted((a, b)))
+            if k not in mids:
+                nid[0] += 1
+                mids[k] = nid[0]
+                co[nid[0]] = tuple((co[a][q] + co[b][q]) / 2 for q in range(3))
+            return mids[k]
+        if kind in ("q", "h20"):
+            a1 = h1 + [mid(h1[a], h1[b]) for a, b in EDGES_HEX]
+            a2 = h2 + [mid(h2[a], h2[b]) for a, b in EDGES_HEX]
+        L += ["%8d%16.6f%16.6f%16.6f" % (n, *co[n]) for n in sorted(co)]
+        if kind == "q":
+            L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in a1[:10]), "".join("%8d" % v for v in a1[10:]),
+                  "%8d%8d" % (2, 2), "".join("%8d" % v for v in a2[:10]), "".join("%8d" % v for v in a2[10:])]
+            secs = [("*SECTION_SOLID", 1, 23), ("*SECTION_SOLID", 2, 23)]
+        elif kind == "h20":
+            L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in a1[:10]), "".join("%8d" % v for v in a1[10:]),
+                  "*ELEMENT_SOLID_H20", "%8d%8d" % (2, 2), "".join("%8d" % v for v in a2[:10]), "".join("%8d" % v for v in a2[10:])]
+            secs = [("*SECTION_SOLID", 1, 23), ("*SECTION_SOLID", 2, 23)]
+        else:
+            L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % v for v in h1),
+                  "*ELEMENT_TSHELL", "%8d%8d" % (2, 2) + "".join("%8d" % v for v in h2)]
+            secs = [("*SECTION_SOLID", 1, 1), ("*SECTION_TSHELL", 2, 1)]
+    L += ["*PART", "p1", "%10d%10d%10d" % (1, 1, 1), "*PART", "p2", "%10d%10d%10d" % (2, 2, 1)]
+    for kw, s, e in secs:
+        L += [kw, "%10d%10d" % (s, e)]
+    L += ["*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def dc(binary, root, tag, kind, mode):
+    nper = 10 if kind == "tet" else 20
+    d = os.path.join(root, tag)
+    os.makedirs(d)
+    write(os.path.join(d, "m.k"), deck_two(kind))
+    write(os.path.join(d, "d.yaml"), "base_model: m.k\noutput: o\noperations:\n  - type: disconnect\n    mode: %s\n    target_pid: 0\n"
+                                     "    failure_strain: 0.085\n" % mode)
+    rc, out = run(binary, d, "disconnect", "d.yaml")
+    o = os.path.join(d, "o.k")
+    return d, rc, out, (parse(o, nper) if rc == 0 and os.path.exists(o) else None), os.path.exists(o)
+
+
+def quad_checks(name, rc, out, got, edges, nc, want_groups, kw2):
+    if not check("★%s — rc 0" % name, rc == 0 and got is not None, out[-300:]):
+        return
+    nodes, elems, sets = got
+    e1, e2 = elems.get(1), elems.get(2)
+    ok_shape = e1 and e2 and len(e1[2]) == nc + len(edges) and len(e2[2]) == nc + len(edges) and e2[0] == kw2
+    check("%s 두 요소 모두 절점 %d 개 카드 · 둘째 키워드 %s" % (name, nc + len(edges), kw2), ok_shape, (e1, e2))
+    if not ok_shape:
+        return
+    check("★%s 두 요소가 절점을 하나도 나눠 쓰지 않는다(붙은 면의 중간절점까지 나눴다)" % name, not (set(e1[2]) & set(e2[2])), set(e1[2]) & set(e2[2]))
+    a2 = e2[2]
+    dev = [max(abs(nodes[a2[nc + k]][q] - (nodes[a2[a]][q] + nodes[a2[b]][q]) / 2) for q in range(3)) for k, (a, b) in enumerate(edges)]
+    check("★%s 둘째 요소의 중간절점 %d 개가 그 코너로 잰 모서리 가운데(최대 %.2g ≤ 1e-9) · 절점이 다 정의됐다" % (name, len(dev), max(dev)),
+          max(dev) <= 1e-9 and all(n in nodes for n in e1[2] + e2[2]), dev)
+    pairs = [s for s in sets if len(s) == 2 and nodes[s[0]] == nodes[s[1]]]
+    check("%s 묶음 %d 개 — 같은 자리 절점 둘씩" % (name, want_groups), len(sets) == want_groups and len(pairs) == want_groups, sets)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[-1])
+        return 2
+    binary = os.path.abspath(sys.argv[1])
+    root = tempfile.mkdtemp(prefix="so_ts_")
+    try:
+        print("[D disconnect — 2차 솔리드]")
+        d, rc, out, got, _ = dc(binary, root, "q", "q", "mefem")
+        quad_checks("D-1 mefem ELFORM 23 맨 두 카드", rc, out, got, EDGES_HEX, 8, 8, "*ELEMENT_SOLID")
+        if got:
+            t = read(os.path.join(d, "o.k"))
+            m = re.search(r"\n       2       2\n((?:[ \d]{80}\n){2})", t)
+            check("D-1 둘째 카드가 Card 1(EID PID) + 열 칸 두 줄 꼴(코너 여덟의 한 줄이 아니다)", bool(m), t[t.find("*ELEMENT_SOLID"):][:400])
+        d, rc, out, got, _ = dc(binary, root, "h20", "h20", "mefem")
+        quad_checks("D-1b mefem _H20 변형", rc, out, got, EDGES_HEX, 8, 8, "*ELEMENT_SOLID_H20")
+        d, rc, out, got, _ = dc(binary, root, "tet", "tet", "mefem")
+        quad_checks("D-1c mefem ELFORM 16 사면체", rc, out, got, EDGES_TET, 4, 6, "*ELEMENT_SOLID")
+        d, rc, out, got, _ = dc(binary, root, "tet4", "tet4", "mefem")
+        if check("★D-1d mefem 4 절점 사면체 둘 — 붙은 면을 찾는다(rc 0 · 예전엔 면 열쇠가 갈려 「no inter-part faces found」)",
+                 rc == 0 and got is not None, out[-300:]):
+            _n, el, sets = got
+            check("D-1d 두 요소가 절점을 나눠 쓰지 않는다 · 묶음 셋", not (set(el[1][2]) & set(el[2][2])) and len(sets) == 3, (el, sets))
+        d, rc, out, got, exists = dc(binary, root, "qczm", "q", "czm")
+        check("★D-2 czm · 2차 붙은 면 → rc 1 · 산출 없음 · 「중간절점을 잇지 못한다」",
+              rc == 1 and not exists and "중간절점을 잇지 못한다" in out, (rc, exists, out[-300:]))
+
+        print("[D disconnect — 두께 셸]")
+        d, rc, out, got, _ = dc(binary, root, "t", "t", "mefem")
+        if check("★D-3 mefem 두께 셸 — rc 0", rc == 0 and got is not None, out[-300:]):
+            nodes, elems, sets = got
+            e1, e2 = elems[1], elems[2]
+            used = set(e1[2]) | set(e2[2])
+            new = {n for s in sets for n in s} - set(range(1, 13))
+            check("★D-3 두께 셸 카드가 새 절점을 쓴다 — 솔리드와 나눠 쓰는 절점 없음 · 키워드 *ELEMENT_TSHELL",
+                  e2[0] == "*ELEMENT_TSHELL" and not (set(e1[2]) & set(e2[2])), (e1, e2))
+            check("D-3 새 절점 %d 개가 모두 요소에 쓰인다(묶음에만 든 고아가 없다) · 묶음 넷" % len(new),
+                  len(new) == 4 and new <= used and len(sets) == 4, (sorted(new), sorted(used)))
+        d, rc, out, got, _ = dc(binary, root, "tczm", "t", "czm")
+        if check("★D-3b czm 두께 셸 — rc 0", rc == 0 and got is not None, out[-300:]):
+            nodes, elems, sets = got
+            coh = [v for k, v in elems.items() if k not in (1, 2)]
+            ok = len(coh) == 1 and set(coh[0][2][:4]) <= set(elems[1][2]) and set(coh[0][2][4:8]) <= set(elems[2][2]) \
+                and not (set(elems[1][2]) & set(elems[2][2]))
+            check("★D-3b 접착 요소의 아래 넷이 솔리드 · 위 넷이 두께 셸의 새 절점(두께 셸이 붙어 있다)", ok, (coh, elems.get(2)))
+        d, rc, out, got, exists = dc(binary, root, "tfull", "t", "full")
+        check("★D-4 full · 두께 셸 → rc 1 · 산출 없음 · 「두께 셸」", rc == 1 and not exists and "두께 셸" in out, (rc, exists, out[-300:]))
+
+        print("[U unfold — 2차 솔리드]")
+        d = os.path.join(root, "u")
+        os.makedirs(d)
+        run(binary, d, "generate", "--dim-i", "20", "--dim-j", "5", "arc", "demo")
+        L = read(os.path.join(d, "demo_bent.k")).split("\n")
+        xyz, kw = {}, None
+        for l in L:
+            if l.startswith("*"):
+                kw = l.split()[0]
+                continue
+            if kw == "*NODE" and l.strip() and not l.startswith("$"):
+                xyz[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+        i = next(k for k, l in enumerate(L) if l.startswith("*ELEMENT_SOLID"))
+        data, j = [], i + 1
+        while len(data) < 3:
+            if not L[j].startswith("$") and L[j].strip():
+                data.append(j)
+            j += 1
+        nid, extra, blk = max(xyz) + 1000, [], ["*ELEMENT_SOLID"]
+        for jj in data:
+            t = L[jj].split()
+            c = [int(x) for x in t[2:10]]
+            allv = list(c)
+            for a, b in EDGES_HEX:
+                nid += 1
+                extra.append("%8d%16.6f%16.6f%16.6f" % ((nid,) + tuple((xyz[c[a]][q] + xyz[c[b]][q]) / 2 for q in range(3))))
+                allv.append(nid)
+            blk += ["%8d%8d" % (int(t[0]), 77), "".join("%8d" % v for v in allv[:10]), "".join("%8d" % v for v in allv[10:])]
+        for jj in reversed(data):
+            del L[jj]
+        k = L.index("*NODE") + 1
+        while not L[k].startswith("*"):
+            k += 1
+        L[k:k] = extra
+        end = L.index("*END")
+        L[end:end] = blk + ["*PART", "p77", "%10d%10d%10d" % (77, 77, 1), "*SECTION_SOLID", "%10d%10d" % (77, 23)]
+        write(os.path.join(d, "bent23.k"), "\n".join(L))
+        rc, out = run(binary, d, "unfold", "bent23.k", "flat23.k")
+        check("★U-1 unfold · ELFORM 23 맨 두 카드 → rc 1 · 산출 없음 · 「중간절점 목록이 없다」(예전엔 코너 여덟의 한 줄 카드 rc 0)",
+              rc == 1 and not os.path.exists(os.path.join(d, "flat23.k")) and "중간절점 목록이 없다" in out, (rc, out[-300:]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print()
+    if FAILS:
+        print("FAIL — %d 항 실패 / %d" % (len(FAILS), len(FAILS) + len(OKS)))
+        for f in FAILS:
+            print("  -", f)
+        return 1
+    print("ALL PASS — %d 항" % len(OKS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

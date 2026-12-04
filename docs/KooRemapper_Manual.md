@@ -333,8 +333,9 @@ Commands:
 [ERROR] [<op>] YAML 들여쓰기에 탭을 쓸 수 없습니다 (공백을 쓰세요): <줄 번호>번째 줄: <문제 줄>
 ```
 
-- **목록 대시 뒤에는 빈칸**입니다 — 대시 바로 뒤 탭(`-⇥2` · `-⇥type: bend`)은 종료 코드 1 입니다(`YAML N번째 줄: 목록 대시 '-' 뒤에 탭이
-  있다 — 공백을 쓰라`). PyYAML 도 거절합니다(ScannerError — 2026-12-04 사용자 결정 「rc 1 그대로」).
+- **목록 대시 뒤에는 빈칸만**입니다 — 대시와 값 사이에 탭이 하나라도 있으면(`-⇥2` · `-⇥type: bend` · 빈칸 뒤 탭 `- ⇥2` · `-  ⇥x`) 종료
+  코드 1 입니다(`YAML N번째 줄: 목록 대시 '-' 뒤에 탭이 있다 — 공백을 쓰라`). PyYAML 도 거절합니다(ScannerError — 2026-12-04 사용자 결정
+  「rc 1 그대로」 · 빈칸 뒤 탭은 같은 날 「이것도 rc 1」 — 이 전 판은 `- ⇥x` 의 탭을 빈칸처럼 읽어 종료 코드 0 이었습니다).
 - **값 안**의 탭은 막지 않습니다 — 따옴표로 감싼 값 속의 탭, 그리고 `|`/`>` 리터럴 블록
   (`material_card`·`czm_material_card`·`material_cards`) 안에서 **공백으로 들여쓴** LS-DYNA 카드 줄.
   단 리터럴 블록의 카드 줄을 **탭으로** 시작하면 파서가 그 줄을 블록 밖으로 보아 버리므로 이것도 거절합니다.
@@ -473,8 +474,8 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   판은 카드 키를 모르는 op 마다 그 줄을 진짜 키로 읽어, `notes: |` 안의 `output: old_box.k` 가 산출 이름을 바꿨습니다(generate · refshell)
   — 이제 「모르는 키 notes」 한 줄입니다.
 - **이을 수 없는 꼴은 종료 코드 1**(「조용히 버리지 않는다」): 닫히지 않은 따옴표(`… 따옴표가 닫히지 않았습니다`) · 닫히지 않은 `[`/`{`,
-  키보다 깊은 다음 줄에 `': '` 가 있는 평문(`notes: v2⏎  E: 5.0` — PyYAML 도 거절), 줄 끝 주석 · 주석 줄 뒤의 더 깊은 줄, 대시 뒤 탭(`-⇥x` —
-  대시 뒤에는 빈칸 · PyYAML 도 거절 · (d)).
+  키보다 깊은 다음 줄에 `': '` 가 있는 평문(`notes: v2⏎  E: 5.0` — PyYAML 도 거절), 줄 끝 주석 · 주석 줄 뒤의 더 깊은 줄, 대시 뒤 탭(`-⇥x` · `- ⇥x` —
+  대시 뒤에는 빈칸만 · PyYAML 도 거절 · (d)).
   글은 `[ERROR] [<op>] YAML <N>번째 줄: …` 입니다. 이 전 판은 첫 줄만 값으로 읽어 둘째 줄 칸을 버리거나(strip 이 접힌 `*MAT_ELASTIC` 를 남겼다 ·
   bend 수식이 반만 남았다 · relax 산출 이름이 `"\uC544…\` 였다) 이어진 줄을 키로 읽었습니다(「모르는 키 QA team, status」).
 - 탭 검사(d)와 같은 자리(파싱 앞)에서 봅니다 — 되감을 수 없는 입력(파이프)은 파서가 열 때 같은 규칙으로 보고 까닭을 그대로 냅니다.
@@ -533,7 +534,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   그 요소를 맨 `*ELEMENT_SOLID` 로 쓰지 않습니다. 원본을 따라 쓰는 쓰기(map · shellmap · squeeze)와 덱 줄을 고치는 op(assemble 계열)은 손대지
   않은 카드를 **바이트 그대로** 옮기고, 메시로 덱을 짓는 쓰기(tetremesh)는 그 키워드 · 덧카드째 씁니다(Card 1 · 절점 카드는 표준 꼴로).
 - **절점만 바꾸는 op** — disconnect 는 변형 카드의 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 그대로 둡니다.
-  2차 변형(`_H20` …)의 중간절점은 옮기지 못해 rc 1 입니다.
+  2차 변형(`_H20`)도 붙은 면의 중간절점까지 나눠 절점 줄을 고칩니다(2026-12-04 — 전엔 rc 1 · §19).
 - **새 요소로 바꿔 끼우거나 차수를 바꾸는 op 은 rc 1** — refine · convert(tet10 · hex20 …) · split · restack · merge(assemble · 단독) · elform 의
   올림 · 내림 · fillet 의 야코비안 고침(음의 야코비안이 된 변형 요소를 사면체로 쪼갤 때) · tetremesh(변형 요소를 다시 나누게 될 때) ·
   meshfix(그 파트에 변형 요소가 있을 때). 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 아직 없어 짐작하지
@@ -542,12 +543,17 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   ORTHO 의 A · D 줄을 2차로 짐작하던 토큰 셈 때문에 1차 카드를 한 줄로 고쳐 쓰던 것(ORTHO 블록이 깨졌다)을 걷었습니다.
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
-  matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 의 자체 줄 걸음은 아직
-  COMPOSITE 를 「줄 수를 모르는 블록」 으로 봅니다(거절 · 그대로 둠 — 예전과 같다).
+  matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄
+  걸음을 걷고 정본 걸음(`forEachElementCard` — 색인 `ecBuildIndex` 와 같은 걸음의 공개 창구 · 카드 경계 `elementCardSpan` · 층
+  `compositePlyLine`)을 씁니다(사용자 결정 「COMPOSITE 를 아는 걸음 전부」 — §43.2 · §43.4 · §43.9 · §43.11). 공용 격자 카드 걸음
+  (`GridCardWalk` — 이월 적용 · warpage · battery)도 층 줄을 카드로 넘기지 않습니다(이 전 판은 층 MID 를 EID 로 세어 이월 적용이
+  `eid_collision` 으로 거절했다). warpage 는 COMPOSITE 셸의 두께를 층 두께의 합으로 씁니다(§21).
 - **map · unfold 의 COMPOSITE 셸은 맨 셸과 같이 거절**합니다(평판 · 굽은 덱은 솔리드만 받는다 — 맨 `*ELEMENT_SHELL` 이 있는 덱도 같은
   「not a supported element type」 · 「non-hexahedral」). 이 전 판은 그 블록을 읽지 않고 rc 0 으로 지나갔습니다(unfold 는 변형 요소를
   산출에서 말없이 뺐습니다). unfold 는 육면체 변형(`_ORTHO` · `_DOF` · 변환 옵션)을 펴서 그 키워드 · 덧카드째 씁니다. 절점 수 옵션
   2차 변형(`_H20` …)은 중간절점을 다시 짓지 못해 쓰지 않고 rc 1 입니다(쓰기의 공통 관문 — 코너 여덟만 `_H20` 아래 쓰지 않는다).
+  2차 솔리드 **맨 카드**(ELFORM 23 · 16 … 파트)도 같은 까닭 · 같은 글(「중간절점 목록이 없다」)로 rc 1 입니다(2026-12-04 — 전엔 코너 여덟의
+  한 줄 카드로 써 rc 0).
 - **map 은 2차 솔리드의 중간절점도 옮깁니다**(2026-12-04) — `_H20` 변형도 ELFORM 23 맨 두 카드도. 이 전 판은 코너만 「요소가 쓰는 절점」 으로
   세어 중간절점을 고아로 그대로 두었고(「Orphan nodes passed through unchanged」 — 요소가 찌그러졌다) 맨 카드는 코너 여덟의 한 줄 꼴로 써
   중간절점이 덱에서 빠졌습니다(rc 0). 이제 카드는 절점 전부(표준 두 카드 꼴 — 그 블록의 1차 카드도 같은 꼴)로 씁니다.
@@ -1233,6 +1239,9 @@ KooRemapper.exe unfold <bent_mesh.k> <output_flat.k>
 ### 주의사항
 - 입력 메시는 반드시 **규칙적 HEX8 구조화 메시**여야 합니다
 - 비구조화 메시에는 사용할 수 없습니다
+- **2차 솔리드**(ELFORM 23 · 16 … 파트의 맨 카드 · `_H20` 변형)는 펴지 않습니다 — 펼친 메시는 격자 절점(코너)만 지어 중간절점이 없어
+  「요소 N 는 2차 솔리드(…)인데 펼친 메시에 중간절점 목록이 없다」 · rc 1 · 산출 없음(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」 —
+  전엔 맨 카드를 코너 여덟의 한 줄 카드로 써 rc 0 · 그 파트의 2차 섹션 아래에서 카드가 모자랐다). 회귀 `test_second_order_tshell_ops.py` U-1
 - 격자 번호 (i,j,k) 와 요소의 절점 순서는 **맞닿은 면**만으로 정한다(2026-11-21) — 심하게 감기거나 바짝 접힌 덱도 요소 · 절점을
   그대로 펼친다. 면이 한 블록으로 닫히지 않는 메시는 어림하지 않고 거절한다 — 「Grid indexing failed: element B sits at (…) but
   its neighbour A places it at (…) -- the faces do not close as one structured block」 · 떨어진 덩어리가 있으면 「Element N was
@@ -2303,6 +2312,22 @@ failure_strain: 0.05     # CZM 파괴 변형률
 | `czm` | 분리 면에 응집 요소 삽입 | `*ELEMENT_SOLID` (cohesive) + `*MAT_COHESIVE_*` |
 | `mefem` | 미세균열 확장 파라미터 설정 | `*MAT_ADD_EROSION` (EPPF 값) |
 
+> **2차 솔리드 · 두께 셸**(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」)
+> - **2차 솔리드**(20 절점 육면체 — ELFORM 23 맨 두 카드 · `*ELEMENT_SOLID_H20` / 10 절점 사면체 — ELFORM 16)는 붙은 면의 **중간절점까지**
+>   PID 마다 나눕니다(덱 차례 N9-N20 · N5-N10 이 모서리 표 차례 — convert hex20 과 같다). mefem 은 코너와 같이 같은 자리 절점끼리
+>   묶고(`*CONSTRAINED_TIED_NODES_FAILURE`), 카드는 Card 1(EID PID)과 덧카드를 두고 절점 줄만 고칩니다. 이 전 판은 코너만 나눠 중간절점이
+>   두 파트에 묶인 채 남았고, 고친 맨 카드를 코너 여덟의 한 줄로 써 20 절점 카드가 깨졌습니다(종료 코드 0 · `_H20` 은 1).
+> - **czm 은 2차 붙은 면이 있으면 종료 코드 1** 입니다 — 접착 요소(ELFORM 19 · 20)는 8 절점이라 두 면의 중간절점을 잇지 못합니다(중간절점을
+>   묶을지 · 열어 둘지는 정하지 않았다). 27 · 64 절점 같은 그 밖의 2차 솔리드는 czm · mefem 에서 종료 코드 1. full 은 예전처럼 코너로
+>   페리다이나믹 요소를 짓습니다(중간절점은 쓰이지 않은 채 남는다).
+> - **두께 셸**(`*ELEMENT_TSHELL` · `_BETA` · `_COMPOSITE`)도 나눕니다 — 카드의 N1-N8 만 새 절점으로, 뒤 카드(BETA · 층)는 그대로. 이 전 판은
+>   쓰기가 두께 셸을 고치지 않아 옛 절점에 묶인 채 남았고 새 절점은 아무 요소도 안 쓰는 채 묶음 · 접착 요소에만 들었습니다(종료 코드 0).
+>   **full 은 두께 셸이 있으면 종료 코드 1** — 페리다이나믹 솔리드로 바꾸지 않습니다(이 전 판은 그 요소를 `*ELEMENT_SOLID` 로 옮기고 같은
+>   SECID 의 `*SECTION_SOLID_PERI` 를 더해 SECID 가 둘인 덱을 냈다).
+> - 4 절점 · 10 절점 **사면체끼리 붙은 면**도 찾습니다 — 이 전 판은 면 열쇠가 셋째 절점 차례에 따라 갈려(`{2,3,4,4}` · `{2,3,3,4}`)
+>   「no inter-part faces found」 였습니다.
+> - 회귀 `test_second_order_tshell_ops.py`(D · U 26 항). 솔버로 재지 못했습니다(라이선스 만료).
+
 ---
 
 ## 20. iga — 등기하해석 NURBS 박스 생성
@@ -2526,7 +2551,9 @@ operations:
 >   없고 THIC 가 0 인 요소가 있으면 그 요소를 대며) 종료 코드 1, THIC 칸을 숫자로 못 읽거나 음수여도 종료 코드 1 이고 아무것도 쓰지
 >   않습니다. 이 전 판은 섹션 T1 만 읽어(리더가 요소 두께 카드를 건너뛴다) 요소마다 두께가 다른 판도 한 두께로 셌고, 섹션이 없으면 요소
 >   두께가 있어도 종료 코드 1 이었습니다. 요소 두께는 리더를 고치지 않고 주 덱 줄에서 이월 적용과 같은 걸음(`parser/GridCardWalk.h`)으로
->   읽습니다.
+>   읽습니다. **COMPOSITE 셸**(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 t 는 층 두께의 합입니다 — 층 값이 섹션 T1 을 덮습니다(설명서 「The
+>   thickness of each shell is the summation of the integration point thicknesses」 · 2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
+>   전부」 — 이 전 판은 섹션 T1 을 썼고 없으면 종료 코드 1). 층 두께를 못 읽으면 종료 코드 1. 회귀 `test_warpage_kirchhoff.py` W-11.
 > - **한 실행의 warpage 둘**: 처리마다 제 요소만 쌓습니다. 이 전 판은 둘째 처리가 앞 처리의 누적 표를 통째로 다시 실어 덱 쓰기의 합치기에서
 >   앞 파트 응력이 **두 배**였습니다(assemble 의 `type: warpage` 둘).
 > - **격자 가장자리 행 · 열의 곡률 · 기울기**(2026-12-03 사용자 결정 「한쪽 차분으로 채운다」 · 가장자리 점을 고르는 요소의 응력이 이 전 판과
@@ -4823,7 +4850,7 @@ KooRemapper battery <config.yaml>
 | `wound.flat` / `.flat_ratio` / `.n_winds` | (wound) 편평·비율·권취 수 |
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를, `phase: 2` 덱에 초기 변형률(`*INITIAL_STRAIN_*`)을 쓰지 않는다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
-| `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률. (stacked) `phase: 2` 덱은 지은 덱에서 양극 · 음극 파트의 요소를 꼴째 모아 요소마다 ε_z = −CTE · SOC 를 그 꼴의 키워드로 씁니다 — 솔리드 `*INITIAL_STRAIN_SOLID` · 셸 `*INITIAL_STRAIN_SHELL`(T = −1 · +1 두 장) · 두께 셸 `*INITIAL_STRAIN_TSHELL`(안 층 · 바깥 층 두 장, Vol_I §28). 2026-12-04 전엔 요소 번호를 메시 차례로 짐작해 tier −1(전극이 두께 셸)의 `*INITIAL_STRAIN_SOLID` 5148 개가 셸 · 두께 셸 번호를 가리켰습니다(솔리드 0 · 종료 코드 0). **(wound)** 같은 규칙으로 `Wound_Cathode` · `Wound_Anode` 요소에 꼴마다 그 키워드로 씁니다(2026-12-04 사용자 결정 「권취도 쓴다」 · 켜는 조건은 예전 권취 그대로 — `phase: 2` · `mode: swell` 둘 다, dynain 사슬이 아닐 때). 권취 전극의 두께 방향은 곧은 구간 ±z · 호는 지름 방향이라 요소마다 덱 좌표로 잽니다(솔리드 · 두께 셸 N1-N4 면 중심 → N5-N8 면 중심 · 셸 (N3 − N1) × (N4 − N2)) — 두께 방향 ε_t = −CTE · SOC 를 전역 텐서 ε_ij = ε_t · d_i · d_j 로 씁니다(세 키워드 모두 전역 직교 좌표의 변형률 텐서 · 두께 셸은 두께 방향 성분을 그 요소의 지역 두께 축에서 잡는다). 이 전 판은 솔리드 전극(`solid_electrode: true`)만 전역 ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(`all_shell`)은 하나도 쓰지 않았습니다. **솔버로 못 쟀습니다**(라이선스 만료 · `*INITIAL_STRAIN_*` 은 후처리용이라 변형을 몰지 않는다). 회귀 `test_battery_swell_strain_types.py`(W-1 ~ W-4 · 곧은 셋 · 나선) |
+| `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률. (stacked) `phase: 2` 덱은 지은 덱에서 양극 · 음극 파트의 요소를 꼴째 모아 요소마다 ε_z = −CTE · SOC 를 그 꼴의 키워드로 씁니다 — 솔리드 `*INITIAL_STRAIN_SOLID` · 셸 `*INITIAL_STRAIN_SHELL`(T = −1 · +1 두 장) · 두께 셸 `*INITIAL_STRAIN_TSHELL`(안 층 · 바깥 층 두 장, Vol_I §28). 2026-12-04 전엔 요소 번호를 메시 차례로 짐작해 tier −1(전극이 두께 셸)의 `*INITIAL_STRAIN_SOLID` 5148 개가 셸 · 두께 셸 번호를 가리켰습니다(솔리드 0 · 종료 코드 0). **(wound)** 같은 규칙으로 `Wound_Cathode` · `Wound_Anode` 요소에 꼴마다 그 키워드로 씁니다(2026-12-04 사용자 결정 「권취도 쓴다」 · 켜는 조건은 적층과 같다 — `phase: 2` 덱(dynain 사슬이 아닐 때)은 초기 변형률만, 그 밖의 `mode: swell` 덱은 열팽창만 · 같은 날 사용자 결정 「적층과 맞춘다」. 이 전 판의 권취는 `phase: 2` 이거나 `mode: swell` 이면 초기 변형률을, `mode: swell` 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 · phase 2 swell 덱에 둘 다 실렸습니다). 권취 전극의 두께 방향은 곧은 구간 ±z · 호는 지름 방향이라 요소마다 덱 좌표로 잽니다(솔리드 · 두께 셸 N1-N4 면 중심 → N5-N8 면 중심 · 셸 (N3 − N1) × (N4 − N2)) — 두께 방향 ε_t = −CTE · SOC 를 전역 텐서 ε_ij = ε_t · d_i · d_j 로 씁니다(세 키워드 모두 전역 직교 좌표의 변형률 텐서 · 두께 셸은 두께 방향 성분을 그 요소의 지역 두께 축에서 잡는다). 이 전 판은 솔리드 전극(`solid_electrode: true`)만 전역 ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(`all_shell`)은 하나도 쓰지 않았습니다. **솔버로 못 쟀습니다**(라이선스 만료 · `*INITIAL_STRAIN_*` 은 후처리용이라 변형을 몰지 않는다). 회귀 `test_battery_swell_strain_types.py`(W-1 ~ W-4 · 곧은 셋 · 나선) |
 | `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | DR 파라미터 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |
 
@@ -4959,6 +4986,11 @@ KooRemapper battery <config.yaml>
 KooRemapper cclip <config.yaml>
 ```
 
+> ★**대상 솔리드 지우기**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 카드 경계를 정본 걸음(`forEachElementCard` · §3.1 (s))이
+> 정합니다. 이 전 판은 줄마다 공백 토큰 수로 갈라 `_ORTHO` 의 방향 줄 둘 · 20 절점 카드의 둘째 절점 줄을 그 블록에 남겼습니다(지운 수는 맞아
+> 대조를 지났다 · 종료 코드 0). 대상에 셸 · 두께 셸(COMPOSITE 포함)이 있으면 「pid N 은 솔리드 파트가 아니다」 · 종료 코드 1 입니다(이 전 판은
+> COMPOSITE 셸 대상이 글 없이 종료 코드 1, 두께 셸 대상은 「unsupported *ELEMENT_SOLID layout」). 회귀 `test_composite_walkers.py` C-4.
+
 **주요 config 키** (help + `examples/cclip/*.yaml`):
 **표 43-2. cclip 주요 config 키 — 대상 파트, F-δ 캘리브레이션, 눌림량 설정.**
 
@@ -5035,6 +5067,12 @@ KooRemapper cnrb2solid <config.yaml>
 ```bash
 KooRemapper hfdamp <config.yaml>
 ```
+
+> ★**selective 의 요소 읽기**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 걸음(`forEachElementCard` · §3.1 (s))으로
+> 읽습니다. 이 전 판은 줄마다 공백 토큰 수로 갈라 두 줄 꼴 솔리드(Card 1 `EID PID` + 절점 줄 — `_ORTHO` · `_DOF` · 2차 · 맨 두 줄 카드)를 절점
+> 줄 하나로 읽어(EID = N1 · PID = N2) 그 파트의 시간 간격을 재지 않았고, COMPOSITE 층 줄을 셸로 읽었습니다. **COMPOSITE 셸은 층 MID 로**
+> 잽니다 — 층 값이 파트 MID 를 덮고(설명서 「these values overrule values specified elsewhere」) 가장 빠른 층의 파동 속도(가장 짧은 시간
+> 간격)를 씁니다. 두께 셸(`*ELEMENT_TSHELL` · `_COMPOSITE`)은 예전처럼 재지 않습니다. 회귀 `test_composite_walkers.py` C-3.
 
 **주요 config 키** (`examples/hfdamp/*.yaml`, README):
 **표 43-4. hfdamp 주요 config 키 — 고주파 감쇠 주파수 대역과 감쇠 계수.**
@@ -5288,6 +5326,11 @@ I-2).
 KooRemapper merge <config.yaml>
 ```
 
+> ★**쓰이는 절점**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE ·
+> 보 … 요소와 2차 솔리드의 중간절점이 쓰는 절점을 뺍니다(격자 족은 정본 걸음 · 격자 밖은 격자 밖 걸음 · 줄 수를 모르는 블록은 그 줄의 정수를
+> 다 남긴다). 이 전 판은 솔리드 코너만 세어 그 절점을 지워, 그 요소가 없는 절점을 가리키는 덱을 종료 코드 0 으로 냈습니다. 회귀
+> `test_composite_walkers.py` C-2.
+
 ```yaml
 model: three_layer.k
 output: merged_output.k
@@ -5445,6 +5488,12 @@ keywords:
 ```bash
 KooRemapper cnrb2spring <config.yaml>
 ```
+
+> ★**요소 걸음**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 절점의 파트(두 파트 판정)와 쓰인 EID 를 격자 족(솔리드 · 셸 · 두께
+> 셸 — `_ORTHO` · `_DOF` · 2차 · COMPOSITE 까지)은 정본 걸음(`forEachElementCard` · §3.1 (s))으로 읽습니다. 이 전 판은 카드를 공백 토큰 수로 갈라
+> `_ORTHO` · `_DOF` · COMPOSITE 블록이 있으면 덱 전체를 「다룰 수 없는 요소 카드 배치」 로 거절했습니다. 줄 수를 모르는 꼴(`_COMPOSITE_OFFSET`
+> 처럼 COMPOSITE 를 다른 옵션과 쌓은 것 · 모르는 옵션)은 그대로 거절합니다. 보(`*ELEMENT_BEAM`)는 예전 걸음 그대로. 회귀
+> `test_composite_walkers.py` C-1 · `test_cnrb2spring.py`.
 
 **주요 config 키** (`examples/cnrb2spring/two_plate_bolt.yaml`):
 **표 43-11. cnrb2spring config 키 — CNRB 체결점을 두 강체 + 제로길이 discrete beam 으로 바꾸는 파라미터.**
@@ -7057,6 +7106,14 @@ CAD 개정이 오면 StepForge 가 덱 PID 마다 처리(그대로 · 강체 옮
 PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절하고 「`inc/sets.k` 줄 N」 처럼 그 파일 · 줄을 댄다). 판 1 계획은 `*INCLUDE` 가
 있으면 `deck_include` 로 거절하고, 셸 두께가 바뀐 모프(`field.thickness`)를 `field_thickness` 로 거절한다.
 
+★**`_DOF` 의 스칼라 절점**(2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」) — 셸 `*ELEMENT_SHELL_DOF` Card 5 의 NS1-NS4 · 솔리드
+`*ELEMENT_SOLID_DOF`(`_ORTHO_DOF`) Card 6 의 NS1-NS8(둘 다 **칸 3 부터** — 칸 1 · 2 는 빈칸, Vol_I 162243-162261 · 163957-163990)을 공용
+리더가 읽는다. 그 번호는 보 `_WARPAGE` 의 SN 처럼 「나눠 쓰는 절점」 으로 센다 — 옮기거나 바꿔 넣는 PID 의 절점을 NS 가 가리키면
+`shared_nodes`. 옮기기 · 모프는 스칼라 절점(좌표가 없다)을 건드리지 않고, 지우기는 요소째 지운다(`*NODE_SCALAR` 정의는 남긴다). 바꿔
+넣기만 그 PID 에 NS 를 쓰는 `_DOF` 요소가 있으면 `opaque_elements`(그 PID — 조각 요소에 스칼라 절점을 물려줄 규칙이 없다). `*NODE_SCALAR` ·
+`_VALUE` 는 참조 없는 키워드다(NID · NDOF · 초기값뿐 — Vol_I 214753). 이 전 판은 `_DOF` 블록이 하나라도 있으면 덱을 고치는 줄을 다
+`opaque_elements` 로 거절했고, `*NODE_SCALAR` 가 있는 덱의 바꿔 넣기 · 지우기를 늘 `ref_unscanned` 로 거절했다.
+
 StepForge 권고 넷도 받는다(그쪽 `591d5b5` · D-681 · 사용자 결정 11-07 밤). 넷 다 LS-DYNA 가 덱을 읽는 꼴로 가른다.
 
 - **요소 `_TITLE` 블록**(`*ELEMENT_SOLID_TITLE` · `*ELEMENT_SHELL_TITLE` · `*ELEMENT_TSHELL_TITLE`)은 다 읽은 블록이 아니다 — TITLE 은
@@ -7159,7 +7216,7 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 
 ### 52.9 시험 · 아직 하지 않는 것
 
-- 회귀 `tools/regress/test_apply_carryover_plan.py`(판 1 · 101항 — K 출력 규칙 · L StepForge 권고 · 보 ELBOW · WARPAGE) · `tools/regress/test_apply_carryover_plan_v2.py`(판 2 · 88항 — 실물 둘 ·
+- 회귀 `tools/regress/test_apply_carryover_plan.py`(판 1 · 119항 — K 출력 규칙 · L StepForge 권고 · 보 ELBOW · WARPAGE · H-2f ~ k `_DOF` 스칼라 절점) · `tools/regress/test_apply_carryover_plan_v2.py`(판 2 · 88항 — 실물 둘 ·
   진리값 판을 판 2 로 · 칸 표 · 덱 자리 · §10.5 새 셸 섹션 · 인클루드 · refused_transform · 적대적 검토 고침 R-1~R-8 · S StepForge 권고 — R-8 은 gdb 로
   적용 직전에 멈춰 파일을 바꾼다 · gdb 로 멈추지 못하면 SKIP) · 단위 `tests/test_CarryoverPlan.cpp`.
 - 쓰기 규칙(extract-parts 와 공용 도우미 `staged_write`) — 회귀 `tools/regress/test_staged_write.py`(E 긴 이름 · K 죽은 실행 · O 산출 자리 꼴 · C 바꿔 넣기 차례 · 잠금 · M 말 · U extract-parts 보고 글자 · W 쓰기 오류 · D 매달린 링크 · F 제자리 쓰기 뒤의 임시 파일 · P 제자리로 옮겨 쓰다 멈춘 산출 · T 임시 파일 이름 표지) · 단위 `tests/test_StagedWrite.cpp` · `tests/test_Utf8.cpp`.

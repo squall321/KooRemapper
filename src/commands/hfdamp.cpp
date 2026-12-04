@@ -3,6 +3,8 @@
 #include "parser/IdAllocator.h"   // 인클루드 닫힘까지 센 최대값 · 못 본 자리 경고
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드 걸음의 정본(2026-12-04)
+#include "parser/ElementCardLayout.h"   // compositePlies — COMPOSITE 층 카드
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
@@ -165,6 +167,8 @@ struct HFParseResult {
     std::map<int, std::pair<int, std::array<int,8>>> solidElems;
     // eid → {pid, nodeIds[4]}
     std::map<int, std::pair<int, std::array<int,4>>> shellElems;
+    // COMPOSITE 셸의 층 MID(층마다 — 파트 MID 를 덮는다 · 설명서 「these values overrule values specified elsewhere」)
+    std::map<int, std::vector<int>> shellPlyMids;
     // pid → mid
     std::map<int, int> partMid;
     // mid → material
@@ -192,8 +196,8 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             inPartTitle = false;
 
             if (kw == "*NODE") { section = "NODE"; }
-            else if (kw.substr(0,15) == "*ELEMENT_SOLID") { section = "SOLID"; }
-            else if (kw.substr(0,14) == "*ELEMENT_SHELL") { section = "SHELL"; }
+            // 요소는 아래 정본 걸음이 읽는다(2026-12-04) — 여기서는 지나간다
+            else if (kw.substr(0,9) == "*ELEMENT_") { section = "OTHER"; }
             else if (kw.substr(0,5) == "*PART") { section = "PART"; inPartTitle = true; }
             // *MAT_ 블록은 줄마다 걷지 않는다 — 재질은 아래에서 공용 재질 훑기로 읽는다
             else if (kw.substr(0,9) == "*SET_PART") {
@@ -220,36 +224,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 p.y = std::stod(toks[2]);
                 p.z = std::stod(toks[3]);
                 res.nodes[nid] = p;
-            }
-        }
-        // --- SOLID ---
-        else if (section == "SOLID") {
-            auto toks = hf_splitWS(line);
-            if (toks.size() >= 10) {
-                int eid = std::stoi(toks[0]);
-                int pid = std::stoi(toks[1]);
-                std::array<int,8> ns; ns.fill(0);
-                for (int i = 0; i < 8; ++i) ns[i] = std::stoi(toks[2+i]);
-                res.solidElems[eid] = std::make_pair(pid, ns);
-            } else if (toks.size() >= 6) {
-                int eid = std::stoi(toks[0]);
-                int pid = std::stoi(toks[1]);
-                std::array<int,8> ns; ns.fill(0);
-                for (int i = 0; i < (int)toks.size()-2 && i < 8; ++i)
-                    ns[i] = std::stoi(toks[2+i]);
-                res.solidElems[eid] = std::make_pair(pid, ns);
-            }
-        }
-        // --- SHELL ---
-        else if (section == "SHELL") {
-            auto toks = hf_splitWS(line);
-            if (toks.size() >= 6) {
-                int eid = std::stoi(toks[0]);
-                int pid = std::stoi(toks[1]);
-                std::array<int,4> ns; ns.fill(0);
-                for (int i = 0; i < 4; ++i)
-                    ns[i] = (2+i < (int)toks.size()) ? std::stoi(toks[2+i]) : ns[std::max(0,i-1)];
-                res.shellElems[eid] = std::make_pair(pid, ns);
             }
         }
         // --- PART ---
@@ -279,6 +253,33 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             }
         }
     }
+    // ★요소 — 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리 · 2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 예전 걸음은
+    //   줄마다 공백 토큰 수로 갈라 두 줄 꼴 솔리드(Card 1 `EID PID` + 절점 줄 — ORTHO · DOF · 2차 · 맨 두 줄 카드)를 절점 줄 하나로 읽어 EID =
+    //   N1 · PID = N2 인 요소로 만들었고(그 파트의 시간 간격을 재지 않았다), COMPOSITE 층 줄을 셸로 읽었다. 솔리드는 코너(10 절점 사면체는
+    //   코너 넷), 셸은 N1-N4, COMPOSITE 셸은 층 MID 도 든다. 두께 셸은 예전처럼 재지 않는다
+    KooRemapper::forEachElementCard(lines, [&res, &lines](const KooRemapper::ElementCardView& c) {
+        if (c.eid <= 0) return;
+        if (c.family == KooRemapper::ElemFamily::SOLID) {
+            std::array<int,8> ns; ns.fill(0);
+            if (c.nodes.size() == 10) {   // 10 절점 사면체 — 코너 넷(N5-N10 은 중간절점)
+                for (int i = 0; i < 8; ++i) ns[i] = c.nodes[static_cast<size_t>(std::min(i, 3))];
+            } else {
+                for (size_t i = 0; i < 8 && i < c.nodes.size(); ++i) ns[i] = c.nodes[i];
+            }
+            res.solidElems[c.eid] = std::make_pair(c.pid, ns);
+        } else if (c.family == KooRemapper::ElemFamily::SHELL) {
+            std::array<int,4> ns; ns.fill(0);
+            for (size_t i = 0; i < 4 && i < c.nodes.size(); ++i) ns[i] = c.nodes[i];
+            res.shellElems[c.eid] = std::make_pair(c.pid, ns);
+            if (c.composite) {
+                std::vector<int> mids;
+                for (size_t k = 1; k < c.own->size(); ++k)
+                    for (const auto& ply : KooRemapper::compositePlies(lines[(*c.own)[k]], c.fw, c.compositeLong))
+                        mids.push_back(ply.mid);
+                res.shellPlyMids[c.eid] = std::move(mids);
+            }
+        }
+    });
     // --- MAT (Card 1: MID RHO E PR ...) — 구조 재질 정의마다(공용 재질 훑기 `matids` — 카드 묶음 · `_TITLE` 의 제목 줄 · 쌓인 묶음).
     // 열 재질(`*MAT_THERMAL_*` · `*MAT_T01`~`T18`)과 `*MAT_ADD_*` 는 재질이 아니다. 예전엔 `*MAT_` 블록마다 첫 데이터 줄을 Card 1 로 읽어
     // `*MAT_ADD_EROSION`(첫 칸이 같은 MID · 그 뒤가 EXCL MXPRES MNEPS)이 그 재질의 RO · E 를 덮었고 `_TITLE` 재질은 제목 줄을 Card 1 로
@@ -361,6 +362,12 @@ static std::vector<int> hf_findTargetParts(
         int pid = kv.second.first;
         const auto& ns = kv.second.second;
         double c = getWaveSpeed(pid, true);
+        // COMPOSITE 셸 — 층 MID 가 파트 MID 를 덮는다(설명서). 가장 빠른 층의 파동 속도(가장 짧은 시간 간격)를 쓴다(2026-12-04)
+        if (auto pm = pr.shellPlyMids.find(kv.first); pm != pr.shellPlyMids.end() && !pm->second.empty()) {
+            c = 0.0;
+            for (int mid : pm->second)
+                if (auto jt = pr.mats.find(mid); jt != pr.mats.end()) c = std::max(c, hf_shellWaveSpeed(jt->second));
+        }
         if (c <= 0.0) continue;
 
         Vec3d pts[4] = {};

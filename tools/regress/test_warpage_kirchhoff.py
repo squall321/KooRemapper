@@ -37,6 +37,9 @@
   W-10 ★셸 요소 두께(*ELEMENT_SHELL_THICKNESS — 2026-12-03 사용자 결정 「요소 두께도 읽는다」) — 요소마다 T = +1 == Kirchhoff z = t_e/2
       (t_e = 코너 THIC 의 평균 · 0 인 칸은 섹션 T1 · 삼각형은 THIC1-3) · 두께 카드 없는 *ELEMENT_SHELL 요소는 섹션 T1 · 섹션이 없어도
       모든 요소에 두께가 있으면 rc 0 · 섹션도 없고 THIC 가 0 인 요소가 있으면 rc 1 · 못 읽는 칸이면 rc 1(예전엔 섹션 T1 만 썼다)
+  W-11 ★COMPOSITE 셸(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 두께는 층 두께의 합(설명서 「The thickness of each shell is
+      the summation of the integration point thicknesses」 · 층 값이 섹션을 덮는다): `_COMPOSITE` 층 둘(T/2 · T/2) · `_COMPOSITE_LONG` 층
+      셋(T/3 씩)인 판에 섹션 T1 = 2T 를 주어도 T = +1 == Kirchhoff z = T/2(맨 셸 판과 같다 — 예전엔 섹션 T1 을 써 두 배)
 
 usage: test_warpage_kirchhoff.py <KooRemapper 바이너리>
 """
@@ -585,6 +588,32 @@ def main():
         rc, out = run(binary, d, "warpage", "w.yaml")
         check("못 읽는 THIC 칸(「abc」) — rc 1 · 「셸 요소 1 의 요소 두께 … 를 읽지 못했다」", rc == 1 and "셸 요소 1 의 요소 두께" in out,
               (rc, out[-300:]))
+
+        print("[W-11 COMPOSITE 셸 — 층 두께의 합]")
+        for kind in ("COMPOSITE", "COMPOSITE_LONG"):
+            L = shell_plate().split("\n")
+            i = L.index("*ELEMENT_SHELL")
+            j = i + 1
+            while not L[j].startswith("*"):
+                j += 1
+            blk = ["*ELEMENT_SHELL_" + kind]
+            for l in L[i + 1:j]:
+                blk.append(l)
+                if kind == "COMPOSITE":
+                    blk.append("%10d%10.4f%10.2f%10s%10d%10.4f%10.2f" % (1, T / 2.0, 0.0, "", 1, T / 2.0, 90.0))
+                else:
+                    blk += ["%10d%10.4f%10.2f" % (1, T / 3.0, a) for a in (0.0, 45.0, 90.0)]
+            L[i:j] = blk
+            deck = "\n".join(L).replace("%10.3f%10.3f%10.3f%10.3f" % (T, T, T, T), "%10.3f%10.3f%10.3f%10.3f" % (2 * T, 2 * T, 2 * T, 2 * T))
+            d = stage(root, "w11" + kind.lower(), 1)
+            write(os.path.join(d, "s.k"), deck)
+            write(os.path.join(d, "w.yaml"), warp_yaml("s.k", "o"))
+            rc, out = run(binary, d, "warpage", "w.yaml")
+            sh = shell_stress(os.path.join(d, "o.dynain")) if rc == 0 else {}
+            ref = kirchhoff(T / 2.0)
+            check("★%s 셸 — rc 0 · 셸 50 개 · T = +1 == Kirchhoff z = T/2(층 두께 합 %g — 섹션 T1 %g 가 아니다)" % (kind, T, 2 * T),
+                  rc == 0 and len(sh) == 50 and all(close(v[1.0], ref) and close(v[-1.0], -ref) for v in sh.values()),
+                  (rc, len(sh), [(e, v) for e, v in list(sh.items())[:2]], ref, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

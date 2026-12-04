@@ -48,8 +48,9 @@
 //     바꿔 넣기에서 살고 지우기는 막는다). 정본(`NodeRefs` · `IdRefs`)이 칸 뜻을 단정하지 못한 자리, 정본이 보지도 세지도 않고
 //     참조 없는 키워드 표(`refCover`)에도 없는 키워드, 풀 수 없는 방언 세트가 덱에 있으면 그것도 거절한다 — 그 PID 를 가리키지
 //     않는다고 증명할 수 없다(리뷰 11-07)
-//   · 절점 칸을 다 읽지 못하는 요소 블록(리더가 담지 않는 변형 · 셸 · 솔리드 `_DOF` · 칸 자리를 모르는 변형 …)이나 EID 가 겹친 덱은
-//     덱을 고치는 줄을 하나도 적용하지 않는다(리뷰 11-07)
+//   · 절점 칸을 다 읽지 못하는 요소 블록(리더가 담지 않는 변형 · 칸 자리를 모르는 변형 …)이나 EID 가 겹친 덱은 덱을 고치는 줄을 하나도
+//     적용하지 않는다(리뷰 11-07). 셸 · 솔리드 `_DOF` 는 2026-12-04 부터 리더가 스칼라 절점까지 읽어 다 읽은 블록이다 — 그 요소가 있는
+//     PID 의 바꿔 넣기만 거절한다(조각 요소에 스칼라 절점을 물려주지 못한다)
 //   · 조각 번호는 덱 바닥(`idMaxima` — 보 · 이산 · 질량 요소까지) 위여야 한다. 아래에 걸치면 조각 전부를 **한 이동량**으로 옮긴다
 //   · 쓴 뒤 **다시 읽어** 대조하고 품질 관문(새로 뒤집힌 솔리드 · 모프가 법선을 뒤집은 셸)을 건다 — 걸리면 부르는 쪽이 산출을 지운다
 //
@@ -184,8 +185,9 @@ bool hasOption(const std::string& kw, const std::string& base, const char* opt) 
 // ★이 `*ELEMENT_*` 블록의 절점 칸을 이월 적용이 **전부** 읽는가(리뷰 11-07 — 리더가 담지 않는 솔리드 변형을 아무도 보지 않아
 // 지운 절점을 가리키는 카드 · 겹친 EID 가 rc 0 으로 나갔다). 읽으면 빈 글자, 아니면 까닭. 읽는 것은 둘뿐이다 —
 //   · 리더가 메시에 그대로 담는 격자 블록 — 2026-12-04(D17) 부터 옵션 변형(`_ORTHO` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE)도
-//     담는다. `_DOF` 는 빼고 — 셸 Card 5 의 NS1-NS4 · 솔리드 Card 6 의 NS1-NS8 스칼라 절점은 아무도 읽지 않는다(Vol_I 162243-162261 ·
-//     163657-163667)
+//     담는다. `_DOF` 도 — 셸 Card 5 의 NS1-NS4 · 솔리드 Card 6 의 NS1-NS8 스칼라 절점을 리더가 읽어 `Mesh::elementScalarNodes` 에 둔다
+//     (2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」 — 예전엔 아무도 읽지 않아 그 블록이 든 덱은 덱을 고치는 줄을 다 거절했다 ·
+//     Vol_I 162243-162261 · 163957-163990). 「나눠 쓰는 절점」 이 그 번호를 보 `_WARPAGE` 의 SN 처럼 센다(⑥)
 //   · 칸 자리를 아는 격자 밖 블록(`auxElementCard`) — 보의 옵션 카드 절점(`_WARPAGE` Card 9 의 SN1 · SN2 · `_ELBOW` Card 10 의 MN)도
 //     공용 걸음(`forEachNonGridElementCard`)이 읽어 카드의 절점에 싣는다(92f50fe · 6341aac — 11-07 밤에 그 두 거절을 뺐다 · Vol_I
 //     156529-156638). Card 1 의 N3(방향 절점)은 읽는다
@@ -193,10 +195,6 @@ std::string elementBlockGap(const std::string& line) {
     const ElementKeywordInfo info = parseElementKeyword(line);
     if (info.family != ElemFamily::NONE) {
         if (!gridReaderReadsKeyword(line)) return info.supported ? "리더가 메시에 담지 않는 변형" : "카드 줄 수를 확정할 수 없는 변형";
-        if (info.family == ElemFamily::SHELL && hasOption(info.keyword, "*ELEMENT_SHELL", "DOF"))
-            return "DOF 카드의 스칼라 절점(NS1-NS4)을 읽지 않는다";
-        if (info.family == ElemFamily::SOLID && hasOption(info.keyword, "*ELEMENT_SOLID", "DOF"))
-            return "DOF 카드의 스칼라 절점(NS1-NS8)을 읽지 않는다";
         return std::string();
     }
     // `*ELEMENT_MASS_PART(_SET)` 은 파트(세트)에 질량을 나눠 얹는 카드다 — 칸은 ID ADDMASS FINMASS LCID MWD 뿐, 절점 칸이 없다(Vol_I 160154)
@@ -318,6 +316,10 @@ Cover refCover(const std::string& kw) {
     if (starts(kw, "*BOUNDARY_SPC_SET") || starts(kw, "*PARAMETER") || starts(kw, "*EOS_") || starts(kw, "*DATABASE_BINARY_") ||
         starts(kw, "*DATABASE_EXTENT_"))
         return Cover::Free;
+    // 스칼라 절점 정의(`*NODE_SCALAR` — NID NDOF · `_VALUE` — NID X1-X3 NDOF, Vol_I 214753-214870) — `*NODE` 처럼 정의뿐 참조 칸이 없다.
+    // 2026-12-04(「_DOF 스칼라 절점 읽기」) — 예전엔 표에 없어 `_DOF` 요소 · 보 `_WARPAGE` 의 스칼라 절점이 든 덱은 바꿔 넣기 · 지우기가
+    // 늘 ref_unscanned 로 거절됐다
+    if (isScalarNodeKeyword(kw)) return Cover::Free;
     if (starts(kw, "*RIGIDWALL_PLANAR")) {   // `_ORTHO` · `_FORCES` 는 절점 칸(NODE1 …)이 있다
         std::istringstream rest(kw.substr(std::string("*RIGIDWALL_PLANAR").size()));
         for (std::string t; std::getline(rest, t, '_');)
@@ -1030,6 +1032,17 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             if (!kinds.empty())
                 problem(pid, "aux_in_part", "PID 에 " + join(kinds) + " 요소가 있다 — 옮기기 · 바꿔 넣기 · 지우기가 그 요소를 다루지 않는다");
         }
+        // ★바꿔 넣기는 `_DOF` 요소의 스칼라 절점(NS)을 조각 요소에 물려주지 못한다 — 그 PID 는 예전처럼 거절한다(2026-12-04 · 「_DOF 스칼라
+        //   절점 읽기」 — 덱 전체 거절이 그 PID 로 좁아졌다). 옮기기 · 모프는 스칼라 절점(좌표 없음)을 건드리지 않고, 지우기는 요소째 지운다
+        //   (`*NODE_SCALAR` 정의는 남는다)
+        if (row.action == Action::Remesh) {
+            std::vector<int> dofs;
+            for (int e : elemsOf[pid])
+                if (M.elementScalarNodes.count(e)) dofs.push_back(e);
+            if (!dofs.empty())
+                problem(pid, "opaque_elements", "PID 의 `_DOF` 요소 " + std::to_string(dofs.size()) + " 개(" + idList(dofs, 8) +
+                                                    ")가 스칼라 절점(NS)을 쓴다 — 바꿔 넣을 조각 요소에 그 스칼라 절점을 물려줄 규칙이 없다");
+        }
         ready.insert(pid);
         switch (row.action) {
             case Action::Transform: {
@@ -1142,6 +1155,13 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 elementNodes(e, [&](int n) {
                     if (U.count(n)) gridUsers[n].insert(e.partId);
                 });
+            }
+            // `_DOF` 요소의 스칼라 절점(NS)도 그 요소가 쓰는 절점이다 — 보 `_WARPAGE` 의 SN 과 같게 센다(2026-12-04)
+            for (const auto& [eid, ns] : M.elementScalarNodes) {
+                auto it = M.elements.find(eid);
+                if (it == M.elements.end()) continue;
+                for (int n : ns)
+                    if (U.count(n)) gridUsers[n].insert(it->second.partId);
             }
             for (const auto& c : auxCards)
                 for (int n : c.nodes)

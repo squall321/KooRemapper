@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -338,12 +339,12 @@ ElementKeywordInfo parseElementKeyword(const std::string& keywordLine) {
             // 변환 옵션 — 덱에는 원래 4·8 절점 그대로다(Remark 1, 164017-164034)
             else if (o == "TET4TOTET10" || o == "H8TOH20" || o == "H8TOH27" || o == "H8TOH64") info.conversion = true;
             else if (o == "ORTHO") info.extraCards += 2;   // Card 4, Card 5 (163645-163656)
-            else if (o == "DOF")   info.extraCards += 1;   // Card 6 (163657-163667)
+            else if (o == "DOF")   { info.extraCards += 1; info.dof = true; }   // Card 6 (163657-163667)
             else unsupported("*ELEMENT_SOLID 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
         } else if (info.family == ElemFamily::SHELL) {
             if      (o == "THICKNESS" || o == "BETA" || o == "MCID") info.thicknessCard = true;
             else if (o == "OFFSET") info.extraCards += 1;  // Card 4 (162206-162219)
-            else if (o == "DOF")    info.extraCards += 1;  // Card 5 (162243-162261)
+            else if (o == "DOF")    { info.extraCards += 1; info.dof = true; }  // Card 5 (162243-162261)
             else if (o == "COMPOSITE" || o == "LONG") info.dataDependent = true;
             else if (o == "SHL4TOSHL8" || o == "SHL4" || o == "TO" || o == "SHL8") {}
             else unsupported("*ELEMENT_SHELL 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
@@ -966,12 +967,28 @@ std::set<int> compositePlyMids(const std::vector<std::string>& lines) {
         }
         if (!comp || !deckscan::isDataLine(l)) continue;
         if (!card1 || !compositePlyLine(l, fw)) { card1 = true; continue; }   // Card 1
-        const auto f = deckscan::cardFields(l, fw >= 20 ? 20 : 10);
-        for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
-            if (lng && q == 4) continue;
-            const int m = deckscan::fieldInt(f, q);
-            if (m > 0) out.insert(m);
+        for (const auto& ply : compositePlies(l, fw, lng))
+            if (ply.mid > 0) out.insert(ply.mid);
+    }
+    return out;
+}
+
+std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm) {
+    std::vector<CompositePly> out;
+    const auto f = deckscan::cardFields(plyLine, intFw >= 20 ? 20 : 10);
+    for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
+        if (longForm && q == 4) continue;
+        CompositePly p;
+        p.mid = deckscan::fieldInt(f, q);
+        if (p.mid <= 0) continue;
+        const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
+        if (t.empty()) p.thick = 0.0;
+        else {
+            char* end = nullptr;
+            p.thick = std::strtod(t.c_str(), &end);
+            if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
         }
+        out.push_back(p);
     }
     return out;
 }

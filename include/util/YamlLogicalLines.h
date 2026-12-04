@@ -428,10 +428,15 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
         const std::string& ln = lines[i];
         if (blankLine(ln)) { out.push_back(ln); lineOf.push_back((int)i + 1); continue; }
         // 목록 대시 뒤 탭('-<TAB>x') — YAML 은 대시 뒤에 공백만 받는다(PyYAML 도 거절). 예전엔 그 줄을 항목으로도 키로도 못 읽어
-        // 말없이 버렸다(restack 층 하나가 빠졌다) — 들여쓰기 탭과 같이 거절한다
+        // 말없이 버렸다(restack 층 하나가 빠졌다) — 들여쓰기 탭과 같이 거절한다.
+        // ★빈칸 뒤 탭('- <TAB>x' · '-  <TAB>x')도 같다(2026-12-04 사용자 결정 「이것도 rc 1」 — PyYAML 5.4.1 · 6 도 거절). 대시와 값 사이의
+        //   공백 줄기에 탭이 하나라도 있으면 거절한다. 예전엔 그 탭을 빈칸처럼 읽어 rc 0 으로 지나갔다(같은 YAML 을 PyYAML 쪽은 거절 — 두 읽기가 갈렸다)
         {
             const size_t nsp = ln.find_first_not_of(' ');
-            if (nsp != std::string::npos && ln[nsp] == '-' && nsp + 1 < ln.size() && ln[nsp + 1] == '\t') {
+            const size_t val = (nsp == std::string::npos) ? std::string::npos : ln.find_first_not_of(" \t", nsp + 1);
+            const size_t gapEnd = (val == std::string::npos) ? ln.size() : val;
+            if (nsp != std::string::npos && ln[nsp] == '-' && nsp + 1 < ln.size() &&
+                (ln[nsp + 1] == ' ' || ln[nsp + 1] == '\t') && ln.find('\t', nsp + 1) < gapEnd) {
                 err = "YAML " + std::to_string(i + 1) + "번째 줄: 목록 대시 '-' 뒤에 탭이 있다 — 공백을 쓰라(YAML 은 대시 뒤에 탭을 받지 "
                       "않는다): " + yamlTrimEdges(ln);
                 return false;
