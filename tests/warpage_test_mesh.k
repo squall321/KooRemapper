@@ -1,5 +1,6 @@
 $# Simple flat plate mesh for warpage testing
 $# 100mm x 100mm x 2mm plate, 10x10 elements
+$# 두께 방향 한 층이라 ELFORM 2(완전 적분 8 점) — warpage prestress 가 적분점마다 굽힘 응력을 쓴다(ELFORM 1 이면 중심이 중면이라 0 · 2026-12-04)
 *KEYWORD
 *PART
 Flat Plate
@@ -7,7 +8,7 @@ $#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
          1         1         1
 *SECTION_SOLID
 $#   secid    elform       aet
-         1         1
+         1         2
 *MAT_ELASTIC
 $#     mid        ro         e        pr
          1   7.85000   2.10E+05      0.30
