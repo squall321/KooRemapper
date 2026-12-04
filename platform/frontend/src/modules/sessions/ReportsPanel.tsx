@@ -229,8 +229,16 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
     queryKey: ['report-cases', reportId], queryFn: () => listReportCases(reportId, 'max_stress', 'desc', 10),
   })
   const [htmlUrl, setHtmlUrl] = useState<string | null>(null)
+  const [htmlErr, setHtmlErr] = useState<unknown>(null)
+  const [htmlBusy, setHtmlBusy] = useState(false)
   // blob URL 은 교체·언마운트 시 해제(메모리 누수 방지).
   useEffect(() => () => { if (htmlUrl) URL.revokeObjectURL(htmlUrl) }, [htmlUrl])
+  // 원본 보기 — 실패(없는 파일 · 권한 · 끊김)를 화면에 말한다(예전엔 조용히 아무것도 안 열렸다)
+  const openHtml = async (fileId: number) => {
+    setHtmlErr(null)
+    setHtmlBusy(true)
+    try { setHtmlUrl(await reportHtmlBlobUrl(sessionId, fileId)) } catch (e) { setHtmlErr(e) } finally { setHtmlBusy(false) }
+  }
 
   if (report.isLoading) return <div className="px-4 py-3"><Spinner /></div>
   if (report.isError || !report.data) {
@@ -283,8 +291,8 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
 
       <div className="flex items-center gap-2 flex-wrap">
         {r.source_file_id != null && (
-          <Button size="sm" variant="ghost" onClick={async () => setHtmlUrl(await reportHtmlBlobUrl(sessionId, r.source_file_id!))}>
-            <ExternalLink size={13} /> 원본 리포트 보기
+          <Button size="sm" variant="ghost" disabled={htmlBusy} onClick={() => openHtml(r.source_file_id!)}>
+            {htmlBusy ? <Spinner /> : <ExternalLink size={13} aria-hidden />} 원본 리포트 보기
           </Button>
         )}
         {!readOnly && <PublishDatahub key={metaKey(r)} reportId={reportId}
@@ -293,6 +301,7 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
                         defaultVariation={em.design_variation ?? ''} defaultDoe={doeText(r)} />}
       </div>
 
+      {htmlErr != null && <QueryError error={htmlErr} onRetry={() => openHtml(r.source_file_id!)} what="원본 리포트를 열지 못했습니다" />}
       {htmlUrl && <ReportHtmlFrame url={htmlUrl} />}
     </div>
   )

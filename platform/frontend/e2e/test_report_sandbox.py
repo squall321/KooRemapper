@@ -50,5 +50,10 @@ def test_report_html_runs_sandboxed(open_as, stack):
             frame.locator("#e2e-dl").click()
         assert dl.value.failure() is None
         assert re.fullmatch(r"render_config_.+\.yaml", dl.value.suggested_filename), dl.value.suggested_filename
+
+        # 원본을 못 열면 말한다 — 주인이 공개 범위를 닫은 뒤 다시 누르면 실패 상자(예전엔 조용히 아무것도 안 열렸다)
+        stack.rest("peer", "PATCH", f"/sessions/{sid}", json_body={"visibility": "private"})
+        page.get_by_role("button", name="원본 리포트 보기").click()
+        expect(page.get_by_role("alert").filter(has_text="원본 리포트를 열지 못했습니다")).to_be_visible()
     finally:
         stack.rest("peer", "DELETE", f"/sessions/{sid}")

@@ -1,5 +1,5 @@
 // Typed API functions per resource.
-import { api, unwrap } from './client'
+import { api, readBlobError, unwrap } from './client'
 import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
@@ -709,11 +709,16 @@ export async function reportPartSeries(
  *
  * ⚠ 이 주소는 **sandbox 를 건 iframe 으로만** 연다(ReportsPanel 의 ReportHtmlFrame — `allow-scripts allow-downloads`, allow-same-origin
  * 없이). blob 주소는 콘솔과 같은 원천이라 sandbox 없이 열면 리포트 안 스크립트가 localStorage 의 로그인 토큰과 부모 창에 닿는다(검토 12-04 —
- * 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). */
+ * 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다. */
 export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Promise<string> {
-  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const html = new Blob([res.data as Blob], { type: 'text/html' })
-  return URL.createObjectURL(html)
+  try {
+    const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
+    const html = new Blob([res.data as Blob], { type: 'text/html' })
+    return URL.createObjectURL(html)
+  } catch (e) {
+    await readBlobError(e)
+    throw e
+  }
 }
 
 /** 산출 SVG(단면 그림)를 그림으로 띄울 blob URL. `reportHtmlBlobUrl` 과 같은 선례다.

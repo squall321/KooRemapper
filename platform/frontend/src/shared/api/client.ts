@@ -103,6 +103,14 @@ export function errorInfo(err: unknown): ErrorInfo {
   return { message: err instanceof Error ? err.message : String(err), details: [], status: null, requestId: null }
 }
 
+/** blob 으로 받은 요청의 실패 — 응답 몸(blob 안의 JSON 봉투)을 풀어 `response.data` 에 둔다. 그래야 실패 상자 · errorMessage 가 서버 글을
+ *  읽는다(봉투가 아니면 그대로 — 상태로 말한다). 그림 · 원본 리포트처럼 `responseType: 'blob'` 으로 받는 자리가 함께 쓴다. */
+export async function readBlobError(err: unknown): Promise<void> {
+  if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+    try { err.response.data = JSON.parse(await (err.response.data as Blob).text()) } catch { /* 봉투가 아니면 그대로 */ }
+  }
+}
+
 /** 한 줄 글 — 메시지 뒤에 `errors[]` 를 줄마다 붙인다(422 의 어느 칸이 왜 틀렸는지). */
 export function errorMessage(err: unknown): string {
   const i = errorInfo(err)

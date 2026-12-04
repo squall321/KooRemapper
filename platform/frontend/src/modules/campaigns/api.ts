@@ -1,6 +1,6 @@
 // 캠페인 작업대의 API — 캠페인 만들기 · 목록 · 하나 · 고치기 · 지우기, 런 목록 · 적재 · 건강 · 출처 · 추출 · 삭제 허가, 각도 분석 · 여유 · 지도 · 자리 · 핫스팟, 비교 · 짝 표 · 설정 쌍, 설정 한 번에, 보고서용 묶음(/campaigns · /part-maps · /bundles)
 import axios from 'axios'
-import { api, unwrap } from '@/shared/api/client'
+import { api, readBlobError, unwrap } from '@/shared/api/client'
 
 // ── 공용 꼴 ──────────────────────────────────────────────────────────────────
 
@@ -282,9 +282,7 @@ async function imageUrl(path: string, params: Record<string, unknown>): Promise<
     const { data } = await api.get(path, { params, responseType: 'blob' })
     return URL.createObjectURL(data as Blob)
   } catch (e) {
-    if (axios.isAxiosError(e) && e.response?.data instanceof Blob) {
-      try { e.response.data = JSON.parse(await (e.response.data as Blob).text()) } catch { /* 봉투가 아니면 그대로 */ }
-    }
+    await readBlobError(e)
     throw e
   }
 }
