@@ -8,13 +8,14 @@ from conftest import DECK_A
 
 
 def test_corpus_dashboard(open_as, stack):
-    sid = stack.new_session("me", f"E2E 코퍼스 {stack.tag}", decks=(DECK_A,))
-    job = stack.rest("me", "POST", f"/sessions/{sid}/jobs", json_body={"operation": "info", "args": {"mesh_file": DECK_A.name}})["data"]
+    # 심기는 관리자 꼬리표 사용자로 — 「나」 의 작업이면 그 끝남 알림이 뒤 시험(test_deck_ops)의 「나」 화면에 함께 떠 토스트가 둘이 된다(--release 일회 DB 에서 잡힘)
+    sid = stack.new_session("admin", f"E2E 코퍼스 {stack.tag}", decks=(DECK_A,))
+    job = stack.rest("admin", "POST", f"/sessions/{sid}/jobs", json_body={"operation": "info", "args": {"mesh_file": DECK_A.name}})["data"]
     for _ in range(240):                                   # 작은 워커가 info 를 돌린다(몇 초)
-        if stack.rest("me", "GET", f"/jobs/{job['id']}")["data"]["status"] in ("succeeded", "failed"):
+        if stack.rest("admin", "GET", f"/jobs/{job['id']}")["data"]["status"] in ("succeeded", "failed"):
             break
         time.sleep(0.5)
-    assert stack.rest("me", "GET", f"/jobs/{job['id']}")["data"]["status"] == "succeeded"
+    assert stack.rest("admin", "GET", f"/jobs/{job['id']}")["data"]["status"] == "succeeded"
 
     page = open_as("peer")                                 # 남의 덱 · 작업도 센다(전사 · 개인 식별 없음)
     page.goto("/")
