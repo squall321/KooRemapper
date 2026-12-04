@@ -23,6 +23,8 @@
       그대로 [ERROR]. 플래그가 없으면 곁 파일은 그대로 남는다(덱도 쓰고 rc 1)
   N-7 ★모르는 플래그(`--strict-nowrite` 오타 · `-x`) — 네 명령 모두 rc 1 · 「Unknown option: <플래그>」 · 아무것도 쓰지 않는다(2026-12-04 · 리뷰 —
       예전엔 설정 경로 뒤의 오타를 말없이 버려 플래그 없이 돌았다 · extract-surface · neutralaxis 의 모르는 플래그와 같은 규칙)
+  N-8 ★operations[] 항목 안의 `strict_no_write: true` — 맨 위 키라 항목 안에서는 읽지 않는다 · 경고 한 줄 「맨 위 키 strict_no_write 는
+      operations[] 항목 안에서 읽지 않는다」(D12 꼴 · 예전엔 아는 키라 말없이 버렸다) · 플래그 없는 것과 같이 덱을 쓰고 rc 1
   S-2 ★곁 파일 자리(2026-12-04 · 리뷰) — 진단 셋 자리에 미리 둔 끊긴 링크는 남기고(「남김」) 그 링크로 이 실행이 만든 파일은 지운다(예전엔
       링크를 지우고 만든 파일은 남겼다) · 같은 셋을 두 이름(dw/x · ./dw/x)으로 쓰면 하나로 보아 다 지운다(예전엔 뒤 이름을 「실행 전부터
       있던 것」 으로 보아 남겼다) · 실행 전부터 있던 셋을 두 이름으로 쓰면 다 남긴다
@@ -216,6 +218,24 @@ def unknown_flags(binary, root):
                   rc == 1 and ("Unknown option: " + flag) in out and sorted(os.listdir(d)) == before, (rc, out[-300:]))
 
 
+def item_key(binary, root):
+    """N-8 — 항목 안의 맨 위 키."""
+    print("[N-8 operations[] 항목 안의 strict_no_write]")
+    d = os.path.join(root, "itemkey")
+    os.makedirs(d)
+    write(os.path.join(d, "box.yaml"), BOX)
+    run(binary, d, "generate", "box", "box.yaml")
+    write(os.path.join(d, "m.k"), read(os.path.join(d, "box.k")).replace("*END", REF_CARDS + "*END", 1))
+    layers = RESTACK_YAML.split("layers:\n", 1)[1]
+    write(os.path.join(d, "a.yaml"), "base_model: m.k\noutput: a\noperations:\n  - type: restack\n    target_pid: 1\n"
+          "    strict_no_write: true\n    direction: z\n    layers:\n%smaterial:\n  E: 210000.0\n  nu: 0.3\n"
+          % "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n")))
+    rc, out = run(binary, d, "assemble", "a.yaml")
+    check("★N-8 항목 안 strict_no_write — 경고 「맨 위 키 strict_no_write 는 operations[] 항목 안에서 읽지 않는다」 · 덱을 쓰고 rc 1",
+          rc == 1 and "맨 위 키 strict_no_write 는 operations[] 항목 안에서 읽지 않는다" in out and os.path.exists(os.path.join(d, "a.k")),
+          (rc, out[-400:]))
+
+
 def side_paths(binary, root):
     """S-2 — 끊긴 링크 · 같은 파일 두 이름."""
     print("[S-2 곁 파일 자리 — 끊긴 링크 · 두 이름]")
@@ -336,6 +356,7 @@ def main():
         side_files(binary, root)
         side_paths(binary, root)
         unknown_flags(binary, root)
+        item_key(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

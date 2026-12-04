@@ -258,6 +258,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     int opPidBlockIndent = -1;      // 값이 빈 target_pid(s) 키의 열 — 그 아래 「- N」 줄이 블록 목록이다(2026-12-03)
     std::string opPidBlockKey;      // 그 키 이름(오류 글에 쓴다)
     std::map<size_t, std::string> opPidKeySeen;   // operations[] 항목마다 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(리뷰 8)
+    std::set<std::string> topOnlyWarned;          // 항목 안에 둔 맨 위 키 — 키마다 한 번 알린다
 
     // 카드류 키(material_card·czm_material_card·material_cards 항목)의 값을 한 규칙으로 읽는다.
     // 예전엔 val == "|" 정확 비교라 '|-' '|+' '>' '|2' 와 따옴표 스칼라가 else 로 빠져 그 값 한 줄이
@@ -1294,6 +1295,13 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
                     auto& op = config.operations.back();
                     warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
+                    // ★맨 위에서만 읽는 키(2026-12-04 · 리뷰 — `strict_no_write: true` 를 항목 안에 두면 아는 키라 경고도 없이 버려졌다).
+                    //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로). base_model · dynamic_relaxation · dynain_embed ·
+                    //   flatten_includes 도 같은 처지라 같이 알린다
+                    if ((key == "strict_no_write" || key == "base_model" || key == "dynamic_relaxation" || key == "dynain_embed" ||
+                         key == "flatten_includes") && topOnlyWarned.insert(key).second)
+                        config.warnings.push_back("[assemble] 맨 위 키 " + key + " 는 operations[] 항목 안에서 읽지 않는다 — 맨 위에 "
+                                                  "적어라(지금은 쓰지 않았다)");
                     try {
                         if (key == "target_pid" ||
                             key == "target_pids" ||
