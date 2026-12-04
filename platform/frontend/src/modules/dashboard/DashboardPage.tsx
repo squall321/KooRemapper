@@ -1,7 +1,7 @@
-// 대시보드 — 처음이라면(세 걸음) · 최근 세션 · 최근 작업(세션을 건너) · 대표 업무(길잡이). MCP / Claude 연결은 곁가지 링크로만
+// 대시보드 — 처음이라면(세 걸음) · 최근 세션 · 최근 작업(세션을 건너) · 최근 캠페인 · 대표 업무(길잡이). MCP / Claude 연결은 곁가지 링크로만
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, BookOpen, FolderOpen, KeyRound, ListChecks, Plus } from 'lucide-react'
+import { ArrowRight, BookOpen, FolderOpen, KeyRound, ListChecks, Plus, Target } from 'lucide-react'
 import { listSessions } from '@/shared/api/endpoints'
 import { buttonClass, Card, CardBody, CardHeader, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -13,6 +13,7 @@ import { opLabel } from '@/shared/lib/operations'
 import { listMyJobs } from '@/modules/jobs/api'
 import { getGuide } from '@/modules/guide/api'
 import { GettingStarted } from '@/modules/guide/GettingStarted'
+import { listCampaigns } from '@/modules/campaigns/api'
 
 export function DashboardPage() {
   return (
@@ -27,6 +28,7 @@ export function DashboardPage() {
         <PanelBoundary name="최근 세션"><RecentSessions /></PanelBoundary>
         <PanelBoundary name="최근 작업"><RecentJobs /></PanelBoundary>
       </div>
+      <PanelBoundary name="최근 캠페인"><RecentCampaigns /></PanelBoundary>
       <PanelBoundary name="대표 업무"><Workflows /></PanelBoundary>
       <p className="text-xs text-muted flex items-center gap-1.5">
         <KeyRound size={12} aria-hidden /> Claude 에서도 같은 일을 하려면 <Link to="/tokens" className="text-primary hover:underline">MCP / Claude 연결</Link>
@@ -93,6 +95,38 @@ function RecentJobs() {
                   <Link to={`/jobs/${j.id}`} className="mono hover:text-primary hover:underline" title={opLabel(j.operation)}>{j.operation}</Link>
                   <span className="truncate text-xs text-muted flex-1">{j.session_name}</span>
                   <span className="shrink-0 text-xs text-muted">{fmtDate(j.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+      </CardBody>
+    </Card>
+  )
+}
+
+function RecentCampaigns() {
+  const camps = useQuery({ queryKey: ['campaigns', 'recent'], queryFn: () => listCampaigns({ limit: 5, offset: 0 }) })
+  return (
+    <Card>
+      <CardHeader className="flex items-center gap-2">
+        <Target size={14} className="text-primary" aria-hidden />
+        <h2 className="font-medium text-sm">최근 캠페인</h2>
+        {camps.data && <span className="text-xs text-muted">전체 {camps.data.total}</span>}
+        <Link to="/campaigns" className="ml-auto text-xs text-primary flex items-center gap-1">전체 보기 <ArrowRight size={12} aria-hidden /></Link>
+      </CardHeader>
+      <CardBody>
+        {camps.isLoading ? <Spinner />
+          : camps.isError ? <QueryError error={camps.error} onRetry={() => camps.refetch()} what="캠페인 목록을 불러오지 못했습니다" />
+          : !camps.data?.campaigns.length ? (
+            <p className="text-sm text-muted">캠페인이 없습니다 — 여러 런(각도 · 위치)의 리포트를 묶어 건강 · 각도 분석 · 기준값 판정을 하려면 <Link to="/campaigns?new=1" className="text-primary">새 캠페인</Link>.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {camps.data.campaigns.map((c) => (
+                <li key={c.campaign_id}>
+                  <Link to={`/campaigns/${c.campaign_id}`} className="flex items-center justify-between gap-2 py-2 text-sm hover:text-primary">
+                    <span className="truncate">{c.name}{c.project ? <span className="text-xs text-muted"> · {c.project}{c.dev_rev ? ` ${c.dev_rev}` : ''}</span> : null}</span>
+                    <span className="shrink-0 text-xs text-muted">런 {c.runs_listed ?? 0} · {fmtDate(c.created_at)}</span>
+                  </Link>
                 </li>
               ))}
             </ul>

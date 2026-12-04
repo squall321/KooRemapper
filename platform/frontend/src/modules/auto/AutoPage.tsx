@@ -53,7 +53,7 @@ export function AutoPage() {
       <PageHeader title="자동 파이프라인"
                   desc="세션의 덱을 정해진 프로파일로 전각도 낙하 해석에 냅니다 — 프로파일 → 원천 세션 → 확인 → 제출 → 상태 → 판정. 포털 자동 파이프라인과 같은 길(auto_*)입니다." />
       <div className="grid gap-4 lg:grid-cols-2">
-        <PanelBoundary name="새 실행"><NewRun sessionId={sessionId} onSession={(id) => setParam('session', id || null)} onRun={(r) => setParam('run', r)} /></PanelBoundary>
+        <PanelBoundary name="새 실행"><NewRun sessionId={sessionId} initialCampaign={sp.get('campaign') ?? ''} onSession={(id) => setParam('session', id || null)} onRun={(r) => setParam('run', r)} /></PanelBoundary>
         <PanelBoundary name="내 실행"><RunList selected={runRef} onPick={(r) => setParam('run', r)} /></PanelBoundary>
       </div>
       {runRef && <PanelBoundary name="실행" resetKey={runRef}><RunDetail runRef={runRef} onClose={() => setParam('run', null)} /></PanelBoundary>}
@@ -61,13 +61,13 @@ export function AutoPage() {
   )
 }
 
-function NewRun({ sessionId, onSession, onRun }: { sessionId: string; onSession: (id: string) => void; onRun: (runRef: string) => void }) {
+function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: string; initialCampaign: string; onSession: (id: string) => void; onRun: (runRef: string) => void }) {
   const qc = useQueryClient()
   const profiles = useQuery({ queryKey: ['auto-profiles'], queryFn: autoProfiles, staleTime: 60_000 })
   const camps = useQuery({ queryKey: ['auto-campaigns'], queryFn: myCampaigns, staleTime: 60_000 })
   const session = useQuery({ queryKey: ['session', sessionId], queryFn: () => getSession(sessionId), enabled: !!sessionId, retry: false })
   const [profile, setProfile] = useState('')
-  const [campaign, setCampaign] = useState('')
+  const [campaign, setCampaign] = useState(initialCampaign)
   const [idem, setIdem] = useState(newIdemKey)
   const [checked, setChecked] = useState<{ key: string; out: AutoCheck } | null>(null)
   const [submitted, setSubmitted] = useState<AutoSubmitted[]>([])
@@ -163,6 +163,12 @@ function NewRun({ sessionId, onSession, onRun }: { sessionId: string; onSession:
               ))}
             </Select>
           </FormField>
+          <div className="flex flex-wrap gap-x-4 text-xs">
+            {campaign
+              ? <Link to={`/campaigns/${campaign}?tab=settings`} className="text-primary hover:underline">이 캠페인의 기준값 보기 · 고치기 →</Link>
+              : <span className="text-muted">판정하려면 캠페인 설정 탭에서 기준값을 둡니다.</span>}
+            <Link to="/campaigns" className="text-primary hover:underline">캠페인 목록 →</Link>
+          </div>
           {camps.isError && <QueryError error={camps.error} onRetry={() => camps.refetch()} what="캠페인 목록을 불러오지 못했습니다" />}
         </section>
 
