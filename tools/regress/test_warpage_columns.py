@@ -22,6 +22,7 @@
   C-6 ★적층 PID 1 · 2 · 3(절점 나눔) target_pids [1, 2, 3] — 층 σxx −100.3/−60.18/−20.06/+20.06/+60.18/+100.3(단독 · assemble) ·
       따로 준 파트(처리 셋)는 파트마다 ∓20.06 · 절점을 나눠 갖지 않은 적층(겹친 절점)도 한 판
   C-8 ★두께 셸만인 파트 — rc 1 · 쓰지 않는다 · 솔리드 + 두께 셸 섞인 파트 — 솔리드만 카드 · 경고 한 줄
+  C-9 ★material E 없음 — rc 1 · 아무 파일도 쓰지 않는다(단독 · assemble · 예전엔 [ERROR] 한 줄에 rc 0)
   C-10 한 층 경고 — data_bbox 안(카드를 쓴) 요소만 센다(바깥은 outside_behavior: zero 로 카드 없음)
 
 usage: test_warpage_columns.py <KooRemapper 바이너리>
@@ -377,6 +378,17 @@ def main():
         res = read_init(os.path.join(d, "o.dynain"))["solid"]
         check("솔리드 + 두께 셸 — rc 0 · 솔리드 50 개만 카드 · 「두께 셸 50 개는 뛰었다」",
               rc == 0 and sorted(res) == [e for e, p, n in el[:50]] and "두께 셸 50 개는 뛰었다" in out, (rc, len(res), out[-300:]))
+
+        print("[C-9 E 없음]")
+        for mode in ("warpage", "assemble"):
+            d = stage(root, "c9_" + mode)
+            nodes, el = plate(lin(0, 20, 10), lin(0, 10, 5), lin(0, T, 2))
+            deck(os.path.join(d, "m.k"), nodes, solids=el, parts={1: dict(kind="solid")})
+            write(os.path.join(d, "w.yaml"), yaml_text(1, material=False))
+            before = set(os.listdir(d))
+            rc, out = run(binary, d, mode, "w.yaml")
+            made = set(os.listdir(d)) - before
+            check("%s — rc 1 · 「E 가 없다」 · 아무 파일도 쓰지 않았다" % mode, rc == 1 and "E 가 없다" in out and not made, (rc, made, out[-200:]))
 
         print("[C-10 한 층 경고는 카드를 쓴 요소만]")
         d = stage(root, "c10")

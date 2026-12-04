@@ -10149,9 +10149,10 @@ bool ModelAssembler::calculateWarpagePrestress(
     std::string pidLabel;
     for (int p : pids) pidLabel += (pidLabel.empty() ? "" : ",") + std::to_string(p);
 
-    if (E <= 0) {
-        std::cout << "[ERROR] Material E not defined for prestress mode\n";
-        return true;
+    // ★E 가 없으면 rc 1 — 아무것도 쓰지 않는다(2026-12-04 · 리뷰 11). 예전엔 [ERROR] 한 줄을 찍고 true 를 돌려 응력 없는 덱을 rc 0 으로 냈다
+    if (!(E > 0)) {
+        errorMessage_ = "warpage prestress: 재질 E 가 없다(맨 위 material: 아래 E · nu 를 주라) — 응력을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     double factor = E / (1 - nu*nu);
