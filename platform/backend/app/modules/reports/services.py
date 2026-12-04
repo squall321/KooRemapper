@@ -1632,7 +1632,8 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     rid, sid = report.id, report.session_id
     # 잠금 차례 — 세션 행(KEY SHARE) → 리포트 행(FOR UPDATE). 꾸러미 파일 행의 FK 검사가 세션 행을 잡는데, 리포트를 잠근 뒤에 잡으면
     # 세션 지우기(세션 행 → 연쇄로 리포트 행)와 거꾸로 엇갈려 교착한다. 세션 지우기와 같은 차례로 먼저 잡는다.
-    await db.execute(select(Session.id).where(Session.id == sid).with_for_update(key_share=True))
+    # read=True 와 함께여야 FOR KEY SHARE 다 — key_share 만 주면 FOR NO KEY UPDATE(붙이는 동안 세션 고치기가 기다린다 · 최종 검토 12-04)
+    await db.execute(select(Session.id).where(Session.id == sid).with_for_update(read=True, key_share=True))
     await bridges.lock_report(db, rid)
     await db.refresh(report, attribute_names=["ontology"])
     prior = report.ontology if isinstance(report.ontology, dict) else None
