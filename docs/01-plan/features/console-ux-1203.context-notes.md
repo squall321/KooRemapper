@@ -131,3 +131,83 @@
   따른다. 설정 폼의 막기를 푼다.
 - 무리 이름 「all 은 무리 이름으로 못 쓴다」 — 부품 무리 만들기 · 고치기가 키 all(대소문자 무관)을 422 로 거절한다. all 은 늘 모든 파트
   하나의 뜻(dev DB 의 부품 무리는 0 — 12-04 읽기 전용으로 잼).
+
+## 8. U4 op 편집기(12-04 — 지은 것과 그 자리에서 정한 것)
+- 앞서 7절 끝 결정(무리 이름 all 거절)을 따로 지었다(0fdb0293) — PUT · 설정 한 번에 PATCH 가 함께 쓰는 `_groups_items` 에서 all(대소문자
+  무관)을 422, `angles.resolve_group` 은 all 이면 먼저 모든 파트(정한 무리 all 이 이기던 갈래를 지웠다). 폼 · MCP 글 같이. 기준값 · 쌍 규칙의
+  키 「ALL」(대문자)은 지금처럼 모르는 무리다(무리 이름으로 못 쓰니 겹치지 않는다 — 풀어 줄지는 정하지 않았다).
+- 부품 — CodeMirror 6(state · view · commands · language · lang-yaml · autocomplete · lint, 모두 ^6). 까닭 — 키보드 고르기 · 접근성(목록
+  aria · contenteditable 에 aria-labelledby) · 진단 · 지연 로드가 되고 가볍다. Monaco 는 몇 MB 에 워커까지라 뺐다. 크기 — 편집기 조각
+  `KeyYamlEditor-*.js` 395 KB(gzip 131 KB)는 실행 폼에서 YAML 문서를 그릴 때만 받는다. 첫 화면 묶음은 1421.7 → 1436.8 KB(gzip 396.2 →
+  401.6 KB — 폼 · 키 표 셈). 문법 색은 넣지 않았다(어두운 바탕 대비). pnpm-lock 같이 · 깨끗한 복사본에서 build-frontend.sh 차례(pnpm
+  install → pnpm build → 포탈 vite build) 그대로 지어짐을 봤다(node 20).
+- 검사 출처 — 브라우저의 힌트(고르기 · 경고)는 카탈로그(`params` · `keys`)에서만 짓는다(`opeditor/schema.ts` 한 자리). 막는 것은 둘 —
+  YAML 로 읽히지 않는 문서(보낼 인자가 없다 · 설정 뿌리가 묶음이 아님 · 같은 키 둘)와 서버 검사 오류(`POST /operations/{op}/validate` —
+  잡 생성의 `catalog.validate_args` 그대로, 400ms 쉰 뒤 미리 부른다 · MCP 도구 수 그대로). 모르는 키 · 꼴 의심 · 허용값 밖 · pattern ·
+  세션에 없는 파일 · 제어 문자는 경고뿐이다(e2e 가 모르는 키 frction 을 낸 채 잡이 성공하는 것을 잰다).
+- 키 표 읽기에서 정한 것.
+  - 모르는 키 글은 바이너리 D12 와 같다 — 「모르는 키 X (비슷한 키: Y)」 · 대소문자 무시 다메라우-레벤슈타인 · 길이별 한도(4 이하 1 · 8 이하 2 ·
+    그 위 3) · 같은 거리면 표의 앞 차례(YamlUnknownKey.h 를 옮겼다). cpp-int-1203 바이너리로 같은 설정을 돌려 `[WARN] [boundary] 모르는 키
+    frction` 과 글이 같음을 봤다. 정한 자식이 없는 묶음(cclip clips[].material — 「same shape as …」)은 열린 자리라 말하지 않는다.
+  - 'X[]' 의 정의는 X 에 따로 정의가 없으면 목록 자체(contacts[] · restack layers[]), 있으면 항목(load loads[].curve[]). 섞인 꼴
+    (string|integer 등)은 모두 받고, int 는 integer 로 읽되 고쳐 읽었다고 남긴다(assemble · restack 넷 — 시험이 센다), 모르는 꼴 이름은 꼴을
+    재지 않는다. 아래 키를 적은 자리는 묶음 꼴도 받는다(tetremesh iterate — 표는 boolean 인데 iterate.* 를 적었다).
+  - 빠진 필수 키는 문서 안에서 말하지 않는다 — 표의 required 는 낱 꼴을 적은 것이라 operations[] 꼴 · 항목 꼴마다 다르다(예제 열일곱 줄이
+    거짓 경고였다). 고르기 목록이 필수를 앞에 보이고 이름표에 * · 빠지면 서버 검사가 말한다.
+  - 파일 고르기 — 꼴 file(출력 이름 아님)이면 세션 파일, 키 표가 string 으로 적은 입력 파일 이름(model 아홉 op 등)도 고르기 목록에는 낸다.
+    「세션에 없는 파일」 경고는 꼴 file 만. 파트 고르기 — pid · pids · target_pid · source_pid · fsi_pids · 정수 꼴 part(새 번호를 짓는
+    output_pid · new_pid · pid_start 는 뺀다), 덱은 고른 model · base_model 파일, 없으면 세션의 모든 덱(파일의 modelmeta 파트 — 새 REST 없음).
+  - 값 고르기는 Ctrl+Space(또는 키를 고른 뒤 이어서)로만 연다 — 저절로 열면 값을 치고 Enter 를 누를 때 목록이 Enter 를 먹는다. 키 자리는
+    글자를 치면 열린다. Tab 은 목록이 열렸을 때만 고르고 아니면 다음 칸으로(키보드로 빠져나간다). CodeMirror 의 interactionDelay(75ms) 그대로.
+  - 편집기 글은 플랫폼 설정 꼴(argbuild _KDumper) — 묶음 블록 · 스칼라 목록 한 줄 `[0, 0, -1]` · 묶음 목록 들여 쓴 `- ` · 여러 줄 글 `|`.
+    읽기는 YAML 1.2 core(날짜 글이 Date 가 되지 않게). 예제 65 가 편집기를 거쳐 그대로 돌아온다(시험).
+  - 자리 인자 op(map · shellmap · unfold · strain · prestress · info · extract-surface)의 keys 는 플랫폼이 쓰지 않는 YAML 꼴이라 config 인자가
+    없으면 쓰지 않는다. generate · generate-var · squeeze 의 config 인자와 구조 op 의 config 인자(convert · elform · disconnect)는 키 표 전체를,
+    목록 · 묶음 인자(matdb materials · cclip clips …)는 그 yaml_path 자리를 뿌리로 쓴다. 스칼라 인자는 칸 — 참거짓 · enum/choices 고르기 ·
+    세션 파일 · 파트(datalist) · 수 · 글(출력 이름은 카탈로그 default 를 「비우면 …」 자리표시로).
+- 화면에서 정한 것 — 실행 폼은 한 벌(`modules/opeditor/OpForm.tsx` — SchemaForm · StcxPresetField 를 지웠다. angle_preset 은 카탈로그에 이미
+  없었다 · `getStcxOptions` 는 원래 「부르는 곳 없음」 이라 두었다). 고른 op 은 주소 `?op=`, 카탈로그에서 오면 `&example=1` 로 예제를 한 번
+  채우고 지운다. 다시 돌리기는 그대로(주소의 state). 서버 검사 줄 · 실행 단추를 편집기 바로 아래, 키 레퍼런스 · 노트는 그 밑으로.
+- 시험 — vitest 55(opeditor 12: 키 표 나무 · 꼴 · D12 셈 · 진단 자리 · 고르기 자리 · 글 꼴 · 예제 관문), 변이(수 칸이 정수를 받지 않게)로 둘이
+  빨갛다. 예제 관문 — platform/core 판 65 개 오류 0 · 경고 24, cpp-int-1203 판(`KOORM_CATALOG_JSON=…/cpp-int-1203/…/catalog_data.json`)도
+  오류 0 · 경고 24(bend 의 dynain_embed 가 빠지고 warpage 의 material 이 든다). 경고 24 는 모두 키 표 모자람 — 낱 op(bend · indent · warpage ·
+  offset · elform · disconnect · restack · iga)의 예제가 assemble 꼴(base_model · output · material · operations[])로 적혔는데 그 op 의
+  표는 낱 꼴만 적었다(바이너리는 standaloneKeys 공통 머리로 받는다) · refine 의 ratio 는 표에 맨 위로만 있다. 백엔드
+  `test_operation_validate.py`(예제 65 통과 · 거절 꼴이 잡 생성 글과 같다). e2e `test_op_editor.py` — 카탈로그 → 이 세션에서 돌리기 → 파일 ·
+  파트 · 키 고르기(키보드) → 모르는 키 경고 → 서버 검사 통과 → 잡 성공(인자에 모르는 키 그대로) → 다시 돌리기 → info 의 필수 빠짐은 서버
+  오류로 막힘. 관문(평소) 초록 — tsc · vitest 55 · 대응표 4 + planned 20 xfail · e2e 10.
+- 키 표 모자람(D12 표 ↔ 카탈로그 — cpp-int-1203 소스 정적 추출 · 고치지 않음). 카탈로그는 손으로 적는 JSON 이다(생성기 없음 — C++ 쪽
+  도움말 HelpCatalogData.inc 만 ops_help.py 에서 생성). 구역 머리(battery batch · tetremesh improve …)는 편집기가 경로로 알아 거짓 경고가
+  아니다. 순수 부재(platform/core 판 162 · cpp-int 판 150)의 큰 묶음:
+  - 낱 op 공통 머리(standalone_ops.cpp standaloneKeys) — bend · indent · formstrain · warpage · offset · wrap · convert · refine · elform ·
+    disconnect · iga · update · restack 의 model · base_model · output · operations · type · material · E · nu · dynamic_relaxation ·
+    dynain_embed(cpp-int 판은 일부 채움) · strict_no_write(restack · merge · assemble · cnrb2spring — cpp-int 판 채움). offset material_cards.
+  - assemble operations[] 항목(opGuard) 서른일곱 — PR · RHO · angle_min/max · axis_direction · bbox_x/y/zmin/max · cdamp · constraints ·
+    contacts · damping_freq_hz · dt_target · element_id_min/max · faces · fhigh_ratio · fix_jacobian · head_* · inner_radius_ratio · mids ·
+    midsurface · node_id_min/max · num_circum_nodes · r_tolerance · radius · radius_scale · shell_offset · smooth_iter · tol · z_tolerance,
+    접촉 bc_flg · chlm · contact_type.
+  - 그 밖 — generate(box) output · cnrb2solid pr · rho · cnrb2spring eps · merge input · contact 2dbinr · bc_flg · restack layers[] name · nz ·
+    meshfix boundary · gmsh · material · quality(구역 머리) · nodes · attractor_ratio · attractor_min_jac(gmsh_timeout_s · gmsh_log_max_mb 는
+    cpp-int 판 채움).
+  - 자리가 다른 것 — matswap 의 bundle · pid · pids · mid · mids · swap_all 은 맨 위에서도 받는데 표는 swaps[] 아래만 · meshfix 의 구역 키
+    열여덟은 구역(material · adaptive · gmsh · boundary · quality) 아래에서 받는데 표는 맨 위만 · assemble boundaries[].direction ·
+    layers[].name/nz · targets[].target_pids.
+  - 표에만 있는 것 — generate 의 type · shape(box 설정이면 바이너리가 경고) · cclip calibration.point.*(표 밖 분기로 읽음 — 경고 없음).
+  - D12 표가 없는 op 열넷(linkage-fit · foldsurface · stackwrap · applyfold · refshell · section · surfview · stackdiagram · cleanup-nodes ·
+    extract-parts · id_floor · rebind · cad_solid_merge · apply_carryover — if-else 로 읽어 「모르는 키는 무시」 경고 꼴 · 거절 꼴).
+- 편집기 밖에서 찾은 것 — 구조 op 의 config 인자(convert · elform · disconnect)는 argbuild 가 yaml_path 없이 `config:` 아래로 싸서 쓴다.
+  지금 바이너리는 들여쓰기를 보지 않아 돌지만 cpp-int-1203 바이너리는 플랫폼 잡마다 `[WARN] [convert] 모르는 키 config` 를 낸다(예제로 잼).
+  손대지 않았다.
+- 사용자에게 물을 것.
+  - 새 화면 이름 — 오퍼레이션 목록 「이 세션에서 돌리기」(묶음 제목 · 단추) · 「돌릴 내 세션…」, 실행 폼 「예제 노트」(예제 — …) · 「서버 검사 —
+    통과 / 오류 N건(이대로는 서버가 거절합니다) / 검사 중…」 · 「편집기 경고 N건(내는 것은 막지 않습니다)」 · 「편집기 오류 — YAML 문서 N개를
+    고쳐야 낼 수 있습니다」 · 진단 목록 「<인자> 편집기 진단」 「경고 N번째 줄 — …」 · 편집기 안내 「키 표 N개 — Ctrl+Space …」 · 자리표시
+    「키: 값 — 예제 채우기로 시작하거나 Ctrl+Space」 · 칸 「(세션에 없음)」 「(허용값 밖)」 「출력 이름」 「비우면 …」 · 고르기 설명 「세션 파일 ·
+    허용값 · 참거짓 · 기본값」 · 경고 글 「꼴이 다르다 — …」 「허용값 밖 「…」」 「꼴이 맞지 않는다」 「세션에 없는 파일」 「값이 비었다」 「값에 제어
+    문자 …」(모르는 키 글은 D12 와 같다).
+  - 키 표 모자람 — 표를 채울지 · 누가(카탈로그는 cpp-int-1203 도 고친다). 지금은 낱 op 예제를 불러오면 거짓 경고가 난다(예제 24줄).
+  - 구조 op 의 config 인자(`config:` 로 싸는 것) — argbuild 가 맨 위로 펴게 고칠지(권함 — 바이너리 D12 경고가 사라진다) · 카탈로그를
+    freeform 으로 바꿀지 · 그대로 둘지.
+  - 출력 이름 기본값 — 카탈로그 default 는 네 곳(merge · strip · battery 키 · cclip)뿐이고 대부분 설명 글이다. 지금은 있으면 「비우면 …」
+    자리표시만. 입력 파일 이름에서 지어 채울지(예 `<입력>_<op>.k` — 권하지 않음, 카탈로그 밖 규칙이 된다) · 지금대로.
+  - 필수 키 경고를 문서 안에서 빼 둔 것(위) — 그대로 둘지.
