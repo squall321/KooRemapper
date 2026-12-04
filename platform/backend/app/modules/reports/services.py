@@ -56,19 +56,21 @@ async def _store_report_html(session: Session, filename: str, raw: bytes) -> Ses
     """리포트 HTML 을 세션 디렉토리에 저장하고 SessionFile(kind=report) 로 기록.
 
     K파일 인스펙터를 태우지 않는다(리포트는 덱이 아님). meta 에 report 표식만 남긴다.
+    이름 자리는 올리기와 같게 O_EXCL 로 잡는다(`storage.reserve_name`) — 예전엔 `exists()` 로 고르고 나중에 써서, 그 사이 같은 이름을 잡은
+    올리기의 파일을 덮었고 그 올리기가 끊기면 제 자리를 지우며 이 리포트 HTML 을 지웠다(고침 커밋 적대 검토 12-04 RVX5). 쓰기 · 지문이
+    깨지거나 끊기면 잡은 자리를 지운다.
     """
     safe = storage.safe_filename(filename)
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = sess_dir / safe
-    if dest.exists():
-        stem, suffix = Path(safe).stem, Path(safe).suffix
-        n = 1
-        while (sess_dir / f"{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{stem}_{n}{suffix}"
-        dest = sess_dir / safe
-    await asyncio.to_thread(dest.write_bytes, raw)
-    sha = await asyncio.to_thread(storage.sha256_of, dest)
+    safe, dest, fd = storage.reserve_name(sess_dir, safe)
+    box = {"fd": fd}
+    try:
+        await asyncio.to_thread(storage.write_reserved, box, raw)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+    except BaseException:
+        storage.close_unwritten(box)
+        dest.unlink(missing_ok=True)
+        raise
     return SessionFile(
         session_id=session.id,
         filename=safe,
@@ -193,20 +195,21 @@ async def _store_scenario(
         summary = _parse_scenario_summary(raw)
     safe = storage.safe_filename(filename or "scenario.json")
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = sess_dir / safe
-    if dest.exists():
-        stem, suffix = Path(safe).stem, Path(safe).suffix
-        n = 1
-        while (sess_dir / f"{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{stem}_{n}{suffix}"
-        dest = sess_dir / safe
-    await asyncio.to_thread(dest.write_bytes, raw)
+    # 이름 자리는 올리기와 같게 O_EXCL 로 잡는다(리포트 HTML 과 같다 — 고침 커밋 적대 검토 12-04 RVX5)
+    safe, dest, fd = storage.reserve_name(sess_dir, safe)
+    box = {"fd": fd}
+    try:
+        await asyncio.to_thread(storage.write_reserved, box, raw)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+    except BaseException:
+        storage.close_unwritten(box)
+        dest.unlink(missing_ok=True)
+        raise
     row = SessionFile(
         session_id=session.id, filename=safe,
         rel_path=f"{session.storage_path}/{safe}", kind="scenario",
         size_bytes=dest.stat().st_size,
-        sha256=await asyncio.to_thread(storage.sha256_of, dest),
+        sha256=sha,
         meta={"scenario": True},
     )
     db.add(row)
@@ -1515,21 +1518,13 @@ class OntoAttachError(RuntimeError):
         self.unknown = unknown
 
 
-def _package_dest(session: Session, filename: str) -> tuple[str, Path]:
-    """꾸러미 파일 자리(세션 안 상대 경로 · 디스크 경로) — 쓰지 않는다. 지문별 자리라 보통 비어 있다. 예전 실패가 남긴 디스크 파일이
-    있으면 옆 이름을 쓴다(`add_uploaded_file` 과 같은 규칙 — 다른 행이 가리키는 파일을 덮지 않는다)."""
-    safe = storage.safe_relpath(filename)
+def _package_dest(session: Session, filename: str) -> tuple[str, Path, int]:
+    """꾸러미 파일 자리를 잡는다 → (세션 안 상대 경로 · 디스크 경로 · 쓰기로 연 fd). 지문별 자리라 보통 비어 있다. 예전 실패가 남긴 디스크
+    파일이 있거나 그 이름을 남(올리기)이 잡았으면 옆 이름을 쓴다 — 올리기와 같게 O_EXCL 로 만들어 잡는다(`storage.reserve_name`). 예전엔
+    `exists()` 로 고르고 나중에 써서 그 사이 같은 이름을 잡은 올리기의 파일을 덮을 수 있었다(고침 커밋 적대 검토 12-04 RVX5). 잡은 자리의
+    파일은 이 붙이기가 만든 것이다 — 비어 있는 채로 깨지면 아래 정리가 지운다."""
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = storage.resolve_within(sess_dir, safe)
-    if dest.exists():
-        parent, base = safe.rsplit("/", 1)
-        stem, suffix = Path(base).stem, Path(base).suffix
-        n = 1
-        while (sess_dir / f"{parent}/{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{parent}/{stem}_{n}{suffix}"
-        dest = storage.resolve_within(sess_dir, safe)
-    return safe, dest
+    return storage.reserve_name(sess_dir, storage.safe_relpath(filename))
 
 
 def _drop_package_file(dest: Path, *, folder: bool) -> None:
@@ -1680,12 +1675,12 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
                     d.rmdir()
             except OSError:
                 pass
-    safe, dest = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    safe, dest, fd = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    box = {"fd": fd}                        # 쓰기 쓰레드와 아래 정리 가운데 먼저 꺼낸 쪽이 닫는다(`storage.write_reserved`)
     file_id = None                          # 굳히는 문장(COMMIT)을 보내기 직전에 채운다 — 그 뒤에 깨지면 굳었는지는 다시 읽어야 안다
     before = prior.get("file_id") if prior else None        # 잠근 채 읽은, 붙이기 전 요약이 가리키는 파일 행 — 굳히다 깨지면 견준다
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(dest.write_bytes, raw)
+        await asyncio.to_thread(storage.write_reserved, box, raw)
         stored = SessionFile(session_id=sid, filename=safe, rel_path=f"{session.storage_path}/{safe}", kind="generated",
                              size_bytes=len(raw), sha256=sha, meta={"filename": dest.name})
         db.add(stored)
@@ -1716,14 +1711,16 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     except asyncio.CancelledError:
         # 끊겼다(재기동) — 굳히는 문장을 보내기 전이면 이 자리의 파일은 이번 붙이기만 쓴 것이 분명하다(잠금을 아직 쥐었다) — 지우고 끊김을
         # 올린다. 트랜잭션은 부르는 쪽이 세션을 닫을 때 되감긴다. 보낸 뒤면 굳었는지 몰라 둔다. 예전엔 `except Exception` 을 지나 파일이 행
-        # 없이 남았다(다음 판 목록 11-15)
+        # 없이 남았다(다음 판 목록 11-15). 쓰기가 시작하기 전에 끊겼으면 잡은 자리의 fd 부터 닫는다
+        storage.close_unwritten(box)
         if file_id is None and os.path.exists(dest):
             _drop_package_file(dest, folder=True)
         raise
     except Exception as exc:
         logger.exception("꾸러미 싣기 실패 — report %s", rid)
-        # 되감기 전에 본다 — 이 자리는 잠근 때 비어 있었고, 굳히는 문장을 보내기 전에는 이번 붙이기만 쓴다. 없으면(쓰기가 파일을 만들지 못하고
-        # 깨졌다) 지울 것이 없다 — 되감은 뒤 이 자리에 서는 파일은 뒤의 붙이기 것이다
+        storage.close_unwritten(box)        # 쓰기가 시작하기 전에 깨졌으면 잡은 자리의 fd 부터 닫는다
+        # 되감기 전에 본다 — 이 자리는 이번 붙이기가 O_EXCL 로 만들어 잡았고, 굳히는 문장을 보내기 전에는 이번 붙이기만 쓴다. 없으면(밖에서
+        # 지웠다) 지울 것이 없다 — 되감은 뒤 이 자리에 서는 파일은 뒤의 붙이기 것이다
         on_disk = os.path.exists(dest)
         if file_id is None and on_disk:
             # 굳히는 문장을 보내기 전이다 — 되감기 전에(잠금을 쥔 채) 지운다. 비게 된 지문 폴더도 — 실패한 붙이기마다 빈 폴더가 남았다

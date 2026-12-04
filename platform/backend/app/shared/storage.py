@@ -8,6 +8,7 @@ relocated / bind-mounted without rewriting rows.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -89,6 +90,43 @@ def resolve_within(base: Path, rel: str) -> Path:
     if dest != base_r and base_r not in dest.parents:
         raise ValueError(f"path escapes session dir: {rel}")
     return dest
+
+
+def reserve_name(sess_dir: Path, safe: str) -> tuple[str, Path, int]:
+    """세션 폴더 안 새 파일의 이름 자리를 **원자적으로** 잡는다 — foo.k, foo_1.k, …(하위 폴더 안에서 센다) 가운데 처음 비어 있던 자리를
+    `O_CREAT | O_EXCL` 로 만든다 → (이름, 경로, 쓰기로 연 fd). 만든 쪽만 그 자리를 갖는다 — 같은 이름을 같은 순간 고른 둘이 한 자리를 고를
+    수 없다. 세션 폴더에 새 파일을 쓰는 길(올리기 · 리포트 HTML · 시나리오 · 온톨로지 꾸러미)이 모두 이것으로 잡는다 — 하나라도
+    `exists()` 로 고르고 나중에 쓰면 남이 O_EXCL 로 잡은 자리를 덮고, 그 남의 정리(끊긴 올리기는 제 자리를 지운다)가 덮어쓴 파일을
+    지웠다(최종 검토 · 고침 커밋 적대 검토 12-04 RVX5). fd 는 상자에 담아 `write_reserved` 로 쓰고, 깨지면 `close_unwritten` 으로 닫는다."""
+    parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
+    stem, suffix = Path(base).stem, Path(base).suffix
+    n = 0
+    while True:
+        name = safe if n == 0 else (f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}")
+        dest = resolve_within(sess_dir, name)   # 쓰기 직전 두 번째 방어
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return name, dest, os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            n += 1
+
+
+def write_reserved(box: dict, raw: bytes) -> None:
+    """잡은 자리의 fd 를 상자에서 **한 번만** 꺼내 쓰고 닫는다(쓰레드에서 부른다). 이미 비었으면(쓰기가 시작하기 전에 끊겨 정리가 꺼내
+    닫았다) 아무것도 안 한다 — 꺼내기(`dict.pop`)는 쓰레드 사이에 하나로 끝나 둘이 같은 fd 를 닫지 않는다."""
+    fd = box.pop("fd", None)
+    if fd is None:
+        return
+    with os.fdopen(fd, "wb") as f:
+        f.write(raw)
+
+
+def close_unwritten(box: dict) -> None:
+    """쓰기가 시작하기 전에 깨지거나 끊겼으면(실행기 줄에서 취소) 상자에 남은 fd 를 닫는다 — 쓰레드가 먼저 꺼냈으면 그쪽이 닫는다(고침 커밋
+    적대 검토 12-04 RVX4 — 예전엔 지워진 파일의 fd 가 프로세스에 남았다)."""
+    fd = box.pop("fd", None)
+    if fd is not None:
+        os.close(fd)
 
 
 def session_rel_dir(user_id: int, session_id: str) -> str:

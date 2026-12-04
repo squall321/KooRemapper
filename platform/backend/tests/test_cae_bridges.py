@@ -2047,10 +2047,11 @@ async def test_a_lost_commit_answer_keeps_the_file_a_later_attach_put_on_the_sam
 
 
 @ON_SESSION_LOOP
-async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_attach(db, monkeypatch):
-    """디스크 쓰기가 파일을 만들지 못하고 깨진 붙이기(X) — 되감은 뒤 · 다시 읽기 전에 다른 붙이기가 같은 X 를 그 빈 자리에 굳히면
-    그 자리의 파일은 뒤의 붙이기 것이다. 깨진 붙이기는 지울 것이 없다. 예전에는 「이번 디스크 파일」 이라며 그 자리를 지웠다 — 요약과
-    파일 행은 X 를 가리키는데 파일이 없었다(재검토 11-15 RF-A-1 을 고치며 찾은 같은 갈래)."""
+async def test_an_attach_whose_write_failed_leaves_the_place_to_a_later_attach(db, monkeypatch):
+    """디스크 쓰기가 깨진 붙이기(X) — 되감은 뒤 · 다시 읽기 전에 다른 붙이기가 같은 X 를 그 자리에 굳히면 그 자리의 파일은 뒤의 붙이기
+    것이다. 깨진 붙이기는 더 지우지 않는다. 예전에는 「이번 디스크 파일」 이라며 그 자리를 지웠다 — 요약과 파일 행은 X 를 가리키는데 파일이
+    없었다(재검토 11-15 RF-A-1 을 고치며 찾은 같은 갈래). 자리는 이제 O_EXCL 로 만들어 잡으므로(고침 커밋 적대 검토 12-04 RVX5) 깨진
+    붙이기는 제가 만든 빈 파일을 되감기 전에(잠금을 쥔 채) 지우고, 뒤의 붙이기가 그 자리를 다시 잡는다."""
     from app.database import SessionLocal
 
     u, rep = await _make(db)
@@ -2060,12 +2061,12 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
         x_sha = hashlib.sha256(x_raw).hexdigest()
         later: dict = {}
         failed: list = []
-        real_reread, real_write = br.reread, Path.write_bytes
+        real_reread, real_write = br.reread, svc.storage.write_reserved
 
-        def no_room(self, data):                # 첫 쓰기만 — 파일을 만들기 전에 깨진다
+        def no_room(box, data):                 # 첫 쓰기만 — 잡은 자리에 쓰기 전에 깨진다(fd 는 정리가 닫는다)
             if failed:
-                return real_write(self, data)
-            failed.append(self)
+                return real_write(box, data)
+            failed.append(data)
             raise OSError(28, "No space left on device(시험)")
 
         async def another_first(dbx, report, rid_):
@@ -2073,14 +2074,14 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
             async with SessionLocal() as s:     # 되감은 뒤 · 다시 읽기 전 — 리포트 잠금은 풀려 있다
                 later.update(await svc.attach_ontology(s, await s.get(ImpactReport, rid), x_raw))
             return await real_reread(dbx, report, rid_)
-        monkeypatch.setattr(Path, "write_bytes", no_room)
+        monkeypatch.setattr(svc.storage, "write_reserved", no_room)
         monkeypatch.setattr(br, "reread", another_first)
         with pytest.raises(svc.OntoAttachError) as err:
             await svc.attach_ontology(db, rep, x_raw)
         assert err.value.unknown is False and "OSError" in str(err.value), str(err.value)
         assert later["already"] is False and later["file"] == f"ontology/{rid}/{x_sha[:12]}/report.ontology.json", \
             "이 시험의 손은 뒤의 붙이기가 깨진 붙이기의 빈 자리를 쓰게 한다"
-        assert [p.name for p in failed] == ["report.ontology.json"]
+        assert failed == [x_raw]
         await db.rollback()
         stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
         assert (stored["sha256"], stored["file_id"]) == (x_sha, later["file_id"]), "실린 것은 뒤의 붙이기가 굳힌 X 다"
