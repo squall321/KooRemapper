@@ -153,7 +153,8 @@ async def _close_run(run_id: int, got: dict) -> None:
         await db.commit()
 
 
-REFLECT_DEFERRED = "reflect_deferred"     # 층 2 반영이 이름 바뀜 옮기기를 미뤄 받기 뒤 잇기를 건너뛴 까닭(사용자 결정 12-03 · 이름 확인)
+# 받기 뒤 잇기를 건너뛴 까닭 — 층 2 반영이 이름 바뀜 옮기기를 미뤘거나 반영이 깨졌다(사용자 결정 12-03 · 이름 확인 · 12-04 「늘 건너뜀」)
+REFLECT_DEFERRED = "reflect_deferred"
 
 
 async def _link_tasks(db, *, reflect_deferred: int = 0, reflect_failed: bool = False) -> dict:
@@ -161,7 +162,9 @@ async def _link_tasks(db, *, reflect_deferred: int = 0, reflect_failed: bool = F
     ★층 2 반영이 이름 바뀜 옮기기를 미뤘으면(`reflect_deferred` — 미룬 과제 수) 이번 회차는 건너뛰고 `skipped: reflect_deferred` 다(사용자
     결정 12-03). 옛 이름의 판에 남은 리포트를 이 회차가 새 이름으로 풀어 새 판(새 과제@판)에 옮기면, 다음 받기의 옮기기가 그 판으로 접어야
     했다. 다음 받기가 옮긴 뒤에 잇는다. 반영이 깨진 것(`reflect_failed` — 저장점째 되감겨 옮기기도 안 됐다)도 옮기기를 미룬 것으로 보고 같은
-    낱말로 건너뛴다(최종 검토 12-04 — 예전엔 미룬 수가 없어 그 회차가 돌았다).
+    낱말로 건너뛴다(최종 검토 12-04 — 예전엔 미룬 수가 없어 그 회차가 돌았다). 그때 까닭 글은 이름 바뀜이 있었다고 말하지 않고(있었는지 모른다)
+    다음 받기를 약속하지 않는다 — 결함이 그대로면 반영은 또 깨진다. 반영이 고쳐질 때까지 받기 뒤 잇기를 쉬고, 받기 결과의 「확인 필요」(층 2
+    반영 실패 줄)를 보라고 쓴다(고침 커밋 적대 검토 12-04).
 
     잇기도 층 2 쓰기다(개정 · 리포트 선) — 이 트랜잭션에도 받기 잠금을 건다. 받기에서 부르면 같은 연결이 세션 잠금을 쥐고 있어 그대로
     걸린다. 못 걸면(다른 받기 · 합친 과제 옮기기 · 관리자 일괄 적용이 쥐었다) 건너뛰고 로그에 한 줄 남긴다(다음 받기가 전부를 다시 본다).
@@ -174,10 +177,14 @@ async def _link_tasks(db, *, reflect_deferred: int = 0, reflect_failed: bool = F
     st = ontology_state()
     if not st["enabled"]:
         return {"scope": "all", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있다 — {st['reason']}"}
-    if reflect_deferred or reflect_failed:
-        why = (("층 2 반영이 깨져 이름이 바뀐 과제의 개정 옮기기를 하지 못했다(미뤘다)" if reflect_failed else
-                f"이름이 바뀐 과제 {reflect_deferred}개의 개정 옮기기를 층 2 반영이 미뤘다")
-               + " — 옛 이름의 판에 있는 리포트를 새 과제의 판으로 잇지 않도록 이번 회차를 건너뛰었다. 다음 받기가 옮긴 뒤 잇는다")
+    if reflect_failed:
+        why = ("층 2 반영이 깨졌다(저장점째 되감겼다) — 옮길 이름 바뀜이 있었는지 모르니 옛 이름의 판을 새 과제로 잇지 않도록 이번 회차를 "
+               "건너뛰었다. 반영이 고쳐질 때까지 받기 뒤 자동 잇기를 쉰다 — 받기 결과의 「확인 필요」(층 2 반영 실패 줄)를 보라")
+        logger.warning("plm task links skipped — %s", why)
+        return {"scope": "all", "skipped": REFLECT_DEFERRED, "detail": why}
+    if reflect_deferred:
+        why = (f"이름이 바뀐 과제 {reflect_deferred}개의 개정 옮기기를 층 2 반영이 미뤘다 — 옛 이름의 판에 있는 리포트를 새 과제의 판으로 "
+               "잇지 않도록 이번 회차를 건너뛰었다. 다음 받기가 옮긴 뒤 잇는다")
         logger.warning("plm task links skipped — %s", why)
         return {"scope": "all", "skipped": REFLECT_DEFERRED, "detail": why}
     try:
