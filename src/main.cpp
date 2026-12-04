@@ -1574,12 +1574,16 @@ static int runHelp(ConsoleOutput& console, int argc, char* argv[]) {
 
 // `--strict-no-write`(2026-12-03 D18 — 플래그로만 켠다) — restack · merge · assemble · cnrb2spring. pid_refs: strict 에서 못 옮긴 자리가
 // 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다(YAML `strict_no_write: true` 와 같다). 설정 경로는 플래그가 아닌 첫 인자다
-static std::string configArgWithStrictNoWrite(int argc, char* argv[], bool& strictNoWrite) {
+// ★모르는 플래그(「-」 로 시작 — `--strict-nowrite` 같은 오타)는 badOpt 에 담는다(2026-12-04 · 리뷰) — 부르는 쪽이 다른 플래그 명령
+//   (extract-surface · neutralaxis …)과 같이 「Unknown option: X」 rc 1 로 멈춘다. 예전엔 설정 경로 뒤의 오타를 말없이 버려 플래그 없이 돌았다
+static std::string configArgWithStrictNoWrite(int argc, char* argv[], bool& strictNoWrite, std::string& badOpt) {
     strictNoWrite = false;
+    badOpt.clear();
     std::string cfg;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--strict-no-write") strictNoWrite = true;
+        else if (a.size() > 1 && a[0] == '-') { if (badOpt.empty()) badOpt = a; }
         else if (cfg.empty()) cfg = a;
     }
     return cfg;
@@ -2331,7 +2335,12 @@ static int runMain(int argc, char* argv[]) {
     // @lat: [[commands/assemble]]
     if (command == "assemble") {
         bool strictNoWrite = false;
-        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper assemble <config.yaml> [--strict-no-write]");
+            return 1;
+        }
         if (cfgPath.empty()) {
             console.error("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");
             return 1;
@@ -2654,7 +2663,12 @@ static int runMain(int argc, char* argv[]) {
     // @lat: [[commands/restack]]
     if (command == "restack") {
         bool strictNoWrite = false;
-        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper restack <config.yaml> [--strict-no-write]");
+            return 1;
+        }
         if (cfgPath.empty()) {
             console.error("Usage: KooRemapper restack <config.yaml> [--strict-no-write]");
             return 1;
@@ -2884,7 +2898,12 @@ static int runMain(int argc, char* argv[]) {
     // @lat: [[commands/cnrb2spring]]
     if (command == "cnrb2spring") {
         bool strictNoWrite = false;
-        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper cnrb2spring <config.yaml> [--strict-no-write]");
+            return 1;
+        }
         if (cfgPath.empty()) {
             console.error("Usage: KooRemapper cnrb2spring <config.yaml> [--strict-no-write]");
             return 1;
@@ -2917,7 +2936,12 @@ static int runMain(int argc, char* argv[]) {
     // Merge command
     if (command == "merge") {
         bool strictNoWrite = false;
-        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite);
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper merge <config.yaml> [--strict-no-write]");
+            return 1;
+        }
         if (cfgPath.empty()) {
             console.error("Usage: KooRemapper merge <config.yaml> [--strict-no-write]");
             return 1;

@@ -21,6 +21,8 @@
       dbg/warp — 없는 폴더를 만든다)과 battery 덱(*INCLUDE)을 두고 --strict-no-write 로 멈추면 이 실행이 쓴 셋 · 덱 · 만든 폴더를 지우고
       「지움: …」 목록을 낸다(예전엔 남았다). 실행 전부터 있던 곁 파일(미리 둔 battery 덱)은 지우지 않고 「남김: …」. 마지막 줄은
       그대로 [ERROR]. 플래그가 없으면 곁 파일은 그대로 남는다(덱도 쓰고 rc 1)
+  N-7 ★모르는 플래그(`--strict-nowrite` 오타 · `-x`) — 네 명령 모두 rc 1 · 「Unknown option: <플래그>」 · 아무것도 쓰지 않는다(2026-12-04 · 리뷰 —
+      예전엔 설정 경로 뒤의 오타를 말없이 버려 플래그 없이 돌았다 · extract-surface · neutralaxis 의 모르는 플래그와 같은 규칙)
   S-2 ★곁 파일 자리(2026-12-04 · 리뷰) — 진단 셋 자리에 미리 둔 끊긴 링크는 남기고(「남김」) 그 링크로 이 실행이 만든 파일은 지운다(예전엔
       링크를 지우고 만든 파일은 남겼다) · 같은 셋을 두 이름(dw/x · ./dw/x)으로 쓰면 하나로 보아 다 지운다(예전엔 뒤 이름을 「실행 전부터
       있던 것」 으로 보아 남겼다) · 실행 전부터 있던 셋을 두 이름으로 쓰면 다 남긴다
@@ -197,6 +199,23 @@ def side_files(binary, root):
           and not os.path.exists(os.path.join(d, "dbg")) and "곁 파일 1 개는 지우지 않았다" in out, (rc, out[-500:]))
 
 
+def unknown_flags(binary, root):
+    """N-7 — 모르는 플래그는 rc 1."""
+    print("[N-7 모르는 플래그]")
+    d = os.path.join(root, "flags")
+    os.makedirs(d)
+    write(os.path.join(d, "box.yaml"), BOX)
+    run(binary, d, "generate", "box", "box.yaml")
+    write(os.path.join(d, "m.k"), read(os.path.join(d, "box.k")).replace("*END", REF_CARDS + "*END", 1))
+    write(os.path.join(d, "r.yaml"), RESTACK_YAML.format(model="m.k", out="o.k"))
+    for cmd in ("assemble", "restack", "merge", "cnrb2spring"):
+        for flag in ("--strict-nowrite", "-x"):
+            before = sorted(os.listdir(d))
+            rc, out = run(binary, d, cmd, "r.yaml", flag)
+            check("★N-7 %s r.yaml %s — rc 1 · 「Unknown option: %s」 · 쓴 파일 없음" % (cmd, flag, flag),
+                  rc == 1 and ("Unknown option: " + flag) in out and sorted(os.listdir(d)) == before, (rc, out[-300:]))
+
+
 def side_paths(binary, root):
     """S-2 — 끊긴 링크 · 같은 파일 두 이름."""
     print("[S-2 곁 파일 자리 — 끊긴 링크 · 두 이름]")
@@ -316,6 +335,7 @@ def main():
              tags=("$ KOOREMAPPER-PIDREF", "$ KOOREMAPPER-SETREF"), writes_without_flag=False, ref_block_from=cs_ref)
         side_files(binary, root)
         side_paths(binary, root)
+        unknown_flags(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
