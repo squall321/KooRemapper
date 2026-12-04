@@ -20,6 +20,8 @@
   E  상한 아닌 실패(rc 3 · 250 줄) → 「Gmsh failed (exit」 · 상한 안내 없음 · 화면에 끝 100 줄만(「앞 150 줄 생략」)
   K  설정 값 0 · -1 · abc → rc 1 Config 오류(그 키를 댄다) · gmsh 를 돌리지 않는다
   D  meshfix 가 SIGKILL 로 죽으면 gmsh(exec 로 바뀐 자식)도 죽는다(PR_SET_PDEATHSIG — 자식은 제 그룹이라 바깥의 그룹 죽이기가 안 닿는다)
+  X  ★exec 없는 래퍼가 띄운 gmsh(손주) · meshfix 를 바깥에서 그룹째 SIGKILL → 손주도 몇 초 안에 없다(2026-12-04 · 리뷰 14 — 자식이 gmsh
+     그룹에 남아 지키다 부모가 죽으면 그룹째 죽인다 · 예전엔 PDEATHSIG 가 셸에만 걸려 손주가 남았다)
   C  ★SIGCHLD 를 무시(SIG_IGN)한 채 띄운 meshfix · 곧 끝나는 gmsh(exit 9) · gmsh_timeout_s: 15 → 몇 초 안에 「Gmsh failed (exit」
      (2026-12-04 · 리뷰 13 — 예전엔 끝난 자식이 저절로 거둬져 끝을 못 보고 15 초 뒤 시간 상한 오류)
   R  진짜 gmsh(KOOREMAPPER_GMSH 또는 dist/gmsh/gmsh) · gmsh_timeout_s: 600 → rc 0 · 덱
@@ -180,6 +182,26 @@ def main():
                   rc == 1 and "Config:" in out and key in out and not c.leftovers("*.kr_tmp_mf.*") and not c.leftovers("*__mf.*"),
                   out[-300:])
 
+        # X — exec 없는 래퍼의 손주 gmsh · meshfix 를 바깥(제 세션 · 그룹)에서 죽인다
+        c = Case(root, "X", "sleep 9%s\necho wrapper-done\n" % tok, "gmsh_timeout_s: 120\n")
+        env = dict(os.environ, KOOREMAPPER_GMSH=c.stub)
+        p = subprocess.Popen([BIN, "meshfix", "mf.yaml"], cwd=c.d, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        t = time.time()
+        while not alive("9" + tok) and time.time() - t < 60:
+            time.sleep(0.1)
+        started = bool(alive("9" + tok))
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+        t = time.time()
+        while alive("9" + tok) and time.time() - t < 5:
+            time.sleep(0.1)
+        left = alive("9" + tok)
+        for pid in left:
+            os.kill(pid, signal.SIGKILL)
+        check("X · meshfix 를 바깥에서 그룹째 SIGKILL 하면 exec 없는 래퍼가 띄운 gmsh(손주)도 5 초 안에 없다",
+              started and not left, (started, left))
+
         # C — SIGCHLD 를 무시한 채 물려받았다
         c = Case(root, "C", "exit 9\n", "gmsh_timeout_s: 15\n")
         launch = "import signal, os, sys; signal.signal(signal.SIGCHLD, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])"
@@ -225,7 +247,7 @@ def main():
     except SystemExit:
         pass
     finally:
-        for marker in ("3" + tok, "4" + tok, "5" + tok, "6" + tok, "7" + tok, "8" + tok, "spam " + tok):
+        for marker in ("3" + tok, "4" + tok, "5" + tok, "6" + tok, "7" + tok, "8" + tok, "9" + tok, "spam " + tok):
             for pid in alive(marker):
                 try:
                     os.kill(pid, signal.SIGKILL)

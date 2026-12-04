@@ -1400,6 +1400,11 @@ static void writeAllFd(int fd, const char* p, size_t n) {
 }
 #endif
 
+#ifndef _WIN32
+// gmsh 지킴이(자식 A)의 SIGTERM 처리 — 부모(KooRemapper)가 죽으면(PR_SET_PDEATHSIG) 제 프로세스 그룹 전부를 SIGKILL(자기 포함)
+static void meshfixKillOwnGroup(int) { ::kill(0, SIGKILL); }
+#endif
+
 static bool runGmsh(const std::string& gmshExe,
                     const std::string& geoPath,
                     const std::string& mshPath,   // check for output as success criterion
@@ -1435,8 +1440,8 @@ static bool runGmsh(const std::string& gmshExe,
     // ★상한(2026-12-03 · B9) — 예전엔 `std::system` 한 줄(`> log 2>&1`)이라 시간 · 로그 크기에 끝이 없었다. 이제 gmsh 를 자식으로 띄워
     //   그 출력을 관으로 받아 로그에 쓰고, 벽시계 `gmsh_timeout_s` 나 로그 `gmsh_log_max_mb` 를 넘으면 자식의 **프로세스 그룹**을
     //   SIGKILL 로 죽인다(래퍼 스크립트가 띄운 gmsh 까지). 자식은 제 그룹을 만드므로 바깥에서 이 바이너리의 그룹을 죽이면(플랫폼
-    //   실행기 `_kill_proc_group`) 못 닿는다 — 그래서 자식은 이 프로세스가 죽으면 SIGKILL 을 받는다(PR_SET_PDEATHSIG · 셸은 exec 로
-    //   gmsh 가 되므로 그 신호가 gmsh 에 걸린다. 래퍼가 exec 없이 띄운 손주는 못 받는다 — 관이 닫혀 다음 출력에서 SIGPIPE 로 죽는다).
+    //   실행기 `_kill_proc_group`) 못 닿는다 — 그래서 자식은 그 그룹에 남아 지키는 프로세스(지킴이)이고 gmsh 셸은 그 아래 손주다.
+    //   이 프로세스가 죽으면 지킴이가 그룹째 죽인다(2026-12-04 · 리뷰 14 — 래퍼가 exec 없이 띄운 gmsh 까지).
     //   로그 상한은 이 프로세스의 파일 크기 상한(`prlimit --fsize`)이 더 작으면 그것까지다 — 넘겨 쓰면 SIGXFSZ 가 이 프로세스를 죽인다
     const double capBytes = logMaxMb * 1024.0 * 1024.0;
     const long long capWanted = capBytes >= 9.0e18 ? std::numeric_limits<long long>::max() : (long long)capBytes;
@@ -1479,17 +1484,51 @@ static bool runGmsh(const std::string& gmshExe,
         ::close(pfd[0]); ::close(pfd[1]); ::close(logFd);
         return false;
     }
-    if (pid == 0) {   // 자식 — exec 앞에서는 비동기 신호에 안전한 호출만
+    if (pid == 0) {   // 자식 A — gmsh 그룹의 지킴이(exec 하지 않는다). 비동기 신호에 안전한 호출만
+        // ★2026-12-04 · 리뷰 14 — 예전엔 자식이 곧 셸이 되어 PR_SET_PDEATHSIG(SIGKILL)로 이 프로세스와 같이 죽었지만, 래퍼가 exec 없이
+        //   띄운 gmsh(손주)는 그 신호를 받지 못해 바깥에서 KooRemapper 를 죽이면 남았다. 이제 A 가 그룹을 만들고 셸(손주 B)을 띄운 뒤
+        //   남아 지킨다 — 부모가 죽으면 A 가 SIGTERM 을 받아(PDEATHSIG) 제 그룹 전부(B · 래퍼가 띄운 gmsh · 그 뒤 프로세스)를 SIGKILL 한다.
+        //   B 가 끝나면 그 종료를 그대로 넘기고 끝난다(신호로 죽었으면 128 + 신호 번호)
+        ::setpgid(0, 0);
 #ifdef __linux__
-        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+        {
+            struct sigaction sa {};
+            sa.sa_handler = meshfixKillOwnGroup;
+            sigemptyset(&sa.sa_mask);
+            ::sigaction(SIGTERM, &sa, nullptr);
+        }
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM);
         if (::getppid() != parent) ::_exit(127);   // 그 사이에 부모가 이미 죽었다
 #else
         (void)parent;
 #endif
-        ::setpgid(0, 0);
-        ::dup2(pfd[1], STDOUT_FILENO);
-        ::dup2(pfd[1], STDERR_FILENO);
-        ::execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
+        const pid_t a = ::getpid();
+        const pid_t b = ::fork();
+        if (b < 0) ::_exit(127);
+        if (b == 0) {   // 손주 B — gmsh(셸이 exec 로 gmsh · 래퍼가 된다)
+#ifdef __linux__
+            struct sigaction d {};
+            d.sa_handler = SIG_DFL;
+            sigemptyset(&d.sa_mask);
+            ::sigaction(SIGTERM, &d, nullptr);
+            ::prctl(PR_SET_PDEATHSIG, SIGKILL);   // 지킴이가 죽으면 같이
+            if (::getppid() != a) ::_exit(127);
+#else
+            (void)a;
+#endif
+            ::dup2(pfd[1], STDOUT_FILENO);
+            ::dup2(pfd[1], STDERR_FILENO);
+            ::execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
+            ::_exit(127);
+        }
+        ::close(pfd[0]);   // 지킴이는 관 · 로그를 쥐지 않는다 — gmsh 가 닫으면 부모가 끝을 본다
+        ::close(pfd[1]);
+        ::close(logFd);
+        int st = 0;
+        while (::waitpid(b, &st, 0) < 0)
+            if (errno != EINTR) ::_exit(127);
+        if (WIFEXITED(st)) ::_exit(WEXITSTATUS(st));
+        if (WIFSIGNALED(st)) ::_exit(128 + WTERMSIG(st));
         ::_exit(127);
     }
     ::setpgid(pid, pid);   // 부모 쪽에서도 — 자식이 setpgid 앞일 때 그룹을 죽이는 틈을 없앤다(이미 exec 했으면 EACCES · 상관없다)
@@ -1504,8 +1543,20 @@ static bool runGmsh(const std::string& gmshExe,
     std::vector<char> buf(1 << 16);
     while (!(eof && exited)) {
         if (!exited) {
-            const pid_t w = ::waitpid(pid, &ret, WNOHANG);
-            if (w == pid || (w < 0 && errno == ECHILD)) { exited = true; exitedAt = Clock::now(); }   // ECHILD — 이미 거둬졌다
+            // 지킴이(A)가 끝났는가 — 거두기 전에(WNOWAIT) 그룹에 남은 것(래퍼가 뒤에 띄워 둔 프로세스)을 죽인다. A 가 좀비인 동안은
+            //   그룹 번호가 다시 쓰이지 않는다. 그다음 거둔다
+            siginfo_t si {};
+            si.si_pid = 0;
+            const int w = ::waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT);
+            if (w == 0 && si.si_pid == pid) {
+                ::kill(-pid, SIGKILL);
+                while (::waitpid(pid, &ret, 0) < 0 && errno == EINTR) {}
+                exited = true;
+                exitedAt = Clock::now();
+            } else if (w < 0 && errno == ECHILD) {   // 이미 거둬졌다(SIGCHLD 를 기본으로 돌리지 못했을 때)
+                exited = true;
+                exitedAt = Clock::now();
+            }
         }
         // 자식은 끝났는데 출력이 안 닫힌다(래퍼가 뒤에 띄운 프로세스가 쥐고 있다) — 2 초 비운 뒤 놓는다(예전 `system` 도 그것은 안 기다렸다)
         if (exited && Clock::now() - exitedAt > std::chrono::seconds(2)) break;
