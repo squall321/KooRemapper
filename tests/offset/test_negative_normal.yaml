@@ -1,5 +1,5 @@
 # Test: -normal direction offset (bug fix validation)
-# Purpose: Verify that -normal offset no longer produces negative Jacobian
+# Purpose: Verify that a negative-direction offset (-z bottom faces) produces no negative Jacobian
 
 base_model: ../../examples/arc30/arc30_flat.k
 output: test_negative_normal_result
@@ -10,7 +10,9 @@ operations:
     element_type: solid
     thickness: 1.0
     num_layers: 1
-    offset_direction: -normal      # Inward offset (previously buggy)
+    # 원천(arc30_flat.k)이 닫힌 솔리드라 ±normal 의 평균 법선이 정해지지 않는다(D13 — rc 1). 음의 방향 돌출을 보려는 시험이라
+    # 아랫면을 -z 로 민다(2026-12-04 — 예전 -normal 은 평균 0 이 (0, 0, 1)로 떨어져 윗면을 밀었다)
+    offset_direction: -z
     connection_mode: tied
     new_pid: 10
     part_title: "Negative_Normal_Test"
