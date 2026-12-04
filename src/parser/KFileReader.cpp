@@ -11,6 +11,9 @@
 #include <cctype>
 #include <stdexcept>
 #include <cstdlib>
+#include <cstring>
+#include <cerrno>
+#include <climits>
 #include <iostream>
 
 // Knowledge graph (lat.md):
@@ -22,6 +25,8 @@ namespace KooRemapper {
 //   적는다(솔리드 1 · 셸 1 처럼 족을 건넌 번호도 — 요소 표가 하나다). 앞 요소의 곁표(2차 솔리드 전체 절점 · 두께 셸 번호)도 지운다 —
 //   남기면 뒤 요소(예: 셸)가 앞 솔리드의 절점 목록이나 두께 셸 표지를 물려받는다. 부르는 쪽이 곁표를 새로 채우는 것은 이 뒤다
 static void addReadElement(Mesh& mesh, const Element& e) {
+    // 오름차순으로 오는 번호는 앞 정의가 있을 수 없다 — 찾지 않고 맨 끝에(B16 · 2026-12-04)
+    if (!mesh.elements.empty() && mesh.elements.rbegin()->first < e.id) { mesh.addElement(e); return; }
     const auto it = mesh.elements.find(e.id);
     if (it != mesh.elements.end()) {
         ++mesh.readerLostElements[it->second.partId];
@@ -583,6 +588,39 @@ int KFileReader::cardFieldWidth() const {
 
 namespace {
 
+// 줄 하나를 읽고 다음 줄이 시작하는 자리(`pos`)를 센다 — `tellg()` 는 부를 때마다 lseek 을 한 번 한다. 절점 · 요소 줄마다 두 번 불러
+// 160만 요소 덱 읽기에 lseek 466만 번이었다(2026-12-04 · B16). 읽은 바이트(줄 + 떼어 낸 '\n')를 더하면 `tellg()` 와 같은 값이다 —
+// '\r' 은 줄에 남아 있어 함께 센다. 마지막 줄에 '\n' 이 없으면(eof) 더하지 않는다
+bool getlineTracked(std::ifstream& f, std::string& line, std::streamoff& pos) {
+    if (!std::getline(f, line)) return false;
+    pos += static_cast<std::streamoff>(line.size()) + (f.eof() ? 0 : 1);
+    return true;
+}
+
+// `KFileReader::tokenize` 와 같은 가르기(',' · ' ' · '\t' 사이의 글자 덩어리)를 글자 범위로 — 처음 `maxOut` 개만 담고(앞뒤 공백은 뺀다 ·
+// tokenize 의 trim 과 같다) 덩어리 수 전부를 돌려준다(B16 — 절점 줄마다 문자열 벡터를 지었다)
+struct RdTok { const char* b; const char* e; };
+size_t tokenizeRanges(const std::string& line, RdTok* out, size_t maxOut) {
+    size_t count = 0;
+    const char* p = line.data();
+    const char* end = p + line.size();
+    while (p < end) {
+        while (p < end && (*p == ',' || *p == ' ' || *p == '\t')) ++p;
+        if (p >= end) break;
+        const char* b = p;
+        while (p < end && !(*p == ',' || *p == ' ' || *p == '\t')) ++p;
+        if (count < maxOut) {
+            const char* tb = b;
+            const char* te = p;
+            while (tb < te && std::isspace(static_cast<unsigned char>(*tb))) ++tb;
+            while (te > tb && std::isspace(static_cast<unsigned char>(te[-1]))) --te;
+            out[count] = {tb, te};
+        }
+        ++count;
+    }
+    return count;
+}
+
 // 토큰 하나가 숫자 **여러 개**를 품고 있나 — 고정형식 칸이 부호로 붙어 버린 흔적이다.
 //
 // 판정은 좁게 한다. 부호(`+`/`-`)가 **토큰 맨 앞도 아니고 지수 표기(`E`/`D` 바로 뒤)도 아닌**
@@ -590,12 +628,12 @@ namespace {
 //   `-1.5`            → 맨 앞 부호, 정상
 //   `1.0E-3`·`1.0D+3` → 지수 부호, 정상
 //   `1.23E+01-2.34E+01` → 붙었다
-bool nd_hasGluedNumbers(const std::vector<std::string>& toks, size_t from, size_t to) {
-    for (size_t i = from; i < to && i < toks.size(); ++i) {
-        const std::string& s = toks[i];
-        for (size_t k = 1; k < s.size(); ++k) {
-            if (s[k] != '+' && s[k] != '-') continue;
-            const char prev = s[k - 1];
+// (범위 토큰에서 본다 — B16)
+bool nd_hasGluedNumbers(const RdTok* toks, size_t n, size_t from, size_t to) {
+    for (size_t i = from; i < to && i < n; ++i) {
+        for (const char* c = toks[i].b + 1; c < toks[i].e; ++c) {
+            if (*c != '+' && *c != '-') continue;
+            const char prev = c[-1];
             if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
             return true;
         }
@@ -603,18 +641,20 @@ bool nd_hasGluedNumbers(const std::vector<std::string>& toks, size_t from, size_
     return false;
 }
 
+
 }  // namespace
 
 bool KFileReader::parseNodeSection(std::ifstream& file) {
     std::string line;
     std::streampos lastPos;
+    std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int nodeCount = 0;
     int skippedLines = 0;
 
 
     while (true) {
-        lastPos = file.tellg();  // Save position BEFORE reading line
-        if (!std::getline(file, line)) break;
+        lastPos = pos;  // Save position BEFORE reading line
+        if (!getlineTracked(file, line, pos)) break;
 
         currentLine_++;
         linesProcessed_++;
@@ -645,7 +685,8 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
         try {
             // Try free format first (comma or space separated)
             // This handles most real-world k-files where data is space-separated
-            auto tokens = tokenize(line);
+            RdTok tokens[6];
+            const size_t ntok = tokenizeRanges(line, tokens, 6);   // tokenize 와 같은 가르기 — 줄마다 벡터를 짓지 않는다(B16)
             // ⚠ 토큰이 4개여도 자유형식이 아닐 수 있다 — 칸이 꽉 찬 고정형식 줄에서 좌표가
             // 부호로 **붙어 버리면** 한 토큰이 숫자 여러 개를 품는다. 그런데 TC/RC 칸의 `0` 두
             // 개가 토큰 수를 4로 만들어 이 자유형식 가지가 이겼다(2026-09-25 실측).
@@ -657,14 +698,14 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
             // **rc=0 이고 아무 말도 안 했다.** 표준 Vol_I 카드인데 기하가 조용히 뭉개진다.
             // 그래서 '붙은 숫자' 가 보이면 자유형식 결과를 채택하지 않고 고정폭으로 넘긴다.
             // 자유형식 우선 자체는 그대로 둔다 — 리포의 자체 산출 덱들이 그 순서에 기대고 있다.
-            if (tokens.size() >= 4 && !nd_hasGluedNumbers(tokens, 1, 4)) {
-                int nid = parseInt(tokens[0]);
-                double x = parseDouble(tokens[1]);
-                double y = parseDouble(tokens[2]);
-                double z = parseDouble(tokens[3]);
+            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 1, 4)) {
+                int nid = parseIntRange(tokens[0].b, tokens[0].e);
+                double x = parseDoubleRange(tokens[1].b, tokens[1].e);
+                double y = parseDoubleRange(tokens[2].b, tokens[2].e);
+                double z = parseDoubleRange(tokens[3].b, tokens[3].e);
                 // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
-                const int tc = tokens.size() >= 5 ? parseInt(tokens[4]) : 0;
-                const int rc = tokens.size() >= 6 ? parseInt(tokens[5]) : 0;
+                const int tc = ntok >= 5 ? parseIntRange(tokens[4].b, tokens[4].e) : 0;
+                const int rc = ntok >= 6 ? parseIntRange(tokens[5].b, tokens[5].e) : 0;
 
                 if (nid > 0) {
                     mesh_.addNode(nid, x, y, z, tc, rc);
@@ -713,7 +754,7 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
             return false;
         }
 
-        reportProgress(file.tellg());
+        reportProgress(pos);
     }
 
     return true;
@@ -728,12 +769,13 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
     };
     std::string line;
     std::streampos lastPos;
+    std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
 
 
     while (true) {
-        lastPos = file.tellg();  // Save position BEFORE reading line
-        if (!std::getline(file, line)) break;
+        lastPos = pos;  // Save position BEFORE reading line
+        if (!getlineTracked(file, line, pos)) break;
 
         currentLine_++;
         linesProcessed_++;
@@ -774,11 +816,11 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 int fw = sectionFieldWidth();
                 int minLen = fw * 10;  // eid + pid + 8 nodes
                 if (line.length() >= (size_t)minLen) {
-                    int eid = parseInt(line.substr(0, fw));
-                    int pid = parseInt(line.substr(fw, fw));
+                    int eid = parseIntAt(line, 0, fw);
+                    int pid = parseIntAt(line, fw, fw);
                     std::array<int, 8> nodeIds;
                     for (int i = 0; i < 8; ++i) {
-                        nodeIds[i] = parseInt(line.substr(fw * 2 + i * fw, fw));
+                        nodeIds[i] = parseIntAt(line, fw * 2 + i * fw, fw);
                     }
 
                     if (eid > 0 && nodeIds[0] > 0 && pidHighOrderNodes_.count(pid)) {
@@ -856,8 +898,8 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 std::streampos nodeLinePos;
 
                 while (true) {
-                    nodeLinePos = file.tellg();  // Save position BEFORE reading
-                    if (!std::getline(file, nodeLine)) break;
+                    nodeLinePos = pos;  // Save position BEFORE reading
+                    if (!getlineTracked(file, nodeLine, pos)) break;
                     currentLine_++;
                     linesProcessed_++;
 
@@ -924,8 +966,8 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                             std::string more;
                             std::streampos morePos;
                             while (true) {
-                                morePos = file.tellg();
-                                if (!std::getline(file, more)) { more.clear(); break; }
+                                morePos = pos;
+                                if (!getlineTracked(file, more, pos)) { more.clear(); break; }
                                 currentLine_++;
                                 linesProcessed_++;
                                 if (!more.empty() && more.back() == '\r') more.pop_back();
@@ -1014,7 +1056,7 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
             return false;
         }
 
-        reportProgress(file.tellg());
+        reportProgress(pos);
     }
 
     return true;
@@ -1026,6 +1068,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     // Store as 8-node Element with N5-N8 = N1-N4 for compatibility
     std::string line;
     std::streampos lastPos;
+    std::streamoff tpos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
 
     bool hasTitle = (currentKeyword_.find("TITLE") != std::string::npos);
@@ -1048,8 +1091,8 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
             std::string extra;
             std::streampos pos;
             while (true) {
-                pos = file.tellg();
-                if (!std::getline(file, extra)) { sectionEnded = true; return; }
+                pos = tpos;
+                if (!getlineTracked(file, extra, tpos)) { sectionEnded = true; return; }
                 currentLine_++;
                 linesProcessed_++;
                 if (!extra.empty() && extra.back() == '\r') extra.pop_back();
@@ -1088,8 +1131,8 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     };
 
     while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) break;
+        lastPos = tpos;
+        if (!getlineTracked(file, line, tpos)) break;
         currentLine_++;
         linesProcessed_++;
 
@@ -1180,7 +1223,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
         }
         if (sectionEnded) break;
 
-        reportProgress(file.tellg());
+        reportProgress(tpos);
     }
 
     return true;
@@ -1974,38 +2017,74 @@ std::string KFileReader::trim(const std::string& str) const {
 }
 
 double KFileReader::parseDouble(const std::string& str) const {
-    std::string trimmed = trim(str);
-    if (trimmed.empty()) return 0.0;
-
-    // Handle LS-DYNA format where 'D' or 'd' is used instead of 'E' for exponent
-    std::string normalized = trimmed;
-    std::replace(normalized.begin(), normalized.end(), 'D', 'E');
-    std::replace(normalized.begin(), normalized.end(), 'd', 'e');
-
-    try {
-        return std::stod(normalized);
-    }
-    catch (...) {
-        return 0.0;
-    }
+    return parseDoubleRange(str.data(), str.data() + str.size());
 }
 
 int KFileReader::parseInt(const std::string& str) const {
-    std::string trimmed = trim(str);
-    if (trimmed.empty()) return 0;
+    return parseIntRange(str.data(), str.data() + str.size());
+}
 
-    try {
-        return std::stoi(trimmed);
+// 앞뒤 공백(`trim` 과 같은 isspace)을 뺀 범위
+static void rdTrimRange(const char*& b, const char*& e) {
+    while (b < e && std::isspace(static_cast<unsigned char>(*b))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+}
+
+// std::stod 와 같은 규칙 — 숫자를 하나도 못 읽으면(invalid_argument) · strtod 가 ERANGE 면(out_of_range — 넘침 · 아래넘침 모두) 0.0.
+// 'D' · 'd' 지수는 'E' · 'e' 로 읽는다(LS-DYNA). 예전엔 칸마다 trim · 바꾼 글 두 벌을 지었다(B16 · 2026-12-04)
+double KFileReader::parseDoubleRange(const char* b, const char* e) const {
+    rdTrimRange(b, e);
+    if (b == e) return 0.0;
+    char buf[128];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    char* text = buf;
+    if (n >= sizeof(buf)) { longText.assign(b, e); text = &longText[0]; }
+    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
+    for (char* c = text; *c; ++c) {
+        if (*c == 'D') *c = 'E';
+        else if (*c == 'd') *c = 'e';
     }
-    catch (const std::out_of_range&) {
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    const double v = std::strtod(text, &end);
+    const bool range = (errno == ERANGE);
+    errno = savedErrno;
+    if (end == text || range) return 0.0;
+    return v;
+}
+
+// std::stoi 와 같은 규칙 — 숫자를 하나도 못 읽으면 0 · long 이나 int 를 넘으면 0 과 처음 자리를 적어 둔다(읽기 끝에 거절한다)
+int KFileReader::parseIntRange(const char* b, const char* e) const {
+    rdTrimRange(b, e);
+    if (b == e) return 0;
+    char buf[64];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    const char* text = buf;
+    if (n >= sizeof(buf)) { longText.assign(b, e); text = longText.c_str(); }
+    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    const long v = std::strtol(text, &end, 10);
+    const bool range = (errno == ERANGE);
+    errno = savedErrno;
+    if (end == text) return 0;
+    if (range || v < static_cast<long>(INT_MIN) || v > static_cast<long>(INT_MAX)) {
         // 정수 꼴인데 int 를 넘는다 — 0 으로 읽으면 그 번호의 절점 · 요소가 조용히 빠진다. 처음 것을 적어 두고 읽기 끝에 거절한다
         if (intOverflow_.empty())
-            intOverflow_ = std::to_string(currentLine_) + "째 줄의 정수 " + trimmed;
+            intOverflow_ = std::to_string(currentLine_) + "째 줄의 정수 " + std::string(b, e);
         return 0;
     }
-    catch (...) {
-        return 0;
-    }
+    return static_cast<int>(v);
+}
+
+int KFileReader::parseIntAt(const std::string& s, size_t pos, size_t n) const {
+    if (pos > s.size()) (void)s.substr(pos, n);   // substr 와 같은 예외(std::out_of_range · 같은 글)
+    const size_t m = std::min(n, s.size() - pos);
+    return parseIntRange(s.data() + pos, s.data() + pos + m);
 }
 
 void KFileReader::reportProgress(std::streampos currentPos) {

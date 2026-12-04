@@ -169,6 +169,8 @@ public:
 
     // Node operations
     void addNode(const Node& node) {
+        // 번호가 오름차순으로 오면(덱의 흔한 꼴) 맨 끝에 바로 — 같은 결과에 트리 탐색 한 번을 던다(B16 · 2026-12-04)
+        if (!nodes.empty() && nodes.rbegin()->first < node.id) { nodes.emplace_hint(nodes.end(), node.id, node); return; }
         nodes[node.id] = node;
     }
 
@@ -200,6 +202,8 @@ public:
 
     // Element operations
     void addElement(const Element& elem) {
+        // 오름차순 번호면 맨 끝에 바로(addNode 와 같다 · B16)
+        if (!elements.empty() && elements.rbegin()->first < elem.id) { elements.emplace_hint(elements.end(), elem.id, elem); return; }
         elements[elem.id] = elem;
     }
 

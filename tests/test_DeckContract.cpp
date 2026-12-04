@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iomanip>
+#include <limits>
 #include <fstream>
 
 #include <sstream>
@@ -470,6 +471,71 @@ TEST(KFileReader_옵션_변형을_메시와_덧카드로_담는다) {
     ASSERT_EQ(m.variantOf(5)->extra.size(), (size_t)2);                       // 층 카드 둘 — 넷째 칸이 비었다
     ASSERT_EQ(m.variantOf(6)->extra.size(), (size_t)1);
     ASSERT_EQ(m.elements.at(6).nodeIds[0], 5);
+}
+
+TEST(formatRealField_는_예전_ostringstream_글과_같다) {
+    // B16(2026-12-04) — 수마다 ostringstream 을 짓던 것을 std::to_chars 로 바꿨다. 예전 식(정밀도를 줄여 가며 scientific)과 바이트가 같아야 한다
+    auto ref = [](double v, int width, int precision) {
+        std::string s;
+        for (int p = std::max(precision, 0); p >= 0; --p) {
+            std::ostringstream oss;
+            oss << std::scientific << std::setprecision(p) << v;
+            s = oss.str();
+            if ((int)s.size() <= width) break;
+        }
+        return (int)s.size() < width ? std::string(width - s.size(), ' ') + s : s;
+    };
+    const double vals[] = {0.0, -0.0, 1.5, -2.5, 9.9999999995, 123456789.123, -1.234567890123e-300, 1e-310, -4.9e-324,
+                           1.7976931348623157e308, 1.0 / 3.0, -7.0 / 3.0, std::numeric_limits<double>::infinity(),
+                           -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()};
+    for (double v : vals)
+        for (int w : {8, 10, 16, 20})
+            for (int p : {0, 3, 9, 15, 40})
+                ASSERT_EQ(formatRealField(v, w, p), ref(v, w, p));
+}
+
+TEST(KFileReader_칸_읽기는_예전_stod_stoi_규칙_그대로) {
+    // B16(2026-12-04) — 칸마다 문자열을 짓던 parseInt · parseDouble · tokenize 를 범위로 바꿨다. 규칙은 그대로 — 'D' 지수 · 숫자 뒤 글자는
+    // 버린다 · 아래넘침 · 넘침은 0(std::stod 의 out_of_range) · 쉼표 꼴 · 붙은 고정폭 좌표 · int 를 넘는 번호는 읽기 거절
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "koorm_b16_fields.k";
+    {
+        std::ofstream o(tmp);
+        o << "*KEYWORD\n*NODE\n"
+             "       1  1.5D+01  2.5abc  -3.0e-1\n"                                  // D 지수 · 숫자 뒤 글자
+             "2,1e-400,1e400,\t7\n"                                                // 쉼표 · 아래넘침 · 넘침 · 탭
+             "       3 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0\n"   // 붙은 좌표 — 고정폭으로
+             "       4             1.0             2.0             3.0       7       6\n"   // TC · RC
+             "*ELEMENT_SOLID\n"
+             "       1       1       1       2       3       4       1       2       3       4\n"
+             "*END\n";
+    }
+    KFileReader r;
+    const Mesh m = r.readFile(tmp.string());
+    ASSERT_EQ(m.getNodeCount(), (size_t)4);
+    ASSERT_NEAR(m.nodes.at(1).position.x, 15.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(1).position.y, 2.5, 0.0);
+    ASSERT_NEAR(m.nodes.at(1).position.z, -0.3, 1e-15);
+    ASSERT_NEAR(m.nodes.at(2).position.x, 0.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(2).position.y, 0.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(2).position.z, 7.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(3).position.x, 12.3456789, 1e-12);
+    ASSERT_NEAR(m.nodes.at(3).position.y, -23.456789, 1e-12);
+    ASSERT_NEAR(m.nodes.at(3).position.z, -34.56789, 1e-12);
+    ASSERT_EQ(m.nodes.at(4).tc, 7);
+    ASSERT_EQ(m.nodes.at(4).rc, 6);
+    ASSERT_EQ(m.elements.at(1).nodeIds[3], 4);
+    {
+        std::ofstream o(tmp);
+        o << "*KEYWORD\n*NODE\n 99999999999             1.0             2.0             3.0\n*END\n";
+    }
+    bool threw = false;
+    std::string why;
+    try { KFileReader r2; (void)r2.readFile(tmp.string()); } catch (const std::exception& e) { threw = true; why = e.what(); }
+    std::error_code ec;
+    fs::remove(tmp, ec);
+    ASSERT_TRUE(threw);
+    ASSERT_TRUE(why.find("99999999999") != std::string::npos);
 }
 
 TEST(auxElementCard_PLOTEL_은_PID_가_없다) {

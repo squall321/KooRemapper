@@ -135,6 +135,11 @@ private:
     // Fixed-format parsing (LS-DYNA uses fixed column widths)
     double parseDouble(const std::string& str) const;
     int parseInt(const std::string& str) const;
+    // 같은 뜻(앞뒤 공백을 빼고 std::stod · std::stoi 와 같은 규칙)을 글자 범위에서 힙 없이 — 절점 · 요소 줄마다 부른다(B16 · 2026-12-04)
+    double parseDoubleRange(const char* b, const char* e) const;
+    int parseIntRange(const char* b, const char* e) const;
+    // `parseInt(s.substr(pos, n))` 과 같다(pos 가 길이를 넘으면 substr 처럼 std::out_of_range) — 칸 글자를 베끼지 않는다
+    int parseIntAt(const std::string& s, size_t pos, size_t n) const;
 
     // Report progress
     void reportProgress(std::streampos currentPos);

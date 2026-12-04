@@ -5,6 +5,7 @@
 #include "util/YamlComment.h"  // yamlSkipBOM — 덱 맨 앞의 BOM
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -274,14 +275,28 @@ bool toDeckWidth(const std::string& text, int deckFw, std::string& out, std::str
 }
 
 std::string formatRealField(double value, int width, int precision) {
-    std::string s;
+    // 수마다 ostringstream 을 지어 찍던 것을 std::to_chars(scientific · 정밀도)로 — 같은 글이다. libstdc++ 의 scientific · setprecision 은
+    // C 로캘의 "%.*e" 로 찍고(이 프로그램은 로캘을 바꾸지 않는다) to_chars 는 표준이 「C 로캘 printf 와 같다」 고 정한다 — 무작위 비트 ·
+    // 반올림 경계 · inf · nan · 아래넘침 690만 개를 snprintf 와 바이트 대조해 다른 것이 없었다. 160만 요소 덱 쓰기에서 스트림 531만 개를
+    // 지었다(B16 · 2026-12-04)
+    char buf[128];
+    int len = 0;
     for (int p = std::max(precision, 0); p >= 0; --p) {
-        std::ostringstream oss;
-        oss << std::scientific << std::setprecision(p) << value;
-        s = oss.str();
-        if ((int)s.size() <= width) break;
+        const auto r = std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::scientific, p);
+        len = r.ec == std::errc() ? static_cast<int>(r.ptr - buf) : -1;
+        if (len < 0) {   // 글이 버퍼를 넘는 정밀도 — 예전 길 그대로
+            std::ostringstream oss;
+            oss << std::scientific << std::setprecision(p) << value;
+            const std::string t = oss.str();
+            if ((int)t.size() <= width || p == 0) return (int)t.size() < width ? std::string(width - t.size(), ' ') + t : t;
+            continue;
+        }
+        if (len <= width) break;
     }
-    return (int)s.size() < width ? std::string(width - s.size(), ' ') + s : s;
+    std::string s;
+    if (len < width) s.assign(static_cast<size_t>(width - len), ' ');
+    s.append(buf, static_cast<size_t>(len));
+    return s;
 }
 
 int solidCardLines(int nodes, int extraCards) {
