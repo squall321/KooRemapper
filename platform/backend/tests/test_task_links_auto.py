@@ -1910,6 +1910,53 @@ async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db)
         await db.rollback()
 
 
+async def test_a_literal_revision_left_empty_after_switching_the_feature_back_on_is_retired(db, monkeypatch):
+    """사용자 결정 12-03 — 기능이 꺼진 동안 글자 그대로 이은 판(「과제코드@판」)은 켠 뒤 자동 잇기가 선을 과제의 판으로 옮기면 빈 채 개정
+    줄 · 비교에 남았다. 이제 마지막 선이 떠난 기계 판은 걷는다(`deleted` · 그 판의 `revision_of` 선도). 걷지 않는 것 — 다른 리포트 선 ·
+    끊은 기록이 남은 판, 앞 판 선이 걸린 판, 사람이 정한 판. 다시 이어지면 판이 되살아난다."""
+    from app.config import settings
+    t = _tag()
+    task, code = f"EMP-{t}", f"EMC-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, task, task_code=code)
+        monkeypatch.setattr(settings, "ontology", "0")               # 꺼진 동안 — 글자 그대로의 판
+        reps = {c: await _rep(db, s, project=code, code=c) for c in ("dv1", "dv2", "dv3", "pv1")}
+        for c, r in reps.items():
+            assert (await onto.link_from_eng_meta(db, r))["key"] == f"{code}@{c}"
+        stay = await _rep(db, s, project=f"모르는이름-{t}", code="dv3")
+        db.add(OntoRelation(relation=onto.REL_SUPERSEDES, src_type=onto.TYPE_REVISION, src_key=f"{code}@dv2",
+                            dst_type=onto.TYPE_REVISION, dst_key=f"{code}@pre", source="dynaforge", deleted=False))
+        db.add(OntoRelation(relation=onto.REL_MEASURED, src_type=onto.TYPE_REPORT, src_key=stay.id, dst_type=onto.TYPE_REVISION,
+                            dst_key=f"{code}@dv3", source="dynaforge", deleted=True,
+                            properties={onto.UNLINK_MARK: "2026-12-03T00:00:00+00:00", "unlinked_by": "kim@x"}))
+        await db.flush()
+        human = reps.pop("pv1")
+        assert (await onto.set_revision(db, human, task_key=code, code="pv1", decided_by="kim@x"))["ok"]   # 사람 판으로
+
+        monkeypatch.setattr(settings, "ontology", "1")               # 켠 뒤 — 자동 잇기가 과제의 판으로 옮긴다
+        got = await onto.auto_link_tasks(db, report_ids=[r.id for r in reps.values()])
+        assert got["linked"] == 3, got
+        assert (await onto.set_revision(db, human, task_key=task, code="pv1", decided_by="kim@x"))["ok"]
+        assert (await _rev(db, f"{code}@dv1")).deleted, "빈 글자 그대로의 판이 남았다"
+        assert not await _edges_of(db, onto.REL_OF, f"{code}@dv1"), "걷은 판의 revision_of 선이 남았다"
+        for c in ("dv2", "dv3", "pv1"):                              # 앞 판 선 · 끊은 기록 · 사람 판 — 걷지 않는다
+            assert not (await _rev(db, f"{code}@{c}")).deleted, c
+        assert [x["code"] for x in await onto.history(db, code)] == ["dv2", "dv3", "pv1"]
+
+        monkeypatch.setattr(settings, "ontology", "0")               # 다시 이으면 판이 되살아난다
+        back = await _rep(db, s, project=code, code="dv1")
+        assert (await onto.link_from_eng_meta(db, back))["key"] == f"{code}@dv1"
+        assert not (await _rev(db, f"{code}@dv1")).deleted and await _edges_of(db, onto.REL_OF, f"{code}@dv1")
+    finally:
+        await db.rollback()
+
+
+async def _edges_of(db, relation: str, src_key: str) -> list:
+    return (await db.execute(select(OntoRelation).where(OntoRelation.relation == relation, OntoRelation.src_key == src_key,
+                                                        OntoRelation.deleted.is_(False)))).scalars().all()
+
+
 async def test_an_unlink_record_wins_over_a_live_line_in_both_machine_linkers(db):
     """사용자 결정 12-03 — 끊은 기록과 살아 있는 선이 함께 있는 꼴(손으로 만든 꼴)에서는 기록이 이긴다. 자동 잇기는 원래 기록을 먼저 봐
     `skipped_unlinked` 였는데, 반입 · 메타 고침의 잇기는 「이미 그 판에 이어져 있다」 를 먼저 봐 `already` 로 지나갔다 — 두 기계 길이 같은

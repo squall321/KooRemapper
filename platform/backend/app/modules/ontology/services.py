@@ -389,10 +389,15 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         await _edge(db, REL_SUPERSEDES, TYPE_REVISION, key, TYPE_REVISION, supersedes)
     # ★리포트 하나에 개정 하나(앞 계획 §7 ③) — 다른 판으로 다시 확정하면 옛 선을 뗀다. 안 떼면 같은 리포트가 두 판에
     #   다 잡혀 판끼리 견준 숫자가 틀어진다(10-30 실측: dv1 → pv1 다시 확정 뒤 선 둘). **살아 있는 선만** 뗀다 — 끊은 기록
-    #   (지운 표시를 단 선)은 위에서 사람이 이을 때만 지운다(R2).
+    #   (지운 표시를 단 선)은 위에서 사람이 이을 때만 지운다(R2). 마지막 선이 떠난 기계 판은 걷는다(`_retire_if_empty` — 12-03).
+    left = sorted({old.dst_key for old in live if old.dst_key != key})
     for old in live:
         if old.dst_key != key:
             await db.delete(old)
+    if left:
+        await db.flush()
+        for k in left:
+            await _retire_if_empty(db, k)
     # 리포트는 우리 1급 표다 — 행을 만들지 않고 **선의 끝점**으로만 쓴다. 선에 **누가 이었나**를 적는다(`link_source` — manual 사람 ·
     # rule 이름이 정확 일치 규칙으로 허브 과제 하나에 풀렸다 · eng_meta 허브가 모르는 이름(기능이 꺼져 있던 때에는 어느 이름이든)을
     # 글자 그대로, 사람이면 `linked_by`) — 사람 판인지는 리포트마다 이것으로 가른다(판의 `rev_source` 는 판 하나에 하나라 여러
@@ -419,6 +424,45 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
             "task_unverified": unverified,
             "detail": ("과제 거울이 없어 확인하지 못했다 — 허브 수신이 켜지면 확인된다"
                        if unverified else "")}
+
+
+_HUMAN_FIELDS = ("decided_by", "decided_at", "note", "note_by")
+
+
+async def _retire_if_empty(db, key: str) -> bool:
+    """마지막 리포트 선이 떠난 **기계** 판을 걷는다(`deleted` — 지우지 않는다 · 그 판의 `revision_of` 선도). 사용자 결정 12-03 — 스위치를
+    껐다 켜면 꺼진 동안 글자 그대로 이은 판(「과제코드@판」 · 「별칭@판」)이 켠 뒤 자동 잇기가 선을 옮겨 빈 채 개정 줄 · 비교에 남았다.
+    걷는 것은 사람 칸(`rev_source=manual` · 확정한 사람 · 메모)이 없고, 그 판을 가리키는 리포트 선(살아 있는 것 · 끊은 기록)이 없고, 앞 판
+    선(어느 쪽이든 살아 있는 것)이 없을 때만이다. 그 판 이름을 기다리지 않고 쥐어 본다 — 누가 쥐고 있으면(그 판에 지금 잇는 중) 걷지 않는다.
+    다시 이어지면 `set_revision` 이 판과 선을 되살린다. 걷었으면 참."""
+    obj = (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == TYPE_REVISION, OntoObject.key == key, OntoObject.source == SOURCE_SELF,
+        OntoObject.deleted.is_(False)).execution_options(populate_existing=True))).scalar_one_or_none()
+    if obj is None:
+        return False
+    props = obj.properties or {}
+    if props.get("rev_source") == "manual" or any(props.get(k) for k in _HUMAN_FIELDS):
+        return False
+    try:
+        await lock_revision_names(db, [key], wait=False)
+    except ReportsBusy:
+        return False
+    lines = (await db.execute(select(OntoRelation.id).where(
+        OntoRelation.relation == REL_MEASURED, OntoRelation.dst_type == TYPE_REVISION,
+        OntoRelation.dst_key == key).limit(1))).first()
+    chain = (await db.execute(select(OntoRelation.id).where(
+        OntoRelation.relation == REL_SUPERSEDES, OntoRelation.deleted.is_(False),
+        or_(and_(OntoRelation.src_type == TYPE_REVISION, OntoRelation.src_key == key),
+            and_(OntoRelation.dst_type == TYPE_REVISION, OntoRelation.dst_key == key))).limit(1))).first()
+    if lines is not None or chain is not None:
+        return False
+    obj.deleted = True
+    for e in (await db.execute(select(OntoRelation).where(
+            OntoRelation.relation == REL_OF, OntoRelation.src_type == TYPE_REVISION, OntoRelation.src_key == key,
+            OntoRelation.deleted.is_(False)))).scalars().all():
+        e.deleted = True
+    await db.flush()
+    return True
 
 
 async def link_from_eng_meta(db, report: ImpactReport) -> dict:
