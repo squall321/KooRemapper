@@ -31,8 +31,21 @@ SqueezeConfig SqueezeConfigReader::readFile(const std::string& filename) {
     return readString(content);
 }
 
+// 읽다 멈춰도 그때까지 모은 모르는 키 경고를 남긴다(2026-12-04 · 리뷰 — assemble 과 같다) — 부르는 쪽이 lastWarnings() 를 오류보다 먼저 낸다
 SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
     SqueezeConfig config;
+    lastWarnings_.clear();
+    try {
+        readInto(yamlContent, config);
+    } catch (...) {
+        lastWarnings_ = config.warnings;
+        throw;
+    }
+    lastWarnings_ = config.warnings;
+    return config;
+}
+
+void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig& config) {
 
     std::istringstream stream(yamlContent);
     std::string line;
@@ -199,8 +212,6 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
             throw std::runtime_error("Invalid part ID in squeeze config");
         }
     }
-
-    return config;
 }
 
 } // namespace KooRemapper

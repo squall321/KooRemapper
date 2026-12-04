@@ -16,6 +16,8 @@
   U-3 같은 모르는 키가 두 번 나와도 한 줄 · 아주 다른 키에는 「비슷한 키」 를 붙이지 않는다
   U-4 ★도움말 사례(모든 op)를 그대로 돌리면 「모르는 키」 줄이 하나도 없다(아는 키 표가 예제가 쓰는 키를 다 안다)
   U-5 거절하던 op 은 그대로 거절한다(id_floor — rc 1)
+  U-6 ★오타가 멈춤의 까닭일 때도 경고가 오류보다 먼저 나온다(2026-12-04 · 리뷰 — 예전엔 읽기가 예외로 멈추면 모은 경고를 버렸다) —
+      assemble `sorce:` · squeeze `prts:` · meshfix · tetremesh `modle:` → rc 1 · 「모르는 키 X (비슷한 키: Y)」 줄이 [ERROR] 줄보다 앞
 
 usage: test_yaml_unknown_keys.py <KooRemapper 바이너리>
 """
@@ -207,6 +209,24 @@ def main():
         rc2, out2 = run_yaml(binary, d, "contact", "model: box.k\noutput: o2.k\ncontacts:\n  - action: create\n"
                              "    type: automatic_single_surface\n    slave: { pid: 1 }\n    friction: 0.2\n")
         check("U-3 rc 는 경고와 무관하다(오타 없는 쌍둥이와 같다)", rc == rc2, (rc, rc2))
+
+        print("[U-6 멈춤의 까닭인 오타 — 경고가 오류보다 먼저]")
+        d = os.path.join(root, "lost")
+        os.makedirs(d)
+        shutil.copy(box, d)
+        shutil.copy(os.path.join(REPO, "examples", "mesh", "tetramesh.k"), d)
+        for op, text, bad, good in (
+                ("assemble", "base_model: box.k\noutput: o\noperations:\n  - type: bend\n    target_pid: 1\n    plane: xy\n"
+                             "    mode: deform\n    sorce: formula\n    expression: \"0.1*x1\"\n", "sorce", "source"),
+                ("squeeze", "prts:\n  - pid: 1\n    eps_x: -0.01\nmaterial:\n  E: 210000.0\n  nu: 0.3\n", "prts", "parts"),
+                ("meshfix", "modle: tetramesh.k\noutput: mf.k\npid: 1\n", "modle", "model"),
+                ("tetremesh", "modle: tetramesh.k\noutput: tr.k\nbackend: localimprove\n", "modle", "model")):
+            rc, out = run_yaml(binary, d, op, text)
+            ls = out.splitlines()
+            wi = [i for i, l in enumerate(ls) if ("모르는 키 " + bad) in l and ("비슷한 키: " + good) in l]
+            ei = [i for i, l in enumerate(ls) if "[ERROR]" in l]
+            check("★U-6 %s 「%s」 로 멈춤 — rc 1 · 「모르는 키 %s (비슷한 키: %s)」 가 [ERROR] 보다 앞" % (op, bad, bad, good),
+                  rc == 1 and wi and ei and wi[0] < ei[0], (rc, [l for l in ls if "WARN" in l or "ERROR" in l][:4]))
 
         print("[U-5 거절하던 op 은 그대로]")
         d = os.path.join(root, "idf")

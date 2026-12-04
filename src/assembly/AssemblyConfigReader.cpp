@@ -119,8 +119,22 @@ AssemblyConfig AssemblyConfigReader::readFile(const std::string& filename) {
     return readString(buffer.str());
 }
 
+// ★읽다 멈춰도(값 · 필수 키 오류) 그때까지 모은 모르는 키 경고를 남긴다(2026-12-04 · 리뷰) — `sorce:` 오타가 「source 가 없다」 로 멈추면
+//   그 오타를 알리는 D12 경고가 config 와 함께 버려졌다. 부르는 쪽이 lastWarnings() 를 오류보다 먼저 낸다
 AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) {
     AssemblyConfig config;
+    lastWarnings_.clear();
+    try {
+        readInto(yamlContent, config);
+    } catch (...) {
+        lastWarnings_ = config.warnings;
+        throw;
+    }
+    lastWarnings_ = config.warnings;
+    return config;
+}
+
+void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConfig& config) {
     // ★모르는 키는 경고 한 줄 — rc 는 그대로(2026-12-03 D12 사용자 결정). 예전엔 맨 위 · material · operations[] 항목 · 하위 목록의 모르는 키를
     //   말없이 건너뛰었다(`frction: 0.2` 는 기본 마찰로 돌았다). 경고는 config.warnings 에 모아 runAssemble 이 낸다.
     //   operations[] 항목은 형마다 키 표를 따로 두지 않는다 — 이 파일이 견주는 키 글자 전부(어느 형에도 없는 키만 알린다 · 그 형이 안
@@ -1885,8 +1899,6 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
     for (size_t i = 0; i < config.operations.size(); ++i)
         validateOperation(config.operations[i], i);
-
-    return config;
 }
 
 // 오퍼레이션 값 검증 — assemble 과 단독 명령(bend·indent·offset·restack·iga 등)이 같은 규칙을 쓴다.

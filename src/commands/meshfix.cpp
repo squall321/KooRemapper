@@ -2549,7 +2549,11 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     // 1. Config
     Cfg cfg;
     std::string err;
-    if (!readConfig(configPath, cfg, err)) { console.error("Config: "+err); return 1; }
+    if (!readConfig(configPath, cfg, err)) {
+        for (const auto& w : cfg.warnings) console.warning(w);   // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04)
+        console.error("Config: "+err);
+        return 1;
+    }
     for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).

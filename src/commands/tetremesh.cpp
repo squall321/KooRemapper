@@ -266,6 +266,7 @@ int runTetRemesh(const std::string& configPath,
     Cfg cfg;
     std::string err;
     if (!readConfig(configPath, cfg, err)) {
+        for (const auto& w : cfg.warnings) console.warning(w);   // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04)
         console.error("tetremesh config: " + err);
         return 1;
     }

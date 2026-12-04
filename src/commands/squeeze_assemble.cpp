@@ -86,6 +86,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     try {
         config = configReader.readFile(configFile);
     } catch (const std::exception& e) {
+        // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04 — 오타가 오류의 까닭인 때가 많다)
+        for (const auto& w : configReader.lastWarnings()) console.warning(w);
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
@@ -544,6 +546,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     try {
         config = configReader.readFile(configFile);
     } catch (const std::exception& e) {
+        // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04 — 오타가 오류의 까닭인 때가 많다)
+        for (const auto& w : configReader.lastWarnings()) console.warning(w);
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
