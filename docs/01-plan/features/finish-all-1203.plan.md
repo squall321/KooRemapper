@@ -37,7 +37,9 @@ C++ 갈래(γ · δ 일부 · `section-yaml`)는 다음 바이너리 판에 함�
    계약 /me/tokens) · 콘솔 화면 Playwright(다섯 업무 · 캠페인 · op 편집기).
 7. main — integrate 를 main 으로(SSH push) · 주 체크아웃 main 갱신.
 8. Drive — `KOORM_DRIVE_RETAIN=4 bash platform/infra/scripts/dist-to-drive.sh` · BUILD_INFO · SHA256SUMS 를 앞 판과 견줌.
-9. cae00 문서 §1-23(판 · 받기 · 마이그레이션 넷 · 새 설정 다섯 · 바뀐 것 · 확인 표 · 되돌릴 판) → main.
+9. cae00 문서 §1-24(판 · 받기 · 마이그레이션 넷 · 새 설정 다섯 · 바뀐 것 · 확인 표 · 되돌릴 판) → main. §1-23 은 12-04 긴급 판(원본 리포트
+   보기 iframe sandbox — main 2c8f7302 · 문서 8daa2e9e · Drive dist-20261204-230529Z)이 썼다. 합치기(2)에서 main 을 함께 합친다 — 그 iframe
+   줄은 콘솔 갈래의 고침(모든 리포트 HTML 자리에 sandbox)과 만난다(콘솔 쪽을 따른다).
 10. 알림 — 포털 71(B2 꼴 · D3 · D6 · R1 캐시 금지 · external.task_links · 낸 사람 읽기 · offset 422 · 콘솔) · StepForge(D15 rc · D11 ·
     D17 로 forms · mix · skip 덱 수가 바뀜 · `- \tx` · 제어 문자) · KooD3plotReader(0.6 바이트 그대로 · failure_mode) · AIDH(D19 사본) ·
     pyKooCAE(새 바이너리 · 쓰는 YAML 규칙) · SmartTwinMCP(새 바이너리).
