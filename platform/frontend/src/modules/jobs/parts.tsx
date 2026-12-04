@@ -77,13 +77,14 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
     queryFn: () => getJobOutputs(job.id),
     enabled: job.status === 'succeeded',
   })
-  // 내려받기 · 묶음 받기 실패(주소 발급 410 · 409 등)를 조용히 삼키지 않는다
+  // 내려받기 · 묶음 받기 실패(주소 발급 410 · 409 등 · 받기 자체의 404 · 410 · 429)를 조용히 삼키지 않는다
   const [dlErr, setDlErr] = useState<string | null>(null)
-  const fetchOne = (id: number, name: string) => downloadFile(sessionId, id, name).then(() => setDlErr(null)).catch((e) => setDlErr(errorMessage(e)))
+  const linkFailed = (e: unknown) => setDlErr(`내려받지 못했습니다 — ${errorMessage(e)}`)
+  const fetchOne = (id: number) => downloadFile(sessionId, id, setDlErr).then(() => setDlErr(null)).catch(linkFailed)
   const fetchAll = useMutation({
-    mutationFn: () => downloadJobOutputs(job.id),
+    mutationFn: () => downloadJobOutputs(job.id, setDlErr),
     onSuccess: () => setDlErr(null),
-    onError: (e) => setDlErr(errorMessage(e)),
+    onError: linkFailed,
   })
   return (
     <>
@@ -94,7 +95,7 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
         <div className="flex flex-wrap gap-1 mt-1">
           {outs.data.map((f) => (
             <span key={f.id} className="inline-flex items-center gap-1">
-              <button onClick={() => fetchOne(f.id, f.filename)} title={`${f.filename} 내려받기`}
+              <button onClick={() => fetchOne(f.id)} title={`${f.filename} 내려받기`}
                 className="inline-flex items-center gap-1 text-xs rounded bg-success/15 text-success px-2 py-0.5 hover:opacity-80">
                 <Download size={11} aria-hidden /> {f.filename}
               </button>
@@ -117,7 +118,7 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
           )}
         </div>
       )}
-      {dlErr && <div role="alert" className="text-xs text-danger mt-1 whitespace-pre-line">내려받지 못했습니다 — {dlErr}</div>}
+      {dlErr && <div role="alert" className="text-xs text-danger mt-1 whitespace-pre-line">{dlErr}</div>}
       {figUrl && (
         <div className="mt-2">
           {/* ⚠ `<img>` 로만 띄운다 — SVG 안 스크립트가 실행되지 않는 유일한 경로다.

@@ -177,3 +177,28 @@ async def test_used_link_stays_refused_past_its_expiry(monkeypatch):
         links.redeem(tok)
     assert e.value.gone and "이미 쓴" in str(e.value)
     assert now < claims["exp"]
+
+
+async def test_a_failed_redeem_from_the_browser_is_a_small_html_page_the_console_can_read(db):
+    """받기 실패를 화면에 — 브라우저가 화면으로 연 요청(Accept text/html · 콘솔은 숨은 iframe)이면 같은 원천의 오류 HTML(#dl-error ·
+    data-status), 아니면 지금처럼 JSON 봉투(검토 12-04 — <a download> 로 열어 실패가 화면에 없었다). 글은 이스케이프한다."""
+    import html as _html
+    u = await make_user(db)
+    try:
+        async with client() as c:
+            sid, ids = await _session_with_files(c, u, "a.k")
+            link = (await c.post(f"/api/v1/sessions/{sid}/files/{ids['a.k']}/link", headers=auth(u))).json()["data"]
+            browser = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+            ok_ = await c.get(_api(link["path"]), headers=browser)
+            assert ok_.status_code == 200 and ok_.content.startswith(b"*KEYWORD")      # 받기는 그대로(내려받기)
+            again = await c.get(_api(link["path"]), headers=browser)
+            assert again.status_code == 410 and again.headers["content-type"].startswith("text/html"), again.headers
+            assert 'id="dl-error" data-status="410"' in again.text and "이미 쓴 내려받기 주소입니다" in again.text
+            bad = await c.get(_api("/dl/<script>x"), headers=browser)
+            assert bad.status_code == 404 and 'data-status="404"' in bad.text and "<script>" not in bad.text
+            assert _html.escape("읽을 수 없습니다") in bad.text or "읽을 수 없습니다" in bad.text
+            # 화면 요청이 아니면 JSON 봉투 그대로
+            plain = await c.get(_api(link["path"]))
+            assert plain.status_code == 410 and plain.json()["success"] is False
+    finally:
+        await drop(u)

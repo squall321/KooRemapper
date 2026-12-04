@@ -46,7 +46,8 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
     onError: (e) => setErr(axios.isCancel(e) ? '올리기를 멈췄습니다.' : errorMessage(e)),
     onSettled: () => { setProg(null); abortRef.current = null },
   })
-  const download = (f: SessionFile) => downloadFile(sessionId, f.id, f.filename).catch((e) => setErr(errorMessage(e)))
+  // 받기 실패(주소 발급 · 받기 자체)를 화면에 — 받기 자체의 실패는 숨은 틀이 읽어 넘긴다(endpoints followLink)
+  const download = (f: SessionFile) => downloadFile(sessionId, f.id, setErr).catch((e) => setErr(errorMessage(e)))
   const del = useMutation({
     mutationFn: (id: number) => deleteFile(sessionId, id),
     onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }); inc.refetch() },

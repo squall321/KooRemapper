@@ -54,7 +54,7 @@ def redeem(token: str) -> dict:
     try:
         claims = jwt.decode(token, _key(), algorithms=[_ALG])
     except jwt.ExpiredSignatureError:
-        raise BadLink("내려받기 주소가 끝났습니다(1분) — 화면에서 다시 누르세요.", gone=True) from None
+        raise BadLink("내려받기 주소가 끝났습니다(1분) — 화면에서 다시 누르십시오.", gone=True) from None
     except JWTError:
         raise BadLink("내려받기 주소를 읽을 수 없습니다.") from None
     if claims.get("p") != "dl" or claims.get("k") not in ("file", "outputs") or not claims.get("jti"):
@@ -65,6 +65,6 @@ def redeem(token: str) -> dict:
         for k in [k for k, exp in _used.items() if exp + _KEEP_S < now]:
             _used.pop(k, None)
         if claims["jti"] in _used:
-            raise BadLink("이미 쓴 내려받기 주소입니다 — 화면에서 다시 누르세요.", gone=True)
+            raise BadLink("이미 쓴 내려받기 주소입니다 — 화면에서 다시 누르십시오.", gone=True)
         _used[claims["jti"]] = float(claims.get("exp") or now + TTL_S)
     return claims

@@ -137,25 +137,42 @@ export async function extractConnectivity(
   return unwrap<ModelMeta>(data)
 }
 /** 한 번 쓰는 짧은 주소로 브라우저가 직접 흘려 받는다 — 예전처럼 통째로 메모리 blob 을 만들지 않는다(수백 MB 덱이면 탭이 그만큼
- *  먹고 다 받기 전에는 내려받기 표시도 없었다). 주소는 60초 · 한 번(백엔드 app/shared/download_links.py). */
+ *  먹고 다 받기 전에는 내려받기 표시도 없었다). 주소는 60초 · 한 번(백엔드 app/shared/download_links.py).
+ *
+ * 받기는 같은 원천의 숨은 iframe 으로 연다 — 받기가 시작되면(Content-Disposition: attachment) 틀에 문서가 그려지지 않아 load 가 오지 않고,
+ * 실패면 서버가 작은 오류 HTML(#dl-error)을 그려 load 가 온다. 그 글을 onFail 로 넘긴다(예전엔 <a download> 라 실패가 브라우저 내려받기
+ * 표시에만 남고 화면은 말이 없었다 — 검토 12-04). 틀은 늦게 걷는다 — 받는 중에 걷어도 받기는 이어진다(chromium 12-04 잼). */
 type DownloadLink = { path: string; filename: string; expires_in: number }
-function followLink(link: DownloadLink) {
-  const a = document.createElement('a')
-  a.href = `${api.defaults.baseURL}${link.path}`
-  a.download = link.filename
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
+export type DownloadFail = (message: string) => void
+const FRAME_KEEP_MS = 120_000
+export function followLink(link: Pick<DownloadLink, 'path'>, onFail?: DownloadFail): void {
+  const f = document.createElement('iframe')
+  f.hidden = true
+  f.setAttribute('aria-hidden', 'true')
+  f.tabIndex = -1
+  const t = window.setTimeout(() => f.remove(), FRAME_KEEP_MS)
+  f.addEventListener('load', () => {
+    let text = ''
+    try {
+      const doc = f.contentDocument
+      if (!doc || doc.URL === 'about:blank') return            // 빈 처음 문서 — 실패가 아니다
+      text = (doc.getElementById('dl-error')?.textContent ?? doc.body?.textContent ?? '').trim()
+    } catch { /* 다른 원천의 문서(프록시 오류 등) — 글을 못 읽는다 */ }
+    window.clearTimeout(t)
+    f.remove()
+    onFail?.(`내려받기가 실패했습니다${text ? ` — ${text.slice(0, 300)}` : ''}`)
+  })
+  f.src = `${api.defaults.baseURL}${link.path}`
+  document.body.appendChild(f)
 }
-export async function downloadFile(sessionId: string, fileId: number, _filename?: string): Promise<void> {
+export async function downloadFile(sessionId: string, fileId: number, onFail?: DownloadFail): Promise<void> {
   const { data } = await api.post(`/sessions/${sessionId}/files/${fileId}/link`)
-  followLink(unwrap<DownloadLink>(data))
+  followLink(unwrap<DownloadLink>(data), onFail)
 }
 /** 작업 산출 전부를 zip 하나로(서버가 묶는다) — 같은 한 번 쓰는 주소. 산출이 없으면 409. */
-export async function downloadJobOutputs(jobId: string): Promise<void> {
+export async function downloadJobOutputs(jobId: string, onFail?: DownloadFail): Promise<void> {
   const { data } = await api.post(`/jobs/${jobId}/outputs/link`)
-  followLink(unwrap<DownloadLink>(data))
+  followLink(unwrap<DownloadLink>(data), onFail)
 }
 
 // operations

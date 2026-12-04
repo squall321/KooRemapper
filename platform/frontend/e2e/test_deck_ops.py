@@ -1,5 +1,7 @@
 # 업무 deck_ops — 세션 만들기 → 덱 올리기 → 실행 칸에서 info → 끝남 알림 → 작업 화면(로그 · 산출) → section 산출(그림 보기 · 받기 · 모두 받기 zip) · 전체 작업 목록
+import json
 import re
+import zipfile
 
 from playwright.sync_api import expect
 
@@ -58,16 +60,36 @@ def test_deck_ops(open_as, stack):
     expect(jobs.get_by_role("img", name="단면 그림")).to_be_visible()
     with page.expect_download() as dl:
         svg.click()
+    assert dl.value.failure() is None
     assert dl.value.suggested_filename == "cut_section.svg"
     assert dl.value.path().stat().st_size > 100
     with page.expect_download() as dl:
         jobs.get_by_role("button", name=re.compile(r"출력 모두 받기")).click()
+    assert dl.value.failure() is None, dl.value.failure()
     assert dl.value.suggested_filename.endswith(".zip")
+    # zip 안 파일이 작업 산출 목록과 같다(이름 그대로 · 빠진 파일 없음)
+    jid = jobs.get_by_role("link", name="section", exact=True).first.get_attribute("href").rsplit("/", 1)[1]
+    want = sorted(f["filename"] for f in stack.rest("me", "GET", f"/jobs/{jid}/outputs")["data"])
+    with zipfile.ZipFile(dl.value.path()) as z:
+        assert sorted(z.namelist()) == want and z.testzip() is None, (z.namelist(), want)
 
     # 덱 내려받기(파일 칸)
     with page.expect_download() as dl:
         page.get_by_role("button", name="e2e_deck_a.k 내려받기").click()
+    assert dl.value.failure() is None
     assert dl.value.suggested_filename == "e2e_deck_a.k"
+    assert dl.value.path().read_bytes() == DECK_A.read_bytes()
+
+    # 받기 자체가 실패하면(쓸 수 없는 주소) 화면이 서버 글을 말한다 — 발급 응답의 주소를 망가뜨려 진짜 서버 실패를 낸다(검토 12-04)
+    def broken(route):
+        res = route.fetch()
+        body = res.json()
+        body["data"]["path"] += "x"
+        route.fulfill(response=res, body=json.dumps(body))
+    page.route(re.compile(r".*/api/v1/sessions/[^/]+/files/\d+/link$"), broken)
+    page.get_by_role("button", name="e2e_deck_a.k 내려받기").click()
+    expect(page.get_by_role("alert").filter(has_text="내려받기가 실패했습니다 — 내려받기 주소를 읽을 수 없습니다")).to_be_visible()
+    page.unroute(re.compile(r".*/api/v1/sessions/[^/]+/files/\d+/link$"))
 
     # 전체 작업 목록 — 두 작업이 세션 이름과 함께
     page.get_by_role("link", name="작업 목록").first.click()

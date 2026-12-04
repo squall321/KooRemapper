@@ -1,9 +1,14 @@
 # 내려받기 주소 REST — 인증된 요청이 한 번 쓰는 짧은 주소를 받고(POST …/link), 브라우저가 그 주소(GET /dl/{표})로 파일 · 산출 zip 을 흘려 받는다
 """표의 꼴 · 한 번 · TTL 은 app/shared/download_links.py 머리글. 받을 때 사용자 · 로그인 판 · 읽기 권한을 다시 본다 — 표를 낸 뒤 공개 범위가
 닫혔으면 404. 산출 묶음은 zip 을 지으면서 흘려 보낸다(임시 파일 없음 · 1 MB 씩 — 다 지은 뒤 보내면 큰 산출에서 프록시 시간 한도에 걸리고
-표는 이미 쓴 뒤라 다시 받을 길이 없었다). 동시에 짓는 묶음은 _ZIP_SLOTS 개까지(넘으면 429)."""
+표는 이미 쓴 뒤라 다시 받을 길이 없었다). 동시에 짓는 묶음은 _ZIP_SLOTS 개까지(넘으면 429).
+
+받기(GET /dl/{표})의 실패는 브라우저가 화면으로 열면(Accept 에 text/html — 콘솔은 숨은 iframe 으로 연다) 같은 원천의 작은 오류 HTML
+(`#dl-error` 에 글 · data-status 에 상태)로, 아니면 지금처럼 JSON 봉투로 낸다. 콘솔은 그 글을 읽어 화면에 말한다 — 예전엔 <a download> 로
+열어 실패가 브라우저 내려받기 표시에만 남고 화면은 아무 말도 없었다(검토 12-04)."""
 from __future__ import annotations
 
+import html
 import io
 import re
 import threading
@@ -11,8 +16,8 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,16 +156,38 @@ def _zip_stream(entries: list[tuple[str, Path | None]]) -> Iterator[bytes]:
             _zip_active -= 1
 
 
+def _wants_html(request: Request) -> bool:
+    return "text/html" in (request.headers.get("accept") or "").lower()
+
+
+def _error_page(code: int, message: str) -> HTMLResponse:
+    """받기 실패를 화면용 작은 HTML 로 — 콘솔(숨은 iframe · 같은 원천)이 #dl-error 의 글을 읽고, 주소를 바로 연 사람도 글을 본다."""
+    body = ('<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<title>내려받기 실패</title></head><body style="font-family:sans-serif;padding:2rem">'
+            f'<p id="dl-error" data-status="{code}">{html.escape(message)}</p></body></html>')
+    return HTMLResponse(body, status_code=code, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/dl/{token}")
-async def redeem(token: str, db: AsyncSession = Depends(get_db)):
-    """한 번 쓰는 주소로 받기 — 인증 머리 없이 연다(표가 곧 인증). 끝났거나 이미 쓴 표는 410, 읽을 수 없는 표 · 권한이 사라진 것은 404."""
+async def redeem(token: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """한 번 쓰는 주소로 받기 — 인증 머리 없이 연다(표가 곧 인증). 끝났거나 이미 쓴 표는 410, 읽을 수 없는 표 · 권한이 사라진 것은 404,
+    묶음 자리가 다 찼으면 429. 실패는 브라우저 화면 요청(Accept text/html)이면 오류 HTML, 아니면 JSON 봉투."""
+    try:
+        return await _redeem(token, db)
+    except HTTPException as exc:
+        if _wants_html(request):
+            return _error_page(exc.status_code, str(exc.detail))
+        raise
+
+
+async def _redeem(token: str, db: AsyncSession):
     try:
         claims = links.redeem(token)
     except links.BadLink as exc:
         raise HTTPException(status.HTTP_410_GONE if exc.gone else status.HTTP_404_NOT_FOUND, str(exc))
     user = await db.get(User, claims["u"])
     if user is None or not user.is_active or (user.token_version or 0) != claims.get("tv", 0):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "내려받기 주소를 쓸 수 없습니다 — 다시 로그인한 뒤 화면에서 누르세요.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "내려받기 주소를 쓸 수 없습니다 — 다시 로그인한 뒤 화면에서 누르십시오.")
     if claims["k"] == "file":
         f = await get_viewable_file(db, user, claims["s"], claims["f"])
         if f is None:
@@ -186,7 +213,7 @@ async def redeem(token: str, db: AsyncSession = Depends(get_db)):
     name = _outputs_name(job)
     await db.commit()     # 보내는 동안 트랜잭션을 쥐지 않는다(바뀐 것 목록의 울타리 — changes/services.py)
     if _zip_active >= _ZIP_SLOTS:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "다른 산출 묶음을 짓는 중입니다 — 잠시 뒤 화면에서 다시 누르세요.")
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "다른 산출 묶음을 짓는 중입니다 — 잠시 뒤 화면에서 다시 누르십시오.")
     # 파일 이름은 RFC 5987 꼴로(FileResponse 와 같다) — ASCII 이름이라 그대로도 된다
     return StreamingResponse(_zip_stream(entries), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
