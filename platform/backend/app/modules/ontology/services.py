@@ -374,7 +374,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         # 지금 key 를 얻은 때(`keyed_at`) — 허브가 이 과제의 이름 바뀜을 처음 받은 때와 견준다(사용자 결정 12-04 「판이 만들어진 때로 가른다」)
         obj = OntoObject(type_slug=TYPE_REVISION, key=key,
                          label=f"{task_key} {code}", status="active",
-                         properties=props, source=SOURCE_SELF, keyed_at=await _keyed_now(db, task_key))
+                         properties=props, source=SOURCE_SELF, keyed_at=await keyed_now(db, task_key))
         db.add(obj)
     else:
         # ★**사람의 확정을 기계가 덮지 않는다.** 이미 사람이 정한 개정을 자동 경로가 다시
@@ -391,7 +391,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         # 「합쳐졌다」 고 말했다(재검토 11-14 F-12). 합친 과제 목록이 다시 세고 관리자가 다시 옮긴다
         if obj.deleted:
             # 걷힌 판(빈 기계 판 · 접힌 판)을 되살린다 — 지금 생긴 판이다(옛 행의 만든 때로 보면 그새 받은 이름 바뀜을 따라간다)
-            obj.keyed_at = await _keyed_now(db, task_key)
+            obj.keyed_at = await keyed_now(db, task_key)
         obj.deleted, obj.merged_into = False, None
     await db.flush()
 
@@ -1125,12 +1125,12 @@ async def confirm_alias(db, *, alias: str, key: str, by: str = "", note: str = "
             return {"ok": False, "error": "already_bound", "existing": now,
                     "detail": f"{alias!r} 는 이미 {now!r} 에 붙어 있다 — 먼저 떼야 한다"}
         found.key = key
-        # 지금 key 를 가리키게 된 때 — 붙인 때(confirmed_at)는 그대로. 과제 별칭은 판과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(`_keyed_now`)
-        found.keyed_at = await (_keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))
+        # 지금 key 를 가리키게 된 때 — 붙인 때(confirmed_at)는 그대로. 과제 별칭은 판과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(`keyed_now`)
+        found.keyed_at = await (keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))
     if found is None:
         db.add(OntoAlias(type_slug=type_slug, alias=alias, key=key, source="manual",
                          confirmed_by=by or "", note=note or "",
-                         keyed_at=await (_keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))))
+                         keyed_at=await (keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))))
     else:
         found.confirmed_by = by or found.confirmed_by
         found.note = note or found.note
@@ -1593,10 +1593,11 @@ def _reused_live(type_slug: str):
     11-12)대로 바뀐 이름을 가리지 못하고, 그냥 지워진 행(합침 · 옮김 표시 없음)이 쓴 옛 key 는 바뀐 이름을 따른다(사용자 결정 12-03 13e).
     합쳐지거나 옮겨진 재사용 행은 가린다(사용자 결정 12-04 「합친 재사용은 이름 바뀜을 가린다」) — 그 이름으로 새로 들어오는 리포트는 합친
     곳으로 간다(F-12 — `exact_matches`).
-    ★이것은 **이름 풀기**(새로 들어오는 리포트 · 별칭의 끝 · 코어 다리)의 규칙이다. 그 옛 key 에 이미 매달린 우리 개정 · 별칭은 재사용 행의
-    처지로 가르지 않고 **지금 key 를 얻은 때**로 가른다(`_task_renames` — 사용자 결정 12-04 「판이 만들어진 때로 가른다」 · 13e 는 새로 들어오는
-    리포트에만 남는다). 예전엔 이 규칙으로 옮길지도 정해, 이름 바뀜과 합친 재사용이 함께 오면 원래 판이 「합친 과제」 로 갔고 재사용이 잠깐 안
-    보이거나 그만 쓰면 그 기간의 사람 확정이 이름 바뀜 쪽으로 되돌릴 수 없이 옮겨졌다(고침 커밋 적대 검토 12-04)."""
+    ★이것은 **이름 풀기**(새로 들어오는 리포트 · 별칭의 끝 · 코어 다리의 옛 key 일치)의 규칙이다. 그 옛 key 에 이미 매달린 우리 개정 · 별칭 ·
+    코어 다리 사람 선은 재사용 행의 처지로 가르지 않고 **지금 key 를 얻은 때**로 가른다(`renames` — 사용자 결정 12-04 「판이 만들어진 때로
+    가른다」 · 사람 선은 「같은 규칙으로」 · 13e 는 새로 들어오는 리포트에만 남는다). 예전엔 이 규칙으로 옮길지도 정해, 이름 바뀜과 합친
+    재사용이 함께 오면 원래 판이 「합친 과제」 로 갔고 재사용이 잠깐 안 보이거나 그만 쓰면 그 기간의 사람 확정이 이름 바뀜 쪽으로 되돌릴 수
+    없이 옮겨졌다(고침 커밋 적대 검토 12-04 — 사람 선도 같은 꼴이었다)."""
     return (OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB,
             or_(and_(OntoObject.deleted.is_(False), OntoObject.status.is_distinct_from("deprecated")),
                 and_(OntoObject.deleted.is_(True), OntoObject.hidden.is_(False),
@@ -1605,8 +1606,8 @@ def _reused_live(type_slug: str):
 
 async def renamed_keys(db, type_slug: str) -> dict[str, str]:
     """(옛 key → 지금 key). 그 옛 key 로 살아 있는(지워지지 않고 그만 쓰지 않은) 허브 행이나 합쳐지거나 옮겨진 허브 행이 다시 있으면 뺀다 —
-    다시 쓰인 식별자다(그 key 는 그 행의 것이다 — `_reused_live`). 이름 풀기(코어 다리의 옛 key 일치 · 사람 다리 끝 따라가기 · 개정의
-    모델 칸)가 이것을 쓴다. 과제 이름 바뀜에 우리 개정 · 별칭을 옮기는 것은 이것이 아니라 `_task_renames`(가리지 않고 때로 가른다)다."""
+    다시 쓰인 식별자다(그 key 는 그 행의 것이다 — `_reused_live`). 이름 풀기(코어 다리의 옛 key 일치 · 보기의 끝 처지 · 개정의 모델 칸)가
+    이것을 쓴다. 이름 바뀜에 우리 개정 · 별칭 · 코어 다리 사람 선을 옮기는 것은 이것이 아니라 `renames`(가리지 않고 때로 가른다)다."""
     pairs = [(o, k) for o, k in (await db.execute(select(OntoPreviousKey.old_key, OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug))).all() if o and k and o != k]
     if not pairs:
@@ -1629,15 +1630,17 @@ async def current_key(db, type_slug: str, key: str) -> str:
     return now or key
 
 
-async def _task_renames(db, keys=None) -> dict[str, tuple[str, datetime]]:
-    """과제 이름 바뀜 짝 — 옛 key → (지금 key, 우리 박스가 그 이름 바뀜을 **처음 받은 때** — `sp_core._rekey`). `keys` 를 주면 그 옛 key 만.
+async def renames(db, type_slug: str, keys=None) -> dict[str, tuple[str, datetime]]:
+    """그 타입의 이름 바뀜 짝 — 옛 key → (지금 key, 우리 박스가 그 이름 바뀜을 **처음 받은 때** — `sp_core._rekey`). `keys` 를 주면 그 옛
+    key 만.
 
-    `renamed_keys` 와 달리 **가리지 않는다** — 허브가 옛 key 를 다시 썼어도 이름 바뀜은 있다. 그 옛 key 에 매달린 우리 개정 · 별칭은 이 때로
-    가른다(사용자 결정 12-04 「판이 만들어진 때로 가른다」) — 이 때보다 먼저 지금 key 를 얻은 것(`keyed_at`)만 이름 바뀜을 따라가고(받기 반영),
-    그 뒤(재사용 기간)의 것은 다시 쓴 옛 key 의 것으로 남는다. 재사용이 합쳐지거나 옮겨지면 「합친 과제」 알림 · 관리자 옮기기가 그 남은 것만
-    세고 옮기며, 재사용이 잠깐 안 보이거나(hidden) 그만 써도(deprecated) · 그냥 지워져도 따라가지 않는다(13e 는 새로 들어오는 리포트에만)."""
+    `renamed_keys` 와 달리 **가리지 않는다** — 허브가 옛 key 를 다시 썼어도 이름 바뀜은 있다. 그 옛 key 에 매달린 우리 것(과제의 개정 · 별칭 ·
+    코어 객체를 끝으로 한 리포트의 다리 사람 선)은 이 때로 가른다(사용자 결정 12-04 「판이 만들어진 때로 가른다」 · 사람 선은 「같은 규칙으로」)
+    — 이 때보다 먼저 지금 key 를 얻은 것(`keyed_at`)만 이름 바뀜을 따라가고(받기 반영), 그 뒤(재사용 기간)의 것은 다시 쓴 옛 key 의 것으로
+    남는다. 과제는 재사용이 합쳐지거나 옮겨지면 「합친 과제」 알림 · 관리자 옮기기가 그 남은 것만 세고 옮기며, 재사용이 잠깐 안 보이거나
+    (hidden) 그만 써도(deprecated) · 그냥 지워져도 따라가지 않는다(13e 는 새로 들어오는 리포트에만)."""
     stmt = select(OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
-        OntoPreviousKey.type_slug == TYPE_TASK)
+        OntoPreviousKey.type_slug == type_slug)
     if keys is not None:
         keys = sorted(set(keys))
         if not keys:
@@ -1646,21 +1649,27 @@ async def _task_renames(db, keys=None) -> dict[str, tuple[str, datetime]]:
     return {o: (k, at) for o, k, at in (await db.execute(stmt)).all() if o and k and o != k}
 
 
+async def _task_renames(db, keys=None) -> dict[str, tuple[str, datetime]]:
+    """과제(plm_task)의 이름 바뀜 짝(`renames`) — 반영 · 합친 과제 알림 · 옮기기 · 자동 잇기가 읽는 자리."""
+    return await renames(db, TYPE_TASK, keys)
+
+
 async def _clock(db) -> datetime:
     """DB 의 문장 시각(`clock_timestamp`) — 판 · 별칭이 지금 key 를 얻은 때(`keyed_at`)로 찍는다. 짝의 처음 받은 때(`sp_core._rekey`)와 같은
     시계다 — DB 의 now() 는 트랜잭션에 하나라 한 트랜잭션 안의 앞뒤(받기의 한 쪽 · 시험)를 가르지 못한다."""
     return (await db.execute(select(func.clock_timestamp()))).scalar_one()
 
 
-async def _keyed_now(db, task_key: str) -> datetime:
-    """판 · 별칭이 지금 이 과제 key 를 얻는 때(`keyed_at`) — 보통은 지금(`_clock`).
+async def keyed_now(db, key: str, *, type_slug: str = TYPE_TASK) -> datetime:
+    """판 · 별칭이 지금 이 과제 key 를, 코어 다리 사람 선이 지금 이 끝(그 코어 타입의 key)을 얻는 때(`keyed_at`) — 보통은 지금(`_clock`).
     ★그 key 가 허브가 바꾼 옛 이름이고 지금 그 이름이 바뀐 이름으로 풀리면(다시 쓴 행이 가리지 않는다 — `current_key`) 그 이름으로 생긴 것은
     **이름 바뀜의 것**이다 — 그 이름 바뀜을 처음 받은 때 바로 앞으로 찍어 다음 반영이 바뀐 이름으로 옮긴다. 재사용 기간(다시 쓴 행이 그 이름을
     가린다)에 생긴 것만 재사용의 것으로 남는다(사용자 결정 12-04 「그 뒤(재사용 기간)에 만들어진 A 판은 재사용 A 의 것」 — 재사용이 없는데 옛
     이름으로 생긴 것은 재사용 기간의 것이 아니다). 그런 것 — 이름이 바뀐 뒤 옛 이름으로 붙인 별칭(10-30 · F-05 — 다음 받기가 새 key 로 고쳐
-    쓴다), 이름 바뀜을 받는 트랜잭션이 굳기 전에 옛 이름을 풀어 둔 확정, 기능이 꺼진 박스의 글자 그대로 잇기."""
-    renamed = (await _task_renames(db, [task_key])).get(task_key)
-    if renamed is not None and await current_key(db, TYPE_TASK, task_key) != task_key:
+    쓴다), 이름 바뀜을 받는 트랜잭션이 굳기 전에 옛 이름을 풀어 둔 확정, 기능이 꺼진 박스의 글자 그대로 잇기. 코어 다리 사람 선은 거울에
+    살아 있는 끝에만 확정되므로 다시 쓴 행이 그만 쓴(deprecated) 것일 때 그 key 로 확정한 선이 그렇다(사용자 결정 12-04 읽기 ⓑ)."""
+    renamed = (await renames(db, type_slug, [key])).get(key)
+    if renamed is not None and await current_key(db, type_slug, key) != key:
         return renamed[1] - timedelta(microseconds=1)
     return await _clock(db)
 
@@ -2135,8 +2144,10 @@ async def reflect_after_sync(db) -> dict:
     ② 모델 식별자 바뀜 — 개정의 `model` 칸.
     ③ 합쳐진 과제 — **옮기지 않고 센다**(실행 기록 · 관리 화면이 띄운다). ④ 코어 다리 끝의 식별자 바뀜 — 리포트의 사람 다리 선
     (`maps_to` · `indicates` · `follows_method`)의 끝을 새 key 로 옮긴다(사용자 결정 D10 ② — 같은 것이다. 지워지거나 합쳐진 끝은
-    옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). 매번 전체 대조다(키트 §6 — 수만 건 이하면
-    그것이 가장 단순하고 틀릴 일이 적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
+    옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). ★① 과 같은 규칙이다 — 그 이름 바뀜을 처음 받기 전에 그
+    끝을 얻은 선만 옮기고(`keyed_at` — 사용자 결정 12-04 「같은 규칙으로」), 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 남는다.
+    ①(과제) · ④(다리 끝)는 이름 바뀜을 받은 차례로 옮긴다. 매번 전체 대조다(키트 §6 — 수만 건 이하면 그것이 가장 단순하고 틀릴 일이
+    적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
     ★④ 가 다리 정의(파일)를 못 읽거나 그 선을 못 찾으면 ④ 만 건너뛰고 ① ~ ③ 은 돈다 — 로그에 남기고 결과의 `bridge_ends_error`(짧은
     꼴)에 적는다(받기 실행 기록이 「확인 필요」 로 알린다 — `plm_sync`). 다리 하나가 과제 이름 바뀜 반영 전체를 막으면 안 된다(다시 붙일
     때의 `bridges.keep_on_reattach` 와 같은 자세 — 검토 rv_beta2). 다음 받기가 다시 본다.

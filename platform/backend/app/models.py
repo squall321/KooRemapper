@@ -425,6 +425,12 @@ class OntoRelation(Base):
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # 코어 다리 사람 선이 **지금 끝(dst_key)을 얻은 때** — 사람이 확정할 때(새 선 · 규칙 선을 올릴 때) · 받기 반영이 끝을 새 key 로 옮길 때
+    # 찍는다(0034). 허브가 그 끝의 이름 바뀜을 처음 받은 때(`onto_previous_keys.seen_at`)보다 앞이면 이름 바뀜을 따라가고, 뒤면 다시 쓴
+    # 옛 key 의 것으로 남는다(사용자 결정 12-04 「같은 규칙으로」 — 판 · 별칭의 `keyed_at` 과 같다). `synced_at` 은 넣을 때 한 번이고(규칙
+    # 선을 올려도 · 끝을 옮겨도 그대로) 확정 때(`properties.decided_at`)는 끝을 옮겨도 그대로라 이 칸을 따로 둔다. 비어 있으면(0034 를 올린 뒤
+    # 재기동 전에 옛 코드가 그은 선) `synced_at` 으로 본다. 허브 선 · 규칙 선은 비어 있다.
+    keyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OntoSyncState(Base):
@@ -495,7 +501,7 @@ class OntoPreviousKey(Base):
     key: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
     # 이 옛 key 의 이름 바뀜을 우리 박스가 **처음 받은 때** — 같은 것을 다시 받아도(허브는 옛 식별자를 늘 함께 보낸다) 고쳐 쓰지 않는다.
     # A→B→C 로 이어 바뀌면 A 는 처음 그대로, 옛 key 가 다른 것의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로 다시 센다(`sp_core._rekey`).
-    # 우리 개정 · 별칭은 이것보다 먼저 지금 key 를 얻은 것만 따라간다(0034 — 예전엔 받을 때마다 고쳐 썼다)
+    # 우리 개정 · 별칭 · 코어 다리 사람 선은 이것보다 먼저 지금 key 를 얻은 것만 따라간다(0034 — 예전엔 받을 때마다 고쳐 썼다)
     seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
