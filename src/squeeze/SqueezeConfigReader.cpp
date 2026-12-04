@@ -73,8 +73,9 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
             indent++;
         }
 
-        // Top-level section detection (indent 0)
-        if (indent == 0) {
+        // Top-level section detection (indent 0) — 0칸 목록 항목('- pid: 1')은 parts 아래 항목이라 맨 위 키로 보지 않는다
+        const bool dashItem = trimmed.size() >= 2 && trimmed[0] == '-' && trimmed[1] == ' ';
+        if (indent == 0 && !dashItem) {
             // 예전엔 'parts:   # 주석' 처럼 주석이 붙은 섹션 머리를 알아보지 못했다
             std::string head = trim(yamlStripComment(trimmed));
             if (head == "parts:" || head == "parts") {
@@ -93,7 +94,8 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
                 config.relax.enabled = true;  // presence of section = enabled by default
                 continue;
             }
-            // Top-level scalar keys
+            // Top-level scalar keys — 맨 위 키는 앞 구역을 닫는다. 예전엔 'material:' 뒤의 맨 위 'E: 1.0' 을 「모르는 키 E」 로
+            // 알리고도 material 구역으로 또 읽어 E 를 1.0 으로 썼다(2026-12-04 · 리뷰 15) — 이제 알린 대로 쓰지 않는다
             size_t colonPos = trimmed.find(':');
             if (colonPos != std::string::npos) {
                 std::string key = trim(trimmed.substr(0, colonPos));
@@ -102,6 +104,9 @@ SqueezeConfig SqueezeConfigReader::readString(const std::string& yamlContent) {
                 if (key == "strain_mode")
                     config.strainMode = (val == "true" || val == "yes" || val == "1");
             }
+            section = Section::NONE;
+            inPartItem = false;
+            continue;
         }
 
         // Parse based on current section

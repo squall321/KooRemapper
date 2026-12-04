@@ -19,6 +19,7 @@
   L-4 접힌 작은따옴표 — offset part_title 이 둘째 줄로 접혀도 모르는 키 경고가 없고 *PART 제목이 통째다(단독 · assemble)
   L-5 블록 스칼라 — 'notes: |' 안의 'model: · output: · lz:' 줄을 키로 읽지 않는다(op 여럿 · 경고는 notes 한 줄)
   L-6 이을 수 없는 꼴 — 'notes: v2\\n  E: 5.0'(squeeze) · 닫히지 않은 따옴표 · '[' 는 rc 1 · 「YAML N번째 줄」 · 쓰지 않는다
+  L-7 squeeze — material 구역 뒤 맨 위 'E: 1.0' 은 모르는 키로 알린 대로 쓰지 않는다(예전엔 알리고도 E 를 1.0 으로 썼다 · 리뷰 15)
 
 usage: test_yaml_logical_lines.py <KooRemapper 바이너리>
 """
@@ -264,6 +265,23 @@ def case_reject(binary, root):
               rc == 1 and re.search(r"YAML \d+번째 줄", out) is not None and not made, (rc, made, errs(out)[-2:]))
 
 
+# ── L-7 squeeze 맨 위 E ──────────────────────────────────────────────────────
+def case_squeeze_top_e(binary, root):
+    print("[L-7 squeeze — material 뒤 맨 위 E 는 쓰지 않는다]")
+    base = SPECS["squeeze"]["files"]["sq.yaml"]
+    res = {}
+    for tag, text in (("ref", base), ("top_e", base.rstrip("\n") + "\nE: 1.0\n")):
+        d = box_dir(binary, root, "l7_" + tag)
+        write(d, "sq.yaml", text)
+        rc, out = run(binary, d, ["squeeze", "box.k", "sq.yaml", "out"])
+        dyn = open(os.path.join(d, "out.dynain")).read() if os.path.exists(os.path.join(d, "out.dynain")) else None
+        res[tag] = (rc, hashlib.md5(dyn.encode()).hexdigest()[:10] if dyn else None,
+                    [l for l in out.splitlines() if "모르는 키" in l])
+    check("맨 위 E: 1.0 — 「모르는 키 E」 · 응력은 material E(210000) 그대로",
+          res["top_e"][0] == 0 and res["top_e"][1] == res["ref"][1] and res["ref"][1] is not None
+          and any(" E" in l for l in res["top_e"][2]), res)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -280,6 +298,7 @@ def main():
         case_sq_title(binary, root)
         case_notes(binary, root)
         case_reject(binary, root)
+        case_squeeze_top_e(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
