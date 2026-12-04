@@ -31,6 +31,10 @@
       링크를 지우고 만든 파일은 남겼다) · 같은 셋을 두 이름(dw/x · ./dw/x)으로 쓰면 하나로 보아 다 지운다(예전엔 뒤 이름을 「실행 전부터
       있던 것」 으로 보아 남겼다) · 실행 전부터 있던 셋을 두 이름으로 쓰면 다 남긴다
 
+  S-3 ★처리 실패로 멈춰도(2026-12-04 · δ4 탐침 snw_attack G) — restack(못 옮긴 자리) → battery → merge(pid_refs: warn · 없는 PID 77 · 78
+      — 실패)에서 --strict-no-write 면 이 실행이 쓴 battery 덱을 지우고 「지움」 목록 · 마지막 줄 [ERROR](예전엔 남았다) · 실행 전부터
+      있던 battery 덱은 「남김」 · 플래그 없으면 예전 그대로 남는다
+
 usage: test_strict_no_write.py <KooRemapper 바이너리>
 """
 import os
@@ -203,6 +207,39 @@ def side_files(binary, root):
           and not os.path.exists(os.path.join(d, "dbg")) and "곁 파일 1 개는 지우지 않았다" in out, (rc, out[-500:]))
 
 
+def failing_op(binary, root):
+    """S-3 — 뒤 처리가 실패해 멈춰도 이 실행이 앞서 쓴 곁 파일을 지운다(δ4 탐침 snw_attack G)."""
+    print("[S-3 restack(못 옮긴 자리) → battery → merge(pid_refs: warn · 없는 PID) 실패]")
+    d = os.path.join(root, "failop")
+    os.makedirs(d)
+    write(os.path.join(d, "box.yaml"), BOX)
+    run(binary, d, "generate", "box", "box.yaml")
+    write(os.path.join(d, "m.k"), read(os.path.join(d, "box.k")).replace("*END", REF_CARDS + "*END", 1))
+    bat = read(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"))
+    bat = "\n".join("output: bt" if l.startswith("output:") else "tier: -1" if l.startswith("tier:") else l for l in bat.splitlines())
+    write(os.path.join(d, "bat.yaml"), bat + "\n")
+    layers = RESTACK_YAML.split("layers:\n", 1)[1]
+    write(os.path.join(d, "s.yaml"),
+          "base_model: m.k\noutput: s\noperations:\n  - type: restack\n    target_pid: 1\n    direction: z\n    layers:\n%s"
+          "  - type: battery\n    config: bat.yaml\n  - type: merge\n    pids: [77, 78]\n    name: H\n    direction: 2\n"
+          "    pid_refs: warn\nmaterial:\n  E: 210000.0\n  nu: 0.3\n" % "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n")))
+    deck = os.path.join(d, "bt_tier-1_phase1.k")
+    # 플래그 없음 — 예전 그대로 battery 덱이 남는다(merge 실패 · rc 1)
+    rc, out = run(binary, d, "assemble", "s.yaml")
+    check("S-3 플래그 없음 — merge 실패 rc 1 · battery 덱은 남는다(예전 그대로)", rc == 1 and os.path.exists(deck), (rc, out[-300:]))
+    os.remove(deck)
+    rc, out = run(binary, d, "assemble", "s.yaml", "--strict-no-write")
+    ll = last_line(out)
+    check("★S-3 --strict-no-write — merge 실패 rc 1 · battery 덱을 지웠다 · 「지움: bt_tier-1_phase1.k」 · 덱 s.k 없음 · 마지막 줄 [ERROR]",
+          rc == 1 and not os.path.exists(deck) and "  지움: bt_tier-1_phase1.k\n" in out and not os.path.exists(os.path.join(d, "s.k"))
+          and ll.startswith("[ERROR]"), (rc, sorted(os.listdir(d)), out[-500:]))
+    # 실행 전부터 있던 battery 덱 — 지우지 않는다(「남김」)
+    write(deck, SENTINEL)
+    rc, out = run(binary, d, "assemble", "s.yaml", "--strict-no-write")
+    check("S-3 실행 전부터 있던 battery 덱 — 지우지 않는다 · 「남김: bt_tier-1_phase1.k」",
+          rc == 1 and os.path.exists(deck) and "  남김: bt_tier-1_phase1.k\n" in out, (rc, out[-400:]))
+
+
 def unknown_flags(binary, root):
     """N-7 — 모르는 플래그는 rc 1."""
     print("[N-7 모르는 플래그]")
@@ -372,6 +409,7 @@ def main():
              tags=("$ KOOREMAPPER-PIDREF", "$ KOOREMAPPER-SETREF"), writes_without_flag=False, ref_block_from=cs_ref)
         side_files(binary, root)
         side_paths(binary, root)
+        failing_op(binary, root)
         unknown_flags(binary, root)
         item_key(binary, root)
     finally:

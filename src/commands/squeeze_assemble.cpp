@@ -586,11 +586,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     // `--strict-no-write` 로 멈출 때 — 덱 머리에 실리던 목록을 콘솔로 내고 마지막 줄은 [ERROR] 한 줄(플랫폼은 끝 줄로 요약한다).
     //   ★처리 루프가 앞서 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 지우고 목록을 낸다 — 실행 전에 있던 파일은 지우지 않는다(2026-12-03 ·
     //   D18 사용자 결정 「이번 실행이 쓴 것은 지운다」). 예전엔 덱 · dynain 만 쓰지 않고 곁 파일은 남았다
-    auto refuseNoWrite = [&]() -> bool {
-        std::vector<std::string> listing;
-        const std::string why = assembler.strictNoWriteRefusal(listing);
-        if (why.empty()) return false;
-        for (const auto& l : listing) console.println(l);
+    const bool noWrite = strictNoWrite || config.strictNoWrite;
+    auto dropSideFiles = [&]() {
         std::vector<std::string> removed, kept;
         assembler.removeMidRunWrites(removed, kept);
         if (!removed.empty()) {
@@ -602,8 +599,23 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
                             " 개는 지우지 않았다(이 실행이 덮어썼다)");
             for (const auto& f : kept) console.println("  남김: " + f);
         }
+    };
+    auto refuseNoWrite = [&]() -> bool {
+        std::vector<std::string> listing;
+        const std::string why = assembler.strictNoWriteRefusal(listing);
+        if (why.empty()) return false;
+        for (const auto& l : listing) console.println(l);
+        dropSideFiles();
         console.error("[assemble] " + why);
         return true;
+    };
+    // ★`--strict-no-write` 로 돈 실행이 처리 실패 · 덱 쓰기 실패로 멈출 때도 이 실행이 앞서 쓴 곁 파일을 지운다(2026-12-04 · δ4 탐침
+    //   snw_attack G — restack(못 옮긴 자리) → battery → 뒤의 merge(pid_refs: warn)가 없는 PID 로 실패하면 battery 덱이 남았다). D18 결정
+    //   「이번 실행이 쓴 곁 파일은 지운다」 — 플래그 없는 실행은 예전 그대로(실패해도 곁 파일은 남는다). 마지막 줄은 그대로 [ERROR]
+    auto failRun = [&](const std::string& msg) -> int {
+        if (noWrite) dropSideFiles();
+        console.error(msg);
+        return 1;
     };
     bool firstIsGenerate = !config.operations.empty() &&
                            config.operations[0].type == AssemblyOperation::GENERATE;
@@ -756,10 +768,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
-        if (!ok) {
-            console.error(assembler.getErrorMessage());
-            return 1;
-        }
+        if (!ok) return failRun(assembler.getErrorMessage());
 
         // Print info messages from assembler
         for (const auto& msg : assembler.infoMessages) {
@@ -781,10 +790,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     std::cout << "\n";
     if (refuseNoWrite()) return 1;
     console.info("Writing output: " + outputPrefix + ".k");
-    if (!assembler.writeOutput(outputPrefix)) {
-        console.error(assembler.getErrorMessage());
-        return 1;
-    }
+    if (!assembler.writeOutput(outputPrefix)) return failRun(assembler.getErrorMessage());
     console.success("Output written");
     // writeOutput 안에서 나온 말(파트별 요소 수 대조·왕복 검증)도 보여 준다 — 위 반복문은
     // 쓰기 전에 돌아 이 줄들을 놓쳤다. 무증상 결함은 이 표로만 드러난다.
