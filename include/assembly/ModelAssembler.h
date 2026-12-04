@@ -55,6 +55,15 @@ public:
     // (ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 카드에 물려줄 규칙이 아직 없다 — 대상 파트(빈 목록이면 모든 파트)에 그런 요소가
     // 있으면 errorMessage_ 를 채우고 true(거절 · rc 1). 2026-12-04(D17) 전엔 리더가 그 요소를 메시에 담지 않아 op 이 보지 못하고 건너뛰었다
     bool variantTargetsRefused(const std::vector<int>& pids, const std::string& opName);
+    // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
+    //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
+    //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
+    enum class InheritOp { Refine, Split, Fillet, Convert, ElformUp, ElformDown };
+    std::string inheritBlock(int eid, InheritOp op, const std::string& convertTo = std::string()) const;
+    // 대상 파트(빈 목록이면 모든 파트)의 변형 요소 가운데 그 op 이 물려줄 수 없는 것이 있으면 errorMessage_ · true(거절 · rc 1)
+    bool variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo = std::string());
+    // 쪼갠 자식(addedElements_ · addedShellElements_ 의 EID) → 부모(변형 요소 · baseMesh_ EID) — 쓰기가 부모의 키워드 · 덧카드째 쓴다
+    std::unordered_map<int, int> addedVariantFrom_;
     // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
     std::vector<int> jacobianVariantSkipped_;
     bool refuseJacobianVariants();
