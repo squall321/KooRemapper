@@ -778,9 +778,11 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
         # 허브가 **합친** 과제의 제 이름(과제명) — 합친 곳으로 따라간다(끝까지 · 사용자 결정 12-03 F-12, 별칭의 D10 ① 과 같다). 원천 이름은
         # 그대로 `exact` 다(별칭이 따라가도 `alias` 인 것과 같다). 새로 잇는 리포트에만 쓴다 — 이미 그 과제의 판에 이어진 리포트는 기계 잇기가
         # 옮기지 않는다(`kept_merged` — 관리자가 「합친 과제 옮기기」 로). 합친 곳이 살아 있지 않거나 안 보이는 행이면 따르지 않는다
+        # 재는 자리는 합친 곳에서 시작한다 — 그 이름의 이름 바뀜(옛 key 재사용)을 거치지 않는다(사용자 결정 12-04 · 최종 검토 — 예전엔 제 이름의
+        # 지금 key 에서 시작해 합쳐진 재사용 A 의 이름이 이름 바뀜 쪽 B 로 갔다)
         gone = await _hub_task(db, free)
         if gone is not None and gone.deleted and gone.merged_into and not gone.hidden:
-            end, last = await _merge_end(db, free)
+            end, last = await _merge_end(db, gone.merged_into)
             if last is not None and not last.deleted:
                 out.append((end, "exact"))
     now = await current_key(db, TYPE_TASK, free)
@@ -1569,16 +1571,22 @@ _HOPS = 10      # 합침 · 바뀜이 줄줄이 이어질 때 따라가는 한�
 
 
 def _reused_live(type_slug: str):
-    """옛 key 를 **다시 쓴** 허브 행 가운데 이름 바뀜을 가리는 것 — 살아 있고(지워지지 않음) 그만 쓰지 않은 행. 그만 쓴(deprecated) 행은
-    살아 있는 객체가 정한다는 규칙(사용자 결정 11-12)대로 바뀐 이름을 가리지 못하고, 지워진 행(합쳐짐 · 옮김 포함)이 쓴 옛 key 는 바뀐
-    이름을 따른다(사용자 결정 12-03 13e — 예전엔 어떤 허브 행이든 그 key 로 있으면 이름 바뀜을 뺐다)."""
-    return (OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(False),
-            OntoObject.status.is_distinct_from("deprecated"))
+    """옛 key 를 **다시 쓴** 허브 행 가운데 이름 바뀜을 가리는 것 — 살아 있고(지워지지 않음) 그만 쓰지 않은 행, 그리고 합쳐졌거나 다른 타입으로
+    옮겨진 행(`merged_into` · `moved_to` — 안 보이는 행은 빼고). 그만 쓴(deprecated) 행은 살아 있는 객체가 정한다는 규칙(사용자 결정
+    11-12)대로 바뀐 이름을 가리지 못하고, 그냥 지워진 행(합침 · 옮김 표시 없음)이 쓴 옛 key 는 바뀐 이름을 따른다(사용자 결정 12-03 13e —
+    예전엔 어떤 허브 행이든 그 key 로 있으면 이름 바뀜을 뺐다). 합쳐지거나 옮겨진 재사용 행은 가린다(사용자 결정 12-04 「합친 재사용은 이름
+    바뀜을 가린다」) — 그 재사용 기간의 우리 판은 이름 바뀜 쪽으로 저절로 옮기지 않고 「합친 과제」 로 알리며(10-30 「알리고 사람이
+    옮긴다」), 그 이름으로 새로 들어오는 리포트는 합친 곳으로 간다(F-12 — `exact_matches`). 예전엔 13e 대로 따라 사람 확정까지 옮겼다."""
+    return (OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB,
+            or_(and_(OntoObject.deleted.is_(False), OntoObject.status.is_distinct_from("deprecated")),
+                and_(OntoObject.deleted.is_(True), OntoObject.hidden.is_(False),
+                     or_(OntoObject.merged_into.isnot(None), OntoObject.moved_to.isnot(None)))))
 
 
 async def renamed_keys(db, type_slug: str) -> dict[str, str]:
-    """(옛 key → 지금 key). 그 옛 key 로 살아 있는(지워지지 않고 그만 쓰지 않은) 허브 행이 다시 있으면 뺀다 — 다시 쓰인 식별자다(지금
-    key 로 살아 있다 — `_reused_live`). 층 2 의 이름 바뀜 옮기기 · 코어 다리의 옛 key 일치 · 사람 다리 끝 따라가기가 이것을 쓴다."""
+    """(옛 key → 지금 key). 그 옛 key 로 살아 있는(지워지지 않고 그만 쓰지 않은) 허브 행이나 합쳐지거나 옮겨진 허브 행이 다시 있으면 뺀다 —
+    다시 쓰인 식별자다(그 key 는 그 행의 것이다 — `_reused_live`). 층 2 의 이름 바뀜 옮기기 · 코어 다리의 옛 key 일치 · 사람 다리 끝
+    따라가기가 이것을 쓴다."""
     pairs = [(o, k) for o, k in (await db.execute(select(OntoPreviousKey.old_key, OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug))).all() if o and k and o != k]
     if not pairs:
@@ -1589,8 +1597,8 @@ async def renamed_keys(db, type_slug: str) -> dict[str, str]:
 
 
 async def current_key(db, type_slug: str, key: str) -> str:
-    """옛 식별자면 지금 것으로, 아니면 그대로(키트 §6 — 못 찾으면 옛 → 새 로 풀어 다시 찾는다). 그 key 를 다시 쓴 허브 행이 지워졌거나
-    그만 쓴 것이면 바뀐 이름을 따른다(`renamed_keys` 와 같은 규칙 — `_reused_live`)."""
+    """옛 식별자면 지금 것으로, 아니면 그대로(키트 §6 — 못 찾으면 옛 → 새 로 풀어 다시 찾는다). 그 key 를 다시 쓴 허브 행이 그냥 지워졌거나
+    그만 쓴 것이면 바뀐 이름을 따르고, 합쳐졌거나 옮겨진 것이면 그대로다(`renamed_keys` 와 같은 규칙 — `_reused_live`)."""
     key = (key or "").strip()
     if not key:
         return key

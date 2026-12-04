@@ -2301,18 +2301,23 @@ def test_an_alias_whose_target_is_not_in_the_mirror_is_a_disagreement():
 
 
 @ON_SESSION_LOOP
-@pytest.mark.parametrize("reuse", ["live", "deprecated", "deleted"])
+@pytest.mark.parametrize("reuse", ["live", "deprecated", "deleted", "merged"])
 async def test_a_deprecated_or_deleted_row_reusing_an_old_key_does_not_hide_the_rename(db, reuse):
     """사용자 결정 12-03 13e — 허브가 X → N 으로 key 를 바꾼 뒤 X 를 다시 쓴 행이 그만 쓴(deprecated) 것이면 바뀐 이름을 가리지 않는다(살아
     있는 객체가 정한다 — 11-12). 지워진 것이면 바뀐 이름을 따른다. 그래서 X 라는 글은 살아 있는 N 에 규칙 선이다. 예전엔 어떤 허브 행이든
     그 key 로 있으면 이름 바뀜을 빼서 그만 쓴 X 에 규칙 선(deprecated), 지워진 X 면 못 붙임이었다. 살아 있는 X 가 다시 쓰면 지금 key 다 —
-    예전 그대로 X 에 잇는다."""
+    예전 그대로 X 에 잇는다. 합쳐진 X(`merged_into`)는 가린다(사용자 결정 12-04 「합친 재사용은 이름 바뀜을 가린다」) — X 는 합쳐진 그 행의
+    key 라 N 에 「옛 key」 로 긋지 않는다(합쳐진 코어 객체의 key 글은 예전처럼 규칙 선이 없다 — 따라가는 것은 우리 별칭뿐이다, D10 ①)."""
     t = ulid.new().str.lower()
     old, new = f"cbt:13e-old-{t}", f"cbt:13e-new-{t}"
+    other = f"cbt:13e-into-{t}"
     try:
         db.add(OntoObject(type_slug="part", key=new, label=f"13e 새 {t}", status="active", source=SOURCE_HUB))
+        if reuse == "merged":
+            db.add(OntoObject(type_slug="part", key=other, label=f"13e 합친 곳 {t}", status="active", source=SOURCE_HUB))
         db.add(OntoObject(type_slug="part", key=old, label=f"13e 다시 쓴 {t}", source=SOURCE_HUB,
-                          status="deprecated" if reuse == "deprecated" else "active", deleted=reuse == "deleted"))
+                          status="deprecated" if reuse == "deprecated" else "active",
+                          deleted=reuse in ("deleted", "merged"), merged_into=other if reuse == "merged" else None))
         db.add(OntoPreviousKey(type_slug="part", old_key=old, key=new))
         await db.commit()
         renamed = await onto_svc.renamed_keys(db, "part")
@@ -2320,12 +2325,15 @@ async def test_a_deprecated_or_deleted_row_reusing_an_old_key_does_not_hide_the_
         if reuse == "live":
             assert old not in renamed and await onto_svc.current_key(db, "part", old) == old
             assert (hit["verdict"], hit["key"], hit["matched_by"]) == ("rule", old, "key"), hit
+        elif reuse == "merged":
+            assert old not in renamed and await onto_svc.current_key(db, "part", old) == old
+            assert hit["verdict"] != "rule" and new not in [o.get("key") for o in hit["options"]], hit
         else:
             assert renamed[old] == new and await onto_svc.current_key(db, "part", old) == new, renamed.get(old)
             assert (hit["verdict"], hit["key"], hit["matched_by"]) == ("rule", new, "previous_key"), hit
     finally:
         await db.rollback()
-        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new]), OntoObject.report_id.is_(None)))
+        await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new, other]), OntoObject.report_id.is_(None)))
         await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == old))
         await db.commit()
 

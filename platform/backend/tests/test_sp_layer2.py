@@ -566,9 +566,10 @@ async def test_a_reused_old_key_is_not_resolved_away(db):
 
 @pytest.mark.parametrize("reuse", ["deprecated", "deleted"])
 async def test_a_deprecated_or_deleted_reuse_of_an_old_key_does_not_hide_the_rename_move(db, reuse):
-    """사용자 결정 12-03 13e — A→B 로 바뀐 뒤 허브가 A 를 다시 쓴 행이 그만 쓴 것이거나 지워진 것이면 이름 바뀜을 가리지 않는다. 층 2 는 우리
-    A@dv1 을 B 로 옮기고(같은 개정 행), A 라는 이름은 B 로 푼다(옛 과제명 — 살아 있는 과제가 정한다). 예전엔 어떤 허브 행이든 A 로 있으면
-    이름 바뀜을 빼 A@dv1 이 옛 이름에 남았고, 그만 쓴 A 면 새 리포트도 그만 쓴 A 에 이었다."""
+    """사용자 결정 12-03 13e — A→B 로 바뀐 뒤 허브가 A 를 다시 쓴 행이 그만 쓴 것이거나 그냥 지워진 것(합침 · 옮김 표시 없음 — 있으면 다음
+    시험)이면 이름 바뀜을 가리지 않는다. 층 2 는 우리 A@dv1 을 B 로 옮기고(같은 개정 행), A 라는 이름은 B 로 푼다(옛 과제명 — 살아 있는
+    과제가 정한다). 예전엔 어떤 허브 행이든 A 로 있으면 이름 바뀜을 빼 A@dv1 이 옛 이름에 남았고, 그만 쓴 A 면 새 리포트도 그만 쓴 A 에
+    이었다."""
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"
     try:
@@ -588,6 +589,49 @@ async def test_a_deprecated_or_deleted_reuse_of_an_old_key_does_not_hide_the_ren
         assert await _rev_obj(db, key) is None and (await _rev_obj(db, f"{b}@dv1")) is not None, "A@dv1 을 B 로 옮기지 않았다"
         assert [x["code"] for x in await onto.history(db, b)] == ["dv1"]
         assert await onto.resolve_task(db, a) == (b, "previous_key"), "A 라는 이름을 B 로 풀지 않았다"
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("reuse", ["merged", "moved"])
+async def test_a_merged_or_moved_reuse_of_an_old_key_hides_the_rename(db, reuse):
+    """사용자 결정 12-04 「합친 재사용은 이름 바뀜을 가린다」 — ① 과제 A → B 이름 바뀜 ② 허브가 A 를 다시 쓰고 사람이 리포트를 A@dv2 에
+    확정 ③ 허브가 다시 쓴 A 를 C 로 합친다(또는 다른 타입으로 옮긴다). 층 2 는 A@dv2 를 B 로 옮기지 않고 「합친 과제 A → C」 로 알린다(10-30
+    「알리고 사람이 옮긴다」). A 라는 이름으로 새로 들어오는 리포트는 F-12 대로 합친 곳 C 로 간다. 예전엔 합쳐진 재사용 행을 그냥 지운 행처럼
+    보아(13e) 사람 확정까지 B@dv2 로 저절로 옮겼고 알림이 사라졌으며, 새 A 리포트는 B 에 「exact」 로 이었다(최종 검토 12-04). 그만 쓴 ·
+    그냥 지운 재사용은 앞 시험 그대로 이름 바뀜을 가리지 않는다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    there = f"plm_moved_{t[-8:]}"
+    try:
+        await _task(db, a)
+        await _rev(db, _report(project=a, code="dv1"), a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        first = await onto.reflect_after_sync(db)
+        assert await _rev_obj(db, f"{b}@dv1") is not None, ("A@dv1 을 B 로 옮기지 않았다(이름 바뀜)", first)
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})    # 허브가 A 를 다시 쓴다
+        k2 = await _rev(db, _report(project=a, code="dv2"), a, "dv2")                             # 재사용 A 에 사람 확정
+        await _task(db, c)
+        if reuse == "merged":
+            await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": c, "updated_at": "T4"})
+        else:
+            await _hub(db, there, {"key": a, "label": f"옮긴 {a}", "updated_at": "T4"})
+            await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == a,
+                                                      OntoObject.source == SOURCE_HUB)
+                             .values(deleted=True, moved_to=there))            # 층 1 이 옮겨 놓은 모양(_settle_moved)
+        assert a not in await onto.renamed_keys(db, onto.TYPE_TASK)
+        assert await onto.current_key(db, onto.TYPE_TASK, a) == a
+        got = await onto.reflect_after_sync(db)
+        assert await _rev_obj(db, k2) is not None and await _rev_obj(db, f"{b}@dv2") is None, \
+            ("재사용 A 의 판(사람 확정)을 이름 바뀜 쪽으로 옮겼다", got)
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and waiting[0]["revisions"] == [k2], ("「합친 과제」 알림이 사라졌다", waiting)
+        if reuse == "merged":
+            assert (waiting[0]["into"], waiting[0]["movable"]) == (c, True), waiting
+            assert await onto.exact_matches(db, a) == [(c, "exact")], "A 라는 이름의 새 리포트를 합친 곳으로 보내지 않았다"
+        else:
+            assert (waiting[0]["moved_to"], waiting[0]["movable"]) == (there, False), waiting
+            assert await onto.exact_matches(db, a) == [], "다른 타입으로 옮긴 A 를 이름 바뀜 쪽으로 풀었다"
     finally:
         await db.rollback()
 
