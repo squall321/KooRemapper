@@ -7,8 +7,9 @@
   WarpageGrid::computeCurvatures 는 κxx 를 가장자리 행에서, κyy 를 가장자리 열에서, κxy 를 모서리 밖 가장자리에서 채우지 않아 0 이었다
   — 요소 중심이 그 칸을 고르면 그 방향 굽힘이 빠졌다. 채운 자리(κxx 가장자리 열 · κyy 가장자리 행 · 기울기)도 1차 정확도였다.
   이제 가장자리 방향 2차 미분은 한쪽 4점 (2f0 − 5f1 + 4f2 − f3)/h²(삼차식에 정확), 1차 미분은 한쪽 3점 (−3f0 + 4f1 − f2)/(2h)
-  (이차식에 정확), κxy 는 ∂/∂y(∂w/∂x) 를 같은 꼴로 합성한다(삼차식에 정확). 한 방향 점이 4 개 미만이면 그 방향 가장자리의 2차 미분은
-  0 그대로 · 경고 한 줄.
+  (이차식에 정확), κxy 는 ∂/∂y(∂w/∂x) 를 같은 꼴로 합성한다(삼차식에 정확). ★한 방향 점이 정확히 3 개면 그 방향 2차 미분은 세 자리
+  모두 3점 식 (f0 − 2f1 + f2)/h²(2026-12-04 · 사용자 결정 「3점 식으로 채운다」 — 예전엔 가장자리를 0 으로 두고 경고했다). 2 개 이하면
+  0 + 경고(격자 읽기가 3×3 밑을 거절해 오지 않는다).
 
 어떻게 재나.
 
@@ -21,9 +22,9 @@
 무엇을 보나.
   G-1 ★삼차식 w(u, v) — 7 열 × 6 행 격자 점 42 개 모두 κxx · κyy · κxy 가 정확(인쇄 자릿수 안) · 가장자리 점 22 개 포함
   G-2 ★이차식 w — 격자 점 42 개 모두 막 응력(½gx² · ½gy² · gx·gy)이 정확 — 가장자리 기울기가 한쪽 3점
-  G-3 격자 열 3 개(4 개 미만) — rc 0 · 「격자 열이 3 개」 경고 한 줄 · 가장자리 열의 κxx = 0 · 가장자리 행 κyy 는 정확(행 5 개)
-  G-4 격자 행 3 개 — 「격자 행이 3 개」 경고 한 줄 · 가장자리 행의 κyy = 0 · κxx 는 정확
-  G-5 mode: deform 의 격자 행 3 개 — 경고 없음(deform 은 곡률을 쓰지 않는다 · 도움말 예제가 3 행 격자 deform) · debug: true 면 경고
+  G-3 ★격자 열 3 개 — rc 0 · 경고 없음 · 가장자리 열의 κxx 가 같은 행 가운데 열 값(3점 식) · 가장자리 행 κyy 는 정확(행 5 개)
+  G-4 ★격자 행 3 개 — 경고 없음 · 가장자리 행의 κyy 가 같은 열 가운데 행 값(3점 식) · κxx 는 정확
+  G-5 mode: deform 의 격자 행 3 개 — 경고 없음(debug: true 여도 — 3점 식으로 채워 0 으로 둔 방향이 없다)
 
 usage: test_warpage_grid_edges.py <KooRemapper 바이너리>
 """
@@ -229,16 +230,20 @@ def main():
         for tag, (R2, C2), short in (("G-3", (5, 3), "열"), ("G-4", (3, 5), "행")):
             print("[%s 격자 %s 3 개]" % (tag, short))
             rc, out, res = curvature_case(binary, root, tag.lower(), cubic, R2, C2)
-            n = out.count("격자 %s이 3 개" % short)
-            if check("%s 3 개 — rc 0 · 「격자 %s이 3 개(4 개 미만)」 경고 한 줄" % (short, short), rc == 0 and n == 1 and len(res) == R2 * C2,
+            n = out.count("격자 %s이" % short)
+            if check("%s 3 개 — rc 0 · 경고 없음(3점 식으로 채운다)" % short, rc == 0 and n == 0 and len(res) == R2 * C2,
                      (rc, n, len(res), out[-400:])):
-                zero_c = 0 if short == "열" else 1           # 0 으로 두는 성분 — 열이 모자라면 κxx · 행이 모자라면 κyy
-                other = 1 - zero_c
-                edge = [k for k in res if (k[1] if short == "열" else k[0]) in ((0, C2 - 1) if short == "열" else (0, R2 - 1))]
-                scale = max(abs(w[zero_c]) for _, w in res.values())
-                check("%s 3 개 — 가장자리 %s(%d 점)의 %s = 0(한쪽 4점을 쓸 수 없다)"
-                      % (short, short, len(edge), "κxx" if zero_c == 0 else "κyy"),
-                      all(abs(res[k][0][zero_c]) <= 2e-3 * scale for k in edge), [(k, res[k][0]) for k in edge[:4]])
+                comp = 0 if short == "열" else 1           # 3점 식 성분 — 열이 셋이면 κxx · 행이 셋이면 κyy
+                other = 1 - comp
+                scale = max(abs(w[comp]) for _, w in res.values())
+                # 가장자리 자리 — 같은 행(열 셋) · 같은 열(행 셋)의 가운데 점 값과 같다(세 자리 모두 (f0 − 2f1 + f2)/h²)
+                pairs = [((i, j), (i, 1) if short == "열" else (1, j)) for (i, j) in res
+                         if (j in (0, C2 - 1) if short == "열" else i in (0, R2 - 1))]
+                check("★%s 3 개 — 가장자리 %s(%d 점)의 %s 가 가운데 %s 값(3점 식 · 예전엔 0)"
+                      % (short, short, len(pairs), "κxx" if comp == 0 else "κyy", short),
+                      bool(pairs) and all(kclose(res[e][0][comp], res[m][0][comp], scale) and abs(res[m][0][comp]) > 1e-3 * scale
+                                          for e, m in pairs),
+                      [(e, res[e][0][comp], res[m][0][comp]) for e, m in pairs[:4]])
                 oscale = max(abs(w[other]) for _, w in res.values())
                 check("%s 3 개 — 다른 방향 곡률(%s)은 모든 점에서 정확" % (short, "κyy" if other == 1 else "κxx"),
                       all(kclose(g[other], w[other], oscale) for g, w in res.values()),
@@ -252,9 +257,9 @@ def main():
             write(os.path.join(d, "w.yaml"), y)
             run(binary, d, "generate", "box", "box.yaml")
             rc, out = run(binary, d, "warpage", "w.yaml")
-            n = out.count("격자 행이 3 개")
-            check("deform%s — rc 0 · 「격자 행이 3 개」 경고 %s" % (" · debug: true" if dbg else "", "한 줄(진단 셋에 곡률을 쓴다)" if dbg
-                  else "없음(곡률을 쓰지 않는다)"), rc == 0 and n == (1 if dbg else 0), (rc, n, out[-300:]))
+            n = out.count("격자 행이")
+            check("deform%s — rc 0 · 격자 경고 없음(3 행은 3점 식으로 채운다)" % (" · debug: true" if dbg else ""), rc == 0 and n == 0,
+                  (rc, n, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

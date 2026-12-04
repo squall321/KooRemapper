@@ -27,7 +27,7 @@ public:
     double getCurvatureXY(int i, int j) const;
     double getGradientX(int i, int j) const;   // ∂w/∂x (for finite strain)
     double getGradientY(int i, int j) const;   // ∂w/∂y (for finite strain)
-    // 가장자리 2차 미분을 0 으로 둔 방향의 경고 글(한 방향 점이 4 개 미만 — computeCurvatures 가 채운다). 곡률을 쓰는 쪽(prestress ·
+    // 2차 미분을 0 으로 둔 방향의 경고 글(한 방향 점이 3 개 미만 — 3 개면 3점 식 · computeCurvatures 가 채운다). 곡률을 쓰는 쪽(prestress ·
     // 진단 셋)이 낸다 — deform 은 곡률을 쓰지 않는다
     const std::vector<std::string>& edgeWarnings() const { return edgeWarnings_; }
 
@@ -54,7 +54,7 @@ private:
     std::vector<std::vector<double>> kappa_xy_;  // 곡률 XY
     std::vector<std::vector<double>> grad_x_;    // 기울기 ∂w/∂x (for finite strain)
     std::vector<std::vector<double>> grad_y_;    // 기울기 ∂w/∂y (for finite strain)
-    std::vector<std::string> edgeWarnings_;      // 가장자리 2차 미분을 0 으로 둔 방향(점 4 개 미만)
+    std::vector<std::string> edgeWarnings_;      // 2차 미분을 0 으로 둔 방향(점 3 개 미만)
 
     // 보간 캐싱
     mutable std::unordered_map<int, double> interpCache_;

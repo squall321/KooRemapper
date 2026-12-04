@@ -9891,7 +9891,7 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
 
     // 8. Compute curvatures
     grid.computeCurvatures();
-    // 가장자리 곡률을 0 으로 둔 방향(격자 점 4 개 미만) — 곡률을 쓰는 prestress · 진단 셋(debug)일 때만 알린다(deform 은 곡률을 쓰지 않는다)
+    // 곡률을 0 으로 둔 방향(격자 점 3 개 미만 — 3 개면 3점 식으로 채운다 · 2026-12-04) — 곡률을 쓰는 prestress · 진단 셋(debug)일 때만 알린다(deform 은 곡률을 쓰지 않는다)
     if (op.mode == "prestress" || op.debug)
         for (const auto& w : grid.edgeWarnings()) ConsoleOutput().warning(w);
 
