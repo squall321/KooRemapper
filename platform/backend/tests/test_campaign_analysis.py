@@ -91,6 +91,17 @@ def test_angle_rows_stats_multi_impact():
     assert st["coverage"]["labels_total"] == 26 and st["coverage"]["labels_hit"] >= 1
 
 
+def test_resolve_group_all_is_every_part():
+    """무리 키 풀기 한 자리 — 비우거나 all 이면 모든 파트(무리를 정해도 · 사용자 결정 12-04), 정한 무리는 그 무리, 모르는 키는 None.
+    정한 무리에 이름이 all 인 무리가 있으면 그 무리(이름 겹침은 아직 정하지 않았다 — 지금까지와 같다)."""
+    groups = [{"group_key": "front", "label": "앞", "part_ids": [1, 2]}]
+    assert G.resolve_group("all", groups)["part_ids"] is None and G.resolve_group(None, groups)["group_key"] == "all"
+    assert G.resolve_group("", []) == G.all_parts_group()
+    assert G.resolve_group("front", groups) is groups[0] and G.resolve_group("ghost", groups) is None
+    own_all = [{"group_key": "all", "label": "내 all", "part_ids": [7]}]
+    assert G.resolve_group("all", own_all) is own_all[0]
+
+
 def test_margin_and_axes():
     pm = {"1": {"peak_principal_stress": 120.0, "peak_stress": 150.0, "min_principal_strain": -0.002, "peak_principal_strain": 0.0009},
           "2": {"peak_principal": 80.0}}
@@ -481,3 +492,41 @@ async def test_pair_rule_and_config_pairs(client, user):
     assert r.status_code == 422 and "ghost" in r.text, r.text
     async with SessionLocal() as s:
         assert (await s.get(Campaign, cid)).pair_rule["metrics"][0]["group_key"] == "ghost"
+
+
+@needs_sphere
+@_aio
+async def test_all_is_every_part_even_when_groups_are_defined(client, user):
+    """무리를 정한 캠페인에서도 기준값 · 쌍 규칙 · 각도 표의 무리 all 은 모든 파트다(사용자 결정 12-04 「all 은 모든 파트」) — 여유에 모든 파트
+    기준 수치, 쌍 규칙 all 로 설정 쌍을 판정, 각도 표가 all 을 받는다. 예전에는 여유가 group_unknown · 쌍 비교와 각도 표가 422 였다."""
+    h = user["h"]
+    runs = [{"run_key": "o", "doe": "D1", "provenance": PROV, "health": GOOD, "config_generation": "old"},
+            {"run_key": "n", "doe": "D1", "provenance": PROV, "health": GOOD, "config_generation": "new"}]
+    cid = await _campaign(client, h, runs)
+    await _intake(client, h, cid, "o")
+    await _intake(client, h, cid, "n")
+    r = await client.put(f"{API}/campaigns/{cid}/part-groups", headers=h, json={"groups": [{"group_key": "front", "part_ids": [2, 3]}]})
+    assert r.status_code == 200, r.text
+    tab = (await client.get(f"{API}/campaigns/{cid}/angle-table", headers=h, params={"groups": "all,front"}))
+    assert tab.status_code == 200, tab.text
+    rows = tab.json()["data"]["rows"]
+    every = max(x["peaks"]["all"]["peak_stress"]["value"] for x in rows)
+    front = max(x["peaks"]["front"]["peak_stress"]["value"] for x in rows)
+    assert every > front, "표본의 최대 응력 파트(1)는 front 밖이다 — all 이 정한 무리로 풀리면 같아진다"
+    r = await client.put(f"{API}/campaigns/{cid}/criteria", headers=h, json={"criteria": [
+        {"group_key": "all", "metric_axis": "von_mises", "criterion_value": 2000, "unit": "MPa"},
+        {"group_key": "front", "metric_axis": "von_mises", "criterion_value": 2000, "unit": "MPa"}]})
+    assert r.status_code == 200, r.text
+    d = (await client.get(f"{API}/campaigns/{cid}/part-margin", headers=h)).json()["data"]
+    by = {x["target"].get("group_key"): x for x in d["rows"]}
+    assert by["all"]["status"] == "ok" and by["all"]["value"] == every and by["all"]["ratio"] == pytest.approx(every / 2000)
+    assert by["all"]["label"] == "모든 파트" and by["front"]["value"] == front
+    r = await client.put(f"{API}/campaigns/{cid}/pair-rule", headers=h,
+                         json={"metrics": [{"metric": "peak_stress", "max_diff_pct": 3}, {"metric": "peak_stress", "group_key": "all",
+                                                                                         "max_diff_pct": 3}]})
+    assert r.status_code == 200, r.text
+    r = await client.get(f"{API}/campaigns/{cid}/config-pairs", headers=h, params={"old": "old", "new": "new"})
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    first = next(x for x in rows if x["run_key"] == "o")["peaks"]["all"]["peak_stress"]["value"]   # 설정 쌍은 DOE 마다 첫 각도
+    assert d["verdict"] == "pass" and {(x["group_key"], x["old"]) for x in d["pairs"]} == {("all", first)}

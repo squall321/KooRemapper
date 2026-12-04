@@ -467,8 +467,8 @@ async def result(db, user: User, run_ref: str) -> dict:
 async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[dict], list[str], str | None]:
     """캠페인 기준값 묶음으로 리포트를 판정한다 → (verdict, 판정 수치, notes, 기준 출처 글).
 
-    기준마다 그 대상(파트 하나 · 무리 · 무리가 없으면 all = 모든 파트)의 지표 축 값을 각도마다 재어(campaigns.angles.axis_value — 캠페인
-    여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
+    기준마다 그 대상(파트 하나 · 무리 — 무리는 campaigns.angles.resolve_group 으로, all 은 늘 모든 파트)의 지표 축 값을 각도마다
+    재어(campaigns.angles.axis_value — 캠페인 여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
     모든 기준을 잴 수 있었고 모두 넘지 않았으면 pass, 잴 수 없는 기준이 남으면 unknown(지어내지 않는다 — 계약 §4-4). 응력 축은 리포트
     단위계로 MPa 를 정할 수 있을 때만 잰다."""
     from app.models import Campaign, ImpactCase
@@ -481,7 +481,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
     source = f"DynaForge 캠페인 {c.name}({c.id}) 기준값 {len(crit)}개"
     if not crit:
         return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없다(set_campaign_criteria) — verdict 는 unknown"], source
-    groups = {g["group_key"]: g for g in await A.part_groups(db, c.id)}
+    groups = await A.part_groups(db, c.id)
     cases = [pm for pm in (await db.execute(select(ImpactCase.parts_metrics).where(ImpactCase.report_id == report.id))).scalars()
              if isinstance(pm, dict)]
     us = (report.summary or {}).get("unit_system")
@@ -491,9 +491,8 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
         axis = b["metric_axis"]
         if b["part_id"] is not None:
             ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
-        elif b["group_key"] in groups or (b["group_key"] == "all" and not groups):
-            ids = groups[b["group_key"]]["part_ids"] if b["group_key"] in groups else None
-            who, tag = f"무리 {b['group_key']}", b["group_key"]
+        elif (g := G.resolve_group(b["group_key"], groups)) is not None:
+            ids, who, tag = g["part_ids"], f"무리 {b['group_key']}", b["group_key"]
         else:
             notes.append(f"기준의 무리 {b['group_key']!r} 가 캠페인에 없다 — 그 기준은 재지 못했다")
             states.append("unknown")

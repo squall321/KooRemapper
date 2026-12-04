@@ -93,6 +93,30 @@ def label_of(d: tuple[float, float, float]) -> tuple[str, str]:
     return best[0], best[1]
 
 
+# ── 무리 ─────────────────────────────────────────────────────────────────────
+
+ALL_GROUP = "all"
+
+
+def all_parts_group() -> dict:
+    """무리 「all」 — 모든 파트(part_ids None)."""
+    return {"group_key": ALL_GROUP, "label": "모든 파트", "part_ids": None, "part_key": None}
+
+
+def resolve_group(key: str | None, groups: list[dict]) -> dict | None:
+    """무리 키 → 무리 — 기준값(여유 · 자동 판정) · 쌍 규칙 · 분석의 무리 고르기가 함께 쓰는 한 자리.
+
+    비었거나 「all」 이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04 「all 은 모든 파트」). 정한 무리
+    가운데 이름이 「all」 인 무리가 따로 있으면 그 무리를 돌려준다(이 결정 전과 같다 — 그 이름 겹침을 어떻게 다룰지는 아직 정하지 않았다).
+    그 밖에 정한 무리에 없는 키는 None(모르는 무리).
+    """
+    k = (key or "").strip() or ALL_GROUP
+    for g in groups:
+        if g.get("group_key") == k:
+            return g
+    return all_parts_group() if k == ALL_GROUP else None
+
+
 # ── 무리 피크 · 충격 ────────────────────────────────────────────────────────
 
 def group_peak(parts_metrics: dict, part_ids, metric: str) -> dict:
@@ -142,7 +166,7 @@ def angle_rows(runs: list[dict], groups: list[dict], metrics: list[str], thickne
     `runs` 항목 — `{run_key, doe, pitch, roll, impacts, health, extraction, report: {cases: [{case_key, identity, parts_metrics}]}}`.
     `groups` — `[{group_key, label, part_ids}]`(비면 `all` 하나). `keep_pm` 이면 행에 케이스의 파트 지표(`_pm`)를 남긴다(여유 · 비교가 쓴다).
     """
-    gs = groups or [{"group_key": "all", "label": "모든 파트", "part_ids": None}]
+    gs = groups or [all_parts_group()]
     rows = []
     for r in runs:
         cases = (r.get("report") or {}).get("cases") or []
@@ -313,7 +337,7 @@ def config_pairs(old_rows: list[dict], new_rows: list[dict], rule: dict) -> dict
     items = rule.get("metrics") or []
     pairs, failed_keys, corr = [], set(), []
     for it in items:
-        g = it.get("group_key") or "all"
+        g = it.get("group_key") or ALL_GROUP
         m = it["metric"]
         xs, ys = [], []
         for doe in common:

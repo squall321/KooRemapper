@@ -676,6 +676,31 @@ async def test_a_campaign_judges_pass_and_fail_with_its_criteria(db, ready):
         await _drop_campaigns(cids)
 
 
+async def test_all_is_every_part_even_when_the_campaign_has_groups(db, ready):
+    """무리를 정한 캠페인의 기준 all 도 모든 파트로 잰다(사용자 결정 12-04 「all 은 모든 파트」) — 예전에는 모르는 무리로 unknown 이었다."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 300.0}, "2": {"peak_stress": 90.0}}, {"1": {"peak_stress": 812.5}, "2": {"peak_stress": 120.0}}]
+        cid = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 800.0, "unit": "MPa"}],
+                              groups=[{"group_key": "back", "label": "뒤", "part_ids": [2], "part_key": None}])
+        cids.append(cid)
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases)
+        m = {x["name"]: x for x in env["metrics"]}
+        assert env["verdict"] == "fail", env                         # 모든 파트의 최댓값 812.5 ≥ 800 — 무리 back(120)이 아니다
+        assert (m["von_mises:all"]["value"], m["von_mises:all"]["limit"]) == (812.5, 800.0)
+        assert not any("캠페인에 없다" in n for n in env["notes"]), env["notes"]
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
 async def test_unmeasurable_criteria_leave_the_verdict_unknown(db, ready):
     """잴 수 없는 기준이 남으면 unknown(fail 이 없을 때) — 단위계를 모르는 응력 축 · 값이 없는 파트 · 캠페인에 없는 무리. 지운 캠페인도."""
     from app.models import Campaign

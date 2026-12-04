@@ -1,4 +1,4 @@
-# 캠페인 작업대(U3) — 만들기 → 런 목록 올리기 → run_key 로 리포트 반입(세션 「K 한 번에」 · 다른 내용은 거절) → 건강 · 분석(각도 표 · 구면 지도) → 설정 폼으로 기준값 → 여유 · 자동 파이프라인 판정 → 묶음 · 고치기 · 지우기(리포트는 남는다)
+# 캠페인 작업대(U3) — 만들기 → 런 목록 올리기 → run_key 로 리포트 반입(세션 「K 한 번에」 · 다른 내용은 거절) → 건강 · 분석(각도 표 · 구면 지도) → 설정 폼으로 무리 · 기준값 all(모든 파트) → 여유 · 자동 파이프라인 판정 → 묶음 · 고치기 · 지우기(리포트는 남는다)
 """stcx · 후처리 예약은 돌지 않는다 — test_auto_pipeline 과 같이 backend_helper 가 잡 상태를 바꾼다. 화면 동작은 브라우저로만 잰다."""
 import re
 
@@ -87,8 +87,13 @@ def test_campaign_workbench(open_as, stack, samples):
     page.get_by_role("navigation", name="분석 보기").get_by_role("button", name="구면 지도").click()
     expect(page.get_by_role("img", name="구면 위험도 지도")).to_be_visible()
 
-    # 설정 — 기준값을 폼에서(빈 값은 그 구역에 말하고 보내지 않는다) → 한 번에 저장
+    # 설정 — 무리 하나(최대 응력 파트 1 은 뺀다)와 기준값 all 을 폼에서(빈 값은 그 구역에 말하고 보내지 않는다) → 한 번에 저장.
+    # all 은 무리를 정해도 모든 파트다(사용자 결정 12-04 「all 은 모든 파트」)
     _tab(page, "설정")
+    grp = page.get_by_role("group", name=re.compile("^부품 무리"))
+    grp.get_by_role("button", name="무리 더하기").click()
+    grp.get_by_label("무리 키 1").fill("front")
+    grp.get_by_label("파트 id(쉼표로)").fill("2, 3")
     crit = page.get_by_role("group", name=re.compile("^기준값"))
     crit.get_by_role("button", name="기준값 더하기").click()
     page.get_by_role("button", name=re.compile("설정 저장")).click()
@@ -97,14 +102,17 @@ def test_campaign_workbench(open_as, stack, samples):
     crit.get_by_label("기준값(MPa)").fill("900")
     crit.get_by_label("출처 플랫폼").fill("e2e")
     page.get_by_role("button", name=re.compile("설정 저장")).click()
-    expect(page.get_by_role("status").filter(has_text="한 번에 바꿨습니다")).to_contain_text("설정 1개 구역을 한 번에 바꿨습니다 — 기준값")
+    expect(page.get_by_role("status").filter(has_text="한 번에 바꿨습니다")).to_contain_text("설정 2개 구역을 한 번에 바꿨습니다 — 부품 무리 · 기준값")
 
-    # 여유 — 그 기준값으로(315.4 / 900)
+    # 여유 — 그 기준값으로, 무리 all 은 모든 파트(315.4 / 900 — 무리 front 의 값이 아니다)
     _tab(page, "분석")
     page.get_by_role("navigation", name="분석 보기").get_by_role("button", name="여유").click()
     margin = page.get_by_role("table", name="여유 표").get_by_role("row").filter(has_text="무리 all")
-    expect(margin).to_contain_text("900")
+    expect(margin).to_contain_text("모든 파트")
+    expect(margin).to_contain_text("315.4 MPa")
     expect(margin).to_contain_text("0.35")
+    expect(margin).to_contain_text("900")
+    expect(page.get_by_role("table", name="여유 표").get_by_role("row").filter(has_text="무리 front")).to_contain_text("기준 미지정")
 
     # 자동 파이프라인 — 개요의 링크로 이 캠페인을 판정 캠페인으로 골라 낸다 → 결과 봉투의 판정이 이 기준값
     src = f"E2E 캠페인 원천 {tag}"

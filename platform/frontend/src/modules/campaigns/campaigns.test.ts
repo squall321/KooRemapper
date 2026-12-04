@@ -101,17 +101,22 @@ describe('settings form', () => {
     expect(p.errors.pair_rule?.[0]).toMatch(/지울 수 없습니다/)
     expect(p.errors.frame_offset?.[0]).toMatch(/지울 수 없습니다/)
   })
-  it('기준값 · 쌍 규칙의 무리는 정한 무리 가운데 — all 은 무리를 정하지 않았을 때만(서버는 받지만 판정을 못 한다)', () => {
+  it('기준값 · 쌍 규칙의 무리는 정한 무리 가운데 또는 all — all 은 무리를 정해도 모든 파트(사용자 결정 12-04)', () => {
     const f = fromSettings(SETTINGS)
     f.criteria = [{ ...emptyCriterion(), key: 'all', criterion_value: '900' }, { ...emptyCriterion(), key: 'pcb', criterion_value: '1' }]
     f.pair.metrics[0].group_key = 'pcb'
     const p = planPatch(f, SETTINGS)
-    expect(p.errors.criteria).toEqual(['1번째 기준: 무리 「all」 은 무리를 정하지 않았을 때만 씁니다 — 정한 무리: front',
-      '2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — 정한 무리: front'])
-    expect(p.errors.pair_rule).toEqual(['1번째 지표: 무리 「pcb」 가 부품 무리에 없습니다 — 정한 무리: front'])
-    f.groups = []
+    expect(p.errors.criteria).toEqual(['2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — 정한 무리: front · all 은 모든 파트'])
+    expect(p.errors.pair_rule).toEqual(['1번째 지표: 무리 「pcb」 가 부품 무리에 없습니다 — 정한 무리: front · all 은 모든 파트'])
+    f.criteria = [f.criteria[0]]
+    f.pair.metrics[0].group_key = 'all'
     const q = planPatch(f, SETTINGS)
-    expect(q.errors.criteria).toEqual(['2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — 무리를 정하지 않았으면 all'])
+    expect(q.errors).toEqual({})
+    expect(q.dirty).toEqual(['criteria', 'pair_rule'])
+    expect(q.body.criteria?.[0]).toMatchObject({ group_key: 'all', part_id: null, criterion_value: 900 })
+    f.groups = []
+    f.criteria.push({ ...emptyCriterion(), key: 'pcb', criterion_value: '1' })
+    expect(planPatch(f, SETTINGS).errors.criteria).toEqual(['2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — all 은 모든 파트'])
   })
   it('서버 422 를 구역으로 — loc 머리 · 글의 열쇠말', () => {
     const res = (data: unknown) => new AxiosError('x', '422', undefined, undefined,

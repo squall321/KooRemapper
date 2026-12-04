@@ -131,13 +131,13 @@ function Form({ campaign: c, initial, saved, setSaved }: {
 
       {sec('criteria', (
         <Rows
-          rows={f.criteria} onChange={(v) => up('criteria', v)} add={() => ({ ...emptyCriterion(), key: f.groups.find((g) => g.group_key.trim())?.group_key.trim() ?? 'all' })} addLabel="기준값"
+          rows={f.criteria} onChange={(v) => up('criteria', v)} add={emptyCriterion} addLabel="기준값"
           render={(r, set, i) => {
             const axis = MARGIN_AXES.find((a) => a.key === r.metric_axis)
             return (
               <>
                 <FormField label={`대상 ${i + 1}`} className="w-28">
-                  <Select value={r.target} onChange={(e) => set({ target: e.target.value as 'group' | 'part', key: e.target.value === 'group' ? (f.groups.find((g) => g.group_key.trim())?.group_key.trim() ?? 'all') : '' })}>
+                  <Select value={r.target} onChange={(e) => set({ target: e.target.value as 'group' | 'part', key: e.target.value === 'group' ? 'all' : '' })}>
                     <option value="group">무리</option><option value="part">파트</option>
                   </Select>
                 </FormField>
@@ -159,9 +159,9 @@ function Form({ campaign: c, initial, saved, setSaved }: {
               </>
             )
           }} />
-      ), '부품 여유 · 자리 비 · 자동 파이프라인 판정이 이 기준값만 씁니다(리포트의 항복값은 쓰지 않습니다). 단위는 지표 축이 정합니다.')}
+      ), '부품 여유 · 자리 비 · 자동 파이프라인 판정이 이 기준값만 씁니다(리포트의 항복값은 쓰지 않습니다). 단위는 지표 축이 정합니다. 무리 all 은 늘 모든 파트입니다.')}
       <datalist id="campaign-group-keys">
-        {f.groups.some((g) => g.group_key.trim()) ? f.groups.map((g) => g.group_key && <option key={g.group_key} value={g.group_key} />) : <option value="all" />}
+        <option value="all">모든 파트</option>{f.groups.map((g) => g.group_key && <option key={g.group_key} value={g.group_key} />)}
       </datalist>
 
       {sec('sites', <SitesBox text={f.sitesText} onChange={(v) => up('sitesText', v)} />,
@@ -176,7 +176,7 @@ function Form({ campaign: c, initial, saved, setSaved }: {
                 <FormField label={`지표 ${i + 1}`} className="w-48">
                   <Select value={m.metric} onChange={(e) => set({ metric: e.target.value })}>{METRICS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</Select>
                 </FormField>
-                <FormField label="무리(비우면 all — 무리가 없을 때만)" className="w-48"><Input list="campaign-group-keys" value={m.group_key} onChange={(e) => set({ group_key: e.target.value })} /></FormField>
+                <FormField label="무리(비우면 all = 모든 파트)" className="w-48"><Input list="campaign-group-keys" value={m.group_key} onChange={(e) => set({ group_key: e.target.value })} /></FormField>
                 <FormField label="최대 차(%)" className="w-28"><Input type="number" step="any" min={0} value={m.max_diff_pct} onChange={(e) => set({ max_diff_pct: e.target.value })} /></FormField>
               </>
             )} />
