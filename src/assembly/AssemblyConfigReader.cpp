@@ -2063,7 +2063,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
         }
     } else if (op.type == AssemblyOperation::WARPAGE) {
         std::string pfx = "Operation " + std::to_string(i+1) + " (warpage): ";
-        if (op.warpage.targetPid <= 0)
+        // target_pid 하나 또는 target_pids 목록(그 파트들을 한 판으로 — 2026-12-04 · 예전엔 목록이면 「missing target_pid」 로 거절했다)
+        if (op.warpage.targetPid <= 0 && op.warpage.targetPids.empty())
             throw std::runtime_error(pfx + "missing target_pid");
         if (op.warpage.datFile.empty())
             throw std::runtime_error(pfx + "missing dat_file");

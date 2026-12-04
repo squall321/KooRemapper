@@ -9813,8 +9813,13 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
 }
 
 bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
+    // ★대상 파트 — target_pids 면 그 파트들을 한 판으로(2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」 — 한 처리 · 한 중면 · 한 data_bbox).
+    //   따로 준 파트(처리를 따로)는 예전처럼 파트마다다
+    const std::vector<int> pids = op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids;
+    std::string pidLabel;
+    for (int p : pids) pidLabel += (pidLabel.empty() ? "" : ",") + std::to_string(p);
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
-    if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "warpage")) return false;
+    if (!targetsReachable(pids, "warpage")) return false;
     // 1. Input validation
     if (!validateWarpageOperation(op, configDir)) {
         return false;
@@ -9840,17 +9845,21 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
     std::cout << "[INFO] Warpage unit scale: " << op.unit << " → " << unitScale << " mm\n";
 
     // 4. Collect part nodes
-    auto nodeIds = getPartNodeIds(op.targetPid);
+    std::set<int> nodeIds;
+    for (int p : pids) {
+        const auto ids = getPartNodeIds(p);
+        nodeIds.insert(ids.begin(), ids.end());
+    }
     // Include addedElements_ nodes
     for (const auto& ae : addedElements_) {
-        if (ae.pid != op.targetPid) continue;
+        if (std::find(pids.begin(), pids.end(), ae.pid) == pids.end()) continue;
         for (int ni = 0; ni < 8; ++ni) {
             if (ae.nodeIds[ni] > 0) nodeIds.insert(ae.nodeIds[ni]);
         }
     }
 
     if (nodeIds.empty()) {
-        errorMessage_ = "Warpage: part " + std::to_string(op.targetPid) + " has no nodes";
+        errorMessage_ = "Warpage: part " + pidLabel + " has no nodes";
         return false;
     }
 
@@ -9986,17 +9995,19 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
     // 12. Validation
     validateWarpageResults(op, grid);
 
-    ++warpageParts_;
+    warpageParts_ += static_cast<int>(pids.size());
     return true;
 }
 
 bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const std::string& configDir) {
     std::vector<std::string> errors;
 
-    // Required parameters
-    if (op.targetPid <= 0) {
+    // Required parameters — target_pid 하나 또는 target_pids 목록(한 판 · 2026-12-04)
+    if (op.targetPids.empty() && op.targetPid <= 0) {
         errors.push_back("target_pid must be > 0");
     }
+    for (int p : op.targetPids)
+        if (p <= 0) errors.push_back("target_pids entries must be > 0 (got " + std::to_string(p) + ")");
     if (op.datFile.empty()) {
         errors.push_back("dat_file is required");
     }

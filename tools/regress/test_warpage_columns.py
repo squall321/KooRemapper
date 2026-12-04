@@ -19,6 +19,8 @@
   C-3 ★휜 한 층 ELFORM 2(z = 0.002 x²) — 적분점 z 가 메시 중면에서 ±(t/2)/√3 — 같은 (ξ, η) 위아래 점이 대칭(순수 굽힘)
   C-4 ★리브(같은 PID · 판 위 세운 벽 한 줄) — 판 두 층이 모든 열에서 ∓29.43(리브 열 · 이웃 열 포함) · 경고 「1.5 배 넘음 5」
   C-5 ★두께 계단(2 → 4) — 얇은 쪽 ∓29.43 · 비탈 요소 ∓44.15 · 두꺼운 쪽 ∓58.87(제 중면) · 부호 뒤집힘 없음
+  C-6 ★적층 PID 1 · 2 · 3(절점 나눔) target_pids [1, 2, 3] — 층 σxx −100.3/−60.18/−20.06/+20.06/+60.18/+100.3(단독 · assemble) ·
+      따로 준 파트(처리 셋)는 파트마다 ∓20.06 · 절점을 나눠 갖지 않은 적층(겹친 절점)도 한 판
   C-10 한 층 경고 — data_bbox 안(카드를 쓴) 요소만 센다(바깥은 outside_behavior: zero 로 카드 없음)
 
 usage: test_warpage_columns.py <KooRemapper 바이너리>
@@ -317,6 +319,46 @@ def main():
                         bad.append((eid, res.get(eid, [(None,)])[0][0], round(want[0], 2)))
         check("∓29.43(두께 2) · ∓44.15(비탈) · ∓58.87(두께 4) — 100 요소 모두 · 부호 뒤집힘 없음", rc == 0 and not bad, (rc, bad[:4]))
         check("계단 — 튀는 기둥 경고 한 줄", "크게 다른 기둥" in out, out[-300:])
+
+        print("[C-6 적층 target_pids]")
+        zs = lin(0, 3.0, 6)
+        want_lam = [-100.297, -60.178, -20.059, 20.059, 60.178, 100.297]
+        for tag, shared in (("shared", True), ("dup", False)):
+            for mode in ("warpage", "assemble"):
+                d = stage(root, "c6_%s_%s" % (tag, mode))
+                nodes, el = {}, []
+                if shared:
+                    nodes, el = plate(lin(0, 20, 10), lin(0, 10, 5), zs)
+                    el = [(e, 1 + (idx // 50) // 2, n) for idx, (e, p, n) in enumerate(el)]
+                else:   # 파트마다 따로 만든 판 — 맞닿은 면의 절점이 겹친 좌표의 다른 번호
+                    for p in range(3):
+                        nn, ee = plate(lin(0, 20, 10), lin(0, 10, 5), zs[2 * p:2 * p + 3], pid=p + 1, eid0=1 + 100 * p,
+                                       nid0=1 + 1000 * p)
+                        nodes.update(nn)
+                        el += ee
+                deck(os.path.join(d, "m.k"), nodes, solids=el, parts={1: dict(kind="solid"), 2: dict(kind="solid"),
+                                                                      3: dict(kind="solid")})
+                write(os.path.join(d, "w.yaml"), yaml_text([1, 2, 3]))
+                rc, out = run(binary, d, mode, "w.yaml")
+                res = read_init(os.path.join(d, "o.dynain"))["solid"]
+                got = []
+                for L in range(6):
+                    ids = [el[i][0] for i in range(len(el)) if i // 50 == L]
+                    got.append(round(sum(res[x][0][0] for x in ids if x in res) / len(ids), 3) if all(x in res for x in ids) else None)
+                check("%s %-8s target_pids [1, 2, 3] — 한 판 층 σxx %s" % (tag, mode, want_lam),
+                      rc == 0 and all(g is not None and abs(g - w) < 0.05 for g, w in zip(got, want_lam)), (rc, got))
+        d = stage(root, "c6_sep")
+        nodes, el = plate(lin(0, 20, 10), lin(0, 10, 5), zs)
+        el = [(e, 1 + (idx // 50) // 2, n) for idx, (e, p, n) in enumerate(el)]
+        deck(os.path.join(d, "m.k"), nodes, solids=el, parts={1: dict(kind="solid"), 2: dict(kind="solid"), 3: dict(kind="solid")})
+        y = yaml_text(1)
+        op = y[y.index("  - type: warpage"):]
+        write(os.path.join(d, "w.yaml"), y + op.replace("target_pid: 1", "target_pid: 2") + op.replace("target_pid: 1", "target_pid: 3"))
+        rc, out = run(binary, d, "assemble", "w.yaml")
+        res = read_init(os.path.join(d, "o.dynain"))["solid"]
+        got = [round(sum(res[el[i][0]][0][0] for i in range(len(el)) if i // 50 == L) / 50, 3) for L in range(6)] if len(res) == 300 else None
+        check("따로 준 파트(처리 셋) — 파트마다 ∓20.06", rc == 0 and got is not None and
+              all(abs(g - (20.059 if L % 2 else -20.059)) < 0.05 for L, g in enumerate(got)), (rc, got))
 
         print("[C-10 한 층 경고는 카드를 쓴 요소만]")
         d = stage(root, "c10")

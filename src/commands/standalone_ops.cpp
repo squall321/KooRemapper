@@ -1447,13 +1447,15 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
     bool inDataBbox = false;
     int dataBboxIndent = 0;
 
-    auto keyGuard = standaloneKeys("warpage", {"target_pid", "dat_file", "plane", "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "mode", "finite_strain", "outside_behavior", "debug", "debug_prefix", "data_bbox"});
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    auto keyGuard = standaloneKeys("warpage", {"target_pid", "target_pids", "dat_file", "plane", "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "mode", "finite_strain", "outside_behavior", "debug", "debug_prefix", "data_bbox"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         int indent = y.countIndent(ln);
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "warpage", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         if (inDataBbox && indent <= dataBboxIndent) inDataBbox = false;
 
@@ -1473,7 +1475,9 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        // target_pid · target_pids — 다른 단독 op 과 같은 값 함수(all · N · N-M · [목록] · 「- N」 블록). 목록이면 그 파트들을 한 판으로
+        //   (2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」 — 예전엔 target_pid 를 stoi 하나로 읽고 target_pids 는 모르는 키였다)
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "dat_file") op.datFile = val;
         else if (key == "plane") op.plane = val;
         else if (key == "deflection_axis") op.deflectionAxis = val;
@@ -1489,6 +1493,7 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "data_bbox") { inDataBbox = true; dataBboxIndent = y.keyIndent(tr, indent); }
     }
     f.close();
+    if (!pidBlock.finish("warpage", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1
 
     if (y.modelFile.empty()) { console.error("[warpage] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);

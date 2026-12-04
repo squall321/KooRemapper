@@ -688,15 +688,9 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::IGA) {
             ok = assembler.applyIGA(op.iga, outputPrefix);
         } else if (op.type == AssemblyOperation::WARPAGE) {
-            if (!op.warpage.targetPids.empty()) {
-                for (int pid : op.warpage.targetPids) {
-                    WarpageOperation w = op.warpage; w.targetPid = pid; w.targetPids = {};
-                    ok = assembler.applyWarpage(w, matE, matNu, configDir);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyWarpage(op.warpage, matE, matNu, configDir);
-            }
+            // ★target_pids 는 그 파트들을 한 판으로 — 한 처리 · 한 중면(2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」).
+            //   예전엔 PID 마다 따로 돌려 적층 판의 층마다 제 중면이 됐다. 파트마다 따로 하려면 warpage 처리를 따로 적는다
+            ok = assembler.applyWarpage(op.warpage, matE, matNu, configDir);
         } else if (op.type == AssemblyOperation::OFFSET) {
             ok = assembler.applyOffset(op.offset, matE, matNu);
         } else if (op.type == AssemblyOperation::MATSWAP) {
