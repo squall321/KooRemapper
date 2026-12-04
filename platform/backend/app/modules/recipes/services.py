@@ -178,18 +178,28 @@ async def get_detail(db: AsyncSession, name: str, user) -> dict:
     }
 
 
-async def my_runs(db: AsyncSession, name: str, user_id: int, *, limit: int = 50) -> list[dict]:
-    """이 레시피를 내가 돌린 실행 — 새 것부터 `limit` 개. 평가 · 등록 관문의 근거(성공 실행 · 「쓸모 있었다」 평가)를 화면이 보인다.
-    남의 실행은 싣지 않는다(실행 하나 읽기 `GET /recipes/runs/{id}` 와 평가가 「돌린 사람」 것이라). 없는 이름이면 RecipeServiceError."""
+async def list_runs(db: AsyncSession, name: str, user, *, limit: int = 50, offset: int = 0) -> dict:
+    """이 레시피의 실행 — 새 것부터 한 쪽. 평가 · 등록 관문의 근거(성공 실행 · 「쓸모 있었다」 평가)를 화면이 보인다.
+
+    시야는 실행 하나 읽기(`GET /recipes/runs/{id}`) · 평가와 같다 — 내가 돌린 실행, 시스템 관리자는 모든 실행(사용자 결정 12-04 「관리자는
+    모두」). {items(줄마다 mine · user_email), total(자르기 전), truncated, limit, offset, scope(mine | all)}. 없는 이름이면
+    RecipeServiceError."""
+    from app.models import User
     r = await get_recipe(db, name)
     if r is None:
         raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
-    rows = (await db.execute(select(RecipeRun).where(RecipeRun.recipe_id == r.id, RecipeRun.user_id == user_id)
-                             .order_by(RecipeRun.created_at.desc(), RecipeRun.id.desc()).limit(limit))).scalars()
-    return [{"run_id": x.id, "version": x.version, "job_id": x.job_id, "session_id": x.session_id, "status": x.status,
-             "report_ids": x.report_ids, "elapsed_ms": x.elapsed_ms, "useful": x.useful, "note": x.note,
-             "created_at": x.created_at.isoformat() if x.created_at else None,
-             "finished_at": x.finished_at.isoformat() if x.finished_at else None} for x in rows]
+    admin = bool(getattr(user, "is_system_admin", False))
+    conds = [RecipeRun.recipe_id == r.id, *([] if admin else [RecipeRun.user_id == user.id])]
+    total = (await db.execute(select(func.count()).select_from(RecipeRun).where(*conds))).scalar_one()
+    rows = (await db.execute(select(RecipeRun, User.email).outerjoin(User, User.id == RecipeRun.user_id).where(*conds)
+                             .order_by(RecipeRun.created_at.desc(), RecipeRun.id.desc()).limit(limit).offset(offset))).all()
+    items = [{"run_id": x.id, "version": x.version, "job_id": x.job_id, "session_id": x.session_id, "status": x.status,
+              "report_ids": x.report_ids, "elapsed_ms": x.elapsed_ms, "useful": x.useful, "note": x.note,
+              "mine": x.user_id == user.id, "user_email": email,
+              "created_at": x.created_at.isoformat() if x.created_at else None,
+              "finished_at": x.finished_at.isoformat() if x.finished_at else None} for x, email in rows]
+    return {"items": items, "total": total, "truncated": offset + len(items) < total, "limit": limit, "offset": offset,
+            "scope": "all" if admin else "mine"}
 
 
 async def get_version_code(db: AsyncSession, name: str, version: int | None, user) -> tuple[Recipe, RecipeVersion]:

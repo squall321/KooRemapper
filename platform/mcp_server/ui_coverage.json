@@ -123,7 +123,7 @@
   "remove_task_alias": {"ui": "src/modules/ontology/TaskLinksPanel.tsx", "note": "별칭 카드의 「떼기」(확인 창) — 시스템 관리자에게만"},
   "recipe_search": {"ui": "/recipes", "note": "찾는 글 · 종류 · 태그 · 쪽 넘김(total) — 주소에 남는다"},
   "recipe_get": {"ui": "/recipes/:name", "note": "판마다 상태 · 메타 · 검사(정적 · 자기 시험 · 앞 판 호환) · 등록 근거 · 코드(보이는 판만) · 내린 레시피 경고"},
-  "recipe_run": {"ui": "/recipes/:name", "note": "「내 세션의 리포트로 돌리기」 — 판 · 내 세션 · 받는 종류 · 개수의 리포트 · 인자 JSON. MCP 의 wait_sec 대신 끝날 때까지 2초마다 실행을 묻는다(주소 ?run=) · 내 실행 목록(GET /recipes/{name}/runs)"},
+  "recipe_run": {"ui": "/recipes/:name", "note": "「내 세션의 리포트로 돌리기」 — 판 · 내 세션 · 받는 종류 · 개수의 리포트 · 인자 JSON. MCP 의 wait_sec 대신 끝날 때까지 2초마다 실행을 묻는다(주소 ?run=) · 실행 목록(GET /recipes/{name}/runs — 내 실행, 시스템 관리자는 모든 실행 · 쪽 total)"},
   "recipe_propose": {"ui": "/recipes", "note": "「새 레시피 올리기」 — 이름 · 메타 칸 · 코드. 올린 뒤 그 레시피 화면(?proposed=)에서 후보 · 초안과 검사 결과를 본다"},
   "recipe_evaluate": {"ui": "/recipes/:name", "note": "성공한 실행의 「평가」 — 쓸모 · 까닭(20자 이상이면 등록 근거)"},
   "recipe_register": {"ui": "/recipes/:name", "note": "「등록(관문)」 — 레시피 주인 · 시스템 관리자에게만 단추가 보인다(can_register · 서버가 같은 검사 · 관문을 다시 잰다). 남의 레시피에 올린 내 후보는 보고 돌리되 등록은 주인이 한다고 말한다"},

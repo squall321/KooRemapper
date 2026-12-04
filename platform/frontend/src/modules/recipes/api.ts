@@ -72,7 +72,13 @@ export interface MyRun {
   note: string | null
   created_at: string | null
   finished_at: string | null
+  /** 내가 돌린 실행인가 — 시스템 관리자는 남의 실행도 받는다 */
+  mine?: boolean
+  user_email?: string | null
 }
+/** 실행 한 쪽 — 내 실행(scope mine), 시스템 관리자는 모든 실행(scope all · 사용자 결정 12-04) */
+export interface RecipeRuns { name: string; items: MyRun[]; total: number; truncated: boolean; limit: number; offset: number; scope: 'mine' | 'all' }
+export const RUNS_LIMIT = 20
 export interface RecipeRunOut {
   run_id: string
   recipe_id: number
@@ -109,8 +115,8 @@ export async function searchRecipes(p: { q?: string; kind?: string; tag?: string
 export async function getRecipe(name: string): Promise<RecipeDetail> {
   return unwrap<RecipeDetail>((await api.get(`/recipes/${seg(name)}`)).data)
 }
-export async function myRecipeRuns(name: string): Promise<{ name: string; items: MyRun[] }> {
-  return unwrap((await api.get(`/recipes/${seg(name)}/runs`)).data)
+export async function recipeRuns(name: string, offset = 0, limit = RUNS_LIMIT): Promise<RecipeRuns> {
+  return unwrap<RecipeRuns>((await api.get(`/recipes/${seg(name)}/runs`, { params: { limit, offset } })).data)
 }
 export async function runRecipe(name: string, body: { session_id: string; report_ids: string[]; params: Record<string, unknown>; version?: number }): Promise<RunSubmitted> {
   return unwrap<RunSubmitted>((await api.post(`/recipes/${seg(name)}/run`, body)).data)

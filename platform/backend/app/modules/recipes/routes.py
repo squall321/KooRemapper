@@ -116,16 +116,18 @@ async def evaluate_run(
 
 
 @router.get("/{name}/runs")
-async def list_my_runs(
+async def list_recipe_runs(
     name: str,
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """이 레시피를 내가 돌린 실행 — 새 것부터(판 · 상태 · 평가). 남의 실행은 싣지 않는다. 콘솔 레시피 화면이 평가 · 등록 관문의 근거를
-    보이는 자리다(MCP 는 recipe_run 이 돌려준 run_id 를 쓴다 — 도구 수 그대로)."""
+    """이 레시피의 실행 — 새 것부터 한 쪽(판 · 상태 · 평가). 내가 돌린 실행만, 시스템 관리자는 모든 실행(실행 하나 읽기 · 평가와 같은
+    범위 — 사용자 결정 12-04). {name, items, total, truncated, limit, offset, scope} — 다음 쪽은 offset 을 offset + limit 로. 콘솔 레시피
+    화면이 평가 · 등록 관문의 근거를 보이는 자리다(MCP 는 recipe_run 이 돌려준 run_id 를 쓴다 — 도구 수 그대로)."""
     try:
-        return ok({"name": name, "items": await svc.my_runs(db, name, user.id, limit=limit), "limit": limit})
+        return ok({"name": name, **await svc.list_runs(db, name, user, limit=limit, offset=offset)})
     except svc.RecipeServiceError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
 

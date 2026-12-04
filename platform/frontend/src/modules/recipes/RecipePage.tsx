@@ -16,9 +16,10 @@ import { REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
 import { fmtDate } from '@/shared/lib/cn'
 import { SessionPicker } from '@/modules/sessions/SessionPicker'
 import {
-  NOTE_MIN, RUN_DONE, STATUS_LABEL, STATUS_TONE, deprecateRecipe, evaluateRecipeRun, getRecipe, getRecipeRun, myRecipeRuns, parseParams,
-  registerRecipe, runRecipe, runnableVersions, type RecipeDetail, type RecipeVersionRow,
+  NOTE_MIN, RUNS_LIMIT, RUN_DONE, STATUS_LABEL, STATUS_TONE, deprecateRecipe, evaluateRecipeRun, getRecipe, getRecipeRun, parseParams,
+  recipeRuns, registerRecipe, runRecipe, runnableVersions, type RecipeDetail, type RecipeVersionRow,
 } from './api'
+import { Pagination } from '@/shared/components/Pagination'
 
 export function RecipePage() {
   const { name = '' } = useParams()
@@ -328,16 +329,20 @@ function EvaluateForm({ runId, name, useful, note }: { runId: string; name: stri
   )
 }
 
-/** 내가 돌린 실행 — 새 것부터. 고르면 결과 · 평가가 열린다. */
+/** 이 레시피의 실행 — 내가 돌린 실행, 시스템 관리자는 모든 실행(누가 돌렸는지와 함께 · 사용자 결정 12-04). 새 것부터 한 쪽 · 전체 수.
+ *  고르면 결과 · 평가가 열린다. */
 function MyRuns({ name, current, onPick }: { name: string; current: string; onPick: (runId: string) => void }) {
-  const runs = useQuery({ queryKey: ['recipe-runs', name], queryFn: () => myRecipeRuns(name) })
-  const items = runs.data?.items ?? []
+  const [offset, setOffset] = useState(0)
+  const runs = useQuery({ queryKey: ['recipe-runs', name, offset], queryFn: () => recipeRuns(name, offset) })
+  const d = runs.data
+  const items = d?.items ?? []
+  const all = d?.scope === 'all'
   return (
     <Card>
-      <CardHeader className="text-sm font-medium">내 실행 {runs.data ? `${items.length}개` : ''}</CardHeader>
+      <CardHeader className="text-sm font-medium">{all ? '모든 실행(시스템 관리자)' : '내 실행'} {d ? `${d.total}개` : ''}</CardHeader>
       <CardBody className="p-0">
         {runs.isLoading ? <div className="p-4 text-center"><Spinner /></div>
-          : runs.isError ? <QueryError className="m-3" error={runs.error} onRetry={() => runs.refetch()} what="내 실행을 불러오지 못했습니다" />
+          : runs.isError ? <QueryError className="m-3" error={runs.error} onRetry={() => runs.refetch()} what="실행 목록을 불러오지 못했습니다" />
           : !items.length ? <EmptyState title="아직 돌린 적이 없습니다" hint="왼쪽 「돌리기」 로 내 세션의 리포트에 돌립니다." />
           : (
             <ul className="divide-y divide-border text-xs">
@@ -348,12 +353,15 @@ function MyRuns({ name, current, onPick }: { name: string; current: string; onPi
                     <div className="flex items-center gap-2"><span>v{x.version}</span><JobStatusBadge status={x.status} />
                       {x.useful === true && <Badge tone="succeeded">쓸모 있음</Badge>}{x.useful === false && <Badge>쓸모없음</Badge>}
                       <span className="text-muted ml-auto">{fmtDate(x.created_at)}</span></div>
+                    {all && x.mine === false && <div className="text-muted truncate mt-0.5">돌린 사람 {x.user_email ?? '—'}</div>}
                     {x.note && <div className="text-muted truncate mt-0.5" title={x.note}>{x.note}</div>}
                   </button>
                 </li>
               ))}
             </ul>
           )}
+        {d && <Pagination className="flex items-center gap-2 px-3 py-2 border-t border-border" offset={d.offset} limit={d.limit ?? RUNS_LIMIT}
+                          count={items.length} total={d.total} onChange={setOffset} />}
       </CardBody>
     </Card>
   )

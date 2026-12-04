@@ -71,6 +71,13 @@ def test_recipe_lifecycle(open_as, stack):
     page.reload()
     expect(page.get_by_label("등록할 후보 판").locator("option", has_text="v2")).to_have_count(1)        # 주인은 등록 단추에 v2
 
+    # 시스템 관리자는 이 레시피의 모든 실행을 본다(누가 돌렸는지와 함께 · 사용자 결정 12-04 「관리자는 모두」) — 동료의 실행 목록은 비었다
+    expect(peer.get_by_text("내 실행 0개")).to_be_visible()
+    admin = open_as("admin")
+    admin.goto(f"/recipes/{name}")
+    expect(admin.get_by_text("모든 실행(시스템 관리자) 1개")).to_be_visible()
+    expect(admin.get_by_text(re.compile(r"돌린 사람 e2e_me_"))).to_be_visible()
+
     # 내리기 — 까닭 · 확인 창 → 경고. 찾기에서는 빠진다
     page.get_by_label("내리는 까닭").fill("e2e 시험이 끝났다")
     page.get_by_role("button", name="레시피 내리기").click()

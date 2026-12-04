@@ -266,7 +266,8 @@ async def test_execute_run_holds_no_transaction_while_the_sandbox_runs_and_write
 
 
 async def test_my_runs_and_mine_over_rest(db):
-    """GET /recipes/{name}/runs — 내가 돌린 실행만 새 것부터(남의 실행 · 다른 레시피는 빠진다), 상세의 mine 은 올린 사람만 true.
+    """GET /recipes/{name}/runs — 내가 돌린 실행만 새 것부터(남의 실행 · 다른 레시피는 빠진다), 시스템 관리자는 모든 실행(사용자 결정
+    12-04 「관리자는 모두」), 한 쪽 {items, total, truncated, limit, offset, scope}. 상세의 mine 은 올린 사람만 true.
     콘솔 레시피 화면이 평가 · 등록 관문의 근거를 보이는 자리다(MCP 도구 수 그대로)."""
     import httpx
     from httpx import ASGITransport
@@ -274,6 +275,9 @@ async def test_my_runs_and_mine_over_rest(db):
     from app.main import create_app
     u, s = await _mk(db)
     other, s2 = await _mk(db)
+    admin, s3 = await _mk(db)
+    admin.is_system_admin = True
+    await db.commit()
     name, alt = (f"t_{ulid.new().str.lower()[:12]}" for _ in range(2))
     try:
         for n in (name, alt):
@@ -300,10 +304,21 @@ async def test_my_runs_and_mine_over_rest(db):
             ho = {"Authorization": f"Bearer {security.create_access_token(other.id, other.token_version or 0)}"}
             got = (await c.get(f"/api/v1/recipes/{name}/runs", headers=h)).json()["data"]
             assert {x["run_id"] for x in got["items"]} == {ids[0], ids[1]}, got     # 남의 실행 · 다른 레시피는 빠진다
+            assert (got["total"], got["truncated"], got["scope"]) == (2, False, "mine") and all(x["mine"] for x in got["items"])
             ok_run = next(x for x in got["items"] if x["run_id"] == ids[1])
             assert ok_run["useful"] is True and ok_run["status"] == "succeeded" and ok_run["version"] == 1
             theirs = (await c.get(f"/api/v1/recipes/{name}/runs", headers=ho)).json()["data"]["items"]
             assert [x["run_id"] for x in theirs] == [ids[2]]
+            # 쪽 — total 은 자르기 전 수, truncated 면 offset 을 올려 잇는다
+            one = (await c.get(f"/api/v1/recipes/{name}/runs", params={"limit": 1}, headers=h)).json()["data"]
+            assert (len(one["items"]), one["total"], one["truncated"]) == (1, 2, True), one
+            two = (await c.get(f"/api/v1/recipes/{name}/runs", params={"limit": 1, "offset": 1}, headers=h)).json()["data"]
+            assert two["truncated"] is False and {one["items"][0]["run_id"], two["items"][0]["run_id"]} == {ids[0], ids[1]}
+            # 시스템 관리자는 모든 실행(실행 하나 읽기 · 평가와 같은 범위) — 누가 돌렸는지와 함께
+            ha = {"Authorization": f"Bearer {security.create_access_token(admin.id, admin.token_version or 0)}"}
+            every = (await c.get(f"/api/v1/recipes/{name}/runs", headers=ha)).json()["data"]
+            assert (every["scope"], every["total"]) == ("all", 3) and {x["run_id"] for x in every["items"]} == {ids[0], ids[1], ids[2]}
+            assert {x["user_email"] for x in every["items"]} == {u.email, other.email} and not any(x["mine"] for x in every["items"])
             assert (await c.get(f"/api/v1/recipes/{name}_none/runs", headers=h)).status_code == 404
             assert (await c.get(f"/api/v1/recipes/{name}", headers=h)).json()["data"]["mine"] is True
             assert (await c.get(f"/api/v1/recipes/{name}", headers=ho)).json()["data"]["mine"] is False
@@ -313,6 +328,7 @@ async def test_my_runs_and_mine_over_rest(db):
         await db.commit()
         await _cleanup(db, other, s2, name)
         await _cleanup(db, u, s, name)
+        await _cleanup(db, admin, s3, name)
 
 
 async def test_a_candidate_on_someone_elses_recipe_is_seen_and_run_by_both_but_registered_only_by_the_owner(db, tmp_path):
