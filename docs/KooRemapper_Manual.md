@@ -2590,7 +2590,9 @@ operations:
 생성된 솔리드 요소의 품질을 자동 검증합니다:
 - Aspect Ratio: warn > 10, error > 20
 - Jacobian: warn < 0.1, error < -1e-10
-- Warping: warn > 30°, error > 45°
+- Warping: warn > 30°, error > 45° — 새 요소의 아랫면 · 윗면을 두 삼각형 (n1, n2, n3) · (n3, n4, n1) 로 나눈 법선 사이 각입니다. 평평한 면은
+  0°, 겹친 절점으로 삼각형이 된 면(쐐기 · 사면체)도 0° 입니다(2026-12-04 — 이 전 판은 둘째 삼각형을 거꾸로 감아 평평한 면이 180° 로 재져
+  완벽한 육면체 offset 도 「warping > 45° · Max warping: 180.0°」 를 냈습니다 · 회귀 `test_offset_quality_warping.py`).
 
 ---
 
