@@ -10204,11 +10204,26 @@ bool ModelAssembler::calculateWarpagePrestress(
         return st;
     };
 
-    // 대상 파트의 솔리드(셸 QUAD4 밖 — 두께 셸도 예전처럼 여기) · 셸
+    // 대상 파트의 솔리드 · 셸. ★두께 셸(*ELEMENT_TSHELL)은 뛴다 — 두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(2026-12-04 · 리뷰 10 ·
+    //   squeeze D16 과 같은 규칙). 대상이 두께 셸뿐이면 rc 1, 섞였으면 경고 한 줄
     std::vector<const Element*> solids, shells;
+    size_t tshellCount = 0;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (!pidSet.count(elem.partId)) continue;
-        (elem.type == ElementType::QUAD4 ? shells : solids).push_back(&elem);
+        if (elem.type == ElementType::QUAD4) shells.push_back(&elem);
+        else if (baseMesh_.thickShellIds.count(eid)) ++tshellCount;
+        else solids.push_back(&elem);
+    }
+    if (tshellCount > 0) {
+        if (solids.empty() && shells.empty()) {
+            errorMessage_ = "warpage prestress 는 솔리드 · 셸만 — PID " + pidLabel + " 의 요소가 두께 셸(*ELEMENT_TSHELL) " +
+                            std::to_string(tshellCount) + " 개뿐이다 — 두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(squeeze 와 같은 규칙). "
+                            "출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        ConsoleOutput().warning("warpage PID " + pidLabel + " 에 두께 셸(*ELEMENT_TSHELL)이 섞였다 — 솔리드 " + std::to_string(solids.size()) +
+                                " 개 · 셸 " + std::to_string(shells.size()) + " 개에만 초기 응력을 쓰고 두께 셸 " + std::to_string(tshellCount) +
+                                " 개는 뛰었다");
     }
 
     // 셸 두께 — ★요소마다 두께(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC1-4)가 있으면 그 요소는 코너 두께의 평균을 쓰고(0 인
