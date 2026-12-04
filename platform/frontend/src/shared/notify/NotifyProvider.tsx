@@ -38,10 +38,14 @@ interface NotifyCtx {
   /** 종 단추에서만 부른다 — 권한을 그때 묻는다 */
   setBrowserOn: (v: boolean) => Promise<void>
   browserSupport: 'yes' | 'no' | 'denied'
+  /** 바뀐 것 목록을 받아 오지 못하고 있다 — 언제부터 · 까닭(다시 이어지면 비운다 · 그사이 사건은 다시 이어 받는다) */
+  failing: { since: string; message: string } | null
 }
 
 const Ctx = createContext<NotifyCtx | null>(null)
 export const useNotify = () => useContext(Ctx)
+/** 시험이 종 단추를 그릴 때 쓴다 */
+export const NotifyContext = Ctx
 
 const KEEP = 30             // 목록에 남기는 수
 const BURST = 5             // 이보다 많으면(여섯부터) 토스트 하나로 묶는다
@@ -103,6 +107,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [browserOn, setBrowserOnState] = useState(() => pref('koorm_notify_browser', false) && support() === 'yes'
     && typeof Notification !== 'undefined' && Notification.permission === 'granted')
   const [browserSupport, setBrowserSupport] = useState(support)
+  const [failing, setFailing] = useState<{ since: string; message: string } | null>(null)
 
   const unread = notes.filter((n) => !n.read).length
   useEffect(() => { setTitleBadge(unread) }, [unread])
@@ -185,6 +190,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     async function poll() {
       const got = await pollChanges(st, fetchChanges, WATCHED, () => document.hidden)
       if (got.delay === null) return       // 로그인이 끝났다 — 인증 처리기가 로그인 화면으로 보낸다
+      // 받기 실패를 「아직 없음」 으로 보이지 않게 — 종 단추가 언제부터 · 왜 못 받는지 말한다(검토 12-04)
+      if (!stop) setFailing((f) => (got.error ? { since: f?.since ?? new Date().toISOString(), message: got.error } : null))
       let delay = got.delay
       if (got.events.length && !stop) {
         try { await deliver(got.events) } catch { delay = ERROR_MS }
@@ -202,8 +209,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((key: string) => setToasts((t) => t.filter((x) => x.key !== key)), [])
 
   const value = useMemo<NotifyCtx>(() => ({
-    notes, unread, markAllRead, markRead, onlyMine, setOnlyMine, browserOn, setBrowserOn, browserSupport,
-  }), [notes, unread, markAllRead, markRead, onlyMine, setOnlyMine, browserOn, setBrowserOn, browserSupport])
+    notes, unread, markAllRead, markRead, onlyMine, setOnlyMine, browserOn, setBrowserOn, browserSupport, failing,
+  }), [notes, unread, markAllRead, markRead, onlyMine, setOnlyMine, browserOn, setBrowserOn, browserSupport, failing])
 
   return (
     <Ctx.Provider value={value}>

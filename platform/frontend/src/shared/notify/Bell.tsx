@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Bell as BellIcon } from 'lucide-react'
 import { cn, fmtDate } from '@/shared/lib/cn'
 import { useNotify } from './NotifyProvider'
+import { ERROR_MS } from './cursor'
 
 export function Bell({ align = 'left' }: { align?: 'left' | 'right' }) {
   const n = useNotify()
@@ -26,9 +27,10 @@ export function Bell({ align = 'left' }: { align?: 'left' | 'right' }) {
   return (
     <div className="relative" ref={box}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={panelId}
-              aria-label={n.unread ? `알림 — 읽지 않은 ${n.unread}건` : '알림'}
+              aria-label={[n.unread ? `알림 — 읽지 않은 ${n.unread}건` : '알림', n.failing ? '받아 오지 못하고 있음' : ''].filter(Boolean).join(' · ')}
               className="relative rounded-md p-1.5 text-muted hover:text-fg hover:bg-bg">
         <BellIcon size={18} aria-hidden />
+        {n.failing && !n.unread && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-warning" aria-hidden />}
         {n.unread > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 rounded-full bg-danger px-1 text-[10px] leading-4 text-white text-center" aria-hidden>
             {n.unread > 99 ? '99+' : n.unread}
@@ -53,9 +55,15 @@ export function Bell({ align = 'left' }: { align?: 'left' | 'right' }) {
               {n.browserSupport === 'no' && <span>— 이 브라우저는 지원하지 않습니다</span>}
             </label>
           </div>
+          {n.failing && (
+            <div role="alert" className="px-3 py-2 border-b border-border text-xs text-warning break-words">
+              알림을 받아 오지 못하고 있습니다({fmtDate(n.failing.since)}부터) — {n.failing.message}. {ERROR_MS / 1000}초마다 다시 묻고, 다시 이어지면
+              그사이 끝난 작업 · 반입된 리포트도 받습니다.
+            </div>
+          )}
           {!n.notes.length ? (
             <div className="px-3 py-6 text-center text-xs text-muted">
-              이 화면을 연 뒤 끝난 작업 · 반입된 리포트가 여기에 쌓입니다.
+              {n.failing ? '받은 알림이 없습니다.' : '이 화면을 연 뒤 끝난 작업 · 반입된 리포트가 여기에 쌓입니다.'}
             </div>
           ) : (
             <ul className="max-h-80 overflow-auto divide-y divide-border">

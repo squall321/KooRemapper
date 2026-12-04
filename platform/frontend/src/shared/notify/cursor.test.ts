@@ -116,21 +116,50 @@ describe('미룬 사건(held_back)', () => {
 })
 
 describe('오류', () => {
-  it('400(커서를 못 읽는다)이면 커서 · since 를 비워 「지금」 부터 다시 잡는다', async () => {
-    const st = { ...newCursorState(), since: 'x', cursor: 'bad' }
-    const { fn } = fake(httpError(400))
-    expect(await pollChanges(st, fn, KINDS, visible)).toEqual({ events: [], delay: ERROR_MS })
-    expect(st).toMatchObject({ cursor: null, since: null })
+  it('400(커서를 못 읽는다)이면 커서 · since 를 비워 다시 잡는다 — 마지막으로 받은 때부터(그사이 사건이 빠지지 않게)', async () => {
+    let t = 5_000
+    const mono = () => t
+    const st = { ...newCursorState(), since: 'x', cursor: 'c1' }
+    const ok = fake(page({ events: [], next_cursor: 'c1' }))
+    await pollChanges(st, ok.fn, KINDS, visible, undefined, mono)               // 5초에 받았다
+    t = 9_000
+    const bad = fake(httpError(400))
+    const got = await pollChanges(st, bad.fn, KINDS, visible, undefined, mono)
+    expect(got).toMatchObject({ events: [], delay: ERROR_MS })
+    expect(got.error).toContain('400')
+    expect(st).toMatchObject({ cursor: null, since: null, gapFromMs: 5_000 })
+    t = 40_000                                                                  // 다시 잡을 때 서버 시각에서 35초 앞으로
+    const calls: Array<Parameters<FetchChanges>[0]> = []
+    const fn: FetchChanges = async (p) => { calls.push(p); return { page: page({}), serverDate: new Date('2026-12-03T01:00:00Z') } }
+    await pollChanges(st, fn, KINDS, visible, undefined, mono)
+    expect(st.since).toBe('2026-12-03T00:59:25.000Z')
+  })
+  it('첫 부르기가 실패하면 실패를 말하고, 나중에 잡아도 처음 시도한 때부터 받는다(그사이 끝난 사건이 빠지지 않게 — 검토 12-04)', async () => {
+    let t = 1_000
+    const mono = () => t
+    const st = newCursorState()
+    const first = await pollChanges(st, fake(new Error('Network Error')).fn, KINDS, visible, undefined, mono)
+    expect(first).toMatchObject({ events: [], delay: ERROR_MS })
+    expect(first.error).toContain('Network Error')
+    expect(st.since).toBeNull()
+    t = 31_000                                                                  // 30초 뒤 서버가 살아났다
+    const fn: FetchChanges = async () => ({ page: page({}), serverDate: new Date('2026-12-03T01:00:30Z') })
+    const got = await pollChanges(st, fn, KINDS, visible, undefined, mono)
+    expect(got.error).toBeUndefined()
+    expect(st.since).toBe('2026-12-03T01:00:00.000Z')                           // 서버 시각 − 30초(처음 시도한 때)
+    expect(st.gapFromMs).toBeNull()
   })
   it('401 이면 멈춘다(간격 null)', async () => {
     const st = { ...newCursorState(), since: 'x' }
     const { fn } = fake(httpError(401))
     expect((await pollChanges(st, fn, KINDS, visible)).delay).toBeNull()
   })
-  it('그 밖의 실패(서버 꺼짐 · 500)는 커서를 지키고 늦게 다시', async () => {
+  it('그 밖의 실패(서버 꺼짐 · 500)는 커서를 지키고 늦게 다시 · 까닭을 낸다', async () => {
     const st = { ...newCursorState(), since: 'x', cursor: 'c9' }
     const { fn } = fake(httpError(500), new Error('Network Error'))
-    expect((await pollChanges(st, fn, KINDS, visible)).delay).toBe(ERROR_MS)
+    const a = await pollChanges(st, fn, KINDS, visible)
+    expect(a.delay).toBe(ERROR_MS)
+    expect(a.error).toContain('500')
     expect((await pollChanges(st, fn, KINDS, visible)).delay).toBe(ERROR_MS)
     expect(st).toMatchObject({ cursor: 'c9', since: 'x' })
   })

@@ -1,5 +1,6 @@
-// 바뀐 것 목록(GET /changes) 이어 받기 한 번의 셈 — 첫 「지금」 · 커서 · 겹침 거르기(event · id · at) · 미룬 사건 · 오류 뒤 간격. NotifyProvider 가 쓰고 단위 시험이 잰다
+// 바뀐 것 목록(GET /changes) 이어 받기 한 번의 셈 — 첫 「지금」 · 커서 · 겹침 거르기(event · id · at) · 미룬 사건 · 오류 뒤 간격 · 실패 글. NotifyProvider 가 쓰고 단위 시험이 잰다
 import axios from 'axios'
+import { errorMessage } from '@/shared/api/client'
 import type { ChangeEvent, ChangesPage } from './api'
 
 export const VISIBLE_MS = 10_000   // 보는 동안
@@ -17,6 +18,10 @@ export interface CursorState {
   cursor: string | null
   since: string | null
   seen: Set<string>
+  /** 첫 「지금」 을 아직 못 잡았을 때 — 받기 시작한 때(단조 시계 ms). 첫 부르기가 실패했다 늦게 잡아도 이 때부터 받는다 */
+  gapFromMs?: number | null
+  /** 마지막으로 받은 때(단조 시계 ms) — 커서를 못 읽어(400) 다시 잡을 때 여기부터 */
+  okMs?: number | null
 }
 export type FetchChanges = (p: { cursor?: string | null; since?: string | null; kinds?: string[]; limit?: number }) =>
   Promise<{ page: ChangesPage; serverDate: Date | null }>
@@ -27,17 +32,24 @@ export const newCursorState = (): CursorState => ({ cursor: null, since: null, s
 export const changeKey = (e: ChangeEvent) => `${e.event}|${e.id}|${e.at}`
 
 /**
- * 한 번 이어 받기 — 새 사건(본 것 뺌)과 다음 부르기까지의 간격(ms). 간격이 null 이면 멈춘다(401 — 로그인이 끝났다).
- * st 를 고친다(커서 · 첫 시각 · 본 열쇠). hidden 은 그때그때 묻는다(다른 탭인가).
+ * 한 번 이어 받기 — 새 사건(본 것 뺌)과 다음 부르기까지의 간격(ms). 간격이 null 이면 멈춘다(401 — 로그인이 끝났다). 실패면 error 에
+ * 까닭(화면이 「아직 없음」 으로 보이지 않게 — 검토 12-04).
+ * st 를 고친다(커서 · 첫 시각 · 본 열쇠). hidden 은 그때그때 묻는다(다른 탭인가). mono 는 단조 시계(ms).
  */
 export async function pollChanges(st: CursorState, fetchChanges: FetchChanges, kinds: string[], hidden: () => boolean,
-  now: () => Date = () => new Date()): Promise<{ events: ChangeEvent[]; delay: number | null }> {
+  now: () => Date = () => new Date(), mono: () => number = () => performance.now(),
+): Promise<{ events: ChangeEvent[]; delay: number | null; error?: string }> {
   let delay = hidden() ? HIDDEN_MS : VISIBLE_MS
+  const startedMs = mono()
   try {
     if (st.since == null) {
-      // 브라우저 시계가 틀려도 「연 뒤」 의 사건부터 받는다 — 서버 시계(Date 머리)로 첫 시각을 잡는다
+      // 브라우저 시계가 틀려도 「연 뒤」 의 사건부터 받는다 — 서버 시계(Date 머리)로 첫 시각을 잡는다. 앞 부르기가 실패해 늦게 잡으면
+      // 그만큼(단조 시계로 잰 흐른 시간) 앞으로 당긴다 — 그사이 끝난 사건이 빠지지 않게(겹친 것은 본 열쇠가 거른다)
       const { serverDate } = await fetchChanges({ since: FAR_FUTURE, kinds, limit: 1 })
-      st.since = (serverDate ?? now()).toISOString()
+      const back = st.gapFromMs != null ? Math.max(0, mono() - st.gapFromMs) : 0
+      st.since = new Date((serverDate ?? now()).getTime() - back).toISOString()
+      st.gapFromMs = null
+      st.okMs = mono()
       return { events: [], delay }
     }
     const got: ChangeEvent[] = []
@@ -57,11 +69,19 @@ export async function pollChanges(st: CursorState, fetchChanges: FetchChanges, k
       return true
     })
     if (st.seen.size > SEEN_MAX) st.seen = new Set([...st.seen].slice(-SEEN_KEEP))
+    st.okMs = mono()
     return { events, delay }
   } catch (e) {
     if (axios.isAxiosError(e) && e.response?.status === 401) return { events: [], delay: null }   // 인증 처리기가 로그인 화면으로 보낸다
-    // 커서를 못 읽는다(400 — 배포가 바뀐 뒤 등) — 같은 커서로 되풀이하지 않고 「지금」 부터 다시 잡는다
-    if (axios.isAxiosError(e) && e.response?.status === 400) { st.cursor = null; st.since = null }
-    return { events: [], delay: ERROR_MS }
+    if (st.since == null) {
+      // 첫 「지금」 을 못 잡았다 — 처음 시도한 때를 적어 두고 다음에 그 때부터 받는다
+      if (st.gapFromMs == null) st.gapFromMs = startedMs
+    } else if (axios.isAxiosError(e) && e.response?.status === 400) {
+      // 커서를 못 읽는다(배포가 바뀐 뒤 등) — 같은 커서로 되풀이하지 않고 마지막으로 받은 때부터 다시 잡는다
+      st.cursor = null
+      st.since = null
+      st.gapFromMs = st.okMs ?? startedMs
+    }
+    return { events: [], delay: ERROR_MS, error: errorMessage(e) }
   }
 }
