@@ -4,10 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { Box, Clapperboard, Paperclip } from 'lucide-react'
 import { attachReportCad, attachReportRender, type AttachSource, type UploadProgress } from '@/shared/api/endpoints'
-import type { SessionFile } from '@/shared/api/types'
+import type { ReportCad, SessionFile } from '@/shared/api/types'
 import { errorMessage } from '@/shared/api/client'
 import { Button, Select, Spinner } from '@/shared/ui/ui'
 import { UploadBar } from '@/shared/components/UploadBar'
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { fmtDate } from '@/shared/lib/cn'
 
 type Kind = 'cad' | 'render'
 const WHAT: Record<Kind, { title: string; hint: string; icon: typeof Box }> = {
@@ -17,7 +19,8 @@ const WHAT: Record<Kind, { title: string; hint: string; icon: typeof Box }> = {
             hint: 'SceneForge 렌더 결과(render_result.json + mp4 · 정지 화면을 담은 zip)를 리포트 미디어로 더합니다 — 있던 미디어는 그대로이고 같은 render_id 는 바꾸지 않습니다.' },
 }
 
-export function ReportAttach({ reportId, files }: { reportId: string; files: SessionFile[] }) {
+// cad — 이 리포트에 이미 붙은 CAD 묶음(없으면 null). 있으면 갈아 끼우기 전에 확인 창을 띄운다(서버가 옛 묶음 파일을 지운다)
+export function ReportAttach({ reportId, files, cad = null }: { reportId: string; files: SessionFile[]; cad?: ReportCad | null }) {
   const [open, setOpen] = useState<Kind | null>(null)
   return (
     <div className="space-y-2">
@@ -31,12 +34,12 @@ export function ReportAttach({ reportId, files }: { reportId: string; files: Ses
           )
         })}
       </div>
-      {open && <AttachForm key={open} kind={open} reportId={reportId} files={files} />}
+      {open && <AttachForm key={open} kind={open} reportId={reportId} files={files} cad={cad} />}
     </div>
   )
 }
 
-function AttachForm({ kind, reportId, files }: { kind: Kind; reportId: string; files: SessionFile[] }) {
+function AttachForm({ kind, reportId, files, cad }: { kind: Kind; reportId: string; files: SessionFile[]; cad: ReportCad | null }) {
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -46,7 +49,10 @@ function AttachForm({ kind, reportId, files }: { kind: Kind; reportId: string; f
   const [msg, setMsg] = useState<string | null>(null)
   const [warn, setWarn] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
   const zips = files.filter((f) => /\.zip$/i.test(f.filename))
+  // 이미 붙은 CAD 묶음이 있으면 묻는다 — 다른 열쇠면 갈아 끼우고 서버가 옛 묶음 파일을 지운다(되돌릴 수 없다 · 사용자 결정 12-04)
+  const replacing = kind === 'cad' && !!cad
   const go = useMutation({
     mutationFn: async () => {
       const src: AttachSource = file ? { file } : { fileId: Number(fileId) }
@@ -85,14 +91,18 @@ function AttachForm({ kind, reportId, files }: { kind: Kind; reportId: string; f
             {zips.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
           </Select>
         )}
-        <Button size="sm" variant="primary" disabled={(!file && !fileId) || go.isPending} onClick={() => go.mutate()}>
+        <Button size="sm" variant="primary" disabled={(!file && !fileId) || go.isPending} onClick={() => (replacing ? setAsking(true) : go.mutate())}>
           {go.isPending ? <Spinner /> : '붙이기'}
         </Button>
       </div>
+      {replacing && <div className="text-muted">이미 붙은 묶음 — 열쇠 <span className="mono">{cad!.key.slice(0, 12)}</span> · 붙인 때 {fmtDate(cad!.attached_at)} · 파일 {cad!.files?.length ?? 0}개.</div>}
       {prog && <UploadBar progress={prog} label="묶음을 올리는 중" onCancel={() => abortRef.current?.abort()} />}
       {msg && <div role="status" className="text-success">{msg}</div>}
       {warn.length > 0 && <ul className="text-warning list-disc pl-4">{warn.map((x, i) => <li key={i}>{x}</li>)}</ul>}
       {err && <div role="alert" className="text-danger whitespace-pre-wrap">{err}</div>}
+      <ConfirmDialog open={asking} danger title="CAD 묶음 갈아 끼우기" confirmLabel="갈아 끼우기"
+                     message={`이 리포트에는 CAD 묶음(열쇠 ${cad?.key.slice(0, 12) ?? ''} · 파일 ${cad?.files?.length ?? 0}개)이 이미 붙어 있습니다. 다른 묶음이면 갈아 끼우고, 서버가 옛 묶음 파일(세션의 cad/${reportId}/ 아래)을 지웁니다 — 되돌릴 수 없습니다. 같은 묶음이면 아무것도 바꾸지 않습니다. 계속하시겠습니까?`}
+                     onConfirm={() => { setAsking(false); go.mutate() }} onCancel={() => setAsking(false)} />
     </div>
   )
 }

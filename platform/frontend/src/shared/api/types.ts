@@ -345,6 +345,8 @@ export interface ReportCad {
   nnz: number
   pids_matched: number
   pids_bundle_only: number[]
+  /** 묶음에 든 파일(이름 · sha256) — 갈아 끼우면 서버가 이 파일들을 지운다 */
+  files?: Array<{ file: string; sha256?: string }>
   warnings: string[]
 }
 /** 최악값 + 그 값이 나온 케이스 — 분석 응답이 공통으로 쓰는 모양. */

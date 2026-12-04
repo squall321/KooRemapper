@@ -287,7 +287,7 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
       <PanelBoundary name="해석 온톨로지" resetKey={reportId}><CaePanel reportId={reportId} readOnly={readOnly} /></PanelBoundary>
 
       {/* CAD · 렌더 묶음 붙이기 — 리포트 주인만(서버도 소유자만 받는다) */}
-      {!readOnly && <PanelBoundary name="묶음 붙이기" resetKey={reportId}><ReportAttach reportId={reportId} files={files} /></PanelBoundary>}
+      {!readOnly && <PanelBoundary name="묶음 붙이기" resetKey={reportId}><ReportAttach reportId={reportId} files={files} cad={r.cad ?? null} /></PanelBoundary>}
 
       <div className="flex items-center gap-2 flex-wrap">
         {r.source_file_id != null && (
