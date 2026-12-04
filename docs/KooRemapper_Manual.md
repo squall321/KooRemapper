@@ -445,6 +445,9 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
   키를 그대로 읽고 키 표로 잽니다(안의 오타는 그대로 경고). 이 전 판은 플랫폼 잡마다 「모르는 키 config」 거짓 경고를 냈습니다. 값을 준
   `config: x` 와 들여 쓴 `config:` 는 감싸기가 아니라 모르는 키입니다. 회귀 `test_yaml_unknown_keys.py` U-7.
 - 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
+- 플랫폼 카탈로그(콘솔 op 편집기 · MCP 가 읽는 키 표)는 이 아는 키 표와 견준다(2026-12-04 · 회귀 `test_catalog_key_tables.py` —
+  표에 있는 키가 카탈로그에 없으면 빨갛다). 단독 명령의 공통 머리 · `assemble` 의 `operations[]` 항목 키 · `meshfix` 구역 · `matswap` 맨 위
+  키 … 148 개를 그때 채웠다.
 - **설정 오류로 멈출 때도 경고가 먼저입니다**(2026-12-04). `assemble` 의 `sorce: formula`(→ 「invalid source ''」) · `squeeze` 의 `prts:`
   (→ 「No parts defined」) · `meshfix` · `tetremesh` 의 `modle:`(→ model 이 없다)처럼 오타가 멈춤의 까닭이면 그 「모르는 키」 줄이 `[ERROR]`
   줄보다 먼저 나옵니다. 이 전 판은 읽기가 오류로 멈추면 모은 경고를 버렸습니다.
