@@ -230,7 +230,9 @@ operations:
    notes=["operations[].type: tet10 | hex20 | quad8 | tria6",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] · 「- N」 블록 목록(생략 · 0 = 모든",
           "  파트). 목록이면 PID 마다 한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 D12 경고와 함께 버리고 target_pid 의",
-          "  목록도 못 읽어 모든 파트를 바꿨다)"])
+          "  목록도 못 읽어 모든 파트를 바꿨다)",
+          "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -242,7 +244,9 @@ operations:
    cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"],
    notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
+          "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -254,7 +258,9 @@ operations:
    cmds=[BOX_CMD, "KooRemapper elform elform.yaml"], outputs=["box_elform2.k"],
    notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
+          "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
@@ -560,7 +566,9 @@ material:
           "'No parts defined in squeeze config' 로 rc=1 이다(메모장은 BOM 을 붙인다)",
           "칸 폭은 입력 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
-          "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)"])
+          "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
+          "재질은 material: 아래 E · nu 만 읽는다 — 맨 위(들여쓰지 않은) 키는 앞 구역을 닫는다(2026-12-04 — 전엔 material: 뒤 맨 위 E 를",
+          "  「모르는 키 E」 로 알리고도 E 로 썼다)"])
 op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률",
    "KooRemapper formstrain <config.yaml>",
    needs=["examples/formstrain/bent_shell.k"],
@@ -580,7 +588,9 @@ operations:
           "target_pid 를 생략하면 조건에 맞는 모든 셸 파트",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
+          "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
 op("warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp",
    "KooRemapper warpage <config.yaml>",
    files=boxed({"warpage.yaml": """base_model: box.k
@@ -661,7 +671,9 @@ operations:
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
-          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)"])
+          "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
+          "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
+          "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다"])
 op("indent", "변형·초기응력", "다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)", "압입 엠보싱 찍힘 dent emboss",
    "KooRemapper indent <config.yaml>",
    files=boxed({"indent.yaml": """base_model: box.k
@@ -770,7 +782,12 @@ material:
           "  (battery 덱 파일 없음) · *INCLUDE_DYNAIN 을 끌어오는 battery(phase 2 · use_dynain)는 절점 · 요소를 옮겨야 할 때 거절",
           "  (그 dynain 은 다른 실행의 번호)",
           "battery 덱의 *CONTROL_* · *DATABASE_* · 고정구 · 경계조건 · 하중도 함께 실린다 — 주 덱에도 있으면 같은 제어 카드가 두 번일 수 있다",
-          "  (고르지 않는다 · 어느 것을 남길지는 뒤에 정할 일 · help battery)"])
+          "  (고르지 않는다 · 어느 것을 남길지는 뒤에 정할 일 · help battery)",
+          "맨 위에서만 읽는 키(strict_no_write · base_model · dynamic_relaxation · dynain_embed · flatten_includes)를 operations[] 항목 안에",
+          "  두면 읽지 않고 「맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다」 경고(rc 그대로 · 2026-12-04 — 전엔 경고 없이 버렸다).",
+          "  경고는 설정 오류(rc 1)보다 먼저 찍는다",
+          "모르는 명령줄 플래그(--strict-no-wirte 같은 오타)는 「Unknown option: X」 rc 1 — 전엔 YAML 이름으로 읽혀 엉뚱한 오류였다(2026-12-04 ·",
+          "  restack · cnrb2spring · merge 도)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

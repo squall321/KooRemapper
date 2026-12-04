@@ -437,6 +437,61 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
   봅니다. 단독 명령(`convert` · `bend` …)은 assemble 꼴로 줄 때의 머리 키(`base_model` · `operations` · `type` · `material` · `dynain_embed` ·
   `dynamic_relaxation`)를 아는 키로 봅니다 — `dynain_embed` 는 모든 단독 op 이 읽습니다(2026-12-03 · §15 의 주석).
 - 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
+- **설정 오류로 멈출 때도 경고가 먼저입니다**(2026-12-04). `assemble` 의 `sorce: formula`(→ 「invalid source ''」) · `squeeze` 의 `prts:`
+  (→ 「No parts defined」) · `meshfix` · `tetremesh` 의 `modle:`(→ model 이 없다)처럼 오타가 멈춤의 까닭이면 그 「모르는 키」 줄이 `[ERROR]`
+  줄보다 먼저 나옵니다. 이 전 판은 읽기가 오류로 멈추면 모은 경고를 버렸습니다.
+- **`assemble` 의 `operations[]` 항목 안에 둔 맨 위 키**(`strict_no_write` · `base_model` · `dynamic_relaxation` · `dynain_embed` ·
+  `flatten_includes`)는 읽지 않습니다 — 키마다 `[WARN] [assemble] 맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다 — 맨 위에 적어라` 한 줄
+  (2026-12-04 · 종료 코드 그대로). 이 전 판은 아는 키라 경고도 없이 버렸습니다(항목 안 `strict_no_write: true` 가 들지 않았습니다).
+
+#### (p) 여러 줄로 접힌 값은 YAML 대로 잇는다 (2026-12-04)
+
+PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 줄로 접어 씁니다. 모든 op 이 파서보다 앞에서 같은 규칙(논리 줄 앞단 —
+`include/util/YamlLogicalLines.h`)으로 이어 읽습니다(사용자 결정 「쓰는 쪽은 안 접고 읽는 쪽은 이어 읽는다」).
+
+| 꼴 | 예 | 읽는 값 |
+|----|----|---------|
+| 흐름 목록 · 매핑이 다음 줄로 | `target_pids: [2,⏎      3]` | `[2, 3]`(줄 사이 `#` 주석은 뗀다) |
+| 평문이 키보다 깊은 다음 줄로 | `expression: 0.5 * sin(…) +⏎      0.05 * x1/L1` | 공백 하나로 이음(빈 줄은 줄바꿈) |
+| 큰따옴표가 끝 `\` 로 | `output: "\uC544…\uB2C8\⏎  \uB2E4….k"` | `\` 뒤 줄바꿈은 지운다 · 다음 줄 앞 공백도 |
+| 따옴표가 그냥 다음 줄로 | `part_title: 'Adhesive … by the⏎      QA team, status: approved'` | 공백 하나로 이음 |
+
+- **블록 스칼라**(`|` · `>`) — 카드 키(`material_card` · `czm_material_card` · `material_cards` 항목)는 예전처럼 줄째 카드 규칙으로 읽습니다. 그
+  밖의 키(`notes: |` 같은 메모)는 값을 YAML 대로 풀어 **한 값**으로 봅니다 — 안의 줄(`model: other.k` · `output: …`)을 키로 읽지 않습니다. 이 전
+  판은 카드 키를 모르는 op 마다 그 줄을 진짜 키로 읽어, `notes: |` 안의 `output: old_box.k` 가 산출 이름을 바꿨습니다(generate · refshell)
+  — 이제 「모르는 키 notes」 한 줄입니다.
+- **이을 수 없는 꼴은 종료 코드 1**(「조용히 버리지 않는다」): 닫히지 않은 따옴표(`… 따옴표가 닫히지 않았습니다`) · 닫히지 않은 `[`/`{`,
+  키보다 깊은 다음 줄에 `': '` 가 있는 평문(`notes: v2⏎  E: 5.0` — PyYAML 도 거절), 줄 끝 주석 · 주석 줄 뒤의 더 깊은 줄, 대시 뒤 탭(`-⇥x`).
+  글은 `[ERROR] [<op>] YAML <N>번째 줄: …` 입니다. 이 전 판은 첫 줄만 값으로 읽어 둘째 줄 칸을 버리거나(strip 이 접힌 `*MAT_ELASTIC` 를 남겼다 ·
+  bend 수식이 반만 남았다 · relax 산출 이름이 `"\uC544…\` 였다) 이어진 줄을 키로 읽었습니다(「모르는 키 QA team, status」).
+- 탭 검사(d)와 같은 자리(파싱 앞)에서 봅니다 — 되감을 수 없는 입력(파이프)은 파서가 열 때 같은 규칙으로 보고 까닭을 그대로 냅니다.
+- 회귀 `test_yaml_logical_lines.py` · `test_yaml_escaped_values.py`(PyYAML 기본 폭 80 으로 접힌 비 ASCII 경로 — 예전 시험은 `width=4096` 으로 접힘을 가렸다).
+
+#### (q) 큰따옴표 안 역슬래시 — 모르는 이스케이프는 그대로, 풀린 제어 문자는 거절 (2026-12-04)
+
+큰따옴표 값은 YAML 이스케이프(`\n` · `\t` · `\r` · `\b` · `\a` · `\0` · `\"` · `\\` · `\/` · `\xHH` · `\uHHHH` · `\UHHHHHHHH` …)로 풉니다 — PyYAML 이
+쓰는 `"\uD55C\uAE00 dir/a.k"` 는 예전처럼 `한글 dir/a.k` 입니다. 사용자 결정 「모르는 이스케이프는 그대로 + 제어 문자는 거절」:
+
+- **YAML 이 정하지 않은 이스케이프는 역슬래시째 둡니다** — `"C:\Users\x.k"`(`\U` 뒤가 16진 8 자리가 아니다 · `\x` 뒤가 16진 2 자리가 아니다)는
+  `C:\Users\x.k`, `"in\dir.k"`(`\d`)는 `in\dir.k` 입니다. 이 전 판은 역슬래시를 떼어 `C:Usersx.k` 를 찾았습니다.
+- **풀린 값에 제어 문자(줄바꿈 · 탭 · CR · 그 밖의 C0 · DEL)가 들었는데 그 값이 파일 이름 · 경로 · 카드 글이면 종료 코드 1** — 아무것도 쓰지
+  않습니다. `output: "res\dir\new.k"`(`\n` 이 줄바꿈으로 풀린다) · `part_title: "PLATE\n*END"`(제목 줄 뒤에 `*END` 키워드 줄을 심었다) ·
+  `title: "A\tB"`. 글 끝은 늘 「Windows 경로는 작은따옴표로」 입니다 — 작은따옴표 값에는 이스케이프가 없습니다(`output: 'res\dir\new.k'` 는 그 글자
+  그대로).
+- 가리는 키는 앞단 한 곳(`yamlIsPathOrTextKey`)입니다 — 경로(`model` · `base_model` · `output` · `input` · `mesh` · `file` · `deck` · `plan` ·
+  `report` · `fragment(_map)` · `range_diff` · `entities` · `old_deck` · `new_deck` · `reference` · `ref` · `curve` · `groups` · `folded` ·
+  `material_db` · `dynain` · `dat` · `flat_detail` · `detail_flat` · `flat_stack` · `bent` · `bent_shell` · `shell_bent` · `compare` ·
+  `free_output` · `include`) · 카드 글(`title` · `part_title` · `name` · `title_prefix` · `heading` · `keyword` · `keywords`) · 꼬리 `_file` ·
+  `_path` · `_dir` · `_deck` · `_mesh` · `_title` · `_prefix`. 쓰는 자리가 마흔여 op 에 흩어져 있어 읽는 때 한 번 봅니다. 그 밖의 키
+  (`notes: "a\nb"` 같은 메모)는 막지 않습니다.
+- 회귀 `test_yaml_backslash_values.py`.
+
+#### (r) 참 · 거짓 값 (2026-12-04)
+
+`dynain_embed` · `dynamic_relaxation`(assemble) · `flatten_includes` · `strict_no_write` 는 공통 규칙으로 읽습니다 — `true` · `yes` · `on` · `1` 은
+참, `false` · `no` · `off` · `0` 은 거짓(대소문자 무관 — PyYAML(YAML 1.1)이 참 · 거짓으로 읽는 꼴). 그 밖의 값은 assemble 이 종료 코드 1,
+단독 op 의 `dynain_embed` · `flatten_includes` 는 경고 한 줄 뒤 거짓입니다. 이 전 판은 `dynain_embed` · `dynamic_relaxation` 을 소문자
+`true` · `yes` · `1` 만 참으로 읽어 `True` · `TRUE` · `on` 을 말없이 거짓으로 읽었습니다(초기 카드를 `.dynain` 으로 따로 썼다).
 
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
@@ -886,6 +941,10 @@ material:           # 전역 재료 (K-파일 재료 없을 때)
   E: 210000
   nu: 0.3
 ```
+
+> **맨 위 키는 앞 구역을 닫습니다**(2026-12-04): `material:` 뒤에 맨 위(들여쓰지 않은) `E: 1.0` 을 적으면 「모르는 키 E」 경고대로 **쓰지 않습니다** —
+> 재질은 `material:` 아래 `E` · `nu` 만 읽습니다. 이 전 판은 경고를 내고도 그 줄을 `material` 구역으로 또 읽어 E 를 1.0 으로 썼습니다.
+> 열 0 의 `- pid: …` 항목은 예전처럼 `parts:` 아래 항목입니다.
 
 ### 동작 원리
 
@@ -1650,13 +1709,22 @@ KooRemapper restack stacked.yaml --strict-no-write
 ```
 
 - **없으면 오늘과 같습니다** — 덱을 쓰고 종료 코드 1(위 표). `pid_refs: warn` 은 플래그가 있어도 그대로입니다(덱을 쓰고 종료 코드 0).
-- `strict_no_write` 에 참 · 거짓(`true` · `false` · `yes` · `no` · `1` · `0`) 말고 다른 값을 주면 종료 코드 1 입니다.
+- `strict_no_write` 에 참 · 거짓(`true` · `false` · `yes` · `no` · `on` · `off` · `1` · `0`) 말고 다른 값을 주면 종료 코드 1 입니다.
+  `assemble` 은 **맨 위**에서만 읽습니다 — `operations[]` 항목 안에 두면 쓰지 않고 「맨 위 키 strict_no_write 는 operations[] 항목 안에서 읽지
+  않는다」 경고 한 줄입니다(2026-12-04 · 이 전 판은 말없이 버렸습니다).
+- **모르는 플래그는 종료 코드 1**(2026-12-04): 네 명령에 `--strict-nowrite` 같은 오타 · `-x` 를 주면 `[ERROR] Unknown option: <플래그> — …` 로
+  아무것도 하지 않습니다(extract-surface · neutralaxis 의 모르는 플래그와 같은 규칙). 이 전 판은 설정 경로 뒤의 오타를 말없이 버려 플래그
+  없이 돌았습니다.
 - `assemble` 은 그 자리를 낸 처리 **바로 뒤에** 멈춥니다 — 뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전입니다. 뒤에 `pid_refs: warn` 인
   restack · merge 가 있으면 끝 판정이 바뀔 수 있어 끝까지 간 뒤 판정합니다. **앞 처리가 이미 쓴 곁 파일**(battery 덱 · warpage 진단 셋)은
   **이 실행이 쓴 것만 지웁니다**(2026-12-03 · 사용자 결정 「이번 실행이 쓴 것은 지운다」) — 쓰기 직전에 그 자리에 파일이 있었는지 적어 두고,
   없던 것은 지우고 `지움: <경로>` 로, 실행 전부터 있던 것은 지우지 않고(이 실행이 덮어쓴 채) `남김: <경로>` 로 콘솔에 냅니다(경로는 실행이 쓴
   그대로 · 마지막 줄은 그대로 `[ERROR]`). warpage 진단 셋이 만든 폴더(`debug_prefix` 의 없던 폴더)도 지운 뒤 비면 `지움: <폴더>/` 로 지웁니다.
   고치기 전엔 그 곁 파일이 남았습니다(덱 · dynain 은 원래부터 쓰지 않았다).
+  ★자리는 절대 · 정규화 경로로 봅니다(2026-12-04) — 같은 파일을 `dw/x` · `./dw/x` 로 두 번 써도 한 자리입니다(이 전 판은 뒤 이름을 「실행 전부터
+  있던 것」 으로 보아 남겼습니다). 그 자리에 미리 둔 **심볼릭 링크는 따라가지 않고** 링크 자체를 「실행 전부터 있던 것」 으로 남기고(`남김`),
+  끊긴 링크였으면 이 실행이 그 링크로 만든 대상 파일을 지웁니다(`지움: <대상>` — 이 전 판은 끊긴 링크를 없던 자리로 보아 링크를 지우고
+  만든 파일은 남겼습니다).
 - `cnrb2spring` 은 원래부터 strict 에서 남은 자리가 있으면 아무것도 쓰지 않습니다(종료 코드 1). 플래그를 주면 목록(`$ KOOREMAPPER-PIDREF`
   · `$ KOOREMAPPER-SETREF`)을 콘솔로 다 냅니다.
 - 덱 계약 2차 계획 P1-11 의 「dangling 이면 덱을 아예 안 쓴다」 를 확인 전에는 플래그로만 넣은 것입니다(기본값은 오늘과 같다). 회귀
@@ -1831,7 +1899,14 @@ operations:
 > **블록 목록도 읽는다(2026-12-03 · 사용자 결정 「모두 읽게」)**: 값을 비우고 아래 줄에 `- 1` · `- 3`(범위 `- 3-5` 도) 으로 적는 블록 목록을
 > 단독 명령(bend · formstrain · refine · elform · convert)과 `assemble` 의 `operations[]` 항목이 **둘 다** 한 줄 목록 `[1, 3]` 과 같이
 > 읽는다 — 대시를 키와 같은 열에 써도 된다. 고치기 전엔 assemble 이 그 줄을 항목 첫 줄로 보아 말없이 버려(목록이 빈 채 모든 파트) 단독
-> 명령은 「블록 목록은 읽지 않는다」 경고만 냈다. 정말 비운 값(항목 없음)이면 단독 명령은 「<키> 값이 비었다」 경고 한 줄을 낸다.
+> 명령은 「블록 목록은 읽지 않는다」 경고만 냈다. 정말 비운 값(항목 없음)이면 단독 명령은 「<키> 값이 비었다」 경고 한 줄을 내고 **키를 안 준
+> 것으로 봅니다**(모든 파트 — 생략과 같다 · 2026-12-04 — 단독 bend 는 이 경고 뒤 종료 코드 1 이었습니다).
+>
+> **값 규칙 · 거절(2026-12-04 · 리뷰 6 · 8 · 9)**: 칸마다 따옴표를 풉니다 — PyYAML 이 쓰는 `['2']` 는 2, `['2-3']` 은 범위, 블록 목록 `- '2'` 도
+> 같습니다. **파트 번호로 못 읽는 값은 종료 코드 1** 입니다 — `target_pids: 2, 3`(평문 — 글자 `2, 3`) · `[2, x]` · `2abc` · 빈 목록 `[]`(고른 파트가
+> 없다 — 키를 빼면 모든 파트). 이 전 판은 `catch(...)` 가 그 예외를 먹어 목록이 빈 채 0 — **모든 파트**를 고쳤습니다. **`target_pid` 와
+> `target_pids` 를 함께 주면 종료 코드 1** 입니다(「하나만 적어라」) — 이 전 판은 뒤 키가 앞 키를 말없이 지웠습니다. 단독(bend · formstrain ·
+> refine · elform · convert · warpage)과 `assemble` 항목이 같은 함수입니다. 회귀 `test_target_pid_values.py`.
 
 ### 수식 변수
 
