@@ -6168,10 +6168,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     bool elementsInserted = false;
     bool shellElementsHandled = false;     // track shell element section processing
     bool skippingReplacedSection = false;  // for skipping old TERMINATION data
-    bool inSectionSolid = false;           // tracking *SECTION_SOLID for ELFORM rewrite
+    bool inSectionSolid = false;           // tracking *SECTION_SOLID for the PERI swap(disconnect full)
     int sectionSolidDataLine = 0;          // data line counter within *SECTION_SOLID
-    bool inSectionShell = false;           // tracking *SECTION_SHELL for ELFORM rewrite
-    int sectionShellDataLine = 0;          // data line counter within *SECTION_SHELL
     bool skipSectionSolidPeri = false;     // true when skipping SECTION_SOLID to be replaced by PERI
     // 요소 카드 경계는 어림짐작이 아니라 색인(ecBuildIndex)이 정한다 — 키워드 옵션과
     // *SECTION_SOLID ELFORM 으로 카드 줄 수를 확정하고, 그 줄들을 통째로 지우거나 통째로 내보낸다.
@@ -6184,6 +6182,24 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     bool endInsertsDone = false;           // *END 앞 덧붙임(셸 · 키워드 블록 · dynain · IGA · DR)을 이미 썼나 — 첫 *END 앞에만
 
     const ElemCardIndex eidx = ecBuildIndex(rawLines_);
+    // ★섹션 ELFORM 을 고쳐 쓸 줄(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F1) — 묶음마다 Card 1 을 정본 카드 묶음 가르기
+    //   (cur_sectionBlocks — 섹션 훑기 · 묶음째 지우기와 같은 가르기)로 찾는다: `_TITLE` 이면 묶음마다 오는 제목 줄을 건너고(Vol_I *SECTION
+    //   「An additional option TITLE … an addition line is read for each section」) 한 블록에 쌓인 묶음도 저마다. 예전엔 맨 *SECTION_SOLID ·
+    //   *SECTION_SHELL 블록의 첫 데이터 줄만 보아 `_TITLE` 섹션(말뭉치 *SECTION_SOLID_TITLE 177 · *SECTION_SHELL_TITLE 27 덱)의 ELFORM 을
+    //   그대로 두고 「ELFORM -> 23」 · 「changed to 2」 라고 말했다(rc 0 — hex20 은 8 절점 ELFORM 의 섹션에 20 절점 카드를 써 깨진 덱)
+    std::unordered_map<size_t, std::pair<bool, int>> sectionCard1;   // 줄 → (솔리드 섹션인가, SECID)
+    std::unordered_map<size_t, int> sectionCard1Width;                // 줄 → 그 블록의 칸 폭(10 · 20)
+    if (!solidSectionElforms_.empty() || !shellSectionElforms_.empty()) {
+        for (const auto& blk : cur_sectionBlocks(rawLines_)) {
+            const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
+            const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+            if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL") continue;   // 옵션 섹션(EFG · SPG · MISC · PERI …)은 예전처럼 두지 않는다
+            for (const auto& st : blk.sets) {
+                sectionCard1[blk.rows[st.a + blk.t]] = {base == "*SECTION_SOLID", st.id};
+                sectionCard1Width[blk.rows[st.a + blk.t]] = blk.w;
+            }
+        }
+    }
     std::unordered_map<size_t, std::string> variantLineReplace;   // 옵션 변형 카드의 절점 줄 → 새 줄(disconnect · D17)
     std::unordered_set<size_t> variantLineDrop;                    // 차수를 내린 변형 카드의 남는 절점 줄(2026-12-04)
     struct MovedCard { int eid, pid; std::vector<int> nodes; };
@@ -6344,7 +6360,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 continue;
             }
 
-            // Track *SECTION_SOLID for ELFORM rewriting
+            // Track *SECTION_SOLID for the PERI swap(ELFORM 고쳐 쓰기는 sectionCard1 — `_TITLE` · 쌓인 묶음까지)
             if (upper.find("*SECTION_SOLID") == 0 && upper.find("*SECTION_SOLID_") == std::string::npos) {
                 inSectionSolid = true;
                 sectionSolidDataLine = 0;
@@ -6368,14 +6384,6 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             } else if (inSectionSolid && deckscan::isKeywordLine(line)) {
                 inSectionSolid = false;
                 skipSectionSolidPeri = false;
-            }
-
-            // Track *SECTION_SHELL for ELFORM rewriting
-            if (upper.find("*SECTION_SHELL") == 0 && upper.find("*SECTION_SHELL_") == std::string::npos) {
-                inSectionShell = true;
-                sectionShellDataLine = 0;
-            } else if (inSectionShell && deckscan::isKeywordLine(line)) {
-                inSectionShell = false;
             }
 
             if (upper.substr(0, 5) == "*NODE") {
@@ -6934,54 +6942,41 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             output << line << "\n";
         }
         else {
-            // *SECTION_SOLID ELFORM rewrite for TET10/HEX20 conversion
+            // Peridynamics(disconnect full): 맨 *SECTION_SOLID 의 첫 데이터 줄이 그 SECID 면 건너뛴다(SECTION_SOLID_PERI 는 addedKeywordBlocks_ 로)
             if (inSectionSolid && !isCommentLine(line) && !line.empty() &&
-                line.find_first_not_of(" \t") != std::string::npos &&
-                (!solidSectionElforms_.empty() || !periSectionIds_.empty())) {
+                line.find_first_not_of(" \t") != std::string::npos && !periSectionIds_.empty()) {
                 sectionSolidDataLine++;
                 if (sectionSolidDataLine == 1) {
                     try {
-                        // 10 칸 카드 — LONG(키워드 폭 20)이면 20 칸이다(2026-11-22 · 예전엔 10 칸 자리에 써 LONG 덱의 ELFORM 이 그대로였다)
+                        // 10 칸 카드 — LONG(키워드 폭 20)이면 20 칸이다(2026-11-22)
                         const int cw = curSecFw >= 20 ? 20 : 10;
                         int secId = std::stoi(line.substr(0, cw));
-                        // Peridynamics: skip this section (SECTION_SOLID_PERI added via addedKeywordBlocks_)
                         if (periSectionIds_.count(secId)) {
                             skipSectionSolidPeri = true;
                             continue;  // Skip data line 1
                         }
-                        auto sit = solidSectionElforms_.find(secId);
-                        if (sit != solidSectionElforms_.end()) {
-                            std::string modified = line;
-                            if ((int)modified.size() < 2 * cw) modified.resize(2 * cw, ' ');
-                            std::ostringstream ef;
-                            ef << std::setw(cw) << sit->second;
-                            modified.replace(cw, cw, ef.str());
-                            output << modified << "\n";
-                            continue;
-                        }
                     } catch (...) {}
                 }
             }
-            // *SECTION_SHELL ELFORM rewrite for QUAD8/TRIA6 conversion
-            if (inSectionShell && !isCommentLine(line) && !line.empty() &&
-                line.find_first_not_of(" \t") != std::string::npos &&
-                !shellSectionElforms_.empty()) {
-                sectionShellDataLine++;
-                if (sectionShellDataLine == 1) {
-                    try {
-                        const int cw = curSecFw >= 20 ? 20 : 10;   // LONG 이면 20 칸
-                        int secId = std::stoi(line.substr(0, cw));
-                        auto sit = shellSectionElforms_.find(secId);
-                        if (sit != shellSectionElforms_.end()) {
-                            std::string modified = line;
-                            if ((int)modified.size() < 2 * cw) modified.resize(2 * cw, ' ');
-                            std::ostringstream ef;
-                            ef << std::setw(cw) << sit->second;
-                            modified.replace(cw, cw, ef.str());
-                            output << modified << "\n";
-                            continue;
-                        }
-                    } catch (...) {}
+            // 섹션 ELFORM 고쳐 쓰기(convert · elform) — 묶음의 Card 1 둘째 칸(10 칸 · LONG 이면 20 칸 · 콤마 줄은 둘째 콤마 칸). 자리는 위 sectionCard1
+            if (auto sc = sectionCard1.find(i); sc != sectionCard1.end() && !skipSectionSolidPeri) {
+                const auto& mp = sc->second.first ? solidSectionElforms_ : shellSectionElforms_;
+                if (auto sit = mp.find(sc->second.second); sit != mp.end()) {
+                    std::string modified = line;
+                    if (modified.find(',') != std::string::npos) {   // 자유 형식 — 둘째 칸만 바꾼다(예전엔 10 칸 자리에 덮어써 콤마 줄을 망가뜨렸다)
+                        const size_t c1 = modified.find(',');
+                        const size_t c2 = modified.find(',', c1 + 1);
+                        modified = modified.substr(0, c1 + 1) + std::to_string(sit->second) +
+                                   (c2 == std::string::npos ? std::string() : modified.substr(c2));
+                    } else {
+                        const int cw = sectionCard1Width[i];
+                        if ((int)modified.size() < 2 * cw) modified.resize(2 * cw, ' ');
+                        std::ostringstream ef;
+                        ef << std::setw(cw) << sit->second;
+                        modified.replace(cw, cw, ef.str());
+                    }
+                    output << modified << "\n";
+                    continue;
                 }
             }
             if (!skipSectionSolidPeri) {

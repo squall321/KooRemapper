@@ -2224,6 +2224,17 @@ elform: 0                # ELFORM 지정 (0=자동)
 | quad8 | QUAD4 | QUAD8 | 23 |
 | tria6 | TRIA3 | TRIA6 | 24 |
 
+### 섹션 ELFORM 은 어디를 고치나 (2026-12-04 · F1)
+
+변환한 파트의 섹션 Card 1 둘째 칸(ELFORM)을 위 표의 값(`elform:` 을 주면 그 값)으로 고칩니다. 섹션 카드는 정본 카드 묶음 가르기(섹션
+번호 훑기 · 묶음째 지우기와 같은 가르기)로 찾습니다 — `*SECTION_SOLID_TITLE` · `*SECTION_SHELL_TITLE` 은 묶음마다 오는 **제목 줄을 건너**
+Card 1 을 고치고(Vol_I *SECTION 「an addition line is read for each section」), 한 블록에 쌓인 둘째 · 셋째 묶음도 저마다 고칩니다. 콤마
+(자유 형식) Card 1 은 둘째 콤마 칸만, LONG · `+` 블록은 둘째 20 칸을 고칩니다. 이 전 판은 맨 `*SECTION_SOLID` · `*SECTION_SHELL` 블록의
+첫 데이터 줄만 보아 `_TITLE` 섹션(말뭉치 `*SECTION_SOLID_TITLE` 177 · `*SECTION_SHELL_TITLE` 27 덱)의 ELFORM 을 그대로 두고 「ELFORM -> 23」
+이라고 말했습니다(종료 코드 0 — hex20 은 8 절점 ELFORM 섹션에 20 절점 두 줄 카드를 써 LS-DYNA 가 둘째 줄을 다음 요소로 읽는 깨진 덱 ·
+`/data` 의 TET4TOTET10 연구 덱 여섯). 콤마 줄은 10 칸 자리에 덮어써 망가뜨렸습니다. 옵션 섹션(`_EFG` · `_SPG` · `_MISC` · `_PERI` …)과
+`*SECTION_TSHELL` 은 예전처럼 고치지 않습니다. 회귀 `test_section_title_elform.py`(T · 16 항).
+
 ---
 
 ## 17. refine — 메시 세분화
@@ -2305,6 +2316,9 @@ target_elform: "2"       # 숫자 또는 별칭
 | `fully_integrated_shell` | 16 |
 | `quad8` | 23 |
 | `tria6` | 24 |
+
+섹션 ELFORM 을 고치는 자리는 convert 와 같습니다(§16 「섹션 ELFORM 은 어디를 고치나」 — `_TITLE` 섹션은 제목 줄을 건너 Card 1 · 쌓인
+묶음도 저마다 · 2026-12-04 · 이 전 판은 `_TITLE` 섹션을 그대로 두고 「ELFORM: changed to 2」 라고 말했다).
 
 ---
 
