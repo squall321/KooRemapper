@@ -17,7 +17,9 @@
 // 면 표는 위상 정본(`topo::facesOf`)이다(TET4 를 육면체 표로 세면 가짜 면이 나온다 — `surfview` 머리말). 2차 솔리드는 그림 op 과 같은
 // 판정(`figure::secondOrderSolidPids`)을 쓰되 **거절하지 않고 그 파트만 뺀다** — 뷰어는 나머지라도 보여야 한다. 뺀 파트와 까닭은 JSON 에
 // 적는다. 보 · 이산 · 질량 요소는 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 둔다(면이 없어 내지 않는다). 리더가 읽지 않는
-// 솔리드 · 셸 변형(`_ORTHO` · `_H20` · COMPOSITE …)도 같은 걸음으로 세어 `skipped.unread_elements` 에 적는다 — 그 파트는 그리지 못한다.
+// 격자 변형(모르는 옵션 · COMPOSITE 를 쌓은 꼴 …)도 같은 걸음으로 세어 `skipped.unread_elements` 에 적는다 — 그 파트는 그리지 못한다.
+// ★옵션 변형(`_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_TSHELL_BETA` · COMPOSITE)은 2026-12-04(D17)부터 리더가 담아 그린다(예전엔 「있다」 고만
+// 적고 그리지 못했다 — 5814b137 의 증상).
 //
 // 산출 형식 — 받는 쪽(백엔드 API · 콘솔 뷰어)이 이 꼴로 읽는다. 바꾸면 version 을 올린다.
 //   <output>_surfmesh.bin  — 리틀 엔디언 · 빈틈 없음: "KRSM" · u32 version(1) · u32 n_vertices · u32 n_triangles · u32 n_parts ·
@@ -227,7 +229,7 @@ struct Tri {
 // ── 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 — 닫힘의 파일을 흘려 읽어 그 블록만 모으고, 공용 걸음(`forEachNonGridElementCard`)이
 //    카드로 가른다. 둘로 나눠 적는다.
 //    · 줄 · 점 요소(보 · 이산 · 안전띠 · 플롯 · 질량) — 면이 없다. `skipped.line_elements` 에 세기만 한다
-//    · 그 밖(리더가 읽지 않는 솔리드 · 셸 · 두께 셸 변형 `_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_TSHELL_BETA` ·
+//    · 그 밖(리더가 읽지 않는 솔리드 · 셸 · 두께 셸 변형 — 2026-12-04 · D17 부터 옵션 변형은 리더가 읽어 여기 오지 않는다 · 모르는 옵션 ·
 //      모르는 족) — 면이 있을 수 있는데 메시에 없다. `skipped.unread_elements` 에 키워드별로 적는다(리뷰 12-02 — 예전엔 그 파트가
 //      말없이 사라졌고, 그런 카드만 있는 덱은 「기하가 없다」 는 거짓 말로 거절했다)
 //    카드 줄 수를 모르는 변형은 공용 걸음이 데이터 줄마다 하나로 센다 — 그 수는 상한이고 그렇다고 적는다. 폭은 주 덱의 첫 `*KEYWORD`

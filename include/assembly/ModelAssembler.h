@@ -49,6 +49,14 @@ public:
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★옵션 변형 요소(`Mesh::elementVariants` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE)를 새 요소로
+    // 바꿔 끼우거나(refine · split · restack · merge · fillet 의 야코비안 고침) 차수를 바꾸는(convert · elform 의 올림 · 내림) op 은 덧카드
+    // (ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 카드에 물려줄 규칙이 아직 없다 — 대상 파트(빈 목록이면 모든 파트)에 그런 요소가
+    // 있으면 errorMessage_ 를 채우고 true(거절 · rc 1). 2026-12-04(D17) 전엔 리더가 그 요소를 메시에 담지 않아 op 이 보지 못하고 건너뛰었다
+    bool variantTargetsRefused(const std::vector<int>& pids, const std::string& opName);
+    // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
+    std::vector<int> jacobianVariantSkipped_;
+    bool refuseJacobianVariants();
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
@@ -56,8 +64,8 @@ public:
     const std::vector<fragment::Map>& mergedMaps() const { return mergedMaps_; }
     // 이 덱(인클루드 닫힘까지 센 커서)의 번호 최대값 — `id_floor` 가 StepForge 조각의 시작 번호로 낸다(요청 때 발행)
     // ★요소는 **모든 족**을 센다(2026-11-07) — 격자(솔리드 · 셸 · 티쉘)에 더해 보 · 이산 · 질량 · 안전띠 · 플롯 요소와 줄 수를
-    //   모르는 변형 · 리더가 안 읽는 솔리드 · 티쉘 옵션 변형(`_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA`)까지
-    //   (`maxAuxElementId_`). 11-07 답신이 StepForge 에 「바닥은 빔 · 이산 · 질량 요소까지 센다」고 했다 —
+    //   모르는 변형까지(`maxAuxElementId_`) — 솔리드 · 티쉘 옵션 변형(`_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA`)은 2026-12-04(D17)
+    //   부터 리더가 담아 `maxElementId_` 가 센다. 11-07 답신이 StepForge 에 「바닥은 빔 · 이산 · 질량 요소까지 센다」고 했다 —
     //   `id_floor` · `cad_solid_merge_to_deck` · `apply_carryover_plan` 이 이 값을 본다. 다른 op 의 새 요소 번호(`maxElementId_`)는 그대로다.
     struct IdMaxima { int node = 0, elem = 0, part = 0, section = 0, material = 0, set = 0; };
     IdMaxima idMaxima() const {
@@ -306,8 +314,8 @@ private:
     int maxSectionId_;
     int maxMaterialId_;
     int maxSetId_;       // max *SET_* ID across all set types (SEGMENT, NODE, PART, etc.)
-    // 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드(보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형 · 리더가 안 읽는
-    // 솔리드 · 티쉘 옵션 변형 — `gridReaderReadsKeyword`)의 EID 최대값 —
+    // 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드(보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형 — `gridReaderReadsKeyword` ·
+    // 옵션 변형은 2026-12-04(D17) 부터 리더가 담는다)의 EID 최대값 —
     // 주 덱과 인클루드 닫힘(`nonGridElementMaxId`). `idMaxima()` 의 바닥에만 든다(새 요소 번호 커서는 `maxElementId_`).
     int maxAuxElementId_ = 0;
 

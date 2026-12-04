@@ -90,7 +90,8 @@ public:
 
     /**
      * 그렇게 쓴 뒤 — 그 덱의 격자 족(솔리드 · 셸 · 두께 셸) 블록 가운데 리더가 읽지 않아(`gridReaderReadsKeyword`) 메시에도 산출에도
-     * **없는** 변형. 빔 같은 격자 밖 족은 세지 않는다.
+     * **없는** 변형(모르는 옵션 · COMPOSITE 를 쌓은 꼴 — 옵션 변형은 2026-12-04 · D17 부터 리더가 읽어 `writeVariantSections` 가 쓴다).
+     * 빔 같은 격자 밖 족은 세지 않는다.
      * 키워드(대문자 · 접미사 뗌)마다 블록 수와 데이터 줄 수(주석 · 빈 줄은 뺀다)를 처음 나온 차례로 준다 — 부르는 쪽이 경고로 찍는다
      * (2026-11-21 — tetremesh 가 `*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_SOLID_ORTHO` 블록을 rc 0 · 말 없이 뺐다).
      */
@@ -129,6 +130,9 @@ private:
     // 원본 없는 쓰기(`writeFile`)에서만 — 셸(QUAD4)은 `*ELEMENT_SHELL`(EID PID N1-N4), 두께 셸(`Mesh::thickShellIds`)은 `*ELEMENT_TSHELL`
     // (EID PID N1-N8). `writeElementSection` 은 둘 다 `*ELEMENT_SOLID` 로 쓰지 않는다(2026-11-08 — 셸이 겹친 육면체 · 두께 셸이 솔리드가 됐다)
     void writeShellSections(std::ostream& file, const Mesh& mesh);
+    // 옵션 변형 요소(`Mesh::elementVariants` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE)를 그 키워드 ·
+    // 덧카드째(원본 없는 쓰기 `writeFile` 에서만 — 원본을 따라 쓰는 쓰기는 원본 블록을 그대로 옮긴다 · D17)
+    void writeVariantSections(std::ostream& file, const Mesh& mesh);
     void copyShellBlocks(std::ostream& file, std::istream& src);   // `setVerbatimShellSource` 의 덱에서
 
     std::string formatDouble(double value) const;

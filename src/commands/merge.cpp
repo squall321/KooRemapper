@@ -93,6 +93,7 @@ struct mg_Vec3 { double x, y, z; };
 struct mg_Elem {
     int id, pid;
     int nid[8];
+    bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
 };
 
 struct mg_PartInfo {
@@ -412,6 +413,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int mgDeckFw = 8, mgKwFw = 8;
     bool mgKwSeen = false;
     KooRemapper::ElementKeywordInfo mgElemInfo;
+    bool mgElemVariant = false;   // 지금 *ELEMENT_SOLID 블록이 옵션 변형인가(D17)
     KooRemapper::ElementCardSpan mgSpan;
     std::vector<std::string> mgCard1;
     int mgCardLine = 0, mgCardRemaining = 0, mgNodeK = 0;
@@ -444,6 +446,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 inNode = true;
             } else if (up.find("*ELEMENT_SOLID") == 0) {
                 inElemSolid = true;
+                mgElemVariant = KooRemapper::gridVariantKeyword(trimmed);
                 mgElemInfo = KooRemapper::parseElementKeyword(trimmed);
                 mgKwFw = KooRemapper::keywordFieldWidth(trimmed, mgDeckFw);
             } else if (up.find("*PART") == 0 && up.find("*PART_CONTACT") == std::string::npos) {
@@ -519,6 +522,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 mgCardLine = 0;
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
+                mgCur.variant = mgElemVariant;
                 mgCur.id = KooRemapper::deckscan::fieldInt(mgCard1, 0);
                 mgCur.pid = KooRemapper::deckscan::fieldInt(mgCard1, 1);
                 mgNodeK = 0;
@@ -994,6 +998,21 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             continue;
         }
         console.info("  Elements: " + std::to_string(grpElemIds.size()));
+        // ★옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 합친 요소에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이
+        //   아직 없다 — 그 그룹은 합치지 않는다(rc 1 · 출력 없음 · assemble 의 merge 와 같다 · D17 2026-12-04). 예전엔 맨 솔리드로 다시 써
+        //   방향 카드가 말없이 사라졌다
+        {
+            size_t nv = 0;
+            int firstV = 0;
+            for (int eid : grpElemIds)
+                if (mdl.elems[eid].variant && !nv++) firstV = eid;
+            if (nv > 0) {
+                console.error("  옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) + ")가 있다 — 합친 요소에 덧카드"
+                              "(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없어 합치지 않는다(D17)");
+                groupFailed = true;
+                continue;
+            }
+        }
 
         for (int pid : grp.pids) mergePidSet.insert(pid);
 

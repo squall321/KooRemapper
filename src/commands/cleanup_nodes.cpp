@@ -222,6 +222,8 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
     int cardRemaining = 0, cardLineIdx = 0;
     std::vector<std::string> card1;
     bool elemOpaque = false;
+    bool elemComposite = false;   // COMPOSITE 계열 — Card 1 뒤 층 카드(`compositePlyLine`)가 이어진다(D17 · 2026-12-04)
+    bool compositeCard1 = false;  // 그 블록에서 Card 1 을 읽었다(첫 데이터 줄은 늘 Card 1)
     // 보·질량·이산 족 — 공용 판정기의 **별도 축**이 칸 자리를 안다(헤더의 인용 참조).
     KooRemapper::AuxElementCard aux;
     int auxRemaining = 0, auxLineIdx = 0;
@@ -270,7 +272,11 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
             }
             if (starts(kw, "*ELEMENT")) {
                 info = KooRemapper::parseElementKeyword(line);
-                elemOpaque = (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
+                // COMPOSITE(쌓지 않은 꼴)는 리더 · 색인과 같은 층 카드 규칙으로 읽는다 — Card 1 의 N1-N8 만 절점이다(층 카드는 MID · 두께 ·
+                //   각). 예전엔 모르는 변형으로 보아 줄의 정수를 다 절점으로 세어(PID · MID 까지) 되읽기가 「요소 참조 미정의」 로 멈췄다
+                elemComposite = info.dataDependent && KooRemapper::gridVariantKeyword(line);
+                compositeCard1 = false;
+                elemOpaque = !elemComposite && (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
                 aux = elemOpaque ? KooRemapper::auxElementCard(line) : KooRemapper::AuxElementCard();
                 auxRemaining = 0;
                 mode = Mode::ELEM;
@@ -324,6 +330,17 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
                 }
                 ++auxLineIdx;
                 if (--auxRemaining <= 0) auxRemaining = 0;
+                continue;
+            }
+            if (elemComposite) {
+                if (g == std::string::npos) continue;                                       // 층 사이 빈 줄
+                if (compositeCard1 && KooRemapper::compositePlyLine(line, fw)) continue;    // 층 카드 — 절점 칸이 없다
+                const auto f = cardFields(line, fw);
+                for (size_t q = 2; q < 10 && q < f.size(); ++q) {
+                    const int v = fieldInt(f, q);
+                    if (v > 0) sc.byElement.push_back(v);
+                }
+                compositeCard1 = true;
                 continue;
             }
             if (elemOpaque) {

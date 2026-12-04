@@ -295,7 +295,8 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     // 4. Check which IDs are shared with other PARTs
     bool hgidShared  = msw_isShared(modelLines, 4, tp.hgid,  targetPid);
     bool secidShared = msw_isShared(modelLines, 1, tp.secid, targetPid);
-    bool midShared   = msw_isShared(modelLines, 2, tp.mid,   targetPid);
+    // COMPOSITE 층이 그 MID 를 가리키면 쓰이는 것이다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
+    bool midShared   = msw_isShared(modelLines, 2, tp.mid,   targetPid) || KooRemapper::compositePlyMids(modelLines).count(tp.mid) > 0;
     console.println("[matswap] ID sharing -> MID:" + std::string(midShared?"shared":"orphan") +
                     "  SECID:" + std::string(secidShared?"shared":"orphan") +
                     "  HGID:" + std::string(hgidShared?"shared":"orphan"));

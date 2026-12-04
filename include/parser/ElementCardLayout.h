@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,10 @@ struct ElementKeywordInfo {
     std::string keyword;          // 정규화(대문자, 접미사·꼬리글 제거)한 키워드
     // --- 솔리드 ---
     int  optionNodes = 0;         // H20/T15/... 옵션이 정한 절점 수. 0 = 옵션이 말하지 않음
+    // 변환 옵션(TET4TOTET10 · H8TOH20 · H8TOH27 · H8TOH64 — Remark 1, 164017-164034) — 덱에는 원래 4 · 8 절점이 든다. LS-DYNA 가 읽은 뒤
+    // 중간절점을 지으므로 그 파트의 ELFORM(23 · 16 …)이 말하는 절점 수로 카드 줄 수를 정하면 안 된다(2026-12-04 · D17 — 예전엔 ELFORM 23
+    // 파트의 H8TOH20 카드를 세 줄로 셌다)
+    bool conversion = false;
     // --- 공통 ---
     int  extraCards = 0;          // 노드 카드 뒤에 반드시 따라오는 고정 카드 수
     bool thicknessCard = false;   // shell: THICKNESS/BETA/MCID → Card 2(중간절점이면 Card 3 도)
@@ -291,31 +296,51 @@ std::string gridReaderKeywordName(const std::string& keywordLine);
 // `KFileReader` 가 메시에 담는 요소 키워드인가 — 그 리더의 키워드 분기(`KFileReader::parseFile`)와 **같은 판정**이다
 // (키워드 토큰도 그 리더처럼 `*` 뒤 영숫자 · `_` · `-` 를 대문자로 모은다).
 //   담는다 — `*ELEMENT_SOLID`·`_SOLID_TITLE`·`*ELEMENT_TSHELL`·`_TSHELL_TITLE`(맨 이름 그대로) · `*ELEMENT_SHELL` 로
-//            시작하고 `parseElementKeyword` 가 줄 수를 확정하는 셸 변형
-//   안 담는다 — 솔리드 · 티쉘의 옵션 변형(`_ORTHO` · `_DOF` · `_H20`·`_T15`·`_P21`·`_H27`·`_P40`·`_H64` · `_H8TOH20` ·
-//            `_TET4TOTET10` · `*ELEMENT_TSHELL_BETA` …). `parseElementKeyword` 가 줄 수를 알아도(supported) 메시에 **없다**.
+//            시작하고 `parseElementKeyword` 가 줄 수를 확정하는 셸 변형 · ★옵션 변형(`gridVariantKeyword` — 2026-12-04 · D17)
+//   안 담는다 — 옵션을 모르는 변형 · COMPOSITE 를 다른 옵션과 쌓은 변형(`*ELEMENT_SHELL_COMPOSITE_OFFSET` 따위)
 // 왜 있나 (2026-11-07). 격자 밖 걸음이 「parseElementKeyword 가 supported 면 리더가 담는다」고 보아 그 변형을 아무도 세지
 // 않았다 — 번호 바닥(`id_floor` · 조각 삽입 · 이월 적용)이 그 EID 를 몰랐다. 리더 분기가 바뀌면 이것도 바꾼다
-// (`tests/test_DeckContract.cpp` 가 키워드마다 리더로 읽어 대조한다).
+// (`tests/test_DeckContract.cpp` 가 키워드마다 리더로 읽어 대조한다). 2026-12-04 전엔 솔리드 · 두께 셸의 옵션 변형(`_ORTHO` · `_DOF` ·
+// `_H20` … · `*ELEMENT_TSHELL_BETA`)과 COMPOSITE 계열을 담지 않아 그 파트가 메시에 없었다(3D 뷰어가 「있다」 고만 알리고 그리지 못했다)
 bool gridReaderReadsKeyword(const std::string& keywordLine);
+
+// 리더가 메시에 담는 격자 키워드 가운데 **옵션 변형**인가(2026-12-04 · D17 사용자 결정 「리더 전체 확장」).
+//   솔리드 — `_TITLE` 아닌 옵션(`_ORTHO` · `_DOF` · 절점 수 옵션 `_H20` · `_T15` · `_P21` · `_H27` · `_P40` · `_H64` · `_T20` · 변환 옵션
+//            `_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64` · 쌓은 옵션 `_ORTHO_DOF` …)
+//   두께 셸 — `_BETA` · `_COMPOSITE`        셸 — `_COMPOSITE` · `_COMPOSITE_LONG`(다른 옵션과 쌓지 않은 것)
+// 리더는 그 요소를 메시에 담고 블록 키워드와 절점 카드 뒤 덧카드 원문을 `Mesh::elementVariants` 에 둔다 — 쓰는 쪽은 그 키워드 · 덧카드째
+// 되쓴다(맨 `*ELEMENT_SOLID` 로 쓰면 ORTHO 방향 · DOF 스칼라 절점 · BETA · 층이 사라진다). 맨 이름과 셸의 다른 변형(`_THICKNESS` ·
+// `_OFFSET` · `_DOF` … — 예전부터 담았고 쓰는 쪽이 블록을 줄째 옮긴다)은 변형이 아니다
+bool gridVariantKeyword(const std::string& keywordLine);
+
+// COMPOSITE 계열(셸 `_COMPOSITE` · `_COMPOSITE_LONG` · 두께 셸 `_COMPOSITE`)의 층 카드인가 — Card 1 뒤 데이터 줄의 넷째 칸(10 칸 표 ·
+// long 이면 20 칸 · 콤마 줄은 넷째 토큰)이 0 이거나 비었다(Vol_I 162317 · 162354 · 165336-165337 「The fourth field must be zero or blank to
+// be interpreted as a Card 6」). 넷째 칸이 0 이 아닌 줄은 다음 요소의 Card 1 이다 — Card 1 의 그 자리는 절점 N2 · N3 이다. 다만 그 줄이
+// Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의 정수)이 아니면 층 카드로 읽는다(넷째 칸에 MID2 를 둔 설명서 밖 덱 — 층 줄을
+// 요소로 읽어 진짜 요소를 덮지 않는다). 빈 줄 · 주석은 층 카드가 아니다(부르는 쪽이 거른다)
+bool compositePlyLine(const std::string& line, int intFw);
+
+// 덱 줄의 COMPOSITE 블록(쌓지 않은 꼴)이 층 카드로 가리키는 MID 전부 — `_COMPOSITE` 는 칸 1 · 5(MID1 · MID2), `_COMPOSITE_LONG` 은 칸 1
+// (10 칸 표 · long 20). 파트 MID 와 다를 수 있어 「다른 파트가 안 쓰는 MID」 를 지우는 쪽(matswap · matdb)이 쓰임으로 센다(D17 · 2026-12-04)
+std::set<int> compositePlyMids(const std::vector<std::string>& lines);
 
 // ── 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 ──────────────────────────
 //
-// 왜 있나 (2026-11-07). `KFileReader` 는 격자 족(솔리드 · 셸 · 티쉘)의 몇 키워드만 메시에 담는다(`gridReaderReadsKeyword`).
-// 보 · 이산 · 질량 · 안전띠 · 플롯 요소, 줄 수를 모르는 변형(COMPOSITE · `*ELEMENT_INERTIA` …), 리더가 읽지 않는 솔리드 ·
-// 티쉘 옵션 변형(`_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA`)은 메시에 없다 — 그래서 번호 바닥이 그 EID 를
-// 몰랐고(11-07 답신은 「바닥은 빔 · 이산 · 질량까지 센다」고 했다), 이월 적용은 그 요소가 쓰는 절점을 몰랐다.
+// 왜 있나 (2026-11-07). `KFileReader` 는 격자 족(솔리드 · 셸 · 티쉘)의 키워드만 메시에 담는다(`gridReaderReadsKeyword`).
+// 보 · 이산 · 질량 · 안전띠 · 플롯 요소, 줄 수를 모르는 변형(COMPOSITE 를 다른 옵션과 쌓은 꼴 · `*ELEMENT_INERTIA` · 모르는 옵션 …)은
+// 메시에 없다 — 그래서 번호 바닥이 그 EID 를 몰랐고(11-07 답신은 「바닥은 빔 · 이산 · 질량까지 센다」고 했다), 이월 적용은 그 요소가
+// 쓰는 절점을 몰랐다. (솔리드 · 티쉘 옵션 변형 `_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE 는 2026-12-04 · D17 부터
+// 리더가 담아 이 걸음이 건너뛴다.)
 // 두 소비자(바닥 `nonGridElementMaxId` · 이월 적용의 나눠 쓴 절점)가 이 **한 걸음**을 쓴다.
 //   known  — 칸 자리와 카드 줄 수를 안다. 카드마다 한 번(Card 1 줄 — 옵션 카드에 절점이 있으면 카드 끝에서) · EID · PID(없으면 0) · 절점 칸
 //            · 격자 밖 족 — `auxElementCard` 가 안다(절점은 읽기 전부의 합집합 · PID 는 후보 전부 — 위 「읽기들」)
-//            · 리더가 안 읽는 격자 변형 — 줄 수가 PID 에 달리지 않을 때만(절점 수 옵션 `_H20` 등 · 티쉘 `_BETA`) ·
-//              `elementCardSpan` 의 절점 줄 전부
+//            · 리더가 안 읽는 격자 변형 — 줄 수가 PID 에 달리지 않을 때만 · `elementCardSpan` 의 절점 줄 전부(D17 뒤로는 거의 없다 —
+//              리더가 옵션 변형을 담는다)
 //   요소가 아닌 카드(`hasEid=false` — `*ELEMENT_MASS_PART(_SET)`)는 넘기지 않는다(EID · 절점 칸이 없다 — PID 는 IdRefs 가 본다)
 //            · 칸으로 읽지 못한 Card 1(`auxLineUnreadable` — 공백으로 가른 줄)은 그 줄의 정수 전부를 절점 · PID 후보로 넘치게 센다
 //              (`unreadable` · `ints` — 바닥은 그 최대까지 · 2026-11-08 여섯째 검토 S1)
 //   !known — 칸 자리나 카드 줄 수를 모른다. **데이터 줄마다** 한 번 · 그 줄의 첫 칸을 EID 로 넘치게 센다(바닥은 높아질
-//            뿐 낮아지지 않는다). 절점 수 옵션이 없는 솔리드 변형(`_ORTHO` · `_DOF` · `_H8TOH20` · `_TET4TOTET10` …)은
-//            카드 줄 수가 그 PID 의 ELFORM(다른 파일의 `*SECTION_SOLID` 일 수 있다)과 구 포맷 여부에 달려 여기 든다
+//            뿐 낮아지지 않는다). 모르는 옵션의 솔리드 변형 · COMPOSITE 를 쌓은 꼴이 여기 든다
 // 빈 줄은 카드 안에서만 카드다(격자 카드와 같은 규칙) · 주석은 건너뛴다.
 struct NonGridElementCard {
     std::string keyword;        // 대문자 · 접미사 뗌

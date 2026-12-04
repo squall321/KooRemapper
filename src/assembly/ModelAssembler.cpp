@@ -467,8 +467,8 @@ bool ModelAssembler::loadBaseModel(const std::string& filename) {
     // 3. Track max IDs
     maxNodeId_ = baseMesh_.getMaxNodeId();
     maxElementId_ = baseMesh_.getMaxElementId();
-    // 바닥(`idMaxima`)은 리더가 담지 않는 요소 족까지 센다 — 보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형(2026-11-07) ·
-    // 리더가 안 읽는 솔리드 · 티쉘 옵션 변형(`_ORTHO` · `_H20` … · `*ELEMENT_TSHELL_BETA` — `gridReaderReadsKeyword`)
+    // 바닥(`idMaxima`)은 리더가 담지 않는 요소 족까지 센다 — 보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형(2026-11-07 ·
+    // `gridReaderReadsKeyword` — 솔리드 · 티쉘 옵션 변형은 2026-12-04 · D17 부터 리더가 담아 메시가 센다)
     maxAuxElementId_ = nonGridElementMaxId(rawLines_);
     // 스칼라 절점(`*NODE_SCALAR` — 보 `_WARPAGE` 의 SN)도 절점 번호를 차지한다 — 리더는 `*NODE` 만 담는다(셋째 묶음)
     maxNodeId_ = std::max(maxNodeId_, scalarNodeMaxId(rawLines_));
@@ -665,6 +665,43 @@ static std::vector<std::string> ma_definitionHeaders(const std::string& text) {
 static std::string ma_flattenHint() {
     return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
            "고친다. 아니면 그 파일을 model 로 직접 주라";
+}
+
+bool ModelAssembler::variantTargetsRefused(const std::vector<int>& pids, const std::string& opName) {
+    if (baseMesh_.elementVariants.empty()) return false;
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    std::map<std::string, size_t> byKw;   // 키워드 → 수
+    int firstEid = 0, firstPid = 0;
+    for (const auto& [eid, v] : baseMesh_.elementVariants) {
+        if (removedElementIds_.count(eid)) continue;
+        auto it = baseMesh_.elements.find(eid);
+        if (it == baseMesh_.elements.end()) continue;
+        if (!want.empty() && !want.count(it->second.partId)) continue;
+        const std::string kw = (v.kw >= 0 && static_cast<size_t>(v.kw) < baseMesh_.variantKeywords.size())
+                                   ? baseMesh_.variantKeywords[static_cast<size_t>(v.kw)] : std::string("?");
+        ++byKw[kw];
+        if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = it->second.partId; }
+    }
+    if (byKw.empty()) return false;
+    std::string list;
+    for (const auto& [kw, n] : byKw) list += (list.empty() ? "" : " · ") + kw + " " + std::to_string(n) + "개";
+    errorMessage_ = opName + ": 대상에 옵션 변형 요소가 있다(" + list + " — 첫 요소 " + std::to_string(firstEid) + " · PID " +
+                    std::to_string(firstPid) + "). 새 요소로 바꾸거나 차수를 바꾸면 그 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · "
+                    "COMPOSITE 층)를 새 카드에 물려줄 규칙이 아직 없어 바꾸지 않는다 — target_pid(s) 로 그 파트를 빼고 돌린다(D17 · 2026-12-04)"
+                    " — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
+bool ModelAssembler::refuseJacobianVariants() {
+    std::sort(jacobianVariantSkipped_.begin(), jacobianVariantSkipped_.end());
+    std::string ids;
+    for (size_t i = 0; i < jacobianVariantSkipped_.size() && i < 5; ++i) ids += (i ? ", " : "") + std::to_string(jacobianVariantSkipped_[i]);
+    if (jacobianVariantSkipped_.size() > 5) ids += " …";
+    errorMessage_ = "fillet: 음의 야코비안이 된 옵션 변형 요소 " + std::to_string(jacobianVariantSkipped_.size()) + "개(EID " + ids +
+                    ")는 사면체로 쪼개면 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 …)를 물려줄 규칙이 없어 고치지 않는다 — fix_jacobian: false 로 "
+                    "끄거나 그 파트를 빼고 돌린다(D17 · 2026-12-04) — 출력 파일을 쓰지 않았습니다";
+    return false;
 }
 
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
@@ -2295,6 +2332,7 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
 
     ElementKeywordInfo info;
     bool inElem = false;
+    bool composite = false;   // COMPOSITE 계열(다른 옵션과 쌓지 않은 것) — 층 카드가 이어지는 데까지가 한 카드(D17 · 2026-12-04)
     int sectionFw = fw;
     size_t done = 0;   // 앞 카드가 삼킨 줄의 다음 자리 — 카드 줄은 시작 줄 뒤로 이어진다(사이의 주석 줄은 데이터가 아니다)
     std::vector<size_t> own;
@@ -2303,16 +2341,34 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
         if (deckscan::isKeywordLine(line)) {
             info = parseElementKeyword(line);
             inElem = (info.family != ElemFamily::NONE);
+            // ★COMPOSITE 는 줄 수가 층 카드 수로 정해진다 — 리더와 같은 규칙(`compositePlyLine` — 넷째 칸이 0 · 빈칸인 줄이 층)으로 카드를
+            //   가른다. 예전엔 「줄 수를 확정할 수 없는 섹션」 으로 그 요소를 지우거나 고치는 op 을 거절했다(쌓은 꼴은 그대로 거절)
+            composite = inElem && info.dataDependent && gridVariantKeyword(line);
             sectionFw = keywordFieldWidth(line, fw);
-            if (inElem && !info.supported) onOpaqueKw(info);
+            if (inElem && !info.supported && !composite) onOpaqueKw(info);
             continue;
         }
         if (!inElem || !ecIsData(line)) continue;
-        if (!info.supported) { onOpaque(i); continue; }
+        if (!info.supported && !composite) { onOpaque(i); continue; }
         if (i < done) continue;          // 앞 카드가 이미 삼킨 줄
 
         auto f = ecFields(line, sectionFw, strict);
         int eid = ecInt(f, 0), pid = ecInt(f, 1);
+        if (composite) {
+            own.clear();
+            own.push_back(i);
+            size_t j = i + 1;
+            while (j < n) {
+                if (deckscan::isKeywordLine(rawLines[j])) break;
+                if (!ecIsData(rawLines[j])) { ++j; continue; }   // 주석 · 빈 줄은 카드 줄이 아니다(층 사이)
+                if (!compositePlyLine(rawLines[j], sectionFw)) break;
+                own.push_back(j);
+                ++j;
+            }
+            done = own.back() + 1;
+            onCard(i, own, eid, pid, info.family);
+            continue;
+        }
         // 줄 수 사다리는 공용 판정기 한 곳에만 둔다(`parser/ElementCardLayout.h` 의
         // `elementCardSpan`) — 여기 사본이 있었고 `cleanup-nodes` 가 **같은** 판정을 해야 했다.
         // 갈리면 한쪽이 연결 줄로 본 줄을 다른 쪽이 Card 1 로 읽어 절점 참조를 놓친다.
@@ -4101,6 +4157,7 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
+    if (variantTargetsRefused({op.targetPid}, "restack")) return false;   // D17
     // 0-. pid_refs 는 strict|warn 둘뿐이다 — 오타를 조용히 strict 로 떨어뜨리면
     //     'warn 을 줬는데 rc=1' 이 되어 사용자가 이유를 못 찾는다.
     if (!op.pidRefs.empty()) {
@@ -4276,7 +4333,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             if (ix.eidOf[c] > 0 && removedElementIds_.count(ix.eidOf[c])) continue;
             ++inDeck;
         }
-        // 줄 수를 확정하지 못한 섹션(COMPOSITE 등)은 색인이 세지 않는다 — 그 안에 대상 파트가
+        // 줄 수를 확정하지 못한 섹션(COMPOSITE 를 다른 옵션과 쌓은 꼴 등 — 쌓지 않은 COMPOSITE 는 2026-12-04 · D17 부터 층 카드 규칙으로
+        // 센다)은 색인이 세지 않는다 — 그 안에 대상 파트가
         // 들어 있으면 위 수가 0 이어도 '없다' 가 아니다. 그래서 그런 섹션이 있으면 먼저 알린다.
         if (!ix.opaqueKws.empty() && inDeck != static_cast<long long>(partElems.size())) {
             std::set<std::string> u(ix.opaqueKws.begin(), ix.opaqueKws.end());
@@ -4290,10 +4348,9 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         if (inDeck != static_cast<long long>(partElems.size())) {
             errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 요소 카드가 덱에는 " +
                             std::to_string(inDeck) + " 개인데 " + std::to_string(partElems.size()) +
-                            " 개만 읽혔습니다 — 이 도구는 요소마다 8 절점 모서리만 담습니다."
-                            " 20 절점 같은 고차 요소나 *ELEMENT_SOLID_ORTHO·*ELEMENT_SHELL_THICKNESS 처럼"
-                            " 카드가 여러 장인 변형은 다시 만들 수 없습니다 — 조용히 틀린 덱을 내는 대신"
-                            " 여기서 멈춥니다 / element card count mismatch; refusing to restack";
+                            " 개만 읽혔습니다 — 같은 번호의 요소가 다른 족 블록에도 있거나(솔리드 1 · 셸 1 처럼 — 이 도구는"
+                            " 요소를 한 표로 읽어 앞 정의를 잃는다 · info 가 겹친 블록을 짚는다) 칸이 어긋난 카드가 있습니다"
+                            " — 조용히 틀린 덱을 내는 대신 여기서 멈춥니다 / element card count mismatch; refusing to restack";
             return false;
         }
     }
@@ -5928,6 +5985,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     bool endInsertsDone = false;           // *END 앞 덧붙임(셸 · 키워드 블록 · dynain · IGA · DR)을 이미 썼나 — 첫 *END 앞에만
 
     const ElemCardIndex eidx = ecBuildIndex(rawLines_);
+    std::unordered_map<size_t, std::string> variantLineReplace;   // 옵션 변형 카드의 절점 줄 → 새 줄(disconnect · D17)
 
     // 새 노드·새 요소를 덱과 같은 칸 폭으로 쓴다. 8 칸으로 못박으면 i10 덱에서 새 층이
     // 통째로 다른 값으로 읽힌다(Vol_I 19342-19360) — 현장 사고와 같은 모양이다.
@@ -6299,7 +6357,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             //     노드 줄이 고아로 남았고, 두 줄 리더가 그 줄을 다음 요소로 읽어 덱이 밀렸다).
             if (eidx.owner[i] >= 0 && eidx.owner[i] != (int)i) {
                 if (dropCurrentCard) continue;
-                output << line << "\n";
+                auto rp = variantLineReplace.find(i);   // 옵션 변형 카드의 절점 줄을 새 절점으로(아래 disconnect · D17)
+                output << (rp != variantLineReplace.end() ? rp->second : line) << "\n";
                 continue;
             }
             dropCurrentCard = false;
@@ -6365,6 +6424,30 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 continue;
             }
             // Disconnect: modified element nodes (CZM/MEFEM)
+            // ★옵션 변형 카드(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 카드 꼴을 그대로 두고 절점 칸만 바꾼다 — Card 1 · 덧카드(ORTHO 의 A · D ·
+            //   DOF 의 NS)는 원문 그대로, 절점 줄(옛 한 줄 꼴이면 Card 1, 아니면 Card 2)만 새 절점으로(D17 · 2026-12-04). 예전 갈래(아래)는 한 줄
+            //   카드를 쓰고 나머지 줄을 버려 ORTHO 블록이 깨졌다. 2차 변형(`_H20` …)은 중간절점을 옮길 수 없어 거절한다
+            if (elemId > 0 && modifiedElementNodes_.count(elemId) && baseMesh_.variantOf(elemId)) {
+                if (baseMesh_.allNodesOf(elemId)) {
+                    errorMessage_ = "disconnect: 2차 옵션 변형 요소 " + std::to_string(elemId) + " 의 중간절점은 옮기지 못한다 — 그 파트를 빼고 "
+                                    "돌린다(D17) — 출력 파일을 쓰지 않았습니다: " + outputFile;
+                    return false;
+                }
+                const auto& nn = modifiedElementNodes_[elemId];
+                std::ostringstream nl;
+                for (int n = 0; n < 8; ++n) nl << std::setw(curSecFw) << nn[n];
+                const bool legacy = ecFields(line, curSecFw).size() >= 3 && ecInt(ecFields(line, curSecFw), 2) > 0;
+                if (legacy) {
+                    std::ostringstream c1;
+                    c1 << std::setw(curSecFw) << elemId << std::setw(curSecFw) << partIdForCard(line, curSecFw, elemId) << nl.str();
+                    output << c1.str() << "\n";
+                } else {
+                    output << line << "\n";
+                    for (size_t j = i + 1; j < rawLines_.size(); ++j)   // 카드의 둘째 줄(이 카드가 가진 줄 가운데 첫 줄)이 절점 줄이다
+                        if (eidx.owner[j] == (int)i) { variantLineReplace[j] = nl.str(); break; }
+                }
+                continue;
+            }
             if (elemId > 0 && modifiedElementNodes_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 const auto& newNodes = modifiedElementNodes_[elemId];
@@ -6594,18 +6677,32 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
     // 줄 수를 확정하지 못한 섹션 안에 '지워야 할 요소' 가 들어 있으면 손댈 수 없다 —
     // 그대로 두면 지워진 노드를 무는 요소가 살아남는다. 조용히 넘기지 않고 rc=1 이다.
-    if (!removedElementIds_.empty()) {
+    // ★고쳐 쓸 요소(새 절점 · 차수 바꿈)도 같다(D17 · 2026-12-04 — 리더가 COMPOSITE 셸 · 두께 셸을 메시에 담자 disconnect · convert 가 그
+    //   요소를 고칠 것으로 적었는데 쓰기는 그 섹션을 그대로 내보내 말없이 고치지 않았다)
+    auto rewritten = [&](int eid) {
+        return removedElementIds_.count(eid) || modifiedElementNodes_.count(eid) || modifiedShellElementNodes_.count(eid) ||
+               tet10Elements_.count(eid) || hex20Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid) ||
+               downgradeElementIds_.count(eid);
+    };
+    if (!removedElementIds_.empty() || !modifiedElementNodes_.empty() || !modifiedShellElementNodes_.empty() || !tet10Elements_.empty() ||
+        !hex20Elements_.empty() || !quad8Elements_.empty() || !tria6Elements_.empty() || !downgradeElementIds_.empty()) {
         for (size_t i = 0; i < rawLines_.size(); ++i) {
             if (!eidx.opaque[i]) continue;
             auto f = ecFields(rawLines_[i], deckFw);
             int eid = ecInt(f, 0);
-            if (eid <= 0 || removedElementIds_.count(eid) == 0) continue;
+            if (eid <= 0 || !rewritten(eid)) continue;
+            // 층 카드(COMPOSITE)의 첫 칸은 MID 다 — 그 번호의 요소가 그 섹션의 요소일 때만(메시가 안다)
+            {
+                auto it = baseMesh_.elements.find(eid);
+                const auto* v = baseMesh_.variantOf(eid);
+                if (it == baseMesh_.elements.end() || (v == nullptr && removedElementIds_.count(eid) == 0)) continue;
+            }
             std::set<std::string> u(eidx.opaqueKws.begin(), eidx.opaqueKws.end());
             std::string kws;
             for (const auto& k : u) { if (!kws.empty()) kws += ", "; kws += k; }
             errorMessage_ =
-                "지워야 할 요소 " + std::to_string(eid) + " 가 카드 줄 수를 확정할 수 없는 섹션(" + kws +
-                ") 안에 있습니다 — " + eidx.opaqueReason +
+                std::string(removedElementIds_.count(eid) ? "지워야 할 요소 " : "고쳐 쓸 요소 ") + std::to_string(eid) +
+                " 가 카드 줄 수를 확정할 수 없는 섹션(" + kws + ") 안에 있습니다 — " + eidx.opaqueReason +
                 " — 출력 파일을 쓰지 않았습니다: " + outputFile +
                 " / cannot delete an element inside a section with an undeterminable card length";
             return false;
@@ -7671,6 +7768,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
 bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert")) return false;
+    if (variantTargetsRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert")) return false;   // D17
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -7853,6 +7951,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
+    if (variantTargetsRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;   // D17
     if (op.ratio != 2 && op.ratio != 3) {
         errorMessage_ = "Refine ratio must be 2 or 3, got " + std::to_string(op.ratio);
         return false;
@@ -8529,6 +8628,16 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         }
     }
 
+    // ★2차 솔리드는 리더가 안다(2026-12-04 · D17) — 위 토큰 수 짐작은 두 줄 꼴(Card 1 = EID PID)의 1차 솔리드 · 옵션 변형(ORTHO 의 Card 1 ·
+    //   A · D 줄)도 「2차」 로 보아 내림 모드로 들어가 그 카드를 한 줄로 고쳐 썼다(ORTHO 의 방향 줄이 사라진 깨진 블록). 솔리드는 메시가 담은
+    //   2차 요소(전체 절점 · TET10 · 앞 처리가 올린 것)가 있을 때만 2차로 본다. 셸은 그대로(토큰 9 개 이상 — QUAD8 · TRIA6 의 한 줄)
+    hasQuadraticSolid = !tet10Elements_.empty() || !hex20Elements_.empty();
+    for (const auto& [eid, elem] : baseMesh_.elements) {
+        if (hasQuadraticSolid) break;
+        if (removedElementIds_.count(eid)) continue;
+        if (elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid)) hasQuadraticSolid = true;
+    }
+
     if (quadraticElforms.count(targetElform)) {
         mode = Mode::UPGRADE;
     } else if (linearElforms.count(targetElform) && (hasQuadraticSolid || (isShell && hasQuadraticShell))) {
@@ -8595,14 +8704,22 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         // Case C: Quadratic → Linear (mark elements for downgrade)
         // Collect elements from target parts
         int downgradeCount = 0;
+        std::vector<int> variantHit;   // 내릴 2차 솔리드 가운데 옵션 변형(D17 — 덧카드를 한 줄 카드에 물려줄 수 없다)
         for (int pid : targetParts) {
             for (const auto& [eid, elem] : baseMesh_.elements) {
                 if (elem.partId == pid) {
+                    // 솔리드는 2차인 요소만 내린다(1차 솔리드를 한 줄로 고쳐 쓰지 않는다 · D17). 셸은 예전 그대로(쓰기 길이 줄 토큰으로 가른다)
+                    const bool solid = elem.type != ElementType::QUAD4;
+                    if (solid && !(elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid) ||
+                                   tet10Elements_.count(eid) || hex20Elements_.count(eid)))
+                        continue;
+                    if (baseMesh_.variantOf(eid)) { variantHit.push_back(elem.partId); continue; }
                     downgradeElementIds_.insert(eid);
                     downgradeCount++;
                 }
             }
         }
+        if (!variantHit.empty() && variantTargetsRefused(variantHit, "elform")) return false;
 
         infoMessages.push_back("  ELFORM: downgrade to " + std::to_string(targetElform) +
                                " (" + std::to_string(downgradeCount) + " elements)");
@@ -13613,8 +13730,9 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     // (`*MAT_ADD_THERMAL_EXPANSION` 등) · 같은 블록에 쌓인 다른 재질은 둔다 — 예전엔 첫 칸이 그 MID 인 `*MAT_` 블록을 다 지웠다.
     // 지운 뒤에도 그 번호가 쓰이면(길이를 모르는 블록에 쌓였다 · 인클루드에도 있다) 다시 주지 않는다(같은 MID 가 둘이 된다).
     std::set<int> freedMids;
+    const std::set<int> plyMids = compositePlyMids(rawLines_);   // COMPOSITE 층이 가리키는 MID 도 쓰임이다(D17 · 2026-12-04)
     for (int mid : oldMids) {
-        if (mw_isSharedExcludeSet(rawLines_, 2, mid, targetPidSet)) continue;
+        if (mw_isSharedExcludeSet(rawLines_, 2, mid, targetPidSet) || plyMids.count(mid)) continue;
         const auto rm = matids::removeDefinition(rawLines_, mid);
         const bool inIncl = inclMax([mid](const std::vector<std::string>& L) { return matids::inUse(L).count(mid) ? 1 : 0; }) > 0;
         if (!rm.stillUsed && !inIncl) freedMids.insert(mid);
@@ -14790,6 +14908,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::vector<MatchInfo> matches;
     std::set<int> matchedMids;
     std::set<int> orphanMids;   // 모든 파트가 새 MID 로 옮겨 지우기만 하는 재질(DB 카드로 바꿔 넣지 않는다)
+    // COMPOSITE 층이 가리키는 MID 는 파트가 없어도 고아가 아니다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
+    const std::set<int> plyMids = compositePlyMids(rawLines_);
 
     for (int bi = 0; bi < (int)matBlocks.size(); ++bi) {
         auto& blk = matBlocks[bi];
@@ -14813,7 +14933,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
         if (dbMid <= 0) {
             // Skip warning for orphan MAT blocks (all referencing parts reassigned to new MIDs)
-            if (blk.partTitles.empty() && blk.startLine >= 0) {
+            if (blk.partTitles.empty() && blk.startLine >= 0 && !plyMids.count(blk.mid)) {
                 // Mark orphan MAT block for deletion
                 matchedMids.insert(blk.mid);
                 orphanMids.insert(blk.mid);
@@ -17996,6 +18116,7 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
         return false;
     }
 
+
     // Common helpers — build addedNodes index for O(1) lookup
     std::unordered_map<int, int> addedNodeIdx;
     for (int i = 0; i < (int)addedNodes_.size(); ++i)
@@ -18644,6 +18765,7 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
 
         laplacianSmoothInterior(pidsToProcess, op.smoothIter);
         if (op.fixJacobian) fixNegativeJacobianElements(pidsToProcess);
+        if (!jacobianVariantSkipped_.empty()) return refuseJacobianVariants();
         return true;
     }
 
@@ -18789,6 +18911,7 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
 
     laplacianSmoothInterior(pidsToProcess, op.smoothIter);
     if (op.fixJacobian) fixNegativeJacobianElements(pidsToProcess);
+    if (!jacobianVariantSkipped_.empty()) return refuseJacobianVariants();
     return true;
 }
 
@@ -18992,6 +19115,9 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 
         auto metrics = checker.checkHex8(nodes);
         if (metrics.minJacobian <= ElementQualityChecker::MIN_JACOBIAN_ERROR) {
+            // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)은 사면체로 쪼개면 덧카드(재질 방향 …)를 물려줄 규칙이 없다 — 쪼개지 않고 적어 두면
+            // 부르는 쪽(applyFillet)이 거절한다(D17 · 2026-12-04)
+            if (baseMesh_.variantOf(eid)) { jacobianVariantSkipped_.push_back(eid); continue; }
             badBaseEids.push_back(eid);
             negCount++;
         }
@@ -19579,6 +19705,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
 bool ModelAssembler::applySplit(const SplitOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split")) return false;
+    if (variantTargetsRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split")) return false;   // D17
     int N = op.divisions;
     if (N < 2) {
         errorMessage_ = "split: divisions must be >= 2";
@@ -20034,6 +20161,7 @@ struct MgFaceKeyHash {
 bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.pids, "merge")) return false;
+    if (variantTargetsRefused(op.pids, "merge")) return false;   // D17
     infoMessages.clear();
 
     if (!op.pidRefs.empty()) {

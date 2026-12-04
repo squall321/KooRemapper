@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -483,6 +484,23 @@ int runTetRemesh(const std::string& configPath,
             console.error("리메시 뒤의 셸 · 두께 셸 요소가 읽은 것과 다르다 — 그 블록은 읽은 덱에서 그대로 옮기므로 산출을 쓰지 않는다");
             return 1;
         }
+        // ★옵션 변형 솔리드(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)를 리메시가 지웠으면(패치에 들어 새 사면체로 바뀌었다) 쓰지 않는다 — 새 요소에
+        //   덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없다(D17 · 2026-12-04). 예전엔 리더가 그 요소를 읽지 않아 패치에도
+        //   들지 않았다
+        {
+            std::vector<int> gone;
+            for (const auto& [eid, v] : mesh.elementVariants)
+                if (!mesh.elements.count(eid)) gone.push_back(eid);
+            if (!gone.empty()) {
+                std::sort(gone.begin(), gone.end());
+                std::string ids;
+                for (size_t i = 0; i < gone.size() && i < 5; ++i) ids += (i ? ", " : "") + std::to_string(gone[i]);
+                console.error("리메시가 옵션 변형 요소 " + std::to_string(gone.size()) + "개(EID " + ids + (gone.size() > 5 ? " …" : "") +
+                              ")를 새 사면체로 바꿨다 — 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 …)를 물려줄 규칙이 아직 없어 산출을 쓰지 "
+                              "않는다. target_pids · element_ids 로 그 파트를 빼고 돌린다(D17)");
+                return 1;
+            }
+        }
         KFileWriter writer;
         writer.setNewline(KooRemapper::deck_newline::detect(modelOrig));   // 원본 덱의 개행
         writer.setIdFieldWidth(reader.deckFieldWidth());   // 덱이 선언한 칸 폭으로(`*KEYWORD` 도 그 폭을 선언한다)
@@ -491,8 +509,9 @@ int runTetRemesh(const std::string& configPath,
             console.error("Failed to write output: " + writer.getErrorMessage());
             return 1;
         }
-        // 리더가 읽지 않는 격자 변형 블록(솔리드 · 셸 · 두께 셸)은 메시에 없다 — 산출은 그대로 두고 빠진 것을 키워드 · 줄 수로
-        // 알린다(2026-11-21). 솔리드 변형은 다시 나누지도 않았다
+        // 리더가 읽지 않는 격자 변형 블록(솔리드 · 셸 · 두께 셸 — 2026-12-04 · D17 부터 옵션 변형 `_ORTHO` · `_DOF` · `_H20` · BETA ·
+        // COMPOSITE 는 읽어 메시에서 그 키워드째 쓴다. 남은 것은 모르는 옵션 · COMPOSITE 를 다른 옵션과 쌓은 꼴)은 메시에 없다 — 산출은
+        // 그대로 두고 빠진 것을 키워드 · 줄 수로 알린다(2026-11-21). 솔리드 변형은 다시 나누지도 않았다
         for (const auto& b : writer.skippedGridVariants()) {
             const bool solid = b.keyword.rfind("ELEMENT_SOLID", 0) == 0;
             console.warning(std::string("리더가 읽지 않는 ") + (solid ? "솔리드" : "셸") + " 변형 블록은 산출에 싣지 않았다 — *" +

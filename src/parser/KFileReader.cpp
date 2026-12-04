@@ -27,6 +27,7 @@ static void addReadElement(Mesh& mesh, const Element& e) {
         ++mesh.readerLostElements[it->second.partId];
         mesh.solidAllNodes.erase(e.id);
         mesh.thickShellIds.erase(e.id);
+        mesh.elementVariants.erase(e.id);   // 옵션 변형의 덧카드도 앞 요소 것이다(D17)
     }
     mesh.addElement(e);
 }
@@ -268,11 +269,13 @@ Mesh KFileReader::readFile(const std::string& filename) {
 //   · 25·26·27·28 — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
 //     앞 8칸을 담고 기하는 거절한다(`figure::secondOrderSolidPids`). 짐작한 코너로 그럴듯한 값을 내는 것이 가장 나쁘다.
 // 칸이 하나라도 0 이면 모자란 카드다 — `partIncompleteSolids` 에 센다(그 파트의 기하도 거절된다).
-void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all) {
+void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count) {
     const auto efIt = mesh_.partSolidElform.find(pid);
     const int ef = efIt == mesh_.partSolidElform.end() ? 0 : efIt->second;
     const auto hoIt = pidHighOrderNodes_.find(pid);
-    const size_t want = hoIt == pidHighOrderNodes_.end() ? all.size() : static_cast<size_t>(hoIt->second);
+    // 절점 수 — 부르는 쪽이 정했으면 그것(옵션 변형의 `_H20` … 은 키워드가 정한다 · D17), 아니면 그 파트의 ELFORM, 그도 없으면 읽은 칸 수
+    const size_t want = count > 0 ? static_cast<size_t>(count)
+                      : hoIt == pidHighOrderNodes_.end() ? all.size() : static_cast<size_t>(hoIt->second);
     std::vector<int> full = all;
     full.resize(want, 0);
     bool complete = full.size() >= 4;
@@ -416,6 +419,13 @@ bool KFileReader::parseFile(std::ifstream& file) {
             }
             else if (currentKeyword_ == "NODE") {
                 if (!parseNodeSection(file)) {
+                    return false;
+                }
+            }
+            else if (gridVariantKeyword(currentKeywordLine_)) {
+                // ★옵션 변형(2026-12-04 · D17 사용자 결정 「리더 전체 확장」) — 예전엔 아래 「모르는 키워드」 로 건너뛰어 그 파트가 메시에
+                //   없었다(3D 뷰어 · info · modelmeta 가 그 요소를 몰랐다). 맨 이름 · 셸의 줄 수 변형은 예전 갈래 그대로다
+                if (!parseElementVariantSection(file)) {
                     return false;
                 }
             }
@@ -1144,6 +1154,123 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
         reportProgress(file.tellg());
     }
 
+    return true;
+}
+
+// 옵션 변형 블록 하나를 읽는다(2026-12-04 · D17). 카드 경계는 정본이 정한다 — 솔리드 · 두께 셸 BETA 는 `elementCardSpan`(Card 1 의 칸 ·
+// 그 파트의 ELFORM 이 말하는 절점 수 — 변환 옵션은 원래 절점), COMPOSITE 는 Card 1 뒤 층 카드(`compositePlyLine`)가 이어지는 데까지.
+// 카드 안의 빈 줄은 카드 한 줄이고(격자 색인 `ecWalk` 와 같다) 주석은 건너뛴다. 절점은 정본의 절점 줄 · 칸에서 읽는다 —
+//   솔리드: 절점 수 옵션(`_H20` …)이나 그 파트의 고차 ELFORM 이면 2차 솔리드(`addSecondOrderSolid` — 코너 자리 + 전체 절점), 아니면 앞 8 칸
+//           (사면체 · 쐐기는 맨 `*ELEMENT_SOLID` 와 같은 판정) · 두께 셸: N1..N8(`thickShellIds`) · 셸: N1..N4(QUAD4 — 맨 셸과 같은 꼴)
+// 절점 카드 뒤의 덧카드(ORTHO 의 A · D · DOF 의 NS · BETA · 층)는 원문 그대로 `Mesh::elementVariants` 에 — 쓰는 쪽이 키워드째 되쓴다.
+// 카드가 모자라게 끝나면(키워드 · 파일 끝) 있는 것만 담는다(빈 절점 칸은 0 — 2차 솔리드는 `partIncompleteSolids` 에 센다)
+bool KFileReader::parseElementVariantSection(std::ifstream& file) {
+    const ElementKeywordInfo info = parseElementKeyword(currentKeywordLine_);
+    const int fw = sectionFieldWidth();
+    const int kwIdx = mesh_.variantKeywordIndex(info.keyword);
+    const bool composite = info.dataDependent;
+    std::streampos lastPos;
+    // 다음 줄을 읽는다 — 주석은 건너뛴다. 키워드 줄이면 되돌리고 false
+    auto nextLine = [&](std::string& out) -> bool {
+        while (true) {
+            lastPos = file.tellg();
+            if (!std::getline(file, out)) return false;
+            currentLine_++;
+            linesProcessed_++;
+            if (!out.empty() && out.back() == '\r') out.pop_back();
+            if (isCommentLine(out)) continue;
+            if (isKeywordLine(out)) {
+                file.clear();
+                file.seekg(lastPos);
+                currentLine_--;
+                linesProcessed_--;
+                return false;
+            }
+            return true;
+        }
+    };
+    std::string pending;   // COMPOSITE — 층 카드를 엿보다 읽은 다음 요소의 Card 1
+    bool havePending = false;
+    while (true) {
+        std::string card1;
+        if (havePending) { card1 = pending; havePending = false; }
+        else if (!nextLine(card1)) break;
+        if (card1.find_first_not_of(" \t") == std::string::npos) continue;   // 카드 밖의 빈 줄
+        const std::vector<std::string> f = deckscan::cardFields(card1, fw);
+        const int eid = parseInt(f.empty() ? std::string() : f[0]);
+        const int pid = f.size() > 1 ? parseInt(f[1]) : 0;
+        int pidN = 0;   // 그 파트의 고차 ELFORM 이 말하는 절점 수(솔리드 · 변환 옵션 아님 — 변환 옵션 카드는 원래 절점이다)
+        if (info.family == ElemFamily::SOLID && !info.conversion) {
+            auto it = pidHighOrderNodes_.find(pid);
+            if (it != pidHighOrderNodes_.end()) pidN = it->second;
+        }
+        std::vector<std::string> card{card1};
+        ElementCardSpan span;
+        bool ended = false;
+        if (composite) {
+            span.lines = 1; span.nodeFirst = 0; span.nodeLines = 1; span.nodeFieldSkip = 2;
+            std::string more;
+            while (nextLine(more)) {
+                if (more.find_first_not_of(" \t") == std::string::npos) continue;   // 층 카드 사이 빈 줄은 건너뛴다
+                if (!compositePlyLine(more, fw)) { pending = more; havePending = true; break; }
+                card.push_back(more);
+            }
+        } else {
+            span = elementCardSpan(info, f, pidN);
+            while (static_cast<int>(card.size()) < span.lines) {
+                std::string more;
+                if (!nextLine(more)) { ended = true; break; }
+                card.push_back(more);   // 카드 안의 빈 줄도 한 줄이다
+            }
+        }
+        if (eid > 0) {
+            // 절점 — 정본의 절점 줄(카드 안 차례)과 칸. 한 줄에 열 칸(8칸 표)까지
+            std::vector<int> nodes;
+            for (int k = span.nodeFirst; k < span.nodeFirst + span.nodeLines; ++k) {
+                const size_t from = (k == span.nodeFirst) ? static_cast<size_t>(span.nodeFieldSkip) : 0u;
+                if (k >= static_cast<int>(card.size())) {   // 카드가 모자랐다 — 그 줄의 칸은 0
+                    for (size_t q = from; q < 10; ++q) nodes.push_back(0);
+                    continue;
+                }
+                const auto nf = deckscan::cardFields(card[static_cast<size_t>(k)], fw);
+                for (size_t q = from; q < 10; ++q) nodes.push_back(q < nf.size() ? parseInt(nf[q]) : 0);
+            }
+            if (info.family == ElemFamily::SOLID) {
+                const int want = info.optionNodes > 0 ? info.optionNodes : pidN;
+                if (want > 0) {
+                    // 2차 솔리드 — 절점 수 옵션 · 그 파트의 고차 ELFORM. 칸 수를 그 절점 수로 맞춘다(모자란 칸은 0)
+                    nodes.resize(static_cast<size_t>(want), 0);
+                    addSecondOrderSolid(eid, pid, nodes, want);
+                } else {
+                    std::array<int, 8> c{};
+                    for (size_t q = 0; q < 8 && q < nodes.size(); ++q) c[q] = nodes[q];
+                    Element elem(eid, pid, c);
+                    if (c[4] == c[3] && c[5] == c[3] && c[6] == c[3] && c[7] == c[3]) elem.type = ElementType::TET4;
+                    else if (detectAndNormalizePenta6(c)) { elem.nodeIds = c; elem.type = ElementType::PENTA6; }
+                    addReadElement(mesh_, elem);
+                }
+            } else if (info.family == ElemFamily::TSHELL) {
+                std::array<int, 8> c{};
+                for (size_t q = 0; q < 8 && q < nodes.size(); ++q) c[q] = nodes[q];
+                addReadElement(mesh_, Element(eid, pid, c));
+                mesh_.thickShellIds.insert(eid);
+            } else {   // 셸 COMPOSITE — 맨 셸과 같은 꼴(N1..N4, n5..n8 = n1..n4)
+                std::array<int, 8> c{};
+                for (size_t q = 0; q < 4 && q < nodes.size(); ++q) c[q] = c[q + 4] = nodes[q];
+                Element elem(eid, pid, c);
+                elem.type = ElementType::QUAD4;
+                addReadElement(mesh_, elem);
+            }
+            // 덧카드 — 절점 줄 뒤(ORTHO A · D · DOF NS · BETA · 층). 원문 그대로
+            Mesh::ElementVariant v;
+            v.kw = kwIdx;
+            v.fw = fw;
+            for (size_t k = static_cast<size_t>(span.nodeFirst + span.nodeLines); k < card.size(); ++k) v.extra.push_back(card[k]);
+            mesh_.elementVariants[eid] = std::move(v);
+        }
+        if (ended) break;
+        reportProgress(file.tellg());
+    }
     return true;
 }
 

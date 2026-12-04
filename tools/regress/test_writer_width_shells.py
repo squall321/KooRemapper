@@ -30,7 +30,8 @@
   N-1 `I10=Y` · `LONG=Y` 메시 덱 × unfold · map · squeeze · tetremesh — 선언 · 줄 길이 · 번호 집합(map 은 좌표도)
   N-2 squeeze — `I10=Y` 덱의 10칸 셸 1001~1005 가 있어도 솔리드 100 개 전부
   N-3 squeeze — 두께 카드(1.0 · 2.5 · 37.0)가 있어도 솔리드 전부 · 카드 그대로
-  N-4 squeeze — 리더가 안 읽는 `*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE` 블록이 있어도 솔리드 전부 · 블록 그대로
+  N-4 squeeze — `*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE` 블록이 있어도 솔리드 전부 · 블록 그대로(먼 번호). 2026-12-04(D17)
+      부터 리더가 그 블록을 읽어, 솔리드와 같은 번호면 족을 건넌 번호 겹침(DF-14)으로 rc 1(맨 셸 · 두께 셸과 같다)
   N-6 squeeze · map — `*NODE%` · `*ELEMENT_SOLID%`(공백 없는 접미사) 블록은 한 번만(198 · 100)
   N-7 `*NODE-` · `*ELEMENT_SOLID-` · `*ELEMENT_SHELL-`(공백 없는 표준 폭 접미사) × unfold · map · squeeze · tetremesh — 공백 있는 꼴과
       산출이 바이트까지 같다(표준 덱은 맨 키워드 덱과도 같다) · `LONG=Y` 덱 안에서도 그 블록은 표준 폭으로 읽는다
@@ -400,12 +401,19 @@ def body(binary, root):
         d, s = case_dir(root, "n4_" + tag[3], binary)
         put(d, s, mk(hexes(s)))
         rc, out, o = squeeze(binary, d)
+        if "같은 번호" in tag:
+            # 2026-12-04(D17) 부터 리더가 옵션 변형을 읽는다 — 솔리드 1-5 와 같은 번호의 두께 셸 · 셸은 맨 `*ELEMENT_TSHELL` · `*ELEMENT_SHELL`
+            # 처럼 족을 건넌 번호 겹침이다(DF-14 — LS-DYNA 는 받지만 이 도구는 한 표로 읽어 앞 정의를 잃는다 → 쓰기 거절 · rc 1 · 산출 없음)
+            check(tag + " — rc 1 · 산출 없음 · 까닭 「앞 정의 5개를 잃었다」(족을 건넌 번호 겹침 — 맨 셸과 같다)",
+                  rc == 1 and not os.path.exists(o) and "앞 정의 5개를 잃었다" in out, "rc %d %s" % (rc, out[-300:]))
+            continue
         got = ids(rows(o, "*ELEMENT_SOLID"), 8)
         check(tag + " — rc 0 · 솔리드 100 개 전부", rc == 0 and sorted(got) == list(range(1, 101)),
               "rc %d 빠진 것 %s" % (rc, sorted(set(range(1, 101)) - set(got))))
         same_rows(tag, os.path.join(d, "box.k"), o, name, 10)
 
-    print("[T-8] tetremesh — 싣지 않은 셸 · 두께 셸 · 솔리드 변형 블록을 경고로 찍는다(산출은 그대로)")
+    print("[T-8] tetremesh — 옵션 변형 블록(COMPOSITE · TSHELL_BETA · SOLID_ORTHO)은 메시에서 그 키워드째 싣는다(2026-12-04 · D17 — 예전엔 "
+          "경고하고 뺐다) · 격자 밖 족(빔 · 질량)은 그대로 없다")
 
     def skipped(out):
         """경고 줄에서 {키워드: (블록 수, 데이터 줄 수)}."""
@@ -423,21 +431,36 @@ def body(binary, root):
     plain = undated(o)
     check("T-8 변형 없는 덱 — rc 0 · 변형 경고 없음", rc == 0 and not skipped(out) and "싣지 않았다" not in out, "rc %d %r" % (rc, skipped(out)))
 
+    def without(path, names):
+        """산출 줄에서 이름이 names 인 블록(키워드 줄 · 데이터 줄)을 뺀 것 — 나머지가 변형 없는 덱의 산출과 같은지 본다."""
+        out_, skip = [], False
+        for l in undated(path):
+            if l.startswith("*"):
+                skip = l.split()[0].upper().rstrip("%+-") in names
+            if not skip:
+                out_.append(l)
+        return out_
+
+    # 2026-12-04(D17) 부터 리더가 옵션 변형(COMPOSITE · TSHELL_BETA · SOLID_ORTHO)을 읽는다 — 산출에 그 키워드 · 덧카드째 싣고(메시에서 쓴다)
+    # 「싣지 않았다」 경고는 없다. 예전엔 경고 한 줄과 함께 산출에서 빠졌다
     d, s = case_dir(root, "t8a", binary)
     put(d, s, base + shell_comp(hx, range(2001, 2006)) + tshell_beta(hx, range(3001, 3006), 0.0))
     rc, out, o = tet(binary, d)
-    check("T-8a 안 읽는 변형 둘 — rc 0 · 키워드마다 블록 1 · 데이터 줄 10 을 경고로",
-          rc == 0 and skipped(out) == {"*ELEMENT_SHELL_COMPOSITE": (1, 10), "*ELEMENT_TSHELL_BETA": (1, 10)}, "rc %d %r" % (rc, skipped(out)))
-    check("T-8a 안 읽는 변형 둘 — 산출은 변형 없는 덱의 산출과 같다(변형 블록은 없다)",
-          rc == 0 and undated(o) == plain and not kwlines(o, "*ELEMENT_SHELL_COMPOSITE") and not kwlines(o, "*ELEMENT_TSHELL"),
+    check("T-8a ★변형 둘(COMPOSITE · TSHELL_BETA) — rc 0 · 「싣지 않았다」 경고 없음",
+          rc == 0 and not skipped(out) and "싣지 않았다" not in out, "rc %d %r" % (rc, skipped(out)))
+    same_rows("T-8a COMPOSITE", os.path.join(d, "box.k"), o, "*ELEMENT_SHELL_COMPOSITE", 10)
+    same_rows("T-8a TSHELL_BETA", os.path.join(d, "box.k"), o, "*ELEMENT_TSHELL_BETA", 10)
+    check("T-8a 그 둘을 뺀 산출은 변형 없는 덱의 산출과 같다",
+          rc == 0 and without(o, ("*ELEMENT_SHELL_COMPOSITE", "*ELEMENT_TSHELL_BETA")) == plain,
           "%d 줄 · 변형 없는 덱 %d 줄 %r" % (len(undated(o)), len(plain), kwlines(o, "*ELEMENT_")))
 
     d, s = case_dir(root, "t8b", binary)
     put(d, s, base + shell_comp(hx[:3], range(2001, 2004)) + "$ 주석 줄\n\n" + shell_comp(hx[3:5], range(2004, 2006)))
     rc, out, o = tet(binary, d)
-    check("T-8b 같은 변형이 두 블록 · 주석과 빈 줄 — 블록 2 · 데이터 줄 10(주석 · 빈 줄은 안 센다)",
-          rc == 0 and skipped(out) == {"*ELEMENT_SHELL_COMPOSITE": (2, 10)}, "rc %d %r" % (rc, skipped(out)))
-    check("T-8b 같은 변형이 두 블록 — 산출은 변형 없는 덱의 산출과 같다", rc == 0 and undated(o) == plain,
+    check("T-8b 같은 변형이 두 블록 · 주석과 빈 줄 — rc 0 · 경고 없음 · 산출은 한 블록(번호 차례)",
+          rc == 0 and not skipped(out) and len(kwlines(o, "*ELEMENT_SHELL_COMPOSITE")) == 1, "rc %d %r" % (rc, kwlines(o, "*ELEMENT_")))
+    same_rows("T-8b 두 블록 → 한 블록", os.path.join(d, "box.k"), o, "*ELEMENT_SHELL_COMPOSITE", 10)
+    check("T-8b 그 블록을 뺀 산출은 변형 없는 덱의 산출과 같다", rc == 0 and without(o, ("*ELEMENT_SHELL_COMPOSITE",)) == plain,
           "%d 줄 · 변형 없는 덱 %d 줄" % (len(undated(o)), len(plain)))
 
     def solid_ortho(hx, eids):
@@ -448,11 +471,14 @@ def body(binary, root):
     d, s = case_dir(root, "t8c", binary)
     put(d, s, base + solid_ortho(hx, range(4001, 4006)))
     rc, out, o = tet(binary, d)
-    check("T-8c 안 읽는 솔리드 변형 — rc 0 · 블록 1 · 데이터 줄 15 를 경고로(다시 나누지 않았다고 적는다)",
-          rc == 0 and skipped(out) == {"*ELEMENT_SOLID_ORTHO": (1, 15)}
-          and any("ELEMENT_SOLID_ORTHO" in l and "다시 나누지" in l for l in out.splitlines()), "rc %d %r" % (rc, skipped(out)))
-    check("T-8c 안 읽는 솔리드 변형 — 산출은 변형 없는 덱의 산출과 같다(변형 블록은 없다)",
-          rc == 0 and undated(o) == plain and not kwlines(o, "*ELEMENT_SOLID_ORTHO"),
+    check("T-8c ★솔리드 변형(_ORTHO · 다시 나눌 사면체 패치가 없다) — rc 0 · 경고 없음",
+          rc == 0 and not skipped(out) and "다시 나누지" not in out, "rc %d %r" % (rc, skipped(out)))
+    # 메시에서 쓴 카드는 표준 꼴(Card 1 = EID PID · Card 2 = 절점)이다 — 덧카드(A · D 줄)는 원문 그대로
+    ortho_rows = rows(o, "*ELEMENT_SOLID_ORTHO")
+    want = [r for e, h in zip(range(4001, 4006), hx) for r in
+            ("%8d%8d" % (e, 1), "".join("%8d" % n for n in h[2:10]), "%10.3f" * 3 % (1.0, 0.0, 0.0), "%10.3f" * 3 % (0.0, 1.0, 0.0))]
+    check("T-8c _ORTHO 블록 — 요소마다 Card 1 · 절점 · A · D 네 줄(덧카드는 원문)", ortho_rows == want, (len(ortho_rows), ortho_rows[:4]))
+    check("T-8c 그 블록을 뺀 산출은 변형 없는 덱의 산출과 같다", rc == 0 and without(o, ("*ELEMENT_SOLID_ORTHO",)) == plain,
           "%d 줄 · 변형 없는 덱 %d 줄 %r" % (len(undated(o)), len(plain), kwlines(o, "*ELEMENT_")))
 
     d, s = case_dir(root, "t8d", binary)

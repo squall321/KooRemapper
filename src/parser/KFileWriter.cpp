@@ -7,6 +7,7 @@
 #include <ctime>
 #include <algorithm>
 #include <fstream>
+#include <map>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/parser]]
@@ -28,10 +29,21 @@ KFileWriter::KFileWriter()
 // 2차 솔리드를 쓸 수 있나 — TET10 인데 덱 순서 전체 절점(`Mesh::solidAllNodes`)이 없으면 쓸 수 없다. 코너 넷만 쓰면
 // ELFORM 16·17 파트에 TET4 카드가 들어간다(중간절점이 조용히 사라진다). 리더가 읽은 요소는 늘 전체 절점을 갖는다 —
 // 요소를 하나씩 옮겨 담은 새 메시에서만 생긴다. 파일을 열기 **전에** 본다(반쯤 쓴 산출을 남기지 않는다).
+// 절점 수 옵션 변형(`*ELEMENT_SOLID_H20` · `_H27` … — D17 · 2026-12-04)도 같다 — 코너 여덟만 쓰면 그 키워드의 카드가 모자란다(unfold 가
+// 2차 변형을 펴서 `_H20` 아래 여덟 절점을 썼다). 변환 옵션(`_H8TOH20` …)은 덱에 원래 코너만 들어 해당하지 않는다.
 static bool secondOrderWritable(const Mesh& mesh, std::string& why) {
     for (const auto& [id, e] : mesh.elements) {
-        if (e.type != ElementType::TET10 || mesh.allNodesOf(id)) continue;
-        why = "요소 " + std::to_string(id) + " 는 10절점 사면체인데 중간절점 목록이 없다 — 코너만 쓰면 2차 요소가 사라진다";
+        if (mesh.allNodesOf(id)) continue;
+        if (e.type == ElementType::TET10) {
+            why = "요소 " + std::to_string(id) + " 는 10절점 사면체인데 중간절점 목록이 없다 — 코너만 쓰면 2차 요소가 사라진다";
+            return false;
+        }
+        const auto* v = mesh.variantOf(id);
+        if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= mesh.variantKeywords.size() || mesh.thickShellIds.count(id)) continue;
+        const ElementKeywordInfo info = parseElementKeyword(mesh.variantKeywords[static_cast<size_t>(v->kw)]);
+        if (info.family != ElemFamily::SOLID || info.conversion || info.optionNodes <= 8) continue;
+        why = "요소 " + std::to_string(id) + " 는 " + info.keyword + " 인데 중간절점 목록이 없다 — 코너만 쓰면 그 키워드의 절점 카드가 " +
+              "모자란다(2차 변형의 중간절점을 다시 짓지 못한다)";
         return false;
     }
     return true;
@@ -75,6 +87,10 @@ static bool idsFitField(const Mesh& mesh, int fw, bool shellsFromMesh, std::stri
         if (!fits(node.id, "절점 번호")) return false;
     for (const auto& [id, e] : mesh.elements) {
         if (!shellsFromMesh && (e.type == ElementType::QUAD4 || mesh.thickShellIds.count(id))) continue;
+        // 옵션 변형은 원본 블록을 그대로 옮기거나(원본을 따라 쓰는 쓰기) 그 블록의 폭으로 쓴다(`writeVariantSections`) — 그 폭에 든다
+        if (const auto* v = mesh.variantOf(id)) {
+            if (!shellsFromMesh || v->fw >= 10) continue;
+        }
         if (!fits(e.id, "요소 번호") || !fits(e.partId, "요소의 파트 번호")) return false;
         if (const auto* all = mesh.allNodesOf(id)) {
             for (int n : *all)
@@ -195,9 +211,8 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
                     continue;
                 }
                 if (name == "ELEMENT_SOLID" || name == "ELEMENT_SOLID_TITLE") {
-                    // Exact match only: *ELEMENT_SOLID_ORTHO and friends are
-                    // not loaded into mesh.elements, so dropping their block
-                    // would lose those elements. Copy them verbatim instead.
+                    // 맨 이름만 건너뛴다 — 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` …)은 2026-12-04(D17)부터 리더가 메시에 담지만
+                    // `writeElementSection` 이 그 요소를 빼므로 원본 블록을 그대로 옮긴다(덧카드까지 바이트 그대로)
                     emitOurElems();
                     inSkipBlock = true;
                     continue;
@@ -283,6 +298,8 @@ bool KFileWriter::writeFile(const std::string& filename, const Mesh& mesh,
         // 셸 · 두께 셸은 제 키워드로(예전엔 `*ELEMENT_SOLID` 에 섞였다) — 옮겨 올 덱이 있으면 그 블록을 줄째 옮긴다
         if (verbatimShellSource_.empty()) writeShellSections(file, mesh);
         else copyShellBlocks(file, shellSrc);
+        // 옵션 변형은 메시에서 그 키워드 · 덧카드째(옮겨 올 덱이 있어도 — op 이 지운 변형 요소를 되살리지 않는다 · D17)
+        writeVariantSections(file, mesh);
         writeEnd(file);
 
         if (!writer.close()) {   // 쓰기 · 닫기 실패면 잘린 덱이다(여섯째 검토 S2)
@@ -349,6 +366,9 @@ void KFileWriter::writeElementSection(std::ostream& file, const Mesh& mesh) {
         // 셸(QUAD4) · 두께 셸은 솔리드 블록에 쓰지 않는다 — 원본이 있으면 그 블록을 그대로 베끼고, 없으면 `writeShellSections` 가 제
         // 키워드로 쓴다(2026-11-08 — 셸은 n5-n8 = n1-n4 인 겹친 육면체로, 두께 셸은 솔리드로 나갔다)
         if (elem.type == ElementType::QUAD4 || mesh.thickShellIds.count(id)) continue;
+        // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)도 맨 솔리드 블록에 쓰지 않는다 — 원본 블록을 그대로 베끼거나 `writeVariantSections` 가 그
+        // 키워드 · 덧카드째 쓴다(맨 솔리드로 쓰면 ORTHO 방향 · DOF 스칼라 절점이 사라진다 · D17)
+        if (mesh.variantOf(id)) continue;
         sortedElements.push_back({id, &elem});
     }
     // 쉘만 있는 덱이면 쓸 솔리드가 하나도 없다 — 빈 *ELEMENT_SOLID 블록을 남기지 않는다
@@ -421,6 +441,7 @@ void KFileWriter::writeElementSection(std::ostream& file, const Mesh& mesh) {
 void KFileWriter::writeShellSections(std::ostream& file, const Mesh& mesh) {
     std::vector<const Element*> shells, tshells;
     for (const auto& [id, elem] : mesh.elements) {
+        if (mesh.variantOf(id)) continue;   // 옵션 변형(COMPOSITE · TSHELL_BETA)은 `writeVariantSections` 가 그 키워드로
         if (elem.type == ElementType::QUAD4) shells.push_back(&elem);
         else if (mesh.thickShellIds.count(id)) tshells.push_back(&elem);
     }
@@ -456,7 +477,8 @@ void KFileWriter::copyShellBlocks(std::ostream& file, std::istream& src) {
             const bool reads = gridReaderReadsKeyword(line);
             // 스칼라 절점(`*NODE_SCALAR` · `_VALUE`)도 줄째 옮긴다 — 리더가 담지 않아 메시에 없고, 예전엔 산출에서 말없이 빠졌다
             //   (2026-12-03 D16 ① 사용자 결정 「그대로 옮긴다」). 새 절점 번호는 부르는 쪽이 그 번호 위로 낸다(`scalarNodeMaxIdFile`)
-            copying = (shellFamily && reads) || isScalarNodeKeyword("*" + name);
+            // 옵션 변형(`*ELEMENT_TSHELL_BETA` · COMPOSITE …)은 옮기지 않는다 — 메시에서 그 키워드 · 덧카드째 쓴다(`writeVariantSections` · D17)
+            copying = (shellFamily && reads && !gridVariantKeyword(line)) || isScalarNodeKeyword("*" + name);
             skipped = -1;
             if ((shellFamily || name.rfind("ELEMENT_SOLID", 0) == 0) && !reads) {
                 // 리더가 읽지 않는 격자 변형 — 메시에 없어 산출에도 없다. 무엇이 빠졌는지 부르는 쪽이 알리게 센다
@@ -472,6 +494,50 @@ void KFileWriter::copyShellBlocks(std::ostream& file, std::istream& src) {
             ++skippedGrid_[skipped].lines;
         }
         if (copying) file << line << "\n";
+    }
+}
+
+// 옵션 변형 요소를 그 블록 키워드로 — 키워드 · 칸 폭마다 한 블록(번호 차례). 칸 폭이 이 덱의 폭과 다르면 키워드 줄에 폭 접미사(`%` 10 ·
+// `+` 20 · `-` 8 — Vol_I 19342-19360)를 달아 그 폭으로 쓴다 — 덧카드 원문(ORTHO 의 실수 칸 · DOF 의 정수 칸 · 층 카드)이 그 폭이다.
+//   솔리드 — Card 1(EID PID) + 절점 카드(열 칸씩 — 2차는 전체 절점, 사면체는 N1..N4 + N4 넷) · 두께 셸 — EID PID N1..N8 한 줄 ·
+//   셸(COMPOSITE) — EID PID N1..N4 한 줄. 그 뒤 덧카드 원문 그대로(D17 · 2026-12-04)
+void KFileWriter::writeVariantSections(std::ostream& file, const Mesh& mesh) {
+    if (mesh.elementVariants.empty()) return;
+    std::map<std::pair<int, int>, std::vector<int>> groups;   // (키워드 차례, 폭) → 요소 번호
+    for (const auto& [id, elem] : mesh.elements)
+        if (const auto* v = mesh.variantOf(id)) groups[{v->kw, v->fw}].push_back(id);
+    for (auto& [key, ids] : groups) {
+        const int fw = key.second;
+        if (key.first < 0 || static_cast<size_t>(key.first) >= mesh.variantKeywords.size()) continue;
+        std::sort(ids.begin(), ids.end());
+        file << mesh.variantKeywords[static_cast<size_t>(key.first)];
+        if (fw != idFieldWidth_) file << (fw >= 20 ? " +" : fw == 10 ? " %" : " -");
+        file << std::endl;
+        for (int id : ids) {
+            const Element& e = mesh.elements.at(id);
+            const auto* v = mesh.variantOf(id);
+            if (mesh.thickShellIds.count(id)) {
+                file << std::setw(fw) << e.id << std::setw(fw) << e.partId;
+                for (int i = 0; i < Element::NUM_NODES; ++i) file << std::setw(fw) << e.nodeIds[i];
+                file << std::endl;
+            } else if (e.type == ElementType::QUAD4) {
+                file << std::setw(fw) << e.id << std::setw(fw) << e.partId;
+                for (int i = 0; i < 4; ++i) file << std::setw(fw) << e.nodeIds[i];
+                file << std::endl;
+            } else {
+                file << std::setw(fw) << e.id << std::setw(fw) << e.partId << std::endl;
+                std::vector<int> nodes;
+                if (const auto* all = mesh.allNodesOf(id)) nodes = *all;
+                else if (e.type == ElementType::TET4)
+                    nodes = {e.nodeIds[0], e.nodeIds[1], e.nodeIds[2], e.nodeIds[3], e.nodeIds[3], e.nodeIds[3], e.nodeIds[3], e.nodeIds[3]};
+                else nodes.assign(e.nodeIds.begin(), e.nodeIds.end());
+                for (size_t k = 0; k < nodes.size(); ++k) {
+                    file << std::setw(fw) << nodes[k];
+                    if (k % 10 == 9 || k + 1 == nodes.size()) file << std::endl;
+                }
+            }
+            for (const auto& x : v->extra) file << x << std::endl;
+        }
     }
 }
 

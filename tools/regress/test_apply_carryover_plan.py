@@ -676,10 +676,13 @@ def part_h(binary):
     d = stage(EX, "h1")
     add_before_end(d, ortho)
     rc, out, rep = apply_case(binary, d)
-    refused("H-1 *ELEMENT_SOLID_ORTHO(리더가 담지 않는 변형)가 지우는 PID 7 의 절점을 쓴다 → opaque_elements", rc, out, rep, d,
-            "opaque_elements")
-    det = details(rep, "opaque_elements")
-    check("H-1b 그 키워드와 줄을 말한다", "*ELEMENT_SOLID_ORTHO(줄 %d" % deck_line(d, "*ELEMENT_SOLID_ORTHO") in det, det[:300])
+    # 2026-12-04(D17) 부터 리더가 옵션 변형을 읽는다 — `_ORTHO` 요소도 여느 요소처럼 지우는 파트의 절점을 나눠 쓰는 요소다(shared_nodes ·
+    # 상대 PID 8). 예전엔 리더가 담지 않는 변형이라 opaque_elements 로 거절했다
+    refused("H-1 *ELEMENT_SOLID_ORTHO 요소가 지우는 PID 7 의 절점을 나눠 쓴다 → shared_nodes(옵션 변형도 여느 요소처럼)", rc, out, rep, d,
+            "shared_nodes")
+    det = details(rep, "shared_nodes")
+    check("H-1b 상대 파트(PID 8 — _ORTHO 요소의 파트)를 말한다 · opaque_elements 가 아니다",
+          "상대 PID 8" in det and "opaque_elements" not in kinds(rep), (det[:300], sorted(kinds(rep))))
     keep_only(d)
     rc, out, rep = apply_case(binary, d)
     check("H-1c keep 뿐인 계획은 같은 덱도 받는다(덱을 고치는 줄이 없다)", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
@@ -692,11 +695,35 @@ def part_h(binary):
     add_before_end(d, blocks)
     keep_only(d, but=(3,))
     rc, out, rep = apply_case(binary, d)
+    # 2026-12-04(D17) — ORTHO · TSHELL_BETA · H8TOH20 을 리더가 읽어 절점을 안다. 옮기기 하나뿐인 계획은 그 블록을 손대지 않고 받는다
+    # (예전엔 「리더가 담지 않는 변형」 으로 opaque_elements 거절). 산출의 그 블록은 원본 줄 그대로
+    check("H-2 옵션 변형 블록이 있어도 옮기기 하나는 받는다(rc 0 — 예전엔 opaque_elements)", rc == 0 and rep.get("ok") is True,
+          (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+
+    def block_rows(path, kw):
+        rows, cur = [], None
+        for l in open(path, encoding="utf-8", errors="replace").read().split("\n"):
+            if l.startswith("*"):
+                cur = l.split()[0].upper()
+                continue
+            if cur == kw and l.strip() and not l.startswith("$"):
+                rows.append(l.rstrip())
+        return rows
+    src, outk = os.path.join(d, "deck.k"), os.path.join(d, "deck_applied.k")
+    check("H-2b 산출의 ORTHO · TSHELL_BETA · H8TOH20 · BEAM_WARPAGE 블록 줄이 원본 그대로",
+          os.path.exists(outk) and all(block_rows(src, k) and block_rows(src, k) == block_rows(outk, k) for k in
+                                       ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20", "*ELEMENT_BEAM_WARPAGE")),
+          [(k, len(block_rows(src, k)), os.path.exists(outk) and len(block_rows(outk, k))) for k in
+           ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20")])
+    # `_DOF` 의 스칼라 절점(Card 6 NS1-NS8)은 아무도 읽지 않는다 — 그 블록은 여전히 opaque_elements(셸 `_DOF` 와 같은 까닭)
+    d = stage(EX, "h2f")
+    add_before_end(d, "*ELEMENT_SOLID_DOF\n" + "%8d%8d\n" % (9004, 1) + "".join("%8d" % n for n in n1[:8]) + "\n" +
+                   "".join("%8d" % 0 for _ in range(8)) + "\n")
+    keep_only(d, but=(3,))
+    rc, out, rep = apply_case(binary, d)
     det = details(rep, "opaque_elements")
-    refused("H-2 옮기기 하나만 있어도 거절 → opaque_elements", rc, out, rep, d, "opaque_elements")
-    check("H-2b 키워드 셋(ORTHO · TSHELL_BETA · H8TOH20)을 모두 말하고 BEAM_WARPAGE 는 말하지 않는다(SN 까지 읽는다 · 11-07 밤)",
-          all(k + "(줄 " in det for k in ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20")) and
-          "*ELEMENT_BEAM_WARPAGE" not in det, det[:500])
+    refused("H-2f *ELEMENT_SOLID_DOF 가 있으면 옮기기 하나도 거절 → opaque_elements", rc, out, rep, d, "opaque_elements")
+    check("H-2g 그 키워드와 까닭(NS1-NS8 스칼라 절점)을 말한다", "*ELEMENT_SOLID_DOF(줄 " in det and "NS1-NS8" in det, det[:400])
     d = stage(EX, "h2c")
     add_before_end(d, "*ELEMENT_MASS_PART\n%8d%16.6e%16.6e\n" % (7, 0.001, 0.0))   # 절점 칸이 없다(ID ADDMASS FINMASS …)
     rc, out, rep = apply_case(binary, d)

@@ -609,6 +609,8 @@ bool MeshRemapper::step5_CopyElements() {
     // 두께 셸 표지도 옮긴다 — 쓰기가 이 표지로 그 요소를 `*ELEMENT_SOLID` 에서 빼고 원본의 `*ELEMENT_TSHELL` 블록을 그대로 둔다
     // (2026-11-21 — 쓰기가 원본 글을 다시 읽어 셸 번호를 모으던 것을 없앴다)
     resultMesh_.thickShellIds = flatMesh_->thickShellIds;
+    // 옵션 변형 표지도 옮긴다 — 쓰기가 그 요소를 맨 `*ELEMENT_SOLID` 에서 빼고 원본의 변형 블록(덧카드째)을 그대로 둔다(D17 · 2026-12-04)
+    resultMesh_.inheritVariants(*flatMesh_);
 
     // Copy parts
     for (const auto& pair : flatMesh_->getParts()) {

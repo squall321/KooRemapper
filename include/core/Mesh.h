@@ -130,6 +130,28 @@ public:
     // op 이 요소를 바꿔 끼우는 `addElement` 는 잃은 것이 아니다. 덱을 쓰는 `KFileWriter` 가 이것이 비지 않으면 거절하고, 메시를
     // 비우고 새로 짓는 곳(remap 결과 등)은 원본 메시의 것을 옮겨 받는다
     std::map<int, size_t> readerLostElements;
+    // ★옵션 변형 블록에서 읽은 요소(2026-12-04 · D17 사용자 결정 「리더 전체 확장」) — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … ·
+    // `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` · `*ELEMENT_SHELL_COMPOSITE`(`gridVariantKeyword`). 요소 자체(코너 · 2차 전체 절점 · 두께 셸 표지)는
+    // 여느 요소처럼 `elements` 에 든다. 여기는 되쓰기에 드는 것만 — 블록 키워드(정규화 — `variantKeywords` 의 차례), 그 블록의 정수 칸 폭,
+    // 절점 카드 **뒤**의 덧카드 원문(ORTHO 의 A · D 줄 · DOF 의 NS 줄 · TSHELL BETA 줄 · COMPOSITE 층 줄). 쓰는 쪽(`KFileWriter`)은 이 요소를
+    // 맨 `*ELEMENT_SOLID` 로 쓰지 않고 그 키워드 · 덧카드째 쓴다. **변형 요소만** 담는다(여느 덱은 비었다)
+    struct ElementVariant {
+        int kw = -1;                      // variantKeywords 의 차례
+        int fw = 8;                       // 읽은 블록의 정수 칸 폭(8 · 10 · 20)
+        std::vector<std::string> extra;   // 절점 카드 뒤 덧카드 원문(사이 주석은 뺐다)
+    };
+    std::unordered_map<int, ElementVariant> elementVariants;
+    std::vector<std::string> variantKeywords;   // 정규화한 블록 키워드(대문자 · 접미사 뗌)
+    int variantKeywordIndex(const std::string& kw) {
+        for (size_t i = 0; i < variantKeywords.size(); ++i)
+            if (variantKeywords[i] == kw) return static_cast<int>(i);
+        variantKeywords.push_back(kw);
+        return static_cast<int>(variantKeywords.size()) - 1;
+    }
+    const ElementVariant* variantOf(int eid) const {
+        auto it = elementVariants.find(eid);
+        return it == elementVariants.end() ? nullptr : &it->second;
+    }
     std::string name_;                      // Mesh name
 
     // Grid dimensions (for structured meshes)
@@ -434,6 +456,17 @@ public:
         for (const auto& [pid, n] : src.readerLostElements) readerLostElements[pid] += n;
     }
 
+    // 옵션 변형 표지(`elementVariants`)를 같은 번호의 요소에 옮겨 받는다 — 요소를 옮겨 담아 새로 지은 메시(remap 결과 · 펼친 메시)가
+    // 쓰기에서 그 요소를 맨 `*ELEMENT_SOLID` 로 쓰지 않게(D17 · 2026-12-04). 이 메시에 없는 번호는 받지 않는다
+    void inheritVariants(const Mesh& src) {
+        for (const auto& [eid, v] : src.elementVariants) {
+            if (!elements.count(eid) || v.kw < 0 || static_cast<size_t>(v.kw) >= src.variantKeywords.size()) continue;
+            ElementVariant c = v;
+            c.kw = variantKeywordIndex(src.variantKeywords[static_cast<size_t>(v.kw)]);
+            elementVariants[eid] = std::move(c);
+        }
+    }
+
     void clear() {
         nodes.clear();
         elements.clear();
@@ -444,6 +477,8 @@ public:
         partIncompleteSolids.clear();
         thickShellIds.clear();
         readerLostElements.clear();
+        elementVariants.clear();
+        variantKeywords.clear();
         name_.clear();
         dimI = dimJ = dimK = 0;
         gridDimensionsSet = false;

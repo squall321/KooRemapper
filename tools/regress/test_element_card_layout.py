@@ -15,7 +15,8 @@
   D  지운 노드를 가리키는 카드(*SET_NODE_LIST·*BOUNDARY_SPC_NODE·*SET_SEGMENT·*ELEMENT_MASS…)를
      실제로 정리한다. *_GENERATE 범위는 매뉴얼 근거로 고치지 않고 보고만 한다.
   E  파트별 요소 수를 `PID x: a → b` 로 찍고 왕복 검증을 통과했다고 알린다.
-  F  카드 줄 수를 확정할 수 없는 섹션(COMPOSITE)에서 요소를 지워야 하면 덱을 쓰지 않고 rc=1.
+  F  카드 줄 수를 확정할 수 없는 섹션(COMPOSITE 를 다른 옵션과 쌓은 꼴)에서 요소를 지워야 하면 덱을 쓰지 않고 rc=1. 쌓지 않은
+     COMPOSITE 는 2026-12-04(D17) 부터 층 카드 규칙으로 가른다(다른 번호는 그대로 · 솔리드와 같은 번호는 요소 수 어긋남으로 rc=1).
   H  i10 덱(*KEYWORD i10=y)에 새로 쓰는 *NODE·*ELEMENT_SOLID 도 10 칸으로 쓴다.
      8 칸으로 쓰면 LS-DYNA 가 새 층을 통째로 다르게 읽는다(Vol_I 19342-19360).
   I  연결 카드(extra card)는 빈 줄도 한 장으로 센다 — Vol_I 162567-162571
@@ -340,17 +341,33 @@ def main():
         check("합계를 찍는다", "합계 2 →" in out, out[-1200:])
 
         # ── F. 줄 수를 확정할 수 없는 섹션에서 지워야 하면 거절한다 ────────────
-        print("[F COMPOSITE 섹션의 요소를 지워야 하면 덱을 쓰지 않고 rc=1]")
+        # 2026-12-04(D17) 부터 쌓지 않은 COMPOSITE 는 층 카드 규칙(넷째 칸 0 · 빈칸인 줄이 층)으로 카드를 가른다 — 다른 번호면 그대로
+        # 둔다(층 줄까지 바이트 그대로). 솔리드와 같은 번호면 리더가 한 표로 읽어 앞 정의를 잃는다 — 요소 수가 어긋나 rc=1(족을 건넌 번호
+        # 겹침 · DF-14). 줄 수를 정말 모르는 꼴(COMPOSITE 를 다른 옵션과 쌓은 것)은 예전처럼 「확정할 수 없는 섹션」 으로 거절한다
+        print("[F COMPOSITE 섹션 — 층 카드 규칙으로 가른다 · 같은 번호는 rc=1 · 쌓은 꼴은 거절]")
         comp = ("*ELEMENT_SHELL_COMPOSITE\n"
-                "%8d%8d%8d%8d%8d%8d\n" % (1, 3, 1, 2, 4, 3)     # EID 1 = 지워질 솔리드와 같은 번호
-                + "         1     0.500     0.000\n")
+                "%8d%8d%8d%8d%8d%8d\n" % (101, 3, 1, 2, 4, 3)
+                + "         1     0.500     0.000                   1     0.500    90.000\n" + "         1     1.000    45.000\n")
         w("comp.k", base_deck(extra_elem=comp))
         w("comp.yaml", yaml("comp.k", "comp_out.k", pid=1))
         rc, out = run(binary, d, "restack", "comp.yaml")
-        check("rc=1", rc == 1, out[-600:])
-        check("이유를 알린다(줄 수를 확정할 수 없는 섹션)",
-              "확정할 수 없는" in out and "COMPOSITE" in out.upper(), out[-600:])
-        check("덱을 내지 않는다", not os.path.exists(P("comp_out.k")))
+        check("F-1 다른 번호의 COMPOSITE — rc=0", rc == 0, out[-600:])
+        if rc == 0:
+            src_rows = [l for l in comp.split("\n")[1:] if l]
+            outk = open(P("comp_out.k")).read()
+            check("F-1 COMPOSITE 카드(Card 1 · 층 둘)가 바이트 그대로", "\n".join(src_rows) in outk, outk[-500:])
+        comp1 = comp.replace("%8d%8d" % (101, 3), "%8d%8d" % (1, 3))   # EID 1 = 지워질 솔리드와 같은 번호
+        w("comp1.k", base_deck(extra_elem=comp1))
+        w("comp1.yaml", yaml("comp1.k", "comp1_out.k", pid=1))
+        rc, out = run(binary, d, "restack", "comp1.yaml")
+        check("F-2 같은 번호(솔리드 1 · COMPOSITE 셸 1) — rc=1 · 덱을 내지 않는다",
+              rc == 1 and not os.path.exists(P("comp1_out.k")) and "읽혔습니다" in out, out[-600:])
+        stacked = comp1.replace("*ELEMENT_SHELL_COMPOSITE", "*ELEMENT_SHELL_COMPOSITE_OFFSET")
+        w("comp2.k", base_deck(extra_elem=stacked))
+        w("comp2.yaml", yaml("comp2.k", "comp2_out.k", pid=1))
+        rc, out = run(binary, d, "restack", "comp2.yaml")
+        check("F-3 쌓은 꼴(COMPOSITE_OFFSET)의 요소를 지워야 하면 rc=1 · 「확정할 수 없는」",
+              rc == 1 and "확정할 수 없는" in out and not os.path.exists(P("comp2_out.k")), out[-600:])
 
         # ── G. 왕복 검증이 실제로 실패를 잡는가 ───────────────────────────────
         # *END 가 없는 덱에 tshell 층을 만들면 새 *ELEMENT_TSHELL 섹션이 *END 앞에서만

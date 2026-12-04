@@ -96,7 +96,7 @@ private:
     // 카드가 몇 줄인지 알 수 없어서, 요소를 읽기 전에 미리 훑어 둔다.
     std::map<int, int> pidHighOrderNodes_;
     // 2차 솔리드 하나 — 코너를 위상 표 자리에, 전체 절점을 `Mesh::solidAllNodes` 에 담는다(정의의 주석 참조).
-    void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all);
+    void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count = 0);
     // *PART·*SECTION_SOLID 만 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
     void prescanPartSections(std::ifstream& file);
     ProgressCallback progressCallback_;
@@ -107,6 +107,10 @@ private:
     bool parseNodeSection(std::ifstream& file);
     bool parseElementSolidSection(std::ifstream& file);
     bool parseElementShellSection(std::ifstream& file);
+    // 옵션 변형 블록(`gridVariantKeyword` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` ·
+    // `*ELEMENT_SHELL_COMPOSITE(_LONG)`) — 카드 줄 수는 정본(`elementCardSpan` · COMPOSITE 는 `compositePlyLine`)이 정하고 요소를 메시에,
+    // 블록 키워드 · 덧카드 원문을 `Mesh::elementVariants` 에 담는다(2026-12-04 · D17)
+    bool parseElementVariantSection(std::ifstream& file);
     bool parsePartSection(std::ifstream& file);
     bool parseMatElasticSection(std::ifstream& file);
     bool parseMatPlasticSection(std::ifstream& file);

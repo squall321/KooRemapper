@@ -2673,6 +2673,19 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             console.error("No TET4 elements for PID "+std::to_string(cfg.pid)); return 1;
         }
         console.keyValue("PID "+std::to_string(cfg.pid)+" TET4", std::to_string(cnt));
+        // ★그 파트에 옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — 2026-12-04 · D17 부터 리더가 읽는다)가 있으면 다시 짜지 않는다 —
+        //   새 사면체에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없고, 이 op 의 줄 쓰기는 두 줄 카드만 알아 그 카드의
+        //   덧줄을 고아로 남긴다. 예전엔 리더가 그 요소를 읽지 않아 다시 짠 사면체와 옛 변형 요소가 겹친 덱이 나갔다
+        size_t nv = 0;
+        int firstV = 0;
+        for (auto& [eid,e] : mesh.elements)
+            if (e.partId==cfg.pid && mesh.variantOf(eid)) { if (!nv++) firstV = eid; }
+        if (nv > 0) {
+            console.error("PID " + std::to_string(cfg.pid) + " 에 옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) +
+                          ")가 있다 — 다시 짠 요소에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없어 고치지 않는다(D17) — "
+                          "출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
     }
     if (cfg.preview) return previewReferences(cfg, mesh, console);
 

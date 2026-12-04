@@ -499,6 +499,52 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 `dynain_embed` · `dynamic_relaxation` 을 소문자 `true` · `yes` · `1` 만 참으로 읽어 `True` · `TRUE` · `on` 을 말없이 거짓으로 읽었습니다(초기
 카드를 `.dynain` 으로 따로 썼다). 회귀 `test_target_pid_values.py` ⑤ · ⑥(dynain_embed 를 읽는 단독 op 열다섯 모두).
 
+#### (s) 옵션 변형 요소 — 공용 리더가 읽고 쓴다 (2026-12-04 · D17)
+
+사용자 결정 「리더 전체 확장」 — 공용 리더(`KFileReader` · info · modelmeta · surfmesh(3D 뷰어) · map · 그림 op · 덱을 고치는 op 이 같이
+쓴다)가 다음 요소 블록을 **메시에 담습니다**. 이 전 판은 건너뛰어 그 파트가 없는 것처럼 굴었습니다(3D 뷰어가 「있다」 고만 알리고 그리지
+못했습니다 · offset · bend 가 「파트가 없다」 · map 이 그 요소만 쓰는 절점을 옮기지 않아 요소가 찌그러졌습니다).
+
+| 블록 | 카드(Vol_I) | 메시에 담는 것 |
+|------|-------------|----------------|
+| `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_ORTHO_DOF` | Card 1 · 절점 카드(옛 한 줄 꼴도) · A · D 줄 · NS1-NS8 줄 | 코너(사면체 · 쐐기 판정 그대로) |
+| `*ELEMENT_SOLID_H20` · `_T15` · `_P21` · `_H27` · `_P40` · `_H64` · `_T20` | 절점 수 옵션 — 절점 카드 둘 이상 | 2차 솔리드(코너 + 전체 절점) |
+| `*ELEMENT_SOLID_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64` | 변환 옵션 — 덱에는 원래 4 · 8 절점 | 1차 요소(그 파트의 ELFORM 이 고차여도) |
+| `*ELEMENT_TSHELL_BETA` | Card 1(N1-N8) · BETA 줄 | 두께 셸 |
+| `*ELEMENT_SHELL_COMPOSITE` · `_COMPOSITE_LONG` · `*ELEMENT_TSHELL_COMPOSITE` | Card 1 · 층 카드(아래) | 셸(N1-N4) · 두께 셸 |
+
+- **카드 경계는 정본 한 곳**(`elementCardSpan` · COMPOSITE 는 `compositePlyLine`)입니다. 층 카드는 Card 1 뒤 데이터 줄 가운데 **넷째 칸(10 칸 표 ·
+  long 20)이 0 이거나 빈 줄**입니다(Vol_I 「The fourth field must be zero or blank to be interpreted as a Card 6」). 넷째 칸이 0 이 아니어도 Card 1
+  꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의 정수)이 아니면 층으로 읽습니다 — 넷째 칸에 MID2 를 둔 설명서 밖 덱에서 층 줄을 요소로 읽어
+  진짜 요소를 덮지 않습니다. COMPOSITE 를 다른 옵션과 쌓은 꼴(`_COMPOSITE_OFFSET` 따위) · 모르는 옵션은 예전처럼 읽지 않습니다.
+- **변환 옵션의 카드 줄 수는 그 파트의 ELFORM 을 보지 않습니다** — 이 전 판은 ELFORM 23 파트의 `_H8TOH20` 카드를 20 절점(세 줄)로 세어 다음
+  카드를 삼켰고 info 가 「파트 미정의」 를 냈습니다(`/data` 의 TET4TOTET10 연구 덱 여섯은 사면체 4,000 · 5,760 개가 메시에 없었습니다 — LS-DYNA 는
+  정상 종료).
+- **되쓰기** — 블록 키워드와 절점 카드 뒤 덧카드 원문(ORTHO 의 A · D · DOF 의 NS · BETA · 층)을 메시가 들고(`Mesh::elementVariants`), 쓰는 쪽은
+  그 요소를 맨 `*ELEMENT_SOLID` 로 쓰지 않습니다. 원본을 따라 쓰는 쓰기(map · shellmap · squeeze)와 덱 줄을 고치는 op(assemble 계열)은 손대지
+  않은 카드를 **바이트 그대로** 옮기고, 메시로 덱을 짓는 쓰기(tetremesh)는 그 키워드 · 덧카드째 씁니다(Card 1 · 절점 카드는 표준 꼴로).
+- **절점만 바꾸는 op** — disconnect 는 변형 카드의 절점 줄(옛 한 줄 꼴이면 Card 1)만 새 절점으로 고치고 Card 1 · 덧카드는 그대로 둡니다.
+  2차 변형(`_H20` …)의 중간절점은 옮기지 못해 rc 1 입니다.
+- **새 요소로 바꿔 끼우거나 차수를 바꾸는 op 은 rc 1** — refine · convert(tet10 · hex20 …) · split · restack · merge(assemble · 단독) · elform 의
+  올림 · 내림 · fillet 의 야코비안 고침(음의 야코비안이 된 변형 요소를 사면체로 쪼갤 때) · tetremesh(변형 요소를 다시 나누게 될 때) ·
+  meshfix(그 파트에 변형 요소가 있을 때). 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 요소에 물려줄 규칙이 아직 없어 짐작하지
+  않습니다 — 글에 키워드 · 수 · 첫 요소가 나오고 아무것도 쓰지 않습니다. `target_pid(s)` 로 그 파트를 빼고 돌립니다. 이 전 판은 그 요소를 보지
+  못해 이웃 파트만 바뀐 덱(어긋난 메시)을 냈습니다. elform 은 이제 메시의 2차 요소가 있을 때만 「내림」 으로 봅니다 — 두 줄 꼴 1차 카드 ·
+  ORTHO 의 A · D 줄을 2차로 짐작하던 토큰 셈 때문에 1차 카드를 한 줄로 고쳐 쓰던 것(ORTHO 블록이 깨졌다)을 걷었습니다.
+- **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
+  절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
+  matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 의 자체 줄 걸음은 아직
+  COMPOSITE 를 「줄 수를 모르는 블록」 으로 봅니다(거절 · 그대로 둠 — 예전과 같다).
+- **map · unfold 의 COMPOSITE 셸은 맨 셸과 같이 거절**합니다(평판 · 굽은 덱은 솔리드만 받는다 — 맨 `*ELEMENT_SHELL` 이 있는 덱도 같은
+  「not a supported element type」 · 「non-hexahedral」). 이 전 판은 그 블록을 읽지 않고 rc 0 으로 지나갔습니다(unfold 는 변형 요소를
+  산출에서 말없이 뺐습니다). unfold 는 육면체 변형(`_ORTHO` · `_DOF` · 변환 옵션)을 펴서 그 키워드 · 덧카드째 씁니다. 절점 수 옵션
+  2차 변형(`_H20` …)은 중간절점을 다시 짓지 못해 쓰지 않고 rc 1 입니다(쓰기의 공통 관문 — 코너 여덟만 `_H20` 아래 쓰지 않는다).
+- **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14).
+- **ORTHO 방향 · BETA 는 돌리지 않습니다** — map · bend · warpage 처럼 절점을 옮기는 op 도 A · D(전역 좌표)를 원문 그대로 둡니다. 휜 뒤 재질
+  방향을 따라 돌릴지는 아직 정하지 않았습니다.
+- 회귀 `test_variant_elements.py`(R · W · F 28 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
+  H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
+
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
 `assemble` 과, 덱을 같은 길(`ModelAssembler`)로 읽는 단독 op(`load`·`boundary`·`rbe`·`matswap`(YAML)·`matdb`·
@@ -702,8 +748,8 @@ stackdiagram SVG · cclip 보고와 압축 덱 · generate 의 덱 · cleanup-no
   LS-DYNA 가 붙여 쓴 꼴을 받는지는 재지 못했습니다(라이선스 만료). 회귀 `test_writer_width_shells.py` N-7.
   `*END-` 도 `*END` 와 같은 끝입니다 — 다시 쓰는 op 은 거기서 끝내고 `*END` 하나를 씁니다(N-9).
 - 원본의 셸 블록 줄을 **다시 읽지 않습니다**. 예전엔 솔리드 블록에서 뺄 셸 번호를 원본 줄에서 8칸으로 다시 세어, `I10=Y` 덱의 10칸 셸 줄 ·
-  두께 카드 · 리더가 안 읽는 변형(`*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE`)의 줄에서 나온 수와 번호가 같은 **솔리드가 산출에서
-  빠졌습니다**(rc 0). 이제는 리더가 메시에 담은 사실(셸 · 두께 셸 표지)로만 가립니다 — `map` 의 결과 메시도 그 표지를 옮깁니다.
+  두께 카드 · 그때 리더가 안 읽던 변형(`*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE`)의 줄에서 나온 수와 번호가 같은 **솔리드가 산출에서
+  빠졌습니다**(rc 0). 이제는 리더가 메시에 담은 사실(셸 · 두께 셸 · 옵션 변형 표지 — (s))로만 가립니다 — `map` 의 결과 메시도 그 표지를 옮깁니다.
 
 회귀 `tools/regress/test_writer_width_shells.py`(74 항 — S · T · W · I · N · M 절) · 단위 시험 `tests/test_DeckContract.cpp`.
 
@@ -1497,8 +1543,9 @@ layers:
 >   restack 연산에 함께** 넣으세요.
 > - **고차 정식 파트(ELFORM 23-29)의 restack 은 rc=1 로 거절합니다** — 이 도구는 요소마다 8 절점 모서리만
 >   담아 중간 절점을 다시 만들 수 없습니다. 덱의 요소 카드 수와 리더가 읽은 수가 다를 때도 rc=1 입니다.
-> - `COMPOSITE` 계열은 적층점 수에 따라 카드 줄 수가 달라 손대지 않고 그대로 내보냅니다.
->   그 섹션의 요소를 지워야 하면 덱을 쓰지 않고 rc=1 입니다.
+> - `COMPOSITE` 계열(쌓지 않은 꼴)은 층 카드 규칙으로 카드를 가릅니다(2026-12-04 · §3.1 (s)) — 다른 파트의 COMPOSITE 카드는 층 줄까지 바이트
+>   그대로 둡니다. restack 대상 파트가 옵션 변형(ORTHO · COMPOSITE …)이면 덧카드를 새 층에 물려줄 규칙이 없어 rc=1 입니다. COMPOSITE 를 다른
+>   옵션과 쌓은 꼴처럼 줄 수를 정말 모르는 섹션의 요소를 지워야 하면 예전처럼 덱을 쓰지 않고 rc=1 입니다.
 
 > **지운 노드를 가리키는 자리 정리(2026-09-18 고침)**: 예전에는 좌표가 딱 맞는 새 층 노드가 있을 때만
 > 옮기고 나머지는 보고만 했습니다. 남은 자리는 LS-DYNA 가 하드 에러로 멈춥니다(현장 실측
@@ -5168,12 +5215,12 @@ KooRemapper tetremesh <config.yaml>
 새로 내는 절점 · 요소 번호가 LS-DYNA 정수 상한 2147483647 을 넘게 되면(덱의 가장 큰 번호가 상한 바로 아래일 때) 쓰지 않고 rc 1 이다(2026-11-21)
 — 예전엔 번호가 넘쳐 음수 번호의 절점 · 솔리드가 rc 0 으로 나갔다(요소 번호가 상한인 셸 하나만 있어도). 덱의 번호를 낮춘 뒤 다시 돌린다(회귀
 I-2).
-리더가 읽지 않는 요소 변형(`*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_SOLID_ORTHO` · 빔 …)과 `*PART` · `*SECTION_*` · `*MAT_*` 같은 메시 밖 카드는
-산출에 싣지 않는다(원래부터 · 원본 덱에서 옮겨 붙인다). 그 가운데 ★**솔리드 · 셸 · 두께 셸 변형 블록**(`*ELEMENT_SOLID_ORTHO` ·
-`*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_TSHELL_BETA` …)은 쓴 뒤 `[WARN]` 으로 알린다(2026-11-21) — 키워드마다 블록 수와 데이터 줄 수(주석 · 빈
-줄은 안 센다)를 한 줄씩 찍는다. 솔리드 변형의 요소는 메시에 없어 **사면체로 다시 나누지도 않는다**(그 줄에 그렇게 적는다). 산출은 그 블록이 없는
-덱의 산출과 같다(싣지 않는 것은 그대로다 · rc 0). `report_only: true` 는 산출을 쓰지 않으니 찍지 않는다. 그 밖의 것(빔 · 질량 같은 격자 밖 요소
-· 메시 밖 카드)은 지금도 **경고 없이** 없다(회귀 `test_writer_width_shells.py` T-8).
+★**옵션 변형 블록**(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE` …)은 2026-12-04(D17 · §3.1 (s))
+부터 리더가 메시에 담아 **산출에 그 키워드 · 덧카드째 싣는다**(Card 1 · 절점 카드는 표준 꼴 · 덧카드는 원문). 리메시가 그런 요소를 새 사면체로
+바꾸게 되면(패치에 들었다) 덧카드를 물려줄 규칙이 없어 산출을 쓰지 않고 rc 1 이다. 이 전 판은 그 블록을 싣지 않고 `[WARN]` 한 줄만 냈다(그 요소가
+산출에서 빠졌다 · 2026-11-21). 리더가 아직 읽지 않는 격자 변형(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 예전처럼 쓴 뒤 `[WARN]` 으로 키워드마다 블록
+수와 데이터 줄 수를 찍고 산출에 싣지 않는다. 빔 · 질량 같은 격자 밖 요소 · `*PART` · `*SECTION_*` · `*MAT_*` 같은 메시 밖 카드는 지금도 **경고
+없이** 없다(원본 덱에서 옮겨 붙인다 · 회귀 `test_writer_width_shells.py` T-8 · `test_variant_elements.py` F-2).
 
 ---
 
@@ -5667,11 +5714,14 @@ KooRemapper surfmesh <config.yaml>    # <output>_surfmesh.bin + <output>_surfmes
 - 보 · 이산 · 안전띠 · 플롯 · 질량 요소는 면이 없다. 리더가 메시에 담지 않으므로 닫힘의 카드를 따로 세어 `skipped.line_elements`
   에 적고(키워드별 수는 `notes`) 아무것도 내지 않는다. 칸 자리를 확정할 수 없는 변형은 세지 않고 이름을 적는다. 그런 요소만 있는
   덱은 「줄 · 점 요소만 있다」 고 말하고 rc 1 이다.
-- ★**리더가 읽지 않는 요소 카드** — 솔리드 · 셸 · 두께 셸의 옵션 변형(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_SHELL_COMPOSITE`
-  · `*ELEMENT_TSHELL_BETA` …)과 모르는 요소 족은 메시에 없다(`gridReaderReadsKeyword`). 그 카드를 닫힘에서 공용 걸음
-  (`forEachNonGridElementCard`)으로 세어 `skipped.unread_elements`(`{키워드: 수}`)와 `notes` 에 「그리지 않았다」 고 적는다. 카드 줄
-  수를 모르는 변형은 데이터 줄로 세므로 그 수는 상한이다(notes 가 그렇다고 적는다). 그런 카드만 있는 덱은 「기하가 없다」 가 아니라
-  「리더가 읽지 않는 요소 카드만 있다」 고 말하고 rc 1 이다(리뷰 12-02 — 예전엔 그 파트가 rc 0 으로 말없이 사라졌다).
+- ★**옵션 변형은 그린다**(2026-12-04 · D17 · §3.1 (s)) — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` · 변환 옵션 · `*ELEMENT_TSHELL_BETA` ·
+  `*ELEMENT_SHELL_COMPOSITE` · `*ELEMENT_TSHELL_COMPOSITE` 를 리더가 담아 여느 요소처럼 낸다(2차는 코너로). 예전엔 그 파트를 「있다」 고만 적고
+  그리지 못했다(5814b137 의 증상).
+- ★**리더가 읽지 않는 요소 카드** — 리더가 아직 담지 않는 격자 변형(모르는 옵션 · COMPOSITE 를 다른 옵션과 쌓은 꼴)과 모르는 요소 족은
+  메시에 없다(`gridReaderReadsKeyword`). 그 카드를 닫힘에서 공용 걸음(`forEachNonGridElementCard`)으로 세어 `skipped.unread_elements`
+  (`{키워드: 수}`)와 `notes` 에 「그리지 않았다」 고 적는다. 카드 줄 수를 모르는 변형은 데이터 줄로 세므로 그 수는 상한이다(notes 가
+  그렇다고 적는다). 그런 카드만 있는 덱은 「기하가 없다」 가 아니라 「리더가 읽지 않는 요소 카드만 있다」 고 말하고 rc 1 이다(리뷰 12-02 —
+  예전엔 그 파트가 rc 0 으로 말없이 사라졌다).
 - `*NODE` 에 없는 절점 · 좌표가 f32 로 유한하지 않은 절점(`1.0e39` · `nan`)을 쓰는 삼각형은 빼고 각각 수를 `notes` 에 적는다 — bbox 는
   늘 유한하다.
 

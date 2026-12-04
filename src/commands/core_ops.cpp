@@ -1054,6 +1054,8 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
     // 원본 없는 쓰기가 `*ELEMENT_SOLID` 로 써서 두께 셸이 솔리드가 됐다)
     for (int eid : bentMesh.thickShellIds)
         if (flatMesh.elements.count(eid)) flatMesh.thickShellIds.insert(eid);
+    // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)도 펼쳐도 그 변형이다 — 같은 번호의 요소를 그 키워드 · 덧카드째 쓴다(D17 · 2026-12-04)
+    flatMesh.inheritVariants(bentMesh);
 
     if (flatMesh.getNodeCount() == 0) {
         console.error("Failed to generate flat mesh: " + generator.getErrorMessage());

@@ -20,7 +20,8 @@
       (surfview 는 둘 다 지워 구멍이 난다 — 10) · 파트를 건넌 같은 셸은 하나
     · pids — 파트별 갈래는 고른 파트만 센다 · 바깥 갈래는 덱 전체로 가린 뒤 고른 파트만 · 없는 번호는 pids_missing · 다 없으면 rc 1 ·
       max_triangles 는 고른 뒤의 수에 · 꼴(흐름 · 목록 · 한 값 · null)과 잘못된 값
-    · 리뷰(12-02) — 리더가 읽지 않는 요소 카드(_ORTHO · _H20 · COMPOSITE · TSHELL_BETA)는 skipped.unread_elements · 그것만 있는 덱의 까닭 ·
+    · 리뷰(12-02) — 리더가 읽지 않는 요소 카드는 skipped.unread_elements · 그것만 있는 덱의 까닭(2026-12-04 · D17 부터 옵션 변형 _ORTHO ·
+      _H20 · COMPOSITE · TSHELL_BETA 는 리더가 읽어 그린다 — 남은 것은 COMPOSITE 를 다른 옵션과 쌓은 꼴 따위) ·
       감김을 부호 있는 부피로(TET4 · PENTA6 · 육면체 꼴 쐐기) · 찌그러진 면 셈 · 빠진 절점 뒤 파트 구간 · 삼각 셸의 빈 N4 · 찌그러진
       사각 셸 · 바깥+pids 의 셸 덮개 · 쓰다 멈추면 앞선 짝까지 지운다(거절이면 그대로) · 유한하지 않은 좌표 · 겹친 pids 키
 
@@ -570,7 +571,7 @@ def body(binary, d):
     check("P-17 바깥 · pids [1] — 덱 전체로 셈하니 뺀 2차 파트를 적는다", rc == 0 and js and
           js["skipped"]["second_order_pids"] == [2], (rc, js and js["skipped"]))
 
-    print("[Q 리더가 읽지 않는 요소 카드 — 말없이 사라지지 않는다]")
+    print("[Q 옵션 변형 요소 카드 — 리더가 읽어 그린다(2026-12-04 · D17) · 읽지 않는 꼴은 말없이 사라지지 않는다]")
     TWOK = "".join("%8d%16.6f%16.6f%16.6f\n" % (i, *p) for i, p in enumerate(TWO, 1))
     ortho = ("*KEYWORD\n*NODE\n" + TWOK + "*ELEMENT_SOLID\n" + "%8d%8d" % (1, 1) + "".join("%8d" % i for i in range(1, 9)) + "\n"
              "*ELEMENT_SOLID_ORTHO\n" + "%8d%8d" % (2, 2) + "".join("%8d" % i for i in range(5, 13)) + "\n" +
@@ -580,11 +581,11 @@ def body(binary, d):
     rc, out, js, bn = go(binary, d, "q1", ortho)
     if check("Q-1 _ORTHO 파트가 있어도 rc 0", rc == 0 and js and bn, out[-300:]):
         ue = js["skipped"]["unread_elements"]
-        check("Q-2 ★skipped.unread_elements 에 *ELEMENT_SOLID_ORTHO · notes 에 그리지 않았다고",
-              list(ue) == ["*ELEMENT_SOLID_ORTHO"] and ue["*ELEMENT_SOLID_ORTHO"] >= 1 and
-              any("*ELEMENT_SOLID_ORTHO" in n and "그리지 않았다" in n for n in js["notes"]), (ue, js["notes"]))
-        check("Q-3 읽은 파트 1 만 낸다(12)", [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 12)], js["parts"])
-    # 20절점 육면체를 *ELEMENT_SOLID_H20 으로만 적은 덱 — 「기하가 없다」 가 아니라 읽지 않는 카드라고 말한다
+        check("Q-2 ★skipped.unread_elements 가 비었다 · 「그리지 않았다」 말이 없다(_ORTHO 를 리더가 읽는다 — 예전엔 그 파트가 빠졌다)",
+              ue == {} and not any("그리지 않았다" in n for n in js["notes"]), (ue, js["notes"]))
+        check("Q-3 ★두 파트를 다 낸다 — 1 (12) · _ORTHO 의 2 (12)",
+              [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 12), (2, 12)], js["parts"])
+    # 20절점 육면체를 *ELEMENT_SOLID_H20 으로만 적은 덱 — 코너로 그린다
     C20 = CUBE + [tuple((CUBE[a][k] + CUBE[b][k]) / 2 for k in range(3)) for a, b in
                   ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))]
     h20 = ("*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (i, *p) for i, p in enumerate(C20, 1)) +
@@ -592,10 +593,10 @@ def body(binary, d):
            "".join("%8d" % n for n in range(11, 21)) + "\n" +
            "*PART\nh20\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*END\n" % (1, 1, 1, 1, 23))
     rc, out, js, bn = go(binary, d, "q2", h20)
-    check("Q-4 ★_H20 카드만 있는 덱 → rc 1 · 파일 없음 · 「리더가 읽지 않는 요소 카드」(「기하가 없다」 가 아니다)",
-          rc == 1 and js is None and bn is None and "리더가 읽지 않는" in out and "*ELEMENT_SOLID_H20" in out and
-          "기하가 없다" not in out, (rc, out[-300:]))
-    # 인클루드 안의 COMPOSITE 셸 · TSHELL_BETA 도 센다
+    check("Q-4 ★_H20 카드만 있는 덱 → rc 0 · 파트 1 을 코너로(12) · 「2차 솔리드 … 코너로 그린다」",
+          rc == 0 and js and [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 12)] and
+          any("코너로 그린다" in n for n in js["notes"]), (rc, out[-300:]))
+    # 인클루드 안의 COMPOSITE 셸 · TSHELL_BETA 도 읽어 그린다
     inc = ("*ELEMENT_SHELL_COMPOSITE\n" + "%8d%8d%8d%8d%8d%8d\n" % (3, 3, 5, 6, 7, 8) + "%10d%10.3f%10.3f\n" % (1, 0.1, 0.0) +
            "*ELEMENT_TSHELL_BETA\n" + "%8d%8d" % (4, 4) + "".join("%8d" % i for i in range(5, 13)) + "\n%16.6f\n" % 0.0)
     master = ("*KEYWORD\n*NODE\n" + TWOK + "*ELEMENT_SOLID\n" + "%8d%8d" % (1, 1) + "".join("%8d" % i for i in range(1, 9)) +
@@ -603,11 +604,23 @@ def body(binary, d):
     rc, out, js, bn = go(binary, d, "q3", master, files={"q3_inc.k": inc})
     if check("Q-5 rc 0", rc == 0 and js and bn, out[-300:]):
         ue = js["skipped"]["unread_elements"]
-        check("Q-6 인클루드 안의 *ELEMENT_SHELL_COMPOSITE · *ELEMENT_TSHELL_BETA(카드 1)도 센다",
-              set(ue) == {"*ELEMENT_SHELL_COMPOSITE", "*ELEMENT_TSHELL_BETA"} and ue["*ELEMENT_TSHELL_BETA"] == 1, ue)
+        check("Q-6 ★인클루드 안의 *ELEMENT_SHELL_COMPOSITE(셸 사각 2) · *ELEMENT_TSHELL_BETA(12)도 그린다 · unread_elements 비었다",
+              ue == {} and [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(1, 12), (3, 2), (4, 12)],
+              (ue, js["parts"]))
     rc, out, js, bn = go(binary, d, "q4", ortho, pids="[2]")
-    check("Q-7 pids 가 읽지 않는 카드의 파트만 고르면 rc 1 · 그 카드를 짚는다", rc == 1 and js is None and
-          "*ELEMENT_SOLID_ORTHO" in out, (rc, out[-300:]))
+    check("Q-7 ★pids 가 _ORTHO 파트만 고르면 그 파트만(12) · rc 0", rc == 0 and js and
+          [(p["pid"], p["triangle_count"]) for p in js["parts"]] == [(2, 12)], (rc, out[-300:]))
+    # 리더가 아직 읽지 않는 꼴 — COMPOSITE 를 다른 옵션과 쌓은 변형. 그 파트는 그리지 못하고 그렇다고 적는다(예전 길 그대로)
+    stacked = ortho.replace("*ELEMENT_SOLID_ORTHO\n" + "%8d%8d" % (2, 2) + "".join("%8d" % i for i in range(5, 13)) + "\n" +
+                            "%16.6f%16.6f%16.6f\n%16.6f%16.6f%16.6f\n" % (1, 0, 0, 0, 1, 0),
+                            "*ELEMENT_SHELL_COMPOSITE_OFFSET\n" + "%8d%8d%8d%8d%8d%8d\n" % (3, 3, 5, 6, 7, 8) +
+                            "%10d%10.3f%10.3f\n" % (1, 0.1, 0.0))
+    rc, out, js, bn = go(binary, d, "q4b", stacked)
+    if check("Q-7b 읽지 않는 꼴(*ELEMENT_SHELL_COMPOSITE_OFFSET)이 있어도 rc 0", rc == 0 and js, out[-300:]):
+        ue = js["skipped"]["unread_elements"]
+        check("Q-7c 그 꼴은 skipped.unread_elements 에 · notes 에 그리지 않았다고(말없이 사라지지 않는다)",
+              list(ue) == ["*ELEMENT_SHELL_COMPOSITE_OFFSET"] and
+              any("*ELEMENT_SHELL_COMPOSITE_OFFSET" in n and "그리지 않았다" in n for n in js["notes"]), (ue, js["notes"]))
 
     beams = deck(CUBE, extra=["*ELEMENT_BEAM", "%8d%8d%8d%8d%8d" % (11, 5, 1, 2, 3)])
     rc, out, js, bn = go(binary, d, "q5", beams)

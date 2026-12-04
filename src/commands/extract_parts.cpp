@@ -273,6 +273,7 @@ struct Picked {
     std::vector<std::string> seatbeltDevices;             // 덱의 안전띠 장치 키워드 블록 — 「파일:줄 키워드」
     // ── 보 장치 · 질량 얹기(2026-11-07 검토 #5) ──
     std::vector<int> beamEids;                            // 고른 파트의 보(`*ELEMENT_BEAM*`) 요소 번호
+    std::vector<int> plyMids;                             // 고른 COMPOSITE 카드의 층 MID(MID1 · MID2 — 파트 MID 와 다를 수 있다 · D17)
     struct BeamDevice { std::string where; std::vector<int> refs; };
     std::vector<BeamDevice> beamDevices;                  // `*ELEMENT_BEAM_PULLEY` · `_SOURCE` 줄 — 가리키는 보 요소 번호
     long long massPartCards = 0;                          // 고른 파트(세트)의 `*ELEMENT_MASS_PART(_SET)` 줄(요소가 아니다 — auxCards 와 따로)
@@ -390,6 +391,9 @@ void scanElements(const std::string& path, const std::vector<int>& sel, const De
     int remaining = 0, lineIdx = 0;
     std::vector<std::string> card1;
     bool inElem = false, opaque = false, picked = false, inInclude = false;
+    // COMPOSITE(쌓지 않은 꼴) — Card 1 뒤 층 카드(`compositePlyLine`)가 그 카드의 줄이다(절점 칸 없음 · D17 · 2026-12-04). 예전엔 모르는
+    // 변형으로 보아 그 파트를 고르면 「고른 파트에 요소가 없다」 로 멈췄다
+    bool composite = false, compOpen = false;
     std::string deviceAt;   // 데이터 줄을 기다리는 안전띠 장치 블록 「파일:줄 키워드」 — 첫 데이터 줄에서 센다(빈 블록은 장치가 없다)
     // 보·질량·이산 족 — 공용 판정기의 별도 축이 칸 자리를 안다(ElementCardLayout.h 의 인용).
     KooRemapper::AuxElementCard aux;
@@ -412,7 +416,9 @@ void scanElements(const std::string& path, const std::vector<int>& sel, const De
             inElem = starts(kw, "*ELEMENT");
             if (inElem) {
                 info = KooRemapper::parseElementKeyword(line);
-                opaque = (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
+                composite = info.dataDependent && KooRemapper::gridVariantKeyword(line);
+                compOpen = false;
+                opaque = !composite && (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
                 aux = opaque ? KooRemapper::auxElementCard(line) : KooRemapper::AuxElementCard();
                 auxRemaining = 0;
                 if (aux.supported &&
@@ -549,6 +555,19 @@ void scanElements(const std::string& path, const std::vector<int>& sel, const De
             else         ++pk.opaqueElemOther[kw];
             continue;
         }
+        if (composite && remaining == 0 && compOpen && KooRemapper::compositePlyLine(line, fw)) {   // 층 카드 — 그 카드의 줄
+            if (picked) {
+                // 층의 MID — `_COMPOSITE` 는 칸 1 · 5(MID1 · MID2), `_COMPOSITE_LONG` 은 칸 1 만(Vol_I Card 6 · 7). 10 칸 표(long 20)
+                const auto pf = cardFields(line, fw >= 20 ? 20 : 10);
+                const bool lng = info.keyword.find("_LONG") != std::string::npos;
+                for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
+                    if (lng && q == 4) continue;
+                    const int m = fieldInt(pf, q);
+                    if (m > 0) pk.plyMids.push_back(m);
+                }
+            }
+            continue;
+        }
         if (remaining == 0) {
             card1 = cardFields(line, fw);
             int pid = fieldInt(card1, 1);
@@ -556,6 +575,7 @@ void scanElements(const std::string& path, const std::vector<int>& sel, const De
             auto pit = pidNodes.find(pid);
             if (pit != pidNodes.end()) pidN = pit->second;
             span = KooRemapper::elementCardSpan(info, card1, pidN);
+            if (composite) { span = KooRemapper::ElementCardSpan(); compOpen = true; }   // Card 1 한 줄(N1-N8 은 칸 2 부터)
             lineIdx = 0;
             remaining = span.lines;
             picked = (pid > 0 && inSorted(sel, pid));
@@ -748,6 +768,7 @@ struct Writer {
     KooRemapper::AuxElementCard aux;
     int remaining = 0, lineIdx = 0;
     bool picked = false;
+    bool composite = false, compOpen = false;   // COMPOSITE — 층 카드는 그 카드의 줄(D17)
     std::vector<std::string> card1;
     KooRemapper::AuxCardReadings auxRd;   // 보 족 Card 1 의 읽기들(설명서 칸의 열 자리에 번호를 쓴다)
     std::vector<std::string> auxBuf;      // 보 족 카드 한 장(줄 수가 2 이상일 수 있다)
@@ -884,9 +905,12 @@ struct Writer {
         kw = kwBare(keywordToken(line));
         fw = KooRemapper::keywordFieldWidth(line, idx.fieldWidth);
         bool supported = false, auxOk = false;
+        composite = false;
+        compOpen = false;
         if (starts(kw, "*ELEMENT")) {
             info = KooRemapper::parseElementKeyword(line);
-            supported = (info.family != KooRemapper::ElemFamily::NONE && info.supported);
+            composite = info.dataDependent && KooRemapper::gridVariantKeyword(line);
+            supported = composite || (info.family != KooRemapper::ElemFamily::NONE && info.supported);
             if (!supported) {
                 aux = KooRemapper::auxElementCard(line);
                 auxOk = aux.supported;
@@ -974,6 +998,10 @@ struct Writer {
             case Act::ELEM: {
                 if (g != std::string::npos && line[g] == '$') break;
                 if (g == std::string::npos && remaining == 0) break;
+                if (composite && remaining == 0 && compOpen && KooRemapper::compositePlyLine(line, fw)) {
+                    if (picked) emitLine(line);   // 층 카드 — 고른 카드면 그대로(번호 칸이 없다)
+                    break;
+                }
                 if (remaining == 0) {
                     card1 = cardFields(line, fw);
                     int pid = fieldInt(card1, 1);
@@ -981,6 +1009,7 @@ struct Writer {
                     auto pit = pidNodes.find(pid);
                     if (pit != pidNodes.end()) pidN = pit->second;
                     span = KooRemapper::elementCardSpan(info, card1, pidN);
+                    if (composite) { span = KooRemapper::ElementCardSpan(); compOpen = true; }
                     lineIdx = 0;
                     remaining = span.lines;
                     picked = (pid > 0 && inSorted(sel, pid));
@@ -1271,6 +1300,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
     KooRemapper::ElementCardSpan span;
     int remaining = 0, lineIdx = 0, dataIdx = 0;
     bool inElem = false, opaque = false;
+    bool composite = false, compOpen = false;   // COMPOSITE — 층 카드는 그 카드의 줄(D17)
     std::vector<std::string> card1;
     // ★보·질량·이산 족도 검증한다. 안 하면 실은 보가 **없는 절점**을 가리켜도 통과하고,
     //   "되읽어 증명한다" 가 거짓이 된다.
@@ -1295,7 +1325,9 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
             inElem = starts(kw, "*ELEMENT");
             if (inElem) {
                 info = KooRemapper::parseElementKeyword(line);
-                opaque = (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
+                composite = info.dataDependent && KooRemapper::gridVariantKeyword(line);
+                compOpen = false;
+                opaque = !composite && (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
                 vaux = opaque ? KooRemapper::auxElementCard(line) : KooRemapper::AuxElementCard();
                 vAuxRemaining = 0;
             }
@@ -1331,6 +1363,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
             if (g != std::string::npos && line[g] == '$') continue;
             if (g == std::string::npos && remaining == 0) continue;
             if (opaque) continue;
+            if (composite && remaining == 0 && compOpen && KooRemapper::compositePlyLine(line, fw)) continue;   // 층 카드(D17)
             if (remaining == 0) {
                 card1 = cardFields(line, fw);
                 int pid = fieldInt(card1, 1);
@@ -1339,6 +1372,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
                 auto it = pidN.find(pid);
                 if (it != pidN.end()) pn = it->second;
                 span = KooRemapper::elementCardSpan(info, card1, pn);
+                if (composite) { span = KooRemapper::ElementCardSpan(); compOpen = true; }
                 lineIdx = 0;
                 remaining = span.lines;
             }
@@ -1971,6 +2005,8 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         if (d.hgid > 0) nd.hgids.push_back(d.hgid);
         if (d.tmid > 0) nd.tmids.push_back(d.tmid);
     }
+    // COMPOSITE 층의 재질도 싣는다 — 층마다 MID 가 파트 MID 와 다를 수 있다(D17 · 2026-12-04)
+    for (int m : pk.plyMids) nd.mids.push_back(m);
     sortUnique(nd.secids); sortUnique(nd.mids); sortUnique(nd.eosids);
     sortUnique(nd.hgids);  sortUnique(nd.tmids);
 
