@@ -554,8 +554,9 @@ async def test_a_move_defers_when_a_report_linked_after_its_first_look_is_held_b
 
 async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_and_moves_every_task(db, monkeypatch):
     """이름 바뀜 옮기기(받기 뒤 층 2)는 옮길 선이 달린 리포트 행을 과제를 옮기기 **전에 한꺼번에** 잠근다 — 아직 판 이름을 쥐지 않아
-    기다려도 된다. 뒤 과제의 리포트를 다른 트랜잭션이 쥐고 있으면 기다렸다가 과제를 다 옮긴다. 이 잠금이 없으면 앞 과제의 판 이름을 쥔
-    뒤에야 그 리포트를 만나, 기다리지 못하고 뒤 과제를 다음 받기로 미룬다(재검토 11-14 — 이 잠금을 빼도 빨개지는 시험이 없었다)."""
+    기다려도 된다. 뒤 과제의 리포트를 다른 트랜잭션이 쥐고 있으면 한도(`REFLECT_LOCK_TIMEOUT` — 10초, 사용자 결정 12-03 P-03) 안에서
+    기다렸다가 과제를 다 옮긴다. 이 잠금이 없으면 앞 과제의 판 이름을 쥔 뒤에야 그 리포트를 만나, 기다리지 못하고 뒤 과제를 다음 받기로
+    미룬다(재검토 11-14 — 이 잠금을 빼도 빨개지는 시험이 없었다). 한도를 넘기면 미루는 것은 다음 시험이 잰다."""
     t = _tag()
     old1, new1, old2, new2 = f"RP1-{t}", f"RQ1-{t}", f"RP2-{t}", f"RQ2-{t}"
     uid, sid = await _owner(db)
@@ -580,6 +581,42 @@ async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_an
         outcome = await asyncio.wait_for(job, 30)
         assert blocked, "이름 바뀜 옮기기가 뒤 과제의 리포트를 쥔 손을 기다리지 않았다"
         assert outcome[0] == "ok" and (outcome[1]["renamed"], outcome[1]["deferred"]) == (2, 0), outcome
+        assert (await _live(a), await _live(y)) == ([f"{new1}@dv1"], [f"{new2}@dv1"])
+    finally:
+        await holder.close()
+        await _drop(uid, sid, [old1, new1, old2, new2])
+
+
+async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_past_the_bound(db, monkeypatch):
+    """사용자 결정 12-03 P-03 — 층 2 반영이 옮길 선의 리포트 행을 먼저 잠그며 기다리는 것은 한도(`REFLECT_LOCK_TIMEOUT`)까지다. 넘기면
+    이번 받기의 이름 바뀜 옮기기를 통째로 미룬다(`deferred` = 과제 수 · 아무것도 옮기지 않는다) — 받기 잠금을 쥔 채 끝없이 기다려 그동안
+    반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기가 모두 busy 였다. 손이 놓은 뒤 다음 반영이 다 옮긴다. 한도는 시험에서 줄인다."""
+    t = _tag()
+    old1, new1, old2, new2 = f"RP1-{t}", f"RQ1-{t}", f"RP2-{t}", f"RQ2-{t}"
+    uid, sid = await _owner(db)
+    holder = SessionLocal()
+    try:
+        a = await _rep(db, uid, sid, project="", code="")
+        y = await _rep(db, uid, sid, project="", code="")
+        for rid, task in ((a, old1), (y, old2)):
+            async with SessionLocal() as s:
+                assert (await onto.set_revision(s, await s.get(ImpactReport, rid), task_key=task, code="dv1",
+                                                decided_by="kim@x", source="manual"))["ok"]
+                await s.commit()
+
+        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
+            return {old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
+
+        monkeypatch.setattr(onto, "renamed_keys", mine)
+        monkeypatch.setattr(onto, "REFLECT_LOCK_TIMEOUT", "300ms")
+        await onto.lock_reports(holder, [y])                     # 다른 손이 뒤 과제의 리포트를 쥔다(커밋 전) — 한도보다 오래
+        outcome = await asyncio.wait_for(_in_other_session(onto.reflect_after_sync), 30)
+        assert outcome[0] == "ok" and (outcome[1]["renamed"], outcome[1]["deferred"]) == (0, 2), outcome
+        assert "bridge_ends_error" not in outcome[1], outcome          # 이 시험엔 다리 끝이 없다
+        assert (await _live(a), await _live(y)) == ([f"{old1}@dv1"], [f"{old2}@dv1"]), "미룬 받기가 옮겼다"
+        await holder.rollback()                                  # 그 손이 놓는다 — 다음 반영이 다 옮긴다
+        again = await asyncio.wait_for(_in_other_session(onto.reflect_after_sync), 30)
+        assert again[0] == "ok" and (again[1]["renamed"], again[1]["deferred"]) == (2, 0), again
         assert (await _live(a), await _live(y)) == ([f"{new1}@dv1"], [f"{new2}@dv1"])
     finally:
         await holder.close()

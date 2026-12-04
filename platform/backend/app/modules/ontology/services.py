@@ -1488,6 +1488,7 @@ async def task_exists(db, key: str) -> bool:
 
 MOVE_RENAME = "hub_rename"
 MOVE_MERGE = "hub_merge"
+REFLECT_LOCK_TIMEOUT = "10s"    # 층 2 반영이 옮길 선의 리포트 행을 먼저 잠그며 기다리는 한도 — 넘기면 이번 받기는 미룬다(사용자 결정 12-03 P-03)
 _HOPS = 10      # 합침 · 바뀜이 줄줄이 이어질 때 따라가는 한도 — 데이터가 돌아도 멈춘다
 
 
@@ -1955,6 +1956,8 @@ async def reflect_after_sync(db) -> dict:
     ★④ 가 다리 정의(파일)를 못 읽거나 그 선을 못 찾으면 ④ 만 건너뛰고 ① ~ ③ 은 돈다 — 로그에 남기고 결과의 `bridge_ends_error`(짧은
     꼴)에 적는다(받기 실행 기록이 「확인 필요」 로 알린다 — `plm_sync`). 다리 하나가 과제 이름 바뀜 반영 전체를 막으면 안 된다(다시 붙일
     때의 `bridges.keep_on_reattach` 와 같은 자세 — 검토 rv_beta2). 다음 받기가 다시 본다.
+    ★① · ④ 앞에서 옮길 선의 리포트 행을 한꺼번에 잠그며 기다리는 것은 `REFLECT_LOCK_TIMEOUT`(10초)까지다 — 넘기면 ① · ④ 를 통째로 미룬다
+    (`deferred` 는 이름이 바뀐 과제 수 · 다리 끝이 있었으면 `bridge_ends_error` — 사용자 결정 12-03 P-03). ② · ③ 은 돈다.
     """
     from app.modules.reports import bridges          # 다리가 이 모듈을 읽는다 — 여기서는 부를 때 읽는다(돌아 읽기를 피한다)
     out: dict[str, Any] = {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0,
@@ -1973,11 +1976,28 @@ async def reflect_after_sync(db) -> dict:
         # 판은 열만 읽는다 — 정체 맵에 옛 판 객체를 남기지 않는다(옮기기가 잠근 뒤 새로 읽는다). 옮겨 갈 자리의 판(새 key)에 이어진
         # 리포트도 함께 잠근다 — 접으면 그 판의 옛 선에도 적는다(`move_task_revisions` 의 잠금 차례 ①과 같은 범위). 끝의 key 가 바뀐
         # 다리 사람 선의 리포트도 같은 문장으로 잠근다(두 문장으로 나눠 잠그면 다른 길과 차례가 엇갈린다).
+        # ★기다림에 한도를 둔다(`REFLECT_LOCK_TIMEOUT` — 사용자 결정 12-03 P-03). 이 반영은 받기의 마지막 트랜잭션 안이고 받기 잠금을 쥔
+        # 채라, 리포트를 오래 쥔 손 하나가 그동안 반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기를 모두 busy 로 묶었다. 한도를 넘기면 이번
+        # 받기의 이름 바뀜 옮기기 · 다리 끝 옮기기를 통째로 미룬다(`deferred` · `bridge_ends_error`) — 다음 받기가 다시 본다.
         names: list[str] = []
         for old, new in renamed:
             for k, code in await _task_revision_keys(db, [old]):
                 names += [k, revision_key(new, code)]
-        await lock_reports(db, [*await _reports_on(db, names), *{rid for _, rid in ends}])
+        try:
+            async with db.begin_nested():       # 한도를 넘기면 이 저장점만 되감긴다(그 안의 한도 설정도 함께)
+                await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REFLECT_LOCK_TIMEOUT})
+                await lock_reports(db, [*await _reports_on(db, names), *{rid for _, rid in ends}])
+            await db.execute(text("set local lock_timeout to default"))     # 뒤의 잠금(판 이름 · 줄)은 예전처럼 기다린다
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55P03":              # lock_not_available — 한도를 넘겼다
+                raise
+            logger.warning("층 2 반영 — 리포트 행을 %s 안에 잠그지 못해 이번 받기의 옮기기를 미룬다(과제 %d · 다리 끝 %d)",
+                           REFLECT_LOCK_TIMEOUT, len(renamed), len(ends))
+            out["deferred"] = len(renamed)
+            if ends:
+                out["bridge_ends_error"] = (f"리포트 행을 {REFLECT_LOCK_TIMEOUT} 안에 잠그지 못했다 — 누가 그 리포트를 고치는 중이라 "
+                                            "이번 받기는 미뤘다")
+            renamed, ends = [], []
     if ends:
         moved = await bridges.follow_renamed_ends(db, [i for i, _ in ends])     # 판 이름을 쥐기 전에 — 잠근 뒤 다시 읽고 옮긴다
         if moved:
