@@ -5567,14 +5567,14 @@
           "type": "number",
           "required": false,
           "default": "1.4",
-          "desc": "TetGen quality ratio parameter (q flag). Controls minimum dihedral angle enforcement. Typical 1.0-2.0. Higher = stricter quality, longer runtime"
+          "desc": "TetGen radius-edge ratio bound, passed as the first value of -q<ratio>/<min_dihedral_deg>. Typical 1.0-2.0. Lower = stricter quality, more points, longer runtime"
         },
         {
           "path": "tetgen.min_dihedral_deg",
           "type": "number",
           "required": false,
           "default": "10.0",
-          "desc": "TetGen minimum dihedral angle (degrees). Read but NOT passed to TetGen — only quality_ratio goes to TetGen (as -q<ratio>), so this has no effect"
+          "desc": "TetGen minimum dihedral angle in degrees, passed as the second value of -q<ratio>/<min_dihedral_deg> (since 2026-12-04 — before it was read but not passed, so TetGen used its own 3.5). 0 = no bound; a negative value is read as 0. Boundary nodes stay fixed (-Y), so thin tets touching the patch boundary can remain"
         },
         {
           "path": "iterate",

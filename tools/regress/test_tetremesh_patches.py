@@ -25,9 +25,12 @@
     P-5        파트가 바둑판인 상자 — 꼭짓점 고리 패치가 모서리로 꼬집혀 다양체 고침이 돈다(「repaired 1, left 0」) · 패치 성공.
     P-6        틈 난 덱(저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로 — rc 0(예전 SIGABRT) · tetgen-tmpfile_skipped.* 없음.
     P-7        안쪽 절점 하나를 패치 밖으로 민 상자 — TetGen 이 그 점을 안 쓴다. 스위치 J 없이는 뒤집힌 사면체 6(번호가 밀렸다).
+    P-8        tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<비>/<각> · 2026-12-04 δ7b — 예전엔 읽기만 하고 넘기지 않아 0 과 18 의 산출이
+               같았다). 흔든 Kuhn 6³ · node 고리 — 18 이 0 보다 최소 이면각 10° 밑 사면체가 적다 · 기본값은 /10.00.
 
 usage: test_tetremesh_patches.py <KooRemapper 바이너리>
 """
+import math
 import os
 import random
 import re
@@ -146,6 +149,26 @@ def tet_stats(path):
     return vol, inv, sum(1 for c in face.values() if c > 2)
 
 
+def low_dihedral(path, bound=10.0):
+    """최소 이면각이 bound(도) 밑인 사면체 수."""
+    P, tets = read_tets(path)
+    n = 0
+    for t in tets:
+        p = [P[q] for q in t]
+        tmin = 180.0
+        for i, j, k, l in ((0, 1, 2, 3), (0, 2, 1, 3), (0, 3, 1, 2), (1, 2, 0, 3), (1, 3, 0, 2), (2, 3, 0, 1)):
+            e = [p[j][x] - p[i][x] for x in range(3)]
+            a = [p[k][x] - p[i][x] for x in range(3)]
+            b = [p[l][x] - p[i][x] for x in range(3)]
+            u = (e[1] * a[2] - e[2] * a[1], e[2] * a[0] - e[0] * a[2], e[0] * a[1] - e[1] * a[0])
+            v = (e[1] * b[2] - e[2] * b[1], e[2] * b[0] - e[0] * b[2], e[0] * b[1] - e[1] * b[0])
+            nu, nv = sum(c * c for c in u) ** 0.5, sum(c * c for c in v) ** 0.5
+            c = sum(u[x] * v[x] for x in range(3)) / (nu * nv) if nu > 0 and nv > 0 else 1.0
+            tmin = min(tmin, math.degrees(math.acos(max(-1.0, min(1.0, c)))))
+        n += tmin < bound
+    return n
+
+
 def cfg(d, name, model, backend, mode, extra=""):
     open(os.path.join(d, name), "w").write(
         "model: %s\noutput: %s.k\nbackend: %s\nring_mode: %s\n%s" % (model, name[:-5], backend, mode, extra))
@@ -181,7 +204,7 @@ def main():
 
         rc, probe = run(binary, d, "tetremesh", cfg(d, "probe.yaml", "jig.k", "tetgen", "face", "report_only: false\n"))
         if "TetGenRemesher not built" in probe:
-            for name in ("P-3", "P-4", "P-5", "P-6", "P-7"):
+            for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8"):
                 skip(name, "이 빌드는 TetGen 을 넣지 않았다(KOOREMAPPER_BUILD_TETGEN=OFF)")
         else:
             print("P-3 · P-4  흔든 Kuhn 상자(부피 %.6g · 뒤집힌 사면체 %d) — tetgen 두 고리" % (vol0, inv0))
@@ -226,6 +249,20 @@ def main():
                 check("%s 고리 — rc 0(예전 꼭짓점 고리는 SIGABRT 134 — TetGen 실패 길의 힙 넘침)" % mode, rc == 0, "rc=%d %s" % (rc, out[-400:]))
             stray = [f for f in os.listdir(d) if "skipped" in f]
             check("작업 폴더에 tetgen-tmpfile_skipped.* 가 없다(실패 길이 쓰던 곁 파일)", not stray, stray)
+
+            print("P-8  tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<비>/<각>)")
+            kuhn_box(os.path.join(d, "dih.k"), 6, jiggle=0.35, seed=3)
+            low, logs = {}, {}
+            for deg in ("0", "18", None):
+                name = "dih_%s.yaml" % (deg or "default")
+                rc, logs[deg] = run(binary, d, "tetremesh", cfg(d, name, "dih.k", "tetgen", "node",
+                                                               "tetgen:\n  min_dihedral_deg: %s\n" % deg if deg else ""))
+                low[deg] = low_dihedral(os.path.join(d, name[:-5] + ".k")) if rc == 0 else -1
+            check("0 · 18 · 기본 — 스위치에 /0.00 · /18.00 · /10.00",
+                  "/0.00YBQFJ" in logs["0"] and "/18.00YBQFJ" in logs["18"] and "/10.00YBQFJ" in logs[None],
+                  logs["18"][-300:])
+            check("18 이 0 보다 최소 이면각 10° 밑 사면체가 적다(%d < %d) — 값이 산출에 닿는다" % (low["18"], low["0"]),
+                  0 <= low["18"] < low["0"])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

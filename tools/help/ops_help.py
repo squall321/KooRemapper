@@ -515,7 +515,8 @@ quality:
           "  작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. TetGen 이 안 쓴 입력 점도 번호를 지킨다(예전엔 버리며 번호를",
           "  다시 매겨 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다 — 뒤집힌 사면체 · rc 0)",
           "  tetgen 은 patch.surface_move_tolerance 를 쓰지 않는다 — 경계 절점은 늘 그 자리다(-Y · 0 과 0.1 의 산출이 같다, 2026-12-04 잼).",
-          "  tetgen.min_dihedral_deg 는 읽지만 TetGen 에 넘기지 않는다(quality_ratio 만 -q 로 간다)"])
+          "  tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<quality_ratio>/<min_dihedral_deg> · 0 = 제한 없음 · 2026-12-04 — 예전엔 읽기만 하고",
+          "  넘기지 않아 TetGen 기본 3.5° 로 돌았다)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k

@@ -2570,8 +2570,8 @@ static int runMain(int argc, char* argv[]) {
             console.println("    allow_subdivide: true");
             console.println("");
             console.println("  tetgen:                   # Phase B backend tuning");
-            console.println("    quality_ratio:    1.4   # TetGen -q radius/edge ratio");
-            console.println("    min_dihedral_deg: 10.0");
+            console.println("    quality_ratio:    1.4   # TetGen -q<ratio>/<deg>: radius/edge ratio");
+            console.println("    min_dihedral_deg: 10.0  #   and minimum dihedral angle (0 = no bound)");
             console.println("");
             console.println("Backends:");
             console.println("  localimprove   smoothing + 2-3 / 3-2 flips + interior edge split, each kept");

@@ -127,7 +127,9 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     // -------------------------------------------------------------------
     // 3. Configure behavior.
     //   p     : tetrahedralize a piecewise linear complex (PSLG)
-    //   q<r>  : quality refinement, radius/edge ratio bound
+    //   q<r>/<d> : quality refinement — radius/edge ratio bound r (tetgen.quality_ratio) and minimum dihedral angle d in
+    //           degrees (tetgen.min_dihedral_deg). ★2026-12-04 (δ7b · 사용자 결정 「열셋 모두 고친다」): d 를 넘긴다 — 예전엔 읽기만 하고
+    //           -q<r> 만 넘겨 TetGen 이 제 기본값(3.5°)을 썼다. 0 이면 이면각 제한 없음 · 음수는 0 으로(TetGen 이 '-' 를 읽지 않는다)
     //   Y     : preserve boundary mesh (no Steiner on input facets)
     //         FREE flat-surface nodes lose tangential motion under -Y; this
     //         is acceptable for first integration. A future iteration may
@@ -150,8 +152,9 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     tetgenbehavior beh;
     char switches[64];
     {
-        std::snprintf(switches, sizeof(switches), "pq%.2fYBQFJ",
-                      task.tetgenQualityRatio > 0 ? task.tetgenQualityRatio : 1.4);
+        std::snprintf(switches, sizeof(switches), "pq%.2f/%.2fYBQFJ",
+                      task.tetgenQualityRatio > 0 ? task.tetgenQualityRatio : 1.4,
+                      task.tetgenMinDihedral > 0 ? task.tetgenMinDihedral : 0.0);
     }
     if (!beh.parse_commandline(switches)) {
         result.success = false;
