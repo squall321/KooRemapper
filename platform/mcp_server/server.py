@@ -3438,7 +3438,7 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
 
     한 리포트를 캠페인 수준으로 볼 때, 꾸러미가 실렸는지 확인할 때 쓴다. 여러 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths,
     런마다의 값은 report_case · report_part_series, 꾸러미 싣기는 attach_cae_package. 리포트를 읽을 수 있는 사람(소유 · 같은 소속 ·
-    보이는 세션)만.
+    보이는 세션 · 낸 자동 실행)만.
 
     돌려주는 것 — campaign(단위계 · 낙하 높이 · 충돌 속도 …) · parts(위험한 것부터 — 판정 · 최소 안전율 · 최악 응력과 그 런의 case_key ·
     identity) · load_paths(충격량 큰 것부터 — 파트 쌍 · 맞닿은 비율) · contacts(sides — 양쪽 파트) · findings(about) · hotspots · summary
@@ -3476,7 +3476,7 @@ async def find_cae_parts(
 
     「어느 리포트의 어느 파트가 항복에 가깝나」 처럼 여러 캠페인을 견줄 때 쓴다. 한 리포트 안을 다 볼 때는 report_cae, 리포트 자체를
     조건으로 거르기는 find_reports. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package). 읽을 수 있는 리포트(소유 · 같은
-    소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    소속 · 보이는 세션 · 낸 자동 실행, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key(part/3 꼴) · label 과 파트 칸 — part_id · name ·
     material_name · yield_limit · severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g ·
@@ -3509,7 +3509,7 @@ async def find_cae_load_paths(
 
     「충격이 어디로 흘렀나」 를 캠페인끼리 견줄 때 쓴다. 한 리포트의 경로 전부는 report_cae 의 load_paths, 각도(위치)마다의 접촉 스칼라는
     report_contact_profile, 하중경로 그래프 상세는 report_energy_flow. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package).
-    읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key · label 과 경로 칸 — part_a · part_b(파트 key) ·
     n_runs_engaged · engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) ·
@@ -4089,7 +4089,7 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
     해석 조건 · 매니페스트 요약(이미지 출처가 실려 왔으면 `manifest.images` 원본 칸과 `manifest.images_observed` 관측 — get_job 의
     `external.images` 와 같은 꼴). 런마다 실제로 쓴 SIF 는 `images_used` — find_reports 행과 같은 칸 · 같은 꼴이다(런 폴더의
     provenance.json 을 못 읽었으면 null). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
-    소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
+    소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)이나 낸 자동 실행에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
     return await _get(ctx, f"/reports/{_seg(report_id)}")
 
 
@@ -4186,7 +4186,7 @@ async def report_facets(ctx: Context) -> _ReportFacetsOut:
     돌려주는 것 — 칸마다 [{value, count}] 목록이다 — kind · project(수동 메타 과제, 없으면 리포트의 project_name) · dev_rev(개발
     단계 코드) · design_variation(설계안 — find_reports 의 variation) · doe_strategy(방향 컨셉) · scenario_type(조건 종류) ·
     focus(초점 라벨) · max_severity(리포트 최고 심각도) · drop_height(낙하 높이 mm). 값이 null 인 리포트는 세지 않는다. 범위는
-    소유분 · 같은 소속으로 공유된 리포트 · 보이는 세션에 든 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
+    소유분 · 같은 소속으로 공유된 리포트 · 보이는 세션이나 낸 자동 실행에 든 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
     return await _get(ctx, "/reports/facets")
 
 
@@ -4347,7 +4347,7 @@ async def find_reports(
                                 description=f"최대 건수(1~{FIND_LIMIT_MAX}) · 기본 100. 결과가 이만큼이면 truncated:true — "
                                             "더 있을 수 있다(다음 쪽은 없다 — 조건을 좁혀라).")] = 100,
 ) -> FindReportsOut:
-    """조건으로 리포트를 찾는다 — 내 것 + 같은 소속으로 공유된 것 + 보이는 세션(같은 그룹 · 전사 공개)에 든 것(관리자는 전사)을 서버(SQL)가
+    """조건으로 리포트를 찾는다 — 내 것 + 같은 소속으로 공유된 것 + 보이는 세션(같은 그룹 · 전사 공개) · 낸 자동 실행에 든 것(관리자는 전사)을 서버(SQL)가
     걸러 한 쪽만 준다.
 
     리포트 id 를 모를 때 맨 먼저 쓴다. 어떤 과제 · 개발 단계 · 설계안 · 방향 컨셉 · 초점 · 조건 종류 · 높이가 있는지는 report_facets 로
@@ -4960,7 +4960,7 @@ async def task_revisions(task_key: Annotated[str, Field(description=_A_TASK_KEY)
     decided_by(확정한 사람)는 본인 · 시스템 관리자에게만 이메일 그대로이고, 그 밖에는 이름 · 가린 이메일(`k***@도메인`)이다.
     ★`task_found:false`(reason `unknown_task`)면 정본에 그 과제가 없다 — 개정이 0 인 것과 다르다. 과제코드를 넣었을 수 있으니
     list_tasks 로 과제명을 먼저 찾는다.
-    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션)만 온다 — `scope` 가 readable 이면 전사 수가
+    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만 온다 — `scope` 가 readable 이면 전사 수가
     아니다(시스템
     관리자는 all)."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/revisions")
@@ -5131,7 +5131,7 @@ async def plan_task_links(
       까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제를 가리키는 별칭은 합친 곳으로 따라간다 — 아직 안 이은 리포트만이다.
       `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다). `counts.kept_merged` — 붙는 것인데
       위 까닭(합침 · 옮김)으로 그대로 둘 리포트 수(적용의 `kept_merged` 와 같은 판정).
-    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
+    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
     아니다). 시스템 관리자는 전부다(`all`)."""
     # ⚠`{"limit": None}` 을 넘기면 httpx 가 `limit=` 를 빈 값으로 보내고 `int` 쿼리가
     #   **422 로 거절한다**(실측 — 기본 호출이 그래서 깨져 있었다). 키를 아예 뺀다.
@@ -5151,7 +5151,7 @@ async def compare_task_revisions(task_key: Annotated[str, Field(description=_A_T
     ★안 잰 것은 `null` 이고 0 이 아니다 — 0 으로 읽으면 「쟀는데 0」 이 된다. `d_worst_stress` 는 앞 판과 양쪽에 값이 있을 때만
     수이고 아니면 null 이다.
     ★`measured_from` 은 그 판의 몇 건에서 최악값을 모았는지다 — 한 건과 열 건의 최악값은 같은 뜻이 아니다.
-    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 ·
+    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 ·
     readable).
     `task_found:false`(reason `unknown_task`)면 정본에 없는 과제다 — list_tasks 로 과제명을 찾는다."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/compare")

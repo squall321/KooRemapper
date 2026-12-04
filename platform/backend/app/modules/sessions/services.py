@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ImpactReport, Job, Session, SessionFile, User
+from app.modules.auto import services as auto_svc
 from app.shared import visibility as vis
 from app.runner.kfile_inspect import inspect_kfile
 from app.runner.kfile_modelmeta import run_modelmeta
@@ -84,10 +85,12 @@ async def get_viewable_session(
 async def get_viewable_file(
     db: AsyncSession, viewer: User, session_id: str, file_id: int
 ) -> Optional[SessionFile]:
-    """읽기용 파일 — 세션이 보이면 그 안의 파일도 보인다."""
+    """읽기용 파일 — 세션이 보이면 그 안의 파일도 보인다. 부른 사람이 낸 자동 실행의 실행 세션이면 그 파일도(세션은 비공개 그대로 —
+    auto/services.submitted_run_sessions)."""
     sess = await get_viewable_session(db, viewer, session_id)
     if sess is None:
-        return None
+        if not await auto_svc.is_submitted_run_session(db, viewer, session_id):
+            return None
     f = await db.get(SessionFile, file_id)
     if f is None or f.session_id != session_id:
         return None

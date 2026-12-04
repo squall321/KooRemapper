@@ -989,3 +989,80 @@ async def test_a_racing_duplicate_of_someone_elses_run_is_not_found_like_the_seq
         assert got == {"run_ref": ref2, "state": "running", "created": False}, "서비스 계정은 그 실행을 받는다"
     finally:
         await _cleanup([uid, oid])
+
+
+async def test_the_submitter_reads_the_report_and_outputs_of_its_run_and_the_run_session_stays_private(db, ready, monkeypatch):
+    """사용자 결정 12-03 「낸 사람에게 그 리포트 읽기」 — 자동 실행을 낸 사람(created_by)은 그 실행이 낸 리포트 · 잡 · 산출 파일을 읽는다
+    (콘솔 /reports/:id · 내려받기). 실행 세션은 제출 계정 소유 · 비공개 그대로 — 낸 사람에게도 세션 보기 · 세션의 리포트 · 잡 목록은
+    404 다. 같은 그룹의 다른 사람은 못 읽고(세션이 따로 보이면 예전처럼 읽는다), 게이트웨이 서비스 계정은 예전 그대로다(제가 낸 실행의
+    리포트도 리포트 읽기로는 못 연다 — auto_* 로 읽는다)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    g = f"AD-{uuid.uuid4().hex[:8]}"
+    owner, me, mate, service = await _user(db), await _user(db), await _user(db), await _user(db)
+    try:
+        await db.execute(update(User).where(User.id.in_([owner.id, me.id, mate.id])).values(department=g))
+        await db.commit()
+        ready(owner)
+        monkeypatch.setattr(type(settings), "auto_service_email_set", property(lambda self: frozenset({service.email.lower()})))
+
+        async def run_to_done(who) -> tuple[AutoRun, str, Job, int]:
+            s = await _source(db, who)
+            got, run = await _submit(db, who, s, uuid.uuid4().hex * 2)
+            await db.execute(update(Job).where(Job.id == run.stcx_job_id).values(external_ref={"slurm_job_id": "4242"}))
+            await db.commit()
+            await drop.status(db, who, got["run_ref"])
+            await db.refresh(run)
+            rid = uuid.uuid4().hex[:26].upper()
+            rel = f"{storage.session_rel_dir(owner.id, run.run_session_id)}/sphere_report.html"
+            storage.abs_path(rel).parent.mkdir(parents=True, exist_ok=True)
+            storage.abs_path(rel).write_bytes(b"<html>run</html>")
+            out = SessionFile(session_id=run.run_session_id, filename="sphere_report.html", rel_path=rel, kind="output", size_bytes=16)
+            db.add(out)
+            db.add(ImpactReport(id=rid, session_id=run.run_session_id, user_id=owner.id, kind="sphere", n_cases=162))
+            await db.flush()
+            await db.execute(update(Job).where(Job.id == run.postprocess_job_id).values(
+                status="succeeded", external_ref={"report_ids": [rid]}, output_file_ids=[out.id]))
+            await db.commit()
+            assert (await drop.status(db, who, got["run_ref"]))["state"] == "done"
+            await db.refresh(run)
+            return run, rid, await db.get(Job, run.postprocess_job_id), out.id
+
+        run, rid, pp, fid = await run_to_done(me)
+        sid = run.run_session_id
+        assert (await db.get(Session, sid)).user_id == owner.id and (await db.get(Session, sid)).visibility == "private"
+        reads = (f"/api/v1/reports/{rid}", f"/api/v1/jobs/{pp.id}", f"/api/v1/jobs/{pp.id}/outputs", f"/api/v1/jobs/{pp.id}/logs",
+                 f"/api/v1/sessions/{sid}/files/{fid}", f"/api/v1/sessions/{sid}/files/{fid}/download")
+        private = (f"/api/v1/sessions/{sid}", f"/api/v1/sessions/{sid}/reports", f"/api/v1/sessions/{sid}/jobs",
+                   f"/api/v1/sessions/{sid}/files")
+        async with client() as c:
+            async def found(u, in_session=sid) -> set:
+                r = await c.get("/api/v1/reports", params={"session_id": in_session}, headers=auth(u))
+                assert r.status_code == 200, r.text
+                return {x["id"] for x in r.json()["data"]}
+
+            for path in reads:
+                r = await c.get(path, headers=auth(me))
+                assert r.status_code == 200, (path, r.text)
+            assert (await c.get(f"/api/v1/sessions/{sid}/files/{fid}/download", headers=auth(me))).content == b"<html>run</html>"
+            assert [f["id"] for f in (await c.get(f"/api/v1/jobs/{pp.id}/outputs", headers=auth(me))).json()["data"]] == [fid]
+            assert await found(me) == {rid}, "낸 사람의 찾기가 상세와 같은 술어가 아니다"
+            for path in private:
+                assert (await c.get(path, headers=auth(me))).status_code == 404, ("실행 세션이 낸 사람에게 열렸다", path)
+            for path in reads + private:
+                assert (await c.get(path, headers=auth(mate))).status_code == 404, ("같은 그룹이 남의 실행을 읽었다", path)
+            assert await found(mate) == set()
+            # 게이트웨이 서비스 계정 — 제가 낸 실행이어도 리포트 · 산출 읽기는 예전 그대로(못 연다). 실행은 auto_* 로 모두 읽는다
+            run2, rid2, pp2, fid2 = await run_to_done(service)
+            for path in (f"/api/v1/reports/{rid2}", f"/api/v1/jobs/{pp2.id}/outputs",
+                         f"/api/v1/sessions/{run2.run_session_id}/files/{fid2}/download", f"/api/v1/reports/{rid}"):
+                assert (await c.get(path, headers=auth(service))).status_code == 404, ("서비스 계정의 읽기가 넓어졌다", path)
+            assert await found(service, run2.run_session_id) == set(), "서비스 계정의 찾기가 넓어졌다"
+            assert (await drop.status(db, service, run.run_ref))["state"] == "done"
+            # 세션이 따로 보이면(같은 그룹 공개) 같은 그룹은 예전처럼 읽는다
+            await db.execute(update(Session).where(Session.id == sid).values(visibility="department"))
+            await db.commit()
+            assert (await c.get(f"/api/v1/reports/{rid}", headers=auth(mate))).status_code == 200
+            assert await found(mate) == {rid}
+    finally:
+        await _cleanup([owner, me, mate, service])

@@ -23,6 +23,7 @@ import json
 
 from app.models import SOURCE_SELF, ImpactCase, ImpactReport, OntoObject, OntoRelation, Session, SessionFile
 from app.reports import analyze, blockstore, cad_bundle, onto_package, parser, render_result
+from app.modules.auto import services as auto_svc
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges
 from app.reports.scenario import ScenarioParseError, summarize_scenario
@@ -584,9 +585,11 @@ async def get_owned_report(
 async def get_readable_report(
     db: AsyncSession, user_id: int, report_id: str, affiliation: str = "", *, viewer=None
 ) -> Optional[ImpactReport]:
-    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같거나, 리포트가 든 세션이 보일 때.
+    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같거나, 리포트가 든 세션이 보이거나, 리포트가
+    읽는 사람이 낸 자동 실행의 실행 세션에 들었을 때.
 
-    세션 길(같은 그룹 보기 · 12-02)은 `viewer`(User)를 줄 때만 — 세션 공개 범위 판정(`shared/visibility.py`)을 그대로 쓴다.
+    세션 길(같은 그룹 보기 · 12-02)은 `viewer`(User)를 줄 때만 — 세션 공개 범위 판정(`shared/visibility.py`)을 그대로 쓴다. 자동 실행 길
+    (12-03 「낸 사람에게 그 리포트 읽기」 — `auto/services.submitted_run_sessions`)도 `viewer` 를 줄 때만이다.
 
     ⚠ 빈 소속은 매칭하지 않는다. 소속 없는 사람끼리 서로의 리포트를 읽게 되면
     '소속 공유' 가 사실상 전체 공개가 된다(shared/visibility.py 가 team·department 에서 지키는 규칙과 같다).
@@ -600,6 +603,8 @@ async def get_readable_report(
     if affiliation and row.shared_affiliation and row.shared_affiliation == affiliation:
         return row
     if viewer is not None and row.session_id and await sess_svc.get_viewable_session(db, viewer, row.session_id) is not None:
+        return row
+    if viewer is not None and await auto_svc.is_submitted_run_session(db, viewer, row.session_id):
         return row
     return None
 
@@ -899,7 +904,8 @@ _REPORT_SORTS = {
 
 
 def _readable_scope(user_id: int, affiliation: str = "", viewer=None):
-    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것 + (viewer 를 주면) 보이는 세션에 든 것.
+    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것 + (viewer 를 주면) 보이는 세션에 든 것 · 낸
+    자동 실행의 실행 세션에 든 것.
 
     빈 소속은 매칭하지 않는다(get_readable_report 와 같은 규칙). 상세를 열 수 있는 것과
     찾을 수 있는 것이 어긋나면 비교가 안 되므로 두 자리가 같은 술어를 쓴다.
@@ -911,6 +917,10 @@ def _readable_scope(user_id: int, affiliation: str = "", viewer=None):
     if viewer is not None:
         # 같은 그룹 보기(12-02) — 세션 공개 범위와 같은 술어(get_viewable_session 과 같은 규칙)
         conds.append(ImpactReport.session_id.in_(select(Session.id).where(vis.visible_filter(viewer))))
+        # 낸 자동 실행의 실행 세션(12-03 「낸 사람에게 그 리포트 읽기」 — get_readable_report 와 같은 규칙 · 서비스 계정은 None)
+        runs = auto_svc.submitted_run_sessions(viewer)
+        if runs is not None:
+            conds.append(ImpactReport.session_id.in_(runs))
     return conds[0] if len(conds) == 1 else _or(*conds)
 
 

@@ -54,12 +54,12 @@ router = APIRouter(tags=["ontology"], dependencies=[Depends(require_ontology)])
 
 
 def _report_scope(request: Request | None, user: User | None):
-    """리포트 줄을 거르는 술어 — 리포트 검색 · 상세와 **같은 술어**(소유 · 게이트웨이가 서명한 같은 소속 · 보이는 세션, 두 벌로 두면 갈린다).
+    """리포트 줄을 거르는 술어 — 리포트 검색 · 상세와 **같은 술어**(소유 · 게이트웨이가 서명한 같은 소속 · 보이는 세션 · 낸 자동 실행, 두 벌로 두면 갈린다).
     시스템 관리자는 `None`(전부). `user` 가 없으면 안쪽 호출(시험장 등)이라 거르지 않는다."""
     if user is None or user.is_system_admin:
         return None
     aff = verified_affiliation(request.headers, user.email, settings.heax_gateway_secret) if request is not None else ""
-    return rsvc._readable_scope(user.id, aff, user)   # 보이는 세션에 든 리포트도(같은 그룹 보기 · 12-02)
+    return rsvc._readable_scope(user.id, aff, user)   # 보이는 세션(같은 그룹 보기 · 12-02) · 낸 자동 실행(12-03)에 든 리포트도
 
 
 def _scope_label(scope) -> str:
