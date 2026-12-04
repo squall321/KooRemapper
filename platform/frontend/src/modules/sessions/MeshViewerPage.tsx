@@ -254,7 +254,7 @@ export function MeshViewerPage() {
             <CardHeader className="text-sm font-medium flex items-center gap-2"><Search size={14} /> 부품 찾기</CardHeader>
             <CardBody className="space-y-2 text-xs">
               <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()) }}>
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="카메라 브라켓 · BATT · PID" className="text-xs" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="카메라 브라켓 · BATT · PID" aria-label="부품 찾기" className="text-xs" />
                 <Button size="sm" variant="primary" type="submit" className="shrink-0 whitespace-nowrap" disabled={!q.trim() || search.isPending}>
                   {search.isPending ? <Spinner /> : '찾기'}
                 </Button>

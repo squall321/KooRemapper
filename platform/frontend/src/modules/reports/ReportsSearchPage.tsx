@@ -52,13 +52,14 @@ function LazyInput({ value, onCommit, ...rest }: { value: string; onCommit: (v: 
   return <Input value={text} onChange={(e) => setText(e.target.value)} {...rest} />
 }
 
-function FacetSelect({ value, onChange, values, fmt }: {
-  value: string; onChange: (v: string) => void; values?: FacetValue<string | number>[]; fmt?: (v: string) => string
+// id — FormField 가 넘기는 이름표 짝(받아 칸에 달지 않으면 이름표가 칸에 닿지 않는다)
+function FacetSelect({ id, value, onChange, values, fmt }: {
+  id?: string; value: string; onChange: (v: string) => void; values?: FacetValue<string | number>[]; fmt?: (v: string) => string
 }) {
   // 주소에 있는 값이 facet 에 없어도(오타 · 지워진 값) 칸에서 사라지지 않게
   const has = (values ?? []).some((f) => String(f.value) === value)
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">모두</option>
       {value && !has && <option value={value}>{fmt ? fmt(value) : value} (0)</option>}
       {(values ?? []).map((f) => <option key={String(f.value)} value={String(f.value)}>{fmt ? fmt(String(f.value)) : String(f.value)} ({f.count})</option>)}
