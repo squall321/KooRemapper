@@ -2235,6 +2235,13 @@ Card 1 을 고치고(Vol_I *SECTION 「an addition line is read for each section
 `/data` 의 TET4TOTET10 연구 덱 여섯). 콤마 줄은 10 칸 자리에 덮어써 망가뜨렸습니다. 옵션 섹션(`_EFG` · `_SPG` · `_MISC` · `_PERI` …)과
 `*SECTION_TSHELL` 은 예전처럼 고치지 않습니다. 회귀 `test_section_title_elform.py`(T · 16 항).
 
+### 이미 2차인 맨 카드는 그대로 (2026-12-04 · 7)
+
+hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의 20 절점 두 줄 카드 · 27 · 64 절점 카드(리더가 코너를 육면체 자리에, 덱
+순서 전체 절점을 따로 담는다) — 를 다시 바꾸지 않고 그대로 둡니다(글 「N already second-order — unchanged」 · 그 파트의 섹션도 그대로).
+이 전 판은 코너로 중간절점 열둘을 새로 지어 카드를 고쳐 쓰고 옛 중간절점을 고아로 남겼습니다(종료 코드 0 — 한 요소 덱에서 절점 60 가운데
+고아 12). 옵션 변형 `_H20` … 은 예전처럼 「이미 2차 요소다」 로 종료 코드 1 입니다. 회귀 `test_order_change_defects.py` O.
+
 ---
 
 ## 17. refine — 메시 세분화

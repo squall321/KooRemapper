@@ -8192,15 +8192,21 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
 
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
+        size_t already = 0;   // 이미 2차인 맨 카드(그대로 둔다)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::HEX8) continue;
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            // ★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점 — 리더가 코너를 HEX8 자리에, 덱 순서 전체 절점을 solidAllNodes 에
+            //   담는다)는 다시 바꾸지 않는다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 7). 예전엔 코너로 중간절점 열둘을 새로 지어 카드를 고쳐
+            //   쓰고 옛 중간절점은 고아로 남았다(rc 0 · 절점 60 가운데 고아 12). 옵션 변형(`_H20` …)은 앞 관문이 이미 거절한다
+            if (baseMesh_.allNodesOf(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
+        const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  HEX20: no HEX8 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
+                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8227,7 +8233,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform));
+            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
     }
     // --- QUAD4 → QUAD8 ---
     else if (op.convertType == "quad8") {
