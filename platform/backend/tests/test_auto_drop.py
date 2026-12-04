@@ -1138,3 +1138,32 @@ async def test_the_submitter_reads_the_report_and_outputs_of_its_run_and_the_run
             assert await found(mate) == {rid}
     finally:
         await _cleanup([owner, me, mate, service])
+
+
+async def test_one_run_that_cannot_advance_does_not_take_the_whole_list_down(db, ready, monkeypatch):
+    """GET /auto/runs 는 이 쪽의 끝나지 않은 실행마다 사슬을 민다 — 하나가 깨지면 그 실행만 되돌리고 그 줄에 advance_error 를 실어 마지막
+    상태로 낸다. 예전엔 한 실행의 예외가 목록 전체를 500 으로 만들었다(검토 12-04)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        first, _ = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        second, _ = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        real = drop.advance
+
+        async def flaky(d, run):
+            if run.run_ref == second["run_ref"]:          # 새 것(목록의 첫 줄)이 깨진다 — 되돌린 뒤 다음 실행도 밀어야 한다
+                raise RuntimeError("사슬이 깨졌다(시험)")
+            return await real(d, run)
+        monkeypatch.setattr(drop, "advance", flaky)
+        async with client() as c:
+            r = await c.get("/api/v1/auto/runs", headers=auth(u))
+            assert r.status_code == 200, r.text
+            rows = {x["run_ref"]: x for x in r.json()["data"]["items"]}
+            assert [x["run_ref"] for x in r.json()["data"]["items"]] == [second["run_ref"], first["run_ref"]]
+            assert "RuntimeError" in rows[second["run_ref"]]["advance_error"] and rows[second["run_ref"]]["state"] == "running"
+            assert "advance_error" not in rows[first["run_ref"]] and rows[first["run_ref"]]["state"] == "running"
+    finally:
+        await _cleanup([u])

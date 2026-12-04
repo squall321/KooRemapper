@@ -281,6 +281,7 @@ function RunList({ selected, onPick }: { selected: string | null; onPick: (r: st
                     <span className="text-xs text-muted">{fmtDate(r.created_at)}</span>
                   </div>
                   <div className="text-xs text-muted truncate" title={r.detail}>{r.detail}</div>
+                  {r.advance_error && <div className="text-xs text-warning truncate" title={r.advance_error}>상태를 새로 잴 수 없었습니다 — {r.advance_error}(마지막으로 적힌 상태입니다)</div>}
                 </button>
               </li>
             ))}

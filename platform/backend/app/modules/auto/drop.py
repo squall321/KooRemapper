@@ -388,14 +388,30 @@ async def list_runs(db, user: User, *, limit: int, offset: int) -> dict:
     """내가 낸 실행 목록 — 최근 것부터 한 쪽 {items, total, truncated, limit, offset}(콘솔 자동 파이프라인 화면 · 12-03 콘솔 UX U2).
 
     시야는 실행 하나(_run)와 같다 — 낸 사람, 서비스 계정은 모두. 이 쪽의 끝나지 않은 실행은 status 처럼 사슬을 한 걸음 민 뒤 state 를
-    낸다 — 목록과 실행 하나의 상태가 갈리지 않게(안의 잡이 막 끝났는데 목록만 running 이던 것)."""
+    낸다 — 목록과 실행 하나의 상태가 갈리지 않게(안의 잡이 막 끝났는데 목록만 running 이던 것). 민 걸음은 실행마다 가둔다 — 하나가 깨지면
+    그 실행만 되돌리고 그 줄에 `advance_error`(짧은 까닭)를 실어 마지막 상태로 낸다(예전엔 목록 전체가 500 — 검토 12-04). 잇달아 깨진 실행을
+    닫는 것은 워커의 쓸기(advance_due)가 한다."""
     conds = [] if src.is_service(user) else [AutoRun.created_by == user.id]
     total = (await db.execute(select(func.count()).select_from(AutoRun).where(*conds))).scalar_one()
     runs = list((await db.execute(select(AutoRun).where(*conds).order_by(AutoRun.created_at.desc(), AutoRun.run_ref.desc())
                                   .limit(limit).offset(offset))).scalars())
-    for r in runs:
-        if r.stage not in TERMINAL:
+    refs = [r.run_ref for r in runs]       # 되돌리면 행의 칸이 만료된다 — 열쇠는 미리 적어 둔다
+    broke: dict[str, str] = {}
+    for ref, r in [(r.run_ref, r) for r in runs if r.stage not in TERMINAL]:
+        try:
+            if broke:                     # 앞 실행에서 되돌렸다 — 만료된 행을 다시 읽고 민다
+                await db.refresh(r)
+                if r.stage in TERMINAL:
+                    continue
             await advance(db, r)
+        except Exception as exc:  # noqa: BLE001 — 실행 하나가 깨져도 목록은 낸다
+            logger.exception("auto run %s advance crashed (list)", ref)
+            await db.rollback()
+            broke[ref] = short_error(exc)
+    if broke:   # 되돌리면 읽은 행이 만료된다 — 이 쪽을 다시 읽는다(차례 그대로)
+        fresh = {x.run_ref: x for x in (await db.execute(select(AutoRun).where(AutoRun.run_ref.in_(refs))
+                                                          .execution_options(populate_existing=True))).scalars()}
+        runs = [fresh[x] for x in refs if x in fresh]
     ids = {i for r in runs for i in (r.stcx_job_id, r.postprocess_job_id) if i}
     jobs = {j.id: j for j in (await db.execute(select(Job).where(Job.id.in_(ids)))).scalars()} if ids else {}
     items = []
@@ -404,7 +420,8 @@ async def list_runs(db, user: User, *, limit: int, offset: int) -> dict:
         items.append({"run_ref": r.run_ref, "idem_key": r.idem_key, "profile": r.profile, "subject": r.subject,
                       "campaign_id": r.campaign_id, "report_id": r.report_id, **st,
                       "created_at": src.zulu(r.created_at), "updated_at": src.zulu(r.updated_at),
-                      "finished_at": src.zulu(r.finished_at)})
+                      "finished_at": src.zulu(r.finished_at),
+                      **({"advance_error": broke[r.run_ref]} if r.run_ref in broke else {})})
     return {"items": items, "total": total, "truncated": offset + len(runs) < total, "limit": limit, "offset": offset}
 
 

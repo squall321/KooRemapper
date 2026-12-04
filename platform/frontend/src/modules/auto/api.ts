@@ -35,6 +35,8 @@ export interface AutoRun {
   created_at: string | null
   updated_at: string | null
   finished_at: string | null
+  /** 목록을 낼 때 이 실행의 사슬을 밀다 깨졌다(짧은 까닭) — 상태는 마지막으로 적힌 것 */
+  advance_error?: string
 }
 export interface AutoStatus { state: AutoState; detail: string; progress: number | null; updated_at: string | null }
 export interface AutoMetric {
