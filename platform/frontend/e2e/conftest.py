@@ -15,9 +15,12 @@ import harness
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 DECK_A = FIXTURES / "e2e_deck_a.k"
 DECK_B = FIXTURES / "e2e_deck_b.k"
-# 낙하 리포트 표본 — 백엔드 시험이 쓰는 것과 같은 자리(없으면 그 시험은 건너뛴다)
-SPHERE_REPORTS = (Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html"),
-                  Path("/data/koopark/report_fixtures/sphere_hotspot_v1018/report.html"))
+# 낙하 리포트 표본 — 리포의 줄인 표본(fixtures/make_report_fixtures.py 가 생성기 리포트에서 각도 · 시계열을 줄여 만든다 · 피크 · 단위계 ·
+# 핫스팟은 원본 그대로). 표본이 없으면 백엔드 시험과 같은 /data 원본을 쓴다(그것도 없으면 그 시험은 건너뛴다)
+_SPHERE_FALLBACK = (Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html"),
+                    Path("/data/koopark/report_fixtures/sphere_hotspot_v1018/report.html"))
+SPHERE_REPORTS = tuple(f if f.is_file() else d for f, d in zip((FIXTURES / "e2e_sphere_test001.html", FIXTURES / "e2e_sphere_hotspot.html"),
+                                                               _SPHERE_FALLBACK))
 # 단위계(ton-mm-s)가 적힌 표본 — 응력 기준(MPa)을 잴 수 있다(최악 응력 315.4). Test_001 은 단위계가 없어 응력 판정이 「판정 없음」 이다
 UNIT_REPORT = SPHERE_REPORTS[1]
 
