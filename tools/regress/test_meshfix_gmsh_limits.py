@@ -20,6 +20,8 @@
   E  상한 아닌 실패(rc 3 · 250 줄) → 「Gmsh failed (exit」 · 상한 안내 없음 · 화면에 끝 100 줄만(「앞 150 줄 생략」)
   K  설정 값 0 · -1 · abc → rc 1 Config 오류(그 키를 댄다) · gmsh 를 돌리지 않는다
   D  meshfix 가 SIGKILL 로 죽으면 gmsh(exec 로 바뀐 자식)도 죽는다(PR_SET_PDEATHSIG — 자식은 제 그룹이라 바깥의 그룹 죽이기가 안 닿는다)
+  C  ★SIGCHLD 를 무시(SIG_IGN)한 채 띄운 meshfix · 곧 끝나는 gmsh(exit 9) · gmsh_timeout_s: 15 → 몇 초 안에 「Gmsh failed (exit」
+     (2026-12-04 · 리뷰 13 — 예전엔 끝난 자식이 저절로 거둬져 끝을 못 보고 15 초 뒤 시간 상한 오류)
   R  진짜 gmsh(KOOREMAPPER_GMSH 또는 dist/gmsh/gmsh) · gmsh_timeout_s: 600 → rc 0 · 덱
   P  polish 의 gmsh 만 잠드는 래퍼 · polish: true · gmsh_timeout_s: 8 → rc 1 「polish」 · 덱 없음 · 임시 파일 없음
 
@@ -177,6 +179,13 @@ def main():
             check("K · %s: %s → rc 1 · Config 오류가 그 키를 댄다 · gmsh 를 돌리지 않았다" % (key, val),
                   rc == 1 and "Config:" in out and key in out and not c.leftovers("*.kr_tmp_mf.*") and not c.leftovers("*__mf.*"),
                   out[-300:])
+
+        # C — SIGCHLD 를 무시한 채 물려받았다
+        c = Case(root, "C", "exit 9\n", "gmsh_timeout_s: 15\n")
+        launch = "import signal, os, sys; signal.signal(signal.SIGCHLD, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])"
+        rc, out, dt = c.run(pre=("python3", "-I", "-c", launch), timeout=120)
+        check("C · SIGCHLD SIG_IGN 을 물려받아도 곧 끝난 gmsh 를 본다 — rc 1 「Gmsh failed (exit」 · %.1f 초(< 10) · 시간 상한 아님" % dt,
+              rc == 1 and "Gmsh failed (exit" in out and "gmsh_timeout_s =" not in out and dt < 10, (rc, dt, out[-300:]))
 
         # D — meshfix 가 SIGKILL 로 죽으면 gmsh 도
         c = Case(root, "D", "exec sleep 6%s\n" % tok, "gmsh_timeout_s: 120\n")

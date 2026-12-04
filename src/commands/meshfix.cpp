@@ -1458,6 +1458,20 @@ static bool runGmsh(const std::string& gmshExe,
         ::close(logFd);
         return false;
     }
+    // ★SIGCHLD 기본 처분(2026-12-04 · 리뷰 13) — 띄운 쪽(파이썬 실행기 · 데몬)이 SIGCHLD 를 무시(SIG_IGN)한 채 넘기면 끝난 자식이
+    //   저절로 거둬져 waitpid 가 ECHILD 로 끝을 못 보고 gmsh_timeout_s 까지 돌았다(gmsh 는 1 초에 끝났는데 15 초 뒤 시간 상한 오류).
+    //   이 호출 동안만 기본으로 돌리고 끝에 되돌린다 — 그래도 ECHILD 면 끝난 것으로 본다(아래 고리)
+    struct ChldDefault {
+        struct sigaction old {};
+        bool set = false;
+        ChldDefault() {
+            struct sigaction d {};
+            d.sa_handler = SIG_DFL;
+            sigemptyset(&d.sa_mask);
+            set = ::sigaction(SIGCHLD, &d, &old) == 0;
+        }
+        ~ChldDefault() { if (set) ::sigaction(SIGCHLD, &old, nullptr); }
+    } chldDefault;
     const pid_t parent = ::getpid();
     const pid_t pid = ::fork();
     if (pid < 0) {
@@ -1489,7 +1503,10 @@ static bool runGmsh(const std::string& gmshExe,
     Clock::time_point exitedAt{};
     std::vector<char> buf(1 << 16);
     while (!(eof && exited)) {
-        if (!exited && ::waitpid(pid, &ret, WNOHANG) == pid) { exited = true; exitedAt = Clock::now(); }
+        if (!exited) {
+            const pid_t w = ::waitpid(pid, &ret, WNOHANG);
+            if (w == pid || (w < 0 && errno == ECHILD)) { exited = true; exitedAt = Clock::now(); }   // ECHILD — 이미 거둬졌다
+        }
         // 자식은 끝났는데 출력이 안 닫힌다(래퍼가 뒤에 띄운 프로세스가 쥐고 있다) — 2 초 비운 뒤 놓는다(예전 `system` 도 그것은 안 기다렸다)
         if (exited && Clock::now() - exitedAt > std::chrono::seconds(2)) break;
         const double left = timeoutS - std::chrono::duration<double>(Clock::now() - t0).count();
