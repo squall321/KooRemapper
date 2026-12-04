@@ -65,7 +65,8 @@ op("map", "메시 매핑", "평면 상세 메시를 굽힌 구조화 HEX8 참조
           "칸 폭은 평판(flat) 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
-          "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 — D17)도 옮긴다 — 키워드 · 덧카드는 원본 그대로(ORTHO 의 A · D 방향은 돌리지 않는다). 예전엔 그 요소만 쓰는 절점을 옮기지 않았다. COMPOSITE 셸은 맨 셸처럼 거절"])
+          "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 — D17)도 옮긴다 — 키워드 · 덧카드는 원본 그대로(ORTHO 의 A · D 방향은 돌리지 않는다). 예전엔 그 요소만 쓰는 절점을 옮기지 않았다. COMPOSITE 셸은 맨 셸처럼 거절",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 두 카드)의 중간절점도 옮기고 카드는 절점 전부로 쓴다(2026-12-04 — 예전엔 중간절점을 고아로 두었고 맨 카드는 코너 여덟 한 줄로 써 중간절점이 빠졌다)"])
 op("shellmap", "메시 매핑", "굽힌 QUAD4 셸을 참조로 평면 상세 메시를 매핑", "셸매핑 shell 곡면 전개",
    "KooRemapper shellmap [--thickness <t>] <bent_shell> <flat_detail> <output>",
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo",

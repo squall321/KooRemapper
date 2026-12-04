@@ -21,6 +21,9 @@
   R-3 ★surfmesh — 변형 파트 일곱이 다 그려진다 · skipped.unread_elements 가 비었다
   W-1 ★map — 평판의 일부 요소를 `_ORTHO` 로 옮긴 덱의 절점 좌표가 맨 덱의 것과 같다(예전엔 그 요소만 쓰는 절점을 옮기지 않았다) ·
       ORTHO 블록 그대로 · 그 번호가 맨 `*ELEMENT_SOLID` 에 다시 나가지 않는다
+  W-1b ★map — 평판 요소 셋을 `_H20`(중간절점은 모서리 가운데) · ELFORM 23 맨 두 카드로 — 중간절점도 옮긴다(옮긴 코너의 가운데와
+      1e-5 안 · 「Orphan nodes passed through」 없음) · 카드에 절점 스물 그대로(예전엔 중간절점을 옮기지 않았고 맨 카드는 코너 여덟의 한
+      줄 꼴로 써 중간절점이 덱에서 빠졌다 · `_H20` 은 2차 쓰기 관문에서 rc 1)
   W-2 ★disconnect — `_ORTHO` 파트를 떼면 그 카드의 절점 줄만 새 절점으로, A · D 줄은 그대로(예전엔 「붙은 면이 없다」)
   W-3 ★offset · bend — `_ORTHO` 파트를 대상으로 rc 0(예전엔 「파트가 없다」)
   W-4 ★cleanup-nodes — COMPOSITE 덱이 rc 0(예전엔 층 줄의 PID · MID 를 절점으로 세어 되읽기 rc 1)
@@ -271,6 +274,72 @@ def main():
                     plain_ids.append(int(l[:8]))
             check("W-1 그 번호(1 · 2 · 3)가 맨 *ELEMENT_SOLID 에 다시 나가지 않는다(두 번 정의 없음)",
                   not ({1, 2, 3} & set(plain_ids)) and len(plain_ids) == 3997, (sorted(set(plain_ids) & {1, 2, 3}), len(plain_ids)))
+
+        # W-1b map — 2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 옮긴다
+        for mode in ("h20", "plain"):
+            dd = os.path.join(root, "w1b" + mode)
+            os.makedirs(dd)
+            run(binary, dd, "generate", "--dim-i", "20", "--dim-j", "5", "arc", "demo")
+            L = read(os.path.join(dd, "demo_flat_fine.k")).split("\n")
+            xyz, kw = {}, None
+            for l in L:
+                if l.startswith("*"):
+                    kw = l.split()[0]
+                    continue
+                if kw == "*NODE" and l.strip() and not l.startswith("$"):
+                    xyz[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+            i = next(k for k, l in enumerate(L) if l.startswith("*ELEMENT_SOLID"))
+            data, j = [], i + 1
+            while len(data) < 3:
+                if not L[j].startswith("$") and L[j].strip():
+                    data.append(j)
+                j += 1
+            nid, extra_nodes, conns = max(xyz) + 1000, [], []
+            blk = ["*ELEMENT_SOLID_H20" if mode == "h20" else "*ELEMENT_SOLID"]
+            for jj in data:
+                t = L[jj].split()
+                c = [int(x) for x in t[2:10]]
+                allv = list(c)
+                for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)):
+                    nid += 1
+                    extra_nodes.append("%8d%16.6f%16.6f%16.6f" % ((nid,) + tuple((xyz[c[a]][q] + xyz[c[b]][q]) / 2 for q in range(3))))
+                    allv.append(nid)
+                conns.append(allv)
+                blk += ["%8d%8d" % (int(t[0]), int(t[1]) if mode == "h20" else 77), "".join("%8d" % v for v in allv[:10]),
+                        "".join("%8d" % v for v in allv[10:])]
+            for jj in reversed(data):
+                del L[jj]
+            k = L.index("*NODE") + 1
+            while not L[k].startswith("*"):
+                k += 1
+            L[k:k] = extra_nodes
+            end = L.index("*END")
+            L[end:end] = blk + ([] if mode == "h20" else ["*PART", "p77", "%10d%10d%10d" % (77, 77, 1), "*SECTION_SOLID", "%10d%10d" % (77, 23)])
+            write(os.path.join(dd, "flat_2nd.k"), "\n".join(L))
+            rc, out = run(binary, dd, "map", "demo_bent.k", "flat_2nd.k", "o.k")
+            o = read(os.path.join(dd, "o.k")) if rc == 0 else ""
+            on, kw = {}, None
+            for l in o.split("\n"):
+                if l.startswith("*"):
+                    kw = l.split()[0]
+                    continue
+                if kw == "*NODE" and l.strip() and not l.startswith("$"):
+                    on[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+            dev = []
+            for allv in conns:
+                for m, (a, b) in zip(allv[8:], ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))):
+                    if m in on and allv[a] in on and allv[b] in on:
+                        dev.append(max(abs(on[m][q] - (on[allv[a]][q] + on[allv[b]][q]) / 2) for q in range(3)))
+            cards = ["".join("%8d" % v for v in allv[:10]) + "\n" + "".join("%8d" % v for v in allv[10:]) for allv in conns]
+            check("★W-1b map — %s 중간절점 36 개를 옮긴다(옮긴 코너 가운데와 1e-5 안) · 카드에 절점 스물 그대로 · 고아 통과 없음" %
+                  ("_H20 변형" if mode == "h20" else "ELFORM 23 맨 두 카드"),
+                  rc == 0 and len(dev) == 36 and max(dev) < 1e-5 and all(c in o for c in cards) and "passed through unchanged" not in out,
+                  (rc, len(dev), max(dev) if dev else None, out[-300:]))
+            if mode == "h20":
+                rc1, out1 = run(binary, dd, "map", "demo_bent.k", "flat_2nd.k", "o1.k", "--single")
+                o1 = read(os.path.join(dd, "o1.k")) if rc1 == 0 else ""
+                strip = lambda t: [l for l in t.split("\n") if not l.startswith("$")]
+                check("W-1b map --single(순차 길) — 산출이 병렬 길과 같다(주석 줄 빼고)", rc1 == 0 and strip(o1) == strip(o), (rc1, out1[-300:]))
 
         d = os.path.join(root, "w2")
         os.makedirs(d)

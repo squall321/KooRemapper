@@ -380,13 +380,11 @@ bool MeshRemapper::step4_MapNodes() {
     // a target and a non-target PID's elements) ARE in the set and get
     // mapped — the non-target PID's element at the interface will be
     // partially deformed. See setTargetPids() doc.
+    // 2차 솔리드는 중간절점까지 — 코너만 세면 중간절점이 고아로 남아 그 요소가 찌그러졌다(2026-12-04 · D17 — `_H20` 과 ELFORM 23 맨 카드 모두)
     std::set<int> referencedNodes;
     for (const auto& [eid, elem] : flatMesh_->elements) {
         if (!targetPids_.empty() && targetPids_.count(elem.partId) == 0) continue;
-        for (int i = 0; i < Element::NUM_NODES; ++i) {
-            int nid = elem.nodeIds[i];
-            if (nid > 0) referencedNodes.insert(nid);
-        }
+        flatMesh_->forEachElementNode(elem, [&](int nid) { referencedNodes.insert(nid); });
     }
     int orphanCount = 0;
 
@@ -484,15 +482,14 @@ bool MeshRemapper::step4_MapNodesParallel() {
     // (see sequential step4_MapNodes for rationale).
     // 예전엔 참조 ID 를 전부 std::set 에 넣고 절점마다 키로 count 했다. 같은 질문(이 절점의 키를
     // 요소가 쓰나)을 색인 순번에 바로 표시해 답한다 — 맵에 없는 참조는 어느 절점과도 같지 않아 빠져도 같다.
+    // 2차 솔리드는 중간절점까지(위 순차 길과 같다 · 2026-12-04)
     std::vector<char> isReferenced(nodeCount, 0);
     for (const auto& [eid, elem] : flatMesh_->elements) {
         if (!targetPids_.empty() && targetPids_.count(elem.partId) == 0) continue;
-        for (int i = 0; i < Element::NUM_NODES; ++i) {
-            int nid = elem.nodeIds[i];
-            if (nid <= 0) continue;
+        flatMesh_->forEachElementNode(elem, [&](int nid) {
             const int idx = flatIndex_.indexOf(nid);
             if (idx >= 0) isReferenced[idx] = 1;
-        }
+        });
     }
 
     // Parallel node mapping
@@ -611,6 +608,10 @@ bool MeshRemapper::step5_CopyElements() {
     resultMesh_.thickShellIds = flatMesh_->thickShellIds;
     // 옵션 변형 표지도 옮긴다 — 쓰기가 그 요소를 맨 `*ELEMENT_SOLID` 에서 빼고 원본의 변형 블록(덧카드째)을 그대로 둔다(D17 · 2026-12-04)
     resultMesh_.inheritVariants(*flatMesh_);
+    // 2차 솔리드의 전체 절점 목록도 옮긴다 — 없으면 쓰기가 코너 여덟만 한 줄 꼴로 써 중간절점이 덱에서 빠졌다(ELFORM 23 맨 카드) ·
+    // `_H20` 은 쓰기 관문에 걸렸다(2026-12-04)
+    for (const auto& [eid, all] : flatMesh_->solidAllNodes)
+        if (resultMesh_.elements.count(eid)) resultMesh_.solidAllNodes[eid] = all;
 
     // Copy parts
     for (const auto& pair : flatMesh_->getParts()) {
