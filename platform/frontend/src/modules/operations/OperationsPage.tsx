@@ -1,10 +1,12 @@
 // 오퍼레이션 목록 — /operations 카탈로그(MCP 와 같은 표)를 분류별로 · 찾기 · 이름을 누르면 인자 · 옵션 표
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Search, Box } from 'lucide-react'
+import { Search, Box, Play } from 'lucide-react'
 import { getOperation, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
-import { Badge, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
+import { Badge, Button, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
+import { SessionPicker } from '@/modules/sessions/SessionPicker'
 import { OptionReference } from './OptionReference'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
@@ -29,7 +31,7 @@ export function OperationsPage() {
     <div>
       <PageHeader
         title="오퍼레이션 목록"
-        desc={`덱에 할 수 있는 일 ${data?.length ?? '–'}가지 — KooRemapper 엔진이 돌린다. 이름을 누르면 인자 · 옵션 표를 보고, 실행은 세션 화면의 「오퍼레이션 실행」 에서 합니다.`}
+        desc={`덱에 할 수 있는 일 ${data?.length ?? '–'}가지 — KooRemapper 엔진이 돌린다. 이름을 누르면 인자 · 옵션 표를 보고, 「이 세션에서 돌리기」 로 세션을 골라 예제를 채운 실행 폼으로 갑니다.`}
       />
 
       <div className="flex items-center gap-3 mb-4">
@@ -86,6 +88,8 @@ export function OperationsPage() {
 
 function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void }) {
   const { data, error } = useQuery<OperationDetail>({ queryKey: ['operation', op], queryFn: () => getOperation(op) })
+  const navigate = useNavigate()
+  const [sid, setSid] = useState('')
   return (
     <Modal open onClose={onClose} className="max-w-2xl" title={<code>{op}</code>} titleClassName="text-lg">
         <div>
@@ -96,9 +100,17 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
               </div>
               {OP_KO[data.name] && <p className="text-sm mb-1">{OP_KO[data.name]}</p>}
               <p className="text-sm text-muted mb-3">{data.description}</p>
-              <p className="text-xs text-muted mb-3">
-                실행은 세션 화면의 「오퍼레이션 실행」 에서 이 오퍼레이션을 고릅니다. Claude(MCP)에서는 <code>run_operation("{data.name}", …)</code> 로 같은 일을 합니다.
-              </p>
+              <div className="rounded-md border border-border bg-bg p-2 mb-3 space-y-1.5" role="group" aria-label="이 세션에서 돌리기">
+                <div className="text-xs font-medium">이 세션에서 돌리기 — 세션을 고르면 실행 폼이 예제로 채워진 채 열립니다</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SessionPicker scope="mine" value={sid} onChange={(id) => setSid(id)} placeholder="돌릴 내 세션…" />
+                  <Button size="sm" variant="primary" disabled={!sid}
+                          onClick={() => navigate(`/sessions/${sid}?op=${encodeURIComponent(data.name)}&example=1`)}>
+                    <Play size={13} aria-hidden /> 이 세션에서 돌리기
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted">Claude(MCP)에서는 <code>run_operation("{data.name}", …)</code> 로 같은 일을 합니다.</p>
+              </div>
               <h3 className="text-xs font-semibold text-muted mb-1">인자</h3>
               <div className="space-y-1 mb-3">
                 {data.params.map((p) => (
@@ -116,6 +128,7 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
                 </>
               ) : null}
               <h3 className="text-xs font-semibold text-muted mb-1 mt-3">예제 args</h3>
+              {data.example.note && <p className="text-xs text-muted mb-1">{data.example.note}{data.example_folder ? ` · 리포의 ${data.example_folder}` : ''}</p>}
               <pre className="mono text-xs bg-bg rounded-md p-3 overflow-auto">{JSON.stringify(data.example.args, null, 2)}</pre>
               {data.notes && <p className="text-xs text-muted mt-3">{data.notes}</p>}
             </>
