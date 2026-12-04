@@ -159,9 +159,11 @@ bash scripts/build_linux_compat.sh
 
 이 스크립트는 `debian:12` 빌더 컨테이너(glibc 2.36) 안에서 `build/linux-compat/` 에 Release 빌드를 하고,
 결과 바이너리가 요구하는 최고 glibc 버전이 2.36 이하인지 검증합니다.
+TetGen(저장소 `third_party/tetgen` 1.6.0 · AGPL v3)을 넣어 짓습니다(`-DKOOREMAPPER_BUILD_TETGEN=ON` — 2026-12-04, `tetremesh` 의
+`backend: tetgen` · [§43.8](#438-tetremesh--tet4-로컬-재메시)). 소스는 저장소에 있어 내려받지 않습니다. TetGen 이 빠진 바이너리(스텁)는 설치하지 않고 멈춥니다.
 호스트 glibc 가 2.36 보다 신형이면 **호스트에서 직접 cmake 로 만든 바이너리는 배포 컨테이너·HPC 노드에서 실행되지 않습니다**.
 
-개발·시험용 로컬 빌드(컨테이너 배포용이 아님)는 평소대로 하면 됩니다.
+개발·시험용 로컬 빌드(컨테이너 배포용이 아님)는 평소대로 하면 됩니다(TetGen 은 기본 꺼짐 — 배포판과 같게 재려면 `-DKOOREMAPPER_BUILD_TETGEN=ON`).
 
 ```bash
 cmake -DCMAKE_BUILD_TYPE=Release -S . -B build/dev && cmake --build build/dev -j4
@@ -5179,7 +5181,7 @@ assemble op 처럼 거절합니다.
 
 ### 43.8 tetremesh — TET4 로컬 재메시
 
-**용도**: 기존 TET4 파트를 품질 게이트(스케일드 자코비안·종횡비)로 스캔하고, 불량 요소 패치를 국소 재메시한다. `localimprove`(외부 라이브러리 불필요, 항상 사용 가능)와 `tetgen`(빌드 플래그 `KOOREMAPPER_BUILD_TETGEN` 필요, AGPL v3) 두 백엔드를 지원한다. (§40 meshfix 의 Gmsh 전체 재메시와 별개)
+**용도**: 기존 TET4 파트를 품질 게이트(스케일드 자코비안·종횡비)로 스캔하고, 불량 요소 패치를 국소 재메시한다. `localimprove`(외부 라이브러리 불필요, 항상 사용 가능)와 `tetgen`(빌드 플래그 `KOOREMAPPER_BUILD_TETGEN` — 배포 리눅스 바이너리(호환 빌드)는 2026-12-04 부터 켠다, TetGen 1.6.0 · AGPL v3) 두 백엔드를 지원한다. (§40 meshfix 의 Gmsh 전체 재메시와 별개)
 
 **호출형태**: yaml-config op.
 
