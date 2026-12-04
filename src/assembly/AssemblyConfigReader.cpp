@@ -486,11 +486,14 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 } else if (key == "output") {
                     config.output = val;
                     section = Section::NONE;
-                } else if (key == "dynamic_relaxation") {
-                    config.dynamicRelaxation = (val == "true" || val == "yes" || val == "1");
-                    section = Section::NONE;
-                } else if (key == "dynain_embed") {
-                    config.dynainEmbed = (val == "true" || val == "yes" || val == "1");
+                } else if (key == "dynamic_relaxation" || key == "dynain_embed") {
+                    // 참 · 거짓은 공통 규칙(yamlBoolValue — True · TRUE · on 도 참)으로 읽는다(2026-12-04). 예전엔 소문자
+                    // true · yes · 1 만 참이라 PyYAML 이 참으로 읽는 'dynain_embed: True' 를 조용히 거짓으로 읽었다
+                    bool ok = true;
+                    const bool on = KooRemapper::yamlBoolValue(val, ok);
+                    if (!ok) throw std::runtime_error(key + " 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
+                    if (key == "dynamic_relaxation") config.dynamicRelaxation = on;
+                    else config.dynainEmbed = on;
                     section = Section::NONE;
                 } else if (key == "flatten_includes") {
                     bool ok = true;

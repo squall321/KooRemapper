@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # target_pid · target_pids 값 회귀 시험 — 따옴표 칸 · 못 읽는 값 · 두 키 함께 · 빈 값이 단독 · assemble 에서 같은 파트에 닿는가
-"""target_pid · target_pids 값(2026-12-04 · 리뷰 6 · 8 · 9).
+"""target_pid · target_pids 값(2026-12-04 · 리뷰 6 · 8 · 9) · dynain_embed 의 참 · 거짓.
 
 왜 이 시험이 있나.
 
@@ -10,6 +10,8 @@
   ③ target_pid 와 target_pids 를 함께 주면 뒤 키가 앞 키를 말없이 지웠다. 설명서는 「target_pid 하나 | target_pids 목록」 — 이제 rc 1.
   ④ 빈 'target_pids:'(블록 항목도 없음) — 설명서는 「값이 비었다」 경고 한 줄이라 적었는데 단독 bend 는 rc 1 이었다. 설명서대로 경고하고
      키를 안 준 것으로 본다(모든 파트 — 생략과 같다).
+  ⑤ dynain_embed: True · TRUE · on — 공통 참 · 거짓 규칙(yamlBoolValue — PyYAML 이 참으로 읽는 꼴)으로 읽는다. 예전엔 소문자
+     true · yes · 1 만 참이라 거짓으로 읽어 초기 카드를 .dynain 으로 따로 썼다.
 
 무엇을 보나 — elform(단독 · assemble)을 examples/merge/three_layer.k(파트 1 · 2 · 3)에, bend · formstrain 을 generate box 에 돌린다.
 
@@ -125,6 +127,33 @@ def main():
         check("bend 'target_pids:'(빈 값) — rc 0 · 「target_pids 값이 비었다」 경고 · 산출",
               rc == 0 and len(warn) == 1 and os.path.exists(os.path.join(d, "bent.k")), (rc, warn, last_error(out)))
 
+        print("[⑤ dynain_embed: True · TRUE · on — 덱 안에 초기 카드]")
+        for val in ("True", "TRUE", "on", "yes"):
+            for mode in ("formstrain", "assemble"):
+                spec = SPECS["formstrain"]
+                d = os.path.join(root, "dyn_%s_%s" % (mode, val))
+                os.makedirs(d)
+                for need in spec["needs"]:
+                    os.makedirs(os.path.dirname(os.path.join(d, need)), exist_ok=True)
+                    shutil.copy(os.path.join(KR, need), os.path.join(d, need))
+                for fname, content in spec["files"].items():
+                    with open(os.path.join(d, fname), "w", newline="\n") as f:
+                        f.write(content)
+                for c in spec["cmds"][:-1]:
+                    assert run(binary, d, c.split()[1:])[0] == 0
+                args = spec["cmds"][-1].split()[1:]
+                yf = [a for a in args if a.endswith(".yaml")][-1]
+                text = open(os.path.join(d, yf)).read()
+                lines = [l for l in text.split("\n") if not l.startswith("dynain_embed:")]
+                lines.insert(0, "dynain_embed: %s" % val)
+                with open(os.path.join(d, yf), "w", newline="\n") as f:
+                    f.write("\n".join(lines))
+                rc, out = run(binary, d, [mode, yf] if mode == "assemble" else args)
+                ks = [f for f in os.listdir(d) if f.endswith(".k") and f not in spec["needs"]]
+                dyn = [f for f in os.listdir(d) if f.endswith(".dynain")]
+                embedded = any("*INITIAL_STRESS" in open(os.path.join(d, k), errors="replace").read() for k in ks)
+                check("%-10s dynain_embed: %-4s — rc 0 · 덱 안에 *INITIAL_STRESS · .dynain 없음" % (mode, val),
+                      rc == 0 and embedded and not dyn, (rc, dyn, last_error(out)))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

@@ -91,12 +91,13 @@ inline void yamlSkipBOM(std::istream& in) {
 // '|' 블록 카드 줄)은 보지 않는다.
 // ★참/거짓 키(2026-10-17 — `flatten_includes`) — true·yes·1 은 참, false·no·0 은 거짓(대소문자 무관). 그 밖이면 `ok` 가
 //   거짓이다 — 부르는 쪽이 「참으로 읽지 못했다」고 말한다(오타를 조용히 거짓으로 읽으면 사용자는 펼쳤다고 믿는다).
+//   2026-12-04 — YAML 1.1(PyYAML)이 참 · 거짓으로 읽는 on · off 도 받는다(True · TRUE · On 은 대소문자 무관이라 원래 받았다).
 inline bool yamlBoolValue(const std::string& raw, bool& ok) {
     std::string v;
     for (char c : raw) v += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     ok = true;
-    if (v == "true" || v == "yes" || v == "1") return true;
-    if (v == "false" || v == "no" || v == "0") return false;
+    if (v == "true" || v == "yes" || v == "on" || v == "1") return true;
+    if (v == "false" || v == "no" || v == "off" || v == "0") return false;
     ok = false;
     return false;
 }
