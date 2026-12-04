@@ -24,6 +24,7 @@ import { CampaignPage } from '@/modules/campaigns/CampaignPage'
 import { AutoPage } from '@/modules/auto/AutoPage'
 import { RecipesPage } from '@/modules/recipes/RecipesPage'
 import { RecipePage } from '@/modules/recipes/RecipePage'
+import { CorpusPage } from '@/modules/corpus/CorpusPage'
 
 export function App() {
   const { user, loading } = useAuth()
@@ -65,6 +66,7 @@ export function App() {
         <Route path="/recipes" element={<RecipesPage />} />
         <Route path="/recipes/:name" element={<RecipePage />} />
         <Route path="/operations" element={<OperationsPage />} />
+        <Route path="/corpus" element={<CorpusPage />} />
         <Route path="/tokens" element={<TokensPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="/ontology" element={<OntologyPage />} />

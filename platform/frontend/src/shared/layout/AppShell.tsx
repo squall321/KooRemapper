@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, BookOpen, Boxes, Compass, FileBarChart, FlaskConical, FolderOpen, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu,
+  Activity, BarChart3, BookOpen, Boxes, Compass, FileBarChart, FlaskConical, FolderOpen, KeyRound, LayoutDashboard, ListChecks, LogOut, Menu,
   Moon, Network, Sun, Target, UserCog, Users, Workflow, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -41,6 +41,7 @@ export function AppShell() {
     ] },
     { label: '참고', items: [
       { to: '/operations', label: '오퍼레이션 목록', icon: BookOpen },
+      { to: '/corpus', label: '코퍼스 통계', icon: BarChart3 },
       ...(onto.data?.enabled ? [{ to: '/ontology', label: '온톨로지', icon: Network }] : []),
       { to: '/system', label: '시스템 상태', icon: Activity },
     ] },
