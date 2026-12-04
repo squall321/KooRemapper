@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <queue>
 #include <sstream>
@@ -98,6 +99,9 @@ double tetAspectRatio(const Vector3D& p0, const Vector3D& p1,
     return maxEdge / minEdge;
 }
 
+// 다양체 고침을 몇 번까지 되풀이하나 — 한 번 채우면 새 겉 꼭짓점이 꼬집힐 수 있다(실측 덱은 두세 번 안에 끝났다)
+constexpr int kManifoldRepairRounds = 8;
+
 bool isBadTet(const Vector3D& p0, const Vector3D& p1,
               const Vector3D& p2, const Vector3D& p3,
               double minJacThr, double maxAspectThr) {
@@ -106,6 +110,52 @@ bool isBadTet(const Vector3D& p0, const Vector3D& p1,
     double ar = tetAspectRatio(p0, p1, p2, p3);
     if (ar > maxAspectThr) return true;
     return false;
+}
+
+// 패치 경계(패치 사면체가 한 번만 쓰는 면)가 2-다양체인지 본다 — 경계 모서리마다 삼각형이 꼭 둘 · 경계 꼭짓점마다 삼각형이 모서리로
+// 이어진 부채 하나. 어긴 모서리 · 꼭짓점을 돌려준다(둘 다 비면 다양체)
+void nonManifoldParts(const Mesh& mesh, const std::unordered_set<int>& patchTets,
+                      std::vector<std::pair<int, int>>& badEdges, std::vector<int>& badVerts) {
+    badEdges.clear();
+    badVerts.clear();
+    std::unordered_map<FaceKey, int, FaceKeyHash> use;
+    for (int eid : patchTets) {
+        const Element& e = mesh.elements.at(eid);
+        for (int f = 0; f < 4; ++f)
+            ++use[makeFaceKey(e.nodeIds[TET_FACE[f][0]], e.nodeIds[TET_FACE[f][1]], e.nodeIds[TET_FACE[f][2]])];
+    }
+    std::vector<std::array<int, 3>> tris;
+    for (const auto& [k, c] : use)
+        if (c == 1) tris.push_back({k.a, k.b, k.c});
+    std::map<std::pair<int, int>, int> edgeUse;
+    std::unordered_map<int, std::vector<int>> vertTris;
+    for (int t = 0; t < (int)tris.size(); ++t) {
+        const auto& v = tris[t];
+        for (int i = 0; i < 3; ++i) {
+            const int a = v[i], b = v[(i + 1) % 3];
+            ++edgeUse[{std::min(a, b), std::max(a, b)}];
+            vertTris[v[i]].push_back(t);
+        }
+    }
+    for (const auto& [e, c] : edgeUse)
+        if (c != 2) badEdges.push_back(e);
+    // 꼭짓점 v 의 삼각형을 (v, o) 모서리로 묶는다 — 묶음이 둘 이상이면 v 에서 겉면이 꼬집혔다(두 원뿔이 꼭짓점 하나로 닿음)
+    for (const auto& [v, ts] : vertTris) {
+        std::unordered_map<int, int> parent;
+        for (int t : ts) parent[t] = t;
+        std::function<int(int)> find = [&](int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+        std::unordered_map<int, int> firstAt;   // 다른 꼭짓점 o → 그 모서리를 쓰는 첫 삼각형
+        for (int t : ts)
+            for (int o : tris[t]) {
+                if (o == v) continue;
+                auto [it, fresh] = firstAt.emplace(o, t);
+                if (!fresh) parent[find(t)] = find(it->second);
+            }
+        int roots = 0;
+        for (int t : ts) roots += (find(t) == t);
+        if (roots > 1) badVerts.push_back(v);
+    }
+    std::sort(badVerts.begin(), badVerts.end());
 }
 
 }  // namespace
@@ -225,7 +275,8 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
     //    Same-PID restriction: only expand into TETs sharing the cluster's
     //    PID, so different parts stay independent patches.
     // -------------------------------------------------------------------
-    std::unordered_set<int> visited;
+    std::unordered_set<int> visited;   // 앞 패치가 가진 요소 — 뒤 패치는 넘보지 않는다(겹치면 둘 다 그 자리를 다시 채웠다)
+    int manifoldRepaired = 0, manifoldLeft = 0;
     for (int seedId : badIds) {
         if (visited.count(seedId)) continue;
 
@@ -249,6 +300,7 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
                 for (int neighborId : it->second) {
                     if (neighborId == cur) continue;
                     if (cluster.count(neighborId)) continue;
+                    if (visited.count(neighborId)) continue;   // 앞 패치가 가진 요소(패치는 서로 겹치지 않는다)
                     if (!badIds.count(neighborId)) continue;
                     if (mesh.elements.at(neighborId).partId != seedPid) continue;
                     cluster.insert(neighborId);
@@ -279,6 +331,7 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
                         for (int neighborId : it->second) {
                             if (neighborId == cur) continue;
                             if (patchTets.count(neighborId)) continue;
+                            if (visited.count(neighborId)) continue;
                             const Element& ne = mesh.elements.at(neighborId);
                             if (ne.type != ElementType::TET4) continue;
                             if (ne.partId != seedPid) continue;
@@ -297,6 +350,7 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
                         for (int neighborId : it->second) {
                             if (neighborId == cur) continue;
                             if (patchTets.count(neighborId)) continue;
+                            if (visited.count(neighborId)) continue;
                             const Element& ne = mesh.elements.at(neighborId);
                             if (ne.type != ElementType::TET4) continue;
                             if (ne.partId != seedPid) continue;
@@ -308,6 +362,60 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
             }
             frontier = std::move(nextFrontier);
             if (frontier.empty()) break;
+        }
+
+        // ★다양체 고침(NODE 고리 · B18 · 2026-12-04 사용자 결정 「다양체 고침까지 짓는다」). 꼭짓점으로 넓힌 패치는 겉면이 모서리
+        //   · 꼭짓점에서 꼬집힌다(두 사면체 무리가 꼭짓점 하나 · 모서리 하나로만 닿는다). TetGen 은 그런 경계를 「boundary
+        //   self-intersection」 으로 보고(흔들지 않은 덱에서도 — 실측), 1.6.0 은 그 실패 길에서 출력 배열을 넘쳐 써 힙을 망가뜨렸다
+        //   (outsubfaces · SIGABRT). 꼬집힌 모서리 · 꼭짓점마다 먼저 채운다 — 그 모서리를 두른 · 그 꼭짓점의 사면체를 같은 파트 ·
+        //   아직 아무 패치에도 들지 않은 TET4 에서. 채울 것이 없으면(앞 패치 · 다른 파트가 둘렀다) 덜어낸다 — 그 자리의 사면체 가운데
+        //   나쁜 무리(씨앗)가 아닌 것을 빼고 다시 채우지 않는다. 끝내 못 고친 패치는 그대로 두고 센다(TetGen 이 깔끔히 실패하고
+        //   fallback 이 받는다 — 'F' 스위치)
+        if (cfg_.ringMode == PatchExtractor::RingMode::NODE) {
+            std::vector<std::pair<int, int>> badEdges;
+            std::vector<int> badVerts;
+            nonManifoldParts(mesh, patchTets, badEdges, badVerts);
+            const bool wasBad = !badEdges.empty() || !badVerts.empty();
+            std::unordered_set<int> dropped;   // 덜어낸 사면체 — 다시 채우지 않는다(채우기 · 덜기가 번갈아 돌지 않게)
+            auto eligible = [&](int eid) {
+                if (patchTets.count(eid) || visited.count(eid) || dropped.count(eid)) return false;
+                const Element& ne = mesh.elements.at(eid);
+                return ne.type == ElementType::TET4 && ne.partId == seedPid;
+            };
+            // 꼬집힌 자리를 두른 사면체(모서리면 두 끝을 다 가진 것, 꼭짓점이면 그 꼭짓점을 가진 것) 가운데 pick 이 고른 것
+            auto around = [&](const std::function<bool(int)>& pick) {
+                std::vector<int> out;
+                auto take = [&](int eid) { if (pick(eid)) out.push_back(eid); };
+                for (const auto& [a, b] : badEdges) {
+                    auto it = nodeToElems.find(a);
+                    if (it == nodeToElems.end()) continue;
+                    for (int eid : it->second) {
+                        const auto& ids = mesh.elements.at(eid).nodeIds;
+                        if (std::find(ids.begin(), ids.begin() + 4, b) != ids.begin() + 4) take(eid);
+                    }
+                }
+                for (int v : badVerts) {
+                    auto it = nodeToElems.find(v);
+                    if (it == nodeToElems.end()) continue;
+                    for (int eid : it->second) take(eid);
+                }
+                return out;
+            };
+            for (int round = 0; round < kManifoldRepairRounds && (!badEdges.empty() || !badVerts.empty()); ++round) {
+                std::vector<int> add = around(eligible);
+                if (!add.empty()) {
+                    patchTets.insert(add.begin(), add.end());
+                } else {
+                    std::vector<int> drop = around([&](int eid) { return patchTets.count(eid) && !cluster.count(eid); });
+                    if (drop.empty()) break;   // 씨앗끼리 꼬집혔다 — 덜 것이 없다
+                    for (int eid : drop) { patchTets.erase(eid); dropped.insert(eid); }
+                }
+                nonManifoldParts(mesh, patchTets, badEdges, badVerts);
+            }
+            if (wasBad) {
+                if (badEdges.empty() && badVerts.empty()) ++manifoldRepaired;
+                else ++manifoldLeft;
+            }
         }
 
         for (int eid : patchTets) visited.insert(eid);
@@ -480,6 +588,8 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
     }
 
     diag << "patches built: " << patches.size() << "\n";
+    if (manifoldRepaired || manifoldLeft)
+        diag << "non-manifold patch boundaries (node ring): repaired " << manifoldRepaired << ", left " << manifoldLeft << "\n";
     diag_ = diag.str();
     return patches;
 }

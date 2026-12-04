@@ -466,7 +466,20 @@ quality:
           "산출 첫 줄이 읽은 덱의 칸 폭을 선언한다(*KEYWORD · I10=Y · LONG=Y) — 예전엔 I10=Y 덱도 8칸으로 썼다. 번호가 그 칸에",
           "  안 들어가면 쓰지 않고 rc 1",
           "새로 내는 절점 · 요소 번호가 정수 상한 2147483647 을 넘게 되면 쓰지 않고 rc 1 — 덱의 번호를 낮춘 뒤 다시 돌린다",
-          "  (2026-11-21 전엔 번호가 넘쳐 음수 번호가 rc 0 으로 나갔다)"])
+          "  (2026-11-21 전엔 번호가 넘쳐 음수 번호가 rc 0 으로 나갔다)",
+          "패치는 서로 요소를 나눠 갖지 않는다 — 뒤 패치는 앞 패치가 가진 요소로 넓히지 않는다(2026-12-04 · B18). 예전엔 두 패치가",
+          "  같은 요소를 갖고 둘 다 그 자리를 다시 채워 부피가 늘고 한 면을 셋 넘는 사면체가 나눠 썼다(rc 0 · 두 백엔드 · 두 고리)",
+          "ring_mode: node 패치는 경계가 닫힌 다양체가 되게 고친다 — 모서리 · 꼭짓점에서 꼬집힌 자리를 같은 파트의 아직 안 쓴 TET4 로",
+          "  채우고, 채울 것이 없으면 그 자리의 씨앗 아닌 사면체를 덜어낸다. 「non-manifold patch boundaries (node ring): repaired N,",
+          "  left M」 줄이 센다(못 고친 M 개는 그대로 돌리고 tetgen 이 실패하면 fallback 이 받는다)",
+          "backend: tetgen — TetGen(AGPL v3)을 넣은 빌드(KOOREMAPPER_BUILD_TETGEN=ON)에서만 돈다. 넣지 않은 빌드는 패치마다",
+          "  「TetGenRemesher not built」 로 실패하고 rc 0 · 산출은 입력 그대로다(fallback: localimprove 를 주면 그쪽이 받는다)",
+          "  TetGen 이 패치 경계의 자기 교차(엉킨 덱 · 이웃 칸이 같은 사각 면을 다른 대각선으로 나눈 틈 난 덱 — generate 의 flat_tet",
+          "  덱이 그렇다)로 실패하면 그 패치만 실패로 적고 계속한다 — 예전엔 그 실패 길이 힙을 망가뜨려 SIGABRT · SIGSEGV 로 죽고",
+          "  작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. TetGen 이 안 쓴 입력 점도 번호를 지킨다(예전엔 버리며 번호를",
+          "  다시 매겨 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다 — 뒤집힌 사면체 · rc 0)",
+          "  tetgen 은 patch.surface_move_tolerance 를 쓰지 않는다 — 경계 절점은 늘 그 자리다(-Y · 0 과 0.1 의 산출이 같다, 2026-12-04 잼).",
+          "  tetgen.min_dihedral_deg 는 읽지만 TetGen 에 넘기지 않는다(quality_ratio 만 -q 로 간다)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k

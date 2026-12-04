@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+# tetremesh 패치가 서로 겹치지 않는지 · TetGen 백엔드가 꼭짓점 고리 · 틈 난 덱 · 엉킨 덱에서 살아 돌고 부피를 지키는지 보는 회귀 시험(B18)
+"""tetremesh 패치 · TetGen 백엔드 (2026-12-04 · B18 사용자 결정 「다양체 고침까지 짓는다」 · TetGen 「배포에 켠다」).
+
+왜 이 시험이 있나.
+
+  δ5 가 TetGen 을 켜고 재니 `ring_mode: node` + tetgen 이 흔든 사면체 덱 6/6 에서 힙 손상(SIGABRT · SIGSEGV)으로 죽었다.
+  ASan 으로 판 까닭(2026-12-04).
+    · 죽음은 TetGen 1.6.0 의 실패 길이다 — 경계가 자기 교차하면(「boundary self-intersection」) 던지기 전에 반쯤 지은 메시를
+      out 에 쓰는데 outsubfaces(out) 가 잡은 trifacelist(subfaces->items × 3) 너머를 쓴다(heap-buffer-overflow · tetgen.cxx 34458).
+      같은 길이 작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. → 스위치 F(면 · 모서리 출력 없음)로 그 길을 건너뛴다.
+    · 그 길에 들어선 것은 꼭짓점 고리 패치였다 — `generate` 의 납작한 사면체 덱(저장소 wd_flat_tet.k · arc30_flat_tet.k …)은 칸마다
+      같은 다섯 사면체 나눔이라 이웃 칸의 면 대각선이 엇갈린 틈 난 덱이다. 면 고리는 틈을 못 건너 한 칸에 머물지만 꼭짓점 고리는 틈을
+      건너 엇갈린 두 삼각형을 같이 경계로 넘겼고, 그 패치 경계는 다양체도 아니다. → 꼭짓점 고리 패치의 다양체 고침(채우기 · 덜기).
+  재다가 함께 본 기존 결함 둘(두 고리 모두 · 두 백엔드 모두).
+    · 패치가 서로 겹쳤다 — 뒤 패치의 고리가 앞 패치의 요소까지 넓혀 그 자리를 둘이 다시 채웠다(흔든 tetramesh 부피 521.6 → 766.2 ·
+      셋 넘는 사면체가 나눠 쓴 면 24522 · rc 0). → 앞 패치가 가진 요소는 뒤 패치가 넘보지 않는다.
+    · TetGen 이 안 쓴 입력 점을 버리며 번호를 다시 매겼다(스위치 J 없이) — 출력 i 번 점이 입력 i 번 절점이 아니게 되어 남의 좌표를
+      절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다(「new nodes=-1」 · 뒤집힌 사면체 37 · rc 0). → J · 점 수가 줄면 그 패치를 쓰지 않는다.
+
+무엇을 보나.
+  P-1 · P-2  두 고리에서 패치가 겹치지 않는다 — report_only 의 「패치 안 사면체 수」 와 실제로 지운 요소 수가 같다(localimprove · 늘 있다).
+  P-3 ~ P-6  TetGen 을 넣은 빌드에서만(안 넣은 빌드는 SKIP 으로 찍는다).
+    P-3 · P-4  흔든 Kuhn 상자(안쪽 절점만)를 두 고리로 — rc 0 · 부피 그대로 · 뒤집힌 사면체 0 · 셋 넘게 쓰인 면 0.
+    P-5        파트가 바둑판인 상자 — 꼭짓점 고리 패치가 모서리로 꼬집혀 다양체 고침이 돈다(「repaired 1, left 0」) · 패치 성공.
+    P-6        틈 난 덱(저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로 — rc 0(예전 SIGABRT) · tetgen-tmpfile_skipped.* 없음.
+    P-7        안쪽 절점 하나를 패치 밖으로 민 상자 — TetGen 이 그 점을 안 쓴다. 스위치 J 없이는 뒤집힌 사면체 6(번호가 밀렸다).
+
+usage: test_tetremesh_patches.py <KooRemapper 바이너리>
+"""
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+
+FAILS, OKS, SKIPS = [], [], []
+FACES = ((1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1))
+EQ = 0.11785113019775793
+
+
+def check(name, cond, detail=""):
+    (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[-400:]))
+    print("  %-96s %s" % (name, "OK" if cond else "FAIL"))
+    return cond
+
+
+def skip(name, why):
+    SKIPS.append(name)
+    print("  %-96s SKIP (%s)" % (name, why))
+
+
+def run(binary, cwd, *args):
+    p = subprocess.run([binary, *args], cwd=cwd, capture_output=True, text=True, timeout=600,
+                       encoding="utf-8", errors="replace")
+    return p.returncode, p.stdout + p.stderr
+
+
+# ── 덱 짓기 · 읽기 ─────────────────────────────────────────────────────────────────────────────────────
+def kuhn_box(path, n, jiggle=0.0, seed=1, checker=False):
+    """n×n×n 칸을 칸마다 사면체 여섯(Kuhn — 이웃 칸과 면이 맞는다)으로. jiggle>0 이면 안쪽 절점만 가까운 모서리의 그 몫까지 흔든다."""
+    def nid(i, j, k):
+        return 1 + i + (n + 1) * (j + (n + 1) * k)
+    P = {}
+    for k in range(n + 1):
+        for j in range(n + 1):
+            for i in range(n + 1):
+                P[nid(i, j, k)] = [float(i), float(j), float(k)]
+    if jiggle:
+        rnd = random.Random(seed)
+        for k in range(1, n):
+            for j in range(1, n):
+                for i in range(1, n):
+                    if rnd.random() < 0.6:
+                        P[nid(i, j, k)] = [c + rnd.uniform(-jiggle, jiggle) for c in P[nid(i, j, k)]]
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (q, *P[q]) for q in sorted(P)] + ["*ELEMENT_SOLID"]
+    e = 0
+    for k in range(n):
+        for j in range(n):
+            for i in range(n):
+                pid = 1 + ((i + j + k) % 2 if checker else 0)
+                for a, b in ((1, 2), (2, 1), (1, 3), (3, 1), (2, 3), (3, 2)):
+                    p, seq = [0, 0, 0], [nid(i, j, k)]
+                    for ax in (a, b, 6 - a - b):
+                        p[ax - 1] += 1
+                        seq.append(nid(i + p[0], j + p[1], k + p[2]))
+                    n0, n1, n2, n3 = seq
+                    if (a, b) in ((2, 1), (1, 3), (3, 2)):
+                        n1, n2 = n2, n1
+                    e += 1
+                    L.append("%8d%8d%8d%8d%8d%8d%8d%8d%8d%8d" % (e, pid, n0, n1, n2, n3, n3, n3, n3, n3))
+    for pid in ((1, 2) if checker else (1,)):
+        L += ["*PART", "p%d" % pid, "%10d%10d%10d" % (pid, 1, 1)]
+    L += ["*SECTION_SOLID", "%10d%10d" % (1, 10), "*MAT_ELASTIC", "%10d%10s%10s%10s" % (1, "7.8E-09", "2.1E+05", "0.3"), "*END"]
+    open(path, "w").write("\n".join(L) + "\n")
+
+
+def read_tets(path):
+    nodes, tets, kw, pending = {}, [], None, None
+    for s in open(path, encoding="utf-8", errors="replace").read().split("\n"):
+        if s.startswith("*"):
+            kw, pending = s.strip().upper(), None
+            continue
+        if not s.strip() or s.lstrip().startswith("$"):
+            continue
+        if kw == "*NODE":
+            nodes[int(s[0:8])] = (float(s[8:24]), float(s[24:40]), float(s[40:56]))
+        elif kw and kw.startswith("*ELEMENT_SOLID"):
+            t = [int(v) for v in s.split()]
+            if pending is not None:
+                ids, pending = t, None
+            elif len(t) == 2:
+                pending = t
+                continue
+            else:
+                ids = t[2:]
+            u = []
+            for v in ids:
+                if v and v not in u:
+                    u.append(v)
+            if len(u) == 4:
+                tets.append(tuple(u))
+    return nodes, tets
+
+
+def tet_stats(path):
+    """(부피 합, 뒤집힌 수, 셋 넘는 사면체가 나눠 쓴 면 수)"""
+    P, tets = read_tets(path)
+    vol, inv, face = 0.0, 0, {}
+    for t in tets:
+        p = [P[q] for q in t]
+        e1, e2, e3 = ([p[m][i] - p[0][i] for i in range(3)] for m in (1, 2, 3))
+        V = (e1[0] * (e2[1] * e3[2] - e2[2] * e3[1]) + e1[1] * (e2[2] * e3[0] - e2[0] * e3[2])
+             + e1[2] * (e2[0] * e3[1] - e2[1] * e3[0])) / 6.0
+        vol += V
+        inv += V <= 0
+        for f in FACES:
+            k = tuple(sorted(t[x] for x in f))
+            face[k] = face.get(k, 0) + 1
+    return vol, inv, sum(1 for c in face.values() if c > 2)
+
+
+def cfg(d, name, model, backend, mode, extra=""):
+    open(os.path.join(d, name), "w").write(
+        "model: %s\noutput: %s.k\nbackend: %s\nring_mode: %s\n%s" % (model, name[:-5], backend, mode, extra))
+    return name
+
+
+def histogram_total(out):
+    m = re.search(r"quality histogram across (\d+) TETs", out)
+    return int(m.group(1)) if m else -1
+
+
+def removed(out):
+    m = re.search(r"Elements removed:\s+(\d+)", out)
+    return int(m.group(1)) if m else -1
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    binary = os.path.abspath(sys.argv[1])
+    d = tempfile.mkdtemp(prefix="tetremesh_patches_")
+    try:
+        kuhn_box(os.path.join(d, "jig.k"), 5, jiggle=0.4, seed=2)
+        vol0, inv0, _ = tet_stats(os.path.join(d, "jig.k"))
+        print("P-1 · P-2  패치는 서로 겹치지 않는다 — report_only 의 패치 안 사면체 수 = 지운 요소 수(localimprove)")
+        for mode in ("face", "node"):
+            rc, rep = run(binary, d, "tetremesh", cfg(d, "r_%s.yaml" % mode, "jig.k", "localimprove", mode, "report_only: true\n"))
+            rc2, out = run(binary, d, "tetremesh", cfg(d, "l_%s.yaml" % mode, "jig.k", "localimprove", mode))
+            n, r = histogram_total(rep), removed(out)
+            check("%s 고리 — 패치 안 사면체 %d = 지운 요소 %d (rc %d · %d)" % (mode, n, r, rc, rc2),
+                  rc == 0 and rc2 == 0 and n > 0 and n == r, rep[-300:] + out[-300:])
+
+        rc, probe = run(binary, d, "tetremesh", cfg(d, "probe.yaml", "jig.k", "tetgen", "face", "report_only: false\n"))
+        if "TetGenRemesher not built" in probe:
+            for name in ("P-3", "P-4", "P-5", "P-6", "P-7"):
+                skip(name, "이 빌드는 TetGen 을 넣지 않았다(KOOREMAPPER_BUILD_TETGEN=OFF)")
+        else:
+            print("P-3 · P-4  흔든 Kuhn 상자(부피 %.6g · 뒤집힌 사면체 %d) — tetgen 두 고리" % (vol0, inv0))
+            for mode in ("face", "node"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "t_%s.yaml" % mode, "jig.k", "tetgen", mode))
+                ok = rc == 0 and os.path.exists(os.path.join(d, "t_%s.k" % mode))
+                vol, inv, over = tet_stats(os.path.join(d, "t_%s.k" % mode)) if ok else (0, -1, -1)
+                check("%s 고리 — rc 0 · 부피 %.6g(입력 %.6g) · 뒤집힌 %d · 셋 넘게 쓰인 면 %d" % (mode, vol, vol0, inv, over),
+                      ok and abs(vol - vol0) < 1e-6 * vol0 and inv == 0 and over == 0, out[-600:])
+                check("%s 고리 — TetGen 이 점을 버려 번호가 밀린 패치가 없다(「new nodes=-」 없음)" % mode,
+                      "new nodes=-" not in out, out[-400:])
+
+            print("P-7  안쪽 절점 하나를 패치 경계 밖으로 민 상자 — TetGen 이 그 점을 안 쓴다(예전엔 버리며 번호를 다시 매겼다)")
+            kuhn_box(os.path.join(d, "push.k"), 4)
+            L = open(os.path.join(d, "push.k")).read().split("\n")
+            mid = 1 + 2 + 5 * (2 + 5 * 2)   # (2, 2, 2)
+            at = L.index("*NODE") + mid   # 절점 줄은 번호 차례(1 부터)
+            L[at] = "%8d%16.9e%16.9e%16.9e" % (mid, 2.0, 2.0, 3.8)
+            open(os.path.join(d, "push.k"), "w").write("\n".join(L))
+            pv0, pinv0, _ = tet_stats(os.path.join(d, "push.k"))
+            for mode in ("face", "node"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "p_%s.yaml" % mode, "push.k", "tetgen", mode, "patch:\n  ring_expand: 2\n"))
+                vol, inv, over = tet_stats(os.path.join(d, "p_%s.k" % mode)) if rc == 0 else (0, -1, -1)
+                check("%s 고리 — rc 0 · 부피 %.6g(입력 %.6g) · 뒤집힌 %d(입력 %d · J 없던 face 는 6) · 셋 넘게 쓰인 면 %d"
+                      % (mode, vol, pv0, inv, pinv0, over),
+                      rc == 0 and abs(vol - pv0) < 1e-6 * pv0 and inv == 0 and over == 0, out[-600:])
+
+            print("P-5  파트가 바둑판인 상자 — 꼭짓점 고리 패치가 모서리로 꼬집힌다")
+            kuhn_box(os.path.join(d, "checker.k"), 6, checker=True)
+            rc, out = run(binary, d, "tetremesh", cfg(d, "c.yaml", "checker.k", "tetgen", "node",
+                                                      "selection:\n  mode: explicit_ids\n  element_ids: [640, 650]\n  ring_expand: 2\n"))
+            check("다양체 고침이 돈다 — 「repaired 2, left 0」 · 패치 둘 다 성공 · rc 0",
+                  rc == 0 and "repaired 2, left 0" in out and "Patches succeeded:       2" in out, out[-600:])
+            vol, inv, over = tet_stats(os.path.join(d, "c.k")) if rc == 0 else (0, -1, -1)
+            check("바둑판 상자 — 부피 216 그대로 · 셋 넘게 쓰인 면 0", abs(vol - 216.0) < 1e-6 and over == 0, (vol, inv, over))
+
+            print("P-6  틈 난 덱(generate 의 납작한 사면체 — 저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로")
+            shutil.copy(os.path.join(REPO, "wd_flat_tet.k"), os.path.join(d, "wd.k"))
+            for mode in ("node", "face"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "w_%s.yaml" % mode, "wd.k", "tetgen", mode,
+                                                          "selection:\n  mode: explicit_ids\n  element_ids: [100, 500, 1500, 2500, 3500]\n"))
+                check("%s 고리 — rc 0(예전 꼭짓점 고리는 SIGABRT 134 — TetGen 실패 길의 힙 넘침)" % mode, rc == 0, "rc=%d %s" % (rc, out[-400:]))
+            stray = [f for f in os.listdir(d) if "skipped" in f]
+            check("작업 폴더에 tetgen-tmpfile_skipped.* 가 없다(실패 길이 쓰던 곁 파일)", not stray, stray)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    print()
+    if FAILS:
+        print("FAIL %d  (OK %d · SKIP %d)" % (len(FAILS), len(OKS), len(SKIPS)))
+        for f in FAILS:
+            print("  - " + f)
+        return 1
+    print("ALL PASS — %d 항%s" % (len(OKS), " · SKIP %d" % len(SKIPS) if SKIPS else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

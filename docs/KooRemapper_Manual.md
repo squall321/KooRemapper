@@ -5200,9 +5200,10 @@ KooRemapper tetremesh <config.yaml>
 | `target_pids` | [](전체) | 대상 파트 ID 리스트 |
 | `quality.min_jacobian` | 0.2 | 스케일드 자코비안 하한 |
 | `quality.max_aspect_ratio` | 8.0 | 종횡비 상한 |
-| `patch.ring_expand` / `.surface_flatness_deg` / `.surface_move_tolerance` / `.preserve_multi_material` | 2 / 5.0 / 0.0 / true | 패치 확장·평면 판정·이동·다중재료 보존 |
+| `ring_mode` (또는 `selection.ring_mode`) | node | `node`(꼭짓점으로 넓힘 — 패치 경계를 다양체로 고친다) \| `face`(면으로 넓힘) |
+| `patch.ring_expand` / `.surface_flatness_deg` / `.surface_move_tolerance` / `.preserve_multi_material` | 2 / 5.0 / 0.0 / true | 패치 확장·평면 판정·이동(0 = 경계 절점 고정 · tetgen 은 늘 고정)·다중재료 보존 |
 | `improve.laplacian_iters` / `.max_outer_iters` / `.allow_subdivide` | 5 / 3 / true | (Phase A) 스무딩·반복·세분화 |
-| `tetgen.quality_ratio` / `.min_dihedral_deg` | 1.4 / 10.0 | (Phase B) `-q` 반경/에지 비·최소 이면각 |
+| `tetgen.quality_ratio` / `.min_dihedral_deg` | 1.4 / 10.0 | (Phase B) `-q` 반경/에지 비 · 최소 이면각(읽지만 TetGen 에 넘기지 않는다) |
 
 > **경로 규칙**(2026-09-18 실행 확인): `model`·`output` 의 상대 경로는 [§3.1(a)](#31-yaml-공통-규칙-모든-op) 대로
 > **그 YAML 파일이 있는 폴더** 기준입니다 — `KooRemapper tetremesh cfg/tet.yaml` 은 `cfg/` 에서 입력을 읽고 `cfg/` 에 씁니다
@@ -5230,6 +5231,41 @@ I-2).
 산출에서 빠졌다 · 2026-11-21). 리더가 아직 읽지 않는 격자 변형(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 예전처럼 쓴 뒤 `[WARN]` 으로 키워드마다 블록
 수와 데이터 줄 수를 찍고 산출에 싣지 않는다. 빔 · 질량 같은 격자 밖 요소 · `*PART` · `*SECTION_*` · `*MAT_*` 같은 메시 밖 카드는 지금도 **경고
 없이** 없다(원본 덱에서 옮겨 붙인다 · 회귀 `test_writer_width_shells.py` T-8 · `test_variant_elements.py` F-2).
+
+★**패치 · TetGen 백엔드(2026-12-04 · B18)** — 회귀 `test_tetremesh_patches.py`.
+- **패치는 서로 요소를 나눠 갖지 않는다.** 뒤 패치의 고리는 앞 패치가 가진 요소로 넓히지 않는다. 예전엔 두 패치가 같은 요소를 갖고 둘 다
+  그 자리를 다시 채웠다 — 흔든 tetramesh 덱(28413 사면체 · 부피 521.6)이 `node` 고리로 부피 766.2 · 셋 넘는 사면체가 나눠 쓴 면 24522,
+  `face` 고리로 543.7 · 5316 이 되어 rc 0 으로 나갔다(두 백엔드 모두). 이제 부피 그대로 · 그런 면 0.
+- **`ring_mode: node` 패치는 경계를 닫힌 다양체로 고친다.** 꼭짓점으로 넓힌 패치는 겉면이 모서리 · 꼭짓점에서 꼬집힌다(두 사면체 무리가
+  꼭짓점 하나 · 모서리 하나로만 닿는다). 꼬집힌 자리마다 그 모서리를 두른 · 그 꼭짓점의 사면체를 같은 파트의 아직 아무 패치에도 들지
+  않은 TET4 로 채우고, 채울 것이 없으면(앞 패치 · 다른 파트가 둘렀다) 그 자리의 씨앗(나쁜 무리)이 아닌 사면체를 덜어내며 다시 본다
+  (여덟 번까지). 화면의 `non-manifold patch boundaries (node ring): repaired N, left M` 이 센다 — 못 고친 패치는 그대로 돌린다.
+  고치지 않은 꼬집힌 경계를 TetGen 은 「성공」 으로 메시하면서 한 면을 셋 넘는 사면체가 나눠 쓰게 냈다(바둑판 파트 상자 — 부피 216 → 221).
+- **TetGen 실패는 그 패치만의 실패다.** TetGen 1.6.0 은 경계가 자기 교차하면(`boundary self-intersection`) 던지기 전에 반쯤 지은 메시를
+  내놓는데 그 면 출력이 잡은 배열 너머를 써 힙을 망가뜨렸다(ASan heap-buffer-overflow — `outsubfaces`) — `node` + tetgen 이 SIGABRT ·
+  SIGSEGV 로 죽은 까닭이다. 같은 길이 작업 폴더에 `tetgen-tmpfile_skipped.node` · `.face` 를 남겼다. 이제 면 · 모서리 출력을 끈다(`F` — 쓰는
+  것은 점과 사면체뿐) — 그 패치는 `[patch fail] … code=3` 으로 적히고(`fallback` 이 있으면 그쪽이 받는다) 실행은 이어진다.
+  자기 교차는 엉킨 덱(뒤집힌 사면체)이나 **틈 난 덱**에서 난다 — `generate` 의 `*_flat_tet.k`(저장소 `wd_flat_tet.k` · `arc30_flat_tet.k` …)는
+  칸마다 같은 다섯 사면체 나눔이라 이웃 칸이 같은 사각 면을 다른 대각선으로 나눈다(맞물리지 않는다). `face` 고리는 그 틈을 건너지 못해
+  한 칸에 머물고, `node` 고리는 건너서 엇갈린 두 삼각형을 함께 경계로 넘겼다.
+- **TetGen 이 안 쓴 입력 점도 번호를 지킨다**(`J`). 예전엔 TetGen 이 쓰지 않은 점(엉킨 경계 밖으로 나간 안쪽 절점)을 버리며 뒤 점의 번호를
+  당겨, 출력 i 번 점을 입력 i 번 절점으로 읽은 쪽이 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다(뒤집힌 사면체 · rc 0).
+  점이 입력보다 적게 나오면 그 패치를 쓰지 않는다.
+- **tetgen 은 경계 절점을 늘 그 자리에 둔다**(`-Y`) — `patch.surface_move_tolerance` 를 주어도 평면 위 경계 절점이 움직이지 않는다
+  (2026-12-04 잼: 0 과 0.1 의 산출이 같다 · 묶어 둔다). `tetgen.min_dihedral_deg` 는 읽지만 TetGen 에 넘기지 않는다(`quality_ratio` 만 `-q` 로).
+- **TetGen 을 넣지 않은 빌드**(`KOOREMAPPER_BUILD_TETGEN=OFF` — 개발용 호스트 빌드 등)에서 `backend: tetgen` 은 패치마다
+  `TetGenRemesher not built` 로 실패하고 rc 0 · 산출은 입력 그대로다(`fallback: localimprove` 를 주면 그쪽이 받는다).
+
+잰 표(2026-12-04 · tetgen · 산출의 최소 척도 야코비안 / 0.2 밑 사면체 / 뒤집힌 수 / 셋 넘게 쓰인 면). 부피는 입력 그대로다 — 겉면까지
+흔든 tetramesh 의 `node` 만 +0.005 %(셋 넘게 쓰인 면 둘). 남은 뒤집힌 사면체는 TetGen 이 자기 교차로 실패한 패치의 것이다.
+
+| 덱(사면체 · 입력 최소 야코비안) | `node` | `face` |
+|---|---|---|
+| Kuhn 상자 6³ 안쪽만 흔듦(1296 · −0.068) | 0.0275 / 158 / 0 / 0 | 0.0148 / 243 / 0 / 15 |
+| Kuhn 상자 10×5×4 안쪽만 흔듦(1200 · −0.017) | 0.0142 / 143 / 0 / 0 | −0.0167 / 258 / 2 / 0 |
+| Kuhn 상자 8×8×3 안쪽만 흔듦(1152 · −0.086) | 0.0133 / 158 / 0 / 0 | 0.0102 / 186 / 0 / 0 |
+| tetramesh 안쪽만 흔듦(28413 · −0.095) | −0.0067 / 2801 / 1 / 0 | −0.0072 / 2286 / 2 / 0 |
+| tetramesh 겉면까지 흔듦(28413 · −0.208) | −0.1031 / 6531 / 24 / 2 | −0.2082 / 6619 / 30 / 2 |
 
 ---
 
