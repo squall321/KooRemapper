@@ -236,8 +236,12 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
                         defaultStage={em.dev_revision?.code ?? ''} />}
       </div>
 
+      {/* ★sandbox 는 빼지 말 것(12-04 긴급 고침) — 리포트 HTML 은 올린 사람이 쓴 글이라 스크립트를 실을 수 있다. sandbox 없이
+          blob URL 로 띄우면 그 스크립트가 콘솔과 같은 원천에서 돌아 localStorage 의 로그인 토큰을 읽는다(검토가 재현). allow-same-origin
+          을 넣으면 그 보호가 사라진다 — 리포트 화면에 필요한 것은 스크립트 · 내려받기 · 새 창뿐이다. */}
       {htmlUrl && (
-        <iframe title="report" src={htmlUrl} className="w-full h-[480px] border border-border rounded bg-white" />
+        <iframe title="report" src={htmlUrl} sandbox="allow-scripts allow-downloads allow-popups"
+                className="w-full h-[480px] border border-border rounded bg-white" />
       )}
     </div>
   )
