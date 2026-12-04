@@ -38,8 +38,8 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
           </Select>
         </div>
       </label>
-      {cur === 'department' && user?.department && <span className="text-muted">그룹 「{user.department}」 사람이 보고 가져갈 수 있다</span>}
-      {noGroup && <span className="text-warning">내 그룹이 비어 있어 아무에게도 안 보인다 — 포털로 들어오거나 관리자에게 그룹을 받으라</span>}
+      {cur === 'department' && user?.department && <span className="text-muted">그룹 「{user.department}」 사람이 보고 가져갈 수 있습니다</span>}
+      {noGroup && <span className="text-warning">내 그룹이 비어 있어 아무에게도 안 보입니다 — 포털로 들어오거나 관리자에게 그룹을 받습니다</span>}
       {err && <span className="text-danger whitespace-pre-line">{err}</span>}
     </div>
   )
@@ -68,12 +68,12 @@ export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId:
         {/* 내 세션만 — 서버에서 찾고 쪽으로 넘긴다(200 개를 넘어도 고른다) */}
         <SessionPicker scope="mine" exclude={fromSessionId} value={target} placeholder="가져갈 내 세션…"
                        onChange={(id, s) => { setTarget(id); setTargetName(s?.name ?? ''); setDone(null) }}
-                       onEmpty={<span className="text-muted">가져갈 내 세션이 없다 — <Link to="/sessions?new=1" className="text-primary">새 세션</Link>을 먼저 만들라.</span>} />
+                       onEmpty={<span className="text-muted">가져갈 내 세션이 없습니다 — <Link to="/sessions?new=1" className="text-primary">새 세션</Link>을 먼저 만듭니다.</span>} />
         <Button size="sm" variant="primary" disabled={!target || run.isPending} onClick={() => run.mutate()}>
           {run.isPending ? <Spinner /> : <CopyPlus size={13} aria-hidden />} {label}
         </Button>
       </div>
-      {done && <div className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔다.</div>}
+      {done && <div className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔습니다.</div>}
       {err && <div role="alert" className="text-danger whitespace-pre-wrap">{err}</div>}
     </div>
   )

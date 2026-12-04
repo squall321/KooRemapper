@@ -30,7 +30,7 @@ export function LoginPage() {
     e.preventDefault()
     setErr(null)
     if (!email || !password) {
-      setErr('이메일과 비밀번호를 입력하세요.')
+      setErr('이메일과 비밀번호를 입력합니다.')
       return
     }
     if (mode === 'signup' && password.length < 8) {
@@ -83,7 +83,7 @@ export function LoginPage() {
               className="mt-3 text-xs text-primary w-full text-center"
               onClick={() => { setErr(null); setEmail(''); setPassword(''); setDisplayName(''); setMode(mode === 'login' ? 'signup' : 'login') }}
             >
-              {mode === 'login' ? '계정이 없으신가요? 회원가입' : '이미 계정이 있으신가요? 로그인'}
+              {mode === 'login' ? '계정이 없습니까? 회원가입' : '이미 계정이 있습니까? 로그인'}
             </button>
           )}
         </CardBody>

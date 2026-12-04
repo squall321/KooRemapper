@@ -129,7 +129,7 @@ function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => string, wor
       )})()}
     </g>
   )
-  return { w: W, h: H, inner, note: ex.fill ? '채움은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.' : undefined }
+  return { w: W, h: H, inner, note: ex.fill ? '채움은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.' : undefined }
 }
 
 /** 전위치 부분충격 — 디바이스 외곽선 + 선택 부품 footprint + 충격 위치 값 마커.
@@ -358,7 +358,7 @@ export function ReportVisuals({ report }: { report: Report }) {
   }), [samples, allowable, warnRatio])
 
   if (report.kind === 'deep') {
-    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 보세요.</div>
+    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 봅니다.</div>
   }
 
   const norm = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5)
@@ -430,7 +430,7 @@ export function ReportVisuals({ report }: { report: Report }) {
       )}
       {isSphere && allowIsDefault && (
         <div className="text-[10px] text-warning">
-          허용값은 리포트 기본값이다 — 연구 전체 항복응력 하나라 부품별 값이 아니다. 부품에 맞는 값을 넣어 바꿀 수 있다(이 브라우저에만 남는다).
+          허용값은 리포트 기본값입니다 — 연구 전체 항복응력 하나라 부품별 값이 아닙니다. 부품에 맞는 값을 넣어 바꿀 수 있습니다(이 브라우저에만 남습니다).
         </div>
       )}
       {isSphere && fs.length > 0 && (ratioMode ? (
@@ -438,7 +438,7 @@ export function ReportVisuals({ report }: { report: Report }) {
           초과 <b>{nExceed}</b> · 경고 <b>{nWarn}</b> / 표본 {samples.length} — 판정은 표본 값 ÷ 허용값(경고 ≥ {warnRatio})
         </div>
       ) : (
-        <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보인다.</div>
+        <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보입니다.</div>
       ))}
 
       {report.kind === 'impact' && geom.isError && (
@@ -462,11 +462,11 @@ export function ReportVisuals({ report }: { report: Report }) {
           )}
           {facts.data?.truncated && (
             <div className="text-[10px] text-warning">
-              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보세요.
+              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 봅니다.
             </div>
           )}
           {isSphere && view === '3d' && field && (
-            <div className="text-[10px] text-warning">면 색은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.</div>
+            <div className="text-[10px] text-warning">면 색은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.</div>
           )}
         </div>
       )}
@@ -478,8 +478,8 @@ export function ReportVisuals({ report }: { report: Report }) {
             <Button size="sm" onClick={() => setCadOpen((v) => !v)}>{cadOpen ? '형상 닫기' : '형상 보기'}</Button>
           ) : (
             <span className="text-muted">
-              형상 묶음이 없다 — StepForge fe_cad 묶음을 MCP <code>attach_cad(report_id, 묶음 폴더)</code> 나
-              REST <code>POST /reports/{'{id}'}/cad</code>(zip)로 붙이면 여기서 연다.
+              형상 묶음이 없습니다 — 리포트 본문의 「CAD 묶음 붙이기」 로 StepForge fe_cad 묶음(zip)을 붙이면 여기서 엽니다(MCP
+              <code>attach_cad</code> · REST <code>POST /reports/{'{id}'}/cad</code> 도 같습니다).
             </span>
           )}
         </div>

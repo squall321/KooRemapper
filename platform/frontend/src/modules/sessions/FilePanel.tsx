@@ -61,7 +61,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
           // 한 번에 50개까지(서버 상한) — 넘으면 파일마다 가져온다
           inputIds.length > 0 && inputIds.length <= 50 && (
             <Button size="sm" variant={importing === 'inputs' ? 'primary' : 'ghost'} onClick={() => setImporting(importing === 'inputs' ? null : 'inputs')}
-                    title="올린 파일(input) 전부를 내 세션으로 복사합니다 — *INCLUDE 가 딸린 덱은 이쪽으로 같이 가져가세요">
+                    title="올린 파일(input) 전부를 내 세션으로 복사합니다 — *INCLUDE 가 딸린 덱은 이쪽으로 같이 가져갑니다">
               <CopyPlus size={14} /> 올린 파일 {inputIds.length}개 가져오기
             </Button>
           )
@@ -80,7 +80,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
             e.target.value = ''
           }} {...({ webkitdirectory: '', directory: '' } as Record<string, string>)} />
           <Button size="sm" variant="ghost" onClick={() => dirInputRef.current?.click()} disabled={upload.isPending}
-                  title="폴더째 올립니다 — *INCLUDE 가 하위 폴더를 가리키면 이쪽을 쓰세요">
+                  title="폴더째 올립니다 — *INCLUDE 가 하위 폴더를 가리키면 이쪽을 씁니다">
             <FolderUp size={14} /> 폴더
           </Button>
           <Button size="sm" variant="primary" onClick={() => inputRef.current?.click()} disabled={upload.isPending}>
@@ -104,7 +104,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
           <div className="px-3 py-2 text-xs text-warning border-b border-border flex gap-2">
             <AlertTriangle size={14} className="shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="font-medium">참조된 *INCLUDE 가 세션에 없습니다 — 그 파일도 올리세요(하위 폴더면 '폴더' 버튼).</div>
+              <div className="font-medium">참조된 *INCLUDE 가 세션에 없습니다 — 그 파일도 올립니다(하위 폴더면 '폴더' 버튼).</div>
               {Object.entries(inc.data.missing_by_file).map(([f, v]) => (
                 <div key={f} className="mono">{f} → {v.missing.join(', ')}</div>
               ))}
@@ -136,7 +136,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                         {r.ref!.top?.length ? ` · ${r.ref!.top.slice(0, 2).map((i) => `line ${i.line} ${i.keyword}`).join(', ')}` : ''}
                       </div>
                     ))}
-                    <div className="text-muted">잡 제출은 막지 않습니다(경고만) — LS-DYNA 에 넣기 전에 고치세요. <span className="mono">info &lt;덱&gt; --strict</span> 로 전부 볼 수 있습니다.</div>
+                    <div className="text-muted">잡 제출은 막지 않습니다(경고만) — LS-DYNA 에 넣기 전에 고칩니다. <span className="mono">info &lt;덱&gt; --strict</span> 로 전부 볼 수 있습니다.</div>
                   </div>
                 </div>
               )}
@@ -208,9 +208,9 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                           LS-DYNA 는 받지만 이 도구는 한 표로 읽어 파트가 목록에서 조용히 빠졌다 — 덱을 쓰는 op 은 이 덱을 거절한다. */}
                       {!!m.modelmeta?.element_id_collisions && (
                         <div className="text-[11px] text-danger">
-                          ⚠ 요소 번호가 겹쳐 앞 정의 {m.modelmeta.element_id_collisions.toLocaleString()}개를 잃었다
-                          {m.modelmeta.parts_missing ? ` — 요소가 다 빠진 파트 ${m.modelmeta.parts_missing.toLocaleString()}개는 목록에 없다` : ''}.
-                          덱을 쓰는 오퍼레이션은 이 덱을 거절한다 — 겹친 번호를 옮긴 덱을 올리라.
+                          ⚠ 요소 번호가 겹쳐 앞 정의 {m.modelmeta.element_id_collisions.toLocaleString()}개를 잃었습니다
+                          {m.modelmeta.parts_missing ? ` — 요소가 다 빠진 파트 ${m.modelmeta.parts_missing.toLocaleString()}개는 목록에 없습니다` : ''}.
+                          덱을 쓰는 오퍼레이션은 이 덱을 거절합니다 — 겹친 번호를 옮긴 덱을 올립니다.
                         </div>
                       )}
                       {/* ★고아 절점이 있으면 **말한다.** bbox 로 낙하판을 놓는 쪽이 `*NODE`
@@ -218,11 +218,11 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       {!!m.modelmeta?.orphan_nodes && (
                         <div className="text-[11px] text-danger">
                           ⚠ 고아 절점 {m.modelmeta.orphan_nodes.toLocaleString()}개 — 위 bbox 는
-                          요소 기준이다. `*NODE` 전체는
+                          요소 기준입니다. `*NODE` 전체는
                           {m.modelmeta.bbox_all_min && m.modelmeta.bbox_all_max
                             ? ` [${m.modelmeta.bbox_all_min.map((n) => n.toFixed(1)).join(', ')}] → [${m.modelmeta.bbox_all_max.map((n) => n.toFixed(1)).join(', ')}]`
-                            : ' 더 넓다'}
-                          . 낙하판·접촉면은 **요소 기준**으로 놓으라.
+                            : ' 더 넓습니다'}
+                          . 낙하판·접촉면은 **요소 기준**으로 놓습니다.
                         </div>
                       )}
                       {/* ★2차 솔리드면 **말한다.** 기하를 믿을 수 없는 파트(geometry_basis null — 코너 차례를 모르는
@@ -240,12 +240,12 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                             {!!bad.length && (
                               <div className="text-[11px] text-danger">
                                 ⚠ 기하를 믿을 수 없는 2차 솔리드 파트 {bad.length}개 (PID {list(bad)}) — 그 파트의 부피·면적은
-                                비어 있다(코너 차례를 모르는 ELFORM 이거나 절점 칸이 모자란 카드). 1차 요소 덱으로 재라.
+                                비어 있습니다(코너 차례를 모르는 ELFORM 이거나 절점 칸이 모자란 카드). 1차 요소 덱으로 잽니다.
                               </div>
                             )}
                             {!!ok.length && (
                               <div className="text-[11px] text-muted">
-                                2차 솔리드 파트 {ok.length}개 (PID {list(ok)}) — 부피·면적은 코너로 잰 값이다(휜 모서리는 곧게 본다).
+                                2차 솔리드 파트 {ok.length}개 (PID {list(ok)}) — 부피·면적은 코너로 잰 값입니다(휜 모서리는 곧게 봅니다).
                               </div>
                             )}
                           </>

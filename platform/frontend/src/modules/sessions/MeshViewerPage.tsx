@@ -241,10 +241,10 @@ export function MeshViewerPage() {
       )}
       {a.tooBig && (
         <div className="text-xs text-warning">
-          {errorMessage(a.whole.error)} — 부품을 찾거나 목록의 눈 단추로 고른 부품만 받아 본다({picksA.length}개 받음).
+          {errorMessage(a.whole.error)} — 부품을 찾거나 목록의 눈 단추로 고른 부품만 받아 봅니다({picksA.length}개 받음).
         </div>
       )}
-      {(a.whole.isLoading || a.base.isLoading) && <div className="text-sm text-muted flex items-center gap-2"><Spinner /> 표면을 만드는 중… 큰 덱은 처음 한 번 수십 초 걸린다</div>}
+      {(a.whole.isLoading || a.base.isLoading) && <div className="text-sm text-muted flex items-center gap-2"><Spinner /> 표면을 만드는 중… 큰 덱은 처음 한 번 수십 초 걸립니다</div>}
       {a.whole.isError && !a.tooBig && <div className="text-sm text-danger whitespace-pre-line">{errorMessage(a.whole.error)}</div>}
       {a.base.isError && a.tooBig && <div className="text-sm text-danger whitespace-pre-line">{errorMessage(a.base.error)}</div>}
 
@@ -259,11 +259,11 @@ export function MeshViewerPage() {
                   {search.isPending ? <Spinner /> : '찾기'}
                 </Button>
               </form>
-              <div className="text-muted">글자를 치면 목록을 거르고, 찾기는 뜻으로 찾는다(사전 · 약어 · 필요하면 LLM).</div>
+              <div className="text-muted">글자를 치면 목록을 거르고, 찾기는 뜻으로 찾습니다(사전 · 약어 · 필요하면 LLM).</div>
               {search.isError && <div className="text-danger whitespace-pre-line">{errorMessage(search.error)}</div>}
               {found && (
                 <div className="space-y-1 border-t border-border pt-2">
-                  {!found.a.items.length && <div className="text-muted">「{found.a.query}」 에 맞는 부품이 없다</div>}
+                  {!found.a.items.length && <div className="text-muted">「{found.a.query}」 에 맞는 부품이 없습니다</div>}
                   {found.a.items.slice(0, 8).map((it) => (
                     <button key={it.pid} type="button" onClick={() => choose(it.pid, found.b?.items[0]?.pid ?? null)}
                             className={`w-full text-left rounded px-1.5 py-1 hover:bg-muted/10 ${focusA === it.pid ? 'bg-primary/10' : ''}`}>
@@ -323,7 +323,7 @@ export function MeshViewerPage() {
                   {(a.detail?.isLoading || b.detail?.isLoading) && <span className="text-muted flex items-center gap-1"><Spinner /> 고른 부품을 자세히 받는 중</span>}
                 </div>
                 {a.tooBig && !picksA.length && (
-                  <div className="text-xs text-muted">이 덱은 커서 전체를 보내지 않는다 — 왼쪽에서 부품을 찾거나 고르면 그 부품이 여기 보인다.</div>
+                  <div className="text-xs text-muted">이 덱은 커서 전체를 보내지 않습니다 — 왼쪽에서 부품을 찾거나 고르면 그 부품이 여기 보입니다.</div>
                 )}
                 <PanelBoundary name="3D 뷰어">
                   <MeshViewer3D layers={layers} focus={focusA != null ? { key: a.detail?.data ? 'a:detail' : 'a', pid: focusA } : null}
@@ -337,7 +337,7 @@ export function MeshViewerPage() {
                       {' '}(PID {picked.pid}{picked.elem != null ? ` · 요소 ${picked.elem}` : ''})
                       {!picked.key.startsWith('b') && <Button size="sm" variant="ghost" onClick={() => choose(picked.pid)}><Scissors size={12} /> 이 부품 단면</Button>}
                     </span>
-                  ) : <span className="text-muted">끌어서 돌리기 · 휠로 확대 · 부품을 누르면 이름이 나온다</span>}
+                  ) : <span className="text-muted">끌어서 돌리기 · 휠로 확대 · 부품을 누르면 이름이 나옵니다</span>}
                 </div>
               </CardBody>
             </Card>
@@ -352,7 +352,7 @@ export function MeshViewerPage() {
                   {(['x', 'y', 'z'] as const).map((k) => (
                     <Button key={k} size="sm" variant={dir === k ? 'primary' : 'ghost'} onClick={() => { setDir(k); setCutOn(true) }}>{k.toUpperCase()}</Button>
                   ))}
-                  <Button size="sm" variant={dir === 'view' ? 'primary' : 'ghost'} title="지금 3D 에서 보고 있는 방향으로 자른다"
+                  <Button size="sm" variant={dir === 'view' ? 'primary' : 'ghost'} title="지금 3D 에서 보고 있는 방향으로 자릅니다"
                           onClick={() => { setViewN(norm3(viewDir.current)); setDir('view'); setCutOn(true) }}>보는 방향</Button>
                   <span className="mx-2 text-muted">|</span>
                   <Button size="sm" variant="ghost" disabled={!cutOn} onClick={() => setStop((s) => Math.max(0, s - 1))} aria-label="앞 단면"><ChevronLeft size={14} aria-hidden /></Button>
@@ -372,9 +372,9 @@ export function MeshViewerPage() {
                   </div>
                 )}
                 {cutOn ? <SectionPlot layers={plot} focus={focusList} fit={fit} axisLabels={axisLabels} /> : (
-                  <div className="text-muted">부품을 찾거나 방향을 고르면 그 자리부터 단면이 나온다.</div>
+                  <div className="text-muted">부품을 찾거나 방향을 고르면 그 자리부터 단면이 나옵니다.</div>
                 )}
-                <div className="text-[10px] text-muted">훑어보기 단면이다(표면 삼각형 ∩ 평면). 정확한 비교는 아래 「정확한 단면 그림」(엔진 section — 요소 모서리 ∩ 평면).</div>
+                <div className="text-[10px] text-muted">훑어보기 단면입니다(표면 삼각형 ∩ 평면). 정확한 비교는 아래 「정확한 단면 그림」(엔진 section — 요소 모서리 ∩ 평면).</div>
               </CardBody>
             </Card>
 
@@ -394,10 +394,10 @@ export function MeshViewerPage() {
                 )}
                 <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-border">
                   <Button size="sm" variant="outline" disabled={exact.isPending || dir === 'view' || !cutOn} onClick={() => exact.mutate()}
-                          title={dir === 'view' ? '정확한 단면 그림은 X · Y · Z 방향만 된다' : undefined}>
+                          title={dir === 'view' ? '정확한 단면 그림은 X · Y · Z 방향만 됩니다' : undefined}>
                     {exact.isPending ? <Spinner /> : <Scissors size={13} />} 정확한 단면 그림{B && showB ? '(두 덱 겹침)' : ''}
                   </Button>
-                  <span className="text-muted">지금 방향 · 위치로 엔진이 그린다 — 두 덱은 원래 좌표 그대로(중심 맞추기는 반영 안 됨)</span>
+                  <span className="text-muted">지금 방향 · 위치로 엔진이 그립니다 — 두 덱은 원래 좌표 그대로(중심 맞추기는 반영 안 됨)</span>
                 </div>
                 {exact.isError && <div className="text-danger whitespace-pre-line">{errorMessage(exact.error)}</div>}
                 {svgUrl && exact.data && (
@@ -436,7 +436,7 @@ function DeckPicker({ value, exclude, onChange }: { value: DeckRef | null; exclu
         </div>
       )}
       {files.isError && <QueryError error={files.error} onRetry={() => files.refetch()} what="이 세션의 파일을 불러오지 못했습니다" />}
-      {sid && files.data && !decks.length && <span className="text-muted">이 세션에는 덱이 없다</span>}
+      {sid && files.data && !decks.length && <span className="text-muted">이 세션에는 덱이 없습니다</span>}
       {value && <Button size="sm" variant="ghost" onClick={() => { onChange(null); setSid('') }}>빼기</Button>}
     </div>
   )

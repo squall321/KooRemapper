@@ -76,8 +76,8 @@ function leafOf(path: string): string {
 
 function defFromKey(k: OperationKey, notes: SchemaNote[]): KeyDef {
   const t = parseType(k.type)
-  if (t.aliased.length) notes.push({ path: k.path, note: `꼴 「${k.type}」 을 ${t.types.join('|')} 로 읽었다` })
-  if (t.unknown.length) notes.push({ path: k.path, note: `모르는 꼴 「${k.type}」 — 꼴을 재지 않는다` })
+  if (t.aliased.length) notes.push({ path: k.path, note: `꼴 「${k.type}」 을 ${t.types.join('|')} 로 읽었습니다` })
+  if (t.unknown.length) notes.push({ path: k.path, note: `모르는 꼴 「${k.type}」 — 꼴을 재지 않습니다` })
   const leaf = leafOf(k.path)
   return {
     path: k.path, rawType: k.type, types: t.types, required: !!k.required, desc: k.desc ?? '',
@@ -119,7 +119,7 @@ export function buildKeyTree(keys: OperationKey[] | undefined | null): { root: K
     }
     let target = cur
     if (segs[segs.length - 1] === '[]' && parent && !all.has(k.path.slice(0, -2))) target = parent
-    if (target.def) { notes.push({ path: k.path, note: '같은 자리를 둘 적었다 — 앞의 것을 쓴다' }); continue }
+    if (target.def) { notes.push({ path: k.path, note: '같은 자리를 둘 적었습니다 — 앞의 것을 씁니다' }); continue }
     target.def = defFromKey(k, notes)
   }
   return { root, notes }
@@ -234,11 +234,11 @@ export function checkValue(def: KeyDef | undefined, v: unknown, ctx: ValueCtx = 
   // 키 표가 아래 키(묶음) · 항목(목록)을 적은 자리는 그 꼴도 받는다 — 표가 스스로 그 꼴을 말한다(tetremesh iterate: 참거짓이자 구역)
   const types = def.types.length ? [...new Set([...def.types, ...shape])] : []
   if (v === null || v === undefined) {
-    if (types.length && !types.some((t) => t === 'object' || t === 'array')) out.push('값이 비었다')
+    if (types.length && !types.some((t) => t === 'object' || t === 'array')) out.push('값이 비었습니다')
     return out
   }
   if (types.length && !types.some((t) => typeOk(t, v))) {
-    out.push(`꼴이 다르다 — ${types.map((t) => TYPE_KO[t]).join(' 또는 ')} 칸에 ${describe(v)}`)
+    out.push(`꼴이 다릅니다 — ${types.map((t) => TYPE_KO[t]).join(' 또는 ')} 칸에 ${describe(v)}`)
     return out
   }
   const scalar = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
@@ -248,13 +248,13 @@ export function checkValue(def: KeyDef | undefined, v: unknown, ctx: ValueCtx = 
   if (typeof v === 'string' && def.pattern) {
     let re: RegExp | null = null
     try { re = new RegExp(def.pattern) } catch { re = null }
-    if (re && !re.test(v)) out.push(`꼴이 맞지 않는다 — ${def.pattern}`)
+    if (re && !re.test(v)) out.push(`꼴이 맞지 않습니다 — ${def.pattern}`)
   }
   if (typeof v === 'string' && def.types.includes('file') && !def.output && ctx.files && v && !ctx.files.includes(v)) {
-    out.push(`세션에 없는 파일 「${v}」 — 먼저 올리거나 목록에서 고른다`)
+    out.push(`세션에 없는 파일 「${v}」 — 먼저 올리거나 목록에서 고릅니다`)
   }
   if (typeof v === 'string' && CONTROL.test(v) && isPathOrTextKey(leaf || leafOf(def.path))) {
-    out.push('값에 제어 문자(줄바꿈 · 탭 등)가 있다 — 바이너리가 rc 1 로 거절한다. 큰따옴표 안의 \\t · \\n 은 풀린다 — Windows 경로는 작은따옴표로')
+    out.push('값에 제어 문자(줄바꿈 · 탭 등)가 있습니다 — 바이너리가 rc 1 로 거절합니다. 큰따옴표 안의 \\t · \\n 은 풀립니다 — Windows 경로는 작은따옴표로 씁니다')
   }
   return out
 }
@@ -283,7 +283,7 @@ export interface OpModel {
 
 function paramDef(p: OperationParam, keyNode: KNode | undefined, notes: SchemaNote[]): KeyDef {
   const t = parseType(p.type)
-  if (t.unknown.length) notes.push({ path: p.name, note: `모르는 인자 꼴 「${p.type}」 — 꼴을 재지 않는다` })
+  if (t.unknown.length) notes.push({ path: p.name, note: `모르는 인자 꼴 「${p.type}」 — 꼴을 재지 않습니다` })
   const kd = keyNode?.def
   const values = p.enum?.length ? p.enum.map(String) : p.choices?.length ? p.choices.map(String) : kd?.values
   const leaf = leafOf(p.yaml_path || p.name)
@@ -409,7 +409,7 @@ export function argsFromEditor(model: OpModel, v: EditorValues): { args: Record<
       const val = loadDoc(text)
       if (val === null || val === undefined) continue
       if (d.kind === 'config' && !isMap(val)) {
-        errors.push({ param: d.param.name, message: '설정은 「키: 값」 묶음이어야 한다' })
+        errors.push({ param: d.param.name, message: '설정은 「키: 값」 묶음이어야 합니다' })
         continue
       }
       args[d.param.name] = val
@@ -424,7 +424,7 @@ export function argsFromEditor(model: OpModel, v: EditorValues): { args: Record<
 /** js-yaml 오류의 까닭 한 줄(줄 그림은 뺀다) */
 export function yamlReason(e: unknown): string {
   const r = (e as { reason?: string }).reason
-  return `YAML 을 읽지 못했다 — ${r || (e as Error).message?.split('\n')[0] || '알 수 없는 오류'}`
+  return `YAML 을 읽지 못했습니다 — ${r || (e as Error).message?.split('\n')[0] || '알 수 없는 오류'}`
 }
 
 // ── 칸(스칼라 인자) 경고 ──────────────────────────────────────────────────────────────────────────────

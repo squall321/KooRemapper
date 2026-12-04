@@ -94,7 +94,7 @@ export function CorpusPage() {
 
         <PanelBoundary name="리포트 분포">
           <Block title="리포트 분포" q={reports}>{(d) => (
-            !d.reports ? <EmptyState title="반입된 리포트가 아직 없습니다" hint="0 은 「셌는데 없다」 입니다 — 못 셌으면 오류가 납니다." /> : (
+            !d.reports ? <EmptyState title="반입된 리포트가 아직 없습니다" hint="0 은 셌는데 없다는 뜻입니다 — 못 셌으면 오류가 납니다." /> : (
               <div className="space-y-3 text-xs">
                 <div className="flex flex-wrap gap-x-4 gap-y-1"><span>리포트 <b className="tabular-nums">{fmt(d.reports)}</b></span><span>케이스 <b className="tabular-nums">{fmt(d.cases)}</b></span>
                   {d.by_kind.map((k) => <span key={k.kind}>{label(REPORT_KIND_LABEL, k.kind)} <b className="tabular-nums">{fmt(k.reports)}</b></span>)}</div>

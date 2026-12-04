@@ -104,7 +104,7 @@ export function LoadPathGraph({ nodes, edges, valueLabel = '최대 접촉력' }:
     return { p, nCols: Math.max(1, ...[...cols.keys()].map((k) => k + 1)), nRows: Math.max(1, ...[...cols.values()].map((l) => l.length)) }
   }, [all, layer, load])
   const vmax = Math.max(1e-12, ...edges.map((e) => Math.abs(e.value ?? 0)))
-  if (!edges.length) return <div className="text-[11px] text-muted">그릴 접촉 엣지가 없다.</div>
+  if (!edges.length) return <div className="text-[11px] text-muted">그릴 접촉 엣지가 없습니다.</div>
   const width = pad * 2 + (pos.nCols - 1) * colW + boxW
   const height = pad * 2 + (pos.nRows - 1) * rowH + boxH
   return (

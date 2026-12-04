@@ -31,7 +31,7 @@ export function OperationsPage() {
     <div>
       <PageHeader
         title="오퍼레이션 목록"
-        desc={`덱에 할 수 있는 일 ${data?.length ?? '–'}가지 — KooRemapper 엔진이 돌린다. 이름을 누르면 인자 · 옵션 표를 보고, 「이 세션에서 돌리기」 로 세션을 골라 예제를 채운 실행 폼으로 갑니다.`}
+        desc={`덱에 할 수 있는 일 ${data?.length ?? '–'}가지 — KooRemapper 엔진이 돌립니다. 이름을 누르면 인자 · 옵션 표를 보고, 「이 세션에서 돌리기」 로 세션을 골라 예제를 채운 실행 폼으로 갑니다.`}
       />
 
       <div className="flex items-center gap-3 mb-4">
@@ -69,7 +69,7 @@ export function OperationsPage() {
                         <Box size={14} className="text-primary" aria-hidden />
                         <code className="text-sm font-medium">{o.name}</code>
                         <span className="flex-1" />
-                        {o.requires_gmsh && <Badge tone="canceled" title="gmsh 가 있어야 돈다">gmsh 필요</Badge>}
+                        {o.requires_gmsh && <Badge tone="canceled" title="gmsh 가 있어야 돕니다">gmsh 필요</Badge>}
                       </div>
                       <p className="text-xs text-muted line-clamp-2">{opLabel(o.name, o.summary)}</p>
                     </CardBody>

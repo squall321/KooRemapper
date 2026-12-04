@@ -191,7 +191,7 @@ export async function ontologyState(): Promise<OntologyState> {
   const caps = unwrap<{ ontology?: OntologyState }>(data)
   // 서버가 아직 이 칸을 안 주는 판(배포 전)이면 **켜진 것으로 치지 않는다** — 없는 기능을
   // 보여 주면 누르는 사람이 409 를 본다.
-  return caps.ontology ?? { enabled: false, source: 'inferred', reason: '서버가 상태를 주지 않는다(배포 전일 수 있다)', missing: [] }
+  return caps.ontology ?? { enabled: false, source: 'inferred', reason: '서버가 상태를 주지 않습니다(배포 전일 수 있습니다)', missing: [] }
 }
 
 // 온톨로지 — 과제 거울과 개발 개정. **과제는 읽기만**이다(정본은 허브).

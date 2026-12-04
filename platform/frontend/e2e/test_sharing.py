@@ -16,7 +16,7 @@ def test_shared_session_is_read_only_for_the_same_group(open_as, stack):
     owner = open_as("me")
     owner.goto(f"/sessions/{sid}")
     owner.get_by_label("공개 범위").select_option(label="같은 그룹")
-    expect(owner.get_by_text(f"그룹 「e2e-{stack.tag}」 사람이 보고 가져갈 수 있다")).to_be_visible()
+    expect(owner.get_by_text(f"그룹 「e2e-{stack.tag}」 사람이 보고 가져갈 수 있습니다")).to_be_visible()
 
     # 같은 그룹 동료 — 「공유받은 세션」 거르기에 보이고, 열면 읽기 전용
     peer = open_as("peer")
@@ -37,7 +37,7 @@ def test_shared_session_is_read_only_for_the_same_group(open_as, stack):
     peer.get_by_role("button", name="e2e_deck_a.k 내 세션으로 가져오기").click()
     peer.get_by_label("세션 고르기").select_option(label=mine)
     peer.get_by_role("button", name="가져오기", exact=True).click()
-    expect(peer.get_by_text(f"1개를 {mine} 로 가져왔다.")).to_be_visible()
+    expect(peer.get_by_text(f"1개를 {mine} 로 가져왔습니다.")).to_be_visible()
     peer.get_by_role("link", name=mine).click()
     expect(peer.get_by_role("listitem").filter(has_text="e2e_deck_a.k")).to_contain_text("78N/20E")
 

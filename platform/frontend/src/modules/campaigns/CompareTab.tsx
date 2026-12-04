@@ -148,7 +148,7 @@ function PartMapBox({ mapId, onMap, fromModel, toModel }: { mapId: string; onMap
       )}
       {open && (
         <div className="space-y-2 border-t border-border pt-2">
-          <div className="text-muted">CSV 머리 a_pid · b_pid · basis(짝 근거 — 필수) · center_dist_mm · size_rel_diff · title_token_jaccard · role, 또는 JSON(행 배열 · {'{rows, from_model, to_model, label}'}). 올릴 때마다 새 표가 생깁니다(덮어쓰지 않는다).</div>
+          <div className="text-muted">CSV 머리 a_pid · b_pid · basis(짝 근거 — 필수) · center_dist_mm · size_rel_diff · title_token_jaccard · role, 또는 JSON(행 배열 · {'{rows, from_model, to_model, label}'}). 올릴 때마다 새 표가 생깁니다(덮어쓰지 않습니다).</div>
           <div className="flex flex-wrap gap-2">
             <FormField label="앞 모델 이름" className="w-48"><Input value={names.from} onChange={(e) => setNames((o) => ({ ...o, from: e.target.value }))} placeholder={fromModel} /></FormField>
             <FormField label="뒤 모델 이름" className="w-48"><Input value={names.to} onChange={(e) => setNames((o) => ({ ...o, to: e.target.value }))} placeholder={toModel || '뒤 리비전'} /></FormField>

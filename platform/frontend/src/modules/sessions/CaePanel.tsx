@@ -37,7 +37,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
     mutationFn: (f: File) => attachCae(reportId, f),
     onSuccess: (r) => {
       setErr(null)
-      setNote(r.already ? '이미 실은 꾸러미다 — 바뀐 것이 없다' : null)
+      setNote(r.already ? '이미 실은 꾸러미입니다 — 바뀐 것이 없습니다' : null)
       qc.invalidateQueries({ queryKey: ['report-cae', reportId] })
     },
     // 깨져도 다시 읽는다 — 실렸는지 모르는 끝(굳히다 깨짐)이거나 그사이 다른 붙이기가 굳었을 수 있다. 예전엔 옛 보기를 그대로 두었다(다음 판
@@ -53,7 +53,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
   if (view.isError) {
     return (
       <div className="flex items-center gap-1.5 text-xs text-danger">
-        <AlertTriangle size={13} /> 해석 온톨로지를 읽지 못했다 — {errorMessage(view.error)}
+        <AlertTriangle size={13} /> 해석 온톨로지를 읽지 못했습니다 — {errorMessage(view.error)}
       </div>
     )
   }
@@ -80,7 +80,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
     return (
       <div className="space-y-1">
         <div className="flex items-center gap-2 flex-wrap text-xs text-muted">
-          <Network size={13} /> 해석 온톨로지 없음 — 후처리 꾸러미(&lt;리포트 이름&gt;.ontology.json)를 붙이면 파트 판정 · 하중 경로를 리포트를 건너 찾을 수 있다
+          <Network size={13} /> 해석 온톨로지 없음 — 후처리 꾸러미(&lt;리포트 이름&gt;.ontology.json)를 붙이면 파트 판정 · 하중 경로를 리포트를 건너 찾을 수 있습니다
           {picker}
         </div>
         {msgs}
@@ -105,7 +105,7 @@ export function CaePanel({ reportId, readOnly = false }: { reportId: string; rea
       </div>
       {raw && (
         <div className="flex items-center gap-1.5 text-xs text-warning">
-          <AlertTriangle size={13} /> 값이 어휘 단위로 바뀌지 않았다 — 모델 단위({d.campaign?.unit_system ?? '?'}) 그대로다
+          <AlertTriangle size={13} /> 값이 어휘 단위로 바뀌지 않았습니다 — 모델 단위({d.campaign?.unit_system ?? '?'}) 그대로입니다
           {d.campaign?.unit_note ? ` · ${d.campaign.unit_note}` : ''}
         </div>
       )}
@@ -129,7 +129,7 @@ const REL: Record<string, string> = { maps_to: '부품', indicates: '고장모�
 // 코어 끝의 처지(dst_state — 과제 task_state 와 같은 낱말). 살아 있지 않은 끝의 선은 남는다 — 사람이 본다
 const END_STATE: Record<string, string> = {
   merged: '허브에서 합쳐짐', moved: '허브가 다른 타입으로 옮김', gone: '허브에서 사용 안 함', hidden: '이 자격으로 안 보임',
-  renamed: '허브가 key 를 바꿈(다음 받기가 옮긴다)', unknown: '거울에 없음',
+  renamed: '허브가 key 를 바꿈(다음 받기가 옮깁니다)', unknown: '거울에 없음',
 }
 
 /** 다리 쓰기 거절 — 상태로 무엇이 막혔는지 먼저 말한다(403 권한 · 404 없음 · 409 충돌 · 422 받지 않음). 글은 서버가 준 까닭 그대로. */
@@ -161,8 +161,8 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
     onSuccess: (r) => {
       setErr(null)
       const pair = `${r.line.src_key} → ${r.line.dst_label ?? r.line.dst_key}`
-      setNote(r.already ? `이미 이은 사람 선이다 — ${pair}${r.relabeled ? ` (부르는 이름을 「${r.relabeled.now}」 로 맞췄다)` : ''}`
-        : `사람 선을 확정했다 — ${pair}${r.replaced_rule?.length ? ` (규칙 선 ${r.replaced_rule.join(', ')} 는 빠졌다)` : ''}`)
+      setNote(r.already ? `이미 이은 사람 선입니다 — ${pair}${r.relabeled ? ` (부르는 이름을 「${r.relabeled.now}」 로 맞췄습니다)` : ''}`
+        : `사람 선을 확정했습니다 — ${pair}${r.replaced_rule?.length ? ` (규칙 선 ${r.replaced_rule.join(', ')} 는 빠졌습니다)` : ''}`)
       reread()
     },
     onError: refused,
@@ -171,7 +171,7 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
     mutationFn: (l: CaeBridgeLine) => removeCaeBridge(reportId, l.src_key, l.dst_key),
     onSuccess: (r) => {
       setErr(null)
-      setNote(`사람 선을 지웠다 — ${r.was.src_key} → ${r.was.dst_key}${r.was_stale ? ' (끊긴 사람 선)' : ''}`)
+      setNote(`사람 선을 지웠습니다 — ${r.was.src_key} → ${r.was.dst_key}${r.was_stale ? ' (끊긴 사람 선)' : ''}`)
       reread()
     },
     onError: refused,
@@ -181,7 +181,7 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
   if ('error' in b) {
     return (
       <div className="flex items-center gap-1.5 text-xs text-warning">
-        <AlertTriangle size={13} /> 코어 다리를 보지 못했다 — {b.error}
+        <AlertTriangle size={13} /> 코어 다리를 보지 못했습니다 — {b.error}
       </div>
     )
   }
@@ -218,7 +218,7 @@ function BridgeSection({ reportId, b, editable }: { reportId: string; b: CaeBrid
         <LineTable title="이은 선" lines={lines} editable={editable} busy={busy} onRemove={drop} />
       )}
       {b.stale.length > 0 && (
-        <LineTable title="끊긴 사람 선 — 가리키던 해석 객체가 다시 반입에서 사라졌다(지우지 않으면 남는다)"
+        <LineTable title="끊긴 사람 선 — 가리키던 해석 객체가 다시 반입에서 사라졌습니다(지우지 않으면 남습니다)"
                    lines={b.stale} editable={editable} busy={busy} onRemove={drop} />
       )}
       {cands.length > 0 && (
@@ -258,7 +258,7 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
               <td className="py-1 pr-2 truncate max-w-[200px]" title={l.src_key}>
                 {l.src_label || l.src_key}
                 {l.renamed_from != null && (
-                  <span className="text-warning" title="확정 때 부르던 이름과 지금 이름이 다르다 — 같은 것인지 본다">
+                  <span className="text-warning" title="확정 때 부르던 이름과 지금 이름이 다릅니다 — 같은 것인지 봅니다">
                     {' '}(확정 때 「{l.renamed_from}」)
                   </span>
                 )}
@@ -272,7 +272,7 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
               </td>
               <td className="py-1 px-2 whitespace-nowrap"
                   title={l.basis === 'human' ? (l.note ?? (l.note_hidden ? '메모 가림' : ''))
-                    : (l.matched_text ? `「${l.matched_text}」 이 글자 그대로 맞았다` : '')}>
+                    : (l.matched_text ? `「${l.matched_text}」 이 글자 그대로 맞았습니다` : '')}>
                 {l.basis === 'human' ? (
                   <><Badge tone="running">사람</Badge>
                     {l.decided_by && <span className="text-muted"> {l.decided_by}</span>}
@@ -305,7 +305,7 @@ function Candidates({ items, editable, busy, onPick }: {
 }) {
   return (
     <div className="space-y-1">
-      <div className="text-xs text-muted">후보 — 정확히 하나로 안 맞았다(선이 아니다 — 사람이 고른다)</div>
+      <div className="text-xs text-muted">후보 — 정확히 하나로 안 맞았습니다(선이 아닙니다 — 사람이 고릅니다)</div>
       {items.map((cd) => (
         <div key={cd.src_key} className="border-t border-border pt-1 text-[11px]">
           <div>
@@ -323,7 +323,7 @@ function Candidates({ items, editable, busy, onPick }: {
               )}
             </div>
           ))}
-          {cd.more ? <div className="pl-3 text-muted">외 {cd.more}개 — 목록에 없는 짝은 ontology_find 로 찾아 확정한다</div> : null}
+          {cd.more ? <div className="pl-3 text-muted">외 {cd.more}개 — 목록에 없는 짝은 ontology_find 로 찾아 확정합니다</div> : null}
         </div>
       ))}
     </div>
@@ -357,7 +357,7 @@ function PartTable({ parts, u }: { parts: CaePart[]; u: (unit: string) => string
               </td>
               <td className="py-1 px-2 text-right">
                 {fmt(p.min_safety_factor, 2)}
-                {p.safety_factor_complete === false && <span className="text-muted" title="안전율을 모든 런에서 재지 못했다">*</span>}
+                {p.safety_factor_complete === false && <span className="text-muted" title="안전율을 모든 런에서 재지 못했습니다">*</span>}
               </td>
               <td className="py-1 px-2 text-right">{fmt(p.worst_von_mises)}</td>
               <td className="py-1 px-2 truncate max-w-[160px]">

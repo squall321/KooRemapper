@@ -69,13 +69,13 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
       </CardHeader>
       <CardBody className="space-y-4 text-sm">
         {state.isLoading ? <Spinner /> : state.isError ? (
-          <div className="text-danger whitespace-pre-line">받기 상태를 읽지 못했다 — {errorMessage(state.error)}</div>
+          <div className="text-danger whitespace-pre-line">받기 상태를 읽지 못했습니다 — {errorMessage(state.error)}</div>
         ) : s && (
           <>
             {!s.enabled && (
               <div className="text-warning">
-                허브 주소 · 토큰이 없어 받기가 꺼져 있다 — <span className="mono">KOORM_SP_CORE_URL</span> ·{' '}
-                <span className="mono">KOORM_SP_CORE_TOKEN</span> 을 넣으면 시간마다 받고 {s.full_every_days}일마다 처음부터 받는다
+                허브 주소 · 토큰이 없어 받기가 꺼져 있습니다 — <span className="mono">KOORM_SP_CORE_URL</span> ·{' '}
+                <span className="mono">KOORM_SP_CORE_TOKEN</span> 을 넣으면 시간마다 받고 {s.full_every_days}일마다 처음부터 받습니다
               </div>
             )}
 
@@ -84,11 +84,11 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
                 {run.isPending ? <Spinner /> : <><RefreshCw size={13} /> 지금 받기</>}
               </Button>
               <Button size="sm" disabled={!s.enabled || busy} onClick={() => {
-                if (window.confirm('처음부터 다시 받습니다. 허브에서 안 온 것은 「사용 안 함」 으로 바뀝니다(지우지는 않는다). 계속할까요?')) run.mutate({ full: true })
+                if (window.confirm('처음부터 다시 받습니다. 허브에서 안 온 것은 「사용 안 함」 으로 바뀝니다(지우지는 않습니다). 계속하시겠습니까?')) run.mutate({ full: true })
               }}>처음부터 다시 받기</Button>
               {heldBack(last) && (
                 <Button size="sm" variant="danger" disabled={!s.enabled || busy} onClick={() => {
-                  if (window.confirm('절반 넘게 안 온 것을 정말 「사용 안 함」 으로 바꿉니다. 토큰의 부서 · 공개 범위가 줄어든 것이 아님을 허브에 확인했나요?')) run.mutate({ full: true, allowShrink: true })
+                  if (window.confirm('절반 넘게 안 온 것을 정말 「사용 안 함」 으로 바꿉니다. 토큰의 부서 · 공개 범위가 줄어든 것이 아님을 허브에 확인했습니까?')) run.mutate({ full: true, allowShrink: true })
                 }}>강제 정리</Button>
               )}
               {/* 받기 · 합친 과제 옮기기의 거절 · 오류 글 — 마지막 실행 기록의 오류와 글이 같으면 아래 「마지막 실행」 이 말하므로 뺀다. 그 밖은
@@ -150,7 +150,7 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
                           <td className="pr-3 text-right mono">{c?.deprecated ?? 0}</td>
                           <td className="pr-3 text-right mono">{c?.inactive ?? 0}</td>
                           <td className="pr-3">
-                            {t.stopped ? <span className="text-warning" title={`마지막으로 받았을 때 ${t.last_status ?? '—'} — 더 받지 않는다`}>멈춤</span>
+                            {t.stopped ? <span className="text-warning" title={`마지막으로 받았을 때 ${t.last_status ?? '—'} — 더 받지 않습니다`}>멈춤</span>
                               : t.last_status === 'skipped' ? <span className="text-warning" title={t.last_error ?? ''}>공개 안 됨</span>
                               : t.last_status === 'error' ? <span className="text-danger" title={t.last_error ?? ''}>오류</span>
                               : t.last_status ?? '—'}
@@ -170,7 +170,7 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
             {!!merged.data?.length && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1 text-xs text-warning">
-                  <GitMerge size={12} /> 허브에서 합쳐지거나 다른 타입으로 옮겨진 과제 {merged.data.length}건 — 우리 개정이 아직 옛 과제에 있다
+                  <GitMerge size={12} /> 허브에서 합쳐지거나 다른 타입으로 옮겨진 과제 {merged.data.length}건 — 우리 개정이 아직 옛 과제에 있습니다
                 </div>
                 {merged.data.map((m) => (
                   <div key={m.key} className="flex items-center gap-2 flex-wrap text-xs">
@@ -180,12 +180,12 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
                     {m.into_label && <span className="text-muted">({m.into_label})</span>}
                     <span className="text-muted">· 개정 {m.revisions.length} · 리포트 {m.reports} · 별칭 {m.aliases}</span>
                     {m.moved_to ? (
-                      <span className="text-muted">다른 타입 <b className="mono">{m.moved_to}</b> 로 옮겨짐 — 그쪽의 맞는 과제로 판을 다시 확정한다</span>
+                      <span className="text-muted">다른 타입 <b className="mono">{m.moved_to}</b> 로 옮겨짐 — 그쪽의 맞는 과제로 판을 다시 확정합니다</span>
                     ) : m.into_active ? (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => {
                         if (window.confirm(`${m.key} 의 개정 ${m.revisions.length}개 · 별칭 ${m.aliases}개를 ${m.into} 로 옮깁니다.`)) move.mutate(m.key)
                       }}>{m.into} 로 옮기기</Button>
-                    ) : <span className="text-danger">합쳐진 곳도 사라졌다 — 옮길 곳이 없다</span>}
+                    ) : <span className="text-danger">합쳐진 곳도 사라졌습니다 — 옮길 곳이 없습니다</span>}
                   </div>
                 ))}
               </div>
@@ -209,7 +209,7 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
                         <td className="text-muted">{r.problems.length ? `사유 ${r.problems.length}` : ''}{r.error ? ` ${r.error}` : ''}</td>
                       </tr>
                     ))}
-                    {!runs.data?.length && <tr><td className="py-1 text-muted">아직 실행이 없다</td></tr>}
+                    {!runs.data?.length && <tr><td className="py-1 text-muted">아직 실행이 없습니다</td></tr>}
                   </tbody>
                 </table>
               ))}

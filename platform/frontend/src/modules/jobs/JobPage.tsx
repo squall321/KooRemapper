@@ -81,7 +81,7 @@ export function JobPage() {
       />
       {cancel.isError && <div role="alert" className="text-xs text-danger whitespace-pre-line">취소 실패: {errorMessage(cancel.error)}</div>}
       {session.data && !mine && (
-        <div className="text-xs text-muted">공유받은 세션의 작업입니다 — 보고 내려받을 수 있고, 다시 돌리려면 파일을 내 세션으로 가져가세요.</div>
+        <div className="text-xs text-muted">공유받은 세션의 작업입니다 — 보고 내려받을 수 있고, 다시 돌리려면 파일을 내 세션으로 가져갑니다.</div>
       )}
 
       <Card>

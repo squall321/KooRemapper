@@ -116,7 +116,7 @@ export function RecipesPage() {
                         <button key={t} type="button" className="text-[11px] text-muted hover:text-primary" onClick={() => set({ tag: t })}
                                 aria-label={`태그 ${t} 로 거르기`}>#{t}</button>
                       ))}
-                      <span className="text-xs text-muted" title="이 판을 「쓸모 있었다」 고 평가한 실행 수">쓸모 {r.useful_count}</span>
+                      <span className="text-xs text-muted" title="이 판의 실행 가운데 「쓸모 있었습니다」 평가를 받은 수">쓸모 {r.useful_count}</span>
                     </div>
                   </li>
                 ))}

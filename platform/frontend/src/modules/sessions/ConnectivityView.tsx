@@ -227,7 +227,7 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false, kf
       {(c.unresolved_sides ?? 0) > 0 && (
         <div className="text-[11px] rounded border border-border p-2 space-y-0.5">
           <div className="text-danger">
-            ⚠ 못 푼 접촉 면 {c.unresolved_sides} — 그 면의 파트쌍은 연결도에 없다
+            ⚠ 못 푼 접촉 면 {c.unresolved_sides} — 그 면의 파트쌍은 연결도에 없습니다
           </div>
           {unresolved.slice(0, 8).map((u, i) => (
             <div key={i} className="text-muted">
@@ -247,7 +247,7 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false, kf
               {v === 'graph' ? '원형 그래프' : '인접 행렬'}
             </button>
           ))}
-          {edges.length > 150 && view === null && <span className="text-muted">엣지 {edges.length} — 행렬로 보였다</span>}
+          {edges.length > 150 && view === null && <span className="text-muted">엣지 {edges.length} — 행렬로 보였습니다</span>}
         </div>
       )}
       {edges.length > 0 ? (

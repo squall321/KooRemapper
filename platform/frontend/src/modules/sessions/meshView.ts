@@ -22,21 +22,21 @@ const HEADER = 20
 
 /** KRSM v1(리틀 엔디언 — 브라우저 형식 배열도 리틀 엔디언이다)을 푼다. 크기 · 꼴이 틀리면 던진다(반쯤 그리지 않는다). */
 export function parseKrsm(buf: ArrayBuffer): Krsm {
-  if (buf.byteLength < HEADER) throw new Error(`표면 파일이 너무 짧다(${buf.byteLength} 바이트)`)
+  if (buf.byteLength < HEADER) throw new Error(`표면 파일이 너무 짧습니다(${buf.byteLength} 바이트)`)
   const dv = new DataView(buf)
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3))
   if (magic !== 'KRSM') throw new Error(`표면 파일 표지가 KRSM 이 아니다(${JSON.stringify(magic)})`)
   const version = dv.getUint32(4, true)
-  if (version !== 1) throw new Error(`표면 파일 판 ${version} 을 모른다(1 만 읽는다)`)
+  if (version !== 1) throw new Error(`표면 파일 판 ${version} 을 모릅니다(1 만 읽습니다)`)
   const nv = dv.getUint32(8, true), nt = dv.getUint32(12, true), np = dv.getUint32(16, true)
   const want = HEADER + nv * 12 + nv * 4 + nt * 12 + nt * 4
-  if (buf.byteLength !== want) throw new Error(`표면 파일 크기가 머리와 다르다(${buf.byteLength} ≠ ${want})`)
+  if (buf.byteLength !== want) throw new Error(`표면 파일 크기가 머리와 다릅니다(${buf.byteLength} ≠ ${want})`)
   const positions = new Float32Array(buf, HEADER, nv * 3)
   const nodeIds = new Uint32Array(buf, HEADER + nv * 12, nv)
   const indices = new Uint32Array(buf, HEADER + nv * 16, nt * 3)
   const elemIds = new Uint32Array(buf, HEADER + nv * 16 + nt * 12, nt)
   for (let i = 0; i < indices.length; i++) {
-    if (indices[i] >= nv) throw new Error(`삼각형 ${Math.floor(i / 3)} 이 없는 꼭짓점 ${indices[i]} 을 가리킨다`)
+    if (indices[i] >= nv) throw new Error(`삼각형 ${Math.floor(i / 3)} 이 없는 꼭짓점 ${indices[i]} 을 가리킵니다`)
   }
   return { nVertices: nv, nTriangles: nt, nParts: np, positions, nodeIds, indices, elemIds }
 }
@@ -44,7 +44,7 @@ export function parseKrsm(buf: ArrayBuffer): Krsm {
 export function dot(a: Vec3, b: Vec3): number { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 export function norm3(a: Vec3): Vec3 {
   const l = Math.hypot(a[0], a[1], a[2])
-  if (!(l > 0)) throw new Error('방향이 0 벡터다')
+  if (!(l > 0)) throw new Error('방향이 0 벡터입니다')
   return [a[0] / l, a[1] / l, a[2] / l]
 }
 function cross(a: Vec3, b: Vec3): Vec3 { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }

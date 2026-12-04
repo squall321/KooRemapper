@@ -38,7 +38,7 @@ export function BlocksView({ reportId, kind }: { reportId: string; kind: string 
       <div className="space-y-1">
         <div className="text-muted">
           블록 {q.data!.n_blocks}개 · 정규화가 아직 해석하지 않는 것 {q.data!.n_unread}개
-          <div className="text-[10px]">「해석 안 함」 은 못 쓴다는 뜻이 아니라 전용 화면이 읽지 않는다는 뜻 — 여기서 원본을 끝까지 본다.</div>
+          <div className="text-[10px]">「해석 안 함」 은 못 쓴다는 뜻이 아니라 전용 화면이 읽지 않는다는 뜻 — 여기서 원본을 끝까지 봅니다.</div>
         </div>
         <ul className="border border-border rounded divide-y divide-border max-h-[32rem] overflow-auto" aria-label="임베드 블록">
           {blocks.map((b) => (
@@ -149,7 +149,7 @@ function ValueView({ v, onDrill }: { v: ReportBlockValue; onDrill: (key: string)
       {t && (
         <div role="status" className="rounded border border-warning/40 bg-warning/10 px-2 py-1 text-warning">
           {t.kind === 'too_big'
-            ? `통째로는 너무 큽니다(약 ${fmtBytes(t.bytes ?? 0)} · 상한 ${fmtBytes(t.max_bytes ?? 0)}) — 하위 경로로 좁히거나 상한을 올리세요.`
+            ? `통째로는 너무 큽니다(약 ${fmtBytes(t.bytes ?? 0)} · 상한 ${fmtBytes(t.max_bytes ?? 0)}) — 하위 경로로 좁히거나 상한을 올립니다.`
             : `잘라서 보입니다 — 전체 ${t.total} 가운데 앞 ${t.returned}개(${t.kind === 'limit' ? '「앞 n개」 거름' : '크기 상한'}).`}
         </div>
       )}
@@ -157,7 +157,7 @@ function ValueView({ v, onDrill }: { v: ReportBlockValue; onDrill: (key: string)
       {val === null && v.shape && v.shape.type !== 'null' && t?.kind === 'too_big' ? (
         !!v.shape.sub_keys?.length && (
           <div className="space-y-1">
-            <div className="text-muted">하위 키(앞 {v.shape.sub_keys.length}개) — 눌러 파고든다</div>
+            <div className="text-muted">하위 키(앞 {v.shape.sub_keys.length}개) — 눌러 파고듭니다</div>
             <div className="flex flex-wrap gap-1">
               {v.shape.sub_keys.map((k) => <button key={k} onClick={() => onDrill(k)} className="mono rounded border border-border px-1.5 py-0.5 hover:border-primary">{k}</button>)}
             </div>

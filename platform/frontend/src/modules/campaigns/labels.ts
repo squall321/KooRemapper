@@ -25,7 +25,7 @@ export const CLEARANCE_LABEL: Record<string, string> = { allow: '삭제 허가',
 export const CLEARANCE_TONE: Record<string, string> = { allow: 'succeeded', hold: 'canceled', deleted: 'default' }
 export const CLEARANCE_REASON_LABEL: Record<string, string> = {
   required_extractions_unset: '필수 추출 목록 없음', no_report: '리포트 없음', extraction_missing: '추출 목록 없음',
-  extraction_incomplete: '추출 덜 됨', already_deleted: '이미 지움', extraction_lost: '추출을 잃음(다시 못 뽑는다)',
+  extraction_incomplete: '추출 덜 됨', already_deleted: '이미 지움', extraction_lost: '추출을 잃음(다시 못 뽑습니다)',
   field_missing: '장 없음', parts_missing: '파트 빠짐', states_sampled: '표본 상태만', states_unknown: '상태 수 모름',
 }
 

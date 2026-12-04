@@ -33,7 +33,7 @@ export function SessionSubjectPanel({ session }: { session: SessionSummary }) {
         <div className="text-muted flex flex-wrap items-center gap-x-3">
           <span>
             {empty
-              ? '비어 있으면 자동 파이프라인이 이 세션을 「과제 · 단계 없음」 으로 막는다.'
+              ? '비어 있으면 자동 파이프라인이 이 세션을 「과제 · 단계 없음」 으로 막습니다.'
               : `과제 ${session.task_key} · 단계 ${session.dev_rev}`}
           </span>
           {!empty && <Link to={`/auto?session=${session.id}`} className="text-primary hover:underline">자동 파이프라인으로 내기 →</Link>}

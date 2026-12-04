@@ -75,7 +75,7 @@ export function RecipePage() {
       {justProposed && (
         <div role="status" className={`mb-4 rounded-md border px-3 py-2 text-sm ${justProposed.status === 'candidate' ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10'}`}>
           v{justProposed.version} 을 올렸습니다 — {justProposed.status === 'candidate'
-            ? '자기 시험을 통과해 후보가 됐습니다. 내 세션 리포트로 돌리고 「쓸모 있었다」 평가를 남기면 등록할 수 있습니다.'
+            ? '자기 시험을 통과해 후보가 됐습니다. 내 세션 리포트로 돌리고 「쓸모 있었습니다」 평가를 남기면 등록할 수 있습니다.'
             : '자기 시험이 깨져 초안으로 남았습니다. 아래 판의 검사 결과를 보고 고쳐 다시 올립니다.'}
           <button type="button" className="ml-2 text-xs underline" onClick={() => setParam('proposed', null)}>닫기</button>
         </div>
@@ -302,7 +302,7 @@ function EvaluateForm({ runId, name, useful, note }: { runId: string; name: stri
     mutationFn: () => evaluateRecipeRun(runId, u, text),
     onSuccess: () => {
       setErr(null)
-      setMsg(u && n >= NOTE_MIN ? '평가를 남겼습니다 — 등록 근거로 셉니다.' : '평가를 남겼습니다 — 등록 근거로는 세지 않습니다(「쓸모 있었다」 와 글 20자 이상이 필요합니다).')
+      setMsg(u && n >= NOTE_MIN ? '평가를 남겼습니다 — 등록 근거로 셉니다.' : '평가를 남겼습니다 — 등록 근거로는 세지 않습니다(「쓸모 있었습니다」 와 글 20자 이상이 필요합니다).')
       qc.invalidateQueries({ queryKey: ['recipe-run', runId] })
       qc.invalidateQueries({ queryKey: ['recipe-runs', name] })
     },
@@ -392,7 +392,7 @@ function ManageCard({ d }: { d: RecipeDetail }) {
       <CardBody className="space-y-4 text-sm">
         {(candidates.length > 0 || regMsg) && (
           <div className="space-y-2">
-            <p className="text-xs text-muted">관문 — 정적 검사 · 자기 시험 · (있으면) 앞 판 호환 통과, 이 판으로 성공한 실행 1건 이상, 그 실행에 「쓸모 있었다」 평가(글 {NOTE_MIN}자 이상) 1건 이상.
+            <p className="text-xs text-muted">관문 — 정적 검사 · 자기 시험 · (있으면) 앞 판 호환 통과, 이 판으로 성공한 실행 1건 이상, 그 실행에 「쓸모 있었습니다」 평가(글 {NOTE_MIN}자 이상) 1건 이상.
               넘으면 사람 승인 없이 바로 모두가 찾고 돌립니다.</p>
             {candidates.length > 0 && (
               <div className="flex items-end gap-2">

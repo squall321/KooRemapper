@@ -82,8 +82,8 @@ export function SessionsPage() {
         <QueryError error={error} onRetry={() => refetch()} what="세션 목록을 불러오지 못했습니다" />
       ) : !data?.items.length ? (
         filtered
-          ? <EmptyState title="걸리는 세션이 없습니다" hint="찾는 글을 바꾸거나 거르기를 「모두」 로 두세요." />
-          : <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드하세요." />
+          ? <EmptyState title="걸리는 세션이 없습니다" hint="찾는 글을 바꾸거나 거르기를 「모두」 로 둡니다." />
+          : <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드합니다." />
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

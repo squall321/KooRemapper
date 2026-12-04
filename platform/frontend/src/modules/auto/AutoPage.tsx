@@ -35,7 +35,7 @@ function fixLink(m: AutoMissing, sessionId: string | null): { to: string; label:
   if ((m.kind === 'project_key' || m.kind === 'revision') && sessionId) return { to: `/sessions/${sessionId}#subject`, label: '세션의 「허브 과제 · 개발 단계」 에서 정하기' }
   if (m.kind === 'input' && sessionId && m.name !== 'session') return { to: `/sessions/${sessionId}`, label: '세션의 파일 칸에서 덱 고치기' }
   if (m.kind === 'campaign') return { to: '/campaigns', label: '캠페인' }
-  if (m.kind === 'infra' || m.kind === 'permission') return { to: '/system', label: '시스템 상태(운영이 정한다)' }
+  if (m.kind === 'infra' || m.kind === 'permission') return { to: '/system', label: '시스템 상태(운영이 정합니다)' }
   return null
 }
 const MISSING_LABEL: Record<string, string> = {
@@ -124,7 +124,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
                 ))}
               </div>
               {!profiles.data!.service_identity && (
-                <div role="alert" className="text-xs text-warning">제출 계정이 정해지지 않아 지금은 낼 수 없습니다(KOORM_AUTO_SUBMIT_EMAIL — 운영이 정한다). 확인은 됩니다.</div>
+                <div role="alert" className="text-xs text-warning">제출 계정이 정해지지 않아 지금은 낼 수 없습니다(KOORM_AUTO_SUBMIT_EMAIL — 운영이 정합니다). 확인은 됩니다.</div>
               )}
               <div className="text-[11px] text-muted">판정 기준 — {profiles.data!.profiles.find((p) => p.id === profile)?.criteria_source}</div>
             </>
@@ -155,7 +155,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
 
         {/* ③ 판정 캠페인 */}
         <section className="space-y-1.5">
-          <FormField label="③ 판정 캠페인(선택) — 그 캠페인의 기준값 묶음으로 통과 · 불합격을 낸다" className="max-w-md">
+          <FormField label="③ 판정 캠페인(선택) — 그 캠페인의 기준값 묶음으로 통과 · 불합격을 냅니다" className="max-w-md">
             <Select value={campaign} onChange={(e) => setCampaign(e.target.value)}>
               <option value="">판정 없이(수치만 — 판정 없음)</option>
               {(camps.data?.campaigns ?? []).map((c) => (
@@ -366,7 +366,7 @@ function ResultView({ r }: { r: NonNullable<Awaited<ReturnType<typeof autoResult
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted">판정</span>
         <Badge tone={VERDICT_TONE[r.verdict]} title={r.verdict} className="text-xs px-2.5">{VERDICT_LABEL[r.verdict] ?? r.verdict}</Badge>
-        <span className="text-xs text-muted">기준 출처 — {r.criteria_source ?? '없음(캠페인을 주지 않았다)'}</span>
+        <span className="text-xs text-muted">기준 출처 — {r.criteria_source ?? '없음(캠페인을 주지 않았습니다)'}</span>
       </div>
       {r.metrics.length > 0 ? (
         <div className="overflow-x-auto">
@@ -408,7 +408,7 @@ function ResultView({ r }: { r: NonNullable<Awaited<ReturnType<typeof autoResult
       {r.report_id && (
         <div className="text-xs">
           {rep.isLoading ? <Spinner /> : hidden ? (
-            <span className="text-muted">리포트 <span className="mono">{r.report_id}</span> 는 제출 계정의 실행 세션에 있어 이 계정으로는 열 수 없습니다(운영이 공개 범위를 정한다).</span>
+            <span className="text-muted">리포트 <span className="mono">{r.report_id}</span> 는 제출 계정의 실행 세션에 있어 이 계정으로는 열 수 없습니다(운영이 공개 범위를 정합니다).</span>
           ) : rep.isError ? (
             <QueryError error={rep.error} onRetry={() => rep.refetch()} what="리포트를 확인하지 못했습니다" />
           ) : (

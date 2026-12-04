@@ -24,12 +24,12 @@ function figAlt(name: string): string {
 
 function figCaption(name: string): string {
   if (/_surface\.svg$/i.test(name))
-    return '이 뷰는 등축이다 — 배율이 없고, 얇은 적층은 얇게 보이는 것이 사실이다. 층 두께는 단면 그림이 답한다.'
+    return '이 뷰는 등축입니다 — 배율이 없고, 얇은 적층은 얇게 보이는 것이 사실입니다. 층 두께는 단면 그림이 답합니다.'
   if (/_stackdiagram\.svg$/i.test(name))
-    return '모식도다(파트 축 범위로 그린다) — 바닥 처리한 층은 두께가 과장되므로 옆에 적힌 숫자가 참이다.'
+    return '모식도입니다(파트 축 범위로 그립니다) — 바닥 처리한 층은 두께가 과장되므로 옆에 적힌 숫자가 참입니다.'
   if (/_section\.svg$/i.test(name))
-    return '그림 안의 확대 배율·최소피처를 함께 읽으라 — 축을 고른 근거는 매니페스트(JSON)와 잡 로그에 있다.'
-  return '그림과 함께 잡 로그의 숫자를 읽으라 — 그것이 그림이 거짓말하지 않게 하는 장치다.'
+    return '그림 안의 확대 배율·최소피처를 함께 읽습니다 — 축을 고른 근거는 매니페스트(JSON)와 잡 로그에 있습니다.'
+  return '그림과 함께 잡 로그의 숫자를 읽습니다 — 그것이 그림이 거짓말하지 않게 하는 장치입니다.'
 }
 
 /** 걸린 시간 — 끝났으면 시작~끝, 도는 중이면 시작~지금(초 · 분 · 시간). 시작 전이면 null. */
@@ -188,7 +188,7 @@ export function DiagnosticsActions({ jobId }: { jobId: string }) {
       {err && <div className="text-xs text-danger mt-1 whitespace-pre-line">진단 정보를 가져오지 못했습니다: {err}</div>}
       {fallback && (
         <div className="mt-1">
-          <div className="text-xs text-muted mb-1">클립보드를 쓸 수 없습니다 — 아래 내용을 직접 복사해 주세요.</div>
+          <div className="text-xs text-muted mb-1">클립보드를 쓸 수 없습니다 — 아래 내용을 직접 복사합니다.</div>
           <textarea readOnly value={fallback} onFocus={(e) => e.currentTarget.select()}
             className="mono w-full h-40 text-xs bg-surface border border-border rounded p-2" />
         </div>

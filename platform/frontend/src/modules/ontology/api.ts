@@ -50,5 +50,5 @@ export async function removeAlias(alias: string): Promise<{ alias: string; was: 
   return unwrap((await api.delete('/ontology/aliases', { params: { alias } })).data)
 }
 
-export const VERDICT_LABEL: Record<PlanVerdict, string> = { links: '붙는다', proposal: '후보 있음', unmatched: '못 붙임' }
+export const VERDICT_LABEL: Record<PlanVerdict, string> = { links: '붙음', proposal: '후보 있음', unmatched: '못 붙임' }
 export const VERDICT_TONE: Record<PlanVerdict, string> = { links: 'succeeded', proposal: 'running', unmatched: 'failed' }

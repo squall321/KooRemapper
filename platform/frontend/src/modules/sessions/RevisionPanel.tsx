@@ -86,7 +86,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
   if (info.isError) {
     return (
       <div className="flex items-center gap-1.5 text-xs text-danger">
-        <AlertTriangle size={13} /> 개정을 읽지 못했다 — {errorMessage(info.error)}
+        <AlertTriangle size={13} /> 개정을 읽지 못했습니다 — {errorMessage(info.error)}
       </div>
     )
   }
@@ -114,9 +114,9 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
           </span>
         ) : d.free_task ? (
           // 자유 문자열만 있다 — **붙이지 않았다**고 말한다(붙은 것처럼 보이면 안 된다)
-          <span className="text-muted">「{d.free_task}」 — <span className="text-warning">정본 과제에 아직 안 붙었다</span></span>
+          <span className="text-muted">「{d.free_task}」 — <span className="text-warning">정본 과제에 아직 안 붙었습니다</span></span>
         ) : (
-          <span className="text-muted">과제 메타가 없다</span>
+          <span className="text-muted">과제 메타가 없습니다</span>
         )}
         {!open && (
           <Button size="sm" variant="ghost" onClick={() => start()}>
@@ -137,8 +137,8 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
         <div className="flex items-center gap-2 flex-wrap text-muted">
           <Unlink size={13} />
           <span>
-            {d.unlinked.by || '사람'} 이 끊었다{d.unlinked.at ? ` (${new Date(d.unlinked.at).toLocaleString()})` : ''} —
-            자동 잇기가 다시 잇지 않는다
+            {d.unlinked.by || '사람'} 이 끊었습니다{d.unlinked.at ? ` (${new Date(d.unlinked.at).toLocaleString()})` : ''} —
+            자동 잇기가 다시 잇지 않습니다
           </span>
           <Button size="sm" variant="ghost" onClick={() => clear.mutate()} disabled={clear.isPending}>
             {clear.isPending ? <Spinner /> : '자동 잇기 다시 허용'}
@@ -176,7 +176,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
       {/* 후보 — 근거와 함께. 서버가 고르지 않았으므로 화면도 고르지 않는다 */}
       {!!d.candidates.length && (
         <div className="space-y-1">
-          <div className="text-muted">개정 후보 — 근거를 보고 고른다</div>
+          <div className="text-muted">개정 후보 — 근거를 보고 고릅니다</div>
           {d.candidates.map((c) => (
             <div key={`${c.source}:${c.code}`} className="flex items-center gap-2 flex-wrap">
               <Badge tone={c.valid ? 'default' : 'canceled'}>{c.code}</Badge>
@@ -185,7 +185,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
                 <Button size="sm" variant="ghost" onClick={() => start(c)}>이것으로</Button>
               ) : (
                 // ★형식이 아닌 것도 **버리지 않고** 보여 준다 — 사람이 고칠 수 있어야 한다
-                <span className="text-warning">쓸 수 없다 — {c.why}</span>
+                <span className="text-warning">쓸 수 없습니다 — {c.why}</span>
               )}
             </div>
           ))}
@@ -195,7 +195,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
       {/* 과제 후보 — 자유 문자열이 정본에 안 붙었을 때 */}
       {!!d.task_candidates.length && (
         <div className="space-y-1">
-          <div className="text-muted">과제 후보 — 관리자가 별칭을 적으면 다음부터 자동으로 붙는다(다른 정확 일치가 다른 과제를 가리키면 그때도 후보다)</div>
+          <div className="text-muted">과제 후보 — 관리자가 별칭을 적으면 다음부터 자동으로 붙습니다(다른 정확 일치가 다른 과제를 가리키면 그때도 후보입니다)</div>
           {d.task_candidates.map((t) => (
             <div key={t.key} className="flex items-center gap-2 flex-wrap">
               <b className="text-fg">{t.key}</b>
@@ -216,7 +216,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
             {save.isPending ? <Spinner /> : <><Check size={13} /> 확정</>}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setErr(null) }}>취소</Button>
-          <span className="text-muted">확정하면 재인제스트에도 지워지지 않는다</span>
+          <span className="text-muted">확정하면 재인제스트에도 지워지지 않습니다</span>
           {err && <span className="text-danger whitespace-pre-line">{err}</span>}
         </div>
       )}
@@ -251,10 +251,10 @@ function TaskStateNotice({ st, reportId }: { st: TaskState; reportId: string }) 
         <GitMerge size={13} className="mt-0.5 shrink-0 text-warning" />
         <div className="space-y-1">
           <div className="text-warning">
-            과제 <b>{st.key}</b> 는 허브에서 <b>{st.into}</b>{st.into_label ? ` (${st.into_label})` : ''} 로 합쳐졌다
+            과제 <b>{st.key}</b> 는 허브에서 <b>{st.into}</b>{st.into_label ? ` (${st.into_label})` : ''} 로 합쳐졌습니다
           </div>
           {!st.into_active ? (
-            <div className="text-muted">합쳐진 곳도 허브에 살아 있지 않다 — 옮길 곳이 없다</div>
+            <div className="text-muted">합쳐진 곳도 허브에 살아 있지 않습니다 — 옮길 곳이 없습니다</div>
           ) : user?.is_system_admin ? (
             <div className="flex items-center gap-2 flex-wrap">
               <Button size="sm" variant="outline" disabled={move.isPending}
@@ -263,22 +263,22 @@ function TaskStateNotice({ st, reportId }: { st: TaskState; reportId: string }) 
                       }}>
                 {move.isPending ? <Spinner /> : <>{st.into} 로 옮기기</>}
               </Button>
-              <span className="text-muted">이 과제의 개정 전부가 옮겨진다</span>
+              <span className="text-muted">이 과제의 개정 전부가 옮겨집니다</span>
               {err && <span className="text-danger whitespace-pre-line">{err}</span>}
             </div>
           ) : (
-            <div className="text-muted">옮기는 것은 시스템 관리자가 한다(시스템 상태 → 허브 받기)</div>
+            <div className="text-muted">옮기는 것은 시스템 관리자가 합니다(시스템 상태 → 허브 받기)</div>
           )}
         </div>
       </div>
     )
   }
   const said: Partial<Record<TaskState['state'], string>> = {
-    gone: `과제 ${st.key} 는 허브에서 사라졌다 — 「사용 안 함」. 이어 둔 개정 · 리포트는 그대로다`,
-    hidden: `과제 ${st.key} 는 이 자격으로 더 이상 안 보인다(소유 부서가 옮겨 갔을 수 있다) — 이어 둔 것은 그대로다`,
-    deprecated: `과제 ${st.key} 는 허브가 그만 쓰라고 한 과제다 — 새 리포트에는 고르지 않는다`,
-    renamed: `과제 ${st.key} 는 허브에서 ${st.now ?? ''} 로 바뀌었다 — 다음 받기가 개정을 옮긴다`,
-    moved: `과제 ${st.key} 는 허브에서 다른 타입(${st.moved_to ?? ''})으로 옮겨졌다 — 이어 둔 개정은 그대로다. 그쪽의 맞는 과제로 판을 다시 확정한다`,
+    gone: `과제 ${st.key} 는 허브에서 사라졌습니다 — 「사용 안 함」. 이어 둔 개정 · 리포트는 그대로입니다`,
+    hidden: `과제 ${st.key} 는 이 자격으로 더 이상 안 보입니다(소유 부서가 옮겨 갔을 수 있습니다) — 이어 둔 것은 그대로입니다`,
+    deprecated: `과제 ${st.key} 는 허브가 그만 쓰라고 한 과제입니다 — 새 리포트에는 고르지 않습니다`,
+    renamed: `과제 ${st.key} 는 허브에서 ${st.now ?? ''} 로 바뀌었습니다 — 다음 받기가 개정을 옮깁니다`,
+    moved: `과제 ${st.key} 는 허브에서 다른 타입(${st.moved_to ?? ''})으로 옮겨졌습니다 — 이어 둔 개정은 그대로입니다. 그쪽의 맞는 과제로 판을 다시 확정합니다`,
   }
   const text = said[st.state]
   if (!text) return null
@@ -304,8 +304,8 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
   return (
     <div className="space-y-1">
       <div className="text-muted">
-        이 과제의 개정 줄 — 판끼리 견준다
-        {line.data.scope === 'readable' && <span> · 읽을 수 있는 리포트만 센다</span>}
+        이 과제의 개정 줄 — 판끼리 견줍니다
+        {line.data.scope === 'readable' && <span> · 읽을 수 있는 리포트만 셉니다</span>}
       </div>
       <div className="overflow-x-auto">
         <table className="text-xs">
@@ -327,7 +327,7 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
                 <tr key={r.key} className={mine ? 'text-primary' : 'text-muted'}>
                   <td className="pr-3 py-0.5">
                     {r.code}
-                    {mine && hereSource === 'manual' && <span className="ml-1" title="이 리포트를 사람이 이 판에 확정했다">✓</span>}
+                    {mine && hereSource === 'manual' && <span className="ml-1" title="이 리포트를 사람이 이 판에 확정했습니다">✓</span>}
                     {mine && <span className="ml-1" title="이 리포트">◂</span>}
                   </td>
                   {/* ★`null` 을 0 으로 그리지 않는다 — 0 은 「쟀는데 0」 으로 읽힌다 */}
@@ -340,7 +340,7 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
                   <td className="pr-3 text-right mono">{r.worst_g ?? '—'}</td>
                   <td className="pr-3" title={r.max_severity ?? undefined}>{label(SEVERITY_LABEL, r.max_severity)}</td>
                   <td className="pr-3 text-right mono">{r.n_cases || '—'}</td>
-                  <td className="pr-3 text-right mono" title={`최악값을 ${r.measured_from}건에서 모았다`}>
+                  <td className="pr-3 text-right mono" title={`최악값을 ${r.measured_from}건에서 모았습니다`}>
                     {r.n_reports}
                     {r.measured_from !== r.n_reports && <span className="text-warning"> (읽은 것 {r.measured_from})</span>}
                   </td>

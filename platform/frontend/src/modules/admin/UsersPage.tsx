@@ -158,7 +158,7 @@ function GroupModal({ user, onClose }: { user: AdminUser; onClose: () => void })
   })
   return (
     <Modal title={`그룹 — ${user.email}`} onClose={onClose}>
-      <FormField label="그룹" hint="같은 그룹 사람끼리 「같은 그룹」 공개 세션을 보고 파일을 가져간다. 비우면 그룹이 없다. 포털로 들어오면 포털이 서명한 소속이 이 값을 덮는다.">
+      <FormField label="그룹" hint="같은 그룹 사람끼리 「같은 그룹」 공개 세션을 보고 파일을 가져갑니다. 비우면 그룹이 없습니다. 포털로 들어오면 포털이 서명한 소속이 이 값을 덮습니다.">
         <Input value={group} maxLength={120} onChange={(e) => setGroup(e.target.value)} placeholder="예: 기구해석팀" />
       </FormField>
       {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}

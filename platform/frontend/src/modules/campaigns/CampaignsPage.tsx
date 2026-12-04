@@ -60,7 +60,7 @@ export function CampaignsPage() {
         : list.isError ? <QueryError error={list.error} onRetry={() => list.refetch()} what="캠페인 목록을 불러오지 못했습니다" />
         : !rows.length ? (
           filtered || offset
-            ? <EmptyState title="걸리는 캠페인이 없습니다" hint="거르기를 풀거나 넓혀 보세요." />
+            ? <EmptyState title="걸리는 캠페인이 없습니다" hint="거르기를 풀거나 넓혀 봅니다." />
             : <EmptyState title="캠페인이 없습니다" hint="「새 캠페인」 으로 만들고, 런 목록(매니페스트)을 올린 뒤 런마다 리포트를 반입합니다." />
         ) : (
           <>

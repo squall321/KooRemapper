@@ -53,7 +53,7 @@ export function TaskLinksPanel() {
         <CardHeader className="space-y-1">
           <h2 className="text-sm font-medium">과거 리포트의 과제 잇기 계획</h2>
           <p className="text-xs text-muted">
-            리포트에 적힌 과제 이름(자유 문자열)마다 정본 과제에 붙는지 봅니다 — 계획일 뿐 아무것도 쓰지 않습니다. 「붙는다」 는 허브 받기 뒤 · 리포트 반입 뒤
+            리포트에 적힌 과제 이름(자유 문자열)마다 정본 과제에 붙는지 봅니다 — 계획일 뿐 아무것도 쓰지 않습니다. 「붙음」 은 허브 받기 뒤 · 리포트 반입 뒤
             스스로 이어지므로 대개 이미 이어져 있습니다. 짐작으로 붙이지 않습니다 — 후보와 근거를 보고 사람이 별칭을 붙입니다.
           </p>
           {plan.data && (
@@ -68,7 +68,7 @@ export function TaskLinksPanel() {
               <div><dt className="inline text-muted">리포트 </dt><dd className="inline tabular-nums">{c.reports}</dd></div>
               <div><dt className="inline text-muted">과제 이름조차 없는 리포트 </dt><dd className="inline tabular-nums">{c.reports_without_a_name}</dd></div>
               <div><dt className="inline text-muted">자유 문자열 </dt><dd className="inline tabular-nums">{c.strings}</dd></div>
-              <div><dt className="inline text-success">붙는다 </dt><dd className="inline tabular-nums">{c.links}</dd></div>
+              <div><dt className="inline text-success">붙음 </dt><dd className="inline tabular-nums">{c.links}</dd></div>
               <div><dt className="inline text-primary">후보 있음 </dt><dd className="inline tabular-nums">{c.proposal}</dd></div>
               <div><dt className="inline text-danger">못 붙임 </dt><dd className="inline tabular-nums">{c.unmatched}</dd></div>
               <div><dt className="inline text-muted">사람이 끊은 리포트 </dt><dd className="inline tabular-nums">{c.unlinked}</dd></div>

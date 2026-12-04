@@ -38,7 +38,7 @@ def test_deck_view(open_as, stack):
     expect(hit.first).to_be_visible()
     expect(page.get_by_text("CAMERA_BRACKET 가 걸친 범위")).to_be_visible()
     expect(page.locator("svg").filter(has_text="(덱 단위)")).to_be_visible()
-    expect(page.get_by_text("이 평면에는 단면이 없다")).to_have_count(0)
+    expect(page.get_by_text("이 평면에는 단면이 없습니다")).to_have_count(0)
 
     # 글자로 목록 거르기 — 「BATT」 는 파트 하나만 남긴다
     page.get_by_label("부품 찾기", exact=True).fill("BATT")

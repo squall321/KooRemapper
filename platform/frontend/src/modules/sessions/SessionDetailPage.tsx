@@ -89,7 +89,7 @@ export function SessionDetailPage() {
             <Users size={14} className="text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="font-medium">공유받은 세션 — 주인 {owner?.display_name || owner?.email || '?'}{owner?.display_name ? ` (${owner.email})` : ''}</div>
-              <div className="text-muted">파일 · 작업 결과 · 리포트를 보고 내려받고, 파일은 내 세션으로 가져갈 수 있다. 오퍼레이션 실행 · 고치기 · 지우기는 주인만 — 돌리려면 가져간 내 세션에서.</div>
+              <div className="text-muted">파일 · 작업 결과 · 리포트를 보고 내려받고, 파일은 내 세션으로 가져갈 수 있습니다. 오퍼레이션 실행 · 고치기 · 지우기는 주인만 — 돌리려면 가져간 내 세션에서.</div>
             </div>
           </CardBody>
         </Card>

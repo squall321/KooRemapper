@@ -105,7 +105,7 @@ export function lintDoc(text: string, doc: Pick<DocSpec, 'root' | 'kind'>, ctx: 
   }
   if (parsed === null || parsed === undefined) return []
   if (doc.kind === 'config' && !isMap(parsed)) {
-    return [{ from: 0, to: firstLineEnd(text, 0, text.length), severity: 'error', message: '설정은 「키: 값」 묶음이어야 한다', line: 1 }]
+    return [{ from: 0, to: firstLineEnd(text, 0, text.length), severity: 'error', message: '설정은 「키: 값」 묶음이어야 합니다', line: 1 }]
   }
   const push = (from: number, to: number, message: string) =>
     out.push({ from, to: Math.max(to, from), severity: 'warning', message, line: lineOf(text, from) })
@@ -117,7 +117,7 @@ export function lintDoc(text: string, doc: Pick<DocSpec, 'root' | 'kind'>, ctx: 
     const shape: BaseType[] = [...(kn.children.size ? ['object' as const] : []), ...(kn.item ? ['array' as const] : [])]
     const msgs = checkValue(kn.def, v, ctx, leaf, shape)
     for (const m of msgs) push(at[0], at[1], m)
-    if (msgs.some((m) => m.startsWith('꼴이 다르다'))) return
+    if (msgs.some((m) => m.startsWith('꼴이 다릅니다'))) return
     if (isMap(v)) {
       const pairs = pairsOf(text, sn)
       const known = [...kn.children.keys()]

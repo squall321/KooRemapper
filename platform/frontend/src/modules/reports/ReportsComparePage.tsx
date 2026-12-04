@@ -63,7 +63,7 @@ export function ReportsComparePage() {
       <PageHeader title="리포트 비교"
                   desc="리포트마다 요약과 파트별 최악 응력 · 최소 안전율을 파트 번호로 맞춰 나란히 놓습니다. 증감은 첫 리포트(기준) 대비입니다." />
       {ids.length < 2 && (
-        <EmptyState title="비교할 리포트가 둘 이상이어야 합니다" hint="리포트 찾기에서 둘 이상 고른 뒤 「나란히 비교」 를 누르세요." />
+        <EmptyState title="비교할 리포트가 둘 이상이어야 합니다" hint="리포트 찾기에서 둘 이상 고른 뒤 「나란히 비교」 를 누릅니다." />
       )}
       {kinds.size > 1 && (
         <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">

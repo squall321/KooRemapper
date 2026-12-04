@@ -26,7 +26,7 @@ export function SectionPlot({ layers, focus, fit, axisLabels, width = 560, heigh
   if (!box) {
     return (
       <div className="flex items-center justify-center text-xs text-muted border border-border rounded" style={{ height }}>
-        이 평면에는 단면이 없다 — 막대를 옮기거나 방향을 바꾸라
+        이 평면에는 단면이 없습니다 — 막대를 옮기거나 방향을 바꿉니다
       </div>
     )
   }

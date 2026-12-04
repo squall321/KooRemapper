@@ -319,7 +319,7 @@ function ScatterView({ reportId }: { reportId: string }) {
         <div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-warning">
           {q.data?.note ?? '방향당 표본이 1개라 산포가 0입니다.'}
           <div className="text-muted mt-0.5">
-            지금 보이는 ±1σ 가 0인 것은 안정적이라는 뜻이 아니라, <b className="text-fg">측정이 안 됐다</b>는 뜻입니다.
+            지금 보이는 ±1σ 가 0인 것은 안정적이라는 뜻이 아니라, <b className="text-fg">측정이 안 됐다는</b> 뜻입니다.
             민감도를 보려면 방향당 여러 run 을 도는 섭동 DOE 가 필요합니다.
           </div>
         </div>
@@ -571,7 +571,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
                           valueLabel={CONTACT_METRIC_LABEL[metric]} />
         : <div className="text-muted">{d.matrix_note}</div>}
       <div className="text-[10px] text-muted">
-        빈 칸 = 그 {word}에 그 접촉이 없다(0 이 아니다) · 회색 글자 = 파트로 풀리지 않은 접촉(single-surface 등) ·
+        빈 칸 = 그 {word}에 그 접촉이 없음(0 이 아님) · 회색 글자 = 파트로 풀리지 않은 접촉(single-surface 등) ·
         칸을 누르면 그 {word}의 접촉 그래프
       </div>
       {pick && (
@@ -584,7 +584,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
               key: e.key, src: e.src, dst: e.dst, name: e.name, value: e.peak_force, work: e.total_work, impulse: e.total_impulse,
             }))} />
           </div>
-        ) : <div className="text-muted">{at.data?.at?.note ?? '그 케이스를 찾지 못했다.'}</div>
+        ) : <div className="text-muted">{at.data?.at?.note ?? '그 케이스를 찾지 못했습니다.'}</div>
       )}
       <div className="grid md:grid-cols-2 gap-3">
         <div className="overflow-x-auto">
@@ -923,7 +923,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
       {sphere && (d.envelope?.length ?? 0) > 0 && (
         <div className="overflow-x-auto">
           <div className="text-[11px] text-muted mb-1">
-            전 각도 포락 — 파트 × 기준마다 가장 센 군집 · 행을 누르면 그 각도의 군집만 본다
+            전 각도 포락 — 파트 × 기준마다 가장 센 군집 · 행을 누르면 그 각도의 군집만 봅니다
           </div>
           <table className="w-full text-[11px]">
             <thead className="text-muted">
@@ -979,7 +979,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
                 {sphere && <td className="py-1 pr-2 mono">{c.angle?.name ?? c.case_key ?? '—'}</td>}
                 <td className="py-1 pr-2">
                   {c.part_id}
-                  {c.uniform && <span className="text-danger" title="값이 고르다 — 핫스팟이 아니다"> ⚠</span>}
+                  {c.uniform && <span className="text-danger" title="값이 고릅니다 — 핫스팟이 아닙니다"> ⚠</span>}
                 </td>
                 <td className="pr-2 mono">{c.criterion}</td>
                 <td className="pr-2">{c.rank ?? '—'}</td>
@@ -1020,7 +1020,7 @@ function ClustersView({ reportId }: { reportId: string }) {
       {/* ★합성 군집을 실측으로 읽으면 결론이 거짓이 된다 — 가장 먼저 크게 적는다. */}
       {d.is_mock && (
         <div className="rounded border border-danger px-2 py-1 text-danger">
-          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마세요.'}
+          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰면 안 됩니다.'}
         </div>
       )}
       {/* ★선언 수와 쓰인 수가 다르면 "N 가지 거동" 으로 읽어선 안 된다. */}
@@ -1103,7 +1103,7 @@ function MediaView({ report }: { report: Report }) {
       </div>
       {!!videos.length && (
         <div className="text-[10px] text-muted pt-1">
-          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 보세요:{' '}
+          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 봅니다:{' '}
           <span className="mono">{videos.slice(0, 3).map((v) => v.path.split('/').pop()).join(', ')}</span>
           {videos.length > 3 && ' …'}
         </div>

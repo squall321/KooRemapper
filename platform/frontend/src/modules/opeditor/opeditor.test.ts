@@ -48,22 +48,22 @@ describe('키 표 나무', () => {
 describe('값 꼴 · 모르는 키', () => {
   it('정수 · 수 · 참거짓 · 허용값 · pattern · 세션 파일 · 제어 문자', () => {
     expect(checkValue(def('integer'), 2)).toEqual([])
-    expect(checkValue(def('integer'), 1.5)[0]).toMatch(/^꼴이 다르다 — 정수 칸에 수 1.5/)
+    expect(checkValue(def('integer'), 1.5)[0]).toMatch(/^꼴이 다릅니다 — 정수 칸에 수 1.5/)
     expect(checkValue(def('number'), 2)).toEqual([])                         // 수 칸은 정수도 받는다
     expect(checkValue(def('number'), 0.25)).toEqual([])
-    expect(checkValue(def('number'), '1e-3')[0]).toMatch(/^꼴이 다르다/)
+    expect(checkValue(def('number'), '1e-3')[0]).toMatch(/^꼴이 다릅니다/)
     expect(checkValue(def('boolean'), 'yes')[0]).toMatch(/참거짓/)
     expect(checkValue(def('string'), 12)).toEqual([])                         // 글 칸 — 바이너리가 글로 읽는다
     expect(checkValue(def('string|integer'), [1])[0]).toMatch(/글 또는 정수 칸에 목록/)
     expect(checkValue(def('enum', { values: ['xy', 'yz', 'zx'] }), 'xz')[0]).toBe('허용값 밖 「xz」 — xy · yz · zx')
     expect(checkValue(def('integer', { values: ['1', '2'] }), 2)).toEqual([])
-    expect(checkValue(def('string', { pattern: '^stcx:[0-9]+$' }), 'stcx-1')[0]).toMatch(/꼴이 맞지 않는다/)
+    expect(checkValue(def('string', { pattern: '^stcx:[0-9]+$' }), 'stcx-1')[0]).toMatch(/꼴이 맞지 않습니다/)
     expect(checkValue(def('file'), 'a.k', { files: ['b.k'] })[0]).toMatch(/세션에 없는 파일 「a.k」/)
     expect(checkValue(def('file', { output: true }), 'new.k', { files: ['b.k'] })).toEqual([])   // 출력 이름은 세션에 없어도 된다
     expect(checkValue(def('file'), 'a.k')).toEqual([])                        // 세션을 모르면 견주지 않는다
     expect(checkValue({ ...def('string'), path: 'model' }, 'C:\temp\new.k')[0]).toMatch(/제어 문자/)
     expect(checkValue({ ...def('string'), path: 'material_card' }, '*MAT\n1 2')).toEqual([])   // 카드 글은 여러 줄이 맞다
-    expect(checkValue(def('integer'), null)).toEqual(['값이 비었다'])
+    expect(checkValue(def('integer'), null)).toEqual(['값이 비었습니다'])
     expect(checkValue(def('object'), null)).toEqual([])
   })
   it('비슷한 키는 바이너리 D12 와 같은 셈(대소문자 무시 · 이웃 바꿈 1 · 길이별 한도)', () => {
@@ -86,11 +86,11 @@ describe('YAML 진단 — 자리가 붙은 경고 · 오류', () => {
       ['warning', 2, '모르는 키 outptu (비슷한 키: output)'],
       ['warning', 4, expect.stringMatching(/^허용값 밖 「crate」/)],
       ['warning', 5, '모르는 키 frction (비슷한 키: friction)'],
-      ['warning', 6, expect.stringMatching(/^꼴이 다르다 — 수 칸에 글 「yes」/)],
+      ['warning', 6, expect.stringMatching(/^꼴이 다릅니다 — 수 칸에 글 「yes」/)],
     ])
     expect(text.slice(ds[0].from, ds[0].to)).toBe('outptu')
-    expect(lintDoc('model: a.k\n  bad: [\n', CONTACT)[0]).toMatchObject({ severity: 'error', message: expect.stringMatching(/^YAML 을 읽지 못했다/) })
-    expect(lintDoc('- a\n- b\n', CONTACT)[0]).toMatchObject({ severity: 'error', message: '설정은 「키: 값」 묶음이어야 한다' })
+    expect(lintDoc('model: a.k\n  bad: [\n', CONTACT)[0]).toMatchObject({ severity: 'error', message: expect.stringMatching(/^YAML 을 읽지 못했습니다/) })
+    expect(lintDoc('- a\n- b\n', CONTACT)[0]).toMatchObject({ severity: 'error', message: '설정은 「키: 값」 묶음이어야 합니다' })
     expect(lintDoc('model: a.k\nmodel: b.k\n', CONTACT)[0].severity).toBe('error')       // 같은 키 둘 — 보낼 JSON 이 하나를 잃는다
     expect(lintDoc('   \n', CONTACT)).toEqual([])
   })
@@ -147,7 +147,7 @@ describe('인자 ↔ 편집기', () => {
   it('빈 문서는 인자를 빼고, 읽히지 않는 문서는 오류 · 칸은 그대로', () => {
     expect(argsFromEditor(matdb, { fields: { model: 'a.k', output: 'o.k' }, docs: { materials: '  \n' } })).toEqual({ args: { model: 'a.k', output: 'o.k' }, errors: [] })
     const bad = argsFromEditor(matdb, { fields: {}, docs: { materials: '- match: [\n' } })
-    expect(bad.errors[0]).toMatchObject({ param: 'materials', message: expect.stringMatching(/^YAML 을 읽지 못했다/) })
+    expect(bad.errors[0]).toMatchObject({ param: 'materials', message: expect.stringMatching(/^YAML 을 읽지 못했습니다/) })
     expect(argsFromEditor(matdb, { fields: {}, docs: { materials: '- match: 2026-12-04\n' } }).args).toEqual({ materials: [{ match: '2026-12-04' }] })
   })
   it('칸 경고 — 빈 칸은 말하지 않고(서버 검사가 필수를 말한다) 꼴 · 허용값만', () => {
