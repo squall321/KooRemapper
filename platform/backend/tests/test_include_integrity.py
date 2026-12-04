@@ -164,6 +164,50 @@ async def test_dedup_counts_inside_the_subdirectory(db, sess):
 
 
 @_aio
+async def test_two_same_name_uploads_never_share_a_file_and_a_cancelled_one_removes_only_its_own(db, sess, monkeypatch):
+    """최종 검토 12-04 — 이름을 `Path.exists()` 로 고르고 나중에(쓰레드에서) 써서, 같은 이름의 두 올리기가 같은 순간 같은 이름을 고를 수
+    있었다. 그러면 둘이 한 파일을 덮어쓰고, 검사 중에 끊긴 쪽의 정리(2ce79a16 — 방금 쓴 파일을 지운다)가 다른 쪽이 굳힐 파일을 지웠다.
+    이제 자리를 원자적으로 잡는다(O_EXCL 로 만들기) — 둘째는 옆 이름으로 비켜 가고, 정리는 제가 만든 파일만 지운다. `Path.exists` 를
+    가로채 두 올리기가 다 「비었다」 를 보게 해(예전 고르기가 쓰기 앞에서 둘 다 지나간 순간) 교차를 강제한다."""
+    import asyncio
+    import time
+
+    from app.database import SessionLocal
+    u, s = sess
+    uid, sid = u.id, s.id
+
+    def slow_inspect(_p):
+        time.sleep(1.5)
+        return {}
+    monkeypatch.setattr(svc, "inspect_kfile", slow_inspect)
+    real_exists, seen = Path.exists, {"n": 0}
+
+    def exists(self):
+        if self.name == "deck.k" and seen["n"] < 2:
+            seen["n"] += 1
+            return False
+        return real_exists(self)
+    monkeypatch.setattr(Path, "exists", exists)
+
+    async def up(raw):
+        async with SessionLocal() as x:
+            return await svc.add_uploaded_file(x, await x.get(Session, sid), filename="deck.k", raw=raw)
+
+    a_raw, b_raw = b"*KEYWORD\n$ A\n*END\n", b"*KEYWORD\n$ B\n*END\n"
+    ta, tb = asyncio.create_task(up(a_raw)), asyncio.create_task(up(b_raw))
+    await asyncio.sleep(0.6)                    # 둘 다 검사 중
+    tb.cancel()
+    got = await asyncio.wait_for(asyncio.gather(ta, tb, return_exceptions=True), 30)
+    monkeypatch.undo()
+    assert isinstance(got[1], asyncio.CancelledError), got[1]
+    assert not isinstance(got[0], BaseException), f"남은 올리기가 끊긴 쪽의 정리에 깨졌다: {got[0]!r}"
+    assert got[0].filename == "deck.k" and storage.abs_path(got[0].rel_path).read_bytes() == a_raw, \
+        "끊긴 올리기가 남의 파일을 덮었거나 지웠다"
+    assert [r.filename for r in await svc.list_files(db, sid)] == ["deck.k"]
+    assert sorted(x.name for x in storage.session_abs_dir(uid, sid).iterdir()) == ["deck.k"], "끊긴 올리기가 제 파일을 남겼다"
+
+
+@_aio
 async def test_missing_include_is_reported(db, sess):
     """마스터만 올리면 — op 은 성공할 것이므로 — 여기서 말해 주지 않으면 아무도 모른다."""
     _u, s = sess

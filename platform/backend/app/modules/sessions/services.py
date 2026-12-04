@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -136,6 +137,29 @@ async def get_owned_file(
     return f
 
 
+def _reserve_name(sess_dir: Path, safe: str) -> tuple[str, Path, int]:
+    """올린 이름의 자리를 **원자적으로** 잡는다 — foo.k, foo_1.k, …(하위 폴더 안에서 센다) 가운데 처음 비어 있던 자리를 `O_CREAT | O_EXCL`
+    로 만든다 → (이름, 경로, 쓰기로 연 fd). 만든 쪽만 그 자리를 갖는다 — 같은 이름을 같은 순간 올린 둘이 한 자리를 고를 수 없다. 예전엔
+    `exists()` 로 고르고 나중에(쓰레드에서) 써서 둘이 한 파일을 덮어쓰고, 검사 중에 끊긴 쪽의 정리가 남이 굳힌 파일을 지웠다(최종 검토
+    12-04)."""
+    parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
+    stem, suffix = Path(base).stem, Path(base).suffix
+    n = 0
+    while True:
+        name = safe if n == 0 else (f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}")
+        dest = storage.resolve_within(sess_dir, name)   # 쓰기 직전 두 번째 방어
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return name, dest, os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            n += 1
+
+
+def _write_fd(fd: int, raw: bytes) -> None:
+    with os.fdopen(fd, "wb") as f:
+        f.write(raw)
+
+
 async def add_uploaded_file(
     db: AsyncSession,
     session: Session,
@@ -152,27 +176,17 @@ async def add_uploaded_file(
     """
     safe = storage.safe_relpath(filename)
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = storage.resolve_within(sess_dir, safe)   # 쓰기 직전 두 번째 방어
-    # de-dup name collisions: foo.k, foo_1.k, ... (하위 폴더 안에서 센다)
-    if dest.exists():
-        parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
-        stem, suffix = Path(base).stem, Path(base).suffix
-        n = 1
-        while (sess_dir / (f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}")).exists():
-            n += 1
-        safe = f"{parent}/{stem}_{n}{suffix}" if parent else f"{stem}_{n}{suffix}"
-        dest = storage.resolve_within(sess_dir, safe)
-    # Offload the blocking I/O + `info` subprocess (up to 120s) off the event loop
-    # so one upload doesn't stall the single-process API for all other requests.
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(dest.write_bytes, raw)
-
+    # 자리를 원자적으로 잡는다(이름이 겹치면 foo_1.k, … — `_reserve_name`). 잡은 자리의 파일은 이 올리기가 만든 것이다
+    safe, dest, fd = _reserve_name(sess_dir, safe)
     rel = f"{session.storage_path}/{safe}"
-    # 덱 검사(info · modelmeta — 덱 하나에 최대 240초)가 도는 동안 트랜잭션을 열어 두지 않는다 — 세션을 읽은(부르는 쪽) 트랜잭션을 여기서
-    # 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한 트랜잭션에서
-    # 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
-    await db.commit()
     try:
+        # Offload the blocking I/O + `info` subprocess (up to 120s) off the event loop
+        # so one upload doesn't stall the single-process API for all other requests.
+        await asyncio.to_thread(_write_fd, fd, raw)
+        # 덱 검사(info · modelmeta — 덱 하나에 최대 240초)가 도는 동안 트랜잭션을 열어 두지 않는다 — 세션을 읽은(부르는 쪽) 트랜잭션을
+        # 여기서 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한
+        # 트랜잭션에서 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
+        await db.commit()
         meta = await asyncio.to_thread(inspect_kfile, dest)
         sha = await asyncio.to_thread(storage.sha256_of, dest)
         row = SessionFile(
@@ -187,9 +201,9 @@ async def add_uploaded_file(
         db.add(row)
         await db.flush()                # 행 넣기의 거절(세션이 그사이 지워져 FK …)은 굳히기 전에 여기서 난다
     except BaseException:
-        # 검사 · 지문 · 행 넣기가 깨졌다(끊김 · 취소 포함) — 행은 굳지 않으니 방금 쓴 파일도 지운다(이름은 위에서 비어 있던 자리를 골랐다 —
-        # 이번 올리기가 쓴 것이다). 예전엔 행 없는 파일이 남아 같은 이름의 다음 올리기가 옆 이름으로 비켜 갔다. 굳히는 문장(아래 commit)이
-        # 깨진 것은 굳었는지 몰라 건드리지 않는다
+        # 쓰기 · 검사 · 지문 · 행 넣기가 깨졌다(끊김 · 취소 포함) — 행은 굳지 않으니 방금 쓴 파일도 지운다(자리는 위에서 O_EXCL 로 이
+        # 올리기가 만들었다 — 남의 파일이 아니다). 예전엔 행 없는 파일이 남아 같은 이름의 다음 올리기가 옆 이름으로 비켜 갔다. 굳히는 문장
+        # (아래 commit)이 깨진 것은 굳었는지 몰라 건드리지 않는다
         dest.unlink(missing_ok=True)
         raise
     await db.commit()
