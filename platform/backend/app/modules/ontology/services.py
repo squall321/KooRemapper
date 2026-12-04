@@ -63,7 +63,10 @@ class ReportsBusy(Exception):
 
 
 _NAMES_HELD = "onto_rev_names_tx"     # 판 이름 잠금을 쥔 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
-_REPORTS_FIRST = "onto_reports_first_tx"   # 층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
+# 층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다. ★표시는 그 트랜잭션이 커밋 · 되감기로 끝날 때까지
+# 간다(저장점을 되감아도 남는다). 그동안 같은 세션에서 다른 리포트 길(확정 · 잇기 · 메타 고침 …)을 부르지 말 것 — 그 길의 `lock_reports` 가
+# 리포트를 기다리지 않고 `ReportsBusy` 를 올린다. 운영 길에는 없다 — 받기는 반영 뒤 곧 커밋하고 그 뒤에 잇는다(고침 커밋 적대 검토 12-04)
+_REPORTS_FIRST = "onto_reports_first_tx"
 
 
 def _marked(db, name: str) -> bool:
@@ -118,6 +121,10 @@ async def lock_revision_names(db, keys, *, wait: bool = True) -> None:
     기다렸다가 그때의 판을 읽어 쓴다. 행이 아직 없을 수 있어 행 잠금(FOR UPDATE)으로는 못 한다(이름 잠금이라야 한다).
     ★잠금 차례 — 리포트 행 먼저(`lock_reports`), 그다음 판 이름(key 차례). 두 정수 꼴(`hashtext('dynaforge.rev')` · `hashtext(key)`)이라
     받기 잠금(정수 하나 꼴 — `plm_sync.try_lock`)과 열쇠 공간이 겹치지 않는다.
+    ★판 이름끼리의 차례 — 한 트랜잭션이 이름을 여럿 쥐는 길은 둘이다. 받기 뒤 자동 잇기 회차(`auto_link_tasks` — 리포트 차례로 판을 하나씩
+    쥐어 회차 전체로는 key 차례가 아니다)와 받기 반영(`move_task_revisions` — 과제마다 key 차례). 둘이 겹치면 이름끼리 교착할 수 있어 둘 다
+    받기 잠금(`plm_sync.LOCK_HOLDERS`) 아래에서만 돈다 — 그 잠금이 가른다. 이름을 여럿 쥐는 새 길도 받기 잠금을 쥐고 돈다(고침 커밋 적대
+    검토 12-04).
     `wait=False` 면 남이 쥔 이름을 기다리지 않는다(`pg_try_advisory_xact_lock`) — 하나라도 못 쥐면 이번에 쥔 이름을 다 놓고(저장점을
     되감으면 그 안에서 쥔 이름이 풀린다) `ReportsBusy` 다. 관리자가 누른 합침 옮기기가 쓴다(재검토 11-14 F-08).
     """
