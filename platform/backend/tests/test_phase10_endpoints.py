@@ -374,6 +374,22 @@ async def test_token_lifecycle(client, make_user):
     assert (await client.get(f"{API}/me", headers=_auth(pat))).status_code == 401
 
 
+async def test_the_token_list_keeps_the_fields_the_gateway_reads(client, make_user):
+    """포털 · 게이트웨이 계약(12-04 — 게이트웨이 103424b · 포털 f576a335 · dd78b95c): 서비스 kr_ PAT 로 `GET /me/tokens` 를 읽어 제 줄을
+    앞 12자(`token_prefix`)로 찾고 `revoked_at` 이 없으면 `expires_at` 으로 남은 날을 세어 30일 안쪽이면 미리 다시 받는다. 이 세 칸의
+    이름 · 꼴을 바꾸면 그 셈이 조용히 꺼져 다시 만료까지 아무도 모른다 — 바꿀 일이 생기면 이 시험이 먼저 막고 포털에 알린다."""
+    from datetime import datetime
+    u = await make_user()
+    h = _auth(u["token"])
+    pat = (await client.post(f"{API}/me/tokens", json={"name": "gw-contract"}, headers=h)).json()["data"]["token"]
+    rows = (await client.get(f"{API}/me/tokens", headers=_auth(pat))).json()["data"]   # 서비스 PAT 자신으로 읽는다
+    mine = [r for r in rows if r["token_prefix"] == pat[:12]]
+    assert len(mine) == 1, rows
+    row = mine[0]
+    assert row["revoked_at"] is None and isinstance(row["expires_at"], str)
+    assert datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00")).tzinfo is not None, "남은 날을 세려면 시간대가 있어야 한다"
+
+
 # ── 리포트 원샷 인테이크 (세션+K파일+리포트 한 호출) ─────────────────────────────
 _SPHERE_INTAKE = Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html")
 
