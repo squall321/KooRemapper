@@ -103,14 +103,22 @@ def all_parts_group() -> dict:
     return {"group_key": ALL_GROUP, "label": "모든 파트", "part_ids": None, "part_key": None}
 
 
+def group_key(key: str | None) -> str:
+    """무리 키의 바른 꼴 — 비었거나 all(대소문자 무관 — all · ALL · All)이면 「all」, 그 밖에는 앞뒤 빈칸만 뗀다. `resolve_group` 이 이
+    꼴로 풀고, 무리 키로 값을 찾는 자리(설정 쌍의 피크 · 여유의 「기준 없는 무리」 셈)도 같은 꼴을 쓴다(사용자 결정 12-04 「대소문자 없이
+    모든 파트」)."""
+    k = (key or "").strip()
+    return ALL_GROUP if not k or k.lower() == ALL_GROUP else k
+
+
 def resolve_group(key: str | None, groups: list[dict]) -> dict | None:
     """무리 키 → 무리 — 기준값(여유 · 자동 판정) · 쌍 규칙 · 분석의 무리 고르기가 함께 쓰는 한 자리.
 
-    비었거나 「all」 이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04 「all 은 모든 파트」). 「all」 은
-    무리 이름으로 쓸 수 없으므로(사용자 결정 12-04 — 무리 만들기 · 고치기가 대소문자 없이 거절, `reserved_group_keys`) 정한 무리와 겹치지
-    않는다. 그 밖에 정한 무리에 없는 키는 None(모르는 무리).
+    비었거나 「all」(대소문자 무관 — all · ALL · All)이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04
+    「all 은 모든 파트」 · 「대소문자 없이 모든 파트」). 「all」 은 무리 이름으로 쓸 수 없으므로(사용자 결정 12-04 — 무리 만들기 · 고치기가
+    대소문자 없이 거절, `reserved_group_keys`) 정한 무리와 겹치지 않는다. 그 밖에 정한 무리에 없는 키는 None(모르는 무리).
     """
-    k = (key or "").strip() or ALL_GROUP
+    k = group_key(key)
     if k == ALL_GROUP:
         return all_parts_group()
     for g in groups:
@@ -344,7 +352,7 @@ def config_pairs(old_rows: list[dict], new_rows: list[dict], rule: dict) -> dict
     items = rule.get("metrics") or []
     pairs, failed_keys, corr = [], set(), []
     for it in items:
-        g = it.get("group_key") or ALL_GROUP
+        g = group_key(it.get("group_key"))
         m = it["metric"]
         xs, ys = [], []
         for doe in common:

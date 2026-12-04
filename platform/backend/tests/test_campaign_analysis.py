@@ -101,6 +101,10 @@ def test_resolve_group_all_is_every_part():
     own_all = [{"group_key": "all", "label": "내 all", "part_ids": [7]}]
     assert G.resolve_group("all", own_all) == G.all_parts_group()
     assert G.reserved_group_keys(["all", "ALL", " All ", "allx", "overall", "front"]) == [" All ", "ALL", "all"]
+    # 대소문자 없이 모든 파트(사용자 결정 12-04) — 무리 이름 거절과 같은 규칙
+    for key in ("ALL", "All", " aLL "):
+        assert G.resolve_group(key, groups) == G.all_parts_group() and G.group_key(key) == "all", key
+    assert G.resolve_group("FRONT", groups) is None and G.group_key(" front ") == "front" and G.group_key(None) == "all"
 
 
 @_aio
@@ -183,6 +187,8 @@ def test_pairs_spearman_and_verdict():
     flip = G.config_pairs(rows([100, 200, 300, 400]), rows([400, 300, 200, 100]), {**rule, "metrics": [{**rule["metrics"][0], "max_diff_pct": 1e9}]})
     assert flip["reasons"] == ["rank_corr"]
     assert G.config_pairs(rows([1]), [], rule)["verdict"] == "no_pairs"
+    upper = G.config_pairs(rows([100, 200]), rows([101, 202]), {**rule, "metrics": [{**rule["metrics"][0], "group_key": "ALL"}]})
+    assert [(x["group_key"], x["old"]) for x in upper["pairs"]] == [("all", 100), ("all", 200)]   # 규칙의 ALL 도 모든 파트의 피크
     assert G.size_class(1.5) == "high" and G.size_class(1.1) == "low" and G.size_class(1.2) == "mid" and G.size_class(0.8) == "mid"
 
 
@@ -553,3 +559,21 @@ async def test_all_is_every_part_even_when_groups_are_defined(client, user):
     d = r.json()["data"]
     first = next(x for x in rows if x["run_key"] == "o")["peaks"]["all"]["peak_stress"]["value"]   # 설정 쌍은 DOE 마다 첫 각도
     assert d["verdict"] == "pass" and {(x["group_key"], x["old"]) for x in d["pairs"]} == {("all", first)}
+    # ALL · All 도 모든 파트(사용자 결정 12-04 「대소문자 없이 모든 파트」) — 각도 표 · 여유 · 쌍 규칙
+    tab = (await client.get(f"{API}/campaigns/{cid}/angle-table", headers=h, params={"groups": "ALL,front,all"})).json()["data"]
+    assert [g["group_key"] for g in tab["groups"]] == ["all", "front"], tab["groups"]
+    assert max(x["peaks"]["all"]["peak_stress"]["value"] for x in tab["rows"]) == every
+    r = await client.put(f"{API}/campaigns/{cid}/criteria", headers=h, json={"criteria": [
+        {"group_key": "ALL", "metric_axis": "von_mises", "criterion_value": 2000, "unit": "MPa"}]})
+    assert r.status_code == 200, r.text
+    d = (await client.get(f"{API}/campaigns/{cid}/part-margin", headers=h)).json()["data"]
+    by = {x["target"].get("group_key"): x for x in d["rows"]}
+    assert by["ALL"]["status"] == "ok" and by["ALL"]["value"] == every and by["ALL"]["label"] == "모든 파트", by
+    r = await client.put(f"{API}/campaigns/{cid}/pair-rule", headers=h, json={"metrics": [{"metric": "peak_stress", "group_key": "All", "max_diff_pct": 3}]})
+    assert r.status_code == 200, r.text
+    d = (await client.get(f"{API}/campaigns/{cid}/config-pairs", headers=h, params={"old": "old", "new": "new"})).json()["data"]
+    assert d["verdict"] == "pass" and {(x["group_key"], x["old"]) for x in d["pairs"]} == {("all", first)}, d["pairs"]
+    # 무리를 지우면 무리 하나 all — 기준값 ALL 이 그 무리의 기준이다(「기준 없는 all」 줄이 따로 생기지 않는다)
+    assert (await client.put(f"{API}/campaigns/{cid}/part-groups", headers=h, json={"groups": []})).status_code == 200
+    d = (await client.get(f"{API}/campaigns/{cid}/part-margin", headers=h)).json()["data"]
+    assert [(x["target"], x["status"]) for x in d["rows"]] == [({"group_key": "ALL"}, "ok")], d["rows"]

@@ -114,6 +114,10 @@ describe('settings form', () => {
     expect(q.errors).toEqual({})
     expect(q.dirty).toEqual(['criteria', 'pair_rule'])
     expect(q.body.criteria?.[0]).toMatchObject({ group_key: 'all', part_id: null, criterion_value: 900 })
+    f.criteria[0].key = 'ALL'                                     // 대소문자 없이 모든 파트(사용자 결정 12-04)
+    f.pair.metrics[0].group_key = 'All'
+    expect(planPatch(f, SETTINGS).errors).toEqual({})
+    f.criteria[0].key = 'all'
     f.groups = []
     f.criteria.push({ ...emptyCriterion(), key: 'pcb', criterion_value: '1' })
     expect(planPatch(f, SETTINGS).errors.criteria).toEqual(['2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — all 은 모든 파트'])

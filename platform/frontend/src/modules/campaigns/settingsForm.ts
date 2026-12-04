@@ -66,11 +66,11 @@ function intList(t: string): number[] | 'bad' {
 }
 const opt = (t: string): string | null => (t.trim() ? t.trim() : null)
 
-/** 무리 키 대조 — 「all」 은 늘 모든 파트(무리를 정해도 · 백엔드 angles.resolve_group 과 같은 뜻 · 무리 이름으로는 못 쓴다), 그 밖에는 폼에서 정한 무리 가운데 하나
+/** 무리 키 대조 — 「all」(대소문자 무관 — all · ALL · All)은 늘 모든 파트(무리를 정해도 · 백엔드 angles.resolve_group 과 같은 뜻 · 무리 이름으로는 못 쓴다), 그 밖에는 폼에서 정한 무리 가운데 하나
  *  (서버는 모르는 무리도 받지만 여유가 「모르는 무리」 · 자동 판정이 「못 잼」 이라 폼이 막는다) */
 function groupProblem(key: string, f: SettingsForm): string | null {
   const defined = f.groups.map((g) => g.group_key.trim()).filter(Boolean)
-  if (key === 'all' || defined.includes(key)) return null
+  if (key.toLowerCase() === 'all' || defined.includes(key)) return null
   return `무리 「${key}」 가 부품 무리에 없습니다 — ${defined.length ? `정한 무리: ${defined.join(', ')} · ` : ''}all 은 모든 파트`
 }
 

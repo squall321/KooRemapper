@@ -61,9 +61,9 @@ def _axis(campaign: Campaign, given: str | None) -> str:
 
 
 async def _groups(db: AsyncSession, campaign: Campaign, wanted: str | None) -> list[dict]:
-    """고른 무리 — 비우면 정한 무리 전부(없으면 `all` 하나). 키는 `angles.resolve_group` 으로 푼다(`all` 은 늘 모든 파트) · 모르는 키는 422."""
+    """고른 무리 — 비우면 정한 무리 전부(없으면 `all` 하나). 키는 `angles.resolve_group` 으로 푼다(`all` 은 대소문자 없이 늘 모든 파트) · 모르는 키는 422."""
     defined = await A.part_groups(db, campaign.id)
-    keys = _csv(wanted)
+    keys = list(dict.fromkeys(G.group_key(k) for k in _csv(wanted)))   # all · ALL 은 한 무리
     if not keys:
         return defined or [G.all_parts_group()]
     got = [G.resolve_group(k, defined) for k in keys]
@@ -282,7 +282,7 @@ async def campaign_part_margin(
     무리는 `criterion_unset`(비 null)."""
     c = await _campaign(db, user, campaign_id)
     groups = await A.part_groups(db, c.id)
-    # 기준값의 무리는 angles.resolve_group 으로 — all 은 늘 모든 파트(무리를 정한 캠페인에서도 · 사용자 결정 12-04), 모르는 무리는 group_unknown
+    # 기준값의 무리는 angles.resolve_group 으로 — all(대소문자 무관)은 늘 모든 파트(무리를 정한 캠페인에서도 · 사용자 결정 12-04), 모르는 무리는 group_unknown
     crit = await A.criteria(db, c.id)
     axes = [metric_axis] if metric_axis else sorted({b["metric_axis"] for b in crit})
     rows, hd, _ = await _rows(db, c, metrics=[], groups=groups, thickness_axis=_axis(c, None), include_invalid=include_invalid,
@@ -305,7 +305,7 @@ async def campaign_part_margin(
                     "unit": G.MARGIN_AXES[b["metric_axis"]][2], "status": "ok",
                     "criterion_source": {k: b[k] for k in ("source_platform", "source_record_id", "version")},
                     **G.margin(vals, b["criterion_value"])})
-    bound = {(b["group_key"], b["metric_axis"]) for b in crit if b["group_key"]}
+    bound = {(G.group_key(b["group_key"]), b["metric_axis"]) for b in crit if b["group_key"]}
     for ax in axes:
         for g in groups or [G.all_parts_group()]:
             if (g["group_key"], ax) in bound:
@@ -694,9 +694,9 @@ async def compare_config_pairs(
     c = await _campaign(db, user, campaign_id)
     if not c.pair_rule:
         raise HTTPException(_UNPROCESSABLE, "쌍 규칙이 없습니다 — set_campaign_pair_rule 로 먼저 둡니다.")
-    # 규칙의 무리는 angles.resolve_group 으로 — 비우면 all, all 은 늘 모든 파트(무리를 정한 캠페인에서도)
+    # 규칙의 무리는 angles.resolve_group 으로 — 비우면 all, all(대소문자 무관)은 늘 모든 파트(무리를 정한 캠페인에서도)
     defined = await A.part_groups(db, c.id)
-    keys = list(dict.fromkeys((x.get("group_key") or G.ALL_GROUP) for x in c.pair_rule["metrics"]))
+    keys = list(dict.fromkeys(G.group_key(x.get("group_key")) for x in c.pair_rule["metrics"]))
     groups = [G.resolve_group(k, defined) for k in keys]
     bad = sorted(k for k, g in zip(keys, groups) if g is None)
     if bad:

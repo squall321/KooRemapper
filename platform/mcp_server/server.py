@@ -2530,7 +2530,7 @@ THICKNESS_AXES = ("X", "Y", "Z")
 ANALYSIS_ROWS_MAX = 5000                                                      # 백엔드 각도 표 · 피크 표의 limit 상한과 같아야 한다
 _A_METRIC = (f"지표 — {_one_of(ANGLE_METRICS)} 또는 별칭 {_one_of(METRIC_ALIASES)}(MET-STRESS → peak_stress · MET-STRAIN → "
              "peak_strain · MET-ACCEL → peak_g · MET-DISP → peak_disp).")
-_A_GROUPS = "무리 키(쉼표로 여럿 · 선택) — 비우면 정한 무리 전부(무리를 안 정했으면 all = 모든 파트). all 은 무리를 정해도 늘 모든 파트다."
+_A_GROUPS = "무리 키(쉼표로 여럿 · 선택) — 비우면 정한 무리 전부(무리를 안 정했으면 all = 모든 파트). all(대소문자 무관 — ALL · All 도)은 무리를 정해도 늘 모든 파트다."
 _A_THICK = f"두께축(선택) — {_one_of(THICKNESS_AXES)}. 비우면 캠페인의 thickness_axis, 그것도 없으면 Z. 라벨은 덱 축으로 나온다."
 _A_INVALID = "참이면 제외 까닭이 있는 런도 넣는다(리포트가 있는 런 모두). 기본 거짓 — 건강 표와 같다."
 _A_KEJUMP = "참이면 첫 KE 가 ½mv² 와 어긋난 런(ke0_mismatch — KE 튐)도 넣는다. 기본 거짓 — 빼고 excluded_ke_jump 로 센다."
@@ -2688,7 +2688,7 @@ async def set_campaign_part_groups(
 
     각도 표 · 통계 · 피크 표 · 여유 · 구면 지도(campaign_angle_table · campaign_angle_stats · campaign_peak_table · campaign_part_margin ·
     campaign_sphere_map)와 설정 쌍 비교(compare_config_pairs)가 무리마다 그 파트들 가운데 지표 최댓값(min_ 지표는 최솟값)을 센다. 무리를
-    정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. all 은 무리를 정해도 늘 모든 파트다(기준값 · 쌍 규칙 · 무리 고르기 모두).
+    정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. all(대소문자 무관)은 무리를 정해도 늘 모든 파트다(기준값 · 쌍 규칙 · 무리 고르기 모두).
     기준값의 group_key(set_campaign_criteria)가 all 도 아니고 여기 없는 무리면 여유에서 group_unknown 이 되고, 쌍 규칙
     (set_campaign_pair_rule)의 무리가 그런 무리면 compare_config_pairs 가 거절한다. 목록은 덮어쓴다 — 빈 목록이면
     지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이거나 group_key 가 all(대소문자 무관)이면 거절된다 — all 은 무리
@@ -2814,7 +2814,7 @@ async def set_campaign_criteria(
 
     campaign_part_margin 은 이 묶음으로만 비를 센다 — 리포트의 항복값은 쓰지 않는다. 자리 표(campaign_site_table)도 자리 지표의 metric 이
     지표 축 이름이고 그 부품(part_id)의 기준값이 있으면 기준 대비 비를 센다. group_key 는 set_campaign_part_groups 로 정한 무리 키 또는
-    all(늘 모든 파트 — 무리를 정해도). 출처 칸(source_platform · source_record_id · version)은 MatNexus 기준 id · 판을 적는
+    all(대소문자 무관 — 늘 모든 파트 · 무리를 정해도). 출처 칸(source_platform · source_record_id · version)은 MatNexus 기준 id · 판을 적는
     자리다. 목록은 덮어쓴다 — 빈 목록이면 지운다(그러면 여유는 모두 criterion_unset). 같은 대상 · 지표 축 · 고장모드가 둘이거나 단위가
     축과 맞지 않으면 거절된다. 캠페인 주인만 쓸 수 있다.
     여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
@@ -2858,7 +2858,7 @@ async def campaign_sphere_map(
     ctx: Context,
     metric: Annotated[Literal[ANALYSIS_METRIC_NAMES], Field(description=_A_METRIC + " 하나만 준다(기본 peak_stress).")] = "peak_stress",
     group: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=(
-        f"무리 키 하나(선택 · {ANALYSIS_KEY_MAX}자까지) — 비우면 첫 무리(무리가 없으면 all) · all 은 늘 모든 파트. 모르는 키는 거절된다."))] = None,
+        f"무리 키 하나(선택 · {ANALYSIS_KEY_MAX}자까지) — 비우면 첫 무리(무리가 없으면 all) · all(대소문자 무관)은 늘 모든 파트. 모르는 키는 거절된다."))] = None,
     center: Annotated[bool, Field(description="참이면 센 띠를 경도 0° 로 돌린다(기본 참 — 돌린 양은 shift_deg). 거짓이면 돌리지 않는다.")] = True,
     thickness_axis: Annotated[Literal[THICKNESS_AXES] | None, Field(description=_A_THICK)] = None,
     include_invalid: Annotated[bool, Field(description=_A_INVALID)] = False,
@@ -3027,7 +3027,7 @@ async def compare_campaigns(
 async def set_campaign_pair_rule(
     campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
     metrics: Annotated[list[dict], Field(min_length=1, max_length=ANALYSIS_PAIR_METRICS_MAX, description=(
-        f"규칙 항목(1~{ANALYSIS_PAIR_METRICS_MAX}) — {{metric(" + _A_METRIC + "), group_key?(비우면 all — 늘 모든 파트), max_diff_pct(% · 0 초과 — "
+        f"규칙 항목(1~{ANALYSIS_PAIR_METRICS_MAX}) — {{metric(" + _A_METRIC + "), group_key?(비우면 all — all 은 대소문자 없이 늘 모든 파트), max_diff_pct(% · 0 초과 — "
         "|차 %| 가 넘으면 그 쌍이 넘은 쌍)}. 예: [{\"metric\": \"peak_stress\", \"max_diff_pct\": 5}]."))],
     ctx: Context,
     rank_corr_min: Annotated[float, Field(ge=-1, le=1, description="순위 상관(스피어먼) 하한(−1~1 · 기본 0.9) — 지표 · 무리 하나라도 "
