@@ -1,0 +1,584 @@
+// YAML 논리 줄 앞단 — 여러 줄에 걸친 값(흐름 목록 · 접힌 평문 · 접힌 따옴표 · 블록 스칼라)을 한 줄로 모아 줄 단위 파서 모두가 같은 값을 읽게 한다
+#pragma once
+
+#include "util/YamlComment.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace KooRemapper {
+
+// 왜 있나 (2026-12-04 · 사용자 결정 「쓰는 쪽은 안 접고 읽는 쪽은 이어 읽는다」).
+//   op 파서 마흔여 개는 저마다 파일을 열고 std::getline 으로 줄마다 'key: value' 를 읽는다. PyYAML(기본 폭 80)은 긴 값을 접어 쓴다 —
+//   흐름 목록 'target_pids: [2,\n  3]' · 접힌 평문 'expression: … +\n  0.05 * x1/L1' · 끝 '\' 로 잇는 큰따옴표 "아…\\\n  다…".
+//   예전엔 첫 줄만 값으로 읽고 이어진 줄은 버리거나(조용히 다른 값) 키로 읽었다('QA team, status' 라는 모르는 키).
+//   블록 스칼라('notes: |')의 내용 줄도 카드 키가 아닌 op 은 진짜 키로 읽었다 — 'notes: |' 안의 'model: other.k' 가 모델을 바꿨다.
+//   그래서 파서가 줄을 읽기 전에 한 번, YAML 이 정한 대로 논리 줄을 만든다.
+//     흐름 목록 · 매핑   → 괄호가 닫힐 때까지 이어 한 줄(줄 사이 주석은 뗀다)
+//     따옴표 스칼라      → 닫는 따옴표까지 이어 한 줄(줄바꿈은 공백 하나 · 빈 줄은 \n · 큰따옴표 끝 '\' 는 그냥 잇는다)
+//     평문 스칼라        → 키 열(목록 항목 값이면 대시 열)보다 깊은 다음 줄들을 공백 하나로 잇는다(빈 줄은 \n)
+//     블록 스칼라 '|' '>' → 카드 키(keepBlockKeys — material_card 등)는 줄째 그대로 두고(파서가 카드 규칙으로 읽는다),
+//                          그 밖의 키는 값을 YAML 대로 풀어 한 줄 큰따옴표 값으로 바꾼다
+//   이을 수 없는 꼴(닫히지 않은 따옴표 · 괄호, 이어지는 줄에 ': ' 가 있는 평문, 주석 뒤에 더 깊은 줄, 얕은 블록 내용)은 거절한다 —
+//   조용히 버리지 않는다(rc 1).
+//   이어 만든 값은 다시 YAML 한 줄 꼴로 적으므로(큰따옴표는 이스케이프 그대로, 작은따옴표는 '' 그대로) 파서의 값 풀기
+//   (yamlDecodeQuotedScalar)가 예전과 같은 규칙으로 푼다.
+
+// 블록 스칼라를 줄째 두는 카드 키 — assemble · 단독 restack · offset 파서가 카드 규칙(제목 자리 빈 줄 · 얕은 줄 · '>' 거절)으로 읽는다
+inline const std::vector<std::string>& yamlCardBlockKeys() {
+    static const std::vector<std::string> k = {"material_card", "czm_material_card", "material_cards"};
+    return k;
+}
+
+// 문자열을 YAML 큰따옴표 한 줄 값으로 적는다 — 역슬래시 · 큰따옴표 · 제어 문자는 이스케이프, 나머지(UTF-8 포함)는 그대로
+inline std::string yamlDoubleQuote(const std::string& s) {
+    std::string o = "\"";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '\\': o += "\\\\"; break;
+            case '"':  o += "\\\""; break;
+            case '\n': o += "\\n"; break;
+            case '\t': o += "\\t"; break;
+            case '\r': o += "\\r"; break;
+            default:
+                if (c < 0x20 || c == 0x7f) {
+                    char b[8];
+                    std::snprintf(b, sizeof(b), "\\x%02X", (unsigned)c);
+                    o += b;
+                } else {
+                    o += (char)c;
+                }
+        }
+    }
+    return o + "\"";
+}
+
+namespace yaml_logical_detail {
+
+// 한 줄의 구조 — 들여쓰기 · 대시 · 키 · 값 자리
+struct LineShape {
+    int indent = 0;
+    int dashCol = -1;       // 마지막 '- ' 의 열(없으면 -1)
+    int keyCol = -1;        // 매핑 키가 시작하는 열(없으면 -1)
+    std::string key;        // 매핑 키(따옴표 키는 푼 값)
+    size_t valueAt = 0;     // 값이 시작하는 글자 자리(앞 공백 뒤)
+    bool hasKey = false;
+    int nodeCol() const {   // 값이 기대는 부모 열 — 이어지는 줄은 이보다 깊어야 한다
+        if (hasKey) return keyCol;
+        if (dashCol >= 0) return dashCol;
+        return indent;
+    }
+};
+
+inline LineShape shapeOf(const std::string& ln) {
+    LineShape s;
+    size_t p = 0;
+    while (p < ln.size() && ln[p] == ' ') ++p;
+    s.indent = (int)p;
+    // '- ' 대시(여러 겹 '- - ' 도)
+    while (p < ln.size() && ln[p] == '-' && (p + 1 == ln.size() || ln[p + 1] == ' ')) {
+        s.dashCol = (int)p;
+        ++p;
+        while (p < ln.size() && ln[p] == ' ') ++p;
+    }
+    s.valueAt = p;
+    if (p >= ln.size()) return s;
+    // 키 — 따옴표 키는 닫는 따옴표 뒤의 ':' , 평문 키는 ': ' 또는 줄 끝 ':' (YAML 규칙)
+    const char c0 = ln[p];
+    if (c0 == '"' || c0 == '\'') {
+        size_t close = yamlQuoteClose(ln, p);
+        if (close != std::string::npos) {
+            size_t q = close + 1;
+            while (q < ln.size() && ln[q] == ' ') ++q;
+            if (q < ln.size() && ln[q] == ':' && (q + 1 == ln.size() || ln[q + 1] == ' ')) {
+                s.hasKey = true;
+                s.keyCol = (int)p;
+                s.key = yamlDecodeQuotedScalar(ln.substr(p, close - p + 1));
+                size_t v = q + 1;
+                while (v < ln.size() && ln[v] == ' ') ++v;
+                s.valueAt = v;
+            }
+        }
+        return s;
+    }
+    if (c0 == '[' || c0 == '{' || c0 == '#' || c0 == '|' || c0 == '>') return s;   // 값(흐름 · 주석 · 블록)
+    for (size_t i = p; i < ln.size(); ++i) {
+        if (ln[i] == '#' && i > p && (ln[i - 1] == ' ' || ln[i - 1] == '\t')) break;   // 주석부터는 키가 없다
+        if (ln[i] == ':' && (i + 1 == ln.size() || ln[i + 1] == ' ' || ln[i + 1] == '\t')) {
+            s.hasKey = true;
+            s.keyCol = (int)p;
+            s.key = yamlTrimEdges(ln.substr(p, i - p));
+            size_t v = i + 1;
+            while (v < ln.size() && (ln[v] == ' ' || ln[v] == '\t')) ++v;
+            s.valueAt = v;
+            return s;
+        }
+    }
+    return s;
+}
+
+inline bool blankLine(const std::string& ln) { return ln.find_first_not_of(" \t") == std::string::npos; }
+
+// 큰따옴표 몸에서 줄 끝 '\' 가 줄바꿈 이스케이프인가(홀수 개)
+inline bool endsWithEscapedBreak(const std::string& t) {
+    size_t bs = 0;
+    while (bs < t.size() && t[t.size() - 1 - bs] == '\\') ++bs;
+    return (bs % 2) == 1;
+}
+
+// 끝 공백을 뗀다 — 큰따옴표 안에서 '\ ' 로 이스케이프한 공백은 남긴다
+inline void rstripUnescaped(std::string& t, bool dq) {
+    while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) {
+        if (dq) {
+            size_t bs = 0;
+            while (bs + 1 < t.size() && t[t.size() - 2 - bs] == '\\') ++bs;
+            if (bs % 2 == 1) break;
+        }
+        t.pop_back();
+    }
+}
+
+// 여러 줄 따옴표 스칼라를 이어 한 줄 꼴(따옴표째)로 만든다. lines[li] 의 valueAt 부터 시작한다.
+// 성공하면 joined(따옴표째) · rest(닫는 따옴표 뒤 그 줄의 나머지) · endLine.
+inline bool joinQuoted(const std::vector<std::string>& lines, size_t li, size_t at, std::string& joined,
+                       std::string& rest, size_t& endLine, std::string& err) {
+    const char q = lines[li][at];
+    const bool dq = (q == '"');
+    std::string body;        // 큰따옴표: 이스케이프를 그대로 둔 몸 · 작은따옴표: '' 를 그대로 둔 몸
+    bool needNewline = false;   // 작은따옴표 안에 빈 줄(\n) — 한 줄 작은따옴표로 못 적어 큰따옴표로 바꾼다
+    std::string sqDecoded;      // 작은따옴표를 큰따옴표로 바꿀 때 쓸 푼 값
+    std::string cur = lines[li].substr(at + 1);
+    size_t i = li;
+    for (;;) {
+        size_t p = 0, closeAt = std::string::npos;
+        while (p < cur.size()) {
+            if (dq) {
+                if (cur[p] == '\\') { p += 2; continue; }
+                if (cur[p] == '"') { closeAt = p; break; }
+            } else if (cur[p] == '\'') {
+                if (p + 1 < cur.size() && cur[p + 1] == '\'') { p += 2; continue; }
+                closeAt = p;
+                break;
+            }
+            ++p;
+        }
+        if (closeAt != std::string::npos) {
+            const std::string piece = cur.substr(0, closeAt);
+            body += piece;
+            if (!dq) {
+                for (size_t k = 0; k < piece.size(); ++k) {
+                    if (piece[k] == '\'' && k + 1 < piece.size() && piece[k + 1] == '\'') { sqDecoded += '\''; ++k; }
+                    else sqDecoded += piece[k];
+                }
+            }
+            rest = cur.substr(closeAt + 1);
+            endLine = i;
+            if (dq) joined = "\"" + body + "\"";
+            else if (needNewline) joined = yamlDoubleQuote(sqDecoded);
+            else joined = "'" + body + "'";
+            return true;
+        }
+        // 줄이 끝났다 — 다음 줄로 이어진다
+        bool escapedBreak = dq && endsWithEscapedBreak(cur);
+        if (escapedBreak) {
+            cur.pop_back();
+            body += cur;
+        } else {
+            rstripUnescaped(cur, dq);
+            body += cur;
+            if (!dq) {
+                for (size_t k = 0; k < cur.size(); ++k) {
+                    if (cur[k] == '\'' && k + 1 < cur.size() && cur[k + 1] == '\'') { sqDecoded += '\''; ++k; }
+                    else sqDecoded += cur[k];
+                }
+            }
+        }
+        // 빈 줄 수 — 줄바꿈 하나씩(YAML 접기). 빈 줄이 없으면 공백 하나
+        size_t blanks = 0;
+        size_t j = i + 1;
+        while (j < lines.size() && blankLine(lines[j])) { ++blanks; ++j; }
+        if (j >= lines.size()) {
+            err = "YAML " + std::to_string(li + 1) + "번째 줄: 따옴표가 닫히지 않았습니다(파일 끝까지 — 여는 따옴표 " +
+                  std::string(1, q) + " 의 짝을 확인하라) / unterminated quoted scalar";
+            return false;
+        }
+        if (!escapedBreak) {
+            if (blanks == 0) {
+                body += ' ';
+                if (!dq) sqDecoded += ' ';
+            } else {
+                for (size_t b = 0; b < blanks; ++b) {
+                    if (dq) body += "\\n";
+                    else { sqDecoded += '\n'; needNewline = true; }
+                }
+            }
+        } else if (blanks > 0) {
+            // '\' 로 이은 뒤의 빈 줄은 줄바꿈이다(YAML)
+            for (size_t b = 0; b < blanks; ++b) body += "\\n";
+        }
+        i = j;
+        cur = lines[i];
+        size_t a = cur.find_first_not_of(" \t");
+        cur = (a == std::string::npos) ? "" : cur.substr(a);
+    }
+}
+
+// 여러 줄 흐름 목록 · 매핑을 괄호가 닫힐 때까지 이어 한 줄로. lines[li] 의 at 부터.
+inline bool joinFlow(const std::vector<std::string>& lines, size_t li, size_t at, std::string& joined,
+                     size_t& endLine, std::string& err) {
+    std::string out;
+    int depth = 0;
+    char inQ = 0;
+    size_t i = li;
+    std::string cur = lines[li].substr(at);
+    for (;;) {
+        char prevSig = 0;   // 따옴표 바깥 마지막 비공백 글자 — 따옴표는 칸 맨 앞에서만 열린다
+        if (!out.empty()) {
+            size_t k = out.find_last_not_of(' ');
+            if (k != std::string::npos) prevSig = out[k];
+        }
+        for (size_t p = 0; p < cur.size(); ++p) {
+            const char c = cur[p];
+            if (inQ == '"') {
+                out += c;
+                if (c == '\\' && p + 1 < cur.size()) { out += cur[++p]; continue; }
+                if (c == '"') inQ = 0;
+                continue;
+            }
+            if (inQ == '\'') {
+                out += c;
+                if (c == '\'' && p + 1 < cur.size() && cur[p + 1] == '\'') { out += cur[++p]; continue; }
+                if (c == '\'') inQ = 0;
+                continue;
+            }
+            if (c == '#' && (p == 0 || cur[p - 1] == ' ' || cur[p - 1] == '\t')) break;   // 주석 — 줄 나머지를 뗀다
+            if ((c == '"' || c == '\'') &&
+                (prevSig == 0 || prevSig == '[' || prevSig == '{' || prevSig == ',' || prevSig == ':')) {
+                inQ = c;
+                out += c;
+                prevSig = c;
+                continue;
+            }
+            if (c == '[' || c == '{') ++depth;
+            if (c == ']' || c == '}') --depth;
+            out += c;
+            if (c != ' ' && c != '\t') prevSig = c;
+            if (depth == 0) {
+                out += cur.substr(p + 1);   // 닫은 뒤 그 줄 나머지(주석 등)는 그대로
+                joined = out;
+                endLine = i;
+                return true;
+            }
+        }
+        // 줄 끝 — 이어진다
+        size_t blanks = 0;
+        size_t j = i + 1;
+        while (j < lines.size() && blankLine(lines[j])) { ++blanks; ++j; }
+        if (j >= lines.size()) {
+            err = "YAML " + std::to_string(li + 1) + "번째 줄: 흐름 목록 · 매핑의 괄호가 닫히지 않았다(파일 끝까지)";
+            return false;
+        }
+        if (inQ == '"' && endsWithEscapedBreak(out)) {
+            out.pop_back();
+        } else {
+            rstripUnescaped(out, inQ == '"');
+            if (inQ != 0 && blanks > 0) {
+                if (inQ == '\'') {
+                    err = "YAML " + std::to_string(li + 1) + "번째 줄: 흐름 목록 안 작은따옴표 값에 빈 줄 — 한 줄로 이을 수 없다";
+                    return false;
+                }
+                for (size_t b = 0; b < blanks; ++b) out += "\\n";
+            } else {
+                out += ' ';
+            }
+        }
+        i = j;
+        cur = lines[i];
+        size_t a = cur.find_first_not_of(" \t");
+        cur = (a == std::string::npos) ? "" : cur.substr(a);
+    }
+}
+
+// 블록 스칼라 값을 YAML 대로 푼다(바꾸어 적을 블록). lines[li] 가 머리 줄 · n 은 부모 열.
+// 성공하면 value · endLine(블록 마지막 줄 — 내용이 없으면 li).
+inline bool decodeBlock(const std::vector<std::string>& lines, size_t li, int n, const YamlBlockHeader& h,
+                        const std::string& keyName, std::string& value, size_t& endLine, std::string& err) {
+    int base = (h.indent > 0) ? n + h.indent : -1;
+    std::vector<std::string> body;   // 내용 줄(빈 줄은 "")
+    size_t last = li;                // 블록의 마지막 내용 줄
+    for (size_t j = li + 1; j < lines.size(); ++j) {
+        const std::string& L = lines[j];
+        if (blankLine(L)) {
+            // 빈 줄 — 다음 내용 줄이 오면 블록 안이다(아직 모른다)
+            body.push_back((base >= 0 && (int)L.size() > base) ? L.substr(base) : "");
+            continue;
+        }
+        const int ind = yamlCountIndent(L);
+        if (ind <= n) break;
+        if (base < 0) base = ind;
+        if (ind < base) {
+            const std::string tr = yamlTrimEdges(L);
+            if (tr[0] == '#') break;   // 얕은 주석 줄은 블록을 닫는다(파서들과 같은 규칙)
+            err = "YAML " + std::to_string(j + 1) + "번째 줄: " + yamlShallowBlockMessage(keyName, ind, base);
+            return false;
+        }
+        body.push_back(L.substr(base));
+        last = j;
+    }
+    // 마지막 내용 줄 뒤의 빈 줄 — keep('+')이면 값의 끝 줄바꿈이고 블록에 든다, 아니면 블록 밖 빈 줄로 남긴다
+    const size_t contentCount = (last > li) ? (last - li) : 0;
+    const size_t trailingBlank = body.size() - contentCount;
+    body.resize(contentCount);
+    const size_t endBlank = (h.chomp == '+') ? trailingBlank : 0;
+    const std::vector<std::string>& content = body;
+    std::string v;
+    if (!h.folded) {
+        for (size_t k = 0; k < content.size(); ++k) {
+            if (k) v += '\n';
+            v += content[k];
+        }
+    } else {
+        // 접기 — 이웃한 보통 줄은 공백 하나로, 빈 줄은 줄바꿈 하나로. 더 들여쓴 줄(공백으로 시작)은 줄바꿈을 지킨다
+        bool prevNormal = false;
+        size_t pendingBlank = 0;
+        for (size_t k = 0; k < content.size(); ++k) {
+            const std::string& c = content[k];
+            if (c.empty()) { ++pendingBlank; continue; }
+            const bool normal = (c[0] != ' ' && c[0] != '\t');
+            if (k > 0) {
+                if (pendingBlank > 0) {
+                    v += std::string(pendingBlank + ((!prevNormal || !normal) ? 1 : 0), '\n');
+                } else if (prevNormal && normal) {
+                    v += ' ';
+                } else {
+                    v += '\n';
+                }
+            }
+            pendingBlank = 0;
+            v += c;
+            prevNormal = normal;
+        }
+    }
+    if (!content.empty()) {
+        if (h.chomp == '+') v += std::string(1 + endBlank, '\n');
+        else if (h.chomp != '-') v += '\n';
+    }
+    value = v;
+    endLine = ((last > li) ? last : li) + endBlank;
+    return true;
+}
+
+}  // namespace yaml_logical_detail
+
+// 원문 줄(BOM · CR 을 뗀 줄)을 논리 줄로. lineOf[k] 는 논리 줄 k 가 시작한 원문 줄 번호(1부터).
+// keepBlockKeys 의 블록 스칼라는 줄째 그대로, 그 밖의 블록은 한 줄 큰따옴표 값으로. 이을 수 없으면 false + err.
+inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<std::string>& out,
+                             std::vector<int>& lineOf, std::string& err,
+                             const std::vector<std::string>& keepBlockKeys = {}) {
+    using namespace yaml_logical_detail;
+    out.clear();
+    lineOf.clear();
+    // 값이 빈 키(하위 목록 · 매핑을 여는 키)의 열과 이름 — '- |' 목록 항목이 어느 키 밑인지 본다
+    std::vector<std::pair<int, std::string>> openers;
+    auto keepKey = [&](const std::string& k) {
+        for (const auto& kk : keepBlockKeys)
+            if (k == kk) return true;
+        return false;
+    };
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const std::string& ln = lines[i];
+        if (blankLine(ln)) { out.push_back(ln); lineOf.push_back((int)i + 1); continue; }
+        // 목록 대시 뒤 탭('-<TAB>x') — YAML 은 대시 뒤에 공백만 받는다(PyYAML 도 거절). 예전엔 그 줄을 항목으로도 키로도 못 읽어
+        // 말없이 버렸다(restack 층 하나가 빠졌다) — 들여쓰기 탭과 같이 거절한다
+        {
+            const size_t nsp = ln.find_first_not_of(' ');
+            if (nsp != std::string::npos && ln[nsp] == '-' && nsp + 1 < ln.size() && ln[nsp + 1] == '\t') {
+                err = "YAML " + std::to_string(i + 1) + "번째 줄: 목록 대시 '-' 뒤에 탭이 있다 — 공백을 쓰라(YAML 은 대시 뒤에 탭을 받지 "
+                      "않는다): " + yamlTrimEdges(ln);
+                return false;
+            }
+        }
+        const LineShape s = shapeOf(ln);
+        const std::string after = ln.substr(s.valueAt);
+        if (!after.empty() && after[0] == '#' && !s.hasKey && s.dashCol < 0) {   // 주석 줄
+            out.push_back(ln);
+            lineOf.push_back((int)i + 1);
+            continue;
+        }
+        // 여는 키 스택 — 이 줄의 키 열 · 대시 열보다 깊은 여는 키는 닫혔다
+        {
+            const int col = s.hasKey ? s.keyCol : (s.dashCol >= 0 ? s.dashCol : s.indent);
+            const bool dashOnly = !s.hasKey && s.dashCol >= 0;
+            while (!openers.empty() && (dashOnly ? openers.back().first > col : openers.back().first >= col))
+                openers.pop_back();
+        }
+        const std::string value = yamlTrimEdges(yamlStripComment(after));
+        const int n = s.nodeCol();
+        const std::string prefix = ln.substr(0, s.valueAt);
+        std::string logical = ln;
+        size_t endLine = i;
+
+        if (s.hasKey && value.empty()) {
+            openers.emplace_back(s.keyCol, s.key);
+        } else if (YamlBlockHeader h = yamlParseBlockHeader(value); h.isBlock) {
+            const std::string owner = s.hasKey ? s.key : (openers.empty() ? std::string() : openers.back().second);
+            if (keepKey(owner)) {
+                // 카드 블록 — 줄째 그대로(내용 줄을 구조로 읽지 않도록 범위만 건너뛴다)
+                size_t j = i + 1;
+                size_t last = i;
+                while (j < lines.size()) {
+                    if (!blankLine(lines[j]) && yamlCountIndent(lines[j]) <= n) break;
+                    if (!blankLine(lines[j])) last = j;
+                    ++j;
+                }
+                for (size_t k = i; k <= last; ++k) { out.push_back(lines[k]); lineOf.push_back((int)k + 1); }
+                i = last;
+                continue;
+            }
+            std::string v;
+            if (!decodeBlock(lines, i, n, h, owner.empty() ? std::string("block") : owner, v, endLine, err)) return false;
+            std::string pre = prefix;
+            while (!pre.empty() && pre.back() == ' ') pre.pop_back();
+            logical = pre + " " + yamlDoubleQuote(v);
+        } else if (!value.empty() && (value[0] == '"' || value[0] == '\'') &&
+                   yamlQuoteClose(ln, s.valueAt) == std::string::npos) {
+            std::string joined, rest;
+            if (!joinQuoted(lines, i, s.valueAt, joined, rest, endLine, err)) return false;
+            logical = prefix + joined + rest;
+        } else if (!value.empty() && (value[0] == '[' || value[0] == '{')) {
+            // 그 줄에서 괄호가 닫히는지 본다(따옴표 · 주석 밖)
+            std::string joined;
+            if (!joinFlow(lines, i, s.valueAt, joined, endLine, err)) return false;
+            logical = prefix + joined;
+        } else if (!value.empty()) {
+            // 평문 — 부모 열보다 깊은 다음 줄들을 잇는다
+            const bool hadComment = (yamlTrimEdges(after) != value);
+            std::string acc = value;
+            size_t j = i + 1, lastUsed = i;
+            size_t blanks = 0;
+            bool any = false;
+            while (j < lines.size()) {
+                const std::string& L = lines[j];
+                if (blankLine(L)) { ++blanks; ++j; continue; }
+                const int ind = yamlCountIndent(L);
+                if (ind <= n) break;
+                const std::string tr = yamlTrimEdges(L);
+                if (tr[0] == '#') {
+                    // 주석 줄은 평문을 끝낸다 — 그 뒤에 더 깊은 줄이 또 오면 어디에도 이을 수 없다(PyYAML 도 거절)
+                    size_t k = j + 1;
+                    while (k < lines.size() &&
+                           (blankLine(lines[k]) || yamlTrimEdges(lines[k])[0] == '#')) ++k;
+                    if (k < lines.size() && yamlCountIndent(lines[k]) > n) {
+                        err = "YAML " + std::to_string(k + 1) + "번째 줄: 주석 줄 뒤에 더 깊게 들여쓴 줄 — 앞 줄 값" +
+                              (s.hasKey ? " " + s.key : std::string()) + " 에 이을 수 없다(들여쓰기를 확인하라)";
+                        return false;
+                    }
+                    break;
+                }
+                if (hadComment) {
+                    err = "YAML " + std::to_string(j + 1) + "번째 줄: 주석 뒤에 더 깊게 들여쓴 줄 — 앞 줄 값" +
+                          (s.hasKey ? " " + s.key : std::string()) + " 에 이을 수 없다(들여쓰기를 확인하라)";
+                    return false;
+                }
+                const std::string piece = yamlTrimEdges(yamlStripComment(tr));
+                if (piece.find(": ") != std::string::npos || piece.find(":\t") != std::string::npos ||
+                    (!piece.empty() && piece.back() == ':')) {
+                    err = "YAML " + std::to_string(j + 1) + "번째 줄: 앞 줄 값" + (s.hasKey ? " " + s.key : std::string()) +
+                          " 보다 깊게 들여썼는데 ': ' 가 있다 — 값으로 이을 수도 키로 읽을 수도 없다(들여쓰기를 확인하라): " + tr;
+                    return false;
+                }
+                acc += (blanks == 0) ? std::string(" ") : std::string(blanks, '\n');
+                acc += piece;
+                blanks = 0;
+                any = true;
+                lastUsed = j;
+                ++j;
+                if (piece != tr) break;   // 줄 끝 주석 — 평문이 끝났다
+            }
+            if (any) {
+                endLine = lastUsed;
+                std::string pre = prefix;
+                while (!pre.empty() && pre.back() == ' ') pre.pop_back();
+                const bool needQuote = acc.find('\n') != std::string::npos;
+                logical = pre + " " + (needQuote ? yamlDoubleQuote(acc) : acc);
+            }
+        }
+
+        out.push_back(logical);
+        lineOf.push_back((int)i + 1);
+        i = endLine;
+    }
+    return true;
+}
+
+// 글 전체판 — BOM · CR 을 떼고 논리 줄을 '\n' 으로 이은 글을 돌려준다
+inline bool yamlLogicalText(const std::string& raw, std::string& text, std::string& err,
+                            const std::vector<std::string>& keepBlockKeys = {}) {
+    std::vector<std::string> lines;
+    {
+        std::istringstream in(raw);
+        std::string ln;
+        while (std::getline(in, ln)) {
+            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+            lines.push_back(ln);
+        }
+        if (!lines.empty()) yamlStripBOM(lines[0]);
+    }
+    std::vector<std::string> out;
+    std::vector<int> lineOf;
+    if (!yamlLogicalLines(lines, out, lineOf, err, keepBlockKeys)) return false;
+    text.clear();
+    for (const auto& l : out) { text += l; text += '\n'; }
+    return true;
+}
+
+// ── 공용 앞선 검사(경로판) ─────────────────────────────────────────────────
+// 파일을 여는 op 모두가 파싱 전에 부른다. 찾으면 true + badLine 에 까닭 — 탭이면 「N번째 줄: <줄>」, 논리 줄 잇기
+// 거절이면 「YAML …」(yamlTabIndentMessage 가 그대로 낸다). 블록 스칼라는 카드 키만 줄째 둔다고 보고 잰다.
+// 검사를 위해 설정 파일을 '한 번 더' 여는 것이므로, 되감을 수 없는 입력(파이프, 프로세스 치환 <(...), /dev/stdin)이면
+// 그 한 번이 전부다. 그런 입력은 검사가 스트림을 먹어 뒤따르는 파서가 빈 설정을 보고 "'model' not specified" 로 끝나므로,
+// 아예 훑지 않고 통과시킨다 — 검사는 되감을 수 있는 보통 파일에서만 돈다(그때 잇기 거절은 YamlIn 이 낸다).
+inline bool yamlScanTabIndent(const std::string& path, std::string& badLine) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f.is_open()) return false;
+    if (!f.seekg(0)) return false;  // seek 불가 = 되감을 수 없는 스트림 (아직 한 글자도 읽지 않았다)
+    std::stringstream buf;
+    buf << f.rdbuf();
+    const std::string raw = buf.str();
+    {
+        std::istringstream tabIn(raw);
+        if (yamlScanTabIndent(tabIn, badLine)) return true;
+    }
+    std::string text, err;
+    if (!yamlLogicalText(raw, text, err, yamlCardBlockKeys())) { badLine = err; return true; }
+    return false;
+}
+
+// 파서가 std::ifstream 대신 여는 스트림 — 파일을 읽어 논리 줄로 고친 글을 담는다. is_open() · close() 는 ifstream 과 같은 뜻.
+// 고칠 수 없는 꼴이면 is_open() 이 거짓이고 error() 에 까닭이 있다 — 여는 자리가 「Cannot open」 대신 그 까닭을 낸다
+// (보통은 앞선 yamlScanTabIndent 가 같은 까닭으로 먼저 멈춘다 — 앞선 검사가 없는 op · 되감을 수 없는 입력(파이프)만 여기서 걸린다).
+class YamlIn : public std::istringstream {
+public:
+    explicit YamlIn(const std::string& path, const std::vector<std::string>& keepBlockKeys = {}) {
+        std::ifstream f(path, std::ios::binary);
+        if (!f.is_open()) return;
+        std::stringstream buf;
+        buf << f.rdbuf();
+        std::string text;
+        if (!yamlLogicalText(buf.str(), text, err_, keepBlockKeys)) return;
+        str(text);
+        open_ = true;
+    }
+    bool is_open() const { return open_; }
+    void close() {}
+    const std::string& error() const { return err_; }
+
+private:
+    bool open_ = false;
+    std::string err_;
+};
+
+}  // namespace KooRemapper

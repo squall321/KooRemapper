@@ -536,8 +536,8 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
 int runSection(const std::string& yamlFile, ConsoleOutput& console) {
     Config c;
     {
-        std::ifstream f(yamlFile);
-        if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+        KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
         KooRemapper::yamlSkipBOM(f);
         std::string ln;
         while (std::getline(f, ln)) {

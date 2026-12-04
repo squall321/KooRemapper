@@ -94,8 +94,8 @@ bool parseVec3(const std::string& v, Vector3D& out) {
 }
 
 bool readGroups(const std::string& path, std::vector<Group>& groups, ConsoleOutput& console) {
-    std::ifstream f(path);
-    if (!f.is_open()) { console.error("Cannot open groups file: " + path); return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open groups file: " + path) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);
     std::string ln;
     int lineNo = 0;
@@ -161,8 +161,8 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
     std::string model, groupsFile, output;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     {
-        std::ifstream f(yamlFile);
-        if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+        KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
         KooRemapper::yamlSkipBOM(f);
         std::string ln;
         while (std::getline(f, ln)) {

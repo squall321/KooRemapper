@@ -98,8 +98,8 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     {
-        std::ifstream yin(yamlFile);
-        if (!yin.is_open()) { console.error("Cannot open YAML: " + yamlFile); return 1; }
+        KooRemapper::YamlIn yin(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!yin.is_open()) { console.error(yin.error().empty() ? std::string("Cannot open YAML: " + yamlFile) : yin.error()); return 1; }
         KooRemapper::yamlSkipBOM(yin);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
         // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
         KooRemapper::YamlKeyGuard keyGuard("modal", {"model", "output", "nmode", "fmin", "fmax", "center", "eigmth", "solver",

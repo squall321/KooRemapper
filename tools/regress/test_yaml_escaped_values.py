@@ -12,7 +12,9 @@
 
 무엇을 보나 — 바꾼 op 마다 help 사례(tools/help/ops_help.py)를 돌린다.
   ① 대상 YAML 에서 기존 파일을 가리키는 값(입력)을 찾아, 그 파일이 있는 폴더의 파일들을 '한글 dir/' 로 복사하고 값을
-     PyYAML(allow_unicode=False)이 쓰는 꼴('"\\uD55C\\uAE00 dir/<이름>"')로 바꾼다.
+     PyYAML(allow_unicode=False · 기본 폭 80)이 쓰는 꼴('"\\uD55C\\uAE00 …/<이름>"')로 바꾼다. 폴더 이름이 길어 값이 80 칸을 넘는다 —
+     PyYAML 은 그 값을 '\\' 이어짐이나 공백 자리에서 둘째 줄로 접는다(2026-12-04 · 예전엔 width=4096 으로 써 접힘을 가렸다 — 접힌 값은
+     읽는 쪽이 첫 줄만 읽어 경로가 깨졌다. 이제 논리 줄 앞단 YamlLogicalLines.h 가 잇는다).
      입력 경로 값이 없는 op(generate box · battery)은 output 을 '한글 dir/<이름>' 으로 바꾼다.
   ② rc 0 · help 사례의 산출이 (그 자리 또는 '한글 dir/' 에) 새로 생겼는가 · 역슬래시 · 따옴표가 든 이름의 파일이 없는가.
   map 은 help 사례가 YAML 을 쓰지 않아 같은 덱으로 map YAML(bent · flat)을 쓴다.
@@ -41,7 +43,9 @@ except ImportError:  # -I 로 못 읽으면 손으로 같은 꼴을 만든다
     yaml = None
 
 FAILS = []
-NONASCII_DIR = "한글 dir"
+# ★폴더 이름이 길어 PyYAML 기본 폭(80)에서 값이 정말 접힌다(2026-12-04 · 리뷰 — 예전엔 width=4096 으로 써 접힘을 가렸다).
+#   한글 한 글자가 \uXXXX 여섯 칸이라 'key: "\uD55C…' 가 80 칸을 넘어 PyYAML 이 '\' 이어짐이나 공백 자리에서 둘째 줄로 접는다
+NONASCII_DIR = "한글 폴더 이름이 꽤 긴 경우의 dir"
 # 값을 바꾼 op — 공통 규칙으로 옮긴 읽기(2026-12-03). 경로 값이 있는 help 사례를 돈다
 PATH_OPS = (
     # StandaloneYamlBase::stripQuotes 를 쓰는 열일곱
@@ -67,25 +71,26 @@ def check(name, cond, detail=""):
         FAILS.append("%s%s" % (name, ("   " + str(detail).strip()[:300]) if detail else ""))
 
 
-def esc(s):
-    """PyYAML(allow_unicode=False)이 문자열 하나를 쓰는 꼴 — 비 ASCII 가 들면 큰따옴표 + \\uXXXX."""
+def kv(lead, key, value):
+    """PyYAML(allow_unicode=False · 기본 폭 80)이 'key: value' 한 쌍을 쓰는 꼴 — 비 ASCII 가 들면 큰따옴표 + \\uXXXX, 80 칸을 넘으면
+    접는다(이어짐 줄은 키 열보다 깊게). lead 는 키 앞(들여쓰기 · '- '). 돌려주는 것은 줄 목록."""
     if yaml is not None:
-        out = yaml.safe_dump(s, allow_unicode=False, width=4096).rstrip("\n")
-        if out.endswith("\n..."):
-            out = out[:-4]
-        return out
-    body = ""
-    for ch in s:
-        o = ord(ch)
-        if ch in '"\\':
-            body += "\\" + ch
-        elif 0x20 <= o < 0x7F:
-            body += ch
-        elif o <= 0xFFFF:
-            body += "\\u%04X" % o
-        else:
-            body += "\\U%08X" % o
-    return '"%s"' % body
+        out = yaml.safe_dump({key: value}, allow_unicode=False).rstrip("\n").split("\n")
+    else:
+        body = ""
+        for ch in value:
+            o = ord(ch)
+            if ch in '"\\':
+                body += "\\" + ch
+            elif 0x20 <= o < 0x7F:
+                body += ch
+            elif o <= 0xFFFF:
+                body += "\\u%04X" % o
+            else:
+                body += "\\U%08X" % o
+        out = ['%s: "%s"' % (key, body)]
+    pad = " " * len(lead)
+    return [lead + out[0]] + [pad + l for l in out[1:]]
 
 
 def env():
@@ -150,22 +155,25 @@ def path_case(binary, root, spec):
         v = m.group(3).strip() if m else ""
         key = m.group(2) if m else ""
         src = os.path.join(ydir, v)
+        lead = m.group(1)[:m.group(1).index(key)] if m else ""
         if m and name not in OUTPUT_ONLY and key not in ("output", "report") and v and os.path.isfile(src):
             copy_siblings(src, nad)
             nv = NONASCII_DIR + "/" + os.path.basename(v)
-            lines.append(m.group(1) + esc(nv))
+            lines += kv(lead, key, nv)
             changed.append(key)
         elif m and name in OUTPUT_ONLY and key == "output":
             os.makedirs(nad, exist_ok=True)
-            lines.append(m.group(1) + esc(NONASCII_DIR + "/" + v))
+            lines += kv(lead, key, NONASCII_DIR + "/" + v)
             changed.append(key)
         else:
             lines.append(ln)
     with open(os.path.join(tmp, target), "w", newline="\n", encoding="utf-8") as f:
         f.write("\n".join(lines))
     sample = [l for l in lines if "\\u" in l][:1]
-    check("%s 값 %s 을 '\\uD55C\\uAE00 dir/…' 로 썼다 %s" % (name, "+".join(changed) or "(없음)", sample[:1]),
-          bool(changed) and bool(sample))
+    folded = any(l.rstrip().endswith("\\") or (l.startswith(" ") and "\\u" in l and ":" not in l) for l in lines)
+    check("%s 값 %s 을 '\\uD55C\\uAE00 …/…'(폭 80 · 접힘 %s) 로 썼다 %s" % (name, "+".join(changed) or "(없음)",
+                                                                       "있음" if folded else "없음", sample[:1]),
+          bool(changed) and bool(sample) and (folded or yaml is None))
     t0 = time.time() - 1
     rc, out = run_cmd(binary, tmp, spec["cmds"][-1].split()[1:])
     check("%s 이스케이프 경로 — rc=0" % name, rc == 0,
@@ -193,8 +201,8 @@ def map_case(binary, root, spec):
     nad = os.path.join(tmp, NONASCII_DIR)
     copy_siblings(os.path.join(tmp, args[0]), nad)
     with open(os.path.join(tmp, "map.yaml"), "w", newline="\n", encoding="utf-8") as f:
-        f.write("bent: %s\nflat: %s\noutput: %s\n" % (esc(NONASCII_DIR + "/" + args[0]),
-                                                      esc(NONASCII_DIR + "/" + args[1]), args[2]))
+        f.write("\n".join(kv("", "bent", NONASCII_DIR + "/" + args[0]) + kv("", "flat", NONASCII_DIR + "/" + args[1]) +
+                          ["output: %s" % args[2]]) + "\n")
     t0 = time.time() - 1
     rc, out = run_cmd(binary, tmp, ["map", "map.yaml"])
     p = os.path.join(tmp, args[2])

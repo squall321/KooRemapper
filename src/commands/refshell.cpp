@@ -41,8 +41,8 @@ std::string trim(const std::string& s) {
 }
 
 bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
-    std::ifstream f(path);
-    if (!f.is_open()) { console.error("Cannot open: " + path); return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + path) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);
     std::string ln;
     while (std::getline(f, ln)) {

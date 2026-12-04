@@ -463,8 +463,10 @@ def main():
           f"rc={rc} {out[-250:]}")
     rc, out = run_yaml(binary, d, "restack", "rs_tab", RESTACK.format(out="rs_tab").replace(
         "      - thickness: 0.2\n", "      -\tthickness: 0.2\n"))
-    check("restack: '-<TAB>thickness' 는 예전처럼 무시 (앞 층을 덮지 않음)",
-          rc == 0 and "layers=0.500000" in out, f"rc={rc} {out[-250:]}")
+    # 2026-12-04 — 대시 뒤 탭은 YAML 이 받지 않는 꼴이다(PyYAML 도 거절). 예전엔 그 층을 말없이 버리고 rc 0 이었다(앞 층을 덮지 않은 것만
+    #   맞았다) — 논리 줄 앞단(YamlLogicalLines.h)이 줄 번호를 대고 rc 1 로 멈춘다(「이을 수 없는 꼴은 rc 1 · 조용히 버리지 않는다」)
+    check("restack: '-<TAB>thickness' 는 rc 1 — 「대시 '-' 뒤에 탭」 (층을 말없이 버리지 않는다)",
+          rc == 1 and "뒤에 탭" in out, f"rc={rc} {out[-250:]}")
     rc, out = run_yaml(binary, d, "wrap", "wr_top", "model: cylinder_2layer.k\noutput: wr_top\nmaterial:\n"
                        "  E: 210000.0\n  nu: 0.3\ntarget_pid: [1, 2]\naxis: z\ntension: 100.0\n")
     check("wrap: 최상위 target_pid: [1, 2] 그대로", rc == 0 and "2 layers" in out, f"rc={rc} {out[-250:]}")

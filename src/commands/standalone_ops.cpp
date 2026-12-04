@@ -89,7 +89,7 @@ struct StandaloneYamlBase {
     // 반환 -1 = 항목 대시 들여쓰기가 일관되지 않아 항목 수를 셀 수 없음 — 예전엔 그런 대시를
     // 세지 않아 항목 하나로 보고 뒤 항목만 조용히 적용했다(quad8 을 버리고 tria6 만 실행).
     static int countOperations(const std::string& yamlFile) {
-        std::ifstream f(yamlFile);
+        KooRemapper::YamlIn f(yamlFile, KooRemapper::yamlCardBlockKeys());   // 논리 줄(카드 블록은 줄째)
         if (!f.is_open()) return 0;
         KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
         int opsIndent = -1;   // 'operations:' 키의 들여쓰기
@@ -346,8 +346,8 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
 
     WrapOperation op;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
     auto keyGuard = standaloneKeys("wrap", {"target_pid", "axis", "tension", "center"});
     std::string ln;
@@ -428,8 +428,8 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
 
     UpdateOperation op;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
     auto keyGuard = standaloneKeys("update", {"dynain"});
     std::string ln;
@@ -580,8 +580,8 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "restack", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile, KooRemapper::yamlCardBlockKeys());   // 논리 줄(카드 블록은 줄째)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RestackOperation op;
@@ -809,8 +809,8 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "bend", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BendOperation op;
@@ -874,8 +874,8 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "indent", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     IndentOperation op;
@@ -964,8 +964,8 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "formstrain", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     FormStrainOperation op;
@@ -1024,8 +1024,8 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "convert", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     Tet10ConvertOperation op;
@@ -1085,8 +1085,8 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "refine", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     RefineOperation op;
@@ -1144,8 +1144,8 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "elform", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     ElformOperation op;
@@ -1203,8 +1203,8 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "disconnect", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     DisconnectOperation op;
@@ -1259,8 +1259,8 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "iga", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     IGAOperation igaOp;
@@ -1403,8 +1403,8 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "warpage", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     WarpageOperation op;
@@ -1497,8 +1497,8 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "offset", console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile, KooRemapper::yamlCardBlockKeys());   // 논리 줄(카드 블록은 줄째)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     OffsetOperation op;
@@ -1715,8 +1715,8 @@ int runIdFloor(const std::string& yamlFile, ConsoleOutput& console) {
     StandaloneYamlBase y;
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, tag, console)) return 1;
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);
     std::string mapPath;
     std::vector<std::string> unknown;
@@ -1845,8 +1845,8 @@ int runRebindAfterRemesh(const std::string& yamlFile, ConsoleOutput& console) {
     StandaloneYamlBase y;
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, tag, console)) return 1;
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);
 
     KooRemapper::rebind::Input in;
@@ -1924,8 +1924,8 @@ int runCadSolidMerge(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, tag, console)) return 1;
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);
 
     CadSolidMergeOperation op;
@@ -2083,8 +2083,8 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     StandaloneYamlBase y;
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, tag, console)) return 1;
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);
     std::string planFile, reportFile;
     std::vector<std::string> unknown;

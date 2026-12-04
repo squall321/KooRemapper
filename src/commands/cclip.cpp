@@ -231,8 +231,8 @@ void cc_applyCalibKey(CcCalib& c, const std::string& k, const std::string& v) {
 // ---------------------------------------------------------------------------
 
 bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& console) {
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return false; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     size_t lastSlash = yamlFile.find_last_of("/\\");

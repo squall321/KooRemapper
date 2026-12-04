@@ -472,8 +472,8 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     {
-        std::ifstream yin(yamlFile);
-        if (!yin.is_open()) { console.error("Cannot open YAML: " + yamlFile); return 1; }
+        KooRemapper::YamlIn yin(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!yin.is_open()) { console.error(yin.error().empty() ? std::string("Cannot open YAML: " + yamlFile) : yin.error()); return 1; }
         KooRemapper::yamlSkipBOM(yin);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
         std::string line;
         bool inAleParts = false;

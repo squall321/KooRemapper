@@ -102,9 +102,9 @@ static const std::map<std::string, std::vector<std::string>>& batteryKnownKeys()
 }
 
 BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
-    std::ifstream f(yamlFile);
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!f.is_open())
-        throw std::runtime_error("Cannot open battery config: " + yamlFile);
+        throw std::runtime_error(f.error().empty() ? "Cannot open battery config: " + yamlFile : f.error());
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BatteryConfig cfg;

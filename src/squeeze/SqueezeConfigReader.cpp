@@ -20,9 +20,9 @@ std::string SqueezeConfigReader::trim(const std::string& str) {
 }
 
 SqueezeConfig SqueezeConfigReader::readFile(const std::string& filename) {
-    std::ifstream file(filename);
+    KooRemapper::YamlIn file(filename);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!file.is_open()) {
-        throw std::runtime_error("Cannot open squeeze config: " + filename);
+        throw std::runtime_error(file.error().empty() ? "Cannot open squeeze config: " + filename : file.error());
     }
     std::stringstream buffer;
     buffer << file.rdbuf();

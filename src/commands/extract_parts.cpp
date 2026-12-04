@@ -1525,8 +1525,8 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream yf(yamlFile);
-    if (!yf.is_open()) { console.error("Cannot open config: " + yamlFile); return 1; }
+    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!yf.is_open()) { console.error(yf.error().empty() ? std::string("Cannot open config: " + yamlFile) : yf.error()); return 1; }
     KooRemapper::yamlSkipBOM(yf);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     Opts o;

@@ -149,7 +149,10 @@ inline YamlBlockHeader yamlParseBlockHeader(const std::string& v) {
 // 탭 들여쓰기 거부 메시지 — 모든 YAML 파서가 load 가 쓰던 문구 그대로 쓴다.
 // 검사는 파일 전체를 훑으므로 op 이 읽지도 않는 구역(주석 대신 쓴 메모, 미사용 키 블록)의 탭도 걸린다.
 // 어느 줄인지 바로 찾도록 yamlScanTabIndent 가 badLine 을 '5번째 줄: <내용>' 꼴로 채워 준다.
+// 2026-12-04 — 앞선 검사(yamlScanTabIndent 경로판)가 논리 줄 잇기(YamlLogicalLines.h)의 거절도 내므로, 'YAML ' 로 시작하는
+// 까닭은 그 글 그대로 「[tag] YAML …」 로 낸다(탭 까닭은 늘 「N번째 줄: …」 로 시작한다).
 inline std::string yamlTabIndentMessage(const std::string& tag, const std::string& trimmedLine) {
+    if (trimmedLine.rfind("YAML ", 0) == 0) return "[" + tag + "] " + trimmedLine;
     return "[" + tag + "] YAML 들여쓰기에 탭을 쓸 수 없습니다 (공백을 쓰세요): " + trimmedLine;
 }
 
@@ -204,16 +207,8 @@ inline bool yamlScanTabIndent(std::istream& f, std::string& badLine) {
     return false;
 }
 
-// 경로판 — 검사를 위해 설정 파일을 '한 번 더' 여는 것이므로, 되감을 수 없는 입력(파이프, 프로세스
-// 치환 <(...), /dev/stdin)이면 그 한 번이 전부다. 그런 입력은 검사가 스트림을 먹어 뒤따르는 파서가
-// 빈 설정을 보고 "'model' not specified" 로 끝나므로, 아예 훑지 않고 통과시킨다 —
-// 탭 들여쓰기 검사는 되감을 수 있는 보통 파일에서만 돈다.
-inline bool yamlScanTabIndent(const std::string& path, std::string& badLine) {
-    std::ifstream f(path);
-    if (!f.is_open()) return false;
-    if (!f.seekg(0)) return false;  // seek 불가 = 되감을 수 없는 스트림 (아직 한 글자도 읽지 않았다)
-    return yamlScanTabIndent(f, badLine);
-}
+// 경로판(파일을 여는 op 모두가 파싱 전에 부르는 공용 앞선 검사)은 YamlLogicalLines.h 에 있다 — 탭 들여쓰기에 더해
+// 논리 줄 잇기(여러 줄 값)를 못 하는 꼴도 여기서 rc 1 로 멈춘다(2026-12-04).
 
 // YAML 안의 상대 경로는 그 YAML 파일이 있는 폴더(configDir, 끝 슬래시 없음) 기준으로 푼다.
 // 절대 경로는 그대로 두고, 작업 폴더(CWD)로 되돌아가지 않는다. 예전엔 일부 op 이 '/' 없는
@@ -327,6 +322,10 @@ inline void yamlAppendUtf8(std::string& out, unsigned long cp) {
 
 // 따옴표 스칼라를 YAML 규격대로 푼다. 큰따옴표는 \n \t \r \\ \" \/ \0 \a \b \f \v \e \<공백>
 // \xHH \uHHHH \UHHHHHHHH 를, 작은따옴표는 '' 만 이스케이프로 본다. 따옴표가 아니면 그대로 돌려준다.
+// ★YAML 이 정하지 않은 이스케이프는 역슬래시째 둔다(2026-12-04 사용자 결정 「모르는 이스케이프는 그대로 + 제어 문자는 거절」) —
+//   큰따옴표 안 Windows 경로 "C:\Users\x" 의 \U(16진 8자리가 아니다) · \d 같은 글자를 예전엔 역슬래시를 떼고 읽어 'C:Usersx' 를 찾았다.
+//   자릿수가 모자란 \x \u \U 도 역슬래시 · 글자 · 읽은 자리 그대로 둔다. 정한 이스케이프(\n \t \uXXXX …)는 예전처럼 푼다 —
+//   그래서 "res\dir\new.k" 는 \n 이 줄바꿈으로 풀리고, 그 값을 경로 · 제목에 쓰면 앞단(YamlLogicalLines.h)이 거절한다.
 inline std::string yamlDecodeQuotedScalar(const std::string& v) {
     if (!yamlIsQuotedScalar(v)) return v;
     std::string body = v.substr(1, v.size() - 2);
@@ -527,3 +526,6 @@ inline std::string yamlFoldedCardMessage(const std::string& key) {
 }
 
 }  // namespace KooRemapper
+
+// 논리 줄 앞단(YamlIn · 경로판 yamlScanTabIndent) — 이 머리를 쓰는 파서 모두가 같이 받는다
+#include "util/YamlLogicalLines.h"

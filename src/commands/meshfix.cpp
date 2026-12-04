@@ -146,8 +146,8 @@ static bool mf_bool(const std::string& v) {
 }
 
 static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
-    std::ifstream f(path);
-    if (!f.is_open()) { err = "Cannot open " + path; return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { if (f.error().empty()) err = "Cannot open " + path; else err = f.error(); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     // gmsh 상한 두 키(B9) — 0 보다 큰 수만 받는다(소수 가능). 수가 아니거나 0 이하면 그 키를 대고 멈춘다

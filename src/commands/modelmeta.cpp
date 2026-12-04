@@ -108,9 +108,9 @@ struct MmConfig {
 };
 
 bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& console) {
-    std::ifstream f(path);
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!f.is_open()) {
-        console.error("[modelmeta] Cannot open config: " + path);
+        console.error(f.error().empty() ? "[modelmeta] Cannot open config: " + path : "[modelmeta] " + f.error());
         return false;
     }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다

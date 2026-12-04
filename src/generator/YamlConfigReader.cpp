@@ -35,9 +35,9 @@ std::string YamlConfigReader::YamlNode::asString(const std::string& defaultVal) 
 }
 
 VariableDensityConfig YamlConfigReader::readFile(const std::string& filename) {
-    std::ifstream file(filename);
+    KooRemapper::YamlIn file(filename);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!file.is_open()) {
-        throw std::runtime_error("Cannot open file: " + filename);
+        throw std::runtime_error(file.error().empty() ? "Cannot open file: " + filename : file.error());
     }
     
     std::stringstream buffer;
@@ -251,9 +251,9 @@ VariableDensityConfig YamlConfigReader::nodeToConfig(const YamlNode& root) {
 // ============================================================
 
 ExtendedMeshConfig YamlConfigReader::readExtendedFile(const std::string& filename) {
-    std::ifstream file(filename);
+    KooRemapper::YamlIn file(filename);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!file.is_open()) {
-        throw std::runtime_error("Cannot open file: " + filename);
+        throw std::runtime_error(file.error().empty() ? "Cannot open file: " + filename : file.error());
     }
     
     std::stringstream buffer;

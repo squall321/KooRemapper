@@ -188,16 +188,24 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     }
 
     // Collect all lines first (needed for multi-line block lookahead)
+    // ★논리 줄로 모은다(2026-12-04 · YamlLogicalLines.h) — 여러 줄 흐름 목록 · 접힌 평문 · 접힌 따옴표를 한 줄로 잇고, 카드 키가 아닌
+    //   블록 스칼라('notes: |')는 한 줄 따옴표 값으로 바꾼다(내용 줄을 키로 읽지 않는다). 카드 블록은 줄째 그대로 — 아래 카드 규칙이 읽는다.
+    //   이을 수 없는 꼴은 여기서 rc 1(탭 검사와 같은 자리)
     std::vector<std::string> lines;
     {
+        std::vector<std::string> raw;
         std::istringstream stream(yamlContent);
         std::string line;
         while (std::getline(stream, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            lines.push_back(line);
+            raw.push_back(line);
         }
         // 윈도우 편집기가 붙인 BOM 이 첫 키('base_model')를 망가뜨려 'base_model not specified' 였다
-        if (!lines.empty()) KooRemapper::yamlStripBOM(lines[0]);
+        if (!raw.empty()) KooRemapper::yamlStripBOM(raw[0]);
+        std::vector<int> lineOf;
+        std::string why;
+        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys()))
+            throw std::runtime_error(KooRemapper::yamlTabIndentMessage("assemble", why));
     }
 
     enum class Section { NONE, OPERATIONS, MATERIAL };
@@ -1855,16 +1863,20 @@ void AssemblyConfigReader::parsePidValue(const std::string& val, const std::func
     // Normalize case for "all"
     std::string vl = v;
     for (auto& c : vl) c = (char)tolower((unsigned char)c);
+    if (v.empty()) return;
 
-    // Helper: expand a single token that may be "N", "N-M" range
-    auto expandToken = [](const std::string& tok, std::vector<int>& out) {
-        size_t a = tok.find_first_not_of(" \t");
-        if (a == std::string::npos) return;
-        std::string s = tok.substr(a);
-        // Trim trailing whitespace
-        size_t b = s.find_last_not_of(" \t");
-        if (b != std::string::npos) s = s.substr(0, b + 1);
-        // Check for range: "N-M"
+    // 정수 하나(앞 부호 허용) — 「2abc」 같은 앞부분만 수인 값도 받지 않는다
+    auto toInt = [](const std::string& t, const std::string& whole) -> int {
+        size_t i = (!t.empty() && (t[0] == '-' || t[0] == '+')) ? 1 : 0;
+        if (i >= t.size()) throw std::runtime_error("'" + whole + "' 을 파트 번호로 읽지 못했다");
+        for (size_t k = i; k < t.size(); ++k)
+            if (!std::isdigit((unsigned char)t[k])) throw std::runtime_error("'" + whole + "' 을 파트 번호로 읽지 못했다");
+        try { return std::stoi(t); } catch (...) { throw std::runtime_error("'" + whole + "' 은 파트 번호 범위를 넘는다"); }
+    };
+    // 칸 하나 — 'N' · 'N-M'(따옴표째여도)
+    auto expandToken = [&](const std::string& rawTok, std::vector<int>& out) {
+        const std::string s = KooRemapper::yamlTrimEdges(KooRemapper::yamlDecodeQuotedScalar(KooRemapper::yamlTrimEdges(rawTok)));
+        if (s.empty()) throw std::runtime_error("빈 칸이 있다");
         size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
         if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
             int lo = std::stoi(s.substr(0, dash));
