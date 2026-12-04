@@ -497,13 +497,6 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
     if (cfg.contact.softGiven)
         console.warning("[battery] contact.soft 는 덱에 쓰지 않는다 — SOFT 는 접촉마다 정한다(면 대 면 1 · 셀 자기 접촉 2)");
 
-    // Compute mesh dimensions
-    double meshSize = batteryMeshSize(cfg.tier);
-    int nx = (int)std::round(cfg.geo.cellWidth  / meshSize);
-    int ny = (int)std::round(cfg.geo.cellHeight / meshSize);
-    if (nx < 1) nx = 1;
-    if (ny < 1) ny = 1;
-
     // ── Wound model ──────────────────────────────────────────
     if (cfg.modelType == "wound") {
         std::ostringstream out;
@@ -619,7 +612,8 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
     // 8. Swelling: Phase 2 uses INITIAL_STRAIN_SOLID (post-processing),
     //    swell mode uses MAT_ADD_THERMAL_EXPANSION (structural deformation)
     if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
-        auto elems = bat::collectSwellElements(cfg, nx, ny);
+        // 부푸는 요소는 지은 덱 글에서 꼴째 모은다(번호를 짐작하지 않는다 · 2026-12-04 · 리뷰 4)
+        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
         bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
 
         char buf[64];
@@ -640,7 +634,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         }
         bat::writeSwellingThermal(out, cfg, catPids, anoPids);
 
-        auto elems = bat::collectSwellElements(cfg, nx, ny);
+        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
         char buf[64];
         snprintf(buf, sizeof(buf), "%zu", elems.size());
         console.println(std::string("[battery]   swelling elements : ") + buf);
