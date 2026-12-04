@@ -6087,6 +6087,19 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
     const ElemCardIndex eidx = ecBuildIndex(rawLines_);
     std::unordered_map<size_t, std::string> variantLineReplace;   // 옵션 변형 카드의 절점 줄 → 새 줄(disconnect · D17)
+    // ★지은 2차 솔리드(2차 offset — addedSolidAllNodes_ · 2026-12-04)는 제 *ELEMENT_SOLID 블록에 두 줄 꼴(EID PID / N1-N10 / N11-N20)로 —
+    //   한 줄 꼴 블록에 섞지 않는다(카드 줄 수는 그 PID 의 ELFORM 23 이 정한다)
+    auto writeAddedSecondOrder = [&](int fw) {
+        bool opened = false;
+        for (const auto& ae : addedElements_) {
+            auto it = addedSolidAllNodes_.find(ae.id);
+            if (ae.isTshell || it == addedSolidAllNodes_.end() || it->second.size() != 20) continue;
+            if (!opened) { output << "*ELEMENT_SOLID\n"; opened = true; }
+            std::array<int, 20> n20{};
+            for (size_t k = 0; k < 20; ++k) n20[k] = it->second[k];
+            output << formatHex20ElementLine(ae.id, ae.pid, n20, fw) << "\n";
+        }
+    };
 
     // 새 노드·새 요소를 덱과 같은 칸 폭으로 쓴다. 8 칸으로 못박으면 i10 덱에서 새 층이
     // 통째로 다른 값으로 읽힌다(Vol_I 19342-19360) — 현장 사고와 같은 모양이다.
@@ -6146,13 +6159,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // 두 줄 포맷 섹션에 한 줄 포맷을 섞으면 두 줄 리더가 새 요소의 절반을 노드 줄로
                 // 읽어 요소가 통째로 사라진다 — 표준 한 줄 포맷 *ELEMENT_SOLID 섹션을 새로 열어 쓴다.
                 bool anySolidAdded = false;
-                for (const auto& ae : addedElements_) if (!ae.isTshell) { anySolidAdded = true; break; }
+                for (const auto& ae : addedElements_) if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id)) { anySolidAdded = true; break; }
                 // 새로 여는 섹션은 접미사가 없다 → 덱 기본 폭으로 쓴다.
                 const int addFw = (anySolidAdded && elementTwoLineFormat) ? deckFw : curSecFw;
                 if (anySolidAdded && elementTwoLineFormat) output << "*ELEMENT_SOLID\n";
                 for (const auto& ae : addedElements_) {
-                    if (!ae.isTshell) output << formatElementLine(ae, addFw) << "\n";
+                    if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id)) output << formatElementLine(ae, addFw) << "\n";
                 }
+                writeAddedSecondOrder(addFw);
                 elementsInserted = true;
             }
             dropCurrentCard = false;
@@ -6259,10 +6273,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                         else hasSolid = true;
                     }
                     if (hasSolid && !elementsInserted) {
-                        output << "*ELEMENT_SOLID\n";
+                        bool linear = false;
+                        for (const auto& ae : addedElements_) linear = linear || (!ae.isTshell && !addedSolidAllNodes_.count(ae.id));
+                        if (linear) output << "*ELEMENT_SOLID\n";
                         for (const auto& ae : addedElements_) {
-                            if (!ae.isTshell) output << formatElementLine(ae, curSecFw) << "\n";
+                            if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id)) output << formatElementLine(ae, curSecFw) << "\n";
                         }
+                        writeAddedSecondOrder(curSecFw);
                     }
                     if (hasTshell && !tshellElementsInserted) {
                         output << "*ELEMENT_TSHELL\n";
@@ -11313,6 +11330,14 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     // Check for dual offset mode
     bool isDualOffset = (op.prestressMode == "dual_offset");
     if (isDualOffset) {
+        bool so = false;
+        if (!offsetSecondOrderSource(op.sourcePid, so)) return false;
+        offsetEdgeMid_.clear();
+        if (so) {
+            errorMessage_ = "offset: 원천 PID " + std::to_string(op.sourcePid) + " 이 2차 솔리드(20 절점)다 — prestress_mode: dual_offset 은 2차 층을 "
+                            "짓지 않는다 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
         return applyDualOffsetPrestress(op, E, nu);
     }
 
@@ -11382,6 +11407,31 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 
     std::cout << "[INFO] Extracted " << sourceSurface.size()
               << " surface elements\n";
+
+    // ★2차 원천(2026-12-04 · 사용자 결정 「중간절점까지 잇는다」) — 원천이 20 절점 육면체면 돋는 층도 20 절점으로 짓고 붙는 면의 중간절점을
+    //   나눠 쓴다(tied). 예전엔 코너만 써 8 절점 층이 원천 면의 중간절점과 떨어진 덱을 rc 0 으로 냈다. 다층의 둘째 층부터는 앞 층의 차수
+    bool secondOrder = false;
+    if (fromLayerTop) secondOrder = offsetSecondOrder_;
+    else {
+        offsetEdgeMid_.clear();
+        offsetSecondOrder_ = false;
+        if (!offsetSecondOrderSource(op.sourcePid, secondOrder)) return false;
+        offsetSecondOrder_ = secondOrder;
+    }
+    if (secondOrder) {
+        std::string why;
+        if (op.elementType != "solid")
+            why = "element_type: " + op.elementType + " 은 원천 면의 중간절점을 나눠 쓸 수 없다(8 절점 두께 셸 · 4 절점 셸) — solid 로 돋운다";
+        else if (op.connectionMode != "tied")
+            why = "connection_mode: " + op.connectionMode + " 는 2차 원천을 다루지 않는다(접착 요소는 8 절점 · 떼는 접촉은 중간절점을 나누지 "
+                  "않는다) — tied 로 돋운다";
+        else if (op.offsetDirection == "both")
+            why = "offset_direction: both 는 원천 면 절점을 옮겨 짓는 모드라 원천 면의 중간절점을 나눠 쓸 수 없다";
+        if (!why.empty()) {
+            errorMessage_ = "offset: 원천 PID " + std::to_string(op.sourcePid) + " 이 2차 솔리드(20 절점)다 — " + why + " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
 
     // 3.5 Apply region filtering
     if (!fromLayerTop) filterSurfaceByRegion(sourceSurface, op.region);
@@ -11526,6 +11576,21 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
         for (size_t i = startCount; i < addedElements_.size(); ++i) {
             offsetElements.push_back(addedElements_[i]);
         }
+        if (secondOrder) {
+            // 원천 면의 모서리마다 중간절점이 있어야 한다(원천이 20 절점 육면체라도 그 면이 1차 이웃과 나눈 면이면 없다)
+            for (const auto& sh : sourceSurface)
+                for (int k = 0; k < 4; ++k) {
+                    const int a = sh.nodeIds[static_cast<size_t>(k)], b = sh.nodeIds[static_cast<size_t>((k + 1) % 4)];
+                    if (a > 0 && b > 0 && a != b && !offsetEdgeMid_.count({std::min(a, b), std::max(a, b)})) {
+                        errorMessage_ = "offset: 원천 면의 모서리 " + std::to_string(a) + "-" + std::to_string(b) + " 에 중간절점이 없다 — 2차 층을 "
+                                        "붙일 수 없다 — 출력 파일을 쓰지 않았습니다";
+                        return false;
+                    }
+                }
+            offsetMakeSecondOrder(offsetElements, sourceSurface);
+            std::cout << "[INFO] 2차 원천 — 돋는 층 " << offsetElements.size() << " 개를 20 절점 육면체(ELFORM 23)로 · 붙는 면의 중간절점을 "
+                         "나눠 쓴다\n";
+        }
         rememberOffsetTop(sourceSurface, offsetElements);
 
     } else if (op.elementType == "tshell") {
@@ -11630,7 +11695,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 
     // 8. Create SECTION keyword
     if (op.elementType == "solid") {
-        createSectionSolid(actualSecid);
+        createSectionSolid(actualSecid, secondOrder ? 23 : 1);   // 2차 층은 ELFORM 23(20 절점 육면체)
     } else if (op.elementType == "tshell") {
         createSectionTShell(actualSecid, 1);   // ELFORM 1 — 매뉴얼 기본값(restack 의 TSHELL 층과 같다)
     } else if (op.elementType == "shell") {
@@ -11843,6 +11908,102 @@ void ModelAssembler::rememberOffsetTop(const std::vector<ShellElement>& source, 
             ok = ok && t.nodeIds[i] != sh.nodeIds[i];
         }
         if (ok) offsetTopSurface_.push_back(t);
+    }
+}
+
+// ★2차 offset 원천 판정(2026-12-04 · 사용자 결정 「중간절점까지 잇는다」) — 원천 파트의 솔리드가 2차면(덱 차례 전체 절점이 있다) 20 절점
+//   육면체(N9-N20 = topo::edgesOf 차례 모서리의 가운데 — convert hex20 · disconnect 와 같다)만 받고 모서리 → 중간절점을 offsetEdgeMid_ 에.
+//   1차와 섞였거나 20 절점 육면체가 아닌 2차(10 절점 사면체 · 27 절점 …)면 errorMessage_ 와 false
+bool ModelAssembler::offsetSecondOrderSource(int sourcePid, bool& secondOrder) {
+    secondOrder = false;
+    size_t q = 0, lin = 0;
+    int other = 0, firstLin = 0;
+    std::map<std::pair<int, int>, int> mids;
+    const auto& E = topo::edgesOf(ElementType::HEX8);
+    for (const auto& [eid, el] : baseMesh_.elements) {
+        if (el.partId != sourcePid || removedElementIds_.count(eid) || el.type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
+        const auto* all = baseMesh_.allNodesOf(eid);
+        if (!all) { ++lin; if (!firstLin) firstLin = eid; continue; }
+        if (all->size() != 20 || el.type == ElementType::TET10 || el.type == ElementType::PENTA6) { if (!other) other = eid; continue; }
+        ++q;
+        for (size_t k = 0; k < E.size(); ++k) {
+            const int a = (*all)[static_cast<size_t>(E[k].first)], b = (*all)[static_cast<size_t>(E[k].second)];
+            mids[{std::min(a, b), std::max(a, b)}] = (*all)[8 + k];
+        }
+    }
+    if (q == 0 && other == 0) return true;
+    if (other) {
+        errorMessage_ = "offset: 원천 PID " + std::to_string(sourcePid) + " 의 2차 솔리드 " + std::to_string(other) + " 은 20 절점 육면체가 아니다 — "
+                        "2차 층을 짓는 것은 20 절점 육면체 원천뿐이다(10 절점 사면체 · 27 절점 … 은 짓지 않는다) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
+    if (lin) {
+        errorMessage_ = "offset: 원천 PID " + std::to_string(sourcePid) + " 에 2차 솔리드 " + std::to_string(q) + " 개와 1차 솔리드 " + std::to_string(lin) +
+                        " 개(첫 EID " + std::to_string(firstLin) + ")가 섞였다 — 돋는 층의 차수를 정할 수 없다 — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
+    offsetEdgeMid_ = std::move(mids);
+    secondOrder = true;
+    return true;
+}
+
+// 지은 HEX8 층을 20 절점으로 — 모서리마다 중간절점: 원천(또는 앞 층)의 모서리면 그 절점을 나눠 쓰고(붙는 면), 아니면 새 절점을 하나 지어
+// 모서리 짝으로 나눠 쓴다(이웃 요소 · 위아래 층). 새 절점 자리 — 세로 모서리(같은 원천 코너)는 두 끝의 가운데, 원천 모서리를 옮긴 모서리는
+// 원천 중간절점 + 두 끝 옮김의 평균(휜 원천 면의 곡률을 따른다), 그 밖은 가운데
+void ModelAssembler::offsetMakeSecondOrder(const std::vector<AddedElement>& made, const std::vector<ShellElement>& source) {
+    std::unordered_map<int, Vector3D> addedPos;
+    for (const auto& an : addedNodes_) addedPos[an.id] = Vector3D(an.x, an.y, an.z);
+    auto pos = [&](int nid) {
+        if (auto it = addedPos.find(nid); it != addedPos.end()) return it->second;
+        if (auto m = modifiedNodePositions_.find(nid); m != modifiedNodePositions_.end()) return m->second;
+        const Node* nd = baseMesh_.getNode(nid);
+        return nd ? nd->position : Vector3D();
+    };
+    // 세로 모서리(i, i+4)로 이어진 지은 절점 → 그 원천 코너
+    std::unordered_map<int, std::vector<int>> link;
+    for (const auto& e : made)
+        for (int i = 0; i < 4; ++i) {
+            const int a = e.nodeIds[i], b = e.nodeIds[i + 4];
+            if (a > 0 && b > 0 && a != b) { link[a].push_back(b); link[b].push_back(a); }
+        }
+    std::unordered_map<int, int> srcOf;
+    std::vector<int> queue;
+    for (const auto& sh : source)
+        for (int n : sh.nodeIds)
+            if (n > 0 && srcOf.emplace(n, n).second) queue.push_back(n);
+    for (size_t h = 0; h < queue.size(); ++h)
+        for (int m : link[queue[h]])
+            if (srcOf.emplace(m, srcOf[queue[h]]).second) queue.push_back(m);
+    const auto& E = topo::edgesOf(ElementType::HEX8);
+    for (const auto& e : made) {
+        std::vector<int> all(20, 0);
+        for (int k = 0; k < 8; ++k) all[static_cast<size_t>(k)] = e.nodeIds[static_cast<size_t>(k)];
+        for (size_t k = 0; k < E.size(); ++k) {
+            const int u = e.nodeIds[static_cast<size_t>(E[k].first)], v = e.nodeIds[static_cast<size_t>(E[k].second)];
+            const std::pair<int, int> key{std::min(u, v), std::max(u, v)};
+            auto it = offsetEdgeMid_.find(key);
+            if (it == offsetEdgeMid_.end()) {
+                const Vector3D pu = pos(u), pv = pos(v);
+                Vector3D p = (pu + pv) * 0.5;
+                const auto su = srcOf.find(u), sv = srcOf.find(v);
+                if (su != srcOf.end() && sv != srcOf.end() && su->second != sv->second) {
+                    auto sm = offsetEdgeMid_.find({std::min(su->second, sv->second), std::max(su->second, sv->second)});
+                    if (sm != offsetEdgeMid_.end())
+                        p = pos(sm->second) + ((pu - pos(su->second)) + (pv - pos(sv->second))) * 0.5;
+                }
+                const int nid = bumpId(maxNodeId_, "절점 번호");
+                AddedNode an;
+                an.id = nid;
+                an.x = p.x;
+                an.y = p.y;
+                an.z = p.z;
+                addedNodes_.push_back(an);
+                addedPos[nid] = p;
+                it = offsetEdgeMid_.emplace(key, nid).first;
+            }
+            all[8 + k] = it->second;
+        }
+        addedSolidAllNodes_[e.id] = std::move(all);
     }
 }
 
@@ -12947,12 +13108,12 @@ void ModelAssembler::createPartKeyword(int pid, int secid, int mid, const std::s
     addedKeywordBlocks_.push_back(oss.str());
 }
 
-void ModelAssembler::createSectionSolid(int secid) {
+void ModelAssembler::createSectionSolid(int secid, int elform) {
     std::ostringstream oss;
     oss << "*SECTION_SOLID\n";
     oss << "$#   secid    elform       aet\n";
     oss << std::setw(10) << secid
-        << std::setw(10) << 1  // ELFORM=1 (constant stress solid)
+        << std::setw(10) << elform  // 기본 1(constant stress solid) · 2차 offset 은 23(20 절점 육면체 · 2026-12-04)
         << "\n";
     addedKeywordBlocks_.push_back(oss.str());
 }

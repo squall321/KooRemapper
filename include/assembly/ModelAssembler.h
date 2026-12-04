@@ -493,6 +493,13 @@ private:
     // offset 이 마지막으로 돌출한 층의 윗면(원천 면 차례 · 감김 그대로 — 2026-12-04 · 리뷰 9). 다층(material_cards)의 둘째 층부터는
     //   앞 층 솔리드의 바깥면을 다시 45° 로 거르지 않고 이 면에서 돌출한다(num_layers 와 같은 뜻 · 설명서 §22)
     std::vector<ShellElement> offsetTopSurface_;
+    // ★2차 offset(2026-12-04 · 사용자 결정 「중간절점까지 잇는다」) — 원천이 20 절점 육면체(`_H20` · ELFORM 23 …)면 돋는 층도 20 절점으로
+    //   짓고 붙는 면의 중간절점을 나눠 쓴다. 모서리(코너 번호 짝) → 중간절점: 원천 2차 솔리드의 모서리와 지은 층의 모서리(다층의 다음 층이
+    //   아랫면 중간절점을 여기서 찾는다). offsetSecondOrder_ 는 앞 층이 2차로 지어졌나(다층 material_cards)
+    std::map<std::pair<int, int>, int> offsetEdgeMid_;
+    bool offsetSecondOrder_ = false;
+    // 지은 2차 솔리드 — addedElements_ 의 EID → 덱 차례 전체 절점(20). 쓰기가 두 줄 꼴(EID PID / N1-N10 / N11-N20)로 쓴다
+    std::map<int, std::vector<int>> addedSolidAllNodes_;
     std::map<int, Vector3D> offsetTopNormals_;    // 그 윗면 절점이 물려받을 국소 법선(앞 층이 국소 법선으로 돌출했을 때)
     std::map<int, Vector3D> lastSourceNormals_;   // 이번 국소 법선 돌출이 원천 절점에 쓴 법선(면 감김 쪽)
 
@@ -556,6 +563,10 @@ private:
     // 닫혀 그 평균이 정해지지 않을 때(면적 가중 바깥 법선 합 / 면적 합 < 1e-3) false + errorMessage_(2026-12-03 · D13 사용자 결정)
     // 이번 offset 돌출의 윗면을 offsetTopSurface_ 에(다층의 다음 층 원천 · 2026-12-04)
     void rememberOffsetTop(const std::vector<ShellElement>& source, const std::vector<AddedElement>& made);
+    // 2차 offset — 원천 파트가 2차 솔리드면 그 모서리 중간절점을 offsetEdgeMid_ 에 담고 true(20 절점 육면체가 아니거나 1차와 섞였으면
+    // errorMessage_ 와 함께 false · 2차가 아니면 secondOrder = false) · 지은 HEX8 을 20 절점으로(addedSolidAllNodes_)
+    bool offsetSecondOrderSource(int sourcePid, bool& secondOrder);
+    void offsetMakeSecondOrder(const std::vector<AddedElement>& made, const std::vector<ShellElement>& source);
     std::map<int, Vector3D> offsetNodeNormals(const std::vector<ShellElement>& surface, bool fromLayerTop);
     bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir, bool fromAverageNormal);
     Vector3D parseOffsetDirection(const std::string& direction,
@@ -614,7 +625,7 @@ private:
     int getNextMaterialId();
     void insertMaterialCard(const std::string& materialCard, int actualMid);
     void createPartKeyword(int pid, int secid, int mid, const std::string& title);
-    void createSectionSolid(int secid);
+    void createSectionSolid(int secid, int elform = 1);
     void createSectionTShell(int secid, int elform);
     void createSectionShell(int secid, double thickness);
     std::string formatPartBlock(int pid, int secid, int mid, const std::string& title);
