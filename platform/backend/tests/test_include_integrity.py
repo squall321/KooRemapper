@@ -208,6 +208,50 @@ async def test_two_same_name_uploads_never_share_a_file_and_a_cancelled_one_remo
 
 
 @_aio
+async def test_an_upload_cancelled_before_its_write_starts_closes_the_reserved_file(db, sess, monkeypatch):
+    """고침 커밋 적대 검토 12-04 RVX4 — 올리기는 이름 자리를 O_EXCL 로 만들고 그 fd 를 쓰기 쓰레드에 넘긴다. 쓰기가 시작하기 전에 끊기면
+    (실행기 줄에서 취소 — 바쁜 API 에서 손님이 끊었다) 쓰기 일이 돌지 않아 fd 가 닫히지 않았고, 정리는 파일만 지워 프로세스에 지워진 파일의
+    fd 가 남았다. 이제 fd 는 한 번만 꺼내는 상자로 넘기고, 정리가 아직 상자에 있는 fd 를 닫는다."""
+    import asyncio
+    import os
+    u, s = sess
+    uid, sid = u.id, s.id
+    real, queued, never = svc.asyncio.to_thread, asyncio.Event(), asyncio.Event()
+
+    async def held(fn, *a, **k):                # 쓰기 일이 실행기 줄에 서 있다(아직 안 돌았다) — 그동안 끊긴다
+        if getattr(fn, "__name__", "") == "_write_fd":
+            queued.set()
+            await never.wait()
+        return await real(fn, *a, **k)
+    monkeypatch.setattr(svc.asyncio, "to_thread", held)
+
+    def open_fds() -> dict[str, str]:
+        out = {}
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                out[fd] = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                pass
+        return out
+
+    before = open_fds()
+    task = asyncio.create_task(svc.add_uploaded_file(db, s, filename="leak.k", raw=_PART))
+    await asyncio.wait_for(queued.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    monkeypatch.undo()
+    await db.rollback()
+    await db.get(User, uid)                     # 되감기가 만료시킨 픽스처 객체를 다시 읽어 둔다(뒷정리가 쓴다)
+    await db.get(Session, sid)
+    left = {k: v for k, v in open_fds().items() if k not in before and "leak.k" in v}
+    for k in left:
+        os.close(int(k))                        # 남았으면 닫아 둔다(뒤 시험에 새지 않게)
+    assert left == {}, f"끊긴 올리기가 이름 자리의 fd 를 닫지 않았다: {left}"
+    assert not (storage.session_abs_dir(uid, sid) / "leak.k").exists(), "끊긴 올리기가 제 파일을 남겼다"
+
+
+@_aio
 async def test_missing_include_is_reported(db, sess):
     """마스터만 올리면 — op 은 성공할 것이므로 — 여기서 말해 주지 않으면 아무도 모른다."""
     _u, s = sess

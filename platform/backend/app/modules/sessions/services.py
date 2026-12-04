@@ -155,7 +155,12 @@ def _reserve_name(sess_dir: Path, safe: str) -> tuple[str, Path, int]:
             n += 1
 
 
-def _write_fd(fd: int, raw: bytes) -> None:
+def _write_fd(box: dict, raw: bytes) -> None:
+    """자리의 fd 를 상자에서 **한 번만** 꺼내 쓰고 닫는다. 이미 비었으면(쓰기가 시작하기 전에 올리기가 끊겨 정리가 꺼내 닫았다) 아무것도 안
+    한다 — 꺼내기(`dict.pop`)는 쓰레드 사이에 하나로 끝나 둘이 같은 fd 를 닫지 않는다."""
+    fd = box.pop("fd", None)
+    if fd is None:
+        return
     with os.fdopen(fd, "wb") as f:
         f.write(raw)
 
@@ -179,10 +184,11 @@ async def add_uploaded_file(
     # 자리를 원자적으로 잡는다(이름이 겹치면 foo_1.k, … — `_reserve_name`). 잡은 자리의 파일은 이 올리기가 만든 것이다
     safe, dest, fd = _reserve_name(sess_dir, safe)
     rel = f"{session.storage_path}/{safe}"
+    box = {"fd": fd}                    # 쓰기 쓰레드와 아래 정리 가운데 먼저 꺼낸 쪽이 닫는다(`_write_fd`)
     try:
         # Offload the blocking I/O + `info` subprocess (up to 120s) off the event loop
         # so one upload doesn't stall the single-process API for all other requests.
-        await asyncio.to_thread(_write_fd, fd, raw)
+        await asyncio.to_thread(_write_fd, box, raw)
         # 덱 검사(info · modelmeta — 덱 하나에 최대 240초)가 도는 동안 트랜잭션을 열어 두지 않는다 — 세션을 읽은(부르는 쪽) 트랜잭션을
         # 여기서 끝낸다(바뀐 것 목록의 울타리 · 검토 3차). 부르는 쪽은 모두 이 앞에서 쓴 것을 커밋했다. 파일 행은 예전처럼 검사 뒤 한
         # 트랜잭션에서 넣는다 — 검사가 깨지면 행이 없다(반쯤 등록된 파일이 보이지 않는다). 읽은 객체는 만료되지 않는다.
@@ -203,7 +209,11 @@ async def add_uploaded_file(
     except BaseException:
         # 쓰기 · 검사 · 지문 · 행 넣기가 깨졌다(끊김 · 취소 포함) — 행은 굳지 않으니 방금 쓴 파일도 지운다(자리는 위에서 O_EXCL 로 이
         # 올리기가 만들었다 — 남의 파일이 아니다). 예전엔 행 없는 파일이 남아 같은 이름의 다음 올리기가 옆 이름으로 비켜 갔다. 굳히는 문장
-        # (아래 commit)이 깨진 것은 굳었는지 몰라 건드리지 않는다
+        # (아래 commit)이 깨진 것은 굳었는지 몰라 건드리지 않는다. 쓰기가 시작하기 전에 끊겼으면(실행기 줄에서 취소) 쓰기 일이 돌지 않아 fd 가
+        # 아직 상자에 있다 — 닫는다(고침 커밋 적대 검토 12-04 RVX4 — 예전엔 지워진 파일의 fd 가 프로세스에 남았다)
+        left = box.pop("fd", None)
+        if left is not None:
+            os.close(left)
         dest.unlink(missing_ok=True)
         raise
     await db.commit()
