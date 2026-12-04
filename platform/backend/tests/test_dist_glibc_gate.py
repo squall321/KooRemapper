@@ -50,6 +50,12 @@ def _tree(tmp_path, *, glibc: str | None, cli_md5: str | None = None):
     dist.mkdir(parents=True)
     (dist / "index.html").write_text("<html></html>", encoding="utf-8")
     (dist / "index.portal.html").write_text("<html></html>", encoding="utf-8")
+    # 제3자 고지 · 라이선스 원문(2026-12-04) — 게시가 판에 싣는다(없으면 멈춘다)
+    (root / "THIRD_PARTY_NOTICES.md").write_text("# notices\n", encoding="utf-8")
+    (root / "licenses").mkdir()
+    (root / "licenses" / "gmsh-LICENSE.txt").write_text("gmsh license\n", encoding="utf-8")
+    (root / "third_party" / "tetgen").mkdir(parents=True)
+    (root / "third_party" / "tetgen" / "LICENSE").write_text("TetGen License\n", encoding="utf-8")
 
     if cli_md5 is not None:
         appt = root / "platform" / "infra" / "apptainer"
@@ -160,6 +166,32 @@ def test_build_info_is_not_duplicated_inside_the_binary_tar(tmp_path):
     published = capture / "BUILD_INFO.txt"
     assert published.is_file(), "BUILD_INFO.txt 가 게시물에 없다"
     assert "deadbeef_STALE" not in published.read_text(encoding="utf-8")
+
+
+def test_the_stage_carries_third_party_notices(tmp_path):
+    """게시물에 제3자 고지와 라이선스 원문이 실린다(2026-12-04 · 사용자 결정 「고지 파일을 넣는다」) — 바이너리의 TetGen(AGPL) ·
+    bin/gmsh(GPL)가 함께 나가므로 그 원문도 같은 판에 있어야 한다. 고지는 낱 파일로, 원문 모음은 tar 로(SHA256SUMS 가 ./* 를 센다)."""
+    import tarfile
+
+    root, scripts, bin_dir, _log, capture = _tree(tmp_path, glibc="2.34")
+    r = _run(root, scripts, bin_dir)
+    assert r.returncode == 0, f"{r.stdout[-400:]} {r.stderr[-300:]}"
+    assert (capture / "THIRD_PARTY_NOTICES.md").is_file(), sorted(p.name for p in capture.glob("*"))
+    with tarfile.open(capture / "koorm-licenses.tar.gz") as tf:
+        names = tf.getnames()
+    for want in ("THIRD_PARTY_NOTICES.md", "licenses/gmsh-LICENSE.txt", "third_party/tetgen/LICENSE"):
+        assert want in names, f"{want} 가 koorm-licenses.tar.gz 에 없다 — {names}"
+    sums = (capture / "SHA256SUMS").read_text(encoding="utf-8")
+    assert "koorm-licenses.tar.gz" in sums and "THIRD_PARTY_NOTICES.md" in sums, sums
+
+
+def test_a_missing_notice_stops_the_publish(tmp_path):
+    """고지 파일이 없으면 올리지 않는다 — 원문 없이 AGPL · GPL 실행 파일이 나가지 않게(set -e 로 멈춘다)."""
+    root, scripts, bin_dir, rclone_log, _cap = _tree(tmp_path, glibc="2.34")
+    (root / "THIRD_PARTY_NOTICES.md").unlink()
+    r = _run(root, scripts, bin_dir)
+    assert r.returncode != 0, f"고지 없이 게시했다 — {r.stdout[-400:]}"
+    assert not rclone_log.exists(), "고지가 없는데 rclone 을 불렀다"
 
 
 # ── 게시물 내부 정합 — cli.sif 는 바이너리를 **안에 굽는다** ────────────────

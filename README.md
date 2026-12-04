@@ -768,7 +768,13 @@ KooRemapper는 **노드 평균 법선(Node-Averaged Normal)** 을 사용하여 �
 
 ## 라이선스
 
-MIT License
+- 이 리포의 코드(KooRemapper · 플랫폼) — MIT License.
+- 제3자 구성 요소 — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 에 목록 · 라이선스 표기 · 원문 자리(`licenses/` · `third_party/tetgen/LICENSE`)를
+  적었다(2026-12-04).
+  - TetGen 1.6.0 — GNU AGPL v3 와 상용의 이중 라이선스 — 배포 리눅스 바이너리(호환 빌드 · `KOOREMAPPER_BUILD_TETGEN=ON`)에 컴파일되어 든다.
+  - Gmsh 4.14.1 — GNU GPL v2 이상(예외 조항 있음) — meshfix 가 부르는 실행 파일로 배포물(Drive `koorm-bin.tar.gz` · `cli.sif`)에 실린다.
+  - 그 밖 — 화면 묶음의 npm 패키지 · SIF 의 바탕 이미지와 apt · pip 패키지 · 리포에만 있는 LS-DYNA 매뉴얼 글(`docs/LSDyna/`).
+- AGPL 소스 제공 방법 — 「사용자가 정할 자리」.
 
 ## 버전
 
