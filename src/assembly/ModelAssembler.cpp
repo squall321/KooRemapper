@@ -51,6 +51,8 @@
 #include <cstdint>
 #include <cstring>
 #include <tuple>
+#include <deque>
+#include <functional>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/assembly]]
@@ -10057,6 +10059,68 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
     return true;
 }
 
+namespace {
+
+// ── B17 판 중면(2026-12-04) — 면 높이 · 넓이 벡터 ────────────────────────────
+// 투영한 면 위 자리 (u, v) 의 deflection 축 높이 — 사변형은 쌍선형(N_k = ¼(1±s)(1±t) · 코너 차례 = 면 표 차례), 삼각형은 1차.
+// 면을 면내 평면(axis1 · axis2)에 투영해 역변환한다(사변형은 가운데에서 시작하는 뉴턴). 면 밖 자리면 그대로 외삽한다.
+// 투영이 퇴화하면(면이 deflection 축과 나란) 코너 높이 평균.
+double wpHeightAt(const std::vector<Vector3D>& c, int a1, int a2, int d, double u, double v) {
+    if (c.size() == 3) {
+        const double x0 = c[0][a1], y0 = c[0][a2];
+        const double ax = c[1][a1] - x0, ay = c[1][a2] - y0, bx = c[2][a1] - x0, by = c[2][a2] - y0;
+        const double det = ax * by - ay * bx;
+        if (std::abs(det) < 1e-300) return (c[0][d] + c[1][d] + c[2][d]) / 3.0;
+        const double px = u - x0, py = v - y0;
+        const double l1 = (px * by - py * bx) / det, l2 = (ax * py - ay * px) / det;
+        return c[0][d] + l1 * (c[1][d] - c[0][d]) + l2 * (c[2][d] - c[0][d]);
+    }
+    static const double S[4] = {-1, 1, 1, -1}, T[4] = {-1, -1, 1, 1};
+    double s = 0.0, t = 0.0;
+    for (int it = 0; it < 20; ++it) {
+        double x = 0, y = 0, xs = 0, xt = 0, ys = 0, yt = 0;
+        for (int k = 0; k < 4; ++k) {
+            const double n = 0.25 * (1 + S[k] * s) * (1 + T[k] * t);
+            const double ns = 0.25 * S[k] * (1 + T[k] * t), nt = 0.25 * T[k] * (1 + S[k] * s);
+            x += n * c[k][a1];
+            y += n * c[k][a2];
+            xs += ns * c[k][a1];
+            xt += nt * c[k][a1];
+            ys += ns * c[k][a2];
+            yt += nt * c[k][a2];
+        }
+        const double det = xs * yt - xt * ys;
+        if (std::abs(det) < 1e-300) {
+            double h = 0.0;
+            for (const auto& p : c) h += p[d];
+            return h / static_cast<double>(c.size());
+        }
+        const double rx = u - x, ry = v - y;
+        const double ds = (yt * rx - xt * ry) / det, dt = (-ys * rx + xs * ry) / det;
+        s += ds;
+        t += dt;
+        if (std::abs(ds) + std::abs(dt) < 1e-14) break;
+    }
+    double h = 0.0;
+    for (int k = 0; k < 4; ++k) h += 0.25 * (1 + S[k] * s) * (1 + T[k] * t) * c[k][d];
+    return h;
+}
+
+// 면의 넓이 벡터(뉴얼 — 넓이의 두 배) — 바깥 감김이면 바깥쪽
+Vector3D wpAreaVec(const std::vector<Vector3D>& c) {
+    Vector3D n(0, 0, 0);
+    for (size_t k = 0; k < c.size(); ++k) {
+        const Vector3D& a = c[k];
+        const Vector3D& b = c[(k + 1) % c.size()];
+        n.x += (a.y - b.y) * (a.z + b.z);
+        n.y += (a.z - b.z) * (a.x + b.x);
+        n.z += (a.x - b.x) * (a.y + b.y);
+    }
+    return n;
+}
+
+}  // namespace
+
 bool ModelAssembler::calculateWarpagePrestress(
     const WarpageOperation& op,
     const WarpageGrid& grid,
@@ -10067,6 +10131,13 @@ bool ModelAssembler::calculateWarpagePrestress(
     double E, double nu,
     std::vector<ElementResult>& results)
 {
+    // 대상 파트 — ★target_pids 면 그 파트들을 **한 판**으로 본다(2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」 — 적층 판의 중면은
+    //   하나다). 따로 준 파트(warpage 처리를 따로 · target_pid 하나씩)는 예전처럼 파트마다 제 중면이다
+    const std::vector<int> pids = op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids;
+    const std::set<int> pidSet(pids.begin(), pids.end());
+    std::string pidLabel;
+    for (int p : pids) pidLabel += (pidLabel.empty() ? "" : ",") + std::to_string(p);
+
     if (E <= 0) {
         std::cout << "[ERROR] Material E not defined for prestress mode\n";
         return true;
@@ -10076,21 +10147,28 @@ bool ModelAssembler::calculateWarpagePrestress(
     std::cout << "[INFO] Material: E=" << E << ", nu=" << nu << "\n";
     if (op.debug) std::cout << "[DEBUG] useFiniteStrain = " << (op.useFiniteStrain ? "TRUE" : "FALSE") << "\n";
 
-    // ★B17(2026-12-03 · 사용자 결정 「Kirchhoff 판 이론대로」) — 두께 방향 거리 z 를 그 자리 판 두께의 중면에서 잰다(중면 0 · 두께 방향 선형).
+    // ★B17(2026-12-03 · 사용자 결정 「Kirchhoff 판 이론대로」) — 두께 방향 거리 z 를 그 자리 판의 중면에서 잰다(중면 0 · 두께 방향 선형).
     //   z 는 deflection_axis 의 **전역 축**(x · y · z) 양의 쪽이 + 다 — `-z` 를 줘도 z 는 +z 쪽이 + 이고, 부호는 아래 식의 deflSign_ 이 맡는다
-    //   (그래서 -z 설정은 +z 설정의 거울이다). 옛 판은 요소마다 z = (그 요소의 전역 z 폭)/2 를 써서 두께 방향 모든 층이 같은 응력이었고
-    //   (굽힘 모멘트 0) 셸은 솔리드로 적었다. Kirchhoff 는 위(+) 면의 값이 옛 식과 같다: 옛 요소 두께가 판의 반이면(두 층 판) 위층 값 == 옛 값
-    //   (von Kármán 은 굽힘 부호를 바꿔 아래층 값이 옛 값이다 — 아래).
-    //   솔리드 — 요소 중심의 z = 중심 좌표 − 중면. 중면은 그 자리 판의 (최소 + 최대)/2 — 면내 칸(요소 면내 크기의 중앙값)에 절점을 모아
-    //   요소의 면내 범위에 걸친 칸들의 최소 · 최대를 쓴다(쌓은 육면체면 제 모서리 절점 기둥이다). 한 층뿐인 솔리드는 중심이 중면이라 굽힘
-    //   응력이 0 이다 — 적분점 하나(NINT 1)로는 한 요소 안의 선형 분포를 실을 수 없다 → 경고 한 줄로 센다. ★단 그 파트가 ELFORM 2(완전 적분
-    //   8 점)면 적분점마다 쓴다(2026-12-03 · 사용자 결정 「적분점마다 쓴다」) — 점마다 등매개 형상함수로 제 위치를 잡아 그 z(중면에서)로
-    //   응력을 셈하고 *INITIAL_STRESS_SOLID 를 NINT 8 로 쓴다(점 차례는 ElementResult::ipStress). 곡률 · 기울기는 요소 중심 값 그대로다.
-    //   ELFORM 3 은 적분점이 14 개라(Theory Manual §4.9 · Vol_I 「NINT may be 1, 8, or 14」) 8 점으로 쓰지 않고 경고에 남긴다(결정 대기).
-    //   셸 — z = ±t/2(t 는 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
-    //   von Kármán(finite_strain · 기본 true)의 막 변형률 ½(∂w/∂x)² 은 두께 방향으로 같고 굽힘 항만 z 에 선형이다. ★굽힘 항의 부호는
-    //   Kirchhoff 와 같다(+z·κ·s · 2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」) — 예전엔 −z·κ·s 로 Kirchhoff 와 거꾸로였다. 풀었을 때
-    //   잰 휨을 되살리는 쪽이 Kirchhoff 부호다. 막 항은 그대로
+    //   (그래서 -z 설정은 +z 설정의 거울이다).
+    //   솔리드 — ★중면은 **면으로 이어진 기둥**에서 잡는다(2026-12-04 · 사용자 결정 「면으로 이어진 기둥 + 튀는 기둥 경고」). 요소마다
+    //   deflection 축과 가장 나란한 맞은편 면 짝을 위 · 아래 면으로 고르고, 위 면을 아래 면으로 나눠 가진 요소를 위로 이어 기둥을 만든다
+    //   (절점을 나눠 갖지 않은 적층은 좌표가 겹치는 면으로 잇는다). 기둥의 중면은 맨 아래 요소의 아래 면과 맨 위 요소의 위 면의 가운데 —
+    //   면마다 절점(코너)에서 정확하고 그 사이는 쌍선형이다. 점 하나의 z = 그 점의 deflection 축 값 − 그 점 **면내 자리**의 중면 높이
+    //   (요소 중심이든 적분점이든 — 기울거나 휜 판도 그 자리 중면에서 잰다). 예전엔 면내 칸(요소 크기의 중앙값)에 절점을 모아 칸들의
+    //   최소 · 최대를 썼다 — 이웃 기둥(리브 · 계단)이 칸을 나눠 이웃 판 요소의 중면을 끌어가 위층 부호가 뒤집혔고, 기울거나 휜 판은
+    //   요소 면내 범위의 최소 · 최대라 중면이 어긋났다. ★두께가 판의 전형 두께(기둥 두께 중앙값 T)의 1.5 배를 넘거나 0.67 배에 못 미치는
+    //   기둥(리브 · 보스 · 계단)은 세어 경고하고, 그 기둥의 중면은 **판 몫**으로 잡는다 — 이웃(튀지 않은 · 이미 잡은) 기둥 중면 ±T/2 안에
+    //   중심이 드는 요소들(맨 아래 ~ 맨 위)의 아래 · 위 면. 리브 위 요소는 판 중면에서 잰 z 로 응력을 받는다.
+    //   한 기둥이 요소 하나뿐(판 몫이 한 층)이면 중심이 중면이라 굽힘 응력이 0 이다 — 적분점 하나(NINT 1)로는 한 요소 안의 선형 분포를
+    //   실을 수 없다 → 경고 한 줄로 센다(카드를 쓴 요소만). ★단 그 파트가 ELFORM 2(완전 적분 8 점)면 적분점마다 쓴다(2026-12-03 · 사용자
+    //   결정 「적분점마다 쓴다」) — 점마다 등매개 형상함수로 제 위치를 잡아 그 자리 중면에서 잰 z 로 응력을 셈하고 *INITIAL_STRESS_SOLID
+    //   를 NINT 8 로 쓴다(점 차례는 ElementResult::ipStress). 곡률 · 기울기는 요소 중심 값 그대로다. ELFORM 3 은 적분점이 14 개라
+    //   (Theory Manual §4.9 · Vol_I 「NINT may be 1, 8, or 14」) 8 점으로 쓰지 않고 경고에 남긴다(결정 대기).
+    //   기둥을 못 이루는 솔리드(사면체 · 옆으로 누운 쐐기 · 위 · 아래 면이 deflection 축과 60° 넘게 기운 요소)는 그 요소 중심을 지나는
+    //   deflection 축 줄이 그런 요소들의 바깥 면과 만나는 가장 낮은 · 높은 자리의 가운데를 중면으로 쓴다.
+    //   셸 — z = ±t/2(t 는 요소 두께 · 없으면 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
+    //   von Kármán(finite_strain · 기본 true)의 막 변형률은 두께 방향으로 같고 굽힘 항만 z 에 선형이다. ★굽힘 항의 부호는 Kirchhoff 와
+    //   같다(+z·κ·s · 2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」). 막 항은 그대로다.
     auto stressAt = [&](double z, double kxx, double kyy, double kxy, double gx, double gy) {
         double eps_xx, eps_yy, eps_xy;
         if (op.useFiniteStrain) {
@@ -10118,37 +10196,42 @@ bool ModelAssembler::calculateWarpagePrestress(
     // 대상 파트의 솔리드(셸 QUAD4 밖 — 두께 셸도 예전처럼 여기) · 셸
     std::vector<const Element*> solids, shells;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
-        if (elem.partId != op.targetPid) continue;
+        if (!pidSet.count(elem.partId)) continue;
         (elem.type == ElementType::QUAD4 ? shells : solids).push_back(&elem);
     }
 
     // 셸 두께 — ★요소마다 두께(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC1-4)가 있으면 그 요소는 코너 두께의 평균을 쓰고(0 인
     //   칸은 섹션 T1 — Vol_I *ELEMENT_SHELL 주석 1 · 삼각형(N3 == N4)은 THIC1-3), 없으면 *PART 의 SECID → *SECTION_SHELL T1(formstrain 과
-    //   같은 자리), 둘 다 없으면 지어내지 않고 멈춘다(2026-12-03 · 사용자 결정 「요소 두께도 읽는다」 — 예전엔 리더가 요소 두께 카드를
-    //   건너뛰어 섹션 T1 만 썼다). 요소 두께는 리더를 고치지 않고 주 덱 줄(rawLines_ — baseMesh_ 를 읽은 그 덱)에서 공용 걸음으로 읽는다
-    double shellT = 0.0;
-    std::map<int, double> elemT;   // EID → 요소 두께(요소 두께 카드가 있는 셸만)
+    //   같은 자리), 둘 다 없으면 지어내지 않고 멈춘다(2026-12-03 · 사용자 결정 「요소 두께도 읽는다」). 요소 두께는 리더를 고치지 않고 주 덱
+    //   줄(rawLines_ — baseMesh_ 를 읽은 그 덱)에서 공용 걸음으로 읽는다. 파트마다 섹션 T1 이 다를 수 있다(target_pids)
+    std::map<int, double> partShellT;   // PID → 섹션 T1(없으면 0)
+    std::map<int, double> elemT;        // EID → 요소 두께(요소 두께 카드가 있는 셸만)
     if (!shells.empty()) {
-        auto pit = baseMesh_.parts.find(op.targetPid);
-        if (pit != baseMesh_.parts.end()) {
-            auto sit = baseMesh_.shellSections.find(pit->second.sectionId);
-            if (sit != baseMesh_.shellSections.end()) shellT = sit->second.thickness;
+        for (int p : pids) {
+            double t = 0.0;
+            auto pit = baseMesh_.parts.find(p);
+            if (pit != baseMesh_.parts.end()) {
+                auto sit = baseMesh_.shellSections.find(pit->second.sectionId);
+                if (sit != baseMesh_.shellSections.end()) t = sit->second.thickness;
+            }
+            partShellT[p] = t;
         }
         std::set<int> shellIds;
         for (const auto* e : shells) shellIds.insert(e->id);
         long long badEid = 0, noSecEid = 0;
         forEachGridCard(rawLines_, baseMesh_, [&](const GridCard& c) {
-            if (c.family != ElemFamily::SHELL || !c.thicknessCard || deckscan::fieldInt(c.f, 1) != op.targetPid) return;
+            if (c.family != ElemFamily::SHELL || !c.thicknessCard || !pidSet.count(deckscan::fieldInt(c.f, 1))) return;
             const int eid = deckscan::fieldInt(c.f, 0);
             if (!shellIds.count(eid) || badEid || noSecEid) return;
+            const double secT = partShellT[deckscan::fieldInt(c.f, 1)];
             const std::vector<double> th = shellCardThickness(rawLines_, c);
             const size_t corners = (deckscan::fieldInt(c.f, 4) == deckscan::fieldInt(c.f, 5)) ? 3 : 4;
             double sum = 0.0;
             for (size_t q = 0; q < corners; ++q) {
                 const double t = q < th.size() ? th[q] : 0.0;
                 if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
-                if (t == 0.0 && !(shellT > 0.0)) { noSecEid = eid; return; }
-                sum += (t > 0.0) ? t : shellT;
+                if (t == 0.0 && !(secT > 0.0)) { noSecEid = eid; return; }
+                sum += (t > 0.0) ? t : secT;
             }
             elemT[eid] = sum / static_cast<double>(corners);
         });
@@ -10157,76 +10240,303 @@ bool ModelAssembler::calculateWarpagePrestress(
                             "숫자 아님) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
-        if (noSecEid || (elemT.size() < shells.size() && !(shellT > 0.0))) {
-            errorMessage_ = "warpage: 셸 PID " + std::to_string(op.targetPid) + " 의 두께를 요소(*ELEMENT_SHELL_THICKNESS)에서도 *SECTION_SHELL(T1)"
-                            "에서도 찾지 못했다" + (noSecEid ? " (요소 " + std::to_string(noSecEid) + " 의 THIC 칸이 0)" : std::string()) +
+        long long missing = 0;
+        for (const auto* e : shells)
+            if (!elemT.count(e->id) && !(partShellT[e->partId] > 0.0)) { missing = e->id; break; }
+        if (noSecEid || missing) {
+            errorMessage_ = "warpage: 셸 PID " + pidLabel + " 의 두께를 요소(*ELEMENT_SHELL_THICKNESS)에서도 *SECTION_SHELL(T1)"
+                            "에서도 찾지 못했다" + (noSecEid ? " (요소 " + std::to_string(noSecEid) + " 의 THIC 칸이 0)" :
+                                                   " (요소 " + std::to_string(missing) + ")") +
                             " — 셸의 위 · 아래 면 응력(±t/2)을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
 
-    // 솔리드 중면 — 면내 칸에 절점의 deflection 축 최소 · 최대
-    std::map<int, std::pair<double, double>> column;   // EID → {판 아래, 판 위} (deflection 축 전역 좌표)
-    std::set<int> singleIds;                           // 두께 방향 한 층뿐인 솔리드
-    // 대상 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1) — 2 면 한 층 솔리드를 적분점마다 쓴다
-    int elform = 1;
-    if (auto it = baseMesh_.partSolidElform.find(op.targetPid); it != baseMesh_.partSolidElform.end()) elform = it->second;
-    const bool perIp = (elform == 2);
-    if (!solids.empty()) {
-        std::vector<double> sizes;
-        double lo1 = std::numeric_limits<double>::max(), lo2 = std::numeric_limits<double>::max();
-        for (const auto* e : solids) {
-            double a1 = std::numeric_limits<double>::max(), b1 = -a1, a2 = a1, b2 = -a1;
-            for (int ni = 0; ni < 8; ++ni) {
-                if (e->nodeIds[ni] <= 0) continue;
-                const Vector3D p = getNodePosition(e->nodeIds[ni]);
-                a1 = std::min(a1, p[axis1]); b1 = std::max(b1, p[axis1]);
-                a2 = std::min(a2, p[axis2]); b2 = std::max(b2, p[axis2]);
-            }
-            sizes.push_back(std::max(b1 - a1, b2 - a2));
-            lo1 = std::min(lo1, a1);
-            lo2 = std::min(lo2, a2);
+    // ── 솔리드 기둥 ─────────────────────────────────────────────────────────
+    const int d = deflAxis;
+    auto ipOf = [&](const Vector3D& p) { return std::make_pair(p[axis1], p[axis2]); };
+    Vector3D dHat(0, 0, 0);
+    dHat[d] = 1.0;
+    struct SolidCol {
+        std::vector<int> el;      // 아래부터 요소 자리(sol 차례)
+        int lo = 0, hi = 0;       // 판 몫(el 자리) — 중면은 el[lo] 의 아래 면 · el[hi] 의 위 면
+        double thick = 0.0;       // 기둥 전체 두께(가운데 자리)
+        bool outlier = false, resolved = false, plateFound = false;
+        std::set<int> nbr;        // 옆면으로 닿은 기둥
+    };
+    const size_t ns = solids.size();
+    std::vector<int> botF(ns, -1), topF(ns, -1), colOf(ns, -1), up(ns, -1), down(ns, -1);
+    std::vector<std::vector<Vector3D>> botC(ns), topC(ns);   // 아래 · 위 면 코너 좌표(바깥 감김)
+    std::vector<Vector3D> cen(ns);
+    auto cornersOf = [&](const Element& e, const topo::Face& f) {
+        std::vector<Vector3D> c;
+        for (int k = 0; k < f.n; ++k) c.push_back(getNodePosition(e.nodeIds[f.v[k]]));
+        return c;
+    };
+    auto keyOf = [&](const Element& e, const topo::Face& f) {
+        std::vector<int> k;
+        for (int q = 0; q < f.n; ++q) k.push_back(e.nodeIds[f.v[q]]);
+        std::sort(k.begin(), k.end());
+        k.erase(std::unique(k.begin(), k.end()), k.end());
+        return k;
+    };
+    std::map<std::vector<int>, std::vector<std::pair<int, int>>> faceOwners;   // 면 열쇠 → (sol 자리, 면 자리)
+    for (size_t i = 0; i < ns; ++i) {
+        const Element& e = *solids[i];
+        Vector3D c(0, 0, 0);
+        int cnt = 0;
+        std::set<int> uniq;
+        for (int ni = 0; ni < 8; ++ni) {
+            if (e.nodeIds[ni] <= 0 || !uniq.insert(e.nodeIds[ni]).second) continue;
+            c = c + getNodePosition(e.nodeIds[ni]);
+            ++cnt;
         }
-        std::nth_element(sizes.begin(), sizes.begin() + sizes.size() / 2, sizes.end());
-        double cellSize = sizes[sizes.size() / 2];
-        if (!(cellSize > 0.0) || !std::isfinite(cellSize)) cellSize = 1.0;
-        auto cellOf = [&](double c, double lo) { return static_cast<long long>(std::floor((c - lo) / cellSize)); };
-        std::map<std::pair<long long, long long>, std::pair<double, double>> bins;
-        std::set<int> seen;
-        for (const auto* e : solids) {
-            for (int ni = 0; ni < 8; ++ni) {
-                const int nid = e->nodeIds[ni];
-                if (nid <= 0 || !seen.insert(nid).second) continue;
-                const Vector3D p = getNodePosition(nid);
-                auto key = std::make_pair(cellOf(p[axis1], lo1), cellOf(p[axis2], lo2));
-                auto it = bins.find(key);
-                if (it == bins.end()) bins[key] = {p[deflAxis], p[deflAxis]};
-                else { it->second.first = std::min(it->second.first, p[deflAxis]); it->second.second = std::max(it->second.second, p[deflAxis]); }
+        cen[i] = cnt ? c * (1.0 / cnt) : c;
+        // 위 · 아래 면 짝 — 육면체(꼭짓점 8 개)는 맞은편 셋 중 deflection 축과 가장 나란한 짝, 쐐기는 삼각형 짝(옆으로 누우면 기둥이 아니다)
+        const bool hex = (e.type == ElementType::HEX8 || e.type == ElementType::HEX20) && uniq.size() == 8;
+        const bool wedge = (e.type == ElementType::PENTA6);
+        if (!hex && !wedge) continue;
+        const auto& faces = topo::facesOf(e.type);
+        std::vector<std::pair<int, int>> pairs = hex ? std::vector<std::pair<int, int>>{{0, 1}, {2, 3}, {4, 5}}
+                                                     : std::vector<std::pair<int, int>>{{0, 1}};
+        double best = 0.0;
+        int bb = -1, tt = -1;
+        for (const auto& [fa, fb] : pairs) {
+            const Vector3D na = wpAreaVec(cornersOf(e, faces[fa])).normalized();
+            const Vector3D nb = wpAreaVec(cornersOf(e, faces[fb])).normalized();
+            const double score = 0.5 * (nb.dot(dHat) - na.dot(dHat));   // fb 가 위면 +
+            if (std::abs(score) > std::abs(best)) { best = score; bb = score > 0 ? fa : fb; tt = score > 0 ? fb : fa; }
+        }
+        if (wedge) {   // 쐐기는 삼각형 짝이 가장 나란해야 기둥이다 — 사변형 옆면이 더 나란하면 누운 쐐기
+            for (int fq = 2; fq < 5 && bb >= 0; ++fq)
+                if (std::abs(wpAreaVec(cornersOf(e, faces[fq])).normalized().dot(dHat)) > std::abs(best)) bb = tt = -1;
+        }
+        if (bb < 0 || std::abs(best) < 0.5) continue;   // 위 · 아래 면이 deflection 축과 60° 넘게 기울었다 — 기둥이 아니다
+        botF[i] = bb;
+        topF[i] = tt;
+        botC[i] = cornersOf(e, faces[bb]);
+        topC[i] = cornersOf(e, faces[tt]);
+        for (int fi = 0; fi < static_cast<int>(faces.size()); ++fi) faceOwners[keyOf(e, faces[fi])].push_back({static_cast<int>(i), fi});
+    }
+    // 위로 잇기 — 위 면을 아래 면으로 나눠 가진 요소. 절점을 나눠 갖지 않으면(적층을 따로 묶은 덱) 좌표가 겹치는 면으로
+    for (size_t i = 0; i < ns; ++i) {
+        if (topF[i] < 0) continue;
+        const auto& faces = topo::facesOf(solids[i]->type);
+        auto it = faceOwners.find(keyOf(*solids[i], faces[topF[i]]));
+        if (it == faceOwners.end()) continue;
+        for (const auto& [j, fj] : it->second) {
+            if (j == static_cast<int>(i) || fj != botF[j] || down[j] >= 0) continue;
+            up[i] = j;
+            down[j] = static_cast<int>(i);
+            break;
+        }
+    }
+    {
+        std::vector<double> sz;
+        for (size_t i = 0; i < ns; ++i)
+            if (topF[i] >= 0) sz.push_back(std::sqrt(0.5 * wpAreaVec(topC[i]).magnitude()));
+        double tol = 0.0;
+        if (!sz.empty()) {
+            std::nth_element(sz.begin(), sz.begin() + sz.size() / 2, sz.end());
+            tol = 1e-4 * sz[sz.size() / 2];
+        }
+        if (tol > 0.0) {
+            auto cell = [&](const Vector3D& p) {
+                return std::make_tuple(static_cast<long long>(std::floor(p.x / tol)), static_cast<long long>(std::floor(p.y / tol)),
+                                       static_cast<long long>(std::floor(p.z / tol)));
+            };
+            auto faceCen = [](const std::vector<Vector3D>& c) {
+                Vector3D s(0, 0, 0);
+                for (const auto& p : c) s = s + p;
+                return s * (1.0 / static_cast<double>(c.size()));
+            };
+            std::map<std::tuple<long long, long long, long long>, std::vector<int>> freeBottoms;
+            for (size_t j = 0; j < ns; ++j)
+                if (botF[j] >= 0 && down[j] < 0) freeBottoms[cell(faceCen(botC[j]))].push_back(static_cast<int>(j));
+            for (size_t i = 0; i < ns; ++i) {
+                if (topF[i] < 0 || up[i] >= 0) continue;
+                const Vector3D fc = faceCen(topC[i]);
+                const auto [cx, cy, cz] = cell(fc);
+                int found = -1;
+                for (long long a = -1; a <= 1 && found < 0; ++a)
+                    for (long long b = -1; b <= 1 && found < 0; ++b)
+                        for (long long g = -1; g <= 1 && found < 0; ++g) {
+                            auto f = freeBottoms.find(std::make_tuple(cx + a, cy + b, cz + g));
+                            if (f == freeBottoms.end()) continue;
+                            for (int j : f->second) {
+                                if (j == static_cast<int>(i) || down[j] >= 0 || botC[j].size() != topC[i].size()) continue;
+                                bool all = true;
+                                for (const auto& p : topC[i]) {
+                                    bool hit = false;
+                                    for (const auto& q : botC[j]) hit = hit || (p - q).magnitude() <= tol;
+                                    all = all && hit;
+                                }
+                                if (all) { found = j; break; }
+                            }
+                        }
+                if (found >= 0) { up[i] = found; down[found] = static_cast<int>(i); }
             }
         }
-        for (const auto* e : solids) {
-            double a1 = std::numeric_limits<double>::max(), b1 = -a1, a2 = a1, b2 = -a1, lo = a1, hi = -a1;
-            for (int ni = 0; ni < 8; ++ni) {
-                if (e->nodeIds[ni] <= 0) continue;
-                const Vector3D p = getNodePosition(e->nodeIds[ni]);
-                a1 = std::min(a1, p[axis1]); b1 = std::max(b1, p[axis1]);
-                a2 = std::min(a2, p[axis2]); b2 = std::max(b2, p[axis2]);
-                lo = std::min(lo, p[deflAxis]); hi = std::max(hi, p[deflAxis]);
+    }
+    // 기둥 — 아래가 없는 요소부터 위로
+    std::vector<SolidCol> cols;
+    for (size_t i = 0; i < ns; ++i) {
+        if (topF[i] < 0 || down[i] >= 0) continue;
+        SolidCol c;
+        for (int k = static_cast<int>(i); k >= 0 && colOf[k] < 0; k = up[k]) {
+            colOf[k] = static_cast<int>(cols.size());
+            c.el.push_back(k);
+        }
+        c.lo = 0;
+        c.hi = static_cast<int>(c.el.size()) - 1;
+        cols.push_back(c);
+    }
+    // 옆면 이웃 기둥
+    for (const auto& [key, owners] : faceOwners) {
+        if (owners.size() < 2) continue;
+        for (size_t a = 0; a < owners.size(); ++a)
+            for (size_t b = a + 1; b < owners.size(); ++b) {
+                const int ca = colOf[owners[a].first], cb = colOf[owners[b].first];
+                if (ca < 0 || cb < 0 || ca == cb) continue;
+                cols[ca].nbr.insert(cb);
+                cols[cb].nbr.insert(ca);
             }
-            double bottom = lo, top = hi;
-            for (long long i1 = cellOf(a1, lo1); i1 <= cellOf(b1, lo1); ++i1)
-                for (long long i2 = cellOf(a2, lo2); i2 <= cellOf(b2, lo2); ++i2) {
-                    auto it = bins.find({i1, i2});
-                    if (it == bins.end()) continue;
-                    bottom = std::min(bottom, it->second.first);
-                    top = std::max(top, it->second.second);
+    }
+    // 기둥의 중면 높이 — 면내 자리 (u, v) 에서 판 몫(el[lo] 의 아래 면 · el[hi] 의 위 면)의 가운데
+    auto colMid = [&](const SolidCol& c, double u, double v) {
+        return 0.5 * (wpHeightAt(botC[c.el[c.lo]], axis1, axis2, d, u, v) + wpHeightAt(topC[c.el[c.hi]], axis1, axis2, d, u, v));
+    };
+    auto colCenter = [&](const SolidCol& c) {
+        Vector3D s(0, 0, 0);
+        for (const auto& p : botC[c.el.front()]) s = s + p;
+        return s * (1.0 / static_cast<double>(botC[c.el.front()].size()));
+    };
+    double typicalT = 0.0;
+    size_t thickCols = 0, thinCols = 0, plateCols = 0;
+    if (!cols.empty()) {
+        std::vector<double> ts;
+        for (auto& c : cols) {
+            const auto [u, v] = ipOf(colCenter(c));
+            c.thick = wpHeightAt(topC[c.el.back()], axis1, axis2, d, u, v) - wpHeightAt(botC[c.el.front()], axis1, axis2, d, u, v);
+            ts.push_back(c.thick);
+        }
+        std::nth_element(ts.begin(), ts.begin() + ts.size() / 2, ts.end());
+        typicalT = ts[ts.size() / 2];
+        // ★튀는 기둥 — 전형 두께(기둥 두께의 중앙값)의 1.5 배 넘음(리브 · 보스 · 두꺼운 계단) · 0.67 배 밑(얇은 계단 · 홈). 1.5 배는 판 두께의
+        //   흔한 고르지 않음(도금 · 몰드 차)보다 크고 리브 · 보스(보통 두 배 이상)보다 작다. 0.67 은 그 역수(≈ 1/1.5)라 위 · 아래가 같은 비다
+        for (auto& c : cols) {
+            if (typicalT > 0.0 && c.thick > 1.5 * typicalT) { c.outlier = true; ++thickCols; }
+            else if (typicalT > 0.0 && c.thick < 0.67 * typicalT) { c.outlier = true; ++thinCols; }
+            else c.resolved = true;
+        }
+        // 판 몫 — 이웃(잡은) 기둥 중면 ±T/2 안에 중심이 드는 요소들. 잡은 기둥에서 퍼져 나간다(넓은 보스 · 계단 안쪽도 판 중면을 잇는다)
+        std::deque<int> q;
+        for (size_t ci = 0; ci < cols.size(); ++ci)
+            if (cols[ci].outlier)
+                for (int nb : cols[ci].nbr)
+                    if (cols[nb].resolved) { q.push_back(static_cast<int>(ci)); break; }
+        while (!q.empty()) {
+            const int ci = q.front();
+            q.pop_front();
+            SolidCol& c = cols[ci];
+            if (c.resolved) continue;
+            std::vector<int> refs;
+            for (int nb : c.nbr)
+                if (cols[nb].resolved) refs.push_back(nb);
+            if (refs.empty()) continue;
+            int first = -1, last = -1;
+            for (int k = 0; k < static_cast<int>(c.el.size()); ++k) {
+                const Vector3D& p = cen[c.el[k]];
+                const auto [u, v] = ipOf(p);
+                double m = 0.0;
+                for (int nb : refs) m += colMid(cols[nb], u, v);
+                m /= static_cast<double>(refs.size());
+                if (std::abs(p[d] - m) <= 0.5 * typicalT * (1.0 + 1e-9)) {
+                    if (first < 0) first = k;
+                    last = k;
                 }
-            column[e->id] = {bottom, top};
-            if (top - bottom > 0.0 && (hi - lo) >= 0.999 * (top - bottom)) singleIds.insert(e->id);
+            }
+            if (first >= 0) { c.lo = first; c.hi = last; c.plateFound = true; ++plateCols; }
+            c.resolved = true;
+            for (int nb : c.nbr)
+                if (!cols[nb].resolved) q.push_back(nb);
         }
     }
 
-    size_t perIpCount = 0;   // 적분점마다 쓴 한 층 솔리드
+    // 기둥을 못 이룬 솔리드 — 그 요소들의 바깥 면(둘이 나눠 갖지 않은 면)을 deflection 축 줄로 꿰어 가장 낮은 · 높은 자리의 가운데
+    std::vector<std::vector<Vector3D>> looseFaces;
+    std::map<std::pair<long long, long long>, std::vector<int>> looseBins;   // 면내 칸 → 바깥 면 자리(투영 상자가 걸친 칸 모두)
+    double looseCell = 1.0;
+    {
+        std::map<std::vector<int>, std::pair<int, int>> cnt;   // 면 열쇠 → (나온 수, 첫 요소 자리 · 면)
+        std::map<std::vector<int>, std::vector<Vector3D>> geo;
+        for (size_t i = 0; i < ns; ++i) {
+            if (topF[i] >= 0) continue;
+            const Element& e = *solids[i];
+            for (const auto& f : topo::facesOf(e.type)) {
+                auto k = keyOf(e, f);
+                if (k.size() < 3) continue;
+                ++cnt[k].first;
+                geo[k] = cornersOf(e, f);
+            }
+        }
+        for (const auto& [k, n] : cnt)
+            if (n.first == 1) looseFaces.push_back(geo[k]);
+        std::vector<double> ext;
+        for (const auto& f : looseFaces) {
+            double a1lo = std::numeric_limits<double>::max(), a1hi = -a1lo, a2lo = a1lo, a2hi = -a1lo;
+            for (const auto& p : f) {
+                a1lo = std::min(a1lo, p[axis1]); a1hi = std::max(a1hi, p[axis1]);
+                a2lo = std::min(a2lo, p[axis2]); a2hi = std::max(a2hi, p[axis2]);
+            }
+            ext.push_back(std::max(a1hi - a1lo, a2hi - a2lo));
+        }
+        if (!ext.empty()) {
+            std::nth_element(ext.begin(), ext.begin() + ext.size() / 2, ext.end());
+            if (ext[ext.size() / 2] > 0.0 && std::isfinite(ext[ext.size() / 2])) looseCell = ext[ext.size() / 2];
+        }
+        for (size_t fi = 0; fi < looseFaces.size(); ++fi) {
+            double a1lo = std::numeric_limits<double>::max(), a1hi = -a1lo, a2lo = a1lo, a2hi = -a1lo;
+            for (const auto& p : looseFaces[fi]) {
+                a1lo = std::min(a1lo, p[axis1]); a1hi = std::max(a1hi, p[axis1]);
+                a2lo = std::min(a2lo, p[axis2]); a2hi = std::max(a2hi, p[axis2]);
+            }
+            for (long long c1 = (long long)std::floor(a1lo / looseCell); c1 <= (long long)std::floor(a1hi / looseCell); ++c1)
+                for (long long c2 = (long long)std::floor(a2lo / looseCell); c2 <= (long long)std::floor(a2hi / looseCell); ++c2)
+                    looseBins[{c1, c2}].push_back(static_cast<int>(fi));
+        }
+    }
+    auto looseMid = [&](const Vector3D& p, double& thick) {
+        const auto [u, v] = ipOf(p);
+        double lo = std::numeric_limits<double>::max(), hi = -lo;
+        auto bin = looseBins.find({(long long)std::floor(u / looseCell), (long long)std::floor(v / looseCell)});
+        if (bin == looseBins.end()) { thick = 0.0; return p[d]; }
+        for (int fi : bin->second) {
+            const auto& f = looseFaces[fi];
+            // 투영한 면 안인가 — 삼각형으로 쪼개 무게중심 좌표로 본다
+            for (size_t t = 1; t + 1 < f.size(); ++t) {
+                const std::vector<Vector3D> tri = {f[0], f[t], f[t + 1]};
+                const double ax = tri[1][axis1] - tri[0][axis1], ay = tri[1][axis2] - tri[0][axis2];
+                const double bx = tri[2][axis1] - tri[0][axis1], by = tri[2][axis2] - tri[0][axis2];
+                const double det = ax * by - ay * bx;
+                if (std::abs(det) < 1e-300) continue;
+                const double px = u - tri[0][axis1], py = v - tri[0][axis2];
+                const double l1 = (px * by - py * bx) / det, l2 = (ax * py - ay * px) / det;
+                if (l1 < -1e-9 || l2 < -1e-9 || l1 + l2 > 1 + 1e-9) continue;
+                const double h = tri[0][d] + l1 * (tri[1][d] - tri[0][d]) + l2 * (tri[2][d] - tri[0][d]);
+                lo = std::min(lo, h);
+                hi = std::max(hi, h);
+            }
+        }
+        if (hi < lo) { thick = 0.0; return p[d]; }
+        thick = hi - lo;
+        return 0.5 * (lo + hi);
+    };
+
+    size_t perIpCount = 0, singleCarded = 0;   // 적분점마다 쓴 한 층 솔리드 · 카드를 쓴 한 층 솔리드(NINT 1)
+    std::set<int> singleElforms;
+    std::map<int, size_t> solIndex;
+    for (size_t i = 0; i < ns; ++i) solIndex[solids[i]->id] = i;
     auto process = [&](const Element& elem, bool isShell) {
         // Compute element centroid
         Vector3D centroid(0, 0, 0);
@@ -10284,15 +10594,37 @@ bool ModelAssembler::calculateWarpagePrestress(
             const Vector3D n = (p2 - p0).cross(p3 - p1);
             const double tSide = (n[deflAxis] >= 0.0) ? 1.0 : -1.0;
             const auto et = elemT.find(elem.id);
-            const double t = (et != elemT.end()) ? et->second : shellT;   // 요소 두께가 있으면 그것 · 없으면 섹션 T1
+            const double t = (et != elemT.end()) ? et->second : partShellT[elem.partId];   // 요소 두께가 있으면 그것 · 없으면 섹션 T1
             er.isShell = true;
             er.shellThickness = t;
             er.stressTop = stressAt(tSide * t / 2.0, kxx, kyy, kxy, gx, gy);
             er.stressBottom = stressAt(-tSide * t / 2.0, kxx, kyy, kxy, gx, gy);
             er.stress = er.stressTop;
         } else {
-            const auto& c = column[elem.id];
-            const double z = centroid[deflAxis] - 0.5 * (c.first + c.second);
+            // 이 요소 자리의 중면 높이 함수 — 기둥이면 기둥 판 몫의 아래 · 위 면, 아니면 바깥 면 꿰기
+            const size_t si = solIndex[elem.id];
+            const int ci = colOf[si];
+            bool single = false;
+            std::function<double(const Vector3D&)> midAt;
+            if (ci >= 0) {
+                const SolidCol& c = cols[ci];
+                midAt = [&, ci](const Vector3D& p) { const auto [a, b] = ipOf(p); return colMid(cols[ci], a, b); };
+                const int k = static_cast<int>(std::find(c.el.begin(), c.el.end(), static_cast<int>(si)) - c.el.begin());
+                single = (c.lo == c.hi && k == c.lo);
+            } else {
+                double th = 0.0;
+                (void)looseMid(centroid, th);
+                double elo = std::numeric_limits<double>::max(), ehi = -elo;
+                for (int ni = 0; ni < 8; ++ni) {
+                    if (elem.nodeIds[ni] <= 0) continue;
+                    const double h = getNodePosition(elem.nodeIds[ni])[d];
+                    elo = std::min(elo, h);
+                    ehi = std::max(ehi, h);
+                }
+                single = th > 0.0 && (ehi - elo) >= 0.999 * th;
+                midAt = [&](const Vector3D& p) { double t2 = 0.0; return looseMid(p, t2); };
+            }
+            const double z = centroid[deflAxis] - midAt(centroid);
             // Debug output for first element
             static bool firstTime = true;
             if (op.debug && op.useFiniteStrain && firstTime && elem.id == 1) {
@@ -10304,14 +10636,16 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             er.isShell = false;
             er.stress = stressAt(z, kxx, kyy, kxy, gx, gy);
-            if (perIp && singleIds.count(elem.id)) {
+            int elform = 1;   // 그 요소 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1)
+            if (auto it = baseMesh_.partSolidElform.find(elem.partId); it != baseMesh_.partSolidElform.end()) elform = it->second;
+            const bool hex8 = (elem.type == ElementType::HEX8 || elem.type == ElementType::HEX20);
+            if (single && elform == 2 && hex8) {
                 // 적분점 8 개(±1/√3) — 차례는 Vol_I *INITIAL_STRESS_SOLID: ζ = −1/√3 에서 (ξ, η) = (−,−) (+,−) (+,+) (−,+), 다음 ζ = +1/√3.
                 //   점의 위치는 형상함수 Σ N_a(ξ, η, ζ)·x_a(절점 1-8 의 자연 좌표도 같은 부호 차례)라 요소의 ζ 가 두께 방향이 아니어도 맞다.
-                //   대표 값(stress — 검증 한 줄이 본다)은 z 가 가장 큰 점(셸의 T = +1 면처럼)
+                //   z 는 그 점 면내 자리의 중면에서 잰다(기울거나 휜 판). 대표 값(stress — 검증 한 줄이 본다)은 z 가 가장 큰 점
                 static const int sg[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
                                              {-1, -1, 1},  {1, -1, 1},  {1, 1, 1},  {-1, 1, 1}};
                 const double gp = 1.0 / std::sqrt(3.0);
-                const double mid = 0.5 * (c.first + c.second);
                 Vector3D xa[8];
                 for (int a = 0; a < 8; ++a) xa[a] = getNodePosition(elem.nodeIds[a]);
                 double zMax = -std::numeric_limits<double>::max();
@@ -10322,11 +10656,14 @@ bool ModelAssembler::calculateWarpagePrestress(
                                          (1.0 + gp * sg[k][2] * sg[a][2]) / 8.0;
                         p = p + xa[a] * n;
                     }
-                    const double zk = p[deflAxis] - mid;
+                    const double zk = p[deflAxis] - midAt(p);
                     er.ipStress.push_back(stressAt(zk, kxx, kyy, kxy, gx, gy));
                     if (zk > zMax) { zMax = zk; er.stress = er.ipStress.back(); }
                 }
                 ++perIpCount;
+            } else if (single) {
+                ++singleCarded;
+                singleElforms.insert(elform);
             }
             er.stressTop = er.stress;
             er.stressBottom = er.stress;
@@ -10344,15 +10681,23 @@ bool ModelAssembler::calculateWarpagePrestress(
     for (const auto* e : solids) process(*e, false);
     for (const auto* e : shells) process(*e, true);
 
+    if (thickCols + thinCols > 0) {
+        ConsoleOutput().warning("warpage PID " + pidLabel + ": 두께가 판의 전형 두께(기둥 두께 중앙값 " + std::to_string(typicalT) +
+                                ")와 크게 다른 기둥 " + std::to_string(thickCols + thinCols) + " 개(1.5 배 넘음 " + std::to_string(thickCols) +
+                                " · 0.67 배 밑 " + std::to_string(thinCols) + " — 리브 · 보스 · 계단) — 그 기둥의 중면은 이웃 판 중면 ±T/2 안의 "
+                                "요소로 잡았다(" + std::to_string(plateCols) + " 개 · 못 잡은 " +
+                                std::to_string(thickCols + thinCols - plateCols) + " 개는 제 기둥 전체의 가운데)");
+    }
     if (perIpCount > 0)
-        std::cout << "[INFO] warpage PID " << op.targetPid << ": 두께 방향 한 층뿐인 ELFORM 2 솔리드 요소 " << perIpCount
-                  << " 개는 적분점 8 개마다 썼다(*INITIAL_STRESS_SOLID NINT 8 · 점마다 중면에서 잰 z)\n";
-    const size_t singleLayer = singleIds.size() - perIpCount;
-    if (singleLayer > 0) {
+        std::cout << "[INFO] warpage PID " << pidLabel << ": 두께 방향 한 층뿐인 ELFORM 2 솔리드 요소 " << perIpCount
+                  << " 개는 적분점 8 개마다 썼다(*INITIAL_STRESS_SOLID NINT 8 · 점마다 그 자리 중면에서 잰 z)\n";
+    if (singleCarded > 0) {
+        std::string efs;
+        for (int ef : singleElforms) efs += (efs.empty() ? "" : "·") + std::to_string(ef);
         ConsoleOutput wc;
-        wc.warning("warpage PID " + std::to_string(op.targetPid) + ": 두께 방향 한 층뿐인 솔리드 요소 " + std::to_string(singleLayer) +
-                   " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(ELFORM " + std::to_string(elform) + " — *INITIAL_STRESS_SOLID 를 "
-                   "적분점 하나로 쓴다" + (elform == 3 ? std::string(" · ELFORM 3 은 적분점이 14 개라 8 점으로 쓰지 않는다") : std::string()) +
+        wc.warning("warpage PID " + pidLabel + ": 두께 방향 한 층뿐인 솔리드 요소 " + std::to_string(singleCarded) +
+                   " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(ELFORM " + efs + " — *INITIAL_STRESS_SOLID 를 "
+                   "적분점 하나로 쓴다" + (singleElforms.count(3) ? std::string(" · ELFORM 3 은 적분점이 14 개라 8 점으로 쓰지 않는다") : std::string()) +
                    "). 두께 방향을 2 층 이상으로 나누거나 ELFORM 2(적분점 8 개마다 쓴다) · 셸로 주라");
     }
     return true;
