@@ -699,6 +699,67 @@ async def test_the_rename_round_does_not_wait_on_a_report_linked_after_its_first
         await _drop(uid, sid, [old, new])
 
 
+async def test_the_rename_round_locks_a_report_whose_unlink_record_it_moves(db, monkeypatch):
+    """최종 검토 12-04 — 이름 바뀜 옮기기는 사람이 끊은 기록(끊은 표시를 단 선)도 같은 판을 따라 옮긴다(`_repoint`). 예전엔 잠그는 리포트를
+    살아 있는 선으로만 모아(`_reports_on`) 기록만 가진 리포트는 잠그지 않았다 — 옮기는 사이 사람이 그 리포트를 다시 확정해 기록을 지우면
+    반영이 StaleDataError 로 깨져 그 받기의 층 2 반영 전체가 되돌아갔다. 이제 기록을 가진 리포트도 잠근다 — 다시 확정은 반영이 끝나기를
+    기다렸다가 그때의 상태로 한다."""
+    t = _tag()
+    old, new = f"MRK-{t}", f"MRK2-{t}"
+    uid, sid = await _owner(db)
+    try:
+        await _task(db, old, task_code=f"C-{t}")
+        ru = await _rep(db, uid, sid, project=old, code="dv1")
+        rl = await _rep(db, uid, sid, project=old, code="dv1")
+        async with SessionLocal() as s:
+            for rid in (ru, rl):
+                assert (await onto.set_revision(s, await s.get(ImpactReport, rid), task_key=old, code="dv1",
+                                                source="manual", decided_by="kim@x"))["ok"]
+            assert (await onto.unlink_revision(s, await s.get(ImpactReport, ru), by="kim@x"))["ok"]
+            await s.commit()
+        assert await _marks(ru) == [f"{old}@dv1"]
+        paused, go = asyncio.Event(), asyncio.Event()
+        real_same = onto._same_edge
+
+        async def same_edge(sdb, row, src, dst):                 # 반영이 끊은 기록을 옮기려는 바로 그때 멈춘다
+            if row.deleted and not paused.is_set():
+                paused.set()
+                await go.wait()
+            return await real_same(sdb, row, src, dst)
+
+        monkeypatch.setattr(onto, "_same_edge", same_edge)
+        out: dict = {}
+
+        async def reflect():
+            async with SessionLocal() as s:
+                try:
+                    await sp_core.save_rows(s, onto.TYPE_TASK, [{"key": new, "label": new, "status": "active",
+                                                                 "updated_at": "T2", "renamed_from": old,
+                                                                 "previous_keys": [old], "properties": {}}])
+                    out["reflect"] = await onto.reflect_after_sync(s)
+                except Exception as exc:                         # noqa: BLE001 — 깨지면 그 모양을 단언에 보인다
+                    out["reflect"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+                finally:
+                    await s.rollback()                           # 이 이름 바뀜은 남기지 않는다(공유 DB)
+
+        async def relink(other):                                 # 사람이 끊은 리포트를 다른 판으로 다시 확정 — 끊은 기록을 지운다
+            return await onto.set_revision(other, await other.get(ImpactReport, ru), task_key=old, code="dv2",
+                                           source="manual", decided_by="lee@x")
+
+        tr = asyncio.create_task(reflect())
+        await asyncio.wait_for(paused.wait(), 15)
+        th = asyncio.create_task(_in_other_session(relink))
+        done, _ = await asyncio.wait({th}, timeout=1.0)          # 잠갔으면 반영이 끝나기 전에는 끝날 수 없다
+        go.set()
+        await asyncio.wait_for(asyncio.gather(tr, th), 30)
+        assert isinstance(out["reflect"], dict), f"반영이 깨졌다: {out}"
+        assert not done, "다시 확정이 반영이 옮기는 중인 끊은 기록의 리포트를 기다리지 않았다"
+        assert th.result()[0] == "ok" and th.result()[1]["ok"], th.result()
+        assert (await _live(ru), await _marks(ru)) == ([f"{old}@dv2"], []), "다시 확정이 반영 뒤의 상태로 하지 않았다"
+    finally:
+        await _drop(uid, sid, [old, new])
+
+
 # ── 기계 판에 손 확정 — 그 판에 옛 선으로 얹힌 남의 리포트도 잠근다(재검토 11-15 RF-B-1) ────────────
 
 async def _unstamp(*rids: str) -> None:

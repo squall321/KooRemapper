@@ -1763,13 +1763,15 @@ async def _task_revisions(db, tasks: list[str]) -> list[OntoObject]:
 
 
 async def _reports_on(db, keys: list[str]) -> list[str]:
-    """이 개정들에 살아 있는 선으로 이어진 리포트 id."""
+    """이 개정들에 살아 있는 선으로 이어진 리포트 id — 이 개정을 가리키는 **끊은 기록**(끊은 표시를 단 선)을 가진 리포트도. 옮기기는 그
+    기록도 같은 판을 따라 옮기므로(`_repoint`) 그 리포트도 잠근다 — 예전엔 살아 있는 선만 모아, 잠그지 않은 리포트의 기록을 옮기는 사이
+    사람이 그 리포트를 다시 확정해 기록을 지우면 StaleDataError 로 그 받기의 층 2 반영 전체가 되돌아갔다(최종 검토 12-04)."""
     if not keys:
         return []
     return sorted(set((await db.execute(select(OntoRelation.src_key).where(
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.dst_type == TYPE_REVISION, OntoRelation.dst_key.in_(keys),
-        OntoRelation.deleted.is_(False)))).scalars().all()))
+        or_(OntoRelation.deleted.is_(False), OntoRelation.properties.has_key(UNLINK_MARK))))).scalars().all()))
 
 
 async def _prev_of(db, key: str) -> str:
