@@ -1544,6 +1544,30 @@ def _package_intact(row: SessionFile | None) -> bool:
 
 
 ROWLESS_PACKAGE_MIN_AGE_S = 3600        # 행 없는 꾸러미 파일을 쓸 나이 — 1시간(사용자 결정 12-03 8b)
+REREAD_LOCK_TIMEOUT = "10s"             # 굳히다 깨진 붙이기가 다시 읽기 전에 리포트 행을 다시 잠그며 기다리는 한도(사용자 결정 12-03 8c)
+
+
+async def _settled_reread(db: AsyncSession, report: ImpactReport, rid: str) -> bool:
+    """굳히는 문장(COMMIT)을 보낸 뒤 깨진 붙이기의 다시 읽기 — 리포트 행을 `REREAD_LOCK_TIMEOUT` 한도로 다시 잠그고(되감은 뒤라 새
+    트랜잭션이다) 읽는다(사용자 결정 12-03 8c). 그 굳히기가 서버에서 아직 돌면(응답만 잃었다 · 연결이 먼저 끊겼다) 그것이 리포트 행 잠금을
+    쥐고 있다 — 끝날 때까지(굳든 되감기든) 기다렸다가 읽는다. 바로 읽으면 굳기 전 요약을 보고 「굳지 않았다」 로 읽어 이번 파일을 지운 뒤
+    굳을 수 있었다(굳은 요약이 없는 파일을 가리킨다). 한도 안에 못 잠그거나 리포트가 그사이 지워졌으면 다시 읽지 못한 것이다(거짓 —
+    부르는 쪽이 「실렸는지 모른다」 로 답하고 파일을 지우지 않는다). 읽은 뒤 그 트랜잭션을 굳혀 잠금을 바로 놓는다(쓴 것이 없다 — 세션은
+    굳혀도 객체를 만료하지 않는다). 쥔 채 돌아가면 부르는 쪽이 끝내기 전까지 그 리포트를 고치는 다른 길이 기다렸다."""
+    from sqlalchemy import text
+    try:
+        await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REREAD_LOCK_TIMEOUT})
+        await bridges.lock_report(db, rid)
+        fresh = await bridges.reread(db, report, rid)
+        await db.commit()
+    except Exception:                       # noqa: BLE001 — 한도 · 지워짐 · 끊김 — 다시 읽지 못한 것이다(원래 실패를 가리지 않는다)
+        logger.warning("리포트 %s 를 다시 잠그지 못했다 — 굳었는지 모른다", rid, exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:                   # noqa: BLE001
+            pass
+        return False
+    return fresh
 
 
 def _sweep_rowless_packages(place: Path, rows: list[SessionFile]) -> None:
@@ -1585,8 +1609,9 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
       쓰기가 깨지면 되감고 리포트 객체를 다시 읽어 둔 뒤 이번 디스크 파일을 지우고 `OntoAttachError` — 예전에는 깨진 커밋 뒤 만료된
       객체를 읽다 PendingRollbackError 가 나 정리가 돌지 않았고 파일 행 · 디스크 파일이 남았다(검토 2차 항목 2).
     - ★굳히는 문장(COMMIT)에서 깨지면 굳었는지 모른다(서버는 굳혔는데 응답만 잃을 수 있다) — 다시 읽은 요약이 가리키는 파일 행으로
-      가른다. 이번 파일 행이면 **굳은 것**이라 여느 붙이기처럼 답하고, 붙이기 전 그대로면 굳지 않은 것이라 위와 같다. 다시 읽지도 못하면
-      이번 디스크 파일을 지우지 않고 `OntoAttachError(unknown=True)`. 예전에는 굳은 새 행이 가리키는 새 파일을 지우고 「아무것도 바꾸지
+      가른다. 다시 읽기 전에 리포트 행을 짧은 한도로 다시 잠가 서버에서 아직 도는 굳히기가 끝나기를 기다린다(`_settled_reread` — 사용자
+      결정 12-03 8c). 이번 파일 행이면 **굳은 것**이라 여느 붙이기처럼 답하고, 붙이기 전 그대로면 굳지 않은 것이라 위와 같다. 다시 읽지도
+      못하면(한도를 넘겼다 · 지워졌다 · 끊겼다) 이번 디스크 파일을 지우지 않고 `OntoAttachError(unknown=True)`. 예전에는 굳은 새 행이 가리키는 새 파일을 지우고 「아무것도 바꾸지
       않았다」 로 답했다 — 같은 꾸러미를 다시 붙여도 「이미 실었다」 라 파일이 돌아오지 않았다(검토 3차 11-14 결함 7).
     - ★실패한 붙이기가 지우는 것은 **이번에 쓴 것이 분명한 파일뿐**이다(재검토 11-15 RF-A-1). 되감기 전에 그 자리에 파일이 없었으면(쓰기가
       파일을 만들지 못하고 깨졌다) 지우지 않는다 — 되감은 뒤 그 빈 자리에 선 파일은 뒤의 붙이기 것이다. 굳히다 깨졌는데 다시 읽은 요약이
@@ -1696,7 +1721,8 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
             _drop_package_file(dest, folder=True)
             on_disk = False
         await db.rollback()                 # 굳지 않았으면 파일 행 · 해석 행 · 요약이 함께 되감긴다 — 옛 것이 그대로다
-        fresh = await bridges.reread(db, report, rid)
+        # 굳히는 문장을 보냈으면 리포트 행을 짧게 다시 잠근 뒤 읽는다 — 서버에서 아직 도는 굳히기가 끝나기를 기다린다(8c)
+        fresh = await (_settled_reread(db, report, rid) if file_id is not None else bridges.reread(db, report, rid))
         if file_id is not None and not fresh:
             # 굳히다 깨졌고 다시 읽지도 못했다 — 굳었으면 새 파일 행이 이 파일을 가리키므로 지우지 않는다(굳지 않았으면 행 없는 파일이 남는다)
             raise OntoAttachError(bridges.short_error(exc), unknown=True) from exc

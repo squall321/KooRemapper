@@ -1729,6 +1729,72 @@ async def test_an_attach_whose_commit_landed_but_lost_its_answer_is_an_attach(db
 
 
 @ON_SESSION_LOOP
+@pytest.mark.parametrize("bound", ["waits", "gives_up"])
+async def test_an_attach_rereads_only_after_a_commit_still_running_on_the_server_has_landed(db, monkeypatch, bound):
+    """사용자 결정 12-03 8c — 굳히는 문장(COMMIT)이 서버에서 아직 도는데 연결이 먼저 끊기면(응답을 잃었다) 붙이기는 리포트 행을 짧은 한도로
+    다시 잠근 뒤 읽는다. 그 굳히기가 리포트 행 잠금을 쥐고 있어 끝날 때까지 기다린다 — 굳으면 여느 붙이기로 답하고 파일이 남는다. 예전엔
+    바로 읽어 굳기 전 요약을 보고 「굳지 않았다」 로 읽어 이번 파일을 지운 뒤 그 굳히기가 굳었다(굳은 요약이 없는 파일을 가리켰다). 한도를
+    넘기면(gives_up — 한도를 시험에서 줄인다) 다시 읽지 못한 것이다 — 「실렸는지 모른다」 이고 파일을 지우지 않는다(굳은 요약이 가리킨다).
+
+    서버에서 도는 굳히기는 그 리포트 행의 미뤄진 제약 트리거(pg_sleep)로 만든다 — 클라이언트 쪽 소켓을 닫아도 서버는 굳힌다."""
+    import asyncio
+    from sqlalchemy import text
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    fn, trg = f"koorm_test_slow_{uid}", f"koorm_test_slow_{uid}"
+    if bound == "gives_up":
+        monkeypatch.setattr(svc, "REREAD_LOCK_TIMEOUT", "300ms")
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await db.execute(text(f"create function {fn}() returns trigger language plpgsql as $$ begin "     # 트랜잭션에 한 번만 2초
+                              "if current_setting('koorm_test.slept', true) is distinct from '1' then "
+                              "perform set_config('koorm_test.slept', '1', true); perform pg_sleep(2); end if; "
+                              "return null; end $$"))
+        await db.execute(text(f"create constraint trigger {trg} after update on impact_reports deferrable initially deferred "
+                              f"for each row when (new.id = '{rid}') execute function {fn}()"))
+        await db.commit()
+        raw = _variant("서버에서 아직 굳히는 판")
+        real_commit = db.commit
+
+        async def commit_still_running():
+            monkeypatch.setattr(db, "commit", real_commit)
+            conn = (await (await db.connection()).get_raw_connection()).driver_connection
+            job = asyncio.ensure_future(real_commit())
+            await asyncio.sleep(0.5)            # 서버는 굳히는 중(트리거의 pg_sleep) — 리포트 행 잠금을 쥐고 있다
+            conn.terminate()                    # 클라이언트 쪽만 끊는다 — 서버는 끝까지 굳힌다
+            try:
+                await job
+            except BaseException:               # noqa: BLE001
+                pass
+            raise ConnectionError("굳히는 중 연결 끊김(시험)")
+        monkeypatch.setattr(db, "commit", commit_still_running)
+        if bound == "waits":
+            got = await svc.attach_ontology(db, rep, raw)
+            assert got["already"] is False and got["sha256"] == hashlib.sha256(raw).hexdigest() != first["sha256"], got
+            from app.database import SessionLocal
+            async with SessionLocal() as other:     # 다시 잠근 행을 쥔 채 돌아오지 않는다 — 다른 길이 바로 잠근다
+                await other.execute(select(ImpactReport.id).where(ImpactReport.id == rid).with_for_update(nowait=True))
+                await other.rollback()
+            path = await _stored_file(db, got)
+        else:
+            with pytest.raises(svc.OntoAttachError) as err:
+                await svc.attach_ontology(db, rep, raw)
+            assert err.value.unknown is True, str(err.value)
+            await db.rollback()
+            await asyncio.sleep(2.5)            # 그 굳히기가 끝난다
+            stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
+            path = await _stored_file(db, stored)
+        assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == hashlib.sha256(raw).hexdigest(), \
+            "굳은 요약이 가리키는 파일이 없다"
+    finally:
+        await db.rollback()
+        await db.execute(text(f"drop trigger if exists {trg} on impact_reports"))
+        await db.execute(text(f"drop function if exists {fn}()"))
+        await db.commit()
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
 async def test_an_attach_whose_commit_died_before_landing_changes_nothing(db, monkeypatch):
     """굳히다 깨졌고 굳지 않았으면(연결이 COMMIT 앞에서 끊김) 다시 읽은 요약이 옛 것이다 — 이번 디스크 파일을 걷고 OntoAttachError
     (`unknown` 거짓). 옛 꾸러미 · 행 · 파일이 그대로다. 굳히다 깨진 것을 모두 굳었다고 읽으면 옛 요약을 새 붙이기의 답으로 돌려준다."""
@@ -1951,15 +2017,15 @@ async def test_a_lost_commit_answer_keeps_the_file_a_later_attach_put_on_the_sam
         x_raw, y_raw = _variant("응답을 잃은 X"), _variant("그 틈에 굳은 Y")
         x_sha = hashlib.sha256(x_raw).hexdigest()
         later: dict = {}
-        real_reread = br.reread
+        real_reread = svc._settled_reread       # 굳히는 문장을 보낸 뒤의 다시 읽기 — 리포트 행을 다시 잠근 뒤 읽는다(12-03 8c)
 
         async def others_first(dbx, report, rid_):
-            monkeypatch.setattr(br, "reread", real_reread)
-            for raw in (y_raw, x_raw):          # 되감은 뒤 · 다시 읽기 전 — 리포트 잠금은 풀려 있다
+            monkeypatch.setattr(svc, "_settled_reread", real_reread)
+            for raw in (y_raw, x_raw):          # 되감은 뒤 · 다시 잠그기 전 — 리포트 잠금은 풀려 있다
                 async with SessionLocal() as s:
                     later.update(await svc.attach_ontology(s, await s.get(ImpactReport, rid), raw))
             return await real_reread(dbx, report, rid_)
-        monkeypatch.setattr(br, "reread", others_first)
+        monkeypatch.setattr(svc, "_settled_reread", others_first)
         _lose_the_commit_answer(monkeypatch, db)
         with pytest.raises(svc.OntoAttachError) as err:
             await svc.attach_ontology(db, rep, x_raw)
