@@ -29,6 +29,10 @@ struct GridCard {
 // 수는 리더가 담은 PID → ELFORM(`Mesh::partSolidElform`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
 void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn);
 
+// 같은 걸음을 덱 글(한 문자열) 위에서 — 줄 묶음을 만들지 않는다(GridCard::line 은 글의 줄 번호). battery 가 지은 덱을 다시 걸을 때
+// 덱 크기만 한 줄 묶음 사본을 들지 않으려고(2026-12-04 — 줄 묶음으로 걸으니 battery 둘을 얹은 assemble 의 최고 RSS 가 덱 하나만큼 올랐다)
+void forEachGridCardInText(const std::string& text, const Mesh& m, const std::function<void(const GridCard&)>& fn);
+
 // 셸 카드(`thicknessCard` — THICKNESS · BETA · MCID 옵션)의 두께 칸 — THIC1-4, 중간절점(N5-N8)이 있으면 THIC5-8 까지(Vol_I
 // *ELEMENT_SHELL Card 2 · 3 — 실수 칸 폭은 `realFieldWidth`). 빈 칸은 0(설명서 주석 1 — 0 이면 *SECTION_SHELL 두께), 못 읽은 칸은 NaN.
 // 카드가 모자라면(키워드 · 덱 끝) 있는 것만 — 두께 카드가 없는 셸이면 빈 목록

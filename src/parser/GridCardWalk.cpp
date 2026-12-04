@@ -10,25 +10,27 @@
 
 namespace KooRemapper {
 
-void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
-    const int deckFw = deckFieldWidth(L);
+namespace {
+
+// 걸음의 한 줄 — 줄 묶음(forEachGridCard)과 덱 글(forEachGridCardInText)이 같은 규칙으로 걷는다
+struct GridWalk {
     ElementKeywordInfo info;
     bool in = false;
-    int fw = deckFw, remaining = 0;
+    int deckFw = 8, fw = 8, remaining = 0;
     GridCard c;
-    for (size_t i = 0; i < L.size(); ++i) {
-        const std::string& l = L[i];
+
+    void line(const std::string& l, size_t i, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
         const size_t g = l.find_first_not_of(" \t");
         if (deckscan::isKeywordLine(l)) {
             in = gridReaderReadsKeyword(l);
             if (in) info = parseElementKeyword(l);
             fw = keywordFieldWidth(l, deckFw);
             remaining = 0;
-            continue;
+            return;
         }
-        if (!in) continue;
-        if (g != std::string::npos && l[g] == '$') continue;
-        if (g == std::string::npos && remaining == 0) continue;
+        if (!in) return;
+        if (g != std::string::npos && l[g] == '$') return;
+        if (g == std::string::npos && remaining == 0) return;
         if (remaining == 0) {
             c.line = i;
             c.family = info.family;
@@ -45,6 +47,36 @@ void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std
         }
         --remaining;
     }
+};
+
+// 덱 글을 줄마다 — 줄 끝 '\n' 을 떼고(getline 과 같다) 마지막 줄은 '\n' 이 없어도 한 줄
+template <class Fn>
+void eachTextLine(const std::string& text, Fn&& fn) {
+    std::string l;
+    size_t a = 0, i = 0;
+    while (a < text.size()) {
+        size_t b = text.find('\n', a);
+        if (b == std::string::npos) b = text.size();
+        l.assign(text, a, b - a);
+        fn(l, i++);
+        a = b + 1;
+    }
+}
+
+}  // namespace
+
+void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
+    GridWalk w;
+    w.deckFw = w.fw = deckFieldWidth(L);
+    for (size_t i = 0; i < L.size(); ++i) w.line(L[i], i, m, fn);
+}
+
+void forEachGridCardInText(const std::string& text, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
+    std::vector<std::string> kw;   // 덱 칸 폭은 *KEYWORD 줄이 정한다 — 키워드 줄만 모아 정본(deckFieldWidth)에 넘긴다
+    eachTextLine(text, [&](const std::string& l, size_t) { if (deckscan::isKeywordLine(l)) kw.push_back(l); });
+    GridWalk w;
+    w.deckFw = w.fw = deckFieldWidth(kw);
+    eachTextLine(text, [&](const std::string& l, size_t i) { w.line(l, i, m, fn); });
 }
 
 std::vector<double> shellCardThickness(const std::vector<std::string>& L, const GridCard& c) {

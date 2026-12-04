@@ -8,7 +8,6 @@
 #include <vector>
 #include <set>
 #include <map>
-#include <sstream>
 #include <cmath>
 #include <cstdio>
 
@@ -22,7 +21,7 @@ namespace bat {
 //
 // ★2026-12-04 · 리뷰 4 — 예전엔 적층 메시가 요소 번호를 「주머니 셸 → 단위 셀마다 Al 셸 · 양극 솔리드 · 분리막 셸 · 음극 솔리드 · Cu 셸」
 //   차례로 매긴다고 짐작해 번호를 셈했다. tier −1 의 전극은 *ELEMENT_TSHELL 이고 차례도 달라, phase 2 의 *INITIAL_STRAIN_SOLID 5148 개가
-//   셸 1529 · 두께 셸 1045 번호를 가리켰다(솔리드는 하나도 없었다). 이제 지은 덱 글을 공용 격자 카드 걸음(forEachGridCard)으로 읽어
+//   셸 1529 · 두께 셸 1045 번호를 가리켰다(솔리드는 하나도 없었다). 이제 지은 덱 글을 공용 격자 카드 걸음(forEachGridCardInText)으로 읽어
 //   양극 · 음극 PID(bat_pid_stacked)의 요소를 꼴(솔리드 · 셸 · 두께 셸)째 모은다.
 // ─────────────────────────────────────────────────────────────
 std::vector<SwellElement> collectSwellElementsFromDeck(const std::string& deckText, const BatteryConfig& cfg) {
@@ -36,15 +35,10 @@ std::vector<SwellElement> collectSwellElementsFromDeck(const std::string& deckTe
         cteOf[bat_pid_stacked(uc, LT_CAT)] = catCte;
         cteOf[bat_pid_stacked(uc, LT_ANO)] = anoCte;
     }
-    std::vector<std::string> lines;
-    {
-        std::istringstream in(deckText);
-        std::string ln;
-        while (std::getline(in, ln)) lines.push_back(ln);
-    }
+    // 덱 글 위에서 바로 걷는다 — 줄 묶음 사본(덱 크기 + 줄마다 머리)을 만들지 않는다(battery 둘을 얹은 assemble 의 최고 RSS)
     std::vector<SwellElement> result;
     const KooRemapper::Mesh none;
-    KooRemapper::forEachGridCard(lines, none, [&](const KooRemapper::GridCard& c) {
+    KooRemapper::forEachGridCardInText(deckText, none, [&](const KooRemapper::GridCard& c) {
         auto it = cteOf.find(KooRemapper::deckscan::fieldInt(c.f, 1));
         if (it == cteOf.end()) return;
         const SwellKind k = (c.family == KooRemapper::ElemFamily::SHELL)  ? SwellKind::Shell
