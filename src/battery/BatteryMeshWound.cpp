@@ -1,7 +1,6 @@
 #include "BatteryMeshWound.h"
 #include "BatteryWriter.h"
 #include "BatteryIds.h"
-#include "BatterySwelling.h"
 #include <ostream>
 #include <vector>
 #include <array>
@@ -61,9 +60,6 @@ private:
     std::unordered_map<int, XYZ>      trackedPos_;   // nid → position
     std::vector<std::array<int,4>>    pouchSegs_;     // (n1,n2,n3,n4) quads
 
-    // Swelling element tracking (phase==2 && swelling.enabled)
-    std::vector<SwellElement>  swellElems_;
-
     // EM Randles node sets (emRandles=true)
     std::vector<int> emAlNids_;   // SID 201: Al CC inner face outer ring
     std::vector<int> emCuNids_;   // SID 202: Cu CC outer face inner ring
@@ -86,7 +82,6 @@ private:
                           double flat_ratio, int n_str, int n_arc, int ny, double dy);
     void buildTabs(int ny, double dy, double meshSize);
     void buildPcm(double meshSize);
-    void writeSwellingWound();
     void writeEmRandles();
     int addShell(int pid, int n1, int n2, int n3, int n4);
     int addTShell(int pid, int n1, int n2, int n3, int n4,
@@ -459,7 +454,6 @@ void WoundMeshGen::buildFlatCell() {
 
     // Cache half_L for tabs
     jHalfL_ = half_L;
-    bool doSwelling = ((cfg_.phase == 2 || cfg_.mode == "swell") && cfg_.swelling.enabled && cfg_.solidElectrode && !cfg_.useDynain);
 
     // ── Core fill: electrolyte solid in the inner core void ───
     // Fill h=0..coreH with electrolyte. Split into layers to avoid
@@ -553,11 +547,7 @@ void WoundMeshGen::buildFlatCell() {
                 int n_total = (n_arc > 0) ? (2*n_str + 2*n_arc) : (2*(n_str+1));
                 if (cfg_.solidElectrode) {
                     out_ << "*ELEMENT_SOLID\n";
-                    int eidBefore = nextEid_;
                     solidFromGrids(PID_W_CAT, innerGrid, outerGrid, n_total, ny);
-                    if (doSwelling)
-                        for (int e = eidBefore; e < nextEid_; ++e)
-                            swellElems_.push_back({e, cfg_.swelling.nmcCte});
                 } else {
                     out_ << "*ELEMENT_TSHELL\n";
                     tshellFromGrids(PID_W_CAT, innerGrid, outerGrid, n_total, ny);
@@ -604,11 +594,7 @@ void WoundMeshGen::buildFlatCell() {
                 int n_total = (n_arc > 0) ? (2*n_str + 2*n_arc) : (2*(n_str+1));
                 if (cfg_.solidElectrode) {
                     out_ << "*ELEMENT_SOLID\n";
-                    int eidBefore = nextEid_;
                     solidFromGrids(PID_W_ANO, innerGrid, outerGrid, n_total, ny);
-                    if (doSwelling)
-                        for (int e = eidBefore; e < nextEid_; ++e)
-                            swellElems_.push_back({e, cfg_.swelling.graphiteCte});
                 } else {
                     out_ << "*ELEMENT_TSHELL\n";
                     tshellFromGrids(PID_W_ANO, innerGrid, outerGrid, n_total, ny);
@@ -1286,8 +1272,6 @@ void WoundMeshGen::buildSpiralCell() {
     cuCCPids_ = {PID_W_CU};
     jHalfL_   = half_L;
 
-    bool doSwelling = ((cfg_.phase == 2 || cfg_.mode == "swell") && cfg_.swelling.enabled && cfg_.solidElectrode && !cfg_.useDynain);
-
     cellPids_ = {PID_W_AL, PID_W_CAT, PID_W_SEP, PID_W_ANO, PID_W_CU};
 
     out_ << "$\n$ --- Wound Layers (Spiral/Conformal) ---\n$\n";
@@ -1322,11 +1306,7 @@ void WoundMeshGen::buildSpiralCell() {
                 shellFromGrid(PID_W_CAT, outerGrid, n_total, ny);  // approx midplane
             } else if (cfg_.solidElectrode) {
                 out_ << "*ELEMENT_SOLID\n";
-                int eidBefore = nextEid_;
                 solidFromGrids(PID_W_CAT, alGrid, outerGrid, n_total, ny);
-                if (doSwelling)
-                    for (int e = eidBefore; e < nextEid_; ++e)
-                        swellElems_.push_back({e, cfg_.swelling.nmcCte});
             } else {
                 out_ << "*ELEMENT_TSHELL\n";
                 tshellFromGrids(PID_W_CAT, alGrid, outerGrid, n_total, ny);
@@ -1362,11 +1342,7 @@ void WoundMeshGen::buildSpiralCell() {
                 shellFromGrid(PID_W_ANO, anoInGrid, n_total, ny);
             } else if (cfg_.solidElectrode) {
                 out_ << "*ELEMENT_SOLID\n";
-                int eidBefore = nextEid_;
                 solidFromGrids(PID_W_ANO, anoInGrid, anoOutGrid, n_total, ny);
-                if (doSwelling)
-                    for (int e = eidBefore; e < nextEid_; ++e)
-                        swellElems_.push_back({e, cfg_.swelling.graphiteCte});
             } else {
                 out_ << "*ELEMENT_TSHELL\n";
                 tshellFromGrids(PID_W_ANO, anoInGrid, anoOutGrid, n_total, ny);
@@ -1420,14 +1396,6 @@ void WoundMeshGen::buildSpiralCell() {
         else                     buildSideImpactor();
         buildGroundPlate();
     }
-}
-
-// ─────────────────────────────────────────────────────────────
-// writeSwellingWound — INITIAL_STRAIN_SOLID for electrode elements
-// ─────────────────────────────────────────────────────────────
-void WoundMeshGen::writeSwellingWound() {
-    if (swellElems_.empty()) return;
-    writeSwellingStrains(out_, swellElems_, cfg_.swelling.soc);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1718,7 +1686,6 @@ MeshStats WoundMeshGen::build() {
     flushSets();
     if (cfg_.airbagFill) writeAirbag();
     if (cfg_.emRandles)  writeEmRandles();
-    if (!swellElems_.empty()) writeSwellingWound();
     flushContacts();
 
     MeshStats st;

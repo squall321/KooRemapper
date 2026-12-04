@@ -532,6 +532,18 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             console.println("[battery]   swelling: thermal expansion (wound)");
         }
 
+        // ★부풂 초기 변형률(2026-12-04 · 사용자 결정 「권취도 쓴다」) — 적층과 같은 규칙: 지은 덱에서 양극 · 음극 요소를 꼴째 모아 꼴마다
+        //   그 키워드로, 두께 방향(요소마다 덱 좌표로 잰다)의 ε_t 를 전역 텐서로 쓴다. 예전엔 솔리드 전극만 메시를 지으며 번호를 모아 전역
+        //   ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(all_shell)은 쓰지 않았다. 켜는 조건은 예전 권취 그대로(phase 2 ·
+        //   mode: swell 둘 다 — swelling.enabled · dynain 사슬이 아닐 때)
+        if ((cfg.phase == 2 || cfg.mode == "swell") && cfg.swelling.enabled && !cfg.useDynain) {
+            auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
+            bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%zu", elems.size());
+            console.println(std::string("[battery]   swelling elements : ") + buf);
+        }
+
         out << "*END\n";
         text = out.str();
 
