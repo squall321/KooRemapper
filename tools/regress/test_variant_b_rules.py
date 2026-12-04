@@ -6,10 +6,12 @@
 
   δ6a 물려주기 규칙은 뜻이 정해지지 않은 것을 rc 1 로 두었다. 사용자가 δ6a 설계 권고를 모두 받았다.
     B-1 셸 COMPOSITE 의 차수 바꿈(convert quad8 · tria6 · elform 올림 · 내림)은 같은 요소 — 층 카드(MID · THICK · B) 그대로 Card 1 의 절점만
+    B-2 fillet 의 야코비안 고침이 변환 옵션 육면체(`_H8TOH20` …)를 사면체로 나누면 자식은 `_TET4TOTET10`(예전엔 rc 1)
 
 무엇을 보나.
   B-1 ★quad8 — COMPOSITE 셸 둘(층 둘 · 셋)이 8 절점 Card 1(새 중간절점은 모서리 가운데 1e-9) · 층 줄 원문 그대로 · info --strict rc 0
       · elform 2 로 내리면 4 절점 · 층 줄 그대로 · tria6 — 삼각형 COMPOSITE 도 층 줄 그대로
+  B-2 ★fillet — 뒤집힌 `_H8TOH20` 육면체의 사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에(4 절점 · N4 겹침 · 부피 양) · 부모 카드 없음
 
 usage: test_variant_b_rules.py <KooRemapper 바이너리>
 """
@@ -101,6 +103,25 @@ def comp_cards(rows):
     return out
 
 
+def deck_h8toh20_inverted():
+    pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    inv = (5, 6, 7, 8, 1, 2, 3, 4)   # 위아래를 바꾼 뒤집힌 육면체
+    return "\n".join(["*KEYWORD", "*NODE"] + [node_line(k + 1, p) for k, p in enumerate(pts)] + [
+        "*PART", "conv", "%10d%10d%10d" % (1, 1, 1),
+        "*SECTION_SOLID", "%10d%10d" % (1, 23),
+        "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.8e-9, 210000.0, 0.3),
+        "*ELEMENT_SOLID_H8TOH20", "%8d%8d" % (1, 1), "".join("%8d" % v for v in inv),
+        "*END", ""])
+
+
+def tet_volume(xyz, ns):
+    a, b, c, d = (xyz[n] for n in ns[:4])
+    u = [b[k] - a[k] for k in range(3)]
+    v = [c[k] - a[k] for k in range(3)]
+    w = [d[k] - a[k] for k in range(3)]
+    return (u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0])) / 6.0
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -135,6 +156,25 @@ def main():
         cc = comp_cards(block(read(os.path.join(d, "dn.k")) if rc == 0 else "", "*ELEMENT_SHELL_COMPOSITE"))
         check("B-1 ★elform 2 내림 — 4 절점 · 층 줄 그대로", rc == 0 and len(cc.get(1, ([], []))[0]) == 4 and cc.get(2, ([], []))[1] == [PLY1, PLY2],
               (rc, cc, out[-200:]))
+
+        print("[B-2] fillet — 변환 옵션 육면체의 사면체 자식")
+        write(os.path.join(d, "h.k"), deck_h8toh20_inverted())
+        write(os.path.join(d, "f.yaml"), "base_model: h.k\noutput: f\noperations:\n  - type: fillet\n    target_pid: 1\n    radius: 0.001\n"
+              "    smooth_iter: 0\n    fix_jacobian: true\n")
+        rc, out = run(binary, d, "assemble", "f.yaml")
+        t = read(os.path.join(d, "f.k")) if rc == 0 else ""
+        rows = block(t, "*ELEMENT_SOLID_TET4TOTET10")
+        xyz = nodes_of(t)
+        tets = []
+        for i in range(0, len(rows) - 1, 2):
+            f1 = [int(rows[i][k:k + 8]) for k in range(0, 16, 8)]
+            ns = [int(rows[i + 1][k:k + 8]) for k in range(0, 64, 8)]
+            tets.append((f1, ns))
+        check("B-2 rc 0(예전엔 「육면체를 사면체로 나누면 변환 옵션의 꼴이 맞지 않는다」 rc 1)", rc == 0, out[-300:])
+        check("B-2 ★사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에 · PID 1 · 4 절점 + N4 겹침 · 부피 양",
+              len(tets) >= 1 and all(f1[1] == 1 and ns[4:] == [ns[3]] * 4 and tet_volume(xyz, ns) > 0 for f1, ns in tets), (rows, out[-200:]))
+        check("B-2 부모(EID 1)의 *ELEMENT_SOLID_H8TOH20 카드가 없다", not [r for r in block(t, "*ELEMENT_SOLID_H8TOH20") if r[:8].strip() == "1"],
+              block(t, "*ELEMENT_SOLID_H8TOH20"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

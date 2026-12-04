@@ -64,6 +64,9 @@ public:
     bool variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo = std::string());
     // 쪼갠 자식(addedElements_ · addedShellElements_ 의 EID) → 부모(변형 요소 · baseMesh_ EID) — 쓰기가 부모의 키워드 · 덧카드째 쓴다
     std::unordered_map<int, int> addedVariantFrom_;
+    // 자식의 키워드가 부모와 다를 때 그 자식 → 변형 키워드 차례(Mesh::variantKeywords) — fillet 이 변환 옵션 육면체(`_H8TOH20` …)를 나눈 사면체
+    //   자식은 `_TET4TOTET10`(2026-12-04 · δ6a 설계 「권고대로 모두」)
+    std::unordered_map<int, int> addedVariantKw_;
     // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 와 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
     //   요소 EID → 덱의 그 카드(블록 키워드 · 칸 폭 · Card 1 뒤 줄들). refine 이 쪼갠 자식에 물려줄 때 쓴다(shellOptSourceOf 가 처음 부를 때 짓는다)
     struct ShellOptSrc {

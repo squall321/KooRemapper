@@ -730,7 +730,9 @@ std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::strin
     if (split) {
         if (dof) return kw + " — DOF 스칼라 절점(NS)을 쪼갠 자식 요소에 나눌 뜻이 정해지지 않았다";
         if (nodeCount) return kw + " — 2차 요소(절점 수 옵션)를 쪼개 2차 자식을 짓지 않는다";
-        if (conversion && op == InheritOp::Fillet) return kw + " — 육면체를 사면체로 나누면 변환 옵션의 꼴이 맞지 않는다";
+        // 변환 옵션 육면체(`_H8TOH20` …)를 사면체로 나누면 자식은 사면체의 변환 옵션 `_TET4TOTET10` 을 받는다(2026-12-04 · δ6a 설계 「권고대로
+        //   모두」 — 쓰기가 키워드를 바꿔 쓴다 · addedVariantKw_). 다른 옵션과 쌓은 꼴은 바꿀 짝이 정해지지 않았다
+        if (conversion && op == InheritOp::Fillet && opts.size() > 1) return kw + " — 변환 옵션을 다른 옵션과 쌓은 꼴은 사면체 자식의 키워드가 정해지지 않았다";
         (void)ortho;
         return std::string();
     }
@@ -6292,7 +6294,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (it == addedVariantFrom_.end()) return;
             const auto* v = baseMesh_.variantOf(it->second);
             if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) return;
-            groups[{v->kw, v->fw}].push_back({child, it->second});
+            const auto ko = addedVariantKw_.find(child);   // 자식의 키워드가 부모와 다르다(fillet 의 변환 옵션 사면체 — 2026-12-04)
+            groups[{ko != addedVariantKw_.end() ? ko->second : v->kw, v->fw}].push_back({child, it->second});
         };
         for (const auto& ae : addedElements_) if (!removedElementIds_.count(ae.id)) collect(ae.id);
         for (const auto& se : addedShellElements_) if (!removedElementIds_.count(se.id)) collect(se.id);
@@ -20148,8 +20151,16 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
         auto& elem = baseMesh_.elements.at(eid);
         const size_t before = addedElements_.size();
         int nTets = splitHex(elem.nodeIds, elem.partId);
-        if (baseMesh_.variantOf(eid))   // 변형 부모 — 사면체 자식이 키워드 · 덧카드를 받는다
-            for (size_t k = before; k < addedElements_.size(); ++k) addedVariantFrom_[addedElements_[k].id] = eid;
+        if (const auto* v = baseMesh_.variantOf(eid)) {   // 변형 부모 — 사면체 자식이 키워드 · 덧카드를 받는다
+            // 변환 옵션 육면체의 사면체 자식은 `*ELEMENT_SOLID_TET4TOTET10`(같은 일을 하는 사면체의 변환 옵션 · Vol_I *ELEMENT_SOLID Remark 1)
+            const bool conv = v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+                              parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
+            const int tetKw = conv ? baseMesh_.variantKeywordIndex("*ELEMENT_SOLID_TET4TOTET10") : -1;
+            for (size_t k = before; k < addedElements_.size(); ++k) {
+                addedVariantFrom_[addedElements_[k].id] = eid;
+                if (conv) addedVariantKw_[addedElements_[k].id] = tetKw;
+            }
+        }
         removedElementIds_.insert(eid);
         if (nTets > 0) splitCount++;
         else removedCount++;
