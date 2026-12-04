@@ -1910,6 +1910,29 @@ async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db)
         await db.rollback()
 
 
+async def test_an_unlink_record_wins_over_a_live_line_in_both_machine_linkers(db):
+    """사용자 결정 12-03 — 끊은 기록과 살아 있는 선이 함께 있는 꼴(손으로 만든 꼴)에서는 기록이 이긴다. 자동 잇기는 원래 기록을 먼저 봐
+    `skipped_unlinked` 였는데, 반입 · 메타 고침의 잇기는 「이미 그 판에 이어져 있다」 를 먼저 봐 `already` 로 지나갔다 — 두 기계 길이 같은
+    리포트를 달리 말했다. 이제 둘 다 기록을 먼저 본다. 아무것도 쓰지 않는다."""
+    t = _tag()
+    a = f"ULW-{t}"
+    try:
+        _, s = await _owner(db)
+        await _task(db, a)
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r))["key"] == f"{a}@dv1"
+        db.add(OntoRelation(relation=onto.REL_MEASURED, src_type=onto.TYPE_REPORT, src_key=r.id, dst_type=onto.TYPE_REVISION,
+                            dst_key=f"{a}@pv1", source="dynaforge", deleted=True,
+                            properties={onto.UNLINK_MARK: "2026-12-03T00:00:00+00:00", "unlinked_by": "kim@x"}))
+        await db.flush()
+        got = await onto.link_from_eng_meta(db, r)
+        assert (got["ok"], got["error"]) == (False, "unlinked"), got
+        assert (await onto.auto_link_tasks(db, report_ids=[r.id]))["skipped_unlinked"] == 1
+        assert await _linked(db, r.id) == [f"{a}@dv1"] and [m.dst_key for m in await onto.unlink_rows(db, r.id)] == [f"{a}@pv1"]
+    finally:
+        await db.rollback()
+
+
 async def test_the_resolved_branch_still_refuses_a_confirmed_and_an_unlinked_report(db):
     """풀리는 이름의 길도 `set_revision` 의 거절을 그대로 지난다 — 사람이 이 리포트를 다른 판에 확정했으면 `kept_manual`, 사람이
     끊었으면 `unlinked`. 거절된 길은 판을 만들지 않는다."""

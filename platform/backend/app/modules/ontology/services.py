@@ -485,6 +485,12 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
     # 리포트 행을 먼저 잠그고 그 뒤에 선을 읽는다(다른 모든 길과 같은 차례 — `lock_reports`). 이미 그 판에만 이어져 있으면 쓰지
     # 않는다 — 「이미 바르게 이은 선은 그대로 둔다」(자동 잇기의 `already` 와 같은 판정 · 같은 차례: 사람 선인지 보기 전에 가른다).
     await lock_reports(db, [report.id])
+    if await unlink_rows(db, report.id):
+        # 끊은 기록이 있으면 그 기록이 이긴다 — 선이 살아 있어도(손으로 만든 꼴) 「이미 이어져 있다」 로 지나가지 않는다(사용자 결정 12-03 —
+        # 자동 잇기의 `skipped_unlinked` 와 같은 판정 · 예전엔 이 길만 `already` 였다). 거절 글은 `set_revision` 의 것과 같다
+        return {"ok": False, "error": "unlinked",
+                "detail": "사람이 이 리포트의 개정 연결을 끊었다 — 기계는 다시 잇지 않는다"
+                          "(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇는다)"}
     live = set((await db.execute(select(OntoRelation.dst_key).where(
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.src_key == str(report.id), OntoRelation.deleted.is_(False)))).scalars().all())
