@@ -401,6 +401,8 @@ async def test_the_return_links_the_task_and_keeps_it_on_the_job(db, owner, slur
         # 인제스트 때 잇기가 먼저 이었다(11-12 결정 — 예전엔 글자 그대로의 「과제코드@판」 에 잇고 반입 뒤 잇기가 옮겨 `linked` 1 이었다)
         assert (links["scope"], links["reports"], links["linked"], links["already"]) == ("reports", 1, 0, 1), links
         assert not [w for w in job.warnings or [] if "과제 잇기" in w]
+        from app.modules.jobs.schemas import external_summary   # get_job 의 external — 가린 사본(사용자 결정 12-03)
+        assert external_summary(job.external_kind, job.external_ref)["task_links"] == links
         rid = job.external_ref["report_ids"][0]
         edges = (await db.execute(select(OntoRelation.dst_key).where(
             OntoRelation.relation == "measured_at", OntoRelation.src_key == rid))).scalars().all()

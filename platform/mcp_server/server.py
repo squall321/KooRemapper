@@ -345,7 +345,7 @@ _CORE_JOB_FIELDS = {
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
     "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state(loaded · absent · no_field · failed · "
-                "unknown — 실렸는지 모른다), why?}, images?} — 로컬 잡은 null.",
+                "unknown — 실렸는지 모른다), why?}, task_links?, images?} — 로컬 잡은 null.",
 }
 _CORE_MESSAGE_FIELD = {"message": "백엔드가 돌려준 결과 문구."}
 ListOperationsRow = _shape("ListOperationsRow", {
@@ -833,7 +833,8 @@ async def get_job(
 ) -> GetJobOut:
     """잡 하나의 상태 · 진행률 · 종료 코드 · 산출 파일 id · 경고를 돌려준다 — run_operation 뒤 끝났는지 볼 때 되풀이해 부른다.
 
-    산출 파일의 이름 · meta 는 get_job_outputs, 세션의 잡 이력은 list_session_jobs, 취소는 cancel_job. 내 잡만 볼 수 있다.
+    산출 파일의 이름 · meta 는 get_job_outputs, 세션의 잡 이력은 list_session_jobs, 취소는 cancel_job. 잡 주인 · 세션이 보이는 사람 ·
+    낸 자동 실행의 사람이 본다.
 
     반환: id · session_id · operation · args · resolved_cmd · status(queued · running · succeeded · failed · canceled) ·
     progress(0~100) · exit_code · input_file_ids · output_file_ids · error_summary · warnings · created_at · started_at ·
@@ -844,11 +845,10 @@ async def get_job(
       로컬 잡은 null. ontology.state 는 다섯 — loaded · absent(꾸러미 없음) · no_field(옛 작성기) · failed(안 실렸다 · why) ·
       unknown(실렸는지 모른다 · why — 싣다 깨졌거나 꾸러미 단계가 끝나기 전 · 그사이 끊김, report_cae 로 확인). 같은 잡 키의
       리포트가 이미 있어 반입하지 않고 닫은 잡은 그 리포트의 꾸러미 상태다(실렸으면 loaded, 아니면 unknown). 반입된 리포트는
-      `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
-      실어 온 후처리 예약이면 `external.images` 도 온다 — `post`(리포트를 만든 노드의 후처리 SIF `{from, node, present, size,
-      sha256, version}` · 리포트 노드를 모르면 `{from: null, node, why}`) · `manifest_node_pre`(매니페스트를 쓴 노드에 깔려 있던
-      전처리 SIF `{node, present, size, sha256, version, kooremapper_commit}` — 배포 상태이고 전처리가 실제로 쓴 판의 증거가
-      아니다). 없으면 칸이 없다(모르는 것 ≠ 없음).
+      `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 반입한 후처리 예약은 `external.task_links`(반입 뒤 과제
+      잇기의 수 — 업로드 응답의 task_links 와 같은 꼴), 매니페스트가 이미지 출처를 실어 왔으면 `external.images` — `post`(리포트
+      노드의 후처리 SIF `{from, node, present, size, sha256, version}` · 노드를 모르면 `{from: null, node, why}`) ·
+      `manifest_node_pre`(매니페스트 노드에 깔린 전처리 SIF — 배포 상태, 쓴 판의 증거가 아니다)도 온다. 없으면 칸이 없다.
     · include_logs=true 면 logs(마지막 4000자) · logs_truncated(앞이 잘렸으면 true) · logs_total_chars 가 붙는다."""
     job = await _get(ctx, f"/jobs/{_seg(job_id)}")
     if include_logs and isinstance(job, dict):

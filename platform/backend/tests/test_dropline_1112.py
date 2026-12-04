@@ -61,6 +61,21 @@ def test_a_loaded_package_has_no_why_and_a_missing_one_is_null():
     assert d["external"] == {"kind": "stcx_mcp", "cluster_state": None, "ontology": None}
 
 
+def test_the_return_task_links_go_out_as_a_redacted_copy_and_only_when_recorded():
+    """7-1 반입 뒤 과제 잇기의 결과(원장 `task_links`)는 `external.task_links` 로 — 같은 `redact` 를 거친 사본(사용자 결정 12-03 · 예전엔
+    DB 에서만 읽을 수 있었다). 원장에 없으면 칸도 없다."""
+    links = {"scope": "reports", "reports": 1, "linked": 0, "already": 1, "refused": [
+        {"report": "R1", "why": f"OSError: {Path.home()}/x 를 못 열었다 — a@b.com"}]}
+    ext = JobRead.model_validate(_job(external_kind="kooslurm_return",
+                                      external_ref={"ontology": {"state": "loaded"}, "task_links": links})).model_dump()["external"]
+    got = ext["task_links"]
+    assert (got["scope"], got["linked"], got["already"]) == ("reports", 0, 1), got
+    why = got["refused"][0]["why"]
+    assert str(Path.home()) not in why and "<home>" in why and "a@b.com" not in why, why
+    assert "task_links" not in JobRead.model_validate(_job(external_kind="kooslurm_return",
+                                                           external_ref={"cluster_state": "RUNNING"})).model_dump()["external"]
+
+
 def test_a_local_job_has_no_external_summary():
     assert JobRead.model_validate(_job()).model_dump()["external"] is None
 
