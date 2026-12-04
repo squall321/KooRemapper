@@ -149,3 +149,21 @@
   보이는(hidden) 합친 재사용은 가리지 않음(merged_tasks 가 빼는 것과 같게) · 메타 저장 직후 지워짐은 성공 대신 404 · 합쳐진 재사용 X 의 key
   글은 코어 다리에서 N 에 긋지 않음(합쳐진 코어 객체의 key 글이 원래 그렇다). 전체 회귀 1550 통과(supervisor_log 넷만 — 작업 트리에 .env
   없음) · MCP 계약 · 자동 · 경계 37 · SP 받는 쪽 미바뀜(f530538 · 키트 2026-11-28).
+
+## 10. 사용자 결정 열째 묶음(12-04 — 파이썬 고침 · C++ δ5 · 콘솔 U4 에서)
+- 반영 실패 「늘 건너뜀」 — 층 2 반영이 깨지면 미룬 이름 바뀜이 있든 없든 그 받기 뒤 자동 잇기 회차를 건너뛴다(skipped=reflect_deferred ·
+  받기 결과는 「확인 필요」). 고른 읽기 셋 「그대로」 — hidden 합친 재사용은 가리지 않음 · 메타 저장 직후 지워지면 404 · 코어 다리도
+  합친 재사용 key 를 옛 key 로 잇지 않음.
+- D17 뒤따름 「넷 다」 — 변형 요소 물려주기 규칙(refine · convert · split · restack · merge · elform · fillet · tetremesh · meshfix) ·
+  COMPOSITE 를 아는 걸음 전부(cnrb2spring · 단독 merge · hfdamp · cclip · warpage 층 두께 합) · `_DOF` 스칼라 절점 읽기(이월 적용) ·
+  2차 · 두께 셸 기존 결함(unfold ELFORM 23 맨 카드 · 2차 솔리드 · 두께 셸 disconnect).
+- 방향 벡터 「형상과 함께 돌린다」 — map · bend · unfold · warpage 가 ORTHO 의 A · D 를 요소의 국소 회전으로 돌린다. BETA 는 요소 기준.
+- 2차 offset 「중간절점까지 잇는다」 — 원천이 2차 솔리드(_H20 · ELFORM 23)면 돋는 층도 2차로 짓고 붙는 면의 중간절점을 나눠 쓴다.
+- B18 「다양체 고침까지 짓는다」 · TetGen 「배포에 켠다」 — NODE 고리 모드의 다양체 수리를 짓고 호환 빌드에 TetGen 을 넣는다(AGPL v3 의무는
+  사용자 판단). B+ 는 잰 이득이 없다(δ5 측정).
+- 대시 · 빈칸 · 탭 「이것도 rc 1」 — `- \tx` 도 PyYAML 처럼 rc 1. 권취 조건 「적층과 맞춘다」. 확인 둘 「그대로」 — TSHELL_COMPOSITE ·
+  SHELL_COMPOSITE_LONG 포함 · map · unfold 의 COMPOSITE 셸 거절.
+- config 감싸기 「바이너리가 감싸기를 안다」 — D12 가 맨 위 `config:` 감싸기를 아는 키로 보고 그 안을 잰다(argbuild 그대로). 바이너리는
+  이미 감싼 설정을 풀어 읽는다(12-04 잼).
+- 키 표 「채우고 바이너리와 대조 시험」 — 카탈로그에 빠진 키를 채우고(C++ 갈래), D12 아는 키 표에 있는데 카탈로그에 없으면 빨간 시험.
+  표 없는 op 14 는 손으로. 예제 65 경고 0 을 관문으로.
