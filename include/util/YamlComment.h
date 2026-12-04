@@ -208,7 +208,7 @@ inline bool yamlScanTabIndent(std::istream& f, std::string& badLine) {
 }
 
 // 경로판(파일을 여는 op 모두가 파싱 전에 부르는 공용 앞선 검사)은 YamlLogicalLines.h 에 있다 — 탭 들여쓰기에 더해
-// 논리 줄 잇기(여러 줄 값)를 못 하는 꼴도 여기서 rc 1 로 멈춘다(2026-12-04).
+// 논리 줄 잇기(여러 줄 값)를 못 하는 꼴 · 경로 키의 제어 문자도 여기서 rc 1 로 멈춘다(2026-12-04).
 
 // YAML 안의 상대 경로는 그 YAML 파일이 있는 폴더(configDir, 끝 슬래시 없음) 기준으로 푼다.
 // 절대 경로는 그대로 두고, 작업 폴더(CWD)로 되돌아가지 않는다. 예전엔 일부 op 이 '/' 없는
@@ -339,7 +339,7 @@ inline std::string yamlDecodeQuotedScalar(const std::string& v) {
     }
     for (size_t i = 0; i < body.size(); ++i) {
         if (body[i] != '\\') { out += body[i]; continue; }
-        if (++i >= body.size()) break;
+        if (++i >= body.size()) { out += '\\'; break; }   // 끝에 홀로 남은 역슬래시는 글자
         char c = body[i];
         int hex = (c == 'x') ? 2 : (c == 'u') ? 4 : (c == 'U') ? 8 : 0;
         if (hex > 0) {
@@ -350,7 +350,11 @@ inline std::string yamlDecodeQuotedScalar(const std::string& v) {
                 ++got;
             }
             if (got == hex) yamlAppendUtf8(out, cp);
-            else out += c;               // 자릿수가 모자라면 이스케이프가 아니다 — 글자 그대로
+            else {                       // 자릿수가 모자라면 이스케이프가 아니다 — 역슬래시 · 글자 · 읽은 자리 그대로
+                out += '\\';
+                out += c;
+                for (int k = got; k > 0; --k) out += body[i - k + 1];
+            }
             continue;
         }
         switch (c) {
@@ -367,7 +371,9 @@ inline std::string yamlDecodeQuotedScalar(const std::string& v) {
             case '_':  yamlAppendUtf8(out, 0xA0); break;
             case 'L':  yamlAppendUtf8(out, 0x2028); break;
             case 'P':  yamlAppendUtf8(out, 0x2029); break;
-            default:   out += c; break;  // \" \\ \/ \<공백> 와 모르는 이스케이프는 글자 그대로
+            case '"': case '\\': case '/': case ' ': case '\t':
+                out += c; break;         // \" \\ \/ \<공백> \<탭> 은 그 글자
+            default:   out += '\\'; out += c; break;   // YAML 이 정하지 않은 이스케이프 — 역슬래시째 둔다
         }
     }
     return out;

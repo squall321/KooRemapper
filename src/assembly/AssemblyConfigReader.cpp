@@ -190,7 +190,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     // Collect all lines first (needed for multi-line block lookahead)
     // ★논리 줄로 모은다(2026-12-04 · YamlLogicalLines.h) — 여러 줄 흐름 목록 · 접힌 평문 · 접힌 따옴표를 한 줄로 잇고, 카드 키가 아닌
     //   블록 스칼라('notes: |')는 한 줄 따옴표 값으로 바꾼다(내용 줄을 키로 읽지 않는다). 카드 블록은 줄째 그대로 — 아래 카드 규칙이 읽는다.
-    //   이을 수 없는 꼴은 여기서 rc 1(탭 검사와 같은 자리)
+    //   이을 수 없는 꼴 · 경로 · 제목 키의 제어 문자는 여기서 rc 1(탭 검사와 같은 자리)
     std::vector<std::string> lines;
     {
         std::vector<std::string> raw;

@@ -56,6 +56,41 @@ inline std::string yamlDoubleQuote(const std::string& s) {
     return o + "\"";
 }
 
+// 제어 문자(C0 · DEL)가 들었는가 — 파일 이름 · 경로 · 카드 글에 쓰면 안 되는 글자
+inline bool yamlHasControlChar(const std::string& s) {
+    for (unsigned char c : s)
+        if (c < 0x20 || c == 0x7f) return true;
+    return false;
+}
+
+// 값이 파일 이름 · 경로 · 카드 글(제목 · 키워드)로 쓰이는 키인가 — 모든 op 이 같은 이름을 같은 뜻으로 쓴다.
+// 이름 그대로 든 것과 꼬리(_file · _path · _dir · _deck · _mesh · _title · _prefix)로 가린다
+inline bool yamlIsPathOrTextKey(const std::string& key) {
+    static const char* const names[] = {
+        // 경로 · 파일 이름
+        "model", "base_model", "output", "input", "mesh", "file", "deck", "plan", "report", "fragment", "fragment_map",
+        "range_diff", "entities", "old_deck", "new_deck", "reference", "ref", "curve", "groups", "folded", "material_db",
+        "dynain", "dat", "flat_detail", "detail_flat", "flat_stack", "bent", "bent_shell", "shell_bent", "compare",
+        "free_output", "include",
+        // 카드 글 — 파트 · 층 · 접촉 제목, 키워드 줄
+        "title", "part_title", "name", "title_prefix", "heading", "keyword", "keywords"};
+    for (const char* n : names)
+        if (key == n) return true;
+    static const char* const tails[] = {"_file", "_path", "_dir", "_deck", "_mesh", "_title", "_prefix"};
+    for (const char* t : tails) {
+        const std::string ts(t);
+        if (key.size() > ts.size() && key.compare(key.size() - ts.size(), ts.size(), ts) == 0) return true;
+    }
+    return false;
+}
+
+// 제어 문자 거절 글 — 끝은 늘 「Windows 경로는 작은따옴표로」(사용자 결정 2026-12-04)
+inline std::string yamlControlCharMessage(const std::string& key, int lineNo) {
+    return "YAML " + std::to_string(lineNo) + "번째 줄: " + key +
+           " 값에 제어 문자(줄바꿈 · 탭 · CR 등)가 있다 — 파일 이름 · 경로 · 카드 글에 쓸 수 없다. 큰따옴표 안의 역슬래시는 "
+           "이스케이프로 풀린다(\\n · \\t · \\r · \\b · \\a …) — Windows 경로는 작은따옴표로";
+}
+
 namespace yaml_logical_detail {
 
 // 한 줄의 구조 — 들여쓰기 · 대시 · 키 · 값 자리
@@ -375,9 +410,10 @@ inline bool decodeBlock(const std::vector<std::string>& lines, size_t li, int n,
 
 // 원문 줄(BOM · CR 을 뗀 줄)을 논리 줄로. lineOf[k] 는 논리 줄 k 가 시작한 원문 줄 번호(1부터).
 // keepBlockKeys 의 블록 스칼라는 줄째 그대로, 그 밖의 블록은 한 줄 큰따옴표 값으로. 이을 수 없으면 false + err.
+// checkControl 이면 경로 · 이름 · 카드 글 키(yamlIsPathOrTextKey)의 푼 값에 제어 문자가 있을 때도 거절한다.
 inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<std::string>& out,
                              std::vector<int>& lineOf, std::string& err,
-                             const std::vector<std::string>& keepBlockKeys = {}) {
+                             const std::vector<std::string>& keepBlockKeys = {}, bool checkControl = true) {
     using namespace yaml_logical_detail;
     out.clear();
     lineOf.clear();
@@ -507,6 +543,19 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             }
         }
 
+        if (checkControl && s.hasKey && yamlIsPathOrTextKey(s.key)) {
+            const LineShape ls = shapeOf(logical);
+            const std::string v = yamlTrimEdges(yamlStripComment(logical.substr(ls.valueAt)));
+            std::vector<std::string> vals;
+            if (v.size() >= 2 && v.front() == '[' && v.back() == ']') vals = yamlFlowListItems(v.substr(1, v.size() - 2));
+            else vals.push_back(yamlDecodeQuotedScalar(v));
+            for (const auto& one : vals) {
+                if (yamlHasControlChar(one)) {
+                    err = yamlControlCharMessage(s.key, (int)i + 1);
+                    return false;
+                }
+            }
+        }
         out.push_back(logical);
         lineOf.push_back((int)i + 1);
         i = endLine;
@@ -536,8 +585,8 @@ inline bool yamlLogicalText(const std::string& raw, std::string& text, std::stri
 }
 
 // ── 공용 앞선 검사(경로판) ─────────────────────────────────────────────────
-// 파일을 여는 op 모두가 파싱 전에 부른다. 찾으면 true + badLine 에 까닭 — 탭이면 「N번째 줄: <줄>」, 논리 줄 잇기
-// 거절이면 「YAML …」(yamlTabIndentMessage 가 그대로 낸다). 블록 스칼라는 카드 키만 줄째 둔다고 보고 잰다.
+// 파일을 여는 op 모두가 파싱 전에 부른다. 찾으면 true + badLine 에 까닭 — 탭이면 「N번째 줄: <줄>」, 논리 줄 잇기 ·
+// 제어 문자 거절이면 「YAML …」(yamlTabIndentMessage 가 그대로 낸다). 블록 스칼라는 카드 키만 줄째 둔다고 보고 잰다.
 // 검사를 위해 설정 파일을 '한 번 더' 여는 것이므로, 되감을 수 없는 입력(파이프, 프로세스 치환 <(...), /dev/stdin)이면
 // 그 한 번이 전부다. 그런 입력은 검사가 스트림을 먹어 뒤따르는 파서가 빈 설정을 보고 "'model' not specified" 로 끝나므로,
 // 아예 훑지 않고 통과시킨다 — 검사는 되감을 수 있는 보통 파일에서만 돈다(그때 잇기 거절은 YamlIn 이 낸다).
