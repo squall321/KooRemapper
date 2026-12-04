@@ -23,6 +23,10 @@
   O-9 같은 상자 +normal 에 region(bbox_zmin 1.9 — 윗면 넷만) → 열린 면이라 rc 0 · 윗면 넷을 +z 로
   O-10 ★material_cards 두 층 +normal · yz 면 셸 판(법선 +x) → 둘째 층도 +x 로 첫 층 위에(첫 층의 방향을 물려받는다 — 예전엔 둘째 층의
       원천(첫 층 솔리드)이 닫혀 (0, 0, 1)로 떨어져 옆면 둘을 +z 로) · xy 면 판 +normal · -normal 은 예전과 같다
+  O-11 ★사면체 · 쐐기(퇴화 육면체로 담긴다 — 삼각형 면이 한 절점을 두 번 쓴다) — 맞닿은 안쪽 면을 바깥면으로 세지 않는다(2026-12-04 ·
+      리뷰 1 — 면 열쇠가 겹친 절점을 하나로). 사면체 둘(맞닿은 면이 z = 0) +z → 바깥면 6 · 45° 안인 면이 없어 rc 1(예전엔 안쪽 면을
+      +z 로 밀어 rc 0) · 2×2×2 상자를 Kuhn 사면체 48 개로 +z · +x → 바깥면 48 · 쪽 면 8 개만 · 새 요소가 겹치지 않는다(예전엔 바깥면
+      72 · 12 개) · 쐐기 16 개(상자를 반씩) +z → 바깥면 32 · 윗면 삼각형 8 개
 
 usage: test_offset_solid_faces.py <KooRemapper 바이너리>
 """
@@ -145,6 +149,49 @@ def yz_plate():
             e += 1
             L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in (nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1))))
     L += ["*PART", "plate", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f" % 0.1,
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def two_tets():
+    """맞닿은 면(1, 2, 3 — z = 0)을 나눈 사면체 둘 — 위(꼭짓점 z = 1) · 아래(z = −1). 퇴화 육면체 꼴(절점 4 를 다섯 번)."""
+    pts = [(0, 0, 0), (1, 0, 0), (0.5, 1, 0), (0.5, 0.5, 1), (0.5, 0.5, -1)]
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % ((i,) + p) for i, p in enumerate(pts, start=1)]
+    L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % n for n in (1, 2, 3, 4, 4, 4, 4, 4)),
+          "%8d%8d" % (2, 1) + "".join("%8d" % n for n in (1, 3, 2, 5, 5, 5, 5, 5)),
+          "*PART", "tets", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 10),
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def split_box(kind):
+    """2×2×2 상자(한 변 1)를 Kuhn 사면체(육면체마다 여섯 · 이웃 면이 맞는다) 또는 쐐기(육면체마다 둘 — z 로 세운 삼각기둥)로."""
+    nid = lambda i, j, k: 9 * k + 3 * j + i + 1
+    L = ["*KEYWORD", "*NODE"]
+    for k in range(3):
+        for j in range(3):
+            for i in range(3):
+                L.append("%8d%16.6f%16.6f%16.6f" % (nid(i, j, k), float(i), float(j), float(k)))
+    L.append("*ELEMENT_SOLID")
+    e = 0
+    for k in range(2):
+        for j in range(2):
+            for i in range(2):
+                v = [nid(i + a, j + b, k + c) for c in (0, 1) for b in (0, 1) for a in (0, 1)]   # v[a + 2b + 4c]
+                if kind == "tet":
+                    # 몸 대각선 0 → 7 을 나눠 가진 여섯 — 축 차례(순열)마다 0 → 한 축 → 두 축 → 7
+                    for p in ((1, 2, 4), (1, 4, 2), (2, 1, 4), (2, 4, 1), (4, 1, 2), (4, 2, 1)):
+                        a, b = p[0], p[0] + p[1]
+                        t = [v[0], v[a], v[b], v[7]]
+                        e += 1
+                        L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in t + [t[3]] * 4))
+                else:
+                    for tri in ((0, 1, 3), (0, 3, 2)):
+                        bot = [v[q] for q in tri]
+                        top = [v[q + 4] for q in tri]
+                        e += 1
+                        L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in bot + [bot[2]] + top + [top[2]]))
+    L += ["*PART", "split", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 10 if kind == "tet" else 15),
           "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
     return "\n".join(L) + "\n"
 
@@ -292,6 +339,27 @@ def main():
                   "(예전엔 둘째 층이 +z 옆면 둘)" if tag == "yzP" else "(예전과 같다)"),
                   ok and counts == {10: 4, 11: 4} and got == {k: (list(v[0]), list(v[1])) for k, v in want.items()}
                   and not negative_jacobians(binary, d, "out.k"), (rc, counts, got, out[-300:]))
+        print("[O-11 사면체 · 쐐기의 안쪽 삼각형 면]")
+        d = stage(root, "o11two", deck_text=two_tets())
+        with open(os.path.join(d, "o.yaml"), "w") as f:
+            f.write(offset_yaml("+z"))
+        rc, out = run(binary, d, "offset", "o.yaml")
+        check("★사면체 둘(맞닿은 면 z = 0) +z — 바깥면 6 · 45° 안인 면이 없어 rc 1 · 산출 없음(예전엔 안쪽 면을 밀어 rc 0)",
+              rc == 1 and "6 surface faces" in out and "45° 안" in out and not os.path.exists(os.path.join(d, "out.k")),
+              (rc, [l for l in out.splitlines() if "surface faces" in l or "ERROR" in l]))
+        for kind, direction, total, want in (("tet", "+z", 48, 8), ("tet", "+x", 48, 8), ("wedge", "+z", 32, 8)):
+            d = stage(root, "o11%s%s" % (kind, direction[1]), deck_text=split_box(kind))
+            with open(os.path.join(d, "o.yaml"), "w") as f:
+                f.write(offset_yaml(direction))
+            rc, out = run(binary, d, "offset", "o.yaml")
+            deck = os.path.join(d, "out.k")
+            nodes, new = new_part(deck) if rc == 0 and os.path.exists(deck) else ({}, [])
+            ax = "xyz".index(direction[1])
+            # 새 요소의 바깥 끝(+축 쪽 절점)이 모두 2.5 — 그 쪽 면만 0.5 밀었다 · 안쪽 면을 민 요소가 없다
+            lo_ok = all(max(nodes[n][ax] for n in ns) == 2.5 and min(nodes[n][ax] for n in ns) == 2.0 for _kw, _p, ns in new)
+            check("★%s %s — 바깥면 %d 가운데 그 쪽 %d 개만(예전엔 안쪽 면까지) · 새 요소가 모두 %s = 2 ~ 2.5" % (kind, direction, total, want, "xyz"[ax]),
+                  rc == 0 and ("%d / %d" % (want, total)) in out and len(new) == want and lo_ok,
+                  (rc, len(new), [l for l in out.splitlines() if "45°" in l or "ERROR" in l]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

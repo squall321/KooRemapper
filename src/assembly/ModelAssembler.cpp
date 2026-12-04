@@ -11383,6 +11383,17 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 
 // ========== PHASE 5: SURFACE EXTRACTION ==========
 
+// 면 열쇠 — 절점 번호를 줄 세우고 겹친 번호는 하나로(남는 칸은 0). ★2026-12-04 · 리뷰 1(D13) — 사면체 · 쐐기는 퇴화 육면체로 담겨
+//   삼각형 면이 네 칸 가운데 한 절점을 두 번 쓰는데, 어느 절점이 겹치는지가 요소마다 달라 정렬만 한 열쇠는 두 요소가 나눠 가진 안쪽
+//   면을 서로 다른 면으로 봤다 — 안쪽 면이 바깥면으로 세어져 돌출됐다(사면체 둘: 맞닿은 면을 +z 로 밀어 rc 0)
+static std::array<int, 4> offsetFaceKey(std::array<int, 4> f) {
+    std::sort(f.begin(), f.end());
+    const auto end = std::unique(f.begin(), f.end());
+    std::array<int, 4> k = {0, 0, 0, 0};
+    std::copy(f.begin(), end, k.begin());
+    return k;
+}
+
 void ModelAssembler::extractSourceSurface(int sourcePid,
                                          std::vector<ShellElement>& surfaceShells) {
 
@@ -11428,10 +11439,8 @@ void ModelAssembler::extractSourceSurface(int sourcePid,
             std::array<int,4> originalWinding = {faceNodes[0], faceNodes[1],
                                                   faceNodes[2], faceNodes[3]};
 
-            // Sort for canonical key
-            std::sort(faceNodes.begin(), faceNodes.end());
-            std::array<int,4> key = {faceNodes[0], faceNodes[1],
-                                     faceNodes[2], faceNodes[3]};
+            // Sort for canonical key — 겹친 절점은 하나로(삼각형 면 · offsetFaceKey)
+            const std::array<int,4> key = offsetFaceKey(faceNodes);
 
             if (faceToElem.find(key) == faceToElem.end()) {
                 faceToElem[key] = {1, originalWinding};
@@ -11456,9 +11465,7 @@ void ModelAssembler::extractSourceSurface(int sourcePid,
             std::array<int,4> originalWinding = {faceNodes[0], faceNodes[1],
                                                   faceNodes[2], faceNodes[3]};
 
-            std::sort(faceNodes.begin(), faceNodes.end());
-            std::array<int,4> key = {faceNodes[0], faceNodes[1],
-                                     faceNodes[2], faceNodes[3]};
+            const std::array<int,4> key = offsetFaceKey(faceNodes);   // 겹친 절점은 하나로(삼각형 면)
 
             if (faceToElem.find(key) == faceToElem.end()) {
                 faceToElem[key] = {1, originalWinding};
@@ -11497,9 +11504,7 @@ bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellEleme
         if (e.type == ElementType::QUAD4) return;
         const Vector3D c = computeElementCenter(e);
         for (int fi : e.getValidFaceIndices()) {
-            auto f = e.getFaceNodeIds(fi);
-            std::sort(f.begin(), f.end());
-            auto& o = owner[{f[0], f[1], f[2], f[3]}];
+            auto& o = owner[offsetFaceKey(e.getFaceNodeIds(fi))];   // extractSourceSurface 와 같은 열쇠(삼각형 면은 겹친 절점 하나로)
             if (o.first++ == 0) o.second = c;
         }
     };
@@ -11522,9 +11527,7 @@ bool ModelAssembler::selectSolidFacesAlong(int sourcePid, std::vector<ShellEleme
     Vector3D areaSum(0, 0, 0);
     double areaAbs = 0.0;
     for (const auto& sh : surface) {
-        std::array<int, 4> k = {sh.nodeIds[0], sh.nodeIds[1], sh.nodeIds[2], sh.nodeIds[3]};
-        std::sort(k.begin(), k.end());
-        auto it = owner.find(k);
+        auto it = owner.find(offsetFaceKey({sh.nodeIds[0], sh.nodeIds[1], sh.nodeIds[2], sh.nodeIds[3]}));
         if (it == owner.end() || it->second.first != 1) {   // 셸 · 표면 원천 면 — 그대로 둔다
             kept.push_back(sh);
             continue;
