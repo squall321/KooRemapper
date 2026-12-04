@@ -10,7 +10,8 @@
       out 에 쓰는데 outsubfaces(out) 가 잡은 trifacelist(subfaces->items × 3) 너머를 쓴다(heap-buffer-overflow · tetgen.cxx 34458).
       같은 길이 작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. → 스위치 F(면 · 모서리 출력 없음)로 그 길을 건너뛴다.
     · 그 길에 들어선 것은 꼭짓점 고리 패치였다 — `generate` 의 납작한 사면체 덱(저장소 wd_flat_tet.k · arc30_flat_tet.k …)은 칸마다
-      같은 다섯 사면체 나눔이라 이웃 칸의 면 대각선이 엇갈린 틈 난 덱이다. 면 고리는 틈을 못 건너 한 칸에 머물지만 꼭짓점 고리는 틈을
+      같은 다섯 사면체 나눔이라 이웃 칸의 면 대각선이 엇갈린 틈 난 덱이었다(2026-12-04 δ7b 부터 칸마다 방향을 번갈아 맞물린다 — P-6 은
+      옛 나눔의 덱을 이 시험이 지어 쓴다). 면 고리는 틈을 못 건너 한 칸에 머물지만 꼭짓점 고리는 틈을
       건너 엇갈린 두 삼각형을 같이 경계로 넘겼고, 그 패치 경계는 다양체도 아니다. → 꼭짓점 고리 패치의 다양체 고침(채우기 · 덜기).
   재다가 함께 본 기존 결함 둘(두 고리 모두 · 두 백엔드 모두).
     · 패치가 서로 겹쳤다 — 뒤 패치의 고리가 앞 패치의 요소까지 넓혀 그 자리를 둘이 다시 채웠다(흔든 tetramesh 부피 521.6 → 766.2 ·
@@ -27,7 +28,8 @@
   P-3 ~ P-8  TetGen 을 넣은 빌드에서만(안 넣은 빌드는 SKIP 으로 찍는다).
     P-3 · P-4  흔든 Kuhn 상자(안쪽 절점만)를 두 고리로 — rc 0 · 부피 그대로 · 뒤집힌 사면체 0 · 셋 넘게 쓰인 면 0.
     P-5        파트가 바둑판인 상자 — 꼭짓점 고리 패치가 모서리로 꼬집혀 다양체 고침이 돈다(「repaired 1, left 0」) · 패치 성공.
-    P-6        틈 난 덱(저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로 — rc 0(예전 SIGABRT) · tetgen-tmpfile_skipped.* 없음.
+    P-6        틈 난 덱(옛 generate 나눔 — 칸마다 같은 다섯 사면체, 이 시험이 짓는다)을 꼭짓점 고리 · tetgen 으로 — rc 0(예전 SIGABRT) ·
+               TetGen 이 자기 교차로 실패한 패치가 있다(그 길을 지났다) · tetgen-tmpfile_skipped.* 없음.
     P-7        안쪽 절점 하나를 패치 밖으로 민 상자 — TetGen 이 그 점을 안 쓴다. 스위치 J 없이는 뒤집힌 사면체 6(번호가 밀렸다).
     P-8        tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<비>/<각> · 2026-12-04 δ7b — 예전엔 읽기만 하고 넘기지 않아 0 과 18 의 산출이
                같았다). 흔든 Kuhn 6³ · node 고리 — 18 이 0 보다 최소 이면각 10° 밑 사면체가 적다 · 기본값은 /10.00.
@@ -44,8 +46,6 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 
 FAILS, OKS, SKIPS = [], [], []
 FACES = ((1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1))
@@ -179,6 +179,31 @@ def cfg(d, name, model, backend, mode, extra=""):
     return name
 
 
+def cracked_deck(path, nx, ny, nz, h=(5.0, 7.0, 0.5)):
+    """옛 generate 나눔(칸마다 같은 다섯 사면체 — 모서리 0 · 2 · 5 · 7 + 가운데 1-3-4-6)의 틈 난 덱 — 이웃 칸이 맞닿은 사각 면을 다른 대각선으로
+    나눈다(2026-12-04 전 저장소 wd_flat_tet.k 와 같은 꼴)."""
+    def nid(i, j, k):
+        return 1 + i + (nx + 1) * (j + (ny + 1) * k)
+    L = ["*KEYWORD", "*NODE"]
+    for k in range(nz + 1):
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                L.append("%8d%16.9e%16.9e%16.9e" % (nid(i, j, k), i * h[0], j * h[1], k * h[2]))
+    L.append("*ELEMENT_SOLID")
+    e = 0
+    for k in range(nz):
+        for j in range(ny):
+            for i in range(nx):
+                n = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                     nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                for t in ((0, 1, 3, 4), (1, 2, 3, 6), (1, 4, 5, 6), (3, 4, 6, 7), (1, 3, 4, 6)):
+                    e += 1
+                    q = [n[x] for x in t]
+                    L.append("%8d%8d" % (e, 1) + "".join("%8d" % v for v in q + [q[3]] * 4))
+    L += ["*PART", "p", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 10), "*END"]
+    open(path, "w").write("\n".join(L) + "\n")
+
+
 def has_tetgen(binary):
     """이 빌드에 TetGen 이 들었나 — TetGen 만 가진 글이 바이너리에 있나(도구가 하는 말과 따로 본다)."""
     with open(binary, "rb") as f:
@@ -270,12 +295,14 @@ def main():
             vol, inv, over = tet_stats(os.path.join(d, "c.k")) if rc == 0 else (0, -1, -1)
             check("바둑판 상자 — 부피 216 그대로 · 셋 넘게 쓰인 면 0", abs(vol - 216.0) < 1e-6 and over == 0, (vol, inv, over))
 
-            print("P-6  틈 난 덱(generate 의 납작한 사면체 — 저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로")
-            shutil.copy(os.path.join(REPO, "wd_flat_tet.k"), os.path.join(d, "wd.k"))
+            print("P-6  틈 난 덱(옛 generate 나눔 — 칸마다 같은 다섯 사면체)을 꼭짓점 고리 · tetgen 으로")
+            cracked_deck(os.path.join(d, "wd.k"), 20, 5, 2)
             for mode in ("node", "face"):
                 rc, out = run(binary, d, "tetremesh", cfg(d, "w_%s.yaml" % mode, "wd.k", "tetgen", mode,
-                                                          "selection:\n  mode: explicit_ids\n  element_ids: [100, 500, 1500, 2500, 3500]\n"))
+                                                          "selection:\n  mode: explicit_ids\n  element_ids: [100, 300, 500, 700, 900]\n"))
                 check("%s 고리 — rc 0(예전 꼭짓점 고리는 SIGABRT 134 — TetGen 실패 길의 힙 넘침)" % mode, rc == 0, "rc=%d %s" % (rc, out[-400:]))
+                if mode == "node":
+                    check("node 고리 — TetGen 이 자기 교차로 실패한 패치가 있다(code=3 — 그 길을 지났다)", "code=3" in out, out[-400:])
             stray = [f for f in os.listdir(d) if "skipped" in f]
             check("작업 폴더에 tetgen-tmpfile_skipped.* 가 없다(실패 길이 쓰던 곁 파일)", not stray, stray)
 

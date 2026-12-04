@@ -170,21 +170,33 @@ Mesh ExampleMeshGenerator::generateFlatTetMesh(const ExampleMeshConfig& config) 
         // Hex node indices (0-7)
         const auto& n = hex.nodeIds;
 
-        // Split hex into 5 tets using the standard decomposition
-        // This decomposition ensures consistent orientation across adjacent hexes
+        // Split hex into 5 tets — corner tets at 0 · 2 · 5 · 7 around the central 1-3-4-6:
         // Tet 1: 0-1-3-4
         // Tet 2: 1-2-3-6
         // Tet 3: 1-4-5-6
         // Tet 4: 3-4-6-7
         // Tet 5: 1-3-4-6 (central tet connecting the others)
-
-        std::array<std::array<int, 4>, 5> tetNodes = {{
-            {n[0], n[1], n[3], n[4]},
-            {n[1], n[2], n[3], n[6]},
-            {n[1], n[4], n[5], n[6]},
-            {n[3], n[4], n[6], n[7]},
-            {n[1], n[3], n[4], n[6]}
-        }};
+        // ★칸마다 방향을 번갈아(2026-12-04 · 사용자 결정 「칸마다 방향을 번갈아」). 이 나눔은 여섯 면을 대각선 1-3 · 4-6 · 1-4 · 3-6 · 3-4 · 1-6
+        //   으로 나눈다 — 이웃 칸이 같은 나눔이면 맞닿은 사각 면을 서로 다른 대각선으로 나눠 맞물리지 않았다(틈 난 덱: 한 번만 쓰인 안쪽 면 ·
+        //   tetremesh 꼭짓점 고리 패치가 꼬집히고 TetGen 이 자기 교차로 실패했다). (i+j+k) 가 홀수인 칸은 x 로 거울에 비춘 나눔(모서리
+        //   사면체 1 · 3 · 4 · 6 · 가운데 0-2-5-7 — 대각선 0-2 · 5-7 · 0-5 · 2-7 · 0-7 · 2-5)을 쓴다 — 짝 · 홀 칸이 맞닿은 면의 대각선이 같다.
+        //   거울 나눔은 꼭짓점 차례를 둘 바꿔 부피 부호를 지킨다. 사면체 수는 그대로 칸마다 다섯.
+        const bool odd = hex.indexAssigned && ((hex.i + hex.j + hex.k) % 2 != 0);
+        std::array<std::array<int, 4>, 5> tetNodes = odd
+            ? std::array<std::array<int, 4>, 5>{{
+                  {n[0], n[1], n[2], n[5]},
+                  {n[3], n[0], n[2], n[7]},
+                  {n[5], n[0], n[4], n[7]},
+                  {n[5], n[2], n[7], n[6]},
+                  {n[2], n[0], n[5], n[7]}
+              }}
+            : std::array<std::array<int, 4>, 5>{{
+                  {n[0], n[1], n[3], n[4]},
+                  {n[1], n[2], n[3], n[6]},
+                  {n[1], n[4], n[5], n[6]},
+                  {n[3], n[4], n[6], n[7]},
+                  {n[1], n[3], n[4], n[6]}
+              }};
 
         for (int t = 0; t < 5; ++t) {
             Element tet;

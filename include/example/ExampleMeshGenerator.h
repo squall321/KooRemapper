@@ -125,7 +125,8 @@ public:
 
     /**
      * Generate a flat tetrahedral mesh (for mapping test)
-     * Each hexahedron is split into 5 tetrahedra
+     * Each hexahedron is split into 5 tetrahedra — cells with odd (i+j+k) use the mirrored split so neighbouring
+     * cells cut their shared quad along the same diagonal (conforming mesh · 2026-12-04)
      */
     Mesh generateFlatTetMesh(const ExampleMeshConfig& config);
 
