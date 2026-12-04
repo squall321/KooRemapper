@@ -24,7 +24,9 @@
   N-7 ★모르는 플래그(`--strict-nowrite` 오타 · `-x`) — 네 명령 모두 rc 1 · 「Unknown option: <플래그>」 · 아무것도 쓰지 않는다(2026-12-04 · 리뷰 —
       예전엔 설정 경로 뒤의 오타를 말없이 버려 플래그 없이 돌았다 · extract-surface · neutralaxis 의 모르는 플래그와 같은 규칙)
   N-8 ★operations[] 항목 안의 `strict_no_write: true` — 맨 위 키라 항목 안에서는 읽지 않는다 · 경고 한 줄 「맨 위 키 strict_no_write 는
-      operations[] 항목 안에서 읽지 않는다」(D12 꼴 · 예전엔 아는 키라 말없이 버렸다) · 플래그 없는 것과 같이 덱을 쓰고 rc 1
+      operations[] 항목 안에서 읽지 않는다」(D12 꼴 · 예전엔 아는 키라 말없이 버렸다) · 플래그 없는 것과 같이 덱을 쓰고 rc 1 ·
+      다섯 키(strict_no_write · base_model · dynamic_relaxation · dynain_embed · flatten_includes) 모두 키마다 한 줄이고 글에 「맨 위로
+      옮겨라」(사용자 결정 2026-12-04 「경고만」 — rc 그대로)
   S-2 ★곁 파일 자리(2026-12-04 · 리뷰) — 진단 셋 자리에 미리 둔 끊긴 링크는 남기고(「남김」) 그 링크로 이 실행이 만든 파일은 지운다(예전엔
       링크를 지우고 만든 파일은 남겼다) · 같은 셋을 두 이름(dw/x · ./dw/x)으로 쓰면 하나로 보아 다 지운다(예전엔 뒤 이름을 「실행 전부터
       있던 것」 으로 보아 남겼다) · 실행 전부터 있던 셋을 두 이름으로 쓰면 다 남긴다
@@ -234,6 +236,21 @@ def item_key(binary, root):
     check("★N-8 항목 안 strict_no_write — 경고 「맨 위 키 strict_no_write 는 operations[] 항목 안에서 읽지 않는다」 · 덱을 쓰고 rc 1",
           rc == 1 and "맨 위 키 strict_no_write 는 operations[] 항목 안에서 읽지 않는다" in out and os.path.exists(os.path.join(d, "a.k")),
           (rc, out[-400:]))
+    # 사용자 결정 2026-12-04 「경고만」 — 다섯 키 모두 키마다 한 줄 · 글에 「맨 위로 옮겨라」 · rc 그대로(0) · 덱은 맨 위 키대로
+    d = os.path.join(root, "itemkey5")
+    os.makedirs(d)
+    write(os.path.join(d, "box.yaml"), BOX)
+    run(binary, d, "generate", "box", "box.yaml")
+    keys = ["strict_no_write: true", "base_model: none.k", "dynamic_relaxation: true", "dynain_embed: true", "flatten_includes: true"]
+    write(os.path.join(d, "a.yaml"), "base_model: box.k\noutput: a\noperations:\n  - type: restack\n    target_pid: 1\n%s"
+          "    direction: z\n    layers:\n%smaterial:\n  E: 210000.0\n  nu: 0.3\n"
+          % ("".join("    " + k + "\n" for k in keys), "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n"))))
+    rc, out = run(binary, d, "assemble", "a.yaml")
+    warns = [l for l in out.splitlines() if "맨 위 키" in l]
+    every = all(sum(1 for l in warns if ("맨 위 키 %s 는" % k.split(":")[0]) in l) == 1 for k in keys)
+    check("★N-8 다섯 키 — 키마다 경고 한 줄 · 글에 「맨 위로 옮겨라」 · rc 0 · 덱 a.k",
+          rc == 0 and len(warns) == 5 and every and all("맨 위로 옮겨라" in l for l in warns) and os.path.exists(os.path.join(d, "a.k")),
+          (rc, warns, out[-300:]))
 
 
 def side_paths(binary, root):

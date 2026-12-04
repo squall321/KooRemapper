@@ -115,7 +115,7 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    그 밖의 값은 종료 코드 1(단독 op 의 dynain_embed 도 — 2026-12-04). 단독 op 의 flatten_includes 만 경고 뒤 거짓\n";
     os << "  - target_pid · target_pids: all · N · N-M · [N, …](따옴표 칸 '2' 도). 못 읽는 값 · 빈 목록 [] · 둘 함께는 종료 코드 1\n";
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
-    os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다.\n";
+    os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
     os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";
     os << "  - YAML 들여쓰기에 탭은 못 쓴다 — [ERROR] + 종료 코드 1 (파일 전체 검사. '|' 블록 안 줄도 공백)\n";
     os << "    예외: 되감을 수 없는 입력(파이프·프로세스 치환·/dev/stdin)에는 이 검사가 없다\n";

@@ -794,8 +794,8 @@ material:
           "battery 덱의 *CONTROL_* · *DATABASE_* · 고정구 · 경계조건 · 하중도 함께 실린다 — 주 덱에도 있으면 같은 제어 카드가 두 번일 수 있다",
           "  (고르지 않는다 · 어느 것을 남길지는 뒤에 정할 일 · help battery)",
           "맨 위에서만 읽는 키(strict_no_write · base_model · dynamic_relaxation · dynain_embed · flatten_includes)를 operations[] 항목 안에",
-          "  두면 읽지 않고 「맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다」 경고(rc 그대로 · 2026-12-04 — 전엔 경고 없이 버렸다).",
-          "  경고는 설정 오류(rc 1)보다 먼저 찍는다",
+          "  두면 읽지 않고 「맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다 — 맨 위로 옮겨라」 경고(rc 그대로 · 2026-12-04 — 전엔 경고",
+          "  없이 버렸다). 경고는 설정 오류(rc 1)보다 먼저 찍는다",
           "모르는 명령줄 플래그(--strict-no-wirte 같은 오타)는 「Unknown option: X」 rc 1 — 전엔 YAML 이름으로 읽혀 엉뚱한 오류였다(2026-12-04 ·",
           "  restack · cnrb2spring · merge 도)"])
 

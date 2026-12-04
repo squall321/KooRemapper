@@ -441,8 +441,9 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
   (→ 「No parts defined」) · `meshfix` · `tetremesh` 의 `modle:`(→ model 이 없다)처럼 오타가 멈춤의 까닭이면 그 「모르는 키」 줄이 `[ERROR]`
   줄보다 먼저 나옵니다. 이 전 판은 읽기가 오류로 멈추면 모은 경고를 버렸습니다.
 - **`assemble` 의 `operations[]` 항목 안에 둔 맨 위 키**(`strict_no_write` · `base_model` · `dynamic_relaxation` · `dynain_embed` ·
-  `flatten_includes`)는 읽지 않습니다 — 키마다 `[WARN] [assemble] 맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다 — 맨 위에 적어라` 한 줄
-  (2026-12-04 · 종료 코드 그대로). 이 전 판은 아는 키라 경고도 없이 버렸습니다(항목 안 `strict_no_write: true` 가 들지 않았습니다).
+  `flatten_includes`)는 읽지 않습니다 — 키마다 `[WARN] [assemble] 맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다 — 맨 위로 옮겨라` 한 줄
+  (2026-12-04 사용자 결정 「경고만」 · 종료 코드 그대로). 이 전 판은 아는 키라 경고도 없이 버렸습니다(항목 안 `strict_no_write: true` 가 들지
+  않았습니다). 회귀 `test_strict_no_write.py` N-8(다섯 키 모두).
 
 #### (p) 여러 줄로 접힌 값은 YAML 대로 잇는다 (2026-12-04)
 

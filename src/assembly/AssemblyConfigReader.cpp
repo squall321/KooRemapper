@@ -1310,12 +1310,13 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     auto& op = config.operations.back();
                     warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
                     // ★맨 위에서만 읽는 키(2026-12-04 · 리뷰 — `strict_no_write: true` 를 항목 안에 두면 아는 키라 경고도 없이 버려졌다).
-                    //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로). base_model · dynamic_relaxation · dynain_embed ·
+                    //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로 · 사용자 결정 2026-12-04 「경고만」 — 글에 「맨 위로 옮겨라」).
+                    //   base_model · dynamic_relaxation · dynain_embed ·
                     //   flatten_includes 도 같은 처지라 같이 알린다
                     if ((key == "strict_no_write" || key == "base_model" || key == "dynamic_relaxation" || key == "dynain_embed" ||
                          key == "flatten_includes") && topOnlyWarned.insert(key).second)
-                        config.warnings.push_back("[assemble] 맨 위 키 " + key + " 는 operations[] 항목 안에서 읽지 않는다 — 맨 위에 "
-                                                  "적어라(지금은 쓰지 않았다)");
+                        config.warnings.push_back("[assemble] 맨 위 키 " + key + " 는 operations[] 항목 안에서 읽지 않는다 — 맨 위로 "
+                                                  "옮겨라(지금은 쓰지 않았다)");
                     try {
                         if (key == "target_pid" ||
                             key == "target_pids" ||
