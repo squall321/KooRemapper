@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react'
-import { listSessions } from '@/shared/api/endpoints'
+import { getSession, listSessions } from '@/shared/api/endpoints'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { JOB_STATUS_LABEL, REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
 import { opLabel } from '@/shared/lib/operations'
@@ -14,6 +14,7 @@ import { cn } from '@/shared/lib/cn'
 import { AUTO_RUN_FINISHED, JOB_FINISHED, REPORT_INGESTED, WATCHED, fetchChanges } from './api'
 import type { ChangeEvent } from './api'
 import { ERROR_MS, newCursorState, pollChanges } from './cursor'
+import { resolveMine, type MineCache } from './mine'
 
 export interface Note {
   key: string
@@ -128,6 +129,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   // 최신 설정을 폴링 고리에서 읽는다(고리를 다시 세우지 않게)
   const live = useRef({ onlyMine, browserOn, navigate })
   live.current = { onlyMine, browserOn, navigate }
+  // 내 세션 목록 밖에서 하나씩 물어본 세션(내 세션이 목록 상한보다 많을 때) — 화면이 열려 있는 동안 기억한다
+  const mineCache = useRef<MineCache>(new Map())
 
   const deliver = useCallback(async (events: ChangeEvent[]) => {
     // 화면의 캐시를 새로 — 세션 화면이 따로 폴링하지 않아도 끝난 작업 · 새 리포트가 보인다
@@ -157,9 +160,14 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     if (mine && events.some((e) => e.session_id && !mine!.items.some((s) => s.id === e.session_id))) {
       mine = await load(true).catch(() => mine)
     }
-    const names = new Map((mine?.items ?? []).map((s) => [s.id, s.name]))
+    // 목록이 잘렸으면(내 세션이 상한보다 많다) 목록 밖 세션은 하나씩 묻는다 — 못 물은 세션은 「모름」 으로 버리지 않는다
+    const sids = events.map((e) => e.session_id).filter((s): s is string => !!s)
+    const { names, unknown } = mine
+      ? await resolveMine(sids, mine, (id) => getSession(id).then((s) => ({ name: s.name, mine: s.mine }), () => null), mineCache.current)
+      : { names: new Map<string, string>(), unknown: new Set<string>() }
     // 내 세션 목록을 못 받았으면 거르지 않는다 — 「내 것 아님」 으로 버리면 그 사건은 다시 오지 않는다
-    const fresh = events.map((e) => toNote(e, names)).filter((n) => !mine || !live.current.onlyMine || n.mine)
+    const fresh = events.map((e) => toNote(e, names))
+      .filter((n, i) => !mine || !live.current.onlyMine || n.mine || unknown.has(events[i].session_id ?? ''))
     if (!fresh.length) return
     setNotes((old) => [...fresh.slice().reverse(), ...old].slice(0, KEEP))
     if (fresh.length > BURST) {
