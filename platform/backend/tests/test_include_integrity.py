@@ -201,10 +201,13 @@ async def test_two_same_name_uploads_never_share_a_file_and_a_cancelled_one_remo
     monkeypatch.undo()
     assert isinstance(got[1], asyncio.CancelledError), got[1]
     assert not isinstance(got[0], BaseException), f"남은 올리기가 끊긴 쪽의 정리에 깨졌다: {got[0]!r}"
-    assert got[0].filename == "deck.k" and storage.abs_path(got[0].rel_path).read_bytes() == a_raw, \
+    # 어느 쪽이 먼저 자리를 잡는지는 두 올리기의 세션 읽기가 끝나는 차례에 달렸다 — 남은 쪽의 이름은 둘 가운데 하나다(예전엔 deck.k 로
+    # 못박아 열 번에 서넛 빨갰다 — 고침 커밋 적대 검토 12-04)
+    mine = got[0].filename
+    assert mine in ("deck.k", "deck_1.k") and storage.abs_path(got[0].rel_path).read_bytes() == a_raw, \
         "끊긴 올리기가 남의 파일을 덮었거나 지웠다"
-    assert [r.filename for r in await svc.list_files(db, sid)] == ["deck.k"]
-    assert sorted(x.name for x in storage.session_abs_dir(uid, sid).iterdir()) == ["deck.k"], "끊긴 올리기가 제 파일을 남겼다"
+    assert [r.filename for r in await svc.list_files(db, sid)] == [mine]
+    assert sorted(x.name for x in storage.session_abs_dir(uid, sid).iterdir()) == [mine], "끊긴 올리기가 제 파일을 남겼다"
 
 
 @_aio
