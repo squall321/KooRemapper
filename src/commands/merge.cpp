@@ -378,10 +378,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int thermalExpMid = 0;
     int thermalExpCard = 0;
 
-    // Section tracking
-    bool inSection = false;
-    int sectionId = 0;
-
     auto finishVE = [&]() {
         if (matMid > 0 && matType == "VE076") {
             // Fully relaxed: G∞ = sum of Gi where betai == 0
@@ -433,7 +429,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (inMat && matType == "VE076") finishVE();
 
             std::string up = mg_toUpper(trimmed);
-            inNode = inElemSolid = inPart = inMat = inThermalExp = inSection = false;
+            inNode = inElemSolid = inPart = inMat = inThermalExp = false;
             inUnknownMat = false;
             mgCardRemaining = 0;                      // 끝나지 않은 카드는 버린다(덱이 깨진 것이다)
             if (KooRemapper::isKeywordCardLine(line) && !mgKwSeen) {   // 첫 `*KEYWORD` 카드만(1 칸 · `_ID` · `_JOBID` — `deckFieldWidth` 와 같다)
@@ -454,9 +450,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 partTitleRead = false;
                 partPid = 0;
                 partTitle.clear();
-            } else if (up.find("*SECTION_SOLID") == 0) {
-                inSection = true;
-                sectionId = 0;
             } else if (up.find("*MAT_ELASTIC") == 0 &&
                        up.find("*MAT_ELASTIC_PLASTIC") == std::string::npos &&
                        up.find("*MAT_ELASTIC_VISCOPLASTIC") == std::string::npos) {
@@ -559,17 +552,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 }
             }
             inPart = false;
-            continue;
-        }
-
-        // *SECTION_SOLID
-        if (inSection) {
-            auto toks = mg_tokenWS(trimmed);
-            if (toks.size() >= 1) {
-                int sid = mg_toInt(toks[0]);
-                if (sid > mdl.maxSecId) mdl.maxSecId = sid;
-            }
-            inSection = false;
             continue;
         }
 
@@ -945,6 +927,12 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     // 모델을 못 읽으면 여기서 끝낸다 — 예전엔 [ERROR] 만 찍고 5바이트짜리 빈 덱을 rc=0 으로 남겼다
     if (!mg_parseKFile(modelPathRun, mdl, console))
         return 1;
+    // ★새 섹션 번호의 바닥 — 정본 섹션 훑기(ModelAssembler::sectionIdTop — 번호 커서 · 이월 적용과 같은 카드 묶음 가르기)로 모든 *SECTION_*
+    //   (`_TITLE` 은 묶음마다 제목 줄을 건너 · 쌓인 묶음 · 셸 · 보 · 두께 셸 섹션까지)의 가장 큰 SECID 를 본다(2026-12-04 · 사용자 결정 「열셋
+    //   모두 고친다」 F3). 예전 merge 는 맨 *SECTION_SOLID 의 첫 데이터 줄만 세어 `*SECTION_SOLID_TITLE` 의 제목 줄을 SECID 로 읽고(0) 그 섹션의
+    //   번호를 몰라 새 *SECTION_SOLID 에 같은 SECID 를 주었다(쓰지 않은 SECID 둘 · LS-DYNA 는 SECID 겹침을 받지 않는다 — Vol_I *SECTION
+    //   「All section identifiers … must be unique」). 셸 · 보 섹션의 번호도 세지 않았다
+    mdl.maxSecId = std::max(mdl.maxSecId, KooRemapper::ModelAssembler::sectionIdTop(mdl.rawLines));
 
     console.info("Nodes: " + std::to_string(mdl.nodes.size()) +
                  ", Elements: " + std::to_string(mdl.elems.size()) +

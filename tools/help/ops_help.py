@@ -602,7 +602,9 @@ merge:
           "  (2026-11-08 — 예전엔 *MAT_T01 의 TMID TRO TGRLC 를 읽어 같은 번호 구조 재질의 E 를 TGRLC 로 덮었다)",
           "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _H20 · COMPOSITE … — D17)가 든 묶음은 덧카드를 물려줄 규칙이 없어 합치지 않고 rc 1(assemble 의 merge 도 같다)",
           "★합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE · 보 … 와 2차 솔리드 중간절점이 쓰는 절점은 뺀다(2026-12-04 — 정본 걸음 ·",
-          "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)"])
+          "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)",
+          "★새 SECID 는 덱의 모든 섹션(_TITLE · 쌓인 묶음 · 셸 · 보 섹션까지)의 가장 큰 번호 다음(2026-12-04). 전엔 맨 *SECTION_SOLID 의 첫 줄만",
+          "  세어 *SECTION_SOLID_TITLE · 셸 섹션과 같은 SECID 를 새 섹션에 주었다(SECID 겹침 · rc 0)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
    files=boxed({"strip.yaml": """model: box.k
