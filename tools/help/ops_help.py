@@ -275,7 +275,9 @@ operations:
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 자식은 부모 안에 놓이므로 부모의 키워드 · 덧카드를 그대로 받는다 — _ORTHO 의 A · D ·",
           "  변환 옵션(_H8TOH20 … · _TET4TOTET10) · 셸 COMPOSITE 층. _DOF(스칼라 절점을 나눌 뜻 — 셸 *ELEMENT_SHELL_DOF 도 NS 를 쓰면 · 전엔",
-          "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)"])
+          "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)",
+          "★맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸이다(2026-12-04) — 부모의 절점 차례를 받아 두께 방향 그대로 · 두께 1/2 · 1/3.",
+          "  assemble 의 split 도. 전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다(rc 0)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k

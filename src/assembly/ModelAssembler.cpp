@@ -8327,6 +8327,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 변형 요소 — 물려줄 뜻이 정해진 것(`_ORTHO` · 변환 옵션 · 셸 COMPOSITE)은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine", InheritOp::Refine)) return false;
     int curParent = 0;   // 지금 쪼개는 부모가 변형 요소면 그 EID — 아래 add* 가 자식을 addedVariantFrom_ 에 적는다
+    // ★맨 두께 셸(*ELEMENT_TSHELL — 리더가 육면체로 담는다)을 쪼갠 자식은 두께 셸이다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 —
+    //   물려주기 규칙: 자식은 부모의 키워드를 받는다). 예전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트(*SECTION_TSHELL)에 솔리드 요소가 섞였다.
+    //   자식의 절점 차례는 부모의 국소 차례 그대로라(N1-N4 아랫면 · N5-N8 윗면) 두께 방향이 부모와 같다
+    bool curTshell = false;
     if (op.ratio != 2 && op.ratio != 3) {
         errorMessage_ = "Refine ratio must be 2 or 3, got " + std::to_string(op.ratio);
         return false;
@@ -8397,7 +8401,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // Helper: add a sub-hex element
     auto addHex = [&](int pid, int n1, int n2, int n3, int n4, int n5, int n6, int n7, int n8) {
         int eid = bumpId(maxElementId_, "요소 번호");
-        addedElements_.push_back({eid, pid, {n1,n2,n3,n4,n5,n6,n7,n8}, ElementType::HEX8, false});
+        addedElements_.push_back({eid, pid, {n1,n2,n3,n4,n5,n6,n7,n8}, ElementType::HEX8, curTshell});
         if (curParent) addedVariantFrom_[eid] = curParent;
     };
 
@@ -8524,6 +8528,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            curTshell = baseMesh_.thickShellIds.count(t.eid) > 0;   // 맨 두께 셸의 자식은 두께 셸(6)
 
             // 12 edge midpoints
             int e01 = getOrCreateMidNode(n[0], n[1]);
@@ -8715,6 +8720,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            curTshell = baseMesh_.thickShellIds.count(t.eid) > 0;   // 맨 두께 셸의 자식은 두께 셸(6)
 
             // Get corner positions for trilinear (body interior only)
             Vector3D p[8];
@@ -20622,7 +20628,10 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
             }
 
             int newEid = bumpId(maxElementId_, "요소 번호");
-            addedElements_.push_back({newEid, ei.pid, newNids, ei.etype, false});
+            // 맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸 — 자식은 부모의 국소 절점 차례를 그대로 받아 두께 방향(N1-N4 → N5-N8)이 같다
+            //   (2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 · 예전엔 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다)
+            const bool tshellChild = ei.inBase && baseMesh_.thickShellIds.count(ei.eid) > 0;
+            addedElements_.push_back({newEid, ei.pid, newNids, ei.etype, tshellChild});
             if (ei.inBase && baseMesh_.variantOf(ei.eid)) addedVariantFrom_[newEid] = ei.eid;   // 부모의 키워드 · 덧카드(2026-12-04)
         }
         ++splitCount;

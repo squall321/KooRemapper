@@ -547,7 +547,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 
   | op | 물려주는 것 | 뜻 |
   |----|-------------|----|
-  | refine · split · fillet 의 야코비안 고침 | `_ORTHO`(A · D — D 가 0 이면 A1 = BETA 각) · 변환 옵션(`_H8TOH20` … — refine · split 의 육면체 자식 · `_TET4TOTET10` — 사면체 자식) · 셸 COMPOSITE 층(refine 의 면내 쪼갬) | 자식은 부모 안에 놓인다 — 부모의 키워드 · 덧카드를 **그대로**. 자식 카드는 부모의 키워드 블록(Card 1 `EID PID` · 절점 줄 · 덧카드 / 셸은 Card 1 `EID PID N1-N4` · 층 줄) |
+  | refine · split · fillet 의 야코비안 고침 | `_ORTHO`(A · D — D 가 0 이면 A1 = BETA 각) · 변환 옵션(`_H8TOH20` … — refine · split 의 육면체 자식 · `_TET4TOTET10` — 사면체 자식) · 셸 COMPOSITE 층(refine 의 면내 쪼갬) | 자식은 부모 안에 놓인다 — 부모의 키워드 · 덧카드를 **그대로**. 자식 카드는 부모의 키워드 블록(Card 1 `EID PID` · 절점 줄 · 덧카드 / 셸은 Card 1 `EID PID N1-N4` · 층 줄). 맨 두께 셸(`*ELEMENT_TSHELL`)의 refine · split 자식은 두께 셸이다(2026-12-04 · 6 — 자식은 부모의 국소 절점 차례를 받아 두께 방향 N1-N4 → N5-N8 이 같다 · 이 전 판은 `*ELEMENT_SOLID` 로 써 두께 셸 파트에 솔리드가 섞였다) |
   | convert(tet10 · hex20) · elform 올림 | `_ORTHO` · `_DOF`(A · D · NS 그대로) · 그 차수의 변환 옵션(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20) | 같은 요소다 — `_ORTHO` · `_DOF` 는 키워드 · Card 1 · 덧카드를 두고 절점 줄만 10 · 20 절점으로(옛 한 줄 꼴이면 Card 1 을 `EID PID` 로). 변환 옵션은 할 일을 마쳐 떼고 맨 `*ELEMENT_SOLID` 의 두 줄 카드로(그 블록에서 빼 끝에 쓴다) |
   | elform 내림 | `_ORTHO` · `_DOF`(2차 파트의 맨 키워드 카드) · 절점 수 옵션(`_H20` …) · 변환 옵션(`_TET4TOTET10` · `_H8TOH20` … — 2026-12-04) | `_ORTHO` · `_DOF` 는 절점 줄만 8 절점으로(남는 절점 줄은 뺀다). 절점 수 옵션은 떼고 맨 `*ELEMENT_SOLID` 의 8 절점 카드로. 변환 옵션은 1차 ELFORM(13 · 2 …)으로 내리면 떼고 맨 `*ELEMENT_SOLID` 의 같은 4 · 8 절점 카드로(옵션은 섹션 ELFORM 이 2차여야 한다 — Vol_I *ELEMENT_SOLID Remark 1 · 이 전 판은 키워드를 그대로 두어 1차 섹션과 어긋난 덱을 rc 0 으로 냈다) |
 
@@ -2287,6 +2287,11 @@ ratio: 2                 # 2 또는 3
 | TRIA3 | 4개 서브 삼각형 | 9개 서브 삼각형 |
 | HEX8 | 8개 서브 헥스 | 27개 서브 헥스 |
 | TET4 | 8개 서브 테트 | — |
+
+맨 두께 셸(`*ELEMENT_TSHELL` — 리더가 육면체로 담는다)은 육면체처럼 8 · 27 개로 쪼개되 자식을 `*ELEMENT_TSHELL` 에 씁니다(2026-12-04 · 6).
+자식은 부모의 국소 절점 차례를 받아 두께 방향(N1-N4 → N5-N8)이 부모와 같고 두께는 1/2 · 1/3 입니다(두께 셸을 두께 방향으로 겹쳐 쌓는
+꼴). assemble 의 `split` 도 같습니다. 이 전 판은 자식을 `*ELEMENT_SOLID` 로 써 두께 셸 파트(`*SECTION_TSHELL`)에 솔리드 요소가 섞인 덱을
+냈습니다(종료 코드 0). 회귀 `test_tshell_card_defects.py` R-3 · R-4.
 
 ---
 
