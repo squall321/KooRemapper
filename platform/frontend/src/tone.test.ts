@@ -1,10 +1,12 @@
 // 섞인 말투를 잡는 시험 — 콘솔 화면 글(따옴표 · 템플릿 · JSX 글 안 한글)은 모두 합쇼체 — 설명은 「~습니다」, 사용자가 할 일은 「~십시오 · ~지 마십시오」. 해라체 · 해요체 끝맺음이 있으면 빨강(사용자 결정 12-04 「모두 합쇼체 · 콘솔 전체」 · 「지시는 -십시오, 설명은 -ㅂ니다」)
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import guideJson from '../../mcp_server/guide.json'
 
 // 콘솔 소스 — 시험 · 성질 검사 · 형 선언은 화면 글이 아니다
 const SOURCES = import.meta.glob(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./**/*.check.ts', '!./**/*.d.ts'],
   { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+
 
 // 끝맺음 자리 — 글 끝 · 문장 부호 · 괄호 · 줄표 · 낫표 닫기, 또는 빈칸 뒤 줄표 · 가운뎃점 · 여는 괄호 · 화살표 · 줄바꿈
 const END = String.raw`(?=$|[.!?…,;:()\]」』"'\`—–]|\s*$|\s+[—–\-·(「\[{→]|\s*\n)`
@@ -71,6 +73,22 @@ describe('말투 — 콘솔 화면 글은 모두 합쇼체(설명 -ㅂ니다 · 
   it('JSX 글 · 템플릿 조각 · 따옴표를 모두 읽고 주석은 읽지 않는다', () => {
     const src = "// 주석은 없다\nexport const a = (x: number) => <div title=\"제목이다\">{x} 개를 옮겼다 {`${x} 줄이 남는다`}</div>\n"
     expect(screenTexts('t.tsx', src).flatMap((t) => toneProblems(t.text)).map((p) => p.word)).toEqual(['제목이다', '옮겼다', '남는다'])
+  })
+
+  // 길잡이 표 — MCP get_guide 와 콘솔 길잡이(GET /system/guide)가 함께 내는 글(사용자 결정 12-04 「guide.json 합쇼체로」). `_` 로 시작하는 칸은 주석이다
+  it('길잡이 표(platform/mcp_server/guide.json)의 글도 합쇼체다', () => {
+    const bad: string[] = []
+    let texts = 0
+    const walk = (v: unknown, at: string) => {
+      if (typeof v === 'string') {
+        if (/[가-힣]/.test(v)) texts++
+        for (const p of toneProblems(v)) bad.push(`${at} ${p.kind} 「${p.word}」 — ${v.slice(0, 80)}`)
+      } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}[${i}]`))
+      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!k.startsWith('_')) walk(x, `${at}.${k}`)
+    }
+    walk(guideJson, 'guide')
+    expect(texts).toBeGreaterThan(10)                               // 자리가 깨져 0 개를 읽고 초록이 되지 않게
+    expect(bad, `guide.json 을 합쇼체로 고친다\n${bad.join('\n')}`).toEqual([])
   })
 
   it(`콘솔 소스 ${Object.keys(SOURCES).length}개에 해라체 · 해요체 끝맺음이 없다`, () => {
