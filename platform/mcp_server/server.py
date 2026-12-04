@@ -2672,7 +2672,10 @@ _CampaignHotspotSitesOut = _shape("CampaignHotspotSitesOut", {
     "merged_part": "늘 null(가릴 칸이 없다).", "warnings": "경고 글 목록(이동값 없음 · 포함률 99 % 아래).", "environment": _CA_ENV})
 _RenameSessionPartOut = _shape("RenameSessionPartOut", {
     "session_id": "세션 id.", "file_id": "고친 파일 id.", "part_id": "파트 번호.", "title": "새 제목.", "old_title": "옛 제목.",
-    "line_no": "바꾼 줄 번호(1 부터).", "sha256": "고친 파일의 새 sha256.", "environment": _CA_ENV})
+    "line_no": "바꾼 줄 번호(1 부터).", "sha256": "고친 파일의 새 sha256.",
+    "part_titles": "그 파일 메타의 파트 줄(part_titles) — updated(옛 제목이 한 곳뿐이라 고쳤다) · ambiguous(같은 제목이 여럿이라 그대로 뒀다) · "
+                   "absent(줄에 없다).",
+    "reinspected": "그 파일을 *INCLUDE 하는 덱 가운데 메타(modelmeta)를 다시 잰 덱 이름들 — 없으면 빈 목록.", "environment": _CA_ENV})
 
 
 @mcp.tool(annotations=_SET)
@@ -3183,10 +3186,12 @@ async def rename_session_part(
 
     파트 제목을 사람이 읽는 이름으로 고칠 때 쓴다. 그 파일의 주 덱에서 제목 줄 + PID 가 맞는 카드를 찾는다 — 파트가 인클루드 안에 있으면
     그 인클루드 파일의 id 를 준다(list_session_files · inspect_file 로 찾는다). 자리가 없거나 둘 이상이면 바꾸지 않고 오류다. 제목은 70 자까지 ·
-    출력 가능한 ASCII 만 · `*` · `$` 로 시작할 수 없다. 파일의 sha256 · 메타의 파트 제목도 고친다. 같은 제목을 다시 보내도 결과가 같다.
-    세션 주인만 쓸 수 있다.
+    출력 가능한 ASCII 만 · `*` · `$` 로 시작할 수 없다. 파일의 sha256 · 메타의 파트 제목도 고친다. 그 파일 메타의 파트 줄(part_titles)은
+    옛 제목이 한 곳뿐일 때 고치고(같은 제목이 여럿이면 그대로 두고 말한다), 그 파일을 *INCLUDE 하는 덱의 메타도 다시 잰다(인클루드 안
+    파트를 바꾸면 주 덱의 파트 제목도 맞는다). 같은 제목을 다시 보내도 결과가 같다. 세션 주인만 쓸 수 있다.
 
-    돌려주는 것 — session_id · file_id · part_id · title · old_title · line_no(바꾼 줄 번호 · 1 부터) · sha256(새 값) · environment.
+    돌려주는 것 — session_id · file_id · part_id · title · old_title · line_no(바꾼 줄 번호 · 1 부터) · sha256(새 값) ·
+    part_titles(updated · ambiguous · absent) · reinspected(메타를 다시 잰 덱 이름들) · environment.
     """
     async with _client() as c:
         return _unwrap(await c.patch(f"/sessions/{_seg(session_id)}/parts/{_seg(part_id)}",

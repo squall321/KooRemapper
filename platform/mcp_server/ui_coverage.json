@@ -72,7 +72,7 @@
   "set_campaign_frame_offset": {"ui": "src/modules/campaigns/SettingsTab.tsx", "note": "설정 탭의 한 폼이 PATCH …/settings 로 쓴다 — 구역 PUT 과 같은 검사 · 저장 꼴(바뀐 구역만 · 한 커밋)"},
   "set_campaign_settings": {"ui": "src/modules/campaigns/SettingsTab.tsx", "note": "설정 탭 — 일곱 구역을 GET …/settings 로 채워 고친 뒤 한 번에"},
   "campaign_hotspot_sites": {"ui": "src/modules/campaigns/AnalysisTab.tsx", "note": "분석 탭 「핫스팟 자리」 — 이동값을 비우면 캠페인 값"},
-  "rename_session_part": {"ui": "src/modules/sessions/ConnectivityView.tsx", "note": "파일 자세히 · 파트 연결도 표의 연필 — 새 제목(ASCII 70자 · `*` `$` 로 시작 안 함을 미리 막는다) · *PART 가 있는 파일(인클루드면 그 파일). 세션 주인에게만"},
+  "rename_session_part": {"ui": "src/modules/sessions/ConnectivityView.tsx", "note": "파일 자세히 · 파트 연결도 표의 연필 — 새 제목(ASCII 70자 · `*` `$` 로 시작 안 함을 미리 막는다) · *PART 가 있는 파일(인클루드면 그 파일). 세션 주인에게만. 바꾼 뒤 파트 줄을 못 고친 까닭(같은 제목 여럿) · 메타를 다시 잰 주 덱을 말한다"},
   "attach_cae_package": {"ui": "src/modules/sessions/CaePanel.tsx", "note": "MCP 는 서버 경로를 읽고 화면은 브라우저 파일을 올린다 — 같은 REST"},
   "report_cae": {"ui": "src/modules/sessions/CaePanel.tsx"},
   "find_cae_parts": {"ui": "/reports/cae", "note": "「파트 판정」 탭 — 판정 이상 · 최소 안전율 상한 · 과제 · 종류 · 쪽(total), 리포트 화면으로 간다"},

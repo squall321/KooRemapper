@@ -72,7 +72,13 @@ export async function importSessionFiles(sessionId: string, fromSessionId: strin
   return unwrap<SessionFile[]>(data)
 }
 /** 덱 파일의 *PART 제목 한 줄을 제자리에서 바꾼다(MCP rename_session_part 와 같은 REST · 세션 주인만) — 파트가 인클루드 안이면 그 파일의 id */
-export interface PartRenamed { session_id: string; file_id: number; part_id: number; title: string; old_title: string; line_no: number; sha256: string }
+export interface PartRenamed {
+  session_id: string; file_id: number; part_id: number; title: string; old_title: string; line_no: number; sha256: string
+  /** 그 파일 메타의 파트 줄(part_titles) — updated · ambiguous(같은 제목이 여럿이라 그대로) · absent */
+  part_titles?: 'updated' | 'ambiguous' | 'absent'
+  /** 그 파일을 *INCLUDE 하는 덱 가운데 메타를 다시 잰 덱 이름들 */
+  reinspected?: string[]
+}
 export async function renameSessionPart(sessionId: string, partId: number, fileId: number, title: string): Promise<PartRenamed> {
   return unwrap<PartRenamed>((await api.patch(`/sessions/${sessionId}/parts/${partId}`, { file_id: fileId, title })).data)
 }

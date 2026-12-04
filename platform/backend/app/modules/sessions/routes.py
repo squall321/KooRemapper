@@ -196,12 +196,18 @@ async def rename_session_part(
 ):
     """세션 덱 파일의 *PART 제목을 바꾼다(DF-15) — 그 파일 주 덱에서 「제목 줄 + PID 가 맞는 Card 1」 을 찾아 제목 줄만 고친다(줄 끝 꼴 · 다른
     바이트 그대로 · 제자리). 자리가 없거나(인클루드 안이면 그 파일을 file_id 로) 둘 이상이면 422. 제목은 70 자까지 · 출력 가능한 ASCII ·
-    `*` · `$` 로 시작하지 않는다. 파일의 sha256 · 메타의 파트 제목을 고친다. 세션 주인만."""
+    `*` · `$` 로 시작하지 않는다. 파일의 sha256 · 메타의 파트 제목(modelmeta)을 고친다. 세션 주인만.
+
+    메타의 다른 두 자리도 맞춘다(사용자 결정 12-04).
+    - 그 파일의 `part_titles`(올릴 때 글 훑기 — 파일 자세히의 「파트:」 줄) — 옛 제목이 한 곳뿐이면 그 자리를 고친다. 여럿이면 어느 것이 이
+      파트인지 몰라 그대로 두고 `part_titles: "ambiguous"` 로 말한다(`updated` · 없으면 `absent`).
+    - 그 파일을 *INCLUDE 하는 주 덱들의 메타 — modelmeta 는 인클루드 닫힘까지 잰 값이라 옛 제목이 남는다. 인클루드가 나중에 올라올 때와 같은
+      길(`_reinspect_includers`)로 다시 잰다(`reinspected` — 다시 잰 덱 이름들)."""
     import asyncio
     import os
 
     from app.modules.sessions import part_title as PT
-    await _require_session(db, user, session_id)
+    sess = await _require_session(db, user, session_id)
     if part_id <= 0:
         raise HTTPException(422, "part_id 는 1 이상입니다.")
     f = await svc.get_owned_file(db, user.id, session_id, body.file_id)
@@ -228,11 +234,28 @@ async def rename_session_part(
         holder["parts"] = [({**p, **{k: body.title for k in ("title", "name") if k in p}}
                             if isinstance(p, dict) and str(p.get("pid", p.get("part_id", p.get("id")))) == str(part_id) else p)
                            for p in holder["parts"]]
+    # 파일 자세히의 「파트:」 줄(part_titles — 올릴 때 글 훑기 · PID 가 없다) — 옛 제목이 한 곳뿐이면 그 자리만, 여럿이면 그대로 두고 말한다
+    part_line = "absent"
+    if isinstance(meta.get("part_titles"), list):
+        hits = [i for i, t in enumerate(meta["part_titles"]) if isinstance(t, str) and t.strip() == info["old_title"]]
+        if len(hits) == 1:
+            meta["part_titles"] = [body.title if i == hits[0] else t for i, t in enumerate(meta["part_titles"])]
+            part_line = "updated"
+        elif hits:
+            part_line = "ambiguous"
     f.meta = meta
     await db.commit()
+    # 이 파일을 인클루드하는 주 덱 — 그 메타(modelmeta)는 인클루드 닫힘까지 잰 값이라 옛 제목이 남는다. 인클루드가 나중에 올라올 때와 같은
+    # 길로 다시 잰다(덱마다 검사 한 번 · 트랜잭션을 열어 두지 않는다)
+    redone = await svc._reinspect_includers(db, sess, f.filename, f.id)
+    msg = f"파트 {part_id} 제목 「{info['old_title']}」 → 「{body.title}」(줄 {info['line_no']})"
+    if part_line == "ambiguous":
+        msg += " — 파일 자세히의 파트 줄은 같은 제목이 여럿이라 그대로 두었다"
+    if redone:
+        msg += f" — 이 파일을 인클루드하는 덱 {len(redone)}개의 메타를 다시 쟀다"
     return ok({"session_id": session_id, "file_id": f.id, "part_id": part_id, "title": body.title, "old_title": info["old_title"],
-               "line_no": info["line_no"], "sha256": f.sha256, "environment": settings.environment},
-              message=f"파트 {part_id} 제목 「{info['old_title']}」 → 「{body.title}」(줄 {info['line_no']})")
+               "line_no": info["line_no"], "sha256": f.sha256, "part_titles": part_line, "reinspected": redone,
+               "environment": settings.environment}, message=msg)
 
 
 @router.delete("/sessions/{session_id}")

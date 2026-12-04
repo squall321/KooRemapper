@@ -179,7 +179,9 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false, kf
     mutationFn: (pid: number) => renameSessionPart(sessionId, pid, Number(inFile), title),
     onSuccess: (r) => {
       setErr(null)
-      setRenamed(`파트 ${r.part_id} 제목 「${r.old_title}」 → 「${r.title}」(${r.line_no}번째 줄)`)
+      setRenamed(`파트 ${r.part_id} 제목 「${r.old_title}」 → 「${r.title}」(${r.line_no}번째 줄)`
+        + (r.part_titles === 'ambiguous' ? ' — 파일 자세히의 「파트:」 줄은 같은 제목이 여럿이라 그대로 두었습니다' : '')
+        + (r.reinspected?.length ? ` — 이 파일을 인클루드하는 덱 ${r.reinspected.join(', ')} 의 메타를 다시 쟀습니다` : ''))
       setRenaming(null)
       if (local) setLocal({ ...local, parts: local.parts.map((p) => (p.pid === r.part_id ? { ...p, title: r.title } : p)) })
       qc.invalidateQueries({ queryKey: ['session', sessionId] })

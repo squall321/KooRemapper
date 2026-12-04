@@ -290,3 +290,60 @@ async def test_rename_session_part(client, user):
         assert r.status_code == 404, r.text
     finally:
         await _drop_user(client, other)
+
+
+def _strip_deck(include: str) -> bytes:
+    """세 요소(파트 1 · 2 · 3) 덱 — 파트 정의는 인클루드에 둔다(검토 12-04 재현 rv_main.k 꼴을 줄였다)."""
+    nodes = [f"{1 + x + 4 * y + 8 * z:8d}{float(x):16.4f}{float(y):16.4f}{float(z):16.4f}" for z in (0, 1) for y in (0, 1) for x in range(4)]
+
+    def n(x, y, z):
+        return 1 + x + 4 * y + 8 * z
+    hexes = [f"{i + 1:8d}{i + 1:8d}" + "".join(f"{v:8d}" for v in (n(i, 0, 0), n(i + 1, 0, 0), n(i + 1, 1, 0), n(i, 1, 0),
+                                                                   n(i, 0, 1), n(i + 1, 0, 1), n(i + 1, 1, 1), n(i, 1, 1)))
+             for i in range(3)]
+    return ("\n".join(["*KEYWORD", "*NODE", *nodes, "*ELEMENT_SOLID", *hexes, "*SECTION_SOLID", "         1         1",
+                       "*MAT_ELASTIC", "         1   7.85e-9  210000.0       0.3", "*INCLUDE", include, "*END"]) + "\n").encode()
+
+
+_INC_PARTS = (b"*KEYWORD\n*PART\nBATTERY_PACK\n         1         1         1\n*PART\nCAMERA_BRACKET\n         2         1         1\n"
+              b"*PART\nDISPLAY_PANEL\n         3         1         1\n*END\n")
+
+
+@_aio
+async def test_rename_in_an_include_fixes_its_part_line_and_remeasures_the_decks_that_include_it(client, user):
+    """사용자 결정 12-04 — 제목 바꾸기가 그 파일의 part_titles(같은 제목이 하나뿐일 때 · 여럿이면 그대로 두고 말한다)와 그 파일을
+    인클루드하는 주 덱의 메타(modelmeta — 인클루드가 나중에 올 때 다시 재는 길)도 고친다. 예전엔 둘 다 옛 제목이었다(검토 재현 rv_main.k)."""
+    h = user["h"]
+    sid = (await client.post(f"{API}/sessions", headers=h, json={"name": "inc rename"})).json()["data"]["id"]
+    for name, raw in (("inc_main.k", _strip_deck("inc_parts.k")), ("inc_parts.k", _INC_PARTS),
+                      ("dup_parts.k", b"*KEYWORD\n*PART\nSAME\n         4         1         1\n*PART\nSAME\n         5         1         1\n*END\n")):
+        r = await client.post(f"{API}/sessions/{sid}/files", headers=h, files=[("files", (name, raw, "application/octet-stream"))])
+        assert r.status_code in (200, 201), r.text
+    files = {f["filename"]: f for f in (await client.get(f"{API}/sessions/{sid}/files", headers=h)).json()["data"]}
+
+    async def meta(fid):
+        async with SessionLocal() as s:
+            return (await s.get(SessionFile, fid)).meta
+
+    main_parts = ((await meta(files["inc_main.k"]["id"])).get("modelmeta") or {}).get("parts")
+    have_bin = settings.kooremapper_bin.exists()       # 메타의 modelmeta 는 바이너리가 잰다 — 없는 박스에서는 그 단언만 건너뛴다
+    if have_bin:                 # 인클루드를 뒤에 올려도 주 덱 메타가 인클루드의 파트 제목을 읽었다(10-17 길)
+        assert main_parts and {p["pid"]: p["title"] for p in main_parts}[2] == "CAMERA_BRACKET", main_parts
+
+    r = await client.patch(f"{API}/sessions/{sid}/parts/2", headers=h, json={"file_id": files["inc_parts.k"]["id"], "title": "CAMERA_BRACKET_V2"})
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert (d["part_titles"], d["reinspected"]) == ("updated", ["inc_main.k"]), d
+    assert "인클루드하는 덱 1개" in r.json()["message"]
+    assert (await meta(files["inc_parts.k"]["id"]))["part_titles"] == ["BATTERY_PACK", "CAMERA_BRACKET_V2", "DISPLAY_PANEL"]
+    if have_bin:
+        got = {p["pid"]: p["title"] for p in (await meta(files["inc_main.k"]["id"]))["modelmeta"]["parts"]}
+        assert got == {1: "BATTERY_PACK", 2: "CAMERA_BRACKET_V2", 3: "DISPLAY_PANEL"}, got
+
+    # 같은 제목이 둘 — 파트 줄은 그대로 두고 말한다 · 이 파일을 인클루드하는 덱은 없다
+    r = await client.patch(f"{API}/sessions/{sid}/parts/4", headers=h, json={"file_id": files["dup_parts.k"]["id"], "title": "FOUR"})
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert (d["part_titles"], d["reinspected"]) == ("ambiguous", []), d
+    assert "같은 제목이 여럿" in r.json()["message"]
+    assert (await meta(files["dup_parts.k"]["id"]))["part_titles"] == ["SAME", "SAME"]

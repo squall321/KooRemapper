@@ -141,7 +141,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `set_campaign_frame_offset` | campaign_id, dx, dy, dz, source? | PUT /campaigns/{id}/frame-offset | 결과(d3plot) 틀 → 덱 틀 이동값 |
 | `set_campaign_settings` | campaign_id, health_thresholds?, required_extractions?, part_groups?, criteria?, sites?, pair_rule?, frame_offset? | PATCH /campaigns/{id}/settings | 위 일곱 구역을 **한 번에** — 모두 검사한 뒤 한 커밋, 하나라도 틀리거나 쓰다 실패하면 아무것도 안 바뀐다(null = 그대로 · 빈 목록 = 지움). 둘 이상을 바꿀 때는 이것 |
 | `campaign_hotspot_sites` | campaign_id, part_id, criterion?, radius_mm?, dx?, dy?, dz?, include_invalid?, include_ke_jump?, config_generation? | GET /campaigns/{id}/hotspot-sites | 핫스팟 군집을 덱 틀로 묶은 자리 — 덱 중심 · 되풀이 각도 · 응력 분포 · 대표 각도 · bbox 포함률 |
-| `rename_session_part` | session_id, part_id, file_id, title | PATCH /sessions/{id}/parts/{pid} | *PART 제목을 제자리에서 바꾼다(70 자 · ASCII) |
+| `rename_session_part` | session_id, part_id, file_id, title | PATCH /sessions/{id}/parts/{pid} | *PART 제목을 제자리에서 바꾼다(70 자 · ASCII) — 파트 줄(같은 제목 하나일 때) · 인클루드하는 덱 메타도 |
 | `campaign_ingest_status` | campaign_id, state?, limit?, offset? | GET /campaigns/{id}/ingest-status | 목록 수 · 상태별 수(`listed = pending + received + skipped + rejected` · `with_report`) · 런마다 상태 · report_id · sha256 · 거절 까닭 |
 | — (REST 전용) | intake 폼 + campaign_id, run_key(둘 다) | POST /reports/intake | 리포트 하나를 그 런의 것으로 받는다 — 같은 내용이 다시 오면 건너뛰고(200 · skipped) 다른 내용이면 거절(409 · 가진 리포트는 그대로). 목록에 없는 run_key 는 400. 런을 찾은 뒤의 4xx 는 까닭이 런에 적힌다(401 · 429 · 요청 꼴 422 · 5xx 는 적히지 않는다). 올리기 길은 토큰 하나에 분당 한도가 있다(429 `Retry-After`) |
 
