@@ -238,14 +238,30 @@ function Fields({ fields, op, values, files, parts, warnings, onChange }: {
   )
 }
 
-function OneField({ f, op, value, files, parts, warnings, onChange }: {
-  f: FieldSpec; op: OperationDetail; value: unknown; files: SessionFile[]; parts: PartRef[]; warnings: string[]; onChange: (v: unknown) => void
+/** 칸 하나(시험이 들인다) */
+export function OneField({ f, op, value, files, parts, warnings, onChange }: {
+  f: FieldSpec; op: Pick<OperationDetail, 'name'>; value: unknown; files: SessionFile[]; parts: PartRef[]; warnings: string[]; onChange: (v: unknown) => void
 }) {
   const fid = `opf-${op.name}-${f.param.name}`
   const d = f.def
   const listId = `${fid}-list`
   const warn = warnings.length ? <div className="text-[11px] text-warning mt-0.5" id={`${fid}-warn`}>{warnings.join(' · ')}</div> : null
   const described = warnings.length ? `${fid}-warn` : undefined
+  if (d.types.includes('boolean') && d.types.length === 1 && d.default === true) {
+    // 기본값이 켬인 참거짓은 세 값 — 기본(칸을 보내지 않는다) · 켬 · 끔. 칸 하나(체크 상자)로는 「기본(켬)」 이 꺼진 칸으로 보였다(사용자 결정 12-04)
+    return (
+      <div>
+        <Label htmlFor={fid} className="flex items-center gap-1 flex-wrap">{fieldLabel(f)}</Label>
+        <Select id={fid} value={value === true ? 'on' : value === false ? 'off' : ''} aria-describedby={described}
+                onChange={(e) => onChange(e.target.value === 'on' ? true : e.target.value === 'off' ? false : undefined)}>
+          <option value="">기본(켬)</option>
+          <option value="on">켬</option>
+          <option value="off">끔</option>
+        </Select>
+        {warn}
+      </div>
+    )
+  }
   if (d.types.includes('boolean') && d.types.length === 1) {
     return (
       <div>
