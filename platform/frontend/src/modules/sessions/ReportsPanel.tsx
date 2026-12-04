@@ -23,6 +23,7 @@ import { REPORT_KIND_LABEL } from '@/shared/lib/labels'
 import axios from 'axios'
 import type { UploadProgress } from '@/shared/api/endpoints'
 import { UploadBar } from '@/shared/components/UploadBar'
+import { CampaignRunFields } from '@/modules/campaigns/CampaignRunFields'
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 리포트 · 분석은 그대로 보고, 올리기 · 반입 · 지우기 · 메타 · 개정 · 게시 · 꾸러미는 숨긴다
 export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sessionId: string; files?: SessionFile[]; readOnly?: boolean }) {
@@ -61,17 +62,29 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
   const [rptFile, setRptFile] = useState<File | null>(null)
   const [kFile, setKFile] = useState<File | null>(null)
   const [proj, setProj] = useState('')
+  // 캠페인 런의 것으로 받기(선택) — 캠페인과 런 열쇠를 함께 보낸다
+  const [campId, setCampId] = useState('')
+  const [runKey, setRunKey] = useState('')
+  const [note, setNote] = useState<string | null>(null)
   const intake = useMutation({
-    mutationFn: (v: { file: File; kfile: File | null; project: string }) =>
-      reportIntake({ file: v.file, kfile: v.kfile, session_id: sessionId, project: v.project || undefined },
+    mutationFn: (v: { file: File; kfile: File | null; project: string; campaign: string; runKey: string }) =>
+      reportIntake({ file: v.file, kfile: v.kfile, session_id: sessionId, project: v.project || undefined,
+                     campaign_id: v.campaign || undefined, run_key: v.campaign ? v.runKey : undefined },
                    track(v.file.size + (v.kfile?.size ?? 0))),
     onSuccess: (r) => {
       setErr(null); setOpenId(r.report_id); setShowIntake(false)
       setRptFile(null); setKFile(null); setProj('')
+      setNote(r.ingest_state === 'skipped' ? `런 ${r.run_key} 은 같은 내용의 리포트를 이미 가졌습니다 — 건너뛰었습니다.`
+        : r.ingest_state === 'received' ? `캠페인 런 ${r.run_key} 의 리포트로 받았습니다.` : null)
+      setCampId(''); setRunKey('')
       qc.invalidateQueries({ queryKey: ['reports', sessionId] })
     },
     onError: failed,
-    onSettled: settled,
+    // 캠페인 런으로 냈으면 받았든 거절됐든(까닭이 런에 남는다) 그 캠페인의 조회를 새로
+    onSettled: (_r, _e, v) => {
+      settled()
+      if (v.campaign) qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('campaign') && q.queryKey[1] === v.campaign })
+    },
   })
 
   return (
@@ -97,6 +110,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
           <UploadBar progress={prog} label="리포트를 올리는 중" onCancel={() => abortRef.current?.abort()} />
         )}
         {err && <div role="alert" className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-wrap">{err}</div>}
+        {note && !err && <div role="status" className="px-3 py-2 text-xs text-success border-b border-border">{note}</div>}
         {showIntake && (
           <div className="px-3 py-2 border-b border-border space-y-1.5 text-xs bg-muted/5">
             <div className="text-muted">리포트 + 원본 K파일을 한 번에 반입 — 세션·링크까지 자동. 대용량은 .gz 로.</div>
@@ -115,9 +129,11 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
               <input value={proj} onChange={(e) => setProj(e.target.value)} placeholder="선택"
                      className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1" />
             </label>
+            <CampaignRunFields compact campaignId={campId} runKey={runKey} onCampaign={setCampId} onRunKey={setRunKey} />
+            {campId && !runKey && <div className="text-warning">캠페인 런으로 받으려면 런 열쇠를 고릅니다.</div>}
             <div className="flex gap-2 pt-0.5">
-              <Button size="sm" variant="primary" disabled={!rptFile || intake.isPending}
-                      onClick={() => rptFile && intake.mutate({ file: rptFile, kfile: kFile, project: proj })}>
+              <Button size="sm" variant="primary" disabled={!rptFile || intake.isPending || (!!campId && !runKey)}
+                      onClick={() => rptFile && intake.mutate({ file: rptFile, kfile: kFile, project: proj, campaign: campId, runKey })}>
                 {intake.isPending ? <Spinner /> : <Upload size={14} />} 반입
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowIntake(false)}>취소</Button>
