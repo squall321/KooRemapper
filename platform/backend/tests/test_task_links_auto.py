@@ -578,6 +578,38 @@ async def test_a_receive_whose_reflect_deferred_a_rename_skips_the_link_round(db
         await _drop(db, u, s, keys=[task, code], runs=runs)
 
 
+async def test_a_receive_whose_reflect_broke_skips_the_link_round_as_deferred(db, hub_on, monkeypatch, quiet_reflect):
+    """최종 검토 12-04 — 층 2 반영이 깨지면 저장점째 되감겨 이름 바뀜 옮기기도 안 됐다. 그것도 옮기기를 미룬 것으로 보고 그 받기 뒤 자동
+    잇기 회차를 건너뛴다(같은 낱말 `reflect_deferred` — 사용자 결정 12-03). 예전엔 깨진 반영의 결과(`{"error": …}`)에 미룬 수가 없어 회차가
+    돌았고, 옛 이름의 판에 남은 리포트를 새 과제의 판으로 옮겼다(9d6e6d85 가 막으려던 것). 받기는 「확인 필요」 로 끝까지 돈다."""
+    t = _tag()
+    task, code = f"AL-{t}", f"ALC-{t}"
+    u, s = await _owner(db, commit=True)
+    called: list = []
+
+    async def spy(_db, **kw):
+        called.append(kw)
+        return {"scope": "all"}                                  # 셈 칸 없이 — 돌았으면 아래 단언이 말한다
+
+    async def broken(_db):
+        raise RuntimeError("반영 결함")
+
+    monkeypatch.setattr(plm_sync, "sync_all", _fake_receive(task, code))
+    monkeypatch.setattr(onto, "auto_link_tasks", spy)
+    monkeypatch.setattr(onto, "reflect_after_sync", broken)
+    runs: list[int] = []
+    try:
+        got = await plm_sync.sync_once(client=object())
+        runs.append(got["run_id"])
+        assert called == [], "깨진 반영 뒤에 자동 잇기를 돌렸다"
+        links = got["task_links"]
+        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "깨져" in links["detail"], links
+        assert got["result"] == "needs_check" and got["reflected"] == {"error": "RuntimeError: 반영 결함"}, got
+        assert not [n for n in got.get("notes") or [] if "미뤘다" in n], "깨진 반영을 「누가 고치는 중이라 미뤘다」 로 적었다"
+    finally:
+        await _drop(db, u, s, keys=[task, code], runs=runs)
+
+
 async def test_a_busy_lock_after_a_receive_skips_the_link_and_logs_it(db, caplog):
     """받기를 커밋한 뒤 다시 잠금을 걸 때 다른 받기 · 일괄 적용이 쥐고 있으면 건너뛰고 — 로그에 한 줄 남긴다(예전엔 말없이 건너뛰었다)."""
     import logging
