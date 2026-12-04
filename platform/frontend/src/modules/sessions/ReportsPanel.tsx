@@ -293,9 +293,21 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
                         defaultVariation={em.design_variation ?? ''} defaultDoe={doeText(r)} />}
       </div>
 
-      {htmlUrl && (
-        <iframe title="report" src={htmlUrl} className="w-full h-[480px] border border-border rounded bg-white" />
-      )}
+      {htmlUrl && <ReportHtmlFrame url={htmlUrl} />}
+    </div>
+  )
+}
+
+/** 원본 리포트 HTML — 격리된 틀(sandbox)에서 연다. 리포트는 남이 올린 HTML 이고 blob 주소는 콘솔과 같은 원천이라, 가두지 않으면 리포트 안
+ *  스크립트가 localStorage 의 로그인 토큰과 부모 창(콘솔)에 닿는다(검토 12-04 · 사용자 결정 「sandbox 로 가둔다」). allow-same-origin 은
+ *  주지 않는다 — 리포트는 불투명 원천에서 돌아 저장소 · 부모 창 · 콘솔 API 에 닿지 못한다. allow-scripts 는 그림 · 탭을 그리는 데, allow-downloads
+ *  는 리포트 안 내려받기 단추(구면 360 영상 · 렌더 설정 YAML)에 — 재 보니 없으면 막혔다(12-04). 새 창(window.open · target=_blank)은 리포트에
+ *  없어 allow-popups 는 주지 않는다. 리포트의 「복사」(클립보드)는 불투명 원천이라 막힌다 — 내려받기로 대신한다. */
+export function ReportHtmlFrame({ url }: { url: string }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 단추는 되고 「복사」 는 막힙니다.</p>
+      <iframe title="report" sandbox="allow-scripts allow-downloads" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
     </div>
   )
 }
