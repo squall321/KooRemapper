@@ -543,6 +543,41 @@ async def test_a_receive_links_what_now_resolves_and_records_the_counts(db, hub_
         await _drop(db, u, s, keys=[task, code], runs=runs)
 
 
+async def test_a_receive_whose_reflect_deferred_a_rename_skips_the_link_round(db, hub_on, monkeypatch, quiet_reflect):
+    """사용자 결정 12-03 — 층 2 반영이 이름 바뀜 옮기기를 미뤘으면(`deferred`) 그 받기 뒤 자동 잇기 회차를 건너뛰고 `task_links.skipped =
+    "reflect_deferred"` 로 말한다(실행 기록의 counts 에도). 돌리면 옛 이름의 판에 남은 리포트를 새 과제의 판으로 옮겨, 다음 받기의 옮기기가
+    그 판으로 접어야 했다. 미루지 않은 받기는 예전처럼 잇는다."""
+    t = _tag()
+    task, code = f"AL-{t}", f"ALC-{t}"
+    u, s = await _owner(db, commit=True)
+    called: list = []
+
+    async def spy(_db, **kw):
+        called.append(kw)
+        return {"scope": "all", "linked": 0}
+
+    async def deferred(_db):
+        return {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0, "models": 0,
+                "dropped": [], "merged_waiting": 0, "deferred": 1}
+
+    monkeypatch.setattr(plm_sync, "sync_all", _fake_receive(task, code))
+    monkeypatch.setattr(onto, "auto_link_tasks", spy)
+    monkeypatch.setattr(onto, "reflect_after_sync", deferred)
+    runs: list[int] = []
+    try:
+        got = await plm_sync.sync_once(client=object())
+        runs.append(got["run_id"])
+        assert called == [], "미룬 받기 뒤에 자동 잇기를 돌렸다"
+        links = got["task_links"]
+        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "1개" in links["detail"], links
+        run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
+                                .execution_options(populate_existing=True))).scalar_one()
+        assert run.counts["task_links"] == links
+        assert any("미뤘다" in n for n in got["notes"]), got["notes"]
+    finally:
+        await _drop(db, u, s, keys=[task, code], runs=runs)
+
+
 async def test_a_busy_lock_after_a_receive_skips_the_link_and_logs_it(db, caplog):
     """받기를 커밋한 뒤 다시 잠금을 걸 때 다른 받기 · 일괄 적용이 쥐고 있으면 건너뛰고 — 로그에 한 줄 남긴다(예전엔 말없이 건너뛰었다)."""
     import logging

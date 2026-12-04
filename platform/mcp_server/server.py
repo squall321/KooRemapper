@@ -5040,7 +5040,8 @@ async def ontology_sync_state(ctx: Context) -> OntologySyncStateOut:
       타입을 넓히는 것은 박스 설정 KOORM_SP_CORE_TYPES 다.
     - `object_states` 는 타입별 활성 · 그만 씀 · 사용 안 함 건수, `merged_waiting` 은 관리자에게 알린 과제(합쳐짐 · 다른 타입으로 옮겨짐) 수다.
     ★시스템 관리자에게만 오는 것 — 오류 원문(`last_run.problems` · `last_run.error` · 타입 줄의 `last_error`), 받기 뒤 과제 잇기
-    결과 `last_run.counts.task_links`(리포트 전부를 센 것 — `skipped: off` 면 그때 과제·개정 기능이 꺼져 잇지 않았다), 층 2 반영의
+    결과 `last_run.counts.task_links`(리포트 전부를 센 것 — `skipped: off` 면 그때 과제·개정 기능이 꺼져 잇지 않았고,
+    `skipped: reflect_deferred` 면 층 2 반영이 이름 바뀜 옮기기를 미뤄 그 회차를 건너뛰었다 — 다음 받기가 옮긴 뒤 잇는다), 층 2 반영의
     예외 · 못 옮긴 앞 판 줄 · 옮긴 리포트 수. 일반 사용자에게는 빈 목록 · null 이고 `last_run.counts.reflected` 에는 반영 수(renamed ·
     revisions · collapsed · aliases · models · merged_waiting · deferred)만 온다."""
     return await _get(ctx, "/ontology/sync")
