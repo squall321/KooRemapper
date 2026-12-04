@@ -478,8 +478,11 @@ warn_min_jac: 0.15
           "  polish: true 면 polish 임시 파일(<줄기>.kr_tmp_pol<회차>_<덩어리>.stl/.geo/.msh/.log) 꼴의 입력이 산출 폴더에 있어도 rc 1",
           "gmsh 상한 — gmsh_timeout_s(기본 900 초) · gmsh_log_max_mb(기본 64 MB · gmsh 의 stdout+stderr)를 부를 때마다(polish 덩어리마다도)",
           "  잰다. 넘으면 gmsh 프로세스 그룹을 SIGKILL 로 죽이고 rc 1 — 어느 상한인지 말하고 덱 · 반쯤 쓴 .msh 를 남기지 않는다(잘린 로그는",
-          "  <줄기>__mf.log · 화면에는 로그 끝 100 줄). 0 보다 큰 수(소수 가능) · 최상위나 gmsh: 절 안 · Windows 판은 상한 없음",
-          "  (2026-12-03 — 전엔 상한이 없어 퇴화한 면에서 gmsh 가 7 분 · 로그 2.7 GB 를 썼다)"])
+          "  <줄기>__mf.log · 화면에는 로그 끝 100 줄 · 16 KiB). 0 보다 큰 수(소수 가능) · 최상위나 gmsh: 절 안 · Windows 판은 상한 없음",
+          "  (2026-12-03 — 전엔 상한이 없어 퇴화한 면에서 gmsh 가 7 분 · 로그 2.7 GB 를 썼다)",
+          "★gmsh 가 신호로 죽었거나 128 이상으로 끝났으면 .msh 를 믿지 않고 rc 1 · 읽는 .msh 는 $EndNodes · $EndElements 와 머리 개수만큼",
+          "  줄이 있어야 한다(2026-12-04 — 전엔 쓰다 죽은 .msh 로 사면체가 빠진 덱을 rc 0). meshfix 가 죽으면 지킴이 자식이 gmsh 그룹째",
+          "  (래퍼가 띄운 gmsh 까지) 죽인다 · 부모가 SIGCHLD 를 무시해도 gmsh 동안은 기본 처분(전엔 gmsh_timeout_s 까지 기다렸다)"])
 op("cnrb2solid", "표면·재메시", "CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환", "볼트 bolt cnrb 원통",
    "KooRemapper cnrb2solid <config.yaml>",
    needs=["examples/cnrb2solid/bolt_simple.k"],
