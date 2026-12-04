@@ -23,6 +23,9 @@
   I-6 ★convert tet10 — `_TET4TOTET10` 사면체는 옵션을 떼고 맨 *ELEMENT_SOLID 의 10 절점 카드로
   I-7 ★elform 내림 — 904(`_H20`)는 옵션을 떼고 맨 8 절점 · ELFORM 23 파트의 2차 `_ORTHO` 는 키워드 · A · D 그대로 8 절점
   I-8 거절 — refine 903(`_DOF`) · 904(`_H20`) · 905(두께 셸 `_BETA`) · convert hex20 904 → rc 1 · 산출 없음
+  I-9 ★셸 `_DOF`(맨 셸 갈래가 읽는다 — Card 5 의 NS1-NS4) — refine 은 NS 를 쪼갠 자식에 나눌 뜻이 없어 rc 1(예전엔 자식을 맨 *ELEMENT_SHELL
+      로 써 NS 가 글 없이 사라졌다) · convert quad8 · tria6 · elform 내림은 같은 요소라 Card 5 를 그대로(예전엔 Card 5 를 버려 _DOF
+      키워드에 Card 5 가 없는 덱 — rc 0) · 새 중간절점은 모서리 가운데
 
 usage: test_variant_inherit.py <KooRemapper 바이너리>
 """
@@ -235,6 +238,66 @@ def main():
                           ("xh20", "  - type: hex20\n    target_pid: 904\n")):
             rc, out, o = assemble(binary, d, tag, "m.k", body)
             check("I-8 %s → rc 1 · 「옵션 변형 요소」 · 산출 없음" % tag, rc == 1 and "옵션 변형 요소" in out and not o, (rc, out[-300:]))
+        print("[I-9 셸 _DOF — 맨 셸 갈래]")
+        ds = os.path.join(root, "s")
+        os.makedirs(ds)
+        sh = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (i + 1, *p) for i, p in enumerate(
+            [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0), (0.5, 2, 0)])]
+        sh += ["*NODE_SCALAR", "%8d%5d" % (901, 1), "%8d%5d" % (902, 1), "%8d%5d" % (903, 1)]
+        ns_lines = ["%16s%8d%8d%8d%8d" % ("", 901, 902, 0, 0), "%16s%8d%8d%8d%8d" % ("", 0, 902, 903, 0), "%16s%8d%8d%8d%8d" % ("", 903, 0, 0, 901)]
+        sh += ["*ELEMENT_SHELL_DOF",
+               "%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 5, 4), ns_lines[0],
+               "%8d%8d%8d%8d%8d%8d" % (2, 1, 2, 3, 6, 5), ns_lines[1],
+               "%8d%8d%8d%8d%8d%8d" % (3, 2, 4, 5, 7, 7), ns_lines[2],
+               "*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (4, 3, 2, 3, 6, 5)]   # 맨 셸 파트(NS 없음) — 그 파트만 refine 하면 거절하지 않는다
+        sh += ["*PART", "quads", "%10d%10d%10d" % (1, 1, 1), "*PART", "tris", "%10d%10d%10d" % (2, 2, 1), "*PART", "plain", "%10d%10d%10d" % (3, 1, 1),
+               "*SECTION_SHELL", "%10d%10d" % (1, 16), "%10.3f%10.3f%10.3f%10.3f" % (0.1, 0.1, 0.1, 0.1),
+               "*SECTION_SHELL", "%10d%10d" % (2, 16), "%10.3f%10.3f%10.3f%10.3f" % (0.1, 0.1, 0.1, 0.1),
+               "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+        write(os.path.join(ds, "s.k"), "\n".join(sh) + "\n")
+        sn = nodes_of(read(os.path.join(ds, "s.k")))
+        rc, out, o = assemble(binary, ds, "sr", "s.k", "  - type: refine\n    target_pid: 1\n    ratio: 2\n")
+        check("★I-9 refine 셸 _DOF(NS 를 쓴다) → rc 1 · 「옵션 변형 요소」 · 산출 없음(예전엔 자식을 맨 셸로 · NS 가 사라졌다 · rc 0)",
+              rc == 1 and "옵션 변형 요소" in out and "_DOF" in out and not o, (rc, out[-300:]))
+        rc, out, o = assemble(binary, ds, "sp", "s.k", "  - type: refine\n    target_pid: 3\n    ratio: 2\n")
+        dofrows = [r for k, rs in blocks(o) if k == "*ELEMENT_SHELL_DOF" for r in rs]
+        p3 = [r for k, rs in blocks(o) if k == "*ELEMENT_SHELL" for r in rs if r[8:16].strip() == "3"]
+        check("I-9 refine 맨 셸 파트 3(NS 없음) → rc 0 · 자식 4(부모 EID 4 는 빠졌다) · 셸 _DOF 블록(여섯 줄)은 원문 그대로",
+              rc == 0 and len(dofrows) == 6 and [r.rstrip() for r in dofrows[1::2]] == [l.rstrip() for l in ns_lines]
+              and len(p3) == 4 and all(r[:8].strip() != "4" for r in p3), (rc, dofrows, p3, out[-300:]))
+        rc, out, o = assemble(binary, ds, "sq", "s.k", "  - type: quad8\n    target_pid: 1\n  - type: tria6\n    target_pid: 2\n")
+        rows = [r for k, rs in blocks(o) if k == "*ELEMENT_SHELL_DOF" for r in rs]
+        on = nodes_of(o)
+        cards2 = [rows[i:i + 2] for i in range(0, len(rows) - 1, 2)]
+        dev, kept = [], len(cards2) == 3
+        for c in cards2:
+            ns = [int(c[0][k:k + 8]) for k in range(16, 80, 8) if c[0][k:k + 8].strip()]
+            eid = int(c[0][:8])
+            if eid in (1, 2):   # QUAD8 — N1-N4 코너 · N5-N8 중간절점(1-2 · 2-3 · 3-4 · 4-1)
+                kept = kept and len(ns) == 8 and c[1] == ns_lines[eid - 1].rstrip()
+                pairs, m0 = ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+            else:               # TRIA6 — N1-N3 코너 · N4-N6 중간절점(1-2 · 2-3 · 3-1) · N7 · N8 = 0
+                kept = kept and len(ns) >= 6 and c[1] == ns_lines[2].rstrip()
+                pairs, m0 = ((0, 1), (1, 2), (2, 0)), 3
+            for q, (a, b) in enumerate(pairs):
+                if len(ns) > m0 + q and ns[m0 + q] in on and ns[a] in on and ns[b] in on:
+                    dev.append(max(abs(on[ns[m0 + q]][x] - (on[ns[a]][x] + on[ns[b]][x]) / 2) for x in range(3)))
+                else:
+                    dev.append(1.0)
+        check("★I-9 quad8 · tria6 — 셸 _DOF 카드 셋이 키워드 그대로 Card 1(8 · 6 절점) + Card 5(NS 원문 그대로) · 중간절점이 모서리 가운데(최대 %.1g)"
+              % (max(dev) if dev else -1), rc == 0 and kept and dev and max(dev) < 1e-6, (rc, rows, out[-300:]))
+        if rc == 0:
+            rc2, out2 = run(binary, ds, "info", "sq.k", "--strict")
+            check("I-9 quad8 · tria6 되읽기 — info --strict rc 0 · 요소 4", rc2 == 0 and re.search(r"Elements:\s+4\b", out2), (rc2, out2[-300:]))
+            rc, out, o = assemble(binary, ds, "sd", "sq.k", "  - type: elform\n    target_pid: 1\n    target_elform: 2\n")
+            rows = [r for k, rs in blocks(o) if k == "*ELEMENT_SHELL_DOF" for r in rs]
+            q4 = [r for r in rows if r[:8].strip() in ("1", "2")]
+            ok = rc == 0 and len(q4) == 2 and all(len(r.split()) == 6 for r in q4) \
+                and all(rows[rows.index(r) + 1] == ns_lines[int(r[:8]) - 1].rstrip() for r in q4)
+            check("★I-9 elform 2(셸 내림) — quad8 _DOF 는 Card 1 을 4 절점으로 · Card 5 그대로(예전엔 Card 5 를 버렸다)", ok, (rc, rows, out[-300:]))
+            if rc == 0:
+                rc2, out2 = run(binary, ds, "info", "sd.k", "--strict")
+                check("I-9 셸 내림 되읽기 — info --strict rc 0", rc2 == 0, (rc2, out2[-300:]))
         print("[되읽기 — info --strict]")
         for dd, k_, want in ((d, "c20", 15), (dt, "c10", 2), (d, "e2", 15), (d, "e23", 15), (d, "fil", None), (d, "r906", 21), (d, "s902", 17)):
             if not os.path.exists(os.path.join(dd, k_ + ".k")):

@@ -750,7 +750,8 @@ std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::strin
 }
 
 bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo) {
-    if (baseMesh_.elementVariants.empty()) return false;
+    const bool shellDofSplit = op == InheritOp::Refine && !baseMesh_.elementScalarNodes.empty();
+    if (baseMesh_.elementVariants.empty() && !shellDofSplit) return false;
     std::set<int> want;
     for (int p : pids) if (p > 0) want.insert(p);
     std::map<std::string, size_t> why;
@@ -765,6 +766,19 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
         if (w.empty()) continue;
         ++why[w];
         if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = it->second.partId; }
+    }
+    // 셸 `_DOF`(맨 셸 갈래가 읽는다 — 변형 표에 없다)가 스칼라 절점을 쓰면 refine 의 면내 쪼갬은 그 NS 를 자식에 나눌 뜻이 정해지지 않았다 —
+    //   솔리드 `_DOF` 쪼개기와 같은 거절(2026-12-04). 예전엔 자식을 맨 *ELEMENT_SHELL 로 써 NS 가 글 없이 사라졌다(rc 0)
+    if (shellDofSplit) {
+        for (const auto& [eid, ns] : baseMesh_.elementScalarNodes) {
+            (void)ns;
+            if (baseMesh_.variantOf(eid) || removedElementIds_.count(eid)) continue;
+            auto it = baseMesh_.elements.find(eid);
+            if (it == baseMesh_.elements.end() || it->second.type != ElementType::QUAD4) continue;
+            if (!want.empty() && !want.count(it->second.partId)) continue;
+            ++why["*ELEMENT_SHELL_DOF — DOF 스칼라 절점(NS)을 쪼갠 자식 요소에 나눌 뜻이 정해지지 않았다"];
+            if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = it->second.partId; }
+        }
     }
     if (why.empty()) return false;
     std::string list;
@@ -6163,6 +6177,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // *SECTION_SOLID ELFORM 으로 카드 줄 수를 확정하고, 그 줄들을 통째로 지우거나 통째로 내보낸다.
     bool elementTwoLineFormat = false;     // 지금 섹션의 카드가 두 줄 이상인가(새 층을 어디에 쓸지 정한다)
     bool dropCurrentCard = false;          // 지금 카드의 나머지 줄을 버려야 하나
+    // ★셸 `_DOF`(2026-12-04 · 변형 요소 물려주기 규칙) — 차수를 바꿔도(quad8 · tria6 올림 · 셸 내림) 같은 요소라 Card 5(NS1-NS4)를 그대로
+    //   둔다. 예전엔 카드의 나머지 줄을 버려 `*ELEMENT_SHELL_DOF` 키워드에 Card 5 가 없는 덱(다음 요소의 Card 1 을 NS 로 읽는다)을 rc 0 으로 냈다
+    bool shellBlockDof = false;
     bool tshellElementsInserted = false;   // 새 tshell 층을 이미 썼나(솔리드와 따로 센다)
     bool endInsertsDone = false;           // *END 앞 덧붙임(셸 · 키워드 블록 · dynain · IGA · DR)을 이미 썼나 — 첫 *END 앞에만
 
@@ -6377,6 +6394,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             } else if (upper.find("*ELEMENT_SHELL") == 0) {
                 currentSection = Section::SHELL_ELEMENT;
                 shellElementsHandled = true;
+                { std::istringstream ks(upper); std::string k0; ks >> k0; shellBlockDof = (k0 == "*ELEMENT_SHELL_DOF"); }
             } else if (upper.substr(0, 4) == "*END") {
                 currentSection = Section::NONE;
                 // ★덧붙일 것은 주 덱의 **첫** *END 앞에만 넣는다 — LS-DYNA 는 첫 *END 에서 읽기를 멈춘다. *END 가 둘 이상인 덱에서 *END 마다
@@ -6885,7 +6903,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                         for (int n = 2; n < 6; ++n) oss << std::setw(curSecFw) << tokens[n];
                     }
                     output << oss.str() << "\n";
-                    dropCurrentCard = true;   // 중간절점이 사라지면 딸린 두께 카드도 버린다
+                    dropCurrentCard = !shellBlockDof;   // 중간절점이 사라지면 딸린 두께 카드도 버린다(`_DOF` 의 Card 5 는 그대로)
                     continue;
                 }
             }
@@ -6893,14 +6911,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (elemId > 0 && quad8Elements_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 output << formatQuad8ElementLine(elemId, pid, quad8Elements_[elemId], curSecFw) << "\n";
-                dropCurrentCard = true;
+                dropCurrentCard = !shellBlockDof;
                 continue;
             }
             // TRIA6 conversion: replace TRIA3 line
             if (elemId > 0 && tria6Elements_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 output << formatTria6ElementLine(elemId, pid, tria6Elements_[elemId], curSecFw) << "\n";
-                dropCurrentCard = true;
+                dropCurrentCard = !shellBlockDof;
                 continue;
             }
             // Disconnect: modified shell element nodes (CZM/MEFEM)

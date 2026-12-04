@@ -539,7 +539,12 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   이미 2차인 요소 convert · 두께 셸 변형(`_BETA` · `_COMPOSITE`)을 쪼개거나 차수 바꾸기 · 셸 COMPOSITE 의 차수 바꾸기 · 여러 옵션을 쌓은 꼴의
   옵션 떼기 · fillet 이 변환 옵션 육면체를 사면체로 나누기. **restack · merge(assemble · 단독) · tetremesh · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않아(층 경계 · 합친 층 · 다시 나눈 사면체) 물려줄 부모가 하나로 정해지지 않습니다 — 예전처럼 거절합니다(글에 키워드 · 수 · 첫 요소 ·
-  `target_pid(s)` 로 그 파트를 빼라). 회귀 `test_variant_inherit.py`(I · 23 항) · `test_variant_elements.py` F.
+  `target_pid(s)` 로 그 파트를 빼라). 회귀 `test_variant_inherit.py`(I · 29 항) · `test_variant_elements.py` F.
+
+  셸 `*ELEMENT_SHELL_DOF`(맨 셸 갈래가 읽는다 — Card 5 의 NS1-NS4)도 같은 규칙입니다 — convert quad8 · tria6 · elform 올림 · 내림은 같은
+  요소라 Card 1 만 고치고 Card 5 를 그대로 둡니다(이 전 판은 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱 — 다음 요소의 Card 1 을 NS 로
+  읽는다 — 을 rc 0 으로 냈다). refine 은 그 요소가 스칼라 절점을 쓰면 rc 1 입니다(이 전 판은 자식을 맨 `*ELEMENT_SHELL` 로 써 NS 가 글 없이
+  사라졌다).
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
   matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄

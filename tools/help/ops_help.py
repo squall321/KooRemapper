@@ -251,7 +251,8 @@ operations:
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — _ORTHO · _DOF 는 키워드 · Card 1 · 덧카드(A · D · NS)를 두고 절점 줄만 10 · 20 절점으로.",
           "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID 의 두 줄 카드로. 이미 2차(_H20 …) · 두께 셸",
-          "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다)"])
+          "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다). 셸 *ELEMENT_SHELL_DOF 의 quad8 · tria6 는",
+          "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -267,7 +268,8 @@ operations:
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 자식은 부모 안에 놓이므로 부모의 키워드 · 덧카드를 그대로 받는다 — _ORTHO 의 A · D ·",
-          "  변환 옵션(_H8TOH20 … · _TET4TOTET10) · 셸 COMPOSITE 층. _DOF(스칼라 절점을 나눌 뜻) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)"])
+          "  변환 옵션(_H8TOH20 … · _TET4TOTET10) · 셸 COMPOSITE 층. _DOF(스칼라 절점을 나눌 뜻 — 셸 *ELEMENT_SHELL_DOF 도 NS 를 쓰면 · 전엔",
+          "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -284,7 +286,8 @@ operations:
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 올림은 convert 와 같다. 내림은 _ORTHO · _DOF(2차 파트)의 절점 줄만 8 절점으로(키워드 ·",
           "  덧카드 그대로) · 절점 수 옵션(_H20 …)은 떼고 맨 *ELEMENT_SOLID 의 8 절점 카드로. 두께 셸 변형 · 쌓은 옵션은 rc 1. 「내림」 은 메시에 2차",
-          "  요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다)"])
+          "  요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다). 셸 *ELEMENT_SHELL_DOF 는",
+          "  올림 · 내림 모두 Card 5(NS1-NS4)를 그대로 둔다(전엔 버렸다)"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
