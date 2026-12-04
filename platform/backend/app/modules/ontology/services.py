@@ -511,6 +511,9 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
                 "detail": "eng_meta 에 과제와 dev_revision.code 가 둘 다 있어야 한다"}
     # 과제·개정 기능이 꺼진 박스는 거울로 판정하지 않는다 — 거울에 과제가 남아 있어도 아래 「허브가 모르는 이름」 길로 예전 그대로
     # 잇는다(재검토 11-14 「항목 2」 1 — 판정한 결과를 보일 화면이 그 박스에는 없다).
+    # ★판정(거울 · 별칭 읽기)은 리포트 행 잠금보다 먼저다 — 받기의 층 1 쓰기 · 별칭 붙이기 · 떼기는 리포트 행 · 판 이름을 잠그지 않아, 그
+    #   틈에 바뀐 거울을 이번 잇기가 옛 판정으로 쓸 수 있다. 받아들인다(사용자 결정 12-03 P2 — 일부러 멈춰야 보인다). 이름 바뀜 · 그만 씀은
+    #   받기 뒤 자동 잇기 회차가 바뀐 거울로 다시 판정해 고치고, 「엇갈리게 됨」 · 「별칭을 뗌」 은 있던 선을 그대로 두는 규칙대로 남는다.
     found = await exact_matches(db, task) if ontology_enabled() else []
     if all(how == "alias_missing" for _, how in found):
         # 허브가 모르는 이름(맞는 데가 아예 없거나, 끝이 거울에 없는 우리 별칭만 맞는다)이거나 기능이 꺼져 있다 — 예전 그대로 글자
@@ -1168,6 +1171,8 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
     `unmatched` 와 같은 단위).
     """
     scope = None if report_ids is None else ImpactReport.id.in_(list(report_ids))
+    # 계획(판정)은 잠그기 전에 읽는다 — 잠근 뒤 다시 보는 것은 리포트 쪽 상태(`_link_state`)뿐이고 거울 · 별칭은 다시 읽지 않는다. 그 틈의
+    # 허브 바뀜은 다음 회차가 고친다(사용자 결정 12-03 P2 「받아들인다」 — `link_from_eng_meta` 의 같은 주석)
     planned = await plan_task_links(db, scope=scope)
     c = planned["counts"]
     out: dict[str, Any] = {"scope": "all" if report_ids is None else "reports", "reports": c["reports"],
@@ -1282,7 +1287,10 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
 def _human_link(props: dict | None, key: str, legacy_manual: set[str]) -> bool:
     """이 리포트 선을 사람이 이었나 — 선에 적힌 `link_source` 로 가른다. 적지 않던 때의 옛 선은 그 판이 사람 판이면 사람 선으로
     본다(조심 쪽 — 사람이 정한 것일 수 있다). 기계 판이 사람 판이 될 때(손 확정 · 접기)에는 그 판의 옛 선에 먼저 기계가 이었다고
-    적는다(`_stamp_old_machine_lines`, 11-15) — 이 옛 선 규칙에 닿는 것은 **그 전부터 사람 판이던** 판의 옛 선뿐이다."""
+    적는다(`_stamp_old_machine_lines`, 11-15) — 이 옛 선 규칙에 닿는 것은 **그 전부터 사람 판이던** 판의 옛 선뿐이다.
+    ★운영 main 때 손으로 확정한 판에 얹힌 표시 없는 옛 선(남의 리포트가 기계 길로 같은 판에 이어진 것일 수도 있다)도 사람 선으로 읽는다 —
+    조심 쪽 그대로다(사용자 결정 12-03). 누가 이었는지 가를 근거가 없어 다시 적지 않는다 — 그 리포트는 기계가 옮기지 않고(`kept_manual`)
+    사람이 다시 확정하거나 끊으면 바뀐다."""
     src = (props or {}).get("link_source")
     return src == "manual" if src else key in legacy_manual
 
@@ -1813,7 +1821,9 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
     쪽의 옛 선(누가 이었는지 안 적힌 선)에 기계가 이었다고 먼저 적는다(`_stamp_old_machine_lines`) — 안 적으면 그 기계 선이 사람
     판에 얹혀 사람 선으로 굳는다. 예전엔 반대로 사람의 옛 선이 기계 판에 얹혀 다음 자동 잇기가 옮겼다. A 쪽의 앞 판 선은 B 판에 앞 판이 없으면 B 판에 잇는다 — B 판에 다른 앞 판이
     있거나 이으면 줄이 돌 때는 잇지 않고 `dropped` 에 적어 돌려준다(끊은 줄과 같은 자리 — 남는 판의 줄에서 빠진 것이다). `model` 은 B 판이
-    비어 있을 때만 받는다. 둘 다 사람 판이면 남는 판의 것이 남고, 접힌 판의 것은 그 판 행에 기록으로 남는다.
+    비어 있을 때만 받는다. 둘 다 사람 판이면 남는 판의 것이 남고, 접힌 판의 것은 그 판 행에 기록으로 남는다 — 접힌 판의 메모는 그 숨은
+    행에 그대로 있고 쓴 사람 · 시스템 관리자에게만 보인다(메모 가리기 규칙 그대로 · 사용자 결정 12-03 「그대로」). 남는 판에 덧붙이지 않는다
+    — 메모는 쓴 사람(`note_by`)과 한 벌이라 남는 판의 메모에 섞으면 그 짝이 깨진다.
     ★잠금 차례(다른 모든 길과 같다) — ① 옮길 판과 **옮겨 갈 자리의 판**에 이어진 리포트 행(`lock_reports` — 접으면 그 자리 판의 옛
     선에도 적는다) ② 판 이름(옛 key · 새 key — `lock_revision_names`)
     ③ 이름을 쥔 뒤 판 행을 **새로 읽고**(기다리는 동안 사람이 판 칸을 고쳤을 수 있다 — 예전엔 잠그기 전에 읽은 판 객체로 덮어
@@ -1880,6 +1890,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
             if mine_manual != there_manual:
                 # 한쪽만 사람 판 — 선이 섞이기 전에 기계 판 쪽의 옛 선에 기계가 이었다고 적는다. 남는 판은 어느 쪽이든 사람 판이 된다
                 await _stamp_old_machine_lines(db, new if mine_manual else old)
+            # 둘 다 사람 판이면 남는 판의 칸이 그대로 남는다 — 접힌 판의 메모는 그 행에 남아 쓴 사람 · 관리자만 본다(12-03 「그대로」)
             if mine_manual and not there_manual:
                 for k in ("rev_source", "decided_by", "decided_at"):
                     if props.get(k) is not None:
