@@ -582,6 +582,11 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 부풂(`*INITIAL_TEMPERATURE_NODE`)도 중간절점에 씁니다. 응력 셈은
   지금처럼 코너로 잰 요소 중심입니다.
 - **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14).
+- **두께 셸 카드는 한 줄**(2026-12-04 · F4) — `*ELEMENT_TSHELL` 의 Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL · long 꼴도
+  「the number of input lines … is unchanged」)이라 리더도 줄마다 카드로 읽습니다. 「EID PID」 만 든 줄은 절점이 빈 카드라 요소로 담지 않고
+  다음 줄을 절점으로 끌어오지 않습니다(그 줄은 제 카드다 — LS-DYNA 와 정본 카드 걸음이 그렇게 읽는다). 이 전 판은 솔리드처럼 두 줄로 읽어
+  `info --strict` 가 「파트 N 이 정의되지 않았습니다」 로 낸 카드를 리더 · op · 3D 뷰어가 요소로 보았습니다(StepForge `forms.k` 꼴 · 말뭉치
+  8 덱). 회귀 `test_tshell_card_defects.py` R.
 - **ORTHO 방향은 형상과 함께 돕니다**(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — map · bend · unfold · warpage(`mode: deform`)가
   형상을 바꾸면 `_ORTHO` 의 A · D(Card 4 · 5 — 재질 축을 정하는 **전역** 벡터, Vol_I Remark 5)를 요소의 국소 회전 R 로 돌립니다. R 은 변형
   전 · 후 **요소 틀**로 잽니다 — LS-DYNA 가 솔리드 재질 축 AOPT = 0 에 쓰는 절점 1 · 2 · 4 의 틀(x = n1→n2 · z = x × (n1→n4) · y = z × x),

@@ -1123,7 +1123,9 @@ op("info", "정보·메타", "메시 정보(절점·요소·파트 수, bbox 두
           "  족을 건넌 겹침도 리더는 앞 정의를 잃으므로 덱을 쓰는 op 은 그 덱을 거절한다(2026-11-17 · DF-14 — modelmeta 가 잃은 수를 싣는다)",
           "★메시를 **인클루드 닫힘까지** 읽는다(2026-10-16) — 마스터 덱의 절점·요소·파트·bbox 가 실제 값이다(예전엔 0).",
           "  닫힘을 다 읽었으면 「없는 노드를 가리키는 요소」도 단정한다. `*INCLUDE ±` 면 펼치지 않고 주 덱만",
-          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 · *ELEMENT_TSHELL_BETA · COMPOSITE)도 요소로 센다(2026-12-04 · D17 — 예전엔 건너뛰어 그 절점이 고아로 나왔다)"])
+          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 · *ELEMENT_TSHELL_BETA · COMPOSITE)도 요소로 센다(2026-12-04 · D17 — 예전엔 건너뛰어 그 절점이 고아로 나왔다)",
+          "★*ELEMENT_TSHELL 카드는 한 줄(EID PID N1-N8 · Vol_I)로만 읽는다(2026-12-04) — 「EID PID」 만 든 줄은 절점이 빈 카드라 요소로 세지 않고",
+          "  다음 줄을 끌어오지 않는다(LS-DYNA · --strict 와 같다). 예전엔 솔리드처럼 두 줄로 읽어 --strict 가 깨진 카드로 낸 요소를 리더 · op 이 보았다"])
 op("modelmeta", "정보·메타", "파트별 기하 메트릭·재질·연결성(접촉 탐지 포함) JSON 추출", "메타 json connectivity 연결성",
    "KooRemapper modelmeta <config.yaml>",
    files=boxed({"meta.yaml": """model: box.k
