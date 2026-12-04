@@ -490,8 +490,10 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 
 `dynain_embed` · `dynamic_relaxation`(assemble) · `flatten_includes` · `strict_no_write` 는 공통 규칙으로 읽습니다 — `true` · `yes` · `on` · `1` 은
 참, `false` · `no` · `off` · `0` 은 거짓(대소문자 무관 — PyYAML(YAML 1.1)이 참 · 거짓으로 읽는 꼴). 그 밖의 값은 assemble 이 종료 코드 1,
-단독 op 의 `dynain_embed` · `flatten_includes` 는 경고 한 줄 뒤 거짓입니다. 이 전 판은 `dynain_embed` · `dynamic_relaxation` 을 소문자
-`true` · `yes` · `1` 만 참으로 읽어 `True` · `TRUE` · `on` 을 말없이 거짓으로 읽었습니다(초기 카드를 `.dynain` 으로 따로 썼다).
+**단독 op 의 `dynain_embed` 도 종료 코드 1** 이고 아무것도 쓰지 않습니다(2026-12-04 사용자 결정 「둘 다 rc 1」 — 이 전 판은 경고 한 줄 뒤
+거짓으로 읽어 종료 코드 0 · 초기 카드를 `.dynain` 으로 따로 썼다). 단독 op 의 `flatten_includes` 만 경고 한 줄 뒤 거짓입니다. 그 앞 판은
+`dynain_embed` · `dynamic_relaxation` 을 소문자 `true` · `yes` · `1` 만 참으로 읽어 `True` · `TRUE` · `on` 을 말없이 거짓으로 읽었습니다(초기
+카드를 `.dynain` 으로 따로 썼다). 회귀 `test_target_pid_values.py` ⑤ · ⑥(dynain_embed 를 읽는 단독 op 열다섯 모두).
 
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
@@ -2051,8 +2053,8 @@ operations:
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
 
-> **dynain_embed (2026-12-03)**: 단독 `formstrain` · `bend` 도 맨 위 `dynain_embed` 를 assemble 과 같은 판정(`true` · `yes` · `1`)으로
-> 읽는다 — 켜면 초기 카드를 `<output>.k` 안(첫 `*END` 앞)에 넣고 `.dynain` 을 따로 쓰지 않는다. 고치기 전 단독 명령은 이 키를 알기만 하고
+> **dynain_embed (2026-12-03)**: 단독 `formstrain` · `bend` 도 맨 위 `dynain_embed` 를 assemble 과 같은 판정(공통 참 · 거짓 규칙 — §3.1 (r) ·
+> 못 읽는 값은 둘 다 종료 코드 1)으로 읽는다 — 켜면 초기 카드를 `<output>.k` 안(첫 `*END` 앞)에 넣고 `.dynain` 을 따로 쓰지 않는다. 고치기 전 단독 명령은 이 키를 알기만 하고
 > 버려(D12 경고도 없었다) 도움말 예제처럼 `true` 를 줘도 늘 `<output>.dynain` 을 따로 쓰고 덱에 `*INCLUDE` 를 적었다. 둘째 묶음
 > (2026-12-03 · 사용자 결정 「모두 읽게」)부터는 **모든 단독 op**(wrap · update · restack · bend · indent · formstrain · convert · refine ·
 > elform · disconnect · iga · warpage · offset)이 같은 공통 키로 읽는다 — 초기응력을 내는 indent(`stress: true`) · warpage(`mode:

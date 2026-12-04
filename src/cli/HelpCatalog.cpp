@@ -111,7 +111,8 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    이을 수 없는 꼴(닫히지 않은 따옴표 · 괄호, 이어짐 줄의 ': ', 대시 뒤 탭)은 [ERROR] 「YAML N번째 줄: …」 + 종료 코드 1\n";
     os << "  - 큰따옴표 안 역슬래시는 YAML 이스케이프(\\n \\t \\b \\uXXXX …)로 푼다 — YAML 에 없는 이스케이프(\\d · 16진이 모자란 \\U)는\n";
     os << "    그대로 둔다. 경로 · 이름 · 제목 · 키워드 값에 풀린 제어 문자(줄바꿈 · 탭 …)가 들면 종료 코드 1 — Windows 경로는 작은따옴표로\n";
-    os << "  - 참 · 거짓 값은 true/false · yes/no · on/off · 1/0(대소문자 무관 — dynain_embed · flatten_includes · strict_no_write …)\n";
+    os << "  - 참 · 거짓 값은 true/false · yes/no · on/off · 1/0(대소문자 무관 — dynain_embed · flatten_includes · strict_no_write …).\n";
+    os << "    그 밖의 값은 종료 코드 1(단독 op 의 dynain_embed 도 — 2026-12-04). 단독 op 의 flatten_includes 만 경고 뒤 거짓\n";
     os << "  - target_pid · target_pids: all · N · N-M · [N, …](따옴표 칸 '2' 도). 못 읽는 값 · 빈 목록 [] · 둘 함께는 종료 코드 1\n";
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
     os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다.\n";

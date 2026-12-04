@@ -12,6 +12,9 @@
      키를 안 준 것으로 본다(모든 파트 — 생략과 같다).
   ⑤ dynain_embed: True · TRUE · on — 공통 참 · 거짓 규칙(yamlBoolValue — PyYAML 이 참으로 읽는 꼴)으로 읽는다. 예전엔 소문자
      true · yes · 1 만 참이라 거짓으로 읽어 초기 카드를 .dynain 으로 따로 썼다.
+  ⑥ dynain_embed 를 참 · 거짓으로 못 읽으면(maybe · 2) assemble · 단독 op 모두 rc 1 · 아무것도 쓰지 않는다(사용자 결정 2026-12-04
+     「둘 다 rc 1」). 예전엔 단독 op 이 경고 한 줄 뒤 거짓으로 읽어 rc 0 — 초기 카드를 .dynain 으로 따로 썼다. 그 키를 읽는 단독 op
+     열다섯 모두(도움말 사례 그대로 + 맨 위 dynain_embed: maybe)를 돌린다 — 한 op 의 판정을 되돌리면 그 줄이 빨개진다.
 
 무엇을 보나 — elform(단독 · assemble)을 examples/merge/three_layer.k(파트 1 · 2 · 3)에, bend · formstrain 을 generate box 에 돌린다.
 
@@ -88,6 +91,41 @@ def elform_case(binary, root, label, form, want):
             check("%-8s %s — %s" % (mode, label, want), rc == 0 and got == want, (rc, got, last_error(out)))
 
 
+# dynain_embed 를 읽는 op — assemble 과 그 키를 공통 키로 읽는 단독 op 열다섯(standalone_ops.cpp 의 parseCommonKey)
+DYNAIN_OPS = ["assemble", "wrap", "update", "restack", "bend", "indent", "formstrain", "convert", "refine", "elform", "disconnect", "iga",
+              "warpage", "offset", "id_floor", "cad_solid_merge_to_deck"]
+
+
+def bad_dynain_case(binary, root, op, val):
+    """도움말 사례(ops_help)를 차린 뒤 마지막 명령의 YAML 맨 위에 dynain_embed: <val> 을 넣어 돌린다 — (rc, 출력, 새로 생긴 파일)."""
+    spec = SPECS[op]
+    d = os.path.join(root, "bad_%s_%s" % (op, val))
+    os.makedirs(d)
+    for need in spec["needs"]:
+        os.makedirs(os.path.dirname(os.path.join(d, need)), exist_ok=True)
+        shutil.copy(os.path.join(KR, need), os.path.join(d, need))
+    for fname, content in spec["files"].items():
+        with open(os.path.join(d, fname), "w", newline="\n") as f:
+            f.write(content)
+    for c in spec["cmds"][:-1]:
+        assert run(binary, d, c.split()[1:])[0] == 0, c
+    args = spec["cmds"][-1].split()[1:]
+    yf = [a for a in args if a.endswith(".yaml")][-1]
+    text = open(os.path.join(d, yf)).read()
+    lines = [l for l in text.split("\n") if not l.startswith("dynain_embed:")]
+    lines.insert(0, "dynain_embed: %s" % val)
+    with open(os.path.join(d, yf), "w", newline="\n") as f:
+        f.write("\n".join(lines))
+    before = set()
+    for top, _, files in os.walk(d):
+        before.update(os.path.join(top, f) for f in files)
+    rc, out = run(binary, d, args)
+    after = set()
+    for top, _, files in os.walk(d):
+        after.update(os.path.join(top, f) for f in files)
+    return rc, out, sorted(os.path.relpath(f, d) for f in after - before)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -154,6 +192,14 @@ def main():
                 embedded = any("*INITIAL_STRESS" in open(os.path.join(d, k), errors="replace").read() for k in ks)
                 check("%-10s dynain_embed: %-4s — rc 0 · 덱 안에 *INITIAL_STRESS · .dynain 없음" % (mode, val),
                       rc == 0 and embedded and not dyn, (rc, dyn, last_error(out)))
+
+        print("[⑥ dynain_embed 를 못 읽으면 assemble · 단독 op 모두 rc 1 · 아무것도 쓰지 않는다]")
+        for op in DYNAIN_OPS:
+            for val in ("maybe", "2"):
+                rc, out, made = bad_dynain_case(binary, root, op, val)
+                err = [l for l in out.splitlines() if "ERROR" in l and "dynain_embed" in l]
+                check("%-28s dynain_embed: %-5s — rc 1 · 까닭 「dynain_embed」 · 새 파일 없음" % (op, val),
+                      rc == 1 and err and not made, (rc, made, last_error(out)))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

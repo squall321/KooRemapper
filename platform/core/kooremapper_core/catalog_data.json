@@ -2218,7 +2218,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, the initial stress (*INITIAL_STRESS_SOLID) is embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the initial stress (*INITIAL_STRESS_SOLID) is embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "plane",
@@ -2500,7 +2500,7 @@
           "required": false,
           "default": "false",
           "values": null,
-          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID — only when stress: true) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID — only when stress: true) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "dynamic_relaxation",
@@ -2577,7 +2577,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, the shell initial cards (*INITIAL_STRESS_SHELL — the plastic strain goes in the EPS column) are embedded in <output>.k before the first *END and no .dynain is written. False or omitted writes them to <output>.dynain and adds an *INCLUDE to the deck. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the shell initial cards (*INITIAL_STRESS_SHELL — the plastic strain goes in the EPS column) are embedded in <output>.k before the first *END and no .dynain is written. False or omitted writes them to <output>.dynain and adds an *INCLUDE to the deck. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "operations[].type",
@@ -2830,7 +2830,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID / *INITIAL_STRESS_SHELL — mode: prestress) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID / *INITIAL_STRESS_SHELL — mode: prestress) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "flatten_includes",
@@ -3143,7 +3143,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID — prestress_mode: dual_offset) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID — prestress_mode: dual_offset) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "flatten_includes",
@@ -3243,7 +3243,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key (true · yes · 1). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
+          "desc": "If true, the initial stress cards (*INITIAL_STRESS_SOLID) are embedded in <output>.k before the first *END and no .dynain is written; false or omitted writes <output>.dynain and an *INCLUDE. Same rule as the assemble top-level key: true/yes/on/1 (any case) is true, false/no/off/0 is false, and any other value exits 1 without writing anything, like assemble (since 2026-12-04 — before, the standalone command warned and read it as false). The standalone command reads it since 2026-12-03 — before, it ignored the key and always wrote <output>.dynain."
         },
         {
           "path": "E",

@@ -183,7 +183,8 @@ struct StandaloneYamlBase {
         }
         else if (key == "output") outputFile = val;
         else if (key == "dynain_embed") {
-            // 참 · 거짓은 공통 규칙(yamlBoolValue — True · TRUE · on 도 참 · 2026-12-04). 못 읽으면 flatten_includes 와 같이 경고하고 거짓
+            // 참 · 거짓은 공통 규칙(yamlBoolValue — True · TRUE · on 도 참 · 2026-12-04). 못 읽으면 op 이 rc 1 로 멈춘다 — assemble 과 같다
+            //   (사용자 결정 2026-12-04 「둘 다 rc 1」 · 예전엔 경고하고 거짓으로 읽어 초기 카드를 따로 썼다)
             bool ok = true;
             dynainEmbed = KooRemapper::yamlBoolValue(val, ok);
             if (!ok) dynainBad = val;
@@ -407,7 +408,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(y.resolvePath(y.modelFile))) {
         console.error(assembler.getErrorMessage()); return 1;
     }
@@ -474,7 +475,7 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) {
         console.error(assembler.getErrorMessage()); return 1;
     }
@@ -804,7 +805,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     assembler.setStrictNoWrite(strictNoWrite);
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyRestack(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
@@ -880,7 +881,7 @@ int runBend(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyBend(op, y.matE, y.matNu, y.configDir)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -971,7 +972,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyIndent(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -1030,7 +1031,7 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const FormStrainOperation& o) { return assembler.applyFormStrain(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -1092,7 +1093,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const Tet10ConvertOperation& o) { return assembler.applyTet10Convert(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -1152,7 +1153,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const RefineOperation& o) { return assembler.applyRefine(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -1212,7 +1213,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!applyPerPid(op, [&](const ElformOperation& o) { return assembler.applyElform(o); })) {
         console.error(assembler.getErrorMessage()); return 1;
@@ -1271,7 +1272,7 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyDisconnect(op)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -1416,7 +1417,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyIGA(igaOp, outputPrefix)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -1505,7 +1506,7 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     // ★진단 셋(debug: true)은 덱보다 먼저 쓴다 — 무엇이든 쓰기 전에 덱 산출 · 진단 셋을 입력과 견준다(2026-11-08 · 6차 검토 G4).
     //   예전엔 진단 셋(과 없던 그 폴더)을 써 두고 덱 쓰기에서야 「output == model」 로 멈췄다. assemble 의 관문을 그 한 처리로 부른다
@@ -1728,7 +1729,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyOffset(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -1797,7 +1798,7 @@ int runIdFloor(const std::string& yamlFile, ConsoleOutput& console) {
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     const auto mx = assembler.idMaxima();
     // PID·SECID·MID 는 한 번호다(저쪽 라이터가 셋을 같은 번호로 쓴다 — 삽입도 한 이동량으로 옮긴다)
@@ -2016,7 +2017,7 @@ int runCadSolidMerge(const std::string& yamlFile, ConsoleOutput& console) {
     assembler.planWrite(mapOut);   // 덱 뒤에 쓰는 대응표도 쓰기 관문이 덱보다 먼저 견준다(2026-11-07)
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
-    if (!y.dynainBad.empty()) console.warning("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 초기 카드를 따로 쓴다)");
+    if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
     if (!assembler.applyCadSolidMerge(op)) { console.error(assembler.getErrorMessage()); return 1; }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
