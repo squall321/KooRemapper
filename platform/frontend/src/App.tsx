@@ -23,6 +23,7 @@ import { CampaignsPage } from '@/modules/campaigns/CampaignsPage'
 import { CampaignPage } from '@/modules/campaigns/CampaignPage'
 import { AutoPage } from '@/modules/auto/AutoPage'
 import { RecipesPage } from '@/modules/recipes/RecipesPage'
+import { RecipePage } from '@/modules/recipes/RecipePage'
 
 export function App() {
   const { user, loading } = useAuth()
@@ -60,9 +61,9 @@ export function App() {
         <Route path="/reports/:id" element={<ReportPage />} />
         <Route path="/campaigns" element={<CampaignsPage />} />
         <Route path="/campaigns/:id" element={<CampaignPage />} />
-        {/* 레시피는 다음 판에서 채운다 — 지금은 「준비 중」 */}
         <Route path="/auto" element={<AutoPage />} />
         <Route path="/recipes" element={<RecipesPage />} />
+        <Route path="/recipes/:name" element={<RecipePage />} />
         <Route path="/operations" element={<OperationsPage />} />
         <Route path="/tokens" element={<TokensPage />} />
         <Route path="/system" element={<SystemPage />} />

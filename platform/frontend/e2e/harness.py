@@ -77,6 +77,8 @@ class Stack:
     tag: str = field(default_factory=lambda: secrets.token_hex(4))
     base_url: str = ""
     users: dict = field(default_factory=dict)
+    _extra: dict = field(default_factory=dict)
+    _dist: Path | None = None
     _procs: list = field(default_factory=list)
     _logs: list = field(default_factory=list)
 
@@ -102,6 +104,8 @@ class Stack:
             "KOORM_AUTO_SUBMIT_EMAIL": submit, "KOORM_AUTO_DROP_INFRA_READY": "true", "KOORM_GATEWAY_PAT": "kr_e2e_not_a_token",
             "KOORM_STCX_BACKEND_URL": "http://stcx.e2e.invalid", "KOORM_STCX_WORK_ROOT": "/e2e", "KOORM_STCX_LSTC_IP": "192.0.2.1",
             "KOORM_E2E_BACKEND": str(BACKEND), "PYTHONDONTWRITEBYTECODE": "1",
+            # 레시피 등록이 내보내는 자리 — 데이터 뿌리(/data/svc/kooremapper/recipes)에 쓰지 않게 임시 폴더로
+            "KOORM_RECIPE_EXPORT_DIR": str(self.root / "recipes"),
         })
         if dist is not None:
             env["KOORM_SERVE_FRONTEND_DIST"] = str(dist)
@@ -122,31 +126,44 @@ class Stack:
         return p
 
     # ── 띄우기 · 내리기 ───────────────────────────────────────────────────
-    def start(self, dist: Path) -> None:
-        secret = self.root / "users.json"
-        self.helper("seed", self.tag, str(secret))
-        self.users = json.loads(secret.read_text(encoding="utf-8"))["users"]
-        secret.unlink()
+    def _serve(self, name: str, env: dict[str, str]) -> str:
+        """임시 API 하나를 빈 포트에 띄우고 health · dist 를 본 뒤 그 주소를 돌려준다."""
         port = free_port()
-        self.base_url = f"http://127.0.0.1:{port}"
-        api = self._spawn("api", [str(self.python), "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
-                                  "--lifespan", "off", "--no-access-log"], self.env(dist))
-        self._spawn("worker", [str(self.python), "-B", str(HELPER), "worker", self.tag], self.env())
+        base = f"http://127.0.0.1:{port}"
+        api = self._spawn(name, [str(self.python), "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
+                                 "--lifespan", "off", "--no-access-log"], env)
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             if api.poll() is not None:
-                raise RuntimeError(f"임시 API 가 떴다가 죽었다 rc={api.returncode} — {self.artifacts / 'api.log'}")
+                raise RuntimeError(f"임시 API 가 떴다가 죽었다 rc={api.returncode} — {self.artifacts / (name + '.log')}")
             try:
-                with urllib.request.urlopen(f"{self.base_url}/api/health", timeout=2) as r:
+                with urllib.request.urlopen(f"{base}/api/health", timeout=2) as r:
                     if r.status == 200:
                         break
             except OSError:
                 time.sleep(0.3)
         else:
             raise RuntimeError("임시 API 가 90초 안에 뜨지 않았다")
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=5) as r:
+        with urllib.request.urlopen(f"{base}/", timeout=5) as r:
             if b'id="root"' not in r.read():
                 raise RuntimeError("임시 API 가 dist 를 내지 않는다(KOORM_SERVE_FRONTEND_DIST)")
+        return base
+
+    def extra_api(self, name: str, overrides: dict[str, str]) -> str:
+        """같은 시험 DB · 저장소 · dist 로 설정만 바꾼 임시 API 를 하나 더 — 기능 스위치가 다른 화면을 잰다(예 과제 · 개정 KOORM_ONTOLOGY=1).
+        한 번 띄운 이름은 다시 쓴다. stop() 이 함께 내린다."""
+        if name not in self._extra:
+            self._extra[name] = self._serve(name, {**self.env(self._dist), **overrides})
+        return self._extra[name]
+
+    def start(self, dist: Path) -> None:
+        self._dist = dist
+        secret = self.root / "users.json"
+        self.helper("seed", self.tag, str(secret))
+        self.users = json.loads(secret.read_text(encoding="utf-8"))["users"]
+        secret.unlink()
+        self._spawn("worker", [str(self.python), "-B", str(HELPER), "worker", self.tag], self.env())
+        self.base_url = self._serve("api", self.env(dist))
 
     def stop(self) -> dict:
         for p in self._procs:

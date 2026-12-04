@@ -76,14 +76,16 @@ def browser():
 
 @pytest.fixture()
 def open_as(stack, browser, request):
-    """open_as('me' | 'peer' | 'submit') → 그 사용자로 로그인한(localStorage 의 koorm_token) 새 문맥의 페이지. 페이지 오류는 모아 끝에 잰다."""
+    """open_as('me' | 'peer' | 'submit' | 'admin') → 그 사용자로 로그인한(localStorage 의 koorm_token) 새 문맥의 페이지. 페이지 오류는 모아 끝에 잰다."""
     contexts, errors = [], []
 
-    def _open(role: str = "me") -> Page:
+    def _open(role: str = "me", base_url: str | None = None) -> Page:
+        """base_url — 설정을 바꾼 둘째 임시 API(stack.extra_api)로 열 때."""
+        base = base_url or stack.base_url
         ctx = browser.new_context(
-            base_url=stack.base_url, locale="ko-KR", timezone_id="Asia/Seoul", viewport={"width": 1440, "height": 1000},
+            base_url=base, locale="ko-KR", timezone_id="Asia/Seoul", viewport={"width": 1440, "height": 1000},
             accept_downloads=True,
-            storage_state={"cookies": [], "origins": [{"origin": stack.base_url,
+            storage_state={"cookies": [], "origins": [{"origin": base,
                                                         "localStorage": [{"name": "koorm_token", "value": stack.token(role)}]}]},
         )
         contexts.append((role, ctx))

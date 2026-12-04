@@ -1,0 +1,65 @@
+# 업무 레시피(U5) — 새 레시피 올리기(자기 시험 → 후보) → 관문 미통과 → 내 세션의 리포트로 돌리기(격리 샌드박스 잡) → 평가 → 등록 → 남도 찾고 돌린다(내리기 · 등록 단추는 없다) → 내리기 → 찾기에서 빠지고 이름으로는 경고
+import re
+
+from playwright.sync_api import expect
+
+from conftest import SPHERE_REPORTS
+
+
+def test_recipe_lifecycle(open_as, stack):
+    name = f"e2e_{stack.tag}_cases"
+    session = f"E2E 레시피 {stack.tag}"
+    sid = stack.new_session("me", session)
+    stack.rest("me", "POST", f"/sessions/{sid}/reports", files={"file": (SPHERE_REPORTS[0].name, SPHERE_REPORTS[0].read_bytes())})
+    page = open_as("me")
+
+    # 올리기 — 시작 코드(run + test_*) 그대로, 이름 · 제목만. 자기 시험을 통과해 후보가 된다
+    page.goto("/recipes")
+    page.get_by_role("button", name="새 레시피 올리기").click()
+    page.get_by_label("이름 *").fill(name)
+    page.get_by_label("제목", exact=True).fill("케이스 수 세기")
+    page.get_by_label("태그(쉼표로)").fill("e2e, count")
+    page.get_by_role("button", name=re.compile("올리기\\(검사")).click()
+    expect(page).to_have_url(re.compile(rf"/recipes/{name}\?proposed=1$"), timeout=60_000)
+    expect(page.get_by_role("status").filter(has_text="후보가 됐습니다")).to_be_visible()
+    expect(page.get_by_role("heading", name=f"레시피 {name}")).to_be_visible()
+
+    # 실행 · 평가 전에는 등록 관문이 막는다(서버 글 그대로)
+    page.get_by_role("button", name="등록(관문)").click()
+    expect(page.get_by_role("alert").filter(has_text="등록 관문 미통과")).to_be_visible()
+
+    # 돌리기 — 내 세션 · 그 세션의 리포트 하나 · 인자 {} → 샌드박스 잡이 끝나면 결과가 나온다(주소 ?run=)
+    page.get_by_label("세션 고르기").select_option(label=session)
+    reports = page.get_by_role("group", name=re.compile("^리포트"))
+    reports.get_by_role("checkbox").first.check()
+    page.get_by_role("button", name="돌리기", exact=True).click()
+    expect(page).to_have_url(re.compile(r"[?&]run=[0-9A-Z]{26}"))
+    expect(page.get_by_label("레시피 결과")).to_contain_text('"n_cases"', timeout=120_000)
+
+    # 평가 — 쓸모 있었다 + 20자 이상 → 등록 근거. 내 실행 목록에 표지
+    page.get_by_label(re.compile("^까닭")).fill("시험 리포트의 케이스 수를 한 번에 세어 반입이 맞는지 바로 확인했다")
+    page.get_by_role("button", name="평가 남기기").click()
+    expect(page.get_by_role("status").filter(has_text="등록 근거로 셉니다")).to_be_visible()
+    expect(page.get_by_text("쓸모 있음").first).to_be_visible()
+
+    # 등록 — 관문을 넘어 바로 모두가 찾고 돌린다
+    page.get_by_role("button", name="등록(관문)").click()
+    expect(page.get_by_role("status").filter(has_text="v1 을 등록했습니다")).to_be_visible()
+    expect(page.get_by_text("등록 v1").first).to_be_visible()
+
+    # 남(같은 그룹 동료) — 찾고 돌릴 수 있지만 등록 · 내리기 단추는 없다(올린 사람 · 관리자만 — 서버와 같은 자리)
+    peer = open_as("peer")
+    peer.goto(f"/recipes?q={name}")
+    expect(peer.get_by_role("link", name=name)).to_be_visible()
+    peer.get_by_role("link", name=name).click()
+    expect(peer.get_by_role("button", name="돌리기", exact=True)).to_be_visible()
+    expect(peer.get_by_role("button", name="레시피 내리기")).to_have_count(0)
+    expect(peer.get_by_role("button", name="등록(관문)")).to_have_count(0)
+
+    # 내리기 — 까닭 · 확인 창 → 경고. 찾기에서는 빠진다
+    page.get_by_label("내리는 까닭").fill("e2e 시험이 끝났다")
+    page.get_by_role("button", name="레시피 내리기").click()
+    page.get_by_role("dialog").get_by_role("button", name="내리기").click()
+    expect(page.get_by_role("alert").filter(has_text="내린 레시피다")).to_be_visible()
+    page.goto(f"/recipes?q={name}")
+    expect(page.get_by_text("걸리는 레시피가 없습니다")).to_be_visible()
