@@ -6065,6 +6065,63 @@ std::string ModelAssembler::strictNoWriteRefusal(std::vector<std::string>& listi
            "알고도 넘기려면 pid_refs: warn)";
 }
 
+// ★맨 셸 덧카드(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F2) — `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID`(Card 2: THIC1-4 + BETA · MCID ·
+//   중간절점이면 Card 3: THIC5-8) · `_OFFSET`(Card 4) · `_DOF`(Card 5)와 그 조합(Vol_I *ELEMENT_SHELL). 맨 셸 갈래가 읽어 변형 표에 없다 —
+//   예전엔 refine 이 자식을 맨 *ELEMENT_SHELL 로 써 덧카드를 글 없이 버렸고(두께 · 각 · 오프셋이 사라졌다), quad8 · tria6 · 셸 내림은 Card 1 만
+//   고쳐 쓰고 Card 2 · 3 · 4 를 버려 키워드만 남은 깨진 덱(다음 요소의 Card 1 을 두께로 읽는다 · StepForge assembled.k 실측)을 냈다.
+//   두께 칸 — 앞 네 칸은 실수 칸 폭(realFieldWidth · 콤마면 자유 형식), 다섯째 칸(BETA · MCID)은 원문 그대로 옮긴다. 0(빈칸)은 그 절점의
+//   두께가 *SECTION_SHELL 의 값이라는 뜻(Vol_I Remark 6 「If a THIC value is omitted or input as zero, the thickness will default to the value
+//   on the *SECTION_SHELL card」)이라 보간할 때는 섹션 T1 로 셈하고, 넷 다 0 이면 자식 · 중간절점도 0(섹션 그대로)이다
+namespace {
+struct ShellThickLine { std::array<double, 4> t{}; std::string fifth; bool comma = false; };
+
+double shellThickReal(std::string f) {
+    const size_t a = f.find_first_not_of(" \t");
+    if (a == std::string::npos) return 0.0;
+    f = f.substr(a, f.find_last_not_of(" \t") - a + 1);
+    for (auto& c : f) if (c == 'd' || c == 'D') c = 'e';
+    char* end = nullptr;
+    const double v = std::strtod(f.c_str(), &end);
+    return (end == f.c_str()) ? 0.0 : v;
+}
+
+ShellThickLine shellThickParse(const std::string& line, int fw) {
+    ShellThickLine r;
+    std::string body = line;
+    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+    r.comma = body.find(',') != std::string::npos;
+    if (r.comma) {
+        std::vector<std::string> f;
+        std::string cur;
+        for (char c : body) { if (c == ',') { f.push_back(cur); cur.clear(); } else cur += c; }
+        f.push_back(cur);
+        for (size_t k = 0; k < 4 && k < f.size(); ++k) r.t[k] = shellThickReal(f[k]);
+        for (size_t k = 4; k < f.size(); ++k) r.fifth += (k > 4 ? "," : "") + f[k];
+    } else {
+        const size_t rw = static_cast<size_t>(realFieldWidth(fw));
+        for (size_t k = 0; k < 4; ++k) r.t[k] = body.size() > k * rw ? shellThickReal(body.substr(k * rw, rw)) : 0.0;
+        r.fifth = body.size() > 4 * rw ? body.substr(4 * rw) : std::string();
+    }
+    return r;
+}
+
+std::string shellThickFormat(const std::array<double, 4>& t, const std::string& fifth, bool comma, int fw) {
+    std::string s;
+    if (comma) {
+        for (size_t k = 0; k < 4; ++k) {
+            std::string v = formatRealField(t[k], 16);
+            v.erase(0, v.find_first_not_of(' '));
+            s += (k ? "," : "") + v;
+        }
+        if (!fifth.empty()) s += "," + fifth;
+        return s;
+    }
+    const int rw = realFieldWidth(fw);
+    for (size_t k = 0; k < 4; ++k) s += formatRealField(t[k], rw);
+    return s + fifth;
+}
+}  // namespace
+
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::string outputFile = outputPrefix + ".k";
     std::string dynainFile = outputPrefix + ".dynain";
@@ -6177,9 +6234,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // *SECTION_SOLID ELFORM 으로 카드 줄 수를 확정하고, 그 줄들을 통째로 지우거나 통째로 내보낸다.
     bool elementTwoLineFormat = false;     // 지금 섹션의 카드가 두 줄 이상인가(새 층을 어디에 쓸지 정한다)
     bool dropCurrentCard = false;          // 지금 카드의 나머지 줄을 버려야 하나
-    // ★셸 `_DOF`(2026-12-04 · 변형 요소 물려주기 규칙) — 차수를 바꿔도(quad8 · tria6 올림 · 셸 내림) 같은 요소라 Card 5(NS1-NS4)를 그대로
-    //   둔다. 예전엔 카드의 나머지 줄을 버려 `*ELEMENT_SHELL_DOF` 키워드에 Card 5 가 없는 덱(다음 요소의 Card 1 을 NS 로 읽는다)을 rc 0 으로 냈다
-    bool shellBlockDof = false;
+    // ★셸 덧카드(2026-12-04 · F2 — e485f2d9 의 `_DOF` 를 넓혔다) — 차수를 바꿔도(quad8 · tria6 올림 · 셸 내림) 같은 요소라 덧카드를 둔다:
+    //   Card 2(THIC1-4 + BETA · MCID) · Card 4(OFFSET) · Card 5(DOF) 그대로, 중간절점이 생기면 Card 3(THIC5-8 — 모서리 두 끝의 평균)을 더하고
+    //   사라지면 뺀다. 예전엔 카드의 나머지 줄을 버려 키워드만 남은 깨진 덱(다음 요소의 Card 1 을 두께로 읽는다)을 rc 0 으로 냈다
+    ElementKeywordInfo shellBlockInfo;
+    std::unordered_map<int, std::pair<int, int>> midOf;   // 지은 중간절점 → 모서리 두 끝(edgeMidNodeMap_ 의 거꿀)
+    if (!quad8Elements_.empty() || !tria6Elements_.empty())
+        for (const auto& [ab, mid] : edgeMidNodeMap_) midOf[mid] = ab;
     bool tshellElementsInserted = false;   // 새 tshell 층을 이미 썼나(솔리드와 따로 센다)
     bool endInsertsDone = false;           // *END 앞 덧붙임(셸 · 키워드 블록 · dynain · IGA · DR)을 이미 썼나 — 첫 *END 앞에만
 
@@ -6255,6 +6316,76 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     output << "\n";
                 } else continue;
                 for (const auto& x : v->extra) output << x << "\n";
+            }
+        }
+    };
+    // 차수를 바꾼 셸 카드(i — Card 1 줄)의 덧카드 — 옛 절점(oldN) · 새 절점(newN)으로 두께 칸을 옮긴다(위 shellBlockInfo 주석)
+    auto writeShellCardTail = [&](size_t i, const std::array<int, 8>& oldN, const std::array<int, 8>& newN, int pid, int fw) {
+        std::vector<size_t> rest;
+        for (size_t j = i + 1; j < rawLines_.size() && static_cast<int>(rest.size()) + 1 < eidx.span[i]; ++j)
+            if (eidx.owner[j] == (int)i) rest.push_back(j);
+        size_t r = 0;
+        if (shellBlockInfo.thicknessCard && !rest.empty()) {
+            bool oldMid = false, newMid = false;
+            for (size_t k = 4; k < 8; ++k) { oldMid = oldMid || oldN[k] > 0; newMid = newMid || newN[k] > 0; }
+            const ShellThickLine c2 = shellThickParse(rawLines_[rest[0]], fw);
+            ShellThickLine c3;
+            r = 1;
+            if (oldMid && rest.size() > 1) { c3 = shellThickParse(rawLines_[rest[1]], fw); r = 2; }
+            std::unordered_map<int, double> tOf;   // 옛 카드의 절점 → 두께(같은 절점이 두 번이면 앞의 것 — 삼각형 N4 = N3)
+            for (size_t k = 0; k < 8; ++k)
+                if (oldN[k] > 0 && !tOf.count(oldN[k])) tOf[oldN[k]] = k < 4 ? c2.t[k] : c3.t[k - 4];
+            double secT = 0.0;
+            if (auto pit = baseMesh_.parts.find(pid); pit != baseMesh_.parts.end())
+                if (auto sit = baseMesh_.shellSections.find(pit->second.sectionId); sit != baseMesh_.shellSections.end()) secT = sit->second.thickness;
+            auto eff = [&](double t) { return t != 0.0 ? t : secT; };   // 0 = 섹션 두께(Vol_I Remark 6)
+            std::array<double, 8> nt{};
+            for (size_t k = 0; k < 8; ++k) {
+                const int nd = newN[k];
+                if (nd <= 0) continue;
+                if (auto it = tOf.find(nd); it != tOf.end()) { nt[k] = it->second; continue; }
+                auto m = midOf.find(nd);
+                if (m == midOf.end()) continue;
+                const double ta = tOf.count(m->second.first) ? tOf[m->second.first] : 0.0;
+                const double tb = tOf.count(m->second.second) ? tOf[m->second.second] : 0.0;
+                nt[k] = (ta == 0.0 && tb == 0.0) ? 0.0 : 0.5 * (eff(ta) + eff(tb));   // 모서리 두 끝의 평균
+            }
+            const std::array<double, 4> n14{nt[0], nt[1], nt[2], nt[3]}, n58{nt[4], nt[5], nt[6], nt[7]};
+            output << (n14 == c2.t ? rawLines_[rest[0]] : shellThickFormat(n14, c2.fifth, c2.comma, fw)) << "\n";
+            if (newMid) output << shellThickFormat(n58, std::string(), c2.comma, fw) << "\n";
+        }
+        for (; r < rest.size(); ++r) output << rawLines_[rest[r]] << "\n";   // OFFSET(Card 4) · DOF(Card 5)
+    };
+    // ★맨 셸 덧카드를 물려받은 refine 자식(addedShellOptFrom_ — 2026-12-04 · F2) — 부모의 블록 키워드로 묶어 Card 1(EID PID N1-N4) 뒤에
+    //   Card 2(자식 코너의 두께 THIC1-4 + 부모의 다섯째 칸 BETA · MCID 원문) · 부모의 OFFSET · DOF 줄 그대로
+    auto writeAddedShellOpt = [&]() {
+        if (addedShellOptFrom_.empty()) return;
+        std::map<std::pair<std::string, int>, std::vector<const AddedShellElement*>> groups;   // (키워드, 폭) → 자식
+        for (const auto& se : addedShellElements_) {
+            if (removedElementIds_.count(se.id)) continue;
+            auto it = addedShellOptFrom_.find(se.id);
+            if (it == addedShellOptFrom_.end()) continue;
+            const ShellOptSrc* src = shellOptSourceOf(it->second.parent);
+            if (src) groups[{src->keyword, src->fw}].push_back(&se);
+        }
+        for (const auto& [key, kids] : groups) {
+            const int fw = key.second;
+            output << key.first;
+            if (fw != variantDeckFw) output << (fw >= 20 ? " +" : fw == 10 ? " %" : " -");
+            output << "\n";
+            for (const AddedShellElement* se : kids) {
+                const ShellOptChild& ch = addedShellOptFrom_.at(se->id);
+                const ShellOptSrc* src = shellOptSourceOf(ch.parent);
+                output << std::setw(fw) << se->id << std::setw(fw) << se->pid;
+                for (int k = 0; k < 4; ++k) output << std::setw(fw) << se->nodeIds[static_cast<size_t>(k)];
+                output << "\n";
+                size_t r = 0;
+                if (src->thick) {
+                    const ShellThickLine tl = shellThickParse(rawLines_[src->rest[0]], fw);
+                    output << shellThickFormat(ch.thic, tl.fifth, tl.comma, fw) << "\n";
+                    r = src->midside ? 2 : 1;   // 부모의 Card 3(THIC5-8)은 자식(4 절점)에 없다
+                }
+                for (; r < src->rest.size(); ++r) output << rawLines_[src->rest[r]] << "\n";   // OFFSET · DOF
             }
         }
     };
@@ -6404,7 +6535,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             } else if (upper.find("*ELEMENT_SHELL") == 0) {
                 currentSection = Section::SHELL_ELEMENT;
                 shellElementsHandled = true;
-                { std::istringstream ks(upper); std::string k0; ks >> k0; shellBlockDof = (k0 == "*ELEMENT_SHELL_DOF"); }
+                shellBlockInfo = parseElementKeyword(trimmed);
             } else if (upper.substr(0, 4) == "*END") {
                 currentSection = Section::NONE;
                 // ★덧붙일 것은 주 덱의 **첫** *END 앞에만 넣는다 — LS-DYNA 는 첫 *END 에서 읽기를 멈춘다. *END 가 둘 이상인 덱에서 *END 마다
@@ -6465,13 +6596,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // Insert shell elements if any
                 {
                     bool anyShell = false;
-                    for (const auto& se : addedShellElements_) anyShell = anyShell || !addedVariantFrom_.count(se.id);
+                    for (const auto& se : addedShellElements_) anyShell = anyShell || (!addedVariantFrom_.count(se.id) && !addedShellOptFrom_.count(se.id));
                     if (anyShell) output << "*ELEMENT_SHELL\n";
                     for (const auto& se : addedShellElements_) {
-                        if (!addedVariantFrom_.count(se.id)) output << formatShellElementLine(se, curSecFw) << "\n";
+                        if (!addedVariantFrom_.count(se.id) && !addedShellOptFrom_.count(se.id)) output << formatShellElementLine(se, curSecFw) << "\n";
                     }
                 }
                 writeAddedVariants();
+                writeAddedShellOpt();
 
                 // Insert keyword blocks (MAT/SECTION/PART from restack)
                 for (const auto& block0 : addedKeywordBlocks_) {
@@ -6913,7 +7045,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                         for (int n = 2; n < 6; ++n) oss << std::setw(curSecFw) << tokens[n];
                     }
                     output << oss.str() << "\n";
-                    dropCurrentCard = !shellBlockDof;   // 중간절점이 사라지면 딸린 두께 카드도 버린다(`_DOF` 의 Card 5 는 그대로)
+                    {
+                        std::array<int, 8> oldN{}, newN{};
+                        for (size_t k = 0; k < 8 && k + 2 < tokens.size(); ++k) oldN[k] = tokens[k + 2];
+                        for (size_t k = 0; k < 4; ++k) newN[k] = isTria ? tokens[std::min<size_t>(k, 2) + 2] : tokens[k + 2];
+                        writeShellCardTail(i, oldN, newN, pid, curSecFw);   // 중간절점이 사라지면 Card 3 만 뺀다
+                    }
+                    dropCurrentCard = true;
                     continue;
                 }
             }
@@ -6921,14 +7059,28 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (elemId > 0 && quad8Elements_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 output << formatQuad8ElementLine(elemId, pid, quad8Elements_[elemId], curSecFw) << "\n";
-                dropCurrentCard = !shellBlockDof;
+                {
+                    std::array<int, 8> oldN{}, newN{};
+                    const auto f = ecFields(line, curSecFw);
+                    for (size_t k = 0; k < 8 && k + 2 < f.size(); ++k) oldN[k] = ecInt(f, k + 2);
+                    for (size_t k = 0; k < 8; ++k) newN[k] = quad8Elements_[elemId][k];
+                    writeShellCardTail(i, oldN, newN, pid, curSecFw);
+                }
+                dropCurrentCard = true;
                 continue;
             }
             // TRIA6 conversion: replace TRIA3 line
             if (elemId > 0 && tria6Elements_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 output << formatTria6ElementLine(elemId, pid, tria6Elements_[elemId], curSecFw) << "\n";
-                dropCurrentCard = !shellBlockDof;
+                {
+                    std::array<int, 8> oldN{}, newN{};
+                    const auto f = ecFields(line, curSecFw);
+                    for (size_t k = 0; k < 8 && k + 2 < f.size(); ++k) oldN[k] = ecInt(f, k + 2);
+                    for (size_t k = 0; k < 6; ++k) newN[k] = tria6Elements_[elemId][k];   // 쓰기와 같은 칸(N7 · N8 = 0)
+                    writeShellCardTail(i, oldN, newN, pid, curSecFw);
+                }
+                dropCurrentCard = true;
                 continue;
             }
             // Disconnect: modified shell element nodes (CZM/MEFEM)
@@ -8321,6 +8473,30 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     return true;
 }
 
+const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
+    if (!shellOptBuilt_) {
+        shellOptBuilt_ = true;
+        forEachElementCard(rawLines_, [&](const ElementCardView& c) {
+            if (c.family != ElemFamily::SHELL || c.composite || !c.keyword || !c.own || c.own->size() < 2 || c.eid <= 0) return;
+            const ElementKeywordInfo ki = parseElementKeyword(*c.keyword);
+            if (!ki.thicknessCard && ki.extraCards == 0) return;
+            ShellOptSrc src;
+            src.keyword = *c.keyword;
+            src.fw = c.fw;
+            src.rest.assign(c.own->begin() + 1, c.own->end());
+            src.thick = ki.thicknessCard;
+            const auto f = deckscan::cardFields(rawLines_[c.line], c.fw);
+            for (size_t q = 6; q < f.size() && q < 10; ++q) {
+                int v = 0;
+                if (deckscan::toInt(f[q], v) && v > 0) src.midside = true;
+            }
+            shellOptSrc_[c.eid] = std::move(src);
+        });
+    }
+    auto it = shellOptSrc_.find(eid);
+    return it == shellOptSrc_.end() ? nullptr : &it->second;
+}
+
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
@@ -8412,11 +8588,93 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         if (curParent) addedVariantFrom_[eid] = curParent;
     };
 
+    // ★맨 셸 덧카드(THICKNESS · BETA · MCID · OFFSET · DOF — 2026-12-04 · F2)를 가진 부모 — 자식은 부모의 키워드 · 덧카드를 받고(물려주기 규칙),
+    //   두께(THIC)는 자식 코너 자리에서 부모의 절점 두께를 보간한다(사각형은 쌍선형 · 삼각형은 무게중심 좌표 — 자식 절점의 자리로 부모 안의
+    //   매개변수를 되짚는다). BETA · MCID(Card 2 다섯째 칸) · OFFSET · DOF 줄은 그대로
+    int curShellOpt = 0;
+    bool optTri = false, optAllZero = true;
+    std::array<Vector3D, 4> optP{};
+    std::array<double, 4> optT{};
+    std::unordered_map<int, size_t> addedPosIdx;   // 이 refine 이 지은 절점의 자리(addedNodes_ 차례)
+    size_t addedPosSeen = 0;
+    auto nodeXyz = [&](int nid) -> Vector3D {
+        if (auto it = baseMesh_.nodes.find(nid); it != baseMesh_.nodes.end()) return it->second.position;
+        for (; addedPosSeen < addedNodes_.size(); ++addedPosSeen) addedPosIdx[addedNodes_[addedPosSeen].id] = addedPosSeen;
+        const auto& an = addedNodes_[addedPosIdx.at(nid)];
+        return Vector3D(an.x, an.y, an.z);
+    };
+    auto beginShellOpt = [&](int eid, const std::array<int, 8>& nn, bool tri) {
+        curShellOpt = 0;
+        if (curParent) return;
+        const ShellOptSrc* src = shellOptSourceOf(eid);
+        if (!src) return;
+        curShellOpt = eid;
+        optTri = tri;
+        optAllZero = true;
+        optT = {0, 0, 0, 0};
+        if (src->thick) {
+            const ShellThickLine tl = shellThickParse(rawLines_[src->rest[0]], src->fw);
+            double secT = 0.0;
+            if (auto pit = baseMesh_.parts.find(baseMesh_.elements.at(eid).partId); pit != baseMesh_.parts.end())
+                if (auto sit = baseMesh_.shellSections.find(pit->second.sectionId); sit != baseMesh_.shellSections.end()) secT = sit->second.thickness;
+            for (int k = 0; k < (tri ? 3 : 4); ++k) {
+                if (tl.t[static_cast<size_t>(k)] != 0.0) optAllZero = false;
+                optT[static_cast<size_t>(k)] = tl.t[static_cast<size_t>(k)] != 0.0 ? tl.t[static_cast<size_t>(k)] : secT;
+            }
+        }
+        for (int k = 0; k < (tri ? 3 : 4); ++k) optP[static_cast<size_t>(k)] = baseMesh_.nodes.at(nn[static_cast<size_t>(k)]).position;
+    };
+    // 자식 절점 하나의 두께 — 부모 안의 매개변수를 자리로 되짚어 부모 코너 두께를 보간한다
+    auto thickAt = [&](int nid) -> double {
+        if (optAllZero) return 0.0;
+        const Vector3D x = nodeXyz(nid);
+        auto sub = [](const Vector3D& a, const Vector3D& b) { return Vector3D(a.x - b.x, a.y - b.y, a.z - b.z); };
+        auto dot = [](const Vector3D& a, const Vector3D& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+        if (optTri) {   // x = P0 + u (P1 - P0) + v (P2 - P0) — 최소제곱
+            const Vector3D e1 = sub(optP[1], optP[0]), e2 = sub(optP[2], optP[0]), r = sub(x, optP[0]);
+            const double a11 = dot(e1, e1), a12 = dot(e1, e2), a22 = dot(e2, e2), b1 = dot(e1, r), b2 = dot(e2, r);
+            const double det = a11 * a22 - a12 * a12;
+            if (std::abs(det) < 1e-300) return (optT[0] + optT[1] + optT[2]) / 3.0;
+            const double u = (b1 * a22 - b2 * a12) / det, v = (a11 * b2 - a12 * b1) / det;
+            return (1.0 - u - v) * optT[0] + u * optT[1] + v * optT[2];
+        }
+        double s = 0.5, t = 0.5;   // 쌍선형 B(s,t) = (1-s)(1-t)P0 + s(1-t)P1 + st P2 + (1-s)t P3 — 뉴턴(최소제곱)
+        for (int it = 0; it < 30; ++it) {
+            Vector3D b(0, 0, 0), bs(0, 0, 0), bt(0, 0, 0);
+            const double w[4] = {(1 - s) * (1 - t), s * (1 - t), s * t, (1 - s) * t};
+            const double ws[4] = {-(1 - t), (1 - t), t, -t};
+            const double wt[4] = {-(1 - s), -s, s, (1 - s)};
+            for (int k = 0; k < 4; ++k) {
+                const Vector3D& p = optP[static_cast<size_t>(k)];
+                b = Vector3D(b.x + w[k] * p.x, b.y + w[k] * p.y, b.z + w[k] * p.z);
+                bs = Vector3D(bs.x + ws[k] * p.x, bs.y + ws[k] * p.y, bs.z + ws[k] * p.z);
+                bt = Vector3D(bt.x + wt[k] * p.x, bt.y + wt[k] * p.y, bt.z + wt[k] * p.z);
+            }
+            const Vector3D r = sub(x, b);
+            const double a11 = dot(bs, bs), a12 = dot(bs, bt), a22 = dot(bt, bt), r1 = dot(bs, r), r2 = dot(bt, r);
+            const double det = a11 * a22 - a12 * a12;
+            if (std::abs(det) < 1e-300) break;
+            const double ds = (r1 * a22 - r2 * a12) / det, dt = (a11 * r2 - a12 * r1) / det;
+            s += ds;
+            t += dt;
+            if (std::abs(ds) + std::abs(dt) < 1e-15) break;
+        }
+        return (1 - s) * (1 - t) * optT[0] + s * (1 - t) * optT[1] + s * t * optT[2] + (1 - s) * t * optT[3];
+    };
+    auto noteShellOptChild = [&](int eid, const std::array<int, 4>& cn) {
+        if (!curShellOpt) return;
+        ShellOptChild ch;
+        ch.parent = curShellOpt;
+        for (size_t k = 0; k < 4; ++k) ch.thic[k] = thickAt(cn[k]);
+        addedShellOptFrom_[eid] = ch;
+    };
+
     // Helper: add a sub-quad shell element
     auto addQuad = [&](int pid, int n1, int n2, int n3, int n4) {
         int eid = bumpId(maxElementId_, "요소 번호");
         addedShellElements_.push_back({eid, pid, {n1,n2,n3,n4}});
         if (curParent) addedVariantFrom_[eid] = curParent;
+        noteShellOptChild(eid, {n1, n2, n3, n4});
     };
 
     // Helper: add a sub-tri shell element (N4=N3 convention)
@@ -8424,6 +8682,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         int eid = bumpId(maxElementId_, "요소 번호");
         addedShellElements_.push_back({eid, pid, {n1,n2,n3,n3}});
         if (curParent) addedVariantFrom_[eid] = curParent;
+        noteShellOptChild(eid, {n1, n2, n3, n3});
     };
 
     // Collect target elements by type
@@ -8459,6 +8718,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            beginShellOpt(t.eid, n, false);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             int m01 = getOrCreateMidNode(n[0], n[1]);
             int m12 = getOrCreateMidNode(n[1], n[2]);
@@ -8483,6 +8743,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            beginShellOpt(t.eid, n, true);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             int m01 = getOrCreateMidNode(n[0], n[1]);
             int m12 = getOrCreateMidNode(n[1], n[2]);
@@ -8580,6 +8841,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            beginShellOpt(t.eid, n, false);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             // Edge third-points (shared via edgeThirdNodeMap_)
             int t01a = getOrCreateThirdNode(n[0], n[1], 0);
@@ -8627,6 +8889,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            beginShellOpt(t.eid, n, true);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             // Edge third-points
             int t01a = getOrCreateThirdNode(n[0], n[1], 0);

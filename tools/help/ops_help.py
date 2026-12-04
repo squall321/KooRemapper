@@ -257,6 +257,8 @@ operations:
           "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「ELFORM -> 23」 이라 말했다(hex20 이 깨진 덱 · rc 0)",
           "★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점)는 hex20 이 그대로 둔다(「N already second-order — unchanged」 ·",
           "  2026-12-04). 전엔 코너로 중간절점을 새로 지어 고쳐 쓰고 옛 중간절점을 고아로 남겼다(rc 0)",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
+          "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
@@ -277,7 +279,9 @@ operations:
           "  변환 옵션(_H8TOH20 … · _TET4TOTET10) · 셸 COMPOSITE 층. _DOF(스칼라 절점을 나눌 뜻 — 셸 *ELEMENT_SHELL_DOF 도 NS 를 쓰면 · 전엔",
           "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)",
           "★맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸이다(2026-12-04) — 부모의 절점 차례를 받아 두께 방향 그대로 · 두께 1/2 · 1/3.",
-          "  assemble 의 split 도. 전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다(rc 0)"])
+          "  assemble 의 split 도. 전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다(rc 0)",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 의 자식은 부모 키워드에 · THIC 는 자식 코너에서",
+          "  부모 절점 두께를 보간(사각형 쌍선형 · 삼각형 무게중심) · BETA · MCID · OFFSET 그대로. 전엔 맨 셸로 써 덧카드를 버렸다(rc 0)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -300,6 +304,8 @@ operations:
           "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「changed to 2」 라고 말했다(rc 0)",
           "★변환 옵션 내림(2026-12-04) — 1차 ELFORM 으로 내리면 _TET4TOTET10 · _H8TOH20 … 요소는 옵션을 떼고 맨 *ELEMENT_SOLID 의 같은",
           "  절점 카드로(옵션은 2차 섹션이어야 한다 — Vol_I). 전엔 섹션만 1차로 고치고 옵션을 남겼다(rc 0). 쌓은 꼴은 rc 1",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
+          "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",

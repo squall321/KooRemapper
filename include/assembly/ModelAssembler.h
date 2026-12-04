@@ -64,6 +64,21 @@ public:
     bool variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo = std::string());
     // 쪼갠 자식(addedElements_ · addedShellElements_ 의 EID) → 부모(변형 요소 · baseMesh_ EID) — 쓰기가 부모의 키워드 · 덧카드째 쓴다
     std::unordered_map<int, int> addedVariantFrom_;
+    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 와 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
+    //   요소 EID → 덱의 그 카드(블록 키워드 · 칸 폭 · Card 1 뒤 줄들). refine 이 쪼갠 자식에 물려줄 때 쓴다(shellOptSourceOf 가 처음 부를 때 짓는다)
+    struct ShellOptSrc {
+        std::string keyword;          // 블록 키워드(대문자 · 접미사 뗌)
+        int fw = 8;                   // 블록의 정수 칸 폭
+        std::vector<size_t> rest;     // Card 1 뒤 줄(rawLines_ 자리) — 두께(Card 2 · 3) · OFFSET(Card 4) · DOF(Card 5)
+        bool thick = false;           // THICKNESS · BETA · MCID — Card 2 가 두께
+        bool midside = false;         // Card 1 에 N5-N8 — Card 3(THIC5-8)이 있다
+    };
+    std::unordered_map<int, ShellOptSrc> shellOptSrc_;
+    bool shellOptBuilt_ = false;
+    const ShellOptSrc* shellOptSourceOf(int eid);
+    // refine 의 셸 자식 → (부모 EID · 자식 코너의 두께 THIC1-4 — 부모의 두께 칸을 자식 코너 자리에서 보간)
+    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; };
+    std::unordered_map<int, ShellOptChild> addedShellOptFrom_;
     // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
     std::vector<int> jacobianVariantSkipped_;
     bool refuseJacobianVariants();

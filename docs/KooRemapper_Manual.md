@@ -561,6 +561,18 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   요소라 Card 1 만 고치고 Card 5 를 그대로 둡니다(이 전 판은 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱 — 다음 요소의 Card 1 을 NS 로
   읽는다 — 을 rc 0 으로 냈다). refine 은 그 요소가 스칼라 절점을 쓰면 rc 1 입니다(이 전 판은 자식을 맨 `*ELEMENT_SHELL` 로 써 NS 가 글 없이
   사라졌다).
+- **맨 셸 덧카드도 물려준다**(2026-12-04 · F2) — `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID`(Card 2: THIC1-4 + BETA · MCID · 중간절점이 있으면
+  Card 3: THIC5-8) · `_OFFSET`(Card 4) · `_DOF`(Card 5)와 그 조합(Vol_I *ELEMENT_SHELL)은 맨 셸 갈래가 읽어 변형 표에 없지만 같은 규칙입니다.
+
+  | op | 덧카드 | 규칙 |
+  |----|--------|------|
+  | convert quad8 · tria6 · elform 올림 · 셸 내림 | Card 2 · 4 · 5 그대로 · Card 3 은 중간절점이 생기면 더하고 사라지면 뺀다 | 같은 요소다. 칸 k 의 THIC 는 그 칸 절점의 두께 — 코너는 옛 값, 새 중간절점은 **모서리 두 끝의 평균**(THIC5 = (THIC1 + THIC2)/2 …). 절점 차례가 바뀌는 칸(삼각형의 N4)은 Card 2 를 그 절점의 두께로 다시 쓰고 BETA · MCID 칸은 원문 그대로 |
+  | refine(1:2 · 1:3) | 부모의 키워드 · Card 2 · 4 · 5 | 자식은 부모의 키워드 블록에. 자식 코너의 THIC 는 부모 절점 두께의 보간(사각형 쌍선형 · 삼각형 무게중심 — 자식 절점의 자리로 부모 안의 매개변수를 되짚는다). BETA · MCID · OFFSET · DOF 줄은 그대로(DOF 가 스칼라 절점을 쓰면 예전처럼 rc 1) |
+
+  THIC 0(빈칸)은 그 절점의 두께가 `*SECTION_SHELL` 의 값이라는 뜻(Vol_I Remark 6)이라 평균 · 보간에서는 섹션 T1 로 셈하고, 넷 다 0 이면 자식 ·
+  중간절점도 0(섹션 그대로)입니다. 실수 칸 폭은 16(long 20) · 콤마 Card 2 는 콤마로 씁니다. 이 전 판은 refine 이 자식을 맨 `*ELEMENT_SHELL` 로 써
+  덧카드를 글 없이 버렸고, quad8 · tria6 · 셸 내림은 Card 1 만 고쳐 쓰고 Card 2 · 3 · 4 를 버려 키워드만 남은 깨진 덱(다음 요소의 Card 1 을
+  두께로 읽는다 — StepForge `assembled.k` 실측: 140 요소가 되읽기 94)을 종료 코드 0 으로 냈습니다. 회귀 `test_shell_option_cards.py`(P · 17 항).
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
   matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄
