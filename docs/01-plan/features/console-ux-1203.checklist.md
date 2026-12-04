@@ -16,6 +16,9 @@
   `modules/opeditor`(키 표 나무 · YAML 진단 · 고르기 · CodeMirror 6 편집기 지연 로드 · 실행 폼 한 벌) · REST `POST /operations/{op}/validate` ·
   오퍼레이션 목록 「이 세션에서 돌리기」(`/sessions/:id?op=…&example=1`). 예제 65 관문 오류 0(경고 24 — 모두 키 표 모자람) · vitest 55 ·
   e2e 10(`test_op_editor.py`) · 대응표 run_operation note.
-- [ ] 6 U5 나머지
+- [x] 6 U5 나머지 — 맥락 10절 · 캡처 `.playwright-mcp/ux1203/u5-*`. 앞서 9절 결정 둘(ALL 대소문자 없이 · 말투 모두 합쇼체). 레시피
+  `/recipes` · `/recipes/:name` · 코퍼스 `/corpus` · 해석 온톨로지 찾기 `/reports/cae` · 온톨로지 「과제 잇기」 탭 · 시스템 후처리 판 · 관측
+  이미지 · 받기 상태 비관리자 · 리포트 쓰기 칸 · CAD/렌더 붙이기 · 파트 제목 바꾸기. REST `GET /recipes/{name}/runs` · 상세 mine. 대응표
+  planned 20 → 0 · e2e 10 → 15 · vitest 55 → 58(말투 시험 `src/tone.test.ts`).
 - [ ] 7 적대적 검토 · 대응표 빈칸 0(또는 까닭) · 다섯 업무 자동 시험 초록(`console-gate.sh --release` — planned 0 을 엄격히) ·
   미완료 전부 묶음과 한 판으로 올림
