@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import json
 import os
 import secrets
@@ -47,6 +49,26 @@ def _first(env: str, rel: str) -> Path:
         if base is not None and (base / rel).exists():
             return base / rel
     raise RuntimeError(f"{rel} 가 없다 — {env} 로 준다")
+
+
+try:                    # 부모 죽음 신호(prctl PR_SET_PDEATHSIG) — 자식의 preexec 에서는 이미 들인 것만 부른다(fork 뒤 들이기는 잠금에 걸릴 수 있다)
+    _LIBC = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+except OSError:         # 리눅스 밖 — 신호 없이 띄운다(뒷정리는 stop 이 한다)
+    _LIBC = None
+_PR_SET_PDEATHSIG = 1
+
+
+def die_with_parent(parent: int):
+    """Popen preexec — 부모(띄운 이 프로세스의 스레드)가 죽으면 자식이 SIGTERM 을 받게 한다. pytest 가 SIGKILL 로 죽어 뒷정리가 돌지
+    못해도 start_new_session 으로 띄운 임시 API · 워커가 고아로 남지 않는다(검토 12-04 — fresh_db 를 멈추면 임시 API 가 남았다). 그
+    사이 부모가 이미 죽었으면 바로 끝낸다."""
+    def pre() -> None:
+        if _LIBC is None:
+            return
+        _LIBC.prctl(_PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+        if os.getppid() != parent:
+            os._exit(1)
+    return pre
 
 
 def free_port() -> int:
@@ -121,7 +143,8 @@ class Stack:
     def _spawn(self, name: str, argv: list[str], env: dict[str, str]) -> subprocess.Popen:
         log = open(self.artifacts / f"{name}.log", "wb")
         self._logs.append(log)
-        p = subprocess.Popen(argv, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.Popen(argv, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                             preexec_fn=die_with_parent(os.getpid()))
         self._procs.append(p)
         return p
 

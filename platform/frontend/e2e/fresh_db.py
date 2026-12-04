@@ -6,6 +6,8 @@
 - 관리 접속은 주어진 URL 그대로다(그 DB 에 붙어 CREATE DATABASE) — 같은 서버 · 같은 계정이고 계정에 CREATEDB 권한이 있어야 한다.
 - 새 DB 이름은 `koorm_e2e_<UTC 시각>_<난수 4자>`. 명령의 환경에는 KOORM_E2E_DATABASE_URL 을 새 DB 로 바꿔 싣는다.
 - 끝나면(성공 · 실패 · Ctrl-C · SIGTERM) `DROP DATABASE … WITH (FORCE)`. 지우는 이름은 늘 이 꼴인지 한 번 더 본다(다른 DB 를 지우지 않는다).
+- 명령은 제 세션에서 돈다 — Ctrl-C · SIGTERM 은 이 프로세스가 받아 명령에 SIGINT 를 한 번 넘기고 뒷정리(임시 API · 워커 내리기 · 꼬리표
+  지우기)가 끝날 때까지 기다린다(`_run`). 두 번째 Ctrl-C 는 바로 끊는다 — 임시 API · 워커는 부모 죽음 신호로 함께 내린다(harness).
 - 돌려주는 코드는 명령의 것 — DB 를 만들거나 올리거나 지우지 못하면 0 이 아닌 코드와 까닭(주소는 가린다).
 """
 from __future__ import annotations
@@ -102,7 +104,39 @@ def _migrate_and_run(fresh: URL, admin: URL, name: str, cmd: list[str]) -> int:
     head = subprocess.run([sys.executable, "-B", "-m", "alembic", "current"], cwd=BACKEND, env=env, capture_output=True, text=True, timeout=120)
     print(f"일회 시험 DB {name} — alembic {(head.stdout.strip().splitlines() or ['?'])[-1]}", flush=True)
     run_env = dict(os.environ, KOORM_E2E_DATABASE_URL=fresh.render_as_string(hide_password=False))
-    return subprocess.run(cmd, env=run_env).returncode
+    return _run(cmd, run_env)
+
+
+def _run(cmd: list[str], env: dict[str, str], grace: float = 120.0) -> int:
+    """명령을 제 세션(새 프로세스 무리)에서 돌린다 — 터미널의 Ctrl-C 는 이 프로세스만 받는다. 멈추면(KeyboardInterrupt — SIGTERM 도
+    `_term` 으로 같다) 명령에 SIGINT 를 한 번 넘기고 뒷정리가 끝날 때까지(grace 초) 기다린 뒤 다시 올린다(main 이 DB 를 지운다). 그사이 또
+    멈추거나 grace 를 넘기면 명령의 무리를 SIGKILL 한다.
+
+    예전엔 subprocess.run 이 멈춘 지 0.25 초 만에 명령(pytest)을 SIGKILL 해 그 뒷정리가 돌지 못했고, start_new_session 으로 띄운 임시
+    API 가 지운 DB 를 붙든 채 고아로 남았다(검토 12-04)."""
+    p = subprocess.Popen(cmd, env=env, start_new_session=True)
+    try:
+        return p.wait()
+    except KeyboardInterrupt:
+        print("멈췄다 — 명령에 SIGINT 를 넘기고 뒷정리를 기다린다(한 번 더 멈추면 바로 끊는다)", file=sys.stderr, flush=True)
+        try:
+            p.send_signal(signal.SIGINT)
+            p.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            print(f"뒷정리가 {grace:.0f}초 안에 끝나지 않았다 — 명령을 끊는다", file=sys.stderr, flush=True)
+            _kill_group(p)
+        except KeyboardInterrupt:
+            print("다시 멈췄다 — 명령을 끊는다(임시 API · 워커는 부모 죽음 신호로 내린다)", file=sys.stderr, flush=True)
+            _kill_group(p)
+        raise
+
+
+def _kill_group(p: subprocess.Popen) -> None:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    p.wait()
 
 
 if __name__ == "__main__":

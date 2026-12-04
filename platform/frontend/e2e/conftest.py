@@ -28,6 +28,15 @@ expect.set_options(timeout=30_000)
 
 
 _ARTIFACTS: list[Path] = []      # 이 실행이 만든 캡처 · 로그 폴더(KOORM_E2E_ARTIFACTS 를 주지 않았을 때) — 모두 초록이면 지운다
+# Ctrl-C(SIGINT)로 멈췄나 — playwright 동기 부르기 한가운데서 KeyboardInterrupt 가 나면 그 뒤의 playwright 부르기(문맥 · 브라우저 닫기)가
+# 영영 기다린다(12-04 잼 — 문맥 닫기에서 멈춰 임시 API · 워커 내리기 · 꼬리표 지우기가 돌지 못했다). 멈췄으면 playwright 닫기는 건너뛰고
+# (드라이버는 pytest 가 끝나면 함께 끝난다) 하니스 뒷정리만 돈다
+_INTERRUPTED = False
+
+
+def pytest_keyboard_interrupt(excinfo):
+    global _INTERRUPTED
+    _INTERRUPTED = True
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -67,11 +76,13 @@ def stack():
 
 @pytest.fixture(scope="session")
 def browser():
-    with sync_playwright() as pw:
-        # 헤드리스에서도 3D 뷰어(WebGL)가 그려지게 — 소프트웨어 GL
-        b = pw.chromium.launch(headless=True, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
-        yield b
+    pw = sync_playwright().start()
+    # 헤드리스에서도 3D 뷰어(WebGL)가 그려지게 — 소프트웨어 GL
+    b = pw.chromium.launch(headless=True, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+    yield b
+    if not _INTERRUPTED:                 # 멈췄으면 닫기가 기다리기만 한다(위) — 드라이버 · 브라우저는 pytest 와 함께 끝난다
         b.close()
+        pw.stop()
 
 
 @pytest.fixture()
@@ -95,6 +106,8 @@ def open_as(stack, browser, request):
         return page
 
     yield _open
+    if _INTERRUPTED:                     # 멈췄다 — 캡처 · 문맥 닫기(playwright 부르기)는 건너뛴다(위)
+        return
     rep = getattr(request.node, "rep_call", None)
     if rep is not None and rep.failed:
         for role, ctx in contexts:
