@@ -263,3 +263,53 @@ async def test_execute_run_holds_no_transaction_while_the_sandbox_runs_and_write
         assert f is not None and job.output_file_ids == [f.id] and f.origin_job_id == job.id
     finally:
         await _cleanup(db, u, s, name)
+
+
+async def test_my_runs_and_mine_over_rest(db):
+    """GET /recipes/{name}/runs — 내가 돌린 실행만 새 것부터(남의 실행 · 다른 레시피는 빠진다), 상세의 mine 은 올린 사람만 true.
+    콘솔 레시피 화면이 평가 · 등록 관문의 근거를 보이는 자리다(MCP 도구 수 그대로)."""
+    import httpx
+    from httpx import ASGITransport
+
+    from app.main import create_app
+    u, s = await _mk(db)
+    other, s2 = await _mk(db)
+    name, alt = (f"t_{ulid.new().str.lower()[:12]}" for _ in range(2))
+    try:
+        for n in (name, alt):
+            r = Recipe(name=n, created_by=u.id, origin="platform")
+            db.add(r)
+            await db.flush()
+            db.add(RecipeVersion(recipe_id=r.id, version=1, code="x", code_sha256="0" * 64, meta={}, status="candidate",
+                                 created_by=u.id))
+        await db.commit()
+        rid = (await rsvc.get_recipe(db, name)).id
+        vid = (await rsvc.get_version(db, rid, 1)).id
+        aid = (await rsvc.get_recipe(db, alt)).id
+        avid = (await rsvc.get_version(db, aid, 1)).id
+        ids = [ulid.new().str for _ in range(4)]
+        db.add_all([RecipeRun(id=ids[0], recipe_id=rid, version_id=vid, version=1, user_id=u.id, session_id=s.id, status="failed"),
+                    RecipeRun(id=ids[1], recipe_id=rid, version_id=vid, version=1, user_id=u.id, session_id=s.id, status="succeeded",
+                              useful=True, note="이 실행은 쓸모가 있었다 — 충분히 긴 글"),
+                    RecipeRun(id=ids[2], recipe_id=rid, version_id=vid, version=1, user_id=other.id, session_id=s2.id, status="succeeded"),
+                    RecipeRun(id=ids[3], recipe_id=aid, version_id=avid, version=1, user_id=u.id, session_id=s.id, status="succeeded")])
+        await db.commit()
+        settings.ratelimit_enabled = False
+        async with httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as c:
+            h = {"Authorization": f"Bearer {security.create_access_token(u.id, u.token_version or 0)}"}
+            ho = {"Authorization": f"Bearer {security.create_access_token(other.id, other.token_version or 0)}"}
+            got = (await c.get(f"/api/v1/recipes/{name}/runs", headers=h)).json()["data"]
+            assert {x["run_id"] for x in got["items"]} == {ids[0], ids[1]}, got     # 남의 실행 · 다른 레시피는 빠진다
+            ok_run = next(x for x in got["items"] if x["run_id"] == ids[1])
+            assert ok_run["useful"] is True and ok_run["status"] == "succeeded" and ok_run["version"] == 1
+            theirs = (await c.get(f"/api/v1/recipes/{name}/runs", headers=ho)).json()["data"]["items"]
+            assert [x["run_id"] for x in theirs] == [ids[2]]
+            assert (await c.get(f"/api/v1/recipes/{name}_none/runs", headers=h)).status_code == 404
+            assert (await c.get(f"/api/v1/recipes/{name}", headers=h)).json()["data"]["mine"] is True
+            assert (await c.get(f"/api/v1/recipes/{name}", headers=ho)).json()["data"]["mine"] is False
+    finally:
+        await db.rollback()
+        await db.execute(delete(Recipe).where(Recipe.name == alt))     # 판 · 실행은 레시피를 따라 지워진다(아래 _cleanup 이 이름 하나씩)
+        await db.commit()
+        await _cleanup(db, other, s2, name)
+        await _cleanup(db, u, s, name)

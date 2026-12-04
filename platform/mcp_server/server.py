@@ -4869,6 +4869,7 @@ RecipeGetOut = _shape("RecipeGetOut", {
     "name": "레시피 이름",
     "domain": "영역(report)",
     "origin": "platform(이 플랫폼에서 올림) · git(씨앗 · 내보낸 파일에서 읽음)",
+    "mine": "내가 올린 레시피면 true — 내리기(recipe_deprecate)는 올린 사람 · 시스템 관리자만",
     "current_version": "등록 판 번호 — 없으면 null",
     "deprecated_at": "내린 때 — 안 내렸으면 null",
     "deprecated_reason": "내린 까닭",

@@ -115,6 +115,21 @@ async def evaluate_run(
         raise _svc_error(exc)
 
 
+@router.get("/{name}/runs")
+async def list_my_runs(
+    name: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """이 레시피를 내가 돌린 실행 — 새 것부터(판 · 상태 · 평가). 남의 실행은 싣지 않는다. 콘솔 레시피 화면이 평가 · 등록 관문의 근거를
+    보이는 자리다(MCP 는 recipe_run 이 돌려준 run_id 를 쓴다 — 도구 수 그대로)."""
+    try:
+        return ok({"name": name, "items": await svc.my_runs(db, name, user.id, limit=limit), "limit": limit})
+    except svc.RecipeServiceError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
+
+
 @router.get("/{name}")
 async def get_recipe(
     name: str,
