@@ -104,8 +104,13 @@ class GroupsBody(_Strict):
 
 
 def _groups_items(groups: list[GroupItem]) -> list[dict]:
-    """무리 → 저장 꼴(파트 정렬 · 겹침 없이). 같은 group_key 가 둘이면 422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
+    """무리 → 저장 꼴(파트 정렬 · 겹침 없이). 같은 group_key 가 둘이거나 키가 all(대소문자 무관 — 늘 모든 파트 · 사용자 결정 12-04)이면
+    422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
     keys = [g.group_key for g in groups]
+    reserved = G.reserved_group_keys(keys)
+    if reserved:
+        raise HTTPException(_UNPROCESSABLE, f"group_key 「{', '.join(reserved)}」 — 무리 이름으로 쓸 수 없습니다(대소문자 무관). "
+                                            f"{G.ALL_GROUP} 은 늘 모든 파트입니다 — 다른 이름을 줍니다.")
     dup = sorted({k for k in keys if keys.count(k) > 1})
     if dup:
         raise HTTPException(_UNPROCESSABLE, f"같은 group_key 가 둘 이상입니다 — {', '.join(dup)}")
@@ -115,7 +120,8 @@ def _groups_items(groups: list[GroupItem]) -> list[dict]:
 @router.put("/{campaign_id}/part-groups")
 async def set_campaign_part_groups(campaign_id: str, body: GroupsBody, user: User = Depends(get_current_user),
                                    db: AsyncSession = Depends(get_db)):
-    """부품 무리를 통째로 바꾼다(DF-05) — 빈 목록이면 지운다(그러면 무리 하나 `all` = 모든 파트로 센다). 같은 group_key 가 둘이면 422."""
+    """부품 무리를 통째로 바꾼다(DF-05) — 빈 목록이면 지운다(그러면 무리 하나 `all` = 모든 파트로 센다). 같은 group_key 가 둘이거나
+    키가 `all`(대소문자 무관 — `all` 은 늘 모든 파트)이면 422."""
     c = await _campaign(db, user, campaign_id)
     items = _groups_items(body.groups)
     await _alive(db, c)

@@ -118,6 +118,17 @@ describe('settings form', () => {
     f.criteria.push({ ...emptyCriterion(), key: 'pcb', criterion_value: '1' })
     expect(planPatch(f, SETTINGS).errors.criteria).toEqual(['2번째 기준: 무리 「pcb」 가 부품 무리에 없습니다 — all 은 모든 파트'])
   })
+  it('무리 키 all 은 못 쓴다 — 대소문자 무관 · all 을 품은 이름은 된다(사용자 결정 12-04)', () => {
+    const f = fromSettings(SETTINGS)
+    for (const key of ['all', 'ALL', 'All']) {
+      f.groups = [{ group_key: key, label: '', part_ids: '1', part_key: '' }]
+      expect(planPatch(f, SETTINGS).errors.part_groups).toEqual([`1번째 무리: 무리 키 「${key}」 은 쓸 수 없습니다 — all 은 늘 모든 파트입니다(대소문자 무관)`])
+    }
+    f.groups = ['front', 'allx', 'overall'].map((k, i) => ({ group_key: k, label: '', part_ids: String(i + 1), part_key: '' }))
+    const p = planPatch(f, SETTINGS)
+    expect(p.errors).toEqual({})
+    expect(p.body.part_groups?.map((g) => g.group_key)).toEqual(['front', 'allx', 'overall'])
+  })
   it('서버 422 를 구역으로 — loc 머리 · 글의 열쇠말', () => {
     const res = (data: unknown) => new AxiosError('x', '422', undefined, undefined,
       { status: 422, statusText: '', headers: {}, config: { headers: new AxiosHeaders() }, data })

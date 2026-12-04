@@ -127,7 +127,7 @@ function Form({ campaign: c, initial, saved, setSaved }: {
               <FormField label="부품 열쇠(선택)" className="w-32"><Input value={g.part_key} onChange={(e) => set({ part_key: e.target.value })} /></FormField>
             </>
           )} />
-      ), '각도 표 · 통계 · 지도 · 여유는 무리마다 셉니다. 비우면 모든 파트를 무리 하나(all)로 셉니다.')}
+      ), '각도 표 · 통계 · 지도 · 여유는 무리마다 셉니다. 비우면 모든 파트를 무리 하나(all)로 셉니다. all 은 늘 모든 파트라 무리 키로 쓸 수 없습니다.')}
 
       {sec('criteria', (
         <Rows

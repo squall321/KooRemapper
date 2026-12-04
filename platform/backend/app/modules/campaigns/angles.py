@@ -106,15 +106,22 @@ def all_parts_group() -> dict:
 def resolve_group(key: str | None, groups: list[dict]) -> dict | None:
     """무리 키 → 무리 — 기준값(여유 · 자동 판정) · 쌍 규칙 · 분석의 무리 고르기가 함께 쓰는 한 자리.
 
-    비었거나 「all」 이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04 「all 은 모든 파트」). 정한 무리
-    가운데 이름이 「all」 인 무리가 따로 있으면 그 무리를 돌려준다(이 결정 전과 같다 — 그 이름 겹침을 어떻게 다룰지는 아직 정하지 않았다).
-    그 밖에 정한 무리에 없는 키는 None(모르는 무리).
+    비었거나 「all」 이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04 「all 은 모든 파트」). 「all」 은
+    무리 이름으로 쓸 수 없으므로(사용자 결정 12-04 — 무리 만들기 · 고치기가 대소문자 없이 거절, `reserved_group_keys`) 정한 무리와 겹치지
+    않는다. 그 밖에 정한 무리에 없는 키는 None(모르는 무리).
     """
     k = (key or "").strip() or ALL_GROUP
+    if k == ALL_GROUP:
+        return all_parts_group()
     for g in groups:
         if g.get("group_key") == k:
             return g
-    return all_parts_group() if k == ALL_GROUP else None
+    return None
+
+
+def reserved_group_keys(keys) -> list[str]:
+    """무리 이름으로 쓸 수 없는 키 — 「all」(대소문자 무관). all 은 늘 모든 파트 하나의 뜻이다(사용자 결정 12-04)."""
+    return sorted({k for k in keys if (k or "").strip().lower() == ALL_GROUP})
 
 
 # ── 무리 피크 · 충격 ────────────────────────────────────────────────────────

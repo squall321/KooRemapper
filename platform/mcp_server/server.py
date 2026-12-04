@@ -2674,9 +2674,9 @@ _RenameSessionPartOut = _shape("RenameSessionPartOut", {
 async def set_campaign_part_groups(
     campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
     groups: Annotated[list[dict], Field(max_length=ANALYSIS_GROUPS_MAX, description=(
-        f"부품 무리 목록(0~{ANALYSIS_GROUPS_MAX} 개) — 항목 {{group_key(빈칸 없는 글 · 64자까지), label?(255자까지), part_ids(양의 정수 목록 · "
+        f"부품 무리 목록(0~{ANALYSIS_GROUPS_MAX} 개) — 항목 {{group_key(빈칸 없는 글 · 64자까지 · all 은 못 쓴다), label?(255자까지), part_ids(양의 정수 목록 · "
         "1~10000 개), part_key?(표준 부품 키 PRT-*)}. 통째로 바꾸고, 빈 목록이면 지운다(그러면 무리 하나 all = 모든 파트로 센다). "
-        "같은 group_key 가 둘이면 거절된다. 예: [{\"group_key\": \"display\", \"label\": \"디스플레이\", \"part_ids\": [101, 102]}]."))],
+        "같은 group_key 가 둘이거나 group_key 가 all(대소문자 무관 — all 은 늘 모든 파트)이면 거절된다. 예: [{\"group_key\": \"display\", \"label\": \"디스플레이\", \"part_ids\": [101, 102]}]."))],
     ctx: Context,
 ) -> _SetCampaignPartGroupsOut:
     """캠페인의 부품 무리(이름 붙인 파트 묶음)를 통째로 바꾼다.
@@ -2686,7 +2686,8 @@ async def set_campaign_part_groups(
     정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. all 은 무리를 정해도 늘 모든 파트다(기준값 · 쌍 규칙 · 무리 고르기 모두).
     기준값의 group_key(set_campaign_criteria)가 all 도 아니고 여기 없는 무리면 여유에서 group_unknown 이 되고, 쌍 규칙
     (set_campaign_pair_rule)의 무리가 그런 무리면 compare_config_pairs 가 거절한다. 목록은 덮어쓴다 — 빈 목록이면
-    지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이면 거절된다. 캠페인 주인만 쓸 수 있다.
+    지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이거나 group_key 가 all(대소문자 무관)이면 거절된다 — all 은 무리
+    이름이 아니라 늘 모든 파트 하나의 뜻이다. 캠페인 주인만 쓸 수 있다.
     여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · groups(저장된 무리 — part_ids 는 겹친 번호를 빼고 정렬) · environment.

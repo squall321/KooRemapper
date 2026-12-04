@@ -93,13 +93,36 @@ def test_angle_rows_stats_multi_impact():
 
 def test_resolve_group_all_is_every_part():
     """무리 키 풀기 한 자리 — 비우거나 all 이면 모든 파트(무리를 정해도 · 사용자 결정 12-04), 정한 무리는 그 무리, 모르는 키는 None.
-    정한 무리에 이름이 all 인 무리가 있으면 그 무리(이름 겹침은 아직 정하지 않았다 — 지금까지와 같다)."""
+    all 은 무리 이름으로 못 쓴다(사용자 결정 12-04) — 예전에 저장된 이름 all 무리가 있어도 all 은 모든 파트다."""
     groups = [{"group_key": "front", "label": "앞", "part_ids": [1, 2]}]
     assert G.resolve_group("all", groups)["part_ids"] is None and G.resolve_group(None, groups)["group_key"] == "all"
     assert G.resolve_group("", []) == G.all_parts_group()
     assert G.resolve_group("front", groups) is groups[0] and G.resolve_group("ghost", groups) is None
     own_all = [{"group_key": "all", "label": "내 all", "part_ids": [7]}]
-    assert G.resolve_group("all", own_all) is own_all[0]
+    assert G.resolve_group("all", own_all) == G.all_parts_group()
+    assert G.reserved_group_keys(["all", "ALL", " All ", "allx", "overall", "front"]) == [" All ", "ALL", "all"]
+
+
+@_aio
+async def test_all_is_not_a_group_name(client, user):
+    """무리 이름 all 은 거절(대소문자 무관 · 사용자 결정 12-04 「all 은 무리 이름으로 못 쓴다」) — PUT 과 설정 한 번에(PATCH) 둘 다 같은
+    검사(MCP 도구도 이 둘을 거친다). all 을 품은 다른 이름은 그대로 받는다. 거절하면 아무것도 바뀌지 않는다."""
+    h = user["h"]
+    cid = await _campaign(client, h, [{"run_key": "a"}])
+    r = await client.put(f"{API}/campaigns/{cid}/part-groups", headers=h, json={"groups": [{"group_key": "front", "part_ids": [1]}]})
+    assert r.status_code == 200, r.text
+    for key in ("all", "ALL", "All", " all "):
+        body = {"groups": [{"group_key": "front", "part_ids": [1]}, {"group_key": key, "part_ids": [2]}]}
+        r = await client.put(f"{API}/campaigns/{cid}/part-groups", headers=h, json=body)
+        assert r.status_code == 422 and "무리 이름으로 쓸 수 없습니다" in r.json()["message"], (key, r.text)
+        r = await client.patch(f"{API}/campaigns/{cid}/settings", headers=h,
+                               json={"health_thresholds": {"hg_over_ie_max": 0.2}, "part_groups": body["groups"]})
+        assert r.status_code == 422 and "group_key" in r.json()["message"], (key, r.text)
+    got = (await client.get(f"{API}/campaigns/{cid}/settings", headers=h)).json()["data"]
+    assert [g["group_key"] for g in got["part_groups"]] == ["front"] and not got["health_thresholds"]["changed"], got
+    r = await client.put(f"{API}/campaigns/{cid}/part-groups", headers=h,
+                         json={"groups": [{"group_key": k, "part_ids": [i]} for i, k in enumerate(("allx", "overall", "all_front"), 1)]})
+    assert r.status_code == 200 and [g["group_key"] for g in r.json()["data"]["groups"]] == ["allx", "overall", "all_front"], r.text
 
 
 def test_margin_and_axes():
