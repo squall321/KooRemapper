@@ -10963,8 +10963,18 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
               << ", MID=" << actualMid << "\n";
 
     // 3. Extract source surface
+    // ★다층(material_cards)의 둘째 층부터는 앞 층이 만든 윗면에서 돌출한다(2026-12-04 · 리뷰 9) — 예전엔 앞 층 솔리드의 바깥면을 다시 뽑아
+    //   물려받은 방향과 45° 안인 면만 골라, 휜 셸 위 둘째 층이 첫 층의 일부만 덮었다(반원 판 12 면 위에 8 면). num_layers 처럼 첫 층 윗면
+    //   전부를 원천으로 쓴다 — 영역(region) 거르기 · 45° 면 고르기는 첫 층에서 이미 했다
     std::vector<ShellElement> sourceSurface;
-    extractSourceSurface(op.sourcePid, sourceSurface);
+    const bool fromLayerTop = inheritOffsetDir_ && !offsetTopSurface_.empty();
+    lastSourceNormals_.clear();   // 국소 법선으로 돌출하면 offsetNodeNormals 가 채운다(다음 층이 물려받는다)
+    if (fromLayerTop) {
+        sourceSurface = offsetTopSurface_;
+        std::cout << "[INFO] 다층 — 앞 층이 만든 윗면 " << sourceSurface.size() << " 개에서 돌출한다\n";
+    } else {
+        extractSourceSurface(op.sourcePid, sourceSurface);
+    }
 
     if (sourceSurface.empty()) {
         errorMessage_ = "No surface elements found in source PID "
@@ -10976,7 +10986,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
               << " surface elements\n";
 
     // 3.5 Apply region filtering
-    filterSurfaceByRegion(sourceSurface, op.region);
+    if (!fromLayerTop) filterSurfaceByRegion(sourceSurface, op.region);
 
     if (sourceSurface.empty()) {
         errorMessage_ = "No surface elements remain after region filtering";
@@ -11013,7 +11023,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     // ★솔리드 원천은 방향에 맞는 면만 돌출한다(2026-12-03 D13 사용자 결정) — 한 방향으로 돌출할 때 바깥면을 다 밀면 옆면 · 아랫면이
     //   뒤집히거나 납작한 요소가 됐다(2×2×2 상자 +z → 음의 야코비안 16 · rc 0). 면마다 제 방향(국소 법선)으로 미는 길은 그대로다.
     //   ±normal(국소 법선 없이)이 닫힌 솔리드의 평균 법선이면 거절한다(같은 날 사용자 결정 「rc 1 로 거절」 — selectSolidFacesAlong)
-    if (!usingLocalNormals &&
+    if (!usingLocalNormals && !fromLayerTop &&
         !selectSolidFacesAlong(op.sourcePid, sourceSurface, offsetDir, normalDirection && !inherited)) return false;
 
     // "both" mode: shift source surface nodes by -thickness/2 along normal
@@ -11073,8 +11083,8 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 
             // Use variable thickness extrusion (with global or local normals)
             if (usingLocalNormals) {
-                // Compute per-node normals
-                std::map<int, Vector3D> perNodeNormals = computePerNodeNormals(sourceSurface);
+                // Compute per-node normals — 다층 둘째 층부터는 첫 층 절점의 법선을 물려받는다(num_layers 와 같은 자리 · 리뷰 9)
+                std::map<int, Vector3D> perNodeNormals = offsetNodeNormals(sourceSurface, fromLayerTop);
 
                 // Apply sign for -normal direction
                 if (effectiveDirection == "-normal") {
@@ -11095,8 +11105,8 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
             }
 
         } else if (usingLocalNormals) {
-            // Compute per-node normals
-            std::map<int, Vector3D> perNodeNormals = computePerNodeNormals(sourceSurface);
+            // Compute per-node normals — 다층 둘째 층부터는 첫 층 절점의 법선을 물려받는다(num_layers 와 같은 자리 · 리뷰 9)
+            std::map<int, Vector3D> perNodeNormals = offsetNodeNormals(sourceSurface, fromLayerTop);
 
             // Apply sign for -normal direction
             if (effectiveDirection == "-normal") {
@@ -11118,6 +11128,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
         for (size_t i = startCount; i < addedElements_.size(); ++i) {
             offsetElements.push_back(addedElements_[i]);
         }
+        rememberOffsetTop(sourceSurface, offsetElements);
 
     } else if (op.elementType == "tshell") {
         double thickness = (op.shellThickness > 0) ? op.shellThickness : op.thickness;
@@ -11126,6 +11137,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
                        op.numLayers, actualPid, actualSecid);
         // 연결 모드가 솔리드와 같은 뜻이 되도록 같은 목록을 넘긴다(아래 6.) — 0층이 원본 면 절점이다
         for (size_t i = startCount; i < addedElements_.size(); ++i) offsetElements.push_back(addedElements_[i]);
+        rememberOffsetTop(sourceSurface, offsetElements);
         std::cout << "[INFO] TSHELL extrusion completed\n";
 
     } else if (op.elementType == "shell") {
@@ -11382,6 +11394,59 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
 }
 
 // ========== PHASE 5: SURFACE EXTRACTION ==========
+
+// 국소 법선 돌출의 절점 법선 — 다층 둘째 층부터(fromLayerTop)는 앞 층이 그 절점(윗면)에 넘긴 법선, 아니면 면에서 잰다.
+// -normal 의 부호는 부르는 쪽이 뒤집는다(여기 담는 것은 늘 면 감김 쪽 법선) — 다음 층에 넘기려 lastSourceNormals_ 에 둔다
+std::map<int, Vector3D> ModelAssembler::offsetNodeNormals(const std::vector<ShellElement>& surface, bool fromLayerTop) {
+    std::map<int, Vector3D> n = computePerNodeNormals(surface);
+    if (fromLayerTop)
+        for (auto& [nid, v] : n)
+            if (auto it = offsetTopNormals_.find(nid); it != offsetTopNormals_.end()) v = it->second;
+    lastSourceNormals_ = n;
+    return n;
+}
+
+// 이번 돌출의 윗면을 offsetTopSurface_ 에 — 새 요소의 세로 모서리(절점 i ↔ i+4 · uprightHex 가 위아래를 바꿔도 짝은 그대로)를 따라
+// 원천 면 절점에서 가장 먼 끝(맨 위 층) 절점으로 옮긴다. 원천 면 차례 · 감김을 그대로 두어 ±normal · 국소 법선의 뜻이 앞 층과 같다.
+// 연결 모드(6.)가 바닥 절점을 바꾸기 전에 부른다 — 바닥이 원천 면 절점이다
+void ModelAssembler::rememberOffsetTop(const std::vector<ShellElement>& source, const std::vector<AddedElement>& made) {
+    std::multimap<int, int> link;   // 세로 모서리(양쪽)
+    for (const auto& e : made)
+        for (int i = 0; i < 4; ++i)
+            if (e.nodeIds[i] > 0 && e.nodeIds[i + 4] > 0 && e.nodeIds[i] != e.nodeIds[i + 4]) {
+                link.emplace(e.nodeIds[i], e.nodeIds[i + 4]);
+                link.emplace(e.nodeIds[i + 4], e.nodeIds[i]);
+            }
+    std::map<int, int> top;
+    auto topOf = [&](int s) {
+        auto it = top.find(s);
+        if (it != top.end()) return it->second;
+        int prev = 0, cur = s;
+        for (size_t guard = 0; guard < made.size() + 2; ++guard) {
+            int next = 0;
+            for (auto r = link.equal_range(cur); r.first != r.second; ++r.first)
+                if (r.first->second != prev) { next = r.first->second; break; }
+            if (next == 0) break;
+            prev = cur;
+            cur = next;
+        }
+        top[s] = cur;
+        return cur;
+    };
+    offsetTopSurface_.clear();
+    offsetTopNormals_.clear();
+    for (const auto& [nid, v] : lastSourceNormals_) offsetTopNormals_[topOf(nid)] = v;   // 국소 법선이면 윗면 절점이 그 법선을 잇는다
+    for (const auto& sh : source) {
+        ShellElement t = sh;
+        bool ok = true;
+        for (int i = 0; i < 4; ++i) {
+            if (sh.nodeIds[i] <= 0) continue;
+            t.nodeIds[i] = topOf(sh.nodeIds[i]);
+            ok = ok && t.nodeIds[i] != sh.nodeIds[i];
+        }
+        if (ok) offsetTopSurface_.push_back(t);
+    }
+}
 
 // 면 열쇠 — 절점 번호를 줄 세우고 겹친 번호는 하나로(남는 칸은 0). ★2026-12-04 · 리뷰 1(D13) — 사면체 · 쐐기는 퇴화 육면체로 담겨
 //   삼각형 면이 네 칸 가운데 한 절점을 두 번 쓰는데, 어느 절점이 겹치는지가 요소마다 달라 정렬만 한 열쇠는 두 요소가 나눠 가진 안쪽
@@ -12810,6 +12875,7 @@ bool ModelAssembler::applyMultiMaterialOffset(const OffsetOperation& op, double 
     double layerThickness = op.thickness / numLayers;
 
     int previousLayerPid = op.sourcePid;  // Track previous layer's PID
+    offsetTopSurface_.clear();            // 둘째 층부터 쓸 앞 층 윗면(applyOffset 이 층마다 채운다)
 
     for (int layerIdx = 0; layerIdx < numLayers; ++layerIdx) {
         std::cout << "[INFO] Creating layer " << (layerIdx + 1) << "/" << numLayers << "\n";
@@ -12850,6 +12916,7 @@ bool ModelAssembler::applyMultiMaterialOffset(const OffsetOperation& op, double 
         previousLayerPid = layerOp.newPid;
     }
 
+    offsetTopSurface_.clear();
     std::cout << "[INFO] Multi-material offset completed: " << numLayers << " layers\n";
     return true;
 }

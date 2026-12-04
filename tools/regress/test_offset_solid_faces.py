@@ -27,6 +27,8 @@
       리뷰 1 — 면 열쇠가 겹친 절점을 하나로). 사면체 둘(맞닿은 면이 z = 0) +z → 바깥면 6 · 45° 안인 면이 없어 rc 1(예전엔 안쪽 면을
       +z 로 밀어 rc 0) · 2×2×2 상자를 Kuhn 사면체 48 개로 +z · +x → 바깥면 48 · 쪽 면 8 개만 · 새 요소가 겹치지 않는다(예전엔 바깥면
       72 · 12 개) · 쐐기 16 개(상자를 반씩) +z → 바깥면 32 · 윗면 삼각형 8 개
+  O-12 ★휜 셸(반지름 5 · ±60° 원호 셸 2 × 6) material_cards 두 층 — 둘째 층이 첫 층 윗면 12 개 전부에서(2026-12-04 · 리뷰 9 — 예전엔
+      첫 층 바깥면을 다시 45° 로 걸러 8 개) · 새 절점 좌표가 같은 두께 num_layers: 2 와 같다(+z · +normal 국소 법선)
 
 usage: test_offset_solid_faces.py <KooRemapper 바이너리>
 """
@@ -196,6 +198,25 @@ def split_box(kind):
     return "\n".join(L) + "\n"
 
 
+def arc_shell():
+    """반지름 5 · ±60° 원호(축 x) 셸 2 × 6 — 법선이 바깥(방사)."""
+    L = ["*KEYWORD", "*NODE"]
+    nid = lambda i, j: 3 * j + i + 1
+    for j in range(7):
+        t = math.radians(-60 + 20 * j)
+        for i in range(3):
+            L.append("%8d%16.9f%16.9f%16.9f" % (nid(i, j), float(i), 5 * math.sin(t), 5 * math.cos(t)))
+    L.append("*ELEMENT_SHELL")
+    e = 0
+    for j in range(6):
+        for i in range(2):
+            e += 1
+            L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in (nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1))))
+    L += ["*PART", "arc", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f" % 0.1,
+          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
 def bbox_of(nodes, elems, pid):
     pts = [nodes[n] for _kw, p, ns in elems if p == pid for n in ns]
     return [round(min(q[k] for q in pts), 6) for k in range(3)], [round(max(q[k] for q in pts), 6) for k in range(3)]
@@ -360,6 +381,28 @@ def main():
             check("★%s %s — 바깥면 %d 가운데 그 쪽 %d 개만(예전엔 안쪽 면까지) · 새 요소가 모두 %s = 2 ~ 2.5" % (kind, direction, total, want, "xyz"[ax]),
                   rc == 0 and ("%d / %d" % (want, total)) in out and len(new) == want and lo_ok,
                   (rc, len(new), [l for l in out.splitlines() if "45°" in l or "ERROR" in l]))
+        print("[O-12 휜 셸 material_cards 두 층 — 둘째 층은 첫 층 윗면 전부에서]")
+        cards2 = ("    material_cards:\n" + "".join(
+            "      - |\n        *MAT_ELASTIC\n        $#     mid        ro         e        pr\n"
+            "             @MID@  7.85E-09  2.10E+05       0.3\n" for _ in range(2)))
+        for direction, extra in (("+z", ""), ("+normal", "    use_local_normals: true\n")):
+            res = {}
+            for mode in ("mc", "nl"):
+                d = stage(root, "o12%s%s" % (mode, direction[1:]), deck_text=arc_shell())
+                y = offset_yaml(direction, extra=extra, mat=cards2 if mode == "mc" else MAT).replace("thickness: 0.5", "thickness: 1.0")
+                if mode == "nl":
+                    y = y.replace("num_layers: 1", "num_layers: 2")
+                with open(os.path.join(d, "o.yaml"), "w") as f:
+                    f.write(y)
+                rc, out = run(binary, d, "offset", "o.yaml")
+                deck = os.path.join(d, "out.k")
+                nodes, elems = read(deck) if rc == 0 and os.path.exists(deck) else ({}, [])
+                news = sorted({tuple(round(c, 5) for c in nodes[n]) for _kw, p, ns in elems if p >= 10 for n in ns if n > 21})
+                counts = sorted(len([e for e in elems if e[1] == p]) for p in {e[1] for e in elems if e[1] >= 10})
+                res[mode] = (rc, counts, news, negative_jacobians(binary, d, "out.k") if rc == 0 else ["rc"])
+            check("★%s — material_cards 층마다 12 개 · 새 절점 좌표가 num_layers: 2 와 같다 · 음의 야코비안 0(예전 둘째 층 8 개)" % direction,
+                  res["mc"][0] == 0 and res["mc"][1] == [12, 12] and res["mc"][2] == res["nl"][2] and len(res["nl"][2]) == 42
+                  and not res["mc"][3], (res["mc"][:2], len(res["mc"][2]), len(res["nl"][2]), res["mc"][3]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

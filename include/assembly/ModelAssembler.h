@@ -469,6 +469,11 @@ private:
     //   정해지지 않는다 · 2026-12-03). lastOffsetDir_ 은 applyOffset 이 마지막으로 쓴 방향
     bool inheritOffsetDir_ = false;
     Vector3D lastOffsetDir_;
+    // offset 이 마지막으로 돌출한 층의 윗면(원천 면 차례 · 감김 그대로 — 2026-12-04 · 리뷰 9). 다층(material_cards)의 둘째 층부터는
+    //   앞 층 솔리드의 바깥면을 다시 45° 로 거르지 않고 이 면에서 돌출한다(num_layers 와 같은 뜻 · 설명서 §22)
+    std::vector<ShellElement> offsetTopSurface_;
+    std::map<int, Vector3D> offsetTopNormals_;    // 그 윗면 절점이 물려받을 국소 법선(앞 층이 국소 법선으로 돌출했을 때)
+    std::map<int, Vector3D> lastSourceNormals_;   // 이번 국소 법선 돌출이 원천 절점에 쓴 법선(면 감김 쪽)
 
     // Restack helpers
     int detectExtrusionAxis(const std::vector<const Element*>& elems) const;
@@ -528,6 +533,9 @@ private:
     // 솔리드(부피 요소) 원천의 바깥면 가운데 바깥 법선이 dir 과 같은 쪽(45° 안)인 면만 남긴다(D13). 셸 · 표면 원천 면은 그대로 둔다.
     // 솔리드 면이 있는데 하나도 안 골라지면 false + errorMessage_. fromAverageNormal — dir 이 ±normal 의 평균 법선이면 솔리드 바깥면이
     // 닫혀 그 평균이 정해지지 않을 때(면적 가중 바깥 법선 합 / 면적 합 < 1e-3) false + errorMessage_(2026-12-03 · D13 사용자 결정)
+    // 이번 offset 돌출의 윗면을 offsetTopSurface_ 에(다층의 다음 층 원천 · 2026-12-04)
+    void rememberOffsetTop(const std::vector<ShellElement>& source, const std::vector<AddedElement>& made);
+    std::map<int, Vector3D> offsetNodeNormals(const std::vector<ShellElement>& surface, bool fromLayerTop);
     bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir, bool fromAverageNormal);
     Vector3D parseOffsetDirection(const std::string& direction,
                                   const std::vector<ShellElement>& surface);
