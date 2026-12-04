@@ -152,6 +152,12 @@ public:
         auto it = elementVariants.find(eid);
         return it == elementVariants.end() ? nullptr : &it->second;
     }
+    // ★`_DOF` 옵션 요소의 스칼라 절점(2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」) — 솔리드 Card 6 의 NS1-NS8 · 셸 Card 5 의 NS1-NS4.
+    // 둘 다 **칸 3 부터**다(칸 1 · 2 는 빈칸 — Vol_I 163957-163990 · 162243-162261). 0 이 아닌 번호만, 하나라도 있는 요소만 담는다.
+    // 스칼라 절점은 보통 `*NODE_SCALAR` 가 정의하고 좌표가 없다 — 그래서 요소의 절점(`forEachElementNode`)에 넣지 않는다(옮길 수 없다).
+    // 이월 적용이 「나눠 쓰는 절점」 을 셀 때 쓴다(보 `_WARPAGE` 의 SN 과 같다). 예전엔 아무도 읽지 않아 `_DOF` 블록이 든 덱은 이월 적용이
+    // 통째로 거절했다(opaque_elements)
+    std::unordered_map<int, std::vector<int>> elementScalarNodes;
     std::string name_;                      // Mesh name
 
     // Grid dimensions (for structured meshes)
@@ -482,6 +488,7 @@ public:
         thickShellIds.clear();
         readerLostElements.clear();
         elementVariants.clear();
+        elementScalarNodes.clear();
         variantKeywords.clear();
         name_.clear();
         dimI = dimJ = dimK = 0;

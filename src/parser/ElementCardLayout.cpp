@@ -338,12 +338,12 @@ ElementKeywordInfo parseElementKeyword(const std::string& keywordLine) {
             // 변환 옵션 — 덱에는 원래 4·8 절점 그대로다(Remark 1, 164017-164034)
             else if (o == "TET4TOTET10" || o == "H8TOH20" || o == "H8TOH27" || o == "H8TOH64") info.conversion = true;
             else if (o == "ORTHO") info.extraCards += 2;   // Card 4, Card 5 (163645-163656)
-            else if (o == "DOF")   info.extraCards += 1;   // Card 6 (163657-163667)
+            else if (o == "DOF")   { info.extraCards += 1; info.dof = true; }   // Card 6 (163657-163667)
             else unsupported("*ELEMENT_SOLID 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
         } else if (info.family == ElemFamily::SHELL) {
             if      (o == "THICKNESS" || o == "BETA" || o == "MCID") info.thicknessCard = true;
             else if (o == "OFFSET") info.extraCards += 1;  // Card 4 (162206-162219)
-            else if (o == "DOF")    info.extraCards += 1;  // Card 5 (162243-162261)
+            else if (o == "DOF")    { info.extraCards += 1; info.dof = true; }  // Card 5 (162243-162261)
             else if (o == "COMPOSITE" || o == "LONG") info.dataDependent = true;
             else if (o == "SHL4TOSHL8" || o == "SHL4" || o == "TO" || o == "SHL8") {}
             else unsupported("*ELEMENT_SHELL 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");

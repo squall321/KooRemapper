@@ -1085,8 +1085,13 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     }
 
     // 요소 뒤에 따라오는 카드를 그 개수만큼 먹는다. 섹션이 끝나면 되돌리고 false 를 돌려준다.
+    // 마지막으로 먹은 카드(`lastExtra`)와 다 먹었나(`eatenAll`)를 남긴다 — `_DOF` 의 NS 카드는 덧카드의 마지막이다(Card 5)
     bool sectionEnded = false;
+    std::string lastExtra;
+    bool eatenAll = false;
     auto eatExtraCards = [&](int count) {
+        eatenAll = false;
+        lastExtra.clear();
         for (int c = 0; c < count; ++c) {
             std::string extra;
             std::streampos pos;
@@ -1111,7 +1116,21 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 sectionEnded = true;
                 return;
             }
+            lastExtra = extra;
         }
+        eatenAll = true;
+    };
+    // ★셸 `_DOF` 의 스칼라 절점 — Card 5 의 칸 3-6(NS1-NS4 · 칸 1 · 2 는 빈칸, Vol_I 162243-162261)을 메시에 담는다(2026-12-04 · 사용자
+    //   결정 「_DOF 스칼라 절점 읽기」 — 예전엔 먹고 버려 이월 적용이 그 블록을 「다 읽지 못한 블록」 으로 거절했다)
+    auto keepShellScalarNodes = [&](int eid) {
+        if (!kwInfo.dof || !eatenAll || lastExtra.empty()) return;
+        const auto nf = deckscan::cardFields(lastExtra, fw);
+        std::vector<int> ns;
+        for (size_t q = 2; q < 6 && q < nf.size(); ++q) {
+            const int v = parseInt(nf[q]);
+            if (v != 0) ns.push_back(v);
+        }
+        if (!ns.empty()) mesh_.elementScalarNodes[eid] = std::move(ns);
     };
     // Card 3(THIC5-8)은 중간절점 N5-N8 이 정의됐을 때만 온다(Vol_I 162168-162169, 162567-162571).
     auto shellExtraCards = [&](const std::string& card1) {
@@ -1188,7 +1207,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                     addReadElement(mesh_, elem);
                     elementCount++;
                     int extra = shellExtraCards(line);
-                    if (extra > 0) eatExtraCards(extra);
+                    if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
                     if (sectionEnded) break;
                     continue;
                 }
@@ -1214,7 +1233,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 addReadElement(mesh_, elem);
                 elementCount++;
                 int extra = kwInfo.extraCards + (kwInfo.thicknessCard ? 1 : 0);
-                if (extra > 0) eatExtraCards(extra);
+                if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
             }
         }
         catch (const std::exception& e) {
@@ -1338,6 +1357,17 @@ bool KFileReader::parseElementVariantSection(std::ifstream& file) {
             v.kw = kwIdx;
             v.fw = fw;
             for (size_t k = static_cast<size_t>(span.nodeFirst + span.nodeLines); k < card.size(); ++k) v.extra.push_back(card[k]);
+            // ★솔리드 `_DOF` 의 스칼라 절점 — 덧카드의 마지막(Card 6) 칸 3-10(NS1-NS8 · 칸 1 · 2 는 빈칸, Vol_I 163957-163990)을 메시에
+            //   담는다(2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」). 카드가 모자라게 끝났으면 읽지 않는다(그 줄이 NS 카드가 아니다)
+            if (info.dof && !v.extra.empty() && static_cast<int>(v.extra.size()) == info.extraCards) {
+                const auto nf = deckscan::cardFields(v.extra.back(), fw);
+                std::vector<int> ns;
+                for (size_t q = 2; q < 10 && q < nf.size(); ++q) {
+                    const int s2 = parseInt(nf[q]);
+                    if (s2 != 0) ns.push_back(s2);
+                }
+                if (!ns.empty()) mesh_.elementScalarNodes[eid] = std::move(ns);
+            }
             mesh_.elementVariants[eid] = std::move(v);
         }
         if (ended) break;

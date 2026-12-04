@@ -715,15 +715,57 @@ def part_h(binary):
                                        ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20", "*ELEMENT_BEAM_WARPAGE")),
           [(k, len(block_rows(src, k)), os.path.exists(outk) and len(block_rows(outk, k))) for k in
            ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20")])
-    # `_DOF` 의 스칼라 절점(Card 6 NS1-NS8)은 아무도 읽지 않는다 — 그 블록은 여전히 opaque_elements(셸 `_DOF` 와 같은 까닭)
+    # `_DOF` 의 스칼라 절점(솔리드 Card 6 NS1-NS8 · 셸 Card 5 NS1-NS4 — 둘 다 칸 3 부터, Vol_I 163957-163990 · 162243-162261)을 리더가 읽는다
+    # (2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」). 예전엔 아무도 읽지 않아 그 블록이 있으면 옮기기 하나도 opaque_elements 로 거절했다.
+    # 이제 다 읽은 블록이다 — NS 는 보 _WARPAGE 의 SN 처럼 「나눠 쓰는 절점」 으로 센다 · 그 요소가 있는 PID 의 바꿔 넣기만 거절한다
+    n3, n4 = sorted(pn[3]), sorted(pn[4])
+    scal = "*NODE_SCALAR\n%8d%8d\n%8d%8d\n%8d%8d\n" % (900001, 1, 900002, 1, 900003, 1)
+    blank2 = " " * 16
+
+    def dof_blocks(solid_ns, shell_ns, shell_pid=1, shell_nodes=None):
+        sn = shell_nodes or n1[:4]
+        return ("*ELEMENT_SOLID_DOF\n" + "%8d%8d\n" % (9004, 1) + "".join("%8d" % n for n in n1[:8]) + "\n" +
+                blank2 + "".join("%8d" % n for n in solid_ns) + "\n" +
+                "*ELEMENT_SHELL_DOF\n" + "%8d%8d" % (9005, shell_pid) + "".join("%8d" % n for n in sn) + "\n" +
+                blank2 + "".join("%8d" % n for n in shell_ns) + "\n")
     d = stage(EX, "h2f")
-    add_before_end(d, "*ELEMENT_SOLID_DOF\n" + "%8d%8d\n" % (9004, 1) + "".join("%8d" % n for n in n1[:8]) + "\n" +
-                   "".join("%8d" % 0 for _ in range(8)) + "\n")
+    add_before_end(d, scal + dof_blocks((900001, 900002, 0, 0, 0, 0, 0, 0), (900003, 0, 0, 0)))
     keep_only(d, but=(3,))
     rc, out, rep = apply_case(binary, d)
-    det = details(rep, "opaque_elements")
-    refused("H-2f *ELEMENT_SOLID_DOF 가 있으면 옮기기 하나도 거절 → opaque_elements", rc, out, rep, d, "opaque_elements")
-    check("H-2g 그 키워드와 까닭(NS1-NS8 스칼라 절점)을 말한다", "*ELEMENT_SOLID_DOF(줄 " in det and "NS1-NS8" in det, det[:400])
+    check("★H-2f *ELEMENT_SOLID_DOF · *ELEMENT_SHELL_DOF(NS 는 *NODE_SCALAR) 가 있어도 옮기기 하나는 받는다(rc 0 — 예전엔 opaque_elements)",
+          rc == 0 and rep.get("ok") is True and "opaque_elements" not in kinds(rep), (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+    outk = os.path.join(d, "deck_applied.k")
+    check("H-2f 산출의 _DOF 블록 줄(NS 카드 포함) · *NODE_SCALAR 가 원본 그대로",
+          os.path.exists(outk) and all(block_rows(os.path.join(d, "deck.k"), k) and block_rows(os.path.join(d, "deck.k"), k) == block_rows(outk, k)
+                                       for k in ("*ELEMENT_SOLID_DOF", "*ELEMENT_SHELL_DOF", "*NODE_SCALAR")),
+          [(k, len(block_rows(os.path.join(d, "deck.k"), k)), os.path.exists(outk) and len(block_rows(outk, k)))
+           for k in ("*ELEMENT_SOLID_DOF", "*ELEMENT_SHELL_DOF", "*NODE_SCALAR")])
+    for tag, solid_ns, shell_ns, what in (("h2g", (n3[0], 0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0), "솔리드 _DOF 의 NS1(칸 3)"),
+                                          ("h2h", (0, 0, 0, 0, 0, 0, 0, n3[1]), (0, 0, 0, 0), "솔리드 _DOF 의 NS8(칸 10)"),
+                                          ("h2i", (0,) * 8, (0, 0, 0, n3[2]), "셸 _DOF 의 NS4(칸 6)")):
+        d = stage(EX, tag)
+        add_before_end(d, scal + dof_blocks(solid_ns, shell_ns))
+        keep_only(d, but=(3,))
+        rc, out, rep = apply_case(binary, d)
+        refused("★H-%s %s 이 옮기는 PID 3 의 절점 → shared_nodes(PID 3 · 상대 PID 1 — 스칼라 절점까지 읽는다)" % (tag[1:], what),
+                rc, out, rep, d, "shared_nodes", 3)
+        check("H-%s 상대 PID 1 을 말한다 · opaque_elements 가 아니다" % tag[1:],
+              "PID 1" in details(rep, "shared_nodes") and "opaque_elements" not in kinds(rep), (details(rep, "shared_nodes")[:300], sorted(kinds(rep))))
+    # 바꿔 넣기(remesh)는 조각 요소에 스칼라 절점을 물려주지 못한다 — 그 _DOF 요소가 있는 PID 만 거절한다(덱 전체 거절이 그 PID 로 좁아졌다)
+    d = stage(EX, "h2j")
+    add_before_end(d, scal + dof_blocks((0,) * 8, (900003, 0, 0, 0), shell_pid=4, shell_nodes=n4[:4]))
+    keep_only(d, but=(4,))
+    rc, out, rep = apply_case(binary, d)
+    refused("★H-2j remesh PID 4 에 NS 를 쓰는 셸 _DOF 요소 → opaque_elements(PID 4 · 바꿔 넣기가 스칼라 절점을 물려주지 못한다)",
+            rc, out, rep, d, "opaque_elements", 4)
+    check("H-2j 까닭에 `_DOF` 요소 · 스칼라 절점(NS)을 말한다", "_DOF" in details(rep, "opaque_elements") and "NS" in details(rep, "opaque_elements"),
+          details(rep, "opaque_elements")[:300])
+    d = stage(EX, "h2k")
+    add_before_end(d, scal + dof_blocks((900001,) + (0,) * 7, (900003, 0, 0, 0)))
+    keep_only(d, but=(4,))
+    rc, out, rep = apply_case(binary, d)
+    check("★H-2k 같은 _DOF 요소가 손대지 않는 PID 1 에 있으면 remesh PID 4 는 받는다(rc 0)",
+          rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
     d = stage(EX, "h2c")
     add_before_end(d, "*ELEMENT_MASS_PART\n%8d%16.6e%16.6e\n" % (7, 0.001, 0.0))   # 절점 칸이 없다(ID ADDMASS FINMASS …)
     rc, out, rep = apply_case(binary, d)

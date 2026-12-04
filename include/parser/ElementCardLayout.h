@@ -34,6 +34,9 @@ struct ElementKeywordInfo {
     // 중간절점을 지으므로 그 파트의 ELFORM(23 · 16 …)이 말하는 절점 수로 카드 줄 수를 정하면 안 된다(2026-12-04 · D17 — 예전엔 ELFORM 23
     // 파트의 H8TOH20 카드를 세 줄로 셌다)
     bool conversion = false;
+    // `_DOF` 옵션(솔리드 Card 6 · 셸 Card 5 — 스칼라 절점 NS 카드)이 있나. 그 카드는 덧카드의 **마지막**이다(솔리드 ORTHO 의 Card 4 · 5 뒤 ·
+    // 셸 두께 · OFFSET 카드 뒤 — Vol_I 카드 차례)
+    bool dof = false;
     // --- 공통 ---
     int  extraCards = 0;          // 노드 카드 뒤에 반드시 따라오는 고정 카드 수
     bool thicknessCard = false;   // shell: THICKNESS/BETA/MCID → Card 2(중간절점이면 Card 3 도)
