@@ -24,6 +24,7 @@ import axios from 'axios'
 import type { UploadProgress } from '@/shared/api/endpoints'
 import { UploadBar } from '@/shared/components/UploadBar'
 import { CampaignRunFields } from '@/modules/campaigns/CampaignRunFields'
+import { ReportRunPanel } from '@/modules/campaigns/ReportRunPanel'
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 리포트 · 분석은 그대로 보고, 올리기 · 반입 · 지우기 · 메타 · 개정 · 게시 · 꾸러미는 숨긴다
 export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sessionId: string; files?: SessionFile[]; readOnly?: boolean }) {
@@ -228,6 +229,8 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
 
       {/* key: 메타/링크가 갱신되면 리마운트해 편집기·프리필 상태가 낡지 않게 한다 */}
       {!readOnly && <MetaEditor key={metaKey(r)} report={r} files={files} />}
+
+      <PanelBoundary name="캠페인 런" resetKey={r.id}><ReportRunPanel reportId={r.id} /></PanelBoundary>
 
       {findings.length > 0 && <Findings items={findings} />}
 
