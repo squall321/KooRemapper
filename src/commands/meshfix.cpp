@@ -1597,11 +1597,26 @@ static bool runGmsh(const std::string& gmshExe,
               ". See log: " + logPath;
         return false;
     }
+    // ★gmsh 가 신호로 죽었거나(지킴이가 128 + 신호로 넘긴다) 128 이상으로 끝났으면(셸 래퍼의 「exit 139」 꼴) .msh 를 믿지 않는다
+    //   (2026-12-04 · 리뷰 — 반쯤 쓴 .msh 로 사면체가 빠진 덱을 rc 0 으로 냈다). 1 같은 작은 코드는 경고로 끝나도 .msh 가 멀쩡할 수
+    //   있어 예전처럼 .msh 를 본다 — 그 .msh 가 끝까지 쓰였는지는 parseMsh2 가 센다
+#endif
+#ifndef _WIN32
+    const int code = WIFEXITED(ret) ? WEXITSTATUS(ret) : (WIFSIGNALED(ret) ? 128 + WTERMSIG(ret) : 0);
+    if (code >= 128) {
+        std::error_code ec;
+        fs::remove(mshPath, ec);   // 반쯤 쓴 .msh 는 남기지 않는다
+        err = "gmsh 가 비정상으로 끝났다(종료 코드 " + std::to_string(code) + " — 128 + 신호 " + std::to_string(code - 128) +
+              ") — .msh 를 믿지 않는다 · 덱을 쓰지 않았다. See log: " + logPath;
+        return false;
+    }
+#else
+    const int code = ret;
 #endif
     // Gmsh may return exit code 1 for warnings (e.g. ClassifySurfaces recursion)
     // even when the mesh was successfully written. Trust the output file.
     if (fs::exists(mshPath)) return true;
-    err = "Gmsh failed (exit " + std::to_string(ret) + "). See log: " + logPath;
+    err = "Gmsh failed (exit " + std::to_string(code) + "). See log: " + logPath;
     return false;
 }
 
@@ -1622,25 +1637,30 @@ static bool parseMsh2(const std::string& path,
     std::string line;
     enum { NONE, NODE_S, ELEM_S } sec = NONE;
     bool countRead = false;
+    // ★끝까지 쓰였는가(2026-12-04 · 리뷰 — gmsh 가 쓰다 죽은 .msh 로 사면체가 빠진 덱을 rc 0 으로 냈다) — $EndNodes · $EndElements 가
+    //   있고 머리의 개수만큼 줄을 읽었는지 센다. 모자라면 rc 1
+    long long nodeDecl = -1, elemDecl = -1, nodeLines = 0, elemLines = 0;
+    bool endNodes = false, endElems = false;
 
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back()=='\r'||line.back()=='\n')) line.pop_back();
         if (line=="$MeshFormat"||line=="$EndMeshFormat") continue;
         if (line=="$Nodes")        { sec=NODE_S; countRead=false; continue; }
-        if (line=="$EndNodes")     { sec=NONE; continue; }
+        if (line=="$EndNodes")     { sec=NONE; endNodes=true; continue; }
         if (line=="$Elements")     { sec=ELEM_S; countRead=false; continue; }
-        if (line=="$EndElements")  { sec=NONE; continue; }
+        if (line=="$EndElements")  { sec=NONE; endElems=true; continue; }
         if (!line.empty()&&line[0]=='$') { sec=NONE; continue; }
 
         std::istringstream iss(line);
         if (sec==NODE_S) {
-            if (!countRead) { countRead=true; continue; } // skip count line
+            if (!countRead) { countRead=true; if (!(iss >> nodeDecl)) nodeDecl = -1; continue; } // count line
             MshNode n;
-            if (iss >> n.id >> n.x >> n.y >> n.z) nodes.push_back(n);
+            if (iss >> n.id >> n.x >> n.y >> n.z) { nodes.push_back(n); ++nodeLines; }
         } else if (sec==ELEM_S) {
-            if (!countRead) { countRead=true; continue; }
+            if (!countRead) { countRead=true; if (!(iss >> elemDecl)) elemDecl = -1; continue; }
             int id,type,ntags;
             if (!(iss>>id>>type>>ntags)) continue;
+            ++elemLines;
             for (int i=0;i<ntags;++i) { int tmp; iss>>tmp; }
             if (type==4) { // TET4
                 MshElem e; e.id=id;
@@ -1651,6 +1671,12 @@ static bool parseMsh2(const std::string& path,
         }
     }
     if (nodes.empty()) { err="No nodes in Gmsh output (MSH2 expected)"; return false; }
+    if (!endNodes || !endElems || nodeDecl != nodeLines || elemDecl != elemLines) {
+        err = "Gmsh 산출 .msh 가 끝까지 쓰이지 않았다(절점 " + std::to_string(nodeLines) + " / " + std::to_string(nodeDecl) + " · 요소 " +
+              std::to_string(elemLines) + " / " + std::to_string(elemDecl) + (endElems ? "" : " · $EndElements 없음") +
+              ") — gmsh 가 쓰다 멈췄다. 덱을 쓰지 않았다: " + path;
+        return false;
+    }
     if (elems.empty()) { err="No TET4 elements in Gmsh output";          return false; }
     return true;
 }

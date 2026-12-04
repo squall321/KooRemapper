@@ -25,6 +25,8 @@
   C  ★SIGCHLD 를 무시(SIG_IGN)한 채 띄운 meshfix · 곧 끝나는 gmsh(exit 9) · gmsh_timeout_s: 15 → 몇 초 안에 「Gmsh failed (exit」
      (2026-12-04 · 리뷰 13 — 예전엔 끝난 자식이 저절로 거둬져 끝을 못 보고 15 초 뒤 시간 상한 오류)
   R  진짜 gmsh(KOOREMAPPER_GMSH 또는 dist/gmsh/gmsh) · gmsh_timeout_s: 600 → rc 0 · 덱
+  Y  ★진짜 gmsh 가 쓴 .msh 를 90 % 로 자르고 exit 139(신호로 죽은 꼴) → rc 1 「비정상으로 끝났다」 · 덱 없음 · 같은 자르기에 exit 1(경고 꼴)
+     → rc 1 「.msh 가 끝까지 쓰이지 않았다」 · 덱 없음(2026-12-04 · 리뷰 — 예전엔 .msh 가 있으면 믿어 사면체가 빠진 덱을 rc 0 으로)
   P  polish 의 gmsh 만 잠드는 래퍼 · polish: true · gmsh_timeout_s: 8 → rc 1 「polish」 · 덱 없음 · 임시 파일 없음
 
 usage: test_meshfix_gmsh_limits.py <KooRemapper 바이너리>
@@ -236,6 +238,15 @@ def main():
         check("R · 진짜 gmsh · 상한 키를 적어도 rc 0 · 덱 · 임시 파일 없음",
               rc == 0 and os.path.exists(os.path.join(c.d, "mf_out.k")) and not c.leftovers("*.kr_tmp_*") and not c.leftovers("*__mf.*"),
               (rc, out[-400:]))
+
+        # Y — gmsh 가 .msh 를 쓰다 죽었다(잘라 흉내)
+        for code, want in (("139", "비정상으로 끝났다"), ("1", "끝까지 쓰이지 않았다")):
+            script = ('"%s" "$@"\nmsh=$(sed -n \'s/^Save "\\(.*\\)";$/\\1/p\' "$1")\n'
+                      'n=$(wc -c < "$msh"); keep=$((n * 9 / 10))\nhead -c "$keep" "$msh" > "$msh.t" && mv "$msh.t" "$msh"\nexit %s\n') % (g, code)
+            c = Case(root, "Y" + code, script, "gmsh_timeout_s: 600\n")
+            rc, out, dt = c.run(timeout=600)
+            check("Y · .msh 를 90 %% 로 자르고 exit %s → rc 1 「%s」 · 덱 없음" % (code, want),
+                  rc == 1 and want in out and not os.path.exists(os.path.join(c.d, "mf_out.k")), (rc, out[-400:]))
 
         # P — polish 의 gmsh 만 잠든다
         c = Case(root, "P", 'case "$1" in *.kr_tmp_pol*) exec sleep 7%s ;; esac\nexec "%s" "$@"\n' % (tok, g),
