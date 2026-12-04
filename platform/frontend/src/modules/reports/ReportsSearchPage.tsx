@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { InputHTMLAttributes } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, GitCompare, SlidersHorizontal, X } from 'lucide-react'
-import { Badge, Button, Card, CardBody, EmptyState, FormField, Input, Select, Spinner } from '@/shared/ui/ui'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, GitCompare, Shapes, SlidersHorizontal, X } from 'lucide-react'
+import { Badge, Button, Card, CardBody, EmptyState, FormField, Input, Select, Spinner, buttonClass } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { Pagination } from '@/shared/components/Pagination'
 import { QueryError } from '@/shared/components/QueryError'
@@ -112,7 +112,8 @@ export function ReportsSearchPage() {
   return (
     <div>
       <PageHeader title="리포트 찾기"
-                  desc="세션을 건너 낙하 · 충격 리포트를 찾습니다 — 내 것 · 같은 그룹이 공유한 것. 거르기는 주소에 남아 링크로 건넬 수 있고, 둘 이상 고르면 나란히 비교합니다." />
+                  desc="세션을 건너 낙하 · 충격 리포트를 찾습니다 — 내 것 · 같은 그룹이 공유한 것. 거르기는 주소에 남아 링크로 건넬 수 있고, 둘 이상 고르면 나란히 비교합니다."
+                  actions={<Link to="/reports/cae" className={buttonClass('outline')}><Shapes size={15} aria-hidden /> 해석 온톨로지 찾기</Link>} />
 
       <Card className="mb-4">
         <CardBody className="space-y-3">

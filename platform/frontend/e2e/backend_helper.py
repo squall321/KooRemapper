@@ -9,7 +9,7 @@
   auto stcx <run_ref> <slurm>       자동 실행의 stcx 잡을 running + Slurm 번호로(워커가 낸 것처럼)
   auto pp <run_ref>                 후처리 예약 잡이 생기기를 기다려 running 으로
   auto done <run_ref> <report.html> 실행 세션에 리포트를 반입하고 후처리 예약을 성공으로
-  seed-cae <session_id>             꼬리표 사용자의 세션에 해석 온톨로지 꾸러미(백엔드 시험 픽스처 cae_package_v14_min)를 실은 리포트 하나를
+  seed-cae <session_id> <project>   꼬리표 사용자의 세션에 해석 온톨로지 꾸러미(백엔드 시험 픽스처 cae_package_v14_min)를 실은 리포트 하나를
                                     심는다(꾸러미의 원본 HTML sha256 · 각도에 맞춘 행 — 화면 반입으로는 짝이 안 맞는다) → 리포트 id
   cleanup <tag>                     지운다(꼬리표가 `*` 면 e2e_ 사용자 전부 — 멈춘 앞 실행의 찌꺼기)
   count <tag>                       남은 것을 센다
@@ -134,7 +134,7 @@ async def auto(cmd: str, ref: str, *rest: str) -> None:
         await db.commit()
 
 
-async def seed_cae(session_id: str) -> None:
+async def seed_cae(session_id: str, project: str) -> None:
     """백엔드 시험(test_cae_attach)과 같은 꼴 — 원본 HTML 파일 행(꾸러미의 sha256) · 리포트 · 각도 행을 심고 꾸러미를 싣는다."""
     import ulid
     from app.modules.reports import services as rsvc
@@ -151,7 +151,7 @@ async def seed_cae(session_id: str) -> None:
         db.add(html)
         await db.flush()
         rep = ImpactReport(id=ulid.new().str, session_id=s.id, user_id=s.user_id, kind="sphere", n_cases=2, source_file_id=html.id,
-                           label=f"E2E 해석 온톨로지 {s.name}", project_name="E2E-CAE")
+                           label=f"E2E 해석 온톨로지 {s.name}", project_name=project)
         db.add(rep)
         await db.flush()
         for o in pkg["objects"]:

@@ -19,6 +19,7 @@ import { JobPage } from '@/modules/jobs/JobPage'
 import { ReportPage } from '@/modules/reports/ReportPage'
 import { ReportsSearchPage } from '@/modules/reports/ReportsSearchPage'
 import { ReportsComparePage } from '@/modules/reports/ReportsComparePage'
+import { CaeFindPage } from '@/modules/reports/CaeFindPage'
 import { CampaignsPage } from '@/modules/campaigns/CampaignsPage'
 import { CampaignPage } from '@/modules/campaigns/CampaignPage'
 import { AutoPage } from '@/modules/auto/AutoPage'
@@ -59,6 +60,7 @@ export function App() {
         <Route path="/jobs/:id" element={<JobPage />} />
         <Route path="/reports" element={<ReportsSearchPage />} />
         <Route path="/reports/compare" element={<ReportsComparePage />} />
+        <Route path="/reports/cae" element={<CaeFindPage />} />
         <Route path="/reports/:id" element={<ReportPage />} />
         <Route path="/campaigns" element={<CampaignsPage />} />
         <Route path="/campaigns/:id" element={<CampaignPage />} />

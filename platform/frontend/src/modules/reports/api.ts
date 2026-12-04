@@ -1,4 +1,5 @@
-// 리포트 찾기 · 비교 · 리포트 화면 보강의 API — GET /reports(찾기) · /reports/facets · 케이스 쪽 넘김 · 하중경로 케이스 목록 · 블록 하나
+// 리포트 찾기 · 비교 · 리포트 화면 보강의 API — GET /reports(찾기) · /reports/facets · 케이스 쪽 넘김 · 하중경로 케이스 목록 · 블록 하나 ·
+// 리포트를 건넌 해석 온톨로지 찾기(GET /cae/parts · /cae/load-paths)
 import { api, unwrap } from '@/shared/api/client'
 import type { ReportCase, ReportEnergy, ReportKind } from '@/shared/api/types'
 
@@ -101,4 +102,31 @@ export async function reportBlock(reportId: string, name: string, p: { path?: st
     params: { path: p.path || undefined, limit: p.limit || undefined, max_bytes: p.max_bytes },
   })
   return unwrap<ReportBlockValue>(data)
+}
+
+// ── 리포트를 건넌 해석 온톨로지 찾기(MCP find_cae_parts · find_cae_load_paths 와 같은 REST · 읽을 수 있는 리포트만) ─────────────
+export const CAE_SEVERITIES = ['CRITICAL', 'WARNING', 'UNKNOWN', 'OK'] as const          // 높은 것부터(백엔드 Query 패턴)
+export const CAE_SEVERITY_LABEL: Record<string, string> = { CRITICAL: '위험', WARNING: '경고', UNKNOWN: '모름', OK: '정상' }
+export const CAE_PATH_SORTS = ['impulse_max', 'engage_ratio', 'peak_force_max', 'work_max'] as const
+export const CAE_PATH_SORT_LABEL: Record<string, string> = { impulse_max: '충격량', engage_ratio: '맞닿은 비율', peak_force_max: '최대 힘', work_max: '일' }
+export const CAE_LIMIT = 100
+
+interface CaeRowHead { report_id: string; report_label: string | null; kind: ReportKind; project: string | null; key: string; label: string }
+export interface CaeFoundPart extends CaeRowHead {
+  part_id?: number; name?: string; material_name?: string; yield_limit?: number; severity?: string; min_safety_factor?: number
+  worst_von_mises?: number; worst_von_mises_run_case?: string; worst_g?: number; worst_g_run_case?: string
+}
+export interface CaeFoundPath extends CaeRowHead {
+  part_a?: string; part_b?: string; n_runs_engaged?: number; engage_ratio?: number; impulse_max?: number; impulse_max_run_case?: string
+  impulse_median?: number; impulse_p90?: number; peak_force_max?: number; work_max?: number
+}
+export interface CaeFound<T> { items: T[]; total: number; truncated: boolean; limit: number; offset: number }
+
+const clean = (p: Record<string, string | number | undefined>) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '' && v != null))
+
+export async function findCaeParts(p: { min_severity?: string; max_safety_factor?: string; project?: string; kind?: string; offset: number }): Promise<CaeFound<CaeFoundPart>> {
+  return unwrap((await api.get('/cae/parts', { params: clean({ ...p, limit: CAE_LIMIT }) })).data)
+}
+export async function findCaeLoadPaths(p: { sort?: string; min_engage_ratio?: string; project?: string; kind?: string; offset: number }): Promise<CaeFound<CaeFoundPath>> {
+  return unwrap((await api.get('/cae/load-paths', { params: clean({ ...p, limit: CAE_LIMIT }) })).data)
 }

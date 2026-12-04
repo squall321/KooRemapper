@@ -212,6 +212,10 @@ class Stack:
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"{method} {path} → {e.code} {e.read()[:500]!r}") from None
 
+    def seed_cae(self, session_id: str, project: str) -> str:
+        """그 세션에 해석 온톨로지 꾸러미를 실은 리포트 하나(backend_helper seed-cae) → 리포트 id."""
+        return json.loads(self.helper("seed-cae", session_id, project).strip().splitlines()[-1])["report_id"]
+
     def new_session(self, role: str, name: str, decks: tuple[Path, ...] = (), visibility: str = "department") -> str:
         sid = self.rest(role, "POST", "/sessions", json_body={"name": name, "visibility": visibility})["data"]["id"]
         for d in decks:
