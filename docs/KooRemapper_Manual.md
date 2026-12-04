@@ -4736,8 +4736,8 @@ KooRemapper battery <config.yaml>
 | `pouch.*` | 필렛·버퍼·돔캡 파라미터 |
 | `wound.flat` / `.flat_ratio` / `.n_winds` | (wound) 편평·비율·권취 수 |
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
-| `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를, `phase: 2` 덱에 `*INITIAL_STRAIN_SOLID` 를 쓰지 않는다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
-| `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률 |
+| `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를, `phase: 2` 덱에 초기 변형률(`*INITIAL_STRAIN_*`)을 쓰지 않는다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
+| `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률. (stacked) `phase: 2` 덱은 지은 덱에서 양극 · 음극 파트의 요소를 꼴째 모아 요소마다 ε_z = −CTE · SOC 를 그 꼴의 키워드로 씁니다 — 솔리드 `*INITIAL_STRAIN_SOLID` · 셸 `*INITIAL_STRAIN_SHELL`(T = −1 · +1 두 장) · 두께 셸 `*INITIAL_STRAIN_TSHELL`(안 층 · 바깥 층 두 장, Vol_I §28). 2026-12-04 전엔 요소 번호를 메시 차례로 짐작해 tier −1(전극이 두께 셸)의 `*INITIAL_STRAIN_SOLID` 5148 개가 셸 · 두께 셸 번호를 가리켰습니다(솔리드 0 · 종료 코드 0). 회귀 `test_battery_swell_strain_types.py` |
 | `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | DR 파라미터 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |
 
@@ -4817,7 +4817,7 @@ KooRemapper battery <config.yaml>
 > - 고정구 — 압입자 · 바닥판 · PCM · 탭(`mode` · `no_fixture` · `no_pcm` · `no_impactor` 에 따라 — 단독 `swell` · `bare` 는
 >   `no_fixture`, `batch.phase_modes` 의 `swell` · `bare` 판은 압입자 · 바닥판만 뺀다)
 > - 경계조건 · 하중 — `*BOUNDARY_SPC_NODE` · `_SPC_SET` · `*BOUNDARY_PRESCRIBED_MOTION_SET` · `*LOAD_SEGMENT_SET` ·
->   `*LOAD_THERMAL_VARIABLE` · `*AIRBAG_LINEAR_FLUID`, 초기 응력 · 변형률(`*INITIAL_STRESS_SHELL` · `*INITIAL_STRAIN_SOLID`), 접촉 · 곡선
+>   `*LOAD_THERMAL_VARIABLE` · `*AIRBAG_LINEAR_FLUID`, 초기 응력 · 변형률(`*INITIAL_STRESS_SHELL` · `*INITIAL_STRAIN_SOLID` · `_SHELL` · `_TSHELL`), 접촉 · 곡선
 >
 > 주 덱에도 `*CONTROL_*` · `*DATABASE_*` 가 있으면 **같은 키워드가 두 번** 실릴 수 있습니다 — KooRemapper 는 그 겹침을 고르거나 지우지
 > 않고 알리지도 않습니다. battery 의 경계조건 · 하중 · 고정구도 주 덱의 해석 조건과 함께 걸립니다. 어느 것을 남길지(battery 의 제어 ·
