@@ -398,6 +398,14 @@ private:
     // 2차 솔리드(20 절점 육면체 · 10 절점 사면체)의 새 **전체 절점**(덱 차례 — 코너 + 중간절점) — disconnect 가 붙은 면의 중간절점까지
     // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」). 쓰기는 Card 1 을 두고 절점 줄만 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
     std::map<int, std::vector<int>> modifiedSolidAllNodes_;
+    // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
+    //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
+    std::set<int> orthoRewritten_;
+    // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
+    std::unordered_map<int, Vector3D> orthoSnapshot() const;
+    void rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName);
+    bool applyBendImpl(const BendOperation& op, double E, double nu, const std::string& configDir);
+    bool applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir);
     std::map<int, std::array<int,4>> modifiedShellElementNodes_;  // shell elemId → new nodeIds
     std::set<int> periSectionIds_;  // Section IDs to convert to *SECTION_SOLID_PERI
 

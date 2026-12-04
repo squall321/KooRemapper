@@ -553,8 +553,17 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 부풂(`*INITIAL_TEMPERATURE_NODE`)도 중간절점에 씁니다. 응력 셈은
   지금처럼 코너로 잰 요소 중심입니다.
 - **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14).
-- **ORTHO 방향 · BETA 는 돌리지 않습니다** — map · bend · warpage 처럼 절점을 옮기는 op 도 A · D(전역 좌표)를 원문 그대로 둡니다. 휜 뒤 재질
-  방향을 따라 돌릴지는 아직 정하지 않았습니다.
+- **ORTHO 방향은 형상과 함께 돕니다**(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — map · bend · unfold · warpage(`mode: deform`)가
+  형상을 바꾸면 `_ORTHO` 의 A · D(Card 4 · 5 — 재질 축을 정하는 **전역** 벡터, Vol_I Remark 5)를 요소의 국소 회전 R 로 돌립니다. R 은 변형
+  전 · 후 **요소 틀**로 잽니다 — LS-DYNA 가 솔리드 재질 축 AOPT = 0 에 쓰는 절점 1 · 2 · 4 의 틀(x = n1→n2 · z = x × (n1→n4) · y = z × x),
+  R = T_후 · T_전ᵀ. 틀의 세 절점은 변형 전 요소의 차례로 고르고 같은 번호로 찾습니다(unfold 는 절점 차례를 다시 늘어놓고 map 은 부호를 맞추려
+  연결을 뒤집을 수 있다). 그래서 돌린 A 는 변형된 요소 틀에서 변형 전 틀에서와 같은 성분입니다 — 법선만 옮기는 굽힘(전단 꼴 요소)에서도
+  n1→n2 모서리를 따라 돕니다(극분해 회전이면 그 절반만 돈다 — 고른 읽기). 고친 줄은 A · D 둘뿐이고 크기는 그대로(LS-DYNA 가 안에서
+  정규화한다), 칸은 실수 칸 폭(16 · long 20)의 지수 꼴입니다(원문이 콤마 줄이면 콤마). 이 전 판은 원문 그대로 두어 굽힌 판의 재질 축이
+  평판의 전역 방향에 남았습니다. **D 가 영벡터면 A1 은 BETA 각**(AOPT 가 정한 축을 c 축으로 돌리는 각 — 요소 기준)이라 돌리지 않고, 두께 셸
+  `_BETA` 의 각도 같은 까닭(요소의 국소 축에서 잰 각 — 요소와 함께 이미 돈다)으로 그대로입니다. 형상을 바꾸지 않는 warpage `prestress` ·
+  그 밖의 절점을 옮기는 op(squeeze · indent · applyfold · shellmap …)은 돌리지 않습니다(결정 범위 밖). 틀을 세울 수 없는 요소(세 절점이 한
+  줄)는 경고 뒤 그대로. 회귀 `test_ortho_rotation.py`(O · 16 항).
 - 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 

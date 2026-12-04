@@ -19,6 +19,7 @@
 #include "parser/DeckWriter.h"    // deck_write — 덱 쓰기 실패를 공용 기록에(잘린 덱을 rc 0 으로 내지 않는다)
 #include "parser/CardCut.h"       // isKeywordLine · isCommentLine — 절점 · 요소 번호 겹침 판정(info)
 #include "parser/ElementCardLayout.h"   // 요소 카드 줄 수 판정 — 리더와 쓰기가 같은 표를 쓴다
+#include "parser/OrthoRotation.h"     // `_ORTHO` A · D 를 요소의 국소 회전으로(bend · warpage · 2026-12-04)
 #include "parser/GridCardWalk.h"     // 셸 요소 두께 카드(*ELEMENT_SHELL_THICKNESS) — warpage 가 읽는다(이월 적용과 같은 걸음)
 #include "parser/ShellReader.h"
 #include "parser/DynainWriter.h"
@@ -5403,7 +5404,65 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     return true;
 }
 
-bool ModelAssembler::applyBend(const BendOperation& op, double E, double nu,
+// ★`_ORTHO` 의 A · D 를 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮기기 전 코너 좌표를
+//   찍고, 옮긴 뒤 요소마다 국소 회전(변형 전 · 후 요소 틀 — 절점 1 · 2 · 4 · parser/OrthoRotation.h)으로 A · D 를 돌린다. 여러 op 을 이으면 돌린 것을 또 돌린다
+//   (합성). d 가 0(A1 = BETA — 요소 기준)이면 그대로. 그 밖의 절점을 옮기는 op(squeeze · indent · applyfold …)은 돌리지 않는다(결정 범위 밖)
+std::unordered_map<int, Vector3D> ModelAssembler::orthoSnapshot() const {
+    std::unordered_map<int, Vector3D> snap;
+    for (const auto& [eid, v] : baseMesh_.elementVariants) {
+        if (v.kw < 0 || static_cast<size_t>(v.kw) >= baseMesh_.variantKeywords.size()) continue;
+        if (!ortho_rot::isOrthoKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v.kw)])) continue;
+        auto it = baseMesh_.elements.find(eid);
+        if (it == baseMesh_.elements.end() || removedElementIds_.count(eid)) continue;
+        for (int nid : ortho_rot::uniqueCorners(it->second)) {
+            if (snap.count(nid)) continue;
+            if (auto m = modifiedNodePositions_.find(nid); m != modifiedNodePositions_.end()) snap[nid] = m->second;
+            else if (const Node* nd = baseMesh_.getNode(nid)) snap[nid] = nd->position;
+        }
+    }
+    return snap;
+}
+
+void ModelAssembler::rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName) {
+    if (before.empty()) return;
+    std::unordered_map<int, std::vector<std::string>> out;
+    std::vector<int> failed;
+    const size_t n = ortho_rot::rotateOrthoElements(baseMesh_, baseMesh_,
+        [&](int nid, Vector3D& p) { auto it = before.find(nid); if (it == before.end()) return false; p = it->second; return true; },
+        [&](int nid, Vector3D& p) {
+            if (auto m = modifiedNodePositions_.find(nid); m != modifiedNodePositions_.end()) { p = m->second; return true; }
+            const Node* nd = baseMesh_.getNode(nid);
+            if (!nd) return false;
+            p = nd->position;
+            return true;
+        },
+        out, &failed, [&](int eid) { return !removedElementIds_.count(eid); });
+    for (auto& [eid, ex] : out) {
+        baseMesh_.elementVariants[eid].extra = std::move(ex);
+        orthoRewritten_.insert(eid);
+    }
+    if (n > 0)
+        infoMessages.push_back("  " + std::string(opName) + ": _ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+    if (!failed.empty())
+        infoMessages.push_back("  [WARN] " + std::string(opName) + ": _ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " +
+                               std::to_string(failed.front()) + ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+}
+
+bool ModelAssembler::applyBend(const BendOperation& op, double E, double nu, const std::string& configDir) {
+    const auto snap = orthoSnapshot();
+    if (!applyBendImpl(op, E, nu, configDir)) return false;
+    rotateOrthoSince(snap, "bend");
+    return true;
+}
+
+bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
+    const auto snap = orthoSnapshot();
+    if (!applyWarpageImpl(op, E, nu, configDir)) return false;
+    rotateOrthoSince(snap, "warpage");
+    return true;
+}
+
+bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
                                 const std::string& configDir) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "bend")) return false;
@@ -6411,6 +6470,22 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (elemId > 0 && removedElementIds_.count(elemId) > 0) {
                 dropCurrentCard = true;   // 카드의 나머지 줄도 함께 지운다
                 continue;  // Skip removed element
+            }
+            // ★`_ORTHO` 의 A · D 를 돌린 요소(bend · warpage — 「형상과 함께 돌린다」 · 2026-12-04) — 그 카드의 덧카드 앞 두 줄(A · D)만 돌린
+            //   줄로. 덧카드는 카드의 끝 extraCards 줄이다(Card 4 · 5 · DOF 면 그 뒤 Card 6)
+            if (elemId > 0 && eidx.owner[i] == (int)i && orthoRewritten_.count(elemId)) {
+                const auto* v = baseMesh_.variantOf(elemId);
+                if (v && v->extra.size() >= 2 && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size()) {
+                    std::vector<size_t> own{i};
+                    for (size_t j = i + 1; j < rawLines_.size() && static_cast<int>(own.size()) < eidx.span[i]; ++j)
+                        if (eidx.owner[j] == (int)i) own.push_back(j);
+                    const int extraCards = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).extraCards;
+                    const int at = static_cast<int>(own.size()) - extraCards;
+                    if (extraCards >= 2 && at >= 1) {
+                        variantLineReplace[own[static_cast<size_t>(at)]] = v->extra[0];
+                        variantLineReplace[own[static_cast<size_t>(at) + 1]] = v->extra[1];
+                    }
+                }
             }
 
             // Downgrade: quadratic→linear (output single-line, skip continuation)
@@ -10109,7 +10184,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
     return true;
 }
 
-bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
+bool ModelAssembler::applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
     // ★대상 파트 — target_pids 면 그 파트들을 한 판으로(2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」 — 한 처리 · 한 중면 · 한 data_bbox).
     //   따로 준 파트(처리를 따로)는 예전처럼 파트마다다
     const std::vector<int> pids = op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids;

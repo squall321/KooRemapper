@@ -148,6 +148,48 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
         srcLines.resize(firstEnd);
     }
     const std::vector<std::string>& liveLines = srcLines;
+    // ★덧카드 바꿔 쓰기(setVariantExtraOverride — map 의 `_ORTHO` A · D 돌리기 · 2026-12-04) — 원본 변형 블록에서 그 요소 카드의 덧카드 줄
+    //   자리를 정본 줄 수(elementCardSpan — 리더 · 색인과 같은 판정)로 찾는다. 원본 줄 번호 → 새 줄
+    std::unordered_map<size_t, const std::string*> extraLine;
+    if (variantExtraOverride_ && !variantExtraOverride_->empty()) {
+        const int deckFw = deckFieldWidth(liveLines);
+        ElementKeywordInfo info;
+        bool in = false;
+        int fw = deckFw, remaining = 0, k = 0;
+        ElementCardSpan span;
+        const std::vector<std::string>* ex = nullptr;
+        for (size_t i = 0; i < liveLines.size(); ++i) {
+            const std::string& l = liveLines[i];
+            if (isKeywordLine(l)) {
+                in = gridVariantKeyword(l);
+                if (in) info = parseElementKeyword(l);
+                in = in && !info.dataDependent && info.supported;
+                fw = keywordFieldWidth(l, deckFw);
+                remaining = 0;
+                continue;
+            }
+            if (!in) continue;
+            const size_t g = l.find_first_not_of(" \t");
+            if (g != std::string::npos && l[g] == '$') continue;
+            if (g == std::string::npos && remaining == 0) continue;
+            if (remaining == 0) {
+                const auto f = deckscan::cardFields(l, fw);
+                int pidN = 0;
+                if (info.family == ElemFamily::SOLID && !info.conversion)
+                    if (auto it = mesh.partSolidElform.find(deckscan::fieldInt(f, 1)); it != mesh.partSolidElform.end())
+                        pidN = solidNodesFromElform(it->second);
+                span = elementCardSpan(info, f, pidN);
+                remaining = span.lines;
+                k = 0;
+                auto ov = variantExtraOverride_->find(deckscan::fieldInt(f, 0));
+                ex = ov == variantExtraOverride_->end() ? nullptr : &ov->second;
+            }
+            const int e = k - (span.nodeFirst + span.nodeLines);
+            if (ex && e >= 0 && static_cast<size_t>(e) < ex->size()) extraLine[i] = &(*ex)[static_cast<size_t>(e)];
+            ++k;
+            --remaining;
+        }
+    }
     // 원본 덱이 선언한 칸 폭을 따른다. 원본의 `*KEYWORD I10=Y` 는 그대로 베껴 나가므로
     // 이것을 안 하면 **선언은 10칸인데 본문은 8칸인 덱**이 나간다(그 상태로 rc=0 이었다).
     idFieldWidth_ = KooRemapper::deckFieldWidth(liveLines);
@@ -242,7 +284,10 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
             if (inSkipBlock) return;
             out << line << "\n";
         };
-        for (const std::string& line : srcLines) emitLine(line);
+        for (size_t i = 0; i < srcLines.size(); ++i) {
+            auto rp = extraLine.find(i);   // 덧카드 바꿔 쓰기(위) — 변형 블록은 건너뛰는 블록이 아니다
+            emitLine(rp == extraLine.end() ? srcLines[i] : *rp->second);
+        }
         for (const std::string& line : tailLines) emitLine(line);
 
         // If the source somehow lacked the keyword we were planning to

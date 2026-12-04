@@ -12,6 +12,7 @@
 #include "core/ShellMesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/OrthoRotation.h"     // `_ORTHO` A · D 를 요소의 국소 회전으로(map · unfold · 2026-12-04)
 #include "parser/ElementCardLayout.h"   // hasKeywordCard — 첫 카드 판정 정본
 #include "parser/DeckScan.h"            // 덧붙이는 자리 — 주 덱의 첫 *END(firstEndLine)
 #include "parser/IncludeClosure.h"     // info 가 주 덱을 인클루드까지 읽어 판정한다
@@ -621,6 +622,23 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     // bent reference contributes only the target shape.
     console.info("Writing output: " + outputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D — 전역 벡터)을 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — 요소마다 평판 · 굽은
+    //   요소 틀(평판 요소의 절점 1 · 2 · 4 — 같은 절점 번호)로 국소 회전 R = T_후 · T_전ᵀ 을 재 덧카드의 A · D 줄만 R 로. d 가 0(A1 = BETA)
+    //   이면 그대로. 예전엔 원문 그대로 두어 굽은 판의 재질 축이 평판의 전역 방향에 남았다
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        const Mesh& res = remapper.getResult();
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(res, flatMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = res.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     if (!writer.writeFileWithSource(outputFile, remapper.getResult(), flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
@@ -1056,6 +1074,21 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
         if (flatMesh.elements.count(eid)) flatMesh.thickShellIds.insert(eid);
     // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)도 펼쳐도 그 변형이다 — 같은 번호의 요소를 그 키워드 · 덧카드째 쓴다(D17 · 2026-12-04)
     flatMesh.inheritVariants(bentMesh);
+    // ★`_ORTHO` 의 A · D 도 형상과 함께 돌린다(2026-12-04 · 「형상과 함께 돌린다」) — 굽은 → 펼친 코너 좌표(같은 절점 번호 — 펼친 메시는
+    //   격자 차례로 절점을 다시 늘어놓지만 번호는 그대로다)로 잰 국소 회전. 예전엔 A · D 를 원문 그대로 썼다
+    {
+        std::unordered_map<int, std::vector<std::string>> orthoExtra;
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(flatMesh, bentMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = bentMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            orthoExtra, &failed);
+        for (auto& [eid, ex] : orthoExtra) flatMesh.elementVariants[eid].extra = std::move(ex);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+    }
     // ★2차 솔리드(맨 카드의 ELFORM 23 · 16 … · `_H20` 변형)는 펴지 않는다(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 펼친 메시는
     //   격자 절점(코너)만 지어 중간절점이 없다. 예전엔 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 그 파트의 2차 섹션 아래에서 카드가 모자랐다
     //   (`_H20` 은 쓰기 관문이 rc 1 — 같은 까닭 · 같은 글로 모은다)

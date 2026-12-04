@@ -4,6 +4,7 @@
 #include "parser/DeckWriter.h"
 #include <string>
 #include <fstream>
+#include <unordered_map>
 #include <vector>
 
 // Knowledge graph (lat.md):
@@ -113,7 +114,15 @@ public:
      */
     void setNewline(DeckNewline nl) { newline_ = nl; }
 
+    /**
+     * ★옵션 변형 요소의 덧카드를 바꿔 쓴다(2026-12-04 · 「형상과 함께 돌린다」 — map 이 `_ORTHO` 의 A · D 를 요소의 국소 회전으로 돌린 것).
+     * `writeFileWithSource` 는 변형 블록을 원본 줄째 옮기는데, 여기 든 요소(EID → 새 덧카드 전부)는 그 카드의 덧카드 줄만 이것으로 쓴다
+     * (Card 1 · 절점 줄은 원문). 부른 쪽이 쓰기가 끝날 때까지 지닌다
+     */
+    void setVariantExtraOverride(const std::unordered_map<int, std::vector<std::string>>* m) { variantExtraOverride_ = m; }
+
 private:
+    const std::unordered_map<int, std::vector<std::string>>* variantExtraOverride_ = nullptr;
     std::string errorMessage_;
     int precision_;
     int idFieldWidth_ = 8;

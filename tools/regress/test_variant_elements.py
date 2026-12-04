@@ -265,8 +265,10 @@ def main():
               same and "passed through unchanged" not in out, (rc1, rc2, out[-300:]))
         if rc2 == 0:
             o = read(os.path.join(d, "ortho.k"))
-            check("W-1 ORTHO 블록이 원본 그대로(카드 셋 · A · D 줄) · 블록 하나",
-                  "\n".join(orth[1:]) in o and o.count("*ELEMENT_SOLID_ORTHO") == 1, o[o.find("*ELEMENT_SOLID_ORTHO"):][:300])
+            # A · D 줄은 형상과 함께 돌린다(2026-12-04 · 「형상과 함께 돌린다」 — 값은 test_ortho_rotation O-1 이 잰다). Card 1 · 절점 줄은 원문
+            check("W-1 ORTHO 블록의 Card 1 · 절점 줄이 원본 그대로(A · D 는 돌린다) · 블록 하나",
+                  all("\n".join(orth[1 + 4 * k:3 + 4 * k]) in o for k in range(3)) and o.count("*ELEMENT_SOLID_ORTHO") == 1,
+                  o[o.find("*ELEMENT_SOLID_ORTHO"):][:300])
             plain_ids = []
             kw = None
             for l in o.split("\n"):
@@ -374,8 +376,10 @@ def main():
                                          "    target_pid: 902\n    plane: xy\n    mode: deform\n    source: formula\n"
                                          "    expression: \"0.1 * sin(pi*x1/L1)\"\n")
         rc, out = run(binary, d, "bend", "b.yaml")
-        check("★W-3 bend — _ORTHO 파트 902 를 대상으로 rc 0 · 변형 카드 그대로(예전엔 「Part(s) 902 not found」)",
-              rc == 0 and all(a == b for a, b in present(read(os.path.join(d, "b.k")), cards).values()), (rc, out[-300:]))
+        # bend 는 `_ORTHO` 의 A · D 를 요소 틀과 함께 돌린다(2026-12-04 — test_ortho_rotation O-3) — ORTHO 카드는 Card 1 · 절점 줄만 견준다
+        kept = {k: ([g[:2] for g in v] if k == "*ELEMENT_SOLID_ORTHO" else v) for k, v in cards.items()}
+        check("★W-3 bend — _ORTHO 파트 902 를 대상으로 rc 0 · 변형 카드 그대로(ORTHO 는 Card 1 · 절점 줄 — 예전엔 「Part(s) 902 not found」)",
+              rc == 0 and all(a == b for a, b in present(read(os.path.join(d, "b.k")), kept).values()), (rc, out[-300:]))
 
         write(os.path.join(d, "cn.yaml"), "model: m.k\noutput: c.k\nmode: safe\n")
         rc, out = run(binary, d, "cleanup-nodes", "cn.yaml")
@@ -463,9 +467,10 @@ def main():
             if mode == "ortho":
                 at = f.find("*ELEMENT_SOLID_ORTHO\n")
                 rows = f[at:].split("\n")[1:13] if at >= 0 else []
-                check("★W-7 unfold — _ORTHO 육면체 셋을 펴고 그 키워드 · A · D 줄째 쓴다(예전엔 「격자가 아니다」 rc 1)",
+                # A · D 줄은 펴는 형상과 함께 돌린다(2026-12-04 — test_ortho_rotation O-2 가 값을 잰다) — 여기서는 카드 꼴(넉 줄씩)만
+                check("★W-7 unfold — _ORTHO 육면체 셋을 펴고 그 키워드 · 덧카드(A · D 줄)째 쓴다(예전엔 「격자가 아니다」 rc 1)",
                       rc == 0 and f.count("*ELEMENT_SOLID_ORTHO") == 1 and len(rows) == 12
-                      and [rows[q] for q in (2, 3, 6, 7, 10, 11)] == [blk[q + 1] for q in (2, 3, 6, 7, 10, 11)], (rc, rows, out[-300:]))
+                      and all(len(rows[q].split()) == 3 for q in (2, 3, 6, 7, 10, 11)), (rc, rows, out[-300:]))
             else:
                 check("★W-7 unfold — _H20 은 중간절점을 다시 짓지 못해 rc 1 · 산출 없음 · 「중간절점 목록이 없다」",
                       rc == 1 and not f and "중간절점 목록이 없다" in out, (rc, len(f), out[-300:]))
