@@ -2794,12 +2794,50 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         // Print log (kept for diagnosis) — 끝 100 줄만(B9 — 상한까지 찬 로그를 화면에 다 쏟지 않는다 · 전체는 남긴 파일에)
         std::string logAt = logPath;
         for (const auto& k : kept) if (k.first == logPath) logAt = k.second;
-        std::ifstream logF(logAt); std::string ln;
+        // ★줄 수만이 아니라 바이트로도 자른다(2026-12-04 · 리뷰) — 줄바꿈 없이 쏟는 출력(\r 진행 표시 · 한 줄 수 MB)은 「끝 100 줄」 이
+        //   통째로 화면에 찍혔다. 끝 100 줄 · 합 16 KiB 까지만 찍고, 한 줄이 그보다 길면 그 줄의 끝 16 KiB 만(앞은 생략이라 적는다)
+        const size_t kTailLines = 100, kTailBytes = 16 * 1024;
+        std::ifstream logF(logAt, std::ios::binary);
         std::deque<std::string> tail;
-        size_t logLines = 0;
-        while (std::getline(logF,ln)) { if (tail.size() == 100) tail.pop_front(); tail.push_back(ln); ++logLines; }
-        if (logLines > tail.size())
-            console.println("  … 앞 " + std::to_string(logLines - tail.size()) + " 줄 생략 — 전체: " + logAt);
+        size_t tailBytes = 0, logLines = 0;
+        unsigned long long logSize = 0;
+        {
+            std::string cur;
+            bool curCut = false;   // cur 앞부분을 버렸다
+            auto flush = [&](bool partial) {
+                if (partial && cur.empty() && !curCut) return;
+                std::string l = curCut ? "… " + cur : cur;
+                tail.push_back(l);
+                tailBytes += l.size();
+                while (tail.size() > kTailLines || (tailBytes > kTailBytes && tail.size() > 1)) {
+                    tailBytes -= tail.front().size();
+                    tail.pop_front();
+                }
+                ++logLines;
+                cur.clear();
+                curCut = false;
+            };
+            std::vector<char> b(1 << 16);
+            while (logF.read(b.data(), (std::streamsize)b.size()) || logF.gcount() > 0) {
+                const std::streamsize n = logF.gcount();
+                logSize += (unsigned long long)n;
+                for (std::streamsize i = 0; i < n; ++i) {
+                    if (b[(size_t)i] == '\n') { flush(false); continue; }
+                    cur += b[(size_t)i];
+                    if (cur.size() > 2 * kTailBytes) { cur.erase(0, cur.size() - kTailBytes); curCut = true; }
+                }
+                if (!logF) break;
+            }
+            flush(true);
+            if (!tail.empty() && tail.back().size() > kTailBytes) {   // 한 줄이 상한보다 길다 — 끝만
+                tailBytes -= tail.back().size();
+                tail.back() = "… " + tail.back().substr(tail.back().size() - kTailBytes);
+                tailBytes += tail.back().size();
+            }
+        }
+        if (logLines > tail.size() || tailBytes < logSize)
+            console.println("  … 앞 " + std::to_string(logLines - tail.size()) + " 줄 생략(로그 " + std::to_string(logSize) +
+                            " 바이트 가운데 끝 " + std::to_string(tailBytes) + " 바이트 남짓만 찍는다) — 전체: " + logAt);
         for (const auto& l : tail) console.println("  " + l);
         if (logLines==0) console.println("  (log empty — bat/redirect may have failed)");
         printKept(kept);

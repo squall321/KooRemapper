@@ -19,6 +19,8 @@
   F  `prlimit --fsize` 8 MB 아래 기본 상한(64 MB) → SIGXFSZ 로 죽지 않고 rc 1 · 「파일 크기 상한」 · 로그 ≤ 8 MB
   E  상한 아닌 실패(rc 3 · 250 줄) → 「Gmsh failed (exit」 · 상한 안내 없음 · 화면에 끝 100 줄만(「앞 150 줄 생략」)
   K  설정 값 0 · -1 · abc → rc 1 Config 오류(그 키를 댄다) · gmsh 를 돌리지 않는다
+  Z  ★줄바꿈 없는 3 MB 출력(\r 진행 표시 꼴) · exit 1 → 화면이 64 KiB 아래 · 「바이트 가운데 끝」 생략 안내(2026-12-04 · 리뷰 — 줄 수로만
+     잘라 한 줄 3 MB 가 화면에 통째로 찍혔다)
   D  meshfix 가 SIGKILL 로 죽으면 gmsh(exec 로 바뀐 자식)도 죽는다(PR_SET_PDEATHSIG — 자식은 제 그룹이라 바깥의 그룹 죽이기가 안 닿는다)
   X  ★exec 없는 래퍼가 띄운 gmsh(손주) · meshfix 를 바깥에서 그룹째 SIGKILL → 손주도 몇 초 안에 없다(2026-12-04 · 리뷰 14 — 자식이 gmsh
      그룹에 남아 지키다 부모가 죽으면 그룹째 죽인다 · 예전엔 PDEATHSIG 가 셸에만 걸려 손주가 남았다)
@@ -210,6 +212,14 @@ def main():
         rc, out, dt = c.run(pre=("python3", "-I", "-c", launch), timeout=120)
         check("C · SIGCHLD SIG_IGN 을 물려받아도 곧 끝난 gmsh 를 본다 — rc 1 「Gmsh failed (exit」 · %.1f 초(< 10) · 시간 상한 아님" % dt,
               rc == 1 and "Gmsh failed (exit" in out and "gmsh_timeout_s =" not in out and dt < 10, (rc, dt, out[-300:]))
+
+        # Z — 줄바꿈 없이 쏟는 출력의 화면 끝
+        for tag, scr in (("nl", "head -c 3000000 /dev/zero | tr '\\0' 'a'\nexit 1\n"),
+                         ("cr", "i=0\nwhile [ $i -lt 20000 ]; do printf 'Info    : [ %3d%%] meshing\\r' $((i%100)); i=$((i+1)); done\nexit 1\n")):
+            c = Case(root, "Z" + tag, scr, "gmsh_log_max_mb: 8\n")
+            rc, out, dt = c.run()
+            check("Z · 줄바꿈 없는 긴 출력(%s) → rc 1 · 화면 %d 바이트(< 64 KiB) · 「바이트 가운데 끝」" % (tag, len(out.encode())),
+                  rc == 1 and len(out.encode()) < 65536 and "바이트 가운데 끝" in out, (rc, len(out.encode()), out[:200]))
 
         # D — meshfix 가 SIGKILL 로 죽으면 gmsh 도
         c = Case(root, "D", "exec sleep 6%s\n" % tok, "gmsh_timeout_s: 120\n")
