@@ -49,6 +49,22 @@ export async function confirmAlias(alias: string, key: string, note: string): Pr
 export async function removeAlias(alias: string): Promise<{ alias: string; was: string; detail: string }> {
   return unwrap((await api.delete('/ontology/aliases', { params: { alias } })).data)
 }
+/** 붙는 것 적용(POST /ontology/task-links/apply · 시스템 관리자 — MCP 도구 없음: 계획 2절의 예외, 사용자 결정 12-04). 받기 뒤 자동 잇기와
+ *  같은 길 · 같은 기계 출처 — 수의 단위는 리포트(strings 만 자유 문자열) */
+export interface LinksApplied {
+  strings: number
+  reports: number
+  linked: number
+  already: number
+  kept_manual: number
+  kept_merged: number
+  skipped_no_code: number
+  skipped_unlinked: number
+  refused: Array<{ report: string; why: string }>
+}
+export async function applyTaskLinks(): Promise<LinksApplied> {
+  return unwrap<LinksApplied>((await api.post('/ontology/task-links/apply', {})).data)
+}
 
 export const VERDICT_LABEL: Record<PlanVerdict, string> = { links: '붙음', proposal: '후보 있음', unmatched: '못 붙임' }
 export const VERDICT_TONE: Record<PlanVerdict, string> = { links: 'succeeded', proposal: 'running', unmatched: 'failed' }

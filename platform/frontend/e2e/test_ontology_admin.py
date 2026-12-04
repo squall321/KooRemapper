@@ -26,6 +26,7 @@ def test_task_links_and_aliases(open_as, stack):
     expect(row).to_have_count(1)
     expect(row.get_by_text("못 붙임")).to_be_visible()
     expect(row.get_by_role("button", name="별칭 붙이기")).to_have_count(0)
+    expect(me.get_by_role("button", name="붙는 것 적용")).to_have_count(0)        # 적용은 시스템 관리자만(사용자 결정 12-04)
     expect(me.get_by_text("별칭 붙이기 · 떼기는 시스템 관리자가 합니다")).to_be_visible()
     row.get_by_role("button", name=free).click()                  # 펼치면 리포트로 간다
     row.get_by_role("link", name=rid).click()
@@ -38,6 +39,10 @@ def test_task_links_and_aliases(open_as, stack):
     admin = open_as("admin", base)
     admin.goto(f"/ontology?tab=links&q={free}")
     expect(admin.get_by_text("모든 리포트를 센 계획입니다(시스템 관리자).")).to_be_visible()
+    # 붙는 것 적용 — 시스템 관리자의 화면 단추(MCP 도구 없는 REST · 계획 2절의 예외로 사용자가 골랐다) · 확인 창 · 결과 수
+    admin.get_by_role("button", name="붙는 것 적용").click()
+    admin.get_by_role("dialog").get_by_role("button", name="적용").click()
+    expect(admin.get_by_role("status").filter(has_text="적용했습니다 — 자유 문자열")).to_be_visible()
     arow = admin.get_by_role("listitem").filter(has_text=free)
     arow.get_by_role("button", name="별칭 붙이기").click()
     form = admin.get_by_role("group", name=f"「{free}」 별칭 붙이기")

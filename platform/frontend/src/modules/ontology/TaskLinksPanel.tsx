@@ -1,4 +1,4 @@
-// 과제 잇기 — 과거 리포트의 자유 문자열 과제를 정본 과제에 붙이는 계획(plan_task_links · 누구나 · 아무것도 쓰지 않는다)과 별칭 붙이기 · 떼기(confirm_task_alias · remove_task_alias · 시스템 관리자)
+// 과제 잇기 — 과거 리포트의 자유 문자열 과제를 정본 과제에 붙이는 계획(plan_task_links · 누구나 · 아무것도 쓰지 않는다)과 별칭 붙이기 · 떼기(confirm_task_alias · remove_task_alias · 시스템 관리자) · 붙는 것 적용(시스템 관리자 — MCP 도구 없는 REST, 사용자 결정 12-04)
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,7 +12,7 @@ import { listTasks } from '@/shared/api/endpoints'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { fmtDate } from '@/shared/lib/cn'
 import {
-  VERDICT_LABEL, VERDICT_TONE, confirmAlias, listAliases, removeAlias, taskLinksPlan, type PlanEntry, type PlanVerdict,
+  VERDICT_LABEL, VERDICT_TONE, applyTaskLinks, confirmAlias, listAliases, removeAlias, taskLinksPlan, type PlanEntry, type PlanVerdict,
 } from './api'
 
 const PAGE = 50
@@ -75,6 +75,7 @@ export function TaskLinksPanel() {
               {c.kept_merged != null && <div title="붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 그대로 둘 리포트"><dt className="inline text-muted">그대로 둘 리포트 </dt><dd className="inline tabular-nums">{c.kept_merged}</dd></div>}
             </dl>
           )}
+          {admin && c && <ApplyLinks links={c.links} />}
           <div className="flex flex-wrap items-end gap-3">
             <FormField label="자유 문자열 찾기" className="w-64 max-w-full">
               <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="과제 이름 일부" />
@@ -99,6 +100,38 @@ export function TaskLinksPanel() {
       {admin ? <AliasesCard /> : (
         <p className="text-xs text-muted">별칭 붙이기 · 떼기는 시스템 관리자가 합니다(MCP confirm_task_alias · remove_task_alias 와 같은 권한). 후보를 골랐으면 관리자에게 자유 문자열과 과제를 알립니다.</p>
       )}
+    </div>
+  )
+}
+
+/** 붙는 것 적용 — 계획의 「붙음」 을 지금 잇는다(시스템 관리자 · POST /ontology/task-links/apply). MCP 도구가 없는 화면 단추다 — 계획 2절
+ *  「화면이 MCP 보다 넓히지 않는다」 의 예외로 사용자가 골랐다(12-04). 받기 뒤 자동 잇기와 같은 길이라 대개 「이미」 로 센다 */
+function ApplyLinks({ links }: { links: number }) {
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const apply = useMutation({
+    mutationFn: applyTaskLinks,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['task-links-plan'] }),
+  })
+  const r = apply.data
+  return (
+    <div className="rounded border border-border p-2 space-y-1.5 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => setAsking(true)}>
+          {apply.isPending ? <Spinner /> : <Link2 size={13} aria-hidden />} 붙는 것 적용
+        </Button>
+        <span className="text-muted">시스템 관리자 — 계획의 「붙음」 {links}개를 지금 잇습니다(받기 뒤 자동 잇기와 같은 길). 후보 · 못 붙임은 건드리지 않습니다.</span>
+      </div>
+      {r && (
+        <div role="status" className="text-success">
+          적용했습니다 — 자유 문자열 {r.strings}개 · 이음 {r.linked} · 이미 이어짐 {r.already} · 사람이 확정해 그대로 {r.kept_manual} · 합친 과제라 그대로 {r.kept_merged}
+          {' '}· 끊은 리포트 건너뜀 {r.skipped_unlinked} · 개정 코드 없음 {r.skipped_no_code}{r.refused.length ? ` · 거절 ${r.refused.length}` : ''}(리포트 수)
+        </div>
+      )}
+      {apply.isError && <QueryError error={apply.error} what="붙는 것을 적용하지 못했습니다" />}
+      <ConfirmDialog open={asking} title="붙는 것 적용" confirmLabel="적용"
+                     message={`계획의 「붙음」 자유 문자열 ${links}개의 리포트를 정본 과제의 개정에 잇습니다. 사람이 끊은 리포트는 건너뛰고, 손으로 확정한 리포트 · 허브가 합친 과제의 리포트는 옮기지 않습니다. 계속하시겠습니까?`}
+                     onConfirm={() => { setAsking(false); apply.mutate() }} onCancel={() => setAsking(false)} />
     </div>
   )
 }

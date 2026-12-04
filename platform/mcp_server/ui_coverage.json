@@ -115,7 +115,7 @@
   "ontology_types": {"ui": "/ontology"},
   "ontology_find": {"ui": "/ontology"},
   "ontology_object": {"ui": "/ontology"},
-  "plan_task_links": {"ui": "/ontology", "note": "탭 「과제 잇기」(?tab=links) — 수 · 판정 · 자유 문자열 거르기 · 쪽 · 후보와 까닭 · 엇갈림 · 별칭 끝 없음 · 리포트로. 읽을 수 있는 리포트만 센 계획이면 그렇다고 말한다"},
+  "plan_task_links": {"ui": "/ontology", "note": "탭 「과제 잇기」(?tab=links) — 수 · 판정 · 자유 문자열 거르기 · 쪽 · 후보와 까닭 · 엇갈림 · 별칭 끝 없음 · 리포트로. 읽을 수 있는 리포트만 센 계획이면 그렇다고 말한다. 시스템 관리자에게 「붙는 것 적용」(POST /ontology/task-links/apply — MCP 도구 없는 REST: 계획 2절 「화면이 MCP 보다 넓히지 않는다」 의 예외, 사용자 결정 12-04) · 확인 창 · 결과 수"},
   "compare_task_revisions": {"ui": "src/modules/sessions/RevisionPanel.tsx", "note": "리포트에 이어진 과제만 — 아무 과제나 골라 보는 화면은 없다"},
   "unlink_report_revision": {"ui": "src/modules/sessions/RevisionPanel.tsx"},
   "clear_report_unlink": {"ui": "src/modules/sessions/RevisionPanel.tsx"},
