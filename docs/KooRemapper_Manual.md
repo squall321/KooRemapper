@@ -5338,8 +5338,10 @@ I-2).
   예전엔 읽기만 하고 `-q<비>` 만 넘겨 TetGen 이 제 기본값 3.5° 를 썼다 — 0 과 18 의 산출이 같았다. 이제 기본 10° 가 닿는다(흔든 Kuhn 6³ ·
   `node` — 0.2 밑 사면체 158 → 141 · 최소 이면각 10° 밑 26 → 20). 0 이면 이면각 제한 없음 · 음수는 0 으로 읽는다. 경계 절점을 묶어 두므로(`-Y`)
   경계에 닿은 얇은 사면체는 남는다(회귀 P-8).
-- **TetGen 을 넣지 않은 빌드**(`KOOREMAPPER_BUILD_TETGEN=OFF` — 개발용 호스트 빌드 등)에서 `backend: tetgen` 은 패치마다
-  `TetGenRemesher not built` 로 실패하고 rc 0 · 산출은 입력 그대로다(`fallback: localimprove` 를 주면 그쪽이 받는다).
+- **TetGen 을 넣지 않은 빌드**(`KOOREMAPPER_BUILD_TETGEN=OFF` — 개발용 호스트 빌드 등)에서 `backend: tetgen` 은 경고 한 줄
+  `[WARN] 이 빌드에는 TetGen 이 없다 — localimprove 로 돈다(…)` 뒤 `localimprove` 로 돈다 — 산출은 `backend: localimprove` 와 같다
+  (2026-12-04 · 사용자 결정 「localimprove 로 경고 뒤 전환」 · 회귀 T-1). 예전엔 패치마다 `TetGenRemesher not built` 로 실패하고 rc 0 ·
+  산출은 입력 그대로였다. `iterate:` 의 TetGen 단계는 지금도 그 빌드에서 패치마다 실패로 적고 다음 단계(매끄럽게 하기 · 뒤집기)가 받는다.
 
 잰 표(2026-12-04 · tetgen · 최소 이면각 기본 10° 를 넘긴 판 · 산출의 최소 척도 야코비안 / 0.2 밑 사면체 / 뒤집힌 수 / 셋 넘게 쓰인 면).
 부피는 입력 그대로다 — 안쪽만 흔든 Kuhn 6³ 의 `face`(216 → 216.704 · 셋 넘게 쓰인 면 15)와 겉면까지 흔든 tetramesh(`node` 523.554 →

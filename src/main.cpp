@@ -2579,7 +2579,8 @@ static int runMain(int argc, char* argv[]) {
             console.println("                 No external lib. Always available.");
             console.println("  tetgen         constrained Delaunay tetrahedralization via");
             console.println("                 third_party/tetgen. Build flag KOOREMAPPER_BUILD_TETGEN");
-            console.println("                 must be ON (TetGen is AGPL v3).");
+            console.println("                 must be ON (TetGen is AGPL v3). A build without it warns");
+            console.println("                 once and runs localimprove instead.");
             return 1;
         }
         printBanner(console);

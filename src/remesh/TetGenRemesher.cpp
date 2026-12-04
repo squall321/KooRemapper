@@ -289,6 +289,8 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     return result;
 }
 
+bool TetGenRemesher::available() { return true; }
+
 }  // namespace remesh
 }  // namespace KooRemapper
 
@@ -309,6 +311,8 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
                 "responsibility.";
     return r;
 }
+
+bool TetGenRemesher::available() { return false; }
 
 }  // namespace remesh
 }  // namespace KooRemapper

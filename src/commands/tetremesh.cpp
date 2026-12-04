@@ -390,6 +390,16 @@ int runTetRemesh(const std::string& configPath,
         return nullptr;
     };
 
+    // ★TetGen 을 넣지 않은 빌드(KOOREMAPPER_BUILD_TETGEN=OFF)에서 backend: tetgen 이면 경고 한 줄 뒤 localimprove 로 돈다(2026-12-04 ·
+    //   사용자 결정 「localimprove 로 경고 뒤 전환」). 예전엔 모든 패치가 「TetGenRemesher not built」 로 실패하고 rc 0 · 산출은 입력 그대로였다
+    {
+        std::string key = cfg.backend;
+        for (auto& c : key) c = (char)std::tolower((unsigned char)c);
+        if (key == "tetgen" && !TetGenRemesher::available()) {
+            console.warning("이 빌드에는 TetGen 이 없다 — localimprove 로 돈다(backend: tetgen · 빌드 플래그 KOOREMAPPER_BUILD_TETGEN 이 꺼진 빌드)");
+            cfg.backend = "localimprove";
+        }
+    }
     auto backend  = makeBackend(cfg.backend);
     auto fallback = cfg.fallback.empty() ? nullptr : makeBackend(cfg.fallback);
     if (!backend) {

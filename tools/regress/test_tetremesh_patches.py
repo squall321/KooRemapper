@@ -20,7 +20,11 @@
 
 무엇을 보나.
   P-1 · P-2  두 고리에서 패치가 겹치지 않는다 — report_only 의 「패치 안 사면체 수」 와 실제로 지운 요소 수가 같다(localimprove · 늘 있다).
-  P-3 ~ P-6  TetGen 을 넣은 빌드에서만(안 넣은 빌드는 SKIP 으로 찍는다).
+  T-1        backend: tetgen — TetGen 을 넣지 않은 빌드는 경고 한 줄(「이 빌드에는 TetGen 이 없다 — localimprove 로 돈다」) 뒤 localimprove 로
+             돌고 산출이 backend: localimprove 와 같다($ Date 줄 빼고 · 2026-12-04 사용자 결정 「localimprove 로 경고 뒤 전환」 — 예전엔 모든 패치가
+             「TetGenRemesher not built」 로 실패하고 산출은 입력 그대로였다). 넣은 빌드는 경고 없이 TetGen 이 패치를 받는다. 어느 빌드인지는
+             도구의 말과 따로 바이너리에 TetGen 만 가진 글(「Delaunizing vertices」)이 있나로 가린다.
+  P-3 ~ P-8  TetGen 을 넣은 빌드에서만(안 넣은 빌드는 SKIP 으로 찍는다).
     P-3 · P-4  흔든 Kuhn 상자(안쪽 절점만)를 두 고리로 — rc 0 · 부피 그대로 · 뒤집힌 사면체 0 · 셋 넘게 쓰인 면 0.
     P-5        파트가 바둑판인 상자 — 꼭짓점 고리 패치가 모서리로 꼬집혀 다양체 고침이 돈다(「repaired 1, left 0」) · 패치 성공.
     P-6        틈 난 덱(저장소 wd_flat_tet.k)을 꼭짓점 고리 · tetgen 으로 — rc 0(예전 SIGABRT) · tetgen-tmpfile_skipped.* 없음.
@@ -175,6 +179,19 @@ def cfg(d, name, model, backend, mode, extra=""):
     return name
 
 
+def has_tetgen(binary):
+    """이 빌드에 TetGen 이 들었나 — TetGen 만 가진 글이 바이너리에 있나(도구가 하는 말과 따로 본다)."""
+    with open(binary, "rb") as f:
+        return b"Delaunizing vertices" in f.read()
+
+
+def deck_body(path):
+    """$ Date 줄을 뺀 덱 글(산출 비교용 — 머리의 날짜만 실행마다 다르다)."""
+    if not os.path.exists(path):
+        return None
+    return [l for l in open(path, encoding="utf-8", errors="replace").read().split("\n") if not l.startswith("$ Date")]
+
+
 def histogram_total(out):
     m = re.search(r"quality histogram across (\d+) TETs", out)
     return int(m.group(1)) if m else -1
@@ -202,11 +219,23 @@ def main():
             check("%s 고리 — 패치 안 사면체 %d = 지운 요소 %d (rc %d · %d)" % (mode, n, r, rc, rc2),
                   rc == 0 and rc2 == 0 and n > 0 and n == r, rep[-300:] + out[-300:])
 
+        tg = has_tetgen(binary)
+        warn = "이 빌드에는 TetGen 이 없다 — localimprove 로 돈다"
+        print("T-1  backend: tetgen — 이 빌드에 TetGen 이 %s(바이너리의 「Delaunizing vertices」)" % ("있다" if tg else "없다"))
         rc, probe = run(binary, d, "tetremesh", cfg(d, "probe.yaml", "jig.k", "tetgen", "face", "report_only: false\n"))
-        if "TetGenRemesher not built" in probe:
+        if not tg:
+            rc2, li = run(binary, d, "tetremesh", cfg(d, "probe_li.yaml", "jig.k", "localimprove", "face"))
+            check("TetGen 없는 빌드 — rc 0 · 경고 한 줄 · 「TetGenRemesher not built」 없음 · LocalImprove 가 패치를 받았다",
+                  rc == 0 and probe.count(warn) == 1 and "not built" not in probe and "[patch ok] LocalImprove" in probe
+                  and "[patch fail]" not in probe, probe[-500:])
+            a, b = deck_body(os.path.join(d, "probe.k")), deck_body(os.path.join(d, "probe_li.k"))
+            check("TetGen 없는 빌드 — 산출이 backend: localimprove 와 같다($ Date 줄 빼고 · %s 줄)" % (len(a) if a else "-"),
+                  rc2 == 0 and a is not None and a == b, li[-300:])
             for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8"):
                 skip(name, "이 빌드는 TetGen 을 넣지 않았다(KOOREMAPPER_BUILD_TETGEN=OFF)")
         else:
+            check("TetGen 든 빌드 — rc 0 · 경고 없음 · TetGen 이 패치를 받았다",
+                  rc == 0 and warn not in probe and "[patch ok] TetGen" in probe, probe[-500:])
             print("P-3 · P-4  흔든 Kuhn 상자(부피 %.6g · 뒤집힌 사면체 %d) — tetgen 두 고리" % (vol0, inv0))
             for mode in ("face", "node"):
                 rc, out = run(binary, d, "tetremesh", cfg(d, "t_%s.yaml" % mode, "jig.k", "tetgen", mode))
