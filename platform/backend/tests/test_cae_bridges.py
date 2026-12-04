@@ -1828,6 +1828,39 @@ async def test_reattaching_leaves_at_most_the_last_emptied_folder(db):
 
 
 @ON_SESSION_LOOP
+async def test_an_attach_sweeps_rowless_package_files_older_than_an_hour_under_the_report_lock(db, monkeypatch):
+    """사용자 결정 12-03 8b — 행 없는 꾸러미 파일(굳었는지 모르는 붙이기가 둔 것)은 다음 붙이기가 리포트 잠금 아래에서 1시간 넘은 것만
+    쓴다. 갓 생긴 것은 잠금이 풀린 뒤 제 파일을 치우는 중인 붙이기의 것일 수 있어 둔다(RF-A-1). 행이 가리키는 파일은 나이와 상관없이
+    둔다 — 쓴 뒤에 깨진 붙이기(옛 행 · 파일이 그대로 남는다)로 본다."""
+    import os
+    import time
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, _variant("A"))
+        place = storage.session_abs_dir(uid, sid) / "ontology" / rid
+        old = place / "aaaaaaaaaaaa" / "stray.ontology.json"
+        fresh = place / "bbbbbbbbbbbb" / "stray.ontology.json"
+        for f in (old, fresh):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b"{}")
+        hour_ago = time.time() - svc.ROWLESS_PACKAGE_MIN_AGE_S - 60
+        os.utime(old, (hour_ago, hour_ago))
+        kept = await _stored_file(db, first)
+        os.utime(kept, (hour_ago, hour_ago))          # 행이 가리키는 파일은 늙어도 행 없는 파일이 아니다
+        _dup_edge(monkeypatch)                        # 쓸기 뒤 DB 에서 깨진다 — 되감겨 옛 행 · 파일이 남는다
+        with pytest.raises(svc.OntoAttachError):
+            await svc.attach_ontology(db, rep, _variant("B"))
+        files = _disk_files(uid, sid, rid)
+        assert "aaaaaaaaaaaa/stray.ontology.json" not in files, files
+        assert "bbbbbbbbbbbb/stray.ontology.json" in files, "갓 생긴 행 없는 파일을 지웠다"
+        assert not (place / "aaaaaaaaaaaa").exists(), "비게 된 폴더가 남았다"
+        assert kept.is_file() and await _package_files(db, sid, rid) == [first["file"]], "행이 가리키는 파일을 지웠다"
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
 @pytest.mark.parametrize("lost", ["disk_only", "row_and_disk"])
 async def test_reattaching_the_same_package_brings_back_its_missing_file(db, lost):
     """같은 바이트를 다시 붙이면 행은 그대로 두는데(멱등) — 그 꾸러미의 파일이 디스크에 없거나(밖에서 지움) 파일 행째 사라졌으면(세션 파일

@@ -1543,6 +1543,29 @@ def _package_intact(row: SessionFile | None) -> bool:
     return row is not None and storage.abs_path(row.rel_path).is_file()
 
 
+ROWLESS_PACKAGE_MIN_AGE_S = 3600        # 행 없는 꾸러미 파일을 쓸 나이 — 1시간(사용자 결정 12-03 8b)
+
+
+def _sweep_rowless_packages(place: Path, rows: list[SessionFile]) -> None:
+    """리포트의 꾸러미 자리(`ontology/<리포트 id>/`)에서 가리키는 파일 행이 없는 파일을 지운다 — `ROWLESS_PACKAGE_MIN_AGE_S` 넘은 것만.
+    부르는 쪽이 리포트 행 잠금을 쥔다(이 자리에 쓰는 붙이기는 모두 그 잠금 아래에서 쓴다).
+
+    행 없는 파일은 굳었는지 모르는 붙이기가 둔 것이다(굳히다 깨졌는데 그 틈에 다른 붙이기가 굳었다 — RF-A-1 · 다시 읽기 전에 굳지 않았다).
+    갓 생긴 것은 잠금이 풀린 뒤 제 파일을 치우는 중인 붙이기의 것일 수 있어 나이로 거른다 — 그 붙이기는 제 것만 지운다(사용자 결정 12-03
+    8b 「리포트 잠금 아래 1시간 넘은 것만」). 못 지우면 그대로 둔다(다음 붙이기가 다시 본다)."""
+    if not place.is_dir():
+        return
+    import time
+    kept = {storage.abs_path(f.rel_path).resolve() for f in rows}
+    cutoff = time.time() - ROWLESS_PACKAGE_MIN_AGE_S
+    for p in place.rglob("*"):
+        try:
+            if p.is_file() and p.resolve() not in kept and p.stat().st_mtime < cutoff:
+                p.unlink()
+        except OSError:
+            pass
+
+
 async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *, filename: str = "") -> dict:
     """후처리 온톨로지 꾸러미(`dynaforge.onto_package`)를 리포트에 싣는다. 검사(`onto_package.check`)에 걸리면 OntoPackageError —
     아무것도 바꾸지 않는다(전부 아니면 전무).
@@ -1570,7 +1593,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
       이번 것도 붙이기 전 것도 아니면 그 틈에 다른 붙이기가 굳은 것이다 — 답은 같은 `OntoAttachError` 이되 지우지 않는다. 이번 것이 굳었다가
       바뀐 것이면 그 붙이기가 이 파일을 옛 파일로 걷었고 뒤의 붙이기가 같은 자리를 다시 썼을 수 있다(예전에는 지워서 뒤의 붙이기가 굳힌
       꾸러미의 파일이 사라졌고, 같은 꾸러미를 다시 붙여도 「이미 실었다」 라 돌아오지 않았다). 이번 것이 굳지 않았던 것이면 행 없는 파일
-      하나가 남는다 — 세션 폴더가 지워질 때 함께 간다. 굳히는 문장을 보내기 전에 깨지거나 끊긴(`CancelledError`) 붙이기는 잠금을 쥔 채
+      하나가 남는다 — 1시간이 지나면 다음 붙이기가 리포트 잠금 아래에서 쓴다(`_sweep_rowless_packages` · 사용자 결정 12-03 8b). 굳히는 문장을 보내기 전에 깨지거나 끊긴(`CancelledError`) 붙이기는 잠금을 쥔 채
       이번 파일과 비게 된 지문 폴더를 걷고, 파일을 못 지워도(권한 · 입출력) 원래 까닭을 올린다.
     """
     import hashlib
@@ -1611,8 +1634,10 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     # 쓴다) 늦게 지워도 새 파일을 건드리지 않는다. 행만 있고 파일이 없는 자리는 이번이나 뒤의 붙이기가 다시 쓸 수 있어 지우지 않는다.
     old_paths = [p for f in old_files if (p := storage.abs_path(f.rel_path)).is_file()]
     # 빈 지문 폴더 — 앞 붙이기들이 옛 파일을 지우고 남긴 것(잠금이 풀린 뒤라 거기서는 못 걷는다). 이 잠금 아래에서는 이 리포트의 꾸러미 자리에
-    # 쓰는 다른 붙이기가 없어 걷어도 된다
+    # 쓰는 다른 붙이기가 없어 걷어도 된다. 그 앞에 행 없는 꾸러미 파일 가운데 1시간 넘은 것을 쓴다(사용자 결정 12-03 8b — 비게 된 폴더도
+    # 이어서 걷힌다)
     place = storage.session_abs_dir(session.user_id, session.id) / "ontology" / rid
+    _sweep_rowless_packages(place, old_files)
     if place.is_dir():
         for d in place.iterdir():
             try:
