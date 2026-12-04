@@ -206,7 +206,7 @@ export interface OperationSummary {
   name: string
   category: string
   summary: string
-  invocation: 'positional' | 'yaml'
+  invocation: 'positional' | 'yaml' | 'external'
   takes_kfile: boolean
   requires_gmsh: boolean
   requires_tetgen: boolean
@@ -223,6 +223,12 @@ export interface OperationParam {
   yaml_path?: string | null
   enum?: string[] | null
   default?: unknown
+  /** 고를 값(서버 스키마에는 들지 않는다 — 편집기는 고르기 목록 · 밖이면 경고) */
+  choices?: string[] | null
+  /** 값이 맞아야 할 정규식(서버 스키마의 pattern) */
+  pattern?: string | null
+  /** 화면에서 칸을 묶을 이름 */
+  group?: string | null
 }
 
 // 폼 한 칸의 스키마. `x-group` 은 화면이 칸을 묶을 이름이다(칸이 수십 개인 작업용).
@@ -246,7 +252,7 @@ export interface OperationKey {
   path: string
   type: string
   required: boolean
-  default?: string | null
+  default?: unknown
   values?: string[] | null
   desc: string
 }
