@@ -2071,9 +2071,14 @@ async def reflect_after_sync(db) -> dict:
         # 채라, 리포트를 오래 쥔 손 하나가 그동안 반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기를 모두 busy 로 묶었다. 한도를 넘기면 이번
         # 받기의 이름 바뀜 옮기기 · 다리 끝 옮기기를 통째로 미룬다(`deferred` · `bridge_ends_error`) — 다음 받기가 다시 본다.
         names: list[str] = []
+        pending: set[str] = set()       # 옛 key 에 아직 우리 것(살아 있는 개정 · 별칭)이 매달린 이름 바뀜 — 미루면 이것들만 미룬 것이다
         for old, new in renamed:
             for k, code in await _task_revision_keys(db, [old]):
                 names += [k, revision_key(new, code)]
+                pending.add(old)
+        if renamed:
+            pending |= set((await db.execute(select(OntoAlias.key).where(
+                OntoAlias.type_slug == TYPE_TASK, OntoAlias.key.in_([o for o, _ in renamed])))).scalars())
         try:
             async with db.begin_nested():       # 한도를 넘기면 이 저장점만 되감긴다(그 안의 한도 설정도 함께)
                 await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REFLECT_LOCK_TIMEOUT})
@@ -2086,8 +2091,9 @@ async def reflect_after_sync(db) -> dict:
             if getattr(exc.orig, "sqlstate", None) != "55P03":              # lock_not_available — 한도를 넘겼다
                 raise
             logger.warning("층 2 반영 — 리포트 행을 %s 안에 잠그지 못해 이번 받기의 옮기기를 미룬다(과제 %d · 다리 끝 %d)",
-                           REFLECT_LOCK_TIMEOUT, len(renamed), len(ends))
-            out["deferred"] = len(renamed)
+                           REFLECT_LOCK_TIMEOUT, len(pending), len(ends))
+            # 미룬 수는 이번 받기에서 옮길 것이 있던 과제만 — 이미 다 옮긴 옛 이름 바뀜까지 세어 알림이 부풀었다(최종 검토 12-04)
+            out["deferred"] = len(pending)
             if ends:
                 out["bridge_ends_error"] = (f"리포트 행을 {REFLECT_LOCK_TIMEOUT} 안에 잠그지 못했다 — 누가 그 리포트를 고치는 중이라 "
                                             "이번 받기는 미뤘다")

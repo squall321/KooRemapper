@@ -590,9 +590,11 @@ async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_an
 async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_past_the_bound(db, monkeypatch):
     """사용자 결정 12-03 P-03 — 층 2 반영이 옮길 선의 리포트 행을 먼저 잠그며 기다리는 것은 한도(`REFLECT_LOCK_TIMEOUT`)까지다. 넘기면
     이번 받기의 이름 바뀜 옮기기를 통째로 미룬다(`deferred` = 과제 수 · 아무것도 옮기지 않는다) — 받기 잠금을 쥔 채 끝없이 기다려 그동안
-    반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기가 모두 busy 였다. 손이 놓은 뒤 다음 반영이 다 옮긴다. 한도는 시험에서 줄인다."""
+    반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기가 모두 busy 였다. 손이 놓은 뒤 다음 반영이 다 옮긴다. 한도는 시험에서 줄인다.
+    미룬 수는 이번 받기에서 옮길 것이 있던 과제만 센다 — 이미 다 옮긴 옛 이름 바뀜(RP0 → RQ0)까지 세어 알림이 부풀었다(최종 검토 12-04)."""
     t = _tag()
     old1, new1, old2, new2 = f"RP1-{t}", f"RQ1-{t}", f"RP2-{t}", f"RQ2-{t}"
+    old0, new0 = f"RP0-{t}", f"RQ0-{t}"                          # 옮길 것이 남지 않은 옛 이름 바뀜
     uid, sid = await _owner(db)
     holder = SessionLocal()
     try:
@@ -604,8 +606,8 @@ async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_pas
                                                 decided_by="kim@x", source="manual"))["ok"]
                 await s.commit()
 
-        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
-            return {old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
+        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 셋만(공유 DB)
+            return {old0: new0, old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
 
         monkeypatch.setattr(onto, "renamed_keys", mine)
         monkeypatch.setattr(onto, "REFLECT_LOCK_TIMEOUT", "300ms")
