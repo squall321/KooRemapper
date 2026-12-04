@@ -863,10 +863,36 @@ bool ModelAssembler::guardDynainBeforeMidRun(const std::string& who) {
     return false;
 }
 
-void ModelAssembler::noteMidRunTarget(const std::string& path) {
-    if (!midRunNoted_.insert(path).second) return;
+// 곁 파일 자리의 열쇠 — 절대 · 정규화 경로(2026-12-04 · 리뷰 — 「dw/x」 · 「./dw/x」 를 다른 자리로 보아, 앞에서 쓴 「dw/x」 를 뒤의
+//   「./dw/x」 가 실행 전부터 있던 것으로 적어 지우지 않았다)
+static std::string midRunKey(const std::string& p) {
     std::error_code ec;
-    if (std::filesystem::exists(path, ec)) midRunPreExisting_.insert(path);
+    std::filesystem::path a = std::filesystem::absolute(p, ec);
+    if (ec) a = p;
+    return a.lexically_normal().string();
+}
+
+void ModelAssembler::noteMidRunTarget(const std::string& path) {
+    const std::string key = midRunKey(path);
+    if (!midRunNoted_.insert(key).second) return;
+    // ★링크는 따라가지 않고 그 이름이 있는지 본다(2026-12-04 · 리뷰) — exists() 는 링크를 따라가 끊긴 링크를 「없던 자리」 로 보고, 멈출
+    //   때 실행 전부터 있던 그 링크를 지웠다(링크로 쓴 파일은 남았다). 이제 링크는 남기고, 가리키는 파일이 실행 전에 없었으면 이 실행이
+    //   그 링크로 만든 것이라 멈출 때 그 파일을 지운다
+    std::error_code ec;
+    const auto st = std::filesystem::symlink_status(path, ec);
+    if (ec || !std::filesystem::exists(st)) return;   // 없던 자리 — 이 실행이 만든다
+    midRunPreExisting_.insert(key);
+    if (!std::filesystem::is_symlink(st)) return;
+    std::filesystem::path tgt = path;
+    for (int hop = 0; hop < 40; ++hop) {   // 링크의 링크도 끝까지
+        std::error_code e2;
+        if (!std::filesystem::is_symlink(std::filesystem::symlink_status(tgt, e2))) break;
+        const std::filesystem::path next = std::filesystem::read_symlink(tgt, e2);
+        if (e2) break;
+        tgt = next.is_absolute() ? next : tgt.parent_path() / next;
+    }
+    std::error_code e3;
+    if (!std::filesystem::exists(tgt, e3)) midRunLinkTargets_[key] = midRunKey(tgt.string());
 }
 
 void ModelAssembler::removeMidRunWrites(std::vector<std::string>& removed, std::vector<std::string>& kept) {
@@ -874,8 +900,15 @@ void ModelAssembler::removeMidRunWrites(std::vector<std::string>& removed, std::
     kept.clear();
     std::set<std::string> done;
     for (const auto& f : midRunWritten_) {
-        if (!done.insert(f).second) continue;
-        if (midRunPreExisting_.count(f)) { kept.push_back(f); continue; }
+        const std::string key = midRunKey(f);
+        if (!done.insert(key).second) continue;
+        if (midRunPreExisting_.count(key)) {
+            kept.push_back(f);
+            // 끊긴 링크로 쓴 파일 — 이 실행이 만들었다(링크는 남긴다)
+            auto lt = midRunLinkTargets_.find(key);
+            if (lt != midRunLinkTargets_.end() && std::remove(lt->second.c_str()) == 0) removed.push_back(lt->second);
+            continue;
+        }
         if (std::remove(f.c_str()) == 0) removed.push_back(f);
     }
     // 진단 셋이 만든 폴더 — 깊은 것부터, 비었을 때만(std::filesystem::remove 는 빈 폴더만 지운다)

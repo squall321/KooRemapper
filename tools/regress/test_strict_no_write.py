@@ -21,6 +21,9 @@
       dbg/warp — 없는 폴더를 만든다)과 battery 덱(*INCLUDE)을 두고 --strict-no-write 로 멈추면 이 실행이 쓴 셋 · 덱 · 만든 폴더를 지우고
       「지움: …」 목록을 낸다(예전엔 남았다). 실행 전부터 있던 곁 파일(미리 둔 battery 덱)은 지우지 않고 「남김: …」. 마지막 줄은
       그대로 [ERROR]. 플래그가 없으면 곁 파일은 그대로 남는다(덱도 쓰고 rc 1)
+  S-2 ★곁 파일 자리(2026-12-04 · 리뷰) — 진단 셋 자리에 미리 둔 끊긴 링크는 남기고(「남김」) 그 링크로 이 실행이 만든 파일은 지운다(예전엔
+      링크를 지우고 만든 파일은 남겼다) · 같은 셋을 두 이름(dw/x · ./dw/x)으로 쓰면 하나로 보아 다 지운다(예전엔 뒤 이름을 「실행 전부터
+      있던 것」 으로 보아 남겼다) · 실행 전부터 있던 셋을 두 이름으로 쓰면 다 남긴다
 
 usage: test_strict_no_write.py <KooRemapper 바이너리>
 """
@@ -194,6 +197,55 @@ def side_files(binary, root):
           and not os.path.exists(os.path.join(d, "dbg")) and "곁 파일 1 개는 지우지 않았다" in out, (rc, out[-500:]))
 
 
+def side_paths(binary, root):
+    """S-2 — 끊긴 링크 · 같은 파일 두 이름."""
+    print("[S-2 곁 파일 자리 — 끊긴 링크 · 두 이름]")
+    layers = RESTACK_YAML.split("layers:\n", 1)[1]
+    warp = ("  - type: warpage\n    target_pid: 1\n    dat_file: w.dat\n    plane: xy\n    deflection_axis: +z\n    unit: um\n"
+            "    mode: deform\n    debug: true\n    debug_prefix: %s\n")
+    rest = ("  - type: restack\n    target_pid: 1\n    direction: z\n    layers:\n%smaterial:\n  E: 210000.0\n  nu: 0.3\n"
+            % "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n")))
+
+    def stage(tag, prefixes):
+        d = os.path.join(root, "s2_" + tag)
+        os.makedirs(d)
+        write(os.path.join(d, "box.yaml"), BOX)
+        run(binary, d, "generate", "box", "box.yaml")
+        write(os.path.join(d, "m.k"), read(os.path.join(d, "box.k")).replace("*END", REF_CARDS + "*END", 1))
+        write(os.path.join(d, "w.dat"), "0 0 0 0 0\n0 50 100 50 0\n0 0 0 0 0\n")
+        write(os.path.join(d, "s.yaml"), "base_model: m.k\noutput: s\noperations:\n" + "".join(warp % p for p in prefixes) + rest)
+        return d
+
+    def tree(d):
+        out = []
+        for r, ds, fs in os.walk(d):
+            for n in ds + fs:
+                p = os.path.join(r, n)
+                out.append(os.path.relpath(p, d) + (" -> " + os.readlink(p) if os.path.islink(p) else ""))
+        return sorted(out)
+
+    d = stage("link", ["dx"])
+    os.symlink("target_nowhere.dat", os.path.join(d, "dx_raw.dat"))
+    before = tree(d)
+    rc, out = run(binary, d, "assemble", "s.yaml", "--strict-no-write")
+    check("★S-2 끊긴 링크 자리 — 링크는 남기고(「남김: dx_raw.dat」) 그 링크로 만든 target_nowhere.dat 는 지운다 · 폴더가 실행 전과 같다",
+          rc == 1 and tree(d) == before and "  남김: dx_raw.dat\n" in out and "target_nowhere.dat\n" in out and
+          os.path.islink(os.path.join(d, "dx_raw.dat")) and not os.path.exists(os.path.join(d, "target_nowhere.dat")),
+          (rc, sorted(set(tree(d)) ^ set(before)), out[-500:]))
+    d = stage("alias", ["dw/x", "./dw/x"])
+    rc, out = run(binary, d, "assemble", "s.yaml", "--strict-no-write")
+    check("★S-2 같은 셋을 dw/x · ./dw/x 로 — 하나로 보아 다 지운다(dw/ 도) · 「남김」 없음",
+          rc == 1 and not os.path.exists(os.path.join(d, "dw")) and "남김" not in out, (rc, tree(d), out[-500:]))
+    d = stage("alias_pre", ["./dw/x", "dw/x"])
+    os.makedirs(os.path.join(d, "dw"))
+    for sfx in ("_raw.dat", "_curvature.dat", "_warpage.vtk"):
+        write(os.path.join(d, "dw", "x" + sfx), "PRE\n")
+    rc, out = run(binary, d, "assemble", "s.yaml", "--strict-no-write")
+    check("S-2 실행 전부터 있던 셋을 두 이름으로 — 셋 다 남긴다 · 「지움」 없음",
+          rc == 1 and all(os.path.exists(os.path.join(d, "dw", "x" + x)) for x in ("_raw.dat", "_curvature.dat", "_warpage.vtk"))
+          and "지움" not in out, (rc, tree(d), out[-400:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -263,6 +315,7 @@ def main():
         case(binary, root, "cnrb2spring", cs_prep, "cnrb2spring", cs_yaml, "cs",
              tags=("$ KOOREMAPPER-PIDREF", "$ KOOREMAPPER-SETREF"), writes_without_flag=False, ref_block_from=cs_ref)
         side_files(binary, root)
+        side_paths(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

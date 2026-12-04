@@ -266,7 +266,8 @@ private:
     // 곁 파일을 쓰기 **직전**에 부른다 — 이 실행에서 처음 쓰는 자리면 지금 있는지 적는다(있었으면 removeMidRunWrites 가 지우지 않는다)
     void noteMidRunTarget(const std::string& path);
     std::set<std::string> midRunNoted_;              // 있는지 이미 적은 자리
-    std::set<std::string> midRunPreExisting_;        // 실행 전부터 있던 곁 파일
+    std::set<std::string> midRunPreExisting_;        // 실행 전부터 있던 곁 파일(링크면 링크 자체 · 절대 정규화 경로)
+    std::map<std::string, std::string> midRunLinkTargets_;   // 실행 전에 끊긴 링크였던 자리 → 그 링크가 가리키는(이 실행이 만들) 파일
     std::vector<std::string> midRunCreatedDirs_;     // 진단 셋이 만든 폴더(얕은 것부터)
     bool flattenIncludes_ = false;
     std::vector<output_guard::Input> guardInputs_;   // 읽은 파일(모델 · 인클루드 · 다른 입력) — writeOutput 의 쓰기 관문이 본다
