@@ -30,7 +30,8 @@ sys.dont_write_bytecode = True
 from sqlalchemy import delete, func, or_, select, text, update  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
-from app.models import AutoRun, Campaign, ImpactReport, Job, PersonalAccessToken, Session, SessionFile, User  # noqa: E402
+from app.models import (AutoRun, Campaign, ImpactReport, Job, PartMap, PersonalAccessToken, ReportBundle, Session,  # noqa: E402
+                        SessionFile, User)
 from app.shared import security  # noqa: E402
 
 DOMAIN = "@kooremapper.test"
@@ -138,6 +139,8 @@ async def _owned(db, ids: list[int]) -> dict[str, list]:
         "runs": list((await db.execute(select(AutoRun.run_ref).where(or_(AutoRun.created_by.in_(ids),
                                                                          AutoRun.run_session_id.in_(sids))))).scalars()),
         "campaigns": list((await db.execute(select(Campaign.id).where(Campaign.created_by.in_(ids)))).scalars()),
+        "part_maps": list((await db.execute(select(PartMap.id).where(PartMap.created_by.in_(ids)))).scalars()),
+        "bundles": list((await db.execute(select(ReportBundle.id).where(ReportBundle.created_by.in_(ids)))).scalars()),
         "reports": list((await db.execute(select(ImpactReport.id).where(or_(ImpactReport.user_id.in_(ids),
                                                                             ImpactReport.session_id.in_(sids))))).scalars()),
         "jobs": list((await db.execute(select(Job.id).where(or_(Job.user_id.in_(ids), Job.session_id.in_(sids))))).scalars()),
@@ -157,6 +160,8 @@ async def cleanup(tag: str) -> None:
     async with SessionLocal() as db:
         got = await _owned(db, [u.id for u in await _users(db, tag)])
         await db.execute(delete(AutoRun).where(AutoRun.run_ref.in_(got["runs"])))
+        await db.execute(delete(ReportBundle).where(ReportBundle.id.in_(got["bundles"])))
+        await db.execute(delete(PartMap).where(PartMap.id.in_(got["part_maps"])))
         await db.execute(delete(Campaign).where(Campaign.id.in_(got["campaigns"])))
         await db.execute(delete(Job).where(Job.id.in_(got["jobs"])))
         await db.execute(delete(ImpactReport).where(ImpactReport.id.in_(got["reports"])))
