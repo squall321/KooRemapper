@@ -1209,6 +1209,29 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     for (auto& ne : newElems) {
         for (int j = 0; j < 8; j++) usedNodeIds.insert(ne.nid[j]);
     }
+    // ★절점을 쓰는 다른 요소도 센다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 이 op 이 읽는 것은 솔리드의 코너뿐이라 예전엔
+    //   셸 · 두께 셸 · COMPOSITE · 보 … 의 절점과 2차 솔리드의 중간절점을 「고아」 로 지워, 그 요소가 없는 절점을 가리키는 덱을 rc 0 으로
+    //   냈다. 격자 족은 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리 · 지울 솔리드만 뺀다), 격자 밖 족은 격자 밖 걸음, 줄 수를
+    //   모르는 블록은 그 줄의 정수 전부(넉넉히 남긴다)
+    {
+        auto harvest = [&usedNodeIds](const std::string& l) {
+            std::istringstream is(l);
+            for (std::string t; is >> t;) {
+                if (t.find_first_not_of("0123456789") != std::string::npos) continue;
+                try { usedNodeIds.insert(std::stoi(t)); } catch (...) {}
+            }
+        };
+        KooRemapper::forEachElementCard(mdl.rawLines,
+            [&](const KooRemapper::ElementCardView& c) {
+                if (c.family == KooRemapper::ElemFamily::SOLID && removeElemIds.count(c.eid)) return;
+                for (int n : c.nodes) usedNodeIds.insert(n);
+            },
+            [&](size_t i, const std::string&) { harvest(mdl.rawLines[i]); });
+        KooRemapper::forEachNonGridElementCard(mdl.rawLines, [&](const KooRemapper::NonGridElementCard& c) {
+            for (int n : c.nodes) usedNodeIds.insert(n);
+            if (!c.known) harvest(mdl.rawLines[c.line]);
+        });
+    }
 
     // 합쳐진 원 파트는 요소가 0 개인 빈 파트로 남는다 — 그것을 가리키던 세트·접촉·이력 카드가
     // 매달린 채 해석까지 조용히 통과한다. assemble 의 merge 와 **같은 코드**로 옮길 수 있는 것은

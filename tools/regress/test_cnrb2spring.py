@@ -489,6 +489,7 @@ def body_unsupported_cards(binary, d):
 
     공용 계층 parseElementKeyword 는 그 변형들을 이미 안다. 사본을 거기 맞추는 것이 옳지만
     파급이 크므로, 지금은 모르면 거절한다 — 조용한 오답보다 시끄러운 거절이 낫다.
+    (2026-12-04 — 격자 족은 정본 걸음 forEachElementCard 로 바꿨다. ORTHO · DOF · COMPOSITE 는 이제 읽고, 줄 수를 모르는 꼴만 거절한다.)
     """
     print("[다룰 수 없는 요소 카드 배치는 거절한다]")
     base = open(os.path.join(d, "m.k"), encoding="utf-8", errors="replace").read()
@@ -498,12 +499,19 @@ def body_unsupported_cards(binary, d):
     check("정상 덱은 그대로 변환된다", rc == 0 and os.path.exists(os.path.join(d, "ok_out.k")),
           f"rc={rc} {out[-200:]}")
 
-    # 줄 수를 확정할 수 없는 변형 → 거절 + 파일 미생성
+    # 2026-12-04(사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 요소 걸음이 정본(forEachElementCard)으로 바뀌어 COMPOSITE 는 층 카드 규칙으로
+    #   읽는다(받는다 — test_composite_walkers C-1 이 층 카드 · ORTHO 까지 본다). 줄 수를 확정할 수 없는 꼴(COMPOSITE 를 다른 옵션과 쌓은
+    #   `_COMPOSITE_OFFSET`)은 예전처럼 거절 + 파일 미생성
     w(os.path.join(d, "comp.k"), base.replace("*ELEMENT_SHELL", "*ELEMENT_SHELL_COMPOSITE", 1))
     w(os.path.join(d, "comp.yaml"), "model: comp.k\noutput: comp_out.k\naxis: z\n")
     rc, out = run(binary, d, "cnrb2spring", "comp.yaml")
-    check("COMPOSITE 는 거절한다", rc != 0 and "다룰 수 없는 요소 카드" in out, f"rc={rc} {out[-300:]}")
-    check("거절했으면 출력 파일을 안 쓴다", not os.path.exists(os.path.join(d, "comp_out.k")))
+    check("COMPOSITE 는 층 카드 규칙으로 읽어 변환한다(2026-12-04 — 예전엔 거절)", rc == 0 and os.path.exists(os.path.join(d, "comp_out.k")),
+          f"rc={rc} {out[-300:]}")
+    w(os.path.join(d, "compo.k"), base.replace("*ELEMENT_SHELL", "*ELEMENT_SHELL_COMPOSITE_OFFSET", 1))
+    w(os.path.join(d, "compo.yaml"), "model: compo.k\noutput: compo_out.k\naxis: z\n")
+    rc, out = run(binary, d, "cnrb2spring", "compo.yaml")
+    check("COMPOSITE 를 쌓은 꼴(_COMPOSITE_OFFSET)은 거절한다", rc != 0 and "다룰 수 없는 요소 카드" in out, f"rc={rc} {out[-300:]}")
+    check("거절했으면 출력 파일을 안 쓴다", not os.path.exists(os.path.join(d, "compo_out.k")))
 
 
 def body3(binary, d):

@@ -226,7 +226,9 @@ clips:
    cmds=["KooRemapper generate box board.yaml", "KooRemapper cclip cclip.yaml"],
    outputs=["clip_board_cclip.k"],
    notes=["옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임 · 쌓인 다른",
-          "  재질은 둔다. 재질이 사라지므로 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 지운다. 새 MID 는 공용 재질 훑기 위로(쌓인 재질 묶음까지)"])
+          "  재질은 둔다. 재질이 사라지므로 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 지운다. 새 MID 는 공용 재질 훑기 위로(쌓인 재질 묶음까지)",
+          "★대상 솔리드를 지울 때 카드 경계는 정본 걸음(공용 리더의 카드 자리)이 정한다(2026-12-04 — 전엔 토큰 수로 갈라 _ORTHO 의 방향 줄 ·",
+          "  20 절점 카드의 둘째 절점 줄을 블록에 남겼다 · rc 0). 대상에 셸 · 두께 셸(COMPOSITE 포함)이 있으면 「솔리드 파트가 아니다」 rc 1"])
 
 # ── 메시 편집 ──
 op("convert", "메시 편집", "1차 요소를 2차 요소로 (TET10·HEX20·QUAD8·TRIA6)", "2차요소 quadratic hex20 tet10",
@@ -549,7 +551,9 @@ merge:
           "위 사례의 three_layer.k 는 *MAT_ADD_THERMAL_EXPANSION 2 건이 죽은 PID 를 가리켜 '옮김' 으로 보고된다 — 못 옮긴 자리가 없어 rc=0 이다",
           "assemble 의 merge 는 모르는 *MAT_* 를 Card 1 = MID RO E PR 로 읽어 본다(GENERIC) — 열 재질(*MAT_THERMAL_* · *MAT_T01~T18)은 읽지 않는다",
           "  (2026-11-08 — 예전엔 *MAT_T01 의 TMID TRO TGRLC 를 읽어 같은 번호 구조 재질의 E 를 TGRLC 로 덮었다)",
-          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _H20 · COMPOSITE … — D17)가 든 묶음은 덧카드를 물려줄 규칙이 없어 합치지 않고 rc 1(assemble 의 merge 도 같다)"])
+          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _H20 · COMPOSITE … — D17)가 든 묶음은 덧카드를 물려줄 규칙이 없어 합치지 않고 rc 1(assemble 의 merge 도 같다)",
+          "★합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE · 보 … 와 2차 솔리드 중간절점이 쓰는 절점은 뺀다(2026-12-04 — 정본 걸음 ·",
+          "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
    files=boxed({"strip.yaml": """model: box.k
@@ -682,7 +686,8 @@ operations:
           "  (2026-11-08 전엔 output == model 이면 진단 셋 · 그 폴더를 써 둔 뒤 멈췄다)",
           "dynain_embed: true 면 초기응력 카드(prestress 의 *INITIAL_STRESS_SOLID · _SHELL)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(mode: deform)(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(mode: deform)(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
+          "★COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 두께는 층 두께의 합(섹션 T1 을 덮는다 — 설명서 · 2026-12-04 — 전엔 섹션 T1)"])
 op("bend", "변형·초기응력", "처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산", "굽힘 bending 곡률 formula",
    "KooRemapper bend <config.yaml>",
    files=boxed({"bend.yaml": """base_model: box.k
@@ -918,7 +923,9 @@ pid_refs: strict
           "  재질 번호대는 공용 재질 훑기로 견준다(2026-11-08) — 열 재질의 TMID 는 MID 가 아니고(예전 거짓 겹침) 쌓인 재질 묶음의 MID 는 센다",
           "CNRB 가 잇는 두 파트는 요소 연결성으로 판정한다. 세트 안의 '*NODE 에 없는 ID' 는 제외하고 몇 개인지 알린다.",
           "pid_refs: strict(기본)에서 지운 CNRB 의 PID · SID 를 가리키는 자리가 남으면 원래부터 아무것도 쓰지 않고 rc 1 이다.",
-          "  --strict-no-write(또는 strict_no_write: true · 2026-12-03)를 주면 그 목록($ KOOREMAPPER-PIDREF · SETREF)을 콘솔로 다 낸다"])
+          "  --strict-no-write(또는 strict_no_write: true · 2026-12-03)를 주면 그 목록($ KOOREMAPPER-PIDREF · SETREF)을 콘솔로 다 낸다",
+          "★절점의 파트 · 쓰인 EID 는 격자 족(솔리드 · 셸 · 두께 셸 — _ORTHO · _DOF · 2차 · COMPOSITE 까지)을 정본 걸음으로 읽는다(2026-12-04 —",
+          "  전엔 토큰 수로 갈라 그 블록이 있으면 「다룰 수 없는 요소 카드 배치」 로 덱 전체를 거절했다). 줄 수를 모르는 꼴(_COMPOSITE_OFFSET …)은 거절"])
 op("contact", "하중·경계·접촉", "접촉 정의 분석·생성·자동감지·변환·수정·삭제를 한 YAML 로 순차 실행", "접촉 contact tied detect",
    "KooRemapper contact <config.yaml>",
    files=boxed({"contact.yaml": """model: box.k
@@ -985,7 +992,9 @@ mode: global
           "selective 의 재료는 *MAT_* Card 1 의 MID RO E PR — 열 재질(*MAT_THERMAL_* · *MAT_T01~T18)은 읽지 않는다(2026-11-08 — 예전엔",
           "  *MAT_T01 의 TRO · TGRLC 로 같은 번호 재질의 RO · E 를 덮어 dt 를 못 재고 전체 감쇠로 바꿨다)",
           "  구조 재질의 Card 1 만 읽는다(공용 재질 훑기 — *MAT_ADD_* 는 재질이 아니고 _TITLE 은 제목 다음 줄 · 쌓인 묶음도 · 2026-11-08 —",
-          "  예전엔 재질 뒤의 *MAT_ADD_EROSION 이 RO · E 를 덮었고 _TITLE 재질은 제목 줄을 읽어 그 파트가 감쇠에서 빠졌다)"])
+          "  예전엔 재질 뒤의 *MAT_ADD_EROSION 이 RO · E 를 덮었고 _TITLE 재질은 제목 줄을 읽어 그 파트가 감쇠에서 빠졌다)",
+          "★selective 의 요소는 정본 걸음으로 읽는다(2026-12-04 — 전엔 토큰 수로 갈라 두 줄 꼴 솔리드(_ORTHO · _DOF · 2차 · 맨 두 줄 카드)의",
+          "  시간 간격을 재지 않았고 COMPOSITE 층 줄을 셸로 읽었다). COMPOSITE 셸은 층 MID 로 — 가장 빠른 층의 파동 속도. 두께 셸은 예전처럼 재지 않는다"])
 
 # ── 솔버 설정 ──
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",

@@ -534,8 +534,11 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   ORTHO 의 A · D 줄을 2차로 짐작하던 토큰 셈 때문에 1차 카드를 한 줄로 고쳐 쓰던 것(ORTHO 블록이 깨졌다)을 걷었습니다.
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
-  matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 의 자체 줄 걸음은 아직
-  COMPOSITE 를 「줄 수를 모르는 블록」 으로 봅니다(거절 · 그대로 둠 — 예전과 같다).
+  matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄
+  걸음을 걷고 정본 걸음(`forEachElementCard` — 색인 `ecBuildIndex` 와 같은 걸음의 공개 창구 · 카드 경계 `elementCardSpan` · 층
+  `compositePlyLine`)을 씁니다(사용자 결정 「COMPOSITE 를 아는 걸음 전부」 — §43.2 · §43.4 · §43.9 · §43.11). 공용 격자 카드 걸음
+  (`GridCardWalk` — 이월 적용 · warpage · battery)도 층 줄을 카드로 넘기지 않습니다(이 전 판은 층 MID 를 EID 로 세어 이월 적용이
+  `eid_collision` 으로 거절했다). warpage 는 COMPOSITE 셸의 두께를 층 두께의 합으로 씁니다(§21).
 - **map · unfold 의 COMPOSITE 셸은 맨 셸과 같이 거절**합니다(평판 · 굽은 덱은 솔리드만 받는다 — 맨 `*ELEMENT_SHELL` 이 있는 덱도 같은
   「not a supported element type」 · 「non-hexahedral」). 이 전 판은 그 블록을 읽지 않고 rc 0 으로 지나갔습니다(unfold 는 변형 요소를
   산출에서 말없이 뺐습니다). unfold 는 육면체 변형(`_ORTHO` · `_DOF` · 변환 옵션)을 펴서 그 키워드 · 덧카드째 씁니다. 절점 수 옵션
@@ -2539,7 +2542,9 @@ operations:
 >   없고 THIC 가 0 인 요소가 있으면 그 요소를 대며) 종료 코드 1, THIC 칸을 숫자로 못 읽거나 음수여도 종료 코드 1 이고 아무것도 쓰지
 >   않습니다. 이 전 판은 섹션 T1 만 읽어(리더가 요소 두께 카드를 건너뛴다) 요소마다 두께가 다른 판도 한 두께로 셌고, 섹션이 없으면 요소
 >   두께가 있어도 종료 코드 1 이었습니다. 요소 두께는 리더를 고치지 않고 주 덱 줄에서 이월 적용과 같은 걸음(`parser/GridCardWalk.h`)으로
->   읽습니다.
+>   읽습니다. **COMPOSITE 셸**(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 t 는 층 두께의 합입니다 — 층 값이 섹션 T1 을 덮습니다(설명서 「The
+>   thickness of each shell is the summation of the integration point thicknesses」 · 2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
+>   전부」 — 이 전 판은 섹션 T1 을 썼고 없으면 종료 코드 1). 층 두께를 못 읽으면 종료 코드 1. 회귀 `test_warpage_kirchhoff.py` W-11.
 > - **한 실행의 warpage 둘**: 처리마다 제 요소만 쌓습니다. 이 전 판은 둘째 처리가 앞 처리의 누적 표를 통째로 다시 실어 덱 쓰기의 합치기에서
 >   앞 파트 응력이 **두 배**였습니다(assemble 의 `type: warpage` 둘).
 > - **격자 가장자리 행 · 열의 곡률 · 기울기**(2026-12-03 사용자 결정 「한쪽 차분으로 채운다」 · 가장자리 점을 고르는 요소의 응력이 이 전 판과
@@ -4972,6 +4977,11 @@ KooRemapper battery <config.yaml>
 KooRemapper cclip <config.yaml>
 ```
 
+> ★**대상 솔리드 지우기**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 카드 경계를 정본 걸음(`forEachElementCard` · §3.1 (s))이
+> 정합니다. 이 전 판은 줄마다 공백 토큰 수로 갈라 `_ORTHO` 의 방향 줄 둘 · 20 절점 카드의 둘째 절점 줄을 그 블록에 남겼습니다(지운 수는 맞아
+> 대조를 지났다 · 종료 코드 0). 대상에 셸 · 두께 셸(COMPOSITE 포함)이 있으면 「pid N 은 솔리드 파트가 아니다」 · 종료 코드 1 입니다(이 전 판은
+> COMPOSITE 셸 대상이 글 없이 종료 코드 1, 두께 셸 대상은 「unsupported *ELEMENT_SOLID layout」). 회귀 `test_composite_walkers.py` C-4.
+
 **주요 config 키** (help + `examples/cclip/*.yaml`):
 **표 43-2. cclip 주요 config 키 — 대상 파트, F-δ 캘리브레이션, 눌림량 설정.**
 
@@ -5048,6 +5058,12 @@ KooRemapper cnrb2solid <config.yaml>
 ```bash
 KooRemapper hfdamp <config.yaml>
 ```
+
+> ★**selective 의 요소 읽기**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 걸음(`forEachElementCard` · §3.1 (s))으로
+> 읽습니다. 이 전 판은 줄마다 공백 토큰 수로 갈라 두 줄 꼴 솔리드(Card 1 `EID PID` + 절점 줄 — `_ORTHO` · `_DOF` · 2차 · 맨 두 줄 카드)를 절점
+> 줄 하나로 읽어(EID = N1 · PID = N2) 그 파트의 시간 간격을 재지 않았고, COMPOSITE 층 줄을 셸로 읽었습니다. **COMPOSITE 셸은 층 MID 로**
+> 잽니다 — 층 값이 파트 MID 를 덮고(설명서 「these values overrule values specified elsewhere」) 가장 빠른 층의 파동 속도(가장 짧은 시간
+> 간격)를 씁니다. 두께 셸(`*ELEMENT_TSHELL` · `_COMPOSITE`)은 예전처럼 재지 않습니다. 회귀 `test_composite_walkers.py` C-3.
 
 **주요 config 키** (`examples/hfdamp/*.yaml`, README):
 **표 43-4. hfdamp 주요 config 키 — 고주파 감쇠 주파수 대역과 감쇠 계수.**
@@ -5265,6 +5281,11 @@ I-2).
 KooRemapper merge <config.yaml>
 ```
 
+> ★**쓰이는 절점**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE ·
+> 보 … 요소와 2차 솔리드의 중간절점이 쓰는 절점을 뺍니다(격자 족은 정본 걸음 · 격자 밖은 격자 밖 걸음 · 줄 수를 모르는 블록은 그 줄의 정수를
+> 다 남긴다). 이 전 판은 솔리드 코너만 세어 그 절점을 지워, 그 요소가 없는 절점을 가리키는 덱을 종료 코드 0 으로 냈습니다. 회귀
+> `test_composite_walkers.py` C-2.
+
 ```yaml
 model: three_layer.k
 output: merged_output.k
@@ -5422,6 +5443,12 @@ keywords:
 ```bash
 KooRemapper cnrb2spring <config.yaml>
 ```
+
+> ★**요소 걸음**(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 절점의 파트(두 파트 판정)와 쓰인 EID 를 격자 족(솔리드 · 셸 · 두께
+> 셸 — `_ORTHO` · `_DOF` · 2차 · COMPOSITE 까지)은 정본 걸음(`forEachElementCard` · §3.1 (s))으로 읽습니다. 이 전 판은 카드를 공백 토큰 수로 갈라
+> `_ORTHO` · `_DOF` · COMPOSITE 블록이 있으면 덱 전체를 「다룰 수 없는 요소 카드 배치」 로 거절했습니다. 줄 수를 모르는 꼴(`_COMPOSITE_OFFSET`
+> 처럼 COMPOSITE 를 다른 옵션과 쌓은 것 · 모르는 옵션)은 그대로 거절합니다. 보(`*ELEMENT_BEAM`)는 예전 걸음 그대로. 회귀
+> `test_composite_walkers.py` C-1 · `test_cnrb2spring.py`.
 
 **주요 config 키** (`examples/cnrb2spring/two_plate_bolt.yaml`):
 **표 43-11. cnrb2spring config 키 — CNRB 체결점을 두 강체 + 제로길이 discrete beam 으로 바꾸는 파라미터.**

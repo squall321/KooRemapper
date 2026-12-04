@@ -2316,7 +2316,8 @@ std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines) {
     return out;
 }
 
-// ★요소 카드 걸음 — 카드마다 `onCard(시작 줄, 카드 줄들, eid, pid, family)` · 줄 수를 확정 못 한 섹션의 데이터 줄마다 `onOpaque(줄)` ·
+// ★요소 카드 걸음 — 카드마다 `onCard(시작 줄, 카드 줄들, eid, pid, 키워드 정보, 카드 자리(elementCardSpan — COMPOSITE 는 Card 1 의 칸 3
+//   부터), 칸 폭, COMPOSITE 인가)` · 줄 수를 확정 못 한 섹션의 데이터 줄마다 `onOpaque(줄)` ·
 //   그 섹션 키워드마다 `onOpaqueKw(info)`. 색인(`ecBuildIndex`)과 줄마다 칸을 두지 않는 소비자(`batteryTakenSpans` 의 요소 번호 —
 //   3차 4판 L-18: 큰 덱에서 줄마다 18 바이트의 색인을 잠깐 지었다)가 같은 걸음을 쓴다 — 줄 수 판정이 둘이면 갈린다
 template <class OnCard, class OnOpaque, class OnOpaqueKw>
@@ -2365,7 +2366,12 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
                 ++j;
             }
             done = own.back() + 1;
-            onCard(i, own, eid, pid, info.family);
+            ElementCardSpan cs;   // COMPOSITE — 절점은 Card 1 의 칸 3 부터(셸 N1-N4 · 두께 셸 N1-N8)
+            cs.lines = static_cast<int>(own.size());
+            cs.nodeFirst = 0;
+            cs.nodeLines = 1;
+            cs.nodeFieldSkip = 2;
+            onCard(i, own, eid, pid, info, cs, sectionFw, true);
             continue;
         }
         // 줄 수 사다리는 공용 판정기 한 곳에만 둔다(`parser/ElementCardLayout.h` 의
@@ -2376,7 +2382,8 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
             auto pit = pidNodes.find(pid);
             if (pit != pidNodes.end()) pidN = pit->second;
         }
-        const int lines = elementCardSpan(info, f, pidN).lines;
+        const ElementCardSpan span = elementCardSpan(info, f, pidN);
+        const int lines = span.lines;
 
         // 이 카드가 차지하는 데이터 줄을 모은다(사이에 낀 주석·빈 줄은 카드에 넣지 않는다).
         own.clear();
@@ -2400,7 +2407,7 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
             }
         }
         done = own.back() + 1;
-        onCard(i, own, eid, pid, info.family);
+        onCard(i, own, eid, pid, info, span, sectionFw, false);
     }
 }
 
@@ -2414,7 +2421,8 @@ ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict
     idx.famOf.assign(n, 0);
     idx.opaque.assign(n, 0);
     ecWalk(rawLines, strict, deckFw,
-           [&idx](size_t i, const std::vector<size_t>& own, int eid, int pid, ElemFamily fam) {
+           [&idx](size_t i, const std::vector<size_t>& own, int eid, int pid, const ElementKeywordInfo& ki, const ElementCardSpan&, int, bool) {
+               const ElemFamily fam = ki.family;
                for (size_t o : own) idx.owner[o] = (int)i;
                idx.span[i] = (int)own.size();
                idx.eidOf[i] = eid;
@@ -2429,6 +2437,42 @@ ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict
            });
     return idx;
 }
+
+}  // namespace (요소 카드 걸음 공개 — 아래)
+
+// ★격자 요소 카드 걸음의 공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 걸음(`ecWalk`)을 그대로 쓴다. 절점은
+//   그 카드의 정본 자리(`elementCardSpan` 의 절점 줄 · 칸 — COMPOSITE 는 Card 1 의 칸 3 부터)에서 읽는다
+void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
+                        const std::function<void(size_t, const std::string&)>& onOpaque) {
+    std::string opaqueKw;
+    ElementCardView v;
+    ecWalk(lines, false, 0,
+           [&](size_t i, const std::vector<size_t>& own, int eid, int pid, const ElementKeywordInfo& ki, const ElementCardSpan& span, int fw,
+               bool composite) {
+               v.line = i;
+               v.own = &own;
+               v.eid = eid;
+               v.pid = pid;
+               v.family = ki.family;
+               v.keyword = &ki.keyword;
+               v.composite = composite;
+               v.compositeLong = composite && ki.keyword.find("_LONG") != std::string::npos;
+               v.fw = fw;
+               v.nodes.clear();
+               for (int k = span.nodeFirst; k < span.nodeFirst + span.nodeLines && k < static_cast<int>(own.size()); ++k) {
+                   const auto f = ecFields(lines[own[static_cast<size_t>(k)]], fw);
+                   for (size_t q = (k == span.nodeFirst) ? static_cast<size_t>(span.nodeFieldSkip) : 0u; q < f.size() && q < 10; ++q) {
+                       const int n = ecInt(f, q);
+                       if (n > 0) v.nodes.push_back(n);
+                   }
+               }
+               onCard(v);
+           },
+           [&](size_t i) { if (onOpaque) onOpaque(i, opaqueKw); },
+           [&](const ElementKeywordInfo& info) { opaqueKw = info.keyword; });
+}
+
+namespace {
 
 const char* const kAdviceSetVariant =
     "`_SET` 변형으로 바꾸고 전 층 세트를 주세요";
@@ -10523,8 +10567,31 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             elemT[eid] = sum / static_cast<double>(corners);
         });
+        // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
+        //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
+        //   values specified elsewhere」 — 섹션 T1 을 덮는다). 예전엔 섹션 T1 을 썼고 없으면 rc 1 이었다. 층 줄은 리더가 담은 덧카드 원문
+        for (const auto* e : shells) {
+            if (badEid) break;
+            const auto* v = baseMesh_.variantOf(e->id);
+            if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) continue;
+            const std::string& kw = baseMesh_.variantKeywords[static_cast<size_t>(v->kw)];
+            if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) continue;
+            const bool lng = kw.find("_LONG") != std::string::npos;
+            double sum = 0.0;
+            size_t plies = 0;
+            for (const auto& l : v->extra)
+                for (const auto& ply : compositePlies(l, v->fw, lng)) {
+                    if (!(ply.thick >= 0.0)) { badEid = e->id; break; }
+                    sum += ply.thick;
+                    ++plies;
+                }
+            if (badEid) break;
+            if (plies > 0 && sum > 0.0) elemT[e->id] = sum;
+            else elemT.erase(e->id);
+        }
         if (badEid) {
-            errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸)를 읽지 못했다(음수 · "
+            errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸 · COMPOSITE 층 두께)를 "
+                            "읽지 못했다(음수 · "
                             "숫자 아님) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
@@ -19441,7 +19508,9 @@ static void ma_nodeIdsIn(const std::vector<std::string>& lines, std::vector<long
 // 요소 — 모든 요소 족(격자 · 보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형)
 static void ma_elemIdsIn(const std::vector<std::string>& lines, std::vector<long long>& out) {
     // 색인을 짓지 않고 걸음만 — 줄마다 칸을 두지 않는다(3차 4판 L-18)
-    ecWalk(lines, false, 0, [&out](size_t, const std::vector<size_t>&, int eid, int, ElemFamily) { if (eid > 0) out.push_back(eid); },
+    ecWalk(lines, false, 0, [&out](size_t, const std::vector<size_t>&, int eid, int, const ElementKeywordInfo&, const ElementCardSpan&, int, bool) {
+               if (eid > 0) out.push_back(eid);
+           },
            [](size_t) {}, [](const ElementKeywordInfo&) {});
     forEachNonGridElementCard(lines, [&out](const NonGridElementCard& c) { if (c.eid > 0) out.push_back(c.eid); });
 }

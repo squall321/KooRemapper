@@ -16,6 +16,10 @@ namespace {
 struct GridWalk {
     ElementKeywordInfo info;
     bool in = false;
+    // ★COMPOSITE 계열(다른 옵션과 쌓지 않은 것) — 카드는 Card 1 과 그 뒤 층 카드(`compositePlyLine` — 리더 · 색인과 같은 규칙)다(2026-12-04 ·
+    //   「COMPOSITE 를 아는 걸음 전부」). 예전엔 줄 수 사다리가 Card 1 한 줄로 보아 층 줄마다 카드로 넘겨 — 이월 적용이 층의 MID 를 EID 로
+    //   세었고(EID 겹침 의심) 셸 중간절점 읽기가 층의 두께 · 각을 절점으로 읽었다
+    bool composite = false, card1Seen = false;
     int deckFw = 8, fw = 8, remaining = 0;
     GridCard c;
 
@@ -24,6 +28,8 @@ struct GridWalk {
         if (deckscan::isKeywordLine(l)) {
             in = gridReaderReadsKeyword(l);
             if (in) info = parseElementKeyword(l);
+            composite = in && info.dataDependent && gridVariantKeyword(l);
+            card1Seen = false;
             fw = keywordFieldWidth(l, deckFw);
             remaining = 0;
             return;
@@ -31,6 +37,7 @@ struct GridWalk {
         if (!in) return;
         if (g != std::string::npos && l[g] == '$') return;
         if (g == std::string::npos && remaining == 0) return;
+        if (composite && remaining == 0 && card1Seen && compositePlyLine(l, fw)) return;   // 앞 카드의 층 줄
         if (remaining == 0) {
             c.line = i;
             c.family = info.family;
@@ -42,7 +49,8 @@ struct GridWalk {
             if (info.family == ElemFamily::SOLID)
                 if (auto it = m.partSolidElform.find(deckscan::fieldInt(c.f, 1)); it != m.partSolidElform.end())
                     pidN = solidNodesFromElform(it->second);
-            remaining = elementCardSpan(info, c.f, pidN).lines;
+            remaining = composite ? 1 : elementCardSpan(info, c.f, pidN).lines;
+            card1Seen = true;
             fn(c);
         }
         --remaining;

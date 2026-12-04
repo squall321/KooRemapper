@@ -7,6 +7,7 @@
 #include "parser/OutputGuard.h"
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
+#include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -675,6 +676,25 @@ private:
 // 강건성 원칙은 `validation/ReferenceIntegrity.h` 의 것과 같다 — 칸 뜻이 확실한 카드만 보고,
 // 애매하면 `notChecked` 로 세고, ID 0 은 dangling 이 아니며, `*INCLUDE` 가 있으면 단정하지 않는다.
 ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines);
+
+// ★격자 요소 카드(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)를 카드마다 한 번 — 정본 걸음(`ecBuildIndex` 와 같은 걸음)의
+//   공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 카드 경계는 `elementCardSpan`(2차 절점 수는 그 줄의 *PART ·
+//   *SECTION_SOLID)과 COMPOSITE 층 카드(`compositePlyLine`)가 정한다 — 부르는 쪽이 토큰 · 줄을 직접 세지 않는다(예전엔 cnrb2spring ·
+//   단독 merge · hfdamp · cclip 이 저마다 세어 COMPOSITE 를 거절하거나 층 줄 · ORTHO 방향 줄 · 2차 절점 줄을 요소로 읽었다).
+//   줄 수를 확정할 수 없는 블록(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 데이터 줄마다 `onOpaque(줄, 키워드)`
+struct ElementCardView {
+    size_t line = 0;                              // Card 1 의 줄(lines 안 0-기반)
+    const std::vector<size_t>* own = nullptr;     // 카드가 가진 데이터 줄 — Card 1 · 절점 줄 · 덧카드(COMPOSITE 는 층 줄)
+    int eid = 0, pid = 0;
+    ElemFamily family = ElemFamily::NONE;
+    const std::string* keyword = nullptr;         // 블록 키워드(대문자 · 접미사 뗌)
+    bool composite = false;                       // COMPOSITE 계열 — own 의 둘째 줄부터가 층 카드
+    bool compositeLong = false;                   // `_COMPOSITE_LONG` — 층 카드 하나에 층 하나(`compositePlies`)
+    int fw = 8;                                   // 그 블록의 정수 칸 폭
+    std::vector<int> nodes;                       // 절점 칸의 0 이 아닌 번호(덱 차례 — 2차 솔리드는 중간절점까지 · 셸은 N5-N8 까지)
+};
+void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
+                        const std::function<void(size_t, const std::string&)>& onOpaque = {});
 
 // ★절점 · 요소 번호를 두 번 정의했나(2026-11-08 · 사용자 결정) — 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 **같은 종류끼리** 본다.
 //   리더(`KFileReader` → `Mesh::addNode` · `addElement` 의 `map[id] =`)는 같은 번호를 뒤 정의로 덮어 앞 정의를 **말없이** 잃는다 —

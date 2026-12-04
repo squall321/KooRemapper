@@ -327,6 +327,13 @@ bool compositePlyLine(const std::string& line, int intFw);
 // (10 칸 표 · long 20). 파트 MID 와 다를 수 있어 「다른 파트가 안 쓰는 MID」 를 지우는 쪽(matswap · matdb)이 쓰임으로 센다(D17 · 2026-12-04)
 std::set<int> compositePlyMids(const std::vector<std::string>& lines);
 
+// COMPOSITE 층 카드 한 줄의 층(적분점)들 — `_COMPOSITE` 는 (칸 1 MID1 · 칸 2 THICK1) · (칸 5 MID2 · 칸 6 THICK2), `_COMPOSITE_LONG` 은
+// (칸 1 · 칸 2) 하나(10 칸 표 · long 20 — Vol_I 162317 · 162354). MID 가 0 · 빈 칸인 층은 빼고, 못 읽은 두께는 NaN.
+// 셸 COMPOSITE 의 두께는 층 두께의 합이고(설명서 「The thickness of each shell is the summation of the integration point thicknesses」)
+// 층 MID 가 파트 MID 를 덮는다(「these values overrule values specified elsewhere」) — warpage · hfdamp 가 같이 쓴다(2026-12-04)
+struct CompositePly { int mid = 0; double thick = 0.0; };
+std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm);
+
 // ── 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 ──────────────────────────
 //
 // 왜 있나 (2026-11-07). `KFileReader` 는 격자 족(솔리드 · 셸 · 티쉘)의 키워드만 메시에 담는다(`gridReaderReadsKeyword`).

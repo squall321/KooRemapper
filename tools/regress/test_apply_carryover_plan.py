@@ -766,6 +766,16 @@ def part_h(binary):
     rc, out, rep = apply_case(binary, d)
     check("★H-2k 같은 _DOF 요소가 손대지 않는 PID 1 에 있으면 remesh PID 4 는 받는다(rc 0)",
           rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+    # COMPOSITE 층 줄은 카드의 일부다 — 공용 격자 카드 걸음(GridCardWalk)이 층 줄을 카드로 넘겨 층 MID 를 EID 로 셌다(2026-12-04 ·
+    # 「COMPOSITE 를 아는 걸음 전부」). 층 MID 가 있는 솔리드 EID 와 같으면 eid_collision 으로 거절했다
+    d = stage(EX, "h2l")
+    se1 = solid_eid_of(e0, 1)
+    add_before_end(d, "*ELEMENT_SHELL_COMPOSITE\n" + "%8d%8d" % (9006, 1) + "".join("%8d" % n for n in n1[:4]) + "\n" +
+                   "%10d%10.4f%10.2f%10s%10d%10.4f%10.2f\n" % (se1, 0.25, 0.0, "", se1, 0.25, 90.0))
+    keep_only(d, but=(3,))
+    rc, out, rep = apply_case(binary, d)
+    check("★H-2l COMPOSITE 층 줄의 MID(%d — 같은 번호의 솔리드가 있다)를 EID 로 세지 않는다 — 옮기기 하나 rc 0(예전엔 eid_collision)" % se1,
+          rc == 0 and rep.get("ok") is True and "eid_collision" not in kinds(rep), (rc, sorted(kinds(rep)), details(rep, "eid_collision")[:300]))
     d = stage(EX, "h2c")
     add_before_end(d, "*ELEMENT_MASS_PART\n%8d%16.6e%16.6e\n" % (7, 0.001, 0.0))   # 절점 칸이 없다(ID ADDMASS FINMASS …)
     rc, out, rep = apply_case(binary, d)

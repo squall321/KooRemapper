@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -966,12 +967,28 @@ std::set<int> compositePlyMids(const std::vector<std::string>& lines) {
         }
         if (!comp || !deckscan::isDataLine(l)) continue;
         if (!card1 || !compositePlyLine(l, fw)) { card1 = true; continue; }   // Card 1
-        const auto f = deckscan::cardFields(l, fw >= 20 ? 20 : 10);
-        for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
-            if (lng && q == 4) continue;
-            const int m = deckscan::fieldInt(f, q);
-            if (m > 0) out.insert(m);
+        for (const auto& ply : compositePlies(l, fw, lng))
+            if (ply.mid > 0) out.insert(ply.mid);
+    }
+    return out;
+}
+
+std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm) {
+    std::vector<CompositePly> out;
+    const auto f = deckscan::cardFields(plyLine, intFw >= 20 ? 20 : 10);
+    for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
+        if (longForm && q == 4) continue;
+        CompositePly p;
+        p.mid = deckscan::fieldInt(f, q);
+        if (p.mid <= 0) continue;
+        const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
+        if (t.empty()) p.thick = 0.0;
+        else {
+            char* end = nullptr;
+            p.thick = std::strtod(t.c_str(), &end);
+            if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
         }
+        out.push_back(p);
     }
     return out;
 }
