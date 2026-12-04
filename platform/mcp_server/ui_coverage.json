@@ -16,7 +16,7 @@
   "list_session_files": {"ui": "src/modules/sessions/FilePanel.tsx", "note": "세션 화면은 GET /sessions/{id} 의 files 를 쓴다(같은 행 · meta)"},
   "session_includes": {"ui": "src/modules/sessions/FilePanel.tsx"},
   "inspect_file": {"ui": "src/modules/sessions/FilePanel.tsx", "note": "GET …/inspect 는 안 부르고 세션 응답의 같은 meta · sha256 을 펼쳐 보인다"},
-  "run_operation": {"ui": "src/modules/sessions/SessionDetailPage.tsx", "note": "설정 YAML 은 날 글 편집 — 키를 아는 편집기는 U4"},
+  "run_operation": {"ui": "src/modules/sessions/SessionDetailPage.tsx", "note": "실행 폼(modules/opeditor/OpForm) — 카탈로그 키 표의 키를 아는 YAML 편집기(고르기 · 모르는 키 · 꼴 경고 · 세션 파일 · 덱의 파트) · 서버 미리 검사(POST /operations/{op}/validate) · 오퍼레이션 목록의 「이 세션에서 돌리기」"},
   "get_job": {"ui": "/jobs/:id"},
   "cancel_job": {"ui": "/jobs/:id"},
   "update_session": {"ui": "src/modules/sessions/SessionActions.tsx"},
