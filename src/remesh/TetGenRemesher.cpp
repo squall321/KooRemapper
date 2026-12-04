@@ -135,11 +135,22 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     //         per-facet markers we can use to relax this).
     //   B     : suppress boundary markers in output (keeps input ones)
     //   Q     : quiet
+    //   F     : no face / edge output (we read only points + tets). ★B18 (2026-12-04): when the boundary
+    //           self-intersects (or is pinched — TetGen reads a non-manifold patch boundary as intersecting),
+    //           TetGen 1.6.0 writes the partial mesh out before throwing 3, and its outsubfaces(out) writes past
+    //           the trifacelist it allocated (subfaces->items * 3 — ASan heap-buffer-overflow, tetgen.cxx 34458)
+    //           -> SIGABRT / SIGSEGV later. The same path also wrote tetgen-tmpfile_skipped.node/.face into the
+    //           working folder. 'F' skips both; the throw still comes and the patch fails cleanly.
+    //   J     : keep unused / duplicated input points. ★B18 (2026-12-04): without it TetGen jettisons them
+    //           and RE-INDEXES the rest, so output index i was no longer input node i — step 5 below then
+    //           wrote other nodes' coordinates onto mesh nodes and wired new tets to the wrong nodes
+    //           (measured: 'new nodes=-1', inverted tets around the patch, rc 0). An unused input point is an
+    //           interior patch node TetGen left out (outside the tangled boundary) — it stays where it was.
     // -------------------------------------------------------------------
     tetgenbehavior beh;
     char switches[64];
     {
-        std::snprintf(switches, sizeof(switches), "pq%.2fYBQ",
+        std::snprintf(switches, sizeof(switches), "pq%.2fYBQFJ",
                       task.tetgenQualityRatio > 0 ? task.tetgenQualityRatio : 1.4);
     }
     if (!beh.parse_commandline(switches)) {
@@ -202,10 +213,20 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     }
 
     // -------------------------------------------------------------------
-    // 5. Translate output back. Under -Y the first numberofpoints input
-    //    points are preserved with their indices; Steiner points are
-    //    appended in [task.nodes.size(), out.numberofpoints).
+    // 5. Translate output back. With -J (no jettison) the first numberofpoints
+    //    input points keep their indices; Steiner points are appended in
+    //    [task.nodes.size(), out.numberofpoints).
     // -------------------------------------------------------------------
+    // The index map below needs the input points first, in order (no jettison — 'J'). Fewer points than we
+    // gave means TetGen renumbered them anyway; refuse the patch instead of splicing it into wrong nodes.
+    if (out.numberofpoints < (int)task.nodes.size()) {
+        result.success = false;
+        std::ostringstream m;
+        m << "TetGen: output has " << out.numberofpoints << " points for " << task.nodes.size()
+          << " input points — the input indices moved, patch not used (switches: " << switches << ")";
+        result.message = m.str();
+        return result;
+    }
     result.nodes.resize((size_t)out.numberofpoints);
     for (int i = 0; i < out.numberofpoints; ++i) {
         if (i < (int)task.nodes.size()) {

@@ -18,6 +18,9 @@
   U-5 거절하던 op 은 그대로 거절한다(id_floor — rc 1)
   U-6 ★오타가 멈춤의 까닭일 때도 경고가 오류보다 먼저 나온다(2026-12-04 · 리뷰 — 예전엔 읽기가 예외로 멈추면 모은 경고를 버렸다) —
       assemble `sorce:` · squeeze `prts:` · meshfix · tetremesh `modle:` → rc 1 · 「모르는 키 X (비슷한 키: Y)」 줄이 [ERROR] 줄보다 앞
+  U-7 ★구조 op(convert · elform · disconnect)의 `config:` 감싸기(2026-12-04 사용자 결정 「바이너리가 감싸기를 안다」) — 플랫폼
+      argbuild 는 이 셋의 설정을 맨 위 `config:` 아래로 감싸 쓴다. 감싼 설정은 「모르는 키」 0 줄 · 산출이 감싸지 않은 설정과 같다(예전엔
+      플랫폼 잡마다 「모르는 키 config」 거짓 경고) · 감싼 안의 오타는 그대로 경고 · 값을 준 `config: x` 와 들여 쓴 `config:` 는 모르는 키
 
 usage: test_yaml_unknown_keys.py <KooRemapper 바이너리>
 """
@@ -227,6 +230,53 @@ def main():
             ei = [i for i, l in enumerate(ls) if "[ERROR]" in l]
             check("★U-6 %s 「%s」 로 멈춤 — rc 1 · 「모르는 키 %s (비슷한 키: %s)」 가 [ERROR] 보다 앞" % (op, bad, bad, good),
                   rc == 1 and wi and ei and wi[0] < ei[0], (rc, [l for l in ls if "WARN" in l or "ERROR" in l][:4]))
+
+        print("[U-7 구조 op 의 config: 감싸기 — 아는 줄 · 안의 키는 잰다]")
+        wrap_cases = {   # op: (덱, 감싸지 않은 설정 줄들, 오타 줄, 오타 · 비슷한 키) — 줄은 argbuild 가 쓰는 차례 그대로
+            "convert": (os.path.join(REPO, "examples", "tet10", "two_tets.k"),
+                        ["type: tet10", "base_model: two_tets.k", "output: o", "elform: 17"], "elfrom: 17", ("elfrom", "elform")),
+            "elform": (os.path.join(REPO, "examples", "elform", "simple_hex.k"),
+                       ["base_model: simple_hex.k", "output: o", "operations:", "  - type: elform", "    target_elform: 2"],
+                       "    traget_elform: 2", ("traget_elform", "target_elform")),
+            "disconnect": (os.path.join(REPO, "examples", "disconnect", "two_hex_2part.k"),
+                           ["base_model: two_hex_2part.k", "output: o", "operations:", "  - type: disconnect", "    mode: czm",
+                            "    target_pid: 0", "    cohesive_part_id: 99", "    failure_strain: 0.5"],
+                           "    failure_stain: 0.5", ("failure_stain", "failure_strain")),
+        }
+
+        def deck_body(path):
+            return [l for l in open(path, encoding="utf-8", errors="replace").read().splitlines() if not l.startswith("$")]
+
+        for op, (deck, body, bad_line, (bad, good)) in wrap_cases.items():
+            outs = {}
+            for tag, text in (("flat", "\n".join(body) + "\n"),
+                              ("wrap", "config:\n" + "".join("  " + l + "\n" for l in body))):
+                d = os.path.join(root, "w_%s_%s" % (op, tag))
+                os.makedirs(d)
+                shutil.copy(deck, d)
+                rc, out = run_yaml(binary, d, op, text)
+                outs[tag] = (rc, unknown_lines(out), deck_body(os.path.join(d, "o.k")) if os.path.exists(os.path.join(d, "o.k")) else None, out)
+            rc, lines, deck_out, out = outs["wrap"]
+            check("★U-7 %s 감싼 설정 — 「모르는 키」 0 줄 · rc 0 · 산출이 감싸지 않은 설정과 같다" % op,
+                  rc == 0 and not lines and deck_out is not None and deck_out == outs["flat"][2] and outs["flat"][0] == 0,
+                  (rc, lines, out[-300:]))
+            d = os.path.join(root, "w_%s_typo" % op)
+            os.makedirs(d)
+            shutil.copy(deck, d)
+            typo_body = [bad_line if l.strip().split(":")[0] == good else l for l in body]
+            rc, out = run_yaml(binary, d, op, "config:\n" + "".join("  " + l + "\n" for l in typo_body))
+            lines = unknown_lines(out)
+            check("U-7 %s 감싼 안의 오타 — 「모르는 키 %s (비슷한 키: %s)」 한 줄" % (op, bad, good),
+                  len(lines) == 1 and ("모르는 키 %s (비슷한 키: %s)" % (bad, good)) in lines[0], (rc, lines))
+        d = os.path.join(root, "w_convert_notwrap")
+        os.makedirs(d)
+        shutil.copy(wrap_cases["convert"][0], d)
+        rc, out = run_yaml(binary, d, "convert", "config: x\ntype: tet10\nbase_model: two_tets.k\noutput: o\n")
+        check("U-7 convert 값을 준 `config: x` — 감싸기가 아니다 · 「모르는 키 config」", unknown_lines(out) == ["[WARN] [convert] 모르는 키 config"],
+              unknown_lines(out))
+        rc, out = run_yaml(binary, d, "convert", "type: tet10\nbase_model: two_tets.k\noutput: o\nnote:\n  config:\n")
+        check("U-7 convert 들여 쓴 `config:` — 맨 위가 아니다 · 「모르는 키 config」",
+              "[WARN] [convert] 모르는 키 config" in unknown_lines(out), unknown_lines(out))
 
         print("[U-5 거절하던 op 은 그대로]")
         d = os.path.join(root, "idf")

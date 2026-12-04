@@ -252,7 +252,9 @@ operations:
           "★변형 요소(2026-12-04 · 물려주기 규칙) — _ORTHO · _DOF 는 키워드 · Card 1 · 덧카드(A · D · NS)를 두고 절점 줄만 10 · 20 절점으로.",
           "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID 의 두 줄 카드로. 이미 2차(_H20 …) · 두께 셸",
           "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다). 셸 *ELEMENT_SHELL_DOF 의 quad8 · tria6 는",
-          "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)"])
+          "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)",
+          "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -287,7 +289,9 @@ operations:
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 올림은 convert 와 같다. 내림은 _ORTHO · _DOF(2차 파트)의 절점 줄만 8 절점으로(키워드 ·",
           "  덧카드 그대로) · 절점 수 옵션(_H20 …)은 떼고 맨 *ELEMENT_SOLID 의 8 절점 카드로. 두께 셸 변형 · 쌓은 옵션은 rc 1. 「내림」 은 메시에 2차",
           "  요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다). 셸 *ELEMENT_SHELL_DOF 는",
-          "  올림 · 내림 모두 Card 5(NS1-NS4)를 그대로 둔다(전엔 버렸다)"])
+          "  올림 · 내림 모두 Card 5(NS1-NS4)를 그대로 둔다(전엔 버렸다)",
+          "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
@@ -308,7 +312,9 @@ operations:
           "  27 · 64 절점 같은 그 밖의 2차 솔리드는 czm · mefem 에서 rc 1",
           "★두께 셸(*ELEMENT_TSHELL)도 나눈다 — 카드의 N1-N8 만 새 절점으로(전엔 쓰기가 두께 셸을 고치지 않아 옛 절점에 묶인 채 새 절점만",
           "  묶음 · 접착 요소에 들었다). mode full 은 두께 셸이 있으면 rc 1(페리다이나믹 솔리드로 바꾸지 않는다 — 전엔 SECID 가 둘인 덱)",
-          "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)"])
+          "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)",
+          "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k
@@ -491,7 +497,20 @@ quality:
           "산출 첫 줄이 읽은 덱의 칸 폭을 선언한다(*KEYWORD · I10=Y · LONG=Y) — 예전엔 I10=Y 덱도 8칸으로 썼다. 번호가 그 칸에",
           "  안 들어가면 쓰지 않고 rc 1",
           "새로 내는 절점 · 요소 번호가 정수 상한 2147483647 을 넘게 되면 쓰지 않고 rc 1 — 덱의 번호를 낮춘 뒤 다시 돌린다",
-          "  (2026-11-21 전엔 번호가 넘쳐 음수 번호가 rc 0 으로 나갔다)"])
+          "  (2026-11-21 전엔 번호가 넘쳐 음수 번호가 rc 0 으로 나갔다)",
+          "패치는 서로 요소를 나눠 갖지 않는다 — 뒤 패치는 앞 패치가 가진 요소로 넓히지 않는다(2026-12-04 · B18). 예전엔 두 패치가",
+          "  같은 요소를 갖고 둘 다 그 자리를 다시 채워 부피가 늘고 한 면을 셋 넘는 사면체가 나눠 썼다(rc 0 · 두 백엔드 · 두 고리)",
+          "ring_mode: node 패치는 경계가 닫힌 다양체가 되게 고친다 — 모서리 · 꼭짓점에서 꼬집힌 자리를 같은 파트의 아직 안 쓴 TET4 로",
+          "  채우고, 채울 것이 없으면 그 자리의 씨앗 아닌 사면체를 덜어낸다. 「non-manifold patch boundaries (node ring): repaired N,",
+          "  left M」 줄이 센다(못 고친 M 개는 그대로 돌리고 tetgen 이 실패하면 fallback 이 받는다)",
+          "backend: tetgen — 배포 리눅스 바이너리(호환 빌드)에 TetGen 1.6.0(AGPL v3)이 든다(2026-12-04). 넣지 않은 빌드는 패치마다",
+          "  「TetGenRemesher not built」 로 실패하고 rc 0 · 산출은 입력 그대로다(fallback: localimprove 를 주면 그쪽이 받는다)",
+          "  TetGen 이 패치 경계의 자기 교차(엉킨 덱 · 이웃 칸이 같은 사각 면을 다른 대각선으로 나눈 틈 난 덱 — generate 의 flat_tet",
+          "  덱이 그렇다)로 실패하면 그 패치만 실패로 적고 계속한다 — 예전엔 그 실패 길이 힙을 망가뜨려 SIGABRT · SIGSEGV 로 죽고",
+          "  작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. TetGen 이 안 쓴 입력 점도 번호를 지킨다(예전엔 버리며 번호를",
+          "  다시 매겨 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다 — 뒤집힌 사면체 · rc 0)",
+          "  tetgen 은 patch.surface_move_tolerance 를 쓰지 않는다 — 경계 절점은 늘 그 자리다(-Y · 0 과 0.1 의 산출이 같다, 2026-12-04 잼).",
+          "  tetgen.min_dihedral_deg 는 읽지만 TetGen 에 넘기지 않는다(quality_ratio 만 -q 로 간다)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k

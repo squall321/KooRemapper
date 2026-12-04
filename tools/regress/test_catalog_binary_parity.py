@@ -601,7 +601,7 @@ def main():
     check("카탈로그 contact contacts[].type desc 가 약칭 표와 생략 기본값을 적는다",
           "tied_thermal/thermal -> TIED_SURFACE_TO_SURFACE_THERMAL" in ctd
           and "Omitting the key gives AUTOMATIC_SURFACE_TO_SURFACE" in ctd, ctd[:200])
-    ctk = cat_key(ops, "assemble", "operations[].contact.actions[].type")
+    ctk = cat_key(ops, "assemble", "operations[].actions[].type")
     check("카탈로그 assemble contact type 은 enum 으로 좁히지 않는다(전체 키워드 허용)",
           ctk["values"] is None, str(ctk["values"]))
     # 3단계에서 assemble 의 ca_getContactKeyword 가 단독 contact 와 같은 표(ct_getPreset)를 쓰게 통일됐다.
@@ -649,7 +649,7 @@ def main():
     check("pids 블록 목록 == 인라인 목록 (SET_PART 포함)",
           a == b and a.count("*SET_PART") >= 1, f"len {len(a)}/{len(b)}")
     for op, path in (("contact", "contacts[].slave.pids"),
-                     ("assemble", "operations[].contact.actions[].slave.pids")):
+                     ("assemble", "operations[].actions[].slave.pids")):
         check(f"카탈로그 {op}.{path} desc 가 블록 목록을 적는다",
               "block list" in cat_key(ops, op, path)["desc"])
 
