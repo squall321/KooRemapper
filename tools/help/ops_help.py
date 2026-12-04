@@ -329,6 +329,8 @@ operations:
           "★두께 셸(*ELEMENT_TSHELL)도 나눈다 — 카드의 N1-N8 만 새 절점으로(전엔 쓰기가 두께 셸을 고치지 않아 옛 절점에 묶인 채 새 절점만",
           "  묶음 · 접착 요소에 들었다). mode full 은 두께 셸이 있으면 rc 1(페리다이나믹 솔리드로 바꾸지 않는다 — 전엔 SECID 가 둘인 덱)",
           "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)",
+          "★full 은 _ORTHO · _DOF 변형을 제 카드에서 절점 줄만 새 절점으로(2026-12-04 — A · D · NS 그대로). 전엔 맨 *ELEMENT_SOLID 로 다시 써",
+          "  재질 방향(A · D)을 글 없이 버렸다(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
@@ -1522,6 +1524,8 @@ output: deck_applied.k
           "  SN1 · SN2 · `_ELBOW` 의 MN 은 공용 걸음이 읽는다(나눠 쓴 절점에 든다 — 11-07 밤부터 그 블록을 거절하지 않는다).",
           "  셸 · 솔리드 `_DOF` 의 스칼라 절점(NS — 칸 3 부터)도 리더가 읽어 나눠 쓴 절점에 든다(2026-12-04 — 전엔 그 블록이 있으면 다 거절) ·",
           "  NS 를 쓰는 `_DOF` 요소가 있는 PID 의 remesh 만 opaque_elements(그 PID) · *NODE_SCALAR 는 참조 없는 키워드(전엔 remesh · delete 를 막았다)",
+          "★remesh 와 _ORTHO(2026-12-04) — 그 PID 의 솔리드가 모두 같은 *ELEMENT_SOLID_ORTHO 방향(A · D)이면 조각 솔리드를 *ELEMENT_SOLID_ORTHO",
+          "  로 쓰고 카드마다 A · D 를 붙인다. 섞였거나 방향이 갈리면 opaque_elements(그 PID). 전엔 A · D 를 글 없이 버렸다(rc 0)",
           "  조각을 넣으려면 덱이 *END 로 끝나야 한다 — 넣는 카드(조각 · 새 셸 섹션)는 주 덱의 **첫** *END 앞에 한 벌만 둔다",
           "  (LS-DYNA 는 거기서 읽기를 멈춘다 — 예전엔 *END 가 둘인 덱에 두 벌 넣었다 · 11-07)",
           "조각의 절점 · 요소 번호는 덱 바닥(`id_floor` 의 node_start · elem_start 와 같은 값 — 보 · 이산 · 질량 요소까지) 위여야 한다 — 아래에",

@@ -2411,6 +2411,9 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   SECID 의 `*SECTION_SOLID_PERI` 를 더해 SECID 가 둘인 덱을 냈다).
 > - 4 절점 · 10 절점 **사면체끼리 붙은 면**도 찾습니다 — 이 전 판은 면 열쇠가 셋째 절점 차례에 따라 갈려(`{2,3,4,4}` · `{2,3,3,4}`)
 >   「no inter-part faces found」 였습니다.
+> - **full 은 `_ORTHO` · `_DOF` 를 지킵니다**(2026-12-04 · 8) — 절점 수 · 변환 옵션이 없는 변형(`_ORTHO` · `_DOF` · `_ORTHO_DOF`)은 제 카드에서
+>   절점 줄만 새 절점으로 바꿉니다(czm · mefem 과 같은 쓰기 길 — 같은 요소다 · A · D · NS 원문 그대로). 이 전 판은 지우고 같은 EID 로 맨
+>   `*ELEMENT_SOLID` 에 다시 넣어 A · D(재질 방향)를 글 없이 버렸습니다(종료 코드 0). 회귀 `test_disconnect_full_ortho.py`.
 > - 회귀 `test_second_order_tshell_ops.py`(D · U 26 항). 솔버로 재지 못했습니다(라이선스 만료).
 
 ---
@@ -7215,6 +7218,13 @@ PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절�
 넣기만 그 PID 에 NS 를 쓰는 `_DOF` 요소가 있으면 `opaque_elements`(그 PID — 조각 요소에 스칼라 절점을 물려줄 규칙이 없다). `*NODE_SCALAR` ·
 `_VALUE` 는 참조 없는 키워드다(NID · NDOF · 초기값뿐 — Vol_I 214753). 이 전 판은 `_DOF` 블록이 하나라도 있으면 덱을 고치는 줄을 다
 `opaque_elements` 로 거절했고, `*NODE_SCALAR` 가 있는 덱의 바꿔 넣기 · 지우기를 늘 `ref_unscanned` 로 거절했다.
+
+★**바꿔 넣기와 `_ORTHO`**(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 조각 요소는 한 부모 안에 놓이지 않는다(다시 짠 메시). 그 PID 의
+솔리드가 **모두** 같은 `*ELEMENT_SOLID_ORTHO`(다른 옵션 없음)이고 A · D 가 같으면(값 대조) 그 방향을 조각 솔리드에 물려준다 — 조각의 맨
+`*ELEMENT_SOLID` 블록을 `*ELEMENT_SOLID_ORTHO` 로 쓰고 카드마다 A · D 두 줄(원문)을 붙인다(restack · merge 의 「부모가 모두 같은 키워드 ·
+덧카드」 규칙과 같다). 맨 솔리드와 섞였거나 · 요소마다 A · D 가 다르거나 · `_ORTHO` 에 다른 옵션을 쌓았으면 물려줄 방향이 하나로 정해지지
+않아 그 PID 를 `opaque_elements` 로 거절한다(까닭에 셋 가운데 무엇인지). 이 전 판은 옛 요소를 지우며 A · D 를 글 없이 버렸다(종료 코드 0).
+회귀 `test_apply_carryover_plan.py` H-2m ~ H-2o.
 
 StepForge 권고 넷도 받는다(그쪽 `591d5b5` · D-681 · 사용자 결정 11-07 밤). 넷 다 LS-DYNA 가 덱을 읽는 꼴로 가른다.
 

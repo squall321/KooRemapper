@@ -776,6 +776,62 @@ def part_h(binary):
     rc, out, rep = apply_case(binary, d)
     check("★H-2l COMPOSITE 층 줄의 MID(%d — 같은 번호의 솔리드가 있다)를 EID 로 세지 않는다 — 옮기기 하나 rc 0(예전엔 eid_collision)" % se1,
           rc == 0 and rep.get("ok") is True and "eid_collision" not in kinds(rep), (rc, sorted(kinds(rep)), details(rep, "eid_collision")[:300]))
+    # ★바꿔 넣기와 `_ORTHO`(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 예전엔 옛 요소를 지우며 A · D(재질 방향)를 글 없이 버렸다(rc 0).
+    #   그 PID 의 솔리드가 모두 같은 `*ELEMENT_SOLID_ORTHO` 방향이면 조각 솔리드에 물려주고, 방향이 갈리거나 맨 솔리드와 섞였으면 거절한다
+    A_LINE, D_LINE = "%16.6f%16.6f%16.6f" % (0.0, 0.0, 1.0), "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0)
+
+    def ortho_pid6(d, every=None, leave_plain=0):
+        """PID 6 의 맨 솔리드 카드를 *ELEMENT_SOLID_ORTHO 블록(두 줄 꼴 + A · D)으로 옮긴다. every(k) 가 주면 k 째 요소의 D 를 바꾼다."""
+        p = os.path.join(d, "deck.k")
+        lines = open(p, encoding="utf-8").read().split("\n")
+        out, moved, blk = [], [], None
+        for ln in lines:
+            if ln.startswith("*"):
+                blk = ln.split()[0].upper()
+            if blk == "*ELEMENT_SOLID" and not ln.startswith(("*", "$")) and ln.strip() and int(ln[8:16]) == 6:
+                if leave_plain > 0:
+                    leave_plain -= 1
+                    out.append(ln)
+                    continue
+                moved.append(ln)
+                continue
+            out.append(ln)
+        text = "\n".join(out)
+        rows = []
+        for k, ln in enumerate(moved):
+            dl = D_LINE if not every or not every(k) else "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)
+            rows += [ln[:16], ln[16:80], A_LINE, dl]
+        write(p, text.replace("*END", "*ELEMENT_SOLID_ORTHO\n" + "\n".join(rows) + "\n*END"))
+        reseal(d)
+        return len(moved)
+
+    d = stage(EX, "h2m")
+    n6 = ortho_pid6(d)
+    keep_only(d, but=(6,))
+    rc, out, rep = apply_case(binary, d)
+    outk = os.path.join(d, "deck_applied.k")
+    orows = block_rows(outk, "*ELEMENT_SOLID_ORTHO") if rc == 0 else []
+    cards, r = [], 0
+    while r < len(orows):   # 카드 — 옛 한 줄 꼴(EID PID N1-N8) + A · D, 또는 두 줄 꼴(EID PID / 절점) + A · D
+        n = 3 if len(orows[r]) > 16 else 4
+        cards.append(orows[r:r + n])
+        r += n
+    frag_e = len(block_rows(os.path.join(EX, "fragment_6.k"), "*ELEMENT_SOLID"))
+    check("★H-2m remesh PID 6(솔리드 %d 개가 모두 같은 *ELEMENT_SOLID_ORTHO 방향) — rc 0 · 조각 솔리드 %d 개가 *ELEMENT_SOLID_ORTHO 에 카드마다 A · D 그대로"
+          % (n6, frag_e),
+          rc == 0 and rep.get("ok") is True and frag_e > 0 and len(cards) == frag_e and
+          all(int(c[0][8:16]) == 6 and c[-2] == A_LINE and c[-1] == D_LINE for c in cards),
+          (rc, sorted(kinds(rep)), len(cards), frag_e, cards[:1], details(rep, "opaque_elements")[:200]))
+    check("H-2m 산출의 맨 *ELEMENT_SOLID 에 PID 6 카드가 없다(조각은 다 ORTHO 블록에)",
+          rc == 0 and not [l for l in block_rows(outk, "*ELEMENT_SOLID") if l[8:16].strip() == "6"])
+    for tag, kw, what in (("h2n", dict(every=lambda k: k == 3), "요소마다 A · D 가 다르다"), ("h2o", dict(leave_plain=2), "맨 솔리드")):
+        d = stage(EX, tag)
+        ortho_pid6(d, **kw)
+        keep_only(d, but=(6,))
+        rc, out, rep = apply_case(binary, d)
+        refused("★H-%s remesh PID 6 — `_ORTHO` 방향을 하나로 못 정한다(%s) → opaque_elements(PID 6)" % (tag[1:], what), rc, out, rep, d, "opaque_elements", 6)
+        check("H-%s 까닭에 `_ORTHO` · 「%s」" % (tag[1:], what), "_ORTHO" in details(rep, "opaque_elements") and what in details(rep, "opaque_elements"),
+              details(rep, "opaque_elements")[:300])
     d = stage(EX, "h2c")
     add_before_end(d, "*ELEMENT_MASS_PART\n%8d%16.6e%16.6e\n" % (7, 0.001, 0.0))   # 절점 칸이 없다(ID ADDMASS FINMASS …)
     rc, out, rep = apply_case(binary, d)

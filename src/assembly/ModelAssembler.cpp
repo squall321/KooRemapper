@@ -9689,6 +9689,19 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 newNodeIds[7] = newNodeIds[6];  // n8=n7
             }
 
+            // ★`_ORTHO` · `_DOF` 변형(절점 수 · 변환 옵션이 없는 것)은 제 카드에서 절점 줄만 새 절점으로(2026-12-04 · 사용자 결정 「열셋 모두
+            //   고친다」 8 — 같은 요소다: czm · mefem 과 같은 쓰기 길 · modifiedElementNodes_). 예전엔 지우고 같은 EID 로 맨 *ELEMENT_SOLID 에 다시
+            //   넣어 ORTHO 의 A · D(재질 방향) · DOF 의 NS 를 글 없이 버렸다. 이 op 의 앞 단계가 지은 변형 자식(addedVariantFrom_)도 제자리에서
+            const int vsrc = ed.fromAdded ? (addedVariantFrom_.count(eid) ? addedVariantFrom_.at(eid) : 0) : (baseMesh_.variantOf(eid) ? eid : 0);
+            bool keepVariant = false;
+            if (vsrc) {
+                const auto* v = baseMesh_.variantOf(vsrc);
+                if (v && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size()) {
+                    const ElementKeywordInfo vi = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
+                    keepVariant = vi.family == ElemFamily::SOLID && vi.optionNodes == 0 && !vi.conversion && !baseMesh_.allNodesOf(vsrc);
+                }
+            }
+            if (keepVariant) { updateElemNodes(eid, newNodeIds); continue; }
             removedElementIds_.insert(eid);
             ElementType etype = ed.isTet ? ElementType::TET4 : (ed.isPenta ? ElementType::PENTA6 : ElementType::HEX8);
             addedElements_.push_back({eid, ed.pid, newNodeIds, etype, false});
