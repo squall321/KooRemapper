@@ -3,8 +3,10 @@
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 06_dual_prestress
 
-E: 12000.0
-nu: 0.28
+# assemble 은 재질을 material: 아래에서만 읽는다(맨 위 E · nu 는 모르는 키라 쓰지 않았다 · 2026-12-04)
+material:
+  E: 12000.0
+  nu: 0.28
 
 operations:
   - type: offset
