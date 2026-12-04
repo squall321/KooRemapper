@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models import Campaign, User
 from app.modules.campaigns import analysis as A
 from app.modules.campaigns import angles as G
+from app.modules.campaigns import health as H
 from app.modules.campaigns import hotspots as HS
 from app.modules.campaigns import services as svc
 from app.modules.campaigns import sphere as SP
@@ -789,6 +790,20 @@ class SettingsPatch(_Strict):
     sites: list[SiteItem] | None = Field(default=None, max_length=_ROWS_MAX)
     pair_rule: PairRuleBody | None = None
     frame_offset: FrameOffsetBody | None = None
+
+
+@router.get("/{campaign_id}/settings")
+async def get_campaign_settings(campaign_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """캠페인 설정 일곱 구역의 지금 값 — `PATCH /campaigns/{id}/settings` 가 받는 꼴 그대로라 그대로 고쳐 돌려보낼 수 있다(콘솔 설정 폼).
+
+    문턱은 묶음(values · ref · changed · defaults — PATCH 에는 values 를 보낸다), 필수 추출은 저장한 목록(없으면 null), 무리 · 기준값 ·
+    자리는 저장한 목록(없으면 빈 목록 · 자리는 자리 지표 포함), 쌍 규칙 · 이동값은 없으면 null. 읽기만 한다 — MCP 도구는 없다(구역마다의
+    읽기 도구가 같은 값을 다른 응답에 싣는다)."""
+    c = await _campaign(db, user, campaign_id)
+    return ok({"campaign_id": campaign_id, "sections": list(SETTING_SECTIONS), "health_thresholds": H.bundle(c.health_thresholds),
+               "required_extractions": c.required_extractions, "part_groups": await A.part_groups(db, c.id),
+               "criteria": await A.criteria(db, c.id), "sites": await A.sites(db, c.id), "pair_rule": c.pair_rule,
+               "frame_offset": c.frame_offset, "environment": settings.environment})
 
 
 @router.patch("/{campaign_id}/settings")
