@@ -369,7 +369,8 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
             props.update({k: v for k, v in keep.items() if v is not None})
         obj.properties = {**(obj.properties or {}), **props}
         obj.label = f"{task_key} {code}"
-        # 되살리는 판은 접힌 표지도 걷는다 — 합친 과제 옮기기가 접은 판(합쳐진 과제명 그대로 들어온 리포트가 글자 그대로 잇는다)이 살아 있는데
+        # 되살리는 판은 접힌 표지도 걷는다 — 합친 과제 옮기기가 접은 판(과제·개정 기능이 꺼진 박스에 합쳐진 과제명 그대로 들어온 리포트가
+        # 글자 그대로 잇는다 — 켜져 있으면 그 이름은 합친 곳으로 풀린다, 12-03 F-12)이 살아 있는데
         # 「합쳐졌다」 고 말했다(재검토 11-14 F-12). 합친 과제 목록이 다시 세고 관리자가 다시 옮긴다
         obj.deleted, obj.merged_into = False, None
     await db.flush()
@@ -445,7 +446,8 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
     리포트들이 서로 다른 표시를 가질 수 있고, 기계가 만든 판의 `rev_source` 는 그 판에 **마지막으로 쓴** 쪽의 것이다(재검토 11-14 —
     예전 글은 「판의 `rev_source` 도 같다」 였다).
     사람이 이미 정한 개정은 **건드리지 않는다**(`set_revision` 의 `kept_manual`). 사람이 끊은 리포트는 수동 메타를 고쳐도
-    **다시 잇지 않는다** — `set_revision` 이 `unlinked` 로 거절하고, 메타 고침 자체는 그대로 저장된다(11-11).
+    **다시 잇지 않는다** — `set_revision` 이 `unlinked` 로 거절하고, 메타 고침 자체는 그대로 저장된다(11-11). 허브가 합쳤거나 옮긴 과제의
+    판에 이미 이어진 리포트도 옮기지 않는다(`kept_merged` — 자동 잇기와 같은 판정, 12-03).
     """
     from app.shared.features import ontology_enabled
 
@@ -479,6 +481,13 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
         OntoRelation.src_key == str(report.id), OntoRelation.deleted.is_(False)))).scalars().all())
     if live == {target} and not await _dead_revisions(db, [target]):
         return {"ok": True, "key": target, "already": True}
+    if await _revisions_of_merged_tasks(db, live - {target}):
+        # 이미 합쳐진(다른 타입으로 옮겨진) 과제의 판에 이어진 리포트는 옮기지 않는다 — 이름이 합친 곳으로 풀려도(별칭 · 합친 과제의 제 이름)
+        # 그것은 새로 잇는 리포트에만 쓴다(사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」 · F-12 — 자동 잇기의 `kept_merged` 와 같은
+        # 판정). 메타를 다시 저장해도 그 자리에 남고 관리자가 「합친 과제 옮기기」 로 옮긴다
+        return {"ok": False, "error": "kept_merged",
+                "detail": "이 리포트가 이어진 판의 과제를 허브가 합쳤거나 옮겼다 — 기계는 옮기지 않는다(관리자가 합친 과제 옮기기로 "
+                          "옮기거나 사람이 다시 확정한다)"}
     return await set_revision(db, report, task_key=key, code=code, source=SOURCE_RULE)
 
 
@@ -678,6 +687,8 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
     다른 일이다 — 이 이름이 어느 과제를 말하는지만 푼다. 그래서 합친 곳을 따르는 것은 **아직 안 이은** 리포트를 이을 때뿐이다 — 그 이름의
     리포트가 이미 합쳐진 과제의 판에 이어져 있으면 자동 잇기는 옮기지 않는다(`auto_link_tasks` 의 `kept_merged` — 사용자 결정 12-03
     「이미 이어진 것은 옮기지 않는다」, 관리자가 합친 과제 옮기기로 옮긴다).
+    ★허브가 합친 과제의 **제 이름**(과제명)도 합친 곳으로 따라간다(사용자 결정 12-03 F-12 — 별칭과 같다, 원천 이름은 `exact`). 예전엔
+    지워진 이름이라 허브가 모르는 이름으로 보아 인제스트 때 잇기가 글자 그대로의 옛 판에 이었다. 이것도 **아직 안 이은** 리포트에만 쓴다.
     ★따라갈 곳이 없으면(허브에서 지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 합친 곳도 살아 있지 않음) `alias_missing` — 엇갈림이다. 다른
     원천이 한 과제로 맞아도 잇지 않는다. 그 끝은 **까닭과 함께 후보**로 보인다(`candidates_for` — 사용자 결정 D10 ①, 저절로 잇지 않는다.
     예전엔 고를 수 없다고 후보에서 뺐다). 그 별칭**만** 맞는 이름은 거울의 과제를 가리키는 원천이 없다 — 자동 잇기 · 미리 보기는 잇지 않고
@@ -692,6 +703,15 @@ async def exact_matches(db, free: str) -> list[tuple[str, str]]:
         select(OntoObject.key).where(*live, OntoObject.key == free))).scalars()]
     out += [(k, "task_code") for k in (await db.execute(select(OntoObject.key).where(
         *live, OntoObject.properties["task_code"].astext == free).order_by(OntoObject.key))).scalars()]
+    if not out:
+        # 허브가 **합친** 과제의 제 이름(과제명) — 합친 곳으로 따라간다(끝까지 · 사용자 결정 12-03 F-12, 별칭의 D10 ① 과 같다). 원천 이름은
+        # 그대로 `exact` 다(별칭이 따라가도 `alias` 인 것과 같다). 새로 잇는 리포트에만 쓴다 — 이미 그 과제의 판에 이어진 리포트는 기계 잇기가
+        # 옮기지 않는다(`kept_merged` — 관리자가 「합친 과제 옮기기」 로). 합친 곳이 살아 있지 않거나 안 보이는 행이면 따르지 않는다
+        gone = await _hub_task(db, free)
+        if gone is not None and gone.deleted and gone.merged_into and not gone.hidden:
+            end, last = await _merge_end(db, free)
+            if last is not None and not last.deleted:
+                out.append((end, "exact"))
     now = await current_key(db, TYPE_TASK, free)
     if now != free and await task_exists(db, now):
         out.append((now, "previous_key"))
@@ -1078,7 +1098,7 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
                         안 이은 리포트에만 쓴다. 사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」). 관리자가 「합친 과제 옮기기」 로
                         옮긴다(10-30 「알리고 사람이 옮긴다」 — 다른 타입으로 옮긴 과제는 사람이 그쪽 과제로 다시 확정한다, 11-30) —
                         관리 화면의 합친 과제 목록(`merged_tasks` — 옮긴 과제도 든다)이 그 판 · 리포트를 센다.
-                        과제명 그대로 적힌 리포트(합친 뒤엔 아무 과제로도 안 풀린다)와 같은 자리에 남는다
+                        합쳐진 과제명 그대로 적힌 리포트도 같다 — 그 이름도 합친 곳으로 풀리지만(12-03 F-12) 옮기지 않는다
       `skipped_no_code` 과제는 풀렸는데 개정 코드가 없다 — 만들어 내지 않는다
     `report_ids` 를 주면 그 리포트만(반입 뒤 — 반입은 과제 · 별칭을 바꾸지 않아 다른 리포트의 판정은 그대로다), 비우면 전부
     (받기 뒤 — 과제 · 별칭이 바뀌면 어느 리포트든 새로 풀릴 수 있고, 지난번에 못 이은 것도 다시 본다). 받기 잠금 · 커밋은

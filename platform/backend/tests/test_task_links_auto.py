@@ -1533,10 +1533,10 @@ async def test_an_alias_follows_a_renamed_task_and_a_merged_one_but_not_a_delete
 
 async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the_admin_moves_it(db):
     """사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」 — 별칭의 끝이 합쳐진 과제면 그 이름은 합친 곳으로 풀리지만(D10 ①), 그것은 아직 안
-    이은 리포트를 이을 때뿐이다. 이미 합쳐진 과제의 판에 이어진 리포트는 받기 뒤 자동 잇기 · 일괄 적용이 옮기지 않고 `kept_merged` 로 센다 —
-    과제명 그대로 적힌 리포트(합친 뒤엔 아무 데로도 안 풀린다)와 같은 자리에 남고, 관리 화면의 합친 과제 목록이 둘 다 세며, 관리자가 「합친
-    과제 옮기기」 로 옮긴다(10-30 「알리고 사람이 옮긴다」). 예전(042edcfc 뒤)엔 별칭으로 적힌 리포트만 조용히 합친 곳의 새 판으로 옮겨져
-    같은 판의 리포트가 둘로 갈렸다(검토 rv_beta2 탐침 4)."""
+    이은 리포트를 이을 때뿐이다. 이미 합쳐진 과제의 판에 이어진 리포트는 받기 뒤 자동 잇기 · 일괄 적용 · 메타 다시 저장이 옮기지 않고
+    `kept_merged` 로 센다 — 합쳐진 과제명 그대로 적힌 리포트도 같다(그 이름도 합친 곳으로 풀린다 — 12-03 F-12, 예전엔 아무 데로도 안 풀려
+    못 붙임이었다). 관리 화면의 합친 과제 목록이 둘 다 세며, 관리자가 「합친 과제 옮기기」 로 옮긴다(10-30 「알리고 사람이 옮긴다」).
+    예전(042edcfc 뒤)엔 별칭으로 적힌 리포트만 조용히 합친 곳의 새 판으로 옮겨져 같은 판의 리포트가 둘로 갈렸다(검토 rv_beta2 탐침 4)."""
     t = _tag()
     a, c, word = f"ALA-{t}", f"ALC-{t}", f"별칭M-{t}"
     try:
@@ -1551,11 +1551,14 @@ async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the
         await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "deleted": True, "merged_into": c, "status": "active",
                                                       "updated_at": "T2"}])
         assert await onto.resolve_task(db, word) == (c, "alias"), "이름 풀기는 그대로 합친 곳을 따른다(D10 ①)"
+        assert await onto.resolve_task(db, a) == (c, "exact"), "합쳐진 과제의 제 이름도 합친 곳을 따른다(12-03 F-12)"
         seen = await onto.plan_task_links(db, scope=ImpactReport.id.in_([r1.id, r2.id]), count_kept=True)
-        assert seen["counts"]["kept_merged"] == 1, seen["counts"]       # 미리 보기도 적용 · 자동 잇기와 같은 수를 낸다
+        assert seen["counts"]["kept_merged"] == 2, seen["counts"]       # 미리 보기도 적용 · 자동 잇기와 같은 수를 낸다
 
         got = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id])
-        assert (got["linked"], got["kept_merged"], got["already"], got["unmatched"]) == (0, 1, 0, 1), got
+        assert (got["linked"], got["kept_merged"], got["already"], got["unmatched"]) == (0, 2, 0, 0), got
+        for r in (r1, r2):                      # 메타를 다시 저장해도(인제스트 · 메타 고침의 잇기) 옮기지 않는다
+            assert (await onto.link_from_eng_meta(db, r))["error"] == "kept_merged"
         assert await _linked(db, r1.id) == [f"{a}@dv1"] and await _linked(db, r2.id) == [f"{a}@dv1"], "합친 곳으로 옮겼다"
         assert await _rev(db, f"{c}@dv1") is None, "합친 곳에 새 판을 만들었다"
         applied = await onto.apply_task_links(db, only=[word])          # 관리자 일괄 적용도 같은 길 — 옮기지 않는다
@@ -1569,23 +1572,29 @@ async def test_a_report_already_on_a_merged_tasks_revision_stays_there_until_the
         assert await _linked(db, r3.id) == [f"{c}@dv2"]
         r4 = await _rep(db, s, project=word, code="dv1")
         assert (await onto.link_from_eng_meta(db, r4))["key"] == f"{c}@dv1"
+        r5 = await _rep(db, s, project=a, code="dv3")           # 합쳐진 과제명으로 새로 들어온 리포트도 합친 곳에(12-03 F-12)
+        assert (await onto.link_from_eng_meta(db, r5))["key"] == f"{c}@dv3"
+        assert await _rev(db, f"{a}@dv3") is None, "합쳐진 과제명 글자 그대로의 판을 만들었다"
 
         # 관리자가 옮기면 둘 다 합친 곳의 판에 모이고, 다음 자동 잇기는 쓰지 않는다
         moved = await onto.move_merged_task(db, a, by="admin@x")
         assert moved["ok"], moved
         for r in (r1, r2, r4):
             assert await _linked(db, r.id) == [f"{c}@dv1"], r.id
-        again = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id, r3.id, r4.id])
-        assert (again["linked"], again["kept_merged"], again["already"]) == (0, 0, 3), again
+        again = await onto.auto_link_tasks(db, report_ids=[r1.id, r2.id, r3.id, r4.id, r5.id])
+        assert (again["linked"], again["kept_merged"], again["already"]) == (0, 0, 5), again
     finally:
         await db.rollback()
 
 
-async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revision_as_merged(db):
-    """합친 과제를 옮겨 그 판(A@dv1)이 합친 곳의 판(B@dv1)으로 접힌 뒤에, 리포트가 아직 합쳐진 과제명 A 로 들어오면 — A 는 허브에서 지워진
-    이름이라 글자 그대로 A@dv1 에 잇는다(그 이름을 합친 곳으로 따라갈지는 결정 거리). 그때 접힌 판을 되살리며 `merged_into` 를 남겨,
-    살아 있는 판이 「B@dv1 로 합쳐졌다」 고 말했다(재검토 11-14 F-12). 이제 되살린 판은 합쳐진 표지를 걷는다 — 관리 화면의 합친 과제
-    목록이 A 를 다시 보이고 관리자가 다시 옮긴다(10-30 「알리고 사람이 옮긴다」)."""
+@pytest.mark.parametrize("switch", ["on", "off"])
+async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revision_as_merged(db, monkeypatch, switch):
+    """합친 과제를 옮겨 그 판(A@dv1)이 합친 곳의 판(B@dv1)으로 접힌 뒤에, 리포트가 아직 합쳐진 과제명 A 로 들어오면 — 과제·개정 기능이
+    켜져 있으면 그 이름은 합친 곳으로 풀려 B@dv1 에 잇는다(사용자 결정 12-03 F-12 — 새로 잇는 리포트만. 접힌 판은 접힌 채다). 꺼진 박스는
+    거울로 판정하지 않아 글자 그대로 A@dv1 에 잇는다 — 그때 접힌 판을 되살리며 `merged_into` 를 남겨, 살아 있는 판이 「B@dv1 로
+    합쳐졌다」 고 말했다(재검토 11-14 F-12). 되살린 판은 합쳐진 표지를 걷는다 — 관리 화면의 합친 과제 목록이 A 를 다시 보이고 관리자가 다시
+    옮긴다(10-30 「알리고 사람이 옮긴다」)."""
+    from app.config import settings
     t = _tag()
     a, b = f"F12A-{t}", f"F12B-{t}"
     try:
@@ -1603,6 +1612,11 @@ async def test_an_ingest_naming_a_merged_task_does_not_revive_its_folded_revisio
         assert folded.deleted and folded.merged_into == f"{b}@dv1", "이 시험은 A@dv1 을 B@dv1 로 접는다"
 
         r2 = await _rep(db, s, project=a, code="dv1")              # 아직 합쳐진 과제명으로 들어온 리포트
+        if switch == "on":
+            assert (await onto.link_from_eng_meta(db, r2))["key"] == f"{b}@dv1", "합쳐진 과제명이 합친 곳을 따르지 않았다"
+            assert (folded.deleted, folded.merged_into) == (True, f"{b}@dv1"), "접힌 판을 되살렸다"
+            return
+        monkeypatch.setattr(settings, "ontology", "0")             # 꺼진 박스 — 거울로 판정하지 않고 글자 그대로
         assert (await onto.link_from_eng_meta(db, r2))["key"] == f"{a}@dv1"
         back = await _rev(db, f"{a}@dv1")
         assert (back.deleted, back.merged_into) == (False, None), (back.deleted, back.merged_into)
@@ -1828,8 +1842,8 @@ async def test_a_line_resolved_by_task_code_or_alias_is_not_a_mismatch(db):
 
 async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db):
     """허브가 과제명을 바꿨거나 합친 사실은 여전히 그대로 말한다(`renamed` · `merged`) — 「풀리는 과제의 판이면 어긋남이 아니다」 가 그
-    알림을 삼키지 않는다. 옛 과제명은 허브에서 풀리는 이름이라 `rule` 로 잇고, 합쳐 없어진 과제명은 허브가 풀어 주지 않는 이름이라
-    예전처럼 글자 그대로 잇는다(합친 과제는 알리고 사람이 옮긴다 — 10-30)."""
+    알림을 삼키지 않는다. 옛 과제명은 허브에서 풀리는 이름이라 `rule` 로 잇고, 합쳐 없어진 과제명도 새로 잇는 리포트는 합친 곳으로 풀어
+    `rule` 로 잇는다(사용자 결정 12-03 F-12 — 예전엔 글자 그대로 옛 판에 이었다. 이미 이어진 판은 알리고 사람이 옮긴다 — 10-30)."""
     t = _tag()
     a, b, m, n = f"AL-{t}", f"ALN-{t}", f"ALM-{t}", f"ALT-{t}"
     try:
@@ -1851,10 +1865,9 @@ async def test_renamed_and_merged_names_are_still_reported_on_a_machine_line(db)
                                                       "updated_at": "T2"}])
         r2 = await _rep(db, s, project=m, code="dv1")
         got2 = await onto.link_from_eng_meta(db, r2)
-        assert got2["ok"] and got2["key"] == f"{m}@dv1", got2       # 합쳐 없어진 이름 — 글자 그대로(예전과 같다)
-        assert (await onto.linked_revision(db, r2))["source"] == "eng_meta"
-        moved = await onto.move_merged_task(db, m, by="admin@x")
-        assert moved["ok"], moved
+        assert got2["ok"] and got2["key"] == f"{n}@dv1", got2       # 합쳐 없어진 이름 — 새로 잇는 리포트는 합친 곳으로(12-03 F-12)
+        assert (await onto.linked_revision(db, r2))["source"] == onto.SOURCE_RULE
+        assert await _rev(db, f"{m}@dv1") is None, "합쳐 없어진 이름 글자 그대로의 판을 만들었다"
         assert await _linked(db, r2.id) == [f"{n}@dv1"]
         mm2 = await onto.mismatch(db, r2)
         assert mm2 and mm2["kind"] == "merged", mm2
