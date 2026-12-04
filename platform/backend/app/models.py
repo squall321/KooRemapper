@@ -386,6 +386,11 @@ class OntoObject(Base):
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # 우리 개정(dev_revision)이 **지금 key 를 얻은 때** — 만들 때 · 걷힌 판을 되살릴 때 · 다른 과제에서 옮겨 올 때(이름 바뀜 · 합친 과제
+    # 옮기기) 찍는다(0034). 허브가 그 과제의 이름 바뀜을 처음 받은 때(`onto_previous_keys.seen_at`)보다 앞이면 이름 바뀜을 따라가고, 뒤면
+    # 다시 쓴 옛 key 의 것으로 남는다(사용자 결정 12-04 「판이 만들어진 때로 가른다」). 비어 있으면(0034 를 올린 뒤 재기동 전에 옛 코드가
+    # 만든 판) 만든 때(`synced_at`)로 본다. 허브 거울 · 해석 행은 비어 있다.
+    keyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OntoRelation(Base):
@@ -469,6 +474,11 @@ class OntoAlias(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # 이 별칭이 **지금 key 를 가리키게 된 때** — 붙일 때 · 다른 과제로 고쳐 붙일 때 · 옮겨질 때(이름 바뀜 · 합친 과제 옮기기). 붙인 때
+    # (`confirmed_at` — 되짚기 기록)는 그대로 두고 이 칸만 바뀐다. 개정의 `keyed_at` 과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(0034).
+    keyed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class OntoPreviousKey(Base):
@@ -483,6 +493,9 @@ class OntoPreviousKey(Base):
     type_slug: Mapped[str] = mapped_column(String(80), primary_key=True)
     old_key: Mapped[str] = mapped_column(String(300), primary_key=True)
     key: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    # 이 옛 key 의 이름 바뀜을 우리 박스가 **처음 받은 때** — 같은 것을 다시 받아도(허브는 옛 식별자를 늘 함께 보낸다) 고쳐 쓰지 않는다.
+    # A→B→C 로 이어 바뀌면 A 는 처음 그대로, 옛 key 가 다른 것의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로 다시 센다(`sp_core._rekey`).
+    # 우리 개정 · 별칭은 이것보다 먼저 지금 key 를 얻은 것만 따라간다(0034 — 예전엔 받을 때마다 고쳐 썼다)
     seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

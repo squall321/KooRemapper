@@ -569,7 +569,8 @@ async def test_a_deprecated_or_deleted_reuse_of_an_old_key_does_not_hide_the_ren
     """사용자 결정 12-03 13e — A→B 로 바뀐 뒤 허브가 A 를 다시 쓴 행이 그만 쓴 것이거나 그냥 지워진 것(합침 · 옮김 표시 없음 — 있으면 다음
     시험)이면 이름 바뀜을 가리지 않는다. 층 2 는 우리 A@dv1 을 B 로 옮기고(같은 개정 행), A 라는 이름은 B 로 푼다(옛 과제명 — 살아 있는
     과제가 정한다). 예전엔 어떤 허브 행이든 A 로 있으면 이름 바뀜을 빼 A@dv1 이 옛 이름에 남았고, 그만 쓴 A 면 새 리포트도 그만 쓴 A 에
-    이었다."""
+    이었다. (12-04 「판이 만들어진 때로 가른다」 — A@dv1 은 이름 바뀜을 받기 전에 생긴 판이라 옮긴다. 재사용 기간에 생긴 판은 다시 쓴 행이
+    그만 썼거나 지워져도 옮기지 않는다 — 13e 는 이름 풀기(A 라는 이름)에만 남는다, 아래 시험)"""
     t = _tag()
     a, b = f"L2A-{t}", f"L2B-{t}"
     try:
@@ -599,7 +600,8 @@ async def test_a_merged_or_moved_reuse_of_an_old_key_hides_the_rename(db, reuse)
     확정 ③ 허브가 다시 쓴 A 를 C 로 합친다(또는 다른 타입으로 옮긴다). 층 2 는 A@dv2 를 B 로 옮기지 않고 「합친 과제 A → C」 로 알린다(10-30
     「알리고 사람이 옮긴다」). A 라는 이름으로 새로 들어오는 리포트는 F-12 대로 합친 곳 C 로 간다. 예전엔 합쳐진 재사용 행을 그냥 지운 행처럼
     보아(13e) 사람 확정까지 B@dv2 로 저절로 옮겼고 알림이 사라졌으며, 새 A 리포트는 B 에 「exact」 로 이었다(최종 검토 12-04). 그만 쓴 ·
-    그냥 지운 재사용은 앞 시험 그대로 이름 바뀜을 가리지 않는다."""
+    그냥 지운 재사용은 앞 시험 그대로 이름 바뀜을 가리지 않는다. (12-04 「판이 만들어진 때로 가른다」 — A@dv2 를 옮기지 않는 까닭은 이제
+    가림이 아니라 이름 바뀜을 받은 뒤에 생긴 판이라서다. 가림은 이름 풀기에만 쓴다)"""
     t = _tag()
     a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
     there = f"plm_moved_{t[-8:]}"
@@ -632,6 +634,189 @@ async def test_a_merged_or_moved_reuse_of_an_old_key_hides_the_rename(db, reuse)
         else:
             assert (waiting[0]["moved_to"], waiting[0]["movable"]) == (there, False), waiting
             assert await onto.exact_matches(db, a) == [], "다른 타입으로 옮긴 A 를 이름 바뀜 쪽으로 풀었다"
+    finally:
+        await db.rollback()
+
+
+async def _on(db, rid: str) -> list[str]:
+    """이 리포트가 지금 이어진 판(살아 있는 선)."""
+    return sorted((await db.execute(select(OntoRelation.dst_key).where(
+        OntoRelation.relation == onto.REL_MEASURED, OntoRelation.src_key == rid,
+        OntoRelation.deleted.is_(False)))).scalars().all())
+
+
+async def _alias_key(db, word: str) -> str | None:
+    return (await db.execute(select(OntoAlias.key).where(OntoAlias.alias == word))).scalar_one_or_none()
+
+
+# ── 판이 만들어진 때로 가른다(사용자 결정 12-04) — 이름 바뀜을 처음 받기 전에 생긴 것만 따라간다 ─────────────────────────
+
+@pytest.mark.parametrize("reflect_between", [False, True])
+async def test_a_rename_and_a_merged_reuse_arriving_together_send_the_original_revision_to_the_rename(db, reflect_between):
+    """사용자 결정 12-04 「판이 만들어진 때로 가른다」 ① — 과제 A → B 이름 바뀜과 A 를 다시 쓴 행의 합침(A → C)이 반영 한 번 사이에 함께
+    오면(반영이 미뤄졌거나 깨졌거나 오래 안 받았다) 원래 A 의 판 · 별칭(이름 바뀜을 처음 받기 전에 생김)은 B 로 간다. 예전엔 합친 재사용이
+    이름 바뀜을 가려 그 판이 「합친 과제 A → C」 로 떴고 관리자 옮기기가 C 로 보냈다(고침 커밋 적대 검토 12-04 RVX10). 반영이 그 사이에
+    돌았던 꼴도 같다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    word = f"에이-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, c)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")                                          # 원래 A 의 판(사람 확정)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]    # 원래 A 를 가리키는 별칭
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        if reflect_between:
+            await onto.reflect_after_sync(db)
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": c, "updated_at": "T4"})
+        got = await onto.reflect_after_sync(db)
+        assert await _on(db, rep1.id) == [f"{b}@dv1"], ("원래 A 의 판을 이름 바뀜 쪽으로 옮기지 않았다", got)
+        assert await _alias_key(db, word) == b, "원래 A 를 가리키던 별칭을 이름 바뀜 쪽으로 옮기지 않았다"
+        assert a not in [m["key"] for m in await onto.merged_tasks(db)], "원래 A 의 것을 「합친 과제」 로 알렸다"
+        moved = await onto.move_merged_task(db, a, by="admin")
+        assert await _on(db, rep1.id) == [f"{b}@dv1"], ("관리자 옮기기가 원래 A 의 판을 합친 곳으로 보냈다", moved)
+        assert await _alias_key(db, word) == b, moved
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("blip", ["hidden", "deprecated", "deleted"])
+async def test_a_revision_made_in_the_reuse_period_stays_when_the_reuse_blinks(db, blip):
+    """사용자 결정 12-04 ② — 허브가 A → B 로 바꾼 뒤 A 를 다시 쓰고 사람이 리포트를 A@dv2 에 확정했다(재사용 기간의 판 · 별칭). 그 재사용이
+    받기 한 번 동안 안 보이거나(hidden) 그만 쓰거나(deprecated) 그냥 지워져도 반영은 그것을 B 로 옮기지 않는다. 예전엔 그 받기의 반영이
+    가림이 풀린 이름 바뀜을 따라 사람 확정을 B@dv2 로 옮겼고 재사용이 되돌아와도 돌아오지 않았다(RVX6 — 13e 는 이제 새로 A 로 들어오는
+    리포트에만 남는다). 재사용이 그 뒤 합쳐지면 「합친 과제 A → C」 로 알리고 관리자 옮기기가 그 판 · 별칭을 C 로 보낸다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    word = f"재에이-{t}"
+    try:
+        await _task(db, a)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)                                       # A@dv1 → B@dv1
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})      # 허브가 A 를 다시 쓴다
+        rep2 = _report(project=a, code="dv2")
+        k2 = await _rev(db, rep2, a, "dv2")                                     # 재사용 A 의 판(사람 확정)
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim@x"))["ok"]    # 재사용 A 를 가리키는 별칭
+        await _task(db, c)
+        if blip == "hidden":
+            await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "hidden": True, "updated_at": "T4"}])
+        else:
+            await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T4",
+                                            **({"status": "deprecated"} if blip == "deprecated" else {"deleted": True})})
+        during = await onto.reflect_after_sync(db)
+        assert await _on(db, rep2.id) == [k2] and await _rev_obj(db, f"{b}@dv2") is None, \
+            (f"재사용이 {blip} 인 받기에 재사용 기간의 판을 B 로 옮겼다", during)
+        assert await _alias_key(db, word) == a, f"재사용이 {blip} 인 받기에 재사용 A 의 별칭을 B 로 옮겼다"
+        await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": c, "updated_at": "T5"})
+        await onto.reflect_after_sync(db)
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and (waiting[0]["revisions"], waiting[0]["aliases"], waiting[0]["into"]) == ([k2], 1, c), waiting
+        assert (await onto.move_merged_task(db, a, by="admin"))["ok"]
+        assert (await _on(db, rep2.id), await _on(db, rep1.id)) == ([f"{c}@dv2"], [f"{b}@dv1"])
+        assert await _alias_key(db, word) == c
+    finally:
+        await db.rollback()
+
+
+async def test_the_merged_task_list_and_move_take_only_what_the_reuse_made(db):
+    """사용자 결정 12-04 — 합친 과제 알림 · 옮기기도 반영과 같은 규칙이다. 원래 A 의 판(이름 바뀜을 처음 받기 전에 생김)이 아직 옮겨지지
+    않았는데(반영이 미뤄졌다) 다시 쓴 A 가 합쳐지면, 목록은 재사용이 만든 판만 「A → C」 로 세고 관리자 옮기기도 그것만 C 로 보낸다. 원래 판은
+    다음 반영이 B 로 옮긴다. 예전엔 목록이 둘 다 세고 옮기기가 둘 다 C 로 보냈다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, c)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")                                          # 원래 A 의 판
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})      # 반영 전에 다시 쓴다
+        rep2 = _report(project=a, code="dv2")
+        k2 = await _rev(db, rep2, a, "dv2")                                     # 재사용 A 의 판
+        await _hub(db, onto.TYPE_TASK, {"key": a, "deleted": True, "merged_into": c, "updated_at": "T4"})
+        waiting = [m for m in await onto.merged_tasks(db) if m["key"] == a]
+        assert waiting and waiting[0]["revisions"] == [k2], ("합친 과제 목록이 원래 A 의 판까지 셌다", waiting)
+        assert await onto._revisions_of_merged_tasks(db, [f"{a}@dv1", k2]) == {k2}, "자동 잇기가 원래 판을 합친 과제의 판으로 읽는다"
+        got = await onto.move_merged_task(db, a, by="admin")
+        assert got["ok"] and got["revisions"] == 1, got
+        assert (await _on(db, rep1.id), await _on(db, rep2.id)) == ([f"{a}@dv1"], [f"{c}@dv2"]), "원래 A 의 판을 합친 곳으로 보냈다"
+        await onto.reflect_after_sync(db)                                       # 다음 반영 — 원래 판은 이름 바뀜 쪽으로
+        assert (await _on(db, rep1.id), await _on(db, rep2.id)) == ([f"{b}@dv1"], [f"{c}@dv2"])
+    finally:
+        await db.rollback()
+
+
+async def test_a_chained_rename_keeps_the_first_time_of_the_old_key(db):
+    """사용자 결정 12-04 — A → B → C 로 이어 바뀌면 A 의 「처음 받은 때」 는 A → B 를 받은 때 그대로다(같은 것이 이어 바뀌었다). 그 사이 허브가
+    A 를 다시 써 생긴 판은 C 로 가지 않고, 원래 A 의 판(반영 전)은 C 로 간다. 예전엔 층 1 이 다시 쓴 A 의 거울 행을 C 로 옮겨(옛 식별자
+    목록에 A 가 있다) 가림이 풀렸고 두 판이 다 C 로 갔다."""
+    t = _tag()
+    a, b, c = f"L2A-{t}", f"L2B-{t}", f"L2C-{t}"
+    try:
+        await _task(db, a)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")                                          # 원래 A 의 판
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})      # 반영 전에 다시 쓴다
+        rep2 = _report(project=a, code="dv2")
+        k2 = await _rev(db, rep2, a, "dv2")                                     # 재사용 A 의 판
+        await _hub(db, onto.TYPE_TASK, {"key": c, "renamed_from": b, "previous_keys": [a, b], "updated_at": "T4"})
+        got = await onto.reflect_after_sync(db)
+        assert (await _on(db, rep1.id), await _on(db, rep2.id)) == ([f"{c}@dv1"], [k2]), got
+    finally:
+        await db.rollback()
+
+
+async def test_a_name_that_comes_back_counts_from_its_return(db):
+    """사용자 결정 12-04 — 이름이 갔다가 돌아오면(A → B → A) B → A 의 처음 받은 때로 센다. 돌아오기 전에 B 로 있던 판(원래 A 의 판)은 A 로
+    돌아오고, 그 뒤 허브가 B 를 다시 써 생긴 판은 B 에 남는다(재사용이 잠깐 안 보여도)."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        assert await _on(db, rep1.id) == [f"{b}@dv1"]
+        await _hub(db, onto.TYPE_TASK, {"key": a, "renamed_from": b, "previous_keys": [b], "updated_at": "T3"})
+        await onto.reflect_after_sync(db)
+        assert await _on(db, rep1.id) == [f"{a}@dv1"], "돌아온 이름으로 원래 판을 옮기지 않았다"
+        await _hub(db, onto.TYPE_TASK, {"key": b, "label": f"다시 쓴 {b}", "updated_at": "T4"})      # 허브가 B 를 다시 쓴다
+        rep2 = _report(project=b, code="pv1")
+        k5 = await _rev(db, rep2, b, "pv1")
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": b, "hidden": True, "updated_at": "T5"}])
+        await onto.reflect_after_sync(db)
+        assert (await _on(db, rep1.id), await _on(db, rep2.id)) == ([f"{a}@dv1"], [k5]), "다시 쓴 B 의 판을 A 로 옮겼다"
+    finally:
+        await db.rollback()
+
+
+@pytest.mark.parametrize("reuse", ["none", "deprecated", "live"])
+async def test_a_revision_made_on_a_name_that_resolves_to_the_rename_follows_it(db, reuse):
+    """사용자 결정 12-04 의 고른 읽기 — 「그 뒤(재사용 기간)에 만들어진 A 판은 재사용 A 의 것」 은 재사용이 그 이름을 가릴 때(살아 있는 ·
+    합쳐진 · 옮겨진 재사용)의 판이다. 이름 바뀜을 받은 뒤라도 그 이름이 바뀐 이름으로 풀리던 때(다시 쓴 행이 없거나 그만 썼거나 지웠다) 옛
+    이름으로 생긴 판(기능이 꺼진 박스의 글자 그대로 잇기 · 이름 바뀜을 받는 트랜잭션이 굳기 전에 옛 이름을 풀어 둔 확정)은 이름 바뀜의 것 —
+    다음 반영이 B 로 옮긴다(옛 이름으로 붙인 별칭이 따라가는 10-30 · F-05 와 같다)."""
+    t = _tag()
+    a, b = f"L2A-{t}", f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        if reuse != "none":
+            await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3",
+                                            **({"status": "deprecated"} if reuse == "deprecated" else {})})
+        rep = _report(project=a, code="dv3")
+        got = await _machine(db, rep, a, "dv3")                                 # 글자 그대로 — 옛 이름 A 로 판을 만든다
+        assert got["ok"] and got["key"] == f"{a}@dv3", got
+        await onto.reflect_after_sync(db)
+        want = f"{a}@dv3" if reuse == "live" else f"{b}@dv3"
+        assert await _on(db, rep.id) == [want], (reuse, await _on(db, rep.id))
     finally:
         await db.rollback()
 

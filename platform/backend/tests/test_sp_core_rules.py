@@ -231,6 +231,42 @@ async def test_rule5_a_name_that_goes_and_comes_back_leaves_no_row_pointing_at_i
     assert "R-A" not in (objs["R-A"].previous_keys or []), objs["R-A"].previous_keys
 
 
+async def test_rule5_a_pair_keeps_the_time_it_was_first_received(db, slug):
+    """사용자 결정 12-04 「판이 만들어진 때로 가른다」 — 옛 → 새 짝의 `seen_at` 은 우리 박스가 그 이름 바뀜을 **처음 받은 때**다(층 2 가 우리
+    개정 · 별칭 가운데 그 앞에 지금 key 를 얻은 것만 옮긴다). 허브는 옛 식별자를 행마다 늘 함께 보낸다 — 예전엔 다시 받을 때마다 now() 로
+    고쳐 써 처음 받은 때가 아니었다. 이어 바뀌면(A→B→C) A 는 처음 그대로 · B 는 B→C 를 받은 때, 이름이 갔다가 돌아오면(…→A) A 의 짝은
+    걷히고 다시 바뀌면 그때부터 센다. 다시 쓴 A 가 다른 것(D)으로 바뀌면 A 의 짝은 그 이름 바뀜을 받은 때로 다시 센다."""
+    async def pairs():
+        return {o: (k, at) for o, k, at in (await db.execute(select(
+            OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+            OntoPreviousKey.type_slug == slug))).all()}
+
+    async def receive(row, at):
+        got = await _sync(db, _Hub(slug, pages=[_page([row], as_of=at)]), slug)
+        await db.commit()
+        assert got["result"] == "ok", got
+
+    await receive(_row("K-A"), "T1")
+    await receive(_row("K-B", renamed_from="K-A", previous_keys=["K-A"]), "T2")
+    first = await pairs()
+    await receive(_row("K-B", label="고친 이름", renamed_from="K-A", previous_keys=["K-A"]), "T3")     # 같은 것을 다시
+    assert await pairs() == first, "같은 이름 바뀜을 다시 받았는데 처음 받은 때를 고쳐 썼다"
+    await receive(_row("K-C", renamed_from="K-B", previous_keys=["K-A", "K-B"]), "T4")               # 이어 바뀜
+    chain = await pairs()
+    assert chain["K-A"] == ("K-C", first["K-A"][1]) and chain["K-B"][1] > first["K-A"][1], chain
+    await receive(_row("K-A", renamed_from="K-C", previous_keys=["K-B", "K-C"]), "T5")               # 돌아옴
+    back = await pairs()
+    assert "K-A" not in back and back["K-B"] == ("K-A", chain["K-B"][1]) and back["K-C"][1] > chain["K-B"][1], back
+    await receive(_row("K-B2", renamed_from="K-A", previous_keys=["K-B", "K-C", "K-A"]), "T6")       # 다시 바뀜
+    again = await pairs()
+    assert again["K-A"][0] == "K-B2" and again["K-A"][1] > back["K-C"][1], again
+    assert again["K-C"] == ("K-B2", back["K-C"][1]), again
+    await receive(_row("K-A", label="다시 쓴 A"), "T7")                                              # 허브가 A 를 다시 쓴다
+    await receive(_row("K-D", renamed_from="K-A", previous_keys=["K-A"]), "T8")                       # 다시 쓴 A 가 D 로
+    redo = await pairs()
+    assert redo["K-A"][0] == "K-D" and redo["K-A"][1] > again["K-A"][1], redo
+
+
 async def test_rule5_a_rename_moves_hub_edge_ends_but_not_ours(db, slug):
     """허브 선의 끝은 받는 쪽이 옮긴다. **우리 선**(개정 · 리포트)은 층 1 이 건드리지 않는다 — 층 2 가 옮긴다."""
     hub = _Hub(slug, pages=[_page([_row("P-1")])],
