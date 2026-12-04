@@ -58,7 +58,8 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
         ++j;
         while (j < L.size() && cardcut::isCommentLine(L[j])) ++j;
         if (j >= L.size() || cardcut::isKeywordLine(L[j])) break;
-        const auto f = cards::fieldsFixed(L[j], rw);
+        // 콤마가 있으면 자유형식(2026-12-04 · 리뷰 — 예전엔 고정폭으로만 잘라 '1.0,1.0,1.0,1.0' 이 숫자가 아닌 칸이 되어 warpage 가 rc 1)
+        const auto f = deckscan::cardFields(L[j], rw);
         for (size_t q = 0; q < 4; ++q) {
             if (q >= f.size() || f[q].empty()) { out.push_back(0.0); continue; }
             char* end = nullptr;

@@ -25,6 +25,7 @@
   C-8 ★두께 셸만인 파트 — rc 1 · 쓰지 않는다 · 솔리드 + 두께 셸 섞인 파트 — 솔리드만 카드 · 경고 한 줄
   C-9 ★material E 없음 — rc 1 · 아무 파일도 쓰지 않는다(단독 · assemble · 예전엔 [ERROR] 한 줄에 rc 0)
   C-10 한 층 경고 — data_bbox 안(카드를 쓴) 요소만 센다(바깥은 outside_behavior: zero 로 카드 없음)
+  C-11 ★콤마 꼴 *ELEMENT_SHELL_THICKNESS — rc 0 · T = +1 이 z = +t_e/2 값(예전엔 콤마 칸을 못 읽어 rc 1)
 
 usage: test_warpage_columns.py <KooRemapper 바이너리>
 """
@@ -419,6 +420,19 @@ def main():
               rc == 0 and len(res) == 25 and "한 층뿐인 솔리드 요소 25 개" in out,
               (rc, len(res), [l for l in out.splitlines() if "한 층" in l]))
 
+        print("[C-11 콤마 꼴 셸 요소 두께]")
+        d = stage(root, "c11")
+        nodes, el = plate(lin(0, 20, 10), lin(0, 10, 5), [0.0])
+        sh = [(e, 1, n[:4]) for e, p, n in plate(lin(0, 20, 10), lin(0, 10, 5), [0.0, 1.0])[1]]
+        nodes = {k: v for k, v in plate(lin(0, 20, 10), lin(0, 10, 5), [0.0, 1.0])[0].items() if v[2] == 0.0}
+        deck(os.path.join(d, "m.k"), nodes, shells=sh, parts={1: dict(kind="shell", t=1.0)}, shell_thick=lambda e: (0.8,) * 4,
+             comma=True)
+        write(os.path.join(d, "w.yaml"), yaml_text(1))
+        rc, out = run(binary, d, "warpage", "w.yaml")
+        res = read_init(os.path.join(d, "o.dynain"))["shell"]
+        s = res.get(sh[0][0], {})
+        check("rc 0 · T = +1 이 z = +0.4(요소 두께 0.8 / 2) 값", rc == 0 and 1.0 in s and close(xy_of(s[1.0]), kirch(0.4)),
+              (rc, s, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
