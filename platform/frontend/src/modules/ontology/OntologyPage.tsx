@@ -1,4 +1,4 @@
-// 허브에서 받은 기준정보를 읽기 전용으로 보는 화면 — 타입 · 객체 목록 · 한 객체(칸 · 상태 · 옛 식별자 · 선)
+// 허브에서 받은 기준정보를 읽기 전용으로 보는 화면 — 타입 · 객체 목록 · 한 객체(칸 · 상태 · 옛 식별자 · 선), 탭 「과제 잇기」(잇기 계획 · 별칭 — TaskLinksPanel)
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -12,6 +12,7 @@ import { errorMessage } from '@/shared/api/client'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Select, Spinner } from '@/shared/ui/ui'
 import { cn } from '@/shared/lib/cn'
+import { TaskLinksPanel } from './TaskLinksPanel'
 
 const PAGE = 100
 const STATES: { value: OntoState; label: string }[] = [
@@ -63,12 +64,21 @@ export function OntologyPage() {
   }
   const known = new Set(list.map((t) => t.slug))
 
+  const tab = params.get('tab') === 'links' ? 'links' : 'objects'
   if (feat.isLoading) return <div className="p-10 text-center"><Spinner /></div>
   return (
     <div>
       <PageHeader title="온톨로지"
-                  desc="SP 허브에서 받은 기준정보 — 읽기 전용입니다(정본은 허브). 사라진 것은 지우지 않고 「사용 안 함」 으로 둡니다." />
-      {!on ? (
+                  desc="SP 허브에서 받은 기준정보는 읽기 전용입니다(정본은 허브). 사라진 것은 지우지 않고 「사용 안 함」 으로 둡니다. 「과제 잇기」 에서는 과거 리포트의 과제 이름을 정본 과제에 붙이는 계획을 보고, 시스템 관리자는 별칭을 붙이고 뗍니다." />
+      {on && (
+        <div role="tablist" aria-label="온톨로지 보기" className="flex gap-1 mb-3">
+          {([['objects', '기준정보'], ['links', '과제 잇기']] as const).map(([t, l]) => (
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === 'links' ? { tab: 'links' } : {})}
+                    className={cn('px-3 py-1.5 rounded-md text-sm', tab === t ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:text-fg hover:bg-surface')}>{l}</button>
+          ))}
+        </div>
+      )}
+      {on && tab === 'links' ? <TaskLinksPanel /> : !on ? (
         <Card><CardBody className="text-sm text-warning">과제·개정 기능이 꺼져 있다 — {feat.data?.reason}</CardBody></Card>
       ) : types.isError ? (
         <Card><CardBody className="text-sm text-danger whitespace-pre-line">타입을 읽지 못했다 — {errorMessage(types.error)}</CardBody></Card>

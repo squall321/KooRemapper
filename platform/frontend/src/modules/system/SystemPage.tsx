@@ -25,7 +25,17 @@ type SystemStatus = {
   rate_limit: { enabled: boolean }
   signup: { enabled: boolean }
   operations: number
+  // 최근 외부 잡(7-1)으로 반입된 리포트가 실어 온 후처리 판 · 매니페스트가 관측한 SIF — null 은 「못 셌다」, [] 는 「그 기간에 없다」
+  postprocess_versions?: PostprocessVersion[] | null
+  postprocess_versions_total?: number | null
+  postprocess_versions_truncated?: boolean | null
+  postprocess_versions_window_days?: number
+  observed_images?: { post: ObservedImage[]; manifest_node_pre: ObservedImage[] } | null
+  observed_images_total?: { post: number; manifest_node_pre: number } | null
+  observed_images_truncated?: boolean | null
 }
+type PostprocessVersion = { name: string | null; adapter: string | null; version: string; n: number; last_at: string | null }
+type ObservedImage = { sha256: string | null; version: string | null; kooremapper_commit?: string | null; n: number; nodes: number; last_at: string | null }
 type ParityRow = { feature: string; web: boolean; mcp: boolean; note?: string }
 type OntologyState = {
   enabled: boolean
@@ -196,6 +206,8 @@ export function SystemPage() {
         </div>
       ) : null}
 
+      {s && <PanelBoundary name="후처리 판 · 관측 이미지"><PostprocessCard s={s} /></PanelBoundary>}
+
       {/* ---------- 과제·개정 기능 스위치 ----------
           ★여기가 없으면 "켰는데 안 보인다" 를 `curl` 없이 확인할 방법이 없다. 포탈의 설정
           항목(dynaforge-ontology)이 "켜졌는지 여기서 보라" 고 가리키는 자리다.
@@ -234,8 +246,8 @@ export function SystemPage() {
         </Card>
       )}
 
-      {/* 허브 받기 관리 — 기능이 켜졌고 관리자일 때만(받기 실행은 전사 데이터를 움직인다) */}
-      {c?.ontology?.enabled && user?.is_system_admin && <PanelBoundary name="허브 받기"><OntologySyncCard /></PanelBoundary>}
+      {/* 받기 상태는 누구나(읽기 창구) — 받기 · 옮기기 단추와 사유 줄은 시스템 관리자에게만 */}
+      {c?.ontology?.enabled && <PanelBoundary name="허브 받기"><OntologySyncCard admin={!!user?.is_system_admin} /></PanelBoundary>}
 
       {/* ---------- Parity matrix ---------- */}
       <Card className="mb-6">
@@ -330,5 +342,64 @@ function MarkCell({ on }: { on: boolean }) {
     >
       {on ? <Check size={14} /> : <X size={14} />}
     </span>
+  )
+}
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—')
+
+/** 후처리 판 · 관측 이미지 — stcx 에 닿지 않고도 운영에서 어느 후처리 판 · SIF 가 도는지 본다(MCP system_status 의 같은 칸).
+ *  남이 지은 글이라 서버가 한 줄 80자로 접어 준다. 같은 칸에 sha256 이 여럿이면 노드마다 SIF 사본이 다르다. */
+function PostprocessCard({ s }: { s: SystemStatus }) {
+  const days = s.postprocess_versions_window_days ?? 90
+  const v = s.postprocess_versions
+  const img = s.observed_images
+  const imgTotal = s.observed_images_total
+  const cut = (n: number | null | undefined, shown: number) => (n != null && n > shown ? <span className="text-warning"> — 전체 {n}줄 가운데 최근 {shown}줄입니다</span> : null)
+  const imageRows: [string, string, ObservedImage[] | undefined, number | undefined][] = [
+    ['post', '후처리 SIF(리포트를 만든 노드)', img?.post, imgTotal?.post],
+    ['manifest_node_pre', '전처리 SIF(매니페스트 노드에 깔린 판 — 배포 상태이고 전처리가 쓴 판의 증거는 아닙니다)', img?.manifest_node_pre, imgTotal?.manifest_node_pre],
+  ]
+  return (
+    <Card className="mb-6">
+      <CardHeader className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="font-medium text-sm">후처리 판 · 관측 이미지</h2>
+        <span className="text-xs text-muted">최근 {days}일 외부 잡으로 반입된 리포트 기준</span>
+      </CardHeader>
+      <CardBody className="space-y-4 text-xs">
+        <div>
+          <div className="text-muted mb-1">후처리 판{v ? cut(s.postprocess_versions_total, v.length) : null}</div>
+          {v == null ? <div className="text-danger">세지 못했습니다(데이터베이스를 읽지 못했습니다).</div>
+            : !v.length ? <div className="text-muted">그 기간에 판이 실린 외부 반입 리포트가 없습니다.</div>
+            : (
+              <table className="w-full">
+                <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1 pr-2">도구</th><th className="pr-2">어댑터</th><th className="pr-2">판</th><th className="pr-2 text-right">리포트</th><th>마지막</th></tr></thead>
+                <tbody>{v.map((r, i) => (
+                  <tr key={i} className="border-b border-border/50"><td className="py-1 pr-2">{r.name ?? '—'}</td><td className="pr-2">{r.adapter ?? '—'}</td>
+                    <td className="pr-2 mono">{r.version}</td><td className="pr-2 text-right tabular-nums">{r.n}</td><td className="text-muted">{when(r.last_at)}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+        </div>
+        {img == null ? <div className="text-danger">관측 이미지를 세지 못했습니다(데이터베이스를 읽지 못했습니다).</div> : imageRows.map(([k, title, rows, total]) => (
+          <div key={k}>
+            <div className="text-muted mb-1">{title}{rows ? cut(total, rows.length) : null}</div>
+            {!rows?.length ? <div className="text-muted">그 기간에 관측된 것이 없습니다.</div> : (
+              <table className="w-full">
+                <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1 pr-2">sha256</th><th className="pr-2">판</th>
+                  {k === 'manifest_node_pre' && <th className="pr-2">KooRemapper 커밋</th>}<th className="pr-2 text-right">리포트</th><th className="pr-2 text-right">노드</th><th>마지막</th></tr></thead>
+                <tbody>{rows.map((r, i) => (
+                  <tr key={i} className="border-b border-border/50">
+                    <td className="py-1 pr-2 mono" title={r.sha256 ?? ''}>{r.sha256 ? r.sha256.slice(0, 12) : '—'}</td><td className="pr-2">{r.version ?? '—'}</td>
+                    {k === 'manifest_node_pre' && <td className="pr-2 mono">{r.kooremapper_commit ? r.kooremapper_commit.slice(0, 10) : '—'}</td>}
+                    <td className="pr-2 text-right tabular-nums">{r.n}</td><td className="pr-2 text-right tabular-nums">{r.nodes}</td><td className="text-muted">{when(r.last_at)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+            {new Set((rows ?? []).map((r) => r.sha256).filter(Boolean)).size > 1 && <div className="text-warning mt-1">sha256 이 여럿입니다 — 노드마다 SIF 사본이 다릅니다.</div>}
+          </div>
+        ))}
+      </CardBody>
+    </Card>
   )
 }

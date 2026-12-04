@@ -1,4 +1,4 @@
-// 허브 받기 관리 카드(관리자) — 지금 받기 · 처음부터 · 강제 정리 · 결과와 확인 필요 사유 · 최근 실행 · 타입별 건수 · 합친 과제 옮기기
+// 허브 받기 카드 — 누구나 상태(결과 · 정의 판 · 타입별 건수 · 알림 줄)를 보고, 시스템 관리자는 지금 받기 · 처음부터 · 강제 정리 · 확인 필요 사유 · 최근 실행 · 합친 과제 옮기기까지
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, GitMerge, RefreshCw } from 'lucide-react'
@@ -26,14 +26,16 @@ function heldBack(run: SyncRun | null): boolean {
   return all.some((c) => (c?.held_back ?? 0) > 0)
 }
 
-/** SP 키트 2026-11-03 §7 의 관리 화면. 받기 실행은 MCP 에 없다 — 전사 데이터를 움직이는 길은 시스템 관리자다. */
-export function OntologySyncCard() {
+/** SP 키트 2026-11-03 §7 의 관리 화면. 받기 실행은 MCP 에 없다 — 전사 데이터를 움직이는 길은 시스템 관리자다.
+ *  admin 이 아니면 읽기 창구(GET /ontology/sync — MCP ontology_sync_state 와 같다)만 부르고 단추 · 사유 줄 · 최근 실행 · 합친 과제는 그리지 않는다
+ *  (그 REST 는 관리자 라우터라 부르면 403 이다 — 화면이 권한을 넓히지 않는다). */
+export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
   const qc = useQueryClient()
   const [err, setErr] = useState<string | null>(null)
   const [showRuns, setShowRuns] = useState(false)
   const state = useQuery({ queryKey: ['ontology-sync'], queryFn: ontologySync, refetchInterval: 15_000 })
-  const runs = useQuery({ queryKey: ['ontology-sync-runs'], queryFn: () => ontologySyncRuns(10), enabled: showRuns })
-  const merged = useQuery({ queryKey: ['ontology-merged'], queryFn: mergedTasks })
+  const runs = useQuery({ queryKey: ['ontology-sync-runs'], queryFn: () => ontologySyncRuns(10), enabled: admin && showRuns })
+  const merged = useQuery({ queryKey: ['ontology-merged'], queryFn: mergedTasks, enabled: admin })
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ontology-sync'] })
@@ -58,7 +60,7 @@ export function OntologySyncCard() {
   return (
     <Card className="mb-6">
       <CardHeader className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="font-medium text-sm">허브 받기 (관리자)</span>
+        <h2 className="font-medium text-sm">{admin ? '허브 받기(관리자)' : '허브 받기 상태'}</h2>
         <span className="flex items-center gap-2 text-xs text-muted">
           {last && <Badge tone={RESULT[last.result].tone}>{RESULT[last.result].label}</Badge>}
           {s?.catalog && <span>정의 판 <span className="mono">{s.catalog.revision}</span></span>}
@@ -77,7 +79,7 @@ export function OntologySyncCard() {
               </div>
             )}
 
-            <div className="flex items-center gap-2 flex-wrap">
+            {admin && <div className="flex items-center gap-2 flex-wrap">
               <Button size="sm" variant="primary" disabled={!s.enabled || busy} onClick={() => run.mutate({})}>
                 {run.isPending ? <Spinner /> : <><RefreshCw size={13} /> 지금 받기</>}
               </Button>
@@ -92,7 +94,7 @@ export function OntologySyncCard() {
               {/* 받기 · 합친 과제 옮기기의 거절 · 오류 글 — 마지막 실행 기록의 오류와 글이 같으면 아래 「마지막 실행」 이 말하므로 뺀다. 그 밖은
                   여기 — 기록이 없는 거절(잠금이 잡힘 · 꺼짐), 기록을 연 뒤 깨진 받기의 409 글(기록에는 `exception` 만 남는다), 옮기기의 거절 */}
               {err && err !== last?.error && <span className="text-danger text-xs whitespace-pre-line">{err}</span>}
-            </div>
+            </div>}
 
             {last && (
               <div className="space-y-1 text-xs">
@@ -100,6 +102,10 @@ export function OntologySyncCard() {
                   마지막 실행 {when(last.finished_at ?? last.started_at)} · {last.mode === 'full' ? '처음부터' : '증분'}
                   {last.allow_shrink && ' · 강제 정리'} · {last.trigger === 'admin' ? '관리자' : '주기'}
                 </div>
+                {/* 사유 줄 · 오류 글은 관리자에게만 온다 — 일반 사용자에게는 수만(problem_count) */}
+                {!admin && (last.problem_count ?? 0) > 0 && (
+                  <div className="flex items-center gap-1 text-warning"><AlertTriangle size={12} aria-hidden /> 확인 필요 {last.problem_count}건 — 사유는 시스템 관리자가 봅니다</div>
+                )}
                 {!!last.problems.length && (
                   <div className="rounded border border-warning/50 bg-warning/5 px-2 py-1.5 space-y-0.5">
                     <div className="flex items-center gap-1 text-warning"><AlertTriangle size={12} /> 확인 필요</div>
@@ -185,7 +191,7 @@ export function OntologySyncCard() {
               </div>
             )}
 
-            <div>
+            {admin && <div>
               <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => setShowRuns((v) => !v)}>
                 {showRuns ? '▾' : '▸'} 최근 실행
               </button>
@@ -207,7 +213,7 @@ export function OntologySyncCard() {
                   </tbody>
                 </table>
               ))}
-            </div>
+            </div>}
           </>
         )}
       </CardBody>
