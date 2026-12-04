@@ -122,10 +122,11 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
         {note && !err && <div role="status" className="px-3 py-2 text-xs text-success border-b border-border">{note}</div>}
         {showIntake && (
           <div className="px-3 py-2 border-b border-border space-y-1.5 text-xs bg-muted/5" role="group" aria-label="리포트 한 번에 반입">
-            <div className="text-muted">리포트 + 원본 K파일을 한 번에 반입 — 세션·링크까지 자동. 대용량은 .gz 로.</div>
+            <div className="text-muted">리포트 + 원본 K파일을 한 번에 반입 — 세션·링크까지 자동. 대용량은 .gz 로, 결과 이미지가 딸린 리포트는 번들(.zip · .tar.gz)로.</div>
             <label className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-muted">리포트</span>
-              <input type="file" accept=".html,.htm,.gz" className="text-xs min-w-0"
+              {/* 서버(POST /reports/intake)가 받는 꼴 — 리포트 HTML(.gz) 또는 번들(.zip · .tar · .tar.gz · .tgz) */}
+              <input type="file" accept=".html,.htm,.gz,.zip,.tar,.tar.gz,.tgz" className="text-xs min-w-0"
                      onChange={(e) => setRptFile(e.target.files?.[0] ?? null)} />
             </label>
             <label className="flex items-center gap-2">
