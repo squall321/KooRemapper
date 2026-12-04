@@ -821,6 +821,31 @@ async def test_a_revision_made_on_a_name_that_resolves_to_the_rename_follows_it(
         await db.rollback()
 
 
+@pytest.mark.parametrize("order", ["old_first", "taker_first"])
+async def test_another_task_taking_the_old_name_leaves_the_original_revisions_to_the_rename(db, order):
+    """사용자 결정 12-04 「짝 지우기를 좁힌다」 — 허브가 과제 A 를 B 로 바꾸고 반영 전에 다른 과제 X 를 A 로 바꾸면 원래 A 의 판(이름 바뀜을
+    처음 받기 전에 생김)은 B 로, X 의 판은 A 로 간다. 예전엔 X → A 를 받을 때 A → B 짝이 지워져 원래 A 의 판이 A 에 남았고 X 의 판이 그
+    판에 접혔다. 반영은 이름 바뀜을 받은 차례로 옮긴다 — key 차례로 돌면 X 가 A 보다 앞일 때(`taker_first`) X 의 판이 원래 A 의 판에 접혀
+    함께 B 로 갔다."""
+    t = _tag()
+    a, x = (f"L2A-{t}", f"L2X-{t}") if order == "old_first" else (f"L2Y-{t}", f"L2C-{t}")
+    b = f"L2B-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, x)
+        rep1 = _report(project=a, code="dv1")
+        await _rev(db, rep1, a, "dv1")                                          # 원래 A 의 판
+        rep2 = _report(project=x, code="dv1")
+        await _rev(db, rep2, x, "dv1")                                          # X 의 판
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": f"X 였던 {x}", "renamed_from": x, "previous_keys": [x],
+                                        "updated_at": "T3"})
+        got = await onto.reflect_after_sync(db)
+        assert (await _on(db, rep1.id), await _on(db, rep2.id)) == ([f"{b}@dv1"], [f"{a}@dv1"]), got
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_model_is_followed_in_the_revision(db):
     t = _tag()
     task, m1, m2 = f"L2T-{t}", f"M1-{t}", f"M2-{t}"

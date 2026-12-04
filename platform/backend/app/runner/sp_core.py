@@ -295,9 +295,11 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str]) -> int:
     await db.execute(update(OntoPreviousKey).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key.in_(olds)).values(key=key))
     # 이름이 갔다가 돌아오면(A→B→A) 위 줄이 A → A 를 만든다 — 제 자신을 가리키는 짝은 옛 이름이 아니다(객체 보기의 `previous` 가 지금 key
-    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15)
+    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15). ★그 짝만 걷는다 — 다른 것이 옛 이름으로 바뀌면(A → B 뒤에 X → A) A → B 는 원래 A 의
+    # 이름 바뀜이라 남긴다(층 2 가 원래 A 의 판 · 별칭 · 다리 선을 B 로 옮기는 근거다 — 사용자 결정 12-04 「좁힌다」. 예전엔 옛 key 가 A 인
+    # 짝을 모두 지웠다)
     await db.execute(delete(OntoPreviousKey).where(
-        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key))
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key, OntoPreviousKey.key == key))
     moved = 0
     has_new = (await db.execute(select(OntoObject.id).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None

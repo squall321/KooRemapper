@@ -2146,7 +2146,9 @@ async def reflect_after_sync(db) -> dict:
     from app.modules.reports import bridges          # 다리가 이 모듈을 읽는다 — 여기서는 부를 때 읽는다(돌아 읽기를 피한다)
     out: dict[str, Any] = {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0,
                            "models": 0, "dropped": [], "merged_waiting": 0, "deferred": 0}
-    pairs = sorted((old, new, seen) for old, (new, seen) in (await _task_renames(db)).items())
+    # 이름 바뀜을 받은 차례(처음 받은 때)로 옮긴다 — 다른 과제가 옛 이름으로 바뀌면(A → B 뒤에 X → A) A 의 것이 먼저 B 로 가야 X 의 것이
+    # A 로 올 때 원래 A 의 판에 접히지 않는다(예전 key 차례로는 X 가 A 보다 앞이면 그렇게 접혀 함께 B 로 갔다 — 사용자 결정 12-04 「좁힌다」)
+    pairs = sorted(((old, new, seen) for old, (new, seen) in (await _task_renames(db)).items()), key=lambda p: (p[2], p[0]))
     try:
         async with db.begin_nested():               # 읽기뿐 — DB 에서 깨져도 이 저장점만 되감고 나머지 반영은 돈다
             ends = await bridges.renamed_human_ends(db)

@@ -231,6 +231,29 @@ async def test_rule5_a_name_that_goes_and_comes_back_leaves_no_row_pointing_at_i
     assert "R-A" not in (objs["R-A"].previous_keys or []), objs["R-A"].previous_keys
 
 
+async def test_rule5_another_object_taking_the_old_name_keeps_the_pair(db, slug):
+    """다른 것이 옛 이름으로 바뀌면(A → B 뒤에 X → A) A → B 짝은 그대로다 — 원래 A 의 이름 바뀜이고 처음 받은 때도 그대로다. 예전엔 돌아옴
+    (A → B → A)을 위한 지우기가 옛 key 가 A 인 짝을 모두 지워, 층 2 가 원래 A 의 판 · 별칭 · 다리 선을 B 로 옮길 근거를 잃었다(사용자 결정
+    12-04 「좁힌다」 — 같은 것이 A 로 돌아올 때 생기는 제 자신을 가리키는 짝만 걷는다. 그 시험은 바로 위)."""
+    async def pairs():
+        return {o: (k, at) for o, k, at in (await db.execute(select(
+            OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+            OntoPreviousKey.type_slug == slug))).all()}
+
+    await _sync(db, _Hub(slug, pages=[_page([_row("N-A"), _row("N-X")])]), slug)
+    await _sync(db, _Hub(slug, pages=[_page([_row("N-B", renamed_from="N-A", previous_keys=["N-A"])], as_of="T2")]), slug)
+    await db.commit()
+    first = await pairs()
+    await _sync(db, _Hub(slug, pages=[_page([_row("N-A", label="X 였던 것", renamed_from="N-X", previous_keys=["N-X"])],
+                                            as_of="T3")]), slug)
+    await db.commit()
+    got = await pairs()
+    assert got.get("N-A") == first["N-A"] == ("N-B", first["N-A"][1]), ("원래 A 의 이름 바뀜 짝을 지웠다", got)
+    assert got["N-X"][0] == "N-A" and got["N-X"][1] > first["N-A"][1], got
+    objs = await _objects(db, slug)
+    assert set(objs) == {"N-A", "N-B"} and objs["N-A"].label == "X 였던 것", sorted(objs)
+
+
 async def test_rule5_a_pair_keeps_the_time_it_was_first_received(db, slug):
     """사용자 결정 12-04 「판이 만들어진 때로 가른다」 — 옛 → 새 짝의 `seen_at` 은 우리 박스가 그 이름 바뀜을 **처음 받은 때**다(층 2 가 우리
     개정 · 별칭 가운데 그 앞에 지금 key 를 얻은 것만 옮긴다). 허브는 옛 식별자를 행마다 늘 함께 보낸다 — 예전엔 다시 받을 때마다 now() 로
