@@ -10181,8 +10181,10 @@ bool ModelAssembler::calculateWarpagePrestress(
     //   셸 — z = ±t/2(t 는 요소 두께 · 없으면 *SECTION_SHELL 두께). T = +1(셸 법선 쪽)이 전역 + 쪽이면 위 = +t/2, 아니면 거꾸로 짝짓는다.
     //   von Kármán(finite_strain · 기본 true)의 막 변형률은 두께 방향으로 같고 굽힘 항만 z 에 선형이다. ★굽힘 항의 부호는 Kirchhoff 와
     //   같다(+z·κ·s · 2026-12-03 사용자 결정 「Kirchhoff 부호로 맞춘다」). 막 항은 그대로다.
+    //   ★면내 응력은 판 평면의 두 축(axis1 · axis2)의 전역 칸에 쓴다(2026-12-04 · 리뷰 12) — plane: yz 면 σyy · σzz · σyz, zx 면 σzz · σxx ·
+    //   σzx. 예전엔 어느 평면이든 xx · yy · xy 칸에 썼다(yz · zx 판의 응력이 엉뚱한 성분으로 갔다)
     auto stressAt = [&](double z, double kxx, double kyy, double kxy, double gx, double gy) {
-        double eps_xx, eps_yy, eps_xy;
+        double eps_xx, eps_yy, eps_xy;   // 판 국소(1 = axis1 · 2 = axis2) 텐서 변형률
         if (op.useFiniteStrain) {
             // von Kármán: 막(비선형 · 두께 방향 일정) + 굽힘(z 에 선형 · Kirchhoff 와 같은 부호)
             eps_xx = 0.5 * gx * gx + z * kxx * deflSign_;
@@ -10195,13 +10197,17 @@ bool ModelAssembler::calculateWarpagePrestress(
             eps_xy = z * kxy * deflSign_;
         }
         // Stresses (plane stress) — Reverse sign
-        StressTensor st;
-        st.xx = -factor * (eps_xx + nu * eps_yy);
-        st.yy = -factor * (eps_yy + nu * eps_xx);
-        st.zz = 0.0;  // Plane stress
-        st.xy = -(E / (1 + nu)) * eps_xy;
-        st.yz = 0.0;
-        st.xz = 0.0;
+        const double s11 = -factor * (eps_xx + nu * eps_yy);
+        const double s22 = -factor * (eps_yy + nu * eps_xx);
+        const double s12 = -(E / (1 + nu)) * eps_xy;
+        StressTensor st;   // 판에 수직인 칸(σ_dd · 두 면외 전단)은 0(평면 응력)
+        double* diag[3] = {&st.xx, &st.yy, &st.zz};
+        *diag[axis1] = s11;
+        *diag[axis2] = s22;
+        const int lo = std::min(axis1, axis2), hi = std::max(axis1, axis2);
+        if (lo == 0 && hi == 1) st.xy = s12;
+        else if (lo == 1 && hi == 2) st.yz = s12;
+        else st.xz = s12;
         return st;
     };
 

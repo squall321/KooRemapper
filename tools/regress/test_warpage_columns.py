@@ -21,6 +21,7 @@
   C-5 ★두께 계단(2 → 4) — 얇은 쪽 ∓29.43 · 비탈 요소 ∓44.15 · 두꺼운 쪽 ∓58.87(제 중면) · 부호 뒤집힘 없음
   C-6 ★적층 PID 1 · 2 · 3(절점 나눔) target_pids [1, 2, 3] — 층 σxx −100.3/−60.18/−20.06/+20.06/+60.18/+100.3(단독 · assemble) ·
       따로 준 파트(처리 셋)는 파트마다 ∓20.06 · 절점을 나눠 갖지 않은 적층(겹친 절점)도 한 판
+  C-7 ★plane: yz(+x) · zx(+y) — 면내 응력이 그 평면의 전역 칸(yz: σyy · σzz · σyz · zx: σzz · σxx · σzx) · 판에 수직인 칸 0
   C-8 ★두께 셸만인 파트 — rc 1 · 쓰지 않는다 · 솔리드 + 두께 셸 섞인 파트 — 솔리드만 카드 · 경고 한 줄
   C-9 ★material E 없음 — rc 1 · 아무 파일도 쓰지 않는다(단독 · assemble · 예전엔 [ERROR] 한 줄에 rc 0)
   C-10 한 층 경고 — data_bbox 안(카드를 쓴) 요소만 센다(바깥은 outside_behavior: zero 로 카드 없음)
@@ -361,6 +362,23 @@ def main():
         got = [round(sum(res[el[i][0]][0][0] for i in range(len(el)) if i // 50 == L) / 50, 3) for L in range(6)] if len(res) == 300 else None
         check("따로 준 파트(처리 셋) — 파트마다 ∓20.06", rc == 0 and got is not None and
               all(abs(g - (20.059 if L % 2 else -20.059)) < 0.05 for L, g in enumerate(got)), (rc, got))
+
+        print("[C-7 plane: yz · zx]")
+        for plane, axis, perm, slots, zero in (("yz", "+x", lambda x, y, z: (z, x, y), (1, 2, 4), 0),
+                                               ("zx", "+y", lambda x, y, z: (y, z, x), (2, 0, 5), 1)):
+            d = stage(root, "c7_" + plane)
+            nodes, el = plate(lin(0, 20, 10), lin(0, 10, 5), lin(0, T, 4), xform=perm)
+            deck(os.path.join(d, "m.k"), nodes, solids=el, parts={1: dict(kind="solid")})
+            write(os.path.join(d, "w.yaml"), yaml_text(1, plane=plane, axis=axis))
+            rc, out = run(binary, d, "warpage", "w.yaml")
+            res = read_init(os.path.join(d, "o.dynain"))["solid"]
+            s = res.get(el[0][0], [None])[0]
+            want = kirch(-0.75)
+            ok = s is not None and close((s[slots[0]], s[slots[1]], s[slots[2]]), want) and \
+                all(abs(s[q]) < 1e-6 for q in range(6) if q not in slots)
+            names = ["xx", "yy", "zz", "xy", "yz", "zx"]
+            check("%s(%s) — 면내 응력이 σ%s · σ%s · σ%s · 나머지 칸 0" % (plane, axis, names[slots[0]], names[slots[1]], names[slots[2]]),
+                  rc == 0 and ok, (rc, s, [round(v, 3) for v in want]))
 
         print("[C-8 두께 셸]")
         d = stage(root, "c8_only")
