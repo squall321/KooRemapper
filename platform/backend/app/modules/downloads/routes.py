@@ -1,7 +1,9 @@
 # 내려받기 주소 REST — 인증된 요청이 한 번 쓰는 짧은 주소를 받고(POST …/link), 브라우저가 그 주소(GET /dl/{표})로 파일 · 산출 zip 을 흘려 받는다
 """표의 꼴 · 한 번 · TTL 은 app/shared/download_links.py 머리글. 받을 때 사용자 · 로그인 판 · 읽기 권한을 다시 본다 — 표를 낸 뒤 공개 범위가
 닫혔으면 404. 산출 묶음은 zip 을 지으면서 흘려 보낸다(임시 파일 없음 · 1 MB 씩 — 다 지은 뒤 보내면 큰 산출에서 프록시 시간 한도에 걸리고
-표는 이미 쓴 뒤라 다시 받을 길이 없었다). 동시에 짓는 묶음은 _ZIP_SLOTS 개까지(넘으면 429).
+표는 이미 쓴 뒤라 다시 받을 길이 없었다). 동시에 짓는 묶음은 _ZIP_SLOTS 개까지(넘으면 429) — 자리는 받기(라우트)에서 잠금 안에 잡고 흘려 보내기
+(생성기)가 끝나면 돌려준다. 응답이 끝내 시작되지 않은 자리는 _ZIP_LEASE_S 뒤 거둔다(예전엔 생성기가 시작할 때 세어, 같은 순간 들어온 받기가
+모두 빈 자리로 보고 상한을 넘었다 — 검토 12-04).
 
 받기(GET /dl/{표})의 실패는 브라우저가 화면으로 열면(Accept 에 text/html — 콘솔은 숨은 iframe 으로 연다) 같은 원천의 작은 오류 HTML
 (`#dl-error` 에 글 · data-status 에 상태)로, 아니면 지금처럼 JSON 봉투로 낸다. 콘솔은 그 글을 읽어 화면에 말한다 — 예전엔 <a download> 로
@@ -10,8 +12,10 @@ from __future__ import annotations
 
 import html
 import io
+import itertools
 import re
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,9 +36,25 @@ from app.shared.responses import ok
 router = APIRouter(tags=["downloads"])
 
 _ZIP_SLOTS = 3                 # 동시에 짓는 산출 묶음 — 압축은 CPU 를 쓴다
-_zip_active = 0                # 지금 흘려 보내는 묶음 수 — 생성기가 시작할 때 늘고 끝날 때(끊겨도) 준다
+_ZIP_LEASE_S = 30.0            # 잡고도 흘리기 시작하지 않은 자리를 거두는 때(응답이 끝내 시작되지 않으면 생성기의 finally 가 돌지 않는다)
+_zip_slots: dict[int, float | None] = {}    # 자리 → 잡은 시각(아직 흘리지 않음) · None(흘리는 중)
+_zip_seq = itertools.count(1)
 _zip_lock = threading.Lock()
 _CHUNK = 1 << 20
+
+
+def _take_zip_slot() -> int | None:
+    """묶음 자리 하나를 잡는다(잠금 안에서 세고 잡는다) — 다 찼으면 None. 오래 흘리지 않은 자리는 먼저 거둔다."""
+    now = time.monotonic()
+    with _zip_lock:
+        for k, at in list(_zip_slots.items()):
+            if at is not None and now - at > _ZIP_LEASE_S:
+                del _zip_slots[k]
+        if len(_zip_slots) >= _ZIP_SLOTS:
+            return None
+        k = next(_zip_seq)
+        _zip_slots[k] = now
+        return k
 
 
 async def _viewable_job(db: AsyncSession, user: User, job_id: str) -> Job | None:
@@ -122,12 +142,13 @@ class _Sink(io.RawIOBase):
         return out
 
 
-def _zip_stream(entries: list[tuple[str, Path | None]]) -> Iterator[bytes]:
+def _zip_stream(entries: list[tuple[str, Path | None]], slot: int | None = None) -> Iterator[bytes]:
     """(파일 이름, 실물 경로 | None) → zip 바이트를 1 MB 씩. 실물이 없는 산출은 「_빠진_파일.txt」 에 적는다(조용히 빼지 않는다).
-    세는 것은 생성기 안에서 한다 — 라우트에서 자리를 잡으면 응답이 끝내 시작되지 않을 때 자리가 샌다."""
-    global _zip_active
+    slot — 라우트가 잡은 자리(없으면 여기서 하나). 시작하면 「흘리는 중」 으로 표시하고(거두지 않는다) 끝나면(끊겨도) 돌려준다."""
     with _zip_lock:
-        _zip_active += 1
+        if slot is None:
+            slot = next(_zip_seq)
+        _zip_slots[slot] = None
     sink = _Sink()
     seen: set[str] = set()
     missing: list[str] = []
@@ -153,7 +174,7 @@ def _zip_stream(entries: list[tuple[str, Path | None]]) -> Iterator[bytes]:
         yield sink.take()
     finally:
         with _zip_lock:
-            _zip_active -= 1
+            _zip_slots.pop(slot, None)
 
 
 def _wants_html(request: Request) -> bool:
@@ -212,8 +233,9 @@ async def _redeem(token: str, db: AsyncSession):
             entries.append((f.filename, None))
     name = _outputs_name(job)
     await db.commit()     # 보내는 동안 트랜잭션을 쥐지 않는다(바뀐 것 목록의 울타리 — changes/services.py)
-    if _zip_active >= _ZIP_SLOTS:
+    slot = _take_zip_slot()
+    if slot is None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "다른 산출 묶음을 짓는 중입니다 — 잠시 뒤 화면에서 다시 누르십시오.")
     # 파일 이름은 RFC 5987 꼴로(FileResponse 와 같다) — ASCII 이름이라 그대로도 된다
-    return StreamingResponse(_zip_stream(entries), media_type="application/zip",
+    return StreamingResponse(_zip_stream(entries, slot), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})

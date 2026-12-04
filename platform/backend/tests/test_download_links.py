@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -127,17 +128,18 @@ async def test_outputs_zip_holds_every_output_and_names_the_missing(db):
             note = zf.read("_빠진_파일.txt").decode()
             assert "gone.k" in note and "987654321" in note
             from app.modules.downloads import routes as dl_routes
-            assert dl_routes._zip_active == 0, "흘려 보낸 뒤 자리를 돌려준다"
+            assert dl_routes._zip_slots == {}, "흘려 보낸 뒤 자리를 돌려준다"
             assert not (settings.storage_dir / ".dl_tmp").exists() or not list((settings.storage_dir / ".dl_tmp").glob("*.zip")), "임시 파일을 남기지 않는다"
             assert (await c.get(_api(link["path"]))).status_code == 410
             # 동시에 짓는 묶음이 가득이면 429(표는 쓴 뒤라도 다시 받으면 된다)
             again = (await c.post(f"/api/v1/jobs/{jid}/outputs/link", headers=auth(owner))).json()["data"]
-            dl_routes._zip_active = dl_routes._ZIP_SLOTS
+            held = [dl_routes._take_zip_slot() for _ in range(dl_routes._ZIP_SLOTS)]
             try:
                 busy = await c.get(_api(again["path"]))
                 assert busy.status_code == 429 and "짓는 중" in busy.json()["message"]
             finally:
-                dl_routes._zip_active = 0
+                for k in held:
+                    dl_routes._zip_slots.pop(k, None)
     finally:
         await drop(owner, mate)
 
@@ -159,7 +161,7 @@ async def test_zip_names_are_relative_and_unique(tmp_path):
     big = tmp_path / "big.k"
     big.write_bytes(bytes(range(256)) * 12_000)          # 약 3 MB(잘 안 줄어드는 바이트)
     chunks = list(_zip_stream([("a.k", a), ("a.k", a), ("big.k", big), ("gone.k", tmp_path / "없음.k")]))
-    assert len(chunks) > 2 and dl_routes._zip_active == 0
+    assert len(chunks) > 2 and dl_routes._zip_slots == {}
     zf = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
     assert zf.namelist() == ["a.k", "a (2).k", "big.k", "_빠진_파일.txt"]
     assert zf.read("big.k") == big.read_bytes() and zf.testzip() is None
@@ -202,3 +204,44 @@ async def test_a_failed_redeem_from_the_browser_is_a_small_html_page_the_console
             assert plain.status_code == 410 and plain.json()["success"] is False
     finally:
         await drop(u)
+
+
+async def test_zip_slots_are_taken_when_redeemed_so_simultaneous_redeems_cannot_overshoot(db, monkeypatch):
+    """묶음 자리는 받기에서 잠금 안에 잡는다 — 예전엔 생성기가 시작할 때 세어, 응답이 아직 시작되지 않은 받기 넷이 모두 빈 자리로 보고
+    상한(셋)을 넘었다(검토 12-04). 흘리기 시작하지 않은 자리는 _ZIP_LEASE_S 뒤 거둔다 · 흘려 끝내면 돌려준다."""
+    from starlette.requests import Request
+    from fastapi.responses import StreamingResponse
+    from app.modules.downloads import routes as dl_routes
+    owner = await make_user(db, "DL4")
+    try:
+        async with client() as c:
+            sid, ids = await _session_with_files(c, owner, "o.k")
+            jid = ulid.new().str
+            async with SessionLocal() as d:
+                d.add(Job(id=jid, session_id=sid, user_id=owner.id, operation="info", args={}, status="succeeded", output_file_ids=[ids["o.k"]]))
+                await d.commit()
+            toks = [(await c.post(f"/api/v1/jobs/{jid}/outputs/link", headers=auth(owner))).json()["data"]["path"].rsplit("/", 1)[1]
+                    for _ in range(dl_routes._ZIP_SLOTS + 1)]
+        req = Request({"type": "http", "method": "GET", "headers": [], "query_string": b""})
+        got = []
+        async with SessionLocal() as d:
+            for t in toks:                                   # 응답 몸은 아직 흘리지 않았다(같은 순간 들어온 받기들)
+                try:
+                    got.append(await dl_routes.redeem(t, req, d))
+                except dl_routes.HTTPException as exc:
+                    got.append(exc.status_code)
+        assert [type(x).__name__ if not isinstance(x, int) else x for x in got] == ["StreamingResponse"] * dl_routes._ZIP_SLOTS + [429], got
+        assert len(dl_routes._zip_slots) == dl_routes._ZIP_SLOTS
+        # 하나를 끝까지 흘리면 그 자리를 돌려준다
+        first = got[0]
+        assert isinstance(first, StreamingResponse)
+        body = b"".join([chunk async for chunk in first.body_iterator])
+        assert body.startswith(b"PK") and len(dl_routes._zip_slots) == dl_routes._ZIP_SLOTS - 1
+        # 흘리기 시작하지 않은 자리는 시간이 지나면 거둔다
+        now = time.monotonic()
+        monkeypatch.setattr(dl_routes.time, "monotonic", lambda: now + dl_routes._ZIP_LEASE_S + 1)
+        k = dl_routes._take_zip_slot()
+        assert k is not None and list(dl_routes._zip_slots) == [k]
+    finally:
+        dl_routes._zip_slots.clear()
+        await drop(owner)
