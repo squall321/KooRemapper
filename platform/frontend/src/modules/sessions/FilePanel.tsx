@@ -264,7 +264,8 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                       {m.modelmeta && !m.modelmeta.error && (
                         <div className="pt-2 mt-1 border-t border-border">
                           <div className="font-medium text-fg mb-2">파트 연결도 · 메트릭</div>
-                          <ConnectivityView sessionId={sessionId} fileId={f.id} meta={m.modelmeta} readOnly={readOnly} />
+                          <ConnectivityView sessionId={sessionId} fileId={f.id} meta={m.modelmeta} readOnly={readOnly}
+                                            kfiles={files.filter((x) => /\.(k|key|dyn|inc|dynain)$/i.test(x.filename))} />
                         </div>
                       )}
                     </div>

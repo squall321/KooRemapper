@@ -1,11 +1,11 @@
-// K파일 파트 연결도(접촉 connectivity)를 SVG 원형 그래프 + 파트 메트릭 표로 시각화
-import { useMemo, useState } from 'react'
+// K파일 파트 연결도(접촉 connectivity)를 SVG 원형 그래프 + 파트 메트릭 표로 시각화 · 표에서 파트 제목 바꾸기(세션 주인)
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Network, Sparkles } from 'lucide-react'
-import { extractConnectivity } from '@/shared/api/endpoints'
+import { Network, Pencil, Sparkles } from 'lucide-react'
+import { extractConnectivity, renameSessionPart } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
-import type { ModelMeta, ModelEdge } from '@/shared/api/types'
-import { Button, Spinner } from '@/shared/ui/ui'
+import type { ModelMeta, ModelEdge, SessionFile } from '@/shared/api/types'
+import { Button, Input, Spinner } from '@/shared/ui/ui'
 
 // 파트를 원둘레에 배치하고 접촉 엣지를 현(chord)으로 그린다. 외부 의존성 없음.
 function Graph({ parts, edges, highlight }: {
@@ -151,8 +151,18 @@ function Matrix({ parts, cardEdges, geoEdges, highlight, onHover }: {
   )
 }
 
-export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: {
-  sessionId: string; fileId: number; meta: ModelMeta; readOnly?: boolean
+/** 파트 제목 규칙(백엔드 part_title 과 같다) — 70자까지 · 출력 가능한 ASCII · `*` · `$` 로 시작하지 않는다. 맞으면 null */
+export function titleProblem(t: string): string | null {
+  if (!t.trim()) return '제목을 적습니다'
+  if (t.length > 70) return '70자까지입니다'
+  if (!/^[\x20-\x7e]*$/.test(t)) return '출력 가능한 ASCII 만 씁니다(한글 · 탭은 안 됩니다)'
+  if (/^[*$]/.test(t)) return '`*` · `$` 로 시작할 수 없습니다'
+  return null
+}
+
+// kfiles — 이 세션의 덱 파일들(파트가 인클루드 안이면 그 파일을 고른다). 없으면 이 파일만
+export function ConnectivityView({ sessionId, fileId, meta, readOnly = false, kfiles = [] }: {
+  sessionId: string; fileId: number; meta: ModelMeta; readOnly?: boolean; kfiles?: SessionFile[]
 }) {
   const qc = useQueryClient()
   const [err, setErr] = useState<string | null>(null)
@@ -160,6 +170,23 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: 
   const [local, setLocal] = useState<ModelMeta | null>(null)
   const [view, setView] = useState<'graph' | 'matrix' | null>(null)
   const mm = local ?? meta
+
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const [title, setTitle] = useState('')
+  const [inFile, setInFile] = useState(String(fileId))
+  const [renamed, setRenamed] = useState<string | null>(null)
+  const rename = useMutation({
+    mutationFn: (pid: number) => renameSessionPart(sessionId, pid, Number(inFile), title),
+    onSuccess: (r) => {
+      setErr(null)
+      setRenamed(`파트 ${r.part_id} 제목 「${r.old_title}」 → 「${r.title}」(${r.line_no}번째 줄)`)
+      setRenaming(null)
+      if (local) setLocal({ ...local, parts: local.parts.map((p) => (p.pid === r.part_id ? { ...p, title: r.title } : p)) })
+      qc.invalidateQueries({ queryKey: ['session', sessionId] })
+    },
+    onError: (e) => setErr(errorMessage(e)),
+  })
+  const startRename = (pid: number, cur: string) => { setRenaming(pid); setTitle(cur); setInFile(String(fileId)); setErr(null); setRenamed(null) }
 
   const detect = useMutation({
     mutationFn: () => extractConnectivity(sessionId, fileId, true),
@@ -194,7 +221,8 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: 
           </Button>
         )}
       </div>
-      {err && <div className="text-xs text-danger whitespace-pre-line">{err}</div>}
+      {err && <div role="alert" className="text-xs text-danger whitespace-pre-line">{err}</div>}
+      {renamed && <div role="status" className="text-xs text-success">{renamed}</div>}
       {/* ★못 푼 접촉 면 — 그 면의 파트쌍은 그림에 없다. 개수만 내면 「무엇이 왜」 를 모른다. */}
       {(c.unresolved_sides ?? 0) > 0 && (
         <div className="text-[11px] rounded border border-border p-2 space-y-0.5">
@@ -251,13 +279,16 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: 
               <th className="py-1 pr-2 text-right">부피</th>
               <th className="py-1 pr-2 text-right">표면적</th>
               <th className="py-1 pr-2">재료</th>
+              {!readOnly && <th className="py-1"><span className="sr-only">제목 바꾸기</span></th>}
             </tr>
           </thead>
           <tbody>
             {mm.parts.map((p) => {
               const mat = p.material?.db?.name || p.material?.kfile?.name || `MID ${p.material?.mid}`
+              const bad = renaming === p.pid ? titleProblem(title) : null
               return (
-                <tr key={p.pid}
+                <Fragment key={p.pid}>
+                <tr
                   className={`border-b border-border/50 cursor-pointer ${hi === p.pid ? 'bg-bg' : ''}`}
                   onMouseEnter={() => setHi(p.pid)} onMouseLeave={() => setHi(null)}>
                   <td className="py-1 pr-2 truncate max-w-[160px]" title={p.title}>{p.title || `PID ${p.pid}`}</td>
@@ -266,7 +297,33 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false }: 
                   <td className="py-1 pr-2 text-right mono">{p.volume ? p.volume.toPrecision(3) : '–'}</td>
                   <td className="py-1 pr-2 text-right mono">{p.area_ext ? p.area_ext.toPrecision(3) : '–'}</td>
                   <td className="py-1 pr-2 text-muted truncate max-w-[140px]" title={mat}>{mat}</td>
+                  {!readOnly && (
+                    <td className="py-1 text-right">
+                      <button type="button" className="text-muted hover:text-primary" onClick={() => startRename(p.pid, p.title)}
+                              aria-label={`파트 ${p.pid} 제목 바꾸기`} title="제목 바꾸기"><Pencil size={12} aria-hidden /></button>
+                    </td>
+                  )}
                 </tr>
+                {renaming === p.pid && (
+                  <tr className="border-b border-border/50 bg-bg/50">
+                    <td colSpan={7} className="py-2 px-1">
+                      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`파트 ${p.pid} 제목 바꾸기`}>
+                        <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={70} aria-label="새 제목" className="h-8 w-64 text-xs mono" />
+                        <select value={inFile} onChange={(e) => setInFile(e.target.value)} aria-label="*PART 가 있는 파일"
+                                className="h-8 rounded border border-border bg-surface px-2 text-xs max-w-[16rem]">
+                          <option value={String(fileId)}>이 파일</option>
+                          {kfiles.filter((f) => f.id !== fileId).map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
+                        </select>
+                        <Button size="sm" variant="primary" disabled={!!bad || rename.isPending} onClick={() => rename.mutate(p.pid)}>
+                          {rename.isPending ? <Spinner /> : '바꾸기'}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setRenaming(null)}>취소</Button>
+                        <span className={bad ? 'text-warning' : 'text-muted'}>{bad ?? '그 파일의 제목 줄 한 줄만 바꿉니다(다른 바이트 · 줄 끝 꼴은 그대로). 파트가 인클루드 안이면 그 파일을 고릅니다.'}</span>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               )
             })}
           </tbody>

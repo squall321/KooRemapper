@@ -71,6 +71,11 @@ export async function importSessionFiles(sessionId: string, fromSessionId: strin
   const { data } = await api.post(`/sessions/${sessionId}/files/import`, { from_session_id: fromSessionId, file_ids: fileIds })
   return unwrap<SessionFile[]>(data)
 }
+/** 덱 파일의 *PART 제목 한 줄을 제자리에서 바꾼다(MCP rename_session_part 와 같은 REST · 세션 주인만) — 파트가 인클루드 안이면 그 파일의 id */
+export interface PartRenamed { session_id: string; file_id: number; part_id: number; title: string; old_title: string; line_no: number; sha256: string }
+export async function renameSessionPart(sessionId: string, partId: number, fileId: number, title: string): Promise<PartRenamed> {
+  return unwrap<PartRenamed>((await api.patch(`/sessions/${sessionId}/parts/${partId}`, { file_id: fileId, title })).data)
+}
 export async function deleteSession(id: string): Promise<void> {
   await api.delete(`/sessions/${id}`)
 }
@@ -477,7 +482,7 @@ export interface ReportIntakeResult {
 }
 export async function reportIntake(opts: {
   file: File; kfile?: File | null; scenario?: File | null; session_id?: string; session_name?: string;
-  kind?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
+  kind?: string; label?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
   /** 캠페인 런의 것으로 받는다 — 둘은 함께 보낸다(런 목록에 있는 run_key) */
   campaign_id?: string; run_key?: string;
 }, up?: UploadOpts): Promise<ReportIntakeResult> {
@@ -485,7 +490,7 @@ export async function reportIntake(opts: {
   fd.append('file', opts.file)
   if (opts.kfile) fd.append('kfile', opts.kfile)
   if (opts.scenario) fd.append('scenario', opts.scenario)
-  for (const k of ['session_id', 'session_name', 'kind', 'project', 'dev_rev', 'variation', 'doe', 'focus', 'campaign_id', 'run_key'] as const) {
+  for (const k of ['session_id', 'session_name', 'kind', 'label', 'project', 'dev_rev', 'variation', 'doe', 'focus', 'campaign_id', 'run_key'] as const) {
     const v = opts[k]
     if (v) fd.append(k, v)
   }
@@ -590,6 +595,24 @@ export async function attachCae(reportId: string, file: File): Promise<CaeSummar
   const { data } = await api.post(`/reports/${reportId}/cae`, fd)
   return unwrap<CaeSummary & { already: boolean }>(data)
 }
+/** 리포트에 붙이는 묶음(zip) — 브라우저 파일(file) 또는 먼저 올린 세션 파일(fileId) 하나. 소유자만 · 계약에 안 맞으면 422(아무것도 안 바뀐다). */
+export type AttachSource = { file: File } | { fileId: number }
+function attachForm(src: AttachSource): FormData {
+  const fd = new FormData()
+  if ('file' in src) fd.append('file', src.file)
+  else fd.append('file_id', String(src.fileId))
+  return fd
+}
+export interface CadAttached { key: string; already: boolean; stored: number; n_parts: number; replaced: string | null; warnings: string[] }
+export interface RenderAttached { render_id: string; ok: boolean; already: boolean; stored: number; media_total: number; warnings: string[] }
+/** StepForge fe_cad 묶음(MCP attach_cad 와 같은 REST) — 리포트 하나에 묶음 하나(다른 열쇠면 갈아 끼운다) */
+export async function attachReportCad(reportId: string, src: AttachSource, opts?: UploadOpts): Promise<CadAttached> {
+  return unwrap<CadAttached>((await api.post(`/reports/${reportId}/cad`, attachForm(src), progressOpts(opts))).data)
+}
+/** SceneForge 렌더 결과(MCP attach_render 와 같은 REST) — 미디어를 지우지 않고 더한다(같은 render_id 는 그대로) */
+export async function attachReportRender(reportId: string, src: AttachSource, opts?: UploadOpts): Promise<RenderAttached> {
+  return unwrap<RenderAttached>((await api.post(`/reports/${reportId}/renders`, attachForm(src), progressOpts(opts))).data)
+}
 /** 세션 파일을 바이트로 — glb 처럼 화면이 직접 읽는 파일(인증 헤더가 필요해 직접 받는다). */
 export async function sessionFileBytes(sessionId: string, fileId: number): Promise<ArrayBuffer> {
   const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'arraybuffer' })
@@ -602,7 +625,7 @@ export async function listReportCases(
   return unwrap<ReportCase[]>(data)
 }
 export async function publishReportToDatahub(
-  reportId: string, body: { project: string; stage: string; variation?: string; doe?: string },
+  reportId: string, body: { project: string; stage: string; variation?: string; doe?: string; unit?: string; title?: string },
 ): Promise<{ record_id: string; view: string }> {
   const { data } = await api.post(`/reports/${reportId}/publish-datahub`, body)
   return unwrap<{ record_id: string; view: string }>(data)

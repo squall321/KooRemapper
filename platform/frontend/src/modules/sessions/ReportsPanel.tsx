@@ -25,6 +25,7 @@ import type { UploadProgress } from '@/shared/api/endpoints'
 import { UploadBar } from '@/shared/components/UploadBar'
 import { CampaignRunFields } from '@/modules/campaigns/CampaignRunFields'
 import { ReportRunPanel } from '@/modules/campaigns/ReportRunPanel'
+import { ReportAttach } from './ReportAttach'
 
 // readOnly — 공유받은 세션(같은 그룹 보기): 리포트 · 분석은 그대로 보고, 올리기 · 반입 · 지우기 · 메타 · 개정 · 게시 · 꾸러미는 숨긴다
 export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sessionId: string; files?: SessionFile[]; readOnly?: boolean }) {
@@ -63,18 +64,25 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
   const [rptFile, setRptFile] = useState<File | null>(null)
   const [kFile, setKFile] = useState<File | null>(null)
   const [proj, setProj] = useState('')
+  // 반입 칸(선택) — 이름표 · 종류(비우면 자동 판별) · 개발 단계 · 설계안 · DOE · 초점 · 시뮬 조건(MCP ingest_report 와 같은 칸)
+  const blankMeta = { label: '', kind: '', dev_rev: '', variation: '', doe: '', focus: '' }
+  const [meta, setMeta] = useState(blankMeta)
+  const [scenFile, setScenFile] = useState<File | null>(null)
+  const setM = (k: keyof typeof blankMeta) => (e: { target: { value: string } }) => setMeta((m) => ({ ...m, [k]: e.target.value }))
   // 캠페인 런의 것으로 받기(선택) — 캠페인과 런 열쇠를 함께 보낸다
   const [campId, setCampId] = useState('')
   const [runKey, setRunKey] = useState('')
   const [note, setNote] = useState<string | null>(null)
   const intake = useMutation({
     mutationFn: (v: { file: File; kfile: File | null; project: string; campaign: string; runKey: string }) =>
-      reportIntake({ file: v.file, kfile: v.kfile, session_id: sessionId, project: v.project || undefined,
+      reportIntake({ file: v.file, kfile: v.kfile, scenario: scenFile, session_id: sessionId, project: v.project || undefined,
+                     label: meta.label.trim() || undefined, kind: meta.kind || undefined, dev_rev: meta.dev_rev.trim() || undefined,
+                     variation: meta.variation.trim() || undefined, doe: meta.doe.trim() || undefined, focus: meta.focus.trim() || undefined,
                      campaign_id: v.campaign || undefined, run_key: v.campaign ? v.runKey : undefined },
-                   track(v.file.size + (v.kfile?.size ?? 0))),
+                   track(v.file.size + (v.kfile?.size ?? 0) + (scenFile?.size ?? 0))),
     onSuccess: (r) => {
       setErr(null); setOpenId(r.report_id); setShowIntake(false)
-      setRptFile(null); setKFile(null); setProj('')
+      setRptFile(null); setKFile(null); setProj(''); setMeta(blankMeta); setScenFile(null)
       setNote(r.ingest_state === 'skipped' ? `런 ${r.run_key} 은 같은 내용의 리포트를 이미 가졌습니다 — 건너뛰었습니다.`
         : r.ingest_state === 'received' ? `캠페인 런 ${r.run_key} 의 리포트로 받았습니다.` : null)
       setCampId(''); setRunKey('')
@@ -113,7 +121,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
         {err && <div role="alert" className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-wrap">{err}</div>}
         {note && !err && <div role="status" className="px-3 py-2 text-xs text-success border-b border-border">{note}</div>}
         {showIntake && (
-          <div className="px-3 py-2 border-b border-border space-y-1.5 text-xs bg-muted/5">
+          <div className="px-3 py-2 border-b border-border space-y-1.5 text-xs bg-muted/5" role="group" aria-label="리포트 한 번에 반입">
             <div className="text-muted">리포트 + 원본 K파일을 한 번에 반입 — 세션·링크까지 자동. 대용량은 .gz 로.</div>
             <label className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-muted">리포트</span>
@@ -129,6 +137,29 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
               <span className="w-12 shrink-0 text-muted">과제명</span>
               <input value={proj} onChange={(e) => setProj(e.target.value)} placeholder="선택"
                      className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1" />
+            </label>
+            {/* 반입 칸(선택) — 비우면 보내지 않는다(종류는 자동 판별 · 과제와 개발 단계가 함께 있으면 반입 때 개정에 잇는다) */}
+            <div className="grid gap-x-3 gap-y-1.5 sm:grid-cols-2">
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">이름표</span>
+                <input value={meta.label} onChange={setM('label')} placeholder="선택 · 목록에 보일 이름" maxLength={255} className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1 min-w-0" /></label>
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">종류</span>
+                <select value={meta.kind} onChange={setM('kind')} className="border border-border rounded px-1 py-0.5 bg-surface text-xs flex-1 min-w-0">
+                  <option value="">자동 판별</option>
+                  {(['sphere', 'impact', 'deep'] as const).map((k) => <option key={k} value={k}>{REPORT_KIND_LABEL[k]}</option>)}
+                </select></label>
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">개발 단계</span>
+                <input value={meta.dev_rev} onChange={setM('dev_rev')} placeholder="dv1 · pv2 · pre · mp" maxLength={8} className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1 min-w-0" /></label>
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">설계안</span>
+                <input value={meta.variation} onChange={setM('variation')} placeholder="선택" maxLength={64} className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1 min-w-0" /></label>
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">DOE</span>
+                <input value={meta.doe} onChange={setM('doe')} placeholder="study 또는 study:case" maxLength={128} className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1 min-w-0" /></label>
+              <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-muted">초점</span>
+                <input value={meta.focus} onChange={setM('focus')} placeholder="예 camera-detail" maxLength={64} className="border border-border rounded px-1 py-0.5 bg-transparent text-xs flex-1 min-w-0" /></label>
+            </div>
+            <label className="flex items-center gap-2">
+              <span className="w-12 shrink-0 text-muted">시뮬 조건</span>
+              <input type="file" accept=".json,.gz" className="text-xs min-w-0" onChange={(e) => setScenFile(e.target.files?.[0] ?? null)} />
+              <span className="text-muted">scenario.json(선택 — 조건을 요약하고 template 으로 K파일을 잇습니다)</span>
             </label>
             <CampaignRunFields compact campaignId={campId} runKey={runKey} onCampaign={setCampId} onRunKey={setRunKey} />
             {campId && !runKey && <div className="text-warning">캠페인 런으로 받으려면 런 열쇠를 고릅니다.</div>}
@@ -247,6 +278,9 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
 
       <PanelBoundary name="해석 온톨로지" resetKey={reportId}><CaePanel reportId={reportId} readOnly={readOnly} /></PanelBoundary>
 
+      {/* CAD · 렌더 묶음 붙이기 — 리포트 주인만(서버도 소유자만 받는다) */}
+      {!readOnly && <PanelBoundary name="묶음 붙이기" resetKey={reportId}><ReportAttach reportId={reportId} files={files} /></PanelBoundary>}
+
       <div className="flex items-center gap-2 flex-wrap">
         {r.source_file_id != null && (
           <Button size="sm" variant="ghost" onClick={async () => setHtmlUrl(await reportHtmlBlobUrl(sessionId, r.source_file_id!))}>
@@ -255,7 +289,8 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
         )}
         {!readOnly && <PublishDatahub key={metaKey(r)} reportId={reportId}
                         defaultProject={em.project ?? ''}
-                        defaultStage={em.dev_revision?.code ?? ''} />}
+                        defaultStage={em.dev_revision?.code ?? ''}
+                        defaultVariation={em.design_variation ?? ''} defaultDoe={doeText(r)} />}
       </div>
 
       {htmlUrl && (
@@ -303,7 +338,13 @@ function Findings({ items }: { items: ReportFinding[] }) {
 function metaKey(r: Report): string {
   const em = (r.eng_meta ?? {}) as { project?: string; dev_revision?: { code?: string }; design_variation?: string }
   return [em.project ?? '', em.dev_revision?.code ?? '', em.design_variation ?? '',
-          r.focus ?? '', r.source_kfile_id ?? '', r.scenario_file_id ?? ''].join('|')
+          r.focus ?? '', r.source_kfile_id ?? '', r.scenario_file_id ?? '', r.label ?? '', doeText(r)].join('|')
+}
+
+/** 수동 메타의 DOE 참조 — eng_meta.doe {study, case?} → 「study」 · 「study:case」(비면 빈 글) */
+function doeText(r: Report): string {
+  const d = (r.eng_meta ?? {}).doe as { study?: string; case?: string } | undefined
+  return d?.study ? (d.case ? `${d.study}:${d.case}` : d.study) : ''
 }
 
 /** 시뮬 조건 요약 한 줄 — scenario.json 요약(source_type·tolerance·예상 run). */
@@ -318,7 +359,7 @@ function scenarioLabel(scenario: Record<string, unknown> | null | undefined): st
   return parts.length ? parts.join(' · ') : null
 }
 
-/** 과제명·rev·원본 K파일·scenario.json 수동 설정 — 접힌 편집기. */
+/** 이름표 · 과제명 · rev · 설계안 · DOE · 초점 · 원본 K파일 · scenario.json 수동 설정 — 접힌 편집기(MCP update_report_meta 와 같은 칸 · 비우고 저장하면 그 칸을 지운다). */
 function MetaEditor({ report, files }: { report: Report; files: SessionFile[] }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -327,6 +368,8 @@ function MetaEditor({ report, files }: { report: Report; files: SessionFile[] })
   const [devRev, setDevRev] = useState(em.dev_revision?.code ?? '')
   const [variation, setVariation] = useState(em.design_variation ?? '')
   const [focus, setFocus] = useState(report.focus ?? '')
+  const [label, setLabel] = useState(report.label ?? '')
+  const [doe, setDoe] = useState(doeText(report))
   const [kfileId, setKfileId] = useState<string>(report.source_kfile_id != null ? String(report.source_kfile_id) : '')
   const [err, setErr] = useState<string | null>(null)
   const scenRef = useRef<HTMLInputElement>(null)
@@ -339,7 +382,7 @@ function MetaEditor({ report, files }: { report: Report; files: SessionFile[] })
   const save = useMutation({
     // ""=삭제 시맨틱 — 칸을 비우고 저장하면 그 필드가 지워진다(조용한 no-op 방지).
     mutationFn: () => patchReportMeta(report.id, {
-      project, dev_rev: devRev, variation, focus,
+      label, project, dev_rev: devRev, variation, doe, focus,
       ...(kfileId ? { kfile_id: Number(kfileId) } : {}),
     }),
     onSuccess: () => { setErr(null); setOpen(false); refresh() },
@@ -354,18 +397,20 @@ function MetaEditor({ report, files }: { report: Report; files: SessionFile[] })
   if (!open) {
     return (
       <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-        <Pencil size={12} /> 과제/조건 설정
+        <Pencil size={12} aria-hidden /> 과제/조건 설정
       </Button>
     )
   }
   return (
     <div className="rounded border border-border p-2 space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
-        <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="과제명 (S26-X)" className="w-28 text-xs" />
-        <Input value={devRev} onChange={(e) => setDevRev(e.target.value)} placeholder="rev (dv1)" className="w-20 text-xs" />
-        <Input value={variation} onChange={(e) => setVariation(e.target.value)} placeholder="설계안" className="w-20 text-xs" />
-        <Input value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="초점(camera-detail)" className="w-32 text-xs" />
-        <select value={kfileId} onChange={(e) => setKfileId(e.target.value)}
+        <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="이름표" aria-label="이름표" maxLength={255} className="w-40 text-xs" />
+        <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="과제명 (S26-X)" aria-label="과제명" className="w-28 text-xs" />
+        <Input value={devRev} onChange={(e) => setDevRev(e.target.value)} placeholder="rev (dv1)" aria-label="개발 단계" className="w-20 text-xs" />
+        <Input value={variation} onChange={(e) => setVariation(e.target.value)} placeholder="설계안" aria-label="설계안" className="w-20 text-xs" />
+        <Input value={doe} onChange={(e) => setDoe(e.target.value)} placeholder="DOE (study:case)" aria-label="DOE" maxLength={128} className="w-32 text-xs" />
+        <Input value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="초점(camera-detail)" aria-label="초점" className="w-32 text-xs" />
+        <select value={kfileId} onChange={(e) => setKfileId(e.target.value)} aria-label="원본 K파일"
                 className="h-8 rounded border border-border bg-surface px-2 text-xs">
           <option value="">원본 K파일 선택…</option>
           {kFiles.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
@@ -389,16 +434,24 @@ function MetaEditor({ report, files }: { report: Report; files: SessionFile[] })
   )
 }
 
-function PublishDatahub({ reportId, defaultProject, defaultStage = 'dv1' }:
-  { reportId: string; defaultProject: string; defaultStage?: string }) {
+function PublishDatahub({ reportId, defaultProject, defaultStage = 'dv1', defaultVariation = '', defaultDoe = '' }:
+  { reportId: string; defaultProject: string; defaultStage?: string; defaultVariation?: string; defaultDoe?: string }) {
   const [open, setOpen] = useState(false)
   const [project, setProject] = useState(defaultProject)
   const [stage, setStage] = useState(defaultStage)
+  // 설계안 · DOE · 단위계 · 제목(MCP publish_report_to_datahub 와 같은 칸) — 설계안 · DOE · 제목은 비우면 보내지 않는다(서버가 메타 · 기본 제목)
+  const [variation, setVariation] = useState(defaultVariation)
+  const [doe, setDoe] = useState(defaultDoe)
+  const [unit, setUnit] = useState('mm-t-s')
+  const [title, setTitle] = useState('')
   const [result, setResult] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   const pub = useMutation({
-    mutationFn: () => publishReportToDatahub(reportId, { project, stage }),
+    mutationFn: () => publishReportToDatahub(reportId, {
+      project, stage, unit: unit.trim() || 'mm-t-s',
+      ...(variation.trim() ? { variation: variation.trim() } : {}), ...(doe.trim() ? { doe: doe.trim() } : {}), ...(title.trim() ? { title: title.trim() } : {}),
+    }),
     onSuccess: (res) => { setErr(null); setResult(res.record_id) },
     onError: (e) => setErr(errorMessage(e)),
   })
@@ -409,8 +462,12 @@ function PublishDatahub({ reportId, defaultProject, defaultStage = 'dv1' }:
   return (
     <div className="flex items-center gap-2 flex-wrap w-full">
       {/* 비워도 등재 가능 — 서버가 리포트에 설정된 과제 메타(eng_meta)로 폴백한다 */}
-      <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="과제(비우면 메타)" className="w-28 text-xs" />
-      <Input value={stage} onChange={(e) => setStage(e.target.value)} placeholder="rev(비우면 메타)" className="w-24 text-xs" />
+      <Input value={project} onChange={(e) => setProject(e.target.value)} placeholder="과제(비우면 메타)" aria-label="등재 과제" className="w-28 text-xs" />
+      <Input value={stage} onChange={(e) => setStage(e.target.value)} placeholder="rev(비우면 메타)" aria-label="등재 개발 단계" className="w-24 text-xs" />
+      <Input value={variation} onChange={(e) => setVariation(e.target.value)} placeholder="설계안(비우면 메타)" aria-label="등재 설계안" className="w-28 text-xs" />
+      <Input value={doe} onChange={(e) => setDoe(e.target.value)} placeholder="DOE(비우면 메타)" aria-label="등재 DOE" className="w-28 text-xs" />
+      <Input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="mm-t-s" aria-label="단위계 표지" title="첨부 설명 · unit_system 에 그대로 싣습니다(값을 바꾸지 않습니다)" className="w-24 text-xs" />
+      <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목(비우면 기본)" aria-label="레코드 제목" className="w-44 text-xs" />
       <Button size="sm" variant="primary" onClick={() => pub.mutate()} disabled={pub.isPending}>
         {pub.isPending ? <Spinner /> : '등재'}
       </Button>
