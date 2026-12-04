@@ -21615,6 +21615,41 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         }
     }
 
+    // ── ③ 셸 `_DOF` 의 Card 5(NS1-NS4) ──────────────────────────────────────
+    // ★2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F5 — `*ELEMENT_SHELL_DOF` 는 요소마다 Card 5 가 꼭 온다(덧카드의 마지막 · 칸 1 · 2 는
+    //   빈칸, NS 는 칸 3 부터 — Vol_I 162243-162261). Card 5 가 빠진 덱은 LS-DYNA 가 다음 요소의 Card 1 을 Card 5 로 읽어 요소가 반으로
+    //   줄고 그 절점을 스칼라 절점으로 묶는다 — 예전 --strict 는 그 덱을 지나보냈다(파트 · 절점 참조가 다 있어 보인다 · e485f2d9 전의
+    //   quad8 · tria6 · 셸 내림이 그 덱을 rc 0 으로 냈다). 정본 걸음이 Card 5 로 보는 줄의 칸 1 · 2 에 0 이 아닌 값이 있거나(다음 요소의
+    //   EID · PID) 블록이 Card 5 앞에서 끝나면 망가진 카드다. 블록마다 한 건(수 · 첫 요소)
+    {
+        struct Hit { size_t firstLine = 0; int firstEid = 0; size_t n = 0; std::string kw; };
+        std::map<std::string, Hit> perKw;   // 블록 키워드마다(같은 키워드 블록은 합친다)
+        forEachElementCard(lines, [&](const ElementCardView& c) {
+            if (c.family != ElemFamily::SHELL || c.composite || !c.keyword || !c.own) return;
+            const ElementKeywordInfo ki = parseElementKeyword(*c.keyword);
+            if (!ki.dof) return;
+            bool bad = c.own->size() < static_cast<size_t>(1 + ki.extraCards);
+            if (!bad) {
+                const auto f = ecFields(lines[c.own->back()], c.fw, true);
+                auto nonZero = [](const std::string& x) {
+                    if (x.empty()) return false;
+                    int v = 0;
+                    return !deckscan::toInt(x, v) || v != 0;
+                };
+                bad = (!f.empty() && nonZero(f[0])) || (f.size() > 1 && nonZero(f[1]));
+            }
+            if (!bad) return;
+            Hit& h = perKw[*c.keyword];
+            if (h.n == 0) { h.firstLine = c.line; h.firstEid = c.eid; h.kw = *c.keyword; }
+            ++h.n;
+        });
+        for (const auto& [kw, h] : perKw)
+            rep.damaged.push_back({(int)h.firstLine + 1, h.kw,
+                "셸 _DOF 의 Card 5(NS1-NS4 — 칸 1 · 2 는 빈칸)가 빠졌다 " + std::to_string(h.n) + "건(첫 요소 " + std::to_string(h.firstEid) +
+                ") — Card 5 자리의 줄 칸 1 · 2 에 값이 있거나(다음 요소의 Card 1) 블록이 Card 5 앞에서 끝난다. LS-DYNA 는 다음 요소의 Card 1 을 "
+                "Card 5 로 읽는다(Vol_I *ELEMENT_SHELL Card 5)"});
+    }
+
     return rep;
 }
 

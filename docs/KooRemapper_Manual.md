@@ -1429,6 +1429,13 @@ modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 
 예전엔 리더가 말없이 덮어, 상자(절점 1~198) 위에 번호를 옮기지 않은 battery 덱을 끌어온 덱이 SECID · MID 겹침 둘만 짚혔다.
 회귀 `tools/regress/test_info_id_duplicates.py`. 저장소 예제 · 시험 덱 339장에서 `--strict` 결과가 바뀐 덱 0.
 
+**셸 `_DOF` 의 Card 5 빠짐도 망가진 카드다(2026-12-04 · F5).** `*ELEMENT_SHELL_DOF` 는 요소마다 Card 5(NS1-NS4 — 칸 1 · 2 는 빈칸 · Vol_I
+*ELEMENT_SHELL Card 5)가 꼭 온다. 정본 카드 걸음이 Card 5 로 보는 줄의 칸 1 · 2 에 0 이 아닌 값이 있거나(다음 요소의 EID · PID — Card 5 가
+빠져 다음 요소의 Card 1 이 그 자리에 왔다) 블록이 Card 5 앞에서 끝나면 블록 키워드마다 한 건(수 · 첫 요소)으로 적는다 —
+`line N *ELEMENT_SHELL_DOF: 셸 _DOF 의 Card 5(NS1-NS4 — 칸 1 · 2 는 빈칸)가 빠졌다 4건(첫 요소 1) …`. LS-DYNA 는 그 덱에서 다음 요소의 Card 1
+을 Card 5 로 읽어 요소가 반으로 줄고 그 절점을 스칼라 절점으로 묶는다. 예전엔 파트 · 절점 참조가 다 있어 보여 지나보냈다(e485f2d9 전의
+quad8 · tria6 · 셸 내림이 그 덱을 rc 0 으로 냈다). 칸 1 · 2 의 `0` · 콤마 Card 5(`,,901,902`)는 바르다. 회귀 `test_strict_shell_dof_card5.py`.
+
 **열 재질의 번호는 따로 센다(2026-11-08).** `*MAT_THERMAL_*` 과 그 번호 이름 `*MAT_T01`~`*MAT_T18` 의 첫 칸은 **TMID**(열 재질
 번호)다 — 구조 재질의 MID 와 독립된 번호라(Vol II *MAT_THERMAL — 같은 수가 있어도 된다) `*MAT_ELASTIC 2` 와 `*MAT_T01 2` 가 함께
 있어도 겹침이 아니고, `*PART` 의 MID 를 정의하지도 않는다(Vol I *PART 비고 7 — MID 는 `*MAT` 의, TMID 는 `*MAT_THERMAL` 의 번호다).

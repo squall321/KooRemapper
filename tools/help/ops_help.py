@@ -1125,7 +1125,9 @@ op("info", "정보·메타", "메시 정보(절점·요소·파트 수, bbox 두
           "  닫힘을 다 읽었으면 「없는 노드를 가리키는 요소」도 단정한다. `*INCLUDE ±` 면 펼치지 않고 주 덱만",
           "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 · *ELEMENT_TSHELL_BETA · COMPOSITE)도 요소로 센다(2026-12-04 · D17 — 예전엔 건너뛰어 그 절점이 고아로 나왔다)",
           "★*ELEMENT_TSHELL 카드는 한 줄(EID PID N1-N8 · Vol_I)로만 읽는다(2026-12-04) — 「EID PID」 만 든 줄은 절점이 빈 카드라 요소로 세지 않고",
-          "  다음 줄을 끌어오지 않는다(LS-DYNA · --strict 와 같다). 예전엔 솔리드처럼 두 줄로 읽어 --strict 가 깨진 카드로 낸 요소를 리더 · op 이 보았다"])
+          "  다음 줄을 끌어오지 않는다(LS-DYNA · --strict 와 같다). 예전엔 솔리드처럼 두 줄로 읽어 --strict 가 깨진 카드로 낸 요소를 리더 · op 이 보았다",
+          "★--strict 는 Card 5(NS1-NS4)가 빠진 *ELEMENT_SHELL_DOF 도 망가진 카드로 센다(2026-12-04) — Card 5 자리 줄의 칸 1 · 2 에 값(다음 요소의",
+          "  Card 1)이 있거나 블록이 Card 5 앞에서 끝나면. 예전엔 지나보냈다(LS-DYNA 는 다음 요소의 Card 1 을 Card 5 로 읽는다)"])
 op("modelmeta", "정보·메타", "파트별 기하 메트릭·재질·연결성(접촉 탐지 포함) JSON 추출", "메타 json connectivity 연결성",
    "KooRemapper modelmeta <config.yaml>",
    files=boxed({"meta.yaml": """model: box.k
