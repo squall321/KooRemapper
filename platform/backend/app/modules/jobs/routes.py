@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import Job, Session, SessionFile, User
-from app.modules.auto import services as auto_svc
+from app.modules.jobs.access import viewable_job
 from app.modules.jobs.schemas import JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
 from app.runner import catalog
@@ -41,14 +41,11 @@ async def _require_job(db, user, job_id) -> Job:
 
 
 async def _require_viewable_job(db, user, job_id) -> Job:
-    """읽기 관문 — 잡 주인이거나 잡이 든 세션이 보이면(같은 그룹 보기 · 12-02 — 세션 공개 범위 판정 그대로), 또는 잡이 부른 사람이 낸
-    자동 실행의 실행 세션에 들었으면(12-03 「낸 사람에게 그 리포트 읽기」 — 실행 세션은 비공개 그대로)."""
-    job = await db.get(Job, job_id)
-    if job is not None and (job.user_id == user.id
-                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)
-                            or await auto_svc.is_submitted_run_session(db, user, job.session_id)):
-        return job
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
+    """읽기 관문 — 술어는 jobs/access.viewable_job 하나(산출 묶음 받기와 같다)."""
+    job = await viewable_job(db, user, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
+    return job
 
 
 PLAT_SMARTTWIN = "plat:smarttwin"

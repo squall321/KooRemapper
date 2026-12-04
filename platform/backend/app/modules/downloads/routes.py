@@ -27,7 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import Job, SessionFile, User
-from app.modules.sessions.services import get_viewable_file, get_viewable_session
+from app.modules.jobs.access import viewable_job
+from app.modules.sessions.services import get_viewable_file
 from app.shared import download_links as links
 from app.shared import storage
 from app.shared.auth import get_current_user
@@ -56,14 +57,6 @@ def _take_zip_slot() -> int | None:
         _zip_slots[k] = now
         return k
 
-
-async def _viewable_job(db: AsyncSession, user: User, job_id: str) -> Job | None:
-    """잡 읽기 관문(jobs/routes._require_viewable_job 과 같은 술어) — 주인이거나 잡이 든 세션이 보이면."""
-    job = await db.get(Job, job_id)
-    if job is not None and (job.user_id == user.id
-                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)):
-        return job
-    return None
 
 
 def _real_path(rel: str) -> Path:
@@ -98,7 +91,7 @@ def _outputs_name(job: Job) -> str:
 @router.post("/jobs/{job_id}/outputs/link")
 async def outputs_link(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """작업 산출 전부를 zip 하나로 받는 주소 — 60초 안에 한 번. 산출이 없으면 409."""
-    job = await _viewable_job(db, user, job_id)
+    job = await viewable_job(db, user, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
     if not job.output_file_ids:
@@ -217,7 +210,7 @@ async def _redeem(token: str, db: AsyncSession):
         if not path.exists():
             raise HTTPException(status.HTTP_410_GONE, "파일 실물이 없습니다.")
         return FileResponse(path, filename=f.filename, media_type="application/octet-stream")
-    job = await _viewable_job(db, user, claims["j"])
+    job = await viewable_job(db, user, claims["j"])
     if job is None or not job.output_file_ids:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
     rows = {f.id: f for f in (await db.execute(select(SessionFile).where(SessionFile.id.in_(job.output_file_ids)))).scalars()}

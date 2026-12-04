@@ -245,3 +245,33 @@ async def test_zip_slots_are_taken_when_redeemed_so_simultaneous_redeems_cannot_
     finally:
         dl_routes._zip_slots.clear()
         await drop(owner)
+
+
+async def test_the_submitter_of_an_auto_run_downloads_its_outputs_like_they_read_the_job(db):
+    """산출 묶음 받기의 잡 술어가 잡 읽기와 하나다(jobs/access.viewable_job) — 자동 실행을 낸 사람은 비공개 실행 세션의 잡을 작업 화면에서
+    읽듯 산출 zip 도 받는다. 예전엔 내려받기 쪽 사본에 그 길이 빠져 404 였다(검토 12-04). 남은 그대로 404."""
+    from app.models import AutoRun
+    runner, submitter, other = await make_user(db, "DL5"), await make_user(db, "DL6"), await make_user(db, "DL7")
+    run_ref = ulid.new().str
+    try:
+        async with client() as c:
+            sid, ids = await _session_with_files(c, runner, "r.k")
+            assert (await c.patch(f"/api/v1/sessions/{sid}", json={"visibility": "private"}, headers=auth(runner))).status_code == 200
+            jid = ulid.new().str
+            async with SessionLocal() as d:
+                d.add(Job(id=jid, session_id=sid, user_id=runner.id, operation="info", args={}, status="succeeded", output_file_ids=[ids["r.k"]]))
+                d.add(AutoRun(run_ref=run_ref, idem_key=ulid.new().str.lower() * 2, profile="fullangle_26", subject={"refs": {}},
+                              stage="stcx", created_by=submitter.id, run_session_id=sid))
+                await d.commit()
+            assert (await c.get(f"/api/v1/jobs/{jid}", headers=auth(submitter))).status_code == 200      # 잡 읽기는 원래 됐다
+            r = await c.post(f"/api/v1/jobs/{jid}/outputs/link", headers=auth(submitter))
+            assert r.status_code == 200, r.text
+            got = await c.get(_api(r.json()["data"]["path"]))
+            assert got.status_code == 200 and zipfile.ZipFile(io.BytesIO(got.content)).namelist() == ["r.k"]
+            assert (await c.post(f"/api/v1/jobs/{jid}/outputs/link", headers=auth(other))).status_code == 404
+    finally:
+        async with SessionLocal() as d:
+            from sqlalchemy import delete
+            await d.execute(delete(AutoRun).where(AutoRun.run_ref == run_ref))
+            await d.commit()
+        await drop(runner, submitter, other)
