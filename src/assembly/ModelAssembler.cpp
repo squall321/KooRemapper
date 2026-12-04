@@ -10824,7 +10824,10 @@ bool ModelAssembler::calculateWarpagePrestress(
             int elform = 1;   // 그 요소 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1)
             if (auto it = baseMesh_.partSolidElform.find(elem.partId); it != baseMesh_.partSolidElform.end()) elform = it->second;
             const bool hex8 = (elem.type == ElementType::HEX8 || elem.type == ElementType::HEX20);
-            if (single && elform == 2 && hex8) {
+            // ELFORM 2 · −1 · −2 — 완전 적분(2 × 2 × 2 점) 정식이다(Vol_I *SECTION_SOLID · −1 · −2 는 찌그러진 요소용 S/R — 2026-12-04 ·
+            //   사용자 결정 「ELFORM −1 · −2 도 ELFORM 2 처럼 적분점마다」)
+            const bool fullInt8 = (elform == 2 || elform == -1 || elform == -2);
+            if (single && fullInt8 && hex8) {
                 // 적분점 8 개(±1/√3) — 차례는 Vol_I *INITIAL_STRESS_SOLID: ζ = −1/√3 에서 (ξ, η) = (−,−) (+,−) (+,+) (−,+), 다음 ζ = +1/√3.
                 //   점의 위치는 형상함수 Σ N_a(ξ, η, ζ)·x_a(절점 1-8 의 자연 좌표도 같은 부호 차례)라 요소의 ζ 가 두께 방향이 아니어도 맞다.
                 //   z 는 그 점 면내 자리의 중면에서 잰다(기울거나 휜 판). 대표 값(stress — 검증 한 줄이 본다)은 z 가 가장 큰 점
@@ -10874,7 +10877,7 @@ bool ModelAssembler::calculateWarpagePrestress(
                                 std::to_string(thickCols + thinCols - plateCols) + " 개는 제 기둥 전체의 가운데)");
     }
     if (perIpCount > 0)
-        std::cout << "[INFO] warpage PID " << pidLabel << ": 두께 방향 한 층뿐인 ELFORM 2 솔리드 요소 " << perIpCount
+        std::cout << "[INFO] warpage PID " << pidLabel << ": 두께 방향 한 층뿐인 ELFORM 2 · −1 · −2 솔리드 요소 " << perIpCount
                   << " 개는 적분점 8 개마다 썼다(*INITIAL_STRESS_SOLID NINT 8 · 점마다 그 자리 중면에서 잰 z)\n";
     if (singleCarded > 0) {
         std::string efs;
@@ -10883,7 +10886,7 @@ bool ModelAssembler::calculateWarpagePrestress(
         wc.warning("warpage PID " + pidLabel + ": 두께 방향 한 층뿐인 솔리드 요소 " + std::to_string(singleCarded) +
                    " 개 — 요소 중심이 판의 중면이라 굽힘 초기응력이 0 이다(ELFORM " + efs + " — *INITIAL_STRESS_SOLID 를 "
                    "적분점 하나로 쓴다" + (singleElforms.count(3) ? std::string(" · ELFORM 3 은 적분점이 14 개라 8 점으로 쓰지 않는다") : std::string()) +
-                   "). 두께 방향을 2 층 이상으로 나누거나 ELFORM 2(적분점 8 개마다 쓴다) · 셸로 주라");
+                   "). 두께 방향을 2 층 이상으로 나누거나 ELFORM 2 · −1 · −2(적분점 8 개마다 쓴다) · 셸로 주라");
     }
     return true;
 }

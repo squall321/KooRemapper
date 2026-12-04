@@ -335,6 +335,32 @@ void KFileReader::prescanPartSections(std::ifstream& file) {
         try { return std::stoi(f); } catch (...) { return 0; }
     };
 
+    // 음의 정수 칸(`-1` · `-2`) — 위 `field` 는 숫자만 받는다(PID · SECID 는 양수다). ELFORM 칸에만 쓴다
+    auto negativeField = [&fw](const std::string& l, size_t idx) -> int {
+        std::string body = l;
+        const size_t cm = body.find('$');
+        if (cm != std::string::npos) body = body.substr(0, cm);
+        std::string f;
+        if (body.find(',') == std::string::npos && body.size() > idx * static_cast<size_t>(fw)) {
+            f = body.substr(idx * static_cast<size_t>(fw), static_cast<size_t>(fw));
+        } else {
+            std::vector<std::string> toks;
+            std::string tok;
+            for (char c : body) {
+                if (c == ' ' || c == '\t' || c == ',') { if (!tok.empty()) { toks.push_back(tok); tok.clear(); } }
+                else tok += c;
+            }
+            if (!tok.empty()) toks.push_back(tok);
+            if (idx >= toks.size()) return 0;
+            f = toks[idx];
+        }
+        const size_t a = f.find_first_not_of(" \t\r");
+        if (a == std::string::npos) return 0;
+        f = f.substr(a, f.find_last_not_of(" \t\r") - a + 1);
+        if (f.size() < 2 || f[0] != '-' || f.find_first_not_of("0123456789", 1) != std::string::npos || f.size() > 10) return 0;
+        return -std::stoi(f.substr(1));
+    };
+
     std::string line;
     int mode = 0;          // 0 = 관심 없음, 1 = *PART, 2 = *SECTION_SOLID
     int deckFw = 8;
@@ -364,8 +390,11 @@ void KFileReader::prescanPartSections(std::ifstream& file) {
             int pid = field(line, 0), sec = field(line, 1);
             if (pid > 0 && sec > 0 && !partSec.count(pid)) partSec[pid] = sec;
         } else if (mode == 2) {
+            // ELFORM 은 음수도 있다(−1 · −2 — 완전 적분 S/R, Vol_I *SECTION_SOLID). 예전엔 숫자만 받아 음수 ELFORM 파트를 몰랐다 —
+            //   warpage 가 그 파트의 한 층 요소를 적분점마다 쓰려면 ELFORM 을 알아야 한다(2026-12-04 · 사용자 결정 「D17 에 넣는다」)
             int sid = field(line, 0), ef = field(line, 1);
-            if (sid > 0 && ef > 0 && !secElform.count(sid)) secElform[sid] = ef;
+            if (ef == 0) ef = negativeField(line, 1);
+            if (sid > 0 && ef != 0 && !secElform.count(sid)) secElform[sid] = ef;
         }
     }
 

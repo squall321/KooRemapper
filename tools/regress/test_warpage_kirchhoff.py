@@ -28,7 +28,8 @@
   W-7 assemble 의 type: warpage 가 단독과 같은 dynain
   W-8 ★assemble 에 warpage 둘(파트 1 · 2) — 파트 1 의 응력이 warpage 하나일 때와 같다(예전엔 둘째 처리가 누적 표를 통째로 다시 실어
       덱 쓰기의 합치기에서 파트 1 이 두 배)
-  W-9 ★한 층 판 · ELFORM 2(완전 적분 — 2026-12-03 사용자 결정 「적분점마다 쓴다」) — *INITIAL_STRESS_SOLID 가 요소마다 NINT 8 ·
+  W-9 ★한 층 판 · ELFORM 2 · −1 · −2(완전 적분 — 2026-12-03 사용자 결정 「적분점마다 쓴다」 · −1 · −2 는 2026-12-04 「D17 에 넣는다」 —
+      리더가 음수 ELFORM 을 읽는다) — *INITIAL_STRESS_SOLID 가 요소마다 NINT 8 ·
       점 1-4(ζ = −1/√3) == −점 5-8(중면 대칭) · 점 5-8 == Kirchhoff 의 z = (t/2)/√3 값 · σyy = ν·σxx · 경고 없음 · 「적분점 8 개마다」 한 줄
       · 요소의 ζ 가 두께 방향이 아닌 절점 차례(ξ 가 두께)여도 점마다 제 z(형상함수로 잡은 위치) · dynain_embed 면 덱 안에 같은 카드 ·
       셸이 섞인 dynain(셸 · 솔리드 한 파일)에도 같은 카드 ·
@@ -432,7 +433,7 @@ def main():
         ip = solid_ip(os.path.join(d, "o.dynain")) if rc == 0 else {}
         ok = rc == 0 and len(ip) == 50 and all(len(v) == 8 for v in ip.values())
         check("ELFORM 2 한 층 — rc 0 · 요소 50 개 모두 NINT 8 · 「적분점 8 개마다 썼다」 한 줄 · 한 층 경고 없음",
-              ok and out.count("ELFORM 2 솔리드 요소 50 개는 적분점 8 개마다") == 1 and "두께 방향 한 층뿐인 솔리드 요소" not in out,
+              ok and out.count("솔리드 요소 50 개는 적분점 8 개마다") == 1 and "두께 방향 한 층뿐인 솔리드 요소" not in out,
               (rc, len(ip), out[-400:]))
         if ok:
             ref = kirchhoff(G)
@@ -441,6 +442,18 @@ def main():
                   list(ip.values())[0])
             check("ELFORM 2 — 점마다 σyy = ν·σxx · σxy = 0",
                   all(close(p[1], NU * p[0]) and abs(p[2]) < 1e-6 for v in ip.values() for p in v), list(ip.values())[0][:2])
+        # ELFORM −1 · −2(완전 적분 S/R — 2026-12-04 사용자 결정 「D17 에 넣는다」) — ELFORM 2 와 같은 8 점 · 같은 값. 예전엔 리더가 음수
+        # ELFORM 을 읽지 못해(숫자만 받았다) 그 파트를 ELFORM 1 로 보아 NINT 1 · σ = 0 · 한 층 경고였다
+        for ef in (-1, -2):
+            d = stage(root, "w9n%d" % -ef, 1)
+            run(binary, d, "generate", "box", "box.yaml")
+            set_elform(os.path.join(d, "plate.k"), ef)
+            write(os.path.join(d, "w.yaml"), warp_yaml("plate.k", "o"))
+            rc, out = run(binary, d, "warpage", "w.yaml")
+            ipn = solid_ip(os.path.join(d, "o.dynain")) if rc == 0 else {}
+            check("★ELFORM %d 한 층 — rc 0 · 요소 50 개 NINT 8 · 값이 ELFORM 2 와 같다 · 한 층 경고 없음" % ef,
+                  rc == 0 and len(ipn) == 50 and ipn == ip and out.count("솔리드 요소 50 개는 적분점 8 개마다") == 1
+                  and "두께 방향 한 층뿐인 솔리드 요소" not in out, (rc, len(ipn), out[-300:]))
         # 요소의 ζ 가 두께 방향이 아니다 — 절점 차례 [n1 n5 n6 n2 n4 n8 n7 n3](ξ = 두께 · η = x · ζ = y · 오른손 그대로)
         d = stage(root, "w9r", 1)
         run(binary, d, "generate", "box", "box.yaml")
