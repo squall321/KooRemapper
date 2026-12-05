@@ -1,6 +1,7 @@
 #include "parser/ElementCardLayout.h"   // deckFieldWidth · elementCardSpan — 칸 폭·카드 줄 수 정본
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
+#include "parser/OrthoRotation.h"   // ortho_rot — 물려줄 ORTHO 의 D 가 영벡터인가(2026-12-04)
 #include "parser/IncludeScan.h"      // 덱이 쪼개져 있나 — 안내·거절
 #include "parser/DeckScan.h"            // cardFields · fieldInt — 칸 읽기 정본
 #include "parser/DeckWriter.h"
@@ -94,6 +95,9 @@ struct mg_Elem {
     int id, pid;
     int nid[8];
     bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
+    std::string vkw;                  // 변형이면 블록 키워드(정규화 — 대문자 · 접미사 뗌)
+    int vfw = 8;                      // 그 블록의 정수 칸 폭
+    std::vector<std::string> extra;   // 절점 카드 뒤 덧카드 원문(ORTHO 의 A · D · DOF 의 NS)
 };
 
 struct mg_PartInfo {
@@ -516,6 +520,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
                 mgCur.variant = mgElemVariant;
+                if (mgElemVariant) { mgCur.vkw = mgElemInfo.keyword; mgCur.vfw = mgKwFw; }
                 mgCur.id = KooRemapper::deckscan::fieldInt(mgCard1, 0);
                 mgCur.pid = KooRemapper::deckscan::fieldInt(mgCard1, 1);
                 mgNodeK = 0;
@@ -525,6 +530,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 const size_t from = (mgCardLine == mgSpan.nodeFirst) ? (size_t)mgSpan.nodeFieldSkip : 0u;
                 for (size_t q = from; q < f.size() && mgNodeK < 8; ++q)
                     mgCur.nid[mgNodeK++] = KooRemapper::deckscan::fieldInt(f, q);
+            } else if (mgCardLine >= mgSpan.nodeFirst + mgSpan.nodeLines && mgCur.variant) {
+                mgCur.extra.push_back(raw);   // 덧카드(ORTHO 의 A · D · DOF 의 NS) — 물려줄 때 원문 그대로
             }
             ++mgCardLine;
             if (--mgCardRemaining == 0 && mgCur.id > 0) {
@@ -950,8 +957,10 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     std::set<int> removeElemIds;
     std::set<int> mergePidSet; // All PIDs being merged (for filtering ELEMENT_SOLID)
 
-    struct NewElem { int id, pid; int nid[8]; };
+    struct NewElem { int id, pid; int nid[8]; int vgrp = -1; };   // vgrp — 물려받은 변형(아래 inherited)의 차례
     std::vector<NewElem> newElems;
+    struct Inherited { std::string kw; int fw = 8; std::vector<std::string> extra; };
+    std::vector<Inherited> inherited;   // 그룹마다 — 부모가 모두 같은 변형이면 그 키워드 · 덧카드(2026-12-04)
 
     struct GroupResult {
         std::string name;
@@ -989,16 +998,44 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         // ★옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 합친 요소에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이
         //   아직 없다 — 그 그룹은 합치지 않는다(rc 1 · 출력 없음 · assemble 의 merge 와 같다 · D17 2026-12-04). 예전엔 맨 솔리드로 다시 써
         //   방향 카드가 말없이 사라졌다
+        // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — assemble 의
+        //   merge 와 같은 규칙 · ModelAssembler::uniformVariantParent). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 육면체 것만 ·
+        //   ORTHO 의 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)면 합친 요소의 틀이 달라 물려주지 않는다
+        int grpVariant = -1;
         {
-            size_t nv = 0;
+            size_t nv = 0, plain = 0;
             int firstV = 0;
-            for (int eid : grpElemIds)
-                if (mdl.elems[eid].variant && !nv++) firstV = eid;
-            if (nv > 0) {
-                console.error("  옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) + ")가 있다 — 합친 요소에 덧카드"
-                              "(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없어 합치지 않는다(D17)");
+            std::string why;
+            for (int eid : grpElemIds) {
+                const mg_Elem& e = mdl.elems[eid];
+                if (!e.variant) { ++plain; continue; }
+                if (!nv++) { firstV = eid; continue; }
+                const mg_Elem& r = mdl.elems[firstV];
+                if (e.vkw != r.vkw || e.vfw != r.vfw) why = "부모의 키워드가 하나가 아니다";
+                else if (e.extra != r.extra && why.empty()) why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)";
+            }
+            if (nv > 0 && why.empty()) {
+                const mg_Elem& r = mdl.elems[firstV];
+                const KooRemapper::ElementKeywordInfo vi = KooRemapper::parseElementKeyword(r.vkw);
+                if (plain > 0) why = r.vkw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
+                else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = r.vkw + " — 2차 · 셸 변형은 합친 요소에 물려주지 않는다";
+                else if (vi.conversion && ("_" + r.vkw + "_").find("_TET4TOTET10_") != std::string::npos) why = r.vkw + " — 합친 요소는 육면체다";
+                else if (KooRemapper::ortho_rot::isOrthoKeyword(r.vkw) && r.extra.size() >= 2) {
+                    double dv[3];
+                    if (KooRemapper::ortho_rot::readTriple(r.extra[1], r.vfw, dv) && dv[0] == 0.0 && dv[1] == 0.0 && dv[2] == 0.0)
+                        why = r.vkw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 합친 요소 틀에 물려줄 뜻이 정해지지 않았다";
+                }
+            }
+            if (nv > 0 && !why.empty()) {
+                console.error("  옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) + ")를 합친 요소에 물려줄 수 없다 — " + why +
+                              "(부모가 모두 같은 키워드 · 덧카드일 때만 물려준다 · 2026-12-04)");
                 groupFailed = true;
                 continue;
+            }
+            if (nv > 0) {
+                const mg_Elem& r = mdl.elems[firstV];
+                inherited.push_back({r.vkw, r.vfw, r.extra});
+                grpVariant = static_cast<int>(inherited.size()) - 1;
             }
         }
 
@@ -1164,6 +1201,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 ne.pid = grpPidNew;
                 for (int i = 0; i < 4; i++) ne.nid[i] = sortedBot[i];
                 for (int i = 0; i < 4; i++) ne.nid[i + 4] = matched[i];
+                ne.vgrp = grpVariant;
                 newElems.push_back(ne);
             }
         }
@@ -1403,12 +1441,29 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         // 8칸 요소를 끼웠다(i10 폭 훑기 실측). 원본 줄은 위에서 그대로 베끼므로 폭이 이미 맞다.
         const int mgFw = KooRemapper::deckFieldWidth(mdl.rawLines);
         for (auto& ne : newElems) {
+            if (ne.vgrp >= 0) continue;   // 물려받은 변형은 아래 제 블록에
             char buf2[256];
             snprintf(buf2, sizeof(buf2), "%*d%*d%*d%*d%*d%*d%*d%*d%*d%*d",
                      mgFw, ne.id, mgFw, ne.pid,
                      mgFw, ne.nid[0], mgFw, ne.nid[1], mgFw, ne.nid[2], mgFw, ne.nid[3],
                      mgFw, ne.nid[4], mgFw, ne.nid[5], mgFw, ne.nid[6], mgFw, ne.nid[7]);
             outf << buf2 << "\n";
+        }
+        // 물려받은 변형(그룹마다 — 위 ★) — 그 블록 키워드에 두 줄 꼴(EID PID / N1-N8) + 덧카드 원문
+        for (size_t g = 0; g < inherited.size(); ++g) {
+            const Inherited& iv = inherited[g];
+            outf << iv.kw;
+            if (iv.fw != mgFw) outf << (iv.fw >= 20 ? " +" : iv.fw == 10 ? " %" : " -");
+            outf << "\n";
+            for (auto& ne : newElems) {
+                if (ne.vgrp != static_cast<int>(g)) continue;
+                char c1[64];
+                snprintf(c1, sizeof(c1), "%*d%*d", iv.fw, ne.id, iv.fw, ne.pid);
+                outf << c1 << "\n";
+                for (int k = 0; k < 8; ++k) { snprintf(c1, sizeof(c1), "%*d", iv.fw, ne.nid[k]); outf << c1; }
+                outf << "\n";
+                for (const auto& x : iv.extra) outf << x << "\n";
+            }
         }
     }
 

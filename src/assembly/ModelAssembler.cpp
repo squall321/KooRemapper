@@ -668,42 +668,16 @@ static std::string ma_flattenHint() {
            "고친다. 아니면 그 파일을 model 로 직접 주라";
 }
 
-bool ModelAssembler::variantTargetsRefused(const std::vector<int>& pids, const std::string& opName) {
-    if (baseMesh_.elementVariants.empty()) return false;
-    std::set<int> want;
-    for (int p : pids) if (p > 0) want.insert(p);
-    std::map<std::string, size_t> byKw;   // 키워드 → 수
-    int firstEid = 0, firstPid = 0;
-    for (const auto& [eid, v] : baseMesh_.elementVariants) {
-        if (removedElementIds_.count(eid)) continue;
-        auto it = baseMesh_.elements.find(eid);
-        if (it == baseMesh_.elements.end()) continue;
-        if (!want.empty() && !want.count(it->second.partId)) continue;
-        const std::string kw = (v.kw >= 0 && static_cast<size_t>(v.kw) < baseMesh_.variantKeywords.size())
-                                   ? baseMesh_.variantKeywords[static_cast<size_t>(v.kw)] : std::string("?");
-        ++byKw[kw];
-        if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = it->second.partId; }
-    }
-    if (byKw.empty()) return false;
-    std::string list;
-    for (const auto& [kw, n] : byKw) list += (list.empty() ? "" : " · ") + kw + " " + std::to_string(n) + "개";
-    errorMessage_ = opName + ": 대상에 옵션 변형 요소가 있다(" + list + " — 첫 요소 " + std::to_string(firstEid) + " · PID " +
-                    std::to_string(firstPid) + "). 새 요소로 바꾸거나 차수를 바꾸면 그 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · "
-                    "COMPOSITE 층)를 새 카드에 물려줄 규칙이 아직 없어 바꾸지 않는다 — target_pid(s) 로 그 파트를 빼고 돌린다(D17 · 2026-12-04)"
-                    " — 출력 파일을 쓰지 않았습니다";
-    return true;
-}
-
 // ★변형 요소 물려주기 규칙(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — 물려주는 뜻
 //   · 쪼개는 op(refine · split · fillet 의 야코비안 고침) — 자식은 부모 안에 놓이므로 부모의 키워드 · 덧카드를 **그대로** 받는다:
 //     `_ORTHO` 의 A · D(전역 재질 벡터 — D = 0 이면 A1 = BETA 각) · 변환 옵션(`_H8TOH20` … — 육면체 자식 · `_TET4TOTET10` — 사면체 자식) ·
-//     셸 COMPOSITE 층(refine 의 면내 쪼갬 — 층 두께 · 각 그대로). fillet 이 육면체를 사면체로 나누면 변환 옵션은 꼴이 달라 거절
+//     셸 COMPOSITE 층(refine 의 면내 쪼갬 — 층 두께 · 각 그대로). fillet 이 변환 옵션 육면체를 사면체로 나누면 자식은 `_TET4TOTET10`(12-04)
 //   · 차수를 바꾸는 op(convert · elform 올림 · 내림) — 같은 요소다: `_ORTHO` · `_DOF` 는 키워드 · 덧카드 그대로 절점 줄만 10 · 20 · 8 절점으로.
 //     변환 옵션은 convert 가 그 차수로 바꾸면 할 일을 마쳐 옵션을 뗀다(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20 — 다른 차수(`_H8TOH27` …)면
 //     거절). 절점 수 옵션(`_H20` …)은 elform 내림이 떼고 8 절점으로(convert · 올림은 이미 2차라 거절)
 //   · 뜻이 정해지지 않은 것(거절 — 결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 · 두께 셸
 //     변형(`_BETA` · `_COMPOSITE`) · 여러 옵션을 쌓은 꼴의 옵션 떼기(셸 COMPOSITE 의 차수 바꾸기는 12-04 부터 층 그대로 받는다). restack · merge · tetremesh · meshfix 는
-//     새 요소가 한 부모 안에 놓이지 않아(층 경계 · 다시 나눈 사면체) 물려줄 부모가 하나로 정해지지 않는다 — 예전처럼 거절
+//     새 요소가 한 부모 안에 놓이지 않는다(층 경계 · 다시 나눈 사면체) — 부모가 모두 같은 키워드 · 덧카드일 때만 물려준다(uniformVariantParent · 12-04)
 std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::string& convertTo) const {
     const auto* v = baseMesh_.variantOf(eid);
     if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) return std::string();
@@ -794,6 +768,45 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
                     "). 물려줄 뜻이 정해지지 않아 바꾸지 않는다 — target_pid(s) 로 그 파트를 빼고 돌린다(2026-12-04 · 변형 요소 물려주기 규칙)"
                     " — 출력 파일을 쓰지 않았습니다";
     return true;
+}
+
+// ★부모가 모두 같은 키워드 · 덧카드인가(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack · merge) — 새 요소가 한 부모 안에 놓이지 않는 op
+//   (층 경계 · 합친 층)은 부모가 **모두** 같은 변형(같은 키워드 · 같은 칸 폭 · 같은 덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려준다.
+//   물려줄 수 있는 꼴은 솔리드뿐 — 절점 수 옵션(2차)은 새 1차 요소에 물려주지 않고, 변환 옵션은 새 요소의 꼴(육면체 `_H8TOH*` · 사면체
+//   `_TET4TOTET10`)이 맞을 때만, `_ORTHO` 의 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)면 새 요소 틀이 부모와 달라 물려주지 않는다.
+//   돌려주는 값 — 0: 변형이 없다 · 양수: 물려줄 대표 부모 EID · -1: 물려줄 수 없다(why)
+int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexChildren, std::string& why) const {
+    int rep = 0;
+    size_t plain = 0, variants = 0;
+    for (int eid : eids) {
+        const auto* v = baseMesh_.variantOf(eid);
+        if (!v) { ++plain; continue; }
+        ++variants;
+        if (!rep) { rep = eid; continue; }
+        const auto* r = baseMesh_.variantOf(rep);
+        if (v->kw != r->kw || v->fw != r->fw) { why = "부모의 키워드가 하나가 아니다"; return -1; }
+        if (v->extra != r->extra) { why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)"; return -1; }
+    }
+    if (variants == 0) return 0;
+    const auto* r = baseMesh_.variantOf(rep);
+    const std::string kw = (r->kw >= 0 && static_cast<size_t>(r->kw) < baseMesh_.variantKeywords.size())
+                               ? baseMesh_.variantKeywords[static_cast<size_t>(r->kw)] : std::string("?");
+    if (plain > 0) { why = kw + " 요소 " + std::to_string(variants) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다"; return -1; }
+    const ElementKeywordInfo info = parseElementKeyword(kw);
+    if (info.family != ElemFamily::SOLID) { why = kw + " — 셸 · 두께 셸 변형은 새 요소에 물려주지 않는다"; return -1; }
+    if (info.optionNodes > 0) { why = kw + " — 2차 요소(절점 수 옵션)를 새 1차 요소에 물려주지 않는다"; return -1; }
+    if (info.conversion) {
+        const bool tet = ("_" + kw + "_").find("_TET4TOTET10_") != std::string::npos;
+        if (tet == hexChildren) { why = kw + " — 변환 옵션이 새 요소의 꼴(" + std::string(hexChildren ? "육면체" : "사면체") + ")과 맞지 않는다"; return -1; }
+    }
+    if (ortho_rot::isOrthoKeyword(kw) && r->extra.size() >= 2) {
+        double d[3];
+        if (ortho_rot::readTriple(r->extra[1], r->fw, d) && d[0] == 0.0 && d[1] == 0.0 && d[2] == 0.0) {
+            why = kw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 새 요소 틀에 물려줄 뜻이 정해지지 않았다";
+            return -1;
+        }
+    }
+    return rep;
 }
 
 bool ModelAssembler::refuseJacobianVariants() {
@@ -4303,7 +4316,24 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
-    if (variantTargetsRefused({op.targetPid}, "restack")) return false;   // D17
+    // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 새 솔리드 층이 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
+    //   아니면 예전처럼 거절(D17). 셸 · 두께 셸 층에는 솔리드 변형을 물려줄 뜻이 없어 거절
+    int restackVariantRep = 0;
+    {
+        std::vector<int> ids;
+        for (const auto& [eid, elem] : baseMesh_.elements)
+            if (elem.partId == op.targetPid && !removedElementIds_.count(eid)) ids.push_back(eid);
+        std::string why;
+        restackVariantRep = uniformVariantParent(ids, true, why);
+        bool nonSolidLayer = false;
+        for (const auto& L : op.layers) nonSolidLayer = nonSolidLayer || ((L.elementType.empty() ? op.elementType : L.elementType) != "solid");
+        if (restackVariantRep > 0 && nonSolidLayer) why = "옵션 변형 요소를 셸 · 두께 셸 층에 물려줄 뜻이 정해지지 않았다";
+        if (restackVariantRep < 0 || (restackVariantRep > 0 && nonSolidLayer)) {
+            errorMessage_ = "restack: 대상 파트 " + std::to_string(op.targetPid) + " 의 옵션 변형 요소를 새 층에 물려줄 수 없다 — " + why +
+                            "(부모가 모두 같은 키워드 · 덧카드일 때만 물려준다 · 2026-12-04) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     // 0-. pid_refs 는 strict|warn 둘뿐이다 — 오타를 조용히 strict 로 떨어뜨리면
     //     'warn 을 줬는데 rc=1' 이 되어 사용자가 이유를 못 찾는다.
     if (!op.pidRefs.empty()) {
@@ -5156,6 +5186,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                         ae.nodeIds[n + 4] = newColumns[fq.colIdx[n]].nodeIds[pTop];
                     }
                     addedElements_.push_back(ae);
+                    if (restackVariantRep > 0 && !isTshell) addedVariantFrom_[ae.id] = restackVariantRep;   // 부모가 모두 같은 변형(위 ★)
                 }
                 totalNewElems++;
             }
@@ -21135,7 +21166,22 @@ struct MgFaceKeyHash {
 bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.pids, "merge")) return false;
-    if (variantTargetsRefused(op.pids, "merge")) return false;   // D17
+    // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
+    //   아니면 예전처럼 거절(D17)
+    int mergeVariantRep = 0;
+    {
+        std::unordered_set<int> want(op.pids.begin(), op.pids.end());
+        std::vector<int> ids;
+        for (const auto& [eid, elem] : baseMesh_.elements)
+            if (want.count(elem.partId) && !removedElementIds_.count(eid)) ids.push_back(eid);
+        std::string why;
+        mergeVariantRep = uniformVariantParent(ids, true, why);
+        if (mergeVariantRep < 0) {
+            errorMessage_ = "merge: 합칠 파트의 옵션 변형 요소를 합친 요소에 물려줄 수 없다 — " + why +
+                            "(부모가 모두 같은 키워드 · 덧카드일 때만 물려준다 · 2026-12-04) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     infoMessages.clear();
 
     if (!op.pidRefs.empty()) {
@@ -21569,6 +21615,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             for (int i=0;i<4;i++) ne.nodeIds[i] = sortedBot[i];
             for (int i=0;i<4;i++) ne.nodeIds[i+4] = matched[i];
             addedElements_.push_back(ne);
+            if (mergeVariantRep > 0) addedVariantFrom_[ne.id] = mergeVariantRep;   // 부모가 모두 같은 변형(위 ★)
         }
     }
 
