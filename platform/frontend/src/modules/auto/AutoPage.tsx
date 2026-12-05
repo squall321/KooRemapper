@@ -14,9 +14,10 @@ import { errorMessage } from '@/shared/api/client'
 import { cn, fmtDate } from '@/shared/lib/cn'
 import { SessionPicker } from '@/modules/sessions/SessionPicker'
 import {
-  autoCancel, autoCheck, autoErrorData, autoProfiles, autoResult, autoRuns, autoStatus, autoSubmit, myCampaigns, newIdemKey,
+  autoCancel, autoCheck, autoErrorData, autoProfiles, autoResult, autoRuns, autoStatus, autoSubmit, myCampaigns,
   type AutoCheck, type AutoMissing, type AutoRun, type AutoState, type AutoSubject, type AutoSubmitted,
 } from './api'
+import { useIdemKey } from './idem'
 
 // 실행 상태 다섯 낱말(계약) · 판정 — 화면 이름(원래 낱말은 툴팁)
 const STATE_LABEL: Record<AutoState, string> = { queued: '대기', running: '실행 중', done: '끝남', failed: '실패', cancelled: '취소됨' }
@@ -68,7 +69,6 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
   const session = useQuery({ queryKey: ['session', sessionId], queryFn: () => getSession(sessionId), enabled: !!sessionId, retry: false })
   const [profile, setProfile] = useState('')
   const [campaign, setCampaign] = useState(initialCampaign)
-  const [idem, setIdem] = useState(newIdemKey)
   const [checked, setChecked] = useState<{ key: string; out: AutoCheck } | null>(null)
   const [submitted, setSubmitted] = useState<AutoSubmitted[]>([])
   const [err, setErr] = useState<string | null>(null)
@@ -80,6 +80,9 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
   const subject: AutoSubject | null = s ? { project: s.task_key || null, revision: s.dev_rev || null, refs: { dynaforge: s.id } } : null
   const inputsKey = JSON.stringify([subject, profile, campaign])
   const check = checked?.key === inputsKey ? checked.out : null       // 고른 것이 바뀌면 확인을 다시 한다
+  // 제출 열쇠 — 같은 입력이면 그대로(두 번 눌러도 한 번), 세션 · 프로파일 · 캠페인을 바꾸면 새 열쇠 · 앞 제출 결과도 비운다
+  const [idem, renewIdem] = useIdemKey(inputsKey)
+  useEffect(() => { setSubmitted([]) }, [inputsKey])
   const decks = (s?.files ?? []).filter((f) => f.kind === 'input' && /\.(k|key|dyn)$/i.test(f.filename))
 
   const doCheck = useMutation({
@@ -189,9 +192,9 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
             <KeyRound size={13} className="text-muted" aria-hidden />
             <span className="text-muted">제출 열쇠(idem_key)</span>
             <code className="mono break-all" title={idem}>{idem.slice(0, 16)}…{idem.slice(-8)}</code>
-            <Button size="sm" variant="ghost" onClick={() => { setIdem(newIdemKey()); setSubmitted([]) }} disabled={submit.isPending}>새 열쇠</Button>
+            <Button size="sm" variant="ghost" onClick={() => { renewIdem(); setSubmitted([]) }} disabled={submit.isPending}>새 열쇠</Button>
           </div>
-          <div className="text-[11px] text-muted">같은 열쇠로 다시 내면 새로 돌지 않고 처음 낸 실행이 그대로 돌아옵니다(subject · 프로파일 · 캠페인이 달라도) — 두 번 눌러도 한 번만 돕니다.</div>
+          <div className="text-[11px] text-muted">같은 열쇠로 다시 내면 새로 돌지 않고 처음 낸 실행이 그대로 돌아옵니다 — 두 번 눌러도 한 번만 돕니다. 세션 · 프로파일 · 캠페인을 바꾸면 새 열쇠를 짓습니다.</div>
           <Button variant="primary" disabled={!subject || !profile || !check?.ready || submit.isPending} onClick={() => submit.mutate()}
                   title={!check ? '먼저 확인합니다' : !check.ready ? '빠진 것을 채운 뒤 다시 확인합니다' : undefined}>
             {submit.isPending ? <Spinner /> : <Play size={15} aria-hidden />} {submitted.length ? '⑤ 같은 열쇠로 다시 내기' : '⑤ 제출'}

@@ -67,6 +67,13 @@ def test_auto_pipeline(open_as, stack, report_html):
     page.get_by_role("button", name="⑤ 같은 열쇠로 다시 내기").click()
     expect(page.get_by_role("status").filter(has_text="같은 열쇠의 실행을 돌려받았습니다")).to_contain_text(run_ref)
     expect(page.get_by_text("2번 냈고 실행은 하나입니다.")).to_be_visible()
+    # 입력을 바꾸면 새 열쇠 — 판정 캠페인을 빼면 열쇠가 바뀌고 앞 제출 줄이 비워진다(같은 열쇠로 다른 입력이 앞 실행을 돌려받지 않게 · 검토 12-04)
+    key_box = page.locator("xpath=//span[normalize-space()='제출 열쇠(idem_key)']/following-sibling::code[1]")
+    key = key_box.get_attribute("title")
+    page.get_by_label(re.compile("③ 판정 캠페인")).select_option("")
+    expect(key_box).not_to_have_attribute("title", key)
+    expect(page.get_by_role("button", name="⑤ 제출")).to_be_visible()
+    expect(page.get_by_text("2번 냈고 실행은 하나입니다.")).to_have_count(0)
 
     # 상태 — 화면이 부를 때마다 사슬이 민다: stcx 해석 중 → 후처리 예약(리포트 반입을 기다린다) → 끝남
     expect(page.get_by_text("sphere 리포트 반입을 기다린다(Slurm 4242)")).to_be_visible()
