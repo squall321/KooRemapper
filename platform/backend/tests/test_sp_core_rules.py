@@ -991,6 +991,32 @@ async def test_rule9_a_reset_that_repeats_is_refused_instead_of_looping(db, slug
     assert got["result"] == "failed" and got["error"].startswith("reset_loop")
 
 
+
+@pytest.mark.parametrize("how", ["lost", "reset"])
+async def test_rule9_11_a_pull_that_restarts_forgets_what_it_saw_alive_before_the_restart(db, slug, how):
+    """받기가 처음 쪽부터 다시 시작하면(커서를 못 읽음 · reset) 그 앞에서 산 채로 받은 key 는 「이번 받기에서 산 채로 받았다」 가 아니다 — 그
+    사이 K 가 지워졌으면 다시 시작한 흐름의 K 무덤(lost)을 버리지 말아야 하고, 처음부터 받기(reset)의 부재 대조가 K 를 받은 것으로 보면 안
+    된다. 예전엔 비우지 않아 지워진 K 가 산 채로 남았고 그 다음 증분 받기도 못 고쳤다(무덤의 시각이 다음 받기의 since 앞이다). 키트 글 §5.3
+    「seen 은 비워도, 그대로 둬도 결과가 같다」 · 참조 구현이 틀렸다 — StepForge 는 그때 비운다(사용자 결정 12-05 O1)."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("K"), _row("F-1"), _row("F-2"), _row("F-3")])],
+                         relations=_rels(_edge(slug, "K", "PRJ-1"))), slug)
+    await db.commit()
+    first_page = _page([_row("K", label="고친 K", updated_at="2026-12-01T00:00:00Z")], as_of=None, next_="c2")
+    if how == "lost":
+        hub = _LosesCursor(slug, pages=[first_page, "lost",
+                                        _page([_row("K", deleted=True, updated_at="2026-12-01T00:00:01Z")], as_of="T2")],
+                           relations_on=True)
+    else:
+        hub = _Hub(slug, pages=[first_page, {"reset": True, "reset_reason": "공개 범위가 바뀌었다"},
+                                _page([_row("F-1"), _row("F-2"), _row("F-3")], as_of="T2")], relations_on=True)
+    got = await _sync(db, hub, slug)
+    await db.commit()
+    assert got["result"] == "ok" and got["types"][slug]["restarted" if how == "lost" else "reset"] == 1, got
+    k = (await _objects(db, slug))["K"]
+    assert k.deleted is True, f"다시 시작 앞에 산 채로 받은 K 가 지워졌는데 산 채로 남았다({how})"
+    assert ("K", "PRJ-1") not in await _live(db, slug), "지워진 K 의 허브 선이 남았다"
+
+
 # ── 규칙 12 · 16 — 정의 판 · 공개 목록 · 꺼짐 ─────────────────────────────
 
 async def test_rule12_definitions_are_mirrored_and_a_revision_change_restarts_everything(db, slug):

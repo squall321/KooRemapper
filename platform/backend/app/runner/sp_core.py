@@ -674,8 +674,11 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
     async for body in _pages(client, f"/core/{type_slug}", since, counts, type_slug):
         if counts["restarted"] + counts["reset"] != begun:
             # 커서를 못 읽었거나 reset 이 와서 첫 쪽부터 다시 받는다 — 「이번 받기」 는 다시 시작한 데서부터다. 그 앞에 받은 것이 그 사이
-            # 이름이 바뀌어 새 key 로 다시 오면 옮겨야 한다(남기면 같은 것이 둘이 된다)
+            # 이름이 바뀌어 새 key 로 다시 오면 옮겨야 한다(남기면 같은 것이 둘이 된다). 산 채로 받은 key(seen)도 비운다 — 그 사이 지워진 것의
+            # 무덤을 `_alive_wins` 가 버리거나 처음부터 받기의 부재 대조가 그것을 받은 것으로 보면 산 채로 남는다(키트 글 §5.3 「비워도, 그대로
+            # 둬도 결과가 같다」 · 참조 구현은 틀렸다 — StepForge 는 비운다 · 사용자 결정 12-05 O1)
             got.clear()
+            seen.clear()
             begun = counts["restarted"] + counts["reset"]
         items = _alive_wins(body.get("items") or [], seen)
         done = await save_rows(db, type_slug, items, got=got)
