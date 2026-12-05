@@ -4,8 +4,12 @@
 적은 것은 원문의 표기와 이 리포 · 이미지에서 읽은 사실이다(2026-12-04 · 사용자 결정 「고지 파일을 넣는다」). 각 구성 요소의 조건은 그
 라이선스 원문에 있다.
 
-- **이 리포의 코드** — KooRemapper 와 플랫폼(이 리포의 C++ · 파이썬 · 화면 소스) — MIT License(README 의 「라이선스」 절).
-- **AGPL 소스 제공 방법** — 「사용자가 정할 자리」 — TetGen(아래 1)이 든 바이너리의 소스를 받는 길은 사용자가 정해 이 줄에 적는다.
+- **이 리포의 코드** — KooRemapper 와 플랫폼(이 리포의 C++ · 파이썬 · 화면 소스) — MIT License — 원문 `LICENSE`(Copyright (c) 2026 squall321 · README 의 「라이선스」 절).
+- **AGPL 소스 제공 방법** — TetGen(아래 1)이 든 바이너리의 소스는 공개 리포 https://github.com/squall321/KooRemapper 에 있고, TetGen 은 그
+  리포의 `third_party/tetgen/` 에 원본 그대로 들어 있다(TetGen 원본 — http://www.tetgen.org · TetGen README 가 적은 주소). 받은 배포물에 맞는
+  커밋은 Drive 게시판의 같은 판(`dist-<시각>/`)에 실린 `BUILD_INFO.txt` 의 `commit` 줄이다(`remote` 줄이 그 리포 주소 · 운영 플랫폼에서는
+  `/api/health` 의 `revision`). `cli.sif` 는 커밋을 안에 싣지 않는다 — 같은 판의 `BUILD_INFO.txt` 를 본다(게시는 `cli.sif` 안의 바이너리가
+  그 판의 바이너리와 같을 때만 올린다).
 
 ## 1. KooRemapper 바이너리에 컴파일되어 든 것
 
@@ -100,6 +104,6 @@ typing_extensions 4.15.0 (PSF-2.0) · uvicorn 0.49.0 (BSD-3-Clause)
 ## 6. 배포물에 싣는 자리
 
 - Drive 게시판(`platform/infra/scripts/dist-to-drive.sh`) — 이 파일(`THIRD_PARTY_NOTICES.md`)과 `koorm-licenses.tar.gz`(이 파일 ·
-  `licenses/` · `third_party/tetgen/LICENSE`)를 같은 판에 올린다.
-- `cli.sif`(`platform/infra/apptainer/cli.def`) — `/opt/kooremapper/THIRD_PARTY_NOTICES.md` · `/opt/kooremapper/licenses/` ·
-  `/opt/kooremapper/licenses/tetgen-LICENSE`(TetGen 원문).
+  이 리포의 MIT 원문 `LICENSE` · `licenses/` · `third_party/tetgen/LICENSE`)를 같은 판에 올린다.
+- `cli.sif`(`platform/infra/apptainer/cli.def`) — `/opt/kooremapper/THIRD_PARTY_NOTICES.md` · `/opt/kooremapper/LICENSE`(이 리포의 MIT 원문 ·
+  2026-12-05) · `/opt/kooremapper/licenses/` · `/opt/kooremapper/licenses/tetgen-LICENSE`(TetGen 원문).
