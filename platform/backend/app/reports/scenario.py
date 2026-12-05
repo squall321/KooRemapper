@@ -91,7 +91,7 @@ def summarize_scenario(data: dict) -> dict:
         raise ScenarioParseError("scenario.json 이 JSON 객체가 아닙니다.")
     raw_scens = data.get("scenarios")
     if not isinstance(raw_scens, list) or not raw_scens:
-        raise ScenarioParseError("scenarios 배열이 없습니다 — KooChainRun scenario.json 이 맞는지 확인하세요.")
+        raise ScenarioParseError("scenarios 배열이 없습니다 — KooChainRun scenario.json 이 맞는지 확인하십시오.")
 
     sp = data.get("simulation_params") if isinstance(data.get("simulation_params"), dict) else {}
     sim = {

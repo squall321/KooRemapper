@@ -79,8 +79,8 @@ async def _next_sim_id(hub: str) -> str:
                 body = r.json() or {}
                 total = body.get("total")
                 if isinstance(total, int) and total > cap:
-                    raise DataHubError(f"DataHub SIM 레코드({prefix}*)가 {total} 건이라 상한 {cap} 건을 넘는다 — 다음 번호를 "
-                                       "다 세지 못해 등재하지 않았다(상한 `_MAX_PAGES` 를 올리거나 허브가 번호를 매기게 한다)")
+                    raise DataHubError(f"DataHub SIM 레코드({prefix}*)가 {total} 건이라 상한 {cap} 건을 넘습니다 — 다음 번호를 "
+                                       "다 세지 못해 등재하지 않았습니다(상한 `_MAX_PAGES` 를 올리거나 허브가 번호를 매기게 하십시오)")
                 items = body.get("items") or []
                 for it in items:
                     m = pat.match(str(it.get("id") or ""))
@@ -91,8 +91,8 @@ async def _next_sim_id(hub: str) -> str:
                 if not items or (offset >= total if isinstance(total, int) else len(items) < _PAGE):
                     break
             else:
-                raise DataHubError(f"DataHub SIM 목록을 {_MAX_PAGES} 쪽({cap} 건) 넘겨도 끝나지 않았다 — 다음 번호를 다 세지 못해 "
-                                   "등재하지 않았다")
+                raise DataHubError(f"DataHub SIM 목록을 {_MAX_PAGES} 쪽({cap} 건) 넘겨도 끝나지 않았습니다 — 다음 번호를 다 세지 못해 "
+                                   "등재하지 않았습니다")
     except httpx.HTTPError as exc:
         raise DataHubError(f"DataHub SIM 목록 조회 실패: {exc}") from exc
     return f"{prefix}{max_seq + 1:010d}"

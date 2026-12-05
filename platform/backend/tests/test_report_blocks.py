@@ -162,7 +162,7 @@ def test_analytics_summary_does_not_hide_raw():
     g = P.get_block(raw, "doe_analysis", path="worst_position")
     assert g["found"] is True and g["value"] == raw["doe_analysis"]["worst_position"]
     bad = P.get_block(raw, "doe_analysis", path="nope.deeper")
-    assert bad["found"] is False and "경로가 끊겼다" in bad["note"]
+    assert bad["found"] is False and "경로가 끊겼습니다" in bad["note"]
 
 
 def test_get_block_truncates_loudly():
