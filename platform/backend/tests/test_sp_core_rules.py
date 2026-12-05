@@ -318,7 +318,21 @@ async def test_rule5_a_rename_moves_hub_edge_ends_but_not_ours(db, slug):
 # 허브에서 A 가 B 로 바뀐 뒤 **다른 객체가 A 를 다시 쓸 수 있다.** B 는 옛 식별자(A)를 행마다 늘 달고 오므로 「옛 key 행 = 이 객체의 옛 모습」
 # 으로만 읽으면 다시 쓴 A 의 행을 B 가 가져가거나 지운다. 셋 가운데 하나면 옛 key 행을 **다른 객체로 보고 그대로 둔다** — ① 새 key 행을
 # 이미 가졌다 ② 그 옛 key 행을 이번 받기에서 받았다 ③ 그 행의 허브 시각이 들어온 행보다 뒤다. 셋 다 아니면 예전대로 새 key 로 옮긴다.
+# ② 로만 남긴 행(① 이 아닌 때)은 대개 원래 객체의 행을 앞 쪽의 다시 쓴 객체가 덮은 것이라 원래 객체의 허브 선이 거기 매달려 있다 — 그
+# 받기는 선을 처음부터 받는다(사용자 결정 12-05 「② 로만 남기면 선을 처음부터」 — 허브는 key 만 바뀐 객체의 선을 증분으로 다시 보내지 않는다).
 # 봉투에 바뀌지 않는 표지가 없어 이 셋으로도 못 가르는 꼴이 남는다 — `docs/requests/sp-kit-rule5-key-reuse-1204.md`.
+
+
+def _to(slug, dst):
+    return {"src": "S-1", "relation": "belongs_to", "dst": dst, "dst_type": slug}
+
+
+def _rel_asks(hub):
+    return [a for a in hub.asked if a["path"].endswith("/relations")]
+
+
+def _again(got):
+    return any("선을 처음부터 다시 받습니다" in n for n in got["notes"])
 
 def _edge(slug, src, dst):
     return {"src": src, "relation": "belongs_to", "dst": dst, "dst_type": f"{slug}_b"}
@@ -362,11 +376,13 @@ async def test_rule5_a_reused_old_key_is_left_alone_when_the_new_key_is_already_
     await db.commit()
     assert sorted(await _objects(db, slug)) == ["A", "B"]
     assert await _live(db, slug) == [("A", "PRJ-2"), ("B", "PRJ-1"), ("S-1", "A")]
-    got = await _sync(db, _Hub(slug, pages=[_page([_row("B", label="고친 B", renamed_from="A", previous_keys=["A"])],
-                                                  as_of="T4")], relations_on=True), slug)
+    hub = _Hub(slug, pages=[_page([_row("B", label="고친 B", renamed_from="A", previous_keys=["A"])], as_of="T4")],
+               relations_on=True)
+    got = await _sync(db, hub, slug)
     await db.commit()
     objs = await _objects(db, slug)
     assert sorted(objs) == ["A", "B"], f"다시 쓴 A 의 행이 사라졌다 — {sorted(objs)}"
+    assert _rel_asks(hub)[0]["params"].get("since") and not _again(got), "① 로 남겼는데 선을 처음부터 받았다(그 선은 이미 맞다)"
     assert (objs["A"].label, objs["A"].deleted, objs["B"].label) == ("다시 쓴 A", False, "고친 B")
     assert await _live(db, slug) == [("A", "PRJ-2"), ("B", "PRJ-1"), ("S-1", "A")], "다시 쓴 A 의 선 끝을 B 로 옮겼다"
     assert await _pairs(db, slug) == {"A": "B"}
@@ -377,20 +393,29 @@ async def test_rule5_a_reused_old_key_is_left_alone_when_the_new_key_is_already_
 async def test_rule5_a_reused_old_key_received_in_an_earlier_page_of_this_pull_is_left_alone(db, slug):
     """남기는 조건 ② — 옛 key 행을 **이번 받기에서 받았으면** 그것이 지금 그 key 의 주인이다. 오래 안 받은 받는 쪽(가진 것은 원래 A)에 다시 쓴
     A 가 앞 쪽, 원래 A 였던 B 가 뒤 쪽에 온다. 앞 쪽이 가진 A 행을 다시 쓴 A 로 덮었으니, 뒤 쪽의 B 가 그 행을 가져가면 다시 쓴 A 가
-    사라진다. B 의 허브 시각이 더 뒤라 조건 ③ 은 서지 않는 꼴이다."""
-    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A")])]), slug)
+    사라진다. B 의 허브 시각이 더 뒤라 조건 ③ 은 서지 않는 꼴이다.
+    ★남긴 A 행에는 원래 A 의 허브 선(A→PRJ-1 · S-1→A)이 매달려 있고, 허브는 key 만 바뀐 원래 객체의 선을 증분으로 다시 보내지 않는다 — 그
+    받기는 선을 처음부터 받아(사용자 결정 12-05 「② 로만 남기면 선을 처음부터」) 허브가 지금 말하는 선으로 맞추고 알림 한 줄을 적는다. 예전
+    (선을 증분으로)엔 원래 A 의 선이 다시 쓴 A 에 남고 B 에는 선이 없었다 — 처음부터 받기까지."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A"), _row("S-1")])],
+                         relations=_rels(_edge(slug, "A", "PRJ-1"), _to(slug, "A"))), slug)
     await db.commit()
     hub = _Hub(slug, pages=[
         _page([_row("A", label="다시 쓴 A", updated_at="2026-12-01T00:00:00.000000Z")], as_of=None, next_="c2"),
         _page([_row("B", label="원래 A 였던 것", renamed_from="A", previous_keys=["A"],
-                    updated_at="2026-12-02T00:00:00.000000Z")], as_of="T2")])
+                    updated_at="2026-12-02T00:00:00.000000Z")], as_of="T2")],
+        relations=_rels(_edge(slug, "B", "PRJ-1"), _edge(slug, "A", "PRJ-2"), _to(slug, "B"), as_of="T2"))
     got = await _sync(db, hub, slug)
     await db.commit()
     objs = await _objects(db, slug)
-    assert sorted(objs) == ["A", "B"], f"앞 쪽에서 받은 다시 쓴 A 를 뒤 쪽의 B 가 가져갔다 — {sorted(objs)}"
+    assert sorted(objs) == ["A", "B", "S-1"], f"앞 쪽에서 받은 다시 쓴 A 를 뒤 쪽의 B 가 가져갔다 — {sorted(objs)}"
     assert (objs["A"].label, objs["B"].label) == ("다시 쓴 A", "원래 A 였던 것")
     counts = got["types"][slug]
     assert (counts["renamed"], counts["rekey_kept"], counts["revived"]) == (0, 1, 0), counts
+    assert "since" not in _rel_asks(hub)[0]["params"] and _again(got), ("② 로 남겼는데 선을 증분으로 물었다", got["notes"])
+    assert await _live(db, slug) == [("A", "PRJ-2"), ("B", "PRJ-1"), ("S-1", "B")], "원래 A 의 선이 다시 쓴 A 에 남았다"
+    from app.runner.sp_core import _new_counts
+    assert set(counts) == set(_new_counts()), ("선을 다시 받는 까닭은 알림 줄로만 — 새 셈 칸이 생겼다", sorted(set(counts) - set(_new_counts())))
 
 
 async def test_rule5_a_rename_in_a_later_page_still_moves_the_held_row_when_its_old_key_was_not_received(db, slug):
@@ -436,20 +461,24 @@ async def test_rule5_a_reused_old_key_in_the_same_page_moves_the_held_row_and_in
 async def test_rule5_a_pull_that_stopped_and_runs_again_still_leaves_the_reused_key_alone(db, slug, shape):
     """받다가 멈춘 받기는 기준 시각을 옮기지 않아 다음 실행이 같은 `since` 로 처음 쪽부터 다시 받는다 — 다시 쓴 A 를 그 실행에서 **또 받으므로**
     조건 ② 가 다시 선다(split — 멈춘 실행과 같은 쪽 나눔). 다시 도는 실행에서 두 행이 한 쪽에 오면(together) 가진 A 행(멈춘 실행이 다시 쓴
-    A 로 덮은 것)이 B 로 옮겨지고 다시 쓴 A 가 새로 들어간다 — 어느 쪽이든 두 객체가 다 남는다."""
+    A 로 덮은 것)이 B 로 옮겨지고 다시 쓴 A 가 새로 들어간다 — 어느 쪽이든 두 객체가 다 남는다.
+    선 — split 은 ② 로 남겼으니 선을 처음부터 받아 원래 A 의 선(A→PRJ-1)을 허브가 지금 말하는 B→PRJ-1 로 맞추고, together 는 옮기면서 선의
+    끝도 옮기니 증분 그대로다."""
     from app.worker.plm_sync import _CommitBeforeCall
     again_a = _row("A", label="다시 쓴 A", updated_at="2026-12-01T00:00:00.000000Z")
     was_a = _row("B", label="원래 A 였던 것", renamed_from="A", previous_keys=["A"], updated_at="2026-12-02T00:00:00.000000Z")
-    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A")])]), slug)
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A")])], relations=_rels(_edge(slug, "A", "PRJ-1"))), slug)
     await db.commit()
-    hub = _BreaksAt(slug, pages=[_page([again_a], as_of=None, next_="c2"), "boom"])
+    hub = _BreaksAt(slug, pages=[_page([again_a], as_of=None, next_="c2"), "boom"], relations_on=True)
     stopped = await sync_all(db, _CommitBeforeCall(_client(hub), db), types=[slug])
     await db.commit()
     db.expire_all()
     assert stopped["result"] == "failed" and (await _objects(db, slug))["A"].label == "다시 쓴 A", stopped
     pages = ([_page([again_a], as_of=None, next_="c2"), _page([was_a], as_of="T2")] if shape == "split"
              else [_page([again_a, was_a], as_of="T2")])
-    hub2 = _Hub(slug, pages=pages)
+    rels = (_rels(_edge(slug, "B", "PRJ-1"), _edge(slug, "A", "PRJ-2"), as_of="T2") if shape == "split"
+            else _rels(_edge(slug, "A", "PRJ-2"), as_of="T2"))
+    hub2 = _Hub(slug, pages=pages, relations=rels)
     got = await _sync(db, hub2, slug)
     await db.commit()
     asks = [a for a in hub2.asked if a["path"].endswith(slug)]
@@ -459,6 +488,9 @@ async def test_rule5_a_pull_that_stopped_and_runs_again_still_leaves_the_reused_
     assert (objs["A"].label, objs["B"].label) == ("다시 쓴 A", "원래 A 였던 것")
     counts = got["types"][slug]
     assert (counts["renamed"], counts.get("rekey_kept", 0)) == ((0, 1) if shape == "split" else (1, 0)), counts
+    since = _rel_asks(hub2)[0]["params"].get("since")
+    assert (since is None and _again(got)) if shape == "split" else (since == "T1" and not _again(got)), (since, got["notes"])
+    assert await _live(db, slug) == [("A", "PRJ-2"), ("B", "PRJ-1")], "원래 A 의 선이 B 에 없다"
 
 
 @pytest.mark.parametrize("how", ["lost", "reset"])
@@ -578,14 +610,18 @@ async def test_rule5_the_same_object_gone_then_back_under_a_new_key_is_moved_and
 @pytest.mark.parametrize("gone", ["deleted", "hidden"])
 async def test_rule5_a_row_received_gone_earlier_in_this_pull_is_not_moved_or_revived(db, slug, gone):
     """이번 받기의 앞 쪽에서 **사라진 것으로 받은** 옛 key 행도 이번 받기에서 받은 것이다(조건 ②) — 뒤 쪽의 B(옛 식별자 A)가 그 비활성 행을
-    가져가 되살리지 않는다(예전엔 옮겨져 `revived` 가 서고 선 전체를 다시 받았다). B 는 새 행으로 들어간다."""
-    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="가진 A")])], relations_on=True), slug)
+    가져가 되살리지 않는다(예전엔 옮겨져 `revived` 가 서고 선 전체를 다시 받았다). B 는 새 행으로 들어간다 — 사용자 결정 12-05 「② 에 이번
+    받기에서 받은 key 를 산 행 · 지워진 표시 · hidden 모두 넣어, 다시 쓴 객체의 자취를 그 key 에 남긴다」.
+    잠들었던 받는 쪽이면 그 A 행은 원래 객체의 행이었다(다시 쓴 A 의 무덤 · 안 보임이 그 행에 먼저 적용되고 그 선을 끊었다) — ② 로만 남겼으니
+    그 받기는 되살림이 없어도 선을 처음부터 받아 B 의 선을 맞춘다(「② 로만 남기면 선을 처음부터」)."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="가진 A")])], relations=_rels(_edge(slug, "A", "PRJ-1"))), slug)
     await db.commit()
     hub = _Hub(slug, pages=[
         _page([_row("A", label="가진 A", deleted=True, hidden=gone == "hidden",
                     updated_at="2026-12-01T00:00:00.000000Z")], as_of=None, next_="c2"),
         _page([_row("B", label="들어온 B", renamed_from="A", previous_keys=["A"],
-                    updated_at="2026-12-02T00:00:00.000000Z")], as_of="T2")], relations_on=True)
+                    updated_at="2026-12-02T00:00:00.000000Z")], as_of="T2")],
+        relations=_rels(_edge(slug, "B", "PRJ-1"), as_of="T2"))
     got = await _sync(db, hub, slug)
     await db.commit()
     objs = await _objects(db, slug)
@@ -593,8 +629,8 @@ async def test_rule5_a_row_received_gone_earlier_in_this_pull_is_not_moved_or_re
     assert (objs["A"].deleted, objs["B"].deleted, objs["B"].label) == (True, False, "들어온 B")
     counts = got["types"][slug]
     assert (counts["renamed"], counts["rekey_kept"], counts["revived"]) == (0, 1, 0), counts
-    rel_asks = [a for a in hub.asked if a["path"].endswith("/relations")]
-    assert rel_asks and rel_asks[0]["params"].get("since"), "되살아난 것이 없는데 선을 처음부터 물었다"
+    assert "since" not in _rel_asks(hub)[0]["params"] and _again(got), ("② 로 남겼는데 선을 증분으로 물었다", got["notes"])
+    assert await _live(db, slug) == [("B", "PRJ-1")], "B 의 선을 처음부터 받아 맞추지 않았다"
 
 
 async def test_rule5_with_two_old_keys_held_the_oldest_moves_and_the_other_is_left_not_deleted(db, slug):
@@ -660,6 +696,58 @@ async def test_rule5_the_counts_say_how_many_rows_moved_and_how_many_were_left(d
     done = await save_rows(db, slug, [_row("B", renamed_from="X", previous_keys=["X"])])
     await db.commit()
     assert (done["renamed"], done["rekey_kept"]) == (0, 1) and sorted(await _objects(db, slug)) == ["B", "X"]
+    assert done["edges_again"] is False, "이번 받기에서 받은 key 를 안 넘겼는데(② 를 안 본다) 선을 다시 받으라고 했다"
+
+
+
+async def test_rule5_a_row_left_by_the_second_condition_still_refetches_the_edges_after_a_run_that_stopped(db, slug):
+    """② 로만 남긴 뒤 받기가 멈춰도(쪽마다 커밋하는 받기 — plm_sync) 선 다시 받기가 빠지면 안 된다 — 되살림처럼 그 쪽을 맞출 때 모든 선
+    흐름의 기준 시각을 비워 다음 실행이 선을 처음부터 받는다(사용자 결정 12-05 「② 로만 남기면 선을 처음부터」)."""
+    from app.worker.plm_sync import _CommitBeforeCall
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A"), _row("X")])], relations=_rels(_edge(slug, "A", "PRJ-1"))),
+                slug)
+    await db.commit()
+    assert (await db.get(OntoSyncState, slug)).relations_as_of == "T1"
+    hub = _BreaksAt(slug, pages=[
+        _page([_row("A", label="다시 쓴 A", updated_at="2026-12-01T00:00:00.000000Z")], as_of=None, next_="c2"),
+        _page([_row("B", label="원래 A 였던 것", renamed_from="A", previous_keys=["A"],
+                    updated_at="2026-12-02T00:00:00.000000Z")], as_of=None, next_="c3"),
+        "boom"], relations_on=True)
+    stopped = await sync_all(db, _CommitBeforeCall(_client(hub), db), types=[slug])
+    await db.commit()
+    assert stopped["result"] == "failed" and sorted(await _objects(db, slug)) == ["A", "B", "X"], stopped
+    db.expire_all()
+    assert (await db.get(OntoSyncState, slug)).relations_as_of is None, "② 로 남긴 행만 굳고 선의 기준 시각은 그대로다"
+    again = _Hub(slug, pages=[_page([], as_of="T3")], relations=_rels(_edge(slug, "B", "PRJ-1"), as_of="T3"))
+    await _sync(db, again, slug)
+    await db.commit()
+    assert "since" not in _rel_asks(again)[0]["params"], "멈춘 실행이 ② 로 남긴 행의 선을 다음 실행이 증분으로 물었다"
+    assert await _live(db, slug) == [("B", "PRJ-1")]
+
+
+@pytest.mark.parametrize("shape", ["held", "held_and_received", "newer"])
+async def test_rule5_a_row_left_by_the_first_or_third_condition_does_not_refetch_the_edges(db, slug, shape):
+    """선을 처음부터 받는 것은 ② 로만 남긴 때다(「① 이 서지 않은 때」) — ① 로 남긴 행(새 key 행을 이미 가졌다)은 그 선이 이미 그 객체의 것이고,
+    같은 받기의 앞 쪽에서 그 옛 key 를 받았어도(held_and_received — ① 과 ② 가 함께 선다) 같다. ③ 으로만 남긴 행(앞선 받기에서 받은 더 뒤 시각의
+    다른 객체)도 제 선을 가졌다. 그 받기는 선을 증분으로 받는다."""
+    if shape.startswith("held"):
+        await _sync(db, _Hub(slug, pages=[_page([_row("A")])], relations_on=True), slug)
+        await _sync(db, _Hub(slug, pages=[_page([_row("B", renamed_from="A", previous_keys=["A"])], as_of="T2")], relations_on=True), slug)
+        await _sync(db, _Hub(slug, pages=[_page([_row("A", label="다시 쓴 A")], as_of="T3")], relations_on=True), slug)
+    else:
+        await _sync(db, _Hub(slug, pages=[_page([_row("A", label="다시 쓴 A", updated_at="2026-12-03T00:00:00Z")])], relations_on=True),
+                    slug)
+    await db.commit()
+    b_page = _page([_row("B", label="원래 것", renamed_from="A", previous_keys=["A"], updated_at="2026-12-02T00:00:00Z")],
+                   as_of="T4")
+    pages = ([_page([_row("A", label="고친 A", updated_at="2026-12-01T00:00:00Z")], as_of=None, next_="c2"), b_page]
+             if shape == "held_and_received" else [b_page])
+    hub = _Hub(slug, pages=pages, relations_on=True)
+    got = await _sync(db, hub, slug)
+    await db.commit()
+    counts = got["types"][slug]
+    assert counts["rekey_kept"] == 1 and sorted(await _objects(db, slug)) == ["A", "B"], counts
+    assert _rel_asks(hub)[0]["params"].get("since") and not _again(got), ("② 가 아닌데 선을 처음부터 받았다", got["notes"])
 
 
 # ── 규칙 6 — 칸은 통째로 · 모르는 칸도 담는다 · 같은 행 두 번 ──────────────
