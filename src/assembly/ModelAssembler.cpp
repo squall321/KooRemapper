@@ -841,6 +841,71 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
     addedElements_.swap(keep);
 }
 
+void ModelAssembler::noteOpFinished(const std::string& label) {
+    for (const auto& ae : addedElements_) addedBy_.emplace(ae.id, label);
+    for (const auto& se : addedShellElements_) addedBy_.emplace(se.id, label);
+    for (const auto& [eid, n] : tet10Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
+    for (const auto& [eid, n] : hex20Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
+    for (const auto& [eid, n] : quad8Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
+    for (const auto& [eid, n] : tria6Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
+    for (int eid : downgradeElementIds_) orderChangedBy_.emplace(eid, label);
+}
+
+bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    auto inTarget = [&](int pid) { return want.empty() || want.count(pid) > 0; };
+    auto solidKind = [](ElementType t, bool tshell) -> unsigned {
+        if (tshell) return CK_TSHELL;
+        if (t == ElementType::TET4 || t == ElementType::TET10) return CK_TET;
+        if (t == ElementType::PENTA6) return CK_PENTA;
+        return CK_HEX;
+    };
+    auto shellKind = [](const std::array<int, 8>& n) -> unsigned { return (n[3] == n[2] || n[3] == 0) ? CK_TRI : CK_QUAD; };
+    struct Hit { std::set<std::string> ops; std::set<int> pids; size_t n = 0; int first = 0; };
+    Hit add, ord;
+    auto note = [](Hit& h, const std::string& op, int pid, int eid) {
+        h.ops.insert(op);
+        h.pids.insert(pid);
+        if (h.n++ == 0 || eid < h.first) h.first = eid;
+    };
+    if (addedKinds) {
+        for (const auto& ae : addedElements_) {
+            if (!inTarget(ae.pid) || !(solidKind(ae.type, ae.isTshell) & addedKinds)) continue;
+            auto it = addedBy_.find(ae.id);
+            if (it != addedBy_.end()) note(add, it->second, ae.pid, ae.id);
+        }
+        for (const auto& se : addedShellElements_) {
+            if (!inTarget(se.pid) || !(shellKind(se.nodeIds) & addedKinds)) continue;
+            auto it = addedBy_.find(se.id);
+            if (it != addedBy_.end()) note(add, it->second, se.pid, se.id);
+        }
+    }
+    if (orderKinds) {
+        for (const auto& [eid, op] : orderChangedBy_) {
+            auto e = baseMesh_.elements.find(eid);
+            if (e == baseMesh_.elements.end() || removedElementIds_.count(eid) || !inTarget(e->second.partId)) continue;
+            const unsigned k = e->second.type == ElementType::QUAD4 ? shellKind(e->second.nodeIds)
+                                                                    : solidKind(e->second.type, baseMesh_.thickShellIds.count(eid) > 0);
+            if (k & orderKinds) note(ord, op, e->second.partId, eid);
+        }
+        for (const auto& ae : addedElements_) {   // 앞 처리가 2차로 지은 요소(offset 의 20 절점 층 …)
+            if (!addedSolidAllNodes_.count(ae.id) || !inTarget(ae.pid) || !(solidKind(ae.type, ae.isTshell) & orderKinds)) continue;
+            auto it = addedBy_.find(ae.id);
+            if (it != addedBy_.end()) note(ord, it->second, ae.pid, ae.id);
+        }
+    }
+    if (add.n == 0 && ord.n == 0) return false;
+    auto join = [](const auto& c) { std::string o; for (const auto& x : c) { std::ostringstream t; t << x; o += (o.empty() ? "" : ", ") + t.str(); } return o; };
+    std::string what;
+    if (add.n) what = "앞 op(" + join(add.ops) + ")이 더한 요소 " + std::to_string(add.n) + " 개(PID " + join(add.pids) + " · 첫 EID " + std::to_string(add.first) + ")";
+    if (ord.n) what += std::string(what.empty() ? "" : " · ") + "앞 op(" + join(ord.ops) + ")이 차수를 바꾼 요소 " + std::to_string(ord.n) + " 개(PID " +
+                       join(ord.pids) + " · 첫 EID " + std::to_string(ord.first) + ")";
+    errorMessage_ = opName + ": 같은 실행의 " + what + " 가 대상에 있다 — " + opName + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠(앞 산출을 "
+                    "다음 base_model 로) 돌리십시오(사용자 결정 F2-2) — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
     std::set<int> mainPids;
@@ -8355,6 +8420,30 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // 변형 요소 — `_ORTHO` · `_DOF` 는 그대로 절점 줄만 · 그 차수의 변환 옵션은 뗀다(2026-12-04 · 변형 요소 물려주기 규칙)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert", InheritOp::Convert, op.convertType))
         return false;
+    // ★같은 실행의 앞 op 이 더한 요소(그 꼴)는 convert 가 읽지 못한다(주 덱 요소만 돈다) — rc 1. 앞 op 이 1차로 내린 요소(elform 내림)도 같다.
+    //   앞 op 이 이미 2차로 올린 요소는 N5 와 같이 건너뛴다(아래 already · 사용자 결정 F2-2 · 2026-12-05). 예전엔 앞 op 이 지운 주 덱 요소를
+    //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
+    {
+        const std::vector<int> pids = op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids;
+        const unsigned k = op.convertType == "tet10" ? CK_TET : op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD
+                         : op.convertType == "tria6" ? CK_TRI : 0u;
+        if (k && chainRefused(convertOpName_, pids, k, 0)) return false;
+        std::set<int> want(pids.begin(), pids.end());
+        want.erase(0);
+        for (int eid : downgradeElementIds_) {
+            auto lab = orderChangedBy_.find(eid);
+            auto e = baseMesh_.elements.find(eid);
+            if (lab == orderChangedBy_.end() || e == baseMesh_.elements.end() || (!want.empty() && !want.count(e->second.partId))) continue;
+            const auto& en = e->second.nodeIds;
+            const unsigned ek = e->second.type == ElementType::QUAD4 ? ((en[3] == en[2] || en[3] == 0) ? CK_TRI : CK_QUAD)
+                              : (e->second.type == ElementType::TET4 || e->second.type == ElementType::TET10) ? CK_TET : CK_HEX;
+            if (!(ek & k)) continue;   // 그 convert 가 다루는 꼴만
+            errorMessage_ = convertOpName_ + ": 같은 실행의 앞 op(" + lab->second + ")이 차수를 바꾼 요소(EID " + std::to_string(eid) + " · PID " +
+                            std::to_string(e->second.partId) + ")가 대상에 있다 — " + convertOpName_ + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠"
+                            "(앞 산출을 다음 base_model 로) 돌리십시오(사용자 결정 F2-2) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -8381,15 +8470,19 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
 
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
+        size_t already = 0;   // 같은 실행의 앞 op 이 이미 올린 요소(그대로 둔다 · F2-2)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::TET4) continue;
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            if (removedElementIds_.count(eid)) continue;   // 앞 op 이 지운 요소(δ8a M4)
+            if (tet10Elements_.count(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
+        const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  TET10: no TET4 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
+                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8406,7 +8499,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform));
+            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
     }
     // --- HEX8 → HEX20 ---
     else if (op.convertType == "hex20") {
@@ -8422,6 +8515,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             //   담는다)는 다시 바꾸지 않는다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 7). 예전엔 코너로 중간절점 열둘을 새로 지어 카드를 고쳐
             //   쓰고 옛 중간절점은 고아로 남았다(rc 0 · 절점 60 가운데 고아 12). 옵션 변형(`_H20` …)은 앞 관문이 이미 거절한다
             if (baseMesh_.allNodesOf(eid)) { ++already; continue; }
+            if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
+            if (hex20Elements_.count(eid)) { ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
@@ -8472,6 +8567,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             // ★이미 2차인 셸(카드의 N5-N8 에 절점이 있다 — 리더가 `shellMidNodes` 에 담는다)은 다시 바꾸지 않는다(δ8a N5 · hex20 의 823f0a85 와
             //   같은 규칙). 예전엔 코너로 중간절점 넷을 새로 지어 카드를 고쳐 쓰고 옛 중간절점은 고아로 남았다(rc 0)
             if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
+            if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
+            if (quad8Elements_.count(eid)) { ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
@@ -8514,6 +8611,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
             // ★이미 2차인 셸은 다시 바꾸지 않는다(δ8a N5 — quad8 과 같다)
             if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
+            if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
+            if (tria6Elements_.count(eid)) { ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
@@ -8589,6 +8688,9 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
     // 변형 요소 — 물려줄 뜻이 정해진 것(`_ORTHO` · 변환 옵션 · 셸 COMPOSITE)은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine", InheritOp::Refine)) return false;
+    // ★같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 refine 이 읽지 못한다(주 덱 요소 · 원 자리만 돈다) — rc 1(사용자 결정 F2-2 · 2026-12-05).
+    //   예전엔 「no eligible elements found」 rc 0(split → refine)이거나 1차로 쪼갰다(tet10 · quad8 → refine)
+    if (chainRefused("refine", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, CK_ALL)) return false;
     int curParent = 0;   // 지금 쪼개는 부모가 변형 요소면 그 EID — 아래 add* 가 자식을 addedVariantFrom_ 에 적는다
     // ★맨 두께 셸(*ELEMENT_TSHELL — 리더가 육면체로 담는다)을 쪼갠 자식은 두께 셸이다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 —
     //   물려주기 규칙: 자식은 부모의 키워드를 받는다). 예전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트(*SECTION_TSHELL)에 솔리드 요소가 섞였다.
@@ -9377,6 +9479,10 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid)) hasQuadraticSolid = true;
     }
 
+    // ★1차 ELFORM 인데 대상에 같은 실행의 앞 op 이 올린 요소(convert · elform 올림)가 있으면 내림이 그것을 읽지 못한다 — rc 1(사용자 결정 F2-2 ·
+    //   2026-12-05). 예전엔 덱의 1차 카드만 보고 섹션만 1차로 바꿔 올린 카드가 1차 섹션 아래 남았다(quad8 → elform 2 · rc 0)
+    if (!quadraticElforms.count(targetElform) &&
+        chainRefused("elform", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, 0, CK_ALL)) return false;
     if (quadraticElforms.count(targetElform)) {
         mode = Mode::UPGRADE;
     } else if (linearElforms.count(targetElform) && (hasQuadraticSolid || (isShell && hasQuadraticShell))) {
@@ -9461,9 +9567,15 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             return false;
         }
 
-        return applyTet10Convert(convOp);
+        convertOpName_ = "elform";   // 앞 op 이 더한 요소를 거절하는 글의 이름(F2-2)
+        const bool ok = applyTet10Convert(convOp);
+        convertOpName_ = "convert";
+        return ok;
     }
     else if (mode == Mode::DOWNGRADE) {
+        // ★같은 실행의 앞 op 이 올린 요소(convert · elform 올림 · offset 의 2차 층)는 내림이 읽지 못한다 — rc 1(사용자 결정 F2-2 · 2026-12-05).
+        //   예전엔 내림이 덱에 닿지 않았다(hex20 → elform 2 — strict rc 1 · tet10 → elform 2 — 사면체가 10 절점 그대로)
+        if (chainRefused("elform", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, 0, CK_ALL)) return false;
         // Case C: Quadratic → Linear (mark elements for downgrade)
         // Collect elements from target parts
         int downgradeCount = 0;
@@ -9499,6 +9611,9 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
+    // ★czm · mefem 은 같은 실행의 앞 op 이 차수를 바꾼 솔리드를 1차로 본다 — rc 1(사용자 결정 F2-2 · 2026-12-05 · 예전엔 hex20 → czm 이 1차 면으로
+    //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
+    if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_SOLID)) return false;
     // --- Build active element map (baseMesh_ not-removed + addedElements_ not-removed) ---
     struct ElemData {
         int pid;
@@ -10441,6 +10556,9 @@ std::string ModelAssembler::generateIGAContent(
 bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "extract-surface")) return false;
+    // ★같은 실행의 앞 op 이 더한 요소(솔리드 · 셸)는 extract_surface 가 읽지 못한다(주 덱 요소만 모은다) — rc 1(사용자 결정 F2-2 · 2026-12-05).
+    //   예전엔 「no solid elements found」 rc 1 이거나 주 덱 면만 뽑았다(refine → extract_surface)
+    if (chainRefused("extract_surface", {op.targetPid}, CK_ALL, 0)) return false;
     // ★새 셸 파트(2026-11-22 · 사용자 결정 「셸 섹션까지 지어 넣는다」 · 「thickness · --thickness · 새 번호면 필수」) — output_pid 가 이미
     //   있는 파트 번호면 멈춘다(예전엔 그 파트에 셸을 rc 0 으로 넣었다 — battery 파트 11 · 솔리드 파트 1). 새 번호에는 *PART 와
     //   *SECTION_SHELL(ELFORM 2 · NIP 2 · 새 SECID · MID 는 셸을 뽑은 솔리드 파트의 것)을 짓는다 — 예전엔 *PART 를 쓰지 않아 셸이 정의 안 된

@@ -531,6 +531,34 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 /**
  * Assemble: combine operations (replace, squeeze) on a full model
  */
+// 처리 이름(YAML type 낱말) — 뒤 처리가 앞 처리의 요소를 못 읽을 때 그 거절 글에 쓴다(사용자 결정 F2-2 · 2026-12-05)
+static std::string asm_opLabel(const AssemblyOperation& op) {
+    switch (op.type) {
+        case AssemblyOperation::REPLACE: return "replace";
+        case AssemblyOperation::SQUEEZE: return "squeeze";
+        case AssemblyOperation::RESTACK: return "restack";
+        case AssemblyOperation::BEND: return "bend";
+        case AssemblyOperation::INDENT: return "indent";
+        case AssemblyOperation::FORMSTRAIN: return "formstrain";
+        case AssemblyOperation::TET10_CONVERT: return op.tet10.convertType.empty() ? std::string("convert") : op.tet10.convertType;
+        case AssemblyOperation::REFINE: return "refine";
+        case AssemblyOperation::ELFORM: return "elform";
+        case AssemblyOperation::DISCONNECT: return "disconnect " + op.disconnect.mode;
+        case AssemblyOperation::IGA: return "iga";
+        case AssemblyOperation::WARPAGE: return "warpage";
+        case AssemblyOperation::OFFSET: return "offset";
+        case AssemblyOperation::WRAP: return "wrap";
+        case AssemblyOperation::GENERATE: return "generate";
+        case AssemblyOperation::FILLET: return "fillet";
+        case AssemblyOperation::CNRB2SOLID: return "cnrb2solid";
+        case AssemblyOperation::BATTERY: return "battery";
+        case AssemblyOperation::SPLIT: return "split";
+        case AssemblyOperation::MERGE: return "merge";
+        case AssemblyOperation::EXTRACT_SURFACE: return "extract_surface";
+        default: return "앞 처리";
+    }
+}
+
 int runAssemble(const std::string& configFile, const ConsoleOutput& console, bool strictNoWrite) {
     Timer timer;
 
@@ -779,6 +807,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         }
 
         if (!ok) return failRun(assembler.getErrorMessage());
+        // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
+        assembler.noteOpFinished(asm_opLabel(op));
 
         // Print info messages from assembler
         for (const auto& msg : assembler.infoMessages) {

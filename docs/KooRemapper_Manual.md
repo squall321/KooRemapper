@@ -4196,8 +4196,15 @@ operations:
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
   변환 옵션) · 두께 셸을 받습니다. 이 전 판은 앞 세대가 덱에 남아 요소가 겹쳤고(split→split 솔리드 18 · 두 걸음 14 · split→disconnect full 은
   같은 EID 두 번 — 종료 코드 0), fillet 이 앞 op 의 자식 육면체를 사면체로 나누면 맨 사면체로 써 `_ORTHO` 의 A · D 가 글 없이 사라졌습니다.
-  **refine · tet10 · extract_surface · convert · elform 은 아직 앞 op 이 더하거나 차수를 바꾼 요소를 읽지 못합니다** — 그런 잇기는 assemble 을
-  둘로 나눠(앞 산출을 다음 `base_model` 로) 돌리십시오. 회귀 `test_chain_added_elements.py`.
+  **앞 op 의 요소를 읽지 못하는 뒤 op 은 종료 코드 1 입니다**(2026-12-05 · 사용자 결정 F2-2) — 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 ·
+  새 층)를 refine · tet10 · extract_surface · convert(hex20 · quad8 · tria6 · tet10) · elform 이 고쳐야 하거나(그 op 이 다루는 꼴의 요소일 때),
+  앞 op 이 차수를 바꾼 요소(convert · elform 올림 · 내림 · offset 의 2차 층)를 refine · elform · disconnect czm · mefem 이 고쳐야 하면
+  `[ERROR] <op>: 같은 실행의 앞 op(<이름>)이 더한 요소 N 개(PID … · 첫 EID …) 가 대상에 있다 — <op> 은 그 요소를 읽지 못한다. assemble 을 둘로
+  나눠(앞 산출을 다음 base_model 로) 돌리십시오` 로 멈추고 아무것도 쓰지 않습니다. 앞 op 이 이미 2차로 올린 요소는 convert 가 「already
+  second-order — unchanged」 로 건너뜁니다. 이 전 판은 그런 잇기에서 일부만 고친 덱을 종료 코드 0 으로 냈습니다(split → refine 「no eligible
+  elements found」 · refine(셸) → quad8 의 4 절점 자식이 ELFORM 23 아래 · quad8 → elform 2 의 8 절점 카드가 ELFORM 2 아래 · hex20 → czm 이 1차
+  면으로 접착 요소). 165 칸 잇기 표(앞 op 열하나 × 뒤 op 열다섯)에서 한 번에 돌린 산출은 칸마다 두 걸음과 같거나 종료 코드 1 입니다(종료 코드 0
+  으로 다른 칸 0). 회귀 `test_chain_added_elements.py` · `test_chain_refusal.py`.
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).

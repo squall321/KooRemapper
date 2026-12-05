@@ -50,6 +50,9 @@ public:
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
+    //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
+    void noteOpFinished(const std::string& label);
     // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
     //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
     //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
@@ -89,6 +92,14 @@ public:
     //   2차 전체 절점)도 지운다(δ8a M2 · 2026-12-05). 예전엔 removedElementIds_ 에만 넣어 더한 요소를 쓰는 자리 · 왕복 검증의 기대 셈이 앞 세대를
     //   그대로 셌다(split→split 솔리드 18 · 두 걸음 14 — rc 0). 그래서 addedElements_ 에는 늘 살아 있는 요소만 있다
     void eraseAddedElements(std::vector<int> idx);
+    // ★F2-2 — 대상(pids · 비면 모든 파트)에 같은 실행의 앞 처리가 더한 요소(addedKinds 꼴)나 차수를 바꾼 요소(orderKinds 꼴)가 있으면 errorMessage_ ·
+    //   true(rc 1 · 「앞 op · PID · 요소 수 — assemble 을 둘로 나눠 돌리라」). 꼬리표 없는 것(이 처리가 지금 더한 것)은 세지 않는다
+    enum ChainKind : unsigned { CK_HEX = 1, CK_TET = 2, CK_PENTA = 4, CK_TSHELL = 8, CK_QUAD = 16, CK_TRI = 32,
+                                CK_SOLID = 1 | 2 | 4 | 8, CK_SHELL = 16 | 32, CK_ALL = 63 };
+    bool chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds);
+    std::unordered_map<int, std::string> addedBy_;          // 더한 요소 EID → 더한 처리(noteOpFinished)
+    std::unordered_map<int, std::string> orderChangedBy_;   // 차수를 바꾼 주 덱 요소 EID → 바꾼 처리
+    std::string convertOpName_ = "convert";                 // applyTet10Convert 를 부른 처리 이름(elform 의 올림이면 elform)
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
