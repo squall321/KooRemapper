@@ -138,7 +138,7 @@ async def test_llm_assists_only_when_the_lexicon_falls_short_and_never_breaks_th
             off = (await c.get(url, params={"q": "흡수 소재", "llm": "off"}, headers=auth(b))).json()["data"]
             assert full["llm"]["state"] == "skipped" and off["llm"]["state"] == "skipped" and len(_Fake.hits) == n
             # 망가진 LLM 은 찾기를 깨지 않는다 — 사전 결과(여기서는 없음)와 까닭
-            for mode, word in (("broken", "꼴이 틀렸다"), ("slow", "초 안에"), ("err", "HTTP 500")):
+            for mode, word in (("broken", "꼴이 틀렸습니다"), ("slow", "초 안에"), ("err", "HTTP 500")):
                 fake_llm(mode)
                 r = await c.get(url, params={"q": f"충격 흡수 {mode}"}, headers=auth(b))
                 assert r.status_code == 200, r.text

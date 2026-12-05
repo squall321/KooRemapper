@@ -126,7 +126,7 @@ def probe(binary: Path) -> dict:
         if v:
             found, version = str(c), v
             break
-        rejected.append("%s (--version 이 실패했다 — gmsh 가 아니거나 망가졌다)" % c)
+        rejected.append("%s (--version 이 실패했습니다 — gmsh 가 아니거나 망가졌습니다)" % c)
     info = {
         "available": found is not None,
         "version": version,

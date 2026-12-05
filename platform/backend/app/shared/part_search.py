@@ -239,11 +239,11 @@ def _parse_llm(text: str, valid: set[int]) -> tuple[list[int], str, int]:
     """답에서 첫 JSON 객체를 꺼내 목록 안의 PID 만 남긴다 — (pids, why, 버린 수). 꼴이 틀리면 ValueError."""
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
-        raise ValueError("JSON 이 없다")
+        raise ValueError("JSON 이 없습니다")
     d = json.loads(m.group(0))
     raw = d.get("pids")
     if not isinstance(raw, list):
-        raise ValueError("pids 가 목록이 아니다")
+        raise ValueError("pids 가 목록이 아닙니다")
     pids, dropped = [], 0
     for x in raw:
         try:
@@ -273,17 +273,17 @@ async def ask_llm(parts: list[dict], q: str, *, base_url: str, model: str, api_k
         async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as c:
             r = await c.post(url, json=body, headers=headers)
         if r.status_code != 200:
-            return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 이 HTTP {r.status_code} 로 답했다"}
+            return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 이 HTTP {r.status_code} 로 답했습니다"}
         text = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         pids, why, dropped = _parse_llm(text, {int(p["pid"]) for p in parts})
     except httpx.TimeoutException:
-        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 이 {timeout_s:g}초 안에 답하지 않았다"}
+        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 이 {timeout_s:g}초 안에 답하지 않았습니다"}
     except httpx.HTTPError as e:
-        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 에 닿지 못했다({type(e).__name__})"}
+        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 에 닿지 못했습니다({type(e).__name__})"}
     except (ValueError, KeyError, IndexError, AttributeError, TypeError) as e:
-        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 답의 꼴이 틀렸다({e})"}
+        return {"state": "error", "pids": [], "why": "", "dropped": 0, "note": f"LLM 답의 꼴이 틀렸습니다({e})"}
     res = {"state": "ok", "pids": pids, "why": why, "dropped": dropped,
-           "note": f"목록 밖 PID {dropped}개를 버렸다" if dropped else ""}
+           "note": f"목록 밖 PID {dropped}개를 버렸습니다" if dropped else ""}
     _CACHE[key] = res
     while len(_CACHE) > _CACHE_MAX:
         _CACHE.popitem(last=False)

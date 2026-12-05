@@ -28,7 +28,7 @@ def test_a_mixed_output_is_caught_even_though_the_verdict_still_says_crlf():
     after = {"out.k": deck(newline="crlf", n_crlf=86, n_lines=101)}
     w = audit_newlines(before, after)
     assert len(w) == 1, w
-    assert "개행이 갈린다" in w[0] and "CRLF 86줄" in w[0] and "LF단독 15줄" in w[0]
+    assert "개행이 갈립니다" in w[0] and "CRLF 86줄" in w[0] and "LF단독 15줄" in w[0]
 
 
 def test_squeeze_two_stray_lines_are_caught():
@@ -67,7 +67,7 @@ def test_a_lost_final_newline_is_caught():
     before = {"model.k": deck(final=True)}
     after = {"model.k": deck(final=False)}
     w = audit_newlines(before, after)
-    assert len(w) == 1 and "끝 개행이 사라졌다" in w[0], w
+    assert len(w) == 1 and "끝 개행이 사라졌습니다" in w[0], w
 
 
 def test_non_decks_are_ignored():
@@ -88,7 +88,7 @@ def test_a_truncated_scan_says_so():
     """8MB 넘는 덱은 앞부분만 본다 — 경고에 그 사실을 적어야 사람이 판단할 수 있다."""
     after = {"out.k": deck(newline="crlf", n_crlf=80, n_lines=100, truncated=True)}
     w = audit_newlines({"in.k": deck()}, after)
-    assert len(w) == 1 and "앞부분만 검사했다" in w[0], w
+    assert len(w) == 1 and "앞부분만 검사했습니다" in w[0], w
 
 
 def test_an_overwritten_files_prior_newline_still_counts_as_input():

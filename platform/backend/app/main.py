@@ -125,7 +125,7 @@ def create_app() -> FastAPI:
                 # 진행 중 올리기 — stop · 재기동 스크립트가 0 이 될 때까지 기다린다(운영 11-26 · `app.shared.inflight`)
                 "uploads_in_flight": uploads_in_flight(),
             },
-            "message": None if db["ok"] else "database 가 응답하지 않는다",
+            "message": None if db["ok"] else "database 가 응답하지 않습니다",
             "errors": None,
         }
 

@@ -79,7 +79,7 @@ async def test_the_group_reads_a_cached_surface_and_its_binary(db):
             assert outer["mode_used"] == "outer" and outer["n_triangles"] == 20, outer
             # 기하가 없는 파일은 422 — 까닭을 말한다
             bad = await c.get(f"/api/v1/sessions/{s['id']}/files/{ids['n.txt']}/surface-mesh", headers=auth(b))
-            assert bad.status_code == 422 and "표면을 만들지 못했다" in bad.json()["message"], bad.text
+            assert bad.status_code == 422 and "표면을 만들지 못했습니다" in bad.json()["message"], bad.text
     finally:
         await drop(a, b, other)
 

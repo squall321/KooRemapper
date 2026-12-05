@@ -53,14 +53,14 @@ async def compare(deck_a: Path, sig_a: list, deck_b: Path | None, sig_b: list | 
             try:
                 r = await asyncio.to_thread(_run, deck_a, deck_b, d / "work", params)
             except FileNotFoundError:
-                raise surfmesh.SurfMeshError(503, "KooRemapper 바이너리가 없다 — 단면을 그릴 수 없다.")
+                raise surfmesh.SurfMeshError(503, "KooRemapper 바이너리가 없습니다 — 단면을 그릴 수 없습니다.")
         if not r["ok"]:
             shutil.rmtree(d, ignore_errors=True)
             if r["unknown"]:
-                raise surfmesh.SurfMeshError(501, "이 바이너리는 section 을 모른다.")
+                raise surfmesh.SurfMeshError(501, "이 바이너리는 section 을 모릅니다.")
             if r["timed_out"]:
-                raise surfmesh.SurfMeshError(504, f"단면 그리기가 {settings.surface_mesh_timeout_s}초를 넘겼다.")
-            raise surfmesh.SurfMeshError(422, "단면을 그리지 못했다 — " + (r["message"] or "까닭 모름"))
+                raise surfmesh.SurfMeshError(504, f"단면 그리기가 {settings.surface_mesh_timeout_s}초를 넘겼습니다.")
+            raise surfmesh.SurfMeshError(422, "단면을 그리지 못했습니다 — " + (r["message"] or "까닭 모름"))
         (d / "section.svg").write_text(r["svg"], encoding="utf-8")
         (d / "done.json").write_text(json.dumps(r["summary"], ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(d / "work", ignore_errors=True)

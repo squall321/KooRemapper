@@ -115,7 +115,7 @@ def parse_submit(result: Any) -> dict:
     if env.get("dry_run") or inner.get("dry_run"):
         # 스키마 기본값이 False 라 여기까지 오면 우리가 True 를 실었다는 뜻이다.
         return {"ok": False, "error": "dry_run",
-                "detail": "미리보기만 돌았다 — dry_run 이 켜져 있다"}
+                "detail": "미리보기만 돌았습니다 — dry_run 이 켜져 있습니다"}
     if not env.get("ok") or not inner.get("ok"):
         return {"ok": False, "error": "tool_refused",
                 "detail": _why(env) or json.dumps(env, ensure_ascii=False)[:500]}
@@ -384,8 +384,8 @@ def build_scenario_overrides(args: Mapping[str, Any], *, has_case_txt: bool = Fa
         picked = sorted(set(used_angle_dests))
         if len(picked) > 1:
             raise AmbiguousAngleSource(
-                "각도원을 알 수 없다 — " + " · ".join(_ANGLE_DESTS[k] for k in picked)
-                + " 의 값이 함께 들어왔다. `angle_source` 를 골라 주거나 한쪽 값만 남겨라.")
+                "각도원을 알 수 없습니다 — " + " · ".join(_ANGLE_DESTS[k] for k in picked)
+                + " 의 값이 함께 들어왔습니다. `angle_source` 를 골라 주거나 한쪽 값만 남기십시오.")
         _dest(over, "angle")["source_type"] = _ANGLE_DESTS[picked[0]]
 
     user = args.get("scenario_overrides")
@@ -782,7 +782,7 @@ class StcxUploader:
         """→ {"ok": True, "file_path": "<헤드노드 절대경로>", …} 또는 실패."""
         if not self.available:
             return {"ok": False, "error": "unavailable",
-                    "detail": "반입 주소가 설정되지 않았다(KOORM_STCX_BACKEND_URL)"}
+                    "detail": "반입 주소가 설정되지 않았습니다(KOORM_STCX_BACKEND_URL)"}
         src = Path(src)
         try:
             size = src.stat().st_size
@@ -793,7 +793,7 @@ class StcxUploader:
             return {"ok": False, "error": "empty_model", "detail": str(src)}
         if size > MAX_UPLOAD_BYTES:
             return {"ok": False, "error": "too_large",
-                    "detail": f"{size}B — 받는 쪽 상한 {MAX_UPLOAD_BYTES}B 를 넘는다"}
+                    "detail": f"{size}B — 받는 쪽 상한 {MAX_UPLOAD_BYTES}B 를 넘습니다"}
 
         name = upload_name(src.name, str(job_id))
         init = await self._json("/api/v2/files/upload/init",
@@ -814,7 +814,7 @@ class StcxUploader:
                 if not blob:
                     # 파일이 전송 중에 줄었다. 반쪽 덱을 올려 두고 성공으로 넘기지 않는다.
                     return {"ok": False, "error": "short_read",
-                            "detail": f"chunk {index}/{total} 에서 읽을 것이 없다"}
+                            "detail": f"chunk {index}/{total} 에서 읽을 것이 없습니다"}
                 sent = await self._chunk(upload_id, index, name, blob)
                 if not sent["ok"]:
                     return sent
@@ -828,7 +828,7 @@ class StcxUploader:
         # "왜 안 됐지" 를 되짚는 것보다 반입 단계에서 말하는 편이 훨씬 싸다.
         if not path.startswith("/") or not path.endswith(".k"):
             return {"ok": False, "error": "bad_file_path",
-                    "detail": f"반입 응답의 file_path 가 `^/.+\\.k$` 가 아니다: {path[:200]!r}"}
+                    "detail": f"반입 응답의 file_path 가 `^/.+\\.k$` 가 아닙니다: {path[:200]!r}"}
         return {"ok": True, "file_path": path, "bytes": size, "chunks": total,
                 "upload_id": upload_id}
 
@@ -839,7 +839,7 @@ class StcxUploader:
         """
         if not self.available or not upload_id:
             return {"ok": False, "error": "unavailable",
-                    "detail": "반입 주소 또는 upload_id 가 없다"}
+                    "detail": "반입 주소 또는 upload_id 가 없습니다"}
         try:
             res = await self._http().delete(
                 f"{self._base}/api/v2/files/uploads/{upload_id}", headers=self._headers, timeout=DELETE_TIMEOUT)
@@ -888,7 +888,7 @@ class StcxClient:
         if mcp is None:
             # 꺼져 있는 것을 실패로 낸다 — 조용히 성공으로 넘어가면 잡이 제출된 줄 안다.
             return {"ok": False, "error": "unavailable",
-                    "detail": "게이트웨이 주소 또는 PAT 가 설정되지 않았다(KOORM_GATEWAY_MCP/KOORM_GATEWAY_PAT)"}
+                    "detail": "게이트웨이 주소 또는 PAT 가 설정되지 않았습니다(KOORM_GATEWAY_MCP/KOORM_GATEWAY_PAT)"}
         return await mcp.call(tool, args)
 
     @staticmethod

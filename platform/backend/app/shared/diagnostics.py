@@ -152,7 +152,7 @@ def server_log_lines(correlator: str, *, limit: int = 400) -> tuple[list[str], s
     """
     paths = instance_log_paths()
     if not paths:
-        return [], "서버 로그를 찾지 못했다 — 인스턴스 로그 경로가 이 프로세스에서 보이지 않는다."
+        return [], "서버 로그를 찾지 못했습니다 — 인스턴스 로그 경로가 이 프로세스에서 보이지 않습니다."
     picked: list[str] = []
     for p in paths:
         try:
@@ -165,9 +165,9 @@ def server_log_lines(correlator: str, *, limit: int = 400) -> tuple[list[str], s
             if correlator and correlator in line:
                 picked.append(f"{p.name}: {line}")
                 if len(picked) >= limit:
-                    return [redact(x) for x in picked], "상관자 줄이 상한에 닿아 잘렸다."
+                    return [redact(x) for x in picked], "상관자 줄이 상한에 닿아 잘렸습니다."
     if not picked:
-        return [], "상관자가 붙은 서버 줄이 없다 — 이 잡 이전에 로그가 회전했을 수 있다."
+        return [], "상관자가 붙은 서버 줄이 없습니다 — 이 잡 이전에 로그가 회전했을 수 있습니다."
     return [redact(x) for x in picked], None
 
 
@@ -218,11 +218,11 @@ def build(job, *, inputs: list[tuple[str, str]], outputs: list[str], deck_lines:
     env = job.env_snapshot or {}
     if not env:
         notes.append(
-            "이 잡에는 환경 스냅샷이 없다 — 0009 마이그레이션 이전에 만들어진 잡이다."
+            "이 잡에는 환경 스냅샷이 없습니다 — 0009 마이그레이션 이전에 만들어진 잡입니다."
         )
     elif env.get("binary", {}).get("revision_matches_binary") is False:
         notes.append(
-            "⚠ BUILD_INFO 의 해시와 실제 바이너리가 어긋난다 — 이 잡의 revision 을 믿을 수 없다."
+            "⚠ BUILD_INFO 의 해시와 실제 바이너리가 어긋납니다 — 이 잡의 revision 을 믿을 수 없습니다."
         )
     # ⚠ **여기서 약속을 바로잡는다.** 처음 판은 "덱 본문은 `deck_lines` 를 켤 때만 담긴다" 고
     # 적었는데 그것이 거짓이었다 — `merge`·`cnrb2spring` 등은 참조 문제를 보고할 때 **덱 원문 줄을
@@ -230,8 +230,8 @@ def build(job, *, inputs: list[tuple[str, str]], outputs: list[str], deck_lines:
     # 플래그와 무관하게 실린다. 데이터를 지우는 대신(그러면 진단이 죽는다) **사실을 적는다.**
     if (stdout_tail or stderr_tail).strip():
         notes.append(
-            "로그(stdout/stderr)에는 도구가 출력한 **덱 원문 줄이 포함될 수 있다** — 참조 문제를 "
-            "보고할 때 그 줄을 그대로 찍는다. `deck_lines` 는 그 밖의 발췌를 더할지만 정한다."
+            "로그(stdout/stderr)에는 도구가 출력한 **덱 원문 줄이 포함될 수 있습니다** — 참조 문제를 "
+            "보고할 때 그 줄을 그대로 찍습니다. `deck_lines` 는 그 밖의 발췌를 더할지만 정합니다."
         )
     if inputs_basis != "job.input_file_ids":
         notes.append("입력 파일 목록의 근거: " + inputs_basis)
@@ -303,7 +303,7 @@ def summary_text(diag: dict) -> str:
         lines += ["", "-- 서버 줄(이 잡) --", "\n".join(diag["logs"]["server_lines"][-20:])]
     if diag["notes"]:
         lines += ["", "-- 참고 --", *(f"· {n}" for n in diag["notes"])]
-    lines += ["", "전문은 진단 파일(.zip) 에 있다.", "=============================="]
+    lines += ["", "전문은 진단 파일(.zip) 에 있습니다.", "=============================="]
     return "\n".join(lines)
 
 

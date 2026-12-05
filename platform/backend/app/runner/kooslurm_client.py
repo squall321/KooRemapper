@@ -95,7 +95,7 @@ async def mint_user_token(sso_url: str, secret: str, email: str, *, timeout: flo
         if client is None:
             await http.aclose()
     if not found:
-        return {"ok": False, "error": "sso_no_token", "detail": "위임 창구 응답에 access_token 이 없다"}
+        return {"ok": False, "error": "sso_no_token", "detail": "위임 창구 응답에 access_token 이 없습니다"}
     token, holder = found
     exp = holder.get("expires_in")
     return {"ok": True, "token": token,
@@ -132,7 +132,7 @@ class KooSlurmClient:
         if r.status_code != 200:
             return _failed(r)
         if len(r.content) > _SMALL_MAX_BYTES:
-            return {"ok": False, "error": "too_large", "detail": f"{len(r.content)} 바이트 — 매니페스트가 아니다"}
+            return {"ok": False, "error": "too_large", "detail": f"{len(r.content)} 바이트 — 매니페스트가 아닙니다"}
         return {"ok": True, "found": True, "body": r.content}
 
     async def manifest(self, job_id: str) -> dict:
@@ -145,7 +145,7 @@ class KooSlurmClient:
         except ValueError:
             return {"ok": False, "error": "bad_manifest", "detail": got["body"][:200].decode("utf-8", "replace")}
         if not isinstance(data, dict):
-            return {"ok": False, "error": "bad_manifest", "detail": "JSON 객체가 아니다"}
+            return {"ok": False, "error": "bad_manifest", "detail": "JSON 객체가 아닙니다"}
         return {"ok": True, "found": True, "manifest": data}
 
     async def has_prev_manifest(self, job_id: str) -> dict:
@@ -193,7 +193,7 @@ class KooSlurmClient:
                 async for chunk in r.aiter_bytes(_CHUNK):
                     buf += chunk
                     if len(buf) > max_bytes:
-                        return {"ok": False, "error": "too_large", "detail": f"{max_bytes} 바이트를 넘었다"}
+                        return {"ok": False, "error": "too_large", "detail": f"{max_bytes} 바이트를 넘었습니다"}
         except httpx.HTTPError as exc:
             return _transport(exc)
         return {"ok": True, "found": True, "body": bytes(buf)}
@@ -214,7 +214,7 @@ class KooSlurmClient:
                         n += len(chunk)
                         if n > max_bytes:
                             return {"ok": False, "error": "too_large",
-                                    "detail": f"{max_bytes} 바이트를 넘었다"}
+                                    "detail": f"{max_bytes} 바이트를 넘었습니다"}
                         h.update(chunk)
                         fh.write(chunk)
             done = True

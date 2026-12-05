@@ -39,7 +39,7 @@ def test_DB_가_죽으면_503_이고_예외_이름만_싣는다(monkeypatch):
     code, body = _call(monkeypatch, {"ok": False, "error": "ConnectionRefusedError"})
     assert code == 503 and body["success"] is False and body["data"]["status"] == "degraded"
     assert body["data"]["database"] == {"ok": False, "error": "ConnectionRefusedError"}
-    assert body["message"] == "database 가 응답하지 않는다"
+    assert body["message"] == "database 가 응답하지 않습니다"
 
 
 def test_핑은_닿지_않는_DB_에서_한도_안에_실패로_답한다(monkeypatch):

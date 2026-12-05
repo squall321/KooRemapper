@@ -182,7 +182,7 @@ async def test_the_bundle_says_logs_may_contain_deck_lines(db, sess):
                                stdout="    [PID] line 7 *SET_PART_LIST (dead): …\n        |        7       1\n")
     diag = diagnostics.build(job, inputs=[], outputs=[], deck_lines=False)
     joined = " ".join(diag["notes"])
-    assert "덱 원문 줄이 포함될 수 있다" in joined, f"로그에 덱 줄이 섞일 수 있다는 사실을 말하지 않는다 — {diag['notes']}"
+    assert "덱 원문 줄이 포함될 수 있습니다" in joined, f"로그에 덱 줄이 섞일 수 있다는 사실을 말하지 않는다 — {diag['notes']}"
 
 
 @_aio
@@ -357,7 +357,7 @@ async def test_a_crash_is_recorded_even_when_the_job_row_is_gone(db, sess):
     text = err.read_text(encoding="utf-8")
     assert "이전 출력" in text, "기존 내용을 덮어썼다 — 이어 붙여야 한다"
     assert "KOORM WORKER CRASH" in text, "크래시 블록이 없다"
-    assert jid in text and "행이 사라졌다" in text, f"원인을 말하지 않는다 — {text[-300:]}"
+    assert jid in text and "행이 사라졌습니다" in text, f"원인을 말하지 않는다 — {text[-300:]}"
 
 
 @_aio
@@ -467,4 +467,4 @@ async def test_a_crash_is_logged_when_the_session_folder_is_already_gone(db, ses
 
     assert noted is False, "폴더가 없는데 파일에 남겼다고 보고했다 — 그 보고를 믿고 안심하게 된다"
     joined = " ".join(r.getMessage() for r in caplog.records)
-    assert jid in joined and "행이 사라졌다" in joined, f"로그에 원인이 없다 — {joined}"
+    assert jid in joined and "행이 사라졌습니다" in joined, f"로그에 원인이 없다 — {joined}"

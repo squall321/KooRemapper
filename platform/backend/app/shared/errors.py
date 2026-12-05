@@ -75,7 +75,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         # 요청 줄이 찍히지 않으므로(위 주석), 이 한 줄이 그 실패의 유일한 기록이다.
         logger.exception("Unhandled error [%s] %s %s", corr, req.method, req.url.path)
         return fail(
-            "서버 내부 오류가 발생했습니다. 진단 번호 %s 를 알려 주세요." % corr,
+            "서버 내부 오류가 발생했습니다. 진단 번호 %s 를 알려 주십시오." % corr,
             status_code=500,
             headers=_with_corr(None, corr),
         )
