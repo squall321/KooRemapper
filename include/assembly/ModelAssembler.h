@@ -83,6 +83,10 @@ public:
     // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
     std::vector<int> jacobianVariantSkipped_;
     bool refuseJacobianVariants();
+    // ★앞 op 이 더한 요소를 뒤 op 이 쪼개 바꿨다 — 그 자리(addedElements_ 차례)를 벡터에서 지우고 그 요소의 곁 표(변형 출처 · 자식 키워드 ·
+    //   2차 전체 절점)도 지운다(δ8a M2 · 2026-12-05). 예전엔 removedElementIds_ 에만 넣어 더한 요소를 쓰는 자리 · 왕복 검증의 기대 셈이 앞 세대를
+    //   그대로 셌다(split→split 솔리드 18 · 두 걸음 14 — rc 0). 그래서 addedElements_ 에는 늘 살아 있는 요소만 있다
+    void eraseAddedElements(std::vector<int> idx);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.

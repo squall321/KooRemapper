@@ -902,7 +902,12 @@ material:
           "  두면 읽지 않고 「맨 위 키 X 는 operations[] 항목 안에서 읽지 않는다 — 맨 위로 옮겨라」 경고(rc 그대로 · 2026-12-04 — 전엔 경고",
           "  없이 버렸다). 경고는 설정 오류(rc 1)보다 먼저 찍는다",
           "모르는 명령줄 플래그(--strict-no-wirte 같은 오타)는 「Unknown option: X」 rc 1 — 전엔 YAML 이름으로 읽혀 엉뚱한 오류였다(2026-12-04 ·",
-          "  restack · cnrb2spring · merge 도)"])
+          "  restack · cnrb2spring · merge 도)",
+          "같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)는",
+          "  split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)가 주 덱 요소처럼 다시 고친다 — 앞 산출 덱에 돌린 것(두 걸음)과 같다.",
+          "  앞 세대는 덱에 남지 않고 손자도 부모의 변형 · 두께 셸을 받는다(2026-12-05 · δ8a — 전엔 split→split 이 두 세대를 다 써 요소가",
+          "  겹쳤다 · rc 0). refine · tet10 · extract_surface · convert · elform 은 앞 op 이 더하거나 차수를 바꾼 요소를 아직 읽지 못한다 —",
+          "  그런 잇기는 assemble 을 둘로 나눠(앞 산출을 다음 base_model 로) 돌린다"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

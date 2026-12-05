@@ -820,6 +820,27 @@ bool ModelAssembler::refuseJacobianVariants() {
     return false;
 }
 
+void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
+    if (idx.empty()) return;
+    std::sort(idx.begin(), idx.end());
+    idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+    std::vector<AddedElement> keep;
+    keep.reserve(addedElements_.size());
+    size_t q = 0;
+    for (size_t i = 0; i < addedElements_.size(); ++i) {
+        if (q < idx.size() && static_cast<size_t>(idx[q]) == i) {
+            const int id = addedElements_[i].id;
+            addedVariantFrom_.erase(id);
+            addedVariantKw_.erase(id);
+            addedSolidAllNodes_.erase(id);
+            ++q;
+            continue;
+        }
+        keep.push_back(addedElements_[i]);
+    }
+    addedElements_.swap(keep);
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
     std::set<int> mainPids;
@@ -9496,10 +9517,11 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         bool isPenta = (elem.type == ElementType::PENTA6 || (!isTet && isPentaNodeIds(elem.nodeIds)));
         activeElems[eid] = {elem.partId, elem.nodeIds, isTet, isPenta, false, -1};
     }
+    // 앞 op 이 더한 요소 — addedElements_ 에는 살아 있는 요소만 있다(eraseAddedElements · δ8a M2). disconnect full 이 같은 EID 로 다시 넣은
+    // 요소(그 EID 는 removedElementIds_ 에 있다) · 맨 두께 셸의 자식도 주 덱의 같은 요소처럼 본다 — 두 걸음(앞 산출 덱에 disconnect)과 같게.
+    // 예전엔 둘을 빼 뒤 disconnect 가 그 요소를 못 봤다
     for (int i = 0; i < static_cast<int>(addedElements_.size()); ++i) {
         const auto& ae = addedElements_[i];
-        if (removedElementIds_.count(ae.id)) continue;
-        if (ae.isTshell) continue;
         bool isTet = isTetNodeIds(ae.nodeIds);
         bool isPenta = (!isTet && isPentaNodeIds(ae.nodeIds));
         activeElems[ae.id] = {ae.pid, ae.nodeIds, isTet, isPenta, true, i};
@@ -9716,7 +9738,9 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         {
             std::vector<int> ts, keep;
             for (int eid : targetElems) {
-                if (!activeElems.at(eid).fromAdded && baseMesh_.thickShellIds.count(eid)) ts.push_back(eid);
+                const auto& te = activeElems.at(eid);
+                const bool tshell = te.fromAdded ? addedElements_[static_cast<size_t>(te.addedIdx)].isTshell : baseMesh_.thickShellIds.count(eid) > 0;
+                if (tshell) ts.push_back(eid);
                 else keep.push_back(eid);
             }
             if (!ts.empty()) {
@@ -9764,8 +9788,19 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 }
             }
             if (keepVariant) { updateElemNodes(eid, newNodeIds); continue; }
-            removedElementIds_.insert(eid);
             ElementType etype = ed.isTet ? ElementType::TET4 : (ed.isPenta ? ElementType::PENTA6 : ElementType::HEX8);
+            // 앞 op 이 더한 요소는 제자리에서 절점만 바꾼다(δ8a M2 · 2026-12-05) — 예전엔 같은 EID 로 addedElements_ 에 한 번 더 넣어 옛 것과
+            //   새 것이 함께 쓰였다(같은 EID 두 번 · rc 0). 주 덱 요소와 같게 맨 페리다이나믹 요소가 된다 — 물려줄 수 없는 변형(변환 옵션)의
+            //   출처와 2차 전체 절점은 떼고 코너 여덟만 둔다(주 덱 요소는 아래처럼 지우고 같은 EID 의 맨 요소로 다시 넣는다)
+            if (ed.fromAdded) {
+                addedVariantFrom_.erase(eid);
+                addedVariantKw_.erase(eid);
+                addedSolidAllNodes_.erase(eid);
+                addedElements_[static_cast<size_t>(ed.addedIdx)].type = etype;
+                updateElemNodes(eid, newNodeIds);
+                continue;
+            }
+            removedElementIds_.insert(eid);
             addedElements_.push_back({eid, ed.pid, newNodeIds, etype, false});
         }
 
@@ -20186,6 +20221,9 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     }
 
     // --- Phase 2: Check addedElements_ ---
+    // 앞 op 이 더한 육면체가 변형 부모(addedVariantFrom_)에서 왔으면 주 덱 요소와 같은 규칙 — 물려줄 수 없는 변형이면 쪼개지 않고 적어
+    // 거절하고, 물려줄 수 있으면 사면체가 그 부모의 키워드 · 덧카드를 받는다(Phase 4 · δ8a M1 · 2026-12-05 — 예전엔 맨 사면체로 나가
+    // `_ORTHO` 의 A · D 가 글 없이 사라졌다)
     std::vector<int> badAddedIndices;
     for (int ai = 0; ai < (int)addedElements_.size(); ++ai) {
         auto& elem = addedElements_[ai];
@@ -20197,6 +20235,10 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 
         auto metrics = checker.checkHex8(nodes);
         if (metrics.minJacobian <= ElementQualityChecker::MIN_JACOBIAN_ERROR) {
+            if (auto vf = addedVariantFrom_.find(elem.id); vf != addedVariantFrom_.end() && !inheritBlock(vf->second, InheritOp::Fillet).empty()) {
+                jacobianVariantSkipped_.push_back(elem.id);
+                continue;
+            }
             badAddedIndices.push_back(ai);
             negCount++;
         }
@@ -20252,21 +20294,26 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
         return added;
     };
 
+    // 변형 부모(주 덱 EID) 아래 사면체 자식(addedElements_ [before, 끝)) — 자식이 부모의 키워드 · 덧카드를 받는다. 변환 옵션 육면체의 사면체
+    // 자식은 `*ELEMENT_SOLID_TET4TOTET10`(같은 일을 하는 사면체의 변환 옵션 · Vol_I *ELEMENT_SOLID Remark 1). Phase 3 · 4 가 같이 쓴다
+    auto inheritTets = [&](int parent, size_t before) {
+        const auto* v = baseMesh_.variantOf(parent);
+        if (!v) return;
+        const bool conv = v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+                          parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
+        const int tetKw = conv ? baseMesh_.variantKeywordIndex("*ELEMENT_SOLID_TET4TOTET10") : -1;
+        for (size_t k = before; k < addedElements_.size(); ++k) {
+            addedVariantFrom_[addedElements_[k].id] = parent;
+            if (conv) addedVariantKw_[addedElements_[k].id] = tetKw;
+        }
+    };
+
     // --- Phase 3: Split bad baseMesh_ elements ---
     for (int eid : badBaseEids) {
         auto& elem = baseMesh_.elements.at(eid);
         const size_t before = addedElements_.size();
         int nTets = splitHex(elem.nodeIds, elem.partId);
-        if (const auto* v = baseMesh_.variantOf(eid)) {   // 변형 부모 — 사면체 자식이 키워드 · 덧카드를 받는다
-            // 변환 옵션 육면체의 사면체 자식은 `*ELEMENT_SOLID_TET4TOTET10`(같은 일을 하는 사면체의 변환 옵션 · Vol_I *ELEMENT_SOLID Remark 1)
-            const bool conv = v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
-                              parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
-            const int tetKw = conv ? baseMesh_.variantKeywordIndex("*ELEMENT_SOLID_TET4TOTET10") : -1;
-            for (size_t k = before; k < addedElements_.size(); ++k) {
-                addedVariantFrom_[addedElements_[k].id] = eid;
-                if (conv) addedVariantKw_[addedElements_[k].id] = tetKw;
-            }
-        }
+        inheritTets(eid, before);   // 변형 부모 — 사면체 자식이 키워드 · 덧카드를 받는다
         removedElementIds_.insert(eid);
         if (nTets > 0) splitCount++;
         else removedCount++;
@@ -20274,24 +20321,22 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 
     // --- Phase 4: Split bad addedElements_ (iterate in reverse to not invalidate indices) ---
     // Collect info first, then mark for removal
-    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; };
+    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; int variantParent; };
     std::vector<BadAdded> badAddedInfo;
-    std::set<int> badAddedIdSet;
     for (int ai : badAddedIndices) {
         auto& elem = addedElements_[ai];
-        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id});
-        badAddedIdSet.insert(elem.id);
+        const auto vf = addedVariantFrom_.find(elem.id);
+        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id, vf != addedVariantFrom_.end() ? vf->second : 0});
     }
 
-    // Remove bad added elements (erase from vector)
-    addedElements_.erase(
-        std::remove_if(addedElements_.begin(), addedElements_.end(),
-            [&](const AddedElement& e) { return badAddedIdSet.count(e.id) > 0; }),
-        addedElements_.end());
+    // Remove bad added elements (erase from vector — 곁 표도 같이 · δ8a M2)
+    eraseAddedElements(badAddedIndices);
 
-    // Now split them into TET4
+    // Now split them into TET4 — 변형 부모에서 온 육면체면 사면체가 그 부모의 키워드 · 덧카드를 받는다(Phase 3 과 같은 규칙 · δ8a M1)
     for (auto& bad : badAddedInfo) {
+        const size_t before = addedElements_.size();
         int nTets = splitHex(bad.nodeIds, bad.pid);
+        if (bad.variantParent) inheritTets(bad.variantParent, before);
         if (nTets > 0) splitCount++;
         else removedCount++;
     }
@@ -20818,11 +20863,12 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         if (mit != modifiedElementNodes_.end()) nids = mit->second;
         targets.push_back({eid, elem.partId, nids, elem.type, true, -1});
     }
+    // 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소 · 맨 두께 셸의 자식)도 대상이다 — 두 걸음
+    // (앞 산출 덱에 split)과 같게(δ8a M2 · 2026-12-05). addedElements_ 에는 살아 있는 요소만 있다(eraseAddedElements). 예전엔 두께 셸 자식과
+    // disconnect full 의 요소(같은 EID 가 removedElementIds_ 에 있다)를 빼 「두 걸음」 과 달랐다
     for (int i = 0; i < (int)addedElements_.size(); ++i) {
         const auto& ae = addedElements_[i];
-        if (removedElementIds_.count(ae.id)) continue;
         if (ae.type != ElementType::HEX8 && ae.type != ElementType::PENTA6) continue;
-        if (ae.isTshell) continue;
         if (!pidMatch(ae.pid)) continue;
         targets.push_back({ae.id, ae.pid, ae.nodeIds, ae.type, false, i});
     }
@@ -20977,6 +21023,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     int splitCount = 0;
     int totalTargets = (int)targets.size();
     int progressInterval = std::max(1, totalTargets / 20);  // update ~20 times
+    std::vector<int> killedAdded;   // 쪼갠 부모 가운데 앞 op 이 더한 것(addedElements_ 차례) — 끝에 벡터에서 지운다
 
     for (const auto& ei : targets) {
         if (splitCount % progressInterval == 0) {
@@ -21019,8 +21066,18 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
             }
         }
 
-        // Remove original element
+        // Remove original element — 앞 op 이 더한 부모는 벡터에서 지운다(아래 eraseAddedElements · δ8a M2)
         removedElementIds_.insert(ei.eid);
+        if (!ei.inBase) killedAdded.push_back(ei.addedIdx);
+        // 자식이 물려받을 것 — 맨 두께 셸이면 두께 셸 · 변형이면 그 변형(앞 op 이 더한 부모는 제 출처를 그대로 넘긴다 — 손자도 받는다)
+        const bool tshellChild = ei.inBase ? baseMesh_.thickShellIds.count(ei.eid) > 0 : addedElements_[static_cast<size_t>(ei.addedIdx)].isTshell;
+        int variantSrc = 0, variantKw = -1;
+        if (ei.inBase) {
+            if (baseMesh_.variantOf(ei.eid)) variantSrc = ei.eid;
+        } else {
+            if (auto it = addedVariantFrom_.find(ei.eid); it != addedVariantFrom_.end()) variantSrc = it->second;
+            if (auto it = addedVariantKw_.find(ei.eid); it != addedVariantKw_.end()) variantKw = it->second;
+        }
 
         // Create N sub-elements
         for (int sub = 0; sub < N; ++sub) {
@@ -21034,12 +21091,13 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
             int newEid = bumpId(maxElementId_, "요소 번호");
             // 맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸 — 자식은 부모의 국소 절점 차례를 그대로 받아 두께 방향(N1-N4 → N5-N8)이 같다
             //   (2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 · 예전엔 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다)
-            const bool tshellChild = ei.inBase && baseMesh_.thickShellIds.count(ei.eid) > 0;
             addedElements_.push_back({newEid, ei.pid, newNids, ei.etype, tshellChild});
-            if (ei.inBase && baseMesh_.variantOf(ei.eid)) addedVariantFrom_[newEid] = ei.eid;   // 부모의 키워드 · 덧카드(2026-12-04)
+            if (variantSrc) addedVariantFrom_[newEid] = variantSrc;   // 부모의 키워드 · 덧카드(2026-12-04)
+            if (variantKw >= 0) addedVariantKw_[newEid] = variantKw;
         }
         ++splitCount;
     }
+    eraseAddedElements(killedAdded);   // 앞 op 이 더한 부모 — 앞 세대가 덱에 남지 않게(δ8a M2)
 
     // Clear progress line
     std::cout << "\r" << std::string(80, ' ') << "\r" << std::flush;
