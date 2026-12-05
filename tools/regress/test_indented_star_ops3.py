@@ -473,6 +473,18 @@ def fixed_cases(B):
            {"restack_base.k": base, "r.yaml": alone}, star, ["restack", "r.yaml"], ["rs.k"], undo)
 
 
+# ── merge 의 참조 보고 블록 자리(갈림길 J5-a (가) · 2026-12-05) — 첫 1열 `*KEYWORD` 바로 뒤, 없으면 원래 줄 다 뒤 ───────────────
+def merge_cases(B):
+    layered = text_of(EX, "merge", "three_layer.k")
+    if layered.count("\n*KEYWORD\n") != 1:
+        raise SystemExit("닻 줄이 없다(사례가 낡았다) — three_layer.k 의 *KEYWORD")
+    nokw = layered.replace("\n*KEYWORD\n", "\n*TITLE\n  KEYWORD-less include of the three layer stack\n")
+    star, undo = retitle("base.k", "  KEYWORD-less include of the three layer stack", "  *KEYWORD-less include of the three layer stack")
+    B.pair("★merge · runMerge(참조 보고 블록) — `*KEYWORD` 없는 덱의 제목 「  *KEYWORD-less …」 뒤가 아니라 원래 줄 다 뒤에 블록을 넣는다",
+           {"base.k": nokw, "c.yaml": "model: base.k\noutput: out.k\ndirection: z\nmethod: vrh\nmerge:\n  - pids: [1, 2]\n    name: \"Homog\"\n"},
+           star, ["merge", "c.yaml"], ["out.k"], undo)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -488,6 +500,7 @@ def main():
         misc_cases(B)
         carryover_cases(B)
         fixed_cases(B)
+        merge_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

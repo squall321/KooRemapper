@@ -1373,7 +1373,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         outf << rawLine << "\n";
         // *KEYWORD 는 덱의 첫 키워드다 — 그 바로 뒤에 참조 보고 블록을 넣는다(assemble 과 같은 자리)
         // ⚠ 옵션이 붙은 `*KEYWORD I10=Y` 도 그 카드다 — 예전 `up == "*KEYWORD"` 는 그것을 못 찾고 맨 끝에 붙였다.
-        if (!pidRefBlock.empty() && up.rfind("*KEYWORD", 0) == 0) {
+        if (!pidRefBlock.empty() && KooRemapper::deckscan::isKeywordLine(rawLine) && up.rfind("*KEYWORD", 0) == 0) {   // 1열 규칙(J5-a · 2026-12-05) — 들여 쓴 「  *KEYWORD…」 글 뒤가 아니다
             outf << pidRefBlock;
             pidRefBlock.clear();
         }
