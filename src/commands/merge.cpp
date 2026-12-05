@@ -1,7 +1,6 @@
 #include "parser/ElementCardLayout.h"   // deckFieldWidth · elementCardSpan — 칸 폭·카드 줄 수 정본
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
-#include "parser/OrthoRotation.h"   // ortho_rot — 물려줄 ORTHO 의 D 가 영벡터인가(2026-12-04)
 #include "parser/IncludeScan.h"      // 덱이 쪼개져 있나 — 안내·거절
 #include "parser/DeckScan.h"            // cardFields · fieldInt — 칸 읽기 정본
 #include "parser/DeckWriter.h"
@@ -999,8 +998,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         //   아직 없다 — 그 그룹은 합치지 않는다(rc 1 · 출력 없음 · assemble 의 merge 와 같다 · D17 2026-12-04). 예전엔 맨 솔리드로 다시 써
         //   방향 카드가 말없이 사라졌다
         // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — assemble 의
-        //   merge 와 같은 규칙 · ModelAssembler::uniformVariantParent). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 육면체 것만 ·
-        //   ORTHO 의 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)면 합친 요소의 틀이 달라 물려주지 않는다
+        //   merge 와 같은 규칙 · ModelAssembler::uniformVariantParent). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 육면체 것만.
+        //   ORTHO 는 D 가 영벡터(A1 = BETA 각)여도 덧카드 원문 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1)
         int grpVariant = -1;
         {
             size_t nv = 0, plain = 0;
@@ -1020,11 +1019,6 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 if (plain > 0) why = r.vkw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
                 else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = r.vkw + " — 2차 · 셸 변형은 합친 요소에 물려주지 않는다";
                 else if (vi.conversion && ("_" + r.vkw + "_").find("_TET4TOTET10_") != std::string::npos) why = r.vkw + " — 합친 요소는 육면체다";
-                else if (KooRemapper::ortho_rot::isOrthoKeyword(r.vkw) && r.extra.size() >= 2) {
-                    double dv[3];
-                    if (KooRemapper::ortho_rot::readTriple(r.extra[1], r.vfw, dv) && dv[0] == 0.0 && dv[1] == 0.0 && dv[2] == 0.0)
-                        why = r.vkw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 합친 요소 틀에 물려줄 뜻이 정해지지 않았다";
-                }
             }
             if (nv > 0 && !why.empty()) {
                 console.error("  옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) + ")를 합친 요소에 물려줄 수 없다 — " + why +

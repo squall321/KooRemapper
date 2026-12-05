@@ -19,7 +19,6 @@
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/NodeRefs.h"      // 지울 절점을 가리키는 카드 — 칸 자리 정본(`info --strict` 와 같은 함수)
-#include "parser/OrthoRotation.h"   // ortho_rot — 물려줄 ORTHO 의 D 가 영벡터인가(2026-12-04)
 #include "assembly/ModelAssembler.h"   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
 #include "commands/meshfix.h"
 #include "core/Mesh.h"
@@ -2712,8 +2711,8 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         //   새 사면체에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없고, 이 op 의 줄 쓰기는 두 줄 카드만 알아 그 카드의
         //   덧줄을 고아로 남긴다. 예전엔 리더가 그 요소를 읽지 않아 다시 짠 사면체와 옛 변형 요소가 겹친 덱이 나갔다
         // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 다시 짠 사면체가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack ·
-        //   merge 와 같은 규칙). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 사면체 것(`_TET4TOTET10`)만 · ORTHO 의 D 가 영벡터
-        //   (A1 = BETA 각 — 요소 틀에서 재는 각)면 새 사면체의 틀이 달라 물려주지 않는다. 아니면 예전처럼 거절
+        //   merge 와 같은 규칙). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 사면체 것(`_TET4TOTET10`)만. ORTHO 는 D 가 영벡터
+        //   (A1 = BETA 각)여도 덧카드 원문 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1). 아니면 예전처럼 거절
         size_t nv = 0, plain = 0;
         int firstV = 0;
         std::string why;
@@ -2733,11 +2732,6 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             if (plain > 0) why = kw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
             else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = kw + " — 2차 · 셸 변형은 새 사면체에 물려주지 않는다";
             else if (vi.conversion && ("_" + kw + "_").find("_TET4TOTET10_") == std::string::npos) why = kw + " — 새 요소는 사면체다";
-            else if (KooRemapper::ortho_rot::isOrthoKeyword(kw) && r->extra.size() >= 2) {
-                double dv[3];
-                if (KooRemapper::ortho_rot::readTriple(r->extra[1], r->fw, dv) && dv[0] == 0.0 && dv[1] == 0.0 && dv[2] == 0.0)
-                    why = kw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 새 사면체 틀에 물려줄 뜻이 정해지지 않았다";
-            }
         }
         if (nv > 0 && !why.empty()) {
             console.error("PID " + std::to_string(cfg.pid) + " 의 옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) +

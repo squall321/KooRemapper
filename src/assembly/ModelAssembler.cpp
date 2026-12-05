@@ -773,7 +773,8 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
 // ★부모가 모두 같은 키워드 · 덧카드인가(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack · merge) — 새 요소가 한 부모 안에 놓이지 않는 op
 //   (층 경계 · 합친 층)은 부모가 **모두** 같은 변형(같은 키워드 · 같은 칸 폭 · 같은 덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려준다.
 //   물려줄 수 있는 꼴은 솔리드뿐 — 절점 수 옵션(2차)은 새 1차 요소에 물려주지 않고, 변환 옵션은 새 요소의 꼴(육면체 `_H8TOH*` · 사면체
-//   `_TET4TOTET10`)이 맞을 때만, `_ORTHO` 의 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)면 새 요소 틀이 부모와 달라 물려주지 않는다.
+//   `_TET4TOTET10`)이 맞을 때만. `_ORTHO` 는 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)여도 그 키워드 · 덧카드 원문을 그대로 물려준다
+//   (2026-12-05 · 사용자 결정 「둘 다 물려준다」 — tetremesh 와 같다. 그 전엔 그 꼴을 rc 1 로 거절했다).
 //   돌려주는 값 — 0: 변형이 없다 · 양수: 물려줄 대표 부모 EID · -1: 물려줄 수 없다(why)
 int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexChildren, std::string& why) const {
     int rep = 0;
@@ -798,13 +799,6 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
     if (info.conversion) {
         const bool tet = ("_" + kw + "_").find("_TET4TOTET10_") != std::string::npos;
         if (tet == hexChildren) { why = kw + " — 변환 옵션이 새 요소의 꼴(" + std::string(hexChildren ? "육면체" : "사면체") + ")과 맞지 않는다"; return -1; }
-    }
-    if (ortho_rot::isOrthoKeyword(kw) && r->extra.size() >= 2) {
-        double d[3];
-        if (ortho_rot::readTriple(r->extra[1], r->fw, d) && d[0] == 0.0 && d[1] == 0.0 && d[2] == 0.0) {
-            why = kw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 새 요소 틀에 물려줄 뜻이 정해지지 않았다";
-            return -1;
-        }
     }
     return rep;
 }
