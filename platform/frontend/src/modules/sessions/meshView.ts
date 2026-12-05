@@ -25,7 +25,7 @@ export function parseKrsm(buf: ArrayBuffer): Krsm {
   if (buf.byteLength < HEADER) throw new Error(`표면 파일이 너무 짧습니다(${buf.byteLength} 바이트)`)
   const dv = new DataView(buf)
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3))
-  if (magic !== 'KRSM') throw new Error(`표면 파일 표지가 KRSM 이 아니다(${JSON.stringify(magic)})`)
+  if (magic !== 'KRSM') throw new Error(`표면 파일 표지가 KRSM 이 아닙니다(${JSON.stringify(magic)})`)
   const version = dv.getUint32(4, true)
   if (version !== 1) throw new Error(`표면 파일 판 ${version} 을 모릅니다(1 만 읽습니다)`)
   const nv = dv.getUint32(8, true), nt = dv.getUint32(12, true), np = dv.getUint32(16, true)
