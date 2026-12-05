@@ -50,10 +50,11 @@ function Form({ campaign: c, latest, saved, setSaved, onSaved }: {
   })
   // 고치는 동안 서버의 설정이 바뀌었다(다른 탭 · 다른 사람 · 건강 탭의 구역 저장) — 고친 것이 없으면 새 값으로 다시 시작하고, 있으면 버리지
   // 않고 묻는다(사용자 결정 「버리지 않는다」 — 검토 12-04, 이 쿼리의 다시 연결 새로 받기는 그대로 둔다)
-  const drifted = latest !== base && JSON.stringify(latest) !== JSON.stringify(base)
+  // 저장이 성공해 새로 받는 동안(곧 새 키로 다시 시작한다)은 묻지 않는다 — 내 저장이 낸 새 값이다
+  const drifted = !save.isPending && !save.isSuccess && latest !== base && JSON.stringify(latest) !== JSON.stringify(base)
   const restart = (to: CampaignSettings) => { setBase(to); setF(fromSettings(to)); setTried(false); save.reset() }
   useEffect(() => {
-    if (drifted && !plan.dirty.length && !save.isPending) restart(latest)
+    if (drifted && !plan.dirty.length) restart(latest)
   }, [drifted, latest]) // eslint-disable-line react-hooks/exhaustive-deps
   const serverBy = save.isError ? sectionsOfError(save.error) : {}
   const blocked = Object.keys(plan.errors).length > 0
