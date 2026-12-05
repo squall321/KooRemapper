@@ -6,6 +6,7 @@
 #include "parser/CardCut.h"
 #include "parser/CardFields.h"
 #include "parser/CarryoverPlan.h"
+#include "parser/OrthoRotation.h"   // ortho_rot::readTriple · isOrthoKeyword — 바꿔 넣기의 `_ORTHO` 물려주기(2026-12-04)
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
 #include "parser/GridCardWalk.h"   // 격자 요소 카드 걸음 · 셸 요소 두께 카드(warpage 와 같이 쓴다)
@@ -920,6 +921,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
     // ── ⑤ 줄마다 — 덱에 있나 · 덱 자리 · 고칠 자리가 주 덱인가 · 처리별 검사 ─────────────────────────
     std::map<long long, carryover::Field> fields;
     std::set<long long> ready;   // 덱에서 찾았고 요소가 있는 고칠 PID(고칠 자리가 전부 주 덱에 있다)
+    std::map<long long, std::vector<std::string>> remeshOrtho;   // 바꿔 넣기가 조각 솔리드에 물려줄 `_ORTHO` 의 A · D(아래 ★)
     for (const auto& row : plan.parts) {
         if (!row.valid) continue;
         const long long pid = row.pid;
@@ -1042,6 +1044,42 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             if (!dofs.empty())
                 problem(pid, "opaque_elements", "PID 의 `_DOF` 요소 " + std::to_string(dofs.size()) + " 개(" + idList(dofs, 8) +
                                                     ")가 스칼라 절점(NS)을 쓴다 — 바꿔 넣을 조각 요소에 그 스칼라 절점을 물려줄 규칙이 없다");
+        }
+        // ★바꿔 넣기와 `_ORTHO`(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 조각 요소는 한 부모 안에 놓이지 않는다(다시 짠 메시). 그
+        //   PID 의 솔리드가 **모두** 같은 `*ELEMENT_SOLID_ORTHO`(다른 옵션 없음)이고 A · D 가 같으면 그 방향을 조각 솔리드에 물려준다(맨
+        //   *ELEMENT_SOLID 블록을 *ELEMENT_SOLID_ORTHO 로 · 카드마다 A · D 두 줄 — restack · merge 의 「부모가 모두 같은 키워드 · 덧카드」 규칙과
+        //   같다). 아니면(맨 솔리드와 섞였다 · 방향이 갈린다 · 다른 옵션을 쌓았다) 물려줄 방향이 하나로 정해지지 않아 그 PID 를 거절한다.
+        //   예전엔 옛 요소를 지우며 A · D(재질 방향)를 글 없이 버렸다(rc 0)
+        if (row.action == Action::Remesh) {
+            std::vector<int> orthos, others;
+            const std::vector<std::string>* first = nullptr;
+            bool same = true, plainOrtho = true;
+            for (int e : elemsOf[pid]) {
+                auto ei = M.elements.find(e);
+                if (ei == M.elements.end() || ei->second.type == ElementType::QUAD4 || M.thickShellIds.count(e)) continue;
+                const auto* v = M.variantOf(e);
+                const std::string kw = (v && v->kw >= 0 && static_cast<size_t>(v->kw) < M.variantKeywords.size())
+                                           ? M.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
+                if (kw.empty() || !ortho_rot::isOrthoKeyword(kw)) { others.push_back(e); continue; }
+                orthos.push_back(e);
+                if (kw != "*ELEMENT_SOLID_ORTHO") plainOrtho = false;
+                if (!first) { first = &v->extra; continue; }
+                if (v->extra.size() < 2 || first->size() < 2) { same = false; continue; }
+                double a0[3], d0[3], a1[3], d1[3];
+                const int vfw = v->fw;
+                if (!ortho_rot::readTriple((*first)[0], vfw, a0) || !ortho_rot::readTriple((*first)[1], vfw, d0) ||
+                    !ortho_rot::readTriple(v->extra[0], vfw, a1) || !ortho_rot::readTriple(v->extra[1], vfw, d1)) { same = false; continue; }
+                for (int q = 0; q < 3; ++q) same = same && a0[q] == a1[q] && d0[q] == d1[q];
+            }
+            if (!orthos.empty()) {
+                if (others.empty() && same && plainOrtho && first && first->size() == 2) remeshOrtho[pid] = *first;
+                else
+                    problem(pid, "opaque_elements", "PID 의 `_ORTHO` 요소 " + std::to_string(orthos.size()) + " 개(" + idList(orthos, 8) + ")의 재질 방향(A · D)을 "
+                            "바꿔 넣을 조각 요소에 물려줄 방향이 하나로 정해지지 않는다(" +
+                            (!others.empty() ? "맨 솔리드 " + std::to_string(others.size()) + " 개와 섞였다"
+                             : !plainOrtho ? "`_ORTHO` 에 다른 옵션을 쌓았다" : "요소마다 A · D 가 다르다") +
+                            ") — 모두 같은 `*ELEMENT_SOLID_ORTHO` 방향일 때만 물려준다");
+            }
         }
         ready.insert(pid);
         switch (row.action) {
@@ -1624,7 +1662,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
              << h.elemHi + shiftElem;
         if (shiftNode || shiftElem) head << " (조각 번호에서 절점 +" << shiftNode << " · 요소 +" << shiftElem << " 옮김)";
         head << "\n";
-        addedKeywordBlocks_.push_back(head.str() + carryover::renderFragment(j.lines, j.scan, shiftNode, shiftElem, fw, j.added));
+        const auto ortho = j.added ? remeshOrtho.end() : remeshOrtho.find(j.pid);   // 바꿔 넣기가 물려줄 `_ORTHO` A · D(⑤ ★ · 2026-12-04)
+        addedKeywordBlocks_.push_back(head.str() + carryover::renderFragment(j.lines, j.scan, shiftNode, shiftElem, fw, j.added,
+                                                                             ortho != remeshOrtho.end() ? &ortho->second : nullptr));
         for (const auto& n : j.scan.nodes) carry_.insertedNodes[n.id + shiftNode] = n.xyz;
         for (const auto& e : j.scan.elems) {
             CarryExpect::Inserted ins;

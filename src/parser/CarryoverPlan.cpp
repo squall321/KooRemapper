@@ -1230,15 +1230,25 @@ void checkFragment(const FragmentScan& s, const FragmentHead& h, long long expec
 }
 
 std::string renderFragment(const std::vector<std::string>& lines, const FragmentScan& s, long long shiftNode, long long shiftElem,
-                           int fw, bool withPart) {
+                           int fw, bool withPart, const std::vector<std::string>* orthoExtra) {
     std::ostringstream o;
+    // 물려줄 `_ORTHO` 덧카드 — 맨 *ELEMENT_SOLID 블록의 요소 카드가 끝나는 자리(다음 줄이 같은 블록의 절점 줄이 아니다)에 붙인다
+    auto orthoBlock = [&](int b) { return orthoExtra && b >= 0 && s.blockKw[static_cast<size_t>(b)] == "*ELEMENT_SOLID"; };
+    auto cardEnds = [&](size_t i) {
+        for (size_t j = i + 1; j < lines.size() && j < s.lines.size(); ++j) {
+            const auto& N = s.lines[j];
+            if (N.kind == FragmentScan::LineKind::Skip || N.kind == FragmentScan::LineKind::Comment) continue;
+            return !(N.kind == FragmentScan::LineKind::ElemNodes && N.block == s.lines[i].block);
+        }
+        return true;
+    };
     for (size_t i = 0; i < lines.size() && i < s.lines.size(); ++i) {
         const auto& L = s.lines[i];
         if (L.kind == FragmentScan::LineKind::Skip) continue;
         if (!withPart && L.block >= 0 && s.blockKw[static_cast<size_t>(L.block)] == "*PART") continue;
         switch (L.kind) {
             case FragmentScan::LineKind::Keyword:
-                o << s.blockKw[static_cast<size_t>(L.block)] << "\n";
+                o << s.blockKw[static_cast<size_t>(L.block)] << (orthoBlock(L.block) ? "_ORTHO" : "") << "\n";
                 break;
             case FragmentScan::LineKind::Comment:
             case FragmentScan::LineKind::Verbatim:
@@ -1255,10 +1265,12 @@ std::string renderFragment(const std::vector<std::string>& lines, const Fragment
                     o << padInt(v, fw);
                 }
                 o << "\n";
+                if (orthoBlock(L.block) && cardEnds(i)) for (const auto& x : *orthoExtra) o << x << "\n";
                 break;
             case FragmentScan::LineKind::ElemNodes:
                 for (long long v : L.f) o << padInt(v != 0 ? v + shiftNode : 0, fw);
                 o << "\n";
+                if (orthoBlock(L.block) && cardEnds(i)) for (const auto& x : *orthoExtra) o << x << "\n";
                 break;
             case FragmentScan::LineKind::Skip:
                 break;

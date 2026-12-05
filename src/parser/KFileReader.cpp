@@ -882,6 +882,14 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 addSolid(elem);
                 elementCount++;
             }
+            // ★두께 셸은 두 줄 꼴이 없다 — Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL 「Card 1」 하나 · long 꼴도 「the number
+            //   of input lines … is unchanged」). 칸이 모자란 줄(EID PID 뿐)은 절점이 빈 카드다 — 다음 줄을 절점으로 끌어오지 않는다(그 줄은 제
+            //   카드다 — LS-DYNA 와 정본 카드 걸음(elementCardSpan)이 그렇게 읽는다). 예전엔 솔리드처럼 두 줄로 읽어 리더만 요소를 보고
+            //   걸음 · LS-DYNA 와 갈렸다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F4 — info --strict 는 그 줄을 「파트 N 이 정의되지
+            //   않았다」 로 냈는데 op 은 그 요소를 고쳐 썼다)
+            else if (tshell && tokens.size() >= 2 && tokens.size() <= 3) {
+                continue;
+            }
             // Check if this is Format 2 (two lines: eid/pid on first line)
             // First line has only 2-3 tokens (eid, pid, [optional])
             else if (tokens.size() >= 2 && tokens.size() <= 3) {

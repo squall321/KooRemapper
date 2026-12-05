@@ -256,6 +256,13 @@ operations:
           "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID 의 두 줄 카드로. 이미 2차(_H20 …) · 두께 셸",
           "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다). 셸 *ELEMENT_SHELL_DOF 의 quad8 · tria6 는",
           "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)",
+          "★셸 COMPOSITE 의 quad8 · tria6(2026-12-04) — 층 카드(MID · THICK · B) 그대로 Card 1 의 절점만(전엔 rc 1)",
+          "★섹션 ELFORM(2026-12-04) — *SECTION_SOLID_TITLE · *SECTION_SHELL_TITLE 은 제목 줄을 건너 Card 1 을, 한 블록에 쌓인 묶음도 저마다",
+          "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「ELFORM -> 23」 이라 말했다(hex20 이 깨진 덱 · rc 0)",
+          "★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점)는 hex20 이 그대로 둔다(「N already second-order — unchanged」 ·",
+          "  2026-12-04). 전엔 코너로 중간절점을 새로 지어 고쳐 쓰고 옛 중간절점을 고아로 남겼다(rc 0)",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
+          "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
@@ -274,7 +281,11 @@ operations:
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 자식은 부모 안에 놓이므로 부모의 키워드 · 덧카드를 그대로 받는다 — _ORTHO 의 A · D ·",
           "  변환 옵션(_H8TOH20 … · _TET4TOTET10) · 셸 COMPOSITE 층. _DOF(스칼라 절점을 나눌 뜻 — 셸 *ELEMENT_SHELL_DOF 도 NS 를 쓰면 · 전엔",
-          "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)"])
+          "  자식을 맨 셸로 써 NS 가 글 없이 사라졌다) · 2차(_H20 …) · 두께 셸 변형은 rc 1(결정 거리)",
+          "★맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸이다(2026-12-04) — 부모의 절점 차례를 받아 두께 방향 그대로 · 두께 1/2 · 1/3.",
+          "  assemble 의 split 도. 전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다(rc 0)",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 의 자식은 부모 키워드에 · THIC 는 자식 코너에서",
+          "  부모 절점 두께를 보간(사각형 쌍선형 · 삼각형 무게중심) · BETA · MCID · OFFSET 그대로. 전엔 맨 셸로 써 덧카드를 버렸다(rc 0)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -293,6 +304,12 @@ operations:
           "  덧카드 그대로) · 절점 수 옵션(_H20 …)은 떼고 맨 *ELEMENT_SOLID 의 8 절점 카드로. 두께 셸 변형 · 쌓은 옵션은 rc 1. 「내림」 은 메시에 2차",
           "  요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다). 셸 *ELEMENT_SHELL_DOF 는",
           "  올림 · 내림 모두 Card 5(NS1-NS4)를 그대로 둔다(전엔 버렸다)",
+          "★섹션 ELFORM(2026-12-04) — *SECTION_SOLID_TITLE · *SECTION_SHELL_TITLE 은 제목 줄을 건너 Card 1 을, 한 블록에 쌓인 묶음도 저마다",
+          "  고친다(콤마 Card 1 은 둘째 칸만). 전엔 _TITLE 섹션을 그대로 두고 「changed to 2」 라고 말했다(rc 0)",
+          "★변환 옵션 내림(2026-12-04) — 1차 ELFORM 으로 내리면 _TET4TOTET10 · _H8TOH20 … 요소는 옵션을 떼고 맨 *ELEMENT_SOLID 의 같은",
+          "  절점 카드로(옵션은 2차 섹션이어야 한다 — Vol_I). 전엔 섹션만 1차로 고치고 옵션을 남겼다(rc 0). 쌓은 꼴은 rc 1",
+          "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
+          "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
@@ -316,6 +333,8 @@ operations:
           "★두께 셸(*ELEMENT_TSHELL)도 나눈다 — 카드의 N1-N8 만 새 절점으로(전엔 쓰기가 두께 셸을 고치지 않아 옛 절점에 묶인 채 새 절점만",
           "  묶음 · 접착 요소에 들었다). mode full 은 두께 셸이 있으면 rc 1(페리다이나믹 솔리드로 바꾸지 않는다 — 전엔 SECID 가 둘인 덱)",
           "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)",
+          "★full 은 _ORTHO · _DOF 변형을 제 카드에서 절점 줄만 새 절점으로(2026-12-04 — A · D · NS 그대로). 전엔 맨 *ELEMENT_SOLID 로 다시 써",
+          "  재질 방향(A · D)을 글 없이 버렸다(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
@@ -339,6 +358,8 @@ operations:
    cmds=[BOX_CMD, "KooRemapper offset offset.yaml"], outputs=["box_offset.k"],
    invariants={"box_offset.k": {"bbox": [20.0, 10.0, 3.0]}},
    notes=["connection_mode: tied(기본) | czm | contact | none (assemble 경로도 none 허용)",
+          "★contact 는 원본 면의 절점만 복제해 뗀다(2026-12-04) — 층 사이(num_layers > 1)는 이어진다. 전엔 층마다 아랫면을 복제해 둘째 층부터",
+          "  앞 층에서 떨어졌다(rc 0)",
           "★솔리드 원천(부피 요소)을 한 방향(±x · ±y · ±z · 국소 법선 없는 ±normal)으로 돌출하면 바깥 법선이 그 방향과 45° 안인 면만",
           "  돌출한다(2026-12-03) — 골라진 면이 없으면 rc 1. 예전엔 바깥면 전부를 밀어 아랫면 · 옆면이 뒤집혔다(2×2×2 상자 +z → 음의",
           "  야코비안 16). 셸 원천 · `+normal` + `use_local_normals: true`(면마다 제 법선) 길은 그대로",
@@ -597,7 +618,9 @@ merge:
           "  (2026-11-08 — 예전엔 *MAT_T01 의 TMID TRO TGRLC 를 읽어 같은 번호 구조 재질의 E 를 TGRLC 로 덮었다)",
           "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _H20 · COMPOSITE … — D17)가 든 묶음은 덧카드를 물려줄 규칙이 없어 합치지 않고 rc 1(assemble 의 merge 도 같다)",
           "★합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE · 보 … 와 2차 솔리드 중간절점이 쓰는 절점은 뺀다(2026-12-04 — 정본 걸음 ·",
-          "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)"])
+          "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)",
+          "★새 SECID 는 덱의 모든 섹션(_TITLE · 쌓인 묶음 · 셸 · 보 섹션까지)의 가장 큰 번호 다음(2026-12-04). 전엔 맨 *SECTION_SOLID 의 첫 줄만",
+          "  세어 *SECTION_SOLID_TITLE · 셸 섹션과 같은 SECID 를 새 섹션에 주었다(SECID 겹침 · rc 0)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
    files=boxed({"strip.yaml": """model: box.k
@@ -1126,7 +1149,11 @@ op("info", "정보·메타", "메시 정보(절점·요소·파트 수, bbox 두
           "  족을 건넌 겹침도 리더는 앞 정의를 잃으므로 덱을 쓰는 op 은 그 덱을 거절한다(2026-11-17 · DF-14 — modelmeta 가 잃은 수를 싣는다)",
           "★메시를 **인클루드 닫힘까지** 읽는다(2026-10-16) — 마스터 덱의 절점·요소·파트·bbox 가 실제 값이다(예전엔 0).",
           "  닫힘을 다 읽었으면 「없는 노드를 가리키는 요소」도 단정한다. `*INCLUDE ±` 면 펼치지 않고 주 덱만",
-          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 · *ELEMENT_TSHELL_BETA · COMPOSITE)도 요소로 센다(2026-12-04 · D17 — 예전엔 건너뛰어 그 절점이 고아로 나왔다)"])
+          "★옵션 변형 요소(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 · *ELEMENT_TSHELL_BETA · COMPOSITE)도 요소로 센다(2026-12-04 · D17 — 예전엔 건너뛰어 그 절점이 고아로 나왔다)",
+          "★*ELEMENT_TSHELL 카드는 한 줄(EID PID N1-N8 · Vol_I)로만 읽는다(2026-12-04) — 「EID PID」 만 든 줄은 절점이 빈 카드라 요소로 세지 않고",
+          "  다음 줄을 끌어오지 않는다(LS-DYNA · --strict 와 같다). 예전엔 솔리드처럼 두 줄로 읽어 --strict 가 깨진 카드로 낸 요소를 리더 · op 이 보았다",
+          "★--strict 는 Card 5(NS1-NS4)가 빠진 *ELEMENT_SHELL_DOF 도 망가진 카드로 센다(2026-12-04) — Card 5 자리 줄의 칸 1 · 2 에 값(다음 요소의",
+          "  Card 1)이 있거나 블록이 Card 5 앞에서 끝나면. 예전엔 지나보냈다(LS-DYNA 는 다음 요소의 Card 1 을 Card 5 로 읽는다)"])
 op("modelmeta", "정보·메타", "파트별 기하 메트릭·재질·연결성(접촉 탐지 포함) JSON 추출", "메타 json connectivity 연결성",
    "KooRemapper modelmeta <config.yaml>",
    files=boxed({"meta.yaml": """model: box.k
@@ -1511,6 +1538,8 @@ output: deck_applied.k
           "  SN1 · SN2 · `_ELBOW` 의 MN 은 공용 걸음이 읽는다(나눠 쓴 절점에 든다 — 11-07 밤부터 그 블록을 거절하지 않는다).",
           "  셸 · 솔리드 `_DOF` 의 스칼라 절점(NS — 칸 3 부터)도 리더가 읽어 나눠 쓴 절점에 든다(2026-12-04 — 전엔 그 블록이 있으면 다 거절) ·",
           "  NS 를 쓰는 `_DOF` 요소가 있는 PID 의 remesh 만 opaque_elements(그 PID) · *NODE_SCALAR 는 참조 없는 키워드(전엔 remesh · delete 를 막았다)",
+          "★remesh 와 _ORTHO(2026-12-04) — 그 PID 의 솔리드가 모두 같은 *ELEMENT_SOLID_ORTHO 방향(A · D)이면 조각 솔리드를 *ELEMENT_SOLID_ORTHO",
+          "  로 쓰고 카드마다 A · D 를 붙인다. 섞였거나 방향이 갈리면 opaque_elements(그 PID). 전엔 A · D 를 글 없이 버렸다(rc 0)",
           "  조각을 넣으려면 덱이 *END 로 끝나야 한다 — 넣는 카드(조각 · 새 셸 섹션)는 주 덱의 **첫** *END 앞에 한 벌만 둔다",
           "  (LS-DYNA 는 거기서 읽기를 멈춘다 — 예전엔 *END 가 둘인 덱에 두 벌 넣었다 · 11-07)",
           "조각의 절점 · 요소 번호는 덱 바닥(`id_floor` 의 node_start · elem_start 와 같은 값 — 보 · 이산 · 질량 요소까지) 위여야 한다 — 아래에",
