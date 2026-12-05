@@ -3429,7 +3429,7 @@ async def attach_cae_package(
 
     돌려주는 것 — already · vocabulary · counts · runs · warnings · bridges(선 · 후보 · 못 붙인 객체 수, 거울에 타입이 없으면 notes).
     다리 짓기만 깨지면 꾸러미는 실리고 bridges 는 {"error": …} — 같은 꾸러미를 다시 붙이면 다시 짓는다. 리포트가 그사이 지워졌으면
-    「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모른다」 고 하면 실렸을 수 있다
+    「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모릅니다」 고 하면 실렸을 수 있다
     (report_cae 로 확인하거나 같은 꾸러미를 다시 붙인다)."""
     import os as _os
     if not _os.path.isfile(path):

@@ -1380,7 +1380,7 @@ async def test_a_package_write_that_fails_rolls_back_and_leaves_no_file(db, monk
         app.dependency_overrides[get_current_user] = lambda: u
         async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
             r = await c.post(f"/api/v1/reports/{rid}/cae", files={"file": ("report.ontology.json", raw, "application/json")})
-        assert r.status_code == 500 and r.json()["message"].startswith("온톨로지 꾸러미를 싣지 못했다"), r.text[:400]
+        assert r.status_code == 500 and r.json()["message"].startswith("온톨로지 꾸러미를 싣지 못했습니다"), r.text[:400]
         assert "UniqueViolationError" in r.json()["message"] and "[SQL" not in r.text
         assert await _package_files(db, sid, rid) == files and _disk_files(uid, sid, rid) == disk
     finally:
@@ -1473,7 +1473,7 @@ async def test_a_write_queued_behind_a_report_delete_is_a_404_and_writes_nothing
             gate.set()
             await asyncio.wait_for(td, 30)
             r = await asyncio.wait_for(tw, 30)
-        assert r.status_code == 404 and "지워졌" in r.json()["message"], (r.status_code, r.text[:400])
+        assert r.status_code == 404 and "지워졌습니다" in r.json()["message"], (r.status_code, r.text[:400])
         assert await _count(db, ImpactReport, ImpactReport.id == rid) == 0
         assert before and await _package_files(db, sid, rid) == [] and _disk_files(uid, sid, rid) == [], \
             "지운 리포트의 꾸러미 파일(행 · 디스크)이 남았다"
@@ -1815,7 +1815,7 @@ async def test_an_attach_whose_commit_died_before_landing_changes_nothing(db, mo
         monkeypatch.setattr(db, "commit", dead_commit)
         with pytest.raises(svc.OntoAttachError) as err:
             await svc.attach_ontology(db, rep, _variant("굳지 않은 판"))
-        assert err.value.unknown is False and "실렸는지 모른다" not in str(err.value), str(err.value)
+        assert err.value.unknown is False and "실렸는지 모릅니다" not in str(err.value), str(err.value)
         assert not _columns_expired(rep) and rep.ontology["sha256"] == first["sha256"]
         assert await _package_files(db, sid, rid) == files, "이번 파일 행이 남았다"
         assert _disk_files(uid, sid, rid) == disk, "이번 디스크 파일이 남았다"
@@ -1979,8 +1979,8 @@ async def test_an_attach_that_cannot_tell_whether_it_landed_says_so_and_keeps_th
             with pytest.raises(svc.OntoAttachError) as err:
                 await svc.attach_ontology(db, rep, raw)
         why = str(err.value)
-        assert err.value.unknown is True and why.startswith("실렸는지 모른다") and "ConnectionError" in why, why
-        assert br.short_error(err.value).startswith("OntoAttachError: 실렸는지 모른다"), "원장 · 경고에 싣는 짧은 꼴의 앞에 온다"
+        assert err.value.unknown is True and why.startswith("실렸는지 모릅니다") and "ConnectionError" in why, why
+        assert br.short_error(err.value).startswith("OntoAttachError: 실렸는지 모릅니다"), "원장 · 경고에 싣는 짧은 꼴의 앞에 온다"
         await db.rollback()
         stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
         assert stored["sha256"] == hashlib.sha256(raw).hexdigest(), "이 시험의 손은 굳힌 뒤에 깨뜨린다"
@@ -1998,7 +1998,7 @@ async def test_an_attach_that_cannot_tell_whether_it_landed_says_so_and_keeps_th
         async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
             r = await c.post(f"/api/v1/reports/{rid}/cae", files={"file": ("report.ontology.json", raw, "application/json")})
         msg = r.json()["message"]
-        assert r.status_code == 500 and "실렸는지 모른다" in msg and "아무것도 바꾸지 않았다" not in msg, r.text[:400]
+        assert r.status_code == 500 and "실렸는지 모릅니다" in msg and "아무것도 바꾸지 않았습니다" not in msg, r.text[:400]
         assert f"GET /reports/{rid}/cae" in msg and "ConnectionError" in msg
     finally:
         await _drop(db, u)
@@ -2031,7 +2031,7 @@ async def test_a_lost_commit_answer_keeps_the_file_a_later_attach_put_on_the_sam
         _lose_the_commit_answer(monkeypatch, db)
         with pytest.raises(svc.OntoAttachError) as err:
             await svc.attach_ontology(db, rep, x_raw)
-        assert err.value.unknown is False and "실렸는지 모른다" not in str(err.value), str(err.value)
+        assert err.value.unknown is False and "실렸는지 모릅니다" not in str(err.value), str(err.value)
         assert later["already"] is False and later["file"] == f"ontology/{rid}/{x_sha[:12]}/report.ontology.json", \
             "이 시험의 손은 뒤의 X 가 같은 자리를 다시 쓰게 한다"
         await db.rollback()

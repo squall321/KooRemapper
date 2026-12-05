@@ -466,14 +466,14 @@ async def attach_media(
         summary["missing_in_bundle"] = [m["path"] for m in missing[:40]]
         summary["n_missing_in_bundle"] = len(missing)
         summary["missing_note"] = (
-            "리포트가 선언한 그림 %d 장이 번들에 없다 — '그 위치는 그림이 없다' 가 아니라 "
-            "**안 올라왔다**는 뜻이다" % len(missing))
+            "리포트가 선언한 그림 %d 장이 번들에 없습니다 — '그 위치는 그림이 없다' 가 아니라 "
+            "**안 올라왔다**는 뜻입니다" % len(missing))
     if decl.get("generator_note"):
         summary["generator_note"] = decl["generator_note"]
     if summary["n_unmapped"]:
         summary["unmapped_note"] = (
-            "그림 %d 장은 리포트가 케이스를 선언하지 않아 목록으로만 둔다(파일명으로 "
-            "추측하지 않는다)" % summary["n_unmapped"])
+            "그림 %d 장은 리포트가 케이스를 선언하지 않아 목록으로만 둡니다(파일명으로 "
+            "추측하지 않습니다)" % summary["n_unmapped"])
     return summary
 
 
@@ -550,7 +550,7 @@ async def update_report_meta(
         # 굳힌 직후 · 다시 읽기 전에 그 리포트가 지워졌다 — 저장은 굳었지만 돌려줄 리포트가 없다. 404 로 말한다(라우트 — 「그사이
         # 지워졌다」). 예전엔 일반 500 이었다(최종 검토 12-04). 리포트가 있는데 깨진 것이면 그대로 올린다
         if (await db.execute(select(ImpactReport.id).where(ImpactReport.id == rid))).first() is None:
-            raise bridges.ReportGone(f"리포트 {rid} 가 저장 직후 지워졌다") from exc
+            raise bridges.ReportGone(f"리포트 {rid} 가 저장 직후 지워졌습니다") from exc
         raise
     return report
 
@@ -718,7 +718,7 @@ async def publish_to_datahub(
         doe = d.get("study") and (d["study"] + (f":{d['case']}" if d.get("case") else ""))
     if not project or not stage:
         raise ValueError(
-            "project/stage 가 없습니다 — 요청에 넣거나 리포트 메타(PATCH /reports/{id})에 먼저 설정하세요."
+            "project/stage 가 없습니다 — 요청에 넣거나 리포트 메타(PATCH /reports/{id})에 먼저 설정하십시오."
         )
 
     cases = list((await db.execute(
@@ -1300,8 +1300,8 @@ def media_list(report: ImpactReport, *, case_key: str | None = None,
         "media": rows,
     }
     if not total:
-        out["note"] = ("이 리포트에는 붙은 그림이 없다 — 결과 이미지는 HTML 안에 없고 **옆에 "
-                       "딸린 파일**이라, 리포트를 번들(.zip/.tar.gz)로 올려야 함께 들어온다")
+        out["note"] = ("이 리포트에는 붙은 그림이 없습니다 — 결과 이미지는 HTML 안에 없고 **옆에 "
+                       "딸린 파일**이라, 리포트를 번들(.zip/.tar.gz)로 올려야 함께 들어옵니다")
     return out
 
 
@@ -1443,7 +1443,7 @@ async def attach_render(db: AsyncSession, report: ImpactReport, raw: bytes) -> d
     prior = next((r for r in (report.renders or []) if r.get("render_id") == rid), None)
     if prior is not None and bool(prior.get("ok")) != checked["ok"]:
         raise render_result.RenderResultError(
-            f"같은 render_id({rid})가 다른 결과로 왔다(전 {'성공' if prior.get('ok') else '실패'}) — 한 렌더는 한 결과다")
+            f"같은 render_id({rid})가 다른 결과로 왔습니다(전 {'성공' if prior.get('ok') else '실패'}) — 한 렌더는 한 결과입니다")
     prefix = f"renders/{rid}/"
     new_sig = sorted((prefix + o["file"], o["sha256"].lower()) for o in checked["outputs"])
     old_media = [m for m in (report.media or []) if m.get("render_id") == rid]
@@ -1453,7 +1453,7 @@ async def attach_render(db: AsyncSession, report: ImpactReport, raw: bytes) -> d
 
     session = await db.get(Session, report.session_id)
     if session is None:
-        raise render_result.RenderResultError("리포트의 세션을 찾지 못했다")
+        raise render_result.RenderResultError("리포트의 세션을 찾지 못했습니다")
     # 그 렌더의 옛 파일을 걷어 낸다 — 남겨 두면 저장 함수가 이름을 `_1` 로 피해 가며 쌓인다
     for f in (await db.execute(select(SessionFile).where(
             SessionFile.session_id == session.id, SessionFile.filename.like(prefix + "%")))).scalars().all():
@@ -1481,11 +1481,11 @@ async def attach_render(db: AsyncSession, report: ImpactReport, raw: bytes) -> d
     inputs = meta.get("inputs") if isinstance(meta.get("inputs"), dict) else {}
     if inputs.get("c3_manifest_sha256"):
         # 지어내지 않는다 — DynaForge 가 C-3 manifest 를 아직 내지 않아 맞춰 볼 정본이 없다
-        warnings.append("C-3 manifest 를 DynaForge 가 아직 내지 않아 그 sha256 을 대조하지 못했다")
+        warnings.append("C-3 manifest 를 DynaForge 가 아직 내지 않아 그 sha256 을 대조하지 못했습니다")
     elif inputs.get("s1_sha256"):
         # 임시 `inputs.s1`(SceneForge 10-30 — manifest 꼴이 정해지기 전)로 S1 을 바로 읽어 그렸다. 대조할 manifest 가 없다는
         # 것은 같으니 같은 규칙(계약 6항)으로 말한다 — 어느 S1 인지는 `inputs.s1_sha256` 에 남는다
-        warnings.append("C-3 manifest 없이 S1 을 바로 읽어 그렸다(임시 inputs.s1) — manifest 로 대조하지 못했다")
+        warnings.append("C-3 manifest 없이 S1 을 바로 읽어 그렸습니다(임시 inputs.s1) — manifest 로 대조하지 못했습니다")
     entry = {
         "render_id": rid, "request_id": result.get("request_id"), "ok": checked["ok"],
         "reason": result.get("reason"), "warnings": warnings, "case_key": checked["case_key"],
@@ -1514,7 +1514,7 @@ class OntoAttachError(RuntimeError):
       바꿨다」 고 말하면 안 된다."""
 
     def __init__(self, why: str, *, unknown: bool = False):
-        super().__init__(f"실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — {why}" if unknown else why)
+        super().__init__(f"실렸는지 모릅니다(굳히다 깨졌고 다시 읽지 못했습니다) — {why}" if unknown else why)
         self.unknown = unknown
 
 
@@ -1631,7 +1631,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     try:
         pkg = json.loads(raw)
     except ValueError as exc:
-        raise onto_package.OntoPackageError(f"꾸러미를 JSON 으로 읽지 못했다: {exc}")
+        raise onto_package.OntoPackageError(f"꾸러미를 JSON 으로 읽지 못했습니다: {exc}")
     sha = hashlib.sha256(raw).hexdigest()
     rid, sid = report.id, report.session_id
     # 잠금 차례 — 세션 행(KEY SHARE) → 리포트 행(FOR UPDATE). 꾸러미 파일 행의 FK 검사가 세션 행을 잡는데, 리포트를 잠근 뒤에 잡으면
@@ -1654,7 +1654,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
                                  html_sha256=src.sha256 if src is not None else None, case_keys=case_keys)
     session = await db.get(Session, sid)
     if session is None:
-        raise onto_package.OntoPackageError("리포트의 세션을 찾지 못했다")
+        raise onto_package.OntoPackageError("리포트의 세션을 찾지 못했습니다")
     base = f"ontology/{rid}/"
     # 잠근 뒤에 읽는다 — 이 리포트의 꾸러미 파일 행은 이 잠금 아래에서만 생기고 사라진다(아래에서 새 행과 함께 지운다). 여기 보이는 것은 모두
     # 지난 꾸러미의 것이다
@@ -1797,9 +1797,9 @@ async def ontology_view(db: AsyncSession, report: ImpactReport) -> dict:
     rid = report.id
     if not isinstance(report.ontology, dict):
         return {"report_id": rid, "loaded": False,
-                "why": "이 리포트에 실은 해석 온톨로지가 없다 — 후처리 꾸러미(<리포트 이름>.ontology.json)를 번들에 함께 넣거나 "
-                       "POST /reports/{id}/cae · MCP attach_cae_package 로 붙인다(후처리 예약 반입은 귀환 매니페스트에 "
-                       "꾸러미가 있으면 저절로 싣는다)"}
+                "why": "이 리포트에 실은 해석 온톨로지가 없습니다 — 후처리 꾸러미(<리포트 이름>.ontology.json)를 번들에 함께 넣거나 "
+                       "POST /reports/{id}/cae · MCP attach_cae_package 로 붙이십시오(후처리 예약 반입은 귀환 매니페스트에 "
+                       "꾸러미가 있으면 저절로 싣습니다)"}
     rows = (await db.execute(select(OntoObject).where(OntoObject.report_id == rid))).scalars().all()
     edges = (await db.execute(select(OntoRelation).where(OntoRelation.report_id == rid))).scalars().all()
     by: dict[str, list[OntoObject]] = {}
@@ -1935,14 +1935,14 @@ async def attach_cad(db: AsyncSession, report: ImpactReport, raw: bytes) -> dict
 
     session = await db.get(Session, report.session_id)
     if session is None:
-        raise cad_bundle.CadBundleError("리포트의 세션을 찾지 못했다")
+        raise cad_bundle.CadBundleError("리포트의 세션을 찾지 못했습니다")
     base = f"cad/{report.id}/"
     old = (await db.execute(select(SessionFile).where(
         SessionFile.session_id == session.id, SessionFile.filename.like(base + "%")))).scalars().all()
     if prior and prior.get("key") == key:
         # StepForge 는 같은 판 열쇠면 같은 바이트다(D-645) — 다르면 위쪽이 어긋난 것이라 갈아 끼우지 않고 알린다
-        raise cad_bundle.CadBundleError(f"같은 열쇠({key[:12]})인데 파일이 이미 붙은 묶음과 다르다 — StepForge 는 같은 "
-                                        "열쇠면 같은 바이트다. 그쪽 산출을 확인해 달라")
+        raise cad_bundle.CadBundleError(f"같은 열쇠({key[:12]})인데 파일이 이미 붙은 묶음과 다릅니다 — StepForge 는 같은 "
+                                        "열쇠면 같은 바이트입니다. 그쪽 산출을 확인해 주십시오")
     prefix = f"{base}{key[:12]}/"
     stored: list[SessionFile] = []
     ids: dict[str, int] = {}

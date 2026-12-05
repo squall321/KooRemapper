@@ -1036,7 +1036,7 @@ async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(
     assert j.status == "succeeded", j.error_summary
     onto = j.external_ref["ontology"]
     assert onto["state"] == ("unknown" if unknown else "failed"), onto
-    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — " if unknown else "")
+    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모릅니다(굳히다 깨졌고 다시 읽지 못했습니다) — " if unknown else "")
     assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
     if unknown:
         assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings

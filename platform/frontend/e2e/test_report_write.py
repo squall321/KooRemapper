@@ -92,7 +92,7 @@ def test_report_write_fields(open_as, stack, tmp_path):
     cad = body.get_by_role("group", name="CAD 묶음 붙이기")
     cad.get_by_label("CAD 묶음 붙이기 — zip 파일").set_input_files(str(bad))
     cad.get_by_role("button", name="붙이기", exact=True).click()
-    expect(cad.get_by_role("alert")).to_contain_text("CAD 묶음을 받지 않았다")
+    expect(cad.get_by_role("alert")).to_contain_text("CAD 묶음을 받지 않았습니다")
 
     # 덱 파트 제목 바꾸기 — 파일 자세히 · 연결도 표의 연필. 한글 제목은 막고(ASCII 만), 바꾸면 그 줄만
     page.get_by_role("button", name=f"{DECK_A.name} 자세히").click()

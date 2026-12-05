@@ -142,7 +142,7 @@ async def test_a_render_is_added_and_existing_media_is_kept(db, api, owned):
                                           "renders/r1/still_0.500ms.png"]
     log = rep.renders[0]
     assert log["ok"] is True and log["render_id"] == "r1" and len(log["outputs"]) == 2
-    assert any("대조하지 못했다" in w for w in log["warnings"]), "C-3 를 아직 안 냈다 — 지어내지 않고 말한다"
+    assert any("대조하지 못했습니다" in w for w in log["warnings"]), "C-3 를 아직 안 냈다 — 지어내지 않고 말한다"
 
 
 @_aio

@@ -303,7 +303,7 @@ async def test_a_bad_bundle_is_refused_whole_and_keeps_the_old_one(db, api, owne
     assert (await _post(api, o, _zip(*_bundle()))).status_code == 200
     before = await _cad_files(db, o)
     r = await _post(api, o, _zip(*_bundle(key=KEY2, w=(0.5, 0.5, 0.5))))
-    assert r.status_code == 422 and "CAD 묶음을 받지 않았다" in r.text and "무게 합" in r.text, r.text
+    assert r.status_code == 422 and "CAD 묶음을 받지 않았습니다" in r.text and "무게 합" in r.text, r.text
     assert await _cad_files(db, o) == before
     assert (await _fresh(db, o["rid"])).cad["key"] == KEY
     # 같은 열쇠에 다른 파일 — StepForge 는 같은 열쇠면 같은 바이트다
