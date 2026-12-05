@@ -21,7 +21,7 @@ $#   nid               x               y               z
 $#   eid     pid      n1      n2      n3      n4
        1       1       1       2       3       4       7       8       9      10
        2       1       2       5       6       3      11      12      13       8
-       3       2       1       2       3       7       8      14       0       0
+       3       2       1       2       3       3       7       8      14      14
 *PART
 QUAD4 part
 $#     pid     secid       mid

@@ -7204,7 +7204,11 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     std::array<int, 8> oldN{}, newN{};
                     const auto f = ecFields(line, curSecFw);
                     for (size_t k = 0; k < 8 && k + 2 < f.size(); ++k) oldN[k] = ecInt(f, k + 2);
-                    for (size_t k = 0; k < 6; ++k) newN[k] = tria6Elements_[elemId][k];   // 쓰기와 같은 칸(N7 · N8 = 0)
+                    {   // 쓰기와 같은 칸 — Vol_I 꼴 N1 N2 N3 N3 m12 m23 m31 m31(G3)
+                        const auto& t6 = tria6Elements_[elemId];
+                        const int ord[8] = {0, 1, 2, 2, 3, 4, 5, 5};
+                        for (size_t k = 0; k < 8; ++k) newN[k] = t6[static_cast<size_t>(ord[k])];
+                    }
                     writeShellCardTail(i, oldN, newN, pid, curSecFw);
                 }
                 dropCurrentCard = true;
@@ -9335,12 +9339,10 @@ std::string ModelAssembler::formatQuad8ElementLine(int eid, int pid, const std::
 std::string ModelAssembler::formatTria6ElementLine(int eid, int pid, const std::array<int, 6>& nodes,
                                                    int fw) const {
     std::ostringstream oss;
-    // Single line: EID PID N1-N6 N7(0) N8(0)
+    // ★Vol_I 꼴(2026-12-05 · 사용자 결정 G3) — `*ELEMENT_SHELL` 그림 19-26 「6-node n1, n2, n3, n3, n4, n5, n6, n6」 · 지역 번호 4 = 1-2 · 5 = 2-3 ·
+    //   6 = 3-1(`*LOAD_SEGMENT` Remark 5): EID PID N1 N2 N3 N3 m12 m23 m31 m31. 예전엔 N1 N2 N3 m12 m23 m31 0 0(우리 리더도 사각형으로 읽었다)
     oss << std::setw(fw) << eid << std::setw(fw) << pid;
-    for (int i = 0; i < 6; ++i) {
-        oss << std::setw(fw) << nodes[i];
-    }
-    oss << std::setw(fw) << 0 << std::setw(fw) << 0;
+    for (int k : {0, 1, 2, 2, 3, 4, 5, 5}) oss << std::setw(fw) << nodes[static_cast<size_t>(k)];
     return oss.str();
 }
 

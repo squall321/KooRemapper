@@ -2288,6 +2288,17 @@ elform: 0                # ELFORM 지정 (0=자동)
 | quad8 | QUAD4 | QUAD8 | 23 |
 | tria6 | TRIA3 | TRIA6 | 24 |
 
+### 6 절점 삼각형 카드 꼴 (2026-12-05 · 사용자 결정 G3)
+
+tria6(과 elform 24 · `tria6` 올림)이 쓰는 6 절점 삼각형 셸 카드는 Vol_I `*ELEMENT_SHELL` 그림 19-26 의 꼴 **「N1 N2 N3 N3 m12 m23 m31 m31」**
+입니다(중간절점 지역 번호 4 = 1-2 · 5 = 2-3 · 6 = 3-1 — `*LOAD_SEGMENT` Remark 5). `*ELEMENT_SHELL_THICKNESS` 면 Card 3(THIC5-8)이 중간절점의
+두께(모서리 두 끝의 평균 · THIC8 = THIC7)입니다. 이 전 판은 「N1 N2 N3 m12 m23 m31 0 0」(N4 자리에 중간절점) 로 썼고 이 도구의 리더조차 그 카드를
+N4 ≠ N3 인 사각형으로 읽어 넓이가 1.5 배 · refine 자식이 사각 · quad8 이 쓰레기 카드를 냈습니다(종료 코드 0). 리더는 이제 두 꼴을 모두 6 절점
+삼각형으로 읽습니다 — 옛 꼴은 「N4 ≠ N3 이고 N5 · N6 은 양수 · N7 = N8 = 0」 인 카드로 가립니다(유효한 8 절점 사각형 · Vol_I 꼴 삼각형과 겹치지
+않는다 · 지도의 굽은 셸 리더도 같다). 입력의 옛 꼴 카드는 그 요소를 다시 쓰는 연산에서만 새 꼴로 바뀌고 다른 실행에서는 바이트 그대로입니다.
+저장소 예제 산출 셋(`examples/quadratic/tria6_result.k` · `combined_result.k` · `examples/elform/elform_tria_upgraded.k`)은 예제 설정으로 다시
+지었습니다. 솔버로 재지 못했습니다(라이선스 만료). 회귀 `test_tria6_card_form.py`.
+
 ### 섹션 ELFORM 은 어디를 고치나 (2026-12-04 · F1)
 
 변환한 파트의 섹션 Card 1 둘째 칸(ELFORM)을 위 표의 값(`elform:` 을 주면 그 값)으로 고칩니다. 섹션 카드는 정본 카드 묶음 가르기(섹션

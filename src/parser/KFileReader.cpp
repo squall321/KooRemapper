@@ -38,6 +38,17 @@ static void addReadElement(Mesh& mesh, const Element& e) {
     mesh.addElement(e);
 }
 
+// ★6 절점 삼각형 셸의 옛 꼴(2026-12-05 · 사용자 결정 G3) — 이 도구가 2026-12-05 전에 쓴 「N1 N2 N3 m12 m23 m31 0 0」(N4 ≠ N3 이고 N5 · N6 은 양수 ·
+//   N7 = N8 = 0 — 유효한 8 절점 사각형 · Vol_I 꼴 삼각형과 겹치지 않는다)을 Vol_I 꼴(N1 N2 N3 N3 m12 m23 m31 m31)과 같은 삼각형으로 고쳐 담는다.
+//   n — 코너(N1..N4 · 사본 N5..N8 자리 포함), mid — 카드의 N5..N8. 고쳤으면 true
+static bool normalizeOldTria6(std::array<int, 8>& n, std::array<int, 4>& mid) {
+    if (!(n[3] > 0 && n[3] != n[2] && mid[0] > 0 && mid[1] > 0 && mid[2] == 0 && mid[3] == 0)) return false;
+    mid = {n[3], mid[0], mid[1], mid[1]};
+    n[3] = n[2];
+    n[7] = n[6];
+    return true;
+}
+
 // Detect PENTA6 from any degenerate HEX8 node pattern and normalize
 // to standard form: n[2]=n[3], n[6]=n[7].
 // Returns true if element is PENTA6 (nodeIds may be reordered).
@@ -1211,21 +1222,20 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                     nodeIds[6] = nodeIds[2];
                     nodeIds[7] = nodeIds[3];
 
+                    // 2차 셸의 N5-N8(칸 7-10) — 양수가 있으면 중간절점으로 담는다(δ8a N8 · 참조 셈이 본다)
+                    std::array<int, 4> mid{0, 0, 0, 0};
+                    bool any = false;
+                    for (int q = 0; q < 4; ++q) {
+                        const size_t off = (size_t)(6 + q) * (size_t)fw;
+                        if (line.length() < off + 1) break;
+                        try { mid[(size_t)q] = parseInt(line.substr(off, (size_t)fw)); } catch (...) { mid[(size_t)q] = 0; }
+                        any = any || mid[(size_t)q] > 0;
+                    }
+                    normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
                     Element elem(eid, pid, nodeIds);
                     elem.type = ElementType::QUAD4;
                     addReadElement(mesh_, elem);
-                    // 2차 셸의 N5-N8(칸 7-10) — 양수가 있으면 중간절점으로 담는다(δ8a N8 · 참조 셈이 본다)
-                    {
-                        std::array<int, 4> mid{0, 0, 0, 0};
-                        bool any = false;
-                        for (int q = 0; q < 4; ++q) {
-                            const size_t off = (size_t)(6 + q) * (size_t)fw;
-                            if (line.length() < off + 1) break;
-                            try { mid[(size_t)q] = parseInt(line.substr(off, (size_t)fw)); } catch (...) { mid[(size_t)q] = 0; }
-                            any = any || mid[(size_t)q] > 0;
-                        }
-                        if (any) mesh_.shellMidNodes[eid] = mid;
-                    }
+                    if (any) mesh_.shellMidNodes[eid] = mid;
                     elementCount++;
                     int extra = shellExtraCards(line);
                     if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
@@ -1249,18 +1259,17 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 nodeIds[6] = nodeIds[2];
                 nodeIds[7] = nodeIds[3];
 
+                std::array<int, 4> mid{0, 0, 0, 0};   // 자유형식 — 토큰 7-10 이 N5-N8(δ8a N8)
+                bool any = false;
+                for (size_t q = 0; q < 4 && 6 + q < tokens.size(); ++q) {
+                    try { mid[q] = parseInt(tokens[6 + q]); } catch (...) { mid[q] = 0; }
+                    any = any || mid[q] > 0;
+                }
+                normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
                 Element elem(eid, pid, nodeIds);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
-                {
-                    std::array<int, 4> mid{0, 0, 0, 0};   // 자유형식 — 토큰 7-10 이 N5-N8(δ8a N8)
-                    bool any = false;
-                    for (size_t q = 0; q < 4 && 6 + q < tokens.size(); ++q) {
-                        try { mid[q] = parseInt(tokens[6 + q]); } catch (...) { mid[q] = 0; }
-                        any = any || mid[q] > 0;
-                    }
-                    if (any) mesh_.shellMidNodes[eid] = mid;
-                }
+                if (any) mesh_.shellMidNodes[eid] = mid;
                 elementCount++;
                 int extra = kwInfo.extraCards + (kwInfo.thicknessCard ? 1 : 0);
                 if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
@@ -1378,12 +1387,13 @@ bool KFileReader::parseElementVariantSection(std::ifstream& file) {
             } else {   // 셸 COMPOSITE — 맨 셸과 같은 꼴(N1..N4, n5..n8 = n1..n4)
                 std::array<int, 8> c{};
                 for (size_t q = 0; q < 4 && q < nodes.size(); ++q) c[q] = c[q + 4] = nodes[q];
-                Element elem(eid, pid, c);
-                elem.type = ElementType::QUAD4;
-                addReadElement(mesh_, elem);
                 std::array<int, 4> mid{0, 0, 0, 0};   // 2차 셸의 N5-N8(δ8a N8)
                 bool any = false;
                 for (size_t q = 0; q < 4 && 4 + q < nodes.size(); ++q) { mid[q] = nodes[4 + q]; any = any || mid[q] > 0; }
+                normalizeOldTria6(c, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
+                Element elem(eid, pid, c);
+                elem.type = ElementType::QUAD4;
+                addReadElement(mesh_, elem);
                 if (any) mesh_.shellMidNodes[eid] = mid;
             }
             // 덧카드 — 절점 줄 뒤(ORTHO A · D · DOF NS · BETA · 층). 원문 그대로
