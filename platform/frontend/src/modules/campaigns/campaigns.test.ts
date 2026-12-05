@@ -142,3 +142,13 @@ describe('settings form', () => {
       .toEqual({ sites: ['같은 site_id 가 둘 이상입니다 — A'] })
   })
 })
+
+describe('CSV 머리 — 원형 오염(검토 12-04)', () => {
+  it('__proto__ · constructor · prototype 마디는 칸 이름으로 받지 않고 말한다 — 모든 객체에 값을 심지 않는다', () => {
+    const p = parseManifest('run_key,__proto__.polluted,constructor.prototype.x,health.energy_ratio_max\nk1,yes,1,1.01\n')
+    expect(p.errors).toContain('머리 줄의 칸 이름으로 쓸 수 없습니다 — __proto__.polluted, constructor.prototype.x(__proto__ · constructor · prototype 마디)')
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(({} as Record<string, unknown>).x).toBeUndefined()
+    expect(p.rows[0]).toEqual({ run_key: 'k1', health: { energy_ratio_max: 1.01 } })
+  })
+})

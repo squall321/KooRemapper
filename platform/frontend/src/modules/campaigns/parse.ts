@@ -67,10 +67,15 @@ function coerce(raw: string, kind: Kind): { v?: unknown; err?: string } {
   return { v: t }
 }
 
+// 머리 이름의 마디로 쓸 수 없는 낱말 — 객체의 원형(prototype)을 건드린다(「__proto__.x」 가 모든 객체에 x 를 심었다 · 검토 12-04)
+const UNSAFE_SEG = new Set(['__proto__', 'constructor', 'prototype'])
+export const unsafeHeader = (h: string): boolean => h.split('.').some((s) => UNSAFE_SEG.has(s))
+
 function setPath(obj: Record<string, unknown>, path: string[], v: unknown): void {
+  if (path.some((s) => UNSAFE_SEG.has(s))) return          // 머리 검사가 먼저 거른다 — 두 겹 방어
   let cur = obj
   for (const k of path.slice(0, -1)) {
-    if (typeof cur[k] !== 'object' || cur[k] === null) cur[k] = {}
+    if (!Object.prototype.hasOwnProperty.call(cur, k) || typeof cur[k] !== 'object' || cur[k] === null) cur[k] = {}
     cur = cur[k] as Record<string, unknown>
   }
   cur[path[path.length - 1]] = v
@@ -85,12 +90,14 @@ function csvObjects(text: string, kinds: (col: string) => Kind): { rows: Array<[
   const errors: string[] = []
   const dup = header.filter((h, i) => h && header.indexOf(h) !== i)
   if (dup.length) errors.push(`머리 줄에 같은 칸이 둘입니다 — ${[...new Set(dup)].join(', ')}`)
+  const bad = header.filter((h) => h && unsafeHeader(h))
+  if (bad.length) errors.push(`머리 줄의 칸 이름으로 쓸 수 없습니다 — ${bad.join(', ')}(__proto__ · constructor · prototype 마디)`)
   const rows: Array<[number, Record<string, unknown>]> = []
   for (const [ln, cells] of lines.slice(1)) {
     if (cells.length > header.length && cells.slice(header.length).some((c) => c.trim())) errors.push(`${ln}행: 칸이 머리 줄(${header.length})보다 많습니다`)
     const o: Record<string, unknown> = {}
     header.forEach((h, i) => {
-      if (!h) return
+      if (!h || unsafeHeader(h)) return
       const got = coerce(cells[i] ?? '', kinds(h))
       if (got.err) errors.push(`${ln}행 ${h}: ${got.err}`)
       else if (got.v !== undefined) setPath(o, h.split('.'), got.v)
