@@ -19,7 +19,8 @@
   D-3 ★mefem · 두께 셸 — 두께 셸 카드가 새 절점을 쓴다(솔리드와 절점을 나눠 쓰지 않는다) · 새 절점이 다 쓰인다
   D-3b ★czm · 두께 셸 — 접착 요소의 위 넷이 두께 셸의 새 절점 · 아래 넷이 솔리드의 절점
   D-4 ★full · 두께 셸 → 그 파트만 건너뛰고 경고(rc 0 · 2026-12-04 사용자 결정 「건너뛰고 경고」 — 예전엔 rc 1)
-  U-1 ★unfold · ELFORM 23 맨 카드 → rc 1 · 산출 없음 · 「중간절점 목록이 없다」(`_H20` 과 같은 글)
+  U-1 ★unfold · ELFORM 23 맨 카드 · U-2 `_H20` — 펼친 뒤 모서리 가운데에 중간절점을 다시 둔다(같은 번호 · 1e-7 · 2026-12-04 사용자 결정 —
+      55fd560b 는 rc 1 · 그 앞은 코너 여덟의 한 줄 카드 rc 0) · U-3 코너 차례를 돌린 카드도 펼친 카드의 모서리에 맞게
 
 usage: test_second_order_tshell_ops.py <KooRemapper 바이너리>
 """
@@ -284,9 +285,57 @@ def main():
         end = L.index("*END")
         L[end:end] = blk + ["*PART", "p77", "%10d%10d%10d" % (77, 77, 1), "*SECTION_SOLID", "%10d%10d" % (77, 23)]
         write(os.path.join(d, "bent23.k"), "\n".join(L))
-        rc, out = run(binary, d, "unfold", "bent23.k", "flat23.k")
-        check("★U-1 unfold · ELFORM 23 맨 두 카드 → rc 1 · 산출 없음 · 「중간절점 목록이 없다」(예전엔 코너 여덟의 한 줄 카드 rc 0)",
-              rc == 1 and not os.path.exists(os.path.join(d, "flat23.k")) and "중간절점 목록이 없다" in out, (rc, out[-300:]))
+        # 2026-12-04 사용자 결정 「권고 없던 셋 — 셋 다 짓는다」 — 펼친 뒤 모서리 가운데에 중간절점을 다시 둔다(같은 번호 · 펼친 코너의 가운데)
+        mids = set()
+        cards23 = [blk[q:q + 3] for q in range(1, len(blk), 3)]
+        for c in cards23:
+            allv = [int(c[1][k:k + 8]) for k in range(0, 80, 8)] + [int(c[2][k:k + 8]) for k in range(0, 80, 8)]
+            mids.update(allv[8:])
+        # U-3 — 같은 요소를 코너 차례를 돌려(N2 N3 N4 N1 / N6 N7 N8 N5 · 중간절점도 그 모서리 차례로) 적은 굽은 덱: 펼친 요소의 코너 차례(격자
+        #   차례)가 굽은 카드와 달라도 중간절점이 펼친 카드의 모서리에 맞게 다시 매겨져야 한다
+        perm = [1, 2, 3, 0, 5, 6, 7, 4]
+        rot_blk = ["*ELEMENT_SOLID"]
+        for c in [blk[q:q + 3] for q in range(1, len(blk), 3)]:
+            allv = [int(c[1][k:k + 8]) for k in range(0, 80, 8)] + [int(c[2][k:k + 8]) for k in range(0, 80, 8)]
+            mid = {frozenset((allv[a], allv[b])): allv[8 + e] for e, (a, b) in enumerate(EDGES_HEX)}
+            cn = [allv[p] for p in perm]
+            nv = cn + [mid[frozenset((cn[a], cn[b]))] for a, b in EDGES_HEX]
+            rot_blk += [c[0], "".join("%8d" % v for v in nv[:10]), "".join("%8d" % v for v in nv[10:])]
+        write(os.path.join(d, "bent_rot.k"), read(os.path.join(d, "bent23.k")).replace("\n".join(blk), "\n".join(rot_blk)))
+        for kwd, tag in (("*ELEMENT_SOLID", "23"), ("*ELEMENT_SOLID_H20", "h20"), ("*ELEMENT_SOLID", "rot")):
+            src = os.path.join(d, {"23": "bent23.k", "h20": "bent_h20.k", "rot": "bent_rot.k"}[tag])
+            if tag == "h20":
+                write(src, read(os.path.join(d, "bent23.k")).replace("\n".join(blk), "\n".join(["*ELEMENT_SOLID_H20"] + blk[1:])))
+            rc, out = run(binary, d, "unfold", os.path.basename(src), "flat%s.k" % tag)
+            o = read(os.path.join(d, "flat%s.k" % tag)) if rc == 0 else ""
+            fx, rows, cur = {}, [], None
+            for l in o.split("\n"):
+                if l.startswith("*"):
+                    cur = l.split()[0]
+                    continue
+                if not l.strip() or l.startswith("$"):
+                    continue
+                if cur == "*NODE":
+                    fx[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
+                elif cur == kwd:
+                    rows.append(l.rstrip())
+            p77, q = [], 0
+            while q < len(rows):
+                f1 = [int(rows[q][k:k + 8]) for k in range(0, len(rows[q]), 8)]
+                if len(f1) == 2 and q + 2 < len(rows) and f1[1] == 77:
+                    nn = [int(rows[q + 1][k:k + 8]) for k in range(0, 80, 8)] + [int(rows[q + 2][k:k + 8]) for k in range(0, 80, 8)]
+                    p77.append(nn)
+                    q += 3
+                elif len(f1) == 2:
+                    q += 2
+                else:
+                    q += 1
+            err = max((max(abs(fx[n[8 + e]][k] - (fx[n[a]][k] + fx[n[b]][k]) / 2) for k in range(3))
+                       for n in p77 for e, (a, b) in enumerate(EDGES_HEX)), default=1.0)
+            got = {v for n in p77 for v in n[8:]}
+            check("★U-%s unfold · %s%s 20 절점 카드 셋 → rc 0 · 카드마다 20 절점 · 중간절점은 같은 번호(36)가 펼친 모서리 가운데(최대 차 %.1e ≤ 1e-7 — 좌표 글자 반올림)"
+                  % ({"23": "1", "h20": "2", "rot": "3"}[tag], kwd, " (코너 차례를 돌린 카드)" if tag == "rot" else "", err),
+                  rc == 0 and len(p77) == 3 and got == mids and err <= 1e-7, (rc, len(p77), len(got), out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

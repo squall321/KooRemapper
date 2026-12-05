@@ -29,8 +29,8 @@
   W-4 ★cleanup-nodes — COMPOSITE 덱이 rc 0(예전엔 층 줄의 PID · MID 를 절점으로 세어 되읽기 rc 1)
   W-5 ★extract-parts — COMPOSITE 파트를 뽑는다 · 층 줄 그대로 · 층 MID(파트 MID 와 다른)의 재질도 싣는다
   W-6 ★matswap · matdb — COMPOSITE 층이 쓰는 MID 는 지우지 않는다(matdb 의 고아 재질 지우기도)
-  W-7 ★unfold — 굽은 덱의 육면체 셋을 `_ORTHO` 로 — 펴고 그 카드(A · D 줄)째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」 rc 1) ·
-      `_H20` 으로 — 중간절점을 다시 짓지 못해 rc 1 · 산출 없음(코너 여덟만 `_H20` 아래 쓰던 것을 막았다)
+  W-7 ★unfold — 굽은 덱의 육면체 셋을 `_ORTHO` 로 — 펴고 그 카드(A · D 줄)째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」 rc 1) · _H20 은
+      펼친 뒤 모서리 가운데에 중간절점을 다시 둔다(2026-12-04 — 같은 날 앞 판은 rc 1 · 그 앞은 코너 여덟만 `_H20` 아래 썼다)
   W-8 ★bend · squeeze(단독 · assemble) · indent · warpage(deform) · applyfold — 2차 솔리드(`_H20` 파트 904 · ELFORM 23 맨 두 카드 파트 911)의 중간절점도 옮긴다:
       중간절점 셋마다 같은 자리의 쌍둥이 절점(같은 파트의 `_H8TOH20` 작은 육면체 꼭짓점)을 두고 — 자리의 함수인 변형은 둘을 같은 곳으로
       옮겨야 한다(예전엔 코너만 모아 중간절점이 제자리에 남았다 — 요소가 찌그러졌다 · rc 0)
@@ -473,8 +473,13 @@ def main():
                       rc == 0 and f.count("*ELEMENT_SOLID_ORTHO") == 1 and len(rows) == 12
                       and all(len(rows[q].split()) == 3 for q in (2, 3, 6, 7, 10, 11)), (rc, rows, out[-300:]))
             else:
-                check("★W-7 unfold — _H20 은 중간절점을 다시 짓지 못해 rc 1 · 산출 없음 · 「중간절점 목록이 없다」",
-                      rc == 1 and not f and "중간절점 목록이 없다" in out, (rc, len(f), out[-300:]))
+                # 2026-12-04 사용자 결정 「권고 없던 셋 — 셋 다 짓는다」 — 펼친 뒤 모서리 가운데에 중간절점을 다시 둔다(값은
+                #   test_second_order_tshell_ops U-2 가 잰다) — 여기서는 _H20 블록에 카드 셋 · 카드마다 세 줄(Card 1 · 절점 열 · 열)
+                at = f.find("*ELEMENT_SOLID_H20\n")
+                rows = [r for r in (f[at:].split("\n")[1:] if at >= 0 else []) if r and not r.startswith("$")]
+                rows = rows[:next((q for q, r in enumerate(rows) if r.startswith("*")), len(rows))]
+                check("★W-7 unfold — _H20 육면체 셋을 펴고 중간절점을 다시 둔다(rc 0 · *ELEMENT_SOLID_H20 에 카드 셋 · 카드마다 세 줄)",
+                      rc == 0 and len(rows) == 9 and all(len(rows[q].split()) == 10 for q in (1, 2, 4, 5, 7, 8)), (rc, rows[:4], out[-300:]))
 
         # W-8 절점을 옮기는 op — 2차 솔리드의 중간절점도(쌍둥이 절점과 같은 곳으로)
         d9 = os.path.join(root, "w8")

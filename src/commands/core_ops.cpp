@@ -1104,24 +1104,55 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
             console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
                             ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
     }
-    // ★2차 솔리드(맨 카드의 ELFORM 23 · 16 … · `_H20` 변형)는 펴지 않는다(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 펼친 메시는
-    //   격자 절점(코너)만 지어 중간절점이 없다. 예전엔 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 그 파트의 2차 섹션 아래에서 카드가 모자랐다
-    //   (`_H20` 은 쓰기 관문이 rc 1 — 같은 까닭 · 같은 글로 모은다)
+    // ★2차 솔리드(맨 카드의 ELFORM 23 · `_H20` 변형 — 20 절점 육면체) — 펼친 뒤 **모서리 가운데에 중간절점을 다시 둔다**(2026-12-04 · 사용자 결정
+    //   「권고 없던 셋 — 셋 다 짓는다」). 펼친 메시는 격자 절점(코너)만 지으므로, 굽은 요소의 모서리(코너 번호 짝) → 중간절점 번호를 찾아 펼친
+    //   요소의 코너 차례(격자 차례로 다시 놓였을 수 있다)로 N9-N20(topo::edgesOf 차례 — convert hex20 과 같다)을 다시 매기고, 그 절점을 펼친
+    //   두 코너의 가운데에 놓는다(같은 번호의 중간절점은 이웃 요소와 같은 모서리라 같은 자리). 모서리에 놓이지 않는 절점이 있는 2차(27 · 64 절점
+    //   …)는 예전처럼 쓰지 않고 rc 1. 12-04 앞 판은 그 요소를 거절했고, 그 앞은 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 카드가 모자랐다
     {
+        const auto& E = topo::edgesOf(ElementType::HEX8);
         int first = 0;
-        size_t count = 0, firstN = 0;
+        size_t count = 0, firstN = 0, rebuilt = 0;
+        std::set<int> placed;
         for (const auto& [eid, all] : bentMesh.solidAllNodes) {
-            if (!flatMesh.elements.count(eid) || flatMesh.allNodesOf(eid)) continue;
-            ++count;
-            if (first == 0 || eid < first) { first = eid; firstN = all.size(); }
+            auto fe = flatMesh.elements.find(eid);
+            if (fe == flatMesh.elements.end() || flatMesh.allNodesOf(eid)) continue;
+            bool ok = all.size() == 20 && bentMesh.elements.at(eid).type == ElementType::HEX8;
+            std::map<std::pair<int, int>, int> midOf;   // 굽은 요소의 모서리(코너 번호 짝) → 중간절점
+            for (size_t e = 0; ok && e < E.size(); ++e) {
+                const int a = all[static_cast<size_t>(E[e].first)], b = all[static_cast<size_t>(E[e].second)];
+                midOf[{std::min(a, b), std::max(a, b)}] = all[8 + e];
+            }
+            std::vector<int> nn(20, 0);
+            for (size_t q = 0; ok && q < 8; ++q) nn[q] = fe->second.nodeIds[q];
+            for (size_t e = 0; ok && e < E.size(); ++e) {
+                const int a = nn[static_cast<size_t>(E[e].first)], b = nn[static_cast<size_t>(E[e].second)];
+                auto it = midOf.find({std::min(a, b), std::max(a, b)});
+                const Node* na = flatMesh.getNode(a);
+                const Node* nb = flatMesh.getNode(b);
+                if (it == midOf.end() || it->second <= 0 || !na || !nb) { ok = false; break; }
+                nn[8 + e] = it->second;
+                if (placed.insert(it->second).second)
+                    flatMesh.addNode(Node(it->second, Vector3D((na->position.x + nb->position.x) * 0.5, (na->position.y + nb->position.y) * 0.5,
+                                                               (na->position.z + nb->position.z) * 0.5)));
+            }
+            if (!ok) {
+                ++count;
+                if (first == 0 || eid < first) { first = eid; firstN = all.size(); }
+                continue;
+            }
+            flatMesh.solidAllNodes[eid] = nn;
+            ++rebuilt;
         }
         if (count > 0) {
             console.error("요소 " + std::to_string(first) + " 는 2차 솔리드(절점 " + std::to_string(firstN) + " 개 · PID " +
-                          std::to_string(bentMesh.elements.at(first).partId) + ")인데 펼친 메시에 중간절점 목록이 없다 — 코너만 쓰면 그 파트의 절점 "
-                          "카드가 모자란다(2차 솔리드의 중간절점을 다시 짓지 못한다 · 2차 요소 " + std::to_string(count) + " 개) — 출력 파일을 쓰지 "
-                          "않았습니다");
+                          std::to_string(bentMesh.elements.at(first).partId) + ")인데 펼친 메시에 중간절점 목록이 없다 — 모서리 가운데에 다시 둘 수 "
+                          "있는 것은 20 절점 육면체뿐이다(면 · 몸 가운데 절점 · 2차 요소 " + std::to_string(count) + " 개) — 출력 파일을 쓰지 않았습니다");
             return 1;
         }
+        if (rebuilt > 0)
+            console.info("2차 솔리드 " + std::to_string(rebuilt) + " 개 — 펼친 모서리 가운데에 중간절점 " + std::to_string(placed.size()) +
+                         " 개를 다시 두었다");
     }
 
     if (flatMesh.getNodeCount() == 0) {
