@@ -354,8 +354,8 @@ def asm_cases(B):
         raise SystemExit("닻 줄이 없다(사례가 낡았다) — simple_tria.k 의 셸 카드")
     thick = tria.replace(shell, "*ELEMENT_SHELL_THICKNESS\n" + shell.split("\n", 1)[1] +
                          "$#        thic1           thic2           thic3           thic4\n             0.8             0.9             1.0             0.0\n")
-    note = ["*COMMENT", "  *ELEMENT_SHELL", "  the vendor list once held eight node numbers on this row per shell"]
-    B.pair("★elform · applyElform — `*COMMENT` 글의 「  *ELEMENT_SHELL」 뒤 긴 줄은 2차 셸이 아니다(내림 모드로 삼각 셸의 두께 줄을 고쳐 쓰지 않는다)",
+    note = ["*COMMENT", "  *ELEMENT_SHELL", "       901       1       1       2       3       4       7       8       9      10"]   # 옛 QUAD8 카드 글
+    B.pair("★elform · applyElform — `*COMMENT` 글의 「  *ELEMENT_SHELL」 뒤 QUAD8 꼴 줄은 2차 셸이 아니다(내림 모드로 삼각 셸의 두께 줄을 고쳐 쓰지 않는다)",
            {"m.k": thick, "c.yaml": "base_model: m.k\noutput: o\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n"},
            lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}), ["assemble", "c.yaml"], ["o.k"], lambda t: drop(t, note))
 

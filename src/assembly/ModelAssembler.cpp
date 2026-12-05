@@ -7075,8 +7075,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 }
                 if (tokens.size() >= 6) {
                     int eid = tokens[0], pid = tokens[1];
-                    // TRIA6: 10 tokens with last 2 being 0
-                    bool isTria = (tokens.size() >= 10 && tokens[8] == 0 && tokens[9] == 0);
+                    // TRIA6: 10 tokens with last 2 being 0 — N5(m12)가 양수여야 한다(N5 ~ N8 이 다 0 이면 중간절점 없는 QUAD4 · 2026-12-05)
+                    bool isTria = (tokens.size() >= 10 && tokens[6] > 0 && tokens[8] == 0 && tokens[9] == 0);
                     // ⚠ 201e0c8 이 이웃(convert·disconnect)의 폭을 고칠 때 **이 강등 경로만
                     // 빠졌다.** I10 덱에서 8칸으로 나가면 `*KEYWORD I10=Y` 를 단 채 요소 줄만
                     // 8칸이라, LS-DYNA 가 10칸으로 읽어 노드 번호가 뭉개진다(실측 확인).
@@ -9324,14 +9324,19 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             inSolidSection = false; inShellSection = false;
         } else if ((inSolidSection || inShellSection) && !trimmed.empty() && trimmed[0] != '$') {
             int tokenCount = 0;
+            bool midNode = false;   // N5-N8(토큰 7 ~ 10)에 양수 — 0 칸은 중간절점이 없다(N5 ~ N8 을 0 으로 적은 QUAD4 카드 · 2026-12-05)
             std::istringstream iss(line);
             std::string token;
-            while (iss >> token) tokenCount++;
+            while (iss >> token) {
+                const bool posInt = token.find_first_not_of("0123456789") == std::string::npos && token.find_first_not_of('0') != std::string::npos;
+                if (tokenCount >= 6 && tokenCount <= 9 && posInt) midNode = true;
+                tokenCount++;
+            }
 
             if (inSolidSection && tokenCount >= 2 && tokenCount <= 3) {
                 hasQuadraticSolid = true;
             }
-            if (inShellSection && tokenCount >= 9) {
+            if (inShellSection && tokenCount >= 9 && midNode) {
                 // QUAD4=6 tokens, QUAD8/TRIA6=10 tokens
                 hasQuadraticShell = true;
             }
