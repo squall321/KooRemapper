@@ -377,6 +377,52 @@ export function loadDoc(text: string): unknown {
   return yaml.load(text, { schema: yaml.CORE_SCHEMA })
 }
 
+export interface UnsafeValue { from: number; to: number; line: number; message: string }
+const INT_TAG = 'tag:yaml.org,2002:int'
+const FLOAT_TAG = 'tag:yaml.org,2002:float'
+
+/** 인자(JSON)로 옮기면 조용히 값이 바뀌는 YAML — 편집기 오류로 막는다(검토 12-04 · 고른 길 「막는다」). 무한 · 숫자 아님(.inf · .nan →
+ *  null), 2^53 을 넘는 정수(자릿수가 깎인다), 병합 키 「<<」(YAML 1.2 core 에서는 글자 키라 병합되지 않고 「<<」 칸으로 간다). 읽은 값에서는
+ *  1e20(실수)과 100000000000000000000(정수)을 가를 수 없어 js-yaml 의 읽기 사건(listener — 낱말의 꼴 · 원문 자리)으로 잰다. 읽히지 않는
+ *  글은 빈 목록(그 오류는 읽기가 말한다) */
+export function unsafeValues(text: string): UnsafeValue[] {
+  const out: UnsafeValue[] = []
+  const opens: number[] = []
+  let mergeKey: { from: number; to: number } | null = null
+  const lineAt = (pos: number) => text.slice(0, pos).split('\n').length
+  const push = (from: number, to: number, message: string) => out.push({ from, to, line: lineAt(from), message })
+  try {
+    yaml.load(text, {
+      schema: yaml.CORE_SCHEMA,
+      listener(ev, st) {
+        if (ev === 'open') { opens.push(st.position); return }
+        const start = opens.pop() ?? 0
+        const raw = text.slice(start, st.position)
+        const from = start + (raw.length - raw.trimStart().length)
+        const to = Math.max(from, start + raw.trimEnd().length)
+        const word = text.slice(from, to)
+        const tag = (st as yaml.State & { tag?: string }).tag
+        if (st.kind === 'scalar') {
+          if (tag === INT_TAG && typeof st.result === 'number' && !Number.isSafeInteger(st.result)) {
+            push(from, to, `정수 ${word} 는 2^53 을 넘어 인자(JSON)로 옮기면 자릿수가 바뀝니다 — 글로 보내려면 따옴표로 감싸십시오`)
+          } else if (tag === FLOAT_TAG && typeof st.result === 'number' && !Number.isFinite(st.result)) {
+            push(from, to, `${word} 는 인자(JSON)로 옮길 수 없습니다(null 이 됩니다) — 수로 적으십시오`)
+          } else if (st.result === '<<' && tag === '?') {
+            mergeKey = { from, to }                                    // 이 낱말이 묶음의 키였는지는 그 묶음이 닫힐 때 본다
+          }
+        } else if (st.kind === 'mapping' && st.result && Object.prototype.hasOwnProperty.call(st.result, '<<')) {
+          const at = mergeKey ?? { from, to }
+          push(at.from, at.to, '병합 키 「<<」 는 쓸 수 없습니다 — YAML 1.2 에서는 글자 키라 병합되지 않고 「<<」 칸으로 보내집니다. 키를 풀어 적으십시오')
+          mergeKey = null
+        }
+      },
+    })
+  } catch {
+    return []
+  }
+  return out
+}
+
 export interface EditorValues {
   fields: Record<string, unknown>
   docs: Record<string, string>
@@ -410,6 +456,12 @@ export function argsFromEditor(model: OpModel, v: EditorValues): { args: Record<
       if (val === null || val === undefined) continue
       if (d.kind === 'config' && !isMap(val)) {
         errors.push({ param: d.param.name, message: '설정은 「키: 값」 묶음이어야 합니다' })
+        continue
+      }
+      // 인자로 옮기면 값이 바뀌는 YAML(.inf · .nan · 2^53 넘는 정수 · 병합 키)은 보내지 않는다 — 조용히 바꾸지 않는다
+      const unsafe = unsafeValues(text)
+      if (unsafe.length) {
+        errors.push({ param: d.param.name, message: unsafe[0].message, line: unsafe[0].line })
         continue
       }
       args[d.param.name] = val

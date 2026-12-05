@@ -4,7 +4,7 @@
 // 않을 때(보낼 인자가 없다)와 설정 뿌리가 묶음이 아닐 때뿐 — 나머지는 모두 경고다(schema.ts 머리글).
 import { yamlLanguage } from '@codemirror/lang-yaml'
 import {
-  checkValue, isClosed, isMap, loadDoc, offersFiles, resolve, unknownKeyMessage, yamlReason,
+  checkValue, isClosed, isMap, loadDoc, offersFiles, resolve, unknownKeyMessage, unsafeValues, yamlReason,
   type BaseType, type DocSpec, type KNode, type KeyDef, type ValueCtx,
 } from './schema'
 
@@ -107,6 +107,8 @@ export function lintDoc(text: string, doc: Pick<DocSpec, 'root' | 'kind'>, ctx: 
   if (doc.kind === 'config' && !isMap(parsed)) {
     return [{ from: 0, to: firstLineEnd(text, 0, text.length), severity: 'error', message: '설정은 「키: 값」 묶음이어야 합니다', line: 1 }]
   }
+  // 인자로 옮기면 값이 바뀌는 낱말 — 오류(보내기를 막는다 · argsFromEditor 와 같은 셈)
+  for (const u of unsafeValues(text)) out.push({ from: u.from, to: Math.max(u.to, u.from + 1), severity: 'error', message: u.message, line: u.line })
   const push = (from: number, to: number, message: string) =>
     out.push({ from, to: Math.max(to, from), severity: 'warning', message, line: lineOf(text, from) })
   const top = topValue(yamlLanguage.parser.parse(text))

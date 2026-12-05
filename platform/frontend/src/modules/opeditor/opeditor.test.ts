@@ -4,7 +4,7 @@ import catalogData from '@opeditor-catalog'
 import type { OperationDetail, OperationKey } from '@/shared/api/types'
 import {
   argsFromEditor, buildKeyTree, checkValue, closestKey, dumpDoc, editorValuesFromArgs, fieldWarnings, loadDoc, opModel, parseType, resolve,
-  splitPath, type KeyDef,
+  splitPath, unsafeValues, type KeyDef,
 } from './schema'
 import { completeAt, lintDoc } from './yamlLint'
 
@@ -93,6 +93,22 @@ describe('YAML 진단 — 자리가 붙은 경고 · 오류', () => {
     expect(lintDoc('- a\n- b\n', CONTACT)[0]).toMatchObject({ severity: 'error', message: '설정은 「키: 값」 묶음이어야 합니다' })
     expect(lintDoc('model: a.k\nmodel: b.k\n', CONTACT)[0].severity).toBe('error')       // 같은 키 둘 — 보낼 JSON 이 하나를 잃는다
     expect(lintDoc('   \n', CONTACT)).toEqual([])
+  })
+
+  it('인자(JSON)로 옮기면 값이 바뀌는 YAML 은 오류 — .inf · .nan · 2^53 넘는 정수 · 병합 키 「<<」(조용히 바꾸지 않는다 · 검토 12-04)', () => {
+    const text = 'base: &b {friction: 0.2, pid: 3}\ncontacts:\n  - <<: *b\n    pid: 4\ntol: .inf\nn: .nan\nbig: 12345678901234567890\n'
+      + 'ok_float: 1e20\nok_int: 9007199254740991\nok_hex: 0x1F\nquoted: "12345678901234567890"\n'
+    const u = unsafeValues(text)
+    expect(u.map((x) => [x.line, text.slice(x.from, x.to)])).toEqual([[3, '<<'], [5, '.inf'], [6, '.nan'], [7, '12345678901234567890']])
+    expect(u[0].message).toMatch(/^병합 키 「<<」 는 쓸 수 없습니다/)
+    expect(u[3].message).toMatch(/2\^53 을 넘어/)
+    // 편집기 진단도 오류 · 보내지 않는다(argsFromEditor) — 읽기만 하면 .inf 는 null, 큰 정수는 깎인 수, << 는 글자 키였다
+    expect(lintDoc(text, CONTACT).filter((d) => d.severity === 'error').map((d) => d.line)).toEqual([3, 5, 6, 7])
+    expect(loadDoc('tol: .inf\n')).toEqual({ tol: Infinity })
+    const sent = argsFromEditor(opModel(OPS.find((o) => o.name === 'contact')!), { fields: {}, docs: { [CONTACT.param.name]: 'tol: .nan\n' } })
+    expect(sent.args).toEqual({})
+    expect(sent.errors[0]).toMatchObject({ param: CONTACT.param.name, line: 1, message: expect.stringMatching(/null 이 됩니다/) })
+    expect(unsafeValues('a: [1, 2\n')).toEqual([])                       // 읽히지 않는 글은 읽기 오류가 말한다
   })
   it('세션에 없는 파일 · 열린 묶음(아래 키를 적지 않은 자리)은 모르는 키를 말하지 않는다', () => {
     const cclip = opModel(OPS.find((o) => o.name === 'cclip')!).docs.find((d) => d.param.name === 'clips')!
