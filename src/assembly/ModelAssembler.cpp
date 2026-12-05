@@ -1590,18 +1590,10 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
 
     // Helper: get node position (from addedNodes_ or baseMesh_)
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
-        auto it = addedNodeIndex.find(nid);
-        if (it != addedNodeIndex.end()) {
-            x = addedNodes_[it->second].x;
-            y = addedNodes_[it->second].y;
-            z = addedNodes_[it->second].z;
-            return true;
-        }
-        const auto* node = baseMesh_.getNode(nid);
-        if (!node) return false;
-        x = node->position.x;
-        y = node->position.y;
-        z = node->position.z;
+        // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7)
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
         return true;
     };
 
@@ -3314,23 +3306,13 @@ bool ModelAssembler::pidRefSideAxisRange(int styp, int id, int axis,
         return false;
     }
 
-    std::unordered_map<int, size_t> addedIdx;
-    for (size_t i = 0; i < addedNodes_.size(); ++i) addedIdx[addedNodes_[i].id] = i;
-
     lo = std::numeric_limits<double>::max();
     hi = std::numeric_limits<double>::lowest();
     size_t seen = 0;
     for (int nid : nodeIds) {
-        double c;
-        const auto* nd = baseMesh_.getNode(nid);
-        if (nd) {
-            c = getAxisCoord(nd->position, axis);
-        } else {
-            auto it = addedIdx.find(nid);
-            if (it == addedIdx.end()) continue;
-            const auto& an = addedNodes_[it->second];
-            c = (axis == 0) ? an.x : (axis == 1) ? an.y : an.z;
-        }
+        Vector3D q;
+        if (!curNodePos(nid, q)) continue;   // 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(δ8a M7)
+        const double c = getAxisCoord(q, axis);
         lo = std::min(lo, c);
         hi = std::max(hi, c);
         ++seen;
@@ -4346,6 +4328,18 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
+    // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(δ8a M7 · 2026-12-05). 예전엔 원 자리만 읽어 squeeze ·
+    // fillet 뒤 restack 이 옛 자리로 기둥 · 층을 지었다(rc 0). 옮긴 절점은 사본(자리만 바꾼)을 돌려준다
+    std::unordered_map<int, Node> movedNodes;
+    auto curNode = [&](int nid) -> const Node* {
+        const Node* n = baseMesh_.getNode(nid);
+        if (!n) return nullptr;
+        auto m = modifiedNodePositions_.find(nid);
+        if (m == modifiedNodePositions_.end()) return n;
+        auto ins = movedNodes.try_emplace(nid, *n);
+        if (ins.second) ins.first->second.position = m->second;
+        return &ins.first->second;
+    };
     // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 새 솔리드 층이 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
     //   아니면 예전처럼 거절(D17). 셸 · 두께 셸 층에는 솔리드 변형을 물려줄 뜻이 없어 거절
     int restackVariantRep = 0;
@@ -4606,7 +4600,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     double axisMin = std::numeric_limits<double>::max();
     double axisMax = std::numeric_limits<double>::lowest();
     for (int nid : partNodeIds) {
-        const auto* node = baseMesh_.getNode(nid);
+        const auto* node = curNode(nid);
         if (!node) continue;
         double c = getAxisCoord(node->position, axis);
         if (c < axisMin) axisMin = c;
@@ -4629,7 +4623,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     };
     std::vector<NodeInfo> nodeInfos;
     for (int nid : partNodeIds) {
-        const auto* node = baseMesh_.getNode(nid);
+        const auto* node = curNode(nid);
         if (!node) continue;
         NodeInfo ni;
         ni.id = nid;
@@ -4922,8 +4916,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         bottomPlaneNodes.insert(bottomNodeId);
         topPlaneNodes.insert(topNodeId);
 
-        const auto* bottomNode = baseMesh_.getNode(bottomNodeId);
-        const auto* topNode = baseMesh_.getNode(topNodeId);
+        const auto* bottomNode = curNode(bottomNodeId);
+        const auto* topNode = curNode(topNodeId);
 
         newCol.nodeIds[0] = bottomNodeId;
         newCol.nodeIds[totalElements] = topNodeId;
@@ -4947,8 +4941,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     std::unordered_map<int, std::array<double,3>> colNodeXYZ;
     colNodeXYZ.reserve(static_cast<int>(columns.size()) * (totalElements + 1));
     for (int c = 0; c < static_cast<int>(columns.size()); c++) {
-        const auto* bn = baseMesh_.getNode(columns[c].coordAndId[0].second);
-        const auto* tn = baseMesh_.getNode(columns[c].coordAndId[nodesPerColumn - 1].second);
+        const auto* bn = curNode(columns[c].coordAndId[0].second);
+        const auto* tn = curNode(columns[c].coordAndId[nodesPerColumn - 1].second);
         double bx = bn->position.x, by = bn->position.y, bz = bn->position.z;
         double tx = tn->position.x, ty = tn->position.y, tz = tn->position.z;
         for (int p = 0; p <= totalElements; p++) {
@@ -5192,8 +5186,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                         auto it = shellDupMap.find(colIdx);
                         if (it == shellDupMap.end()) {
                             // Create node at mid-plane Z of this shell slot
-                            const auto* bn = baseMesh_.getNode(columns[colIdx].coordAndId[0].second);
-                            const auto* tn = baseMesh_.getNode(columns[colIdx].coordAndId[nodesPerColumn - 1].second);
+                            const auto* bn = curNode(columns[colIdx].coordAndId[0].second);
+                            const auto* tn = curNode(columns[colIdx].coordAndId[nodesPerColumn - 1].second);
                             double nx = bn->position.x + fracMid * (tn->position.x - bn->position.x);
                             double ny = bn->position.y + fracMid * (tn->position.y - bn->position.y);
                             double nz = bn->position.z + fracMid * (tn->position.z - bn->position.z);
@@ -5325,8 +5319,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                 double lo = std::numeric_limits<double>::max();
                 double hi = std::numeric_limits<double>::lowest();
                 for (size_t c = 0; c < columns.size(); ++c) {
-                    const auto* bn = baseMesh_.getNode(columns[c].coordAndId[0].second);
-                    const auto* tn = baseMesh_.getNode(columns[c].coordAndId[nodesPerColumn - 1].second);
+                    const auto* bn = curNode(columns[c].coordAndId[0].second);
+                    const auto* tn = curNode(columns[c].coordAndId[nodesPerColumn - 1].second);
                     if (!bn || !tn) continue;
                     double b0 = getAxisCoord(bn->position, axis);
                     double t0 = getAxisCoord(tn->position, axis);
@@ -5350,7 +5344,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             for (int dn : thisOpDeadNodes) {
                 auto cit = nodeToColumn.find(dn);
                 if (cit == nodeToColumn.end()) continue;
-                const auto* on = baseMesh_.getNode(dn);
+                const auto* on = curNode(dn);
                 if (!on) continue;
                 const auto& nc = newColumns[cit->second];
                 int hit = 0, hitId = 0;
@@ -5707,26 +5701,10 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
 
     // Helper: get/set node position
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
-        // Check modified positions first
-        auto modIt = modifiedNodePositions_.find(nid);
-        if (modIt != modifiedNodePositions_.end()) {
-            x = modIt->second.x;
-            y = modIt->second.y;
-            z = modIt->second.z;
-            return true;
-        }
-        auto it = addedNodeIndex.find(nid);
-        if (it != addedNodeIndex.end()) {
-            x = addedNodes_[it->second].x;
-            y = addedNodes_[it->second].y;
-            z = addedNodes_[it->second].z;
-            return true;
-        }
-        const auto* node = baseMesh_.getNode(nid);
-        if (!node) return false;
-        x = node->position.x;
-        y = node->position.y;
-        z = node->position.z;
+        // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7)
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
         return true;
     };
 
@@ -7880,21 +7858,10 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
 
     // Helper: get node position
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
-        auto modIt = modifiedNodePositions_.find(nid);
-        if (modIt != modifiedNodePositions_.end()) {
-            x = modIt->second.x; y = modIt->second.y; z = modIt->second.z;
-            return true;
-        }
-        auto it = addedNodeIndex.find(nid);
-        if (it != addedNodeIndex.end()) {
-            x = addedNodes_[it->second].x;
-            y = addedNodes_[it->second].y;
-            z = addedNodes_[it->second].z;
-            return true;
-        }
-        const auto* node = baseMesh_.getNode(nid);
-        if (!node) return false;
-        x = node->position.x; y = node->position.y; z = node->position.z;
+        // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7)
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
         return true;
     };
 
@@ -8372,8 +8339,9 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             return it->second;
         }
         int newId = bumpId(maxNodeId_, "절점 번호");
-        const auto& posA = baseMesh_.nodes.at(nA).position;
-        const auto& posB = baseMesh_.nodes.at(nB).position;
+        // 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M7 — 예전엔 원 자리라 fillet · squeeze 뒤 중간절점이 옛 모서리 가운데에 섰다)
+        const Vector3D posA = getNodePosition(nA);
+        const Vector3D posB = getNodePosition(nB);
         addedNodes_.push_back({newId,
             (posA.x + posB.x) * 0.5,
             (posA.y + posB.y) * 0.5,
@@ -8588,14 +8556,18 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         return false;
     }
 
+    // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(curNodePos · δ8a M7). 예전엔 주 덱 원 자리만 읽어
+    // fillet · squeeze 뒤 refine 이 새 절점을 옛 자리에 지었다(rc 0)
+    auto P = [&](int nid) -> Vector3D { Vector3D q(0, 0, 0); curNodePos(nid, q); return q; };
+
     // Helper: get or create edge midpoint node (reuses edgeMidNodeMap_)
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
         auto it = edgeMidNodeMap_.find(key);
         if (it != edgeMidNodeMap_.end()) return it->second;
         int newId = bumpId(maxNodeId_, "절점 번호");
-        const auto& pA = baseMesh_.nodes.at(nA).position;
-        const auto& pB = baseMesh_.nodes.at(nB).position;
+        const Vector3D pA = P(nA);
+        const Vector3D pB = P(nB);
         addedNodes_.push_back({newId, (pA.x+pB.x)*0.5, (pA.y+pB.y)*0.5, (pA.z+pB.z)*0.5});
         edgeMidNodeMap_[key] = newId;
         return newId;
@@ -8610,8 +8582,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         auto it = edgeThirdNodeMap_.find(key);
         if (it != edgeThirdNodeMap_.end()) return it->second;
         int newId = bumpId(maxNodeId_, "절점 번호");
-        const auto& pA = baseMesh_.nodes.at(nA).position;
-        const auto& pB = baseMesh_.nodes.at(nB).position;
+        const Vector3D pA = P(nA);
+        const Vector3D pB = P(nB);
         double t = (idx == 0) ? (1.0/3.0) : (2.0/3.0);
         addedNodes_.push_back({newId,
             pA.x + t*(pB.x-pA.x), pA.y + t*(pB.y-pA.y), pA.z + t*(pB.z-pA.z)});
@@ -8627,10 +8599,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         auto it = faceCenterNodeMap_.find(key);
         if (it != faceCenterNodeMap_.end()) return it->second;
         int newId = bumpId(maxNodeId_, "절점 번호");
-        const auto& p1 = baseMesh_.nodes.at(n1).position;
-        const auto& p2 = baseMesh_.nodes.at(n2).position;
-        const auto& p3 = baseMesh_.nodes.at(n3).position;
-        const auto& p4 = baseMesh_.nodes.at(n4).position;
+        const Vector3D p1 = P(n1);
+        const Vector3D p2 = P(n2);
+        const Vector3D p3 = P(n3);
+        const Vector3D p4 = P(n4);
         addedNodes_.push_back({newId,
             (p1.x+p2.x+p3.x+p4.x)*0.25, (p1.y+p2.y+p3.y+p4.y)*0.25,
             (p1.z+p2.z+p3.z+p4.z)*0.25});
@@ -8645,9 +8617,9 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         return newId;
     };
 
-    // Helper: get node position (original nodes only)
+    // Helper: get node position — 지금 자리(δ8a M7)
     auto pos = [&](int nid) -> Vector3D {
-        return baseMesh_.nodes.at(nid).position;
+        return P(nid);
     };
 
     // Helper: add a sub-hex element
@@ -8671,14 +8643,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     bool optTri = false, optAllZero = true;
     std::array<Vector3D, 4> optP{};
     std::array<double, 4> optT{};
-    std::unordered_map<int, size_t> addedPosIdx;   // 이 refine 이 지은 절점의 자리(addedNodes_ 차례)
-    size_t addedPosSeen = 0;
-    auto nodeXyz = [&](int nid) -> Vector3D {
-        if (auto it = baseMesh_.nodes.find(nid); it != baseMesh_.nodes.end()) return it->second.position;
-        for (; addedPosSeen < addedNodes_.size(); ++addedPosSeen) addedPosIdx[addedNodes_[addedPosSeen].id] = addedPosSeen;
-        const auto& an = addedNodes_[addedPosIdx.at(nid)];
-        return Vector3D(an.x, an.y, an.z);
-    };
+    auto nodeXyz = [&](int nid) -> Vector3D { return P(nid); };   // 지은 절점 · 옮긴 주 덱 절점까지(curNodePos · δ8a M7)
     auto beginShellOpt = [&](int eid, const std::array<int, 8>& nn, bool tri) {
         curShellOpt = 0;
         if (curParent) return;
@@ -8698,7 +8663,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
                 optT[static_cast<size_t>(k)] = tl.t[static_cast<size_t>(k)] != 0.0 ? tl.t[static_cast<size_t>(k)] : secT;
             }
         }
-        for (int k = 0; k < (tri ? 3 : 4); ++k) optP[static_cast<size_t>(k)] = baseMesh_.nodes.at(nn[static_cast<size_t>(k)]).position;
+        for (int k = 0; k < (tri ? 3 : 4); ++k) optP[static_cast<size_t>(k)] = P(nn[static_cast<size_t>(k)]);
     };
     // 자식 절점 하나의 두께 — 부모 안의 매개변수를 자리로 되짚어 부모 코너 두께를 보간한다
     auto thickAt = [&](int nid) -> double {
@@ -9527,17 +9492,12 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         activeElems[ae.id] = {ae.pid, ae.nodeIds, isTet, isPenta, true, i};
     }
 
-    // Helper: get node position from baseMesh_ or addedNodes_
+    // Helper: 절점의 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7 — 예전엔 옮긴 주 덱 절점의
+    // 옛 자리로 사본을 지어 fillet · squeeze 뒤 떼어 낸 요소가 옛 자리에 남았다)
     auto getNodeXYZ = [&](int nid, double& x, double& y, double& z) {
-        auto it = baseMesh_.nodes.find(nid);
-        if (it != baseMesh_.nodes.end()) {
-            x = it->second.position.x; y = it->second.position.y; z = it->second.position.z;
-            return;
-        }
-        for (const auto& an : addedNodes_) {
-            if (an.id == nid) { x = an.x; y = an.y; z = an.z; return; }
-        }
-        x = y = z = 0.0;
+        Vector3D p(0, 0, 0);
+        curNodePos(nid, p);
+        x = p.x; y = p.y; z = p.z;
     };
 
     // Helper: get HEX8 face nodes from nodeIds array
@@ -10779,21 +10739,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
         // Iterate all active nodes
         for (int nid : nodeIds) {
             Vector3D pos;
-            // Check modifiedNodePositions_ first
-            if (modifiedNodePositions_.count(nid)) {
-                pos = modifiedNodePositions_.at(nid);
-            } else {
-                // Check addedNodes_
-                bool found = false;
-                for (const auto& an : addedNodes_) {
-                    if (an.id == nid) { pos = {an.x, an.y, an.z}; found = true; break; }
-                }
-                if (!found) {
-                    const Node* n = baseMesh_.getNode(nid);
-                    if (!n) continue;
-                    pos = n->position;
-                }
-            }
+            if (!curNodePos(nid, pos)) continue;   // 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — δ8a M7)
             if (pos.x < xmin) xmin = pos.x;
             if (pos.x > xmax) xmax = pos.x;
             if (pos.y < ymin) ymin = pos.y;
@@ -11957,26 +11903,29 @@ void ModelAssembler::exportStressDistribution(const std::string& filename) const
     std::cout << "[INFO] Exported stress distribution: " << filename << "\n";
 }
 
+bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
+    for (; addedNodeIdxSeen_ < addedNodes_.size(); ++addedNodeIdxSeen_) addedNodeIdx_[addedNodes_[addedNodeIdxSeen_].id] = addedNodeIdxSeen_;
+    if (auto it = addedNodeIdx_.find(nid); it != addedNodeIdx_.end()) {
+        const auto& an = addedNodes_[it->second];
+        p = Vector3D(an.x, an.y, an.z);
+        return true;
+    }
+    if (auto it = modifiedNodePositions_.find(nid); it != modifiedNodePositions_.end()) {
+        p = it->second;
+        return true;
+    }
+    if (const Node* n = baseMesh_.getNode(nid)) {
+        p = n->position;
+        return true;
+    }
+    return false;
+}
+
 Vector3D ModelAssembler::getNodePosition(int nid) const {
-    // Check modifiedNodePositions_ first
-    if (modifiedNodePositions_.count(nid)) {
-        return modifiedNodePositions_.at(nid);
-    }
-
-    // Check addedNodes_
-    for (const auto& an : addedNodes_) {
-        if (an.id == nid) {
-            return Vector3D(an.x, an.y, an.z);
-        }
-    }
-
-    // Base mesh
-    const Node* n = baseMesh_.getNode(nid);
-    if (n) {
-        return n->position;
-    }
-
-    return Vector3D(0, 0, 0);
+    // 지금 자리(curNodePos — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례 · δ8a M7). 없는 번호면 원점
+    Vector3D p(0, 0, 0);
+    curNodePos(nid, p);
+    return p;
 }
 
 // ========== OFFSET OPERATION ==========
@@ -12397,24 +12346,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
             std::array<Vector3D, 8> nodePositions;
             for (int i = 0; i < 8; ++i) {
                 int nid = elem.nodeIds[i];
-                bool found = false;
-
-                // Check added nodes (vector)
-                for (const auto& node : addedNodes_) {
-                    if (node.id == nid) {
-                        nodePositions[i] = Vector3D(node.x, node.y, node.z);
-                        found = true;
-                        break;
-                    }
-                }
-
-                // Check base mesh if not found
-                if (!found) {
-                    auto baseNode = baseMesh_.nodes.find(nid);
-                    if (baseNode != baseMesh_.nodes.end()) {
-                        nodePositions[i] = baseNode->second.position;
-                    }
-                }
+                curNodePos(nid, nodePositions[i]);   // 지금 자리(δ8a M7)
             }
 
             auto metrics = qualityChecker.checkHex8(nodePositions);
@@ -12490,22 +12422,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
                 std::array<Vector3D, 8> nodePositions;
                 for (int i = 0; i < 8; ++i) {
                     int nid = elem.nodeIds[i];
-                    bool found = false;
-
-                    for (const auto& node : addedNodes_) {
-                        if (node.id == nid) {
-                            nodePositions[i] = Vector3D(node.x, node.y, node.z);
-                            found = true;
-                            break;
-                        }
-                    }
-
-                    if (!found) {
-                        auto baseNode = baseMesh_.nodes.find(nid);
-                        if (baseNode != baseMesh_.nodes.end()) {
-                            nodePositions[i] = baseNode->second.position;
-                        }
-                    }
+                    curNodePos(nid, nodePositions[i]);   // 지금 자리(δ8a M7)
                 }
                 elementGeometries.push_back(nodePositions);
             }
@@ -18173,11 +18090,11 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
             double cx = 0, cy = 0, cz = 0;
             int validCount = 0;
             for (int nid : nodeIds) {
-                const auto* nd = baseMesh_.getNode(nid);
-                if (!nd) continue;
-                cx += nd->position.x;
-                cy += nd->position.y;
-                cz += nd->position.z;
+                Vector3D q;
+                if (!curNodePos(nid, q)) continue;   // 지금 자리 — 앞 op 이 옮긴 절점까지(δ8a M7)
+                cx += q.x;
+                cy += q.y;
+                cz += q.z;
                 validCount++;
             }
             if (validCount == 0) continue;
@@ -18280,22 +18197,11 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
     else if (op.axis == "y") { axisMain = 1; axis1 = 0; axis2 = 2; }
     else { axisMain = 2; axis1 = 0; axis2 = 1; } // z default
 
-    // Build node index for addedNodes_
-    std::map<int, size_t> addedNodeIndex;
-    for (size_t i = 0; i < addedNodes_.size(); ++i)
-        addedNodeIndex[addedNodes_[i].id] = i;
-
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
-        auto it = addedNodeIndex.find(nid);
-        if (it != addedNodeIndex.end()) {
-            x = addedNodes_[it->second].x;
-            y = addedNodes_[it->second].y;
-            z = addedNodes_[it->second].z;
-            return true;
-        }
-        const auto* node = baseMesh_.getNode(nid);
-        if (!node) return false;
-        x = node->position.x; y = node->position.y; z = node->position.z;
+        // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7)
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
         return true;
     };
 
@@ -19218,17 +19124,10 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
     for (int i = 0; i < (int)addedNodes_.size(); ++i)
         addedNodeIdx[addedNodes_[i].id] = i;
 
-    auto getPos = [&](int nid) -> Vector3D {
-        auto it = modifiedNodePositions_.find(nid);
-        if (it != modifiedNodePositions_.end()) return it->second;
-        auto nit = baseMesh_.nodes.find(nid);
-        if (nit != baseMesh_.nodes.end()) return nit->second.position;
-        auto ait = addedNodeIdx.find(nid);
-        if (ait != addedNodeIdx.end()) {
-            auto& n = addedNodes_[ait->second];
-            return {n.x, n.y, n.z};
-        }
-        return {0, 0, 0};
+    auto getPos = [&](int nid) -> Vector3D {   // 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — curNodePos · δ8a M7)
+        Vector3D q(0, 0, 0);
+        curNodePos(nid, q);
+        return q;
     };
     auto setPos = [&](int nid, const Vector3D& p) {
         modifiedNodePositions_[nid] = p;
@@ -20029,17 +19928,10 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
     for (int i = 0; i < (int)addedNodes_.size(); ++i)
         addedNodeIdx[addedNodes_[i].id] = i;
 
-    auto getPos = [&](int nid) -> Vector3D {
-        auto it = modifiedNodePositions_.find(nid);
-        if (it != modifiedNodePositions_.end()) return it->second;
-        auto nit = baseMesh_.nodes.find(nid);
-        if (nit != baseMesh_.nodes.end()) return nit->second.position;
-        auto ait = addedNodeIdx.find(nid);
-        if (ait != addedNodeIdx.end()) {
-            auto& n = addedNodes_[ait->second];
-            return {n.x, n.y, n.z};
-        }
-        return {0, 0, 0};
+    auto getPos = [&](int nid) -> Vector3D {   // 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — curNodePos · δ8a M7)
+        Vector3D q(0, 0, 0);
+        curNodePos(nid, q);
+        return q;
     };
 
     auto setPos = [&](int nid, const Vector3D& p) {
@@ -20177,23 +20069,11 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     // Build fast PID lookup
     std::set<int> pidSet(pids.begin(), pids.end());
 
-    // Build addedNodes index for O(1) lookup
-    std::unordered_map<int, int> addedNodeIdx;
-    for (int i = 0; i < (int)addedNodes_.size(); ++i)
-        addedNodeIdx[addedNodes_[i].id] = i;
-
     // Helper: get node position (same logic as applyFillet getPos)
-    auto getPos = [&](int nid) -> Vector3D {
-        auto it = modifiedNodePositions_.find(nid);
-        if (it != modifiedNodePositions_.end()) return it->second;
-        auto nit = baseMesh_.nodes.find(nid);
-        if (nit != baseMesh_.nodes.end()) return nit->second.position;
-        auto ait = addedNodeIdx.find(nid);
-        if (ait != addedNodeIdx.end()) {
-            auto& n = addedNodes_[ait->second];
-            return {n.x, n.y, n.z};
-        }
-        return {0, 0, 0};
+    auto getPos = [&](int nid) -> Vector3D {   // 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — curNodePos · δ8a M7)
+        Vector3D q(0, 0, 0);
+        curNodePos(nid, q);
+        return q;
     };
 
     ElementQualityChecker checker;
@@ -20879,21 +20759,11 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     }
 
     // ── 2. Build node position lookup ───────────────────────
-    std::map<int, int> addedNodeIndex;
-    for (int i = 0; i < (int)addedNodes_.size(); ++i)
-        addedNodeIndex[addedNodes_[i].id] = i;
-
+    // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7 — 예전엔 옮긴 주 덱 절점의 옛 자리를 읽었다)
     auto getPos = [&](int nid, double& x, double& y, double& z) -> bool {
-        auto it = addedNodeIndex.find(nid);
-        if (it != addedNodeIndex.end()) {
-            x = addedNodes_[it->second].x;
-            y = addedNodes_[it->second].y;
-            z = addedNodes_[it->second].z;
-            return true;
-        }
-        const auto* node = baseMesh_.getNode(nid);
-        if (!node) return false;
-        x = node->position.x; y = node->position.y; z = node->position.z;
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
         return true;
     };
 

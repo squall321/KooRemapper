@@ -571,6 +571,13 @@ private:
     void validateWarpageResults(const WarpageOperation& op, const class WarpageGrid& grid) const;
     void exportStressDistribution(const std::string& filename) const;
     Vector3D getNodePosition(int nid) const;
+    // ★지금 자리(δ8a M7 · 2026-12-05) — 더한 절점은 addedNodes_(앞 op 의 옮김은 제자리에 적는다 · 쓰기도 그것을 쓴다), 주 덱 절점은
+    //   modifiedNodePositions_(앞 op 이 옮겼으면) → 원 자리. 자리를 읽는 op 은 모두 이것으로 읽는다 — 예전엔 여러 op 이 주 덱 원 자리만 읽어
+    //   앞 op 의 옮김이 사라지거나(squeeze→squeeze · rc 0) 새 절점이 옛 자리에 지어졌다(fillet → split · refine · convert · disconnect).
+    //   없는 번호면 false
+    bool curNodePos(int nid, Vector3D& p) const;
+    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
+    mutable size_t addedNodeIdxSeen_ = 0;
 
     /** 만든 HEX8 이 뒤집혔으면 **상·하 절점을 맞바꿔** 바로 세운다.
      *

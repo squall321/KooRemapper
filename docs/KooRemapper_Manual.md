@@ -4168,6 +4168,11 @@ operations:
 ### 공통 특성
 - **원본 키워드 보존**: `*CONTACT`, `*BOUNDARY`, `*LOAD` 등 미파싱 키워드 그대로 유지
 - **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반)
+- **앞 op 이 옮긴 절점 자리(2026-12-05 · δ8a M7)**: 뒤 op 은 절점 자리를 늘 **지금 자리**(앞 op 이 옮긴 자리)로 읽습니다 — squeeze · bend ·
+  indent · fillet · warpage(deform) · update 가 옮긴 뒤의 split · refine · convert(중간절점) · disconnect(사본) · restack · wrap · rbe · IGA · 다음
+  squeeze 가 모두 같습니다(앞 산출 덱에 돌린 것과 같은 자리). 이 전 판은 여러 op 이 주 덱 원 자리만 읽어 squeeze 둘을 이으면 첫 squeeze 의 옮김이
+  사라졌고(절점 x 3.0 · 두 걸음 3.15 — 종료 코드 0), fillet 뒤 split · refine · hex20 · disconnect · restack 이 새 절점을 옛 자리에 지었습니다.
+  회귀 `test_chain_moved_nodes.py`.
 - **ID 자동 관리**: 파트/섹션/노드/요소 ID 자동 발급 (충돌 방지)
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼

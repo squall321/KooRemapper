@@ -907,7 +907,10 @@ material:
           "  split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)가 주 덱 요소처럼 다시 고친다 — 앞 산출 덱에 돌린 것(두 걸음)과 같다.",
           "  앞 세대는 덱에 남지 않고 손자도 부모의 변형 · 두께 셸을 받는다(2026-12-05 · δ8a — 전엔 split→split 이 두 세대를 다 써 요소가",
           "  겹쳤다 · rc 0). refine · tet10 · extract_surface · convert · elform 은 앞 op 이 더하거나 차수를 바꾼 요소를 아직 읽지 못한다 —",
-          "  그런 잇기는 assemble 을 둘로 나눠(앞 산출을 다음 base_model 로) 돌린다"])
+          "  그런 잇기는 assemble 을 둘로 나눠(앞 산출을 다음 base_model 로) 돌린다",
+          "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
+          "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
+          "  새 절점을 옛 자리에 지었다 · rc 0)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",
