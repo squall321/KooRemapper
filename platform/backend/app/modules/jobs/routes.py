@@ -65,7 +65,7 @@ async def _plat_gate(request: Request, db, user: User, session_id: str, body, en
     plats = verified_plats(request.headers, user.email, settings.heax_gateway_secret)
     if PLAT_SMARTTWIN in plats:
         return None
-    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하라. 게이트웨이가 서명한 권한에 없다"
+    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하십시오. 게이트웨이가 서명한 권한에 없습니다"
            f"(받은 권한: {', '.join(plats) or '없음'})")
     job = Job(id=ulid.new().str, session_id=session_id, user_id=user.id, operation=body.operation, args=body.args or {},
               status="failed", error_summary=why, finished_at=func.clock_timestamp())
@@ -134,7 +134,7 @@ async def create_job(
             if g["rejected"]:
                 detail += " 건너뛴 후보: " + "; ".join(g["rejected"])
             detail += (" — 서버에 gmsh 를 설치하고 KOOREMAPPER_GMSH 를 가리키거나, "
-                       "바이너리 옆 bin/gmsh/ 에 두세요.")
+                       "바이너리 옆 bin/gmsh/ 에 두십시오.")
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail)
 
     # Pre-check that file-typed args reference files that exist in the session,
@@ -150,7 +150,7 @@ async def create_job(
     if missing:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하세요)",
+            "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하십시오)",
         )
 
     # 참조된 `*INCLUDE` 가 세션에 있는지 — **여기서 막지 않으면 아무도 못 막는다.**
@@ -170,7 +170,7 @@ async def create_job(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 "덱이 참조하는 *INCLUDE 가 세션에 없습니다: " + detail
-                + " — 그 파일도 올리세요(하위 폴더면 경로째로). "
+                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). "
                   "클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
                   "있습니다(REST 전용 — MCP run_operation 에는 없습니다).",
             )
@@ -461,7 +461,7 @@ async def _assemble_diagnostic(db: AsyncSession, job: Job, deck_lines: bool) -> 
                 )
             )).scalars()
         )
-        basis = "세션의 input 파일 — `job.input_file_ids` 가 비어 있다(아무도 채우지 않는다)"
+        basis = "세션의 input 파일 — `job.input_file_ids` 가 비어 있습니다(아무도 채우지 않습니다)"
 
     inputs: list[tuple[str, str]] = []
     for f in rows_in:
@@ -550,14 +550,14 @@ async def cancel_job(
     if job.operation == postprocess_return.OPERATION:
         postprocess_return.cancel(job)
         await db.commit()
-        return ok(message="취소됨 — 기다림만 멈췄다(클러스터 잡은 그대로다)")
+        return ok(message="취소됨 — 기다림만 멈췄습니다(클러스터 잡은 그대로입니다)")
     # ⚠ 외부 잡은 **여기서 취소할 수 없다.** request_cancel 은 이 프로세스의 자식을
     #    죽이는 것인데, 그 잡은 다른 클러스터에서 돈다. 그대로 두면 "취소됨" 이라고
     #    답해 놓고 잡은 계속 도는 — 성공처럼 생긴 실패가 된다. 명시적으로 거절한다.
     if job.status == "running" and job.external_kind:
         raise HTTPException(
             status.HTTP_501_NOT_IMPLEMENTED,
-            f"외부 잡({job.external_kind})은 여기서 취소할 수 없습니다 — 제출한 클러스터에서 취소하세요.",
+            f"외부 잡({job.external_kind})은 여기서 취소할 수 없습니다 — 제출한 클러스터에서 취소하십시오.",
         )
     request_cancel(job_id)
     return ok(message="취소 요청됨")

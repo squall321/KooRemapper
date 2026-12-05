@@ -193,7 +193,7 @@ async def test_frame_offset_and_hotspot_sites(client, user, monkeypatch):
     r = await client.get(f"{API}/campaigns/{cid}/hotspot-sites", headers=h, params={"part_id": 7, "criterion": "vm", "dx": 1})
     assert r.status_code == 422, r.text                                                     # 이동값은 셋 다
     d = (await client.get(f"{API}/campaigns/{cid}/hotspot-sites", headers=h, params={"part_id": 7, "criterion": "vm"})).json()["data"]
-    assert d["frame_offset"]["source"] == "none" and any("이동값이 없다" in w for w in d["warnings"])
+    assert d["frame_offset"]["source"] == "none" and any("이동값이 없습니다" in w for w in d["warnings"])
     for bad in ({"dx": 1, "dy": 2}, {"dx": 1, "dy": 2, "dz": "inf"}, {"dx": 1, "dy": 2, "dz": 3, "extra": 1}):
         r = await client.put(f"{API}/campaigns/{cid}/frame-offset", headers=h, json=bad)
         assert r.status_code == 422, (bad, r.text)

@@ -39,7 +39,7 @@ def _revision_warning(label: str | None, cad: dict | None) -> str | None:
     rev = (cad or {}).get("revision")
     if not label or not rev or label.strip().casefold() == str(rev).strip().casefold():
         return None
-    return f"덱 판 「{label}」 과 연결된 CAD 판 「{rev}」 이 다르다 — 리포트를 근거로 쓰기 전에 판을 맞추세요"
+    return f"덱 판 「{label}」 과 연결된 CAD 판 「{rev}」 이 다릅니다 — 리포트를 근거로 쓰기 전에 판을 맞추십시오"
 
 
 def _session_out(s, *, viewer: User | None = None, owner: User | None = None, **extra) -> dict:
@@ -250,9 +250,9 @@ async def rename_session_part(
     redone = await svc._reinspect_includers(db, sess, f.filename, f.id)
     msg = f"파트 {part_id} 제목 「{info['old_title']}」 → 「{body.title}」(줄 {info['line_no']})"
     if part_line == "ambiguous":
-        msg += " — 파일 자세히의 파트 줄은 같은 제목이 여럿이라 그대로 두었다"
+        msg += " — 파일 자세히의 파트 줄은 같은 제목이 여럿이라 그대로 두었습니다"
     if redone:
-        msg += f" — 이 파일을 인클루드하는 덱 {len(redone)}개의 메타를 다시 쟀다"
+        msg += f" — 이 파일을 인클루드하는 덱 {len(redone)}개의 메타를 다시 쟀습니다"
     return ok({"session_id": session_id, "file_id": f.id, "part_id": part_id, "title": body.title, "old_title": info["old_title"],
                "line_no": info["line_no"], "sha256": f.sha256, "part_titles": part_line, "reinspected": redone,
                "environment": settings.environment}, message=msg)
@@ -328,7 +328,7 @@ async def import_files(
     가져오지 않는다."""
     target = await _require_session(db, user, session_id)
     if body.from_session_id == session_id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "같은 세션이다 — 가져올 것이 없다")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "같은 세션입니다 — 가져올 것이 없습니다")
     src = await svc.get_viewable_session(db, user, body.from_session_id)
     if src is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "원본 세션을 찾을 수 없거나 볼 수 없습니다.")
@@ -424,7 +424,7 @@ def _pid_list(pids: str | None) -> list[int] | None:
         return None
     out = sorted({int(x) for x in pids.split(",")})
     if len(out) > 500:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pids 는 500 개까지다.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pids 는 500 개까지입니다.")
     return out
 
 
@@ -537,7 +537,7 @@ async def search_parts(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     parts = [p for p in (((f.meta or {}).get("modelmeta") or {}).get("parts") or []) if isinstance(p, dict) and "pid" in p]
     if not parts:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "이 파일에는 파트 표가 없다 — K파일(덱)이 아니거나 메타를 재지 못했다.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "이 파일에는 파트 표가 없습니다 — K파일(덱)이 아니거나 메타를 재지 못했습니다.")
     hits = part_search.search_lexicon(parts, q)
     on = bool(settings.llm_base_url and settings.llm_model)
     info: dict = {"state": "off" if not on else "skipped", "note": "", "why": ""}

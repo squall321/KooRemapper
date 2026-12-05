@@ -147,10 +147,7 @@ KEPT: dict[tuple[str, str, str], str] = {
 # 아직 합쇼체로 옮기지 않은 파일(모듈 묶음마다 커밋하면서 줄인다 — 다 옮기면 이 칸을 없앤다). 여기 든 파일은 빨강을 미루되, 걸린 글이
 # 하나도 없는데 남아 있으면 빨강이다(옮긴 파일을 빼먹지 않게).
 PENDING: set[str] = {
-    "mcp_server/server.py", "modules/campaigns/analysis_routes.py", "modules/campaigns/bundles.py", "modules/campaigns/routes.py",
-    "modules/campaigns/services.py", "modules/changes/routes.py", "modules/changes/services.py", "modules/corpus/services.py",
-    "modules/jobs/routes.py", "modules/operations/routes.py", "modules/sessions/part_title.py", "modules/sessions/routes.py",
-    "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py",
+    "mcp_server/server.py",
 }
 
 
@@ -180,6 +177,7 @@ def test_rules_split_endings_like_the_console():
 def test_instruction_rules_like_the_console():
     """서술 꼴 지시 표본 표도 같은 답이어야 한다 — tone.test.ts 의 「서술 꼴 지시를 가른다」."""
     assert len(INSTR["verbs"]) == 15
+    assert len(INSTR["was"]) == 80                                   # 표가 조용히 줄어 초록이 되지 않게(tone.test.ts 와 같은 수)
     assert len(INSTR["samples"]) > 15
     for s in INSTR["samples"]:
         assert instruction_problems(s["text"]) == s["problems"], s["text"]

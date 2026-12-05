@@ -65,7 +65,7 @@ async def corpus_summary(db: AsyncSession) -> dict:
         "files": n_files,
         "jobs": n_jobs,
         "mesh_scale": {"nodes": _dist(nodes), "elements": _dist(elems), "parts": _dist(parts)},
-        "note": "전사 집계(개인 식별 없음). 소유자·세션명·파일명은 담지 않는다.",
+        "note": "전사 집계(개인 식별 없음). 소유자·세션명·파일명은 담지 않습니다.",
     }
 
 
@@ -98,7 +98,7 @@ async def material_usage(db: AsyncSession, limit: int = 30) -> dict:
         "n_files_scanned": len(rows),
         "n_files_with_material": files_with,
         "materials": items,
-        "note": "files = 이 카드가 등장한 K파일 수. 물성 확보 우선순위의 실사용 근거로 쓴다.",
+        "note": "files = 이 카드가 등장한 K파일 수. 물성 확보 우선순위의 실사용 근거로 씁니다.",
     }
 
 
@@ -121,7 +121,7 @@ async def operation_usage(db: AsyncSession) -> dict:
     return {
         "n_jobs": sum(e["total"] for e in items),
         "operations": items,
-        "note": "실행 이력 기준. 카탈로그에 있으나 한 번도 안 쓴 오퍼레이션은 여기 없다.",
+        "note": "실행 이력 기준. 카탈로그에 있으나 한 번도 안 쓴 오퍼레이션은 여기 없습니다.",
     }
 
 
@@ -178,6 +178,6 @@ async def report_corpus(db: AsyncSession) -> dict:
         "by_kind": [{"kind": k, "reports": c} for k, c in kinds],
         "findings_by_severity": dict(sev),
         "frequent_findings": [{"title": t, "count": c} for t, c in titles.most_common(10)],
-        "note": ("해석 결과 리포트가 아직 없다." if not n_rep else
-                 "전사 집계. 반복되는 findings 는 설계 규칙 후보다."),
+        "note": ("해석 결과 리포트가 아직 없습니다." if not n_rep else
+                 "전사 집계. 반복되는 findings 는 설계 규칙 후보입니다."),
     }

@@ -61,8 +61,8 @@ async def stcx_options(_user: User = Depends(get_current_user)):
     return ok({
         "available": False,
         "reason": "presets_not_supported",
-        "detail": "stcx 제출이 SmartTwinMCP 로 옮겨졌다 — 각도는 방향 수(num_directions)로만"
-                  " 정한다. 프리셋·육면체·스윕·각도 파일은 다음 판이다.",
+        "detail": "stcx 제출이 SmartTwinMCP 로 옮겨졌습니다 — 각도는 방향 수(num_directions)로만"
+                  " 정합니다. 프리셋·육면체·스윕·각도 파일은 다음 판입니다.",
         "presets": [],
         "catalog": "",
     })

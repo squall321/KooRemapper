@@ -110,7 +110,7 @@ def _groups_items(groups: list[GroupItem]) -> list[dict]:
     reserved = G.reserved_group_keys(keys)
     if reserved:
         raise HTTPException(_UNPROCESSABLE, f"group_key 「{', '.join(reserved)}」 — 무리 이름으로 쓸 수 없습니다(대소문자 무관). "
-                                            f"{G.ALL_GROUP} 은 늘 모든 파트입니다 — 다른 이름을 줍니다.")
+                                            f"{G.ALL_GROUP} 은 늘 모든 파트입니다 — 다른 이름을 주십시오.")
     dup = sorted({k for k in keys if keys.count(k) > 1})
     if dup:
         raise HTTPException(_UNPROCESSABLE, f"같은 group_key 가 둘 이상입니다 — {', '.join(dup)}")
@@ -230,7 +230,7 @@ class CriterionItem(_Strict):
     @model_validator(mode="after")
     def _one_target_and_unit(self):
         if (self.part_id is None) == (self.group_key is None):
-            raise ValueError("part_id · group_key 가운데 하나만 줍니다")
+            raise ValueError("part_id · group_key 가운데 하나만 주십시오")
         want = G.MARGIN_AXES[self.metric_axis][2]
         if self.unit not in _UNIT_OK[want]:
             raise ValueError(f"{self.metric_axis} 의 단위는 {sorted(_UNIT_OK[want])} 가운데 하나입니다(받은 것 「{self.unit}」)")
@@ -313,7 +313,7 @@ async def campaign_part_margin(
             vals = [(r, v) for r in rows if (v := G.axis_value(r["_pm"], g["part_ids"], ax)) is not None]
             out.append({"target": {"group_key": g["group_key"]}, "label": g.get("label"), "failure_mode": None, "metric_axis": ax,
                         "unit": G.MARGIN_AXES[ax][2], "status": "criterion_unset", "criterion_source": None, **G.margin(vals, None)})
-    msg = hd["line"] if axes else "기준값이 없습니다 — set_campaign_criteria 로 기준값 묶음을 두거나 metric_axis 를 고르세요."
+    msg = hd["line"] if axes else "기준값이 없습니다 — set_campaign_criteria 로 기준값 묶음을 두거나 metric_axis 를 고르십시오."
     return ok({"campaign_id": campaign_id, "header": hd, "axes": axes, "criteria": crit, "rows": out,
                "environment": settings.environment}, message=msg)
 
@@ -460,7 +460,7 @@ def _site_table(sites: list[dict], facts: dict[str, dict], crit: list[dict]) -> 
            "by_face": {f: sum(1 for s in sites if s["face"] == f) for f in sorted({s["face"] for s in sites}, key=str)},
            "footprints_are_measured": measured}
     if sites and not measured:
-        cov["warning"] = "footprint 가 실측이라고 받지 않은 자리가 있다 — 자리 지도의 footprint 는 합성이다"
+        cov["warning"] = "footprint 가 실측이라고 받지 않은 자리가 있습니다 — 자리 지도의 footprint 는 합성입니다"
     return rows, cov
 
 
@@ -693,7 +693,7 @@ async def compare_config_pairs(
     수 · 판정(pass · rerun_required · no_pairs). 옛 세대 런이 새 세대로 대체돼 있어도 넣는다(대체 까닭만 무시한다)."""
     c = await _campaign(db, user, campaign_id)
     if not c.pair_rule:
-        raise HTTPException(_UNPROCESSABLE, "쌍 규칙이 없습니다 — set_campaign_pair_rule 로 먼저 둡니다.")
+        raise HTTPException(_UNPROCESSABLE, "쌍 규칙이 없습니다 — set_campaign_pair_rule 로 먼저 두십시오.")
     # 규칙의 무리는 angles.resolve_group 으로 — 비우면 all, all(대소문자 무관)은 늘 모든 파트(무리를 정한 캠페인에서도)
     defined = await A.part_groups(db, c.id)
     keys = list(dict.fromkeys(G.group_key(x.get("group_key")) for x in c.pair_rule["metrics"]))
@@ -752,7 +752,7 @@ async def campaign_hotspot_sites(
     c = await _campaign(db, user, campaign_id)
     given = [dx, dy, dz]
     if any(v is not None for v in given) and not all(v is not None for v in given):
-        raise HTTPException(_UNPROCESSABLE, "dx · dy · dz 는 셋 다 주거나 하나도 주지 않습니다.")
+        raise HTTPException(_UNPROCESSABLE, "dx · dy · dz 는 셋 다 주거나 하나도 주지 마십시오.")
     warnings = []
     if all(v is not None for v in given):
         off, osrc = (dx, dy, dz), "query"
@@ -760,13 +760,13 @@ async def campaign_hotspot_sites(
         off, osrc = (c.frame_offset["dx"], c.frame_offset["dy"], c.frame_offset["dz"]), "campaign"
     else:
         off, osrc = (0.0, 0.0, 0.0), "none"
-        warnings.append("이동값이 없다 — 결과 틀 좌표를 덱 좌표로 읽었다(set_campaign_frame_offset 또는 dx · dy · dz)")
+        warnings.append("이동값이 없습니다 — 결과 틀 좌표를 덱 좌표로 읽었습니다(set_campaign_frame_offset 또는 dx · dy · dz)")
     runs, hd = await A.analysis_runs(db, c, include_invalid=include_invalid, include_ke_jump=include_ke_jump,
                                      config_generation=config_generation)
     items = await A.hotspot_items(db, runs, part_id)
     crits = sorted({i["criterion"] for i in items if i["criterion"]})
     if criterion is None and len(crits) > 1:
-        raise HTTPException(_UNPROCESSABLE, f"파트 {part_id} 의 판정 기준이 여럿입니다 — criterion 을 고르세요: {', '.join(crits)}")
+        raise HTTPException(_UNPROCESSABLE, f"파트 {part_id} 의 판정 기준이 여럿입니다 — criterion 을 고르십시오: {', '.join(crits)}")
     if criterion is not None:
         items = [i for i in items if i["criterion"] == criterion]
     r = radius_mm or HS.default_radius(items)
@@ -774,9 +774,9 @@ async def campaign_hotspot_sites(
     bb = await A.deck_part_bbox(db, [x["report_id"] for x in runs], part_id)
     cont = HS.bbox_containment(items, off, bb["bbox_min"], bb["bbox_max"]) if bb else {"ratio": None, "inside": None, "total": len(items)}
     if bb is None:
-        cont["note"] = "원본 K 파일 메타(modelmeta)에 이 파트의 bbox 가 없다 — 포함률을 못 쟀다"
+        cont["note"] = "원본 K 파일 메타(modelmeta)에 이 파트의 bbox 가 없습니다 — 포함률을 못 쟀습니다"
     elif cont["ratio"] is not None and cont["ratio"] < 0.99:
-        warnings.append(f"bbox 포함률 {cont['ratio'] * 100:.1f} % — 이동값이 틀렸을 수 있다(99 % 아래)")
+        warnings.append(f"bbox 포함률 {cont['ratio'] * 100:.1f} % — 이동값이 틀렸을 수 있습니다(99 % 아래)")
     return ok({"campaign_id": campaign_id, "header": hd, "part_id": part_id, "criterion": criterion or (crits[0] if crits else None),
                "criteria_seen": crits, "frame_offset": {"dx": off[0], "dy": off[1], "dz": off[2], "source": osrc},
                "radius_mm": r, "n_clusters": len(items), "sites": sites, "bbox": bb, "bbox_containment": cont,
@@ -823,7 +823,7 @@ async def set_campaign_settings(campaign_id: str, body: SettingsPatch, user: Use
     c = await _campaign(db, user, campaign_id)
     given = [k for k in SETTING_SECTIONS if getattr(body, k) is not None]
     if not given:
-        raise HTTPException(_UNPROCESSABLE, f"바꿀 구역이 없습니다 — {', '.join(SETTING_SECTIONS)} 가운데 하나 이상을 줍니다.")
+        raise HTTPException(_UNPROCESSABLE, f"바꿀 구역이 없습니다 — {', '.join(SETTING_SECTIONS)} 가운데 하나 이상을 주십시오.")
     # ① 모두 검사 · 정규화 — 여기서 422 면 아무것도 쓰지 않았다
     plan: dict = {}
     if body.health_thresholds is not None:

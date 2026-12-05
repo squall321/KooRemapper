@@ -35,8 +35,8 @@ def mcp_public_url(request: Request) -> str:
 
 
 MCP_URL_UNKNOWN = (
-    f"# MCP 공개 주소를 서버가 모른다 — 운영자가 {MCP_PUBLIC_URL_ENV} 를 설정하면 "
-    "여기에 붙여넣을 `claude mcp add` 명령이 나온다. (토큰은 이미 발급됐다)"
+    f"# MCP 공개 주소를 서버가 모릅니다 — 운영자가 {MCP_PUBLIC_URL_ENV} 를 설정하면 "
+    "여기에 붙여넣을 `claude mcp add` 명령이 나옵니다. (토큰은 이미 발급됐습니다)"
 )
 
 

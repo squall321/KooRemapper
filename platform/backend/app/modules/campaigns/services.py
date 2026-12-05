@@ -496,7 +496,7 @@ async def build_bundle(db: AsyncSession, user_id: int, campaigns: list[Campaign]
         if prev is None:
             return None, False
         if sorted(prev.campaign_ids) != sorted(cids) or prev.spec != spec:
-            raise BundleConflict("이 주소의 캠페인 · 명세와 다릅니다 — 한 주소는 한 질문입니다. 명세를 바꾸려면 bundle_id 없이 새 주소로 지으세요"
+            raise BundleConflict("이 주소의 캠페인 · 명세와 다릅니다 — 한 주소는 한 질문입니다. 명세를 바꾸려면 bundle_id 없이 새 주소로 지으십시오"
                                  f"(이 주소 — campaign_ids {prev.campaign_ids})")
     built = B.build(campaigns=await _bundle_inputs(db, campaigns, as_of), spec=spec)
     changes = None

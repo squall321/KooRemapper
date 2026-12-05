@@ -102,7 +102,7 @@ async def set_visibility(
 ) -> Optional[Session]:
     """공개 범위 변경 — 소유자만. 잘못된 값은 예외로 구분한다."""
     if not vis.is_valid(level):
-        raise ValueError(f"visibility 는 {'|'.join(vis.LEVELS)} 중 하나여야 한다: {level!r}")
+        raise ValueError(f"visibility 는 {'|'.join(vis.LEVELS)} 중 하나여야 합니다: {level!r}")
     row = await get_owned_session(db, user_id, session_id)
     if row is None:
         return None

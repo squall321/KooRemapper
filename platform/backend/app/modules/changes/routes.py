@@ -63,5 +63,5 @@ async def list_changes(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
     n = len(got["events"])
     return ok({**got, "environment": settings.environment},
-              message=f"사건 {n}건" + (" — 더 있다(next_cursor 로 이어 받는다)" if got["truncated"] else "")
+              message=f"사건 {n}건" + (" — 더 있습니다(next_cursor 로 이어 받으십시오)" if got["truncated"] else "")
               + (f" — {got['held_back']}" if got["held_back"] else ""))

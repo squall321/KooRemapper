@@ -179,8 +179,8 @@ async def system_status(request: Request, _user: User = Depends(get_current_user
         "mcp": {"port": settings.mcp_port,
                 "url": _mcp_url or None,
                 "url_note": None if _mcp_url
-                else f"{MCP_PUBLIC_URL_ENV} 미설정 — 공개 주소를 모른다(지어내지 않는다). "
-                     "토큰 발급 화면의 접속 명령도 이 값이 있어야 나온다"},
+                else f"{MCP_PUBLIC_URL_ENV} 미설정 — 공개 주소를 모릅니다(지어내지 않습니다). "
+                     "토큰 발급 화면의 접속 명령도 이 값이 있어야 나옵니다"},
         "rate_limit": {"enabled": settings.ratelimit_enabled},
         "signup": {"enabled": settings.allow_signup},
         "operations": len(catalog.operation_names()),
@@ -206,32 +206,32 @@ _PARITY = [
     {"feature": "해석 온톨로지 보기·붙이기(리포트)", "web": True, "mcp": True,
      "note": "리포트 상세 「해석 온톨로지」(파트 판정 · 하중 경로 · 꾸러미 붙이기) · report_cae · attach_cae_package"},
     {"feature": "해석 온톨로지 질의(리포트를 건너)", "web": False, "mcp": True,
-     "note": "find_cae_parts · find_cae_load_paths(REST /cae/parts · /cae/load-paths) — 웹 화면은 아직 없다"},
+     "note": "find_cae_parts · find_cae_load_paths(REST /cae/parts · /cae/load-paths) — 웹 화면은 아직 없습니다"},
     {"feature": "해석 온톨로지 코어 다리(cae → 코어 · 사람 선 확정)", "web": False, "mcp": True,
      "note": "보기는 report_cae 의 bridges(선 · 끊긴 사람 선 · 후보) — 확정 · 지우기는 REST POST · DELETE /reports/{id}/cae/bridges"
-             "(리포트 주인 · 시스템 관리자). 웹 화면은 아직 없다"},
+             "(리포트 주인 · 시스템 관리자). 웹 화면은 아직 없습니다"},
     {"feature": "캠페인 묶음 적재(런 목록 · 적재 상태)", "web": False, "mcp": True,
      "note": "create_campaign · ingest_campaign_manifest · campaign_ingest_status · list_campaigns · get_campaign · update_campaign · "
-             "delete_campaign(REST /campaigns … — 지우기는 리포트를 남긴다) — 리포트 본문은 REST intake 에 campaign_id · run_key 를 붙여 "
-             "보낸다. 웹 화면은 아직 없다"},
+             "delete_campaign(REST /campaigns … — 지우기는 리포트를 남깁니다) — 리포트 본문은 REST intake 에 campaign_id · run_key 를 붙여 "
+             "보냅니다. 웹 화면은 아직 없습니다"},
     {"feature": "캠페인 런 출처 · 유효성(설정 세대 · 건강 판정)", "web": False, "mcp": True,
      "note": "campaign_provenance · campaign_health_table · report_health · set_campaign_health_thresholds — 출처 · 건강 수치는 "
-             "런 목록(ingest_campaign_manifest)에 싣는다. 웹 화면은 아직 없다"},
+             "런 목록(ingest_campaign_manifest)에 싣습니다. 웹 화면은 아직 없습니다"},
     {"feature": "캠페인 추출 완전성 · d3plot 삭제 허가(조회만)", "web": False, "mcp": True,
      "note": "campaign_deletion_clearance · report_extraction · set_campaign_required_extractions — 추출 목록은 런 목록에, 필수 "
-             "목록은 캠페인에 싣는다. 피크를 돌려주는 리포트 응답에 peak_provenance 가 실린다. 지우기는 하지 않는다. 웹 화면은 아직 없다"},
+             "목록은 캠페인에 싣습니다. 피크를 돌려주는 리포트 응답에 peak_provenance 가 실립니다. 지우기는 하지 않습니다. 웹 화면은 아직 없습니다"},
     {"feature": "보고서용 묶음(캠페인 숫자 · 그림 재료 · 판)", "web": False, "mcp": True,
      "note": "build_report_bundle · report_bundle · report_bundle_diff(REST /bundles · /campaigns/{id}/bundles/latest) — 숫자마다 "
-             "출처 경로 · 판마다 바뀐 숫자. 렌더는 하지 않는다. 웹 화면은 아직 없다"},
+             "출처 경로 · 판마다 바뀐 숫자. 렌더는 하지 않습니다. 웹 화면은 아직 없습니다"},
     {"feature": "캠페인 분석(각도 표 · 통계 · 피크 · 여유 · 구면 지도 · 자리 · 리비전 비교 · 설정 쌍)", "web": False, "mcp": True,
      "note": "campaign_angle_table · campaign_angle_stats · campaign_peak_table · campaign_part_margin · campaign_sphere_map · "
              "campaign_site_table · campaign_site_map · compare_campaigns · compare_config_pairs(쓰기 — set_campaign_part_groups · "
-             "set_campaign_criteria · set_campaign_sites · import_part_map · set_campaign_pair_rule). 웹 화면은 아직 없다"},
+             "set_campaign_criteria · set_campaign_sites · import_part_map · set_campaign_pair_rule). 웹 화면은 아직 없습니다"},
     {"feature": "캠페인 핫스팟 자리(덱 좌표 · 각도 사이 되풀이)", "web": False, "mcp": True,
-     "note": "campaign_hotspot_sites · set_campaign_frame_offset — 결과 틀 + 이동값 = 덱 틀, bbox 포함률. 웹 화면은 아직 없다"},
+     "note": "campaign_hotspot_sites · set_campaign_frame_offset — 결과 틀 + 이동값 = 덱 틀, bbox 포함률. 웹 화면은 아직 없습니다"},
     {"feature": "바뀐 것 목록(사건 커서 — 포털 공통 계약 R1)", "web": False, "mcp": True,
      "note": "list_changes(REST GET /changes) — 세션 · 파일 · 잡 · 리포트 · 캠페인 런 · 자동 실행 · 레시피 실행 사건을 시각 차례로. "
-             "게이트웨이가 묻고 이벤트로 다시 낸다"},
+             "게이트웨이가 묻고 이벤트로 다시 냅니다"},
     {"feature": "덱 세션 판 · CAD 연결 · 파트 이름", "web": False, "mcp": True,
      "note": "get_session 응답의 environment · deck_revision_label · linked_cad · revision_warning(라벨 · 연결은 REST PATCH /sessions/{id}) · "
              "rename_session_part(*PART 제목 제자리 바꾸기)"},

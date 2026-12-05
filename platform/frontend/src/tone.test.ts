@@ -102,7 +102,7 @@ describe('말투 — 콘솔 화면 글은 모두 합쇼체(설명 -ㅂ니다 · 
 
   it('서술 꼴 지시를 가른다', () => {
     expect(INSTR.verbs.length).toBe(15)                             // 표가 조용히 줄어 초록이 되지 않게 — 빼려면 이 수도 고친다
-    expect(INSTR.was.length).toBe(71)
+    expect(INSTR.was.length).toBe(80)
     expect(INSTR.samples.length).toBeGreaterThan(15)
     for (const a of INSTR.allow) {
       expect(a.has, 'allow 는 구절로 적는다(낱말 하나면 그 동사를 통째로 봐주게 된다)').toMatch(/\S \S/)

@@ -116,7 +116,7 @@ def build(*, campaigns: list[dict], spec: dict) -> dict:
     def add(key: str, value, unit: str, source: str) -> None:
         items.append({"item_key": key, "value": value, "unit": unit, "source_path": source})
         if len(items) > ITEMS_MAX:
-            raise TooMany(f"한 판의 숫자가 {ITEMS_MAX:,} 개를 넘습니다 — 표 종류 · 지표 · 파트를 좁히세요")
+            raise TooMany(f"한 판의 숫자가 {ITEMS_MAX:,} 개를 넘습니다 — 표 종류 · 지표 · 파트를 좁히십시오")
 
     for t in spec.get("tables") or []:
         kind = t["kind"]
