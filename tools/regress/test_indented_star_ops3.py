@@ -156,6 +156,36 @@ def stabilize_cases(B):
            ["stabilize", "c.yaml"], ["st.k"], lambda t: drop(t, note))
 
 
+# ── ale ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def ale_cases(B):
+    deck = text_of(EX, "ale", "explicit.k")                 # 파트 1 · 2 는 SECID 1, 파트 3 · 4 · 5 · 10 은 SECID 2(제목 없는 *SECTION_SOLID)
+    alone = "model: m.k\noutput: a.k\nale_parts:\n" + "".join("  - pid: %d\n    material: %s\n" % pm for pm in
+                                                               ((3, "air"), (4, "water"), (5, "air"), (10, "electrolyte")))
+    shared = "model: m.k\noutput: a.k\nale_parts:\n  - pid: 3\n    material: air\n"
+    sec2 = "         2         1"                           # 진짜 *SECTION_SOLID SECID 2 의 데이터 줄
+    part3 = "Air domain"
+
+    note = ["*COMMENT", "  *PART", "  ghost part that only this note names", "        99         2         3         0         0         0         0         0"]
+    B.pair("★ale · ale_buildPartMap — `*COMMENT` 글의 「  *PART」 는 파트가 아니다(SECID 2 를 ALE 밖 파트가 함께 쓴다고 보지 않는다 — 섹션을 복제하지 않고 고친다)",
+           {"m.k": deck, "c.yaml": alone}, lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}),
+           ["ale", "c.yaml"], ["a.k"], lambda t: drop(t, note))
+
+    note = ["*COMMENT", "  *SECTION_SOLID", sec2]
+    B.pair("★ale · ale_modifySectionElform — 진짜 `*SECTION_SOLID` 의 ELFORM 을 고친다(앞 주석 글의 「  *SECTION_SOLID」 줄이 아니라)",
+           {"m.k": deck, "c.yaml": alone}, lambda f: dict(f, **{"m.k": put(f["m.k"], "*SECTION_SOLID", note)}),
+           ["ale", "c.yaml"], ["a.k"], lambda t: drop(t, note))
+
+    note = ["*COMMENT", "  *SECTION_SOLID", sec2 + "         7"]
+    B.pair("★ale · ale_duplicateSection — 함께 쓰는 섹션의 사본은 진짜 `*SECTION_SOLID` 에서 뜬다(앞 주석 글의 줄 — AET 7 — 이 아니라)",
+           {"m.k": deck, "c.yaml": shared}, lambda f: dict(f, **{"m.k": put(f["m.k"], "*SECTION_SOLID", note)}),
+           ["ale", "c.yaml"], ["a.k"], lambda t: drop(t, note))
+
+    note = ["*COMMENT", "  *PART", "  " + part3 + " as the vendor deck had it", "         3         2         3         0         0         0         0         0"]
+    B.pair("★ale · ale_updatePartField — 진짜 `*PART` 의 SECID · MID · EOSID · HGID 를 고친다(앞 주석 글의 「  *PART」 줄이 아니라)",
+           {"m.k": deck, "c.yaml": shared}, lambda f: dict(f, **{"m.k": put(f["m.k"], "*PART", note)}),
+           ["ale", "c.yaml"], ["a.k"], lambda t: drop(t, note))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -165,6 +195,7 @@ def main():
     try:
         B = Bench(binary, top)
         stabilize_cases(B)
+        ale_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()
