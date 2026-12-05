@@ -337,6 +337,38 @@ inline bool joinFlow(const std::vector<std::string>& lines, size_t li, size_t at
     }
 }
 
+// ★따옴표 안 · 블록 글 몸 · 주석 안이 아닌 탭(2026-12-05 · 사용자 결정 G6 「자리가 어디든 rc 1 — PyYAML 과 같은 한 규칙」). 줄 ln 에서 그런 탭의
+//   자리(없으면 npos)를 돌려준다. quote — 줄을 넘는 따옴표 상태(0 밖 · 1 작은따옴표 · 2 큰따옴표 — 여러 줄 따옴표 값이 다음 줄로 들고 간다).
+//   따옴표는 값 · 키의 첫 글자일 때만 연다(줄 머리 · 빈칸 · '[' · '{' · ',' 뒤 — `it's` 같은 평문 안 따옴표는 글자다). '#' 은 줄 머리이거나
+//   빈칸 뒤일 때 주석이다(그 뒤는 보지 않는다). 블록 글(`|` · `>`)의 몸은 부르는 쪽이 넘긴다
+inline size_t strayTab(const std::string& ln, int& quote) {
+    for (size_t k = 0; k < ln.size(); ++k) {
+        const char c = ln[k];
+        if (quote == 1) {
+            if (c == '\'') {
+                if (k + 1 < ln.size() && ln[k + 1] == '\'') { ++k; continue; }   // '' — 작은따옴표 하나
+                quote = 0;
+            }
+            continue;
+        }
+        if (quote == 2) {
+            if (c == '\\') { ++k; continue; }
+            if (c == '"') quote = 0;
+            continue;
+        }
+        if (c == '\t') return k;
+        const bool boundary = (k == 0 || ln[k - 1] == ' ' || ln[k - 1] == '[' || ln[k - 1] == '{' || ln[k - 1] == ',');
+        if (c == '#' && (k == 0 || ln[k - 1] == ' ')) return std::string::npos;
+        if ((c == '\'' || c == '"') && boundary) quote = (c == '\'') ? 1 : 2;
+    }
+    return std::string::npos;
+}
+
+inline std::string strayTabMessage(size_t lineNo, const std::string& ln) {
+    return "YAML " + std::to_string(lineNo) + "번째 줄: 따옴표 · 블록 글 · 주석 밖에 탭이 있다 — 탭 대신 빈칸을 쓰라(YAML 은 그 자리에 탭을 받지 "
+           "않는다 · 키 안 · 흐름 꼴 [ ] { } 안 · 탭만 든 빈 줄 · 여러 줄 값의 이음 줄도 같다): " + yamlTrimEdges(ln);
+}
+
 // 블록 스칼라 값을 YAML 대로 푼다(바꾸어 적을 블록). lines[li] 가 머리 줄 · n 은 부모 열.
 // 성공하면 value · endLine(블록 마지막 줄 — 내용이 없으면 li).
 inline bool decodeBlock(const std::vector<std::string>& lines, size_t li, int n, const YamlBlockHeader& h,
@@ -426,7 +458,12 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
     };
     for (size_t i = 0; i < lines.size(); ++i) {
         const std::string& ln = lines[i];
-        if (blankLine(ln)) { out.push_back(ln); lineOf.push_back((int)i + 1); continue; }
+        if (blankLine(ln)) {
+            if (ln.find('\t') != std::string::npos) { err = strayTabMessage(i + 1, ln); return false; }   // 탭만 든 빈 줄(G6 · PyYAML 도 거절)
+            out.push_back(ln);
+            lineOf.push_back((int)i + 1);
+            continue;
+        }
         // 목록 대시 뒤 탭('-<TAB>x') — YAML 은 대시 뒤에 공백만 받는다(PyYAML 도 거절). 예전엔 그 줄을 항목으로도 키로도 못 읽어
         // 말없이 버렸다(restack 층 하나가 빠졌다) — 들여쓰기 탭과 같이 거절한다.
         // ★빈칸 뒤 탭('- <TAB>x' · '-  <TAB>x')도 같다(2026-12-04 사용자 결정 「이것도 rc 1」 — PyYAML 5.4.1 · 6 도 거절). 대시와 값 사이의
@@ -496,6 +533,10 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
         if (s.hasKey && value.empty()) {
             openers.emplace_back(s.keyCol, s.key);
         } else if (YamlBlockHeader h = yamlParseBlockHeader(value); h.isBlock) {
+            {
+                int q = 0;   // 블록 머리 줄(키 · 표지 · 주석) — 몸은 블록 글이라 보지 않는다(G6)
+                if (strayTab(ln, q) != std::string::npos) { err = strayTabMessage(i + 1, ln); return false; }
+            }
             const std::string owner = s.hasKey ? s.key : (openers.empty() ? std::string() : openers.back().second);
             if (keepKey(owner)) {
                 // 카드 블록 — 줄째 그대로(내용 줄을 구조로 읽지 않도록 범위만 건너뛴다)
@@ -579,6 +620,11 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             }
         }
 
+        if (!(yamlParseBlockHeader(value).isBlock)) {
+            int q = 0;   // 따옴표 안 · 주석 안이 아닌 탭은 자리가 어디든 거절(G6) — 앞의 꼴별 검사(대시 · 쌍점 · 값 뒤)가 먼저 제 글로 말한다
+            for (size_t k = i; k <= endLine && k < lines.size(); ++k)
+                if (strayTab(lines[k], q) != std::string::npos) { err = strayTabMessage(k + 1, lines[k]); return false; }
+        }
         if (checkControl && s.hasKey && yamlIsPathOrTextKey(s.key)) {
             const LineShape ls = shapeOf(logical);
             const std::string v = yamlTrimEdges(yamlStripComment(logical.substr(ls.valueAt)));
