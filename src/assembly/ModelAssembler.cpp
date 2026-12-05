@@ -8463,17 +8463,22 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
 
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
+        size_t already = 0;   // 이미 2차인 셸(N5-N8 이 있는 카드 — 그대로 둔다)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::QUAD4) continue;
             // Skip TRIA3 (stored as QUAD4 with n4==n3 or n4==0)
             if (elem.nodeIds[3] == elem.nodeIds[2] || elem.nodeIds[3] == 0) continue;
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            // ★이미 2차인 셸(카드의 N5-N8 에 절점이 있다 — 리더가 `shellMidNodes` 에 담는다)은 다시 바꾸지 않는다(δ8a N5 · hex20 의 823f0a85 와
+            //   같은 규칙). 예전엔 코너로 중간절점 넷을 새로 지어 카드를 고쳐 쓰고 옛 중간절점은 고아로 남았다(rc 0)
+            if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
+        const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  QUAD8: no QUAD4 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
+                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8493,7 +8498,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         quad8ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  QUAD8: converted " + std::to_string(quad8ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform));
+            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
     }
     // --- TRIA3 → TRIA6 ---
     else if (op.convertType == "tria6") {
@@ -8501,17 +8506,21 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
 
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
+        size_t already = 0;   // 이미 2차인 셸(N5-N8 이 있는 카드 — 그대로 둔다)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::QUAD4) continue;
             // TRIA3: stored as QUAD4 with n4==n3 or n4==0
             if (elem.nodeIds[3] != elem.nodeIds[2] && elem.nodeIds[3] != 0) continue;
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            // ★이미 2차인 셸은 다시 바꾸지 않는다(δ8a N5 — quad8 과 같다)
+            if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
             targetParts.insert(elem.partId);
         }
+        const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  TRIA6: no TRIA3 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
+                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8531,7 +8540,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         tria6ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TRIA6: converted " + std::to_string(tria6ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform));
+            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
     }
     else {
         errorMessage_ = "Unknown convert type: " + op.convertType;
