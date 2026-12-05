@@ -639,7 +639,8 @@ def _line(rid: str, e: OntoRelation, names: dict[str, str], ends: dict, called: 
     # dst_active — 허브에 살아 있나(사용 안 함 · 사라짐이면 거짓), dst_deprecated — 허브가 그만 쓰라고 한 끝(살아 있는 것이 하나도 안 맞아
     # 그만 쓴 객체로 그은 규칙 선 · 사람이 그만 쓴 객체에 이은 선 — 사용자 결정 11-12), dst_state — 살아 있지 않은 끝의 처지(과제
     # task_state 와 같은 낱말 — merged · moved · gone · hidden · renamed · unknown, 살아 있으면 null — 사용자 결정 D10 ②). 그런 끝의 사람
-    # 선은 지우지 않고 남는다(합친 곳으로 옮기지 않는다 — 사람이 본다). key 만 바뀐 끝은 받기(층 2)가 새 key 로 옮긴다
+    # 선은 지우지 않고 남는다(합친 곳으로 옮기지 않는다 — 사람이 본다). key 만 바뀐 끝은 받기(층 2)가 새 key 로 옮긴다(그 이름 바뀜을
+    # 처음 받기 전에 확정한 선만 — 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 그대로)
     out = {"relation": e.relation, "basis": p.get("basis") or RULE, "src_type": e.src_type, "src_key": _rel(rid, e.src_key),
            "src_label": names.get(e.src_key) or p.get("src_label"), "dst_type": e.dst_type, "dst_key": e.dst_key,
            "dst_label": lab, "dst_active": alive, "dst_deprecated": dep, "dst_state": state,
