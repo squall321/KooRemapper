@@ -212,9 +212,10 @@ def matdb_cases(B):
            "         1 7.850E-09       0.0       0.0       0.0       0.0", "$       HC        TC", " 4.500E+08      50.0"]
 
     def db(set_title="Steel_Top_parts"):
-        """시험 DB — 재질 하나(열쇠 700 · 이름 Steel_Top). 규칙 `match: "Steel_Top"` 이 모델의 MID 1(제목 Steel_Top)만 맞춘다."""
+        """시험 DB — 재질 하나(열쇠 700 · 이름 Steel_Top_DB). 규칙 `match: "Steel_Top"` 은 DB 이름과 글자 그대로 같지 않아(같으면 제목 있는
+        재질 전부를 바꾼다 — 사용자 결정 J6) 제목이 그 글을 품는 모델의 MID 1(제목 Steel_Top)만 맞춘다."""
         return json.dumps({"materials": {"700": {
-            "name": "Steel_Top", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
+            "name": "Steel_Top_DB", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
             "damping": {"zeta": 0.0, "alpha": 30.0, "beta": 0.0},
             "cards_structural": {"MAT_ELASTIC": "\n".join([
                 "*MAT_ELASTIC_TITLE", "Steel_Top from the test DB",

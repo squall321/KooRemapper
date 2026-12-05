@@ -1120,6 +1120,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("Notes:");
         console.println("  - DB path (database omitted): ./materials/material_db.json, then <exe>/materials or <exe>/../materials");
         console.println("  - Match: title->name/tag substring, case-insensitive");
+        console.println("  - match equal to a DB name or tag (case-insensitive): every titled *MAT card takes that material");
         console.println("  - Thermal inserts: *MAT_THERMAL_ISOTROPIC + *MAT_ADD_THERMAL_EXPANSION");
     } else if (helpCmd == "load") {
         console.println("Usage: KooRemapper load <config.yaml>");

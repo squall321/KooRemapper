@@ -149,7 +149,7 @@ def matdb_m(binary, top):
 
     def db(lead):
         return json.dumps({"materials": {"700": {
-            "name": "Steel_Top", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
+            "name": "Steel_Top_DB", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
             "cards_structural": {"MAT_ELASTIC": "\n".join(lead + ["*MAT_ELASTIC_TITLE", "Steel_Top from the test DB",
                                                                   "$      MID       RHO         E        PR",
                                                                   "       700 7.800E-09  200000.0    0.3000"])},

@@ -83,7 +83,7 @@ def matdb_cases(B):
     def db(lead=None):
         lead = lead or {}
         return json.dumps({"materials": {"700": {
-            "name": "Steel_Top", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
+            "name": "Steel_Top_DB", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
             "damping": {"zeta": 0.0, "alpha": 30.0, "beta": 0.0},
             "cards_structural": {"MAT_ELASTIC": "\n".join(lead.get("s", []) + [
                 "*MAT_ELASTIC_TITLE", "Steel_Top from the test DB", "$      MID       RHO         E        PR", "       700 7.800E-09  200000.0    0.3000"])},

@@ -6716,7 +6716,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Substring pattern to match against database material name/tag (case-insensitive). Use '*' for catch-all. Ignored if mid is set."
+          "desc": "Substring pattern to match against database material name/tag (case-insensitive). Use '*' for catch-all. Ignored if mid is set. If the value equals a DB material's name or tag exactly (case-insensitive), every titled *MAT card in the model takes that material (untitled cards only when their MID equals the DB key)."
         },
         {
           "path": "materials[].match_part",

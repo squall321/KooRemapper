@@ -15282,13 +15282,12 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
         }
     }
     // also try: match against DB name/tag directly (user types DB name, any title)
+    // ★규격(2026-12-05 · 사용자 결정 J6 · 태그도 같다) — `match` 가 DB 이름이나 태그와 글자 그대로 같으면(대소문자 무시) 제목 있는 재질 전부를
+    //   그 재질로 바꾼다. 예전엔 「제목이 그 이름 · 태그를 품는가」 를 다시 보아 빈 태그(묶음 DB 대부분)면 늘 참 · 태그가 있으면 제목이 품을
+    //   때만 — 같은 꼴의 규칙이 태그 유무로 「전부」 와 「없음」 으로 갈렸다. 제목 없는 재질은 지금처럼 MID 가 그 DB 열쇠일 때만
     for (auto& kv : db.materials) {
         if (md_lowerStr(kv.second.name) == ml || md_lowerStr(kv.second.tag) == ml) {
-            // verify this DB entry matches the model block (check both name and tag)
-            if (!blk.titleText.empty() &&
-                (tl.find(md_lowerStr(kv.second.name)) != std::string::npos ||
-                 tl.find(md_lowerStr(kv.second.tag)) != std::string::npos))
-                return kv.first;
+            if (!blk.titleText.empty()) return kv.first;
             // if no title, match by MID
             if (blk.mid == kv.first) return kv.first;
         }
