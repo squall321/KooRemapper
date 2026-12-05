@@ -8,6 +8,7 @@
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/OrthoRotation.h"   // ortho_rot — `_ORTHO` A · D 를 형상과 함께 돌린다(2026-12-04)
 #include "parser/DynainWriter.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
@@ -266,6 +267,21 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     std::string meshOutputFile = outputPrefix + ".k";
     console.info("Writing compressed mesh: " + meshOutputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — map · bend 와 같은 셈: 옮기기 전 · 뒤 요소
+    //   틀(절점 1 · 2 · 4)의 국소 회전 · 축마다 다른 eps 면 기운 모서리가 돈다 · d 가 0(A1 = BETA)이면 그대로)
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        std::vector<int> failed;
+        const size_t n = KooRemapper::ortho_rot::rotateOrthoElements(mesh, mesh,
+            [&](int nid, Vector3D& p) { const Node* nd = mesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = mesh.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     // map/shellmap 과 같은 경로로 쓴다 — 예전엔 writeFile() 로 *NODE/*ELEMENT_SOLID 만 써서
     // *KEYWORD/*PART/*SECTION/*MAT 이 빠진, 해석에 바로 못 쓰는 덱이 나왔다
     // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다)

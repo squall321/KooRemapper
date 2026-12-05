@@ -50,11 +50,6 @@ public:
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
-    // ★옵션 변형 요소(`Mesh::elementVariants` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE)를 새 요소로
-    // 바꿔 끼우거나(refine · split · restack · merge · fillet 의 야코비안 고침) 차수를 바꾸는(convert · elform 의 올림 · 내림) op 은 덧카드
-    // (ORTHO 재질 방향 · DOF 스칼라 절점 · BETA · 층)를 새 카드에 물려줄 규칙이 아직 없다 — 대상 파트(빈 목록이면 모든 파트)에 그런 요소가
-    // 있으면 errorMessage_ 를 채우고 true(거절 · rc 1). 2026-12-04(D17) 전엔 리더가 그 요소를 메시에 담지 않아 op 이 보지 못하고 건너뛰었다
-    bool variantTargetsRefused(const std::vector<int>& pids, const std::string& opName);
     // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
     //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
     //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
@@ -62,6 +57,9 @@ public:
     std::string inheritBlock(int eid, InheritOp op, const std::string& convertTo = std::string()) const;
     // 대상 파트(빈 목록이면 모든 파트)의 변형 요소 가운데 그 op 이 물려줄 수 없는 것이 있으면 errorMessage_ · true(거절 · rc 1)
     bool variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo = std::string());
+    // 부모(eids)가 모두 같은 변형(키워드 · 칸 폭 · 덧카드)인가 — 0: 변형 없음 · 양수: 물려줄 대표 부모 EID · -1: 물려줄 수 없다(why)
+    //   (restack · merge 의 「부모가 모두 같은 키워드 · 덧카드일 때만 물려준다」 · 2026-12-04)
+    int uniformVariantParent(const std::vector<int>& eids, bool hexChildren, std::string& why) const;
     // 쪼갠 자식(addedElements_ · addedShellElements_ 의 EID) → 부모(변형 요소 · baseMesh_ EID) — 쓰기가 부모의 키워드 · 덧카드째 쓴다
     std::unordered_map<int, int> addedVariantFrom_;
     // 자식의 키워드가 부모와 다를 때 그 자식 → 변형 키워드 차례(Mesh::variantKeywords) — fillet 이 변환 옵션 육면체(`_H8TOH20` …)를 나눈 사면체
@@ -430,6 +428,9 @@ private:
     std::set<int> orthoRewritten_;
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
+    // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
+    bool applySqueezeImpl(const SqueezeOperation& op, double E, double nu);
+    bool applyIndentImpl(const IndentOperation& op, double E, double nu);
     void rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName);
     bool applyBendImpl(const BendOperation& op, double E, double nu, const std::string& configDir);
     bool applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir);

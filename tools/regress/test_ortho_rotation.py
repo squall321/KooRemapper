@@ -16,6 +16,8 @@ x = n1→n2 · z = x × (n1→n4) · y = z × x — 변형 전 카드의 차례�
   O-3 ★bend(deform) · ★warpage(deform) — 같은 셈(변형 파트의 `_ORTHO` 요소)
   O-4 d = 0(A1 = BETA — 요소 기준 각)이면 A · D 줄이 원문 그대로(map)
   O-5 warpage prestress(형상을 바꾸지 않는다) — A · D 줄이 원문 그대로
+  O-6 ★squeeze(assemble · 단독 — 축마다 다른 eps 로 기운 육면체가 돈다) · ★indent · ★applyfold(군별 강체 회전 30°) · ★shellmap(평판 → 원통
+      셸) · ★apply_carryover_plan transform(강체 회전) — 같은 신탁(2026-12-04 · δ6a 설계 「권고대로 모두」 — 예전엔 A · D 원문 그대로)
 
 usage: test_ortho_rotation.py <KooRemapper 바이너리>
 """
@@ -182,6 +184,25 @@ def ortho_flat(binary, d, ortho_d=(0.0, 0.0, 1.0)):
     return orth
 
 
+def skew_deck(path, pids=(1,), extra_plain=False):
+    """기운 육면체 둘(파트 1 — 아래 면이 (0,0) (2,1) (3,3) (1,2) 의 평행사변형 · 높이 1 · 둘이 z 로 쌓였다)을 *ELEMENT_SOLID_ORTHO 로
+    (a = (1, 0, 0) · d = (0, 1, 0))."""
+    base = [(0.0, 0.0), (2.0, 1.0), (3.0, 3.0), (1.0, 2.0)]
+    nodes, nid = {}, 0
+    for z in (0.0, 1.0, 2.0):
+        for (x, y) in base:
+            nid += 1
+            nodes[nid] = (x, y, z)
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *p) for n, p in nodes.items()]
+    L += ["*PART", "skew", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 1),
+          "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*ELEMENT_SOLID_ORTHO"]
+    for k in range(2):
+        L += ["%8d%8d" % (k + 1, 1), "".join("%8d" % (4 * k + j + 1) for j in range(4)) + "".join("%8d" % (4 * k + 4 + j + 1) for j in range(4)),
+              "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0), "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)]
+    L.append("*END")
+    write(path, "\n".join(L) + "\n")
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -256,6 +277,92 @@ def main():
         rc, out = run(binary, d, "map", "demo_bent.k", "flat_ortho.k", "o.k")
         o = read(os.path.join(d, "o.k")) if rc == 0 else ""
         check("O-4 map — d 가 영벡터인 ORTHO 카드(A1 = BETA 각)는 A · D 줄까지 원문 그대로", rc == 0 and "\n".join(orth[1:]) in o, out[-300:])
+
+        print("[O-6 squeeze · indent · applyfold · shellmap · apply_carryover_plan — 2026-12-04]")
+        d = os.path.join(root, "o6")
+        os.makedirs(d)
+        skew_deck(os.path.join(d, "s.k"))
+        write(os.path.join(d, "sq.yaml"), "base_model: s.k\noutput: sq\nmaterial:\n  E: 210000.0\n  nu: 0.3\noperations:\n  - type: squeeze\n"
+              "    target_pid: 1\n    eps_x: 0.5\n    eps_y: -0.2\n    eps_z: 0.0\n")
+        rc, out = run(binary, d, "assemble", "sq.yaml")
+        if check("O-6 squeeze(assemble) — rc 0", rc == 0, out[-300:]):
+            judge("O-6 squeeze(assemble)", os.path.join(d, "s.k"), os.path.join(d, "sq.k"), 2)
+        write(os.path.join(d, "sqs.yaml"), "parts:\n  - pid: 1\n    eps_x: 0.5\n    eps_y: -0.2\n    eps_z: 0.0\nmaterial:\n  E: 210000.0\n  nu: 0.3\n")
+        rc, out = run(binary, d, "squeeze", "s.k", "sqs.yaml", "sqs")
+        if check("O-6 squeeze(단독) — rc 0", rc == 0, out[-300:]):
+            judge("O-6 squeeze(단독)", os.path.join(d, "s.k"), os.path.join(d, "sqs.k"), 2)
+        write(os.path.join(d, "ind.yaml"), "base_model: s.k\noutput: ind\noperations:\n  - type: indent\n    target_pid: 1\n    plane: xy\n"
+              "    direction: -z\n    depth: -0.6\n    r1: 0.5\n    r2: 2.0\n    bottom_ratio: 0.0\n    stress: false\n    shape:\n"
+              "      type: polygon\n      points:\n        - [1.2, 1.2]\n        - [1.8, 1.2]\n        - [1.8, 1.8]\n        - [1.2, 1.8]\n")
+        rc, out = run(binary, d, "assemble", "ind.yaml")
+        if check("O-6 indent — rc 0", rc == 0, out[-300:]):
+            judge("O-6 indent", os.path.join(d, "s.k"), os.path.join(d, "ind.k"), 2)
+        write(os.path.join(d, "g.yaml"), "groups:\n  - parts: [1]\n    angle: 30\n    axis: [0, 0, 1]\n    pivot: [0, 0, 0]\n    slide: 0\n")
+        write(os.path.join(d, "af.yaml"), "model: s.k\ngroups: g.yaml\noutput: af\n")
+        rc, out = run(binary, d, "applyfold", "af.yaml")
+        if check("O-6 applyfold — rc 0", rc == 0, out[-300:]):
+            judge("O-6 applyfold", os.path.join(d, "s.k"), os.path.join(d, "af.k"), 2)
+        # shellmap — 평판(ortho_flat 의 첫 육면체 셋) → 원통 셸(반지름 20 · 호)
+        d = os.path.join(root, "o7")
+        os.makedirs(d)
+        ortho_flat(binary, d)
+        fl = nodes_of(os.path.join(d, "flat_ortho.k"))
+        xs = [p[0] for p in fl.values()]
+        ys = [p[1] for p in fl.values()]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        R, ni, nj = 20.0, 12, 4
+        sh = ["*KEYWORD", "*NODE"]
+        nid = lambda i, j: 1 + i * (nj + 1) + j
+        for i in range(ni + 1):
+            t = (x1 - x0) * i / ni / R
+            for j in range(nj + 1):
+                sh.append("%8d%16.6f%16.6f%16.6f" % (nid(i, j), x0 + R * math.sin(t), y0 + (y1 - y0) * j / nj, R * (1 - math.cos(t))))
+        sh += ["*PART", "skin", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d%10.1f%10d" % (1, 16, 1.0, 2), "%10.1f" % 0.1,
+               "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*ELEMENT_SHELL"]
+        e = 0
+        for i in range(ni):
+            for j in range(nj):
+                e += 1
+                sh.append("%8d%8d%8d%8d%8d%8d" % (e, 1, nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1)))
+        sh.append("*END")
+        write(os.path.join(d, "skin.k"), "\n".join(sh) + "\n")
+        rc, out = run(binary, d, "shellmap", "--thickness", "1.0", "skin.k", "flat_ortho.k", "sm.k")
+        if check("O-7 shellmap — rc 0", rc == 0, out[-300:]):
+            judge("O-7 shellmap", os.path.join(d, "flat_ortho.k"), os.path.join(d, "sm.k"), 3)
+        # apply_carryover_plan transform — 이월 적용 시험의 판(examples/apply_carryover_plan)에서 PID 3 의 요소를 _ORTHO 로 · 옮기기를 z 축 회전으로
+        AC = load("test_apply_carryover_plan")
+        AC.TMP = os.path.join(root, "ac")
+        os.makedirs(AC.TMP)
+        d = AC.stage(AC.EX, "o8")
+        dk = os.path.join(d, "deck.k")
+        L = read(dk).split("\n")
+        out_l, moved, blk = [], [], None
+        for l in L:
+            if l.startswith("*"):
+                blk = l.split()[0].upper()
+            if blk == "*ELEMENT_SOLID" and not l.startswith(("*", "$")) and l.strip() and int(l[8:16]) == 3 and len(moved) < 4:
+                moved.append(l)
+                continue
+            out_l.append(l)
+        orth = ["*ELEMENT_SOLID_ORTHO"]
+        for l in moved:
+            orth += [l[:16], l[16:80].rstrip(), "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0), "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)]
+        txt = "\n".join(out_l).replace("*END", "\n".join(orth) + "\n*END", 1)
+        write(dk, txt)
+        AC.reseal(d)
+        AC.keep_only(d, but=(3,))
+        pl = AC.plan_load(d)
+        c, s_ = math.cos(math.radians(30.0)), math.sin(math.radians(30.0))
+        for r in pl["parts"]:
+            if r["pid"] == 3:
+                r["transform"] = [c, -s_, 0.0, 0.0, s_, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+                r["translation"] = [0.0, 0.0, 0.0]
+                r["rotation_deg"] = 30.0
+                r.pop("check", None)
+        AC.plan_save(d, pl)
+        rc, out, rep = AC.apply_case(binary, d)
+        if check("O-8 apply_carryover_plan transform(z 축 30°) — rc 0", rc == 0 and rep.get("ok") is True, (rc, out[-400:], rep.get("problems"))):
+            judge("O-8 apply_carryover_plan transform", dk, os.path.join(d, "deck_applied.k"), 4)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
