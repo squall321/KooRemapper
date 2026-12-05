@@ -4,6 +4,7 @@ import re
 from playwright.sync_api import expect
 
 from conftest import SPHERE_REPORTS
+from harness import FRONT
 
 
 def test_recipe_lifecycle(open_as, stack):
@@ -85,3 +86,20 @@ def test_recipe_lifecycle(open_as, stack):
     expect(page.get_by_role("alert").filter(has_text="내린 레시피입니다")).to_be_visible()
     page.goto(f"/recipes?q={name}")
     expect(page.get_by_text("걸리는 레시피가 없습니다")).to_be_visible()
+
+
+def test_a_candidate_on_a_seed_recipe_says_the_system_admin_registers(open_as, stack):
+    """씨앗 레시피(git — 주인 없음)에 올린 후보는 시스템 관리자가 등록한다 — 상세 화면이 없는 「레시피 주인」 을 말하지 않는다(사용자 결정 12-05
+    「그대로」 · 확인 2-5). 임시 API 는 씨앗을 넣지 않아(--lifespan off) 하니스가 넣는다. 씨앗 자기 코드를 그대로 올리면 앞 판 호환 시험까지
+    지나 후보가 된다 — 판은 뒷정리가 지운다(레시피째 지워지지 않는다)."""
+    seed = "angles_over_threshold"
+    stack.helper("seed-recipes")
+    code = (FRONT.parents[1] / "platform" / "recipes" / seed / "recipe.py").read_text(encoding="utf-8")
+    got = stack.rest("peer", "POST", "/recipes/propose", json_body={"name": seed, "code": code, "meta": {"title": "e2e 씨앗 후보"}})["data"]
+    assert got["status"] == "candidate" and got["version"] >= 2, got           # v1 이면 씨앗이 아니라 새 레시피를 만든 것이다
+    peer = open_as("peer")
+    peer.goto(f"/recipes/{seed}")
+    expect(peer.get_by_role("heading", name=f"레시피 {seed}")).to_be_visible()
+    expect(peer.get_by_text(f"v{got['version']} 은 시스템 관리자가 등록합니다(씨앗 레시피라 주인이 없습니다)")).to_be_visible()
+    expect(peer.get_by_text("레시피 주인 · 시스템 관리자가 등록합니다")).to_have_count(0)
+    expect(peer.get_by_role("button", name="등록(관문)")).to_have_count(0)

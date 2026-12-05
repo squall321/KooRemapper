@@ -11,6 +11,8 @@
   auto done <run_ref> <report.html> 실행 세션에 리포트를 반입하고 후처리 예약을 성공으로
   seed-cae <session_id> <project>   꼬리표 사용자의 세션에 해석 온톨로지 꾸러미(백엔드 시험 픽스처 cae_package_v14_min)를 실은 리포트 하나를
                                     심는다(꾸러미의 원본 HTML sha256 · 각도에 맞춘 행 — 화면 반입으로는 짝이 안 맞는다) → 리포트 id
+  seed-recipes                      리포 씨앗 레시피(platform/recipes — origin git · 주인 없음)를 시험 DB 에 넣는다(API 기동이 하는 일 — 임시 API 는
+                                    --lifespan off 라 넣지 않는다 · 있으면 그대로 · 플랫폼 것이라 뒷정리가 지우지 않는다) → 넣은 수
   cleanup <tag>                     지운다(꼬리표가 `*` 면 e2e_ 사용자 전부 — 멈춘 앞 실행의 찌꺼기)
   count <tag>                       남은 것을 센다
 """
@@ -33,7 +35,7 @@ from sqlalchemy import delete, func, or_, select, text, update  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
 from app.models import (AutoRun, Campaign, ImpactCase, ImpactReport, Job, OntoAlias, PartMap, PersonalAccessToken,  # noqa: E402
-                        Recipe, RecipeRun, ReportBundle, Session, SessionFile, User)
+                        Recipe, RecipeRun, RecipeVersion, ReportBundle, Session, SessionFile, User)
 from app.shared import security  # noqa: E402
 
 DOMAIN = "@kooremapper.test"
@@ -134,6 +136,12 @@ async def auto(cmd: str, ref: str, *rest: str) -> None:
         await db.commit()
 
 
+async def seed_recipes() -> None:
+    from app.modules.recipes import services as recipe_svc
+    async with SessionLocal() as db:
+        print(json.dumps({"added": await recipe_svc.load_exported(db)}))
+
+
 async def seed_cae(session_id: str, project: str) -> None:
     """백엔드 시험(test_cae_attach)과 같은 꼴 — 원본 HTML 파일 행(꾸러미의 sha256) · 리포트 · 각도 행을 심고 꾸러미를 싣는다."""
     import ulid
@@ -170,6 +178,8 @@ async def _owned(db, ids: list[int]) -> dict[str, list]:
         # 레시피는 이름이 전사 하나라 사용자 · 세션 밖에 산다 — 올린 레시피(판 · 실행은 따라 지워진다)와 남의 레시피를 돌린 실행
         "recipes": list((await db.execute(select(Recipe.id).where(Recipe.created_by.in_(ids)))).scalars()),
         "recipe_runs": list((await db.execute(select(RecipeRun.id).where(RecipeRun.user_id.in_(ids)))).scalars()),
+        # 남의(씨앗 따위 — 주인 없음) 레시피에 올린 판 — 레시피째 지워지지 않으니 따로(지운 사용자의 판은 created_by 가 비어 남는다)
+        "recipe_versions": list((await db.execute(select(RecipeVersion.id).where(RecipeVersion.created_by.in_(ids)))).scalars()),
         # 별칭은 붙인 사람의 이메일만 적힌다(관리자 화면이 붙인 것)
         "aliases": list((await db.execute(select(OntoAlias.alias).where(OntoAlias.confirmed_by.in_(emails or [""])))).scalars()),
         "sessions": sids,
@@ -197,6 +207,7 @@ async def cleanup(tag: str) -> None:
     async with SessionLocal() as db:
         got = await _owned(db, [u.id for u in await _users(db, tag)])
         await db.execute(delete(RecipeRun).where(RecipeRun.id.in_(got["recipe_runs"])))
+        await db.execute(delete(RecipeVersion).where(RecipeVersion.id.in_(got["recipe_versions"])))
         await db.execute(delete(Recipe).where(Recipe.id.in_(got["recipes"])))
         if got["aliases"]:
             emails = list((await db.execute(select(User.email).where(User.id.in_(got["users"])))).scalars())
@@ -217,7 +228,7 @@ async def cleanup(tag: str) -> None:
 
 def main(argv: list[str]) -> None:
     cmd, *args = argv
-    fn = {"seed": seed, "worker": worker, "set-subject": set_subject, "auto": auto, "seed-cae": seed_cae, "cleanup": cleanup,
+    fn = {"seed": seed, "worker": worker, "set-subject": set_subject, "auto": auto, "seed-cae": seed_cae, "seed-recipes": seed_recipes, "cleanup": cleanup,
           "count": count}[cmd]
     asyncio.run(fn(*args))
 

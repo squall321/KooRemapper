@@ -422,7 +422,8 @@ function ManageCard({ d }: { d: RecipeDetail }) {
           </div>
         )}
         {myWaiting.length > 0 && (
-          <p className="text-xs text-muted">내가 올린 후보 {myWaiting.map((v) => `v${v.version}`).join(' · ')} 은 레시피 주인 · 시스템 관리자가 등록합니다 —
+          <p className="text-xs text-muted">내가 올린 후보 {myWaiting.map((v) => `v${v.version}`).join(' · ')} 은 {d.origin === 'git'
+            ? '시스템 관리자가 등록합니다(씨앗 레시피라 주인이 없습니다)' : '레시피 주인 · 시스템 관리자가 등록합니다'} —
             그 판으로 돌린 실행과 「쓸모 있었습니다」 평가(관문 근거)는 내가 남길 수 있습니다.</p>
         )}
         {canDeprecate && (
