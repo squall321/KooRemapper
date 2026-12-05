@@ -199,7 +199,7 @@ def test_some_runs_missing_from_the_report_is_a_warning_not_a_refusal():
     pkg = _pkg()
     one = sorted(_cases(pkg))[:1]
     got = _check(pkg, case_keys=set(one))
-    assert got["runs"]["matched"] == 1 and any("이 리포트에 없다" in w for w in got["warnings"])
+    assert got["runs"]["matched"] == 1 and any("이 리포트에 없습니다" in w for w in got["warnings"])
 
 
 def test_each_package_is_checked_with_its_own_version():
@@ -302,7 +302,7 @@ def test_a_failure_mode_split_by_any_unicode_line_boundary_is_refused(sep):
     assert len(f"a{sep}b".splitlines()) == 2, "시험의 전제 — 이 글자는 줄을 나눈다"
     with pytest.raises(op.OntoPackageError) as exc:
         _check(_finding_pkg("0.6", _sha06(), f"solder{sep}joint"))
-    assert "한 줄이 아니다" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
+    assert "한 줄이 아닙니다" in str(exc.value) and "failure_mode" in str(exc.value), str(exc.value)
 
 
 def test_every_shape_rule_we_accept_is_a_one_line_rule():
@@ -363,14 +363,14 @@ def test_a_character_postgres_cannot_store_is_refused_wherever_it_sits(where, ba
     with pytest.raises(op.OntoPackageError) as exc:
         _check(pkg)
     msg = str(exc.value)
-    assert msg.startswith("저장할 수 없는 글자다 — ") and at in msg, msg
+    assert msg.startswith("저장할 수 없는 글자입니다 — ") and at in msg, msg
     assert msg.isprintable() and bad.encode("unicode_escape").decode("ascii") in msg, msg
     if where != "failure_mode":
         old = _pkg()                    # 0.3 꾸러미(고장 종류 칸이 없는 판)도 같은 자리에서 거절한다
         _put(old, where, bad)
         with pytest.raises(op.OntoPackageError) as exc03:
             _check(old)
-        assert str(exc03.value).startswith("저장할 수 없는 글자다"), str(exc03.value)
+        assert str(exc03.value).startswith("저장할 수 없는 글자입니다"), str(exc03.value)
 
 
 def test_a_storable_odd_character_still_passes():
@@ -402,14 +402,14 @@ def test_refusals():
     _bad(lambda p: p.update(format="other"), word="모르는 꾸러미 꼴")
     _bad(lambda p: p["vocabulary"].update(sha256="0" * 64), word="받아들이지 않은 어휘 판")
     _bad(lambda p: None, kw={"report_kind": "impact"}, word="범위")
-    _bad(lambda p: None, kw={"html_sha256": "f" * 64}, word="이 리포트의 꾸러미가 아니다")
-    _bad(lambda p: None, kw={"case_keys": {"Run_other"}}, word="하나도 맞지 않는다")
+    _bad(lambda p: None, kw={"html_sha256": "f" * 64}, word="이 리포트의 꾸러미가 아닙니다")
+    _bad(lambda p: None, kw={"case_keys": {"Run_other"}}, word="하나도 맞지 않습니다")
     _bad(lambda p: _obj(p, "cae_part")["properties"].update(made_up=1), word="어휘에 없는 칸")
     _bad(lambda p: _obj(p, "cae_part")["properties"].update(severity="BAD"), word="어휘의 꼴(enum)")
-    _bad(lambda p: _obj(p, "cae_part")["properties"].update(campaign="nope"), word="꾸러미에 없다")
+    _bad(lambda p: _obj(p, "cae_part")["properties"].update(campaign="nope"), word="꾸러미에 없습니다")
     _bad(lambda p: _obj(p, "cae_part")["properties"].pop("part_id"), word="필수 칸")
     _bad(lambda p: p["relations"][0].update(relation="made_up"), word="모르는 관계")
-    _bad(lambda p: p["relations"][0].update(dst=["cae_part", "part/999999"]), word="꾸러미에 없다")
+    _bad(lambda p: p["relations"][0].update(dst=["cae_part", "part/999999"]), word="꾸러미에 없습니다")
     _bad(lambda p: p["objects"].append(copy.deepcopy(_obj(p, "cae_part"))), word="두 번")
     _bad(lambda p: p["relations"].append(copy.deepcopy(p["relations"][0])), word="duplicate_relation")
 
@@ -540,11 +540,11 @@ def test_a_refusal_is_one_bounded_printable_line():
     assert odd.startswith("duplicate_relation") and odd.isprintable(), repr(odd)
     assert "part/\\x00a\\nb\\udcff" in odd, odd          # 무슨 글자였는지는 풀어 쓴 꼴로 남는다
     long = _refusal(lambda p: _same_relation_twice(p, "part/" + "k" * 20000))
-    assert len(long) <= op.WHY_LIMIT and long.startswith("duplicate_relation") and long.endswith("한 번만 싣는다"), long[:300]
+    assert len(long) <= op.WHY_LIMIT and long.startswith("duplicate_relation") and long.endswith("한 번만 싣습니다"), long[:300]
     older = _refusal(lambda p: _same_object_twice(p, "part/" + "k" * 20000))
-    assert len(older) <= op.WHY_LIMIT and older.startswith("cae_part 'part/kkk") and older.endswith("가 두 번 나온다"), older[:300]
+    assert len(older) <= op.WHY_LIMIT and older.startswith("cae_part 'part/kkk") and older.endswith("가 두 번 나옵니다"), older[:300]
     name = _refusal(lambda p: p["source"]["html"].update(file="a\x00b\n.html"), html_sha256="f" * 64)
-    assert name.isprintable() and "이 리포트의 꾸러미가 아니다" in name, repr(name)
+    assert name.isprintable() and "이 리포트의 꾸러미가 아닙니다" in name, repr(name)
 
 
 def test_an_ordinary_refusal_reads_as_before():
@@ -555,8 +555,8 @@ def test_an_ordinary_refusal_reads_as_before():
         _check(pkg)
     msg = str(exc.value)
     shown = " · ".join(f"{r['relation']} {r['src'][0]} {r['src'][1]} → {r['dst'][0]} {r['dst'][1]}" for r in pkg["relations"][:5])
-    assert msg == ("duplicate_relation — 같은 관계가 두 번 이상 나온다(7곳) — " + shown
-                   + " 외 2 — 만든 쪽은 같은 관계(이름 · 양 끝)를 한 번만 싣는다"), msg
+    assert msg == ("duplicate_relation — 같은 관계가 두 번 이상 나옵니다(7곳) — " + shown
+                   + " 외 2 — 만든 쪽은 같은 관계(이름 · 양 끝)를 한 번만 싣습니다"), msg
 
 
 def _escape_then_cut(text: str, limit: int = op.WHY_LIMIT) -> str:

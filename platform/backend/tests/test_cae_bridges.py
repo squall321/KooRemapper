@@ -2988,7 +2988,7 @@ async def test_a_422_that_names_package_keys_is_one_bounded_printable_line(db):
         msg = r.json().get("message") or ""
         assert r.status_code == 422 and "duplicate_relation" in msg, r.text[:400]
         assert msg.isprintable() and len(msg) <= op.WHY_LIMIT + 40, (len(msg), msg[:300])
-        assert "part/\\x00줄\\n바꿈\\udcff/kkk" in msg and msg.endswith("한 번만 싣는다"), msg[:300]
+        assert "part/\\x00줄\\n바꿈\\udcff/kkk" in msg and msg.endswith("한 번만 싣습니다"), msg[:300]
         assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
     finally:
         await _drop(db, u)

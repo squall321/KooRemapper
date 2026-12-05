@@ -130,8 +130,8 @@ def test_a_korean_glb_name_is_taken():
 
 
 @pytest.mark.parametrize("breaks, word", [
-    ("sha", "sha256 이 manifest 와 다르다"),
-    ("missing", "묶음에 없다"),
+    ("sha", "sha256 이 manifest 와 다릅니다"),
+    ("missing", "묶음에 없습니다"),
     ("extra", "manifest 에 없는 파일"),
 ])
 def test_files_must_match_the_manifest_exactly(breaks, word):
@@ -147,7 +147,7 @@ def test_files_must_match_the_manifest_exactly(breaks, word):
 
 
 def test_every_header_must_carry_the_manifest_key():
-    with pytest.raises(cb.CadBundleError, match="weights.json 열쇠가 manifest 와 다르다"):
+    with pytest.raises(cb.CadBundleError, match="weights.json 열쇠가 manifest 와 다릅니다"):
         _check(*_bundle(weights_key=KEY2))
 
 
@@ -176,12 +176,12 @@ def test_a_file_that_is_not_a_glb_is_refused():
 
 
 def test_a_bundle_of_another_device_is_refused_and_a_partial_one_warns():
-    with pytest.raises(cb.CadBundleError, match="이 리포트의 기기가 아니다"):
+    with pytest.raises(cb.CadBundleError, match="이 리포트의 기기가 아닙니다"):
         _check(*_bundle(parts=((101, 3),)))
     with pytest.raises(cb.CadBundleError, match="파트 표가 없어"):
         _check(*_bundle(), part_ids=set())
     out = _check(*_bundle(parts=((1, 3), (99, 3))))
-    assert out["pids_bundle_only"] == [99] and "리포트에 없다" in out["warnings"][0]
+    assert out["pids_bundle_only"] == [99] and "리포트에 없습니다" in out["warnings"][0]
 
 
 _REAL_ROOT = Path("/data/appdata/step_forge/projects/001a184fed0639fc4477054/export/fe_cad")

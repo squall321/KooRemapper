@@ -624,7 +624,7 @@ async def test_no_package_is_recorded_without_a_warning(db, owner, slurm, field,
 
 @needs_sphere
 @_aio
-@pytest.mark.parametrize("case,word", [("download", "매니페스트와 다르다"), ("pairing", "이 리포트의 꾸러미가 아니다"),
+@pytest.mark.parametrize("case,word", [("download", "매니페스트와 다르다"), ("pairing", "이 리포트의 꾸러미가 아닙니다"),
                                        ("outside", "결과 폴더 밖")])
 async def test_a_package_that_does_not_load_warns_and_keeps_the_report(db, owner, slurm, case, word):
     """꾸러미가 깨져도 리포트 반입 · 잡 성공은 그대로다 — 경고로만 남긴다."""
