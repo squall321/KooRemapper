@@ -719,7 +719,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
             else if (key == "interface_contact") op.interfaceContact = val;
             else if (key == "czm_normal") { try { op.czmNormal = std::stod(val); } catch(...) {} }
             else if (key == "czm_shear") { try { op.czmShear = std::stod(val); } catch(...) {} }
-            else if (key == "drop_height") { try { op.dropHeight = std::stod(val); } catch(...) {} }
+            else if (key == "drop_height") { try { op.dropHeight = std::stod(val); } catch(...) { op.dropHeight = std::nan(""); } }   // 못 읽으면 czm_auto 가 거절한다(J7)
             else if (key == "pid_start") { try { op.pidStart = std::stoi(val); } catch(...) {} }
             // pid_refs 는 rc=1 강제의 유일한 탈출구다 — 읽는 자리가 없어 'warn' 이 통하지 않았다.
             // op 구조체(ModelAssembler 가 읽는 자리)와 검증용 원문 둘 다 채운다.

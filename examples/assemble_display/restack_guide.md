@@ -29,9 +29,9 @@
 
   # 계면 접촉 설정
   interface_contact: tied    # tied | czm | czm_auto (기본: tied)
-  czm_normal: 50.0           # [MPa] CZM 법선 파손 응력 (czm/czm_auto 시 필요)
-  czm_shear:  30.0           # [MPa] CZM 전단 파손 응력 (czm/czm_auto 시 필요)
-  drop_height: 1000.0        # [mm] 낙하 높이 (czm_auto 전용)
+  czm_normal: 50.0           # [MPa] CZM 법선 파손 응력 (czm/czm_auto 시 필요 — 셸 층마다 0 초과, 아니면 rc 1)
+  czm_shear:  30.0           # [MPa] CZM 전단 파손 응력 (czm/czm_auto 시 필요 — 셸 층마다 0 초과, 아니면 rc 1)
+  drop_height: 1000.0        # [mm] 낙하 높이 (czm_auto 전용 — 0 초과 수, 없거나 못 읽으면 rc 1)
 
   layers:
     - ...

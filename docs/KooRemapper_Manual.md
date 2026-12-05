@@ -1597,6 +1597,9 @@ layers:
 | `layers[].pid` | 그 층 `*PART` 의 PID 를 직접 지정 — 이미 쓰는 번호면 **rc=1** | `0`(자동) |
 | `pid_refs` | 빈 파트를 가리키는 자리를 못 옮겼을 때의 종료 코드 — **`strict` / `warn` 만**. `strict` 는 rc=1(덱은 씁니다), `warn` 은 같은 보고 + rc=0 ([아래](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)) | `strict` |
 | `strict_no_write` | `true` 면 `strict` 에서 못 옮긴 자리가 남을 때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로(명령줄 `--strict-no-write` 와 같다 · 2026-12-03 · [아래](#--strict-no-write--못-옮긴-자리가-남으면-아무것도-쓰지-않기-2026-12-03)) | `false` |
+| `interface_contact` | 층 사이 — `tied` · `czm`(`*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE` · FS = `czm_normal` · FD = `czm_shear`) · `czm_auto`(czm + 셸 층 점탄성 카드의 Prony 항과 `drop_height` 로 VC 셈). 접촉 카드는 셸 층의 계면에만 씁니다 | `tied` |
+| `czm_normal` · `czm_shear` · `layers[].czm_normal` · `layers[].czm_shear` | czm · czm_auto 의 파손 응력 [MPa] — **셸 층마다 0 보다 커야 합니다**(층 값이 없으면 op 값). 아니면 rc 1 · 산출 없음 · 층 번호와 키 이름(2026-12-05 · 사용자 결정 — 예전엔 FS · FD 0 을 rc 0 으로 썼다) | `0.0`(층 `-1` = op 값) |
+| `drop_height` | czm_auto 의 낙하 높이 [mm] — **0 보다 큰 수여야 합니다**. 없거나 0 이하이거나 수로 못 읽으면(`abc`) rc 1 · 산출 없음(2026-12-05 — 예전엔 0 으로 두어 VC 0 을 rc 0 으로 썼다) | `0.0` |
 
 > **`element_type` 허용값(2026-09-18 변경)**: `solid`·`tshell`·`shell` **세 값만** 받습니다. 대소문자도 구분해
 > `SOLID` 조차 거절합니다 — `[ERROR] restack: unsupported element_type 'hex' (allowed: solid, tshell, shell)` 와 함께

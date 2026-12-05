@@ -92,7 +92,8 @@ def restack_yaml(mode):
                 "                  %2d 7.850E-09 %s 3.000E-01       0.0       0.0       0.0\n"
                 % (title, t, "        element_type: shell\n" if shell else "", title, mid, e))
     return ("base_model: base_model.k\noutput: rs_%s\noperations:\n  - type: restack\n    target_pid: 1\n"
-            "    direction: z\n    element_type: solid\n    interface_contact: %s\n    layers:\n" % (mode, mode)
+            "    direction: z\n    element_type: solid\n    interface_contact: %s\n%s    layers:\n"
+            % (mode, mode, "    czm_normal: 50.0\n    czm_shear: 30.0\n" if mode != "tied" else "")   # czm 은 셸 층마다 두 값이 필요하다(J7 · 2026-12-05)
             + layer("LOWER", 0.4, 7, "2.100E+05") + layer("SKIN", 0.2, 8, "3.000E+03", shell=True)
             + layer("UPPER", 0.4, 9, "2.100E+05"))
 

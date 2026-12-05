@@ -429,6 +429,8 @@ operations:
           "그 칸에 숫자를 적으면 그 번호를 그대로 쓴다. 이미 쓰이는 번호면 'material MID 90 is already in use -> assigned MID 91' 을 찍고 새 번호를 준다",
           "*MAT_…_TITLE 의 제목 줄은 그대로 두고, 같은 MID 를 가리키는 *MAT_ADD_… 카드도 함께 새 MID 로 바뀐다. 제목 줄이 없으면 [WARN] 을 내고 'Restack Layer N'(layers[].title 이 있으면 그 제목)을 채워 내보낸다. 데이터가 두 줄 이상인 카드(*MAT_RIGID·*MAT_PIECEWISE_LINEAR_PLASTICITY 등)도 마찬가지다 — 제목 자리의 줄이 '빈 칸을 뺀 모든 칸이 수이고 두 칸 이상' 이면 데이터 줄로 보고 제목이 빠진 것으로 판정한다('7075-T6 aluminum' 처럼 글자가 섞인 진짜 제목은 제목으로 남는다). 데이터 줄 자체가 없는 카드는 rc=1",
           "층 카드도 재질 카드 검사를 거친다 — 구조가 깨지면 rc=1, 물성 값 경고(예: PR 0.6)는 [WARN] 이고 그대로 진행한다",
+          "interface_contact: tied(기본) | czm | czm_auto — czm · czm_auto 는 셸 층마다(층 값이 없으면 op 값) czm_normal · czm_shear 가 0 보다 커야 하고,",
+          "  czm_auto 는 drop_height 가 0 보다 큰 수여야 한다 — 아니면 rc 1 · 산출 없음 · 층 번호와 키 이름(2026-12-05 — 예전엔 FS · FD · VC 0 을 rc 0 으로 썼다)",
           "카드는 10칸 고정폭 (블록 들여쓰기를 뺀 뒤 기준). 자유 형식(쉼표)도 된다. 새 SECID 는 자동",
           "새 층 PID 는 layers[].pid 로 층마다 못박거나 op 수준 pid_start 로 자동 발급 시작 번호를 옮길 수 있다(둘 다 없으면 예전처럼 모델 최대 PID + 1). 이미 쓰는 번호를 지정하면 조용히 바꾸지 않고 rc=1 — 'restack: layer 1 pid 2 is already used by this model - choose a free part ID'",
           "입력이 두 줄 포맷(*ELEMENT_SOLID (ten nodes format), 한 요소가 'eid pid' 줄 + 노드 줄)이면 지우는 요소의 노드 줄까지 함께 지우고, 새 층 요소는 표준 한 줄 포맷 *ELEMENT_SOLID 섹션을 따로 열어 쓴다 — 한 섹션에 두 포맷을 섞으면 두 줄로 읽는 쪽이 새 요소의 절반을 노드 줄로 읽는다. *ELEMENT_TSHELL 섹션의 요소도 지운다",

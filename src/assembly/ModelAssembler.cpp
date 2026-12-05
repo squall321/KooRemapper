@@ -4480,6 +4480,30 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         }
     }
 
+    // 0d. ★czm · czm_auto 가 쓰는 값을 지킨다(2026-12-05 · 사용자 결정 J7 (가) — 단독 restack · assemble restack 이 함께 지나는 자리).
+    //     예전엔 「필요」(카탈로그 · 안내서)를 아무도 검사하지 않아 없으면 접촉 카드에 FS · FD 0(실패 식의 분모 · Vol_I *CONTACT
+    //     「If OPTION1 is TIED_SURFACE_TO_SURFACE_FAILURE」) · VC 0(czm_auto 를 고른 뜻이 사라진다)을 rc 0 으로 썼다. 값은 셸 층마다
+    //     접촉 카드에 들어간다(층 값이 없으면 op 값 · 층 값의 음수는 「없음」 표지 -1) — 그래서 셸 층마다 본다
+    if (op.interfaceContact == "czm" || op.interfaceContact == "czm_auto") {
+        const bool autoVc = op.interfaceContact == "czm_auto";
+        std::string bad;
+        auto add = [&bad](const std::string& s) { bad += (bad.empty() ? "" : " · ") + s; };
+        if (autoVc && !(op.dropHeight > 0.0))
+            add(std::isnan(op.dropHeight) ? "drop_height 를 수로 읽지 못했다" : "drop_height 가 없거나 0 이하다");
+        for (size_t li = 0; li < op.layers.size(); ++li) {
+            const auto& L = op.layers[li];
+            if ((L.elementType.empty() ? op.elementType : L.elementType) != "shell") continue;
+            const std::string at = "층 " + std::to_string(li + 1) + "(셸)";
+            if (!((L.czmNormal >= 0.0 ? L.czmNormal : op.czmNormal) > 0.0)) add(at + " 의 czm_normal 이 없거나 0 이하다(층 값이 없으면 op 값)");
+            if (!((L.czmShear >= 0.0 ? L.czmShear : op.czmShear) > 0.0)) add(at + " 의 czm_shear 가 없거나 0 이하다(층 값이 없으면 op 값)");
+        }
+        if (!bad.empty()) {
+            errorMessage_ = "restack: interface_contact " + op.interfaceContact + " 가 쓰는 값이 없다 — " + bad +
+                            " — 출력 파일을 쓰지 않았습니다 / values required by interface_contact are missing";
+            return false;
+        }
+    }
+
     // 1. Collect target part elements
     std::vector<const Element*> partElems;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
