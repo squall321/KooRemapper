@@ -555,6 +555,8 @@ quality:
           "  작업 폴더에 tetgen-tmpfile_skipped.node · .face 를 남겼다. TetGen 이 안 쓴 입력 점도 번호를 지킨다(예전엔 버리며 번호를",
           "  다시 매겨 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다 — 뒤집힌 사면체 · rc 0)",
           "  tetgen 은 patch.surface_move_tolerance 를 쓰지 않는다 — 경계 절점은 늘 그 자리다(-Y · 0 과 0.1 의 산출이 같다, 2026-12-04 잼).",
+          "  localimprove 의 patch.surface_move_tolerance — 굽은 겉면에서 겉면 절점의 접평면 이동이 부피를 바꾼 패치는 겉면 절점을 묶고 한 번",
+          "  다시 돌린다(2026-12-05 · 「Patches re-run pinned: N」 — 그 전엔 부피가 달라진 채 나갔다). 그 옵션은 평평한 겉면에서만 듣는다",
           "  tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<quality_ratio>/<min_dihedral_deg> · 0 = 제한 없음 · 2026-12-04 — 예전엔 읽기만 하고",
           "  넘기지 않아 TetGen 기본 3.5° 로 돌았다)",
           "  TetGen 산출은 패치 쪽만 끼운다(2026-12-05) — TetGen 은 패치 겉면이 두른 곳을 모두 채워 패치가 감싼 다른 파트 · 엉킨 틈까지",

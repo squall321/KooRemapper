@@ -60,6 +60,8 @@ struct RemeshSummary {
     int elementsKept    = 0;   // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 · δ8b 4-2)
     // 쓰기 전 관문 ③ — 끼운 바로 뒤 메시에서 겉면이 패치 겉면과 달라진 패치 수 · 그 면 수(2026-12-05 · δ8b · remesh/TetCheck.h)
     int skinBadPatches  = 0;
+    // 패치마다 검증 ① 에 걸려(굽은 겉면에서 겉면 자유 절점이 옮겨 부피가 달라졌다) 겉면 절점을 묶고 다시 돌린 패치 수(2026-12-05 · F4 (나))
+    int patchRerunPinned = 0;
     long long skinAdded   = 0;
     long long skinMissing = 0;
     int nodesAdded      = 0;

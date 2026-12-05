@@ -19,6 +19,12 @@
        셋을 셋이 쓴다) — 글자 그대로 rc 1 · 산출 없음 · 글에 「셋 넘게 쓰인 면 3」 과 백엔드(말뭉치 893 덱의 진짜 사면체 덱에는 그런 면이
        없었다 — 2026-12-05 H2).
 
+  S-1  굽은 겉면 · patch.surface_move_tolerance 0.05(tetramesh 를 겉면까지 살짝 흔든 덱 · 두 고리 · localimprove) — 겉면 자유 절점이 평균
+       법선의 접평면 안에서 옮겨 굽은 겉면이 두른 부피가 달라진 패치는 겉면 절점을 묶고 한 번 다시 돌린 결과를 끼운다(2026-12-05 · 사용자
+       결정 F4 (나)) — rc 0 · 「Patches re-run pinned: N」(N > 0) · 실패한 패치 0 · 부피 · 겉면 그대로. 예전엔 부피가 달라진 채 나갔고(관문
+       전) 패치마다 검증 ① 만 있던 판에서는 그 패치들이 실패한 패치로 남았다.
+  S-2  평평한 겉면(안쪽만 흔든 Kuhn 6³ · 같은 옵션) — 다시 돌린 패치 0 · 겉면 절점이 옮겨도 제 상자 면 위에 남는다 · 부피 그대로.
+
 usage: test_tetremesh_gate.py <KooRemapper 바이너리>
 """
 import os
@@ -31,7 +37,8 @@ import tempfile
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import test_tetremesh_localimprove as LI  # noqa: E402 — Kuhn 상자
+import test_tetremesh_localimprove as LI  # noqa: E402 — Kuhn 상자 · 흔든 tetramesh · stats
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 
 FAILS, OKS = [], []
 PASS_RE = re.compile(r"쓰기 전 관문 통과 — 부호 부피 합 ([-0-9.e+]+) → ([-0-9.e+]+)\(허용 [^)]*\) · 셋 넘게 쓰인 면 (\d+) · "
@@ -94,6 +101,39 @@ def main():
             check("%s — rc 1 · 산출 없음 · 「쓰기 전 관문 — 리메시 산출이 입력과 어긋나 쓰지 않는다」 · 「셋 넘게 쓰인 면 3」 · 백엔드"
                   % tag, rc == 1 and not os.path.exists(os.path.join(d, name[:-5] + ".k")) and "쓰기 전 관문 — 리메시 산출이 입력과 어긋나" in out
                   and "셋 넘게 쓰인 면 3 " in out and "backend " in out, out[-500:])
+
+        print("S-1  굽은 겉면 · surface_move_tolerance 0.05 — 부피가 달라진 패치는 겉면 절점을 묶고 다시 돌린다(F4)")
+        LI.jiggle_deck(os.path.join(REPO, "examples", "mesh", "tetramesh.k"), os.path.join(d, "curved.k"), 0.05, 0.8, 1)
+        a = LI.stats(os.path.join(d, "curved.k"))
+        for mode in ("node", "face"):
+            name = "s1_%s.yaml" % mode
+            open(os.path.join(d, name), "w").write("model: curved.k\noutput: s1_%s.k\nbackend: localimprove\nring_mode: %s\n"
+                                                   "patch:\n  surface_move_tolerance: 0.05\n" % (mode, mode))
+            rc, out = run(binary, d, "tetremesh", name)
+            m = re.search(r"Patches re-run pinned:\s+(\d+)", out)
+            b = LI.stats(os.path.join(d, "s1_%s.k" % mode)) if rc == 0 else None
+            check("%s 고리 — rc 0 · 다시 돌린 패치 %s · 실패한 패치 0 · 부피 %.9g → %s · 겉면 그대로"
+                  % (mode, m and m.group(1), a["vol"], b and "%.9g" % b["vol"]),
+                  rc == 0 and m is not None and int(m.group(1)) > 0 and "Patches failed" not in out and b is not None
+                  and abs(b["vol"] - a["vol"]) <= 1e-7 * abs(a["vol"]) and b["skin"] == a["skin"] and b["over"] == 0
+                  and "re-run with the surface nodes pinned" in out, out[-500:])
+
+        print("S-2  평평한 겉면 · 같은 옵션 — 다시 돌리지 않고 겉면 절점은 제 면 위에서 옮긴다")
+        LI.kuhn_box(os.path.join(d, "flat.k"), 6, 0.45, 5)
+        a = LI.stats(os.path.join(d, "flat.k"))
+        P0, _ = LI.read_deck_lines(open(os.path.join(d, "flat.k")).read().split("\n"))
+        open(os.path.join(d, "s2.yaml"), "w").write("model: flat.k\noutput: s2.k\nbackend: localimprove\nring_mode: node\n"
+                                                    "patch:\n  surface_move_tolerance: 0.05\n")
+        rc, out = run(binary, d, "tetremesh", "s2.yaml")
+        if check("평평한 겉면 — rc 0 · 다시 돌린 패치 없음", rc == 0 and "Patches re-run pinned" not in out, out[-400:]):
+            b = LI.stats(os.path.join(d, "s2.k"))
+            P1, _ = LI.read_deck_lines(open(os.path.join(d, "s2.k")).read().split("\n"))
+            skin = {v for k in a["skin"] for v in k}
+            moved = [v for v in skin if P1[v][1:] != P0[v][1:]]
+            off = [v for v in moved if not any(P1[v][1 + i] == P0[v][1 + i] and P0[v][1 + i] in (0.0, 6.0) for i in range(3))]
+            check("평평한 겉면 — 겉면 절점 %d 개가 옮겼고 모두 제 상자 면 위(벗어난 것 %d) · 부피 %.9g → %.9g · 겉면 그대로"
+                  % (len(moved), len(off), a["vol"], b["vol"]),
+                  moved and not off and abs(b["vol"] - a["vol"]) <= 1e-7 * abs(a["vol"]) and b["skin"] == a["skin"], off[:3])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

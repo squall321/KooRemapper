@@ -29,15 +29,50 @@ int findMaxElemId(const Mesh& m) {
     return mx;
 }
 
+// 겉면의 자유 절점(patch.surface_move_tolerance > 0 — 추출기 5e 가 풀어 접평면 법선을 준 겉면 절점)인가
+bool surfaceFree(const PatchNode& n) { return !n.isFixed && n.tangentNormal.magnitude() > 1e-9; }
+
 // ★패치마다 검증(2026-12-05 · δ8b). 백엔드가 「됐다」 고 낸 산출이 패치를 그대로 채우지 않으면(remesh/TetCheck.h 의 ① 부호 부피 합
 //   ② 셋 넘게 쓰인 면 ③ 패치 겉면 ④ 패치 밖 솔리드와 겹친 새 면) 그 산출을 끼우지 않는다 — 실패한 패치로 돌린다. 백엔드를 믿고 끼우던 때
 //   TetGen 산출이 rc 0 으로 밖의 요소와 겹친 덱을 냈다. 덱 전체는 tetremesh 가 쓰기 직전에 한 번 더 잰다(관문)
-void rejectUnlessPatchFilled(const RemeshTask& task, RemeshResult& r, const char* backend) {
-    if (!r.success) return;
-    const PatchCheck c = checkPatchResult(task, r);
-    if (c.ok) return;
+// ★① 에 걸렸는데 겉면 자유 절점이 옮겨졌으면 그 절점을 묶고 한 번 다시 돌린 산출을 쓴다(2026-12-05 · 사용자 결정 F4 (나)). 겉면 절점은
+//   평균 법선의 접평면 안에서만 옮기는데(LocalImprove) 굽은 겉면(닿은 삼각형의 법선이 `surface_flatness_deg` 안에서 갈린다)에서는 그 이동이
+//   겉면이 두른 부피를 바꾼다 — 그런 패치를 통째로 잃지 않고(실측 — 겉면까지 흔든 tetramesh · 0.05 에서 node 고리 363 패치 가운데 39)
+//   겉면 절점을 고정한 결과를 끼운다. 그 옵션은 부피가 그대로인 자리(평평한 겉면)에서만 듣는다. 다시 돌린 결과도 네 검사를 모두 지나야 한다
+RemeshResult runChecked(Remesher& backend, const RemeshTask& task, bool& rerunPinned) {
+    rerunPinned = false;
+    RemeshResult r = backend.run(task);
+    if (!r.success) return r;
+    PatchCheck c = checkPatchResult(task, r);
+    if (c.ok) return r;
+    bool moved = false;
+    for (size_t i = 0; i < task.nodes.size() && i < r.nodes.size() && !moved; ++i)
+        moved = surfaceFree(task.nodes[i]) && (r.nodes[i].position - task.nodes[i].position).magnitude() > 0.0;
+    if (!c.volumeOk && moved) {
+        RemeshTask pinned = task;
+        for (PatchNode& n : pinned.nodes) {
+            if (!surfaceFree(n)) continue;
+            n.isFixed = true;
+            n.moveTolerance = 0.0;
+        }
+        RemeshResult again = backend.run(pinned);
+        if (again.success) {
+            const PatchCheck c2 = checkPatchResult(task, again);
+            if (c2.ok) {
+                std::ostringstream m;
+                m.precision(9);
+                m << again.message << " — re-run with the surface nodes pinned (moving them changed the signed volume " << c.volBefore
+                  << " -> " << c.volAfter << ")";
+                again.message = m.str();
+                rerunPinned = true;
+                return again;
+            }
+            c = c2;   // 묶고도 어긋났다 — 그 값을 말한다
+        }
+    }
     r.success = false;
-    r.message = std::string(backend) + ": the result does not fill the patch as it was (" + c.describe() + ") — patch not used";
+    r.message = std::string(backend.name()) + ": the result does not fill the patch as it was (" + c.describe() + ") — patch not used";
+    return r;
 }
 
 // (b0,b1,b2,b3) 가 (a0,a1,a2,a3) 의 짝 치환인가 — 같은 네 절점을 같은 방향(같은 부호 부피)으로 적었나. 절점이 다르면 false
@@ -86,8 +121,8 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
     long long nextElemId = (long long)std::max(findMaxElemId(mesh), elemFloor_) + 1;
 
     for (auto& patch : patches) {
-        RemeshResult r = backend_->run(patch.task);
-        rejectUnlessPatchFilled(patch.task, r, backend_->name());
+        bool rerun = false;
+        RemeshResult r = runChecked(*backend_, patch.task, rerun);
 
         if (r.minJacBefore < s.minJacBefore) s.minJacBefore = r.minJacBefore;
 
@@ -98,8 +133,7 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             warn << "[patch fallback] " << backend_->name() << " failed ("
                  << r.message << "); trying " << fallback_->name();
             s.messages.push_back(warn.str());
-            r = fallback_->run(patch.task);
-            rejectUnlessPatchFilled(patch.task, r, fallback_->name());
+            r = runChecked(*fallback_, patch.task, rerun);
         }
 
         if (!r.success) {
@@ -322,6 +356,7 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
         }
 
         ++s.patchSucceeded;
+        if (rerun) ++s.patchRerunPinned;
         s.messages.push_back("[patch ok] " + std::string(backend_->name()) +
                              ": " + r.message);
         if (r.minJacAfter < s.minJacAfter) s.minJacAfter = r.minJacAfter;
@@ -547,6 +582,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.skinBadPatches  += s.skinBadPatches;
             aggregate.skinAdded       += s.skinAdded;
             aggregate.skinMissing     += s.skinMissing;
+            aggregate.patchRerunPinned += s.patchRerunPinned;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);
             double regionAfter = regionMinScaledJac(mesh, trackedNodeIds);
@@ -581,6 +617,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.skinBadPatches  += s.skinBadPatches;
             aggregate.skinAdded       += s.skinAdded;
             aggregate.skinMissing     += s.skinMissing;
+            aggregate.patchRerunPinned += s.patchRerunPinned;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);
             double regionAfter = regionMinScaledJac(mesh, trackedNodeIds);

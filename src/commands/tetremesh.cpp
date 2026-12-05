@@ -487,6 +487,9 @@ int runTetRemesh(const std::string& configPath,
     if (summary.patchFailed > 0) {
         console.warning("Patches failed: " + std::to_string(summary.patchFailed));
     }
+    // 굽은 겉면에서 겉면 절점이 옮겨 부피가 달라진 패치를 겉면 절점을 묶고 다시 돌렸다(2026-12-05 · 사용자 결정 F4 (나))
+    if (summary.patchRerunPinned > 0)
+        console.keyValue("Patches re-run pinned", std::to_string(summary.patchRerunPinned));
     console.keyValue("Elements removed",  std::to_string(summary.elementsRemoved));
     console.keyValue("Elements added",    std::to_string(summary.elementsAdded));
     // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 — 예전엔 그것도 지우고 새 번호로 끼워 removed · added 에 셌다)

@@ -5400,7 +5400,7 @@ KooRemapper tetremesh <config.yaml>
 | `quality.min_jacobian` | 0.2 | 스케일드 자코비안 하한 |
 | `quality.max_aspect_ratio` | 8.0 | 종횡비 상한 |
 | `ring_mode` (또는 `selection.ring_mode`) | node | `node`(꼭짓점으로 넓힘 — 패치 경계를 다양체로 고친다) \| `face`(면으로 넓힘) |
-| `patch.ring_expand` / `.surface_flatness_deg` / `.surface_move_tolerance` / `.preserve_multi_material` | 2 / 5.0 / 0.0 / true | 패치 확장·평면 판정·이동(0 = 경계 절점 고정 · tetgen 은 늘 고정)·다중재료 보존 |
+| `patch.ring_expand` / `.surface_flatness_deg` / `.surface_move_tolerance` / `.preserve_multi_material` | 2 / 5.0 / 0.0 / true | 패치 확장·평면 판정·이동(0 = 경계 절점 고정 · tetgen 은 늘 고정 · 굽은 겉면에서 부피가 달라진 패치는 겉면 절점을 묶고 다시 돌린다 — 2026-12-05)·다중재료 보존 |
 | `improve.laplacian_iters` / `.max_outer_iters` / `.allow_subdivide` | 5 / 3 / true | (Phase A) 스무딩·반복·나눔(패치 안쪽 모서리를 가운데에서 가른다 — 나아질 때만) |
 | `tetgen.quality_ratio` / `.min_dihedral_deg` | 1.4 / 10.0 | (Phase B) `-q<비>/<각>` — 반경/에지 비 · 최소 이면각(도 · 0 = 제한 없음 · 2026-12-04 부터 넘긴다) |
 
@@ -5538,7 +5538,12 @@ tetramesh(`node` 523.554 → 523.579 · 둘, `face` 둘)에서 TetGen 이 패치
   것부터 가운데에서 갈라 둘레 사면체마다 둘로, 새 절점을 매끄럽게 한 뒤). 뒤집기 · 나눔이 짓는 사면체는 덱의 방향(절점 차례)을 이어받고 모두
   양의 부피여야 받는다 — 부호 부피 합이 그대로이고 겹침이 없다. 나눔은 둘레에 뒤집힌 사면체가 없으면 목표(`quality.min_jacobian`) 밑 사면체
   수도 늘지 않을 때만 받는다(뒤집힌 것을 푸는 나눔은 수가 늘어도 받는다 · 목표를 높게 주면 덜 나눈다).
-- **패치 겉면(경계 삼각형)은 어떤 연산도 바꾸지 않는다** — 겉면 절점은 그 자리(`surface_move_tolerance` 를 주면 평면 위에서만) · 뒤집기 ·
+- **패치 겉면(경계 삼각형)은 어떤 연산도 바꾸지 않는다** — 겉면 절점은 그 자리(`surface_move_tolerance` 를 주면 닿은 겉면 삼각형의 법선이
+  `surface_flatness_deg` 안인 절점만 평균 법선의 접평면 안에서 · 정확히 평평한 겉면에서는 부피가 그대로다. 「5° 안」 의 굽은 겉면에서는 그 이동이
+  겉면이 두른 부피를 바꾼다 — 그런 패치는 패치마다 검증 ① 에 걸려 겉면 절점을 묶고 한 번 다시 돌린 결과를 끼운다(2026-12-05 · 사용자 결정
+  F4 (나) · 화면의 `Patches re-run pinned: N` · 그 패치의 `[patch ok]` 줄에 「re-run with the surface nodes pinned」 · 회귀 `test_tetremesh_gate.py`
+  S-1 · S-2 — 그 전엔 부피가 달라진 채 나갔다 · 겉면까지 살짝 흔든 tetramesh 의 node 고리 −0.0015). 그 옵션은 평평한 겉면에서만 듣고 실패한
+  패치는 늘지 않는다) · 뒤집기 ·
   나눔은 패치 안쪽 면 · 모서리에서만. 이웃과 방향이 맞물리지 않는 사면체(절점 차례가 뒤집힌 덱)와 그 절점은 건드리지 않는다(그대로 뒤집힌
   채 남는다). 패치 밖 요소가 이미 쓰는 모서리는 다시 짓지 않는다 — 엉킨 덱(겉면까지 흔든 tetramesh)에서 같은 네 절점의 사면체가 방향만 반대로
   둘 생겨 셋 넘게 쓰인 면 2 가 났다(TetGen 백엔드는 2026-12-05 부터 그런 산출을 패치마다 검증 ④ 로 막아 실패한 패치로 돌린다 — 위 글).
