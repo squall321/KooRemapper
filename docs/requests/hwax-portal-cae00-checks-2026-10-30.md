@@ -729,6 +729,23 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 | 입구 | 게이트웨이로 `get_guide` 한 번 | `entry` get_guide · `workflows` 5개 · `you.group` 이 그 사람 그룹 |
 | dev 실측(12-02 밤) | 전체 회귀 · 스모크 여섯 · 살아 있는 MCP 실측 | 1243 통과(supervisor_log 넷은 작업 트리 .env 탓 — 주 체크아웃 92 통과) · PASS(도구 130) · 29/29 · 64/64 · 59/59 · 26/26 · 19/19 · get_guide · set_campaign_settings 7/7(틀린 구역이면 아무것도 안 바뀜) |
 
+## 1-23. cae00 — 12-04 긴급 판(원본 리포트 보기 sandbox — 리포트 안 스크립트가 로그인 토큰을 읽던 것)
+새 Drive 판 `dist-20261204-230529Z`(코드 `2c8f730` · 바이너리 그대로 `469424ca` · SIF 다섯 그대로 — 바뀐 파일은 `BUILD_INFO.txt` ·
+`koorm-frontend-dist.tar.gz` 둘). 되돌릴 판 `dist-20261202-232119Z`(코드 `b3e688f`).
+- 받기 — update-all(Drive 판 · main) → DynaForge API 재기동(새 콘솔 묶음을 내려면). **마이그레이션 없음** · MCP · 계산노드 SIF 는 바꿀 것이
+  없다. 보안 고침이라 다음 정기 받기를 기다리지 않기를 권한다.
+- 바뀐 것 — 콘솔 세션 화면의 「원본 리포트 보기」 iframe 에 sandbox(`allow-scripts allow-downloads allow-popups` — `allow-same-origin` 없음)를
+  둔다. 전에는 리포트 HTML 안 스크립트가 콘솔과 같은 원천에서 돌아 브라우저 localStorage 의 로그인 토큰을 읽을 수 있었다 — 리포트를 올릴 수
+  있는 사람이 그 리포트를 연 사람의 권한을 쓸 수 있었다(12-04 콘솔 적대 검토가 재현 · 08-15 부터 있던 결함). 리포트 화면은 그대로 그려진다.
+
+| 확인 | 명령 | 기대값 |
+|---|---|---|
+| 판 | 운영 노드의 DynaForge `/api/health` | `revision` `2c8f730…` · `revision_matches_binary` true · `binary_sha256` `469424ca…` · `published_utc` `2026-12-04T23:05:32Z` |
+| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` | `2c8f730` 이거나 그 뒤 |
+| 마이그레이션 | `bash platform/infra/scripts/migrate.sh` | 「Running upgrade」 줄 없이 「✓ migrations applied」(0029 그대로) |
+| 콘솔(읽기만) | 세션 → 낙하/충격 리포트 줄 펼치기 → 「원본 리포트 보기」 → 브라우저 개발자 도구로 iframe | `sandbox="allow-scripts allow-downloads allow-popups"` · 리포트가 그려짐 |
+| dev 실측(12-04) | 시험 계정 리포트 · 따로 만든 브라우저 문맥 | sandbox 붙음 · 본문 4565 자 그려짐 · iframe 안과 부모 창 localStorage 모두 SecurityError · 보안 원천 null |
+
 ## 2. cae00 — 후처리 예약(7-1) 설정
 `platform/.env`(KooRemapper)에 둘. **값은 화면 · 로그 · 채팅에 붙이지 않는다.**
 ```
