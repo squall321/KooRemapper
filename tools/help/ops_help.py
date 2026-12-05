@@ -549,7 +549,14 @@ quality:
           "  다시 매겨 남의 좌표를 절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다 — 뒤집힌 사면체 · rc 0)",
           "  tetgen 은 patch.surface_move_tolerance 를 쓰지 않는다 — 경계 절점은 늘 그 자리다(-Y · 0 과 0.1 의 산출이 같다, 2026-12-04 잼).",
           "  tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<quality_ratio>/<min_dihedral_deg> · 0 = 제한 없음 · 2026-12-04 — 예전엔 읽기만 하고",
-          "  넘기지 않아 TetGen 기본 3.5° 로 돌았다)"])
+          "  넘기지 않아 TetGen 기본 3.5° 로 돌았다)",
+          "  TetGen 산출은 패치 쪽만 끼운다(2026-12-05) — TetGen 은 패치 겉면이 두른 곳을 모두 채워 패치가 감싼 다른 파트 · 엉킨 틈까지",
+          "  채웠다(가운데가 다른 파트인 Kuhn 6³ — 사면체 1296 → 1339 · 부피 216 → 224 · 셋 넘게 쓰인 면 84 · rc 0). 이제 겉면의 원래 감김으로",
+          "  패치 쪽 영역만 남긴다(「dropped N tets across the patch boundary」)",
+          "끼우기 전에 패치마다 잰다(두 백엔드 · fallback 도 · 2026-12-05) — ① 부호 부피 합 ② 셋 넘게 쓰인 면 0 ③ 패치 겉면 그대로 ④ 새 안쪽",
+          "  면이 패치 밖 솔리드의 면과 같지 않다. 어긋나면 그 패치는 끼우지 않고 실패한 패치로 센다(「the result does not fill the patch as it",
+          "  was (signed volume … -> …, …)」 · fallback 이 있으면 그쪽이 받는다). TetGen 이 원리로 못 채우는 패치(뒤집힌 사면체뿐 — 「nothing",
+          "  lies on the patch side」 · 겉면이 안팎을 못 가름 · 엉킨 덱에서 밖의 면과 같은 새 면)도 같은 길이다(사용자 결정 H1 (가))"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k

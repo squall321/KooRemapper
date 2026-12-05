@@ -22,6 +22,9 @@ namespace remesh {
 //   1. PatchExtractor scans the mesh and emits one Patch per bad-TET cluster
 //   2. For each Patch:
 //        a. invoke backend.run(patch.task)
+//           ★2026-12-05 (δ8b): a result the backend calls a success is checked before splicing
+//           (remesh/TetCheck.h — signed volume, faces used by 3+ tets, patch skin, new faces shared
+//           with solids outside the patch); a result that fails counts as a failed patch (fallback first)
 //        b. if success:
 //             - delete patch.originalElemIds from mesh
 //             - allocate fresh node IDs for newly-added patch nodes

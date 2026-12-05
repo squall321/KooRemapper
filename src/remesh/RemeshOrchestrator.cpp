@@ -1,5 +1,6 @@
 #include "remesh/RemeshOrchestrator.h"
 #include "remesh/LocalImproveRemesher.h"
+#include "remesh/TetCheck.h"
 #include "remesh/TetGenRemesher.h"
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,17 @@ int findMaxElemId(const Mesh& m) {
     int mx = 0;
     for (const auto& kv : m.elements) mx = std::max(mx, kv.first);
     return mx;
+}
+
+// ★패치마다 검증(2026-12-05 · δ8b). 백엔드가 「됐다」 고 낸 산출이 패치를 그대로 채우지 않으면(remesh/TetCheck.h 의 ① 부호 부피 합
+//   ② 셋 넘게 쓰인 면 ③ 패치 겉면 ④ 패치 밖 솔리드와 겹친 새 면) 그 산출을 끼우지 않는다 — 실패한 패치로 돌린다. 백엔드를 믿고 끼우던 때
+//   TetGen 산출이 rc 0 으로 밖의 요소와 겹친 덱을 냈다. 덱 전체는 tetremesh 가 쓰기 직전에 한 번 더 잰다(관문)
+void rejectUnlessPatchFilled(const RemeshTask& task, RemeshResult& r, const char* backend) {
+    if (!r.success) return;
+    const PatchCheck c = checkPatchResult(task, r);
+    if (c.ok) return;
+    r.success = false;
+    r.message = std::string(backend) + ": the result does not fill the patch as it was (" + c.describe() + ") — patch not used";
 }
 
 }  // namespace
@@ -51,6 +63,7 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
 
     for (auto& patch : patches) {
         RemeshResult r = backend_->run(patch.task);
+        rejectUnlessPatchFilled(patch.task, r, backend_->name());
 
         if (r.minJacBefore < s.minJacBefore) s.minJacBefore = r.minJacBefore;
 
@@ -62,6 +75,7 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
                  << r.message << "); trying " << fallback_->name();
             s.messages.push_back(warn.str());
             r = fallback_->run(patch.task);
+            rejectUnlessPatchFilled(patch.task, r, fallback_->name());
         }
 
         if (!r.success) {

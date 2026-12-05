@@ -1,4 +1,5 @@
 #include "remesh/TetGenRemesher.h"
+#include "remesh/TetCheck.h"
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/remesh]]
@@ -268,6 +269,24 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
         result.tets.push_back(pt);
     }
 
+    // 6b. ★겉면 건너편은 버린다(2026-12-05 · δ8b · 사용자 결정 「고친다」). TetGen 은 겉면 삼각형이 두른 곳을 **모두** 채운다 — 패치가
+    //     덮지 않은 곳(패치가 감싼 다른 파트 · 패치에 안 든 요소 · 엉킨 패치의 겉면이 다시 두른 틈)에도 사면체를 지어 밖의 요소와 겹쳤다
+    //     (실측 — 가운데 2×2×2 칸이 다른 파트인 Kuhn 6³ 에서 rc 0 · 부피 216 → 224 · 셋 넘게 쓰인 면 84, 안쪽만 흔든 Kuhn 6³ 의 face
+    //     고리에서 216 → 216.704 · 15). 겉면의 원래 감김으로 패치 쪽 영역만 남긴다(remesh/TetCheck.h). 가를 수 없는 패치(겉면이 스스로
+    //     엇갈린다 · 뒤집힌 사면체뿐이다)는 실패로 돌려준다 — 부른 쪽이 실패한 패치로 다룬다(fallback 이 있으면 그쪽이 받는다). 글에는
+    //     TetGen 이 낸 그대로의 산출을 잰 값(부호 부피 앞 → 뒤 · 셋 넘게 쓰인 면 · 겉면 · 밖과 나눠 쓰는 새 면 — 사용자 결정 H1 (가))을 싣는다
+    const SideFilter side = keepPatchSide(task, result);
+    if (!side.ok) {
+        const PatchCheck raw = checkPatchResult(task, result);
+        result.nodes = task.nodes;
+        result.tets  = task.originalTets;
+        result.success = false;
+        std::ostringstream m;
+        m << "TetGen: " << side.why << " (" << raw.describe() << ") — patch not used (switches: " << switches << ")";
+        result.message = m.str();
+        return result;
+    }
+
     // 7. Final quality.
     double mn = std::numeric_limits<double>::max();
     for (const auto& t : result.tets) mn = std::min(mn, tetScaledJac(result.nodes, t));
@@ -281,8 +300,9 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
         << " -> " << result.tets.size()
         << ", new nodes=" << result.newNodeCount
         << ", scaledJac " << result.minJacBefore
-        << " -> " << result.minJacAfter
-        << " (switches: " << switches << ")";
+        << " -> " << result.minJacAfter;
+    if (side.droppedTets > 0) msg << ", dropped " << side.droppedTets << " tets across the patch boundary";
+    msg << " (switches: " << switches << ")";
     result.message = msg.str();
 
     // tetgenio destructors free both `in` and `out` arrays automatically.

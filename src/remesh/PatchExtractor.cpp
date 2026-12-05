@@ -463,6 +463,38 @@ std::vector<PatchExtractor::Patch> PatchExtractor::extract(const Mesh& mesh) {
             }
             patch.task.outsideEdges.assign(outside.begin(), outside.end());
         }
+        // 패치 밖 솔리드의 삼각 면(절점 셋이 다 패치 절점) — 산출의 안쪽 면이 이것과 같으면 밖 요소와 겹친다(δ8b · 패치마다 검증이 쓴다)
+        {
+            std::set<std::array<int, 3>> outside;
+            for (const auto& [nid, pidx] : origToPatchIdx) {
+                auto it = nodeToElems.find(nid);
+                if (it == nodeToElems.end()) continue;
+                for (int eid : it->second) {
+                    if (patchTets.count(eid)) continue;
+                    const Element& oe = mesh.elements.at(eid);
+                    if (oe.type == ElementType::QUAD4) continue;   // 셸은 솔리드의 면이 아니다
+                    for (const topo::Face& f : topo::facesOf(oe.topoType())) {
+                        // 축퇴한 사변형 면(쐐기 · 사면체를 육면체 꼴로 적은 것)도 절점이 꼭 셋이면 삼각 면이다
+                        std::array<int, 3> key{};
+                        int distinct = 0;
+                        bool inPatch = true;
+                        for (int c = 0; c < f.n && inPatch; ++c) {
+                            auto p = origToPatchIdx.find(oe.nodeIds[f.v[c]]);
+                            if (p == origToPatchIdx.end()) { inPatch = false; break; }
+                            bool seen = false;
+                            for (int d = 0; d < distinct && d < 3; ++d) seen = seen || key[d] == p->second;
+                            if (seen) continue;
+                            if (distinct < 3) key[distinct] = p->second;
+                            ++distinct;
+                        }
+                        if (!inPatch || distinct != 3) continue;
+                        std::sort(key.begin(), key.end());
+                        outside.insert(key);
+                    }
+                }
+            }
+            patch.task.outsideFaces.assign(outside.begin(), outside.end());
+        }
 
         // 5b. node positions
         patch.task.nodes.resize(origToPatchIdx.size());

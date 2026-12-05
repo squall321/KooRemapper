@@ -164,6 +164,7 @@ set(REMESH_SOURCES
     src/remesh/LocalImproveRemesher.cpp
     src/remesh/TetGenRemesher.cpp
     src/remesh/RemeshOrchestrator.cpp
+    src/remesh/TetCheck.cpp
 )
 
 # TetGen integration is OPT-IN due to AGPL v3 license. Default OFF.

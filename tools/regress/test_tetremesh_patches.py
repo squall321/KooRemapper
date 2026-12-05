@@ -33,6 +33,17 @@
     P-7        안쪽 절점 하나를 패치 밖으로 민 상자 — TetGen 이 그 점을 안 쓴다. 스위치 J 없이는 뒤집힌 사면체 6(번호가 밀렸다).
     P-8        tetgen.min_dihedral_deg 를 TetGen 에 넘긴다(-q<비>/<각> · 2026-12-04 δ7b — 예전엔 읽기만 하고 넘기지 않아 0 과 18 의 산출이
                같았다). 흔든 Kuhn 6³ · node 고리 — 18 이 0 보다 최소 이면각 10° 밑 사면체가 적다 · 기본값은 /10.00.
+    P-9 ~ P-11 TetGen 산출은 패치 쪽만 끼운다(2026-12-05 · δ8b · 사용자 결정 「고친다」 · H1 (가)). TetGen 은 패치 겉면 삼각형만 받아 그
+               삼각형들이 두른 곳을 모두 채운다 — 패치가 덮지 않은 곳까지 채운 사면체가 밖의 요소와 겹쳐 rc 0 으로 나갔다. 이제 겉면의 원래
+               감김으로 패치 쪽 영역만 남기고, 끼우기 전에 패치마다 ① 부호 부피 합 ② 셋 넘게 쓰인 면 ③ 패치 겉면 ④ 패치 밖 솔리드와 겹친
+               새 면을 재서 어긋나면 그 패치를 실패로 돌린다(fallback 이 있으면 그쪽이 받는다). 잰 값은 `stats`(test_tetremesh_localimprove).
+    P-9        개재물 — 흔들지 않은 Kuhn 6³ 가운데 2×2×2 칸이 다른 파트(PID 2) · target_pids [1] · min_jacobian 0.95(PID 1 이 한 패치).
+               예전엔 TetGen 이 개재물 자리까지 채워 사면체 1296 → 1339 · 부피 216 → 224 · 셋 넘게 쓰인 면 84(rc 0 · 건강한 덱).
+    P-10       안쪽만 흔든 Kuhn 6³(L-1 의 덱) 두 고리 — 부피 · 겉면 그대로 · 셋 넘게 쓰인 면 0(예전 face 고리 216 → 217.03 · 16).
+    P-11       겉면까지 흔든 tetramesh(L-3 의 덱 · 엉킨 덱) 두 고리 — fallback 없이도 부피 · 겉면 그대로 · 셋 넘게 쓰인 면 0(예전 node 4 ·
+               face 28 · 부피 +0.054 · 겉면 −4). TetGen 이 원리로 못 채우는 패치(뒤집힌 사면체뿐 — 「nothing lies on the patch side」 · 새 안쪽
+               면이 패치 밖 사면체의 면과 같다 — 「faces shared with solids outside the patch」)는 실패한 패치로 남고 글에 잰 값(부호 부피 앞
+               → 뒤 · 셋 넘게 쓰인 면 · 겉면 · 밖과 나눠 쓰는 새 면)을 싣는다. `fallback: localimprove` 를 걸면 실패한 패치 0.
 
 usage: test_tetremesh_patches.py <KooRemapper 바이너리>
 """
@@ -46,6 +57,10 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+import test_tetremesh_localimprove as LI  # noqa: E402 — 재는 뜻의 정본 stats · L-1 · L-3 의 덱
 
 FAILS, OKS, SKIPS = [], [], []
 FACES = ((1, 2, 3), (0, 3, 2), (0, 1, 3), (0, 2, 1))
@@ -204,6 +219,32 @@ def cracked_deck(path, nx, ny, nz, h=(5.0, 7.0, 0.5)):
     open(path, "w").write("\n".join(L) + "\n")
 
 
+def cavity_deck(path, n=6):
+    """흔들지 않은 Kuhn n³ 의 가운데 2×2×2 칸(칸 번호 2 · 3)을 다른 파트(PID 2 — 개재물)로. 나머지는 PID 1(δ8b K1 의 재현 덱)."""
+    kuhn_box(path, n)
+    out, kw = [], None
+    for s in open(path).read().split("\n"):
+        if s.startswith("*"):
+            kw = s.strip()
+            if kw == "*PART":
+                out += ["*PART", "core", "%10d%10d%10d" % (2, 1, 1)]
+        elif kw == "*ELEMENT_SOLID" and s.strip():
+            c = (int(s[:8]) - 1) // 6
+            if all(2 <= v <= 3 for v in (c % n, (c // n) % n, c // (n * n))):
+                s = s[:8] + "%8d" % 2 + s[16:]
+        out.append(s)
+    open(path, "w").write("\n".join(out))
+
+
+def same_mesh(tag, a, b, rc, out):
+    """부호 부피 · 패치 겉면(한 번 쓰인 면) 그대로 · 셋 넘게 쓰인 면 0 — a 입력 · b 산출의 LI.stats."""
+    if not check("%s — rc 0 · 산출" % tag, rc == 0 and b is not None, out[-400:]):
+        return False
+    return check("%s — 부피 %.9g → %.9g · 셋 넘게 쓰인 면 %d · 겉면 +%d −%d"
+                 % (tag, a["vol"], b["vol"], b["over"], len(b["skin"] - a["skin"]), len(a["skin"] - b["skin"])),
+                 abs(b["vol"] - a["vol"]) <= 1e-7 * abs(a["vol"]) and b["over"] == 0 and b["skin"] == a["skin"], out[-600:])
+
+
 def has_tetgen(binary):
     """이 빌드에 TetGen 이 들었나 — TetGen 만 가진 글이 바이너리에 있나(도구가 하는 말과 따로 본다)."""
     with open(binary, "rb") as f:
@@ -256,7 +297,7 @@ def main():
             a, b = deck_body(os.path.join(d, "probe.k")), deck_body(os.path.join(d, "probe_li.k"))
             check("TetGen 없는 빌드 — 산출이 backend: localimprove 와 같다($ Date 줄 빼고 · %s 줄)" % (len(a) if a else "-"),
                   rc2 == 0 and a is not None and a == b, li[-300:])
-            for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8"):
+            for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8", "P-9", "P-10", "P-11"):
                 skip(name, "이 빌드는 TetGen 을 넣지 않았다(KOOREMAPPER_BUILD_TETGEN=OFF)")
         else:
             check("TetGen 든 빌드 — rc 0 · 경고 없음 · TetGen 이 패치를 받았다",
@@ -319,6 +360,54 @@ def main():
                   logs["18"][-300:])
             check("18 이 0 보다 최소 이면각 10° 밑 사면체가 적다(%d < %d) — 값이 산출에 닿는다" % (low["18"], low["0"]),
                   0 <= low["18"] < low["0"])
+
+            print("P-9  개재물(가운데 2×2×2 칸이 다른 파트) — TetGen 이 패치가 감싼 자리를 채우지 않는다")
+            cavity_deck(os.path.join(d, "cav.k"), 6)
+            a = LI.stats(os.path.join(d, "cav.k"))
+            rc, out = run(binary, d, "tetremesh", cfg(d, "cav_t.yaml", "cav.k", "tetgen", "node",
+                                                      "target_pids: [1]\nquality:\n  min_jacobian: 0.95\n"))
+            b = LI.stats(os.path.join(d, "cav_t.k")) if rc == 0 and os.path.exists(os.path.join(d, "cav_t.k")) else None
+            if same_mesh("개재물 · node 고리", a, b, rc, out):
+                check("개재물 — 사면체 %d → %d(예전 1339 · 부피 224 · 셋 넘게 쓰인 면 84) · 「dropped N tets across the patch boundary」"
+                      % (a["n"], b["n"]), b["n"] == a["n"] and re.search(r"dropped \d+ tets across the patch boundary", out), out[-600:])
+
+            print("P-10  안쪽만 흔든 Kuhn 6³(L-1 의 덱) — 두 고리 · fallback 없음")
+            LI.kuhn_box(os.path.join(d, "k666.k"), 6, 0.45, 5)
+            a = LI.stats(os.path.join(d, "k666.k"))
+            for mode in ("face", "node"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "k666_%s.yaml" % mode, "k666.k", "tetgen", mode))
+                outk = os.path.join(d, "k666_%s.k" % mode)
+                same_mesh("%s 고리(예전 face 216 → 217.03 · 셋 넘게 쓰인 면 16)" % mode, a,
+                          LI.stats(outk) if rc == 0 and os.path.exists(outk) else None, rc, out)
+
+            print("P-11  겉면까지 흔든 tetramesh(L-3 의 덱 · 엉킨 덱) — 원리로 못 채우는 패치는 실패한 패치로 · fallback 이 받는다")
+            LI.jiggle_deck(os.path.join(REPO, "examples", "mesh", "tetramesh.k"), os.path.join(d, "tm.k"), 0.5, 0.8, 1)
+            a = LI.stats(os.path.join(d, "tm.k"))
+            kinds = {}
+            for mode in ("node", "face"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "tm_%s.yaml" % mode, "tm.k", "tetgen", mode))
+                outk = os.path.join(d, "tm_%s.k" % mode)
+                same_mesh("%s 고리 · fallback 없음(예전 셋 넘게 쓰인 면 node 4 · face 28)" % mode, a,
+                          LI.stats(outk) if rc == 0 and os.path.exists(outk) else None, rc, out)
+                for line in re.findall(r"\[patch fail\][^\n]*", out):
+                    if "faces shared with solids outside the patch" in line and "does not fill the patch" in line:
+                        m = re.search(r"faces shared with solids outside the patch (\d+)", line)
+                        if m and int(m.group(1)) > 0:
+                            kinds.setdefault("outside", []).append(line)
+                    if "nothing lies on the patch side" in line:
+                        kinds.setdefault("nothing", []).append(line)
+            for k, what in (("outside", "새 안쪽 면이 패치 밖 사면체의 면과 같다(「faces shared with solids outside the patch N」)"),
+                            ("nothing", "뒤집힌 사면체뿐(「nothing lies on the patch side」)")):
+                lines = kinds.get(k, [])
+                check("실패한 패치 — %s %d · 글에 잰 값(「signed volume … -> …」 · 셋 넘게 쓰인 면 · 겉면)" % (what, len(lines)),
+                      lines and all("signed volume" in l and "faces used by more than two tets" in l and "patch skin +" in l for l in lines),
+                      "\n".join(lines[:2]))
+            for mode in ("node", "face"):
+                rc, out = run(binary, d, "tetremesh", cfg(d, "tmfb_%s.yaml" % mode, "tm.k", "tetgen", mode, "fallback: localimprove\n"))
+                outk = os.path.join(d, "tmfb_%s.k" % mode)
+                if same_mesh("%s 고리 · fallback: localimprove" % mode, a, LI.stats(outk) if rc == 0 and os.path.exists(outk) else None, rc, out):
+                    check("%s 고리 · fallback — 실패한 패치 0 · fallback 이 받은 패치 %d" % (mode, out.count("[patch fallback]")),
+                          "Patches failed" not in out and "[patch fail]" not in out and out.count("[patch fallback]") > 0, out[-400:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
