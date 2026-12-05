@@ -1359,6 +1359,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             parsePidRefPolicy(val, op.pidRefs);
                             op.restack.pidRefs = val;       // ModelAssembler 가 읽는 자리
                             op.merge.pidRefs = val;
+                            op.fillet.pidRefs = val;        // fillet 새 파트의 원 PID 참조(G5 · 2026-12-05)
                         } else if (key == "source_pid") {
                             int pid = std::stoi(val);
                             if (op.type == AssemblyOperation::OFFSET) {

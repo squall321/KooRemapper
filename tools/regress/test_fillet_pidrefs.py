@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# fillet 이 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키는 카드에 새 PID 를 더하는지(G5 「더하기」) 보는 회귀 시험(δ8a · 2026-12-05 결정)
+"""fillet 새 파트를 가리키는 카드(사용자 결정 2026-12-05 G5 (라) — restack 의 PIDREF 규칙을 「더하기」 뜻으로).
+
+왜 이 시험이 있나.
+
+  fillet 이 변환 옵션 육면체의 사면체 자식을 새 파트로 옮기면(test_fillet_tet10_part.py) 원 PID 를 가리키던 세트 · 접촉 · 경계 카드는 옮긴 요소를
+  더는 덮지 않는다. 규칙 — 원 PID 가 든 *SET_PART_LIST(_TITLE) · *SET_PART_COLUMN 에는 새 PID 를 더하고(원 PID 는 남긴다 · COLUMN 은 줄 복제),
+  접촉 Card 1 이 원 PID 를 파트로 직접 가리키면 {원 PID, 새 PID} 의 새 파트 세트로 바꾸고 STYP 3 → 2, 그 밖에 원 PID 를 직접 가리키는 카드(스칼라
+  PID 칸 · 칸 뜻이 카드마다 다른 키워드 · *INCLUDE 가 있는 덱)는 덱 머리의 $ KOOREMAPPER-PIDREF 블록에 적고 덱을 쓴 뒤 rc 1(이미 있는 연산 공통 키
+  pid_refs: warn 이면 같은 보고에 rc 0). restack 쪽 글 · 동작은 그대로다.
+
+무엇을 보나(덱 — PID 1 에 뒤집힌 `_H8TOH20` 육면체 · 사면체 자식은 새 PID 3 · PID 2 는 다른 솔리드).
+  G-1 ★*SET_PART_LIST 7(1, 2) → (1, 2, 3) · rc 0 · PIDREF 블록 fillet 낱말(moved)
+  G-2 ★*SET_PART_LIST_TITLE 도 같다
+  G-3 ★*SET_PART_COLUMN — 원 PID 1 줄을 새 PID 3 줄로 복제(칸 A1-A4 그대로)
+  G-4 ★접촉 SSTYP 3 · SSID 1 → 새 *SET_PART_LIST(1, 3) · SSTYP 2 · MSTYP 3 · MSID 2 그대로
+  G-5 접촉 SSTYP 2 · 세트 7(1, 2) — 세트에 3 이 더해지고 접촉 Card 1 은 그대로
+  G-6 ★*DAMPING_PART_MASS 1(스칼라 PID 칸) — 덱을 쓰고 rc 1 · PIDREF 블록 manual · 글은 fillet 낱말
+  G-7 ★같은 덱 + pid_refs: warn(fillet 항목) — rc 0 · 같은 보고 · 「모르는 키」 경고 없음(이미 있는 공통 키)
+  G-8 ★*INCLUDE 가 있는 덱 — PIDREF [ALL] left · rc 1
+  G-9 원 PID 를 가리키는 카드가 없으면 PIDREF 블록 없음 · rc 0
+  G-10 ★restack 의 PIDREF 머리 글은 그대로(「restack/merge 가 비운 PID…」)
+  시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
+
+usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FAILS, OKS = [], []
+PTS = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+INV = (5, 6, 7, 8, 1, 2, 3, 4)
+FIL = "  - type: fillet\n    target_pid: 1\n    radius: 0.001\n    smooth_iter: 0\n    fix_jacobian: true\n"
+
+
+def check(name, cond, detail=""):
+    (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[-700:]))
+    print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
+    return cond
+
+
+def run(binary, d, *args):
+    p = subprocess.run([binary, *args], cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    return p.returncode, p.stdout + p.stderr
+
+
+def write(path, text):
+    with open(path, "w", newline="\n", encoding="utf-8") as f:
+        f.write(text)
+
+
+def deck(extra=(), head=("*KEYWORD",)):
+    pts = PTS + [(x + 1, y, z) for (x, y, z) in PTS]
+    L = list(head) + ["*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *p) for k, p in enumerate(pts)]
+    L += ["*PART", "conv", "%10d%10d%10d" % (1, 1, 1), "*PART", "other", "%10d%10d%10d" % (2, 2, 1),
+          "*SECTION_SOLID", "%10d%10d" % (1, 23), "*SECTION_SOLID", "%10d%10d" % (2, 1),
+          "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.8e-9, 210000.0, 0.3),
+          "*ELEMENT_SOLID_H8TOH20", "%8d%8d" % (1, 1), "".join("%8d" % v for v in INV),
+          "*ELEMENT_SOLID", "%8d%8d" % (2, 2) + "".join("%8d" % (v + 8) for v in range(1, 9))]
+    L += list(extra) + ["*END", ""]
+    return "\n".join(L)
+
+
+def blocks(text):
+    out = []
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            out.append([l.strip(), []])
+            continue
+        if out and not l.startswith("$"):
+            out[-1][1].append(l.rstrip("\r"))
+    return out
+
+
+def one(binary, root, name, text, files=None, item=FIL):
+    d = os.path.join(root, name)
+    os.makedirs(d)
+    write(os.path.join(d, "h.k"), text)
+    for fn, ft in (files or {}).items():
+        write(os.path.join(d, fn), ft)
+    write(os.path.join(d, "f.yaml"), "base_model: h.k\noutput: f\noperations:\n" + item)
+    rc, out = run(binary, d, "assemble", "f.yaml")
+    fk = os.path.join(d, "f.k")
+    t = open(fk, encoding="utf-8").read() if os.path.exists(fk) else ""
+    return rc, out, t
+
+
+def pidref(t):
+    return [l for l in t.split("\n") if l.startswith("$ KOOREMAPPER-PIDREF")]
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    binary = os.path.abspath(sys.argv[1])
+    root = tempfile.mkdtemp(prefix="fillet_pidref_")
+    try:
+        # G-1
+        rc, out, t = one(binary, root, "g1", deck(["*SET_PART_LIST", "%10d" % 7, "%10d%10d" % (1, 2)]))
+        b = blocks(t)
+        check("G-1 rc 0", rc == 0, out[-400:])
+        check("G-1 ★세트 7 에 새 PID 3 을 더한다(1 · 2 는 남김)", ["*SET_PART_LIST", ["%10d" % 7, "%10d%10d" % (1, 2), "%10d" % 3]] in b, b)
+        pr = pidref(t)
+        check("G-1 ★PIDREF 머리 — fillet 낱말 · moved", bool(pr) and "fillet 이 사면체 자식을 새 파트로 옮긴 원 PID" in pr[0] and any("(moved)" in l for l in pr), pr)
+        # G-2
+        rc, out, t = one(binary, root, "g2", deck(["*SET_PART_LIST_TITLE", "my set", "%10d" % 7, "%10d%10d" % (1, 2)]))
+        check("G-2 ★*SET_PART_LIST_TITLE 도 더한다", rc == 0 and ["*SET_PART_LIST_TITLE", ["my set", "%10d" % 7, "%10d%10d" % (1, 2), "%10d" % 3]] in blocks(t), (blocks(t), out[-300:]))
+        # G-3
+        col1 = "%10d%10.3f%10.3f%10.3f%10.3f" % (1, 0.5, 0.0, 0.0, 0.0)
+        rc, out, t = one(binary, root, "g3", deck(["*SET_PART_COLUMN", "%10d" % 7, col1, "%10d%10.3f%10.3f%10.3f%10.3f" % (2, 0.7, 0.0, 0.0, 0.0)]))
+        check("G-3 ★*SET_PART_COLUMN — 원 PID 1 줄 뒤에 새 PID 3 줄(칸 그대로)", rc == 0 and
+              ["*SET_PART_COLUMN", ["%10d" % 7, col1, "%10d" % 3 + col1[10:], "%10d%10.3f%10.3f%10.3f%10.3f" % (2, 0.7, 0.0, 0.0, 0.0)]] in blocks(t), (blocks(t), out[-300:]))
+        # G-4
+        c1 = "%10d%10d%10d%10d" % (1, 2, 3, 3)
+        rc, out, t = one(binary, root, "g4", deck(["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", c1, "%10.1f%10.1f" % (0.2, 0.2), ""]))
+        b = blocks(t)
+        cards = [x[1] for x in b if x[0] == "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"]
+        sets = [x[1] for x in b if x[0] == "*SET_PART_LIST"]
+        nsid = int(cards[0][0][:10]) if cards and cards[0] else -1
+        check("G-4 ★접촉 SSID → 새 파트 세트 · SSTYP 2 · MSID 2 · MSTYP 3 그대로", rc == 0 and cards and cards[0][0][10:40] == "%10d%10d%10d" % (2, 2, 3) and
+              [("%10d" % nsid), "%10d%10d" % (1, 3)] in sets, (cards, sets, out[-300:]))
+        # G-5
+        rc, out, t = one(binary, root, "g5", deck(["*SET_PART_LIST", "%10d" % 7, "%10d%10d" % (1, 2),
+                                                   "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", "%10d%10d%10d%10d" % (7, 2, 2, 3), "%10.1f%10.1f" % (0.2, 0.2), ""]))
+        b = blocks(t)
+        check("G-5 세트에 3 이 더해지고 접촉 Card 1 은 그대로", rc == 0 and ["*SET_PART_LIST", ["%10d" % 7, "%10d%10d" % (1, 2), "%10d" % 3]] in b and
+              [x for x in b if x[0] == "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"][0][1][0] == "%10d%10d%10d%10d" % (7, 2, 2, 3), (b, out[-300:]))
+        # G-6 · G-7
+        damp = ["*DAMPING_PART_MASS", "%10d%10d" % (1, 0)]
+        rc, out, t = one(binary, root, "g6", deck(damp))
+        pr = pidref(t)
+        check("G-6 ★스칼라 PID 칸 — 덱을 쓰고 rc 1 · PIDREF manual · fillet 낱말", rc == 1 and t and any("*DAMPING_PART_MASS (manual)" in l for l in pr) and
+              "새 PID 를 더하지 못한" in out, (rc, pr, out[-500:]))
+        rc, out, t = one(binary, root, "g7", deck(damp), item=FIL + "    pid_refs: warn\n")
+        pr = pidref(t)
+        check("G-7 ★pid_refs: warn — rc 0 · 같은 보고 · 모르는 키 경고 없음", rc == 0 and any("*DAMPING_PART_MASS (manual)" in l for l in pr) and
+              "모르는 키" not in out, (rc, pr, out[-400:]))
+        # G-8
+        inc = "*KEYWORD\n*END\n"
+        rc, out, t = one(binary, root, "g8", deck(head=("*KEYWORD", "*INCLUDE", "inc.k")), files={"inc.k": inc})
+        pr = pidref(t)
+        check("G-8 ★*INCLUDE 가 있는 덱 — PIDREF [ALL] left · rc 1 · 덱은 썼다", rc == 1 and t and any("[ALL]" in l and "(left)" in l for l in pr), (rc, pr, out[-400:]))
+        # G-9
+        rc, out, t = one(binary, root, "g9", deck())
+        check("G-9 원 PID 참조가 없으면 PIDREF 블록 없음 · rc 0", rc == 0 and not pidref(t), (rc, pidref(t), out[-300:]))
+        # G-10 — restack 의 머리 글 그대로
+        d = os.path.join(root, "g10")
+        os.makedirs(d)
+        pts = [(x, y, z) for z in (0.0, 1.0) for y in (0.0, 1.0) for x in (0.0, 1.0)]
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *p) for k, p in enumerate(pts)]
+        L += ["*PART", "p", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 1),
+              "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.8e-9, 210000.0, 0.3),
+              "*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % v for v in (1, 2, 4, 3, 5, 6, 8, 7)),
+              "*DAMPING_PART_MASS", "%10d%10d" % (1, 0), "*END", ""]
+        write(os.path.join(d, "r.k"), "\n".join(L))
+        mat = "        material_card: |\n          *MAT_ELASTIC\n               @MID@  7.85E-09    210000       0.3\n"
+        write(os.path.join(d, "r.yaml"), "base_model: r.k\noutput: o\noperations:\n  - type: restack\n    target_pid: 1\n    direction: z\n    pid_refs: warn\n"
+              "    layers:\n      - thickness: 0.5\n" + mat + "      - thickness: 0.5\n" + mat)
+        rc, out = run(binary, d, "assemble", "r.yaml")
+        t = open(os.path.join(d, "o.k"), encoding="utf-8").read() if os.path.exists(os.path.join(d, "o.k")) else ""
+        pr = pidref(t)
+        check("G-10 ★restack 의 PIDREF 머리 글 그대로(restack/merge 가 비운 PID…)", rc == 0 and pr and
+              "reference(s) — restack/merge 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다" in pr[0] and "fillet" not in "\n".join(pr), (rc, pr, out[-300:]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print()
+    if FAILS:
+        print("FAIL %d / %d" % (len(FAILS), len(FAILS) + len(OKS)))
+        for f in FAILS:
+            print("  -", f[:700])
+        return 1
+    print("ALL PASS — %d 항" % len(OKS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

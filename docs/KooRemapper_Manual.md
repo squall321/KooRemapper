@@ -565,7 +565,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   `_CONTACT` · `_PRINT` 같은 옵션 덧카드는 그대로)입니다. 한 실행의 fillet 여럿은 같은 원 PID 에 같은 새 파트를 다시 씁니다. 원 파트가 강체
   (`*MAT_RIGID` · `*MAT_020`)이거나 `*PART_INERTIA` 면 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 쓰거나(Vol_I *CONSTRAINED_RIGID_BODIES
   Remark 2) 박아 둔 질량 · 관성이 두 벌이 되므로 restack 과 같은 꼴로 종료 코드 1 입니다(사용자 결정 F2-1 — 「fix_jacobian: false 로 끄거나 그 파트를
-  빼고 돌리십시오」). 원 PID 를 가리키던 카드(파트 세트 · 접촉 …)는 아직 그대로입니다(새 파트에 닿게 고치는 규칙은 사용자 결정 G5 로 따로 짓는다). 이 전 판은 자식을 부모 파트에 두어 ELFORM 23
+  빼고 돌리십시오」). 원 PID 를 가리키던 카드는 restack 의 PIDREF 규칙(§12 표 12-3)을 **「더하기」 뜻**으로 따릅니다(사용자 결정 G5 · 2026-12-05) — 원 PID 가 든 `*SET_PART_LIST`(`_TITLE`)에는 새 PID 를 더하고 `*SET_PART_COLUMN` 은 그 줄을 새 PID 로 복제하며(원 PID 는 남긴다), 접촉 Card 1 이 원 PID 를 파트로 직접 가리키면(STYP 3) {원 PID, 새 PID} 의 새 `*SET_PART_LIST` 로 바꾸고 STYP 를 3 → 2 로 고칩니다. 그 밖에 원 PID 를 직접 가리키는 카드(스칼라 PID 칸 — `*DAMPING_PART_*` · `*PART_MOVE` · `*CONSTRAINED_RIGID_BODIES` … · 칸 뜻이 카드마다 다른 키워드 · `*INCLUDE` 가 있는 덱)는 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록에 적고 덱을 쓴 뒤 종료 코드 1 입니다 — 이미 있는 연산 공통 키 `pid_refs: warn` 을 fillet 항목에 주면 같은 보고에 종료 코드 0(새 사용자 키 없음). 보고 글은 「fillet 이 사면체 자식을 새 파트로 옮긴 원 PID …」 이고 restack · merge 의 글 · 동작은 그대로입니다(회귀 `test_fillet_pidrefs.py`). 이 전 판은 자식을 부모 파트에 두어 ELFORM 23
   섹션 아래 `_TET4TOTET10` 이 섰습니다. 솔버로는 재지 못했습니다(라이선스 만료). 회귀 `test_fillet_tet10_part.py`. **restack · merge(assemble · 단독) · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않습니다(층 경계 · 합친 층 · 다시 나눈 사면체) — 2026-12-04 부터 **부모가 모두 같은 키워드 · 덧카드**(같은 변형 · 같은 칸 폭 · 같은
   덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려줍니다(δ6a 설계 「권고대로 모두」 · 회귀 `test_variant_b_rules.py` B-3). 물려주는 꼴은

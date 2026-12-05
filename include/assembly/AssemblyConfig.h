@@ -495,6 +495,7 @@ struct FilletOperation {
     double angleMax = 150.0;         // max dihedral angle (deg) to consider as sharp edge
     bool fixJacobian = true;         // post-fillet: detect negative-J HEX8 → split to TET4 or remove
     int smoothIter = 3;              // Laplacian smoothing iterations for interior nodes (0=off)
+    std::string pidRefs;             // 연산 공통 키 pid_refs(strict | warn) — 사면체 자식을 옮긴 원 PID 를 가리키는 카드 보고의 rc(G5 · 2026-12-05)
 };
 
 struct HFDampOperation {

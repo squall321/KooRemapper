@@ -3356,6 +3356,16 @@ std::string ModelAssembler::buildPidRefHeaderBlock() const {
         else if (f.grade == "maybe") ++maybeN;
     }
     std::ostringstream blk;
+    bool allFillet = true;   // fillet 새 파트(G5)만의 발견이면 그 낱말로(restack · merge 의 글은 바이트 그대로)
+    for (const auto& f : pidRefFindings_) allFillet = allFillet && f.fillet;
+    if (allFillet) {
+        blk << "$ KOOREMAPPER-PIDREF: " << pidRefFindings_.size()
+            << " reference(s) — fillet 이 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키던 자리입니다"
+               " (새 PID 를 더함 " << movedN << ", 못 더함 " << (pidRefFindings_.size() - movedN - maybeN)
+            << ", 확인 안 함 " << maybeN << ")\n";
+        blk << "$ KOOREMAPPER-PIDREF: 등급 moved=이 덱에서 새 PID 를 더했습니다, left=더하지 못했습니다(이유가 붙습니다),"
+               " manual=직접 고치세요, unknown=칸 자리 미확정, maybe=화이트리스트 밖(칸 뜻 미확인 — rc 에는 넣지 않습니다)\n";
+    } else {
     // maybe 는 rc 에 넣지 않으므로 '못 옮김' 에 섞으면 요약과 종료 코드가 어긋나 보인다 — 따로 센다
     blk << "$ KOOREMAPPER-PIDREF: " << pidRefFindings_.size()
         << " reference(s) — restack/merge 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다"
@@ -3363,6 +3373,7 @@ std::string ModelAssembler::buildPidRefHeaderBlock() const {
         << ", 확인 안 함 " << maybeN << ")\n";
     blk << "$ KOOREMAPPER-PIDREF: 등급 moved=이 덱에서 옮겼습니다, left=옮기지 못했습니다(이유가 붙습니다),"
            " manual=직접 고치세요, unknown=칸 자리 미확정, maybe=화이트리스트 밖(칸 뜻 미확인 — rc 에는 넣지 않습니다)\n";
+    }
     blk << "$ KOOREMAPPER-PIDREF: 줄 번호는 이 op 가 읽은 입력 덱 기준입니다"
            "(이 블록과 이관으로 늘어난 줄만큼 아래로 밀려 있습니다)\n";
     for (const auto& f : pidRefFindings_) {
@@ -6104,6 +6115,12 @@ std::string ModelAssembler::strictNoWriteRefusal(std::vector<std::string>& listi
     if (left == 0) return std::string();
     std::istringstream bs(buildPidRefHeaderBlock());
     for (std::string ln; std::getline(bs, ln);) listing.push_back(ln);
+    bool allFillet = true;
+    for (const auto& f : pidRefFindings_) allFillet = allFillet && f.fillet;
+    if (allFillet)   // fillet 새 파트(G5)만의 자리
+        return "--strict-no-write — fillet 이 사면체 자식을 새 파트로 옮긴 원 PID 를 아직 가리키는(새 PID 를 더하지 못한) 자리가 " + std::to_string(left) +
+               " 건 남아 덱 · dynain · IGA 를 하나도 쓰지 않았습니다(목록은 위 $ KOOREMAPPER-PIDREF 줄 · 덱을 쓰고 rc 1 로 끝내려면 플래그를 빼고, "
+               "알고도 넘기려면 pid_refs: warn)";
     return "--strict-no-write — restack/merge 가 비운 PID·지운 요소·지운 노드를 아직 가리키는 자리가 " + std::to_string(left) +
            " 건 남아 덱 · dynain · IGA 를 하나도 쓰지 않았습니다(목록은 위 $ KOOREMAPPER-PIDREF 줄 · 덱을 쓰고 rc 1 로 끝내려면 플래그를 빼고, "
            "알고도 넘기려면 pid_refs: warn)";
@@ -7603,6 +7620,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     if (!pidRefLeft.empty() && pidRefPolicy_ != "warn") {
         size_t shown = std::min<size_t>(pidRefLeft.size(), 3);
         std::ostringstream em;
+        bool allFillet = true;
+        for (const auto* f : pidRefLeft) allFillet = allFillet && f->fillet;
+        if (allFillet)   // fillet 새 파트(G5)만의 자리 — restack · merge 의 글은 그대로
+            em << "fillet 이 사면체 자식을 새 파트로 옮긴 원 PID 를 아직 가리키는(새 PID 를 더하지 못한) 자리가 "
+               << pidRefLeft.size() << " 건 남았습니다 — 덱은 " << outputFile
+               << " 에 썼지만 그대로 풀면 그 조건들이 새 파트에 닿지 않습니다.";
+        else
         em << "restack/merge 가 비운 PID·지운 요소·지운 노드를 아직 가리키는 자리가 "
            << pidRefLeft.size() << " 건 남았습니다 — 덱은 " << outputFile
            << " 에 썼지만 그대로 풀면 그 조건들이 아무 일도 하지 않습니다.";
@@ -19094,6 +19118,8 @@ static const int HEX8_TO_TET4[5][4] = {
 bool ModelAssembler::applyFillet(const FilletOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "fillet")) return false;
+    // 연산 공통 키 pid_refs — 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키는 카드 보고의 rc(G5 · restack · merge 와 같은 키 · 같은 값 검사)
+    if (!op.pidRefs.empty()) pidRefPolicy_ = op.pidRefs;
     // Resolve which PIDs to process
     std::vector<int> pidsToProcess;
     if (!op.targetPids.empty()) {
@@ -20338,6 +20364,7 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
         byPid[addedElements_[it->second].pid].push_back(it->second);
     }
     if (byPid.empty()) return true;
+    std::map<int, int> madeNow;   // 이번에 지은 새 파트(원 PID → 새 PID) — 원 PID 를 가리키는 카드에 새 PID 를 더한다(G5)
     std::vector<std::vector<std::string>> addedLines;   // 앞 op 이 넣은 블록(줄로)
     for (const auto& blk : addedKeywordBlocks_) {
         std::vector<std::string> v;
@@ -20417,13 +20444,265 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
             for (size_t k = 2; k < g.cards.size(); ++k) partBlock += g.cards[k] + "\n";   // 옵션 덧카드(접촉 값 · 출력 · 더미 …)는 그대로
             addedKeywordBlocks_.push_back(secBlock + partBlock);
             made = filletTet10Part_.emplace(orig, std::make_pair(newPid, newSec)).first;
+            madeNow[orig] = newPid;
             infoMessages.push_back("[fillet] 변환 옵션 육면체의 사면체 자식을 새 파트로 옮긴다 — PID " + std::to_string(orig) + " → PID " +
                                    std::to_string(newPid) + "(SECID " + std::to_string(newSec) + " · ELFORM 17 · 제목 「" + ft_tet10Title(g.cards[0]) + "」)");
         }
         for (size_t k : kids) addedElements_[k].pid = made->second.first;
         infoMessages.push_back("[fillet] 사면체 자식 " + std::to_string(kids.size()) + " 개 → PID " + std::to_string(made->second.first));
     }
+    filletPidRefs(madeNow);
     return true;
+}
+
+// ── G5 — 사면체 자식을 옮긴 원 PID 를 가리키는 카드에 새 PID 를 더한다(2026-12-05 · 사용자 결정 (라) · restack PIDREF 의 「더하기」 뜻) ──
+void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
+    if (origToNew.empty()) return;
+    const RsCardWidth rsw(deckFieldWidth(rawLines_));   // LONG 덱이면 칸 20
+    const int cw = static_cast<int>(g_rsCw);
+    auto isOrig = [&](int v) { return v > 0 && origToNew.count(v) > 0; };
+    auto fmt = [&](long long v) { std::ostringstream o; o << std::setw(cw) << v; return o.str(); };
+    auto joinComma = [](const std::vector<std::string>& f) { std::string o; for (size_t k = 0; k < f.size(); ++k) o += (k ? "," : "") + f[k]; return o; };
+    std::vector<PidRefFinding> found;
+    std::set<std::pair<size_t, std::string>> seen;
+    auto add = [&](const std::string& axis, const std::string& kw, size_t li, const char* grade, const std::string& advice) {
+        if (!seen.insert({li, axis}).second) return;
+        PidRefFinding f;
+        f.axis = axis;
+        f.keyword = kw;
+        f.line = static_cast<int>(li) + 1;
+        f.text = rawLines_[li];
+        f.grade = grade;
+        f.advice = advice;
+        f.fillet = true;
+        found.push_back(f);
+    };
+    const auto blocks = rsCollectBlocks(rawLines_);
+    std::vector<bool> handled(blocks.size(), false);
+
+    // 0. *INCLUDE — 그 안은 읽지 않았다(원 PID 를 가리키는 자리가 있어도 새 PID 를 더하지 못한다)
+    {
+        size_t inclFirst = 0;
+        const size_t inclCount = rsCountIncludes(rawLines_, inclFirst);
+        if (inclCount > 0) {
+            PidRefFinding f;
+            f.axis = "ALL";
+            f.keyword = "*INCLUDE";
+            f.line = static_cast<int>(inclFirst) + 1;
+            f.text = rawLines_[inclFirst];
+            f.grade = "left";
+            f.advice = "*INCLUDE " + std::to_string(inclCount) + " 개를 읽지 않았습니다 — 그 안에 사면체 자식을 옮긴 원 PID 를 가리키는 자리가 있어도"
+                       " 새 PID 를 더하지 못합니다. 인클루드를 풀어 한 덱으로 주거나(flatten_includes: true) 그 파일들을 직접 확인하세요";
+            f.fillet = true;
+            found.push_back(f);
+        }
+    }
+
+    // 1. *SET_PART_LIST(_TITLE) — 새 PID 를 더한다(원 PID 는 남긴다) · *SET_PART_COLUMN — 원 PID 줄을 새 PID 로 복제한다
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        if (!rsStarts(b.kw, "*SET_PART")) continue;
+        handled[bi] = true;
+        if (rsHas(b.kw, "_ADD") || rsHas(b.kw, "_INTERSECT")) continue;   // 구성원이 세트 ID 다
+        if (rsHas(b.kw, "_GENERATE")) {                                   // 범위 표기 — 칸 뜻이 다르다
+            for (size_t m = 0; m < b.data.size(); ++m) {
+                const auto f = rsCardFields(rawLines_[b.data[m]]);
+                for (size_t q = 0; q < f.size(); ++q)
+                    if (isOrig(rsIntField(f, q)))
+                        add("PID", b.kw, b.data[m], "unknown", "범위 표기 세트라 새 PID 를 더하지 않았습니다 — 새 PID 를 담도록 범위를 직접 고치세요");
+            }
+            continue;
+        }
+        const size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
+        if (k >= b.data.size()) continue;
+        const int sid = rsIntField(rsCardFields(rawLines_[b.data[k]]), 0);
+        if (rsHas(b.kw, "_COLUMN")) {
+            for (size_t m = k + 1; m < b.data.size(); ++m) {
+                const size_t li = b.data[m];
+                auto f = rsCardFields(rawLines_[li]);
+                const int v = rsIntField(f, 0);
+                if (!isOrig(v)) continue;
+                std::string dup;
+                if (rawLines_[li].find(',') != std::string::npos) { f[0] = std::to_string(origToNew.at(v)); dup = joinComma(f); }
+                else dup = fmt(origToNew.at(v)) + (rawLines_[li].size() > static_cast<size_t>(cw) ? rawLines_[li].substr(static_cast<size_t>(cw)) : std::string());
+                pidRefRewrites_[li] = {rawLines_[li], dup};
+                add("PID", b.kw, li, "moved", "세트 " + std::to_string(sid) + " 에 원 PID " + std::to_string(v) + " 줄을 새 PID " +
+                    std::to_string(origToNew.at(v)) + " 로 복제했습니다(원 줄은 남김 · 칸 A1-A4 그대로)");
+            }
+            continue;
+        }
+        std::vector<int> members;
+        bool comma = false;
+        std::vector<size_t> origLines;
+        for (size_t m = k + 1; m < b.data.size(); ++m) {
+            const auto f = rsCardFields(rawLines_[b.data[m]]);
+            if (rawLines_[b.data[m]].find(',') != std::string::npos) comma = true;
+            bool hit = false;
+            for (size_t q = 0; q < f.size(); ++q) {
+                const int v = rsIntField(f, q);
+                if (v <= 0) continue;
+                members.push_back(v);
+                hit = hit || isOrig(v);
+            }
+            if (hit) origLines.push_back(b.data[m]);
+        }
+        std::vector<int> more;
+        for (int v : members)
+            if (isOrig(v) && std::find(members.begin(), members.end(), origToNew.at(v)) == members.end() &&
+                std::find(more.begin(), more.end(), origToNew.at(v)) == more.end())
+                more.push_back(origToNew.at(v));
+        if (more.empty() || origLines.empty()) continue;
+        const size_t last = b.data.back();
+        std::vector<std::string> rep{rawLines_[last]};
+        for (size_t a = 0; a < more.size(); a += 8) {
+            std::vector<std::string> f;
+            std::string l;
+            for (size_t q = a; q < more.size() && q < a + 8; ++q) { f.push_back(std::to_string(more[q])); l += fmt(more[q]); }
+            rep.push_back(comma ? joinComma(f) : l);
+        }
+        pidRefRewrites_[last] = rep;
+        std::string ml;
+        for (size_t q = 0; q < more.size(); ++q) ml += (q ? "," : "") + std::to_string(more[q]);
+        for (size_t li : origLines)
+            add("PID", b.kw, li, "moved", "세트 " + std::to_string(sid) + " 에 새 PID " + ml + " 를 더했습니다(원 PID 는 남김)");
+    }
+
+    // 2. 접촉 Card 1 — 파트 직접 지정(SSTYP · MSTYP 3)이 원 PID 면 {원 PID, 새 PID} 의 새 *SET_PART_LIST 로 바꾸고 STYP 3 → 2
+    //    (STYP 2 의 파트 세트는 위 1 이 새 PID 를 더했다). Card 1 자리는 contact 정본이 센다(`rsContactCard1`)
+    const auto contactCard1 = rsContactCard1(rawLines_);
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        if (!rsStarts(b.kw, "*CONTACT")) continue;
+        handled[bi] = true;
+        const auto at = contactCard1.find(b.kwLine);
+        if (at == contactCard1.end()) continue;
+        const size_t li = at->second;
+        std::string line = rawLines_[li];
+        const bool comma = line.find(',') != std::string::npos;
+        auto f = rsCardFields(line);
+        std::string how;
+        for (int side = 0; side < 2; ++side) {
+            const int id = rsIntField(f, static_cast<size_t>(side));
+            const int styp = rsIntField(f, static_cast<size_t>(2 + side));
+            if (styp != 3 || !isOrig(id)) continue;
+            const int nsid = bumpId(maxSetId_, "세트 번호");
+            std::ostringstream blk;
+            blk << "*SET_PART_LIST\n" << std::setw(10) << nsid << "\n" << std::setw(10) << id << std::setw(10) << origToNew.at(id) << "\n";
+            addedKeywordBlocks_.push_back(blk.str());
+            if (comma) {
+                while (f.size() < 4) f.push_back("");
+                f[static_cast<size_t>(side)] = std::to_string(nsid);
+                f[static_cast<size_t>(2 + side)] = "2";
+                line = joinComma(f);
+            } else {
+                if (line.size() < static_cast<size_t>(4 * cw)) line.resize(static_cast<size_t>(4 * cw), ' ');
+                line.replace(static_cast<size_t>(side * cw), static_cast<size_t>(cw), fmt(nsid));
+                line.replace(static_cast<size_t>((2 + side) * cw), static_cast<size_t>(cw), fmt(2));
+            }
+            how += std::string(how.empty() ? "" : " · ") + (side == 0 ? "slave" : "master") + " part " + std::to_string(id) + " → 새 파트 세트 " +
+                   std::to_string(nsid) + "(" + std::to_string(id) + ", " + std::to_string(origToNew.at(id)) + ") · " + (side == 0 ? "SSTYP" : "MSTYP") + " 3 → 2";
+        }
+        if (how.empty()) continue;
+        pidRefRewrites_[li] = {line};
+        add("PID", b.kw, li, "moved", how);
+    }
+
+    // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만)
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        for (const auto& sk : kScalarPidKws) {
+            if (!rsStarts(b.kw, sk.prefix)) continue;
+            if (sk.notSet && rsHas(b.kw, "_SET")) continue;
+            handled[bi] = true;
+            const size_t k = rsFirstCard(b.kw);
+            if (k >= b.data.size()) break;
+            const auto f = rsCardFields(rawLines_[b.data[k]]);
+            for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
+                const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));
+                if (isOrig(v))
+                    add("PID", b.kw, b.data[k], "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
+                        " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
+            }
+            break;
+        }
+    }
+
+    // 4. *DATABASE_HISTORY_PART(목록형) · *ELEMENT_MASS
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        const bool histPart = rsStarts(b.kw, "*DATABASE_HISTORY_PART") && !rsHas(b.kw, "_SET");
+        const bool elemMass = rsStarts(b.kw, "*ELEMENT_MASS");
+        if (!histPart && !elemMass) continue;
+        handled[bi] = true;
+        for (size_t m = 0; m < b.data.size(); ++m) {
+            const auto f = rsCardFields(rawLines_[b.data[m]]);
+            for (size_t q = 0; q < f.size(); ++q) {
+                const int v = rsIntField(f, q);
+                if (!isOrig(v)) continue;
+                add("PID", b.kw, b.data[m], "manual", histPart ? "새 PID " + std::to_string(origToNew.at(v)) + " 를 목록에 더하거나 `_SET` 변형으로 바꾸세요"
+                                                              : std::string("집중질량을 새 파트에도 나눌지 직접 정하세요"));
+            }
+        }
+    }
+
+    // 5. 칸 자리를 확정하지 않은 키워드 — 있다는 것만
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        bool match = false;
+        for (const char* p : kUnknownFieldKws) if (rsStarts(b.kw, p)) { match = true; break; }
+        if (!match) continue;
+        handled[bi] = true;
+        for (size_t m = 0; m < b.data.size(); ++m) {
+            const auto f = rsCardFields(rawLines_[b.data[m]]);
+            for (size_t q = 0; q < f.size(); ++q)
+                if (isOrig(rsIntField(f, q))) add("PID", b.kw, b.data[m], "unknown", kAdviceUnknownField);
+        }
+    }
+
+    // 6. 모르는 자리 — 화이트리스트 밖(rc 에 넣지 않는다)
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        if (handled[bi]) continue;
+        const auto& b = blocks[bi];
+        bool skip = false;
+        for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
+        if (skip) continue;
+        for (size_t m = 0; m < b.data.size(); ++m) {
+            const auto f = rsCardFields(rawLines_[b.data[m]]);
+            for (size_t q = 0; q < f.size(); ++q)
+                if (isOrig(rsIntField(f, q)))
+                    add("PID", b.kw, b.data[m], "maybe", "화이트리스트 밖입니다 — 이 줄에 원 PID 값이 있습니다(칸 뜻은 확인하지 않았습니다)");
+        }
+    }
+    applyPidRefRewrites();
+
+    if (found.empty()) return;
+    std::sort(found.begin(), found.end(), [](const PidRefFinding& a, const PidRefFinding& b) { return a.line < b.line; });
+    pidRefFindings_.insert(pidRefFindings_.end(), found.begin(), found.end());
+    size_t movedN = 0, maybeN = 0;
+    for (const auto& f : found) { if (f.grade == "moved") ++movedN; else if (f.grade == "maybe") ++maybeN; }
+    std::ostringstream head;
+    head << "  [WARN] fillet: 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키던 자리 " << found.size() << " 건 — 새 PID 를 더한 것 " << movedN
+         << " 건, 못 더한 것 " << (found.size() - movedN) << " 건 (";
+    bool first = true;
+    for (const auto& [o, n] : origToNew) { head << (first ? "" : ", ") << "PID " << o << " → " << n; first = false; }
+    head << ")";
+    infoMessages.push_back(head.str());
+    const size_t kShow = 20;
+    for (size_t r = 0; r < found.size() && r < kShow; ++r) {
+        const auto& f = found[r];
+        infoMessages.push_back("    [" + f.axis + "] line " + std::to_string(f.line) + " " + f.keyword + " (" + f.grade + "): " + f.advice);
+        infoMessages.push_back("        | " + f.text);
+    }
+    if (found.size() > kShow)
+        infoMessages.push_back("    ... 그 밖 " + std::to_string(found.size() - kShow) + " 건은 출력 덱 머리의 $ KOOREMAPPER-PIDREF 블록에 있습니다");
+    if (maybeN > 0)
+        infoMessages.push_back("    (그 중 모르는 자리 " + std::to_string(maybeN) + " 줄 — 화이트리스트 밖이라 칸 뜻을 확인하지 않았습니다. rc 는 올리지 않습니다)");
+    if (movedN + maybeN < found.size()) {
+        if (pidRefPolicy_ == "warn") infoMessages.push_back("    새 PID 를 더하지 못한 자리가 남았지만 pid_refs: warn 이라 rc=0 으로 끝냅니다(덱은 씁니다).");
+        else infoMessages.push_back("    새 PID 를 더하지 못한 자리가 남아 rc=1 로 끝냅니다(덱은 씁니다). pid_refs: warn 을 주면 같은 보고를 하고 rc=0 으로 끝냅니다.");
+    } else {
+        infoMessages.push_back("    새 PID 를 더하지 못한 자리가 없습니다 — rc=0 으로 끝냅니다.");
+    }
 }
 
 // ============================================================

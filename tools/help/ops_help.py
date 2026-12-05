@@ -913,7 +913,9 @@ material:
           "  새 절점을 옛 자리에 지었다 · rc 0)",
           "fillet 의 야코비안 고침이 변환 옵션 육면체(_H8TOH20 · _H8TOH27 · _H8TOH64)를 나눈 사면체 자식(_TET4TOTET10)은 새 파트 · 섹션으로 간다",
           "  (2026-12-05 · 사용자 결정) — 원 PID 마다 새 PID · SECID(덱에서 가장 큰 번호 다음 · 인클루드까지) · 섹션은 원 Card 1 사본에 ELFORM 17 ·",
-          "  *PART 는 원 블록 사본(제목 뒤 _TET10 · MID 등 · 옵션 덧카드 그대로). 원 파트가 강체 · *PART_INERTIA 면 rc 1(fix_jacobian: false 나 그 파트 빼기)"])
+          "  *PART 는 원 블록 사본(제목 뒤 _TET10 · MID 등 · 옵션 덧카드 그대로). 원 파트가 강체 · *PART_INERTIA 면 rc 1(fix_jacobian: false 나 그 파트 빼기)",
+          "  원 PID 를 가리키던 카드에는 새 PID 를 더한다(G5) — 파트 세트(LIST 는 더하기 · COLUMN 은 줄 복제) · 접촉의 파트 직접 지정은 {원, 새} 새 세트로",
+          "  STYP 3 → 2. 그 밖의 직접 참조 · *INCLUDE 는 $ KOOREMAPPER-PIDREF 에 적고 덱을 쓴 뒤 rc 1 — fillet 항목의 pid_refs: warn 이면 rc 0"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

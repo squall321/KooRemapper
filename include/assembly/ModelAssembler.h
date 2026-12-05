@@ -228,6 +228,7 @@ public:
         std::string text;      // 원문
         std::string grade;
         std::string advice;
+        bool fillet = false;   // fillet 새 파트의 원 PID 를 가리키는 자리(G5 — 「더하기」 뜻 · 보고 글이 다르다)
     };
     const std::vector<PidRefFinding>& getPidRefFindings() const { return pidRefFindings_; }
     // pid_refs: strict(기본) | warn — strict 는 옮기지 못한 참조가 남으면 덱을 쓴 뒤 rc=1 로 끝낸다
@@ -600,7 +601,11 @@ private:
     //   가장 큰 번호 다음) · ELFORM 17 섹션(원 섹션 Card 1 사본) · *PART 는 원 블록 사본(제목 뒤 _TET10 · PID · SECID 만 새 번호). 원 파트가
     //   강체 · *PART_INERTIA 면 rc 1(사용자 결정 F2-1). tetIds — 이번 고침이 지은 사면체 EID
     bool moveFilletTetsToNewParts(const std::vector<int>& tetIds);
-    std::map<int, std::pair<int, int>> filletTet10Part_;   // 원 PID → (새 PID · 새 SECID) — 한 실행의 fillet 여럿이 같은 새 파트를 다시 쓴다
+    std::map<int, std::pair<int, int>> filletTet10Part_;
+    // ★G5(2026-12-05 · 사용자 결정 (라)) — 사면체 자식을 옮긴 원 PID 를 가리키는 카드에 새 PID 를 「더한다」: 파트 세트(LIST · COLUMN)에 더하고, 접촉
+    //   Card 1 의 파트 직접 지정(STYP 3)은 {원 PID, 새 PID} 의 새 파트 세트로(STYP 2), 그 밖의 직접 참조 · *INCLUDE 는 $ KOOREMAPPER-PIDREF 에
+    //   적어 pid_refs(strict 기본)면 덱을 쓴 뒤 rc 1. restack · merge 의 규칙(migrateDeadReferences · scanDeadReferences)과 글 · 동작은 따로다
+    void filletPidRefs(const std::map<int, int>& origToNew);   // 원 PID → (새 PID · 새 SECID) — 한 실행의 fillet 여럿이 같은 새 파트를 다시 쓴다
 
     // Offset operation helpers
     void extractSourceSurface(int sourcePid, std::vector<ShellElement>& surfaceShells);

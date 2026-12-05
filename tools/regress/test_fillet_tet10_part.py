@@ -160,7 +160,9 @@ def main():
         check("T-13 ★*PART_INERTIA — rc 1 · 산출 없음 · 글", rc == 1 and not wrote and "*PART_INERTIA" in out and "fix_jacobian: false" in out, out[-400:])
         # T-14
         inc = "\n".join(["*KEYWORD", "*PART", "inc", "%10d%10d%10d" % (9, 9, 1), "*SECTION_SOLID", "%10d%10d" % (9, 1), "*END", ""])
-        rc, out, t, srt, _ = one(binary, root, "t14", deck(["*PART", "conv", P1], S23, head=("*KEYWORD", "*INCLUDE", "inc.k")), files={"inc.k": inc})
+        # *INCLUDE 가 있는 덱은 G5 가 PIDREF [ALL] left 로 rc 1 — 번호만 보려고 pid_refs: warn(test_fillet_pidrefs.py G-8 이 rc 1 을 본다)
+        rc, out, t, srt, _ = one(binary, root, "t14", deck(["*PART", "conv", P1], S23, head=("*KEYWORD", "*INCLUDE", "inc.k")), files={"inc.k": inc},
+                                 yaml="base_model: h.k\noutput: f\noperations:\n" + FIL % 1 + "    pid_refs: warn\n")
         check("T-14 ★인클루드에 PID 9 · SECID 9 — 새 PID 10 · SECID 10", rc == 0 and tet_pids(t) == {10} and
               ["*PART", ["conv_TET10", "%10d%10d%10d" % (10, 10, 1)]] in blocks(t) and ["*SECTION_SOLID", ["%10d%10d" % (10, 17)]] in blocks(t),
               (blocks(t)[-3:], out[-300:]))
