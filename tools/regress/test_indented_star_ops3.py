@@ -73,6 +73,20 @@ def drop(text, lines):
     return "\n".join(L)
 
 
+def retitle(key, plain, starred, shown=None):
+    """파일 `key` 의 줄 `plain` 을 들여 쓴 `starred` 로 바꾸는 star 와, 산출에서 되돌리는 undo.
+
+    산출에 그 줄이 다른 꼴로 실리면(YAML 블록 글의 들여쓰기가 빠진다) shown=(곧은 판의 줄, 끼운 판의 줄)."""
+    a, b = "\n%s\n" % plain, "\n%s\n" % starred
+    c, d = ("\n%s\n" % shown[0], "\n%s\n" % shown[1]) if shown else (a, b)
+
+    def star(f):
+        if a not in f[key]:
+            raise SystemExit("닻 줄이 없다(사례가 낡았다) — %r" % plain)
+        return dict(f, **{key: f[key].replace(a, b)})
+    return star, (lambda t: t.replace(d, c))
+
+
 def undated(text):
     """쓴 시각 머리줄을 빼고, `$` 진단 주석의 입력 줄 번호(「line 36」 — 끼운 줄만큼 밀린다)를 맞춘다."""
     out = []
@@ -226,16 +240,6 @@ def matdb_cases(B):
         return ("model: m.k\noutput: md.k\ndatabase: db.json\nmat_type: MAT_ELASTIC\n" + ("thermal: true\n" if thermal else "")
                 + ("damping_preset: %s\n" % preset if preset else "") + "materials:\n  - match: \"Steel_Top\"\n")
 
-    def retitle(key, plain, starred):
-        """파일 `key` 의 제목 줄 `plain` 을 들여 쓴 `starred` 로 바꾸는 star 와, 산출에서 되돌리는 undo."""
-        a, b = "\n%s\n" % plain, "\n%s\n" % starred
-
-        def star(f):
-            if a not in f[key]:
-                raise SystemExit("닻 줄이 없다(사례가 낡았다) — %r" % plain)
-            return dict(f, **{key: f[key].replace(a, b)})
-        return star, (lambda t: t.replace(b, a))
-
     # thermal 꺼짐 — 맞춘 MID 1 의 옛 열 카드(TMID 1)는 파트 1 의 TMID 가 가리켜 남는다
     kept = put(cubes.replace(part1, part1t), "*END", th1)
     star, undo = retitle("m.k", "Cube_1", "  *Cube_1")
@@ -268,6 +272,93 @@ def matdb_cases(B):
            ["matdb", "c.yaml"], ["md.k"], lambda t: drop(t, note))
 
 
+# ── assemble 잡것(파트 변종 번호 · 정의 번호 · 재질 카드 도우미 둘 · 점탄성 자동 VC 둘 · elform 2차 셸 짐작) ──────────────────
+def asm_cases(B):
+    def card(*v):
+        return "".join("%10s" % x for x in v)
+
+    hexes = text_of(EX, "disconnect", "two_hex_2part.k")   # 육면체 둘 · 파트 1 · 2(PID 3 은 없다)
+    variant = ["*PART_CONTACT", "contact part", card(3, 1, 1), card("0.0", "0.0", "0.0", "0.0", "0.0", 0, "0.0", "0.0")]
+    star, undo = retitle("m.k", "contact part", "  *contact part")
+    B.pair("★assemble · cur_scanPartVariantIds — 제목이 「  *contact part」 인 `*PART_CONTACT` 의 PID 3 도 쓴 번호다(disconnect czm 의 접착 파트는 PID 4)",
+           {"m.k": put(hexes, "*END", variant),
+            "c.yaml": "base_model: m.k\noutput: out\noperations:\n  - type: disconnect\n    mode: czm\n    target_pid: 0\n"},
+           star, ["assemble", "c.yaml"], ["out.k"], undo)
+
+    # battery 는 기준 덱과 겹치는 번호 족을 옮긴다 — 기준 덱의 곡선 9001 이 제목 있는 블록이어도 그 번호를 피한다(배터리 덱의 곡선이 18002 부터)
+    bat = re.sub(r"^output:.*$", "output: bt", text_of(EX, "battery", "swell", "stacked", "stacked_swell.yaml"), count=1, flags=re.M)
+    box = ["*KEYWORD", "*NODE"] + ["%8d%16.4f%16.4f%16.4f" % (i + 1, i % 2, (i // 2) % 2, i // 4) for i in range(8)]
+    box += ["*ELEMENT_SOLID", "%8d%8d%s" % (1, 1, "".join("%8d" % n for n in range(1, 9))),
+            "*PART", "p", card(1, 1, 1), "*SECTION_SOLID", card(1, 1), "*MAT_ELASTIC", "         1   7.85E-9    210000       0.3",
+            "*DEFINE_CURVE_TITLE", "ramp curve", card(9001), "%20.1f%20.1f" % (0, 0), "%20.1f%20.1f" % (1, 1), "*END"]
+    star, undo = retitle("box.k", "ramp curve", "  *ramp curve")
+    B.pair("★assemble · ma_definedIdsIn — 제목이 「  *ramp curve」 인 `*DEFINE_CURVE_TITLE` 의 번호 9001 도 쓴 번호다(battery 덱의 곡선이 그 번호를 피한다)",
+           {"box.k": "\n".join(box) + "\n", "bat.yaml": bat,
+            "a.yaml": "base_model: box.k\noutput: ba\noperations:\n  - type: battery\n    config: bat.yaml\n"},
+           star, ["assemble", "a.yaml"], ["ba.k", "bt_tier0_phase1.k"], undo)
+
+    # restack 층 재질 카드(YAML 블록 글 — 들여쓰기 10 칸이 카드의 1열)
+    base = text_of(EX, "replace_test", "restack_base.k")
+    restack = text_of(EX, "replace_test", "assemble_restack_test.yaml")
+    elastic = ("          *MAT_ELASTIC\n          $#     mid        ro         e        pr\n"
+               "              MID001  7.85E-09  2.10E+05       0.3\n")
+    if restack.count(elastic) != 2:
+        raise SystemExit("닻 줄이 없다(사례가 낡았다) — restack 예제의 층 1 · 3 재질 카드")
+    titled = restack.replace(elastic, "          *MAT_ELASTIC_TITLE\n          MAT_ELASTIC_TITLE steel\n" + elastic.split("\n", 1)[1], 1)
+    star, undo = retitle("r.yaml", "          MAT_ELASTIC_TITLE steel", "            *MAT_ELASTIC_TITLE steel",
+                         shown=("MAT_ELASTIC_TITLE steel", "  *MAT_ELASTIC_TITLE steel"))
+    B.pair("★restack · matFindDataLines — 재질 카드의 제목 「  *MAT_ELASTIC_TITLE steel」 은 둘째 `_TITLE` 키워드가 아니다(제목 줄을 더 끼우지 않는다)",
+           {"restack_base.k": base, "r.yaml": titled}, star, ["assemble", "r.yaml"], ["restack_result.k"], undo)
+
+    nomat = restack.replace(elastic, "          *COMMENT\n            MAT_ELASTIC\n              MID001  7.85E-09  2.10E+05       0.3\n", 1)
+    star, undo = retitle("r.yaml", "            MAT_ELASTIC", "            *MAT_ELASTIC")
+    B.pair("★restack · matCardFillMissingTitles — 1열 `*MAT` 줄 없는 material_card 의 「  *MAT_ELASTIC」 글은 재질 키워드가 아니다(거절 까닭 「no *MAT keyword line」 · rc 1)",
+           {"restack_base.k": base, "r.yaml": nomat}, star, ["assemble", "r.yaml"], ["restack_result.k"], undo, rc=1,
+           console=lambda out: [l for l in out.split("\n") if l.startswith("[ERROR]")])
+
+    # czm_auto — 셸 층(PSA)의 점탄성 카드에서 Prony 항을 읽어 접촉 카드의 VC 칸을 셈한다
+    def czm(card_text):
+        return ("base_model: restack_base.k\noutput: rs\n\noperations:\n  - type: restack\n    target_pid: 1\n    direction: auto\n"
+                "    element_type: solid\n    interface_contact: czm_auto\n    drop_height: 1000.0\n    czm_normal: 50.0\n    czm_shear: 30.0\n"
+                "    layers:\n      - thickness: 0.45\n        material_card: |\n" + elastic +
+                "      - thickness: 0.1\n        element_type: shell\n        num_elements: 1\n        material_card: |\n" + card_text +
+                "      - thickness: 0.45\n        material_card: |\n" + elastic.replace("MID001", "MID003"))
+    general = ("          *MAT_GENERAL_VISCOELASTIC_TITLE\n          MAT_VISCOELASTIC family note\n"
+               "          $#     mid        ro      bulk       pcf        ef      tref         a         b\n"
+               "              MID002 1.100E-09 8.000E+02       0.0       0.0       0.0       0.0       0.0\n"
+               "          $#    lcid        nt    bstart     tramp     lcidk       ntk   bstartk    trampk\n"
+               "                   0         0       0.0       0.0         0         0       0.0       0.0\n"
+               "          $#      gi     betai        ki    betaki\n"
+               + "".join("           %s %s %s %s\n" % r for r in (("2.000E+00", "1.000E+00", "5.000E+01", "1.000E+00"),
+                                                                ("5.000E+00", "1.000E+01", "1.000E+02", "1.000E+01"),
+                                                                ("1.500E+01", "1.000E+02", "2.500E+02", "1.000E+02"),
+                                                                ("4.000E+01", "1.000E+03", "4.500E+02", "1.000E+03"),
+                                                                ("1.000E+02", "1.000E+04", "3.500E+02", "1.000E+04"))))
+    star, undo = retitle("r.yaml", "          MAT_VISCOELASTIC family note", "            *MAT_VISCOELASTIC family note",
+                         shown=("MAT_VISCOELASTIC family note", "  *MAT_VISCOELASTIC family note"))
+    B.pair("★restack · parsePronyShear(키워드 줄) — 제목 「  *MAT_VISCOELASTIC family note」 는 둘째 점탄성 키워드가 아니다(Prony 다섯 항의 VC 그대로)",
+           {"restack_base.k": base, "r.yaml": czm(general)}, star, ["assemble", "r.yaml"], ["rs.k"], undo)
+
+    simple = ("          *MAT_VISCOELASTIC_TITLE\n          PSA adhesive\n"
+              "          $#     mid        ro      bulk        g0        gi      beta\n"
+              "                  12 1.100E-09 8.000E+02 1.000E+02 1.000E+01 1.000E+04\n")
+    star, undo = retitle("r.yaml", "          PSA adhesive", "            *PSA adhesive", shown=("PSA adhesive", "  *PSA adhesive"))
+    B.pair("★restack · parsePronyShear(데이터 줄 세기) — 제목 「  *PSA adhesive」 도 카드의 한 줄로 센다(제목 꼴이 VC 를 바꾸지 않는다)",
+           {"restack_base.k": base, "r.yaml": czm(simple)}, star, ["assemble", "r.yaml"], ["rs.k"], undo)
+
+    # elform — 셸 블록 안 토큰 9 개 넘는 줄을 2차 셸(QUAD8 · TRIA6)로 짐작해 내림 모드를 고른다
+    tria = text_of(EX, "elform", "simple_tria.k")
+    shell = "*ELEMENT_SHELL\n$#   eid     pid      n1      n2      n3      n4\n       1       1       1       2       3       3\n"
+    if shell not in tria:
+        raise SystemExit("닻 줄이 없다(사례가 낡았다) — simple_tria.k 의 셸 카드")
+    thick = tria.replace(shell, "*ELEMENT_SHELL_THICKNESS\n" + shell.split("\n", 1)[1] +
+                         "$#        thic1           thic2           thic3           thic4\n             0.8             0.9             1.0             0.0\n")
+    note = ["*COMMENT", "  *ELEMENT_SHELL", "  the vendor list once held eight node numbers on this row per shell"]
+    B.pair("★elform · applyElform — `*COMMENT` 글의 「  *ELEMENT_SHELL」 뒤 긴 줄은 2차 셸이 아니다(내림 모드로 삼각 셸의 두께 줄을 고쳐 쓰지 않는다)",
+           {"m.k": thick, "c.yaml": "base_model: m.k\noutput: o\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n"},
+           lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}), ["assemble", "c.yaml"], ["o.k"], lambda t: drop(t, note))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -279,6 +370,7 @@ def main():
         stabilize_cases(B)
         ale_cases(B)
         matdb_cases(B)
+        asm_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()
