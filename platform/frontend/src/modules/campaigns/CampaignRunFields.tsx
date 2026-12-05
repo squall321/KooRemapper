@@ -1,7 +1,8 @@
 // 리포트 반입의 캠페인 런 칸 — 캠페인 고르기(내 캠페인) · 런 열쇠(run_key — 기다리는 런을 제안). 세션 리포트 칸의 「K 한 번에」 와 캠페인 반입 탭이 함께 쓴다
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ingestStatus, listCampaigns } from './api'
+import { ingestStatus } from './api'
+import { useCampaignOptions } from './CampaignChoices'
 
 const PENDING_HINT = 500
 
@@ -16,7 +17,7 @@ export function CampaignRunFields({ campaignId, runKey, onCampaign, onRunKey, fi
   compact?: boolean
 }) {
   const ids = { camp: useId(), run: useId(), list: useId() }
-  const camps = useQuery({ queryKey: ['campaigns', 'pick'], queryFn: () => listCampaigns({ limit: 200, offset: 0 }), enabled: !fixedCampaign, staleTime: 30_000 })
+  const pick = useCampaignOptions({ selected: [campaignId], compact, enabled: !fixedCampaign })
   const pending = useQuery({
     queryKey: ['campaign-ingest', campaignId, 'pending-keys'],
     queryFn: () => ingestStatus(campaignId, { state: 'pending', limit: PENDING_HINT, offset: 0 }),
@@ -29,13 +30,16 @@ export function CampaignRunFields({ campaignId, runKey, onCampaign, onRunKey, fi
   return (
     <>
       {!fixedCampaign && (
-        <div className={row}>
-          <label htmlFor={ids.camp} className={lab}>캠페인</label>
-          <select id={ids.camp} className={box} value={campaignId} onChange={(e) => { onCampaign?.(e.target.value); onRunKey('') }}>
-            <option value="">캠페인 밖(보통 반입)</option>
-            {(camps.data?.campaigns ?? []).map((c) => <option key={c.campaign_id} value={c.campaign_id}>{c.name}{c.project ? ` · ${c.project}` : ''}</option>)}
-          </select>
-        </div>
+        <>
+          <div className={row}>
+            <label htmlFor={ids.camp} className={lab}>캠페인</label>
+            <select id={ids.camp} className={box} value={campaignId} onChange={(e) => { onCampaign?.(e.target.value); onRunKey('') }}>
+              <option value="">캠페인 밖(보통 반입)</option>
+              {pick.options.map((c) => <option key={c.campaign_id} value={c.campaign_id}>{c.name}{c.project ? ` · ${c.project}` : ''}</option>)}
+            </select>
+          </div>
+          <div className={compact ? 'pl-14' : ''}>{pick.controls}</div>
+        </>
       )}
       {(fixedCampaign || campaignId) && (
         <div className={row}>

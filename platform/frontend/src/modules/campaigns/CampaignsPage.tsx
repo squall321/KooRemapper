@@ -129,7 +129,7 @@ function CreateDialog({ open, onClose, onCreated }: { open: boolean; onClose: ()
   const [errors, setErrors] = useState<string[]>([])
   const create = useMutation({
     mutationFn: createCampaign,
-    onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['campaigns'] }); qc.invalidateQueries({ queryKey: ['auto-campaigns'] }); onCreated(c) },
+    onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['campaigns'] }); onCreated(c) },
   })
   const dup = conflictCampaignId(create.error)
   const close = () => { create.reset(); setErrors([]); onClose() }

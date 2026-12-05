@@ -13,7 +13,6 @@ export function useCampaignRefresh(id: string): () => void {
   const qc = useQueryClient()
   return () => {
     qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('campaign') && (q.queryKey[1] === id || q.queryKey[0] === 'campaigns') })
-    qc.invalidateQueries({ queryKey: ['auto-campaigns'] })
   }
 }
 

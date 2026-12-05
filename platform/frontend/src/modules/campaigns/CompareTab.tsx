@@ -8,8 +8,9 @@ import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { label } from '@/shared/lib/labels'
 import {
-  compareCampaigns, configPairs, getPartMap, getSettings, importPartMap, listCampaigns, METRICS, provenance, type Campaign,
+  compareCampaigns, configPairs, getPartMap, getSettings, importPartMap, METRICS, provenance, type Campaign,
 } from './api'
+import { useCampaignOptions } from './CampaignChoices'
 import { parsePartMap } from './parse'
 import { num, PAIRS_VERDICT_LABEL, PAIRS_VERDICT_TONE, SIZE_LABEL } from './labels'
 import { HeaderLine, Section } from './parts'
@@ -35,7 +36,7 @@ function Revision({ campaign: c }: { campaign: Campaign }) {
   const [match, setMatch] = useParam('match')
   const [tol, setTol] = useState('5')
   const [asked, setAsked] = useState(false)
-  const camps = useQuery({ queryKey: ['campaigns', 'pick'], queryFn: () => listCampaigns({ limit: 200, offset: 0 }), staleTime: 30_000 })
+  const pick = useCampaignOptions({ selected: [b], exclude: c.campaign_id })
   const pm = useQuery({ queryKey: ['part-map', map], queryFn: () => getPartMap(map), enabled: !!map, retry: false })
   const ready = !!b && !!map && pm.isSuccess
   const q = useQuery({
@@ -48,12 +49,15 @@ function Revision({ campaign: c }: { campaign: Campaign }) {
     <Section title="리비전 비교 — 이 캠페인(앞) → 다른 캠페인(뒤)">
       <p className="text-xs text-muted">두 리비전을 파트 짝 표로 이어 공통 각도에서 지표 하나를 견줍니다(짝마다 뒤 / 앞 비의 가운데값 · 상위 5 합). 근거가 name 뿐인 짝은 쓰지 않습니다.</p>
       <div className="flex flex-wrap items-end gap-3">
-        <FormField label="뒤 리비전 캠페인" className="w-64">
-          <Select value={b} onChange={(e) => { setB(e.target.value || null); setAsked(false) }}>
-            <option value="">고르기…</option>
-            {(camps.data?.campaigns ?? []).filter((x) => x.campaign_id !== c.campaign_id).map((x) => <option key={x.campaign_id} value={x.campaign_id}>{x.name}{x.dev_rev ? ` · ${x.dev_rev}` : ''}</option>)}
-          </Select>
-        </FormField>
+        <div className="w-64 space-y-1">
+          <FormField label="뒤 리비전 캠페인">
+            <Select value={b} onChange={(e) => { setB(e.target.value || null); setAsked(false) }}>
+              <option value="">고르기…</option>
+              {pick.options.map((x) => <option key={x.campaign_id} value={x.campaign_id}>{x.name}{x.dev_rev ? ` · ${x.dev_rev}` : ''}</option>)}
+            </Select>
+          </FormField>
+          {pick.controls}
+        </div>
         <FormField label="지표" className="w-48">
           <Select value={metric || 'peak_stress'} onChange={(e) => { setMetric(e.target.value === 'peak_stress' ? null : e.target.value); setAsked(false) }}>
             {METRICS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
@@ -66,7 +70,7 @@ function Revision({ campaign: c }: { campaign: Campaign }) {
         </FormField>
         {match === 'angle' && <FormField label="허용치(도)" className="w-24"><Input type="number" min={0.1} max={90} step="any" value={tol} onChange={(e) => { setTol(e.target.value); setAsked(false) }} /></FormField>}
       </div>
-      <PartMapBox mapId={map} onMap={(id) => { setMap(id); setAsked(false) }} fromModel={c.name} toModel={camps.data?.campaigns.find((x) => x.campaign_id === b)?.name ?? ''} />
+      <PartMapBox mapId={map} onMap={(id) => { setMap(id); setAsked(false) }} fromModel={c.name} toModel={pick.options.find((x) => x.campaign_id === b)?.name ?? ''} />
       {pm.isError && <QueryError error={pm.error} what="파트 짝 표를 열지 못했습니다" />}
       <Button variant="primary" disabled={!ready || q.isFetching} onClick={() => { setAsked(true); if (asked) void q.refetch() }}>
         {q.isFetching ? <Spinner /> : <GitCompare size={15} aria-hidden />} 비교

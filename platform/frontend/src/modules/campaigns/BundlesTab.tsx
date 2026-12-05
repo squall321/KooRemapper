@@ -9,9 +9,10 @@ import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { fmtDate } from '@/shared/lib/cn'
 import {
-  BUNDLE_METRICS, buildBundle, bundleDiff, getBundle, latestBundle, listCampaigns,
+  BUNDLE_METRICS, buildBundle, bundleDiff, getBundle, latestBundle,
   type BundleKind, type BundleSpec, type BundleView, type Campaign,
 } from './api'
+import { useCampaignOptions } from './CampaignChoices'
 import { num } from './labels'
 import { Section } from './parts'
 
@@ -54,7 +55,7 @@ function Build({ campaign: c, current, onBuilt }: { campaign: Campaign; current:
   const [others, setOthers] = useState<string[]>([])
   const [nextOf, setNextOf] = useState(false)
   const [errs, setErrs] = useState<string[]>([])
-  const camps = useQuery({ queryKey: ['campaigns', 'pick'], queryFn: () => listCampaigns({ limit: 200, offset: 0 }), staleTime: 30_000 })
+  const pick = useCampaignOptions({ selected: others, exclude: c.campaign_id })
   const build = useMutation({ mutationFn: buildBundle, onSuccess: (b) => onBuilt(b.bundle_id, b.version) })
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x])
   const submit = () => {
@@ -113,11 +114,14 @@ function Build({ campaign: c, current, onBuilt }: { campaign: Campaign; current:
       <div className="flex flex-wrap items-end gap-3">
         <FormField label="기준 시각(그때까지 받은 리포트만 · 비우면 지금)" className="w-72"><Input type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></FormField>
         <FormField label="이름표" className="w-56"><Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={255} /></FormField>
-        <FormField label="함께 담을 다른 캠페인" className="w-72">
-          <Select multiple value={others} onChange={(e) => setOthers(Array.from(e.target.selectedOptions, (o) => o.value))} className="h-20">
-            {(camps.data?.campaigns ?? []).filter((x) => x.campaign_id !== c.campaign_id).map((x) => <option key={x.campaign_id} value={x.campaign_id}>{x.name}</option>)}
-          </Select>
-        </FormField>
+        <div className="w-72 space-y-1">
+          <FormField label="함께 담을 다른 캠페인">
+            <Select multiple value={others} onChange={(e) => setOthers(Array.from(e.target.selectedOptions, (o) => o.value))} className="h-20">
+              {pick.options.map((x) => <option key={x.campaign_id} value={x.campaign_id}>{x.name}</option>)}
+            </Select>
+          </FormField>
+          {pick.controls}
+        </div>
       </div>
       {current && (
         <label className="text-xs flex items-center gap-1.5">

@@ -23,7 +23,6 @@ export function OverviewTab({ campaign: c, onTab }: { campaign: Campaign; onTab:
     mutationFn: () => deleteCampaign(c.campaign_id),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['campaigns'] })
-      qc.invalidateQueries({ queryKey: ['auto-campaigns'] })
       qc.removeQueries({ queryKey: ['campaign', c.campaign_id] })
       navigate('/campaigns', { replace: true, state: { deleted: r.name } })
     },
@@ -122,7 +121,6 @@ function EditDialog({ open, campaign, onClose, onDone }: { open: boolean; campai
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['campaign', campaign.campaign_id] })
       qc.invalidateQueries({ queryKey: ['campaigns'] })
-      qc.invalidateQueries({ queryKey: ['auto-campaigns'] })
       onDone(r.changed.length ? `고쳤습니다 — ${r.changed.join(', ')}` : '바뀐 칸이 없습니다')
     },
   })

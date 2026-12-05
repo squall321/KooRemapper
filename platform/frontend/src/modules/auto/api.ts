@@ -57,7 +57,6 @@ export interface AutoResult {
   finished_at: string | null
   report_id: string | null
 }
-export interface CampaignBrief { campaign_id: string; name: string; project: string | null; dev_rev: string | null; created_at: string }
 
 /** 실패 봉투의 data — {error, detail, missing?}(계약 §0.3). 그런 실패가 아니면 null. */
 export function autoErrorData(e: unknown): { error: string; detail: string; missing?: AutoMissing[] } | null {
@@ -100,9 +99,4 @@ export async function autoResult(runRef: string): Promise<AutoResult> {
 export async function autoCancel(runRef: string): Promise<{ run_ref: string; state: string }> {
   const { data } = await api.post(`/auto/runs/${encodeURIComponent(runRef)}/cancel`)
   return unwrap<{ run_ref: string; state: string }>(data)
-}
-/** 판정에 쓸 내 캠페인(만든 사람만 본다) — 최근 것부터 */
-export async function myCampaigns(): Promise<{ total: number; campaigns: CampaignBrief[] }> {
-  const { data } = await api.get('/campaigns', { params: { limit: 200 } })
-  return unwrap<{ total: number; campaigns: CampaignBrief[] }>(data)
 }

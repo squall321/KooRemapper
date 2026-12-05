@@ -14,10 +14,11 @@ import { errorMessage } from '@/shared/api/client'
 import { cn, fmtDate } from '@/shared/lib/cn'
 import { SessionPicker } from '@/modules/sessions/SessionPicker'
 import {
-  autoCancel, autoCheck, autoErrorData, autoProfiles, autoResult, autoRuns, autoStatus, autoSubmit, myCampaigns,
+  autoCancel, autoCheck, autoErrorData, autoProfiles, autoResult, autoRuns, autoStatus, autoSubmit,
   type AutoCheck, type AutoMissing, type AutoRun, type AutoState, type AutoSubject, type AutoSubmitted,
 } from './api'
 import { useIdemKey } from './idem'
+import { useCampaignOptions } from '@/modules/campaigns/CampaignChoices'
 
 // 실행 상태 다섯 낱말(계약) · 판정 — 화면 이름(원래 낱말은 툴팁)
 const STATE_LABEL: Record<AutoState, string> = { queued: '대기', running: '실행 중', done: '끝남', failed: '실패', cancelled: '취소됨' }
@@ -65,10 +66,10 @@ export function AutoPage() {
 function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: string; initialCampaign: string; onSession: (id: string) => void; onRun: (runRef: string) => void }) {
   const qc = useQueryClient()
   const profiles = useQuery({ queryKey: ['auto-profiles'], queryFn: autoProfiles, staleTime: 60_000 })
-  const camps = useQuery({ queryKey: ['auto-campaigns'], queryFn: myCampaigns, staleTime: 60_000 })
   const session = useQuery({ queryKey: ['session', sessionId], queryFn: () => getSession(sessionId), enabled: !!sessionId, retry: false })
   const [profile, setProfile] = useState('')
   const [campaign, setCampaign] = useState(initialCampaign)
+  const camps = useCampaignOptions({ selected: [campaign] })            // 판정에 쓸 내 캠페인 — 찾기 · 쪽(첫 200 개에 갇히지 않게)
   const [checked, setChecked] = useState<{ key: string; out: AutoCheck } | null>(null)
   const [submitted, setSubmitted] = useState<AutoSubmitted[]>([])
   const [err, setErr] = useState<string | null>(null)
@@ -161,18 +162,19 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
           <FormField label="③ 판정 캠페인(선택) — 그 캠페인의 기준값 묶음으로 통과 · 불합격을 냅니다" className="max-w-md">
             <Select value={campaign} onChange={(e) => setCampaign(e.target.value)}>
               <option value="">판정 없이(수치만 — 판정 없음)</option>
-              {(camps.data?.campaigns ?? []).map((c) => (
+              {camps.options.map((c) => (
                 <option key={c.campaign_id} value={c.campaign_id}>{c.name}{c.project ? ` · ${c.project}` : ''}{c.dev_rev ? ` ${c.dev_rev}` : ''}</option>
               ))}
             </Select>
           </FormField>
+          <div className="max-w-md">{camps.controls}</div>
           <div className="flex flex-wrap gap-x-4 text-xs">
             {campaign
               ? <Link to={`/campaigns/${campaign}?tab=settings`} className="text-primary hover:underline">이 캠페인의 기준값 보기 · 고치기 →</Link>
               : <span className="text-muted">판정하려면 캠페인 설정 탭에서 기준값을 둡니다.</span>}
             <Link to="/campaigns" className="text-primary hover:underline">캠페인 목록 →</Link>
           </div>
-          {camps.isError && <QueryError error={camps.error} onRetry={() => camps.refetch()} what="캠페인 목록을 불러오지 못했습니다" />}
+
         </section>
 
         {/* ④ 확인 */}
