@@ -4,6 +4,7 @@
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/ElementCardLayout.h"   // scalarNodeMaxIdFile — 스칼라 절점 번호 위로 낸다
+#include "parser/ElemRefScan.h"   // 지운 사면체를 가리키는 카드(2026-12-05 · H3)
 #include "commands/tetremesh.h"
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
@@ -25,6 +26,7 @@
 #include <string>
 #include <utility>
 #include <map>
+#include <set>
 #include <vector>
 
 // Knowledge graph (lat.md):
@@ -337,6 +339,11 @@ int runTetRemesh(const std::string& configPath,
     const auto shellsRead = shellFingerprint(mesh);
     // 쓰기 전 관문(아래)이 견줄 입력 값 — 메시를 바꾸기 전에 잰다(report_only 는 쓰지 않으니 재지 않는다)
     const TetMeshStats statsRead = cfg.reportOnly ? TetMeshStats{} : tetMeshStats(mesh);
+    // 읽은 사면체 번호 — 쓰기 전에 사라진 번호(정말 바뀐 사면체 — 안 바뀐 것은 번호 그대로다)를 가리키는 카드를 알린다(H3)
+    std::set<int> tetsRead;
+    if (!cfg.reportOnly)
+        for (const auto& [eid, e] : mesh.elements)
+            if (e.type == ElementType::TET4) tetsRead.insert(eid);
     if (splitDeck && !cfg.reportOnly) {
         // 이 op 은 리더가 본 메시만 다시 쓴다 — 메시가 인클루드 안에만 있으면 **빈 덱**이 나간다(실측 rc 0). 주 덱에 메시가
         // 있으면 그것을 고치되 인클루드 안의 메시·카드는 산출에 없다고 말한다.
@@ -547,6 +554,33 @@ int runTetRemesh(const std::string& configPath,
                 return 1;
             }
             console.info("쓰기 전 관문 통과 — " + gate.describe());
+        }
+        // ★지운 사면체를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 H3 (가)) — 산출은 메시만이라 그 카드는 산출에 없다. 쓰는 법대로 원본 덱의
+        //   카드(세트 · 이력 · 초기 응력)를 옮겨 붙이면 없는 요소를 가리킨다 — 목록(키워드 · 줄 · 가리킨 수 · 앞의 번호 몇)을 [WARN] 으로 말하고
+        //   산출은 쓴다(rc 0). 정본 idrefs 가 칸 뜻을 단정하지 못한 솔리드 블록은 수만 말한다. 예전엔 아무 말도 없었다
+        {
+            std::set<int> gone;
+            for (int eid : tetsRead)
+                if (!mesh.elements.count(eid)) gone.insert(eid);
+            const auto refs = KooRemapper::elemrefs::scanDeck(cfg.model, gone, KooRemapper::idrefs::ElemFamily::Solid);
+            if (refs.any()) {
+                std::string ids;
+                size_t k = 0;
+                for (int e : gone) { if (k++ >= 5) { ids += " …"; break; } ids += (k > 1 ? ", " : "") + std::to_string(e); }
+                console.warning("지운 사면체를 가리키는 카드가 덱에 있다 — 산출은 메시만이라 원본 덱의 카드를 옮겨 붙이면 없는 요소를 가리킨다(지운 사면체 " +
+                                std::to_string(gone.size()) + " 개 · EID " + ids + (flat.active() ? " · 줄 번호는 펼친 덱의 줄" : "") + ")");
+                size_t shown = 0;
+                for (const auto& b : refs.blocks) {
+                    if (shown++ >= 20) { console.warning("  · 그 밖 " + std::to_string(refs.blocks.size() - 20) + " 블록"); break; }
+                    console.warning("  · " + KooRemapper::elemrefs::describe(b));
+                }
+                if (refs.unresolvedBlocks > 0) {
+                    std::string kws;
+                    for (const auto& kw : refs.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+                    console.warning("  · 칸 뜻을 단정하지 못한 솔리드 블록 " + std::to_string(refs.unresolvedBlocks) + " 개(" + kws +
+                                    ") — 지운 사면체를 가리키는지 모른다");
+                }
+            }
         }
         KFileWriter writer;
         writer.setNewline(KooRemapper::deck_newline::detect(modelOrig));   // 원본 덱의 개행

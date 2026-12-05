@@ -287,7 +287,10 @@ operations:
           "★맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸이다(2026-12-04) — 부모의 절점 차례를 받아 두께 방향 그대로 · 두께 1/2 · 1/3.",
           "  assemble 의 split 도. 전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다(rc 0)",
           "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 의 자식은 부모 키워드에 · THIC 는 자식 코너에서",
-          "  부모 절점 두께를 보간(사각형 쌍선형 · 삼각형 무게중심) · BETA · MCID · OFFSET 그대로. 전엔 맨 셸로 써 덧카드를 버렸다(rc 0)"])
+          "  부모 절점 두께를 보간(사각형 쌍선형 · 삼각형 무게중심) · BETA · MCID · OFFSET 그대로. 전엔 맨 셸로 써 덧카드를 버렸다(rc 0)",
+          "★쪼개 지운 부모를 가리키는 카드(*SET_SOLID · *SET_SHELL · 이력 · 초기 응력 …)가 있으면 rc 1 · 출력 없음 · 블록마다 「<키워드>(줄 L) N 곳 · 요소 …」",
+          "  (2026-12-05 · 사용자 결정 K3 — 전엔 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0). 족은 지운 요소마다 · 칸 뜻을 단정하지 못한 그 족의",
+          "  블록(_GENERATE · 이력 _ID · 초기 변형률 …)도 거절 · assemble 의 type: refine 도 같다"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -534,6 +537,9 @@ quality:
           "안 바뀐 사면체는 번호 그대로(2026-12-05) — 산출 사면체가 원래 요소와 절점 넷 · 방향 · 부피 부호가 같으면 그 요소를 지우지 않는다(번호 ·",
           "  절점 차례 · 파트 · 변형 표지 그대로). Elements removed · added 는 정말 바뀐 것만 세고 「Elements unchanged」 가 남긴 수를 센다. 예전엔",
           "  아무것도 안 바꾼 패치도 모두 새 번호로 끼워 그 번호를 가리키는 세트 · 이력 카드가 어긋났다",
+          "지운 사면체를 가리키는 카드(*SET_SOLID · *DATABASE_HISTORY_SOLID · *INITIAL_STRESS_SOLID …)는 [WARN] 으로 블록마다 「<키워드>(줄 L) N 곳 ·",
+          "  요소 …」 를 말하고 산출은 쓴다(rc 0 · 2026-12-05 · 사용자 결정 H3 — 산출은 메시만이라 원본 카드를 옮겨 붙이면 어긋난다). 칸 뜻을 단정하지",
+          "  못한 솔리드 블록은 수만 · 셸 카드의 같은 번호는 다른 요소",
           "쓰기 전 관문(2026-12-05) — ① 사면체 부호 부피 합이 입력과 같다(상대 1e-7 × 입력 Σ|V|) ② 셋 넘게 쓰인 면 0 ③ 패치마다 끼운 뒤 겉면이",
           "  패치 겉면 그대로 — 어긋나면 rc 1 「쓰기 전 관문 — 리메시 산출이 입력과 어긋나 쓰지 않는다(backend …): …」(산출 없음), 통과하면",
           "  「쓰기 전 관문 통과 — …」 한 줄. 입력부터 한 면을 셋 이상이 쓰는 덱도 rc 1. report_only 는 재지 않는다 · iterate 는 고른 판을 잰다",
@@ -599,7 +605,10 @@ warn_min_jac: 0.15
           "  줄이 있어야 한다(2026-12-04 — 전엔 쓰다 죽은 .msh 로 사면체가 빠진 덱을 rc 0). meshfix 가 죽으면 지킴이 자식이 gmsh 그룹째",
           "  (래퍼가 띄운 gmsh 까지) 죽인다 · 부모가 SIGCHLD 를 무시해도 gmsh 동안은 기본 처분(전엔 gmsh_timeout_s 까지 기다렸다)",
           "★그 파트의 옵션 변형 요소(*ELEMENT_SOLID_ORTHO … — D17)는 부모가 모두 같은 변형(키워드 · 덧카드)일 때만 다시 짠 사면체가 물려받는다",
-          "  (2026-12-04) — 섞였다 · 덧카드가 갈린다 · 2차 · 육면체 변환 옵션이면 rc 1. ORTHO 의 D = 0(BETA 각)도 물려준다(2026-12-05 — 그 전엔 rc 1)"])
+          "  (2026-12-04) — 섞였다 · 덧카드가 갈린다 · 2차 · 육면체 변환 옵션이면 rc 1. ORTHO 의 D = 0(BETA 각)도 물려준다(2026-12-05 — 그 전엔 rc 1)",
+          "★지울 사면체를 가리키는 카드(*SET_SOLID · *DATABASE_HISTORY_SOLID · *INITIAL_STRESS_SOLID …)가 있으면 gmsh 전에 rc 1 · 출력 없음 · 블록마다",
+          "  「<키워드>(줄 L) N 곳 · 요소 …」(2026-12-05 · 사용자 결정 K2 — 전엔 원문 그대로 실어 rc 0). 칸 뜻을 단정하지 못한 솔리드 블록도 거절 ·",
+          "  셸 카드의 같은 번호는 다른 요소 · preview: true 도 같다"])
 op("cnrb2solid", "표면·재메시", "CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환", "볼트 bolt cnrb 원통",
    "KooRemapper cnrb2solid <config.yaml>",
    needs=["examples/cnrb2solid/bolt_simple.k"],

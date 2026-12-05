@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@ struct Scan {
     std::vector<Ref> refs;
     int notChecked = 0;                            // PID·EID 를 가리키는 줄 알지만 칸 뜻을 단정하지 못한 자리
     std::vector<std::string> notCheckedKeywords;
+    std::map<std::string, int> notCheckedByKeyword;   // 키워드마다 그 자리 수(2026-12-05 — 요소 족으로 갈라 세려고)
 };
 
 // 덱 줄에서 파트·요소를 가리키는 칸을 모은다. `keep(axis, value)` 가 있으면 참인 것만 담는다.
@@ -46,6 +48,11 @@ Scan find(const std::vector<std::string>& lines, int deckFw,
 
 // 이 키워드(대문자 · 접미사 뗌) 블록이 `find` 가 칸을 읽거나 세어 두는 갈래인가.
 bool mayReference(const std::string& kw);
+
+// 요소를 가리키는 키워드(대문자 · 접미사 그대로)가 가리키는 요소의 족 — LS-DYNA 는 요소 번호를 족마다 따로 받으므로(솔리드 1 과 셸 1 은 다른
+// 요소) 지운 요소의 족과 같은 족의 칸만 그 요소를 가리킨다(2026-12-05 · δ8b). 요소를 가리키지 않는 키워드 · 모르는 키워드는 None
+enum class ElemFamily { None, Solid, Shell, TShell, Beam };
+ElemFamily elemFamily(const std::string& kw);
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r);
 

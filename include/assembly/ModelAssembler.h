@@ -318,6 +318,8 @@ private:
     // Tracking changes
     std::set<int> removedNodeIds_;
     std::set<int> removedElementIds_;
+    // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
+    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
     std::vector<AddedNode> addedNodes_;
     std::vector<AddedElement> addedElements_;
     std::vector<AddedShellElement> addedShellElements_;

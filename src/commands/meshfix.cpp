@@ -14,6 +14,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // sameFile — polish 임시 파일의 폴더가 산출 폴더인지(2026-11-07)
+#include "parser/ElemRefScan.h"   // 지울 사면체를 가리키는 카드(2026-12-05 · K2)
 #include "parser/DeckScan.h"          // keywordToken·kwBare — 흘려 읽으며 블록을 고른다
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 덱이 선언한 칸 폭을 따른다
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
@@ -2740,6 +2741,34 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             return 1;
         }
         if (nv > 0) { mfInherit = *mesh.variantOf(firstV); mfInheritKw = mesh.variantKeywords[static_cast<size_t>(mfInherit.kw)]; mfHasInherit = true; }
+    }
+    // ★지울 사면체를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 K2 · K3 (가)) — 이 op 은 그 파트의 TET4 를 모두 지우고 새 번호로 다시 짜는데
+    //   그 요소를 가리키는 카드(`*SET_SOLID` · `*DATABASE_HISTORY_SOLID` · `*INITIAL_STRESS_SOLID` …)를 원문 그대로 실어 없는 요소를 가리키는 덱을
+    //   rc 0 · 경고 없이 냈다(`info --strict` 도 못 잡았다). 이제 그런 카드가 있으면 gmsh 를 돌리기 전에 쓰지 않는다(rc 1) — 목록(키워드 · 줄 ·
+    //   수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 솔리드 블록(`_GENERATE` · 이력 `_ID` · 초기 변형률 …)도 거절한다(이월 적용과
+    //   같은 규칙). 절점 참조는 아래 재결속이 본다
+    {
+        std::set<int> dropTets;
+        for (const auto& [eid, e] : mesh.elements)
+            if (e.partId == cfg.pid && isTet4(e)) dropTets.insert(eid);
+        const auto refs = KooRemapper::elemrefs::scanDeck(cfg.model, dropTets, KooRemapper::idrefs::ElemFamily::Solid);
+        if (refs.any()) {
+            console.error("다시 짜면 지울 PID " + std::to_string(cfg.pid) + " 의 사면체(" + std::to_string(dropTets.size()) +
+                          " 개)를 가리키는 카드가 있다 — 그대로 쓰면 없는 요소를 가리킨다. 출력 파일을 쓰지 않았습니다");
+            size_t shown = 0;
+            for (const auto& b : refs.blocks) {
+                if (shown++ >= 20) { console.println("  · 그 밖 " + std::to_string(refs.blocks.size() - 20) + " 블록"); break; }
+                console.println("  · " + KooRemapper::elemrefs::describe(b));
+            }
+            if (refs.unresolvedBlocks > 0) {
+                std::string kws;
+                for (const auto& kw : refs.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+                console.println("  · 칸 뜻을 단정하지 못한 솔리드 블록 " + std::to_string(refs.unresolvedBlocks) + " 개(" + kws +
+                                ") — 지울 사면체를 가리키지 않는다고 증명할 수 없다");
+            }
+            console.println("  · 그 카드를 남는 요소 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다");
+            return 1;
+        }
     }
     if (cfg.preview) return previewReferences(cfg, mesh, console);
 

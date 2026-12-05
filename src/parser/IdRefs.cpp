@@ -25,6 +25,7 @@ struct Walker {
 
     void skipped(const std::string& kw) {
         ++s.notChecked;
+        ++s.notCheckedByKeyword[kw];
         if (s.notCheckedKeywords.size() < 8 &&
             std::find(s.notCheckedKeywords.begin(), s.notCheckedKeywords.end(), kw) == s.notCheckedKeywords.end())
             s.notCheckedKeywords.push_back(kw);
@@ -246,6 +247,19 @@ bool mayReference(const std::string& kw) {
     for (const char* f : kCounted)
         if (starts(kw, f)) return true;
     return false;
+}
+
+ElemFamily elemFamily(const std::string& kw) {
+    // 두께 셸을 셸보다 먼저(`*SET_TSHELL` · `*DATABASE_HISTORY_TSHELL`)
+    if (starts(kw, "*SET_TSHELL") || starts(kw, "*DATABASE_HISTORY_TSHELL")) return ElemFamily::TShell;
+    if (starts(kw, "*SET_SOLID") || starts(kw, "*DATABASE_HISTORY_SOLID") || starts(kw, "*INITIAL_STRESS_SOLID") ||
+        starts(kw, "*INITIAL_STRAIN_SOLID"))
+        return ElemFamily::Solid;
+    if (starts(kw, "*SET_SHELL") || starts(kw, "*DATABASE_HISTORY_SHELL") || starts(kw, "*INITIAL_STRESS_SHELL") ||
+        starts(kw, "*INITIAL_STRAIN_SHELL"))
+        return ElemFamily::Shell;
+    if (starts(kw, "*SET_BEAM") || starts(kw, "*DATABASE_HISTORY_BEAM")) return ElemFamily::Beam;
+    return ElemFamily::None;
 }
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r) {

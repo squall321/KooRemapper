@@ -1,4 +1,5 @@
 #include "assembly/ModelAssembler.h"
+#include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IncludeScan.h"
@@ -8546,11 +8547,57 @@ const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
     return it == shellOptSrc_.end() ? nullptr : &it->second;
 }
 
+// ★이 op 이 지운 요소를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 K2 · K3 (가)) — refine 은 부모를 지우고 자식을 새 번호로 내는데 그 부모를
+//   가리키는 카드(`*SET_SOLID` · `*SET_SHELL` · 이력 · 초기 응력 …)를 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0 · 경고 없이 냈다. 이제 그런
+//   카드가 있으면 쓰지 않는다(rc 1 · 목록 — 키워드 · 줄 · 수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 블록이 지운 요소의 족을 가리킬 수
+//   있으면 그것도 거절한다(이월 적용과 같은 규칙). 족은 요소마다(솔리드 · 셸 · 두께 셸 — LS-DYNA 는 번호를 족마다 따로 받는다). 주 덱과 인클루드 닫힘
+bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName) {
+    std::map<idrefs::ElemFamily, std::set<int>> gone;
+    for (int eid : removedElementIds_) {
+        if (removedBefore.count(eid)) continue;
+        auto it = baseMesh_.elements.find(eid);
+        if (it == baseMesh_.elements.end()) continue;
+        const idrefs::ElemFamily fam = baseMesh_.thickShellIds.count(eid) ? idrefs::ElemFamily::TShell
+                                       : it->second.type == ElementType::QUAD4 ? idrefs::ElemFamily::Shell
+                                                                               : idrefs::ElemFamily::Solid;
+        gone[fam].insert(eid);
+    }
+    std::string list;
+    size_t blocks = 0, total = 0;
+    for (const auto& [fam, eids] : gone) {
+        const int fw = deckFieldWidth(rawLines_);
+        elemrefs::Report rep = elemrefs::scanLines(rawLines_, fw, eids, fam);
+        for (const auto& f : incl_.files) {
+            elemrefs::Report part = elemrefs::scanLines(f.lines, fw, eids, fam, f.path);
+            for (auto& b : part.blocks) rep.blocks.push_back(std::move(b));
+            rep.unresolvedBlocks += part.unresolvedBlocks;
+            rep.unresolvedKeywords.insert(rep.unresolvedKeywords.end(), part.unresolvedKeywords.begin(), part.unresolvedKeywords.end());
+        }
+        if (!rep.any()) continue;
+        total += eids.size();
+        for (const auto& b : rep.blocks) {
+            if (blocks++ < 20) list += "\n  · " + elemrefs::describe(b);
+        }
+        if (rep.unresolvedBlocks > 0) {
+            std::string kws;
+            for (const auto& kw : rep.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+            list += "\n  · 칸 뜻을 단정하지 못한 " + std::string(elemrefs::familyName(fam)) + " 블록 " + std::to_string(rep.unresolvedBlocks) +
+                    " 개(" + kws + ") — 지운 요소를 가리키지 않는다고 증명할 수 없다";
+        }
+    }
+    if (list.empty()) return false;
+    if (blocks > 20) list += "\n  · 그 밖 " + std::to_string(blocks - 20) + " 블록";
+    errorMessage_ = opName + ": 지운 요소(" + std::to_string(total) + " 개 — 자식이 새 번호로 갈음한다)를 가리키는 카드가 있다 — 그대로 쓰면 없는"
+                    " 요소를 가리킨다. 그 카드를 자식 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다 — 출력 파일을 쓰지 않았습니다" + list;
+    return true;
+}
+
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
     // 변형 요소 — 물려줄 뜻이 정해진 것(`_ORTHO` · 변환 옵션 · 셸 COMPOSITE)은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine", InheritOp::Refine)) return false;
+    const std::set<int> removedBefore = removedElementIds_;   // 이 refine 이 지우는 부모만 가리려고(아래 지운 요소를 가리키는 카드)
     int curParent = 0;   // 지금 쪼개는 부모가 변형 요소면 그 EID — 아래 add* 가 자식을 addedVariantFrom_ 에 적는다
     // ★맨 두께 셸(*ELEMENT_TSHELL — 리더가 육면체로 담는다)을 쪼갠 자식은 두께 셸이다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 —
     //   물려주기 규칙: 자식은 부모의 키워드를 받는다). 예전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트(*SECTION_TSHELL)에 솔리드 요소가 섞였다.
@@ -9146,6 +9193,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
         return true;
     }
+    if (refusedRefsToRemoved(removedBefore, "refine")) return false;
 
     size_t nodesAdded = addedNodes_.size() - nodesBefore;
     infoMessages.push_back("  Refine 1:" + std::to_string(op.ratio) +
