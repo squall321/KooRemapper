@@ -565,6 +565,18 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   때만, `_ORTHO` 의 D 가 영벡터면(A1 = BETA 각 — 요소 틀에서 재는 각이라 새 요소 틀에서 뜻이 바뀐다) 물려주지 않습니다. 맨 요소와 섞였거나 ·
   덧카드가 갈리거나 · 셸 · 두께 셸 변형(restack 의 셸 · 두께 셸 층 포함)이면 예전처럼 거절합니다(글에 까닭). tetremesh 는 따로 정한다. 회귀 `test_variant_inherit.py`(I · 29 항) · `test_variant_elements.py` F.
 
+  **거절을 지키는 넷과 그 까닭**(2026-12-04 · 사용자 결정 「δ6a 설계 권고대로 모두」 — 거절 유지):
+  1. `_DOF` 쪼개기 — 스칼라 절점(NS)은 요소의 절점마다 붙은 추가 자유도입니다. 쪼갠 자식의 새 절점에 줄 스칼라 절점이 없고(새로 지으면
+     초기값 · 구속을 정할 수 없다) 부모의 NS 를 자식이 나눠 쓰면 자식끼리 그 자유도를 묶어 버립니다.
+  2. 2차(절점 수 옵션 · 맨 2차 카드) 쪼개기 — 자식의 중간절점은 부모의 2차 형상함수 위에 놓여야 하고(곧은 모서리 가운데가 아니다) 부모의
+     중간절점을 자식이 나눠 쓰는 규칙이 정해지지 않았습니다.
+  3. 두께 셸 `_BETA` · `_COMPOSITE` 쪼개기 — 두께 방향으로 나누면 층(두께 방향 적분점) 묶음을 어느 자식에 줄지와, BETA 각을 재는 요소
+     틀이 자식에서 무엇인지 정해지지 않았습니다(맨 두께 셸은 자식이 두께 셸로 받는다 — §17).
+  4. offset 의 2차 원천 + `element_type: tshell` · `shell` · `connection_mode: czm` · `contact` · `offset_direction: both` · `prestress_mode:
+     dual_offset` · 10 절점 사면체 원천 — 두께 셸 · 셸 층은 8 · 4 절점이라 원천 면의 중간절점을 잇지 못하고, 접착 요소(ELFORM 19 · 20)도
+     8 절점이며, 떼는 접촉은 중간절점을 나누지 않고, both · dual 은 원천 면 절점을 옮기는 모드라 2차 면의 중간절점을 함께 옮길 규칙이
+     없고, 사면체 원천은 돋는 층이 15 절점 쐐기여야 해 이 op 의 20 절점 육면체 층으로 짓지 못합니다(§22).
+
   셸 `*ELEMENT_SHELL_DOF`(맨 셸 갈래가 읽는다 — Card 5 의 NS1-NS4)도 같은 규칙입니다 — convert quad8 · tria6 · elform 올림 · 내림은 같은
   요소라 Card 1 만 고치고 Card 5 를 그대로 둡니다(이 전 판은 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱 — 다음 요소의 Card 1 을 NS 로
   읽는다 — 을 rc 0 으로 냈다). refine 은 그 요소가 스칼라 절점을 쓰면 rc 1 입니다(이 전 판은 자식을 맨 `*ELEMENT_SHELL` 로 써 NS 가 글 없이
@@ -2798,7 +2810,7 @@ operations:
 하나를 이웃 요소 · 위아래 층이 나눠 쓰고, 자리는 — 세로 모서리는 두 끝의 가운데, 원천 모서리를 옮긴 가로 모서리는 **원천 중간절점 + 두 끝
 옮김의 평균**(휜 원천 면의 곡률을 따른다)입니다. 다층(`material_cards`)의 둘째 층부터는 앞 층 윗면의 중간절점을 나눠 씁니다. 이 전 판은
 코너만 써 8 절점 층(ELFORM 1)이 원천 면의 중간절점과 떨어진 덱을 종료 코드 0 으로 냈습니다.
-- **종료 코드 1**(짓지 않는 것 — 결정 거리) — 2차 원천에 `element_type: tshell` · `shell`(중간절점을 나눠 쓸 수 없다), `connection_mode:
+- **종료 코드 1**(짓지 않는 것 — 2026-12-04 사용자 결정 「거절 유지」 · 까닭은 §3.1 (s) 「거절을 지키는 넷」 4) — 2차 원천에 `element_type: tshell` · `shell`(중간절점을 나눠 쓸 수 없다), `connection_mode:
   czm` · `contact`(접착 요소는 8 절점 · 떼는 접촉이 중간절점을 나누지 않는다), `offset_direction: both`, `prestress_mode: dual_offset`. 원천의
   2차 솔리드가 20 절점 육면체가 아니거나(10 절점 사면체 · 27 절점 …) 1차와 섞였거나, 원천 면 모서리에 중간절점이 없을 때도.
 - 회귀 `test_offset_second_order.py`(S · 11 항 — 중간절점이 모서리 가운데 · 휜 면을 따른다 1e-9 · 나눠 쓴 수). 솔버로 재지 못했습니다(라이선스 만료).
@@ -5186,7 +5198,7 @@ KooRemapper hfdamp <config.yaml>
 > 읽습니다. 이 전 판은 줄마다 공백 토큰 수로 갈라 두 줄 꼴 솔리드(Card 1 `EID PID` + 절점 줄 — `_ORTHO` · `_DOF` · 2차 · 맨 두 줄 카드)를 절점
 > 줄 하나로 읽어(EID = N1 · PID = N2) 그 파트의 시간 간격을 재지 않았고, COMPOSITE 층 줄을 셸로 읽었습니다. **COMPOSITE 셸은 층 MID 로**
 > 잽니다 — 층 값이 파트 MID 를 덮고(설명서 「these values overrule values specified elsewhere」) 가장 빠른 층의 파동 속도(가장 짧은 시간
-> 간격)를 씁니다. 두께 셸(`*ELEMENT_TSHELL` · `_COMPOSITE`)은 예전처럼 재지 않습니다. 회귀 `test_composite_walkers.py` C-3.
+> 간격)를 씁니다(2026-12-04 사용자 결정 「가장 빠른 층 — 그대로」 — 층마다 다른 재질이면 가장 짧은 시간 간격이 그 요소를 정한다). 두께 셸(`*ELEMENT_TSHELL` · `_COMPOSITE`)은 예전처럼 재지 않습니다. 회귀 `test_composite_walkers.py` C-3.
 
 **주요 config 키** (`examples/hfdamp/*.yaml`, README):
 **표 43-4. hfdamp 주요 config 키 — 고주파 감쇠 주파수 대역과 감쇠 계수.**
