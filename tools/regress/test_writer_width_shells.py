@@ -26,7 +26,8 @@
   W-3 표준 덱의 `%` 블록에 9자리 번호 — tetremesh · squeeze 는 rc 1 · 산출 없음 · 까닭에 번호
   I-1 id_floor — 최대 2147483647 은 rc 1 · JSON 없음 / 최대 2147483646 은 rc 0 · `elem_start` 2147483647
   I-2 tetremesh — 새 절점 · 요소 번호가 2147483647 을 넘게 되면 rc 1 · 산출 없음(예전엔 음수 번호의 솔리드가 rc 0 으로 나갔다) ·
-      꼭 맞게 남으면 rc 0 · 최대 번호 2147483647 · `I10=Y` · `LONG=Y` · 8칸 덱의 `%` 블록 · iterate
+      꼭 맞게 남으면 rc 0 · 최대 번호 2147483647 · `I10=Y` · `LONG=Y` · 8칸 덱의 `%` 블록 · iterate(2026-12-05 부터 안 바뀐 사면체는
+      원래 번호로 남는다 — TetGen 없는 빌드의 iterate 는 팔면체를 바꾸지 못해 새 번호가 없으니 rc 0 · 번호 그대로가 맞다)
   N-1 `I10=Y` · `LONG=Y` 메시 덱 × unfold · map · squeeze · tetremesh — 선언 · 줄 길이 · 번호 집합(map 은 좌표도)
   N-2 squeeze — `I10=Y` 덱의 10칸 셸 1001~1005 가 있어도 솔리드 100 개 전부
   N-3 squeeze — 두께 카드(1.0 · 2.5 · 37.0)가 있어도 솔리드 전부 · 카드 그대로
@@ -342,6 +343,13 @@ def body(binary, root):
             ("I10=Y · iterate", "iter", octa_deck(10, " I10=Y", top_elem=INT_MAX), "iterate:\n  quality_target: 0.9\n"),
             ("I10=Y · 절점", "i10n", octa_deck(10, " I10=Y", top_node=INT_MAX), "")):
         rc, out, o = octa(binary, root, "i2_max_" + name, text, extra)
+        if rc == 0 and re.search(r"Elements added:\s+0\b", out) and re.search(r"Nodes added:\s+0\b", out):
+            # 2026-12-05(δ8b 4-2) — 안 바뀐 사면체는 원래 번호로 남아 새 번호를 내지 않는다. TetGen 없는 빌드의 iterate 는 나눔이 없는 단계만
+            #   돌아 팔면체를 바꾸지 못한다 — 낼 번호가 없으니 상한도 넘지 않는다(rc 0 · 번호 그대로)
+            got = ids(rows(o, "*ELEMENT_SOLID"), 10)
+            check("I-2 %s — 바뀐 사면체가 없어 새 번호를 내지 않았다 — rc 0 · 최대 번호 2147483647 그대로 · 음수 없음" % tag,
+                  bool(got) and max(got) == INT_MAX and min(got) > 0, "%r %s" % (sorted(got)[-2:], out[-300:]))
+            continue
         check("I-2 %s — 최대 2147483647 은 rc 1 · 산출 없음 · 까닭에 상한" % tag,
               rc == 1 and not os.path.exists(o) and str(INT_MAX) in out and "상한" in out,
               "rc %d made %s %s" % (rc, os.path.exists(o), out[-300:]))

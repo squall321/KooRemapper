@@ -472,6 +472,8 @@ int runTetRemesh(const std::string& configPath,
     }
     console.keyValue("Elements removed",  std::to_string(summary.elementsRemoved));
     console.keyValue("Elements added",    std::to_string(summary.elementsAdded));
+    // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 — 예전엔 그것도 지우고 새 번호로 끼워 removed · added 에 셌다)
+    console.keyValue("Elements unchanged", std::to_string(summary.elementsKept));
     console.keyValue("Nodes added",       std::to_string(summary.nodesAdded));
     {
         std::ostringstream b, a;

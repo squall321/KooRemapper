@@ -20,7 +20,8 @@
       절점에 쓰고 새 사면체를 엉뚱한 절점에 이었다(「new nodes=-1」 · 뒤집힌 사면체 37 · rc 0). → J · 점 수가 줄면 그 패치를 쓰지 않는다.
 
 무엇을 보나.
-  P-1 · P-2  두 고리에서 패치가 겹치지 않는다 — report_only 의 「패치 안 사면체 수」 와 실제로 지운 요소 수가 같다(localimprove · 늘 있다).
+  P-1 · P-2  두 고리에서 패치가 겹치지 않는다 — report_only 의 「패치 안 사면체 수」 와 실제로 지운 요소 수 + 그대로 남긴 요소 수(2026-12-05
+             부터 안 바뀐 사면체는 원래 번호로 남고 「Elements unchanged」 가 센다 — test_tetremesh_keep_ids)가 같다(localimprove · 늘 있다).
   T-1        backend: tetgen — TetGen 을 넣지 않은 빌드는 경고 한 줄(「이 빌드에는 TetGen 이 없다 — localimprove 로 돈다」) 뒤 localimprove 로
              돌고 산출이 backend: localimprove 와 같다($ Date 줄 빼고 · 2026-12-04 사용자 결정 「localimprove 로 경고 뒤 전환」 — 예전엔 모든 패치가
              「TetGenRemesher not built」 로 실패하고 산출은 입력 그대로였다). 넣은 빌드는 경고 없이 TetGen 이 패치를 받는다. 어느 빌드인지는
@@ -323,6 +324,11 @@ def removed(out):
     return int(m.group(1)) if m else -1
 
 
+def unchanged(out):
+    m = re.search(r"Elements unchanged:\s+(\d+)", out)
+    return int(m.group(1)) if m else -1
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -332,13 +338,13 @@ def main():
     try:
         kuhn_box(os.path.join(d, "jig.k"), 5, jiggle=0.4, seed=2)
         vol0, inv0, _ = tet_stats(os.path.join(d, "jig.k"))
-        print("P-1 · P-2  패치는 서로 겹치지 않는다 — report_only 의 패치 안 사면체 수 = 지운 요소 수(localimprove)")
+        print("P-1 · P-2  패치는 서로 겹치지 않는다 — report_only 의 패치 안 사면체 수 = 지운 요소 수 + 그대로 남긴 요소 수(localimprove)")
         for mode in ("face", "node"):
             rc, rep = run(binary, d, "tetremesh", cfg(d, "r_%s.yaml" % mode, "jig.k", "localimprove", mode, "report_only: true\n"))
             rc2, out = run(binary, d, "tetremesh", cfg(d, "l_%s.yaml" % mode, "jig.k", "localimprove", mode))
-            n, r = histogram_total(rep), removed(out)
-            check("%s 고리 — 패치 안 사면체 %d = 지운 요소 %d (rc %d · %d)" % (mode, n, r, rc, rc2),
-                  rc == 0 and rc2 == 0 and n > 0 and n == r, rep[-300:] + out[-300:])
+            n, r, u = histogram_total(rep), removed(out), unchanged(out)
+            check("%s 고리 — 패치 안 사면체 %d = 지운 요소 %d + 그대로 %d (rc %d · %d)" % (mode, n, r, u, rc, rc2),
+                  rc == 0 and rc2 == 0 and n > 0 and r >= 0 and u >= 0 and n == r + u, rep[-300:] + out[-300:])
 
         tg = has_tetgen(binary)
         warn = "이 빌드에는 TetGen 이 없다 — localimprove 로 돈다"

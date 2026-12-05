@@ -42,7 +42,10 @@ namespace remesh {
 // ------------------------
 // This module REMOVES original TET elements and emits new ones with fresh
 // IDs. Any per-element data attached to the removed elements (initial
-// stress, history variables) is dropped. The remesh step is therefore
+// stress, history variables) is dropped. ★2026-12-05 (δ8b 4-2): a result tet
+// with the same four nodes as an original patch tet, written in the same
+// orientation and with the same volume sign, is NOT removed — it keeps its
+// ID, node order, part and variant flags (only its moved nodes change). The remesh step is therefore
 // expected to run BEFORE prestress / squeeze / dynain generation in the
 // user's workflow. The map command does not propagate stress through the
 // mesh, so map -> remesh -> prestress sequencing is safe.
@@ -52,8 +55,9 @@ struct RemeshSummary {
     int patchCount      = 0;
     int patchSucceeded  = 0;
     int patchFailed     = 0;
-    int elementsRemoved = 0;
-    int elementsAdded   = 0;
+    int elementsRemoved = 0;   // 정말 바뀐(지운) 원래 사면체
+    int elementsAdded   = 0;   // 새 번호로 끼운 사면체
+    int elementsKept    = 0;   // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 · δ8b 4-2)
     int nodesAdded      = 0;
     double minJacBefore = 0.0;   // worst across all patches before
     double minJacAfter  = 0.0;   // worst across all patches after

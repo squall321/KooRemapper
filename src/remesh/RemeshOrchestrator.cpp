@@ -3,8 +3,11 @@
 #include "remesh/TetCheck.h"
 #include "remesh/TetGenRemesher.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 #include <sstream>
 
 // Knowledge graph (lat.md):
@@ -35,6 +38,27 @@ void rejectUnlessPatchFilled(const RemeshTask& task, RemeshResult& r, const char
     if (c.ok) return;
     r.success = false;
     r.message = std::string(backend) + ": the result does not fill the patch as it was (" + c.describe() + ") — patch not used";
+}
+
+// (b0,b1,b2,b3) 가 (a0,a1,a2,a3) 의 짝 치환인가 — 같은 네 절점을 같은 방향(같은 부호 부피)으로 적었나. 절점이 다르면 false
+bool evenPermutation(const int a[4], const int b[4]) {
+    int pos[4];
+    for (int i = 0; i < 4; ++i) {
+        pos[i] = -1;
+        for (int k = 0; k < 4; ++k)
+            if (a[k] == b[i]) pos[i] = k;
+        if (pos[i] < 0) return false;
+    }
+    int inversions = 0;
+    for (int i = 0; i < 4; ++i)
+        for (int k = i + 1; k < 4; ++k)
+            if (pos[i] > pos[k]) ++inversions;
+    return inversions % 2 == 0;
+}
+
+int volumeSign(const Vector3D& p0, const Vector3D& p1, const Vector3D& p2, const Vector3D& p3) {
+    const double v = (p1 - p0).dot((p2 - p0).cross(p3 - p0));
+    return v > 0.0 ? 1 : (v < 0.0 ? -1 : 0);
 }
 
 }  // namespace
@@ -87,6 +111,55 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             continue;
         }
 
+        // ★안 바뀐 사면체는 원래 번호 그대로(2026-12-05 · δ8b 4-2 · 사용자 결정 「계속 모두 고친다」 — δ7b 의 「안 바뀐 사면체 번호를 다시
+        //   매김」). 예전엔 패치의 사면체를 모두 지우고 산출을 가장 큰 번호 다음으로 끼웠다 — 아무것도 안 바꾼 패치(localimprove 가 옮기기 ·
+        //   뒤집기 · 나눔을 하나도 받지 않았다 · TetGen 이 같은 사면체를 다시 지었다)도 번호가 다 바뀌어 그 번호를 가리키는 카드(세트 · 이력 ·
+        //   초기 응력)가 어긋났다. 이제 산출 사면체의 절점 넷이 원래 패치 요소의 절점 넷과 같고, 그 요소의 절점 차례로 적어도 산출의 방향이
+        //   그대로이며(짝 치환), 부호 부피의 부호가 원래와 같으면 그 요소를 지우지 않고 그대로 둔다 — 번호 · 절점 차례 · 파트 · 변형 표지 ·
+        //   스칼라 절점까지 원래대로다(옮긴 절점의 자리는 아래 2a 가 쓴다). 그 밖의 산출 사면체만 새 번호로 끼운다. 부호는 2a 가 절점을 옮기기
+        //   전에 원래 자리로 잰다
+        std::vector<int> keptEid(r.tets.size(), -1);   // 산출 사면체 → 그대로 남는 원래 요소(없으면 -1)
+        std::set<int> keptIds;
+        {
+            std::map<std::array<int, 4>, int> byNodes;   // 원래 패치 요소의 절점 넷(작은 것부터) → EID
+            for (int eid : patch.originalElemIds) {
+                auto it = mesh.elements.find(eid);
+                if (it == mesh.elements.end()) continue;
+                std::array<int, 4> key{it->second.nodeIds[0], it->second.nodeIds[1], it->second.nodeIds[2], it->second.nodeIds[3]};
+                std::sort(key.begin(), key.end());
+                byNodes.emplace(key, eid);   // 같은 네 절점의 사면체가 둘인 엉킨 덱 — 앞 것만 짝이 된다
+            }
+            const size_t inputs = patch.patchToOrig.size();
+            for (size_t ti = 0; ti < r.tets.size(); ++ti) {
+                const PatchTet& t = r.tets[ti];
+                int g[4];
+                bool allInput = true;
+                for (int k = 0; k < 4 && allInput; ++k) {
+                    const int idx = t.n[k];
+                    allInput = idx >= 0 && (size_t)idx < inputs && patch.patchToOrig[idx] >= 0;
+                    if (allInput) g[k] = patch.patchToOrig[idx];
+                }
+                if (!allInput) continue;
+                std::array<int, 4> key{g[0], g[1], g[2], g[3]};
+                std::sort(key.begin(), key.end());
+                const auto hit = byNodes.find(key);
+                if (hit == byNodes.end() || keptIds.count(hit->second)) continue;
+                const Element& oe = mesh.elements.at(hit->second);
+                const int orig[4] = {oe.nodeIds[0], oe.nodeIds[1], oe.nodeIds[2], oe.nodeIds[3]};
+                if (!evenPermutation(orig, g)) continue;
+                const Node* q[4];
+                bool have = true;
+                for (int k = 0; k < 4; ++k) have = have && (q[k] = mesh.getNode(orig[k])) != nullptr;
+                if (!have) continue;
+                const int signBefore = volumeSign(q[0]->position, q[1]->position, q[2]->position, q[3]->position);
+                const int signAfter = volumeSign(r.nodes[t.n[0]].position, r.nodes[t.n[1]].position, r.nodes[t.n[2]].position,
+                                                 r.nodes[t.n[3]].position);
+                if (signBefore != signAfter) continue;
+                keptEid[ti] = hit->second;
+                keptIds.insert(hit->second);
+            }
+        }
+
         // ★새 번호가 LS-DYNA 정수 상한(2147483647 — Vol_I 19325)을 넘게 되면 이 패치부터 손대지 않는다(2026-11-21). 예전엔 int 가
         //   넘쳐 음수 번호의 절점 · 솔리드가 rc 0 으로 나갔다(요소 번호가 상한인 셸 하나만 있어도). 메시를 바꾸기 **전에** 센다
         {
@@ -94,9 +167,10 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             for (size_t i = 0; i < r.nodes.size(); ++i)
                 if (i >= patch.patchToOrig.size() || patch.patchToOrig[i] < 0) ++newNodes;
             const long long lastNode = nextNodeId + newNodes - 1;
-            const long long lastElem = nextElemId + (long long)r.tets.size() - 1;
+            const long long newTets = (long long)r.tets.size() - (long long)keptIds.size();   // 그대로 남는 요소는 새 번호를 쓰지 않는다
+            const long long lastElem = nextElemId + newTets - 1;
             const bool nodeOver = newNodes > 0 && lastNode > 2147483647LL;
-            if (nodeOver || (!r.tets.empty() && lastElem > 2147483647LL)) {
+            if (nodeOver || (newTets > 0 && lastElem > 2147483647LL)) {
                 idError_ = std::string(nodeOver ? "새 절점 번호 " : "새 요소 번호 ") + std::to_string(nodeOver ? lastNode : lastElem) +
                            " — LS-DYNA 정수 상한 2147483647 을 넘는다. 이 덱 위로는 번호를 더 낼 수 없다 — 덱의 번호를 낮춘 뒤 다시 돌린다";
                 break;
@@ -158,6 +232,7 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             };
             bool first = true;
             for (int eid : patch.originalElemIds) {
+                if (keptIds.count(eid)) continue;   // 그대로 남는 요소는 제 표지를 지닌다 — 새 사면체의 부모는 지워지는 요소다(4-2)
                 const Mesh::ElementVariant* v = mesh.variantOf(eid);
                 if (first) { inherit = v; first = false; continue; }
                 if (!v != !inherit) { uniform = false; break; }
@@ -170,17 +245,22 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
         const Mesh::ElementVariant inheritCopy = doInherit ? *inherit : Mesh::ElementVariant{};
         std::vector<int> inheritScalars;
         if (doInherit) {
-            auto ns = mesh.elementScalarNodes.find(*patch.originalElemIds.begin());
-            if (ns != mesh.elementScalarNodes.end()) inheritScalars = ns->second;
+            for (int eid : patch.originalElemIds) {
+                if (keptIds.count(eid)) continue;
+                auto ns = mesh.elementScalarNodes.find(eid);
+                if (ns != mesh.elementScalarNodes.end()) inheritScalars = ns->second;
+                break;   // 지워지는 첫 부모의 것(부모가 모두 같은 변형일 때만 여기에 온다)
+            }
         }
         inherit = nullptr;
 
-        // 2b. Remove original patch elements.
+        // 2b. Remove original patch elements — 그대로 남는 요소(위)는 빼고.
         int origPid = -1;
         for (int eid : patch.originalElemIds) {
             auto it = mesh.elements.find(eid);
             if (it == mesh.elements.end()) continue;
             if (origPid < 0) origPid = it->second.partId;
+            if (keptIds.count(eid)) { ++s.elementsKept; continue; }
             mesh.elements.erase(it);
             if (doInherit) {   // 받은 표지는 새 사면체로 옮긴다(섞인 패치는 남겨 부른 쪽이 거절하게)
                 mesh.elementVariants.erase(eid);
@@ -190,8 +270,10 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
         }
         if (origPid < 0) origPid = 1;
 
-        // 2c. Insert new TET4 elements.
-        for (const auto& t : r.tets) {
+        // 2c. Insert new TET4 elements — 그대로 남은 요소와 짝인 산출 사면체는 넣지 않는다.
+        for (size_t ti = 0; ti < r.tets.size(); ++ti) {
+            if (keptEid[ti] >= 0) continue;
+            const PatchTet& t = r.tets[ti];
             int newId = (int)nextElemId++;
             std::array<int, 8> nodeIds;
             int g0 = patchIdxToGlobalId[t.n[0]];
@@ -438,6 +520,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.patchFailed     += s.patchFailed;
             aggregate.elementsRemoved += s.elementsRemoved;
             aggregate.elementsAdded   += s.elementsAdded;
+            aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);
@@ -468,6 +551,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.patchSucceeded += s.patchSucceeded;
             aggregate.elementsRemoved += s.elementsRemoved;
             aggregate.elementsAdded   += s.elementsAdded;
+            aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);

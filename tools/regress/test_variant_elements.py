@@ -36,8 +36,9 @@
       옮겨야 한다(예전엔 코너만 모아 중간절점이 제자리에 남았다 — 요소가 찌그러졌다 · rc 0)
   F-1 ★refine · split(_DOF) · convert hex20(이미 2차 _H20) · restack(2차 _H20) · merge(assemble · 단독 — 부모 키워드가 갈린다) — 물려줄 뜻이 정해지지 않은 변형이 대상이면
       rc 1 · 까닭 · 산출 없음(물려주는 것은 test_variant_inherit — 2026-12-04)
-  F-2 tetremesh — `_ORTHO` 사면체 하나가 맨 사면체와 같은 패치에 들면(부모가 섞였다) rc 1(부모가 모두 같은 변형이면 물려준다 —
-      test_tetremesh_inherit · 2026-12-04) · meshfix — 그 파트에 변형 요소가 있으면 rc 1
+  F-2 tetremesh — `_ORTHO` 사면체 하나가 맨 사면체와 같은 패치에 들어도 그 패치가 아무것도 바꾸지 않으면 rc 0 · 그 요소가 제 번호로
+      `_ORTHO` 블록에 A · D 줄과 함께 남는다(2026-12-05 · δ8b 4-2 — 안 바뀐 사면체는 번호 · 표지 그대로. 예전엔 패치를 통째로 새 번호로 바꿔
+      「섞여」 rc 1 이었다 · 정말 바뀐 사면체의 부모가 섞이면 rc 1 은 test_tetremesh_inherit V-3 · V-4) · meshfix — 그 파트에 변형 요소가 있으면 rc 1
 
 usage: test_variant_elements.py <KooRemapper 바이너리>
 """
@@ -621,8 +622,19 @@ def main():
         write(os.path.join(dd, "t.yaml"), "model: t.k\noutput: to.k\nbackend: localimprove\nselection_mode: explicit_ids\n"
                                           "ring_mode: face\nelement_ids: [%d]\n" % int(card[:8]))
         rc, out = run(binary, dd, "tetremesh", "t.yaml")
-        check("F-2 tetremesh — _ORTHO 사면체가 맨 사면체와 같은 패치에 들면(부모가 섞였다) rc 1 · 「옵션 변형 요소」 · 산출 없음",
-              rc == 1 and "옵션 변형 요소" in out and "섞여" in out and not os.path.exists(os.path.join(dd, "to.k")), (rc, out[-300:]))
+        orth = []
+        if rc == 0 and os.path.exists(os.path.join(dd, "to.k")):
+            kw = None
+            for ln in read(os.path.join(dd, "to.k")).split("\n"):
+                if ln.startswith("*"):
+                    kw = ln.strip().upper()
+                elif kw == "*ELEMENT_SOLID_ORTHO" and ln.strip() and not ln.startswith("$"):
+                    orth.append(ln.rstrip())
+        check("F-2 tetremesh — _ORTHO 사면체가 든 패치를 localimprove 가 바꾸지 않으면 rc 0 · 「Elements removed: 0」 · 그 요소가 제 번호로 "
+              "_ORTHO 블록에 A · D 줄과 함께(예전 rc 1 「섞여」)",
+              rc == 0 and re.search(r"Elements removed:\s+0\b", out) is not None
+              and orth == [card[:16].rstrip(), card[16:].rstrip(), "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0), "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)],
+              (rc, orth, out[-300:]))
         write(os.path.join(dd, "mf.yaml"), "model: t.k\noutput: mo.k\npid: 1\nlc_target: 5.0\n")
         rc, out = run(binary, dd, "meshfix", "mf.yaml")
         check("F-2 meshfix — 그 파트에 _ORTHO 요소가 있으면 rc 1 · 「옵션 변형 요소」 · 산출 없음",
