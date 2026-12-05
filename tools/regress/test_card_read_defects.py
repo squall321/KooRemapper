@@ -182,6 +182,7 @@ def main():
     top = tempfile.mkdtemp(prefix="cardread_")
     try:
         shell_z(binary, top)
+        prony_v(binary, top)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

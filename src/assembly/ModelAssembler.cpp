@@ -2734,8 +2734,9 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
         std::string upt = ltrim(up);
 
         const bool kwLine = deckscan::isKeywordLine(line);   // 1열 규칙(3차 7판) — 들여 쓴 `  *MAT_…` 글은 키워드가 아니다
-        if (kwLine && upt.rfind("*MAT_GENERAL_VISCOELASTIC", 0) == 0) { isGeneral = true; inData = false; dataLineIdx = 0; continue; }
-        if (kwLine && upt.rfind("*MAT_VISCOELASTIC", 0) == 0 && upt.rfind("*MAT_VISCOELASTIC_HILL", 0) != 0) { isSimple = true; inData = false; dataLineIdx = 0; continue; }
+        const int firstIdx = upt.find("_TITLE") != std::string::npos ? -1 : 0;   // `_TITLE` — 키워드 다음 데이터 줄이 제목(카드로 세지 않는다 · 2026-12-05)
+        if (kwLine && upt.rfind("*MAT_GENERAL_VISCOELASTIC", 0) == 0) { isGeneral = true; inData = false; dataLineIdx = firstIdx; continue; }
+        if (kwLine && upt.rfind("*MAT_VISCOELASTIC", 0) == 0 && upt.rfind("*MAT_VISCOELASTIC_HILL", 0) != 0) { isSimple = true; inData = false; dataLineIdx = firstIdx; continue; }
         if (!isGeneral && !isSimple) continue;
         if (upt.empty() || upt[0] == '$' || deckscan::isKeywordLine(line)) continue;  // comment / next keyword
 
@@ -2747,7 +2748,8 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
             // G(t) = GI + (G0-GI)*exp(-BETA*t) → single Prony term: g=(G0-GI), β=BETA
             if (dataLineIdx == 1) {
                 std::istringstream ls(line);
-                double mid, ro, bulk, g0, gi, beta;
+                std::string mid;   // MID 는 쓰지 않는다 — restack 의 자리표(MID002)도 읽는다(2026-12-05 · 예전엔 수로 읽다 실패해 VC 0)
+                double ro, bulk, g0, gi, beta;
                 if (ls >> mid >> ro >> bulk >> g0 >> gi >> beta) {
                     double gProny = g0 - gi;
                     if (gProny > 0.0 && beta > 0.0)
