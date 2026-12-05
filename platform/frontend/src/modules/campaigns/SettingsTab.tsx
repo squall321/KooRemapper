@@ -105,7 +105,7 @@ function Form({ campaign: c, latest, saved, setSaved, onSaved }: {
       {(saved || save.isError || (tried && blocked)) && (
         <div className="px-4 pb-2 text-xs">
           {saved && <div role="status" className="text-success">설정 {saved.length}개 구역을 한 번에 바꿨습니다 — {saved.map((k) => SECTION_LABEL[k]).join(' · ')}</div>}
-          {tried && blocked && <div role="alert" className="text-danger">고칠 것이 있어 보내지 않았습니다 — 빨간 구역을 봅니다. 아무것도 바뀌지 않았습니다.</div>}
+          {tried && blocked && <div role="alert" className="text-danger">고칠 것이 있어 보내지 않았습니다 — 빨간 구역을 보십시오. 아무것도 바뀌지 않았습니다.</div>}
           {save.isError && <QueryError error={save.error} what={`설정을 저장하지 못했습니다 — ${Object.keys(serverBy).filter(Boolean).map((k) => SECTION_LABEL[k as SettingSection]).join(' · ') || '구역 모름'}(아무것도 바뀌지 않았습니다)`} />}
         </div>
       )}

@@ -258,7 +258,7 @@ function LineTable({ title, lines, editable, busy, onRemove }: {
               <td className="py-1 pr-2 truncate max-w-[200px]" title={l.src_key}>
                 {l.src_label || l.src_key}
                 {l.renamed_from != null && (
-                  <span className="text-warning" title="확정 때 부르던 이름과 지금 이름이 다릅니다 — 같은 것인지 봅니다">
+                  <span className="text-warning" title="확정 때 부르던 이름과 지금 이름이 다릅니다 — 같은 것인지 보십시오">
                     {' '}(확정 때 「{l.renamed_from}」)
                   </span>
                 )}
@@ -323,7 +323,7 @@ function Candidates({ items, editable, busy, onPick }: {
               )}
             </div>
           ))}
-          {cd.more ? <div className="pl-3 text-muted">외 {cd.more}개 — 목록에 없는 짝은 ontology_find 로 찾아 확정합니다</div> : null}
+          {cd.more ? <div className="pl-3 text-muted">외 {cd.more}개 — 목록에 없는 짝은 ontology_find 로 찾아 확정하십시오</div> : null}
         </div>
       ))}
     </div>

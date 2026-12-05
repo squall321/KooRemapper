@@ -98,7 +98,7 @@ export function TaskLinksPanel() {
         </div>
       </Card>
       {admin ? <AliasesCard /> : (
-        <p className="text-xs text-muted">별칭 붙이기 · 떼기는 시스템 관리자가 합니다(MCP confirm_task_alias · remove_task_alias 와 같은 권한). 후보를 골랐으면 관리자에게 자유 문자열과 과제를 알립니다.</p>
+        <p className="text-xs text-muted">별칭 붙이기 · 떼기는 시스템 관리자가 합니다(MCP confirm_task_alias · remove_task_alias 와 같은 권한). 후보를 골랐으면 관리자에게 자유 문자열과 과제를 알리십시오.</p>
       )}
     </div>
   )
@@ -156,7 +156,7 @@ function PlanRow({ e, admin }: { e: PlanEntry; admin: boolean }) {
           </Button>
         )}
       </div>
-      {e.alias_missing && <div className="mt-1 text-xs text-warning">사람이 붙인 별칭의 과제 「{e.alias_missing}」 가 거울에 없어 잇지 않았습니다 — 떼고 맞는 과제에 다시 붙입니다.</div>}
+      {e.alias_missing && <div className="mt-1 text-xs text-warning">사람이 붙인 별칭의 과제 「{e.alias_missing}」 가 거울에 없어 잇지 않았습니다 — 떼고 맞는 과제에 다시 붙이십시오.</div>}
       {!!e.candidates?.length && (
         <ul className="mt-1 ml-5 text-xs space-y-0.5">
           {e.candidates.map((c) => <li key={c.key}><span className="mono">{c.key}</span>{c.label && c.label !== c.key && <span> {c.label}</span>}<span className="text-muted"> — {c.why}</span></li>)}
@@ -211,7 +211,7 @@ function BindForm({ alias, keys, onDone }: { alias: string; keys: string[]; onDo
           {save.isPending ? <Spinner /> : <Link2 size={13} aria-hidden />} 붙이기
         </Button>
       </div>
-      <p className="text-muted">한 문자열은 한 과제만 가리킵니다 — 다른 과제에 붙어 있으면 먼저 뗍니다. 이미 이어진 리포트의 판은 그대로입니다.</p>
+      <p className="text-muted">한 문자열은 한 과제만 가리킵니다 — 다른 과제에 붙어 있으면 먼저 떼십시오. 이미 이어진 리포트의 판은 그대로입니다.</p>
       {msg && <div role="status" className="text-success">{msg}</div>}
       {err && <div role="alert" className="text-danger whitespace-pre-wrap">{err}</div>}
     </div>

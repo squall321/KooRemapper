@@ -28,7 +28,7 @@ const NUMS: Array<[keyof Text, string]> = [['drop_height_mm', '낙하 높이'], 
 /** 칸 글 → API 몸 + 검사 글. 고치기(initial 이 있으면)는 바뀐 칸만, 비운 칸은 null */
 export function buildFields(t: Text, initial?: Text): { body: CampaignFields; errors: string[] } {
   const errors: string[] = []
-  if (!t.name.trim()) errors.push('이름을 넣습니다')
+  if (!t.name.trim()) errors.push('이름을 넣으십시오')
   for (const [k, l, max] of LIMITS) if (t[k].trim().length > max) errors.push(`${l}: ${max}자 이하여야 합니다`)
   const num = (k: keyof Text, l: string): number | null => {
     const v = t[k].trim()

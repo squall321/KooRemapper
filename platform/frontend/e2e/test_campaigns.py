@@ -32,7 +32,7 @@ def test_campaign_workbench(open_as, stack, samples):
     page.get_by_role("button", name="새 캠페인").click()
     dlg = page.get_by_role("dialog", name="새 캠페인")
     dlg.get_by_role("button", name="만들기").click()
-    expect(dlg.get_by_role("alert")).to_contain_text("이름을 넣습니다")
+    expect(dlg.get_by_role("alert")).to_contain_text("이름을 넣으십시오")
     dlg.get_by_label("이름 *").fill(name)
     dlg.get_by_label("과제", exact=True).fill(project)
     dlg.get_by_label("개발 단계").fill("dv2")

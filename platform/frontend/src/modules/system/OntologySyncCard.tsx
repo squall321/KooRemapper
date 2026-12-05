@@ -180,7 +180,7 @@ export function OntologySyncCard({ admin = false }: { admin?: boolean }) {
                     {m.into_label && <span className="text-muted">({m.into_label})</span>}
                     <span className="text-muted">· 개정 {m.revisions.length} · 리포트 {m.reports} · 별칭 {m.aliases}</span>
                     {m.moved_to ? (
-                      <span className="text-muted">다른 타입 <b className="mono">{m.moved_to}</b> 로 옮겨짐 — 그쪽의 맞는 과제로 판을 다시 확정합니다</span>
+                      <span className="text-muted">다른 타입 <b className="mono">{m.moved_to}</b> 로 옮겨짐 — 그쪽의 맞는 과제로 판을 다시 확정하십시오</span>
                     ) : m.into_active ? (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => {
                         if (window.confirm(`${m.key} 의 개정 ${m.revisions.length}개 · 별칭 ${m.aliases}개를 ${m.into} 로 옮깁니다.`)) move.mutate(m.key)

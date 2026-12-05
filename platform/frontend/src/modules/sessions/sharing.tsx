@@ -68,7 +68,7 @@ export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId:
         {/* 내 세션만 — 서버에서 찾고 쪽으로 넘긴다(200 개를 넘어도 고른다) */}
         <SessionPicker scope="mine" exclude={fromSessionId} value={target} placeholder="가져갈 내 세션…"
                        onChange={(id, s) => { setTarget(id); setTargetName(s?.name ?? ''); setDone(null) }}
-                       onEmpty={<span className="text-muted">가져갈 내 세션이 없습니다 — <Link to="/sessions?new=1" className="text-primary">새 세션</Link>을 먼저 만듭니다.</span>} />
+                       onEmpty={<span className="text-muted">가져갈 내 세션이 없습니다 — <Link to="/sessions?new=1" className="text-primary">새 세션</Link>을 먼저 만드십시오.</span>} />
         <Button size="sm" variant="primary" disabled={!target || run.isPending} onClick={() => run.mutate()}>
           {run.isPending ? <Spinner /> : <CopyPlus size={13} aria-hidden />} {label}
         </Button>

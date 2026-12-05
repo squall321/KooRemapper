@@ -73,7 +73,7 @@ export function JobPage() {
               </Button>
             )}
             <Button variant="primary" onClick={rerun} disabled={!mine || j.operation === 'postprocess'}
-                    title={!mine ? '공유받은 세션 — 내 세션으로 파일을 가져간 뒤 돌립니다' : j.operation === 'postprocess' ? '후처리 예약은 다시 돌리지 않습니다' : '같은 인자로 실행 칸을 채웁니다'}>
+                    title={!mine ? '공유받은 세션 — 내 세션으로 파일을 가져간 뒤 돌리십시오' : j.operation === 'postprocess' ? '후처리 예약은 다시 돌리지 않습니다' : '같은 인자로 실행 칸을 채웁니다'}>
               <RotateCcw size={15} aria-hidden /> 다시 돌리기
             </Button>
           </>

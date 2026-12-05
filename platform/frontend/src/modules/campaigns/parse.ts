@@ -145,7 +145,7 @@ function checkRuns(items: Array<[number | string, unknown]>, errors: string[]): 
     else seen.set(key, at)
     runs.push(r)
   }
-  if (runs.length > RUNS_MAX) errors.push(`런이 ${runs.length}개입니다 — 한 번에 ${RUNS_MAX}개까지 올립니다(나눠 올립니다)`)
+  if (runs.length > RUNS_MAX) errors.push(`런이 ${runs.length}개입니다 — 한 번에 ${RUNS_MAX}개까지 올립니다(나눠 올리십시오)`)
   if (!runs.length && !errors.length) errors.push('런이 없습니다')
   return runs
 }

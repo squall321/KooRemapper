@@ -45,7 +45,7 @@ export function CampaignRunFields({ campaignId, runKey, onCampaign, onRunKey, fi
         <div className={row}>
           <label htmlFor={ids.run} className={lab}>런 열쇠</label>
           <input id={ids.run} list={ids.list} value={runKey} onChange={(e) => onRunKey(e.target.value.trim())} className={box}
-                 placeholder={keys.length ? `기다리는 런 ${pending.data?.matched ?? keys.length}개 — 고르거나 칩니다` : 'run_key(런 목록에 있는 열쇠)'}
+                 placeholder={keys.length ? `기다리는 런 ${pending.data?.matched ?? keys.length}개 — 고르거나 치십시오` : 'run_key(런 목록에 있는 열쇠)'}
                  aria-describedby={compact ? undefined : `${ids.run}-hint`} />
           <datalist id={ids.list}>{keys.map((k) => <option key={k} value={k} />)}</datalist>
           {!compact && <div id={`${ids.run}-hint`} className="text-[11px] text-muted">런 목록에 없는 열쇠는 거절됩니다. 이미 리포트를 가진 런에 같은 내용이면 건너뛰고, 다른 내용이면 거절합니다(가진 리포트는 그대로).</div>}

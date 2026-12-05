@@ -176,7 +176,7 @@ export function RevisionPanel({ reportId }: { reportId: string }) {
       {/* 후보 — 근거와 함께. 서버가 고르지 않았으므로 화면도 고르지 않는다 */}
       {!!d.candidates.length && (
         <div className="space-y-1">
-          <div className="text-muted">개정 후보 — 근거를 보고 고릅니다</div>
+          <div className="text-muted">개정 후보 — 근거를 보고 고르십시오</div>
           {d.candidates.map((c) => (
             <div key={`${c.source}:${c.code}`} className="flex items-center gap-2 flex-wrap">
               <Badge tone={c.valid ? 'default' : 'canceled'}>{c.code}</Badge>
@@ -276,9 +276,9 @@ function TaskStateNotice({ st, reportId }: { st: TaskState; reportId: string }) 
   const said: Partial<Record<TaskState['state'], string>> = {
     gone: `과제 ${st.key} 는 허브에서 사라졌습니다 — 「사용 안 함」. 이어 둔 개정 · 리포트는 그대로입니다`,
     hidden: `과제 ${st.key} 는 이 자격으로 더 이상 안 보입니다(소유 부서가 옮겨 갔을 수 있습니다) — 이어 둔 것은 그대로입니다`,
-    deprecated: `과제 ${st.key} 는 허브가 그만 쓰라고 한 과제입니다 — 새 리포트에는 고르지 않습니다`,
+    deprecated: `과제 ${st.key} 는 허브가 그만 쓰라고 한 과제입니다 — 새 리포트에는 고르지 마십시오`,
     renamed: `과제 ${st.key} 는 허브에서 ${st.now ?? ''} 로 바뀌었습니다 — 다음 받기가 개정을 옮깁니다`,
-    moved: `과제 ${st.key} 는 허브에서 다른 타입(${st.moved_to ?? ''})으로 옮겨졌습니다 — 이어 둔 개정은 그대로입니다. 그쪽의 맞는 과제로 판을 다시 확정합니다`,
+    moved: `과제 ${st.key} 는 허브에서 다른 타입(${st.moved_to ?? ''})으로 옮겨졌습니다 — 이어 둔 개정은 그대로입니다. 그쪽의 맞는 과제로 판을 다시 확정하십시오`,
   }
   const text = said[st.state]
   if (!text) return null

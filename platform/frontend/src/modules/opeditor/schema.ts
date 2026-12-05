@@ -251,10 +251,10 @@ export function checkValue(def: KeyDef | undefined, v: unknown, ctx: ValueCtx = 
     if (re && !re.test(v)) out.push(`꼴이 맞지 않습니다 — ${def.pattern}`)
   }
   if (typeof v === 'string' && def.types.includes('file') && !def.output && ctx.files && v && !ctx.files.includes(v)) {
-    out.push(`세션에 없는 파일 「${v}」 — 먼저 올리거나 목록에서 고릅니다`)
+    out.push(`세션에 없는 파일 「${v}」 — 먼저 올리거나 목록에서 고르십시오`)
   }
   if (typeof v === 'string' && CONTROL.test(v) && isPathOrTextKey(leaf || leafOf(def.path))) {
-    out.push('값에 제어 문자(줄바꿈 · 탭 등)가 있습니다 — 바이너리가 rc 1 로 거절합니다. 큰따옴표 안의 \\t · \\n 은 풀립니다 — Windows 경로는 작은따옴표로 씁니다')
+    out.push('값에 제어 문자(줄바꿈 · 탭 등)가 있습니다 — 바이너리가 rc 1 로 거절합니다. 큰따옴표 안의 \\t · \\n 은 풀립니다 — Windows 경로는 작은따옴표로 쓰십시오')
   }
   return out
 }

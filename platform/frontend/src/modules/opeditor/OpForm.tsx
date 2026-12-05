@@ -157,7 +157,7 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
             <div className="rounded border border-border bg-bg px-2 py-1.5 text-xs" role="note" aria-label="예제 노트">
               <span className="font-medium">예제</span> — {op.example.note || '설명 없음'}
               {op.example_folder && <span className="text-muted"> · 리포의 {op.example_folder}</span>}
-              <div className="text-muted mt-0.5">예제의 파일 이름은 세션 파일로 바꿔야 합니다 — 파일 칸 · 편집기의 값 자리에서 세션 파일을 고릅니다.</div>
+              <div className="text-muted mt-0.5">예제의 파일 이름은 세션 파일로 바꿔야 합니다 — 파일 칸 · 편집기의 값 자리에서 세션 파일을 고르십시오.</div>
             </div>
           )}
 
@@ -349,7 +349,7 @@ function DocField({ doc, text, ctx, diags, parseError, onChange, onDiagnostics }
         <span className="text-muted/70 font-normal"> — {p.description || (doc.kind === 'config' ? '설정 YAML' : doc.kind === 'array' ? '목록(YAML)' : '묶음(YAML)')}</span>
       </div>
       <div id={hid} className="text-[11px] text-muted">
-        {nKeys ? `키 표 ${nKeys}개 — Ctrl+Space(또는 글자를 치면) 고르기 · ↑↓ 로 옮기고 Enter · Tab 으로 고릅니다. 모르는 키 · 꼴 의심은 경고입니다.`
+        {nKeys ? `키 표 ${nKeys}개 — Ctrl+Space(또는 글자를 치면) 고르기 · ↑↓ 로 옮기고 Enter · Tab 으로 고르십시오. 모르는 키 · 꼴 의심은 경고입니다.`
           : '키 표가 없는 자리 — YAML 로 읽히는지만 봅니다.'}
       </div>
       <Suspense fallback={<div className="text-xs text-muted flex items-center gap-1"><Spinner className="h-3 w-3" /> 편집기를 불러옵니다…</div>}>

@@ -77,7 +77,7 @@ export function RecipePage() {
         <div role="status" className={`mb-4 rounded-md border px-3 py-2 text-sm ${justProposed.status === 'candidate' ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10'}`}>
           v{justProposed.version} 을 올렸습니다 — {justProposed.status === 'candidate'
             ? '자기 시험을 통과해 후보가 됐습니다. 내 세션 리포트로 돌리고 「쓸모 있었습니다」 평가를 남기면 등록할 수 있습니다.'
-            : '자기 시험이 깨져 초안으로 남았습니다. 아래 판의 검사 결과를 보고 고쳐 다시 올립니다.'}
+            : '자기 시험이 깨져 초안으로 남았습니다. 아래 판의 검사 결과를 보고 고쳐 다시 올리십시오.'}
           <button type="button" className="ml-2 text-xs underline" onClick={() => setParam('proposed', null)}>닫기</button>
         </div>
       )}
@@ -171,8 +171,8 @@ function RunCard({ d, onRun }: { d: RecipeDetail; onRun: (runId: string) => void
   useEffect(() => { setPicked([]) }, [sid])
   const parsed = parseParams(params)
   const problems: string[] = []
-  if (!v) problems.push(versions.length ? '돌릴 판을 고릅니다' : '돌릴 수 있는 판이 없습니다 — 등록 판이 없고 볼 수 있는 등록 전 판도 없습니다')
-  if (picked.length < Math.max(1, min) || picked.length > max) problems.push(`리포트를 ${Math.max(1, min)} ~ ${max}개 고릅니다(지금 ${picked.length}개)`)
+  if (!v) problems.push(versions.length ? '돌릴 판을 고르십시오' : '돌릴 수 있는 판이 없습니다 — 등록 판이 없고 볼 수 있는 등록 전 판도 없습니다')
+  if (picked.length < Math.max(1, min) || picked.length > max) problems.push(`리포트를 ${Math.max(1, min)} ~ ${max}개 고르십시오(지금 ${picked.length}개)`)
   if (parsed.error) problems.push(parsed.error)
 
   const run = useMutation({
@@ -209,7 +209,7 @@ function RunCard({ d, onRun }: { d: RecipeDetail; onRun: (runId: string) => void
             <legend className="text-xs font-medium text-muted">리포트({kinds.map((k) => label(REPORT_KIND_LABEL, k)).join(' · ')} · {Math.max(1, min)} ~ {max}개)</legend>
             {reports.isLoading ? <Spinner />
               : reports.isError ? <QueryError error={reports.error} onRetry={() => reports.refetch()} what="리포트 목록을 불러오지 못했습니다" />
-              : !reports.data?.length ? <div className="text-xs text-muted">이 세션에 리포트가 없습니다 — 세션 화면에서 리포트를 먼저 반입합니다.</div>
+              : !reports.data?.length ? <div className="text-xs text-muted">이 세션에 리포트가 없습니다 — 세션 화면에서 리포트를 먼저 반입하십시오.</div>
               : (
                 <ul className="max-h-48 overflow-y-auto rounded border border-border divide-y divide-border">
                   {reports.data.map((r) => {
@@ -231,7 +231,7 @@ function RunCard({ d, onRun }: { d: RecipeDetail; onRun: (runId: string) => void
         )}
         <FormField label="인자(JSON 묶음)" hint={Object.keys(m.params ?? {}).length
           ? `받는 인자 — ${Object.entries(m.params ?? {}).map(([k, t]) => `${k}: ${String(t)}`).join(' · ')}`
-          : '비우거나 {} 면 레시피의 기본값입니다. 받는 키는 코드의 params.get(...) 을 봅니다.'}>
+          : '비우거나 {} 면 레시피의 기본값입니다. 받는 키는 코드의 params.get(...) 을 보십시오.'}>
           <Textarea rows={3} value={params} onChange={(e) => setParams(e.target.value)} spellCheck={false} className="text-xs" />
         </FormField>
         {sid && problems.length > 0 && <ul className="text-xs text-warning list-disc pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
@@ -279,7 +279,7 @@ function RunResult({ name, runId, onClose }: { name: string; runId: string; onCl
               {r.error && <pre role="alert" className="rounded bg-danger/10 p-2 whitespace-pre-wrap text-xs text-danger">{r.error}</pre>}
               {resultText != null && (
                 <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted">결과{r.result_truncated ? ' — 커서 앞부분 안내만 실었습니다. 전체는 작업 화면의 산출 파일로 받습니다' : ''}</div>
+                  <div className="text-xs font-medium text-muted">결과{r.result_truncated ? ' — 커서 앞부분 안내만 실었습니다. 전체는 작업 화면의 산출 파일로 받으십시오' : ''}</div>
                   <pre aria-label="레시피 결과" className="rounded bg-bg p-2 overflow-auto max-h-80 text-[11px] mono">{resultText}</pre>
                 </div>
               )}
@@ -343,7 +343,7 @@ function MyRuns({ name, current, onPick }: { name: string; current: string; onPi
       <CardBody className="p-0">
         {runs.isLoading ? <div className="p-4 text-center"><Spinner /></div>
           : runs.isError ? <QueryError className="m-3" error={runs.error} onRetry={() => runs.refetch()} what="실행 목록을 불러오지 못했습니다" />
-          : !items.length ? <EmptyState title="아직 돌린 적이 없습니다" hint="왼쪽 「돌리기」 로 내 세션의 리포트에 돌립니다." />
+          : !items.length ? <EmptyState title="아직 돌린 적이 없습니다" hint="왼쪽 「돌리기」 로 내 세션의 리포트에 돌리십시오." />
           : (
             <ul className="divide-y divide-border text-xs">
               {items.map((x) => (

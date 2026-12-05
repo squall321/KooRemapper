@@ -157,7 +157,7 @@ function ValueView({ v, onDrill }: { v: ReportBlockValue; onDrill: (key: string)
       {val === null && v.shape && v.shape.type !== 'null' && t?.kind === 'too_big' ? (
         !!v.shape.sub_keys?.length && (
           <div className="space-y-1">
-            <div className="text-muted">하위 키(앞 {v.shape.sub_keys.length}개) — 눌러 파고듭니다</div>
+            <div className="text-muted">하위 키(앞 {v.shape.sub_keys.length}개) — 눌러 파고드십시오</div>
             <div className="flex flex-wrap gap-1">
               {v.shape.sub_keys.map((k) => <button key={k} onClick={() => onDrill(k)} className="mono rounded border border-border px-1.5 py-0.5 hover:border-primary">{k}</button>)}
             </div>

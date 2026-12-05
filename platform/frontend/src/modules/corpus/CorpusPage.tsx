@@ -45,7 +45,7 @@ function LimitSelect({ value, onChange, what }: { value: number; onChange: (n: n
 
 /** 상위 N 개만 오는 목록이 꽉 찼으면 더 있을 수 있다고 말한다(서버가 전체 종류 수를 주지 않는다) */
 function FullNote({ n, limit }: { n: number; limit: number }) {
-  return n >= limit ? <p className="mt-2 text-xs text-warning">상위 {limit}개로 꽉 찼습니다 — 더 있을 수 있습니다(상한을 올려 봅니다).</p> : null
+  return n >= limit ? <p className="mt-2 text-xs text-warning">상위 {limit}개로 꽉 찼습니다 — 더 있을 수 있습니다(상한을 올려 보십시오).</p> : null
 }
 
 export function CorpusPage() {
@@ -68,7 +68,7 @@ export function CorpusPage() {
   return (
     <div>
       <PageHeader title="코퍼스 통계"
-                  desc="조직 전체가 다뤄 온 모델 · 실행 · 리포트의 분포입니다 — 「우리 조직은 이렇게」 를 근거로 말할 때 씁니다. 모든 사용자의 것을 세지만 소유자 · 세션 이름 · 파일 이름은 담지 않습니다. 내 것은 세션 · 리포트 화면에서 봅니다." />
+                  desc="조직 전체가 다뤄 온 모델 · 실행 · 리포트의 분포입니다 — 「우리 조직은 이렇게」 를 근거로 말할 때 씁니다. 모든 사용자의 것을 세지만 소유자 · 세션 이름 · 파일 이름은 담지 않습니다. 내 것은 세션 · 리포트 화면에서 보십시오." />
       <div className="grid gap-4 lg:grid-cols-2">
         <PanelBoundary name="모델 규모">
           <Block title="모델 규모" q={summary}>{(d) => (
@@ -79,7 +79,7 @@ export function CorpusPage() {
                 ))}
               </dl>
               <table className="w-full text-xs">
-                <caption className="text-left text-muted pb-1">메시 규모 — 올릴 때 잰 메타에 값이 있는 파일만 셉니다(n 이 작으면 분포를 조심해 읽습니다)</caption>
+                <caption className="text-left text-muted pb-1">메시 규모 — 올릴 때 잰 메타에 값이 있는 파일만 셉니다(n 이 작으면 분포를 조심해 읽으십시오)</caption>
                 <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">항목</th><th className="text-right">n</th><th className="text-right">최소</th><th className="text-right">가운데</th><th className="text-right">최대</th><th className="text-right">합</th></tr></thead>
                 <tbody>
                   {([['절점', d.mesh_scale.nodes], ['요소', d.mesh_scale.elements], ['파트', d.mesh_scale.parts]] as [string, Dist][]).map(([k, v]) => (

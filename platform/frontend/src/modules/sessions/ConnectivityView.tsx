@@ -153,9 +153,9 @@ function Matrix({ parts, cardEdges, geoEdges, highlight, onHover }: {
 
 /** 파트 제목 규칙(백엔드 part_title 과 같다) — 70자까지 · 출력 가능한 ASCII · `*` · `$` 로 시작하지 않는다. 맞으면 null */
 export function titleProblem(t: string): string | null {
-  if (!t.trim()) return '제목을 적습니다'
+  if (!t.trim()) return '제목을 적으십시오'
   if (t.length > 70) return '70자까지입니다'
-  if (!/^[\x20-\x7e]*$/.test(t)) return '출력 가능한 ASCII 만 씁니다(한글 · 탭은 안 됩니다)'
+  if (!/^[\x20-\x7e]*$/.test(t)) return '출력 가능한 ASCII 만 쓰십시오(한글 · 탭은 안 됩니다)'
   if (/^[*$]/.test(t)) return '`*` · `$` 로 시작할 수 없습니다'
   return null
 }
@@ -320,7 +320,7 @@ export function ConnectivityView({ sessionId, fileId, meta, readOnly = false, kf
                           {rename.isPending ? <Spinner /> : '바꾸기'}
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setRenaming(null)}>취소</Button>
-                        <span className={bad ? 'text-warning' : 'text-muted'}>{bad ?? '그 파일의 제목 줄 한 줄만 바꿉니다(다른 바이트 · 줄 끝 꼴은 그대로). 파트가 인클루드 안이면 그 파일을 고릅니다.'}</span>
+                        <span className={bad ? 'text-warning' : 'text-muted'}>{bad ?? '그 파일의 제목 줄 한 줄만 바꿉니다(다른 바이트 · 줄 끝 꼴은 그대로). 파트가 인클루드 안이면 그 파일을 고르십시오.'}</span>
                       </div>
                     </td>
                   </tr>

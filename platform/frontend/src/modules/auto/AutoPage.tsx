@@ -171,7 +171,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
           <div className="flex flex-wrap gap-x-4 text-xs">
             {campaign
               ? <Link to={`/campaigns/${campaign}?tab=settings`} className="text-primary hover:underline">이 캠페인의 기준값 보기 · 고치기 →</Link>
-              : <span className="text-muted">판정하려면 캠페인 설정 탭에서 기준값을 둡니다.</span>}
+              : <span className="text-muted">판정하려면 캠페인 설정 탭에서 기준값을 두십시오.</span>}
             <Link to="/campaigns" className="text-primary hover:underline">캠페인 목록 →</Link>
           </div>
 
@@ -198,7 +198,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
           </div>
           <div className="text-[11px] text-muted">같은 열쇠로 다시 내면 새로 돌지 않고 처음 낸 실행이 그대로 돌아옵니다 — 두 번 눌러도 한 번만 돕니다. 세션 · 프로파일 · 캠페인을 바꾸면 새 열쇠를 짓습니다.</div>
           <Button variant="primary" disabled={!subject || !profile || !check?.ready || submit.isPending} onClick={() => submit.mutate()}
-                  title={!check ? '먼저 확인합니다' : !check.ready ? '빠진 것을 채운 뒤 다시 확인합니다' : undefined}>
+                  title={!check ? '먼저 확인하십시오' : !check.ready ? '빠진 것을 채운 뒤 다시 확인하십시오' : undefined}>
             {submit.isPending ? <Spinner /> : <Play size={15} aria-hidden />} {submitted.length ? '⑤ 같은 열쇠로 다시 내기' : '⑤ 제출'}
           </Button>
           {submitted.map((x, i) => (
@@ -224,7 +224,7 @@ function CheckView({ out, sessionId }: { out: AutoCheck; sessionId: string | nul
     <div className={cn('rounded border px-3 py-2 text-xs space-y-1.5', out.ready ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10')} role="status">
       <div className={cn('font-medium flex items-center gap-1', out.ready ? 'text-success' : 'text-danger')}>
         {out.ready ? <CheckCircle2 size={14} aria-hidden /> : <XCircle size={14} aria-hidden />}
-        {out.ready ? '낼 수 있습니다' : `빠진 것 ${out.missing.length}개 — 채운 뒤 다시 확인합니다`}
+        {out.ready ? '낼 수 있습니다' : `빠진 것 ${out.missing.length}개 — 채운 뒤 다시 확인하십시오`}
       </div>
       {out.missing.length > 0 && (
         <ul className="space-y-1">
@@ -270,7 +270,7 @@ function RunList({ selected, onPick }: { selected: string | null; onPick: (r: st
       {runs.isLoading ? <CardBody><Spinner /></CardBody> : runs.isError ? (
         <CardBody><QueryError error={runs.error} onRetry={() => runs.refetch()} what="실행 목록을 불러오지 못했습니다" /></CardBody>
       ) : !runs.data?.items.length ? (
-        <EmptyState title="낸 실행이 없습니다" hint="왼쪽에서 프로파일과 원천 세션을 고르고 확인 → 제출합니다." />
+        <EmptyState title="낸 실행이 없습니다" hint="왼쪽에서 프로파일과 원천 세션을 고르고 확인 → 제출하십시오." />
       ) : (
         <>
           <ul className="divide-y divide-border">

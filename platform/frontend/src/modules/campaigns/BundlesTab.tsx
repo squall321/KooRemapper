@@ -36,7 +36,7 @@ export function BundlesTab({ campaign: c }: { campaign: Campaign }) {
     <div className="space-y-4">
       <PanelBoundary name="묶음 짓기"><Build campaign={c} current={latest.data ?? null} onBuilt={(id, v) => { open(id, v); void latest.refetch() }} /></PanelBoundary>
       {latest.isLoading ? <Spinner /> : latest.isError ? <QueryError error={latest.error} onRetry={() => latest.refetch()} what="묶음을 불러오지 못했습니다" />
-        : !bid ? <EmptyState title="이 캠페인을 담은 묶음이 없습니다" hint="위에서 표를 고르고 「묶음 짓기」 를 누릅니다." />
+        : !bid ? <EmptyState title="이 캠페인을 담은 묶음이 없습니다" hint="위에서 표를 고르고 「묶음 짓기」 를 누르십시오." />
         : <PanelBoundary name="묶음 보기" resetKey={`${bid}:${version}`}><View bundleId={bid} version={version} onVersion={(v) => open(bid, v)} /></PanelBoundary>}
     </div>
   )
@@ -63,7 +63,7 @@ function Build({ campaign: c, current, onBuilt }: { campaign: Campaign; current:
     const tables: BundleSpec['tables'] = []
     for (const k of KINDS) {
       if (!kinds[k]) continue
-      if (!metrics[k].length) e.push(`${BUNDLE_METRICS[k].label}: 지표를 하나 이상 고릅니다`)
+      if (!metrics[k].length) e.push(`${BUNDLE_METRICS[k].label}: 지표를 하나 이상 고르십시오`)
       const t: BundleSpec['tables'][number] = { kind: k, metrics: metrics[k] }
       if (k === 'part_peaks' && parts.trim()) {
         const ps = parts.split(/[,\s;]+/).filter(Boolean).map(Number)
@@ -72,8 +72,8 @@ function Build({ campaign: c, current, onBuilt }: { campaign: Campaign; current:
       }
       tables.push(t)
     }
-    if (!tables.length) e.push('표를 하나 이상 고릅니다')
-    if (figs && !exts.length) e.push('그림 확장자를 하나 이상 고릅니다')
+    if (!tables.length) e.push('표를 하나 이상 고르십시오')
+    if (figs && !exts.length) e.push('그림 확장자를 하나 이상 고르십시오')
     let as_of: string | undefined
     if (asOf) {
       const d = new Date(asOf)
@@ -126,7 +126,7 @@ function Build({ campaign: c, current, onBuilt }: { campaign: Campaign; current:
       {current && (
         <label className="text-xs flex items-center gap-1.5">
           <input type="checkbox" checked={nextOf} onChange={(e) => setNextOf(e.target.checked)} />
-          지금 묶음 <span className="mono">{current.bundle_id}</span> 의 다음 판으로(캠페인 · 명세가 같아야 합니다 — 다르면 새 주소로 짓습니다)
+          지금 묶음 <span className="mono">{current.bundle_id}</span> 의 다음 판으로(캠페인 · 명세가 같아야 합니다 — 다르면 새 주소로 지으십시오)
         </label>
       )}
       {errs.length > 0 && <ul role="alert" className="list-disc pl-5 text-xs text-danger">{errs.map((e) => <li key={e}>{e}</li>)}</ul>}

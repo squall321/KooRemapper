@@ -60,7 +60,7 @@ export function RecipesPage() {
   return (
     <div>
       <PageHeader title="레시피"
-                  desc="빌드 없이 쌓이는 분석 함수입니다 — 새 분석 코드를 쓰기 전에 먼저 찾아봅니다. 고른 레시피는 내 세션의 리포트로 돌리고, 쓸모 있었으면 평가를 남깁니다. 등록된 판과 내가 올린 초안 · 후보가 보이고, 내린 레시피는 빠집니다."
+                  desc="빌드 없이 쌓이는 분석 함수입니다 — 새 분석 코드를 쓰기 전에 먼저 찾아보십시오. 고른 레시피는 내 세션의 리포트로 돌리고, 쓸모 있었으면 평가를 남기십시오. 등록된 판과 내가 올린 초안 · 후보가 보이고, 내린 레시피는 빠집니다."
                   actions={<Button variant="primary" onClick={() => setProposing((v) => !v)} aria-expanded={proposing}>
                     <Plus size={15} aria-hidden /> 새 레시피 올리기
                   </Button>} />
@@ -97,7 +97,7 @@ export function RecipesPage() {
           {found.isLoading ? <div className="p-6 text-center"><Spinner /></div>
             : found.isError ? <QueryError className="m-3" error={found.error} onRetry={() => found.refetch()} what="레시피를 찾지 못했습니다" />
             : !rows.length ? <EmptyState title={filtered ? '걸리는 레시피가 없습니다' : '쌓인 레시피가 없습니다'}
-                                         hint="즉석으로 짠 분석이 효과를 봤으면 「새 레시피 올리기」 로 올립니다 — 다음부터 남도 씁니다." />
+                                         hint="즉석으로 짠 분석이 효과를 봤으면 「새 레시피 올리기」 로 올리십시오 — 다음부터 남도 씁니다." />
             : (
               <ul className="divide-y divide-border">
                 {rows.map((r) => (
@@ -146,7 +146,7 @@ function ProposeForm({ onClose }: { onClose: () => void }) {
 
   const problems: string[] = []
   if (name && !NAME_RE.test(name)) problems.push('이름은 소문자로 시작하는 소문자 · 숫자 · 밑줄 3~64자입니다')
-  if (!kinds.length) problems.push('리포트 종류를 하나 이상 고릅니다')
+  if (!kinds.length) problems.push('리포트 종류를 하나 이상 고르십시오')
   const mn = Number(minR), mx = Number(maxR)
   if (!Number.isInteger(mn) || !Number.isInteger(mx) || mn < 0 || mx < mn) problems.push('리포트 수는 0 이상의 정수이고 최소 ≤ 최대입니다')
   let paramDoc: Record<string, string> = {}

@@ -163,7 +163,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
               <span className="text-muted">scenario.json(선택 — 조건을 요약하고 template 으로 K파일을 잇습니다)</span>
             </label>
             <CampaignRunFields compact campaignId={campId} runKey={runKey} onCampaign={setCampId} onRunKey={setRunKey} />
-            {campId && !runKey && <div className="text-warning">캠페인 런으로 받으려면 런 열쇠를 고릅니다.</div>}
+            {campId && !runKey && <div className="text-warning">캠페인 런으로 받으려면 런 열쇠를 고르십시오.</div>}
             <div className="flex gap-2 pt-0.5">
               <Button size="sm" variant="primary" disabled={!rptFile || intake.isPending || (!!campId && !runKey)}
                       onClick={() => rptFile && intake.mutate({ file: rptFile, kfile: kFile, project: proj, campaign: campId, runKey })}>

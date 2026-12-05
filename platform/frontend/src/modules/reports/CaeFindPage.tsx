@@ -117,7 +117,7 @@ export function CaeFindPage() {
           {q.data && <Pagination offset={offset} limit={CAE_LIMIT} count={q.data.items.length} total={q.data.total} onChange={(o) => set({ offset: o })} />}
         </CardHeader>
         <CardBody className="p-0 overflow-x-auto">
-          {sfBad || engageBad ? <div className="p-4 text-sm text-warning">거르기 값을 고칩니다.</div>
+          {sfBad || engageBad ? <div className="p-4 text-sm text-warning">거르기 값을 고치십시오.</div>
             : q.isLoading ? <div className="p-6 text-center"><Spinner /></div>
             : q.isError || !q.data ? <QueryError className="m-3" error={q.error} onRetry={() => q.refetch()} what="해석 온톨로지를 찾지 못했습니다" />
             : !q.data.items.length ? <EmptyState title={filtered ? '걸리는 것이 없습니다' : '해석 온톨로지를 실은 리포트가 없습니다'}

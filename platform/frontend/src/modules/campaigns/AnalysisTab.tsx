@@ -121,7 +121,7 @@ function Angles({ c, metric, groups, f }: P) {
       {q.isLoading ? <Spinner /> : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="각도 표를 불러오지 못했습니다" /> : d && (
         <>
           <HeaderLine h={d.header} />
-          {!d.rows.length ? <EmptyState title="넣는 각도가 없습니다" hint="리포트를 받은 유효 런이 없습니다 — 건강 탭에서 까닭을 보거나 「제외 까닭이 있는 런도 넣기」 를 켭니다." /> : (
+          {!d.rows.length ? <EmptyState title="넣는 각도가 없습니다" hint="리포트를 받은 유효 런이 없습니다 — 건강 탭에서 까닭을 보거나 「제외 까닭이 있는 런도 넣기」 를 켜십시오." /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs" aria-label="각도 표">
                 <thead className="text-muted">
@@ -290,7 +290,7 @@ function Margin({ c, f }: { c: Campaign; f: AnalysisFilters }) {
       {q.isLoading ? <Spinner /> : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="여유를 불러오지 못했습니다" /> : d && (
         <>
           <HeaderLine h={d.header} />
-          {!d.rows.length ? <EmptyState title="기준값이 없습니다" hint="설정 탭에서 기준값을 두거나 지표 축을 고릅니다." /> : (
+          {!d.rows.length ? <EmptyState title="기준값이 없습니다" hint="설정 탭에서 기준값을 두거나 지표 축을 고르십시오." /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs" aria-label="여유 표">
                 <thead className="text-muted"><tr className="text-left border-b border-border">
@@ -357,7 +357,7 @@ function Sites({ c }: { c: Campaign }) {
     <div className="space-y-4">
       <Section title="부분충격 자리 표" right={<Link to={`/campaigns/${c.campaign_id}?tab=settings`} className="text-xs text-primary hover:underline">자리는 설정 탭에서 →</Link>}>
         {q.isLoading ? <Spinner /> : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="자리 표를 불러오지 못했습니다" /> : d && (
-          !d.rows.length ? <EmptyState title="자리가 없습니다" hint="부분충격 캠페인이면 설정 탭의 「부분충격 자리」 에 자리 표를 올립니다." /> : (
+          !d.rows.length ? <EmptyState title="자리가 없습니다" hint="부분충격 캠페인이면 설정 탭의 「부분충격 자리」 에 자리 표를 올리십시오." /> : (
             <>
               <div className="text-xs" role="status">
                 자리 {d.coverage.sites} · 결과 있음 {d.coverage.with_results} · 결과 없음 {d.coverage.missing.length}
@@ -421,7 +421,7 @@ function Hotspots({ c, f }: { c: Campaign; f: AnalysisFilters }) {
     const pid = Number(form.part_id)
     if (!Number.isInteger(pid) || pid <= 0) { setErr('파트 id 는 양의 정수입니다'); return }
     const off = [form.dx, form.dy, form.dz].map((x) => x.trim())
-    if (off.some(Boolean) && !off.every(Boolean)) { setErr('이동값 dx · dy · dz 는 셋 다 주거나 비웁니다(비우면 캠페인 값)'); return }
+    if (off.some(Boolean) && !off.every(Boolean)) { setErr('이동값 dx · dy · dz 는 셋 다 주거나 비우십시오(비우면 캠페인 값)'); return }
     const n = (t: string) => (t.trim() ? Number(t) : undefined)
     if ([form.radius, ...off].some((t) => t.trim() && !Number.isFinite(Number(t)))) { setErr('반경 · 이동값은 수입니다'); return }
     setErr(null)

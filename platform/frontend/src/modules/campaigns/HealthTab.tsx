@@ -151,7 +151,7 @@ function Health({ campaign: c }: { campaign: Campaign }) {
             <span className="text-muted"> · 유효 {hd.valid} · 주의 {hd.warn} · 무효 {hd.invalid}</span>
             {Object.entries(hd.excluded_by).map(([k, n]) => <span key={k} className="text-muted"> · <span title={k}>{label(REASON_LABEL, k)}</span> {n}</span>)}
           </div>
-          {!h.data!.runs.length ? <EmptyState title={all ? '런이 없습니다' : '통계에 넣는 런이 없습니다'} hint={all ? undefined : '「제외된 런도 보기」 로 까닭을 봅니다.'} /> : (
+          {!h.data!.runs.length ? <EmptyState title={all ? '런이 없습니다' : '통계에 넣는 런이 없습니다'} hint={all ? undefined : '「제외된 런도 보기」 로 까닭을 보십시오.'} /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs" aria-label="런 건강 표">
                 <thead className="text-muted">

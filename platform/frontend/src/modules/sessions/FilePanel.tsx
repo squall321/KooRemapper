@@ -241,7 +241,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                             {!!bad.length && (
                               <div className="text-[11px] text-danger">
                                 ⚠ 기하를 믿을 수 없는 2차 솔리드 파트 {bad.length}개 (PID {list(bad)}) — 그 파트의 부피·면적은
-                                비어 있습니다(코너 차례를 모르는 ELFORM 이거나 절점 칸이 모자란 카드). 1차 요소 덱으로 잽니다.
+                                비어 있습니다(코너 차례를 모르는 ELFORM 이거나 절점 칸이 모자란 카드). 1차 요소 덱으로 재십시오.
                               </div>
                             )}
                             {!!ok.length && (

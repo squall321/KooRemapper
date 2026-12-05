@@ -40,7 +40,7 @@ export function GuidePage() {
         <CardBody className="flex items-start gap-2 text-xs text-muted">
           <KeyRound size={14} className="shrink-0 mt-0.5" aria-hidden />
           <div>
-            같은 업무를 Claude 에서 말로 하려면 <Link to="/tokens" className="text-primary hover:underline">MCP / Claude 연결</Link> 에서 토큰을 받습니다.
+            같은 업무를 Claude 에서 말로 하려면 <Link to="/tokens" className="text-primary hover:underline">MCP / Claude 연결</Link> 에서 토큰을 받으십시오.
             단계 옆의 작은 글씨가 그 단계의 MCP 도구 이름입니다. 콘솔만 쓴다면 필요 없습니다.
           </div>
         </CardBody>
@@ -69,7 +69,7 @@ function Workflow({ w, n }: { w: GuideWorkflow; n: number }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-medium">{st?.what ?? tool}</span>
-                      {writes.has(tool) && <Badge tone="canceled" title="데이터를 바꾸는 단계 — 내용을 확인한 뒤 누릅니다"><PenLine size={10} className="mr-0.5" aria-hidden />바꾸는 단계</Badge>}
+                      {writes.has(tool) && <Badge tone="canceled" title="데이터를 바꾸는 단계 — 내용을 확인한 뒤 누르십시오"><PenLine size={10} className="mr-0.5" aria-hidden />바꾸는 단계</Badge>}
                       {st?.pending && <Badge title={st.pending}>준비 중</Badge>}
                       <code className="text-[10px] text-muted/80" title="MCP 도구 이름">{tool}</code>
                     </div>

@@ -61,7 +61,7 @@ function ManifestUpload({ campaign: c }: { campaign: Campaign }) {
       <p className="text-xs text-muted">
         리포트를 받기 전에 「무엇이 올 것인가」 를 적습니다. 새 run_key 는 기다림으로 더하고, 있는 런은 상태 · 리포트를 둔 채 보낸 칸만 맞춥니다(다시 올려도 됩니다 ·
         목록에서 빼는 길은 없습니다). CSV 머리는 run_key · doe · pitch · roll · config_generation · superseded_by 와 점으로 쓴 안쪽 칸
-        (health.normal_termination · extraction.peak_source · provenance.wrapper_name …), 충격 구간(impacts) 같은 목록은 JSON 으로 올립니다.
+        (health.normal_termination · extraction.peak_source · provenance.wrapper_name …), 충격 구간(impacts) 같은 목록은 JSON 으로 올리십시오.
       </p>
       <FormField label={`매니페스트 내용(CSV 또는 JSON)${name ? ` — ${name}` : ''}`}>
         <Textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setName(null); up.reset() }} placeholder={TEMPLATE} spellCheck={false} />
@@ -180,7 +180,7 @@ function IngestTable({ campaign: c }: { campaign: Campaign }) {
       {st.isLoading ? <Spinner /> : st.isError ? <QueryError error={st.error} onRetry={() => st.refetch()} what="적재 상태를 불러오지 못했습니다" />
         : !st.data?.runs.length ? (
           state ? <EmptyState title={`「${RUN_STATE_LABEL[state] ?? state}」 런이 없습니다`} />
-            : <EmptyState title="런 목록이 비었습니다" hint="위에서 매니페스트를 올립니다." />
+            : <EmptyState title="런 목록이 비었습니다" hint="위에서 매니페스트를 올리십시오." />
         ) : (
           <>
             <div className="overflow-x-auto">

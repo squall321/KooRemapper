@@ -35,8 +35,8 @@ export function OverviewTab({ campaign: c, onTab }: { campaign: Campaign; onTab:
       c.impactor.ke_mj != null && `${c.impactor.ke_mj} mJ`].filter(Boolean).join(' · ') : null],
     ['만든 때', fmtDate(c.created_at)],
   ]
-  const next = !n?.listed ? { tab: 'intake', text: '런 목록(매니페스트)을 올립니다 — 무엇이 올 것인가를 먼저 적습니다' }
-    : n.pending > 0 ? { tab: 'intake', text: `기다리는 런 ${n.pending}개 — 런마다 리포트를 반입합니다` }
+  const next = !n?.listed ? { tab: 'intake', text: '런 목록(매니페스트)을 올리십시오 — 무엇이 올 것인가를 먼저 적습니다' }
+    : n.pending > 0 ? { tab: 'intake', text: `기다리는 런 ${n.pending}개 — 런마다 리포트를 반입하십시오` }
     : { tab: 'analysis', text: '모든 런이 리포트를 받았습니다 — 건강을 보고 각도 분석으로' }
 
   return (

@@ -137,7 +137,7 @@ function buildCriteria(f: SettingsForm): Built {
   const out = f.criteria.map((c, i) => {
     const at = `${i + 1}번째 기준`
     const axis = MARGIN_AXES.find((a) => a.key === c.metric_axis)
-    if (!axis) errors.push(`${at}: 지표 축을 고릅니다`)
+    if (!axis) errors.push(`${at}: 지표 축을 고르십시오`)
     let part_id: number | null = null
     let group_key: string | null = null
     if (c.target === 'part') {
@@ -176,7 +176,7 @@ function buildPair(f: SettingsForm): Built {
   if (!f.pair.metrics.length) return { value: null, errors, clear: true }
   const metrics = f.pair.metrics.map((m, i) => {
     const v = numOf(m.max_diff_pct)
-    if (!m.metric) errors.push(`${i + 1}번째 지표: 지표를 고릅니다`)
+    if (!m.metric) errors.push(`${i + 1}번째 지표: 지표를 고르십시오`)
     const bad = groupProblem(m.group_key.trim() || 'all', f)
     if (bad) errors.push(`${i + 1}번째 지표: ${bad}`)
     if (v === null || Number.isNaN(v) || !(v > 0)) errors.push(`${i + 1}번째 지표: 최대 차(%)는 0 보다 큰 수`)
@@ -194,7 +194,7 @@ function buildOffset(f: SettingsForm): Built {
   const vals = [o.dx, o.dy, o.dz].map(numOf)
   if (vals.every((v) => v === null) && !o.source.trim()) return { value: null, errors: [], clear: true }
   const errors: string[] = []
-  if (vals.some((v) => v === null || Number.isNaN(v))) errors.push('dx · dy · dz 는 셋 다 수로 줍니다')
+  if (vals.some((v) => v === null || Number.isNaN(v))) errors.push('dx · dy · dz 는 셋 다 수로 주십시오')
   return { value: { dx: vals[0] ?? 0, dy: vals[1] ?? 0, dz: vals[2] ?? 0, source: opt(o.source) }, errors }
 }
 
@@ -222,7 +222,7 @@ export function planPatch(form: SettingsForm, initial: CampaignSettings): PatchP
     const was = BUILD[sec](base)
     if (JSON.stringify(now.value) === JSON.stringify(was.value) && JSON.stringify(now.errors) === JSON.stringify(was.errors)) continue
     if (now.clear && !was.clear) {
-      errors[sec] = [sec === 'pair_rule' ? '쌍 규칙은 지울 수 없습니다 — 지표를 하나 이상 둡니다' : '이동값은 지울 수 없습니다 — dx · dy · dz 를 줍니다']
+      errors[sec] = [sec === 'pair_rule' ? '쌍 규칙은 지울 수 없습니다 — 지표를 하나 이상 두십시오' : '이동값은 지울 수 없습니다 — dx · dy · dz 를 주십시오']
       continue
     }
     if (now.errors.length) { errors[sec] = now.errors; continue }

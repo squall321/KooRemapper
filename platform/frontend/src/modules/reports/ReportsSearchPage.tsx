@@ -204,7 +204,7 @@ export function ReportsSearchPage() {
           {kindsOfSel.size > 1 && <span className="text-xs text-warning">종류가 섞였습니다 — 다른 시험일 수 있습니다</span>}
           <span className="flex-1" />
           <Button size="sm" variant="primary" disabled={sel.length < 2} onClick={() => navigate(`/reports/compare?ids=${sel.join(',')}`)}
-                  title={sel.length < 2 ? '둘 이상 고릅니다' : undefined}>
+                  title={sel.length < 2 ? '둘 이상 고르십시오' : undefined}>
             <GitCompare size={14} aria-hidden /> 나란히 비교
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setSel([])}>고르기 풀기</Button>
