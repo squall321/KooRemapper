@@ -140,9 +140,9 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
     """
     stale = isinstance(exc, StaleDataError)
     why = (
-        "잡이 도는 중에 이 잡의 행이 사라졌다 — 세션 삭제(ON DELETE CASCADE)가 가장 흔한 원인이다."
+        "잡이 도는 중에 이 잡의 행이 사라졌습니다 — 세션 삭제(ON DELETE CASCADE)가 가장 흔한 원인입니다."
         if stale
-        else "워커가 예외로 멈췄다."
+        else "워커가 예외로 멈췄습니다."
     )
     logger.error("job %s crash: %s | %s: %s", job_id, why, type(exc).__name__, exc)
     path = _err_paths.get(job_id)
@@ -290,7 +290,7 @@ def _run_blocking(job_id: str, argv: list[str], cwd: Path, out_path: Path, err_p
                 proc.wait()
             # 값과 손잡이 이름을 표지 **앞** 줄에 — 잡 요약(stderr 꼬리)에 실린다(포털 time-limits 1-2). 마지막 줄 `[timeout exceeded]`
             # 는 HWAX 실행기 계약(K2 · V7)이 약속한 그대로 둔다.
-            err.write(f"\n전처리 잡이 {settings.job_timeout_sec}초 벽시계에 걸렸다(KOORM_JOB_TIMEOUT_SEC)\n[timeout exceeded]\n")
+            err.write(f"\n전처리 잡이 {settings.job_timeout_sec}초 벽시계에 걸렸습니다(KOORM_JOB_TIMEOUT_SEC)\n[timeout exceeded]\n")
             return 124
         finally:
             _running.pop(job_id, None)
@@ -312,7 +312,7 @@ async def _upload_token(db, job: Job) -> dict:
     if not settings.stcx_upload_delegated:
         return {"ok": True, "token": None}
     if not str(settings.kooslurm_sso_secret or "").strip():
-        return {"ok": False, "error": "not_configured", "detail": "KOORM_KOOSLURM_SSO_SECRET 가 비었다(위임 창구 공유 비밀)"}
+        return {"ok": False, "error": "not_configured", "detail": "KOORM_KOOSLURM_SSO_SECRET 가 비었습니다(위임 창구 공유 비밀)"}
     from app.models import User
     from app.worker.postprocess_return import _owner_token
     owner = await db.get(User, job.user_id)
@@ -320,7 +320,7 @@ async def _upload_token(db, job: Job) -> dict:
     # 위임 창구를 부르고 덱을 올리는 동안 트랜잭션을 열어 두지 않는다 — 바뀐 것 목록의 울타리가 멈추고 유휴 한도에 끊긴다
     await db.commit()
     if not email:
-        return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없다"}
+        return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없습니다"}
     got = await _owner_token(email)
     return {"ok": True, "token": got["token"], "fresh": bool(got.get("fresh")), "email": email} if got.get("ok") else got
 
@@ -479,7 +479,7 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
 
     off = _stcx_disabled()
     if off:
-        _fail(job, "stcx 제출이 꺼져 있다 — " + " · ".join(off) + " 가 비었다")
+        _fail(job, "stcx 제출이 꺼져 있습니다 — " + " · ".join(off) + " 가 비었습니다")
         await db.commit()
         return
 
@@ -487,7 +487,7 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     name = Path(str(args.get("model") or "")).name
     model_path = work_dir / name
     if not name or not model_path.is_file():
-        _fail(job, f"모델 파일을 찾을 수 없다: {args.get('model')!r}")
+        _fail(job, f"모델 파일을 찾을 수 없습니다: {args.get('model')!r}")
         await db.commit()
         return
 
@@ -496,29 +496,29 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     extra = sorted(k for k, v in args.items()
                    if k not in STCX_SUPPORTED and v not in (None, "", [], {}))
     if extra:
-        _fail(job, "이번 판에서 stcx 가 받지 않는 옵션이다 — " + " · ".join(extra)
-                   + ". 각도 방식·공차·DR·접촉·연속 낙하는 다음 판이다(조용히 버리지 않는다)")
+        _fail(job, "이번 판에서 stcx 가 받지 않는 옵션입니다 — " + " · ".join(extra)
+                   + ". 각도 방식·공차·DR·접촉·연속 낙하는 다음 판입니다(조용히 버리지 않습니다)")
         await db.commit()
         return
 
     # 받는 쪽은 **모델 파일 하나**만 받는다 — 인클루드가 있으면 반쪽 모델이 올라간다.
     if await asyncio.to_thread(_deck_has_include, model_path):
-        _fail(job, "*INCLUDE 가 있는 덱은 아직 stcx 로 못 보낸다 — 받는 쪽은 모델 파일 하나만"
-                   " 받는다. `extract-parts` 로 인클루드를 펼쳐 **홀로 서는 덱**을 만들어 올려라")
+        _fail(job, "*INCLUDE 가 있는 덱은 아직 stcx 로 못 보냅니다 — 받는 쪽은 모델 파일 하나만"
+                   " 받습니다. `extract-parts` 로 인클루드를 펼쳐 **홀로 서는 덱**을 만들어 올리십시오")
         await db.commit()
         return
 
     # ① 반입 — stcx 는 이 서버의 경로를 못 연다. 대시보드 SSO 를 켠 박스는 잡 소유자의 위임 토큰으로 올린다(12-03 D5).
     tok = await _upload_token(db, job)
     if not tok["ok"]:
-        _fail(job, f"덱 반입 신원을 받지 못했다({tok.get('error')}): {str(tok.get('detail'))[:300]}")
+        _fail(job, f"덱 반입 신원을 받지 못했습니다({tok.get('error')}): {str(tok.get('detail'))[:300]}")
         await db.commit()
         return
     up = await _upload_deck(model_path, str(job.id), tok["token"])
     again = await _token_after_reject(tok, up)      # 들고 있던 토큰이 회수됐으면 버리고 새로 받아 한 번 더
     if again is not None:
         if not again["ok"]:
-            _fail(job, f"덱 반입 신원을 받지 못했다({again.get('error')}): {str(again.get('detail'))[:300]}")
+            _fail(job, f"덱 반입 신원을 받지 못했습니다({again.get('error')}): {str(again.get('detail'))[:300]}")
             await db.commit()
             return
         tok = again
@@ -544,7 +544,7 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
             if recovered in (None, ""):
                 why = (f"제출 실패({res.get('error')}): {str(res.get('detail'))[:300]}"
                        if not res.get("ok")
-                       else f"제출 응답을 해석하지 못했다({parsed.get('error')}):"
+                       else f"제출 응답을 해석하지 못했습니다({parsed.get('error')}):"
                             f" {str(parsed.get('detail'))[:300]}")
                 _fail(job, why)
                 await db.commit()
@@ -651,7 +651,7 @@ async def _poll_external_once() -> int:
                     job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)
                 elif state == "failed":
                     job.status = "failed"
-                    job.error_summary = (f"클러스터 잡 {rid} 실패 — 각도 {verdict['runs_failed']} 개 실패(드라이버 잡은 끝났다)"
+                    job.error_summary = (f"클러스터 잡 {rid} 실패 — 각도 {verdict['runs_failed']} 개 실패(드라이버 잡은 끝났습니다)"
                                          if verdict.get("runs_failed") else
                                          f"클러스터 잡 {rid} 실패 — slurm 상태 {verdict.get('slurm')}")
                     job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)

@@ -154,7 +154,7 @@ PENDING: set[str] = {
     "modules/system/routes.py", "modules/users/routes.py", "recipes/check.py", "recipes/recipe_kit.py", "recipes/sandbox.py",
     "recipes/sandbox_main.py", "runner/gmsh_probe.py", "runner/kooslurm_client.py", "runner/newline_audit.py", "runner/section_view.py",
     "runner/stcx_client.py", "runner/surfmesh.py", "shared/auth.py", "shared/diagnostics.py", "shared/errors.py", "shared/features.py",
-    "shared/part_search.py", "shared/ratelimit.py", "worker/postprocess_return.py", "worker/runner_loop.py",
+    "shared/part_search.py", "shared/ratelimit.py",
 }
 
 

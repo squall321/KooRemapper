@@ -219,7 +219,7 @@ def _kst_anywhere(job: Job) -> bool:
 # ── 판정(순수) ───────────────────────────────────────────────────────────────
 def test_judge_refuses_an_unknown_manifest_shape():
     v = pr.judge(_manifest(b"x", version=2), sim_type="fullangle_drop")
-    assert not v["ok"] and "v1 만 읽는다" in v["why"]
+    assert not v["ok"] and "v1 만 읽습니다" in v["why"]
 
 
 def test_judge_refuses_a_job_of_another_kind():
@@ -315,7 +315,7 @@ async def test_a_revoked_token_is_minted_again_instead_of_failing(db, owner, slu
     await _poll(db, job, minutes=1)
     slurm.revoke(u.email)
     await _poll(db, job, minutes=2)
-    assert job.status == "running" and "다음 확인에 새로 받는다" in job.external_ref["last_error"]
+    assert job.status == "running" and "다음 확인에 새로 받습니다" in job.external_ref["last_error"]
     await _poll(db, job, minutes=4)
     assert job.status == "running" and len(slurm.minted) == 2
     assert slurm.calls[-1][2] == f"Bearer {slurm.live[u.email]}"
@@ -327,7 +327,7 @@ async def test_a_refused_delegation_fails_and_hides_any_token_it_echoes(db, owne
     slurm.sso_status, slurm.sso_body = 403, {"success": False, "error": "client dynaforge 는 허용되지 않음 kst_leak_ABCDEFGH1234"}
     job = await _reserved(db, u, s)
     await _poll(db, job)
-    assert job.status == "failed" and "내주지 않았다(sso_403)" in job.error_summary
+    assert job.status == "failed" and "내주지 않았습니다(sso_403)" in job.error_summary
     assert "허용되지 않음" in job.error_summary and "kst_leak" not in job.error_summary
     assert slurm.calls == [], "위임이 안 되면 대시보드를 부르지 않는다"
 
@@ -434,7 +434,7 @@ async def test_a_broken_task_link_warns_and_the_job_still_succeeds(db, owner, sl
         await _poll(db, job)
         assert job.status == "succeeded", job.error_summary
         assert "잇기 결함" in job.external_ref["task_links"]["error"]
-        assert any("과제 잇기를 못 했다" in w and "리포트는 반입됐다" in w for w in job.warnings), job.warnings
+        assert any("과제 잇기를 못 했습니다" in w and "리포트는 반입됐습니다" in w for w in job.warnings), job.warnings
         assert await db.get(ImpactReport, job.external_ref["report_ids"][0]) is not None
     finally:
         await _forget_task_links(db, project)
@@ -495,7 +495,7 @@ async def test_a_job_closed_on_an_existing_report_records_that_reports_package_s
         assert not [w for w in second.warnings or [] if "온톨로지" in w], second.warnings
     else:
         assert onto == {"state": "unknown", "why": pr.PACKAGE_NOT_ON_EXISTING}, onto
-        assert [w for w in second.warnings or [] if "실렸는지 모른다" in w], second.warnings
+        assert [w for w in second.warnings or [] if "실렸는지 모릅니다" in w], second.warnings
     out = external_summary(second.external_kind, second.external_ref)["ontology"]     # get_job 의 가린 꼴
     assert out["state"] == onto["state"], out
 
@@ -526,7 +526,7 @@ async def test_an_early_exit_fails(db, owner, slurm):
 
 
 @_aio
-@pytest.mark.parametrize("code,word", [(401, "거절"), (403, "잡 소유자의 것이 아니다")])
+@pytest.mark.parametrize("code,word", [(401, "거절"), (403, "잡 소유자의 것이 아닙니다")])
 async def test_a_refused_fresh_token_or_another_owner_fails_at_once(db, owner, slurm, code, word):
     u, s = owner
     slurm.fail_with = code
@@ -553,7 +553,7 @@ async def test_a_download_that_does_not_match_the_manifest_fails(db, owner, slur
     slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw[:-10]
     job = await _reserved(db, u, s)
     await _poll(db, job)
-    assert job.status == "failed" and "매니페스트와 다르다" in job.error_summary
+    assert job.status == "failed" and "매니페스트와 다릅니다" in job.error_summary
     assert (await db.get(Job, job.id)).external_ref.get("report_ids") is None
 
 
@@ -624,7 +624,7 @@ async def test_no_package_is_recorded_without_a_warning(db, owner, slurm, field,
 
 @needs_sphere
 @_aio
-@pytest.mark.parametrize("case,word", [("download", "매니페스트와 다르다"), ("pairing", "이 리포트의 꾸러미가 아닙니다"),
+@pytest.mark.parametrize("case,word", [("download", "매니페스트와 다릅니다"), ("pairing", "이 리포트의 꾸러미가 아닙니다"),
                                        ("outside", "결과 폴더 밖")])
 async def test_a_package_that_does_not_load_warns_and_keeps_the_report(db, owner, slurm, case, word):
     """꾸러미가 깨져도 리포트 반입 · 잡 성공은 그대로다 — 경고로만 남긴다."""
@@ -639,7 +639,7 @@ async def test_a_package_that_does_not_load_warns_and_keeps_the_report(db, owner
     assert job.status == "succeeded", job.error_summary
     onto = job.external_ref["ontology"]
     assert onto["state"] == "failed" and word in onto["why"], onto
-    assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w and word in w for w in job.warnings)
+    assert any("해석 온톨로지 꾸러미를 싣지 못했습니다" in w and word in w for w in job.warnings)
     rep = await db.get(ImpactReport, job.external_ref["report_ids"][0])
     assert rep is not None and rep.ontology is None, "리포트는 남고 꾸러미만 빠진다"
     n = (await db.execute(select(func.count()).select_from(OntoObject).where(OntoObject.report_id == rep.id))).scalar_one()
@@ -688,7 +688,7 @@ async def test_a_job_the_cluster_does_not_know_fails_after_three_looks(db, owner
     await _poll(db, job, minutes=2)
     assert job.status == "running", "sacct 가 5초 상한에 걸려도 404 다 — 한두 번으로 단정하지 않는다"
     await _poll(db, job, minutes=3)
-    assert job.status == "failed" and "이 잡을 모른다" in job.error_summary
+    assert job.status == "failed" and "이 잡을 모릅니다" in job.error_summary
 
 
 @_aio
@@ -890,7 +890,7 @@ async def test_a_bridge_failure_while_attaching_does_not_stop_the_scan(db, owner
     # 둘째 잡은 꾸러미 단계를 타지 않고 그 리포트에 실린 꾸러미의 상태를 적는다(사용자 결정 12-03 2f)
     assert [o for _, o in states if o is not loaded[0]] == [{"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}], states
     j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o is loaded[0]))
-    assert any("코어 다리를 못 지었다" in w and "다리 계획이 깨졌다" in w for w in j.warnings or []), j.warnings
+    assert any("코어 다리를 못 지었습니다" in w and "다리 계획이 깨졌다" in w for w in j.warnings or []), j.warnings
 
 
 # ── 꾸러미 쓰기가 깨져도 원장에 남는다(검토 2차 11-11 항목 2) ─────────────────────────────────────────────
@@ -940,7 +940,7 @@ async def test_a_package_write_failure_is_recorded_and_leaves_no_file(db, owner,
     onto = job.external_ref["ontology"]
     assert onto["state"] == "failed" and "UniqueViolationError" in onto["why"], onto
     assert "[SQL" not in onto["why"] and len(onto["why"]) <= 400, onto["why"]
-    assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w for w in job.warnings)
+    assert any("해석 온톨로지 꾸러미를 싣지 못했습니다" in w for w in job.warnings)
     rid = job.external_ref["report_ids"][0]
     assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
     left = (await db.execute(select(SessionFile.filename).where(SessionFile.session_id == s.id,
@@ -990,7 +990,7 @@ async def test_a_lost_connection_at_the_package_commit_is_recorded_and_warned(db
     assert j.status == "succeeded", j.error_summary
     onto = (j.external_ref or {}).get("ontology")
     assert onto and onto["state"] == "failed" and "[SQL" not in onto["why"], onto
-    assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+    assert any("해석 온톨로지 꾸러미를 싣지 못했습니다" in w for w in j.warnings or []), j.warnings
     rid = j.external_ref["report_ids"][0]
     assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
 
@@ -1007,12 +1007,12 @@ async def test_a_crash_in_the_package_step_is_recorded_and_warned(db, owner, slu
     slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
 
     async def crash(*a, **kw):
-        raise RuntimeError("꾸러미 단계가 깨졌다(시험)")
+        raise RuntimeError("꾸러미 단계가 깨졌습니다(시험)")
     monkeypatch.setattr(pr, "_attach_package", crash)
     j = await _scan_one(db, await _reserved(db, u, s))
     assert j.status == "succeeded", j.error_summary
-    assert j.external_ref["ontology"] == {"state": "failed", "why": "꾸러미 단계가 깨졌다 — RuntimeError: 꾸러미 단계가 깨졌다(시험)"}
-    assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+    assert j.external_ref["ontology"] == {"state": "failed", "why": "꾸러미 단계가 깨졌습니다 — RuntimeError: 꾸러미 단계가 깨졌습니다(시험)"}
+    assert any("해석 온톨로지 꾸러미를 싣지 못했습니다" in w for w in j.warnings or []), j.warnings
 
 
 @_aio
@@ -1036,13 +1036,13 @@ async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(
     assert j.status == "succeeded", j.error_summary
     onto = j.external_ref["ontology"]
     assert onto["state"] == ("unknown" if unknown else "failed"), onto
-    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모릅니다(굳히다 깨졌고 다시 읽지 못했습니다) — " if unknown else "")
+    head = "꾸러미를 싣다 깨졌습니다 — OntoAttachError: " + ("실렸는지 모릅니다(굳히다 깨졌고 다시 읽지 못했습니다) — " if unknown else "")
     assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
     if unknown:
-        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings
-        assert not any("싣지 못했다" in w for w in j.warnings or []), j.warnings
+        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모릅니다 — ") for w in j.warnings or []), j.warnings
+        assert not any("싣지 못했습니다" in w for w in j.warnings or []), j.warnings
     else:
-        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했다 — ") for w in j.warnings or []), j.warnings
+        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했습니다 — ") for w in j.warnings or []), j.warnings
     from app.modules.jobs.schemas import external_summary
     assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
 
@@ -1087,8 +1087,8 @@ async def _scan_until_cut(db, job) -> Job:
 
 def _unsure(j: Job) -> None:
     onto = (j.external_ref or {}).get("ontology")
-    assert onto and onto["state"] == "unknown" and "꾸러미 단계가 끝나지 않았다" in onto["why"], onto
-    assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — 꾸러미 단계가 끝나지 않았다") for w in j.warnings or []), j.warnings
+    assert onto and onto["state"] == "unknown" and "꾸러미 단계가 끝나지 않았습니다" in onto["why"], onto
+    assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모릅니다 — 꾸러미 단계가 끝나지 않았습니다") for w in j.warnings or []), j.warnings
 
 
 @_aio
@@ -1157,7 +1157,7 @@ async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, own
     onto = (j.external_ref or {}).get("ontology")
     assert onto and onto["state"] == "failed" and "duplicate_relation" in onto["why"], onto
     assert onto["why"].isprintable() and len(onto["why"]) <= op.WHY_LIMIT + 40, (len(onto["why"]), onto["why"][:300])
-    assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w and "duplicate_relation" in w for w in j.warnings or []), j.warnings
+    assert any("해석 온톨로지 꾸러미를 싣지 못했습니다" in w and "duplicate_relation" in w for w in j.warnings or []), j.warnings
     rid = j.external_ref["report_ids"][0]
     assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
 
@@ -1312,7 +1312,7 @@ async def test_without_run_provenance_the_report_field_stays_empty(db, owner, sl
     n = len(_sample_folders())
     job = await _ingest_with(db, u, s, slurm, {})
     assert job.external_ref["provenance"] == {
-        "state": "absent", "why": f"런 폴더에 provenance.json 이 없다(0/{n})",
+        "state": "absent", "why": f"런 폴더에 provenance.json 이 없습니다(0/{n})",
         "runs": {"listed": n, "asked": n, "read": 0, "absent": n, "refused": 0, "errors": 0}}
     rep = await _report_of(db, job)
     assert "images_used" not in rep.reservation, "모르는 것을 빈 집계로 싣지 않는다"
@@ -1362,7 +1362,7 @@ async def test_a_report_without_run_folders_asks_for_nothing():
     c = _Files()
     got = await pr._attach_provenance(_Db(["F1_Run_001_pos_x010_y020", "F2_Run_002_pos_x020_y010"]), c, "1", "r",
                                       {"path": "output/impact_report.html"})
-    assert got == {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없다 — 런 출처를 찾을 자리를 모른다"}
+    assert got == {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없습니다 — 런 출처를 찾을 자리를 모릅니다"}
     assert c.asked == []
 
 
@@ -1394,7 +1394,7 @@ async def test_the_time_budget_keeps_what_was_read_and_never_waits_longer(monkey
     assert report.reservation["job_key"] == "stcx:1"
     nothing = await pr._attach_provenance(_Db(["Run_b"]), _Files({slow: good}, {slow: 30}), "1", "r",
                                           {"path": "output/sphere_report.html"})
-    assert nothing["state"] == "failed" and "하나도 받지 못했다" in nothing["why"], nothing
+    assert nothing["state"] == "failed" and "하나도 받지 못했습니다" in nothing["why"], nothing
 
 
 @needs_sphere
@@ -1444,7 +1444,7 @@ async def test_an_oversize_provenance_file_is_refused(db, owner, slurm, own_key)
     job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): sized(64 * 1024 + 1), _prov_at(f[1]): sized(64 * 1024)})
     prov = job.external_ref["provenance"]
     assert prov["state"] == "loaded" and prov["runs"]["read"] == 1 and prov["runs"]["refused"] == 1, prov
-    assert prov["refused_why"] == f"{f[0]} — 64 KB 를 넘는다", prov
+    assert prov["refused_why"] == f"{f[0]} — 64 KB 를 넘습니다", prov
     assert (await _report_of(db, job)).reservation["images_used"]["runs"]["read"] == 1
 
 
@@ -1457,9 +1457,9 @@ async def test_when_nothing_could_be_read_it_warns_and_keeps_the_report(db, owne
     slurm.status_of[_prov_at(f[0])] = 500
     job = await _ingest_with(db, u, s, slurm, {})
     prov = job.external_ref["provenance"]
-    assert prov["state"] == "failed" and prov["why"] == f"provenance.json 을 받지 못했다 — {f[0]} — http_500: nope 500", prov
+    assert prov["state"] == "failed" and prov["why"] == f"provenance.json 을 받지 못했습니다 — {f[0]} — http_500: nope 500", prov
     assert prov["runs"]["errors"] == 1 and prov["runs"]["absent"] == len(f) - 1
-    assert any(w.startswith("런 출처(provenance.json)를 싣지 못했다 — ") and "http_500" in w for w in job.warnings), job.warnings
+    assert any(w.startswith("런 출처(provenance.json)를 싣지 못했습니다 — ") and "http_500" in w for w in job.warnings), job.warnings
     assert job.external_ref["ontology"] == {"state": "no_field"}
     assert "images_used" not in (await _report_of(db, job)).reservation
 
@@ -1474,14 +1474,14 @@ async def test_a_crash_in_the_provenance_step_is_recorded_and_keeps_the_package_
     slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
 
     async def crash(*a, **kw):
-        raise RuntimeError("출처 단계가 깨졌다(시험)")
+        raise RuntimeError("출처 단계가 깨졌습니다(시험)")
     monkeypatch.setattr(pr, "_attach_provenance", crash)
     j = await _scan_one(db, await _reserved(db, u, s))
     assert j.status == "succeeded", j.error_summary
     assert j.external_ref["provenance"] == {"state": "failed",
-                                            "why": "런 출처 단계가 깨졌다 — RuntimeError: 출처 단계가 깨졌다(시험)"}
+                                            "why": "런 출처 단계가 깨졌습니다 — RuntimeError: 출처 단계가 깨졌습니다(시험)"}
     assert j.external_ref["ontology"] == {"state": "no_field"}, "꾸러미 원장이 되감겼다"
-    assert any("런 출처(provenance.json)를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+    assert any("런 출처(provenance.json)를 싣지 못했습니다" in w for w in j.warnings or []), j.warnings
 
 
 @_aio
@@ -1491,7 +1491,7 @@ async def test_when_every_file_is_refused_the_step_fails():
     got = await pr._attach_provenance(_Db(["Run_a", "Run_b"]),
                                       _Files({"output/Run_a/provenance.json": big, "output/Run_b/provenance.json": junk}),
                                       "1", "r", {"path": "output/sphere_report.html"})
-    assert got["state"] == "failed" and got["why"].startswith("provenance.json 을 받지 않았다 — Run_"), got
+    assert got["state"] == "failed" and got["why"].startswith("provenance.json 을 받지 않았습니다 — Run_"), got
     assert got["runs"]["refused"] == 2 and got["runs"]["read"] == 0
 
 
