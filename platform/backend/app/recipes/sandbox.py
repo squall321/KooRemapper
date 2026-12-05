@@ -143,7 +143,7 @@ async def run_in_sandbox(
                              stdout_tail=stdout_tail, elapsed_ms=elapsed, timed_out=True,
                              returncode=proc.returncode)
     if payload is None:
-        why = _signal_reason(proc.returncode) or "결과를 내지 못했다(샌드박스가 비정상 종료)"
+        why = _signal_reason(proc.returncode) or "결과를 내지 못했습니다(샌드박스가 비정상 종료)"
         return SandboxResult(ok=False, error=why, stdout_tail=stdout_tail,
                              elapsed_ms=elapsed, returncode=proc.returncode)
     return SandboxResult(

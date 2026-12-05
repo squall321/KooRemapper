@@ -43,7 +43,7 @@ def normalize_meta(meta: dict | None) -> dict:
     meta = dict(meta or {})
     kinds = meta.get("kinds") or sorted(_KINDS)
     if not isinstance(kinds, list) or any(k not in _KINDS for k in kinds):
-        raise RecipeServiceError(f"kinds 는 {sorted(_KINDS)} 의 부분집합이어야 한다")
+        raise RecipeServiceError(f"kinds 는 {sorted(_KINDS)} 의 부분집합이어야 합니다")
     needs = meta.get("needs") or []
     if not isinstance(needs, list) or any(n not in _NEEDS for n in needs):
         raise RecipeServiceError(f"needs 는 {sorted(_NEEDS)} 안에서만(지금은 data 뿐)")
@@ -51,7 +51,7 @@ def normalize_meta(meta: dict | None) -> dict:
     mn = int(inputs.get("min_reports", 1))
     mx = int(inputs.get("max_reports", 8))
     if mn < 0 or mx < mn:
-        raise RecipeServiceError("inputs.min_reports·max_reports 가 올바르지 않다")
+        raise RecipeServiceError("inputs.min_reports·max_reports 가 올바르지 않습니다")
     return {
         "title": str(meta.get("title", ""))[:200],
         "question": str(meta.get("question", ""))[:1000],
@@ -155,7 +155,7 @@ async def search(db: AsyncSession, user, *, q: str = "", kind: str = "",
 async def get_detail(db: AsyncSession, name: str, user) -> dict:
     r = await get_recipe(db, name)
     if r is None:
-        raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
+        raise RecipeServiceError(f"레시피를 찾을 수 없습니다: {name}")
     vers = await _versions(db, r.id)
     return {
         "name": r.name, "domain": r.domain, "origin": r.origin,
@@ -187,7 +187,7 @@ async def list_runs(db: AsyncSession, name: str, user, *, limit: int = 50, offse
     from app.models import User
     r = await get_recipe(db, name)
     if r is None:
-        raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
+        raise RecipeServiceError(f"레시피를 찾을 수 없습니다: {name}")
     admin = bool(getattr(user, "is_system_admin", False))
     conds = [RecipeRun.recipe_id == r.id, *([] if admin else [RecipeRun.user_id == user.id])]
     total = (await db.execute(select(func.count()).select_from(RecipeRun).where(*conds))).scalar_one()
@@ -209,16 +209,16 @@ async def get_version_code(db: AsyncSession, name: str, version: int | None, use
     """
     r = await get_recipe(db, name)
     if r is None:
-        raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
+        raise RecipeServiceError(f"레시피를 찾을 수 없습니다: {name}")
     if version is None:
         if r.current_version is None:
-            raise RecipeServiceError(f"{name} 에 등록된 판이 없다 — version 을 지정하라")
+            raise RecipeServiceError(f"{name} 에 등록된 판이 없습니다 — version 을 지정하십시오")
         version = r.current_version
     v = await get_version(db, r.id, version)
     if v is None:
-        raise RecipeServiceError(f"{name} v{version} 를 찾을 수 없다")
+        raise RecipeServiceError(f"{name} v{version} 를 찾을 수 없습니다")
     if not can_use_version(r, v, user):
-        raise RecipeServiceError(f"{name} v{version} 는 아직 등록 전이라 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 쓸 수 있다")
+        raise RecipeServiceError(f"{name} v{version} 는 아직 등록 전이라 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 쓸 수 있습니다")
     return r, v
 
 
@@ -246,7 +246,7 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
     넣다 부딪히면 아무것도 남지 않는다(예전에는 처음 이름의 레시피 행을 넣은 채 시험 내내 트랜잭션을 열어 두었다 — 검토 3차).
     """
     if not re.fullmatch(r"[a-z][a-z0-9_]{2,63}", name):
-        raise RecipeServiceError("이름은 소문자·숫자·밑줄 3~64자, 첫 글자는 소문자여야 한다")
+        raise RecipeServiceError("이름은 소문자·숫자·밑줄 3~64자, 첫 글자는 소문자여야 합니다")
     try:
         info = check_recipe(code)
     except RecipeCheckError as exc:
@@ -297,8 +297,8 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
     return {
         "name": name, "version": next_v, "status": status,
         "checks": checks,
-        "message": ("자기 시험 통과 — 후보가 되었다. 실데이터로 recipe_run 한 뒤 평가를 붙이면 등록 관문에 걸 수 있다."
-                    if sb.ok else f"자기 시험 실패 — 초안으로 둔다: {sb.error}"),
+        "message": ("자기 시험 통과 — 후보가 되었습니다. 실데이터로 recipe_run 한 뒤 평가를 붙이면 등록 관문에 걸 수 있습니다."
+                    if sb.ok else f"자기 시험 실패 — 초안으로 둡니다: {sb.error}"),
         "similar": [s["name"] for s in similar if s["name"] != name][:5],
     }
 
@@ -351,16 +351,16 @@ async def create_run(db: AsyncSession, user, session: Session, *, recipe_name: s
     mn = (meta.get("inputs") or {}).get("min_reports", 1)
     mx = (meta.get("inputs") or {}).get("max_reports", 8)
     if not (mn <= len(report_ids) <= mx):
-        raise RecipeServiceError(f"리포트 수가 {mn}~{mx} 여야 한다(받은 것 {len(report_ids)})")
+        raise RecipeServiceError(f"리포트 수가 {mn}~{mx} 여야 합니다(받은 것 {len(report_ids)})")
     kinds_ok = set(meta.get("kinds") or _KINDS)
 
     report_kinds = []
     for rid in report_ids:
         rep = await report_svc.get_readable_report(db, user.id, rid, viewer=user)   # 보이는 세션의 리포트도(12-02)
         if rep is None:
-            raise RecipeServiceError(f"리포트를 찾을 수 없거나 권한이 없다: {rid}")
+            raise RecipeServiceError(f"리포트를 찾을 수 없거나 권한이 없습니다: {rid}")
         if rep.kind not in kinds_ok:
-            raise RecipeServiceError(f"이 레시피는 {sorted(kinds_ok)} 만 받는다 — {rid} 는 {rep.kind}")
+            raise RecipeServiceError(f"이 레시피는 {sorted(kinds_ok)} 만 받습니다 — {rid} 는 {rep.kind}")
         report_kinds.append(rep.kind)
 
     run_id = ulid.new().str
@@ -411,7 +411,7 @@ async def execute_run(db: AsyncSession, job) -> None:
         for i, rid in enumerate(args.get("report_ids") or []):
             rep = await db.get(ImpactReport, rid)
             if rep is None:
-                raise RecipeServiceError(f"리포트가 사라졌다: {rid}")
+                raise RecipeServiceError(f"리포트가 사라졌습니다: {rid}")
             d = tmp / f"r{i}"
             await build_report_bundle(db, rep, d, with_data=bool(args.get("with_data")))
             report_dirs.append(str(d))
@@ -453,7 +453,7 @@ async def execute_run(db: AsyncSession, job) -> None:
         result = sb.result
         truncated = False
         if result is not None and len(json.dumps(result, ensure_ascii=False)) > cap:
-            result = {"note": "결과가 커서 DB 에는 담지 않았다 — 산출 파일을 보라", "output_file_id": fid}
+            result = {"note": "결과가 커서 DB 에는 담지 않았습니다 — 산출 파일을 보십시오", "output_file_id": fid}
             truncated = True
 
         run.status = "succeeded" if sb.ok else "failed"
@@ -490,9 +490,9 @@ async def evaluate(db: AsyncSession, user, *, run_id: str, useful: bool, note: s
     from datetime import datetime, timezone
     run = await db.get(RecipeRun, run_id)
     if run is None:
-        raise RecipeServiceError(f"실행 기록을 찾을 수 없다: {run_id}")
+        raise RecipeServiceError(f"실행 기록을 찾을 수 없습니다: {run_id}")
     if run.user_id != user.id and not user.is_system_admin:
-        raise RecipeServiceError("자기 실행만 평가할 수 있다")
+        raise RecipeServiceError("자기 실행만 평가할 수 있습니다")
     run.useful = bool(useful)
     run.note = (note or "")[:2000]
     run.evaluated_at = datetime.now(timezone.utc)
@@ -511,7 +511,7 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
 
     r, v = await get_version_code(db, name, version, user)
     if not can_register(r, user):
-        raise RecipeServiceError("등록은 레시피 주인(처음 만든 사람) · 시스템 관리자만 한다 — 남의 레시피에 올린 후보는 그 주인이 등록한다")
+        raise RecipeServiceError("등록은 레시피 주인(처음 만든 사람) · 시스템 관리자만 합니다 — 남의 레시피에 올린 후보는 그 주인이 등록합니다")
     reasons = []
     ck = v.checks or {}
     if not ck.get("static_ok"):
@@ -527,9 +527,9 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
     ok_runs = [x for x in runs if x.status == "succeeded"]
     good_evals = [x for x in ok_runs if x.useful is True and len((x.note or "").strip()) >= _MIN_NOTE]
     if not ok_runs:
-        reasons.append("이 판으로 성공한 실데이터 실행이 없다")
+        reasons.append("이 판으로 성공한 실데이터 실행이 없습니다")
     if not good_evals:
-        reasons.append(f"'쓸모 있었다' 평가(글 {_MIN_NOTE}자↑)가 없다")
+        reasons.append(f"'쓸모 있었습니다' 평가(글 {_MIN_NOTE}자↑)가 없습니다")
 
     if reasons:
         raise RecipeServiceError("등록 관문 미통과: " + " · ".join(reasons))
@@ -561,8 +561,8 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
     return {
         "name": name, "version": v.version, "status": "registered",
         "superseded": prev_v, "exported": exported,
-        "message": "등록했다. 파일은 데이터 뿌리에 내보냈다 — git 반영은 사람이 그 폴더를 platform/recipes/ 로 옮겨 커밋한다"
-                   "(서버는 커밋·푸시하지 않는다).",
+        "message": "등록했습니다. 파일은 데이터 뿌리에 내보냈습니다 — git 반영은 사람이 그 폴더를 platform/recipes/ 로 옮겨 커밋합니다"
+                   "(서버는 커밋·푸시하지 않습니다).",
     }
 
 
@@ -573,8 +573,8 @@ def deprecation_note(r: Recipe) -> dict:
     """
     if r.deprecated_at is None:
         return {"deprecated": False}
-    warn = f"내린 레시피다({r.deprecated_reason or '까닭 없음'})"
-    warn += f" — 대신 {r.replaced_by} 를 쓴다" if r.replaced_by else " — 재현용으로만 쓴다"
+    warn = f"내린 레시피입니다({r.deprecated_reason or '까닭 없음'})"
+    warn += f" — 대신 {r.replaced_by} 를 쓰십시오" if r.replaced_by else " — 재현용으로만 쓰십시오"
     return {"deprecated": True, "replaced_by": r.replaced_by, "warning": warn}
 
 
@@ -582,17 +582,17 @@ async def deprecate(db: AsyncSession, user, *, name: str, reason: str, replaced_
     from datetime import datetime, timezone
     r = await get_recipe(db, name)
     if r is None:
-        raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
+        raise RecipeServiceError(f"레시피를 찾을 수 없습니다: {name}")
     if r.created_by != user.id and not user.is_system_admin:
-        raise RecipeServiceError("올린 사람 또는 관리자만 내릴 수 있다")
+        raise RecipeServiceError("올린 사람 또는 관리자만 내릴 수 있습니다")
     if replaced_by:
         if replaced_by == name:
-            raise RecipeServiceError("대신 쓸 레시피가 자기 자신이다")
+            raise RecipeServiceError("대신 쓸 레시피가 자기 자신입니다")
         alt = await get_recipe(db, replaced_by)
         if alt is None:
-            raise RecipeServiceError(f"대신 쓸 레시피를 찾을 수 없다: {replaced_by}")
+            raise RecipeServiceError(f"대신 쓸 레시피를 찾을 수 없습니다: {replaced_by}")
         if alt.deprecated_at is not None:
-            raise RecipeServiceError(f"대신 쓸 레시피도 내린 것이다: {replaced_by}")
+            raise RecipeServiceError(f"대신 쓸 레시피도 내린 것입니다: {replaced_by}")
     r.deprecated_at = datetime.now(timezone.utc)
     r.deprecated_reason = (reason or "")[:1000]
     r.replaced_by = replaced_by or None

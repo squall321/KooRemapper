@@ -66,13 +66,13 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.level and node.level > 0:
-            self._bad(node, "상대 import 는 허용되지 않는다")
+            self._bad(node, "상대 import 는 허용되지 않습니다")
         top = (node.module or "").split(".")[0]
         if top not in ALLOWED_IMPORTS:
             self._bad(node, f"허용되지 않은 import: {node.module}")
         for a in node.names:
             if a.name == "*":
-                self._bad(node, "from … import * 는 허용되지 않는다")
+                self._bad(node, "from … import * 는 허용되지 않습니다")
         self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> None:
@@ -112,23 +112,23 @@ def check_recipe(code: str) -> dict:
 
     top_funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     if "run" not in top_funcs:
-        v.errors.append("최상위에 run(...) 함수가 없다")
+        v.errors.append("최상위에 run(...) 함수가 없습니다")
     else:
         args = top_funcs["run"].args
         n_pos = len(args.posonlyargs) + len(args.args)
         if n_pos < 2 and not args.vararg:
-            v.errors.append("run 은 reports · params 두 인자를 받아야 한다")
+            v.errors.append("run 은 reports · params 두 인자를 받아야 합니다")
 
     tests = sorted(name for name in top_funcs if name.startswith("test_"))
     if not tests:
-        v.errors.append("test_ 로 시작하는 자기 시험 함수가 하나도 없다")
+        v.errors.append("test_ 로 시작하는 자기 시험 함수가 하나도 없습니다")
     else:
         for t in tests:
             fn = top_funcs[t]
             if not _calls_run(fn):
-                v.errors.append(f"{t} 가 run 을 부르지 않는다")
+                v.errors.append(f"{t} 가 run 을 부르지 않습니다")
             if not _has_assert(fn):
-                v.errors.append(f"{t} 에 assert 가 없다")
+                v.errors.append(f"{t} 에 assert 가 없습니다")
 
     if v.errors:
         raise RecipeCheckError("; ".join(v.errors))

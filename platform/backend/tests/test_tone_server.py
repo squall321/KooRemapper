@@ -149,9 +149,8 @@ KEPT: dict[tuple[str, str, str], str] = {
 PENDING: set[str] = {
     "main.py", "mcp_server/server.py", "modules/campaigns/analysis_routes.py", "modules/campaigns/bundles.py", "modules/campaigns/routes.py",
     "modules/campaigns/services.py", "modules/changes/routes.py", "modules/changes/services.py", "modules/corpus/services.py",
-    "modules/jobs/routes.py", "modules/operations/routes.py", "modules/recipes/services.py", "modules/sessions/part_title.py",
-    "modules/sessions/routes.py", "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py", "recipes/check.py",
-    "recipes/recipe_kit.py", "recipes/sandbox.py", "recipes/sandbox_main.py", "runner/gmsh_probe.py", "runner/kooslurm_client.py",
+    "modules/jobs/routes.py", "modules/operations/routes.py", "modules/sessions/part_title.py", "modules/sessions/routes.py",
+    "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py", "runner/gmsh_probe.py", "runner/kooslurm_client.py",
     "runner/newline_audit.py", "runner/section_view.py", "runner/stcx_client.py", "runner/surfmesh.py", "shared/auth.py", "shared/diagnostics.py",
     "shared/errors.py", "shared/features.py", "shared/part_search.py", "shared/ratelimit.py",
 }

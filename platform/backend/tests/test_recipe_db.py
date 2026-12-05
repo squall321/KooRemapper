@@ -172,7 +172,7 @@ async def test_deprecate_keeps_running_with_warning(db):
         await db.commit()
         await rsvc.deprecate(db, u, name=gone, reason="틀린 결과")
         # 대신 쓸 레시피 검사 — 없는 이름 · 자기 자신 · 내린 것은 거절.
-        for bad, word in ((f"{old}_none", "찾을 수 없다"), (old, "자기 자신"), (gone, "내린 것")):
+        for bad, word in ((f"{old}_none", "찾을 수 없습니다"), (old, "자기 자신"), (gone, "내린 것")):
             with pytest.raises(rsvc.RecipeServiceError) as exc:
                 await rsvc.deprecate(db, u, name=old, reason="x", replaced_by=bad)
             assert word in str(exc.value)

@@ -82,6 +82,6 @@ def test_recipe_lifecycle(open_as, stack):
     page.get_by_label("내리는 까닭").fill("e2e 시험이 끝났다")
     page.get_by_role("button", name="레시피 내리기").click()
     page.get_by_role("dialog").get_by_role("button", name="내리기").click()
-    expect(page.get_by_role("alert").filter(has_text="내린 레시피다")).to_be_visible()
+    expect(page.get_by_role("alert").filter(has_text="내린 레시피입니다")).to_be_visible()
     page.goto(f"/recipes?q={name}")
     expect(page.get_by_text("걸리는 레시피가 없습니다")).to_be_visible()
