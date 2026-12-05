@@ -16,6 +16,10 @@
        부피 합 = 상자 부피.
   G-2  저장소의 generate 산출 덱 일곱(wd_flat_tet.k · arc30_flat_tet.k · examples/arc30 · examples/assemble/box · examples/foldable_display ·
        test_data 둘)이 같은 인자의 generate 산출과 같다($ Date 줄 빼고) · 맞물린다.
+  G-3  저장소의 스크립트 산출 사면체 덱(2026-12-05 · δ8b · 사용자 결정 「남은 틈 난 덱과 그 스크립트를 고친다」) — tests/integration/gen_tet4_bending.py
+       가 칸의 짝 · 홀로 다섯 나눔을 번갈아(generate 와 같은 규칙) 짓는 3pt_bending_tet4.k 가 저장소 덱과 같고 맞물린다 · 그 덱에 matswap
+       (matswap_rubber.yaml)을 건 3pt_bending_rubber.k 도 맞물리고 요소 블록이 같다. 예전 스크립트는 칸마다 같은 나눔이라 한 번 쓰인 면 960 가운데
+       624 가 보 겉면이 아니었다.
 
 usage: test_generate_tet_conform.py <KooRemapper 바이너리>
 """
@@ -169,6 +173,20 @@ def main():
             same = rc == 0 and os.path.exists(fresh) and body_lines(fresh) == body_lines(os.path.join(REPO, rel))
             check("%s — generate %s %d×%d×%d 산출과 같다($ Date 줄 빼고)" % (rel, typ, di, dj, dk), same, out[-200:])
             conform(rel, os.path.join(REPO, rel))
+
+        print("G-3  저장소의 스크립트 산출 사면체 덱 — 스크립트 산출과 같고 맞물린다")
+        os.makedirs(os.path.join(d, "tests", "integration"))
+        p = subprocess.run([sys.executable, "-I", "-B", os.path.join(REPO, "tests", "integration", "gen_tet4_bending.py")], cwd=d,
+                           capture_output=True, text=True, timeout=300)
+        fresh = os.path.join(d, "tests", "integration", "3pt_bending_tet4.k")
+        repo_tet = os.path.join(REPO, "tests", "integration", "3pt_bending_tet4.k")
+        check("tests/integration/3pt_bending_tet4.k — gen_tet4_bending.py 산출과 같다",
+              p.returncode == 0 and os.path.exists(fresh) and body_lines(fresh) == body_lines(repo_tet), p.stdout[-200:] + p.stderr[-200:])
+        conform("tests/integration/3pt_bending_tet4.k", repo_tet)
+        rubber = os.path.join(REPO, "tests", "integration", "3pt_bending_rubber.k")
+        conform("tests/integration/3pt_bending_rubber.k", rubber)
+        check("tests/integration/3pt_bending_rubber.k — 요소 블록이 3pt_bending_tet4.k 와 같다(matswap 은 요소를 건드리지 않는다)",
+              read(rubber)[1] == read(repo_tet)[1])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

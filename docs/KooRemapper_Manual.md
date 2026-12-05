@@ -1167,6 +1167,9 @@ Options:
 1 · 3 · 4 · 6 + 가운데 0-2-5-7)을 쓴다 — 사면체 수는 그대로 칸마다 다섯 · 안쪽 면은 모두 두 사면체가 나눠 쓴다 · 부피 = 상자. 다른 세 파일은
 바이트 그대로다(머리의 `$ Date` 줄만 다르다). 저장소의 generate 산출 덱 일곱(`wd_flat_tet.k` · `arc30_flat_tet.k` · `examples/arc30` ·
 `examples/assemble/box` · `examples/foldable_display` · `test_data` 둘)도 다시 지었다(회귀 `test_generate_tet_conform.py`).
+같은 나눔을 쓰던 저장소 스크립트 `tests/integration/gen_tet4_bending.py` 도 2026-12-05 부터 칸의 짝 · 홀로 번갈아 짓는다 — 그 산출
+`tests/integration/3pt_bending_tet4.k` 와 거기에 matswap(`matswap_rubber.yaml`)을 건 `3pt_bending_rubber.k` 를 다시 지었다(요소 줄만 바뀌었다 ·
+한 번 쓰인 면 960 가운데 보 겉면이 아니던 624 → 0 · 회귀 G-3). 솔버로는 재지 못했다(라이선스 만료).
 `box` 하위명령은 YAML 로 직육면체 메시를 만듭니다 — 키는 **`output`(필수)**, `lx/ly/lz`, `nx/ny/nz`, `rho/E/nu`, `mid/secid/pid`, `part_title` 입니다.
 
 ```yaml
