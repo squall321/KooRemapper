@@ -27,11 +27,16 @@ _PREFIX_SECTION = "*SECTION_"
 _PREFIX_CONTACT = "*CONTACT_"
 
 
-def _kw(meta: Any) -> dict:
-    """session_files.meta 의 keyword_counts. 형식이 다르면 빈 dict(집계가 멈추지 않게)."""
-    if not isinstance(meta, dict):
-        return {}
-    kc = meta.get("keyword_counts")
+# 집계는 meta 를 통째로 읽지 않는다 — 재는 칸만 JSON 경로(meta -> '칸')로 읽는다(사용자 결정 12-05 「필요한 칸만 읽기」 — 덱 하나의 meta 에는
+# modelmeta(파트마다의 메트릭 · 접촉 연결)까지 실려 파트 수만큼 커지고, 화면은 방문마다 세 집계를 부른다). meta 가 객체가 아니거나(JSON null ·
+# 배열 · 글 · 수) 칸이 없으면 그 값은 NULL(None)로 온다 — 통째로 읽어 isinstance(dict) · .get 으로 거르던 것과 같은 답이다. 행은 예전처럼 meta 가
+# SQL NULL 이 아닌 것 모두다(n_files_scanned — JSON null 은 SQL NULL 이 아니다 · 워커가 meta=None 으로 넣은 산출 파일이 그 꼴). 차례(ORDER BY)도
+# 예전처럼 주지 않는다(동률인 카드의 차례는 행을 읽은 차례다). 옛 꼴과 답이 같은지는 tests/test_corpus_paths.py 가 묶는다.
+_HAS_META = SessionFile.meta.isnot(None)
+
+
+def _kw(kc: Any) -> dict:
+    """session_files.meta 의 keyword_counts(그 칸만 읽어 온 값). 형식이 다르면 빈 dict(집계가 멈추지 않게)."""
     return kc if isinstance(kc, dict) else {}
 
 
@@ -41,13 +46,11 @@ async def corpus_summary(db: AsyncSession) -> dict:
     n_files = (await db.execute(select(func.count()).select_from(SessionFile))).scalar_one()
     n_jobs = (await db.execute(select(func.count()).select_from(Job))).scalar_one()
 
-    rows = (await db.execute(select(SessionFile.meta).where(SessionFile.meta.isnot(None)))).scalars().all()
+    rows = (await db.execute(
+        select(SessionFile.meta["nodes"], SessionFile.meta["elements"], SessionFile.meta["parts"]).where(_HAS_META))).all()
     nodes, elems, parts = [], [], []
-    for m in rows:
-        if not isinstance(m, dict):
-            continue
-        for key, bucket in (("nodes", nodes), ("elements", elems), ("parts", parts)):
-            v = m.get(key)
+    for row in rows:
+        for v, bucket in zip(row, (nodes, elems, parts)):
             if isinstance(v, (int, float)) and v > 0:
                 bucket.append(int(v))
 
@@ -72,12 +75,12 @@ async def material_usage(db: AsyncSession, limit: int = 30) -> dict:
     시험 계획의 우선순위 근거가 '민감도 추정'에서 '실사용 빈도'로 바뀌는 지점이다 —
     어떤 물성 모델이 실제로 몇 개 덱에 들어가 있는지는 추정이 아니라 조회다.
     """
-    rows = (await db.execute(select(SessionFile.meta).where(SessionFile.meta.isnot(None)))).scalars().all()
+    rows = (await db.execute(select(SessionFile.meta["keyword_counts"]).where(_HAS_META))).scalars().all()
     files_with = 0
     per_file: Counter[str] = Counter()   # 이 카드가 등장한 '파일 수'(카드 개수가 아니라)
     occurrences: Counter[str] = Counter()
-    for m in rows:
-        kws = _kw(m)
+    for kc in rows:
+        kws = _kw(kc)
         seen = {k for k in kws if k.startswith(_PREFIX_MATERIAL)}
         if seen:
             files_with += 1
@@ -124,11 +127,11 @@ async def operation_usage(db: AsyncSession) -> dict:
 
 async def section_contact_usage(db: AsyncSession, limit: int = 20) -> dict:
     """요소 정식(*SECTION_)·접촉(*CONTACT_) 사용 분포 — 해석 설계의 관행 근거."""
-    rows = (await db.execute(select(SessionFile.meta).where(SessionFile.meta.isnot(None)))).scalars().all()
+    rows = (await db.execute(select(SessionFile.meta["keyword_counts"]).where(_HAS_META))).scalars().all()
     sec: Counter[str] = Counter()
     con: Counter[str] = Counter()
-    for m in rows:
-        kws = _kw(m)
+    for kc in rows:
+        kws = _kw(kc)
         for k in kws:
             if k.startswith(_PREFIX_SECTION):
                 sec[k] += 1
