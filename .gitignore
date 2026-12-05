@@ -107,3 +107,7 @@ platform/infra/apptainer/.drive-cache/
 # 작업용 스크래치(회귀·진도 잔르기) — 추적하지 않는다
 platform/scratch/
 
+
+# LS-DYNA 매뉴얼 글(ANSYS 저작 · 원문의 배포 금지 문구) — 2026-12-05 부터 리포에 싣지 않는다(사용자 결정 「리포에서 빼고 로컬에만」 ·
+# THIRD_PARTY_NOTICES 5절). 로컬에 두고 본다 — 그 전 커밋에는 들어 있다
+docs/LSDyna/

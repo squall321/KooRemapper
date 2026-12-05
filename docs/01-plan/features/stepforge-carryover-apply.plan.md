@@ -377,7 +377,7 @@ StepForge `docs/REQUEST-2026-11-06-carryover.md`(`47cd7a1`)의 세 파일(계획
     `_GUIDED_CABLE` 은 거절. CNRB · `*DEFINE_COORDINATE_NODES` 의 변형은 정본이 첫 정의만 읽어 거절.
   - 세트 — 종류를 모르는 세트(`*SET_DISCRETE` · `*SET_NODE_INTERVAL` …)는 `ref_unscanned`, 풀 수 없는 방언(`_GENERAL` · `_ADVANCED` · 없는 멤버 · 순환)은
     `set_unresolved`(파트 세트는 지우기 줄이 있을 때만). `_COLUMN` · 평범한 목록은 정본이 읽는다.
-  - 표의 근거는 `docs/LSDyna/Vol_I.txt` · `Vol_II.txt` 칸 설명(「Node ID」 · 「Part ID」 · 「Element ID」 · 절점 칸 이름)이다. 흔한 낙하 덱 꼴(제어 · 출력 · 곡선 ·
+  - 표의 근거는 `docs/LSDyna/Vol_I.txt` · `Vol_II.txt`(2026-12-05 부터 리포에 없다 — 로컬에만) 칸 설명(「Node ID」 · 「Part ID」 · 「Element ID」 · 절점 칸 이름)이다. 흔한 낙하 덱 꼴(제어 · 출력 · 곡선 ·
     세트 구속 · 초기 속도 · PID 접촉)을 받는지 회귀 H-8 이 본다.
 - **EID 겹침(결함 3)** — LS-DYNA 는 요소 종류마다 번호가 따로라 겹쳐도 된다. 그러나 리더는 요소를 번호 하나로 들고 쓰기는 지울 번호를 모든 요소 블록에서
   지운다 — 덱을 고치는 줄이 있으면 거절(`eid_collision` — EID · 키워드 · 줄). 큰 덱에서 EID 표를 짓지 않게 격자 카드 수 = 메시 EID 수 · 격자 밖 EID 가 안 겹치면 건너뛴다.

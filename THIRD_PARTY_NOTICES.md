@@ -96,8 +96,11 @@ typing_extensions 4.15.0 (PSF-2.0) · uvicorn 0.49.0 (BSD-3-Clause)
 ## 5. 리포에만 있는 제3자 글(배포물에 들지 않는다)
 
 - `docs/LSDyna/Vol_I.txt` · `Vol_II.txt` · `Vol_III.txt` · `IGA.txt` — ANSYS LS-DYNA R16 Keyword User's Manual 의 글(R16@e545952c7 03/21/25 ·
-  R16@bdccd6d07 03/10/25). 원문 2쪽의 표기: 「© 2025 ANSYS, Inc. Unauthorized use, distribution or duplication is prohibited.」 이 리포에 그 글의
-  라이선스 파일은 없다.
+  R16@bdccd6d07 03/10/25). 원문 2쪽의 표기: 「© 2025 ANSYS, Inc. Unauthorized use, distribution or duplication is prohibited.」 — **2026-12-05 부터
+  리포에 싣지 않는다**(사용자 결정 「리포에서 빼고 로컬에만」 — git 추적에서 빼고 `.gitignore` 에 `docs/LSDyna/`). 로컬에 두고 본다. 그 전
+  커밋에는 들어 있다(`git log --diff-filter=D -- docs/LSDyna` 가 뺀 커밋을 보이고 그 부모에서 꺼낸다 — 이미 올라간 히스토리에는 남는다).
+  배포물(Drive 게시판의 tar · SIF 정의 `*.def` · `build-cli.sh`)에는 실린 적이 없다. 소스 주석 · 설명서 · `lat.md` 의 「Vol_I <줄>」 은 그 R16 판
+  글의 줄 번호다 — 이 리포를 이 판 글 없이 받은 쪽에는 그 줄 링크가 닿지 않는다.
 - `external/StandardPlatform` — git 서브모듈(https://github.com/4leaf321-nox321/StandardPlatform.git). 이 리포는 그 커밋을 가리키기만 하고
   파일을 추적하지 않는다.
 
