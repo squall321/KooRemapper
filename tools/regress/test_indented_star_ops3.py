@@ -18,6 +18,7 @@
 
 usage: test_indented_star_ops3.py <KooRemapper 바이너리>
 """
+import json
 import os
 import re
 import shutil
@@ -186,6 +187,87 @@ def ale_cases(B):
            ["ale", "c.yaml"], ["a.k"], lambda t: drop(t, note))
 
 
+# ── matdb ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def matdb_cases(B):
+    cubes = text_of(EX, "matswap", "two_cubes.k")           # MAT 둘(Steel_Top MID 1 · Steel_Bottom MID 2) · 파트 둘 · 열 카드 없음
+    part1 = "         1         1         1         0         1         0         0         0"
+    part2 = "         2         2         2         0         2         0         0         0"
+    part1t, part2t = part1[:70] + "%10d" % 1, part2[:70] + "%10d" % 1   # 여덟째 칸(TMID)을 1 로
+    th1 = ["*MAT_THERMAL_ISOTROPIC", "$     TMID       TRO     TGRLC    TGMULT      TLAT      HLAT",
+           "         1 7.850E-09       0.0       0.0       0.0       0.0", "$       HC        TC", " 4.500E+08      50.0"]
+
+    def db(set_title="Steel_Top_parts"):
+        """시험 DB — 재질 하나(열쇠 700 · 이름 Steel_Top). 규칙 `match: "Steel_Top"` 이 모델의 MID 1(제목 Steel_Top)만 맞춘다."""
+        return json.dumps({"materials": {"700": {
+            "name": "Steel_Top", "tag": "STLTOP_DB", "category": "metal", "mat_type": "MAT_ELASTIC",
+            "damping": {"zeta": 0.0, "alpha": 30.0, "beta": 0.0},
+            "cards_structural": {"MAT_ELASTIC": "\n".join([
+                "*MAT_ELASTIC_TITLE", "Steel_Top from the test DB",
+                "$      MID       RHO         E        PR",
+                "       700 7.800E-09  200000.0    0.3000"])},
+            "card_thermal": "\n".join([
+                "*MAT_THERMAL_ISOTROPIC_TITLE", "Steel_Top thermal from the test DB",
+                "$     TMID       TRO     TGRLC    TGMULT      TLAT      HLAT",
+                "       700 7.800E-09       0.0       0.0       0.0       0.0",
+                "$       HC        TC",
+                " 4.600E+08      45.0"]),
+            "card_damping": "\n".join([
+                "*SET_PART_LIST_TITLE", set_title,
+                "$      SID       DA1       DA2       DA3       DA4",
+                "    800700       0.0       0.5       0.0       0.0",
+                "$     PID1      PID2      PID3      PID4      PID5      PID6      PID7      PID8",
+                "         0         0         0         0         0         0         0         0",
+                "*DAMPING_PART_MASS_SET",
+                "$     PSID      LCID    VALDMP      FLAG",
+                "    800700         0 3.000e+01         1"]),
+        }}}, indent=1)
+
+    def cfg(thermal=False, preset=None):
+        return ("model: m.k\noutput: md.k\ndatabase: db.json\nmat_type: MAT_ELASTIC\n" + ("thermal: true\n" if thermal else "")
+                + ("damping_preset: %s\n" % preset if preset else "") + "materials:\n  - match: \"Steel_Top\"\n")
+
+    def retitle(key, plain, starred):
+        """파일 `key` 의 제목 줄 `plain` 을 들여 쓴 `starred` 로 바꾸는 star 와, 산출에서 되돌리는 undo."""
+        a, b = "\n%s\n" % plain, "\n%s\n" % starred
+
+        def star(f):
+            if a not in f[key]:
+                raise SystemExit("닻 줄이 없다(사례가 낡았다) — %r" % plain)
+            return dict(f, **{key: f[key].replace(a, b)})
+        return star, (lambda t: t.replace(b, a))
+
+    # thermal 꺼짐 — 맞춘 MID 1 의 옛 열 카드(TMID 1)는 파트 1 의 TMID 가 가리켜 남는다
+    kept = put(cubes.replace(part1, part1t), "*END", th1)
+    star, undo = retitle("m.k", "Cube_1", "  *Cube_1")
+    B.pair("★matdb · md_partThermalRefs — 제목이 「  *Cube_1」 인 `*PART` 도 파트다(그 TMID 가 가리키는 열 카드를 지우지 않는다)",
+           {"m.k": kept, "db.json": db(), "c.yaml": cfg()}, star, ["matdb", "c.yaml"], ["md.k"], undo)
+
+    # thermal 켬 — 안 맞춘 MID 2 의 파트도 TMID 1 을 가리켜 옛 열 카드가 남고, MID 1 의 새 열 카드는 새 TMID 를 받는다
+    both = put(cubes.replace(part1, part1t).replace(part2, part2t), "*END", th1)
+    note = ["*COMMENT", "  *MAT_THERMAL_ISOTROPIC", "        77 is the thermal number the vendor deck once used"]
+    B.pair("★matdb · md_thermalTmids(바깥) — `*COMMENT` 글의 「  *MAT_THERMAL_ISOTROPIC」 뒤 번호 77 은 쓴 TMID 가 아니다(새 TMID 는 2)",
+           {"m.k": both, "db.json": db(), "c.yaml": cfg(thermal=True)},
+           lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}),
+           ["matdb", "c.yaml"], ["md.k"], lambda t: drop(t, note))
+
+    spare = ["*MAT_THERMAL_ISOTROPIC_TITLE", "Spare_thermal", "        50 7.850E-09       0.0       0.0       0.0       0.0", " 4.500E+08      50.0"]
+    star, undo = retitle("m.k", "Spare_thermal", "  *Spare_thermal")
+    B.pair("★matdb · md_thermalTmids(안쪽) — 제목이 「  *Spare_thermal」 인 열 카드의 TMID 50 도 쓴 번호다(새 TMID 는 51)",
+           {"m.k": put(both, "*END", spare), "db.json": db(), "c.yaml": cfg(thermal=True)}, star, ["matdb", "c.yaml"], ["md.k"], undo)
+
+    # 감쇠 프리셋 — DB 감쇠 카드의 `*DAMPING_PART_MASS_SET` 데이터 줄 alpha 만 다시 잰다
+    undo = lambda t: t.replace("\n  *DAMPING_PART_MASS_parts\n", "\nSteel_Top_parts\n")
+    B.pair("★matdb · md_substituteDampingCard — DB 감쇠 카드의 세트 제목 「  *DAMPING_PART_MASS_parts」 는 감쇠 키워드가 아니다(세트 줄의 DA2 를 alpha 로 고쳐 쓰지 않는다)",
+           {"m.k": cubes, "db.json": db(), "c.yaml": cfg(preset="smartphone_drop")},
+           lambda f: dict(f, **{"db.json": db("  *DAMPING_PART_MASS_parts")}), ["matdb", "c.yaml"], ["md.k"], undo)
+
+    note = ["*COMMENT", "  *MAT_THERMAL_ISOTROPIC", "         1 is the steel number this note talks about", "  the second line of the note stays as well"]
+    B.pair("★matdb · applyMatdb(열 카드 걷기) — `*COMMENT` 글의 「  *MAT_THERMAL_ISOTROPIC」 은 열 카드가 아니다(맞춘 MID 를 적은 주석 글을 지우지 않는다)",
+           {"m.k": cubes, "db.json": db(), "c.yaml": cfg()},
+           lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}),
+           ["matdb", "c.yaml"], ["md.k"], lambda t: drop(t, note))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -196,6 +278,7 @@ def main():
         B = Bench(binary, top)
         stabilize_cases(B)
         ale_cases(B)
+        matdb_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()
