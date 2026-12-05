@@ -9711,15 +9711,22 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         // ★두께 셸은 페리다이나믹 솔리드(ELFORM 48 · *SECTION_SOLID_PERI)로 바꾸지 않는다(2026-12-04) — 그 파트의 섹션은 *SECTION_TSHELL 이라
         //   예전엔 요소를 *ELEMENT_SOLID 로 옮겨 쓰고 같은 SECID 의 *SECTION_SOLID_PERI 를 더해 SECID 가 둘인 덱을 냈다(rc 0). 두께 셸을 솔리드
         //   입자로 바꿀지는 정하지 않았다 — 그 파트를 빼고 돌린다
+        // ★2026-12-04 사용자 결정 「건너뛰고 경고」 — 두께 셸 파트는 건너뛰고 경고 한 줄(그 파트만 · rc 0). 예전엔 op 전체를 rc 1 로 거절했다
+        //   (12-04 앞엔 *ELEMENT_SOLID 로 옮기고 같은 SECID 의 *SECTION_SOLID_PERI 를 더해 SECID 가 둘인 덱). 그 파트의 요소 · 절점 · 섹션은 그대로
         {
-            std::vector<int> ts;
-            for (int eid : targetElems)
+            std::vector<int> ts, keep;
+            for (int eid : targetElems) {
                 if (!activeElems.at(eid).fromAdded && baseMesh_.thickShellIds.count(eid)) ts.push_back(eid);
+                else keep.push_back(eid);
+            }
             if (!ts.empty()) {
-                errorMessage_ = "disconnect: mode full 은 두께 셸(*ELEMENT_TSHELL) " + std::to_string(ts.size()) + " 개(첫 EID " + std::to_string(ts.front()) +
-                                " · PID " + std::to_string(activeElems.at(ts.front()).pid) + ")를 페리다이나믹 솔리드로 바꾸지 않는다 — target_pid 로 그 파트를 "
-                                "빼거나 mode czm · mefem 을 쓴다 — 출력 파일을 쓰지 않았습니다";
-                return false;
+                std::set<int> tsPids;
+                for (int eid : ts) tsPids.insert(activeElems.at(eid).pid);
+                std::string pl;
+                for (int p : tsPids) pl += (pl.empty() ? "" : ", ") + std::to_string(p);
+                infoMessages.push_back("  [WARN] disconnect full: 두께 셸(*ELEMENT_TSHELL) " + std::to_string(ts.size()) + " 개(PID " + pl + " · 첫 EID " +
+                                       std::to_string(ts.front()) + ")는 건너뛰었다 — 페리다이나믹 솔리드로 바꾸지 않는다(그 파트는 그대로)");
+                targetElems.swap(keep);
             }
         }
         int newNodeCount = 0;

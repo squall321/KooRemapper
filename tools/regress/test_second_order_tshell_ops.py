@@ -18,7 +18,7 @@
   D-2 ★czm · 2차 붙은 면 → rc 1 · 산출 없음(접착 요소는 8 절점 — 중간절점을 잇지 못한다)
   D-3 ★mefem · 두께 셸 — 두께 셸 카드가 새 절점을 쓴다(솔리드와 절점을 나눠 쓰지 않는다) · 새 절점이 다 쓰인다
   D-3b ★czm · 두께 셸 — 접착 요소의 위 넷이 두께 셸의 새 절점 · 아래 넷이 솔리드의 절점
-  D-4 ★full · 두께 셸 → rc 1 · 산출 없음
+  D-4 ★full · 두께 셸 → 그 파트만 건너뛰고 경고(rc 0 · 2026-12-04 사용자 결정 「건너뛰고 경고」 — 예전엔 rc 1)
   U-1 ★unfold · ELFORM 23 맨 카드 → rc 1 · 산출 없음 · 「중간절점 목록이 없다」(`_H20` 과 같은 글)
 
 usage: test_second_order_tshell_ops.py <KooRemapper 바이너리>
@@ -238,7 +238,14 @@ def main():
                 and not (set(elems[1][2]) & set(elems[2][2]))
             check("★D-3b 접착 요소의 아래 넷이 솔리드 · 위 넷이 두께 셸의 새 절점(두께 셸이 붙어 있다)", ok, (coh, elems.get(2)))
         d, rc, out, got, exists = dc(binary, root, "tfull", "t", "full")
-        check("★D-4 full · 두께 셸 → rc 1 · 산출 없음 · 「두께 셸」", rc == 1 and not exists and "두께 셸" in out, (rc, exists, out[-300:]))
+        # 2026-12-04 사용자 결정 「건너뛰고 경고」 — 두께 셸 파트는 건너뛰고 경고 한 줄(그 파트만 · rc 0 — 예전엔 op 전체 rc 1)
+        txt = read(os.path.join(d, "o.k")) if exists else ""
+        src = read(os.path.join(d, "m.k"))
+        tcard = [l for l in src.split("\n") if l.startswith("%8d%8d" % (2, 2))]
+        peri = [l[:10].strip() for k, l in enumerate(txt.split("\n")) if k > 0 and txt.split("\n")[k - 1].startswith("$#  secid")]
+        check("★D-4 full · 두께 셸 → rc 0 · [WARN] 「건너뛰었다」 · 두께 셸 카드 원문 그대로 · *SECTION_TSHELL 2 그대로 · PERI 는 솔리드 섹션 1 만",
+              rc == 0 and "건너뛰었다" in out and tcard and tcard[0] in txt.split("\n") and "*SECTION_TSHELL" in txt and peri == ["1"],
+              (rc, out[-300:], peri))
 
         print("[U unfold — 2차 솔리드]")
         d = os.path.join(root, "u")
