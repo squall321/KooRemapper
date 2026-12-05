@@ -16,6 +16,7 @@ import asyncio
 import shutil
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -115,6 +116,21 @@ async def _in_other_session(fn):
         except Exception as exc:                  # noqa: BLE001 — 깨지면 그 모양을 단언에 보인다
             await other.rollback()
             return "error", f"{type(exc).__name__}: {str(exc)[:200]}"
+
+
+def _only_renames(monkeypatch, pairs: dict[str, str]) -> None:
+    """받은 사본 전체 대신 이 시험의 과제 이름 바뀜만(공유 DB) — 층 2 가 짝을 읽는 두 자리(이름 풀기 `renamed_keys` · 옮길 것을 가르는
+    `_task_renames`)를 함께 바꾼다. 처음 받은 때는 먼 뒤다 — 이 시험의 판은 모두 그 앞에 생겼다(이름 바뀜을 따라간다)."""
+    far = datetime(9999, 1, 1, tzinfo=timezone.utc)
+
+    async def renamed(_db, type_slug):
+        return dict(pairs) if type_slug == onto.TYPE_TASK else {}
+
+    async def task_renames(_db, keys=None):
+        return {o: (n, far) for o, n in pairs.items() if keys is None or o in set(keys)}
+
+    monkeypatch.setattr(onto, "renamed_keys", renamed)
+    monkeypatch.setattr(onto, "_task_renames", task_renames)
 
 
 async def _waits_on(holder, job) -> bool:
@@ -467,9 +483,6 @@ async def test_the_rename_loop_never_waits_on_a_report_while_holding_revisions_a
                                                 decided_by="kim@x", source="manual"))["ok"]
                 await s.commit()
 
-        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
-            return {old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
-
         real = onto._reports_on
         side: dict = {}
 
@@ -488,7 +501,7 @@ async def test_the_rename_loop_never_waits_on_a_report_while_holding_revisions_a
                 await asyncio.sleep(0.7)
             return await real(sdb, keys)
 
-        monkeypatch.setattr(onto, "renamed_keys", mine)
+        _only_renames(monkeypatch, {old1: new1, old2: new2})      # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
         monkeypatch.setattr(onto, "_reports_on", hooked)
         try:
             first = ("ok", await onto.reflect_after_sync(db))
@@ -570,10 +583,7 @@ async def test_the_rename_round_waits_for_a_hand_holding_a_later_tasks_report_an
                                                 decided_by="kim@x", source="manual"))["ok"]
                 await s.commit()
 
-        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
-            return {old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
-
-        monkeypatch.setattr(onto, "renamed_keys", mine)
+        _only_renames(monkeypatch, {old1: new1, old2: new2})      # 받은 사본 전체 대신 이 시험의 이름 바뀜 둘만(공유 DB)
         await onto.lock_reports(holder, [y])                     # 다른 손이 뒤 과제의 리포트를 쥔다(커밋 전)
         job = asyncio.create_task(_in_other_session(onto.reflect_after_sync))
         blocked = await _waits_on(holder, job)
@@ -606,10 +616,7 @@ async def test_the_rename_round_defers_every_task_when_a_hand_holds_a_report_pas
                                                 decided_by="kim@x", source="manual"))["ok"]
                 await s.commit()
 
-        async def mine(_db, type_slug):                          # 받은 사본 전체 대신 이 시험의 이름 바뀜 셋만(공유 DB)
-            return {old0: new0, old1: new1, old2: new2} if type_slug == onto.TYPE_TASK else {}
-
-        monkeypatch.setattr(onto, "renamed_keys", mine)
+        _only_renames(monkeypatch, {old0: new0, old1: new1, old2: new2})      # 이 시험의 이름 바뀜 셋만(공유 DB)
         monkeypatch.setattr(onto, "REFLECT_LOCK_TIMEOUT", "300ms")
         await onto.lock_reports(holder, [y])                     # 다른 손이 뒤 과제의 리포트를 쥔다(커밋 전) — 한도보다 오래
         outcome = await asyncio.wait_for(_in_other_session(onto.reflect_after_sync), 30)

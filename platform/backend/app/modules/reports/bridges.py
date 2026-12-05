@@ -71,7 +71,8 @@ from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias, OntoObject, OntoRelation
-from app.modules.ontology.services import STATE_SAID, dead_end_said, hub_aliases, hub_state, normalize, renamed_keys
+from app.modules.ontology.services import (STATE_SAID, dead_end_said, hub_aliases, hub_state, keyed_now, normalize, renamed_keys,
+                                           renames)
 from app.reports.onto_package import VOCAB_DIR
 from app.shared.errors import short_error  # noqa: F401 — 재수출(app/shared/errors.py 로 옮겼다 — 부르는 쪽은 bridges.short_error 그대로)
 
@@ -97,7 +98,8 @@ RULE_TEXT = ("규칙 선 = 해석 쪽 이름(파트 name · 소견 failure_mode 
              "후보 = 여럿이 맞음(칸끼리 엇갈림 · 끝이 거울에 없거나 그만 쓴 객체인 우리 별칭 포함) · 구분기호와 대소문자만 다름 · 한쪽이 "
              "다른 쪽을 품음 — 선이 아니고 사람이 고른다(그만 쓴 객체는 후보로 안 낸다). "
              "사람 선은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 stale, 그 해석 쪽 이름이 바뀌면 drift.renamed 로 보인다(같은 짝을 "
-             "다시 확정하면 지금 이름으로 맞춘다). 코어 끝의 key 가 바뀌면 허브 받기가 사람 선을 새 key 로 옮기고, 끝이 지워지거나 "
+             "다시 확정하면 지금 이름으로 맞춘다). 코어 끝의 key 가 바뀌면 그 이름 바뀜을 받기 전에 확정한 사람 선은 허브 받기가 새 "
+             "key 로 옮기고(허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 다시 쓴 객체의 것으로 남는다), 끝이 지워지거나 "
              "합쳐지거나 옮겨지면 선은 남고 dst_state 가 그 처지를 말한다. counts 는 지금 거울로 센 것이다 — 저장된 규칙 선과 다르면 "
              "drift 가 말한다(다시 붙이면 맞춰진다).")
 
@@ -520,19 +522,30 @@ def brief(counts: dict | None) -> str:
 # ── 층 2 — 허브가 끝의 key 를 바꾸면 사람 선도 따라간다(사용자 결정 D10 ② · 10-30 「식별자 바뀜 — 같은 것이다」) ───────────────
 # 지워지거나 합쳐지거나 다른 타입으로 옮겨진 끝은 옮기지 않는다 — 선은 남고 보기가 `dst_state` 로 말한다(사람이 본다). 규칙 선은
 # 다시 붙일 때 지금 거울로 다시 그어지므로 옮기지 않는다(그사이 보기의 drift 가 말한다).
+# ★따라가는 것은 그 이름 바뀜을 처음 받기 전에 그 끝을 얻은 선뿐이다 — 우리 개정 · 별칭과 같은 규칙(사용자 결정 12-04 「같은 규칙으로」 ·
+# `keyed_at` · `renames`). 허브가 옛 key 를 다시 쓴 뒤(재사용 기간) 그 key 로 확정한 선은 다시 쓴 객체의 것이라 남는다.
+
+def _keyed():
+    """사람 선이 지금 끝을 얻은 때 — 비면 넣은 때(`synced_at` — 0034 를 올린 뒤 재기동 전에 옛 코드가 그은 선)."""
+    return func.coalesce(OntoRelation.keyed_at, OntoRelation.synced_at)
+
 
 async def renamed_human_ends(db) -> list[tuple[int, str]]:
-    """허브가 key 를 바꾼 코어 끝을 가리키는 리포트의 사람 다리 선 — `(선 id, 리포트 id)`. 읽기만 한다 — 층 2(`reflect_after_sync`)가
-    이 리포트 행들을 다른 옮기기와 한 문장으로 잠근 뒤 `follow_renamed_ends` 로 옮긴다."""
+    """허브가 key 를 바꾼 코어 끝을 가리키는 리포트의 사람 다리 선 가운데 그 이름 바뀜을 처음 받기 전에 그 끝을 얻은 것 — `(선 id,
+    리포트 id)`. ★이름 풀기의 가림(`renamed_keys`)이 아니라 때로 가른다(`renames` · `keyed_at` — 사용자 결정 12-04 「같은 규칙으로」). 예전엔
+    가림으로 골라, 이름 바뀜과 옛 key 를 다시 쓴 행이 반영 한 번 사이에 함께 오면 원래 선이 다시 쓴 객체에 남았고, 다시 쓴 행이 잠깐 안
+    보이거나 그만 쓰거나 지워지면 그 기간에 확정한 선이 이름 바뀜 쪽으로 옮겨졌다(되돌리지 못한다). 읽기만 한다 — 층 2
+    (`reflect_after_sync`)가 이 리포트 행들을 다른 옮기기와 한 문장으로 잠근 뒤 `follow_renamed_ends` 로 옮긴다."""
     out: list[tuple[int, str]] = []
     for b in {(x.relation, x.dst_type): x for x in bridges().values()}.values():
-        old = await renamed_keys(db, b.dst_type)
-        if not old:
+        pairs = await renames(db, b.dst_type)
+        if not pairs:
             continue
-        out += [(i, r) for i, r in (await db.execute(select(OntoRelation.id, OntoRelation.report_id).where(
-            OntoRelation.relation == b.relation, OntoRelation.dst_type == b.dst_type, OntoRelation.dst_key.in_(sorted(old)),
+        out += [(i, r) for i, r, k, at in (await db.execute(select(
+            OntoRelation.id, OntoRelation.report_id, OntoRelation.dst_key, _keyed()).where(
+            OntoRelation.relation == b.relation, OntoRelation.dst_type == b.dst_type, OntoRelation.dst_key.in_(sorted(pairs)),
             OntoRelation.report_id.isnot(None),
-            func.coalesce(OntoRelation.properties["basis"].astext, "") == HUMAN))).all()]
+            func.coalesce(OntoRelation.properties["basis"].astext, "") == HUMAN))).all() if at < pairs[k][1]]
     return out
 
 
@@ -544,20 +557,26 @@ async def follow_renamed_ends(db, ids: list[int]) -> int:
     ★옛 줄을 지울 때 그 메모는 버리지 않는다 — 남는 줄에 메모가 없으면 옛 줄의 메모와 쓴 사람(`note` · `note_by` — 한 벌로, 쓴 사람이 안
     적힌 옛 메모는 그대로 안 적힌 채 — 시스템 관리자만 본다)을 옮기고, 둘 다 있으면 남는 줄 것 그대로다(덧붙이지 않는다). 확정한 사람 ·
     때(`decided_by` · `decided_at`)는 남는 줄 것이다 — 그 짝을 확정한 기록이 거기 있다. 예전엔 옛 줄의 메모 · 쓴 사람 · 확정한 사람이 말없이
-    사라졌다(검토 rv_beta2)."""
+    사라졌다(검토 rv_beta2).
+    ★다시 읽은 뒤에도 `renamed_human_ends` 와 같은 규칙으로 가른다(그 이름 바뀜을 처음 받기 전에 끝을 얻은 선만). 옮긴 선은 옮긴 때를 새로
+    찍는다(`keyed_at`) — 옮겨 간 key 가 다른 것의 옛 이름이기도 하면(B → X 를 받은 뒤 A → B) 그 짝으로 다시 끌려가지 않는다. 이름 바뀜을
+    받은 차례로 옮긴다 — 다른 끝이 옛 key 로 바뀌면(A → B 뒤에 X → A) A 의 선이 먼저 B 로 가야 같은 해석 객체에서 X 로 가던 선이 A 로 올 때
+    원래 A 의 선과 한 줄로 접히지 않는다."""
     if not ids:
         return 0
-    moved, maps = 0, {}
+    moved, maps, todo = 0, {}, []
     lines = (await db.execute(select(OntoRelation).where(OntoRelation.id.in_(ids))
                               .execution_options(populate_existing=True))).scalars().all()
     for e in lines:
         if _basis(e) != HUMAN:
             continue
         if e.dst_type not in maps:
-            maps[e.dst_type] = await renamed_keys(db, e.dst_type)
-        new = maps[e.dst_type].get(e.dst_key)
-        if not new or new == e.dst_key:
-            continue
+            maps[e.dst_type] = await renames(db, e.dst_type)
+        got = maps[e.dst_type].get(e.dst_key)
+        if got is not None and (e.keyed_at or e.synced_at) < got[1]:
+            todo.append((got[1], e.id, e, got[0]))
+    stamp = (await db.execute(select(func.clock_timestamp()))).scalar_one() if todo else None   # 옮긴 선이 새 끝을 얻은 때
+    for _, _, e, new in sorted(todo, key=lambda x: x[:2]):
         there = (await db.execute(select(OntoRelation).where(
             OntoRelation.relation == e.relation, OntoRelation.src_type == e.src_type, OntoRelation.src_key == e.src_key,
             OntoRelation.dst_type == e.dst_type, OntoRelation.dst_key == new))).scalar_one_or_none()
@@ -572,7 +591,7 @@ async def follow_renamed_ends(db, ids: list[int]) -> int:
             if there is not None:
                 await db.delete(there)
                 await db.flush()
-            e.dst_key = new
+            e.dst_key, e.keyed_at = new, stamp
         moved += 1
     await db.flush()
     return moved
@@ -776,14 +795,17 @@ async def confirm(db, report: ImpactReport, *, src_key: str, dst_key: str, dst_t
     replaced = [e.dst_key for e in lines if b.single and _basis(e) != HUMAN and e.dst_key != dst_key]
     props = {"basis": HUMAN, "decided_by": by or "", "decided_at": now, "src_label": name,
              **({"note": note, "note_by": by or ""} if note else {})}
+    # 이 사람 선이 지금 끝을 얻은 때 — 허브가 그 끝의 이름 바뀜을 처음 받은 때와 견준다(`keyed_now` — 끝의 key 가 지금 바뀐 이름으로 풀리면
+    # 그 이름 바뀜의 것이다 · 사용자 결정 12-04 「같은 규칙으로」 · 읽기 ⓑ). 규칙 선을 올려도 지금이다(규칙 선을 그은 때가 아니다)
+    keyed = await keyed_now(db, dst_key, type_slug=b.dst_type)
     if same is not None:
         # 규칙이 적은 맞은 칸 · 글은 걷는다 — 정의의 설명이 「다른 근거 층에서는 비운다」 다(`maps_to` 공통 블록 · 재검토 11-15 RF-C-2).
         # 예전에는 그 둘을 남겨 사람이 이은 선이 「옛 key 와 글자 그대로 맞았다」 고 말했다(읽는 코드는 없었다)
-        same.properties = props
+        same.properties, same.keyed_at = props, keyed
         line = same
     else:
         line = OntoRelation(relation=b.relation, src_type=obj.type_slug, src_key=key, dst_type=b.dst_type, dst_key=dst_key,
-                            properties=props, source=SOURCE_SELF, deleted=False, report_id=rid)
+                            properties=props, source=SOURCE_SELF, deleted=False, report_id=rid, keyed_at=keyed)
         db.add(line)
     await db.flush()
     got = await rebuild(db, report)

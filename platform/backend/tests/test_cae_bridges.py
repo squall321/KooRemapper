@@ -32,6 +32,7 @@ from app.modules.ontology import services as onto_svc
 from app.modules.reports import bridges as br
 from app.modules.reports import services as svc
 from app.reports import onto_package as op
+from app.runner import sp_core
 from app.shared import security, storage
 
 ON_SESSION_LOOP = pytest.mark.asyncio(loop_scope="session")     # DB 픽스처와 같은 루프 — 순수 시험에는 달지 않는다
@@ -2047,10 +2048,11 @@ async def test_a_lost_commit_answer_keeps_the_file_a_later_attach_put_on_the_sam
 
 
 @ON_SESSION_LOOP
-async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_attach(db, monkeypatch):
-    """디스크 쓰기가 파일을 만들지 못하고 깨진 붙이기(X) — 되감은 뒤 · 다시 읽기 전에 다른 붙이기가 같은 X 를 그 빈 자리에 굳히면
-    그 자리의 파일은 뒤의 붙이기 것이다. 깨진 붙이기는 지울 것이 없다. 예전에는 「이번 디스크 파일」 이라며 그 자리를 지웠다 — 요약과
-    파일 행은 X 를 가리키는데 파일이 없었다(재검토 11-15 RF-A-1 을 고치며 찾은 같은 갈래)."""
+async def test_an_attach_whose_write_failed_leaves_the_place_to_a_later_attach(db, monkeypatch):
+    """디스크 쓰기가 깨진 붙이기(X) — 되감은 뒤 · 다시 읽기 전에 다른 붙이기가 같은 X 를 그 자리에 굳히면 그 자리의 파일은 뒤의 붙이기
+    것이다. 깨진 붙이기는 더 지우지 않는다. 예전에는 「이번 디스크 파일」 이라며 그 자리를 지웠다 — 요약과 파일 행은 X 를 가리키는데 파일이
+    없었다(재검토 11-15 RF-A-1 을 고치며 찾은 같은 갈래). 자리는 이제 O_EXCL 로 만들어 잡으므로(고침 커밋 적대 검토 12-04 RVX5) 깨진
+    붙이기는 제가 만든 빈 파일을 되감기 전에(잠금을 쥔 채) 지우고, 뒤의 붙이기가 그 자리를 다시 잡는다."""
     from app.database import SessionLocal
 
     u, rep = await _make(db)
@@ -2060,12 +2062,12 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
         x_sha = hashlib.sha256(x_raw).hexdigest()
         later: dict = {}
         failed: list = []
-        real_reread, real_write = br.reread, Path.write_bytes
+        real_reread, real_write = br.reread, svc.storage.write_reserved
 
-        def no_room(self, data):                # 첫 쓰기만 — 파일을 만들기 전에 깨진다
+        def no_room(box, data):                 # 첫 쓰기만 — 잡은 자리에 쓰기 전에 깨진다(fd 는 정리가 닫는다)
             if failed:
-                return real_write(self, data)
-            failed.append(self)
+                return real_write(box, data)
+            failed.append(data)
             raise OSError(28, "No space left on device(시험)")
 
         async def another_first(dbx, report, rid_):
@@ -2073,14 +2075,14 @@ async def test_an_attach_whose_write_made_no_file_leaves_the_place_to_a_later_at
             async with SessionLocal() as s:     # 되감은 뒤 · 다시 읽기 전 — 리포트 잠금은 풀려 있다
                 later.update(await svc.attach_ontology(s, await s.get(ImpactReport, rid), x_raw))
             return await real_reread(dbx, report, rid_)
-        monkeypatch.setattr(Path, "write_bytes", no_room)
+        monkeypatch.setattr(svc.storage, "write_reserved", no_room)
         monkeypatch.setattr(br, "reread", another_first)
         with pytest.raises(svc.OntoAttachError) as err:
             await svc.attach_ontology(db, rep, x_raw)
         assert err.value.unknown is False and "OSError" in str(err.value), str(err.value)
         assert later["already"] is False and later["file"] == f"ontology/{rid}/{x_sha[:12]}/report.ontology.json", \
             "이 시험의 손은 뒤의 붙이기가 깨진 붙이기의 빈 자리를 쓰게 한다"
-        assert [p.name for p in failed] == ["report.ontology.json"]
+        assert failed == [x_raw]
         await db.rollback()
         stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
         assert (stored["sha256"], stored["file_id"]) == (x_sha, later["file_id"]), "실린 것은 뒤의 붙이기가 굳힌 X 다"
@@ -2592,6 +2594,144 @@ async def test_a_human_line_dropped_onto_an_existing_pair_hands_its_memo_over(db
         await db.execute(delete(OntoObject).where(OntoObject.key.in_([old, new]), OntoObject.report_id.is_(None)))
         await db.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key == old))
         await db.commit()
+        await _drop(db, u)
+
+
+# ── 사람 다리 선도 판 · 별칭과 같은 규칙 — 이름 바뀜을 처음 받기 전에 그 끝을 얻은 선만 따라간다(사용자 결정 12-04 「같은 규칙으로」) ────
+
+async def _core(db, type_slug: str, *rows: dict) -> None:
+    """허브 한 쪽을 실제 수신부(층 1)로 받는다 — 옛 → 새 짝의 처음 받은 때(`seen_at`)가 층 1 이 찍는 그대로다."""
+    await sp_core.save_rows(db, type_slug, [{"status": "active", "updated_at": "T1", "label": r["key"], **r} for r in rows])
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("how,blip", [("new", "hidden"), ("new", "deprecated"), ("new", "deleted"), ("promote", "hidden")])
+async def test_a_human_line_confirmed_in_the_reuse_period_stays_when_the_reuse_blinks(db, mirror, how, blip):
+    """허브가 코어 part A 를 B 로 바꾸면 그 전에 확정한 사람 선(원래 A)은 B 로 간다. 허브가 A 를 다시 쓴 뒤 사람이 A 로 확정한 선(재사용
+    기간)은 다시 쓴 객체의 것이라, 다시 쓴 A 가 받기 한 번 동안 안 보이거나(hidden) 그만 쓰거나(deprecated) 그냥 지워져도 B 로 가지 않는다.
+    이름 바뀜 전에 그어 둔 규칙 선을 재사용 기간에 사람 선으로 올려도(`promote`) 그때가 그 선이 끝을 얻은 때다(규칙 선을 그은 때가 아니다).
+    예전엔 이름 풀기의 가림(`renamed_keys`)으로 골라 재사용이 깜빡이는 받기에 그 선을 B 로 옮겼다(되돌리지 못한다 — 판 · 별칭의 ② 와 같은
+    꼴)."""
+    t = ulid.new().str.lower()
+    a, b = f"cbt:ru-a-{t}", f"cbt:ru-b-{t}"
+    src = "part/6" if how == "new" else "part/7"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a, "label": "PKG\\PKG 5"})                      # part/7 의 이름 — 규칙 선이 A 로 선다
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=a, by="o"))["ok"]       # 원래 A — 이름 바뀜 전
+        assert (await _lines(db, rid))[("part/7", a)].properties["basis"] == "rule"
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto_svc.reflect_after_sync(db)
+        await _core(db, "part", {"key": a, "label": "다시 쓴 A", "updated_at": "T3"})              # 허브가 A 를 다시 쓴다
+        got = await br.confirm(db, rep, src_key=src, dst_key=a, by="o")                    # 재사용 기간의 선
+        assert got["ok"] and got["promoted_rule"] == (how == "promote"), got
+        if blip == "hidden":
+            await sp_core.save_rows(db, "part", [{"key": a, "hidden": True, "updated_at": "T4"}])
+        else:
+            await _core(db, "part", {"key": a, "label": "다시 쓴 A", "updated_at": "T4",
+                                     **({"status": "deprecated"} if blip == "deprecated" else {"deleted": True})})
+        got = await onto_svc.reflect_after_sync(db)
+        lines = await _lines(db, rid)
+        assert (src, a) in lines and (src, b) not in lines, (f"재사용이 {blip} 인 받기에 재사용 기간의 선을 B 로 옮겼다", sorted(lines), got)
+        assert ("part/5", b) in lines and ("part/5", a) not in lines, sorted(lines)
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("reuse", ["live", "merged"])
+async def test_a_human_line_confirmed_before_the_rename_follows_it_when_the_reuse_arrives_with_it(db, mirror, reuse):
+    """이름 바뀜(A → B)과 옛 key 를 다시 쓴 행(살아 있거나 합쳐진 A)이 반영 한 번 사이에 함께 와도(반영이 미뤄졌거나 오래 안 받았다) 그 전에
+    확정한 사람 선은 B 로 간다. 예전엔 다시 쓴 행이 이름 바뀜을 가려 원래 선이 다시 쓴 A 에 남았다(보기에는 다시 쓴 A 의 이름 · 처지로 —
+    판 · 별칭의 ① 과 같은 꼴)."""
+    t = ulid.new().str.lower()
+    a, b, c = f"cbt:rt-a-{t}", f"cbt:rt-b-{t}", f"cbt:rt-c-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a}, {"key": c})
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=a, by="o", note="원래 A"))["ok"]
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _core(db, "part", {"key": a, "label": "다시 쓴 A", "updated_at": "T3"})
+        if reuse == "merged":
+            await _core(db, "part", {"key": a, "deleted": True, "merged_into": c, "updated_at": "T4"})
+        got = await onto_svc.reflect_after_sync(db)
+        lines = await _lines(db, rid)
+        assert ("part/5", b) in lines and ("part/5", a) not in lines, ("원래 A 의 사람 선이 다시 쓴 A 에 남았다", sorted(lines), got)
+        assert lines[("part/5", b)].properties["note"] == "원래 A"
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_confirmed_while_the_old_key_resolves_to_the_rename_follows_it(db, mirror):
+    """읽기 ⓑ(사용자 결정 12-04) — 이름 바뀜을 받은 뒤라도 그 옛 key 가 바뀐 이름으로 풀리던 때(다시 쓴 행이 그만 쓴 것이라 가리지 못한다)
+    그 key 로 확정한 사람 선은 이름 바뀜의 것이다 — 다음 반영이 B 로 옮긴다. 다시 쓴 행이 살아 있을 때 확정한 선은 남는다(위 시험)."""
+    t = ulid.new().str.lower()
+    a, b = f"cbt:rb-a-{t}", f"cbt:rb-b-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a})
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto_svc.reflect_after_sync(db)
+        await _core(db, "part", {"key": a, "label": "그만 쓴 A", "status": "deprecated", "updated_at": "T3"})
+        assert await onto_svc.current_key(db, "part", a) == b
+        assert (await br.confirm(db, rep, src_key="part/6", dst_key=a, by="o"))["ok"]       # 거울에 있으니 확정된다
+        await onto_svc.reflect_after_sync(db)
+        lines = await _lines(db, rid)
+        assert ("part/6", b) in lines and ("part/6", a) not in lines, sorted(lines)
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_moved_onto_an_old_name_of_another_object_stays_there(db, mirror):
+    """옮긴 선은 옮긴 때를 새로 찍는다 — 허브가 B 를 X 로 바꾼 뒤(B → X) A 를 B 로 바꾸면(A 가 B 라는 옛 이름을 다시 쓴다) A 의 사람 선은
+    B 로 가고 거기 남는다. 층 1 은 이제 B → X 짝을 남기므로(짝 지우기를 좁혔다) 옮긴 때를 안 찍으면 그 선은 확정 때(B → X 를 받기 전)로
+    그 짝을 따라 X 로 끌려간다."""
+    t = ulid.new().str.lower()
+    a, b, x = f"cbt:rm-a-{t}", f"cbt:rm-b-{t}", f"cbt:rm-x-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a}, {"key": b})
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=a, by="o"))["ok"]
+        await _core(db, "part", {"key": x, "renamed_from": b, "previous_keys": [b], "updated_at": "T2"})
+        await onto_svc.reflect_after_sync(db)
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T3"})
+        await onto_svc.reflect_after_sync(db)
+        assert ("part/5", b) in await _lines(db, rid)
+        await onto_svc.reflect_after_sync(db)                                               # 다음 받기
+        lines = await _lines(db, rid)
+        assert ("part/5", b) in lines and ("part/5", x) not in lines, sorted(lines)
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_two_human_lines_of_a_finding_keep_their_ends_when_another_end_takes_the_old_name(db, mirror):
+    """다대다(소견 indicates) — 한 소견이 고장모드 A 와 X 로 사람 선을 둘 가졌는데 허브가 A 를 B 로, 반영 전에 X 를 A 로 바꾸면 A 의 선은 B 로,
+    X 의 선은 A 로 간다. 이름 바뀜을 받은 차례로 옮긴다 — X 의 선이 먼저 A 로 오면 원래 A 의 선과 한 줄로 접혀 둘 중 하나를 잃었다."""
+    t = ulid.new().str.lower()
+    fa, fb, fx = f"cbt:fm-ra-{t}", f"cbt:fm-rb-{t}", f"cbt:fm-rx-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "failure_mode", {"key": fa}, {"key": fx})
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fx, by="o"))["ok"]   # 먼저 그은 선(id 가 작다)
+        assert (await br.confirm(db, rep, src_key="finding/7", dst_key=fa, by="o"))["ok"]
+        await _core(db, "failure_mode", {"key": fb, "renamed_from": fa, "previous_keys": [fa], "updated_at": "T2"})
+        await _core(db, "failure_mode", {"key": fa, "renamed_from": fx, "previous_keys": [fx], "updated_at": "T3"})
+        got = await onto_svc.reflect_after_sync(db)
+        assert sorted(d for (k, d) in await _lines(db, rid) if k == "finding/7") == sorted([fa, fb]), got
+    finally:
         await _drop(db, u)
 
 

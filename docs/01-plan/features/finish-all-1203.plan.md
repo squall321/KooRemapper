@@ -21,3 +21,25 @@ C++ 갈래(γ · δ 일부 · `section-yaml`)는 다음 바이너리 판에 함�
 ## 2. 규칙
 - 서브에이전트가 지은 것은 내가 적대적으로 확인한 뒤 main(메모리 규칙). 시험은 scratch DB(공용 실행기 `pt_wt.py`) — dev DB 를 쓰지 않는다.
 - 이 박스 메모리 — 동시에 셋까지 · C++ 빌드 -j4.
+
+## 3. 올리기 차례(12-04 — 미완료 전부 + 콘솔 UX 한 판)
+합칠 것은 둘 — `console-ux-1203`(main · 파이썬 갈래 전부 · 콘솔 U1 ~ U5)과 `cpp-int-1203`(main · C++ 갈래 전부 · `cpp-tet-1204` 를 합친 뒤).
+12-04 시험 합치기 — 글자 충돌 0, 양쪽이 같이 고친 파일은 catalog_data.json 하나(콘솔 쪽은 B14 설명 한 줄).
+1. 앞서 — 갈래 검토 끝(파이썬 고침 · 콘솔 · C++ 재검토) · 결정 기록 · SP 최신(키트 · coreapi) · StepForge 같은 SP 커밋.
+2. 합치기 — `integrate-1204` 작업 트리(main 에서): console-ux → cpp-int. 백엔드 전체(새 바이너리 · scratch DB) · C++ 전체 회귀 ·
+   `console-gate.sh --release`(planned 0 · 일회 DB · 알림 엄격) · MCP 계약(주 체크아웃 venv) · SP 시험장 · 카탈로그 대조.
+3. 호환 빌드 — builder.sif 세 단계 -j8(헤더가 바뀌었다) · **TetGen 켬**(δ6b) · glibc 최댓값 ≤ 2.35(SmartTwinPreprocessor 상한) ·
+   build/linux/bin · platform/backend/bin 에 설치 · build-cli.sh(cli.sif).
+4. pyKooCAE — 굽는 중이 아닌지 묻고 `scripts/stage-to-appt313.sh --check` → 스테이징 → 굽기는 그쪽에 알린다(계산노드 SIF 는 그쪽 몫).
+5. dev — 잡 확인(도는 잡 없음) → 워커 멈춤(받기 포함 — 13절) → backup-db.sh → migrate.sh(0030 ~ 0034) → build-frontend.sh(pnpm install — CodeMirror 6 새 의존) →
+   API · 워커 재기동 → MCP stop → 목록에서 빠짐 확인 → `platform/infra/scripts/start.sh`(도구 135 + U5).
+6. 스모크 — 여섯(도구 수 · 29 · 64 · 59 · 26 · 19) · allops(새 바이너리로 플랫폼 전 op) · 살아 있는 API(바뀐 것 목록 · 캠페인 · op 검사 ·
+   계약 /me/tokens) · 콘솔 화면 Playwright(다섯 업무 · 캠페인 · op 편집기).
+7. main — integrate 를 main 으로(SSH push) · 주 체크아웃 main 갱신.
+8. Drive — `KOORM_DRIVE_RETAIN=4 bash platform/infra/scripts/dist-to-drive.sh` · BUILD_INFO · SHA256SUMS 를 앞 판과 견줌.
+9. cae00 문서 §1-24(판 · 받기 · 마이그레이션 넷 · 새 설정 다섯 · 바뀐 것 · 확인 표 · 되돌릴 판) → main. §1-23 은 12-04 긴급 판(원본 리포트
+   보기 iframe sandbox — main 2c8f7302 · 문서 8daa2e9e · Drive dist-20261204-230529Z)이 썼다. 합치기(2)에서 main 을 함께 합친다 — 그 iframe
+   줄은 콘솔 갈래의 고침(모든 리포트 HTML 자리에 sandbox)과 만난다(콘솔 쪽을 따른다).
+10. 알림 — 포털 71(B2 꼴 · D3 · D6 · R1 캐시 금지 · external.task_links · 낸 사람 읽기 · offset 422 · 콘솔) · StepForge(D15 rc · D11 ·
+    D17 로 forms · mix · skip 덱 수가 바뀜 · `- \tx` · 제어 문자) · KooD3plotReader(0.6 바이트 그대로 · failure_mode) · AIDH(D19 사본) ·
+    pyKooCAE(새 바이너리 · 쓰는 YAML 규칙) · SmartTwinMCP(새 바이너리).

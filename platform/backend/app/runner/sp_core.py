@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 import httpx
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models import (
@@ -280,17 +280,26 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str]) -> int:
     식별자가 아닐 수 있어(A→B→C 에서 A) 옛 식별자를 전부 본다. 옛 → 새 짝은 `onto_previous_keys` 에 남긴다 —
     다른 곳(우리 개정 · 별칭 · 다른 행의 참조 칸)에 남은 옛 값을 거기서 푼다(층 2).
     """
+    # 짝의 `seen_at` 은 **처음 받은 때**다 — 층 2 가 우리 개정 · 별칭 가운데 이보다 먼저 지금 key 를 얻은 것만 옮긴다(사용자 결정 12-04 「판이
+    # 만들어진 때로 가른다」). 허브는 옛 식별자를 행마다 늘 함께 보낸다 — 같은 것의 이름 바뀜을 다시 받으면(짝이 가리키던 key 가 이번 key
+    # 거나 이번 행의 옛 식별자 — A→B→C 의 A 도) 그대로 두고, 그 옛 key 가 **다른 것**의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로
+    # 다시 센다. 예전엔 받을 때마다 now() 로 고쳐 써 처음 받은 때가 아니었다. 시각은 문장 시각(clock_timestamp)이다 — 한 트랜잭션 안에서도
+    # 앞뒤가 갈린다(받기의 한 쪽 · 시험)
     for old in olds:
-        stmt = pg_insert(OntoPreviousKey).values(type_slug=type_slug, old_key=old, key=key)
+        stmt = pg_insert(OntoPreviousKey).values(type_slug=type_slug, old_key=old, key=key, seen_at=func.clock_timestamp())
+        same = or_(OntoPreviousKey.key == key, OntoPreviousKey.key.in_(olds))
         await db.execute(stmt.on_conflict_do_update(
-            index_elements=["type_slug", "old_key"], set_={"key": key, "seen_at": func.now()}))
-    # A→B 를 남긴 뒤 B→C 가 오면 A 도 C 를 가리키게 한다
+            index_elements=["type_slug", "old_key"],
+            set_={"key": key, "seen_at": case((same, OntoPreviousKey.seen_at), else_=func.clock_timestamp())}))
+    # A→B 를 남긴 뒤 B→C 가 오면 A 도 C 를 가리키게 한다(처음 받은 때는 그대로 — 같은 것이다)
     await db.execute(update(OntoPreviousKey).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key.in_(olds)).values(key=key))
     # 이름이 갔다가 돌아오면(A→B→A) 위 줄이 A → A 를 만든다 — 제 자신을 가리키는 짝은 옛 이름이 아니다(객체 보기의 `previous` 가 지금 key
-    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15)
+    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15). ★그 짝만 걷는다 — 다른 것이 옛 이름으로 바뀌면(A → B 뒤에 X → A) A → B 는 원래 A 의
+    # 이름 바뀜이라 남긴다(층 2 가 원래 A 의 판 · 별칭 · 다리 선을 B 로 옮기는 근거다 — 사용자 결정 12-04 「좁힌다」. 예전엔 옛 key 가 A 인
+    # 짝을 모두 지웠다)
     await db.execute(delete(OntoPreviousKey).where(
-        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key))
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key, OntoPreviousKey.key == key))
     moved = 0
     has_new = (await db.execute(select(OntoObject.id).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None

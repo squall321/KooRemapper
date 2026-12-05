@@ -17,10 +17,10 @@ from __future__ import annotations
 import logging
 import re
 import weakref
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, inspect, or_, select, text, update
+from sqlalchemy import and_, func, inspect, or_, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from app.models import (SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias,
@@ -63,7 +63,10 @@ class ReportsBusy(Exception):
 
 
 _NAMES_HELD = "onto_rev_names_tx"     # 판 이름 잠금을 쥔 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
-_REPORTS_FIRST = "onto_reports_first_tx"   # 층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다
+# 층 2 반영이 옮길 리포트를 한꺼번에 먼저 잠근 바깥 트랜잭션(약한 참조) — `db.info` 에 둔다. ★표시는 그 트랜잭션이 커밋 · 되감기로 끝날 때까지
+# 간다(저장점을 되감아도 남는다). 그동안 같은 세션에서 다른 리포트 길(확정 · 잇기 · 메타 고침 …)을 부르지 말 것 — 그 길의 `lock_reports` 가
+# 리포트를 기다리지 않고 `ReportsBusy` 를 올린다. 운영 길에는 없다 — 받기는 반영 뒤 곧 커밋하고 그 뒤에 잇는다(고침 커밋 적대 검토 12-04)
+_REPORTS_FIRST = "onto_reports_first_tx"
 
 
 def _marked(db, name: str) -> bool:
@@ -118,6 +121,10 @@ async def lock_revision_names(db, keys, *, wait: bool = True) -> None:
     기다렸다가 그때의 판을 읽어 쓴다. 행이 아직 없을 수 있어 행 잠금(FOR UPDATE)으로는 못 한다(이름 잠금이라야 한다).
     ★잠금 차례 — 리포트 행 먼저(`lock_reports`), 그다음 판 이름(key 차례). 두 정수 꼴(`hashtext('dynaforge.rev')` · `hashtext(key)`)이라
     받기 잠금(정수 하나 꼴 — `plm_sync.try_lock`)과 열쇠 공간이 겹치지 않는다.
+    ★판 이름끼리의 차례 — 한 트랜잭션이 이름을 여럿 쥐는 길은 둘이다. 받기 뒤 자동 잇기 회차(`auto_link_tasks` — 리포트 차례로 판을 하나씩
+    쥐어 회차 전체로는 key 차례가 아니다)와 받기 반영(`move_task_revisions` — 과제마다 key 차례). 둘이 겹치면 이름끼리 교착할 수 있어 둘 다
+    받기 잠금(`plm_sync.LOCK_HOLDERS`) 아래에서만 돈다 — 그 잠금이 가른다. 이름을 여럿 쥐는 새 길도 받기 잠금을 쥐고 돈다(고침 커밋 적대
+    검토 12-04).
     `wait=False` 면 남이 쥔 이름을 기다리지 않는다(`pg_try_advisory_xact_lock`) — 하나라도 못 쥐면 이번에 쥔 이름을 다 놓고(저장점을
     되감으면 그 안에서 쥔 이름이 풀린다) `ReportsBusy` 다. 관리자가 누른 합침 옮기기가 쓴다(재검토 11-14 F-08).
     """
@@ -364,9 +371,10 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         props["decided_at"] = _now()
 
     if obj is None:
+        # 지금 key 를 얻은 때(`keyed_at`) — 허브가 이 과제의 이름 바뀜을 처음 받은 때와 견준다(사용자 결정 12-04 「판이 만들어진 때로 가른다」)
         obj = OntoObject(type_slug=TYPE_REVISION, key=key,
                          label=f"{task_key} {code}", status="active",
-                         properties=props, source=SOURCE_SELF)
+                         properties=props, source=SOURCE_SELF, keyed_at=await keyed_now(db, task_key))
         db.add(obj)
     else:
         # ★**사람의 확정을 기계가 덮지 않는다.** 이미 사람이 정한 개정을 자동 경로가 다시
@@ -381,6 +389,9 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         # 되살리는 판은 접힌 표지도 걷는다 — 합친 과제 옮기기가 접은 판(과제·개정 기능이 꺼진 박스에 합쳐진 과제명 그대로 들어온 리포트가
         # 글자 그대로 잇는다 — 켜져 있으면 그 이름은 합친 곳으로 풀린다, 12-03 F-12)이 살아 있는데
         # 「합쳐졌다」 고 말했다(재검토 11-14 F-12). 합친 과제 목록이 다시 세고 관리자가 다시 옮긴다
+        if obj.deleted:
+            # 걷힌 판(빈 기계 판 · 접힌 판)을 되살린다 — 지금 생긴 판이다(옛 행의 만든 때로 보면 그새 받은 이름 바뀜을 따라간다)
+            obj.keyed_at = await keyed_now(db, task_key)
         obj.deleted, obj.merged_into = False, None
     await db.flush()
 
@@ -1114,9 +1125,12 @@ async def confirm_alias(db, *, alias: str, key: str, by: str = "", note: str = "
             return {"ok": False, "error": "already_bound", "existing": now,
                     "detail": f"{alias!r} 는 이미 {now!r} 에 붙어 있다 — 먼저 떼야 한다"}
         found.key = key
+        # 지금 key 를 가리키게 된 때 — 붙인 때(confirmed_at)는 그대로. 과제 별칭은 판과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(`keyed_now`)
+        found.keyed_at = await (keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))
     if found is None:
         db.add(OntoAlias(type_slug=type_slug, alias=alias, key=key, source="manual",
-                         confirmed_by=by or "", note=note or ""))
+                         confirmed_by=by or "", note=note or "",
+                         keyed_at=await (keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))))
     else:
         found.confirmed_by = by or found.confirmed_by
         found.note = note or found.note
@@ -1310,14 +1324,15 @@ async def _revisions_of_merged_tasks(db, keys) -> set[str]:
     """이 판 key 가운데 허브가 **합쳤거나 다른 타입으로 옮긴** 과제(거울 행이 지워졌고 `merged_into` 나 `moved_to` 가 있고 안 보이게 되지
     않았다 — `hub_state` 의 merged · moved)에 매달린 우리 판. 관리 화면의 합친 과제 목록(`merged_tasks` — 옮긴 과제도 든다)이 세는 판과
     같은 것(살아 있는 우리 개정 행의 `properties.task`)이다. 합친 것은 「합친 과제 옮기기」 가, 옮긴 것은 사람이 그쪽 과제로 다시 확정해
-    옮긴다(사용자 결정 11-30 — 층 2 는 합침과 같게 「알리고 사람이 옮긴다」)."""
+    옮긴다(사용자 결정 11-30 — 층 2 는 합침과 같게 「알리고 사람이 옮긴다」). 그 과제에 이름 바뀜이 있으면 그것을 처음 받은 때보다 먼저 생긴
+    판은 뺀다 — 이름 바뀜의 것이라 받기 반영이 옮긴다(`_task_renames` — 목록 · 옮기기와 같은 규칙, 사용자 결정 12-04)."""
     keys = sorted(set(keys))
     if not keys:
         return set()
-    task_of = {k: str((props or {}).get("task") or "") for k, props in (await db.execute(select(
-        OntoObject.key, OntoObject.properties).where(
+    rows = (await db.execute(select(OntoObject.key, OntoObject.properties, _rev_keyed()).where(
         OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
-        OntoObject.key.in_(keys)))).all()}
+        OntoObject.key.in_(keys)))).all()
+    task_of = {k: str((props or {}).get("task") or "") for k, props, _ in rows}
     tasks = sorted({t for t in task_of.values() if t})
     if not tasks:
         return set()
@@ -1325,7 +1340,9 @@ async def _revisions_of_merged_tasks(db, keys) -> set[str]:
         OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(True),
         OntoObject.hidden.is_(False), or_(OntoObject.merged_into.isnot(None), OntoObject.moved_to.isnot(None)),
         OntoObject.key.in_(tasks)))).scalars())
-    return {k for k, t in task_of.items() if t in merged}
+    renames = await _task_renames(db, merged)
+    return {k for k, _, at in rows if task_of[k] in merged
+            and not (task_of[k] in renames and at < renames[task_of[k]][1])}
 
 
 async def _manual_revisions(db, keys) -> set[str]:
@@ -1573,10 +1590,14 @@ _HOPS = 10      # 합침 · 바뀜이 줄줄이 이어질 때 따라가는 한�
 def _reused_live(type_slug: str):
     """옛 key 를 **다시 쓴** 허브 행 가운데 이름 바뀜을 가리는 것 — 살아 있고(지워지지 않음) 그만 쓰지 않은 행, 그리고 합쳐졌거나 다른 타입으로
     옮겨진 행(`merged_into` · `moved_to` — 안 보이는 행은 빼고). 그만 쓴(deprecated) 행은 살아 있는 객체가 정한다는 규칙(사용자 결정
-    11-12)대로 바뀐 이름을 가리지 못하고, 그냥 지워진 행(합침 · 옮김 표시 없음)이 쓴 옛 key 는 바뀐 이름을 따른다(사용자 결정 12-03 13e —
-    예전엔 어떤 허브 행이든 그 key 로 있으면 이름 바뀜을 뺐다). 합쳐지거나 옮겨진 재사용 행은 가린다(사용자 결정 12-04 「합친 재사용은 이름
-    바뀜을 가린다」) — 그 재사용 기간의 우리 판은 이름 바뀜 쪽으로 저절로 옮기지 않고 「합친 과제」 로 알리며(10-30 「알리고 사람이
-    옮긴다」), 그 이름으로 새로 들어오는 리포트는 합친 곳으로 간다(F-12 — `exact_matches`). 예전엔 13e 대로 따라 사람 확정까지 옮겼다."""
+    11-12)대로 바뀐 이름을 가리지 못하고, 그냥 지워진 행(합침 · 옮김 표시 없음)이 쓴 옛 key 는 바뀐 이름을 따른다(사용자 결정 12-03 13e).
+    합쳐지거나 옮겨진 재사용 행은 가린다(사용자 결정 12-04 「합친 재사용은 이름 바뀜을 가린다」) — 그 이름으로 새로 들어오는 리포트는 합친
+    곳으로 간다(F-12 — `exact_matches`).
+    ★이것은 **이름 풀기**(새로 들어오는 리포트 · 별칭의 끝 · 코어 다리의 옛 key 일치)의 규칙이다. 그 옛 key 에 이미 매달린 우리 개정 · 별칭 ·
+    코어 다리 사람 선은 재사용 행의 처지로 가르지 않고 **지금 key 를 얻은 때**로 가른다(`renames` — 사용자 결정 12-04 「판이 만들어진 때로
+    가른다」 · 사람 선은 「같은 규칙으로」 · 13e 는 새로 들어오는 리포트에만 남는다). 예전엔 이 규칙으로 옮길지도 정해, 이름 바뀜과 합친
+    재사용이 함께 오면 원래 판이 「합친 과제」 로 갔고 재사용이 잠깐 안 보이거나 그만 쓰면 그 기간의 사람 확정이 이름 바뀜 쪽으로 되돌릴 수
+    없이 옮겨졌다(고침 커밋 적대 검토 12-04 — 사람 선도 같은 꼴이었다)."""
     return (OntoObject.type_slug == type_slug, OntoObject.source == SOURCE_HUB,
             or_(and_(OntoObject.deleted.is_(False), OntoObject.status.is_distinct_from("deprecated")),
                 and_(OntoObject.deleted.is_(True), OntoObject.hidden.is_(False),
@@ -1585,8 +1606,8 @@ def _reused_live(type_slug: str):
 
 async def renamed_keys(db, type_slug: str) -> dict[str, str]:
     """(옛 key → 지금 key). 그 옛 key 로 살아 있는(지워지지 않고 그만 쓰지 않은) 허브 행이나 합쳐지거나 옮겨진 허브 행이 다시 있으면 뺀다 —
-    다시 쓰인 식별자다(그 key 는 그 행의 것이다 — `_reused_live`). 층 2 의 이름 바뀜 옮기기 · 코어 다리의 옛 key 일치 · 사람 다리 끝
-    따라가기가 이것을 쓴다."""
+    다시 쓰인 식별자다(그 key 는 그 행의 것이다 — `_reused_live`). 이름 풀기(코어 다리의 옛 key 일치 · 보기의 끝 처지 · 개정의 모델 칸)가
+    이것을 쓴다. 이름 바뀜에 우리 개정 · 별칭 · 코어 다리 사람 선을 옮기는 것은 이것이 아니라 `renames`(가리지 않고 때로 가른다)다."""
     pairs = [(o, k) for o, k in (await db.execute(select(OntoPreviousKey.old_key, OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug))).all() if o and k and o != k]
     if not pairs:
@@ -1607,6 +1628,60 @@ async def current_key(db, type_slug: str, key: str) -> str:
     now = (await db.execute(select(OntoPreviousKey.key).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key))).scalar_one_or_none()
     return now or key
+
+
+async def renames(db, type_slug: str, keys=None) -> dict[str, tuple[str, datetime]]:
+    """그 타입의 이름 바뀜 짝 — 옛 key → (지금 key, 우리 박스가 그 이름 바뀜을 **처음 받은 때** — `sp_core._rekey`). `keys` 를 주면 그 옛
+    key 만.
+
+    `renamed_keys` 와 달리 **가리지 않는다** — 허브가 옛 key 를 다시 썼어도 이름 바뀜은 있다. 그 옛 key 에 매달린 우리 것(과제의 개정 · 별칭 ·
+    코어 객체를 끝으로 한 리포트의 다리 사람 선)은 이 때로 가른다(사용자 결정 12-04 「판이 만들어진 때로 가른다」 · 사람 선은 「같은 규칙으로」)
+    — 이 때보다 먼저 지금 key 를 얻은 것(`keyed_at`)만 이름 바뀜을 따라가고(받기 반영), 그 뒤(재사용 기간)의 것은 다시 쓴 옛 key 의 것으로
+    남는다. 과제는 재사용이 합쳐지거나 옮겨지면 「합친 과제」 알림 · 관리자 옮기기가 그 남은 것만 세고 옮기며, 재사용이 잠깐 안 보이거나
+    (hidden) 그만 써도(deprecated) · 그냥 지워져도 따라가지 않는다(13e 는 새로 들어오는 리포트에만)."""
+    stmt = select(OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+        OntoPreviousKey.type_slug == type_slug)
+    if keys is not None:
+        keys = sorted(set(keys))
+        if not keys:
+            return {}
+        stmt = stmt.where(OntoPreviousKey.old_key.in_(keys))
+    return {o: (k, at) for o, k, at in (await db.execute(stmt)).all() if o and k and o != k}
+
+
+async def _task_renames(db, keys=None) -> dict[str, tuple[str, datetime]]:
+    """과제(plm_task)의 이름 바뀜 짝(`renames`) — 반영 · 합친 과제 알림 · 옮기기 · 자동 잇기가 읽는 자리."""
+    return await renames(db, TYPE_TASK, keys)
+
+
+async def _clock(db) -> datetime:
+    """DB 의 문장 시각(`clock_timestamp`) — 판 · 별칭이 지금 key 를 얻은 때(`keyed_at`)로 찍는다. 짝의 처음 받은 때(`sp_core._rekey`)와 같은
+    시계다 — DB 의 now() 는 트랜잭션에 하나라 한 트랜잭션 안의 앞뒤(받기의 한 쪽 · 시험)를 가르지 못한다."""
+    return (await db.execute(select(func.clock_timestamp()))).scalar_one()
+
+
+async def keyed_now(db, key: str, *, type_slug: str = TYPE_TASK) -> datetime:
+    """판 · 별칭이 지금 이 과제 key 를, 코어 다리 사람 선이 지금 이 끝(그 코어 타입의 key)을 얻는 때(`keyed_at`) — 보통은 지금(`_clock`).
+    ★그 key 가 허브가 바꾼 옛 이름이고 지금 그 이름이 바뀐 이름으로 풀리면(다시 쓴 행이 가리지 않는다 — `current_key`) 그 이름으로 생긴 것은
+    **이름 바뀜의 것**이다 — 그 이름 바뀜을 처음 받은 때 바로 앞으로 찍어 다음 반영이 바뀐 이름으로 옮긴다. 재사용 기간(다시 쓴 행이 그 이름을
+    가린다)에 생긴 것만 재사용의 것으로 남는다(사용자 결정 12-04 「그 뒤(재사용 기간)에 만들어진 A 판은 재사용 A 의 것」 — 재사용이 없는데 옛
+    이름으로 생긴 것은 재사용 기간의 것이 아니다). 그런 것 — 이름이 바뀐 뒤 옛 이름으로 붙인 별칭(10-30 · F-05 — 다음 받기가 새 key 로 고쳐
+    쓴다), 이름 바뀜을 받는 트랜잭션이 굳기 전에 옛 이름을 풀어 둔 확정, 기능이 꺼진 박스의 글자 그대로 잇기. 코어 다리 사람 선은 거울에
+    살아 있는 끝에만 확정되므로 다시 쓴 행이 그만 쓴(deprecated) 것일 때 그 key 로 확정한 선이 그렇다(사용자 결정 12-04 읽기 ⓑ)."""
+    renamed = (await renames(db, type_slug, [key])).get(key)
+    if renamed is not None and await current_key(db, type_slug, key) != key:
+        return renamed[1] - timedelta(microseconds=1)
+    return await _clock(db)
+
+
+def _rev_keyed():
+    """우리 개정이 지금 key 를 얻은 때 — 비면 만든 때(`synced_at` — 0034 를 올린 뒤 재기동 전에 옛 코드가 만든 판)."""
+    return func.coalesce(OntoObject.keyed_at, OntoObject.synced_at)
+
+
+def _keyed_window(col, before: datetime | None, since: datetime | None) -> list:
+    """지금 key 를 얻은 때로 고른다 — `before` 앞(이름 바뀜을 따라갈 것 · 받기 반영) · `since` 부터(다시 쓴 옛 key 에 남는 것 · 합친 과제)."""
+    return [*([col < before] if before is not None else []), *([col >= since] if since is not None else [])]
 
 
 async def _hub_task(db, key: str) -> OntoObject | None:
@@ -1672,7 +1747,8 @@ async def task_state(db, key: str) -> dict:
 
     state — `active` · `deprecated`(그만 씀 — 새로 고르는 목록에서만 숨긴다) · `merged`(합쳐짐 — 관리자가 옮긴다) ·
     `moved`(허브가 다른 타입으로 옮김 — moved_to 의 같은 key, 사람이 그쪽으로 다시 확정한다) ·
-    `gone`(허브에서 사라짐 — 「사용 안 함」) · `hidden`(이 자격으로 안 보임) · `renamed`(옛 식별자 — 다음 반영이 옮긴다) ·
+    `gone`(허브에서 사라짐 — 「사용 안 함」) · `hidden`(이 자격으로 안 보임) · `renamed`(옛 식별자 — 이름 바뀜을 처음 받기 전에 이 이름으로 생긴
+    우리 판 · 별칭은 다음 반영이 옮긴다, 그 뒤에 생긴 것은 남는다 — `_task_renames`) ·
     `unknown`(허브에 없는 자유 문자열). 사용자 결정 10-30(지시서 기본안).
     """
     key = (key or "").strip()
@@ -1750,24 +1826,28 @@ def _rev_code(key: str, props: dict | None) -> str:
     return str((props or {}).get("code") or key.rsplit("@", 1)[-1])
 
 
-async def _task_revision_keys(db, tasks: list[str]) -> list[tuple[str, str]]:
+async def _task_revision_keys(db, tasks: list[str], *, before: datetime | None = None,
+                              since: datetime | None = None) -> list[tuple[str, str]]:
     """이 과제들에 매달린 살아 있는 우리 개정의 `(key, 코드)`(key 차례) — **열만** 읽는다. 잠그기 전에 읽는 자리라 정체 맵에 판 객체를
-    남기지 않는다(남기면 잠근 뒤에도 그 옛 칸으로 덮는다 — 재검토 11-12 rr6)."""
+    남기지 않는다(남기면 잠근 뒤에도 그 옛 칸으로 덮는다 — 재검토 11-12 rr6). `before` · `since` — 지금 key 를 얻은 때로 고른다
+    (`_keyed_window` — 이름 바뀜을 처음 받은 때 앞의 것 · 그때부터의 것)."""
     if not tasks:
         return []
     return sorted((k, _rev_code(k, p)) for k, p in (await db.execute(select(OntoObject.key, OntoObject.properties).where(
         OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
-        OntoObject.properties["task"].astext.in_(list(tasks))))).all())
+        OntoObject.properties["task"].astext.in_(list(tasks)), *_keyed_window(_rev_keyed(), before, since)))).all())
 
 
-async def _task_revisions(db, tasks: list[str]) -> list[OntoObject]:
-    """이 과제들에 매달린 살아 있는 우리 개정 행(key 차례) — 늘 새로 읽는다(`populate_existing` — 잠근 뒤에 부르는 자리다)."""
+async def _task_revisions(db, tasks: list[str], *, before: datetime | None = None,
+                          since: datetime | None = None) -> list[OntoObject]:
+    """이 과제들에 매달린 살아 있는 우리 개정 행(key 차례) — 늘 새로 읽는다(`populate_existing` — 잠근 뒤에 부르는 자리다). `before` ·
+    `since` 는 `_task_revision_keys` 와 같다."""
     if not tasks:
         return []
     return (await db.execute(select(OntoObject).where(
         OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
-        OntoObject.properties["task"].astext.in_(list(tasks))).order_by(OntoObject.key)
-        .execution_options(populate_existing=True))).scalars().all()
+        OntoObject.properties["task"].astext.in_(list(tasks)), *_keyed_window(_rev_keyed(), before, since))
+        .order_by(OntoObject.key).execution_options(populate_existing=True))).scalars().all()
 
 
 async def _reports_on(db, keys: list[str]) -> list[str]:
@@ -1829,8 +1909,13 @@ async def _stamp_old_machine_lines(db, key: str) -> None:
 
 
 async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", reason: str = "",
-                              wait: bool = True) -> dict:
+                              wait: bool = True, before: datetime | None = None, since: datetime | None = None) -> dict:
     """과제 A 에 매달린 **우리 것**(개정 · 별칭)을 과제 B 로 옮긴다 — 식별자 바뀜(저절로)과 합침(관리자)이 함께 쓴다.
+
+    ★`before` · `since` — 지금 key 를 얻은 때(`keyed_at`)로 옮길 것을 고른다(사용자 결정 12-04 「판이 만들어진 때로 가른다」). 받기 반영은
+    `before` 에 이름 바뀜을 처음 받은 때를 준다 — 그보다 먼저 A 로 생긴 판 · 별칭만 B 로 간다. 합친 과제 옮기기는 A 에 이름 바뀜이 있으면
+    `since` 에 그때를 준다 — 그 뒤(재사용 기간)에 생긴 것만 합친 곳으로 간다(앞의 것은 이름 바뀜의 것 — 받기 반영이 옮긴다). 옮긴 판 · 별칭은
+    옮긴 때를 새로 찍는다(이어 바뀌거나 다시 쓰일 때 같은 규칙으로 가른다).
 
     개정 key 는 `<과제>@<코드>` 라 과제가 바뀌면 key 도 바뀐다 — 같은 개정 행의 key 만 바꾸고 선의 끝을 따라 옮긴다.
     ★B 에 같은 코드 개정이 이미 있으면 A 쪽 리포트 선(`measured_at`)과 A 쪽을 앞 판으로 둔 선만 B 개정으로 옮기고,
@@ -1858,14 +1943,14 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
                             "reports": 0, "edges": 0, "aliases": 0, "dropped": [], "deferred": False}
     if not from_key or not to_key or from_key == to_key:
         return done
-    first = await _task_revision_keys(db, [from_key])
+    first = await _task_revision_keys(db, [from_key], before=before, since=since)
     # 옛 key 와 새 key — 리포트 행도 판 이름도 이 둘을 다 잠근다(접으면 새 key 판의 칸 · 옛 선에도 쓴다)
     names = [k for k, _ in first] + [revision_key(to_key, c) for _, c in first]
     try:
         held = await lock_reports(db, await _reports_on(db, names), wait=wait)
         await lock_supersedes(db, wait=wait)     # 앞 판 선을 옮기고 순환을 끊는다 — 확정의 순환 검사와 줄 세운다(F-11 · 판 이름 앞)
         await lock_revision_names(db, names, wait=wait)
-        revs = await _task_revisions(db, [from_key])
+        revs = await _task_revisions(db, [from_key], before=before, since=since)
         if [r.key for r in revs] != [k for k, _ in first]:
             raise ReportsBusy("옮길 판이 그새 달라졌다")
         await lock_reports(db, set(await _reports_on(db, names)) - held)
@@ -1877,6 +1962,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
         return done
     # 이번에 함께 옮겨 가는 판의 옛 key → 새 key — 앞 판이 아직 옛 이름이어도(key 차례로 옮긴다) 같은 판인지 가릴 수 있다
     going = {r.key: revision_key(to_key, _rev_code(r.key, r.properties)) for r in revs}
+    stamp = await _clock(db)            # 옮긴 판 · 별칭이 B 의 key 를 얻은 때(`keyed_at`)
     for rev in revs:
         props = dict(rev.properties or {})
         code = _rev_code(rev.key, props)
@@ -1893,6 +1979,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
                     OntoRelation.src_type == TYPE_REVISION, OntoRelation.src_key == old))).scalars().all():
                 await db.delete(e)
             rev.key = new
+            rev.keyed_at = stamp
             rev.label = f"{to_key} {code}"
             rev.properties = {**props, "task": to_key}
             rev.previous_keys = list(dict.fromkeys([*(rev.previous_keys or []), old]))
@@ -1903,7 +1990,7 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
         else:
             # B 에 같은 판이 있다 — 리포트와 「이것을 앞 판으로 둔 선」 만 그리로. A 쪽 개정은 비활성.
             if there.deleted:
-                there.deleted, there.merged_into = False, None
+                there.deleted, there.merged_into, there.keyed_at = False, None, stamp
             # ★사람이 정한 것은 남는다(재검토 11-14 F-01 · F-02). 차례가 요점이다 — 옛 선에 적기 → 남는 판의 칸 → 앞 판 선 → 선 옮기기.
             tp = dict(there.properties or {})
             mine_manual, there_manual = props.get("rev_source") == "manual", tp.get("rev_source") == "manual"
@@ -1945,7 +2032,8 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
         done["edges"] += moved["edges"]
         done["dropped"] += moved["dropped"]
     res = await db.execute(update(OntoAlias).where(
-        OntoAlias.type_slug == TYPE_TASK, OntoAlias.key == from_key).values(key=to_key))
+        OntoAlias.type_slug == TYPE_TASK, OntoAlias.key == from_key, *_keyed_window(OntoAlias.keyed_at, before, since))
+        .values(key=to_key, keyed_at=stamp))
     done["aliases"] = int(res.rowcount or 0)
     await db.flush()
     return done
@@ -1966,24 +2054,33 @@ async def _lock_aliases_nowait(db, key: str) -> None:
 
 async def merged_tasks(db) -> list[dict]:
     """허브에서 합쳐졌거나(`merged_into`) 다른 타입으로 옮겨졌는데(`moved_to`) 우리 것(개정 · 별칭)이 아직 옛 과제에 매달린 것 — 관리자에게
-    알리는 목록. 합침은 「B 로 옮기기」 를 누를 수 있고(`movable`), 옮김은 사람이 그쪽 과제로 다시 확정한다(사용자 결정 11-30)."""
+    알리는 목록. 합침은 「B 로 옮기기」 를 누를 수 있고(`movable`), 옮김은 사람이 그쪽 과제로 다시 확정한다(사용자 결정 11-30).
+    ★그 과제의 key 가 허브가 바꾼 옛 이름(A → B)을 다시 쓴 것이면, 그 이름 바뀜을 처음 받은 때보다 먼저 A 로 생긴 판 · 별칭은 세지 않는다 —
+    원래 A 의 것이라 받기 반영이 B 로 옮긴다(옮기기도 같은 것만 옮긴다 — `move_merged_task`, 사용자 결정 12-04 「판이 만들어진 때로
+    가른다」). 예전엔 이름 바뀜과 합친 재사용이 받기 한 번 사이에 함께 오면 원래 A 의 판이 「합친 과제 A → C」 로 떴고 옮기기가 C 로 보냈다."""
     gone = (await db.execute(select(OntoObject).where(
         OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB, OntoObject.deleted.is_(True),
         OntoObject.hidden.is_(False), or_(OntoObject.merged_into.isnot(None), OntoObject.moved_to.isnot(None))))).scalars().all()
     if not gone:
         return []
     keys = {g.key for g in gone}
+    renames = await _task_renames(db, keys)
+
+    def stays(task: str, at) -> bool:     # 이름 바뀜의 것(그 짝을 처음 받기 전에 생긴 것)이 아니다 — 이 과제에 남는다
+        return not (task in renames and at < renames[task][1])
+
     revs: dict[str, list[str]] = {}
-    for r in (await db.execute(select(OntoObject).where(
+    for k, props, at in (await db.execute(select(OntoObject.key, OntoObject.properties, _rev_keyed()).where(
             OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF,
-            OntoObject.deleted.is_(False)))).scalars().all():
-        task = str((r.properties or {}).get("task") or "")
-        if task in keys:
-            revs.setdefault(task, []).append(r.key)
+            OntoObject.deleted.is_(False)))).all():
+        task = str((props or {}).get("task") or "")
+        if task in keys and stays(task, at):
+            revs.setdefault(task, []).append(k)
     aliases: dict[str, int] = {}
-    for a in (await db.execute(select(OntoAlias.key).where(
-            OntoAlias.type_slug == TYPE_TASK, OntoAlias.key.in_(sorted(keys))))).scalars():
-        aliases[a] = aliases.get(a, 0) + 1
+    for a, at in (await db.execute(select(OntoAlias.key, OntoAlias.keyed_at).where(
+            OntoAlias.type_slug == TYPE_TASK, OntoAlias.key.in_(sorted(keys))))).all():
+        if stays(a, at):
+            aliases[a] = aliases.get(a, 0) + 1
     out = []
     for g in sorted(gone, key=lambda x: x.key):
         mine = sorted(revs.get(g.key, []))
@@ -2027,8 +2124,11 @@ async def move_merged_task(db, key: str, *, by: str = "", note: str = "") -> dic
     if end is None or end.deleted:
         return {"ok": False, "error": "target_gone", "into": into,
                 "detail": f"합쳐진 곳 {into!r} 도 허브에 살아 있지 않다 — 옮길 곳이 없다"}
+    # 이 key 가 허브가 바꾼 옛 이름을 다시 쓴 것이면 그 이름 바뀜을 처음 받은 때부터 생긴 것만 — 앞의 것은 이름 바뀜의 것이다(받기 반영이
+    # 옮긴다 · 목록 `merged_tasks` 와 같은 규칙, 사용자 결정 12-04)
+    renamed = (await _task_renames(db, [row.key])).get(row.key)
     got = await move_task_revisions(db, row.key, into, by=by, reason=MOVE_MERGE + (f" — {note}" if note else ""),
-                                    wait=False)
+                                    wait=False, since=renamed[1] if renamed else None)
     if got["deferred"]:
         return {"ok": False, "error": "busy", "into": into,
                 "detail": f"{got['detail']}. 잠시 뒤 다시 누른다"}
@@ -2038,11 +2138,16 @@ async def move_merged_task(db, key: str, *, by: str = "", note: str = "") -> dic
 async def reflect_after_sync(db) -> dict:
     """층 2 — 받은 사본만 읽고 이 플랫폼의 것에 반영한다(받기 한 번마다 `plm_sync.sync_once` 가 부른다).
 
-    ① 과제 식별자 바뀜 — 우리 개정 · 별칭을 새 key 로 저절로 옮긴다. ② 모델 식별자 바뀜 — 개정의 `model` 칸.
+    ① 과제 식별자 바뀜 — 우리 개정 · 별칭을 새 key 로 저절로 옮긴다. ★그 이름 바뀜을 처음 받은 때보다 먼저 옛 key 로 생긴 것만이다
+    (`_task_renames` — 사용자 결정 12-04 「판이 만들어진 때로 가른다」). 허브가 옛 key 를 다시 썼으면 그 뒤에 생긴 것은 재사용의 것으로
+    남는다 — 재사용이 살아 있든 · 합쳐지거나 옮겨졌든(③ 이 센다) · 잠깐 안 보이거나 그만 썼든 · 그냥 지워졌든 같다.
+    ② 모델 식별자 바뀜 — 개정의 `model` 칸.
     ③ 합쳐진 과제 — **옮기지 않고 센다**(실행 기록 · 관리 화면이 띄운다). ④ 코어 다리 끝의 식별자 바뀜 — 리포트의 사람 다리 선
     (`maps_to` · `indicates` · `follows_method`)의 끝을 새 key 로 옮긴다(사용자 결정 D10 ② — 같은 것이다. 지워지거나 합쳐진 끝은
-    옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). 매번 전체 대조다(키트 §6 — 수만 건 이하면
-    그것이 가장 단순하고 틀릴 일이 적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
+    옮기지 않고 보기가 `dst_state` 로 말한다 — `bridges.follow_renamed_ends`). ★① 과 같은 규칙이다 — 그 이름 바뀜을 처음 받기 전에 그
+    끝을 얻은 선만 옮기고(`keyed_at` — 사용자 결정 12-04 「같은 규칙으로」), 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 남는다.
+    ①(과제) · ④(다리 끝)는 이름 바뀜을 받은 차례로 옮긴다. 매번 전체 대조다(키트 §6 — 수만 건 이하면 그것이 가장 단순하고 틀릴 일이
+    적다). 옮길 것이 없으면 아무것도 쓰지 않는다.
     ★④ 가 다리 정의(파일)를 못 읽거나 그 선을 못 찾으면 ④ 만 건너뛰고 ① ~ ③ 은 돈다 — 로그에 남기고 결과의 `bridge_ends_error`(짧은
     꼴)에 적는다(받기 실행 기록이 「확인 필요」 로 알린다 — `plm_sync`). 다리 하나가 과제 이름 바뀜 반영 전체를 막으면 안 된다(다시 붙일
     때의 `bridges.keep_on_reattach` 와 같은 자세 — 검토 rv_beta2). 다음 받기가 다시 본다.
@@ -2052,7 +2157,9 @@ async def reflect_after_sync(db) -> dict:
     from app.modules.reports import bridges          # 다리가 이 모듈을 읽는다 — 여기서는 부를 때 읽는다(돌아 읽기를 피한다)
     out: dict[str, Any] = {"renamed": 0, "revisions": 0, "collapsed": 0, "reports": 0, "aliases": 0,
                            "models": 0, "dropped": [], "merged_waiting": 0, "deferred": 0}
-    renamed = sorted((await renamed_keys(db, TYPE_TASK)).items())
+    # 이름 바뀜을 받은 차례(처음 받은 때)로 옮긴다 — 다른 과제가 옛 이름으로 바뀌면(A → B 뒤에 X → A) A 의 것이 먼저 B 로 가야 X 의 것이
+    # A 로 올 때 원래 A 의 판에 접히지 않는다(예전 key 차례로는 X 가 A 보다 앞이면 그렇게 접혀 함께 B 로 갔다 — 사용자 결정 12-04 「좁힌다」)
+    pairs = sorted(((old, new, seen) for old, (new, seen) in (await _task_renames(db)).items()), key=lambda p: (p[2], p[0]))
     try:
         async with db.begin_nested():               # 읽기뿐 — DB 에서 깨져도 이 저장점만 되감고 나머지 반영은 돈다
             ends = await bridges.renamed_human_ends(db)
@@ -2060,6 +2167,22 @@ async def reflect_after_sync(db) -> dict:
         logger.exception("코어 다리 사람 선의 끝 옮기기를 건너뛴다 — 다리 정의 · 선을 못 읽었다(과제 · 모델 반영은 그대로 돈다)")
         out["bridge_ends_error"] = short_error(exc)
         ends = []
+    # 옛 key 에 아직 우리 것(살아 있는 개정 · 별칭) 가운데 이름 바뀜을 처음 받기 전에 생긴 것이 매달린 짝만 옮긴다 — 미루면 이것들만 미룬
+    # 것이다. 그 뒤에 생긴 것은 다시 쓴 옛 key 의 것이라 셈에도 넣지 않는다
+    names: list[str] = []
+    pending: set[str] = set()
+    if pairs:
+        to = {old: (new, seen) for old, new, seen in pairs}
+        for k, props, at in (await db.execute(select(OntoObject.key, OntoObject.properties, _rev_keyed()).where(
+                OntoObject.type_slug == TYPE_REVISION, OntoObject.source == SOURCE_SELF, OntoObject.deleted.is_(False),
+                OntoObject.properties["task"].astext.in_(sorted(to))))).all():
+            old = str((props or {}).get("task") or "")
+            if old in to and at < to[old][1]:
+                names += [k, revision_key(to[old][0], _rev_code(k, props))]
+                pending.add(old)
+        pending |= {a for a, at in (await db.execute(select(OntoAlias.key, OntoAlias.keyed_at).where(
+            OntoAlias.type_slug == TYPE_TASK, OntoAlias.key.in_(sorted(to))))).all() if at < to[a][1]}
+    renamed = [(old, new, seen) for old, new, seen in pairs if old in pending]
     if renamed or ends:
         # 옮길 선이 달린 리포트 행을 **한꺼번에 · 한 번** 먼저 잠근다(아직 판 이름을 쥐지 않았다 — 기다려도 된다). 과제마다 옮기는 동안
         # 그새 새로 이어진 리포트는 기다리지 않고(이 잠금 뒤다 — id 차례 밖이다) 그 과제를 미룬다 — `deferred`, 다음 받기가 옮긴다(재검토 rr5 ·
@@ -2070,15 +2193,6 @@ async def reflect_after_sync(db) -> dict:
         # ★기다림에 한도를 둔다(`REFLECT_LOCK_TIMEOUT` — 사용자 결정 12-03 P-03). 이 반영은 받기의 마지막 트랜잭션 안이고 받기 잠금을 쥔
         # 채라, 리포트를 오래 쥔 손 하나가 그동안 반입 뒤 잇기 · 일괄 적용 · 합친 과제 옮기기를 모두 busy 로 묶었다. 한도를 넘기면 이번
         # 받기의 이름 바뀜 옮기기 · 다리 끝 옮기기를 통째로 미룬다(`deferred` · `bridge_ends_error`) — 다음 받기가 다시 본다.
-        names: list[str] = []
-        pending: set[str] = set()       # 옛 key 에 아직 우리 것(살아 있는 개정 · 별칭)이 매달린 이름 바뀜 — 미루면 이것들만 미룬 것이다
-        for old, new in renamed:
-            for k, code in await _task_revision_keys(db, [old]):
-                names += [k, revision_key(new, code)]
-                pending.add(old)
-        if renamed:
-            pending |= set((await db.execute(select(OntoAlias.key).where(
-                OntoAlias.type_slug == TYPE_TASK, OntoAlias.key.in_([o for o, _ in renamed])))).scalars())
         try:
             async with db.begin_nested():       # 한도를 넘기면 이 저장점만 되감긴다(그 안의 한도 설정도 함께)
                 await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REFLECT_LOCK_TIMEOUT})
@@ -2102,8 +2216,8 @@ async def reflect_after_sync(db) -> dict:
         moved = await bridges.follow_renamed_ends(db, [i for i, _ in ends])     # 판 이름을 쥐기 전에 — 잠근 뒤 다시 읽고 옮긴다
         if moved:
             logger.info("코어 다리 사람 선 %d 개의 끝을 허브가 바꾼 key 로 옮겼다", moved)
-    for old, new in renamed:
-        got = await move_task_revisions(db, old, new, reason=MOVE_RENAME)
+    for old, new, seen in renamed:
+        got = await move_task_revisions(db, old, new, reason=MOVE_RENAME, before=seen)
         if got["deferred"]:
             out["deferred"] += 1
             continue
