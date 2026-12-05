@@ -15,7 +15,14 @@
   D-1b ★mefem · `_H20` 변형 — 같은 셈 · 키워드 그대로(예전엔 rc 1)
   D-1c ★mefem · ELFORM 16 10 절점 사면체 둘 — 붙은 면의 중간절점 셋도 나눈다
   D-1d ★mefem · 4 절점 사면체 둘 — 붙은 면을 찾는다(예전엔 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 — 기존 결함)
-  D-2 ★czm · 2차 붙은 면 → rc 1 · 산출 없음(접착 요소는 8 절점 — 중간절점을 잇지 못한다)
+  D-2 ★czm · 2차 붙은 면 — 중간절점까지 접착 요소로 묶는다(2026-12-04 사용자 결정 「권고 없던 셋 — 셋 다 짓는다」 · 같은 날 앞 판은
+      rc 1 · 그 앞은 코너만 나눠 중간절점이 묶인 채). LS-DYNA 접착 요소는 1차(8 절점 ELFORM 19 · 쐐기 21)뿐이라 2차 면을 그 면의 절점만으로
+      나눈다 — 육면체 면은 코너 삼각형 넷 + 가운데 사각형 하나, 사면체 면은 삼각형 넷. 조각마다 아래 넷 · 위 넷이 낮은 · 높은 PID 요소의
+      절점이고 짝(1-5 … 4-8)이 같은 자리 · 감김이 낮은 쪽에서 높은 쪽으로(법선 · 두 요소 중심 차 > 0) · 넓이 합이 면 넓이(1e-9) · 안쪽
+      모서리는 거꾸로 두 번 · 바깥 모서리는 한 번(면의 절점 여덟 · 여섯을 다 돈다) · 삼각형은 N3 = N4 · N7 = N8(Vol_I 쐐기 접착 차례) ·
+      info --strict rc 0
+  D-2b _H20 · D-2c 10 절점 사면체 · D-2d L 자 세 파트(한 모서리를 셋이 나눠 쓴다 — 조각이 맞는 두 요소에 붙는다)
+  D-2e 1차 · 2차가 맞붙은 면 → rc 1 · D-2f 코너만 같이 쓰고 중간절점을 따로 가진 2차 둘 → rc 1(짝을 못 정한다)
   D-3 ★mefem · 두께 셸 — 두께 셸 카드가 새 절점을 쓴다(솔리드와 절점을 나눠 쓰지 않는다) · 새 절점이 다 쓰인다
   D-3b ★czm · 두께 셸 — 접착 요소의 위 넷이 두께 셸의 새 절점 · 아래 넷이 솔리드의 절점
   D-4 ★full · 두께 셸 → 그 파트만 건너뛰고 경고(rc 0 · 2026-12-04 사용자 결정 「건너뛰고 경고」 — 예전엔 rc 1)
@@ -140,14 +147,24 @@ def deck_two(kind):
                 mids[k] = nid[0]
                 co[nid[0]] = tuple((co[a][q] + co[b][q]) / 2 for q in range(3))
             return mids[k]
-        if kind in ("q", "h20"):
+        if kind in ("q", "h20", "mix", "mix2", "qsep"):
             a1 = h1 + [mid(h1[a], h1[b]) for a, b in EDGES_HEX]
+            if kind == "qsep":   # 둘째 요소는 붙은 면의 중간절점도 제 것(같은 자리 · 다른 번호)
+                mids.clear()
             a2 = h2 + [mid(h2[a], h2[b]) for a, b in EDGES_HEX]
         L += ["%8d%16.6f%16.6f%16.6f" % (n, *co[n]) for n in sorted(co)]
-        if kind == "q":
+        if kind in ("q", "qsep"):
             L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in a1[:10]), "".join("%8d" % v for v in a1[10:]),
                   "%8d%8d" % (2, 2), "".join("%8d" % v for v in a2[:10]), "".join("%8d" % v for v in a2[10:])]
             secs = [("*SECTION_SOLID", 1, 23), ("*SECTION_SOLID", 2, 23)]
+        elif kind == "mix":   # 둘째는 1차 육면체(코너만 같이 쓴다)
+            L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in a1[:10]), "".join("%8d" % v for v in a1[10:]),
+                  "%8d%8d" % (2, 2) + "".join("%8d" % v for v in h2)]
+            secs = [("*SECTION_SOLID", 1, 23), ("*SECTION_SOLID", 2, 1)]
+        elif kind == "mix2":   # 차례를 바꿔 — 첫째(낮은 EID)가 1차
+            L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % v for v in h1),
+                  "%8d%8d" % (2, 2), "".join("%8d" % v for v in a2[:10]), "".join("%8d" % v for v in a2[10:])]
+            secs = [("*SECTION_SOLID", 1, 1), ("*SECTION_SOLID", 2, 23)]
         elif kind == "h20":
             L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in a1[:10]), "".join("%8d" % v for v in a1[10:]),
                   "*ELEMENT_SOLID_H20", "%8d%8d" % (2, 2), "".join("%8d" % v for v in a2[:10]), "".join("%8d" % v for v in a2[10:])]
@@ -163,11 +180,99 @@ def deck_two(kind):
     return "\n".join(L) + "\n"
 
 
+def deck_l3():
+    """L 자로 붙은 20 절점 육면체 셋 — E1(PID 1) x 0-1 · E2(PID 2) x 1-2 · E3(PID 3) x 1-2 를 z 1-2 에. 붙은 면은 1|2(x=1) · 2|3(z=1) 둘이고
+    모서리 x=1 · z=1 은 셋이 나눠 쓴다(그 절점은 PID 1 이 원래 번호를 지키고 2 · 3 은 새 절점 — 낮은 쪽 요소의 번호가 이미 바뀐 채다)."""
+    co, mids, nxt = {}, {}, [100]
+
+    def nid(ix, iy, iz):
+        n = 1 + ix + 3 * iy + 6 * iz
+        co[n] = (float(ix), float(iy), float(iz))
+        return n
+
+    def mid(a, b):
+        k = tuple(sorted((a, b)))
+        if k not in mids:
+            nxt[0] += 1
+            mids[k] = nxt[0]
+            co[nxt[0]] = tuple((co[a][q] + co[b][q]) / 2 for q in range(3))
+        return mids[k]
+    cards = []
+    for e, (x0, z0) in enumerate(((0, 0), (1, 0), (1, 1)), 1):
+        c = [nid(x0, 0, z0), nid(x0 + 1, 0, z0), nid(x0 + 1, 1, z0), nid(x0, 1, z0),
+             nid(x0, 0, z0 + 1), nid(x0 + 1, 0, z0 + 1), nid(x0 + 1, 1, z0 + 1), nid(x0, 1, z0 + 1)]
+        a = c + [mid(c[i], c[j]) for i, j in EDGES_HEX]
+        cards += ["%8d%8d" % (e, e), "".join("%8d" % v for v in a[:10]), "".join("%8d" % v for v in a[10:])]
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *co[n]) for n in sorted(co)] + ["*ELEMENT_SOLID"] + cards
+    for p in (1, 2, 3):
+        L += ["*PART", "p%d" % p, "%10d%10d%10d" % (p, p, 1), "*SECTION_SOLID", "%10d%10d" % (p, 23)]
+    L += ["*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
+    return "\n".join(L) + "\n"
+
+
+def czm_checks(name, binary, d, rc, out, got, nsolid, want):
+    """want — {(낮은 EID, 높은 EID): (조각 수, 면 절점 수, 면 넓이)}. 접착 요소마다 아래 넷 · 위 넷이 어느 솔리드의 절점인지 · 짝 자리 ·
+    감김 · 넓이 · 덮음(안쪽 모서리 거꾸로 두 번 · 바깥 모서리 한 번)을 덱 좌표로 따로 잰다."""
+    if not check("★%s — rc 0" % name, rc == 0 and got is not None, out[-300:]):
+        return
+    nodes, elems, _sets = got
+    sol = {e: v for e, v in elems.items() if e <= nsolid}
+    coh = {e: v for e, v in elems.items() if e > nsolid}
+    check("%s 솔리드끼리 절점을 하나도 나눠 쓰지 않는다" % name,
+          all(not (set(sol[a][2]) & set(sol[b][2])) for a in sol for b in sol if a < b), sol)
+
+    def cen(e):
+        ps = [nodes[n] for n in sol[e][2]]
+        return [sum(p[q] for p in ps) / len(ps) for q in range(3)]
+    groups, bad = {}, []
+    for e, (_kw, _pid, ns) in sorted(coh.items()):
+        lo = [s for s, v in sol.items() if set(ns[:4]) <= set(v[2])]
+        hi = [s for s, v in sol.items() if set(ns[4:8]) <= set(v[2])]
+        same = all(n in nodes and nodes[ns[i]] == nodes[ns[i + 4]] for i, n in enumerate(ns[:4]))
+        tri = ns[2] == ns[3]
+        shape = (ns[6] == ns[7]) if tri else len(set(ns[:4])) == 4 and len(set(ns[4:8])) == 4
+        if len(lo) != 1 or len(hi) != 1 or sol[lo[0]][1] >= sol[hi[0]][1] or not same or not shape:
+            bad.append((e, ns, lo, hi, same, shape))
+            continue
+        groups.setdefault((lo[0], hi[0]), []).append(ns)
+    check("★%s 접착 요소마다 아래 넷 = 낮은 PID 요소 · 위 넷 = 높은 PID 요소의 절점 · 짝(1-5 … 4-8)이 같은 자리 · 삼각형은 N3 = N4 · N7 = N8"
+          % name, not bad and set(groups) == set(want), (bad, sorted(groups)))
+    for (lo, hi), (npiece, nface, area) in sorted(want.items()):
+        ps = groups.get((lo, hi), [])
+        dirv = [b - a for a, b in zip(cen(lo), cen(hi))]
+        areas, dots, half = [], [], {}
+        for ns in ps:
+            poly = list(dict.fromkeys(ns[:4]))
+            nv = [0.0, 0.0, 0.0]
+            for k in range(len(poly)):   # 뉴얼 — 넓이 벡터의 두 배
+                p, q = nodes[poly[k]], nodes[poly[(k + 1) % len(poly)]]
+                nv = [nv[0] + (p[1] - q[1]) * (p[2] + q[2]), nv[1] + (p[2] - q[2]) * (p[0] + q[0]), nv[2] + (p[0] - q[0]) * (p[1] + q[1])]
+            areas.append(sum(v * v for v in nv) ** 0.5 / 2)
+            dots.append(sum(a * b for a, b in zip(nv, dirv)))
+            for k in range(len(poly)):
+                half[(poly[k], poly[(k + 1) % len(poly)])] = half.get((poly[k], poly[(k + 1) % len(poly)]), 0) + 1
+        bnd = [h for h in half if (h[1], h[0]) not in half]
+        inner_ok = all(c == 1 for c in half.values())
+        ring = {a for a, _ in bnd} == {b for _, b in bnd} and len(bnd) == nface and len({a for a, _ in bnd}) == nface
+        bottom = {n for ns in ps for n in ns[:4]}
+        shared = {n for n in sol[lo][2] if nodes[n] in {nodes[m] for m in sol[hi][2]}}
+        check("★%s 면 %d|%d — 조각 %d 개(%d) · 넓이 합 %.12g(면 %.12g · 1e-9) · 모두 양수" % (name, lo, hi, len(ps), npiece, sum(areas), area),
+              len(ps) == npiece and abs(sum(areas) - area) <= 1e-9 and min(areas, default=0) > 1e-12, areas)
+        check("★%s 면 %d|%d — 감김이 낮은 쪽에서 높은 쪽으로(법선 · 중심 차 최소 %.3g > 0)" % (name, lo, hi, min(dots, default=0)),
+              dots and min(dots) > 0, dots)
+        check("★%s 면 %d|%d — 덮음: 안쪽 모서리는 거꾸로 두 번 · 바깥 모서리 %d 개가 면 절점 %d 개를 한 바퀴(아래 절점 = 두 요소가 같은 자리에 둔 절점)"
+              % (name, lo, hi, len(bnd), nface), inner_ok and ring and bottom == shared and len(shared) == nface,
+              (half, bnd, sorted(bottom), sorted(shared)))
+    o = os.path.join(d, "o.k")
+    src, so = run(binary, d, "info", "--strict", o)
+    check("%s info --strict rc 0" % name, src == 0, so[-300:])
+
+
 def dc(binary, root, tag, kind, mode):
     nper = 10 if kind == "tet" else 20
     d = os.path.join(root, tag)
     os.makedirs(d)
-    write(os.path.join(d, "m.k"), deck_two(kind))
+    write(os.path.join(d, "m.k"), deck_l3() if kind == "l3" else deck_two(kind))
     write(os.path.join(d, "d.yaml"), "base_model: m.k\noutput: o\noperations:\n  - type: disconnect\n    mode: %s\n    target_pid: 0\n"
                                      "    failure_strain: 0.085\n" % mode)
     rc, out = run(binary, d, "disconnect", "d.yaml")
@@ -216,9 +321,23 @@ def main():
                  rc == 0 and got is not None, out[-300:]):
             _n, el, sets = got
             check("D-1d 두 요소가 절점을 나눠 쓰지 않는다 · 묶음 셋", not (set(el[1][2]) & set(el[2][2])) and len(sets) == 3, (el, sets))
-        d, rc, out, got, exists = dc(binary, root, "qczm", "q", "czm")
-        check("★D-2 czm · 2차 붙은 면 → rc 1 · 산출 없음 · 「중간절점을 잇지 못한다」",
-              rc == 1 and not exists and "중간절점을 잇지 못한다" in out, (rc, exists, out[-300:]))
+        # 2026-12-04 사용자 결정 「권고 없던 셋 — 셋 다 짓는다」 — czm 도 2차 붙은 면의 중간절점까지 묶는다(같은 날 앞 판은 rc 1)
+        d, rc, out, got, _ = dc(binary, root, "qczm", "q", "czm")
+        czm_checks("D-2 czm ELFORM 23 맨 두 카드", binary, d, rc, out, got, 2, {(1, 2): (5, 8, 1.0)})
+        d, rc, out, got, _ = dc(binary, root, "h20czm", "h20", "czm")
+        czm_checks("D-2b czm _H20", binary, d, rc, out, got, 2, {(1, 2): (5, 8, 1.0)})
+        d, rc, out, got, _ = dc(binary, root, "tetczm", "tet", "czm")
+        czm_checks("D-2c czm ELFORM 16 사면체", binary, d, rc, out, got, 2, {(1, 2): (4, 6, 3 ** 0.5 / 2)})
+        d, rc, out, got, _ = dc(binary, root, "l3czm", "l3", "czm")
+        czm_checks("D-2d czm L 자 세 파트", binary, d, rc, out, got, 3, {(1, 2): (5, 8, 1.0), (2, 3): (5, 8, 1.0)})
+        for tag, kind in (("mixczm", "mix"), ("mix2czm", "mix2")):
+            d, rc, out, got, exists = dc(binary, root, tag, kind, "czm")
+            check("★D-2e czm · 1차 · 2차가 맞붙은 면(%s) → rc 1 · 산출 없음 · 「1차 솔리드가 맞붙은 면」"
+                  % ("2차가 낮은 EID" if kind == "mix" else "1차가 낮은 EID"),
+                  rc == 1 and not exists and "1차 솔리드가 맞붙은 면" in out, (rc, exists, out[-300:]))
+        d, rc, out, got, exists = dc(binary, root, "sepczm", "qsep", "czm")
+        check("★D-2f czm · 중간절점을 따로 가진 2차 둘 → rc 1 · 산출 없음 · 「중간절점은 따로 가졌다」",
+              rc == 1 and not exists and "중간절점은 따로 가졌다" in out, (rc, exists, out[-300:]))
 
         print("[D disconnect — 두께 셸]")
         d, rc, out, got, _ = dc(binary, root, "t", "t", "mefem")

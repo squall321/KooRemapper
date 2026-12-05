@@ -9820,21 +9820,38 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         for (const auto& sf : shellInterPartFaces)
             for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
         // 2차 솔리드의 붙은 면 — 그 면의 중간절점도 사이 절점이다(코너와 같이 PID 마다 나눈다)
-        size_t secondOrderFaces = 0;
         for (const auto& sf : interPartFaces) {
             const bool q = secondOrder.count(sf.elem1) || secondOrder.count(sf.elem2);
             if (!q) continue;
-            ++secondOrderFaces;
             faceMidsides(sf.elem1, sf.faceKey, [&](int n) { interfaceNodeIds.insert(n); });
             faceMidsides(sf.elem2, sf.faceKey, [&](int n) { interfaceNodeIds.insert(n); });
         }
-        // ★czm 은 2차 솔리드의 붙은 면을 다루지 않는다 — 접착 요소(ELFORM 19 · 20)는 8 절점이라 두 면의 중간절점을 잇지 못한다. 중간절점을
-        //   묶을지 · 열어 둘지는 정하지 않았다(2026-12-04) — 예전엔 코너만 나눠 중간절점이 그대로 묶였고 20 절점 카드를 깨뜨렸다(rc 0)
-        if (op.mode == "czm" && secondOrderFaces > 0) {
-            errorMessage_ = "disconnect: mode czm 은 2차 솔리드의 붙은 면 " + std::to_string(secondOrderFaces) + " 개를 다루지 않는다 — 접착 요소"
-                            "(ELFORM 19 · 20)는 8 절점이라 두 면의 중간절점을 잇지 못한다. mode mefem(중간절점까지 나눠 묶는다)을 쓰거나 그 파트를 "
-                            "뺀다 — 출력 파일을 쓰지 않았습니다";
-            return false;
+        // ★czm 과 2차 솔리드의 붙은 면(2026-12-04 · 사용자 결정 「권고 없던 셋 — 셋 다 짓는다」) — 중간절점까지 묶는다. LS-DYNA 의 접착 요소는
+        //   8 절점(ELFORM ±19 · 20 — 마주 보는 절점 짝 1-5 … 4-8 의 차이를 쌍선형 4 점으로) · 6 절점 쐐기(±21 · 22 — 1 점)뿐이고 2차 꼴이 없다
+        //   (Vol_I *SECTION_SOLID ELFORM 표 · Remark 7 · 8). 그래서 2차 면을 그 면의 절점만으로 1차 조각으로 나눈다 — 육면체 면(코너 4 + 중간
+        //   4)은 코너 삼각형 넷 + 가운데 사각형 하나, 사면체 면(코너 3 + 중간 3)은 코너 삼각형 셋 + 가운데 삼각형 하나. 사각형만으로 덮으려면
+        //   면 가운데에 새 절점이 있어야 하는데 그 절점은 솔리드에 붙지 않아 떠 버린다(이 나눔이 새 절점 없이 면의 절점 여덟 · 여섯을 다 꼭짓점으로
+        //   쓰는 덮음이다). 삼각형 조각은 사면체 면의 접착 요소와 같은 꼴(N3 = N4 · N7 = N8 의 8 절점)로 같은 파트(ELFORM 19)에 둔다 —
+        //   *CONTROL_SOLID ESORT > 0 이면 LS-DYNA 가 ELFORM 21 로 가른다(Vol_I). 1차 · 2차가 맞붙은 면은 짝 없는 중간절점이 있어 거절한다.
+        //   이 날 앞 판은 2차 붙은 면이 있으면 rc 1, 그 앞은 코너만 나눠 중간절점이 두 파트에 묶인 채였다
+        if (op.mode == "czm") {
+            for (const auto& sf : interPartFaces) {
+                if (secondOrder.count(sf.elem1) != secondOrder.count(sf.elem2)) {
+                    errorMessage_ = "disconnect: mode czm — 2차 솔리드와 1차 솔리드가 맞붙은 면이 있다(요소 " + std::to_string(sf.elem1) + " · " +
+                                    std::to_string(sf.elem2) + ") — 2차 쪽 중간절점의 짝이 없어 접착 요소로 묶지 못한다 — 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+                if (!secondOrder.count(sf.elem1)) continue;
+                std::set<int> m1, m2;   // 두 요소가 그 면의 중간절점을 같이 쓰는지 — 따로 가진 면은 짝을 못 정한다
+                faceMidsides(sf.elem1, sf.faceKey, [&](int n) { m1.insert(n); });
+                faceMidsides(sf.elem2, sf.faceKey, [&](int n) { m2.insert(n); });
+                if (m1 != m2) {
+                    errorMessage_ = "disconnect: mode czm — 2차 솔리드 " + std::to_string(sf.elem1) + " · " + std::to_string(sf.elem2) +
+                                    " 는 붙은 면의 코너만 같이 쓰고 중간절점은 따로 가졌다 — 중간절점의 짝을 정하지 못해 접착 요소로 묶지 못한다 — "
+                                    "출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+            }
         }
 
         // Map: nodeId → set of PIDs using it
@@ -9937,30 +9954,60 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 int faceLow = (ed1.pid == pidLow) ? sf.face1 : sf.face2;
                 const auto& eLow = activeElems.at(elemLow);
 
-                std::array<int, 4> bottomFaceNodes;
-                if (!eLow.isTet) {
-                    bottomFaceNodes = getHexFaceNodes(eLow.nodeIds, faceLow);
-                } else {
-                    int n[4] = {eLow.nodeIds[0], eLow.nodeIds[1], eLow.nodeIds[2], eLow.nodeIds[3]};
+                auto faceNodesOf = [&](const std::array<int, 8>& nids) -> std::array<int, 4> {
+                    if (!eLow.isTet) return getHexFaceNodes(nids, faceLow);
+                    int n[4] = {nids[0], nids[1], nids[2], nids[3]};
                     std::array<std::array<int,3>, 4> tetFaces = {{
                         {n[0], n[2], n[1]}, {n[0], n[1], n[3]},
                         {n[1], n[2], n[3]}, {n[0], n[3], n[2]}
                     }};
-                    bottomFaceNodes = {tetFaces[faceLow][0], tetFaces[faceLow][1],
-                                       tetFaces[faceLow][2], tetFaces[faceLow][2]};
-                }
+                    return {tetFaces[faceLow][0], tetFaces[faceLow][1],
+                            tetFaces[faceLow][2], tetFaces[faceLow][2]};
+                };
+                std::array<int, 4> bottomFaceNodes = faceNodesOf(eLow.nodeIds);
 
-                std::array<int, 8> cohNodes;
-                for (int i = 0; i < 4; ++i) {
-                    int origNid = bottomFaceNodes[i];
-                    auto itL = nodePartRemap.find({origNid, pidLow});
-                    cohNodes[i]     = (itL != nodePartRemap.end()) ? itL->second : origNid;
-                    auto itH = nodePartRemap.find({origNid, pidHigh});
-                    cohNodes[4 + i] = (itH != nodePartRemap.end()) ? itH->second : origNid;
+                auto addCoh = [&](const std::array<int, 4>& face) {   // 아랫면(낮은 PID 쪽 절점) · 윗면(높은 PID 쪽 짝) — 1-5 … 4-8
+                    std::array<int, 8> cohNodes;
+                    for (int i = 0; i < 4; ++i) {
+                        int origNid = face[static_cast<size_t>(i)];
+                        auto itL = nodePartRemap.find({origNid, pidLow});
+                        cohNodes[i]     = (itL != nodePartRemap.end()) ? itL->second : origNid;
+                        auto itH = nodePartRemap.find({origNid, pidHigh});
+                        cohNodes[4 + i] = (itH != nodePartRemap.end()) ? itH->second : origNid;
+                    }
+                    int cohEid = bumpId(maxElementId_, "요소 번호");
+                    addedElements_.push_back({cohEid, cohPartId, cohNodes, ElementType::HEX8, false});
+                    cohElemCount++;
+                };
+                // 2차 면 — 위 ★의 나눔(감김은 부모 면 그대로 · 삼각형은 N3 = N4). 면의 코너는 나누기 전 번호로 잡는다 — 중간절점 표
+                //   (덱 차례 전체 절점)와 nodePartRemap 이 그 번호를 열쇠로 쓴다(eLow.nodeIds 는 위에서 이미 나눈 번호일 수 있다)
+                if (auto q = secondOrder.find(elemLow); q != secondOrder.end()) {
+                    const auto& all = *q->second;
+                    bottomFaceNodes = faceNodesOf(baseMesh_.elements.at(elemLow).nodeIds);
+                    const auto& E = topo::edgesOf(eLow.isTet ? ElementType::TET4 : ElementType::HEX8);
+                    const size_t nc = eLow.isTet ? 4u : 8u;
+                    std::map<std::pair<int, int>, int> midOf;
+                    for (size_t k = 0; k < E.size() && nc + k < all.size(); ++k) {
+                        const int a = all[static_cast<size_t>(E[k].first)], b = all[static_cast<size_t>(E[k].second)];
+                        midOf[{std::min(a, b), std::max(a, b)}] = all[nc + k];
+                    }
+                    const int nCorner = eLow.isTet ? 3 : 4;
+                    std::vector<int> mids(static_cast<size_t>(nCorner), 0);
+                    for (int i = 0; i < nCorner; ++i) {
+                        const int a = bottomFaceNodes[static_cast<size_t>(i)], b = bottomFaceNodes[static_cast<size_t>((i + 1) % nCorner)];
+                        auto it = midOf.find({std::min(a, b), std::max(a, b)});
+                        mids[static_cast<size_t>(i)] = it == midOf.end() ? 0 : it->second;
+                    }
+                    for (int i = 0; i < nCorner; ++i) {   // 코너 삼각형 — 코너 · 다음 모서리 가운데 · 앞 모서리 가운데
+                        const int c = bottomFaceNodes[static_cast<size_t>(i)];
+                        const int mn = mids[static_cast<size_t>(i)], mp = mids[static_cast<size_t>((i + nCorner - 1) % nCorner)];
+                        addCoh({c, mn, mp, mp});
+                    }
+                    if (nCorner == 4) addCoh({mids[0], mids[1], mids[2], mids[3]});   // 가운데 사각형
+                    else addCoh({mids[0], mids[1], mids[2], mids[2]});               // 가운데 삼각형
+                    continue;
                 }
-                int cohEid = bumpId(maxElementId_, "요소 번호");
-                addedElements_.push_back({cohEid, cohPartId, cohNodes, ElementType::HEX8, false});
-                cohElemCount++;
+                addCoh(bottomFaceNodes);
             }
 
             // --- Shell cohesive elements (ELFORM=19, 8-node: bottom+top QUAD4) ---
