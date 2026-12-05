@@ -556,7 +556,10 @@ quality:
           "끼우기 전에 패치마다 잰다(두 백엔드 · fallback 도 · 2026-12-05) — ① 부호 부피 합 ② 셋 넘게 쓰인 면 0 ③ 패치 겉면 그대로 ④ 새 안쪽",
           "  면이 패치 밖 솔리드의 면과 같지 않다. 어긋나면 그 패치는 끼우지 않고 실패한 패치로 센다(「the result does not fill the patch as it",
           "  was (signed volume … -> …, …)」 · fallback 이 있으면 그쪽이 받는다). TetGen 이 원리로 못 채우는 패치(뒤집힌 사면체뿐 — 「nothing",
-          "  lies on the patch side」 · 겉면이 안팎을 못 가름 · 엉킨 덱에서 밖의 면과 같은 새 면)도 같은 길이다(사용자 결정 H1 (가))"])
+          "  lies on the patch side」 · 겉면이 안팎을 못 가름 · 엉킨 덱에서 밖의 면과 같은 새 면)도 같은 길이다(사용자 결정 H1 (가))",
+          "  TetGen 이 죽는 패치도 그 패치만의 실패다(2026-12-05) — 리눅스 · 유닉스 빌드는 TetGen 을 패치마다 자식 프로세스에서 돌린다. 예전엔",
+          "  스스로 엇갈린 공 메시 덱에서 SIGSEGV 로 실행째 죽었다(rc 139 · 산출 없음). 이제 「crashed in its own process (signal 11 …)」 로",
+          "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k

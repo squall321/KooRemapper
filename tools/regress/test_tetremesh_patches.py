@@ -44,6 +44,11 @@
                face 28 · 부피 +0.054 · 겉면 −4). TetGen 이 원리로 못 채우는 패치(뒤집힌 사면체뿐 — 「nothing lies on the patch side」 · 새 안쪽
                면이 패치 밖 사면체의 면과 같다 — 「faces shared with solids outside the patch」)는 실패한 패치로 남고 글에 잰 값(부호 부피 앞
                → 뒤 · 셋 넘게 쓰인 면 · 겉면 · 밖과 나눠 쓰는 새 면)을 싣는다. `fallback: localimprove` 를 걸면 실패한 패치 0.
+    P-12       TetGen 이 죽는 덱(2026-12-05 · δ8b K4) — 스스로 엇갈린 강체 공 메시(5×5×5 격자를 공 꼴로 옮기고 칸마다 같은 방향 다섯
+               사면체 · /data tet10_elform_study 의 덱과 같은 꼴) · node 고리 · tetgen. TetGen 1.6.0 이 그 패치에서 SIGSEGV 로 죽어 실행째
+               rc 139(산출 · 글 없음)였다. 이제 TetGen 을 패치마다 자식 프로세스에서 돌려 죽은 패치만 실패로 센다 — rc 0 · 「crashed in its own
+               process (signal 11」 · 부피 · 겉면 그대로 · 작업 폴더에 core 없음 · fallback 이 그 패치를 받는다. 메모리 상한(prlimit --as
+               4 GiB) · 시간 상한(300 초) 아래에서 돈다.
 
 usage: test_tetremesh_patches.py <KooRemapper 바이너리>
 """
@@ -236,6 +241,56 @@ def cavity_deck(path, n=6):
     open(path, "w").write("\n".join(out))
 
 
+def ball_deck(path, n=4, c=(30.0, 30.0, 14.1)):
+    """스스로 엇갈린 강체 공 — (n+1)³ 격자 p ∈ [−1,1]³ 을 c + p·2(2 − |p|) 로 옮기고(꼭짓점이 안으로 접힌다) 칸마다 같은 방향 다섯 사면체
+    (이웃 칸과 면이 안 맞는다). /data/tet10_elform_study/ex07 의 공 메시와 요소 줄 · 좌표가 같은 꼴(δ8b K4 의 재현)."""
+    m = n + 1
+
+    def nid(i, j, k):
+        return 10001 + i + m * j + m * m * k
+    L = ["*KEYWORD", "*NODE"]
+    for k in range(m):
+        for j in range(m):
+            for i in range(m):
+                p = (-1 + 2.0 * i / n, -1 + 2.0 * j / n, -1 + 2.0 * k / n)
+                f = 2.0 * (2.0 - math.sqrt(sum(x * x for x in p)))
+                L.append("%8d%16.6f%16.6f%16.6f" % (nid(i, j, k), c[0] + p[0] * f, c[1] + p[1] * f, c[2] + p[2] * f))
+    L.append("*ELEMENT_SOLID")
+    e = 20001
+    for k in range(n):
+        for j in range(n):
+            for i in range(n):
+                def a(di, dj, dk):
+                    return nid(i + di, j + dj, k + dk)
+                for t in ((a(0, 0, 0), a(1, 0, 0), a(0, 1, 0), a(0, 0, 1)), (a(1, 0, 0), a(1, 1, 0), a(0, 1, 0), a(1, 1, 1)),
+                          (a(0, 1, 0), a(0, 0, 1), a(1, 1, 1), a(0, 1, 1)), (a(1, 0, 0), a(0, 0, 1), a(1, 0, 1), a(1, 1, 1)),
+                          (a(1, 0, 0), a(0, 1, 0), a(0, 0, 1), a(1, 1, 1))):
+                    L.append("%8d%8d" % (e, 3) + "".join("%8d" % x for x in (t[0], t[1], t[2], t[3], t[3], t[3], t[3], t[3])))
+                    e += 1
+    L.append("*END")
+    open(path, "w").write("\n".join(L) + "\n")
+
+
+def allow_core():
+    """코어 덤프 소프트 상한을 하드 상한까지 올린다 — 자식이 덤프를 남기지 않는지(코어 없음)를 덤프가 나는 환경에서 재게."""
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (resource.getrlimit(resource.RLIMIT_CORE)[1],) * 2)
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+def run_limited(binary, cwd, *args):
+    """메모리 상한(prlimit --as 4 GiB — 있으면) · 시간 상한 300 초 아래에서 돌린다. 시간을 넘기면 rc 'TIMEOUT'."""
+    pre = ["prlimit", "--as=4294967296"] if shutil.which("prlimit") else []
+    try:
+        p = subprocess.run(pre + [binary, *args], cwd=cwd, capture_output=True, text=True, timeout=300,
+                           encoding="utf-8", errors="replace", preexec_fn=allow_core)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", ""
+    return p.returncode, p.stdout + p.stderr
+
+
 def same_mesh(tag, a, b, rc, out):
     """부호 부피 · 패치 겉면(한 번 쓰인 면) 그대로 · 셋 넘게 쓰인 면 0 — a 입력 · b 산출의 LI.stats."""
     if not check("%s — rc 0 · 산출" % tag, rc == 0 and b is not None, out[-400:]):
@@ -297,7 +352,7 @@ def main():
             a, b = deck_body(os.path.join(d, "probe.k")), deck_body(os.path.join(d, "probe_li.k"))
             check("TetGen 없는 빌드 — 산출이 backend: localimprove 와 같다($ Date 줄 빼고 · %s 줄)" % (len(a) if a else "-"),
                   rc2 == 0 and a is not None and a == b, li[-300:])
-            for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8", "P-9", "P-10", "P-11"):
+            for name in ("P-3", "P-4", "P-5", "P-6", "P-7", "P-8", "P-9", "P-10", "P-11", "P-12"):
                 skip(name, "이 빌드는 TetGen 을 넣지 않았다(KOOREMAPPER_BUILD_TETGEN=OFF)")
         else:
             check("TetGen 든 빌드 — rc 0 · 경고 없음 · TetGen 이 패치를 받았다",
@@ -408,6 +463,26 @@ def main():
                 if same_mesh("%s 고리 · fallback: localimprove" % mode, a, LI.stats(outk) if rc == 0 and os.path.exists(outk) else None, rc, out):
                     check("%s 고리 · fallback — 실패한 패치 0 · fallback 이 받은 패치 %d" % (mode, out.count("[patch fallback]")),
                           "Patches failed" not in out and "[patch fail]" not in out and out.count("[patch fallback]") > 0, out[-400:])
+
+            print("P-12  TetGen 이 죽는 덱(스스로 엇갈린 강체 공) — 죽은 패치만 실패로(자식 프로세스) · 메모리 4 GiB · 300 초 상한 아래")
+            kd = os.path.join(d, "k4")
+            os.makedirs(kd)
+            ball_deck(os.path.join(kd, "ball.k"))
+            a = LI.stats(os.path.join(kd, "ball.k"))
+            rc, out = run_limited(binary, kd, "tetremesh", cfg(kd, "ball_t.yaml", "ball.k", "tetgen", "node"))
+            outk = os.path.join(kd, "ball_t.k")
+            if same_mesh("공 · node 고리(예전 rc 139 — 산출 · 글 없음)", a, LI.stats(outk) if rc == 0 and os.path.exists(outk) else None,
+                         rc, out):
+                check("공 — 죽은 패치는 실패한 패치로 센다(「crashed in its own process (signal 11」)",
+                      re.search(r"\[patch fail\][^\n]*crashed in its own process \(signal 11", out) is not None, out[-600:])
+            check("공 — 작업 폴더에 core 가 없다(자식은 코어 덤프를 남기지 않는다 — 코어 상한을 올려 돌렸다)",
+                  not [f for f in os.listdir(kd) if f == "core" or f.startswith("core.")], os.listdir(kd))
+            rc, out = run_limited(binary, kd, "tetremesh", cfg(kd, "ball_fb.yaml", "ball.k", "tetgen", "node", "fallback: localimprove\n"))
+            outk = os.path.join(kd, "ball_fb.k")
+            if same_mesh("공 · node 고리 · fallback: localimprove", a, LI.stats(outk) if rc == 0 and os.path.exists(outk) else None, rc, out):
+                check("공 · fallback — 죽은 패치를 fallback 이 받는다 · 실패한 패치 0",
+                      re.search(r"\[patch fallback\] TetGen failed \(TetGen: tetrahedralize\(\) crashed", out) is not None
+                      and "[patch fail]" not in out, out[-600:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
