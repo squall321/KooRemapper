@@ -276,9 +276,9 @@ def main():
             if eid in (1, 2):   # QUAD8 — N1-N4 코너 · N5-N8 중간절점(1-2 · 2-3 · 3-4 · 4-1)
                 kept = kept and len(ns) == 8 and c[1] == ns_lines[eid - 1].rstrip()
                 pairs, m0 = ((0, 1), (1, 2), (2, 3), (3, 0)), 4
-            else:               # TRIA6 — N1-N3 코너 · N4-N6 중간절점(1-2 · 2-3 · 3-1) · N7 · N8 = 0
-                kept = kept and len(ns) >= 6 and c[1] == ns_lines[2].rstrip()
-                pairs, m0 = ((0, 1), (1, 2), (2, 0)), 3
+            else:               # TRIA6 — Vol_I 꼴 N1 N2 N3 N3 m12 m23 m31 m31(2026-12-05 · 사용자 결정 G3 — 전엔 N1-N3 · N4-N6 중간절점 · 0 0)
+                kept = kept and len(ns) == 8 and ns[3] == ns[2] and ns[7] == ns[6] and c[1] == ns_lines[2].rstrip()
+                pairs, m0 = ((0, 1), (1, 2), (2, 0)), 4
             for q, (a, b) in enumerate(pairs):
                 if len(ns) > m0 + q and ns[m0 + q] in on and ns[a] in on and ns[b] in on:
                     dev.append(max(abs(on[ns[m0 + q]][x] - (on[ns[a]][x] + on[ns[b]][x]) / 2) for x in range(3)))
