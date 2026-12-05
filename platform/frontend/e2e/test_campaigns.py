@@ -131,7 +131,7 @@ def test_campaign_workbench(open_as, stack, samples):
     made = page.get_by_role("status").filter(has_text="새 실행을 만들었습니다")
     run_ref = made.get_by_role("button").inner_text().strip()
     stack.helper("auto", "stcx", run_ref, "4343")
-    expect(page.get_by_text("sphere 리포트 반입을 기다린다(Slurm 4343)").first).to_be_visible()
+    expect(page.get_by_text("sphere 리포트 반입을 기다립니다(Slurm 4343)").first).to_be_visible()
     stack.helper("auto", "pp", run_ref)
     stack.helper("auto", "done", run_ref, str(UNIT_REPORT))
     source = page.get_by_text(re.compile(rf"기준 출처 — DynaForge 캠페인 {re.escape(name)}"))

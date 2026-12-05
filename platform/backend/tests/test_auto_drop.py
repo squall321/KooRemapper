@@ -287,7 +287,7 @@ async def test_metrics_carry_a_unit_or_are_left_out_with_a_note(us, want):
     if us and us["id"] == "SI":
         assert next(x for x in metrics if x["name"] == "peak_stress") ["value"] == 500.0, "SI 응력을 MPa 로 바꾸지 않았다"
     if want != {"peak_stress", "peak_acceleration"}:
-        assert any("싣지 않았다" in n for n in notes), notes
+        assert any("싣지 않았습니다" in n for n in notes), notes
 
 
 async def test_a_failed_or_cancelled_job_ends_the_run_with_its_reason(db, ready):
@@ -379,7 +379,7 @@ async def test_cancel_loses_to_a_worker_that_picked_the_job_between_read_and_upd
         monkeypatch.setattr(drop, "_jobs", worker_picks_after_read)
         with pytest.raises(AutoError) as e:
             await drop.cancel(db, u, got["run_ref"])
-        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈다" in e.value.detail, (e.value.error, e.value.detail)
+        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈습니다" in e.value.detail, (e.value.error, e.value.detail)
         assert calls == ["queued", "queued"], calls
         async with SessionLocal() as v:
             job, left = await v.get(Job, jid), await v.get(AutoRun, got["run_ref"])
@@ -400,7 +400,7 @@ async def test_a_finished_stcx_job_without_a_slurm_number_fails_plainly(db, read
                                                                              external_ref={"registry_id": 9}))
         await db.commit()
         st = await drop.status(db, u, got["run_ref"])
-        assert st["state"] == "failed" and "Slurm 잡 번호가 없다" in st["detail"], st
+        assert st["state"] == "failed" and "Slurm 잡 번호가 없습니다" in st["detail"], st
     finally:
         await _cleanup([u])
 
@@ -772,7 +772,7 @@ async def test_a_campaign_judges_pass_and_fail_with_its_criteria(db, ready):
         assert (m["von_mises:part1"]["value"], m["von_mises:part1"]["limit"], m["von_mises:part1"]["verdict"]) == (812.5, 800.0, "fail")
         assert "AIDH R-1" in m["von_mises:part1"]["limit_source"]
         assert (m["effective_plastic_strain:all"]["value"], m["effective_plastic_strain:all"]["verdict"]) == (0.02, "pass")
-        assert not any("기준이 정해지지 않았다" in n for n in env["notes"]), env["notes"]
+        assert not any("기준이 정해지지 않았습니다" in n for n in env["notes"]), env["notes"]
 
         _, run2 = await _submit(db, u, s, uuid.uuid4().hex * 2)
         await db.execute(update(AutoRun).where(AutoRun.run_ref == run2.run_ref).values(campaign_id=pass_c))
@@ -804,7 +804,7 @@ async def test_all_is_every_part_even_when_the_campaign_has_groups(db, ready):
         m = {x["name"]: x for x in env["metrics"]}
         assert env["verdict"] == "fail", env                         # 모든 파트의 최댓값 812.5 ≥ 800 — 무리 back(120)이 아니다
         assert (m["von_mises:all"]["value"], m["von_mises:all"]["limit"]) == (812.5, 800.0)
-        assert not any("캠페인에 없다" in n for n in env["notes"]), env["notes"]
+        assert not any("캠페인에 없습니다" in n for n in env["notes"]), env["notes"]
     finally:
         await _cleanup([u])
         await _drop_campaigns(cids)
@@ -852,15 +852,15 @@ async def test_a_campaign_with_nothing_measured_says_so_instead_of_asking_for_a_
         absent = await _campaign(db, u, [{"part_id": 9, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""}])
         empty = await _campaign(db, u, [])
         cids += [absent, empty]
-        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없다")):
+        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없습니다")):
             _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
             await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
             await db.commit()
             await db.refresh(run)
             env = await _finish(db, u, run, cases=cases)
             notes = " | ".join(env["notes"])
-            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했다" in notes, notes
-            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았다" not in notes, notes
+            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했습니다" in notes, notes
+            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았습니다" not in notes, notes
         _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
         env = await _finish(db, u, run, cases=cases)
         assert any("campaign_id 를 주면" in n for n in env["notes"]), env["notes"]

@@ -76,7 +76,7 @@ def test_auto_pipeline(open_as, stack, report_html):
     expect(page.get_by_text("2번 냈고 실행은 하나입니다.")).to_have_count(0)
 
     # 상태 — 화면이 부를 때마다 사슬이 민다: stcx 해석 중 → 후처리 예약(리포트 반입을 기다린다) → 끝남
-    expect(page.get_by_text("sphere 리포트 반입을 기다린다(Slurm 4242)")).to_be_visible()
+    expect(page.get_by_text("sphere 리포트 반입을 기다립니다(Slurm 4242)")).to_be_visible()
     stack.helper("auto", "pp", run_ref)
     stack.helper("auto", "done", run_ref, str(report_html))
     source = page.get_by_text(re.compile(rf"기준 출처 — DynaForge 캠페인 {re.escape(camp)}"))
