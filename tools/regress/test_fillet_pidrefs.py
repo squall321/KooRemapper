@@ -21,6 +21,7 @@
   G-8 ★*INCLUDE 가 있는 덱 — PIDREF [ALL] left · rc 1
   G-9 원 PID 를 가리키는 카드가 없으면 PIDREF 블록 없음 · rc 0
   G-10 ★restack 의 PIDREF 머리 글은 그대로(「restack/merge 가 비운 PID…」)
+  G-11 ★refine(셸 THICKNESS · BETA) 뒤 fillet 의 세트 고침이 줄을 끼워도 refine 자식의 BETA 가 남는다(δ8a M8)
   시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
 
 usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
@@ -166,6 +167,21 @@ def main():
         pr = pidref(t)
         check("G-10 ★restack 의 PIDREF 머리 글 그대로(restack/merge 가 비운 PID…)", rc == 0 and pr and
               "reference(s) — restack/merge 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다" in pr[0] and "fillet" not in "\n".join(pr), (rc, pr, out[-300:]))
+        # G-11 — refine(셸 *ELEMENT_SHELL_THICKNESS · BETA 30) 뒤 fillet 의 세트 고침이 rawLines_ 에 줄을 끼워도 refine 자식의 BETA 가 남는다(M8)
+        pts = PTS + [(x, y, 5.0) for (x, y) in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *p) for k, p in enumerate(pts)]
+        L += ["*SET_PART_LIST", "%10d" % 7, "%10d%10d" % (1, 3),
+              "*PART", "conv", "%10d%10d%10d" % (1, 1, 1), "*PART", "sh", "%10d%10d%10d" % (3, 3, 1),
+              "*SECTION_SOLID", "%10d%10d" % (1, 23), "*SECTION_SHELL", "%10d%10d" % (3, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1),
+              "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.8e-9, 210000.0, 0.3),
+              "*ELEMENT_SOLID_H8TOH20", "%8d%8d" % (1, 1), "".join("%8d" % v for v in INV),
+              "*ELEMENT_SHELL_THICKNESS", "%8d%8d%8d%8d%8d%8d" % (5, 3, 9, 10, 11, 12), "%16.4f%16.4f%16.4f%16.4f%16.4f" % (0.5, 0.6, 0.7, 0.8, 30.0), "*END", ""]
+        ref = "  - type: refine\n    target_pid: 3\n    ratio: 2\n"
+        rc, out, t = one(binary, root, "g11", "\n".join(L), item=ref + FIL + "    pid_refs: warn\n")
+        rows = [x[1] for x in blocks(t) if x[0] == "*ELEMENT_SHELL_THICKNESS"]
+        c2 = [r for rr in rows for r in rr[1::2]]
+        check("G-11 ★refine → fillet(세트 고침) — refine 자식 넷의 Card 2 BETA 30 이 남는다(M8)", rc == 0 and len(c2) == 4 and all(r.rstrip().endswith("30.0000") for r in c2),
+              (rc, rows, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

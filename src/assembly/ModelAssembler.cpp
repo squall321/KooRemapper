@@ -8558,10 +8558,20 @@ const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
                 int v = 0;
                 if (deckscan::toInt(f[q], v) && v > 0) src.midside = true;
             }
+            src.line = c.line;
+            src.card1 = rawLines_[c.line];
             shellOptSrc_[c.eid] = std::move(src);
         });
     }
     auto it = shellOptSrc_.find(eid);
+    // ★표를 지은 뒤 뒤 op 이 rawLines_ 에 줄을 끼우거나 지웠으면(PIDREF 이관의 세트 줄 · matdb 의 줄 지우기 …) 적어 둔 줄 자리가 밀렸다 — 그 자리의 글이
+    //   Card 1 과 다르면 표를 지금 rawLines_ 로 다시 짓는다(δ8a M8 · 2026-12-05). 예전엔 밀린 줄에서 BETA · MCID · OFFSET 을 읽어 refine 자식의 덧카드가
+    //   글 없이 틀렸다(refine → fillet 의 세트 고침 — BETA 30 이 사라짐 · rc 0)
+    if (it != shellOptSrc_.end() && (it->second.line >= rawLines_.size() || rawLines_[it->second.line] != it->second.card1)) {
+        shellOptSrc_.clear();
+        shellOptBuilt_ = false;
+        return shellOptSourceOf(eid);
+    }
     return it == shellOptSrc_.end() ? nullptr : &it->second;
 }
 

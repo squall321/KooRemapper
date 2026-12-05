@@ -4189,6 +4189,9 @@ operations:
   같은 EID 두 번 — 종료 코드 0), fillet 이 앞 op 의 자식 육면체를 사면체로 나누면 맨 사면체로 써 `_ORTHO` 의 A · D 가 글 없이 사라졌습니다.
   **refine · tet10 · extract_surface · convert · elform 은 아직 앞 op 이 더하거나 차수를 바꾼 요소를 읽지 못합니다** — 그런 잇기는 assemble 을
   둘로 나눠(앞 산출을 다음 `base_model` 로) 돌리십시오. 회귀 `test_chain_added_elements.py`.
+  refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
+  이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
+  `test_fillet_pidrefs.py` G-11).
 - **출력 이름**: `output` 끝의 `.k` 는 있어도 없어도 같습니다(`result`·`result.k` → `result.k`, dynain 은 `result.dynain`).
 - **상대 경로**: `base_model`·`output`·`dat_file`·`bundle`·`dynain` 등 YAML 안의 모든 파일 경로는
   **그 YAML 파일이 있는 폴더 기준**입니다 — 폴더가 붙은 `../data/box.k` 도 같고, 작업 폴더로 되돌아가지 않습니다

@@ -73,6 +73,8 @@ public:
         std::vector<size_t> rest;     // Card 1 뒤 줄(rawLines_ 자리) — 두께(Card 2 · 3) · OFFSET(Card 4) · DOF(Card 5)
         bool thick = false;           // THICKNESS · BETA · MCID — Card 2 가 두께
         bool midside = false;         // Card 1 에 N5-N8 — Card 3(THIC5-8)이 있다
+        size_t line = 0;              // Card 1 줄(rawLines_ 자리)과 그 글 — 뒤 op 이 rawLines_ 에 줄을 끼우거나 지우면(PIDREF 이관 · matdb …)
+        std::string card1;            //   자리가 밀린다 — 찾을 때 글이 다르면 표를 다시 짓는다(δ8a M8 · 2026-12-05)
     };
     std::unordered_map<int, ShellOptSrc> shellOptSrc_;
     bool shellOptBuilt_ = false;
