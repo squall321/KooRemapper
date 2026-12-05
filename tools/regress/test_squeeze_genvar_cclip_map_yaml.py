@@ -13,6 +13,8 @@
   - generate-var --no-scale 은 기준 길이 0 으로 생성해 모든 노드가 원점(0,0,0)에 모였다. 그 뒤에는
     reference.dimensions 를 적어도 --no-scale 이면 무시해 length_j/length_k 가 1.0 으로 뭉개졌다.
   - map <config.yaml> 은 줄의 첫 '#' 에서 잘라 output: "map # kept.k" 가 '"map' 파일, map#1.k 가 'map' 파일이 됐다.
+  - 2026-12-04 부터 값 뒤 탭(탭 앞 주석 포함)은 PyYAML 처럼 rc 1 이다(사용자 결정 「말뭉치를 재고 rc 1」) — map 의 탭 앞 주석 칸은
+    거절을, 같은 뜻의 빈칸 꼴은 주석 떼기를 잰다.
 """
 import os
 import re
@@ -288,11 +290,17 @@ def test_map(binary):
     check("output: map#1.k → 'map#1.k' (공백 없이 붙은 # 는 값)", rc == 0
           and body(os.path.join(d, "map#1.k")) == ref and not os.path.exists(os.path.join(d, "map")),
           f"rc={rc} files={sorted(os.listdir(d))}")
+    # 마지막 줄은 예전에 탭 앞 주석('output: c.k<TAB># note' — 공용 주석 떼기의 탭 갈래)을 재던 자리다. 2026-12-04 부터 값 뒤 탭은
+    #   PyYAML 처럼 rc 1(사용자 결정 「말뭉치를 재고 rc 1」) — 이 묶음은 같은 뜻의 빈칸 꼴로 주석 떼기를, 탭 꼴은 따로 거절을 잰다
     write(d, "c.yaml", "# 전체 줄 주석: bent: nope.k\nbent: demo_bent.k   # note\n  # 들여쓴 주석\n"
-                       "flat: 'demo_flat.k'   # note\noutput: c.k\t# note\n")
+                       "flat: 'demo_flat.k'   # note\noutput: c.k # note\n")
     rc, out = run(binary, d, "map", "c.yaml")
     check("전체 줄 주석·값 뒤 주석·작은따옴표 → 출력 동일", rc == 0 and body(os.path.join(d, "c.k")) == ref
           and "Unknown YAML key" not in out, f"rc={rc} {out[-200:]}")
+    write(d, "t.yaml", "bent: demo_bent.k\nflat: demo_flat.k\noutput: t.k\t# note\n")
+    rc, out = run(binary, d, "map", "t.yaml")
+    check("값 뒤 탭(탭 앞 주석) → rc 1 · 「값 뒤에 탭」 · 산출 없음", rc == 1 and "값 뒤에 탭" in out
+          and not os.path.exists(os.path.join(d, "t.k")), f"rc={rc} {out[-200:]}")
 
 
 def main():

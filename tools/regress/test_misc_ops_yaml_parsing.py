@@ -12,6 +12,8 @@
   - meshfix 의 MathEval 크기장은 음수 bbox 코너를 '(y--1.000000e+01)' 로 적어 gmsh 가 식을 통째로 버렸다.
   - modelmeta 는 따옴표 상태를 값 어디의 홑따옴표에나 뒤집어 "it's_meta   # note" 의 주석을 이름에 남겼고,
     battery 는 줄 단위로 ' #' 앞만 잘라 탭 앞 주석('stacked<TAB># note')을 값에 그대로 뒀다.
+  - 2026-12-04 부터 값 뒤 탭(탭 앞 주석 포함)은 PyYAML 처럼 rc 1 이다(사용자 결정 「말뭉치를 재고 rc 1」) — battery 탭 칸은 거절을,
+    같은 뜻의 빈칸 꼴('stacked   # 적층')은 주석 떼기를 잰다.
 """
 import glob
 import os
@@ -180,15 +182,21 @@ def main():
     check("modelmeta: 붙은 '#' 이 든 모델 이름을 그대로 읽음",
           rc == 0 and os.path.exists(os.path.join(d, "h_meta_modelmeta.json")), f"rc={rc} {out[-200:]}")
 
-    print("[battery: 탭 앞 주석·따옴표 값]")
+    print("[battery: 값 뒤 탭 · 빈칸 앞 주석 · 따옴표 값]")
     # 탭은 셀(폭 30) 안에 둔다 — 기본 탭 중심(17.5 · 52.5)은 폭 70 셀 기준이라 음극 탭이 셀 밖이고, 2026-11-08 부터 적층 battery 는
     # 그런 설정을 rc 1 로 거절한다(예전엔 탭 줄이 격자 밖을 읽어 덱에 없는 절점을 가리켰다 — 이 시험이 보는 YAML 값 읽기와 무관)
     BAT = ("tier: -1\nphase: 1\ngeometry:\n  cell_width: 30\n  cell_height: 30\n  n_unit_cells: 1\n"
            "tabs:\n  pos_x_center: 7.5\n  neg_x_center: 22.5\n")
+    # 2026-12-04 사용자 결정 「말뭉치를 재고 rc 1」(PyYAML 처럼) — 값 뒤 탭(주석 앞 탭 포함)은 모든 op 이 rc 1 「값 뒤에 탭이 있다」.
+    #   이 칸은 battery 가 탭 앞 주석을 값에 남기던 결함(2026-09-17)을 일부러 재던 자리라, 탭 꼴은 거절을 · 같은 뜻의 빈칸 꼴은 주석 떼기를 잰다
     write(d, "bat_tab.yaml", "output: bat_tab\nmodel_type: stacked\t# 적층\n" + BAT)
     rc, out = run(binary, d, "battery", "bat_tab.yaml")
-    check("battery: 탭 앞 인라인 주석도 값에서 떨어짐 (rc=0)",
-          rc == 0 and os.path.exists(os.path.join(d, "bat_tab_tier-1_phase1.k")), f"rc={rc} {out[-200:]}")
+    check("battery: 값 뒤 탭(탭 앞 주석) → rc 1 · 「값 뒤에 탭」 · 산출 없음",
+          rc == 1 and "값 뒤에 탭" in out and not os.path.exists(os.path.join(d, "bat_tab_tier-1_phase1.k")), f"rc={rc} {out[-200:]}")
+    write(d, "bat_sp.yaml", "output: bat_sp\nmodel_type: stacked   # 적층\n" + BAT)
+    rc, out = run(binary, d, "battery", "bat_sp.yaml")
+    check("battery: 빈칸 앞 인라인 주석은 값에서 떨어짐 (rc=0)",
+          rc == 0 and os.path.exists(os.path.join(d, "bat_sp_tier-1_phase1.k")), f"rc={rc} {out[-200:]}")
 
     write(d, "bat_q.yaml", 'output: "bat_q # kept"\nmodel_type: "stacked"\n' + BAT)
     rc, out = run(binary, d, "battery", "bat_q.yaml")
