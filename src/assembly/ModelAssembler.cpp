@@ -18853,6 +18853,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     // Scan rawLines_ for already-existing *DATABASE_ keywords
     std::set<std::string> existing;
     for (const auto& line : rawLines_) {
+        if (!deckscan::isKeywordLine(line)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
         std::string up = line;
         for (auto& c : up) c = (char)toupper((unsigned char)c);
         std::string tr = up;

@@ -439,6 +439,40 @@ def carryover_cases(B):
            argv, ["deck_applied.k"], lambda t: t, rc=1, console=kinds)
 
 
+# ── 고친 결함(같은 뿌리 — 줄을 먼저 다듬고 `*` 로 키워드를 정하던 자리 · 2026-12-05 · 고치기 전엔 rc 0 으로 카드가 빠지거나 빈 줄이 남았다) ──────
+def fixed_cases(B):
+    cubes = text_of(EX, "matswap", "two_cubes.k")           # *DATABASE_* 없음
+    note = ["*COMMENT", "  *DATABASE_GLSTAT", "  *DATABASE_BINARY_D3PLOT", "  *DATABASE_EXTENT_BINARY"]
+    star = lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)})
+    B.pair("★database · runDatabase — `*COMMENT` 글의 「  *DATABASE_GLSTAT」 · 「  *DATABASE_BINARY_D3PLOT」 은 있는 카드가 아니다(그 카드를 넣는다)",
+           {"m.k": cubes, "c.yaml": "model: m.k\noutput: o.k\npreset: minimal\ndt: 0.0001\ndt_plot: 0.005\n"},
+           star, ["database", "c.yaml"], ["o.k"], lambda t: drop(t, note))
+    B.pair("★assemble database · applyDatabase — `*COMMENT` 글의 「  *DATABASE_…」 셋은 있는 카드가 아니다(drop 프리셋의 카드를 다 넣는다)",
+           {"m.k": cubes, "c.yaml": "base_model: m.k\noutput: o\noperations:\n  - type: database\n    preset: drop\n    dt: 0.0001\n    dt_plot: 0.005\n"},
+           star, ["assemble", "c.yaml"], ["o.k"], lambda t: drop(t, note))
+
+    # restack 재질 카드의 빈 줄 — *MAT_…_TITLE 키워드 바로 뒤(제목 자리)만 남기고 그 밖은 버린다. 들여 쓴 「  *MAT_Steel_TITLE」 은 제목 글이다
+    base = text_of(EX, "replace_test", "restack_base.k")
+    restack = text_of(EX, "replace_test", "assemble_restack_test.yaml")
+    elastic = ("          *MAT_ELASTIC\n          $#     mid        ro         e        pr\n"
+               "              MID001  7.85E-09  2.10E+05       0.3\n")
+    if restack.count(elastic) != 2:
+        raise SystemExit("닻 줄이 없다(사례가 낡았다) — restack 예제의 층 1 · 3 재질 카드")
+    blank = ("          *MAT_ELASTIC_TITLE\n            MAT_Steel_TITLE\n\n          $#     mid        ro         e        pr\n"
+             "              MID001  7.85E-09  2.10E+05       0.3\n")
+    star, undo = retitle("r.yaml", "            MAT_Steel_TITLE", "            *MAT_Steel_TITLE",
+                         shown=("  MAT_Steel_TITLE", "  *MAT_Steel_TITLE"))
+    B.pair("★restack(assemble) · yamlCardBlankIsTitleSlot — 제목 「  *MAT_Steel_TITLE」 뒤 빈 줄은 제목 자리가 아니다(버린다 — 남기면 칸이 모두 0 인 카드)",
+           {"restack_base.k": base, "r.yaml": restack.replace(elastic, blank, 1)}, star, ["assemble", "r.yaml"], ["restack_result.k"], undo)
+    alone = ("model: restack_base.k\noutput: rs\ntarget_pid: 1\ndirection: auto\nelement_type: solid\nlayers:\n"
+             "  - thickness: 0.5\n    material_card: |\n      *MAT_ELASTIC_TITLE\n        MAT_Steel_TITLE\n\n"
+             "      $#     mid        ro         e        pr\n          MID001  7.85E-09  2.10E+05       0.3\n"
+             "  - thickness: 0.5\n    material_card: |\n      *MAT_ELASTIC\n          MID002  7.85E-09  1.50E+05      0.25\n")
+    star, undo = retitle("r.yaml", "        MAT_Steel_TITLE", "        *MAT_Steel_TITLE", shown=("  MAT_Steel_TITLE", "  *MAT_Steel_TITLE"))
+    B.pair("★restack(단독) · yamlCardBlankIsTitleSlot — 제목 「  *MAT_Steel_TITLE」 뒤 빈 줄은 제목 자리가 아니다(버린다)",
+           {"restack_base.k": base, "r.yaml": alone}, star, ["restack", "r.yaml"], ["rs.k"], undo)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -453,6 +487,7 @@ def main():
         asm_cases(B)
         misc_cases(B)
         carryover_cases(B)
+        fixed_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

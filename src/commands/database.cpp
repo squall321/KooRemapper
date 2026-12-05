@@ -346,6 +346,7 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::set<std::string> existingKeywords;
     for (const auto& ln : rawLines) {
+        if (!KooRemapper::deckscan::isKeywordLine(ln)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
         std::string up = ln;
         for (auto& c : up) c = (char)toupper((unsigned char)c);
         size_t s2 = up.find_first_not_of(" \t");

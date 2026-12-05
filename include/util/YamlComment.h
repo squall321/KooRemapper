@@ -267,6 +267,7 @@ inline bool yamlCardBlankIsTitleSlot(const std::string& card) {
     std::string last = card.substr(start, end - start);
     size_t b = last.find_first_not_of(" \t");
     if (b == std::string::npos) return false;   // 직전 줄도 빈 줄이면 제목 자리가 아니다
+    if (b != 0) return false;                   // 1열 규칙 — 들여 쓴 「  *MAT…_TITLE」 글(제목 줄)은 키워드 줄이 아니다
     size_t e = last.find_last_not_of(" \t\r");
     last = last.substr(b, e - b + 1);
     for (auto& c : last) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
