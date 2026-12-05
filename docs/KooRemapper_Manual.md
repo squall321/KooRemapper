@@ -557,8 +557,16 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   2026-12-04 부터 받습니다(δ6a 설계 「권고대로 모두」 — 같은 요소라 층 카드(MID · THICK · B)를 그대로 두고 Card 1 의 절점만 · 층은 두께 방향
   적분점이라 면내 절점 수와 무관하다 · 회귀 `test_variant_b_rules.py` B-1). fillet 이 변환 옵션 육면체(`_H8TOH20` · `_H8TOH27` · `_H8TOH64`)를
   사면체로 나누면 자식은 사면체의 변환 옵션 `*ELEMENT_SOLID_TET4TOTET10` 에 씁니다(같은 날 · 같은 권고 · B-2 — 다른 옵션과 쌓은 꼴은 rc 1).
-  ⚠ 파트의 섹션은 그대로입니다(육면체 변환 옵션이면 ELFORM 23 …) — Vol_I *ELEMENT_SOLID Remark 1 은 `_TET4TOTET10` 에 ELFORM 16 · 17 을
-  요구하므로 한 파트에 둘이 함께 서는지는 솔버로 재지 못했습니다(라이선스 만료). **restack · merge(assemble · 단독) · meshfix** 는 새 요소가 한 부모 안에
+  **자식은 새 파트 · 섹션으로 갑니다**(2026-12-05 · 사용자 결정 「새 파트 · 섹션으로 옮긴다」 · 번호 「가장 큰 번호 다음 · <원 제목>_TET10」) —
+  Vol_I *ELEMENT_SOLID Remark 1 이 `_TET4TOTET10` 에 ELFORM 16 · 17 을 요구해 부모 파트의 섹션(ELFORM 23 …)에 설 수 없기 때문입니다. 원 PID 마다
+  새 PID 와 새 SECID 를 덱에서 가장 큰 번호 다음(인클루드까지 · 원 PID 차례)으로 내고, 새 섹션은 원 섹션 Card 1 의 사본(SECID 와 ELFORM 만 —
+  ELFORM 17 = 이 바이너리의 tet10 올림 기본 · 원이 `*SECTION_SOLID_TITLE` 이면 제목 뒤 `_TET10` · EFG · SPG · MISC 덧카드는 싣지 않는다), 새 `*PART`
+  는 원 블록의 사본(제목 뒤 `_TET10` — 80 열을 넘으면 원 제목을 74 바이트(UTF-8 글자 경계)로 줄인다 · PID · SECID 만 새 번호 · MID 등 나머지 칸 ·
+  `_CONTACT` · `_PRINT` 같은 옵션 덧카드는 그대로)입니다. 한 실행의 fillet 여럿은 같은 원 PID 에 같은 새 파트를 다시 씁니다. 원 파트가 강체
+  (`*MAT_RIGID` · `*MAT_020`)이거나 `*PART_INERTIA` 면 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 쓰거나(Vol_I *CONSTRAINED_RIGID_BODIES
+  Remark 2) 박아 둔 질량 · 관성이 두 벌이 되므로 restack 과 같은 꼴로 종료 코드 1 입니다(사용자 결정 F2-1 — 「fix_jacobian: false 로 끄거나 그 파트를
+  빼고 돌리십시오」). 원 PID 를 가리키던 카드(파트 세트 · 접촉 …)는 아직 그대로입니다(새 파트에 닿게 고치는 규칙은 사용자 결정 G5 로 따로 짓는다). 이 전 판은 자식을 부모 파트에 두어 ELFORM 23
+  섹션 아래 `_TET4TOTET10` 이 섰습니다. 솔버로는 재지 못했습니다(라이선스 만료). 회귀 `test_fillet_tet10_part.py`. **restack · merge(assemble · 단독) · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않습니다(층 경계 · 합친 층 · 다시 나눈 사면체) — 2026-12-04 부터 **부모가 모두 같은 키워드 · 덧카드**(같은 변형 · 같은 칸 폭 · 같은
   덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려줍니다(δ6a 설계 「권고대로 모두」 · 회귀 `test_variant_b_rules.py` B-3). 물려주는 꼴은
   솔리드 변형뿐 — 절점 수 옵션(2차)은 새 1차 요소에 물려주지 않고, 변환 옵션은 새 요소의 꼴(육면체 `_H8TOH*` · 사면체 `_TET4TOTET10`)이 맞을

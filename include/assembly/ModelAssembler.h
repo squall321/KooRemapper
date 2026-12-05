@@ -593,7 +593,14 @@ private:
     void laplacianSmoothInterior(const std::vector<int>& pids, int iterations);
 
     // Post-fillet Jacobian fix: split negative-J HEX8 → TET4 or remove
-    void fixNegativeJacobianElements(const std::vector<int>& pids);
+    // 거절(강체 · *PART_INERTIA 파트의 새 파트 · 원 *PART 를 못 찾음)이면 errorMessage_ · false
+    bool fixNegativeJacobianElements(const std::vector<int>& pids);
+    // ★fillet 이 변환 옵션 육면체(`_H8TOH20` · `_H8TOH27` · `_H8TOH64`)를 나눈 사면체 자식(`_TET4TOTET10`)을 새 파트 · 섹션으로 옮긴다
+    //   (2026-12-05 · 사용자 결정 「새 파트 · 섹션으로 옮긴다」 · 번호 「가장 큰 번호 다음 · <원 제목>_TET10」) — 원 PID 마다 새 PID · SECID(덱에서
+    //   가장 큰 번호 다음) · ELFORM 17 섹션(원 섹션 Card 1 사본) · *PART 는 원 블록 사본(제목 뒤 _TET10 · PID · SECID 만 새 번호). 원 파트가
+    //   강체 · *PART_INERTIA 면 rc 1(사용자 결정 F2-1). tetIds — 이번 고침이 지은 사면체 EID
+    bool moveFilletTetsToNewParts(const std::vector<int>& tetIds);
+    std::map<int, std::pair<int, int>> filletTet10Part_;   // 원 PID → (새 PID · 새 SECID) — 한 실행의 fillet 여럿이 같은 새 파트를 다시 쓴다
 
     // Offset operation helpers
     void extractSourceSurface(int sourcePid, std::vector<ShellElement>& surfaceShells);

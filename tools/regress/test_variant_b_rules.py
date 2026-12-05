@@ -13,7 +13,7 @@
 무엇을 보나.
   B-1 ★quad8 — COMPOSITE 셸 둘(층 둘 · 셋)이 8 절점 Card 1(새 중간절점은 모서리 가운데 1e-9) · 층 줄 원문 그대로 · info --strict rc 0
       · elform 2 로 내리면 4 절점 · 층 줄 그대로 · tria6 — 삼각형 COMPOSITE 도 층 줄 그대로
-  B-2 ★fillet — 뒤집힌 `_H8TOH20` 육면체의 사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에(4 절점 · N4 겹침 · 부피 양) · 부모 카드 없음
+  B-2 ★fillet — 뒤집힌 `_H8TOH20` 육면체의 사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에(4 절점 · N4 겹침 · 부피 양) · 새 파트 PID 2(2026-12-05) · 부모 카드 없음
   B-3 ★restack — 같은 ORTHO 방향의 두 층 파트를 두 층으로 → 새 요소가 *ELEMENT_SOLID_ORTHO 에 A · D 째 · 옛 카드 · 덧줄 없음 · strict rc 0
       · 덧카드가 갈린다 · D = 0 → rc 1 · ★assemble merge · 단독 merge — 같은 방향 두 파트를 합친 요소가 ORTHO 블록에 A · D 째
       · ★meshfix — 모두 같은 방향의 ORTHO 사면체 파트를 다시 짜면 새 사면체가 ORTHO 블록에 A · D 째(옛 덧줄 없음)
@@ -207,8 +207,11 @@ def main():
             ns = [int(rows[i + 1][k:k + 8]) for k in range(0, 64, 8)]
             tets.append((f1, ns))
         check("B-2 rc 0(예전엔 「육면체를 사면체로 나누면 변환 옵션의 꼴이 맞지 않는다」 rc 1)", rc == 0, out[-300:])
-        check("B-2 ★사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에 · PID 1 · 4 절점 + N4 겹침 · 부피 양",
-              len(tets) >= 1 and all(f1[1] == 1 and ns[4:] == [ns[3]] * 4 and tet_volume(xyz, ns) > 0 for f1, ns in tets), (rows, out[-200:]))
+        # 2026-12-05 사용자 결정 「새 파트 · 섹션으로 옮긴다」 — 자식은 새 PID 2(가장 큰 번호 다음 · 제목 conv_TET10 · ELFORM 17 섹션). 전엔 PID 1
+        check("B-2 ★사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에 · 새 PID 2 · 4 절점 + N4 겹침 · 부피 양",
+              len(tets) >= 1 and all(f1[1] == 2 and ns[4:] == [ns[3]] * 4 and tet_volume(xyz, ns) > 0 for f1, ns in tets), (rows, out[-200:]))
+        check("B-2 ★새 파트 *PART 2(conv_TET10 · SECID 2 · MID 1) · *SECTION_SOLID 2 ELFORM 17",
+              "conv_TET10\n%10d%10d%10d" % (2, 2, 1) in t and "*SECTION_SOLID\n%10d%10d" % (2, 17) in t, t[-600:])
         check("B-2 부모(EID 1)의 *ELEMENT_SOLID_H8TOH20 카드가 없다", not [r for r in block(t, "*ELEMENT_SOLID_H8TOH20") if r[:8].strip() == "1"],
               block(t, "*ELEMENT_SOLID_H8TOH20"))
 

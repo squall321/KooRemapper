@@ -19759,7 +19759,7 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
         infoMessages.push_back(oss.str());
 
         laplacianSmoothInterior(pidsToProcess, op.smoothIter);
-        if (op.fixJacobian) fixNegativeJacobianElements(pidsToProcess);
+        if (op.fixJacobian && !fixNegativeJacobianElements(pidsToProcess)) return false;
         if (!jacobianVariantSkipped_.empty()) return refuseJacobianVariants();
         return true;
     }
@@ -19905,7 +19905,7 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
     infoMessages.push_back(oss.str());
 
     laplacianSmoothInterior(pidsToProcess, op.smoothIter);
-    if (op.fixJacobian) fixNegativeJacobianElements(pidsToProcess);
+    if (op.fixJacobian && !fixNegativeJacobianElements(pidsToProcess)) return false;
     if (!jacobianVariantSkipped_.empty()) return refuseJacobianVariants();
     return true;
 }
@@ -20065,7 +20065,7 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
 // Negative-J hexes are decomposed into 5 TET4 elements (Dompierre split).
 // If any resulting TET4 still has negative volume it is discarded.
 
-void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
+bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     // Build fast PID lookup
     std::set<int> pidSet(pids.begin(), pids.end());
 
@@ -20124,11 +20124,12 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
         }
     }
 
-    if (negCount == 0) return;  // All clean
+    if (negCount == 0) return true;  // All clean
 
     std::cout << "[fillet] " << negCount << " negative-Jacobian HEX8 detected, splitting to TET4...\n";
 
     // Helper: decompose one HEX8 into up to 5 TET4, discard invalid ones
+    std::vector<int> newTetIds;   // 이번 고침이 지은 사면체(새 파트로 옮길 것을 고른다)
     auto splitHex = [&](const std::array<int, 8>& hexNodes, int pid) -> int {
         int added = 0;
         for (int t = 0; t < 5; ++t) {
@@ -20169,6 +20170,7 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
             tet.nodeIds = tetNodeIds;
             tet.type = ElementType::TET4;
             addedElements_.push_back(tet);
+            newTetIds.push_back(tet.id);
             added++;
         }
         return added;
@@ -20227,6 +20229,201 @@ void ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     if (removedCount > 0)
         msg << ", " << removedCount << " removed (degenerate)";
     infoMessages.push_back(msg.str());
+    // 변환 옵션 부모의 사면체 자식(`_TET4TOTET10`)은 부모 파트의 섹션(육면체 2차 ELFORM)에 설 수 없다 — 새 파트 · 섹션으로(2026-12-05 결정)
+    return moveFilletTetsToNewParts(newTetIds);
+}
+
+// ── fillet 새 파트(2026-12-05 · 사용자 결정 「새 파트 · 섹션으로 옮긴다」) ──────────────────────────────────────────
+// 원 *PART 묶음(제목 · Card 2 · 옵션 덧카드)을 줄들에서 찾는다. 옵션 덧카드 수 — CONTACT · PRINT · REPOSITION · FIELD · ATTACHMENT_NODES 1 ·
+// AVERAGED 0(Vol_I *PART 215905 ~). INERTIA(덧카드 3 · 4 — Card 6 은 IRCS 에 달렸다) · COMPOSITE · STACKED 같은 꼴은 묶음을 가르지 않고 why 에
+struct FtPartGroup { bool found = false; std::string kw; int fw = 10; std::vector<std::string> cards; std::string why; };
+static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) {
+    FtPartGroup g;
+    const int deckFw = deckFieldWidth(L);
+    for (size_t i = 0; i < L.size(); ++i) {
+        if (!deckscan::isKeywordLine(L[i])) continue;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
+        if (kw != "*PART" && kw.rfind("*PART_", 0) != 0) continue;
+        int extra = 0;
+        bool known = true;
+        if (kw != "*PART" && kw != "*PART_TITLE") {
+            std::istringstream ss(kw.substr(6));
+            std::string tok;
+            bool att = false;
+            while (std::getline(ss, tok, '_')) {
+                if (tok == "CONTACT" || tok == "PRINT" || tok == "REPOSITION" || tok == "FIELD") ++extra;
+                else if (tok == "ATTACHMENT") att = true;
+                else if (tok == "NODES" && att) { ++extra; att = false; }
+                else if (tok != "AVERAGED") known = false;
+            }
+            if (att) known = false;
+        }
+        const int fw = keywordFieldWidth(L[i], deckFw) == 20 ? 20 : 10;
+        std::vector<std::string> cards;   // 주석이 아닌 줄(빈 줄도 카드 — 빈 제목)
+        for (size_t j = i + 1; j < L.size() && !deckscan::isKeywordLine(L[j]); ++j) {
+            const size_t h = L[j].find_first_not_of(" \t\r");
+            if (h != std::string::npos && L[j][h] == '$') continue;
+            cards.push_back(L[j]);
+        }
+        if (!known) {   // 이 블록이 그 PID 를 정의하는지만 본다(첫 파트 — cur_scanPartVariantIds 와 같은 자리)
+            if (cards.size() >= 2 && deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) == pid) {
+                g.found = true;
+                g.kw = kw;
+                g.why = kw + " 의 카드 묶음 꼴을 가르지 못한다";
+                return g;
+            }
+            continue;
+        }
+        const size_t n = 2 + static_cast<size_t>(extra);
+        for (size_t a = 0; a + n <= cards.size(); a += n) {   // 모자란 마지막 묶음(끝 빈 줄 등)은 버린다
+            if (deckscan::fieldInt(deckscan::cardFields(cards[a + 1], fw), 0) != pid) continue;
+            g.found = true;
+            g.kw = kw;
+            g.fw = fw;
+            g.cards.assign(cards.begin() + static_cast<std::ptrdiff_t>(a), cards.begin() + static_cast<std::ptrdiff_t>(a + n));
+            return g;
+        }
+    }
+    return g;
+}
+
+// 카드의 앞 두 칸만 새 수로 — 고정폭(표준 10 칸)은 나머지 글을 바이트 그대로, 쉼표 꼴은 칸을 다시 잇는다, LONG(20 칸)은 칸마다 표준 10 칸으로
+// 다시 쓴다(새 블록은 표준 폭으로 지어 덱 쓰기가 덱 폭으로 넓힌다 — 10 자를 넘는 칸이면 빈 글자)
+static std::string ft_spliceTwo(const std::string& line, int fw, long long a, long long b) {
+    std::string body = line;
+    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+    if (body.find(',') != std::string::npos) {
+        const auto f = deckscan::cardFields(body, fw);
+        std::string out = std::to_string(a) + "," + std::to_string(b);
+        for (size_t k = 2; k < f.size(); ++k) out += "," + f[k];
+        return out;
+    }
+    std::ostringstream o;
+    o << std::setw(10) << a << std::setw(10) << b;
+    if (fw == 10) {
+        if (body.size() > 20) o << body.substr(20);
+        return o.str();
+    }
+    const auto f = deckscan::fieldsFixed(body, fw);
+    for (size_t k = 2; k < f.size(); ++k) {
+        if (f[k].size() > 10) return std::string();
+        o << std::setw(10) << f[k];
+    }
+    return o.str();
+}
+
+// 제목 뒤에 _TET10 — 표준 형식은 80 열 뒤를 버린다(Vol_I 19188) · 끝 빈칸을 떼고 74 바이트(UTF-8 글자 경계)까지 줄인 뒤 붙인다
+static std::string ft_tet10Title(std::string t) {
+    auto rstrip = [](std::string& x) { while (!x.empty() && (x.back() == ' ' || x.back() == '\t' || x.back() == '\r')) x.pop_back(); };
+    rstrip(t);
+    const size_t lim = 80 - 6;
+    if (t.size() > lim) {
+        size_t c = lim;
+        while (c > 0 && (static_cast<unsigned char>(t[c]) & 0xC0) == 0x80) --c;
+        t.resize(c);
+        rstrip(t);
+    }
+    return t + "_TET10";
+}
+
+bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
+    // 옮길 사면체 — 변환 옵션 부모에서 온 것(자식 키워드가 `_TET4TOTET10` 로 적힌 것) · 원 PID 차례
+    std::unordered_map<int, size_t> idx;
+    for (size_t i = 0; i < addedElements_.size(); ++i) idx[addedElements_[i].id] = i;
+    std::map<int, std::vector<size_t>> byPid;
+    for (int id : tetIds) {
+        if (!addedVariantKw_.count(id)) continue;
+        auto it = idx.find(id);
+        if (it == idx.end()) continue;
+        byPid[addedElements_[it->second].pid].push_back(it->second);
+    }
+    if (byPid.empty()) return true;
+    std::vector<std::vector<std::string>> addedLines;   // 앞 op 이 넣은 블록(줄로)
+    for (const auto& blk : addedKeywordBlocks_) {
+        std::vector<std::string> v;
+        std::istringstream in(blk);
+        for (std::string l; std::getline(in, l);) v.push_back(l);
+        addedLines.push_back(std::move(v));
+    }
+    std::vector<const std::vector<std::string>*> srcs{&rawLines_};
+    for (const auto& f : incl_.files) srcs.push_back(&f.lines);
+    for (const auto& v : addedLines) srcs.push_back(&v);
+    std::set<int> rigidMids;
+    for (const auto* L : srcs) for (int m : rsCollectRigidMids(*L)) rigidMids.insert(m);
+
+    for (const auto& [orig, kids] : byPid) {
+        auto made = filletTet10Part_.find(orig);
+        if (made == filletTet10Part_.end()) {
+            // 강체 · *PART_INERTIA — 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 쓰고(Vol_I *CONSTRAINED_RIGID_BODIES Remark 2) 박아 둔 질량 · 관성이
+            // 두 벌이 된다 — restack 과 같은 꼴로 거절(사용자 결정 F2-1 · 2026-12-05)
+            FtPartGroup g;
+            for (const auto* L : srcs) { g = ft_findPartGroup(*L, orig); if (g.found) break; }
+            const int mid = (g.found && g.why.empty()) ? deckscan::fieldInt(deckscan::cardFields(g.cards[1], g.fw), 2) : partMidAnywhere(orig);
+            if (mid > 0 && rigidMids.count(mid)) {
+                errorMessage_ = "fillet: PID " + std::to_string(orig) + " 는 *MAT_RIGID(MID " + std::to_string(mid) + ") 강체 파트입니다 —"
+                    " 사면체 자식을 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 씁니다."
+                    " fix_jacobian: false 로 끄거나 그 파트를 빼고 돌리십시오"
+                    " / cannot move fillet tetrahedra of a rigid part to a new part";
+                return false;
+            }
+            bool inertia = false;
+            for (const auto* L : srcs) inertia = inertia || rsHasPartInertia(*L, orig);
+            if (inertia) {
+                errorMessage_ = "fillet: PID " + std::to_string(orig) + " 에는 *PART_INERTIA 가 걸려 있습니다 — 그 카드의 질량·관성은 새 파트로"
+                    " 나눌 수 없습니다. fix_jacobian: false 로 끄거나 그 파트를 빼고 돌리십시오"
+                    " / cannot move fillet tetrahedra of a *PART_INERTIA part to a new part";
+                return false;
+            }
+            if (!g.found || !g.why.empty()) {
+                errorMessage_ = "fillet: 변환 옵션 육면체를 나눈 사면체 자식을 새 파트로 옮기려는데 PID " + std::to_string(orig) +
+                                (g.found ? " 의 " + g.why : " 의 *PART 카드를 찾지 못했다") +
+                                " — 새 파트의 MID 등을 원 파트대로 정할 수 없다 / cannot copy the *PART of PID " + std::to_string(orig);
+                return false;
+            }
+            int newPid = bumpId(maxPartId_, "파트 번호");
+            while (idOverflow_.empty() && partIdInUse(newPid)) newPid = bumpId(maxPartId_, "파트 번호");
+            const int newSec = bumpId(maxSectionId_, "섹션 번호");
+            const auto c2 = deckscan::cardFields(g.cards[1], g.fw);
+            const int origSec = deckscan::fieldInt(c2, 1);
+            std::string card2 = ft_spliceTwo(g.cards[1], g.fw, newPid, newSec);
+            if (card2.empty()) {
+                errorMessage_ = "fillet: PID " + std::to_string(orig) + " 의 *PART Card 2 에 10 자를 넘는 칸이 있어 새 파트로 베끼지 못한다";
+                return false;
+            }
+            // 새 섹션 — 원 섹션 Card 1 사본(SECID · ELFORM 만 — ELFORM 17 = 이 바이너리의 tet10 올림 기본) · `_TITLE` 이면 제목 뒤 _TET10.
+            // EFG · SPG · MISC 덧카드와 ELFORM 101 ~ 105 카드는 싣지 않는다(ELFORM 17 에 뜻이 없다 · Vol_I *SECTION_SOLID Card 2a ~ 2c)
+            std::string secBlock;
+            for (const auto* L : srcs) {
+                for (const auto& blk : cur_sectionBlocks(*L)) {
+                    if (blk.kw.rfind("*SECTION_SOLID", 0) != 0) continue;
+                    for (const auto& st : blk.sets) {
+                        if (st.id != origSec || st.a + blk.t >= blk.rows.size()) continue;
+                        const std::string c1 = ft_spliceTwo((*L)[blk.rows[st.a + blk.t]], blk.w, newSec, 17);
+                        if (c1.empty()) continue;
+                        if (blk.t) secBlock = "*SECTION_SOLID_TITLE\n" + ft_tet10Title((*L)[blk.rows[st.a]]) + "\n" + c1 + "\n";
+                        else secBlock = "*SECTION_SOLID\n" + c1 + "\n";
+                        break;
+                    }
+                    if (!secBlock.empty()) break;
+                }
+                if (!secBlock.empty()) break;
+            }
+            if (secBlock.empty()) {   // 원 섹션을 못 찾았다 — 맨 *SECTION_SOLID(새 SECID · 17)
+                std::ostringstream b;
+                b << "*SECTION_SOLID\n" << std::setw(10) << newSec << std::setw(10) << 17 << "\n";
+                secBlock = b.str();
+            }
+            std::string partBlock = g.kw + "\n" + ft_tet10Title(g.cards[0]) + "\n" + card2 + "\n";
+            for (size_t k = 2; k < g.cards.size(); ++k) partBlock += g.cards[k] + "\n";   // 옵션 덧카드(접촉 값 · 출력 · 더미 …)는 그대로
+            addedKeywordBlocks_.push_back(secBlock + partBlock);
+            made = filletTet10Part_.emplace(orig, std::make_pair(newPid, newSec)).first;
+            infoMessages.push_back("[fillet] 변환 옵션 육면체의 사면체 자식을 새 파트로 옮긴다 — PID " + std::to_string(orig) + " → PID " +
+                                   std::to_string(newPid) + "(SECID " + std::to_string(newSec) + " · ELFORM 17 · 제목 「" + ft_tet10Title(g.cards[0]) + "」)");
+        }
+        for (size_t k : kids) addedElements_[k].pid = made->second.first;
+        infoMessages.push_back("[fillet] 사면체 자식 " + std::to_string(kids.size()) + " 개 → PID " + std::to_string(made->second.first));
+    }
+    return true;
 }
 
 // ============================================================
