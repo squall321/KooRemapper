@@ -140,6 +140,7 @@ def server_texts() -> tuple[list[tuple[str, int, str]], dict[str, int], int]:
 
 # 그대로 두는 글 — (자리, 걸린 낱말, 그 글의 한 토막) → 까닭. 목록에 없는 해라체 · 해요체는 빨강이고, 아무 글에도 안 맞는 줄도 빨강이다.
 KEPT: dict[tuple[str, str, str], str] = {
+    ("modules/reports/bridges.py", "다대다", "다대다(소견)"): "명사 「다대다」(다 대 다 관계) — 끝맺음이 아니다",
 }
 
 # 아직 합쇼체로 옮기지 않은 파일(모듈 묶음마다 커밋하면서 줄인다 — 다 옮기면 이 칸을 없앤다). 여기 든 파일은 빨강을 미루되, 걸린 글이
@@ -147,11 +148,10 @@ KEPT: dict[tuple[str, str, str], str] = {
 PENDING: set[str] = {
     "main.py", "mcp_server/server.py", "modules/auto/drop.py", "modules/auto/services.py", "modules/campaigns/analysis_routes.py",
     "modules/campaigns/bundles.py", "modules/campaigns/routes.py", "modules/campaigns/services.py", "modules/changes/routes.py",
-    "modules/changes/services.py", "modules/corpus/services.py", "modules/jobs/routes.py", "modules/ontology/routes.py",
-    "modules/ontology/services.py", "modules/operations/routes.py", "modules/recipes/services.py", "modules/reports/bridges.py",
-    "modules/reports/routes.py", "modules/reports/services.py", "modules/sessions/part_title.py", "modules/sessions/routes.py",
-    "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py", "recipes/check.py", "recipes/recipe_kit.py",
-    "recipes/sandbox.py", "recipes/sandbox_main.py", "reports/bundle.py", "reports/cad_bundle.py", "reports/datahub.py",
+    "modules/changes/services.py", "modules/corpus/services.py", "modules/jobs/routes.py", "modules/operations/routes.py",
+    "modules/recipes/services.py", "modules/reports/routes.py", "modules/reports/services.py", "modules/sessions/part_title.py",
+    "modules/sessions/routes.py", "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py", "recipes/check.py",
+    "recipes/recipe_kit.py", "recipes/sandbox.py", "recipes/sandbox_main.py", "reports/bundle.py", "reports/cad_bundle.py", "reports/datahub.py",
     "reports/onto_package.py", "reports/parser.py", "reports/render_result.py", "reports/scenario.py", "runner/gmsh_probe.py",
     "runner/kooslurm_client.py", "runner/newline_audit.py", "runner/ontology_def.py", "runner/section_view.py", "runner/sp_core.py",
     "runner/stcx_client.py", "runner/surfmesh.py", "shared/auth.py", "shared/diagnostics.py", "shared/errors.py", "shared/features.py",

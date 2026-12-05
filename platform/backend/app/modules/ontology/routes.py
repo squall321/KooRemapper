@@ -136,8 +136,8 @@ async def list_tasks(
         "last_error": state.last_error if (state and user.is_system_admin) else None,
         "last_run_at": state.last_run_at if state else None,
         "reason": (None if rows else
-                   ("허브 수신이 꺼져 있다 — 아직 한 번도 받지 않았다"
-                    if not plm_sync.enabled() else "받았지만 과제가 없다")),
+                   ("허브 수신이 꺼져 있습니다 — 아직 한 번도 받지 않았습니다"
+                    if not plm_sync.enabled() else "받았지만 과제가 없습니다")),
     })
 
 
@@ -181,7 +181,7 @@ async def task_revisions(
     if await svc.task_exists(db, task_key):
         return ok({"task": task_key, "task_found": True, "revisions": [], "scope": label})
     return ok({"task": task_key, "task_found": False, "reason": "unknown_task", "revisions": [], "scope": label,
-               "hint": "list_tasks 로 정본 과제명을 먼저 찾으라 — 과제코드로도 검색된다(matched_by)"})
+               "hint": "list_tasks 로 정본 과제명을 먼저 찾으십시오 — 과제코드로도 검색됩니다(matched_by)"})
 
 
 # ── 리포트의 개정 ──────────────────────────────────────────────────────────
@@ -538,10 +538,10 @@ def _stopped_problems(stopped: dict[str, str], rows: list[OntoSyncState], cat: O
     at = {r.type_slug: r.last_run_at for r in rows}
     out = []
     for why, head, fix in (
-            ("not_in_list", f"받을 타입(KOORM_SP_CORE_TYPES={settings.sp_core_types or ''}) 밖이라 더 받지 않는다",
-             "받으려면 박스 설정 KOORM_SP_CORE_TYPES 에 넣는다(비우면 공개된 것 전부)"),
-            ("not_published", f"허브 카탈로그(판 {cat.revision if cat else '?'})에 없어 더 받지 않는다",
-             "허브가 공개를 거뒀거나 바꿨다 — 허브 관리자에게 확인한다")):
+            ("not_in_list", f"받을 타입(KOORM_SP_CORE_TYPES={settings.sp_core_types or ''}) 밖이라 더 받지 않습니다",
+             "받으려면 박스 설정 KOORM_SP_CORE_TYPES 에 넣으십시오(비우면 공개된 것 전부)"),
+            ("not_published", f"허브 카탈로그(판 {cat.revision if cat else '?'})에 없어 더 받지 않습니다",
+             "허브가 공개를 거뒀거나 바꿨습니다 — 허브 관리자에게 확인하십시오")):
         slugs = sorted(s for s, w in stopped.items() if w == why)
         if not slugs:
             continue
@@ -552,7 +552,7 @@ def _stopped_problems(stopped: dict[str, str], rows: list[OntoSyncState], cat: O
             when = f" — 마지막으로 받은 때 {seen[0]:%Y-%m-%d}"
             if seen[-1].date() != seen[0].date():
                 when += f" ~ {seen[-1]:%Y-%m-%d}"
-        out.append(f"멈춘 타입 {len(slugs)}개 — {head}(거울의 건수 · 상태는 그때 그대로다): {names}{when}. {fix}")
+        out.append(f"멈춘 타입 {len(slugs)}개 — {head}(거울의 건수 · 상태는 그때 그대로입니다): {names}{when}. {fix}")
     return out
 
 
@@ -585,9 +585,9 @@ async def run_sync(
     if got.get("result") == "ok":
         return ok(got, message="받았습니다.")
     if got.get("result") == "needs_check":
-        return ok(got, message="받았습니다 — 확인할 것이 있습니다(problems 를 보세요).")
+        return ok(got, message="받았습니다 — 확인할 것이 있습니다(problems 를 보십시오).")
     if got.get("types"):
-        return ok(got, message="멈췄습니다 — 끝까지 받은 타입은 반영됐습니다(types · error 를 보세요).")
+        return ok(got, message="멈췄습니다 — 끝까지 받은 타입은 반영됐습니다(types · error 를 보십시오).")
     raise HTTPException(status.HTTP_409_CONFLICT,
                         str(got.get("error")) + (f": {got['detail']}" if got.get("detail") else ""))
 

@@ -108,7 +108,7 @@ async def lock_reports(db, ids, *, wait: bool = True) -> set[str]:
             return set((await db.execute(stmt.with_for_update(nowait=True))).scalars().all())
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) == "55P03":          # lock_not_available
-            raise ReportsBusy("누가 지금 고치는 중인 리포트가 있다") from exc
+            raise ReportsBusy("누가 지금 고치는 중인 리포트가 있습니다") from exc
         raise
 
 
@@ -137,7 +137,7 @@ async def lock_revision_names(db, keys, *, wait: bool = True) -> None:
             for k in keys:
                 if not (await db.execute(text(
                         "select pg_try_advisory_xact_lock(hashtext('dynaforge.rev'), hashtext(:k))"), {"k": k})).scalar():
-                    raise ReportsBusy("누가 지금 고치는 중인 판이 있다")
+                    raise ReportsBusy("누가 지금 고치는 중인 판이 있습니다")
     if keys:
         db.info[_NAMES_HELD] = weakref.ref(db.sync_session.get_transaction())   # 이 트랜잭션은 이제 리포트를 기다리지 않는다
 
@@ -228,7 +228,7 @@ async def lock_supersedes(db, *, wait: bool = True) -> None:
     if wait:
         await db.execute(text("select pg_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))
     elif not (await db.execute(text("select pg_try_advisory_xact_lock(hashtext('dynaforge.supersedes'), 0)"))).scalar():
-        raise ReportsBusy("누가 지금 앞 판 줄을 고치는 중이다")
+        raise ReportsBusy("누가 지금 앞 판 줄을 고치는 중입니다")
 
 
 async def _edge(db, relation: str, src_type: str, src_key: str,
@@ -266,7 +266,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
     task_key = (task_key or "").strip()
     code = (code or "").strip()
     if not task_key or not code:
-        return {"ok": False, "error": "missing", "detail": "과제와 개정 코드가 둘 다 필요하다"}
+        return {"ok": False, "error": "missing", "detail": "과제와 개정 코드가 둘 다 필요합니다"}
     try:
         rev = parse_stage(code)
     except DataHubError as exc:
@@ -286,14 +286,14 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
     if str(report.id) not in locked and inspect(report).has_identity:
         # 읽은 뒤 그사이 지워졌다(지우기가 굳은 뒤 차례가 왔다) — 선을 넣으면 지운 리포트의 선이 남는다(0019 트리거는 지울 때 한 번
         # 돈다 — 재검토 11-12). DB 에 넣은 적 없는 손 객체(시험)는 잠글 것이 없어 지나간다.
-        return {"ok": False, "error": "report_gone", "detail": "리포트가 그사이 지워졌다"}
+        return {"ok": False, "error": "report_gone", "detail": "리포트가 그사이 지워졌습니다"}
     # ★사람이 끊은 리포트(11-11) — 기계 경로(인제스트 때 잇기 · 수동 메타 고침 · 자동 잇기)는 **다시 잇지 않는다**. 이 자리에서
     #   막아야 앞으로 생길 자동 경로도 같은 규칙을 지난다. 사람이 손으로 이으면(manual) 아래에서 기록을 지운다.
     marks = await unlink_rows(db, report.id)
     if marks and source != "manual":
         return {"ok": False, "error": "unlinked",
-                "detail": "사람이 이 리포트의 개정 연결을 끊었다 — 기계는 다시 잇지 않는다"
-                          "(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇는다)"}
+                "detail": "사람이 이 리포트의 개정 연결을 끊었습니다 — 기계는 다시 잇지 않습니다"
+                          "(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇습니다)"}
     live = (await db.execute(select(OntoRelation).where(
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.src_key == str(report.id), OntoRelation.deleted.is_(False))
@@ -305,7 +305,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         legacy = await _manual_revisions(db, [e.dst_key for e in others if not (e.properties or {}).get("link_source")])
         if any(_human_link(e.properties, e.dst_key, legacy) for e in others):
             return {"ok": False, "error": "kept_manual",
-                    "detail": "사람이 이 리포트를 다른 판에 확정했다 — 기계는 옮기지 않는다(사람이 다시 확정하거나 끊으면 바뀐다)"}
+                    "detail": "사람이 이 리포트를 다른 판에 확정했습니다 — 기계는 옮기지 않습니다(사람이 다시 확정하거나 끊으면 바뀝니다)"}
 
     # 과제 거울이 있으면 확인한다. **없다고 막지는 않는다** — 허브가 아직 없을 수 있고,
     # 그때 막으면 개정을 아예 못 붙인다. 대신 "확인 못 했다" 를 돌려준다.
@@ -315,7 +315,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
     unverified = task is None
 
     if supersedes and supersedes == key:
-        return {"ok": False, "error": "self_supersede", "detail": "자기를 앞 판으로 둘 수 없다"}
+        return {"ok": False, "error": "self_supersede", "detail": "자기를 앞 판으로 둘 수 없습니다"}
 
     if supersedes:
         await lock_supersedes(db)       # 앞 판 줄 잠금 — 리포트 행 다음 · 판 이름 앞(차례는 `lock_supersedes`)
@@ -327,7 +327,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         #   굳지 않은 선을 못 보고 고리를 굳혔다(F-11). 살아 있는 앞 판 선을 모두 따라간다(`_ancestors`)
         if key in await _ancestors(db, supersedes):
             return {"ok": False, "error": "cycle",
-                    "detail": f"{supersedes!r} 의 앞줄에 이미 {key!r} 가 있다"}
+                    "detail": f"{supersedes!r} 의 앞줄에 이미 {key!r} 가 있습니다"}
     obj = (await db.execute(
         select(OntoObject).where(OntoObject.type_slug == TYPE_REVISION,
                                  OntoObject.key == key)
@@ -342,7 +342,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
         try:
             await lock_reports(db, late)
         except ReportsBusy as exc:
-            return {"ok": False, "error": "busy", "detail": f"{exc} — 확정하지 않았다. 잠시 뒤 다시 한다"}
+            return {"ok": False, "error": "busy", "detail": f"{exc} — 확정하지 않았습니다. 잠시 뒤 다시 하십시오"}
         await _stamp_old_machine_lines(db, key)
     if marks:
         # 사람이 다시 잇는다 — 끊은 기록을 지운다(검사를 다 지난 뒤에 — 거절되면 기록이 남아야 한다). 같은 판의 기록을
@@ -442,7 +442,7 @@ async def set_revision(db, report: ImpactReport, *, task_key: str, code: str,
 
     return {"ok": True, "key": key, "rev_seq": props["rev_seq"],
             "task_unverified": unverified,
-            "detail": ("과제 거울이 없어 확인하지 못했다 — 허브 수신이 켜지면 확인된다"
+            "detail": ("과제 거울이 없어 확인하지 못했습니다 — 허브 수신이 켜지면 확인됩니다"
                        if unverified else "")}
 
 
@@ -528,7 +528,7 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
     code = str(((report.eng_meta or {}).get("dev_revision") or {}).get("code") or "").strip()
     if not task or not code:
         return {"ok": False, "error": "nothing_to_link",
-                "detail": "eng_meta 에 과제와 dev_revision.code 가 둘 다 있어야 한다"}
+                "detail": "eng_meta 에 과제와 dev_revision.code 가 둘 다 있어야 합니다"}
     # 과제·개정 기능이 꺼진 박스는 거울로 판정하지 않는다 — 거울에 과제가 남아 있어도 아래 「허브가 모르는 이름」 길로 예전 그대로
     # 잇는다(재검토 11-14 「항목 2」 1 — 판정한 결과를 보일 화면이 그 박스에는 없다).
     # ★판정(거울 · 별칭 읽기)은 리포트 행 잠금보다 먼저다 — 받기의 층 1 쓰기 · 별칭 붙이기 · 떼기는 리포트 행 · 판 이름을 잠그지 않아, 그
@@ -544,10 +544,10 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
     key, _how = _pick(found)
     if not key:
         return {"ok": False, "error": "undecided",
-                "detail": f"수동 메타의 과제 {task!r} 는 허브 과제와 맞는 데가 있지만 하나로 정해지지 않는다(여러 과제에 걸린다 · "
-                          "이름(label)만 같다 · 허브 과제와 맞는데 사람이 붙인 별칭은 거울에 없는 과제를 가리킨다) — 잇지 않았다(있던 "
-                          "선은 그대로 둔다). 과제 잇기 미리 보기가 이 이름을 후보로 보인다 — 사람이 고른다. 후보가 없으면(그만 쓴 "
-                          "과제만 맞는다) 못 붙임으로 보이고 고를 것이 없다 — 리포트의 개정 확정(손)으로 잇는다"}
+                "detail": f"수동 메타의 과제 {task!r} 는 허브 과제와 맞는 데가 있지만 하나로 정해지지 않습니다(여러 과제에 걸립니다 · "
+                          "이름(label)만 같습니다 · 허브 과제와 맞는데 사람이 붙인 별칭은 거울에 없는 과제를 가리킵니다) — 잇지 않았습니다(있던 "
+                          "선은 그대로 둡니다). 과제 잇기 미리 보기가 이 이름을 후보로 보입니다 — 사람이 고릅니다. 후보가 없으면(그만 쓴 "
+                          "과제만 맞습니다) 못 붙임으로 보이고 고를 것이 없습니다 — 리포트의 개정 확정(손)으로 이으십시오"}
     target = revision_key(key, code)
     # 리포트 행을 먼저 잠그고 그 뒤에 선을 읽는다(다른 모든 길과 같은 차례 — `lock_reports`). 이미 그 판에만 이어져 있으면 쓰지
     # 않는다 — 「이미 바르게 이은 선은 그대로 둔다」(자동 잇기의 `already` 와 같은 판정 · 같은 차례: 사람 선인지 보기 전에 가른다).
@@ -556,8 +556,8 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
         # 끊은 기록이 있으면 그 기록이 이긴다 — 선이 살아 있어도(손으로 만든 꼴) 「이미 이어져 있다」 로 지나가지 않는다(사용자 결정 12-03 —
         # 자동 잇기의 `skipped_unlinked` 와 같은 판정 · 예전엔 이 길만 `already` 였다). 거절 글은 `set_revision` 의 것과 같다
         return {"ok": False, "error": "unlinked",
-                "detail": "사람이 이 리포트의 개정 연결을 끊었다 — 기계는 다시 잇지 않는다"
-                          "(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇는다)"}
+                "detail": "사람이 이 리포트의 개정 연결을 끊었습니다 — 기계는 다시 잇지 않습니다"
+                          "(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇습니다)"}
     live = set((await db.execute(select(OntoRelation.dst_key).where(
         OntoRelation.relation == REL_MEASURED, OntoRelation.src_type == TYPE_REPORT,
         OntoRelation.src_key == str(report.id), OntoRelation.deleted.is_(False)))).scalars().all())
@@ -568,8 +568,8 @@ async def link_from_eng_meta(db, report: ImpactReport) -> dict:
         # 그것은 새로 잇는 리포트에만 쓴다(사용자 결정 12-03 「이미 이어진 것은 옮기지 않는다」 · F-12 — 자동 잇기의 `kept_merged` 와 같은
         # 판정). 메타를 다시 저장해도 그 자리에 남고 관리자가 「합친 과제 옮기기」 로 옮긴다
         return {"ok": False, "error": "kept_merged",
-                "detail": "이 리포트가 이어진 판의 과제를 허브가 합쳤거나 옮겼다 — 기계는 옮기지 않는다(관리자가 합친 과제 옮기기로 "
-                          "옮기거나 사람이 다시 확정한다)"}
+                "detail": "이 리포트가 이어진 판의 과제를 허브가 합쳤거나 옮겼습니다 — 기계는 옮기지 않습니다(관리자가 합친 과제 옮기기로 "
+                          "옮기거나 사람이 다시 확정합니다)"}
     return await set_revision(db, report, task_key=key, code=code, source=SOURCE_RULE)
 
 
@@ -610,7 +610,7 @@ async def mismatch(db, report: ImpactReport) -> dict | None:
     code = str((em.get("dev_revision") or {}).get("code") or "").strip()
     if not task or not code:
         return {"kind": "eng_meta_missing", "linked": linked,
-                "said": "이어진 개정은 있는데 수동 메타가 비었다"}
+                "said": "이어진 개정은 있는데 수동 메타가 비었습니다"}
     expected = revision_key(task, code)
     if expected == linked:
         return None
@@ -619,11 +619,11 @@ async def mismatch(db, report: ImpactReport) -> dict | None:
     now = await current_key(db, TYPE_TASK, task)
     if now != task and revision_key(now, code) == linked:
         return {"kind": "renamed", "linked": linked, "eng_meta": expected,
-                "said": f"수동 메타의 과제 {task!r} 는 허브에서 {now!r} 로 바뀌었다 — 이어진 개정은 옮겼다(수동 메타는 그대로 둔다)"}
+                "said": f"수동 메타의 과제 {task!r} 는 허브에서 {now!r} 로 바뀌었습니다 — 이어진 개정은 옮겼습니다(수동 메타는 그대로 둡니다)"}
     st = await task_state(db, task)
     if st["state"] == "merged" and revision_key(st["into"], code) == linked:
         return {"kind": "merged", "linked": linked, "eng_meta": expected,
-                "said": f"수동 메타의 과제 {task!r} 는 허브에서 {st['into']!r} 로 합쳐졌다 — 이어진 개정은 옮겼다(수동 메타는 그대로 둔다)"}
+                "said": f"수동 메타의 과제 {task!r} 는 허브에서 {st['into']!r} 로 합쳐졌습니다 — 이어진 개정은 옮겼습니다(수동 메타는 그대로 둡니다)"}
     # 수동 메타의 이름이 과제코드 · 별칭이고, 기계 잇기와 같은 판정(`exact_matches` · `_pick`)으로 풀리는 과제의 그 판에 이어져 있다 —
     # 글자는 달라도 어긋남이 아니다(11-12 — 예전엔 글자만 견줘 바르게 이은 선에 「다르다」 경고가 떴다). 이름이 엇갈리면(하나로 안
     # 풀리면) 여기서 걸리지 않아 아래 「다르다」 로 말한다 — 사람이 고른다.
@@ -631,7 +631,7 @@ async def mismatch(db, report: ImpactReport) -> dict | None:
     if key and revision_key(key, code) == linked:
         return None
     return {"kind": "differs", "linked": linked, "eng_meta": expected,
-            "said": "수동 메타와 이어진 개정이 다르다 — 관계가 정본이다"}
+            "said": "수동 메타와 이어진 개정이 다릅니다 — 관계가 정본입니다"}
 
 
 async def linked_revision(db, report: ImpactReport) -> dict | None:
@@ -750,10 +750,10 @@ async def resolve_task(db, free: str) -> tuple[str, str]:
 
 
 # 글자 그대로 맞은 원천 → 후보에 보일 근거
-_EXACT_WHY = {"exact": "과제명이 글자 그대로 같다", "task_code": "과제코드가 글자 그대로 같다",
-              "previous_key": "허브가 바꾼 옛 과제명이다", "alias": "사람이 붙인 별칭이 가리킨다",
-              "hub_alias": "허브 별칭이 글자 그대로 같다", "label": "이름(label)이 글자 그대로 같다",
-              "alias_missing": "사람이 붙인 별칭이 거울에 없는 과제를 가리킨다"}
+_EXACT_WHY = {"exact": "과제명이 글자 그대로 같습니다", "task_code": "과제코드가 글자 그대로 같습니다",
+              "previous_key": "허브가 바꾼 옛 과제명입니다", "alias": "사람이 붙인 별칭이 가리킵니다",
+              "hub_alias": "허브 별칭이 글자 그대로 같습니다", "label": "이름(label)이 글자 그대로 같습니다",
+              "alias_missing": "사람이 붙인 별칭이 거울에 없는 과제를 가리킵니다"}
 
 
 async def exact_matches(db, free: str) -> list[tuple[str, str]]:
@@ -838,9 +838,9 @@ async def resolve_confirm_task(db, free: str) -> dict:
     if key:
         return {"ok": True, "key": key, "how": how}
     cands, ambiguous = await candidates_for(db, free, found=found)
-    why = "둘 이상의 과제에 걸린다" if ambiguous or missing_alias(found) else "허브 과제에서 찾지 못했다"
+    why = "둘 이상의 과제에 걸립니다" if ambiguous or missing_alias(found) else "허브 과제에서 찾지 못했습니다"
     return {"ok": False, "error": "task_unresolved", "ambiguous": ambiguous, "candidates": cands[:5],
-            "detail": f"{free!r} — {why}(과제명 · 과제코드 · 옛 과제명 · 별칭으로 푼다). 후보에서 골라 다시 확정한다"}
+            "detail": f"{free!r} — {why}(과제명 · 과제코드 · 옛 과제명 · 별칭으로 풉니다). 후보에서 골라 다시 확정하십시오"}
 
 
 def missing_alias(found: list[tuple[str, str]]) -> str | None:
@@ -880,11 +880,11 @@ async def candidates_for(db, free: str, *, found: list[tuple[str, str]] | None =
             first = await _hub_task(db, await current_key(db, TYPE_TASK, k)) if hops else row
             out.append({"key": k, "label": first.label if first is not None else None, "rank": -1,
                         "why": f"사람이 붙인 별칭이 가리키는 과제 {k!r} 는 {dead_end_said(hops, hub_state(row))} — 저절로 잇지 "
-                               "않는다(별칭을 고치거나 살아 있는 과제로 확정한다)"})
+                               "않습니다(별칭을 고치거나 살아 있는 과제로 확정하십시오)"})
             continue
         if k in quiet:
             continue        # 그만 쓴 과제는 후보로 내지 않는다(새로 고르는 목록 — 다리와 같다)
-        why = _EXACT_WHY[how] + (f" — 사람이 붙인 별칭은 거울에 없는 과제 {stray!r} 를 가리킨다" if stray else "")
+        why = _EXACT_WHY[how] + (f" — 사람이 붙인 별칭은 거울에 없는 과제 {stray!r} 를 가리킵니다" if stray else "")
         out.append({"key": k, "label": labels.get(k), "why": why, "rank": -1})
     seen = {c["key"] for c in out}
     out += [c for c in await task_candidates(db, free, rows=rows) if c["key"] not in seen]
@@ -925,22 +925,22 @@ async def task_candidates(db, free: str, *, limit: int = 5,
         code = normalize(str((t.properties or {}).get("task_code") or ""))
         if code and code == norm:
             out.append({"key": t.key, "label": t.label, "task_code": (t.properties or {}).get("task_code"),
-                        "why": "과제코드가 구분기호만 다르다", "rank": 0})
+                        "why": "과제코드가 구분기호만 다릅니다", "rank": 0})
         elif normalize(t.key) == norm:
-            out.append({"key": t.key, "label": t.label, "why": "과제명이 구분기호만 다르다",
+            out.append({"key": t.key, "label": t.label, "why": "과제명이 구분기호만 다릅니다",
                         "rank": 1})
         elif normalize(t.label) == norm:
-            out.append({"key": t.key, "label": t.label, "why": "이름(label)이 구분기호만 다르다",
+            out.append({"key": t.key, "label": t.label, "why": "이름(label)이 구분기호만 다릅니다",
                         "rank": 2})
         elif norm and any(normalize(a) == norm for a in hub_aliases(t)):
-            out.append({"key": t.key, "label": t.label, "why": "허브 별칭이 구분기호만 다르다",
+            out.append({"key": t.key, "label": t.label, "why": "허브 별칭이 구분기호만 다릅니다",
                         "rank": 2})
         elif norm and norm in normalize(t.label):
-            out.append({"key": t.key, "label": t.label, "why": "이름(label)이 이 말을 품고 있다",
+            out.append({"key": t.key, "label": t.label, "why": "이름(label)이 이 말을 품고 있습니다",
                         "rank": 3})
         elif norm and code and norm in code:
             out.append({"key": t.key, "label": t.label, "task_code": (t.properties or {}).get("task_code"),
-                        "why": "과제코드가 이 말을 품고 있다", "rank": 4})
+                        "why": "과제코드가 이 말을 품고 있습니다", "rank": 4})
     out.sort(key=lambda c: (c["rank"], c["key"]))
     return out[:limit]
 
@@ -1112,7 +1112,7 @@ async def confirm_alias(db, *, alias: str, key: str, by: str = "", note: str = "
     """사람이 "이 문자열은 저 과제다" 를 적는다. **한 문자열은 한 과제만** 가리킨다."""
     alias, key = (alias or "").strip(), (key or "").strip()
     if not alias or not key:
-        return {"ok": False, "error": "missing", "detail": "문자열과 식별자가 둘 다 필요하다"}
+        return {"ok": False, "error": "missing", "detail": "문자열과 식별자가 둘 다 필요합니다"}
     found = (await db.execute(
         select(OntoAlias).where(OntoAlias.type_slug == type_slug,
                                 OntoAlias.alias == alias))).scalar_one_or_none()
@@ -1123,7 +1123,7 @@ async def confirm_alias(db, *, alias: str, key: str, by: str = "", note: str = "
         if now != key:
             # 조용히 갈아치우지 않는다 — 앞서 붙인 사람의 판단을 덮는 일이다.
             return {"ok": False, "error": "already_bound", "existing": now,
-                    "detail": f"{alias!r} 는 이미 {now!r} 에 붙어 있다 — 먼저 떼야 한다"}
+                    "detail": f"{alias!r} 는 이미 {now!r} 에 붙어 있습니다 — 먼저 떼야 합니다"}
         found.key = key
         # 지금 key 를 가리키게 된 때 — 붙인 때(confirmed_at)는 그대로. 과제 별칭은 판과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(`keyed_now`)
         found.keyed_at = await (keyed_now(db, key) if type_slug == TYPE_TASK else _clock(db))
@@ -1372,13 +1372,13 @@ async def link_report(db, report: ImpactReport) -> dict:
     if not st["enabled"]:
         # 기능이 꺼져 있으면 라우트처럼 하지 않는다(KOORM_ONTOLOGY=0 · 허브 설정 없음 — 검토 반영 11-11). 인제스트 때 잇기
         # (`_link_revision`)는 꺼져 있어도 돈다 — 다만 거울로 판정하지 않고 예전 그대로 글자 그대로 잇는다(`link_from_eng_meta`).
-        return {"scope": "reports", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있다 — {st['reason']}"}
+        return {"scope": "reports", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있습니다 — {st['reason']}"}
     try:
         if not await plm_sync.try_lock(db):
             await db.commit()          # 잠금 질의로 연 트랜잭션만 닫는다 — rollback 은 리포트 행을 만료시킨다
             return {"scope": "reports", "skipped": "busy",
-                    "detail": f"{plm_sync.LOCK_HOLDERS} 가운데 하나가 잠금을 쥐고 있어 이번엔 잇지 않았다 — 허브 받기가 "
-                              "켜져 있으면 다음 받기 뒤 자동 잇기가, 아니면 관리자 일괄 적용이 잇는다"}
+                    "detail": f"{plm_sync.LOCK_HOLDERS} 가운데 하나가 잠금을 쥐고 있어 이번엔 잇지 않았습니다 — 허브 받기가 "
+                              "켜져 있으면 다음 받기 뒤 자동 잇기가, 아니면 관리자 일괄 적용이 잇습니다"}
         async with db.begin_nested():
             got = await auto_link_tasks(db, report_ids=[rid])
         await db.commit()
@@ -1402,19 +1402,19 @@ async def remove_alias(db, *, alias: str, type_slug: str = TYPE_TASK) -> dict:
     """붙여 둔 별칭을 뗀다. 없으면 **없다고 말한다**(조용히 성공하지 않는다)."""
     alias = (alias or "").strip()
     if not alias:
-        return {"ok": False, "error": "missing", "detail": "뗄 문자열이 필요하다"}
+        return {"ok": False, "error": "missing", "detail": "뗄 문자열이 필요합니다"}
     found = (await db.execute(
         select(OntoAlias).where(OntoAlias.type_slug == type_slug,
                                 OntoAlias.alias == alias))).scalar_one_or_none()
     if found is None:
-        return {"ok": False, "error": "not_found", "detail": f"{alias!r} 에 붙은 것이 없다"}
+        return {"ok": False, "error": "not_found", "detail": f"{alias!r} 에 붙은 것이 없습니다"}
     was = found.key
     await db.delete(found)
     await db.flush()
     # ⚠**이미 이어 둔 개정은 건드리지 않는다.** 별칭은 "다음부터 이렇게 붙여라" 는 규칙이고,
     #   과거에 그 규칙으로 붙인 것은 사람이 확정한 사실이다. 함께 끊으면 되돌릴 수 없다.
     return {"ok": True, "alias": alias, "was": was,
-            "detail": "이미 이어 둔 개정은 그대로 둔다 — 끊으려면 리포트마다 해제한다"}
+            "detail": "이미 이어 둔 개정은 그대로 둡니다 — 끊으려면 리포트마다 해제하십시오"}
 
 
 async def unlink_revision(db, report: ImpactReport, *, by: str = "") -> dict:
@@ -1437,7 +1437,7 @@ async def unlink_revision(db, report: ImpactReport, *, by: str = "") -> dict:
                                    OntoRelation.deleted.is_(False))
         .execution_options(populate_existing=True))).scalars().all()
     if not edges:
-        return {"ok": False, "error": "not_linked", "detail": "이어진 개정이 없다"}
+        return {"ok": False, "error": "not_linked", "detail": "이어진 개정이 없습니다"}
     keys = sorted({e.dst_key for e in edges})
     at = _now()
     for e in edges:
@@ -1445,8 +1445,8 @@ async def unlink_revision(db, report: ImpactReport, *, by: str = "") -> dict:
         e.properties = {**(e.properties or {}), "unlinked_by": by or "", UNLINK_MARK: at}
     await db.flush()
     return {"ok": True, "was": keys, "unlinked_by": by or "", "unlinked_at": at,
-            "detail": "개정 객체는 남긴다 — 다른 리포트가 달려 있거나 줄의 가운데일 수 있다. 끊은 기록을 남겼다 — 자동 잇기 · "
-                      "수동 메타 고침이 다시 잇지 않는다(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇는다)"}
+            "detail": "개정 객체는 남깁니다 — 다른 리포트가 달려 있거나 줄의 가운데일 수 있습니다. 끊은 기록을 남겼습니다 — 자동 잇기 · "
+                      "수동 메타 고침이 다시 잇지 않습니다(손으로 다시 잇거나 끊은 기록을 지우면 다시 잇습니다)"}
 
 
 # ── 사람이 끊은 기록 (11-11 사용자 결정 「끊은 것을 기록해 자동이 건너뛴다」) ───────────
@@ -1486,12 +1486,12 @@ async def clear_unlink(db, report: ImpactReport) -> dict:
     await lock_reports(db, [report.id])
     marks = await unlink_rows(db, report.id)
     if not marks:
-        return {"ok": False, "error": "not_unlinked", "detail": "끊은 기록이 없다"}
+        return {"ok": False, "error": "not_unlinked", "detail": "끊은 기록이 없습니다"}
     was = sorted({m.dst_key for m in marks})
     for m in marks:
         await db.delete(m)
     await db.flush()
-    return {"ok": True, "was": was, "detail": "끊은 기록을 지웠다 — 자동 잇기가 이 리포트를 다시 본다"}
+    return {"ok": True, "was": was, "detail": "끊은 기록을 지웠습니다 — 자동 잇기가 이 리포트를 다시 봅니다"}
 
 
 # ── 개정 간 비교 ───────────────────────────────────────────────────────────
@@ -1523,9 +1523,9 @@ async def compare(db, task_key: str, *, scope=None) -> dict:
     if not line:
         if await task_exists(db, task_key):
             return {"task": task_key, "task_found": True, "revisions": [],
-                    "note": "이 과제는 있으나 이어진 개정이 없다"}
+                    "note": "이 과제는 있으나 이어진 개정이 없습니다"}
         return {"task": task_key, "task_found": False, "reason": "unknown_task", "revisions": [],
-                "hint": "list_tasks 로 정본 과제명을 먼저 찾으라 — 과제코드로도 검색되고 matched_by 로 무엇으로 걸렸는지 온다"}
+                "hint": "list_tasks 로 정본 과제명을 먼저 찾으십시오 — 과제코드로도 검색되고 matched_by 로 무엇으로 걸렸는지 옵니다"}
 
     ids = sorted({rid for r in line for rid in r["reports"]})
     rows = {}
@@ -1725,8 +1725,8 @@ def hub_state(row: OntoObject | None) -> str:
 
 
 # 끝이 살아 있지 않은 처지를 사람 말로 — 별칭의 끝(과제 · 코어 다리 후보의 까닭)이 쓴다(`dead_end_said`)
-STATE_SAID = {"gone": "허브에서 지워졌다", "unknown": "받은 적이 없다", "moved": "허브가 다른 타입으로 옮겼다",
-              "hidden": "이 자격으로는 안 보인다", "merged": "합쳐졌는데 합친 곳이 살아 있지 않다"}
+STATE_SAID = {"gone": "허브에서 지워졌습니다", "unknown": "받은 적이 없습니다", "moved": "허브가 다른 타입으로 옮겼습니다",
+              "hidden": "이 자격으로는 안 보입니다", "merged": "합쳐졌는데 합친 곳이 살아 있지 않습니다"}
 
 
 def dead_end_said(hops: list[str], state: str) -> str:
@@ -1738,7 +1738,7 @@ def dead_end_said(hops: list[str], state: str) -> str:
         return STATE_SAID.get(state, state)
     path = " → ".join(repr(k) for k in hops)
     if state == "merged":
-        return f"{path} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않는다(돌거나 너무 길다)"
+        return f"{path} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않습니다(돌거나 너무 깁니다)"
     return f"{path} 로 합쳐졌고 {hops[-1]!r} 는 {STATE_SAID.get(state, state)}"
 
 
@@ -1952,13 +1952,13 @@ async def move_task_revisions(db, from_key: str, to_key: str, *, by: str = "", r
         await lock_revision_names(db, names, wait=wait)
         revs = await _task_revisions(db, [from_key], before=before, since=since)
         if [r.key for r in revs] != [k for k, _ in first]:
-            raise ReportsBusy("옮길 판이 그새 달라졌다")
+            raise ReportsBusy("옮길 판이 그새 달라졌습니다")
         await lock_reports(db, set(await _reports_on(db, names)) - held)
         if not wait:
             await _lock_aliases_nowait(db, from_key)
     except ReportsBusy as exc:
         done["deferred"] = True
-        done["detail"] = f"{exc} — 이번엔 옮기지 않았다"
+        done["detail"] = f"{exc} — 이번엔 옮기지 않았습니다"
         return done
     # 이번에 함께 옮겨 가는 판의 옛 key → 새 key — 앞 판이 아직 옛 이름이어도(key 차례로 옮긴다) 같은 판인지 가릴 수 있다
     going = {r.key: revision_key(to_key, _rev_code(r.key, r.properties)) for r in revs}
@@ -2048,7 +2048,7 @@ async def _lock_aliases_nowait(db, key: str) -> None:
                              .with_for_update(nowait=True))
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) == "55P03":          # lock_not_available
-            raise ReportsBusy("누가 지금 그 과제의 별칭을 고치는 중이다") from exc
+            raise ReportsBusy("누가 지금 그 과제의 별칭을 고치는 중입니다") from exc
         raise
 
 
@@ -2116,14 +2116,14 @@ async def move_merged_task(db, key: str, *, by: str = "", note: str = "") -> dic
     row = await _hub_task(db, (key or "").strip())
     if row is not None and row.deleted and row.moved_to and not row.merged_into and not row.hidden:
         return {"ok": False, "error": "moved_type", "moved_to": row.moved_to,
-                "detail": f"허브가 {key!r} 를 다른 타입({row.moved_to})으로 옮겼다 — 우리 개정은 과제(plm_task)에만 매달려 한 번에 옮기지 "
-                          "않는다. 그쪽의 맞는 과제로 판을 다시 확정하거나(set_report_revision) 별칭을 고친다(confirm_task_alias)"}
+                "detail": f"허브가 {key!r} 를 다른 타입({row.moved_to})으로 옮겼습니다 — 우리 개정은 과제(plm_task)에만 매달려 한 번에 옮기지 "
+                          "않습니다. 그쪽의 맞는 과제로 판을 다시 확정하거나(set_report_revision) 별칭을 고치십시오(confirm_task_alias)"}
     if row is None or not row.deleted or not row.merged_into or row.hidden:
-        return {"ok": False, "error": "not_merged", "detail": f"{key!r} 는 허브에서 합쳐진 과제가 아니다"}
+        return {"ok": False, "error": "not_merged", "detail": f"{key!r} 는 허브에서 합쳐진 과제가 아닙니다"}
     into, end = await _merge_end(db, row.merged_into)
     if end is None or end.deleted:
         return {"ok": False, "error": "target_gone", "into": into,
-                "detail": f"합쳐진 곳 {into!r} 도 허브에 살아 있지 않다 — 옮길 곳이 없다"}
+                "detail": f"합쳐진 곳 {into!r} 도 허브에 살아 있지 않습니다 — 옮길 곳이 없습니다"}
     # 이 key 가 허브가 바꾼 옛 이름을 다시 쓴 것이면 그 이름 바뀜을 처음 받은 때부터 생긴 것만 — 앞의 것은 이름 바뀜의 것이다(받기 반영이
     # 옮긴다 · 목록 `merged_tasks` 와 같은 규칙, 사용자 결정 12-04)
     renamed = (await _task_renames(db, [row.key])).get(row.key)
@@ -2131,7 +2131,7 @@ async def move_merged_task(db, key: str, *, by: str = "", note: str = "") -> dic
                                     wait=False, since=renamed[1] if renamed else None)
     if got["deferred"]:
         return {"ok": False, "error": "busy", "into": into,
-                "detail": f"{got['detail']}. 잠시 뒤 다시 누른다"}
+                "detail": f"{got['detail']}. 잠시 뒤 다시 누르십시오"}
     return {"ok": True, **got}
 
 
@@ -2209,8 +2209,8 @@ async def reflect_after_sync(db) -> dict:
             # 미룬 수는 이번 받기에서 옮길 것이 있던 과제만 — 이미 다 옮긴 옛 이름 바뀜까지 세어 알림이 부풀었다(최종 검토 12-04)
             out["deferred"] = len(pending)
             if ends:
-                out["bridge_ends_error"] = (f"리포트 행을 {REFLECT_LOCK_TIMEOUT} 안에 잠그지 못했다 — 누가 그 리포트를 고치는 중이라 "
-                                            "이번 받기는 미뤘다")
+                out["bridge_ends_error"] = (f"리포트 행을 {REFLECT_LOCK_TIMEOUT} 안에 잠그지 못했습니다 — 누가 그 리포트를 고치는 중이라 "
+                                            "이번 받기는 미뤘습니다")
             renamed, ends = [], []
     if ends:
         moved = await bridges.follow_renamed_ends(db, [i for i, _ in ends])     # 판 이름을 쥐기 전에 — 잠근 뒤 다시 읽고 옮긴다

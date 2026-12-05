@@ -264,7 +264,7 @@ async def main():
                   # 11-11 — 끊은 기록 지우기 도구가 길까지 닿는다(이 리포트는 끊은 적이 없다 — 없다고 거절해야 한다)
                   nocut = await s.call_tool("clear_report_unlink", {"report_id": rid})
                   chk("clear_report_unlink — 끊은 기록이 없으면 **거절한다**(조용히 성공하지 않는다)",
-                      bool(nocut.isError) and "끊은 기록이 없다" in str(nocut.content), str(nocut.content)[:200])
+                      bool(nocut.isError) and "끊은 기록이 없" in str(nocut.content), str(nocut.content)[:200])
                   # ── 받은 것 보기(10-30 — SP 받는 쪽 전부) ──────────────────
                   ot = S._data(await s.call_tool("ontology_types", {}))
                   chk("ontology_types — 타입마다 정의와 상태별 건수",

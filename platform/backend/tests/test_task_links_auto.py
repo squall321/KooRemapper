@@ -1596,7 +1596,7 @@ async def test_an_alias_follows_a_renamed_task_and_a_merged_one_but_not_a_delete
         r3 = await _rep(db, s, project=word3, code="dv1")
         entry3 = (await onto.plan_task_links(db, scope=ImpactReport.id.in_([r3.id])))["plan"][0]
         assert (entry3["verdict"], entry3["alias_missing"]) == ("proposal", d), entry3
-        assert [c["key"] for c in entry3["candidates"]] == [d] and "허브에서 지워졌다" in entry3["candidates"][0]["why"], entry3
+        assert [c["key"] for c in entry3["candidates"]] == [d] and "허브에서 지워졌습니다" in entry3["candidates"][0]["why"], entry3
         assert (await onto.auto_link_tasks(db, report_ids=[r3.id]))["linked"] == 0
     finally:
         await db.rollback()

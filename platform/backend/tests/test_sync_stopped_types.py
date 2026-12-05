@@ -84,7 +84,7 @@ async def test_the_sync_state_flags_a_stopped_type_and_says_so(db, monkeypatch):
         lines = [p for p in d["problems"] if p.startswith("멈춘 타입")]
         assert len(lines) == 1, d["problems"]
         assert outside in lines[0] and "KOORM_SP_CORE_TYPES" in lines[0] and "마지막으로 받은 때" in lines[0], lines[0]
-        assert inside not in lines[0].split("그대로다): ", 1)[1], "받을 타입은 멈춘 타입 이름에 들지 않는다"
+        assert inside not in lines[0].split("그대로입니다): ", 1)[1], "받을 타입은 멈춘 타입 이름에 들지 않는다"
     finally:
         await db.execute(delete(OntoSyncState).where(OntoSyncState.type_slug.in_([inside, outside])))
         await db.execute(delete(User).where(User.id == u.id))

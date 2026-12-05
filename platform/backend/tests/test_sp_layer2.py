@@ -1043,7 +1043,7 @@ async def test_hub_and_our_aliases_are_searched_and_resolved(db):
         assert await onto.resolve_task(db, f"OLD-{t}") == ("", "")
         cands, ambiguous = await onto.candidates_for(db, f"OLD-{t}")
         assert ambiguous and [(c["key"], c["why"]) for c in cands][:2] == \
-            [(t2, "사람이 붙인 별칭이 가리킨다"), (t1, "허브 별칭이 글자 그대로 같다")], cands
+            [(t2, "사람이 붙인 별칭이 가리킵니다"), (t1, "허브 별칭이 글자 그대로 같습니다")], cands
     finally:
         await db.rollback()
 
@@ -1349,7 +1349,7 @@ async def test_a_move_whose_revisions_changed_meanwhile_says_so_and_moves_on_the
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             r = await c.post(f"{P}/ontology/merged-tasks/{a}/move", json={})
             msg = r.json()["message"]
-            assert slipped and r.status_code == 409 and msg.startswith("busy: ") and "달라졌다" in msg, (r.status_code, r.text[:300])
+            assert slipped and r.status_code == 409 and msg.startswith("busy: ") and "달라졌습니다" in msg, (r.status_code, r.text[:300])
             assert "고치는 중" not in msg, f"일어나지 않은 까닭을 댔다: {msg}"
             again = await c.post(f"{P}/ontology/merged-tasks/{a}/move", json={})
             assert again.status_code == 200 and again.json()["data"]["revisions"] == 2, again.text[:300]

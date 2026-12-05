@@ -281,7 +281,7 @@ def test_a_stray_alias_never_draws_a_line_and_its_end_leads_the_candidates():
     객체가 글자 그대로 맞음 → 별칭의 끝 · 그 객체(까닭에 별칭의 끝) ③ 아무것도 안 맞음 → 별칭의 끝만 ④ 살아 있는 객체가 느슨하게만 맞음 →
     별칭의 끝 · 느슨한 것. 응답의 규칙 설명(`RULE_TEXT`)이 이 꼴을 말한다 — 동작을 바꾸면 그 글도 함께 바꾼다."""
     stray = {"Frame": "GONE"}
-    dead = ("GONE", br._WHY_DEAD_END.format(key="GONE", said="받은 적이 없다"), "unknown")
+    dead = ("GONE", br._WHY_DEAD_END.format(key="GONE", said="받은 적이 없습니다"), "unknown")
 
     def opts(m):
         return [(o["key"], o["why"], o.get("dst_state")) for o in m["options"]]
@@ -296,7 +296,7 @@ def test_a_stray_alias_never_draws_a_line_and_its_end_leads_the_candidates():
     d = br.match(_pool(objs={"L": "frame"}, stray=stray), "Frame")
     assert d["verdict"] == "candidates" and opts(d) == [dead, ("L", br._WHY_SAME["label"], None)], d
     assert "따라갈 곳이 없으면(지워짐 · 받은 적 없음 · 옮김) 그 글로는 규칙 선을 긋지 않고 그 끝을 까닭 · dst_state 와 함께 후보 맨 " \
-           "앞에 낸다" in br.RULE_TEXT, "규칙 설명이 별칭의 끝을 말하지 않는다"
+           "앞에 냅니다" in br.RULE_TEXT, "규칙 설명이 별칭의 끝을 말하지 않는다"
     many = _pool(objs={f"F{i}": f"Frame {i}" for i in range(9)}, stray=stray)
     e = br.match(many, "Frame")
     assert len(e["options"]) == br.CANDIDATES_PER_OBJECT and e["options"][0]["key"] == "GONE" and e["more"] == 9 - 4, e
@@ -1177,7 +1177,7 @@ async def test_rest_attach_survives_a_bridge_failure(db, monkeypatch):
         assert r.status_code == 200, r.text[:400]
         got = r.json()["data"]
         assert got["bridges"] == {"error": "RuntimeError: 다리 계획이 깨졌다(시험)"} and got["counts"]["loaded"]["cae_part"] == 23
-        assert "코어 다리를 못 지었다" in r.json()["message"]
+        assert "코어 다리를 못 지었습니다" in r.json()["message"]
     finally:
         await _drop(db, u)
 
@@ -1473,7 +1473,7 @@ async def test_a_write_queued_behind_a_report_delete_is_a_404_and_writes_nothing
             gate.set()
             await asyncio.wait_for(td, 30)
             r = await asyncio.wait_for(tw, 30)
-        assert r.status_code == 404 and "지워졌다" in r.json()["message"], (r.status_code, r.text[:400])
+        assert r.status_code == 404 and "지워졌" in r.json()["message"], (r.status_code, r.text[:400])
         assert await _count(db, ImpactReport, ImpactReport.id == rid) == 0
         assert before and await _package_files(db, sid, rid) == [] and _disk_files(uid, sid, rid) == [], \
             "지운 리포트의 꾸러미 파일(행 · 디스크)이 남았다"
@@ -2361,7 +2361,7 @@ async def test_a_stray_alias_turns_an_exact_line_into_a_candidate(db, mirror):
         view = (await svc.ontology_view(db, rep))["bridges"]
         c = next(x for x in view["candidates"] if x["src_key"] == "part/3")
         assert [(o["key"], o.get("dst_state")) for o in c["options"]][:2] == [(gone[1], "unknown"), ("cbt:pcb", None)], c
-        assert c["options"][1]["why"] == br._WHY_STRAY.format(key=gone[1]) + "(이름)" and "받은 적이 없다" in c["options"][0]["why"]
+        assert c["options"][1]["why"] == br._WHY_STRAY.format(key=gone[1]) + "(이름)" and "받은 적이 없습니다" in c["options"][0]["why"]
         hit = br.match(await br._pool(db, "part"), "CBT Holder")
         assert hit["verdict"] == "candidates" and [o["key"] for o in hit["options"]] == ["cbt:holder", "cbt:holder-new"], hit
     finally:
@@ -2394,7 +2394,7 @@ async def test_an_alias_follows_a_merged_core_object_and_a_deleted_end_is_a_cand
         dead = br.match(pool, "PKG\\PKG 5")
         assert dead["verdict"] == "candidates" and [(o["key"], o["label"], o["dst_state"]) for o in dead["options"]][:1] == \
             [("cbt:deleted-end", "지운 것", "gone")], dead
-        assert "허브에서 지워졌다" in dead["options"][0]["why"]
+        assert "허브에서 지워졌습니다" in dead["options"][0]["why"]
         await svc.attach_ontology(db, rep, FIX.read_bytes())         # part/14 = PKG\\PKG 2 · part/7 = PKG\\PKG 5
         assert ("part/14", "cbt:merged-into") in await _lines(db, rep.id), "합친 곳으로 따라간 별칭이 규칙 선이 아니다"
         view = (await svc.ontology_view(db, rep))["bridges"]
@@ -2426,8 +2426,8 @@ async def test_an_alias_end_merged_into_a_dead_object_is_a_merged_candidate_that
         db.add(OntoAlias(type_slug="part", alias="별칭 갈 곳 없음", key="cbt:mfrom-b", source="manual", confirmed_by="test", note=TAG))
         await db.commit()
         pool = await br._pool(db, "part")
-        for text, key, label, tail in (("별칭 갈 곳 지움", "cbt:mfrom-a", "합쳐진 것 A", "'cbt:mto-gone' 는 허브에서 지워졌다"),
-                                       ("별칭 갈 곳 없음", "cbt:mfrom-b", "합쳐진 것 B", "'cbt:mto-never' 는 받은 적이 없다")):
+        for text, key, label, tail in (("별칭 갈 곳 지움", "cbt:mfrom-a", "합쳐진 것 A", "'cbt:mto-gone' 는 허브에서 지워졌습니다"),
+                                       ("별칭 갈 곳 없음", "cbt:mfrom-b", "합쳐진 것 B", "'cbt:mto-never' 는 받은 적이 없습니다")):
             got = br.match(pool, text)
             head = got["options"][0]
             assert got["verdict"] == "candidates" and (head["key"], head["label"], head["dst_state"]) == (key, label, "merged"), got
@@ -2454,9 +2454,9 @@ def test_follow_keeps_every_key_it_passed_and_the_last_dead_row():
     loop = {"A": Row("A", "B"), "B": Row("B", "A")}
     end, path, last = br._follow("A", {}, {}, loop)
     assert (end, path, last.key) == (None, ["A", "B", "A"], "B")
-    assert br.dead_end_said(path[1:], br.hub_state(last)).endswith("살아 있는 끝에 닿지 않는다(돌거나 너무 길다)")
+    assert br.dead_end_said(path[1:], br.hub_state(last)).endswith("살아 있는 끝에 닿지 않습니다(돌거나 너무 깁니다)")
     end, path, last = br._follow("Z", {}, {}, dead)
-    assert (end, path, last) == (None, ["Z"], None) and br.dead_end_said(path[1:], br.hub_state(last)) == "받은 적이 없다"
+    assert (end, path, last) == (None, ["Z"], None) and br.dead_end_said(path[1:], br.hub_state(last)) == "받은 적이 없습니다"
 
 
 # ── 사람 다리 선의 끝 — key 만 바뀌면 따라가고, 지워지거나 합쳐지거나 옮겨지면 남아서 dst_state 로 말한다(사용자 결정 D10 ②) ─────────
