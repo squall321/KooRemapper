@@ -11,6 +11,7 @@
 #include "remesh/PatchExtractor.h"
 #include "remesh/RemeshOrchestrator.h"
 #include "remesh/LocalImproveRemesher.h"
+#include "remesh/TetCheck.h"   // 쓰기 전 관문(2026-12-05)
 #include "remesh/TetGenRemesher.h"
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
@@ -334,6 +335,8 @@ int runTetRemesh(const std::string& configPath,
     console.success("Loaded " + std::to_string(mesh.getNodeCount()) + " nodes, " +
                    std::to_string(mesh.getElementCount()) + " elements");
     const auto shellsRead = shellFingerprint(mesh);
+    // 쓰기 전 관문(아래)이 견줄 입력 값 — 메시를 바꾸기 전에 잰다(report_only 는 쓰지 않으니 재지 않는다)
+    const TetMeshStats statsRead = cfg.reportOnly ? TetMeshStats{} : tetMeshStats(mesh);
     if (splitDeck && !cfg.reportOnly) {
         // 이 op 은 리더가 본 메시만 다시 쓴다 — 메시가 인클루드 안에만 있으면 **빈 덱**이 나간다(실측 rc 0). 주 덱에 메시가
         // 있으면 그것을 고치되 인클루드 안의 메시·카드는 산출에 없다고 말한다.
@@ -413,6 +416,8 @@ int runTetRemesh(const std::string& configPath,
     // 인클루드에 이미 있는 번호 위로 낸다 · 스칼라 절점(`*NODE_SCALAR` — 리더가 담지 않는다)의 번호 위로도(셋째 묶음)
     orch.setIdFloor(std::max(inclMax.node, KooRemapper::scalarNodeMaxIdFile(cfg.model)), inclMax.elem);
     RemeshSummary summary;
+    int skinBadPatches = 0;               // 쓰기 전 관문 ③ — 산출에 든 패치 가운데 끼운 뒤 겉면이 달라진 것
+    long long skinAdded = 0, skinMissing = 0;
     if (cfg.reportOnly) {
         console.info("Report-only mode: scanning quality, no mesh changes will be written.");
         summary = orch.report(mesh);
@@ -436,6 +441,15 @@ int runTetRemesh(const std::string& configPath,
         } else if (!ires.perIteration.empty()) {
             summary = ires.perIteration.back();
         }
+        // 관문 ③ 은 산출에 든 반복까지 — 가장 나은 판으로 되돌렸으면 그 반복까지, 아니면 모든 반복
+        {
+            const int last = (iopts.keepBest && ires.bestIteration >= 0) ? ires.bestIteration : (int)ires.perIteration.size() - 1;
+            for (int i = 0; i <= last && i < (int)ires.perIteration.size(); ++i) {
+                skinBadPatches += ires.perIteration[i].skinBadPatches;
+                skinAdded += ires.perIteration[i].skinAdded;
+                skinMissing += ires.perIteration[i].skinMissing;
+            }
+        }
         std::cout << "\n";
         console.header("Iterative Driver Result");
         console.keyValue("Iterations run",     std::to_string(ires.iterationsRun));
@@ -456,6 +470,9 @@ int runTetRemesh(const std::string& configPath,
         }
     } else {
         summary = orch.run(mesh);
+        skinBadPatches = summary.skinBadPatches;
+        skinAdded = summary.skinAdded;
+        skinMissing = summary.skinMissing;
     }
     // 새 번호가 정수 상한을 넘게 되는 덱은 쓰지 않는다(발급이 그 패치에서 멈췄다 — 메시는 반만 바뀌었을 수 있다)
     if (!orch.idError().empty()) {
@@ -513,6 +530,20 @@ int runTetRemesh(const std::string& configPath,
                               "target_pids · element_ids 로 그 파트를 빼거나 나눠 돌린다(D17)");
                 return 1;
             }
+        }
+        // ★쓰기 전 관문(2026-12-05 · δ8b · 사용자 결정 「둔다」) — ① 부호 부피 합이 입력과 같다(상대 1e-7 · 기준 입력의 Σ|V|) ② 한 면을
+        //   셋 이상의 사면체가 쓰지 않는다 ③ 패치마다 끼운 뒤 겉면이 패치 겉면 그대로다. 어긋나면 쓰지 않는다(rc 1). 패치마다 검증
+        //   (RemeshOrchestrator)이 백엔드 산출을 끼우기 전에 막지만, 이 관문은 끼운 뒤의 메시를 처음 값과 따로 다시 잰다(패치 사이 ·
+        //   번호 맞추기 · 입력부터 어긋난 덱까지). 사면체 = 절점 넷이 서로 다른 TET4(tests 의 stats 와 같다)
+        {
+            const TetMeshStats statsNow = tetMeshStats(mesh);
+            const WriteGate gate = checkBeforeWrite(statsRead, statsNow, skinBadPatches, skinAdded, skinMissing);
+            if (!gate.ok) {
+                console.error("쓰기 전 관문 — 리메시 산출이 입력과 어긋나 쓰지 않는다(backend " + std::string(backend->name()) +
+                              (fallback ? std::string(" · fallback ") + fallback->name() : std::string()) + "): " + gate.describe());
+                return 1;
+            }
+            console.info("쓰기 전 관문 통과 — " + gate.describe());
         }
         KFileWriter writer;
         writer.setNewline(KooRemapper::deck_newline::detect(modelOrig));   // 원본 덱의 개행

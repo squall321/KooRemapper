@@ -186,6 +186,90 @@ PatchCheck checkPatchResult(const RemeshTask& task, const RemeshResult& result) 
     return c;
 }
 
+namespace {
+
+// 메시 요소가 사면체(절점 넷이 서로 다르고 0 이 아닌 TET4)면 그 넷을 낸다
+bool tetCorners(const Element& e, int out[4]) {
+    if (e.type != ElementType::TET4) return false;
+    for (int i = 0; i < 4; ++i) {
+        out[i] = e.nodeIds[i];
+        if (out[i] <= 0) return false;
+        for (int k = 0; k < i; ++k)
+            if (out[k] == out[i]) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+TetMeshStats tetMeshStats(const Mesh& mesh) {
+    TetMeshStats st;
+    std::unordered_map<TriKey, int, TriKeyHash> use;
+    use.reserve(mesh.elements.size() * 2);
+    for (const auto& kv : mesh.elements) {
+        int n[4];
+        if (!tetCorners(kv.second, n)) continue;
+        const Node* p[4];
+        bool have = true;
+        for (int i = 0; i < 4 && have; ++i) have = (p[i] = mesh.getNode(n[i])) != nullptr;
+        if (!have) continue;
+        const double v = (p[1]->position - p[0]->position).dot((p[2]->position - p[0]->position).cross(p[3]->position - p[0]->position)) / 6.0;
+        st.signedVolume += v;
+        st.absVolume += std::fabs(v);
+        ++st.tets;
+        for (int f = 0; f < 4; ++f)
+            ++use[triKey(n[TET_LOCAL_FACE[f][0]], n[TET_LOCAL_FACE[f][1]], n[TET_LOCAL_FACE[f][2]])];
+    }
+    for (const auto& kv : use)
+        if (kv.second > 2) ++st.overFaces;
+    return st;
+}
+
+SkinDiff patchSkinInMesh(const Mesh& mesh, const std::vector<int>& eids, const std::vector<TriKey>& skin) {
+    SkinDiff d;
+    std::unordered_map<TriKey, int, TriKeyHash> use;
+    use.reserve(eids.size() * 4);
+    for (int eid : eids) {
+        auto it = mesh.elements.find(eid);
+        int n[4];
+        if (it == mesh.elements.end() || !tetCorners(it->second, n)) continue;
+        for (int f = 0; f < 4; ++f)
+            ++use[triKey(n[TET_LOCAL_FACE[f][0]], n[TET_LOCAL_FACE[f][1]], n[TET_LOCAL_FACE[f][2]])];
+    }
+    std::unordered_set<TriKey, TriKeyHash> want(skin.begin(), skin.end());
+    size_t kept = 0;
+    for (const auto& kv : use) {
+        if (kv.second != 1) continue;
+        if (want.count(kv.first)) ++kept;
+        else ++d.added;
+    }
+    d.missing = static_cast<int>(want.size() - kept);
+    return d;
+}
+
+WriteGate checkBeforeWrite(const TetMeshStats& before, const TetMeshStats& after, int skinPatches, long long skinAdded,
+                           long long skinMissing) {
+    WriteGate g;
+    g.volBefore = before.signedVolume;
+    g.volAfter = after.signedVolume;
+    g.tolerance = 1e-7 * before.absVolume;
+    g.volumeOk = std::fabs(after.signedVolume - before.signedVolume) <= g.tolerance;
+    g.overFaces = after.overFaces;
+    g.skinPatches = skinPatches;
+    g.skinAdded = skinAdded;
+    g.skinMissing = skinMissing;
+    g.ok = g.volumeOk && g.overFaces == 0 && g.skinPatches == 0;
+    return g;
+}
+
+std::string WriteGate::describe() const {
+    std::ostringstream m;
+    m.precision(12);
+    m << "부호 부피 합 " << volBefore << " → " << volAfter << "(허용 " << tolerance << (volumeOk ? " 안" : " 밖") << ") · 셋 넘게 쓰인 면 "
+      << overFaces << " · 패치 겉면이 달라진 패치 " << skinPatches << "(더해진 면 " << skinAdded << " · 빠진 면 " << skinMissing << ")";
+    return m.str();
+}
+
 std::string PatchCheck::describe() const {
     std::ostringstream m;
     m.precision(9);

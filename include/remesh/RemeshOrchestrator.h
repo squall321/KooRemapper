@@ -58,6 +58,10 @@ struct RemeshSummary {
     int elementsRemoved = 0;   // 정말 바뀐(지운) 원래 사면체
     int elementsAdded   = 0;   // 새 번호로 끼운 사면체
     int elementsKept    = 0;   // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 · δ8b 4-2)
+    // 쓰기 전 관문 ③ — 끼운 바로 뒤 메시에서 겉면이 패치 겉면과 달라진 패치 수 · 그 면 수(2026-12-05 · δ8b · remesh/TetCheck.h)
+    int skinBadPatches  = 0;
+    long long skinAdded   = 0;
+    long long skinMissing = 0;
     int nodesAdded      = 0;
     double minJacBefore = 0.0;   // worst across all patches before
     double minJacAfter  = 0.0;   // worst across all patches after

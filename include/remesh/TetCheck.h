@@ -1,11 +1,13 @@
 // 사면체 산출이 패치를 그대로 채우는지 재는 공용 검사 — TetGen 산출 가르기 · 패치마다 검증이 같이 쓴다
 #pragma once
 
+#include "core/Mesh.h"
 #include "remesh/RemeshTask.h"
 
 #include <array>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/remesh]]
@@ -66,6 +68,42 @@ struct PatchCheck {
     std::string describe() const;
 };
 PatchCheck checkPatchResult(const RemeshTask& task, const RemeshResult& result);
+
+// -----------------------------------------------------------------------------
+// ★쓰기 전 관문(2026-12-05 · δ8b · 사용자 결정 「둔다」) — tetremesh 가 메시를 바꾸기 전 값을 재 두고 쓰기 직전에 다시 재서 어긋나면
+//   rc 1(쓰지 않는다). 뜻은 회귀 시험의 `stats`(test_tetremesh_localimprove)와 같다 — 사면체 = 절점 넷이 서로 다른 TET4(사면체 아닌 솔리드의
+//   삼각 면 · 절점이 겹친 「TET4」 는 세지 않는다 — 쐐기와 삼각 면을 나눠 쓰는 덱이 입력부터 걸리지 않게).
+//   ① 부호 부피 합이 입력과 같다(상대 1e-7 · 기준 크기는 입력의 Σ|V| — 부호 합이 0 에 가까운 엉킨 덱에서도 서게)
+//   ② 한 면을 셋 이상의 사면체가 쓰지 않는다
+//   ③ 패치 겉면 그대로 — 패치마다 끼운 바로 뒤 메시에서 그 패치의 사면체(남긴 것 · 새것)가 한 번 쓰는 면이 패치 겉면과 같은지
+//      (RemeshOrchestrator 가 잰다 — 반복 모드에서 뒤 패치가 앞 패치의 자리를 다시 짜도 패치마다 제때 잰 값이다)
+// -----------------------------------------------------------------------------
+struct TetMeshStats {
+    double signedVolume = 0.0;   // Σ V
+    double absVolume = 0.0;      // Σ |V|
+    long long tets = 0;
+    long long overFaces = 0;     // 셋 이상의 사면체가 쓰는 면
+};
+TetMeshStats tetMeshStats(const Mesh& mesh);
+
+// 패치의 지금 사면체(EID)가 한 번 쓰는 면과 패치 겉면(원래 절점 번호 셋)을 견준다
+struct SkinDiff {
+    int added = 0;     // 지금 한 번 쓰이는데 패치 겉면이 아닌 면
+    int missing = 0;   // 패치 겉면인데 지금 한 번 쓰이지 않는 면
+};
+SkinDiff patchSkinInMesh(const Mesh& mesh, const std::vector<int>& eids, const std::vector<TriKey>& skin);
+
+struct WriteGate {
+    bool ok = true;
+    bool volumeOk = true;
+    double volBefore = 0.0, volAfter = 0.0, tolerance = 0.0;
+    long long overFaces = 0;
+    int skinPatches = 0;             // ③ 에 어긋난 패치 수
+    long long skinAdded = 0, skinMissing = 0;
+    std::string describe() const;    // 한국어 한 줄 — 무엇이 얼마나 어긋났나
+};
+WriteGate checkBeforeWrite(const TetMeshStats& before, const TetMeshStats& after, int skinPatches, long long skinAdded,
+                           long long skinMissing);
 
 }  // namespace remesh
 }  // namespace KooRemapper

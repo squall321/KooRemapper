@@ -271,10 +271,12 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
         if (origPid < 0) origPid = 1;
 
         // 2c. Insert new TET4 elements — 그대로 남은 요소와 짝인 산출 사면체는 넣지 않는다.
+        std::vector<int> nowIds(keptIds.begin(), keptIds.end());   // 끼운 뒤 이 패치의 사면체(남긴 것 · 새것)
         for (size_t ti = 0; ti < r.tets.size(); ++ti) {
             if (keptEid[ti] >= 0) continue;
             const PatchTet& t = r.tets[ti];
             int newId = (int)nextElemId++;
+            nowIds.push_back(newId);
             std::array<int, 8> nodeIds;
             int g0 = patchIdxToGlobalId[t.n[0]];
             int g1 = patchIdxToGlobalId[t.n[1]];
@@ -297,6 +299,26 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
                 if (!inheritScalars.empty()) mesh.elementScalarNodes[newId] = inheritScalars;
             }
             ++s.elementsAdded;
+        }
+
+        // ★쓰기 전 관문 ③(2026-12-05 · δ8b · 사용자 결정 「둔다」) — 끼운 바로 뒤 메시에서 이 패치의 사면체가 한 번 쓰는 면이 패치 겉면과
+        //   같은지 다시 잰다(백엔드 산출을 잰 패치마다 검증과 따로 — 번호 맞추기 · 남긴 요소까지 본다). 어긋난 패치는 세어 두고 tetremesh 가
+        //   쓰기 전에 보고 쓰지 않는다(rc 1). 반복 모드에서 뒤 패치가 앞 패치의 자리를 다시 짜도 패치마다 제때 잰 값이다
+        {
+            std::vector<TriKey> skin;
+            skin.reserve(patch.task.boundaryTris.size());
+            for (const PatchTri& bt : patch.task.boundaryTris)
+                skin.push_back(triKey(patch.patchToOrig[bt.n[0]], patch.patchToOrig[bt.n[1]], patch.patchToOrig[bt.n[2]]));
+            const SkinDiff sd = patchSkinInMesh(mesh, nowIds, skin);
+            if (sd.added > 0 || sd.missing > 0) {
+                ++s.skinBadPatches;
+                s.skinAdded += sd.added;
+                s.skinMissing += sd.missing;
+                std::ostringstream m;
+                m << "[patch skin] " << backend_->name() << ": after splicing, the patch skin is +" << sd.added << " -" << sd.missing
+                  << " faces off";
+                s.messages.push_back(m.str());
+            }
         }
 
         ++s.patchSucceeded;
@@ -522,6 +544,9 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.elementsAdded   += s.elementsAdded;
             aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
+            aggregate.skinBadPatches  += s.skinBadPatches;
+            aggregate.skinAdded       += s.skinAdded;
+            aggregate.skinMissing     += s.skinMissing;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);
             double regionAfter = regionMinScaledJac(mesh, trackedNodeIds);
@@ -553,6 +578,9 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.elementsAdded   += s.elementsAdded;
             aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
+            aggregate.skinBadPatches  += s.skinBadPatches;
+            aggregate.skinAdded       += s.skinAdded;
+            aggregate.skinMissing     += s.skinMissing;
             currentIds = rebuildExplicitFromRegion();
             refreshTrackedNodes(currentIds);
             double regionAfter = regionMinScaledJac(mesh, trackedNodeIds);

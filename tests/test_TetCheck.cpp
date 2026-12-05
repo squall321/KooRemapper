@@ -260,3 +260,105 @@ TEST(TetCheck_checkPatchResult_newFaceSharedWithOutside) {
     ASSERT_TRUE(same.ok);
     ASSERT_EQ(same.outsideShared, 0);
 }
+
+namespace tetchecktest {
+
+// 정육면체 다섯 나눔을 메시로(절점 1 ~ 8 · 요소 11 ~ 15 · TET4 는 육면체 꼴 N4 = … = N8)
+Mesh cubeMesh() {
+    Mesh m;
+    for (int i = 0; i < 8; ++i) m.addNode(i + 1, CUBE[i][0], CUBE[i][1], CUBE[i][2]);
+    for (int t = 0; t < 5; ++t) {
+        const int a = FIVE[t][0] + 1, b = FIVE[t][1] + 1, c = FIVE[t][2] + 1, d = FIVE[t][3] + 1;
+        Element e(11 + t, 1, std::array<int, 8>{a, b, c, d, d, d, d, d});
+        e.type = ElementType::TET4;
+        m.addElement(e);
+    }
+    return m;
+}
+
+void addTet(Mesh& m, int eid, int a, int b, int c, int d) {
+    Element e(eid, 1, std::array<int, 8>{a, b, c, d, d, d, d, d});
+    e.type = ElementType::TET4;
+    m.addElement(e);
+}
+
+}  // namespace tetchecktest
+
+// 관문의 덱 전체 값 — 부호 부피 · Σ|V| · 사면체 수 · 셋 넘게 쓰인 면. 절점이 겹친 「TET4」 는 사면체로 세지 않는다
+TEST(TetCheck_tetMeshStats) {
+    using namespace tetchecktest;
+    Mesh m = cubeMesh();
+    TetMeshStats st = tetMeshStats(m);
+    ASSERT_EQ(st.tets, 5);
+    ASSERT_NEAR(st.signedVolume, 1.0, 1e-12);
+    ASSERT_NEAR(st.absVolume, 1.0, 1e-12);
+    ASSERT_EQ(st.overFaces, 0);
+    addTet(m, 20, 2, 4, 5, 5);   // 절점이 겹친 「TET4」 — 세지 않는다
+    st = tetMeshStats(m);
+    ASSERT_EQ(st.tets, 5);
+    addTet(m, 21, 2, 4, 5, 7);   // 가운데 사면체(2-4-5-7)를 한 번 더 — 그 면 넷을 셋이 쓴다
+    st = tetMeshStats(m);
+    ASSERT_EQ(st.tets, 6);
+    ASSERT_EQ(st.overFaces, 4);
+}
+
+// 관문 ③ — 패치의 지금 사면체가 한 번 쓰는 면 대 패치 겉면
+TEST(TetCheck_patchSkinInMesh) {
+    using namespace tetchecktest;
+    Mesh m = cubeMesh();
+    std::vector<TriKey> skin;   // 정육면체 겉 12 삼각형(다섯 나눔의 겉면)
+    {
+        std::vector<PatchTet> tets = allFive();
+        for (const PatchTri& t : skinOf(tets)) skin.push_back(triKey(t.n[0] + 1, t.n[1] + 1, t.n[2] + 1));
+    }
+    ASSERT_EQ(skin.size(), (size_t)12);
+    SkinDiff d = patchSkinInMesh(m, {11, 12, 13, 14, 15}, skin);
+    ASSERT_EQ(d.added, 0);
+    ASSERT_EQ(d.missing, 0);
+    // 가운데 사면체가 빠진 채 끼워졌다 — 그 면 넷이 한 번 쓰인 면으로 더해진다
+    d = patchSkinInMesh(m, {11, 12, 13, 14}, skin);
+    ASSERT_EQ(d.added, 4);
+    ASSERT_EQ(d.missing, 0);
+    // 모서리 사면체 하나가 빠졌다 — 그 겉 삼각형 셋이 빠지고 가운데와 맞닿은 면 하나가 더해진다
+    d = patchSkinInMesh(m, {12, 13, 14, 15}, skin);
+    ASSERT_EQ(d.added, 1);
+    ASSERT_EQ(d.missing, 3);
+}
+
+// 관문 판정 — 세 검사가 저마다 막는다(①만 · ②만 · ③만)
+TEST(TetCheck_checkBeforeWrite) {
+    using namespace tetchecktest;
+    TetMeshStats before;
+    before.signedVolume = 1.0;
+    before.absVolume = 1.0;
+    before.tets = 5;
+    TetMeshStats same = before;
+    WriteGate g = checkBeforeWrite(before, same, 0, 0, 0);
+    ASSERT_TRUE(g.ok);
+    ASSERT_TRUE(g.describe().find("허용") != std::string::npos);
+    TetMeshStats vol = before;
+    vol.signedVolume = 1.0 + 2e-7;   // 허용 1e-7 × Σ|V| 밖
+    g = checkBeforeWrite(before, vol, 0, 0, 0);
+    ASSERT_FALSE(g.ok);
+    ASSERT_FALSE(g.volumeOk);
+    vol.signedVolume = 1.0 + 5e-8;   // 안
+    ASSERT_TRUE(checkBeforeWrite(before, vol, 0, 0, 0).ok);
+    TetMeshStats over = before;
+    over.overFaces = 1;
+    g = checkBeforeWrite(before, over, 0, 0, 0);
+    ASSERT_FALSE(g.ok);
+    ASSERT_TRUE(g.volumeOk);
+    ASSERT_EQ(g.overFaces, 1);
+    g = checkBeforeWrite(before, same, 1, 4, 0);
+    ASSERT_FALSE(g.ok);
+    ASSERT_TRUE(g.volumeOk);
+    ASSERT_EQ(g.skinPatches, 1);
+    ASSERT_TRUE(g.describe().find("더해진 면 4") != std::string::npos);
+    // 엉킨 덱 — 부호 합이 0 에 가까워도 허용은 Σ|V| 로 선다
+    TetMeshStats tangled;
+    tangled.signedVolume = 1e-9;
+    tangled.absVolume = 10.0;
+    TetMeshStats tangledAfter = tangled;
+    tangledAfter.signedVolume = 1e-9 + 5e-7;
+    ASSERT_TRUE(checkBeforeWrite(tangled, tangledAfter, 0, 0, 0).ok);
+}
