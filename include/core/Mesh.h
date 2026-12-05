@@ -118,6 +118,10 @@ public:
     // `Element::nodeIds` 는 위상 표가 기대하는 **코너 자리**만 담는다 — TET10(ELFORM 16·17)은 `[n1,n2,n3,n4,n4,n4,n4,n4]`
     // · 20·27·64절점 육면체는 앞 8칸 그대로. 절점 **참조**(고아 · 소속 · 쓰기)는 여기를 보고, **기하**는 코너를 본다.
     std::unordered_map<int, std::vector<int>> solidAllNodes;
+    // ★2차 셸의 중간절점(2026-12-05 · δ8a N8) — EID → 카드의 N5..N8(덱 칸 그대로 · 빈 칸 0). 그 칸에 양수가 하나라도 있는 셸만 담는다.
+    //   `Element::nodeIds` 는 셸 코너 넷(N5-N8 자리는 코너 사본)이라 예전엔 고아 셈 · 파트 절점 · 지도 옮기기가 8 절점 사각 · 6 절점 삼각 셸의
+    //   중간절점을 「안 쓰인 절점」 으로 봤다(quad8 덱 info 「Orphan nodes 4 (50 %)」). 참조(`forEachElementNode`)만 여기를 본다 — 기하는 코너다
+    std::unordered_map<int, std::array<int, 4>> shellMidNodes;
     // 절점 칸이 모자란 2차 요소 수 — PID → 수. 매뉴얼 Card 2 는 N1..N10 열 칸 한 장이다(노드를 8+2 로 쪼갠 덱은 둘째 줄이
     // 다음 요소의 Card 1 로 읽힌다 — LS-DYNA 도 그렇게 읽는다). 그 파트는 기하를 믿을 수 없다.
     std::map<int, int> partIncompleteSolids;
@@ -317,6 +321,9 @@ public:
     template <class F> void forEachElementNode(const Element& e, F&& f) const {
         if (const auto* all = allNodesOf(e.id)) { for (int n : *all) if (n > 0) f(n); return; }
         for (int n : e.nodeIds) if (n > 0) f(n);
+        if (!shellMidNodes.empty())   // 2차 셸의 N5-N8(δ8a N8)
+            if (auto it = shellMidNodes.find(e.id); it != shellMidNodes.end())
+                for (int n : it->second) if (n > 0) f(n);
     }
 
     // Get bounding box as pair
@@ -484,6 +491,7 @@ public:
         materials.clear();
         partSolidElform.clear();
         solidAllNodes.clear();
+        shellMidNodes.clear();
         partIncompleteSolids.clear();
         thickShellIds.clear();
         readerLostElements.clear();

@@ -1,4 +1,5 @@
 #include "util/Validator.h"
+#include <set>
 #include "core/Platform.h"
 #include <fstream>
 #include <cmath>
@@ -24,7 +25,8 @@ ValidationResult Validator::validateMesh(const Mesh& mesh) {
         return result;
     }
 
-    // Check element node references
+    // Check element node references — 코너 여덟에 더해 2차 요소의 중간절점(2차 솔리드 전체 절점 · 2차 셸 N5-N8 — `forEachElementNode`)까지
+    // (δ8a N8 · 2026-12-05 — 예전엔 코너만 보아 restack 이 quad8 셸의 중간절점을 지운 덱도 「Mesh is valid」 였다)
     for (const auto& pair : mesh.getElements()) {
         const Element& elem = pair.second;
 
@@ -35,6 +37,12 @@ ValidationResult Validator::validateMesh(const Mesh& mesh) {
                                std::to_string(elem.nodeIds[i]));
             }
         }
+        std::set<int> corners(elem.nodeIds.begin(), elem.nodeIds.end());
+        std::set<int> told;
+        mesh.forEachElementNode(elem, [&](int nid) {
+            if (corners.count(nid) || mesh.getNode(nid) || !told.insert(nid).second) return;
+            result.addError("Element " + std::to_string(elem.id) + " references non-existent node " + std::to_string(nid));
+        });
     }
 
     return result;

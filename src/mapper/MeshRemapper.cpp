@@ -612,6 +612,9 @@ bool MeshRemapper::step5_CopyElements() {
     // `_H20` 은 쓰기 관문에 걸렸다(2026-12-04)
     for (const auto& [eid, all] : flatMesh_->solidAllNodes)
         if (resultMesh_.elements.count(eid)) resultMesh_.solidAllNodes[eid] = all;
+    // 2차 셸의 중간절점(N5-N8)도 옮긴다 — 참조 셈(고아 · 파트 절점)이 본다(δ8a N8)
+    for (const auto& [eid, mid] : flatMesh_->shellMidNodes)
+        if (resultMesh_.elements.count(eid)) resultMesh_.shellMidNodes[eid] = mid;
 
     // Copy parts
     for (const auto& pair : flatMesh_->getParts()) {

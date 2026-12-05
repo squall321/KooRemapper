@@ -31,6 +31,7 @@ static void addReadElement(Mesh& mesh, const Element& e) {
     if (it != mesh.elements.end()) {
         ++mesh.readerLostElements[it->second.partId];
         mesh.solidAllNodes.erase(e.id);
+        mesh.shellMidNodes.erase(e.id);
         mesh.thickShellIds.erase(e.id);
         mesh.elementVariants.erase(e.id);   // 옵션 변형의 덧카드도 앞 요소 것이다(D17)
     }
@@ -1213,6 +1214,18 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                     Element elem(eid, pid, nodeIds);
                     elem.type = ElementType::QUAD4;
                     addReadElement(mesh_, elem);
+                    // 2차 셸의 N5-N8(칸 7-10) — 양수가 있으면 중간절점으로 담는다(δ8a N8 · 참조 셈이 본다)
+                    {
+                        std::array<int, 4> mid{0, 0, 0, 0};
+                        bool any = false;
+                        for (int q = 0; q < 4; ++q) {
+                            const size_t off = (size_t)(6 + q) * (size_t)fw;
+                            if (line.length() < off + 1) break;
+                            try { mid[(size_t)q] = parseInt(line.substr(off, (size_t)fw)); } catch (...) { mid[(size_t)q] = 0; }
+                            any = any || mid[(size_t)q] > 0;
+                        }
+                        if (any) mesh_.shellMidNodes[eid] = mid;
+                    }
                     elementCount++;
                     int extra = shellExtraCards(line);
                     if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
@@ -1239,6 +1252,15 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 Element elem(eid, pid, nodeIds);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
+                {
+                    std::array<int, 4> mid{0, 0, 0, 0};   // 자유형식 — 토큰 7-10 이 N5-N8(δ8a N8)
+                    bool any = false;
+                    for (size_t q = 0; q < 4 && 6 + q < tokens.size(); ++q) {
+                        try { mid[q] = parseInt(tokens[6 + q]); } catch (...) { mid[q] = 0; }
+                        any = any || mid[q] > 0;
+                    }
+                    if (any) mesh_.shellMidNodes[eid] = mid;
+                }
                 elementCount++;
                 int extra = kwInfo.extraCards + (kwInfo.thicknessCard ? 1 : 0);
                 if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
@@ -1359,6 +1381,10 @@ bool KFileReader::parseElementVariantSection(std::ifstream& file) {
                 Element elem(eid, pid, c);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
+                std::array<int, 4> mid{0, 0, 0, 0};   // 2차 셸의 N5-N8(δ8a N8)
+                bool any = false;
+                for (size_t q = 0; q < 4 && 4 + q < nodes.size(); ++q) { mid[q] = nodes[4 + q]; any = any || mid[q] > 0; }
+                if (any) mesh_.shellMidNodes[eid] = mid;
             }
             // 덧카드 — 절점 줄 뒤(ORTHO A · D · DOF NS · BETA · 층). 원문 그대로
             Mesh::ElementVariant v;
