@@ -812,6 +812,21 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
     // Write output — preserve flat's non-geometry cards (see runMapping for rationale).
     console.info("Writing output: " + outputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — map 과 같은 셈: 평판 · 매핑된 요소 틀의
+    //   국소 회전 R = T_후 · T_전ᵀ · d 가 0(A1 = BETA)이면 그대로). 예전엔 원문 그대로 두어 셸 위에 감긴 판의 재질 축이 평판의 전역 방향에 남았다
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(resultMesh, flatMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = resultMesh.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     if (!writer.writeFileWithSource(outputFile, resultMesh, flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;

@@ -615,9 +615,10 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   n1→n2 모서리를 따라 돕니다(극분해 회전이면 그 절반만 돈다 — 고른 읽기). 고친 줄은 A · D 둘뿐이고 크기는 그대로(LS-DYNA 가 안에서
   정규화한다), 칸은 실수 칸 폭(16 · long 20)의 지수 꼴입니다(원문이 콤마 줄이면 콤마). 이 전 판은 원문 그대로 두어 굽힌 판의 재질 축이
   평판의 전역 방향에 남았습니다. **D 가 영벡터면 A1 은 BETA 각**(AOPT 가 정한 축을 c 축으로 돌리는 각 — 요소 기준)이라 돌리지 않고, 두께 셸
-  `_BETA` 의 각도 같은 까닭(요소의 국소 축에서 잰 각 — 요소와 함께 이미 돈다)으로 그대로입니다. 형상을 바꾸지 않는 warpage `prestress` ·
-  그 밖의 절점을 옮기는 op(squeeze · indent · applyfold · shellmap …)은 돌리지 않습니다(결정 범위 밖). 틀을 세울 수 없는 요소(세 절점이 한
-  줄)는 경고 뒤 그대로. 회귀 `test_ortho_rotation.py`(O · 16 항).
+  `_BETA` 의 각도 같은 까닭(요소의 국소 축에서 잰 각 — 요소와 함께 이미 돈다)으로 그대로입니다. 2026-12-04 부터 squeeze(assemble · 단독 —
+  축마다 다른 eps 면 기운 모서리가 돈다) · indent · applyfold(군별 강체 회전) · shellmap · `apply_carryover_plan` 의 옮기기(transform) · 모프
+  (morph)도 같은 셈으로 돌립니다(δ6a 설계 「권고대로 모두」). 형상을 바꾸지 않는 warpage `prestress` 는 돌리지 않습니다. 틀을 세울 수 없는
+  요소(세 절점이 한 줄)는 경고 뒤 그대로. 회귀 `test_ortho_rotation.py`(O · 34 항 — O-6 ~ O-8 이 새 op).
 - 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 

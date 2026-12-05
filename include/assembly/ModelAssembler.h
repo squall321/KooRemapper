@@ -428,6 +428,9 @@ private:
     std::set<int> orthoRewritten_;
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
+    // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
+    bool applySqueezeImpl(const SqueezeOperation& op, double E, double nu);
+    bool applyIndentImpl(const IndentOperation& op, double E, double nu);
     void rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName);
     bool applyBendImpl(const BendOperation& op, double E, double nu, const std::string& configDir);
     bool applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir);

@@ -78,7 +78,8 @@ op("shellmap", "메시 매핑", "굽힌 QUAD4 셸을 참조로 평면 상세 메
    notes=["단일 곡률(원통형) 면에 적합. 이중 곡률이면 왜곡 경고가 난다.",
           "칸 폭은 flat_detail 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
-          "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)"])
+          "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
+          "★_ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — map 과 같은 셈: 요소 틀의 국소 회전 · d = 0 이면 그대로 · 전엔 원문 그대로)"])
 op("unfold", "메시 매핑", "굽힌 구조화 HEX8 메시를 평면으로 전개 (map 의 역)", "전개 펼치기 flat",
    "KooRemapper unfold <bent_mesh> <output_flat>",
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo",
@@ -666,7 +667,8 @@ material:
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
           "재질은 material: 아래 E · nu 만 읽는다 — 맨 위(들여쓰지 않은) 키는 앞 구역을 닫는다(2026-12-04 — 전엔 material: 뒤 맨 위 E 를",
           "  「모르는 키 E」 로 알리고도 E 로 썼다)",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다) · 부풂 온도(*INITIAL_TEMPERATURE_NODE)도 중간절점에"])
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다) · 부풂 온도(*INITIAL_TEMPERATURE_NODE)도 중간절점에",
+          "★_ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — 축마다 다른 eps 면 기운 모서리가 돈다 · d = 0 이면 그대로 · 전엔 원문 그대로)"])
 op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률",
    "KooRemapper formstrain <config.yaml>",
    needs=["examples/formstrain/bent_shell.k"],
@@ -802,7 +804,8 @@ operations:
    cmds=[BOX_CMD, "KooRemapper indent indent.yaml"], outputs=["box_indent.k"],
    notes=["dynain_embed: true 면 초기응력 카드(stress: true 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
+          "★_ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — 요소 틀의 국소 회전 · d = 0 이면 그대로 · 전엔 원문 그대로)"])
 
 # ── 재료·어셈블리 ──
 op("matdb", "재료·어셈블리", "JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체", "재질 material database 재료교체",
@@ -1221,7 +1224,8 @@ output: arm_refolded
           "★군의 절점을 **전부** 옮겼는지 세고, 되읽어 **요구한 변환과 대조**한다",
           "'미이동 0' 만 보면 틀린다 — 회전축 위 절점은 제대로 변환해도 제자리다",
           "bbox 와 바이트 크기를 전후로 찍는다 — 기대 범위를 눈으로 확인하라",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 강체 변환으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)"])
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 강체 변환으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
+          "★_ORTHO 의 재질 방향(A · D)을 군별 강체 회전과 함께 돌린다(2026-12-04 — d = 0 이면 그대로 · 전엔 원문 그대로)"])
 op("linkage-fit", "정보·메타", "접힌 덱에서 군별 강체변환 역산 (축·각·피벗·축이동)", "링키지 역산 힌지 피벗 강체 fit 접힘",
    "KooRemapper linkage-fit <config.yaml>",
    needs=["examples/linkage_fit/arm_flat.k"],
@@ -1530,6 +1534,7 @@ output: deck_applied.k
           "  SN1 · SN2 · `_ELBOW` 의 MN 은 공용 걸음이 읽는다(나눠 쓴 절점에 든다 — 11-07 밤부터 그 블록을 거절하지 않는다).",
           "  셸 · 솔리드 `_DOF` 의 스칼라 절점(NS — 칸 3 부터)도 리더가 읽어 나눠 쓴 절점에 든다(2026-12-04 — 전엔 그 블록이 있으면 다 거절) ·",
           "  NS 를 쓰는 `_DOF` 요소가 있는 PID 의 remesh 만 opaque_elements(그 PID) · *NODE_SCALAR 는 참조 없는 키워드(전엔 remesh · delete 를 막았다)",
+          "★transform · morph 는 _ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — bend 와 같은 셈 · d = 0 이면 그대로 · 전엔 원문 그대로)",
           "★remesh 와 _ORTHO(2026-12-04) — 그 PID 의 솔리드가 모두 같은 *ELEMENT_SOLID_ORTHO 방향(A · D)이면 조각 솔리드를 *ELEMENT_SOLID_ORTHO",
           "  로 쓰고 카드마다 A · D 를 붙인다. 섞였거나 방향이 갈리면 opaque_elements(그 PID). 전엔 A · D 를 글 없이 버렸다(rc 0)",
           "  조각을 넣으려면 덱이 *END 로 끝나야 한다 — 넣는 카드(조각 · 새 셸 섹션)는 주 덱의 **첫** *END 앞에 한 벌만 둔다",

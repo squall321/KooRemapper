@@ -1484,6 +1484,15 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
 }
 
 bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double nu) {
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend · warpage 와 같은 감쌈: 옮기기 전 코너를
+    //   찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만)
+    const auto snap = orthoSnapshot();
+    if (!applySqueezeImpl(op, E, nu)) return false;
+    rotateOrthoSince(snap, "squeeze");
+    return true;
+}
+
+bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "squeeze")) return false;
     // --- Gather nodes/elements from both base model and added (replaced) data ---
@@ -7766,6 +7775,15 @@ bool ModelAssembler::isCommentLine(const std::string& line) const {
 }
 
 bool ModelAssembler::applyIndent(const IndentOperation& op, double E, double nu) {
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend · warpage 와 같은 감쌈: 옮기기 전 코너를
+    //   찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만)
+    const auto snap = orthoSnapshot();
+    if (!applyIndentImpl(op, E, nu)) return false;
+    rotateOrthoSince(snap, "indent");
+    return true;
+}
+
+bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "indent")) return false;
     // 1. Determine axis mapping from plane + direction
@@ -18892,6 +18910,8 @@ bool ModelAssembler::applyRigidTransform(const std::set<int>& pids, const Vector
         (void)an;  // 앞선 연산이 만든 절점은 파트를 모르므로 건드리지 않는다
     }
 
+    // ★`_ORTHO` 의 재질 방향(A · D)도 강체 회전으로 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — applyfold 의 군별 변환 · bend 와 같은 셈)
+    const auto snap = orthoSnapshot();
     long long moved = 0;
     for (int nid : nodeIds) {
         const Node* n = baseMesh_.getNode(nid);
@@ -18903,6 +18923,7 @@ bool ModelAssembler::applyRigidTransform(const std::set<int>& pids, const Vector
         modifiedNodePositions_[nid] = rotate(p - pivot) + pivot + u * slide;
         ++moved;
     }
+    rotateOrthoSince(snap, "applyfold");
     if (movedOut) *movedOut = moved;
     return true;
 }

@@ -1689,6 +1689,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         pr.removedNodes = static_cast<long long>(ns.size());
         pr.removedElements = static_cast<long long>(es.size());
     };
+    // ★`_ORTHO` 의 재질 방향(A · D)을 옮기기(transform) · 모프(morph)와 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend 와 같은 셈:
+    //   옮기기 전 코너를 찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만 · d 가 0(A1 = BETA)이면 그대로)
+    const auto orthoSnap = orthoSnapshot();
     std::map<size_t, size_t> deletedPairs;   // *PART 블록 키워드 줄 → 지운 짝 수
     std::set<size_t> dropLines;
     for (size_t k = 0; k < plan.parts.size(); ++k) {
@@ -1797,6 +1800,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 break;
         }
     }
+    rotateOrthoSince(orthoSnap, "apply_carryover_plan");   // 옮기기 · 모프가 돌린 요소의 `_ORTHO` A · D(위 ★)
     // *PART 짝 지우기 — 블록의 짝을 다 지우면 블록째(키워드 · 주석까지), 아니면 그 짝(제목 · 사이 주석 · 카드)만
     for (const auto& row : plan.parts) {
         if (row.action != Action::Delete) continue;
