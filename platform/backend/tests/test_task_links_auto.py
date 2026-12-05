@@ -573,7 +573,7 @@ async def test_a_receive_whose_reflect_deferred_a_rename_skips_the_link_round(db
         run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
                                 .execution_options(populate_existing=True))).scalar_one()
         assert run.counts["task_links"] == links
-        assert any("미뤘다" in n for n in got["notes"]), got["notes"]
+        assert any("미뤘습니다" in n for n in got["notes"]), got["notes"]
     finally:
         await _drop(db, u, s, keys=[task, code], runs=runs)
 
@@ -603,13 +603,13 @@ async def test_a_receive_whose_reflect_broke_skips_the_link_round_as_deferred(db
         runs.append(got["run_id"])
         assert called == [], "깨진 반영 뒤에 자동 잇기를 돌렸다"
         links = got["task_links"]
-        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "깨졌다" in links["detail"], links
+        assert (links["scope"], links["skipped"]) == ("all", "reflect_deferred") and "깨졌습니다" in links["detail"], links
         # 까닭 글은 이름 바뀜이 있었다고 단정하지 않고 다음 받기를 약속하지 않는다 — 고쳐질 때까지 쉬고 확인 필요를 보라
         # (고침 커밋 적대 검토 12-04)
         assert "이름이 바뀐 과제" not in links["detail"] and "다음 받기" not in links["detail"], links["detail"]
         assert "확인 필요" in links["detail"], links["detail"]
         assert got["result"] == "needs_check" and got["reflected"] == {"error": "RuntimeError: 반영 결함"}, got
-        assert not [n for n in got.get("notes") or [] if "미뤘다" in n], "깨진 반영을 「누가 고치는 중이라 미뤘다」 로 적었다"
+        assert not [n for n in got.get("notes") or [] if "미뤘습니다" in n], "깨진 반영을 「누가 고치는 중이라 미뤘다」 로 적었다"
     finally:
         await _drop(db, u, s, keys=[task, code], runs=runs)
 

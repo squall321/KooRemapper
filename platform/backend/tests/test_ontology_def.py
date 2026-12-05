@@ -782,24 +782,24 @@ def _doc(**kw):
         {"key": "x", "label": "X", "data_type": "object_ref"}]}]), "ref_type_slug"),
     (_doc(types=[{"slug": "a", "label": "A", "properties": [
         {"key": "x", "label": "X", "data_type": "object_ref",
-         "ref_type_slug": "없는타입"}]}]), "아는 타입이 아니다"),
+         "ref_type_slug": "없는타입"}]}]), "아는 타입이 아닙니다"),
     (_doc(types=[{"slug": "a", "label": "A", "properties": [
         {"key": "x", "label": "X", "data_type": "enum"}]}]), "enum_options"),
     (_doc(types=[{"slug": "a", "label": "A", "nav_group_slug": "없는묶음",
-                  "properties": []}]), "groups 에 없다"),
+                  "properties": []}]), "groups 에 없습니다"),
     (_doc(types=[{"slug": "a", "label": "A", "key_policy": "아무거나",
                   "properties": []}]), "key_policy"),
     (_doc(types=[{"slug": "a", "label": "A", "properties": []},
-                 {"slug": "a", "label": "또 A", "properties": []}]), "두 번 나온다"),
+                 {"slug": "a", "label": "또 A", "properties": []}]), "두 번 나옵니다"),
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역",
                            "cardinality": "아무거나"}]), "cardinality"),
     (_doc(relation_types=[{"slug": "r", "label": "R"}]), "inverse_label"),
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역",
                            "acyclic": True, "src_type_slugs": ["a"],
-                           "dst_type_slugs": ["plm_task"]}]), "막는 것이 없다"),
+                           "dst_type_slugs": ["plm_task"]}]), "막는 것이 없습니다"),
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역",
                            "src_type_slugs": ["a"], "dst_type_slugs": ["a"]}]),
-     "영원히 돈다"),
+     "영원히 돕니다"),
     # 관계에 붙는 칸도 타입 칸과 같은 눈으로(SRC-08 다리의 basis 등)
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역", "properties": [
         {"key": "x", "label": "X", "data_type": "말도안되는종류"}]}]), "data_type"),
@@ -807,7 +807,7 @@ def _doc(**kw):
         {"key": "x", "label": "X", "data_type": "enum"}]}]), "enum_options"),
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역", "properties": [
         {"key": "x", "label": "X", "data_type": "text"}, {"key": "x", "label": "또 X", "data_type": "text"}]}]),
-     "두 번 나온다"),
+     "두 번 나옵니다"),
     (_doc(relation_types=[{"slug": "r", "label": "R", "inverse_label": "역", "properties": ["basis"]}]),
      "표(객체)가 아닌"),
 ])

@@ -113,7 +113,7 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
     """
     rep = Report()
     if not isinstance(doc, dict):
-        rep.fault("(문서)", "최상위가 객체가 아니다")
+        rep.fault("(문서)", "최상위가 객체가 아닙니다")
         return rep
 
     def listed(name: str) -> list[dict]:
@@ -123,10 +123,10 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         if v is None:
             return []
         if not isinstance(v, list):
-            rep.fault(name, f"{name} 가 목록이 아니다({type(v).__name__})")
+            rep.fault(name, f"{name} 가 목록이 아닙니다({type(v).__name__})")
             return []
         if any(not isinstance(x, dict) for x in v):
-            rep.fault(name, f"{name} 에 표(객체)가 아닌 항목이 있다")
+            rep.fault(name, f"{name} 에 표(객체)가 아닌 항목이 있습니다")
         return [x for x in v if isinstance(x, dict)]
 
     groups = listed("groups")
@@ -137,28 +137,28 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
     pool = set(own) | set(known_types if known_types is not None else EXTERNAL_TYPES)
 
     for dup in _dupes(own):
-        rep.fault(f"types/{dup}", "slug 이 두 번 나온다 — 나중 것이 앞 것을 조용히 덮는다")
+        rep.fault(f"types/{dup}", "slug 이 두 번 나옵니다 — 나중 것이 앞 것을 조용히 덮습니다")
     for dup in _dupes([str(r.get("slug")) for r in rels if isinstance(r, dict)]):
-        rep.fault(f"relation_types/{dup}", "slug 이 두 번 나온다")
+        rep.fault(f"relation_types/{dup}", "slug 이 두 번 나옵니다")
     for dup in _dupes([str(g.get("slug")) for g in groups if isinstance(g, dict)]):
-        rep.fault(f"groups/{dup}", "slug 이 두 번 나온다")
+        rep.fault(f"groups/{dup}", "slug 이 두 번 나옵니다")
 
     for t in types:
         slug = str(t.get("slug") or "")
         where = f"types/{slug or '(이름 없음)'}"
         if not slug:
-            rep.fault(where, "slug 이 없다")
+            rep.fault(where, "slug 이 없습니다")
         if not t.get("label"):
-            rep.fault(where, "label 이 없다 — 화면에 뭐라고 쓸지 알 수 없다")
+            rep.fault(where, "label 이 없습니다 — 화면에 뭐라고 쓸지 알 수 없습니다")
         kp = t.get("key_policy")
         if kp is not None and str(kp) not in KEY_POLICIES:
-            rep.fault(where, f"key_policy 가 {kp!r} — {sorted(KEY_POLICIES)} 중 하나여야 한다")
+            rep.fault(where, f"key_policy 가 {kp!r} — {sorted(KEY_POLICIES)} 중 하나여야 합니다")
         ng = t.get("nav_group_slug")
         if ng and str(ng) not in group_slugs:
-            rep.fault(where, f"nav_group_slug {ng!r} 이 groups 에 없다 — 사이드바에 안 선다")
+            rep.fault(where, f"nav_group_slug {ng!r} 이 groups 에 없습니다 — 사이드바에 안 섭니다")
         for unknown in sorted(set(t) - _TYPE_KNOWN):
             if not unknown.startswith("_"):
-                rep.note(where, f"모르는 키 {unknown!r}(무시한다 — 흠이 아니다)")
+                rep.note(where, f"모르는 키 {unknown!r}(무시합니다 — 흠이 아닙니다)")
 
         _check_properties(rep, where, t.get("properties"), pool)
 
@@ -166,39 +166,39 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         slug = str(r.get("slug") or "")
         where = f"relation_types/{slug or '(이름 없음)'}"
         if not slug:
-            rep.fault(where, "slug 이 없다")
+            rep.fault(where, "slug 이 없습니다")
         if not r.get("label"):
-            rep.fault(where, "label 이 없다")
+            rep.fault(where, "label 이 없습니다")
         if not r.get("inverse_label"):
             # 양방향 이름이 없으면 화면이 반대쪽에서 뭐라고 부를지 모른다(SP §3.4).
-            rep.fault(where, "inverse_label 이 없다 — 화면이 양방향을 말할 수 없다")
+            rep.fault(where, "inverse_label 이 없습니다 — 화면이 양방향을 말할 수 없습니다")
         card = r.get("cardinality")
         if card is not None and str(card) not in CARDINALITIES:
-            rep.fault(where, f"cardinality 가 {card!r} — {sorted(CARDINALITIES)} 중 하나여야 한다")
+            rep.fault(where, f"cardinality 가 {card!r} — {sorted(CARDINALITIES)} 중 하나여야 합니다")
         ends_of = {}
         for name in ("src_type_slugs", "dst_type_slugs"):
             v = r.get(name)
             if v is not None and not isinstance(v, list):
-                rep.fault(where, f"{name} 가 목록이 아니다({type(v).__name__})")
+                rep.fault(where, f"{name} 가 목록이 아닙니다({type(v).__name__})")
                 v = None
             ends_of[name] = [str(x) for x in (v or [])]
         src, dst = ends_of["src_type_slugs"], ends_of["dst_type_slugs"]
         for name, ends in (("src_type_slugs", src), ("dst_type_slugs", dst)):
             for end in ends:
                 if end not in pool:
-                    rep.fault(where, f"{name} 의 {end!r} 가 아는 타입이 아니다")
+                    rep.fault(where, f"{name} 의 {end!r} 가 아는 타입이 아닙니다")
         # ★순환 금지의 뜻 — `acyclic` 은 **같은 타입을 가리킬 때만** 뜻이 있다. 끝 타입이
         #   겹치지 않으면 순환이 애초에 불가능하므로, 켜 둔 것은 베껴 쓴 흔적이다. 조용히
         #   두면 "순환을 막고 있다" 고 읽히는데 아무것도 안 막는다.
         if r.get("acyclic") and src and dst and not (set(src) & set(dst)):
-            rep.fault(where, "acyclic 인데 출발·도착 타입이 겹치지 않는다 — 막는 것이 없다")
+            rep.fault(where, "acyclic 인데 출발·도착 타입이 겹치지 않습니다 — 막는 것이 없습니다")
         # 자기를 가리키는 관계는 **반드시** acyclic 이어야 한다 — 아니면 줄을 따라가는
         # 질의가 영원히 돈다.
         if set(src) & set(dst) and not r.get("acyclic"):
-            rep.fault(where, "자기 타입을 가리키는데 acyclic 이 아니다 — 줄을 따라가면 영원히 돈다")
+            rep.fault(where, "자기 타입을 가리키는데 acyclic 이 아닙니다 — 줄을 따라가면 영원히 돕니다")
         for unknown in sorted(set(r) - _REL_KNOWN):
             if not unknown.startswith("_"):
-                rep.note(where, f"모르는 키 {unknown!r}(무시한다)")
+                rep.note(where, f"모르는 키 {unknown!r}(무시합니다)")
         # 관계 자체에 붙는 칸(선의 근거 등)도 타입 칸과 같은 눈으로 — SP 가져오기는 같은 꼴로 읽고 모르는 키를 거절한다
         _check_properties(rep, where, r.get("properties"), pool)
 
@@ -208,35 +208,35 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
 def _check_properties(rep: Report, where: str, props: Any, pool: set[str]) -> None:
     """칸 목록 하나(타입의 칸 · 관계의 칸)를 검사한다 — 두 자리가 같은 꼴(SP `PROPERTY_FIELDS`)이다."""
     if props is not None and not isinstance(props, list):
-        rep.fault(where, "properties 가 목록이 아니다")
+        rep.fault(where, "properties 가 목록이 아닙니다")
         return
     if any(not isinstance(p, dict) for p in props or []):
-        rep.fault(where, "properties 에 표(객체)가 아닌 항목이 있다")       # SP 가져오기도 모양부터 거절한다
+        rep.fault(where, "properties 에 표(객체)가 아닌 항목이 있습니다")       # SP 가져오기도 모양부터 거절한다
     props = [p for p in (props or []) if isinstance(p, dict)]
     for dup in _dupes([str(p.get("key")) for p in props]):
-        rep.fault(f"{where}.{dup}", "속성 key 가 두 번 나온다")
+        rep.fault(f"{where}.{dup}", "속성 key 가 두 번 나옵니다")
     for p in props:
         key = str(p.get("key") or "")
         pw = f"{where}.{key or '(이름 없음)'}"
         if not key:
-            rep.fault(pw, "key 가 없다")
+            rep.fault(pw, "key 가 없습니다")
         if not p.get("label"):
-            rep.fault(pw, "label 이 없다")
+            rep.fault(pw, "label 이 없습니다")
         dt = str(p.get("data_type") or "")
         if dt not in DATA_TYPES:
-            rep.fault(pw, f"data_type 이 {dt!r} — 폼이 그릴 방법이 없다")
+            rep.fault(pw, f"data_type 이 {dt!r} — 폼이 그릴 방법이 없습니다")
         if dt == "object_ref":
             ref = str(p.get("ref_type_slug") or "")
             if not ref:
-                rep.fault(pw, "object_ref 인데 ref_type_slug 가 없다 — 무엇을 고를지 모른다")
+                rep.fault(pw, "object_ref 인데 ref_type_slug 가 없습니다 — 무엇을 고를지 모릅니다")
             elif ref not in pool:
-                rep.fault(pw, f"ref_type_slug {ref!r} 가 아는 타입이 아니다")
+                rep.fault(pw, f"ref_type_slug {ref!r} 가 아는 타입이 아닙니다")
         if dt == "enum" and "enum_options" not in p:
             # SP 는 빈 목록을 두고 "허브의 사내 확장이 채운다" 고 적는다 — 빈 것은 허용,
             # **칸이 아예 없는 것**은 흠이다(폼이 고를 것이 없는 선택 상자를 그린다).
-            rep.fault(pw, "enum 인데 enum_options 칸이 없다")
+            rep.fault(pw, "enum 인데 enum_options 칸이 없습니다")
         for unknown in sorted(set(p) - _PROP_KNOWN):
-            rep.note(pw, f"모르는 키 {unknown!r}(무시한다)")
+            rep.note(pw, f"모르는 키 {unknown!r}(무시합니다)")
 
 
 def load(path: str | Path, *, known_types: set[str] | None = None) -> tuple[dict, Report]:

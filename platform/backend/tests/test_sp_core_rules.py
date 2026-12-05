@@ -395,7 +395,7 @@ async def test_rule7_more_than_half_missing_is_held_back_and_needs_a_check(db, s
     got = await _sync(db, _Hub(slug, pages=[_page(rows[:1], as_of="T2")]), slug, full=True)
     await db.commit()
     assert got["result"] == "needs_check" and got["types"][slug]["held_back"] == 11
-    assert any("정리하지 않았다" in p for p in got["problems"]), got["problems"]
+    assert any("정리하지 않았습니다" in p for p in got["problems"]), got["problems"]
     assert sum(1 for o in (await _objects(db, slug)).values() if o.deleted) == 0, "멈췄어야 하는데 정리했다"
     forced = await _sync(db, _Hub(slug, pages=[_page(rows[:1], as_of="T3")]), slug, full=True, allow_shrink=True)
     await db.commit()

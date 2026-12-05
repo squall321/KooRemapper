@@ -79,7 +79,7 @@ LOCK_NAME = "dynaforge.sp_core_sync"
 # 이름끼리 교착할 수 있다 — 판 이름을 여럿 쥐는 새 길은 이 잠금 아래에서 돈다(`onto.lock_revision_names` · 고침 커밋 적대 검토 12-04)
 LOCK_HOLDERS = "받기(뒤따르는 자동 잇기까지) · 합친 과제 옮기기 · 관리자 일괄 적용 · 리포트 하나의 과제 잇기(반입 뒤 · 끊은 기록을 지운 뒤)"
 # 관리자 누름(일괄 적용 · 합친 과제 옮기기)이 잠금을 못 쥐었을 때의 409 글 — 한 벌(예전엔 둘의 말끝이 달랐다 — 다음 판 목록 11-15)
-BUSY_PRESS = f"busy: 지금 {LOCK_HOLDERS} 가운데 하나가 돌고 있습니다 — 끝난 뒤 다시 누르세요"
+BUSY_PRESS = f"busy: 지금 {LOCK_HOLDERS} 가운데 하나가 돌고 있습니다 — 끝난 뒤 다시 누르십시오"
 
 
 async def try_lock(db) -> bool:
@@ -178,21 +178,21 @@ async def _link_tasks(db, *, reflect_deferred: int = 0, reflect_failed: bool = F
     from app.shared.features import ontology_state
     st = ontology_state()
     if not st["enabled"]:
-        return {"scope": "all", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있다 — {st['reason']}"}
+        return {"scope": "all", "skipped": "off", "detail": f"과제·개정 기능이 꺼져 있습니다 — {st['reason']}"}
     if reflect_failed:
-        why = ("층 2 반영이 깨졌다(저장점째 되감겼다) — 옮길 이름 바뀜이 있었는지 모르니 옛 이름의 판을 새 과제로 잇지 않도록 이번 회차를 "
-               "건너뛰었다. 반영이 고쳐질 때까지 받기 뒤 자동 잇기를 쉰다 — 받기 결과의 「확인 필요」(층 2 반영 실패 줄)를 보라")
+        why = ("층 2 반영이 깨졌습니다(저장점째 되감겼습니다) — 옮길 이름 바뀜이 있었는지 모르니 옛 이름의 판을 새 과제로 잇지 않도록 이번 회차를 "
+               "건너뛰었습니다. 반영이 고쳐질 때까지 받기 뒤 자동 잇기를 쉽니다 — 받기 결과의 「확인 필요」(층 2 반영 실패 줄)를 보십시오")
         logger.warning("plm task links skipped — %s", why)
         return {"scope": "all", "skipped": REFLECT_DEFERRED, "detail": why}
     if reflect_deferred:
-        why = (f"이름이 바뀐 과제 {reflect_deferred}개의 개정 옮기기를 층 2 반영이 미뤘다 — 옛 이름의 판에 있는 리포트를 새 과제의 판으로 "
-               "잇지 않도록 이번 회차를 건너뛰었다. 다음 받기가 옮긴 뒤 잇는다")
+        why = (f"이름이 바뀐 과제 {reflect_deferred}개의 개정 옮기기를 층 2 반영이 미뤘습니다 — 옛 이름의 판에 있는 리포트를 새 과제의 판으로 "
+               "잇지 않도록 이번 회차를 건너뛰었습니다. 다음 받기가 옮긴 뒤 잇습니다")
         logger.warning("plm task links skipped — %s", why)
         return {"scope": "all", "skipped": REFLECT_DEFERRED, "detail": why}
     try:
         if not await try_lock(db):
             await db.rollback()
-            why = f"{LOCK_HOLDERS} 가운데 하나가 잠금을 쥐어 건너뛰었다 — 다음 받기가 잇는다"
+            why = f"{LOCK_HOLDERS} 가운데 하나가 잠금을 쥐어 건너뛰었습니다 — 다음 받기가 잇습니다"
             logger.warning("plm task links skipped — %s", why)
             return {"scope": "all", "skipped": "busy", "detail": why}
         got = await onto.auto_link_tasks(db)
@@ -226,7 +226,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
     """
     if not enabled():
         return {"ok": False, "result": "failed", "error": "disabled",
-                "detail": "KOORM_SP_CORE_URL/TOKEN/SYNC_SEC 중 비어 있는 것이 있다"}
+                "detail": "KOORM_SP_CORE_URL/TOKEN/SYNC_SEC 중 비어 있는 것이 있습니다"}
     owns = client is None
     client = client or SpCoreClient(settings.sp_core_url, settings.sp_core_token,
                                     page_size=settings.sp_core_page_size)
@@ -235,7 +235,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
         async with _sync_connection() as conn, AsyncSession(bind=conn, expire_on_commit=False) as db:
             if not await _hold_lock(conn):
                 return {"ok": False, "result": "busy", "error": "busy",
-                        "detail": f"{LOCK_HOLDERS} 가운데 하나가 잠금을 쥐고 있다 — 끝난 뒤 다시 한다"}
+                        "detail": f"{LOCK_HOLDERS} 가운데 하나가 잠금을 쥐고 있습니다 — 끝난 뒤 다시 하십시오"}
             run_id = await _open_run(mode=mode, allow_shrink=allow_shrink, trigger=trigger,
                                      requested_by=requested_by)
             try:
@@ -259,7 +259,7 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     # 층 2 반영의 일부(코어 다리 사람 선의 끝 옮기기)만 건너뛰었다 — 나머지는 반영됐다. 받기는 끝까지 돌았으니 ok 를
                     # 「확인 필요」 로만 낮춘다(층 2 반영 실패와 같은 자세)
                     got["problems"] = [*(got.get("problems") or []),
-                                       f"층 2 반영 일부 건너뜀 — 코어 다리 사람 선의 끝 옮기기({skipped}). 다음 받기가 다시 본다"]
+                                       f"층 2 반영 일부 건너뜀 — 코어 다리 사람 선의 끝 옮기기({skipped}). 다음 받기가 다시 봅니다"]
                     if got.get("result") == "ok":
                         got["result"] = "needs_check"
                 deferred = (got.get("reflected") or {}).get("deferred")
@@ -268,8 +268,8 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     # 알림 줄에 적는다. 예전엔 counts.reflected.deferred 수뿐이라 화면 어디에도 안 보였다(재검토 11-14 P-06)
                     logger.warning("plm reflect deferred %s task(s) — 다음 받기가 옮긴다", deferred)
                     got["notes"] = [*(got.get("notes") or []),
-                                    f"이름이 바뀐 과제 {deferred}개의 개정을 옮기지 못하고 미뤘다 — 그 과제의 리포트 · 판을 그때 누가 "
-                                    "고치고 있었다. 다음 받기가 옮긴다"]
+                                    f"이름이 바뀐 과제 {deferred}개의 개정을 옮기지 못하고 미뤘습니다 — 그 과제의 리포트 · 판을 그때 누가 "
+                                    "고치고 있었습니다. 다음 받기가 옮깁니다"]
                 # 받은 것은 **커밋한다** — 멈춘 실행도 끝까지 받은 흐름의 기준 시각은 옮겨 둔다(다음 실행이 거기서 잇는다).
                 await db.commit()
             except Exception as exc:                   # noqa: BLE001

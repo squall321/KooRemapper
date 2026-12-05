@@ -385,7 +385,7 @@ async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
     try:
         got = await plm_sync.sync_once(client=_one_task_hub(slug))
         assert got["result"] == "ok", got
-        said = [n for n in got.get("notes") or [] if "미뤘다" in n]
+        said = [n for n in got.get("notes") or [] if "미뤘습니다" in n]
         assert len(said) == 1 and "2개" in said[0], got.get("notes")
         run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
                                 .execution_options(populate_existing=True))).scalar_one()

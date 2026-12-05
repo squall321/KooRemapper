@@ -153,9 +153,9 @@ PENDING: set[str] = {
     "modules/sessions/routes.py", "modules/sessions/services.py", "modules/system/routes.py", "modules/users/routes.py", "recipes/check.py",
     "recipes/recipe_kit.py", "recipes/sandbox.py", "recipes/sandbox_main.py", "reports/bundle.py", "reports/cad_bundle.py", "reports/datahub.py",
     "reports/onto_package.py", "reports/parser.py", "reports/render_result.py", "reports/scenario.py", "runner/gmsh_probe.py",
-    "runner/kooslurm_client.py", "runner/newline_audit.py", "runner/ontology_def.py", "runner/section_view.py", "runner/sp_core.py",
-    "runner/stcx_client.py", "runner/surfmesh.py", "shared/auth.py", "shared/diagnostics.py", "shared/errors.py", "shared/features.py",
-    "shared/part_search.py", "shared/ratelimit.py", "worker/plm_sync.py", "worker/postprocess_return.py", "worker/runner_loop.py",
+    "runner/kooslurm_client.py", "runner/newline_audit.py", "runner/section_view.py", "runner/stcx_client.py", "runner/surfmesh.py",
+    "shared/auth.py", "shared/diagnostics.py", "shared/errors.py", "shared/features.py", "shared/part_search.py", "shared/ratelimit.py",
+    "worker/postprocess_return.py", "worker/runner_loop.py",
 }
 
 

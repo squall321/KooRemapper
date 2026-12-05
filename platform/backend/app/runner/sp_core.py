@@ -127,7 +127,7 @@ class SpCoreClient:
         """
         if not self.available:
             return {"ok": False, "error": "unavailable",
-                    "detail": "허브 주소 또는 토큰이 없다(KOORM_SP_CORE_URL/KOORM_SP_CORE_TOKEN)"}
+                    "detail": "허브 주소 또는 토큰이 없습니다(KOORM_SP_CORE_URL/KOORM_SP_CORE_TOKEN)"}
         attempts = len(self.retry_waits) + 1
         for attempt in range(attempts):
             last = attempt == attempts - 1
@@ -140,7 +140,7 @@ class SpCoreClient:
                 # HTTPError 가 아니다 — 잡지 않으면 「예외로 올리지 않는다」 를 깨고 받기가 통째로 터진다(HP-71, 2026-11-25).
                 #   보내기 전에 막힌 것이라 아무 데도 닿지 않았다.
                 return {"ok": False, "error": "bad_url",
-                        "detail": f"허브 주소가 URL 이 아니다 — KOORM_SP_CORE_URL 의 자리표시(<…>)를 바꿨는지 본다: {exc}"}
+                        "detail": f"허브 주소가 URL 이 아닙니다 — KOORM_SP_CORE_URL 의 자리표시(<…>)를 바꿨는지 보십시오: {exc}"}
             except httpx.HTTPError as exc:
                 if not last:
                     await self._sleep(self.retry_waits[attempt])
@@ -148,7 +148,7 @@ class SpCoreClient:
                 return {"ok": False, "error": "transport", "detail": f"{type(exc).__name__}: {exc}"}
             if res.status_code in (401, 403):
                 return {"ok": False, "error": "auth", "status": res.status_code,
-                        "detail": f"인증이 거절됐다(HTTP {res.status_code}) — 토큰과 범위(core:read)를 확인한다: {_said(res)}"}
+                        "detail": f"인증이 거절됐습니다(HTTP {res.status_code}) — 토큰과 범위(core:read)를 확인하십시오: {_said(res)}"}
             if res.status_code == 404:
                 code = _error_code(res)
                 if code.endswith(NOT_PUBLISHED):
@@ -156,13 +156,13 @@ class SpCoreClient:
                 if code.endswith(CURSOR_LOST):
                     return {"ok": False, "error": "cursor_lost", "code": code, "status": 404, "detail": _said(res)}
                 return {"ok": False, "error": "not_found", "code": code, "status": 404,
-                        "detail": f"주소를 찾지 못했다(HTTP 404) — 허브 주소(KOORM_SP_CORE_URL)를 확인한다: {path}"}
+                        "detail": f"주소를 찾지 못했습니다(HTTP 404) — 허브 주소(KOORM_SP_CORE_URL)를 확인하십시오: {path}"}
             if res.status_code == 429 or res.status_code >= 500:
                 if not last:
                     await self._sleep(self.retry_waits[attempt])
                     continue
                 return {"ok": False, "error": "server", "status": res.status_code,
-                        "detail": f"허브 오류가 계속된다(HTTP {res.status_code}): {_said(res)}"}
+                        "detail": f"허브 오류가 계속됩니다(HTTP {res.status_code}): {_said(res)}"}
             if res.status_code >= 400:
                 return {"ok": False, "error": f"http_{res.status_code}", "code": _error_code(res),
                         "status": res.status_code, "detail": _said(res)}
@@ -170,7 +170,7 @@ class SpCoreClient:
                 return {"ok": True, "body": res.json()}
             except ValueError:
                 return {"ok": False, "error": "unparsable_reply", "detail": res.text[:300]}
-        return {"ok": False, "error": "transport", "detail": "시도가 남지 않았다"}   # 닿지 않는다
+        return {"ok": False, "error": "transport", "detail": "시도가 남지 않았습니다"}   # 닿지 않는다
 
     async def catalog(self) -> dict:
         return await self.get("/core")
@@ -198,7 +198,7 @@ async def _pages(client: SpCoreClient, path: str, since: str, counts: dict[str, 
     cursor = ""
     while True:
         if counts["pages"] >= MAX_PAGES:
-            raise _Stop("too_many_pages", f"{label}: 쪽이 {MAX_PAGES} 을 넘었다 — 커서가 제자리를 돈다")
+            raise _Stop("too_many_pages", f"{label}: 쪽이 {MAX_PAGES} 을 넘었습니다 — 커서가 제자리를 돕니다")
         params: dict[str, Any] = {"limit": client.page_size}
         if since:
             params["since"] = since          # 규칙 1 — 받은 as_of 를 글자 그대로
@@ -211,7 +211,7 @@ async def _pages(client: SpCoreClient, path: str, since: str, counts: dict[str, 
                 # 규칙 11 — 커서를 못 읽으면 커서 없이 **같은 since 로** 한 번 더(같은 행이 두 번 와도 덮어쓰면 그만이다).
                 #   되풀이되면 무한히 돌 자리다.
                 if not cursor or counts["restarted"]:
-                    raise _Stop("cursor_lost", f"{label}: 커서를 읽을 수 없다는 답이 되풀이된다 — 허브에 물어야 한다: "
+                    raise _Stop("cursor_lost", f"{label}: 커서를 읽을 수 없다는 답이 되풀이됩니다 — 허브에 물어야 합니다: "
                                                f"{reply.get('detail')}")
                 cursor, counts["restarted"] = "", 1
                 continue
@@ -224,7 +224,7 @@ async def _pages(client: SpCoreClient, path: str, since: str, counts: dict[str, 
             # 규칙 9 — **처음부터 다시 받으라는 말이다.** 빈 쪽을 「바뀐 것 없음」 으로 읽으면 이미 끊긴 것을 영영
             #   들고 있다. 두 번 연속이면 멈춘다.
             if counts["reset"]:
-                raise _Stop("reset_loop", f"{label}: since 를 비웠는데도 reset 이 온다 — 허브에 물어야 한다: "
+                raise _Stop("reset_loop", f"{label}: since 를 비웠는데도 reset 이 옵니다 — 허브에 물어야 합니다: "
                                           f"{body.get('reset_reason') or ''}")
             since, cursor, counts["reset"] = "", "", 1
             continue
@@ -745,7 +745,7 @@ async def _remember_catalog(db, catalog: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     if prev is None or prev.revision != revision:
         if prev is not None:
-            lines.append(f"정의 판이 바뀌었다: {prev.revision} → {revision}")
+            lines.append(f"정의 판이 바뀌었습니다: {prev.revision} → {revision}")
             lines.extend(_diff_catalog(prev.body or {}, catalog))
         db.add(OntoCatalog(revision=revision, body=dict(catalog)))
         await db.flush()
@@ -763,8 +763,8 @@ async def _state(db, type_slug: str) -> OntoSyncState:
 
 
 def _held_problem(label: str, counts: Mapping[str, int]) -> str:
-    return (f"{label}: 처음부터 받았는데 가진 것 중 {counts['held_back']}건이 안 와서(절반이 넘거나 전부) 정리하지 않았다 — "
-            "토큰의 부서 · 공개 범위를 허브에 확인하고, 정말 줄어든 것이면 「강제 정리」 로 한 번 더 받는다")
+    return (f"{label}: 처음부터 받았는데 가진 것 중 {counts['held_back']}건이 안 와서(절반이 넘거나 전부) 정리하지 않았습니다 — "
+            "토큰의 부서 · 공개 범위를 허브에 확인하고, 정말 줄어든 것이면 「강제 정리」 로 한 번 더 받으십시오")
 
 
 # ── 한 번 실행(§5.1) ───────────────────────────────────────────────────────
@@ -796,7 +796,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
     missing = [t for t in requested if t not in opened]
     if missing:
         # 규칙 16 — 받기로 한 타입이 카탈로그에 없다. 조용히 빠뜨리지 않는다.
-        problems.append(f"공개되지 않은 타입은 건너뛰었다: {missing} — 허브 관리자에게 확인한다")
+        problems.append(f"공개되지 않은 타입은 건너뛰었습니다: {missing} — 허브 관리자에게 확인하십시오")
         out["skipped"] = missing
     wanted = [t for t in requested if t in opened]
     has_rel = {str(t.get("slug")): bool(t.get("relations")) for t in (catalog.get("types") or [])}
@@ -811,7 +811,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
         if held:
             # 규칙 12 — 새로 열린 칸 · 관계의 기존 값은 바뀐 것이 아니라 증분으로 오지 않는다. 「모든 흐름을 처음부터」 를 기준 시각을 비워
             # 상태로 남긴다 — 부르는 쪽이 쪽마다 커밋하다(plm_sync) 받기가 멈춰도 바뀐 판의 기억만 굳고 다시 받기가 빠지지 않게
-            out["notes"].append("정의가 바뀌어 전부 처음부터 다시 받는다")
+            out["notes"].append("정의가 바뀌어 전부 처음부터 다시 받습니다")
             restart = True
             await db.execute(update(OntoSyncState).values(objects_as_of=None, relations_as_of=None))
 
@@ -827,7 +827,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
                 counts, as_of = await _pull_type(db, client, slug, "" if restart else (st.objects_as_of or ""),
                                                  allow_shrink=allow_shrink, moved=moved.get(slug))
             except _NotPublished as exc:
-                problems.append(f"{slug}: 공개되지 않은 타입이라 건너뛰었다 — {exc}")
+                problems.append(f"{slug}: 공개되지 않은 타입이라 건너뛰었습니다 — {exc}")
                 st.last_status, st.last_error, st.last_run_at = "skipped", str(exc)[:400], now
                 continue
             if as_of:
@@ -839,13 +839,13 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
                 problems.append(_held_problem(slug, counts))
             if counts["moved_waiting"]:
                 to, at = moved[slug]
-                why = (f"{to} 를 받지 않아서다 — 받을 타입(KOORM_SP_CORE_TYPES)에 {to} 를 더한다" if to not in wanted
-                       else f"{to} 에 아직 안 왔다 — 다음 실행에서 다시 본다")
+                why = (f"{to} 를 받지 않아서입니다 — 받을 타입(KOORM_SP_CORE_TYPES)에 {to} 를 더하십시오" if to not in wanted
+                       else f"{to} 에 아직 안 왔습니다 — 다음 실행에서 다시 봅니다")
                 problems.append(f"{slug}: 허브가 객체를 {to}(으)로 옮겼는데({at}) {counts['moved_waiting']}건을 옮겨 놓지 못해 "
-                                f"그대로 두었다(지우지 않음). {why}")
+                                f"그대로 두었습니다(지우지 않음). {why}")
             revived = revived or counts["revived"] > 0
         if revived:
-            out["notes"].append("되살아난 객체가 있어 선을 처음부터 다시 받는다")
+            out["notes"].append("되살아난 객체가 있어 선을 처음부터 다시 받습니다")
         for slug in pulled:
             if not has_rel.get(slug):
                 continue
@@ -856,7 +856,7 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
                     db, client, slug, "" if (restart or revived) else (st.relations_as_of or ""),
                     allow_shrink=allow_shrink, moved_at=(moved.get(slug) or ("", ""))[1])
             except _NotPublished as exc:
-                problems.append(f"{slug} 관계: 공개되지 않아 건너뛰었다 — {exc}")
+                problems.append(f"{slug} 관계: 공개되지 않아 건너뛰었습니다 — {exc}")
                 continue
             if as_of:
                 st.relations_as_of = as_of
