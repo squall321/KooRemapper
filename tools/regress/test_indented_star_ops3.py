@@ -18,6 +18,7 @@
 
 usage: test_indented_star_ops3.py <KooRemapper 바이너리>
 """
+import hashlib
 import json
 import os
 import re
@@ -121,7 +122,7 @@ class Bench:
         for name, text in files.items():
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
             with open(os.path.join(d, name), "wb") as f:
-                f.write(text.encode("utf-8"))
+                f.write(text if isinstance(text, bytes) else text.encode("utf-8"))
         rc, out = run(self.binary, d, *argv)
         got = [undated(text_of(d, o)) if os.path.exists(os.path.join(d, o)) else None for o in outs]
         return rc, out, got, d
@@ -359,6 +360,85 @@ def asm_cases(B):
            lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}), ["assemble", "c.yaml"], ["o.k"], lambda t: drop(t, note))
 
 
+# ── 단독 op 잡것(modal 암시 카드 유무 · rebind 데이터 줄 · iga 산출 목록 · 조각 첫 카드) ─────────────────────────────────────
+def misc_cases(B):
+    def card(*v):
+        return "".join("%10s" % x for x in v)
+
+    cubes = text_of(EX, "matswap", "two_cubes.k")           # *CONTROL_IMPLICIT_* 없음 · 세트 없음
+    note = ["*COMMENT", "  *CONTROL_IMPLICIT_GENERAL", "  the vendor deck once ran an implicit preload here"]
+    B.pair("★modal · runModal(hadImplicit) — `*COMMENT` 글의 「  *CONTROL_IMPLICIT_GENERAL」 은 있는 암시 카드가 아니다(「already exists. Replacing」 경고가 없다)",
+           {"m.k": cubes, "c.yaml": "model: m.k\noutput: md.k\nnmode: 10\n"},
+           lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}), ["modal", "c.yaml"], ["md.k"], lambda t: drop(t, note),
+           console=lambda out: [l for l in out.split("\n") if "CONTROL_IMPLICIT_*" in l])
+
+    ours = "\n".join(["*KEYWORD", "*SET_NODE_LIST_TITLE", "anchor nodes", card(50), card(1, 2), "*END"]) + "\n"
+    star, undo = retitle("ours.k", "anchor nodes", "  *anchor nodes")
+    B.pair("★rebind · isDataLine — 블록 `*SET_NODE_LIST_TITLE` 의 제목 「  *anchor nodes」 뒤 SID 50 이 새 덱의 세트 50 과 겹친다(거절 · rc 1)",
+           {"v1.k": cubes, "v2.k": put(cubes, "*END", ["*SET_NODE_LIST", card(50), card(3)]), "ours.k": ours,
+            "rb.yaml": "old_deck: v1.k\nnew_deck: v2.k\nentities: ours.k\noutput: ours_rebound.k\n"},
+           star, ["rebind_entities_after_remesh", "rb.yaml"], ["ours_rebound.k"], undo, rc=1,
+           console=lambda out: [l.strip() for l in out.split("\n") if "SID)" in l])
+
+    # 쓴 IGA 파일은 덱의 *INCLUDE 다음 줄에서 고른다 — 고른 파일에 nan 이 있으면 이번에 쓴 것을 모두 지운다
+    note = ["*COMMENT", "  *INCLUDE", "  ig_iga_p9.k"]
+    plant = "*KEYWORD\n*NODE\n     901             nan             0.0             0.0\n*END\n"
+    B.pair("★iga · writtenOutputs — 덱 `*COMMENT` 글의 「  *INCLUDE」 뒤 이름 ig_iga_p9.k 는 이번에 쓴 IGA 파일이 아니다(남의 파일을 재지도 지우지도 않는다)",
+           {"m.k": text_of(EX, "iga", "block_2x2x1.k"), "ig_iga_p9.k": plant,
+            "c.yaml": "model: m.k\noutput: ig\ntargets:\n  - target_pid: 1\n    element_size: 4.0\n"},
+           lambda f: dict(f, **{"m.k": put(f["m.k"], "*KEYWORD", note, after=True)}), ["iga", "c.yaml"],
+           ["ig.k", "ig_iga_p1.k", "ig_iga_p9.k"], lambda t: drop(t, note))
+
+    # StepForge 조각 — SECID · MID 는 ranges.pid 대역 안이어야 한다(계약 §3-3 · 조각 모드 검사와 같은 규칙)
+    D = os.path.join(EX, "cad_solid_merge_to_deck")
+    frag = text_of(D, "stepforge_fragment.k")
+    sec, part = "BASE#1_sec\n$#   secid    elform\n       900         1\n", "       900       900       900\n"
+    if frag.count(sec) != 1 or frag.count(part) != 1:
+        raise SystemExit("닻 줄이 없다(사례가 낡았다) — 조각의 BASE#1 섹션 · 파트")
+    outside = frag.replace(sec, sec.replace("       900         1", "       950         1")).replace(part, "       900       950       900\n")
+    star, undo = retitle("stepforge_fragment.k", "BASE#1_sec", "  *BASE#1_sec")
+    B.pair("★cad_solid_merge_to_deck · firstCardIds — 조각 `*SECTION_SOLID_TITLE` 의 제목 「  *BASE#1_sec」 뒤 SECID 950 도 대역을 잰다(ranges.pid 밖 — 거절 · rc 1)",
+           {"deck.k": text_of(D, "deck.k"), "merge.yaml": text_of(D, "merge.yaml"), "stepforge_fragment.k": outside,
+            "stepforge_fragment.json": text_of(D, "stepforge_fragment.json")},
+           star, ["cad_solid_merge_to_deck", "merge.yaml"], ["merged.k"], undo, rc=1,
+           console=lambda out: [l.strip() for l in out.split("\n") if "SECID" in l and "밖" in l])
+
+
+# ── apply_carryover_plan(요소 `_TITLE` 블록 — 설명서 옵션은 아니나 StepForge D-681 · 사용자 결정 11-07 로 따로 다루는 꼴) ─────────────
+def carryover_cases(B):
+    C = os.path.join(EX, "apply_carryover_plan")
+    stage = {n: open(os.path.join(C, n), "rb").read() for n in sorted(os.listdir(C))}
+
+    def titled(pid, title, collide=0):
+        """PID 의 솔리드 요소 줄을 *ELEMENT_SOLID 에서 빼 `*ELEMENT_SOLID_TITLE` 블록(제목 줄 하나)으로 옮기고 계획의 덱 지문을 맞춘다.
+
+        collide — 옮긴 둘째 줄부터 그만큼을 남은 블록 요소의 EID 로 바꾼다(EID 겹침). 첫 줄은 격자 걸음이 제목과 함께 두 줄 카드로 읽고
+        (TITLE 은 요소 키워드의 설명서 옵션이 아니다), 겹침이 하나면 리더가 접은 수와 걸음이 삼킨 수가 같아 싼 수 검사가 지나친다 — 그래서 둘."""
+        L = stage["deck.k"].decode("utf-8").split("\n")
+        s0 = L.index("*ELEMENT_SOLID")
+        e0 = next(i for i in range(s0 + 1, len(L)) if L[i].startswith("*"))
+        moved, kept = [], []
+        for l in L[s0 + 1:e0]:
+            (moved if (l.strip() and not l.startswith("$") and int(l[8:16]) == pid) else kept).append(l)
+        others = [l for l in kept if l.strip() and not l.startswith("$")]
+        for k in range(collide):
+            moved[1 + k] = others[k][:8] + moved[1 + k][8:]
+        deck = "\n".join(L[:s0 + 1] + kept + ["*ELEMENT_SOLID_TITLE", title] + moved + L[e0:])
+        plan = json.loads(stage["plan.json"].decode("utf-8"))
+        plan["deck"]["sha256"] = hashlib.sha256(deck.encode("utf-8")).hexdigest()
+        return dict(stage, **{"deck.k": deck, "plan.json": json.dumps(plan, ensure_ascii=False, indent=1)})
+
+    kinds = lambda out: sorted(set(re.findall(r"^\[ERROR\] (\w+) —", out, re.M)))
+    argv = ["apply_carryover_plan", "a.yaml"]
+    yaml = {"a.yaml": "model: deck.k\nplan: plan.json\noutput: deck_applied.k\n"}
+    B.pair("★apply_carryover_plan · titleBlockOf — 고치는 PID 3 의 요소가 든 `*ELEMENT_SOLID_TITLE` 블록은 제목이 「  *bracket solids」 여도 그 블록이다(opaque_elements · rc 1)",
+           dict(titled(3, "bracket solids"), **yaml), lambda f: dict(titled(3, "  *bracket solids"), **yaml),
+           argv, ["deck_applied.k"], lambda t: t, rc=1, console=kinds)
+    B.pair("★apply_carryover_plan · GridWalk::line — keep PID 1 의 `*ELEMENT_SOLID_TITLE` 블록(제목 「  *housing solids」)의 카드도 걸어 EID 겹침 둘을 찾는다(eid_collision · rc 1)",
+           dict(titled(1, "housing solids", collide=2), **yaml), lambda f: dict(titled(1, "  *housing solids", collide=2), **yaml),
+           argv, ["deck_applied.k"], lambda t: t, rc=1, console=kinds)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -371,6 +451,8 @@ def main():
         ale_cases(B)
         matdb_cases(B)
         asm_cases(B)
+        misc_cases(B)
+        carryover_cases(B)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()
