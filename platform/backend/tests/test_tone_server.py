@@ -1,11 +1,13 @@
-# 서버 글 말투 시험 — 백엔드(app/**)가 지어 응답에 싣는 한국어 글과 MCP get_guide 의 글도 합쇼체(설명 -ㅂ니다 · 지시 -십시오)인지 잰다
+# 서버 글 말투 시험 — 백엔드(app/**)가 지어 응답에 싣는 한국어 글과 MCP 서버가 도구 결과 · 오류로 내는 글도 합쇼체(설명 -ㅂ니다 · 지시 -십시오)인지 잰다
 """사용자 결정 12-05 「둘 다 맞춘다」 — 우리가 쓴 글이면 화면 · 서버 가리지 않고 지시는 -십시오, 설명은 -ㅂ니다.
 
 - 규칙은 한 벌이다 — `platform/frontend/src/tone.rules.json`(끝맺음 정규식 · 거를 목록 · 표본 표 · 서술 꼴 지시 막기). 콘솔 말투 시험
   (`platform/frontend/src/tone.test.ts`)과 이 시험이 같은 파일을 읽고 같은 표본 표를 돌린다 — 두 정규식 엔진(JS · 파이썬)이 같은 답을 내야
   초록이다.
-- 재는 글 — `app/**/*.py` 의 한글이 든 글자열 상수 모두(f-string 은 조각마다)와 MCP `get_guide` 가 짓는 글. 콘솔은 실패 봉투의 message ·
-  errors 와 응답의 note · detail · why 따위를 글자 그대로 띄운다.
+- 재는 글 — `app/**/*.py` 의 한글이 든 글자열 상수 모두(f-string 은 조각마다)와 MCP 서버(`platform/mcp_server/server.py` ·
+  `figure_png.py`)의 함수 몸 안 글(get_guide 의 next · 도구 결과의 note · hint · 오류 — 사용자 결정 12-05 밤 Q1). 콘솔은 실패 봉투의
+  message · errors 와 응답의 note · detail · why 따위를 글자 그대로 띄운다. MCP 서버의 모듈 수준 글(도구 설명 · 출력 칸 설명)과 docstring ·
+  Field 설명은 LLM 이 읽는 문서라 재지 않는다.
 - 구조로 거르는 갈래는 셋뿐이다(`skipped_as`) — docstring · 혼자 선 글자열(주석) / 로그 호출의 인자 / OpenAPI · CLI 설명 인자
   (`Query(description=…)` 따위 — 문서지 응답 글이 아니다).
 - 그 밖에 그대로 둬야 하는 글(바이너리 출력을 찾는 글 · 인용 …)은 `KEPT` 에 까닭과 함께 적는다. 목록에 없는 해라체 · 해요체는 빨강이다 —
@@ -21,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 RULES_FILE = ROOT / "platform" / "frontend" / "src" / "tone.rules.json"
 APP = ROOT / "platform" / "backend" / "app"
-MCP_SERVER = ROOT / "platform" / "mcp_server" / "server.py"
+MCP_DIR = ROOT / "platform" / "mcp_server"
+MCP_FILES = ("server.py", "figure_png.py")
 
 TONE = json.loads(RULES_FILE.read_text(encoding="utf-8"))
 HANGUL = re.compile(r"[가-힣]")
@@ -96,26 +99,33 @@ def _in_source_order(node: ast.AST):
         yield from _in_source_order(child)
 
 
-def scan(tree: ast.AST, *, within: str | None = None):
-    """한글이 든 글자열 상수를 소스 차례로 낸다 — (노드, 구조로 거른 갈래의 이름 · 재는 글이면 None). within 은 그 이름의 함수 몸 안만."""
+def _in_function(node: ast.AST, parent: dict[ast.AST, ast.AST]) -> bool:
+    while node in parent:
+        node = parent[node]
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return True
+    return False
+
+
+def scan(tree: ast.AST, *, functions_only: bool = False):
+    """한글이 든 글자열 상수를 소스 차례로 낸다 — (노드, 구조로 거른 갈래의 이름 · 재는 글이면 None). functions_only 면 함수 몸 안만."""
     parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
     docstrings = {n.body[0].value for n in ast.walk(tree)
                   if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body
                   and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)
                   and isinstance(n.body[0].value.value, str)}
-    roots = [tree] if within is None else [n for n in ast.walk(tree)
-                                           if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == within]
-    for root in roots:
-        for n in _in_source_order(root):
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and HANGUL.search(n.value):
-                yield n, skipped_as(n, parent, docstrings)
+    for n in _in_source_order(tree):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and HANGUL.search(n.value):
+            if functions_only and not _in_function(n, parent):
+                continue
+            yield n, skipped_as(n, parent, docstrings)
 
 
-def texts_of(tree: ast.AST, *, within: str | None = None) -> tuple[list[tuple[int, str]], dict[str, int]]:
+def texts_of(tree: ast.AST, *, functions_only: bool = False) -> tuple[list[tuple[int, str]], dict[str, int]]:
     """소스 하나의 재는 글 [(줄, 글)](소스 차례)과 구조로 거른 수 {갈래: 수}."""
     kept: list[tuple[int, str]] = []
     skipped: dict[str, int] = {}
-    for n, why in scan(tree, within=within):
+    for n, why in scan(tree, functions_only=functions_only):
         if why is None:
             kept.append((n.lineno, n.value))
         else:
@@ -124,7 +134,7 @@ def texts_of(tree: ast.AST, *, within: str | None = None) -> tuple[list[tuple[in
 
 
 def server_texts() -> tuple[list[tuple[str, int, str]], dict[str, int], int]:
-    """재는 글 모두 [(자리, 줄, 글)] · 구조로 거른 수 · 읽은 app 파일 수. 자리는 app 기준 경로, get_guide 는 `mcp_server/server.py`."""
+    """재는 글 모두 [(자리, 줄, 글)] · 구조로 거른 수 · 읽은 app 파일 수. 자리는 app 기준 경로, MCP 서버는 `mcp_server/<파일>`."""
     out: list[tuple[str, int, str]] = []
     skipped: dict[str, int] = {}
     files = sorted(APP.rglob("*.py"))
@@ -133,8 +143,11 @@ def server_texts() -> tuple[list[tuple[str, int, str]], dict[str, int], int]:
         out += [(path.relative_to(APP).as_posix(), line, text) for line, text in kept]
         for k, v in skip.items():
             skipped[k] = skipped.get(k, 0) + v
-    kept, _ = texts_of(ast.parse(MCP_SERVER.read_text(encoding="utf-8")), within="get_guide")
-    out += [("mcp_server/server.py", line, text) for line, text in kept]
+    for name in MCP_FILES:
+        kept, skip = texts_of(ast.parse((MCP_DIR / name).read_text(encoding="utf-8")), functions_only=True)
+        out += [(f"mcp_server/{name}", line, text) for line, text in kept]
+        for k, v in skip.items():
+            skipped[k] = skipped.get(k, 0) + v
     return out, skipped, len(files)
 
 
@@ -142,19 +155,13 @@ def server_texts() -> tuple[list[tuple[str, int, str]], dict[str, int], int]:
 KEPT: dict[tuple[str, str, str], str] = {
     ("modules/reports/bridges.py", "다대다", "다대다(소견)"): "명사 「다대다」(다 대 다 관계) — 끝맺음이 아니다",
     ("modules/reports/services.py", "없다", "'그 위치는 그림이 없다' 가 아니라"): "인용절 — 「…없다' 가 아니라 **안 올라왔다**는 뜻」 의 앞 마디라 끝맺음이 아니다",
-}
-
-# 아직 합쇼체로 옮기지 않은 파일(모듈 묶음마다 커밋하면서 줄인다 — 다 옮기면 이 칸을 없앤다). 여기 든 파일은 빨강을 미루되, 걸린 글이
-# 하나도 없는데 남아 있으면 빨강이다(옮긴 파일을 빼먹지 않게).
-PENDING: set[str] = {
-    "mcp_server/server.py",
+    ("mcp_server/server.py", "다", "— 둘 다)"): "「둘 다」(둘 모두 — campaign_id 와 run_key) — 끝맺음이 아니다",
 }
 
 
-def _problems() -> tuple[list[str], list[str], set[tuple[str, str, str]]]:
-    """(지금 빨강인 줄, 미룬 파일의 줄, 쓰인 KEPT 열쇠)."""
+def _problems() -> tuple[list[str], set[tuple[str, str, str]]]:
+    """(빨강인 줄, 쓰인 KEPT 열쇠)."""
     bad: list[str] = []
-    later: list[str] = []
     used: set[tuple[str, str, str]] = set()
     for at, line, text in server_texts()[0]:
         for kind, word in tone_problems(text):
@@ -162,8 +169,8 @@ def _problems() -> tuple[list[str], list[str], set[tuple[str, str, str]]]:
             if keys:
                 used.update(keys)
                 continue
-            (later if at in PENDING else bad).append(f"{at}:{line} {kind} 「{word}」 — {' '.join(text.split())[:80]}")
-    return bad, later, used
+            bad.append(f"{at}:{line} {kind} 「{word}」 — {' '.join(text.split())[:80]}")
+    return bad, used
 
 
 def test_rules_split_endings_like_the_console():
@@ -203,8 +210,9 @@ def test_extraction_reads_response_texts_not_docs_or_logs():
     assert [t for _, t in kept] == ["개를 옮겼다 — 나머지는 ", "개다", "파일이 없다", "꼴이 {} 틀렸다", "앞 줄이다 뒷줄이다"]
     assert skipped == {"docstring": 2, "설명 인자": 1, "혼자 선 글자열": 1, "로그": 2}
     assert [w for _, t in kept for _, w in tone_problems(t)] == ["옮겼다", "개다", "없다", "틀렸다", "뒷줄이다"]
-    inner, _ = texts_of(ast.parse(src + 'def g():\n    """안 읽는다"""\n    return "여기만 읽는다"\n'), within="g")
-    assert [t for _, t in inner] == ["여기만 읽는다"]
+    inner, _ = texts_of(ast.parse('X = "모듈 수준 설명이다"\n' + src + 'def g():\n    """안 읽는다"""\n    return "여기도 읽는다"\n'),
+                        functions_only=True)
+    assert [t for _, t in inner] == [t for _, t in kept] + ["여기도 읽는다"]    # MCP 서버 꼴 — 함수 몸 안만(모듈 수준 글은 문서)
 
 
 def test_server_texts_are_hapsyo():
@@ -212,20 +220,19 @@ def test_server_texts_are_hapsyo():
     # 읽는 자리가 깨지면 0 개를 읽고 초록이 된다 — 파일 · 글 · 길잡이 글의 아래 한도
     assert n_files > 100
     assert len(texts) > 1300
-    assert sum(1 for at, _, _ in texts if at == "mcp_server/server.py") >= 3
+    assert sum(1 for at, _, _ in texts if at == "mcp_server/server.py") > 80
+    assert sum(1 for at, _, _ in texts if at == "mcp_server/figure_png.py") >= 5
     assert set(skipped) <= {"docstring", "혼자 선 글자열", "로그", "설명 인자"}, skipped
-    bad, later, used = _problems()
+    bad, used = _problems()
     assert not bad, "합쇼체로 고친다(설명 「-습니다」 · 지시 「-십시오」 — 그대로 둬야 하는 글이면 KEPT 에 까닭과 함께)\n" + "\n".join(bad)
     stale = sorted(set(KEPT) - used)
     assert not stale, f"KEPT 에 아무 글에도 안 맞는 줄이 있다 — 지운다\n{stale}"
     for key, why in KEPT.items():
         assert len(why) > 5, key
-    done = sorted(f for f in PENDING if not any(row.startswith(f + ":") for row in later))
-    assert not done, f"PENDING 에서 뺀다(걸린 글이 없다)\n{done}"
 
 
 def test_server_texts_have_no_declarative_instructions():
     bad = [f"{at}:{line} 「{p}」 — {' '.join(text.split())[:80]}"
-           for at, line, text in server_texts()[0] if at not in PENDING for p in instruction_problems(text)]
+           for at, line, text in server_texts()[0] for p in instruction_problems(text)]
     assert not bad, ("사용자가 할 일이면 「-십시오」 로 고친다(설명이면 tone.rules.json 의 instruction.allow 에 구절과 까닭을 적는다)\n"
                      + "\n".join(bad))
