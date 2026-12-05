@@ -311,13 +311,16 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
 /** 원본 리포트 HTML — 격리된 틀(sandbox)에서 연다. 리포트는 남이 올린 HTML 이고 blob 주소는 콘솔과 같은 원천이라, 가두지 않으면 리포트 안
  *  스크립트가 localStorage 의 로그인 토큰과 부모 창(콘솔)에 닿는다(검토 12-04 · 사용자 결정 「sandbox 로 가둔다」). allow-same-origin 은
  *  주지 않는다 — 리포트는 불투명 원천에서 돌아 저장소 · 부모 창 · 콘솔 API 에 닿지 못한다. allow-scripts 는 그림 · 탭을 그리는 데, allow-downloads
- *  는 리포트 안 내려받기 단추(구면 360 영상 · 렌더 설정 YAML)에 — 재 보니 없으면 막혔다(12-04). 새 창(window.open · target=_blank)은 리포트에
- *  없어 allow-popups 는 주지 않는다. 리포트의 「복사」(클립보드)는 불투명 원천이라 막힌다 — 내려받기로 대신한다. */
+ *  는 리포트 안 내려받기 단추(구면 360 영상 · 렌더 설정 YAML)에 — 재 보니 없으면 막혔다(12-04). allow-modals 는 리포트의 알림창(webm 저장 뒤
+ *  안내 alert)에, allow="clipboard-write"(sandbox 토큰이 아니라 권한 정책)는 리포트의 「복사」(navigator.clipboard.writeText)에 — 둘 다 없으면
+ *  브라우저가 조용히 버리거나 막았다(사용자 결정 12-05 「둘 다 허용」). 쓰기만 넘긴다 — clipboard-read 는 넘기지 않아 리포트가 클립보드를 읽지는
+ *  못한다. 원천은 그대로 불투명(null)이다. 「복사」 는 콘솔을 https · localhost 로 열었을 때만 된다(아니면 브라우저에 navigator.clipboard 가
+ *  아예 없다 — sandbox 와 무관한 규칙). 새 창은 주지 않는다(allow-popups — blob 주소 문서의 상대 주소 링크는 어차피 풀리지 않는다). */
 export function ReportHtmlFrame({ url }: { url: string }) {
   return (
     <div className="space-y-1">
-      <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 단추는 되고 「복사」 는 막힙니다.</p>
-      <iframe title="report" sandbox="allow-scripts allow-downloads" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
+      <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 · 「복사」 단추와 알림창은 됩니다(「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다).</p>
+      <iframe title="report" sandbox="allow-scripts allow-downloads allow-modals" allow="clipboard-write" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
     </div>
   )
 }

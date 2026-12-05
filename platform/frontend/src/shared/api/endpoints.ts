@@ -730,9 +730,9 @@ export async function reportPartSeries(
 /** 원본 리포트 HTML 을 blob URL 로 (iframe src 용 — 인증 헤더가 필요해 직접 fetch).
  *  백엔드 download 는 octet-stream 이라 iframe 이 다운로드해버린다 → text/html 로 리타입.
  *
- * ⚠ 이 주소는 **sandbox 를 건 iframe 으로만** 연다(ReportsPanel 의 ReportHtmlFrame — `allow-scripts allow-downloads`, allow-same-origin
- * 없이). blob 주소는 콘솔과 같은 원천이라 sandbox 없이 열면 리포트 안 스크립트가 localStorage 의 로그인 토큰과 부모 창에 닿는다(검토 12-04 —
- * 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다. */
+ * ⚠ 이 주소는 **sandbox 를 건 iframe 으로만** 연다(ReportsPanel 의 ReportHtmlFrame — `allow-scripts allow-downloads allow-modals`,
+ * allow-same-origin 없이). blob 주소는 콘솔과 같은 원천이라 sandbox 없이 열면 리포트 안 스크립트가 localStorage 의 로그인 토큰과 부모 창에
+ * 닿는다(검토 12-04 — 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다. */
 export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Promise<string> {
   try {
     const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
