@@ -15400,16 +15400,11 @@ static std::vector<std::string> md_substituteCardMid(const std::string& cardText
     bool hasTitle = false;
     bool skippedTitle = false;
 
-    // Detect if _TITLE variant
-    if (!lines.empty()) {
-        std::string u = mw_upper(mw_trim(lines[0]));
-        if (u.find("_TITLE") != std::string::npos) hasTitle = true;
-    }
-
     for (int i = 0; i < (int)lines.size(); ++i) {
         std::string t = mw_trim(lines[i]);
         if (!foundKeyword) {
-            if (deckscan::isKeywordLine(lines[i])) { foundKeyword = true; }
+            // _TITLE 은 그 키워드 줄에서 본다(2026-12-05 — 예전엔 글 첫 줄에서 보아 `$` 주석으로 시작하는 DB 카드는 제목 줄에 MID 를 썼다)
+            if (deckscan::isKeywordLine(lines[i])) { foundKeyword = true; hasTitle = mw_upper(lines[i]).find("_TITLE") != std::string::npos; }
             continue;
         }
         if (t.empty() || t[0] == '$') continue;
@@ -15441,15 +15436,10 @@ static std::vector<std::string> md_substituteCardTmid(const std::string& cardTex
     bool hasTitle = false;
     bool skippedTitle = false;
 
-    if (!lines.empty()) {
-        std::string u = mw_upper(mw_trim(lines[0]));
-        if (u.find("_TITLE") != std::string::npos) hasTitle = true;
-    }
-
     for (int i = 0; i < (int)lines.size(); ++i) {
         std::string t = mw_trim(lines[i]);
         if (!foundKeyword) {
-            if (deckscan::isKeywordLine(lines[i])) { foundKeyword = true; }
+            if (deckscan::isKeywordLine(lines[i])) { foundKeyword = true; hasTitle = mw_upper(lines[i]).find("_TITLE") != std::string::npos; }   // _TITLE 은 그 키워드 줄에서
             continue;
         }
         if (t.empty() || t[0] == '$') continue;

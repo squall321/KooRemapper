@@ -183,6 +183,7 @@ def main():
     try:
         shell_z(binary, top)
         prony_v(binary, top)
+        matdb_m(binary, top)
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()
