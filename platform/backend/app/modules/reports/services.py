@@ -1675,7 +1675,16 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
                     d.rmdir()
             except OSError:
                 pass
-    safe, dest, fd = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    try:
+        safe, dest, fd = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    except OSError as exc:
+        # 자리를 못 만들었다(디스크가 찼다 · 폴더 권한) — 싣는 쓰기가 깨진 것이다. 아무것도 쓰지 않았다 — 되감고 짧은 까닭을 올린다(라우트가
+        # 500 「싣지 못했다 — … 아무것도 바꾸지 않았다」). 자리를 O_EXCL 로 잡게 된 뒤 이 줄이 아래 try 밖에 있어 날 OSError 가 올라갔다
+        # (적대 검토 RVQ6)
+        logger.exception("꾸러미 자리를 못 만들었다 — report %s", rid)
+        await db.rollback()
+        await bridges.reread(db, report, rid)
+        raise OntoAttachError(bridges.short_error(exc)) from exc
     box = {"fd": fd}                        # 쓰기 쓰레드와 아래 정리 가운데 먼저 꺼낸 쪽이 닫는다(`storage.write_reserved`)
     file_id = None                          # 굳히는 문장(COMMIT)을 보내기 직전에 채운다 — 그 뒤에 깨지면 굳었는지는 다시 읽어야 안다
     before = prior.get("file_id") if prior else None        # 잠근 채 읽은, 붙이기 전 요약이 가리키는 파일 행 — 굳히다 깨지면 견준다

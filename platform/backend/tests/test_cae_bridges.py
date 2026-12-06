@@ -3128,3 +3128,58 @@ async def test_a_human_line_confirmed_while_the_receive_is_open_follows_the_rena
             await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.in_([a, b])))
             await s.execute(delete(OntoObject).where(OntoObject.key.in_([a, b]), OntoObject.report_id.is_(None)))
             await s.commit()
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("where", ["create", "mkdir"])
+async def test_an_attach_whose_package_place_cannot_be_made_is_an_attach_error_and_changes_nothing(db, monkeypatch, where):
+    """꾸러미 자리를 만들지 못하면(디스크가 찼다 · 폴더를 못 만든다) 싣는 쓰기가 깨진 것이다 — OntoAttachError(REST 500 「싣지 못했다 — …
+    아무것도 바꾸지 않았다」)이고 옛 꾸러미 · 행은 그대로다. 자리를 O_EXCL 로 잡게 된 뒤(becdfda3) 그 줄이 try 밖에 있어 날 OSError 가
+    올라가 「서버 내부 오류」 500 이 났다(적대 검토 RVQ6)."""
+    import errno
+    import os
+
+    import httpx
+    from httpx import ASGITransport
+
+    from app.main import create_app
+    from app.shared.auth import get_current_user
+    u, rep = await _make(db)
+    uid, rid, sid = u.id, rep.id, rep.session_id
+    try:
+        first = await svc.attach_ontology(db, rep, FIX.read_bytes())
+        files, disk = await _package_files(db, sid, rid), _disk_files(uid, sid, rid)
+        raw = _variant("자리를 못 만드는 판")
+        if where == "create":
+            real_open = os.open
+
+            def no_room(path, flags, *a, **k):
+                if sid in os.fspath(path) and flags & os.O_EXCL:
+                    raise OSError(errno.ENOSPC, "No space left on device", os.fspath(path))
+                return real_open(path, flags, *a, **k)
+            monkeypatch.setattr(os, "open", no_room)
+        else:
+            real_mkdir = Path.mkdir
+
+            def no_mkdir(self, *a, **k):
+                if sid in str(self) and "ontology" in str(self) and not self.exists():
+                    raise PermissionError(errno.EACCES, "Permission denied", str(self))
+                return real_mkdir(self, *a, **k)
+            monkeypatch.setattr(Path, "mkdir", no_mkdir)
+        with pytest.raises(svc.OntoAttachError) as err:
+            await svc.attach_ontology(db, rep, raw)
+        assert not err.value.unknown and ("OSError" in str(err.value) or "PermissionError" in str(err.value)), str(err.value)
+        assert not _columns_expired(rep) and rep.ontology["sha256"] == first["sha256"], "되감은 뒤 리포트 객체를 다시 읽어 둔다"
+        await db.refresh(u)
+        app = create_app()
+        app.dependency_overrides[get_current_user] = lambda: u
+        async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+            r = await c.post(f"/api/v1/reports/{rid}/cae", files={"file": ("report.ontology.json", raw, "application/json")})
+        assert r.status_code == 500 and "아무것도 바꾸지 않았다" in r.json()["message"], (r.status_code, r.text[:300])
+        monkeypatch.undo()
+        stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
+        assert stored["sha256"] == first["sha256"] and await _package_files(db, sid, rid) == files
+        assert _disk_files(uid, sid, rid) == disk
+    finally:
+        monkeypatch.undo()
+        await _drop(db, u)
