@@ -255,6 +255,43 @@ std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>&
     return out;
 }
 
+// 카드의 k 째 칸을 그 폭 그대로 새 수로 — 쉼표 꼴은 칸을 다시 잇는다(주 덱 줄을 제자리에서 고친다 · 나머지 글은 바이트 그대로)
+static std::string g2_spliceField(const std::string& line, int fw, size_t k, long long v) {
+    std::string body = line;
+    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+    if (body.find(',') != std::string::npos) {
+        auto f = deckscan::cardFields(body, fw);
+        while (f.size() <= k) f.push_back("");
+        f[k] = std::to_string(v);
+        std::string out;
+        for (size_t i = 0; i < f.size(); ++i) out += (i ? "," : "") + f[i];
+        return out;
+    }
+    const size_t a = k * static_cast<size_t>(fw);
+    if (body.size() < a + static_cast<size_t>(fw)) body.resize(a + static_cast<size_t>(fw), ' ');
+    std::ostringstream o;
+    o << std::setw(fw) << v;
+    body.replace(a, static_cast<size_t>(fw), o.str());
+    return body;
+}
+
+// 카드 줄을 표준 10 칸으로(사본 블록은 표준 폭으로 지어 쓰기가 LONG 덱이면 넓힌다) — 10 칸 고정폭 줄은 그대로, LONG · 쉼표 줄은 칸마다 다시 쓴다.
+// 10 자를 넘는 칸이 있으면 빈 글
+static std::string g2_standardCard(const std::string& line, int fw) {
+    std::string body = line;
+    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+    if (fw == 10 && body.find(',') == std::string::npos) return body;
+    const auto f = deckscan::cardFields(body, fw);
+    std::ostringstream o;
+    for (const auto& x : f) {
+        if (x.size() > 10) return std::string();
+        o << std::setw(10) << x;
+    }
+    std::string out = o.str();
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? std::string(" ") : out;
+}
+
 // `*HOURGLASS`(·`_TITLE`) — 묶음 한 벌은 Card 1 한 줄이다(Vol_I *HOURGLASS: HGID IHQ QM IBQ Q1 Q2 QB/VDC QW)
 std::vector<CurCardSetBlock> cur_hourglassBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*HOURGLASS", [](const std::string& base, const std::string&, int) {
@@ -6770,8 +6807,19 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 writeAddedVariants();
                 writeAddedShellOpt();
 
-                // Insert keyword blocks (MAT/SECTION/PART from restack)
-                for (const auto& block0 : addedKeywordBlocks_) {
+                // Insert keyword blocks (MAT/SECTION/PART from restack) — 나눠 쓰던 섹션의 사본(G2)이 먼저, ELFORM 은 그때의 종류별 표
+                std::vector<std::string> blocksOut;
+                for (const auto& cp : sectionCopies_) {
+                    const auto& mp = cp.kind == 0 ? solidSectionElforms_ : cp.kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
+                    std::string b;
+                    for (size_t k = 0; k < cp.lines.size(); ++k) {
+                        auto it = mp.find(cp.secid);
+                        b += (k == cp.card1 && it != mp.end() ? g2_spliceField(cp.lines[k], 10, 1, it->second) : cp.lines[k]) + "\n";
+                    }
+                    blocksOut.push_back(b);
+                }
+                blocksOut.insert(blocksOut.end(), addedKeywordBlocks_.begin(), addedKeywordBlocks_.end());
+                for (const auto& block0 : blocksOut) {
                     // LONG(20 칸) 덱이면 표준 폭으로 지은 새 카드를 넓힌다 — insertBeforeFirstEnd 와 같은 규칙(2026-11-22)
                     std::string block = block0;
                     if (deckFw >= 20) {
@@ -8488,6 +8536,17 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             return false;
         }
     }
+    // 대상 파트 — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 예전엔 부르는 쪽이 PID 마다 따로 불러 나눠 쓰는 섹션의 「그 섹션을 쓰는
+    //   파트가 모두 바뀐다」 를 볼 수 없었다). 비면 모든 파트
+    std::set<int> wantPids;
+    if (op.targetPid > 0) wantPids.insert(op.targetPid);
+    else for (int p : op.targetPids) if (p > 0) wantPids.insert(p);
+    std::string partNote;
+    if (!wantPids.empty()) {
+        partNote = wantPids.size() == 1 ? " in part " : " in parts ";
+        bool first = true;
+        for (int p : wantPids) { partNote += (first ? "" : ", ") + std::to_string(p); first = false; }
+    }
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -8517,7 +8576,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         size_t already = 0;   // 같은 실행의 앞 op 이 이미 올린 요소(그대로 둔다 · F2-2)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::TET4) continue;
-            if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
             if (removedElementIds_.count(eid)) continue;   // 앞 op 이 지운 요소(δ8a M4)
             if (tet10Elements_.count(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
@@ -8526,7 +8585,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  TET10: no TET4 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
+                partNote + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8535,7 +8594,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n1,n2), getOrCreateMidNode(n2,n3), getOrCreateMidNode(n3,n1),
                 getOrCreateMidNode(n1,n4), getOrCreateMidNode(n2,n4), getOrCreateMidNode(n3,n4)};
         }
-        if (!convertKeepSection_) setPartsSectionElform(targetParts, 0, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8552,7 +8611,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         std::set<int> tshellPids;
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::HEX8) continue;
-            if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
             // ★맨 두께 셸(*ELEMENT_TSHELL)은 건너뛰고 경고 한 줄 · 세지 않는다 · 절점을 더하지 않는다(δ7a N9 · a10eafcb · 445d47f4 의 선례). 예전엔
             //   「converted」 로 세고 중간절점 열둘을 고아로 더했다(카드는 그대로 · rc 0)
             if (baseMesh_.thickShellIds.count(eid)) {
@@ -8578,7 +8637,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         }
         if (targets.empty()) {
             infoMessages.push_back("  HEX20: no HEX8 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
+                partNote + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8597,7 +8656,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[6]), getOrCreateMidNode(n[3],n[7])
             };
         }
-        if (!convertKeepSection_) setPartsSectionElform(targetParts, 0, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8614,7 +8673,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             if (elem.type != ElementType::QUAD4) continue;
             // Skip TRIA3 (stored as QUAD4 with n4==n3 or n4==0)
             if (elem.nodeIds[3] == elem.nodeIds[2] || elem.nodeIds[3] == 0) continue;
-            if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
             // ★이미 2차인 셸(카드의 N5-N8 에 절점이 있다 — 리더가 `shellMidNodes` 에 담는다)은 다시 바꾸지 않는다(δ8a N5 · hex20 의 823f0a85 와
             //   같은 규칙). 예전엔 코너로 중간절점 넷을 새로 지어 카드를 고쳐 쓰고 옛 중간절점은 고아로 남았다(rc 0)
             if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
@@ -8626,7 +8685,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  QUAD8: no QUAD4 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
+                partNote + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8638,7 +8697,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[3]), getOrCreateMidNode(n[3],n[0])
             };
         }
-        if (!convertKeepSection_) setPartsSectionElform(targetParts, 1, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         quad8ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  QUAD8: converted " + std::to_string(quad8ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8655,7 +8714,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             if (elem.type != ElementType::QUAD4) continue;
             // TRIA3: stored as QUAD4 with n4==n3 or n4==0
             if (elem.nodeIds[3] != elem.nodeIds[2] && elem.nodeIds[3] != 0) continue;
-            if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
             // ★이미 2차인 셸은 다시 바꾸지 않는다(δ8a N5 — quad8 과 같다)
             if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
             if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
@@ -8666,7 +8725,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
         if (targets.empty()) {
             infoMessages.push_back("  TRIA6: no TRIA3 elements found" +
-                (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
+                partNote + alreadyNote);
             return true;
         }
         for (const auto& [eid, elem] : targets) {
@@ -8678,7 +8737,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[0])
             };
         }
-        if (!convertKeepSection_) setPartsSectionElform(targetParts, 1, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tria6ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TRIA6: converted " + std::to_string(tria6ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8692,12 +8751,16 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     return true;
 }
 
-void ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform) {
+bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName) {
+    // 대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 사본으로 옮긴다(사용자 결정 G2 · 2026-12-06 — 예전엔 나눠 쓰는 대상 밖 파트도 함께 바뀌었다:
+    //   convert 는 그 파트의 1차 요소를 2차 ELFORM 아래 두었다)
+    if (!moveToSectionCopies(pids, opName, true)) return false;
     auto& mp = kind == 0 ? solidSectionElforms_ : kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
     for (int pid : pids) {
         auto it = baseMesh_.parts.find(pid);
         if (it != baseMesh_.parts.end() && it->second.sectionId > 0) mp[it->second.sectionId] = elform;
     }
+    return true;
 }
 
 const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
@@ -9466,23 +9529,28 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     static const char* kindKw[3] = {"*SECTION_SOLID", "*SECTION_SHELL", "*SECTION_TSHELL"};
     const std::string tv = std::to_string(targetElform);
 
-    // Collect target parts
+    // Collect target parts — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 나눠 쓰는 섹션의 「모두 바뀐다」 를 보려면 대상 전체가 한 처리여야 한다)
     std::vector<int> targetParts;
-    if (op.targetPid == 0) {
+    if (op.targetPid == 0 && op.targetPids.empty()) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             targetParts.push_back(pid);
         }
     } else {
-        if (baseMesh_.parts.find(op.targetPid) == baseMesh_.parts.end()) {
-            errorMessage_ = "elform: part " + std::to_string(op.targetPid) + " not found";
-            return false;
+        std::set<int> seen;
+        for (int pid : op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids) {
+            if (pid <= 0 || !seen.insert(pid).second) continue;
+            if (baseMesh_.parts.find(pid) == baseMesh_.parts.end()) {
+                errorMessage_ = "elform: part " + std::to_string(pid) + " not found";
+                return false;
+            }
+            targetParts.push_back(pid);
         }
-        targetParts.push_back(op.targetPid);
     }
 
     // 섹션 종류 — 주 덱에서 ELFORM 을 고쳐 쓸 수 있는 묶음(쓰기와 같은 가르기). 옵션 섹션 · 인클루드 안의 섹션은 고쳐 쓰지 못하므로 건너뛴다
     std::map<int, int> secKind;
     for (const auto& es : cur_elformSections(rawLines_)) secKind.emplace(es.secid, es.kind);
+    for (const auto& cp : sectionCopies_) secKind[cp.secid] = cp.kind;   // 같은 실행의 앞 op 이 지은 섹션 사본(G2) — 두 걸음이면 덱에 있다
     const auto secDefs = cur_scanSectionIds(rawLines_);
 
     // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
@@ -9677,7 +9745,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         std::set<int> pids;
         for (const auto& p : plans) if (p.kind == k) pids.insert(p.pid);
         if (pids.empty()) continue;
-        setPartsSectionElform(pids, k, targetElform);
+        if (!setPartsSectionElform(pids, k, targetElform, "elform")) return false;
         changed[k] = pids.size();
     }
     for (const auto& why : skipOrder) {
@@ -10010,6 +10078,13 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             addedElements_.push_back({eid, ed.pid, newNodeIds, etype, false});
         }
 
+        // ★대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 새 SECID 로 옮겨 그 번호를 PERI 로 짓는다(사용자 결정 G2 · 2026-12-06 — 예전엔 원 섹션을
+        //   PERI 로 바꿔 대상 밖 파트도 페리다이나믹스 섹션 아래로 갔다 · 절점은 떼지 않은 채)
+        {
+            std::set<int> pp;
+            for (int eid : targetElems) pp.insert(activeElems.at(eid).pid);
+            if (!moveToSectionCopies(pp, "disconnect full", false)) return false;
+        }
         // Register sections for SECTION_SOLID_PERI conversion
         std::set<int> seenSecIds;
         for (int eid : targetElems) {
@@ -20503,9 +20578,11 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 // ── fillet 새 파트(2026-12-05 · 사용자 결정 「새 파트 · 섹션으로 옮긴다」) ──────────────────────────────────────────
 // 원 *PART 묶음(제목 · Card 2 · 옵션 덧카드)을 줄들에서 찾는다. 옵션 덧카드 수 — CONTACT · PRINT · REPOSITION · FIELD · ATTACHMENT_NODES 1 ·
 // AVERAGED 0(Vol_I *PART 215905 ~). INERTIA(덧카드 3 · 4 — Card 6 은 IRCS 에 달렸다) · COMPOSITE · STACKED 같은 꼴은 묶음을 가르지 않고 why 에
-struct FtPartGroup { bool found = false; std::string kw; int fw = 10; std::vector<std::string> cards; std::string why; };
-static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) {
-    FtPartGroup g;
+struct FtPartGroup { bool found = false; std::string kw; int fw = 10; std::vector<std::string> cards; std::vector<size_t> rows; std::string why; };
+// *PART 블록의 묶음마다 fn(kw, fw, known, cards, rows) — known 이면 옵션 덧카드까지 센 한 묶음, 아니면(INERTIA · COMPOSITE …) 블록의 첫 두 카드만
+// 한 번(그 꼴은 묶음을 가르지 않는다). rows 는 카드의 줄 자리. fn 이 true 면 멈춘다(G2 · 2026-12-06 — ft_findPartGroup 과 나눠 쓰는 섹션의 쓰는 파트 훑기가 같이 쓴다)
+template <class Fn>
+static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn) {
     const int deckFw = deckFieldWidth(L);
     for (size_t i = 0; i < L.size(); ++i) {
         if (!deckscan::isKeywordLine(L[i])) continue;
@@ -20527,30 +20604,40 @@ static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) 
         }
         const int fw = keywordFieldWidth(L[i], deckFw) == 20 ? 20 : 10;
         std::vector<std::string> cards;   // 주석이 아닌 줄(빈 줄도 카드 — 빈 제목)
+        std::vector<size_t> rows;
         for (size_t j = i + 1; j < L.size() && !deckscan::isKeywordLine(L[j]); ++j) {
             const size_t h = L[j].find_first_not_of(" \t\r");
             if (h != std::string::npos && L[j][h] == '$') continue;
             cards.push_back(L[j]);
+            rows.push_back(j);
         }
-        if (!known) {   // 이 블록이 그 PID 를 정의하는지만 본다(첫 파트 — cur_scanPartVariantIds 와 같은 자리)
-            if (cards.size() >= 2 && deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) == pid) {
-                g.found = true;
-                g.kw = kw;
-                g.why = kw + " 의 카드 묶음 꼴을 가르지 못한다";
-                return g;
-            }
+        if (!known) {   // 첫 두 카드만(cur_scanPartVariantIds 와 같은 자리)
+            if (cards.size() >= 2 && fn(kw, fw, false, std::vector<std::string>(cards.begin(), cards.begin() + 2),
+                                        std::vector<size_t>(rows.begin(), rows.begin() + 2)))
+                return;
             continue;
         }
         const size_t n = 2 + static_cast<size_t>(extra);
         for (size_t a = 0; a + n <= cards.size(); a += n) {   // 모자란 마지막 묶음(끝 빈 줄 등)은 버린다
-            if (deckscan::fieldInt(deckscan::cardFields(cards[a + 1], fw), 0) != pid) continue;
-            g.found = true;
-            g.kw = kw;
-            g.fw = fw;
-            g.cards.assign(cards.begin() + static_cast<std::ptrdiff_t>(a), cards.begin() + static_cast<std::ptrdiff_t>(a + n));
-            return g;
+            if (fn(kw, fw, true, std::vector<std::string>(cards.begin() + static_cast<std::ptrdiff_t>(a), cards.begin() + static_cast<std::ptrdiff_t>(a + n)),
+                   std::vector<size_t>(rows.begin() + static_cast<std::ptrdiff_t>(a), rows.begin() + static_cast<std::ptrdiff_t>(a + n))))
+                return;
         }
     }
+}
+
+static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) {
+    FtPartGroup g;
+    ft_forEachPartGroup(L, [&](const std::string& kw, int fw, bool known, const std::vector<std::string>& cards, const std::vector<size_t>& rows) {
+        if (deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) != pid) return false;
+        g.found = true;
+        g.kw = kw;
+        if (!known) { g.why = kw + " 의 카드 묶음 꼴을 가르지 못한다"; return true; }
+        g.fw = fw;
+        g.cards = cards;
+        g.rows = rows;
+        return true;
+    });
     return g;
 }
 
@@ -20591,6 +20678,108 @@ static std::string ft_tet10Title(std::string t) {
         rstrip(t);
     }
     return t + "_TET10";
+}
+
+// ── G2 — 나눠 쓰는 섹션(2026-12-06 · 사용자 결정 (가)) ──────────────────────────────────────────────────────────────
+bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock) {
+    std::map<int, std::set<int>> bySec;   // 원 SECID → 바뀌는 파트(SECID 차례 — 새 번호도 이 차례로 매긴다)
+    for (int p : pids) {
+        auto it = baseMesh_.parts.find(p);
+        if (it != baseMesh_.parts.end() && it->second.sectionId > 0) bySec[it->second.sectionId].insert(p);
+    }
+    if (bySec.empty()) return true;
+    // 그 섹션을 쓰는 파트 — 리더의 파트 표 · 주 덱 · 인클루드 · 앞 op 이 넣은 블록의 *PART 묶음
+    std::map<int, std::set<int>> users;
+    for (const auto& [pid, part] : baseMesh_.parts)
+        if (bySec.count(part.sectionId)) users[part.sectionId].insert(pid);
+    std::vector<std::vector<std::string>> addedLines;
+    for (const auto& blk : addedKeywordBlocks_) {
+        std::vector<std::string> v;
+        std::istringstream in(blk);
+        for (std::string l; std::getline(in, l);) v.push_back(l);
+        addedLines.push_back(std::move(v));
+    }
+    std::vector<const std::vector<std::string>*> partSrcs{&rawLines_};
+    for (const auto& f : incl_.files) partSrcs.push_back(&f.lines);
+    for (const auto& v : addedLines) partSrcs.push_back(&v);
+    for (const auto* L : partSrcs) {
+        ft_forEachPartGroup(*L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            const auto c2 = deckscan::cardFields(cards[1], fw);
+            const int pid = deckscan::fieldInt(c2, 0), sec = deckscan::fieldInt(c2, 1);
+            if (pid > 0 && bySec.count(sec)) users[sec].insert(pid);
+            return false;
+        });
+    }
+    auto list = [](const std::set<int>& v) {
+        std::string o;
+        size_t n = 0;
+        for (int x : v) { if (n++ == 8) { o += " …"; break; } o += (o.empty() ? "" : ", ") + std::to_string(x); }
+        return o;
+    };
+    for (const auto& [sec, mine] : bySec) {
+        std::set<int> others;
+        for (int u : users[sec]) if (!mine.count(u)) others.insert(u);
+        if (others.empty()) continue;   // 그 섹션을 쓰는 파트가 모두 바뀐다 — 사본 없이 그대로 바꾼다
+        // 사본 — 원 묶음(키워드 · 제목 · 나머지 칸 그대로)에 SECID 만 새 번호. 주 덱 → 인클루드 차례로 찾는다
+        SectionCopy cp;
+        if (copyBlock) {
+            std::vector<const std::vector<std::string>*> secSrcs{&rawLines_};
+            for (const auto& f : incl_.files) secSrcs.push_back(&f.lines);
+            std::string why;
+            for (const auto* L : secSrcs) {
+                for (const auto& blk : cur_sectionBlocks(*L)) {
+                    for (const auto& st : blk.sets) {
+                        if (st.id != sec) continue;
+                        const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
+                        const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+                        cp.kind = base == "*SECTION_SOLID" ? 0 : base == "*SECTION_SHELL" ? 1 : base == "*SECTION_TSHELL" ? 2 : -1;
+                        if (st.len < 0 || cp.kind < 0) { why = blk.kw + " 묶음의 카드 수를 가르지 못한다"; break; }
+                        cp.lines.push_back(blk.kw);
+                        for (long long r = 0; r < st.len; ++r) {
+                            const std::string& src = (*L)[blk.rows[st.a + static_cast<size_t>(r)]];
+                            if (static_cast<size_t>(r) < blk.t) { cp.lines.push_back(src); continue; }   // 제목 줄은 글 그대로
+                            std::string c = g2_standardCard(src, blk.w);
+                            if (c.empty()) { why = blk.kw + " 에 10 자를 넘는 칸이 있다"; break; }
+                            if (static_cast<size_t>(r) == blk.t) { cp.card1 = cp.lines.size(); c = g2_spliceField(c, 10, 0, 0); }
+                            cp.lines.push_back(c);
+                        }
+                        break;
+                    }
+                    if (!cp.lines.empty() || !why.empty()) break;
+                }
+                if (!cp.lines.empty() || !why.empty()) break;
+            }
+            if (cp.lines.empty() || !why.empty()) {
+                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트를 섹션 사본으로 옮겨야 하는데 " +
+                                (why.empty() ? std::string("그 섹션을 주 덱 · 인클루드에서 찾지 못했다") : why) +
+                                ". 그 섹션을 쓰는 파트를 모두 대상에 넣거나 섹션을 나눈 덱으로 돌리십시오(사용자 결정 G2) — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+        }
+        // 파트 카드 — 주 덱의 *PART 묶음 Card 2 의 SECID 칸을 제자리에서 고친다
+        std::vector<std::pair<size_t, int>> cardRows;   // (줄 자리, 칸 폭)
+        for (int p : mine) {
+            const FtPartGroup g = ft_findPartGroup(rawLines_, p);
+            if (!g.found || !g.why.empty() || g.rows.size() < 2) {
+                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 PID " + std::to_string(p) +
+                                " 를 섹션 사본으로 옮겨야 하는데 " + (g.found ? g.why : std::string("그 *PART 카드가 주 덱에 없다")) +
+                                ". 그 섹션을 쓰는 파트를 모두 대상에 넣거나 섹션을 나눈 덱으로 돌리십시오(사용자 결정 G2) — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+            cardRows.push_back({g.rows[1], g.fw});
+        }
+        const int newSec = bumpId(maxSectionId_, "섹션 번호");
+        for (const auto& [row, fw] : cardRows) rawLines_[row] = g2_spliceField(rawLines_[row], fw, 1, newSec);
+        for (int p : mine) baseMesh_.parts[p].sectionId = newSec;
+        if (copyBlock) {
+            cp.secid = newSec;
+            cp.lines[cp.card1] = g2_spliceField(cp.lines[cp.card1], 10, 0, newSec);
+            sectionCopies_.push_back(cp);
+        }
+        infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
+                               ")는 새 섹션 SECID " + std::to_string(newSec) + (copyBlock ? "(원 섹션 사본)" : "") + " 으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
+    }
+    return true;
 }
 
 bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {

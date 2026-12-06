@@ -2073,8 +2073,8 @@ operations:
 > **v1.8.0 정정**: (1) 굽힘 평면 값은 `xy | yz | zx` 입니다. `xz` 는 거부됩니다(이전 help 와 이 문서의 `xz` 표기가 틀렸음). (2) config 는 최상위 `base_model`/`output` + `operations[].type: bend` 구조입니다. (3) `mode` 는 `deform | stress`, `source` 는 `formula | dat | dat_pair` 이고 모두 필수 검사 대상입니다(이전 help 의 `mode: formula` 는 거부). 단독 `bend` 명령도 assemble 과 같은 검사를 거칩니다(예전엔 검사 없이 source 누락 시 비정상 종료).
 
 > **target_pid · target_pids (2026-12-03 — bend · formstrain · refine · elform 단독 명령)**: 단독 명령도 assemble 항목과 **같은 함수**로
-> 읽는다 — `all` · `N` · `N-M` · `[1, 3, 5-7]`(생략 · `0` = 모든 파트). 목록이면 bend 는 그 파트들을 한 번에, formstrain · refine ·
-> elform 은 assemble 처럼 PID 마다 한 번씩 적용한다. 고치기 전 단독 명령은 `target_pid` 를 정수 하나로만 읽고 `target_pids` 는 말없이
+> 읽는다 — `all` · `N` · `N-M` · `[1, 3, 5-7]`(생략 · `0` = 모든 파트). 목록이면 bend 는 그 파트들을 한 번에, formstrain · refine 은
+> assemble 처럼 PID 마다 한 번씩 적용한다(elform · convert 는 2026-12-06 부터 목록 전체를 한 처리로 — §16 「나눠 쓰는 섹션은 사본으로」). 고치기 전 단독 명령은 `target_pid` 를 정수 하나로만 읽고 `target_pids` 는 말없이
 > 버려(D12 경고 「모르는 키 target_pids」 만 났다) **모든 파트**를 고쳤다 — `target_pid: [1, 3]` 도 정수로 못 읽어 모든 파트였다. 단독
 > `convert` 도 같다(§16 · 2026-12-03 둘째 묶음).
 >
@@ -2281,7 +2281,8 @@ elform: 0                # ELFORM 지정 (0=자동)
 ```
 
 > **target_pids (2026-12-03)**: 단독 `convert` 도 `target_pid` · `target_pids` 를 assemble 항목과 같은 함수로 읽는다(`all` · `N` · `N-M` ·
-> `[1, 3]` · 「- N」 블록 목록) — 목록이면 assemble 처럼 PID 마다 한 번씩 바꾼다. 고치기 전엔 `target_pids` 를 D12 경고 「모르는 키
+> `[1, 3]` · 「- N」 블록 목록) — 목록이면 그 파트들을 한 처리로 바꾼다(2026-12-06 · 아래 「나눠 쓰는 섹션은 사본으로」 — 12-05 판까지는
+> PID 마다 한 번씩). 고치기 전엔 `target_pids` 를 D12 경고 「모르는 키
 > target_pids」 와 함께 버리고 `target_pid: [1, 3]` 도 정수로 못 읽어 **모든 파트**를 2차 요소로 바꿨다.
 
 ### 자동 ELFORM 매핑
@@ -2325,6 +2326,24 @@ Card 1 을 고치고(Vol_I *SECTION 「an addition line is read for each section
 `/data` 의 TET4TOTET10 연구 덱 여섯). 콤마 줄은 10 칸 자리에 덮어써 망가뜨렸습니다. 옵션 섹션(`_EFG` · `_SPG` · `_MISC` · `_PERI` …)과
 `*SECTION_TSHELL` 은 예전처럼 고치지 않습니다(elform 의 숫자 1 · 2 · 3 · 5 · 6 · 7 은 두께 셸 섹션의 Card 1 을 같은 가르기로 고칩니다 — §18 ·
 2026-12-06). 회귀 `test_section_title_elform.py`(T · 16 항).
+
+### 나눠 쓰는 섹션은 사본으로 (2026-12-06 · 사용자 결정 G2)
+
+바뀌는 파트(convert 가 요소를 올린 파트 · elform 이 섹션을 바꾸는 파트 · disconnect full 의 대상 파트)가 바뀌지 않는 파트(대상 밖 파트 ·
+elform 이 건너뛴 파트 · 인클루드 안의 파트 포함)와 한 섹션을 나눠 쓰면, 바뀌는 파트들만 새 SECID 의 섹션 사본으로 옮기고 그 사본만
+고칩니다. 사본은 원 섹션 묶음을 키워드 · 제목 · 나머지 칸 그대로 두고 SECID 만 새 번호로 바꾼 것이고(덱 끝 `*END` 앞 · LONG 덱이면 20 칸),
+옮긴 파트의 `*PART` Card 2 는 SECID 칸만 제자리에서 고칩니다. 새 SECID 는 fillet 새 섹션과 같은 규칙 — 인클루드까지 본 가장 큰 SECID
+다음이고, 한 처리에서 섹션 여럿이 갈리면 **원 SECID 가 작은 것부터** 차례로 매깁니다. 그 섹션을 쓰는 파트가 모두 바뀌면 사본 없이 그
+섹션을 그대로 고칩니다. 콘솔 글 — `[<op>] 섹션 SECID S 을 대상 밖 파트(PID …)도 쓴다 — 대상 파트(PID …)는 새 섹션 SECID N(원 섹션 사본)
+으로 옮겨 그것만 바꾼다`. 원 섹션의 카드 수를 가르지 못하거나(사용자 정의 ELFORM 101 ~ 105 …) 옮길 파트의 `*PART` 카드가 주 덱에 없으면
+종료 코드 1 입니다(산출 없음 — 그 섹션을 쓰는 파트를 모두 대상에 넣으십시오).
+
+이 때문에 convert 와 elform 의 `target_pids` 목록은 PID 마다 따로 돌지 않고 한 처리로 적용합니다(목록의 파트가 한 섹션을 나눠 쓰면 사본
+없이 고친다 — 2026-12-03 ~ 12-05 판은 PID 마다 한 번씩 돌아 글이 PID 마다 났다).
+
+이 전 판은 나눠 쓰는 섹션을 그대로 고쳐 대상 밖 파트도 함께 바뀌었습니다 — convert 는 대상 밖 파트의 1차 요소를 2차 ELFORM(23 · 17 · 24)
+아래 두었고(되읽기 strict 「기하를 믿을 수 없는 2차 솔리드 파트」), elform 은 그 파트의 공식까지 바꿨습니다(종료 코드 0 · 말뭉치 — 저장소
+339 덱 가운데 섹션을 나눠 쓰는 덱 58 · /data 554 가운데 15). 회귀 `test_shared_section_copy.py`(S · 18 항).
 
 ### 이미 2차인 맨 카드는 그대로 (2026-12-04 · 7)
 
@@ -2392,7 +2411,7 @@ KooRemapper.exe elform <config.yaml>
 ```yaml
 model: base.k
 output: modified
-target_pid: 0            # 0 = 전체 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다 — PID 마다 한 번씩)
+target_pid: 0            # 0 = 전체 · 여러 파트면 target_pids: [1, 3] (목록은 한 처리로 — §16 「나눠 쓰는 섹션은 사본으로」)
 target_elform: "2"       # 숫자 또는 별칭
 ```
 
@@ -2446,7 +2465,8 @@ target_elform: "2"       # 숫자 또는 별칭
 changed to 2 for 5 part(s)」 라고 말했고, 셸 별칭 `fully_integrated_shell`(16)이 사면체를 10 절점으로 올렸으며, 셸 16 을 받은 8 절점 사각 셸
 파트는 아무것도 안 바뀌었고, `*SECTION_TSHELL` 은 어떤 수에도 그대로인데 셈에 넣었습니다(모두 종료 코드 0). 같은 assemble 의 앞 op 이 더하거나
 차수를 바꾼 요소의 규칙(§39 · F2-2)은 그대로입니다 — 올림은 convert 와 같이, 1차 수는 그 파트에 앞 op 이 차수를 바꾼 요소가 있으면 종료 코드
-1 입니다. 회귀 `test_elform_section_kinds.py`(E · 21 항).
+1 입니다. 바뀌는 파트가 바뀌지 않는 파트(건너뛴 파트 포함)와 섹션을 나눠 쓰면 바뀌는 파트만 섹션 사본으로 옮깁니다(§16 「나눠 쓰는
+섹션은 사본으로」 · 사용자 결정 G2). 회귀 `test_elform_section_kinds.py`(E · 21 항).
 
 섹션 ELFORM 을 고치는 자리는 convert 와 같습니다(§16 「섹션 ELFORM 은 어디를 고치나」 — `_TITLE` 섹션은 제목 줄을 건너 Card 1 · 쌓인
 묶음도 저마다 · 2026-12-04 · 이 전 판은 `_TITLE` 섹션을 그대로 두고 「ELFORM: changed to 2」 라고 말했다).
@@ -2521,6 +2541,10 @@ failure_strain: 0.05     # CZM 파괴 변형률
 > - **full 은 `_ORTHO` · `_DOF` 를 지킵니다**(2026-12-04 · 8) — 절점 수 · 변환 옵션이 없는 변형(`_ORTHO` · `_DOF` · `_ORTHO_DOF`)은 제 카드에서
 >   절점 줄만 새 절점으로 바꿉니다(czm · mefem 과 같은 쓰기 길 — 같은 요소다 · A · D · NS 원문 그대로). 이 전 판은 지우고 같은 EID 로 맨
 >   `*ELEMENT_SOLID` 에 다시 넣어 A · D(재질 방향)를 글 없이 버렸습니다(종료 코드 0). 회귀 `test_disconnect_full_ortho.py`.
+> - **full 의 `*SECTION_SOLID_PERI` 는 대상 파트만**(2026-12-06 · 사용자 결정 G2) — 대상 파트가 대상 밖 파트와 `*SECTION_SOLID` 를 나눠 쓰면
+>   대상 파트만 새 SECID(§16 「나눠 쓰는 섹션은 사본으로」 와 같은 번호)로 옮겨 그 번호를 `*SECTION_SOLID_PERI` 로 짓고, 원 섹션은 대상 밖
+>   파트 몫으로 그대로 둡니다. 이 전 판은 원 섹션을 PERI 로 바꿔 절점을 떼지 않은 대상 밖 파트도 페리다이나믹스 섹션 아래로 갔습니다(종료
+>   코드 0). 회귀 `test_shared_section_copy.py` S-5.
 > - 회귀 `test_second_order_tshell_ops.py`(D · U 61 항). 솔버로 재지 못했습니다(라이선스 만료).
 
 ---

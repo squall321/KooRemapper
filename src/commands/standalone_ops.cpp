@@ -1104,7 +1104,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!applyPerPid(op, [&](const Tet10ConvertOperation& o) { return assembler.applyTet10Convert(o); })) {
+    if (!assembler.applyTet10Convert(op)) {   // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션)
         console.error(assembler.getErrorMessage()); return 1;
     }
     for (const auto& msg : assembler.infoMessages) console.println(msg);
@@ -1225,7 +1225,7 @@ int runElform(const std::string& yamlFile, ConsoleOutput& console) {
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!applyPerPid(op, [&](const ElformOperation& o) { return assembler.applyElform(o); })) {
+    if (!assembler.applyElform(op)) {   // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션)
         console.error(assembler.getErrorMessage()); return 1;
     }
     for (const auto& msg : assembler.infoMessages) console.println(msg);

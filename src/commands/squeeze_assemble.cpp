@@ -708,15 +708,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
                 ok = assembler.applyFormStrain(op.formstrain);
             }
         } else if (op.type == AssemblyOperation::TET10_CONVERT) {
-            if (!op.tet10.targetPids.empty()) {
-                for (int pid : op.tet10.targetPids) {
-                    Tet10ConvertOperation t = op.tet10; t.targetPid = pid; t.targetPids = {};
-                    ok = assembler.applyTet10Convert(t);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyTet10Convert(op.tet10);
-            }
+            // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션의 「그 섹션을 쓰는 파트가 모두 바뀐다」 를 보려면 대상 전체가 한 번이어야 한다)
+            ok = assembler.applyTet10Convert(op.tet10);
         } else if (op.type == AssemblyOperation::REFINE) {
             if (!op.refine.targetPids.empty()) {
                 for (int pid : op.refine.targetPids) {
@@ -728,15 +721,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
                 ok = assembler.applyRefine(op.refine);
             }
         } else if (op.type == AssemblyOperation::ELFORM) {
-            if (!op.elform.targetPids.empty()) {
-                for (int pid : op.elform.targetPids) {
-                    ElformOperation e = op.elform; e.targetPid = pid; e.targetPids = {};
-                    ok = assembler.applyElform(e);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyElform(op.elform);
-            }
+            ok = assembler.applyElform(op.elform);   // target_pids 는 한 처리로(convert 와 같은 까닭 · G2)
         } else if (op.type == AssemblyOperation::DISCONNECT) {
             ok = assembler.applyDisconnect(op.disconnect);
         } else if (op.type == AssemblyOperation::IGA) {
