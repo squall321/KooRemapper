@@ -10255,6 +10255,12 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             }
         }
 
+        // ★나누기 전 절점 번호(δ7a N11 · 2026-12-06) — 접착 요소는 면의 원 번호로 양쪽 짝(nodePartRemap 의 열쇠)을 찾는다. 예전엔 아래에서 이미
+        //   나눈 낮은 PID 쪽 요소의 번호로 찾아, 셋 이상 파트가 나눠 쓰는 모서리 · 꼭짓점에서 높은 PID 쪽이 낮은 쪽 사본을 그대로 받았다(접착 요소의
+        //   위아래가 같은 절점 · 높은 쪽 파트는 안 묶임 · rc 0). 2차 길(1380e13d)은 처음부터 원 번호로 잡았다
+        std::unordered_map<int, std::array<int, 8>> origSolidNodes, origShellNodes;
+        for (int eid : targetElems) origSolidNodes[eid] = activeElems.at(eid).nodeIds;
+        for (int eid : targetShellElems) origShellNodes[eid] = activeShellElems.at(eid).nodeIds;
         // Update solid element connectivity
         for (int eid : targetElems) {
             const auto& ed = activeElems.at(eid);
@@ -10323,7 +10329,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                     return {tetFaces[faceLow][0], tetFaces[faceLow][1],
                             tetFaces[faceLow][2], tetFaces[faceLow][2]};
                 };
-                std::array<int, 4> bottomFaceNodes = faceNodesOf(eLow.nodeIds);
+                std::array<int, 4> bottomFaceNodes = faceNodesOf(origSolidNodes.count(elemLow) ? origSolidNodes.at(elemLow) : eLow.nodeIds);
 
                 auto addCoh = [&](const std::array<int, 4>& face) {   // 아랫면(낮은 PID 쪽 절점) · 윗면(높은 PID 쪽 짝) — 1-5 … 4-8
                     std::array<int, 8> cohNodes;
@@ -10380,10 +10386,11 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 int elemLow = (sed1.pid == pidLow) ? sf.elem1 : sf.elem2;
                 const auto& seLow = activeShellElems.at(elemLow);
 
-                // The face key is sorted; we need the actual ordered nodes from the lower element
+                // The face key is sorted; we need the actual ordered nodes from the lower element — 나누기 전 번호로(N11)
+                const std::array<int, 8>& lowNodes = origShellNodes.count(elemLow) ? origShellNodes.at(elemLow) : seLow.nodeIds;
                 std::array<int, 8> cohNodes;
                 for (int i = 0; i < 4; ++i) {
-                    int origNid = seLow.nodeIds[i];
+                    int origNid = lowNodes[i];
                     auto itL = nodePartRemap.find({origNid, pidLow});
                     cohNodes[i]     = (itL != nodePartRemap.end()) ? itL->second : origNid;
                     auto itH = nodePartRemap.find({origNid, pidHigh});
