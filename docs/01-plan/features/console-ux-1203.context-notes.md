@@ -403,3 +403,64 @@
   콘솔에 그대로 보이는 우리 서버 글(BUSY_PRESS 「다시 누르세요」 · get_guide 의 next 등 — MCP 로도 간다)도 합쇼체로. 말투 시험 범위를 그 글까지.
 - 코퍼스 「필요한 칸만 읽기」 — 세 REST 가 meta 전체 대신 재는 데 쓰는 칸(JSON 경로)만 읽는다. 응답은 그대로.
 - 씨앗 레시피 「그대로」 — 주인 없는 씨앗의 새 판은 관리자가 등록한다.
+
+## 15. 12-05 결정 지음(12-05 ~ 06 — 지은 것 · 그 자리에서 정한 것 · 잰 것 · 못 잰 것)
+- 합침 — py-int-1203(4810e575 · 64ceaf9a — 글자 충돌 없음) · main(8daa2e9e · 74cd8f07 — ReportsPanel.tsx · endpoints.ts 는 이 가지 쪽). 12-04
+  긴급 판(2c8f7302)에만 있고 이 가지에 안 실은 것은 sandbox 의 `allow-popups` 토큰(이 가지는 재서 뺐다 — 13절)과 같은 뜻의 주석 둘.
+- 복사 · 알림 「둘 다 허용」(abfeeac2) — ReportHtmlFrame 하나에 `sandbox="allow-scripts allow-downloads allow-modals"` + `allow="clipboard-write"`
+  (allow-same-origin · allow-popups* · allow-top-navigation* 은 없다). 콘솔의 다른 틀은 받기용 숨은 틀(`followLink` — 우리 서버 오류 HTML 을 같은
+  원천으로 읽어야 해 sandbox 없음) 하나뿐. 잰 것(크로미움 145 · Playwright 1.58) — 새 값에서 리포트의 `reCopyYAML()`(navigator.clipboard.writeText)
+  가 쓰고 바깥에서 읽은 값이 같다 · webm 저장 뒤 alert 가 뜬다 · 틀 안 localStorage · parent 문서는 SecurityError · 원천 `null` · 틀 안 클립보드
+  읽기(readText)는 권한 정책으로 막힌다. 옛 값은 writeText 가 「permissions policy」 로 막히고 alert 는 버려졌다. 보안 문맥이 아닌 주소(http ·
+  localhost 밖)에서는 sandbox 와 무관하게 `navigator.clipboard` 가 없어 리포트의 복사는 말없이 아무 일도 안 한다(리포트에 catch 없음) — 화면
+  글은 「…「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다」 로 두 문맥 모두에서 참인 한 문장. e2e test_report_sandbox ① 복사 ②
+  알림 ③ 토큰 막힘 ④ 읽기 막힘(변이 6/6 — allow 빼기 · allow-modals 빼기 · clipboard-read 더하기 · allow-same-origin 셋).
+  - 못 잰 것 — Firefox · Safari, 실제 깊은 리포트 표본(함수 복제로 잼), 포털 게이트웨이의 Permissions-Policy 머리.
+  - 범위 밖 관찰(고치지 않음) — 토큰 화면 「복사」 가 보안 문맥 밖에서 TypeError(화면 말 없음), 깊은 리포트 생성기 `svCopyOutput` 의
+    `event.target` 결함(KooD3plotReader), 구면 리포트 `reCopyYAML` 에 catch 없음, 깊은 리포트의 `target="_blank"` 상대 링크는 blob 틀에서 죽은 링크.
+- 코퍼스 「필요한 칸만 읽기」(9fb8a719) — corpus_summary 는 meta['nodes' · 'elements' · 'parts'], material_usage · section_contact_usage 는
+  meta['keyword_counts'] 만 고른다(WHERE meta IS NOT NULL 그대로 — JSON null 행도 센다 · 응답 바이트 그대로). 같음 시험 test_corpus_paths
+  (변형 26 행 · 옛 꼴과 바이트까지 · 나간 SQL 에 meta 통째 없음 · 변이 13/13). 3000 행 표본에서 받아 오는 바이트 16.1 MB → 17 kB(규모) ·
+  0.46 MB(카드), 시간 3.8 ~ 8.3 배. 범위 밖 — material_usage 의 동률 차례는 옛 꼴부터 글 해시(프로세스마다 다름)에 달렸다.
+- 말투 ① 화면 글(09f2c964 · 010dff2f · c58f4db5) — 규칙을 `src/tone.rules.json` 한 벌로(콘솔 · 서버 시험이 함께 읽는다). c201fb31 이전부터
+  서술 꼴이던 지시 76 마디(글 75 · 파일 34)를 「-십시오」 로, 설명으로 남긴 애매한 글 26 줄. 되돌림 막기 — 서술 꼴 지시 동사 15(verbs) · 옛 마디
+  표(was) · 표본 22. 「아니다」(해라체)를 합쇼체로 봐주던 눈먼 자리를 막았다. 눈먼 자리(남음) — verbs 밖 동사로 쓴 새 서술 꼴 지시 ·
+  「-해야 합니다」 꼴 · 「-지 않습니다」 꼴 금지.
+- 말투 ② 서버 글(f23523eb … d34eddf9 · 357da5a5 — 열한 묶음) — 시험 `platform/backend/tests/test_tone_server.py` 가 백엔드 app/** 의 한글
+  글자열(f-string 은 조각마다)과 MCP 서버(server.py · figure_png.py)의 함수 몸 안 글을 같은 규칙으로 잰다(구조로 거르는 갈래 — docstring ·
+  로그 · Query/Field/argparse 설명 인자 · MCP 모듈 수준 글). 규칙 넓힘 — 굵게 닫는 `**` · 「-아라/-어라」 명령 꼬리 · 값 뒤 혼자 선 「다」.
+  - 바꾼 것 — 백엔드 해라체 · 해요체 낱말 884(설명 791 · 지시 93 — 해라체 평서로 쓴 지시 44 · -세요 27 · 명령 -라 22)와 손 고침 21(값 뒤 한 글자
+    7 · 「-ㅂ니다」 꼴로 쓰던 지시 14), MCP 65(get_guide next 3 글 · 실행 글 41 — 설명 37 · 지시 28). 그대로(KEPT) 셋 — 「다대다」(명사) ·
+    「'그 위치는 그림이 없다' 가 아니라」(인용절) · 「— 둘 다)」(둘 모두). 서버 마디의 옛 꼴 9 를 was 에 더해 수 80 을 두 엔진이 잰다.
+  - 그 자리에서 정한 것 — 「'쓸모 있었다' 평가」 의 따옴표 이름도 화면 단추처럼 「쓸모 있었습니다」 로. 바이너리 글을 이어 붙이는 자리는 우리
+    마디만. 잡 stderr 의 `[timeout exceeded]` 표지는 그대로(그 앞 우리 줄만). 시스템 대응표(_PARITY)는 끝맺음만 바꾼 뒤 Q2 로 고쳤다(아래).
+    MCP 문서 둘(attach_cae_package 설명 · TOOLS.md)이 글자로 옮긴 오류 글 「실렸는지 모른다」 는 새 글로(문서 말투는 그대로).
+  - 다른 프로그램이 읽는 글 — 이웃 리포(HWAXPortal · HWAXAgentServer · HWAXMcpGateway · StepForge · SmartTwinMCP · KooSlurm · SceneForge ·
+    HEAXHub · AIDataHub) 코드에 바뀐 끝맺음을 글자로 견주는 곳은 없다(포털 judge 는 mock_note · footprint_warning 을 칸 이름으로 읽고, autopipe 는
+    오류 코드를 읽으며, 「잠시 뒤 다시」 · 「찾을 수 없」 같은 부분 견줌은 남는다). 옛 글을 옮겨 적은 문서 · 표본 — HWAXPortal
+    docs/cae00-deploy-guide.md(오류 글 넷) · backend/tests/test_procedures_judge.py(parser 경고 표본) · test_autopipe_engine.py(커서 오류 표본) ·
+    docs/procedures/examples.md(코퍼스 note). 콘솔 소스가 서버 글을 견주는 곳 0. 리포 안 소비자는 같은 커밋에서 맞췄다 — 백엔드 시험 ·
+    e2e 넷 · MCP 스모크 둘(allops_smoke 의 후처리 실패 정규식 · reports_smoke 의 「끊은 기록이 없」 — 옛 판 API 의 글도 받게).
+- 결정 Q1(12-05 밤 (가)) — MCP 실행 글 41 도 맞추고 시험이 MCP 함수 몸까지 잰다(357da5a5 · 위). MCP 도구 설명 · 출력 칸 설명은 그대로라 LLM 이
+  읽는 문서와 결과 글의 말투는 다르다.
+- 결정 Q2(12-05 밤 (가) · 324777c2) — 시스템 화면 「웹 · MCP 대응」 표(_PARITY)의 아홉 줄을 web true · 화면 이름으로. 새 시험
+  test_ui_coverage_map::test_system_parity_web_column_matches_the_map 이 줄마다 그 기능의 MCP 도구(PARITY_TOOLS)로 web 칸을 대응표와 값으로
+  견준다(앞 판 아홉 줄 빨강). 열째 줄 「덱 세션 판 · CAD 연결 · 파트 이름」 은 대응표가 도구를 화면에 잇지만 콘솔은 파트 이름만 보이고 판 라벨 ·
+  CAD 연결 · revision_warning 칸이 콘솔 소스에 없어(grep 0) 결정 문장과 어긋났다 — forks2 Q3 으로 물었고 시험은 그 줄을 칸 이름으로 잰다
+  (PARITY_FIELDS). 대응표 recipe_register note 에 씨앗 레시피 한 마디(2-5 로 참이 바뀐 문장).
+- 씨앗 레시피 「그대로」(2e1db147) — 지을 것 없음. 남이 올린 후보에 붙는 글이 씨앗(주인 없음)에서는 「시스템 관리자가 등록합니다(씨앗 레시피라
+  주인이 없습니다)」 로 읽히게. e2e 한 항(임시 API 는 --lifespan off 라 하니스 `seed-recipes` 가 씨앗을 넣는다 · 뒷정리가 꼬리표 사용자가 남의
+  레시피에 올린 판도 지운다). 남는 것 — 주인이 지워져 created_by 가 빈 플랫폼 레시피는 여전히 「레시피 주인」 이라 말한다(앱에 사용자 지우기
+  길이 없다 — grep).
+- 시험(끝 판 324777c2 + 이 문서) — 관문 평소 초록(tsc · vitest 81 · 대응표 6 · e2e 19) · `--release`(일회 DB · alembic 0034 · 알림 엄격 ·
+  planned 0) 초록(e2e 19 · DB 지움). 백엔드 전체(2e1db147) 1610 통과 · 42 건너뜀 · 4 실패(test_supervisor_log 넷 — `.env` 없는 작업 트리,
+  시작 판과 같다) · Q2 뒤 대응표 · 말투 · phase10 25 통과. MCP 계약(주 체크아웃 MCP venv 실행기 · 357da5a5) 42 통과 · 5 건너뜀(mcp.sif 없음 —
+  같은 실행기로 그 앞 판도 47 항). MCP 도구 135 그대로. 묶음마다 변이(합 묶음 65/65 · 규칙 7/7 · Q2 5/5 · 씨앗 1/1 · 코퍼스 13/13 ·
+  iframe 6/6 · 화면 말투 76/76).
+- 운영 확인 거리(§1-24 에 옮길 것)
+  - 리포트 원본 보기(구면 리포트의 렌더 설정 칸)에서 「클립보드 복사」 를 눌러 클립보드에 쓰이는지, webm 저장 뒤 안내 창이 뜨는지 본다 — **https(또는 localhost)
+    주소로 연 콘솔에서**. http 주소면 브라우저가 클립보드 API 를 주지 않아 복사 단추가 아무 일도 안 한다(sandbox 와 무관 — 화면 글이 그렇게 말한다).
+  - 운영의 긴급 판(2c8f7302)은 sandbox 에 `allow-popups` 를 실었고 새 판은 뺐다 — 리포트 안 새 창 링크(깊은 리포트의 상대 링크)는 어차피 blob 틀에서
+    죽은 링크다(잼). 원천은 둘 다 null.
+  - 포털 게이트웨이가 Permissions-Policy 머리로 clipboard-write 를 막으면 iframe allow 가 있어도 복사가 막힌다 — 머리 확인.
+  - 서버 글 말투가 바뀌었다 — 포털 cae00 배포 안내(docs/cae00-deploy-guide.md)가 옮겨 적은 오류 글 넷의 끝맺음이 달라진다(뜻 그대로).
