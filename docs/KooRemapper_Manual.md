@@ -1495,6 +1495,14 @@ modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 
 을 Card 5 로 읽어 요소가 반으로 줄고 그 절점을 스칼라 절점으로 묶는다. 예전엔 파트 · 절점 참조가 다 있어 보여 지나보냈다(e485f2d9 전의
 quad8 · tria6 · 셸 내림이 그 덱을 rc 0 으로 냈다). 칸 1 · 2 의 `0` · 콤마 Card 5(`,,901,902`)는 바르다. 회귀 `test_strict_shell_dof_card5.py`.
 
+**셸 두께 · OFFSET 덧카드 빠짐도 망가진 카드다(2026-12-06 · δ7a N10).** `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 는 요소마다 Card 2(THIC1-4 +
+BETA · MCID — 실수 칸 16)를, 중간절점(N5-N8)이 있으면 Card 3(THIC5-8)을, `_OFFSET` 은 Card 4(OFFSET)를 갖는다(Vol_I *ELEMENT_SHELL). 그 자리
+줄의 실수 칸에 수로 읽히지 않는 글(칸 안에 빈칸이 낀 정수 둘 — 다음 요소의 EID · PID 따위)이 있거나 블록이 그 카드 앞에서 끝나면 블록 키워드마다
+한 건(수 · 첫 요소 · 어느 카드)으로 적는다 — `line N *ELEMENT_SHELL_THICKNESS: 셸 덧카드(두께 Card 2 · 3 · OFFSET Card 4)가 빠졌다 1건(첫 요소 1 ·
+Card 2(THIC1-4 · BETA/MCID)) …`. LONG(20 칸) 덱은 Card 1 의 칸이 실수 칸과 같은 폭이라 가를 수 없어 단정하지 않고, 콤마 줄은 칸마다 수인지만
+본다. 예전엔 지나보냈다. 말뭉치(저장소 339 · /data 554 덱) 가운데 이 키워드가 든 덱 9 — 시작 판과 rc 같음 · 새 발견 0. 회귀
+`test_strict_shell_option_cards.py`.
+
 **열 재질의 번호는 따로 센다(2026-11-08).** `*MAT_THERMAL_*` 과 그 번호 이름 `*MAT_T01`~`*MAT_T18` 의 첫 칸은 **TMID**(열 재질
 번호)다 — 구조 재질의 MID 와 독립된 번호라(Vol II *MAT_THERMAL — 같은 수가 있어도 된다) `*MAT_ELASTIC 2` 와 `*MAT_T01 2` 가 함께
 있어도 겹침이 아니고, `*PART` 의 MID 를 정의하지도 않는다(Vol I *PART 비고 7 — MID 는 `*MAT` 의, TMID 는 `*MAT_THERMAL` 의 번호다).

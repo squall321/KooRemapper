@@ -22979,6 +22979,76 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
                 "Card 5 로 읽는다(Vol_I *ELEMENT_SHELL Card 5)"});
     }
 
+    // ── ④ 셸 두께 · OFFSET 덧카드(Card 2 · 3 · 4) ──────────────────────────────
+    // ★δ7a N10(2026-12-06) — `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 는 요소마다 Card 2(THIC1-4 + BETA · MCID — 실수 칸 폭 16 · LONG 20)를,
+    //   중간절점이면 Card 3(THIC5-8)을, `_OFFSET` 은 Card 4(OFFSET — 실수 칸 하나)를 갖는다(Vol_I *ELEMENT_SHELL). 그 카드가 빠지면 LS-DYNA 는
+    //   다음 요소의 Card 1(정수 칸 8 · 10)을 실수 칸으로 읽는다 — ③(_DOF)과 같은 꼴인데 예전 --strict 는 지나보냈다. 그 자리 줄의 실수 칸에
+    //   수로 읽히지 않는 글(칸 안에 빈칸이 낀 정수 둘 — 다음 요소의 EID · PID 따위)이 있거나 블록이 그 카드 앞에서 끝나면 망가진 카드다.
+    //   LONG(20 칸)은 Card 1 의 칸이 실수 칸과 같은 폭이라 가를 수 없다(단정하지 않는다) · 콤마 줄은 칸마다 수인지만 본다
+    {
+        auto realOk = [](const std::string& raw) {   // 빈칸 · 수 하나(지수 D 허용)
+            const size_t a = raw.find_first_not_of(" \t");
+            if (a == std::string::npos) return true;
+            std::string f = raw.substr(a, raw.find_last_not_of(" \t") - a + 1);
+            for (auto& ch : f) if (ch == 'd' || ch == 'D') ch = 'e';
+            char* end = nullptr;
+            std::strtod(f.c_str(), &end);
+            return end != f.c_str() && *end == '\0';
+        };
+        auto cardOk = [&](const std::string& line0, int fw, size_t nFields) {
+            std::string body = line0;
+            if (const size_t cm = body.find('$'); cm != std::string::npos) body = body.substr(0, cm);
+            while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+            if (body.find(',') != std::string::npos) {
+                std::string cur;
+                size_t k = 0;
+                for (char ch : body + ",") {
+                    if (ch != ',') { cur += ch; continue; }
+                    if (k++ < nFields && !realOk(cur)) return false;
+                    cur.clear();
+                }
+                return true;
+            }
+            const size_t rw = static_cast<size_t>(realFieldWidth(fw));
+            for (size_t k = 0; k < nFields; ++k)
+                if (body.size() > k * rw && !realOk(body.substr(k * rw, rw))) return false;
+            return true;
+        };
+        struct Hit { size_t firstLine = 0; int firstEid = 0; size_t n = 0; std::string kw, what; };
+        std::map<std::string, Hit> perKw;
+        forEachElementCard(lines, [&](const ElementCardView& c) {
+            if (c.family != ElemFamily::SHELL || c.composite || !c.keyword || !c.own || c.fw >= 20) return;
+            const ElementKeywordInfo ki = parseElementKeyword(*c.keyword);
+            const bool offset = c.keyword->find("OFFSET") != std::string::npos;
+            if (!ki.thicknessCard && !offset) return;
+            const auto f1 = ecFields(lines[c.line], c.fw, true);
+            bool midside = false;
+            for (size_t q = 6; q < f1.size() && q < 10; ++q) {
+                int v = 0;
+                if (deckscan::toInt(f1[q], v) && v > 0) midside = true;
+            }
+            const size_t want = 1 + (ki.thicknessCard ? (midside ? 2u : 1u) : 0u) + (offset ? 1u : 0u) + (ki.dof ? 1u : 0u);
+            std::string what;
+            size_t k = 1;
+            if (c.own->size() < want) what = "블록이 덧카드 앞에서 끝난다";
+            if (what.empty() && ki.thicknessCard) {
+                if (!cardOk(lines[(*c.own)[k]], c.fw, 5)) what = "Card 2(THIC1-4 · BETA/MCID)";
+                ++k;
+                if (what.empty() && midside) { if (!cardOk(lines[(*c.own)[k]], c.fw, 4)) what = "Card 3(THIC5-8)"; ++k; }
+            }
+            if (what.empty() && offset && !cardOk(lines[(*c.own)[k]], c.fw, 1)) what = "Card 4(OFFSET)";
+            if (what.empty()) return;
+            Hit& h = perKw[*c.keyword];
+            if (h.n == 0) { h.firstLine = c.line; h.firstEid = c.eid; h.kw = *c.keyword; h.what = what; }
+            ++h.n;
+        });
+        for (const auto& [kw, h] : perKw)
+            rep.damaged.push_back({(int)h.firstLine + 1, h.kw,
+                "셸 덧카드(두께 Card 2 · 3 · OFFSET Card 4)가 빠졌다 " + std::to_string(h.n) + "건(첫 요소 " + std::to_string(h.firstEid) + " · " + h.what +
+                ") — 그 자리 줄의 실수 칸에 수로 읽히지 않는 글(다음 요소의 Card 1 따위)이 있거나 블록이 그 카드 앞에서 끝난다. LS-DYNA 는 다음 요소의 "
+                "Card 1 을 그 카드로 읽는다(Vol_I *ELEMENT_SHELL Card 2 ~ 4)"});
+    }
+
     return rep;
 }
 
