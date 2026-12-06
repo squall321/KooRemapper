@@ -184,7 +184,9 @@ def main():
         check("B-1 ★사각형 COMPOSITE 둘 — 8 절점 · 중간절점이 모서리 가운데(1e-9)", mid_ok, cc)
         check("B-1 ★층 줄 원문 그대로(요소 1: 한 줄 · 요소 2: 두 줄 · 삼각형 3: 한 줄)",
               cc.get(1, ([], []))[1] == [PLY1] and cc.get(2, ([], []))[1] == [PLY1, PLY2] and cc.get(3, ([], []))[1] == [PLY2], cc)
-        check("B-1 ★삼각형 COMPOSITE(tria6) — 6 절점 칸", len([v for v in cc.get(3, ([], []))[0] if v]) == 6, cc.get(3))
+        t6 = cc.get(3, ([], []))[0]   # Vol_I 꼴 N1 N2 N3 N3 m12 m23 m31 m31(2026-12-05 · 사용자 결정 G3 — 전엔 N1-N6 · 0 0)
+        check("B-1 ★삼각형 COMPOSITE(tria6) — Vol_I 꼴 8 칸(N4 = N3 · N8 = N7 · 서로 다른 절점 6)",
+              len(t6) == 8 and t6[3] == t6[2] and t6[7] == t6[6] and len(set(v for v in t6 if v)) == 6, cc.get(3))
         rc2, o2 = run(binary, d, "info", "q.k", "--strict")
         check("B-1 되읽기 info --strict rc 0", rc2 == 0, re.findall(r"\[ERROR\].*", o2)[:3])
         write(os.path.join(d, "dn.yaml"), "base_model: q.k\noutput: dn\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n")
