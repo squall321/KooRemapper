@@ -906,6 +906,30 @@ bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<i
     return true;
 }
 
+// ★2차 요소 쪼개기 거절(2026-12-05 · 사용자 결정 G4 — 솔리드 2차의 「거절 유지」 와 같은 규칙 · 같은 글 꼴) — 대상(pids · 비면 모든 파트)의 2차 셸
+//   (카드의 N5-N8 에 절점 — 8 절점 사각 · 6 절점 삼각, 옛 꼴 삼각 포함)과 맨 2차 솔리드 카드(20 · 27 · 64 절점 · 10 절점 사면체 — 옵션 변형은
+//   variantInheritRefused 가 본다)를 세어 있으면 errorMessage_ · true. 예전엔 refine 이 2차 셸을 코너로 쪼개 1차 자식을 2차 ELFORM 아래 두고 옛
+//   중간절점을 고아로 남겼고(rc 0), 맨 2차 솔리드는 왕복 검증에 우연히 걸렸다
+static std::string ma_secondOrderSplitWhy(const Mesh& m, const std::set<int>& removed, const std::vector<int>& pids, bool shells, int& firstEid, int& firstPid) {
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    size_t q8 = 0, t6 = 0, so = 0;
+    firstEid = firstPid = 0;
+    for (const auto& [eid, e] : m.elements) {
+        if (removed.count(eid) || (!want.empty() && !want.count(e.partId)) || m.variantOf(eid)) continue;
+        bool hit = false;
+        if (e.type == ElementType::QUAD4) {
+            if (shells && m.shellMidNodes.count(eid)) { ((e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0) ? t6 : q8)++; hit = true; }
+        } else if (m.allNodesOf(eid) && !m.thickShellIds.count(eid)) { ++so; hit = true; }
+        if (hit && (firstEid == 0 || eid < firstEid)) { firstEid = eid; firstPid = e.partId; }
+    }
+    std::string w;
+    if (q8) w += "8 절점 사각 셸 " + std::to_string(q8) + " 개";
+    if (t6) w += std::string(w.empty() ? "" : " · ") + "6 절점 삼각 셸 " + std::to_string(t6) + " 개";
+    if (so) w += std::string(w.empty() ? "" : " · ") + "맨 2차 솔리드 카드 " + std::to_string(so) + " 개";
+    return w;
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
     std::set<int> mainPids;
@@ -8695,6 +8719,16 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // ★같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 refine 이 읽지 못한다(주 덱 요소 · 원 자리만 돈다) — rc 1(사용자 결정 F2-2 · 2026-12-05).
     //   예전엔 「no eligible elements found」 rc 0(split → refine)이거나 1차로 쪼갰다(tet10 · quad8 → refine)
     if (chainRefused("refine", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, CK_ALL)) return false;
+    {   // 2차 셸 · 맨 2차 솔리드는 쪼개지 않는다(사용자 결정 G4 · 2026-12-05 — 솔리드 2차 「거절 유지」 와 같은 글 꼴)
+        int fe = 0, fp = 0;
+        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, true, fe, fp);
+        if (!w.empty()) {
+            errorMessage_ = "refine: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
+                            std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"
+                            " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     int curParent = 0;   // 지금 쪼개는 부모가 변형 요소면 그 EID — 아래 add* 가 자식을 addedVariantFrom_ 에 적는다
     // ★맨 두께 셸(*ELEMENT_TSHELL — 리더가 육면체로 담는다)을 쪼갠 자식은 두께 셸이다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 —
     //   물려주기 규칙: 자식은 부모의 키워드를 받는다). 예전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트(*SECTION_TSHELL)에 솔리드 요소가 섞였다.
@@ -12096,6 +12130,22 @@ Vector3D ModelAssembler::getNodePosition(int nid) const {
 bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.sourcePid}, "offset")) return false;
+    {   // ★원천이 2차 셸(8 절점 사각 · 6 절점 삼각 — 옛 꼴 삼각 포함)이면 element_type 이 무엇이든 rc 1(사용자 결정 G4 · 2026-12-05). 예전엔 코너만 읽어
+        //   1차 층을 지어 원천의 중간절점이 층과 이어지지 않은 덱을 rc 0 으로 냈다(옛 꼴 삼각은 음의 야코비안을 찍고도 rc 0)
+        size_t q8 = 0, t6 = 0;
+        int first = 0;
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (e.partId != op.sourcePid || removedElementIds_.count(eid) || e.type != ElementType::QUAD4 || !baseMesh_.shellMidNodes.count(eid)) continue;
+            ((e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0) ? t6 : q8)++;
+            if (first == 0 || eid < first) first = eid;
+        }
+        if (q8 + t6 > 0) {
+            errorMessage_ = "offset: 원천 PID " + std::to_string(op.sourcePid) + " 에 2차 셸이 있다(8 절점 사각 " + std::to_string(q8) + " 개 · 6 절점 삼각 " +
+                            std::to_string(t6) + " 개 — 첫 요소 " + std::to_string(first) + ") — 원천의 중간절점을 층에 이을 규칙이 없어 돌출하지 않는다. "
+                            "먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     std::cout << "[INFO] Applying offset operation on PID " << op.sourcePid << "\n";
 
     // 셸 층은 원본 면과 떨어진 별도 면이다 — 아래 6. 연결 모드 블록을 타지 않는다(2026-10-16 실측: 모드 다섯이 같은 산출).
@@ -21322,6 +21372,16 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split")) return false;
     // 변형 요소 — `_ORTHO` · 변환 옵션은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04 · 변형 요소 물려주기 규칙)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split", InheritOp::Split)) return false;
+    {   // 맨 2차 솔리드 카드도 쪼개지 않는다 — refine 과 같은 글(G4 · 2026-12-05 · 예전엔 왕복 검증에 우연히 걸렸다). split 은 셸을 쪼개지 않는다
+        int fe = 0, fp = 0;
+        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, false, fe, fp);
+        if (!w.empty()) {
+            errorMessage_ = "split: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
+                            std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"
+                            " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
     int N = op.divisions;
     if (N < 2) {
         errorMessage_ = "split: divisions must be >= 2";

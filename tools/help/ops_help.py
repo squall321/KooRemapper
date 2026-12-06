@@ -276,7 +276,9 @@ operations:
     ratio: 2
 """}),
    cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"],
-   notes=["target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
+   notes=["★2차 요소는 쪼개지 않는다(2026-12-05 · G4) — 대상에 8 절점 사각 · 6 절점 삼각 셸(N5-N8 에 절점)이나 맨 2차 솔리드 카드가 있으면 rc 1",
+          "  「target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다」 — 전엔 2차 셸을 코너로 쪼개 4 절점 자식이 ELFORM 23 · 24 아래(rc 0)",
+          "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
           "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
