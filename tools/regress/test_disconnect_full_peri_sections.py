@@ -9,7 +9,8 @@
   둘이었고(되읽기 strict rc 1), 그 SECID 가 블록의 첫 묶음이면 블록의 나머지 묶음까지 지워 다른 파트의 섹션이 사라졌다(rc 0).
 
 무엇을 보나(덱 — PID 1(대상) SECID 1 · PID 2 SECID 2, 두 육면체가 면을 맞댐).
-  P-1 맨 *SECTION_SOLID — PERI 1 · SECID 2 그대로(앞 판과 같다)
+  P-1 맨 *SECTION_SOLID — PERI 1 · SECID 2 그대로(앞 판과 같다) · ★다 지운 블록의 주석 줄도 지운다(becf670d 는 키워드 · 카드만 지워 주석이 앞
+      블록 *PART 아래에 매달렸다)
   P-2 ★*SECTION_SOLID_TITLE — *SECTION_SOLID_PERI_TITLE(제목 그대로) · 원 섹션은 사라진다
   P-3 ★한 블록에 쌓인 묶음(1 · 2 / 2 · 1 / _TITLE 2 · 1) — 그 묶음만 지우고 다른 묶음(PID 2 몫)은 바이트 그대로
   P-4 ★*SECTION_SOLID_EFG · 인클루드 안의 섹션 — 대상 파트를 새 SECID 3 으로 옮겨 PERI 3(원 섹션은 그대로 남는다) · 글 「원 섹션은 그대로 남는다」
@@ -127,9 +128,10 @@ def main():
                 outs.append(sub)
             return rc, out, t
 
-        rc, out, t = go("plain", deck(["*SECTION_SOLID", S1, "*SECTION_SOLID", S2]))
+        rc, out, t = go("plain", deck(["*SECTION_SOLID", "$#   secid    elform  (sec one)", S1, "*SECTION_SOLID", S2]))
         ss = secs_of(t)
         check("P-1 맨 *SECTION_SOLID — PERI 1 · SECID 2 그대로", rc == 0 and [(k, s) for k, s, _ in ss] == [("*SECTION_SOLID", 2), ("*SECTION_SOLID_PERI", 1)], (rc, ss, out[-300:]))
+        check("P-1 ★다 지운 블록은 주석 줄까지 지운다(앞 블록에 매달린 「(sec one)」 주석 없음)", rc == 0 and "(sec one)" not in t, t[-600:])
         rc, out, t = go("title", deck(["*SECTION_SOLID_TITLE", "sec one", S1, "*SECTION_SOLID", S2]))
         ss = secs_of(t)
         check("P-2 ★_TITLE — *SECTION_SOLID_PERI_TITLE(제목 「sec one」) · 원 섹션 사라짐", rc == 0 and [(k, s) for k, s, _ in ss] == [("*SECTION_SOLID", 2), ("*SECTION_SOLID_PERI_TITLE", 1)] and

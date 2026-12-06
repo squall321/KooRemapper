@@ -6455,7 +6455,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             }
             bool all = dropped > 0;
             for (size_t r : blk.rows) if (!periDrop.count(r)) { all = false; break; }
-            if (all) periDrop.insert(blk.kwLine);
+            if (all) for (size_t r = blk.kwLine; r < blk.end; ++r) periDrop.insert(r);   // 블록째(키워드 · 주석 · 빈 줄까지 — 앞 블록에 매달리지 않게)
         }
     }
     // 요소 카드 경계는 어림짐작이 아니라 색인(ecBuildIndex)이 정한다 — 키워드 옵션과
