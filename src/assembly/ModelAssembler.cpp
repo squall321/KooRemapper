@@ -9749,9 +9749,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
     // ★czm · mefem 은 같은 실행의 앞 op 이 차수를 바꾼 솔리드를 1차로 본다 — rc 1(사용자 결정 F2-2 · 2026-12-05 · 예전엔 hex20 → czm 이 1차 면으로
     //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
-    //   셸도 다룬다(겹친 셸 쌍 · 경계 절점을 쓰는 셸 — 2026-12-06 · F2-2 문장의 「그 op 이 다루는 꼴」 · 예전엔 솔리드만 보아 quad8 → czm 이 올린
-    //   셸의 코너만 고쳤다)
-    if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_ALL)) return false;
+    //   앞 op 이 올린 셸은 아래 2차 셸 거절(δ8a M10)이 나눠야 할 때만 멈춘다 — 두 걸음과 같다(나누지 않는 셸은 그대로)
+    if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_SOLID)) return false;
     // --- Build active element map (baseMesh_ not-removed + addedElements_ not-removed) ---
     struct ElemData {
         int pid;
@@ -10262,7 +10261,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         //   카드 · 옛 중간절점 고아 · rc 0). 중간절점까지 나눠 묶는 길은 정하지 않았다
         for (int eid : targetShellElems) {
             const auto& sed = activeShellElems.at(eid);
-            if (sed.fromAdded || !baseMesh_.shellMidNodes.count(eid)) continue;
+            // 같은 실행의 앞 op(quad8 · tria6 · elform 올림)이 올린 셸도 2차다(두 걸음이면 덱의 2차 셸 — 같은 거절)
+            if (sed.fromAdded || !(baseMesh_.shellMidNodes.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid))) continue;
             for (int n = 0; n < 4; ++n) {
                 auto it = nodePartRemap.find({sed.nodeIds[n], sed.pid});
                 if (it == nodePartRemap.end() || it->second == sed.nodeIds[n]) continue;

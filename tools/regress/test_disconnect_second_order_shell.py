@@ -6,13 +6,15 @@
 
   czm · mefem 은 경계 절점을 파트마다 나눠 셸 카드를 고쳐 쓴다. 셸의 새 절점 표는 코너 넷뿐이라 8 절점 사각 · 6 절점 삼각 셸(카드의 N5-N8 에 절점)은
   코너만 고쳐 쓰고 N5-N8 을 버렸다 — ELFORM 23 · 24 섹션 아래 4 절점 카드 · 옛 중간절점 고아(rc 0). 셸의 중간절점을 나눠 묶는 길은 정하지 않았으므로
-  솔리드의 「27 · 64 절점은 rc 1」 과 같은 규칙으로 멈춘다. 같은 assemble 에서 앞 op(quad8)이 올린 셸도 F2-2 대로 rc 1(셸도 czm · mefem 이 다루는 꼴).
+  솔리드의 「27 · 64 절점은 rc 1」 과 같은 규칙으로 멈춘다. 같은 assemble 에서 앞 op(quad8)이 올린 셸도 나눠야 하면 같은 글로 rc 1 이고 나누지 않는
+  셸은 그대로다(두 걸음과 같다).
 
 무엇을 보나.
   D-1 ★겹친 8 절점 셸 둘(PID 1 · 2) — czm · mefem rc 1 · 「2차 셸(EID 2 · PID 2 …)은 나누지 못한다」 · 산출 없음
   D-2 ★육면체 둘 사이 경계 절점을 쓰는 8 절점 셸 — czm rc 1
   D-3 대조 — 같은 덱의 4 절점 셸이면 rc 0
-  D-4 ★같은 assemble 의 quad8 → czm — rc 1 「같은 실행의 앞 op(quad8)이 차수를 바꾼 요소」(F2-2)
+  D-4 ★같은 assemble 의 quad8 → czm(그 셸을 나눠야 한다) — rc 1 · 같은 글(두 걸음과 같다)
+  D-5 같은 assemble 의 quad8(경계 밖 셸) → czm(솔리드 경계) — rc 0 · 두 걸음과 같은 산출
   시작 판(3c451cd4)에서 빨강 — ★.
 
 usage: test_disconnect_second_order_shell.py <KooRemapper 바이너리>
@@ -97,8 +99,16 @@ def main():
                 bad.append((tag, rc, out[-300:]))
         check("D-3 대조 — 4 절점 셸이면 czm rc 0", not bad, bad)
         rc, out, wrote = go("chain", pair(False), "  - type: quad8\n    target_pid: 2\n" + dis % "czm")
-        check("D-4 ★같은 assemble 의 quad8 → czm — rc 1 F2-2(앞 op(quad8)이 차수를 바꾼 요소)", rc == 1 and "같은 실행의 앞 op(quad8)이 차수를 바꾼 요소" in out and not wrote,
-              (rc, out[-400:]))
+        check("D-4 ★같은 assemble 의 quad8 → czm(그 셸을 나눠야 한다) — rc 1 · 같은 글", rc == 1 and word in out and not wrote, (rc, out[-400:]))
+        # D-5 — 경계 밖 셸(PID 2 · 육면체 둘과 떨어진 사각)을 quad8 로 올린 뒤 솔리드 경계 czm
+        far = solid_shell(False).replace("%8d%8d%8d%8d%8d%8d" % (2, 2, 5, 6, 7, 8), "%8d%8d%8d%8d%8d%8d" % (2, 2, 13, 14, 15, 16))
+        rc1, out1, w1 = go("far1", far, "  - type: quad8\n    target_pid: 2\n" + dis % "czm")
+        rca, outa, wa = go("far_a", far, "  - type: quad8\n    target_pid: 2\n")
+        same = False
+        if wa:
+            rcb, outb, wb = go("far_b", open(os.path.join(d, "far_a", "o.k")).read(), dis % "czm")
+            same = rc1 == 0 and rcb == 0 and open(os.path.join(d, "far1", "o.k")).read() == open(os.path.join(d, "far_b", "o.k")).read()
+        check("D-5 같은 assemble 의 quad8(경계 밖 셸) → czm — rc 0 · 두 걸음과 같은 산출", same, (rc1, out1[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

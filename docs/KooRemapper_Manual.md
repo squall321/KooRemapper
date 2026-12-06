@@ -2571,8 +2571,8 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   에 절점)이면 `disconnect: mode czm — 2차 셸(EID … · PID … · 카드의 N5-N8 에 절점)은 나누지 못한다 — … 그 파트를 빼고 돌리거나 먼저 1차로
 >   내린다` 로 종료 코드 1 입니다(산출 없음 · 솔리드의 「27 · 64 절점은 종료 코드 1」 과 같은 규칙 — 셸의 중간절점을 나눠 묶는 길은 정하지 않았다).
 >   이 전 판은 코너만 고쳐 쓰고 N5-N8 을 버려 ELFORM 23 · 24 섹션 아래 4 절점 카드와 옛 중간절점 고아를 냈습니다(종료 코드 0). 같은 assemble 의
->   앞 op(quad8 · tria6 · elform 올림)이 올린 셸도 F2-2 대로 종료 코드 1 입니다(셸도 czm · mefem 이 다루는 꼴 — 이 전 판은 솔리드만 보았다).
->   회귀 `test_disconnect_second_order_shell.py`(D · 5 항).
+>   앞 op(quad8 · tria6 · elform 올림)이 올린 셸도 나눠야 하면 같은 글로 종료 코드 1 이고, 나누지 않는 셸(경계 밖)은 그대로입니다 — 두 걸음과
+>   같습니다. 회귀 `test_disconnect_second_order_shell.py`(D · 6 항).
 > - **full 은 원 절점을 버리지 않습니다**(2026-12-06 · 사용자 결정 F2-3) — 대상 요소만 쓰는 원 절점은 그것을 쓰는 대상 요소 가운데 **EID 가 가장
 >   작은 요소**가 원 번호 그대로 쓰고, 나머지 대상 요소만 새 절점(같은 자리 사본)을 받습니다. 대상 밖 요소(대상 밖 솔리드 · 셸 · 건너뛴 두께
 >   셸)도 쓰는 절점은 대상 밖 요소에 남고 대상 요소는 모두 새 절점을 받습니다(이 전 판과 같다). 이 전 판은 대상 요소마다 모든 절점을 새로 지어
@@ -4311,8 +4311,7 @@ operations:
   같은 EID 두 번 — 종료 코드 0), fillet 이 앞 op 의 자식 육면체를 사면체로 나누면 맨 사면체로 써 `_ORTHO` 의 A · D 가 글 없이 사라졌습니다.
   **앞 op 의 요소를 읽지 못하는 뒤 op 은 종료 코드 1 입니다**(2026-12-05 · 사용자 결정 F2-2) — 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 ·
   새 층)를 refine · tet10 · extract_surface · convert(hex20 · quad8 · tria6 · tet10) · elform 이 고쳐야 하거나(그 op 이 다루는 꼴의 요소일 때),
-  앞 op 이 차수를 바꾼 요소(convert · elform 올림 · 내림 · offset 의 2차 층)를 refine · elform · disconnect czm · mefem(셸도 · 2026-12-06)이
-  고쳐야 하면
+  앞 op 이 차수를 바꾼 요소(convert · elform 올림 · 내림 · offset 의 2차 층)를 refine · elform · disconnect czm · mefem 이 고쳐야 하면
   `[ERROR] <op>: 같은 실행의 앞 op(<이름>)이 더한 요소 N 개(PID … · 첫 EID …) 가 대상에 있다 — <op> 은 그 요소를 읽지 못한다. assemble 을 둘로
   나눠(앞 산출을 다음 base_model 로) 돌리십시오` 로 멈추고 아무것도 쓰지 않습니다. 앞 op 이 이미 2차로 올린 요소는 convert 가 「already
   second-order — unchanged」 로 건너뜁니다. 이 전 판은 그런 잇기에서 일부만 고친 덱을 종료 코드 0 으로 냈습니다(split → refine 「no eligible
