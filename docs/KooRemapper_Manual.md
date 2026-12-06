@@ -2295,6 +2295,13 @@ elform: 0                # ELFORM 지정 (0=자동)
 | quad8 | QUAD4 | QUAD8 | 23 |
 | tria6 | TRIA3 | TRIA6 | 24 |
 
+### 맨 두께 셸은 hex20 이 올리지 않는다 (2026-12-05 · δ7a N9)
+
+hex20(과 elform 23 올림)은 맨 두께 셸(`*ELEMENT_TSHELL` — 리더가 육면체로 담는다)을 20 절점으로 올리지 않고 건너뛰며 경고 한 줄을 냅니다
+(`[WARN] hex20: 두께 셸(*ELEMENT_TSHELL) N 개(PID … · 첫 EID …)는 건너뛰었다 — 20 절점으로 올리지 않는다` · 세지 않는다 · 절점을 더하지 않는다 —
+disconnect full · refine · split 의 두께 셸 선례). 이 전 판은 그 요소를 「converted」 로 세고 중간절점 열둘을 지었는데 쓰기가 두께 셸 카드를 바꾸지
+않아 새 절점이 모두 고아였습니다(종료 코드 0). 회귀 `test_hex20_tshell_skip.py`.
+
 ### 6 절점 삼각형 카드 꼴 (2026-12-05 · 사용자 결정 G3)
 
 tria6(과 elform 24 · `tria6` 올림)이 쓰는 6 절점 삼각형 셸 카드는 Vol_I `*ELEMENT_SHELL` 그림 19-26 의 꼴 **「N1 N2 N3 N3 m12 m23 m31 m31」**

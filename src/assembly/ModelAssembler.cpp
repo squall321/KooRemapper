@@ -8451,11 +8451,13 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // ★같은 실행의 앞 op 이 더한 요소(그 꼴)는 convert 가 읽지 못한다(주 덱 요소만 돈다) — rc 1. 앞 op 이 1차로 내린 요소(elform 내림)도 같다.
     //   앞 op 이 이미 2차로 올린 요소는 N5 와 같이 건너뛴다(아래 already · 사용자 결정 F2-2 · 2026-12-05). 예전엔 앞 op 이 지운 주 덱 요소를
     //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
+    // 글의 처리 이름 — elform 의 올림이면 elform, 아니면 convert 종류(hex20 · quad8 · tria6 · tet10)
+    const std::string convertWho = convertOpName_ == "convert" && !op.convertType.empty() ? op.convertType : convertOpName_;
     {
         const std::vector<int> pids = op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids;
         const unsigned k = op.convertType == "tet10" ? CK_TET : op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD
                          : op.convertType == "tria6" ? CK_TRI : 0u;
-        if (k && chainRefused(convertOpName_, pids, k, 0)) return false;
+        if (k && chainRefused(convertWho, pids, k, 0)) return false;
         std::set<int> want(pids.begin(), pids.end());
         want.erase(0);
         for (int eid : downgradeElementIds_) {
@@ -8466,8 +8468,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             const unsigned ek = e->second.type == ElementType::QUAD4 ? ((en[3] == en[2] || en[3] == 0) ? CK_TRI : CK_QUAD)
                               : (e->second.type == ElementType::TET4 || e->second.type == ElementType::TET10) ? CK_TET : CK_HEX;
             if (!(ek & k)) continue;   // 그 convert 가 다루는 꼴만
-            errorMessage_ = convertOpName_ + ": 같은 실행의 앞 op(" + lab->second + ")이 차수를 바꾼 요소(EID " + std::to_string(eid) + " · PID " +
-                            std::to_string(e->second.partId) + ")가 대상에 있다 — " + convertOpName_ + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠"
+            errorMessage_ = convertWho + ": 같은 실행의 앞 op(" + lab->second + ")이 차수를 바꾼 요소(EID " + std::to_string(eid) + " · PID " +
+                            std::to_string(e->second.partId) + ")가 대상에 있다 — " + convertWho + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠"
                             "(앞 산출을 다음 base_model 로) 돌리십시오(사용자 결정 F2-2) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
@@ -8536,9 +8538,17 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
         size_t already = 0;   // 이미 2차인 맨 카드(그대로 둔다)
+        std::vector<int> tshellSkipped;   // 맨 두께 셸(리더가 육면체로 담는다 — 20 절점으로 올리지 않는다)
+        std::set<int> tshellPids;
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::HEX8) continue;
             if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            // ★맨 두께 셸(*ELEMENT_TSHELL)은 건너뛰고 경고 한 줄 · 세지 않는다 · 절점을 더하지 않는다(δ7a N9 · a10eafcb · 445d47f4 의 선례). 예전엔
+            //   「converted」 로 세고 중간절점 열둘을 고아로 더했다(카드는 그대로 · rc 0)
+            if (baseMesh_.thickShellIds.count(eid)) {
+                if (!removedElementIds_.count(eid)) { tshellSkipped.push_back(eid); tshellPids.insert(elem.partId); }
+                continue;
+            }
             // ★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점 — 리더가 코너를 HEX8 자리에, 덱 순서 전체 절점을 solidAllNodes 에
             //   담는다)는 다시 바꾸지 않는다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 7). 예전엔 코너로 중간절점 열둘을 새로 지어 카드를 고쳐
             //   쓰고 옛 중간절점은 고아로 남았다(rc 0 · 절점 60 가운데 고아 12). 옵션 변형(`_H20` …)은 앞 관문이 이미 거절한다
@@ -8549,6 +8559,13 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             targetParts.insert(elem.partId);
         }
         const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
+        if (!tshellSkipped.empty()) {
+            std::string pl;
+            for (int p : tshellPids) pl += (pl.empty() ? "" : ", ") + std::to_string(p);
+            infoMessages.push_back("  [WARN] " + convertWho + ": 두께 셸(*ELEMENT_TSHELL) " + std::to_string(tshellSkipped.size()) + " 개(PID " + pl + " · 첫 EID " +
+                                   std::to_string(*std::min_element(tshellSkipped.begin(), tshellSkipped.end())) +
+                                   ")는 건너뛰었다 — 20 절점으로 올리지 않는다(그 요소 · 절점 · 섹션은 그대로)");
+        }
         if (targets.empty()) {
             infoMessages.push_back("  HEX20: no HEX8 elements found" +
                 (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : "") + alreadyNote);
