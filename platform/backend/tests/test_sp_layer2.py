@@ -958,6 +958,48 @@ async def test_a_revision_and_an_alias_confirmed_while_the_receive_is_open_follo
             await s.commit()
 
 
+
+@pytest.mark.parametrize("chain", [False, True])
+async def test_a_deferred_rename_also_holds_back_the_rename_onto_its_old_key(db, monkeypatch, chain):
+    """A → B 뒤 X → A. 반영 ① 에서 A → B 가 미뤄지면(그 과제의 리포트를 누가 쥐고 있다) 뒤의 X → A 도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에
+    있는 원래 판에 접혀 다음 반영이 둘을 함께 B 로 옮겼다(적대 검토 RVQ4). 이어진 꼴(chain — Y → X 까지)도 함께 미룬다. 다음 반영이 받은
+    차례대로 원래 A 의 판은 B 로, X 의 판은 A 로(Y 의 판은 X 로) 옮긴다(13절)."""
+    t = _tag()
+    a, b, x, y = f"QA-{t}", f"QB-{t}", f"QX-{t}", f"QY-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, x)
+        await _task(db, y)
+        r1, r2, r3 = _report(project=a, code="dv1"), _report(project=x, code="dv1"), _report(project=y, code="dv1")
+        await _rev(db, r1, a, "dv1")
+        await _rev(db, r2, x, "dv1")
+        await _rev(db, r3, y, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"})
+        if chain:
+            await _hub(db, onto.TYPE_TASK, {"key": x, "label": "Y 였던 것", "renamed_from": y, "previous_keys": [y], "updated_at": "T4"})
+        real = onto.move_task_revisions
+        calls: list[str] = []
+
+        async def once(db_, from_key, to_key, **kw):
+            calls.append(from_key)
+            if from_key == a and calls.count(a) == 1:           # 첫 반영의 A → B 만 미룬다
+                return {"from": from_key, "to": to_key, "revisions": 0, "collapsed": 0, "reports": 0, "edges": 0,
+                        "aliases": 0, "dropped": [], "deferred": True, "detail": "끼워 넣은 미룸"}
+            return await real(db_, from_key, to_key, **kw)
+
+        monkeypatch.setattr(onto, "move_task_revisions", once)
+        first = await onto.reflect_after_sync(db)
+        assert first["deferred"] == (3 if chain else 2) and calls == [a], (first, calls)
+        assert (await _on(db, r1.id), await _on(db, r2.id), await _on(db, r3.id)) == ([f"{a}@dv1"], [f"{x}@dv1"], [f"{y}@dv1"]), \
+            "미룬 반영이 무엇을 옮겼다"
+        second = await onto.reflect_after_sync(db)
+        want3 = [f"{x}@dv1"] if chain else [f"{y}@dv1"]
+        assert (await _on(db, r1.id), await _on(db, r2.id), await _on(db, r3.id)) == ([f"{b}@dv1"], [f"{a}@dv1"], want3), second
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_model_is_followed_in_the_revision(db):
     t = _tag()
     task, m1, m2 = f"L2T-{t}", f"M1-{t}", f"M2-{t}"

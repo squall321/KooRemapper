@@ -2216,10 +2216,18 @@ async def reflect_after_sync(db) -> dict:
         moved = await bridges.follow_renamed_ends(db, [i for i, _ in ends])     # 판 이름을 쥐기 전에 — 잠근 뒤 다시 읽고 옮긴다
         if moved:
             logger.info("코어 다리 사람 선 %d 개의 끝을 허브가 바꾼 key 로 옮겼다", moved)
+    waiting: set[str] = set()                   # 이번 반영에서 미룬 이름 바뀜의 옛 key
     for old, new, seen in renamed:
+        if new in waiting:
+            # 미룬 이름 바뀜의 옛 key 로 바뀐 짝(A → B 를 미뤘는데 X → A)도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에 있는 원래 판에 접혀 다음
+            # 반영이 둘을 함께 B 로 옮겼다(적대 검토 RVQ4). 다음 받기가 받은 차례대로 둘 다 옮긴다
+            out["deferred"] += 1
+            waiting.add(old)
+            continue
         got = await move_task_revisions(db, old, new, reason=MOVE_RENAME, before=seen)
         if got["deferred"]:
             out["deferred"] += 1
+            waiting.add(old)
             continue
         if got["revisions"] or got["collapsed"] or got["aliases"]:
             out["renamed"] += 1
