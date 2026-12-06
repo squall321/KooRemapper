@@ -239,6 +239,22 @@ std::vector<CurCardSetBlock> cur_sectionBlocks(const std::vector<std::string>& l
     });
 }
 
+// ELFORM 을 고쳐 쓸 수 있는 섹션 묶음 — 맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL(`_TITLE` 포함)의 Card 1 줄 · 종류(0 솔리드 ·
+// 1 셸 · 2 두께 셸) · SECID · 칸 폭. 옵션 섹션(EFG · SPG · MISC · PERI · XFEM …)과 묶음을 못 가른 자리는 없다. 쓰기의 고쳐 쓰기와 elform 의
+// 「그 파트 섹션 종류」(G1-1 · 2026-12-06)가 같은 가르기를 쓴다 — 고쳐 쓸 수 없는 섹션을 「바꿨다」 고 세지 않게
+struct CurElformSection { size_t line; int kind; int secid; int w; };
+std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>& lines) {
+    std::vector<CurElformSection> out;
+    for (const auto& blk : cur_sectionBlocks(lines)) {
+        const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
+        const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+        const int kind = base == "*SECTION_SOLID" ? 0 : base == "*SECTION_SHELL" ? 1 : base == "*SECTION_TSHELL" ? 2 : -1;
+        if (kind < 0) continue;
+        for (const auto& st : blk.sets) out.push_back({blk.rows[st.a + blk.t], kind, st.id, blk.w});
+    }
+    return out;
+}
+
 // `*HOURGLASS`(·`_TITLE`) — 묶음 한 벌은 Card 1 한 줄이다(Vol_I *HOURGLASS: HGID IHQ QM IBQ Q1 Q2 QB/VDC QW)
 std::vector<CurCardSetBlock> cur_hourglassBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*HOURGLASS", [](const std::string& base, const std::string&, int) {
@@ -6400,17 +6416,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     //   「An additional option TITLE … an addition line is read for each section」) 한 블록에 쌓인 묶음도 저마다. 예전엔 맨 *SECTION_SOLID ·
     //   *SECTION_SHELL 블록의 첫 데이터 줄만 보아 `_TITLE` 섹션(말뭉치 *SECTION_SOLID_TITLE 177 · *SECTION_SHELL_TITLE 27 덱)의 ELFORM 을
     //   그대로 두고 「ELFORM -> 23」 · 「changed to 2」 라고 말했다(rc 0 — hex20 은 8 절점 ELFORM 의 섹션에 20 절점 카드를 써 깨진 덱)
-    std::unordered_map<size_t, std::pair<bool, int>> sectionCard1;   // 줄 → (솔리드 섹션인가, SECID)
+    //   *SECTION_TSHELL(`_TITLE`)도 같은 칸(Card 1 의 SECID ELFORM …)을 고쳐 쓴다(elform 숫자 1 · 2 · 3 · 5 · 6 · 7 — G1-2 · 2026-12-06)
+    std::unordered_map<size_t, std::pair<int, int>> sectionCard1;    // 줄 → (종류 0 솔리드 · 1 셸 · 2 두께 셸, SECID)
     std::unordered_map<size_t, int> sectionCard1Width;                // 줄 → 그 블록의 칸 폭(10 · 20)
-    if (!solidSectionElforms_.empty() || !shellSectionElforms_.empty()) {
-        for (const auto& blk : cur_sectionBlocks(rawLines_)) {
-            const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
-            const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
-            if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL") continue;   // 옵션 섹션(EFG · SPG · MISC · PERI …)은 예전처럼 두지 않는다
-            for (const auto& st : blk.sets) {
-                sectionCard1[blk.rows[st.a + blk.t]] = {base == "*SECTION_SOLID", st.id};
-                sectionCard1Width[blk.rows[st.a + blk.t]] = blk.w;
-            }
+    if (!solidSectionElforms_.empty() || !shellSectionElforms_.empty() || !tshellSectionElforms_.empty()) {
+        // 옵션 섹션(EFG · SPG · MISC · PERI …)은 예전처럼 두지 않는다(cur_elformSections 가 빼고 준다)
+        for (const auto& es : cur_elformSections(rawLines_)) {
+            sectionCard1[es.line] = {es.kind, es.secid};
+            sectionCard1Width[es.line] = es.w;
         }
     }
     std::unordered_map<size_t, std::string> variantLineReplace;   // 옵션 변형 카드의 절점 줄 → 새 줄(disconnect · D17)
@@ -7269,7 +7282,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             }
             // 섹션 ELFORM 고쳐 쓰기(convert · elform) — 묶음의 Card 1 둘째 칸(10 칸 · LONG 이면 20 칸 · 콤마 줄은 둘째 콤마 칸). 자리는 위 sectionCard1
             if (auto sc = sectionCard1.find(i); sc != sectionCard1.end() && !skipSectionSolidPeri) {
-                const auto& mp = sc->second.first ? solidSectionElforms_ : shellSectionElforms_;
+                const auto& mp = sc->second.first == 0 ? solidSectionElforms_ : sc->second.first == 1 ? shellSectionElforms_ : tshellSectionElforms_;
                 if (auto sit = mp.find(sc->second.second); sit != mp.end()) {
                     std::string modified = line;
                     if (modified.find(',') != std::string::npos) {   // 자유 형식 — 둘째 칸만 바꾼다(예전엔 10 칸 자리에 덮어써 콤마 줄을 망가뜨렸다)
@@ -8521,11 +8534,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n1,n2), getOrCreateMidNode(n2,n3), getOrCreateMidNode(n3,n1),
                 getOrCreateMidNode(n1,n4), getOrCreateMidNode(n2,n4), getOrCreateMidNode(n3,n4)};
         }
-        for (int pid : targetParts) {
-            auto it = baseMesh_.parts.find(pid);
-            if (it != baseMesh_.parts.end() && it->second.sectionId > 0)
-                solidSectionElforms_[it->second.sectionId] = elform;
-        }
+        if (!convertKeepSection_) setPartsSectionElform(targetParts, 0, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8587,11 +8596,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[6]), getOrCreateMidNode(n[3],n[7])
             };
         }
-        for (int pid : targetParts) {
-            auto it = baseMesh_.parts.find(pid);
-            if (it != baseMesh_.parts.end() && it->second.sectionId > 0)
-                solidSectionElforms_[it->second.sectionId] = elform;
-        }
+        if (!convertKeepSection_) setPartsSectionElform(targetParts, 0, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8632,11 +8637,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[3]), getOrCreateMidNode(n[3],n[0])
             };
         }
-        for (int pid : targetParts) {
-            auto it = baseMesh_.parts.find(pid);
-            if (it != baseMesh_.parts.end() && it->second.sectionId > 0)
-                shellSectionElforms_[it->second.sectionId] = elform;
-        }
+        if (!convertKeepSection_) setPartsSectionElform(targetParts, 1, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         quad8ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  QUAD8: converted " + std::to_string(quad8ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8676,11 +8677,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[0])
             };
         }
-        for (int pid : targetParts) {
-            auto it = baseMesh_.parts.find(pid);
-            if (it != baseMesh_.parts.end() && it->second.sectionId > 0)
-                shellSectionElforms_[it->second.sectionId] = elform;
-        }
+        if (!convertKeepSection_) setPartsSectionElform(targetParts, 1, elform);   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tria6ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TRIA6: converted " + std::to_string(tria6ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
@@ -8692,6 +8689,14 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     }
 
     return true;
+}
+
+void ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform) {
+    auto& mp = kind == 0 ? solidSectionElforms_ : kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
+    for (int pid : pids) {
+        auto it = baseMesh_.parts.find(pid);
+        if (it != baseMesh_.parts.end() && it->second.sectionId > 0) mp[it->second.sectionId] = elform;
+    }
 }
 
 const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
@@ -9400,7 +9405,7 @@ std::string ModelAssembler::formatTria6ElementLine(int eid, int pid, const std::
 bool ModelAssembler::applyElform(const ElformOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "elform")) return false;
-    // ELFORM alias mapping: string → int
+    // ELFORM alias mapping: string → int — 별칭은 제 종류(표)의 파트에만 적용한다(설명서 표 18-1 · 18-2 · G1-1 바탕 1)
     static const std::map<std::string, int> solidElformAliases = {
         // HEX8 linear
         {"constant_stress", 1},
@@ -9430,120 +9435,37 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 
     // Parse target_elform (may be int string or alias)
     int targetElform = 0;
-    bool isShell = false;
+    int aliasKind = -1;   // -1 숫자 · 0 솔리드 별칭 · 1 셸 별칭
     try {
         targetElform = std::stoi(op.targetElform);
     } catch (...) {
-        // Try alias lookup
         auto sit = solidElformAliases.find(op.targetElform);
+        auto hit = shellElformAliases.find(op.targetElform);
         if (sit != solidElformAliases.end()) {
             targetElform = sit->second;
-            isShell = false;
+            aliasKind = 0;
+        } else if (hit != shellElformAliases.end()) {
+            targetElform = hit->second;
+            aliasKind = 1;
         } else {
-            auto hit = shellElformAliases.find(op.targetElform);
-            if (hit != shellElformAliases.end()) {
-                targetElform = hit->second;
-                isShell = true;
-            } else {
-                errorMessage_ = "Unknown ELFORM alias: " + op.targetElform;
-                return false;
-            }
+            errorMessage_ = "Unknown ELFORM alias: " + op.targetElform;
+            return false;
         }
     }
 
-    // Determine element type (solid vs shell) if not inferred from alias
-    // For numeric ELFORM, we infer from value:
-    //   23 is ambiguous (HEX20 or QUAD8), default to solid unless part has shells
-    //   For now, check target part types
-    if (!isShell && targetElform > 0) {
-        // Auto-detect: check if target parts have shell elements
-        std::vector<int> targetParts;
-        if (op.targetPid == 0) {
-            for (const auto& [pid, part] : baseMesh_.parts) {
-                targetParts.push_back(pid);
-            }
-        } else {
-            targetParts.push_back(op.targetPid);
-        }
+    // ★숫자는 대상 파트마다 그 파트 섹션 종류(*SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)의 ELFORM 으로 읽어 따로 적용한다(사용자 결정
+    //   G1-1 · G1-2 (가) · 2026-12-06). 예전엔 숫자를 한 종류 표로만 읽었다 — 대상에 4 절점 셸이 하나라도 있으면 셸로 보고 솔리드 섹션은 그대로
+    //   둔 채 「changed to 2 for 5 part(s)」 라 말했고(N1), 셸 16(차수 그대로)이 사면체를 10 절점으로 올렸으며(N12), *SECTION_TSHELL 은 어떤
+    //   수에도 그대로인데 세었다(N2). 목록은 Vol_I *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL 의 ELFORM 칸 그대로
+    static const std::set<int> solidList = {0, 1, -1, -2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, -18, 18, -19, 19, 20, -21, 21,
+                                            22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 43, 45, 47, 60, 62, 98, 99, 101, 102, 103, 104, 105, 115};
+    static const std::set<int> shellList = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, -16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27,
+                                            29, -29, 30, 41, 42, 43, 44, 46, 47, 52, 54, 55, 98, 99, 101, 102, 103, 104, 105, 201};
+    static const std::set<int> tshellList = {1, 2, 3, 5, 6, 7};
+    static const char* kindKw[3] = {"*SECTION_SOLID", "*SECTION_SHELL", "*SECTION_TSHELL"};
+    const std::string tv = std::to_string(targetElform);
 
-        // Check if any target part has shell elements
-        for (int pid : targetParts) {
-            for (const auto& [eid, elem] : baseMesh_.elements) {
-                if (elem.partId == pid && elem.type == ElementType::QUAD4) {
-                    isShell = true;
-                    break;
-                }
-            }
-            if (isShell) break;
-        }
-    }
-
-    // Determine operation mode based on target ELFORM and base model format
-    enum class Mode { SAME_ORDER, UPGRADE, DOWNGRADE };
-    Mode mode = Mode::SAME_ORDER;
-
-    // Quadratic ELFORMs trigger upgrade
-    const std::set<int> quadraticElforms = {17, 16, 23, 24};
-    const std::set<int> linearElforms = {1, 2, 3, -1, -2, 10, 13, 60, 4, 16};
-
-    // Detect if base model has quadratic elements
-    // Solid: multi-line format (2-3 tokens per header line)
-    // Shell: QUAD8=10 tokens (eid+pid+8nodes), TRIA6=10 tokens (eid+pid+6nodes+0+0)
-    bool hasQuadraticSolid = false;
-    bool hasQuadraticShell = false;
-    bool inSolidSection = false;
-    bool inShellSection = false;
-    for (const auto& line : rawLines_) {
-        std::string trimmed = line;
-        size_t start = trimmed.find_first_not_of(" \t");
-        if (start != std::string::npos) trimmed = trimmed.substr(start);
-        else trimmed.clear();
-
-        const bool kwLine = deckscan::isKeywordLine(line);   // 1열 규칙(3차 7판) — 들여 쓴 `  *ELEMENT_…` 글은 블록을 열지 않는다
-        if (kwLine && trimmed.find("*ELEMENT_SOLID") == 0) {
-            inSolidSection = true; inShellSection = false;
-        } else if (kwLine && trimmed.find("*ELEMENT_SHELL") == 0) {
-            inShellSection = true; inSolidSection = false;
-        } else if (kwLine) {
-            inSolidSection = false; inShellSection = false;
-        } else if ((inSolidSection || inShellSection) && !trimmed.empty() && trimmed[0] != '$') {
-            int tokenCount = 0;
-            std::istringstream iss(line);
-            std::string token;
-            while (iss >> token) tokenCount++;
-
-            if (inSolidSection && tokenCount >= 2 && tokenCount <= 3) {
-                hasQuadraticSolid = true;
-            }
-            if (inShellSection && tokenCount >= 9) {
-                // QUAD4=6 tokens, QUAD8/TRIA6=10 tokens
-                hasQuadraticShell = true;
-            }
-        }
-    }
-
-    // ★2차 솔리드는 리더가 안다(2026-12-04 · D17) — 위 토큰 수 짐작은 두 줄 꼴(Card 1 = EID PID)의 1차 솔리드 · 옵션 변형(ORTHO 의 Card 1 ·
-    //   A · D 줄)도 「2차」 로 보아 내림 모드로 들어가 그 카드를 한 줄로 고쳐 썼다(ORTHO 의 방향 줄이 사라진 깨진 블록). 솔리드는 메시가 담은
-    //   2차 요소(전체 절점 · TET10 · 앞 처리가 올린 것)가 있을 때만 2차로 본다. 셸은 그대로(토큰 9 개 이상 — QUAD8 · TRIA6 의 한 줄)
-    hasQuadraticSolid = !tet10Elements_.empty() || !hex20Elements_.empty();
-    for (const auto& [eid, elem] : baseMesh_.elements) {
-        if (hasQuadraticSolid) break;
-        if (removedElementIds_.count(eid)) continue;
-        if (elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid)) hasQuadraticSolid = true;
-    }
-
-    // ★1차 ELFORM 인데 대상에 같은 실행의 앞 op 이 올린 요소(convert · elform 올림)가 있으면 내림이 그것을 읽지 못한다 — rc 1(사용자 결정 F2-2 ·
-    //   2026-12-05). 예전엔 덱의 1차 카드만 보고 섹션만 1차로 바꿔 올린 카드가 1차 섹션 아래 남았다(quad8 → elform 2 · rc 0)
-    if (!quadraticElforms.count(targetElform) &&
-        chainRefused("elform", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, 0, CK_ALL)) return false;
-    if (quadraticElforms.count(targetElform)) {
-        mode = Mode::UPGRADE;
-    } else if (linearElforms.count(targetElform) && (hasQuadraticSolid || (isShell && hasQuadraticShell))) {
-        mode = Mode::DOWNGRADE;
-    }
-    // Otherwise mode stays SAME_ORDER
-
-    // Collect target parts and their sections
+    // Collect target parts
     std::vector<int> targetParts;
     if (op.targetPid == 0) {
         for (const auto& [pid, part] : baseMesh_.parts) {
@@ -9557,26 +9479,135 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         targetParts.push_back(op.targetPid);
     }
 
-    // Register target ELFORM in section maps
-    for (int pid : targetParts) {
-        auto it = baseMesh_.parts.find(pid);
-        if (it != baseMesh_.parts.end() && it->second.sectionId > 0) {
-            if (isShell) {
-                shellSectionElforms_[it->second.sectionId] = targetElform;
-            } else {
-                solidSectionElforms_[it->second.sectionId] = targetElform;
-            }
+    // 섹션 종류 — 주 덱에서 ELFORM 을 고쳐 쓸 수 있는 묶음(쓰기와 같은 가르기). 옵션 섹션 · 인클루드 안의 섹션은 고쳐 쓰지 못하므로 건너뛴다
+    std::map<int, int> secKind;
+    for (const auto& es : cur_elformSections(rawLines_)) secKind.emplace(es.secid, es.kind);
+    const auto secDefs = cur_scanSectionIds(rawLines_);
+
+    // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
+    struct Shapes { size_t tet1 = 0, tet2 = 0, hex1 = 0, hex20 = 0, hexN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
+    std::map<int, Shapes> shp;
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (removedElementIds_.count(eid)) continue;
+        Shapes& s = shp[e.partId];
+        if (e.type == ElementType::QUAD4) {
+            const bool tri = e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0;
+            const bool second = baseMesh_.shellMidNodes.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid);
+            ++(tri ? (second ? s.tri2 : s.tri1) : (second ? s.quad2 : s.quad1));
+        } else if (e.type == ElementType::TET4 || e.type == ElementType::TET10) {
+            ++((e.type == ElementType::TET10 || tet10Elements_.count(eid)) ? s.tet2 : s.tet1);
+        } else if (e.type == ElementType::HEX8 && !baseMesh_.thickShellIds.count(eid)) {
+            const auto* all = baseMesh_.allNodesOf(eid);
+            if (all && all->size() != 20) ++s.hexN;
+            else ++((all || hex20Elements_.count(eid)) ? s.hex20 : s.hex1);
         }
     }
+    // 같은 실행의 앞 op 이 더한 요소도 그 꼴로 센다 — 올림이면 convert 가 F2-2 로 거절하고(두 걸음은 그것을 올린다), 섹션만이면 두 걸음과 같다.
+    //   세지 않으면 split · refine 뒤 elform 23 이 「육면체가 없다」 로 건너뛰어 rc 0(두 걸음은 자식을 20 절점으로) — 예전 판의 F2-2 rc 1 이 사라진다
+    for (const auto& ae : addedElements_) {
+        if (ae.isTshell) continue;
+        Shapes& s = shp[ae.pid];
+        const bool second = addedSolidAllNodes_.count(ae.id) > 0;
+        if (ae.type == ElementType::TET4) ++(second ? s.tet2 : s.tet1);
+        else if (ae.type == ElementType::HEX8) ++(second ? s.hex20 : s.hex1);
+    }
+    for (const auto& se : addedShellElements_) {
+        Shapes& s = shp[se.pid];
+        ++((se.nodeIds[3] == se.nodeIds[2] || se.nodeIds[3] == 0) ? s.tri1 : s.quad1);
+    }
+
+    // 파트마다 할 일 — 건너뜀(까닭 · 경고) · 섹션만 · 올림(convert) · 내림
+    enum class Act { SKIP, SET, UP, DOWN };
+    struct Plan { int pid; int kind; Act act; };
+    std::vector<Plan> plans;
+    std::map<std::string, std::vector<int>> skipWhy;   // 까닭 → PID(나온 차례) — 까닭마다 경고 한 줄
+    std::vector<std::string> skipOrder;
+    auto skip = [&](int pid, const std::string& why) {
+        if (!skipWhy.count(why)) skipOrder.push_back(why);
+        skipWhy[why].push_back(pid);
+    };
+    for (int pid : targetParts) {
+        const int sid = baseMesh_.parts.at(pid).sectionId;
+        auto sk = sid > 0 ? secKind.find(sid) : secKind.end();
+        if (sk == secKind.end()) {
+            auto d = sid > 0 ? secDefs.find(sid) : secDefs.end();
+            std::string kw = d != secDefs.end() ? d->second : std::string();
+            if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+            const bool plain = kw == kindKw[0] || kw == kindKw[1] || kw == kindKw[2];
+            skip(pid, sid <= 0 ? std::string("파트에 섹션 번호가 없다(*PART_COMPOSITE 따위)")
+                      : d == secDefs.end() ? "섹션 SECID " + std::to_string(sid) + " 을 주 덱에서 찾지 못했다(인클루드 안이거나 없다)"
+                      : plain ? "섹션 SECID " + std::to_string(sid) + "(" + d->second + ")의 카드 묶음을 가르지 못했다"
+                      : "섹션 SECID " + std::to_string(sid) + " 이 " + d->second + " 다 — ELFORM 을 고쳐 쓰는 섹션은 맨 *SECTION_SOLID · "
+                        "*SECTION_SHELL · *SECTION_TSHELL 뿐이다");
+            continue;
+        }
+        const int kind = sk->second;
+        if (aliasKind >= 0 && aliasKind != kind) {
+            skip(pid, std::string(kindKw[kind]) + " 파트다 — 별칭 '" + op.targetElform + "' 은 " + (aliasKind == 0 ? "솔리드" : "셸") + " 별칭이다(제 종류의 파트에만 적용한다)");
+            continue;
+        }
+        const std::set<int>& list = kind == 0 ? solidList : kind == 1 ? shellList : tshellList;
+        if (!list.count(targetElform)) {
+            skip(pid, std::string(kindKw[kind]) + " 파트다 — Vol_I " + kindKw[kind] + " 목록에 없는 ELFORM(" + tv + ")이다" +
+                      (kind == 2 ? std::string("(1 · 2 · 3 · 5 · 6 · 7 만 받는다)") : std::string()));
+            continue;
+        }
+        const Shapes s = shp.count(pid) ? shp.at(pid) : Shapes{};
+        Act act = Act::SET;
+        if (kind == 0) {
+            if (targetElform == 16 || targetElform == 17) {
+                if (s.tet1 + s.tet2 == 0) { skip(pid, "*SECTION_SOLID 파트에 사면체가 없다 — ELFORM(" + tv + ")은 10 절점 사면체다"); continue; }
+                act = s.tet1 > 0 ? Act::UP : Act::SET;
+            } else if (targetElform == 23) {
+                if (s.hex1 + s.hex20 == 0) { skip(pid, "*SECTION_SOLID 파트에 8 · 20 절점 육면체가 없다 — ELFORM(23)은 20 절점 육면체다"); continue; }
+                if (s.hexN > 0) { skip(pid, "*SECTION_SOLID 파트에 27 · 64 절점 육면체가 있다 — ELFORM(23)은 20 절점 육면체다"); continue; }
+                act = s.hex1 > 0 ? Act::UP : Act::SET;
+            } else if (targetElform >= 24 && targetElform <= 29) {
+                static const std::map<int, const char*> hi = {{24, "27 절점 육면체"}, {25, "21 절점 오면체"}, {26, "15 절점 사면체"},
+                                                              {27, "20 절점 3차 사면체"}, {28, "40 절점 오면체"}, {29, "64 절점 육면체"}};
+                skip(pid, std::string("ELFORM(") + tv + ")은 " + hi.at(targetElform) + "이다 — 이 바이너리는 그 차수로 올리지 못한다");
+                continue;
+            } else if (s.tet2 + s.hex20 + s.hexN > 0) {
+                act = Act::DOWN;
+            }
+        } else if (kind == 1) {
+            if (targetElform == 23 || targetElform == 24) {
+                // 사각 23 · 삼각 24 — 그 꼴이 있는 파트만. 한 파트에 사각 · 삼각이 섞이면 둘 다 올린다(Vol_I 「Shell formulations 23 (quad) and
+                //   24 (triangle) can now be mixed in a single part」 · G1-1 바탕 2)
+                const bool quad = targetElform == 23;
+                if ((quad ? s.quad1 + s.quad2 : s.tri1 + s.tri2) == 0) {
+                    skip(pid, std::string("*SECTION_SHELL 파트에 ") + (quad ? "사각형이 없다 — ELFORM(23)은 8 절점 사각 셸이다" : "삼각형이 없다 — ELFORM(24)은 6 절점 삼각 셸이다"));
+                    continue;
+                }
+                act = s.quad1 + s.tri1 > 0 ? Act::UP : Act::SET;
+            } else if (s.quad2 + s.tri2 > 0) {
+                act = Act::DOWN;
+            }
+        }
+        plans.push_back({pid, kind, act});
+    }
+
+    // 거절은 고치기 전에 — 1차 ELFORM 을 받는 파트(섹션만 · 내림)에 같은 실행의 앞 op 이 차수를 바꾼 요소가 있으면 rc 1(사용자 결정 F2-2 ·
+    //   2026-12-05 — 예전엔 덱의 1차 카드만 보고 섹션만 1차로 바꿔 올린 카드가 1차 섹션 아래 남았다 · quad8 → elform 2 · rc 0). 2차 ELFORM
+    //   (솔리드 16 · 17 · 23 / 셸 23 · 24)을 이미 2차인 파트에 주는 것은 섹션만 바꾸고 거절하지 않는다(두 걸음의 「already second-order」 와 같다)
+    auto linear = [&](const Plan& p) {
+        const bool second = p.kind == 0 ? (targetElform == 16 || targetElform == 17 || targetElform == 23)
+                          : p.kind == 1 ? (targetElform == 23 || targetElform == 24) : false;
+        return p.act == Act::DOWN || (p.act == Act::SET && !second);
+    };
+    std::vector<int> linPids;
+    for (const auto& p : plans) if (linear(p)) linPids.push_back(p.pid);
+    if (!linPids.empty() && chainRefused("elform", linPids, 0, CK_ALL)) return false;
 
     // ★변환 옵션을 1차 ELFORM 으로 — 옵션을 뗀다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 9). `_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` ·
     //   `_H8TOH64` 는 덱에 1차 절점(4 · 8)만 들고 LS-DYNA 가 초기화 때 2차로 바꾼다 — 섹션 ELFORM 이 2차여야 한다(Vol_I *ELEMENT_SOLID
     //   Remark 1 「the element type must be specified as either 16 or 17」). 예전엔 1차 ELFORM(13 · 2 …)을 섹션에 쓰고 옵션 키워드를 그대로
     //   두었다(rc 0 — 옵션과 섹션이 어긋난 덱). 이제 그 카드를 맨 *ELEMENT_SOLID 의 같은 절점 카드로 옮긴다(쓰기의 orderMoved). 다른 옵션과
-    //   쌓은 꼴은 거절(inheritBlock — 결정 거리)
-    if (!quadraticElforms.count(targetElform) && !isShell && !baseMesh_.elementVariants.empty()) {
-        std::set<int> want(targetParts.begin(), targetParts.end());
-        std::vector<int> convEids;
+    //   쌓은 꼴은 거절(inheritBlock — 결정 거리). 1차 ELFORM 을 받는 솔리드 파트만
+    std::vector<int> convEids;
+    if (!baseMesh_.elementVariants.empty()) {
+        std::set<int> want;
+        for (const auto& p : plans) if (p.kind == 0 && linear(p)) want.insert(p.pid);
         std::vector<int> convPids;
         for (const auto& [eid, v] : baseMesh_.elementVariants) {
             if (removedElementIds_.count(eid) || v.kw < 0 || static_cast<size_t>(v.kw) >= baseMesh_.variantKeywords.size()) continue;
@@ -9587,74 +9618,77 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             convPids.push_back(it->second.partId);
         }
         if (!convPids.empty() && variantInheritRefused(convPids, "elform", InheritOp::ElformDown)) return false;
-        for (int eid : convEids) downgradeElementIds_.insert(eid);
-        if (!convEids.empty())
-            infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size()) +
-                                   " element(s) — written as plain *ELEMENT_SOLID cards (ELFORM " + std::to_string(targetElform) + ")");
     }
 
-    // Handle different modes
-    if (mode == Mode::SAME_ORDER) {
-        // Case A: Only ELFORM change, no element connectivity change
-        infoMessages.push_back("  ELFORM: changed to " + std::to_string(targetElform) +
-                               " for " + std::to_string(targetParts.size()) + " part(s)");
-        return true;
-    }
-    else if (mode == Mode::UPGRADE) {
-        // Case B: Linear → Quadratic (reuse applyTet10Convert logic)
-        Tet10ConvertOperation convOp;
-        convOp.targetPid = op.targetPid;
-        convOp.elform = targetElform;
-
-        // Determine convert type from target ELFORM
-        if (targetElform == 17 || targetElform == 16) {
-            convOp.convertType = "tet10";
-        } else if (targetElform == 23 && !isShell) {
-            convOp.convertType = "hex20";
-        } else if (targetElform == 23 && isShell) {
-            convOp.convertType = "quad8";
-        } else if (targetElform == 24) {
-            convOp.convertType = "tria6";
-        } else {
-            errorMessage_ = "elform: unsupported upgrade ELFORM " + std::to_string(targetElform);
-            return false;
+    // 내림 — 2차인 요소만(1차 솔리드를 한 줄로 고쳐 쓰지 않는다 · D17 · 셸도 같다 — 예전엔 파트의 셸 요소 전부를 적어 1차 셸 카드까지 고쳐 썼다).
+    //   변형 — `_ORTHO` · `_DOF` 는 그대로 절점 줄만 8 절점으로 · 절점 수 옵션(`_H20` …)은 떼고(2026-12-04 · 물려주기 규칙)
+    std::vector<int> downEids;
+    std::vector<int> variantHit;   // 내릴 2차 솔리드 가운데 옵션 변형(D17 — 덧카드를 한 줄 카드에 물려줄 수 없다)
+    {
+        std::set<int> downPids;
+        for (const auto& p : plans) if (p.act == Act::DOWN) downPids.insert(p.pid);
+        for (const auto& [eid, elem] : baseMesh_.elements) {
+            if (!downPids.count(elem.partId) || removedElementIds_.count(eid)) continue;
+            const bool second = elem.type == ElementType::QUAD4 ? baseMesh_.shellMidNodes.count(eid) > 0
+                              : (elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid) || tet10Elements_.count(eid) || hex20Elements_.count(eid));
+            if (!second) continue;
+            if (baseMesh_.variantOf(eid) && !inheritBlock(eid, InheritOp::ElformDown).empty()) { variantHit.push_back(elem.partId); continue; }
+            downEids.push_back(eid);
         }
-
-        convertOpName_ = "elform";   // 앞 op 이 더한 요소를 거절하는 글의 이름(F2-2)
-        const bool ok = applyTet10Convert(convOp);
-        convertOpName_ = "convert";
-        return ok;
     }
-    else if (mode == Mode::DOWNGRADE) {
-        // ★같은 실행의 앞 op 이 올린 요소(convert · elform 올림 · offset 의 2차 층)는 내림이 읽지 못한다 — rc 1(사용자 결정 F2-2 · 2026-12-05).
-        //   예전엔 내림이 덱에 닿지 않았다(hex20 → elform 2 — strict rc 1 · tet10 → elform 2 — 사면체가 10 절점 그대로)
-        if (chainRefused("elform", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, 0, CK_ALL)) return false;
-        // Case C: Quadratic → Linear (mark elements for downgrade)
-        // Collect elements from target parts
-        int downgradeCount = 0;
-        std::vector<int> variantHit;   // 내릴 2차 솔리드 가운데 옵션 변형(D17 — 덧카드를 한 줄 카드에 물려줄 수 없다)
-        for (int pid : targetParts) {
-            for (const auto& [eid, elem] : baseMesh_.elements) {
-                if (elem.partId == pid) {
-                    // 솔리드는 2차인 요소만 내린다(1차 솔리드를 한 줄로 고쳐 쓰지 않는다 · D17). 셸은 예전 그대로(쓰기 길이 줄 토큰으로 가른다)
-                    const bool solid = elem.type != ElementType::QUAD4;
-                    if (solid && !(elem.type == ElementType::TET10 || baseMesh_.allNodesOf(eid) ||
-                                   tet10Elements_.count(eid) || hex20Elements_.count(eid)))
-                        continue;
-                    // 변형 — `_ORTHO` · `_DOF` 는 그대로 절점 줄만 8 절점으로 · 절점 수 옵션(`_H20` …)은 떼고(2026-12-04 · 물려주기 규칙)
-                    if (baseMesh_.variantOf(eid) && !inheritBlock(eid, InheritOp::ElformDown).empty()) { variantHit.push_back(elem.partId); continue; }
-                    downgradeElementIds_.insert(eid);
-                    downgradeCount++;
-                }
-            }
+    if (!variantHit.empty() && variantInheritRefused(variantHit, "elform", InheritOp::ElformDown)) return false;
+
+    // 올림 — 파트마다 convert(섹션은 아래에서 파트마다 정한다). 셸 23 · 24 는 그 파트의 1차 사각 · 삼각을 둘 다 올린다
+    for (const auto& p : plans) {
+        if (p.act != Act::UP) continue;
+        const Shapes s = shp.at(p.pid);
+        std::vector<std::string> types;
+        if (p.kind == 0) types.push_back(targetElform == 23 ? "hex20" : "tet10");
+        else {
+            if (s.quad1 > 0) types.push_back("quad8");
+            if (s.tri1 > 0) types.push_back("tria6");
         }
-        if (!variantHit.empty() && variantInheritRefused(variantHit, "elform", InheritOp::ElformDown)) return false;
-
-        infoMessages.push_back("  ELFORM: downgrade to " + std::to_string(targetElform) +
-                               " (" + std::to_string(downgradeCount) + " elements)");
-        return true;
+        for (const auto& t : types) {
+            Tet10ConvertOperation convOp;
+            convOp.targetPid = p.pid;
+            convOp.elform = targetElform;
+            convOp.convertType = t;
+            convertOpName_ = "elform";   // 앞 op 이 더한 요소를 거절하는 글의 이름(F2-2)
+            convertKeepSection_ = true;
+            const bool ok = applyTet10Convert(convOp);
+            convertOpName_ = "convert";
+            convertKeepSection_ = false;
+            if (!ok) return false;
+        }
     }
 
+    for (int eid : convEids) downgradeElementIds_.insert(eid);
+    if (!convEids.empty())
+        infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size()) +
+                               " element(s) — written as plain *ELEMENT_SOLID cards (ELFORM " + tv + ")");
+    for (int eid : downEids) downgradeElementIds_.insert(eid);
+    if (!downEids.empty())
+        infoMessages.push_back("  ELFORM: downgrade to " + tv + " (" + std::to_string(downEids.size()) + " elements)");
+
+    // 섹션 — 종류마다 그 파트들의 섹션 ELFORM
+    size_t changed[3] = {0, 0, 0};
+    for (int k = 0; k < 3; ++k) {
+        std::set<int> pids;
+        for (const auto& p : plans) if (p.kind == k) pids.insert(p.pid);
+        if (pids.empty()) continue;
+        setPartsSectionElform(pids, k, targetElform);
+        changed[k] = pids.size();
+    }
+    for (const auto& why : skipOrder) {
+        const auto& v = skipWhy.at(why);
+        std::string pl;
+        for (size_t i = 0; i < v.size() && i < 8; ++i) pl += (i ? ", " : "") + std::to_string(v[i]);
+        if (v.size() > 8) pl += " …";
+        infoMessages.push_back("  [WARN] elform: 파트 " + std::to_string(v.size()) + " 개(PID " + pl + ")는 섹션을 그대로 두고 건너뛰었다 — " + why);
+    }
+    // 끝 글 — 종류마다 바꾼 파트 수(바꾼 파트가 없어도 rc 0 · G1-1 바탕 3)
+    infoMessages.push_back("  ELFORM: changed to " + tv + " — *SECTION_SOLID " + std::to_string(changed[0]) + " part(s), *SECTION_SHELL " +
+                           std::to_string(changed[1]) + " part(s), *SECTION_TSHELL " + std::to_string(changed[2]) + " part(s)");
     return true;
 }
 

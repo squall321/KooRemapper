@@ -100,6 +100,9 @@ public:
     std::unordered_map<int, std::string> addedBy_;          // 더한 요소 EID → 더한 처리(noteOpFinished)
     std::unordered_map<int, std::string> orderChangedBy_;   // 차수를 바꾼 주 덱 요소 EID → 바꾼 처리
     std::string convertOpName_ = "convert";                 // applyTet10Convert 를 부른 처리 이름(elform 의 올림이면 elform)
+    bool convertKeepSection_ = false;                       // true 면 applyTet10Convert 가 섹션 ELFORM 을 정하지 않는다(elform 이 파트마다 정한다 · G1-1)
+    // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
+    void setPartsSectionElform(const std::set<int>& pids, int kind, int elform);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
@@ -427,6 +430,7 @@ private:
     std::map<std::pair<int,int>, int> edgeMidNodeMap_;   // sorted(nA,nB) → midNodeId (persists across calls)
     std::map<int, int> solidSectionElforms_;     // SECID → target ELFORM for *SECTION_SOLID
     std::map<int, int> shellSectionElforms_;     // SECID → target ELFORM for *SECTION_SHELL
+    std::map<int, int> tshellSectionElforms_;    // SECID → target ELFORM for *SECTION_TSHELL(elform 숫자 1 · 2 · 3 · 5 · 6 · 7 — G1-2)
     int tet10Elform_;                             // legacy (unused, kept for compat)
 
     // Refine dedup maps
