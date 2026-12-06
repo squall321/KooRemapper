@@ -10,7 +10,9 @@
 
 무엇을 보나(덱 — `_ORTHO` 육면체 둘(PID 1 · A = (1,0,0) · D = (0,1,0)) · 맨 육면체 하나(PID 2)).
   O-1 ★full PID 1 — 두 요소가 *ELEMENT_SOLID_ORTHO 에 그대로(맨 *ELEMENT_SOLID 에 PID 1 없음) · A · D 줄이 원문 그대로
-  O-2 ★두 요소의 절점이 모두 새 번호(옛 절점 · 서로 나눠 쓰지 않는다 · 자리는 옛 코너 그대로 1e-9) · *SECTION_SOLID_PERI(SECID 1)
+  O-2 ★두 요소가 서로 · PID 2 와 절점을 나눠 쓰지 않는다(자리는 옛 코너 그대로 1e-9) · *SECTION_SOLID_PERI(SECID 1). 원 절점은 사용자 결정 F2-3
+      (2026-12-06)대로 — 대상 요소만 쓰는 원 절점은 EID 가 가장 작은 요소가 원 번호(요소 1 의 1 · 4 · 5 · 8 · 요소 2 의 9 ~ 12), PID 2 도 쓰는
+      절점(2 · 3 · 6 · 7)은 PID 2 에 남고 대상 요소는 새 번호(이 전 판은 두 요소의 절점이 모두 새 번호였다)
   O-3 되읽기 info --strict rc 0
 
 usage: test_disconnect_full_ortho.py <KooRemapper 바이너리>
@@ -95,8 +97,11 @@ def main():
         for c, olds in zip(cards, ((1, 2, 3, 4, 5, 6, 7, 8), (5, 6, 7, 8, 9, 10, 11, 12))):
             nn = [int(c[1][k:k + 8]) for k in range(0, 64, 8)]
             ns += nn
-            ok = ok and all(n > 18 for n in nn) and all(n in xyz and max(abs(xyz[n][q] - old[o][q]) for q in range(3)) < 1e-9 for n, o in zip(nn, olds))
-        check("O-2 ★절점이 모두 새 번호 · 두 요소가 나눠 쓰지 않는다 · 자리는 옛 코너 그대로(1e-9)", ok and len(set(ns)) == 16, (cards, ns[:16]))
+            keep = {1, 4, 5, 8} if olds[0] == 1 else {9, 10, 11, 12}   # F2-3 — 원 번호를 쓰는 자리
+            ok = ok and all((n == o) if o in keep else (n > 18) for n, o in zip(nn, olds)) and \
+                all(n in xyz and max(abs(xyz[n][q] - old[o][q]) for q in range(3)) < 1e-9 for n, o in zip(nn, olds))
+        check("O-2 ★두 요소가 서로 · PID 2 와 나눠 쓰지 않는다 · 원 절점은 F2-3 대로 · 자리는 옛 코너 그대로(1e-9)", ok and len(set(ns)) == 16 and
+              not (set(ns) & {2, 3, 6, 7, 13, 14, 17, 18}), (cards, ns[:16]))
         check("O-2 *SECTION_SOLID_PERI SECID 1", any(l[:10].strip() == "1" for l in b.get("*SECTION_SOLID_PERI", [])), b.get("*SECTION_SOLID_PERI"))
         rc2, o2 = run(binary, d, "info", "f.k", "--strict")
         check("O-3 되읽기 info --strict rc 0", rc2 == 0, o2[-400:])

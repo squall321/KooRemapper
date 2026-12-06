@@ -10007,26 +10007,50 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 targetElems.swap(keep);
             }
         }
+        // ★원 절점은 버리지 않는다(사용자 결정 F2-3 (가) · 2026-12-06) — 대상 요소만 쓰는 원 절점은 그것을 쓰는 대상 요소 가운데 EID 가 가장 작은
+        //   요소가 원 번호 그대로 쓰고 나머지 대상 요소만 새 절점(같은 자리 사본)을 받는다. 대상 밖 요소(대상 밖 솔리드 · 이 처리가 고치지 않는
+        //   셸 · 건너뛴 두께 셸)도 쓰는 절점은 대상 밖 요소에 남고 대상 요소는 모두 새 절점을 받는다. 예전엔 대상 요소마다 모든 절점을 새로 지어
+        //   대상 요소만 쓰던 원 절점이 고아로 남았다(예제 disconnect_full 12 개 · rc 0)
+        std::unordered_set<int> usedOutside;
+        std::unordered_map<int, int> keeper;   // 대상 요소만 쓰는 원 절점 → 원 번호를 쓰는 대상 요소(가장 작은 EID)
+        {
+            std::unordered_set<int> tset(targetElems.begin(), targetElems.end());
+            for (const auto& [eid, ed] : activeElems) {
+                if (tset.count(eid)) continue;
+                for (int n : ed.nodeIds) if (n > 0) usedOutside.insert(n);
+            }
+            for (const auto& [eid, sed] : activeShellElems) { (void)eid; for (int n : sed.nodeIds) if (n > 0) usedOutside.insert(n); }
+            for (int eid : targetElems)
+                for (int n : activeElems.at(eid).nodeIds) {
+                    if (n <= 0 || usedOutside.count(n)) continue;
+                    auto it = keeper.find(n);
+                    if (it == keeper.end() || eid < it->second) keeper[n] = eid;
+                }
+        }
         int newNodeCount = 0;
         for (int eid : targetElems) {
             const auto& ed = activeElems.at(eid);
-            int nodeCount = ed.isTet ? 4 : (ed.isPenta ? 6 : 8);
-            std::array<int, 8> newNodeIds;
-
-            for (int n = 0; n < nodeCount; ++n) {
-                int origId = ed.nodeIds[n];
-                double x, y, z;
-                getNodeXYZ(origId, x, y, z);
-                int newId = bumpId(maxNodeId_, "절점 번호");
-                addedNodes_.push_back({newId, x, y, z});
-                newNodeIds[n] = newId;
-                newNodeCount++;
-            }
-            if (ed.isTet) {
-                for (int n = 4; n < 8; ++n) newNodeIds[n] = newNodeIds[3];
-            } else if (ed.isPenta) {
-                newNodeIds[3] = newNodeIds[2];  // n4=n3
-                newNodeIds[7] = newNodeIds[6];  // n8=n7
+            std::array<int, 8> newNodeIds{};
+            // 카드 여덟 칸을 다 돈다 — 겹친 칸(사면체 N4 · 오면체 N3 = N4 · N7 = N8)은 같은 새 절점을 받는다. 예전엔 오면체의 앞 여섯 칸만 돌아
+            //   N7 · N8 이 초기화되지 않은 값(앞 요소의 새 절점)을 물고 겹친 N4 의 사본이 고아로 남았다(rc 0 · δ8a M12)
+            std::unordered_map<int, int> local;
+            for (int n = 0; n < 8; ++n) {
+                const int origId = ed.nodeIds[n];
+                auto lt = local.find(origId);
+                if (lt != local.end()) { newNodeIds[n] = lt->second; continue; }
+                int nid;
+                auto kt = keeper.find(origId);
+                if (kt != keeper.end() && kt->second == eid) {
+                    nid = origId;   // 원 번호 그대로(이 요소가 가장 작은 EID)
+                } else {
+                    double x, y, z;
+                    getNodeXYZ(origId, x, y, z);
+                    nid = bumpId(maxNodeId_, "절점 번호");
+                    addedNodes_.push_back({nid, x, y, z});
+                    newNodeCount++;
+                }
+                local[origId] = nid;
+                newNodeIds[n] = nid;
             }
 
             // ★`_ORTHO` · `_DOF` 변형(절점 수 · 변환 옵션이 없는 것)은 제 카드에서 절점 줄만 새 절점으로(2026-12-04 · 사용자 결정 「열셋 모두
