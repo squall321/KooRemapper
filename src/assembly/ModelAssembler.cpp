@@ -20818,6 +20818,13 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
                 }
                 if (!cp.lines.empty() || !why.empty()) break;
             }
+            // 그 섹션이 주 덱 · 인클루드 어디에도 없으면(섹션 없는 덱 — strict 의 「섹션 N 이 정의되지 않았다」) 사본도 고칠 섹션도 없다 — 예전처럼 둔다
+            if (cp.lines.empty() && why.empty()) {
+                bool defined = false;
+                for (const auto* L : secSrcs) defined = defined || cur_scanSectionIds(*L).count(sec) > 0;
+                if (!defined) continue;
+                why = "그 섹션의 카드 묶음을 가르지 못한다";
+            }
             if (cp.lines.empty() || !why.empty()) {
                 errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트를 섹션 사본으로 옮겨야 하는데 " +
                                 (why.empty() ? std::string("그 섹션을 주 덱 · 인클루드에서 찾지 못했다") : why) +

@@ -24,6 +24,8 @@
   S-11 ★elform 16 모든 파트 — 육면체 파트와 사면체 파트가 SECID 1 을 나눠 쓰면 사면체 파트만 사본(16) · 육면체 파트는 1 그대로(G1 건너뜀)
   S-12 같은 assemble 의 elform 2 → elform 3(PID 1) = 두 걸음(사본 SECID 2 가 3)
   S-13 되읽기 info --strict rc 0(산출 전부)
+  S-14 ★나눠 쓰는 SECID 가 덱 어디에도 정의되지 않았으면(섹션 없는 덱) 사본 없이 예전처럼 — rc 0 · 파트 카드 그대로(2026-12-06 — a8661b24 는
+       「섹션을 찾지 못했다」 rc 1 이라 저장소 예제 squeeze_interference 의 hex20 PID 1 이 막혔다)
   시작 판(3c451cd4)에서 빨강 — ★.
 
 usage: test_shared_section_copy.py <KooRemapper 바이너리>
@@ -235,6 +237,13 @@ def main():
         tb = open(os.path.join(sub2, "o.k")).read() if rcb == 0 else ""
         check("S-12 같은 assemble 의 elform 2 → 3 = 두 걸음(사본 SECID 2 가 3)", rc == 0 and rcb == 0 and part_sec(t) == part_sec(tb) == {1: 2, 2: 1} and
               {k: v[1] for k, v in sections(t).items()} == {k: v[1] for k, v in sections(tb).items()} == {1: 1, 2: 3}, (rc, rcb, sections(t), sections(tb)))
+        # S-14 — 섹션이 없는 덱(*SECTION 블록 없음)
+        nosec = deck("hex", sec_lines=[])
+        rc, out, t = go("s14", nosec, "  - type: hex20\n    target_pid: 1\n")
+        check("S-14 ★정의 없는 SECID — rc 0 · 사본 없이 · 파트 카드 그대로", rc == 0 and part_sec(t) == {1: 1, 2: 1} and not sections(t) and
+              "원 섹션 사본" not in out, (rc, part_sec(t), sections(t), out[-300:]))
+        if outs and outs[-1].endswith("s14"):
+            outs.pop()   # 섹션 없는 입력 — 되읽기 strict 는 입력부터 rc 1
         # S-13
         bad = []
         for sub in outs:
