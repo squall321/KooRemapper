@@ -9749,7 +9749,9 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
     // ★czm · mefem 은 같은 실행의 앞 op 이 차수를 바꾼 솔리드를 1차로 본다 — rc 1(사용자 결정 F2-2 · 2026-12-05 · 예전엔 hex20 → czm 이 1차 면으로
     //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
-    if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_SOLID)) return false;
+    //   셸도 다룬다(겹친 셸 쌍 · 경계 절점을 쓰는 셸 — 2026-12-06 · F2-2 문장의 「그 op 이 다루는 꼴」 · 예전엔 솔리드만 보아 quad8 → czm 이 올린
+    //   셸의 코너만 고쳤다)
+    if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_ALL)) return false;
     // --- Build active element map (baseMesh_ not-removed + addedElements_ not-removed) ---
     struct ElemData {
         int pid;
@@ -10255,6 +10257,21 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             }
         }
 
+        // ★2차 셸(카드의 N5-N8 에 절점 — 8 절점 사각 · 6 절점 삼각)은 나누지 못한다 — rc 1(δ8a M10 · 2026-12-06 · 솔리드의 「27 · 64 절점은 rc 1」 과
+        //   같은 규칙). 셸의 새 절점 표(modifiedShellElementNodes_)는 코너 넷이라 예전엔 코너만 고쳐 쓰고 N5-N8 을 버렸다(ELFORM 23 · 24 아래 4 절점
+        //   카드 · 옛 중간절점 고아 · rc 0). 중간절점까지 나눠 묶는 길은 정하지 않았다
+        for (int eid : targetShellElems) {
+            const auto& sed = activeShellElems.at(eid);
+            if (sed.fromAdded || !baseMesh_.shellMidNodes.count(eid)) continue;
+            for (int n = 0; n < 4; ++n) {
+                auto it = nodePartRemap.find({sed.nodeIds[n], sed.pid});
+                if (it == nodePartRemap.end() || it->second == sed.nodeIds[n]) continue;
+                errorMessage_ = "disconnect: mode " + op.mode + " — 2차 셸(EID " + std::to_string(eid) + " · PID " + std::to_string(sed.pid) +
+                                " · 카드의 N5-N8 에 절점)은 나누지 못한다 — 셸의 중간절점을 나누는 길이 없다 — 그 파트를 빼고 돌리거나 먼저 1차로 "
+                                "내린다(elform 1차 ELFORM) — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+        }
         // ★나누기 전 절점 번호(δ7a N11 · 2026-12-06) — 접착 요소는 면의 원 번호로 양쪽 짝(nodePartRemap 의 열쇠)을 찾는다. 예전엔 아래에서 이미
         //   나눈 낮은 PID 쪽 요소의 번호로 찾아, 셋 이상 파트가 나눠 쓰는 모서리 · 꼭짓점에서 높은 PID 쪽이 낮은 쪽 사본을 그대로 받았다(접착 요소의
         //   위아래가 같은 절점 · 높은 쪽 파트는 안 묶임 · rc 0). 2차 길(1380e13d)은 처음부터 원 번호로 잡았다
