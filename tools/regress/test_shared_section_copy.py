@@ -163,8 +163,8 @@ def main():
         check("S-1 ★hex20 PID 1 — PID 1 → SECID 2(23) · PID 2 → SECID 1(1)", rc == 0 and ps.get(1) == 2 and ps.get(2) == 1 and
               ss.get(2, ("", 0))[1] == 23 and ss.get(1, ("", 0))[1] == 1, (rc, ps, {k: v[:2] for k, v in ss.items()}, out[-400:]))
         rc2, info = run(binary, os.path.join(d, "s1"), "info", "o.k", "--strict") if t else (1, "")
-        check("S-1 ★되읽기 strict rc 0 · 「기하를 믿을 수 없는」 없음 · 글 「SECID 2(원 섹션 사본)」", rc2 == 0 and "믿을 수 없는" not in info and
-              "새 섹션 SECID 2(원 섹션 사본) 으로 옮겨" in out, (rc2, info[-300:], out[-300:]))
+        check("S-1 ★되읽기 strict rc 0 · 「기하를 믿을 수 없는」 없음 · 글 「새 섹션(SECID 2 · 원 섹션 사본)」", rc2 == 0 and "믿을 수 없는" not in info and
+              "새 섹션(SECID 2 · 원 섹션 사본)으로 옮겨" in out, (rc2, info[-300:], out[-300:]))
         # S-2
         for kind, op, ef in (("tet", "tet10", 17), ("quad", "quad8", 23), ("tria", "tria6", 24)):
             rc, out, t = go("s2_" + kind, deck(kind), "  - type: %s\n    target_pid: 1\n" % op)

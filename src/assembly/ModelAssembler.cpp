@@ -9584,9 +9584,9 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
             const bool plain = kw == kindKw[0] || kw == kindKw[1] || kw == kindKw[2];
             skip(pid, sid <= 0 ? std::string("파트에 섹션 번호가 없다(*PART_COMPOSITE 따위)")
-                      : d == secDefs.end() ? "섹션 SECID " + std::to_string(sid) + " 을 주 덱에서 찾지 못했다(인클루드 안이거나 없다)"
-                      : plain ? "섹션 SECID " + std::to_string(sid) + "(" + d->second + ")의 카드 묶음을 가르지 못했다"
-                      : "섹션 SECID " + std::to_string(sid) + " 이 " + d->second + " 다 — ELFORM 을 고쳐 쓰는 섹션은 맨 *SECTION_SOLID · "
+                      : d == secDefs.end() ? "섹션(SECID " + std::to_string(sid) + ")을 주 덱에서 찾지 못했다(인클루드 안이거나 없다)"
+                      : plain ? "섹션(SECID " + std::to_string(sid) + " · " + d->second + ")의 카드 묶음을 가르지 못했다"
+                      : "섹션(SECID " + std::to_string(sid) + ")의 키워드가 " + d->second + " — ELFORM 을 고쳐 쓰는 섹션은 맨 *SECTION_SOLID · "
                         "*SECTION_SHELL · *SECTION_TSHELL 뿐이다");
             continue;
         }
@@ -10094,13 +10094,13 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 if (cp.secid == sec) {
                     if (cp.kind != 0 || cp.lines.empty()) { why = "섹션 사본이 솔리드 섹션이 아니다"; return 0; }
                     if (cp.lines[0] == "*SECTION_SOLID_TITLE" && cp.lines.size() > 1) title = cp.lines[1];
-                    else if (cp.lines[0] != "*SECTION_SOLID") { why = cp.lines[0] + " 이다"; return 0; }
+                    else if (cp.lines[0] != "*SECTION_SOLID") { why = "키워드가 " + cp.lines[0]; return 0; }
                     return 2;
                 }
             for (const auto& blk : cur_sectionBlocks(rawLines_))
                 for (const auto& st : blk.sets) {
                     if (st.id != sec) continue;
-                    if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") { why = blk.kw + " 이다(옵션 섹션은 제자리에서 PERI 로 바꾸지 않는다)"; return 0; }
+                    if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") { why = "키워드가 " + blk.kw + "(옵션 섹션은 제자리에서 PERI 로 바꾸지 않는다)"; return 0; }
                     if (cur_periSetLen(blk, st) < 0) { why = blk.kw + " 묶음의 카드 수를 가르지 못한다"; return 0; }
                     if (blk.t) title = rawLines_[blk.rows[st.a]];
                     return 1;
@@ -20826,7 +20826,7 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
                 why = "그 섹션의 카드 묶음을 가르지 못한다";
             }
             if (cp.lines.empty() || !why.empty()) {
-                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트를 섹션 사본으로 옮겨야 하는데 " +
+                errorMessage_ = opName + ": 섹션(SECID " + std::to_string(sec) + ")을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트를 섹션 사본으로 옮겨야 하는데 " +
                                 (why.empty() ? std::string("그 섹션을 주 덱 · 인클루드에서 찾지 못했다") : why) +
                                 ". 그 섹션을 쓰는 파트를 모두 대상에 넣거나 섹션을 나눈 덱으로 돌리십시오(사용자 결정 G2) — 출력 파일을 쓰지 않았습니다";
                 return false;
@@ -20837,7 +20837,7 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
         for (int p : mine) {
             const FtPartGroup g = ft_findPartGroup(rawLines_, p);
             if (!g.found || !g.why.empty() || g.rows.size() < 2) {
-                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + (others.empty() ? " — " + fw->second : " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다") +
+                errorMessage_ = opName + ": 섹션(SECID " + std::to_string(sec) + ")" + (others.empty() ? " — " + fw->second : "을 대상 밖 파트(PID " + list(others) + ")도 쓴다") +
                                 " — 대상 PID " + std::to_string(p) + " 를 새 섹션으로 옮겨야 하는데 " + (g.found ? g.why : std::string("그 *PART 카드가 주 덱에 없다")) +
                                 ". 그 섹션을 쓰는 파트를 모두 대상에 넣거나 섹션을 나눈 덱으로 돌리십시오(사용자 결정 G2) — 출력 파일을 쓰지 않았습니다";
                 return false;
@@ -20853,11 +20853,11 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
             sectionCopies_.push_back(cp);
         }
         if (others.empty())
-            infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " — " + fw->second + " — 대상 파트(PID " + list(mine) + ")는 새 섹션 SECID " +
-                                   std::to_string(newSec) + " 으로 옮긴다(원 섹션은 그대로 남는다)");
+            infoMessages.push_back("  [" + opName + "] 섹션(SECID " + std::to_string(sec) + ") — " + fw->second + " — 대상 파트(PID " + list(mine) + ")는 새 섹션(SECID " +
+                                   std::to_string(newSec) + ")으로 옮긴다(원 섹션은 그대로 남는다)");
         else
-            infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
-                                   ")는 새 섹션 SECID " + std::to_string(newSec) + (copyBlock ? "(원 섹션 사본)" : "") + " 으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
+            infoMessages.push_back("  [" + opName + "] 섹션(SECID " + std::to_string(sec) + ")을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
+                                   ")는 새 섹션(SECID " + std::to_string(newSec) + (copyBlock ? " · 원 섹션 사본" : "") + ")으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
     }
     return true;
 }
