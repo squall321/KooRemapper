@@ -95,9 +95,11 @@ def resolve_within(base: Path, rel: str) -> Path:
 def reserve_name(sess_dir: Path, safe: str) -> tuple[str, Path, int]:
     """세션 폴더 안 새 파일의 이름 자리를 **원자적으로** 잡는다 — foo.k, foo_1.k, …(하위 폴더 안에서 센다) 가운데 처음 비어 있던 자리를
     `O_CREAT | O_EXCL` 로 만든다 → (이름, 경로, 쓰기로 연 fd). 만든 쪽만 그 자리를 갖는다 — 같은 이름을 같은 순간 고른 둘이 한 자리를 고를
-    수 없다. 세션 폴더에 새 파일을 쓰는 길(올리기 · 리포트 HTML · 시나리오 · 온톨로지 꾸러미)이 모두 이것으로 잡는다 — 하나라도
-    `exists()` 로 고르고 나중에 쓰면 남이 O_EXCL 로 잡은 자리를 덮고, 그 남의 정리(끊긴 올리기는 제 자리를 지운다)가 덮어쓴 파일을
-    지웠다(최종 검토 · 고침 커밋 적대 검토 12-04 RVX5). fd 는 상자에 담아 `write_reserved` 로 쓰고, 깨지면 `close_unwritten` 으로 닫는다."""
+    수 없다. 이름을 고르는 넷(올리기 · 리포트 HTML · 시나리오 · 온톨로지 꾸러미)이 이것으로 잡는다 — 하나라도 `exists()` 로 고르고
+    나중에 쓰면 남이 O_EXCL 로 잡은 자리를 덮고, 그 남의 정리(끊긴 올리기는 제 자리를 지운다)가 덮어쓴 파일을 지웠다(최종 검토 · 고침 커밋
+    적대 검토 12-04 RVX5). ★세션 폴더에 쓰는 길이 모두 이것은 아니다 — 잡 · 레시피는 세션 폴더를 작업 폴더로 삼아 산출을 쓰고(runner_loop ·
+    recipes), 자동 반입(auto/drop.py)은 덱을 정한 이름으로 복사한다. 그 길은 자리를 잡지 않는다(적대 검토 12-05 §3 — 읽기로 확인).
+    fd 는 상자에 담아 `write_reserved` 로 쓰고, 깨지면 `close_unwritten` 으로 닫는다."""
     parent, base = safe.rsplit("/", 1) if "/" in safe else ("", safe)
     stem, suffix = Path(base).stem, Path(base).suffix
     n = 0
