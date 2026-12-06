@@ -925,8 +925,9 @@ bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<i
 // ★2차 요소 쪼개기 거절(2026-12-05 · 사용자 결정 G4 — 솔리드 2차의 「거절 유지」 와 같은 규칙 · 같은 글 꼴) — 대상(pids · 비면 모든 파트)의 2차 셸
 //   (카드의 N5-N8 에 절점 — 8 절점 사각 · 6 절점 삼각, 옛 꼴 삼각 포함)과 맨 2차 솔리드 카드(20 · 27 · 64 절점 · 10 절점 사면체 — 옵션 변형은
 //   variantInheritRefused 가 본다)를 세어 있으면 errorMessage_ · true. 예전엔 refine 이 2차 셸을 코너로 쪼개 1차 자식을 2차 ELFORM 아래 두고 옛
-//   중간절점을 고아로 남겼고(rc 0), 맨 2차 솔리드는 왕복 검증에 우연히 걸렸다
-static std::string ma_secondOrderSplitWhy(const Mesh& m, const std::set<int>& removed, const std::vector<int>& pids, bool shells, int& firstEid, int& firstPid) {
+//   중간절점을 고아로 남겼고(rc 0), 맨 2차 솔리드는 왕복 검증에 우연히 걸렸다. tets 가 false 면(split — 육면체 · 오면체만 쪼갠다) 10 절점 사면체는
+//   세지 않는다(2026-12-06 — 세면 split 이 쪼개지도 않을 사면체 파트에 rc 1 · 같은 assemble 의 tet10 → split 은 「no target」 rc 0 이라 갈렸다)
+static std::string ma_secondOrderSplitWhy(const Mesh& m, const std::set<int>& removed, const std::vector<int>& pids, bool shells, bool tets, int& firstEid, int& firstPid) {
     std::set<int> want;
     for (int p : pids) if (p > 0) want.insert(p);
     size_t q8 = 0, t6 = 0, so = 0;
@@ -936,7 +937,7 @@ static std::string ma_secondOrderSplitWhy(const Mesh& m, const std::set<int>& re
         bool hit = false;
         if (e.type == ElementType::QUAD4) {
             if (shells && m.shellMidNodes.count(eid)) { ((e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0) ? t6 : q8)++; hit = true; }
-        } else if (m.allNodesOf(eid) && !m.thickShellIds.count(eid)) { ++so; hit = true; }
+        } else if (m.allNodesOf(eid) && !m.thickShellIds.count(eid) && (tets || (e.type != ElementType::TET4 && e.type != ElementType::TET10))) { ++so; hit = true; }
         if (hit && (firstEid == 0 || eid < firstEid)) { firstEid = eid; firstPid = e.partId; }
     }
     std::string w;
@@ -8743,7 +8744,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     if (chainRefused("refine", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, CK_ALL)) return false;
     {   // 2차 셸 · 맨 2차 솔리드는 쪼개지 않는다(사용자 결정 G4 · 2026-12-05 — 솔리드 2차 「거절 유지」 와 같은 글 꼴)
         int fe = 0, fp = 0;
-        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, true, fe, fp);
+        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, true, true, fe, fp);
         if (!w.empty()) {
             errorMessage_ = "refine: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
                             std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"
@@ -21425,7 +21426,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split", InheritOp::Split)) return false;
     {   // 맨 2차 솔리드 카드도 쪼개지 않는다 — refine 과 같은 글(G4 · 2026-12-05 · 예전엔 왕복 검증에 우연히 걸렸다). split 은 셸을 쪼개지 않는다
         int fe = 0, fp = 0;
-        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, false, fe, fp);
+        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, false, false, fe, fp);
         if (!w.empty()) {
             errorMessage_ = "split: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
                             std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"

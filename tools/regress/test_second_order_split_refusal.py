@@ -14,7 +14,10 @@
   Q-2 refine 이 같은 덱의 1차 파트만 고르면 rc 0
   Q-3 ★offset — 원천이 8 절점 사각 셸 · 옛 꼴 삼각 · element_type solid · shell · tshell — rc 1 · 「2차 셸이 있다」
   Q-4 ★refine · split — 맨 2차 솔리드 카드(ELFORM 23 의 20 절점 두 줄 카드) — rc 1 · 「맨 2차 솔리드 카드」(예전엔 왕복 검증)
-  시작 판(3c451cd4)에서 빨강 — Q-1 · Q-3 · Q-4.
+  Q-5 ★split — 맨 10 절점 사면체 파트는 거절하지 않는다(split 은 육면체 · 오면체만 쪼갠다) — rc 0 · 「no target HEX8/PENTA6」 · 덱 그대로.
+      refine 은 사면체도 쪼개므로 같은 파트에 rc 1 그대로(2026-12-06 — 9b567541 이 split 에도 사면체를 세어 rc 1 이었다 · 같은 assemble 의
+      tet10 → split 은 rc 0 이라 165 칸 표의 한 칸이 갈렸다)
+  시작 판(3c451cd4)에서 빨강 — Q-1 · Q-3 · Q-4. 9b567541 판에서 빨강 — Q-5.
 
 usage: test_second_order_split_refusal.py <KooRemapper 바이너리>
 """
@@ -75,6 +78,16 @@ def hex20_deck():
     return "\n".join(L)
 
 
+def tet10_deck():
+    pts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    E = [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)]
+    allp = pts + [tuple((pts[a][k] + pts[b][k]) / 2 for k in range(3)) for a, b in E]
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *p) for k, p in enumerate(allp)]
+    L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in range(1, 11))]
+    L += ["*PART", "t10", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 16)] + MAT + ["*END", ""]
+    return "\n".join(L)
+
+
 def one(binary, root, name, deck, ops):
     d = os.path.join(root, name)
     os.makedirs(d)
@@ -106,6 +119,12 @@ def main():
             ops = "  - type: refine\n    target_pid: 1\n    ratio: 2\n" if op == "refine" else "  - type: split\n    target_pid: 1\n    divisions: 2\n    direction: z\n"
             rc, out, wrote = one(binary, root, "h_" + op, hex20_deck(), ops)
             check("Q-4 ★%s — 맨 2차 솔리드 카드(ELFORM 23 · 20 절점) — rc 1 · 「맨 2차 솔리드 카드」" % op, rc == 1 and "맨 2차 솔리드 카드" in out and not wrote, (rc, out[-400:]))
+        rc, out, wrote = one(binary, root, "t_split", tet10_deck(), "  - type: split\n    target_pid: 1\n    divisions: 2\n    direction: z\n")
+        same = wrote and [l for l in open(os.path.join(root, "t_split", "o.k")).read().split("\n") if l.startswith(" ") and len(l.split()) == 10] == \
+            [l for l in tet10_deck().split("\n") if l.startswith(" ") and len(l.split()) == 10]
+        check("Q-5 ★split — 맨 10 절점 사면체 파트 — rc 0 · 「no target HEX8/PENTA6」 · 카드 그대로", rc == 0 and "no target HEX8/PENTA6" in out and same, (rc, out[-400:]))
+        rc, out, wrote = one(binary, root, "t_refine", tet10_deck(), "  - type: refine\n    target_pid: 1\n    ratio: 2\n")
+        check("Q-5 refine — 같은 파트는 rc 1 그대로 · 「맨 2차 솔리드 카드」", rc == 1 and "맨 2차 솔리드 카드" in out and not wrote, (rc, out[-400:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
