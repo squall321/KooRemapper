@@ -106,7 +106,9 @@ public:
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
     //   차례)로 옮긴다. copyBlock 이면 원 묶음(키워드 · 제목 · 나머지 칸 그대로 · SECID 만 새 번호)을 사본으로 짓는다(disconnect full 은 PERI 를
     //   따로 짓는다). 그 섹션을 쓰는 파트가 모두 대상이면 그대로. 사본 · 파트 카드를 못 지으면 errorMessage_ · false
-    bool moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock);
+    //   forceWhy 의 SECID 는 대상 밖 파트가 없어도 옮긴다(disconnect full 이 제자리에서 PERI 로 바꿀 수 없는 섹션 — 값은 글의 까닭 · N3)
+    bool moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock,
+                             const std::map<int, std::string>& forceWhy = std::map<int, std::string>());
     struct SectionCopy { int secid = 0; int kind = -1; std::vector<std::string> lines; size_t card1 = 0; };
     std::vector<SectionCopy> sectionCopies_;   // 쓰기가 *END 앞에 그때의 ELFORM(종류별 표)으로 낸다
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).

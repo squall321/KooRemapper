@@ -356,6 +356,9 @@ operations:
           "  재질 방향(A · D)을 글 없이 버렸다(rc 0)",
           "★full 의 페리다이나믹 섹션(2026-12-06 · 사용자 결정 G2) — 대상 파트가 대상 밖 파트와 *SECTION_SOLID 를 나눠 쓰면 대상 파트만 새 SECID 로",
           "  옮겨 그 번호를 *SECTION_SOLID_PERI 로 짓는다(원 섹션은 대상 밖 파트 몫으로 그대로). 전엔 원 섹션을 PERI 로 바꿔 대상 밖 파트도 갔다(rc 0)",
+          "★full 의 PERI 바꿔치기(2026-12-06 · N3) — 그 SECID 의 묶음만 지운다(쌓인 다른 묶음 그대로 · _TITLE 이면 *SECTION_SOLID_PERI_TITLE 로 제목 그대로).",
+          "  인클루드 섹션 · *SECTION_SOLID_EFG · SPG · MISC 는 대상 파트를 새 SECID 로 옮겨 PERI(원 섹션은 남는다). 전엔 같은 SECID 가 둘이거나",
+          "  첫 묶음이면 블록의 다른 묶음까지 지웠다(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",

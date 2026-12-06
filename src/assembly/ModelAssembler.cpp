@@ -292,6 +292,14 @@ static std::string g2_standardCard(const std::string& line, int fw) {
     return out.empty() ? std::string(" ") : out;
 }
 
+// disconnect full 이 PERI 로 바꾸는 맨 *SECTION_SOLID(_TITLE) 묶음의 줄 수(제목 포함) — 모르면 -1. 카드 수를 못 가른 묶음(쉼표 Card 1 …)도 블록에
+// 남은 줄이 제목 + 한 줄뿐이면 그 한 줄이 그 묶음이다(맨 솔리드 섹션은 Card 1 하나 · δ7a N3)
+long long cur_periSetLen(const CurCardSetBlock& blk, const CurCardSetBlock::Set& st) {
+    if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") return -1;
+    if (st.len >= 0) return st.len;
+    return blk.rows.size() == st.a + blk.t + 1 ? static_cast<long long>(blk.t + 1) : -1;
+}
+
 // `*HOURGLASS`(·`_TITLE`) — 묶음 한 벌은 Card 1 한 줄이다(Vol_I *HOURGLASS: HGID IHQ QM IBQ Q1 Q2 QB/VDC QW)
 std::vector<CurCardSetBlock> cur_hourglassBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*HOURGLASS", [](const std::string& base, const std::string&, int) {
@@ -6431,9 +6439,25 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     bool elementsInserted = false;
     bool shellElementsHandled = false;     // track shell element section processing
     bool skippingReplacedSection = false;  // for skipping old TERMINATION data
-    bool inSectionSolid = false;           // tracking *SECTION_SOLID for the PERI swap(disconnect full)
-    int sectionSolidDataLine = 0;          // data line counter within *SECTION_SOLID
-    bool skipSectionSolidPeri = false;     // true when skipping SECTION_SOLID to be replaced by PERI
+    // ★PERI 로 바꾸는 섹션 묶음의 줄(disconnect full · δ7a N3 · 2026-12-06) — 맨 *SECTION_SOLID · _TITLE 블록에서 그 SECID 의 묶음(제목 · 카드)만
+    //   지우고, 블록의 묶음이 모두 지워지면 키워드 줄도 지운다. 예전엔 맨 *SECTION_SOLID 블록의 첫 데이터 줄만 보아 _TITLE · 둘째 묶음이면 원
+    //   섹션이 남아 SECID 가 둘(되읽기 strict rc 1)이었고, 첫 묶음이면 블록의 나머지 묶음까지 지워 다른 파트의 섹션이 사라졌다
+    std::unordered_set<size_t> periDrop;
+    if (!periSectionIds_.empty()) {
+        for (const auto& blk : cur_sectionBlocks(rawLines_)) {
+            if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") continue;
+            size_t dropped = 0;
+            for (const auto& st : blk.sets) {
+                const long long len = cur_periSetLen(blk, st);
+                if (!periSectionIds_.count(st.id) || len < 0) continue;
+                for (long long r = 0; r < len; ++r) periDrop.insert(blk.rows[st.a + static_cast<size_t>(r)]);
+                ++dropped;
+            }
+            bool all = dropped > 0;
+            for (size_t r : blk.rows) if (!periDrop.count(r)) { all = false; break; }
+            if (all) periDrop.insert(blk.kwLine);
+        }
+    }
     // 요소 카드 경계는 어림짐작이 아니라 색인(ecBuildIndex)이 정한다 — 키워드 옵션과
     // *SECTION_SOLID ELFORM 으로 카드 줄 수를 확정하고, 그 줄들을 통째로 지우거나 통째로 내보낸다.
     bool elementTwoLineFormat = false;     // 지금 섹션의 카드가 두 줄 이상인가(새 층을 어디에 쓸지 정한다)
@@ -6628,6 +6652,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     if (!hasKeywordCard(rawLines_)) output << "*KEYWORD\n";
 
     for (size_t i = 0; i < rawLines_.size(); ++i) {
+        if (periDrop.count(i)) continue;   // PERI 로 바꾼 섹션 묶음(N3)
         const std::string& line = rawLines_[i];
         std::string trimmed = line;
         size_t start = trimmed.find_first_not_of(" \t");
@@ -6693,32 +6718,6 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 skippingReplacedSection = true;
                 currentSection = Section::NONE;
                 continue;
-            }
-
-            // Track *SECTION_SOLID for the PERI swap(ELFORM 고쳐 쓰기는 sectionCard1 — `_TITLE` · 쌓인 묶음까지)
-            if (upper.find("*SECTION_SOLID") == 0 && upper.find("*SECTION_SOLID_") == std::string::npos) {
-                inSectionSolid = true;
-                sectionSolidDataLine = 0;
-                skipSectionSolidPeri = false;
-                // Peridynamics: lookahead to check SECID and replace keyword line
-                if (!periSectionIds_.empty()) {
-                    for (size_t j = i + 1; j < rawLines_.size(); ++j) {
-                        const std::string& nxt = rawLines_[j];
-                        if (isCommentLine(nxt) || nxt.find_first_not_of(" \t") == std::string::npos) continue;
-                        if (!nxt.empty() && nxt[0] == '*') break;
-                        try {
-                            int secId = std::stoi(nxt.substr(0, 10));
-                            if (periSectionIds_.count(secId)) {
-                                skipSectionSolidPeri = true;
-                                goto continueMainLoop;  // Skip *SECTION_SOLID keyword line entirely
-                            }
-                        } catch (...) {}
-                        break;
-                    }
-                }
-            } else if (inSectionSolid && deckscan::isKeywordLine(line)) {
-                inSectionSolid = false;
-                skipSectionSolidPeri = false;
             }
 
             if (upper.substr(0, 5) == "*NODE") {
@@ -6954,9 +6953,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             continue;
         }
 
-        // Comment/empty lines: pass through (skip if inside peri section)
+        // Comment/empty lines: pass through
         if (isCommentLine(line) || trimmed.empty()) {
-            if (!skipSectionSolidPeri) output << line << "\n";
+            output << line << "\n";
             continue;
         }
 
@@ -7313,24 +7312,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             output << line << "\n";
         }
         else {
-            // Peridynamics(disconnect full): 맨 *SECTION_SOLID 의 첫 데이터 줄이 그 SECID 면 건너뛴다(SECTION_SOLID_PERI 는 addedKeywordBlocks_ 로)
-            if (inSectionSolid && !isCommentLine(line) && !line.empty() &&
-                line.find_first_not_of(" \t") != std::string::npos && !periSectionIds_.empty()) {
-                sectionSolidDataLine++;
-                if (sectionSolidDataLine == 1) {
-                    try {
-                        // 10 칸 카드 — LONG(키워드 폭 20)이면 20 칸이다(2026-11-22)
-                        const int cw = curSecFw >= 20 ? 20 : 10;
-                        int secId = std::stoi(line.substr(0, cw));
-                        if (periSectionIds_.count(secId)) {
-                            skipSectionSolidPeri = true;
-                            continue;  // Skip data line 1
-                        }
-                    } catch (...) {}
-                }
-            }
             // 섹션 ELFORM 고쳐 쓰기(convert · elform) — 묶음의 Card 1 둘째 칸(10 칸 · LONG 이면 20 칸 · 콤마 줄은 둘째 콤마 칸). 자리는 위 sectionCard1
-            if (auto sc = sectionCard1.find(i); sc != sectionCard1.end() && !skipSectionSolidPeri) {
+            if (auto sc = sectionCard1.find(i); sc != sectionCard1.end()) {
                 const auto& mp = sc->second.first == 0 ? solidSectionElforms_ : sc->second.first == 1 ? shellSectionElforms_ : tshellSectionElforms_;
                 if (auto sit = mp.find(sc->second.second); sit != mp.end()) {
                     std::string modified = line;
@@ -7350,11 +7333,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     continue;
                 }
             }
-            if (!skipSectionSolidPeri) {
-                output << line << "\n";
-            }
+            output << line << "\n";
         }
-        continueMainLoop:;
     }
 
     // 죽은 PID/EID/노드를 아직 가리키는 자리가 있으면 덱 머리에 그 목록을 박는다.
@@ -10080,12 +10060,46 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
 
         // ★대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 새 SECID 로 옮겨 그 번호를 PERI 로 짓는다(사용자 결정 G2 · 2026-12-06 — 예전엔 원 섹션을
         //   PERI 로 바꿔 대상 밖 파트도 페리다이나믹스 섹션 아래로 갔다 · 절점은 떼지 않은 채)
+        // ★원 섹션을 제자리에서 PERI 로 바꿀 수 있는 꼴 — 주 덱의 맨 *SECTION_SOLID · _TITLE 묶음(카드 수를 아는 것)이나 같은 실행의 앞 op 이 지은
+        //   섹션 사본. 그 밖(인클루드 안 · *SECTION_SOLID_EFG · SPG · MISC 같은 옵션 섹션 · 카드 수를 모르는 묶음)은 대상 파트를 새 SECID 로 옮겨
+        //   그 번호를 PERI 로 짓는다(원 섹션은 그대로 남는다 · δ7a N3 · 2026-12-06 — 예전엔 원 섹션이 남아 같은 SECID 가 둘이었다)
+        auto periSpot = [&](int sec, std::string& title, std::string& why) -> int {   // 1 주 덱 묶음 · 2 사본 · 0 못 바꾼다
+            for (const auto& cp : sectionCopies_)
+                if (cp.secid == sec) {
+                    if (cp.kind != 0 || cp.lines.empty()) { why = "섹션 사본이 솔리드 섹션이 아니다"; return 0; }
+                    if (cp.lines[0] == "*SECTION_SOLID_TITLE" && cp.lines.size() > 1) title = cp.lines[1];
+                    else if (cp.lines[0] != "*SECTION_SOLID") { why = cp.lines[0] + " 이다"; return 0; }
+                    return 2;
+                }
+            for (const auto& blk : cur_sectionBlocks(rawLines_))
+                for (const auto& st : blk.sets) {
+                    if (st.id != sec) continue;
+                    if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") { why = blk.kw + " 이다(옵션 섹션은 제자리에서 PERI 로 바꾸지 않는다)"; return 0; }
+                    if (cur_periSetLen(blk, st) < 0) { why = blk.kw + " 묶음의 카드 수를 가르지 못한다"; return 0; }
+                    if (blk.t) title = rawLines_[blk.rows[st.a]];
+                    return 1;
+                }
+            why = "주 덱에 그 섹션이 없다(인클루드 안이거나 없다)";
+            return 0;
+        };
         {
             std::set<int> pp;
             for (int eid : targetElems) pp.insert(activeElems.at(eid).pid);
+            std::map<int, int> secBefore;
+            for (int p : pp) if (auto it = baseMesh_.parts.find(p); it != baseMesh_.parts.end()) secBefore[p] = it->second.sectionId;
             if (!moveToSectionCopies(pp, "disconnect full", false)) return false;
+            std::map<int, std::string> force;
+            for (int p : pp) {
+                auto pit = baseMesh_.parts.find(p);
+                if (pit == baseMesh_.parts.end() || pit->second.sectionId <= 0 || force.count(pit->second.sectionId)) continue;
+                if (secBefore[p] != pit->second.sectionId) continue;   // 방금 옮긴 새 번호(G2) — 정의가 없으니 PERI 가 그 자리를 갖는다
+                std::string title, why;
+                if (periSpot(pit->second.sectionId, title, why) == 0) force[pit->second.sectionId] = why;
+            }
+            if (!force.empty() && !moveToSectionCopies(pp, "disconnect full", false, force)) return false;
         }
-        // Register sections for SECTION_SOLID_PERI conversion
+        // Register sections for SECTION_SOLID_PERI conversion — `_TITLE` 원 섹션이면 *SECTION_SOLID_PERI_TITLE 로 제목을 잇는다(Vol_I 「An additional
+        //   option TITLE may be appended to all the *SECTION keywords」)
         std::set<int> seenSecIds;
         for (int eid : targetElems) {
             const auto& ed = activeElems.at(eid);
@@ -10095,13 +10109,18 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 periSectionIds_.insert(secId);
                 if (!seenSecIds.count(secId)) {
                     seenSecIds.insert(secId);
+                    std::string title, why;
+                    if (periSpot(secId, title, why) == 2)   // 같은 실행의 앞 op 이 지은 사본 — PERI 가 그 자리를 갖는다
+                        sectionCopies_.erase(std::remove_if(sectionCopies_.begin(), sectionCopies_.end(),
+                                                            [&](const SectionCopy& c) { return c.secid == secId; }), sectionCopies_.end());
                     std::ostringstream kw;
+                    if (!title.empty()) kw << title << "\n";
                     kw << "$# SECTION_SOLID_PERI generated by disconnect (full)\n";
                     kw << "$#  secid    elform\n";
                     kw << std::setw(10) << secId << std::setw(10) << 48 << "\n";
                     kw << "$#      dr     ptype\n";
                     kw << "      1.01         1\n";
-                    addedKeywordBlocks_.push_back("*SECTION_SOLID_PERI\n" + kw.str());
+                    addedKeywordBlocks_.push_back(std::string(title.empty() ? "*SECTION_SOLID_PERI\n" : "*SECTION_SOLID_PERI_TITLE\n") + kw.str());
                 }
             }
         }
@@ -20681,7 +20700,8 @@ static std::string ft_tet10Title(std::string t) {
 }
 
 // ── G2 — 나눠 쓰는 섹션(2026-12-06 · 사용자 결정 (가)) ──────────────────────────────────────────────────────────────
-bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock) {
+bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock,
+                                        const std::map<int, std::string>& forceWhy) {
     std::map<int, std::set<int>> bySec;   // 원 SECID → 바뀌는 파트(SECID 차례 — 새 번호도 이 차례로 매긴다)
     for (int p : pids) {
         auto it = baseMesh_.parts.find(p);
@@ -20719,7 +20739,8 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
     for (const auto& [sec, mine] : bySec) {
         std::set<int> others;
         for (int u : users[sec]) if (!mine.count(u)) others.insert(u);
-        if (others.empty()) continue;   // 그 섹션을 쓰는 파트가 모두 바뀐다 — 사본 없이 그대로 바꾼다
+        auto fw = forceWhy.find(sec);
+        if (others.empty() && fw == forceWhy.end()) continue;   // 그 섹션을 쓰는 파트가 모두 바뀐다 — 사본 없이 그대로 바꾼다
         // 사본 — 원 묶음(키워드 · 제목 · 나머지 칸 그대로)에 SECID 만 새 번호. 주 덱 → 인클루드 차례로 찾는다
         SectionCopy cp;
         if (copyBlock) {
@@ -20761,8 +20782,8 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
         for (int p : mine) {
             const FtPartGroup g = ft_findPartGroup(rawLines_, p);
             if (!g.found || !g.why.empty() || g.rows.size() < 2) {
-                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 PID " + std::to_string(p) +
-                                " 를 섹션 사본으로 옮겨야 하는데 " + (g.found ? g.why : std::string("그 *PART 카드가 주 덱에 없다")) +
+                errorMessage_ = opName + ": 섹션 SECID " + std::to_string(sec) + (others.empty() ? " — " + fw->second : " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다") +
+                                " — 대상 PID " + std::to_string(p) + " 를 새 섹션으로 옮겨야 하는데 " + (g.found ? g.why : std::string("그 *PART 카드가 주 덱에 없다")) +
                                 ". 그 섹션을 쓰는 파트를 모두 대상에 넣거나 섹션을 나눈 덱으로 돌리십시오(사용자 결정 G2) — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
@@ -20776,8 +20797,12 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
             cp.lines[cp.card1] = g2_spliceField(cp.lines[cp.card1], 10, 0, newSec);
             sectionCopies_.push_back(cp);
         }
-        infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
-                               ")는 새 섹션 SECID " + std::to_string(newSec) + (copyBlock ? "(원 섹션 사본)" : "") + " 으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
+        if (others.empty())
+            infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " — " + fw->second + " — 대상 파트(PID " + list(mine) + ")는 새 섹션 SECID " +
+                                   std::to_string(newSec) + " 으로 옮긴다(원 섹션은 그대로 남는다)");
+        else
+            infoMessages.push_back("  [" + opName + "] 섹션 SECID " + std::to_string(sec) + " 을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
+                                   ")는 새 섹션 SECID " + std::to_string(newSec) + (copyBlock ? "(원 섹션 사본)" : "") + " 으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
     }
     return true;
 }

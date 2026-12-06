@@ -2545,6 +2545,14 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   대상 파트만 새 SECID(§16 「나눠 쓰는 섹션은 사본으로」 와 같은 번호)로 옮겨 그 번호를 `*SECTION_SOLID_PERI` 로 짓고, 원 섹션은 대상 밖
 >   파트 몫으로 그대로 둡니다. 이 전 판은 원 섹션을 PERI 로 바꿔 절점을 떼지 않은 대상 밖 파트도 페리다이나믹스 섹션 아래로 갔습니다(종료
 >   코드 0). 회귀 `test_shared_section_copy.py` S-5.
+> - **full 의 PERI 바꿔치기는 섹션 꼴마다 SECID 를 한 번만 남깁니다**(2026-12-06 · δ7a N3) — 원 섹션 블록에서 그 SECID 의 묶음(제목 · 카드)만
+>   지우고(한 블록에 쌓인 다른 묶음은 바이트 그대로 · 묶음이 모두 지워진 블록은 키워드 줄도), `*SECTION_SOLID_TITLE` 이면
+>   `*SECTION_SOLID_PERI_TITLE` 로 제목을 잇습니다(Vol_I 「An additional option TITLE may be appended to all the *SECTION keywords」). 제자리에서
+>   바꿀 수 없는 섹션 — 인클루드 안의 섹션 · `*SECTION_SOLID_EFG` · `_SPG` · `_MISC` · 카드 수를 가르지 못한 묶음 — 이면 대상 파트를 새 SECID
+>   (위와 같은 번호)로 옮겨 그 번호를 PERI 로 짓고 원 섹션은 쓰는 파트 없이 그대로 둡니다(글 「… 원 섹션은 그대로 남는다」). 이 전 판은 맨
+>   `*SECTION_SOLID` 블록의 첫 데이터 줄만 보아 `_TITLE` · 둘째 묶음 · 옵션 섹션 · 인클루드 섹션이면 원 섹션이 남아 같은 SECID 가 둘이었고(되읽기
+>   strict 종료 코드 1), 그 SECID 가 블록의 첫 묶음이면 블록의 나머지 묶음까지 지워 다른 파트의 섹션이 사라졌습니다(종료 코드 0). 회귀
+>   `test_disconnect_full_peri_sections.py`(P · 10 항).
 > - 회귀 `test_second_order_tshell_ops.py`(D · U 61 항). 솔버로 재지 못했습니다(라이선스 만료).
 
 ---
