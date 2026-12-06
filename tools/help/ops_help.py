@@ -901,7 +901,7 @@ material:
           "restack·merge 항목은 operations[] 안에 pid_refs: strict(기본) | warn 을 받는다 — 비운 PID 를 가리키던 자리를 못 옮기면 strict 는 rc=1(덱은 쓴다), warn 은 같은 보고에 rc=0. 자세한 것은 help restack·help merge",
           "--strict-no-write(또는 맨 위 strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 ·",
           "  목록($ KOOREMAPPER-PIDREF)은 콘솔로. 그 자리를 낸 처리 바로 뒤에 멈춘다(뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전 — 뒤에",
-          "  pid_refs: warn 인 restack · merge 가 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 이 실행이",
+          "  pid_refs: warn 인 restack · merge · fillet 이 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 이 실행이",
           "  쓴 것만 지우고 「지움: <경로>」 로 적는다 — 진단 셋이 만든 폴더도 비면 지운다. 실행 전부터 있던 파일은 지우지 않고(덮어쓴 채)",
           "  「남김: <경로>」(2026-12-03 · 사용자 결정 — 전엔 남았다). 플래그로 돈 실행이 뒤 처리 실패 · 덱 쓰기 실패로 멈출 때도 같게 지운다",
           "  (2026-12-04 — 전엔 merge 실패 앞에 쓴 battery 덱이 남았다)",

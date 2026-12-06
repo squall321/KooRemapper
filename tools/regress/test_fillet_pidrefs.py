@@ -22,6 +22,8 @@
   G-9 원 PID 를 가리키는 카드가 없으면 PIDREF 블록 없음 · rc 0
   G-10 ★restack 의 PIDREF 머리 글은 그대로(「restack/merge 가 비운 PID…」)
   G-11 ★refine(셸 THICKNESS · BETA) 뒤 fillet 의 세트 고침이 줄을 끼워도 refine 자식의 BETA 가 남는다(δ8a M8)
+  G-12 ★fillet(못 더한 자리 · strict) → 뒤 fillet(pid_refs: warn) — --strict-no-write 를 줘도 플래그 없는 판정과 같다(rc 0 · 덱을 쓴다 · 2026-12-06 —
+       끝까지 가는 「뒤에 warn」 셈에 fillet 이 빠져 플래그를 주면 첫 처리 뒤에 rc 1 이었다)
   시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
 
 usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
@@ -182,6 +184,18 @@ def main():
         c2 = [r for rr in rows for r in rr[1::2]]
         check("G-11 ★refine → fillet(세트 고침) — refine 자식 넷의 Card 2 BETA 30 이 남는다(M8)", rc == 0 and len(c2) == 4 and all(r.rstrip().endswith("30.0000") for r in c2),
               (rc, rows, out[-300:]))
+        # G-12 — 뒤 fillet 의 pid_refs: warn 과 --strict-no-write
+        damp12 = ["*DAMPING_PART_MASS", "%10d%10d" % (1, 0)]
+        two = FIL + "  - type: fillet\n    target_pid: 2\n    radius: 0.001\n    smooth_iter: 0\n    fix_jacobian: true\n    pid_refs: warn\n"
+        rc1, out1, t1 = one(binary, root, "g12a", deck(damp12), item=two)
+        d12 = os.path.join(root, "g12b")
+        os.makedirs(d12)
+        write(os.path.join(d12, "h.k"), deck(damp12))
+        write(os.path.join(d12, "f.yaml"), "base_model: h.k\noutput: f\noperations:\n" + two)
+        rc2, out2 = run(binary, d12, "assemble", "f.yaml", "--strict-no-write")
+        wrote2 = os.path.exists(os.path.join(d12, "f.k"))
+        check("G-12 ★뒤 fillet 의 pid_refs: warn — 플래그 없이 rc 0 · --strict-no-write 도 rc 0 · 덱을 쓴다", rc1 == 0 and t1 and rc2 == 0 and wrote2,
+              (rc1, rc2, wrote2, out2[-400:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

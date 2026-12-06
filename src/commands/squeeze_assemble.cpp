@@ -801,12 +801,14 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         }
         assembler.infoMessages.clear();
         // `--strict-no-write` — 못 옮긴 자리가 생기면 그 자리에서 멈춘다(덱은 어차피 쓰지 않는다 — 뒤 처리가 곁 파일을 쓰기 전에).
-        //   뒤에 pid_refs: warn 인 restack · merge 가 있으면 끝 판정이 warn 으로 바뀔 수 있어 끝까지 간다(플래그 없는 판정과 같게)
+        //   뒤에 pid_refs: warn 인 restack · merge · fillet 이 있으면 끝 판정이 warn 으로 바뀔 수 있어 끝까지 간다(플래그 없는 판정과 같게 ·
+        //   fillet 은 G5 · 2026-12-06 — 빠져 있어 그 꼴은 플래그를 주면 rc 1 · 빼면 rc 0 으로 갈렸다)
         bool laterWarn = false;
         for (size_t j = i + 1; j < config.operations.size(); ++j) {
             const auto& o = config.operations[j];
             if ((o.type == AssemblyOperation::RESTACK && o.restack.pidRefs == "warn") ||
-                (o.type == AssemblyOperation::MERGE && o.merge.pidRefs == "warn")) laterWarn = true;
+                (o.type == AssemblyOperation::MERGE && o.merge.pidRefs == "warn") ||
+                (o.type == AssemblyOperation::FILLET && o.fillet.pidRefs == "warn")) laterWarn = true;
         }
         if (!laterWarn && refuseNoWrite()) return 1;
     }
