@@ -846,6 +846,65 @@ async def test_another_task_taking_the_old_name_leaves_the_original_revisions_to
         await db.rollback()
 
 
+
+@pytest.mark.parametrize("codes", ["same", "diff"])
+async def test_the_taker_arriving_first_in_one_receipt_keeps_each_side(db, codes):
+    """A → B 뒤 X → A 를 **한 받기**에 [A(옛 X), B(옛 A)] 차례로 받는다(허브가 그 뒤 B 를 또 고쳤다 — 처음 받기 · 처음부터 받기 · 받기 주기 안에
+    둘 다 일어난 꼴). 원래 A 의 판 · 별칭은 B 로, X 의 판 · 별칭은 A 로 간다(13절). 층 1 이 허브에서 먼저 일어난 A → B 를 먼저 맞추고 짝도
+    먼저 적어(사용자 결정 12-05 D1) 반영이 받은 차례로 옮긴다. 예전엔 X → A 가 먼저 돌아 X 의 판이 원래 A 의 판에 접히거나(same) 함께 B 로
+    갔다(적대 검토 RVQ1 q11)."""
+    t = _tag()
+    a, b, x = f"QA-{t}", f"QB-{t}", f"QX-{t}"
+    wa, wx = f"wa {t}", f"wx {t}"
+    cx = "dv1" if codes == "same" else "pv1"
+    try:
+        await _task(db, a)
+        await _task(db, x)
+        r1, r2 = _report(project=a, code="dv1"), _report(project=x, code=cx)
+        await _rev(db, r1, a, "dv1")
+        await _rev(db, r2, x, cx)
+        assert (await onto.confirm_alias(db, alias=wa, key=a, by="t@x"))["ok"]
+        assert (await onto.confirm_alias(db, alias=wx, key=x, by="t@x"))["ok"]
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"},
+                   {"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T4"})
+        got = await onto.reflect_after_sync(db)
+        assert (await _on(db, r1.id), await _on(db, r2.id)) == ([f"{b}@dv1"], [f"{a}@{cx}"]), got
+        assert (await _alias_key(db, wa), await _alias_key(db, wx)) == (b, a)
+        assert await onto.current_key(db, onto.TYPE_TASK, x) == a
+    finally:
+        await db.rollback()
+
+
+async def test_a_full_pull_received_again_leaves_a_reuse_period_revision_where_it_is(db):
+    """A → B · X → A 를 받고 반영한 뒤 허브가 X 를 다시 쓰고 사람이 재사용 X 로 판을 확정한다. 그 뒤 처음부터 받기가 [B · A · X] 를 다시
+    보내도 달라진 것이 없다 — 재사용 X 의 판은 X 에 남는다(11절). 층 1 이 이미 받은 사실로 짝을 다시 세지 않는다(사용자 결정 12-05 D1). 예전엔
+    X → A 의 처음 받은 때를 다시 세어 그 판이 A 로 끌려갔다(RVQ1 p02). 늦게 들어온 리포트의 X 도 A 로 풀린다(p01)."""
+    t = _tag()
+    a, b, x = f"PA-{t}", f"PB-{t}", f"PX-{t}"
+    try:
+        await _task(db, a)
+        await _task(db, x)
+        r_x = _report(project=x, code="dv1")
+        await _rev(db, r_x, x, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"})
+        await onto.reflect_after_sync(db)
+        assert await _on(db, r_x.id) == [f"{a}@dv1"]
+        await _hub(db, onto.TYPE_TASK, {"key": x, "label": f"과제 {x}", "updated_at": "T4"})
+        r_new = _report(project=x, code="pv1")
+        k_new = await _rev(db, r_new, x, "pv1")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"},
+                   {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"},
+                   {"key": x, "label": f"과제 {x}", "updated_at": "T4"})
+        got = await onto.reflect_after_sync(db)
+        assert await _on(db, r_new.id) == [k_new], ("재사용 X 의 판을 A 로 옮겼다", got)
+        await _hub(db, onto.TYPE_TASK, {"key": b, "label": "이름표만 고침", "renamed_from": a, "previous_keys": [a], "updated_at": "T5"})
+        assert await onto.current_key(db, onto.TYPE_TASK, x) == x, "다시 쓴 X 는 X 로 풀린다"
+        assert (await onto.renames(db, onto.TYPE_TASK, [x]))[x][0] == a, "B 를 다시 받자 X → A 짝이 X → B 로 바뀌었다"
+    finally:
+        await db.rollback()
+
+
 async def test_a_renamed_model_is_followed_in_the_revision(db):
     t = _tag()
     task, m1, m2 = f"L2T-{t}", f"M1-{t}", f"M2-{t}"

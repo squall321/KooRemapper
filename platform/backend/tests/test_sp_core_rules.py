@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 import pytest
 import ulid
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from app.models import (SOURCE_HUB, SOURCE_SELF, OntoCatalog, OntoObject, OntoPreviousKey, OntoRelation,
                         OntoSyncState, OntoType)
@@ -288,6 +288,190 @@ async def test_rule5_a_pair_keeps_the_time_it_was_first_received(db, slug):
     await receive(_row("K-D", renamed_from="K-A", previous_keys=["K-A"]), "T8")                       # 다시 쓴 A 가 D 로
     redo = await pairs()
     assert redo["K-A"][0] == "K-D" and redo["K-A"][1] > again["K-A"][1], redo
+
+
+
+# 짝 장부 — 같은 사실을 다시 받으면 안 건드린다 · 사슬 고쳐 쓰기는 그 객체의 이력 안에서만 · 한 받기 안의 차례(사용자 결정 12-05 D1)
+
+async def _ledger(db, slug):
+    return {o: (k, at) for o, k, at in (await db.execute(select(
+        OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+        OntoPreviousKey.type_slug == slug))).all()}
+
+
+def _to_keys(ledger):
+    return {o: k for o, (k, _) in ledger.items()}
+
+
+async def _rows(db, slug, *rows):
+    from app.runner.sp_core import save_rows
+    got = await save_rows(db, slug, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+    await db.commit()
+    return got
+
+
+async def test_rule5_rereceiving_the_original_leaves_the_takers_pair_alone(db, slug):
+    """A → B 뒤 다른 것이 옛 이름을 차지한다(X → A). 허브는 원래 것(B)이 고쳐질 때마다 옛 식별자 A 를 다시 싣는다 — 그것은 이미 받은 사실이라
+    짝 장부를 안 건드린다. 예전엔 사슬 고쳐 쓰기(옛 key 가 이번 행의 옛 식별자를 가리키는 짝을 모두 새 key 로)가 X → A 를 X → B 로 바꿔
+    X 라는 이름이 B 로 풀렸다(적대 검토 RVQ1 p01)."""
+    await _rows(db, slug, {"key": "A"}, {"key": "X"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "X 였던 것", "renamed_from": "X", "previous_keys": ["X"], "updated_at": "T3"})
+    before = await _ledger(db, slug)
+    await _rows(db, slug, {"key": "B", "label": "이름표만 고침", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T4"})
+    after = await _ledger(db, slug)
+    assert _to_keys(after) == {"A": "B", "X": "A"}, ("B 를 다시 받자 X → A 짝이 바뀌었다", _to_keys(after))
+    assert after == before, "이미 받은 사실을 다시 받았는데 짝을 고쳐 썼다"
+
+
+async def test_rule5_a_full_pull_leaves_the_pairs_it_already_holds_alone(db, slug):
+    """A → B · X → A 를 받은 뒤 허브가 X 를 다시 쓴다. 처음부터 받기가 [B(옛 A) · A(옛 X) · X] 를 한 쪽으로 다시 보내도 달라진 것이 없다 —
+    짝도 처음 받은 때도 그대로다. 예전엔 X → A 의 처음 받은 때를 다시 세어 재사용 X 기간의 판이 A 로 끌려갔다(RVQ1 p02 · b3)."""
+    await _rows(db, slug, {"key": "A"}, {"key": "X"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "X 였던 것", "renamed_from": "X", "previous_keys": ["X"], "updated_at": "T3"})
+    await _rows(db, slug, {"key": "X", "label": "다시 쓴 X", "updated_at": "T4"})
+    first = await _ledger(db, slug)
+    got = await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"},
+                      {"key": "A", "label": "X 였던 것", "renamed_from": "X", "previous_keys": ["X"], "updated_at": "T3"},
+                      {"key": "X", "label": "다시 쓴 X", "updated_at": "T4"})
+    assert await _ledger(db, slug) == first, "다시 받은 전량에서 짝을 고쳐 쓰거나 다시 셌다"
+    assert (got["renamed"], got["rekey_kept"]) == (0, 2) and sorted(await _objects(db, slug)) == ["A", "B", "X"], got
+
+
+@pytest.mark.parametrize("last", ["B", "D"])
+async def test_rule5_two_objects_that_both_carry_the_old_key_do_not_flip_the_pair(db, slug, last):
+    """A → B 뒤 다시 쓴 A 가 D 로 바뀐다 — A 의 짝은 D 를 가리키고 그때로 다시 센다(13절). 이제 B 행도 D 행도 옛 식별자에 A 가 있다. 둘이
+    번갈아 다시 와도 짝은 그대로다(각 행이 이미 지닌 사실이다). 예전엔 받을 때마다 A → B · A → D 로 뒤집히며 처음 받은 때를 다시 셌다
+    (RVQ1 p04)."""
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T3"})
+    await _rows(db, slug, {"key": "D", "label": "다시 쓴 A", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T4"})
+    settled = await _ledger(db, slug)
+    assert _to_keys(settled) == {"A": "D"}, _to_keys(settled)
+    await _rows(db, slug, {"key": "A", "label": "세 번째 A", "updated_at": "T5"})
+    for step, which in enumerate(["B", "D", "B", "D"] if last == "D" else ["D", "B", "D", "B"]):
+        await _rows(db, slug, {"key": which, "label": f"고침 {step}", "renamed_from": "A", "previous_keys": ["A"],
+                               "updated_at": f"T{6 + step}"})
+        assert await _ledger(db, slug) == settled, (step, which, _to_keys(await _ledger(db, slug)))
+
+
+async def test_rule5_a_row_put_in_new_keeps_its_old_keys_so_a_resend_is_not_a_new_fact(db, slug):
+    """옛 key 의 행을 남겨(조건 ②) 새 key 행이 **새로** 들어간 꼴도 그 행이 허브가 준 옛 식별자를 지닌다 — 다시 받아도 새 사실이 아니다.
+    잠들었던 받는 쪽이 [다시 쓴 A][B(옛 A)] 를 받고, 그 뒤 다시 쓴 A 가 D 로 바뀌어(짝 A → D) 원래 것 B 가 다시 오면 짝은 A → D 그대로다.
+    예전엔 새로 들어간 행이 옛 식별자를 안 지녀 B 를 받을 때마다 짝이 A → B 로 뒤집혔다."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A")])]), slug)
+    await db.commit()
+    await _sync(db, _Hub(slug, pages=[
+        _page([_row("A", label="다시 쓴 A", updated_at="2026-12-01T00:00:00Z")], as_of=None, next_="c2"),
+        _page([_row("B", label="원래 A 였던 것", renamed_from="A", previous_keys=["A"], updated_at="2026-12-02T00:00:00Z")],
+              as_of="T2")]), slug)
+    await db.commit()
+    objs = await _objects(db, slug)
+    assert sorted(objs) == ["A", "B"] and objs["B"].previous_keys == ["A"], (sorted(objs), objs["B"].previous_keys)
+    await _sync(db, _Hub(slug, pages=[_page([_row("D", label="다시 쓴 A", renamed_from="A", previous_keys=["A"],
+                                                  updated_at="2026-12-03T00:00:00Z")], as_of="T3")]), slug)
+    await db.commit()
+    settled = await _ledger(db, slug)
+    assert _to_keys(settled) == {"A": "D"}, _to_keys(settled)
+    await _sync(db, _Hub(slug, pages=[_page([_row("B", label="고친 B", renamed_from="A", previous_keys=["A"],
+                                                  updated_at="2026-12-04T00:00:00Z")], as_of="T4")]), slug)
+    await db.commit()
+    assert await _ledger(db, slug) == settled, ("새로 들어간 B 를 다시 받자 짝이 뒤집혔다", _to_keys(await _ledger(db, slug)))
+
+
+
+async def test_rule5_a_row_without_its_old_keys_learns_them_on_the_next_receipt(db, slug):
+    """옛 식별자를 안 지닌 새 key 행(이 고침 앞에 새로 들어간 행)은 다음에 받을 때 그 옛 식별자를 지니게 된다 — 그 뒤로는 다시 받아도 새 사실이
+    아니다. 다시 쓴 A 가 D 로 바뀐 뒤(짝 A → D) B 가 다시 와도 짝은 그대로다(사용자 결정 12-05 D1)."""
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await db.execute(update(OntoObject).where(OntoObject.type_slug == slug, OntoObject.key == "B").values(previous_keys=None))
+    await db.commit()
+    await _rows(db, slug, {"key": "B", "label": "고침", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T3"})
+    assert (await _objects(db, slug))["B"].previous_keys == ["A"]
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T4"})
+    await _rows(db, slug, {"key": "D", "label": "다시 쓴 A", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T5"})
+    settled = await _ledger(db, slug)
+    await _rows(db, slug, {"key": "B", "label": "또 고침", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T6"})
+    assert _to_keys(settled) == {"A": "D"} and await _ledger(db, slug) == settled, _to_keys(await _ledger(db, slug))
+
+
+async def test_rule5_in_one_page_the_rename_that_freed_a_key_goes_before_the_taker(db, slug):
+    """A → B 뒤 X → A 가 **한 쪽**에 [A(옛 X), B(옛 A)] 차례로 와도 허브에서 먼저 일어난 A → B 를 먼저 맞춘다(사용자 결정 12-05 D1). 원래 A
+    의 행이 B 로 옮겨진 뒤 X 의 행이 A 로 오고, 짝 A → B 가 X → A 보다 먼저 적혀 반영이 받은 차례로 옮긴다. 예전엔 온 차례대로 돌아 X 의
+    행이 유령으로 남고(A 가 아직 있어 조건 ①) 짝 차례가 거꾸로였다 — 반영이 X 의 판을 원래 A 의 판에 접어 함께 B 로 보냈다(RVQ1 q11 · b1)."""
+    await _rows(db, slug, {"key": "A", "label": "원래 A"}, {"key": "X", "label": "원래 X"})
+    ids = {k: o.id for k, o in (await _objects(db, slug)).items()}
+    got = await _rows(db, slug, {"key": "A", "label": "X 였던 것", "renamed_from": "X", "previous_keys": ["X"], "updated_at": "T3"},
+                      {"key": "B", "label": "원래 A", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T4"})
+    objs = await _objects(db, slug)
+    assert sorted(objs) == ["A", "B"] and (objs["B"].id, objs["A"].id) == (ids["A"], ids["X"]), \
+        ("한 쪽 안의 차례가 거꾸로다", sorted(objs), {k: o.id for k, o in objs.items()}, ids)
+    ledger = await _ledger(db, slug)
+    assert _to_keys(ledger) == {"A": "B", "X": "A"} and ledger["A"][1] < ledger["X"][1], ledger
+    assert (got["renamed"], got["rekey_kept"]) == (2, 0), got
+
+
+async def test_rule5_in_one_pull_the_rename_that_freed_a_key_counts_before_the_taker_across_pages(db, slug):
+    """같은 꼴이 쪽을 넘겨 오면(1쪽 A(옛 X) · 2쪽 B(옛 A)) 차례를 바꿀 수 없다 — 짝 A → B 를 앞 쪽에서 받은 X → A 의 처음 받은 때 **바로 앞**
+    으로 찍어 반영이 A → B 를 먼저 돌게 한다(사용자 결정 12-05 D1). 객체 행은 남는 꼴이다 — 1쪽에서 A 가 아직 있어 X 의 행이 남고(조건 ①),
+    2쪽의 B 는 A 를 이번 받기에서 받아 새로 들어간다(조건 ② — 그 받기는 선을 처음부터 받는다). 처음부터 받기의 정리까지 X 가 남는다."""
+    await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A"), _row("X", label="원래 X")])]), slug)
+    await db.commit()
+    got = await _sync(db, _Hub(slug, pages=[
+        _page([_row("A", label="X 였던 것", renamed_from="X", previous_keys=["X"], updated_at="2026-12-01T00:00:00Z")],
+              as_of=None, next_="c2"),
+        _page([_row("B", label="원래 A", renamed_from="A", previous_keys=["A"], updated_at="2026-12-02T00:00:00Z")],
+              as_of="T2")]), slug)
+    await db.commit()
+    ledger = await _ledger(db, slug)
+    assert _to_keys(ledger) == {"A": "B", "X": "A"}, _to_keys(ledger)
+    assert ledger["A"][1] < ledger["X"][1], ("쪽을 넘긴 한 받기에서 짝 차례가 거꾸로다", ledger)
+    assert sorted(await _objects(db, slug)) == ["A", "B", "X"], "남는 꼴이 바뀌었다 — 키트 알림 글 §5-2 를 고친다"
+    assert got["types"][slug]["rekey_kept"] == 2, got["types"][slug]
+
+
+
+async def test_rule5_a_truncated_history_still_carries_the_older_pairs_of_the_same_object(db, slug):
+    """허브는 옛 식별자를 열 개까지만 싣는다(`objects/keys.py` MAX_HISTORY) — 오래 안 받은 받는 쪽에 C 가 `previous_keys: [B]` 만 달고 오면
+    A 는 목록에서 빠져 있다. 옮긴 행(B)이 지닌 이름 이력에 A 가 있으니 그 짝 A → B 도 C 로 고쳐 쓴다(처음 받은 때 그대로) — 사슬 고쳐 쓰기는
+    그 객체의 이력 안에서만 한다(사용자 결정 12-05 D1)."""
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    first = await _ledger(db, slug)
+    await _rows(db, slug, {"key": "C", "renamed_from": "B", "previous_keys": ["B"], "updated_at": "T3"})
+    got = await _ledger(db, slug)
+    assert _to_keys(got) == {"A": "C", "B": "C"} and got["A"][1] == first["A"][1], got
+    assert set((await _objects(db, slug))["C"].previous_keys) == {"A", "B"}
+
+
+@pytest.mark.parametrize("order", ["a_first", "b_first"])
+async def test_rule5_a_swap_of_two_names_in_one_pull_is_a_shape_the_envelope_cannot_tell(db, slug, order):
+    """남는 꼴(사용자 결정 12-05 D1 — 키트에 바뀌지 않는 객체 식별자를 청한다) — 두 과제가 이름을 맞바꾼다(1: A → T → B · 2: B → A)를 한 번에
+    받으면 서로가 서로의 옛 식별자를 단다. 봉투로는 어느 행이 어느 객체인지 못 가른다 — 온 차례대로 맞추고, 짝 하나를 잃는다(옛 key 하나에
+    한 줄이라 A → B 와 B → A 가운데 나중에 맞춘 쪽이 남는다 — 어느 것을 잃는지는 온 차례에 달린다). 이 시험은 지금 동작을 못박는다 — 바뀌면
+    키트 알림 글 §5-2 를 함께 고친다."""
+    await _rows(db, slug, {"key": "A", "label": "원래 A"}, {"key": "B", "label": "원래 B"})
+    row_b = {"key": "B", "label": "원래 A", "renamed_from": "T", "previous_keys": ["A", "T"], "updated_at": "T3"}
+    row_a = {"key": "A", "label": "원래 B", "renamed_from": "B", "previous_keys": ["B"], "updated_at": "T2"}
+    await _rows(db, slug, *([row_a, row_b] if order == "a_first" else [row_b, row_a]))
+    want = {"A": "B", "T": "B"} if order == "a_first" else {"B": "A", "T": "B"}
+    assert _to_keys(await _ledger(db, slug)) == want, _to_keys(await _ledger(db, slug))
+    assert sorted(await _objects(db, slug)) == ["A", "B"]
+
+
+async def test_rule5_a_reuse_renamed_onto_the_first_new_name_is_not_recounted(db, slug):
+    """남는 꼴(D1) — A → B 뒤 원래 것(B)이 지워지고, A 를 다시 쓴 객체가 B 로 바뀐다. 짝은 A → B 그대로 · 처음 받은 때도 그대로다 — 같은 짝을
+    다시 받은 것과 봉투로 못 가른다(재사용 기간의 판은 B 로 안 간다). 지금 동작을 못박는다."""
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "B", "deleted": True, "updated_at": "T3"})
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T4"})
+    before = await _ledger(db, slug)
+    await _rows(db, slug, {"key": "B", "label": "재사용이 B 로", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T5"})
+    assert await _ledger(db, slug) == before
 
 
 async def test_rule5_a_rename_moves_hub_edge_ends_but_not_ours(db, slug):

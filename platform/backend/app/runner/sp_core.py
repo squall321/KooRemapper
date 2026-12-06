@@ -23,11 +23,11 @@ DynaForge 사정 셋(계획 `docs/01-plan/features/sp-receive-1030.plan.md`) —
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 import httpx
-from sqlalchemy import and_, case, delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models import (
@@ -286,7 +286,7 @@ def _later(at: Any, than: Any) -> bool:
 
 
 async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
-                 got: set[str] | None = None, at: Any = None) -> tuple[int, int, int]:
+                 got: Mapping[str, list[str]] | None = None, at: Any = None) -> tuple[int, int, int]:
     """규칙 5 — 식별자가 바뀐 것: 가진 행과 허브 선을 **새 key 로 옮긴다.** (옮긴 행 수, 남긴 행 수, 그 가운데 ② 로만 남긴 수)를 돌려준다.
 
     옮기지 않으면 새 key 가 처음 보는 것이 되어 같은 것이 둘이 된다. 오래 안 받았으면 가진 것이 마지막 옛
@@ -303,29 +303,13 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     이제 여기서는 객체 행을 지우지 않는다 — 정말 두 번째 줄이면 처음부터 받기의 정리(`_prune_rows`)가 치운다. 세 조건으로도 못 가르는
     꼴은 `docs/requests/sp-kit-rule5-key-reuse-1204.md` 에 적어 두었다.
     """
-    # 짝의 `seen_at` 은 **처음 받은 때**다 — 층 2 가 우리 개정 · 별칭 가운데 이보다 먼저 지금 key 를 얻은 것만 옮긴다(사용자 결정 12-04 「판이
-    # 만들어진 때로 가른다」). 허브는 옛 식별자를 행마다 늘 함께 보낸다 — 같은 것의 이름 바뀜을 다시 받으면(짝이 가리키던 key 가 이번 key
-    # 거나 이번 행의 옛 식별자 — A→B→C 의 A 도) 그대로 두고, 그 옛 key 가 **다른 것**의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로
-    # 다시 센다. 예전엔 받을 때마다 now() 로 고쳐 써 처음 받은 때가 아니었다. 시각은 문장 시각(clock_timestamp)이다 — 한 트랜잭션 안에서도
-    # 앞뒤가 갈린다(받기의 한 쪽 · 시험)
-    for old in olds:
-        stmt = pg_insert(OntoPreviousKey).values(type_slug=type_slug, old_key=old, key=key, seen_at=func.clock_timestamp())
-        same = or_(OntoPreviousKey.key == key, OntoPreviousKey.key.in_(olds))
-        await db.execute(stmt.on_conflict_do_update(
-            index_elements=["type_slug", "old_key"],
-            set_={"key": key, "seen_at": case((same, OntoPreviousKey.seen_at), else_=func.clock_timestamp())}))
-    # A→B 를 남긴 뒤 B→C 가 오면 A 도 C 를 가리키게 한다(처음 받은 때는 그대로 — 같은 것이다)
-    await db.execute(update(OntoPreviousKey).where(
-        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key.in_(olds)).values(key=key))
-    # 이름이 갔다가 돌아오면(A→B→A) 위 줄이 A → A 를 만든다 — 제 자신을 가리키는 짝은 옛 이름이 아니다(객체 보기의 `previous` 가 지금 key
-    # 를 옛 이름으로 말했다 — 다음 판 목록 11-15). ★그 짝만 걷는다 — 다른 것이 옛 이름으로 바뀌면(A → B 뒤에 X → A) A → B 는 원래 A 의
-    # 이름 바뀜이라 남긴다(층 2 가 원래 A 의 판 · 별칭 · 다리 선을 B 로 옮기는 근거다 — 사용자 결정 12-04 「좁힌다」. 예전엔 옛 key 가 A 인
-    # 짝을 모두 지웠다)
-    await db.execute(delete(OntoPreviousKey).where(
-        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key, OntoPreviousKey.key == key))
     moved = kept = taken = 0
     has_new = (await db.execute(select(OntoObject.id).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None
+    held = (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == type_slug, OntoObject.key == key, OntoObject.source == SOURCE_HUB))).scalars().first()
+    held_prev = set((held.previous_keys or []) if held is not None else [])
+    history = set(olds) | held_prev   # 이 객체의 이름 이력 — 옮긴 행의 옛 식별자를 아래에서 더한다(남긴 행 · 다른 객체의 것은 넣지 않는다)
     ends: list[str] = []              # 선의 끝을 새 key 로 옮길 옛 key — 남긴 행의 것은 뺀다
     for old in olds:
         obj = (await db.execute(select(OntoObject).where(
@@ -339,15 +323,74 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
             if not has_new and got is not None and old in got:
                 taken += 1            # ② 로만 남겼다 — 그 행에 매달린 원래 객체의 선을 처음부터 받아 맞춘다
             continue
+        history |= set(obj.previous_keys or [])
         obj.key = key
         obj.previous_keys = [k for k in dict.fromkeys([*(obj.previous_keys or []), *olds]) if k != key]
         has_new = True
+        held = held or obj
         moved += 1
         ends.append(old)
+    if held is not None:
+        # 새 key 행이 이 이름 이력을 지닌다 — 같은 사실을 다시 받으면 짝 장부를 안 건드린다(아래). 예전엔 옮긴 행만 지녀, 남긴 꼴로 새로
+        # 들어간 행은 다시 받을 때마다 짝을 다시 셌다
+        held.previous_keys = [k for k in dict.fromkeys([*(held.previous_keys or []), *olds]) if k != key]
     await db.flush()
     if ends:
         await _move_edge_ends(db, type_slug, key, ends)
+    # 짝 장부 — 새 key 행이 이미 지닌 옛 식별자는 이번 받기에 새 사실이 아니다(허브는 옛 식별자를 행마다 늘 다시 싣는다). 그것은 장부를
+    # 건드리지 않는다(사용자 결정 12-05 D1 「거울 행이 이미 지닌 옛 식별자는 장부를 안 건드림」 — 예전엔 원래 B 를 다시 받을 때마다 사슬
+    # 고쳐 쓰기가 다른 것의 짝 X → A 를 X → B 로 바꾸거나, 다른 것의 이름 바뀜이 된 짝을 다시 셌다)
+    fresh = [o for o in olds if o not in held_prev]
+    if fresh:
+        await _record_pairs(db, type_slug, key, olds, fresh, history, got)
     return moved, kept, taken
+
+
+async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: list[str], history: set[str],
+                        got: Mapping[str, list[str]] | None) -> None:
+    """옛 → 새 짝을 `onto_previous_keys` 에 적는다(규칙 5 · 층 2 가 다른 곳에 남은 옛 값을 푼다).
+
+    짝의 `seen_at` 은 **처음 받은 때**다 — 층 2 가 우리 개정 · 별칭 · 다리 사람 선 가운데 이보다 먼저 지금 key 를 얻은 것만 옮긴다(사용자
+    결정 12-04 「판이 만들어진 때로 가른다」). 같은 것의 이름 바뀜을 다시 받으면(짝이 가리키던 key 가 이번 key 거나 이번 행의 옛 식별자 —
+    A→B→C 의 A 도) 그때를 그대로 두고, 그 옛 key 가 **다른 것**의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로 다시 센다. 시각은 문장
+    시각(clock_timestamp)이다 — 한 트랜잭션 안에서도 앞뒤가 갈린다.
+    ★한 받기 안에서 옛 key 가 같은 받기의 앞 쪽에서 받은 다른 행의 새 key 이면(X → A 를 받은 뒤 A → B 가 온다) 이 짝을 그 짝보다 **먼저**
+    둔다 — 그 짝의 처음 받은 때 바로 앞으로 찍는다(사용자 결정 12-05 D1). 반영은 받은 차례로 옮기므로 A → B 가 먼저 돌아야 X 의 것이 A 로
+    올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `save_rows` 가 맞춘다."""
+    have = {o: (k, at) for o, k, at in (await db.execute(select(
+        OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key.in_(fresh)))).all()}
+    for old in fresh:
+        stamp: Any = func.clock_timestamp()
+        if got is not None and got.get(old):
+            first = (await db.execute(select(func.min(OntoPreviousKey.seen_at)).where(
+                OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key == old,
+                OntoPreviousKey.old_key.in_(list(got[old]))))).scalar_one_or_none()
+            if first is not None:
+                stamp = first - timedelta(microseconds=1)
+        was = have.get(old)
+        if was is None:
+            stmt = pg_insert(OntoPreviousKey).values(type_slug=type_slug, old_key=old, key=key, seen_at=stamp)
+            await db.execute(stmt.on_conflict_do_update(index_elements=["type_slug", "old_key"],
+                                                        set_={"key": key, "seen_at": stmt.excluded.seen_at}))
+        elif was[0] == key or was[0] in olds:
+            if was[0] != key:         # A→B 를 남긴 뒤 B→C 가 오면 A 도 C 를 가리키게 — 처음 받은 때는 그대로(같은 것이다)
+                await db.execute(update(OntoPreviousKey).where(
+                    OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(key=key))
+        else:
+            await db.execute(update(OntoPreviousKey).where(
+                OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(key=key, seen_at=stamp))
+    # 사슬 고쳐 쓰기 — 이 객체의 이름 이력 안의 옛 key 짝만(오래 안 받아 허브의 옛 식별자 목록이 잘린 꼴 — 이력 10 개). 예전엔 이번 행의 옛
+    # key 를 가리키는 짝을 모두 고쳐, 다른 것이 옛 이름으로 바뀐 짝(X → A)까지 원래 것의 새 key 로 끌고 갔다(사용자 결정 12-05 D1)
+    await db.execute(update(OntoPreviousKey).where(
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key.in_(olds),
+        OntoPreviousKey.old_key.in_(sorted(history - {key}))).values(key=key))
+    # 이름이 갔다가 돌아오면(A→B→A) 돌아온 이름의 짝(A → B — B 는 이번 행의 옛 식별자)은 이제 옛 이름이 아니다 — 걷는다. ★그 짝만이다 —
+    # 다른 것이 옛 이름으로 바뀌면(A → B 뒤에 X → A) A → B 는 원래 A 의 이름 바뀜이라 남긴다(층 2 가 원래 A 의 판 · 별칭 · 다리 선을 B 로
+    # 옮기는 근거다 — 사용자 결정 12-04 「좁힌다」)
+    await db.execute(delete(OntoPreviousKey).where(
+        OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == key,
+        or_(OntoPreviousKey.key == key, OntoPreviousKey.key.in_(olds))))
 
 
 async def _cut_touching(db, type_slug: str, keys: list[str]) -> int:
@@ -367,6 +410,33 @@ async def _cut_touching(db, type_slug: str, keys: list[str]) -> int:
     return cut
 
 
+def _rename_order(rows: list[dict]) -> list[dict]:
+    """한 쪽 안의 이름 바뀜 차례 — 옛 식별자가 같은 쪽의 다른 행의 key 인 행을 **먼저**(X → A 와 A → B 가 함께 오면 A → B 를 먼저 — 허브에서
+    먼저 일어난 일이다. 사용자 결정 12-05 D1). 그래야 원래 A 의 행이 B 로 옮겨진 뒤 X 의 행이 A 로 오고, 짝 A → B 가 X → A 보다 먼저 적혀
+    반영이 받은 차례로 옮긴다. 서로를 가리키는 꼴(이름 맞바꿈)은 그 행들을 온 차례대로 둔다(봉투로는 못 가른다 — 키트 알림 글)."""
+    named = [(i, str(r.get("key") or ""), _old_keys(r)) for i, r in enumerate(rows)]
+    owner = {k: i for i, k, olds in named if k and olds}
+    after: dict[int, set[int]] = {i: set() for i, _, _ in named}      # i 는 after[i] 의 행들보다 먼저
+    for i, k, olds in named:
+        for o in olds:
+            j = owner.get(o)
+            if j is not None and j != i:
+                after[i].add(j)
+    need = {i: sum(1 for j in after if i in after[j]) for i in after}  # 먼저 와야 할 행 수
+    out: list[int] = []
+    ready = [i for i in sorted(after) if need[i] == 0]
+    while ready:
+        i = ready.pop(0)
+        out.append(i)
+        for j in sorted(after[i]):
+            need[j] -= 1
+            if need[j] == 0:
+                ready.append(j)
+        ready.sort()
+    out += [i for i in sorted(after) if i not in out]                  # 맞바꿈 고리 — 온 차례대로
+    return [rows[i] for i in out]
+
+
 def _fold(rows: list[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
     """같은 key 가 한 쪽 안에 두 번 오면 **나중 것이 이긴다**(그것이 더 새것이다).
 
@@ -381,10 +451,11 @@ def _fold(rows: list[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
-async def save_rows(db, type_slug: str, rows: list[dict], *, got: set[str] | None = None) -> dict:
+async def save_rows(db, type_slug: str, rows: list[dict], *, got: Mapping[str, list[str]] | None = None) -> dict:
     """객체 한 쪽을 사본에 맞춘다(§5.4). 규칙 3 · 4 · 5 · 6 · 8 · 10 이 여기 산다.
 
-    `got` — 이번 받기에서 이 쪽 **앞까지** 받은 key(`_pull_type` 이 넘긴다 — 규칙 5 의 남기는 조건 ②). 안 넘기면 그 조건은 보지 않는다.
+    `got` — 이번 받기에서 이 쪽 **앞까지** 받은 key → 그 행의 옛 식별자(`_pull_type` 이 넘긴다 — 규칙 5 의 남기는 조건 ② · 짝의 차례).
+    안 넘기면 그 둘은 보지 않는다.
     답의 `edges_again` 은 셈이 아니라 표시다 — ② 로만 남긴 행이 있었다(부르는 쪽이 선을 처음부터 받는다)."""
     done = {"rows": len(rows), "deleted": sum(1 for r in rows if r.get("deleted")),
             "hidden": sum(1 for r in rows if r.get("hidden")), "renamed": 0, "rekey_kept": 0, "revived": 0, "cut": 0,
@@ -393,7 +464,7 @@ async def save_rows(db, type_slug: str, rows: list[dict], *, got: set[str] | Non
         return done
     # 규칙 5 — 바뀐 식별자를 **먼저** 옮긴다. 그래야 아래 upsert 가 「새로 만들기」 가 아니라 「고침」 이 된다. 옛 key 로 가진 행이 다른
     # 객체로 보이면 옮기지 않고 남긴다(`_rekey` 의 세 조건) — 그때 새 key 는 아래에서 새 행으로 들어간다. `renamed` 는 옮긴 행만 센다
-    for row in rows:
+    for row in _rename_order(rows):
         olds = _old_keys(row)
         if olds and row.get("key"):
             moved, kept, taken = await _rekey(db, type_slug, str(row["key"]), olds, got=got, at=row.get("updated_at"))
@@ -419,6 +490,8 @@ async def save_rows(db, type_slug: str, rows: list[dict], *, got: set[str] | Non
                 "properties": row.get("properties") or {},
                 "deleted": bool(row.get("deleted")), "hidden": False,
                 "merged_into": row.get("merged_into"), "moved_to": None, "source": SOURCE_HUB,
+                # 처음 들어가는 행은 허브가 준 옛 식별자를 지닌다(가진 행은 `_rekey` 가 더해 두었다 — 아래 upsert 는 이 칸을 고치지 않는다)
+                "previous_keys": _old_keys(row) or None,
                 "updated_at": row.get("updated_at"), "synced_at": now}
 
     if alive:
@@ -667,7 +740,7 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
     정리는 그 뒤에 생긴 행만 대조한다. 간 곳을 **먼저** 받아야 옮겨 놓을 수 있다 — sync_all 이 그 차례로 부른다."""
     counts = _new_counts()
     seen: set[str] = set()
-    got: set[str] = set()             # 이번 받기에서 받은 key(산 것 · 지워진 표시 · hidden 모두) — 규칙 5 의 남기는 조건 ②
+    got: dict[str, list[str]] = {}   # 이번 받기에서 받은 key(산 것 · 지워진 표시 · hidden 모두) → 그 행의 옛 식별자 — 규칙 5 의 조건 ② · 짝의 차례
     begun = 0
     again = False                     # ② 로만 남긴 행이 있었다 — 이번 실행은 선을 처음부터 받는다
     last: dict[str, Any] = {}
@@ -695,7 +768,7 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
         counts["deleted"] += done["deleted"]
         seen.update(str(r["key"]) for r in items if r.get("key") and not r.get("deleted"))
         # 이 쪽을 다 맞춘 **뒤에** 더한다 — 한 쪽 안에서는 옮기기가 upsert 보다 먼저라 같은 쪽에 함께 온 옛 key 는 「받았다」 가 아니다
-        got.update(str(r["key"]) for r in items if r.get("key"))
+        got.update({str(r["key"]): _old_keys(r) for r in items if r.get("key")})
         last = body
     if moved is not None:
         counts["moved"], counts["moved_waiting"] = await _settle_moved(db, type_slug, *moved)

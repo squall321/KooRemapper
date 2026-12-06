@@ -3027,3 +3027,54 @@ async def test_a_package_carrying_a_character_postgres_cannot_store_is_a_422_and
             assert await _package_files(db, sid, rid) == files and _disk_files(uid, sid, rid) == disk, field
     finally:
         await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("kind", ["finding", "part"])
+async def test_human_lines_keep_each_side_when_the_taker_row_arrives_first_in_one_receipt(db, mirror, kind):
+    """A → B 뒤 X → A 를 **한 받기**에 [A(옛 X), B(옛 A)] 차례로 받아도 A 의 사람 선은 B 로, X 의 사람 선은 A 로 간다(13절 「같은 규칙으로」 ·
+    사용자 결정 12-05 D1 — 층 1 이 A → B 를 먼저 맞추고 짝도 먼저 적는다). `finding` 은 한 소견이 두 끝을 가진 다대다(예전엔 접혀 선 하나와
+    메모를 잃었다), `part` 는 서로 다른 파트의 다대일(적대 검토 RVQ1 b1)."""
+    t = ulid.new().str.lower()
+    a, b, x = f"cbt:tk-a-{t}", f"cbt:tk-b-{t}", f"cbt:tk-x-{t}"
+    dst = "failure_mode" if kind == "finding" else "part"
+    sa, sx = ("finding/7", "finding/7") if kind == "finding" else ("part/5", "part/6")
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, dst, {"key": a}, {"key": x})
+        assert (await br.confirm(db, rep, src_key=sx, dst_key=x, by="o", note="X 의 선"))["ok"]
+        assert (await br.confirm(db, rep, src_key=sa, dst_key=a, by="o", note="A 의 선"))["ok"]
+        await _core(db, dst, {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"},
+                    {"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T4"})
+        got = await onto_svc.reflect_after_sync(db)
+        human = {(k, d): (e.properties or {}).get("note") for (k, d), e in (await _lines(db, rep.id)).items()
+                 if (e.properties or {}).get("basis") == "human"}
+        assert human == {(sa, b): "A 의 선", (sx, a): "X 의 선"}, (human, got.get("bridge_ends_error"))
+    finally:
+        await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+async def test_a_human_line_on_a_reused_name_stays_when_everything_is_received_again(db, mirror):
+    """A → B · X → A 를 받고 반영한 뒤 허브가 X 를 다시 쓰고 사람이 재사용 X 로 선을 확정한다. 처음부터 받기가 [B(옛 A) · A(옛 X) · X] 를 다시
+    보내도(달라진 것 없음) 그 선은 X 에 남는다 — 층 1 이 이미 받은 사실로 짝을 다시 세지 않는다(사용자 결정 12-05 D1 · 적대 검토 RVQ1 b3)."""
+    t = ulid.new().str.lower()
+    a, b, x = f"cbt:tk-a-{t}", f"cbt:tk-b-{t}", f"cbt:tk-x-{t}"
+    u, rep = await _make(db)
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a}, {"key": x})
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _core(db, "part", {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"})
+        await onto_svc.reflect_after_sync(db)
+        await _core(db, "part", {"key": x, "label": "다시 쓴 X", "updated_at": "T4"})
+        assert (await br.confirm(db, rep, src_key="part/6", dst_key=x, by="o", note="다시 쓴 X 의 선"))["ok"]
+        await onto_svc.reflect_after_sync(db)
+        await _core(db, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"},
+                    {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"},
+                    {"key": x, "label": "다시 쓴 X", "updated_at": "T4"})
+        await onto_svc.reflect_after_sync(db)
+        assert [d for (k, d) in await _lines(db, rep.id) if k == "part/6"] == [x], "다시 받은 전량에 다시 쓴 X 의 사람 선이 옮겨졌다"
+    finally:
+        await _drop(db, u)
