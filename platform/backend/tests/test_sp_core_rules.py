@@ -417,14 +417,17 @@ async def test_rule5_in_one_page_the_rename_that_freed_a_key_goes_before_the_tak
 async def test_rule5_in_one_pull_the_rename_that_freed_a_key_counts_before_the_taker_across_pages(db, slug):
     """같은 꼴이 쪽을 넘겨 오면(1쪽 A(옛 X) · 2쪽 B(옛 A)) 차례를 바꿀 수 없다 — 짝 A → B 를 앞 쪽에서 받은 X → A 의 처음 받은 때 **바로 앞**
     으로 찍어 반영이 A → B 를 먼저 돌게 한다(사용자 결정 12-05 D1). 객체 행은 남는 꼴이다 — 1쪽에서 A 가 아직 있어 X 의 행이 남고(조건 ①),
-    2쪽의 B 는 A 를 이번 받기에서 받아 새로 들어간다(조건 ② — 그 받기는 선을 처음부터 받는다). 처음부터 받기의 정리까지 X 가 남는다."""
+    2쪽의 B 는 A 를 이번 받기에서 받아 새로 들어간다(조건 ② — 그 받기는 선을 처음부터 받는다). 처음부터 받기의 정리까지 X 가 남는다.
+    쪽마다 굳히는 받기(plm_sync — 굳기 앞에 그 쪽의 짝을 다시 찍는다)로 돌린다 — 바로 앞으로 찍은 짝은 다시 찍지 않아야 차례가 산다."""
+    from app.worker.plm_sync import _CommitBeforeCall
     await _sync(db, _Hub(slug, pages=[_page([_row("A", label="원래 A"), _row("X", label="원래 X")])]), slug)
     await db.commit()
-    got = await _sync(db, _Hub(slug, pages=[
+    hub = _Hub(slug, pages=[
         _page([_row("A", label="X 였던 것", renamed_from="X", previous_keys=["X"], updated_at="2026-12-01T00:00:00Z")],
               as_of=None, next_="c2"),
         _page([_row("B", label="원래 A", renamed_from="A", previous_keys=["A"], updated_at="2026-12-02T00:00:00Z")],
-              as_of="T2")]), slug)
+              as_of="T2")])
+    got = await sync_all(db, _CommitBeforeCall(_client(hub), db), types=[slug])
     await db.commit()
     ledger = await _ledger(db, slug)
     assert _to_keys(ledger) == {"A": "B", "X": "A"}, _to_keys(ledger)
@@ -445,6 +448,38 @@ async def test_rule5_a_truncated_history_still_carries_the_older_pairs_of_the_sa
     got = await _ledger(db, slug)
     assert _to_keys(got) == {"A": "C", "B": "C"} and got["A"][1] == first["A"][1], got
     assert set((await _objects(db, slug))["C"].previous_keys) == {"A", "B"}
+
+
+
+async def test_rule5_a_new_pair_is_stamped_again_when_the_receive_commits_not_at_a_savepoint(db, slug):
+    """받기가 찍은 짝은 그 트랜잭션이 굳기 바로 앞에 한 번 더 찍는다 — 그 사이(남에게 아직 안 보이는 창) 옛 key 로 확정한 것도 다음 반영이
+    따라가게(적대 검토 RVQ3 · 권고 (가)). 반영 안의 저장점(begin_nested)이 풀릴 때는 찍지 않는다."""
+    from app.runner.sp_core import save_rows
+    await _rows(db, slug, {"key": "A"})
+    await save_rows(db, slug, [{"key": "B", "status": "active", "updated_at": "T2", "renamed_from": "A", "previous_keys": ["A"]}])
+    first = (await _ledger(db, slug))["A"][1]
+    async with db.begin_nested():
+        await db.execute(select(1))
+    assert (await _ledger(db, slug))["A"][1] == first, "저장점이 풀릴 때 다시 찍었다"
+    await db.commit()
+    again = (await _ledger(db, slug))["A"][1]
+    assert again > first, ("굳기 앞에 다시 찍지 않았다", first, again)
+    await _rows(db, slug, {"key": "B", "label": "고침", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T3"})
+    assert (await _ledger(db, slug))["A"][1] == again, "다시 받은 것(새 사실 아님)을 굳을 때 또 찍었다"
+
+
+async def test_rule5_a_stamp_rolled_back_does_not_touch_the_pair_at_a_later_commit(db, slug):
+    """되감은 트랜잭션이 찍었던 짝은 뒤의 굳힘에서 다시 찍지 않는다(그 찍음은 없던 일이다)."""
+    from app.runner.sp_core import save_rows
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T3"})
+    settled = await _ledger(db, slug)
+    await save_rows(db, slug, [{"key": "D", "status": "active", "updated_at": "T4", "renamed_from": "A", "previous_keys": ["A"]}])
+    assert _to_keys(await _ledger(db, slug)) == {"A": "D"}
+    await db.rollback()
+    await _rows(db, slug, {"key": "X"})
+    assert await _ledger(db, slug) == settled, "되감은 찍음을 뒤의 굳힘이 다시 찍었다"
 
 
 @pytest.mark.parametrize("order", ["a_first", "b_first"])

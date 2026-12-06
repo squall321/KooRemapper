@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
 import ulid
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 
 from app.models import (SOURCE_HUB, ImpactReport, OntoAlias, OntoObject, OntoPreviousKey, OntoRelation,
                         Session, User)
@@ -903,6 +904,58 @@ async def test_a_full_pull_received_again_leaves_a_reuse_period_revision_where_i
         assert (await onto.renames(db, onto.TYPE_TASK, [x]))[x][0] == a, "B 를 다시 받자 X → A 짝이 X → B 로 바뀌었다"
     finally:
         await db.rollback()
+
+
+
+@pytest.mark.parametrize("when", ["before", "window", "window_late_commit"])
+async def test_a_revision_and_an_alias_confirmed_while_the_receive_is_open_follow_the_rename(db, when):
+    """과제 A → B. 받기(세션 s1)가 짝을 찍고 아직 굳기 전, 사용자(세션 s2)가 옛 key A 로 판과 별칭을 확정한다 — 그 눈에는 A 가 아직 살아 있고
+    짝도 안 보인다(`window` 는 받기보다 먼저 굳힘 · `window_late_commit` 는 받기가 굳은 뒤 굳힘 · `before` 는 대조). 다시 쓴 A 가 없으니 셋
+    다 B 로 간다(읽기 ⓑ). 받기가 굳기 바로 앞에 짝의 처음 받은 때를 다시 찍어 다음 반영이 옮긴다(적대 검토 RVQ3 · 권고 (가)). 예전엔 그
+    판 · 별칭이 처음 받은 때보다 뒤로 찍혀 영영 A 에 남았다."""
+    from app.database import SessionLocal
+    t = _tag()
+    a, b, word = f"WA-{t}", f"WB-{t}", f"ww {t}"
+    rep = _report(project=a, code="dv1")
+    s1, s2 = SessionLocal(), SessionLocal()
+    try:
+        await _task(db, a)
+        await db.commit()
+
+        async def confirm():
+            await _rev(s2, rep, a, "dv1")
+            assert (await onto.confirm_alias(s2, alias=word, key=a, by="t@x"))["ok"]
+
+        if when == "before":
+            await confirm()
+            await s2.commit()
+        await _hub(s1, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        if when != "before":
+            await asyncio.wait_for(confirm(), 8)
+            if when == "window":
+                await s2.commit()
+        await onto.reflect_after_sync(s1)
+        await s1.commit()
+        if when == "window_late_commit":
+            await s2.commit()
+        for n in (2, 3):                      # 그 뒤의 받기 둘(B 를 그대로 다시 받는다)
+            async with SessionLocal() as s:
+                await _hub(s, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": f"T{n + 1}"})
+                await onto.reflect_after_sync(s)
+                await s.commit()
+        async with SessionLocal() as s:
+            assert (await _on(s, rep.id), await _alias_key(s, word)) == ([f"{b}@dv1"], b), when
+    finally:
+        for s in (s1, s2):
+            await s.rollback()
+            await s.close()
+        await db.rollback()
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoRelation).where(or_(OntoRelation.dst_key.like(f"%{t}%"), OntoRelation.src_key == rep.id)))
+            await s.execute(delete(OntoAlias).where(OntoAlias.alias == word))
+            await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.like(f"%{t}%")))
+            await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
+            await s.commit()
 
 
 async def test_a_renamed_model_is_followed_in_the_revision(db):

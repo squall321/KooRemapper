@@ -23,11 +23,12 @@ DynaForge 사정 셋(계획 `docs/01-plan/features/sp-receive-1030.plan.md`) —
 from __future__ import annotations
 
 import asyncio
+import weakref
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 import httpx
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, event, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models import (
@@ -346,6 +347,42 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     return moved, kept, taken
 
 
+_STAMPED = "sp_core.stamped"     # 세션 info — (이 트랜잭션, 이 트랜잭션이 처음 받은 때를 찍은 짝들)
+
+
+def _stamped_now(db, type_slug: str, old: str) -> None:
+    """이 트랜잭션이 짝 (type_slug, old) 의 처음 받은 때를 찍었다고 적는다 — 굳기 바로 앞에 다시 찍는다(`_restamp_before_commit`)."""
+    sync = db.sync_session
+    if not db.info.get("sp_core.restamp_hook"):
+        event.listen(sync, "before_commit", _restamp_before_commit)
+        db.info["sp_core.restamp_hook"] = True
+    root = sync.get_transaction()
+    held = db.info.get(_STAMPED)
+    if held is None or held[0]() is not root:
+        held = (weakref.ref(root), [])
+        db.info[_STAMPED] = held
+    if (type_slug, old) not in held[1]:
+        held[1].append((type_slug, old))
+
+
+def _restamp_before_commit(session) -> None:
+    """굳기 바로 앞 — 이 트랜잭션이 찍은 짝의 처음 받은 때를 **지금**(문장 시각)으로 다시 찍는다(적대 검토 RVQ3 · 권고 (가)).
+
+    받기가 짝을 찍고 굳기 전까지 그 짝은 남에게 안 보인다 — 그 창에 옛 key 로 확정한 판 · 별칭 · 다리 사람 선은 `keyed_now` 가 짝을 못 보고
+    지금을 찍어 처음 받은 때보다 뒤가 되고, 그 뒤 어느 반영도 옮기지 않았다(화면은 「다음 받기가 옮긴다」). 그 창의 것은 옛 key 가 아직 원래
+    것을 뜻하던 때 만든 것이다(읽기 ⓑ) — 굳는 때로 다시 찍으면 다음 반영이 옮긴다. 찍은 차례는 지킨다(먼저 찍은 것부터 한 문장씩 —
+    한 받기 안의 짝 차례). 저장점(begin_nested)이 풀릴 때는 돌지 않는다. 쪽마다 굳히는 받기(plm_sync)는 쪽마다 그 쪽의 짝을 다시 찍는다."""
+    if session.in_nested_transaction():
+        return
+    held = session.info.pop(_STAMPED, None)
+    if not held or held[0]() is not session.get_transaction():
+        return
+    for type_slug, old in session.execute(select(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).where(
+            tuple_(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).in_(held[1])).order_by(OntoPreviousKey.seen_at)).all():
+        session.execute(update(OntoPreviousKey).where(
+            OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(seen_at=func.clock_timestamp()))
+
+
 async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: list[str], history: set[str],
                         got: Mapping[str, list[str]] | None) -> None:
     """옛 → 새 짝을 `onto_previous_keys` 에 적는다(규칙 5 · 층 2 가 다른 곳에 남은 옛 값을 푼다).
@@ -356,19 +393,24 @@ async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: li
     시각(clock_timestamp)이다 — 한 트랜잭션 안에서도 앞뒤가 갈린다.
     ★한 받기 안에서 옛 key 가 같은 받기의 앞 쪽에서 받은 다른 행의 새 key 이면(X → A 를 받은 뒤 A → B 가 온다) 이 짝을 그 짝보다 **먼저**
     둔다 — 그 짝의 처음 받은 때 바로 앞으로 찍는다(사용자 결정 12-05 D1). 반영은 받은 차례로 옮기므로 A → B 가 먼저 돌아야 X 의 것이 A 로
-    올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `save_rows` 가 맞춘다."""
+    올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `save_rows` 가 맞춘다.
+    ★지금으로 찍은 짝은 그 트랜잭션이 굳기 바로 앞에 한 번 더 찍는다(`_restamp_before_commit` — 그 창에 옛 key 로 확정한 것도 따라간다)."""
     have = {o: (k, at) for o, k, at in (await db.execute(select(
         OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
         OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key.in_(fresh)))).all()}
     for old in fresh:
         stamp: Any = func.clock_timestamp()
+        fresh_stamp = True
         if got is not None and got.get(old):
             first = (await db.execute(select(func.min(OntoPreviousKey.seen_at)).where(
                 OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.key == old,
                 OntoPreviousKey.old_key.in_(list(got[old]))))).scalar_one_or_none()
             if first is not None:
-                stamp = first - timedelta(microseconds=1)
+                stamp, fresh_stamp = first - timedelta(microseconds=1), False
         was = have.get(old)
+        if was is None or not (was[0] == key or was[0] in olds):
+            if fresh_stamp:
+                _stamped_now(db, type_slug, old)
         if was is None:
             stmt = pg_insert(OntoPreviousKey).values(type_slug=type_slug, old_key=old, key=key, seen_at=stamp)
             await db.execute(stmt.on_conflict_do_update(index_elements=["type_slug", "old_key"],

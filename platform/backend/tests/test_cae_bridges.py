@@ -3078,3 +3078,53 @@ async def test_a_human_line_on_a_reused_name_stays_when_everything_is_received_a
         assert [d for (k, d) in await _lines(db, rep.id) if k == "part/6"] == [x], "다시 받은 전량에 다시 쓴 X 의 사람 선이 옮겨졌다"
     finally:
         await _drop(db, u)
+
+
+@ON_SESSION_LOOP
+@pytest.mark.parametrize("when", ["before", "window"])
+async def test_a_human_line_confirmed_while_the_receive_is_open_follows_the_rename(db, mirror, when):
+    """코어 part A → B. 받기(세션 s1)가 짝을 찍고 아직 굳기 전에 사람이(세션 s2) A 로 선을 확정 · 굳힌다 — 그 눈에는 A 가 살아 있다. 다시
+    쓴 A 가 없으니 그 선은 B 로 간다(13절 「같은 규칙으로」 + 읽기 ⓑ). 받기가 굳기 바로 앞에 짝의 처음 받은 때를 다시 찍어 다음 반영이
+    옮긴다(적대 검토 RVQ3 · 권고 (가)). 예전엔 그 선이 영영 A 에 남고 보기가 「다음 받기가 옮긴다」 를 보였다."""
+    import asyncio
+
+    from app.database import SessionLocal
+    t = ulid.new().str.lower()
+    a, b = f"cbt:rw-a-{t}", f"cbt:rw-b-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    s1, s2 = SessionLocal(), SessionLocal()
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a})
+        await db.commit()
+
+        async def confirm():
+            got = await br.confirm(s2, await s2.get(ImpactReport, rid), src_key="part/5", dst_key=a, by="o", note="창에서 확정")
+            assert got["ok"], got
+
+        if when == "before":
+            await confirm()
+            await s2.commit()
+        await _core(s1, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        if when == "window":
+            await asyncio.wait_for(confirm(), 8)
+            await asyncio.wait_for(s2.commit(), 8)
+        await onto_svc.reflect_after_sync(s1)
+        await s1.commit()
+        for n in (2, 3):
+            async with SessionLocal() as s:
+                await _core(s, "part", {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": f"T{n + 1}"})
+                await onto_svc.reflect_after_sync(s)
+                await s.commit()
+        async with SessionLocal() as s:
+            assert [d for (k, d) in await _lines(s, rid) if k == "part/5"] == [b], when
+    finally:
+        for s in (s1, s2):
+            await s.rollback()
+            await s.close()
+        await _drop(db, u)
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.in_([a, b])))
+            await s.execute(delete(OntoObject).where(OntoObject.key.in_([a, b]), OntoObject.report_id.is_(None)))
+            await s.commit()
