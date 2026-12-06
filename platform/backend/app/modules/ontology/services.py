@@ -1101,7 +1101,7 @@ async def plan_task_links(db, *, limit: int | None = None, scope=None, count_kep
     if count_kept:
         target = {rid: e["task_key"] for e in plan if e["verdict"] == "links" for rid in e["reports"]}
         counts["kept_merged"] = sum(1 for rid, st in (await _link_state(db, sorted(target))).items()
-                                    if _link_verdict(target[rid], st) == "kept_merged")
+                                    if _link_verdict(st.get("rename_side") or target[rid], st) == "kept_merged")
     # ★붙은 수만 말하지 않는다. 못 붙인 수와 **이름조차 없는 리포트 수**를 같이 말한다 —
     #   그것을 빼면 "다 붙었다" 가 거짓이 된다.
     return {"counts": counts, "plan": plan, "reports_without_a_name": sorted(no_name)}
@@ -1187,6 +1187,9 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
                         관리 화면의 합친 과제 목록(`merged_tasks` — 옮긴 과제도 든다)이 그 판 · 리포트를 센다.
                         합쳐진 과제명 그대로 적힌 리포트도 같다 — 그 이름도 합친 곳으로 풀리지만(12-03 F-12) 옮기지 않는다
       `skipped_no_code` 과제는 풀렸는데 개정 코드가 없다 — 만들어 내지 않는다
+    ★이름이 허브가 바꾼 옛 과제명이고 리포트의 기계 선이 그 이름 바뀜을 처음 받기 **전에** 이어져 지금 바뀐 이름의 판에 있으면, 옛 이름을
+    바뀐 이름 쪽으로 푼다 — 다시 쓴 옛 이름(또는 그 합친 곳)으로 되가져가지 않는다(사용자 결정 12-05 D4 · `_link_state` 의 `rename_side`).
+    그 뒤(옛 이름이 바뀐 이름으로 풀리던 때) 이은 기계 선 · 사람 선은 이 테두리 밖이다.
     `report_ids` 를 주면 그 리포트만(반입 뒤 — 반입은 과제 · 별칭을 바꾸지 않아 다른 리포트의 판정은 그대로다), 비우면 전부
     (받기 뒤 — 과제 · 별칭이 바뀌면 어느 리포트든 새로 풀릴 수 있고, 지난번에 못 이은 것도 다시 본다). 받기 잠금 · 커밋은
     부르는 쪽, 리포트 행 잠금은 여기서 — 쓸 리포트만 id 차례로 잠그고 잠근 뒤 상태를 다시 읽어 가른다(`lock_reports`).
@@ -1211,8 +1214,13 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
     if not target:
         return out
 
+    def aim(rid: str, s: dict) -> str:
+        # 이름 바뀜을 처음 받기 전에 이어진 기계 선이면 옛 이름을 이름 바뀜 쪽으로 푼다 — 반영 ① 이 원래 판째 옮긴 리포트를 다시 쓴 옛 이름
+        # (또는 그 합친 곳)으로 되가져가지 않는다(사용자 결정 12-05 D4 · 적대 검토 a1). 예전엔 재사용이 나타나면 다음 자동 잇기가 가져갔다
+        return s.get("rename_side") or target[rid]
+
     def decide(rid: str, s: dict) -> str:
-        return _link_verdict(target[rid], s)
+        return _link_verdict(aim(rid, s), s)
 
     pending = []
     for rid, s in (await _link_state(db, sorted(target))).items():
@@ -1242,7 +1250,7 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
         # 되감겨 다음 받기까지 아무 리포트도 안 이어졌다(재검토 11-14 F-07)
         try:
             async with db.begin_nested():
-                got = await set_revision(db, rep, task_key=target[rid], code=s["code"], source=SOURCE_RULE)
+                got = await set_revision(db, rep, task_key=aim(rid, s), code=s["code"], source=SOURCE_RULE)
         except DBAPIError as exc:
             logger.exception("자동 잇기 — report %s 를 잇다 깨졌다(그 리포트만 되감았다)", rid)
             if len(out["refused"]) < _REFUSED_KEEP:
@@ -1280,10 +1288,12 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
     """리포트들의 **지금** 선 상태 — `{"free", "code", "live", "marked", "human", "merged", "dead"}`. 잠그기 전에 고를 때와 잠근 뒤
     다시 볼 때 같은 함수를 쓴다(잠그기 전에 본 것으로 쓰지 않는다). `human` 은 사람이 정한 판으로 이어진 선의 판 key 들, `merged` 는
     허브가 합쳤거나 다른 타입으로 옮긴 과제의 판으로 이어진 선의 판 key 들(`_revisions_of_merged_tasks`), `dead` 는 선은 살아 있는데 우리
-    판 객체가 없거나 지워진 판 key 들이다(`_dead_revisions`).
+    판 객체가 없거나 지워진 판 key 들이다(`_dead_revisions`). `rename_side` — 리포트의 이름(옛 과제명)에 이름 바뀜이 있고 이 리포트의 기계
+    선이 그 이름 바뀜을 처음 받기 **전에** 이어져(`linked_at`) 지금 바뀐 이름의 판에 있으면 그 바뀐 이름(사용자 결정 12-05 D4 — 반영이
+    옮긴 것을 자동 잇기가 다시 쓴 옛 이름으로 되가져가지 않는다).
     """
-    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set(), "dead": set()}
-          for rid in ids}
+    st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set(), "dead": set(),
+                "rename_side": None} for rid in ids}
     if not ids:
         return st
     for row in (await db.execute(select(ImpactReport.id, ImpactReport.eng_meta, ImpactReport.project_name)
@@ -1296,17 +1306,32 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
     legacy = await _manual_revisions(db, [dst for _, dst, props in edges if not (props or {}).get("link_source")])
     merged = await _revisions_of_merged_tasks(db, [dst for _, dst, _ in edges])
     dead = await _dead_revisions(db, [dst for _, dst, _ in edges])
+    pairs = await _task_renames(db, sorted({s["free"] for s in st.values() if s["free"]}))
     for src, dst, props in edges:
         st[src]["live"].add(dst)
         if dst in dead:
             st[src]["dead"].add(dst)
-        if _human_link(props, dst, legacy):         # 리포트마다 — 이 리포트의 선을 사람이 이었나(R5)
+        human = _human_link(props, dst, legacy)       # 리포트마다 — 이 리포트의 선을 사람이 이었나(R5)
+        if human:
             st[src]["human"].add(dst)
         if dst in merged:
             st[src]["merged"].add(dst)
+        renamed = pairs.get(st[src]["free"])
+        if renamed is not None and not human and dst.startswith(f"{renamed[0]}@") \
+                and _linked_before((props or {}).get("linked_at"), renamed[1]):
+            st[src]["rename_side"] = renamed[0]
     for rid in await unlinked_reports(db, ids):
         st[rid]["marked"] = True
     return st
+
+
+def _linked_before(linked_at: Any, seen: datetime) -> bool:
+    """선을 이은 때(`linked_at` — 앱 시계의 ISO 글)가 이름 바뀜을 처음 받은 때보다 앞인가 — 못 읽으면 아니다."""
+    try:
+        at = datetime.fromisoformat(str(linked_at))
+    except (TypeError, ValueError):
+        return False
+    return at.tzinfo is not None and at < seen
 
 
 def _human_link(props: dict | None, key: str, legacy_manual: set[str]) -> bool:
