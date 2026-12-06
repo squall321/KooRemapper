@@ -1538,3 +1538,185 @@ async def test_a_task_moved_to_another_type_is_announced_and_not_moved(db):
         assert not refused["ok"] and refused["error"] == "moved_type" and there in refused["detail"], refused
     finally:
         await db.rollback()
+
+
+# ── 때 규칙의 구멍 막기(적대 검토 12-05 §2 — 고침 일꾼 시험이 못 잡던 변이 열넷을 잡는 꼴) ──────────────────────────────
+
+async def _named(db, key: str, **kw) -> None:
+    """허브 과제 한 행(바뀐 때 · 처지를 함께 준다)."""
+    await _hub(db, onto.TYPE_TASK, {"key": key, "label": f"과제 {key}", **kw})
+
+
+async def _ledger_like(db, t: str, type_slug: str | None = None) -> dict:
+    return {o: (k, at) for o, k, at in (await db.execute(select(
+        OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
+        OntoPreviousKey.type_slug == (type_slug or onto.TYPE_TASK), OntoPreviousKey.old_key.like(f"%{t}%")))).all()}
+
+
+async def _retired(db, rep, task_key: str, code: str, then: str) -> None:
+    """기계 판(`rule`)을 만들고 그 리포트를 같은 과제의 다른 판에 사람이 확정해 기계 판을 걷게 한다(`_retire_if_empty`)."""
+    got = await onto.set_revision(db, rep, task_key=task_key, code=code, source="rule")
+    assert got["ok"], got
+    await _rev(db, rep, task_key, then)
+    o = await _rev_obj(db, f"{task_key}@{code}")
+    assert o is not None and o.deleted, "기계 판이 걷히지 않았다 — 시험 전제가 틀렸다"
+
+
+@pytest.mark.parametrize("shape", ["rename_in", "fold_into_reuse_made"])
+async def test_a_revision_moved_in_from_a_merged_task_counts_from_the_move(db, shape):
+    """읽기 ⓐ — 합친 과제 옮기기로 재사용 A 에 온 X 의 판 · 별칭은 **옮겨 온 때**에 지금 key 를 얻었다(옮길 때 그때를 찍는다). 그 뒤 재사용
+    A 가 잠깐 안 보여도 B 로 가지 않는다. `fold_into_reuse_made` — 재사용 A 에 같은 코드의 판이 이미 있어 접힌다(적대 검토 q16 — 변이
+    「옮긴 판 · 별칭에 때를 안 찍음」)."""
+    t = _tag()
+    a, b, x = f"QA-{t}", f"QB-{t}", f"QX-{t}"
+    wx = f"wx {t}"
+    try:
+        await _named(db, a)
+        await _named(db, x)
+        rx = _report(project=x, code="dv2")
+        await _rev(db, rx, x, "dv2")
+        assert (await onto.confirm_alias(db, alias=wx, key=x, by="t@x"))["ok"]
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        await _named(db, a, updated_at="T3")                                 # 허브가 A 를 다시 쓴다
+        if shape == "fold_into_reuse_made":
+            await _rev(db, _report(project=a, code="dv2"), a, "dv2")         # 재사용 A 의 같은 코드 판
+        await _hub(db, onto.TYPE_TASK, {"key": x, "deleted": True, "merged_into": a, "updated_at": "T4"})
+        moved = await onto.move_merged_task(db, x, by="admin@x")
+        assert moved["ok"] and await _on(db, rx.id) == [f"{a}@dv2"], moved
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "hidden": True, "updated_at": "T5"}])
+        await onto.reflect_after_sync(db)
+        assert await _on(db, rx.id) == [f"{a}@dv2"], "옮겨 온 판이 재사용 A 의 깜박임에 B 로 갔다"
+        assert await _alias_key(db, wx) == a, "옮겨 온 별칭이 재사용 A 의 깜박임에 B 로 갔다"
+    finally:
+        await db.rollback()
+
+
+async def test_the_boundary_of_the_time_rule(db):
+    """경계 — 판이 지금 key 를 얻은 때(`keyed_at`)가 짝의 처음 받은 때와 **같으면** 남고(엄격한 앞), 1µs 앞이면 따라간다. `keyed_at` 이 비면
+    만든 때(`synced_at`)로 본다(0034 를 올린 뒤 재기동 전에 옛 코드가 만든 판 — 적대 검토 q18)."""
+    from datetime import timedelta
+    t = _tag()
+    a, b = f"QA-{t}", f"QB-{t}"
+    try:
+        await _named(db, a)
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _named(db, a, updated_at="T3")
+        seen = (await _ledger_like(db, t))[a][1]
+        reps = {c: _report(project=a, code=c) for c in ("dv1", "dv2", "dv3", "pv1")}
+        for c, r in reps.items():
+            await _rev(db, r, a, c)
+        stamp = {"dv1": seen, "dv2": seen - timedelta(microseconds=1), "dv3": None, "pv1": None}
+        made = {"dv3": seen - timedelta(seconds=5), "pv1": seen + timedelta(seconds=5)}
+        for c in reps:
+            await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_REVISION, OntoObject.key == f"{a}@{c}")
+                             .values(keyed_at=stamp[c], **({"synced_at": made[c]} if c in made else {})))
+        await onto.reflect_after_sync(db)
+        where = {c: await _on(db, r.id) for c, r in reps.items()}
+        assert where == {"dv1": [f"{a}@dv1"], "dv2": [f"{b}@dv2"], "dv3": [f"{b}@dv3"], "pv1": [f"{a}@pv1"]}, where
+    finally:
+        await db.rollback()
+
+
+async def test_the_renames_of_one_type_do_not_leak_into_another(db):
+    """짝의 꼴 — 같은 글자의 이름 바뀜이 다른 타입에서 일어나도 과제의 짝 · `renames` 에는 없다(적대 검토 p07 — 변이 「renames 가 타입을 안
+    가린다」). 여럿을 한 번에 · 두 걸음 · 돌아옴 · 다시 바뀜의 처음 받은 때도 함께 본다."""
+    t = _tag()
+    k = lambda s: f"{s}-{t}"                                                    # noqa: E731
+    other = f"rvq_{t[-10:]}"
+    try:
+        await _hub(db, onto.TYPE_TASK, {"key": k("M2"), "renamed_from": k("M1"), "previous_keys": [k("M0"), k("M1")], "updated_at": "T2"})
+        first = await _ledger_like(db, t)
+        assert {o: n for o, (n, _) in first.items()} == {k("M0"): k("M2"), k("M1"): k("M2")}, first
+        await _hub(db, onto.TYPE_TASK, {"key": k("S1"), "renamed_from": k("S0"), "previous_keys": [k("S0")], "updated_at": "T2"})
+        s1 = await _ledger_like(db, t)
+        await _hub(db, onto.TYPE_TASK, {"key": k("S2"), "renamed_from": k("S1"), "previous_keys": [k("S0"), k("S1")], "updated_at": "T3"})
+        s2 = await _ledger_like(db, t)
+        assert s2[k("S0")] == (k("S2"), s1[k("S0")][1]) and s2[k("S1")][1] > s2[k("S0")][1], s2
+        await _hub(db, other, {"key": k("O1"), "renamed_from": k("O0"), "previous_keys": [k("O0")], "updated_at": "T2"})
+        assert k("O0") not in await _ledger_like(db, t)
+        assert k("O0") not in await onto.renames(db, onto.TYPE_TASK, [k("O0")]), "다른 타입의 짝이 과제의 이름 바뀜으로 보였다"
+        assert k("O0") in await onto.renames(db, other, [k("O0")])
+    finally:
+        await db.rollback()
+
+
+async def test_a_retired_revision_revived_in_the_reuse_period_stays(db):
+    """A → B 를 받고 허브가 A 를 다시 쓴 뒤(재사용 기간) 사람이 걷혀 있던 A@dv1 로 확정하면 판이 되살아난다 — 지금 생긴 판이라 재사용 A 의
+    것이다. 다음 반영이 B 로 옮기지 않는다(적대 검토 h1 — 변이 「되살린 판에 때를 안 찍음」)."""
+    t = _tag()
+    a, b = f"HA-{t}", f"HB-{t}"
+    try:
+        await _named(db, a)
+        r1 = _report(project=a, code="dv1")
+        await _retired(db, r1, a, "dv1", "dv2")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await _named(db, a, label=f"다시 쓴 {a}", updated_at="T3")
+        await onto.reflect_after_sync(db)
+        r2 = _report(project=a, code="dv1")
+        await _rev(db, r2, a, "dv1")
+        await onto.reflect_after_sync(db)
+        assert (await _on(db, r1.id), await _on(db, r2.id)) == ([f"{b}@dv2"], [f"{a}@dv1"]), "재사용 기간에 되살린 판이 따라갔다"
+    finally:
+        await db.rollback()
+
+
+async def test_a_retired_revision_revived_while_the_old_name_resolves_to_the_rename_follows(db):
+    """A → B 뒤 A 를 다시 쓴 행이 없다(옛 이름이 B 로 풀린다). 옛 이름 A 로 걷힌 판을 되살리면 읽기 ⓑ 대로 이름 바뀜의 것이다 — 다음 반영이
+    B 로 옮긴다(적대 검토 h2 — 변이 「되살린 판을 keyed_now 대신 지금으로」)."""
+    t = _tag()
+    a, b = f"HA-{t}", f"HB-{t}"
+    try:
+        await _named(db, a)
+        await _retired(db, _report(project=a, code="dv1"), a, "dv1", "dv2")
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        r2 = _report(project=a, code="dv1")
+        await _rev(db, r2, a, "dv1")
+        await onto.reflect_after_sync(db)
+        assert await _on(db, r2.id) == [f"{b}@dv1"], "옛 이름이 B 로 풀리던 때 되살린 판이 A 에 남았다"
+    finally:
+        await db.rollback()
+
+
+async def test_an_alias_rebound_onto_a_name_that_was_another_tasks_old_name_stays(db):
+    """과제 2 가 B → X 로 바뀐 뒤 과제 1 이 A → B 로 바뀐다(B 는 과제 2 의 옛 이름이기도 하다). 반영 전에 사람이 A 에 붙은 별칭을 B(지금 과제
+    1)로 다시 붙이면 그 별칭은 과제 1 의 것이다 — 반영이 B → X 짝으로 X 로 끌고 가지 않는다(적대 검토 h3 — 변이 「별칭 고쳐 붙이기에 때를
+    안 찍음」)."""
+    t = _tag()
+    a, b, x = f"HA-{t}", f"HB-{t}", f"HX-{t}"
+    w = f"hw {t}"
+    try:
+        await _named(db, a)
+        await _named(db, b)
+        assert (await onto.confirm_alias(db, alias=w, key=a, by="t@x"))["ok"]
+        await _hub(db, onto.TYPE_TASK, {"key": x, "renamed_from": b, "previous_keys": [b], "updated_at": "T2"})
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T3"})
+        assert (await onto.confirm_alias(db, alias=w, key=b, by="t@x"))["ok"]
+        await onto.reflect_after_sync(db)
+        assert await _alias_key(db, w) == b, "다시 붙인 별칭이 다른 과제의 옛 이름 짝으로 끌려갔다"
+    finally:
+        await db.rollback()
+
+
+async def test_a_revision_folded_into_a_retired_one_on_another_tasks_old_name_stays(db):
+    """과제 2 의 B@dv1 은 걷혀 있다. 과제 2 가 B → X 로 바뀌고(반영), 과제 1 이 A → B 로 바뀌면 A@dv1 이 걷힌 B@dv1 에 접혀 되살린다 — 되살린
+    B@dv1 은 과제 1 의 판이다. 다음 반영이 B → X 짝으로 X 로 옮기지 않는다(적대 검토 h4 — 변이 「접혀 되살아난 판에 때를 안 찍음」)."""
+    t = _tag()
+    a, b, x = f"HA-{t}", f"HB-{t}", f"HX-{t}"
+    try:
+        await _named(db, a)
+        await _named(db, b)
+        rb = _report(project=b, code="dv1")
+        await _retired(db, rb, b, "dv1", "dv2")
+        r1 = _report(project=a, code="dv1")
+        await _rev(db, r1, a, "dv1")
+        await _hub(db, onto.TYPE_TASK, {"key": x, "renamed_from": b, "previous_keys": [b], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        await _hub(db, onto.TYPE_TASK, {"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T3"})
+        await onto.reflect_after_sync(db)
+        assert (await _on(db, r1.id), await _on(db, rb.id)) == ([f"{b}@dv1"], [f"{x}@dv2"])
+        await onto.reflect_after_sync(db)
+        assert await _on(db, r1.id) == [f"{b}@dv1"], "접혀 되살아난 판이 다른 과제의 옛 이름 짝으로 끌려갔다"
+    finally:
+        await db.rollback()
