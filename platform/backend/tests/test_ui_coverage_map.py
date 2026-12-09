@@ -144,8 +144,8 @@ def test_release_gate_no_tool_is_still_planned():
 # 시스템 화면 「웹 · MCP 대응」 표(app/modules/system/routes.py 의 _PARITY)의 web 칸이 이 대응표와 어긋나지 않는지 — 줄마다 값으로(사용자 결정
 # 12-05 밤 Q2 「표의 web 칸이 대응표와 어긋나지 않는지 보는 시험 한 항」). 줄마다 그 기능의 MCP 도구를 적는다 — 도구가 모두 화면(ui)에 이어져
 # 있으면 web 은 true, 하나도 없으면 false 여야 한다(일부만이면 줄을 나눈다). MCP 도구가 없는 줄(관리자 · 웹 전용)은 None — mcp 칸이 false 인지만
-# 본다. 도구 단위로 못 가르는 줄(도구는 화면이 있지만 그 줄이 말하는 칸을 콘솔이 안 보인다)은 PARITY_FIELDS — 그 응답 칸 이름이 콘솔 소스에
-# 모두 나와야 web 이 true 다.
+# 본다. 도구 단위로 못 가르는 줄(도구는 화면이 있지만 그 줄이 말하는 칸을 콘솔이 안 보인다)은 PARITY_FIELDS — web 이 false 면 그 응답 칸
+# 이름이 콘솔 소스에 하나도 없어야 하고, true 면 모두 있어야 한다(사용자 결정 12-09 Q3 「둘로 나눈다」).
 PARITY_SRC = ROOT / "platform" / "backend" / "app" / "modules" / "system" / "routes.py"
 PARITY_TOOLS: dict[str, list[str] | None] = {
     "세션 관리": ["create_session", "list_sessions", "get_session", "update_session", "delete_session"],
@@ -168,6 +168,7 @@ PARITY_TOOLS: dict[str, list[str] | None] = {
         "set_campaign_criteria", "set_campaign_sites", "import_part_map", "set_campaign_pair_rule"],
     "캠페인 핫스팟 자리(덱 좌표 · 각도 사이 되풀이)": ["campaign_hotspot_sites", "set_campaign_frame_offset"],
     "바뀐 것 목록(사건 커서 — 포털 공통 계약 R1)": ["list_changes"],
+    "파트 이름(*PART 제목 바꾸기)": ["rename_session_part"],
     "내 정보(whoami)": ["whoami"],
     "시스템 상태": ["system_status", "system_capabilities"],
     "허브 기준정보 보기(온톨로지)": ["ontology_types", "ontology_find", "ontology_object"],
@@ -176,7 +177,7 @@ PARITY_TOOLS: dict[str, list[str] | None] = {
     "사용자 관리(admin)": None,
 }
 PARITY_FIELDS: dict[str, tuple[str, ...]] = {
-    "덱 세션 판 · CAD 연결 · 파트 이름": ("deck_revision_label", "linked_cad", "revision_warning"),
+    "덱 세션 판 · CAD 연결": ("deck_revision_label", "linked_cad", "revision_warning"),
 }
 
 
@@ -205,7 +206,7 @@ def test_system_parity_web_column_matches_the_map():
             bad.append(f"{feat}: web true 인데 note 가 「웹 화면은 아직 없다」 고 한다")
         if feat in PARITY_FIELDS:
             shown = [f for f in PARITY_FIELDS[feat] if f in console]
-            if r["web"] is not (len(shown) == len(PARITY_FIELDS[feat])):
+            if shown != (list(PARITY_FIELDS[feat]) if r["web"] else []):
                 bad.append(f"{feat}: web {r['web']} 인데 콘솔 소스에 나오는 칸은 {shown} / {list(PARITY_FIELDS[feat])}")
             continue
         tools = PARITY_TOOLS[feat]

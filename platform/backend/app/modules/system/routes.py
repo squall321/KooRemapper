@@ -235,9 +235,11 @@ _PARITY = [
     {"feature": "바뀐 것 목록(사건 커서 — 포털 공통 계약 R1)", "web": True, "mcp": True,
      "note": "list_changes(REST GET /changes) — 세션 · 파일 · 잡 · 리포트 · 캠페인 런 · 자동 실행 · 레시피 실행 사건을 시각 차례로. "
              "게이트웨이가 묻고 이벤트로 다시 냅니다. 웹은 콘솔 알림(열려 있는 동안 커서로 이어 받습니다)"},
-    {"feature": "덱 세션 판 · CAD 연결 · 파트 이름", "web": False, "mcp": True,
-     "note": "get_session 응답의 environment · deck_revision_label · linked_cad · revision_warning(라벨 · 연결은 REST PATCH /sessions/{id}) · "
-             "rename_session_part(*PART 제목 제자리 바꾸기)"},
+    {"feature": "파트 이름(*PART 제목 바꾸기)", "web": True, "mcp": True,
+     "note": "rename_session_part(*PART 제목 제자리 바꾸기) — 웹은 파일 자세히 · 파트 연결도 표의 연필"},
+    {"feature": "덱 세션 판 · CAD 연결", "web": False, "mcp": True,
+     "note": "get_session 응답의 environment · deck_revision_label · linked_cad · revision_warning — 판 라벨 · 연결은 REST PATCH /sessions/{id} 와 "
+             "get_session 응답뿐입니다(웹 화면에는 없습니다)"},
     {"feature": "내 정보(whoami)", "web": True, "mcp": True},
     {"feature": "시스템 상태", "web": True, "mcp": True},
     {"feature": "허브 기준정보 보기(온톨로지)", "web": True, "mcp": True,
