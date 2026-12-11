@@ -446,8 +446,10 @@
 - 결정 Q2(12-05 밤 (가) · 324777c2) — 시스템 화면 「웹 · MCP 대응」 표(_PARITY)의 아홉 줄을 web true · 화면 이름으로. 새 시험
   test_ui_coverage_map::test_system_parity_web_column_matches_the_map 이 줄마다 그 기능의 MCP 도구(PARITY_TOOLS)로 web 칸을 대응표와 값으로
   견준다(앞 판 아홉 줄 빨강). 열째 줄 「덱 세션 판 · CAD 연결 · 파트 이름」 은 대응표가 도구를 화면에 잇지만 콘솔은 파트 이름만 보이고 판 라벨 ·
-  CAD 연결 · revision_warning 칸이 콘솔 소스에 없어(grep 0) 결정 문장과 어긋났다 — forks2 Q3 으로 물었고 시험은 그 줄을 칸 이름으로 잰다
-  (PARITY_FIELDS). 대응표 recipe_register note 에 씨앗 레시피 한 마디(2-5 로 참이 바뀐 문장).
+  CAD 연결 · revision_warning 칸이 콘솔 소스에 없어(grep 0) 결정 문장과 어긋났다 — forks2 Q3 으로 물었다. 결정 Q3(12-09 (가) · 0e091ede) —
+  둘로 나눠 「파트 이름(*PART 제목 바꾸기)」 은 web true(파일 자세히 · 연결도 표의 연필 — 시험은 rename_session_part 로), 「덱 세션 판 · CAD
+  연결」 은 web false · note 에 「판 라벨 · 연결은 REST PATCH /sessions/{id} 와 get_session 응답뿐」(시험은 그 세 칸 이름이 콘솔 소스에 하나도
+  없음을 PARITY_FIELDS 로 잰다 · 변이 5/5). 대응표 recipe_register note 에 씨앗 레시피 한 마디(2-5 로 참이 바뀐 문장).
 - 씨앗 레시피 「그대로」(2e1db147) — 지을 것 없음. 남이 올린 후보에 붙는 글이 씨앗(주인 없음)에서는 「시스템 관리자가 등록합니다(씨앗 레시피라
   주인이 없습니다)」 로 읽히게. e2e 한 항(임시 API 는 --lifespan off 라 하니스 `seed-recipes` 가 씨앗을 넣는다 · 뒷정리가 꼬리표 사용자가 남의
   레시피에 올린 판도 지운다). 남는 것 — 주인이 지워져 created_by 가 빈 플랫폼 레시피는 여전히 「레시피 주인」 이라 말한다(앱에 사용자 지우기
