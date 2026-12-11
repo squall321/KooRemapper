@@ -242,7 +242,7 @@ std::vector<CurCardSetBlock> cur_sectionBlocks(const std::vector<std::string>& l
 // ELFORM 을 고쳐 쓸 수 있는 섹션 묶음 — 맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL(`_TITLE` 포함)의 Card 1 줄 · 종류(0 솔리드 ·
 // 1 셸 · 2 두께 셸) · SECID · 칸 폭. 옵션 섹션(EFG · SPG · MISC · PERI · XFEM …)과 묶음을 못 가른 자리는 없다. 쓰기의 고쳐 쓰기와 elform 의
 // 「그 파트 섹션 종류」(G1-1 · 2026-12-06)가 같은 가르기를 쓴다 — 고쳐 쓸 수 없는 섹션을 「바꿨다」 고 세지 않게
-struct CurElformSection { size_t line; int kind; int secid; int w; };
+struct CurElformSection { size_t line; int kind; int secid; int w; int ef; };   // ef — 지금 Card 1 의 ELFORM(못 읽으면 0)
 std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>& lines) {
     std::vector<CurElformSection> out;
     for (const auto& blk : cur_sectionBlocks(lines)) {
@@ -250,7 +250,11 @@ std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>&
         const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
         const int kind = base == "*SECTION_SOLID" ? 0 : base == "*SECTION_SHELL" ? 1 : base == "*SECTION_TSHELL" ? 2 : -1;
         if (kind < 0) continue;
-        for (const auto& st : blk.sets) out.push_back({blk.rows[st.a + blk.t], kind, st.id, blk.w});
+        for (const auto& st : blk.sets) {
+            const size_t ln = blk.rows[st.a + blk.t];
+            const auto f = deckscan::cardFields(lines[ln], blk.w);
+            out.push_back({ln, kind, st.id, blk.w, deckscan::fieldInt(f, 1)});
+        }
     }
     return out;
 }
@@ -9528,9 +9532,12 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     }
 
     // 섹션 종류 — 주 덱에서 ELFORM 을 고쳐 쓸 수 있는 묶음(쓰기와 같은 가르기). 옵션 섹션 · 인클루드 안의 섹션은 고쳐 쓰지 못하므로 건너뛴다
-    std::map<int, int> secKind;
-    for (const auto& es : cur_elformSections(rawLines_)) secKind.emplace(es.secid, es.kind);
-    for (const auto& cp : sectionCopies_) secKind[cp.secid] = cp.kind;   // 같은 실행의 앞 op 이 지은 섹션 사본(G2) — 두 걸음이면 덱에 있다
+    std::map<int, int> secKind, secEf;   // SECID → 종류 · 지금 ELFORM
+    for (const auto& es : cur_elformSections(rawLines_)) { secKind.emplace(es.secid, es.kind); secEf.emplace(es.secid, es.ef); }
+    for (const auto& cp : sectionCopies_) {   // 같은 실행의 앞 op 이 지은 섹션 사본(G2) — 두 걸음이면 덱에 있다
+        secKind[cp.secid] = cp.kind;
+        secEf[cp.secid] = deckscan::fieldInt(deckscan::cardFields(cp.lines[cp.card1], 10), 1);
+    }
     const auto secDefs = cur_scanSectionIds(rawLines_);
 
     // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
@@ -9599,6 +9606,18 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!list.count(targetElform)) {
             skip(pid, std::string(kindKw[kind]) + " 파트다 — Vol_I " + kindKw[kind] + " 목록에 없는 ELFORM(" + tv + ")이다" +
                       (kind == 2 ? std::string("(1 · 2 · 3 · 5 · 6 · 7 만 받는다)") : std::string()));
+            continue;
+        }
+        // ★덧카드가 따라야 하는 ELFORM(사용자 결정 F4-2 (가) · 2026-12-09) — 101 ~ 105(사용자 정의 · Card 2 「NIPP NXDOF IUNF IHGF ITAJ LMC NHSV
+        //   ILOC」)와 셸 201(IGA · 다른 요소 키워드)은 Vol_I 목록 안의 수지만 그 카드를 짓지 않으므로 G1-1 의 「목록에 없는 수」 와 같이 건너뛴다.
+        //   101 ~ 105 섹션을 다른 수로 바꾸는 파트도 건너뛴다(그 덧카드를 지우지 않는다). 예전엔 ELFORM 칸만 고쳐 덧카드 없는 101 섹션 · 덧카드가
+        //   남은 1차 섹션(strict rc 1)을 냈다(δ8a M11)
+        if ((targetElform >= 101 && targetElform <= 105) || (kind == 1 && targetElform == 201)) {
+            skip(pid, "덧카드가 따라야 하는 ELFORM(" + tv + ") — elform 은 그 카드를 짓지 않는다");
+            continue;
+        }
+        if (const int cur = secEf.count(sid) ? secEf.at(sid) : 0; cur >= 101 && cur <= 105) {
+            skip(pid, "섹션이 덧카드가 따르는 ELFORM(101 ~ 105)이다 — elform 은 그 카드를 지우지 않는다");   // 까닭마다 한 줄 — 번호는 PID 로
             continue;
         }
         const Shapes s = shp.count(pid) ? shp.at(pid) : Shapes{};
