@@ -36,10 +36,12 @@ struct Scan {
 //   요소 — `*SET_SOLID`·`*SET_SHELL`·`*SET_BEAM`·`*SET_TSHELL`(목록 · `_COLUMN` 칸 1) ·
 //          `*DATABASE_HISTORY_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`(맨 키워드 · 칸 1-8) ·
 //          `*INITIAL_STRESS_SOLID`·`*INITIAL_STRESS_SHELL`(카드 세트마다 Card 1 칸 1 — 세트 길이는 NINT·NHISV·LARGE…가
-//          정한다 · 블록과 맞지 않으면 단정하지 않는다 · 2026-10-17). 위 넷의 `_SET` 은 세트 번호라 옮기지 않는다
+//          정한다 · 블록과 맞지 않으면 단정하지 않는다 · 2026-10-17) ·
+//          `*DEFINE_ELEMENT_DEATH_SOLID`·`_SHELL`·`_BEAM`·`_THICK_SHELL`(맨 키워드 · `_TITLE` — Card 1 칸 1 · 2026-12-11 · 사용자 결정 K5 (가)).
+//          위의 `_SET` 은 세트 번호라 옮기지 않는다
 //   세어만 둔다 — `_GENERATE`·`_GENERAL` 세트 · 이력 `_ID`·`_LOCAL` · 초기변형률 · 강체 강제운동 ·
 //          `*ELEMENT_MASS`(·`_NODE_SET`)의 0 아닌 PID(33-40열 — MASS 가 E16 이다) · `*ELEMENT_MASS_PART` 의 PID ·
-//          모르는 `*ELEMENT_MASS_*` 꼬리 · 서명이 안 맞는 접촉
+//          모르는 `*ELEMENT_MASS_*` 꼬리 · 서명이 안 맞는 접촉 · 제목 뒤 줄이 둘 이상인 `*DEFINE_ELEMENT_DEATH_*_TITLE` · 모르는 꼬리
 // `pidExists` — 질량 줄을 다른 읽기로 읽은 PID(넓은 칸 뒤 — 설명서 칸 · 정수 폭이 갈린다)를 셀지 정한다. 그 PID 가 덱에 있는
 // 파트일 때만 센다(지어낸 번호로 거절하지 않는다). 주지 않으면 다른 읽기의 PID 는 세지 않는다(2026-11-07).
 Scan find(const std::vector<std::string>& lines, int deckFw,

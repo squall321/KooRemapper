@@ -277,6 +277,10 @@ Cover refCover(const std::string& kw) {
         starts(kw, "*INITIAL_VELOCITY_GENERATION") || starts(kw, "*MAT_ADD_THERMAL_EXPANSION") || starts(kw, "*DEFORMABLE_TO_RIGID") ||
         starts(kw, "*INITIAL_STRAIN_SOLID") || starts(kw, "*INITIAL_STRAIN_SHELL"))
         return Cover::Scanned;
+    // 요소 죽임 — 맨 · `_TITLE` 의 칸 1(EID)은 정본(IdRefs)이 읽고 모르는 꼴은 센다. `_SET` 의 칸 1 은 SID 고 나머지 칸(TIME · BOXID · INOUT ·
+    // IDGRP · CID · PERCENT)에 절점 · 요소 · 파트 ID 가 없다(Vol_I 139544-139600 · 2026-12-11 · 사용자 결정 K5 (가) — 예전엔 표에 없어 늘 거절했다)
+    if (starts(kw, "*DEFINE_ELEMENT_DEATH"))
+        return base.size() > 4 && base.compare(base.size() - 4, 4, "_SET") == 0 ? Cover::Free : Cover::Scanned;
     if (starts(kw, "*DATABASE_HISTORY_")) {
         if (kw.size() > 4 && kw.compare(kw.size() - 4, 4, "_SET") == 0) return Cover::Free;   // 세트 ID 다
         for (const char* t : {"*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL", "*DATABASE_HISTORY_BEAM",

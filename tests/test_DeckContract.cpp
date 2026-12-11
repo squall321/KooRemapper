@@ -310,6 +310,53 @@ TEST(idrefs_질량_PID_는_33_40열에서만_센다) {
     ASSERT_EQ(idrefs::find(P, 8).notChecked, 1);
 }
 
+TEST(idrefs_요소_죽임은_Card1_칸1_이_EID) {
+    // `*DEFINE_ELEMENT_DEATH_{SOLID|SHELL|BEAM|THICK_SHELL}` — Card 1 칸 1 = EID(맨 · `_TITLE`) · `_SET` 은 SID(Vol_I 139544-139600).
+    // 2026-12-11 · 사용자 결정 K5 (가) — 예전엔 정본이 읽지도 세지도 않았다.
+    const std::vector<std::string> L = {
+        "*KEYWORD",
+        "*DEFINE_ELEMENT_DEATH_SOLID", "        11       1.0",
+        "        12       2.0",                                     // 맨 키워드는 줄마다 Card 1(쌓인 카드)
+        "*DEFINE_ELEMENT_DEATH_SHELL_TITLE", "kill shell", "        21       0.5",
+        "*DEFINE_ELEMENT_DEATH_THICK_SHELL", "        31",
+        "*DEFINE_ELEMENT_DEATH_BEAM", "        41       3.0",
+        "*DEFINE_ELEMENT_DEATH_SOLID_SET", "         5       1.0",   // SID — 옮기지도 세지도 않는다
+        "*DEFINE_ELEMENT_DEATH_SHELL_SET_TITLE", "t", "         6",
+        "*END"};
+    const auto sc = idrefs::find(L, 8);
+    ASSERT_EQ(sc.notChecked, 0);
+    ASSERT_EQ(sc.refs.size(), (size_t)5);
+    const int want[] = {11, 12, 21, 31, 41};
+    const idrefs::ElemFamily fam[] = {idrefs::ElemFamily::Solid, idrefs::ElemFamily::Solid, idrefs::ElemFamily::Shell,
+                                      idrefs::ElemFamily::TShell, idrefs::ElemFamily::Beam};
+    for (size_t k = 0; k < 5; ++k) {
+        ASSERT_TRUE(sc.refs[k].axis == idrefs::Axis::Elem);
+        ASSERT_EQ(sc.refs[k].value, want[k]);
+        ASSERT_EQ(sc.refs[k].col, 0);
+        ASSERT_EQ(sc.refs[k].width, 10);
+        ASSERT_TRUE(idrefs::elemFamily(idrefs::keywordOf(L, sc.refs[k])) == fam[k]);
+    }
+    ASSERT_TRUE(idrefs::mayReference("*DEFINE_ELEMENT_DEATH_SOLID"));
+    ASSERT_TRUE(idrefs::mayReference("*DEFINE_ELEMENT_DEATH_THICK_SHELL_SET"));
+    // `_TITLE` 은 제목 뒤 한 장만 단정한다 — 줄이 더 있으면(제목이 카드마다 오는지 모른다) · 모르는 꼬리 · 옵션 없는 맨 키워드는 센다
+    const std::vector<std::string> U = {
+        "*KEYWORD", "*DEFINE_ELEMENT_DEATH_SOLID_TITLE", "t1", "        11", "t2", "        12",
+        "*DEFINE_ELEMENT_DEATH_SOLID_FOO", "        13",
+        "*DEFINE_ELEMENT_DEATH", "        14", "*END"};
+    const auto su = idrefs::find(U, 8);
+    ASSERT_EQ(su.refs.size(), (size_t)0);
+    ASSERT_EQ(su.notChecked, 3);
+    ASSERT_EQ(su.notCheckedByKeyword.at("*DEFINE_ELEMENT_DEATH_SOLID_TITLE"), 1);
+    ASSERT_TRUE(idrefs::elemFamily("*DEFINE_ELEMENT_DEATH_SOLID_TITLE") == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamily("*DEFINE_ELEMENT_DEATH") == idrefs::ElemFamily::None);
+    // 긴 칸(LONG) 덱은 칸 20
+    const std::vector<std::string> W20 = {"*KEYWORD LONG=Y", "*DEFINE_ELEMENT_DEATH_SOLID", "                  77", "*END"};
+    const auto s20 = idrefs::find(W20, 20);
+    ASSERT_EQ(s20.refs.size(), (size_t)1);
+    ASSERT_EQ(s20.refs[0].value, 77);
+    ASSERT_EQ(s20.refs[0].width, 20);
+}
+
 // ── 격자 리더가 담지 않는 솔리드 · 티쉘 변형 — 번호 바닥이 그 EID 를 몰랐다(2026-11-07) ─────────────
 // 그때 리더는 `*ELEMENT_SOLID`·`*ELEMENT_TSHELL` 맨 이름만 메시에 담았다. 격자 밖 걸음은 「parseElementKeyword 가 supported 면
 // 리더가 담는다」고 보아 `_ORTHO` · `_H20` · `*ELEMENT_TSHELL_BETA` … 를 아무도 세지 않았다(id_floor · 조각 삽입 · 이월 적용).

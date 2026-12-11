@@ -16,7 +16,8 @@
   (`*SET_SOLID` · `*DATABASE_HISTORY_SOLID`)는 (파트 제목, 요소 절점들의 좌표 집합)으로 짝을 찾는다.
   D절(2026-10-17) — 리더가 2차 솔리드의 절점 칸을 다 읽으므로 TET10 덱도 받는다(중간절점의 소속까지 본다).
   E·F·G절(2026-10-17) — `tolerance`(줄 때만 · 같은 파트 안 하나뿐인 짝) · 인클루드로 쪼갠 덱(닫힘을 다 읽어야) ·
-  파트 감쇠·초기응력 카드(칸 자리는 정본 `IdRefs`).
+  파트 감쇠·초기응력 카드(칸 자리는 정본 `IdRefs`). 요소 죽임 `*DEFINE_ELEMENT_DEATH_*`(맨 · `_TITLE` 의 칸 1 = EID ·
+  `_SET` 은 SID — 2026-12-11 · 사용자 결정 K5 (가)) — A-8.
 
 usage: test_rebind_after_remesh.py <KooRemapper 바이너리>
 """
@@ -152,6 +153,9 @@ def main():
                 "*SET_SOLID_LIST", card(61), card(*a_eids),
                 "*DATABASE_HISTORY_SOLID", card(a_eids[0]),
                 "*CONSTRAINED_RIGID_BODIES", card(1, 2),
+                # K5(2026-12-11) — 요소 죽임의 칸 1 은 EID(맨 키워드) · `_SET` 은 SID 라 그대로
+                "*DEFINE_ELEMENT_DEATH_SOLID", card(a_eids[1]) + "       1.0",
+                "*DEFINE_ELEMENT_DEATH_SOLID_SET", card(61) + "       2.0",
                 "*END"]
         write(os.path.join(d, "ours.k"), "\n".join(ours) + "\n")
         write(os.path.join(d, "rb.yaml"), "old_deck: v1.k\nnew_deck: v2.k\nentities: ours.k\noutput: ours_rebound.k\n")
@@ -194,8 +198,8 @@ def main():
                 elif kw in ("*SET_PART_LIST", "*SET_SOLID_LIST") and l not in (card(60), card(61)):
                     mp = pmap if kw == "*SET_PART_LIST" else emap
                     exp[i] = "".join("%10d" % mp[int(l[c:c + 10])] for c in range(0, len(l), 10))
-                elif kw == "*DATABASE_HISTORY_SOLID":
-                    exp[i] = "%10d" % emap[int(l[:10])]
+                elif kw in ("*DATABASE_HISTORY_SOLID", "*DEFINE_ELEMENT_DEATH_SOLID"):
+                    exp[i] = "%10d" % emap[int(l[:10])] + l[10:]
                 elif kw == "*CONSTRAINED_RIGID_BODIES":
                     exp[i] = "%10d%10d" % (pmap[int(l[:10])], pmap[int(l[10:20])])
                 elif kw == "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID" and l == card(1, 51, 3, 0):
@@ -215,6 +219,10 @@ def main():
             check("A-7 ★v2 — 파트는 제목으로(1→5 · 2→4) · 접촉 SSTYP 3 칸 · 강체 묶음 · 요소 세트·이력은 좌표 집합으로",
                   card(pmap[1], pmap[2]) in got and card(pmap[1], 51, 3, 0) in got and
                   card(*[emap[e] for e in a_eids]) in got, [l for l in got if l.strip()[:2].isdigit()][-6:])
+            check("A-8 ★요소 죽임 *DEFINE_ELEMENT_DEATH_SOLID 의 EID 도 새 번호로(%d → %d) · _SET 의 SID 61 은 그대로(K5)"
+                  % (a_eids[1], emap[a_eids[1]]),
+                  emap[a_eids[1]] != a_eids[1] and card(emap[a_eids[1]]) + "       1.0" in got and card(61) + "       2.0" in got
+                  and "*DEFINE_ELEMENT_DEATH_SOLID" in out, [l for l in got if l.endswith(".0")][-3:])
 
         print("[B 다시 구운 파트의 사라진 자리 — 못 풀면 쓰지 않는다]")
         write(os.path.join(d, "ours_b.k"), "*KEYWORD\n*SET_NODE_LIST\n%s\n%s\n*SET_SOLID_LIST\n%s\n%s\n*END\n" % (

@@ -2322,6 +2322,8 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 > `· <키워드>(줄 L) N 곳 · 첫 줄 M · 요소 a, b …` 를 짚고 rc 1(출력 파일 없음)입니다. 족은 지운 요소마다 가립니다(솔리드 부모는 솔리드 카드 ·
 > 셸 부모는 셸 카드 — LS-DYNA 는 요소 번호를 족마다 따로 받는다). 정본이 칸 뜻을 단정하지 못한 블록이 그 족을 가리킬 수 있으면
 > (`*SET_SOLID_GENERATE` · 이력 `_ID` · 초기 변형률 …) 그것도 거절합니다(이월 적용과 같은 규칙 · 회귀 `test_removed_elem_refs.py` K-3).
+> 요소 죽임 `*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` · `_BEAM` · `_THICK_SHELL`(맨 · `_TITLE` 의 Card 1 칸 1 = EID)도 2026-12-11 부터 같은 정본이
+> 읽습니다(사용자 결정 K5 (가) — `_SET` 은 세트 번호 · 제목 뒤 줄이 둘 이상인 `_TITLE` 은 단정하지 못한 블록 · 회귀 K-5).
 
 ### 사용법
 
@@ -4850,7 +4852,8 @@ LS-DYNA 가 키워드 단계에서 멈추는 덱이다. 지금은 주 덱과 인
 닫힘을 번호 참조 정본(`parser/IdRefs`)으로 보고, 하나라도 있으면 블록마다 `· <키워드>(줄 L) N 곳 · 첫 줄 M · 요소 a, b …` 를 짚고 rc 1 로
 끝낸다(`preview: true` 도 같다). 정본이 칸 뜻을 단정하지 못한 솔리드 블록(`*SET_SOLID_GENERATE` · 이력 `_ID` · 초기 변형률 …)도 지울
 사면체를 가리키지 않는다고 증명할 수 없어 거절한다(이월 적용과 같은 규칙). 셸 카드의 같은 번호는 다른 요소라 세지 않는다. 그 카드를 남는
-요소 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다(회귀 `test_removed_elem_refs.py` K-2).
+요소 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다(회귀 `test_removed_elem_refs.py` K-2). 요소 죽임 `*DEFINE_ELEMENT_DEATH_SOLID`(맨 · `_TITLE` 의
+Card 1 칸 1 = EID)도 2026-12-11 부터 같은 정본이 읽는다(사용자 결정 K5 (가) — `_SET` 은 세트 번호 · 회귀 K-5).
 
 | 가리킨 절점 | 결과 |
 |---|---|
@@ -5468,10 +5471,12 @@ I-2).
 ★**지운 사면체를 가리키는 카드는 [WARN] 목록으로 알린다**(2026-12-05 · δ8b · 사용자 결정 H3 (가) · 회귀 `test_removed_elem_refs.py` H-1).
 산출은 메시만이라 쓰는 법대로 원본 덱의 카드를 옮겨 붙이는데, 정말 바뀐 사면체(위 「안 바뀐 사면체는 번호 그대로」 뒤 — 사라진 번호)를
 `*SET_SOLID` · `*DATABASE_HISTORY_SOLID` · `*INITIAL_STRESS_SOLID` 같은 카드가 가리키면 그 카드는 없는 요소를 가리킨다. 이제 주 덱과 인클루드
-닫힘을 번호 참조 정본(`parser/IdRefs` — `info --strict` · 이월 적용과 같은 칸 표)으로 보아 블록마다 `[WARN]   · <키워드>(줄 L) N 곳 · 첫 줄 M ·
+닫힘을 번호 참조 정본(`parser/IdRefs` — rebind · 이월 적용과 같은 칸 표)으로 보아 블록마다 `[WARN]   · <키워드>(줄 L) N 곳 · 첫 줄 M ·
 요소 a, b …` 를 말하고 산출은 쓴다(rc 0). 정본이 칸 뜻을 단정하지 못한 솔리드 블록(`*SET_SOLID_GENERATE` · `_GENERAL` · 이력 `_ID` · 초기
 변형률 …)은 블록 수만 말한다. LS-DYNA 는 요소 번호를 족마다 따로 받으므로 같은 번호를 셸 카드(`*SET_SHELL` …)가 가리키면 다른 요소라 세지
-않는다. 예전엔 아무 말도 없었다.
+않는다. 예전엔 아무 말도 없었다. 요소 죽임 `*DEFINE_ELEMENT_DEATH_SOLID`(맨 · `_TITLE` 의 Card 1 칸 1 = EID)도 2026-12-11 부터 같은 정본이
+읽는다(사용자 결정 K5 (가) — `_SET` 은 세트 번호 · 회귀 K-5). `info --strict` 는 이 정본으로 요소 번호를 보지 않는다(세트 · 파트 · 섹션 · 재질 ·
+절점 참조만 본다).
 ★**옵션 변형 블록**(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_TSHELL_BETA` · `*ELEMENT_SHELL_COMPOSITE` …)은 2026-12-04(D17 · §3.1 (s))
 부터 리더가 메시에 담아 **산출에 그 키워드 · 덧카드째 싣는다**(Card 1 · 절점 카드는 표준 꼴 · 덧카드는 원문). 리메시가 그런 사면체를 새 사면체로
 바꾸게 되면(패치에 들었다) 패치의 부모가 모두 같은 키워드 · 덧카드일 때 새 사면체가 그것을 물려받고(2026-12-04 δ7b · §3.1 (s) 표 — 그 전엔 늘
@@ -7237,7 +7242,10 @@ tolerance: 1.0e-3             # (선택 · 2026-10-17) 좌표 공차 — 주지 
 `*CONSTRAINED_NODAL_RIGID_BODY` · `*DEFINE_COORDINATE_NODES` · `*DEFINE_CURVE`(·`_TITLE`) · `*NODE`(블록 자신의 절점) ·
 (v2) `*SET_PART`·`*SET_SOLID`·`*SET_SHELL`·`*SET_BEAM`·`*SET_TSHELL`(목록·칸·ADD) · `*DATABASE_HISTORY_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`(·`_SET`) ·
 `*CONSTRAINED_RIGID_BODIES` · `*CONTACT_*` · `*DEFINE_BOX` ·
-(2026-10-17) `*DAMPING_PART_MASS`·`*DAMPING_PART_STIFFNESS`(·`_SET`) · `*INITIAL_STRESS_SOLID`·`*INITIAL_STRESS_SHELL`(·`_SET`).
+(2026-10-17) `*DAMPING_PART_MASS`·`*DAMPING_PART_STIFFNESS`(·`_SET`) · `*INITIAL_STRESS_SOLID`·`*INITIAL_STRESS_SHELL`(·`_SET`) ·
+(2026-12-11 · 사용자 결정 K5 (가)) `*DEFINE_ELEMENT_DEATH_SOLID`·`_SHELL`·`_BEAM`·`_THICK_SHELL`(·`_TITLE` · `_SET`) — Card 1 칸 1 = EID 를
+(파트 제목, 요소 절점 좌표 집합)으로 옮기고 `_SET` 은 블록의 세트 번호라 그대로다(제목 뒤 줄이 둘 이상인 `_TITLE` 은 정본이 단정하지 않아
+거절 · 예전엔 그 카드가 든 블록을 통째로 거절했다).
 
 **(2026-10-17) 파트 감쇠 · 초기응력 · 인클루드 덱 · 2차 솔리드.**
 - 파트 감쇠 — Card 1 칸 1 = PID 를 제목으로 옮긴다. `*DAMPING_PART_MASS` 는 FLAG(칸 4) = 1 이면 Card 2(STX..SRZ)가
@@ -7395,6 +7403,11 @@ PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절�
 넣기만 그 PID 에 NS 를 쓰는 `_DOF` 요소가 있으면 `opaque_elements`(그 PID — 조각 요소에 스칼라 절점을 물려줄 규칙이 없다). `*NODE_SCALAR` ·
 `_VALUE` 는 참조 없는 키워드다(NID · NDOF · 초기값뿐 — Vol_I 214753). 이 전 판은 `_DOF` 블록이 하나라도 있으면 덱을 고치는 줄을 다
 `opaque_elements` 로 거절했고, `*NODE_SCALAR` 가 있는 덱의 바꿔 넣기 · 지우기를 늘 `ref_unscanned` 로 거절했다.
+
+★**요소 죽임 `*DEFINE_ELEMENT_DEATH_*`**(2026-12-11 · 사용자 결정 K5 (가)) — 맨 키워드 · `_TITLE` 의 Card 1 칸 1(EID)을 번호 참조 정본
+(`parser/IdRefs`)이 읽는다 — 바꿔 넣거나 지우는 PID 의 요소를 가리키면 `elem_ref`. `_SET` 은 세트 번호라(칸 1 SID · 나머지 TIME · BOXID ·
+INOUT · IDGRP · CID · PERCENT 에 절점 · 요소 · 파트 ID 가 없다 — Vol_I 139544-139600) 참조 없는 키워드다. 이 전 판은 정본도 참조 없는 키워드
+표도 이 키워드를 몰라 그 카드가 든 덱의 바꿔 넣기 · 지우기를 늘 `ref_unscanned` 로 거절했다(회귀 `test_apply_carryover_plan.py` H-10).
 
 ★**바꿔 넣기와 `_ORTHO`**(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 조각 요소는 한 부모 안에 놓이지 않는다(다시 짠 메시). 그 PID 의
 솔리드가 **모두** 같은 `*ELEMENT_SOLID_ORTHO`(다른 옵션 없음)이고 A · D 가 같으면(값 대조) 그 방향을 조각 솔리드에 물려준다 — 조각의 맨

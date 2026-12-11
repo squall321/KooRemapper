@@ -21,6 +21,10 @@
        `*SET_SOLID_GENERATE` 만 → rc 1(못 푸는 꼴).
   K-3  refine(assemble · ratio 2) — 솔리드 참조 → rc 1 · 산출 없음 · 목록 · 셸 세트만 → rc 0 · 생성 세트만 → rc 1 · 단독 refine 도 rc 1 ·
        셸 판을 쪼개면 `*SET_SHELL` 참조 → rc 1(족은 지운 요소마다).
+  K-5  요소 죽임 `*DEFINE_ELEMENT_DEATH_*`(2026-12-11 · 사용자 결정 K5 (가) — 정본이 맨 · `_TITLE` 의 칸 1 을 EID 로 읽는다 · `_SET` 은 SID) —
+       tetremesh 는 [WARN] 목록에 `*DEFINE_ELEMENT_DEATH_SOLID` · `_SOLID_TITLE`(지운 사면체) · 같은 번호의 `_SHELL` · `_SOLID_SET` 은 없다 ·
+       제목 뒤 줄이 둘인 `_TITLE` 은 못 푼 블록 · refine 은 DEATH_SOLID → rc 1 · `_SHELL` · `_SOLID_SET` 만 → rc 0 · 못 푼 `_TITLE` → rc 1 ·
+       meshfix(gmsh 가 있을 때) DEATH_SOLID → rc 1 · `_SHELL` · `_SOLID_SET` 만 → rc 0. 예전엔 정본이 이 키워드를 읽지도 세지도 않아 모두 말없이 지나갔다.
 
 usage: test_removed_elem_refs.py <KooRemapper 바이너리>
 """
@@ -172,6 +176,55 @@ def main():
                       rc == 1 and not made and "*SET_SHELL(" in out and "요소 2, 3" in out, out[-500:])
             else:
                 check("셸 판 — 같은 번호의 *SET_SOLID(다른 족) → rc 0 · 산출", rc == 0 and made, out[-400:])
+
+        print("K-5  요소 죽임 *DEFINE_ELEMENT_DEATH_* — 맨 · _TITLE 의 칸 1 이 EID · _SET 은 SID")
+        death = ["*DEFINE_ELEMENT_DEATH_SOLID", "%10d%10.1f" % (gone[0], 1.0),
+                 "*DEFINE_ELEMENT_DEATH_SOLID_TITLE", "kill", "%10d%10.1f" % (gone[1], 2.0)]
+        other = ["*DEFINE_ELEMENT_DEATH_SHELL", "%10d" % gone[0],              # 셸 — 다른 족
+                 "*DEFINE_ELEMENT_DEATH_SOLID_SET", "%10d%10.1f" % (gone[0], 1.0)]   # SID — 요소 번호가 아니다
+        twotitle = ["*DEFINE_ELEMENT_DEATH_SOLID_TITLE", "t1", "%10d" % keep[0], "t2", "%10d" % keep[1]]
+        with_cards(os.path.join(d, "k.k"), os.path.join(d, "dh.k"), death + other + twotitle)
+        open(os.path.join(d, "dh.yaml"), "w").write("model: dh.k\noutput: dho.k\nbackend: localimprove\n")
+        rc, out = run(binary, d, "tetremesh", "dh.yaml")
+        warn = [l for l in out.splitlines() if l.startswith("[WARN]")]
+        check("tetremesh — rc 0 · 산출 · 「*DEFINE_ELEMENT_DEATH_SOLID(줄 L) 1 곳 · … 요소 %d」" % gone[0],
+              rc == 0 and os.path.exists(os.path.join(d, "dho.k")) and
+              any("*DEFINE_ELEMENT_DEATH_SOLID(" in l and "1 곳" in l and "요소 %d" % gone[0] in l for l in warn), out[-500:])
+        check("tetremesh — 「*DEFINE_ELEMENT_DEATH_SOLID_TITLE(줄 L) 1 곳 · … 요소 %d」(제목 뒤 Card 1)" % gone[1],
+              any("*DEFINE_ELEMENT_DEATH_SOLID_TITLE(" in l and "1 곳" in l and "요소 %d" % gone[1] in l for l in warn), "\n".join(warn))
+        check("tetremesh — 같은 번호의 *DEFINE_ELEMENT_DEATH_SHELL(다른 족) · _SOLID_SET(SID) 은 목록에 없다",
+              not any("DEATH_SHELL" in l or "DEATH_SOLID_SET" in l for l in warn), "\n".join(warn))
+        check("tetremesh — 제목 뒤 줄이 둘인 _TITLE 은 못 푼 블록 — 「칸 뜻을 단정하지 못한 솔리드 블록 1 개(*DEFINE_ELEMENT_DEATH_SOLID_TITLE)」",
+              any("칸 뜻을 단정하지 못한 솔리드 블록 1 개(*DEFINE_ELEMENT_DEATH_SOLID_TITLE)" in l for l in warn), "\n".join(warn))
+        dcases = (("death", death, 1), ("other", other, 0), ("twotitle", twotitle, 1))
+        for tag, cards, want_rc in dcases:
+            with_cards(os.path.join(d, "k.k"), os.path.join(d, "dr_%s.k" % tag), cards)
+            open(os.path.join(d, "dr_%s.yaml" % tag), "w").write(
+                "base_model: dr_%s.k\noutput: dro_%s\noperations:\n  - type: refine\n    ratio: 2\n" % (tag, tag))
+            rc, out = run(binary, d, "assemble", "dr_%s.yaml" % tag)
+            made = os.path.exists(os.path.join(d, "dro_%s.k" % tag))
+            if tag == "death":
+                check("refine — DEATH_SOLID · _SOLID_TITLE → rc 1 · 산출 없음 · 두 블록을 짚는다",
+                      rc == 1 and not made and "refine: 지운 요소(384 개" in out and "*DEFINE_ELEMENT_DEATH_SOLID(" in out
+                      and "*DEFINE_ELEMENT_DEATH_SOLID_TITLE(" in out, out[-500:])
+            elif tag == "other":
+                check("refine — DEATH_SHELL(다른 족) · _SOLID_SET(SID) 만 → rc 0 · 산출", rc == 0 and made, out[-400:])
+            else:
+                check("refine — 제목 뒤 줄이 둘인 _TITLE(못 푼 꼴) → rc 1 · 산출 없음",
+                      rc == 1 and not made and "*DEFINE_ELEMENT_DEATH_SOLID_TITLE" in out, out[-500:])
+        if not gmsh:
+            skip("K-5 meshfix", "gmsh 가 없다(KOOREMAPPER_GMSH)")
+        else:
+            for tag, cards, want_rc in dcases[:2]:
+                with_cards(os.path.join(d, "k.k"), os.path.join(d, "dm_%s.k" % tag), cards)
+                open(os.path.join(d, "dm_%s.yaml" % tag), "w").write("model: dm_%s.k\noutput: dmo_%s.k\npid: 1\nlc_target: 0.5\n" % (tag, tag))
+                rc, out = run(binary, d, "meshfix", "dm_%s.yaml" % tag)
+                made = os.path.exists(os.path.join(d, "dmo_%s.k" % tag))
+                if want_rc:
+                    check("meshfix — DEATH_SOLID · _SOLID_TITLE → rc 1 · 산출 없음 · 「*DEFINE_ELEMENT_DEATH_SOLID(」",
+                          rc == 1 and not made and "*DEFINE_ELEMENT_DEATH_SOLID(" in out, out[-500:])
+                else:
+                    check("meshfix — DEATH_SHELL · _SOLID_SET 만 → rc 0 · 산출", rc == 0 and made, out[-400:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

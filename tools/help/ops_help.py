@@ -290,7 +290,8 @@ operations:
           "  부모 절점 두께를 보간(사각형 쌍선형 · 삼각형 무게중심) · BETA · MCID · OFFSET 그대로. 전엔 맨 셸로 써 덧카드를 버렸다(rc 0)",
           "★쪼개 지운 부모를 가리키는 카드(*SET_SOLID · *SET_SHELL · 이력 · 초기 응력 …)가 있으면 rc 1 · 출력 없음 · 블록마다 「<키워드>(줄 L) N 곳 · 요소 …」",
           "  (2026-12-05 · 사용자 결정 K3 — 전엔 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0). 족은 지운 요소마다 · 칸 뜻을 단정하지 못한 그 족의",
-          "  블록(_GENERATE · 이력 _ID · 초기 변형률 …)도 거절 · assemble 의 type: refine 도 같다"])
+          "  블록(_GENERATE · 이력 _ID · 초기 변형률 …)도 거절 · assemble 의 type: refine 도 같다",
+          "  요소 죽임 *DEFINE_ELEMENT_DEATH_*(맨 · _TITLE 의 칸 1 = EID)도 센다(2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -539,7 +540,8 @@ quality:
           "  아무것도 안 바꾼 패치도 모두 새 번호로 끼워 그 번호를 가리키는 세트 · 이력 카드가 어긋났다",
           "지운 사면체를 가리키는 카드(*SET_SOLID · *DATABASE_HISTORY_SOLID · *INITIAL_STRESS_SOLID …)는 [WARN] 으로 블록마다 「<키워드>(줄 L) N 곳 ·",
           "  요소 …」 를 말하고 산출은 쓴다(rc 0 · 2026-12-05 · 사용자 결정 H3 — 산출은 메시만이라 원본 카드를 옮겨 붙이면 어긋난다). 칸 뜻을 단정하지",
-          "  못한 솔리드 블록은 수만 · 셸 카드의 같은 번호는 다른 요소",
+          "  못한 솔리드 블록은 수만 · 셸 카드의 같은 번호는 다른 요소 · 요소 죽임 *DEFINE_ELEMENT_DEATH_SOLID(맨 · _TITLE 의 칸 1)도",
+          "  센다(2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)",
           "쓰기 전 관문(2026-12-05) — ① 사면체 부호 부피 합이 입력과 같다(상대 1e-7 × 입력 Σ|V|) ② 셋 넘게 쓰인 면 0 ③ 패치마다 끼운 뒤 겉면이",
           "  패치 겉면 그대로 — 어긋나면 rc 1 「쓰기 전 관문 — 리메시 산출이 입력과 어긋나 쓰지 않는다(backend …): …」(산출 없음), 통과하면",
           "  「쓰기 전 관문 통과 — …」 한 줄. 입력부터 한 면을 셋 이상이 쓰는 덱도 rc 1. report_only 는 재지 않는다 · iterate 는 고른 판을 잰다",
@@ -608,7 +610,8 @@ warn_min_jac: 0.15
           "  (2026-12-04) — 섞였다 · 덧카드가 갈린다 · 2차 · 육면체 변환 옵션이면 rc 1. ORTHO 의 D = 0(BETA 각)도 물려준다(2026-12-05 — 그 전엔 rc 1)",
           "★지울 사면체를 가리키는 카드(*SET_SOLID · *DATABASE_HISTORY_SOLID · *INITIAL_STRESS_SOLID …)가 있으면 gmsh 전에 rc 1 · 출력 없음 · 블록마다",
           "  「<키워드>(줄 L) N 곳 · 요소 …」(2026-12-05 · 사용자 결정 K2 — 전엔 원문 그대로 실어 rc 0). 칸 뜻을 단정하지 못한 솔리드 블록도 거절 ·",
-          "  셸 카드의 같은 번호는 다른 요소 · preview: true 도 같다"])
+          "  셸 카드의 같은 번호는 다른 요소 · preview: true 도 같다 · 요소 죽임 *DEFINE_ELEMENT_DEATH_SOLID(맨 · _TITLE 의 칸 1)도 센다",
+          "  (2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)"])
 op("cnrb2solid", "표면·재메시", "CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환", "볼트 bolt cnrb 원통",
    "KooRemapper cnrb2solid <config.yaml>",
    needs=["examples/cnrb2solid/bolt_simple.k"],
@@ -1477,7 +1480,8 @@ range_diff: examples/rebind_entities_after_remesh/range_diff.json
           "  `info --strict` 와 같은 정본(`parser/NodeRefs`) · 2차 솔리드는 중간절점의 소속까지 본다",
           "★v2 — 파트는 `*PART` 제목으로, 요소는 (파트 제목, 요소 절점 좌표 집합)으로 옮긴다(`*SET_PART` · 접촉 SSTYP 3 ·",
           "  강체 묶음 · 요소 세트 · 요소 이력 · 파트 감쇠 `*DAMPING_PART_MASS/STIFFNESS` · 초기응력 `*INITIAL_STRESS_SOLID/SHELL`",
-          "  — 정본 `parser/IdRefs` · 초기응력은 카드 세트 길이를 NINT·NHISV·LARGE… 로 센다)",
+          "  — 정본 `parser/IdRefs` · 초기응력은 카드 세트 길이를 NINT·NHISV·LARGE… 로 센다) · 요소 죽임 `*DEFINE_ELEMENT_DEATH_*`",
+          "  (맨 · `_TITLE` 의 칸 1 = EID · `_SET` 은 세트 번호라 그대로 — 2026-12-11 · 사용자 결정 K5 · 전엔 그 카드가 든 블록을 거절했다)",
           "output 이 읽는 파일(설정 · old_deck · new_deck 과 그 인클루드 · entities · range_diff)과 같은 파일이면 rc 1 — 철자 · 링크가",
           "  달라도 같다(2026-11-07 전엔 entities 와 **문자열로만** 견줘 `./ours.k` 를 놓쳤다)"])
 op("cad_solid_merge_to_deck", "메시 편집", "StepForge 조각(.k + 대응표)을 기존 덱에 **넣는다** — 계약 대조 · 번호 이동 · coord_sha 검산",
@@ -1568,6 +1572,7 @@ output: deck_applied.k
           "  변위장의 나눠 쓴 비트도) · 바꿔 넣거나 지우는 PID 를 **절점 · 세그먼트 · 요소로** 가리키는 세트 · 접촉 · 이력 …(PID 로 건",
           "  참조는 바꿔 넣기에서 살고 지우기는 막는다) · 정본(NodeRefs · IdRefs)이 칸 뜻을 단정하지 못한 카드 · 정본이 보지도 세지도 않고",
           "  참조 없는 키워드 표(제어 · 출력 · 곡선 · 섹션 · 재질 …)에도 없는 키워드 · 풀 수 없는 방언 세트(_GENERAL …)",
+          "  (요소 죽임 *DEFINE_ELEMENT_DEATH_* 는 2026-12-11 부터 정본이 칸 1 EID 를 읽고 _SET 은 참조 없는 키워드 — 전엔 늘 ref_unscanned)",
           "  · `*PART_INERTIA` 같은 `*PART` 변형 · 판 1 의 셸 두께가 바뀐 모프(field.thickness) · morph 줄의 instead · 못 지은 조각(까닭은 보고에)",
           "  · 요소 `_TITLE` 블록(`*ELEMENT_SOLID_TITLE` · `_SHELL_TITLE` · `_TSHELL_TITLE`)에 요소가 있을 수 있는 PID 를 고치는 줄",
           "  (opaque_elements — TITLE 은 설명서 옵션이 아니라 제목 카드를 읽는지 근거가 없다 · keep 은 둔다 · StepForge 권고 D-681)",
