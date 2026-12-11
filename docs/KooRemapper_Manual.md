@@ -1600,6 +1600,7 @@ layers:
 | `interface_contact` | 층 사이 — `tied` · `czm`(`*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE` · FS = `czm_normal` · FD = `czm_shear`) · `czm_auto`(czm + 셸 층 점탄성 카드의 Prony 항과 `drop_height` 로 VC 셈). 접촉 카드는 셸 층의 계면에만 씁니다 | `tied` |
 | `czm_normal` · `czm_shear` · `layers[].czm_normal` · `layers[].czm_shear` | czm · czm_auto 의 파손 응력 [MPa] — **셸 층마다 0 보다 커야 합니다**(층 값이 없으면 op 값). 아니면 rc 1 · 산출 없음 · 층 번호와 키 이름(2026-12-05 · 사용자 결정 — 예전엔 FS · FD 0 을 rc 0 으로 썼다) | `0.0`(층 `-1` = op 값) |
 | `drop_height` | czm_auto 의 낙하 높이 [mm] — **0 보다 큰 수여야 합니다**. 없거나 0 이하이거나 수로 못 읽으면(`abc`) rc 1 · 산출 없음(2026-12-05 — 예전엔 0 으로 두어 VC 0 을 rc 0 으로 썼다) | `0.0` |
+| `layers[].material_card`(czm_auto 의 셸 층) | 점탄성 키워드(`*MAT_GENERAL_VISCOELASTIC` · `*MAT_VISCOELASTIC` · `*MAT_VISCOELASTIC_THERMAL`(`*MAT_GENERAL_VISCOELASTIC` 과 같은 꼴로 읽는다 — Card 3 의 Prony 항) — 번호 이름 `*MAT_076` · `*MAT_006` · `*MAT_175` 도 같다)면 **Prony 항(G_i > 0 · β_i > 0)이 하나는 있어야 합니다** — 하나도 못 읽으면 rc 1 · 산출 없음 · 층 번호와 키워드. 점탄성이 아닌 재질의 셸 층은 VC 0(G'' = 0)으로 쓰고 층마다 안내 한 줄 「층 N(셸) — 점탄성 카드가 아니어서 VC 0」 을 말합니다(rc 0 · 덱 그대로 — 예제 `b7_czm.yaml` 의 층 9). 쉼표 자유 형식 · 빈 칸(= 0 — GI · KI · BETAKI 등) · 긴 꼴(`*MAT_… +`) · `_MOISTURE` 도 읽습니다(2026-12-09 · THERMAL 은 12-12 · 사용자 결정 — 예전엔 항을 못 읽어도 VC 0 을 rc 0 으로 썼고 THERMAL 은 Card 1 의 PCF · EF · TREF 를 G0 · GI · BETA 로 읽었다) | — |
 
 > **`element_type` 허용값(2026-09-18 변경)**: `solid`·`tshell`·`shell` **세 값만** 받습니다. 대소문자도 구분해
 > `SOLID` 조차 거절합니다 — `[ERROR] restack: unsupported element_type 'hex' (allowed: solid, tshell, shell)` 와 함께

@@ -2714,7 +2714,38 @@ bool wildcardMatch(const std::string& pattern, const std::string& text) {
 
 struct PronyTerm { double g; double beta; };  // G_i, β_i (= 1/τ_i)
 
-// Parse *MAT_GENERAL_VISCOELASTIC or *MAT_VISCOELASTIC shear Prony terms.
+// 점탄성 키워드(키워드 토큰 — 대문자 · 칸폭 접미사 뗀 것 · 뒤 `_TITLE` 은 붙어도 된다) — 1 = *MAT_GENERAL_VISCOELASTIC 꼴(번호 이름 *MAT_076 ·
+// 선택 _MOISTURE · 같은 카드 꼴의 *MAT_VISCOELASTIC_THERMAL = *MAT_175 — 사용자 결정 J9 2026-12-12) · 2 = *MAT_VISCOELASTIC(*MAT_006) · 0 = 그 밖.
+// 번호 이름은 같은 키워드다(Vol_II 「*MAT_006 *MAT_VISCOELASTIC」 · 「*MAT_076 *MAT_GENERAL_VISCOELASTIC」 · 「*MAT_VISCOELASTIC_THERMAL *MAT_175」).
+// 같은 머리의 다른 키워드(*MAT_VISCOELASTIC_FABRIC · _LOOSE_FABRIC · _HILL_FOAM)는 0 이다(2026-12-11 — 예전엔 머리만 보아 _THERMAL 등의
+// Card 1 을 *MAT_VISCOELASTIC 의 G0 · GI · BETA 로 읽었고 번호 이름은 못 알아봐 VC 0 이었다). czm_auto 의 셸 층 검사(J8)도 이 판정을 쓴다
+int pronyKeywordKind(std::string kw) {
+    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+    if (kw == "*MAT_GENERAL_VISCOELASTIC" || kw == "*MAT_076" ||
+        kw == "*MAT_GENERAL_VISCOELASTIC_MOISTURE" || kw == "*MAT_076_MOISTURE" ||
+        kw == "*MAT_VISCOELASTIC_THERMAL" || kw == "*MAT_175") return 1;
+    if (kw == "*MAT_VISCOELASTIC" || kw == "*MAT_006") return 2;
+    return 0;
+}
+
+// 카드 줄의 칸 [skip, skip + n) 을 수로 — 공용 `deckscan::cardFields`(쉼표면 자유 형식 · 아니면 칸 폭 fw 의 고정 칸 · 칸이 어긋난 줄은
+// 공백 토큰). 빈 칸 · 모자란 뒤 칸은 0(LS-DYNA 의 빈 칸 = 0 — 예전엔 공백 토큰만 읽어 쉼표 줄 · 비운 KI · BETAKI 줄을 버렸고 가운데 빈 칸
+// (예 GI)이 있으면 뒤 칸이 당겨졌다 · 2026-12-09 ~ 11). 수로 못 읽는 칸이 있으면 false
+static bool pronyNums(const std::string& line, size_t skip, size_t n, std::vector<double>& out, int fw) {
+    const std::vector<std::string> tok = deckscan::cardFields(line, fw);
+    out.assign(n, 0.0);
+    for (size_t k = 0; k < n; ++k) {
+        if (skip + k >= tok.size() || tok[skip + k].empty()) continue;
+        try {
+            size_t used = 0;
+            out[k] = std::stod(tok[skip + k], &used);
+            if (used != tok[skip + k].size()) return false;
+        } catch (...) { return false; }
+    }
+    return true;
+}
+
+// Parse *MAT_GENERAL_VISCOELASTIC (· *MAT_VISCOELASTIC_THERMAL — 같은 꼴 · J9) or *MAT_VISCOELASTIC shear Prony terms.
 // Returns list of {gi, βi} where βi > 0 (βi=0 = G∞, skipped here).
 std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
     std::vector<PronyTerm> terms;
@@ -2722,6 +2753,8 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
     std::string line;
 
     bool isGeneral = false, isSimple = false;
+    bool moisture = false;   // *MAT_GENERAL_VISCOELASTIC_MOISTURE — Card 3(MO ALPHA BETA GAMMA MST)이 더 있고 Prony 는 Card 4 부터(Vol_II)
+    int fw = 10;             // 칸 폭 — 키워드 끝 `+` 는 긴 꼴 20
     int dataLineIdx = 0;   // lines after header/comment/title
     bool inData = false;
 
@@ -2735,8 +2768,14 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
 
         const bool kwLine = deckscan::isKeywordLine(line);   // 1열 규칙(3차 7판) — 들여 쓴 `  *MAT_…` 글은 키워드가 아니다
         const int firstIdx = upt.find("_TITLE") != std::string::npos ? -1 : 0;   // `_TITLE` — 키워드 다음 데이터 줄이 제목(카드로 세지 않는다 · 2026-12-05)
-        if (kwLine && upt.rfind("*MAT_GENERAL_VISCOELASTIC", 0) == 0) { isGeneral = true; inData = false; dataLineIdx = firstIdx; continue; }
-        if (kwLine && upt.rfind("*MAT_VISCOELASTIC", 0) == 0 && upt.rfind("*MAT_VISCOELASTIC_HILL", 0) != 0) { isSimple = true; inData = false; dataLineIdx = firstIdx; continue; }
+        const std::string kwTok = kwLine ? deckscan::kwBare(deckscan::keywordToken(line)) : std::string();
+        if (kwLine && pronyKeywordKind(kwTok) != 0) {   // 키워드 끝 `+`(`*MAT_… +`) — 그 키워드만 긴 꼴(Vol_I 「Long Format Input」 · 줄 수는 같고 칸이 20)
+            const size_t e = line.find_last_not_of(" \t\r\n");
+            fw = e != std::string::npos && line[e] == '+' ? 20 : 10;
+        }
+        if (kwLine && pronyKeywordKind(kwTok) == 1) { isGeneral = true; moisture = kwTok.find("_MOISTURE") != std::string::npos; inData = false; dataLineIdx = firstIdx; continue; }
+        if (kwLine && pronyKeywordKind(kwTok) == 2) { isSimple = true; inData = false; dataLineIdx = firstIdx; continue; }
+        if (kwLine) { isGeneral = isSimple = false; continue; }   // 다른 키워드(*MAT_ADD_… 등)의 줄은 Prony 가 아니다(2026-12-11)
         if (!isGeneral && !isSimple) continue;
         if (upt.empty() || upt[0] == '$' || deckscan::isKeywordLine(line)) continue;  // comment / next keyword
 
@@ -2747,13 +2786,12 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
             // *MAT_VISCOELASTIC: Card 1 = MID RO BULK G0 GI BETA
             // G(t) = GI + (G0-GI)*exp(-BETA*t) → single Prony term: g=(G0-GI), β=BETA
             if (dataLineIdx == 1) {
-                std::istringstream ls(line);
-                std::string mid;   // MID 는 쓰지 않는다 — restack 의 자리표(MID002)도 읽는다(2026-12-05 · 예전엔 수로 읽다 실패해 VC 0)
-                double ro, bulk, g0, gi, beta;
-                if (ls >> mid >> ro >> bulk >> g0 >> gi >> beta) {
-                    double gProny = g0 - gi;
-                    if (gProny > 0.0 && beta > 0.0)
-                        terms.push_back({gProny, beta});
+                // MID 칸(첫 칸)은 쓰지 않는다 — restack 의 자리표(MID002)도 건너뛴다(2026-12-05 · 예전엔 수로 읽다 실패해 VC 0)
+                std::vector<double> v;   // RO BULK G0 GI BETA
+                if (pronyNums(line, 1, 5, v, fw)) {
+                    double gProny = v[2] - v[3];
+                    if (gProny > 0.0 && v[4] > 0.0)
+                        terms.push_back({gProny, v[4]});
                 }
                 break; // only one data line
             }
@@ -2762,14 +2800,13 @@ std::vector<PronyTerm> parsePronyShear(const std::string& matCard) {
             // Card 1: MID RO BULK ...  (skip)
             // Card 2: LCID NT BSTART TRAMP ... (skip)
             // Card 3+: gi betai ki betaki  (Prony pairs, repeat)
-            if (dataLineIdx <= 2) continue; // skip cards 1 & 2
+            if (dataLineIdx <= (moisture ? 3 : 2)) continue; // skip cards 1 & 2 (+ Card 3 MOISTURE)
             // Parse gi betai (first two fields; ki betaki for bulk, ignored)
-            // Fields may be fixed-width or space-separated
-            std::istringstream ls(line);
-            double g, beta, ki, betaki;
-            if (ls >> g >> beta >> ki >> betaki) {
-                if (beta > 0.0 && g > 0.0)  // betai=0 → G∞, skip
-                    terms.push_back({g, beta});
+            // Fields may be fixed-width or space-separated · 쉼표 자유 형식도(pronyNums — 고정 칸이 맞으면 고정 칸으로)
+            std::vector<double> v;   // GI BETAI
+            if (pronyNums(line, 0, 2, v, fw)) {
+                if (v[1] > 0.0 && v[0] > 0.0)  // betai=0 → G∞, skip
+                    terms.push_back({v[0], v[1]});
             }
         }
     }
@@ -4496,6 +4533,24 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             const std::string at = "층 " + std::to_string(li + 1) + "(셸)";
             if (!((L.czmNormal >= 0.0 ? L.czmNormal : op.czmNormal) > 0.0)) add(at + " 의 czm_normal 이 없거나 0 이하다(층 값이 없으면 op 값)");
             if (!((L.czmShear >= 0.0 ? L.czmShear : op.czmShear) > 0.0)) add(at + " 의 czm_shear 가 없거나 0 이하다(층 값이 없으면 op 값)");
+            if (!autoVc) continue;
+            // ★J8(2026-12-09 · 사용자 결정 (다) · THERMAL 은 J9) — 점탄성 키워드 카드면 Prony 항이 있어야 하고(없으면 rc 1), 점탄성이 아닌 재질의 셸 층은 VC 0
+            //   (G'' = 0 — 셈 그대로)으로 쓰되 층마다 안내 한 줄. 카드의 재질 키워드는 첫 1열 `*MAT_` 줄(`*MAT_ADD_` 빼고)
+            std::string matKw;
+            {
+                std::istringstream cs(layerCards[li]);
+                for (std::string cl; std::getline(cs, cl);) {
+                    if (!deckscan::isKeywordLine(cl)) continue;
+                    std::string u = deckscan::kwBare(deckscan::keywordToken(cl));
+                    if (u.rfind("*MAT_", 0) == 0 && u.rfind("*MAT_ADD_", 0) != 0) { matKw = u; break; }
+                }
+            }
+            if (pronyKeywordKind(matKw) != 0) {
+                if (parsePronyShear(layerCards[li]).empty())
+                    add(at + " 의 점탄성 카드(" + matKw + ")에서 Prony 항(G_i > 0 · β_i > 0)을 하나도 못 읽었다");
+            } else {
+                infoMessages.push_back("  [czm_auto] " + at + " — 점탄성 카드가 아니어서 VC 0");
+            }
         }
         if (!bad.empty()) {
             errorMessage_ = "restack: interface_contact " + op.interfaceContact + " 가 쓰는 값이 없다 — " + bad +
