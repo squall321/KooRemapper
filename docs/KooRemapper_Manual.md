@@ -1170,6 +1170,10 @@ Options:
 같은 나눔을 쓰던 저장소 스크립트 `tests/integration/gen_tet4_bending.py` 도 2026-12-05 부터 칸의 짝 · 홀로 번갈아 짓는다 — 그 산출
 `tests/integration/3pt_bending_tet4.k` 와 거기에 matswap(`matswap_rubber.yaml`)을 건 `3pt_bending_rubber.k` 를 다시 지었다(요소 줄만 바뀌었다 ·
 한 번 쓰인 면 960 가운데 보 겉면이 아니던 624 → 0 · 회귀 G-3). 솔버로는 재지 못했다(라이선스 만료).
+다시 지은 덱을 입력으로 쓴 산출 아홉 — implicit 산출 `tests/integration/rubber_static_lv1 ~ 8/input.k` 와 map 산출
+`examples/foldable_display/foldable_mapped_tet.k` — 은 2026-12-11 에 요소 블록만 새 `3pt_bending_rubber.k` · `foldable_flat_tet.k` 의 블록으로
+갈아 끼웠다(그 밖 줄은 바이트 그대로 · 두 op 은 요소 줄을 옮기기만 해 지금 판으로 다시 돌린 산출의 요소 블록과 같다 · 겉면이 아니던 한 번 쓰인 면
+624 · 42900 → 0 · 회귀 G-3).
 `box` 하위명령은 YAML 로 직육면체 메시를 만듭니다 — 키는 **`output`(필수)**, `lx/ly/lz`, `nx/ny/nz`, `rho/E/nu`, `mid/secid/pid`, `part_title` 입니다.
 
 ```yaml
