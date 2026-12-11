@@ -326,6 +326,7 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
             continue
         history |= set(obj.previous_keys or [])
         obj.key = key
+        obj.keyed_at = func.clock_timestamp()   # 이 행이 새 key 를 지금 얻었다(아래 save_rows 의 `keyed_at` 설명)
         obj.previous_keys = [k for k in dict.fromkeys([*(obj.previous_keys or []), *olds]) if k != key]
         has_new = True
         held = held or obj
@@ -452,6 +453,18 @@ async def _cut_touching(db, type_slug: str, keys: list[str]) -> int:
     return cut
 
 
+async def _masking(db, type_slug: str, keys: list[str]) -> dict[str, bool]:
+    """그 key 들의 거울 허브 행이 지금 그 key 를 **가리나**(산 것 · 그만 쓰지 않은 것, 또는 안 보이지 않고 합쳐졌거나 옮겨진 것)."""
+    out: dict[str, bool] = {}
+    for part in _chunks(sorted(set(keys))):
+        for key, deleted, hidden, status, merged, moved in (await db.execute(select(
+                OntoObject.key, OntoObject.deleted, OntoObject.hidden, OntoObject.status, OntoObject.merged_into,
+                OntoObject.moved_to).where(OntoObject.type_slug == type_slug, OntoObject.key.in_(part),
+                                           OntoObject.source == SOURCE_HUB))).all():
+            out[key] = (not deleted and status != "deprecated") or (deleted and not hidden and bool(merged or moved))
+    return out
+
+
 def _rename_order(rows: list[dict]) -> list[dict]:
     """한 쪽 안의 이름 바뀜 차례 — 옛 식별자가 같은 쪽의 다른 행의 key 인 행을 **먼저**(X → A 와 A → B 가 함께 오면 A → B 를 먼저 — 허브에서
     먼저 일어난 일이다. 사용자 결정 12-05 D1). 그래야 원래 A 의 행이 B 로 옮겨진 뒤 X 의 행이 A 로 오고, 짝 A → B 가 X → A 보다 먼저 적혀
@@ -524,6 +537,11 @@ async def save_rows(db, type_slug: str, rows: list[dict], *, got: Mapping[str, l
             OntoObject.type_slug == type_slug, OntoObject.key.in_(list(alive)),
             OntoObject.deleted.is_(True)))).scalar_one())
     now = datetime.now(timezone.utc)
+    # 허브 행의 `keyed_at` — 이 행이 그 key 를 **가리기 시작한 때**(산 것 · 합쳐진 것 · 옮겨진 것 — 층 2 `_reused_live` 와 같은 뜻). 새로
+    # 들어올 때 · 가리지 않던 처지(지움 · 안 보임 · 그만 씀)에서 가리는 처지로 돌아올 때 지금을 찍고, 그대로 가리는 동안은 두고, 이름 바뀜으로
+    # 옮겨 오면 `_rekey` 가 찍는다. 층 2 자동 잇기가 「다시 쓴 옛 이름이 나타나기 전에 이은 기계 선」 을 가른다(사용자 결정 12-09 D4 테두리 —
+    # 다시 쓴 A 를 받은 때와 이은 때를 견준다). 예전 행은 비어 있다(층 2 는 그때 받은 때 `synced_at` 으로 본다)
+    masked_before = await _masking(db, type_slug, [*alive, *dead])
 
     def values(key: str, row: Mapping[str, Any]) -> dict[str, Any]:
         return {"type_slug": type_slug, "key": key, "label": str(row.get("label") or ""),
@@ -551,6 +569,12 @@ async def save_rows(db, type_slug: str, rows: list[dict], *, got: Mapping[str, l
             constraint="uq_onto_objects_type_key",
             set_={c: stmt.excluded[c] for c in ("label", "status", "deleted", "hidden",
                                                   "merged_into", "source", "updated_at", "synced_at")}))
+    start = [k for k, r in alive.items() if str(r.get("status") or "active") != "deprecated" and not masked_before.get(k)]
+    start += [k for k, r in dead.items() if r.get("merged_into") and not masked_before.get(k)]
+    for part in _chunks(sorted(start)):
+        await db.execute(update(OntoObject).where(
+            OntoObject.type_slug == type_slug, OntoObject.key.in_(part), OntoObject.source == SOURCE_HUB
+        ).values(keyed_at=func.clock_timestamp()))
     hidden = [r for r in rows if r.get("key") and r.get("hidden")]
     for row in hidden:
         # 규칙 4 — hidden 은 지운 것이 아니라 이 토큰으로 더 이상 안 보이는 것(소유 부서가 옮겨 감). 이름 · 칸은

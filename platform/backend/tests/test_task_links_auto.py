@@ -2183,11 +2183,15 @@ async def test_auto_linking_does_not_take_back_a_machine_link_the_rename_carried
         await db.rollback()
 
 
-@pytest.mark.parametrize("line", ["human", "after_rename"])
-async def test_auto_linking_keeps_the_rename_side_only_for_machine_links_made_before_the_rename(db, line):
-    """D4 의 테두리 — 바뀐 이름 쪽으로 푸는 것은 이름 바뀜을 처음 받기 **전에** 이어진 **기계** 선뿐이다. `human` — 사람이 확정한 선은 원래대로
-    사람 선이라 자동 잇기가 옮기지 않는다(셈은 kept_manual). `after_rename` — 이름 바뀜을 받은 뒤 옛 이름이 B 로 풀리던 때 이은 기계 선은
-    그 테두리 밖이라, 다시 쓴 A 가 나타난 뒤의 자동 잇기가 이름 풀기대로 A 로 다시 잇는다(사용자 결정 12-05 D4 문장 그대로)."""
+@pytest.mark.parametrize("line", ["human", "after_rename", "blink", "after_reuse"])
+async def test_auto_linking_keeps_the_rename_side_only_for_machine_links_made_while_the_old_name_meant_the_rename(db, line):
+    """D4 테두리(사용자 결정 12-09) — 바뀐 이름 쪽으로 푸는 것은 기계 선이고, 이름 바뀜을 처음 받기 전이나 옛 이름 A 가 아직 B 로 풀리던
+    동안(다시 쓴 A 가 그 이름을 가리기 전) 이은 것이다. 다시 쓴 A 가 그 이름을 가리기 시작한 때(거울 허브 행의 keyed_at — 층 1 이 찍는다)와
+    이은 때를 견준다(판 · 별칭의 읽기 ⓑ 와 한 규칙). `after_rename` — 이름 바뀜을 받은 뒤 「A」 가 B 로 풀리던 때 이은 선은 다시 쓴 A 가
+    나타나도 B 에 남는다. `blink` — 다시 쓴 A 가 잠깐 안 보이던 동안 이은 선도 그것이 돌아온 뒤 B 에 남는다. `human` — 사람 선은 원래대로
+    자동 잇기가 옮기지 않는다(셈은 kept_manual). `after_reuse` — 테두리 밖. 다시 쓴 A 가 그 이름을 가리기 시작한 **뒤에** 이은 것으로 적힌
+    B 의 기계 선은 이름 풀기대로 A 로 다시 잇는다 — 다시 쓴 A 를 그 뒤에 또 받아도(고침 — 받은 때 `synced_at` 만 늦어진다) 견주는 때는
+    그것이 그 이름을 가리기 시작한 때다(이은 때는 손으로 그 뒤로 적는다 — 이름 풀기로는 그 동안 B 에 잇지 않는다)."""
     t = ulid.new().str.lower()
     a, b = f"AA-{t}", f"AB-{t}"
 
@@ -2203,14 +2207,26 @@ async def test_auto_linking_keeps_the_rename_side_only_for_machine_links_made_be
             assert got["ok"], got
         await hub({"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
         await onto.reflect_after_sync(db)
-        if line == "after_rename":
+        if line == "blink":
+            await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})                       # 다시 쓴 A 가 나타났다
+            await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": a, "hidden": True, "updated_at": "T4"}])   # 잠깐 안 보인다
+        if line != "human":
             assert (await onto.auto_link_tasks(db, report_ids=[r.id]))["linked"] == 1     # 「A」 가 B 로 풀리던 때 잇는다
         assert await _linked(db, r.id) == [f"{b}@dv1"]
-        await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})
+        await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T5"})                           # 다시 쓴 A 가 (다시) 보인다
+        if line == "after_reuse":
+            edge = await _edge_of(db, r.id)
+            edge.properties = {**(edge.properties or {}), "linked_at": onto._now()}                 # 그 뒤에 이은 것으로
+            await db.flush()
+            await hub({"key": a, "label": f"다시 쓴 {a} 고침", "updated_at": "T6"})                # 다시 쓴 A 를 또 받는다
         got = await onto.auto_link_tasks(db, report_ids=[r.id])
-        if line == "human":
-            assert await _linked(db, r.id) == [f"{b}@dv1"] and got["kept_manual"] == 1, got
-        else:
-            assert await _linked(db, r.id) == [f"{a}@dv1"] and got["linked"] == 1, got
+        if line == "after_reuse":
+            assert await _linked(db, r.id) == [f"{a}@dv1"] and got["linked"] == 1, (line, got)
+            return
+        assert await _linked(db, r.id) == [f"{b}@dv1"], (line, got)
+        assert got["kept_manual" if line == "human" else "already"] == 1, (line, got)
+        later = await _rep(db, s, project=a, code="dv2")
+        await onto.auto_link_tasks(db, report_ids=[later.id])
+        assert await _linked(db, later.id) == [f"{a}@dv2"], "다시 쓴 A 가 그 이름을 가린 뒤 이은 리포트는 A 다"
     finally:
         await db.rollback()

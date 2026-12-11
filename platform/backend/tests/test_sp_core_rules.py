@@ -482,6 +482,39 @@ async def test_rule5_a_stamp_rolled_back_does_not_touch_the_pair_at_a_later_comm
     assert await _ledger(db, slug) == settled, "되감은 찍음을 뒤의 굳힘이 다시 찍었다"
 
 
+
+async def test_a_hub_row_records_when_it_started_to_hold_its_key(db, slug):
+    """거울 허브 행의 `keyed_at` 은 그 행이 그 key 를 가리기 시작한 때다(산 것 · 그만 쓰지 않은 것 · 합쳐진 것 — 층 2 `_reused_live` 와 같은
+    뜻) — 새로 들어올 때 · 가리지 않던 처지(안 보임 · 지움 · 그만 씀)에서 돌아올 때 · 이름 바뀜으로 옮겨 올 때 찍고, 그대로 가리는 동안은 둔다.
+    층 2 자동 잇기가 「다시 쓴 옛 이름이 나타나기 전에 이은 기계 선」 을 가른다(사용자 결정 12-09 D4 테두리)."""
+    async def at(key):
+        return (await _objects(db, slug))[key].keyed_at
+
+    await _rows(db, slug, {"key": "A"})
+    first = await at("A")
+    assert first is not None
+    await _rows(db, slug, {"key": "A", "label": "고침", "updated_at": "T2"})
+    assert await at("A") == first, "그대로 가리는 동안 다시 찍었다"
+    await _rows(db, slug, {"key": "A", "hidden": True, "deleted": True, "updated_at": "T3"})
+    assert await at("A") == first
+    await _rows(db, slug, {"key": "A", "label": "돌아옴", "updated_at": "T4"})
+    back = await at("A")
+    assert back > first, "안 보이다 돌아왔는데 찍지 않았다"
+    await _rows(db, slug, {"key": "A", "status": "deprecated", "updated_at": "T5"})
+    assert await at("A") == back
+    await _rows(db, slug, {"key": "A", "status": "active", "updated_at": "T6"})
+    active = await at("A")
+    assert active > back, "그만 쓰다 다시 쓰는데 찍지 않았다"
+    await _rows(db, slug, {"key": "A", "deleted": True, "merged_into": "Z", "updated_at": "T7"})
+    assert await at("A") == active, "산 것이 합쳐졌다 — 그대로 가린다"
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T8"})
+    assert await at("B") > active, "이름 바뀜으로 옮겨 온 행이 새 key 를 얻은 때를 안 찍었다"
+    await _rows(db, slug, {"key": "C", "deleted": True, "merged_into": "Z", "updated_at": "T9"},
+                {"key": "D", "deleted": True, "updated_at": "T9"}, {"key": "E", "status": "deprecated", "updated_at": "T9"})
+    assert await at("C") is not None, "합쳐진 채로 처음 온 행도 그 key 를 가린다"
+    assert await at("D") is None and await at("E") is None, "그냥 지워졌거나 그만 쓴 채로 온 행은 가리지 않는다"
+
+
 @pytest.mark.parametrize("order", ["a_first", "b_first"])
 async def test_rule5_a_swap_of_two_names_in_one_pull_is_a_shape_the_envelope_cannot_tell(db, slug, order):
     """남는 꼴(사용자 결정 12-05 D1 — 키트에 바뀌지 않는 객체 식별자를 청한다) — 두 과제가 이름을 맞바꾼다(1: A → T → B · 2: B → A)를 한 번에
