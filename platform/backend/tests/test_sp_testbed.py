@@ -1,4 +1,4 @@
-# SP 키트 2026-11-28 시험장(가짜 SP 9단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
+# SP 키트 2026-12-06 시험장(가짜 SP 9단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
 """SP `backend/app/modules/coreapi/kit/01-AI-GUIDE.md`@ab41cff §8 — 「시험장 9단계를 도는 자동 시험을 이 저장소의
 시험에 넣었다」 가 완료 조건이다. 시험장은 실제 SP 에서 일부러 만들 수 없는 상황(식별자 두 번 바뀜 · 합치기 · 안 보이게
 됨 · 오래 안 받음 · 커서 오류 · 정의 판 바뀜 · 공개 거둠 · 범위 줄어듦)을 겪게 하는 유일한 자리다.
@@ -119,6 +119,8 @@ async def test_the_receiver_passes_all_nine_testbed_steps(db, tmp_path):
             if mine is None or mine.deleted or mine.source != SOURCE_SELF or mine.properties != {"note": "사람이 이음"}:
                 failures.append(f"{info['step']}단계 — 사람이 이은 연결 P-2–V-4 를 받기가 끊거나 바꿨다"
                                 f"({None if mine is None else (mine.deleted, mine.source, mine.properties)})")
+            if [n for n in got.get("notes") or [] if "연동 키트" in n]:
+                failures.append(f"{info['step']}단계 — 시험장이 이 키트의 판({sp_core.KIT_VERSION})을 내는데 새 키트 알림을 적었다")
             if info["step"] in (6, 8):         # 8단계는 정리를 멈췄으니 6단계 뒤와 같아야 한다
                 failures += await _interface_ends(db, info["step"])
         mine = (await db.execute(select(OntoRelation).where(OntoRelation.id == made_id)
@@ -140,6 +142,52 @@ async def test_the_receiver_passes_all_nine_testbed_steps(db, tmp_path):
         if ("vendor", "V-4", SOURCE_SELF) not in shown:
             failures.append(f"보기에 사람이 이은 연결이 안 보인다 — P-2 의 공급처 {shown}")
         assert not failures, "\n\n".join(failures)
+    finally:
+        await db.rollback()
+        srv.terminate()
+        srv.wait(timeout=10)
+        if client is not None:
+            await client.close()
+
+
+# 시험장 서버를 카탈로그의 `kit_version` 만 바꿔 띄운다 — fake_sp.py 는 그 값을 인자로 받지 않는다(키트 2026-12-06 이 `World(kit_version=…)`
+# 로 두라고 한다). 서브모듈은 하위 프로세스 안에서만 import 한다(`test_external_boundary.py`)
+_LAUNCH = ("import sys, threading\n"
+           "sys.path.insert(0, sys.argv[1])\n"
+           "import fake_sp\n"
+           "world = fake_sp.World(kit_version=sys.argv[2])\n"
+           "handler = type('H', (fake_sp.Handler,), {'world': world, 'lock': threading.Lock(), 'quiet': True})\n"
+           "server = fake_sp.ThreadingHTTPServer(('127.0.0.1', 0), handler)\n"
+           "print(f'PORT={server.server_address[1]}', flush=True)\n"
+           "server.serve_forever()\n")
+
+
+@_aio
+@pytest.mark.parametrize("offered", ["2099-01-01", "same"])
+async def test_the_receiver_notes_a_newer_kit_the_testbed_hands_out(db, tmp_path, offered):
+    """키트 2026-12-06 — 시험장의 카탈로그도 `kit_version` 을 낸다. `World(kit_version="2099-01-01")` 처럼 새 판으로 두면 받기가 실행
+    알림에 한 줄 적고 그대로 받는다(1단계 결과 · 채점 끝값 그대로 — 받기는 막지 않는다). 이 키트의 판이면 적지 않는다."""
+    version = "2099-01-01" if offered != "same" else sp_core.KIT_VERSION
+    srv = subprocess.Popen([sys.executable, "-I", "-B", "-c", _LAUNCH, str(KIT / "testbed"), version],
+                           stdout=subprocess.PIPE, text=True, cwd=str(tmp_path))
+    client = None
+    try:
+        port = int(srv.stdout.readline().strip().split("=")[1])
+        base = f"http://127.0.0.1:{port}"
+        client = sp_core.SpCoreClient(base + "/api", "test-token", retry_waits=(0.0, 0.0))
+        info = _post(base + "/_step")
+        got = await sp_core.sync_all(db, client, full=info.get("run") == "처음부터")
+        dump = tmp_path / "state_1.json"
+        dump.write_text(json.dumps(await _dump(db, set(got.get("opened") or [])), ensure_ascii=False))
+        graded = subprocess.run([sys.executable, "-I", "-B", str(KIT / "testbed" / "compare.py"),
+                                 "--dump", str(dump), "--server", base], capture_output=True, text=True)
+        want = EXPECT.get(info.get("expect_status"), info.get("expect_status"))
+        assert graded.returncode == 0 and got.get("result") == want, (got.get("result"), want, graded.stdout[-800:])
+        said = [n for n in got.get("notes") or [] if "연동 키트" in n]
+        if offered == "same":
+            assert said == [], got.get("notes")
+        else:
+            assert len(said) == 1 and "2099-01-01 판" in said[0] and f"「{sp_core.KIT_VERSION} 판에서 올릴 때」" in said[0], said
     finally:
         await db.rollback()
         srv.terminate()

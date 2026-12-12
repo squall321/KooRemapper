@@ -7,7 +7,7 @@
 
 계약 —
 
-    GET /core                                   → {system, revision, as_of, types[]}
+    GET /core                                   → {system, revision, as_of, kit_version, types[]}
     GET /core/{type}?since=&cursor=&limit=      → {type_slug, as_of, since, next, items[]}
     GET /core/{type}/relations?since=&cursor=   → {…, reset, reset_reason, items[{src, relation, dst, dst_type, …}]}
     Authorization: Bearer <core:read 범위 토큰>
@@ -42,7 +42,7 @@ from app.models import (
     OntoType,
 )
 
-KIT_VERSION = "2026-11-28"
+KIT_VERSION = "2026-12-06"
 DEFAULT_TIMEOUT = 60.0
 # 규칙 11 — 연결 오류 · 429 · 5xx 는 2초 · 4초 뒤 다시(모두 세 번 시도). 시험은 (0, 0) 을 준다.
 RETRY_WAITS = (2.0, 4.0)
@@ -931,6 +931,17 @@ async def _mirror_definitions(db, catalog: Mapping[str, Any], revision: str) -> 
         OntoRelationType.source == SOURCE_HUB, OntoRelationType.slug.not_in(list(kinds) or [""])))
 
 
+def _kit_notice(catalog: Mapping[str, Any]) -> str | None:
+    """허브가 나눠 주는 연동 키트(카탈로그의 `kit_version` — 날짜)가 우리가 받은 판(`KIT_VERSION`)보다 새것이면 실행 알림 한 줄 — 같거나
+    옛 판, 또는 그 칸이 없는 옛 허브(SP 0.4.113 까지)면 None. 판은 날짜(`YYYY-MM-DD`)라 글자로 견준다. 받기는 막지 않는다(키트
+    2026-12-06 — 지시서 §5.2 · UPGRADE.md 「2026-11-28 판에서 올릴 때」 B 의 「다음 판부터 알림을 받으려면」)."""
+    theirs = str(catalog.get("kit_version") or "")
+    if not theirs or theirs <= KIT_VERSION:
+        return None
+    return (f"허브가 나눠 주는 연동 키트는 {theirs} 판입니다(DynaForge 받는 쪽은 {KIT_VERSION}) — 담당자에게 알려 새 연동 키트를 받아 "
+            f"UPGRADE.md 의 「{KIT_VERSION} 판에서 올릴 때」 절대로 받는 쪽을 맞추게 하십시오. 이번 받기는 그대로 합니다.")
+
+
 async def _remember_catalog(db, catalog: Mapping[str, Any]) -> list[str]:
     """카탈로그를 남기고 — 정의 판이 바뀌었으면 **무엇이 달라졌나**를 돌려준다(처음이면 빈 목록)."""
     revision = str(catalog.get("revision") or "")
@@ -982,6 +993,9 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
     catalog = cat["body"] or {}
     opened = [str(t.get("slug")) for t in (catalog.get("types") or []) if t.get("slug")]
     out.update(system=catalog.get("system"), revision=str(catalog.get("revision") or ""), opened=opened)
+    notice = _kit_notice(catalog)
+    if notice:
+        out["notes"].append(notice)
     changed = await _remember_catalog(db, catalog)
     out["notes"].extend(changed)
     problems: list[str] = out["problems"]

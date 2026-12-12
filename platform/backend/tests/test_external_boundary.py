@@ -129,6 +129,10 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   11-28 다른 타입으로 옮긴 타입 moved_at · moved_to — 규칙 17 · alive_wins · 시험장 9단계). 받는 쪽을 맞췄다(층 1 sp_core · 0029 moved_to ·
     #   층 2 는 사용자 결정 「합침과 같게 — 알리고 사람이 옮긴다」). StepForge 와 같은 커밋으로 가기로 했다(11-30 — 층 2 뜻은 서로 다르다).
     #   StepForge 도 10-31 같은 커밋으로 올렸다(그쪽 525be5c — 확인함). 올릴 때마다 서로 알린다(리포 CLAUDE.md).
+    #   12-11 f530538 → 8100cff(v0.4.119 · fetch 로 main 끝 확인) — 키트 2026-11-28 → 2026-12-06(카탈로그 `kit_version` — 공개 측이 새 키트를
+    #   나눠 주면 받을 때 알린다 · 받기 · 반영 그대로). 받는 쪽은 판 표시와 알림 한 줄(UPGRADE.md B 「다음 판부터 알림을 받으려면」). coreapi 는
+    #   카탈로그에 옛 이름(`previous_slugs` · `previous_keys` — ADR 0108, 판에 든다)과 열람 제한 칸 가림(ADR 0112)을 더했다 — 봉투 · 오류
+    #   코드 그대로라 받는 쪽은 규칙 6 · 12 그대로다. 정의 가져오기(importer.py)는 경고만 더했다. StepForge main 은 f530538(8e8f294d)이라 알린다.
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "f530538d9edd1797ce1a4a1b4f32f5595d663cc5" in status, status
+    assert "8100cff3f4e2a4ea3255b2f29a20a292e3f1df48" in status, status
