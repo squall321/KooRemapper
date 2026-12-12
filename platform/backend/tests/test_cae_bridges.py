@@ -3131,6 +3131,53 @@ async def test_a_human_line_confirmed_while_the_receive_is_open_follows_the_rena
 
 
 @ON_SESSION_LOOP
+@pytest.mark.parametrize("after", ["nothing", "another_call"])
+async def test_a_human_line_on_a_taker_of_the_old_name_is_not_dragged_by_the_next_receive(db, mirror, monkeypatch, own_sync_lock,
+                                                                                          after):
+    """코어 part 한 쪽에 [B(옛 A) · A(옛 X)] — A 로 확정한 사람 선은 B 로, X 로 확정한 선은 A 로 간다(사용자 결정 12-05 D1 · 13절 「같은
+    규칙으로」). 반영은 받은 것이 굳은 뒤에 돈다 — 예전엔 그 쪽 뒤에 허브를 더 부르지 않으면 받기 · 반영 · 굳기가 한 트랜잭션이라 굳기 앞
+    다시 찍기가 짝 A → B 를 반영 뒤로 늦춰, 다음 받기의 반영이 X 의 선을 B 로 끌고 갔다(적대 검토 Z1 — 판 · 별칭은 test_sp_layer2 의 같은
+    꼴). `another_call` 은 대조(허브를 한 번 더 불러 그 앞에서 굳힌다)."""
+    from test_sp_layer2 import _pages_as_sync_all, _QuietHub, _sync_on
+
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = ulid.new().str.lower()
+    a, b, x = f"cbt:zd-a-{t}", f"cbt:zd-b-{t}", f"cbt:zd-x-{t}"
+    u, rep = await _make(db)
+    rid = rep.id
+    runs: list[int] = []
+    try:
+        await svc.attach_ontology(db, rep, FIX.read_bytes())
+        await _core(db, "part", {"key": a}, {"key": x})
+        await db.commit()
+        assert (await br.confirm(db, rep, src_key="part/6", dst_key=x, by="o", note="X 의 선"))["ok"]
+        await db.commit()
+        assert (await br.confirm(db, rep, src_key="part/5", dst_key=a, by="o", note="A 의 선"))["ok"]
+        await db.commit()
+        pages = [[{"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T2"},
+                  {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"}]]
+        monkeypatch.setattr(plm_sync, "sync_all", _pages_as_sync_all("part", pages, call_after=after == "another_call"))
+        for n in (1, 2, 3):                   # 이름 바뀜을 받는 받기 · 그 뒤 빈 받기 둘
+            got = await plm_sync.sync_once(client=_QuietHub())
+            runs.append(got.get("run_id"))
+            assert got["result"] == "ok", (n, got)
+            async with SessionLocal() as s:
+                lines = await _lines(s, rid)
+                assert ([d for (k, d) in lines if k == "part/5"], [d for (k, d) in lines if k == "part/6"]) == ([b], [a]), \
+                    (n, "X 의 사람 선이 원래 A 의 이름 바뀜을 따라 B 로 끌려갔다")
+    finally:
+        await _drop(db, u)
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.in_([a, b, x])))
+            await s.execute(delete(OntoObject).where(OntoObject.key.in_([a, b, x]), OntoObject.report_id.is_(None)))
+            await s.commit()
+
+
+@ON_SESSION_LOOP
 @pytest.mark.parametrize("where", ["create", "mkdir"])
 async def test_an_attach_whose_package_place_cannot_be_made_is_an_attach_error_and_changes_nothing(db, monkeypatch, where):
     """꾸러미 자리를 만들지 못하면(디스크가 찼다 · 폴더를 못 만든다) 싣는 쓰기가 깨진 것이다 — OntoAttachError(REST 500 「싣지 못했다 — …

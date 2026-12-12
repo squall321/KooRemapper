@@ -217,7 +217,7 @@ async def full_due(now: datetime | None = None) -> bool:
 
 async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: SpCoreClient | None = None,
                     trigger: str = "worker", requested_by: str = "") -> dict:
-    """한 번 받는다(층 1 → 층 2 반영 → 커밋). 실패를 예외로 올리지 않는다 — 워커가 이것 때문에 멈추면 안 된다.
+    """한 번 받는다(층 1 → 커밋 → 층 2 반영 → 커밋). 실패를 예외로 올리지 않는다 — 워커가 이것 때문에 멈추면 안 된다.
 
     결과는 셋이다(규칙 16) — ok · needs_check · failed. 잠금이 잡혀 있으면(`LOCK_HOLDERS`) 시작하지 않고 `busy` 를 돌려준다(규칙 14).
     `client` 는 시험이 넣는다(MockTransport 를 실은 것) — 망 없이 계약을 고정하려면 필요하다.
@@ -241,6 +241,11 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
             try:
                 got = await sync_all(db, _CommitBeforeCall(client, db), types=wanted_types(), full=full,
                                      allow_shrink=allow_shrink)
+                # 받은 것을 반영 **앞에** 굳힌다 — 굳기 바로 앞에 이 트랜잭션이 찍은 옛 → 새 짝의 처음 받은 때를 굳는 때로 다시 찍는데
+                # (`sp_core._restamp_before_commit`), 반영이 같은 트랜잭션에서 먼저 돌면 반영이 옮겨 놓은 것(다시 쓴 옛 key 의 판 · 별칭 · 다리
+                # 사람 선)의 때가 늦춘 짝보다 앞이 되어 다음 받기의 반영이 그것을 바뀐 이름으로 끌고 갔다(적대 검토 Z1). 허브를 더 부르지
+                # 않고 끝난 받기(마지막 타입에 선 흐름이 없다)만 그랬다 — 부를 때마다 그 앞에서 굳힌다(`_CommitBeforeCall`).
+                await db.commit()
                 # 층 2 — 사본 표만 읽어 이 플랫폼에 반영한다(식별자 바뀜 → 우리 개정 · 별칭). 멈춘 실행도 끝까지
                 # 받은 흐름은 이미 사본에 있으므로 반영한다. ★저장점 안에서 — 반영이 깨져도 받은 것(층 1)은 남기고
                 # 「확인 필요」 로 알린다(반영 결함 하나가 받기를 영영 막으면 안 된다).
@@ -270,7 +275,8 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     got["notes"] = [*(got.get("notes") or []),
                                     f"이름이 바뀐 과제 {deferred}개의 개정을 옮기지 못하고 미뤘다 — 그 과제의 리포트 · 판을 그때 누가 "
                                     "고치고 있었다. 다음 받기가 옮긴다"]
-                # 받은 것은 **커밋한다** — 멈춘 실행도 끝까지 받은 흐름의 기준 시각은 옮겨 둔다(다음 실행이 거기서 잇는다).
+                # 반영한 것을 굳힌다 — 받은 것은 반영 앞에서 굳혔다(멈춘 실행도 끝까지 받은 흐름의 기준 시각은 그때 옮겨 두어 다음 실행이
+                # 거기서 잇는다).
                 await db.commit()
             except Exception as exc:                   # noqa: BLE001
                 await db.rollback()

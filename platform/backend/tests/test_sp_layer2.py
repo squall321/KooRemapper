@@ -959,6 +959,92 @@ async def test_a_revision_and_an_alias_confirmed_while_the_receive_is_open_follo
 
 
 
+class _QuietHub:
+    """허브를 부르는 척만 하는 손님(받기 `sync_all` 을 바꾼 시험용) — 부를 때마다 `_CommitBeforeCall` 이 먼저 커밋한다."""
+    page_size = 100
+
+    async def catalog(self) -> dict:
+        return {"ok": True, "body": {}}
+
+    async def get(self, path: str, params=None) -> dict:
+        return {"ok": True, "body": {"items": [], "next": None}}
+
+
+def _sync_on(monkeypatch) -> None:
+    """`plm_sync.sync_once` 가 돌게 설정 셋을 채우고, 받기 뒤 잇기는 아무 리포트도 잇지 않게 한다(공유 DB 의 남의 리포트)."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "sp_core_url", "http://hub.test/api")
+    monkeypatch.setattr(settings, "sp_core_token", "tok")
+    monkeypatch.setattr(settings, "sp_core_sync_sec", 600)
+    real = onto.auto_link_tasks
+
+    async def none(db_, *, report_ids=None):
+        return await real(db_, report_ids=[])
+
+    monkeypatch.setattr(onto, "auto_link_tasks", none)
+
+
+def _pages_as_sync_all(type_slug: str, pages: list[list[dict]], *, call_after: bool):
+    """받기(`sync_all`) 대신 — 부를 때마다 한 쪽을 실제 수신부(층 1)로 받는다. 정의 · 정리(처음부터 받기)는 하지 않는다 — 공유 DB 의 남의 거울
+    행을 건드리지 않게. `call_after` 면 그 쪽 뒤에 허브를 한 번 더 부른다(다음 타입 · 선 흐름 — 그 앞에서 커밋한다)."""
+    async def fake(db_, client, **kw) -> dict:
+        rows = pages.pop(0) if pages else []
+        if rows:
+            await sp_core.save_rows(db_, type_slug, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+        if call_after:
+            await client.get("/core/next_type")
+        return {"ok": True, "result": "ok", "types": {type_slug: {"rows": len(rows)}}, "relations": {}, "problems": [],
+                "notes": []}
+
+    return fake
+
+
+@pytest.mark.parametrize("after", ["nothing", "another_call"])
+async def test_the_reflect_runs_after_the_receive_commits_so_a_taker_of_the_old_name_is_not_dragged_later(
+        db, monkeypatch, own_sync_lock, after):
+    """받기 한 번의 마지막 쪽에 [B(옛 A) · A(옛 X)] — 원래 A 의 판은 B 로, X 의 판 · 별칭은 A 로 옮긴다(사용자 결정 12-05 D1). 굳기 바로 앞의
+    다시 찍기(RVQ3)가 짝의 처음 받은 때를 굳는 때로 늦추므로 반영은 받은 것이 **굳은 뒤에** 돈다 — 예전엔 그 쪽 뒤에 허브를 더 부르지 않으면
+    (`nothing` — 과제가 받는 타입의 마지막이고 선 흐름이 없다) 받기 · 반영 · 굳기가 한 트랜잭션이라, 반영이 X 의 것을 A 로 놓은 때가 늦춘 짝
+    A → B 보다 앞이 되어 다음 받기의 반영이 그것을 B 로 끌고 가 원래 A 의 판에 접었다(결과 ok · 알림 없음 — 적대 검토 Z1). 허브를 한 번 더
+    부르는 꼴(`another_call` — 그 앞에서 커밋한다)은 예전에도 맞았다(대조)."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b, x, word = f"ZA-{t}", f"ZB-{t}", f"ZX-{t}", f"zw {t}"
+    r1, r2 = _report(project=a, code="dv1"), _report(project=x, code="dv1")
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await _task(db, x)
+        await _rev(db, r1, a, "dv1")
+        await _rev(db, r2, x, "dv1")
+        assert (await onto.confirm_alias(db, alias=word, key=x, by="t@x"))["ok"]
+        await db.commit()
+        pages = [[{"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T2"},
+                  {"key": a, "label": "X 였던 것", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"}]]
+        monkeypatch.setattr(plm_sync, "sync_all", _pages_as_sync_all(onto.TYPE_TASK, pages, call_after=after == "another_call"))
+        for n in (1, 2, 3):                   # 이름 바뀜을 받는 받기 · 그 뒤 빈 받기 둘
+            got = await plm_sync.sync_once(client=_QuietHub())
+            runs.append(got.get("run_id"))
+            assert got["result"] == "ok" and not (got.get("reflected") or {}).get("collapsed"), (n, got)
+            async with SessionLocal() as s:
+                assert (await _on(s, r1.id), await _on(s, r2.id), await _alias_key(s, word)) == \
+                    ([f"{b}@dv1"], [f"{a}@dv1"], a), (n, "X 의 판 · 별칭이 원래 A 의 이름 바뀜을 따라 B 로 끌려갔다")
+    finally:
+        await db.rollback()
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.execute(delete(OntoRelation).where(or_(OntoRelation.dst_key.like(f"%{t}%"),
+                                                           OntoRelation.src_key.in_([r1.id, r2.id]))))
+            await s.execute(delete(OntoAlias).where(OntoAlias.alias == word))
+            await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.like(f"%{t}%")))
+            await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
+            await s.commit()
+
+
+
 @pytest.mark.parametrize("chain", [False, True])
 async def test_a_deferred_rename_also_holds_back_the_rename_onto_its_old_key(db, monkeypatch, chain):
     """A → B 뒤 X → A. 반영 ① 에서 A → B 가 미뤄지면(그 과제의 리포트를 누가 쥐고 있다) 뒤의 X → A 도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에
