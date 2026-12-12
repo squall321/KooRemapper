@@ -16,11 +16,12 @@ from playwright.sync_api import expect
 
 from conftest import SPHERE_REPORTS
 
-HANG = "https://e2e-hang.invalid/never.png"     # page.route 가 붙잡고 답하지 않는다 — 틀의 load 가 오지 않는다
+HANG = "/e2e-hang/never.png"     # 콘솔과 같은 원천의 이 길을 page.route 가 붙잡고 답하지 않는다 — 틀의 load 가 오지 않는다. 다른 원천이면 콘솔 CSP(img-src —
+                                 # 리포트 틀이 물려받는다 · 12-12)가 요청 전에 막아 load 가 바로 온다
 
 # 리포트에 심는 것 — 끝나지 않는 그림(load 를 늦춘다) · 제 주소를 보여 주는 칸(사람이 복사해 새 탭에 붙이는 사슬의 첫 고리) · 새 탭으로
 # 열렸을 때 토큰을 읽어 두는 탐침 · 새 창을 여는 단추(열리면 그 창의 저장소에 닿아 본다) · 리포트 제 내려받기를 부르는 단추
-INJECT = ("""<img id="e2e-hang" alt="" src="%s">
+INJECT = ("""<img id="e2e-hang" alt="" src="__BASE__%s">
 <p id="e2e-href"></p>
 <button id="e2e-popup" onclick="var w = window.open('', '_blank'); if (!w) { document.title = 'popup:blocked' } else { try { w.localStorage.getItem('koorm_token'); document.title = 'popup:ls-ok' } catch (e) { document.title = 'popup:' + e.name } w.close() }">e2e 새 창</button>
 <button id="e2e-dl" onclick="reDownloadYAML()">e2e 내려받기</button>
@@ -39,11 +40,11 @@ def test_report_frame_url_is_revoked_right_after_attach(open_as, stack):
     assert raw.count(b"</body>") == 1, "표본의 </body> 가 하나가 아니다 — 심을 자리를 못 찾는다"
     sid = stack.new_session("me", f"E2E 주소 거두기 {stack.tag}")
     rep = stack.rest("me", "POST", f"/sessions/{sid}/reports",
-                     files={"file": ("e2e_revoke_report.html", raw.replace(b"</body>", INJECT))})["data"]
+                     files={"file": ("e2e_revoke_report.html", raw.replace(b"</body>", INJECT.replace(b"__BASE__", stack.base_url.encode())))})["data"]
     shown = rep.get("label") or rep.get("project_name") or rep["id"]
     try:
         page = open_as("me")
-        page.route(HANG, lambda route: None)       # 답하지 않는다 — 그림이 끝나지 않는다
+        page.route("**" + HANG, lambda route: None)       # 답하지 않는다 — 그림이 끝나지 않는다
         page.goto(f"/sessions/{sid}")
         token = page.evaluate("localStorage.getItem('koorm_token')")
         assert token
@@ -60,10 +61,13 @@ def test_report_frame_url_is_revoked_right_after_attach(open_as, stack):
         assert url.startswith("blob:"), url
         assert child.evaluate("document.readyState") == "interactive", "load 가 왔다 — 끝나지 않는 그림이 load 를 늦추지 못했다"
 
-        # 주소가 거둬지는가 — 콘솔 문서(같은 원천)에서 그 주소를 읽어 본다. 거두면 읽기가 실패한다(10 초까지)
+        # 주소가 거둬지는가 — 같은 원천의 다른 문서(JSON 헬스)에서 그 주소를 읽어 본다. 거두면 읽기가 실패한다(10 초까지). 콘솔 문서에서는
+        # 읽지 않는다 — 콘솔 CSP 의 connect-src 가 blob: 읽기를 보고(걸면 막아 거두지 않아도 실패로 읽힌다 · 12-12)
+        reader = page.context.new_page()
+        reader.goto("/api/health")
         alive = "alive"
         for _ in range(40):
-            alive = page.evaluate("u => fetch(u).then(() => 'alive', () => 'revoked')", url)
+            alive = reader.evaluate("u => fetch(u).then(() => 'alive', () => 'revoked')", url)
             if alive == "revoked":
                 break
             page.wait_for_timeout(250)

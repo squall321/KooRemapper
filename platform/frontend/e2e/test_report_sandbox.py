@@ -55,6 +55,8 @@ def test_report_html_runs_sandboxed(open_as, stack):
         resp = page.goto(f"/reports/{rid}")
         # 콘솔 문서의 보안 머리(보안 검토 R3 · 12-12) — 리포트 틀(blob)은 이 CSP 를 물려받는다(아래 ⑥). clipboard-write 는 좁히지 않는다(복사)
         assert "frame-ancestors 'self'" in resp.headers["content-security-policy"], resp.headers
+        assert "img-src 'self' data: blob:" in resp.headers["content-security-policy"], resp.headers           # 재 본 뒤 건 것(12-12)
+        assert resp.headers["content-security-policy-report-only"] == "connect-src 'self'", resp.headers      # 값은 결정 대기(forks Q1)
         assert "clipboard-read=()" in resp.headers["permissions-policy"] and "clipboard-write" not in resp.headers["permissions-policy"], resp.headers
         token = page.evaluate("localStorage.getItem('koorm_token')")
         assert token
@@ -130,6 +132,20 @@ def test_report_html_runs_sandboxed(open_as, stack):
             const o = document.createElement('object'); o.data = 'data:text/plain,e2e'; document.body.appendChild(o);
             setTimeout(() => res('none'), 5000) })""")
         assert inherited == "object-src:enforce", inherited
+        # ⑦ 리포트가 받은 값을 그림 주소로 다른 원천에 보내지 못한다 — CSP img-src 가 요청 전에 막는다(12-12 재 본 뒤 건 것). fetch 는 connect-src 가
+        # 아직 보고만 한다(값은 사용자 결정 대기 — 10차 forks Q1). 같은 서버의 다른 원천(localhost)으로 보내 보고, 그림 요청을 브라우저가 망에 내기
+        # 전에 막았는지(requestfailed 의 실패 까닭 'csp') 본다 — playwright 의 request 사건은 CSP 에 막힌 요청도 내므로 「요청 사건이 없다」 로는 못 잰다
+        other = stack.base_url.replace("127.0.0.1", "localhost")
+        failed = {}
+        page.on("requestfailed", lambda r: failed.setdefault(r.url.rsplit("?", 1)[-1], r.failure) if "e2e-exfil" in r.url else None)
+        seen = child.evaluate("""(other) => new Promise((res) => {
+            const seen = [];
+            document.addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective + ':' + e.disposition));
+            new Image().src = other + '/api/health?e2e-exfil-img';
+            fetch(other + '/api/health?e2e-exfil-fetch').catch(() => 0);
+            setTimeout(() => res(seen.sort()), 3000) })""", other)
+        assert "img-src:enforce" in seen and "connect-src:report" in seen, seen
+        assert failed.get("e2e-exfil-img") == "csp", failed
         # ⑤ 구면 360 영상 저장은 되고 그 뒤 안내 창만 버려진다 — 리포트는 mp4 를 녹화하지 못하는 브라우저에서 webm 으로 저장한 뒤 alert 로
         # 「ffmpeg 로 바꾸십시오」 를 띄운다. 이 크로미움은 mp4 를 녹화해(12-12 잼 — 그때는 alert 를 아예 부르지 않는다) 그 길을 흉내 낸다.
         # 녹화는 12 초 뒤 손짓 없는 a.click 으로 내려받는다(allow-downloads 가 받는다)

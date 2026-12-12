@@ -28,8 +28,10 @@ COMMON = {
     "referrer-policy": "same-origin",
 }
 DOCUMENT = {
-    "content-security-policy": "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
-    "content-security-policy-report-only": "connect-src 'self'; img-src 'self' data: blob:",
+    # img-src 는 재 본 뒤(위반 0) CSP 로 옮겼다 · connect-src 는 Report-Only 그대로(사용자 결정 대기 — 10차 forks Q1 · 12-12)
+    "content-security-policy": "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; "
+                               "img-src 'self' data: blob:",
+    "content-security-policy-report-only": "connect-src 'self'",
     "permissions-policy": "clipboard-read=(), camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), payment=(), "
                           "display-capture=()",
 }

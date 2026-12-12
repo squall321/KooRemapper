@@ -12,7 +12,11 @@
     인라인 스크립트 · 그림이 깨진다. 거는 지시어는 리포트를 깨지 않는 것뿐이다(e2e test_report_sandbox 가 그림 · 내려받기 · 복사를 잰다).
   - frame-ancestors 'self' — 다른 원천이 콘솔을 틀에 싣지 못한다(허브는 새 탭으로 열고 포털의 틀은 같은 원천이다 — 12-12 잼).
   - frame-src 'self' blob: — 콘솔의 틀은 리포트(blob)와 받기(같은 원천) 둘뿐이다. 리포트가 제 틀을 바깥 주소로 옮기지 못한다.
-  - connect-src · img-src 는 먼저 Report-Only 로 걸어 위반을 잰 뒤 옮겨 건다(사용자 결정 「Report-Only 로 재 본 뒤 건다」).
+  - connect-src · img-src 는 먼저 Report-Only 로 걸어 관문 e2e 와 실제 리포트 표본(구면 넷 · deep 하나)에서 위반을 쟀다(사용자 결정 「Report-Only 로
+    재 본 뒤 건다」 · 12-12 — 콘솔 코드 · 리포트 본문이 낸 위반 0, 잰 표는 맥락 노트 16절).
+    - img-src 'self' data: blob: — 위반 0 이라 CSP 로 옮겨 걸었다. 리포트가 받은 값을 그림 주소로 바깥에 보내는 길이 막힌다.
+    - connect-src 'self' — Report-Only 그대로다. 측정이 덮지 못하는 콘솔 길이 있다 — CAD 3D 뷰어(three.js GLTFLoader)는 크롬에서 GLB 안 그림을
+      fetch(blob:) 로 읽는데 'self' 는 blob: 을 받지 않는다(실물 GLB 278 개에는 그림이 없다). 값은 사용자 결정을 기다린다(10차 forks Q1).
   - Permissions-Policy — clipboard-read · 카메라 · 마이크 따위를 끈다. clipboard-write 는 좁히지 않는다(리포트 「복사」 — 틀의
     allow="clipboard-write" 가 넘기는 쓰기를 머리가 끊지 않게).
 - 처리하지 못한 예외의 500 은 Starlette 의 ServerErrorMiddleware(이 미들웨어보다 바깥)가 낸다 — 그 응답에는 오류 처리기(app/shared/errors.py)가
@@ -28,8 +32,8 @@ COMMON_HEADERS: dict[str, str] = {
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "same-origin",
 }
-CSP = "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
-CSP_REPORT_ONLY = "connect-src 'self'; img-src 'self' data: blob:"
+CSP = "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:"
+CSP_REPORT_ONLY = "connect-src 'self'"
 PERMISSIONS_POLICY = ("clipboard-read=(), camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), payment=(), "
                       "display-capture=()")
 DOCUMENT_HEADERS: dict[str, str] = {
