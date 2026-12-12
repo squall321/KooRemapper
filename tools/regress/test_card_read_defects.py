@@ -21,6 +21,9 @@
       카드 「1 2 3 4 7 0 0 0」(리더가 사각형으로 읽는다) · elform 2 → 「1 2 3 4」(예전엔 N5 > 0 · N7 = N8 = 0 만 보아 「1 2 3 3」 — N4 를 잃었다 ·
       rc 0). 옛 꼴 삼각 「1 2 3 7 8 10 0 0」 · Vol_I 꼴 삼각 「1 2 3 3 7 8 10 10」 은 그대로 「1 2 3 3」 · N4 가 0 인 카드 「1 2 3 0 7 8 0 0」 은
       옛 꼴이 아니라(리더도 N4 를 0 그대로 읽는다) 코너를 읽은 그대로 「1 2 3 0」(예전엔 「1 2 3 3」)
+  Z-4 ★내림 쓰기가 카드를 그 블록의 고정폭으로 가른다(2026-12-12 · 새로 찾은 결함) — 8 자리를 꽉 채운 번호(칸 사이 빈칸 없음) · 콤마 꼴의
+      8 절점 셸 · elform 2 → 코너 넷(예전엔 빈칸 토큰으로 갈라 못 읽고 카드를 그대로 두었다 — 「downgrade to 2」 라 말하고 8 절점 카드가 ELFORM 2
+      아래 · rc 0)
   V-1 ★`*MAT_VISCOELASTIC_TITLE` 의 VC 가 제목 없는 같은 카드의 VC 와 같다(0 이 아니다)
   V-2 ★`*MAT_VISCOELASTIC` 의 MID 자리표 `MID002` — VC 가 수 MID 카드의 VC 와 같다(0 이 아니다)
   M-1 ★DB 카드 글이 `$` 주석으로 시작해도 구조 재질의 MID · 열 카드의 TMID 는 데이터 줄에, 제목 줄은 그대로
@@ -137,6 +140,30 @@ def shell_tria(binary, top):
         check("%s · elform 2(내림) — 카드 「%s」" % (tag, " ".join(want)), rc == 0 and got and got[0][2:] == want, (rc, got, out[-300:]))
 
 
+def shell_wide(binary, top):
+    print("[Z-4 내림 쓰기의 칸 가르기 — 고정폭 · 콤마]")
+    pts = [(0, 0), (1, 0), (1, 1), (0, 1), (.5, 0), (1, .5), (.5, 1), (0, .5)]
+    b = 10000001
+    nodes = "".join("%8d%16.6f%16.6f%16.6f\n" % (b + i, x, y, 0.0) for i, (x, y) in enumerate(pts))
+    ids = (b, 1) + tuple(b + i for i in range(8))
+    yaml = "base_model: m.k\noutput: o\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n"
+    for tag, card in (("Z-4a ★8 자리를 꽉 채운 번호(칸 사이 빈칸 없음)", "".join("%8d" % v for v in ids)),
+                      ("Z-4b ★콤마 꼴 8 절점 셸 카드", ",".join(str(v) for v in ids))):
+        deck = ("*KEYWORD\n*NODE\n" + nodes + "*ELEMENT_SHELL\n" + card + "\n*PART\npart1\n         1         1         1\n"
+                "*SECTION_SHELL\n         1        23       1.0         2       0.0         0         0\n       1.0       1.0       1.0       1.0\n"
+                "*MAT_ELASTIC\n         1  7.85E-09    210000       0.3\n*END\n")
+        d = os.path.join(top, tag.split()[0].replace("★", ""))
+        rc, out = run(binary, d, {"m.k": deck, "c.yaml": yaml}, "assemble", "c.yaml")
+        rows = [l for l in block(text_of(d, "o.k"), "*ELEMENT_SHELL") if l.strip()] if rc == 0 else []
+        try:
+            got = [int(rows[0][k:k + 8]) for k in range(0, len(rows[0].rstrip()), 8)] if rows else []
+        except ValueError:   # 고정폭으로 못 읽는 줄(콤마 꼴 그대로 남은 카드)
+            got = rows[:1]
+        want = [b, 1, b, b + 1, b + 2, b + 3]
+        check("%s · elform 2(내림) — 코너 넷 「%s」 · 카드 한 줄" % (tag, " ".join(str(v) for v in want[2:])), rc == 0 and got == want and len(rows) == 1,
+              (rc, rows, out[-300:]))
+
+
 def prony_v(binary, top):
     print("[V restack czm_auto 의 VC — 점탄성 Prony 카드 읽기]")
     base = text_of(EX, "replace_test", "restack_base.k")
@@ -207,6 +234,7 @@ def main():
     try:
         shell_z(binary, top)
         shell_tria(binary, top)
+        shell_wide(binary, top)
         prony_v(binary, top)
         matdb_m(binary, top)
     finally:

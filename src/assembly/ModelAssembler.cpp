@@ -7398,14 +7398,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             // Shell downgrade: QUAD8→QUAD4 or TRIA6→TRIA3
             // Parse from raw line since baseMesh_ may have wrong n4 for TRIA6
             if (elemId > 0 && downgradeElementIds_.count(elemId)) {
-                // Parse all tokens from raw line
+                // 칸은 그 블록의 고정폭(curSecFw)으로 가른다(ecFields — QUAD8 · TRIA6 쓰기와 같은 가르기 · 콤마 꼴 · 칸이 안 맞는 줄은 빈칸 토큰).
+                //   8 자리를 꽉 채운 번호는 칸 사이에 빈칸이 없다 — 예전엔 빈칸 토큰으로 갈라 「10000001       11000000110000002…」 를 못 읽고 카드를
+                //   그대로 두었다(「downgrade to 2」 라 말하고 8 절점 카드가 ELFORM 2 아래 · rc 0 · 2026-12-12 새로 찾은 결함). 빈 칸은 0 이다
                 std::vector<int> tokens;
                 {
-                    std::istringstream iss(line);
-                    std::string tok;
-                    while (iss >> tok) {
-                        try { tokens.push_back(std::stoi(tok)); } catch (...) { break; }
-                    }
+                    const auto f = ecFields(line, curSecFw);
+                    for (size_t k = 0; k < f.size() && k < 10; ++k) tokens.push_back(ecInt(f, k));
                 }
                 if (tokens.size() >= 6) {
                     int eid = tokens[0], pid = tokens[1];
