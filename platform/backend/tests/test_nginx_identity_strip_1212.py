@@ -15,7 +15,8 @@ import pytest
 PLATFORM = Path(__file__).resolve().parents[2]
 NGINX = PLATFORM / "infra" / "nginx" / "nginx.conf"
 STRIPPED = {"x-heax-gateway-secret", "x-heax-user-email", "x-heax-user-name", "x-heax-client",
-            "x-heax-user-affiliation", "x-heax-aff-proof"}
+            "x-heax-user-affiliation", "x-heax-aff-proof",
+            "x-heax-user-plat", "x-heax-plat-proof"}     # plat 증명(12-03 D6) — 콘솔 가지에 합친 판에서 더했다(12-12)
 
 
 def _proxy_locations() -> list[tuple[str, str]]:
