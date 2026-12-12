@@ -6,7 +6,9 @@ KooRemapper project. It interlinks three sources of truth:
 1. **Code** — `src/`, `include/` C++ sources.
 2. **Manuals** — [`docs/KooRemapper_Manual.md`](../docs/KooRemapper_Manual.md) (user-facing) and
    [`docs/KooRemapper_Theory_Document.md`](../docs/KooRemapper_Theory_Document.md) (algorithms).
-3. **LS-DYNA references** — `docs/LSDyna/Vol_I.txt`, `Vol_II.txt`, `Vol_III.txt`, `IGA.txt`.
+3. **LS-DYNA references** — `docs/LSDyna/Vol_I.txt`, `Vol_II.txt`, `Vol_III.txt`, `IGA.txt` (ANSYS LS-DYNA R16 manual text — **not in the
+   repository since 2026-12-05**: ANSYS copyright with a no-distribution notice; keep a local copy there. The `Vol_I.txt:<line>` links and the
+   `Vol_I <line>` notes in sources are line numbers of that R16 text; earlier commits still carry it — see THIRD_PARTY_NOTICES §5).
 
 ## Entry points
 

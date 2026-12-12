@@ -1750,6 +1750,17 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 ref.notChecked += nr.notChecked;
             }
         }
+        // ★요소 번호 참조(2026-12-12 · δ8b · 사용자 결정 K5-i (나)) — 번호 참조 정본(`parser/IdRefs`)의 요소 칸(세트 멤버 · 이력 · 초기응력 ·
+        //   요소 죽임)이 그 족에 정의가 없는 요소를 가리키면 미정의 참조다. 예전엔 요소 번호를 아무도 보지 않아 `*SET_SOLID` 가 없는 요소
+        //   9999 를 가리킨 덱이 「참조 무결성 OK」 · rc 0 이었다(meshfix · refine 이 지운 요소를 가리키는 카드를 싣던 덱도 못 잡았다). 정의는
+        //   족마다 모으고 다 못 읽은 족의 칸은 단정하지 않는다 · 요소 정의가 하나도 없는 조각은 보지 않는다(`checkElementReferences`)
+        bool elemRefsChecked = false;
+        {
+            const auto er = checkElementReferences(refLines);
+            elemRefsChecked = er.checked;
+            ref.dangling.insert(ref.dangling.end(), er.dangling.begin(), er.dangling.end());
+            ref.notChecked += er.notChecked;
+        }
         if (deckHasIncludes) {
             // 검사기는 합친 줄 안의 `*INCLUDE` 카드를 보고 「못 읽었다」고 한다 — 우리는 **읽었다.**
             // 단정 여부는 닫힘이 정한다. 못 본 것만 이름으로 남긴다.
@@ -1792,11 +1803,12 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 ? "미정의 참조 0건 — 다만 *INCLUDE 일부를 읽지 못해 단정할 수 없습니다"
                 : "미정의 참조 0건 — 다만 *INCLUDE 를 읽지 못해 단정할 수 없습니다");
         } else if (!inclSegs.empty()) {
-            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (nodeRefsChecked ? "·절점" : "") +
-                            " 미정의 참조 0건 — 인클루드 " + std::to_string(inclSegs.size()) + "개를 함께 읽었습니다)");
+            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건 — 인클루드 " + std::to_string(inclSegs.size()) +
+                            "개를 함께 읽었습니다)");
         } else {
-            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (nodeRefsChecked ? "·절점" : "") +
-                            " 미정의 참조 0건)");
+            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건)");
         }
         // 손상된 카드는 **참조와 다른 축**이다 — 가리킨 대상이 없는 것이 아니라 카드가 깨졌다.
         // `*INCLUDE` 와 무관하게 단정할 수 있다(이 덱 안에서 본 것이 전부다).

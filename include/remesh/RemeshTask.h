@@ -1,8 +1,10 @@
 #pragma once
 
 #include "core/Vector3D.h"
-#include <vector>
+#include <array>
 #include <string>
+#include <utility>
+#include <vector>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/remesh]]
@@ -56,6 +58,12 @@ struct RemeshTask {
     std::vector<PatchTet> originalTets;   // existing TETs in the patch. The
                                           // backend replaces them entirely
                                           // with new TETs in the result.
+    // 패치 밖 요소가 이미 쓰는 모서리(두 끝이 다 패치 절점 — 패치 차례 번호 쌍, 작은 것 먼저 · 2026-12-04 δ7b). 엉킨 덱(뒤집힌 사면체)에서는
+    // 패치 안 뒤집기가 그 모서리를 새로 지으면 밖의 사면체와 같은 면 · 같은 사면체가 생긴다 — LocalImprove 의 뒤집기가 피한다
+    std::vector<std::pair<int, int>> outsideEdges;
+    // 패치 밖 솔리드의 삼각 면 가운데 절점 셋이 다 패치 절점인 것(패치 차례 번호 셋 · 작은 것부터 · 2026-12-05 δ8b). 패치 겉면이 아닌데
+    // 산출이 이런 면을 새로 지으면 밖의 요소와 한 면을 셋 넘게 나눠 쓴다(엉킨 덱에서 TetGen 이 그랬다) — 패치마다 검증(TetCheck)이 잡는다
+    std::vector<std::array<int, 3>> outsideFaces;
 
     // Quality targets used by both backends.
     double minJacobianTarget   = 0.20;    // result TETs aim above this

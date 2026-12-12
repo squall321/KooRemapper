@@ -1,4 +1,5 @@
 #include "remesh/TetGenRemesher.h"
+#include "remesh/TetCheck.h"
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/remesh]]
@@ -20,9 +21,28 @@
 #include "tetgen.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cmath>
 #include <sstream>
+#include <string>
+#include <vector>
+
+// ★TetGen 을 패치마다 자식 프로세스에서 돌린다(POSIX · 2026-12-05 δ8b K4) — 아래 runTetGen 머리말
+#if defined(__unix__) || defined(__APPLE__)
+#define KOOREMAPPER_TETGEN_CHILD 1
+#include <cerrno>
+#include <csignal>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#endif
 
 namespace KooRemapper {
 namespace remesh {
@@ -61,6 +81,221 @@ void freeFacet(tetgenio::facet& f) {
         delete[] f.polygonlist;
     }
     if (f.holelist) delete[] f.holelist;
+}
+
+// TetGen 이 낸 것(점 좌표 · 사면체 꼭짓점 색인) — 같은 프로세스의 tetgenio 에서든 자식이 관으로 보낸 것에서든 같은 꼴로 받는다
+struct TetGenOutput {
+    std::vector<double> points;   // 점마다 x y z
+    std::vector<int> tets;        // 사면체마다 corners 개
+    int corners = 4;
+    int numberOfPoints() const { return (int)(points.size() / 3); }
+    int numberOfTets() const { return corners > 0 ? (int)(tets.size() / (size_t)corners) : 0; }
+};
+
+std::string codeMessage(int code, const char* switches) {
+    // TetGen 1.6 throws an int exit code under TETLIBRARY (see terminatetetgen() in tetgen.h). Decode common ones for clarity.
+    const char* what = "unknown";
+    switch (code) {
+        case 1:   what = "out of memory"; break;
+        case 2:   what = "internal error"; break;
+        case 3:   what = "boundary self-intersection"; break;
+        case 4:   what = "input feature size too small"; break;
+        case 5:   what = "two boundary facets too close"; break;
+        case 10:  what = "input error"; break;
+        case 200: what = "boundary requires Steiner points (-YY)"; break;
+    }
+    std::ostringstream m;
+    m << "TetGen: tetrahedralize() failed (code=" << code << ": " << what << "; switches: " << switches << ")";
+    return m.str();
+}
+
+// tetrahedralize 를 이 프로세스에서 부른다. 실패하면 false · failure 에 글
+bool runTetGenHere(tetgenbehavior& beh, tetgenio& in, const char* switches, TetGenOutput& got, std::string& failure) {
+    tetgenio out;   // tetgenio's destructor frees the arrays TetGen allocated
+    try {
+        tetrahedralize(&beh, &in, &out);
+    } catch (int code) {
+        failure = codeMessage(code, switches);
+        return false;
+    } catch (const std::exception& ex) {
+        std::ostringstream m;
+        m << "TetGen: tetrahedralize() threw std::exception: " << ex.what() << " (switches: " << switches << ")";
+        failure = m.str();
+        return false;
+    } catch (...) {
+        failure = "TetGen: tetrahedralize() threw unknown exception type";
+        return false;
+    }
+    got.corners = out.numberofcorners > 0 ? out.numberofcorners : 4;
+    if (out.pointlist && out.numberofpoints > 0) got.points.assign(out.pointlist, out.pointlist + 3 * (size_t)out.numberofpoints);
+    if (out.tetrahedronlist && out.numberoftetrahedra > 0)
+        got.tets.assign(out.tetrahedronlist, out.tetrahedronlist + (size_t)got.corners * (size_t)out.numberoftetrahedra);
+    return true;
+}
+
+#ifdef KOOREMAPPER_TETGEN_CHILD
+// 자식 → 부모 관의 꼴 — 머리 「KTG1」 · ok(int32) · ok 면 점 수 · 꼭짓점 수 · 사면체 수(int32 셋)와 좌표(double) · 색인(int32), 아니면 글 길이(uint32)와
+// 글 · 끝 표지 「KTGE」. 끝 표지가 없으면(자식이 쓰다 죽었다) 결과로 읽지 않는다
+constexpr std::uint32_t kPipeHead = 0x3147544Bu;   // "KTG1"
+constexpr std::uint32_t kPipeTail = 0x4547544Bu;   // "KTGE"
+
+bool writeAll(int fd, const void* data, size_t n) {
+    const char* p = static_cast<const char*>(data);
+    while (n > 0) {
+        const ssize_t w = ::write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+template <typename T>
+bool take(const std::vector<char>& buf, size_t& at, T& v) {
+    if (at + sizeof(T) > buf.size()) return false;
+    std::memcpy(&v, buf.data() + at, sizeof(T));
+    at += sizeof(T);
+    return true;
+}
+
+// 자식이 보낸 바이트를 읽는다. 꼴이 어긋나거나 끝 표지가 없으면 false
+bool parseChildPayload(const std::vector<char>& buf, bool& ok, TetGenOutput& got, std::string& failure) {
+    size_t at = 0;
+    std::uint32_t head = 0, tail = 0;
+    std::int32_t okFlag = 0;
+    if (!take(buf, at, head) || head != kPipeHead || !take(buf, at, okFlag)) return false;
+    ok = okFlag != 0;
+    if (ok) {
+        std::int32_t np = 0, corners = 0, nt = 0;
+        if (!take(buf, at, np) || !take(buf, at, corners) || !take(buf, at, nt) || np < 0 || corners <= 0 || nt < 0) return false;
+        const size_t nd = 3 * (size_t)np, ni = (size_t)corners * (size_t)nt;
+        if (at + nd * sizeof(double) + ni * sizeof(std::int32_t) > buf.size()) return false;
+        got.corners = corners;
+        got.points.resize(nd);
+        if (nd) std::memcpy(got.points.data(), buf.data() + at, nd * sizeof(double));
+        at += nd * sizeof(double);
+        got.tets.resize(ni);
+        for (size_t i = 0; i < ni; ++i) {
+            std::int32_t v = 0;
+            std::memcpy(&v, buf.data() + at, sizeof v);
+            at += sizeof v;
+            got.tets[i] = v;
+        }
+    } else {
+        std::uint32_t len = 0;
+        if (!take(buf, at, len) || at + len > buf.size()) return false;
+        failure.assign(buf.data() + at, len);
+        at += len;
+    }
+    return take(buf, at, tail) && tail == kPipeTail && at == buf.size();
+}
+#endif
+
+// ★tetrahedralize 를 자식 프로세스에서 부른다(POSIX · 2026-12-05 δ8b K4). TetGen 1.6.0 은 스스로 엇갈린 겉면에서 예외를 던지지 않고 잘못된
+//   메모리를 읽어 프로세스째 죽었다 — `ring_mode: node` 의 강체 공 메시 덱 넷(/data tet10_elform_study)이 SIGSEGV(rc 139 · 산출 · 글 없음 —
+//   버퍼에 든 화면 글도 사라졌다 · 죽는 자리 tetgen.cxx create_a_shorter_edge ← insertpoint ← recoversubfaces). 이제 패치마다 fork 한 자식이
+//   부르고 결과(점 · 사면체 · 실패 글)를 관으로 돌려준다. 자식이 신호로 죽거나 끝 표지 없이 관이 닫히면 **그 패치만의 실패**다(B18 의
+//   「TetGen 실패는 그 패치만의 실패다」 · fallback 이 있으면 그쪽이 받는다). fork · pipe 가 안 되면(또는 POSIX 가 아닌 빌드) 이 프로세스에서
+//   부른다 — 예전과 같다. 시간 상한은 두지 않는다(멈추는 덱은 아직 못 봤다). 자식은 코어 덤프를 남기지 않고, 부모가 죽으면 같이 죽는다
+//   (리눅스 PR_SET_PDEATHSIG). `third_party/tetgen/` 은 원본 그대로 둔다
+bool runTetGen(tetgenbehavior& beh, tetgenio& in, const char* switches, TetGenOutput& got, std::string& failure) {
+#ifdef KOOREMAPPER_TETGEN_CHILD
+    int pfd[2];
+    if (::pipe(pfd) != 0) return runTetGenHere(beh, in, switches, got, failure);
+    // 띄운 쪽이 SIGCHLD 를 무시(SIG_IGN)한 채 넘기면 끝난 자식이 저절로 거둬져 종료 상태를 못 본다 — 이 호출 동안만 기본 처분(meshfix 와 같다)
+    struct ChldDefault {
+        struct sigaction old {};
+        bool set = false;
+        ChldDefault() {
+            struct sigaction d {};
+            d.sa_handler = SIG_DFL;
+            sigemptyset(&d.sa_mask);
+            set = ::sigaction(SIGCHLD, &d, &old) == 0;
+        }
+        ~ChldDefault() { if (set) ::sigaction(SIGCHLD, &old, nullptr); }
+    } chldDefault;
+    std::fflush(nullptr);   // 부모 버퍼에 든 화면 글을 자식이 한 번 더 내지 않게
+    const pid_t parent = ::getpid();
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(pfd[0]);
+        ::close(pfd[1]);
+        return runTetGenHere(beh, in, switches, got, failure);
+    }
+    if (pid == 0) {   // 자식 — TetGen 을 부르고 결과를 관에 쓴 뒤 _exit(정리 · atexit 없이)
+        ::close(pfd[0]);
+        struct rlimit noCore {0, 0};
+        ::setrlimit(RLIMIT_CORE, &noCore);   // 죽어도 작업 폴더에 core 를 떨어뜨리지 않는다
+#ifdef __linux__
+        // core_pattern 이 프로그램으로 넘기는 꼴(apport 따위)이면 RLIMIT_CORE 0 이어도 커널이 그 프로그램을 띄운다(실측 — 죽은 패치마다
+        //   apport 가 돌았다) — 덤프를 아예 만들지 않게 한다
+        ::prctl(PR_SET_DUMPABLE, 0);
+        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (::getppid() != parent) ::_exit(127);
+#else
+        (void)parent;
+#endif
+        TetGenOutput mine;
+        std::string why;
+        const bool ok = runTetGenHere(beh, in, switches, mine, why);
+        std::fflush(nullptr);
+        bool sent = writeAll(pfd[1], &kPipeHead, sizeof kPipeHead);
+        const std::int32_t okFlag = ok ? 1 : 0;
+        sent = sent && writeAll(pfd[1], &okFlag, sizeof okFlag);
+        if (ok) {
+            const std::int32_t np = mine.numberOfPoints(), corners = mine.corners, nt = mine.numberOfTets();
+            sent = sent && writeAll(pfd[1], &np, sizeof np) && writeAll(pfd[1], &corners, sizeof corners) && writeAll(pfd[1], &nt, sizeof nt);
+            sent = sent && writeAll(pfd[1], mine.points.data(), mine.points.size() * sizeof(double));
+            std::vector<std::int32_t> idx(mine.tets.begin(), mine.tets.end());
+            sent = sent && writeAll(pfd[1], idx.data(), idx.size() * sizeof(std::int32_t));
+        } else {
+            const std::uint32_t len = (std::uint32_t)why.size();
+            sent = sent && writeAll(pfd[1], &len, sizeof len) && writeAll(pfd[1], why.data(), why.size());
+        }
+        sent = sent && writeAll(pfd[1], &kPipeTail, sizeof kPipeTail);
+        ::close(pfd[1]);
+        ::_exit(sent ? 0 : 1);
+    }
+    ::close(pfd[1]);
+    std::vector<char> buf;
+    char chunk[1 << 16];
+    for (;;) {
+        const ssize_t n = ::read(pfd[0], chunk, sizeof chunk);
+        if (n > 0) { buf.insert(buf.end(), chunk, chunk + n); continue; }
+        if (n < 0 && errno == EINTR) continue;
+        break;   // 끝(0) 이거나 읽기 오류 — 받은 데까지로 가른다
+    }
+    ::close(pfd[0]);
+    int status = 0;
+    pid_t w;
+    while ((w = ::waitpid(pid, &status, 0)) < 0 && errno == EINTR) {}
+    bool ok = false;
+    std::string why;
+    if (parseChildPayload(buf, ok, got, why)) {
+        if (!ok) failure = why;
+        return ok;
+    }
+    std::ostringstream m;
+    if (w == pid && WIFSIGNALED(status)) {
+        const int sig = WTERMSIG(status);
+        const char* name = ::strsignal(sig);
+        m << "TetGen: tetrahedralize() crashed in its own process (signal " << sig << (name ? std::string(" — ") + name : std::string())
+          << ") — patch not used (switches: " << switches << ")";
+    } else {
+        m << "TetGen: the TetGen process ended without a result (";
+        if (w == pid && WIFEXITED(status)) m << "exit " << WEXITSTATUS(status);
+        else m << "status unknown";
+        m << ") — patch not used (switches: " << switches << ")";
+    }
+    failure = m.str();
+    got = TetGenOutput{};
+    return false;
+#else
+    return runTetGenHere(beh, in, switches, got, failure);
+#endif
 }
 
 }  // namespace
@@ -127,7 +362,9 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     // -------------------------------------------------------------------
     // 3. Configure behavior.
     //   p     : tetrahedralize a piecewise linear complex (PSLG)
-    //   q<r>  : quality refinement, radius/edge ratio bound
+    //   q<r>/<d> : quality refinement — radius/edge ratio bound r (tetgen.quality_ratio) and minimum dihedral angle d in
+    //           degrees (tetgen.min_dihedral_deg). ★2026-12-04 (δ7b · 사용자 결정 「열셋 모두 고친다」): d 를 넘긴다 — 예전엔 읽기만 하고
+    //           -q<r> 만 넘겨 TetGen 이 제 기본값(3.5°)을 썼다. 0 이면 이면각 제한 없음 · 음수는 0 으로(TetGen 이 '-' 를 읽지 않는다)
     //   Y     : preserve boundary mesh (no Steiner on input facets)
     //         FREE flat-surface nodes lose tangential motion under -Y; this
     //         is acceptable for first integration. A future iteration may
@@ -150,8 +387,9 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     tetgenbehavior beh;
     char switches[64];
     {
-        std::snprintf(switches, sizeof(switches), "pq%.2fYBQFJ",
-                      task.tetgenQualityRatio > 0 ? task.tetgenQualityRatio : 1.4);
+        std::snprintf(switches, sizeof(switches), "pq%.2f/%.2fYBQFJ",
+                      task.tetgenQualityRatio > 0 ? task.tetgenQualityRatio : 1.4,
+                      task.tetgenMinDihedral > 0 ? task.tetgenMinDihedral : 0.0);
     }
     if (!beh.parse_commandline(switches)) {
         result.success = false;
@@ -161,7 +399,8 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
 
     // -------------------------------------------------------------------
     // 4. Call tetrahedralize. TetGen 1.6 throws std::runtime_error on
-    //    failure (see tetgen.cxx). Catch and report cleanly.
+    //    failure (see tetgen.cxx). Catch and report cleanly. ★2026-12-05 (δ8b K4): on POSIX the call runs in a forked
+    //    child (runTetGen) — a TetGen crash (SIGSEGV) fails only this patch instead of killing the whole run.
     // -------------------------------------------------------------------
     // DEBUG (KOO_TETGEN_DEBUG=1): dump per-patch input size before the call
     // so we can see whether the crash happens before/after tetrahedralize.
@@ -177,58 +416,34 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
     // tetgenio's destructor frees pointlist/facetlist/markerlist that we
     // allocated above (see ~tetgenio in tetgen.h). Do NOT delete them
     // manually -- that would be a double free and the process would abort.
-    tetgenio out;
-    try {
-        tetrahedralize(&beh, &in, &out);
-    } catch (int code) {
-        // TetGen 1.6 throws an int exit code under TETLIBRARY (see
-        // terminatetetgen() in tetgen.h). Decode common ones for clarity.
-        result.success = false;
-        const char* what = "unknown";
-        switch (code) {
-            case 1:   what = "out of memory"; break;
-            case 2:   what = "internal error"; break;
-            case 3:   what = "boundary self-intersection"; break;
-            case 4:   what = "input feature size too small"; break;
-            case 5:   what = "two boundary facets too close"; break;
-            case 10:  what = "input error"; break;
-            case 200: what = "boundary requires Steiner points (-YY)"; break;
+    TetGenOutput out;
+    {
+        std::string failure;
+        if (!runTetGen(beh, in, switches, out, failure)) {
+            result.success = false;
+            result.message = failure;
+            return result;
         }
-        std::ostringstream m;
-        m << "TetGen: tetrahedralize() failed (code=" << code << ": " << what
-          << "; switches: " << switches << ")";
-        result.message = m.str();
-        return result;
-    } catch (const std::exception& ex) {
-        result.success = false;
-        std::ostringstream m;
-        m << "TetGen: tetrahedralize() threw std::exception: " << ex.what()
-          << " (switches: " << switches << ")";
-        result.message = m.str();
-        return result;
-    } catch (...) {
-        result.success = false;
-        result.message = "TetGen: tetrahedralize() threw unknown exception type";
-        return result;
     }
 
     // -------------------------------------------------------------------
     // 5. Translate output back. With -J (no jettison) the first numberofpoints
     //    input points keep their indices; Steiner points are appended in
-    //    [task.nodes.size(), out.numberofpoints).
+    //    [task.nodes.size(), out.numberOfPoints()).
     // -------------------------------------------------------------------
     // The index map below needs the input points first, in order (no jettison — 'J'). Fewer points than we
     // gave means TetGen renumbered them anyway; refuse the patch instead of splicing it into wrong nodes.
-    if (out.numberofpoints < (int)task.nodes.size()) {
+    const int outPoints = out.numberOfPoints();
+    if (outPoints < (int)task.nodes.size()) {
         result.success = false;
         std::ostringstream m;
-        m << "TetGen: output has " << out.numberofpoints << " points for " << task.nodes.size()
+        m << "TetGen: output has " << outPoints << " points for " << task.nodes.size()
           << " input points — the input indices moved, patch not used (switches: " << switches << ")";
         result.message = m.str();
         return result;
     }
-    result.nodes.resize((size_t)out.numberofpoints);
-    for (int i = 0; i < out.numberofpoints; ++i) {
+    result.nodes.resize((size_t)outPoints);
+    for (int i = 0; i < outPoints; ++i) {
         if (i < (int)task.nodes.size()) {
             // preserve input record (isFixed flags etc) but update position
             // in case TetGen moved it (under -Y it shouldn't, but be safe).
@@ -240,29 +455,60 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
             pn.moveTolerance = 0.0;
             result.nodes[i]  = pn;
         }
-        result.nodes[i].position = Vector3D(out.pointlist[3 * i + 0],
-                                            out.pointlist[3 * i + 1],
-                                            out.pointlist[3 * i + 2]);
+        result.nodes[i].position = Vector3D(out.points[3 * (size_t)i + 0],
+                                            out.points[3 * (size_t)i + 1],
+                                            out.points[3 * (size_t)i + 2]);
     }
 
     // 6. New tets (TetGen output is corner-indexed by 0-based vertex IDs).
     //    Defensively check signed volume; flip a vertex pair if negative
     //    so LS-DYNA TET4 sign convention holds.
     result.tets.clear();
-    result.tets.reserve((size_t)out.numberoftetrahedra);
-    int corners = (out.numberofcorners > 0) ? out.numberofcorners : 4;
-    for (int t = 0; t < out.numberoftetrahedra; ++t) {
+    const int outTets = out.numberOfTets();
+    result.tets.reserve((size_t)outTets);
+    const size_t corners = (size_t)out.corners;
+    for (int t = 0; t < outTets; ++t) {
         PatchTet pt;
-        pt.n[0] = out.tetrahedronlist[corners * t + 0];
-        pt.n[1] = out.tetrahedronlist[corners * t + 1];
-        pt.n[2] = out.tetrahedronlist[corners * t + 2];
-        pt.n[3] = out.tetrahedronlist[corners * t + 3];
+        pt.n[0] = out.tets[corners * t + 0];
+        pt.n[1] = out.tets[corners * t + 1];
+        pt.n[2] = out.tets[corners * t + 2];
+        pt.n[3] = out.tets[corners * t + 3];
+        // 색인이 점 범위를 벗어나면(자식이 보낸 것을 믿지 않는다) 그 패치는 쓰지 않는다
+        bool inRange = true;
+        for (int k = 0; k < 4; ++k) inRange = inRange && pt.n[k] >= 0 && pt.n[k] < outPoints;
+        if (!inRange) {
+            result.nodes = task.nodes;
+            result.tets  = task.originalTets;
+            result.success = false;
+            std::ostringstream m;
+            m << "TetGen: tet " << t << " points outside the " << outPoints << " output points — patch not used (switches: " << switches << ")";
+            result.message = m.str();
+            return result;
+        }
         double V = tetSignedVol(result.nodes[pt.n[0]].position,
                                 result.nodes[pt.n[1]].position,
                                 result.nodes[pt.n[2]].position,
                                 result.nodes[pt.n[3]].position);
         if (V < 0.0) std::swap(pt.n[1], pt.n[2]);
         result.tets.push_back(pt);
+    }
+
+    // 6b. ★겉면 건너편은 버린다(2026-12-05 · δ8b · 사용자 결정 「고친다」). TetGen 은 겉면 삼각형이 두른 곳을 **모두** 채운다 — 패치가
+    //     덮지 않은 곳(패치가 감싼 다른 파트 · 패치에 안 든 요소 · 엉킨 패치의 겉면이 다시 두른 틈)에도 사면체를 지어 밖의 요소와 겹쳤다
+    //     (실측 — 가운데 2×2×2 칸이 다른 파트인 Kuhn 6³ 에서 rc 0 · 부피 216 → 224 · 셋 넘게 쓰인 면 84, 안쪽만 흔든 Kuhn 6³ 의 face
+    //     고리에서 216 → 216.704 · 15). 겉면의 원래 감김으로 패치 쪽 영역만 남긴다(remesh/TetCheck.h). 가를 수 없는 패치(겉면이 스스로
+    //     엇갈린다 · 뒤집힌 사면체뿐이다)는 실패로 돌려준다 — 부른 쪽이 실패한 패치로 다룬다(fallback 이 있으면 그쪽이 받는다). 글에는
+    //     TetGen 이 낸 그대로의 산출을 잰 값(부호 부피 앞 → 뒤 · 셋 넘게 쓰인 면 · 겉면 · 밖과 나눠 쓰는 새 면 — 사용자 결정 H1 (가))을 싣는다
+    const SideFilter side = keepPatchSide(task, result);
+    if (!side.ok) {
+        const PatchCheck raw = checkPatchResult(task, result);
+        result.nodes = task.nodes;
+        result.tets  = task.originalTets;
+        result.success = false;
+        std::ostringstream m;
+        m << "TetGen: " << side.why << " (" << raw.describe() << ") — patch not used (switches: " << switches << ")";
+        result.message = m.str();
+        return result;
     }
 
     // 7. Final quality.
@@ -278,13 +524,16 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
         << " -> " << result.tets.size()
         << ", new nodes=" << result.newNodeCount
         << ", scaledJac " << result.minJacBefore
-        << " -> " << result.minJacAfter
-        << " (switches: " << switches << ")";
+        << " -> " << result.minJacAfter;
+    if (side.droppedTets > 0) msg << ", dropped " << side.droppedTets << " tets across the patch boundary";
+    msg << " (switches: " << switches << ")";
     result.message = msg.str();
 
     // tetgenio destructors free both `in` and `out` arrays automatically.
     return result;
 }
+
+bool TetGenRemesher::available() { return true; }
 
 }  // namespace remesh
 }  // namespace KooRemapper
@@ -306,6 +555,8 @@ RemeshResult TetGenRemesher::run(const RemeshTask& task) {
                 "responsibility.";
     return r;
 }
+
+bool TetGenRemesher::available() { return false; }
 
 }  // namespace remesh
 }  // namespace KooRemapper

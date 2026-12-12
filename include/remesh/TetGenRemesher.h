@@ -43,6 +43,10 @@ public:
 
     RemeshResult run(const RemeshTask& task) override;
     const char* name() const override { return "TetGen"; }
+
+    // 이 빌드에 TetGen 이 들었나(KOOREMAPPER_BUILD_TETGEN) — 없으면 tetremesh 가 backend: tetgen 을 경고 한 줄 뒤 localimprove 로 돌린다
+    // (2026-12-04 · 사용자 결정 「localimprove 로 경고 뒤 전환」)
+    static bool available();
 };
 
 }  // namespace remesh

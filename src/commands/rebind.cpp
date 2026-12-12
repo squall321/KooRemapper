@@ -19,6 +19,7 @@
 #include "parser/DeckNewline.h"
 #include "parser/DeckScan.h"
 #include "parser/DeckWriter.h"
+#include "parser/ElemRefScan.h"     // familyName — 족 이름(K7)
 #include "parser/ElementCardLayout.h"
 #include "parser/FragmentMap.h"    // coordSha — 저쪽 `coord_sha` 와 같은 값(실물 조각 4/4 로 확인)
 #include "parser/IdRefs.h"         // 파트·요소를 가리키는 칸 — 정본(v2)
@@ -161,6 +162,23 @@ bool loadDeck(const std::string& path, const char* role, Deck& d, std::string& e
         d.includes = clo.files.size();
     }
     if (d.mesh.getNodeCount() == 0) { err = std::string(role) + " 에서 절점을 읽지 못했다: " + path; return false; }
+    // ★리더가 같은 번호의 뒤 카드에 덮여 잃은 요소가 있으면 받지 않는다(2026-12-12 · δ8b K6 — DF-14 「감지 · 경고 · 쓰기 거절」 과 같은 규칙).
+    //   요소 표가 번호 하나로 열쇠를 잡아 솔리드 1 과 셸 1 처럼 족을 건넌 번호(LS-DYNA 는 족마다 따로 받는다)도 앞 정의를 잃는다. 그 표로 짝을
+    //   지으면 잃은 요소를 가리키는 카드가 남은 다른 족 요소의 새 번호로 옮겨지고(`*SET_SOLID` 의 1 → 셸의 새 번호) 잃은 요소의 절점 소속도
+    //   빠진다 — 예전엔 그 산출을 rc 0 · 「다 묶었다」 로 냈다. 덱을 쓰는 op 은 KFileWriter 가 막지만 이 op 은 제 줄로 써서 빠져 있었다
+    if (!d.mesh.readerLostElements.empty()) {
+        size_t total = 0, shown = 0;
+        std::string pids;
+        for (const auto& [pid, n] : d.mesh.readerLostElements) {
+            total += n;
+            if (shown++ < 5) pids += (pids.empty() ? "" : ", ") + std::to_string(pid);
+        }
+        if (d.mesh.readerLostElements.size() > 5) pids += " 외 " + std::to_string(d.mesh.readerLostElements.size() - 5) + "개";
+        err = std::string(role) + " 의 요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(total) + "개를 잃었다(잃은 요소의 PID " + pids +
+              ") — 요소 짝과 절점 소속을 믿을 수 없다. 솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 받지만 이 도구는 한 표로 읽는다 — 겹친 번호를"
+              " 옮긴 덱으로 다시 돌린다(info 가 겹친 블록을 짚는다): " + path;
+        return false;
+    }
     // 2차 솔리드 — 리더가 절점 칸을 다 읽는다(2026-10-17) · 소속은 중간절점까지 본다. 칸이 모자란 카드가 든 덱만
     // 소속을 다 못 본다(2026-10-16 까지는 리더가 앞 8칸만 담아 2차 덱을 전부 거절했다).
     if (!d.mesh.getPartIncompleteSolids().empty()) {
@@ -242,6 +260,13 @@ bool allowedKeyword(const std::string& kw, std::string& why) {
     //   `_SET` 은 블록의 세트 번호를 가리켜 그대로 둔다(그 `*SET_PART`·`*SET_SOLID` 가 위에서 옮겨진다).
     for (const char* p : {"*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL"})
         if (kw == p || kw == std::string(p) + "_SET") return true;
+    // (2026-12-11 · 사용자 결정 K5 (가)) 요소 죽임 — 맨 · `_TITLE` 은 Card 1 칸 1 = EID(정본 `IdRefs` 가 옮긴다 · 제목 뒤 줄이 둘 이상이면 정본이
+    //   단정하지 않아 아래에서 거절한다) · `_SET` 은 블록의 세트 번호다. 나머지 칸(TIME · BOXID · INOUT · IDGRP · CID · PERCENT)에 메시 번호가
+    //   없다(Vol_I 139544-139600). 예전엔 이 표에 없어 그 카드가 든 블록을 통째로 거절했다
+    for (const char* p : {"*DEFINE_ELEMENT_DEATH_SOLID", "*DEFINE_ELEMENT_DEATH_SHELL", "*DEFINE_ELEMENT_DEATH_BEAM",
+                          "*DEFINE_ELEMENT_DEATH_THICK_SHELL"})
+        for (const char* t : {"", "_TITLE", "_SET", "_SET_TITLE"})
+            if (kw == std::string(p) + t) return true;
     static const char* const kExact[] = {
         "*BOUNDARY_SPC_NODE", "*LOAD_NODE_POINT", "*INITIAL_VELOCITY_NODE", "*CONSTRAINED_EXTRA_NODES_NODE",
         "*ELEMENT_MASS", "*BOUNDARY_PRESCRIBED_MOTION_NODE", "*DATABASE_HISTORY_NODE",
@@ -595,7 +620,14 @@ int run(const Input& in, ConsoleOutput& console) {
                 elemIndexed = true;
             }
             auto oe = oldD.mesh.getElements().find(r.value);
+            // 족 — LS-DYNA 는 요소 번호를 족마다 따로 받는다. 이 카드의 족과 다른 족의 같은 번호는 다른 요소다(2026-12-12 · δ8b K7 — 예전엔
+            //   셸 세트가 옛 덱에 없는 셸 1 을 가리키면 같은 번호의 솔리드 1 의 새 번호로 옮기고 rc 0 이었다)
+            const idrefs::ElemFamily want = idrefs::elemFamily(kw);
+            const idrefs::ElemFamily have = idrefs::elemFamilyOf(oldD.mesh, r.value);
             if (oe == oldD.mesh.getElements().end()) why = "old_deck 에 없는 요소다(격자 리더가 읽는 솔리드·셸만 옮긴다)";
+            else if (want != idrefs::ElemFamily::None && have != want)
+                why = std::string("old_deck 에 이 번호의 「") + elemrefs::familyName(want) + "」 요소가 없다(같은 번호는 「" +
+                      elemrefs::familyName(have) + "」 요소 — LS-DYNA 는 족마다 번호를 따로 받는다)";
             else {
                 const std::string k = tol > 0 ? elemKeyTol(oe->second, true) : elemKey(oldD, oe->second);
                 auto it = k.empty() ? newElemIdx.end() : newElemIdx.find(k);

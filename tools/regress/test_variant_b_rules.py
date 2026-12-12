@@ -8,15 +8,18 @@
     B-1 셸 COMPOSITE 의 차수 바꿈(convert quad8 · tria6 · elform 올림 · 내림)은 같은 요소 — 층 카드(MID · THICK · B) 그대로 Card 1 의 절점만
     B-2 fillet 의 야코비안 고침이 변환 옵션 육면체(`_H8TOH20` …)를 사면체로 나누면 자식은 `_TET4TOTET10`(예전엔 rc 1)
     B-3 restack · merge(assemble · 단독) · meshfix — 새 요소가 한 부모 안에 놓이지 않는 op 은 부모가 모두 같은 키워드 · 덧카드일 때만 물려준다
-        (예전엔 변형이 있으면 늘 rc 1). 섞였거나 덧카드가 갈리거나 ORTHO 의 D 가 영벡터(A1 = BETA 각 — 요소 틀 기준)면 rc 1 그대로
+        (예전엔 변형이 있으면 늘 rc 1). 섞였거나 덧카드가 갈리면 rc 1 그대로. ORTHO 의 D 가 영벡터(A1 = BETA 각 — 요소 틀 기준)여도 키워드 ·
+        덧카드 원문을 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — tetremesh 와 같다 · 그 전엔 그 꼴만 rc 1)
 
 무엇을 보나.
   B-1 ★quad8 — COMPOSITE 셸 둘(층 둘 · 셋)이 8 절점 Card 1(새 중간절점은 모서리 가운데 1e-9) · 층 줄 원문 그대로 · info --strict rc 0
       · elform 2 로 내리면 4 절점 · 층 줄 그대로 · tria6 — 삼각형 COMPOSITE 도 층 줄 그대로
   B-2 ★fillet — 뒤집힌 `_H8TOH20` 육면체의 사면체 자식이 *ELEMENT_SOLID_TET4TOTET10 에(4 절점 · N4 겹침 · 부피 양) · 새 파트 PID 2(2026-12-05) · 부모 카드 없음
   B-3 ★restack — 같은 ORTHO 방향의 두 층 파트를 두 층으로 → 새 요소가 *ELEMENT_SOLID_ORTHO 에 A · D 째 · 옛 카드 · 덧줄 없음 · strict rc 0
-      · 덧카드가 갈린다 · D = 0 → rc 1 · ★assemble merge · 단독 merge — 같은 방향 두 파트를 합친 요소가 ORTHO 블록에 A · D 째
-      · ★meshfix — 모두 같은 방향의 ORTHO 사면체 파트를 다시 짜면 새 사면체가 ORTHO 블록에 A · D 째(옛 덧줄 없음)
+      · 덧카드가 갈린다 → rc 1 · ★D = 0(A1 = 1 · A1 = 0 둘) → 물려준다 · A · D 원문 그대로 · strict rc 0 · 알림 없음(tetremesh 처럼)
+      · ★assemble merge · 단독 merge — 같은 방향 두 파트를 합친 요소가 ORTHO 블록에 A · D 째(D = 0 도)
+      · ★meshfix — 모두 같은 방향의 ORTHO 사면체 파트를 다시 짜면 새 사면체가 ORTHO 블록에 A · D 째(옛 덧줄 없음 · D = 0 도)
+      · ★tetremesh — D = 0 의 ORTHO 사면체 덱을 다시 나누면 남은 · 새 사면체 모두 ORTHO 블록에 A · D 그대로(넷이 같은 규칙 · 같은 무알림)
 
 usage: test_variant_b_rules.py <KooRemapper 바이너리>
 """
@@ -133,8 +136,8 @@ MATCARD = ("    material_card: |\n      *MAT_ELASTIC\n      $#     mid        ro
            "           @MID@  7.85E-09  2.10E+05       0.3\n")
 
 
-def deck_ortho_stack(d_lines=None):
-    """파트 1 · 2 — 2 x 1 x 1 의 육면체 둘이 z 로 쌓였다(파트 1 아래 · 2 위) · 모두 *ELEMENT_SOLID_ORTHO(A · D 줄 — d_lines 로 바꾼다)."""
+def deck_ortho_stack(d_lines=None, a_lines=None):
+    """파트 1 · 2 — 2 x 1 x 1 의 육면체 둘이 z 로 쌓였다(파트 1 아래 · 2 위) · 모두 *ELEMENT_SOLID_ORTHO(A · D 줄 — a_lines · d_lines 로 바꾼다)."""
     pts = [(x, y, z) for z in (0.0, 0.5, 1.0) for y in (0, 1) for x in (0, 1, 2)]
     nid = {p: k + 1 for k, p in enumerate(pts)}
     def hexn(x0, z0, z1):
@@ -145,7 +148,8 @@ def deck_ortho_stack(d_lines=None):
         for x0 in (0, 1):
             e += 1
             dl = (d_lines or {}).get(e, D_LINE)
-            cards += ["%8d%8d" % (e, pid), "".join("%8d" % v for v in hexn(x0, z0, z1)), A_LINE, dl]
+            al = (a_lines or {}).get(e, A_LINE)
+            cards += ["%8d%8d" % (e, pid), "".join("%8d" % v for v in hexn(x0, z0, z1)), al, dl]
     return "\n".join(["*KEYWORD", "*NODE"] + [node_line(nid[p], p) for p in pts] + [
         "*PART", "lower", "%10d%10d%10d" % (1, 1, 1), "*PART", "upper", "%10d%10d%10d" % (2, 2, 1),
         "*SECTION_SOLID", "%10d%10d" % (1, 1), "*SECTION_SOLID", "%10d%10d" % (2, 1),
@@ -232,13 +236,27 @@ def main():
               not [c for c in oc if int(c[0][8:16]) == 1] and len(oc) == 6, (rc, oc, out[-300:]))
         rc2, o2 = run(binary, d, "info", "r.k", "--strict")
         check("B-3 restack 되읽기 info --strict rc 0", rc2 == 0, re.findall(r"\[ERROR\].*", o2)[:3])
-        for tag, dl, why in (("rd", {2: "%16.6f%16.6f%16.6f" % (0.0, 0.0, 1.0)}, "덧카드가 다르다"),
-                             ("r0", {1: "%16.6f%16.6f%16.6f" % (0.0, 0.0, 0.0), 2: "%16.6f%16.6f%16.6f" % (0.0, 0.0, 0.0)}, "D 가 영벡터")):
+        for tag, dl, why in (("rd", {2: "%16.6f%16.6f%16.6f" % (0.0, 0.0, 1.0)}, "덧카드가 다르다"),):
             write(os.path.join(d, tag + ".k"), deck_ortho_stack(dl))
             write(os.path.join(d, tag + ".yaml"), (rs % (tag + "_o")).replace("base_model: s.k", "base_model: %s.k" % tag))
             rc, out = run(binary, d, "assemble", tag + ".yaml")
             check("B-3 restack — %s → rc 1 · 「%s」 · 산출 없음" % (tag, why), rc == 1 and why in out and
                   not os.path.exists(os.path.join(d, tag + "_o.k")), (rc, out[-300:]))
+        # ★D = 0(A1 = BETA 각) — 2026-12-05 부터 물려준다(사용자 결정 「둘 다 물려준다」 · tetremesh 와 같다). A1 이 0 이 아닌 꼴(1.0)과 0 인 꼴
+        Z_LINE = "%16.6f%16.6f%16.6f" % (0.0, 0.0, 0.0)
+        for tag, al in (("r0", A_LINE), ("r00", Z_LINE)):
+            allz = {e: Z_LINE for e in (1, 2, 3, 4)}
+            write(os.path.join(d, tag + ".k"), deck_ortho_stack(allz, {e: al for e in (1, 2, 3, 4)}))
+            write(os.path.join(d, tag + ".yaml"), (rs % (tag + "_o")).replace("base_model: s.k", "base_model: %s.k" % tag))
+            rc, out = run(binary, d, "assemble", tag + ".yaml")
+            t = read(os.path.join(d, tag + "_o.k")) if rc == 0 else ""
+            oc = ortho_cards(t)
+            newc = [c for c in oc if int(c[0][8:16]) not in (1, 2)]
+            check("B-3 ★restack — D = 0 · A %s → rc 0 · 새 층 요소 4 가 *ELEMENT_SOLID_ORTHO 에 A · D 원문 째 · 알림 없음" % al.split()[0],
+                  rc == 0 and len(newc) == 4 and all(c[2] == al and c[3] == Z_LINE for c in newc) and "영벡터" not in out
+                  and "BETA" not in out, (rc, oc, out[-300:]))
+            check("B-3 restack D = 0 · A %s 되읽기 info --strict rc 0" % al.split()[0],
+                  rc == 0 and run(binary, d, "info", tag + "_o.k", "--strict")[0] == 0)
         write(os.path.join(d, "mg.yaml"), "base_model: s.k\noutput: mg\noperations:\n  - type: merge\n    pids: [1, 2]\n    name: M\n    direction: 2\n")
         rc, out = run(binary, d, "assemble", "mg.yaml")
         t = read(os.path.join(d, "mg.k")) if rc == 0 else ""
@@ -246,6 +264,13 @@ def main():
         check("B-3 ★assemble merge — 합친 요소 2 가 *ELEMENT_SOLID_ORTHO 에 A · D 째 · 옛 카드 없음",
               rc == 0 and len(oc) == 2 and all(c[2] == A_LINE and c[3] == D_LINE and int(c[0][:8]) > 4 for c in oc), (rc, oc, out[-300:]))
         check("B-3 assemble merge 되읽기 info --strict rc 0", run(binary, d, "info", "mg.k", "--strict")[0] == 0)
+        write(os.path.join(d, "z.k"), deck_ortho_stack({e: Z_LINE for e in (1, 2, 3, 4)}))
+        write(os.path.join(d, "mgz.yaml"), "base_model: z.k\noutput: mgz\noperations:\n  - type: merge\n    pids: [1, 2]\n    name: M\n    direction: 2\n")
+        rc, out = run(binary, d, "assemble", "mgz.yaml")
+        oc = ortho_cards(read(os.path.join(d, "mgz.k")) if rc == 0 else "")
+        check("B-3 ★assemble merge — D = 0 → rc 0 · 합친 요소 2 가 ORTHO 에 A · D 원문 째 · 알림 없음 · strict rc 0",
+              rc == 0 and len(oc) == 2 and all(c[2] == A_LINE and c[3] == Z_LINE for c in oc) and "영벡터" not in out
+              and run(binary, d, "info", "mgz.k", "--strict")[0] == 0, (rc, oc, out[-300:]))
         write(os.path.join(d, "ms.yaml"), "model: s.k\noutput: ms.k\ndirection: z\nmethod: vrh\nmerge:\n  - pids: [1, 2]\n    name: \"M\"\n")
         rc, out = run(binary, d, "merge", "ms.yaml")
         t = read(os.path.join(d, "ms.k")) if rc == 0 else ""
@@ -253,6 +278,12 @@ def main():
         check("B-3 ★단독 merge — 합친 요소 2 가 *ELEMENT_SOLID_ORTHO 에 A · D 째 · 옛 카드 · 덧줄 없음",
               rc == 0 and len(oc) == 2 and all(c[2] == A_LINE and c[3] == D_LINE and int(c[0][:8]) > 4 for c in oc), (rc, oc, out[-300:]))
         check("B-3 단독 merge 되읽기 info --strict rc 0", run(binary, d, "info", "ms.k", "--strict")[0] == 0)
+        write(os.path.join(d, "msz.yaml"), "model: z.k\noutput: msz.k\ndirection: z\nmethod: vrh\nmerge:\n  - pids: [1, 2]\n    name: \"M\"\n")
+        rc, out = run(binary, d, "merge", "msz.yaml")
+        oc = ortho_cards(read(os.path.join(d, "msz.k")) if rc == 0 else "")
+        check("B-3 ★단독 merge — D = 0 → rc 0 · 합친 요소 2 가 ORTHO 에 A · D 원문 째 · 알림 없음 · strict rc 0",
+              rc == 0 and len(oc) == 2 and all(c[2] == A_LINE and c[3] == Z_LINE for c in oc) and "영벡터" not in out
+              and run(binary, d, "info", "msz.k", "--strict")[0] == 0, (rc, oc, out[-300:]))
         # meshfix — 사면체 파트(생성기 arc 의 평판 사면체)를 모두 같은 방향의 ORTHO 로
         run(binary, d, "generate", "--dim-i", "8", "--dim-j", "3", "arc", "demo")
         L = read(os.path.join(d, "demo_flat_tet.k")).split("\n")
@@ -273,6 +304,24 @@ def main():
               rc == 0 and len(oc) > 0 and all(c[2] == A_LINE and c[3] == D_LINE and int(c[0][:8]) not in old_e for c in oc) and
               not [l for l in block(t, "*ELEMENT_SOLID") if len(l) >= 16 and l[8:16].strip() == "1"], (rc, len(oc), oc[:1], out[-300:]))
         check("B-3 meshfix 되읽기 info --strict rc 0", rc == 0 and run(binary, d, "info", "mo.k", "--strict")[0] == 0)
+        # D = 0 의 ORTHO 사면체 파트 — meshfix(다시 짬) · tetremesh(다시 나눔) 모두 물려준다 · 알림 없음
+        orth0 = ["*ELEMENT_SOLID_ORTHO"]
+        for c in cards:
+            orth0 += [c[:16], c[16:].rstrip(), A_LINE, Z_LINE]
+        write(os.path.join(d, "t0.k"), "\n".join(L[:i0] + orth0 + L[i1:]))
+        write(os.path.join(d, "mf0.yaml"), "model: t0.k\noutput: mo0.k\npid: 1\nlc_target: 5.0\n")
+        rc, out = run(binary, d, "meshfix", "mf0.yaml")
+        oc = ortho_cards(read(os.path.join(d, "mo0.k")) if rc == 0 else "")
+        check("B-3 ★meshfix — D = 0 → rc 0 · 다시 짠 사면체가 ORTHO 에 A · D 원문 째 · 알림 없음 · strict rc 0",
+              rc == 0 and len(oc) > 0 and all(c[2] == A_LINE and c[3] == Z_LINE and int(c[0][:8]) not in old_e for c in oc)
+              and "영벡터" not in out and run(binary, d, "info", "mo0.k", "--strict")[0] == 0, (rc, len(oc), out[-300:]))
+        write(os.path.join(d, "tr0.yaml"), "model: t0.k\noutput: tr0.k\nbackend: localimprove\nring_mode: node\nquality:\n  min_jacobian: 0.9\n")
+        rc, out = run(binary, d, "tetremesh", "tr0.yaml")
+        t = read(os.path.join(d, "tr0.k")) if rc == 0 else ""
+        oc = ortho_cards(t)
+        check("B-3 ★tetremesh — D = 0 → rc 0 · 사면체가 모두 ORTHO 에 A · D 원문 째(%d · 맨 *ELEMENT_SOLID 의 파트 1 없음) · 알림 없음" % len(oc),
+              rc == 0 and len(oc) >= len(cards) and all(c[2] == A_LINE and c[3] == Z_LINE for c in oc) and "영벡터" not in out
+              and not [l for l in block(t, "*ELEMENT_SOLID") if len(l) >= 16 and l[8:16].strip() == "1"], (rc, len(oc), out[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

@@ -8,6 +8,7 @@ Local-quality and global remeshing.
 | [PatchExtractor.cpp](../../src/remesh/PatchExtractor.cpp) | identifies bad-element neighborhoods |
 | [LocalImproveRemesher.cpp](../../src/remesh/LocalImproveRemesher.cpp) | edge/face flips, smoothing |
 | [TetGenRemesher.cpp](../../src/remesh/TetGenRemesher.cpp) | TetGen wrapper for tet remesh |
+| [TetCheck.cpp](../../src/remesh/TetCheck.cpp) | keeps the patch side of a TetGen result · per-patch result checks before splicing |
 
 ## meshfix command
 

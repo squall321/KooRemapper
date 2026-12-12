@@ -1,6 +1,12 @@
 """
 Convert 3pt_bending.k (HEX8 20x2x2) -> 3pt_bending_tet4.k (TET4 via 5-tet decomposition).
 Node IDs and positions are preserved so BCs remain valid.
+
+2026-12-05 (δ8b): the 5-tet split alternates by cell parity (ix+iy+iz) — the same rule as `generate`'s *_flat_tet.k
+(src/example/ExampleMeshGenerator.cpp). One split for every cell divides a quad face shared by two neighbour cells
+along different diagonals, so interior faces were used once (a cracked deck: 624 of 960 once-used faces were not on
+the beam surface — tetremesh node-ring patches pinched and TetGen failed on self-intersection). Odd cells use the
+mirrored split (corner tets at 1 · 3 · 4 · 6 around the central 0-2-5-7), so both cells cut a shared face the same way.
 """
 import os, sys
 
@@ -109,14 +115,24 @@ for iz in range(nz):
             n5 = nid(ix+1, iy,   iz+1)
             n6 = nid(ix+1, iy+1, iz+1)
             n7 = nid(ix,   iy+1, iz+1)
-            # 5-tet decomposition (all positive Jacobian)
-            tets = [
-                (n0, n1, n3, n4),
-                (n1, n4, n5, n6),
-                (n1, n2, n3, n6),
-                (n3, n4, n6, n7),
-                (n1, n3, n4, n6),
-            ]
+            # 5-tet decomposition (all positive Jacobian) — the split alternates by cell parity so that neighbour cells
+            # cut their shared quad face along the same diagonal (2026-12-05 · same rule as generate's *_flat_tet.k)
+            if (ix + iy + iz) % 2 == 0:
+                tets = [
+                    (n0, n1, n3, n4),
+                    (n1, n4, n5, n6),
+                    (n1, n2, n3, n6),
+                    (n3, n4, n6, n7),
+                    (n1, n3, n4, n6),
+                ]
+            else:
+                tets = [
+                    (n0, n1, n2, n5),
+                    (n3, n0, n2, n7),
+                    (n5, n0, n4, n7),
+                    (n5, n2, n7, n6),
+                    (n2, n0, n5, n7),
+                ]
             pid = 1
             for (a, b, c, d) in tets:
                 # TET4 as degenerate HEX8: n1 n2 n3 n4 n4 n4 n4 n4

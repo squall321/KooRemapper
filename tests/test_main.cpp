@@ -32,6 +32,8 @@
 #include "test_MaterialIds.cpp"
 // 구조 격자 색인 · 절점 순서를 면 위상으로(접힌 블록 · 닫히지 않는 격자) — 2026-11-21
 #include "test_GridIndexer.cpp"
+// 사면체 산출이 패치를 그대로 채우는지 재는 공용 검사(겉면 건너편 가르기 · 패치마다 검증) — 2026-12-05
+#include "test_TetCheck.cpp"
 
 int main(int argc, char* argv[]) {
     (void)argc;

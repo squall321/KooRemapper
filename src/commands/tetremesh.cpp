@@ -4,6 +4,7 @@
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/ElementCardLayout.h"   // scalarNodeMaxIdFile — 스칼라 절점 번호 위로 낸다
+#include "parser/ElemRefScan.h"   // 지운 사면체를 가리키는 카드(2026-12-05 · H3)
 #include "commands/tetremesh.h"
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
@@ -11,6 +12,7 @@
 #include "remesh/PatchExtractor.h"
 #include "remesh/RemeshOrchestrator.h"
 #include "remesh/LocalImproveRemesher.h"
+#include "remesh/TetCheck.h"   // 쓰기 전 관문(2026-12-05)
 #include "remesh/TetGenRemesher.h"
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
@@ -24,6 +26,7 @@
 #include <string>
 #include <utility>
 #include <map>
+#include <set>
 #include <vector>
 
 // Knowledge graph (lat.md):
@@ -334,6 +337,13 @@ int runTetRemesh(const std::string& configPath,
     console.success("Loaded " + std::to_string(mesh.getNodeCount()) + " nodes, " +
                    std::to_string(mesh.getElementCount()) + " elements");
     const auto shellsRead = shellFingerprint(mesh);
+    // 쓰기 전 관문(아래)이 견줄 입력 값 — 메시를 바꾸기 전에 잰다(report_only 는 쓰지 않으니 재지 않는다)
+    const TetMeshStats statsRead = cfg.reportOnly ? TetMeshStats{} : tetMeshStats(mesh);
+    // 읽은 사면체 번호 — 쓰기 전에 사라진 번호(정말 바뀐 사면체 — 안 바뀐 것은 번호 그대로다)를 가리키는 카드를 알린다(H3)
+    std::set<int> tetsRead;
+    if (!cfg.reportOnly)
+        for (const auto& [eid, e] : mesh.elements)
+            if (e.type == ElementType::TET4) tetsRead.insert(eid);
     if (splitDeck && !cfg.reportOnly) {
         // 이 op 은 리더가 본 메시만 다시 쓴다 — 메시가 인클루드 안에만 있으면 **빈 덱**이 나간다(실측 rc 0). 주 덱에 메시가
         // 있으면 그것을 고치되 인클루드 안의 메시·카드는 산출에 없다고 말한다.
@@ -390,6 +400,16 @@ int runTetRemesh(const std::string& configPath,
         return nullptr;
     };
 
+    // ★TetGen 을 넣지 않은 빌드(KOOREMAPPER_BUILD_TETGEN=OFF)에서 backend: tetgen 이면 경고 한 줄 뒤 localimprove 로 돈다(2026-12-04 ·
+    //   사용자 결정 「localimprove 로 경고 뒤 전환」). 예전엔 모든 패치가 「TetGenRemesher not built」 로 실패하고 rc 0 · 산출은 입력 그대로였다
+    {
+        std::string key = cfg.backend;
+        for (auto& c : key) c = (char)std::tolower((unsigned char)c);
+        if (key == "tetgen" && !TetGenRemesher::available()) {
+            console.warning("이 빌드에는 TetGen 이 없다 — localimprove 로 돈다(backend: tetgen · 빌드 플래그 KOOREMAPPER_BUILD_TETGEN 이 꺼진 빌드)");
+            cfg.backend = "localimprove";
+        }
+    }
     auto backend  = makeBackend(cfg.backend);
     auto fallback = cfg.fallback.empty() ? nullptr : makeBackend(cfg.fallback);
     if (!backend) {
@@ -403,6 +423,8 @@ int runTetRemesh(const std::string& configPath,
     // 인클루드에 이미 있는 번호 위로 낸다 · 스칼라 절점(`*NODE_SCALAR` — 리더가 담지 않는다)의 번호 위로도(셋째 묶음)
     orch.setIdFloor(std::max(inclMax.node, KooRemapper::scalarNodeMaxIdFile(cfg.model)), inclMax.elem);
     RemeshSummary summary;
+    int skinBadPatches = 0;               // 쓰기 전 관문 ③ — 산출에 든 패치 가운데 끼운 뒤 겉면이 달라진 것
+    long long skinAdded = 0, skinMissing = 0;
     if (cfg.reportOnly) {
         console.info("Report-only mode: scanning quality, no mesh changes will be written.");
         summary = orch.report(mesh);
@@ -426,6 +448,15 @@ int runTetRemesh(const std::string& configPath,
         } else if (!ires.perIteration.empty()) {
             summary = ires.perIteration.back();
         }
+        // 관문 ③ 은 산출에 든 반복까지 — 가장 나은 판으로 되돌렸으면 그 반복까지, 아니면 모든 반복
+        {
+            const int last = (iopts.keepBest && ires.bestIteration >= 0) ? ires.bestIteration : (int)ires.perIteration.size() - 1;
+            for (int i = 0; i <= last && i < (int)ires.perIteration.size(); ++i) {
+                skinBadPatches += ires.perIteration[i].skinBadPatches;
+                skinAdded += ires.perIteration[i].skinAdded;
+                skinMissing += ires.perIteration[i].skinMissing;
+            }
+        }
         std::cout << "\n";
         console.header("Iterative Driver Result");
         console.keyValue("Iterations run",     std::to_string(ires.iterationsRun));
@@ -446,6 +477,9 @@ int runTetRemesh(const std::string& configPath,
         }
     } else {
         summary = orch.run(mesh);
+        skinBadPatches = summary.skinBadPatches;
+        skinAdded = summary.skinAdded;
+        skinMissing = summary.skinMissing;
     }
     // 새 번호가 정수 상한을 넘게 되는 덱은 쓰지 않는다(발급이 그 패치에서 멈췄다 — 메시는 반만 바뀌었을 수 있다)
     if (!orch.idError().empty()) {
@@ -460,8 +494,13 @@ int runTetRemesh(const std::string& configPath,
     if (summary.patchFailed > 0) {
         console.warning("Patches failed: " + std::to_string(summary.patchFailed));
     }
+    // 굽은 겉면에서 겉면 절점이 옮겨 부피가 달라진 패치를 겉면 절점을 묶고 다시 돌렸다(2026-12-05 · 사용자 결정 F4 (나))
+    if (summary.patchRerunPinned > 0)
+        console.keyValue("Patches re-run pinned", std::to_string(summary.patchRerunPinned));
     console.keyValue("Elements removed",  std::to_string(summary.elementsRemoved));
     console.keyValue("Elements added",    std::to_string(summary.elementsAdded));
+    // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 — 예전엔 그것도 지우고 새 번호로 끼워 removed · added 에 셌다)
+    console.keyValue("Elements unchanged", std::to_string(summary.elementsKept));
     console.keyValue("Nodes added",       std::to_string(summary.nodesAdded));
     {
         std::ostringstream b, a;
@@ -484,9 +523,9 @@ int runTetRemesh(const std::string& configPath,
             console.error("리메시 뒤의 셸 · 두께 셸 요소가 읽은 것과 다르다 — 그 블록은 읽은 덱에서 그대로 옮기므로 산출을 쓰지 않는다");
             return 1;
         }
-        // ★옵션 변형 솔리드(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)를 리메시가 지웠으면(패치에 들어 새 사면체로 바뀌었다) 쓰지 않는다 — 새 요소에
-        //   덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없다(D17 · 2026-12-04). 예전엔 리더가 그 요소를 읽지 않아 패치에도
-        //   들지 않았다
+        // ★옵션 변형 솔리드(`*ELEMENT_SOLID_ORTHO` · `_DOF` · `_TET4TOTET10` …)가 든 패치 — 부모가 모두 같은 키워드 · 덧카드면 새 사면체가
+        //   그대로 물려받는다(RemeshOrchestrator · 2026-12-04 δ6a 설계 「권고대로」). 섞였으면(맨 요소와 변형 · 다른 덧카드) 물려줄 부모가 하나로
+        //   정해지지 않아 그 부모의 표지가 지워진 요소에 남는다 — 쓰지 않는다(D17 · 그 전엔 변형이 든 패치는 늘 rc 1)
         {
             std::vector<int> gone;
             for (const auto& [eid, v] : mesh.elementVariants)
@@ -496,9 +535,51 @@ int runTetRemesh(const std::string& configPath,
                 std::string ids;
                 for (size_t i = 0; i < gone.size() && i < 5; ++i) ids += (i ? ", " : "") + std::to_string(gone[i]);
                 console.error("리메시가 옵션 변형 요소 " + std::to_string(gone.size()) + "개(EID " + ids + (gone.size() > 5 ? " …" : "") +
-                              ")를 새 사면체로 바꿨다 — 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점 …)를 물려줄 규칙이 아직 없어 산출을 쓰지 "
-                              "않는다. target_pids · element_ids 로 그 파트를 빼고 돌린다(D17)");
+                              ")를 새 사면체로 바꿨는데 그 패치의 부모 요소가 키워드 · 덧카드가 섞여(맨 요소와 변형 · 덧카드가 다른 변형) "
+                              "물려줄 부모가 하나로 정해지지 않는다 — 산출을 쓰지 않는다. 부모가 모두 같은 키워드 · 덧카드인 패치만 물려받는다 — "
+                              "target_pids · element_ids 로 그 파트를 빼거나 나눠 돌린다(D17)");
                 return 1;
+            }
+        }
+        // ★쓰기 전 관문(2026-12-05 · δ8b · 사용자 결정 「둔다」) — ① 부호 부피 합이 입력과 같다(상대 1e-7 · 기준 입력의 Σ|V|) ② 한 면을
+        //   셋 이상의 사면체가 쓰지 않는다 ③ 패치마다 끼운 뒤 겉면이 패치 겉면 그대로다. 어긋나면 쓰지 않는다(rc 1). 패치마다 검증
+        //   (RemeshOrchestrator)이 백엔드 산출을 끼우기 전에 막지만, 이 관문은 끼운 뒤의 메시를 처음 값과 따로 다시 잰다(패치 사이 ·
+        //   번호 맞추기 · 입력부터 어긋난 덱까지). 사면체 = 절점 넷이 서로 다른 TET4(tests 의 stats 와 같다)
+        {
+            const TetMeshStats statsNow = tetMeshStats(mesh);
+            const WriteGate gate = checkBeforeWrite(statsRead, statsNow, skinBadPatches, skinAdded, skinMissing);
+            if (!gate.ok) {
+                console.error("쓰기 전 관문 — 리메시 산출이 입력과 어긋나 쓰지 않는다(backend " + std::string(backend->name()) +
+                              (fallback ? std::string(" · fallback ") + fallback->name() : std::string()) + "): " + gate.describe());
+                return 1;
+            }
+            console.info("쓰기 전 관문 통과 — " + gate.describe());
+        }
+        // ★지운 사면체를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 H3 (가)) — 산출은 메시만이라 그 카드는 산출에 없다. 쓰는 법대로 원본 덱의
+        //   카드(세트 · 이력 · 초기 응력)를 옮겨 붙이면 없는 요소를 가리킨다 — 목록(키워드 · 줄 · 가리킨 수 · 앞의 번호 몇)을 [WARN] 으로 말하고
+        //   산출은 쓴다(rc 0). 정본 idrefs 가 칸 뜻을 단정하지 못한 솔리드 블록은 수만 말한다. 예전엔 아무 말도 없었다
+        {
+            std::set<int> gone;
+            for (int eid : tetsRead)
+                if (!mesh.elements.count(eid)) gone.insert(eid);
+            const auto refs = KooRemapper::elemrefs::scanDeck(cfg.model, gone, KooRemapper::idrefs::ElemFamily::Solid);
+            if (refs.any()) {
+                std::string ids;
+                size_t k = 0;
+                for (int e : gone) { if (k++ >= 5) { ids += " …"; break; } ids += (k > 1 ? ", " : "") + std::to_string(e); }
+                console.warning("지운 사면체를 가리키는 카드가 덱에 있다 — 산출은 메시만이라 원본 덱의 카드를 옮겨 붙이면 없는 요소를 가리킨다(지운 사면체 " +
+                                std::to_string(gone.size()) + " 개 · EID " + ids + (flat.active() ? " · 줄 번호는 펼친 덱의 줄" : "") + ")");
+                size_t shown = 0;
+                for (const auto& b : refs.blocks) {
+                    if (shown++ >= 20) { console.warning("  · 그 밖 " + std::to_string(refs.blocks.size() - 20) + " 블록"); break; }
+                    console.warning("  · " + KooRemapper::elemrefs::describe(b));
+                }
+                if (refs.unresolvedBlocks > 0) {
+                    std::string kws;
+                    for (const auto& kw : refs.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+                    console.warning("  · 칸 뜻을 단정하지 못한 솔리드 블록 " + std::to_string(refs.unresolvedBlocks) + " 개(" + kws +
+                                    ") — 지운 사면체를 가리키는지 모른다");
+                }
             }
         }
         KFileWriter writer;

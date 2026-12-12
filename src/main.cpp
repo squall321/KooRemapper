@@ -2571,15 +2571,17 @@ static int runMain(int argc, char* argv[]) {
             console.println("    allow_subdivide: true");
             console.println("");
             console.println("  tetgen:                   # Phase B backend tuning");
-            console.println("    quality_ratio:    1.4   # TetGen -q radius/edge ratio");
-            console.println("    min_dihedral_deg: 10.0");
+            console.println("    quality_ratio:    1.4   # TetGen -q<ratio>/<deg>: radius/edge ratio");
+            console.println("    min_dihedral_deg: 10.0  #   and minimum dihedral angle (0 = no bound)");
             console.println("");
             console.println("Backends:");
-            console.println("  localimprove   smoothing + 2-3 face-edge swap + subdivide.");
+            console.println("  localimprove   smoothing + 2-3 / 3-2 flips + interior edge split, each kept");
+            console.println("                 only when the worst scaled Jacobian it touches rises.");
             console.println("                 No external lib. Always available.");
             console.println("  tetgen         constrained Delaunay tetrahedralization via");
             console.println("                 third_party/tetgen. Build flag KOOREMAPPER_BUILD_TETGEN");
-            console.println("                 must be ON (TetGen is AGPL v3).");
+            console.println("                 must be ON (TetGen is AGPL v3). A build without it warns");
+            console.println("                 once and runs localimprove instead.");
             return 1;
         }
         printBanner(console);

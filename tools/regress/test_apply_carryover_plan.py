@@ -21,6 +21,7 @@
 무엇을 보나.
   A 진리값 판(examples/apply_carryover_plan) · B 12 파트 덱(mesh12) · C 거절 · D 개행 · E YAML · F 바닥(보 요소) · G 품질 관문
   H 덱이 숨긴 것(리뷰 11-07) — 리더가 담지 않는 요소 블록 · 정본 밖 참조 · 풀 수 없는 세트 · EID 겹침 · *END 없음
+    (2026-12-11 · K5 — 요소 죽임 `*DEFINE_ELEMENT_DEATH_*` 의 EID 를 정본이 읽는다 · `_SET` 은 SID — H-10)
   I 계획의 실제 꼴(리뷰 11-07) — 돌린 강체의 반올림 · 셸 회전 · 셸 새 섹션 T1 · 못 지은 조각 · check 없는 transform · 이름 주입
   J 산출 자리(리뷰 11-07) — 확장자가 아닌 몫으로 가른 동반 파일 · 거절해도 앞 산출은 그대로다(11-07 밤)
   K 출력 규칙(사용자 결정 11-07 밤) — 임시 파일 + 바꿔 넣기 · 거절 · 실패면 앞 파일 그대로 · 설정 YAML · 폴더는 쓰지도 지우지도 않는다
@@ -884,6 +885,34 @@ def part_h(binary):
     plan_save(d, p)
     rc, out, rep = apply_case(binary, d)
     check("H-5b 지우지 않으면(바꿔 넣기 · 옮기기만) PID 로 건 참조는 산다 → rc 0", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
+
+    # 요소 죽임 `*DEFINE_ELEMENT_DEATH_*` — 맨 · `_TITLE` 의 칸 1(EID)을 정본이 읽는다 · `_SET` 은 SID(2026-12-11 · 사용자 결정 K5 (가)).
+    # 예전엔 정본도 참조 없는 표도 몰라 그 카드가 든 덱의 바꿔 넣기 · 지우기를 늘 ref_unscanned 로 거절했다
+    e7 = min(eid for eid, (p_, _ns) in e0.items() if p_ == 7)
+    e4 = min(eid for eid, (p_, _ns) in e0.items() if p_ == 4)
+    d = stage(EX, "h10")
+    add_before_end(d, "*DEFINE_ELEMENT_DEATH_SOLID\n%10d%10.1f\n" % (e7, 1.0))
+    rc, out, rep = apply_case(binary, d)
+    refused("H-10 *DEFINE_ELEMENT_DEATH_SOLID 가 지우는 PID 7 의 요소를 가리킨다 → elem_ref(PID 7)", rc, out, rep, d, "elem_ref", 7)
+    check("H-10b 키워드와 요소 번호를 말한다 · ref_unscanned 가 아니다",
+          "*DEFINE_ELEMENT_DEATH_SOLID(" in details(rep, "elem_ref") and ("요소 %d" % e7) in details(rep, "elem_ref")
+          and "ref_unscanned" not in kinds(rep), (details(rep, "elem_ref")[:300], sorted(kinds(rep))))
+    p = plan_load(d)
+    for r in p["parts"]:
+        if r["pid"] == 7:
+            r["action"] = "keep"
+    plan_save(d, p)
+    rc, out, rep = apply_case(binary, d)
+    check("H-10c 그 PID 를 지우지 않으면 받는다 → rc 0(예전엔 ref_unscanned)", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
+    d = stage(EX, "h10d")
+    add_before_end(d, "*DEFINE_ELEMENT_DEATH_SHELL_TITLE\nkill\n%10d\n" % e4)
+    rc, out, rep = apply_case(binary, d)
+    refused("H-10d *DEFINE_ELEMENT_DEATH_SHELL_TITLE 가 다시 짜는 PID 4 의 셸을 가리킨다 → elem_ref(PID 4)", rc, out, rep, d, "elem_ref", 4)
+    d = stage(EX, "h10e")
+    add_before_end(d, "*SET_SOLID_LIST\n%10d\n%10d\n*DEFINE_ELEMENT_DEATH_SOLID_SET\n%10d%10.1f\n" % (96, solid_eid_of(e0, 1), 96, 1.0))
+    rc, out, rep = apply_case(binary, d)
+    check("H-10e *DEFINE_ELEMENT_DEATH_SOLID_SET(칸 1 은 SID — 남는 PID 1 의 세트)은 받는다 → rc 0(예전엔 ref_unscanned)",
+          rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep)), details(rep, "ref_unscanned")[:300]))
 
     d = stage(EX, "h6")
     add_before_end(d, "*SET_NODE_GENERAL\n%10d\nPART      %10d\n" % (92, 7))

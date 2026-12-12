@@ -11,6 +11,12 @@ From: debian:12-slim
     ../../../build/linux/bin/KooRemapper /opt/kooremapper/bin/KooRemapper
     ../../../dist/gmsh /opt/kooremapper/bin/gmsh
     ../../../materials/material_db.json /opt/kooremapper/materials/material_db.json
+    # 제3자 고지와 라이선스 원문(2026-12-04 · 사용자 결정 「고지 파일을 넣는다」) — 구운 바이너리의 TetGen · gmsh 것 포함
+    ../../../THIRD_PARTY_NOTICES.md /opt/kooremapper/THIRD_PARTY_NOTICES.md
+    # 이 리포 코드의 MIT 원문(2026-12-05 · 사용자 결정 「squall321」)
+    ../../../LICENSE /opt/kooremapper/LICENSE
+    ../../../licenses /opt/kooremapper/licenses
+    ../../../third_party/tetgen/LICENSE /opt/kooremapper/licenses/tetgen-LICENSE
 
 %post
     set -eux
@@ -48,4 +54,7 @@ From: debian:12-slim
         matdb job.yaml            # in job.yaml: database: $KOOREMAPPER_MATERIAL_DB
 
     The bundled 525-material library is baked at $KOOREMAPPER_MATERIAL_DB.
+    KooRemapper itself is MIT-licensed: /opt/kooremapper/LICENSE.
+    Third-party notices and license texts (TetGen, gmsh, ...): /opt/kooremapper/THIRD_PARTY_NOTICES.md,
+    /opt/kooremapper/licenses/.
     Build: apptainer build kooremapper-cli.sif cli.def  (from infra/apptainer/)

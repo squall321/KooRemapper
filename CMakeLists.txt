@@ -60,6 +60,7 @@ set(PARSER_SOURCES
     src/parser/OutputGuard.cpp
     src/parser/NodeRefs.cpp
     src/parser/IdRefs.cpp
+    src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/KFileReader.cpp
     src/parser/KFileWriter.cpp
@@ -164,6 +165,7 @@ set(REMESH_SOURCES
     src/remesh/LocalImproveRemesher.cpp
     src/remesh/TetGenRemesher.cpp
     src/remesh/RemeshOrchestrator.cpp
+    src/remesh/TetCheck.cpp
 )
 
 # TetGen integration is OPT-IN due to AGPL v3 license. Default OFF.

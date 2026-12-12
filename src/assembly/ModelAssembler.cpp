@@ -1,4 +1,5 @@
 #include "assembly/ModelAssembler.h"
+#include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IncludeScan.h"
@@ -838,7 +839,8 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
 // ★부모가 모두 같은 키워드 · 덧카드인가(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack · merge) — 새 요소가 한 부모 안에 놓이지 않는 op
 //   (층 경계 · 합친 층)은 부모가 **모두** 같은 변형(같은 키워드 · 같은 칸 폭 · 같은 덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려준다.
 //   물려줄 수 있는 꼴은 솔리드뿐 — 절점 수 옵션(2차)은 새 1차 요소에 물려주지 않고, 변환 옵션은 새 요소의 꼴(육면체 `_H8TOH*` · 사면체
-//   `_TET4TOTET10`)이 맞을 때만, `_ORTHO` 의 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)면 새 요소 틀이 부모와 달라 물려주지 않는다.
+//   `_TET4TOTET10`)이 맞을 때만. `_ORTHO` 는 D 가 영벡터(A1 = BETA 각 — 요소 틀에서 재는 각)여도 그 키워드 · 덧카드 원문을 그대로 물려준다
+//   (2026-12-05 · 사용자 결정 「둘 다 물려준다」 — tetremesh 와 같다. 그 전엔 그 꼴을 rc 1 로 거절했다).
 //   돌려주는 값 — 0: 변형이 없다 · 양수: 물려줄 대표 부모 EID · -1: 물려줄 수 없다(why)
 int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexChildren, std::string& why) const {
     int rep = 0;
@@ -863,13 +865,6 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
     if (info.conversion) {
         const bool tet = ("_" + kw + "_").find("_TET4TOTET10_") != std::string::npos;
         if (tet == hexChildren) { why = kw + " — 변환 옵션이 새 요소의 꼴(" + std::string(hexChildren ? "육면체" : "사면체") + ")과 맞지 않는다"; return -1; }
-    }
-    if (ortho_rot::isOrthoKeyword(kw) && r->extra.size() >= 2) {
-        double d[3];
-        if (ortho_rot::readTriple(r->extra[1], r->fw, d) && d[0] == 0.0 && d[1] == 0.0 && d[2] == 0.0) {
-            why = kw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 새 요소 틀에 물려줄 뜻이 정해지지 않았다";
-            return -1;
-        }
     }
     return rep;
 }
@@ -8962,6 +8957,48 @@ const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
     return it == shellOptSrc_.end() ? nullptr : &it->second;
 }
 
+// ★이 op 이 지운 요소를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 K2 · K3 (가)) — refine 은 부모를 지우고 자식을 새 번호로 내는데 그 부모를
+//   가리키는 카드(`*SET_SOLID` · `*SET_SHELL` · 이력 · 초기 응력 …)를 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0 · 경고 없이 냈다. 이제 그런
+//   카드가 있으면 쓰지 않는다(rc 1 · 목록 — 키워드 · 줄 · 수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 블록이 지운 요소의 족을 가리킬 수
+//   있으면 그것도 거절한다(이월 적용과 같은 규칙). 족은 요소마다(솔리드 · 셸 · 두께 셸 — LS-DYNA 는 번호를 족마다 따로 받는다). 주 덱과 인클루드 닫힘
+bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName) {
+    std::map<idrefs::ElemFamily, std::set<int>> gone;
+    for (int eid : removedElementIds_) {
+        if (removedBefore.count(eid)) continue;
+        const idrefs::ElemFamily fam = idrefs::elemFamilyOf(baseMesh_, eid);   // 족 판정은 정본 곁 한 자리(rebind 와 같다)
+        if (fam == idrefs::ElemFamily::None) continue;
+        gone[fam].insert(eid);
+    }
+    std::string list;
+    size_t blocks = 0, total = 0;
+    for (const auto& [fam, eids] : gone) {
+        const int fw = deckFieldWidth(rawLines_);
+        elemrefs::Report rep = elemrefs::scanLines(rawLines_, fw, eids, fam);
+        for (const auto& f : incl_.files) {
+            elemrefs::Report part = elemrefs::scanLines(f.lines, fw, eids, fam, f.path);
+            for (auto& b : part.blocks) rep.blocks.push_back(std::move(b));
+            rep.unresolvedBlocks += part.unresolvedBlocks;
+            rep.unresolvedKeywords.insert(rep.unresolvedKeywords.end(), part.unresolvedKeywords.begin(), part.unresolvedKeywords.end());
+        }
+        if (!rep.any()) continue;
+        total += eids.size();
+        for (const auto& b : rep.blocks) {
+            if (blocks++ < 20) list += "\n  · " + elemrefs::describe(b);
+        }
+        if (rep.unresolvedBlocks > 0) {
+            std::string kws;
+            for (const auto& kw : rep.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+            list += "\n  · 칸 뜻을 단정하지 못한 " + std::string(elemrefs::familyName(fam)) + " 블록 " + std::to_string(rep.unresolvedBlocks) +
+                    " 개(" + kws + ") — 지운 요소를 가리키지 않는다고 증명할 수 없다";
+        }
+    }
+    if (list.empty()) return false;
+    if (blocks > 20) list += "\n  · 그 밖 " + std::to_string(blocks - 20) + " 블록";
+    errorMessage_ = opName + ": 지운 요소(" + std::to_string(total) + " 개 — 자식이 새 번호로 갈음한다)를 가리키는 카드가 있다 — 그대로 쓰면 없는"
+                    " 요소를 가리킨다. 그 카드를 자식 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다 — 출력 파일을 쓰지 않았습니다" + list;
+    return true;
+}
+
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
@@ -8980,6 +9017,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             return false;
         }
     }
+    const std::set<int> removedBefore = removedElementIds_;   // 이 refine 이 지우는 부모만 가리려고(아래 지운 요소를 가리키는 카드)
     int curParent = 0;   // 지금 쪼개는 부모가 변형 요소면 그 EID — 아래 add* 가 자식을 addedVariantFrom_ 에 적는다
     // ★맨 두께 셸(*ELEMENT_TSHELL — 리더가 육면체로 담는다)을 쪼갠 자식은 두께 셸이다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 —
     //   물려주기 규칙: 자식은 부모의 키워드를 받는다). 예전엔 자식을 *ELEMENT_SOLID 로 써 두께 셸 파트(*SECTION_TSHELL)에 솔리드 요소가 섞였다.
@@ -9572,6 +9610,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             (op.targetPid > 0 ? " in part " + std::to_string(op.targetPid) : ""));
         return true;
     }
+    if (refusedRefsToRemoved(removedBefore, "refine")) return false;
 
     size_t nodesAdded = addedNodes_.size() - nodesBefore;
     infoMessages.push_back("  Refine 1:" + std::to_string(op.ratio) +

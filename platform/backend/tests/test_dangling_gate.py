@@ -12,6 +12,8 @@ P1-6 이 검사를 넓혀 `info` 의 보고는 정확해졌는데 **막는 자�
 그래서 바이너리가 두 문구로 나눠 말하고(`[ERROR] 정의되지 않은 …` / `[WARN] … 못 찾은 …`)
 파서가 그 구분을 `grade` 로 보존하고 게이트는 `certain` 만 본다.
 """
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,6 +47,15 @@ CLEAN = """[OK] 참조 무결성 OK (세트·파트·섹션·재질 미정의 �
 [OK] All elements have positive Jacobian
 """
 
+# ★요소 축(2026-12-12 · δ8b · 사용자 결정 K5-i (나)) — `info` 가 번호 참조 정본(IdRefs)의 요소 칸(세트 멤버 · 이력 · 초기응력 · 요소 죽임)이
+#   그 족에 없는 요소를 가리키면 같은 줄 꼴로 낸다(한 줄에 여럿이면 절점처럼 「요소 N개 — 첫째」). 아래 덱의 실제 출력에서 떠 온 조각이다.
+ELEMENT_DECK = (
+    "*KEYWORD\n*NODE\n       1        0.000000        0.000000        0.000000\n       2        1.000000        0.000000        0.000000\n       3        1.000000        1.000000        0.000000\n       4        0.000000        1.000000        0.000000\n       5        0.000000        0.000000        1.000000\n       6        1.000000        0.000000        1.000000\n       7        1.000000        1.000000        1.000000\n       8        0.000000        1.000000        1.000000\n*ELEMENT_SOLID\n       1       1       1       2       3       4       5       6       7       8\n*SET_SOLID\n         5\n      9001      9002      9003\n*DEFINE_ELEMENT_DEATH_SOLID\n      8888       1.0\n*PART\ns\n         1         1         1\n*SECTION_SOLID\n         1         1\n*MAT_ELASTIC\n         1   7.8E-09   2.1E+05       0.3\n*END\n"
+)
+ELEMENT = """[ERROR] 정의되지 않은 것을 가리키는 카드 2건 — LS-DYNA 가 키워드 단계에서 멈춥니다
+  line 15 *SET_SOLID: 요소 3개 — 첫째 9001 이 정의되지 않았습니다
+  line 17 *DEFINE_ELEMENT_DEATH_SOLID: 요소 8888 이 정의되지 않았습니다
+"""
 
 def test_clean_deck_carries_no_ref_dangling():
     """온전한 덱은 메타에 이 키를 아예 싣지 않는다 — 키가 있으면 볼 게 있다는 뜻이어야 한다."""
@@ -84,6 +95,26 @@ def test_top_is_capped():
     assert ref["count"] == 900
     assert len(ref["top"]) == 5
 
+
+def test_element_reference_items_are_read(tmp_path):
+    """요소 칸 항목(`요소 <번호>` · `요소 N개 — 첫째 <번호>`)도 같은 정규식(`_RE_REF_ITEM`)이 받는다 — 단정 등급이라 잡 제출 게이트가
+    막는다. MCP 는 제 정규식 없이 이 메타(`ref_dangling`)를 넘긴다. 바이너리가 주어지면(`KOORM_KOOREMAPPER_BIN`) 실제로 돌려 같은 항목이
+    나오는지까지 본다 — 줄 꼴이 바뀌면 여기서 빨개진다(2026-12-12 · δ8b K5-i)."""
+    want = [{"line": 15, "keyword": "*SET_SOLID", "what": "요소 3개 — 첫째 9001 이 정의되지 않았습니다"},
+            {"line": 17, "keyword": "*DEFINE_ELEMENT_DEATH_SOLID", "what": "요소 8888 이 정의되지 않았습니다"}]
+    ref = _parse_ref_dangling(ELEMENT)
+    assert ref is not None and ref["grade"] == "certain" and ref["count"] == 2
+    assert ref["top"] == want
+    binp = os.environ.get("KOORM_KOOREMAPPER_BIN", "")
+    if not binp or not Path(binp).exists():
+        pytest.skip("바이너리가 없다(KOORM_KOOREMAPPER_BIN) — 떠 온 조각만 보았다")
+    deck = tmp_path / "elem_refs.k"
+    deck.write_text(ELEMENT_DECK)
+    p = subprocess.run([binp, "info", str(deck)], cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, "info 의 rc 0 은 계약이다(업로드마다 돈다)"
+    live = _parse_ref_dangling(p.stdout + p.stderr)
+    assert live is not None and live["grade"] == "certain" and live["count"] == 2
+    assert live["top"] == want
 
 def test_gate_only_blocks_certain():
     """`dangling_status` 는 단정 등급만 낸다 — 게이트가 그것만 보고 막는다."""

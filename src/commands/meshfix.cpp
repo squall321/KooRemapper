@@ -14,12 +14,12 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // sameFile — polish 임시 파일의 폴더가 산출 폴더인지(2026-11-07)
+#include "parser/ElemRefScan.h"   // 지울 사면체를 가리키는 카드(2026-12-05 · K2)
 #include "parser/DeckScan.h"          // keywordToken·kwBare — 흘려 읽으며 블록을 고른다
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 덱이 선언한 칸 폭을 따른다
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/NodeRefs.h"      // 지울 절점을 가리키는 카드 — 칸 자리 정본(`info --strict` 와 같은 함수)
-#include "parser/OrthoRotation.h"   // ortho_rot — 물려줄 ORTHO 의 D 가 영벡터인가(2026-12-04)
 #include "assembly/ModelAssembler.h"   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
 #include "commands/meshfix.h"
 #include "core/Mesh.h"
@@ -2712,8 +2712,8 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         //   새 사면체에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없고, 이 op 의 줄 쓰기는 두 줄 카드만 알아 그 카드의
         //   덧줄을 고아로 남긴다. 예전엔 리더가 그 요소를 읽지 않아 다시 짠 사면체와 옛 변형 요소가 겹친 덱이 나갔다
         // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 다시 짠 사면체가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack ·
-        //   merge 와 같은 규칙). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 사면체 것(`_TET4TOTET10`)만 · ORTHO 의 D 가 영벡터
-        //   (A1 = BETA 각 — 요소 틀에서 재는 각)면 새 사면체의 틀이 달라 물려주지 않는다. 아니면 예전처럼 거절
+        //   merge 와 같은 규칙). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 사면체 것(`_TET4TOTET10`)만. ORTHO 는 D 가 영벡터
+        //   (A1 = BETA 각)여도 덧카드 원문 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1). 아니면 예전처럼 거절
         size_t nv = 0, plain = 0;
         int firstV = 0;
         std::string why;
@@ -2733,11 +2733,6 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             if (plain > 0) why = kw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
             else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = kw + " — 2차 · 셸 변형은 새 사면체에 물려주지 않는다";
             else if (vi.conversion && ("_" + kw + "_").find("_TET4TOTET10_") == std::string::npos) why = kw + " — 새 요소는 사면체다";
-            else if (KooRemapper::ortho_rot::isOrthoKeyword(kw) && r->extra.size() >= 2) {
-                double dv[3];
-                if (KooRemapper::ortho_rot::readTriple(r->extra[1], r->fw, dv) && dv[0] == 0.0 && dv[1] == 0.0 && dv[2] == 0.0)
-                    why = kw + " — D 가 영벡터(A1 = BETA 각 · 요소 틀에서 재는 각)라 새 사면체 틀에 물려줄 뜻이 정해지지 않았다";
-            }
         }
         if (nv > 0 && !why.empty()) {
             console.error("PID " + std::to_string(cfg.pid) + " 의 옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) +
@@ -2746,6 +2741,34 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             return 1;
         }
         if (nv > 0) { mfInherit = *mesh.variantOf(firstV); mfInheritKw = mesh.variantKeywords[static_cast<size_t>(mfInherit.kw)]; mfHasInherit = true; }
+    }
+    // ★지울 사면체를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 K2 · K3 (가)) — 이 op 은 그 파트의 TET4 를 모두 지우고 새 번호로 다시 짜는데
+    //   그 요소를 가리키는 카드(`*SET_SOLID` · `*DATABASE_HISTORY_SOLID` · `*INITIAL_STRESS_SOLID` …)를 원문 그대로 실어 없는 요소를 가리키는 덱을
+    //   rc 0 · 경고 없이 냈다(`info --strict` 도 못 잡았다). 이제 그런 카드가 있으면 gmsh 를 돌리기 전에 쓰지 않는다(rc 1) — 목록(키워드 · 줄 ·
+    //   수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 솔리드 블록(`_GENERATE` · 이력 `_ID` · 초기 변형률 …)도 거절한다(이월 적용과
+    //   같은 규칙). 절점 참조는 아래 재결속이 본다
+    {
+        std::set<int> dropTets;
+        for (const auto& [eid, e] : mesh.elements)
+            if (e.partId == cfg.pid && isTet4(e)) dropTets.insert(eid);
+        const auto refs = KooRemapper::elemrefs::scanDeck(cfg.model, dropTets, KooRemapper::idrefs::ElemFamily::Solid);
+        if (refs.any()) {
+            console.error("다시 짜면 지울 PID " + std::to_string(cfg.pid) + " 의 사면체(" + std::to_string(dropTets.size()) +
+                          " 개)를 가리키는 카드가 있다 — 그대로 쓰면 없는 요소를 가리킨다. 출력 파일을 쓰지 않았습니다");
+            size_t shown = 0;
+            for (const auto& b : refs.blocks) {
+                if (shown++ >= 20) { console.println("  · 그 밖 " + std::to_string(refs.blocks.size() - 20) + " 블록"); break; }
+                console.println("  · " + KooRemapper::elemrefs::describe(b));
+            }
+            if (refs.unresolvedBlocks > 0) {
+                std::string kws;
+                for (const auto& kw : refs.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+                console.println("  · 칸 뜻을 단정하지 못한 솔리드 블록 " + std::to_string(refs.unresolvedBlocks) + " 개(" + kws +
+                                ") — 지울 사면체를 가리키지 않는다고 증명할 수 없다");
+            }
+            console.println("  · 그 카드를 남는 요소 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다");
+            return 1;
+        }
     }
     if (cfg.preview) return previewReferences(cfg, mesh, console);
 
