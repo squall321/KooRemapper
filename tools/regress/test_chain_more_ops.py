@@ -13,6 +13,8 @@
   R-n ★거절 — 한 번에 rc 1 · 글 「<op>: 같은 실행의 앞 op(…)이 …」(strip 의 덧붙인 카드는 「… 앞 op 이 덧붙인 카드(…)…」) · 「F2-2」 · 산출 없음
   새 파트 — 앞 op(offset)이 지은 PID 10(주 덱에 없다)을 대상으로: 찾지 못하는 op(formstrain · matswap · iga · offset 원천) · 덧붙인 카드를 못 지우는
   strip 은 R, 새 솔리드 파트를 읽는 squeeze · indent · bend · wrap · 덧붙인 세트 뒤의 contact(δ8a M16)는 S
+  ★덧붙인 블록의 둘째 키워드(10차 재검토 R5) — fillet 사면체 파트의 *SECTION + *PART 블록에서 *PART · restack 층 재질 *MAT_ELASTIC +
+  *MAT_ADD_EROSION 에서 *MAT_ADD_EROSION 을 지우는 strip 도 R(예전엔 블록의 첫 키워드만 보아 rc 0 으로 그 카드가 남았다)
   S-n 같다 — 둘 다 rc 0 · 요소(키워드 · PID · 코너 자리) · 쓰인 절점 자리 · 그 밖 카드(인클루드 안 포함)가 같다
   시작 판(3c451cd4)에서 빨강 — R 의 대부분(시험 끝에 센다).
 
@@ -61,7 +63,13 @@ A = {"split1": "  - type: split\n    target_pid: 1\n    divisions: 2\n    direct
      "offS10": "  - type: offset\n    source_pid: 1\n    element_type: solid\n    offset_direction: -z\n    thickness: 0.5\n    num_layers: 1\n"
                "    connection_mode: tied\n    new_pid: 10\n    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n",
      "offH10": "  - type: offset\n    source_pid: 3\n    element_type: shell\n    offset_direction: +z\n    thickness: 0.5\n    shell_thickness: 0.1\n"
-               "    num_layers: 1\n    connection_mode: tied\n    new_pid: 10\n    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n"}
+               "    num_layers: 1\n    connection_mode: tied\n    new_pid: 10\n    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n",
+     # 덧붙인 블록에 키워드가 여럿(R5) — fillet 이 변환 옵션 육면체의 사면체 자식을 옮긴 새 파트(*SECTION + *PART 한 블록 · CA.deck("inv_h20")) ·
+     # restack 층 재질 *MAT_ELASTIC + *MAT_ADD_EROSION(한 블록)
+     "filTet": "  - type: fillet\n    target_pid: 1\n    radius: 0.001\n    smooth_iter: 0\n    fix_jacobian: true\n    pid_refs: warn\n",
+     "rstkMA": "  - type: restack\n    target_pid: 2\n    direction: z\n    element_type: solid\n    pid_refs: warn\n    layers:\n" +
+               ("      - thickness: 0.5\n        material_card: |\n          *MAT_ELASTIC\n               @MID@  7.85E-09    210000       0.3\n"
+                "          *MAT_ADD_EROSION\n               @MID@         1       0.0       0.0       0.0       0.0       1.0       1.0\n") * 2}
 DAT = "\n".join(" ".join("%.9f" % (0.05 * (j / 14.0) ** 2) for j in range(15)) for _ in range(9)) + "\n"
 BBOX = "    data_bbox:\n      x_min: -1\n      x_max: 4\n      y_min: -1\n      y_max: 4\n"
 
@@ -91,6 +99,8 @@ def B(name, P):
         "stripN": "  - type: strip\n    keywords: [\"*NODE\"]\n",
         "stripM": "  - type: strip\n    keywords: [\"*MAT_ELASTIC\"]\n",
         "stripB": "  - type: strip\n    keywords: [\"*MAT_ELASTIC\"]\n",
+        "stripP": "  - type: strip\n    keywords: [\"*PART\"]\n",
+        "stripE": "  - type: strip\n    keywords: [\"*MAT_ADD_EROSION\"]\n",
         "contactD": "  - type: contact\n    actions:\n      - action: detect\n        scope: all\n        type: tied\n        auto_create: true\n        tolerance: 0.1\n",
         "contactF": "  - type: contact\n    actions:\n      - action: create\n        type: tied\n        slave: { pid: 1, facing: true, as_segment: true }\n"
                     "        master: { pid: 2, facing: true, as_segment: true }\n        tolerance: 0.1\n",
@@ -174,6 +184,8 @@ REFUSE = [("restack", "split1"), ("restack", "hex20_1"), ("offset", "split1"), (
           ("indent", "quad8_3"), ("bend", "refine3"), ("bend", "hex20_1"), ("wrap", "refine3"), ("formstrain", "refine3")]
 # 새 파트(앞 op 이 지은 PID 10) — 찾지 못하는 op 은 F2-2 글로 rc 1(예전엔 「not found」 · iga 솔리드 층은 rc 0 다른 박스 · strip 은 덧붙인 카드가 남음)
 REFUSE += [("formstrain", "offS10"), ("matswap", "offS10"), ("iga", "offS10"), ("offset", "offH10"), ("iga", "offH10"), ("stripB", "offH10")]
+# 덧붙인 블록의 둘째 키워드를 지우는 strip(R5 — 예전엔 블록의 첫 키워드만 보아 rc 0 · 그 카드가 남았다)
+REFUSE += [("stripP", "filTet"), ("stripE", "rstkMA")]
 SAME = [("squeeze", "split1"), ("indent", "split1"), ("bend", "split1"), ("bendS", "hex20_1"), ("wrap", "split1"), ("offset", "refine3"),
         ("warpage", "hex20_1"), ("boundary", "hex20_1"), ("iga", "split1"), ("update", "split1"), ("matswap", "split1"),
         ("hfdampG", "split1"), ("contactP", "split1"), ("stripM", "split1"),
@@ -190,9 +202,10 @@ def main():
     try:
         base = MV.deck()
         for k, (b, a) in enumerate(REFUSE, 1):
-            rx, ox, ry, oy, same, wrote = chain(binary, root, a, b, curved_plastic(base) if b == "formstrain" else base)
-            op = {"warpageD": "warpage", "stripN": "strip", "stripB": "strip", "contactD": "contact", "contactF": "contact"}.get(b, b)
-            lead = "%s: 같은 실행의 앞 op 이 덧붙인 카드(" % op if b == "stripB" else "%s: 같은 실행의 앞 op(" % op
+            rx, ox, ry, oy, same, wrote = chain(binary, root, a, b, curved_plastic(base) if b == "formstrain" else CA.deck("inv_h20") if a == "filTet" else base)
+            op = {"warpageD": "warpage", "stripN": "strip", "stripB": "strip", "stripP": "strip", "stripE": "strip", "contactD": "contact",
+                  "contactF": "contact"}.get(b, b)
+            lead = "%s: 같은 실행의 앞 op 이 덧붙인 카드(" % op if b in ("stripB", "stripP", "stripE") else "%s: 같은 실행의 앞 op(" % op
             check("R-%d ★%s → %s — 한 번에 rc 1 · F2-2 글 · 산출 없음" % (k, a, b),
                   rx == 1 and lead in ox and "F2-2" in ox and not wrote, (rx, ox[-400:], ry))
         for k, (b, a) in enumerate(SAME, 1):

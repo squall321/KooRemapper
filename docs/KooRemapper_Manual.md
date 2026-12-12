@@ -4465,7 +4465,9 @@ operations:
   `PID 10 not found in model` · `part 10 has no elements` · `Source PID 10 not found` 로 멈추거나 iga 가 솔리드 층에 종료 코드 0 으로 다른 박스),
   squeeze · indent · bend · wrap 은 새 솔리드 파트를 읽어 두 걸음과 같습니다. strip 은 앞 op 이 덧붙인 카드(`*MAT` · `*SECTION` · `*SET` 블록 ·
   섹션 사본)가 지울 키워드에 걸리면 종료 코드 1 입니다(`strip: 같은 실행의 앞 op 이 덧붙인 카드(*MAT_ELASTIC 1 블록)가 지울 키워드에 걸린다 — …` ·
-  예전엔 그 카드가 남은 덱을 종료 코드 0).
+  예전엔 그 카드가 남은 덱을 종료 코드 0). 덧붙인 블록 안의 키워드 줄을 모두 봅니다(2026-12-12 · 10차 재검토 R5) — 한 블록에 키워드가 여럿일 수
+  있습니다(restack 층의 `*MAT` + `*SECTION` + `*PART` · fillet 사면체 파트의 `*SECTION` + `*PART` · 층 재질 `*MAT_ELASTIC` + `*MAT_ADD_EROSION`).
+  이 전 판은 블록의 첫 키워드만 보아 둘째 키워드(`*PART` · `*MAT_ADD_EROSION`)를 지우면 종료 코드 0 으로 그 카드가 남은 덱을 냈습니다.
   **덧붙인 카드의 번호도 셉니다**(2026-12-12 · δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 세트 · 곡선 · 접촉 · ICID ·
   모래시계 번호 커서가 같은 실행의 앞 op 이 덧붙인 카드(offset 의 tied 세트 · 접촉, restack 의 셸 계면 세트 …)의 번호 위에서 냅니다. 이 전 판은 덱
   줄 · 인클루드만 세어 offset(셸 · tied)의 `*SET_SEGMENT` 1 · 2 를 뒤 contact · load 가 다시 냈습니다(종료 코드 0 — 같은 번호의 세트 두 벌 ·

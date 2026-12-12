@@ -23309,15 +23309,20 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     //   2026-12-12 · 예전엔 rc 0 으로 앞 op 의 *MAT · *SECTION · *SET 카드가 남은 덱 — 두 걸음은 지운다)
     {
         std::map<std::string, size_t> hit;
+        // 블록 안의 키워드 줄마다(1열의 `*` — 두 걸음의 strip 이 덱 줄에서 고르는 규칙과 같다). 한 블록에 키워드가 여럿 들 수 있다(restack 층의
+        //   *MAT + *SECTION + *PART · fillet 의 *SECTION + *PART · 층 재질 *MAT_ELASTIC + *MAT_ADD_EROSION) — 10차 재검토 R5 · 2026-12-12. 예전엔 블록의
+        //   첫 키워드만 보아 둘째 키워드를 지우면 rc 0 으로 그 카드가 남은 덱을 냈다(두 걸음은 지운다)
         auto look = [&](const std::string& blk) {
-            const size_t a = blk.find_first_not_of(" \t\r\n");
-            if (a == std::string::npos || blk[a] != '*') return;
-            const std::string up = mg_upper(blk.substr(a, blk.find_first_of(" \t\r\n", a) - a));
-            for (const auto& kw : op.keywords) {
-                std::string k = mg_upper(kw);
-                if (!k.empty() && k[0] != '*') k = "*" + k;
-                if (up.size() >= k.size() && up.compare(0, k.size(), k) == 0 &&
-                    (up.size() == k.size() || up[k.size()] == '_')) { ++hit[up]; break; }
+            std::istringstream in(blk);
+            for (std::string l; std::getline(in, l);) {
+                if (l.empty() || l[0] != '*') continue;
+                const std::string up = mg_upper(l.substr(0, l.find_first_of(" \t\r")));
+                for (const auto& kw : op.keywords) {
+                    std::string k = mg_upper(kw);
+                    if (!k.empty() && k[0] != '*') k = "*" + k;
+                    if (up.size() >= k.size() && up.compare(0, k.size(), k) == 0 &&
+                        (up.size() == k.size() || up[k.size()] == '_')) { ++hit[up]; break; }
+                }
             }
         };
         for (const auto& b : addedKeywordBlocks_) look(b);
