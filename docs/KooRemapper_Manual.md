@@ -4336,7 +4336,9 @@ operations:
   indent · fillet · warpage(deform) · update 가 옮긴 뒤의 split · refine · convert(중간절점) · disconnect(사본) · restack · wrap · rbe · IGA · 다음
   squeeze 가 모두 같습니다(앞 산출 덱에 돌린 것과 같은 자리). 이 전 판은 여러 op 이 주 덱 원 자리만 읽어 squeeze 둘을 이으면 첫 squeeze 의 옮김이
   사라졌고(절점 x 3.0 · 두 걸음 3.15 — 종료 코드 0), fillet 뒤 split · refine · hex20 · disconnect · restack 이 새 절점을 옛 자리에 지었습니다.
-  회귀 `test_chain_moved_nodes.py`.
+  회귀 `test_chain_moved_nodes.py`. **cnrb2solid 도 같습니다**(2026-12-12 · δ8a M15) — 구멍 절점을 지금 자리로 읽어 볼트를 짓습니다. 이 전 판은 덱
+  줄의 원 자리를 읽어 bend 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었습니다(종료 코드 0 — 솔리드 24 · 두 걸음 236). 회귀
+  `test_cnrb2solid_moved_nodes.py`.
 - **ID 자동 관리**: 파트/섹션/노드/요소 ID 자동 발급 (충돌 방지)
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼

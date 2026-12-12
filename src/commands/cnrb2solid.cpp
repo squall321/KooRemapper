@@ -884,7 +884,8 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                        int& maxSecId,  int& maxMatId,
                        int& maxSetId,  int& /*maxPartId*/,
                        int& maxContactId,
-                       ConsoleOutput& console)
+                       ConsoleOutput& console,
+                       const std::function<bool(int, double&, double&, double&)>& curPos)
 {
     // ★덱이 선언한 칸 폭을 **여기서 한 번** 정한다. 전에는 `%8d` 로 못 박혀 있어서
     //   `*KEYWORD I10=Y` 덱에 8칸으로 써 넣었다 — 선언 10칸·본문 8칸 덱이 되고, 그것을
@@ -900,6 +901,13 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     const size_t liveEnd = KooRemapper::deckscan::firstEndLine(lines);
     const std::vector<std::string> live(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(liveEnd));
     auto allNodes  = cs_parseNodes(live);
+    // ★같은 assemble 의 앞 op 이 옮긴 절점은 지금 자리로(δ8a M15 · 2026-12-12 — M7 과 같은 규칙). 예전엔 덱 줄의 원 자리만 읽어 bend · warpage ·
+    //   indent 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었다(rc 0 · 두 걸음과 다른 볼트)
+    if (curPos)
+        for (auto& [nid, n] : allNodes) {
+            double x = 0, y = 0, z = 0;
+            if (curPos(nid, x, y, z)) { n.x = x; n.y = y; n.z = z; }
+        }
     auto nodeSets  = cs_parseNodeSets(live);
     auto cnrbs     = cs_parseCnrbs(live);
 

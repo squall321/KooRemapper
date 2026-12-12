@@ -955,7 +955,7 @@ material:
           "  bend · wrap · 더한 셸의 offset · iga · update · battery)은 두 걸음과 같다",
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
-          "  새 절점을 옛 자리에 지었다 · rc 0)",
+          "  새 절점을 옛 자리에 지었다 · rc 0). cnrb2solid 도 지금 자리로 볼트를 짓는다(2026-12-12 · δ8a M15 — 전엔 bend 뒤 옛 구멍 자리 · rc 0)",
           "fillet 의 야코비안 고침이 변환 옵션 육면체(_H8TOH20 · _H8TOH27 · _H8TOH64)를 나눈 사면체 자식(_TET4TOTET10)은 새 파트 · 섹션으로 간다",
           "  (2026-12-05 · 사용자 결정) — 원 PID 마다 새 PID · SECID(덱에서 가장 큰 번호 다음 · 인클루드까지) · 섹션은 원 Card 1 사본에 ELFORM 17 ·",
           "  *PART 는 원 블록 사본(제목 뒤 _TET10 · MID 등 · 옵션 덧카드 그대로). 원 파트가 강체 · *PART_INERTIA 면 rc 1(fix_jacobian: false 나 그 파트 빼기)",

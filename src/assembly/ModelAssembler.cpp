@@ -21376,11 +21376,18 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
     ConsoleOutput console;
     // 새 tied 접촉의 CID 는 덱과 인클루드의 기존 `_ID` CID 위로(같은 스캐너)
     int maxContactId = std::max(ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId));
+    // 절점 자리는 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M15)
+    auto cur = [this](int nid, double& x, double& y, double& z) {
+        Vector3D p;
+        if (!curNodePos(nid, p)) return false;
+        x = p.x; y = p.y; z = p.z;
+        return true;
+    };
     int n = cnrb2solid_convert(rawLines_, cfg,
                                 maxNodeId_, maxElementId_,
                                 maxSectionId_, maxMaterialId_,
                                 maxSetId_, maxPartId_,
-                                maxContactId, console);
+                                maxContactId, console, cur);
     if (n < 0) {
         errorMessage_ = "[cnrb2solid] Conversion failed";
         return false;
