@@ -1628,6 +1628,10 @@ layers:
 | `layers[].pid` | 그 층 `*PART` 의 PID 를 직접 지정 — 이미 쓰는 번호면 **rc=1** | `0`(자동) |
 | `pid_refs` | 빈 파트를 가리키는 자리를 못 옮겼을 때의 종료 코드 — **`strict` / `warn` 만**. `strict` 는 rc=1(덱은 씁니다), `warn` 은 같은 보고 + rc=0 ([아래](#pid_refs--못-옮긴-자리가-남았을-때의-종료-코드)) | `strict` |
 | `strict_no_write` | `true` 면 `strict` 에서 못 옮긴 자리가 남을 때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로(명령줄 `--strict-no-write` 와 같다 · 2026-12-03 · [아래](#--strict-no-write--못-옮긴-자리가-남으면-아무것도-쓰지-않기-2026-12-03)) | `false` |
+| `interface_contact` | 층 사이 — `tied` · `czm`(`*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE` · FS = `czm_normal` · FD = `czm_shear`) · `czm_auto`(czm + 셸 층 점탄성 카드의 Prony 항과 `drop_height` 로 VC 셈). 접촉 카드는 셸 층의 계면에만 씁니다 | `tied` |
+| `czm_normal` · `czm_shear` · `layers[].czm_normal` · `layers[].czm_shear` | czm · czm_auto 의 파손 응력 [MPa] — **셸 층마다 0 보다 커야 합니다**(층 값이 없으면 op 값). 아니면 rc 1 · 산출 없음 · 층 번호와 키 이름(2026-12-05 · 사용자 결정 — 예전엔 FS · FD 0 을 rc 0 으로 썼다) | `0.0`(층 `-1` = op 값) |
+| `drop_height` | czm_auto 의 낙하 높이 [mm] — **0 보다 큰 수여야 합니다**. 없거나 0 이하이거나 수로 못 읽으면(`abc`) rc 1 · 산출 없음(2026-12-05 — 예전엔 0 으로 두어 VC 0 을 rc 0 으로 썼다) | `0.0` |
+| `layers[].material_card`(czm_auto 의 셸 층) | 점탄성 키워드(`*MAT_GENERAL_VISCOELASTIC` · `*MAT_VISCOELASTIC` · `*MAT_VISCOELASTIC_THERMAL`(`*MAT_GENERAL_VISCOELASTIC` 과 같은 꼴로 읽는다 — Card 3 의 Prony 항) — 번호 이름 `*MAT_076` · `*MAT_006` · `*MAT_175` 도 같다)면 **Prony 항(G_i > 0 · β_i > 0)이 하나는 있어야 합니다** — 하나도 못 읽으면 rc 1 · 산출 없음 · 층 번호와 키워드. 점탄성이 아닌 재질의 셸 층은 VC 0(G'' = 0)으로 쓰고 층마다 안내 한 줄 「층 N(셸) — 점탄성 카드가 아니어서 VC 0」 을 말합니다(rc 0 · 덱 그대로 — 예제 `b7_czm.yaml` 의 층 9). 쉼표 자유 형식 · 빈 칸(= 0 — GI · KI · BETAKI 등) · 긴 꼴(`*MAT_… +`) · `_MOISTURE` 도 읽습니다(2026-12-09 · THERMAL 은 12-12 · 사용자 결정 — 예전엔 항을 못 읽어도 VC 0 을 rc 0 으로 썼고 THERMAL 은 Card 1 의 PCF · EF · TREF 를 G0 · GI · BETA 로 읽었다) | — |
 
 > **`element_type` 허용값(2026-09-18 변경)**: `solid`·`tshell`·`shell` **세 값만** 받습니다. 대소문자도 구분해
 > `SOLID` 조차 거절합니다 — `[ERROR] restack: unsupported element_type 'hex' (allowed: solid, tshell, shell)` 와 함께
@@ -1639,6 +1643,8 @@ layers:
 > - 라벨과 카드 내용(MID 칸 제외)이 같은 층끼리만 MID 하나를 공유합니다. 라벨이 같아도 물성이 다르면 따로 발급하고 `material label 'X' reused with a different card -> separate MID N` 을 안내합니다(위 예시의 두 층은 라벨은 같고 물성이 달라 MID 가 둘).
 > - 값은 LS-DYNA 고정 폭 10열 칸 안에 두세요(블록 들여쓰기를 뺀 뒤 기준). 쉼표 자유 형식도 됩니다.
 > - YAML `|` 블록은 키보다 깊게 들여쓴 줄까지이며 끝 빈 줄은 버립니다. 제목에 `:` 나 `-` 가 있어도 됩니다.
+> - 카드 안 빈 줄은 버립니다(LS-DYNA 는 빈 줄을 칸이 모두 0 인 카드로 읽는다). `*MAT_…_TITLE` 키워드 줄(블록 들여쓰기를 뺀 1열) 바로 뒤의
+>   빈 줄 하나만 빈 제목으로 남깁니다 — 들여 쓴 「  *MAT_Steel_TITLE」 같은 제목 글 뒤의 빈 줄은 버립니다(2026-12-05 — 예전엔 남겼다).
 
 > **새 층 PID 를 직접 정하기(2026-09-18 추가)**: 예전에는 층 PID 가 언제나 `모델 최대 PID + 1` 부터였습니다.
 > 사내 ID 관례(예약 대역)와 부딪히면 새 층만 다른 번호로 다시 매겨야 했습니다.
@@ -1792,7 +1798,8 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 ### `$ KOOREMAPPER-PIDREF` 블록 읽는 법
 
 못 옮긴 자리가 남든 아니든, 발견이 하나라도 있으면 출력 덱의 **머리(`*KEYWORD` 바로 뒤)** 에
-`$ KOOREMAPPER-PIDREF` 주석 블록이 들어갑니다. 콘솔은 상위 20 건만 보이고 접지만,
+`$ KOOREMAPPER-PIDREF` 주석 블록이 들어갑니다(1열의 `*KEYWORD` 줄 — `*KEYWORD` 가 없는 덱이면 단독 merge 는 원래 줄 다 뒤 · assemble 은
+맨 앞이고, 제목 같은 데 들여 쓴 「  *KEYWORD…」 글 뒤가 아니다 · 2026-12-05). 콘솔은 상위 20 건만 보이고 접지만,
 이 블록에는 **발견을 전부** 적습니다. 발견이 0 건이면 블록도 없습니다(예전 출력과 바이트 그대로 같습니다).
 
 실제 출력입니다(아래 "빈 파트 참조 예제" 의 덱 머리).
@@ -3187,6 +3194,9 @@ materials:                # 개별 규칙 (선택)
 
 ### 매칭 규칙
 - `match`: 파트 title과 DB의 name/tag 부분 문자열 매칭 (대소문자 무시)
+- `match` 가 DB 항목의 **이름이나 태그와 글자 그대로 같으면**(대소문자 무시) 제목 있는 재질 **전부**를 그 DB 재질로 바꿉니다 — 태그가 있든
+  없든 같습니다. 제목 없는 재질은 MID 가 그 DB 열쇠일 때만입니다(2026-12-05 · 사용자 결정 — 예전엔 태그가 빈 항목만 「전부」 였고 태그가
+  있는 항목은 제목이 그 이름 · 태그를 품을 때만이었다). 제목 일부로 고르려면 DB 이름 · 태그와 다른 글(이름의 일부 등)을 씁니다
 - `mid`: 직접 재료 ID 지정
 - `match: "*"`: 모든 미매칭 재료에 자동 매칭 시도
 - 맞춘 재질은 그 MID 의 **구조 재질 정의만** 지우고 새 카드를 넣습니다(2026-11-08 · 공용 재질 훑기 §3.1(h)) — 한 키워드 아래 쌓인 다른
@@ -4287,7 +4297,9 @@ extent:
 **Binary (6종):** d3plot, d3thdt, d3dump, runrsf, intfor, d3drlf
 
 ### 동작
-- 기존 `*DATABASE_*` 키워드를 스캔하여 중복 건너뛰기 (`[SKIP]` 표시)
+- 기존 `*DATABASE_*` 키워드를 스캔하여 중복 건너뛰기 (`[SKIP]` 표시) — 1열의 `*` 줄만 카드입니다. `*COMMENT` 글 · 제목 속 들여 쓴
+  「  *DATABASE_GLSTAT」 은 카드가 아니라 그 카드를 넣습니다(2026-12-05 — 예전엔 줄을 다듬어 세어 그 카드를 빼먹었다 · assemble 의
+  `- type: database` 도 같다)
 - `*END` 직전에 출력 블록 삽입
 - 프리셋 미지정 + 개별 미지정 시 `all` 프리셋 자동 적용
 

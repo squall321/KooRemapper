@@ -29,9 +29,9 @@
 
   # 계면 접촉 설정
   interface_contact: tied    # tied | czm | czm_auto (기본: tied)
-  czm_normal: 50.0           # [MPa] CZM 법선 파손 응력 (czm/czm_auto 시 필요)
-  czm_shear:  30.0           # [MPa] CZM 전단 파손 응력 (czm/czm_auto 시 필요)
-  drop_height: 1000.0        # [mm] 낙하 높이 (czm_auto 전용)
+  czm_normal: 50.0           # [MPa] CZM 법선 파손 응력 (czm/czm_auto 시 필요 — 셸 층마다 0 초과, 아니면 rc 1)
+  czm_shear:  30.0           # [MPa] CZM 전단 파손 응력 (czm/czm_auto 시 필요 — 셸 층마다 0 초과, 아니면 rc 1)
+  drop_height: 1000.0        # [mm] 낙하 높이 (czm_auto 전용 — 0 초과 수, 없거나 못 읽으면 rc 1)
 
   layers:
     - ...
@@ -94,6 +94,13 @@ Card 2: FS=czm_normal  FD=czm_shear  DC=0  VC=0  ...
 지원 재료:
 - `*MAT_GENERAL_VISCOELASTIC` — Prony 급수 (복수 항 모두 반영)
 - `*MAT_VISCOELASTIC` — 단일 Maxwell 요소 (G0, Gi, BETA)
+- `*MAT_VISCOELASTIC_THERMAL` — `*MAT_GENERAL_VISCOELASTIC` 과 같은 꼴로 읽는다 (Card 3 Prony 급수 · 2026-12-12)
+- 번호 이름 `*MAT_076` · `*MAT_006` · `*MAT_175` 도 같다. 쉼표 자유 형식 · 빈 칸(= 0) · 긴 꼴(`*MAT_… +`) · `_MOISTURE` 도 읽는다.
+
+셸 층 재질 (2026-12-09):
+- 셸 층 카드가 위 점탄성 키워드인데 Prony 항(G_i > 0 · β_i > 0)을 하나도 못 읽으면 rc 1 (산출 없음 · 층 번호와 키워드).
+- 점탄성이 아닌 재질의 셸 층은 VC 0 (G'' = 0)으로 쓰고 층마다 안내 한 줄 「층 N(셸) — 점탄성 카드가 아니어서 VC 0」 (rc 0).
+  `b7_czm.yaml` 의 BarrierPI(층 9, `*MAT_ELASTIC`)가 그렇다.
 
 `czm_normal`/`czm_shear`는 여전히 수동 입력 필요.
 
