@@ -153,6 +153,14 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
   const [htmlUrl, setHtmlUrl] = useState<string | null>(null)
   // blob URL 은 교체·언마운트 시 해제(메모리 누수 방지).
   useEffect(() => () => { if (htmlUrl) URL.revokeObjectURL(htmlUrl) }, [htmlUrl])
+  // ★틀에 붙인 직후 거둔다(12-12 긴급 고침 · 콘솔 검토 D2). 이 주소는 콘솔과 같은 원천이라 살아 있으면 리포트가 제 주소(location.href)를
+  //   보여 주며 「새 탭에 여십시오」 할 수 있다 — 새 탭은 sandbox 없는 맨 위 창이라 리포트가 로그인 토큰을 읽는다. 틀은 붙을 때 주소를 이미
+  //   풀어 문서를 받으므로 거둬도 그대로 그려진다(재 봄 — 붙인 즉시 · 0 · 1 초 모두). load 를 기다리면 늦다(load 를 끝없이 늦추는 리포트).
+  useEffect(() => {
+    if (!htmlUrl) return
+    const t = window.setTimeout(() => URL.revokeObjectURL(htmlUrl), 1000)
+    return () => window.clearTimeout(t)
+  }, [htmlUrl])
 
   if (report.isLoading || !report.data) return <div className="px-4 py-3"><Spinner /></div>
   const r = report.data
@@ -236,8 +244,12 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
                         defaultStage={em.dev_revision?.code ?? ''} />}
       </div>
 
+      {/* ★sandbox 는 빼지 말 것(12-04 긴급 고침) — 리포트 HTML 은 올린 사람이 쓴 글이라 스크립트를 실을 수 있다. sandbox 없이
+          blob URL 로 띄우면 그 스크립트가 콘솔과 같은 원천에서 돌아 localStorage 의 로그인 토큰을 읽는다(검토가 재현). allow-same-origin
+          을 넣으면 그 보호가 사라진다 — 리포트 화면에 필요한 것은 스크립트 · 내려받기 · 새 창뿐이다. */}
       {htmlUrl && (
-        <iframe title="report" src={htmlUrl} className="w-full h-[480px] border border-border rounded bg-white" />
+        <iframe title="report" src={htmlUrl} sandbox="allow-scripts allow-downloads allow-popups"
+                className="w-full h-[480px] border border-border rounded bg-white" />
       )}
     </div>
   )
