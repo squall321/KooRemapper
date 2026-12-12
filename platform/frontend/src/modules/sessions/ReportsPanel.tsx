@@ -153,6 +153,14 @@ function ReportDetail({ sessionId, reportId, files, readOnly }: { sessionId: str
   const [htmlUrl, setHtmlUrl] = useState<string | null>(null)
   // blob URL 은 교체·언마운트 시 해제(메모리 누수 방지).
   useEffect(() => () => { if (htmlUrl) URL.revokeObjectURL(htmlUrl) }, [htmlUrl])
+  // ★틀에 붙인 직후 거둔다(12-12 긴급 고침 · 콘솔 검토 D2). 이 주소는 콘솔과 같은 원천이라 살아 있으면 리포트가 제 주소(location.href)를
+  //   보여 주며 「새 탭에 여십시오」 할 수 있다 — 새 탭은 sandbox 없는 맨 위 창이라 리포트가 로그인 토큰을 읽는다. 틀은 붙을 때 주소를 이미
+  //   풀어 문서를 받으므로 거둬도 그대로 그려진다(재 봄 — 붙인 즉시 · 0 · 1 초 모두). load 를 기다리면 늦다(load 를 끝없이 늦추는 리포트).
+  useEffect(() => {
+    if (!htmlUrl) return
+    const t = window.setTimeout(() => URL.revokeObjectURL(htmlUrl), 1000)
+    return () => window.clearTimeout(t)
+  }, [htmlUrl])
 
   if (report.isLoading || !report.data) return <div className="px-4 py-3"><Spinner /></div>
   const r = report.data
