@@ -32,6 +32,14 @@ def test_section_compare_across_sessions(open_as, stack):
     expect(page.get_by_role("img", name="단면 그림")).to_be_visible(timeout=60_000)
     link = page.get_by_role("link", name="SVG 내려받기")
     expect(link).to_have_attribute("download", "section_z.svg")
+    # 그림은 svg 형 blob, 내려받기 링크는 octet-stream blob 따로 — 링크를 새 탭에 열어도 SVG 가 콘솔 원천의 문서로 그려지지 않는다(보안 검토 R8).
+    # 형은 같은 원천의 다른 문서(JSON 헬스 — 콘솔 문서의 CSP connect-src 밖)에서 blob 을 읽어 잰다
+    reader = page.context.new_page()
+    reader.goto("/api/health")
+    blob_type = "u => fetch(u).then(r => r.blob()).then(b => b.type)"
+    assert reader.evaluate(blob_type, link.get_attribute("href")) == "application/octet-stream"
+    assert reader.evaluate(blob_type, page.get_by_role("img", name="단면 그림").get_attribute("src")) == "image/svg+xml"
+    reader.close()
     with page.expect_download() as dl:
         link.click()
     body = dl.value.path().read_text(encoding="utf-8", errors="replace")

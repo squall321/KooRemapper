@@ -200,12 +200,16 @@ export function MeshViewerPage() {
     mutationFn: () => sectionCompare({ a: A, b: B && showB ? B : null, axis: dir === 'view' ? 'auto' : dir, at: dir === 'view' ? null : d,
                                        mode: B && showB ? 'overlay' : 'panels' }),
   })
-  const [svgUrl, setSvgUrl] = useState<string | null>(null)
+  // 그림은 image/svg+xml(<img> 가 그린다 — 스크립트가 돌지 않는다), 내려받기는 octet-stream 으로 따로 — 같은 blob 을 링크에 걸면 「링크를 새
+  // 탭에서 열기」 로 그 SVG 가 콘솔 원천의 문서로 열린다(남의 덱에서 온 파트 제목이 든다 — op 쪽 이스케이프 한 겹에만 기대게 된다 · 보안 검토 R8 ·
+  // 사용자 결정 12-12). octet-stream 은 새 탭에서도 문서로 그려지지 않고 내려받아진다
+  const [svgUrl, setSvgUrl] = useState<{ img: string; dl: string } | null>(null)
   useEffect(() => {
     if (!exact.data) return
-    const u = URL.createObjectURL(new Blob([exact.data.svg], { type: 'image/svg+xml' }))
-    setSvgUrl(u)
-    return () => URL.revokeObjectURL(u)
+    const img = URL.createObjectURL(new Blob([exact.data.svg], { type: 'image/svg+xml' }))
+    const dl = URL.createObjectURL(new Blob([exact.data.svg], { type: 'application/octet-stream' }))
+    setSvgUrl({ img, dl })
+    return () => { URL.revokeObjectURL(img); URL.revokeObjectURL(dl) }
   }, [exact.data])
 
   const sa = a.base.data?.summary
@@ -402,8 +406,8 @@ export function MeshViewerPage() {
                 {exact.isError && <div className="text-danger whitespace-pre-line">{errorMessage(exact.error)}</div>}
                 {svgUrl && exact.data && (
                   <div className="space-y-1">
-                    <img src={svgUrl} alt="단면 그림" className="w-full border border-border rounded bg-white" />
-                    <a href={svgUrl} download={`section_${exact.data.summary.axis ?? ''}.svg`} className="inline-flex items-center gap-1 underline">
+                    <img src={svgUrl.img} alt="단면 그림" className="w-full border border-border rounded bg-white" />
+                    <a href={svgUrl.dl} download={`section_${exact.data.summary.axis ?? ''}.svg`} className="inline-flex items-center gap-1 underline">
                       <Download size={12} /> SVG 내려받기
                     </a>
                   </div>

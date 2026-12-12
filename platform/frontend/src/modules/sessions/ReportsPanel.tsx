@@ -330,12 +330,14 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
  *  사용자 결정 12-12 「12-05 결정 그대로 둔다」 — 화면 글이 그렇게 말한다). 리포트가 제 blob 주소를 클립보드에 써 「새 탭에 붙이십시오」 하는
  *  토큰 사슬은 주소를 붙인 직후 거둬 닫는다(ReportBody 의 1 초 거두기). 쓰기만 넘긴다 — clipboard-read 는 넘기지 않아 리포트가 클립보드를
  *  읽지는 못한다. 원천은 그대로 불투명(null)이다. 「복사」 는 콘솔을 https · localhost 로 열었을 때만 된다(아니면 브라우저에 navigator.clipboard 가
- *  아예 없다 — sandbox 와 무관한 규칙). 새 창은 주지 않는다(allow-popups — blob 주소 문서의 상대 주소 링크는 어차피 풀리지 않는다). */
+ *  아예 없다 — sandbox 와 무관한 규칙). 새 창은 주지 않는다(allow-popups — blob 주소 문서의 상대 주소 링크는 어차피 풀리지 않는다).
+ *  referrerpolicy="no-referrer" — blob 주소로의 이동은 같은 원천이라 리포트의 document.referrer 에 콘솔 주소(세션 · 리포트 id)가 실렸다(보안 검토
+ *  R7 · 사용자 결정 12-12). 콘솔 문서의 Referrer-Policy(same-origin)로는 막히지 않는다 — 틀 속성으로 끊는다. */
 export function ReportHtmlFrame({ url }: { url: string }) {
   return (
     <div className="space-y-1">
       <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 · 「복사」 단추는 됩니다(「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다) — 그래서 리포트가 클립보드를 바꿀 수 있습니다(틀 안을 누르면 「복사」 단추가 아니어도). 리포트가 띄우는 알림 · 확인 · 입력 창은 열리지 않습니다(구면 360 영상 저장은 되고 그 뒤 안내 창만 뜨지 않습니다).</p>
-      <iframe title="report" sandbox="allow-scripts allow-downloads" allow="clipboard-write" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
+      <iframe title="report" sandbox="allow-scripts allow-downloads" allow="clipboard-write" referrerPolicy="no-referrer" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
     </div>
   )
 }

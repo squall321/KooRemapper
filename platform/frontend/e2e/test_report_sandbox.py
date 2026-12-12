@@ -14,6 +14,7 @@ PROBE = b"""<script>
   try { var t = localStorage.getItem('koorm_token'); out.push('ls:' + (t ? 'token' : 'empty')); } catch (e) { out.push('ls:' + e.name); }
   try { parent.document.body.setAttribute('data-e2e-xss', '1'); out.push('parent:ok'); } catch (e) { out.push('parent:' + e.name); }
   try { var p = prompt('e2e session expired - password'); var c = confirm('e2e confirm'); out.push('modal:' + JSON.stringify([p, c])); } catch (e) { out.push('modal:' + e.name); }
+  out.push('ref:' + (document.referrer ? 'set' : 'empty'));
   document.title = 'probe ' + out.join(' ');
 })();
 </script>
@@ -64,6 +65,7 @@ def test_report_html_runs_sandboxed(open_as, stack):
         frame_el = page.locator("iframe[title=report]")
         expect(frame_el).to_have_attribute("sandbox", SANDBOX)
         expect(frame_el).to_have_attribute("allow", ALLOW)
+        expect(frame_el).to_have_attribute("referrerpolicy", "no-referrer")      # 리포트가 콘솔 주소(세션 · 리포트 id)를 읽지 못한다(R7)
         expect(page.get_by_text("리포트의 내려받기 · 「복사」 단추는 됩니다")).to_be_visible()
         expect(page.get_by_text("리포트가 클립보드를 바꿀 수 있습니다(틀 안을 누르면 「복사」 단추가 아니어도)")).to_be_visible()
         expect(page.get_by_text("리포트가 띄우는 알림 · 확인 · 입력 창은 열리지 않습니다")).to_be_visible()
@@ -73,7 +75,7 @@ def test_report_html_runs_sandboxed(open_as, stack):
         # 탐침이 돌았고 셋 다 막혔다 — 저장소 · 부모 창 · 손짓 없는 입력 · 확인 창(창이 뜨지 않고 prompt 는 null · confirm 은 false)
         child = next(f for f in page.frames if f is not page.main_frame)
         child.wait_for_function("document.title.startsWith('probe ')")
-        assert child.evaluate("document.title") == 'probe ls:SecurityError parent:SecurityError modal:[null,false]'
+        assert child.evaluate("document.title") == 'probe ls:SecurityError parent:SecurityError modal:[null,false] ref:empty'
         assert dialogs == [], dialogs
         assert page.evaluate("document.body.hasAttribute('data-e2e-xss')") is False
         assert page.evaluate("localStorage.getItem('koorm_token')") == token

@@ -141,12 +141,17 @@ export async function extractConnectivity(
  *
  * 받기는 같은 원천의 숨은 iframe 으로 연다 — 받기가 시작되면(Content-Disposition: attachment) 틀에 문서가 그려지지 않아 load 가 오지 않고,
  * 실패면 서버가 작은 오류 HTML(#dl-error)을 그려 load 가 온다. 그 글을 onFail 로 넘긴다(예전엔 <a download> 라 실패가 브라우저 내려받기
- * 표시에만 남고 화면은 말이 없었다 — 검토 12-04). 틀은 늦게 걷는다 — 받는 중에 걷어도 받기는 이어진다(chromium 12-04 잼). */
+ * 표시에만 남고 화면은 말이 없었다 — 검토 12-04). 틀은 늦게 걷는다 — 받는 중에 걷어도 받기는 이어진다(chromium 12-04 잼).
+ *
+ * 틀은 sandbox="allow-same-origin allow-downloads" 로 연다 — 스크립트는 못 돌고(allow-scripts 없음) 같은 원천은 남아 실패 글을 읽으며 받기는
+ * 된다. 지금 /dl 이 내는 것은 첨부 · zip · 이스케이프한 오류 HTML 뿐이지만, 나중에 미리보기 꼴의 inline 응답이 생겨도 남이 올린 HTML 이 이
+ * 틀(콘솔과 같은 원천)에서 돌지 않게 굳힌다(보안 검토 R6 · 사용자 결정 12-12). allow-scripts 를 함께 주면 sandbox 가 뜻이 없어진다 — 주지 않는다. */
 type DownloadLink = { path: string; filename: string; expires_in: number }
 export type DownloadFail = (message: string) => void
 const FRAME_KEEP_MS = 120_000
 export function followLink(link: Pick<DownloadLink, 'path'>, onFail?: DownloadFail): void {
   const f = document.createElement('iframe')
+  f.setAttribute('sandbox', 'allow-same-origin allow-downloads')   // 주소를 열기 전에 — sandbox 는 틀이 문서를 받을 때 정해진다
   f.hidden = true
   f.setAttribute('aria-hidden', 'true')
   f.tabIndex = -1
