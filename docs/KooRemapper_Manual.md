@@ -2551,6 +2551,14 @@ changed to 2 for 5 part(s)」 라고 말했고, 셸 별칭 `fully_integrated_she
 1 입니다. 바뀌는 파트가 바뀌지 않는 파트(건너뛴 파트 포함)와 섹션을 나눠 쓰면 바뀌는 파트만 섹션 사본으로 옮깁니다(§16 「나눠 쓰는
 섹션은 사본으로」 · 사용자 결정 G2). 회귀 `test_elform_section_kinds.py`(E · 21 항).
 
+같은 assemble 의 앞 op 이 지은 **새 파트**(주 덱 `*PART` 에 없는 PID — offset · restack 의 층 · fillet 의 사면체 파트 …)도 「전부」 와
+`target_pid` 의 대상입니다(2026-12-12 · 10차 재검토 R4). 그 `*PART` · 섹션은 앞 op 이 덧붙인 블록에 있어 elform 이 고쳐 쓰지 못하므로, 그
+파트를 고쳐야 하면(섹션 ELFORM 이 바뀌거나 요소를 올리고 내린다) §39 의 F2-2 글(`elform: 같은 실행의 앞 op(offset)이 더한 요소 9 개(PID 10 ·
+첫 EID 28) 가 대상에 있다 — … assemble 을 둘로 나눠 …`)로 종료 코드 1 이고, 건너뛰는 꼴이거나 이미 그 ELFORM 이면 두 걸음과 같습니다(건너뜀
+경고에도 그 PID 가 든다). 이 전 판은 「전부」 가 주 덱 파트만 세어 새 파트의 섹션을 그대로 둔 덱을 종료 코드 0 으로 냈고(두 걸음은 바꾼다 ·
+23 은 새 파트 요소도 올리지 않았다), 새 PID 를 `target_pid` 로 주면 `elform: part 10 not found` 였습니다. 실물 assemble 설정 194 에 새로 막힌
+것은 없습니다. 회귀 `test_chain_new_part_sections.py` E · F.
+
 ### 덧카드가 따라야 하는 ELFORM 은 건너뜀 (2026-12-09 · 사용자 결정 F4-2)
 
 ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF IUNF IHGF ITAJ LMC NHSV ILOC」 카드와 적분점 카드 NIPP 장(LMC 가 있으면 그 값
@@ -4438,7 +4446,8 @@ operations:
   새 층)를 refine · tet10 · extract_surface · convert(hex20 · quad8 · tria6 · tet10) · elform 이 고쳐야 하거나(그 op 이 다루는 꼴의 요소일 때),
   앞 op 이 차수를 바꾼 요소(convert · elform 올림 · 내림 · offset 의 2차 층)를 refine · elform · disconnect czm · mefem 이 고쳐야 하면
   `[ERROR] <op>: 같은 실행의 앞 op(<이름>)이 더한 요소 N 개(PID … · 첫 EID …) 가 대상에 있다 — <op> 은 그 요소를 읽지 못한다. assemble 을 둘로
-  나눠(앞 산출을 다음 base_model 로) 돌리십시오` 로 멈추고 아무것도 쓰지 않습니다. 앞 op 이 이미 2차로 올린 요소는 convert 가 「already
+  나눠(앞 산출을 다음 base_model 로) 돌리십시오` 로 멈추고 아무것도 쓰지 않습니다. elform 의 「새 층」 에는 앞 op 이 지은 새 파트(주 덱 `*PART`
+  에 없는 PID)도 듭니다 — 「전부」 · `target_pid` 둘 다(2026-12-12 · 10차 재검토 R4 · §18). 앞 op 이 이미 2차로 올린 요소는 convert 가 「already
   second-order — unchanged」 로 건너뜁니다. 이 전 판은 그런 잇기에서 일부만 고친 덱을 종료 코드 0 으로 냈습니다(split → refine 「no eligible
   elements found」 · refine(셸) → quad8 의 4 절점 자식이 ELFORM 23 아래 · quad8 → elform 2 의 8 절점 카드가 ELFORM 2 아래 · hex20 → czm 이 1차
   면으로 접착 요소). 165 칸 잇기 표(앞 op 열하나 × 뒤 op 열다섯)에서 한 번에 돌린 산출은 칸마다 두 걸음과 같거나 종료 코드 1 입니다(종료 코드 0

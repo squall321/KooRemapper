@@ -9741,17 +9741,27 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     static const char* kindKw[3] = {"*SECTION_SOLID", "*SECTION_SHELL", "*SECTION_TSHELL"};
     const std::string tv = std::to_string(targetElform);
 
+    // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — offset · restack 의 층 · fillet 의 사면체 파트 …)도 대상으로 센다(10차 재검토 R4 ·
+    //   2026-12-12) — 그 *PART · 섹션은 앞 op 이 덧붙인 블록에 있어 elform 이 고쳐 쓰지 못한다. 아래에서 그 파트를 고쳐야 하면(섹션 ELFORM 이 바뀌거나
+    //   요소를 올리고 내린다) F2-2 글로 rc 1, 건너뛰는 꼴이거나 이미 그 ELFORM 이면 두 걸음과 같다. 예전엔 「전부」 가 주 덱 파트만 세어 새 파트의
+    //   섹션을 그대로 둔 덱을 rc 0 으로 냈고(두 걸음은 바꾼다 · 23 은 새 파트 요소도 안 올렸다), 새 PID 를 target_pid 로 주면 「part N not found」 였다
+    std::set<int> newParts;
+    for (const auto& ae : addedElements_) if (!baseMesh_.parts.count(ae.pid)) newParts.insert(ae.pid);
+    for (const auto& se : addedShellElements_) if (!removedElementIds_.count(se.id) && !baseMesh_.parts.count(se.pid)) newParts.insert(se.pid);
+
     // Collect target parts — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 나눠 쓰는 섹션의 「모두 바뀐다」 를 보려면 대상 전체가 한 처리여야 한다)
     std::vector<int> targetParts;
     if (op.targetPid == 0 && op.targetPids.empty()) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             targetParts.push_back(pid);
         }
+        targetParts.insert(targetParts.end(), newParts.begin(), newParts.end());
+        std::sort(targetParts.begin(), targetParts.end());   // 두 걸음의 파트 차례(PID 차례)
     } else {
         std::set<int> seen;
         for (int pid : op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids) {
             if (pid <= 0 || !seen.insert(pid).second) continue;
-            if (baseMesh_.parts.find(pid) == baseMesh_.parts.end()) {
+            if (baseMesh_.parts.find(pid) == baseMesh_.parts.end() && !newParts.count(pid)) {
                 errorMessage_ = "elform: part " + std::to_string(pid) + " not found";
                 return false;
             }
@@ -9767,6 +9777,17 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         secEf[cp.secid] = deckscan::fieldInt(deckscan::cardFields(cp.lines[cp.card1], 10), 1);
     }
     const auto secDefs = cur_scanSectionIds(rawLines_);
+    // 새 파트(R4)의 섹션 — 덧붙인 블록의 *PART 가 정한 SECID · 그 블록들의 섹션 묶음(같은 가르기)
+    std::map<int, int> newSec, newKind, newEf;   // PID → SECID · SECID → 종류 · 지금 ELFORM
+    std::map<int, std::string> newDefs;          // SECID → 키워드
+    if (!newParts.empty()) {
+        newSec = addedPartSections();
+        for (const auto& b : addedKeywordBlocks_) {
+            const auto L = ma_blockLines(b);
+            for (const auto& es : cur_elformSections(L)) { newKind.emplace(es.secid, es.kind); newEf.emplace(es.secid, es.ef); }
+            for (const auto& [sid, kw] : cur_scanSectionIds(L)) newDefs.emplace(sid, kw);
+        }
+    }
 
     // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
     struct Shapes { size_t tet1 = 0, tet2 = 0, hex1 = 0, hex20 = 0, hexN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
@@ -9811,15 +9832,19 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         skipWhy[why].push_back(pid);
     };
     for (int pid : targetParts) {
-        const int sid = baseMesh_.parts.at(pid).sectionId;
-        auto sk = sid > 0 ? secKind.find(sid) : secKind.end();
-        if (sk == secKind.end()) {
-            auto d = sid > 0 ? secDefs.find(sid) : secDefs.end();
-            std::string kw = d != secDefs.end() ? d->second : std::string();
+        const bool fresh = newParts.count(pid) > 0;   // 앞 op 이 지은 새 파트(R4) — 섹션은 덧붙인 블록에서 찾는다
+        const std::map<int, int>& kindOf = fresh ? newKind : secKind;
+        const std::map<int, int>& efOf = fresh ? newEf : secEf;
+        const std::map<int, std::string>& defsOf = fresh ? newDefs : secDefs;
+        const int sid = fresh ? (newSec.count(pid) ? newSec.at(pid) : 0) : baseMesh_.parts.at(pid).sectionId;
+        auto sk = sid > 0 ? kindOf.find(sid) : kindOf.end();
+        if (sk == kindOf.end()) {
+            auto d = sid > 0 ? defsOf.find(sid) : defsOf.end();
+            std::string kw = d != defsOf.end() ? d->second : std::string();
             if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
             const bool plain = kw == kindKw[0] || kw == kindKw[1] || kw == kindKw[2];
             skip(pid, sid <= 0 ? std::string("파트에 섹션 번호가 없다(*PART_COMPOSITE 따위)")
-                      : d == secDefs.end() ? "섹션(SECID " + std::to_string(sid) + ")을 주 덱에서 찾지 못했다(인클루드 안이거나 없다)"
+                      : d == defsOf.end() ? "섹션(SECID " + std::to_string(sid) + ")을 주 덱에서 찾지 못했다(인클루드 안이거나 없다)"
                       : plain ? "섹션(SECID " + std::to_string(sid) + " · " + d->second + ")의 카드 묶음을 가르지 못했다"
                       : "섹션(SECID " + std::to_string(sid) + ")의 키워드가 " + d->second + " — ELFORM 을 고쳐 쓰는 섹션은 맨 *SECTION_SOLID · "
                         "*SECTION_SHELL · *SECTION_TSHELL 뿐이다");
@@ -9844,7 +9869,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             skip(pid, "덧카드가 따라야 하는 ELFORM(" + tv + ") — elform 은 그 카드를 짓지 않는다");
             continue;
         }
-        if (const int cur = secEf.count(sid) ? secEf.at(sid) : 0; cur >= 101 && cur <= 105) {
+        if (const int cur = efOf.count(sid) ? efOf.at(sid) : 0; cur >= 101 && cur <= 105) {
             skip(pid, "섹션이 덧카드가 따르는 ELFORM(101 ~ 105)이다 — elform 은 그 카드를 지우지 않는다");   // 까닭마다 한 줄 — 번호는 PID 로
             continue;
         }
@@ -9881,6 +9906,21 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             }
         }
         plans.push_back({pid, kind, act});
+    }
+    // ★새 파트(R4)를 고쳐야 하면 rc 1(사용자 결정 F2-2 글 — 앞 op · PID · 요소 수 · assemble 을 둘로 나눠) — 그 섹션은 앞 op 이 덧붙인 블록에 있어
+    //   elform 이 고쳐 쓰지 못한다. 섹션만이고 이미 그 ELFORM 이면 고칠 것이 없어 두 걸음과 같다(셈은 두 걸음처럼 센다)
+    {
+        std::vector<int> fix;
+        for (const auto& p : plans) {
+            if (!newParts.count(p.pid)) continue;
+            const int sid = newSec.count(p.pid) ? newSec.at(p.pid) : 0;
+            if (p.act != Act::SET || (newEf.count(sid) ? newEf.at(sid) : 0) != targetElform) fix.push_back(p.pid);
+        }
+        if (!fix.empty()) {
+            if (chainRefused("elform", fix, CK_ALL, 0)) return false;
+            errorMessage_ = "elform: part " + std::to_string(fix.front()) + " not found";   // 꼬리표 없는 더한 요소(실행기 밖) — 예전 글 그대로
+            return false;
+        }
     }
     // ★꼴이 섞인 솔리드 파트에 2차 수(16 · 17 · 23)면 rc 1(사용자 결정 F4-1 (가) · convert 와 같은 검사) — 이미 그 차수인 파트(섹션만)도 섹션이 그
     //   꼴의 2차 ELFORM 이 되므로 같다
