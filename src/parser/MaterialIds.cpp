@@ -243,9 +243,22 @@ bool isMidKeyedAddOn(const std::string& kw) {
 }
 
 int removeMidAddOns(std::vector<std::string>& lines, int mid) {
+    int n = 0;
+    const std::vector<bool> cut = midAddOnMask(lines, mid, n);
+    if (n > 0) {
+        std::vector<std::string> keep;
+        keep.reserve(lines.size());
+        for (size_t l = 0; l < lines.size(); ++l)
+            if (!cut[l]) keep.push_back(std::move(lines[l]));
+        lines.swap(keep);
+    }
+    return n;
+}
+
+std::vector<bool> midAddOnMask(const std::vector<std::string>& lines, int mid, int& n) {
     const int deckFw = deckFieldWidth(lines);
     std::vector<bool> cut(lines.size(), false);
-    int n = 0;
+    n = 0;
     for (size_t i = 0; i < lines.size();) {
         if (!keywordLine(lines[i])) { ++i; continue; }
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
@@ -266,14 +279,7 @@ int removeMidAddOns(std::vector<std::string>& lines, int mid) {
         }
         i = j;
     }
-    if (n > 0) {
-        std::vector<std::string> keep;
-        keep.reserve(lines.size());
-        for (size_t l = 0; l < lines.size(); ++l)
-            if (!cut[l]) keep.push_back(std::move(lines[l]));
-        lines.swap(keep);
-    }
-    return n;
+    return cut;
 }
 
 std::string copyDefinition(const std::vector<std::string>& lines, int mid, int newMid) {

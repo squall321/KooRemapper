@@ -16843,6 +16843,45 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         infoMessages.push_back(dmsg.str());
     }
 
+    // ★같은 실행의 앞 op 이 덧붙인 블록(addedKeywordBlocks_ — offset · restack 층의 *MAT · *PART …)도 읽고 고친다(사용자 결정 Q2 · 2026-12-12 · 새 고쳐
+    //   쓰기 길). 두 걸음이면 그 블록이 덱의 첫 *END 앞에 있다 — 그 자리에 블록 줄을 넣은 한 덱(합친 줄)으로 아래 셈(제목 · MID 규칙 · 파트 MID ·
+    //   감쇠 · 열 카드)을 그대로 돌리고, 끝에 줄마다 제 자리(주 덱 · 블록 k)로 되돌린다. matdb 가 넣는 카드는 덧붙인 블록 뒤에 새 블록으로 간다(두
+    //   걸음은 그 블록 뒤 첫 *END 앞에 넣는다). 예전엔 주 덱 줄만 보아 앞 op 이 덧붙인 재질 · 새 파트를 빼고 rc 0(두 걸음은 바꾼다 · 10차 재검토 R2)
+    std::vector<std::pair<int, size_t>> origin;   // 합친 줄 → (블록 차례 — 주 덱이면 -1, 그 안의 줄)
+    const bool merged = !addedKeywordBlocks_.empty();
+    if (merged) {
+        std::vector<std::string> combined;
+        const size_t endAt = deckscan::firstEndLine(rawLines_);
+        for (size_t i = 0; i < endAt; ++i) { combined.push_back(rawLines_[i]); origin.push_back({-1, i}); }
+        for (size_t k = 0; k < addedKeywordBlocks_.size(); ++k) {
+            const auto L = ma_blockLines(addedKeywordBlocks_[k]);
+            for (size_t j = 0; j < L.size(); ++j) { combined.push_back(L[j]); origin.push_back({static_cast<int>(k), j}); }
+        }
+        for (size_t i = endAt; i < rawLines_.size(); ++i) { combined.push_back(rawLines_[i]); origin.push_back({-1, i}); }
+        rawLines_.swap(combined);
+    }
+    const std::string DEL = "\x01""DEL";
+    // 합친 줄을 주 덱 · 블록으로 되돌린다(지운 줄은 빼고 · 빈 블록은 뺀다) — cards 는 matdb 가 넣는 카드(덧붙인 블록 뒤 새 블록 · 넓히기는 쓰기가 한다)
+    auto unmerge = [&](const std::vector<std::string>& cards) {
+        std::vector<std::string> mainLines;
+        std::vector<std::string> blocks(addedKeywordBlocks_.size());
+        for (size_t i = 0; i < rawLines_.size(); ++i) {
+            if (rawLines_[i] == DEL) continue;
+            if (origin[i].first < 0) mainLines.push_back(rawLines_[i]);
+            else blocks[static_cast<size_t>(origin[i].first)] += rawLines_[i] + "\n";
+        }
+        rawLines_.swap(mainLines);
+        std::vector<std::string> nb;
+        for (auto& b : blocks)
+            if (b.find_first_not_of(" \t\r\n") != std::string::npos) nb.push_back(b);
+        if (!cards.empty()) {
+            std::string b;
+            for (const auto& l : cards) b += l + "\n";
+            nb.push_back(b);
+        }
+        addedKeywordBlocks_.swap(nb);
+    };
+
     // 3. Scan model *MAT blocks
     auto matBlocks = md_scanMatBlocks(rawLines_);
     infoMessages.push_back("[matdb] Found " + std::to_string(matBlocks.size()) + " MAT blocks in model");
@@ -17060,6 +17099,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
     if (matches.empty()) {
         infoMessages.push_back("[matdb] WARNING: No materials matched");
+        if (merged) unmerge({});   // 3c 가 고친 파트 MID 를 제 자리로
         return true;
     }
 
@@ -17069,15 +17109,26 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         bool replaced = false;
         for (const auto& mi : matches) if (mi.modelMid == mid) replaced = true;
         if (replaced) continue;
-        const int n = matids::removeMidAddOns(rawLines_, mid);
+        int n = 0;
+        const auto cut = matids::midAddOnMask(rawLines_, mid, n);   // 지우는 줄 — 합친 줄이면 제 자리 표(origin)도 같이 지운다
+        if (n > 0) {
+            std::vector<std::string> keepL;
+            std::vector<std::pair<int, size_t>> keepO;
+            for (size_t li = 0; li < rawLines_.size(); ++li) {
+                if (cut[li]) continue;
+                keepL.push_back(rawLines_[li]);
+                if (merged) keepO.push_back(origin[li]);
+            }
+            rawLines_.swap(keepL);
+            if (merged) origin.swap(keepO);
+        }
         if (n > 0)
             infoMessages.push_back("[matdb] Removed " + std::to_string(n) + " *MAT_ADD_* card(s) of orphan MID=" + std::to_string(mid) +
                                    " (재질이 덱에서 사라졌다)");
     }
 
     // 6. Remove old MAT blocks (mark with sentinel, reverse order)
-    // Also remove existing thermal blocks for matched MIDs
-    const std::string DEL = "\x01""DEL";
+    // Also remove existing thermal blocks for matched MIDs(DEL 표지는 위에서 지었다 — 합친 줄을 되돌릴 때도 쓴다)
     // 맞춘 MID 의 구조 재질 정의만 지운다 — 한 키워드 아래 쌓인 다른 재질은 둔다(공용 재질 훑기 `matids` · 11-08 (g)). 예전엔 블록의 첫 카드
     // MID 가 맞으면 블록째 지워 쌓인 둘째 재질이 사라졌다(그 재질을 쓰던 파트가 미정의 재질 · rc 0). 블록의 묶음이 다 맞으면 블록째다
     {
@@ -17337,6 +17388,9 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         }
     }
 
+    if (merged) {
+        unmerge(insertCards);   // 8 · 9 — 합친 줄을 제 자리로 · 넣는 카드는 덧붙인 블록 뒤 새 블록(두 걸음과 같은 차례)
+    } else {
     // 8. Remove sentinel-marked lines from deletions
     std::vector<std::string> cleanLines;
     cleanLines.reserve(rawLines_.size());
@@ -17350,6 +17404,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     widenGeneratedCards(insertCards, deckFieldWidth(rawLines_));
     rawLines_.insert(rawLines_.begin() + static_cast<std::ptrdiff_t>(deckscan::firstEndLine(rawLines_)),
                      insertCards.begin(), insertCards.end());
+    }
 
     infoMessages.push_back("[matdb] Replaced " + std::to_string(structCount) + " structural MAT cards");
     if (thermalCount > 0)

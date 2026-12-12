@@ -3268,6 +3268,13 @@ materials:                # 개별 규칙 (선택)
 - 맞춘 재질은 그 MID 의 **구조 재질 정의만** 지우고 새 카드를 넣습니다(2026-11-08 · 공용 재질 훑기 §3.1(h)) — 한 키워드 아래 쌓인 다른
   재질은 둡니다. 예전엔 블록의 첫 카드 MID 가 맞으면 블록째 지워 쌓인 둘째 재질이 사라졌습니다(그 재질을 쓰던 파트가 미정의 재질 · 종료
   코드 0). 매칭은 지금도 블록의 첫 카드 재질만 봅니다 — 쌓인 둘째 재질은 `mid:` 규칙으로 고를 수 없습니다(남은 틈).
+- **앞 op 이 덧붙인 재질 · 새 파트**(assemble · 2026-12-12 · 사용자 결정 Q2 · 10차 재검토 R2) — 같은 실행의 앞 op(offset · restack 의 층 …)이
+  덧붙인 블록의 `*MAT`(제목 있는 층 재질) · 새 파트의 `*PART` 도 주 덱 줄처럼 읽고 바꿉니다. 두 걸음이면 그 블록이 덱의 첫 `*END` 앞에
+  있으므로, 그 자리에 블록 줄을 넣은 한 덱으로 제목 · MID 규칙 · `match_part` · 감쇠(`damping_apply_to_all_parts` 의 새 파트 포함) · 열 카드 ·
+  고아 재질의 덧붙임 지우기를 그대로 돌리고 줄마다 제 자리(주 덱 · 그 블록)로 되돌립니다. matdb 가 넣는 카드는 덧붙인 블록 뒤에 새 블록으로
+  갑니다(두 걸음은 그 블록 뒤 첫 `*END` 앞에 넣는다) — 산출은 앞 산출 덱에 돌린 것(두 걸음)과 바이트까지 같습니다. 뒤 op 에게 새 파트의 블록은
+  여전히 앞 op 이 덧붙인 블록입니다(elform 의 F2-2 · disconnect full 의 PERI 바꿔치기 그대로). 이 전 판은 주 덱 줄만 보아 그 재질 · 파트를
+  빼고(J6 의 「이름 그대로 → 제목 재질 전부」 에서도 층 재질이 남았다) 종료 코드 0 이었습니다. 회귀 `test_chain_matdb_added.py`(M · 10 항).
 
 ### 열 재료 삽입 (`thermal: true`)
 - `*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` 자동 삽입
@@ -4493,7 +4500,9 @@ operations:
   — 더하거나 차수를 바꾼 요소가 하나라도 있으면) · hfdamp(`mode: selective` — 덱 줄의 요소 크기만 본다) · squeeze(차수 — 올린 요소의 중간절점을
   옮기지 않는다) · indent(더한 셸 · 차수) · bend(더한 셸 · `mode: deform` 이면 차수) · wrap · formstrain(더한 셸). 읽어 두 걸음과 같다 —
   squeeze · indent · bend · wrap 의 더한 솔리드 · offset 의 더한 셸 · iga · update · battery(더한 번호 위로) · 파트 번호만 쓰는 contact create ·
-  hfdamp global. 요소를 고치지 않는 op(matswap · matdb · database · control · identity · 요소 밖 키워드의 strip · cnrb2solid)은 해당 없음입니다.
+  hfdamp global. 요소를 고치지 않는 op(matswap · database · control · identity · 요소 밖 키워드의 strip · cnrb2solid)은 해당 없음입니다. matdb 는
+  앞 op 이 덧붙인 `*MAT` 블록 · 새 파트도 읽고 바꿔 두 걸음과 같습니다(2026-12-12 · 사용자 결정 Q2 · §24 「앞 op 이 덧붙인 재질 · 새 파트」 — 이 전
+  판은 「해당 없음」 이라 적었지만 그 재질 · 파트를 빼고 종료 코드 0 으로 두 걸음과 다른 덱을 냈다 · 10차 재검토 R2).
   이 전 판은 그런 잇기에서 종료 코드 0 으로 두 걸음과 다른 덱(옛 면의 세그먼트 · 더한 요소에 없는 초기 응력 · 옛 자리의 중간절점 · 더한 요소만
   남은 strip · 옛 20 절점 카드가 묻은 generate 상자)을 내거나 엉뚱한 글로 멈췄습니다(`Part 1 not found for restack` · `Part 3 not found for
   indent`). 표의 180 칸은 이제 모두 두 걸음과 같거나 정직한 종료 코드 1 입니다(종료 코드 0 으로 다른 칸 0 · 예전 59 칸). 회귀
