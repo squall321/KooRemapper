@@ -4356,6 +4356,19 @@ operations:
   더한 요소에서만 종료 코드 1 입니다. 지금 두 걸음과 같은 산출을 내는 잇기 — 앞 op 이 더한 요소 → czm · mefem(저장소 예제
   `examples/disconnect/restack_czm.yaml` 은 restack 이 새 층을 더한 뒤 czm — 종료 코드 0 · 예제 산출과 바이트 같다 · 두 걸음과도 같다) · 앞 op 이
   차수를 바꾼 요소 → extract_surface(2차 솔리드 면도 4 절점 셸) — 는 막지 않습니다. 회귀 `test_chain_not_refused.py`.
+  **표에 없던 op 도 같은 규칙입니다**(2026-12-12 · 사용자 결정 F3-2) — 앞 op(split · refine 이 더한 솔리드 · 셸 / hex20 · quad8 이 차수를 바꾼
+  요소) × 뒤 op 서른여섯 꼴의 180 칸 표를 재어 못 읽는 op 에 같은 검사를 붙였습니다. 못 읽어 종료 코드 1 — restack(더한 요소 · 차수를 바꾼
+  요소) · offset(더한 솔리드 · 차수) · boundary · load · rbe(면 · 절점 고르기가 주 덱 요소만 — 더한 요소) · merge · replace(더한 요소) ·
+  warpage(더한 요소 — 초기 응력을 짓지 않는다 · `mode: deform` 이면 차수를 바꾼 요소도) · strip(요소 · 절점 키워드를 지울 때 더한 요소 ·
+  `*NODE` 면 차수를 바꾼 요소의 중간절점도) · contact(면을 읽는 detect · 세그먼트 · facing create — 더한 요소) · generate(모델을 새 상자로 바꾼다
+  — 더하거나 차수를 바꾼 요소가 하나라도 있으면) · hfdamp(`mode: selective` — 덱 줄의 요소 크기만 본다) · squeeze(차수 — 올린 요소의 중간절점을
+  옮기지 않는다) · indent(더한 셸 · 차수) · bend(더한 셸 · `mode: deform` 이면 차수) · wrap · formstrain(더한 셸). 읽어 두 걸음과 같다 —
+  squeeze · indent · bend · wrap 의 더한 솔리드 · offset 의 더한 셸 · iga · update · battery(더한 번호 위로) · 파트 번호만 쓰는 contact create ·
+  hfdamp global. 요소를 고치지 않는 op(matswap · matdb · database · control · identity · 요소 밖 키워드의 strip · cnrb2solid)은 해당 없음입니다.
+  이 전 판은 그런 잇기에서 종료 코드 0 으로 두 걸음과 다른 덱(옛 면의 세그먼트 · 더한 요소에 없는 초기 응력 · 옛 자리의 중간절점 · 더한 요소만
+  남은 strip · 옛 20 절점 카드가 묻은 generate 상자)을 내거나 엉뚱한 글로 멈췄습니다(`Part 1 not found for restack` · `Part 3 not found for
+  indent`). 표의 180 칸은 이제 모두 두 걸음과 같거나 정직한 종료 코드 1 입니다(종료 코드 0 으로 다른 칸 0 · 예전 59 칸). 회귀
+  `test_chain_more_ops.py`.
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).

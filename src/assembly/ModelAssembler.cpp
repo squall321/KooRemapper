@@ -1391,6 +1391,9 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     noteInput(shellBentPath, "shell_bent");
     noteInput(simpleBentPath, "simple_bent");
 
+    // ★같은 실행의 앞 op 이 더한 요소는 replace 가 지우지 못한다(주 덱 요소만 바꾼다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로
+    //   더한 요소가 상세 메시 옆에 남았다)
+    if (chainRefused("replace", {op.targetPid}, CK_ALL, 0)) return false;
     // 1. Identify target part's elements and exclusive nodes
     std::set<int> partElemIds = getPartElementIds(op.targetPid);
     if (partElemIds.empty()) {
@@ -1697,6 +1700,9 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
 }
 
 bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double nu) {
+    // ★같은 실행의 앞 op 이 차수를 바꾼 요소는 squeeze 가 읽지 못한다(올린 요소의 중간절점을 옮기지 않는다) — rc 1(사용자 결정 F3-2 (가) ·
+    //   2026-12-12). 앞 op 이 더한 요소는 파트 절점으로 읽는다(두 걸음과 같다)
+    if (chainRefused("squeeze", {op.targetPid}, 0, CK_ALL)) return false;
     // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend · warpage 와 같은 감쌈: 옮기기 전 코너를
     //   찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만)
     const auto snap = orthoSnapshot();
@@ -4531,6 +4537,9 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
+    // ★같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 restack 이 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 split 뒤
+    //   「Part 1 not found」 rc 1 · hex20 뒤 8 절점으로 다시 쌓아 rc 0 — 두 걸음은 rc 0 · 「20 절점 고차 요소 파트」 rc 1)
+    if (chainRefused("restack", {op.targetPid}, CK_ALL, CK_ALL)) return false;
     // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(δ8a M7 · 2026-12-05). 예전엔 원 자리만 읽어 squeeze ·
     // fillet 뒤 restack 이 옛 자리로 기둥 · 층을 지었다(rc 0). 옮긴 절점은 사본(자리만 바꾼)을 돌려준다
     std::unordered_map<int, Node> movedNodes;
@@ -5809,6 +5818,10 @@ void ModelAssembler::rotateOrthoSince(const std::unordered_map<int, Vector3D>& b
 }
 
 bool ModelAssembler::applyBend(const BendOperation& op, double E, double nu, const std::string& configDir) {
+    // ★같은 실행의 앞 op 이 더한 셸 · (deform 이면) 차수를 바꾼 요소는 bend 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔
+    //   refine(셸) 뒤 「Part(s) 3 not found」 rc 1 · hex20 뒤 중간절점을 옮기지 않아 rc 0). 앞 op 이 더한 솔리드는 읽는다(두 걸음과 같다)
+    if (chainRefused("bend", op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids, CK_SHELL, op.mode == "deform" ? CK_ALL : 0u))
+        return false;
     const auto snap = orthoSnapshot();
     if (!applyBendImpl(op, E, nu, configDir)) return false;
     rotateOrthoSince(snap, "bend");
@@ -5816,6 +5829,10 @@ bool ModelAssembler::applyBend(const BendOperation& op, double E, double nu, con
 }
 
 bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
+    // ★같은 실행의 앞 op 이 더한 요소(초기 응력을 짓지 않는다) · deform 이면 차수를 바꾼 요소(중간절점을 옮기지 않는다)는 warpage 가 읽지
+    //   못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 두 걸음과 다른 덱)
+    if (chainRefused("warpage", op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, op.mode == "deform" ? CK_ALL : 0u))
+        return false;
     const auto snap = orthoSnapshot();
     if (!applyWarpageImpl(op, E, nu, configDir)) return false;
     rotateOrthoSince(snap, "warpage");
@@ -7974,6 +7991,9 @@ bool ModelAssembler::isCommentLine(const std::string& line) const {
 }
 
 bool ModelAssembler::applyIndent(const IndentOperation& op, double E, double nu) {
+    // ★같은 실행의 앞 op 이 더한 셸 · 차수를 바꾼 요소는 indent 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 refine(셸) 뒤
+    //   「Part 3 not found」 rc 1 · quad8 · hex20 뒤 중간절점을 옮기지 않아 rc 0). 앞 op 이 더한 솔리드는 읽는다
+    if (chainRefused("indent", {op.targetPid}, CK_SHELL, CK_ALL)) return false;
     // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend · warpage 와 같은 감쌈: 옮기기 전 코너를
     //   찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만)
     const auto snap = orthoSnapshot();
@@ -8391,6 +8411,8 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
 bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "formstrain")) return false;
+    // ★같은 실행의 앞 op 이 더한 셸은 formstrain 이 읽지 못한다(주 덱 셸의 곡률로 초기 변형을 짓는다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12)
+    if (chainRefused("formstrain", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, CK_SHELL, 0)) return false;
     // Formstrain: compute plastic strain from mesh curvature for shell parts
     // Auto-detect eligible parts: QUAD4 elements + SECTION_SHELL + MAT_024 with SIGY > 0
 
@@ -12400,6 +12422,9 @@ Vector3D ModelAssembler::getNodePosition(int nid) const {
 bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.sourcePid}, "offset")) return false;
+    // ★같은 실행의 앞 op 이 더한 솔리드 · 차수를 바꾼 요소는 offset 이 원천으로 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔
+    //   split 뒤 「방향에 맞는 면 없음」 rc 1 · refine 뒤 rc 0 다른 층 · hex20 · quad8 뒤 rc 0 — 두 걸음은 2차 원천 거절 rc 1). 더한 셸은 읽는다
+    if (chainRefused("offset", {op.sourcePid}, CK_SOLID, CK_ALL)) return false;
     {   // ★원천이 2차 셸(8 절점 사각 · 6 절점 삼각 — 옛 꼴 삼각 포함)이면 element_type 이 무엇이든 rc 1(사용자 결정 G4 · 2026-12-05). 예전엔 코너만 읽어
         //   1차 층을 지어 원천의 중간절점이 층과 이어지지 않은 덱을 rc 0 으로 냈다(옛 꼴 삼각은 음의 야코비안을 찍고도 rc 0)
         size_t q8 = 0, t6 = 0;
@@ -17219,6 +17244,11 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.loads) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "load")) return false;
+        // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
+        //   항목이 있으면 모든 파트를 본다
+        bool byName = false;
+        for (const auto& c : op.loads) if (c.pid <= 0) byName = true;
+        if (chainRefused("load", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.loads.empty()) {
         std::cout << "[load] No load cases specified\n";
@@ -17871,6 +17901,23 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
         std::cout << "[contact] No contact actions specified\n";
         return true;
     }
+    // ★면을 읽는 동작(detect · 세그먼트 create · facing)은 같은 실행의 앞 op 이 더한 요소를 읽지 못한다(주 덱 요소의 면만) — rc 1(사용자 결정
+    //   F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 옛 면의 세그먼트). 파트 번호만 쓰는 create 는 요소를 읽지 않는다
+    {
+        bool geo = false, all = false;
+        std::vector<int> pids;
+        for (const auto& a : op.actions) {
+            const bool det = a.action == "detect";
+            if (!det && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
+            geo = true;
+            if (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty())) { all = true; continue; }
+            for (const ContactSide* sd : {&a.slave, &a.master}) {
+                if (sd->pid > 0) pids.push_back(sd->pid);
+                for (int q : sd->pids) if (q > 0) pids.push_back(q);
+            }
+        }
+        if (geo && chainRefused("contact", all ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
+    }
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
@@ -18262,6 +18309,11 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.boundaries) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "boundary")) return false;
+        // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
+        //   항목이 있으면 모든 파트를 본다
+        bool byName = false;
+        for (const auto& c : op.boundaries) if (c.pid <= 0) byName = true;
+        if (chainRefused("boundary", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.boundaries.empty()) {
         std::cout << "[boundary] No boundary cases specified\n";
@@ -18482,6 +18534,11 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.constraints) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "rbe")) return false;
+        // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
+        //   항목이 있으면 모든 파트를 본다
+        bool byName = false;
+        for (const auto& c : op.constraints) if (c.pid <= 0) byName = true;
+        if (chainRefused("rbe", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.constraints.empty()) {
         std::cout << "[rbe] No RBE constraints specified\n";
@@ -18669,6 +18726,8 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
         errorMessage_ = "wrap: no target PIDs specified";
         return false;
     }
+    // ★같은 실행의 앞 op 이 더한 셸은 wrap 이 읽지 못한다(초기 응력을 짓지 않는다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 더한 솔리드는 읽는다
+    if (chainRefused("wrap", op.targetPids, CK_SHELL, 0)) return false;
     if (op.tension == 0.0) {
         errorMessage_ = "wrap: tension must be non-zero";
         return false;
@@ -18878,6 +18937,9 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
 // ========== DATABASE: Insert *DATABASE_* output control keywords ==========
 
 bool ModelAssembler::applyGenerate(const GenerateOperation& op) {
+    // ★generate 는 모델을 새 상자로 바꾼다 — 같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 버릴 수 없다(곁 표가 새 상자의 같은 번호에 묻는다) —
+    //   rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 hex20 뒤 새 상자의 요소 1 이 옛 20 절점 카드로 · split 뒤 옛 자식이 남은 덱 rc 0)
+    if (chainRefused("generate", {}, CK_ALL, CK_ALL)) return false;
     if (op.shape != "box" && !op.shape.empty()) {
         errorMessage_ = "generate: unknown shape '" + op.shape + "' (only 'box' supported)";
         return false;
@@ -21330,6 +21392,9 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
 }
 
 bool ModelAssembler::applyHFDamp(const HFDampOperation& op) {
+    // ★selective 는 요소 크기로 파트를 고른다 — 같은 실행의 앞 op 이 더한 요소를 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). global 은
+    //   요소를 읽지 않는다
+    if (op.mode == "selective" && chainRefused("hfdamp", {}, CK_ALL, 0)) return false;
     HFDampConfig cfg;
     cfg.dtTarget   = op.dtTarget;
     cfg.cdamp      = op.cdamp;
@@ -22241,6 +22306,8 @@ struct MgFaceKeyHash {
 bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.pids, "merge")) return false;
+    // ★같은 실행의 앞 op 이 더한 요소는 merge 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 두 걸음과 다른 덱)
+    if (chainRefused("merge", op.pids, CK_ALL, 0)) return false;
     // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
     //   아니면 예전처럼 거절(D17)
     int mergeVariantRep = 0;
@@ -22812,6 +22879,18 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     if (op.keywords.empty()) {
         errorMessage_ = "strip: no keywords specified";
         return false;
+    }
+    // ★요소 · 절점 키워드를 지우는데 같은 실행의 앞 op 이 더한 요소(절점을 지우면 차수를 바꾼 요소의 중간절점도)가 있으면 rc 1 — 그것은 덱 줄이
+    //   아니라 지우지 못한다(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 더한 요소 · 절점만 남은 덱)
+    {
+        bool elem = false, node = false;
+        for (const auto& kw : op.keywords) {
+            std::string up = mg_upper(kw);
+            if (!up.empty() && up[0] != '*') up = "*" + up;
+            if (up.rfind("*ELEMENT", 0) == 0) elem = true;
+            if (up == "*NODE" || up.rfind("*NODE_", 0) == 0) node = true;
+        }
+        if ((elem || node) && chainRefused("strip", {}, CK_ALL, node ? CK_ALL : 0u)) return false;
     }
 
     // Build uppercase keyword set
