@@ -291,13 +291,13 @@
   없으면 건너뜀 · 이미 올라간 히스토리에는 남는다).
 
 ## 15. 층 1 세 조건(12-05 — 지은 것과 그 자리에서 정한 것)
-- 지음(py-int-1203 · 2084ff41) — 14절 「StepForge 의 세 조건을 우리도」. `_rekey` 의 지우는 갈래를 없앴다. 옛 key 로 가진 행이 ① 새 key 행이
-  이미 있거나 ② 이번 받기에서 그 key 를 받았거나 ③ 그 행의 허브 시각이 들어온 행보다 뒤면 다른 객체로 보고 행도 선의 끝도 그대로 둔다(짝 ·
-  seen_at 은 13절 그대로 적는다). 셋 다 아니면 예전대로 옮긴다(previous_keys · 선의 끝). 정말 같은 것의 두 번째 줄이면 처음부터 받기의 정리가
-  치운다. ② 는 새 칸 없이 `_pull_type` 이 받기 한 번 동안 모은 key 집합(got — 산 것 · 무덤 · hidden)을 `save_rows(…, *, got=None)` 로
-  넘긴다. ③ 은 `_later`. 셈 — renamed 는 옮긴 행만, 남긴 행은 새 칸 rekey_kept(save_rows 답 · _new_counts · 받기 결과 → 실행 기록
-  counts.types → REST · MCP 에 그대로 실린다 — 층 1 셈 이름을 적은 글 · 화면은 없다). 글 — OntoPreviousKey 설명 · 다리 사람 선 끝 옮김
-  (TOOLS.md · MCP report_cae · bridges 주석)에 「남긴 것은 그대로」.
+- 지음(py-int-1203 · 2084ff41) — 14절 「StepForge 의 세 조건을 우리도」. `_rekey` 의 지우는 갈래를 없앴다. 옛 key 로 가진 행이 ① 새 key 행이 이미
+  있거나(12-12 결정 Z3 — 그 key 를 가리는 행만, 18절) ② 이번 받기에서 그 key 를 받았거나 ③ 그 행의 허브 시각이 들어온 행보다 뒤면 다른 객체로 보고
+  행도 선의 끝도 그대로 둔다(짝 · seen_at 은 13절 그대로 적는다). 셋 다 아니면 예전대로 옮긴다(previous_keys · 선의 끝). 정말 같은 것의 두 번째
+  줄이면 처음부터 받기의 정리가 치운다. ② 는 새 칸 없이 `_pull_type` 이 받기 한 번 동안 모은 key 집합(got — 산 것 · 무덤 · hidden)을 `save_rows(…,
+  *, got=None)` 로 넘긴다. ③ 은 `_later`. 셈 — renamed 는 옮긴 행만, 남긴 행은 새 칸 rekey_kept(save_rows 답 · _new_counts · 받기 결과 → 실행 기록
+  counts.types → REST · MCP 에 그대로 실린다 — 층 1 셈 이름을 적은 글 · 화면은 없다). 글 — OntoPreviousKey 설명 · 다리 사람 선 끝 옮김 (TOOLS.md ·
+  MCP report_cae · bridges 주석)에 「남긴 것은 그대로」.
 - 그 자리에서 정한 것(지시문 설계 안 — 결정 문장 밖) — 한 쪽 안에서는 옮기기가 upsert 앞이라 got 은 쪽을 맞춘 **뒤에** 더한다(같은 쪽의 행은 ② 가
   아니다 — 같은 쪽에 온 둘째 꼴은 옮기고 새로 넣는다 — 12-12 결정 Q5 로 행마다 옮기기 → 적용으로 바꿨다, 18절). 받기가 처음 쪽부터 다시
   시작하면(커서를 못 읽음 · reset) got 을 비운다 (StepForge 도 새 run). ③ 은 둘 다 시각으로 읽히면 시각(Z · +00:00 · 소수 자리) · 아니면 글자 ·
@@ -492,3 +492,12 @@
   test_a_revision_named_after_the_reuse_page_settled_stays_with_the_reuse[between_pages · before_pages · same_transaction](판 · 별칭) — 시작 판 1
   빨강 → 초록 · 변이 4/4(took 안 씀 · 트랜잭션 안 가림 · 트랜잭션 시작으로 · 굳을 때 다시 찍음). 글 — models seen_at 설명 · renames 머리글 · 16절
   쪽 경계 문장 · 키트 알림 글 §7 층 2.
+- Z3(이 줄과 같은 커밋 · 결정 Q1 (가) 「① 은 새 key 행이 그 key 를 가릴 때만 선다 — 그냥 지워졌거나 · 안 보이거나 · 그만 쓴 행이면 서지 않고 옛
+  코드처럼 옛 행과 선을 B 로 옮긴다(합쳐진 · 옮겨진 무덤은 가리는 행이라 ① 그대로) · StepForge 에 알린다」) — `_rekey` 의 ① 이 새 key 의 행 가운데
+  `_holds`(층 2 `_reused_live` · `_masking` 과 한 벌 — 이번에 함수로 뺐다)가 참인 행에만 선다. 가리지 않는 허브 행은 옛 행을 옮길 때 걷고(다른
+  객체가 예전에 그 key 를 쓰다 남긴 자취 — 옛 행이 그 자리 · 행 id · 이력을 갖는다), 그 행의 끊긴 선은 끝 옮기기의 겹침 처리가 맞춘다. 정한 것 —
+  「옛 코드처럼」 을 옛 코드(4810e575)가 옛 행 A 를 지우고 B 의 무덤 행을 덮어쓴 것과 보이는 결과가 같게(A 없음 · B 에 O · 선 B) 짓되, 남는 행은 O
+  의 것(이력 · keyed_at)으로 두었다 — 무덤 행을 남기면 Z 의 이력이 O 의 행에 섞인다. 시험
+  test_rule5_the_first_condition_needs_a_new_key_row_that_holds_the_key[tomb · hidden · deprecated · merged · alive_other] — 시작 판 3 빨강 → 초록
+  · 변이 4/4(① 을 아무 행에 · 그만 쓴 행도 가림 · 자취 행 안 걷음 · 합쳐진 무덤도 안 가림). 글 — `_rekey` 머리글 · 15절 ① · 키트 알림 글 §5-1 첫째
+  조건 · 표 줄(StepForge `_get` 은 지운 행도 돌려준다 — 그쪽엔 남는다) · §5-2 (자).

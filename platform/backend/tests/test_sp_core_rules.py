@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, select, update
 from app.models import (SOURCE_HUB, SOURCE_SELF, OntoCatalog, OntoObject, OntoPreviousKey, OntoRelation,
                         OntoSyncState, OntoType)
 from app.runner.sp_core import NOT_PUBLISHED, SpCoreClient, sync_all
+from app.runner.sp_core import save_relations as sp_core_save_relations
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -851,6 +852,41 @@ async def test_rule5_a_swap_through_a_temporary_key_in_one_page_follows_each_obj
     await db.commit()
     assert _alive(await _objects(db, slug)) == {"P-A": "Y", "P-B": "X", "Q-1": "이름-Q-1", "Q-2": "이름-Q-2"}, got["types"][slug]
     assert await _live(db, slug) == sorted([("P-A", "V-2"), ("P-B", "V-1"), ("Q-1", "P-B"), ("Q-2", "P-A")]), "선이 객체를 안 따라갔다"
+
+
+Z3_NEW_KEY_ROW = {"tomb": {"deleted": True}, "hidden": {"deleted": True, "hidden": True}, "deprecated": {"status": "deprecated"},
+                  "merged": {"deleted": True, "merged_into": "W"}, "alive_other": {}}
+
+
+@pytest.mark.parametrize("b_state", sorted(Z3_NEW_KEY_ROW))
+async def test_rule5_the_first_condition_needs_a_new_key_row_that_holds_the_key(db, slug, b_state):
+    """조건 ①(새 key 행이 이미 있다)은 그 행이 새 key 를 **가릴 때만** 선다 — B 를 쓰던 객체 Z 가 그냥 지워졌거나(tomb) 이 자격에 안 보이게
+    됐거나(hidden) 그만 쓴(deprecated) 행이면 ① 이 서지 않고, A 를 가진 객체 O 가 A → B 로 바뀔 때 옛 코드처럼 O 의 옛 행과 선을 B 로 옮긴다
+    (Z 의 남은 행은 걷는다 — 허브에 A 는 더 없다). 합쳐진 무덤(merged)은 그 key 가 아직 합친 곳을 가리키는 가리는 행이라 ① 그대로 O 의 옛 행을
+    다른 객체로 남기고, 산 B 가 따로 있으면(alive_other) 물론 남긴다(사용자 결정 12-12 Q1 Z3 — 예전엔 무덤 · 숨김에도 ① 이 서서 O 의 옛 행 A 가
+    산 유령으로 남고 O 의 허브 선도 A 에 남았다 — 처음부터 받기까지)."""
+    from app.runner.sp_core import save_rows
+    await save_rows(db, slug, [{"key": "B", "label": "Z", "status": "active", "updated_at": "2026-12-04T01:00:00Z"},
+                               {"key": "A", "label": "O", "status": "active", "updated_at": "2026-12-04T01:00:00Z"},
+                               {"key": "Q", "label": "끝", "status": "active", "updated_at": "2026-12-04T01:00:00Z"}])
+    await sp_core_save_relations(db, slug, [{"src": "A", "relation": "r", "dst": "Q", "dst_type": slug,
+                                             "updated_at": "2026-12-04T01:00:00Z"}])
+    if b_state != "alive_other":
+        await save_rows(db, slug, [{"key": "B", "label": "Z", "status": "active", "updated_at": "2026-12-04T01:30:00Z",
+                                    **Z3_NEW_KEY_ROW[b_state]}])
+    done = await save_rows(db, slug, [{"key": "B", "label": "O", "status": "active", "updated_at": "2026-12-04T02:00:00Z",
+                                       "renamed_from": "A", "previous_keys": ["A"]}], got={})
+    await db.commit()
+    objs = await _objects(db, slug)
+    if b_state in ("merged", "alive_other"):
+        assert (done["renamed"], done["rekey_kept"]) == (0, 1) and objs["A"].label == "O" and not objs["A"].deleted, done
+        assert await _live(db, slug) == [("A", "Q")], "남긴 행의 선은 그 객체의 것이다"
+        return
+    assert (done["renamed"], done["rekey_kept"]) == (1, 0), (b_state, done)
+    assert "A" not in objs and objs["B"].label == "O" and not objs["B"].deleted, ("O 의 옛 행 A 가 유령으로 남았다", sorted(objs))
+    assert set(objs["B"].previous_keys or []) == {"A"}, objs["B"].previous_keys
+    assert await _live(db, slug) == [("B", "Q")], "O 의 허브 선이 B 를 따라가지 않았다"
+    assert _to_keys(await _ledger(db, slug)) == {"A": "B"}
 
 
 async def test_rule5_renames_onto_an_old_name_in_one_page_take_the_d1_order_whatever_order_they_arrive(db, slug):

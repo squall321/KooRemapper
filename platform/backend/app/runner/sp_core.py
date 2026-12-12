@@ -296,7 +296,10 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
 
     ★옛 key 로 가진 행이 **다른 객체**일 수 있다 — 허브는 비운 옛 key 를 다른 객체가 다시 쓰게 둔다. 아래 셋 가운데 하나면 그 행을 다른
     객체로 보고 **그대로 둔다**(옮기지도 지우지도 않는다 — 사용자 결정 12-05 「StepForge 의 세 조건을 우리도」).
-      ① 새 key 행을 이미 가졌다   ② 그 행을 이번 받기에서 받았다(`got`)   ③ 그 행의 허브 시각이 들어온 행의 것(`at`)보다 뒤다
+      ① 새 key 를 가리는 행을 이미 가졌다   ② 그 행을 이번 받기에서 받았다(`got`)   ③ 그 행의 허브 시각이 들어온 행의 것(`at`)보다 뒤다
+    ① 의 「가리는」 은 `_holds`(층 2 `_reused_live` 와 같은 뜻) — 새 key 의 허브 행이 그냥 지워졌거나 · 안 보이거나 · 그만 쓴 것이면 ① 이 서지
+    않고 옛 행과 선을 옮기며 그 행은 걷는다(다른 객체가 예전에 그 key 를 쓰다 남긴 자취 — 사용자 결정 12-12 Q1 Z3 · 예전엔 그 행에도 ① 이 서서
+    이 객체의 옛 행이 산 유령으로 남았다). 합쳐졌거나 옮겨진 무덤은 그 key 가 아직 간 곳을 가리키는 가리는 행이라 ① 그대로다.
     남긴 행의 선은 그 객체의 것이라 끝을 옮기지 않는다. 짝은 남겼어도 적는다(이름이 바뀐 것은 사실이고 층 2 가 그 짝을 쓴다). ② 로만 남긴 행(① 이
     서지 않은 때)은 대개 원래 객체의 행을 앞 쪽(같은 쪽의 앞 행도 — `_pull_type` 은 행마다 옮기고 적용한다)의 다시 쓴 객체가 덮은 것이다 — 원래
     객체의 허브 선이 그 행에 매달려 있고 허브는 key 만 바뀐 객체의 선을 증분으로 다시 보내지 않는다. 그 수를 따로 돌려주면 받기가 선을 처음부터
@@ -307,10 +310,12 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     moved = kept = taken = 0
     took: dict[str, datetime] = {}    # ② 로만 남긴 옛 key → 다시 쓴 객체가 그 행을 덮은 때(앞선 트랜잭션에서 맞춘 쪽) — 짝의 처음 받은 때로 쓴다
     begun: datetime | None = None
-    has_new = (await db.execute(select(OntoObject.id).where(
-        OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None
-    held = (await db.execute(select(OntoObject).where(
-        OntoObject.type_slug == type_slug, OntoObject.key == key, OntoObject.source == SOURCE_HUB))).scalars().first()
+    at_key = (await db.execute(select(OntoObject).where(
+        OntoObject.type_slug == type_slug, OntoObject.key == key))).scalars().all()
+    # 새 key 를 가리지 않는 허브 행 — 옮겨 오는 옛 행이 그 자리를 갖는다(① 은 가리는 행에만 선다 · 사용자 결정 12-12 Q1 Z3)
+    stale = [o for o in at_key if o.source == SOURCE_HUB and not _holds(o.deleted, o.hidden, o.status, o.merged_into, o.moved_to)]
+    has_new = len(at_key) > len(stale)
+    held = next((o for o in at_key if o.source == SOURCE_HUB and o not in stale), None)
     held_prev = set((held.previous_keys or []) if held is not None else [])
     history = set(olds) | held_prev   # 이 객체의 이름 이력 — 옮긴 행의 옛 식별자를 아래에서 더한다(남긴 행 · 다른 객체의 것은 넣지 않는다)
     ends: list[str] = []              # 선의 끝을 새 key 로 옮길 옛 key — 남긴 행의 것은 뺀다
@@ -332,6 +337,11 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
                     took[old] = obj.synced_at
             continue
         history |= set(obj.previous_keys or [])
+        for gone in stale:            # 새 key 의 가리지 않는 행을 걷고 이 객체의 옛 행이 그 자리를 갖는다(그 행의 끊긴 선은 아래 끝 옮기기가 맞춘다)
+            await db.delete(gone)
+        if stale:
+            await db.flush()
+            stale = []
         obj.key = key
         obj.keyed_at = func.clock_timestamp()   # 이 행이 새 key 를 지금 얻었다(아래 save_rows 의 `keyed_at` 설명)
         obj.previous_keys = [k for k in dict.fromkeys([*(obj.previous_keys or []), *olds]) if k != key]
@@ -493,15 +503,21 @@ async def _cut_touching(db, type_slug: str, keys: list[str]) -> int:
     return cut
 
 
+def _holds(deleted: bool, hidden: bool, status: str | None, merged: str | None, moved: str | None) -> bool:
+    """허브 행이 지금 그 key 를 **가리나** — 산 것(그만 쓰지 않은), 또는 안 보이지 않고 합쳐졌거나 옮겨진 것(층 2 `_reused_live` 와 같은 뜻 ·
+    `_masking` · `_rekey` 의 ① 이 함께 쓴다)."""
+    return (not deleted and status != "deprecated") or (deleted and not hidden and bool(merged or moved))
+
+
 async def _masking(db, type_slug: str, keys: list[str]) -> dict[str, bool]:
-    """그 key 들의 거울 허브 행이 지금 그 key 를 **가리나**(산 것 · 그만 쓰지 않은 것, 또는 안 보이지 않고 합쳐졌거나 옮겨진 것)."""
+    """그 key 들의 거울 허브 행이 지금 그 key 를 **가리나**(`_holds`)."""
     out: dict[str, bool] = {}
     for part in _chunks(sorted(set(keys))):
         for key, deleted, hidden, status, merged, moved in (await db.execute(select(
                 OntoObject.key, OntoObject.deleted, OntoObject.hidden, OntoObject.status, OntoObject.merged_into,
                 OntoObject.moved_to).where(OntoObject.type_slug == type_slug, OntoObject.key.in_(part),
                                            OntoObject.source == SOURCE_HUB))).all():
-            out[key] = (not deleted and status != "deprecated") or (deleted and not hidden and bool(merged or moved))
+            out[key] = _holds(deleted, hidden, status, merged, moved)
     return out
 
 
