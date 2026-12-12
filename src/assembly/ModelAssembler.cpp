@@ -15189,6 +15189,104 @@ static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
 
 } // anonymous namespace (matswap helpers)
 
+// ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 은 번들의 섹션을 통째로 옮긴다. 번들 섹션의 ELFORM 차수가 파트 요소의 차수와 다르면
+//   (2차 요소가 든 파트에 1차 ELFORM · 1차 요소만 든 파트에 2차 ELFORM) 요소 카드가 새 섹션과 어긋난 덱이 된다 — 예전엔 rc 0 으로 그 덱을 냈다
+//   (20 절점 육면체 파트에 ELFORM 13 번들 → 되읽기 strict rc 1 · 음의 야코비안 / 8 절점 육면체 파트에 ELFORM 23 번들 → 「기하를 믿을 수 없는 2차
+//   솔리드」). 차수가 같으면 예전처럼 통째로 바꾼다. 단독(YAML · 옛 자리 인자) · assemble 이 이 함수들을 같이 쓴다
+bool ModelAssembler::matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid,
+                                          const std::function<int(const std::string&)>& resolve, std::string& keyword, int& elform) {
+    for (size_t i = 0; i < cards.size(); ++i) {
+        if (!deckscan::isKeywordLine(cards[i])) continue;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(cards[i]));
+        if (kw.rfind("*SECTION_", 0) != 0) continue;
+        const bool title = kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0;
+        size_t j = i + 1, skipTitle = title ? 1 : 0;
+        for (; j < cards.size(); ++j) {
+            if (deckscan::isKeywordLine(cards[j])) break;
+            const size_t a = cards[j].find_first_not_of(" \t\r");
+            if (a == std::string::npos || cards[j][0] == '$') continue;
+            if (skipTitle) { --skipTitle; continue; }
+            break;
+        }
+        if (j >= cards.size() || deckscan::isKeywordLine(cards[j])) continue;
+        const std::string& c1 = cards[j];
+        auto field = [&](size_t k) {
+            std::string f = c1.size() > k * 10 ? c1.substr(k * 10, 10) : std::string();
+            const size_t a = f.find_first_not_of(" \t"), b = f.find_last_not_of(" \t\r");
+            return a == std::string::npos ? std::string() : f.substr(a, b - a + 1);
+        };
+        const int sid = resolve(field(0));
+        if (bundleSecid > 0 && sid != bundleSecid) continue;
+        keyword = title ? kw.substr(0, kw.size() - 6) : kw;
+        elform = resolve(field(1));   // 빈 칸 · 0 은 Default(솔리드 1 · 셸 2 — 1차)
+        return true;
+    }
+    return false;
+}
+
+int ModelAssembler::matswapSectionOrder(const std::string& keyword, int elform, int& kind) {
+    kind = keyword == "*SECTION_SOLID" ? 0 : keyword == "*SECTION_SHELL" ? 1 : -1;
+    if (kind < 0) return 0;
+    if (elform >= 101 && elform <= 105) return 0;      // 사용자 정의 — 차수를 덧카드가 정한다
+    if (kind == 1 && elform == 201) return 0;          // IGA 셸 — 다른 요소 키워드
+    if (kind == 0) return (elform == 16 || elform == 17 || (elform >= 23 && elform <= 29)) ? 2 : 1;
+    return (elform == 23 || elform == 24) ? 2 : 1;
+}
+
+void ModelAssembler::matswapTallyMesh(const Mesh& m, int pid, int kind, OrderTally& t,
+                                      const std::function<int(int)>& order, const std::function<bool(int)>& skip) {
+    for (const auto& [eid, e] : m.elements) {
+        if (e.partId != pid || (skip && skip(eid))) continue;
+        const int ov = order ? order(eid) : 0;
+        if (kind == 1) {
+            if (e.type != ElementType::QUAD4) continue;
+            const bool tri = e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0;
+            const bool second = ov ? ov == 2 : m.shellMidNodes.count(eid) > 0;
+            ++(second ? t.second : t.first)[second ? (tri ? "6 절점 삼각 셸" : "8 절점 사각 셸") : (tri ? "3 절점 삼각 셸" : "4 절점 사각 셸")];
+            continue;
+        }
+        if (e.type == ElementType::QUAD4 || m.thickShellIds.count(eid)) continue;
+        const bool tet = e.type == ElementType::TET4 || e.type == ElementType::TET10;
+        std::string second;
+        if (ov == 2) second = tet ? "10 절점 사면체" : "20 절점 육면체";
+        else if (ov == 0) {
+            if (const auto* all = m.allNodesOf(eid)) {
+                const size_t n = all->size();
+                second = n == 10 || e.type == ElementType::TET10 ? std::string("10 절점 사면체")
+                       : n == 20 || n == 27 || n == 64 ? std::to_string(n) + " 절점 육면체" : std::to_string(n) + " 절점 솔리드";
+            } else if (e.type == ElementType::TET10) {
+                second = "10 절점 사면체";
+            } else if (const auto* v = m.variantOf(eid); v && v->kw >= 0 && static_cast<size_t>(v->kw) < m.variantKeywords.size() &&
+                       parseElementKeyword(m.variantKeywords[static_cast<size_t>(v->kw)]).conversion) {
+                second = "변환 옵션 요소(" + m.variantKeywords[static_cast<size_t>(v->kw)] + ")";   // LS-DYNA 가 2차로 바꾼다 — 2차 ELFORM 이어야 한다
+            }
+        }
+        if (!second.empty()) { ++t.second[second]; continue; }
+        ++t.first[tet ? "4 절점 사면체" : e.type == ElementType::PENTA6 ? "6 절점 오면체" : "8 절점 육면체"];
+    }
+}
+
+std::string ModelAssembler::matswapOrderRefusal(const std::map<int, OrderTally>& tallies, int elform, int bundleOrder) {
+    if (bundleOrder == 0) return std::string();
+    std::string parts;
+    size_t shown = 0, hit = 0;
+    for (const auto& [pid, t] : tallies) {
+        const bool bad = bundleOrder == 1 ? !t.second.empty() : (t.second.empty() && !t.first.empty());
+        if (!bad) continue;
+        ++hit;
+        if (shown >= 4) continue;
+        const auto& w = bundleOrder == 1 ? t.second : t.first;
+        std::string d;
+        for (const auto& [name, n] : w) d += (d.empty() ? "" : " · ") + name + " " + std::to_string(n) + " 개";
+        parts += (parts.empty() ? "" : " · ") + std::string("파트(PID ") + std::to_string(pid) + ")는 " + d;
+        ++shown;
+    }
+    if (hit == 0) return std::string();
+    if (hit > shown) parts += " · 그 밖 " + std::to_string(hit - shown) + " 파트";
+    return "matswap: " + parts + " — 번들 섹션의 ELFORM(" + std::to_string(elform) + ")은 " + (bundleOrder == 1 ? "1차" : "2차") +
+           " 공식이다 — 먼저 elform 으로 차수를 맞추거나 그 차수의 섹션이 든 번들을 쓰십시오(사용자 결정 F5-1) — 출력 파일을 쓰지 않았습니다";
+}
+
 // ============================================================
 //  ModelAssembler::applyMatswap
 // ============================================================
@@ -15261,6 +15359,43 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
                                " -> MID=" + std::to_string(info.mid) +
                                " SECID=" + std::to_string(info.secid) +
                                " HGID=" + std::to_string(info.hgid));
+    }
+
+    // 4b. ★번들 섹션의 차수가 파트 요소의 차수와 다르면 rc 1(사용자 결정 F5-1 (가) · 2026-12-12 · 위 matswapBundleSection 머리말) — 고치기 전에.
+    //   MID 로 고르면(섹션을 두는 꼴) · 번들에 섹션이 없으면 · 차수를 모르는 섹션이면 예전처럼. 같은 실행의 앞 op 이 바꾼 차수 · 더한 요소도 센다
+    if (!midMode) {
+        std::string bkw;
+        int bef = 0;
+        if (matswapBundleSection(bundle.cards, bundle.bundleSecid, [&](const std::string& t) { return mw_resolveInt(t, bundle.params); }, bkw, bef)) {
+            int kind = -1;
+            const int bord = matswapSectionOrder(bkw, bef, kind);
+            if (bord != 0) {
+                std::map<int, OrderTally> tallies;
+                for (int pid : targetPids) {
+                    OrderTally& t = tallies[pid];
+                    matswapTallyMesh(baseMesh_, pid, kind, t,
+                                     [&](int eid) {
+                                         if (downgradeElementIds_.count(eid)) return 1;
+                                         if (hex20Elements_.count(eid) || tet10Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid))
+                                             return 2;
+                                         return 0;
+                                     },
+                                     [&](int eid) { return removedElementIds_.count(eid) > 0; });
+                    for (const auto& ae : addedElements_) {
+                        if (ae.pid != pid || ae.isTshell || kind != 0) continue;
+                        const bool tet = ae.type == ElementType::TET4;
+                        if (addedSolidAllNodes_.count(ae.id)) ++t.second[tet ? "10 절점 사면체" : "20 절점 육면체"];
+                        else ++t.first[tet ? "4 절점 사면체" : ae.type == ElementType::PENTA6 ? "6 절점 오면체" : "8 절점 육면체"];
+                    }
+                    for (const auto& se : addedShellElements_) {   // 앞 op 이 더한 셸은 1차다(2차 셸을 쪼개거나 돋우는 op 은 rc 1 — G4)
+                        if (se.pid != pid || kind != 1) continue;
+                        ++t.first[(se.nodeIds[3] == se.nodeIds[2] || se.nodeIds[3] == 0) ? "3 절점 삼각 셸" : "4 절점 사각 셸"];
+                    }
+                }
+                const std::string why = matswapOrderRefusal(tallies, bef, bord);
+                if (!why.empty()) { errorMessage_ = why; return false; }
+            }
+        }
     }
 
     // 5. Collect unique old IDs across all targets

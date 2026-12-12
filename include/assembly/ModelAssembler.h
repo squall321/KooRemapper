@@ -298,6 +298,20 @@ public:
     // `info --strict` 의 겹침 — 3차 3판 L-09 에서 공개 자리로)
     static std::map<int, std::vector<size_t>> sectionDefinitionLines(const std::vector<std::string>& lines);
 
+    // ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 번들 섹션의 차수 검사. 단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다.
+    //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
+    static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
+                                     std::string& keyword, int& elform);
+    // 섹션 키워드 · ELFORM 의 종류(0 솔리드 · 1 셸 · -1 그 밖)와 차수(2 · 1 · 모름 0 — 사용자 정의 101 ~ 105 · 셸 201 · 두께 셸 · 옵션 섹션)
+    static int matswapSectionOrder(const std::string& keyword, int elform, int& kind);
+    // 파트의 그 종류 요소를 꼴 이름별로(2차 · 1차) 센다 — order(eid) 가 2 · 1 이면 그 차수(같은 실행의 앞 op 이 바꾼 차수 · 0 이면 메시대로),
+    //   skip(eid) 이면 세지 않는다(앞 op 이 지운 요소)
+    struct OrderTally { std::map<std::string, size_t> second, first; };
+    static void matswapTallyMesh(const Mesh& m, int pid, int kind, OrderTally& t,
+                                 const std::function<int(int)>& order = {}, const std::function<bool(int)>& skip = {});
+    // 번들 차수와 다른 파트가 있으면 rc 1 글(없으면 빈 글) — 2차 요소가 든 파트에 1차 ELFORM · 1차 요소만 든 파트에 2차 ELFORM
+    static std::string matswapOrderRefusal(const std::map<int, OrderTally>& tallies, int elform, int bundleOrder);
+
 private:
     struct AddedNode { int id; double x, y, z; };
     struct AddedElement {

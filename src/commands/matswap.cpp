@@ -10,6 +10,7 @@
 #include "optimize.h"
 #include "cli/ConsoleOutput.h"
 #include "assembly/ModelAssembler.h"
+#include "parser/KFileReader.h"   // 번들 섹션 차수 검사의 요소 차수(F5-1)
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -291,6 +292,31 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
                     " -> MID=" + std::to_string(tp.mid) +
                     " SECID=" + std::to_string(tp.secid) +
                     " HGID=" + std::to_string(tp.hgid));
+
+    // 3b. ★번들 섹션의 차수가 파트 요소의 차수와 다르면 rc 1(사용자 결정 F5-1 (가) · 2026-12-12 — YAML 꼴 · assemble 과 같은 함수) — 고치기 전에
+    {
+        std::string bkw;
+        int bef = 0;
+        if (KooRemapper::ModelAssembler::matswapBundleSection(bundle.cards, bundle.bundleSecid,
+                [&](const std::string& t) { return msw_resolveInt(t, bundle.params); }, bkw, bef)) {
+            int kind = -1;
+            const int bord = KooRemapper::ModelAssembler::matswapSectionOrder(bkw, bef, kind);
+            if (bord != 0) {
+                KooRemapper::Mesh mesh;
+                try {
+                    KooRemapper::KFileReader reader;
+                    mesh = reader.readFile(modelFile);
+                } catch (const std::exception& e) {
+                    console.error("matswap: 모델의 요소를 읽지 못했다 — " + std::string(e.what()));
+                    return 1;
+                }
+                std::map<int, KooRemapper::ModelAssembler::OrderTally> tallies;
+                KooRemapper::ModelAssembler::matswapTallyMesh(mesh, targetPid, kind, tallies[targetPid]);
+                const std::string why = KooRemapper::ModelAssembler::matswapOrderRefusal(tallies, bef, bord);
+                if (!why.empty()) { console.error(why); return 1; }
+            }
+        }
+    }
 
     // 4. Check which IDs are shared with other PARTs
     bool hgidShared  = msw_isShared(modelLines, 4, tp.hgid,  targetPid);
