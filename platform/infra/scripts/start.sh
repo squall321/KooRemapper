@@ -48,6 +48,8 @@ start_instance "$INST_POSTGRES" "$POSTGRES_SIF" \
   --env "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
   --env "POSTGRES_DB=${POSTGRES_DB}" \
   --env "PGPORT=${POSTGRES_PORT}" \
+  `# 붙는 주소 — postgres.def 기동 줄이 읽는다(비우면 127.0.0.1 · 12-12 긴급 판 후속)` \
+  --env "POSTGRES_LISTEN_ADDRESSES=${POSTGRES_LISTEN_ADDRESSES:-127.0.0.1}" \
   --env "PGDATA=/var/lib/postgresql/data/pgdata" \
   --env "LANG=C.UTF-8" --env "LC_ALL=C.UTF-8"
 
@@ -98,6 +100,7 @@ if [ "$_tcp_id" != "$_sock_id" ] && [ -z "$_tcp_id" ] \
     --bind "$DATA_DIR/postgres-run:/var/run/postgresql" \
     --env "POSTGRES_USER=${POSTGRES_USER}" --env "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
     --env "POSTGRES_DB=${POSTGRES_DB}" --env "PGPORT=${POSTGRES_PORT}" \
+    --env "POSTGRES_LISTEN_ADDRESSES=${POSTGRES_LISTEN_ADDRESSES:-127.0.0.1}" \
     --env "PGDATA=/var/lib/postgresql/data/pgdata" \
     --env "LANG=C.UTF-8" --env "LC_ALL=C.UTF-8"
   for _i in $(seq 1 40); do
@@ -162,6 +165,7 @@ if [ -f "$PGCONF" ] && ! grep -qE '^[[:space:]]*dynamic_shared_memory_type[[:spa
     --bind "$DATA_DIR/postgres-run:/var/run/postgresql" \
     --env "POSTGRES_USER=${POSTGRES_USER}" --env "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
     --env "POSTGRES_DB=${POSTGRES_DB}" --env "PGPORT=${POSTGRES_PORT}" \
+    --env "POSTGRES_LISTEN_ADDRESSES=${POSTGRES_LISTEN_ADDRESSES:-127.0.0.1}" \
     --env "PGDATA=/var/lib/postgresql/data/pgdata" \
     --env "LANG=C.UTF-8" --env "LC_ALL=C.UTF-8"
   # 재기동 뒤에도 같은 함정이 있다 — 인증까지 하는 프로브로 확인한다(위 주석 참조).
@@ -197,6 +201,8 @@ start_instance "$INST_API" "$API_SIF" \
   ${KOORM_DATA_BINDS[@]+"${KOORM_DATA_BINDS[@]}"} ${KOORM_STORAGE_DIR:+--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"} \
   --bind "$REPO_ROOT:/workspace" \
   --env "KOORM_API_PORT=${KOORM_API_PORT}" \
+  `# 붙는 주소 — api.def 기동 줄이 읽는다(비우면 127.0.0.1 · 12-12 긴급 판)` \
+  --env "KOORM_API_BIND=${KOORM_API_BIND:-127.0.0.1}" \
   --env "KOORM_DATABASE_URL=${KOORM_DATABASE_URL}" \
   --env "KOORM_JWT_SECRET=${KOORM_JWT_SECRET}" \
   --env "KOORM_CORS_ORIGINS=${KOORM_CORS_ORIGINS}" \
