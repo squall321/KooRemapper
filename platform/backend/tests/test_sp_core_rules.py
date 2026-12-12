@@ -483,6 +483,56 @@ async def test_rule5_a_stamp_rolled_back_does_not_touch_the_pair_at_a_later_comm
 
 
 
+@pytest.mark.parametrize("how", ["rolled_back", "released", "inner_released_outer_rolled_back", "stamped_before_the_savepoint"])
+async def test_rule5_a_stamp_inside_a_rolled_back_savepoint_is_not_stamped_again_at_the_commit(db, slug, how):
+    """저장점(begin_nested) 안에서 찍은 짝은 그 저장점이 되감기면 굳힐 때 다시 찍지 않는다 — 그 찍음은 저장점과 함께 없던 일이라, 다시 찍으면
+    이미 굳어 있던 짝(A → B)의 처음 받은 때를 굳는 때로 고쳐 쓴다(적대 검토 r4 — 예전엔 목록에 남아 +93 ms). 안쪽 저장점이 풀린 뒤 바깥
+    저장점이 되감겨도 같다. 풀린 저장점의 찍음(`released`) · 저장점 앞에서 찍은 짝을 저장점 안에서 또 찍고 되감은 것(`stamped_before_the_savepoint`)
+    은 그 트랜잭션의 찍음이라 굳힐 때 다시 찍는다."""
+    from app.runner.sp_core import save_rows
+
+    async def rename(key: str, at: str) -> None:
+        await save_rows(db, slug, [{"key": key, "status": "active", "updated_at": at, "renamed_from": "A", "previous_keys": ["A"]}])
+
+    if how == "stamped_before_the_savepoint":
+        await _rows(db, slug, {"key": "A"})
+        await rename("B", "T2")                       # 이 트랜잭션이 짝 A → B 를 찍는다(아직 안 굳음)
+        first = (await _ledger(db, slug))["A"][1]
+        try:
+            async with db.begin_nested():
+                await rename("X", "T3")               # 같은 짝을 저장점 안에서 또 찍는다(A → X) — 되감는다
+                raise RuntimeError("되감기")
+        except RuntimeError:
+            pass
+        await db.commit()
+        got = await _ledger(db, slug)
+        assert _to_keys(got) == {"A": "B"} and got["A"][1] > first, ("저장점 앞의 찍음을 굳힐 때 다시 찍지 않았다", first, got)
+        return
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T3"})
+    settled = await _ledger(db, slug)
+    inside = None
+    try:
+        async with db.begin_nested():
+            if how == "inner_released_outer_rolled_back":
+                async with db.begin_nested():
+                    await rename("D", "T4")
+            else:
+                await rename("D", "T4")               # 다시 쓴 A 가 D 로 바뀐다 — 짝 A → D 를 지금으로 찍는다
+            inside = (await _ledger(db, slug))["A"]
+            if how != "released":
+                raise RuntimeError("되감기")
+    except RuntimeError:
+        pass
+    await db.commit()
+    got = await _ledger(db, slug)
+    if how == "released":
+        assert got["A"][0] == "D" and got["A"][1] > inside[1], ("풀린 저장점의 찍음을 굳힐 때 다시 찍지 않았다", inside, got)
+    else:
+        assert got == settled, ("되감긴 저장점의 찍음이 굳은 짝을 다시 찍었다", settled, got)
+
+
 async def test_a_hub_row_records_when_it_started_to_hold_its_key(db, slug):
     """거울 허브 행의 `keyed_at` 은 그 행이 그 key 를 가리기 시작한 때다(산 것 · 그만 쓰지 않은 것 · 합쳐진 것 — 층 2 `_reused_live` 와 같은
     뜻) — 새로 들어올 때 · 가리지 않던 처지(안 보임 · 지움 · 그만 씀)에서 돌아올 때 · 이름 바뀜으로 옮겨 올 때 찍고, 그대로 가리는 동안은 둔다.

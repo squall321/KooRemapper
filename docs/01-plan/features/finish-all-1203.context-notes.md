@@ -336,11 +336,11 @@
   선에 붙은 것은 다음 반영에 함께 B 로 — 그대로 · 적는다」 · D4 「이름 바뀜을 처음 받기 전에 이어진 기계 선이면 자동 잇기가 옛 이름을
   B 로 푼다(linked_at 과 seen_at 을 견줌)」 · D5 「워커와 API 를 함께 멈추고 0034 를 올린 뒤 새 코드로 재기동한다(dev · cae00 §1-24 —
   코드는 그대로 · 올리기 문서는 주 세션)」 · O1 「다시 시작할 때 seen 을 비운다 · 키트 글 264 줄이 틀렸다」.
-- 지음(py-int-1203) — O1 4e23d4bf(_pull_type 이 got 과 함께 seen 비움 · 키트 알림 글 §9) · RVQ1 + D1 98666350(_record_pairs — 새 key 행이
-  지닌 옛 식별자는 무동작 · 새 짝/다른 것의 이름 바뀜만 찍음 · 사슬은 이력 안 · 돌아옴 짝은 key ∈ olds 만 걷음 · 새 key 행에 옛 식별자를
-  지님 · 한 쪽 안은 _rename_order · 쪽을 넘기면 got(key → 옛 식별자)으로 앞 짝 바로 앞 시각) · RVQ3 dbe78405(before_commit 에서 그
-  트랜잭션이 지금으로 찍은 짝을 먼저 찍은 것부터 다시 찍음 — 저장점 · 되감음 · 다시 받은 짝 · 바로 앞으로 찍은 짝은 빼고) · RVQ4
-  2ff87396(미룬 짝의 옛 key 로 바뀐 짝도 미룸 — 이어진 꼴도) · RVQ6 778beb05(_package_dest 를 감싸 OntoAttachError) · D4 e99880e8
+- 지음(py-int-1203) — O1 4e23d4bf(_pull_type 이 got 과 함께 seen 비움 · 키트 알림 글 §9) · RVQ1 + D1 98666350(_record_pairs — 새 key 행이 지닌 옛
+  식별자는 무동작 · 새 짝/다른 것의 이름 바뀜만 찍음 · 사슬은 이력 안 · 돌아옴 짝은 key ∈ olds 만 걷음 · 새 key 행에 옛 식별자를 지님 · 한 쪽 안은
+  _rename_order · 쪽을 넘기면 got(key → 옛 식별자)으로 앞 짝 바로 앞 시각) · RVQ3 dbe78405(before_commit 에서 그 트랜잭션이 지금으로 찍은 짝을
+  먼저 찍은 것부터 다시 찍음 — 저장점 · 되감음 · 다시 받은 짝 · 바로 앞으로 찍은 짝은 빼고 — 되감긴 저장점 안의 찍음은 18절 r4 고침부터 뺀다) ·
+  RVQ4 2ff87396(미룬 짝의 옛 key 로 바뀐 짝도 미룸 — 이어진 꼴도) · RVQ6 778beb05(_package_dest 를 감싸 OntoAttachError) · D4 e99880e8
   (_link_state 의 rename_side) · 시험 구멍 열넷 fc4bd5bc(층 2 여덟 · test_reserved_place_cut 열둘 — 검토 변이 14/14 빨강) · 전제 문장
   dbdc4bb3(storage.py) · D2 · D3 글(reflect_after_sync 머리글)과 이 절.
 - RVQ2 는 RVQ1 의 다시 받기 무동작이 닫았다 — 검토 DB koorm_scratch_rv1205m 에서 test_rvq_mig_after 의 m2 두 항이 4e23d4bf 코드로 빨강 ·
@@ -438,3 +438,8 @@
   둘(허브를 더 안 부름 · 한 번 더 부름 대조) — sync_once 를 그대로 쓰고 sync_all 만 실제 수신부로 한 쪽을 받는 가짜로 바꾼다(정의 · 처음부터 받기
   정리를 안 해 공유 DB 의 거울 행을 건드리지 않는다). 시작 판 2 빨강 → 초록 4 · 변이 3/3(굳기 지움 · flush 로 · 반영 뒤로).
   `_restamp_before_commit` 머리글에 「반영은 굳은 뒤에」 를 적었다.
+- r4(이 줄과 같은 커밋) — 저장점(begin_nested) 안에서 찍은 짝이 그 저장점과 함께 되감겨도 목록에 남아, 바깥 굳기에서 이미 굳은 짝의 처음 받은 때를
+  고쳐 썼다(운영 길 없음 — save_rows 를 저장점 안에서 부르는 곳이 없다). `_stamped_now` 가 찍을 때 감싼 저장점들(안쪽부터)을 함께 적고
+  `after_soft_rollback` 의 `_forget_rolled_back_stamps` 가 되감긴 저장점 안의 찍음을 걷는다(같은 짝을 저장점 앞에서 먼저 찍었으면 남긴다). 시험
+  test_rule5_a_stamp_inside_a_rolled_back_savepoint… 넷(되감김 · 풀림 · 안쪽 풀리고 바깥 되감김 · 저장점 앞에서 찍음) — 시작 판 2 빨강 → 초록 ·
+  변이 3/3(듣기 지움 · 저장점 안 가리고 다 걷음 · 안쪽 저장점만 적음). 16절 「저장점 · 되감음 … 은 빼고」 에 이 고침을 적었다.

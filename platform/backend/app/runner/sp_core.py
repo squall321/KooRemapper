@@ -348,22 +348,43 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     return moved, kept, taken
 
 
-_STAMPED = "sp_core.stamped"     # 세션 info — (이 트랜잭션, 이 트랜잭션이 처음 받은 때를 찍은 짝들)
+_STAMPED = "sp_core.stamped"     # 세션 info — (이 트랜잭션, {이 트랜잭션이 처음 받은 때를 찍은 짝: 그때 감싼 저장점들})
 
 
 def _stamped_now(db, type_slug: str, old: str) -> None:
-    """이 트랜잭션이 짝 (type_slug, old) 의 처음 받은 때를 찍었다고 적는다 — 굳기 바로 앞에 다시 찍는다(`_restamp_before_commit`)."""
+    """이 트랜잭션이 짝 (type_slug, old) 의 처음 받은 때를 찍었다고 적는다 — 굳기 바로 앞에 다시 찍는다(`_restamp_before_commit`). 그때 감싼
+    저장점들(안쪽부터)도 함께 적는다 — 그 가운데 하나가 되감기면 이 찍음도 없던 일이라 걷는다(`_forget_rolled_back_stamps`)."""
     sync = db.sync_session
     if not db.info.get("sp_core.restamp_hook"):
         event.listen(sync, "before_commit", _restamp_before_commit)
+        event.listen(sync, "after_soft_rollback", _forget_rolled_back_stamps)
         db.info["sp_core.restamp_hook"] = True
     root = sync.get_transaction()
     held = db.info.get(_STAMPED)
     if held is None or held[0]() is not root:
-        held = (weakref.ref(root), [])
+        held = (weakref.ref(root), {})
         db.info[_STAMPED] = held
     if (type_slug, old) not in held[1]:
-        held[1].append((type_slug, old))
+        around: list[weakref.ref] = []
+        point = sync.get_nested_transaction()
+        while point is not None and point.nested:
+            around.append(weakref.ref(point))
+            point = point.parent
+        held[1][(type_slug, old)] = around
+
+
+def _forget_rolled_back_stamps(session, previous_transaction) -> None:
+    """저장점이 되감겼다 — 그 안에서(그 안의 저장점에서도) 찍은 짝을 목록에서 뺀다. 그 찍음은 저장점과 함께 없던 일이라, 굳힐 때 다시 찍으면
+    이미 굳어 있던 짝의 처음 받은 때를 고쳐 쓴다(적대 검토 r4). 같은 짝을 저장점 앞에서 먼저 찍었으면 그 찍음은 남는다(앞에서 적은 그대로다).
+    전체를 되감으면 손대지 않는다 — 목록이 그 트랜잭션의 것이라 다음 굳기가 보지 않는다."""
+    if not previous_transaction.nested:
+        return
+    held = session.info.get(_STAMPED)
+    if not held:
+        return
+    for pair, around in list(held[1].items()):
+        if any(ref() is previous_transaction for ref in around):
+            del held[1][pair]
 
 
 def _restamp_before_commit(session) -> None:
@@ -374,14 +395,17 @@ def _restamp_before_commit(session) -> None:
     것을 뜻하던 때 만든 것이다(읽기 ⓑ) — 굳는 때로 다시 찍으면 다음 반영이 옮긴다. ★그래서 반영은 짝을 찍은 트랜잭션이 굳은 **뒤에** 돈다
     — 같은 트랜잭션에서 반영이 먼저 돌면 반영이 옮겨 놓은 것(다시 쓴 옛 key 의 판 · 별칭 · 다리 사람 선)도 다시 찍은 짝보다 앞이 되어 다음
     반영이 바뀐 이름으로 끌고 간다(적대 검토 Z1 — `plm_sync.sync_once` 가 반영 앞에 굳힌다). 찍은 차례는 지킨다(먼저 찍은 것부터 한 문장씩 —
-    한 받기 안의 짝 차례). 저장점(begin_nested)이 풀릴 때는 돌지 않는다. 쪽마다 굳히는 받기(plm_sync)는 쪽마다 그 쪽의 짝을 다시 찍는다."""
+    한 받기 안의 짝 차례). 저장점(begin_nested)이 풀릴 때는 돌지 않고, 되감긴 저장점 안에서 찍은 짝은 다시 찍지 않는다(`_forget_rolled_back_stamps`).
+    쪽마다 굳히는 받기(plm_sync)는 쪽마다 그 쪽의 짝을 다시 찍는다."""
     if session.in_nested_transaction():
         return
     held = session.info.pop(_STAMPED, None)
     if not held or held[0]() is not session.get_transaction():
         return
+    if not held[1]:
+        return
     for type_slug, old in session.execute(select(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).where(
-            tuple_(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).in_(held[1])).order_by(OntoPreviousKey.seen_at)).all():
+            tuple_(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).in_(list(held[1]))).order_by(OntoPreviousKey.seen_at)).all():
         session.execute(update(OntoPreviousKey).where(
             OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(seen_at=func.clock_timestamp()))
 
