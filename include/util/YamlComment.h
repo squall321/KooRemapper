@@ -4,6 +4,8 @@
 
 #include <fstream>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <istream>
 #include <sstream>
 #include <string>
@@ -100,6 +102,21 @@ inline bool yamlBoolValue(const std::string& raw, bool& ok) {
     if (v == "false" || v == "no" || v == "off" || v == "0") return false;
     ok = false;
     return false;
+}
+
+// ★수 키(2026-12-12 · 10차 재검토 R3 · 사용자 결정 J7) — 값 **전체**가 유한한 수(앞뒤 빈칸만 둘 수 있다)일 때만 `ok` 가 참이다. 앞머리만 수인 값
+//   (「1,000」 · 「1000mm」 · 「1.0e3x」)과 inf · nan 은 거짓 — 부르는 쪽이 「수로 읽지 못했다」고 말한다. std::stod 는 앞머리 수만 읽고 나머지를
+//   버려 「1,000」 을 1 로 받았다(접촉 VC 가 1000 의 그것과 400 배 넘게 달랐다 · rc 0)
+inline double yamlNumberValue(const std::string& raw, bool& ok) {
+    ok = false;
+    const size_t a = raw.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return 0.0;
+    const std::string t = raw.substr(a, raw.find_last_not_of(" \t\r\n") - a + 1);
+    char* end = nullptr;
+    const double v = std::strtod(t.c_str(), &end);
+    if (end == t.c_str() || *end != '\0' || !std::isfinite(v)) return 0.0;
+    ok = true;
+    return v;
 }
 
 inline bool yamlTabIndent(const std::string& s) {

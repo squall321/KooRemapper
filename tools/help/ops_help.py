@@ -479,6 +479,7 @@ operations:
           "층 카드도 재질 카드 검사를 거친다 — 구조가 깨지면 rc=1, 물성 값 경고(예: PR 0.6)는 [WARN] 이고 그대로 진행한다",
           "interface_contact: tied(기본) | czm | czm_auto — czm · czm_auto 는 셸 층마다(층 값이 없으면 op 값) czm_normal · czm_shear 가 0 보다 커야 하고,",
           "  czm_auto 는 drop_height 가 0 보다 큰 수여야 한다 — 아니면 rc 1 · 산출 없음 · 층 번호와 키 이름(2026-12-05 — 예전엔 FS · FD · VC 0 을 rc 0 으로 썼다)",
+          "  drop_height 는 값 전체가 수여야 한다 — 「1,000」 · 「1000mm」 · 「1.0e3x」 도 rc 1(2026-12-12 · R3 — 전엔 앞머리만 읽어 「1,000」 을 1 로 · rc 0)",
           "  czm_auto 의 셸 층 카드가 *MAT_GENERAL_VISCOELASTIC · *MAT_VISCOELASTIC · *MAT_VISCOELASTIC_THERMAL(GENERAL 꼴로 읽는다 · 번호 이름 *MAT_076 · *MAT_006 · *MAT_175 도)인데 Prony 항(G_i > 0 · β_i > 0)을 하나도 못 읽으면 rc 1 ·",
           "  점탄성이 아닌 재질의 셸 층은 VC 0 으로 쓰고 층마다 안내 한 줄 「층 N(셸) — 점탄성 카드가 아니어서 VC 0」(rc 0 · 2026-12-09)",
           "카드는 10칸 고정폭 (블록 들여쓰기를 뺀 뒤 기준). 자유 형식(쉼표)도 된다. 새 SECID 는 자동",

@@ -1411,7 +1411,11 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "interface_contact") op.restack.interfaceContact = val;
                             else if (key == "czm_normal") { try { op.restack.czmNormal = std::stod(val); } catch (...) {} }
                             else if (key == "czm_shear")  { try { op.restack.czmShear  = std::stod(val); } catch (...) {} }
-                            else if (key == "drop_height") { try { op.restack.dropHeight = std::stod(val); } catch (...) { op.restack.dropHeight = std::nan(""); } }   // 못 읽으면 czm_auto 가 거절한다(J7)
+                            else if (key == "drop_height") {   // 값 전체가 수가 아니면(「1,000」 · 「1000mm」 · abc) czm_auto 가 거절한다(J7 · 10차 재검토 R3)
+                                bool ok = false;
+                                const double v = KooRemapper::yamlNumberValue(val, ok);
+                                op.restack.dropHeight = ok ? v : std::nan("");
+                            }
                             else if (key == "pid_start") { try { op.restack.pidStart = std::stoi(val); } catch (...) {} }
                             // 값 검사는 validateOperation 이 한다(단독 restack 과 같은 규칙)
                             else if (key == "pid_refs") {

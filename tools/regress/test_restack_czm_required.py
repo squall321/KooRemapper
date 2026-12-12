@@ -27,6 +27,8 @@
   K-5 다 있으면 rc 0 · VC 가 0 이 아니다(czm_auto)
   K-6 tied 는 그 키들을 안 쓴다 — 없어도 · drop_height: abc 여도 rc 0
   K-7 셸 층이 없는 czm(모두 솔리드 — 접촉 카드를 안 쓴다)은 값을 쓰지 않으니 rc 0
+  K-8 ★drop_height 는 값 전체가 수여야 한다(2026-12-12 · 10차 재검토 R3) — 「1,000」 · 「1000mm」 · 「1.0e3x」 → rc 1(「수로 읽지 못했다」 · 예전엔
+      std::stod 가 앞머리만 읽어 「1,000」 을 1 로 받아 rc 0 · VC 가 1000 의 그것과 400 배 넘게 달랐다). 지수 꼴 1.0e3 · 따옴표 '1000' · 뒤 주석은 수다(rc 0)
   B-2 ★b7_czm 의 안내 — 탄성 셸 층 9(BarrierPI) 하나만 「층 9(셸) — 점탄성 카드가 아니어서 VC 0」
   J-1 ★czm_auto · 셸 층 *MAT_ELASTIC → rc 0 · 안내 한 줄 · 그 층 접촉 VC 0
   J-2 ★셸 층 *MAT_VISCOELASTIC 인데 G0 = GI(항 없음) → rc 1 · 층 번호와 키워드 · 산출 없음
@@ -207,6 +209,11 @@ def main():
             ("K-5 czm_auto · 다 있음 → rc 0 · VC 가 0 이 아니다", "czm_auto", full, True, "", 0, []),
             ("K-6 tied · 키 없음 · drop_height: abc → rc 0", "tied", "drop_height: abc\n", True, "", 0, []),
             ("K-7 czm · 셸 층 없음(모두 솔리드) · 키 없음 → rc 0(접촉 카드를 안 쓴다)", "czm", "", False, "", 0, []),
+            ("K-8a ★czm_auto · drop_height: 1,000 → rc 1(수로 못 읽음)", "czm_auto", full.replace("1000.0", "1,000"), True, "", 1, ["drop_height 를 수로 읽지 못했다"]),
+            ("K-8b ★czm_auto · drop_height: 1000mm → rc 1(수로 못 읽음)", "czm_auto", full.replace("1000.0", "1000mm"), True, "", 1, ["drop_height 를 수로 읽지 못했다"]),
+            ("K-8c ★czm_auto · drop_height: 1.0e3x → rc 1(수로 못 읽음)", "czm_auto", full.replace("1000.0", "1.0e3x"), True, "", 1, ["drop_height 를 수로 읽지 못했다"]),
+            ("K-8d czm_auto · drop_height: 1.0e3 → rc 0 · VC 가 0 이 아니다", "czm_auto", full.replace("1000.0", "1.0e3"), True, "", 0, []),
+            ("K-8e czm_auto · drop_height: '1000'  # mm → rc 0 · VC 가 0 이 아니다", "czm_auto", full.replace("1000.0", "'1000'  # mm"), True, "", 0, []),
         ]
         for k, (name, mode, keys, shell, extra, want_rc, words) in enumerate(rows):
             for way in ("alone", "assemble"):
@@ -219,7 +226,7 @@ def main():
                 rc, out = run(binary, d, "restack" if way == "alone" else "assemble", "r.yaml")
                 made = os.path.exists(os.path.join(d, "rs.k"))
                 ok = rc == want_rc and all(w in out for w in words) and (made if want_rc == 0 else not made)
-                if ok and name.startswith("K-5"):
+                if ok and (name.startswith("K-5") or name.startswith("K-8d") or name.startswith("K-8e")):
                     ok = all(c[2] not in ("", "0") for c in contacts(os.path.join(d, "rs.k")))
                 check("%s [%s]" % (name, "단독" if way == "alone" else "assemble"), ok, (rc, made, out[-300:]))
 
