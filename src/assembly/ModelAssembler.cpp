@@ -7409,8 +7409,11 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 }
                 if (tokens.size() >= 6) {
                     int eid = tokens[0], pid = tokens[1];
-                    // TRIA6: 10 tokens with last 2 being 0 — N5(m12)가 양수여야 한다(N5 ~ N8 이 다 0 이면 중간절점 없는 QUAD4 · 2026-12-05)
-                    bool isTria = (tokens.size() >= 10 && tokens[6] > 0 && tokens[8] == 0 && tokens[9] == 0);
+                    // 옛 꼴 6 절점 삼각형(N1 N2 N3 m12 m23 m31 0 0)만 코너 N1 N2 N3 N3 으로 — 리더(KFileReader normalizeOldTria6 · 사용자 결정 G3)와 같은
+                    //   판정: N4 > 0 · N4 ≠ N3 · N5 · N6 양수 · N7 = N8 = 0(10차 재검토 R6 · 2026-12-12). 예전엔 N5 > 0 · N7 = N8 = 0 만 보아 리더가 사각형으로
+                    //   읽는 카드(「1 2 3 4 7 0 0 0」 — N6 = 0)의 N4 를 잃었다(「1 2 3 3」 · rc 0). Vol_I 꼴 삼각형(N4 = N3)은 아래 사각 길이 N1 N2 N3 N3 을 쓴다
+                    bool isTria = (tokens.size() >= 10 && tokens[5] > 0 && tokens[5] != tokens[4] && tokens[6] > 0 && tokens[7] > 0 &&
+                                   tokens[8] == 0 && tokens[9] == 0);
                     // ⚠ 201e0c8 이 이웃(convert·disconnect)의 폭을 고칠 때 **이 강등 경로만
                     // 빠졌다.** I10 덱에서 8칸으로 나가면 `*KEYWORD I10=Y` 를 단 채 요소 줄만
                     // 8칸이라, LS-DYNA 가 10칸으로 읽어 노드 번호가 뭉개진다(실측 확인).

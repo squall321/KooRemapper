@@ -17,6 +17,10 @@
   Z-1 ★0 중간절점 QUAD4 하나 · elform 2 — 카드가 그대로다(절점 넷 · 「changed to 2」)
   Z-2 ★진짜 QUAD8 둘과 0 중간절점 QUAD4 하나가 한 파트 · elform 2(내림) — QUAD8 은 코너 넷으로, QUAD4 는 입력 카드 그대로
       (`5 14 15 6 0 0 0 0` — 내림은 2차 카드만 고쳐 쓰고 1차 셸 카드는 건드리지 않는다 · δ8a G1 · D17 과 같은 규칙)
+  Z-3 ★내림 쓰기의 삼각형 판정이 리더(G3 — 옛 꼴은 N4 ≠ N3 · N5 · N6 양수 · N7 = N8 = 0)와 같다(10차 재검토 R6 · 2026-12-12) — N5 만 양수인
+      카드 「1 2 3 4 7 0 0 0」(리더가 사각형으로 읽는다) · elform 2 → 「1 2 3 4」(예전엔 N5 > 0 · N7 = N8 = 0 만 보아 「1 2 3 3」 — N4 를 잃었다 ·
+      rc 0). 옛 꼴 삼각 「1 2 3 7 8 10 0 0」 · Vol_I 꼴 삼각 「1 2 3 3 7 8 10 10」 은 그대로 「1 2 3 3」 · N4 가 0 인 카드 「1 2 3 0 7 8 0 0」 은
+      옛 꼴이 아니라(리더도 N4 를 0 그대로 읽는다) 코너를 읽은 그대로 「1 2 3 0」(예전엔 「1 2 3 3」)
   V-1 ★`*MAT_VISCOELASTIC_TITLE` 의 VC 가 제목 없는 같은 카드의 VC 와 같다(0 이 아니다)
   V-2 ★`*MAT_VISCOELASTIC` 의 MID 자리표 `MID002` — VC 가 수 MID 카드의 VC 와 같다(0 이 아니다)
   M-1 ★DB 카드 글이 `$` 주석으로 시작해도 구조 재질의 MID · 열 카드의 TMID 는 데이터 줄에, 제목 줄은 그대로
@@ -115,6 +119,24 @@ def shell_z(binary, top):
           (rc, got, out[-300:]))
 
 
+def shell_tria(binary, top):
+    print("[Z-3 내림 쓰기의 삼각형 판정 — 리더 G3 규칙]")
+    pts = [(0, 0), (1, 0), (1, 1), (0, 1), (2, 0), (2, 1), (.5, 0), (1, .5), (.5, 1), (0, .5)]
+    nodes = "".join("%8d%16.6f%16.6f%16.6f\n" % (i, x, y, 0.0) for i, (x, y) in enumerate(pts, 1))
+    yaml = "base_model: m.k\noutput: o\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n"
+    for tag, card, ef, want in (("Z-3a ★N5 만 양수인 카드(리더가 사각형으로 읽는다)", (1, 2, 3, 4, 7, 0, 0, 0), 23, ["1", "2", "3", "4"]),
+                                ("Z-3b 옛 꼴 6 절점 삼각(N4 ≠ N3 · N5 · N6 양수 · N7 = N8 = 0)", (1, 2, 3, 7, 8, 10, 0, 0), 24, ["1", "2", "3", "3"]),
+                                ("Z-3c Vol_I 꼴 6 절점 삼각(N1 N2 N3 N3 m12 m23 m31 m31)", (1, 2, 3, 3, 7, 8, 10, 10), 24, ["1", "2", "3", "3"]),
+                                ("Z-3d ★N4 가 0 인 카드(옛 꼴 아님 — 리더도 N4 0 그대로)", (1, 2, 3, 0, 7, 8, 0, 0), 24, ["1", "2", "3", "0"])):
+        deck = ("*KEYWORD\n*NODE\n" + nodes + "*ELEMENT_SHELL\n" + "".join("%8d" % x for x in (1, 1) + card) + "\n"
+                "*PART\npart1\n         1         1         1\n*SECTION_SHELL\n         1%10d       1.0         2       0.0         0         0\n"
+                "       1.0       1.0       1.0       1.0\n*MAT_ELASTIC\n         1  7.85E-09    210000       0.3\n*END\n" % ef)
+        d = os.path.join(top, tag.split()[0].replace("★", ""))
+        rc, out = run(binary, d, {"m.k": deck, "c.yaml": yaml}, "assemble", "c.yaml")
+        got = shell_cards(text_of(d, "o.k")) if rc == 0 else []
+        check("%s · elform 2(내림) — 카드 「%s」" % (tag, " ".join(want)), rc == 0 and got and got[0][2:] == want, (rc, got, out[-300:]))
+
+
 def prony_v(binary, top):
     print("[V restack czm_auto 의 VC — 점탄성 Prony 카드 읽기]")
     base = text_of(EX, "replace_test", "restack_base.k")
@@ -184,6 +206,7 @@ def main():
     top = tempfile.mkdtemp(prefix="cardread_")
     try:
         shell_z(binary, top)
+        shell_tria(binary, top)
         prony_v(binary, top)
         matdb_m(binary, top)
     finally:
