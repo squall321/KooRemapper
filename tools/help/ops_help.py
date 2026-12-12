@@ -945,6 +945,8 @@ material:
           "  겹쳤다 · rc 0). 앞 op 이 더한 요소를 refine · tet10 · extract_surface · convert · elform 이, 앞 op 이 차수를 바꾼 요소를",
           "  refine · elform · disconnect czm · mefem 이 고쳐야 하면 rc 1 「같은 실행의 앞 op(…)이 … assemble 을 둘로 나눠 돌리라」(2026-12-05 · F2-2) —",
           "  앞 op 이 이미 2차로 올린 요소는 convert 가 건너뛴다. 전엔 일부만 고친 덱이 rc 0(split → refine 「no eligible」 · quad8 → elform 2)",
+          "  막지 않는 잇기(2026-12-09 · F3-1) — 두 걸음과 같은 산출을 내는 「앞 op 이 더한 요소 → disconnect czm · mefem」(예제 restack_czm.yaml) ·",
+          "  「앞 op 이 차수를 바꾼 요소 → extract_surface」 는 rc 0 그대로",
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
           "  새 절점을 옛 자리에 지었다 · rc 0)",

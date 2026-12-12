@@ -4352,6 +4352,10 @@ operations:
   elements found」 · refine(셸) → quad8 의 4 절점 자식이 ELFORM 23 아래 · quad8 → elform 2 의 8 절점 카드가 ELFORM 2 아래 · hex20 → czm 이 1차
   면으로 접착 요소). 165 칸 잇기 표(앞 op 열하나 × 뒤 op 열다섯)에서 한 번에 돌린 산출은 칸마다 두 걸음과 같거나 종료 코드 1 입니다(종료 코드 0
   으로 다른 칸 0). 회귀 `test_chain_added_elements.py` · `test_chain_refusal.py`.
+  **막지 않는 잇기**(2026-12-09 · 사용자 결정 F3-1) — disconnect czm · mefem 은 앞 op 이 차수를 바꾼 요소에서만, extract_surface 는 앞 op 이
+  더한 요소에서만 종료 코드 1 입니다. 지금 두 걸음과 같은 산출을 내는 잇기 — 앞 op 이 더한 요소 → czm · mefem(저장소 예제
+  `examples/disconnect/restack_czm.yaml` 은 restack 이 새 층을 더한 뒤 czm — 종료 코드 0 · 예제 산출과 바이트 같다 · 두 걸음과도 같다) · 앞 op 이
+  차수를 바꾼 요소 → extract_surface(2차 솔리드 면도 4 절점 셸) — 는 막지 않습니다. 회귀 `test_chain_not_refused.py`.
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).
