@@ -18,6 +18,9 @@
   E·F·G절(2026-10-17) — `tolerance`(줄 때만 · 같은 파트 안 하나뿐인 짝) · 인클루드로 쪼갠 덱(닫힘을 다 읽어야) ·
   파트 감쇠·초기응력 카드(칸 자리는 정본 `IdRefs`). 요소 죽임 `*DEFINE_ELEMENT_DEATH_*`(맨 · `_TITLE` 의 칸 1 = EID ·
   `_SET` 은 SID — 2026-12-11 · 사용자 결정 K5 (가)) — A-8.
+  K절(2026-12-12 · δ8b K6) — 두 덱 어느 쪽이든 리더가 같은 번호의 뒤 카드에 덮여 앞 정의를 잃었으면(솔리드 1 · 셸 1 처럼 족을 건넌
+  번호도) 거절한다 — 예전엔 잃은 표로 짝을 지어 `*SET_SOLID` 의 1 을 셸의 새 번호로 옮기고 rc 0 이었다.
+  카드의 족과 다른 족의 같은 번호도 못 푼 참조다(δ8b K7 — 옛 덱에 셸 1 이 없는데 `*SET_SHELL` 의 1 을 같은 번호 솔리드의 새 번호로 옮겼다).
 
 usage: test_rebind_after_remesh.py <KooRemapper 바이너리>
 """
@@ -422,6 +425,53 @@ def main():
         rc, out = run(binary, d, OP, "ts.yaml")
         check("D-3 노드를 8+2 로 쪼갠 덱은 거절한다(절점 칸이 모자란 2차 요소)",
               rc == 1 and "모자란" in out and not os.path.exists(os.path.join(d, "ts_out.k")), out[-300:])
+
+        print("[K 족을 건넌 같은 요소 번호 — 리더가 앞 정의를 잃은 덱 · 카드와 다른 족의 같은 번호는 거절(2026-12-12 · δ8b K6 · K7)]")
+        def fam_deck(path, sid, shid, solid_first=True):
+            L = ["*KEYWORD", "*NODE"]
+            for i, (x, y, z) in enumerate([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]):
+                L.append("%8d%16.6f%16.6f%16.6f" % (i + 1, x, y, z))
+            for i, (x, y) in enumerate([(3, 0), (4, 0), (4, 1), (3, 1)]):
+                L.append("%8d%16.6f%16.6f%16.6f" % (101 + i, x, y, 0.0))
+            sol = ["*ELEMENT_SOLID", "%8d%8d" % (sid, 1) + "".join("%8d" % n for n in range(1, 9))]
+            sh = ["*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (shid, 2, 101, 102, 103, 104)]
+            L += (sol + sh) if solid_first else (sh + sol)
+            L += ["*PART", "A", "%10d%10d%10d" % (1, 1, 1), "*PART", "B", "%10d%10d%10d" % (2, 2, 1),
+                  "*SECTION_SOLID", "%10d%10d" % (1, 1), "*SECTION_SHELL", "%10d%10d" % (2, 2), "%10.3f%10.3f%10.3f%10.3f" % (0.5, 0.5, 0.5, 0.5),
+                  "*MAT_ELASTIC", "%10d%10.4g%10.6g%10.4g" % (1, 7.85e-9, 210000, 0.3), "*END"]
+            write(os.path.join(d, path), "\n".join(L) + "\n")
+        write(os.path.join(d, "k_ours.k"), "*KEYWORD\n*SET_SOLID_LIST\n%s\n%s\n*SET_SHELL_LIST\n%s\n%s\n*END\n" % (
+            card(61), card(1), card(62), card(2)))
+        write(os.path.join(d, "k_ours1.k"), "*KEYWORD\n*SET_SOLID_LIST\n%s\n%s\n*SET_SHELL_LIST\n%s\n%s\n*END\n" % (
+            card(61), card(1), card(62), card(1)))
+        fam_deck("k_ok_v1.k", 1, 2)
+        fam_deck("k_ok_v2.k", 11, 21)
+        fam_deck("k_dup_v1.k", 1, 1)                     # 셸이 뒤 — 리더는 솔리드 1 을 잃는다
+        fam_deck("k_duph_v1.k", 1, 1, solid_first=False)  # 솔리드가 뒤 — 셸 1 을 잃는다
+        fam_deck("k_dup_v2.k", 11, 11)
+        for tag, old, new, ours, want in (("K-1 old_deck 의 셸 1 이 솔리드 1 을 덮는다", "k_dup_v1.k", "k_ok_v2.k", "k_ours1.k", "old_deck"),
+                                          ("K-2 old_deck 의 솔리드 1 이 셸 1 을 덮는다", "k_duph_v1.k", "k_ok_v2.k", "k_ours1.k", "old_deck"),
+                                          ("K-3 new_deck 의 솔리드 11 · 셸 11", "k_ok_v1.k", "k_dup_v2.k", "k_ours.k", "new_deck")):
+            out_k = "k_out_%s.k" % tag[2]
+            write(os.path.join(d, "k.yaml"), "old_deck: %s\nnew_deck: %s\nentities: %s\noutput: %s\n" % (old, new, ours, out_k))
+            rc, out = run(binary, d, OP, "k.yaml")
+            check("%s → rc 1 · 산출 없음 · 「%s 의 요소 번호가 겹쳐 리더가 앞 정의 1개를 잃었다」(예전엔 다른 족의 새 번호로 옮겨 rc 0)" % (tag, want),
+                  rc == 1 and not os.path.exists(os.path.join(d, out_k)) and ("%s 의 요소 번호가 겹쳐 리더가 앞 정의 1개를 잃었다" % want) in out,
+                  out[-400:])
+        write(os.path.join(d, "k.yaml"), "old_deck: k_ok_v1.k\nnew_deck: k_ok_v2.k\nentities: k_ours.k\noutput: k_out_ok.k\n")
+        rc, out = run(binary, d, OP, "k.yaml")
+        got = open(os.path.join(d, "k_out_ok.k")).read().splitlines() if rc == 0 else []
+        check("K-4 겹치지 않으면 받는다 — 솔리드 1 → 11 · 셸 2 → 21", rc == 0 and got[3] == card(11) and got[6] == card(21), (rc, got, out[-300:]))
+        # K7 — 카드의 족과 다른 족의 같은 번호는 다른 요소다(옛 덱에 그 족의 요소가 없다) — 예전엔 그 다른 족 요소의 새 번호로 옮기고 rc 0
+        for tag, block, want, have in (("K-5 *SET_SHELL_LIST 1(옛 덱에 셸 1 없음 · 솔리드 1 있음)", "*SET_SHELL_LIST\n%s\n%s" % (card(62), card(1)), "셸", "솔리드"),
+                                       ("K-6 *DATABASE_HISTORY_SOLID 2(옛 덱에 솔리드 2 없음 · 셸 2 있음)", "*DATABASE_HISTORY_SOLID\n%s" % card(2), "솔리드", "셸")):
+            out_k = "k_out_%s.k" % tag[2]
+            write(os.path.join(d, "k_fam.k"), "*KEYWORD\n%s\n*END\n" % block)
+            write(os.path.join(d, "k.yaml"), "old_deck: k_ok_v1.k\nnew_deck: k_ok_v2.k\nentities: k_fam.k\noutput: %s\n" % out_k)
+            rc, out = run(binary, d, OP, "k.yaml")
+            check("%s → rc 1 · 산출 없음 · 「old_deck 에 이 번호의 「%s」 요소가 없다(같은 번호는 「%s」 요소」" % (tag, want, have),
+                  rc == 1 and not os.path.exists(os.path.join(d, out_k)) and
+                  ("old_deck 에 이 번호의 「%s」 요소가 없다(같은 번호는 「%s」 요소" % (want, have)) in out, out[-400:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

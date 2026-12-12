@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace KooRemapper {
+class Mesh;
 namespace idrefs {
 
 enum class Axis { Part, Elem };
@@ -55,6 +56,10 @@ bool mayReference(const std::string& kw);
 // 요소) 지운 요소의 족과 같은 족의 칸만 그 요소를 가리킨다(2026-12-05 · δ8b). 요소를 가리키지 않는 키워드 · 모르는 키워드는 None
 enum class ElemFamily { None, Solid, Shell, TShell, Beam };
 ElemFamily elemFamily(const std::string& kw);
+
+// 메시의 요소 하나의 족 — 두께 셸 표(`thickShellIds`) · 셸(QUAD4 — 리더가 삼각 셸도 그 꼴로 담는다) · 그 밖은 솔리드. 리더가 담지 않는 보 ·
+// 없는 번호는 None. 지운 요소의 족(refine)과 짝지을 요소의 족(rebind)을 같은 판정으로 가른다(2026-12-12 · δ8b K7 — 둘째 소비자)
+ElemFamily elemFamilyOf(const Mesh& mesh, int eid);
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r);
 

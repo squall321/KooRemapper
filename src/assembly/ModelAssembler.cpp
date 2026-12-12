@@ -8555,11 +8555,8 @@ bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, co
     std::map<idrefs::ElemFamily, std::set<int>> gone;
     for (int eid : removedElementIds_) {
         if (removedBefore.count(eid)) continue;
-        auto it = baseMesh_.elements.find(eid);
-        if (it == baseMesh_.elements.end()) continue;
-        const idrefs::ElemFamily fam = baseMesh_.thickShellIds.count(eid) ? idrefs::ElemFamily::TShell
-                                       : it->second.type == ElementType::QUAD4 ? idrefs::ElemFamily::Shell
-                                                                               : idrefs::ElemFamily::Solid;
+        const idrefs::ElemFamily fam = idrefs::elemFamilyOf(baseMesh_, eid);   // 족 판정은 정본 곁 한 자리(rebind 와 같다)
+        if (fam == idrefs::ElemFamily::None) continue;
         gone[fam].insert(eid);
     }
     std::string list;

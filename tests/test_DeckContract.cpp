@@ -357,6 +357,26 @@ TEST(idrefs_요소_죽임은_Card1_칸1_이_EID) {
     ASSERT_EQ(s20.refs[0].width, 20);
 }
 
+TEST(idrefs_elemFamilyOf_는_리더의_요소_족) {
+    // 셸(QUAD4) · 두께 셸(thickShellIds) · 그 밖은 솔리드 · 없는 번호는 None — refine(지운 요소의 족)과 rebind(짝지을 요소의 족)가 같이 쓴다
+    // (2026-12-12 · δ8b K7)
+    Mesh m;
+    m.addElement(1, 1, {1, 2, 3, 4, 5, 6, 7, 8});                 // 육면체
+    Element sh(2, 2, {9, 10, 11, 12, 9, 10, 11, 12});
+    sh.type = ElementType::QUAD4;
+    m.addElement(sh);
+    m.addElement(3, 3, {1, 2, 3, 4, 5, 6, 7, 8});
+    m.thickShellIds.insert(3);
+    Element tet(4, 1, {1, 2, 3, 5, 5, 5, 5, 5});
+    tet.type = ElementType::TET4;
+    m.addElement(tet);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 1) == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 2) == idrefs::ElemFamily::Shell);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 3) == idrefs::ElemFamily::TShell);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 4) == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 99) == idrefs::ElemFamily::None);
+}
+
 // ── 격자 리더가 담지 않는 솔리드 · 티쉘 변형 — 번호 바닥이 그 EID 를 몰랐다(2026-11-07) ─────────────
 // 그때 리더는 `*ELEMENT_SOLID`·`*ELEMENT_TSHELL` 맨 이름만 메시에 담았다. 격자 밖 걸음은 「parseElementKeyword 가 supported 면
 // 리더가 담는다」고 보아 `_ORTHO` · `_H20` · `*ELEMENT_TSHELL_BETA` … 를 아무도 세지 않았다(id_floor · 조각 삽입 · 이월 적용).

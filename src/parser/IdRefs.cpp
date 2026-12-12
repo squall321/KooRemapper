@@ -5,6 +5,7 @@
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "commands/contact_helpers.h"   // 접촉 Card 1 자리 — 카드 자리 정본(ct_parseContacts)
+#include "core/Mesh.h"
 
 #include <algorithm>
 #include <map>
@@ -285,6 +286,13 @@ ElemFamily elemFamily(const std::string& kw) {
     if (starts(kw, "*SET_BEAM") || starts(kw, "*DATABASE_HISTORY_BEAM") || starts(kw, "*DEFINE_ELEMENT_DEATH_BEAM"))
         return ElemFamily::Beam;
     return ElemFamily::None;
+}
+
+ElemFamily elemFamilyOf(const Mesh& mesh, int eid) {
+    const auto it = mesh.elements.find(eid);
+    if (it == mesh.elements.end()) return ElemFamily::None;
+    if (mesh.thickShellIds.count(eid)) return ElemFamily::TShell;
+    return it->second.type == ElementType::QUAD4 ? ElemFamily::Shell : ElemFamily::Solid;
 }
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r) {
