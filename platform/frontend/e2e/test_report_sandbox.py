@@ -52,7 +52,10 @@ def test_report_html_runs_sandboxed(open_as, stack):
         # 뜨면 입력 창에는 값을 넣고 확인 창은 「확인」 한다(그러면 탐침이 그 값 · true 를 적는다 — allow-modals 를 되살린 변이가 잡힌다)
         dialogs = []
         page.on("dialog", lambda d: (dialogs.append((d.type, d.message)), d.accept("e2e-typed") if d.type == "prompt" else d.accept()))
-        page.goto(f"/reports/{rid}")
+        resp = page.goto(f"/reports/{rid}")
+        # 콘솔 문서의 보안 머리(보안 검토 R3 · 12-12) — 리포트 틀(blob)은 이 CSP 를 물려받는다(아래 ⑥). clipboard-write 는 좁히지 않는다(복사)
+        assert "frame-ancestors 'self'" in resp.headers["content-security-policy"], resp.headers
+        assert "clipboard-read=()" in resp.headers["permissions-policy"] and "clipboard-write" not in resp.headers["permissions-policy"], resp.headers
         token = page.evaluate("localStorage.getItem('koorm_token')")
         assert token
         page.get_by_role("button", name="원본 리포트 보기").click()
@@ -83,15 +86,20 @@ def test_report_html_runs_sandboxed(open_as, stack):
         # 읽기 · 쓰기 권한을 준다 — 바깥에서 읽어 확인하는 데도 읽기 권한이 든다. 권한을 줘도 틀의 allow="clipboard-write" 가 없으면 권한 정책이
         # 쓰기를 막고(①), 읽기는 틀에 넘기지 않아 막힌다(④) — 권한과 정책은 따로다(변이로 확인)
         page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=stack.base_url)
+        # 콘솔 문서는 클립보드 읽기를 머리로 끈다(Permissions-Policy clipboard-read=() — 12-12 R3) — 권한을 줘도 막힌다. 그래서 바깥에서 읽어
+        # 확인하는 일은 같은 원천의 다른 문서(JSON 헬스 — 그 머리가 없다)에서 한다
+        assert page.evaluate("navigator.clipboard.readText().then(() => 'ok', (e) => e.name)") == "NotAllowedError"
+        reader = page.context.new_page()
+        reader.goto("/api/health")
         sentinel = f"e2e-sentinel-{stack.tag}"      # 클립보드는 브라우저 프로세스가 나눠 쓴다 — 아는 값으로 바꿔 두고 리포트가 쓴 것만 읽는다
-        page.evaluate("t => navigator.clipboard.writeText(t)", sentinel)
-        assert page.evaluate("navigator.clipboard.readText()") == sentinel
+        reader.evaluate("t => navigator.clipboard.writeText(t)", sentinel)
+        assert reader.evaluate("navigator.clipboard.readText()") == sentinel
         child.evaluate(BUTTONS)
         # ① 리포트의 「복사」 가 실제로 클립보드에 쓴다 — 쓴 글을 바깥(콘솔 문서)에서 읽는다
         frame.locator("#e2e-copy").click()
         copied = sentinel
         for _ in range(50):                        # 쓰기는 비동기다 — 클립보드가 바뀔 때까지 5 초까지 다시 읽는다(약속을 돌려주는 wait_for_function 은 안 기다린다)
-            copied = page.evaluate("navigator.clipboard.readText()")
+            copied = reader.evaluate("navigator.clipboard.readText()")
             if copied != sentinel:
                 break
             page.wait_for_timeout(100)
@@ -99,10 +107,10 @@ def test_report_html_runs_sandboxed(open_as, stack):
         # ①-2 「복사」 단추가 아니어도 틀 안을 누르면 리포트가 클립보드를 바꾼다(화면 글이 말하는 그대로 — 검토 D3 · 12-05 결정 그대로)
         frame.locator("#e2e-any").click()
         for _ in range(50):
-            if page.evaluate("navigator.clipboard.readText()") == "e2e-any-click":
+            if reader.evaluate("navigator.clipboard.readText()") == "e2e-any-click":
                 break
             page.wait_for_timeout(100)
-        assert page.evaluate("navigator.clipboard.readText()") == "e2e-any-click"
+        assert reader.evaluate("navigator.clipboard.readText()") == "e2e-any-click"
         # ② 사람이 눌러 부른 알림도 뜨지 않는다 — alert 는 창 없이 바로 돌아온다(allow-modals 가 없으면 브라우저가 조용히 버린다)
         frame.locator("#e2e-alert").click()
         child.wait_for_function("document.title === 'alert:returned'")
@@ -116,6 +124,12 @@ def test_report_html_runs_sandboxed(open_as, stack):
             try { parent.document.body; o.push('parent:ok') } catch (e) { o.push('parent:' + e.name) } return o.join(' ') + ' origin:' + self.origin }""")
         assert again == "ls:SecurityError parent:SecurityError origin:null", again
         assert page.evaluate("localStorage.getItem('koorm_token')") == token
+        # ⑥ 리포트 틀은 콘솔 문서의 CSP 를 물려받는다(CSP3 정책 그릇) — object-src 'none' 에 걸린다. 그래도 위의 그림 · 내려받기 · 복사는 됐다
+        inherited = child.evaluate("""() => new Promise((res) => {
+            document.addEventListener('securitypolicyviolation', (e) => res(e.effectiveDirective + ':' + e.disposition), { once: true });
+            const o = document.createElement('object'); o.data = 'data:text/plain,e2e'; document.body.appendChild(o);
+            setTimeout(() => res('none'), 5000) })""")
+        assert inherited == "object-src:enforce", inherited
         # ⑤ 구면 360 영상 저장은 되고 그 뒤 안내 창만 버려진다 — 리포트는 mp4 를 녹화하지 못하는 브라우저에서 webm 으로 저장한 뒤 alert 로
         # 「ffmpeg 로 바꾸십시오」 를 띄운다. 이 크로미움은 mp4 를 녹화해(12-12 잼 — 그때는 alert 를 아예 부르지 않는다) 그 길을 흉내 낸다.
         # 녹화는 12 초 뒤 손짓 없는 a.click 으로 내려받는다(allow-downloads 가 받는다)

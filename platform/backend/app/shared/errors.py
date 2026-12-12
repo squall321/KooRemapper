@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.shared.logctx import NONE
 from app.shared.responses import fail
+from app.shared.security_headers import COMMON_HEADERS
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +75,11 @@ def register_exception_handlers(app: FastAPI) -> None:
         # ⚠ 상관자와 **경로·메서드**를 함께 적는다. 이 핸들러가 도는 경우에는 상관자 미들웨어의
         # 요청 줄이 찍히지 않으므로(위 주석), 이 한 줄이 그 실패의 유일한 기록이다.
         logger.exception("Unhandled error [%s] %s %s", corr, req.method, req.url.path)
+        # 보안 머리도 여기서 — 이 응답은 보안 머리 미들웨어보다 바깥에서 나간다(위 머리글 · app/shared/security_headers.py)
         return fail(
             "서버 내부 오류가 발생했습니다. 진단 번호 %s 를 알려 주십시오." % corr,
             status_code=500,
-            headers=_with_corr(None, corr),
+            headers=_with_corr(COMMON_HEADERS, corr),
         )
 
 
