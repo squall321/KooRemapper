@@ -2648,6 +2648,13 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   `*SECTION_SOLID` 블록의 첫 데이터 줄만 보아 `_TITLE` · 둘째 묶음 · 옵션 섹션 · 인클루드 섹션이면 원 섹션이 남아 같은 SECID 가 둘이었고(되읽기
 >   strict 종료 코드 1), 그 SECID 가 블록의 첫 묶음이면 블록의 나머지 묶음까지 지워 다른 파트의 섹션이 사라졌습니다(종료 코드 0). 회귀
 >   `test_disconnect_full_peri_sections.py`(P · 11 항).
+> - **full 은 같은 실행의 앞 op 이 지은 새 파트의 섹션도 PERI 로 바꿉니다**(2026-12-12 · 10차 재검토 R7) — offset · restack 의 층 · fillet 의
+>   사면체 파트처럼 주 덱 `*PART` 에 없는 파트는 그 `*PART` · 섹션이 덱 줄이 아니라 앞 op 이 덧붙인 블록에 있습니다. 그 블록의 맨
+>   `*SECTION_SOLID`(`_TITLE`) 묶음을 지우고 같은 SECID 의 `*SECTION_SOLID_PERI`(`_TITLE`)를 짓습니다 — 앞 산출 덱에 돌린 것(두 걸음)과
+>   같습니다. full 을 두 번 이으면 둘째는 이미 PERI 인 섹션을 옵션 섹션처럼 보고 그 파트를 새 SECID 로 옮겨 PERI 를 짓습니다(글 「… 원 섹션은
+>   그대로 남는다」 — 두 걸음과 같다). 이 전 판은 새 파트의 요소만 떼고 섹션은 `*SECTION_SOLID` ELFORM 1 그대로 두었고(종료 코드 0 — 이어짐
+>   없는 ELFORM 1 요소 · fillet 의 10 절점 사면체 파트는 왕복 검증 종료 코드 1), full 을 두 번 이으면 같은 SECID 의 PERI 를 두 번
+>   지었습니다(종료 코드 0 · 되읽기 strict 종료 코드 1). 솔버로 재지 못했습니다(라이선스 만료). 회귀 `test_chain_new_part_sections.py`(D · 12 항).
 > - **czm 은 셋 이상 파트가 나눠 쓰는 모서리 · 꼭짓점도 제 파트 절점으로 묶습니다**(2026-12-06 · δ7a N11) — 접착 요소의 아랫면 · 윗면 짝을 면의
 >   원 절점 번호로 찾습니다(2차 길과 같다). 이 전 판의 1차 길은 이미 나눈 낮은 PID 쪽 번호로 찾아, 세 파트 이상이 만나는 모서리에서 윗면이
 >   아랫면과 같은 절점을 받았습니다(높은 PID 쪽 파트는 그 모서리에서 안 묶임 · 종료 코드 0 — L 자 세 파트 접착 요소 2 가운데 1 · 여덟 파트
@@ -4425,6 +4432,8 @@ operations:
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
   변환 옵션) · 두께 셸을 받습니다. 이 전 판은 앞 세대가 덱에 남아 요소가 겹쳤고(split→split 솔리드 18 · 두 걸음 14 · split→disconnect full 은
   같은 EID 두 번 — 종료 코드 0), fillet 이 앞 op 의 자식 육면체를 사면체로 나누면 맨 사면체로 써 `_ORTHO` 의 A · D 가 글 없이 사라졌습니다.
+  disconnect full 은 앞 op 이 지은 새 파트(offset · restack 의 층 · fillet 의 사면체 파트 — 그 `*PART` · 섹션은 덧붙인 블록에 있다)의 섹션도
+  `*SECTION_SOLID_PERI` 로 바꿉니다(2026-12-12 · 10차 재검토 R7 — 이 전 판은 요소만 떼고 섹션은 ELFORM 1 그대로였다 · 종료 코드 0 · §19).
   **앞 op 의 요소를 읽지 못하는 뒤 op 은 종료 코드 1 입니다**(2026-12-05 · 사용자 결정 F2-2) — 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 ·
   새 층)를 refine · tet10 · extract_surface · convert(hex20 · quad8 · tria6 · tet10) · elform 이 고쳐야 하거나(그 op 이 다루는 꼴의 요소일 때),
   앞 op 이 차수를 바꾼 요소(convert · elform 올림 · 내림 · offset 의 2차 층)를 refine · elform · disconnect czm · mefem 이 고쳐야 하면

@@ -114,6 +114,10 @@ public:
                              const std::map<int, std::string>& forceWhy = std::map<int, std::string>());
     struct SectionCopy { int secid = 0; int kind = -1; std::vector<std::string> lines; size_t card1 = 0; };
     std::vector<SectionCopy> sectionCopies_;   // 쓰기가 *END 앞에 그때의 ELFORM(종류별 표)으로 낸다
+    // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
+    //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
+    std::map<int, int> addedPartSections() const;
+    bool setAddedPartSection(int pid, int newSec);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.

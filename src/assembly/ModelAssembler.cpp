@@ -305,6 +305,14 @@ long long cur_periSetLen(const CurCardSetBlock& blk, const CurCardSetBlock::Set&
     return blk.rows.size() == st.a + blk.t + 1 ? static_cast<long long>(blk.t + 1) : -1;
 }
 
+// 덧붙인 블록(addedKeywordBlocks_ 의 한 항목 — 줄바꿈으로 이은 글)을 줄로 — 끝 줄바꿈이 없어도 같다(YAML 블록에서 온 재질 카드 · R7)
+std::vector<std::string> ma_blockLines(const std::string& blk) {
+    std::vector<std::string> v;
+    std::istringstream in(blk);
+    for (std::string l; std::getline(in, l);) v.push_back(l);
+    return v;
+}
+
 // `*HOURGLASS`(·`_TITLE`) — 묶음 한 벌은 Card 1 한 줄이다(Vol_I *HOURGLASS: HGID IHQ QM IBQ Q1 Q2 QB/VDC QW)
 std::vector<CurCardSetBlock> cur_hourglassBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*HOURGLASS", [](const std::string& base, const std::string&, int) {
@@ -10334,7 +10342,24 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         // ★원 섹션을 제자리에서 PERI 로 바꿀 수 있는 꼴 — 주 덱의 맨 *SECTION_SOLID · _TITLE 묶음(카드 수를 아는 것)이나 같은 실행의 앞 op 이 지은
         //   섹션 사본. 그 밖(인클루드 안 · *SECTION_SOLID_EFG · SPG · MISC 같은 옵션 섹션 · 카드 수를 모르는 묶음)은 대상 파트를 새 SECID 로 옮겨
         //   그 번호를 PERI 로 짓는다(원 섹션은 그대로 남는다 · δ7a N3 · 2026-12-06 — 예전엔 원 섹션이 남아 같은 SECID 가 둘이었다)
-        auto periSpot = [&](int sec, std::string& title, std::string& why) -> int {   // 1 주 덱 묶음 · 2 사본 · 0 못 바꾼다
+        // ★같은 실행의 앞 op 이 덧붙인 블록(addedKeywordBlocks_)의 섹션이 먼저다(10차 재검토 R7 · 2026-12-12) — 앞 op 이 지은 새 파트(offset · restack 의
+        //   층 · fillet 의 사면체 파트 — 주 덱 *PART 에 없다)의 *PART · 섹션은 덱 줄이 아니라 그 블록에 있고, 두 걸음이면 그 블록이 덱에 있어 맨
+        //   *SECTION_SOLID 를 제자리에서 PERI 로 바꾼다 — 한 번에도 그 묶음을 블록에서 지우고 PERI 를 짓는다(3). 이미 PERI 로 바꾼 섹션(같은 실행의 앞
+        //   disconnect full)은 옵션 섹션처럼 제자리에서 바꾸지 않는다(0 — 두 걸음은 덱의 *SECTION_SOLID_PERI 를 보고 그 파트를 새 SECID 로 옮긴다).
+        //   예전엔 새 파트의 요소만 떼고 섹션은 *SECTION_SOLID ELFORM 1 그대로 두었고(rc 0 · 두 걸음은 PERI 48), disconnect full 을 두 번 이으면 둘째가
+        //   주 덱의 원 묶음을 다시 보아 같은 SECID 의 PERI 를 두 번 지었다(rc 0 · 되읽기 strict rc 1)
+        auto periSpot = [&](int sec, std::string& title, std::string& why) -> int {   // 1 주 덱 묶음 · 2 사본 · 3 덧붙인 블록 · 0 못 바꾼다
+            for (const auto& b : addedKeywordBlocks_) {
+                const auto L = ma_blockLines(b);
+                for (const auto& blk : cur_sectionBlocks(L))
+                    for (const auto& st : blk.sets) {
+                        if (st.id != sec) continue;
+                        if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") { why = "키워드가 " + blk.kw + "(옵션 섹션은 제자리에서 PERI 로 바꾸지 않는다)"; return 0; }
+                        if (cur_periSetLen(blk, st) < 0) { why = blk.kw + " 묶음의 카드 수를 가르지 못한다"; return 0; }
+                        if (blk.t) title = L[blk.rows[st.a]];
+                        return 3;
+                    }
+            }
             for (const auto& cp : sectionCopies_)
                 if (cp.secid == sec) {
                     if (cp.kind != 0 || cp.lines.empty()) { why = "섹션 사본이 솔리드 섹션이 아니다"; return 0; }
@@ -10353,6 +10378,33 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             why = "주 덱에 그 섹션이 없다(인클루드 안이거나 없다)";
             return 0;
         };
+        // 덧붙인 블록에서 그 SECID 의 맨 *SECTION_SOLID(_TITLE) 묶음을 지운다(3 — PERI 가 그 자리를 갖는다). 쓰기의 periDrop 과 같은 가르기 — 묶음이 다
+        //   지워진 블록은 키워드 줄 · 주석 · 빈 줄까지 지우고, 아무것도 안 남은 항목은 뺀다
+        auto dropAddedSection = [&](int sec) {
+            for (size_t k = 0; k < addedKeywordBlocks_.size(); ++k) {
+                const auto L = ma_blockLines(addedKeywordBlocks_[k]);
+                std::unordered_set<size_t> drop;
+                for (const auto& blk : cur_sectionBlocks(L)) {
+                    if (blk.kw != "*SECTION_SOLID" && blk.kw != "*SECTION_SOLID_TITLE") continue;
+                    size_t dropped = 0;
+                    for (const auto& st : blk.sets) {
+                        const long long len = cur_periSetLen(blk, st);
+                        if (st.id != sec || len < 0) continue;
+                        for (long long r = 0; r < len; ++r) drop.insert(blk.rows[st.a + static_cast<size_t>(r)]);
+                        ++dropped;
+                    }
+                    bool all = dropped > 0;
+                    for (size_t r : blk.rows) if (!drop.count(r)) { all = false; break; }
+                    if (all) for (size_t r = blk.kwLine; r < blk.end; ++r) drop.insert(r);
+                }
+                if (drop.empty()) continue;
+                std::string b;
+                for (size_t r = 0; r < L.size(); ++r) if (!drop.count(r)) b += L[r] + "\n";
+                if (b.find_first_not_of(" \t\r\n") == std::string::npos) addedKeywordBlocks_.erase(addedKeywordBlocks_.begin() + static_cast<std::ptrdiff_t>(k));
+                else addedKeywordBlocks_[k] = b;
+                return;
+            }
+        };
         {
             std::set<int> pp;
             for (int eid : targetElems) pp.insert(activeElems.at(eid).pid);
@@ -10368,22 +10420,45 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 if (periSpot(pit->second.sectionId, title, why) == 0) force[pit->second.sectionId] = why;
             }
             if (!force.empty() && !moveToSectionCopies(pp, "disconnect full", false, force)) return false;
+            // 새 파트(R7)의 섹션을 제자리에서 바꿀 수 없으면(이미 PERI — disconnect full 두 번) 두 걸음의 G2 처럼 새 SECID 로 옮긴다 — 그 *PART 는 덧붙인
+            //   블록에 있어 moveToSectionCopies 가 못 본다. 같은 섹션을 쓰는 새 파트는 한 번호로(SECID 차례)
+            std::map<int, std::pair<std::string, std::set<int>>> moveNew;   // 원 SECID → (까닭, 새 파트)
+            const auto added = addedPartSections();
+            for (int p : pp) {
+                if (baseMesh_.parts.count(p)) continue;
+                auto a = added.find(p);
+                if (a == added.end()) continue;
+                std::string title, why;
+                if (periSpot(a->second, title, why) == 0) { moveNew[a->second].first = why; moveNew[a->second].second.insert(p); }
+            }
+            for (const auto& [sec, mv] : moveNew) {
+                const int newSec = bumpId(maxSectionId_, "섹션 번호");
+                std::string pl;
+                for (int p : mv.second) { setAddedPartSection(p, newSec); pl += (pl.empty() ? "" : ", ") + std::to_string(p); }
+                infoMessages.push_back("  [disconnect full] 섹션(SECID " + std::to_string(sec) + ") — " + mv.first + " — 대상 파트(PID " + pl + ")는 새 섹션(SECID " +
+                                       std::to_string(newSec) + ")으로 옮긴다(원 섹션은 그대로 남는다)");
+            }
         }
         // Register sections for SECTION_SOLID_PERI conversion — `_TITLE` 원 섹션이면 *SECTION_SOLID_PERI_TITLE 로 제목을 잇는다(Vol_I 「An additional
-        //   option TITLE may be appended to all the *SECTION keywords」)
+        //   option TITLE may be appended to all the *SECTION keywords」). 새 파트(R7)는 덧붙인 블록의 *PART 가 정한 SECID
+        const auto addedSec = addedPartSections();
         std::set<int> seenSecIds;
         for (int eid : targetElems) {
             const auto& ed = activeElems.at(eid);
             auto pit = baseMesh_.parts.find(ed.pid);
-            if (pit != baseMesh_.parts.end() && pit->second.sectionId > 0) {
-                int secId = pit->second.sectionId;
+            auto ait = addedSec.find(ed.pid);
+            const int partSec = pit != baseMesh_.parts.end() ? pit->second.sectionId : ait != addedSec.end() ? ait->second : 0;
+            if (partSec > 0) {
+                int secId = partSec;
                 periSectionIds_.insert(secId);
                 if (!seenSecIds.count(secId)) {
                     seenSecIds.insert(secId);
                     std::string title, why;
-                    if (periSpot(secId, title, why) == 2)   // 같은 실행의 앞 op 이 지은 사본 — PERI 가 그 자리를 갖는다
+                    const int spot = periSpot(secId, title, why);
+                    if (spot == 2)   // 같은 실행의 앞 op 이 지은 사본 — PERI 가 그 자리를 갖는다
                         sectionCopies_.erase(std::remove_if(sectionCopies_.begin(), sectionCopies_.end(),
                                                             [&](const SectionCopy& c) { return c.secid == secId; }), sectionCopies_.end());
+                    if (spot == 3) dropAddedSection(secId);   // 같은 실행의 앞 op 이 덧붙인 블록의 묶음(R7)
                     std::ostringstream kw;
                     if (!title.empty()) kw << title << "\n";
                     kw << "$# SECTION_SOLID_PERI generated by disconnect (full)\n";
@@ -21179,6 +21254,41 @@ static std::string ft_tet10Title(std::string t) {
         rstrip(t);
     }
     return t + "_TET10";
+}
+
+// ── 새 파트의 섹션(10차 재검토 R4 · R7 · 2026-12-12) — 같은 실행의 앞 op 이 지은 파트의 *PART 는 덧붙인 블록에 있다 ─────────────────────────────
+std::map<int, int> ModelAssembler::addedPartSections() const {
+    std::map<int, int> out;
+    for (const auto& blk : addedKeywordBlocks_) {
+        ft_forEachPartGroup(ma_blockLines(blk), [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            const auto c2 = deckscan::cardFields(cards[1], fw);
+            const int pid = deckscan::fieldInt(c2, 0), sec = deckscan::fieldInt(c2, 1);
+            if (pid > 0 && sec > 0) out.emplace(pid, sec);
+            return false;
+        });
+    }
+    return out;
+}
+
+bool ModelAssembler::setAddedPartSection(int pid, int newSec) {
+    for (auto& blk : addedKeywordBlocks_) {
+        auto L = ma_blockLines(blk);
+        size_t row = std::string::npos;
+        int rowFw = 10;
+        ft_forEachPartGroup(L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>& rows) {
+            if (deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) != pid) return false;
+            row = rows[1];
+            rowFw = fw;
+            return true;
+        });
+        if (row == std::string::npos) continue;
+        L[row] = g2_spliceField(L[row], rowFw, 1, newSec);
+        std::string b;
+        for (const auto& l : L) b += l + "\n";
+        blk = b;
+        return true;
+    }
+    return false;
 }
 
 // ── G2 — 나눠 쓰는 섹션(2026-12-06 · 사용자 결정 (가)) ──────────────────────────────────────────────────────────────
