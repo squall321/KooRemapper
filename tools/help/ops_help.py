@@ -303,7 +303,8 @@ operations:
           "★쪼개 지운 부모를 가리키는 카드(*SET_SOLID · *SET_SHELL · 이력 · 초기 응력 …)가 있으면 rc 1 · 출력 없음 · 블록마다 「<키워드>(줄 L) N 곳 · 요소 …」",
           "  (2026-12-05 · 사용자 결정 K3 — 전엔 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0). 족은 지운 요소마다 · 칸 뜻을 단정하지 못한 그 족의",
           "  블록(_GENERATE · 이력 _ID · 초기 변형률 …)도 거절 · assemble 의 type: refine 도 같다",
-          "  요소 죽임 *DEFINE_ELEMENT_DEATH_*(맨 · _TITLE 의 칸 1 = EID)도 센다(2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)"])
+          "  요소 죽임 *DEFINE_ELEMENT_DEATH_*(맨 · _TITLE 의 칸 1 = EID)도 센다(2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)",
+          "  split · fillet 의 야코비안 고침은 다른 규칙이다(2026-12-12 · 사용자 결정 Q1 — 목록 멤버는 자식 번호로 · 요소 하나를 가리키는 칸만 rc 1)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -1030,7 +1031,11 @@ material:
           "  (2026-12-05 · 사용자 결정) — 원 PID 마다 새 PID · SECID(덱에서 가장 큰 번호 다음 · 인클루드까지) · 섹션은 원 Card 1 사본에 ELFORM 17 ·",
           "  *PART 는 원 블록 사본(제목 뒤 _TET10 · MID 등 · 옵션 덧카드 그대로). 원 파트가 강체 · *PART_INERTIA 면 rc 1(fix_jacobian: false 나 그 파트 빼기)",
           "  원 PID 를 가리키던 카드에는 새 PID 를 더한다(G5) — 파트 세트(LIST 는 더하기 · COLUMN 은 줄 복제) · 접촉의 파트 직접 지정은 {원, 새} 새 세트로",
-          "  STYP 3 → 2. 그 밖의 직접 참조 · *INCLUDE 는 $ KOOREMAPPER-PIDREF 에 적고 덱을 쓴 뒤 rc 1 — fillet 항목의 pid_refs: warn 이면 rc 0"])
+          "  STYP 3 → 2. 그 밖의 직접 참조 · *INCLUDE 는 $ KOOREMAPPER-PIDREF 에 적고 덱을 쓴 뒤 rc 1 — fillet 항목의 pid_refs: warn 이면 rc 0",
+          "★split · fillet(야코비안 고침)이 쪼개 지운 부모를 가리키는 카드(2026-12-12 · 사용자 결정 Q1) — 목록 멤버(*SET_SOLID · *SET_TSHELL)는 부모",
+          "  자리에 자식 번호들(남은 자식은 그 블록 끝에 새 줄) · 요소 하나를 가리키는 칸(*DATABASE_HISTORY_SOLID · *DEFINE_ELEMENT_DEATH_SOLID ·",
+          "  *INITIAL_STRESS_SOLID)은 rc 1 · 목록 · 칸 뜻을 단정하지 못한 블록(_GENERATE · *INITIAL_STRAIN_SOLID …) · 인클루드 안의 카드 · 자식 없이",
+          "  지운 부모도 rc 1. refine · meshfix · 이월 적용은 K3(가리키면 rc 1) 그대로. 전엔 원문 그대로 실어 없는 요소를 가리키는 덱 rc 0"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

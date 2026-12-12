@@ -2446,6 +2446,9 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 > (`*SET_SOLID_GENERATE` · 이력 `_ID` · 초기 변형률 …) 그것도 거절합니다(이월 적용과 같은 규칙 · 회귀 `test_removed_elem_refs.py` K-3).
 > 요소 죽임 `*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` · `_BEAM` · `_THICK_SHELL`(맨 · `_TITLE` 의 Card 1 칸 1 = EID)도 2026-12-11 부터 같은 정본이
 > 읽습니다(사용자 결정 K5 (가) — `_SET` 은 세트 번호 · 제목 뒤 줄이 둘 이상인 `_TITLE` 은 단정하지 못한 블록 · 회귀 K-5).
+> **split · fillet 의 야코비안 고침은 다른 규칙입니다**(2026-12-12 · 사용자 결정 Q1) — 목록 멤버(`*SET_SOLID` …)는 부모 자리에 자식 번호들을
+> 넣고 요소 하나를 가리키는 칸만 종료 코드 1 입니다(§39 「쪼개 지운 부모를 가리키는 카드」). refine · meshfix · 이월 적용은 이 K3 그대로입니다 —
+> 사용자가 12-12 에 split · fillet 만 그렇게 정했습니다.
 
 ### 사용법
 
@@ -4441,6 +4444,26 @@ operations:
   줄의 원 자리를 읽어 bend 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었습니다(종료 코드 0 — 솔리드 24 · 두 걸음 236). 회귀
   `test_cnrb2solid_moved_nodes.py`.
 - **ID 자동 관리**: 파트/섹션/노드/요소 ID 자동 발급 (충돌 방지)
+- **split · fillet 이 쪼개 지운 부모를 가리키는 카드(2026-12-12 · 사용자 결정 Q1 · 10차 재검토 R1)**: split 과 fillet 의 야코비안 고침(뒤집힌
+  육면체 → 사면체)은 부모를 지우고 자식을 새 번호로 짓습니다. 부모를 가리키는 카드는 정본 번호 참조(`parser/IdRefs`)의 요소 축으로 가릅니다.
+
+  | 키워드 | 칸 | 다룸 |
+  |---|---|---|
+  | `*SET_SOLID` · `*SET_TSHELL`(맨 · `_TITLE` · `_COLLECT`) | 멤버(카드마다 칸 1-8) | **목록** — 부모 자리에 첫 자식, 남은 자식은 그 블록 끝에 새 줄(줄마다 여덟 칸 · 그 블록의 칸 폭) |
+  | `*DATABASE_HISTORY_SOLID` · `_TSHELL`(맨 키워드) | 카드마다 칸 1-8 | **칸** — 종료 코드 1 · 목록 |
+  | `*DEFINE_ELEMENT_DEATH_SOLID` · `_THICK_SHELL`(맨 · `_TITLE`) | Card 1 칸 1 | **칸** — 종료 코드 1 · 목록 |
+  | `*INITIAL_STRESS_SOLID`(맨) | 세트마다 Card 1 칸 1 | **칸** — 종료 코드 1 · 목록 |
+  | `*SET_SOLID_GENERATE` · `_GENERAL` · 이력 `_ID` · `_LOCAL` · `*INITIAL_STRAIN_SOLID` … | 정본이 칸 뜻을 단정하지 못함 | 종료 코드 1(「가리키지 않는다고 증명할 수 없다」 — K3 와 같은 까닭) |
+
+  인클루드 안의 카드는 고쳐 쓰지 못해 종료 코드 1 입니다(`flatten_includes: true` 로 펼치면 목록은 자식 번호로 바꾼다). 족이 다른 같은 번호
+  (`*SET_SHELL` 의 1 은 셸 1)는 다른 요소라 그대로이고, 자식 없이 지운 부모(fillet 의 퇴화 육면체)를 가리키는 목록 멤버는 넣을 자식이 없어
+  종료 코드 1 입니다. 글 — `[split] 쪼개 지운 요소를 가리키는 목록 멤버 3 곳(*SET_SOLID)을 자식 번호 6 개로 바꿨다` · `split: 쪼개 지운
+  요소(9 개)를 가리키는 카드 가운데 고쳐 쓰지 못하는 것이 있다 — … · *DATABASE_HISTORY_SOLID(줄 120) 1 곳 · 첫 줄 121 · 요소 5`. 같은 실행의
+  split → split 은 앞 split 이 목록에 넣은 자식을 손자로 바꿉니다(두 걸음과 같은 멤버). refine · meshfix · 이월 적용은 K3(가리키면 종료 코드 1 ·
+  목록) 그대로입니다 — 사용자가 12-12 에 split · fillet 만 이 규칙으로 정했습니다(§17). 이 전 판은 둘 다 원문 그대로 실어 없는 요소를 가리키는
+  덱을 종료 코드 0 으로 냈습니다(되읽기 `info --strict` 종료 코드 1). 실물 assemble 설정 194 에 새로 막힌 것은 없고, 덱 말뭉치(저장소 339 · `/data`
+  554)에 `split`(divisions 2)을 돌리면 29 덱이 새로 종료 코드 1(초기 응력 `*INITIAL_STRESS_SOLID` 28 — 26 은 인클루드의 dynain · 초기 변형률 1)
+  이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 14 항).
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·

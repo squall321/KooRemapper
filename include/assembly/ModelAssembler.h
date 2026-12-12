@@ -370,6 +370,11 @@ private:
     std::set<int> removedElementIds_;
     // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
     bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
+    // ★split · fillet(야코비안 고침)이 지운 부모를 가리키는 카드(사용자 결정 Q1 · 2026-12-12 — refine · meshfix · 이월 적용의 K3 와 다른 규칙) — 정본
+    //   idrefs 의 목록 갈래(*SET_SOLID · *SET_SHELL · *SET_TSHELL · *SET_BEAM 의 멤버)는 부모 자리에 자식 번호들을 넣고, 요소 하나를 가리키는 칸(이력 ·
+    //   죽임 · 초기 응력) · 칸 뜻을 단정하지 못한 블록 · 인클루드 안의 카드 · 자식 없이 지운 부모를 가리키는 카드가 있으면 errorMessage_ 에 목록을 채우고
+    //   true(rc 1 · 아무것도 고치지 않는다). childrenOf — 지운 부모 EID → 자식 EID(지은 차례) · tshellParents — 두께 셸이던 부모(그 밖은 솔리드)
+    bool remapRefsToChildren(const std::map<int, std::vector<int>>& childrenOf, const std::set<int>& tshellParents, const std::string& opName);
     std::vector<AddedNode> addedNodes_;
     std::vector<AddedElement> addedElements_;
     std::vector<AddedShellElement> addedShellElements_;

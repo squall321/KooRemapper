@@ -9009,6 +9009,163 @@ bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, co
     return true;
 }
 
+// ★split · fillet 의 지운 부모(사용자 결정 Q1 · 2026-12-12) — 목록 멤버는 자식 번호들로 바꾸고, 요소 하나를 가리키는 칸은 rc 1 · 목록. 예전엔 둘 다
+//   원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0 으로 냈다(합친 판의 info --strict 가 그 산출을 rc 1 — 10차 재검토 R1). 칸 가르기는 정본 idrefs
+//   (목록 = *SET_SOLID · _SHELL · _TSHELL · _BEAM 의 멤버 · 칸 = *DATABASE_HISTORY_* 맨 키워드의 칸 · *DEFINE_ELEMENT_DEATH_* Card 1 칸 1 ·
+//   *INITIAL_STRESS_* 세트마다 Card 1 칸 1). 칸 뜻을 단정하지 못한 블록(_GENERATE · _GENERAL 세트 · 이력 _ID · *INITIAL_STRAIN_* …)은 K3 처럼 「가리키지
+//   않는다고 증명할 수 없다」 로 rc 1 · 인클루드 안의 카드는 고쳐 쓰지 못해 rc 1 · 자식 없이 지운 부모(fillet 의 퇴화 육면체)는 넣을 자식이 없어 rc 1
+bool ModelAssembler::remapRefsToChildren(const std::map<int, std::vector<int>>& childrenOf, const std::set<int>& tshellParents,
+                                          const std::string& opName) {
+    if (childrenOf.empty()) return false;
+    std::map<idrefs::ElemFamily, std::set<int>> byFam;
+    for (const auto& [eid, kids] : childrenOf) {
+        (void)kids;
+        byFam[tshellParents.count(eid) ? idrefs::ElemFamily::TShell : idrefs::ElemFamily::Solid].insert(eid);
+    }
+    const int deckFw = deckFieldWidth(rawLines_);
+    auto isList = [](const std::string& kw) {
+        for (const char* p : {"*SET_SOLID", "*SET_SHELL", "*SET_TSHELL", "*SET_BEAM"})
+            if (kw.rfind(p, 0) == 0) return true;
+        return false;
+    };
+    struct Hit { size_t line, kwLine; int value, col, width; };
+    std::vector<Hit> lists;                       // 주 덱 목록 멤버(고쳐 쓸 것)
+    std::map<size_t, elemrefs::Block> scalars;    // 요소 하나를 가리키는 칸(키워드 줄마다 — rc 1 목록)
+    std::map<size_t, std::set<int>> scalarIds;
+    std::vector<std::string> why;                 // rc 1 의 그 밖 까닭
+    size_t orphanRefs = 0;
+    std::set<int> orphanIds;
+    for (const auto& [fam, eids] : byFam) {
+        const auto sc = idrefs::find(rawLines_, deckFw, [&](idrefs::Axis ax, int v) { return ax == idrefs::Axis::Elem && eids.count(v) != 0; });
+        for (const auto& r : sc.refs) {
+            const std::string kw = idrefs::keywordOf(rawLines_, r);
+            if (idrefs::elemFamily(kw) != fam) continue;   // 다른 족의 같은 번호는 다른 요소다
+            if (isList(kw)) {
+                if (childrenOf.at(r.value).empty()) { ++orphanRefs; orphanIds.insert(r.value); continue; }
+                lists.push_back({r.line, r.kwLine, r.value, r.col, r.width});
+                continue;
+            }
+            elemrefs::Block& b = scalars[r.kwLine];
+            if (b.count++ == 0) { b.kw = kw; b.kwLine = r.kwLine + 1; b.firstLine = r.line + 1; }
+            scalarIds[r.kwLine].insert(r.value);
+        }
+        int unresolved = 0;
+        std::string kws;
+        for (const auto& [kw, n] : sc.notCheckedByKeyword) {
+            if (idrefs::elemFamily(kw) != fam) continue;
+            unresolved += n;
+            kws += (kws.empty() ? "" : " · ") + kw;
+        }
+        if (unresolved > 0)
+            why.push_back("칸 뜻을 단정하지 못한 " + std::string(elemrefs::familyName(fam)) + " 블록 " + std::to_string(unresolved) + " 개(" + kws +
+                          ") — 지운 요소를 가리키지 않는다고 증명할 수 없다");
+        for (const auto& f : incl_.files) {
+            const elemrefs::Report rep = elemrefs::scanLines(f.lines, deckFw, eids, fam, f.path);
+            for (const auto& b : rep.blocks)
+                why.push_back(elemrefs::describe(b) + " — 인클루드 안의 카드는 고쳐 쓰지 못한다(flatten_includes: true 로 펼치면 목록은 자식 번호로 바꾼다)");
+            if (rep.unresolvedBlocks > 0)
+                why.push_back("인클루드 「" + f.path + "」 의 칸 뜻을 단정하지 못한 " + std::string(elemrefs::familyName(fam)) + " 블록 " +
+                              std::to_string(rep.unresolvedBlocks) + " 개 — 지운 요소를 가리키지 않는다고 증명할 수 없다");
+        }
+    }
+    if (orphanRefs > 0) {
+        std::string ids;
+        size_t n = 0;
+        for (int v : orphanIds) { if (n++ == 5) { ids += " …"; break; } ids += (ids.empty() ? "" : ", ") + std::to_string(v); }
+        why.push_back("자식 없이 지운 요소(퇴화 — 넣을 자식이 없다)를 가리키는 목록 멤버 " + std::to_string(orphanRefs) + " 곳 · 요소 " + ids);
+    }
+    if (!scalars.empty() || !why.empty()) {
+        std::string list;
+        size_t k = 0;
+        for (auto& [kl, b] : scalars) {
+            for (int v : scalarIds[kl]) { if (b.first.size() >= 5) break; b.first.push_back(v); }
+            if (k++ < 20) list += "\n  · " + elemrefs::describe(b);
+        }
+        if (scalars.size() > 20) list += "\n  · 그 밖 " + std::to_string(scalars.size() - 20) + " 블록";
+        for (const auto& w : why) list += "\n  · " + w;
+        errorMessage_ = opName + ": 쪼개 지운 요소(" + std::to_string(childrenOf.size()) + " 개)를 가리키는 카드 가운데 고쳐 쓰지 못하는 것이 있다 — 목록 멤버"
+                        "(*SET_SOLID …)는 자식 번호들로 바꾸지만, 요소 하나를 가리키는 칸(이력 · 죽임 · 초기 응력)은 자식 여럿 가운데 하나를 고를 수 없다. 그 "
+                        "카드를 자식으로 옮기거나 지운 뒤 다시 돌린다(사용자 결정 Q1 · 2026-12-12) — 출력 파일을 쓰지 않았습니다" + list;
+        return true;
+    }
+    if (lists.empty()) return false;
+
+    // 목록 고쳐 쓰기 — 부모 칸에 첫 자식, 남은 자식은 그 블록 끝에 새 줄로(줄마다 여덟 칸 · 그 블록의 칸 폭). split · fillet 이 쪼개는 족(솔리드 · 두께 셸)의
+    //   세트에는 `_COLUMN` 꼴이 없다(Vol_I *SET_SOLID · *SET_TSHELL — <BLANK> · GENERATE(_INCREMENT) · GENERAL · COLLECT)
+    std::map<size_t, cardcut::Block> blockAt;
+    for (auto& b : cardcut::blocks(rawLines_)) blockAt[b.kwLine] = std::move(b);
+    std::map<size_t, std::vector<Hit>> byLine;
+    for (const auto& h : lists) byLine[h.line].push_back(h);
+    auto pad = [](const std::string& s, int w) { return s.size() < static_cast<size_t>(w) ? std::string(static_cast<size_t>(w) - s.size(), ' ') + s : s; };
+    // 줄의 칸을 바꿔 다시 잇는다 — 고정폭 칸이면 그 자리만(나머지 글 그대로), 쉼표 꼴은 쉼표로, 칸이 어긋난 줄은 그 폭으로 다시 쓴다
+    auto rewrite = [&](const std::string& src, const std::vector<Hit>& hs, int w, const std::function<int(int)>& to) {
+        bool fixed = true;
+        for (const auto& h : hs) fixed = fixed && h.col >= 0 && static_cast<int>(std::to_string(to(h.value)).size()) <= h.width;
+        if (fixed) {
+            std::string line = src;
+            for (const auto& h : hs) {
+                if (line.size() < static_cast<size_t>(h.col + h.width)) line.resize(static_cast<size_t>(h.col + h.width), ' ');
+                line.replace(static_cast<size_t>(h.col), static_cast<size_t>(h.width), pad(std::to_string(to(h.value)), h.width));
+            }
+            return line;
+        }
+        const bool comma = src.find(',') != std::string::npos;
+        const auto c = cardcut::cut(src, w);
+        std::set<int> parents;
+        for (const auto& h : hs) parents.insert(h.value);
+        std::string line;
+        for (size_t q = 0; q < c.f.size(); ++q) {
+            int v = 0;
+            std::string s = c.f[q];
+            if (cards::toInt(s, v) && parents.count(v)) s = std::to_string(to(v));
+            line += comma ? std::string(q ? "," : "") + s : pad(s, w);
+        }
+        return line;
+    };
+    std::map<size_t, std::string> newLine;                    // 고친 줄
+    std::map<size_t, std::vector<std::string>> appendAfter;   // 블록 끝 줄 → 덧붙일 줄
+    std::map<size_t, std::vector<int>> extraOf;               // 키워드 줄 → 덧붙일 자식
+    std::set<std::string> kwsDone;
+    size_t members = 0, kids = 0;
+    for (const auto& [li, hits] : byLine) {
+        const size_t kl = hits.front().kwLine;
+        const int w = hits.front().width > 0 ? hits.front().width : 10;
+        newLine[li] = rewrite(rawLines_[li], hits, w, [&](int v) { return childrenOf.at(v).front(); });
+        for (const auto& h : hits) {
+            const auto& ch = childrenOf.at(h.value);
+            ++members;
+            kids += ch.size();
+            extraOf[kl].insert(extraOf[kl].end(), ch.begin() + 1, ch.end());
+        }
+        kwsDone.insert(deckscan::kwBare(deckscan::keywordToken(rawLines_[kl])));
+    }
+    for (const auto& [kl, ids] : extraOf) {   // 남은 자식을 줄마다 여덟 칸(그 블록의 칸 폭)
+        if (ids.empty()) continue;
+        const auto& blk = blockAt.at(kl);
+        const size_t last = blk.data.empty() ? kl : blk.data.back();
+        const int w = keywordFieldWidth(rawLines_[kl], deckFw) >= 20 ? 20 : 10;
+        for (size_t a = 0; a < ids.size(); a += 8) {
+            std::string l;
+            for (size_t q = a; q < ids.size() && q < a + 8; ++q) l += pad(std::to_string(ids[q]), w);
+            appendAfter[last].push_back(l);
+        }
+    }
+    std::vector<std::string> out;
+    out.reserve(rawLines_.size() + 16);
+    for (size_t i = 0; i < rawLines_.size(); ++i) {
+        auto nl = newLine.find(i);
+        out.push_back(nl != newLine.end() ? nl->second : rawLines_[i]);
+        auto ap = appendAfter.find(i);
+        if (ap != appendAfter.end()) out.insert(out.end(), ap->second.begin(), ap->second.end());
+    }
+    rawLines_ = std::move(out);
+    std::string kl;
+    for (const auto& k : kwsDone) kl += (kl.empty() ? "" : " · ") + k;
+    infoMessages.push_back("  [" + opName + "] 쪼개 지운 요소를 가리키는 목록 멤버 " + std::to_string(members) + " 곳(" + kl + ")을 자식 번호 " +
+                           std::to_string(kids) + " 개로 바꿨다(사용자 결정 Q1 · 2026-12-12)");
+    return false;
+}
+
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
@@ -21151,24 +21308,29 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     };
 
     // --- Phase 3: Split bad baseMesh_ elements ---
+    std::map<int, std::vector<int>> childrenOf;   // 쪼갠 부모 → 사면체 자식(자식 없이 지운 퇴화 육면체는 빈 목록) — 부모를 가리키는 카드(Q1 · 아래)
+    std::set<int> tshellParents;
     for (int eid : badBaseEids) {
         auto& elem = baseMesh_.elements.at(eid);
         const size_t before = addedElements_.size();
         int nTets = splitHex(elem.nodeIds, elem.partId);
         inheritTets(eid, before);   // 변형 부모 — 사면체 자식이 키워드 · 덧카드를 받는다
         removedElementIds_.insert(eid);
+        auto& kids = childrenOf[eid];
+        for (size_t k = before; k < addedElements_.size(); ++k) kids.push_back(addedElements_[k].id);
+        if (baseMesh_.thickShellIds.count(eid)) tshellParents.insert(eid);
         if (nTets > 0) splitCount++;
         else removedCount++;
     }
 
     // --- Phase 4: Split bad addedElements_ (iterate in reverse to not invalidate indices) ---
     // Collect info first, then mark for removal
-    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; int variantParent; };
+    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; int variantParent; bool tshell; };
     std::vector<BadAdded> badAddedInfo;
     for (int ai : badAddedIndices) {
         auto& elem = addedElements_[ai];
         const auto vf = addedVariantFrom_.find(elem.id);
-        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id, vf != addedVariantFrom_.end() ? vf->second : 0});
+        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id, vf != addedVariantFrom_.end() ? vf->second : 0, elem.isTshell});
     }
 
     // Remove bad added elements (erase from vector — 곁 표도 같이 · δ8a M2)
@@ -21179,6 +21341,9 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
         const size_t before = addedElements_.size();
         int nTets = splitHex(bad.nodeIds, bad.pid);
         if (bad.variantParent) inheritTets(bad.variantParent, before);
+        auto& kids = childrenOf[bad.origId];
+        for (size_t k = before; k < addedElements_.size(); ++k) kids.push_back(addedElements_[k].id);
+        if (bad.tshell) tshellParents.insert(bad.origId);
         if (nTets > 0) splitCount++;
         else removedCount++;
     }
@@ -21189,6 +21354,8 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     if (removedCount > 0)
         msg << ", " << removedCount << " removed (degenerate)";
     infoMessages.push_back(msg.str());
+    // ★쪼갠 부모를 가리키는 카드 — split 과 같다(목록 멤버는 사면체 자식 번호들로 · 요소 하나를 가리키는 칸은 rc 1 · 사용자 결정 Q1 · 2026-12-12)
+    if (remapRefsToChildren(childrenOf, tshellParents, "fillet")) return false;
     // 변환 옵션 부모의 사면체 자식(`_TET4TOTET10`)은 부모 파트의 섹션(육면체 2차 ELFORM)에 설 수 없다 — 새 파트 · 섹션으로(2026-12-05 결정)
     return moveFilletTetsToNewParts(newTetIds);
 }
@@ -22486,6 +22653,8 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     int totalTargets = (int)targets.size();
     int progressInterval = std::max(1, totalTargets / 20);  // update ~20 times
     std::vector<int> killedAdded;   // 쪼갠 부모 가운데 앞 op 이 더한 것(addedElements_ 차례) — 끝에 벡터에서 지운다
+    std::map<int, std::vector<int>> childrenOf;   // 쪼갠 부모 → 자식(지은 차례) — 부모를 가리키는 카드를 고친다(사용자 결정 Q1 · 아래)
+    std::set<int> tshellParents;
 
     for (const auto& ei : targets) {
         if (splitCount % progressInterval == 0) {
@@ -22556,13 +22725,18 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
             addedElements_.push_back({newEid, ei.pid, newNids, ei.etype, tshellChild});
             if (variantSrc) addedVariantFrom_[newEid] = variantSrc;   // 부모의 키워드 · 덧카드(2026-12-04)
             if (variantKw >= 0) addedVariantKw_[newEid] = variantKw;
+            childrenOf[ei.eid].push_back(newEid);
         }
+        if (tshellChild) tshellParents.insert(ei.eid);
         ++splitCount;
     }
     eraseAddedElements(killedAdded);   // 앞 op 이 더한 부모 — 앞 세대가 덱에 남지 않게(δ8a M2)
 
     // Clear progress line
     std::cout << "\r" << std::string(80, ' ') << "\r" << std::flush;
+    // ★쪼갠 부모를 가리키는 카드 — 목록 멤버는 자식 번호들로 · 요소 하나를 가리키는 칸은 rc 1 · 목록(사용자 결정 Q1 · 2026-12-12 — 예전엔 원문 그대로
+    //   실어 없는 요소를 가리키는 덱을 rc 0 으로 냈다 · 10차 재검토 R1). 앞 op 이 더한 부모도 같다(앞 op 이 목록에 넣은 자식 번호를 손자로)
+    if (remapRefsToChildren(childrenOf, tshellParents, "split")) return false;
 
     char buf[256];
     snprintf(buf, sizeof(buf),
