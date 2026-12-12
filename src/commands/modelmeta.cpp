@@ -1,7 +1,9 @@
 // K파일 구조화 메타 추출 — 파트별 자유표면적/부피/정사영·재료(모델+DB)·접촉 connectivity JSON
 //
 // 출력 <output>_modelmeta.json 구조:
-//   model: {file, nodes, elements, parts, bbox}
+//   model: {file, nodes, elements, parts, bbox, …,
+//           include_closure: {complete, depth_cut, names: [{name, file, line, found, what, why}], not_followed: [{keyword, name, file, line}]}}
+//     (include_closure — 2026-12-12 · 사용자 결정 Q4 · 플랫폼 업로드 메타 meta.includes 의 정본)
 //   parts: [{pid, title, elem_class, n_elems, bbox, area_ext, volume,
 //            proj: {x,y,z}, material: {mid, kfile:{...}, db:{...}, match_basis}}]
 //   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs}],
@@ -30,6 +32,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -170,6 +173,13 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
 struct MmLines {
     std::vector<std::string> lines;      // 펼친 줄
     std::vector<std::string> blind;      // 못 본 인클루드 — 사람이 읽을 문장
+    // ★닫힘의 이름 표(사용자 결정 Q4 · 2026-12-12) — JSON 의 include_closure 칸이 된다(플랫폼 업로드 메타 meta.includes 의 정본). 파일 내용은
+    //   들지 않는다(펼친 줄이 이미 있다)
+    std::vector<KooRemapper::include_closure::NameRef> refs;
+    std::vector<KooRemapper::include_closure::Unresolved> unresolved;
+    std::vector<KooRemapper::include_closure::NotFollowed> notFollowed;
+    bool depthCut = false;
+    bool complete = true;
 };
 
 MmLines mm_collectLines(const std::string& modelPath) {
@@ -181,6 +191,11 @@ MmLines mm_collectLines(const std::string& modelPath) {
     while (std::getline(f, line)) mainLines.push_back(line);
     const auto c = KooRemapper::include_closure::read(modelPath, mainLines);
     out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c);
+    out.refs = c.refs;
+    out.unresolved = c.unresolved;
+    out.notFollowed = c.notFollowed;
+    out.depthCut = c.depthCut;
+    out.complete = c.complete();
     for (const auto& u : c.unresolved)
         out.blind.push_back(u.file + ":" + std::to_string(u.line) + " 의 *INCLUDE '" + u.name + "' — " + u.why);
     for (const auto& n : c.notFollowed)
@@ -608,6 +623,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& b : collected.blind)
         console.warning("[modelmeta] 못 본 인클루드 — 그 안의 파트·재질·접촉은 이 보고에 없다: " + b);
     auto rawLines = std::move(collected.lines);
+    collected.lines.clear();
 
     // 파트별 요소 분류
     std::map<int, std::vector<const KooRemapper::Element*>> byPart;
@@ -1030,8 +1046,48 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             rf << (i++ ? ", " : "") << "{\"pid\": " << pid << ", \"elform\": " << ef
                << ", \"geometry_basis\": " << (mmBad2ndPids.count(pid) ? "null" : "\"corners\"") << "}";
     }
-    rf << "]\n"
-       << "  },\n";
+    rf << "],\n";
+    // ★인클루드 닫힘(사용자 결정 Q4 · 2026-12-12) — 정본 include_closure 가 따라간 맨 `*INCLUDE` 이름마다(읽은 차례 · 중첩 포함) 적힌 그대로의 이름
+    //   (`␣+` 이음은 붙인 이름) · 적힌 파일(주 덱 폴더 기준 상대 · 주 덱은 "") · 줄 · 찾았나 · 까닭, 그리고 따라가지 않은 인클루드 카드
+    //   (`*INCLUDE_TRANSFORM` …). 플랫폼 업로드 메타의 meta.includes 는 이 names[].name 이다(Python 훑기는 이 칸이 없는 옛 바이너리에서만).
+    //   `model` 안의 칸이다 — 최상위 네 키(model · parts · connectivity · conventions)는 그대로 둔다(재고 계약 · test_modelmeta_inventory A-4)
+    {
+        namespace fs = std::filesystem;
+        const fs::path mainDir = fs::path(mm_dirOf(cfg.model)).lexically_normal();
+        auto rel = [&](const std::string& p) -> std::string {
+            if (p.empty() || p == cfg.model) return "";
+            const fs::path r = fs::path(p).lexically_normal().lexically_relative(mainDir);
+            return r.empty() ? fs::path(p).filename().string() : r.generic_string();
+        };
+        auto whyOf = [&](const KooRemapper::include_closure::NameRef& r) -> std::string {
+            for (const auto& u : collected.unresolved)
+                if (u.file == r.file && u.line == r.firstLine && u.name == r.name) return u.why;
+            return "";
+        };
+        rf << "    \"include_closure\": {\n"
+           << "      \"complete\": " << (collected.complete ? "true" : "false") << ",\n"
+           << "      \"depth_cut\": " << (collected.depthCut ? "true" : "false") << ",\n"
+           << "      \"names\": [";
+        for (size_t i = 0; i < collected.refs.size(); ++i) {
+            const auto& r = collected.refs[i];
+            using W = KooRemapper::include_closure::NameRef::What;
+            const char* what = r.what == W::Followed ? "followed" : r.what == W::Unresolved ? "unresolved" : r.what == W::Cycle ? "cycle" : "depth_cut";
+            const std::string why = r.what == W::Unresolved ? whyOf(r) : std::string();
+            rf << (i ? ",\n        " : "\n        ") << "{\"name\": \"" << mm_jsonEsc(r.name) << "\", \"file\": \"" << mm_jsonEsc(rel(r.file))
+               << "\", \"line\": " << r.firstLine << ", \"found\": " << (r.what == W::Unresolved ? "false" : "true")
+               << ", \"what\": \"" << what << "\", \"why\": " << (why.empty() ? std::string("null") : "\"" + mm_jsonEsc(why) + "\"") << "}";
+        }
+        rf << (collected.refs.empty() ? "" : "\n      ") << "],\n"
+           << "      \"not_followed\": [";
+        for (size_t i = 0; i < collected.notFollowed.size(); ++i) {
+            const auto& n = collected.notFollowed[i];
+            rf << (i ? ",\n        " : "\n        ") << "{\"keyword\": \"" << mm_jsonEsc(n.keyword) << "\", \"name\": \"" << mm_jsonEsc(n.name)
+               << "\", \"file\": \"" << mm_jsonEsc(rel(n.file)) << "\", \"line\": " << n.line << "}";
+        }
+        rf << (collected.notFollowed.empty() ? "" : "\n      ") << "]\n"
+           << "    }\n";
+    }
+    rf << "  },\n";
     rf << "  \"conventions\": {\n"
        << "    \"area_ext\": \"solid: free-face sum; shell: one-sided element area\",\n"
        << "    \"proj\": \"solid: sum(area*|n.axis|)/2 (closed); shell: no /2 (open)\",\n"

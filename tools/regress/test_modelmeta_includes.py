@@ -17,6 +17,11 @@
   B `*INCLUDE_TRANSFORM` 안의 재질은 **쓰지 않고**, 따라가지 않았다고 경고한다
   C `*INCLUDE_PATH` 는 탐색 경로일 뿐 — 경고하지 않는다
   D 못 읽은 인클루드는 이름으로 경고한다(rc 0)
+  E ★JSON 의 닫힘 칸 `model.include_closure`(2026-12-12 · 사용자 결정 Q4 — 플랫폼 업로드 메타 meta.includes 의 정본) — 정본이 따라간
+    맨 `*INCLUDE` 이름마다(읽은 차례 · 중첩 포함) name · file(주 덱 폴더 기준 · 주 덱은 "") · line · found · what · why 와
+    not_followed · complete · depth_cut. E-1 규칙 사례(이름 여러 장 · ` +` 이음 · 파일마다 첫 `*END` · 들여 쓴 줄 · `*INCLUDE_PATH` ·
+    못 찾음 · `_TRANSFORM` · 주 덱 `*END` 뒤) · E-2 다 읽은 중첩 · E-3 순환 · E-4 깊이 상한 · E-5 하위 폴더 · E-6 인클루드 없음 ·
+    E-7 열 수 없는 파일 · E-8 주 덱이 하위 폴더(model: deck/main.k — file 은 주 덱 폴더 기준). 시작 판(69b52a1f)에서 빨강 — 칸이 없었다
 
 usage: test_modelmeta_includes.py <KooRemapper 바이너리>
 """
@@ -84,6 +89,86 @@ def kfile_kw(j):
         return None
 
 
+EMPTY = "*KEYWORD\n*END\n"
+
+
+def closure_of(binary, files, model="main.k"):
+    """files{상대 경로: 내용} 를 새 폴더에 쓰고 model(기본 main.k)의 modelmeta 를 돌려 (rc, include_closure, 콘솔)."""
+    d = tempfile.mkdtemp(prefix="mmc_")
+    try:
+        for name, body in files.items():
+            p = os.path.join(d, name)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w", encoding="utf-8", newline="\n").write(body)
+        if "_chmod" in files:
+            os.chmod(os.path.join(d, files["_chmod"].strip()), 0)
+        open(os.path.join(d, "m.yaml"), "w", encoding="utf-8").write("model: %s\noutput: o\ndetect: false\n" % model)
+        r = subprocess.run([binary, "modelmeta", "m.yaml"], cwd=d, capture_output=True, text=True,
+                           timeout=120, encoding="utf-8", errors="replace")
+        p = os.path.join(d, "o_modelmeta.json")
+        j = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+        return r.returncode, ((j or {}).get("model") or {}).get("include_closure"), r.stdout + r.stderr
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def nm(c):
+    return [(n["name"], n["file"], n["line"], n["found"], n["what"], n["why"]) for n in (c or {}).get("names", [])]
+
+
+def closure_cases(binary):
+    print("[E 닫힘 칸 include_closure]")
+    rule = {
+        "main.k": "*KEYWORD\n*INCLUDE_PATH\nincdir\n*INCLUDE\na.k\nb.k\n*INCLUDE\nlong_name_part1 +\n_part2.k\n"
+                  "*COMMENT\n  *INCLUDE\nindented.k\n"
+                  "*INCLUDE_TRANSFORM\nt.k\n         0         0         0         0         0         0         0         0\n"
+                  "*INCLUDE\nmissing.k\n*INCLUDE\ninpath.k\n" + MESH + "*END\n*INCLUDE\nafterend.k\n",
+        "a.k": "*KEYWORD\n*INCLUDE\nnested.k\n*END\n*INCLUDE\nafter_a_end.k\n",
+        "incdir/inpath.k": EMPTY,
+    }
+    for n in ("b.k", "nested.k", "t.k", "long_name_part1_part2.k", "afterend.k", "after_a_end.k", "indented.k"):
+        rule[n] = EMPTY
+    rc, c, out = closure_of(binary, rule)
+    check("E-1 규칙 사례 — rc 0 · 칸이 있다", rc == 0 and c is not None, out[-300:])
+    check("E-1 이름 · 적힌 파일 · 줄 · 찾음 · 까닭(읽은 차례 · 중첩 · 이음 · 첫 *END · 1열 · *INCLUDE_PATH)", nm(c) == [
+        ("a.k", "", 5, True, "followed", None), ("nested.k", "a.k", 3, True, "followed", None),
+        ("b.k", "", 6, True, "followed", None), ("long_name_part1_part2.k", "", 8, True, "followed", None),
+        ("missing.k", "", 17, False, "unresolved", "없다"), ("inpath.k", "", 19, True, "followed", None)], nm(c))
+    check("E-1 따라가지 않은 카드 · complete false",
+          (c or {}).get("not_followed") == [{"keyword": "*INCLUDE_TRANSFORM", "name": "t.k", "file": "", "line": 13}]
+          and (c or {}).get("complete") is False and (c or {}).get("depth_cut") is False, c)
+    rc, c, out = closure_of(binary, {"main.k": MESH + "*INCLUDE\na.k\n*END\n", "a.k": "*KEYWORD\n*INCLUDE\nmat.k\n*END\n",
+                                     "mat.k": MAT7})
+    check("E-2 다 읽은 중첩 — complete true · mat.k 는 a.k 에 적혔다", rc == 0 and nm(c) == [
+        ("a.k", "", len(MESH.splitlines()) + 2, True, "followed", None), ("mat.k", "a.k", 3, True, "followed", None)]
+          and c.get("complete") is True and c.get("not_followed") == [], (rc, c))
+    rc, c, out = closure_of(binary, {"main.k": MESH + "*INCLUDE\na.k\n*END\n", "a.k": "*KEYWORD\n*INCLUDE\na.k\n*END\n"})
+    check("E-3 순환 — 둘째는 cycle(찾음 · 한 번만 읽는다)", rc == 0 and [x[:2] + x[3:5] for x in nm(c)] == [
+        ("a.k", "", True, "followed"), ("a.k", "a.k", True, "cycle")] and c.get("complete") is True, (rc, c))
+    chain = {"main.k": MESH + "*INCLUDE\nd1.k\n*END\n"}
+    for k in range(1, 18):
+        chain["d%d.k" % k] = "*KEYWORD\n*INCLUDE\nd%d.k\n*END\n" % (k + 1) if k < 17 else EMPTY
+    rc, c, out = closure_of(binary, chain)
+    check("E-4 깊이 상한 — 열일곱째 이름은 depth_cut · depth_cut true · complete false",
+          rc == 0 and len(nm(c)) == 17 and nm(c)[-1][:5] == ("d17.k", "d16.k", 3, True, "depth_cut")
+          and c.get("depth_cut") is True and c.get("complete") is False, (rc, nm(c)[-2:] if c else c))
+    rc, c, out = closure_of(binary, {"main.k": MESH + "*INCLUDE\nsub/x.k\n*END\n", "sub/x.k": "*KEYWORD\n*INCLUDE\ny.k\n*END\n",
+                                     "y.k": EMPTY})
+    check("E-5 하위 폴더 — 적힌 파일은 주 덱 폴더 기준(sub/x.k) · y.k 는 주 덱 폴더에서 찾는다",
+          rc == 0 and [x[:2] + x[3:4] for x in nm(c)] == [("sub/x.k", "", True), ("y.k", "sub/x.k", True)], (rc, c))
+    rc, c, out = closure_of(binary, {"main.k": MESH + "*END\n"})
+    check("E-6 인클루드 없음 — 빈 목록 · complete true",
+          rc == 0 and c == {"complete": True, "depth_cut": False, "names": [], "not_followed": []}, (rc, c))
+    if os.geteuid() != 0:
+        rc, c, out = closure_of(binary, {"main.k": MESH + "*INCLUDE\nlocked.k\n*END\n", "locked.k": EMPTY, "_chmod": "locked.k"})
+        check("E-7 열 수 없는 파일 — found false · why 「열 수 없다」",
+              rc == 0 and [x[3:] for x in nm(c)] == [(False, "unresolved", "열 수 없다")], (rc, c))
+    rc, c, out = closure_of(binary, {"deck/main.k": MESH + "*INCLUDE\na.k\n*END\n", "deck/a.k": "*KEYWORD\n*INCLUDE\nsub/b.k\n*END\n",
+                                     "deck/sub/b.k": EMPTY}, model="deck/main.k")
+    check("E-8 주 덱이 하위 폴더 — file 은 주 덱 폴더 기준(주 덱 \"\" · a.k)",
+          rc == 0 and [x[:2] + x[3:4] for x in nm(c)] == [("a.k", "", True), ("sub/b.k", "a.k", True)], (rc, c))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -119,6 +204,8 @@ def main():
                 check("D 못 읽은 이름을 경고한다", "못 본 인클루드" in out and "gone.k" in out, out[-300:])
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+    closure_cases(binary)
 
     print()
     if FAILS:

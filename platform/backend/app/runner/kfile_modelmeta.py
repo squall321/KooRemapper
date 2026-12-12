@@ -68,6 +68,11 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
                 #   말할 수 없다. 'corners' 면 코너로 잰 값이다(2026-10-17 — 그 전에는 2차 파트 전부가 null 이었다).
                 #   파트별 `second_order`·`geometry_basis`·`geometry_reason` 은 `parts` 안에 있다.
                 "second_order_solid_pids": model.get("second_order_solid_pids") or [],
+                # ★인클루드 닫힘(2026-12-12 · 사용자 결정 Q4 · JSON 의 `model.include_closure`) — 바이너리 정본이 따라간 맨 `*INCLUDE`
+                #   이름마다(읽은 차례 · 중첩 포함) 적힌 이름 · 적힌 파일 · 줄 · 찾았나(found · what · why)와 따라가지 않은 카드
+                #   (`not_followed`)를 싣는다. `kfile_inspect` 가 이 names[].name 으로 `meta.includes` 를 채운다. 옛 바이너리는 이 칸을
+                #   내지 않는다(None)
+                "include_closure": model.get("include_closure"),
                 "detect": detect,
             }
         return {"error": (res.stderr or res.stdout or "modelmeta produced no output")[-500:]}

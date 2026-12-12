@@ -316,8 +316,10 @@ _INCLUDE_TOKEN = b"*INCLUDE"
 def _deck_has_include(path: Path, chunk: int = 4 << 20) -> bool:
     """덱 **전체**에서 줄머리의 `*INCLUDE` 를 찾는다.
 
-    ⚠ `session_files.meta["includes"]` 를 쓰지 않는다 — 그것은 **앞 8MB 만** 본다
-    (`kfile_inspect.py:86` 의 `max_bytes`). 큰 덱에서 뒤쪽 `*INCLUDE` 를 놓치면 **반쪽
+    ⚠ `session_files.meta["includes"]` 를 쓰지 않는다 — 그 값은 맨 `*INCLUDE` 이름만 싣고(`_PATH` ·
+    `_TRANSFORM` 은 없다), 정본인 modelmeta 닫힘(덱 전체)이 없으면(옛 바이너리 · 실패 · 시간 넘김)
+    **앞 8MB 만** 보는 훑기로 되돌아간다(`kfile_inspect._scan_keywords` 의 `max_bytes` · 2026-12-12 Q4).
+    큰 덱에서 뒤쪽 `*INCLUDE` 를 놓치면 **반쪽
     모델이 stcx 로 올라가 조용히 틀린 결과**가 나온다. 제출 한 번에 GB 를 나르는 길이므로
     전수 훑는 값은 싸다.
 

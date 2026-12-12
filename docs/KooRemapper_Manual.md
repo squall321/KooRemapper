@@ -5625,7 +5625,7 @@ KooRemapper modelmeta <config.yaml>
 
 | 키 | 예제값/기본 | 설명 |
 |---|---|---|
-| `model` | (필수) | 분석 대상 K파일(읽기 전용, `*INCLUDE` 1단계 추적) |
+| `model` | (필수) | 분석 대상 K파일(읽기 전용 · `*INCLUDE` 닫힘을 정본 규칙으로 끝까지 읽는다 — 이름 표는 JSON `model.include_closure`) |
 | `detect` | true | `*CONTACT` 없이도 기하학적으로 닿는 파트쌍 탐지 |
 | `gap_tol` | 0.2 | 탐지 갭 허용치(모델 길이 단위) |
 | `output` | (생략 시 `<model>`) | 출력 JSON 의 **접두사** — 뒤에 `_modelmeta.json` 이 항상 붙는다 |
@@ -5655,8 +5655,25 @@ KooRemapper modelmeta <config.yaml>
 > `*CONTACT_…_ID` 의 제목은 CID(1~10칸)와 갈라 내고, 엣지·자기접촉·미해석 면마다 `cid`(ID 를 안 준 접촉은 null —
 > LS-DYNA 가 매기는 번호를 짐작하지 않습니다)를 싣습니다. 결과 쪽(rcforc · 리포트의 contact_profile)의 접촉 id 와 잇는 열쇠입니다.
 
+> **인클루드 닫힘 칸 `model.include_closure`(2026-12-12 · 사용자 결정 Q4)**: JSON 의 `model` 에 정본 닫힘(`include_closure` — §47.3 의 규칙 그대로 ·
+> 한 카드에 이름 여러 장 · `␣+` 이음 · 인클루드 안 `*END` 는 그 파일만 · 1열 규칙 · 주 덱 폴더 먼저 · 경로 없는 이름만 `*INCLUDE_PATH` ·
+> 중첩 16단 · 순환은 한 번)이 따라간 것을 싣습니다.
+> - `names` — 맨 `*INCLUDE` 이름마다 읽은 차례(중첩 포함). `name` 은 적힌 그대로(`␣+` 이음은 붙인 이름), `file` 은 그 이름이 적힌 파일
+>   (주 덱 폴더 기준 상대 경로 · 주 덱은 `""`), `line` 은 이름의 첫 줄(1-기반), `found` 는 읽을 파일을 찾았나, `what` 은
+>   `followed`(따라감) · `unresolved`(못 찾음 · 못 엶) · `cycle`(이미 읽은 파일 — 다시 읽지 않음) · `depth_cut`(16단 상한),
+>   `why` 는 못 찾았을 때 「없다」 · 「열 수 없다」(그 밖 null).
+> - `not_followed` — 따라가지 않은 인클루드 카드(`*INCLUDE_TRANSFORM` · `_BINARY` …)의 `keyword` · `name`(첫 이름) · `file` · `line`.
+> - `complete` — 닫힘을 다 읽었나(못 찾은 이름 · 따라가지 않은 카드 · 깊이 상한이 하나도 없을 때 true) · `depth_cut`.
+>
+> DynaForge 업로드 메타의 `meta.includes`(세션의 인클루드 관문 · 화면이 보는 이름 목록)는 이 `names[].name` 입니다 — 찾음 · 까닭 ·
+> 따라가지 않은 카드는 `meta.modelmeta.include_closure` 에 있습니다. 칸이 없는 옛 바이너리이거나 modelmeta 가 실패하면 업로드의
+> 키워드 훑기(앞 8 MB · 카드마다 첫 이름)로 되돌아가고 `meta.includes_source` 가 `scan` 입니다(정본이면 `modelmeta`). 예전엔 늘 그
+> 훑기가 이름을 대어 한 카드의 둘째 이름 · 중첩 인클루드를 못 보고, `␣+` 이음을 반쪽 이름으로, 덱의 `*END` 뒤 카드와 들여 쓴
+> `  *INCLUDE`(앞 블록의 데이터)를 인클루드로 셌습니다(키워드 셈 · 파트 제목 훑기도 이제 1열 규칙 — 들여 쓴 `*` 줄은 데이터).
+
 **근거**: pyKooCAE `info_meta.md`, `examples/modelmeta/modelmeta.yaml`, 2026-09-18 실행 확인. JSON 스키마 상세 필드·기본값은 확인 필요.
-세트 해석은 `tools/regress/test_set_add_resolution.py`(2026-10-23).
+세트 해석은 `tools/regress/test_set_add_resolution.py`(2026-10-23). 닫힘 칸은 `tools/regress/test_modelmeta_includes.py` E 절 ·
+`platform/backend/tests/test_include_closure_meta.py`(2026-12-12).
 
 ---
 
