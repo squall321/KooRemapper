@@ -6,7 +6,7 @@
 
   tetremesh · meshfix · refine 은 요소를 지우고 새 번호로 갈음한다. 지운 요소를 가리키는 카드(`*SET_SOLID` · `*DATABASE_HISTORY_SOLID` ·
   `*INITIAL_STRESS_SOLID` …)가 있어도 아무 말이 없었다 — meshfix · refine 은 그 카드를 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0 으로
-  냈고(`info --strict` 도 못 잡았다), tetremesh 는 산출이 메시만이라 쓰는 법대로 원본 카드를 옮겨 붙이면 어긋났다.
+  냈고(`info --strict` 도 못 잡았다 — 2026-12-12 부터는 잡는다 · test_dangling_elem_refs), tetremesh 는 산출이 메시만이라 쓰는 법대로 원본 카드를 옮겨 붙이면 어긋났다.
     H3 (가) — tetremesh 는 [WARN] 으로 목록(키워드 · 줄 · 가리킨 수 · 앞의 번호 몇)을 말하고 산출은 쓴다(rc 0) · 못 푸는 꼴은 블록 수만.
     K2 · K3 (가) — meshfix · refine 은 rc 1 로 쓰지 않고 목록을 낸다 · 못 푸는 꼴이 그 요소 종류를 가리킬 수 있으면 그것도 거절한다
       (이월 적용과 같은 규칙).

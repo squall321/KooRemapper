@@ -52,4 +52,20 @@ struct ReferenceReport {
 //   · `*INCLUDE` 가 있으면 0건을 단정하지 않는다.
 ReferenceReport checkSetReferences(const std::vector<std::string>& lines);
 
+// ★요소 번호 참조가 정의돼 있나(2026-12-12 · δ8b · 사용자 결정 K5-i (나)) — 번호 참조 정본(`parser/IdRefs`)의 요소 축(`*SET_SOLID`·`_SHELL`·
+//   `_BEAM`·`_TSHELL` 멤버 · `*DATABASE_HISTORY_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL` · `*INITIAL_STRESS_SOLID`·`_SHELL` · 요소 죽임
+//   `*DEFINE_ELEMENT_DEATH_*`)이 그 족에 정의가 없는 요소를 가리키면 dangling(「요소」 · 한 줄에 여럿이면 한 건 「요소 N개 — 첫째」 — 절점과 같다).
+//   LS-DYNA 는 요소 번호를 족마다 따로 받으므로 정의도 족마다 모은다 — 솔리드 · 셸 · 두께 셸은 격자 걸음(`forEachElementCard`), 보 족은
+//   `forEachNonGridElementCard`(보 · 이산 · 안전띠 · 플롯은 번호를 나눠 쓴다 — `checkNodeElementDuplicates` 와 같은 족). 정의를 다 못 읽은 족
+//   (줄 수를 모르는 블록 · 번호를 못 읽은 카드 · `*ELEMENT_GENERALIZED_*` · `_INTERPOLATION_*`)의 칸은 단정하지 않고 `notChecked` 로 센다.
+//   정본이 칸 뜻을 단정하지 못한 블록은 세지 않는다. 요소 정의가 하나도 없는 덱(경계조건만 든 조각)은 보지 않는다(`checked` false —
+//   절점 쪽 `*NODE` 없는 조각과 같은 규칙). 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 준다 — 인클루드를 다 못 읽었으면 단정하지 않는
+//   것은 부르는 쪽(`info`)의 규칙이다.
+struct ElementRefReport {
+    std::vector<DanglingRef> dangling;
+    int notChecked = 0;
+    bool checked = false;
+};
+ElementRefReport checkElementReferences(const std::vector<std::string>& lines);
+
 }  // namespace KooRemapper
