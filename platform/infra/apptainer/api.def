@@ -46,7 +46,10 @@ From: python:3.12-slim
     # is the single authority: it trusts XFF only from the loopback proxy peer and
     # uses the nginx-appended last hop. Letting uvicorn rewrite client first would
     # reintroduce an XFF-spoof rate-limit bypass.
-    exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers \
+    # --host 127.0.0.1(12-12 긴급 판): 같은 호스트에만 붙는다. 바깥(다른 PC · 포털)은 nginx(:8089 · :8443) · 허브 게이트웨이(Caddy)를
+    # 거쳐 127.0.0.1:8700 으로 오고, MCP · HWAX 게이트웨이 · 감독자도 127.0.0.1 로 부른다. 0.0.0.0 이던 때 바깥 스캐너가 8700 에 바로
+    # 붙어 SPA fallback 구멍으로 파일을 받아 갔다. 이 줄은 SIF 에 구워진다 — 바꾸면 api.sif 를 다시 굽는다.
+    exec uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --no-proxy-headers \
         --timeout-graceful-shutdown 5 "$@"
 
 %startscript
@@ -56,7 +59,8 @@ From: python:3.12-slim
     PORT="${KOORM_API_PORT:-8700}"
     cd /workspace/platform/backend
     # --no-proxy-headers: see %runscript — the rate limiter owns XFF handling.
-    exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers \
+    # --host 127.0.0.1: see %runscript(12-12 긴급 판 — 같은 호스트에만 붙는다).
+    exec uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --no-proxy-headers \
         --timeout-graceful-shutdown 5
 
 %help

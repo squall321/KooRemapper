@@ -6,11 +6,11 @@ Claude **Code** 는 HTTP 트랜스포트를 직접 지원하지만, Claude **Des
 **`mcp-remote` 브리지**로 붙는다(원격 HTTP ↔ stdio 중계 + 헤더 주입).
 
 ## 1) 토큰 발급
-웹 대시보드(MCP 토큰) 또는:
+웹 대시보드(MCP 토큰)에서 받거나, 서버와 같은 호스트에서 아래 명령으로 받는다(API 는 127.0.0.1 에만 붙는다 — 12-12 · 다른 PC 는 웹 대시보드로).
 ```bash
-curl -s -X POST http://<host>:8700/api/v1/auth/login -H 'Content-Type: application/json' \
+curl -s -X POST http://127.0.0.1:8700/api/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"<id>","password":"<pw>"}'                 # → access_token
-curl -s -X POST http://<host>:8700/api/v1/me/tokens -H "Authorization: Bearer <access_token>" \
+curl -s -X POST http://127.0.0.1:8700/api/v1/me/tokens -H "Authorization: Bearer <access_token>" \
   -H 'Content-Type: application/json' -d '{"name":"desktop"}'   # → kr_... (한 번만 표시)
 ```
 
