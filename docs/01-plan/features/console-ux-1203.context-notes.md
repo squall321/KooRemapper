@@ -470,3 +470,89 @@
     죽은 링크다(잼). 원천은 둘 다 null.
   - 포털 게이트웨이가 Permissions-Policy 머리로 clipboard-write 를 막으면 iframe allow 가 있어도 복사가 막힌다 — 머리 확인.
   - 서버 글 말투가 바뀌었다 — 포털 cae00 배포 안내(docs/cae00-deploy-guide.md)가 옮겨 적은 오류 글 넷의 끝맺음이 달라진다(뜻 그대로).
+
+## 16. 12-12 결정 지음(10차 — 긴급 판 합치기 · allow-modals 빼기 · 보안 머리 R3 · R6 ~ R8 · 시험 구멍 · 클립보드 글)
+- 사용자 결정(12-12 — 문장 전체가 규격).
+  - allow-modals 「(권고) 뺀다 — 리포트가 띄우는 alert · prompt · confirm 은 모두 조용히 버려지고(webm 저장은 됨), 화면 글 · 주석 · e2e 를 그에
+    맞춘다. 긴급 판을 내면 큰 판 콘솔 가지에서 뺀다(운영에는 없던 값).」
+  - R3 보안 머리 「큰 판에서 FastAPI 미들웨어 한 곳에 건다 — 모든 응답에 X-Content-Type-Options nosniff · X-Frame-Options SAMEORIGIN ·
+    Referrer-Policy same-origin, 문서(index)에 CSP(frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self';
+    form-action 'self') · Permissions-Policy(clipboard-read · 카메라 · 마이크 따위 끔 — clipboard-write 는 안 좁힘)를 걸고, connect-src · img-src
+    는 Report-Only 로 재 본 뒤 건다. 리포트 그림 · 내려받기 · 복사가 되는지 e2e 로 함께 재다.」
+  - R6 · R7 · R8 · 시험 구멍 「큰 판에 함께 고친다 — 숨은 틀에 sandbox="allow-same-origin allow-downloads", 리포트 틀에 referrerpolicy="no-referrer",
+    SVG 내려받기는 octet-stream blob 으로, 시험 구멍 셋(e2e prompt · confirm · 새 탭 · 백엔드 문구 · 대응표 mcp 칸 · note)을 더해 각각 되돌림
+    변이로 잡히는지 본다.」
+  - 클립보드(D3) 「12-05 결정 그대로 둔다 — 클립보드 쓰기는 허용하고, 토큰 사슬은 blob 거두기로 닫는다(화면 글 · 주석에 「리포트가 클립보드를
+    바꿀 수 있다」 를 적는다).」
+- 합침(59d4eb26) — main 98028ae5(12-12 보안 긴급 판 — SPA 경로 탈출 · blob 1 초 거두기 · API 바인드 · nginx 신원 머리 비움 · postgres 127.0.0.1 ·
+  cae00 §1-24). 충돌 둘(ReportsPanel.tsx · endpoints.ts)은 풀이 diff(hotfix1212 merge_guide) 그대로 — 결과 blob 이 풀이의 index 와 같다(a6c05ba6 ·
+  206dea30). 관문 --release 초록(e2e 20 — 긴급 판의 test_report_blob_revoke 가 더해졌다).
+  - 합침 뒤따름(6126de75) — main 의 test_nginx_identity_strip_1212(「코드가 읽는 X-Heax-* 는 nginx 도 비운다」)가 합친 판에서 빨갰다. 이 가지의 plat
+    관문(12-03 D6)이 읽는 X-Heax-User-Plat · X-Heax-Plat-Proof 를 main 이 몰랐다(관문은 백엔드 시험으로 대응표 시험 하나만 돌려 못 잡았다). 소속 헤더와
+    같은 꼴 · 같은 까닭(정상 증명은 게이트웨이가 :8700/:8701 에 직결)으로 세 location 에서 비우게 더했다(변이 3/3). 운영 반영은 nginx.sif 다시 굽기.
+- 시험 구멍 T2 · T3(39e5cfb7) — test_cae_bridges 의 「싣지 못했다」 부정 단정을 줄기 「싣지 못했」 로(말투를 바꾼 뒤 늘 참이었다), 시스템 대응표
+  시험이 도구 있는 줄의 mcp 칸과 web true 줄 note 의 다른 꼴(「웹 화면에는 없습니다」 · 「웹 화면이 아직 없어」)을 본다. 변이 4/4(옛 시험은 넷 다
+  초록 — mut/f_table.md).
+- allow-modals 빼기(33d39807) — ReportHtmlFrame 의 sandbox 는 `allow-scripts allow-downloads`(allow="clipboard-write" 그대로). 잰 것(크로미움 145 ·
+  새 값) — 불러올 때 부른 prompt · confirm 은 창 없이 null · false, 손짓 alert 도 창 없이 돌아온다(콘솔 「Ignored call to 'alert()'. The document is
+  sandboxed, and the 'allow-modals' keyword is not set.」). 구면 360 영상 — 이 크로미움은 mp4 를 녹화해(MediaRecorder video/mp4;codecs=avc1) 안내 창을
+  아예 부르지 않고, mp4 를 못 하는 브라우저 흉내(isTypeSupported 가 mp4 에 false)에서는 webm 이 저장되고 안내 창만 버려진다(13 초 · 손짓 없는
+  a.click 내려받기 — allow-downloads 가 받는다). e2e test_report_sandbox 가 셋 다 잰다(대화상자 듣개는 틀이 뜨기 전에 — 듣개가 없으면 playwright 가
+  저절로 닫아 prompt 가 null 로 돌아와 막힌 것처럼 읽힌다).
+- 클립보드 글(6209331c) — 화면 글에 「리포트가 클립보드를 바꿀 수 있습니다(틀 안을 누르면 「복사」 단추가 아니어도)」, 주석에 그 까닭과 토큰 사슬은
+  1 초 거두기가 닫는다는 것. e2e 가 그 글과 「복사 단추가 아닌 글을 눌러도 쓴다」 를 잰다. allow="clipboard-write" 는 그대로(12-05 결정).
+- R3 보안 머리(267e376e — 1단계) — app/shared/security_headers.py(순수 ASGI · 사용자 미들웨어 가운데 가장 바깥). 모든 응답 셋 · 문서(text/html 이고 /api/
+  밖 — SPA index · 허브 서브패스 index.portal.html)에 CSP · Permissions-Policy, connect-src · img-src 는 Report-Only. 처리하지 못한 예외의 500 은
+  ServerErrorMiddleware(더 바깥)가 내 오류 처리기가 같은 셋을 싣는다. 라우트가 같은 이름을 실었으면 그 값을 둔다(두 줄 · 덮어쓰기 없음).
+  - 앞 측정(r3/framing.md) — 허브는 DynaForge 매니페스트 셋(proxy)을 새 탭(target=_blank)으로 연다(소스 · 떠 있는 _appId 묶음). 포털의 틀 —
+    뷰어 카드(같은 원천 /apps/<앱>/… · sandbox allow-scripts — embed_url 이나 에이전트 CHAT_EMBED_PATHS(기본 StepForge)만, 우리 리포 embed_url 0) ·
+    SSO 미리 태우기(허브 콜백만) · 패널(srcdoc) · 그림(같은 원천 SVG). 포털 문서 D10 「포털 · HEAX · 앱이 전부 같은 오리진」. 허브 길 GET — 8088 →
+    Caddy → 8700 은 허브 쿠키 없이 forward_auth 401 에서 멈추고, 정문 nginx 가 nosniff · Referrer-Policy(strict-origin-when-cross-origin)를 덧붙인다
+    (proxy_hide_header 없음 — 위쪽 CSP · XFO 는 지난다). 다른 원천의 틀에 넣는 길이 없어 지었다. StepForge 가 12-12 에 같은 머리를 걸었고 포털
+    세션이 「같은 출처 뷰어 카드는 그대로 열린다」 를 확인했다(포털 받은 편지함 12-12 7절).
+  - Report-Only 로 잰 것 — 관문 e2e 20(위반 모으기 플러그인 cspwatch — Browser.new_context 를 감싸 모든 문맥 · 틀에 securitypolicyviolation 듣개 ·
+    콘솔 글)에서 위반 12 는 모두 시험 장치(test_report_blob_revoke 가 콘솔 문서에서 blob 을 fetch 해 거둠을 확인 → connect-src 보고 10 · 다른 원천
+    HANG 그림 → img-src 보고 1 · test_report_sandbox 의 물려받기 확인 object → object-src 막음 1). 실제 리포트 표본 다섯(구면 hotspot 1.0 MB ·
+    Test_001 6.1 · Test_005 6.8 · Test_006 48.3 · deep 6.7)을 콘솔 원본 틀에서 열어 탭 59 개를 모두 눌러 위반 0. 물려받기 탐침 — 리포트 틀의 다른
+    원천 그림 · fetch 는 보고(걸면 막힘) · 콘솔 원천 그림은 통과(물려받은 'self' 는 콘솔 원천) · 리포트가 제 틀을 다른 원천으로 옮기면 frame-src 가
+    막는다(chrome-error — R5) · 콘솔 문서의 클립보드 읽기는 Permissions-Policy 로 막힌다.
+  - 2단계 — img-src 는 위반 0 이라 CSP 로 옮겨 걸었다. connect-src 는 Report-Only 그대로 — 측정이 덮지 못하는 콘솔 길(CAD 3D 뷰어 · three.js 0.170
+    GLTFLoader 가 크롬에서 GLB 안 그림을 ImageBitmapLoader 의 fetch(blob:) 로 읽는다 · 'self' 는 blob: 을 받지 않는다 · 콘솔 문서 fetch(blob:) 는
+    탐침에서 connect-src 위반)이 있어 값을 묻는다(forks Q1 — (가) 'self' blob: 권고). 실물 GLB 278 개는 그림 0, 실패 꼴은 텍스처만 null.
+  - e2e 에서 바꾼 것 — 클립보드 확인은 같은 원천 JSON 헬스 문서에서(콘솔 문서는 clipboard-read 를 머리로 끈다 — 권한을 줘도 막힘), HANG 그림은
+    콘솔과 같은 원천 길로(다른 원천이면 img-src 가 요청 전에 막아 load 가 바로 온다), blob 거둠 확인 fetch 도 JSON 헬스 문서에서. 셋 다 시험 장치의
+    길이고 제품 동작은 그대로다.
+- R6 · R7 · R8(a8ae86cb) — 받기 숨은 틀(followLink)에 sandbox="allow-same-origin allow-downloads"(주소를 열기 전에 건다 · 스크립트 못 돎 · 같은 원천이라
+  실패 글은 읽음), 원본 리포트 틀에 referrerpolicy="no-referrer"(리포트의 document.referrer 가 빈 값 — 콘솔 문서의 Referrer-Policy same-origin 으로는
+  같은 원천 blob 이동이라 안 막힌다), 단면 SVG 내려받기 링크는 octet-stream blob 따로(그림은 svg 형 그대로). vitest followLink(sandbox 값 — 변이 3/3) ·
+  e2e(틀 속성 · ref:empty · 링크 octet-stream · 그림 svg — 변이 5/5 — 받기 막힘 · 실패 글 못 읽음 · svg 형 링크 · referrer · 결정 4 글).
+  같은 꼴 확인(고치지 않음) — ReportVisuals 의 SVG 내보내기(downloadBlob)는 누르자마자
+  거둬 링크가 남지 않고, jobs/parts 의 svgBlobUrl 은 <img> 로만 쓴다.
+- 정한 것(결정 문장 밖)
+  - 보안 머리의 문서 판별은 「응답이 text/html 이고 경로가 /api/ 밖」 — /api 아래의 HTML(Swagger · 받기 오류 화면)은 문서가 아니다.
+  - 라우트가 같은 이름의 머리를 이미 실었으면 미들웨어는 그 값을 둔다(두 줄 · 더 엄한 값을 덮기 없음 — 12-12 에는 그런 라우트가 없다).
+  - 처리하지 못한 예외의 500 은 미들웨어보다 바깥에서 나가 오류 처리기가 같은 공통 셋을 싣는다.
+  - Permissions-Policy 의 「따위」 는 보안 검토 R3 의 목록(clipboard-read · camera · microphone · geolocation · usb · serial · hid · payment ·
+    display-capture)을 그대로 — clipboard-write 는 넣지 않았다.
+  - Report-Only 측정에서 시험 장치가 낸 위반(시험의 blob fetch · 다른 원천 HANG 그림 · 물려받기 확인 object)은 제품 위반으로 세지 않았다. 장치는
+    같은 원천 길 · JSON 헬스 문서로 옮겼다(제품 동작은 그대로).
+  - img-src 와 connect-src 를 지시어마다 따로 — img-src 는 위반 0 이라 걸고, connect-src 는 측정이 덮지 못하는 콘솔 길이 있어 Report-Only 로 두고
+    물었다(forks Q1).
+  - 합침 뒤따름 nginx plat 두 이름 — main 규칙(「코드가 읽는 X-Heax-* 는 nginx 도 비운다」)과 소속 헤더 선례를 그대로 적용했다(새 결정 아님).
+- 못 잰 것
+  - 허브 로그인 뒤의 실제 DynaForge 응답 머리(허브 길은 forward_auth 401 앞에서 멈춘다 — 허브 로그인은 남의 세션을 만드는 쓰기라 하지 않았다).
+    Caddy · 정문 nginx 의 통과는 설정 소스와 401 응답의 통과로 갈음.
+  - 그림 든 GLB 를 실제 CAD 뷰어로 연 측정(실물이 없어 합성 묶음이 든다 — 기제 fetch(blob:) 만 쟀다) · Firefox · Safari(GLTFLoader 는 거기서
+    <img> 길이라 img-src blob: 로 된다고 본다) · 운영이 https 인지(클립보드 문장).
+  - 에이전트 서버의 실제 CHAT_EMBED_PATHS(남의 .env) — 넣더라도 같은 원천이라 frame-ancestors 'self' 를 지난다.
+  - deep 리포트 표본은 plotly 를 cdn.plot.ly 에서 싣는다(script-src 는 걸지 않아 CSP 와 무관) — 폐쇄망에서는 원래 그려지지 않는다(이 판과 무관).
+- 운영 확인 거리(§1-25 에 옮길 것)
+  - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP · Permissions-Policy · connect-src
+    Report-Only — 운영 노드에서 `curl -sI http://127.0.0.1:8700/` 로 본다(허브 길은 정문 nginx 가 Referrer-Policy strict-origin-when-cross-origin 을
+    한 줄 더 붙여 그 길에서는 그 값이 이긴다 — 깨지지는 않는다).
+  - 원본 리포트 틀 — sandbox `allow-scripts allow-downloads`(12-04 긴급 판의 allow-popups · 12-05 의 allow-modals 둘 다 없음) · allow
+    `clipboard-write` · referrerpolicy `no-referrer`. §1-23 확인 표의 `allow-scripts allow-downloads allow-popups` 는 이 판에서 바뀐다. 리포트가 띄우던
+    알림 · 확인 · 입력 창은 열리지 않는다(구면 360 영상 저장은 된다).
+  - nginx.conf 가 plat 증명 두 이름(X-Heax-User-Plat · X-Heax-Plat-Proof)도 비운다 — 운영 노드에 이 nginx 가 있으면 nginx.sif 다시 굽기(§1-24 ④ 와
+    같이).
+  - connect-src 값은 결정 대기(10차 forks Q1) — 결정이 나면 값 한 줄을 바꿔 올린다.
