@@ -746,6 +746,38 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 | 콘솔(읽기만) | 세션 → 낙하/충격 리포트 줄 펼치기 → 「원본 리포트 보기」 → 브라우저 개발자 도구로 iframe | `sandbox="allow-scripts allow-downloads allow-popups"` · 리포트가 그려짐 |
 | dev 실측(12-04) | 시험 계정 리포트 · 따로 만든 브라우저 문맥 | sandbox 붙음 · 본문 4565 자 그려짐 · iframe 안과 부모 창 localStorage 모두 SecurityError · 보안 원천 null |
 
+## 1-24. cae00 — 12-12 긴급 판(콘솔 묶음 자리의 경로 탈출 · 원본 리포트 주소 · API 붙는 주소)
+새 Drive 판 `dist-20261212-072246Z`(코드 `71725f3` · 바이너리 그대로 `469424ca` · cli.sif 그대로 — 바뀐 파일은 `BUILD_INFO.txt` ·
+`koorm-frontend-dist.tar.gz`). 되돌릴 판 `dist-20261204-230529Z`(코드 `2c8f730`). 큰 판(미완료 전부 + 콘솔 UX)은 §1-25 로 밀린다.
+- 받기 — update-all(Drive 판 · main) → DynaForge API 재기동. **마이그레이션 없음** · MCP · 계산노드 SIF 는 그대로다. **치명적 보안 고침이라
+  정기 받기를 기다리지 말고 바로 받기를 권한다.**
+- 바뀐 것
+  - ① 콘솔 묶음을 내는 자리(SPA fallback)가 경로를 검사하지 않아 `/%2Fetc%2Fhostname` · `//etc/passwd` · `/..%2f..%2f…` 같은 요청에 묶음
+    밖의 아무 파일이나 인증 없이 냈다(06-17 부터 — API 를 직접 · nginx 를 거쳐 · 게이트웨이로는 로그인한 사람이면). 남이 올린 리포트 HTML 도
+    이 길로 콘솔 원천에서 돌아 12-04 sandbox 를 비켜 갈 수 있었다. 이제 묶음 안 파일만 내고 나머지는 콘솔 첫 화면이다. dev 에서는 바깥 주소의
+    자동 스캐너가 11-28 · 12-08 에 이 구멍으로 파일을 받아 간 흔적이 있다 — 아래 로그 훑기를 꼭 해 주십시오.
+  - ② 「원본 리포트 보기」 의 blob 주소를 틀에 붙인 직후(1 초) 거둔다. 전에는 리포트가 제 주소를 보여 주며 새 탭에 열라고 하면 새 탭(sandbox
+    없는 창)에서 콘솔 원천으로 돌아 로그인 토큰을 읽을 수 있었다(12-04 긴급 판의 남은 구멍). 리포트 화면 · 내려받기는 그대로다.
+  - ③ api.sif 기동 줄이 붙는 주소를 환경 값 `KOORM_API_BIND` 로 읽고 비우면 127.0.0.1 이다(start.sh · restart-api-only.sh 가 넘긴다). Drive
+    판에는 api.sif 가 없으니 api.sif 로 띄우는 박스는 main 의 api.def 로 다시 굽는다. 운영 노드는 uvicorn 을 직접 띄우니(HWAX 10-23 요청서
+    3장) 그 기동 줄의 `--host` 가 127.0.0.1 인지 본다. 허브 터널이 운영 노드의 루프백이 아닌 주소로 떨어지면 그 노드에서만 그 값을 넣는다
+    (api.sif 길이면 그 노드의 `.env` 에 `KOORM_API_BIND` · 직접 띄우면 `--host`).
+- 로그 훑기(포털 cae00 받은 편지함 `2026-12-12-dynaforge-security.md` 와 같은 일) — 운영 노드 DynaForge API 의 로그(app.main 접근 줄 —
+  apptainer 인스턴스면 `~/.apptainer/instances/logs/<호스트>/<계정>/koorm_api.err*` 와 회전된 `.gz` · 직접 띄우면 그 기동 줄의 출력을 받는
+  자리)에서 경로가 `//` 로 시작하거나 `%2F`(대소문자) · `/../` · `..%2f` · `%2e%2e` 가 든 요청을 날짜 · 보낸 곳 · 경로 · 수로 모은다(보낸 곳
+  `45.61.187.99` 도 찾는다). 고치기 전 판은 그런 요청에 늘 200 을 냈다 — 파일이 없으면 첫 화면이었으니 경로를 함께 적는다. `.env` ·
+  `platform/.env` · `/proc/self/environ` · 자격 파일 경로 요청이 있었으면 비밀 교체를 DynaForge 세션 · 포털과 정한다(dev 는 갈기로 했다).
+
+| 확인 | 명령 | 기대값 |
+|---|---|---|
+| 판 | 운영 노드의 DynaForge `/api/health` | `revision` `71725f3…` · `revision_matches_binary` true · `binary_sha256` `469424ca…` · `published_utc` `2026-12-12T07:22:49Z` |
+| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` | `71725f3` 이거나 그 뒤 |
+| 마이그레이션 | `bash platform/infra/scripts/migrate.sh` | 「Running upgrade」 줄 없이 「✓ migrations applied」(0029 그대로) |
+| 경로 탈출(읽기만) | 운영 노드에서 `curl -s -o /dev/null -w '%{http_code} %{content_type}\n' 'http://127.0.0.1:<API 포트>/%2Fetc%2Fhostname'` | `200 text/html…`(고치기 전엔 `application/octet-stream` 파일) |
+| 붙는 주소(읽기만) | 운영 노드에서 `ss -ltn 'sport = :<API 포트>'` | `127.0.0.1:<API 포트>`(허브 터널 때문에 바꿨으면 그 값) |
+| 콘솔(읽기만) | 원본 리포트를 열고 2 초 뒤 개발자 도구에서 `fetch(document.querySelector('iframe').src)` | TypeError(주소를 거둠) · 리포트는 그려진 그대로 |
+| dev 실측(12-12) | 고친 판 · 날 요청줄 19 가지 · 시험 · e2e | 탈출 길 모두 첫 화면(또는 404) · 백엔드 1253 통과 · 콘솔 관문 e2e 20 · dev API 는 127.0.0.1:8700 에만 붙고 바깥 주소로는 닿지 않음 · nginx · 게이트웨이 길 그대로 |
+
 ## 2. cae00 — 후처리 예약(7-1) 설정
 `platform/.env`(KooRemapper)에 둘. **값은 화면 · 로그 · 채팅에 붙이지 않는다.**
 ```
