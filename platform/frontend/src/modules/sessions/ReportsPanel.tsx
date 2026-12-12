@@ -237,6 +237,7 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
   // ★틀에 붙인 직후 거둔다(12-12 긴급 고침 · 콘솔 검토 D2). 이 주소는 콘솔과 같은 원천이라 살아 있으면 리포트가 제 주소(location.href)를
   //   보여 주며 「새 탭에 여십시오」 할 수 있다 — 새 탭은 sandbox 없는 맨 위 창이라 리포트가 로그인 토큰을 읽는다. 틀은 붙을 때 주소를 이미
   //   풀어 문서를 받으므로 거둬도 그대로 그려진다(재 봄 — 붙인 즉시 · 0 · 1 초 모두). load 를 기다리면 늦다(load 를 끝없이 늦추는 리포트).
+  //   리포트는 클립보드를 바꿀 수 있어(복사 허용 — 12-05) 제 주소를 클립보드에 써 둘 수도 있다 — 그 사슬도 이 거두기가 닫는다(검토 D3 · 12-12).
   useEffect(() => {
     if (!htmlUrl) return
     const t = window.setTimeout(() => URL.revokeObjectURL(htmlUrl), 1000)
@@ -325,12 +326,15 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
  *  버려진다(prompt 는 null · confirm 은 false · alert 는 바로 돌아온다) — 리포트의 webm 저장 뒤 안내 창만 뜨지 않고 저장은 된다(재 봄 12-12 —
  *  mp4 를 녹화하는 브라우저는 안내 창을 아예 부르지 않는다).
  *  allow="clipboard-write"(sandbox 토큰이 아니라 권한 정책)는 리포트의 「복사」(navigator.clipboard.writeText)에 — 없으면 브라우저가 막았다
- *  (사용자 결정 12-05). 쓰기만 넘긴다 — clipboard-read 는 넘기지 않아 리포트가 클립보드를 읽지는 못한다. 원천은 그대로 불투명(null)이다. 「복사」 는 콘솔을 https · localhost 로 열었을 때만 된다(아니면 브라우저에 navigator.clipboard 가
+ *  (사용자 결정 12-05). 그래서 리포트가 클립보드를 바꿀 수 있다 — 틀 안을 누르면(사람의 손짓) 「복사」 단추가 아니어도 쓴다(콘솔 검토 D3 ·
+ *  사용자 결정 12-12 「12-05 결정 그대로 둔다」 — 화면 글이 그렇게 말한다). 리포트가 제 blob 주소를 클립보드에 써 「새 탭에 붙이십시오」 하는
+ *  토큰 사슬은 주소를 붙인 직후 거둬 닫는다(ReportBody 의 1 초 거두기). 쓰기만 넘긴다 — clipboard-read 는 넘기지 않아 리포트가 클립보드를
+ *  읽지는 못한다. 원천은 그대로 불투명(null)이다. 「복사」 는 콘솔을 https · localhost 로 열었을 때만 된다(아니면 브라우저에 navigator.clipboard 가
  *  아예 없다 — sandbox 와 무관한 규칙). 새 창은 주지 않는다(allow-popups — blob 주소 문서의 상대 주소 링크는 어차피 풀리지 않는다). */
 export function ReportHtmlFrame({ url }: { url: string }) {
   return (
     <div className="space-y-1">
-      <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 · 「복사」 단추는 됩니다(「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다). 리포트가 띄우는 알림 · 확인 · 입력 창은 열리지 않습니다(구면 360 영상 저장은 되고 그 뒤 안내 창만 뜨지 않습니다).</p>
+      <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 · 「복사」 단추는 됩니다(「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다) — 그래서 리포트가 클립보드를 바꿀 수 있습니다(틀 안을 누르면 「복사」 단추가 아니어도). 리포트가 띄우는 알림 · 확인 · 입력 창은 열리지 않습니다(구면 360 영상 저장은 되고 그 뒤 안내 창만 뜨지 않습니다).</p>
       <iframe title="report" sandbox="allow-scripts allow-downloads" allow="clipboard-write" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
     </div>
   )
