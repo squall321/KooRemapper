@@ -229,7 +229,7 @@ tension: 100.0
 )KRH"}},
      {"KooRemapper wrap wrap.yaml"},
      {"examples/wrap/cylinder_2layer.k"},
-     {"입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]", "dynain_embed: true 면 초기응력 카드(*INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다", "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)"}},
+     {"입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]", "dynain_embed: true 면 초기응력 카드(*INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다", "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)", "★assemble 의 「- type: wrap」 도 target_pid(하나 · [층 목록 안 → 밖]) · target_pids · 블록 목록을 읽는다(2026-12-12 · δ8a M13 — 전엔", "  설정 읽기의 공통 갈래가 키를 먹고 wrap 에 넘기지 않아 늘 「wrap: no target PIDs specified」 rc 1). all 은 층 목록이 아니라 rc 1"}},
     {"restack", "메시 편집", "extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔", "적층 layer stack 두께분할", "KooRemapper restack <config.yaml> [--strict-no-write]",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

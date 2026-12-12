@@ -4656,6 +4656,10 @@ operations:
 
 → 독립 명령 [33. wrap](#33-wrap--와인딩-인장-프리스트레스) 참조
 
+`target_pid` 는 번호 하나 · 층 목록 `[1, 2]`(안 → 밖) · `target_pids` · 블록 목록(「- N」 줄)을 받습니다(2026-12-12 · δ8a M13). 이 전 판은
+설정 읽기의 공통 갈래가 이 키를 먼저 읽고 wrap 에 넘기지 않아 위 예제 그대로도 늘 `wrap: no target PIDs specified` 로 종료 코드 1 이었습니다
+(단독 `wrap` 은 제 읽기라 돌았다). `all` 은 층 목록이 아니라 종료 코드 1 입니다. 회귀 `test_assemble_wrap_target.py`.
+
 ### 39.17 generate — 메시 인라인 생성
 
 `base_model` 없이 assemble 시작 시 첫 번째 오퍼레이션으로 사용:
