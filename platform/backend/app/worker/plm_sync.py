@@ -272,9 +272,11 @@ async def sync_once(*, full: bool = False, allow_shrink: bool = False, client: S
                     # 미룬 옮기기는 실패가 아니다(다음 받기가 옮긴다) — 그래도 그 사이 그 과제의 개정은 옛 이름에 남아 있으니 실행 기록의
                     # 알림 줄에 적는다. 예전엔 counts.reflected.deferred 수뿐이라 화면 어디에도 안 보였다(재검토 11-14 P-06)
                     logger.warning("plm reflect deferred %s task(s) — 다음 받기가 옮긴다", deferred)
+                    # 미룬 수에는 미룬 과제의 옛 이름으로 바뀐 과제도 든다(함께 미룸 — 적대 검토 RVQ4) — 글이 두 까닭을 다 말한다(예전 글은
+                    # 「누가 고치고 있었다」 하나뿐이라 함께 미룬 과제에 틀렸다 — 적대 검토 rvpy9)
                     got["notes"] = [*(got.get("notes") or []),
                                     f"이름이 바뀐 과제 {deferred}개의 개정을 옮기지 못하고 미뤘다 — 그 과제의 리포트 · 판을 그때 누가 "
-                                    "고치고 있었다. 다음 받기가 옮긴다"]
+                                    "고치고 있었거나, 미룬 과제의 옛 이름으로 바뀐 과제라 함께 미뤘다. 다음 받기가 옮긴다"]
                 # 반영한 것을 굳힌다 — 받은 것은 반영 앞에서 굳혔다(멈춘 실행도 끝까지 받은 흐름의 기준 시각은 그때 옮겨 두어 다음 실행이
                 # 거기서 잇는다).
                 await db.commit()

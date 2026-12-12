@@ -375,8 +375,10 @@ def _reflect(**over):
 
 
 async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
-    """이름이 바뀐 과제의 개정 옮기기를 미뤘으면(그 리포트 · 판을 누가 고치고 있었다) 실행 기록의 알림 줄에 적는다 — 예전엔
-    `counts.reflected.deferred` 수 하나뿐이라 화면 어디에도 안 보였다(재검토 11-14 P-06). 결과는 그대로 정상이다 — 다음 받기가 옮긴다."""
+    """이름이 바뀐 과제의 개정 옮기기를 미뤘으면(그 리포트 · 판을 누가 고치고 있었거나, 미룬 과제의 옛 이름으로 바뀐 과제라 함께 미뤘다 —
+    적대 검토 RVQ4) 실행 기록의 알림 줄에 적는다 — 예전엔 `counts.reflected.deferred` 수 하나뿐이라 화면 어디에도 안 보였다(재검토 11-14
+    P-06). 미룬 수에는 함께 미룬 과제도 들므로 글이 그 까닭도 말한다(예전 글은 「누가 고치고 있었다」 하나뿐이라 함께 미룬 과제에 틀렸다 —
+    적대 검토 rvpy9). 결과는 그대로 정상이다 — 다음 받기가 옮긴다."""
     from app.modules.ontology import services as onto
 
     monkeypatch.setattr(onto, "reflect_after_sync", _reflect(deferred=2))
@@ -386,7 +388,7 @@ async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
         got = await plm_sync.sync_once(client=_one_task_hub(slug))
         assert got["result"] == "ok", got
         said = [n for n in got.get("notes") or [] if "미뤘다" in n]
-        assert len(said) == 1 and "2개" in said[0], got.get("notes")
+        assert len(said) == 1 and "2개" in said[0] and "함께 미뤘다" in said[0], got.get("notes")
         run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
                                 .execution_options(populate_existing=True))).scalar_one()
         assert said[0] in (run.notes or []) and run.result == "ok", (run.notes, run.result)
