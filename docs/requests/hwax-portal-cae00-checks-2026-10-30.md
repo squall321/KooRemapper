@@ -4,8 +4,9 @@
 **정본** DynaForge 쪽 결정 · 계약은 KooRemapper `platform/docs/REQUEST-postprocess-operation.md` §10, `docs/01-plan/features/{postprocess-reservation-1028,sphere-risk-map-1029}.plan.md`, 총괄 `drop-twin-1028.checklist.md`. KooSlurm 쪽은 KooSlurm `docs/sso_enable_20261029/{icn401_apply_check,sso_enable_procedure}.md`(origin `46c647e4`).
 
 ## 0. 순서 — 한 줄씩
-1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261202-232119Z` 를 받는다) →
-   §1 · §1-1 · §1-2 · §1-3 · §1-4 · §1-5 · §1-6 · §1-7 · §1-8 · §1-9 · §1-10 · §1-11 · §1-12 · §1-13 · §1-14 · §1-15 · §1-16 · §1-17 · §1-18 · §1-19 · §1-20 · §1-21 · §1-22 확인.
+1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261212-072246Z` 를 받는다) →
+   §1 · §1-1 · §1-2 · §1-3 · §1-4 · §1-5 · §1-6 · §1-7 · §1-8 · §1-9 · §1-10 · §1-11 · §1-12 · §1-13 · §1-14 · §1-15 · §1-16 · §1-17 · §1-18 · §1-19 · §1-20 ·
+   §1-21 · §1-22 · §1-23 · §1-24 확인.
 2. **icn401** — `git pull && sudo ./dashboard/start_production.sh` → §3 확인(KooSlurm 문서 §2).
 3. **비밀 하나를 두 곳에** — icn401 `HEAX_GATEWAY_SECRET`(backend_5010/.env) = cae00 `KOORM_KOOSLURM_SSO_SECRET`(KooRemapper platform/.env) → §2 · §3-3.
 4. **cae00** — `KOORM_STCX_BACKEND_URL` 확인 → DynaForge 재기동 → §2 확인.
@@ -777,6 +778,28 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 | 붙는 주소(읽기만) | 운영 노드에서 `ss -ltn 'sport = :<API 포트>'` | `127.0.0.1:<API 포트>`(허브 터널 때문에 바꿨으면 그 값) |
 | 콘솔(읽기만) | 원본 리포트를 열고 2 초 뒤 개발자 도구에서 `fetch(document.querySelector('iframe').src)` | TypeError(주소를 거둠) · 리포트는 그려진 그대로 |
 | dev 실측(12-12) | 고친 판 · 날 요청줄 19 가지 · 시험 · e2e | 탈출 길 모두 첫 화면(또는 404) · 백엔드 1253 통과 · 콘솔 관문 e2e 20 · dev API 는 127.0.0.1:8700 에만 붙고 바깥 주소로는 닿지 않음 · nginx · 게이트웨이 길 그대로 |
+
+### 1-24 덧붙임(12-12 오후) — nginx 신원 헤더 · postgres 붙는 주소 · dev 비밀 교체
+새 Drive 판은 없다 — 바뀐 것은 main 의 설정 · 스크립트(코드 `8e31083`)와 두 SIF(nginx.sif · postgres.sif)의 정의뿐이고 둘 다 Drive 판에 들지
+않는다. 운영 노드가 이 둘을 쓰는지부터 본다(아래 표). API · 바이너리 · 마이그레이션은 그대로다.
+- ④ nginx 가 바깥에서 들어온 `X-Heax-Gateway-Secret` · `X-Heax-User-Email` · `X-Heax-User-Name` · `X-Heax-Client` 를 세 location 에서 비운다.
+  허브는 portal_auth 인 모든 업스트림에 같은 게이트웨이 공유 비밀을 넣고, 그 값과 메일 주소만 있으면 `/auth/sso` 가 그 사람(관리자 포함)의
+  kr_ PAT 를 낸다. 허브 · 게이트웨이는 API · MCP 포트에 직결하니 nginx 로 들어온 그 헤더는 위조이거나 샌 비밀이다. dev 실측 — 고치기 전에는
+  nginx 포트에 맞는 비밀을 실으면 `sso/verify` 가 204, 고친 뒤 401(직결은 204 그대로). 운영 노드에 이 nginx 가 있으면 main 의 nginx.conf 로
+  nginx.sif 를 다시 굽고(`apptainer build` — nginx.def 그대로) nginx 만 다시 띄운다.
+- ⑤ postgres 가 붙는 주소를 환경 값 `POSTGRES_LISTEN_ADDRESSES` 로 읽고 비우면 127.0.0.1 이다(postgres.def 기동 줄 · start.sh 의 postgres 기동
+  셋 — 감독자도 start.sh 로 되살린다). 전에는 이미지 기본(`*`)이라 모든 주소에 열렸다 — dev 에서는 인터넷 스캐너가 11-29 부터 프로토콜 탐침을
+  했다(로그인 시도 기록은 없음). 운영 노드가 이 postgres.sif 로 DB 를 띄우면 main 의 postgres.def 로 다시 굽고(데이터 폴더는 그대로) API 를
+  내린 뒤 postgres → API 차례로 다시 띄운다. 다른 호스트가 그 DB 에 바로 붙어야 하는 노드만 그 노드 `.env` 에 `POSTGRES_LISTEN_ADDRESSES` 를 넣는다.
+- dev 비밀 교체(12-12 08:09 ~ 08:14 UTC) — JWT 비밀 · DB 비밀번호 · 게이트웨이 공유 비밀을 갈고 SSO 로 받은 kr_ PAT 26 개와 시험 · 스모크
+  PAT 26 개를 회수했다. 운영 노드의 비밀은 위 로그 훑기 결과를 받은 뒤 정한다(그대로).
+
+| 확인 | 명령 | 기대값 |
+|---|---|---|
+| nginx 가 있나(읽기만) | 운영 노드에서 `apptainer instance list` · `ss -ltn` | DynaForge nginx 가 없으면 ④ 는 해당 없음 |
+| 신원 헤더 비우기 | `apptainer exec <nginx.sif> grep -c 'X-Heax-Gateway-Secret   ""' /etc/nginx/nginx.conf` | `3` |
+| DB 붙는 주소(읽기만) | 운영 노드에서 `ss -ltn 'sport = :<DB 포트>'` | `127.0.0.1:<DB 포트>` 하나(`0.0.0.0` · `*` · `[::]` 없음) |
+| dev 실측(12-12 오후) | 고친 판 · 새 시험 8 항 | nginx 포트의 맞는 비밀 401 · 직결 204 · SPA · health · `/me` · MCP 그대로 · postgres 는 127.0.0.1:5436 에만 · 바깥 주소 연결 거절 · 시험은 옛 판에서 6 빨강 · 변이 2/2 |
 
 ## 2. cae00 — 후처리 예약(7-1) 설정
 `platform/.env`(KooRemapper)에 둘. **값은 화면 · 로그 · 채팅에 붙이지 않는다.**
