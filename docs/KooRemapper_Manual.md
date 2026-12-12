@@ -2372,9 +2372,11 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 남는다 — target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오(사용자 결정 F4-1) — 출력 파일을 쓰지 않았습니다`. 한 `*SECTION_SOLID` 는 2차
 육면체(23 — 20 절점 육면체)와 2차 사면체(16 · 17 — 10 절점 사면체)를 함께 담을 수 없어 그 꼴만 올리면 맞게 끝나는 길이 없습니다. 이 전 판은
 그 꼴만 올리고 나머지를 1차 카드로 2차 섹션 아래 두었습니다(종료 코드 0 — 되읽기 strict 「기하를 믿을 수 없는 2차 솔리드 파트」 경고뿐).
-말뭉치에서 새로 막히는 덱은 육면체 + 오면체 파트가 든 셋입니다 — 저장소 `examples/cad_solid_merge_to_deck/stepforge_fragment.k`(PID 900) ·
-`tests/offset/test_multi_material_result.k`(PID 2 · 3 · 10) · `/data` 의 StepForge `assembled.k` 하나(PID 2 · 11) — hex20 · elform 23 을
-그 파트에 줄 때만입니다(tet10 은 그대로). 육면체 + 사면체 파트는 말뭉치에 없습니다.
+말뭉치(저장소 339 · `/data` 554 덱)에 hex20 · elform 23 을 모든 파트로 걸면 새로 막히는 덱은 34 입니다(내용이 다른 것 17 — 모두 육면체 + 오면체
+파트 · 저장소 `examples/cad_solid_merge_to_deck/stepforge_fragment.k`(PID 900) · `tests/offset/test_multi_material_result.k`(PID 2 · 3 · 10) ·
+`tests/offset/test_tet4_offset_result.k`(PID 10), `/data` 의 StepForge `assembled.k`(PID 2 · 11)와 낙하 모델 `MinimumModel*.k` · `DropSet.k` 사본 30
+(PID 20 · 21 · 오면체 16)). tet10 · elform 16 · 17 은 새로 막히는 덱이 없고, 말뭉치의 실제 assemble 설정 194 에도 막힌 것이 없습니다. 육면체 + 사면체
+파트는 말뭉치에 없습니다.
 
 **셸 convert 는 사각 · 삼각을 둘 다 올립니다** — quad8 · tria6 은 대상 가운데 그 꼴(quad8 이면 사각형 · tria6 이면 삼각형 — 이미 2차인 것
 포함)이 있는 파트의 1차 다른 꼴도 함께 올립니다(사각 8 절점 · 삼각 6 절점 · 섹션은 그 convert 의 ELFORM — elform 23 · 24 와 같다 · Vol_I
@@ -2382,7 +2384,7 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 6 절점으로 올렸다 — 한 파트의 사각 · 삼각은 둘 다 올린다(elform 23 · 24 와 같다 · 사용자 결정 F4-1)`. 올리는 차례는 사각 다음 삼각이라 중간절점
 번호도 elform 23 · 24 와 같습니다. 그 꼴이 없는 파트(quad8 에 삼각형만 든 파트)는 예전처럼 그대로입니다. 섞인 파트의 다른 꼴을 같은 assemble 의
 앞 op 이 더하거나 차수를 바꿨으면 §39 의 규칙대로 종료 코드 1 입니다. 이 전 판은 그 꼴만 올려 다른 꼴이 1차 카드로 2차 섹션(23 · 24) 아래
-남았습니다(종료 코드 0 · strict 경고 없음 — 말뭉치 저장소 1 · `/data` 2 덱). 솔버가 2차 섹션 아래 1차 카드를 어떻게 읽는지는 재지 못했습니다
+남았습니다(종료 코드 0 · strict 경고 없음 — 말뭉치에서 산출이 바뀌는 덱은 저장소 1 · `/data` 3). 솔버가 2차 섹션 아래 1차 카드를 어떻게 읽는지는 재지 못했습니다
 (라이선스 만료). 회귀 `test_convert_mixed_shapes.py`(X · Y · 15 항).
 
 ---
