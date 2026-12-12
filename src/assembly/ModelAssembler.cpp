@@ -1312,6 +1312,24 @@ int ModelAssembler::inclMax(const std::function<int(const std::vector<std::strin
     return m;
 }
 
+// ★같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — 덱을 쓸 때 *END 앞에 나간다 · 아직 rawLines_ 에 없다)에 같은 스캐너를 돌린 최대값(δ8a M16 ·
+//   2026-12-12). 예전엔 load · contact · boundary · rbe 의 세트 · 곡선 · 접촉 번호 커서가 덱 줄 · 인클루드만 보아 offset(tied)이 낸 SET_SEGMENT 1 · 2 를
+//   뒤 contact 가 또 냈다(rc 0 — 같은 번호의 세트 두 벌 · 두 걸음은 3 · 4). 인클루드와 따로 둔다 — inclMax 를 「인클루드 안에서 쓰인다」 판정에도 쓴다
+int ModelAssembler::addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const {
+    if (addedKeywordBlocks_.empty()) return 0;
+    std::vector<std::string> lines;
+    for (const auto& b : addedKeywordBlocks_) {
+        size_t a = 0;
+        while (a < b.size()) {
+            const size_t e = b.find('\n', a);
+            lines.push_back(b.substr(a, e == std::string::npos ? std::string::npos : e - a));
+            if (e == std::string::npos) break;
+            a = e + 1;
+        }
+    }
+    return scan(lines);
+}
+
 // 멤버 커서를 인클루드 파일마다 **주 덱과 같은 규칙으로** 센 값 위로 올린다 — 같은 `KFileReader`
 // (노드·요소·파트·파트의 SECID·재질), 같은 `*SECTION_` 첫 카드 훑기, 같은 `*SET_` 훑기.
 // 그래야 「덱을 인클루드로 쪼갠 것」과 「쪼개지 않은 것」의 커서가 같다. 칸 폭이 갈리는 파일을 단정하지
@@ -8412,7 +8430,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "formstrain")) return false;
     // ★같은 실행의 앞 op 이 더한 셸은 formstrain 이 읽지 못한다(주 덱 셸의 곡률로 초기 변형을 짓는다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12)
-    if (chainRefused("formstrain", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, CK_SHELL, 0)) return false;
+    //   대상 파트가 앞 op 이 지은 새 파트(주 덱에 없다)면 그 파트를 찾지 못하므로 어느 꼴이든 rc 1(「target PID not found」 대신 · F3-2)
+    if (chainRefused("formstrain", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids,
+                     (op.targetPid > 0 && !baseMesh_.parts.count(op.targetPid)) ? CK_ALL : CK_SHELL, 0)) return false;
     // Formstrain: compute plastic strain from mesh curvature for shell parts
     // Auto-detect eligible parts: QUAD4 elements + SECTION_SHELL + MAT_024 with SIGY > 0
 
@@ -11162,6 +11182,17 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
     for (const auto& t : op.targets)
         if (t.targetName.empty() && !targetsReachable(t.targetPid > 0 ? std::vector<int>{t.targetPid} : t.targetPids, "iga"))
             return false;
+    // ★같은 실행의 앞 op 이 지은 새 파트(주 덱에 없다)는 iga 가 제대로 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 셸 층이면
+    //   「part N has no elements」 rc 1 · 솔리드 층이면 rc 0 으로 두 걸음과 다른 박스). 주 덱 파트에 더한 요소는 읽는다(두 걸음과 같다)
+    {
+        std::vector<int> np;
+        for (const auto& t : op.targets) {
+            if (!t.targetName.empty()) continue;
+            for (int p : t.targetPid > 0 ? std::vector<int>{t.targetPid} : t.targetPids)
+                if (p > 0 && !baseMesh_.parts.count(p)) np.push_back(p);
+        }
+        if (!np.empty() && chainRefused("iga", np, CK_ALL, 0)) return false;
+    }
     // Derive output basename (no directory, no extension)
     std::string basename = outputPrefix;
     size_t slash = basename.find_last_of("/\\");
@@ -12424,7 +12455,8 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     if (!targetsReachable({op.sourcePid}, "offset")) return false;
     // ★같은 실행의 앞 op 이 더한 솔리드 · 차수를 바꾼 요소는 offset 이 원천으로 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔
     //   split 뒤 「방향에 맞는 면 없음」 rc 1 · refine 뒤 rc 0 다른 층 · hex20 · quad8 뒤 rc 0 — 두 걸음은 2차 원천 거절 rc 1). 더한 셸은 읽는다
-    if (chainRefused("offset", {op.sourcePid}, CK_SOLID, CK_ALL)) return false;
+    //   원천이 앞 op 이 지은 새 파트(주 덱에 없다)면 셸도 찾지 못한다(「Source PID N not found」 대신 · F3-2)
+    if (chainRefused("offset", {op.sourcePid}, baseMesh_.parts.count(op.sourcePid) ? CK_SOLID : CK_ALL, CK_ALL)) return false;
     {   // ★원천이 2차 셸(8 절점 사각 · 6 절점 삼각 — 옛 꼴 삼각 포함)이면 element_type 이 무엇이든 rc 1(사용자 결정 G4 · 2026-12-05). 예전엔 코너만 읽어
         //   1차 층을 지어 원천의 중간절점이 층과 이어지지 않은 덱을 rc 0 으로 냈다(옛 꼴 삼각은 음의 야코비안을 찍고도 rc 0)
         size_t q8 = 0, t6 = 0;
@@ -15164,6 +15196,16 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!op.swapAll && !op.pids.empty() && !targetsReachable(op.pids, "matswap")) return false;
     if (op.swapAll && !targetsReachable({}, "matswap")) return false;
+    // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 카드는 덧붙인 블록에 있다)는 matswap 이 찾지 못한다 — rc 1(사용자 결정 F3-2 (가) ·
+    //   2026-12-12 · 예전엔 「PID N not found in model」 rc 1 · swap_all 은 그 파트를 말없이 빼고 rc 0 — 두 걸음은 바꾼다)
+    {
+        std::set<int> want(op.pids.begin(), op.pids.end());
+        std::set<int> np;
+        auto see = [&](int pid) { if (!baseMesh_.parts.count(pid) && (op.swapAll || want.count(pid))) np.insert(pid); };
+        for (const auto& ae : addedElements_) see(ae.pid);
+        for (const auto& se : addedShellElements_) see(se.pid);
+        if (!np.empty() && chainRefused("matswap", std::vector<int>(np.begin(), np.end()), CK_ALL, 0)) return false;
+    }
     if (!materialsReachable(op.mids, "matswap")) return false;
     // 1. Resolve bundle path relative to configDir
     std::string bundlePath = op.bundleFile;
@@ -15231,12 +15273,13 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
 
     // 6. Scan model for max IDs — 인클루드 파일도 같은 스캐너로 센다(이미 있는 번호를 다시 내지 않게)
     auto scanMax = [&](const char* prefix) {
-        return std::max(mw_scanMaxId(rawLines_, prefix),
-                        inclMax([prefix, this](const std::vector<std::string>& L) { return mw_scanMaxId(L, prefix, mw_cardW(rawLines_, 0)); }));
+        auto sc = [prefix, this](const std::vector<std::string>& L) { return mw_scanMaxId(L, prefix, mw_cardW(rawLines_, 0)); };
+        return std::max({mw_scanMaxId(rawLines_, prefix), inclMax(sc), addedMax(sc)});   // 앞 op 의 덧붙인 카드도(M16)
     };
     // HGID 는 쌓인 묶음까지(첫 묶음만 세던 훑기가 쌓인 이웃의 HGID 를 놓쳐 새 모래시계가 그 번호를 다시 냈다 — 3차 3판 L-10)
     int maxHGID  = std::max({scanMax("*HOURGLASS"), hourglassIdTop(rawLines_),
-                             inclMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); })});
+                             inclMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); }),
+                             addedMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); })});
     int maxLCID  = scanMax("*DEFINE_CURVE");
     // SECID · MID 는 공용 커서(`maxSectionId_` · `maxMaterialId_` — 쌓인 섹션 · 재질 묶음까지 센 값 + 같은 assemble 의 앞 op 이 낸 번호)와
     // 견준다 — 앞 op 이 덧붙인 카드(새 재질 · 섹션)는 아직 rawLines_ 에 없어 이 훑기가 못 본다. 예전엔 offset 이 낸 MID 2 · SECID 2 를 뒤의
@@ -17257,8 +17300,8 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
-    int setCursor = std::max(ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId));
-    int nextCurveId = std::max(ld_findMaxCurveId(rawLines_), inclMax(ld_findMaxCurveId)) + 1;
+    int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
+    int nextCurveId = std::max({ld_findMaxCurveId(rawLines_), inclMax(ld_findMaxCurveId), addedMax(ld_findMaxCurveId)}) + 1;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
 
@@ -17921,9 +17964,9 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
-    int setCursor = std::max(ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId));
-    // 새 접촉 CID 는 덱의 기존 `_ID` CID **위로** 발행한다(단독 contact 와 같은 규율).
-    int nextContactId = std::max(ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId)) + 1;
+    int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
+    // 새 접촉 CID 는 덱의 기존 `_ID` CID **위로** 발행한다(단독 contact 와 같은 규율 · 앞 op 이 덧붙인 접촉도 — M16).
+    int nextContactId = std::max({ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId), addedMax(ct_findMaxContactId)}) + 1;
     std::vector<std::string> insertBlocks;
     int contactCount = 0;
 
@@ -18333,7 +18376,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
     }
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
-    int maxSetNodeId = std::max(bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId));
+    int maxSetNodeId = std::max({bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId), addedMax(bc_findMaxSetNodeId)});   // 앞 op 의 덧붙인 세트도(M16)
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = maxSetNodeId;
     std::vector<std::string> insertBlocks;
@@ -18565,13 +18608,13 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
     }
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
-    int maxSetNodeId = std::max(bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId));
+    int maxSetNodeId = std::max({bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId), addedMax(bc_findMaxSetNodeId)});   // 앞 op 의 덧붙인 세트도(M16)
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = maxSetNodeId;
     // CNRB 의 PID 는 파트 번호와 한 이름공간이다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY — 강체 파트) — 공용 파트 커서로 낸다(3차 3판 L-16).
     // 예전엔 덱의 CNRB 최대값 위로만 내 `*PART` 번호(상자 PID 1)와 겹칠 수 있었다
-    maxPartId_ = std::max({maxPartId_, rbe_findMaxCnrbPid(rawLines_), inclMax(rbe_findMaxCnrbPid)});
-    int nextIcid = std::max(rbe_findMaxIcid(rawLines_), inclMax(rbe_findMaxIcid)) + 1;
+    maxPartId_ = std::max({maxPartId_, rbe_findMaxCnrbPid(rawLines_), inclMax(rbe_findMaxCnrbPid), addedMax(rbe_findMaxCnrbPid)});
+    int nextIcid = std::max({rbe_findMaxIcid(rawLines_), inclMax(rbe_findMaxIcid), addedMax(rbe_findMaxIcid)}) + 1;
     std::vector<std::string> insertBlocks;
     int rbeCount = 0;
     int nodesCreated = 0;
@@ -21375,7 +21418,7 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
 
     ConsoleOutput console;
     // 새 tied 접촉의 CID 는 덱과 인클루드의 기존 `_ID` CID 위로(같은 스캐너)
-    int maxContactId = std::max(ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId));
+    int maxContactId = std::max({ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId), addedMax(ct_findMaxContactId)});   // 앞 op 의 덧붙인 접촉도(M16)
     // 절점 자리는 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M15)
     auto cur = [this](int nid, double& x, double& y, double& z) {
         Vector3D p;
@@ -22898,6 +22941,31 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
             if (up == "*NODE" || up.rfind("*NODE_", 0) == 0) node = true;
         }
         if ((elem || node) && chainRefused("strip", {}, CK_ALL, node ? CK_ALL : 0u)) return false;
+    }
+    // ★같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ · 섹션 사본)도 덱 줄이 아니라 지우지 못한다 — 지울 키워드에 걸리면 rc 1(사용자 결정 F3-2 (가) ·
+    //   2026-12-12 · 예전엔 rc 0 으로 앞 op 의 *MAT · *SECTION · *SET 카드가 남은 덱 — 두 걸음은 지운다)
+    {
+        std::map<std::string, size_t> hit;
+        auto look = [&](const std::string& blk) {
+            const size_t a = blk.find_first_not_of(" \t\r\n");
+            if (a == std::string::npos || blk[a] != '*') return;
+            const std::string up = mg_upper(blk.substr(a, blk.find_first_of(" \t\r\n", a) - a));
+            for (const auto& kw : op.keywords) {
+                std::string k = mg_upper(kw);
+                if (!k.empty() && k[0] != '*') k = "*" + k;
+                if (up.size() >= k.size() && up.compare(0, k.size(), k) == 0 &&
+                    (up.size() == k.size() || up[k.size()] == '_')) { ++hit[up]; break; }
+            }
+        };
+        for (const auto& b : addedKeywordBlocks_) look(b);
+        for (const auto& cp : sectionCopies_) if (!cp.lines.empty()) look(cp.lines.front());
+        if (!hit.empty()) {
+            std::string w;
+            for (const auto& [k, n] : hit) w += (w.empty() ? "" : " · ") + k + " " + std::to_string(n) + " 블록";
+            errorMessage_ = "strip: 같은 실행의 앞 op 이 덧붙인 카드(" + w + ")가 지울 키워드에 걸린다 — strip 은 그 카드를 지우지 못한다. assemble 을 "
+                            "둘로 나눠(앞 산출을 다음 base_model 로) 돌리십시오(사용자 결정 F2-2 · F3-2) — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
     }
 
     // Build uppercase keyword set

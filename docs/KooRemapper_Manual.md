@@ -4371,6 +4371,16 @@ operations:
   남은 strip · 옛 20 절점 카드가 묻은 generate 상자)을 내거나 엉뚱한 글로 멈췄습니다(`Part 1 not found for restack` · `Part 3 not found for
   indent`). 표의 180 칸은 이제 모두 두 걸음과 같거나 정직한 종료 코드 1 입니다(종료 코드 0 으로 다른 칸 0 · 예전 59 칸). 회귀
   `test_chain_more_ops.py`.
+  **앞 op 이 지은 새 파트**(offset 의 새 층처럼 주 덱 `*PART` 에 없는 PID)를 대상으로 받는 op 도 같은 표(72 칸)로 쟀습니다 — 그 파트를 찾지
+  못하는 formstrain · matswap(`swap_all` 이면 말없이 빼던 것도) · iga · offset(원천)은 F2-2 글로 종료 코드 1 이고(예전엔 `target PID 10 not found` ·
+  `PID 10 not found in model` · `part 10 has no elements` · `Source PID 10 not found` 로 멈추거나 iga 가 솔리드 층에 종료 코드 0 으로 다른 박스),
+  squeeze · indent · bend · wrap 은 새 솔리드 파트를 읽어 두 걸음과 같습니다. strip 은 앞 op 이 덧붙인 카드(`*MAT` · `*SECTION` · `*SET` 블록 ·
+  섹션 사본)가 지울 키워드에 걸리면 종료 코드 1 입니다(`strip: 같은 실행의 앞 op 이 덧붙인 카드(*MAT_ELASTIC 1 블록)가 지울 키워드에 걸린다 — …` ·
+  예전엔 그 카드가 남은 덱을 종료 코드 0).
+  **덧붙인 카드의 번호도 셉니다**(2026-12-12 · δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 세트 · 곡선 · 접촉 · ICID ·
+  모래시계 번호 커서가 같은 실행의 앞 op 이 덧붙인 카드(offset 의 tied 세트 · 접촉, restack 의 셸 계면 세트 …)의 번호 위에서 냅니다. 이 전 판은 덱
+  줄 · 인클루드만 세어 offset(셸 · tied)의 `*SET_SEGMENT` 1 · 2 를 뒤 contact · load 가 다시 냈습니다(종료 코드 0 — 같은 번호의 세트 두 벌 ·
+  되읽기 strict 종료 코드 1 · 두 걸음은 3 · 4). 회귀 `test_added_card_ids.py`.
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).

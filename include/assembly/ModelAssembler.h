@@ -542,6 +542,9 @@ private:
     // 같은 스캐너를 인클루드 파일마다 돌린 최대값(인클루드가 없으면 0) — op 안에서 따로 세는 지역 커서용.
     // 이 실행이 덧붙인 덱(`addedDecks_`)도 센다(2026-11-08).
     int inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
+    // 같은 스캐너를 같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — offset 의 tied 세트 · 접촉, restack 의 세트 …)에 돌린 최대값(없으면 0 ·
+    //   δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 지역 번호 커서가 그 카드의 번호를 다시 내지 않게
+    int addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
     // 덱 머리에 넣을 $ KOOREMAPPER-PIDREF 블록(발견이 없으면 빈 문자열)
     std::string buildPidRefHeaderBlock() const;
     std::vector<PidRefFinding> pidRefFindings_;
