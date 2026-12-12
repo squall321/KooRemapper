@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 출력기가 새로 쓰는 고정폭 카드가 80열·10칸 경계를 지키는가 — TIED 접촉 카드 2 와 DR 종료 카드
+# 출력기가 새로 쓰는 고정폭 카드가 80열·10칸 경계를 지키는가 — TIED 접촉 카드 2(czm_auto 의 VC 포함)와 DR 종료 카드
 """카드 80열 · 칸 경계 (2026-11-03).
 
 왜 이 시험이 있나.
@@ -16,6 +16,10 @@
     **op 이 쓴 줄**(입력에 없던 줄)이 80열을 넘지 않는다.
   · 접촉 카드 2 의 71~80열(DT)이 1e20 으로 읽힌다.
   · DR 종료 카드 — ENDTIM 0 · ENDMAS 1e20 · NOSOL 0(정수).
+  · czm_auto 의 VC(2026-12-12) — 셈한 VC(예 3.36146e-05 · 11 자)를 `setw(10)` 으로 써 카드 2 가 81 열이었다. LS-DYNA 는 VC 칸
+    (31~40열)을 `3.36146e-0`(= 3.36 — 10⁵ 배)으로 읽고 뒤 칸(VDC · PENCHK · BT · DT)이 한 자씩 밀린다(DT 71~80열 `0   1.0E+2`).
+    셸 층이 점탄성인 restack 과 저장소 예제 b7_czm 의 카드 2 가 80 열 안이고 VC 칸이 셈 값으로 읽히는지 본다. 사용자가 준
+    FS · FD(czm_normal · czm_shear)도 같은 길로 쓰여 7 자리 넘는 값이 넘쳤다 — 같이 본다.
 
 usage: test_card_80col.py <KooRemapper 바이너리>
 """
@@ -85,6 +89,19 @@ def cards(path, prefix):
     return out
 
 
+def vc_formula(g, beta, t, h):
+    """czm_auto 의 VC 셈(restack_guide.md 「계산 체인」) — Prony 항 하나(g · β), 층 두께 t [mm], 낙하 높이 h [mm]."""
+    import math
+    v = math.sqrt(2.0 * 9810.0 * h)
+    w = 2.0 * math.pi * v / t
+    wt = w / beta
+    return g * wt / (1.0 + wt * wt) / (w * t)
+
+
+def close(a, b, rel=1e-4):
+    return a is not None and (a == b if b == 0 else abs(a - b) <= rel * abs(b))
+
+
 def restack_yaml(mode):
     def layer(title, t, mid, e, shell=False):
         return ("      - title: %s\n        thickness: %s\n%s        num_elements: 1\n"
@@ -125,6 +142,44 @@ def main():
             if check("A-%s restack rc 0" % mode, rc == 0, log[-300:]):
                 check_contact("A-%s" % mode, os.path.join(d, "rs_%s.k" % mode),
                               [os.path.join(d, "base_model.k")], kw)
+
+        print("[D czm_auto — 셸 층 점탄성의 VC 가 10 칸(31~40열)에 든다]")
+        kw = "*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE"
+        y = restack_yaml("czm").replace("output: rs_czm", "output: rs_auto").replace(
+            "interface_contact: czm\n", "interface_contact: czm_auto\n    drop_height: 1000.0\n").replace(
+            "          *MAT_ELASTIC_TITLE\n          SKIN\n                   8 7.850E-09 3.000E+03 3.000E-01       0.0       0.0       0.0\n",
+            "          *MAT_VISCOELASTIC_TITLE\n          SKIN\n                   8 1.100E-09 8.000E+02 1.000E+02 1.000E+01 1.000E+04\n")
+        open(os.path.join(d, "rs_auto.yaml"), "w").write(y)
+        rc, log = run(d, "assemble", "rs_auto.yaml")
+        if check("D-1 restack czm_auto(셸 층 *MAT_VISCOELASTIC) rc 0", rc == 0 and "*MAT_VISCOELASTIC_TITLE" in y, log[-300:]):
+            out = os.path.join(d, "rs_auto.k")
+            check_contact("D-1", out, [os.path.join(d, "base_model.k")], kw)
+            want = vc_formula(90.0, 1.0e4, 0.2, 1000.0)
+            bad = [b[1] for b in cards(out, kw) if len(b) < 2 or not close(num(fld(b[1], 3)), want)]
+            check("D-1 ★카드 2 의 VC(31~40열)가 셈 값 %.6g 으로 읽힌다" % want, not bad, bad[:1])
+        y = restack_yaml("czm").replace("output: rs_czm", "output: rs_big").replace(
+            "czm_normal: 50.0\n    czm_shear: 30.0\n", "czm_normal: 0.0000123456\n    czm_shear: 123456789.0\n")
+        open(os.path.join(d, "rs_big.yaml"), "w").write(y)
+        rc, log = run(d, "assemble", "rs_big.yaml")
+        if check("D-3 restack czm(czm_normal 1.23456e-05 · czm_shear 1.23456789e+08) rc 0", rc == 0 and "123456789.0" in y, log[-300:]):
+            out = os.path.join(d, "rs_big.k")
+            check_contact("D-3", out, [os.path.join(d, "base_model.k")], kw)
+            bad = [b[1] for b in cards(out, kw)
+                   if len(b) < 2 or not close(num(fld(b[1], 0)), 1.23456e-05) or not close(num(fld(b[1], 1)), 1.23456789e+08)]
+            check("D-3 ★카드 2 의 FS · FD(1~20열)가 YAML 값으로 읽힌다", not bad, bad[:1])
+        os.makedirs(os.path.join(d, "b7"))
+        for n in ("simplebox.yaml", "b7_czm.yaml"):
+            shutil.copy(os.path.join(EX, "assemble_display", n), os.path.join(d, "b7"))
+        rc0, _ = run(os.path.join(d, "b7"), "assemble", "simplebox.yaml")
+        rc, log = run(os.path.join(d, "b7"), "assemble", "b7_czm.yaml")
+        if check("D-2 저장소 예제 b7_czm rc 0", rc0 == 0 and rc == 0, log[-300:]):
+            out = os.path.join(d, "b7", "b7_czm.k")
+            check_contact("D-2", out, [os.path.join(d, "b7", "simplebox.k")], kw)
+            # 접촉 여섯의 VC — 셸 층 PSA4 둘 · PSA5 둘 · BarrierPI(탄성 — 0) · PSA6(2026-12-05 판이 셈한 값 · 11 자로 넘쳐 쓰였다)
+            want = [3.36146e-05, 3.36146e-05, 2.01698e-05, 2.01698e-05, 0.0, 2.15144e-05]
+            got = [num(fld(b[1], 3)) if len(b) > 1 else None for b in cards(out, kw)]
+            check("D-2 ★카드 2 의 VC(31~40열) 여섯이 셈 값으로 읽힌다", len(got) == 6 and all(close(a, b) for a, b in zip(got, want)),
+                  (got, want))
 
         print("[B offset — 셸 층 + tied 묶음 접촉]")
         os.makedirs(os.path.join(d, "off"))

@@ -5453,6 +5453,14 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     bool useCzm    = (op.interfaceContact == "czm" || op.interfaceContact == "czm_auto");
     bool useCzmAuto = (op.interfaceContact == "czm_auto");
 
+    // 10 칸에 맞춘 수 — setw(10) 은 넘치는 글을 자르지 않는다. czm_auto 의 VC(예 3.36146e-05 · 11 자)가 넘쳐 카드 2 가 81 열이 되고
+    // LS-DYNA 는 VC 칸(31~40열)을 3.36146e-0(10⁵ 배)으로, 뒤 칸은 한 자씩 밀려 읽었다(DT 71~80열 「0   1.0E+2」 · 2026-12-12). FS · FD 도
+    // 같은 길이다. 칸에 드는 글은 예전 그대로 둔다
+    auto fit10 = [](double v) {
+        std::ostringstream o;
+        o << std::setw(10) << v;
+        return o.str().size() <= 10 ? o.str() : formatRealField(v, 10);
+    };
     // fs/fd/vc: per-interface values resolved from layer overrides + restack defaults
     auto writeContactCard = [&](int ssid, int msid, double fs, double fd, double vc) {
         std::ostringstream ct;
@@ -5466,8 +5474,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
            << "         0         0         0         0         1         1\n";
         ct << "$#       fs        fd        dc        vc       vdc    penchk        bt        dt\n";
         if (useCzm) {
-            ct << std::setw(10) << fs << std::setw(10) << fd
-               << "       0.0" << std::setw(10) << vc
+            ct << fit10(fs) << fit10(fd)
+               << "       0.0" << fit10(vc)
                << "       0.0         0       0.0   1.0E+20\n";   // DT 는 10칸 — 80열 밖은 버려진다(R16)
         } else {
             ct << "       0.0       0.0       0.0       0.0       0.0         0       0.0   1.0E+20\n";
