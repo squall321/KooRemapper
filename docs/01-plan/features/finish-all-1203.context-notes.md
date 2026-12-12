@@ -501,3 +501,11 @@
   test_rule5_the_first_condition_needs_a_new_key_row_that_holds_the_key[tomb · hidden · deprecated · merged · alive_other] — 시작 판 3 빨강 → 초록
   · 변이 4/4(① 을 아무 행에 · 그만 쓴 행도 가림 · 자취 행 안 걷음 · 합쳐진 무덤도 안 가림). 글 — `_rekey` 머리글 · 15절 ① · 키트 알림 글 §5-1 첫째
   조건 · 표 줄(StepForge `_get` 은 지운 행도 돌려준다 — 그쪽엔 남는다) · §5-2 (자).
+- Z2(이 줄과 같은 커밋 · 결정 Q2 (나) 「자동 잇기가 기계 선이 있는 판의 과제 행도 본다 — 그 과제(B)가 리포트의 이름(A)을 옛 식별자로 지니고 그
+  선을 이은 때가 B 가 지금 key 를 얻은 때보다 앞이면, 짝이 다른 것(A → D)을 가리켜도 B 쪽으로 푼다(새 칸 · 마이그레이션 없음 — 이름 바뀜을 받은 뒤
+  「A」 가 B 로 풀리던 동안 이은 선은 못 가른다)」) — `_link_state` 가 짝 쪽 규칙(D4 · D4 테두리)이 서지 않은 기계 선에 대해 선이 있는 판의
+  과제(판 key 의 마지막 @ 앞)의 허브 행을 읽어 리포트의 이름이 그 행의 previous_keys 에 있고 linked_at 이 그 행의 keyed_at(비면 synced_at — 짝
+  쪽의 받은 때 대신과 같은 너그러움)보다 앞이면 rename_side 를 그 과제로 둔다(자동 잇기 · 미리 보기의 kept_merged 셈이 같은 판정을 쓴다). 시험
+  test_auto_linking_keeps_a_report_on_the_rename_when_the_reuse_renames_again[new_a · x_to_a · linked_after_rename(「못 가른다」 테두리 — D 로
+  간다)] · test_auto_linking_follows_a_new_report_name_that_the_rename_never_had(변이가 살아남아 더함) — 시작 판 2 빨강 → 초록 · 변이 2/2(때 조건
+  · 옛 식별자 조건). 글 — `_link_state` · `auto_link_tasks` 머리글 · 키트 알림 글 §5-2 (라).

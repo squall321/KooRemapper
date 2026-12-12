@@ -2257,3 +2257,68 @@ async def test_a_relink_after_a_code_change_stays_on_the_rename_side(db):
         assert await _linked(db, r.id) == [f"{b}@pv1"] and got["linked"] == 1, ("다시 잇기가 다시 쓴 A 로 갔다", got)
     finally:
         await db.rollback()
+
+
+@pytest.mark.parametrize("line", ["new_a", "x_to_a", "linked_after_rename"])
+async def test_auto_linking_keeps_a_report_on_the_rename_when_the_reuse_renames_again(db, line):
+    """원래 A 의 리포트(글자 「A」 · 기계 선)가 A@dv1 → A → B 를 받고 반영으로 B@dv1 → 허브가 A 를 다시 쓴다(`new_a` 새 객체 · `x_to_a` X → A)
+    → 다시 쓴 A 가 또 D 로 바뀐다 — 짝 장부는 옛 key 하나에 한 줄이라 A → D 가 A → B 를 덮는다. 자동 잇기가 기계 선이 있는 판의 과제 행(B)도
+    보아, B 가 리포트의 이름 A 를 옛 식별자로 지니고 그 선을 이은 때가 B 가 지금 key 를 얻은 때보다 앞이면 B 쪽으로 푼다 — 리포트는 B@dv1 에
+    남는다(사용자 결정 12-12 Q2 Z2 · 예전엔 D 로 되가져갔다 — 적대 검토 Z2). `linked_after_rename` 은 결정 문장의 테두리 — 이름 바뀜을 받은 뒤
+    「A」 가 B 로 풀리던 동안 이은 선은 B 가 key 를 얻은 뒤에 이은 것이라 못 가르고, 짝(A → D)을 따라 D 로 다시 잇는다(「못 가른다」)."""
+    t = ulid.new().str.lower()
+    a, b, d, x = f"ZA-{t}", f"ZB-{t}", f"ZD-{t}", f"ZX-{t}"
+
+    async def hub(*rows):
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+
+    try:
+        _, s = await _owner(db)
+        await hub({"key": a, "label": f"과제 {a}"}, {"key": x, "label": f"과제 {x}"})
+        r = await _rep(db, s, project=a, code="dv1")
+        if line != "linked_after_rename":
+            assert (await onto.link_from_eng_meta(db, r)).get("key") == f"{a}@dv1"
+        await hub({"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        if line == "linked_after_rename":
+            assert (await onto.link_from_eng_meta(db, r)).get("key") == f"{b}@dv1", "「A」 가 B 로 풀리던 때 잇는다"
+        assert await _linked(db, r.id) == [f"{b}@dv1"]
+        if line == "x_to_a":
+            await hub({"key": a, "label": f"X 였던 {a}", "renamed_from": x, "previous_keys": [x], "updated_at": "T3"})
+        else:
+            await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})
+        await onto.auto_link_tasks(db, report_ids=[r.id])
+        assert await _linked(db, r.id) == [f"{b}@dv1"], "다시 쓴 A 가 나타난 뒤에도 B 에 남는다(D4 테두리)"
+        await hub({"key": d, "label": "다시 쓴 A 가 D 로", "renamed_from": a,
+                   "previous_keys": [*([x] if line == "x_to_a" else []), a], "updated_at": "T4"})
+        await onto.reflect_after_sync(db)
+        got = await onto.auto_link_tasks(db, report_ids=[r.id])
+        want = f"{d}@dv1" if line == "linked_after_rename" else f"{b}@dv1"
+        assert await _linked(db, r.id) == [want], (line, got)
+    finally:
+        await db.rollback()
+
+
+async def test_auto_linking_follows_a_new_report_name_that_the_rename_never_had(db):
+    """원래 A 의 리포트가 반영으로 B@dv1 에 간 뒤 리포트의 과제명이 Q(다른 허브 과제)로 고쳐지면 자동 잇기는 Q@dv1 로 다시 잇는다 — B 쪽으로 푸는
+    것은 B 가 리포트의 이름을 옛 식별자로 지닐 때뿐이다(사용자 결정 12-12 Q2 Z2 의 「그 과제(B)가 리포트의 이름(A)을 옛 식별자로 지니고」)."""
+    t = ulid.new().str.lower()
+    a, b, q = f"ZA-{t}", f"ZB-{t}", f"ZQ-{t}"
+
+    async def hub(*rows):
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+
+    try:
+        _, s = await _owner(db)
+        await hub({"key": a, "label": f"과제 {a}"}, {"key": q, "label": f"과제 {q}"})
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r)).get("key") == f"{a}@dv1"
+        await hub({"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        assert await _linked(db, r.id) == [f"{b}@dv1"]
+        await db.execute(update(ImpactReport).where(ImpactReport.id == r.id).values(
+            eng_meta={"project": q, "dev_revision": {"code": "dv1"}}))
+        got = await onto.auto_link_tasks(db, report_ids=[r.id])
+        assert await _linked(db, r.id) == [f"{q}@dv1"], got
+    finally:
+        await db.rollback()
