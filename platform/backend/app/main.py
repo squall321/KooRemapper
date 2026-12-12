@@ -243,9 +243,18 @@ def _mount_frontend_if_configured(app: FastAPI) -> None:
                  "message": f"API endpoint not found: /{full_path}", "errors": None},
                 status_code=404,
             )
-        candidate = dist_path / full_path
-        if candidate.is_file():
-            return FileResponse(candidate)
+        # ★dist 밖은 내주지 않는다(12-12 긴급 고침 · 보안 검토 R1). full_path 는 uvicorn 이 %XX 만 푼 글이라 `%2F` 는 `/` 가 되고
+        #   점 마디(..)는 아무도 정리하지 않으며, `/` 로 시작하면 pathlib 이 앞(dist)을 버린다 — `/%2Fetc%2Fhostname` · `//etc/hostname` ·
+        #   `/../../x` 가 dist 밖 파일을 냈다(06-17 부터). 뿌리와 후보를 둘 다 풀어(resolve — 링크까지) dist 안 파일일 때만 내고 아니면
+        #   index 다(저장소의 `storage.resolve_within` · `abs_path` 와 같은 검사). NUL 이 든 길은 풀기가 ValueError, 너무 긴 이름은 stat 이
+        #   OSError 다 — 파일이 아니므로 index.
+        try:
+            root = dist_path.resolve()
+            candidate = (root / full_path).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                return FileResponse(candidate)
+        except (OSError, ValueError, RuntimeError):
+            pass
         return _index_for(request)
 
     logger.info("Serving frontend dist from %s", dist_path)
