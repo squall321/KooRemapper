@@ -190,6 +190,11 @@ def _parity() -> list[dict]:
     pytest.fail("routes.py 에서 _PARITY 를 못 읽었다")
 
 
+# web true 줄의 note 가 웹 화면이 없다고 말하는 꼴 — 「웹 화면은 아직 없습니다」 · 「웹 화면에는 없습니다」 · 「웹 화면이 없」 · 「웹 화면엔 없」
+# (끝맺음 · 조사가 바뀌어도 잡는다 — 콘솔 검토 T3 · 12-12. 예전엔 「웹 화면은 아직 없」 하나로만 견줬다)
+_NO_WEB_NOTE = re.compile(r"웹\s*화면(?:은|는|이|에는|엔|에서는)?\s*(?:아직\s*)?없")
+
+
 def _console_source() -> str:
     return "\n".join(f.read_text(encoding="utf-8") for f in (FRONT / "src").rglob("*.ts*") if ".test." not in f.name)
 
@@ -202,8 +207,8 @@ def test_system_parity_web_column_matches_the_map():
     bad = []
     for r in rows:
         feat, note = r["feature"], r.get("note") or ""
-        if r["web"] and "웹 화면은 아직 없" in note:
-            bad.append(f"{feat}: web true 인데 note 가 「웹 화면은 아직 없다」 고 한다")
+        if r["web"] and _NO_WEB_NOTE.search(note):
+            bad.append(f"{feat}: web true 인데 note 가 웹 화면이 없다고 한다 — {_NO_WEB_NOTE.search(note).group(0)!r}")
         if feat in PARITY_FIELDS:
             shown = [f for f in PARITY_FIELDS[feat] if f in console]
             if shown != (list(PARITY_FIELDS[feat]) if r["web"] else []):
@@ -214,6 +219,8 @@ def test_system_parity_web_column_matches_the_map():
             if r["mcp"]:
                 bad.append(f"{feat}: mcp 가 true 인데 도구를 적지 않았다")
             continue
+        if r["mcp"] is not True:            # 도구를 적은 줄은 MCP 로 된다(콘솔 검토 T3 — 예전엔 mcp 칸을 보지 않았다)
+            bad.append(f"{feat}: MCP 도구 {tools} 가 있는데 mcp 가 {r['mcp']!r} 이다")
         unknown = [t for t in tools if t not in entries]
         if unknown:
             bad.append(f"{feat}: 대응표에 없는 도구 {unknown}")
