@@ -305,6 +305,8 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     조건으로도 못 가르는 꼴은 `docs/requests/sp-kit-rule5-key-reuse-1204.md` 에 적어 두었다.
     """
     moved = kept = taken = 0
+    took: dict[str, datetime] = {}    # ② 로만 남긴 옛 key → 다시 쓴 객체가 그 행을 덮은 때(앞선 트랜잭션에서 맞춘 쪽) — 짝의 처음 받은 때로 쓴다
+    begun: datetime | None = None
     has_new = (await db.execute(select(OntoObject.id).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).first() is not None
     held = (await db.execute(select(OntoObject).where(
@@ -323,6 +325,11 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
             kept += 1                 # 다른 객체다 — 행도 선도 그대로 둔다
             if not has_new and got is not None and old in got:
                 taken += 1            # ② 로만 남겼다 — 그 행에 매달린 원래 객체의 선을 처음부터 받아 맞춘다
+                # 그 행을 덮은 쪽을 앞선 트랜잭션에서 맞췄으면(쪽마다 굳히는 받기의 앞 쪽) 그때부터 거울의 이 key 는 다시 쓴 객체였다 — 짝의
+                # 처음 받은 때를 그때로 둔다(`_record_pairs` — 사용자 결정 12-12 Q3 W3)
+                begun = begun or (await db.execute(select(func.now()))).scalar_one()
+                if obj.synced_at is not None and obj.synced_at < begun:
+                    took[old] = obj.synced_at
             continue
         history |= set(obj.previous_keys or [])
         obj.key = key
@@ -344,7 +351,7 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     # 고쳐 쓰기가 다른 것의 짝 X → A 를 X → B 로 바꾸거나, 다른 것의 이름 바뀜이 된 짝을 다시 셌다)
     fresh = [o for o in olds if o not in held_prev]
     if fresh:
-        await _record_pairs(db, type_slug, key, olds, fresh, history, got)
+        await _record_pairs(db, type_slug, key, olds, fresh, history, got, took)
     return moved, kept, taken
 
 
@@ -411,7 +418,7 @@ def _restamp_before_commit(session) -> None:
 
 
 async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: list[str], history: set[str],
-                        got: Mapping[str, list[str]] | None) -> None:
+                        got: Mapping[str, list[str]] | None, took: Mapping[str, datetime] | None = None) -> None:
     """옛 → 새 짝을 `onto_previous_keys` 에 적는다(규칙 5 · 층 2 가 다른 곳에 남은 옛 값을 푼다).
 
     짝의 `seen_at` 은 **처음 받은 때**다 — 층 2 가 우리 개정 · 별칭 · 다리 사람 선 가운데 이보다 먼저 지금 key 를 얻은 것만 옮긴다(사용자
@@ -421,6 +428,11 @@ async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: li
     ★한 받기 안에서 옛 key 가 같은 받기의 앞 쪽에서 받은 다른 행의 새 key 이면(X → A 를 받은 뒤 A → B 가 온다) 이 짝을 그 짝보다 **먼저**
     둔다 — 그 짝의 처음 받은 때 바로 앞으로 찍는다(사용자 결정 12-05 D1). 반영은 받은 차례로 옮기므로 A → B 가 먼저 돌아야 X 의 것이 A 로
     올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `_rename_order` 가 맞춘다(받기는 그 차례로 행마다 옮기고 적용한다).
+    ★쪽 경계 꼴 — 옛 key 의 행을 이번 받기의 앞선 트랜잭션(쪽마다 굳히는 받기의 앞 쪽)에서 다시 쓴 객체가 덮어 ② 로만 남겼으면(`took` — 옛 key →
+    그 쪽을 맞춘 때) 그때가 거울의 그 key 가 원래 것을 뜻하지 않게 된 때다 — 짝의 처음 받은 때를 그때로 찍고 굳을 때 다시 찍지 않는다(사용자
+    결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에 정한 판은 A 에 남긴다」 — 예전엔 뒤 쪽을 받은 때로 찍어 두 쪽 사이에
+    다시 쓴 A 로 정한 판 · 별칭 · 다리 사람 선이 B 로 갔다). 앞 쪽을 맞춘 때(`synced_at` — 앱 시계 · 같은 박스)와 그 쪽이 굳은 때 사이에 정한
+    것은 A 에 남는다(몇 ms). 같은 트랜잭션에서 덮었으면(같은 쪽 · 한 트랜잭션 받기 — 다시 쓴 A 가 아직 남에게 안 보인다) 예전대로 찍는다.
     ★지금으로 찍은 짝은 그 트랜잭션이 굳기 바로 앞에 한 번 더 찍는다(`_restamp_before_commit` — 그 창에 옛 key 로 확정한 것도 따라간다)."""
     have = {o: (k, at) for o, k, at in (await db.execute(select(
         OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
@@ -434,6 +446,8 @@ async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: li
                 OntoPreviousKey.old_key.in_(list(got[old]))))).scalar_one_or_none()
             if first is not None:
                 stamp, fresh_stamp = first - timedelta(microseconds=1), False
+        if fresh_stamp and took and old in took:
+            stamp, fresh_stamp = took[old], False
         was = have.get(old)
         if was is None or not (was[0] == key or was[0] in olds):
             if fresh_stamp:

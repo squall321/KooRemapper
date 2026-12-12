@@ -959,6 +959,59 @@ async def test_a_revision_and_an_alias_confirmed_while_the_receive_is_open_follo
 
 
 
+@pytest.mark.parametrize("when", ["between_pages", "before_pages", "same_transaction"])
+async def test_a_revision_named_after_the_reuse_page_settled_stays_with_the_reuse(db, when):
+    """쪽 경계 꼴 — 쪽마다 굳히는 받기의 앞 쪽에 다시 쓴 A(원래 A 의 행을 덮는다), 뒤 쪽에 B(옛 A). 두 쪽의 굳힘 사이에(`between_pages`) 사람이
+    A 로 정한 판 · 별칭은 그때 거울의 A 가 이미 다시 쓴 A 라 그것의 것으로 남는다 — 짝 A → B 의 처음 받은 때를 다시 쓴 A 가 원래 A 의 행을 덮은
+    때(앞 쪽을 맞춘 때)로 두므로 반영이 그 뒤의 것을 옮기지 않는다(사용자 결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에
+    정한 판은 A 에 남긴다」 — 예전엔 뒤 쪽의 짝이 그때를 받은 때로 찍어 B 로 옮겼다). 대조 — 앞 쪽 전에 정한 것(`before_pages`)은 원래 A 의
+    것이라 B 로 가고, 두 쪽을 한 트랜잭션에서 받는 동안(`same_transaction` — 다시 쓴 A 가 아직 남에게 안 보인다) 정한 것은 원래 A 를 보고 정한
+    것이라 B 로 간다(굳을 때 다시 찍기 — RVQ3)."""
+    from app.database import SessionLocal
+    t = _tag()
+    a, b, word = f"WA-{t}", f"WB-{t}", f"ww {t}"
+    rep = _report(project=a, code="dv1")
+
+    async def decide():
+        async with SessionLocal() as s:
+            await _rev(s, rep, a, "dv1")
+            assert (await onto.confirm_alias(s, alias=word, key=a, by="t@x"))["ok"]
+            await s.commit()
+
+    try:
+        await _task(db, a)
+        await db.commit()
+        if when == "before_pages":
+            await decide()
+        async with SessionLocal() as pull:
+            got: dict = {}
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [{"key": a, "label": "다시 쓴 A", "status": "active",
+                                                            "updated_at": "2026-12-04T02:00:00Z"}], got=got)
+            if when != "same_transaction":
+                await pull.commit()                             # 앞 쪽 굳힘 — 이제 거울의 A 는 다시 쓴 A 다
+            got[a] = []
+            if when != "before_pages":
+                await decide()                                  # 창 — 사람이 A 로 판 · 별칭을 정한다
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [{"key": b, "label": "원래 A", "status": "active",
+                                                            "updated_at": "2026-12-04T03:00:00Z", "renamed_from": a,
+                                                            "previous_keys": [a]}], got=got)
+            await pull.commit()                                 # 뒤 쪽 굳힘
+        async with SessionLocal() as s:
+            await onto.reflect_after_sync(s)
+            await s.commit()
+        want = a if when == "between_pages" else b
+        async with SessionLocal() as s:
+            assert (await _on(s, rep.id), await _alias_key(s, word)) == ([f"{want}@dv1"], want), when
+    finally:
+        await db.rollback()
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoRelation).where(or_(OntoRelation.dst_key.like(f"%{t}%"), OntoRelation.src_key == rep.id)))
+            await s.execute(delete(OntoAlias).where(OntoAlias.alias == word))
+            await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.like(f"%{t}%")))
+            await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
+            await s.commit()
+
+
 class _QuietHub:
     """허브를 부르는 척만 하는 손님(받기 `sync_all` 을 바꾼 시험용) — 부를 때마다 `_CommitBeforeCall` 이 먼저 커밋한다."""
     page_size = 100

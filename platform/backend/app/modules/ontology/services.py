@@ -1667,7 +1667,8 @@ async def current_key(db, type_slug: str, key: str) -> str:
 
 async def renames(db, type_slug: str, keys=None) -> dict[str, tuple[str, datetime]]:
     """그 타입의 이름 바뀜 짝 — 옛 key → (지금 key, 우리 박스가 그 이름 바뀜을 **처음 받은 때** — `sp_core._rekey`). `keys` 를 주면 그 옛
-    key 만.
+    key 만. 쪽 경계 꼴(앞 쪽에서 다시 쓴 것이 옛 key 의 행을 덮었다)의 그 때는 그 앞 쪽을 맞춘 때다(사용자 결정 12-12 W3 — 두 쪽 사이에
+    그 key 로 정한 것은 다시 쓴 것의 것 · `sp_core._record_pairs`).
 
     `renamed_keys` 와 달리 **가리지 않는다** — 허브가 옛 key 를 다시 썼어도 이름 바뀜은 있다. 그 옛 key 에 매달린 우리 것(과제의 개정 · 별칭 ·
     코어 객체를 끝으로 한 리포트의 다리 사람 선)은 이 때로 가른다(사용자 결정 12-04 「판이 만들어진 때로 가른다」 · 사람 선은 「같은 규칙으로」)
