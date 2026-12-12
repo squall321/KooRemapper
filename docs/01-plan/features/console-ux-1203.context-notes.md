@@ -415,6 +415,9 @@
   localhost 밖)에서는 sandbox 와 무관하게 `navigator.clipboard` 가 없어 리포트의 복사는 말없이 아무 일도 안 한다(리포트에 catch 없음) — 화면
   글은 「…「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다」 로 두 문맥 모두에서 참인 한 문장. e2e test_report_sandbox ① 복사 ②
   알림 ③ 토큰 막힘 ④ 읽기 막힘(변이 6/6 — allow 빼기 · allow-modals 빼기 · clipboard-read 더하기 · allow-same-origin 셋).
+  - ⚠ 12-12 바뀜 — allow-modals 는 알림(alert)만이 아니라 손짓 없는 확인(confirm) · 입력(prompt) 창도 열어, 동료가 심은 리포트가 콘솔 위에
+    「다시 로그인하십시오」 꼴로 값을 받아 낼 수 있었다(콘솔 검토 D1). 사용자 결정 12-12 「뺀다」 로 뺐다 — 셋 다 조용히 버려지고 webm 저장은
+    된다(16절).
   - 못 잰 것 — Firefox · Safari, 실제 깊은 리포트 표본(함수 복제로 잼), 포털 게이트웨이의 Permissions-Policy 머리.
   - 범위 밖 관찰(고치지 않음) — 토큰 화면 「복사」 가 보안 문맥 밖에서 TypeError(화면 말 없음), 깊은 리포트 생성기 `svCopyOutput` 의
     `event.target` 결함(KooD3plotReader), 구면 리포트 `reCopyYAML` 에 catch 없음, 깊은 리포트의 `target="_blank"` 상대 링크는 blob 틀에서 죽은 링크.
