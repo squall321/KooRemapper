@@ -732,7 +732,8 @@ export async function reportPartSeries(
  *
  * ⚠ 이 주소는 **sandbox 를 건 iframe 으로만** 연다(ReportsPanel 의 ReportHtmlFrame — `allow-scripts allow-downloads allow-modals`,
  * allow-same-origin 없이). blob 주소는 콘솔과 같은 원천이라 sandbox 없이 열면 리포트 안 스크립트가 localStorage 의 로그인 토큰과 부모 창에
- * 닿는다(검토 12-04 — 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다. */
+ * 닿는다(검토 12-04 — 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다.
+ * 그리고 틀에 붙인 직후 거둔다 — 살아 있는 주소를 새 탭에 열면 sandbox 없이 콘솔 원천에서 돈다(12-12 긴급 고침 · ReportsPanel). */
 export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Promise<string> {
   try {
     const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
