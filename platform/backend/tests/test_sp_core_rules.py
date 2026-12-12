@@ -1571,11 +1571,14 @@ async def test_rule16_a_requested_type_the_hub_does_not_publish_is_skipped_with_
     assert "없는타입" in got["skipped"] and slug in got["types"]
 
 
-@pytest.mark.parametrize("offered", [None, "2026-11-28", "same", "2099-01-01"])
+@pytest.mark.parametrize("offered", [None, "2026-11-28", "same", "2099-01-01", " 2099-01-01 ", "unknown", "2026-12-6",
+                                     "2099-01-01T00:00:00Z"])
 async def test_a_newer_kit_the_hub_hands_out_is_noted_and_the_pull_goes_on(db, slug, offered):
     """키트 2026-12-06 — 카탈로그의 `kit_version`(허브가 나눠 주는 연동 키트의 판)이 우리가 받은 판보다 새것이면 실행 알림에 한 줄 적고
     받기는 그대로 한다(지시서 §5.2 · UPGRADE.md 「2026-11-28 판에서 올릴 때」 B). 같은 판 · 옛 판 · 그 칸이 없는 옛 허브(SP 0.4.113
-    까지)면 아무것도 적지 않는다."""
+    까지)면 아무것도 적지 않는다. ★앞뒤 공백을 떼고 YYYY-MM-DD 꼴일 때만 견준다 — 허브는 키트 판을 못 읽으면 "unknown" 을 내는데 글자로
+    견주면 어느 날짜보다 커서 거짓 「새 판」 알림이 섰다. 날짜 꼴이 아닌 값(unknown · 자리를 안 채운 날짜 · 시각 붙은 값)은 알리지 않는다
+    (사용자 결정 12-12 Q4 — StepForge 와 같다)."""
     from app.runner.sp_core import KIT_VERSION
     cat = {"system": "h", "revision": "r1", "as_of": "T0",
            "types": [{"slug": slug, "label": slug, "count": 1, "properties": [], "relations": []}]}
@@ -1585,7 +1588,7 @@ async def test_a_newer_kit_the_hub_hands_out_is_noted_and_the_pull_goes_on(db, s
     await db.commit()
     assert got["result"] == "ok" and got["problems"] == [] and set(await _objects(db, slug)) == {"A"}, got
     said = [n for n in got["notes"] if "연동 키트" in n]
-    if offered == "2099-01-01":
+    if offered in ("2099-01-01", " 2099-01-01 "):
         assert said == [f"허브가 나눠 주는 연동 키트는 2099-01-01 판입니다(DynaForge 받는 쪽은 {KIT_VERSION}) — 담당자에게 알려 새 연동 "
                         f"키트를 받아 UPGRADE.md 의 「{KIT_VERSION} 판에서 올릴 때」 절대로 받는 쪽을 맞추게 하십시오. 이번 받기는 그대로 "
                         "합니다."], got["notes"]

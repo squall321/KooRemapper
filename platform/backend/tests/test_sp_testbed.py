@@ -163,11 +163,12 @@ _LAUNCH = ("import sys, threading\n"
 
 
 @_aio
-@pytest.mark.parametrize("offered", ["2099-01-01", "same"])
+@pytest.mark.parametrize("offered", ["2099-01-01", "same", "unknown"])
 async def test_the_receiver_notes_a_newer_kit_the_testbed_hands_out(db, tmp_path, offered):
     """키트 2026-12-06 — 시험장의 카탈로그도 `kit_version` 을 낸다. `World(kit_version="2099-01-01")` 처럼 새 판으로 두면 받기가 실행
-    알림에 한 줄 적고 그대로 받는다(1단계 결과 · 채점 끝값 그대로 — 받기는 막지 않는다). 이 키트의 판이면 적지 않는다."""
-    version = "2099-01-01" if offered != "same" else sp_core.KIT_VERSION
+    알림에 한 줄 적고 그대로 받는다(1단계 결과 · 채점 끝값 그대로 — 받기는 막지 않는다). 이 키트의 판이면 적지 않는다. 공개 측이 키트 판을
+    못 읽어 "unknown" 을 내면 날짜 꼴이 아니라 적지 않는다(사용자 결정 12-12 Q4)."""
+    version = offered if offered != "same" else sp_core.KIT_VERSION
     srv = subprocess.Popen([sys.executable, "-I", "-B", "-c", _LAUNCH, str(KIT / "testbed"), version],
                            stdout=subprocess.PIPE, text=True, cwd=str(tmp_path))
     client = None
@@ -184,7 +185,7 @@ async def test_the_receiver_notes_a_newer_kit_the_testbed_hands_out(db, tmp_path
         want = EXPECT.get(info.get("expect_status"), info.get("expect_status"))
         assert graded.returncode == 0 and got.get("result") == want, (got.get("result"), want, graded.stdout[-800:])
         said = [n for n in got.get("notes") or [] if "연동 키트" in n]
-        if offered == "same":
+        if offered in ("same", "unknown"):
             assert said == [], got.get("notes")
         else:
             assert len(said) == 1 and "2099-01-01 판" in said[0] and f"「{sp_core.KIT_VERSION} 판에서 올릴 때」" in said[0], said

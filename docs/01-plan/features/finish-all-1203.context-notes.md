@@ -388,10 +388,10 @@
 - 정한 것 — UPGRADE.md 「2026-11-28 판에서 올릴 때」 의 B(우리 플랫폼 안에 받는 기능을 만들었다 — 「고칠 것이 없습니다. 다음 판부터 알림을
   받으려면 카탈로그의 kit_version 을 우리가 받은 판과 견주어 더 새것이면 담당자에게 알리게 합니다」)를 따라 알림을 더했다(주 세션 결정). 지시서
   §5.2 그대로 — 더 새것이면 알리고 받기는 막지 않으며 칸이 없는 옛 허브(SP 0.4.113 까지)면 아무것도 안 한다. 견줌은 키트 `kit_notice` 처럼
-  글자(날짜 YYYY-MM-DD). 알림은 실행 기록의 notes(누구나 보는 알림 줄)에 한 줄 — 키트가 첫 줄 바로 아래(정의 판 바뀜 줄 앞)에 찍는 차례대로 맨
-  앞이다. problems 로 올리지 않아 결과(ok · needs_check)를 바꾸지 않는다. 문구는 합쇼체로 키트의 뜻을 옮겼다 — 「허브가 나눠 주는 연동 키트는 ○
-  판입니다(DynaForge 받는 쪽은 △) — 담당자에게 알려 새 연동 키트를 받아 UPGRADE.md 의 「△ 판에서 올릴 때」 절대로 받는 쪽을 맞추게 하십시오.
-  이번 받기는 그대로 합니다.」 새 셈 · 새 칸은 없다.
+  글자(날짜 YYYY-MM-DD — 12-12 결정 Q4 로 앞뒤 공백을 떼고 날짜 꼴일 때만 견주고 아니면 알리지 않는다, 18절). 알림은 실행 기록의 notes(누구나 보는
+  알림 줄)에 한 줄 — 키트가 첫 줄 바로 아래(정의 판 바뀜 줄 앞)에 찍는 차례대로 맨 앞이다. problems 로 올리지 않아 결과(ok · needs_check)를 바꾸지
+  않는다. 문구는 합쇼체로 키트의 뜻을 옮겼다 — 「허브가 나눠 주는 연동 키트는 ○ 판입니다(DynaForge 받는 쪽은 △) — 담당자에게 알려 새 연동 키트를
+  받아 UPGRADE.md 의 「△ 판에서 올릴 때」 절대로 받는 쪽을 맞추게 하십시오. 이번 받기는 그대로 합니다.」 새 셈 · 새 칸은 없다.
 - 18 커밋이 받는 쪽에 닿는지(공개 측 소스로 봄) — 객체 · 선 쪽의 봉투는 그대로다(renamed_from · previous_keys 를 행마다 싣는 자리
   coreapi/services.py 868–869 · 1060–1061 · key 고침 objects/routes.py 3755–3764 · keys.py MAX_HISTORY 10). 오류 코드 CORE-0001 ~ 0004 그대로(새
   COMMON-422 NUL 거절은 쓰기 길뿐). 카탈로그에 kit_version(받음)과 정의 옛 이름 types[].previous_slugs · properties[].previous_keys ·
@@ -509,3 +509,8 @@
   test_auto_linking_keeps_a_report_on_the_rename_when_the_reuse_renames_again[new_a · x_to_a · linked_after_rename(「못 가른다」 테두리 — D 로
   간다)] · test_auto_linking_follows_a_new_report_name_that_the_rename_never_had(변이가 살아남아 더함) — 시작 판 2 빨강 → 초록 · 변이 2/2(때 조건
   · 옛 식별자 조건). 글 — `_link_state` · `auto_link_tasks` 머리글 · 키트 알림 글 §5-2 (라).
+- 키트 'unknown'(이 줄과 같은 커밋 · 결정 Q4 (나) 「StepForge 처럼 — 앞뒤 공백을 떼고 YYYY-MM-DD 꼴일 때만 견주고, 아니면 알리지 않는다(참조
+  구현의 같은 꼴은 키트 알림 글에 청으로 싣는다)」) — `_kit_notice` 가 값을 strip 한 뒤 `\d{4}-\d{2}-\d{2}` 를 통째로 맞출 때만 견준다. 시험 —
+  규칙 newer_kit 에 앞뒤 공백 · unknown · 자리 안 채운 날짜 · 시각 붙은 값 넷 · 시험장 9단계 항에 World(kit_version="unknown") — 시작 판 5
+  빨강(규칙 넷 · 시험장 하나 — 시험장은 서브모듈이 있는 거울에서) → 초록 · 변이 3/3(공백 · 날짜 꼴 · 앞머리만). 글 — `_kit_notice` 머리글 · 17절
+  「글자로 견준다」 · 키트 알림 글 §10 청 한 줄(참조 구현 `kit_notice` 201–211행 · 공개 측 `kit_version` 1703–1707행) · 성격 · 목차.

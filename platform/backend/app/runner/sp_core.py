@@ -23,6 +23,7 @@ DynaForge 사정 셋(계획 `docs/01-plan/features/sp-receive-1030.plan.md`) —
 from __future__ import annotations
 
 import asyncio
+import re
 import weakref
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
@@ -1017,12 +1018,18 @@ async def _mirror_definitions(db, catalog: Mapping[str, Any], revision: str) -> 
         OntoRelationType.source == SOURCE_HUB, OntoRelationType.slug.not_in(list(kinds) or [""])))
 
 
+_KIT_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")    # 키트 판의 꼴(날짜) — 그 밖의 값은 견주지 않는다
+
+
 def _kit_notice(catalog: Mapping[str, Any]) -> str | None:
     """허브가 나눠 주는 연동 키트(카탈로그의 `kit_version` — 날짜)가 우리가 받은 판(`KIT_VERSION`)보다 새것이면 실행 알림 한 줄 — 같거나
     옛 판, 또는 그 칸이 없는 옛 허브(SP 0.4.113 까지)면 None. 판은 날짜(`YYYY-MM-DD`)라 글자로 견준다. 받기는 막지 않는다(키트
-    2026-12-06 — 지시서 §5.2 · UPGRADE.md 「2026-11-28 판에서 올릴 때」 B 의 「다음 판부터 알림을 받으려면」)."""
-    theirs = str(catalog.get("kit_version") or "")
-    if not theirs or theirs <= KIT_VERSION:
+    2026-12-06 — 지시서 §5.2 · UPGRADE.md 「2026-11-28 판에서 올릴 때」 B 의 「다음 판부터 알림을 받으려면」).
+    ★앞뒤 공백을 떼고 날짜 꼴일 때만 견준다 — 허브는 키트 판을 못 읽으면 "unknown" 을 내는데(SP `coreapi/services.kit_version`) 글자로는
+    어느 날짜보다 커서 키트 참조 구현(`kit_notice`)처럼 견주면 거짓 「새 판」 알림이 선다. 날짜 꼴이 아니면 알리지 않는다(사용자 결정 12-12
+    Q4 — StepForge 와 같다 · 참조 구현의 같은 꼴은 키트 알림 글 §10 에 청으로)."""
+    theirs = str(catalog.get("kit_version") or "").strip()
+    if not _KIT_DATE.fullmatch(theirs) or theirs <= KIT_VERSION:
         return None
     return (f"허브가 나눠 주는 연동 키트는 {theirs} 판입니다(DynaForge 받는 쪽은 {KIT_VERSION}) — 담당자에게 알려 새 연동 키트를 받아 "
             f"UPGRADE.md 의 「{KIT_VERSION} 판에서 올릴 때」 절대로 받는 쪽을 맞추게 하십시오. 이번 받기는 그대로 합니다.")
