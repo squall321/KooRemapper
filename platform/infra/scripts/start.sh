@@ -197,6 +197,8 @@ start_instance "$INST_API" "$API_SIF" \
   ${KOORM_DATA_BINDS[@]+"${KOORM_DATA_BINDS[@]}"} ${KOORM_STORAGE_DIR:+--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"} \
   --bind "$REPO_ROOT:/workspace" \
   --env "KOORM_API_PORT=${KOORM_API_PORT}" \
+  `# 붙는 주소 — api.def 기동 줄이 읽는다(비우면 127.0.0.1 · 12-12 긴급 판)` \
+  --env "KOORM_API_BIND=${KOORM_API_BIND:-127.0.0.1}" \
   --env "KOORM_DATABASE_URL=${KOORM_DATABASE_URL}" \
   --env "KOORM_JWT_SECRET=${KOORM_JWT_SECRET}" \
   --env "KOORM_CORS_ORIGINS=${KOORM_CORS_ORIGINS}" \
