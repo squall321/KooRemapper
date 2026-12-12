@@ -2230,3 +2230,30 @@ async def test_auto_linking_keeps_the_rename_side_only_for_machine_links_made_wh
         assert await _linked(db, later.id) == [f"{a}@dv2"], "다시 쓴 A 가 그 이름을 가린 뒤 이은 리포트는 A 다"
     finally:
         await db.rollback()
+
+
+async def test_a_relink_after_a_code_change_stays_on_the_rename_side(db):
+    """원래 A 의 리포트가 반영으로 B@dv1 에 있고 다시 쓴 A 가 나타난 뒤 그 리포트의 개정 코드가 pv1 로 바뀌면 자동 잇기가 다시 잇는다(판정
+    write) — 그때도 바뀐 이름 쪽(B@pv1)에 잇는다. 판정만 바뀐 이름으로 하고 잇기는 이름 풀기(다시 쓴 A)로 하면 A@pv1 로 간다(D4 · 12-09 D4
+    테두리 — 검토 rvpy9 의 구멍 l5)."""
+    t = ulid.new().str.lower()
+    a, b = f"LA-{t}", f"LB-{t}"
+
+    async def hub(*rows):
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+
+    try:
+        _, s = await _owner(db)
+        await hub({"key": a, "label": f"과제 {a}"})
+        r = await _rep(db, s, project=a, code="dv1")
+        assert (await onto.link_from_eng_meta(db, r)).get("key") == f"{a}@dv1"
+        await hub({"key": b, "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        assert await _linked(db, r.id) == [f"{b}@dv1"]
+        await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})                           # 다시 쓴 A 가 나타났다
+        await db.execute(update(ImpactReport).where(ImpactReport.id == r.id).values(
+            eng_meta={"project": a, "dev_revision": {"code": "pv1"}}))
+        got = await onto.auto_link_tasks(db, report_ids=[r.id])
+        assert await _linked(db, r.id) == [f"{b}@pv1"] and got["linked"] == 1, ("다시 잇기가 다시 쓴 A 로 갔다", got)
+    finally:
+        await db.rollback()

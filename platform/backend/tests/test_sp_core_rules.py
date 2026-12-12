@@ -483,6 +483,46 @@ async def test_rule5_a_stamp_rolled_back_does_not_touch_the_pair_at_a_later_comm
 
 
 
+@pytest.mark.parametrize("pages", ["one_page", "two_calls"])
+async def test_rule5_every_pair_a_transaction_stamped_is_stamped_again_at_the_commit(db, slug, pages):
+    """한 트랜잭션이 짝 둘(A → B · C → D)을 찍으면 굳기 바로 앞에 **둘 다** 굳는 때로 다시 찍는다 — 한 쪽에 함께 오든 두 번에 오든.
+    마지막 것만 다시 찍으면 앞 짝의 창(찍은 뒤 굳기 전에 옛 key 로 확정한 것)이 다시 열린다(적대 검토 RVQ3 · 검토 rvpy9 의 구멍 r3)."""
+    import asyncio
+
+    from app.runner.sp_core import save_rows
+    await _rows(db, slug, {"key": "A"}, {"key": "C"})
+    b = {"key": "B", "status": "active", "updated_at": "T2", "renamed_from": "A", "previous_keys": ["A"]}
+    d = {"key": "D", "status": "active", "updated_at": "T2", "renamed_from": "C", "previous_keys": ["C"]}
+    if pages == "one_page":
+        await save_rows(db, slug, [b, d])
+    else:
+        await save_rows(db, slug, [b])
+        await save_rows(db, slug, [d])
+    await asyncio.sleep(0.02)
+    mid = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    await db.commit()
+    got = await _ledger(db, slug)
+    assert _to_keys(got) == {"A": "B", "C": "D"}, got
+    assert all(at > mid for _, at in got.values()), ("굳을 때 다시 찍지 않은 짝이 있다", mid, got)
+
+
+async def test_rule5_a_pair_repointed_by_another_objects_rename_is_stamped_again_at_the_commit(db, slug):
+    """A → B 가 굳은 뒤 A 를 다시 쓴 것이 D 로 바뀌면 짝을 A → D 로 고쳐 쓰고 지금으로 찍는다(다른 것의 이름 바뀜) — 그 찍음도 굳기 바로
+    앞에 다시 찍는다. 안 하면 그 짝의 창이 열린 채다(검토 rvpy9 의 구멍 r6 — 새 짝만 다시 찍는 변이를 시험이 못 잡았다)."""
+    import asyncio
+
+    from app.runner.sp_core import save_rows
+    await _rows(db, slug, {"key": "A"})
+    await _rows(db, slug, {"key": "B", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "A", "label": "다시 쓴 A", "updated_at": "T3"})
+    await save_rows(db, slug, [{"key": "D", "status": "active", "updated_at": "T4", "renamed_from": "A", "previous_keys": ["A"]}])
+    await asyncio.sleep(0.02)
+    mid = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    await db.commit()
+    key, at = (await _ledger(db, slug))["A"]
+    assert key == "D" and at > mid, ("고쳐 쓴 짝을 굳을 때 다시 찍지 않았다", key, at, mid)
+
+
 @pytest.mark.parametrize("how", ["rolled_back", "released", "inner_released_outer_rolled_back", "stamped_before_the_savepoint"])
 async def test_rule5_a_stamp_inside_a_rolled_back_savepoint_is_not_stamped_again_at_the_commit(db, slug, how):
     """저장점(begin_nested) 안에서 찍은 짝은 그 저장점이 되감기면 굳힐 때 다시 찍지 않는다 — 그 찍음은 저장점과 함께 없던 일이라, 다시 찍으면

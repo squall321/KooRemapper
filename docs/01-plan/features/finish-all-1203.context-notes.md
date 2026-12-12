@@ -448,3 +448,9 @@
   있었거나, 미룬 과제의 옛 이름으로 바뀐 과제라 함께 미뤘다」 로 고쳤다(둘레 알림과 같은 -다 꼴 그대로 · 셈 그대로). 시험
   test_a_deferred_move_is_said_in_the_run_notes 에 그 까닭 항 — 시작 판 빨강 → 초록 · 변이 1/1. 콘솔 CaePanel:131 · RevisionPanel:278 「다음
   받기가 옮긴다」 는 16절대로 RVQ3 의 짧은 창만 남는 꼴이라 그대로 두었다(콘솔 갈래 파일).
+- 시험 구멍(이 줄과 같은 커밋 — 동작 그대로) — 검토 rvpy9 의 변이 가운데 살아남은 셋을 잡는 시험. r3 「마지막 짝만 다시 찍기」 —
+  test_rule5_every_pair_a_transaction_stamped…(한 쪽 · 두 번) · r6 「새 짝만 다시 찍기(다른 것의 이름 바뀜으로 고쳐 쓴 짝 A → D 를 안 찍음)」 —
+  test_rule5_a_pair_repointed_by_another_objects_rename… · l5 「판정만 바뀐 이름 · 잇기는 이름 풀기」 —
+  test_a_relink_after_a_code_change_stays_on_the_rename_side(코드가 바뀌어 다시 잇는 때도 B@pv1). 변이 3/3 빨강(지금 코드로 옮긴 꼴 — r3 은 r4
+  시험 하나 · r6 은 r4 의 풀림 꼴도 함께 잡는다). 남은 l4(미리 보기 kept_merged 셈의 rename_side) · n2(키트 알림 차례 표시)는 지시서 범위 밖이라
+  두었다.
