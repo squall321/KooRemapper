@@ -28,10 +28,9 @@ COMMON = {
     "referrer-policy": "same-origin",
 }
 DOCUMENT = {
-    # img-src 는 재 본 뒤(위반 0) CSP 로 옮겼다 · connect-src 는 Report-Only 그대로(사용자 결정 대기 — 10차 forks Q1 · 12-12)
+    # img-src 는 재 본 뒤(위반 0) CSP 로 옮겼고, connect-src 는 사용자 결정(12-12 Q1)대로 'self' blob: 로 건다 — Report-Only 머리는 없다
     "content-security-policy": "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; "
-                               "img-src 'self' data: blob:",
-    "content-security-policy-report-only": "connect-src 'self'",
+                               "img-src 'self' data: blob:; connect-src 'self' blob:",
     "permissions-policy": "clipboard-read=(), camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), payment=(), "
                           "display-capture=()",
 }
@@ -69,13 +68,14 @@ def _values(hdrs: list[tuple[str, str]], name: str) -> list[str]:
 def _assert_common_only(hdrs: list[tuple[str, str]]) -> None:
     for name, want in COMMON.items():
         assert _values(hdrs, name) == [want], (name, hdrs)
-    for name in DOCUMENT:
+    for name in (*DOCUMENT, "content-security-policy-report-only"):
         assert _values(hdrs, name) == [], (name, hdrs)
 
 
 def _assert_document(hdrs: list[tuple[str, str]]) -> None:
     for name, want in {**COMMON, **DOCUMENT}.items():
         assert _values(hdrs, name) == [want], (name, hdrs)
+    assert _values(hdrs, "content-security-policy-report-only") == [], hdrs      # 보고만 하는 지시어가 남지 않았다(12-12 Q1)
 
 
 @pytest.fixture()

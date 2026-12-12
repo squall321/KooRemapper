@@ -61,13 +61,11 @@ def test_report_frame_url_is_revoked_right_after_attach(open_as, stack):
         assert url.startswith("blob:"), url
         assert child.evaluate("document.readyState") == "interactive", "load 가 왔다 — 끝나지 않는 그림이 load 를 늦추지 못했다"
 
-        # 주소가 거둬지는가 — 같은 원천의 다른 문서(JSON 헬스)에서 그 주소를 읽어 본다. 거두면 읽기가 실패한다(10 초까지). 콘솔 문서에서는
-        # 읽지 않는다 — 콘솔 CSP 의 connect-src 가 blob: 읽기를 보고(걸면 막아 거두지 않아도 실패로 읽힌다 · 12-12)
-        reader = page.context.new_page()
-        reader.goto("/api/health")
+        # 주소가 거둬지는가 — 콘솔 문서(같은 원천)에서 그 주소를 읽어 본다. 거두면 읽기가 실패한다(10 초까지). 콘솔 CSP 의 connect-src 는
+        # blob: 을 받는다(사용자 결정 12-12 Q1) — 막혀서 실패로 읽히는 일은 없다
         alive = "alive"
         for _ in range(40):
-            alive = reader.evaluate("u => fetch(u).then(() => 'alive', () => 'revoked')", url)
+            alive = page.evaluate("u => fetch(u).then(() => 'alive', () => 'revoked')", url)
             if alive == "revoked":
                 break
             page.wait_for_timeout(250)

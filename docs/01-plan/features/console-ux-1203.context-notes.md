@@ -519,6 +519,12 @@
   - 2단계 — img-src 는 위반 0 이라 CSP 로 옮겨 걸었다. connect-src 는 Report-Only 그대로 — 측정이 덮지 못하는 콘솔 길(CAD 3D 뷰어 · three.js 0.170
     GLTFLoader 가 크롬에서 GLB 안 그림을 ImageBitmapLoader 의 fetch(blob:) 로 읽는다 · 'self' 는 blob: 을 받지 않는다 · 콘솔 문서 fetch(blob:) 는
     탐침에서 connect-src 위반)이 있어 값을 묻는다(forks Q1 — (가) 'self' blob: 권고). 실물 GLB 278 개는 그림 0, 실패 꼴은 텍스처만 null.
+  - 3단계(Q1 결정 12-12 · 주 세션 전달) — 사용자 결정 「connect-src 'self' blob: 로 건다 — blob: 은 브라우저 안 주소라 바깥으로 보내는 길은 'self' 와
+    같이 막히고, 그림 든 GLB 의 텍스처도 산다.」 로 connect-src 를 CSP 로 옮겼고, Report-Only 머리는 남는 지시어가 없어 뺐다. 새 e2e
+    test_cad_viewer_texture — 그림(PNG) 넣은 삼각형 glb 와 합성 fe_cad 묶음(cad_bundle.check 통과)을 시험이 지어 구면 리포트에 붙이고 뷰어를 연다.
+    glb 안 그림의 fetch(blob:) 가 200 · 로더의 「Couldn't load texture」 없음 · connect-src 위반 없음을 잰다(뷰어는 재질을 회색으로 갈아 끼워 그림이
+    화면에 보이지는 않는다). ⑦ 은 다른 원천 fetch 도 enforce(TypeError 거절 · 망 사건 없음 — 막힌 그림만 requestfailed 'csp'). 콘솔 문서의 같은 원천
+    fetch 는 200. blob 거둠 확인은 콘솔 문서에서 다시(connect-src 가 blob: 을 받는다).
   - e2e 에서 바꾼 것 — 클립보드 확인은 같은 원천 JSON 헬스 문서에서(콘솔 문서는 clipboard-read 를 머리로 끈다 — 권한을 줘도 막힘), HANG 그림은
     콘솔과 같은 원천 길로(다른 원천이면 img-src 가 요청 전에 막아 load 가 바로 온다), blob 거둠 확인 fetch 도 JSON 헬스 문서에서. 셋 다 시험 장치의
     길이고 제품 동작은 그대로다.
@@ -537,22 +543,25 @@
   - Report-Only 측정에서 시험 장치가 낸 위반(시험의 blob fetch · 다른 원천 HANG 그림 · 물려받기 확인 object)은 제품 위반으로 세지 않았다. 장치는
     같은 원천 길 · JSON 헬스 문서로 옮겼다(제품 동작은 그대로).
   - img-src 와 connect-src 를 지시어마다 따로 — img-src 는 위반 0 이라 걸고, connect-src 는 측정이 덮지 못하는 콘솔 길이 있어 Report-Only 로 두고
-    물었다(forks Q1).
+    물었다(forks Q1 → 12-12 결정 (가) 'self' blob: — 3단계).
   - 합침 뒤따름 nginx plat 두 이름 — main 규칙(「코드가 읽는 X-Heax-* 는 nginx 도 비운다」)과 소속 헤더 선례를 그대로 적용했다(새 결정 아님).
 - 못 잰 것
   - 허브 로그인 뒤의 실제 DynaForge 응답 머리(허브 길은 forward_auth 401 앞에서 멈춘다 — 허브 로그인은 남의 세션을 만드는 쓰기라 하지 않았다).
     Caddy · 정문 nginx 의 통과는 설정 소스와 401 응답의 통과로 갈음.
-  - 그림 든 GLB 를 실제 CAD 뷰어로 연 측정(실물이 없어 합성 묶음이 든다 — 기제 fetch(blob:) 만 쟀다) · Firefox · Safari(GLTFLoader 는 거기서
-    <img> 길이라 img-src blob: 로 된다고 본다) · 운영이 https 인지(클립보드 문장).
+  - 실물 StepForge 의 그림 든 GLB(없다 — 합성 glb 로 실제 CAD 뷰어를 쟀다 · 3단계) · Firefox · Safari(GLTFLoader 는 거기서 <img> 길이라 img-src
+    blob: 로 된다고 본다) · 운영이 https 인지(클립보드 문장).
   - 에이전트 서버의 실제 CHAT_EMBED_PATHS(남의 .env) — 넣더라도 같은 원천이라 frame-ancestors 'self' 를 지난다.
   - deep 리포트 표본은 plotly 를 cdn.plot.ly 에서 싣는다(script-src 는 걸지 않아 CSP 와 무관) — 폐쇄망에서는 원래 그려지지 않는다(이 판과 무관).
 - 운영 확인 거리(§1-25 에 옮길 것)
-  - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP · Permissions-Policy · connect-src
-    Report-Only — 운영 노드에서 `curl -sI http://127.0.0.1:8700/` 로 본다(허브 길은 정문 nginx 가 Referrer-Policy strict-origin-when-cross-origin 을
-    한 줄 더 붙여 그 길에서는 그 값이 이긴다 — 깨지지는 않는다).
+  - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
+    object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
+    Permissions-Policy(clipboard-read · camera · microphone · geolocation · usb · serial · hid · payment · display-capture 끔).
+    Content-Security-Policy-Report-Only 머리는 없다. 운영 노드에서 `curl -sI http://127.0.0.1:8700/` 로 본다(허브 길은 정문 nginx 가 Referrer-Policy
+    strict-origin-when-cross-origin 을 한 줄 더 붙여 그 길에서는 그 값이 이긴다 — 깨지지는 않는다).
   - 원본 리포트 틀 — sandbox `allow-scripts allow-downloads`(12-04 긴급 판의 allow-popups · 12-05 의 allow-modals 둘 다 없음) · allow
     `clipboard-write` · referrerpolicy `no-referrer`. §1-23 확인 표의 `allow-scripts allow-downloads allow-popups` 는 이 판에서 바뀐다. 리포트가 띄우던
     알림 · 확인 · 입력 창은 열리지 않는다(구면 360 영상 저장은 된다).
   - nginx.conf 가 plat 증명 두 이름(X-Heax-User-Plat · X-Heax-Plat-Proof)도 비운다 — 운영 노드에 이 nginx 가 있으면 nginx.sif 다시 굽기(§1-24 ④ 와
     같이).
-  - connect-src 값은 결정 대기(10차 forks Q1) — 결정이 나면 값 한 줄을 바꿔 올린다.
+  - connect-src 는 'self' blob:(10차 forks Q1 결정 12-12) — CAD 뷰어의 그림 든 glb 텍스처 읽기(fetch(blob:))가 된다. 리포트 틀(물려받음)에서 다른
+    원천으로 보내는 그림 · fetch 는 막힌다.

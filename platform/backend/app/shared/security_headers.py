@@ -15,8 +15,10 @@
   - connect-src · img-src 는 먼저 Report-Only 로 걸어 관문 e2e 와 실제 리포트 표본(구면 넷 · deep 하나)에서 위반을 쟀다(사용자 결정 「Report-Only 로
     재 본 뒤 건다」 · 12-12 — 콘솔 코드 · 리포트 본문이 낸 위반 0, 잰 표는 맥락 노트 16절).
     - img-src 'self' data: blob: — 위반 0 이라 CSP 로 옮겨 걸었다. 리포트가 받은 값을 그림 주소로 바깥에 보내는 길이 막힌다.
-    - connect-src 'self' — Report-Only 그대로다. 측정이 덮지 못하는 콘솔 길이 있다 — CAD 3D 뷰어(three.js GLTFLoader)는 크롬에서 GLB 안 그림을
-      fetch(blob:) 로 읽는데 'self' 는 blob: 을 받지 않는다(실물 GLB 278 개에는 그림이 없다). 값은 사용자 결정을 기다린다(10차 forks Q1).
+    - connect-src 'self' blob: — 측정이 덮지 못하던 콘솔 길이 있었다 — CAD 3D 뷰어(three.js GLTFLoader)는 크롬에서 GLB 안 그림을 fetch(blob:) 로
+      읽는데 'self' 만이면 막힌다. 사용자 결정(12-12 Q1) 「connect-src 'self' blob: 로 건다 — blob: 은 브라우저 안 주소라 바깥으로 보내는 길은 'self'
+      와 같이 막히고, 그림 든 GLB 의 텍스처도 산다.」 로 CSP 에 걸었다(e2e test_cad_viewer_texture 가 그림 든 glb 로 잰다). Report-Only 머리는 남는
+      지시어가 없어 뺐다.
   - Permissions-Policy — clipboard-read · 카메라 · 마이크 따위를 끈다. clipboard-write 는 좁히지 않는다(리포트 「복사」 — 틀의
     allow="clipboard-write" 가 넘기는 쓰기를 머리가 끊지 않게).
 - 처리하지 못한 예외의 500 은 Starlette 의 ServerErrorMiddleware(이 미들웨어보다 바깥)가 낸다 — 그 응답에는 오류 처리기(app/shared/errors.py)가
@@ -32,13 +34,12 @@ COMMON_HEADERS: dict[str, str] = {
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "same-origin",
 }
-CSP = "frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:"
-CSP_REPORT_ONLY = "connect-src 'self'"
+CSP = ("frame-ancestors 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; "
+       "connect-src 'self' blob:")
 PERMISSIONS_POLICY = ("clipboard-read=(), camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), payment=(), "
                       "display-capture=()")
 DOCUMENT_HEADERS: dict[str, str] = {
     "Content-Security-Policy": CSP,
-    "Content-Security-Policy-Report-Only": CSP_REPORT_ONLY,
     "Permissions-Policy": PERMISSIONS_POLICY,
 }
 

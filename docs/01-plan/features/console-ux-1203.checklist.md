@@ -34,5 +34,5 @@
   - [x] 7d 10차(12-12 — 맥락 16절) — main 긴급 판 합침(59d4eb26) · 합침 뒤따름 nginx plat 두 이름(6126de75) · 시험 구멍 T2 · T3(39e5cfb7) ·
     allow-modals 빼기(33d39807) · 클립보드 글(6209331c) · 보안 머리 R3 1단계(267e376e) · 2단계 img-src(4d09f795) · R6 ~ R8(a8ae86cb). 관문 --release 초록 ·
     변이 표 · Report-Only 측정 표(관문 e2e · 실제 리포트 표본 다섯).
-    - [ ] connect-src 값 — 사용자 결정 대기(10차 forks Q1 — 지금은 Report-Only).
+    - [x] connect-src 'self' blob: — 10차 forks Q1 결정(12-12)대로 CSP 로 옮김 · Report-Only 머리 뺌 · e2e test_cad_viewer_texture(그림 든 glb).
   - [ ] 7c-2 미완료 전부 묶음과 한 판으로 올림(주 세션)
