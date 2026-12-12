@@ -133,6 +133,10 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   나눠 주면 받을 때 알린다 · 받기 · 반영 그대로). 받는 쪽은 판 표시와 알림 한 줄(UPGRADE.md B 「다음 판부터 알림을 받으려면」). coreapi 는
     #   카탈로그에 옛 이름(`previous_slugs` · `previous_keys` — ADR 0108, 판에 든다)과 열람 제한 칸 가림(ADR 0112)을 더했다 — 봉투 · 오류
     #   코드 그대로라 받는 쪽은 규칙 6 · 12 그대로다. 정의 가져오기(importer.py)는 경고만 더했다. StepForge main 은 f530538(8e8f294d)이라 알린다.
+    #   12-12 8100cff → 9ba5602(v0.4.121 · ls-remote 로 main 끝 확인) — 정의 검증 · 저장한 분석 · 원천 코드 별칭 후보(ADR 0118 · 0119).
+    #   키트 2026-12-06 그대로 · coreapi diff 0 — 받는 쪽에 닿는 것이 없다. 정의 가져오기(importer.py)는 사람이 검증한 타입의 뜻을 바꾸는
+    #   계획에 경고만 더했다(막지 않음 — 우리 정의 시험은 칸 목록을 AST 로 읽어 그대로 통과). StepForge 는 가지 feat-d718-sp0121(9e47a64a)
+    #   에서 9ba5602 로 맞추는 중이다(그쪽 main b4d407e0 은 f530538 — 8100cff 는 건너뛴다).
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "8100cff3f4e2a4ea3255b2f29a20a292e3f1df48" in status, status
+    assert "9ba5602bfbe39a3c6c9ab5610646aba348c75f18" in status, status
