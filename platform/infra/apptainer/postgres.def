@@ -8,4 +8,6 @@ From: postgres:15
 %startscript
     # docker-entrypoint.sh respects POSTGRES_USER/PASSWORD/DB, PGPORT, PGDATA
     # supplied via `instance start --env`.
-    exec docker-entrypoint.sh postgres
+    # 붙는 주소 — 환경 값 POSTGRES_LISTEN_ADDRESSES, 비우면 127.0.0.1(12-12 긴급 판 후속 — 0.0.0.0:5436 에 인터넷 스캐너가 붙었다).
+    # API · 감독자 · 백업은 127.0.0.1 · 유닉스 소켓으로 붙는다. 다른 호스트가 이 DB 에 바로 붙어야 하는 노드만 그 노드 .env 에 넣는다.
+    exec docker-entrypoint.sh postgres -c listen_addresses="${POSTGRES_LISTEN_ADDRESSES:-127.0.0.1}"
