@@ -971,6 +971,43 @@ bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<i
     return true;
 }
 
+// ★꼴이 섞인 솔리드 파트의 차수 올림 거절(사용자 결정 F4-1 (가) · 2026-12-09 · δ8a M9) — 한 *SECTION_SOLID 는 2차 육면체(23)와 2차 사면체(16 · 17)를
+//   함께 담을 수 없어(Vol_I — 23 은 20 절점 육면체 · 16 · 17 은 10 절점 사면체뿐) 그 꼴만 올리면 나머지 꼴이 2차 ELFORM 아래 1차 카드로 남는다.
+//   예전엔 hex20 · elform 23 이 육면체만 올리고 사면체 · 오면체를 섹션 23 아래 두었다(rc 0 · strict 「기하를 믿을 수 없는 2차 솔리드 파트」 경고뿐).
+//   센다 — 주 덱의 지우지 않은 요소와 같은 실행의 앞 op 이 더한 요소(살아 있는 것뿐 — eraseAddedElements). 두께 셸은 N9 규칙(건너뛰고 경고)이 따로 본다
+bool ModelAssembler::mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget) {
+    if (pids.empty()) return false;
+    size_t nTet = 0, nHex = 0, nPenta = 0;
+    int first = 0;
+    std::set<int> hitPids;
+    auto see = [&](int eid, int pid, ElementType t) {
+        size_t* c = nullptr;
+        if (t == ElementType::PENTA6) c = &nPenta;
+        else if (t == ElementType::TET4 || t == ElementType::TET10) { if (hexTarget) c = &nTet; }
+        else if (!hexTarget) c = &nHex;   // HEX8 · HEX20(20 · 27 · 64 절점 카드도 육면체)
+        if (!c) return;
+        ++*c;
+        hitPids.insert(pid);
+        if (first == 0 || eid < first) first = eid;
+    };
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (e.type == ElementType::QUAD4 || !pids.count(e.partId) || removedElementIds_.count(eid) || baseMesh_.thickShellIds.count(eid)) continue;
+        see(eid, e.partId, e.type);
+    }
+    for (const auto& ae : addedElements_)
+        if (!ae.isTshell && pids.count(ae.pid)) see(ae.id, ae.pid, ae.type);
+    if (hitPids.empty()) return false;
+    std::string pl, what;
+    for (int p : hitPids) pl += (pl.empty() ? "" : ", ") + std::to_string(p);
+    if (nTet) what += "사면체 " + std::to_string(nTet) + " 개";
+    if (nHex) what += std::string(what.empty() ? "" : " · ") + "육면체 " + std::to_string(nHex) + " 개";
+    if (nPenta) what += std::string(what.empty() ? "" : " · ") + "오면체 " + std::to_string(nPenta) + " 개";
+    errorMessage_ = opName + ": 파트에 꼴이 섞였다(PID " + pl + " — " + what + " · 첫 EID " + std::to_string(first) + ") — 그 꼴(" +
+                    (hexTarget ? "육면체" : "사면체") + ")만 올리면 나머지가 2차 ELFORM 아래 남는다 — target_pid(s) 로 빼거나 꼴마다 파트를 나눠 "
+                    "돌리십시오(사용자 결정 F4-1) — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
 // ★2차 요소 쪼개기 거절(2026-12-05 · 사용자 결정 G4 — 솔리드 2차의 「거절 유지」 와 같은 규칙 · 같은 글 꼴) — 대상(pids · 비면 모든 파트)의 2차 셸
 //   (카드의 N5-N8 에 절점 — 8 절점 사각 · 6 절점 삼각, 옛 꼴 삼각 포함)과 맨 2차 솔리드 카드(20 · 27 · 64 절점 · 10 절점 사면체 — 옵션 변형은
 //   variantInheritRefused 가 본다)를 세어 있으면 errorMessage_ · true. 예전엔 refine 이 2차 셸을 코너로 쪼개 1차 자식을 2차 ELFORM 아래 두고 옛
@@ -8499,13 +8536,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
     // 글의 처리 이름 — elform 의 올림이면 elform, 아니면 convert 종류(hex20 · quad8 · tria6 · tet10)
     const std::string convertWho = convertOpName_ == "convert" && !op.convertType.empty() ? op.convertType : convertOpName_;
-    {
-        const std::vector<int> pids = op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids;
-        const unsigned k = op.convertType == "tet10" ? CK_TET : op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD
-                         : op.convertType == "tria6" ? CK_TRI : 0u;
-        if (k && chainRefused(convertWho, pids, k, 0)) return false;
-        std::set<int> want(pids.begin(), pids.end());
-        want.erase(0);
+    // 앞 op 이 1차로 내린 요소(k 꼴 · want 파트 — 비면 모든 파트)가 있으면 errorMessage_ · true
+    auto orderRefused = [&](unsigned k, const std::set<int>& want) {
         for (int eid : downgradeElementIds_) {
             auto lab = orderChangedBy_.find(eid);
             auto e = baseMesh_.elements.find(eid);
@@ -8517,8 +8549,18 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             errorMessage_ = convertWho + ": 같은 실행의 앞 op(" + lab->second + ")이 차수를 바꾼 요소(EID " + std::to_string(eid) + " · PID " +
                             std::to_string(e->second.partId) + ")가 대상에 있다 — " + convertWho + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠"
                             "(앞 산출을 다음 base_model 로) 돌리십시오(사용자 결정 F2-2) — 출력 파일을 쓰지 않았습니다";
-            return false;
+            return true;
         }
+        return false;
+    };
+    {
+        const std::vector<int> pids = op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids;
+        const unsigned k = op.convertType == "tet10" ? CK_TET : op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD
+                         : op.convertType == "tria6" ? CK_TRI : 0u;
+        if (k && chainRefused(convertWho, pids, k, 0)) return false;
+        std::set<int> want(pids.begin(), pids.end());
+        want.erase(0);
+        if (orderRefused(k, want)) return false;
     }
     // 대상 파트 — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 예전엔 부르는 쪽이 PID 마다 따로 불러 나눠 쓰는 섹션의 「그 섹션을 쓰는
     //   파트가 모두 바뀐다」 를 볼 수 없었다). 비면 모든 파트
@@ -8572,6 +8614,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 partNote + alreadyNote);
             return true;
         }
+        if (mixedSolidRefused(convertWho, targetParts, false)) return false;   // 꼴이 섞인 파트(F4-1)
         for (const auto& [eid, elem] : targets) {
             int n1=elem->nodeIds[0], n2=elem->nodeIds[1], n3=elem->nodeIds[2], n4=elem->nodeIds[3];
             tet10Elements_[eid] = {n1, n2, n3, n4,
@@ -8624,6 +8667,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 partNote + alreadyNote);
             return true;
         }
+        if (mixedSolidRefused(convertWho, targetParts, true)) return false;    // 꼴이 섞인 파트(F4-1)
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
             // LS-DYNA HEX20 mid-edge node convention:
@@ -8646,33 +8690,59 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
             " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
     }
-    // --- QUAD4 → QUAD8 ---
-    else if (op.convertType == "quad8") {
-        int elform = (op.elform > 0) ? op.elform : 23;
+    // --- QUAD4 → QUAD8 · TRIA3 → TRIA6 ---
+    // ★사각 · 삼각이 섞인 파트는 둘 다 올린다(사용자 결정 F4-1 (가) · 2026-12-09 — elform 23 · 24 와 같다 · Vol_I 「Shell formulations 23 (quad)
+    //   and 24 (triangle) can now be mixed in a single part」). 섞인 파트 = 대상 가운데 그 꼴(quad8 이면 사각 · tria6 이면 삼각 — 이미 2차인 것 포함)이
+    //   있는 파트 — 그 파트의 1차 다른 꼴도 올린다(섹션은 그 convert 의 ELFORM). 예전엔 그 꼴만 올려 다른 꼴이 1차 카드로 2차 섹션 아래 남았다
+    //   (rc 0 · strict 경고 없음). elform 의 올림(convertKeepSection_)은 꼴마다 따로 불러 그쪽이 둘 다 올리므로 여기서는 그 꼴만.
+    //   올리는 차례는 사각 다음 삼각(elform 23 · 24 와 같은 중간절점 번호)
+    else if (op.convertType == "quad8" || op.convertType == "tria6") {
+        const bool quadFirst = op.convertType == "quad8";
+        const int elform = (op.elform > 0) ? op.elform : (quadFirst ? 23 : 24);
+        const std::string tag = quadFirst ? "QUAD8" : "TRIA6";
+        // TRIA3: stored as QUAD4 with n4==n3 or n4==0
+        auto isTri = [](const Element& e) { return e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0; };
+        std::set<int> primaryParts;   // 그 꼴이 있는 대상 파트(지운 요소 뺌 · 이미 2차 포함)
+        if (!convertKeepSection_) {
+            for (const auto& [eid, elem] : baseMesh_.elements) {
+                if (elem.type != ElementType::QUAD4 || removedElementIds_.count(eid)) continue;
+                if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+                if (isTri(elem) != quadFirst) primaryParts.insert(elem.partId);
+            }
+        }
+        // 섞인 파트의 다른 꼴도 같은 실행의 앞 op 이 더하거나 차수를 바꾼 것이면 읽지 못한다(F2-2 — 위 그 꼴의 거절과 같은 글)
+        if (!primaryParts.empty()) {
+            const unsigned k2 = quadFirst ? CK_TRI : CK_QUAD;
+            if (chainRefused(convertWho, std::vector<int>(primaryParts.begin(), primaryParts.end()), k2, 0)) return false;
+            if (orderRefused(k2, primaryParts)) return false;
+        }
 
-        std::vector<std::pair<int, const Element*>> targets;
-        std::set<int> targetParts;
-        size_t already = 0;   // 이미 2차인 셸(N5-N8 이 있는 카드 — 그대로 둔다)
+        std::vector<std::pair<int, const Element*>> quads, tris;
+        std::set<int> targetParts, otherParts;   // 그 꼴을 올린 파트 · 다른 꼴만 올린 파트
+        size_t already = 0;   // 이미 2차인 그 꼴의 셸(N5-N8 이 있는 카드 · 앞 op 이 올린 것 — 그대로 둔다)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::QUAD4) continue;
-            // Skip TRIA3 (stored as QUAD4 with n4==n3 or n4==0)
-            if (elem.nodeIds[3] == elem.nodeIds[2] || elem.nodeIds[3] == 0) continue;
             if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+            const bool tri = isTri(elem);
+            const bool primary = tri != quadFirst;
+            if (!primary && !primaryParts.count(elem.partId)) continue;
             // ★이미 2차인 셸(카드의 N5-N8 에 절점이 있다 — 리더가 `shellMidNodes` 에 담는다)은 다시 바꾸지 않는다(δ8a N5 · hex20 의 823f0a85 와
-            //   같은 규칙). 예전엔 코너로 중간절점 넷을 새로 지어 카드를 고쳐 쓰고 옛 중간절점은 고아로 남았다(rc 0)
-            if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
-            if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
-            if (quad8Elements_.count(eid)) { ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
-            targets.push_back({eid, &elem});
-            targetParts.insert(elem.partId);
+            //   같은 규칙). 예전엔 코너로 중간절점을 새로 지어 카드를 고쳐 쓰고 옛 중간절점은 고아로 남았다(rc 0)
+            if (baseMesh_.shellMidNodes.count(eid)) { if (primary) ++already; continue; }
+            if (removedElementIds_.count(eid)) continue;                                            // 앞 op 이 지운 요소(δ8a M4)
+            if (quad8Elements_.count(eid) || tria6Elements_.count(eid)) { if (primary) ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
+            (tri ? tris : quads).push_back({eid, &elem});
+            (primary ? targetParts : otherParts).insert(elem.partId);
         }
+        const auto& prim = quadFirst ? quads : tris;
+        const auto& other = quadFirst ? tris : quads;
         const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
-        if (targets.empty()) {
-            infoMessages.push_back("  QUAD8: no QUAD4 elements found" +
+        if (prim.empty() && other.empty()) {
+            infoMessages.push_back("  " + tag + ": no " + (quadFirst ? "QUAD4" : "TRIA3") + " elements found" +
                 partNote + alreadyNote);
             return true;
         }
-        for (const auto& [eid, elem] : targets) {
+        for (const auto& [eid, elem] : quads) {
             const auto& n = elem->nodeIds;
             // QUAD8 mid-edge: N5=mid(1,2), N6=mid(2,3), N7=mid(3,4), N8=mid(4,1)
             quad8Elements_[eid] = {
@@ -8681,38 +8751,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[3]), getOrCreateMidNode(n[3],n[0])
             };
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
-        quad8ConvertedCount_ = static_cast<int>(targets.size());
-        infoMessages.push_back("  QUAD8: converted " + std::to_string(quad8ConvertedCount_) +
-            " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
-    }
-    // --- TRIA3 → TRIA6 ---
-    else if (op.convertType == "tria6") {
-        int elform = (op.elform > 0) ? op.elform : 24;
-
-        std::vector<std::pair<int, const Element*>> targets;
-        std::set<int> targetParts;
-        size_t already = 0;   // 이미 2차인 셸(N5-N8 이 있는 카드 — 그대로 둔다)
-        for (const auto& [eid, elem] : baseMesh_.elements) {
-            if (elem.type != ElementType::QUAD4) continue;
-            // TRIA3: stored as QUAD4 with n4==n3 or n4==0
-            if (elem.nodeIds[3] != elem.nodeIds[2] && elem.nodeIds[3] != 0) continue;
-            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
-            // ★이미 2차인 셸은 다시 바꾸지 않는다(δ8a N5 — quad8 과 같다)
-            if (baseMesh_.shellMidNodes.count(eid)) { ++already; continue; }
-            if (removedElementIds_.count(eid)) continue;               // 앞 op 이 지운 요소(δ8a M4)
-            if (tria6Elements_.count(eid)) { ++already; continue; }   // 같은 실행의 앞 op 이 이미 올린 요소(F2-2)
-            targets.push_back({eid, &elem});
-            targetParts.insert(elem.partId);
-        }
-        const std::string alreadyNote = already > 0 ? " (" + std::to_string(already) + " already second-order — unchanged)" : std::string();
-        if (targets.empty()) {
-            infoMessages.push_back("  TRIA6: no TRIA3 elements found" +
-                partNote + alreadyNote);
-            return true;
-        }
-        for (const auto& [eid, elem] : targets) {
+        for (const auto& [eid, elem] : tris) {
             const auto& n = elem->nodeIds;
             // TRIA6 mid-edge: N4=mid(1,2), N5=mid(2,3), N6=mid(3,1)
             tria6Elements_[eid] = {
@@ -8721,11 +8760,22 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 getOrCreateMidNode(n[2],n[0])
             };
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
-        tria6ConvertedCount_ = static_cast<int>(targets.size());
-        infoMessages.push_back("  TRIA6: converted " + std::to_string(tria6ConvertedCount_) +
+        std::set<int> secParts = targetParts;
+        secParts.insert(otherParts.begin(), otherParts.end());
+        if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        (quadFirst ? quad8ConvertedCount_ : tria6ConvertedCount_) = static_cast<int>(prim.size());
+        infoMessages.push_back("  " + tag + ": converted " + std::to_string(prim.size()) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
             " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+        if (!other.empty()) {
+            std::set<int> mixed;
+            for (const auto& [eid, elem] : other) { (void)eid; mixed.insert(elem->partId); }
+            std::string pl;
+            for (int p : mixed) pl += (pl.empty() ? "" : ", ") + std::to_string(p);
+            infoMessages.push_back("  " + tag + ": 사각 · 삼각이 섞인 파트(PID " + pl + ")의 " + (quadFirst ? "삼각형 " : "사각형 ") +
+                                   std::to_string(other.size()) + " 개도 " + (quadFirst ? "6 절점" : "8 절점") +
+                                   "으로 올렸다 — 한 파트의 사각 · 삼각은 둘 다 올린다(elform 23 · 24 와 같다 · 사용자 결정 F4-1)");
+        }
     }
     else {
         errorMessage_ = "Unknown convert type: " + op.convertType;
@@ -9653,6 +9703,13 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             }
         }
         plans.push_back({pid, kind, act});
+    }
+    // ★꼴이 섞인 솔리드 파트에 2차 수(16 · 17 · 23)면 rc 1(사용자 결정 F4-1 (가) · convert 와 같은 검사) — 이미 그 차수인 파트(섹션만)도 섹션이 그
+    //   꼴의 2차 ELFORM 이 되므로 같다
+    if (targetElform == 16 || targetElform == 17 || targetElform == 23) {
+        std::set<int> up;
+        for (const auto& p : plans) if (p.kind == 0) up.insert(p.pid);
+        if (mixedSolidRefused("elform", up, targetElform == 23)) return false;
     }
 
     // 거절은 고치기 전에 — 1차 ELFORM 을 받는 파트(섹션만 · 내림)에 같은 실행의 앞 op 이 차수를 바꾼 요소가 있으면 rc 1(사용자 결정 F2-2 ·
