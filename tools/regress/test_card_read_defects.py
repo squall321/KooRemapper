@@ -15,7 +15,8 @@
 
 무엇을 보나.
   Z-1 ★0 중간절점 QUAD4 하나 · elform 2 — 카드가 그대로다(절점 넷 · 「changed to 2」)
-  Z-2 ★진짜 QUAD8 둘과 0 중간절점 QUAD4 하나가 한 파트 · elform 2(내림) — QUAD8 은 코너 넷으로, QUAD4 는 절점 넷 그대로
+  Z-2 ★진짜 QUAD8 둘과 0 중간절점 QUAD4 하나가 한 파트 · elform 2(내림) — QUAD8 은 코너 넷으로, QUAD4 는 입력 카드 그대로
+      (`5 14 15 6 0 0 0 0` — 내림은 2차 카드만 고쳐 쓰고 1차 셸 카드는 건드리지 않는다 · δ8a G1 · D17 과 같은 규칙)
   V-1 ★`*MAT_VISCOELASTIC_TITLE` 의 VC 가 제목 없는 같은 카드의 VC 와 같다(0 이 아니다)
   V-2 ★`*MAT_VISCOELASTIC` 의 MID 자리표 `MID002` — VC 가 수 MID 카드의 VC 와 같다(0 이 아니다)
   M-1 ★DB 카드 글이 `$` 주석으로 시작해도 구조 재질의 MID · 열 카드의 TMID 는 데이터 줄에, 제목 줄은 그대로
@@ -108,8 +109,9 @@ def shell_z(binary, top):
     d = os.path.join(top, "z2")
     rc, out = run(binary, d, {"m.k": mixed, "c.yaml": yaml}, "assemble", "c.yaml")
     got = {c[0]: c[2:] for c in shell_cards(text_of(d, "o.k"))} if rc == 0 else {}
-    check("Z-2 ★QUAD8 둘 · 0 중간절점 QUAD4 하나(한 파트) · elform 2 — QUAD8 은 코너 넷 · QUAD4 는 「5 14 15 6」 그대로",
-          rc == 0 and got.get("1") == ["1", "2", "3", "4"] and got.get("2") == ["2", "5", "6", "3"] and got.get("4") == ["5", "14", "15", "6"],
+    check("Z-2 ★QUAD8 둘 · 0 중간절점 QUAD4 하나(한 파트) · elform 2 — QUAD8 은 코너 넷 · QUAD4 는 입력 카드 「5 14 15 6 0 0 0 0」 그대로",
+          rc == 0 and got.get("1") == ["1", "2", "3", "4"] and got.get("2") == ["2", "5", "6", "3"]
+          and got.get("4") == ["5", "14", "15", "6", "0", "0", "0", "0"],
           (rc, got, out[-300:]))
 
 
