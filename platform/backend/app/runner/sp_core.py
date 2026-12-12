@@ -297,12 +297,12 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     ★옛 key 로 가진 행이 **다른 객체**일 수 있다 — 허브는 비운 옛 key 를 다른 객체가 다시 쓰게 둔다. 아래 셋 가운데 하나면 그 행을 다른
     객체로 보고 **그대로 둔다**(옮기지도 지우지도 않는다 — 사용자 결정 12-05 「StepForge 의 세 조건을 우리도」).
       ① 새 key 행을 이미 가졌다   ② 그 행을 이번 받기에서 받았다(`got`)   ③ 그 행의 허브 시각이 들어온 행의 것(`at`)보다 뒤다
-    남긴 행의 선은 그 객체의 것이라 끝을 옮기지 않는다. 짝은 남겼어도 적는다(이름이 바뀐 것은 사실이고 층 2 가 그 짝을 쓴다). ② 로만 남긴
-    행(① 이 서지 않은 때)은 대개 원래 객체의 행을 앞 쪽의 다시 쓴 객체가 덮은 것이다 — 원래 객체의 허브 선이 그 행에 매달려 있고 허브는 key
-    만 바뀐 객체의 선을 증분으로 다시 보내지 않는다. 그 수를 따로 돌려주면 받기가 선을 처음부터 받는다(사용자 결정 12-05 「② 로만 남기면
-    선을 처음부터」). 예전엔 ① 에서 옛 행을 지웠다(키트 §5.4 「같은 것의 두 번째 줄」) — 다시 쓴 객체의 행과 선이 받을 때마다 사라졌다.
-    이제 여기서는 객체 행을 지우지 않는다 — 정말 두 번째 줄이면 처음부터 받기의 정리(`_prune_rows`)가 치운다. 세 조건으로도 못 가르는
-    꼴은 `docs/requests/sp-kit-rule5-key-reuse-1204.md` 에 적어 두었다.
+    남긴 행의 선은 그 객체의 것이라 끝을 옮기지 않는다. 짝은 남겼어도 적는다(이름이 바뀐 것은 사실이고 층 2 가 그 짝을 쓴다). ② 로만 남긴 행(① 이
+    서지 않은 때)은 대개 원래 객체의 행을 앞 쪽(같은 쪽의 앞 행도 — `_pull_type` 은 행마다 옮기고 적용한다)의 다시 쓴 객체가 덮은 것이다 — 원래
+    객체의 허브 선이 그 행에 매달려 있고 허브는 key 만 바뀐 객체의 선을 증분으로 다시 보내지 않는다. 그 수를 따로 돌려주면 받기가 선을 처음부터
+    받는다(사용자 결정 12-05 「② 로만 남기면 선을 처음부터」). 예전엔 ① 에서 옛 행을 지웠다(키트 §5.4 「같은 것의 두 번째 줄」) — 다시 쓴 객체의
+    행과 선이 받을 때마다 사라졌다. 이제 여기서는 객체 행을 지우지 않는다 — 정말 두 번째 줄이면 처음부터 받기의 정리(`_prune_rows`)가 치운다. 세
+    조건으로도 못 가르는 꼴은 `docs/requests/sp-kit-rule5-key-reuse-1204.md` 에 적어 두었다.
     """
     moved = kept = taken = 0
     has_new = (await db.execute(select(OntoObject.id).where(
@@ -420,7 +420,7 @@ async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: li
     시각(clock_timestamp)이다 — 한 트랜잭션 안에서도 앞뒤가 갈린다.
     ★한 받기 안에서 옛 key 가 같은 받기의 앞 쪽에서 받은 다른 행의 새 key 이면(X → A 를 받은 뒤 A → B 가 온다) 이 짝을 그 짝보다 **먼저**
     둔다 — 그 짝의 처음 받은 때 바로 앞으로 찍는다(사용자 결정 12-05 D1). 반영은 받은 차례로 옮기므로 A → B 가 먼저 돌아야 X 의 것이 A 로
-    올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `save_rows` 가 맞춘다.
+    올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `_rename_order` 가 맞춘다(받기는 그 차례로 행마다 옮기고 적용한다).
     ★지금으로 찍은 짝은 그 트랜잭션이 굳기 바로 앞에 한 번 더 찍는다(`_restamp_before_commit` — 그 창에 옛 key 로 확정한 것도 따라간다)."""
     have = {o: (k, at) for o, k, at in (await db.execute(select(
         OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
@@ -535,8 +535,8 @@ def _fold(rows: list[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
 async def save_rows(db, type_slug: str, rows: list[dict], *, got: Mapping[str, list[str]] | None = None) -> dict:
     """객체 한 쪽을 사본에 맞춘다(§5.4). 규칙 3 · 4 · 5 · 6 · 8 · 10 이 여기 산다.
 
-    `got` — 이번 받기에서 이 쪽 **앞까지** 받은 key → 그 행의 옛 식별자(`_pull_type` 이 넘긴다 — 규칙 5 의 남기는 조건 ② · 짝의 차례).
-    안 넘기면 그 둘은 보지 않는다.
+    `got` — 이번 받기에서 이 행들 **앞까지** 받은 key → 그 행의 옛 식별자(`_pull_type` 이 넘긴다 — 규칙 5 의 남기는 조건 ② · 짝의 차례). 받기는
+    옛 식별자를 단 행을 한 줄씩 넘겨 같은 쪽의 앞 행도 여기에 든다(`_save_in_order`). 안 넘기면 그 둘은 보지 않는다.
     답의 `edges_again` 은 셈이 아니라 표시다 — ② 로만 남긴 행이 있었다(부르는 쪽이 선을 처음부터 받는다)."""
     done = {"rows": len(rows), "deleted": sum(1 for r in rows if r.get("deleted")),
             "hidden": sum(1 for r in rows if r.get("hidden")), "renamed": 0, "rekey_kept": 0, "revived": 0, "cut": 0,
@@ -823,6 +823,38 @@ async def _prune_relations(db, type_slug: str, seen: set[tuple[str, str, str, st
 
 # ── 흐름 ───────────────────────────────────────────────────────────────────
 
+async def _save_in_order(db, type_slug: str, items: list[dict], got: dict[str, list[str]]) -> dict:
+    """한 쪽을 **행마다 옮기기 → 적용** 차례로 맞춘다 — 쪽 안의 차례는 `_rename_order`(D1) 그대로이고, 맞춘 행은 곧바로 「이번 받기에서
+    받았다」(`got` — 규칙 5 의 조건 ②)에 든다(사용자 결정 12-12 Q5 「같은 쪽의 앞 행도 「이번 받기에서 받았다」(②)에 넣고, 쪽 안의 차례는
+    _rename_order(D1) 그대로 둔다(StepForge 와 같은 차례 · 같은 쪽 둘째 꼴의 선은 ㉢ 가 맞춘다)」). 예전엔 쪽 하나의 옮기기를 모두 먼저 하고
+    적용해(같은 쪽의 행은 ② 가 아니었다) 한 쪽에 온 임시 key 맞바꿈 · 다시 쓴 A 의 고침 · 되살림이 뒤 행의 옮기기에 끌려갔다(StepForge 반례
+    SF-1a · 1b · 1c — 유령 · 선 뒤바뀜 · 결과 ok · 처음부터 받기만 고쳤다). 같은 쪽에 [다시 쓴 A, B(옛 A)] 가 오면 이제 A 행을 남기고 B 를 새로
+    넣으며 선은 그 받기가 처음부터 받아 맞춘다. 옛 식별자가 없는 행끼리는 차례가 결과를 바꾸지 않으므로 다음 옛 식별자 행 앞까지 모아 한 번에
+    맞춘다(문장 수 — 이름 바뀜이 없는 쪽은 예전처럼 한 번이다)."""
+    done = {"rows": len(items), "deleted": 0, "hidden": 0, "renamed": 0, "rekey_kept": 0, "revived": 0, "cut": 0,
+            "edges_again": False}
+    plain: list[dict] = []
+
+    async def apply(part: list[dict]) -> None:
+        if not part:
+            return
+        one = await save_rows(db, type_slug, part, got=got)
+        for k in ("deleted", "hidden", "renamed", "rekey_kept", "revived", "cut"):
+            done[k] += one[k]
+        done["edges_again"] = done["edges_again"] or one["edges_again"]
+        got.update({str(r["key"]): _old_keys(r) for r in part if r.get("key")})
+
+    for row in _rename_order(items):
+        if row.get("key") and _old_keys(row):
+            await apply(plain)
+            plain = []
+            await apply([row])
+        else:
+            plain.append(row)
+    await apply(plain)
+    return done
+
+
 async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
                      allow_shrink: bool, moved: tuple[str, str] | None = None) -> tuple[dict[str, int], str | None, bool]:
     """한 타입의 객체. 처음부터 받았으면 끝까지 받은 뒤 안 온 것을 비활성으로 둔다. → (건수, 마지막 as_of, 선을 처음부터 받을 까닭 — 옛 key
@@ -846,7 +878,7 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
             seen.clear()
             begun = counts["restarted"] + counts["reset"]
         items = _alive_wins(body.get("items") or [], seen)
-        done = await save_rows(db, type_slug, items, got=got)
+        done = await _save_in_order(db, type_slug, items, got)
         if done["revived"] or done["edges_again"]:
             # §5.4-5 — 되살아난 객체의 선은 증분으로 다시 오지 않는다 — 모든 선 흐름의 기준 시각을 **지금** 비운다. 이번 실행은 `revived` 로
             # 처음부터 받고, 부르는 쪽이 쪽마다 커밋하다(plm_sync) 받기가 멈춰도 다음 실행이 선을 처음부터 받는다(되살린 쪽만 굳고 빠지지 않게).
@@ -859,8 +891,6 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
         counts["rows"] += len(items)
         counts["deleted"] += done["deleted"]
         seen.update(str(r["key"]) for r in items if r.get("key") and not r.get("deleted"))
-        # 이 쪽을 다 맞춘 **뒤에** 더한다 — 한 쪽 안에서는 옮기기가 upsert 보다 먼저라 같은 쪽에 함께 온 옛 key 는 「받았다」 가 아니다
-        got.update({str(r["key"]): _old_keys(r) for r in items if r.get("key")})
         last = body
     if moved is not None:
         counts["moved"], counts["moved_waiting"] = await _settle_moved(db, type_slug, *moved)
