@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import DECK_A, SPHERE_REPORTS, UNIT_REPORT
+from conftest import DECK_A, SPHERE_REPORTS, UNIT_REPORT, blob_img_revoked
 
 
 @pytest.fixture()
@@ -86,6 +86,7 @@ def test_campaign_workbench(open_as, stack, samples):
     expect(angles.get_by_role("row").filter(has_text=run1)).to_contain_text("315.4")
     page.get_by_role("navigation", name="분석 보기").get_by_role("button", name="구면 지도").click()
     expect(page.get_by_role("img", name="구면 위험도 지도")).to_be_visible()
+    blob_img_revoked(page, page.get_by_role("img", name="구면 위험도 지도"))     # 그린 뒤 바로 거둔다(사용자 결정 12-13 Q-a)
 
     # 설정 — 무리 하나(최대 응력 파트 1 은 뺀다)와 기준값 all 을 폼에서(빈 값은 그 구역에 말하고 보내지 않는다) → 한 번에 저장.
     # all 은 무리를 정해도 모든 파트다(사용자 결정 12-04 「all 은 모든 파트」)

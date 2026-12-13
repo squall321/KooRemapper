@@ -563,6 +563,13 @@
   - T4(그대로) — e2e 에 크로미움 전용 낱말이 있다(test_report_blob_revoke 의 ERR_FILE_NOT_FOUND · test_report_sandbox 의 clipboard-read 권한 ·
     ⑦ 의 requestfailed 까닭 'csp'). 관문은 크로미움이라 그대로 둔다 — 파이어폭스로 돌리면 이 자리에서 빨강이다(검토 10차 잼).
   - test_section_compare 의 「JSON 헬스 문서에서 blob 을 읽는다」 까닭이 Q1 뒤 낡아 사실대로 고쳤다(시험 동작은 그대로).
+- 콘솔 검토 10차 결정 셋 지음(12-13 — 문장 전체가 규격)
+  - Q-a 「그림 blob 을 onLoad 뒤 바로 거둔다 — 그림은 그대로 그려지고 새 탭은 열리지 않는다(원본 리포트 1 초 거두기와 같은 꼴).」 — 새 공용 부품
+    shared/components/BlobImg(붙을 때 주소를 짓고 onLoad 뒤 바로 거둠 · 다시 붙으면 같은 Blob 에서 새 주소)로 자리 셋을 옮겼다 — 단면 비교
+    (MeshViewerPage — 내려받기 링크의 octet-stream 주소는 그대로) · jobs 그림 보기(svgBlobUrl → svgBlob · 닫았다 열면 새로 받음) · 캠페인 지도
+    (imageUrl → imageBlob · sphereMapBlob · siteMapBlob · BlobImage). 리포트 결과 그림(mediaBlobUrl)은 래스터만이라(mediaMime 에 svg 없음) 그대로 —
+    새 탭에서도 스크립트가 없다. 시험 — vitest BlobImg 3(onLoad 거둠 · 다시 붙으면 새 주소 · Blob 바뀜) · e2e 자리 셋(그림이 그려지고 그 주소의 새 탭은
+    ERR_FILE_NOT_FOUND — conftest blob_img_revoked · 단면 비교는 창 크기를 바꿔도 같은 그림 · jobs 는 닫았다 열면 다른 주소).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·

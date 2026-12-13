@@ -5,7 +5,7 @@ import zipfile
 
 from playwright.sync_api import expect
 
-from conftest import DECK_A, expect_toast, session_id_from
+from conftest import DECK_A, blob_img_revoked, expect_toast, session_id_from
 
 
 def _run_op(page, op: str, fields: dict[str, tuple[str, str]]) -> None:
@@ -58,6 +58,12 @@ def test_deck_ops(open_as, stack):
     expect(svg).to_be_visible()
     jobs.get_by_role("button", name="그림 보기").click()
     expect(jobs.get_by_role("img", name="단면 그림")).to_be_visible()
+    # 그림 blob 은 그린 뒤 바로 거둔다(사용자 결정 12-13 Q-a) — 닫았다 다시 열면 새 blob 으로 다시 그린다(거둔 주소를 다시 쓰지 않는다)
+    first = blob_img_revoked(page, jobs.get_by_role("img", name="단면 그림"))
+    jobs.get_by_role("button", name="닫기").click()
+    expect(jobs.get_by_role("img", name="단면 그림")).to_have_count(0)
+    jobs.get_by_role("button", name="그림 보기").click()
+    assert blob_img_revoked(page, jobs.get_by_role("img", name="단면 그림")) != first
     with page.expect_download() as dl:
         svg.click()
     assert dl.value.failure() is None

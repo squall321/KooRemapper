@@ -1,14 +1,15 @@
 // 작업 한 건의 조각 — 산출(받기 · 그림 보기 · 모두 받기) · 경고 · 실패 진단 · 로그 창 · 걸린 시간. 세션의 작업 이력과 작업 화면이 함께 쓴다
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardCopy, Download, FileText, Image as ImageIcon, LifeBuoy, PackageOpen } from 'lucide-react'
 import {
-  downloadFile, downloadJobDiagnostics, downloadJobOutputs, getJobDiagnostics, getJobLogs, getJobOutputs, svgBlobUrl,
+  downloadFile, downloadJobDiagnostics, downloadJobOutputs, getJobDiagnostics, getJobLogs, getJobOutputs, svgBlob,
 } from '@/shared/api/endpoints'
 import type { Job } from '@/shared/api/types'
 import { Button, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
+import { BlobImg } from '@/shared/components/BlobImg'
 import { Modal } from '@/shared/components/Modal'
 
 // 그림마다 **있는 숫자가 다르다** — 한 캡션을 세 그림에 돌려 쓰면 없는 것을 읽으라고 말한다.
@@ -66,12 +67,8 @@ export function JobWarnings({ job }: { job: Job }) {
 /** 산출 — 파일마다 받기 · SVG 는 받기 전에 그림 보기 · 여럿이면 「출력 모두 받기(zip)」. 성공한 잡만 묻는다. */
 export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: boolean }) {
   const sessionId = job.session_id
-  // 그림 산출물을 받기 전에 볼 수 있게 — blob URL 은 닫을 때 · 다른 그림으로 바꿀 때 · 화면을 떠날 때 반드시 해제한다(누수).
-  const [figUrl, setFigUrl] = useState<string | null>(null)
-  const [figName, setFigName] = useState<string>('')
-  const figRef = useRef<string | null>(null)
-  const putFig = (u: string | null) => { if (figRef.current) URL.revokeObjectURL(figRef.current); figRef.current = u; setFigUrl(u) }
-  useEffect(() => () => { if (figRef.current) URL.revokeObjectURL(figRef.current) }, [])
+  // 그림 산출물을 받기 전에 볼 수 있게 — Blob 만 쥐고 주소는 BlobImg 가 붙을 때 짓고 그려지면 바로 거둔다(사용자 결정 12-13 Q-a)
+  const [fig, setFig] = useState<{ blob: Blob; name: string } | null>(null)
   const outs = useQuery({
     queryKey: ['joboutputs', job.id],
     queryFn: () => getJobOutputs(job.id),
@@ -102,7 +99,7 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
               {/* 그림 산출물은 받기 전에 **볼 수** 있어야 한다 — 지금까지 프런트에 서버가 구운
                   그림을 띄울 자리가 아예 없었다(`<img` 태그 0건). */}
               {/\.svg$/i.test(f.filename) && (
-                <button onClick={() => svgBlobUrl(sessionId, f.id).then((u) => { setFigName(f.filename); putFig(u) }).catch((e) => setDlErr(errorMessage(e)))}
+                <button onClick={() => svgBlob(sessionId, f.id).then((b) => setFig({ blob: b, name: f.filename })).catch((e) => setDlErr(errorMessage(e)))}
                   className="inline-flex items-center gap-1 text-xs rounded bg-primary/15 text-primary px-2 py-0.5 hover:opacity-80">
                   <ImageIcon size={11} /> 그림 보기
                 </button>
@@ -119,15 +116,15 @@ export function JobOutputs({ job, showEmpty = false }: { job: Job; showEmpty?: b
         </div>
       )}
       {dlErr && <div role="alert" className="text-xs text-danger mt-1 whitespace-pre-line">{dlErr}</div>}
-      {figUrl && (
+      {fig && (
         <div className="mt-2">
-          {/* ⚠ `<img>` 로만 띄운다 — SVG 안 스크립트가 실행되지 않는 유일한 경로다.
+          {/* ⚠ `<img>` 로만 띄운다(BlobImg) — SVG 안 스크립트가 실행되지 않는 유일한 경로다.
               `dangerouslySetInnerHTML`·`<object>`·`<iframe>` 으로 바꾸면 저장형 XSS 가 된다. */}
-          <img src={figUrl} alt={figAlt(figName)} className="max-w-full border border-border rounded bg-white" />
+          <BlobImg blob={fig.blob} alt={figAlt(fig.name)} className="max-w-full border border-border rounded bg-white" />
           <div className="mt-1 flex items-center gap-2">
-            <button onClick={() => putFig(null)}
+            <button onClick={() => setFig(null)}
               className="text-xs text-muted hover:underline">닫기</button>
-            <span className="text-[11px] text-muted">{figCaption(figName)}</span>
+            <span className="text-[11px] text-muted">{figCaption(fig.name)}</span>
           </div>
         </div>
       )}

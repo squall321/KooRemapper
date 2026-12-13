@@ -1,9 +1,9 @@
-// 캠페인 작업대 공용 조각 — 칸 머리(Section) · 판정 · 상태 배지 · 까닭 목록 · 그림(blob 주소 · 해제) · 거르기 칸(유효 런만 · KE 튐 · 설정 세대)
-import { useEffect, useState } from 'react'
+// 캠페인 작업대 공용 조각 — 칸 머리(Section) · 판정 · 상태 배지 · 까닭 목록 · 그림(Blob — BlobImg 가 그리고 거둔다) · 거르기 칸(유효 런만 · KE 튐 · 설정 세대)
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Card, CardBody, CardHeader, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
+import { BlobImg } from '@/shared/components/BlobImg'
 import { label } from '@/shared/lib/labels'
 import type { AnalysisFilters, AnalysisHeader } from './api'
 import { REASON_LABEL, RUN_STATE_LABEL, RUN_STATE_TONE, VALIDITY_LABEL, VALIDITY_TONE } from './labels'
@@ -58,17 +58,12 @@ export function HeaderLine({ h }: { h: AnalysisHeader }) {
   )
 }
 
-/** 그림(svg) — 토큰을 실어 받은 blob 주소. 바뀌거나 화면을 떠나면 해제한다 */
-export function BlobImage({ queryKey, load, alt, className }: { queryKey: unknown[]; load: () => Promise<string>; alt: string; className?: string }) {
+/** 그림(svg) — 토큰을 실어 받은 Blob 을 BlobImg 로(주소는 붙을 때 짓고 그려지면 바로 거둔다 — 사용자 결정 12-13 Q-a) */
+export function BlobImage({ queryKey, load, alt, className }: { queryKey: unknown[]; load: () => Promise<Blob>; alt: string; className?: string }) {
   const q = useQuery({ queryKey, queryFn: load, retry: false, staleTime: 30_000, gcTime: 0 })
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    setUrl(q.data ?? null)
-    return () => { if (q.data) URL.revokeObjectURL(q.data) }
-  }, [q.data])
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what={`${alt}을(를) 그리지 못했습니다`} />
-  return url ? <img src={url} alt={alt} className={className ?? 'max-w-full h-auto rounded border border-border bg-white'} /> : null
+  return q.data ? <BlobImg blob={q.data} alt={alt} className={className ?? 'max-w-full h-auto rounded border border-border bg-white'} /> : null
 }
 
 /** 분석 거르기 — 제외 런도 넣기 · KE 튐 넣기 · 설정 세대(주소의 inv · kej · gen) */

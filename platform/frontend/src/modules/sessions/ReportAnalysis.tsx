@@ -1134,7 +1134,7 @@ function MediaTile({ sessionId, item }: { sessionId: string; item: ReportMediaIt
   const name = item.path.split('/').pop()
   return (
     <figure className="border border-border rounded overflow-hidden">
-      {/* ⚠ `<img>` 로만 띄운다 — `svgBlobUrl` 과 같은 규율(스크립트가 실행되지 않는다). */}
+      {/* ⚠ `<img>` 로만 띄운다 — `svgBlob` 과 같은 규율(스크립트가 실행되지 않는다). 결과 그림은 래스터라(mediaMime 에 svg 없음) 새 탭에서도 스크립트가 없다. */}
       {url ? (
         <img src={url} alt={name} className="w-full block" />
       ) : (

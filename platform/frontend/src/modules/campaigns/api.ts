@@ -276,22 +276,23 @@ export async function partMargin(id: string, p: { metric_axis?: string } & Analy
   return unwrap<PartMargin>(data)
 }
 
-/** 그림(svg · png) — 토큰을 실어 받아 blob 주소로. 실패 응답(blob 안의 JSON 봉투)은 풀어서 던진다 — 실패 상자가 서버 글을 읽게 */
-async function imageUrl(path: string, params: Record<string, unknown>): Promise<string> {
+/** 그림(svg · png) — 토큰을 실어 받아 Blob 으로(주소는 BlobImg 가 붙을 때 짓고 그려지면 바로 거둔다 — 사용자 결정 12-13 Q-a). 실패 응답(blob 안의
+ *  JSON 봉투)은 풀어서 던진다 — 실패 상자가 서버 글을 읽게 */
+async function imageBlob(path: string, params: Record<string, unknown>): Promise<Blob> {
   try {
     const { data } = await api.get(path, { params, responseType: 'blob' })
-    return URL.createObjectURL(data as Blob)
+    return data as Blob
   } catch (e) {
     await readBlobError(e)
     throw e
   }
 }
-export function sphereMapUrl(id: string, p: { metric: string; group?: string; center?: boolean } & AnalysisFilters): Promise<string> {
-  return imageUrl(`/campaigns/${encodeURIComponent(id)}/sphere-map`, {
+export function sphereMapBlob(id: string, p: { metric: string; group?: string; center?: boolean } & AnalysisFilters): Promise<Blob> {
+  return imageBlob(`/campaigns/${encodeURIComponent(id)}/sphere-map`, {
     format: 'svg', metric: p.metric, group: p.group || undefined, center: p.center === false ? false : undefined, ...filt(p) })
 }
-export function siteMapUrl(id: string, p: { metric?: string; part?: string }): Promise<string> {
-  return imageUrl(`/campaigns/${encodeURIComponent(id)}/site-map`, { format: 'svg', metric: p.metric || undefined, part: p.part || undefined })
+export function siteMapBlob(id: string, p: { metric?: string; part?: string }): Promise<Blob> {
+  return imageBlob(`/campaigns/${encodeURIComponent(id)}/site-map`, { format: 'svg', metric: p.metric || undefined, part: p.part || undefined })
 }
 export interface SiteRow {
   site_id: string; face: string | null; col: number | null; row: number | null; x_mm: number | null; y_mm: number | null

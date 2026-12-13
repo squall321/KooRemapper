@@ -756,11 +756,11 @@ export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Prom
  * 줄의 자유 텍스트라 무엇이든 들어 있다(op 쪽이 이스케이프하지만 방어는 두 겹이어야 한다).
  * `<img>` 로 불러들인 SVG 는 스크립트가 **실행되지 않는다** — `dangerouslySetInnerHTML` 이나
  * `<object>`·`<iframe>` 으로 바꾸면 그 보호가 사라진다. 다운로드 엔드포인트가 MIME 을
- * `application/octet-stream` 으로 주므로 타입은 여기서 정한다. */
-export async function svgBlobUrl(sessionId: string, fileId: number): Promise<string> {
+ * `application/octet-stream` 으로 주므로 타입은 여기서 정한다. 주소가 아니라 Blob 을 돌려준다 — BlobImg 가 붙을 때 주소를 짓고 그려지면 바로
+ * 거둔다(사용자 결정 12-13 Q-a — 살아 있는 같은 원천 blob 주소는 새 탭에서 콘솔 원천의 SVG 문서로 열린다). */
+export async function svgBlob(sessionId: string, fileId: number): Promise<Blob> {
   const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const svg = new Blob([res.data as Blob], { type: 'image/svg+xml' })
-  return URL.createObjectURL(svg)
+  return new Blob([res.data as Blob], { type: 'image/svg+xml' })
 }
 
 /** 리포트 임베드 블록 전수 — 무엇이 들어 있나 / 무엇이 아직 해석 안 되나. */
@@ -803,7 +803,7 @@ export async function reportMedia(
 
 /** 결과 이미지를 `<img src>` 로 띄울 blob URL.
  *
- * ⚠ `svgBlobUrl` 과 같은 선례이고 같은 이유로 **`<img>` 로만** 쓴다. 다운로드 엔드포인트가
+ * ⚠ `svgBlob` 과 같은 선례이고 같은 이유로 **`<img>` 로만** 쓴다. 다운로드 엔드포인트가
  * MIME 을 `application/octet-stream` 으로 주므로 타입을 여기서 정한다. 확장자로 정하되
  * 모르는 것은 png 로 두지 않고 그대로 octet-stream 을 쓴다 — 틀린 타입을 억지로 붙이면
  * 브라우저가 깨진 그림을 조용히 보여 준다. */

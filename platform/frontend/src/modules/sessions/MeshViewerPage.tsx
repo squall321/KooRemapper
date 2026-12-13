@@ -19,6 +19,7 @@ import {
   AXES, centerOf, dot, extentAlong, norm3, parseKrsm, planeBasis, sectionSegments, sliceStops, toPlane2D, type Krsm, type Plane, type Vec3,
 } from './meshView'
 import { QueryError } from '@/shared/components/QueryError'
+import { BlobImg } from '@/shared/components/BlobImg'
 
 type Dir = 'x' | 'y' | 'z' | 'view'
 const STEPS = 40
@@ -200,16 +201,17 @@ export function MeshViewerPage() {
     mutationFn: () => sectionCompare({ a: A, b: B && showB ? B : null, axis: dir === 'view' ? 'auto' : dir, at: dir === 'view' ? null : d,
                                        mode: B && showB ? 'overlay' : 'panels' }),
   })
-  // 그림은 image/svg+xml(<img> 가 그린다 — 스크립트가 돌지 않는다), 내려받기는 octet-stream 으로 따로 — 같은 blob 을 링크에 걸면 「링크를 새
-  // 탭에서 열기」 로 그 SVG 가 콘솔 원천의 문서로 열린다(남의 덱에서 온 파트 제목이 든다 — op 쪽 이스케이프 한 겹에만 기대게 된다 · 보안 검토 R8 ·
-  // 사용자 결정 12-12). octet-stream 은 새 탭에서도 문서로 그려지지 않고 내려받아진다
-  const [svgUrl, setSvgUrl] = useState<{ img: string; dl: string } | null>(null)
+  // 그림은 image/svg+xml Blob 을 BlobImg 가 <img> 로 그린다 — 주소는 그려지면 바로 거둔다(사용자 결정 12-13 Q-a · 새 탭은 열리지 않는다).
+  // 내려받기는 octet-stream 으로 따로 — 같은 blob 을 링크에 걸면 「링크를 새 탭에서 열기」 로 그 SVG 가 콘솔 원천의 문서로 열린다(남의 덱에서 온
+  // 파트 제목이 든다 — op 쪽 이스케이프 한 겹에만 기대게 된다 · 보안 검토 R8 · 사용자 결정 12-12). octet-stream 은 새 탭에서도 문서로 그려지지 않고
+  // 내려받아진다
+  const svgImg = useMemo(() => (exact.data ? new Blob([exact.data.svg], { type: 'image/svg+xml' }) : null), [exact.data])
+  const [svgDl, setSvgDl] = useState<string | null>(null)
   useEffect(() => {
     if (!exact.data) return
-    const img = URL.createObjectURL(new Blob([exact.data.svg], { type: 'image/svg+xml' }))
     const dl = URL.createObjectURL(new Blob([exact.data.svg], { type: 'application/octet-stream' }))
-    setSvgUrl({ img, dl })
-    return () => { URL.revokeObjectURL(img); URL.revokeObjectURL(dl) }
+    setSvgDl(dl)
+    return () => URL.revokeObjectURL(dl)
   }, [exact.data])
 
   const sa = a.base.data?.summary
@@ -404,10 +406,10 @@ export function MeshViewerPage() {
                   <span className="text-muted">지금 방향 · 위치로 엔진이 그립니다 — 두 덱은 원래 좌표 그대로(중심 맞추기는 반영 안 됨)</span>
                 </div>
                 {exact.isError && <div className="text-danger whitespace-pre-line">{errorMessage(exact.error)}</div>}
-                {svgUrl && exact.data && (
+                {svgImg && svgDl && exact.data && (
                   <div className="space-y-1">
-                    <img src={svgUrl.img} alt="단면 그림" className="w-full border border-border rounded bg-white" />
-                    <a href={svgUrl.dl} download={`section_${exact.data.summary.axis ?? ''}.svg`} className="inline-flex items-center gap-1 underline">
+                    <BlobImg blob={svgImg} alt="단면 그림" className="w-full border border-border rounded bg-white" />
+                    <a href={svgDl} download={`section_${exact.data.summary.axis ?? ''}.svg`} className="inline-flex items-center gap-1 underline">
                       <Download size={12} /> SVG 내려받기
                     </a>
                   </div>
