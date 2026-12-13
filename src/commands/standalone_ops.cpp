@@ -189,8 +189,8 @@ struct StandaloneYamlBase {
             dynainEmbed = KooRemapper::yamlBoolValue(val, ok);
             if (!ok) dynainBad = val;
         }
-        else if (key == "E")  { try { matE = std::stod(val); } catch(...) {} }
-        else if (key == "nu") { try { matNu = std::stod(val); } catch(...) {} }
+        else if (key == "E")  { matE = yamlReal("E", val); }
+        else if (key == "nu") { matNu = yamlReal("nu", val); }
     }
 };
 
@@ -383,25 +383,23 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
                 std::istringstream iss(inner);
                 std::string tok;
                 while (std::getline(iss, tok, ',')) {
-                    try { op.targetPids.push_back(std::stoi(y.trim(tok))); } catch (...) {}
+                    op.targetPids.push_back(yamlInt("target_pid", y.trim(tok)));
                 }
             } else {
-                try { op.targetPids.push_back(std::stoi(val)); } catch (...) {}
+                op.targetPids.push_back(yamlInt("target_pid", val));
             }
         } else if (key == "axis") {
             op.axis = val;
         } else if (key == "tension") {
-            try { op.tension = std::stod(val); } catch (...) {}
+            op.tension = yamlReal("tension", val);
         } else if (key == "center") {
             if (!val.empty() && val.front() == '[') {
                 std::string inner = val.substr(1, val.size() - 2);
                 size_t comma = inner.find(',');
                 if (comma != std::string::npos) {
-                    try {
-                        op.centerA = std::stod(y.trim(inner.substr(0, comma)));
-                        op.centerB = std::stod(y.trim(inner.substr(comma + 1)));
-                        op.autoCenter = false;
-                    } catch (...) {}
+                    op.centerA = yamlReal("center", y.trim(inner.substr(0, comma)));
+                    op.centerB = yamlReal("center", y.trim(inner.substr(comma + 1)));
+                    op.autoCenter = false;
                 }
             }
         }
@@ -712,19 +710,19 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
             y.parseCommonKey(key, val);
             // op 수준 키도 assemble 과 같은 집합 — 예전엔 interface_contact·element_size·czm_* 를 몰라
             // 같은 YAML 이 명령에 따라 다른 덱이 됐다(매뉴얼은 같은 알고리즘이라고 약속한다)
-            if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+            if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
             else if (key == "direction") op.direction = val;
             else if (key == "element_type") op.elementType = val;
-            else if (key == "element_size") { try { op.elementSize = std::stod(val); } catch(...) {} }
+            else if (key == "element_size") { op.elementSize = yamlReal("element_size", val); }
             else if (key == "interface_contact") op.interfaceContact = val;
-            else if (key == "czm_normal") { try { op.czmNormal = std::stod(val); } catch(...) {} }
-            else if (key == "czm_shear") { try { op.czmShear = std::stod(val); } catch(...) {} }
+            else if (key == "czm_normal") { op.czmNormal = yamlReal("czm_normal", val); }
+            else if (key == "czm_shear") { op.czmShear = yamlReal("czm_shear", val); }
             else if (key == "drop_height") {   // 값 전체가 수가 아니면(「1,000」 · 「1000mm」 · abc) czm_auto 가 거절한다(J7 · 10차 재검토 R3)
                 bool ok = false;
                 const double v = KooRemapper::yamlNumberValue(val, ok);
                 op.dropHeight = ok ? v : std::nan("");
             }
-            else if (key == "pid_start") { try { op.pidStart = std::stoi(val); } catch(...) {} }
+            else if (key == "pid_start") { op.pidStart = yamlInt("pid_start", val); }
             // pid_refs 는 rc=1 강제의 유일한 탈출구다 — 읽는 자리가 없어 'warn' 이 통하지 않았다.
             // op 구조체(ModelAssembler 가 읽는 자리)와 검증용 원문 둘 다 채운다.
             else if (key == "pid_refs") { op.pidRefs = val; pidRefsRaw = val; }
@@ -745,13 +743,13 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
         auto applyLayerKey = [&](const std::string& k, const std::string& v,
                                  const std::string& rawV, int blockKeyIndent) {
             RestackLayer& L = op.layers.back();
-            if      (k == "thickness")    { try { L.thickness = std::stod(v); } catch(...) {} }
-            else if (k == "num_elements" || k == "nz") { try { L.numElements = std::stoi(v); } catch(...) {} }
+            if      (k == "thickness")    { L.thickness = yamlReal("thickness", v); }
+            else if (k == "num_elements" || k == "nz") { L.numElements = yamlInt(k, v); }
             else if (k == "element_type") L.elementType = v;
             else if (k == "title" || k == "name") L.title = v;
-            else if (k == "pid")          { try { L.pid = std::stoi(v); } catch(...) {} }
-            else if (k == "czm_normal")   { try { L.czmNormal = std::stod(v); } catch(...) {} }
-            else if (k == "czm_shear")    { try { L.czmShear = std::stod(v); } catch(...) {} }
+            else if (k == "pid")          { L.pid = yamlInt("pid", v); }
+            else if (k == "czm_normal")   { L.czmNormal = yamlReal("czm_normal", v); }
+            else if (k == "czm_shear")    { L.czmShear = yamlReal("czm_shear", v); }
             else if (k != "material_card") {   // D12 — 층 항목의 모르는 키
                 if (auto m = layerGuard.check(k, "layers[] 항목"); !m.empty()) console.warning(m);
             }
@@ -944,8 +942,8 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
                 std::istringstream iss(inner);
                 std::string tok;
                 double x1=0, x2=0;
-                if (std::getline(iss, tok, ',')) { try { x1 = std::stod(y.trim(tok)); } catch(...) {} }
-                if (std::getline(iss, tok, ',')) { try { x2 = std::stod(y.trim(tok)); } catch(...) {} }
+                if (std::getline(iss, tok, ',')) { x1 = yamlReal("points", y.trim(tok)); }
+                if (std::getline(iss, tok, ',')) { x2 = yamlReal("points", y.trim(tok)); }
                 op.points.push_back({x1, x2});
             }
             continue;
@@ -958,15 +956,15 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
         else if (key == "plane") op.plane = val;
         else if (key == "direction") op.direction = val;
-        else if (key == "depth") { try { op.depth = std::stod(val); } catch(...) {} }
-        else if (key == "r1") { try { op.r1 = std::stod(val); } catch(...) {} }
-        else if (key == "r2") { try { op.r2 = std::stod(val); } catch(...) {} }
-        else if (key == "bottom_ratio") { try { op.bottomRatio = std::stod(val); } catch(...) {} }
+        else if (key == "depth") { op.depth = yamlReal("depth", val); }
+        else if (key == "r1") { op.r1 = yamlReal("r1", val); }
+        else if (key == "r2") { op.r2 = yamlReal("r2", val); }
+        else if (key == "bottom_ratio") { op.bottomRatio = yamlReal("bottom_ratio", val); }
         else if (key == "stress") op.stress = (val == "true" || val == "yes" || val == "1");
-        else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
+        else if (key == "shell_thickness") { op.shellThickness = yamlReal("shell_thickness", val); }
         else if (key == "type" && inShape) op.shapeType = val;
         else if (key == "shape") inShape = true;
         else if (key == "points") { inPoints = true; pointsIndent = y.keyIndent(tr, indent); }
@@ -1027,8 +1025,8 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
-        else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
-        else if (key == "min_curvature") { try { op.minCurvature = std::stod(val); } catch(...) {} }
+        else if (key == "shell_thickness") { op.shellThickness = yamlReal("shell_thickness", val); }
+        else if (key == "min_curvature") { op.minCurvature = yamlReal("min_curvature", val); }
     }
     f.close();
     if (!pidBlock.finish("formstrain", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
@@ -1089,7 +1087,7 @@ int runConvert(const std::string& yamlFile, ConsoleOutput& console) {
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
-        else if (key == "elform") { try { op.elform = std::stoi(val); } catch(...) {} }
+        else if (key == "elform") { op.elform = yamlInt("elform", val); }
         else if (key == "convert_type" || key == "type") op.convertType = val;
     }
     f.close();
@@ -1151,7 +1149,7 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
         if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
-        else if (key == "ratio") { try { op.ratio = std::stoi(val); } catch(...) {} }
+        else if (key == "ratio") { op.ratio = yamlInt("ratio", val); }
     }
     f.close();
     if (!pidBlock.finish("refine", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1(리뷰 6 · 8)
@@ -1270,10 +1268,10 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
         if (isConfigWrapLine(ln, key, val)) continue;   // 플랫폼의 `config:` 감싸기 — 안의 키는 아래로 읽는다
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { try { op.targetPid = std::stoi(val); } catch(...) {} }
+        if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
         else if (key == "mode") op.mode = val;
-        else if (key == "cohesive_part_id") { try { op.cohesivePartId = std::stoi(val); } catch(...) {} }
-        else if (key == "failure_strain") { try { op.failureStrain = std::stod(val); } catch(...) {} }
+        else if (key == "cohesive_part_id") { op.cohesivePartId = yamlInt("cohesive_part_id", val); }
+        else if (key == "failure_strain") { op.failureStrain = yamlReal("failure_strain", val); }
     }
     f.close();
 
@@ -1350,7 +1348,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
         // 대상 한 항목의 키 — 대시 줄(- key: v)과 하위 줄에 같은 규칙. 예전엔 대시 줄은 target_pid·target_pids·element_size 만,
         // 둘 다 target_name·exclude_name 을 몰라 이름 지정 대상이 'part 0' 으로 실패했다(assemble 경로는 지원).
         auto applyTargetKey = [&](KooRemapper::IGATargetConfig& t, const std::string& k, const std::string& v) {
-            if      (k == "target_pid") { try { t.targetPid = std::stoi(v); } catch(...) {} }
+            if      (k == "target_pid") { t.targetPid = yamlInt("target_pid", v); }
             else if (k == "target_pids") {
                 // Parse inline list: [1, 2, 3] or "1 2 3"
                 std::string s = v;
@@ -1358,28 +1356,28 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
                 if (!s.empty() && s.back()  == ']') s.pop_back();
                 std::replace(s.begin(), s.end(), ',', ' ');
                 std::istringstream ss(s);
-                int pid; while (ss >> pid) t.targetPids.push_back(pid);
+                std::string tok; while (ss >> tok) t.targetPids.push_back(yamlInt("target_pids", tok));   // 칸마다 정수 전체(Q3)
             }
             else if (k == "target_name") t.targetName = v;
             else if (k == "exclude_name") t.excludeName = v;
-            else if (k == "element_size") { try { t.elementSize = std::stod(v); } catch(...) {} }
-            else if (k == "element_size_r") { try { t.elementSizeR = std::stod(v); } catch(...) {} }
-            else if (k == "element_size_s") { try { t.elementSizeS = std::stod(v); } catch(...) {} }
-            else if (k == "element_size_t") { try { t.elementSizeT = std::stod(v); } catch(...) {} }
-            else if (k == "offset") { try { t.offset = std::stod(v); } catch(...) {} }
-            else if (k == "bbox_scale") { try { t.bboxScale = std::stod(v); } catch(...) {} }
-            else if (k == "bbox_scale_r") { try { t.bboxScaleR = std::stod(v); } catch(...) {} }
-            else if (k == "bbox_scale_s") { try { t.bboxScaleS = std::stod(v); } catch(...) {} }
-            else if (k == "bbox_scale_t") { try { t.bboxScaleT = std::stod(v); } catch(...) {} }
-            else if (k == "ir") { try { t.ir = std::stoi(v); } catch(...) {} }
-            else if (k == "styp") { try { t.styp = std::stoi(v); } catch(...) {} }
-            else if (k == "tollg") { try { t.tollg = std::stod(v); } catch(...) {} }
-            else if (k == "pr") { try { t.pr = std::stoi(v); } catch(...) {} }
-            else if (k == "ps") { try { t.ps = std::stoi(v); } catch(...) {} }
-            else if (k == "pt") { try { t.pt = std::stoi(v); } catch(...) {} }
-            else if (k == "nisr") { try { t.nisr = std::stoi(v); } catch(...) {} }
-            else if (k == "niss") { try { t.niss = std::stoi(v); } catch(...) {} }
-            else if (k == "nist") { try { t.nist = std::stoi(v); } catch(...) {} }
+            else if (k == "element_size") { t.elementSize = yamlReal("element_size", v); }
+            else if (k == "element_size_r") { t.elementSizeR = yamlReal("element_size_r", v); }
+            else if (k == "element_size_s") { t.elementSizeS = yamlReal("element_size_s", v); }
+            else if (k == "element_size_t") { t.elementSizeT = yamlReal("element_size_t", v); }
+            else if (k == "offset") { t.offset = yamlReal("offset", v); }
+            else if (k == "bbox_scale") { t.bboxScale = yamlReal("bbox_scale", v); }
+            else if (k == "bbox_scale_r") { t.bboxScaleR = yamlReal("bbox_scale_r", v); }
+            else if (k == "bbox_scale_s") { t.bboxScaleS = yamlReal("bbox_scale_s", v); }
+            else if (k == "bbox_scale_t") { t.bboxScaleT = yamlReal("bbox_scale_t", v); }
+            else if (k == "ir") { t.ir = yamlInt("ir", v); }
+            else if (k == "styp") { t.styp = yamlInt("styp", v); }
+            else if (k == "tollg") { t.tollg = yamlReal("tollg", v); }
+            else if (k == "pr") { t.pr = yamlInt("pr", v); }
+            else if (k == "ps") { t.ps = yamlInt("ps", v); }
+            else if (k == "pt") { t.pt = yamlInt("pt", v); }
+            else if (k == "nisr") { t.nisr = yamlInt("nisr", v); }
+            else if (k == "niss") { t.niss = yamlInt("niss", v); }
+            else if (k == "nist") { t.nist = yamlInt("nist", v); }
             else if (auto m = targetGuard.check(k, "targets[] 항목"); !m.empty()) console.warning(m);   // D12
         };
 
@@ -1481,10 +1479,10 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
 
         if (inDataBbox) {
-            if      (key == "x_min") { try { op.dataBboxXmin = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
-            else if (key == "x_max") { try { op.dataBboxXmax = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
-            else if (key == "y_min") { try { op.dataBboxYmin = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
-            else if (key == "y_max") { try { op.dataBboxYmax = std::stod(val); op.hasDataBbox = true; } catch(...) {} }
+            if      (key == "x_min") { op.dataBboxXmin = yamlReal("x_min", val); op.hasDataBbox = true; }
+            else if (key == "x_max") { op.dataBboxXmax = yamlReal("x_max", val); op.hasDataBbox = true; }
+            else if (key == "y_min") { op.dataBboxYmin = yamlReal("y_min", val); op.hasDataBbox = true; }
+            else if (key == "y_max") { op.dataBboxYmax = yamlReal("y_max", val); op.hasDataBbox = true; }
             else if (auto m = bboxGuard.check(key, "data_bbox 아래"); !m.empty()) console.warning(m);   // D12
             continue;
         }
@@ -1498,9 +1496,9 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "plane") op.plane = val;
         else if (key == "deflection_axis") op.deflectionAxis = val;
         else if (key == "unit") op.unit = val;
-        else if (key == "mask_value") { try { op.maskValue = std::stod(val); } catch(...) {} }
-        else if (key == "noise_threshold") { try { op.noiseThreshold = std::stod(val); } catch(...) {} }
-        else if (key == "morph_factor") { try { op.morphFactor = std::stod(val); } catch(...) {} }
+        else if (key == "mask_value") { op.maskValue = yamlReal("mask_value", val); }
+        else if (key == "noise_threshold") { op.noiseThreshold = yamlReal("noise_threshold", val); }
+        else if (key == "morph_factor") { op.morphFactor = yamlReal("morph_factor", val); }
         else if (key == "mode") op.mode = val;
         else if (key == "finite_strain") op.useFiniteStrain = (val == "true" || val == "yes" || val == "1");
         else if (key == "outside_behavior") op.outsideBehavior = val;
@@ -1687,41 +1685,41 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "source_pid") { try { op.sourcePid = std::stoi(val); } catch(...) {} }
+        if      (key == "source_pid") { op.sourcePid = yamlInt("source_pid", val); }
         else if (key == "material_cards" && val.empty()) { inMatCardsList = true; sawMatCardsKey = true; matCardsKeyIndent = y.keyIndent(tr, indent); }
         else if (key == "offset_direction") op.offsetDirection = val;
-        else if (key == "thickness") { try { op.thickness = std::stod(val); } catch(...) {} }
+        else if (key == "thickness") { op.thickness = yamlReal("thickness", val); }
         else if (key == "thickness_formula") op.thicknessFormula = val;
-        else if (key == "num_layers") { try { op.numLayers = std::stoi(val); } catch(...) {} }
+        else if (key == "num_layers") { op.numLayers = yamlInt("num_layers", val); }
         else if (key == "use_local_normals") op.useLocalNormals = (val == "true" || val == "yes" || val == "1");
         else if (key == "element_type") op.elementType = val;
         else if (key == "connection_mode") op.connectionMode = val;
-        else if (key == "czm_part_id") { try { op.czmPartId = std::stoi(val); } catch(...) {} }
-        else if (key == "czm_mid") { try { op.czmMid = std::stoi(val); } catch(...) {} }
+        else if (key == "czm_part_id") { op.czmPartId = yamlInt("czm_part_id", val); }
+        else if (key == "czm_mid") { op.czmMid = yamlInt("czm_mid", val); }
         else if (key == "prestress_mode") op.prestressMode = val;
-        else if (key == "inner_offset") { try { op.innerOffset = std::stod(val); } catch(...) {} }
-        else if (key == "outer_offset") { try { op.outerOffset = std::stod(val); } catch(...) {} }
-        else if (key == "new_pid") { try { op.newPid = std::stoi(val); } catch(...) {} }
-        else if (key == "new_secid") { try { op.newSecid = std::stoi(val); } catch(...) {} }
-        else if (key == "new_mid") { try { op.newMid = std::stoi(val); } catch(...) {} }
+        else if (key == "inner_offset") { op.innerOffset = yamlReal("inner_offset", val); }
+        else if (key == "outer_offset") { op.outerOffset = yamlReal("outer_offset", val); }
+        else if (key == "new_pid") { op.newPid = yamlInt("new_pid", val); }
+        else if (key == "new_secid") { op.newSecid = yamlInt("new_secid", val); }
+        else if (key == "new_mid") { op.newMid = yamlInt("new_mid", val); }
         else if (key == "part_title") op.partTitle = val;
-        else if (key == "shell_thickness") { try { op.shellThickness = std::stod(val); } catch(...) {} }
-        else if (key == "shell_offset") { try { op.shellOffset = std::stod(val); } catch(...) {} }
+        else if (key == "shell_thickness") { op.shellThickness = yamlReal("shell_thickness", val); }
+        else if (key == "shell_offset") { op.shellOffset = yamlReal("shell_offset", val); }
         // 예전엔 val == "|" 정확 비교라 '|-' 나 따옴표 카드가 else 로 빠져 아예 버려졌다 —
         // 카드 없이 돌면 층 PART 가 덱에 없는 MID 를 가리킨다
         else if (key == "material_card") { startOffsetCard("material_card", rawVal, y.keyIndent(tr, indent), op.materialCard, readingMatCard); }
         else if (key == "czm_material_card") { startOffsetCard("czm_material_card", rawVal, y.keyIndent(tr, indent), op.czmMaterialCard, readingCzmMatCard); }
         // Region selection
-        else if (key == "bbox_xmin") { try { op.region.xMin = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "bbox_xmax") { try { op.region.xMax = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "bbox_ymin") { try { op.region.yMin = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "bbox_ymax") { try { op.region.yMax = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "bbox_zmin") { try { op.region.zMin = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "bbox_zmax") { try { op.region.zMax = std::stod(val); op.region.useBoundingBox = true; } catch(...) {} }
-        else if (key == "node_id_min") { try { op.region.nodeIdMin = std::stoi(val); } catch(...) {} }
-        else if (key == "node_id_max") { try { op.region.nodeIdMax = std::stoi(val); } catch(...) {} }
-        else if (key == "element_id_min") { try { op.region.elementIdMin = std::stoi(val); } catch(...) {} }
-        else if (key == "element_id_max") { try { op.region.elementIdMax = std::stoi(val); } catch(...) {} }
+        else if (key == "bbox_xmin") { op.region.xMin = yamlReal("bbox_xmin", val); op.region.useBoundingBox = true; }
+        else if (key == "bbox_xmax") { op.region.xMax = yamlReal("bbox_xmax", val); op.region.useBoundingBox = true; }
+        else if (key == "bbox_ymin") { op.region.yMin = yamlReal("bbox_ymin", val); op.region.useBoundingBox = true; }
+        else if (key == "bbox_ymax") { op.region.yMax = yamlReal("bbox_ymax", val); op.region.useBoundingBox = true; }
+        else if (key == "bbox_zmin") { op.region.zMin = yamlReal("bbox_zmin", val); op.region.useBoundingBox = true; }
+        else if (key == "bbox_zmax") { op.region.zMax = yamlReal("bbox_zmax", val); op.region.useBoundingBox = true; }
+        else if (key == "node_id_min") { op.region.nodeIdMin = yamlInt("node_id_min", val); }
+        else if (key == "node_id_max") { op.region.nodeIdMax = yamlInt("node_id_max", val); }
+        else if (key == "element_id_min") { op.region.elementIdMin = yamlInt("element_id_min", val); }
+        else if (key == "element_id_max") { op.region.elementIdMax = yamlInt("element_id_max", val); }
     }
     // 파일 끝에서 끝난 블록도 chomping 을 적용한다(clip — 끝 빈 줄을 버린다)
     closeOffsetCard();

@@ -3266,6 +3266,12 @@ int main(int argc, char* argv[]) {
         ConsoleOutput console;
         console.error(e.what());   // 인클루드 크기 관문(L-01) — 까닭 글 그대로
         return 1;
+    } catch (const KooRemapper::YamlNumberError& e) {
+        // 단독 op 설정의 수 칸을 못 읽었다(사용자 결정 Q3 · util/YamlComment.h yamlInt · yamlReal) — 「<키> 를 수로 읽지 못했다」 그대로(rc 1).
+        //   assemble 은 설정 리더를 부른 자리가 「Failed to read config」 로 먼저 말한다
+        ConsoleOutput console;
+        console.error(std::string("[") + (argc > 1 ? argv[1] : "") + "] " + e.what());
+        return 1;
     } catch (const std::exception& e) {
         ConsoleOutput console;
         console.error(std::string("Unhandled error: ") + e.what());

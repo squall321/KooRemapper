@@ -14,7 +14,8 @@
   S 사례 전수 × 변형 하나 — assemble 이 수를 읽는 자리마다(op 하위 키 · targets · layers · materials · loads · curve · boundaries ·
     constraints · data_bbox · points · material) 실수 칸은 「1,5」, 정수 칸은 「1.5」, 목록은 「[1, 2x]」 · 「[1x, 2]」 → rc 1 ·
     「<키> 를 수로 읽지 못했다」 · 산출 없음. 앞 분기가 먼저 받아 닿지 않는 자리(wrap · fillet · split 의 target_pid — 공용 target_pid
-    값 규칙이 받는다)는 뺐다.
+    값 규칙이 받는다)는 뺐다. 단독 op(wrap · restack · indent · formstrain · convert · refine · disconnect · iga · warpage · offset 과 공통
+    E · nu)도 같은 변형으로 — 글은 「[<op>] <키> 를 수로 읽지 못했다」(「Unhandled error」 가 아니다).
   T 받는 꼴 — 따옴표(작은 · 큰) · 뒤 주석(points 목록 항목 포함) · 지수 꼴 · 부호 · 앞뒤 빈칸은 그대로 받는다.
   U 파트 칸(loads · boundaries · constraints 의 part)은 값 전체가 정수면 PID, 아니면 이름 — 「1abc」 를 PID 1 로 읽지 않는다.
   V 정수 칸의 int 범위 밖(「99999999999」)도 rc 1.
@@ -107,6 +108,38 @@ def assemble_cases():
     return out
 
 
+SA_KEYS = {
+    "wrap": "E r nu r target_pid i tension r center P",
+    "restack": "target_pid i element_size r czm_normal r czm_shear r pid_start i",
+    "indent": "target_pid i depth r r1 r r2 r bottom_ratio r shell_thickness r",
+    "formstrain": "shell_thickness r min_curvature r",
+    "convert": "elform i",
+    "refine": "ratio i",
+    "disconnect": "target_pid i cohesive_part_id i failure_strain r",
+    "warpage": "mask_value r noise_threshold r morph_factor r",
+    "offset": ("source_pid i thickness r num_layers i czm_part_id i czm_mid i inner_offset r outer_offset r new_pid i new_secid i "
+               "new_mid i shell_thickness r shell_offset r bbox_xmin r bbox_xmax r bbox_ymin r bbox_ymax r bbox_zmin r bbox_zmax r "
+               "node_id_min i node_id_max i element_id_min i element_id_max i"),
+}
+SH = "model: m.k\noutput: o\n"
+
+
+def standalone_cases():
+    out = []
+    for cmd, ks in SA_KEYS.items():
+        for k, kind in pairs(ks):
+            out.append((cmd, cmd, k, kind, SH + "%s: %s\n" % (k, BAD[kind])))
+    out.append(("wrap", "wrap 목록", "target_pid", "L", SH + "target_pid: [1, 2x]\n"))
+    for k, kind in pairs("thickness r num_elements i nz i pid i czm_normal r czm_shear r"):
+        out.append(("restack", "restack layers", k, kind, SH + "layers:\n  - %s: %s\n" % (k, BAD[kind])))
+    out.append(("indent", "indent points", "points", "P", SH + "points:\n  - [1x, 2]\n"))
+    for k, kind in pairs(IGA_SUB):
+        out.append(("iga", "iga targets 항목", k, kind, SH + "targets:\n  - target_name: a\n    %s: %s\n" % (k, BAD[kind])))
+    for k in ("x_min", "x_max", "y_min", "y_max"):
+        out.append(("warpage", "warpage data_bbox", k, "r", SH + "data_bbox:\n  %s: 1,5\n" % k))
+    return out
+
+
 def run(binary, root, cmd, yaml):
     d = tempfile.mkdtemp(dir=root)
     shutil.copy(DECK, os.path.join(d, "m.k"))
@@ -130,6 +163,13 @@ def main():
             check("S %s · %s · %s=%s" % (c, ctx, key, BAD[kind]), rc == 1 and ("%s 를 수로 읽지 못했다" % key) in out and
                   not os.path.exists(os.path.join(d, "o.k")), (rc, out[-300:]))
         print("  S %d 자리 확인" % len(allc))
+        sac = standalone_cases()
+        print("[S 단독 — %d 자리]" % len(sac))
+        for cmd, ctx, key, kind, y in sac:
+            rc, out, d = run(binary, root, cmd, y)
+            check("S %s · %s · %s=%s" % (cmd, ctx, key, BAD[kind]), rc == 1 and ("[%s] %s 를 수로 읽지 못했다" % (cmd, key)) in out and
+                  "Unhandled error" not in out and not os.path.exists(os.path.join(d, "o.k")), (rc, out[-300:]))
+        print("  S 단독 %d 자리 확인" % len(sac))
         print("[T 받는 꼴]")
         ctl = HEAD + "  - type: control\n    endtime: %s\n    hgen: %s\n    ihq: %s\n    tssfac: %s\n"
         for label, vals in (("작은따옴표 · 지수 · 뒤 주석", ("'1.5e-3'   # 끝 시간", "+2", "'4'", "0.9")),
