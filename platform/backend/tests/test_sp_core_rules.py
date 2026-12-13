@@ -876,39 +876,123 @@ async def test_rule5_a_swap_through_a_temporary_key_in_one_page_follows_each_obj
     assert await _live(db, slug) == sorted([("P-A", "V-2"), ("P-B", "V-1"), ("Q-1", "P-B"), ("Q-2", "P-A")]), "선이 객체를 안 따라갔다"
 
 
-Z3_NEW_KEY_ROW = {"tomb": {"deleted": True}, "hidden": {"deleted": True, "hidden": True}, "deprecated": {"status": "deprecated"},
-                  "merged": {"deleted": True, "merged_into": "W"}, "alive_other": {}}
+NEW_KEY_ROW = {"tomb": {"deleted": True}, "hidden": {"deleted": True, "hidden": True}, "deprecated": {"status": "deprecated"},
+               "merged": {"deleted": True, "merged_into": "W"}, "alive_other": {}}
 
 
-@pytest.mark.parametrize("b_state", sorted(Z3_NEW_KEY_ROW))
-async def test_rule5_the_first_condition_needs_a_new_key_row_that_holds_the_key(db, slug, b_state):
-    """조건 ①(새 key 행이 이미 있다)은 그 행이 새 key 를 **가릴 때만** 선다 — B 를 쓰던 객체 Z 가 그냥 지워졌거나(tomb) 이 자격에 안 보이게
-    됐거나(hidden) 그만 쓴(deprecated) 행이면 ① 이 서지 않고, A 를 가진 객체 O 가 A → B 로 바뀔 때 옛 코드처럼 O 의 옛 행과 선을 B 로 옮긴다
-    (Z 의 남은 행은 걷는다 — 허브에 A 는 더 없다). 합쳐진 무덤(merged)은 그 key 가 아직 합친 곳을 가리키는 가리는 행이라 ① 그대로 O 의 옛 행을
-    다른 객체로 남기고, 산 B 가 따로 있으면(alive_other) 물론 남긴다(사용자 결정 12-12 Q1 Z3 — 예전엔 무덤 · 숨김에도 ① 이 서서 O 의 옛 행 A 가
-    산 유령으로 남고 O 의 허브 선도 A 에 남았다 — 처음부터 받기까지)."""
+@pytest.mark.parametrize("b_state", [*sorted(NEW_KEY_ROW), "merged_hidden", "moved"])
+async def test_rule5_the_first_condition_stands_on_any_row_at_the_new_key(db, slug, b_state):
+    """조건 ①(새 key 행이 이미 있다)은 새 key 의 **아무 행**에 선다 — B 를 쓰던 객체 Z 가 그냥 지워졌거나(tomb) · 안 보이게 됐거나(hidden) ·
+    그만 썼거나(deprecated) · 합쳐졌거나(merged · 숨긴 합쳐진 무덤 merged_hidden) · 다른 타입으로 옮겨진(moved) 낡은 행이어도, 산 B 가 따로
+    있어도(alive_other) A 를 가진 객체 O 가 A → B 로 오면 O 의 옛 행 A 를 다른 객체로 남긴다(옮기지도 지우지도 않는다 · 그 선은 A 에 · 짝 A → B 는
+    적는다 · B 의 행이 옛 식별자 A 를 지닌다). 낡은 행이면 남은 A 는 허브에 없는 산 유령이다 — 알려진 한계로 처음부터 받기가 고치고, O 가 무덤
+    위에 앉는 것은 되살림이라 그 받기가 선을 처음부터 받는다(`test_sp_rule5_guards`). 사용자 결정 12-13 Z3-2 (가) 「① 은 다시 새 key 의 아무
+    행(무덤 · 숨김 · 그만 씀 · 부재 행도)에 서고 …」 — 12-12 의 Z3(가리는 행에만)는 옛 key 를 다시 쓴 산 객체를 잃는 꼴(StepForge D-721)로
+    되돌렸다."""
     from app.runner.sp_core import save_rows
     await save_rows(db, slug, [{"key": "B", "label": "Z", "status": "active", "updated_at": "2026-12-04T01:00:00Z"},
                                {"key": "A", "label": "O", "status": "active", "updated_at": "2026-12-04T01:00:00Z"},
                                {"key": "Q", "label": "끝", "status": "active", "updated_at": "2026-12-04T01:00:00Z"}])
     await sp_core_save_relations(db, slug, [{"src": "A", "relation": "r", "dst": "Q", "dst_type": slug,
                                              "updated_at": "2026-12-04T01:00:00Z"}])
-    if b_state != "alive_other":
+    if b_state in ("merged_hidden", "moved"):
+        await db.execute(update(OntoObject).where(OntoObject.type_slug == slug, OntoObject.key == "B").values(
+            **({"deleted": True, "moved_to": f"{slug}_b"} if b_state == "moved"         # 규칙 17 이 옮겨 놓은 무덤 흉내
+               else {"deleted": True, "hidden": True, "merged_into": "W"})))
+    elif b_state != "alive_other":
         await save_rows(db, slug, [{"key": "B", "label": "Z", "status": "active", "updated_at": "2026-12-04T01:30:00Z",
-                                    **Z3_NEW_KEY_ROW[b_state]}])
+                                    **NEW_KEY_ROW[b_state]}])
     done = await save_rows(db, slug, [{"key": "B", "label": "O", "status": "active", "updated_at": "2026-12-04T02:00:00Z",
                                        "renamed_from": "A", "previous_keys": ["A"]}], got={})
     await db.commit()
     objs = await _objects(db, slug)
-    if b_state in ("merged", "alive_other"):
-        assert (done["renamed"], done["rekey_kept"]) == (0, 1) and objs["A"].label == "O" and not objs["A"].deleted, done
-        assert await _live(db, slug) == [("A", "Q")], "남긴 행의 선은 그 객체의 것이다"
-        return
-    assert (done["renamed"], done["rekey_kept"]) == (1, 0), (b_state, done)
-    assert "A" not in objs and objs["B"].label == "O" and not objs["B"].deleted, ("O 의 옛 행 A 가 유령으로 남았다", sorted(objs))
-    assert set(objs["B"].previous_keys or []) == {"A"}, objs["B"].previous_keys
-    assert await _live(db, slug) == [("B", "Q")], "O 의 허브 선이 B 를 따라가지 않았다"
+    assert (done["renamed"], done["rekey_kept"]) == (0, 1), (b_state, done)
+    assert objs["A"].label == "O" and not objs["A"].deleted, ("O 의 옛 행 A 를 옮겼다", sorted(objs))
+    assert objs["B"].label == "O" and "A" in (objs["B"].previous_keys or []), objs["B"].previous_keys
+    assert done["revived"] == (0 if b_state in ("deprecated", "alive_other") else 1), ("무덤 위에 앉는 것은 되살림이다", done)
+    assert await _live(db, slug) == [("A", "Q")], "남긴 행의 선은 그 객체의 것이다"
     assert _to_keys(await _ledger(db, slug)) == {"A": "B"}
+
+
+async def test_rule5_the_first_condition_also_stands_on_our_own_row_at_the_new_key(db, slug):
+    """① 의 「새 key 행」 은 허브 행만이 아니다 — 우리 행(source self)이 B 에 있어도 서서 O 의 옛 행 A 를 남긴다(Z3 앞부터 그렇고 Z3 판도 우리
+    행은 센 · 되돌린 판 그대로 — 사용자 결정 12-13 Z3-2 「새 key 의 아무 행」)."""
+    from app.runner.sp_core import save_rows
+    await _rows(db, slug, {"key": "A", "label": "O"})
+    db.add(OntoObject(type_slug=slug, key="B", label="우리 B", source=SOURCE_SELF, properties={}))
+    await db.commit()
+    done = await save_rows(db, slug, [{"key": "B", "label": "O", "status": "active", "updated_at": "T2",
+                                       "renamed_from": "A", "previous_keys": ["A"]}], got={})
+    await db.commit()
+    assert (done["renamed"], done["rekey_kept"]) == (0, 1) and "A" in await _objects(db, slug), done
+
+
+STALE_B = {"tomb": {"deleted": True}, "hidden": {"deleted": True, "hidden": True}, "deprecated": {"status": "deprecated"}}
+
+
+@pytest.mark.parametrize("why", ["no_old_row", "later_old_row", "same_page_taker"])
+@pytest.mark.parametrize("b_state", sorted(STALE_B))
+async def test_rule5_a_kept_rename_onto_a_stale_row_carries_the_old_key_so_the_takers_pair_stays(db, slug, b_state, why):
+    """B 를 쓰던 Z 가 떠난(무덤 · 숨김 · 그만 씀) 뒤 O 가 A → B 로 오는데 O 의 옛 행을 옮기지 않는 꼴 셋 — 우리에 A 행이 없거나(no_old_row) · A 행의
+    허브 시각이 더 뒤거나(③ later_old_row) · 같은 쪽 앞 줄이 A 를 다시 썼다(② same_page_taker). ① 이 B 의 낡은 행에 서 그 행이 O 의 옛 식별자
+    A 를 지닌다 — 그 뒤 다른 것 W 가 A 를 가졌다가 A → E 로 바꾸고(짝 A → E) O 를 다시 받아도 짝은 A → E 그대로다(사용자 결정 12-05 D1 「거울
+    행이 이미 지닌 옛 식별자는 장부를 안 건드림」). Z3 판은 그 행을 held 로 안 잡아 옛 식별자를 못 지녀 짝이 A → B 로 뒤집혔다(적대 검토 rvpy10
+    F1 — Z3 되돌림으로 닫혔다 · 사용자 결정 12-13 Z3-2)."""
+    from app.runner import sp_core
+    await _rows(db, slug, {"key": "B", "label": "Z"})
+    await _rows(db, slug, {"key": "B", "label": "Z", "updated_at": "T2", **STALE_B[b_state]})
+    if why == "no_old_row":
+        await _rows(db, slug, {"key": "B", "label": "O", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T3"})
+    elif why == "later_old_row":
+        await _rows(db, slug, {"key": "A", "label": "O"})
+        await _rows(db, slug, {"key": "A", "label": "W", "updated_at": "T9"})          # W 가 A 를 다시 씀(허브 시각이 뒤)
+        await _rows(db, slug, {"key": "B", "label": "O", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T3"})
+    else:
+        await _rows(db, slug, {"key": "A", "label": "O"})
+        await sp_core._save_in_order(db, slug, [
+            {"key": "A", "label": "W", "status": "active", "updated_at": "T3"},
+            {"key": "B", "label": "O", "status": "active", "updated_at": "T4", "renamed_from": "A", "previous_keys": ["A"]}], {})
+        await db.commit()
+    assert "A" in ((await _objects(db, slug))["B"].previous_keys or []), "새 key 행이 O 의 옛 식별자를 못 지녔다"
+    if why == "no_old_row":
+        await _rows(db, slug, {"key": "A", "label": "W", "updated_at": "T4"})
+    await _rows(db, slug, {"key": "E", "label": "W", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T10"})
+    before = await _ledger(db, slug)
+    await _rows(db, slug, {"key": "B", "label": "O 고침", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T11"})
+    after = await _ledger(db, slug)
+    assert _to_keys(after).get("A") == "E" and after == before, ("O 를 다시 받자 W 의 짝 A → E 가 뒤집혔다", _to_keys(after))
+
+
+@pytest.mark.parametrize("b_state", sorted(STALE_B))
+async def test_rule5_known_limit_a_rename_onto_a_stale_row_mixes_in_the_left_objects_history(db, slug, b_state):
+    """알려진 한계 — Z 가 Y → B 로 바뀐 뒤 떠나고(무덤 · 숨김 · 그만 씀) 우리에 행이 없던 O 가 A → B 로 온다. ① 이 Z 의 낡은 행에 서 O 가 그 행
+    위에 앉으므로 그 행의 옛 식별자에 Z 의 이력(Y)이 O 의 것(A)과 섞이고, 짝 Y → B(지운 Z 의 옛 이름이 O 로 풀림)도 남는다(Z3 앞부터 있던 꼴 —
+    봉투로 못 가름). Z3 판은 그 행을 걷지 않는 이 꼴에서 Z 의 이력만 지녔다(적대 검토 rvpy10)."""
+    await _rows(db, slug, {"key": "Y", "label": "Z"})
+    await _rows(db, slug, {"key": "B", "label": "Z", "renamed_from": "Y", "previous_keys": ["Y"], "updated_at": "T2"})
+    await _rows(db, slug, {"key": "B", "label": "Z", "renamed_from": "Y", "previous_keys": ["Y"], "updated_at": "T3", **STALE_B[b_state]})
+    await _rows(db, slug, {"key": "B", "label": "O", "renamed_from": "A", "previous_keys": ["A"], "updated_at": "T4"})
+    assert sorted((await _objects(db, slug))["B"].previous_keys or []) == ["A", "Y"]
+    assert _to_keys(await _ledger(db, slug)) == {"Y": "B", "A": "B"}
+
+
+@pytest.mark.parametrize("b_state", ["moved", "merged_hidden"])
+async def test_a_moved_tomb_keeps_holding_its_key_and_a_hidden_merged_one_does_not(db, slug, b_state):
+    """허브 행의 `keyed_at`(그 key 를 가리기 시작한 때) — 다른 타입으로 옮겨진 무덤(moved_to)은 그 key 가 간 곳을 가리키는 가리는 행이라 그 위에
+    산 행이 다시 와도 「가리기 시작」 이 아니어서 다시 찍지 않고, 숨긴 합쳐진 무덤(hidden + merged_into)은 가리지 않는 행이라 그 위에 산 행이 오면
+    다시 찍는다(`_holds` — 층 2 `_reused_live` 와 같은 뜻 · save_rows 의 `_masking`). 적대 검토 rvpy10 의 살아남은 변이 z3b(옮겨진 무덤 안 가림) ·
+    z3c(숨긴 합쳐진 무덤 가림)를 잡는다 — 12-13 Z3 되돌림 뒤 `_holds` 는 `_masking` 만 쓴다."""
+    await _rows(db, slug, {"key": "K"})
+    first = (await _objects(db, slug))["K"].keyed_at
+    await db.execute(update(OntoObject).where(OntoObject.type_slug == slug, OntoObject.key == "K").values(
+        **({"deleted": True, "moved_to": f"{slug}_b"} if b_state == "moved" else {"deleted": True, "hidden": True, "merged_into": "Q"})))
+    await db.commit()
+    await _rows(db, slug, {"key": "K", "label": "다시 옴", "updated_at": "T2"})
+    again = (await _objects(db, slug))["K"].keyed_at
+    if b_state == "moved":
+        assert again == first, ("옮겨진 무덤은 가리는 행인데 다시 찍었다", first, again)
+    else:
+        assert again > first, ("숨긴 합쳐진 무덤은 가리지 않는데 다시 찍지 않았다", first, again)
 
 
 async def test_rule5_renames_onto_an_old_name_in_one_page_take_the_d1_order_whatever_order_they_arrive(db, slug):
