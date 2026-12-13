@@ -188,22 +188,11 @@ function loadExample(op: OperationDetail) {
   return { back, errors, warnings }
 }
 
-// 예제에서 나는 경고(platform/core 카탈로그 · 2026-12-04) — 모두 「키 표가 모자란」 자리다(편집기는 표대로 말한다 · 바이너리 D12 는 받는다).
-// 낱 op(bend · indent · warpage · offset · elform · disconnect · restack · iga)의 예제는 assemble 꼴(base_model · output · material ·
-// operations[])로 적혔는데, 그 op 의 키 표는 낱 꼴(type · target_pid …)만 적었다 — 바이너리는 공통 머리(standalone_ops.cpp standaloneKeys)로
-// 받는다. refine 의 ratio 는 표에 맨 위로만 있고 operations[] 항목 안에는 없다. 표를 고치면 이 목록을 줄인다(고치지 않고 보고 — 맥락 8절).
-const EXPECTED_WARNINGS = [
-  'bend config:1 모르는 키 base_model', 'bend config:2 모르는 키 output', 'bend config:3 모르는 키 material',
-  'bend config:6 모르는 키 dynain_embed', 'bend config:7 모르는 키 operations',
-  'indent config:1 모르는 키 base_model', 'indent config:2 모르는 키 output',
-  'warpage config:1 모르는 키 base_model', 'warpage config:2 모르는 키 output', 'warpage config:3 모르는 키 operations',
-  'offset config:1 모르는 키 base_model', 'offset config:2 모르는 키 output', 'offset config:3 모르는 키 operations',
-  'refine config:5 모르는 키 ratio',
-  'elform config:1 모르는 키 base_model', 'elform config:2 모르는 키 output', 'elform config:3 모르는 키 operations',
-  'disconnect config:1 모르는 키 base_model', 'disconnect config:2 모르는 키 output', 'disconnect config:3 모르는 키 operations',
-  'iga config:3 모르는 키 operations',
-  'restack config:1 모르는 키 base_model', 'restack config:2 모르는 키 output', 'restack config:3 모르는 키 operations',
-]
+// 예제에서 나는 경고 — 없다(통합 판 · 2026-12-13). 콘솔 가지의 카탈로그(2026-12-04)에서는 낱 op(bend · indent · warpage · offset · elform ·
+// disconnect · restack · iga)의 예제가 assemble 꼴(base_model · output · material · operations[])로 적혔는데 키 표는 낱 꼴만 적어 「모르는 키」
+// 24 개가 났다(refine 은 operations[] 항목 안의 ratio). cpp-int 의 키 표 채우기(3838e822 — 바이너리 D12 아는 키 표에 맞춤)가 그 자리를 실어
+// 0 이 됐다. 다시 생기면 키 표가 바이너리와 어긋난 것이다(편집기는 표대로 말한다).
+const EXPECTED_WARNINGS: string[] = []
 
 describe('카탈로그 예제를 편집기에 불러(관문)', () => {
   it(`예제 ${OPS.length} 개 — 오류 0 · 인자가 그대로 돌아온다 · 경고는 표 그대로`, () => {
