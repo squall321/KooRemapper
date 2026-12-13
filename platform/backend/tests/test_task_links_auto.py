@@ -2322,3 +2322,48 @@ async def test_auto_linking_follows_a_new_report_name_that_the_rename_never_had(
         assert await _linked(db, r.id) == [f"{q}@dv1"], got
     finally:
         await db.rollback()
+
+
+@pytest.mark.parametrize("form, want", [("real_keyed", "D"), ("real_keyed_resent", "D"), ("renamed_report_real", "D"),
+                                        ("null_keyed", "B"), ("blink_deprecated", "B"), ("blink_hidden", "B"),
+                                        ("renamed_report_null", "B")])
+async def test_auto_linking_reads_when_b_took_its_key_from_keyed_at_or_else_when_received(db, form, want):
+    """Z2 의 「B 가 지금 key 를 얻은 때」 는 B 허브 행의 `keyed_at`(그 key 를 가리기 시작한 때)이고 비었으면 받은 때(`synced_at`)다. 이름 바뀜을
+    받은 뒤 「A」 가 B 로 풀리던 동안 이은 선(결정 12-12 Q2 의 「못 가른다」 테두리)은 짝(A → D)을 따라 D 로 간다 — B 를 다시 받아도(`real_keyed_resent`
+    — 이름표 고침 · keyed_at 그대로 · synced_at 만 늦어짐 · 적대 검토 rvpy10 의 살아남은 변이 z2d) · 사람이 리포트 이름을 A 로 고쳐도
+    (`renamed_report_real`) 그렇다. 넷 꼴은 B 에 남는다(사용자 결정 12-13 D-3 「지금 꼴을 두고 넷 꼴(빈 칸 · 깜박임 둘 · 사람이 리포트 이름을 고친
+    꼴)을 노트 · 키트 글에 적는다」) — keyed_at 이 빈 행(0034 앞에 받은 행 · 그 뒤 B 를 다시 받으면 받은 때가 늦어진다 — `null_keyed`) · B 가
+    그만 씀 · 안 보임에서 돌아와 keyed_at 이 다시 찍힌 꼴(`blink_deprecated` · `blink_hidden`) · 빈 칸에 사람이 리포트 이름을 고친 꼴
+    (`renamed_report_null`)."""
+    t = ulid.new().str.lower()
+    a, b, d = f"ZA-{t}", f"ZB-{t}", f"ZD-{t}"
+
+    async def hub(*rows):
+        await sp_core.save_rows(db, onto.TYPE_TASK, [{"status": "active", "updated_at": "T1", **r} for r in rows])
+
+    try:
+        _, s = await _owner(db)
+        await hub({"key": a, "label": f"과제 {a}"})
+        r = await _rep(db, s, project=b if form.startswith("renamed_report") else a, code="dv1")
+        await hub({"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T2"})
+        await onto.reflect_after_sync(db)
+        assert (await onto.link_from_eng_meta(db, r)).get("key") == f"{b}@dv1", "이름 바뀜을 받은 뒤 잇는다(B 가 key 를 얻은 뒤)"
+        if form.endswith("_null") or form == "null_keyed":
+            await db.execute(update(OntoObject).where(OntoObject.type_slug == onto.TYPE_TASK, OntoObject.key == b)
+                             .values(keyed_at=None))                           # 0034 앞에 받은 행
+        if form in ("null_keyed", "renamed_report_null", "real_keyed_resent"):
+            await hub({"key": b, "label": "원래 A 이름표 고침", "renamed_from": a, "previous_keys": [a], "updated_at": "T2b"})
+        if form.startswith("blink"):
+            gone = {"status": "deprecated"} if form == "blink_deprecated" else {"hidden": True, "deleted": True}
+            await hub({"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T2b", **gone})
+            await hub({"key": b, "label": "원래 A", "renamed_from": a, "previous_keys": [a], "updated_at": "T2c"})
+        if form.startswith("renamed_report"):
+            await db.execute(update(ImpactReport).where(ImpactReport.id == r.id).values(
+                eng_meta={"project": a, "dev_revision": {"code": "dv1"}}))           # 사람이 리포트 과제명을 A 로 고침
+        await hub({"key": a, "label": f"다시 쓴 {a}", "updated_at": "T3"})
+        await hub({"key": d, "label": "다시 쓴 A 가 D 로", "renamed_from": a, "previous_keys": [a], "updated_at": "T4"})
+        await onto.reflect_after_sync(db)
+        got = await onto.auto_link_tasks(db, report_ids=[r.id])
+        assert await _linked(db, r.id) == [f"{d if want == 'D' else b}@dv1"], (form, got)
+    finally:
+        await db.rollback()

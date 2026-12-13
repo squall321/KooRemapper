@@ -1191,7 +1191,8 @@ async def auto_link_tasks(db, *, report_ids: list[str] | None = None) -> dict:
     바뀐 이름으로 풀리던 동안(다시 쓴 옛 이름이 나타나기 전 · 안 보이거나 그만 쓰던 동안) 이었으면, 옛 이름을 바뀐 이름 쪽으로 푼다 — 다시
     쓴 옛 이름(또는 그 합친 곳)으로 되가져가지 않는다(사용자 결정 12-05 D4 · 12-09 D4 테두리 · `_link_state` 의 `rename_side`). 다시 쓴
     옛 이름이 또 바뀌어 짝이 다른 것을 가리켜도(A → D) 선이 있는 판의 과제(B)가 그 옛 이름을 옛 식별자로 지니고 그 선이 B 가 key 를 얻기
-    전에 이어졌으면 B 쪽이다(사용자 결정 12-12 Q2 Z2). 사람 선은 원래대로다(kept_manual).
+    전에 이어졌으면 B 쪽이다(사용자 결정 12-12 Q2 Z2 — 「key 를 얻은 때」 는 B 행의 `keyed_at` 이고 비면 받은 때라 깜박임 · 빈 칸 꼴에서는
+    그 뒤에 이은 선도 B 쪽이다 · 12-13 D-3 「지금 꼴을 두고」). 사람 선은 원래대로다(kept_manual).
     `report_ids` 를 주면 그 리포트만(반입 뒤 — 반입은 과제 · 별칭을 바꾸지 않아 다른 리포트의 판정은 그대로다), 비우면 전부
     (받기 뒤 — 과제 · 별칭이 바뀌면 어느 리포트든 새로 풀릴 수 있고, 지난번에 못 이은 것도 다시 본다). 받기 잠금 · 커밋은
     부르는 쪽, 리포트 행 잠금은 여기서 — 쓸 리포트만 id 차례로 잠그고 잠근 뒤 상태를 다시 읽어 가른다(`lock_reports`).
@@ -1299,6 +1300,10 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
     A → B 를 A → D 가 덮었다) 기계 선이 있는 판의 과제(B)의 허브 행이 리포트의 이름(A)을 옛 식별자로 지니고 그 선을 이은 때가 B 가 지금
     key 를 얻은 때(그 행의 `keyed_at` — 비었으면 받은 때)보다 앞이면 B 쪽이다(사용자 결정 12-12 Q2 Z2 — 반영이 옮긴 원래 A 의 리포트를 D 로
     되가져가지 않는다. 이름 바뀜을 받은 뒤 「A」 가 B 로 풀리던 동안 이은 선은 B 가 key 를 얻은 뒤라 못 가른다 — 짝을 따른다).
+    「B 가 지금 key 를 얻은 때」 는 그 행의 `keyed_at`(그 key 를 가리기 시작한 때)이라 B 가 그만 씀 · 안 보임에서 돌아오면 다시 찍히고,
+    비었으면(0034 앞에 받은 행) 받은 때(`synced_at`)라 B 를 다시 받을 때마다 늦어진다 — 그 꼴(빈 칸 · 깜박임 둘 · 빈 칸에 사람이 리포트
+    이름을 그 옛 이름으로 고친 꼴)에서는 key 를 얻은 뒤 이은 선도 B 쪽이다(사용자 결정 12-13 D-3 「지금 꼴을 두고」 — 뜻으로는 「A」 가 B 로
+    풀리던 동안 이은 선이다).
     """
     st = {rid: {"free": "", "code": "", "live": set(), "marked": False, "human": set(), "merged": set(), "dead": set(),
                 "rename_side": None} for rid in ids}
@@ -1319,7 +1324,8 @@ async def _link_state(db, ids: list[str]) -> dict[str, dict]:
     # 그 옛 이름을 지금 가리는 허브 행(다시 쓴 A)이 그 이름을 가리기 시작한 때 — 층 1 이 찍는다(`sp_core.save_rows`), 그 앞의 행은 받은 때
     masked = dict((await db.execute(select(OntoObject.key, func.coalesce(OntoObject.keyed_at, OntoObject.synced_at)).where(
         *_reused_live(TYPE_TASK), OntoObject.key.in_([f for f in frees if f in pairs])))).all()) if pairs else {}
-    # 기계 선이 있는 판의 과제 행 — (옛 식별자, 그 과제가 지금 key 를 얻은 때). 짝이 다른 것을 가리킬 때 B 쪽을 가른다(Z2)
+    # 기계 선이 있는 판의 과제 행 — (옛 식별자, 그 과제가 지금 key 를 얻은 때 — keyed_at · 비면 받은 때 · D-3).
+    # 짝이 다른 것을 가리킬 때 B 쪽을 가른다(Z2)
     homes = {k: (set(prev or []), at) for k, prev, at in (await db.execute(select(
         OntoObject.key, OntoObject.previous_keys, func.coalesce(OntoObject.keyed_at, OntoObject.synced_at)).where(
         OntoObject.type_slug == TYPE_TASK, OntoObject.source == SOURCE_HUB,

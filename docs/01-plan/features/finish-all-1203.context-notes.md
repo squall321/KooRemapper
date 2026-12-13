@@ -547,3 +547,14 @@
   test_rule5_a_key_matched_inside_a_rolled_back_savepoint_is_not_an_earlier_cover — 시작 판 8 빨강 → 15 초록 · 변이 5/6(맞춘 key 안 적음 · 마지막
   기록 · 다시 시작 때 안 엶 · 산 행만 적음 · 되감긴 key 남김 — 처음의 열기는 등가). 글 — `_record_pairs` 머리글 · `_rekey` 주석 · models seen_at ·
   renames 머리글 · 있던 W3 시험 글 · 키트 알림 글 §7 · §5-2 (바) · 작성일 · 18절 W3 줄 바로잡음.
+- D-3(이 줄과 같은 커밋 · 결정 「지금 꼴을 두고 넷 꼴(빈 칸 · 깜박임 둘 · 사람이 리포트 이름을 고친 꼴)을 노트 · 키트 글에 적는다.」) — 코드는
+  그대로. Z2 의 「B 가 지금 key 를 얻은 때」 는 `_link_state` 가 B 허브 행의 coalesce(keyed_at, synced_at) 로 읽는다. keyed_at 은 그 행이 그 key
+  를 가리기 시작한 때라 B 가 그만 씀 · 안 보임에서 돌아오면 다시 찍히고(깜박임), 빈 칸(0034 앞에 받은 행 — 0034 를 올리는 순간 모든 행이 빈다 ·
+  D5)은 받은 때라 B 를 다시 받을 때마다 늦어진다. 그래서 이름 바뀜을 받은 뒤 「A」 가 B 로 풀리던 동안 이은 선(결정 12-12 Q2 의 「못 가른다」
+  테두리 — 짝 D 로 가야)이 넷 꼴에서는 B 에 남는다 — 빈 칸(null_keyed) · 그만 씀에서 돌아옴(blink_deprecated) · 안 보임에서 돌아옴(blink_hidden) ·
+  빈 칸에 사람이 리포트 과제명을 A 로 고침(renamed_report_null). 실제 keyed_at 이면(real_keyed · B 를 다시 받음 real_keyed_resent · 사람이 고침
+  renamed_report_real) D 다. 뜻으로는 「A」 가 B 로 풀리던 동안 이은 선이라 B 가 맞을 때가 많다(검토 권고 (가)). 시험
+  test_auto_linking_reads_when_b_took_its_key_from_keyed_at_or_else_when_received[일곱 꼴 — 셋 D · 넷 B](지금 동작을 박음 · 시작 판 초록) — 검토가
+  살아남았다고 한 변이 z2d(synced_at 만 — real_keyed_resent 가 B)와 z2c(keyed_at 만 — 빈 칸 셋이 D)를 잡는다(변이 2/2). 글 — `_link_state` 머리글
+  끝 · `auto_link_tasks` 머리글의 Z2 문장 · homes 주석(검토 3절의 뒤집힌 문장 — 「key 를 얻은 때(keyed_at — 비었으면 받은 때)」 가 그 너그러움을
+  말하지 않았다) · 키트 알림 글 §5-2 (라) · 작성일.
