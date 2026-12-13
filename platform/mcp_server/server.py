@@ -825,7 +825,7 @@ async def run_operation(
     제출 때 막는 것(도구 오류로 돌아온다): 없는 오퍼레이션(400) · args 검증 실패(422) · gmsh 가 필요한데 서버에 없음(422) · 파일 인자가
     세션에 없음(422) · 덱이 가리키는 `*INCLUDE` 가 세션에 없음(422 — session_includes 로 미리 본다, 넘김값은 REST 전용) · stcx 로 나가는
     op 은 운영이 권한 관문을 켰고 게이트웨이가 서명한 plat:smarttwin 이 없을 때(403 — {error: plat_required, job_id}, 막은 기록은 실패한
-    잡으로 남는다 · 후처리 예약과 자동 파이프라인 auto_submit 은 관문 밖). 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점을 가리키면 막지
+    잡으로 남는다 · 후처리 예약과 자동 파이프라인 auto_submit 은 관문 밖). 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리키면 막지
     않고 잡의 warnings 에 남긴다.
 
     반환: 잡 — id(이후 도구의 job_id) · session_id · operation · args · status(queued) · warnings · created_at · external 등
