@@ -552,12 +552,24 @@
     blob: 로 된다고 본다) · 운영이 https 인지(클립보드 문장).
   - 에이전트 서버의 실제 CHAT_EMBED_PATHS(남의 .env) — 넣더라도 같은 원천이라 frame-ancestors 'self' 를 지난다.
   - deep 리포트 표본은 plotly 를 cdn.plot.ly 에서 싣는다(script-src 는 걸지 않아 CSP 와 무관) — 폐쇄망에서는 원래 그려지지 않는다(이 판과 무관).
+- 콘솔 검토 10차 뒤 고침(12-13 — 결정이 필요 없는 것)
+  - T1 — 받기 틀 sandbox 를 문서에 붙인 뒤로 옮겨도 시험이 못 잡았다(브라우저는 붙어 이동할 때의 sandbox 를 쓴다 — 뒤에 걸면 첫 이동에 안 걸려 틀 안
+    스크립트가 돈다 · 크로미움 · 파이어폭스 잼). vitest followLink 가 붙는 순간의 sandbox 값을 엿보고, e2e test_deck_ops 가 받기 길을 inline
+    HTML(스크립트 · 실패 글)로 바꿔 스크립트는 안 돌고 실패 글은 읽히는지 잰다.
+  - T2 — 보안 머리 미들웨어를 CORS 안쪽으로 옮겨도 시험이 못 잡았다. test_security_headers 가 CORS 사전 요청(허용 200 · 거절 400)의 답에 공통 셋을 잰다.
+  - T3 — 관문 ③ 이 백엔드 시험을 대응표 하나만 돌았다(합친 판의 nginx 빨강을 못 잡은 자리). ③ 에 test_security_headers ·
+    test_nginx_identity_strip_1212 · test_spa_fallback_1212 를 더했다 — DB 없이(KOORM_DATABASE_URL 을 닿지 않는 주소로 덮어 DB 시험은 건너뛰고
+    platform/.env 의 dev DB 에는 닿지 않게).
+  - T4(그대로) — e2e 에 크로미움 전용 낱말이 있다(test_report_blob_revoke 의 ERR_FILE_NOT_FOUND · test_report_sandbox 의 clipboard-read 권한 ·
+    ⑦ 의 requestfailed 까닭 'csp'). 관문은 크로미움이라 그대로 둔다 — 파이어폭스로 돌리면 이 자리에서 빨강이다(검토 10차 잼).
+  - test_section_compare 의 「JSON 헬스 문서에서 blob 을 읽는다」 까닭이 Q1 뒤 낡아 사실대로 고쳤다(시험 동작은 그대로).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
     Permissions-Policy(clipboard-read · camera · microphone · geolocation · usb · serial · hid · payment · display-capture 끔).
-    Content-Security-Policy-Report-Only 머리는 없다. 운영 노드에서 `curl -sI http://127.0.0.1:8700/` 로 본다(허브 길은 정문 nginx 가 Referrer-Policy
-    strict-origin-when-cross-origin 을 한 줄 더 붙여 그 길에서는 그 값이 이긴다 — 깨지지는 않는다).
+    Content-Security-Policy-Report-Only 머리는 없다. 운영 노드에서 `curl -s -o /dev/null -D - http://127.0.0.1:8700/` 로 본다(`curl -sI` 는 HEAD 라 405 JSON 이
+    와 문서 머리 — CSP · Permissions-Policy — 가 안 보인다 · 콘솔 검토 10차 D2)(허브 길은 정문 nginx 가 Referrer-Policy strict-origin-when-cross-origin 을 한 줄 더 붙여 그
+    길에서는 그 값이 이긴다 — 깨지지는 않는다).
   - 원본 리포트 틀 — sandbox `allow-scripts allow-downloads`(12-04 긴급 판의 allow-popups · 12-05 의 allow-modals 둘 다 없음) · allow
     `clipboard-write` · referrerpolicy `no-referrer`. §1-23 확인 표의 `allow-scripts allow-downloads allow-popups` 는 이 판에서 바뀐다. 리포트가 띄우던
     알림 · 확인 · 입력 창은 열리지 않는다(구면 360 영상 저장은 된다).
