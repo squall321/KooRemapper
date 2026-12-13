@@ -119,6 +119,10 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         }
 
         // Load list item start
+        // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · mode · value · select · angle · set_id · contact_id 만
+        //   읽어 첫 줄에 둔 direction · curve 를 말없이 버렸다. 대시 뒤 키를 아래 하위 키 처리로 넘긴다(곡선 목록의 기준 열은 그 키의 열)
+        bool dashKey = false;
+        int keyCol = indent;
         if (inLoadsList && tr.substr(0,2) == "- " && indent > loadsListIndent) {
             loadOp.loads.push_back({});
             inLoadItem = true;
@@ -126,32 +130,21 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
             loadItemIndent = indent;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                if (auto m = itemG.check(rk, "loads[] 항목"); !m.empty()) console.warning(m);   // D12
-                auto& lcase = loadOp.loads.back();
-                if      (rk == "part") {
-                    try { lcase.pid = std::stoi(rv); } catch(...) { lcase.partName = rv; }
-                }
-                else if (rk == "mode")       lcase.mode = rv;
-                else if (rk == "value")      { try { lcase.value = std::stod(rv); } catch(...) {} }
-                else if (rk == "select")     lcase.select = rv;
-                else if (rk == "angle")      { try { lcase.angle = std::stod(rv); } catch(...) {} }
-                else if (rk == "set_id")     { try { lcase.setId = std::stoi(rv); } catch(...) {} }
-                else if (rk == "contact_id") { try { lcase.contactId = std::stoi(rv); } catch(...) {} }
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
+            keyCol = indent + static_cast<int>(tr.size() - rest.size());
+            dashKey = true;
         }
 
         // Sub-keys of current load item
-        if (inLoadItem && indent > loadItemIndent) {
+        if (inLoadItem && (indent > loadItemIndent || dashKey)) {
             auto& lcase = loadOp.loads.back();
             if (auto m = itemG.check(key, "loads[] 항목"); !m.empty()) console.warning(m);   // D12
 
             if (key == "curve") {
                 inCurveList = true;
-                curveListIndent = indent;
+                curveListIndent = keyCol;
                 continue;
             }
 
@@ -319,17 +312,11 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             inBoundaryItem = true;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                if (auto m = itemG.check(rk, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
-                auto& bc = boundaryOp.boundaries.back();
-                if (rk == "part") {
-                    try { bc.pid = std::stoi(rv); } catch(...) { bc.partName = rv; }
-                } else if (rk == "dof") bc.dof = rv;
-                else if (rk == "select") bc.select = rv;
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · dof · select 만 읽어 첫 줄의 direction · angle ·
+            //   set_id · dofx … 를 말없이 버렸다(direction 이 영벡터인 채 면을 골랐다). 아래 하위 키 처리로 넘긴다
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
         }
 
         // Sub-keys of boundary item
@@ -488,18 +475,11 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             inRbeItem = true;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                if (auto m = itemG.check(rk, "rbe[] 항목"); !m.empty()) console.warning(m);   // D12
-                auto& rc = rbeOp.constraints.back();
-                if (rk == "part") {
-                    try { rc.pid = std::stoi(rv); } catch(...) { rc.partName = rv; }
-                } else if (rk == "select") rc.select = rv;
-                else if (rk == "type") rc.type = rv;
-                else if (rk == "mode") rc.mode = rv;
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · select · type · mode 만 읽어 첫 줄의 direction ·
+            //   angle 을 말없이 버렸다. 아래 하위 키 처리로 넘긴다
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
         }
 
         // Sub-keys of rbe item

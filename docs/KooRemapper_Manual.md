@@ -3742,6 +3742,11 @@ loads:
 >   중력 하중이 필요하면 `*LOAD_BODY_*` 를 직접 덱에 넣으세요.
 > - `select` 는 **`direction` / `tied` / `set`** 셋뿐입니다. **`all` 은 없습니다**(종료 코드 1).
 >   `boundary`·`rbe` 의 `select` 와 허용값이 다르니 주의하세요([§27](#27-boundary--경계-조건-적용)·[§28](#28-rbe--rbe-구속-조건)).
+> - **항목의 키는 어느 줄에 두어도 같게 읽습니다**(2026-12-13 · 10차 고침 N3) — 대시 줄(`- direction: [0, 0, 1]`)에 둔 키도 하위 줄과 같은
+>   처리로 넘깁니다(load · boundary · rbe 단독과 assemble 의 `type: load` · `boundary` · `rbe` 모두). 예전엔 대시 줄에서 몇 키만 읽어(assemble
+>   load 는 part · mode · value · select, 단독 load 는 direction · curve 를 뺀 일곱, boundary 는 part · dof · select, rbe 는 part · select ·
+>   type · mode) 첫 줄에 둔 `direction` · `curve` · `angle` … 을 **말없이 버렸습니다** — boundary 는 방향 영벡터로 면을 골랐습니다(상자 판에서
+>   절점 282 — 올바른 산출은 242 · 종료 코드 0). 회귀 `test_list_item_dash_keys.py`(키마다 첫 줄로 돌려도 산출이 바이트 같다).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type`/`nid`/`pid`/`dof`/`lcid` 노드·파트 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`mode`/`select`/`direction`/`angle` **면-선택 스키마**를 씁니다(help·`examples/load`).
 
@@ -3804,6 +3809,7 @@ boundaries:
 >   (예: 20×10×2 박스 PID 1 → `direction` 132 노드 vs `all` 162 노드).
 > - **`boundary` 와 `rbe` 의 `select` 허용값이 다릅니다** — `boundary` 는 `direction|all|set`, `rbe` 는 `direction|all`(`set` 없음),
 >   `load` 는 `direction|tied|set`(`all` 없음). 바이너리의 `boundary` help 가 아직 `# direction | all` 만 찍는 것은 낡은 표기입니다.
+> - 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` · `set_id` · `dofx` … 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). help 의 `dof` 목록은 `all|x|y|z|xy|xz|yz` 이나 예제는 3방향 병진 구속에 `xyz` 도 사용합니다.
 
@@ -3855,6 +3861,7 @@ rbe:
 > **종료 코드 1** 입니다(예전에는 조용히 `all` 로 떨어져 면 전체를 잡았습니다).
 > **`boundary` 에는 `set` 이 있고 `rbe` 에는 없습니다** — 두 op 의 help 가 오랫동안 같은 `direction | all` 을 찍어 혼동을 키웠으니 주의하세요.
 > 이 검증은 단독 `rbe` 와 `assemble` 양쪽에 걸립니다.
+> 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.
 

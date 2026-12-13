@@ -938,24 +938,15 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- Load cases list items: "      - part: 3" ---
             if (inLoadCasesList && !inLoadCurveList && indent > loadCasesKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::LOAD) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    warnKey(loadGuard, key, "loads[] 항목");   // D12
-                    LoadCase lcase;
-                    if (key == "part") {
-                        readPartRef(val, lcase.pid, lcase.partName);
-                    } else if (key == "mode") lcase.mode = val;
-                    else if (key == "value") { lcase.value = yamlReal("value", val); }
-                    else if (key == "select") lcase.select = val;
-                    config.operations.back().load.loads.push_back(lcase);
-                    inLoadCaseItem = true;
-                    inLoadCurveList = false;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::LOAD)
+                    continue;
+                config.operations.back().load.loads.push_back(LoadCase());
+                inLoadCaseItem = true;
+                inLoadCurveList = false;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · mode · value · select 만 읽어 첫 줄에 둔 direction ·
+                //   angle · set_id · contact_id · curve 를 말없이 버렸다. 층(layers)과 같은 꼴로 아래 하위 키 처리로 넘긴다
+                trimmed = afterDash;
             }
 
             // --- Load case item sub-keys ---
@@ -1004,22 +995,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- Boundary list items: "      - part: 3" ---
             if (inBoundaryList && indent > boundaryListKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::BOUNDARY) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
-                    BoundaryCase bcase;
-                    if (key == "part") {
-                        readPartRef(val, bcase.pid, bcase.partName);
-                    } else if (key == "dof") bcase.dof = val;
-                    else if (key == "select") bcase.select = val;
-                    config.operations.back().boundary.boundaries.push_back(bcase);
-                    inBoundaryItem = true;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::BOUNDARY)
+                    continue;
+                config.operations.back().boundary.boundaries.push_back(BoundaryCase());
+                inBoundaryItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · dof · select 만 읽어 첫 줄의 direction · angle ·
+                //   set_id · dofx … 를 말없이 버렸다(direction 이 영벡터인 채 면을 골랐다)
+                trimmed = afterDash;
             }
 
             // --- Boundary item sub-keys ---
@@ -1069,23 +1052,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- RBE list items: "      - part: 9" ---
             if (inRbeList && indent > rbeListKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::RBE) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    warnKey(rbeGuard, key, "constraints[] 항목");   // D12
-                    RbeCase rcase;
-                    if (key == "part") {
-                        readPartRef(val, rcase.pid, rcase.partName);
-                    } else if (key == "select") rcase.select = val;
-                    else if (key == "type") rcase.type = val;
-                    else if (key == "mode") rcase.mode = val;
-                    config.operations.back().rbe.constraints.push_back(rcase);
-                    inRbeItem = true;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::RBE)
+                    continue;
+                config.operations.back().rbe.constraints.push_back(RbeCase());
+                inRbeItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · select · type · mode 만 읽어 첫 줄의 direction ·
+                //   angle 을 말없이 버렸다
+                trimmed = afterDash;
             }
 
             // --- RBE item sub-keys ---
