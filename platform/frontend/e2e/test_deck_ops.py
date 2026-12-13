@@ -91,6 +91,18 @@ def test_deck_ops(open_as, stack):
     expect(page.get_by_role("alert").filter(has_text="내려받기가 실패했습니다 — 내려받기 주소를 읽을 수 없습니다")).to_be_visible()
     page.unroute(re.compile(r".*/api/v1/sessions/[^/]+/files/\d+/link$"))
 
+    # 받기 틀은 문서에 붙기 전에 sandbox 를 건다(보안 검토 R6) — /dl 이 inline HTML(스크립트 · 실패 글)을 내도 틀 안 스크립트는 돌지 않고, 실패 글은
+    # 같은 원천이라 읽힌다. 받기 길의 응답을 그런 HTML 로 바꿔 잰다(지금 /dl 은 첨부 · zip · 이스케이프한 오류 HTML 뿐 — 나중에 inline 응답이 생겨도
+    # 같은지). sandbox 를 붙인 뒤에 걸면 첫 이동에 안 걸려 스크립트가 돈다(콘솔 검토 10차 T1 — 크로미움 · 파이어폭스 잼)
+    inline = re.compile(r".*/api/v1/dl/[^/]+$")
+    page.route(inline, lambda route: route.fulfill(status=404, content_type="text/html; charset=utf-8", body=(
+        '<!doctype html><meta charset="utf-8"><p id="dl-error">e2e 틀 안 실패 글</p>'
+        '<script>parent.document.body.setAttribute("data-e2e-dl-script", "1")</script>')))
+    page.get_by_role("button", name="e2e_deck_a.k 내려받기").click()
+    expect(page.get_by_role("alert").filter(has_text="내려받기가 실패했습니다 — e2e 틀 안 실패 글")).to_be_visible()
+    assert page.evaluate("document.body.hasAttribute('data-e2e-dl-script')") is False, "받기 틀 안 스크립트가 돌았다 — sandbox 가 첫 이동에 안 걸렸다"
+    page.unroute(inline)
+
     # 전체 작업 목록 — 두 작업이 세션 이름과 함께
     page.get_by_role("link", name="작업 목록").first.click()
     expect(page).to_have_url(re.compile(r"/jobs$"))
