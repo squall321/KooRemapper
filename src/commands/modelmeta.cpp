@@ -24,6 +24,7 @@
 #include "core/Mesh.h"
 #include "core/Element.h"
 #include "util/FigureSvg.h"      // secondOrderSolidPids — 세 그림 op 과 **같은 판정**
+#include "util/RelPath.h"        // relpathOf — include_closure 의 적힌 파일(주 덱 폴더 기준)
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -32,7 +33,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -1052,12 +1052,10 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     //   (`*INCLUDE_TRANSFORM` …). 플랫폼 업로드 메타의 meta.includes 는 이 names[].name 이다(Python 훑기는 이 칸이 없는 옛 바이너리에서만).
     //   `model` 안의 칸이다 — 최상위 네 키(model · parts · connectivity · conventions)는 그대로 둔다(재고 계약 · test_modelmeta_inventory A-4)
     {
-        namespace fs = std::filesystem;
-        const fs::path mainDir = fs::path(mm_dirOf(cfg.model)).lexically_normal();
+        // 적힌 파일은 주 덱 폴더 기준 — 셈은 공용 util::relpathOf 한 곳(이월 적용 · battery *INCLUDE 이름과 같은 규칙 · test_relpath_single)
         auto rel = [&](const std::string& p) -> std::string {
             if (p.empty() || p == cfg.model) return "";
-            const fs::path r = fs::path(p).lexically_normal().lexically_relative(mainDir);
-            return r.empty() ? fs::path(p).filename().string() : r.generic_string();
+            return KooRemapper::util::relpathOf(p, mm_dirOf(cfg.model));
         };
         auto whyOf = [&](const KooRemapper::include_closure::NameRef& r) -> std::string {
             for (const auto& u : collected.unresolved)

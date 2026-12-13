@@ -127,12 +127,13 @@ def title_star(path):
 
 
 def undated(data):
-    """쓴 시각 머리줄을 빼고, `$` 진단 주석의 입력 줄 번호(「line 36」 — 끼운 줄만큼 밀린다)를 맞춘다."""
+    """쓴 시각 머리줄을 빼고, `$` 진단 주석의 입력 줄 번호(「line 36」 — 끼운 줄만큼 밀린다)를 맞춘다. modelmeta JSON 의 인클루드 닫힘
+    칸(`model.include_closure` 의 `"line": 5` — 2026-12-12 · 사용자 결정 Q4)도 같은 까닭으로 맞춘다."""
     out = []
     for l in data.split(b"\n"):
         if l.startswith(b"$ Date:") or l.startswith(b"$ Generated"):
             continue
-        out.append(re.sub(rb"line \d+", b"line N", l) if l.startswith(b"$") else l)
+        out.append(re.sub(rb"line \d+", b"line N", l) if l.startswith(b"$") else re.sub(rb'"line": \d+', b'"line": N', l))
     return b"\n".join(out)
 
 
