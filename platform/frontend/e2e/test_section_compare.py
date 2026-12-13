@@ -33,7 +33,8 @@ def test_section_compare_across_sessions(open_as, stack):
     link = page.get_by_role("link", name="SVG 내려받기")
     expect(link).to_have_attribute("download", "section_z.svg")
     # 그림은 svg 형 blob, 내려받기 링크는 octet-stream blob 따로 — 링크를 새 탭에 열어도 SVG 가 콘솔 원천의 문서로 그려지지 않는다(보안 검토 R8).
-    # 형은 같은 원천의 다른 문서(JSON 헬스 — 콘솔 문서의 CSP connect-src 밖)에서 blob 을 읽어 잰다
+    # 형은 blob 을 읽어 잰다 — 같은 원천의 다른 문서(JSON 헬스)에서 읽는 것은 connect-src 가 blob: 을 받지 않던 때(12-12 Q1 결정 전)에 지은 꼴이다.
+    # 지금은 콘솔 문서도 blob: 을 읽을 수 있다(connect-src 'self' blob:) — 어느 문서에서 읽어도 값은 같다
     reader = page.context.new_page()
     reader.goto("/api/health")
     blob_type = "u => fetch(u).then(r => r.blob()).then(b => b.type)"
