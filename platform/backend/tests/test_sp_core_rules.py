@@ -574,6 +574,28 @@ async def test_rule5_a_stamp_inside_a_rolled_back_savepoint_is_not_stamped_again
         assert got == settled, ("되감긴 저장점의 찍음이 굳은 짝을 다시 찍었다", settled, got)
 
 
+async def test_rule5_a_key_matched_inside_a_rolled_back_savepoint_is_not_an_earlier_cover(db, slug):
+    """받기가 굳은 트랜잭션마다 그 트랜잭션이 맞춘 key 를 적어 두고, 뒤 트랜잭션이 그 key 의 옛 행을 ② 로만 남기면 그 굳은 때를 짝의 처음
+    받은 때로 찍는다(사용자 결정 12-13 D-1). 저장점(begin_nested) 안에서 맞춘 key 는 그 저장점이 되감기면 그 트랜잭션이 맞춘 것이 아니다 —
+    적어 두면 덮지 않은 행을 앞선 트랜잭션이 덮은 것으로 읽어 짝의 처음 받은 때를 그 굳은 때로 앞당긴다(찍은 짝의 r4 와 같은 꼴)."""
+    from app.runner import sp_core
+    await _rows(db, slug, {"key": "A"})
+    sp_core._new_receive(db)                          # 받기 한 번을 연다(앞의 넣기는 그 받기 밖이다)
+    try:
+        async with db.begin_nested():
+            await sp_core.save_rows(db, slug, [{"key": "A", "label": "다시 쓴 A", "status": "active", "updated_at": "T2"}])
+            raise RuntimeError("되감기")
+    except RuntimeError:
+        pass
+    await db.commit()                                 # 이 트랜잭션은 A 를 맞추지 않았다(되감음)
+    mid = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    await sp_core.save_rows(db, slug, [{"key": "B", "status": "active", "updated_at": "T3", "renamed_from": "A",
+                                        "previous_keys": ["A"]}], got={"A": []})
+    await db.commit()
+    at = (await _ledger(db, slug))["A"][1]
+    assert at > mid, ("되감긴 저장점에서 맞춘 key 를 앞선 트랜잭션의 덮음으로 읽었다", mid, at)
+
+
 async def test_a_hub_row_records_when_it_started_to_hold_its_key(db, slug):
     """거울 허브 행의 `keyed_at` 은 그 행이 그 key 를 가리기 시작한 때다(산 것 · 그만 쓰지 않은 것 · 합쳐진 것 — 층 2 `_reused_live` 와 같은
     뜻) — 새로 들어올 때 · 가리지 않던 처지(안 보임 · 지움 · 그만 씀)에서 돌아올 때 · 이름 바뀜으로 옮겨 올 때 찍고, 그대로 가리는 동안은 둔다.

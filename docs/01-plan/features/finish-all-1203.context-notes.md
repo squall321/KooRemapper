@@ -488,7 +488,9 @@
   덮었으면 `_record_pairs` 가 짝의 처음 받은 때를 그 행의 synced_at 으로 찍고 굳을 때 다시 찍지 않는다. 같은 트랜잭션에서 덮었으면(같은 쪽 · 한
   트랜잭션 받기 — 다시 쓴 A 가 아직 남에게 안 보인다) 예전대로(원래 A 를 본 사람의 확정이 RVQ3 다시 찍기로 B 를 따라간다). D1 의 「앞 짝 바로 앞」
   이 서면 그것이 먼저다. 정한 것 — 「굳은 때」 대신 그 쪽을 맞춘 때(synced_at · 앱 시계 — 같은 박스 가정은 D4 와 같다)를 쓴다 — 그 쪽을 맞춘 때와
-  굳은 때 사이(몇 ms)에 정한 것은 A 에 남는다(RVQ3 의 짧은 창과 같은 꼴). 시험
+  굳은 때 사이(몇 ms)에 정한 것은 A 에 남는다(RVQ3 의 짧은 창과 같은 꼴). ★바로잡음(12-13) — 그 창은 몇 ms 가 아니라 그 쪽의 남은 행을 맞추는
+  시간이었고(잰 값 1.6 ms ~ 2.0 s — 적대 검토 rvpy10 F3), 같은 트랜잭션 판정(synced_at < 시작)은 산 행이 없는 묶음(무덤 · 숨김)에서 틀렸다(F2) —
+  결정 D-1 이 「굳은 때」 와 맞춘 key 의 기록으로 바꿨다(19절). 시험
   test_a_revision_named_after_the_reuse_page_settled_stays_with_the_reuse[between_pages · before_pages · same_transaction](판 · 별칭) — 시작 판 1
   빨강 → 초록 · 변이 4/4(took 안 씀 · 트랜잭션 안 가림 · 트랜잭션 시작으로 · 굳을 때 다시 찍음). 글 — models seen_at 설명 · renames 머리글 · 16절
   쪽 경계 문장 · 키트 알림 글 §7 층 2.
@@ -523,3 +525,25 @@
   규칙 · 층 2 · 정의 260 · MCP 계약 다섯 파일 47 · 받기 500 겹치기 나쁨 0 · 반쪽 0 · 남음 2 · 다리 300 나쁨 0 · 반쪽 0 · 남음 4(RVQ3 짧은 창의
   흔들림 — 앞 판 1 ~ 6). 탐침 — py8 34 꼴 + 층 2 셋이 결정 앞 판과 모두 같고 · SF 칸은 행마다 판과 같으며 · 검토 탐침 48 가운데 빨강 셋은
   sync_once 를 거치지 않고 받기 · 반영을 한 트랜잭션에서 부르는 r1 · r3 · bz1 의 same_txn(운영 길 아님 — 리포 시험은 sync_once 길로 옮겼다).
+
+## 19. 검토 rvpy10 결정 셋 · StepForge D-721(12-13)
+- D-1(이 줄과 같은 커밋 · 결정 「트랜잭션이 굳기 직전(before_commit 끝)에 굳는 DB 시각과 그 트랜잭션이 맞춘 key 를 받기 한 번의 메모리에 적고, ②
+  로만 남긴 옛 행을 앞선 트랜잭션이 덮었으면 그 트랜잭션이 굳은 때를 짝의 처음 받은 때로 찍는다. 같은 트랜잭션 판정도 그 기록으로 한다(새 칸 ·
+  마이그레이션 없음 · F2 도 함께 닫힘).」) — save_rows 가 맞춘 (타입, key) 를 세션 info 의 이 트랜잭션 자리(`_WRITTEN` — 감싼 저장점과 함께 적고
+  그 저장점이 되감기면 걷는다)에 적고, 굳기 바로 앞(`_restamp_before_commit` 끝 — 다시 찍기 뒤)에 그 문장 시각(clock_timestamp)과 그 key 들을
+  받기의 기록(`_SETTLED`)에 덧붙인다. `_rekey` 가 옛 행을 ② 로만 남길 때 그 key 를 맞춘 이미 굳은 첫 트랜잭션이 있으면 그 굳은 때를 took 으로(짝의
+  처음 받은 때 · 굳을 때 다시 안 찍음), 없으면(이 트랜잭션만 맞췄다) 예전대로 지금 + 굳을 때 다시 찍기. 정한 것 — ① 「받기 한 번」 의 자리를 규칙
+  5 의 「이번 받기」(`got`)와 같게 둔다 — `_pull_type` 의 처음과 커서를 잃거나 reset 으로 다시 시작할 때 기록을 새로 연다(다시 시작하면 앞 판에서
+  원래 것 자신을 맞춘 때가 섞인다 — 시험 restarted). 받기마다 새 세션이라(sync_once) 처음의 열기는 운영 길에서 등가다(변이가 살아남음 — 기록이
+  타입 하나의 받기 안에 머물게 둔다). ② 굳은 때는 다시 찍기 뒤의 문장 시각이라 그 트랜잭션이 다시 찍은 짝보다 늦거나 같다 — 다시 쓴 A 가 이름을
+  바꿔 온 꼴(X: XO → A)에서는 D1 「앞 짝 바로 앞」 이 먼저 서야 짝 차례가 맞고, 검토가 살아남았다고 한 변이 w5(took 을 D1 보다 먼저)는 이제 있던
+  시험(test_rule5_in_one_pull_the_rename_that_freed_a_key_counts_before_the_taker_across_pages)이 잡는다. ③ 쪽 안 창은 굳기 바로 앞의 문장 ~
+  COMMIT 만 남는다(RVQ3 와 같음). ④ 앞 쪽이 맞춘 것이 원래 것 자신이면(받기 도중 이름이 바뀜 — 키트 알림 글 §5-2 (바)) 봉투로 못 가려 같은 때로
+  찍는다 — 그 뒤 정한 것은 남은 산 A 에 남는다(W3 부터 · 시험 own_row_first 로 한계를 박았다). 시험 —
+  test_what_was_decided_before_the_reuse_page_committed_follows_the_rename[new_object · rename_into × inside_window · after_commit] ·
+  test_the_same_transaction_is_told_by_what_it_wrote_not_by_the_clock[alive · dead · hidden] ·
+  test_a_real_receive_stamps_the_rename_when_the_reuse_settled[window_end · after_the_reuse_settled · resent_reuse · restarted · dead_first ·
+  hidden_first · own_row_first](sync_once · 실제 `_pull_type` · 쪽마다 굳힘) ·
+  test_rule5_a_key_matched_inside_a_rolled_back_savepoint_is_not_an_earlier_cover — 시작 판 8 빨강 → 15 초록 · 변이 5/6(맞춘 key 안 적음 · 마지막
+  기록 · 다시 시작 때 안 엶 · 산 행만 적음 · 되감긴 key 남김 — 처음의 열기는 등가). 글 — `_record_pairs` 머리글 · `_rekey` 주석 · models seen_at ·
+  renames 머리글 · 있던 W3 시험 글 · 키트 알림 글 §7 · §5-2 (바) · 작성일 · 18절 W3 줄 바로잡음.

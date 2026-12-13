@@ -963,7 +963,7 @@ async def test_a_revision_and_an_alias_confirmed_while_the_receive_is_open_follo
 async def test_a_revision_named_after_the_reuse_page_settled_stays_with_the_reuse(db, when):
     """쪽 경계 꼴 — 쪽마다 굳히는 받기의 앞 쪽에 다시 쓴 A(원래 A 의 행을 덮는다), 뒤 쪽에 B(옛 A). 두 쪽의 굳힘 사이에(`between_pages`) 사람이
     A 로 정한 판 · 별칭은 그때 거울의 A 가 이미 다시 쓴 A 라 그것의 것으로 남는다 — 짝 A → B 의 처음 받은 때를 다시 쓴 A 가 원래 A 의 행을 덮은
-    때(앞 쪽을 맞춘 때)로 두므로 반영이 그 뒤의 것을 옮기지 않는다(사용자 결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에
+    때(앞 쪽이 굳은 때)로 두므로 반영이 그 뒤의 것을 옮기지 않는다(사용자 결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에
     정한 판은 A 에 남긴다」 — 예전엔 뒤 쪽의 짝이 그때를 받은 때로 찍어 B 로 옮겼다). 대조 — 앞 쪽 전에 정한 것(`before_pages`)은 원래 A 의
     것이라 B 로 가고, 두 쪽을 한 트랜잭션에서 받는 동안(`same_transaction` — 다시 쓴 A 가 아직 남에게 안 보인다) 정한 것은 원래 A 를 보고 정한
     것이라 B 로 간다(굳을 때 다시 찍기 — RVQ3)."""
@@ -1010,6 +1010,108 @@ async def test_a_revision_named_after_the_reuse_page_settled_stays_with_the_reus
             await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.like(f"%{t}%")))
             await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
             await s.commit()
+
+
+async def _forget_tag(t: str, rid: str, word: str) -> None:
+    """커밋한 시험의 자취(선 · 별칭 · 짝 · 객체)를 치운다."""
+    from app.database import SessionLocal
+    async with SessionLocal() as s:
+        await s.execute(delete(OntoRelation).where(or_(OntoRelation.dst_key.like(f"%{t}%"), OntoRelation.src_key == rid)))
+        await s.execute(delete(OntoAlias).where(OntoAlias.alias == word))
+        await s.execute(delete(OntoPreviousKey).where(OntoPreviousKey.old_key.like(f"%{t}%")))
+        await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
+        await s.commit()
+
+
+@pytest.mark.parametrize("when", ["inside_window", "after_commit"])
+@pytest.mark.parametrize("reuse", ["new_object", "rename_into"])
+async def test_what_was_decided_before_the_reuse_page_committed_follows_the_rename(db, reuse, when):
+    """쪽 경계 꼴의 창 — 앞 쪽에 다시 쓴 A 를 맞춘 뒤 그 쪽이 **굳기 전에**(`inside_window`) 사람이 A 로 정한 판 · 별칭은 그때 남의 눈에
+    거울이 아직 원래 A 라 원래 A 의 것이다. 짝 A → B 의 처음 받은 때를 그 쪽(트랜잭션)이 굳은 때로 두므로 반영이 B 로 옮긴다(사용자 결정
+    12-13 D-1 「… ② 로만 남긴 옛 행을 앞선 트랜잭션이 덮었으면 그 트랜잭션이 굳은 때를 짝의 처음 받은 때로 찍는다」 — 예전엔 그 쪽을 맞춘
+    때로 찍어 창 안의 것이 다시 쓴 A 에 남았다 · 적대 검토 rvpy10 F3). 굳은 뒤(`after_commit`)의 것은 다시 쓴 A 의 것으로 남는다. 다시 쓴 A 가
+    다른 것이 A 로 이름을 바꾼 것이면(`rename_into` — X: XO → A) D1 「앞 짝 바로 앞」 이 먼저 서고 같은 곳으로 간다."""
+    from app.database import SessionLocal
+    t = _tag()
+    a, b, xo, word = f"WA-{t}", f"WB-{t}", f"WX-{t}", f"ww {t}"
+    rep = _report(project=a, code="dv1")
+
+    async def decide():
+        async with SessionLocal() as s:
+            await _rev(s, rep, a, "dv1")
+            assert (await onto.confirm_alias(s, alias=word, key=a, by="t@x"))["ok"]
+            await s.commit()
+
+    reuse_row = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "2026-12-04T02:00:00Z"}
+    if reuse == "rename_into":
+        reuse_row.update(label="X 였던 것", renamed_from=xo, previous_keys=[xo])
+    try:
+        await _task(db, a)
+        if reuse == "rename_into":
+            await _task(db, xo)
+        await db.commit()
+        async with SessionLocal() as pull:
+            got: dict = {}
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [reuse_row], got=got)
+            got[a] = sp_core._old_keys(reuse_row)
+            if when == "inside_window":
+                await decide()                                  # 창 — 앞 쪽을 맞춘 뒤 · 그 쪽이 굳기 전
+            await pull.commit()                                 # 앞 쪽 굳힘 — 이제 남의 눈에도 거울의 A 는 다시 쓴 A 다
+            if when == "after_commit":
+                await decide()
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [{"key": b, "label": "원래 A", "status": "active",
+                                                            "updated_at": "2026-12-04T03:00:00Z", "renamed_from": a,
+                                                            "previous_keys": [a]}], got=got)
+            await pull.commit()                                 # 뒤 쪽 굳힘
+        async with SessionLocal() as s:
+            await onto.reflect_after_sync(s)
+            await s.commit()
+        want = b if when == "inside_window" else a
+        async with SessionLocal() as s:
+            assert (await _on(s, rep.id), await _alias_key(s, word)) == ([f"{want}@dv1"], want), (reuse, when)
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep.id, word)
+
+
+@pytest.mark.parametrize("x_form", ["alive", "dead", "hidden"])
+async def test_the_same_transaction_is_told_by_what_it_wrote_not_by_the_clock(db, x_form):
+    """한 트랜잭션에 [다시 쓴 A(X)] · [B(옛 A)] — 같은 트랜잭션에서 덮었으니 짝은 예전대로 굳을 때 다시 찍히고(RVQ3) 그 사이 남이 A 로 정한
+    판 · 별칭은 B 로 간다. 같은 트랜잭션인지를 그 트랜잭션이 맞춘 key 의 기록으로 가린다(사용자 결정 12-13 D-1 「같은 트랜잭션 판정도 그
+    기록으로 한다」 — 예전엔 `synced_at < now()` 로 가려, 산 행이 없는 묶음(무덤 · 숨김)이 `synced_at` 을 그 트랜잭션의 첫 문장보다 먼저 찍어
+    앞선 트랜잭션으로 읽혔다 · 적대 검토 rvpy10 F2). 산 X 는 대조(예전에도 맞았다)."""
+    from app.database import SessionLocal
+    t = _tag()
+    a, b, word = f"WA-{t}", f"WB-{t}", f"ww {t}"
+    rep = _report(project=a, code="dv1")
+    xrow = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "2026-12-04T02:00:00Z"}
+    if x_form == "dead":
+        xrow["deleted"] = True
+    if x_form == "hidden":
+        xrow = {"key": a, "hidden": True, "deleted": True, "updated_at": "2026-12-04T02:00:00Z"}
+    try:
+        await _task(db, a)
+        await db.commit()
+        async with SessionLocal() as pull:                      # 새 세션 — X 묶음이 이 트랜잭션의 첫 DB 일이다
+            got: dict = {}
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [xrow], got=got)
+            got[a] = []
+            async with SessionLocal() as s:                     # 같은 트랜잭션 안 — 남의 눈엔 거울이 아직 원래 A
+                await _rev(s, rep, a, "dv1")
+                assert (await onto.confirm_alias(s, alias=word, key=a, by="t@x"))["ok"]
+                await s.commit()
+            await sp_core.save_rows(pull, onto.TYPE_TASK, [{"key": b, "label": "원래 A", "status": "active",
+                                                            "updated_at": "2026-12-04T03:00:00Z", "renamed_from": a,
+                                                            "previous_keys": [a]}], got=got)
+            await pull.commit()
+        async with SessionLocal() as s:
+            await onto.reflect_after_sync(s)
+            await s.commit()
+        async with SessionLocal() as s:
+            assert (await _on(s, rep.id), await _alias_key(s, word)) == ([f"{b}@dv1"], b), x_form
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep.id, word)
 
 
 class _QuietHub:
@@ -1096,6 +1198,109 @@ async def test_the_reflect_runs_after_the_receive_commits_so_a_taker_of_the_old_
             await s.execute(delete(OntoObject).where(OntoObject.key.like(f"%{t}%")))
             await s.commit()
 
+
+
+def _receive_pages(type_slug: str, script: list, *, before_call=None):
+    """받기(`sync_all`) 대신 — 실제 객체 흐름(`sp_core._pull_type`)으로 `script` 를 차례로 받는다(한 칸이 허브 답 하나 — 행 목록이면 한 쪽,
+    "lost" 면 커서를 못 읽었다는 답). 허브를 부를 때마다 `sync_once` 의 `_CommitBeforeCall` 이 먼저 커밋한다(쪽마다 굳힘). 기준 시각을 주어
+    증분으로만 받으므로 정리(처음부터 받기)는 돌지 않는다 — 공유 DB 의 남의 거울 행을 건드리지 않게. `before_call(i)` 는 둘째 부름부터 그
+    부름 바로 앞(앞 쪽이 굳기 전)에 부른다."""
+    async def fake(db_, client, **kw) -> dict:
+        calls = [0]
+
+        class Paged:
+            page_size = 500
+
+            async def get(self, path, params=None):
+                i = calls[0]
+                calls[0] += 1
+                if i and before_call is not None:
+                    await before_call(i)
+                await client.get(path, params)                  # 앞에서 커밋한다(`_CommitBeforeCall`) — 답은 쓰지 않는다
+                if script[i] == "lost":
+                    return {"ok": False, "error": "cursor_lost", "detail": "시험"}
+                more = i + 1 < len(script)
+                return {"ok": True, "body": {"items": script[i], "next": f"c{i + 1}" if more else None,
+                                             "as_of": None if more else "S1"}}
+
+        counts, _, _ = await sp_core._pull_type(db_, Paged(), type_slug, "2026-11-30T00:00:00.000000Z", allow_shrink=False)
+        return {"ok": True, "result": "ok", "types": {type_slug: counts}, "relations": {}, "problems": [], "notes": []}
+
+    return fake
+
+
+@pytest.mark.parametrize("shape", ["window_end", "after_the_reuse_settled", "resent_reuse", "restarted", "dead_first",
+                                   "hidden_first", "own_row_first"])
+async def test_a_real_receive_stamps_the_rename_when_the_reuse_settled(db, monkeypatch, own_sync_lock, shape):
+    """실제 받기(`sync_once` — 쪽마다 굳힘)의 운영 길에서 짝 A → B 의 처음 받은 때는 다시 쓴 A 를 맞춘 앞선 트랜잭션이 **굳은 때**이고(사용자 결정
+    12-13 D-1), 사람이 A 로 정한 판은 그때보다 앞이면 원래 A 의 것(B 로) · 뒤면 다시 쓴 A 의 것(A 에)이다.
+    - `window_end` — [다시 쓴 A] | [B(옛 A)] · 앞 쪽이 굳기 바로 앞에 정함 → B(예전엔 맞춘 때로 찍어 A — 적대 검토 rvpy10 F3).
+    - `after_the_reuse_settled` — [다시 쓴 A 무덤] | [곁 행] | [B(옛 A)] · 무덤이 굳은 뒤 정함 → A(무덤 · 숨김 묶음도 맞춘 key 로 적는다).
+    - `resent_reuse` — [다시 쓴 A] | [다시 쓴 A 또 고침] | [B(옛 A)] · 첫 쪽이 굳은 뒤 정함 → A(그 key 를 처음 맞춰 굳은 때).
+    - `restarted` — [원래 A] | 커서 잃음 → 처음부터 [다시 쓴 A] | [B(옛 A)] · 다시 받은 쪽이 굳기 앞에 정함 → B(기록은 「이번 받기」 와 같이
+      다시 시작한 데서부터 — 앞 판의 원래 A 를 맞춘 때가 아니다).
+    - `dead_first` · `hidden_first` — 한 쪽에 [X 무덤 · 숨김(A), B(옛 A)] · X 를 맞춘 뒤 B 앞(같은 트랜잭션)에 정함 → B(예전엔 `synced_at <
+      now()` 가 앞선 트랜잭션으로 읽어 A — 적대 검토 rvpy10 F2).
+    - `own_row_first` — 알려진 한계(키트 알림 글 §5-2 (바)) — [원래 A 고침] | [곁 행] | [B(옛 A) — 받기 도중 이름이 바뀜] · 첫 쪽이 굳은 뒤 정함 → A. 앞
+      쪽이 맞춘 것은 다시 쓴 객체가 아니라 원래 것 자신인데 봉투로는 못 가려 ② 로 남기고 그 굳은 때로 찍는다 — 그 판은 남은 산 A 에 남는다."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b = f"WA-{t}", f"WB-{t}"
+    rep = _report(project=a, code="dv1")
+    decided: list[str] = []
+
+    async def decide():
+        if not decided:
+            decided.append(shape)
+            async with SessionLocal() as s:
+                await _rev(s, rep, a, "dv1")
+                await s.commit()
+
+    x = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "T2"}
+    tail = {"key": b, "label": "원래 A", "status": "active", "updated_at": "T4", "renamed_from": a, "previous_keys": [a]}
+    script, at_call, want = {
+        "window_end": ([[x], [tail]], 1, b),
+        "after_the_reuse_settled": ([[{**x, "deleted": True}], [{"key": f"WF-{t}", "label": "곁", "status": "active",
+                                                                 "updated_at": "T3"}], [tail]], 2, a),
+        "resent_reuse": ([[x], [{**x, "label": "다시 쓴 A 고침", "updated_at": "T3"}], [tail]], 2, a),
+        "restarted": ([[{"key": a, "label": "원래 A 고침", "status": "active", "updated_at": "T1"}], "lost", [x], [tail]], 3, b),
+        "dead_first": ([[{**x, "deleted": True}, tail]], None, b),
+        "hidden_first": ([[{"key": a, "hidden": True, "deleted": True, "updated_at": "T2"}, tail]], None, b),
+        "own_row_first": ([[{"key": a, "label": "원래 A 고침", "status": "active", "updated_at": "T2"}],
+                           [{"key": f"WF-{t}", "label": "곁", "status": "active", "updated_at": "T3"}], [tail]], 2, a),
+    }[shape]
+    real_save = sp_core.save_rows
+
+    async def save_rows(db_, type_slug, rows, *, got=None):
+        out = await real_save(db_, type_slug, rows, got=got)
+        if at_call is None and rows and rows[0].get("key") == a:
+            await decide()                                      # X 묶음을 맞춘 뒤 · B 앞 — 같은 트랜잭션(굳기 전)
+        return out
+
+    async def before_call(i: int) -> None:
+        if i == at_call:
+            await decide()
+
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await db.commit()
+        monkeypatch.setattr(sp_core, "save_rows", save_rows)  # 받기 동안만(앞의 원래 A 를 넣을 때는 아니다)
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, script, before_call=before_call))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert got["ok"] and decided == [shape], got
+        async with SessionLocal() as s:
+            assert await _on(s, rep.id) == [f"{want}@dv1"], shape
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep.id, f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
 
 
 @pytest.mark.parametrize("chain", [False, True])

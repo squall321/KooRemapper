@@ -309,8 +309,7 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
     조건으로도 못 가르는 꼴은 `docs/requests/sp-kit-rule5-key-reuse-1204.md` 에 적어 두었다.
     """
     moved = kept = taken = 0
-    took: dict[str, datetime] = {}    # ② 로만 남긴 옛 key → 다시 쓴 객체가 그 행을 덮은 때(앞선 트랜잭션에서 맞춘 쪽) — 짝의 처음 받은 때로 쓴다
-    begun: datetime | None = None
+    took: dict[str, datetime] = {}    # ② 로만 남긴 옛 key → 그 행을 맞춘 이번 받기의 앞선 트랜잭션이 굳은 때 — 짝의 처음 받은 때로 쓴다
     at_key = (await db.execute(select(OntoObject).where(
         OntoObject.type_slug == type_slug, OntoObject.key == key))).scalars().all()
     # 새 key 를 가리지 않는 허브 행 — 옮겨 오는 옛 행이 그 자리를 갖는다(① 은 가리는 행에만 선다 · 사용자 결정 12-12 Q1 Z3)
@@ -331,11 +330,13 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
             kept += 1                 # 다른 객체다 — 행도 선도 그대로 둔다
             if not has_new and got is not None and old in got:
                 taken += 1            # ② 로만 남겼다 — 그 행에 매달린 원래 객체의 선을 처음부터 받아 맞춘다
-                # 그 행을 덮은 쪽을 앞선 트랜잭션에서 맞췄으면(쪽마다 굳히는 받기의 앞 쪽) 그때부터 거울의 이 key 는 다시 쓴 객체였다 — 짝의
-                # 처음 받은 때를 그때로 둔다(`_record_pairs` — 사용자 결정 12-12 Q3 W3)
-                begun = begun or (await db.execute(select(func.now()))).scalar_one()
-                if obj.synced_at is not None and obj.synced_at < begun:
-                    took[old] = obj.synced_at
+                # 그 행을 이번 받기의 앞선 트랜잭션이 맞췄으면(쪽마다 굳히는 받기의 앞 쪽) 그 트랜잭션이 굳은 때부터 거울의 이 key 는 남의
+                # 눈에도 다시 쓴 객체였다 — 짝의 처음 받은 때를 그때로 둔다(`_record_pairs` — 사용자 결정 12-12 Q3 W3 · 12-13 D-1). 이 트랜잭션만
+                # 맞췄으면(같은 쪽 · 한 트랜잭션 받기) 예전대로 — 같은 트랜잭션인지도 그 기록으로 가린다(D-1 · 예전엔 `synced_at < now()` 로 가려
+                # 산 행이 없는 묶음이 앞선 트랜잭션으로 읽혔다 — 적대 검토 rvpy10 F2)
+                settled = _settled_at(db, type_slug, old)
+                if settled is not None:
+                    took[old] = settled
             continue
         history |= set(obj.previous_keys or [])
         for gone in stale:            # 새 key 의 가리지 않는 행을 걷고 이 객체의 옛 행이 그 자리를 갖는다(그 행의 끊긴 선은 아래 끝 옮기기가 맞춘다)
@@ -367,42 +368,86 @@ async def _rekey(db, type_slug: str, key: str, olds: list[str], *,
 
 
 _STAMPED = "sp_core.stamped"     # 세션 info — (이 트랜잭션, {이 트랜잭션이 처음 받은 때를 찍은 짝: 그때 감싼 저장점들})
+_WRITTEN = "sp_core.written"     # 세션 info — (이 트랜잭션, {이 트랜잭션이 맞춘 (타입, key): 그때 감싼 저장점들})
+_SETTLED = "sp_core.settled"     # 세션 info — 이번 받기에서 굳은 트랜잭션마다 (굳은 DB 시각, 그 트랜잭션이 맞춘 (타입, key) 들) · 굳은 차례
+
+
+def _listen(db) -> None:
+    """굳기 바로 앞(`_restamp_before_commit`)과 저장점 되감기(`_forget_rolled_back_stamps`)를 세션마다 한 번 듣는다."""
+    if not db.info.get("sp_core.restamp_hook"):
+        event.listen(db.sync_session, "before_commit", _restamp_before_commit)
+        event.listen(db.sync_session, "after_soft_rollback", _forget_rolled_back_stamps)
+        db.info["sp_core.restamp_hook"] = True
+
+
+def _this_transaction(db, name: str) -> dict:
+    """세션 info 의 그 자리를 지금 트랜잭션의 것으로 — 다른(지난) 트랜잭션의 것이면 새로 연다."""
+    root = db.sync_session.get_transaction()
+    held = db.info.get(name)
+    if held is None or held[0]() is not root:
+        held = (weakref.ref(root), {})
+        db.info[name] = held
+    return held[1]
+
+
+def _savepoints(db) -> list[weakref.ref]:
+    """지금 감싼 저장점들(안쪽부터)."""
+    around: list[weakref.ref] = []
+    point = db.sync_session.get_nested_transaction()
+    while point is not None and point.nested:
+        around.append(weakref.ref(point))
+        point = point.parent
+    return around
 
 
 def _stamped_now(db, type_slug: str, old: str) -> None:
     """이 트랜잭션이 짝 (type_slug, old) 의 처음 받은 때를 찍었다고 적는다 — 굳기 바로 앞에 다시 찍는다(`_restamp_before_commit`). 그때 감싼
     저장점들(안쪽부터)도 함께 적는다 — 그 가운데 하나가 되감기면 이 찍음도 없던 일이라 걷는다(`_forget_rolled_back_stamps`)."""
-    sync = db.sync_session
-    if not db.info.get("sp_core.restamp_hook"):
-        event.listen(sync, "before_commit", _restamp_before_commit)
-        event.listen(sync, "after_soft_rollback", _forget_rolled_back_stamps)
-        db.info["sp_core.restamp_hook"] = True
-    root = sync.get_transaction()
-    held = db.info.get(_STAMPED)
-    if held is None or held[0]() is not root:
-        held = (weakref.ref(root), {})
-        db.info[_STAMPED] = held
-    if (type_slug, old) not in held[1]:
-        around: list[weakref.ref] = []
-        point = sync.get_nested_transaction()
-        while point is not None and point.nested:
-            around.append(weakref.ref(point))
-            point = point.parent
-        held[1][(type_slug, old)] = around
+    _listen(db)
+    marks = _this_transaction(db, _STAMPED)
+    if (type_slug, old) not in marks:
+        marks[(type_slug, old)] = _savepoints(db)
+
+
+def _wrote(db, type_slug: str, keys: Iterable[str]) -> None:
+    """이 트랜잭션이 그 key 들의 행을 맞췄다고 적는다 — 굳기 바로 앞에 그 트랜잭션이 굳는 때와 함께 받기 한 번의 기록(`_SETTLED`)으로
+    옮긴다(`_restamp_before_commit` · 사용자 결정 12-13 D-1). 감싼 저장점이 되감기면 그 안에서 처음 적은 key 는 걷는다(찍은 짝과 같다)."""
+    _listen(db)
+    marks = _this_transaction(db, _WRITTEN)
+    around: list[weakref.ref] | None = None
+    for key in keys:
+        if (type_slug, key) not in marks:
+            around = _savepoints(db) if around is None else around
+            marks[(type_slug, key)] = around
+
+
+def _settled_at(db, type_slug: str, key: str) -> datetime | None:
+    """이번 받기에서 그 key 의 행을 맞춘 트랜잭션 가운데 **이미 굳은** 첫 것이 굳은 때 — 없으면 None(지금 트랜잭션만 맞췄다)."""
+    for at, keys in db.info.get(_SETTLED) or []:
+        if (type_slug, key) in keys:
+            return at
+    return None
+
+
+def _new_receive(db) -> None:
+    """받기 한 번의 굳은 기록을 새로 연다 — 「이번 받기」(규칙 5 의 조건 ② · `got`)와 같은 자리에서 연다(`_pull_type` 의 처음 · 다시 시작)."""
+    db.info[_SETTLED] = []
 
 
 def _forget_rolled_back_stamps(session, previous_transaction) -> None:
-    """저장점이 되감겼다 — 그 안에서(그 안의 저장점에서도) 찍은 짝을 목록에서 뺀다. 그 찍음은 저장점과 함께 없던 일이라, 굳힐 때 다시 찍으면
-    이미 굳어 있던 짝의 처음 받은 때를 고쳐 쓴다(적대 검토 r4). 같은 짝을 저장점 앞에서 먼저 찍었으면 그 찍음은 남는다(앞에서 적은 그대로다).
-    전체를 되감으면 손대지 않는다 — 목록이 그 트랜잭션의 것이라 다음 굳기가 보지 않는다."""
+    """저장점이 되감겼다 — 그 안에서(그 안의 저장점에서도) 찍은 짝 · 맞춘 key 를 목록에서 뺀다. 그 찍음은 저장점과 함께 없던 일이라, 굳힐 때
+    다시 찍으면 이미 굳어 있던 짝의 처음 받은 때를 고쳐 쓴다(적대 검토 r4). 맞춘 key 도 그 트랜잭션이 맞춘 것이 아니게 된다(D-1). 같은 짝 ·
+    key 를 저장점 앞에서 먼저 적었으면 그것은 남는다(앞에서 적은 그대로다). 전체를 되감으면 손대지 않는다 — 목록이 그 트랜잭션의 것이라 다음
+    굳기가 보지 않는다."""
     if not previous_transaction.nested:
         return
-    held = session.info.get(_STAMPED)
-    if not held:
-        return
-    for pair, around in list(held[1].items()):
-        if any(ref() is previous_transaction for ref in around):
-            del held[1][pair]
+    for name in (_STAMPED, _WRITTEN):
+        held = session.info.get(name)
+        if not held:
+            continue
+        for mark, around in list(held[1].items()):
+            if any(ref() is previous_transaction for ref in around):
+                del held[1][mark]
 
 
 def _restamp_before_commit(session) -> None:
@@ -414,18 +459,22 @@ def _restamp_before_commit(session) -> None:
     — 같은 트랜잭션에서 반영이 먼저 돌면 반영이 옮겨 놓은 것(다시 쓴 옛 key 의 판 · 별칭 · 다리 사람 선)도 다시 찍은 짝보다 앞이 되어 다음
     반영이 바뀐 이름으로 끌고 간다(적대 검토 Z1 — `plm_sync.sync_once` 가 반영 앞에 굳힌다). 찍은 차례는 지킨다(먼저 찍은 것부터 한 문장씩 —
     한 받기 안의 짝 차례). 저장점(begin_nested)이 풀릴 때는 돌지 않고, 되감긴 저장점 안에서 찍은 짝은 다시 찍지 않는다(`_forget_rolled_back_stamps`).
-    쪽마다 굳히는 받기(plm_sync)는 쪽마다 그 쪽의 짝을 다시 찍는다."""
+    쪽마다 굳히는 받기(plm_sync)는 쪽마다 그 쪽의 짝을 다시 찍는다.
+    ★끝으로 이 트랜잭션이 굳는 DB 시각(이 문장 시각)과 이 트랜잭션이 맞춘 key 를 받기 한 번의 기록(`_SETTLED`)에 적는다 — 뒤 트랜잭션이 그
+    key 의 행을 ② 로만 남기면 이 때를 짝의 처음 받은 때로 쓴다(`_rekey` · 사용자 결정 12-13 D-1)."""
     if session.in_nested_transaction():
         return
+    root = session.get_transaction()
     held = session.info.pop(_STAMPED, None)
-    if not held or held[0]() is not session.get_transaction():
-        return
-    if not held[1]:
-        return
-    for type_slug, old in session.execute(select(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).where(
-            tuple_(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).in_(list(held[1]))).order_by(OntoPreviousKey.seen_at)).all():
-        session.execute(update(OntoPreviousKey).where(
-            OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(seen_at=func.clock_timestamp()))
+    if held and held[0]() is root and held[1]:
+        for type_slug, old in session.execute(select(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).where(
+                tuple_(OntoPreviousKey.type_slug, OntoPreviousKey.old_key).in_(list(held[1]))).order_by(OntoPreviousKey.seen_at)).all():
+            session.execute(update(OntoPreviousKey).where(
+                OntoPreviousKey.type_slug == type_slug, OntoPreviousKey.old_key == old).values(seen_at=func.clock_timestamp()))
+    written = session.info.pop(_WRITTEN, None)
+    if written and written[0]() is root and written[1]:
+        at = session.execute(select(func.clock_timestamp())).scalar_one()
+        session.info.setdefault(_SETTLED, []).append((at, frozenset(written[1])))
 
 
 async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: list[str], history: set[str],
@@ -439,11 +488,14 @@ async def _record_pairs(db, type_slug: str, key: str, olds: list[str], fresh: li
     ★한 받기 안에서 옛 key 가 같은 받기의 앞 쪽에서 받은 다른 행의 새 key 이면(X → A 를 받은 뒤 A → B 가 온다) 이 짝을 그 짝보다 **먼저**
     둔다 — 그 짝의 처음 받은 때 바로 앞으로 찍는다(사용자 결정 12-05 D1). 반영은 받은 차례로 옮기므로 A → B 가 먼저 돌아야 X 의 것이 A 로
     올 때 원래 A 의 판 · 선에 접히지 않는다. 한 쪽 안의 차례는 `_rename_order` 가 맞춘다(받기는 그 차례로 행마다 옮기고 적용한다).
-    ★쪽 경계 꼴 — 옛 key 의 행을 이번 받기의 앞선 트랜잭션(쪽마다 굳히는 받기의 앞 쪽)에서 다시 쓴 객체가 덮어 ② 로만 남겼으면(`took` — 옛 key →
-    그 쪽을 맞춘 때) 그때가 거울의 그 key 가 원래 것을 뜻하지 않게 된 때다 — 짝의 처음 받은 때를 그때로 찍고 굳을 때 다시 찍지 않는다(사용자
-    결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에 정한 판은 A 에 남긴다」 — 예전엔 뒤 쪽을 받은 때로 찍어 두 쪽 사이에
-    다시 쓴 A 로 정한 판 · 별칭 · 다리 사람 선이 B 로 갔다). 앞 쪽을 맞춘 때(`synced_at` — 앱 시계 · 같은 박스)와 그 쪽이 굳은 때 사이에 정한
-    것은 A 에 남는다(몇 ms). 같은 트랜잭션에서 덮었으면(같은 쪽 · 한 트랜잭션 받기 — 다시 쓴 A 가 아직 남에게 안 보인다) 예전대로 찍는다.
+    ★쪽 경계 꼴 — 옛 key 의 행을 이번 받기의 앞선 트랜잭션(쪽마다 굳히는 받기의 앞 쪽)이 맞춰 ② 로만 남겼으면(`took` — 옛 key → 그 트랜잭션이 굳은
+    때 · 굳기 바로 앞의 DB 시각) 그때부터 남의 눈에도 거울의 그 key 가 원래 것을 뜻하지 않는다 — 짝의 처음 받은 때를 그때로 찍고 굳을 때 다시 찍지
+    않는다(사용자 결정 12-12 Q3 W3 「반영이 다시 쓴 A 가 거울에 굳은 때를 견주어 그 뒤에 정한 판은 A 에 남긴다」 · 12-13 D-1 — 예전엔 뒤 쪽을 받은
+    때로 찍어 두 쪽 사이에 다시 쓴 A 로 정한 판 · 별칭 · 다리 사람 선이 B 로 갔고, 그 뒤 한동안은 그 쪽을 맞춘 때로 찍어 맞춘 뒤 굳기 전에 정한 것이
+    A 에 남았다 — 적대 검토 rvpy10 F3). 굳기 바로 앞의 문장과 COMMIT 사이에 정한 것만 A 에 남는다(RVQ3 의 짧은 창과 같은 꼴). 같은 트랜잭션에서
+    덮었으면(같은 쪽 · 한 트랜잭션 받기 — 다시 쓴 A 가 아직 남에게 안 보인다) 예전대로 찍는다 — 같은 트랜잭션인지는 시각이 아니라 그 트랜잭션이 맞춘
+    key 의 기록으로 가린다(`_wrote` · `_settled_at` — F2). 앞 쪽이 맞춘 것이 원래 것 자신이면(받기 도중 이름이 바뀜 — 키트 알림 글 §5-2 (바)) 봉투로
+    못 가려 같은 때로 찍는다 — 그 뒤 정한 것은 남은 산 A 에 남는다.
     ★지금으로 찍은 짝은 그 트랜잭션이 굳기 바로 앞에 한 번 더 찍는다(`_restamp_before_commit` — 그 창에 옛 key 로 확정한 것도 따라간다)."""
     have = {o: (k, at) for o, k, at in (await db.execute(select(
         OntoPreviousKey.old_key, OntoPreviousKey.key, OntoPreviousKey.seen_at).where(
@@ -641,6 +693,7 @@ async def save_rows(db, type_slug: str, rows: list[dict], *, got: Mapping[str, l
         ).values(deleted=True, hidden=True, updated_at=row.get("updated_at"), synced_at=now))
     # 규칙 10 — 사라진 것(지움 · 합침 · 안 보임 — hidden 도 deleted 로 온다)을 끝으로 하는 허브 선을 끊는다.
     done["cut"] = await _cut_touching(db, type_slug, [str(r["key"]) for r in rows if r.get("key") and r.get("deleted")])
+    _wrote(db, type_slug, [str(r["key"]) for r in rows if r.get("key")])      # 이 트랜잭션이 맞춘 key — 굳을 때 받기의 기록으로(D-1)
     return done
 
 
@@ -899,6 +952,7 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
     begun = 0
     again = False                     # ② 로만 남긴 행이 있었다 — 이번 실행은 선을 처음부터 받는다
     last: dict[str, Any] = {}
+    _new_receive(db)                  # 굳은 트랜잭션의 기록(D-1)도 「이번 받기」 와 같은 자리에서 연다
     async for body in _pages(client, f"/core/{type_slug}", since, counts, type_slug):
         if counts["restarted"] + counts["reset"] != begun:
             # 커서를 못 읽었거나 reset 이 와서 첫 쪽부터 다시 받는다 — 「이번 받기」 는 다시 시작한 데서부터다. 그 앞에 받은 것이 그 사이
@@ -907,6 +961,7 @@ async def _pull_type(db, client: SpCoreClient, type_slug: str, since: str, *,
             # 둬도 결과가 같다」 · 참조 구현은 틀렸다 — StepForge 는 비운다 · 사용자 결정 12-05 O1)
             got.clear()
             seen.clear()
+            _new_receive(db)
             begun = counts["restarted"] + counts["reset"]
         items = _alive_wins(body.get("items") or [], seen)
         done = await _save_in_order(db, type_slug, items, got)

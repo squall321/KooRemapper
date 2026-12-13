@@ -505,8 +505,8 @@ class OntoPreviousKey(Base):
     key: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
     # 이 옛 key 의 이름 바뀜을 우리 박스가 **처음 받은 때** — 같은 것을 다시 받아도(허브는 옛 식별자를 늘 함께 보낸다) 고쳐 쓰지 않는다.
     # A→B→C 로 이어 바뀌면 A 는 처음 그대로, 옛 key 가 다른 것의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로 다시 센다(`sp_core._rekey`).
-    # 쪽 경계 꼴(앞선 트랜잭션의 앞 쪽에서 다시 쓴 객체가 옛 key 의 행을 덮어 ② 로만 남김)은 그 쪽을 맞춘 때로 찍는다(12-12 W3 —
-    # 그 뒤에 그 key 로 정한 것은 다시 쓴 객체의 것 · `sp_core._record_pairs`).
+    # 쪽 경계 꼴(앞선 트랜잭션의 앞 쪽에서 다시 쓴 객체가 옛 key 의 행을 덮어 ② 로만 남김)은 그 트랜잭션이 굳은 때로 찍는다(12-12 W3 ·
+    # 12-13 D-1 — 그 뒤에 그 key 로 정한 것은 다시 쓴 객체의 것 · `sp_core._record_pairs`).
     # 우리 개정 · 별칭 · 코어 다리 사람 선은 이것보다 먼저 지금 key 를 얻은 것만 따라간다(0034 — 예전엔 받을 때마다 고쳐 썼다)
     seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
