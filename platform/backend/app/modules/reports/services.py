@@ -1679,7 +1679,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
         safe, dest, fd = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
     except OSError as exc:
         # 자리를 못 만들었다(디스크가 찼다 · 폴더 권한) — 싣는 쓰기가 깨진 것이다. 아무것도 쓰지 않았다 — 되감고 짧은 까닭을 올린다(라우트가
-        # 500 「싣지 못했다 — … 아무것도 바꾸지 않았다」). 자리를 O_EXCL 로 잡게 된 뒤 이 줄이 아래 try 밖에 있어 날 OSError 가 올라갔다
+        # 500 「싣지 못했습니다 — … 아무것도 바꾸지 않았습니다」). 자리를 O_EXCL 로 잡게 된 뒤 이 줄이 아래 try 밖에 있어 날 OSError 가 올라갔다
         # (적대 검토 RVQ6)
         logger.exception("꾸러미 자리를 못 만들었다 — report %s", rid)
         await db.rollback()

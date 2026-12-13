@@ -3181,8 +3181,8 @@ async def test_a_human_line_on_a_taker_of_the_old_name_is_not_dragged_by_the_nex
 @ON_SESSION_LOOP
 @pytest.mark.parametrize("where", ["create", "mkdir"])
 async def test_an_attach_whose_package_place_cannot_be_made_is_an_attach_error_and_changes_nothing(db, monkeypatch, where):
-    """꾸러미 자리를 만들지 못하면(디스크가 찼다 · 폴더를 못 만든다) 싣는 쓰기가 깨진 것이다 — OntoAttachError(REST 500 「싣지 못했다 — …
-    아무것도 바꾸지 않았다」)이고 옛 꾸러미 · 행은 그대로다. 자리를 O_EXCL 로 잡게 된 뒤(becdfda3) 그 줄이 try 밖에 있어 날 OSError 가
+    """꾸러미 자리를 만들지 못하면(디스크가 찼다 · 폴더를 못 만든다) 싣는 쓰기가 깨진 것이다 — OntoAttachError(REST 500 「싣지 못했습니다 — …
+    아무것도 바꾸지 않았습니다」)이고 옛 꾸러미 · 행은 그대로다. 자리를 O_EXCL 로 잡게 된 뒤(becdfda3) 그 줄이 try 밖에 있어 날 OSError 가
     올라가 「서버 내부 오류」 500 이 났다(적대 검토 RVQ6)."""
     import errno
     import os
@@ -3223,7 +3223,7 @@ async def test_an_attach_whose_package_place_cannot_be_made_is_an_attach_error_a
         app.dependency_overrides[get_current_user] = lambda: u
         async with httpx.AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
             r = await c.post(f"/api/v1/reports/{rid}/cae", files={"file": ("report.ontology.json", raw, "application/json")})
-        assert r.status_code == 500 and "아무것도 바꾸지 않았다" in r.json()["message"], (r.status_code, r.text[:300])
+        assert r.status_code == 500 and "아무것도 바꾸지 않았습니다" in r.json()["message"], (r.status_code, r.text[:300])
         monkeypatch.undo()
         stored = (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one()
         assert stored["sha256"] == first["sha256"] and await _package_files(db, sid, rid) == files
