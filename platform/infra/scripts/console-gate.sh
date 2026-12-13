@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 콘솔 올리기 관문 — ① tsc(앱 · 시험) → ② vitest → ③ MCP 도구 ↔ 화면 대응표 시험 → ④ 콘솔 e2e. 하나라도 빨가면 거기서 멈춘다
+# 콘솔 올리기 관문 — ① tsc(앱 · 시험) → ② vitest → ③ 백엔드 시험(MCP 도구 ↔ 화면 대응표 · 보안 머리 · nginx 신원 머리 · SPA 경로 — DB 없이) → ④ 콘솔 e2e. 하나라도 빨가면 거기서 멈춘다
 #
 # 쓰기: platform/infra/scripts/console-gate.sh [--release]
 #   --release                올리기 판 — 대응표의 「화면을 기다리는 도구(planned) 0」 을 엄격히 재고, e2e 는 그때마다 새로 만든 빈 DB
@@ -9,13 +9,15 @@
 #                            --release 에서는 이 서버에 일회 DB 를 만든다(계정에 CREATEDB). dev 서비스(8700 · MCP · 워커)는 건드리지 않는다
 #   그 밖의 e2e 환경(dist · 백엔드 python · 바이너리 · 캡처 폴더)은 platform/frontend/e2e/harness.py 머리글
 # 이 스크립트는 platform/.env 를 읽지 않는다(_common.sh 를 들이지 않는다) — 시험이 dev 설정을 물려받지 않게.
+# ③ 의 백엔드 시험은 DB 없이 돈다 — 백엔드 설정은 platform/.env 를 스스로 읽으므로(pydantic env_file) KOORM_DATABASE_URL 을 닿지 않는 주소로 덮어
+#   DB 가 드는 시험은 건너뛰고 dev DB 에는 절대 닿지 않게 한다(콘솔 검토 10차 T3 — 합친 판의 nginx 시험 빨강을 관문이 못 잡았다).
 set -euo pipefail
 
 RELEASE=0
 for a in "$@"; do
   case "$a" in
     --release) RELEASE=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "✗ 모르는 인자 $a — --release 만 받는다"; exit 2 ;;
   esac
 done
@@ -49,11 +51,13 @@ echo "✓ tsc"
 step "② vitest — 단위 시험"
 (cd "$FE" && node_modules/.bin/vitest run)
 
-step "③ MCP 도구 ↔ 화면 대응표(platform/mcp_server/ui_coverage.json)$([ "$RELEASE" = 1 ] && echo ' — 올리기: planned 0 엄격')"
+BE_TESTS=(tests/test_ui_coverage_map.py tests/test_security_headers.py tests/test_nginx_identity_strip_1212.py tests/test_spa_fallback_1212.py)
+NO_DB="postgresql+asyncpg://console-gate:no-db@127.0.0.1:1/console_gate_no_db"     # 닿지 않는 주소 — DB 시험은 건너뛴다(위 머리글)
+step "③ 백엔드 시험 — MCP 도구 ↔ 화면 대응표(platform/mcp_server/ui_coverage.json) · 보안 머리 · nginx 신원 머리 · SPA 경로(DB 없이)$([ "$RELEASE" = 1 ] && echo ' — 올리기: planned 0 엄격')"
 if [ "$RELEASE" = 1 ]; then
-  (cd "$BE" && KOORM_RELEASE_GATE=1 "$PY" -B -m pytest tests/test_ui_coverage_map.py -q -p no:cacheprovider -rxXf)
+  (cd "$BE" && KOORM_RELEASE_GATE=1 KOORM_DATABASE_URL="$NO_DB" "$PY" -B -m pytest "${BE_TESTS[@]}" -q -p no:cacheprovider -rxXf)
 else
-  (cd "$BE" && env -u KOORM_RELEASE_GATE "$PY" -B -m pytest tests/test_ui_coverage_map.py -q -p no:cacheprovider -rxXf)
+  (cd "$BE" && env -u KOORM_RELEASE_GATE KOORM_DATABASE_URL="$NO_DB" "$PY" -B -m pytest "${BE_TESTS[@]}" -q -p no:cacheprovider -rxXf)
 fi
 
 if [ "$RELEASE" = 1 ]; then
