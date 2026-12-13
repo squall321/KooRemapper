@@ -573,6 +573,15 @@
   - Q-c 「틀이 떨어지는 갈래에서 리포트 주소를 비워, 다시 누르면 새로 열리게 한다.」 — ReportBody 가 리포트 질의 실패(오류 상자)로 틀이 빠지면 주소를
     비운다. e2e test_report_frame_after_error(검토 탐침 test_probe_remount 를 옮김 — 「다시 시도」 뒤 틀 없음 · 다시 누르면 새 주소로 그려짐).
   - Q-b 「우리 값은 그대로 두고, 허브 길에서는 포털 값이 이긴다는 사실을 포털에 알린다.」 — 코드 없음(운영 확인 거리의 첫 줄에 사실).
+- 결정 Q2 지음(12-13 — 문장 전체가 규격) 「단면 비교와 같은 octet-stream 「SVG 내려받기」 단추를 캠페인 지도 둘(구면 위험도 · 부분충격 자리)에 단다.」
+  - BlobImage(campaigns/parts)가 download(파일 이름)를 받으면 그림 아래에 같은 Blob 을 octet-stream 주소로 따로 건 「SVG 내려받기」 링크를 둔다(단면
+    비교와 같은 꼴 · 글 — 그 주소는 그림이 바뀌거나 떨어질 때 거둔다). 파일 이름은 mapFileName(labels) — 캠페인 이름 · 지도 종류(구면위험도 ·
+    부분충격자리) · 지표(· 무리 · 부품)를 _ 로 잇고 .svg, 파일 이름에 못 쓰는 글자 · 빈칸은 _ , 빈 조각은 뺀다.
+  - 잰 것(scratch 탐침 · 크로미움) — 링크를 누르면 download 속성의 이름으로 받는다. 새 탭으로 열면 문서로 그려지지 않고 내려받지만
+    이름은 blob 주소의 UUID 다 — File 로 지어도 같다. 그 길의 이름은 링크로는 못 고친다(갈림길 Q3 — 주 세션에 올림).
+  - 시험 — vitest mapFileName · e2e test_campaigns(구면 · 자리 지도 둘 — download 이름 · 새 탭은 내려받기 · blob 형 octet-stream · 받은 파일
+    이름 · svg 내용, 자리 지도 그림도 그린 뒤 거둠 — conftest svg_download_link). 대응표(ui_coverage.json) 두 줄 note 에 「SVG 내려받기」. _PARITY 는
+    그대로(캠페인 분석 줄의 web · 도구가 같다).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·

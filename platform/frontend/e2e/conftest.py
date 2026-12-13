@@ -147,6 +147,34 @@ def blob_img_revoked(page: Page, img) -> str:
     return src
 
 
+def svg_download_link(page: Page, link, filename: str) -> None:
+    """「SVG 내려받기」 링크 — octet-stream blob 이라 새 탭에서 열어도 SVG 가 콘솔 원천의 문서로 그려지지 않고 내려받아지며(보안 검토 R8), 누르면
+    사람이 알아볼 이름으로 받는다(사용자 결정 12-13 Q2). 새 탭으로 받을 때의 이름은 크로미움이 blob 주소의 UUID 로 짓는다(File 로 지어도 같다 —
+    12-13 탐침) — 이름은 링크를 누를 때의 download 속성만 정한다."""
+    expect(link).to_have_attribute("download", filename)
+    href = link.get_attribute("href") or ""
+    assert href.startswith("blob:"), href
+    tab = page.context.new_page()
+    try:
+        try:
+            with tab.expect_download(timeout=8000) as got:
+                try:
+                    tab.goto(href)
+                except PlaywrightError:
+                    pass                    # 내려받기로 바뀐 이동은 goto 가 오류(Download is starting)로 끝난다
+            opened = f"내려받음 — {got.value.suggested_filename}"
+        except PlaywrightError:
+            opened = f"문서로 열렸다 — {tab.evaluate('document.contentType')}"
+    finally:
+        tab.close()
+    assert opened.startswith("내려받음"), opened
+    assert page.evaluate("u => fetch(u).then(r => r.blob()).then(b => b.type)", href) == "application/octet-stream"
+    with page.expect_download() as got:
+        link.click()
+    assert got.value.suggested_filename == filename, got.value.suggested_filename
+    assert "<svg" in Path(got.value.path()).read_text(encoding="utf-8", errors="replace")
+
+
 def session_id_from(page: Page) -> str:
     m = re.search(r"/sessions/([0-9A-Za-z]+)", page.url)
     assert m, page.url

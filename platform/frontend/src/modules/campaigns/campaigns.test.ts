@@ -1,7 +1,8 @@
-// 캠페인 작업대의 순수 셈 시험 — CSV · JSON 매니페스트 · 짝 표 · 자리 읽기와 설정 폼(바뀐 구역만 · 검사 · 지우는 길 없음 · 서버 오류 나누기)
+// 캠페인 작업대의 순수 셈 시험 — CSV · JSON 매니페스트 · 짝 표 · 자리 읽기와 설정 폼(바뀐 구역만 · 검사 · 지우는 길 없음 · 서버 오류 나누기) · 지도 그림 파일 이름
 import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, expect, it } from 'vitest'
 import type { CampaignSettings } from './api'
+import { mapFileName } from './labels'
 import { parseCsv, parseManifest, parsePartMap, parseSites } from './parse'
 import { emptyCriterion, fromSettings, planPatch, sectionsOfError } from './settingsForm'
 
@@ -150,5 +151,13 @@ describe('CSV 머리 — 원형 오염(검토 12-04)', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
     expect(({} as Record<string, unknown>).x).toBeUndefined()
     expect(p.rows[0]).toEqual({ run_key: 'k1', health: { energy_ratio_max: 1.01 } })
+  })
+})
+
+describe('mapFileName — 지도 그림을 내려받을 이름(사용자 결정 12-13 Q2 · 사람이 알아볼 이름)', () => {
+  it('캠페인 · 지도 종류 · 지표를 _ 로 잇고 .svg — 빈칸 · 파일 이름에 못 쓰는 글자는 _ 로, 빈 조각은 뺀다', () => {
+    expect(mapFileName(['E2E 캠페인 ab12', '구면위험도', 'peak_stress', ''])).toBe('E2E_캠페인_ab12_구면위험도_peak_stress.svg')
+    expect(mapFileName(['a/b:c*?"<>|d', '부분충격자리', 'max_ratio', null])).toBe('a_b_c_d_부분충격자리_max_ratio.svg')
+    expect(mapFileName([' .숨김. ', '구면위험도', undefined])).toBe('숨김_구면위험도.svg')
   })
 })

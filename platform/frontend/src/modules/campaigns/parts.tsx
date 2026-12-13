@@ -1,6 +1,7 @@
-// 캠페인 작업대 공용 조각 — 칸 머리(Section) · 판정 · 상태 배지 · 까닭 목록 · 그림(Blob — BlobImg 가 그리고 거둔다) · 거르기 칸(유효 런만 · KE 튐 · 설정 세대)
-import type { ReactNode } from 'react'
+// 캠페인 작업대 공용 조각 — 칸 머리(Section) · 판정 · 상태 배지 · 까닭 목록 · 그림(Blob — BlobImg 가 그리고 거둔다 · SVG 내려받기) · 거르기 칸(유효 런만 · KE 튐 · 설정 세대)
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
 import { Badge, Card, CardBody, CardHeader, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { BlobImg } from '@/shared/components/BlobImg'
@@ -58,12 +59,34 @@ export function HeaderLine({ h }: { h: AnalysisHeader }) {
   )
 }
 
-/** 그림(svg) — 토큰을 실어 받은 Blob 을 BlobImg 로(주소는 붙을 때 짓고 그려지면 바로 거둔다 — 사용자 결정 12-13 Q-a) */
-export function BlobImage({ queryKey, load, alt, className }: { queryKey: unknown[]; load: () => Promise<Blob>; alt: string; className?: string }) {
+/** 그림(svg) — 토큰을 실어 받은 Blob 을 BlobImg 로(주소는 붙을 때 짓고 그려지면 바로 거둔다 — 사용자 결정 12-13 Q-a).
+ *  download(파일 이름)를 주면 그림 아래에 「SVG 내려받기」 — 같은 Blob 을 octet-stream 주소로 따로 건다(단면 비교와 같은 꼴 · 사용자 결정 12-13 Q2
+ *  「단면 비교와 같은 octet-stream 「SVG 내려받기」 단추를 캠페인 지도 둘(구면 위험도 · 부분충격 자리)에 단다.」). octet-stream 이라 링크를 새 탭에서
+ *  열어도 SVG 가 콘솔 원천의 문서로 그려지지 않고 내려받아진다(보안 검토 R8). 그 주소는 그림이 바뀌거나 떨어질 때 거둔다 */
+export function BlobImage({ queryKey, load, alt, className, download }: {
+  queryKey: unknown[]; load: () => Promise<Blob>; alt: string; className?: string; download?: string
+}) {
   const q = useQuery({ queryKey, queryFn: load, retry: false, staleTime: 30_000, gcTime: 0 })
+  const [dl, setDl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!download || !q.data) return
+    const u = URL.createObjectURL(new Blob([q.data], { type: 'application/octet-stream' }))
+    setDl(u)
+    return () => { URL.revokeObjectURL(u); setDl(null) }     // 그림이 바뀌거나 떨어지면 거두고 비운다 — 거둔 주소로 링크를 다시 그리지 않는다
+  }, [q.data, download])
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what={`${alt}을(를) 그리지 못했습니다`} />
-  return q.data ? <BlobImg blob={q.data} alt={alt} className={className ?? 'max-w-full h-auto rounded border border-border bg-white'} /> : null
+  if (!q.data) return null
+  return (
+    <div className="space-y-1">
+      <BlobImg blob={q.data} alt={alt} className={className ?? 'max-w-full h-auto rounded border border-border bg-white'} />
+      {download && dl && (
+        <a href={dl} download={download} className="inline-flex items-center gap-1 underline text-xs">
+          <Download size={12} /> SVG 내려받기
+        </a>
+      )}
+    </div>
+  )
 }
 
 /** 분석 거르기 — 제외 런도 넣기 · KE 튐 넣기 · 설정 세대(주소의 inv · kej · gen) */

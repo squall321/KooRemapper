@@ -1,4 +1,4 @@
-// 캠페인 작업대의 코드값 한글 이름 — 런 적재 상태 · 건강 판정과 까닭 · 삭제 허가와 까닭 · 비교 크기 · 설정 쌍 판정 · 여유 상태 · 설정 구역(원래 값은 툴팁)
+// 캠페인 작업대의 코드값 한글 이름 — 런 적재 상태 · 건강 판정과 까닭 · 삭제 허가와 까닭 · 비교 크기 · 설정 쌍 판정 · 여유 상태 · 설정 구역(원래 값은 툴팁) · 지도 그림 파일 이름
 import type { SettingSection } from './api'
 
 export const RUN_STATE_LABEL: Record<string, string> = { pending: '기다림', received: '받음', skipped: '건너뜀', rejected: '거절' }
@@ -47,4 +47,12 @@ export function num(v: number | null | undefined, digits = 4): string {
 }
 export function pct(v: number | null | undefined): string {
   return v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(1)} %`
+}
+
+/** 지도 그림을 내려받을 파일 이름 — 조각(캠페인 이름 · 지도 종류 · 지표 · 무리 · 부품)을 _ 로 잇고 .svg 를 붙인다. 파일 이름에 못 쓰는 글자 · 빈칸은
+ *  _ 로 바꾸고 빈 조각은 뺀다 — 사람이 알아볼 이름(사용자 결정 12-13 Q2 「단면 비교와 같은 octet-stream 「SVG 내려받기」 단추를 캠페인 지도
+ *  둘(구면 위험도 · 부분충격 자리)에 단다.」 — 빈 조각이 이름에 `_` 로 남지 않게) */
+export function mapFileName(parts: Array<string | null | undefined>): string {
+  const safe = parts.map((p) => (p ?? '').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^[._]+|[._]+$/g, '')).filter(Boolean)
+  return `${safe.join('_')}.svg`
 }
