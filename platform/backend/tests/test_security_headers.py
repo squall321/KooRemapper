@@ -36,10 +36,10 @@ DOCUMENT = {
 }
 
 
-def _get(app, raw: str, headers: list[tuple[bytes, bytes]] | None = None) -> tuple[int, list[tuple[str, str]], bytes]:
+def _get(app, raw: str, headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> tuple[int, list[tuple[str, str]], bytes]:
     """uvicorn 처럼 scope 를 지어 앱을 부른다 — 머리는 (이름, 값) 목록 그대로(두 줄을 센다). 앱이 예외를 다시 던져도(500) 보낸 것은 돌려준다."""
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "http",
         "path": urllib.parse.unquote(raw), "raw_path": raw.encode(), "root_path": "", "query_string": b"",
         "headers": [(b"host", b"testserver"), *(headers or [])], "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 8700),
     }
@@ -127,6 +127,24 @@ def test_files_and_json_get_only_the_common_headers(spa, raw, status, ctype):
     got, hdrs, body = _get(spa, raw)
     assert got == status, (got, body[:200])
     assert ctype in _values(hdrs, "content-type")[0], hdrs
+    _assert_common_only(hdrs)
+
+
+@pytest.mark.parametrize("origin, status", [("http://localhost:5273", 200), ("https://evil.example", 400)])
+def test_cors_preflight_answers_carry_the_common_headers(monkeypatch, origin, status):
+    """CORS 사전 요청(OPTIONS)의 답은 CORSMiddleware 가 라우트 없이 바로 낸다(허용 200 · 거절 400). 보안 머리 미들웨어가 CORS 보다 바깥이라 그
+    답에도 걸린다(main.py 의 「CORS · 상관자가 만든 응답에도 걸린다」 — 안쪽으로 옮기면 이 답에서 셋이 빠진다 · 콘솔 검토 10차 T2)."""
+    from app.config import settings
+    from app.main import create_app
+
+    monkeypatch.setattr(settings, "serve_frontend_dist", None)
+    monkeypatch.setattr(settings, "cors_origins", "http://localhost:5273")      # 허용 원천을 시험이 정한다(.env · 환경에 기대지 않게)
+    app = create_app()
+    got, hdrs, body = _get(app, "/api/v1/sessions", method="OPTIONS",
+                           headers=[(b"origin", origin.encode()), (b"access-control-request-method", b"POST")])
+    assert got == status, (got, body[:200])
+    if status == 200:
+        assert ("access-control-allow-origin", origin) in hdrs, hdrs
     _assert_common_only(hdrs)
 
 
