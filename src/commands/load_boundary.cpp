@@ -4,6 +4,7 @@
 #include "assembly/ModelAssembler.h"
 #include "assembly/AssemblyConfig.h"
 #include "cli/ConsoleOutput.h"
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -79,22 +80,20 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         // Exit curve list
         // 예전엔 'curve:' 보다 얕은 다음 하중 항목 '- part: 2' 도 곡선 점으로 삼켜 하중 케이스가 합쳐졌다
         if (inCurveList && (indent < curveListIndent ||
-                            (indent == curveListIndent && tr.substr(0,2) != "- "))) {
+                            (indent == curveListIndent && tr != "-" && tr.substr(0,2) != "- "))) {
             inCurveList = false;
         }
 
         // Curve points: - [0.0, 1.0]
-        if (inCurveList && tr.substr(0,2) == "- ") {
-            std::string rest = trim(KooRemapper::yamlStripComment(tr.substr(2)));
+        if (inCurveList && (tr == "-" || tr.substr(0,2) == "- ")) {   // 값 없는 대시 줄(「-」 하나)도 항목(2026-12-13 결정 — rc 1)
+            std::string rest = trim(KooRemapper::yamlStripComment(tr.substr(std::min<size_t>(2, tr.size()))));
             // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 원소는 수 칸 한 규칙) — 예전엔 그 점을 말없이
             //   버렸고 「[0, 1, 2]」 의 값은 앞머리 「1」 이었다
             const std::vector<double> tv = KooRemapper::yamlRealList("curve", rest, 2);
-            if (!tv.empty()) {   // 값 없는 대시 줄(null)은 예전처럼 건너뛴다
-                LoadCurvePoint pt;
-                pt.time = tv[0];
-                pt.value = tv[1];
-                loadOp.loads.back().curve.push_back(pt);
-            }
+            LoadCurvePoint pt;
+            pt.time = tv[0];
+            pt.value = tv[1];
+            loadOp.loads.back().curve.push_back(pt);
             continue;
         }
 
@@ -146,8 +145,8 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
             }
 
             if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                for (size_t di = 0; di < d.size(); ++di) lcase.direction[di] = d[di];
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) lcase.direction[di] = d[di];
                 continue;
             }
 
@@ -325,8 +324,8 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "dofry") { try { bc.dofry = std::stoi(val); } catch(...) {} }
             else if (key == "dofrz") { try { bc.dofrz = std::stoi(val); } catch(...) {} }
             else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                for (size_t di = 0; di < d.size(); ++di) bc.direction[di] = d[di];
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) bc.direction[di] = d[di];
             }
             continue;
         }
@@ -476,8 +475,8 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "mode") rc.mode = val;
             else if (key == "angle") { try { rc.angle = std::stod(val); } catch(...) {} }
             else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                for (size_t di = 0; di < d.size(); ++di) rc.direction[di] = d[di];
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) rc.direction[di] = d[di];
             }
             continue;
         }

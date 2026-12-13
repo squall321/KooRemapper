@@ -119,7 +119,7 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    「5,0」 · 「10abc」 · 정수 칸의 「1.5」 는 「<키> 를 수로 읽지 못했다」 + 종료 코드 1(2026-12-12 — 전엔 앞머리 수만 읽거나 버렸다)\n";
     os << "  - 수 목록 칸(load · boundary · rbe 의 direction 셋 · curve 항목 · wrap center · indent points 항목 둘)은 괄호 목록 꼴 [a, b(, c)] —\n";
     os << "    괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다」 + 종료 코드 1(2026-12-13 — 전엔 말없이 버렸다).\n";
-    os << "    YAML null(빈 값 · ~ · null)은 예전처럼 주지 않은 것\n";
+    os << "    YAML null(빈 값 key: · ~ · null)도 수 칸과 같이 종료 코드 1 — 주지 않으려면 키를 뺀다(2026-12-13)\n";
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
     os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
     os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";

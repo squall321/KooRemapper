@@ -14,8 +14,8 @@
     (괄호 아님 · 소괄호 · 빈 목록 · 원소가 모자람 · 원소가 넘침 · 빈 칸) → rc 1 · 「<키> 를 수 목록으로 읽지 못했다」 · 산출 없음
   M 원소가 수가 아니면(「[0, 0, 1x]」) Q3 글 「<키> 를 수로 읽지 못했다」(두 리더 모두)
   N 받는 꼴 — 맞는 목록 · 따옴표 원소 · YAML 흐름 목록의 끝 쉼표(「[0, 0, 1,]」)는 rc 0 · 산출
-  O YAML null 은 예전처럼 주지 않은 것(플랫폼 argbuild 의 `key: null` 을 어떻게 다룰지 사용자 결정 대기) — wrap `center: null`(카탈로그
-    예제)은 자동 중심 · 값 없는 곡선 대시 줄은 건너뜀(두 리더)
+  O YAML null(`null` · `~` · 빈 값 · 값 없는 대시 줄)도 같은 글로 rc 1(2026-12-13 사용자 결정 「… C++ 의 엄격 읽기는 그대로 두어, 사람이 손으로
+    쓴 YAML 의 `key:`(값 빠뜨림)는 rc 1 로 알린다」 — 두 리더) · center 를 빼면 자동 중심 rc 0
   시작 판(69b52a1f)에서 L · M 은 빨강(rc 0 산출이거나 다른 글).
 
 usage: test_numeric_list_values.py <KooRemapper 바이너리>
@@ -116,17 +116,23 @@ def main():
             for label, v in (("맞는 목록", g), ("따옴표 원소", quoted), ("끝 쉼표", trailing)):
                 rc, out, outk = run(binary, root, cmd, tpl % v)
                 check("N %s · %s(%s) — rc 0 · 산출" % (name, label, v), rc == 0 and outk and "수 목록으로" not in out, (rc, out[-250:]))
-        print("[O YAML null — 예전처럼 주지 않은 것(사용자 결정 대기)]")
-        for name, cmd, tpl, v in (("assemble wrap center", "assemble", sites()[4][4], "null"), ("단독 wrap center", "wrap", sites()[10][4], "null"),
-                                  ("assemble wrap center ~", "assemble", sites()[4][4], "~")):
-            rc, out, outk = run(binary, root, cmd, tpl % v)
-            check("O %s: %s — rc 0 · 산출(자동 중심)" % (name, v), rc == 0 and outk and "수 목록으로" not in out, (rc, out[-250:]))
+        print("[O YAML null 도 rc 1(사용자 결정 12-13)]")
+        for name, cmd, key, n, tpl in sites():
+            for v in ("null", "~", ""):
+                rc, out, outk = run(binary, root, cmd, tpl % v)
+                check("O %s: %r — rc 1 · 수 목록으로" % (name, v), rc == 1 and ("%s 를 수 목록으로 읽지 못했다" % key) in out and not outk,
+                      (rc, out[-250:]))
         for name, cmd, idx in (("assemble load curve", "assemble", 1), ("단독 load curve", "load", 7)):
             tpl = sites()[idx][4]
             y = tpl.replace("      - %s\n", "      -   # 나중에 채움\n      - [0.001, 1.0]\n") if cmd == "load" else \
                 tpl.replace("          - %s\n", "          -   # 나중에 채움\n          - [0.001, 1.0]\n")
             rc, out, outk = run(binary, root, cmd, y)
-            check("O %s — 값 없는 대시 줄은 건너뜀 · rc 0 · 산출" % name, rc == 0 and outk and "수 목록으로" not in out, (rc, out[-250:]))
+            check("O %s — 값 없는 대시 줄도 rc 1 · 수 목록으로" % name, rc == 1 and "curve 를 수 목록으로 읽지 못했다" in out and not outk,
+                  (rc, out[-250:]))
+        for name, cmd, idx in (("assemble wrap", "assemble", 4), ("단독 wrap", "wrap", 10)):
+            y = sites()[idx][4].replace("    center: %s\n", "").replace("center: %s\n", "")
+            rc, out, outk = run(binary, root, cmd, y)
+            check("O %s — center 를 빼면 자동 중심 · rc 0 · 산출" % name, rc == 0 and outk, (rc, out[-250:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

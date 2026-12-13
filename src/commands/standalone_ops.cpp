@@ -394,11 +394,9 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
             op.tension = yamlReal("tension", val);
         } else if (key == "center") {   // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖은 rc 1 · 예전엔 말없이 자동 중심)
             const std::vector<double> c = yamlRealList("center", val, 2);
-            if (!c.empty()) {   // null(카탈로그 예제의 center: null)은 예전처럼 자동 중심
-                op.centerA = c[0];
-                op.centerB = c[1];
-                op.autoCenter = false;
-            }
+            op.centerA = c[0];
+            op.centerB = c[1];
+            op.autoCenter = false;
         }
     }
     f.close();
@@ -927,16 +925,16 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
 
-        if (inPoints && indent <= pointsIndent && tr.substr(0,2) != "- ") {
+        if (inPoints && indent <= pointsIndent && tr != "-" && tr.substr(0,2) != "- ") {
             inPoints = false;
         }
 
-        if (inPoints && tr.substr(0,2) == "- ") {
+        if (inPoints && (tr == "-" || tr.substr(0,2) == "- ")) {   // 값 없는 대시 줄(「-」 하나)도 항목(2026-12-13 결정 — rc 1)
             // Parse [x1, x2] — 예전엔 '- [6, 3]   # 메모' 가 ']' 로 끝나지 않아 점을 조용히 버렸다
-            std::string rest = y.trim(KooRemapper::yamlStripComment(tr.substr(2)));
+            std::string rest = y.trim(KooRemapper::yamlStripComment(tr.substr(std::min<size_t>(2, tr.size()))));
             // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 예전엔 그 점을 말없이 버렸고 「[1]」 은 (1, 0) 이었다)
             const std::vector<double> xy = yamlRealList("points", rest, 2);
-            if (!xy.empty()) op.points.push_back({xy[0], xy[1]});   // null 항목은 예전처럼 건너뛴다
+            op.points.push_back({xy[0], xy[1]});
             continue;
         }
 

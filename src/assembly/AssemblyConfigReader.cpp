@@ -758,12 +758,13 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             }
 
             // --- Load cases curve points: "        - [0.0, 1.0]" ---
-            if (inLoadCurveList && indent > loadCurveKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
+            // 값 없는 대시 줄(「-」 하나)도 항목이다 — 수 목록 규칙이 rc 1 로 알린다(2026-12-13 결정 · 예전엔 그 줄을 지나쳐 점이 빠졌다)
+            if (inLoadCurveList && indent > loadCurveKeyIndent && trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ')) {
                 // 주석을 떼지 않아 '- [0.0, 0.0]   # 주석' 점이 ']' 로 끝나지 않는다며 빠졌다
-                std::string rest = trim(stripComment(trimmed.substr(2)));
+                std::string rest = trim(stripComment(trimmed.substr(std::min<size_t>(2, trimmed.size()))));
                 // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 예전엔 그 점을 말없이 버렸다)
-                const std::vector<double> tv = yamlRealList("curve", rest, 2);   // 값 없는 대시 줄(null)은 예전처럼 건너뛴다
-                if (!tv.empty() && !config.operations.empty() && config.operations.back().type == AssemblyOperation::LOAD &&
+                const std::vector<double> tv = yamlRealList("curve", rest, 2);
+                if (!config.operations.empty() && config.operations.back().type == AssemblyOperation::LOAD &&
                     !config.operations.back().load.loads.empty()) {
                     LoadCurvePoint pt;
                     pt.time = tv[0];
@@ -961,8 +962,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                         inLoadCurveList = true;
                         loadCurveKeyIndent = indent;
                     } else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                        for (size_t di = 0; di < d.size(); ++di) lcase.direction[di] = d[di];
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) lcase.direction[di] = d[di];
                     } else if (key == "part") {
                         readPartRef(val, lcase.pid, lcase.partName);
                     } else if (key == "mode") lcase.mode = val;
@@ -1020,8 +1021,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); }
                     else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); }
                     else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                        for (size_t di = 0; di < d.size(); ++di) bcase.direction[di] = d[di];
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) bcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -1065,8 +1066,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "mode") rcase.mode = val;
                     else if (key == "angle") { rcase.angle = yamlReal("angle", val); }
                     else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
-                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
-                        for (size_t di = 0; di < d.size(); ++di) rcase.direction[di] = d[di];
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) rcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -1214,11 +1215,11 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- Indent shape points list: "        - [20, 15]" ---
             if (inPointsList && !config.operations.empty() &&
                 config.operations.back().type == AssemblyOperation::INDENT) {
-                if (trimmed[0] == '-' && trimmed.size() >= 2) {
+                if (trimmed[0] == '-') {   // 값 없는 대시 줄(「-」 하나)도 항목(2026-12-13 결정 — rc 1)
                     // "- [x, y]" — 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 괄호 없는 「- 2, 9」 · 원소 수가 틀리면 rc 1 · 예전엔 괄호를 빼도 받고
                     //   쉼표가 없으면 그 점을 말없이 버렸다) · 뒤 주석은 뗀다(Q3)
                     const std::vector<double> xy = yamlRealList("points", trim(stripComment(trimmed.substr(1))), 2);
-                    if (!xy.empty()) config.operations.back().indent.points.push_back({xy[0], xy[1]});   // null 항목은 예전처럼 건너뛴다
+                    config.operations.back().indent.points.push_back({xy[0], xy[1]});
                     continue;
                 }
                 // Not a list item → end of points list
@@ -1554,11 +1555,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 op.wrap.tension = yamlReal("tension", val);
                             } else if (key == "center") {   // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖은 rc 1 · 예전엔 말없이 자동 중심)
                                 const std::vector<double> c = yamlRealList("center", val, 2);
-                                if (!c.empty()) {   // null(카탈로그 예제의 center: null)은 예전처럼 자동 중심
-                                    op.wrap.centerA = c[0];
-                                    op.wrap.centerB = c[1];
-                                    op.wrap.autoCenter = false;
-                                }
+                                op.wrap.centerA = c[0];
+                                op.wrap.centerB = c[1];
+                                op.wrap.autoCenter = false;
                             }
                         } else if (op.type == AssemblyOperation::UPDATE) {
                             if (key == "dynain") {

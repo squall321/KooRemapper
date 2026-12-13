@@ -81,9 +81,16 @@ def main():
     print("[load 곡선 목록]")
     rc, out = cfg(binary, d, "load", "l_curve", "model: box.k\noutput: @OUT@\nloads:\n"
                   "  - part: 1\n    mode: pressure\n    value: 1.0\n    direction: [0, 0, 1]\n    select: direction\n"
-                  "    curve:\n      - [0.0, 0.0]   # 시작\n      -   # 나중에 채움\n      - [0.001, 1.0]\n")
+                  "    curve:\n      - [0.0, 0.0]   # 시작\n      - [0.001, 1.0]   # 끝\n")
     n = curve_points(body(d, "l_curve"))
-    check("load: 주석 붙은 곡선 점도 읽음 (점 2개, 빈 대시 줄은 건너뜀)", rc == 0 and n == 2, f"rc={rc} points={n} {out[-200:]}")
+    check("load: 주석 붙은 곡선 점도 읽음 (점 2개)", rc == 0 and n == 2, f"rc={rc} points={n} {out[-200:]}")
+    # 값 없는 대시 줄(주석뿐 · YAML null)은 곡선 점이 아니다 — 2026-12-13 사용자 결정 Q5 · 빈 인자 null 「사람이 손으로 쓴 YAML 의 값 빠뜨림은
+    #   rc 1 로 알린다」(예전엔 말없이 건너뛰었다)
+    rc, out = cfg(binary, d, "load", "l_curve_empty", "model: box.k\noutput: @OUT@\nloads:\n"
+                  "  - part: 1\n    mode: pressure\n    value: 1.0\n    direction: [0, 0, 1]\n    select: direction\n"
+                  "    curve:\n      - [0.0, 0.0]   # 시작\n      -   # 나중에 채움\n      - [0.001, 1.0]\n")
+    check("load: 값 없는 곡선 대시 줄은 rc 1 「curve 를 수 목록으로 읽지 못했다」", rc == 1 and "curve 를 수 목록으로 읽지 못했다" in out,
+          f"rc={rc} {out[-200:]}")
 
     rc, out = cfg(binary, d, "load", "l_next", "model: box.k\noutput: @OUT@\nloads:\n"
                   "  - part: 1\n    mode: pressure\n    value: 1.0\n    direction: [0, 0, 1]\n    select: direction\n"

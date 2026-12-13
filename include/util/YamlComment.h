@@ -485,11 +485,10 @@ inline double yamlReal(const std::string& key, const std::string& raw) {
 //   원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다 — '<값>'(…)」(YamlNumberError · rc 1). 원소마다는 수 칸 한 규칙(Q3 · yamlReal —
 //   수가 아닌 원소는 「<키> 를 수로 읽지 못했다」). 예전엔 그 꼴이 아니면 말없이 버렸다 — boundary 의 `direction: z` 가 방향 영벡터로 면을
 //   골랐고 곡선 점 · center(자동 중심으로) · points 항목이 빠졌으며 `[0, 1]` 은 남은 칸을 0 으로 채웠다.
-//   값이 YAML null(빈 값 · `~` · `null`)이면 빈 목록을 돌려준다 — 부르는 쪽은 예전처럼 「주지 않은 것」 으로 둔다(플랫폼 argbuild 가 쓰는
-//   `key: null` 을 어떻게 할지 사용자 결정을 기다린다 · 카탈로그 wrap 예제의 `center: null` 이 자동 중심이다 · 2026-12-13)
+//   값이 YAML null(빈 값 · `~` · `null` — 값 없는 대시 줄 포함)이어도 같은 글로 rc 1 이다(2026-12-13 사용자 결정 「플랫폼(argbuild)이 값이 None
+//   인 인자를 YAML 에 쓰지 않는다 … C++ 의 엄격 읽기는 그대로 두어, 사람이 손으로 쓴 YAML 의 `key:`(값 빠뜨림)는 rc 1 로 알린다」 — Q3 스칼라와 한 규칙)
 inline std::vector<double> yamlRealList(const std::string& key, const std::string& raw, size_t n) {
     const std::string v = yamlTrimEdges(yamlDecodeQuotedScalar(yamlTrimEdges(raw)));
-    if (v.empty() || v == "~" || v == "null" || v == "Null" || v == "NULL") return {};
     const auto bad = [&]() {
         return YamlNumberError(key + " 를 수 목록으로 읽지 못했다 — '" + raw + "'(괄호 목록 꼴로 수 " + std::to_string(n) + " 개 — " +
                                (n == 3 ? "[x, y, z]" : "[a, b]") + ")");
