@@ -143,6 +143,22 @@ def test_the_default_limit_is_inside_the_gateway_limit(schemas):
     assert schemas["gateway_call_timeout_s"] == 600 and 0 < schemas["api_timeout_s"] < 600, schemas
 
 
+def test_the_file_meta_descriptions_name_the_include_closure_fields():
+    """inspect_file · list_session_files 설명 · 파일 meta 칸 설명 · TOOLS.md 가 인클루드 닫힘의 두 칸 이름을 싣는다(사용자 결정 12-13
+    「model.include_closure · meta.includes_source 로 확정하고 MCP 설명에 싣는다」) — includes 의 출처(modelmeta · scan)와 닫힘 칸."""
+    tree = ast.parse(SERVER.read_text(encoding="utf-8"))
+    docs = {n.name: ast.get_docstring(n) or "" for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
+    tools_md = (PLATFORM / "mcp_server" / "TOOLS.md").read_text(encoding="utf-8")
+    rows = {t: next((line for line in tools_md.splitlines() if line.startswith(f"| `{t}`")), "")
+            for t in ("inspect_file", "list_session_files")}
+    for where, text in (("inspect_file", docs["inspect_file"]), ("list_session_files", docs["list_session_files"]),
+                        ("_CORE_FILE_FIELDS.meta", _server_constants()["_CORE_FILE_FIELDS"]["meta"]),
+                        ("TOOLS.md", rows["inspect_file"] + rows["list_session_files"])):
+        assert "includes_source" in text and "include_closure" in text, where
+        assert "modelmeta" in text and "scan" in text, where
+    assert "model.include_closure" in docs["inspect_file"] and "not_followed" in docs["inspect_file"]
+
+
 def test_no_hard_coded_limit_is_left_in_the_mcp_server():
     """예전엔 60 · 120 · 180 · 300 이 열여덟 곳에 글자로 박혀 있었다 — 남으면 그 도구만 손잡이를 안 따른다."""
     src = SERVER.read_text(encoding="utf-8")

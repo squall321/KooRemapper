@@ -324,8 +324,9 @@ _CORE_FILE_FIELDS = {
     "origin_job_id": "만든 잡 id(올린 파일은 null).",
     "size_bytes": "크기(바이트).",
     "sha256": "내용 지문(16진 64자).",
-    "meta": "업로드 때 잰 메타 — 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes · part_titles(앞 50개) · "
-            "keyword_counts · modelmeta 등, 덱이 아니면 {filename} 만, 재지 않은 파일은 null.",
+    "meta": "업로드 때 잰 메타 — 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes(덱이 읽는 *INCLUDE 이름) · "
+            "includes_source(그 출처 — modelmeta 바이너리의 인클루드 닫힘 · scan 앞 8 MB 훑기) · part_titles(앞 50개) · "
+            "keyword_counts · modelmeta(인클루드 닫힘 칸 include_closure 포함) 등, 덱이 아니면 {filename} 만, 재지 않은 파일은 null.",
     "created_at": "만든 시각(ISO 8601).",
 }
 _CORE_JOB_FIELDS = {
@@ -753,8 +754,10 @@ async def list_session_files(
 
     반환: 행 목록(id 순 · 자르지 않는다) — id(file_id) · session_id · filename · kind(input 올린 것 · output 잡 산출물 · generated) ·
     origin_job_id · size_bytes · sha256 · meta. meta 는 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes ·
-    part_titles(앞 50개) · keyword_counts · modelmeta 이고, 키워드 훑기가 앞 8 MB 에서 멈췄으면 truncated_scan 이 true 다.
-    파일이 많으면 응답이 크다."""
+    includes_source · part_titles(앞 50개) · keyword_counts · modelmeta 이고, 키워드 훑기가 앞 8 MB 에서 멈췄으면 truncated_scan 이
+    true 다. includes 는 덱이 읽는 `*INCLUDE` 이름이고 includes_source 가 출처입니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) ·
+    scan(옛 바이너리 · modelmeta 실패 때 앞 8 MB 훑기). 이름마다 찾았나 · 적힌 파일 · 줄과 따라가지 않은 카드는
+    meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure — inspect_file 설명)에 있습니다. 파일이 많으면 응답이 크다."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/files")
 
 
@@ -790,8 +793,14 @@ async def inspect_file(
     run_operation(info · modelmeta) 으로 한다. 내 세션과 조직에 공개된 세션의 파일을 볼 수 있다(없으면 404).
 
     반환: filename · sha256(덱 판 지문) · meta — 덱(.k · .key · .dyn · .dynain · .inc)이면 nodes · elements · parts · bbox_min ·
-    bbox_max · size · valid · ref_dangling · newline · includes · part_titles(앞 50개) · keyword_counts · truncated_scan(키워드
-    훑기가 앞 8 MB 에서 멈췄으면 true) · modelmeta(실패하면 {error}) · info_error(바이너리 실패 때), 덱이 아니면 {filename} 만."""
+    bbox_max · size · valid · ref_dangling · newline · includes · includes_source · part_titles(앞 50개) · keyword_counts ·
+    truncated_scan(키워드 훑기가 앞 8 MB 에서 멈췄으면 true) · modelmeta(실패하면 {error}) · info_error(바이너리 실패 때), 덱이 아니면
+    {filename} 만. includes 는 덱이 읽는 `*INCLUDE` 이름(적힌 그대로 · 읽는 차례 · 인클루드 안의 인클루드까지)이고, includes_source 가
+    그 출처를 말합니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) · scan(옛 바이너리이거나 modelmeta 가 실패해 앞 8 MB 훑기로
+    되돌아감). 닫힘 자체는 meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure)입니다 — 이름마다 name · file(그 이름을
+    적은 파일 · 주 덱 폴더 기준 · 주 덱은 "") · line · found(찾았나) · what(followed · unresolved · cycle · depth_cut) · why(못 찾은
+    까닭), 따라가지 않은 인클루드 카드 not_followed(keyword · name · file · line — *INCLUDE_TRANSFORM 따위), 다 읽었나 complete ·
+    깊이에서 끊겼나 depth_cut."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/inspect")
 
 
