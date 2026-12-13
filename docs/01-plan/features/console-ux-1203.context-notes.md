@@ -570,6 +570,8 @@
     (imageUrl → imageBlob · sphereMapBlob · siteMapBlob · BlobImage). 리포트 결과 그림(mediaBlobUrl)은 래스터만이라(mediaMime 에 svg 없음) 그대로 —
     새 탭에서도 스크립트가 없다. 시험 — vitest BlobImg 3(onLoad 거둠 · 다시 붙으면 새 주소 · Blob 바뀜) · e2e 자리 셋(그림이 그려지고 그 주소의 새 탭은
     ERR_FILE_NOT_FOUND — conftest blob_img_revoked · 단면 비교는 창 크기를 바꿔도 같은 그림 · jobs 는 닫았다 열면 다른 주소).
+  - Q-c 「틀이 떨어지는 갈래에서 리포트 주소를 비워, 다시 누르면 새로 열리게 한다.」 — ReportBody 가 리포트 질의 실패(오류 상자)로 틀이 빠지면 주소를
+    비운다. e2e test_report_frame_after_error(검토 탐침 test_probe_remount 를 옮김 — 「다시 시도」 뒤 틀 없음 · 다시 누르면 새 주소로 그려짐).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
