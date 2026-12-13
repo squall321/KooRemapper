@@ -682,6 +682,16 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · battery · cnrb2spring …)는 제 규칙이 있습니다
   (cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다).
 - 회귀 `test_yaml_number_strict.py`(사례 전수 × 변형 하나 — 수를 읽는 자리마다 `1,5` · `1.5` · `[1, 2x]`).
+- **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
+  항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
+  빈 칸(`[0, , 1]`) · 원소 수가 틀리면(`[0, 1]` · `[2, 9, 1]`) `<키> 를 수 목록으로 읽지 못했다 — '<값>'(괄호 목록 꼴로 수 N 개 — …)` 와 함께
+  **종료 코드 1** · 산출 없음입니다(assemble · 단독 모두 — 단독 load · boundary · rbe 리더도). 원소가 수가 아니면(`[0, 0, 1x]`) 위의
+  `<키> 를 수로 읽지 못했다` 입니다. 따옴표 원소와 YAML 흐름 목록의 끝 쉼표(`[0, 0, 1,]`)는 받습니다. 값이 YAML null(빈 값 · `~` · `null` —
+  플랫폼 argbuild 가 None 인자를 쓰는 꼴 · 카탈로그 wrap 예제의 `center: null`)이면 예전처럼 주지 않은 것으로 둡니다(값 없는 곡선 대시 줄도
+  예전처럼 건너뜀 — null 을 어떻게 다룰지는 사용자 결정을 기다린다 · 2026-12-13). 이 전 판은 그 꼴이 아니면 **말없이
+  버렸습니다** — boundary 의 `direction: z` 는 방향 영벡터로 면을 골랐고(종료 코드 0), 곡선 점 · `center`(자동 중심으로) · `points` 항목이
+  빠졌으며, `[0, 1]` 은 남은 칸을 0 으로, assemble `points` 는 괄호 없는 `8, 6` 도 받았습니다. 저장소 · /data 설정 353 개의 이 칸 값(direction 13 ·
+  curve 항목 17 · points 항목 54 · center 0)은 모두 맞는 꼴이라 새로 막히는 실물은 0 입니다. 회귀 `test_numeric_list_values.py`.
 
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
@@ -2247,7 +2257,7 @@ operations:
         - [0.0, 8.0]
 ```
 
-> **v1.8.0 정정**: config 는 최상위 `base_model`/`output` + `operations[].type: indent` 구조입니다. `shape.type` 은 `polygon | spline` 이고 `points` 는 3점 이상이어야 합니다(`circle` 은 없음 — 이전 help 표기가 틀렸음). `depth ≠ 0`, `r1·r2 > 0`, `direction` 은 `+x|-x|+y|-y|+z|-z` 를 검사하며 단독 `indent` 도 같습니다(예전엔 points·r1/r2 누락 시 비정상 종료).
+> **v1.8.0 정정**: config 는 최상위 `base_model`/`output` + `operations[].type: indent` 구조입니다. `shape.type` 은 `polygon | spline` 이고 `points` 는 3점 이상이어야 합니다(항목마다 괄호 목록 꼴로 수 둘 `[x, y]` — 괄호 없는 `- 8, 6` · `[8]` 은 종료 코드 1 · 2026-12-13 Q5)(`circle` 은 없음 — 이전 help 표기가 틀렸음). `depth ≠ 0`, `r1·r2 > 0`, `direction` 은 `+x|-x|+y|-y|+z|-z` 를 검사하며 단독 `indent` 도 같습니다(예전엔 points·r1/r2 누락 시 비정상 종료).
 
 ### 파라미터
 
@@ -3731,10 +3741,10 @@ loads:
 | `part` | 하중 대상 파트 ID |
 | `mode` | 하중 유형 — `pressure`(값을 압력으로) / `normal_pressure`(방향 없이 노출면 전체에 법선 압력) / `force`(총 힘 [N] 을 투영면적으로 나눠 압력화) |
 | `value` | 하중 크기 — `pressure`/`normal_pressure` 는 [MPa], `force` 는 총 힘 [N] |
-| `direction` | 하중 방향 벡터 `[x, y, z]` (`normal_pressure` 외 필수) |
+| `direction` | 하중 방향 벡터 `[x, y, z]` (`normal_pressure` 외 필수) — 괄호 목록 꼴로 수 셋이 아니면(`z` · `[0, 1]` · `[]` …) 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `select` | 면 선택 방식 — `direction`(방향벡터 각도 내 법선 면, 기본) / `tied`(tied 접촉 참여 면, 모델에 해당 파트의 `*CONTACT_TIED…` 가 없으면 경고 후 파트 표면에서 고름) / `set`(기존 `*SET_SEGMENT`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
-| `curve` | 선택. `[[t, f], ...]` 시간-하중 곡선 |
+| `curve` | 선택. `[[t, f], ...]` 시간-하중 곡선 — 항목마다 `[t, f]`(수 둘). 그 밖의 꼴은 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 
 > **허용값 (2026-09-18 실행 확인)**
 > - `mode` 는 **`pressure` / `normal_pressure` / `force`** 셋뿐입니다. **`gravity` 는 없습니다** —
@@ -3796,7 +3806,7 @@ boundaries:
 |----------|------|
 | `part` | 경계 대상 파트 ID |
 | `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진) |
-| `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) |
+| `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) — 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
 
@@ -3851,7 +3861,7 @@ rbe:
 |----------|------|
 | `part` | 대상 파트 ID |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) — **`set` 은 없습니다** |
-| `direction` | 면 선택 방향 벡터 |
+| `direction` | 면 선택 방향 벡터 — 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `angle` | 면 선택 각도 허용치(°) |
 | `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간: 마스터 이동이 슬레이브 가중 평균) |
 | `mode` | `spider`(centroid 마스터 노드 1개) / `face`(면마다 centroid 노드) |
@@ -4133,7 +4143,7 @@ output: cylinder_wrapped
 target_pid: [1, 2]      # 하나 이상의 파트 ID (리스트)
 axis: z                 # 와인딩 축 (x/y/z)
 tension: 100.0          # 와인딩 인장력 [force/length]
-center: [0.0, 0.0]      # 축 중심 좌표 [c1, c2] (선택, 자동 감지)
+center: [0.0, 0.0]      # 축 중심 좌표 [c1, c2] (선택, 자동 감지 — 주면 괄호 목록 꼴로 수 둘, 그 밖은 종료 코드 1 · 2026-12-13 Q5)
 material:
   E: 210000
   nu: 0.3

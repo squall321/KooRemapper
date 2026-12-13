@@ -392,15 +392,12 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
             op.axis = val;
         } else if (key == "tension") {
             op.tension = yamlReal("tension", val);
-        } else if (key == "center") {
-            if (!val.empty() && val.front() == '[') {
-                std::string inner = val.substr(1, val.size() - 2);
-                size_t comma = inner.find(',');
-                if (comma != std::string::npos) {
-                    op.centerA = yamlReal("center", y.trim(inner.substr(0, comma)));
-                    op.centerB = yamlReal("center", y.trim(inner.substr(comma + 1)));
-                    op.autoCenter = false;
-                }
+        } else if (key == "center") {   // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖은 rc 1 · 예전엔 말없이 자동 중심)
+            const std::vector<double> c = yamlRealList("center", val, 2);
+            if (!c.empty()) {   // null(카탈로그 예제의 center: null)은 예전처럼 자동 중심
+                op.centerA = c[0];
+                op.centerB = c[1];
+                op.autoCenter = false;
             }
         }
     }
@@ -937,15 +934,9 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
         if (inPoints && tr.substr(0,2) == "- ") {
             // Parse [x1, x2] — 예전엔 '- [6, 3]   # 메모' 가 ']' 로 끝나지 않아 점을 조용히 버렸다
             std::string rest = y.trim(KooRemapper::yamlStripComment(tr.substr(2)));
-            if (!rest.empty() && rest.front() == '[' && rest.back() == ']') {
-                std::string inner = rest.substr(1, rest.size()-2);
-                std::istringstream iss(inner);
-                std::string tok;
-                double x1=0, x2=0;
-                if (std::getline(iss, tok, ',')) { x1 = yamlReal("points", y.trim(tok)); }
-                if (std::getline(iss, tok, ',')) { x2 = yamlReal("points", y.trim(tok)); }
-                op.points.push_back({x1, x2});
-            }
+            // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 예전엔 그 점을 말없이 버렸고 「[1]」 은 (1, 0) 이었다)
+            const std::vector<double> xy = yamlRealList("points", rest, 2);
+            if (!xy.empty()) op.points.push_back({xy[0], xy[1]});   // null 항목은 예전처럼 건너뛴다
             continue;
         }
 

@@ -761,18 +761,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             if (inLoadCurveList && indent > loadCurveKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 // 주석을 떼지 않아 '- [0.0, 0.0]   # 주석' 점이 ']' 로 끝나지 않는다며 빠졌다
                 std::string rest = trim(stripComment(trimmed.substr(2)));
-                if (!rest.empty() && rest.front() == '[' && rest.back() == ']') {
-                    rest = rest.substr(1, rest.size()-2);
-                    size_t comma = rest.find(',');
-                    if (comma != std::string::npos &&
-                        !config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::LOAD &&
-                        !config.operations.back().load.loads.empty()) {
-                        LoadCurvePoint pt;
-                        pt.time = yamlReal("curve", trim(rest.substr(0, comma)));
-                        pt.value = yamlReal("curve", trim(rest.substr(comma+1)));
-                        config.operations.back().load.loads.back().curve.push_back(pt);
-                    }
+                // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 예전엔 그 점을 말없이 버렸다)
+                const std::vector<double> tv = yamlRealList("curve", rest, 2);   // 값 없는 대시 줄(null)은 예전처럼 건너뛴다
+                if (!tv.empty() && !config.operations.empty() && config.operations.back().type == AssemblyOperation::LOAD &&
+                    !config.operations.back().load.loads.empty()) {
+                    LoadCurvePoint pt;
+                    pt.time = tv[0];
+                    pt.value = tv[1];
+                    config.operations.back().load.loads.back().curve.push_back(pt);
                 }
                 continue;
             }
@@ -964,15 +960,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     if (key == "curve") {
                         inLoadCurveList = true;
                         loadCurveKeyIndent = indent;
-                    } else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            lcase.direction[di] = yamlReal("direction", trim(tok));
-                            di++;
-                        }
+                    } else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                        for (size_t di = 0; di < d.size(); ++di) lcase.direction[di] = d[di];
                     } else if (key == "part") {
                         readPartRef(val, lcase.pid, lcase.partName);
                     } else if (key == "mode") lcase.mode = val;
@@ -1029,15 +1019,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); }
                     else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); }
                     else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); }
-                    else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            bcase.direction[di] = yamlReal("direction", trim(tok));
-                            di++;
-                        }
+                    else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                        for (size_t di = 0; di < d.size(); ++di) bcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -1080,15 +1064,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "type") rcase.type = val;
                     else if (key == "mode") rcase.mode = val;
                     else if (key == "angle") { rcase.angle = yamlReal("angle", val); }
-                    else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            rcase.direction[di] = yamlReal("direction", trim(tok));
-                            di++;
-                        }
+                    else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                        for (size_t di = 0; di < d.size(); ++di) rcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -1237,18 +1215,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             if (inPointsList && !config.operations.empty() &&
                 config.operations.back().type == AssemblyOperation::INDENT) {
                 if (trimmed[0] == '-' && trimmed.size() >= 2) {
-                    // Parse "- [x, y]" format — 뒤 주석은 뗀다(값이 아니다 · 수 칸 한 규칙 Q3)
-                    std::string after = trim(stripComment(trimmed.substr(1)));
-                    // Strip brackets
-                    if (!after.empty() && after.front() == '[') after = after.substr(1);
-                    if (!after.empty() && after.back() == ']') after.pop_back();
-                    // Split by comma
-                    size_t commaPos = after.find(',');
-                    if (commaPos != std::string::npos) {
-                        double x1 = yamlReal("points", trim(after.substr(0, commaPos)));
-                        double x2 = yamlReal("points", trim(after.substr(commaPos + 1)));
-                        config.operations.back().indent.points.push_back({x1, x2});
-                    }
+                    // "- [x, y]" — 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 괄호 없는 「- 2, 9」 · 원소 수가 틀리면 rc 1 · 예전엔 괄호를 빼도 받고
+                    //   쉼표가 없으면 그 점을 말없이 버렸다) · 뒤 주석은 뗀다(Q3)
+                    const std::vector<double> xy = yamlRealList("points", trim(stripComment(trimmed.substr(1))), 2);
+                    if (!xy.empty()) config.operations.back().indent.points.push_back({xy[0], xy[1]});   // null 항목은 예전처럼 건너뛴다
                     continue;
                 }
                 // Not a list item → end of points list
@@ -1582,15 +1552,12 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 op.wrap.axis = val;
                             } else if (key == "tension") {
                                 op.wrap.tension = yamlReal("tension", val);
-                            } else if (key == "center") {
-                                if (!val.empty() && val.front() == '[') {
-                                    std::string inner = val.substr(1, val.size() - 2);
-                                    size_t comma = inner.find(',');
-                                    if (comma != std::string::npos) {
-                                        op.wrap.centerA = yamlReal("center", trim(inner.substr(0, comma)));
-                                        op.wrap.centerB = yamlReal("center", trim(inner.substr(comma + 1)));
-                                        op.wrap.autoCenter = false;
-                                    }
+                            } else if (key == "center") {   // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖은 rc 1 · 예전엔 말없이 자동 중심)
+                                const std::vector<double> c = yamlRealList("center", val, 2);
+                                if (!c.empty()) {   // null(카탈로그 예제의 center: null)은 예전처럼 자동 중심
+                                    op.wrap.centerA = c[0];
+                                    op.wrap.centerB = c[1];
+                                    op.wrap.autoCenter = false;
                                 }
                             }
                         } else if (op.type == AssemblyOperation::UPDATE) {

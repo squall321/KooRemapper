@@ -86,17 +86,14 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         // Curve points: - [0.0, 1.0]
         if (inCurveList && tr.substr(0,2) == "- ") {
             std::string rest = trim(KooRemapper::yamlStripComment(tr.substr(2)));
-            if (!rest.empty() && rest.front() == '[' && rest.back() == ']') {
-                rest = rest.substr(1, rest.size()-2);
-                size_t comma = rest.find(',');
-                if (comma != std::string::npos) {
-                    LoadCurvePoint pt;
-                    try {
-                        pt.time = std::stod(trim(rest.substr(0, comma)));
-                        pt.value = std::stod(trim(rest.substr(comma+1)));
-                        loadOp.loads.back().curve.push_back(pt);
-                    } catch(...) {}
-                }
+            // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 원소는 수 칸 한 규칙) — 예전엔 그 점을 말없이
+            //   버렸고 「[0, 1, 2]」 의 값은 앞머리 「1」 이었다
+            const std::vector<double> tv = KooRemapper::yamlRealList("curve", rest, 2);
+            if (!tv.empty()) {   // 값 없는 대시 줄(null)은 예전처럼 건너뛴다
+                LoadCurvePoint pt;
+                pt.time = tv[0];
+                pt.value = tv[1];
+                loadOp.loads.back().curve.push_back(pt);
             }
             continue;
         }
@@ -148,17 +145,9 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
                 continue;
             }
 
-            if (key == "direction") {
-                if (!val.empty() && val.front() == '[' && val.back() == ']') {   // 빈 값에 front() 를 부르던 것
-                    std::string inner = val.substr(1, val.size()-2);
-                    std::istringstream iss(inner);
-                    std::string tok;
-                    int di = 0;
-                    while (std::getline(iss, tok, ',') && di < 3) {
-                        try { lcase.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                        di++;
-                    }
-                }
+            if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                for (size_t di = 0; di < d.size(); ++di) lcase.direction[di] = d[di];
                 continue;
             }
 
@@ -335,15 +324,9 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "dofrx") { try { bc.dofrx = std::stoi(val); } catch(...) {} }
             else if (key == "dofry") { try { bc.dofry = std::stoi(val); } catch(...) {} }
             else if (key == "dofrz") { try { bc.dofrz = std::stoi(val); } catch(...) {} }
-            else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                std::string inner = val.substr(1, val.size()-2);
-                std::istringstream iss(inner);
-                std::string tok;
-                int di = 0;
-                while (std::getline(iss, tok, ',') && di < 3) {
-                    try { bc.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                    di++;
-                }
+            else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                for (size_t di = 0; di < d.size(); ++di) bc.direction[di] = d[di];
             }
             continue;
         }
@@ -492,15 +475,9 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "type") rc.type = val;
             else if (key == "mode") rc.mode = val;
             else if (key == "angle") { try { rc.angle = std::stod(val); } catch(...) {} }
-            else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                std::string inner = val.substr(1, val.size()-2);
-                std::istringstream iss(inner);
-                std::string tok;
-                int di = 0;
-                while (std::getline(iss, tok, ',') && di < 3) {
-                    try { rc.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                    di++;
-                }
+            else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);   // null 이면 빈 목록 — 주지 않은 것
+                for (size_t di = 0; di < d.size(); ++di) rc.direction[di] = d[di];
             }
             continue;
         }

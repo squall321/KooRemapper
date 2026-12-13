@@ -480,6 +480,32 @@ inline double yamlReal(const std::string& key, const std::string& raw) {
     return v;
 }
 
+// ★수 목록 칸(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 direction(수 셋) · load curve 항목 · wrap center · indent points 항목
+//   (수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 한다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `2, 9`) 빈 목록 · 빈 칸 ·
+//   원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다 — '<값>'(…)」(YamlNumberError · rc 1). 원소마다는 수 칸 한 규칙(Q3 · yamlReal —
+//   수가 아닌 원소는 「<키> 를 수로 읽지 못했다」). 예전엔 그 꼴이 아니면 말없이 버렸다 — boundary 의 `direction: z` 가 방향 영벡터로 면을
+//   골랐고 곡선 점 · center(자동 중심으로) · points 항목이 빠졌으며 `[0, 1]` 은 남은 칸을 0 으로 채웠다.
+//   값이 YAML null(빈 값 · `~` · `null`)이면 빈 목록을 돌려준다 — 부르는 쪽은 예전처럼 「주지 않은 것」 으로 둔다(플랫폼 argbuild 가 쓰는
+//   `key: null` 을 어떻게 할지 사용자 결정을 기다린다 · 카탈로그 wrap 예제의 `center: null` 이 자동 중심이다 · 2026-12-13)
+inline std::vector<double> yamlRealList(const std::string& key, const std::string& raw, size_t n) {
+    const std::string v = yamlTrimEdges(yamlDecodeQuotedScalar(yamlTrimEdges(raw)));
+    if (v.empty() || v == "~" || v == "null" || v == "Null" || v == "NULL") return {};
+    const auto bad = [&]() {
+        return YamlNumberError(key + " 를 수 목록으로 읽지 못했다 — '" + raw + "'(괄호 목록 꼴로 수 " + std::to_string(n) + " 개 — " +
+                               (n == 3 ? "[x, y, z]" : "[a, b]") + ")");
+    };
+    if (v.size() < 2 || v.front() != '[' || v.back() != ']') throw bad();
+    const std::vector<std::string> items = yamlFlowListItems(v.substr(1, v.size() - 2));
+    if (items.size() != n) throw bad();
+    std::vector<double> out;
+    out.reserve(n);
+    for (const auto& it : items) {
+        if (yamlTrimEdges(it).empty()) throw bad();
+        out.push_back(yamlReal(key, it));
+    }
+    return out;
+}
+
 // 값이 따옴표로 열렸는데 그 줄에서 닫히지 않으면 YAML 은 다음 줄로 이어 읽는다.
 // PyYAML(yaml.safe_dump)은 80칸이 넘는 카드를 '\' + 줄바꿈으로 접어 내보내므로, 이어 읽지 않으면
 // 체인·웹에서 온 긴 카드가 통째로 깨진다. lines[li] 의 값이 firstVal 일 때 닫는 따옴표까지 이어 붙여
