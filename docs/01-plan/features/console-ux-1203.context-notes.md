@@ -572,13 +572,14 @@
     ERR_FILE_NOT_FOUND — conftest blob_img_revoked · 단면 비교는 창 크기를 바꿔도 같은 그림 · jobs 는 닫았다 열면 다른 주소).
   - Q-c 「틀이 떨어지는 갈래에서 리포트 주소를 비워, 다시 누르면 새로 열리게 한다.」 — ReportBody 가 리포트 질의 실패(오류 상자)로 틀이 빠지면 주소를
     비운다. e2e test_report_frame_after_error(검토 탐침 test_probe_remount 를 옮김 — 「다시 시도」 뒤 틀 없음 · 다시 누르면 새 주소로 그려짐).
+  - Q-b 「우리 값은 그대로 두고, 허브 길에서는 포털 값이 이긴다는 사실을 포털에 알린다.」 — 코드 없음(운영 확인 거리의 첫 줄에 사실).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
     Permissions-Policy(clipboard-read · camera · microphone · geolocation · usb · serial · hid · payment · display-capture 끔).
     Content-Security-Policy-Report-Only 머리는 없다. 운영 노드에서 `curl -s -o /dev/null -D - http://127.0.0.1:8700/` 로 본다(`curl -sI` 는 HEAD 라 405 JSON 이
     와 문서 머리 — CSP · Permissions-Policy — 가 안 보인다 · 콘솔 검토 10차 D2)(허브 길은 정문 nginx 가 Referrer-Policy strict-origin-when-cross-origin 을 한 줄 더 붙여 그
-    길에서는 그 값이 이긴다 — 깨지지는 않는다).
+    길에서는 그 값이 이긴다 — 깨지지는 않는다). 우리 값은 그대로 둔다 — 허브 길에서는 포털 값이 이긴다는 사실을 포털에 알린다(사용자 결정 12-13 Q-b · 알림은 주 세션).
   - 원본 리포트 틀 — sandbox `allow-scripts allow-downloads`(12-04 긴급 판의 allow-popups · 12-05 의 allow-modals 둘 다 없음) · allow
     `clipboard-write` · referrerpolicy `no-referrer`. §1-23 확인 표의 `allow-scripts allow-downloads allow-popups` 는 이 판에서 바뀐다. 리포트가 띄우던
     알림 · 확인 · 입력 창은 열리지 않는다(구면 360 영상 저장은 된다).
