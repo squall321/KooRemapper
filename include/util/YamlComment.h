@@ -4,10 +4,12 @@
 
 #include <fstream>
 #include <cctype>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <istream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -439,6 +441,43 @@ inline std::vector<std::string> yamlFlowListItems(const std::string& inner) {
     out.reserve(pieces.size());
     for (const auto& p : pieces) out.push_back(yamlDecodeQuotedScalar(yamlTrimEdges(p)));
     return out;
+}
+
+// ★수 칸 한 규칙(2026-12-12 · 사용자 결정 Q3) — assemble · 단독 설정 리더(AssemblyConfigReader · standalone_ops)의 수 칸은 값 **전체**가
+//   수일 때만 받는다. 정수 칸은 정수 전체(앞뒤 빈칸 · 부호 · 숫자만 · int 범위), 실수 칸은 유한한 실수 전체(yamlNumberValue). 따옴표 스칼라는
+//   푼 값으로 본다(맥락마다 따옴표를 풀기도 안 풀기도 했다 — 같은 글자는 같게 읽는다). 못 읽으면 YamlNumberError 「<키> 를 수로 읽지
+//   못했다 — '<값>'」(rc 1). 예전엔 std::stoi · std::stod 가 앞머리 수만 읽고(「5,0」 → 5 · 「10abc」 → 10 · 「1.5」 → 1) 둘레의 말없는
+//   catch(...) 가 못 읽은 값을 기본값으로 떨어뜨렸다(rc 0)
+struct YamlNumberError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+inline long long yamlIntegerValue(const std::string& raw, bool& ok) {
+    ok = false;
+    const size_t a = raw.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return 0;
+    const std::string t = raw.substr(a, raw.find_last_not_of(" \t\r\n") - a + 1);
+    size_t i = (t[0] == '+' || t[0] == '-') ? 1 : 0;
+    if (i >= t.size() || t.size() - i > 18) return 0;   // 숫자 열여덟 자리까지(long long 안) — 그보다 길면 int 범위 밖이다
+    for (size_t k = i; k < t.size(); ++k)
+        if (!std::isdigit(static_cast<unsigned char>(t[k]))) return 0;
+    ok = true;
+    return std::strtoll(t.c_str(), nullptr, 10);
+}
+
+inline int yamlInt(const std::string& key, const std::string& raw) {
+    bool ok = false;
+    const long long v = yamlIntegerValue(yamlDecodeQuotedScalar(raw), ok);
+    if (!ok || v < INT_MIN || v > INT_MAX)
+        throw YamlNumberError(key + " 를 수로 읽지 못했다 — '" + raw + "'(정수 칸 — 값 전체가 정수여야 한다)");
+    return static_cast<int>(v);
+}
+
+inline double yamlReal(const std::string& key, const std::string& raw) {
+    bool ok = false;
+    const double v = yamlNumberValue(yamlDecodeQuotedScalar(raw), ok);
+    if (!ok) throw YamlNumberError(key + " 를 수로 읽지 못했다 — '" + raw + "'(값 전체가 유한한 수여야 한다)");
+    return v;
 }
 
 // 값이 따옴표로 열렸는데 그 줄에서 닫히지 않으면 YAML 은 다음 줄로 이어 읽는다.

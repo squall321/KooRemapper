@@ -114,6 +114,8 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 참 · 거짓 값은 true/false · yes/no · on/off · 1/0(대소문자 무관 — dynain_embed · flatten_includes · strict_no_write …).\n";
     os << "    그 밖의 값은 종료 코드 1(단독 op 의 dynain_embed 도 — 2026-12-04). 단독 op 의 flatten_includes 만 경고 뒤 거짓\n";
     os << "  - target_pid · target_pids: all · N · N-M · [N, …](따옴표 칸 '2' 도). 못 읽는 값 · 빈 목록 [] · 둘 함께는 종료 코드 1\n";
+    os << "  - assemble 의 수 칸은 값 전체가 수여야 한다 — 정수 칸은 정수 전체 · 실수 칸은 유한한 실수 전체(따옴표 · 뒤 주석은 그대로).\n";
+    os << "    「5,0」 · 「10abc」 · 정수 칸의 「1.5」 는 「<키> 를 수로 읽지 못했다」 + 종료 코드 1(2026-12-12 — 전엔 앞머리 수만 읽거나 버렸다)\n";
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
     os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
     os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";

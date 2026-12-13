@@ -659,6 +659,28 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 - 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 
+#### (t) 수 칸은 값 전체가 수 — 정수 칸은 정수 전체 (2026-12-12 · 사용자 결정 Q3)
+
+`assemble` 설정의 수 칸(op 항목 · `targets` · `layers` · `materials` · `loads` · `curve` · `boundaries` · `constraints` · `data_bbox` ·
+`points` · `material`)은 값 **전체**가 수일 때만 받습니다(util/YamlComment.h `yamlInt` · `yamlReal`).
+
+- **정수 칸**(PID · MID · SECID · 개수 · 번호 · 플래그 …) — 정수 전체(앞뒤 빈칸 · 부호 · 숫자만 · int 범위). **실수 칸**(두께 · 시간 · 계수 ·
+  좌표 …) — 유한한 실수 전체(지수 꼴 `1.5e-3` 도). 따옴표 스칼라(`"0.5"` · `'4'`)는 푼 값으로, 뒤 `# 주석`은 떼고 읽습니다.
+- 앞머리만 수인 값(`5,0` · `1000mm` · `10abc` · 정수 칸의 `1.5`) · 수가 아닌 값 · int 범위 밖의 정수는 `<키> 를 수로 읽지 못했다 — '<값>'(…)`
+  와 함께 **종료 코드 1** 이고 아무것도 쓰지 않습니다(`[ERROR] Failed to read config: …`). 목록 칸(`target_pids` · `pids` · `mids` ·
+  `direction` · `center` · `curve` · `points`)은 칸마다 같은 규칙입니다.
+- loads · boundaries · constraints 의 `part` 는 값 전체가 정수면 PID, 아니면 파트 이름입니다(`1abc` 는 이름 — 못 찾으면 그 op 이 멈춘다).
+- 이 전 판은 `std::stoi` · `std::stod` 가 앞머리 수만 읽어 `czm_normal: 5,0` 을 5 로, `num_layers: 1.5` 를 1 로, `part: 1abc` 를 PID 1 로
+  받았고(종료 코드 0), 둘레의 말없는 `catch(...)` 가 못 읽은 값을 기본값으로 떨어뜨렸습니다(`endtime: 1,0` → 1 · `x_min: abc` → 기본 상자 ·
+  따옴표를 풀지 않던 자리의 `E: "210000"` 은 버렸다).
+- 짓기 전에 잰 것 — 저장소 추적 · /data YAML 353 개의 수 칸 값과 목록 항목(`points` · `curve`) 71 개를 새 규칙으로 견줘 새로 막히는 값 0
+  (걸린 것은 수 칸이 아닌 같은 이름 키 — restack · indent · split 의 `direction: z` · load 의 `part: "Block"`(이름)뿐), 실물 assemble 설정 194 개의
+  종료 코드 · 산출이 이 전 판과 같습니다.
+- 이미 엄격했던 자리는 그대로입니다 — 공용 `target_pid(s)` 값 규칙(`N` · `N-M` · `[N, …]` · `all`) · contact 의 수 칸 · restack 의
+  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · battery · cnrb2spring …)는 제 규칙이 있습니다
+  (cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다).
+- 회귀 `test_yaml_number_strict.py`(사례 전수 × 변형 하나 — 수를 읽는 자리마다 `1,5` · `1.5` · `[1, 2x]`).
+
 #### (h) 새 번호는 인클루드 닫힘까지 본 최대값 위로 (2026-10-16)
 
 `assemble` 과, 덱을 같은 길(`ModelAssembler`)로 읽는 단독 op(`load`·`boundary`·`rbe`·`matswap`(YAML)·`matdb`·
