@@ -147,32 +147,33 @@ def blob_img_revoked(page: Page, img) -> str:
     return src
 
 
-def svg_download_link(page: Page, link, filename: str) -> None:
-    """「SVG 내려받기」 링크 — octet-stream blob 이라 새 탭에서 열어도 SVG 가 콘솔 원천의 문서로 그려지지 않고 내려받아지며(보안 검토 R8), 누르면
-    사람이 알아볼 이름으로 받는다(사용자 결정 12-13 Q2). 새 탭으로 받을 때의 이름은 크로미움이 blob 주소의 UUID 로 짓는다(File 로 지어도 같다 —
-    12-13 탐침) — 이름은 링크를 누를 때의 download 속성만 정한다."""
-    expect(link).to_have_attribute("download", filename)
-    href = link.get_attribute("href") or ""
-    assert href.startswith("blob:"), href
-    tab = page.context.new_page()
+def svg_download_button(page: Page, button, filename) -> str:
+    """「SVG 내려받기」 단추 — 누를 때만 octet-stream blob 주소를 짓고 받기를 시작한 뒤 바로 거둔다(사용자 결정 12-13 Q3 · 리포트 그림 내려받기와
+    같은 꼴). 화면에 blob 링크가 없어 새 탭 길(그 길의 이름은 blob 주소의 UUID 였다)이 없고, 누른 뒤에도 살아 있는 주소가 남지 않는다. 받은 파일은
+    사람이 알아볼 이름(filename — 글이면 그대로, 정규식이면 통째 맞춤)이다. 받은 내용(글)을 돌려준다."""
+    expect(button).to_be_visible()
+    no_link = page.locator('a[href^="blob:"]')
+    expect(no_link).to_have_count(0)                     # 새 탭으로 열 링크가 없다
+    page.evaluate("""() => {
+      const made = [], revoked = new Set(), create = URL.createObjectURL, revoke = URL.revokeObjectURL
+      URL.createObjectURL = (b) => { const u = create.call(URL, b); made.push([u, b.type]); return u }
+      URL.revokeObjectURL = (u) => { revoked.add(u); return revoke.call(URL, u) }
+      window.__e2eDl = { made, revoked, restore: () => { URL.createObjectURL = create; URL.revokeObjectURL = revoke } }
+    }""")
     try:
-        try:
-            with tab.expect_download(timeout=8000) as got:
-                try:
-                    tab.goto(href)
-                except PlaywrightError:
-                    pass                    # 내려받기로 바뀐 이동은 goto 가 오류(Download is starting)로 끝난다
-            opened = f"내려받음 — {got.value.suggested_filename}"
-        except PlaywrightError:
-            opened = f"문서로 열렸다 — {tab.evaluate('document.contentType')}"
+        with page.expect_download() as got:
+            button.click()
+        made = page.evaluate("() => window.__e2eDl.made.map(([u, t]) => [u, t, window.__e2eDl.revoked.has(u)])")
     finally:
-        tab.close()
-    assert opened.startswith("내려받음"), opened
-    assert page.evaluate("u => fetch(u).then(r => r.blob()).then(b => b.type)", href) == "application/octet-stream"
-    with page.expect_download() as got:
-        link.click()
-    assert got.value.suggested_filename == filename, got.value.suggested_filename
-    assert "<svg" in Path(got.value.path()).read_text(encoding="utf-8", errors="replace")
+        page.evaluate("() => { window.__e2eDl.restore(); delete window.__e2eDl }")
+    name = got.value.suggested_filename
+    assert (name == filename) if isinstance(filename, str) else filename.fullmatch(name), name
+    body = Path(got.value.path()).read_text(encoding="utf-8", errors="replace")
+    assert "<svg" in body, body[:200]
+    assert len(made) == 1 and made[0][1] == "application/octet-stream" and made[0][2], made     # 누를 때 하나 · octet-stream · 거둠
+    assert page.evaluate("u => fetch(u).then(() => 'alive', () => 'revoked')", made[0][0]) == "revoked", made
+    expect(no_link).to_have_count(0)
+    return body
 
 
 def session_id_from(page: Page) -> str:

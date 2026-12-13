@@ -9,11 +9,12 @@ import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { cn } from '@/shared/lib/cn'
 import { label } from '@/shared/lib/labels'
+import { svgFileName } from '@/shared/lib/download'
 import {
   angleStats, angleTable, getSettings, hotspotSites, MARGIN_AXES, METRICS, partMargin, peakTable, provenance, siteMapBlob, siteTable,
   sphereMapBlob, type AnalysisFilters, type Campaign, type Distribution,
 } from './api'
-import { mapFileName, MARGIN_STATUS_LABEL, num, pct } from './labels'
+import { MARGIN_STATUS_LABEL, num, pct } from './labels'
 import { BlobImage, FilterBar, HeaderLine, Section } from './parts'
 
 const VIEWS: Array<[string, string]> = [
@@ -343,7 +344,7 @@ function Sphere({ c, metric, groups, f }: { c: Campaign; metric: string; groups:
       <p className="text-xs text-muted">각도 값을 두께 틀의 경위도 격자로 보간한 Mollweide 지도입니다(가까운 8 방향 · 1/θ² 가중). 점은 실제 각도입니다.</p>
       <BlobImage queryKey={['campaign-analysis', c.campaign_id, 'sphere-svg', metric, group, center, f]} alt="구면 위험도 지도"
                  load={() => sphereMapBlob(c.campaign_id, { metric, group, center, ...f })}
-                 download={mapFileName([c.name || c.campaign_id, '구면위험도', metric, group])} />
+                 download={svgFileName([c.name || c.campaign_id, '구면위험도', metric, group])} />
     </Section>
   )
 }
@@ -403,7 +404,7 @@ function Sites({ c }: { c: Campaign }) {
         }>
           <BlobImage queryKey={['campaign-analysis', c.campaign_id, 'site-svg', metric, part]} alt="부분충격 자리 지도"
                      load={() => siteMapBlob(c.campaign_id, { metric, part })}
-                     download={mapFileName([c.name || c.campaign_id, '부분충격자리', metric || 'max_ratio', metric ? part : null])} />
+                     download={svgFileName([c.name || c.campaign_id, '부분충격자리', metric || 'max_ratio', metric ? part : null])} />
         </Section>
       )}
     </div>

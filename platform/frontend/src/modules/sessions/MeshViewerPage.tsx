@@ -20,6 +20,7 @@ import {
 } from './meshView'
 import { QueryError } from '@/shared/components/QueryError'
 import { BlobImg } from '@/shared/components/BlobImg'
+import { downloadBlob, svgFileName } from '@/shared/lib/download'
 
 type Dir = 'x' | 'y' | 'z' | 'view'
 const STEPS = 40
@@ -202,17 +203,17 @@ export function MeshViewerPage() {
                                        mode: B && showB ? 'overlay' : 'panels' }),
   })
   // 그림은 image/svg+xml Blob 을 BlobImg 가 <img> 로 그린다 — 주소는 그려지면 바로 거둔다(사용자 결정 12-13 Q-a · 새 탭은 열리지 않는다).
-  // 내려받기는 octet-stream 으로 따로 — 같은 blob 을 링크에 걸면 「링크를 새 탭에서 열기」 로 그 SVG 가 콘솔 원천의 문서로 열린다(남의 덱에서 온
-  // 파트 제목이 든다 — op 쪽 이스케이프 한 겹에만 기대게 된다 · 보안 검토 R8 · 사용자 결정 12-12). octet-stream 은 새 탭에서도 문서로 그려지지 않고
-  // 내려받아진다
+  // 내려받기는 단추 — 누를 때만 octet-stream 주소를 지어 받고 바로 거둔다(사용자 결정 12-13 Q3 · 리포트 그림 내려받기와 같은 꼴). 링크로 걸어 두면
+  // 「링크를 새 탭에서 열기」 길이 생겨 svg 형이면 그 SVG 가 콘솔 원천의 문서로 열리고(남의 덱에서 온 파트 제목이 든다 · 보안 검토 R8),
+  // octet-stream 이어도 받는 이름이 blob 주소의 UUID 이며 살아 있는 주소가 남는다
   const svgImg = useMemo(() => (exact.data ? new Blob([exact.data.svg], { type: 'image/svg+xml' }) : null), [exact.data])
-  const [svgDl, setSvgDl] = useState<string | null>(null)
-  useEffect(() => {
-    if (!exact.data) return
-    const dl = URL.createObjectURL(new Blob([exact.data.svg], { type: 'application/octet-stream' }))
-    setSvgDl(dl)
-    return () => URL.revokeObjectURL(dl)
-  }, [exact.data])
+  const sec = exact.data
+  const saveSection = (r: NonNullable<typeof sec>) => {
+    const stem = (f: string) => f.replace(/\.[^.]+$/, '')
+    const at = typeof r.summary.at === 'number' && Number.isFinite(r.summary.at) ? String(Number(r.summary.at.toPrecision(4))) : null
+    downloadBlob(new Blob([r.svg], { type: 'application/octet-stream' }),
+                 svgFileName(['단면', stem(r.a.filename), r.b && stem(r.b.filename), r.summary.axis, at]))
+  }
 
   const sa = a.base.data?.summary
   // 큰 덱(413)은 표면 없이 파트 표(파일 메타)로 목록을 보인다 — 고른 부품만 받는다
@@ -406,12 +407,12 @@ export function MeshViewerPage() {
                   <span className="text-muted">지금 방향 · 위치로 엔진이 그립니다 — 두 덱은 원래 좌표 그대로(중심 맞추기는 반영 안 됨)</span>
                 </div>
                 {exact.isError && <div className="text-danger whitespace-pre-line">{errorMessage(exact.error)}</div>}
-                {svgImg && svgDl && exact.data && (
+                {svgImg && sec && (
                   <div className="space-y-1">
                     <BlobImg blob={svgImg} alt="단면 그림" className="w-full border border-border rounded bg-white" />
-                    <a href={svgDl} download={`section_${exact.data.summary.axis ?? ''}.svg`} className="inline-flex items-center gap-1 underline">
+                    <button type="button" onClick={() => saveSection(sec)} className="inline-flex items-center gap-1 underline">
                       <Download size={12} /> SVG 내려받기
-                    </a>
+                    </button>
                   </div>
                 )}
               </CardBody>

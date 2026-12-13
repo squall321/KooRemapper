@@ -8,6 +8,7 @@ import type { Report, ReportFact, ReportGeometry } from '@/shared/api/types'
 import { Button, Input, Select, Spinner } from '@/shared/ui/ui'
 import type { GlobePoint } from './SphereGlobe3D'
 import { levelOf, lonLatGrid, makeField, ratioOf, topN, type Field, type Level, type Sample } from './sphereRisk'
+import { downloadBlob } from '@/shared/lib/download'
 
 // 값이 없는 지표는 조회 시 빈 결과로 안내되므로, 리포트에 있으면 자동으로 채워진다.
 const METRICS = [
@@ -205,12 +206,6 @@ function serializeSvg(svg: SVGSVGElement): string {
   const clone = svg.cloneNode(true) as SVGSVGElement
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   return new XMLSerializer().serializeToString(clone)
-}
-function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = name; a.click()
-  URL.revokeObjectURL(url)
 }
 function exportSvg(svg: SVGSVGElement, name: string) {
   downloadBlob(new Blob([serializeSvg(svg)], { type: 'image/svg+xml' }), `${name}.svg`)

@@ -574,6 +574,7 @@
     비운다. e2e test_report_frame_after_error(검토 탐침 test_probe_remount 를 옮김 — 「다시 시도」 뒤 틀 없음 · 다시 누르면 새 주소로 그려짐).
   - Q-b 「우리 값은 그대로 두고, 허브 길에서는 포털 값이 이긴다는 사실을 포털에 알린다.」 — 코드 없음(운영 확인 거리의 첫 줄에 사실).
 - 결정 Q2 지음(12-13 — 문장 전체가 규격) 「단면 비교와 같은 octet-stream 「SVG 내려받기」 단추를 캠페인 지도 둘(구면 위험도 · 부분충격 자리)에 단다.」
+  - ⚠ 아래 링크 꼴 · mapFileName · svg_download_link 은 같은 날 Q3 로 바뀌었다 — 지금 꼴은 다음 줄의 Q3.
   - BlobImage(campaigns/parts)가 download(파일 이름)를 받으면 그림 아래에 같은 Blob 을 octet-stream 주소로 따로 건 「SVG 내려받기」 링크를 둔다(단면
     비교와 같은 꼴 · 글 — 그 주소는 그림이 바뀌거나 떨어질 때 거둔다). 파일 이름은 mapFileName(labels) — 캠페인 이름 · 지도 종류(구면위험도 ·
     부분충격자리) · 지표(· 무리 · 부품)를 _ 로 잇고 .svg, 파일 이름에 못 쓰는 글자 · 빈칸은 _ , 빈 조각은 뺀다.
@@ -582,6 +583,16 @@
   - 시험 — vitest mapFileName · e2e test_campaigns(구면 · 자리 지도 둘 — download 이름 · 새 탭은 내려받기 · blob 형 octet-stream · 받은 파일
     이름 · svg 내용, 자리 지도 그림도 그린 뒤 거둠 — conftest svg_download_link). 대응표(ui_coverage.json) 두 줄 note 에 「SVG 내려받기」. _PARITY 는
     그대로(캠페인 분석 줄의 web · 도구가 같다).
+- 결정 Q3 지음(12-13 — 문장 전체가 규격) 「누를 때만 주소를 짓고 받은 뒤 바로 거두는 단추로 바꾼다(리포트 그림 내려받기와 같은 꼴) — 새 탭 길이
+  없어 UUID 이름이 생기지 않고 살아 있는 주소도 남지 않는다. 「단면 비교와 같은」 을 지키려고 단면 비교의 내려받기도 같이 바꾼다.」
+  - 정본 shared/lib/download — downloadBlob(ReportVisuals 에 있던 것을 옮김 · 리포트 그림 PNG · SVG 내보내기도 이것을 쓴다 — 동작 같음) ·
+    svgFileName(campaigns 의 mapFileName 을 옮김 — 두 번째 소비자 단면 비교). 세 자리(구면 위험도 · 부분충격 자리 · 단면 비교)의 「SVG 내려받기」
+    는 단추 — 누르면 octet-stream Blob 으로 downloadBlob, 모양 · 글은 그대로. 단면 비교 이름은 단면 · 덱 A · 덱 B · 축 · 위치(유효 숫자 넷 — 엔진
+    summary.at)로 바뀌었다(예전 section_z.svg).
+  - 시험 — vitest download(누를 때 짓고 · 붙이지 않은 링크로 받고 · 그 자리에서 거둠 · 이름 셋) · e2e test_campaigns 지도 둘 · test_section_compare
+    (conftest svg_download_button — blob 링크 없음 · 눌러 받은 이름 · svg 내용 · 누를 때 지은 주소 하나가 octet-stream 이고 거둬졌으며 콘솔 fetch 도
+    실패). 대응표 ui_coverage.json note 셋(구면 지도 · 자리 지도 · mesh_section_figure)에 「SVG 내려받기」 단추.
+  - 같은 꼴 사본(고치지 않음) — endpoints.downloadJobDiagnostics(바로 거둠) · SphereGlobe3D 의 3D PNG(2 초 뒤 거둠)도 링크 누르기로 받는다.
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·

@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import DECK_A, SPHERE_REPORTS, UNIT_REPORT, blob_img_revoked, svg_download_link
+from conftest import DECK_A, SPHERE_REPORTS, UNIT_REPORT, blob_img_revoked, svg_download_button
 
 
 @pytest.fixture()
@@ -87,8 +87,9 @@ def test_campaign_workbench(open_as, stack, samples):
     page.get_by_role("navigation", name="분석 보기").get_by_role("button", name="구면 지도").click()
     expect(page.get_by_role("img", name="구면 위험도 지도")).to_be_visible()
     blob_img_revoked(page, page.get_by_role("img", name="구면 위험도 지도"))     # 그린 뒤 바로 거둔다(사용자 결정 12-13 Q-a)
-    # SVG 내려받기 — octet-stream 링크 · 사람이 알아볼 파일 이름(캠페인 · 지도 종류 · 지표 — 사용자 결정 12-13 Q2)
-    svg_download_link(page, page.get_by_role("link", name="SVG 내려받기"), f"E2E_캠페인_{tag}_구면위험도_peak_stress.svg")
+    # SVG 내려받기 단추 — 누를 때만 octet-stream 주소를 지어 받고 바로 거둔다 · 사람이 알아볼 파일 이름(캠페인 · 지도 종류 · 지표 — 사용자 결정
+    # 12-13 Q2 · Q3)
+    svg_download_button(page, page.get_by_role("button", name="SVG 내려받기"), f"E2E_캠페인_{tag}_구면위험도_peak_stress.svg")
 
     # 설정 — 무리 하나(최대 응력 파트 1 은 뺀다)와 기준값 all 을 폼에서(빈 값은 그 구역에 말하고 보내지 않는다) → 한 번에 저장.
     # all 은 무리를 정해도 모든 파트다(사용자 결정 12-04 「all 은 모든 파트」)
@@ -151,13 +152,13 @@ def test_campaign_workbench(open_as, stack, samples):
     page.get_by_role("button", name="묶음 짓기").click()
     expect(page.get_by_role("status").filter(has_text=re.compile(r"판 1 — 숫자 \d+"))).to_be_visible()
 
-    # 부분충격 자리 지도 — 자리 하나를 심는다(결과 없는 자리는 빈 원으로 그린다). 그림은 그린 뒤 거두고 SVG 내려받기는 사람이 알아볼 이름으로
-    # (사용자 결정 12-13 Q-a · Q2 — 지표를 고르지 않으면 가장 큰 기준 대비 비 max_ratio 로 칠한다)
+    # 부분충격 자리 지도 — 자리 하나를 심는다(결과 없는 자리는 빈 원으로 그린다). 그림은 그린 뒤 거두고 SVG 내려받기 단추는 사람이 알아볼 이름으로
+    # (사용자 결정 12-13 Q-a · Q2 · Q3 — 지표를 고르지 않으면 가장 큰 기준 대비 비 max_ratio 로 칠한다)
     stack.rest("me", "PUT", f"/campaigns/{cid}/sites", json_body={"sites": [{"site_id": "S1", "face": "TOP", "x_mm": 10.0, "y_mm": 5.0}]})
     _tab(page, "분석")
     page.get_by_role("navigation", name="분석 보기").get_by_role("button", name="부분충격 자리").click()
     blob_img_revoked(page, page.get_by_role("img", name="부분충격 자리 지도"))
-    svg_download_link(page, page.get_by_role("link", name="SVG 내려받기"), f"E2E_캠페인_{tag}_부분충격자리_max_ratio.svg")
+    svg_download_button(page, page.get_by_role("button", name="SVG 내려받기"), f"E2E_캠페인_{tag}_부분충격자리_max_ratio.svg")
 
     # 고치기 — 바뀐 칸만
     _tab(page, "개요")
