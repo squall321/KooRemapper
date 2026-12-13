@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest  # noqa: E402
 import yaml  # noqa: E402
 
+from app.config import settings  # noqa: E402
 from app.runner.argbuild import _dump_yaml, build_command  # noqa: E402
 from kooremapper_core.argbuild import CardSerializationError  # noqa: E402
 
@@ -246,3 +247,98 @@ def test_pykoocae_module_config_keeps_a_long_list_and_a_long_korean_path_on_one_
     # 블록 목록은 항목마다 한 줄 — 접힌 조각(값 없는 들여쓴 줄)이 없다
     assert all(line.lstrip().startswith(("- ", "model:", "target_pids:", "note:")) for line in text.splitlines()), text
     assert _one_line_values(text, cfg)
+
+
+# ── 빈 인자 null(사용자 결정 2026-12-13 「플랫폼(argbuild)이 값이 None 인 인자를 YAML 에 쓰지 않는다(주지 않은 것과 같게). C++ 의 엄격 읽기는
+#    그대로 두어, 사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1 로 알린다」) — 예전엔 `center: null` 처럼 써서 바이너리가 rc 1 로 막았고,
+#    맨 위 None 은 검증이 「None is not of type …」 으로 막았다. ──────────────────────────────────────────────────────────────────────────────
+
+def _cfg(wd):
+    return yaml.safe_load((wd / "config.yaml").read_text())
+
+
+def test_none_structured_top_level_is_not_given():
+    """구조형(relax) — None 인 선택 칸은 config.yaml 에 없다(주지 않은 것과 같다)."""
+    wd = _wd()
+    b = build_command("relax", {"model": "m.k", "output": "r.k", "level": None, "mode": "explicit"}, wd)
+    assert b.error is None, b.error
+    assert _cfg(wd) == {"model": "m.k", "output": "r.k", "mode": "explicit"}
+
+
+def test_none_required_is_refused_like_a_missing_one():
+    """필수 칸이 None 이면 빠진 것과 같은 글로 거절한다."""
+    a = build_command("relax", {"model": None, "output": "r.k"}, _wd())
+    b = build_command("relax", {"output": "r.k"}, _wd())
+    assert a.error and a.error == b.error, (a.error, b.error)
+
+
+def test_none_structured_nested_object_and_list_of_objects():
+    """구조형의 object 칸 · 목록 안의 dict(cclip) — 그 안의 None 칸도 쓰지 않는다."""
+    wd = _wd()
+    args = {"model": "c.k", "output": "o", "calibration": {"point": {"deflection": 0.15, "force": None}},
+            "clips": [{"pid": 2, "overtravel": None}], "material": None}
+    b = build_command("cclip", args, wd)
+    assert b.error is None, b.error
+    assert _cfg(wd) == {"model": "c.k", "output": "o", "calibration": {"point": {"deflection": 0.15}}, "clips": [{"pid": 2}]}
+    assert "null" not in (wd / "config.yaml").read_text()
+
+
+def test_none_freeform_config_nested():
+    """자유 형식(assemble) — config 의 맨 위 칸 · 목록 안 op 항목의 None 칸을 쓰지 않는다."""
+    wd = _wd()
+    config = {"base_model": "x.k", "output": "r", "verbose": None,
+              "operations": [{"type": "wrap", "target_pid": 1, "center": None, "tension": None}]}
+    b = build_command("assemble", {"config": config}, wd)
+    assert b.error is None, b.error
+    assert _cfg(wd) == {"base_model": "x.k", "output": "r", "operations": [{"type": "wrap", "target_pid": 1}]}
+
+
+def test_none_positional_config_role():
+    """위치형 op 의 config 칸(squeeze) — 그 YAML 파일에도 None 칸을 쓰지 않는다."""
+    wd = _wd()
+    cfg = {"parts": [{"pid": 1, "eps_x": -0.01, "eps_y": None, "eps_z": 0.0}], "material": {"E": 210000.0, "nu": None}}
+    b = build_command("squeeze", {"mesh": "model.k", "config": cfg, "output": "s1"}, wd)
+    assert b.error is None, b.error
+    assert _cfg(wd) == {"parts": [{"pid": 1, "eps_x": -0.01, "eps_z": 0.0}], "material": {"E": 210000.0}}
+
+
+def test_none_flags_are_not_written():
+    """플래그는 지금처럼 None 이면 쓰지 않는다 — 이제 검증도 막지 않는다(주지 않은 것과 같은 argv)."""
+    given = {"ref_mesh": "r.k", "def_mesh": "d.k", "output": "o.dynain", "strain": "green"}
+    b = build_command("prestress", {**given, "E": None, "csv": None}, _wd())
+    assert b.error is None, b.error
+    assert b.argv == build_command("prestress", given, _wd()).argv
+
+
+def test_none_list_items_are_kept_so_positions_do_not_shift():
+    """목록 항목의 None 은 빼지 않는다 — 빼면 [0, None] 이 [0] 으로 자리가 밀린다. 그대로 써서 바이너리가 rc 1 로 알린다."""
+    wd = _wd()
+    b = build_command("wrap", {"config": {"model": "c.k", "output": "w", "target_pid": [1], "center": [0, None]}}, wd)
+    assert b.error is None, b.error
+    assert "center: [0, null]" in (wd / "config.yaml").read_text()
+
+
+@pytest.mark.skipif(not settings.kooremapper_bin.exists(), reason="KooRemapper 바이너리 없음")
+@pytest.mark.parametrize("key", ["center", "tension"])
+def test_none_wrap_runs_like_the_key_left_out(key):
+    """바이너리까지 — 카탈로그 wrap 예제의 수 칸(center · tension)을 None 으로 주면 그 칸을 뺀 것과 rc · 마지막 글 · 산출이 같다. center 를
+    빼면 자동 중심(rc 0), tension 을 빼면 바이너리가 「tension must be non-zero」 로 막는다(기본값 없음). 예전엔 `key: null` 을 써서 둘 다
+    「<키> 를 수(목록)로 읽지 못했다」 rc 1 이었다."""
+    import shutil
+    import subprocess
+
+    example = Path(__file__).resolve().parents[3] / "examples" / "wrap" / "cylinder_2layer.k"
+    base = {"model": "cylinder_2layer.k", "output": "cylinder_wrapped", "target_pid": [1, 2], "axis": "z",
+            "tension": 100, "E": 210000, "nu": 0.3}
+    got = []
+    for cfg in ({k: v for k, v in base.items() if k != key}, {**base, key: None}):
+        wd = _wd()
+        shutil.copy(example, wd / example.name)
+        b = build_command("wrap", {"config": cfg}, wd)
+        assert b.error is None, b.error
+        p = subprocess.run([str(settings.kooremapper_bin), *b.argv], cwd=wd, capture_output=True, text=True, timeout=300)
+        said = [line for line in (p.stdout + p.stderr).splitlines() if line.startswith("[ERROR]")]
+        out = wd / "cylinder_wrapped.k"
+        got.append((p.returncode, said[-1:], out.read_bytes() if out.exists() else None))
+    assert got[0] == got[1], (got[0][:2], got[1][:2])
+    assert got[0][0] == (0 if key == "center" else 1), got[0][:2]

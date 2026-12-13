@@ -801,7 +801,9 @@ async def run_operation(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     operation: Annotated[str, Field(description="오퍼레이션 이름 — list_operations 의 name(예 info · map · contact).")],
     args: Annotated[dict, Field(description="오퍼레이션 인자 — describe_operation(operation) 의 args_schema 를 따르는 객체. "
-                                            "파일 인자는 이 세션의 파일 이름(get_session 의 files[].filename).")],
+                                            "파일 인자는 이 세션의 파일 이름(get_session 의 files[].filename). "
+                                            "객체 칸(config 등) 안에서 값이 null 인 칸은 주지 않은 것과 같습니다(YAML 에 쓰지 않습니다). "
+                                            "맨 위 칸에는 null 을 넣지 말고 칸째 빼십시오(검증이 422 로 막습니다).")],
     ctx: Context,
 ) -> RunOperationOut:
     """세션 파일에 오퍼레이션을 거는 비동기 잡을 낸다 — 큐에 넣고 바로 잡 정보를 돌려준다(끝날 때까지 기다리지 않는다).

@@ -154,6 +154,17 @@ class BuiltCommand:
     error: str | None = None
 
 
+def _drop_none(value: Any) -> Any:
+    """값이 None 인 dict 칸을 뺀다 — 중첩 dict · 목록 안의 dict 도(사용자 결정 2026-12-13 「플랫폼(argbuild)이 값이 None 인 인자를 YAML 에
+    쓰지 않는다(주지 않은 것과 같게)」). 예전엔 `center: null` 처럼 써서 바이너리의 엄격 읽기가 rc 1 로 막았다(손으로 쓴 `key:` 는 그대로 rc 1).
+    목록의 None 항목은 빼지 않는다 — 빼면 뒤 항목의 자리가 밀려 다른 값이 되므로 그대로 써서 바이너리가 rc 1 로 알리게 둔다."""
+    if isinstance(value, dict):
+        return {k: _drop_none(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_none(v) for v in value]
+    return value
+
+
 def _set_dotted(d: dict, dotted: str, value: Any) -> None:
     keys = dotted.split(".")
     cur = d
@@ -172,6 +183,10 @@ def build_command(op: str, args: dict, work_dir: Path,
     # provided by the caller, inject it (so callers can use a bundled DB).
     if op == "matdb" and not args.get("database") and material_db_default:
         args = {**args, "database": str(material_db_default)}
+
+    # 값이 None 인 인자는 주지 않은 것과 같다(사용자 결정 2026-12-13) — 검증 앞에서 빼므로 필수 인자면 「빠졌다」 로 거절되고, 선택 인자면
+    # 플래그 · 위치 인자 · YAML 칸 어디에도 쓰이지 않는다. 그 안의 dict 칸도 같다(_drop_none — 목록 항목의 None 은 그대로).
+    args = _drop_none(args)
 
     # Validate against the op's JSON Schema first.
     errs = catalog.validate_args(op, args)
