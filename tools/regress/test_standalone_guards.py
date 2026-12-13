@@ -221,13 +221,14 @@ def main():
                            "depth: nan\nr1: 1.0\nr2: 0.5\nshape:\n  type: polygon\n  points:\n"
                            "    - [2,2]\n    - [8,2]\n    - [8,6]\n")
     rc, out = run(binary, d, "indent", "idnan.yaml")
-    check("indent: depth: nan 은 rc=1", rc == 1 and "finite" in out, f"rc={rc} {out[-200:]}")
+    # 2026-12-12 사용자 결정 Q3 — 설정 리더가 nan · inf 를 먼저 거절한다(「<키> 를 수로 읽지 못했다」 · 예전엔 리더가 받고 검증이 「finite」 로 거절)
+    check("indent: depth: nan 은 rc=1", rc == 1 and "depth 를 수로 읽지 못했다" in out, f"rc={rc} {out[-200:]}")
     check("indent: nan 덱이 파일로 남지 않는다", not os.path.exists(os.path.join(d, "idnan.k")))
     write(d, "ofnan.yaml", "model: flat.k\noutput: ofnan\nsource_pid: 1\nthickness: nan\n"
                            "num_layers: 1\noffset_direction: +z\nnew_pid: 10\nmaterial_card: |\n"
                            "  *MAT_ELASTIC\n           @MID@       2.0     12000      0.25\n")
     rc, out = run(binary, d, "offset", "ofnan.yaml")
-    check("offset: thickness: nan 은 rc=1", rc == 1 and "finite" in out, f"rc={rc} {out[-200:]}")
+    check("offset: thickness: nan 은 rc=1", rc == 1 and "thickness 를 수로 읽지 못했다" in out, f"rc={rc} {out[-200:]}")
     check("offset: nan 덱이 파일로 남지 않는다", not os.path.exists(os.path.join(d, "ofnan.k")))
     write(d, "bdiv.yaml", "model: flat.k\noutput: bdiv\ntarget_pid: 1\nplane: xy\nmode: deform\n"
                           "source: formula\nexpression: 1/0\n")
