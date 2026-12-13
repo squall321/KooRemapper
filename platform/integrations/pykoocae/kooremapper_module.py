@@ -155,8 +155,11 @@ class KooRemapperModule:
         if config is not None:
             if yaml is None:
                 raise RuntimeError("PyYAML required for dict config; pass a config.yaml via argv instead")
+            # width 무한 · allow_unicode — PyYAML 은 80칸이 넘는 값을 다음 줄로 접고 한글 경로를 \uXXXX 따옴표 값으로
+            # 낸다. 플랫폼 작성기(argbuild)와 같게 한 값을 한 줄로 낸다(12-03 「쓰는 쪽은 안 접는다」).
             (wd / config_name).write_text(
-                yaml.dump(config, Dumper=_IndentDumper, sort_keys=False, default_flow_style=False),
+                yaml.dump(config, Dumper=_IndentDumper, sort_keys=False, default_flow_style=False,
+                          allow_unicode=True, width=float("inf")),
                 encoding="utf-8",
             )
             call_argv = [operation, config_name]

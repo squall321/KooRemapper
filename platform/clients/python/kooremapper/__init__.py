@@ -73,6 +73,16 @@ def _unwrap(resp: httpx.Response):
     return _box(data)
 
 
+def _items(page):
+    """쪽 객체({items, total, truncated, limit, offset})의 items — 맨 목록을 내던 옛 서버의 응답은 그대로 돌려준다."""
+    return page.items if isinstance(page, SimpleNamespace) and hasattr(page, "items") else page
+
+
+def _paging(limit, offset) -> dict:
+    """주지 않은 쪽 넘김 칸은 싣지 않는다 — 서버 기본(세션 200 · 잡 100, offset 0)을 쓴다."""
+    return {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
+
+
 def _resolve(base_url, token):
     base = (base_url or os.environ.get("KOOREMAPPER_API_BASE") or _DEFAULT_BASE).rstrip("/")
     tok = token or os.environ.get("KOOREMAPPER_TOKEN")
@@ -121,8 +131,13 @@ class KooRemapper:
     def describe_operation(self, operation: str):
         return _unwrap(self._c.get(f"/operations/{operation}"))
 
-    def list_sessions(self):
-        return _unwrap(self._c.get("/sessions"))
+    def list_sessions(self, *, limit: int | None = None, offset: int | None = None):
+        """보이는 세션 한 쪽의 목록(예전처럼 리스트). 전체 수 · 잘림은 `list_sessions_page`."""
+        return _items(self.list_sessions_page(limit=limit, offset=offset))
+
+    def list_sessions_page(self, *, limit: int | None = None, offset: int | None = None):
+        """세션 목록 한 쪽 — `.items` · `.total`(자르기 전 전체 수) · `.truncated`(뒤에 더 있다) · `.limit` · `.offset`."""
+        return _unwrap(self._c.get("/sessions", params=_paging(limit, offset)))
 
     def get_session(self, session_id: str):
         return _unwrap(self._c.get(f"/sessions/{session_id}"))
@@ -169,8 +184,13 @@ class KooRemapper:
     def get_job(self, job_id: str):
         return _unwrap(self._c.get(f"/jobs/{job_id}"))
 
-    def list_session_jobs(self, session_id: str):
-        return _unwrap(self._c.get(f"/sessions/{session_id}/jobs"))
+    def list_session_jobs(self, session_id: str, *, limit: int | None = None, offset: int | None = None):
+        """세션의 잡 이력 한 쪽의 목록(최신순 · 예전처럼 리스트). 전체 수 · 잘림은 `list_session_jobs_page`."""
+        return _items(self.list_session_jobs_page(session_id, limit=limit, offset=offset))
+
+    def list_session_jobs_page(self, session_id: str, *, limit: int | None = None, offset: int | None = None):
+        """세션의 잡 이력 한 쪽 — `.items` · `.total` · `.truncated` · `.limit` · `.offset`."""
+        return _unwrap(self._c.get(f"/sessions/{session_id}/jobs", params=_paging(limit, offset)))
 
     def job_outputs(self, job_id: str):
         return _unwrap(self._c.get(f"/jobs/{job_id}/outputs"))
@@ -249,8 +269,13 @@ class AsyncKooRemapper:
     async def describe_operation(self, operation: str):
         return _unwrap(await self._c.get(f"/operations/{operation}"))
 
-    async def list_sessions(self):
-        return _unwrap(await self._c.get("/sessions"))
+    async def list_sessions(self, *, limit: int | None = None, offset: int | None = None):
+        """보이는 세션 한 쪽의 목록(예전처럼 리스트). 전체 수 · 잘림은 `list_sessions_page`."""
+        return _items(await self.list_sessions_page(limit=limit, offset=offset))
+
+    async def list_sessions_page(self, *, limit: int | None = None, offset: int | None = None):
+        """세션 목록 한 쪽 — `.items` · `.total`(자르기 전 전체 수) · `.truncated`(뒤에 더 있다) · `.limit` · `.offset`."""
+        return _unwrap(await self._c.get("/sessions", params=_paging(limit, offset)))
 
     async def get_session(self, session_id: str):
         return _unwrap(await self._c.get(f"/sessions/{session_id}"))
@@ -292,8 +317,13 @@ class AsyncKooRemapper:
     async def get_job(self, job_id: str):
         return _unwrap(await self._c.get(f"/jobs/{job_id}"))
 
-    async def list_session_jobs(self, session_id: str):
-        return _unwrap(await self._c.get(f"/sessions/{session_id}/jobs"))
+    async def list_session_jobs(self, session_id: str, *, limit: int | None = None, offset: int | None = None):
+        """세션의 잡 이력 한 쪽의 목록(최신순 · 예전처럼 리스트). 전체 수 · 잘림은 `list_session_jobs_page`."""
+        return _items(await self.list_session_jobs_page(session_id, limit=limit, offset=offset))
+
+    async def list_session_jobs_page(self, session_id: str, *, limit: int | None = None, offset: int | None = None):
+        """세션의 잡 이력 한 쪽 — `.items` · `.total` · `.truncated` · `.limit` · `.offset`."""
+        return _unwrap(await self._c.get(f"/sessions/{session_id}/jobs", params=_paging(limit, offset)))
 
     async def job_outputs(self, job_id: str):
         return _unwrap(await self._c.get(f"/jobs/{job_id}/outputs"))

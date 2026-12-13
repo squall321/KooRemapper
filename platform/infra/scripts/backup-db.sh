@@ -31,6 +31,11 @@ TS="$(date +%Y%m%d_%H%M%S)"
 OUT="$BACKUP_DIR/koorm_${TS}.sql.gz"
 TMP="$OUT.part"
 
+# 덤프의 접속 이름 — 바뀐 것 목록(GET /changes)의 울타리가 이 이름의 세션을 뺀다(app/modules/changes/services.py BACKUP_APP). pg_dump 는
+# 덤프 내내 스냅숏 트랜잭션을 열어 두는데, 빼지 않으면 그동안 목록이 멈춘다. 읽기만 하므로 빼도 빠지는 사건이 없다. 이름을 바꾸면 그쪽도.
+# apptainer exec 은 호스트 환경을 컨테이너로 넘긴다(libpq 가 PGAPPNAME 을 application_name 으로 쓴다).
+export PGAPPNAME=koorm-backup
+
 echo "→ dumping $POSTGRES_DB → $OUT"
 if ! "$APPTAINER" exec instance://"$INST_POSTGRES" \
      pg_dump -U "$POSTGRES_USER" -p "$POSTGRES_PORT" "$POSTGRES_DB" | gzip > "$TMP"; then

@@ -69,12 +69,15 @@ async def _forget(db, slug: str, got: dict | None, mark: int) -> None:
     await db.commit()
 
 
-def _one_task_hub(slug: str):
+def _one_task_hub(slug: str, watch=None):
+    """과제 하나를 내는 가짜 허브. `watch(request)` 를 주면 요청마다 먼저 부른다."""
     cat = {"system": "허브", "revision": "r1", "as_of": "T0",
            "types": [{"slug": slug, "label": "과제", "count": 1, "properties": [],
                       "endpoint": f"/core/{slug}", "relations": []}]}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if watch is not None:
+            watch(request)
         if request.url.path.endswith("/core"):
             return httpx.Response(200, json=cat)
         return httpx.Response(200, json={"items": [
@@ -176,6 +179,146 @@ async def test_a_run_does_not_start_while_another_holds_the_lock(db, on):
     assert rows == [], "잠겨 있는데 받았다"
 
 
+async def _lock_free_elsewhere() -> bool:
+    """풀 밖의 새 접속(다른 백엔드)에서 받기 잠금(트랜잭션 잠금)을 쥘 수 있나 — 같은 백엔드면 잠금이 남아 있어도 다시 쥐어진다."""
+    from sqlalchemy import text as sql
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.config import settings
+    eng = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with eng.connect() as c:
+            got = bool((await c.execute(sql("SELECT pg_try_advisory_xact_lock(hashtext(:k))"), {"k": plm_sync.LOCK_NAME})).scalar())
+            await c.rollback()
+            return got
+    finally:
+        await eng.dispose()
+
+
+async def test_the_hub_is_called_with_no_transaction_open_and_the_lock_still_holds(db, on, monkeypatch):
+    """허브를 부르는 동안 받기의 DB 트랜잭션은 닫혀 있다 — 열어 두면 받기 내내 바뀐 것 목록의 울타리가 그 시작에 멈춘다(검토 2차). 그래서
+    허브를 부를 때마다 커밋하고(키트 §5.3) 잠금은 받기 전용 연결의 세션 잠금이다. 규칙 14 는 그대로 — 받는 동안 다른 받기는 busy, 다른
+    길의 트랜잭션 잠금(try_lock)도 못 쥔다. 끝나면 풀린다."""
+    slug = f"t_{ulid.new().str.lower()}"
+    mark, got = await _cat_mark(db), None
+    real = plm_sync.sync_all
+    box: dict = {}
+    calls: list[tuple[str, bool]] = []
+
+    def watch(request):
+        calls.append((request.url.path, box["db"].in_transaction()))
+
+    async def spy(sdb, client, **kw):
+        box["db"] = sdb
+        box["busy"] = await plm_sync.sync_once(client=_one_task_hub(f"{slug}_x"))
+        box["other_lock"] = await _lock_free_elsewhere()
+        return await real(sdb, client, **kw)
+
+    monkeypatch.setattr(plm_sync, "sync_all", spy)
+    try:
+        got = await plm_sync.sync_once(client=_one_task_hub(slug, watch))
+        assert got["result"] == "ok", got
+        assert box["busy"]["result"] == "busy" and "run_id" not in box["busy"], ("받는 동안 다른 받기가 시작했다", box["busy"])
+        assert box["other_lock"] is False, "받는 동안 다른 길이 받기 잠금을 쥐었다(규칙 14)"
+        assert [p for p, _ in calls] == ["/api/core", f"/api/core/{slug}"], calls
+        assert not [p for p, open_ in calls if open_], f"트랜잭션을 연 채 허브를 불렀다: {calls}"
+        assert await _lock_free_elsewhere(), "받기가 끝났는데 잠금이 남았다"
+    finally:
+        await _forget(db, slug, got, mark)
+
+
+async def test_the_sync_lock_is_released_when_a_run_breaks_or_is_cancelled(db, on, monkeypatch):
+    """받기 잠금은 세션 잠금이다 — 받기가 깨지거나(예외) 취소돼도(재기동) 남으면 다음 받기 · 옮기기 · 일괄 적용이 영영 busy 다. 받기 전용
+    연결이 닫히면 풀린다(풀로 돌아가 남지 않는다)."""
+    import asyncio
+    import contextlib
+
+    tag = f"lock-{ulid.new().str.lower()}"
+    free = _lock_free_elsewhere
+
+    async def boom(sdb, client, **kw):
+        raise RuntimeError("받기 결함")
+
+    started, never = asyncio.Event(), asyncio.Event()
+
+    async def hang(sdb, client, **kw):
+        started.set()
+        await never.wait()
+
+    try:
+        monkeypatch.setattr(plm_sync, "sync_all", boom)
+        got = await plm_sync.sync_once(client=_one_task_hub("t_unused"), requested_by=tag)
+        assert got["result"] == "failed" and "받기 결함" in got["detail"], got
+        assert await free(), "깨진 받기가 잠금을 남겼다"
+        monkeypatch.setattr(plm_sync, "sync_all", hang)
+        task = asyncio.create_task(plm_sync.sync_once(client=_one_task_hub("t_unused"), requested_by=tag))
+        await asyncio.wait_for(started.wait(), 10)
+        assert not await free(), "받는 중인데 잠금이 없다"
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        assert await free(), "취소된 받기가 잠금을 남겼다"
+    finally:
+        await db.execute(delete(OntoSyncRun).where(OntoSyncRun.requested_by == tag))
+        await db.commit()
+
+
+async def test_the_admin_button_ends_its_request_transaction_before_the_sync(db, monkeypatch):
+    """관리자 「지금 받기」 — 인증이 연 요청 트랜잭션을 받기 전에 끝낸다. 열어 두면 받기(허브를 여러 번 부른다) 내내 그 요청이 바뀐 것
+    목록의 울타리를 묶는다(검토 2차). 진짜 인증(토큰 → 사용자 읽기)으로 부르고, 받기가 시작할 때 그 요청의 백엔드 상태를 다른 접속에서 본다."""
+    import httpx
+    from sqlalchemy import text as sql
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.config import settings
+    from app.database import SessionLocal, get_db
+    from app.main import create_app
+    from app.models import User
+    from app.modules.ontology.routes import require_ontology
+    from app.shared import security
+    u = User(email=f"plm_{ulid.new().str}@kooremapper.test", password_hash=security.hash_password("x"), is_active=True,
+             is_system_admin=True)
+    db.add(u)
+    await db.commit()
+    await db.refresh(u)
+    pids: list[int] = []
+    states: list = []
+
+    async def tracked():
+        async with SessionLocal() as s:
+            pids.append((await s.execute(sql("SELECT pg_backend_pid()"))).scalar_one())
+            try:
+                yield s
+            except Exception:
+                await s.rollback()
+                raise
+
+    async def fake_sync_once(**kw):
+        eng = create_async_engine(settings.database_url, poolclass=NullPool)
+        try:
+            async with eng.connect() as c:
+                states.append((await c.execute(sql("SELECT state FROM pg_stat_activity WHERE pid = :p"), {"p": pids[-1]})).scalar())
+        finally:
+            await eng.dispose()
+        return {"ok": True, "result": "ok", "types": {}}
+
+    app = create_app()
+    app.dependency_overrides[get_db] = tracked
+    app.dependency_overrides[require_ontology] = lambda: {"enabled": True, "reason": None}
+    monkeypatch.setattr(plm_sync, "sync_once", fake_sync_once)
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post("/api/v1/ontology/sync", headers={"authorization": f"Bearer {security.create_access_token(u.id)}"})
+        assert r.status_code == 200, r.text[:300]
+        assert states and states[0] is not None and states[0] != "idle in transaction", (
+            "요청 트랜잭션을 연 채 받기를 시작했다", states)
+    finally:
+        await db.execute(delete(User).where(User.id == u.id))
+        await db.commit()
+
+
 async def test_a_broken_reflect_keeps_what_was_received_and_says_so(db, on, monkeypatch):
     """층 2 결함 하나가 받기(층 1)를 영영 막으면 안 된다 — 받은 것은 남기고 「확인 필요」 로 알린다."""
     from app.modules.ontology import services as onto
@@ -198,8 +341,8 @@ async def test_a_broken_reflect_keeps_what_was_received_and_says_so(db, on, monk
 
 async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db, on, monkeypatch):
     """층 2 반영이 DB 쪽에서 깨지면 실행 기록의 `counts.reflected.error` 와 사유 줄(「층 2 반영 실패 — …」)은 짧은 꼴
-    (「클래스: 한 줄」)이다 — SQL 문 · `[parameters` 줄 · 배경 링크는 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 —
-    `short_error` 의 ★. 전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
+    (드라이버 오류는 코드 · 뜻만 — 사용자 결정 D10 ⑤)이다 — SQL 문 · `[parameters` 줄 · 배경 링크 · 드라이버가 한 줄에 적은 글은 싣지
+    않는다(전문은 서버 로그에 — 재검토 11-12. SRC-09~11 재검토 M8d — 전문으로 되돌려도 초록이었다)."""
     from sqlalchemy import text as sql
 
     from app.modules.ontology import services as onto
@@ -209,7 +352,7 @@ async def test_a_database_error_in_the_reflect_is_recorded_in_the_short_form(db,
                           {"v": "rr_short_error_value"})
 
     monkeypatch.setattr(onto, "reflect_after_sync", broken)
-    short = "DBAPIError: DivisionByZeroError: division by zero"
+    short = "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"      # 코드 · 뜻만 — 드라이버 글은 긴 꼴(로그)에만(D10 ⑤)
     slug = f"t_{ulid.new().str.lower()}"
     mark, got = await _cat_mark(db), None
     try:
@@ -232,8 +375,10 @@ def _reflect(**over):
 
 
 async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
-    """이름이 바뀐 과제의 개정 옮기기를 미뤘으면(그 리포트 · 판을 누가 고치고 있었다) 실행 기록의 알림 줄에 적는다 — 예전엔
-    `counts.reflected.deferred` 수 하나뿐이라 화면 어디에도 안 보였다(재검토 11-14 P-06). 결과는 그대로 정상이다 — 다음 받기가 옮긴다."""
+    """이름이 바뀐 과제의 개정 옮기기를 미뤘으면(그 리포트 · 판을 누가 고치고 있었거나, 미룬 과제의 옛 이름으로 바뀐 과제라 함께 미뤘다 —
+    적대 검토 RVQ4) 실행 기록의 알림 줄에 적는다 — 예전엔 `counts.reflected.deferred` 수 하나뿐이라 화면 어디에도 안 보였다(재검토 11-14
+    P-06). 미룬 수에는 함께 미룬 과제도 들므로 글이 그 까닭도 말한다(예전 글은 「누가 고치고 있었다」 하나뿐이라 함께 미룬 과제에 틀렸다 —
+    적대 검토 rvpy9). 결과는 그대로 정상이다 — 다음 받기가 옮긴다."""
     from app.modules.ontology import services as onto
 
     monkeypatch.setattr(onto, "reflect_after_sync", _reflect(deferred=2))
@@ -243,10 +388,30 @@ async def test_a_deferred_move_is_said_in_the_run_notes(db, on, monkeypatch):
         got = await plm_sync.sync_once(client=_one_task_hub(slug))
         assert got["result"] == "ok", got
         said = [n for n in got.get("notes") or [] if "미뤘다" in n]
-        assert len(said) == 1 and "2개" in said[0], got.get("notes")
+        assert len(said) == 1 and "2개" in said[0] and "함께 미뤘다" in said[0], got.get("notes")
         run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
                                 .execution_options(populate_existing=True))).scalar_one()
         assert said[0] in (run.notes or []) and run.result == "ok", (run.notes, run.result)
+    finally:
+        await _forget(db, slug, got, mark)
+
+
+async def test_a_reflect_that_skipped_the_bridge_ends_is_a_needs_check_with_a_reason(db, on, monkeypatch):
+    """층 2 반영이 코어 다리 사람 선의 끝 옮기기만 건너뛰었으면(`bridge_ends_error` — 다리 정의를 못 읽었다) 나머지는 반영됐어도 실행
+    결과를 「확인 필요」 로 낮추고 사유 줄에 적는다 — 조용히 넘어가면 받기마다 건너뛰어도 아무도 모른다(검토 rv_beta2)."""
+    from app.modules.ontology import services as onto
+
+    monkeypatch.setattr(onto, "reflect_after_sync", _reflect(bridge_ends_error="ValueError: 정의 파일"))
+    slug = f"t_{ulid.new().str.lower()}"
+    mark, got = await _cat_mark(db), None
+    try:
+        got = await plm_sync.sync_once(client=_one_task_hub(slug))
+        assert got["result"] == "needs_check", got
+        said = [p for p in got["problems"] if "층 2 반영 일부 건너뜀" in p]
+        assert len(said) == 1 and "ValueError: 정의 파일" in said[0], got["problems"]
+        run = (await db.execute(select(OntoSyncRun).where(OntoSyncRun.id == got["run_id"])
+                                .execution_options(populate_existing=True))).scalar_one()
+        assert run.result == "needs_check" and said[0] in run.problems, (run.result, run.problems)
     finally:
         await _forget(db, slug, got, mark)
 

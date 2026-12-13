@@ -91,7 +91,7 @@ async def test_new_sessions_start_shared_with_the_group_and_others_see_them_read
             up = await c.post(f"/api/v1/sessions/{s['id']}/files", files={"files": ("main.k", b"*KEYWORD\n*END\n")}, headers=_auth(a))
             assert up.status_code == 201, up.text
             fid = up.json()["data"][0]["id"]
-            seen = {x["id"]: x for x in (await c.get("/api/v1/sessions", headers=_auth(b))).json()["data"]}
+            seen = {x["id"]: x for x in (await c.get("/api/v1/sessions", headers=_auth(b))).json()["data"]["items"]}
             assert s["id"] in seen and priv["id"] not in seen, "같은 그룹의 공개 세션만 보여야 한다"
             assert seen[s["id"]]["mine"] is False and seen[s["id"]]["owner"]["email"] == a.email
             got = await c.get(f"/api/v1/sessions/{s['id']}/files/{fid}/download", headers=_auth(b))

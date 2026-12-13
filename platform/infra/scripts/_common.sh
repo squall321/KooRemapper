@@ -117,6 +117,39 @@ require_apptainer() {
   command -v "$APPTAINER" >/dev/null 2>&1 || { echo "✗ '$APPTAINER' not found"; exit 1; }
 }
 
+# ── 인스턴스 인자 — 세 곳(start.sh · restart-api-only.sh · supervisor.sh)이 이 한 벌을 쓴다 ──────────────
+# 예전엔 데이터 바인드 줄이 start.sh · restart-api-only.sh 에 베껴 있었고, 감독자가 MCP 를 되살리는 줄에는 바인드도 저장 자리 ·
+# 호출 기한 env 도 없었다 — 감독자가 되살린 MCP 는 /data 에 못 닿아 upload_local_path · save_result_to_path 가 실패했다(11-15 실측 · B5).
+#
+# koorm_data_args → KOORM_DATA_ARGS — /data 레지스트리 바인드(HWAXPortal docs/data-migration D9)와 저장 자리 env.
+#   컨테이너는 호스트 /data 를 못 본다(실측). 대상 디렉터리가 **존재하면** 동일경로로 바인드한다(env 조건 없이 — 이관 도구가 디렉터리를
+#   만든 뒤 재기동해 가시성을 확인한다). storage 가 그쪽으로 옮겨졌고 platform/storage 는 그쪽 심링크라, 바인드가 없으면 API 는 심링크가
+#   깨져 기동에 실패한다. KOORM_STORAGE_DIR 는 레지스트리가 이동 뒤에만 주입한다(pydantic env_prefix KOORM_ 로 storage_dir 오버라이드).
+#   부를 때마다 다시 잰다 — 감독자 루프가 도는 사이에 디렉터리가 생길 수 있다.
+koorm_data_args() {
+  local r="${HWAX_DATA_ROOT:-/data}" d
+  case "$r" in /*) ;; *) r=/data ;; esac    # 상대값이면 apptainer --bind 거부 → 기동 사망
+  d="$r/svc/kooremapper"
+  KOORM_DATA_ARGS=()
+  if [ -d "$d" ]; then KOORM_DATA_ARGS+=(--bind "$d:$d"); fi
+  if [ -n "${KOORM_STORAGE_DIR:-}" ]; then KOORM_DATA_ARGS+=(--env "KOORM_STORAGE_DIR=$KOORM_STORAGE_DIR"); fi
+  return 0
+}
+
+# koorm_mcp_args → KOORM_MCP_ARGS — MCP 인스턴스의 바인드 · env 전부(sif · 이름 · 네트워크 인자 앞). start.sh 와 감독자가 같은 것으로 띄운다.
+#   MCP 에도 /data 를 붙인다 — upload_local_path · save_result_to_path 는 「서버가 읽을 수 있는 같은 머신 경로」 를 전제로 한다.
+#   KOORM_MCP_API_TIMEOUT_S 는 server.py 가 프로세스 env 로만 읽는다(.env 에 기본 540 과 다르게 적었을 때 되살린 MCP 도 같은 기한이게).
+koorm_mcp_args() {
+  koorm_data_args
+  KOORM_MCP_ARGS=(${KOORM_DATA_ARGS[@]+"${KOORM_DATA_ARGS[@]}"}
+    --bind "$REPO_ROOT:/workspace"
+    --env "KOOREMAPPER_API_BASE=http://127.0.0.1:${KOORM_API_PORT}"
+    --env "KOORM_MCP_PORT=${KOORM_MCP_PORT}"
+    --env "MCP_HOST=${MCP_HOST:-127.0.0.1}"
+    --env "MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-}"
+    --env "KOORM_MCP_API_TIMEOUT_S=${KOORM_MCP_API_TIMEOUT_S:-}")
+}
+
 # 인스턴스가 떠 있는가 — **0 있음 · 1 없음 · 2 알 수 없음**(목록 조회 자체가 실패했다).
 #
 # ⚠ 예전 구현은 `"$APPTAINER" instance list --json | grep -q …` 였다. 이 파일을 읽는 스크립트들이

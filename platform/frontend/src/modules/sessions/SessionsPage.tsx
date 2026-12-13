@@ -39,13 +39,16 @@ export function SessionsPage() {
         </Card>
       )}
 
+      {data?.truncated && (
+        <p className="mb-2 text-xs text-muted">{data.items.length} / 전체 {data.total} — 최근 수정한 세션만 보인다</p>
+      )}
       {isLoading ? (
         <div className="p-10 text-center"><Spinner /></div>
-      ) : !data?.length ? (
+      ) : !data?.items.length ? (
         <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드하세요." />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {data.map((s) => (
+          {data.items.map((s) => (
             <Link key={s.id} to={`/sessions/${s.id}`}>
               <Card className="hover:border-primary transition h-full">
                 <CardBody>

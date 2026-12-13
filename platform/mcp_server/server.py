@@ -189,6 +189,9 @@ SORT_ORDERS = ("asc", "desc")
 FIND_LIMIT_MAX = 500
 HEIGHT_TOL_MM = 1.0
 SESSION_NAME_MAX = 255
+SESSIONS_LIST_MAX = 1000                                # GET /sessions 의 limit 상한
+SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
+LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한 — 백엔드 OFFSET_MAX(app/shared/responses.py)와 같다
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
 
 
@@ -200,6 +203,8 @@ _A_SESSION_ID = "세션 id — create_session 응답의 id · list_sessions 의 
 _A_REPORT_ID = "리포트 id — find_reports 의 items[].id · ingest_report 응답의 id."
 _A_PART_ID_OPT = "파트 번호(LS-DYNA PID) — report_summary 의 parts[].part_id. 비우면 모든 파트."
 _A_FACET = "report_facets 가 주는 값 그대로(같은 것만 걸린다)."
+_A_ATTACH_FILE_ID = ("먼저 세션에 올린 zip 파일의 id(upload_kfile 응답 · list_session_files 의 id) — 부른 사람이 볼 수 있는 세션의 파일이어야 "
+                     "한다. MCP 박스 밖의 결과를 붙일 때 path 대신 쓴다. path 와 둘 중 하나만.")
 
 
 def _forward_headers(ctx: Context) -> dict:
@@ -209,9 +214,9 @@ def _forward_headers(ctx: Context) -> dict:
         v = req.headers.get("authorization")
         if v:
             headers["Authorization"] = v
-        # 소속 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
-        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정).
-        for h in ("x-heax-user-affiliation", "x-heax-aff-proof"):
+        # 소속 헤더 둘 · 플랫폼 권한 헤더 둘은 그대로 나르기만 한다 — 검증(서명·이메일 결속·만료)은 백엔드가 한다.
+        # 요청서 platform/docs/REQUEST-postprocess-operation.md §8(2026-09-18 개정) · 포털 followups-1017 §2(stcx 제출 권한).
+        for h in ("x-heax-user-affiliation", "x-heax-aff-proof", "x-heax-user-plat", "x-heax-plat-proof"):
             hv = req.headers.get(h)
             if hv:
                 headers[h] = hv
@@ -339,7 +344,8 @@ _CORE_JOB_FIELDS = {
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
-    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state, why?}, images?} — 로컬 잡은 null.",
+    "external": "외부 잡(stcx 제출 · 후처리 예약)의 요약 {kind, cluster_state, ontology: {state(loaded · absent · no_field · failed · "
+                "unknown — 실렸는지 모른다), why?}, task_links?, images?} — 로컬 잡은 null.",
 }
 _CORE_MESSAGE_FIELD = {"message": "백엔드가 돌려준 결과 문구."}
 ListOperationsRow = _shape("ListOperationsRow", {
@@ -392,10 +398,23 @@ SystemStatusOut = _shape("SystemStatusOut", {
     "operations": "오퍼레이션 수.",
     "postprocess_versions": "최근 반입 리포트가 실어 온 후처리 판 [{name, adapter, version, n, last_at}](최근 것부터 10줄 · "
                             "null = 못 셌다 · [] = 그 기간에 없다).",
+    "postprocess_versions_total": "그 기간의 후처리 판 전체 수(자르기 전 · null = 못 셌다).",
+    "postprocess_versions_truncated": "10줄 뒤에 판이 더 있으면 true(null = 못 셌다).",
     "postprocess_versions_window_days": "postprocess_versions · observed_images 가 보는 기간(일).",
-    "observed_images": "매니페스트가 관측한 SIF {post: [...], manifest_node_pre: [...]}(칸마다 10줄 · null = 못 셌다).",
+    "observed_images": "매니페스트가 관측한 SIF {post: [...], manifest_node_pre: [...]}(칸마다 최근 것부터 10줄 · null = 못 셌다).",
+    "observed_images_total": "칸마다 전체 수 {post, manifest_node_pre}(자르기 전 · null = 못 셌다).",
+    "observed_images_truncated": "어느 칸이든 10줄 뒤에 더 있으면 true(null = 못 셌다).",
 })
-ListSessionsRow = _shape("ListSessionsRow", _CORE_SESSION_FIELDS)
+# 쪽 넘김 목록의 공통 칸 — total 은 자르기 전 전체 수, truncated 는 이 쪽 뒤에 더 있다는 뜻이다
+_PAGE_FIELDS = {
+    "total": "거른 전체 수 — 자르기 전(쪽과 무관).",
+    "truncated": "이 쪽 뒤에 더 있으면 true — offset 을 offset + limit 로 올려 다시 부른다.",
+    "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
+}
+ListSessionsOut = _shape("ListSessionsOut", {
+    "items": "이 쪽의 세션(최근 수정 순) — 행마다 " + " · ".join(_CORE_SESSION_FIELDS) + ".",
+    **_PAGE_FIELDS,
+})
 CreateSessionOut = _shape("CreateSessionOut", _CORE_SESSION_FIELDS)
 GetSessionOut = _shape("GetSessionOut", {
     **_CORE_SESSION_FIELDS,
@@ -462,12 +481,12 @@ async def describe_operation(
 # ── 앱 입구(포털 공통 계약 R3) ─────────────────────────────────────────
 # 대표 업무 표의 정본은 guide.json 하나다 — 도구 이름 · 쓰기 표지는 백엔드 시험 test_mcp_guide.py 가 이 파일과 대조한다.
 _GUIDE = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide.json"), encoding="utf-8").read())
-_SESSIONS_LIST_CAP = 200   # list_sessions(GET /sessions)가 주는 최대 행 수 — 꽉 차면 「이상」 으로 말한다
 
 _GetGuideOut = _shape("GetGuideOut", {
     "app": "이 앱이 하는 일 한 줄.", "entry": "앱 입구 도구 이름(이 도구).",
     "you": "지금 사람 {email, display_name, group(같은 그룹 공유의 그룹 — 비면 null)}.",
-    "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것), capped(목록 상한에 닿아 실제는 더 많을 수 있다)}.",
+    "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것) — 최근 수정 순 첫 쪽에서 센 것, total(보이는 세션 "
+                "전체 수), capped(첫 쪽 뒤에 더 있어 mine · shared 가 일부만 센 것)}.",
     "features": "켜진 기능 {ontology(과제 · 개정), part_search_llm(부품 찾기 LLM 보조)}.",
     "workflows": "대표 업무 [{key, title, purpose, steps(도구 차례), entry_tool, writes(부르기 전에 확인할 쓰기 도구), note}].",
     "next": "지금 상태로 본 다음 한 걸음(글)."})
@@ -484,7 +503,8 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
     돌려주는 것 — app · entry · you · sessions · features · workflows · next.
     """
     me = await _get(ctx, "/me")
-    rows = await _get(ctx, "/sessions")
+    page = await _get(ctx, "/sessions")
+    rows = page["items"]
     caps = await _get(ctx, "/system/capabilities")
     mine = sum(1 for r in rows if r.get("mine", True))
     shared = len(rows) - mine
@@ -497,7 +517,7 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
         nxt = "list_sessions 로 이어서 할 세션을 고르거나, 업무 하나를 골라 그 entry_tool 부터 부른다."
     return {"app": _GUIDE["app"], "entry": _GUIDE["entry"],
             "you": {"email": me.get("email"), "display_name": me.get("display_name"), "group": me.get("department") or None},
-            "sessions": {"mine": mine, "shared": shared, "capped": len(rows) >= _SESSIONS_LIST_CAP},
+            "sessions": {"mine": mine, "shared": shared, "total": page["total"], "capped": page["truncated"]},
             "features": {"ontology": bool((caps.get("ontology") or {}).get("enabled")), "part_search_llm": caps.get("part_search_llm")},
             "workflows": _GUIDE["workflows"], "next": nxt}
 
@@ -523,7 +543,8 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
     반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running} · binary{present} · gmsh{available,
     note} · mcp{port, url, url_note} · rate_limit{enabled} · signup{enabled} · operations · postprocess_versions ·
-    postprocess_versions_window_days(90) · observed_images.
+    postprocess_versions_total · postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images ·
+    observed_images_total · observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
     · postprocess_versions — 최근 90일 외부 잡으로 반입된(external_job_key 가 있는) 리포트가 실어 온 후처리 판
       [{name(producer.tool), adapter, version, n, last_at}] — 어댑터가 다르면 다른 줄, 빈 판은 안 센다, 글은 한 줄 80자, 최근 것부터
       10줄까지. stcx 에 닿지 않고도 운영에서 어느 후처리 판이 도는지 본다(None = 못 셌다, [] = 그 기간에 그런 리포트가 없다).
@@ -535,19 +556,23 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
 
 @mcp.tool(annotations=_READ)
-async def list_sessions(ctx: Context) -> list[ListSessionsRow]:
+async def list_sessions(
+    ctx: Context,
+    limit: Annotated[int, Field(ge=1, le=SESSIONS_LIST_MAX, description=(
+        f"한 쪽의 최대 세션 수(1~{SESSIONS_LIST_MAX} · 기본 200). total 은 이 값과 무관한 전체 수다."))] = 200,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 세션 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> ListSessionsOut:
     """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 같은 그룹(department) · 전사(company)에 공개된 남의 세션이다.
 
     기존 작업을 이어갈 때 먼저 찾는다. 새 작업 공간은 create_session, 세션 하나의 파일까지 보려면 get_session. 빈 목록이어도 전사에
     없다는 뜻은 아니다 — 전사 집계는 corpus_summary.
 
-    반환: 행 목록(최근 수정 순) — 행마다 id · name · description · status(active · archived) · visibility · mine · owner ·
-    deck_revision_label · linked_cad · created_at · updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은
-    파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고, 쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는
-    주인만).
-
-    한계: 최근 수정 순 앞 200개만 온다(백엔드 기본 상한 — 이 도구는 쪽 넘김을 주지 않는다). 200개가 꽉 차 오면 뒤가 잘렸을 수 있다."""
-    return await _get(ctx, "/sessions")
+    반환: items(최근 수정 순 한 쪽) · total(보이는 세션 전체 수) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. 행마다 id ·
+    name · description · status(active · archived) · visibility · mine · owner · deck_revision_label · linked_cad · created_at ·
+    updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은 파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고,
+    쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는 주인만)."""
+    return await _get(ctx, "/sessions", {"limit": limit, "offset": offset})
 
 
 @mcp.tool(annotations=_ADD)
@@ -787,8 +812,10 @@ async def run_operation(
     (stcx · KooSlurm)에 잡을 내거나 그쪽 결과를 기다린다.
 
     제출 때 막는 것(도구 오류로 돌아온다): 없는 오퍼레이션(400) · args 검증 실패(422) · gmsh 가 필요한데 서버에 없음(422) · 파일 인자가
-    세션에 없음(422) · 덱이 가리키는 `*INCLUDE` 가 세션에 없음(422 — session_includes 로 미리 본다, 넘김값은 REST 전용). 덱이 정의되지
-    않은 세트 · 파트 · 재질 · 절점을 가리키면 막지 않고 잡의 warnings 에 남긴다.
+    세션에 없음(422) · 덱이 가리키는 `*INCLUDE` 가 세션에 없음(422 — session_includes 로 미리 본다, 넘김값은 REST 전용) · stcx 로 나가는
+    op 은 운영이 권한 관문을 켰고 게이트웨이가 서명한 plat:smarttwin 이 없을 때(403 — {error: plat_required, job_id}, 막은 기록은 실패한
+    잡으로 남는다 · 후처리 예약과 자동 파이프라인 auto_submit 은 관문 밖). 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점을 가리키면 막지
+    않고 잡의 warnings 에 남긴다.
 
     반환: 잡 — id(이후 도구의 job_id) · session_id · operation · args · status(queued) · warnings · created_at · external 등
     get_job 과 같은 칸."""
@@ -806,7 +833,8 @@ async def get_job(
 ) -> GetJobOut:
     """잡 하나의 상태 · 진행률 · 종료 코드 · 산출 파일 id · 경고를 돌려준다 — run_operation 뒤 끝났는지 볼 때 되풀이해 부른다.
 
-    산출 파일의 이름 · meta 는 get_job_outputs, 세션의 잡 이력은 list_session_jobs, 취소는 cancel_job. 내 잡만 볼 수 있다.
+    산출 파일의 이름 · meta 는 get_job_outputs, 세션의 잡 이력은 list_session_jobs, 취소는 cancel_job. 잡 주인 · 세션이 보이는 사람 ·
+    낸 자동 실행의 사람이 본다.
 
     반환: id · session_id · operation · args · resolved_cmd · status(queued · running · succeeded · failed · canceled) ·
     progress(0~100) · exit_code · input_file_ids · output_file_ids · error_summary · warnings · created_at · started_at ·
@@ -814,11 +842,13 @@ async def get_job(
     · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킨다는 경고 등이다(막지 않고
       남긴다 · LS-DYNA 는 키워드 단계에서 멈춘다).
     · `external` — 외부 잡(stcx 제출 · 후처리 예약)의 요약 `{kind, cluster_state, ontology: {state, why?}}`(경로 · 토큰은 가린 꼴),
-      로컬 잡은 null. 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
-      실어 온 후처리 예약이면 `external.images` 도 온다 — `post`(리포트를 만든 노드의 후처리 SIF `{from, node, present, size,
-      sha256, version}` · 리포트 노드를 모르면 `{from: null, node, why}`) · `manifest_node_pre`(매니페스트를 쓴 노드에 깔려 있던
-      전처리 SIF `{node, present, size, sha256, version, kooremapper_commit}` — 배포 상태이고 전처리가 실제로 쓴 판의 증거가
-      아니다). 없으면 칸이 없다(모르는 것 ≠ 없음).
+      로컬 잡은 null. ontology.state 는 다섯 — loaded · absent(꾸러미 없음) · no_field(옛 작성기) · failed(안 실렸다 · why) ·
+      unknown(실렸는지 모른다 · why — 싣다 깨졌거나 꾸러미 단계가 끝나기 전 · 그사이 끊김, report_cae 로 확인). 같은 잡 키의
+      리포트가 이미 있어 반입하지 않고 닫은 잡은 그 리포트의 꾸러미 상태다(실렸으면 loaded, 아니면 unknown). 반입된 리포트는
+      `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 반입한 후처리 예약은 `external.task_links`(반입 뒤 과제
+      잇기의 수 — 업로드 응답의 task_links 와 같은 꼴), 매니페스트가 이미지 출처를 실어 왔으면 `external.images` — `post`(리포트
+      노드의 후처리 SIF `{from, node, present, size, sha256, version}` · 노드를 모르면 `{from: null, node, why}`) ·
+      `manifest_node_pre`(매니페스트 노드에 깔린 전처리 SIF — 배포 상태, 쓴 판의 증거가 아니다)도 온다. 없으면 칸이 없다.
     · include_logs=true 면 logs(마지막 4000자) · logs_truncated(앞이 잘렸으면 true) · logs_total_chars 가 붙는다."""
     job = await _get(ctx, f"/jobs/{_seg(job_id)}")
     if include_logs and isinstance(job, dict):
@@ -1115,7 +1145,7 @@ _A_MESH_HEIGHT = f"SVG 높이(px) — {MESH_FIG_MIN_HEIGHT_PX} 이상."
 _A_MESH_TIMEOUT = (f"잡이 끝나기를 기다릴 최대 초. 이 도구 호출의 기한({API_TIMEOUT_S:g}초 · {API_TIMEOUT_KNOB})보다 길게 줘도 그 기한까지만 "
                    "기다린다. 그 안에 안 끝나면 잡은 계속 돌고 job_id 가 든 오류가 난다 — get_job 으로 지켜본다.")
 
-_O_SESSION_JOB = _shape("SessionJobRow", {
+_SESSION_JOB_FIELDS = {
     "id": "잡 id — get_job · get_job_outputs · cancel_job 에 준다.",
     "session_id": "세션 id.",
     "operation": "오퍼레이션 이름(list_operations 의 name).",
@@ -1132,6 +1162,10 @@ _O_SESSION_JOB = _shape("SessionJobRow", {
     "started_at": "시작 시각(없으면 null).",
     "finished_at": "끝난 시각(없으면 null).",
     "external": "외부 잡(stcx 제출 · 후처리 예약) 요약 {kind, cluster_state, ontology, images?} — 로컬 잡이면 null.",
+}
+_O_SESSION_JOBS = _shape("SessionJobsOut", {
+    "items": "이 쪽의 잡(최신순) — 행마다 " + " · ".join(_SESSION_JOB_FIELDS) + ".",
+    **_PAGE_FIELDS,
 })
 _O_SYSTEM_CAPABILITIES = _shape("SystemCapabilitiesOut", {
     "operations": "오퍼레이션 수.",
@@ -1436,19 +1470,23 @@ async def mesh_stack_diagram(
 async def list_session_jobs(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
-) -> list[_O_SESSION_JOB]:
+    limit: Annotated[int, Field(ge=1, le=SESSION_JOBS_LIST_MAX, description=(
+        f"한 쪽의 최대 잡 수(1~{SESSION_JOBS_LIST_MAX} · 기본 100). total 은 이 값과 무관한 전체 수다."))] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 잡 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> _O_SESSION_JOBS:
     """세션에서 실행된 잡 이력을 최신순으로 돌려준다.
 
     「이 세션에서 무엇을 돌렸나 · 어느 잡이 실패했나」 를 볼 때 쓴다. 잡 하나의 자세한 상태 · 로그는 `get_job`(include_logs), 잡의
     산출 파일은 `get_job_outputs`, 새 잡은 `run_operation`. 내 세션과 보이는 남의 세션(같은 그룹 · 전사 공개)의 잡이 보인다 — 안 보이는
     세션 id 면 찾을 수 없다는 오류. 잡 내기 · 취소는 주인만.
 
-    돌려주는 것 — 잡 행의 목록. 행마다 `id` · `operation` · `args` · `status`(queued · running · succeeded · failed · canceled) ·
+    돌려주는 것 — `items`(최신순 한 쪽) · `total`(이 세션의 잡 전체 수) · `truncated`(이 쪽 뒤에 더 있으면 true — offset 을 올려
+    이어 받는다) · `limit` · `offset`. 행마다 `id` · `operation` · `args` · `status`(queued · running · succeeded · failed · canceled) ·
     `progress` · `exit_code` · `error_summary` · `warnings` · `input_file_ids` · `output_file_ids` · `created_at` · `started_at` ·
-    `finished_at` · `external`(외부 잡 요약, 로컬 잡이면 null). ⚠ 최신 100건까지만 온다 — 더 오래된 잡은 빠지고 잘렸다는 표시가 없다
-    (이 도구는 페이지를 넘기지 못한다). 100건이 꽉 차 왔으면 더 있을 수 있다.
+    `finished_at` · `external`(외부 잡 요약, 로컬 잡이면 null).
     """
-    return await _get(ctx, f"/sessions/{_seg(session_id)}/jobs")
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/jobs", {"limit": limit, "offset": offset})
 
 
 @mcp.tool(annotations=_READ)
@@ -1618,6 +1656,10 @@ async def report_upload_instructions(
 # 받는다 — intake 폼에선 비운 칸(FastAPI 가 None 으로 읽는다), 메타 고침에선 지우기, 캠페인에선 검사 없이 그대로 둔다.
 CAMPAIGN_THICKNESS_INPUTS = ("X", "Y", "Z", "x", "y", "z")   # 백엔드 CampaignBody.thickness_axis — 소문자는 대문자로 저장한다
 REQUIRED_EXTRACTIONS_MAX = 200                                 # 백엔드 campaigns/routes.py `_REQUIRED_MAX`
+CAMPAIGNS_LIST_MAX = 200                                       # 백엔드 campaigns/routes.py `_LIST_MAX`(GET /campaigns 의 limit 상한)
+# update_campaign 의 clear 로 비울 수 있는 칸 — 백엔드 CampaignPatch 의 칸에서 name(비울 수 없다)을 뺀 것
+CAMPAIGN_CLEARABLE = ("project", "dev_rev", "analysis_method", "analysis_target", "doe_strategy", "drop_height_mm", "duration_ms",
+                      "thickness_axis", "impactor")
 BUNDLE_CAMPAIGNS_MAX = 20                                      # 백엔드 campaigns/routes.py `_BUNDLE_CAMPAIGNS_MAX`
 _REPORT_META_ROW_OUT = {
     "id": "리포트 id — 다른 report_* 도구의 report_id.",
@@ -1639,7 +1681,7 @@ _REPORT_META_ROW_OUT = {
 }
 IngestReportOut = _shape("IngestReportOut", {
     **_REPORT_META_ROW_OUT,
-    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, refused, …}. 깨졌으면 {error}, "
+    "task_links": ("반입 뒤 과제 잇기의 수 — {linked, already, candidates, unmatched, kept_manual, kept_merged, refused, …}. 깨졌으면 {error}, "
                    "과제 · 개정 기능이 꺼져 있으면 {skipped: off}, 잠금을 다른 일이 쥐었으면 {skipped: busy}."),
 })
 UpdateReportMetaOut = _shape("UpdateReportMetaOut", _REPORT_META_ROW_OUT)
@@ -1662,6 +1704,27 @@ _CAMPAIGN_CREATED_OUT = {
     "created_at": "만든 시각(ISO 8601).",
 }
 CreateCampaignOut = _shape("CreateCampaignOut", {**_CAMPAIGN_CREATED_OUT, "environment": "응답을 낸 서버 환경."})
+ListCampaignsOut = _shape("ListCampaignsOut", {
+    "total": "거른 전체 캠페인 수(쪽과 무관).",
+    "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
+    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수).",
+    "environment": "응답을 낸 서버 환경.",
+})
+_CAMPAIGN_COUNTS_OUT = "런 수 — {listed, pending, received, skipped, rejected, with_report}. listed = 넷의 합(campaign_ingest_status 와 같은 셈)."
+GetCampaignOut = _shape("GetCampaignOut", {**_CAMPAIGN_CREATED_OUT, "counts": _CAMPAIGN_COUNTS_OUT,
+                                           "environment": "응답을 낸 서버 환경."})
+UpdateCampaignOut = _shape("UpdateCampaignOut", {
+    **_CAMPAIGN_CREATED_OUT,
+    "changed": "값이 바뀐 칸 이름 목록(같은 값을 다시 주면 빈 목록).",
+    "environment": "응답을 낸 서버 환경.",
+})
+DeleteCampaignOut = _shape("DeleteCampaignOut", {
+    "campaign_id": "지운 캠페인 id.",
+    "name": "지운 캠페인 이름.",
+    "removed": "함께 지운 행 수 — {runs, part_groups, criteria, sites, site_metrics}.",
+    "kept": "남긴 것의 수 — {reports(런에 묶였던 리포트 — 캠페인 밖 리포트로 남는다), bundles(이 캠페인을 담은 묶음 주소)}.",
+    "environment": "응답을 낸 서버 환경.",
+})
 IngestCampaignManifestOut = _shape("IngestCampaignManifestOut", {
     "campaign_id": "캠페인 id.",
     "added": "새로 더한 런 수(pending 으로 들어간다).",
@@ -1871,7 +1934,8 @@ async def update_report_meta(
     새 리포트를 들이는 것은 `ingest_report`, 개정 선을 손으로 정하거나 끊는 것은 `set_report_revision` · `unlink_report_revision`.
 
     project 나 dev_rev 를 주면 기계가 이은 개정 선이 따라간다 — 허브 받기 뒤 자동 잇기와 같은 판정이다. 이름(과제명 · 과제코드 ·
-    옛 과제명 · 별칭)이 허브 과제 하나로 풀리면 그 과제의 판으로 가고(이미 거기면 그대로), 여러 과제에 걸리거나 이름(label)만 같으면
+    옛 과제명 · 별칭 · 합쳐진 과제명은 합친 곳)이 허브 과제 하나로 풀리면 그 과제의 판으로 가고(이미 거기거나 허브가 합쳤거나 옮긴
+    과제의 판이면 그대로), 여러 과제에 걸리거나 이름(label)만 같으면
     어디로도 가지 않는다 — 있던 선은 그대로고 메타와 다르면 `report_revision` 의 `mismatch` 가 말한다(후보는 그 `task_candidates` ·
     `plan_task_links`). 허브가 모르는 이름이면 글자 그대로의 판(`<project>@<dev_rev>`)으로 간다. 과제 이름이나 dev_rev 가 없으면
     선은 그대로다. 사람이 손으로 정한 선(`set_report_revision`)과 사람이 끊은 리포트(`report_revision` 의 `unlinked`)는 메타만
@@ -1893,15 +1957,16 @@ async def update_report_meta(
 @mcp.tool(annotations=_ADD_OUT)
 async def attach_render(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description=(
-        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
-        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다."))],
     ctx: Context,
+    path: Annotated[str | None, Field(description=(
+        "MCP 서버 박스의 경로 — SceneForge 결과 폴더(render_result.json + mp4 · 정지 화면 PNG, 맨 위 파일만 싣는다) 또는 그 "
+        "폴더를 묶은 zip. 묶음 전송 상한은 업로드 상한(기본 512 MB)이다. file_id 와 둘 중 하나만."))] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachRenderOut:
     """SceneForge 렌더 결과(결과 폴더 또는 zip)를 리포트의 미디어로 더한다.
 
-    MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
-    폴더는 빠진다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
+    path 는 MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
+    폴더는 빠진다. 다른 머신의 결과는 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
     붙은 그림 보기는 `report_media`.
 
     기존 미디어를 지우지 않고 더한다. 같은 render_id 를 같은 출력으로 다시 붙이면 바꾸는 것이 없고(`already: true`), 출력이 다르면
@@ -1911,6 +1976,12 @@ async def attach_render(
     남는다.
 
     돌려주는 것 — render_id · ok · already · stored(이번에 붙인 파일 수) · media_total(리포트의 미디어 수) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf
@@ -1941,7 +2012,7 @@ CAMPAIGN_RUNS_MAX = 5000
 CLEARANCE_STATUSES = ("allow", "hold", "deleted")   # 백엔드 GET /campaigns/{id}/deletion-clearance 의 status 와 같아야 한다
 _A_REQUIRED = ("필수 추출 목록 — 항목마다 field(자유 글 128자까지 · 대소문자 · 앞뒤 공백은 가리지 않는다) · parts(정수 목록 · 없으면 모든 파트) · "
                "states(all · sampled — 기본 all, 모든 상태를 읽은 추출이어야 채워진다). 같은 항목이 둘이면 거절된다.")
-_A_CAMPAIGN_ID = "캠페인 id — create_campaign 응답의 campaign_id(같은 이름으로 다시 만들면 오류 글에 그 id 가 있다)."
+_A_CAMPAIGN_ID = "캠페인 id — create_campaign 응답 · list_campaigns 의 campaign_id."
 # 건강 판정 문턱(DF-03) — 열쇠 · 기본값은 백엔드 campaigns/health.py `DEFAULTS` 와 같아야 한다(test_mcp_tools_contract 가 대조한다)
 HEALTH_THRESHOLD_DEFAULTS = {"energy_ratio_max": 1.05, "hg_over_ie_max": 0.10, "added_mass_pct_max": 0.5, "ke0_rel_tol": 0.10,
                              "contact_energy_min_mJ": -100.0}
@@ -1985,9 +2056,10 @@ async def create_campaign(
     리포트를 보낸다(`report_upload_instructions`) → `campaign_ingest_status` 로 수를 맞춘다. 리포트 한 건을 세션에 바로 들이는 것은
     `ingest_report` 다.
 
-    같은 이름을 이미 썼으면 오류고 그 글에 있던 캠페인의 id 가 있다(id 를 잊었을 때도 이렇게 찾는다 — 캠페인 목록 · 고침 · 지우기
-    도구는 없다). 문턱 · 필수 추출은 나중에 `set_campaign_health_thresholds` · `set_campaign_required_extractions` 로 통째로 바꾼다.
-    필수 추출은 선택이지만 없으면 모든 런의 d3plot 삭제가 보류된다(`campaign_deletion_clearance`). 캠페인은 만든 사람만 본다.
+    같은 이름을 이미 썼으면 오류고 그 글에 있던 캠페인의 id 가 있다(id 를 잊었으면 `list_campaigns` 로 찾는다). 이름 · 과제 같은 설명
+    칸은 나중에 `update_campaign`, 문턱 · 필수 추출은 `set_campaign_health_thresholds` · `set_campaign_required_extractions` 로 통째로
+    바꾼다. 필수 추출은 선택이지만 없으면 모든 런의 d3plot 삭제가 보류된다(`campaign_deletion_clearance`). 캠페인은 만든 사람만 본다
+    (지우기는 `delete_campaign`).
 
     돌려주는 것 — campaign_id · 적은 칸 그대로 · health_thresholds(문턱 묶음 — values · ref · changed · defaults) ·
     required_extractions · created_at."""
@@ -1998,6 +2070,105 @@ async def create_campaign(
         "health_thresholds": health_thresholds, "required_extractions": required_extractions,
     }.items() if v is not None}
     return await _post(ctx, "/campaigns", body)
+
+
+@mcp.tool(annotations=_READ)
+async def list_campaigns(
+    ctx: Context,
+    project: Annotated[str | None, Field(max_length=64, description=(
+        "이 과제명의 캠페인만(선택 · 64자까지) — create_campaign 의 project 와 같은 글만 걸린다. 비우면 모두."))] = None,
+    q: Annotated[str | None, Field(max_length=255, description=(
+        "이름에 이 글이 든 캠페인만(선택 · 255자까지 · 대소문자 무시 · % 와 _ 도 글자 그대로). 비우면 모두."))] = None,
+    limit: Annotated[int, Field(ge=1, le=CAMPAIGNS_LIST_MAX, description=(
+        f"한 번에 받을 캠페인 수(1~{CAMPAIGNS_LIST_MAX} · 기본 50). total 은 이 값과 무관한 전체 수다."))] = 50,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 캠페인 수(0 이상) — offset + limit 이 total 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
+) -> ListCampaignsOut:
+    """내 캠페인 목록을 최근에 만든 것부터 돌려준다 — campaign_id 를 잊었거나 어떤 캠페인이 있는지 볼 때 쓴다.
+
+    한 캠페인의 칸과 상태별 런 수는 `get_campaign`, 런마다의 적재 상태는 `campaign_ingest_status`. 캠페인은 만든 사람만 본다 — 남의
+    캠페인은 목록에 없다. 과제(같은 글) · 이름 일부로 거를 수 있다.
+
+    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수)]."""
+    params: dict = {"limit": limit, "offset": offset}
+    if project:
+        params["project"] = project
+    if q:
+        params["q"] = q
+    return await _get(ctx, "/campaigns", params)
+
+
+@mcp.tool(annotations=_READ)
+async def get_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+) -> GetCampaignOut:
+    """캠페인 하나의 칸(이름 · 과제 · 개발단계 · 해석 칸 · 문턱 · 필수 추출)과 상태별 런 수를 돌려준다.
+
+    고치거나 지우기 전에 무엇인지 확인할 때, 런이 얼마나 들어왔는지 한눈에 볼 때 쓴다. 런마다의 상태 · 거절 까닭은
+    `campaign_ingest_status`, 내 캠페인 목록은 `list_campaigns`. 남의 캠페인 · 없는 캠페인은 오류(찾을 수 없다)다.
+
+    돌려주는 것 — create_campaign 응답의 칸 · counts{listed, pending, received, skipped, rejected, with_report}."""
+    return await _get(ctx, f"/campaigns/{_seg(campaign_id)}")
+
+
+@mcp.tool(annotations=_SET)
+async def update_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+    name: Annotated[str | None, Field(min_length=1, max_length=255, description=(
+        "새 이름(1~255자 · 앞뒤 공백은 떼고 저장한다) — 내 캠페인 안에서 하나뿐이어야 한다. null(기본)이면 그대로 · 이름은 비울 수 "
+        "없다."))] = None,
+    project: Annotated[str | None, Field(max_length=64, description="과제명(64자까지). null(기본)이면 그대로.")] = None,
+    dev_rev: Annotated[Literal[DEV_REV_CODES] | Literal[""] | None, Field(description=(
+        f"개발단계 — {_one_of(DEV_REV_CODES)}. 빈 글은 검사 없이 그대로 둔다. null(기본)이면 그대로."))] = None,
+    analysis_method: Annotated[str | None, Field(max_length=64, description="해석 방법(64자까지). null(기본)이면 그대로.")] = None,
+    analysis_target: Annotated[str | None, Field(max_length=64, description="해석 대상(64자까지). null(기본)이면 그대로.")] = None,
+    doe_strategy: Annotated[str | None, Field(max_length=64, description="DOE 전략(64자까지). null(기본)이면 그대로.")] = None,
+    drop_height_mm: Annotated[float | None, Field(ge=0, description="낙하 높이 mm(0 이상). null(기본)이면 그대로.")] = None,
+    duration_ms: Annotated[float | None, Field(ge=0, description="해석 지속 시간 ms(0 이상). null(기본)이면 그대로.")] = None,
+    thickness_axis: Annotated[Literal[CAMPAIGN_THICKNESS_INPUTS] | None, Field(description=(
+        "두께 축 — X · Y · Z(소문자도 받아 대문자로 저장한다). null(기본)이면 그대로."))] = None,
+    impactor: Annotated[dict | None, Field(description=(
+        "충격자 {mass_g(g), height_mm(mm), ke_mj(mJ)} — 통째로 바뀐다(안 준 열쇠는 null · 모두 0 이상 · 다른 열쇠는 거절). 예 "
+        "{\"mass_g\": 32.5}. null(기본)이면 그대로."))] = None,
+    clear: Annotated[list[Literal[CAMPAIGN_CLEARABLE]] | None, Field(max_length=len(CAMPAIGN_CLEARABLE), description=(
+        f"비울 칸 이름(선택) — {_one_of(CAMPAIGN_CLEARABLE)}. 같은 칸을 값과 함께 주면 거절된다."))] = None,
+) -> UpdateCampaignOut:
+    """캠페인의 설명 칸(이름 · 과제 · 개발단계 · 해석 방법 · 해석 대상 · DOE 전략 · 낙하 높이 · 지속 시간 · 두께 축 · 충격자)을 고친다.
+
+    이름을 잘못 지었거나 과제 · 높이 같은 칸을 바로잡을 때 쓴다. 준 칸만 바꾸고 null 인 칸은 그대로 두며, 비우려면 clear 에 칸 이름을 준다.
+    검사는 create_campaign 과 같다. 문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값은 이 도구가 아니라 `set_campaign_settings`
+    (또는 구역마다 set_campaign_*)다. 바꾼 이름이 내 다른 캠페인과 같으면 오류고 그 글에 그 캠페인의 id 가 있다 — 그때는 아무것도 바뀌지
+    않는다. 바꿀 칸이 하나도 없으면 거절된다. 캠페인 주인만 바꾼다. 덮어쓰기라 같은 값을 다시 보내도 결과가 같다.
+
+    돌려주는 것 — 고친 캠페인 칸(create_campaign 응답과 같은 꼴) · changed(값이 바뀐 칸 이름)."""
+    body = {k: v for k, v in {
+        "name": name, "project": project, "dev_rev": dev_rev, "analysis_method": analysis_method,
+        "analysis_target": analysis_target, "doe_strategy": doe_strategy, "drop_height_mm": drop_height_mm,
+        "duration_ms": duration_ms, "thickness_axis": thickness_axis, "impactor": impactor,
+    }.items() if v is not None}
+    both = sorted(set(body) & set(clear or ()))
+    if both:
+        raise ValueError(f"같은 칸을 값과 함께 비울 수 없다 — {', '.join(both)}")
+    body.update(dict.fromkeys(clear or ()))          # REST 는 null 을 비움으로 읽는다
+    return await _patch(ctx, f"/campaigns/{_seg(campaign_id)}", body)
+
+
+@mcp.tool(annotations=_DELETE)
+async def delete_campaign(
+    campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
+    ctx: Context,
+) -> DeleteCampaignOut:
+    """캠페인과 그 런 목록 · 부품 무리 · 기준값 · 자리를 지운다(되돌릴 수 없다) — 런에 묶였던 리포트는 지우지 않고 남긴다.
+
+    잘못 만든 캠페인 · 다 쓴 캠페인을 정리할 때 쓴다. 지우기 전에 `get_campaign` 으로 무엇인지 확인한다. 리포트 · 세션 · 파일은 그대로
+    남아 캠페인 밖 리포트가 된다 — 런에 실렸던 출처 · 건강 · 추출 · 설정 세대는 런과 함께 사라진다(`report_health` 는 캠페인 없음으로
+    답한다). 이 캠페인을 담은 보고서용 묶음의 판도 남는다(지은 때의 숫자 그대로 · 같은 주소로 다시 짓기는 안 된다). 리포트까지 지우려면
+    `delete_report`. 캠페인 주인만 지운다 — 남의 캠페인 · 없는 캠페인 · 이미 지운 캠페인은 오류(찾을 수 없다)다.
+
+    돌려주는 것 — campaign_id · name · removed{runs, part_groups, criteria, sites, site_metrics} · kept{reports, bundles}."""
+    return await _delete(ctx, f"/campaigns/{_seg(campaign_id)}")
 
 
 @mcp.tool(annotations=_SET)
@@ -2042,7 +2213,7 @@ async def campaign_ingest_status(
         description=f"이 상태의 런만(선택) — {_one_of(CAMPAIGN_STATES)}. 비우면 모두.")] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 수(`counts`)는 이 값과 무관하게 캠페인 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상 · 목록 순서) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignIngestStatusOut:
     """캠페인의 적재 상태 — 목록 수 · 상태별 수 · 런마다 상태 · report_id · 지문(sha256) · 거절 까닭을 본다.
@@ -2106,7 +2277,7 @@ async def campaign_provenance(
         "이 설정 세대의 런만(선택 · 64자까지 · 같은 글만) — 세대 이름은 이 도구의 generations 에 있다. 비우면 모두."))] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 분포 · 수는 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상 · 목록 순서) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignProvenanceOut:
     """캠페인의 런 출처 — 설정 세대별 런 수 · 세대가 섞였는지 · 출처가 빈 런 · 대체된 런과 런마다 출처를 본다.
@@ -2133,7 +2304,7 @@ async def campaign_health_table(
                                                        "통계에 넣는 런만).")] = False,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 머리 줄은 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignHealthTableOut:
     """캠페인의 런 건강 표 — 머리 줄 · 판정에 쓴 문턱 묶음 · 런마다 건강 수치 · 판정 · 제외 까닭을 본다.
@@ -2200,7 +2371,7 @@ async def campaign_deletion_clearance(
         description=f"이 허가 상태의 런만(선택) — {_one_of(CLEARANCE_STATUSES)}. 비우면 모두.")] = None,
     limit: Annotated[int, Field(ge=1, le=CAMPAIGN_RUNS_MAX, description=(
         f"한 번에 받을 런 수(1~{CAMPAIGN_RUNS_MAX} · 기본 200). 머리 줄은 이 값과 무관하게 전체다."))] = 200,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 런 수(0 이상) — offset + limit 이 `matched` 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> CampaignDeletionClearanceOut:
     """캠페인 런마다 d3plot 을 지워도 되는지(삭제 허가)를 본다 — 조회만 한다(지우기는 KooChainRun 이 한다).
@@ -2302,7 +2473,7 @@ async def report_bundle(
         "참이면 숫자 항목(item_key · value · unit · source_path · source)을 쪽으로 싣는다. 기본 거짓 — 항목 없이 머리 · 표 · 그림만."))] = False,
     limit: Annotated[int, Field(ge=1, le=BUNDLE_ITEMS_PAGE_MAX, description=(
         f"한 쪽의 항목 수(1~{BUNDLE_ITEMS_PAGE_MAX} · 기본 1000) — items 가 참일 때만 쓴다."))] = 1000,
-    offset: Annotated[int, Field(ge=0, description=(
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 항목 수(0 이상) — offset + limit 이 items.total 보다 작으면 offset 을 늘려 이어 받는다."))] = 0,
 ) -> ReportBundleOut:
     """묶음의 판 하나를 읽는다 — bundle_id 의 판(기본 마지막 판) 또는 campaign_id 를 담은 묶음 가운데 가장 늦게 지은 판.
@@ -2540,7 +2711,7 @@ async def campaign_angle_table(
     config_generation: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=_A_ANALYSIS_GEN)] = None,
     limit: Annotated[int, Field(ge=1, le=ANALYSIS_ROWS_MAX,
                                 description=f"한 번에 받을 행 수(1~{ANALYSIS_ROWS_MAX} · 기본 1000).")] = 1000,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 행 수(0 이상 · 기본 0) — matched 가 offset + limit 보다 크면 offset 을 "
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 행 수(0 이상 · 기본 0) — matched 가 offset + limit 보다 크면 offset 을 "
                                                    "늘려 이어 받는다.")] = 0,
 ) -> _CampaignAngleTableOut:
     """캠페인의 각도 표 — 넣은 런(전각도 리포트면 케이스)마다 한 행으로 방향 · 범주 · 라벨 · 충격 · 무리별 피크를 준다.
@@ -2608,7 +2779,7 @@ async def campaign_peak_table(
     config_generation: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=_A_ANALYSIS_GEN)] = None,
     limit: Annotated[int, Field(ge=1, le=ANALYSIS_ROWS_MAX,
                                 description=f"한 번에 받을 피크 행 수(1~{ANALYSIS_ROWS_MAX} · 기본 1000).")] = 1000,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 피크 행 수(0 이상 · 기본 0).")] = 0,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 피크 행 수(0 이상 · 기본 0).")] = 0,
 ) -> _CampaignPeakTableOut:
     """캠페인 각도 × 무리마다 지표 하나의 피크 행과, 런의 충격 구간마다의 충격별 행을 한 번에 준다.
 
@@ -3068,19 +3239,31 @@ ReportCaeOut = _shape("ReportCaeOut", {
     "contacts": "접촉 — 칸들과 sides[{part, name …}]",
     "findings": "소견, 심각한 것부터 — 칸들과 about[파트 key]",
     "hotspots": "응력 집중 행",
-    "bridges": "코어 다리 {rule, counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 {error}",
+    "bridges": "코어 다리 {rule(맞추는 규칙 전문), counts, lines, stale, candidates, unmatched, unnamed, drift(있을 때)} — 보기만 깨지면 "
+               "{error}. lines — 선(basis rule · human, relation · src_key · src_label(지금 보이는 이름) · confirmed_label(사람 "
+               "선을 확정할 때 남긴 부르는 글 · 규칙 선은 null) · dst_key · dst_label · dst_active · "
+               "dst_deprecated, rule 이면 matched_by · matched_text(소견 indicates 선은 matched_from — 그 글을 가져온 소견 칸 "
+               "failure_mode · title), human 이면 decided_by · decided_at · note(쓴 사람 · 시스템 "
+               "관리자만 — 그 밖에는 note_hidden) · note_by, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from, dst_state — 코어 "
+               "끝이 살아 있지 않을 때의 처지(merged · moved · gone · hidden · renamed · unknown — 과제 task_state 와 같은 낱말, 살아 "
+               "있으면 null · 그런 사람 선은 남는다 · key 만 바뀐 끝은 받기가 새 key 로 옮긴다 — 그 이름 바뀜을 처음 받기 전에 "
+               "확정한 선만 · 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 그대로)). stale — 가리키던 "
+               "해석 객체가 다시 반입에서 사라진 사람 선(지우지 않는다). candidates — 정확히 하나로 안 맞은 해석 객체와 후보 key · "
+               "까닭(선이 아니다 — 우리 별칭의 끝이 지워졌거나 받은 적 없거나 합친 곳도 살아 있지 않으면 그 끝이 dst_state(그 끝의 "
+               "처지 — 합쳐졌으면 merged, 까닭이 합친 곳과 그 처지를 댄다)와 함께 맨 앞이고 확정할 수 없다). "
+               "unmatched · unnamed — 타입별 key. drift — 저장된 규칙 선이 지금 셈과 다르면 add · drop, 사람 선 "
+               "객체를 부르는 글이 바뀌었으면 renamed",
+    "can_edit_bridges": "부른 사람이 사람 선을 확정 · 지울 수 있나(리포트 주인 · 시스템 관리자 — REST POST · DELETE /reports/{id}/cae/bridges)",
 })
 FindCaePartsOut = _shape("FindCaePartsOut", {
     "items": "파트 판정, 위험한 것부터 — report_id · report_label · kind · project · key · label · part_id · name · material_name · "
              "severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g · worst_g_run_case …",
-    "total": "돌려준 건수(items 길이) — 전체 건수가 아니다",
-    "truncated": "limit 만큼 찼으면 true — 더 있을 수 있다(limit 을 올리거나 거름을 좁힌다)",
+    **_PAGE_FIELDS,
 })
 FindCaeLoadPathsOut = _shape("FindCaeLoadPathsOut", {
     "items": "하중 경로, sort 가 큰 것부터 — report_id · report_label · kind · project · key · label · part_a · part_b · n_runs_engaged · "
              "engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) · work_max(mJ)",
-    "total": "돌려준 건수(items 길이) — 전체 건수가 아니다",
-    "truncated": "limit 만큼 찼으면 true — 더 있을 수 있다(limit 을 올리거나 거름을 좁힌다)",
+    **_PAGE_FIELDS,
 })
 AttachCadOut = _shape("AttachCadOut", {
     "key": "묶음 열쇠",
@@ -3102,6 +3285,10 @@ AttachReportScenarioOut = _shape("AttachReportScenarioOut", {
     "n_cases": "케이스 수",
     "environment": "응답을 낸 서버 환경(dev · prod · unknown)",
 })
+_OUT_IMAGES_USED = ("런마다 실제로 쓴 SIF — `{sif: {kmm · lsdyna · post: [{version, sha256, n_runs}]}, runs: {listed, read}}`. 후처리 "
+                    "예약으로 들어온 리포트에서 런 폴더의 provenance.json 을 읽었을 때만 있고 아니면 null 이다. n_runs 는 읽은 런"
+                    "(runs.read) 가운데 그 SIF 를 쓴 런 수 — 런이 많으면 일부만 읽으니 runs.listed 와 견준다. 노드에 깔린 판"
+                    "(reservation.manifest.images_observed)과 다르다")
 ReportListRow = _shape("ReportListRow", {
     "id": "리포트 id",
     "kind": "리포트 종류(deep · sphere · impact)",
@@ -3117,6 +3304,7 @@ ReportListRow = _shape("ReportListRow", {
     "eng_meta": "과제 · rev · 설계안 수동 메타",
     "n_cases": "케이스 수",
     "created_at": "반입 시각",
+    "images_used": _OUT_IMAGES_USED,
     "environment": "응답을 낸 서버 환경(dev · prod · unknown)",
 })
 ReportBlocksOut = _shape("ReportBlocksOut", {
@@ -3222,8 +3410,9 @@ async def attach_cae_package(
     """후처리 해석 온톨로지 꾸러미(`dynaforge.onto_package`, <리포트 이름>.ontology.json)를 리포트에 싣는다 — 캠페인 수준만 행으로.
 
     리포트를 꾸러미 없이 올렸거나 후처리를 다시 돌려 새 꾸러미가 생겼을 때 쓴다. 리포트를 번들(.zip)로 올리면 같은 폴더 · 같은 이름 줄기의
-    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — null 인 성공 잡도
-    있다). 실렸는지 · 내용은 report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
+    꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — loaded · absent ·
+    no_field · failed · unknown(실렸는지 모른다), 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫은 잡은 그 리포트의 꾸러미 상태). 실렸는지 · 내용은
+    report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
     같은 머신에서만 된다. 리포트 소유자만.
 
     싣는 것은 캠페인 · 파트 판정 · 접촉 · 하중 경로 · 소견 · 응력 집중이다(런 · 파트 응답은 리포트의 케이스가 정본이라 행으로 싣지 않는다).
@@ -3252,20 +3441,21 @@ async def report_cae(report_id: Annotated[str, Field(description=_A_REPORT_ID)],
 
     한 리포트를 캠페인 수준으로 볼 때, 꾸러미가 실렸는지 확인할 때 쓴다. 여러 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths,
     런마다의 값은 report_case · report_part_series, 꾸러미 싣기는 attach_cae_package. 리포트를 읽을 수 있는 사람(소유 · 같은 소속 ·
-    보이는 세션)만.
+    보이는 세션 · 낸 자동 실행)만.
 
     돌려주는 것 — campaign(단위계 · 낙하 높이 · 충돌 속도 …) · parts(위험한 것부터 — 판정 · 최소 안전율 · 최악 응력과 그 런의 case_key ·
     identity) · load_paths(충격량 큰 것부터 — 파트 쌍 · 맞닿은 비율) · contacts(sides — 양쪽 파트) · findings(about) · hotspots · summary
     · bridges. 키는 꾸러미의 상대 키(part/3 · finding/2 · campaign)다. 실은 적이 없으면 loaded=false 와 붙이는 길(why).
 
-    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). lines(basis 가 rule ·
-    human — 코어 끝 key · 이름 · dst_active · dst_deprecated, 부르는 글이 확정 때와 달라진 사람 선은 renamed_from) · stale(가리키던 해석
-    객체가 다시 반입에서 사라진 사람 선 — 지우지 않는다) · candidates(정확히 하나로 안 맞은 것 — 후보 key · 까닭, 선이 아니다) · unmatched
-    · unnamed(타입별 key) · counts · rule(맞추는 규칙 전문) · drift(있을 때만 — 붙인 뒤 거울이 바뀌어 저장된 규칙 선이 지금 셈과 다르면
-    add · drop, 사람 선 객체를 부르는 글이 바뀌었으면 renamed). 규칙 선은 부르는 칸(파트 name · 소견 title · 캠페인 scenario_kind)의 글이
-    살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다. 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
+    bridges — 해석 파트 → 코어 부품(maps_to) · 소견 → 고장모드(indicates) · 캠페인 → 해석 방법(follows_method). 칸(lines · stale ·
+    candidates · drift …)은 결과 꼴의 bridges 설명에 있다. 규칙 선은 부르는 칸(파트 name · 소견 failure_mode, 없으면 title · 캠페인
+    scenario_kind)의 글이 살아 있는 코어 객체 하나와 글자 그대로 맞을 때만 선다(소견의 규칙 선은 그 글을 가져온 칸을 matched_from 에
+    적는다). 사람 선은 다시 붙여도 남고 다대일(파트 · 캠페인)에서는 규칙을 이긴다. 후보를
     사람 선으로 확정하거나 지우는 것은 MCP 도구가 아니라 REST POST · DELETE /reports/{id}/cae/bridges 다(리포트 주인 · 시스템 관리자).
-    다리 보기만 깨지면 bridges 는 {"error": …} 이고 나머지는 그대로 온다."""
+    사람 선의 decided_by(확정한 사람) · note_by(메모를 쓴 사람)는 리포트 주인 · 본인 · 시스템 관리자에게만 이메일 그대로, 같은 소속으로
+    읽는 사람에게는 이름 · 가린 이메일이다. 사람 선의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만 받는다 — 리포트 주인도
+    남의 메모는 note 없이 note_hidden:true 다(쓴 사람이 안 적힌 옛 메모는 관리자만). 다리 보기만 깨지면 bridges 는 {"error": …} 이고
+    나머지는 그대로 온다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/cae")
 
 
@@ -3281,19 +3471,21 @@ async def find_cae_parts(
     project: Annotated[str | None, Field(description=_A_CAE_PROJECT)] = None,
     kind: Annotated[Literal[REPORT_KINDS] | None, Field(description=_A_CAE_KIND)] = None,
     limit: Annotated[int, Field(ge=1, le=CAE_LIMIT_MAX,
-                                description=f"최대 건수(1~{CAE_LIMIT_MAX}) — 위험한 순으로 매긴 뒤 자른다. 기본 100.")] = 100,
+                                description=f"한 쪽의 최대 건수(1~{CAE_LIMIT_MAX}) — 위험한 순으로 매긴 뒤 자른다. 기본 100.")] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 건수(0 이상) — 같은 차례에서 이어 받는다. truncated 가 true 면 offset 을 offset + limit 로 올린다."))] = 0,
 ) -> FindCaePartsOut:
     """리포트를 건너 파트 판정(cae_part)을 위험한 것부터 찾는다 — 판정 · 최소 안전율 · 최악 응력 순으로 매긴 뒤 limit 에서 자른다.
 
     「어느 리포트의 어느 파트가 항복에 가깝나」 처럼 여러 캠페인을 견줄 때 쓴다. 한 리포트 안을 다 볼 때는 report_cae, 리포트 자체를
     조건으로 거르기는 find_reports. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package). 읽을 수 있는 리포트(소유 · 같은
-    소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    소속 · 보이는 세션 · 낸 자동 실행, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key(part/3 꼴) · label 과 파트 칸 — part_id · name ·
     material_name · yield_limit · severity · min_safety_factor · worst_von_mises(MPa) · worst_von_mises_run_case · worst_g ·
-    worst_g_run_case …) · total(돌려준 건수 — 전체 건수가 아니다) · truncated(limit 만큼 찼으면 true — 더 있을 수 있으니 limit 을
-    올리거나 거름을 좁힌다)."""
-    params: dict = {"limit": limit}
+    worst_g_run_case …) · total(거름에 걸린 전체 건수 — 자르기 전) · truncated(이 쪽 뒤에 더 있으면 true — offset 을 올려 이어
+    받는다) · limit · offset."""
+    params: dict = {"limit": limit, "offset": offset}
     for k, v in {"min_severity": min_severity, "max_safety_factor": max_safety_factor,
                  "project": project, "kind": kind}.items():
         if v is not None:
@@ -3312,19 +3504,21 @@ async def find_cae_load_paths(
     project: Annotated[str | None, Field(description=_A_CAE_PROJECT)] = None,
     kind: Annotated[Literal[REPORT_KINDS] | None, Field(description=_A_CAE_KIND)] = None,
     limit: Annotated[int, Field(ge=1, le=CAE_LIMIT_MAX,
-                                description=f"최대 건수(1~{CAE_LIMIT_MAX}) — 정렬 기준으로 매긴 뒤 자른다. 기본 100.")] = 100,
+                                description=f"한 쪽의 최대 건수(1~{CAE_LIMIT_MAX}) — 정렬 기준으로 매긴 뒤 자른다. 기본 100.")] = 100,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 건수(0 이상) — 같은 sort 로 이어 받는다. truncated 가 true 면 offset 을 offset + limit 로 올린다."))] = 0,
 ) -> FindCaeLoadPathsOut:
     """리포트를 건너 하중 경로(하중을 주고받은 파트 쌍, cae_load_path)를 sort 칸이 큰 것부터 찾는다.
 
     「충격이 어디로 흘렀나」 를 캠페인끼리 견줄 때 쓴다. 한 리포트의 경로 전부는 report_cae 의 load_paths, 각도(위치)마다의 접촉 스칼라는
     report_contact_profile, 하중경로 그래프 상세는 report_energy_flow. 해석 온톨로지 꾸러미를 실은 리포트만 나온다(attach_cae_package).
-    읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
+    읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행, 관리자는 전사)의 것만. 거름은 모두 함께 걸린다(AND).
 
     돌려주는 것 — items(항목마다 report_id · report_label · kind · project · key · label 과 경로 칸 — part_a · part_b(파트 key) ·
     n_runs_engaged · engage_ratio · impulse_max(N·s) · impulse_max_run_case · impulse_median · impulse_p90 · peak_force_max(N) ·
-    work_max(mJ)) · total(돌려준 건수 — 전체 건수가 아니다) · truncated(limit 만큼 찼으면 true — 더 있을 수 있다). sort 칸이 빈 경로는
-    뒤로 간다."""
-    params: dict = {"sort": sort, "limit": limit}
+    work_max(mJ)) · total(거름에 걸린 전체 건수 — 자르기 전) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. sort 칸이 빈
+    경로는 뒤로 간다."""
+    params: dict = {"sort": sort, "limit": limit, "offset": offset}
     for k, v in {"min_engage_ratio": min_engage_ratio, "project": project, "kind": kind}.items():
         if v is not None:
             params[k] = v
@@ -3334,22 +3528,29 @@ async def find_cae_load_paths(
 @mcp.tool(annotations=_SET_OUT)
 async def attach_cad(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
-    path: Annotated[str, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 있는 "
-                                           "경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다).")],
     ctx: Context,
+    path: Annotated[str | None, Field(description="fe_cad 묶음 폴더 또는 그 폴더를 묶은 zip 의 경로 — MCP 서버가 도는 머신에서 읽을 수 "
+                                                  "있는 경로. 폴더면 맨 위 파일만 싣는다(하위 폴더는 뺀다). file_id 와 둘 중 하나만.")] = None,
+    file_id: Annotated[int | None, Field(gt=0, description=_A_ATTACH_FILE_ID)] = None,
 ) -> AttachCadOut:
     """StepForge fe_cad 묶음(가중치 · glb — 묶음 폴더 또는 그 폴더를 묶은 zip)을 리포트의 기기 형상으로 붙인다.
 
     묶음 폴더에는 manifest.json · glb · weights.json · weights.bin · parts.json · pairs.json 이 있다. 리포트 화면의 구면 위험도 맵에서
     각도를 골라 「형상 보기」 로 그 기기를 열려면 붙인다. MCP 서버가 `path` 를 읽을 수 있는 같은 머신에서만 된다(upload_local_path 와
-    같다). 해석 온톨로지 꾸러미는 attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는
-    attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
+    같다) — 다른 머신의 묶음은 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 해석 온톨로지 꾸러미는
+    attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는 attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
 
     리포트 하나에 묶음 하나다. 같은 묶음(열쇠 · 파일 sha256 같음)을 다시 붙이면 바꾸는 것이 없고(already=true), 다른 열쇠의 묶음이면
     갈아 끼우고 옛 파일을 지운다. 같은 열쇠인데 파일이 다르면 거절한다. 받는 쪽 검사(파일마다 sha256 · 크기, 열쇠, 가중치 배열, glb 정점
     수, 묶음 파트가 리포트 파트와 겹치는가)에 하나라도 걸리면 통째로 거절한다(전부 아니면 전무).
 
     돌려주는 것 — key(묶음 열쇠) · already · stored(저장한 파일 수) · n_parts · replaced(갈아 끼운 옛 열쇠, 처음이면 null) · warnings."""
+    if (path is None) == (file_id is None):
+        raise RuntimeError("path · file_id 가운데 하나만 준다")
+    if file_id is not None:
+        async with _client() as c:
+            return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", data={"file_id": str(file_id)},
+                                        headers=_forward_headers(ctx)))
     import io as _io
     import os as _os
     import zipfile as _zf
@@ -3410,7 +3611,8 @@ async def list_reports(
     증거로 읽지 말라. 전사 규모의 유사 해석 유무는 corpus_summary · report_corpus(개인 식별 없는 집계)로 물어라.
 
     돌려주는 것 — 행마다 id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · worst_stress(MPa) ·
-    max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · environment. 자르지 않고 전부 준다."""
+    max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · images_used(런마다 실제로 쓴 SIF —
+    find_reports 행과 같은 칸) · environment. 자르지 않고 전부 준다."""
     params = {"kfile_id": kfile_id} if kfile_id is not None else None
     return await _get(ctx, f"/sessions/{_seg(session_id)}/reports", params=params)
 
@@ -3677,6 +3879,7 @@ _ReportSummaryOut = _shape("ReportSummaryOut", {
     "max_severity": f"가장 높은 소견 심각도 — {_one_of(SEVERITIES)}",
     "n_cases": "케이스 수",
     "reservation": "후처리 예약 원장 — 예약으로 들어온 리포트만",
+    "images_used": _OUT_IMAGES_USED,
     "created_at": "반입 시각",
     "environment": "응답을 낸 서버 환경 — dev · prod · unknown",
     "peak_provenance": _OUT_PEAK_PROVENANCE,
@@ -3887,8 +4090,9 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
     summary(전역 최악 롤업) · worst_stress(MPa) · worst_g(G) · max_severity · n_cases · created_at · environment ·
     peak_provenance(피크 출처 — report_extraction 참고). 후처리 예약으로 들어온 리포트면 `reservation` 에 예약 원장 — 잡 키 ·
     해석 조건 · 매니페스트 요약(이미지 출처가 실려 왔으면 `manifest.images` 원본 칸과 `manifest.images_observed` 관측 — get_job 의
-    `external.images` 와 같은 꼴). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
-    소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
+    `external.images` 와 같은 꼴). 런마다 실제로 쓴 SIF 는 `images_used` — find_reports 행과 같은 칸 · 같은 꼴이다(런 폴더의
+    provenance.json 을 못 읽었으면 null). 붙인 렌더 기록은 `renders`, CAD 형상 묶음은 `cad`, 해석 온톨로지 적재 요약은 `ontology` 다.
+    소유자이거나, 같은 소속으로 공유됐거나, 보이는 세션(같은 그룹 · 전사 공개)이나 낸 자동 실행에 든 리포트만 읽힌다(아니면 「찾을 수 없다」)."""
     return await _get(ctx, f"/reports/{_seg(report_id)}")
 
 
@@ -3985,7 +4189,7 @@ async def report_facets(ctx: Context) -> _ReportFacetsOut:
     돌려주는 것 — 칸마다 [{value, count}] 목록이다 — kind · project(수동 메타 과제, 없으면 리포트의 project_name) · dev_rev(개발
     단계 코드) · design_variation(설계안 — find_reports 의 variation) · doe_strategy(방향 컨셉) · scenario_type(조건 종류) ·
     focus(초점 라벨) · max_severity(리포트 최고 심각도) · drop_height(낙하 높이 mm). 값이 null 인 리포트는 세지 않는다. 범위는
-    소유분 · 같은 소속으로 공유된 리포트 · 보이는 세션에 든 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
+    소유분 · 같은 소속으로 공유된 리포트 · 보이는 세션이나 낸 자동 실행에 든 리포트(관리자는 전부)다. 인자도 페이지도 없다."""
     return await _get(ctx, "/reports/facets")
 
 
@@ -4010,7 +4214,8 @@ _A_PEAK_PROV = "피크 출처 표지 — 캠페인 런에서 온 리포트만 �
 
 FindReportsOut = _shape("FindReportsOut", {
     "items": "리포트 행 — id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · "
-             "worst_stress(MPa) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · environment",
+             "worst_stress(MPa) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · images_used(런마다 실제로 쓴 "
+             "SIF — 읽은 런 출처가 없으면 null) · environment",
     "total": "돌려준 행 수(items 의 길이) — 조건에 맞는 전체 수가 아니다",
     "reason": "0 건일 때 까닭 글(도구 실패가 아니라 맞는 리포트가 없다는 뜻). 있으면 null",
     "truncated": "true 면 limit 에서 잘렸을 수 있다 — 다음 쪽은 없으니 조건을 좁혀 다시 부른다",
@@ -4057,7 +4262,10 @@ ReportEnergyFlowOut = _shape("ReportEnergyFlowOut", {
     "n_flows": "sphere · impact — 하중경로 상세가 실린 케이스 수",
     "energy_flow": "sphere · impact — 하중경로 그래프(form · impactor_ke_* · energy_dissipated · propagation_order · nodes · "
                    "edges · form_note)",
-    "detail_note": "생성기가 상세를 일부 케이스에만 실었다는 글", "available_case_keys": "상세가 있는 케이스(200 개까지)",
+    "detail_note": "생성기가 상세를 일부 케이스에만 실었다는 글",
+    "available_case_keys": "물은 케이스에 상세가 없을 때 — 상세가 있는 케이스(이름 차례로 offset 부터 200 개)",
+    "available_case_keys_total": "상세가 있는 케이스 전체 수(n_flows 와 같다)",
+    "available_case_keys_truncated": "available_case_keys 뒤에 더 있으면 true — offset 을 200 올려 다시 부른다",
     "note": "값이 없을 때 까닭",
 })
 ReportGeometryOut = _shape("ReportGeometryOut", {
@@ -4142,7 +4350,7 @@ async def find_reports(
                                 description=f"최대 건수(1~{FIND_LIMIT_MAX}) · 기본 100. 결과가 이만큼이면 truncated:true — "
                                             "더 있을 수 있다(다음 쪽은 없다 — 조건을 좁혀라).")] = 100,
 ) -> FindReportsOut:
-    """조건으로 리포트를 찾는다 — 내 것 + 같은 소속으로 공유된 것 + 보이는 세션(같은 그룹 · 전사 공개)에 든 것(관리자는 전사)을 서버(SQL)가
+    """조건으로 리포트를 찾는다 — 내 것 + 같은 소속으로 공유된 것 + 보이는 세션(같은 그룹 · 전사 공개) · 낸 자동 실행에 든 것(관리자는 전사)을 서버(SQL)가
     걸러 한 쪽만 준다.
 
     리포트 id 를 모를 때 맨 먼저 쓴다. 어떤 과제 · 개발 단계 · 설계안 · 방향 컨셉 · 초점 · 조건 종류 · 높이가 있는지는 report_facets 로
@@ -4151,7 +4359,9 @@ async def find_reports(
     report_findings(소견)로 간다.
 
     돌려주는 것 — `{items, total, reason, truncated}`. items 는 리포트 행(id · kind · label · project_name · drop_height ·
-    worst_stress · max_severity · n_cases · eng_meta · created_at …)이고 total 은 돌려준 행 수다(조건에 맞는 전체 수가 아니다).
+    worst_stress · max_severity · n_cases · eng_meta · created_at · images_used …)이고 total 은 돌려준 행 수다(조건에 맞는 전체 수가
+    아니다). images_used 는 런마다 실제로 쓴 SIF — 역할(kmm · lsdyna · post)마다 version · sha256 · n_runs 와 읽은 런 수(runs)다.
+    후처리 예약이 런 폴더의 provenance.json 을 읽은 리포트에만 있고 아니면 null 이다(report_summary 와 같은 칸).
     0 건이어도 빈 봉투(`items:[]` · `total:0` · `reason`)를 준다 — 도구 실패가 아니라 「이 조건에 맞는 리포트가 없다」 는 뜻이다.
     한 번에 limit 건까지이고 다음 쪽은 없다 — `truncated:true` 면 잘렸을 수 있으니 조건을 좁히거나 sort · order 를 바꿔 다시 부른다."""
     params: dict = {"sort": sort, "order": order, "limit": limit}
@@ -4327,6 +4537,9 @@ async def report_energy_flow(
     case_key: Annotated[str | None, Field(description="케이스 열쇠(sphere 는 각도 폴더 · impact 는 위치 id) — "
                                                       "report_worst_cases 의 case_key. 비우면(빈 글 포함) 상세가 실린 첫 "
                                                       "케이스. deep 은 보지 않는다.")] = None,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "물은 case_key 에 상세가 없을 때 싣는 available_case_keys 의 쪽 시작(0 이상 · 한 쪽 200 개) — "
+        "available_case_keys_truncated 가 true 면 200 을 더해 다시 부른다. 상세가 있으면 보지 않는다."))] = 0,
 ) -> ReportEnergyFlowOut:
     """에너지 · 접촉 상세를 원본 리포트에서 다시 읽어 준다 — deep 은 에너지 밸런스 · 접촉력, sphere · impact 는 한 케이스의 하중경로 그래프다.
 
@@ -4335,12 +4548,12 @@ async def report_energy_flow(
     sphere · impact — `energy_flow`(nodes 파트별 에너지 · edges 접촉마다 peak_force · total_work · total_impulse · confidence ·
     propagation_order) · `flow_case_key`(실제로 쓴 케이스) · `n_flows`. case_key 를 비우면 첫 케이스를 쓰고 flow_case_key 로 알린다.
     상세는 생성기가 상위 각도(위치)에만 싣는다 — 없는 케이스를 물으면 다른 케이스로 떨어지지 않고 energy_flow:null 과
-    `detail_note` · `available_case_keys`(200 개까지) · `note` 가 온다. HTML 압축본이면 빠진 칸(원해상도 피크 등)을
-    `energy_flow.form_note` 가 말한다.
+    `detail_note` · `available_case_keys`(상세가 있는 케이스 — offset 부터 한 쪽 200 개) · `available_case_keys_total` ·
+    `available_case_keys_truncated` · `note` 가 온다. HTML 압축본이면 빠진 칸(원해상도 피크 등)을 `energy_flow.form_note` 가 말한다.
 
     전 각도의 파트쌍 접촉력은 report_contact_profile, 파트별 에너지 시간이력은 report_part_energy 다."""
-    params = {"case_key": case_key} if case_key else None
-    return await _get(ctx, f"/reports/{_seg(report_id)}/energy", params=params)
+    params = {k: v for k, v in (("case_key", case_key), ("offset", offset)) if v}
+    return await _get(ctx, f"/reports/{_seg(report_id)}/energy", params=params or None)
 
 
 @mcp.tool(annotations=_READ)
@@ -4532,8 +4745,9 @@ ListTasksOut = _shape("ListTasksOut", {
 TaskRevisionsOut = _shape("TaskRevisionsOut", {
     "task": "물은 과제명",
     "task_found": "거울에 있는 과제거나 개정이 있으면 true — false 면 모르는 과제",
-    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by · "
-                 "decided_at · model · supersedes(앞 판 key) · reports(읽을 수 있는 리포트 id)",
+    "revisions": "판(rev_seq 순) — key(<과제명>@<code>) · code · phase · round · rev_seq · rev_source · status · decided_by(확정한 "
+                 "사람 — 본인 · 시스템 관리자만 이메일, 그 밖에는 이름 · 가린 이메일) · decided_at · model · supersedes(앞 판 key) · "
+                 "reports(읽을 수 있는 리포트 id)",
     "scope": "all(시스템 관리자 — 리포트 전부) · readable(읽을 수 있는 리포트만)",
     "reason": "unknown_task — task_found 가 false 일 때만",
     "hint": "모르는 과제일 때 다음 할 일",
@@ -4549,11 +4763,13 @@ ReportRevisionOut = _shape("ReportRevisionOut", {
     "task_state": "그 과제의 허브 처지 {key, state(active · deprecated · merged · moved · gone · hidden · renamed · unknown), into · "
                   "moved_to …} — 과제가 "
                   "없으면 null",
-    "mismatch": "수동 메타와 이어진 판의 어긋남 {kind(differs · renamed · merged · eng_meta_missing), linked, eng_meta, said} — 없으면 null",
+    "mismatch": "수동 메타(없으면 리포트에 박힌 과제명)와 이어진 판의 어긋남 {kind(differs · renamed · merged · eng_meta_missing — 둘 다 "
+                "비었다), linked, eng_meta, said} — 없으면 null",
     "candidates": "개정 코드 후보 — code · source · evidence · valid(false 면 why) · phase · round · rev_seq",
     "task_candidates": "과제가 하나로 안 풀렸을 때의 과제 후보와 근거",
     "ambiguous": "글자 그대로 맞는 과제가 둘 이상이면 true(잇지 않았다)",
-    "alias_missing": "끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null",
+    "alias_missing": "따라갈 곳 없이(지워짐 · 받은 적 없음 · 옮김) 끝(과제)이 거울에 없는 사람의 별칭이 가리키는 key — 없으면 null. "
+                     "그 끝은 task_candidates 에 까닭과 함께 온다(합쳐진 과제는 합친 곳으로 따라가 여기 오지 않는다)",
 })
 SetReportRevisionOut = _shape("SetReportRevisionOut", {
     "ok": "확정했으면 true",
@@ -4602,7 +4818,8 @@ OntologyObjectOut = _shape("OntologyObjectOut", {
 })
 PlanTaskLinksOut = _shape("PlanTaskLinksOut", {
     "scope": "all(시스템 관리자 — 리포트 전부) · readable(읽을 수 있는 리포트만)",
-    "counts": "reports · reports_without_a_name · strings(자유 문자열 전체 수) · links · proposal · unmatched(판정한 문자열 기준) · unlinked",
+    "counts": "reports · reports_without_a_name · strings(자유 문자열 전체 수) · links · proposal · unmatched(판정한 문자열 기준) · unlinked · "
+              "kept_merged(붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 적용 · 자동 잇기가 그대로 둘 리포트 수 — 적용이 내는 수와 같은 판정)",
     "plan": "자유 문자열별 판정(문자열 정렬 순) — free · reports · n_reports · codes · task_key · how · verdict(links · proposal · "
             "unmatched) · candidates · ambiguous · alias_missing · unlinked",
     "reports_without_a_name": "과제 이름조차 없는 리포트 id",
@@ -4641,14 +4858,11 @@ RemoveTaskAliasOut = _shape("RemoveTaskAliasOut", {
     "was": "가리키던 과제명",
     "detail": "덧붙임 글",
 })
-RecipeSearchRow = _shape("RecipeSearchRow", {
-    "name": "레시피 이름",
-    "domain": "영역(report)",
-    "registered": "등록 판이 있으면 true",
-    "current_version": "등록 판 번호 — 없으면 null",
-    "meta": "title · question · when_to_use · kinds · needs · inputs · params · tags",
-    "useful_count": "등록 판에 붙은 '쓸모 있었다' 평가 수",
-    "has_draft": "내가 올린 초안 · 후보가 있으면 true",
+RecipeSearchOut = _shape("RecipeSearchOut", {
+    "items": "이 쪽의 레시피(등록 판 먼저 · '쓸모 있었다' 많은 것부터 · 같으면 이름) — 행마다 name · domain(report) · registered(등록 "
+             "판이 있으면 true) · current_version(없으면 null) · meta(title · question · when_to_use · kinds · needs · inputs · params · "
+             "tags) · useful_count · has_draft(내가 올린 초안 · 후보가 있으면 true).",
+    **_PAGE_FIELDS,
 })
 RecipeGetOut = _shape("RecipeGetOut", {
     "name": "레시피 이름",
@@ -4657,6 +4871,9 @@ RecipeGetOut = _shape("RecipeGetOut", {
     "current_version": "등록 판 번호 — 없으면 null",
     "deprecated_at": "내린 때 — 안 내렸으면 null",
     "deprecated_reason": "내린 까닭",
+    "deprecated": "내렸으면 true — 내린 레시피도 이름으로는 그대로 돈다",
+    "replaced_by": "내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null",
+    "warning": "내린 레시피면 경고 한 문장(대신 쓸 레시피 포함) — 안 내렸으면 없다",
     "versions": "판(새 것부터) — version · status(draft · candidate · registered · superseded) · meta · checks · gate · code(볼 수 없으면 "
                 "null) · created_at · registered_at",
 })
@@ -4670,6 +4887,9 @@ RecipeRunOut = _shape("RecipeRunOut", {
     "error": "실패 까닭 — 성공이면 null",
     "sandbox": "샌드박스 층 정보",
     "elapsed_ms": "실행 시간(ms)",
+    "deprecated": "내린 레시피를 돌렸으면 true — 그래도 돈다(재현용)",
+    "replaced_by": "내린 레시피의 대신 쓸 레시피 이름 — 없으면 null",
+    "warning": "내린 레시피면 경고 한 문장 — 안 내렸으면 null",
     "hint": "다음 할 일",
 })
 RecipeProposeOut = _shape("RecipeProposeOut", {
@@ -4697,6 +4917,7 @@ RecipeDeprecateOut = _shape("RecipeDeprecateOut", {
     "name": "레시피 이름",
     "deprecated": "내렸으면 true",
     "reason": "남긴 까닭",
+    "replaced_by": "대신 쓸 레시피 이름 — 안 적었으면 null",
 })
 
 
@@ -4739,9 +4960,10 @@ async def task_revisions(task_key: Annotated[str, Field(description=_A_TASK_KEY)
     어느 판인지는 report_revision 이다. 판끼리 리포트를 파트별로 견주려면 여기서 얻은 id 를 compare_reports 로 넘긴다.
     돌려주는 것 — `task` · `task_found` · `revisions[]`(key `<과제명>@<code>` · code · phase · round · rev_seq · rev_source(manual 이면
     사람이 확정한 판) · decided_by · decided_at · model · supersedes · reports) · `scope`. 상한 · 페이지 없이 전부 온다.
+    decided_by(확정한 사람)는 본인 · 시스템 관리자에게만 이메일 그대로이고, 그 밖에는 이름 · 가린 이메일(`k***@도메인`)이다.
     ★`task_found:false`(reason `unknown_task`)면 정본에 그 과제가 없다 — 개정이 0 인 것과 다르다. 과제코드를 넣었을 수 있으니
     list_tasks 로 과제명을 먼저 찾는다.
-    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션)만 온다 — `scope` 가 readable 이면 전사 수가
+    ★판은 다 보이지만 판마다 리포트는 읽을 수 있는 것(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만 온다 — `scope` 가 readable 이면 전사 수가
     아니다(시스템
     관리자는 all)."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/revisions")
@@ -4768,7 +4990,8 @@ async def report_revision(
       renamed · unknown.
     - `candidates` — 개정 코드 후보와 근거(`valid:false` 도 버리지 않고 보인다). `ambiguous:true` 면 글자 그대로 맞는 과제가 둘 이상이라
       잇지 않았다(`task_candidates`). 그만 쓴 과제는 살아 있는 과제가 하나도 안 맞을 때만 센다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어 그 별칭으로는 잇지 않았다(remove_task_alias 로 떼고 다시 붙인다).
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 지워졌거나 받은 적 없거나 옮겨져 그 별칭으로는 잇지 않았다(그 끝은
+      `task_candidates` 에 까닭과 함께 온다 · remove_task_alias 로 떼고 다시 붙인다). 합쳐진 과제는 합친 곳으로 따라간다.
     - `unlinked` — 사람이 연결을 끊은 기록 `{by, at, was}` — 자동 잇기가 다시 잇지 않는다."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/revision",
                       {"task_key": task_key} if task_key else None)
@@ -4818,7 +5041,9 @@ async def ontology_sync_state(ctx: Context) -> OntologySyncStateOut:
       타입을 넓히는 것은 박스 설정 KOORM_SP_CORE_TYPES 다.
     - `object_states` 는 타입별 활성 · 그만 씀 · 사용 안 함 건수, `merged_waiting` 은 관리자에게 알린 과제(합쳐짐 · 다른 타입으로 옮겨짐) 수다.
     ★시스템 관리자에게만 오는 것 — 오류 원문(`last_run.problems` · `last_run.error` · 타입 줄의 `last_error`), 받기 뒤 과제 잇기
-    결과 `last_run.counts.task_links`(리포트 전부를 센 것 — `skipped: off` 면 그때 과제·개정 기능이 꺼져 잇지 않았다), 층 2 반영의
+    결과 `last_run.counts.task_links`(리포트 전부를 센 것 — `skipped: off` 면 그때 과제·개정 기능이 꺼져 잇지 않았고,
+    `skipped: reflect_deferred` 면 층 2 반영이 이름 바뀜 옮기기를 미뤘거나 반영이 깨져 그 회차를 건너뛰었다 — 미룬 것은 다음 받기가 옮긴
+    뒤, 깨진 것은 반영이 고쳐진 뒤 잇는다), 층 2 반영의
     예외 · 못 옮긴 앞 판 줄 · 옮긴 리포트 수. 일반 사용자에게는 빈 목록 · null 이고 `last_run.counts.reflected` 에는 반영 수(renamed ·
     revisions · collapsed · aliases · models · merged_waiting · deferred)만 온다."""
     return await _get(ctx, "/ontology/sync")
@@ -4847,7 +5072,7 @@ async def ontology_find(
                                                              "inactive(사용 안 함 — 사라짐 · 합쳐짐).")] = "all",
     limit: Annotated[int, Field(ge=1, le=ONTO_FIND_LIMIT_MAX,
                                 description=f"한 페이지의 최대 객체 수(1~{ONTO_FIND_LIMIT_MAX}). 기본 100.")] = 100,
-    offset: Annotated[int, Field(ge=0, description="건너뛸 객체 수(0 이상) — 다음 페이지는 앞 offset + 받은 수. 기본 0(처음부터).")] = 0,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description="건너뛸 객체 수(0 이상) — 다음 페이지는 앞 offset + 받은 수. 기본 0(처음부터).")] = 0,
 ) -> OntologyFindOut:
     """받은 한 타입의 객체를 key · 이름 일부로 찾는다 — 페이지(limit · offset)로 넘긴다.
 
@@ -4879,7 +5104,10 @@ async def ontology_object(
     ★허브가 바꾼 옛 식별자로 물으면 `object:null` 과 `renamed_to`(지금 key)가 온다 — 「없다」 가 아니다. 받은 적이 없는 key 는
     거절된다(HTTP 404).
     ★끝이 리포트인 선(개정에 달린 리포트)은 읽을 수 있는 리포트만 보인다 — `scope` 가 readable 이면 전부가 아니다(시스템 관리자는
-    all). 선 수에 상한 · 페이지는 없다."""
+    all). 선 수에 상한 · 페이지는 없다.
+    ★개정(dev_revision)의 사람 칸 — decided_by · note_by(메모를 쓴 사람)와 옮긴 기록(moves[].by)은 본인 · 시스템 관리자만 이메일
+    그대로(그 밖에는 이름 · 가린 이메일). 판의 메모(note)는 그 메모를 쓴 사람(note_by) · 시스템 관리자만, 옮긴 기록의 관리자 메모는 누른
+    관리자 · 시스템 관리자만 본다(그 밖에는 note 가 빠지고 note_hidden · why_hidden 이 true). 쓴 사람이 안 적힌 옛 메모는 관리자만."""
     return await _get(ctx, f"/ontology/objects/{_seg(type_slug)}/{_seg_key(key)}")
 
 
@@ -4900,14 +5128,17 @@ async def plan_task_links(
     - verdict `links`(붙는다)는 글자 그대로 맞는 원천(과제명 · 과제코드 · 옛 과제명 · 사람이 붙인 별칭 · 허브 별칭)이 과제 하나로
       모일 때만이다. 엇갈리면(`ambiguous:true`) `proposal`(후보 있음), 없으면 `unmatched`. 그만 쓴(deprecated) 과제는 살아 있는
       과제가 하나도 안 맞을 때만 센다 — 하나면 잇고 여럿이면 못 붙임이다. 짐작으로 붙이지 마라.
-    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트는 옮기지 않는다) — 그래서 대개 이미
+    - `links` 는 허브 받기 뒤 · 리포트 반입 뒤 스스로 이어진다(사람이 손으로 확정한 리포트 · 이어진 판의 과제를 허브가 합쳤거나 다른
+      타입으로 옮긴 리포트는 옮기지 않는다 — 합친 것은 관리자가 합친 과제 옮기기로, 옮긴 것은 그쪽 과제로 다시 확정) — 그래서 대개 이미
       이어져 있다. 반입 · 수동 메타 고침(update_report_meta)도 같은 판정을 따르고, 허브가 모르는 이름만 글자 그대로의 판에
       이어져 있다가 허브가 그 과제를 내거나 사람이 별칭을 붙인 뒤 자동 잇기가 옮긴다.
-    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 합쳐짐 · 받은 적 없음) 그 별칭으로는 잇지 않았다.
-      `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다).
-    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
-    아니다). 시스템
-    관리자는 전부다(`all`)."""
+    - `alias_missing` — 사람이 붙인 별칭의 끝(과제)이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은
+      까닭과 함께 후보로 온다(저절로 잇지 않는다). 합쳐진 과제의 이름 · 그 과제를 가리키는 별칭은 합친 곳으로 따라간다 — 아직 안 이은
+      리포트만이다.
+      `unlinked` · `counts.unlinked` — 사람이 연결을 끊은 리포트(자동 잇기 · 일괄 적용이 건너뛴다). `counts.kept_merged` — 붙는 것인데
+      위 까닭(합침 · 옮김)으로 그대로 둘 리포트 수(적용의 `kept_merged` 와 같은 판정).
+    ★일반 사용자는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만 들고 수도 그것으로 센다(`scope: readable` — 전사 수가
+    아니다). 시스템 관리자는 전부다(`all`)."""
     # ⚠`{"limit": None}` 을 넘기면 httpx 가 `limit=` 를 빈 값으로 보내고 `int` 쿼리가
     #   **422 로 거절한다**(실측 — 기본 호출이 그래서 깨져 있었다). 키를 아예 뺀다.
     return await _get(ctx, "/ontology/task-links", {"limit": limit} if limit > 0 else None)
@@ -4926,7 +5157,7 @@ async def compare_task_revisions(task_key: Annotated[str, Field(description=_A_T
     ★안 잰 것은 `null` 이고 0 이 아니다 — 0 으로 읽으면 「쟀는데 0」 이 된다. `d_worst_stress` 는 앞 판과 양쪽에 값이 있을 때만
     수이고 아니면 null 이다.
     ★`measured_from` 은 그 판의 몇 건에서 최악값을 모았는지다 — 한 건과 열 건의 최악값은 같은 뜻이 아니다.
-    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 ·
+    ★리포트 줄 · 수치는 읽을 수 있는 리포트(소유 · 같은 소속 · 보이는 세션 · 낸 자동 실행)만으로 센다 — 판은 다 보인다(`scope`: all 시스템 관리자 ·
     readable).
     `task_found:false`(reason `unknown_task`)면 정본에 없는 과제다 — list_tasks 로 과제명을 찾는다."""
     return await _get(ctx, f"/ontology/tasks/{_seg_key(task_key)}/compare")
@@ -4954,8 +5185,8 @@ async def clear_report_unlink(report_id: Annotated[str, Field(description=_A_OWN
 
     unlink_report_revision 을 되돌릴 때 쓴다. 특정 판에 바로 이으려면 set_report_revision 이 낫다(기록도 함께 지운다).
     지운 뒤 그 리포트 하나의 자동 잇기를 바로 한 번 돈다 — 과제명 · 과제코드 · 별칭이 글자 그대로 과제 하나로 풀리고 개정 코드가
-    있으면 지금 이어진다(`task_links`). 허브가 모르는 이름은 지금 이어지지 않는다(세기만 한다) — 글자 그대로의 선은 project 나
-    dev_rev 를 주는 다음 메타 저장(update_report_meta) 때 다시 생긴다.
+    있으면 지금 이어진다(`task_links`). 그래도 선이 없으면 반입 · 메타 고침과 같은 잇기를 한 번 돈다 — 허브가 모르는 이름은 끊기 전처럼
+    글자 그대로의 판에 지금 이어진다(`task_links` 는 자동 잇기의 수 그대로라 그 이름은 못 붙임으로 센다 — 선은 report_revision 으로 본다).
     돌려주는 것 — `was`(기록에 있던 개정 key) · `detail` · `task_links`(이 리포트의 자동 잇기 결과 — 기능 꺼짐 · 잠금이면 `skipped`,
     실패면 `error`). 기록이 없으면 거절된다(HTTP 409 `not_unlinked` — 조용히 성공하지 않는다). 기록은 report_revision 의
     `unlinked` 로 본다."""
@@ -4978,8 +5209,9 @@ async def confirm_task_alias(
     한 번 붙이면 다음 자동 잇기(허브 받기 뒤 · 리포트 반입 뒤)부터 그 이름의 리포트가 그 과제에 이어진다. 단 다른 정확 일치(과제명 ·
     과제코드 · 옛 과제명 · 허브 별칭 · 같은 이름)가 다른 과제를 가리키면 엇갈림이라 잇지 않고 후보로 남는다(`ambiguous` — 그만 쓴
     과제는 살아 있는 과제를 막지 못한다).
-    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing`) — 그 과제가 거울에 오면 자동
-    잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로 본다(합쳐 없어진 과제는 따라가지 않는다).
+    붙인 과제가 거울에 없으면(받기 전 · 허브에서 지워짐) 그 별칭으로는 잇지 않는다(`alias_missing` — 그 끝은 까닭과 함께 후보로 온다)
+    — 그 과제가 거울에 오면 자동 잇기가 옮긴다. 허브가 이름을 바꾼 옛 과제명에 붙였으면 지금 이름의 과제로, 합쳐 없어진 과제면 합친
+    곳으로 본다.
     한 문자열은 한 과제만 가리킨다 — 다른 과제에 붙어 있으면 거절된다(HTTP 409 `already_bound` — 먼저 뗀다). 같은 과제에 다시
     붙이면 새 행 없이 붙인 사람 · 메모만 고친다.
     돌려주는 것 — `ok` · `alias` · `key`."""
@@ -5014,18 +5246,20 @@ async def recipe_search(
                                            "모두. 다른 값은 거절되지 않고 빈 목록이 된다.")] = "",
     tag: Annotated[str, Field(description="태그 — meta.tags 에 글자 그대로 든 레시피만. 비우면 모두.")] = "",
     limit: Annotated[int, Field(ge=1, le=RECIPE_SEARCH_LIMIT_MAX,
-                                description=f"돌려줄 최대 레시피 수(1~{RECIPE_SEARCH_LIMIT_MAX}). 기본 50.")] = 50,
-) -> list[RecipeSearchRow]:
+                                description=f"한 쪽의 최대 레시피 수(1~{RECIPE_SEARCH_LIMIT_MAX}). 기본 50. total 은 이 값과 무관한 "
+                                            "전체 수다.")] = 50,
+    offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
+        "건너뛸 레시피 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+) -> RecipeSearchOut:
     """쌓인 레시피(빌드 없이 쌓이는 분석 함수)를 검색어 · 종류 · 태그로 찾는다 — 분석 · 비교 코드를 쓰기 전에 먼저 본다.
 
     등록된 레시피와 내가 올린 초안 · 후보가 온다(내려진 것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
     것부터다. 쓸 만한 게 있으면 recipe_get 으로 코드 · 인자를 보고 recipe_run, 없으면 직접 분석하고 효과를 보면 recipe_propose 로
     올린다.
-    돌려주는 것 — 목록(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
-    params) · useful_count · has_draft).
-    ★limit 에서 조용히 잘린다 — 전체 수 · 잘림 표시가 없다. 받은 수가 limit 과 같으면 더 있을 수 있으니 q · kind · tag 로
-    좁히거나 limit 을 올린다."""
-    params = {"q": q, "kind": kind, "tag": tag, "limit": limit}
+    돌려주는 것 — items(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
+    params) · useful_count · has_draft) · total(걸린 전체 수) · truncated(이 쪽 뒤에 더 있으면 true — offset 을 올리거나 q · kind ·
+    tag 로 좁힌다) · limit · offset."""
+    params = {"q": q, "kind": kind, "tag": tag, "limit": limit, "offset": offset}
     return await _get(ctx, "/recipes", params={k: v for k, v in params.items() if v != ""})
 
 
@@ -5036,7 +5270,8 @@ async def recipe_get(name: Annotated[str, Field(description=_A_RECIPE_NAME)], ct
     recipe_run 전에 무엇을 하는지, 어떤 params 를 받는지 본다(`versions[].meta.params` 와 코드의 `params.get(...)`). 찾기는
     recipe_search.
     돌려주는 것 — `name` · `domain` · `origin`(platform 이 플랫폼에서 올림 · git 씨앗 · 내보낸 파일) · `current_version`(등록 판 —
-    없으면 null) · `deprecated_at` · `deprecated_reason` · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
+    없으면 null) · `deprecated_at` · `deprecated_reason` · `deprecated`(내렸으면 true — 그래도 돈다) · `replaced_by`(대신 쓸 레시피) ·
+    `warning`(내렸을 때만) · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
     후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 · 앞 판 호환) · gate(등록 근거) · code ·
     created_at · registered_at).
     ★코드는 등록 · 물러난 판과 내가 올린 판만 보인다 — 남의 초안 · 후보는 `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
@@ -5066,7 +5301,8 @@ async def recipe_run(
     recipe_search · recipe_get 으로 고른 레시피를 돌릴 때 쓴다. 결과가 쓸모 있었으면 recipe_evaluate 로 평가를 남겨라 — 그래야 그
     판이 등록 관문(recipe_register)에 걸린다. 부를 때마다 새 실행 · 새 잡이 생긴다.
     돌려주는 것 — `run_id` · `job_id` · `status`(queued · running · succeeded · failed) · `result` · `result_truncated` ·
-    `output_file_id` · `error` · `sandbox` · `elapsed_ms` · `hint`. 결과 전체는 세션 산출 파일(output_file_id — download_result)에 있고,
+    `output_file_id` · `error` · `sandbox` · `elapsed_ms` · `deprecated` · `replaced_by` · `warning`(내린 레시피도 재현용으로 돌고
+    경고를 싣는다 — 새 분석이면 replaced_by 를 쓴다) · `hint`. 결과 전체는 세션 산출 파일(output_file_id — download_result)에 있고,
     크면(기본 256 KB 넘음) `result` 에는 안내만 오고 `result_truncated:true` 다.
     ★wait_sec 안에 안 끝나면 그때 상태(queued · running)로 돌아온다 — 잡은 계속 돈다. get_job(job_id) 로 상태를, 끝난 뒤
     get_job_outputs · download_result 로 결과 파일을 본다. 도구 호출 기한에 걸려 run_id 를 못 받았으면 list_session_jobs 로 잡을 찾는다.
@@ -5088,6 +5324,7 @@ async def recipe_run(
         "result": last.get("result"), "result_truncated": last.get("result_truncated"),
         "output_file_id": last.get("output_file_id"), "error": last.get("error"),
         "sandbox": last.get("sandbox"), "elapsed_ms": last.get("elapsed_ms"),
+        "deprecated": bool(sub.get("deprecated")), "replaced_by": sub.get("replaced_by"), "warning": sub.get("warning"),
         "hint": "쓸모 있었으면 recipe_evaluate(run_id, useful=true, note=...) 로 근거를 남겨라",
     }
 
@@ -5162,16 +5399,82 @@ async def recipe_deprecate(
     reason: Annotated[str, Field(description="내리는 까닭(틀린 결과 · 더 나은 레시피로 대체 등) — recipe_get 의 deprecated_reason 으로 "
                                              "남는다. 최대 1000자.")],
     ctx: Context,
+    replaced_by: Annotated[str | None, Field(max_length=64, description="대신 쓸 레시피 이름 — 있는 · 안 내린 레시피여야 한다(아니면 "
+                                                                        "거절). 이름으로 부른 recipe_get · recipe_run 의 경고에 실린다. "
+                                                                        "비우면 없음.")] = None,
 ) -> RecipeDeprecateOut:
     """레시피를 내린다(올린 사람 · 시스템 관리자) — recipe_search 에서 빠지고 판 기록은 남는다.
 
     틀린 결과를 내거나 더 나은 레시피로 바뀌었을 때 쓴다. 판 하나가 아니라 레시피 전체를 내린다 — 코드만 고치려면 recipe_propose 로
     새 판을 올려 recipe_register 로 등록한다(앞 판은 물러난다). 왜 내리는지 reason 에 남긴다. 되살리는 도구는 없다.
-    ★검색에서만 빠진다 — 이름을 아는 사람의 recipe_get · recipe_run 은 막지 않는다.
-    돌려주는 것 — `name` · `deprecated` · `reason`."""
-    return await _post(ctx, f"/recipes/{_seg(name)}/deprecate", {"reason": reason})
+    ★검색에서만 빠진다 — 이름을 아는 사람의 recipe_get · recipe_run 은 재현성을 위해 그대로 돌고 deprecated · replaced_by ·
+    warning 을 싣는다.
+    돌려주는 것 — `name` · `deprecated` · `reason` · `replaced_by`."""
+    body = {"reason": reason}
+    if replaced_by:
+        body["replaced_by"] = replaced_by
+    return await _post(ctx, f"/recipes/{_seg(name)}/deprecate", body)
 
 
+
+
+# ── 바뀐 것 목록(포털 공통 계약 R1) — 게이트웨이가 커서로 묻고 io.modelcontextprotocol/events 로 다시 낸다 ─────────────────────
+# 사건 이름 · 쪽 상한은 백엔드 changes/services.py `EVENTS` · `LIMIT_MAX` 와 같아야 한다(test_mcp_tools_contract 가 대조한다)
+CHANGE_EVENTS = ("dynaforge.session.created", "dynaforge.file.uploaded", "dynaforge.job.finished", "dynaforge.report.ingested",
+                 "dynaforge.campaign_run.ingested", "dynaforge.auto_run.finished", "dynaforge.recipe_run.finished")
+CHANGES_LIMIT_MAX = 500
+ListChangesOut = _shape("ListChangesOut", {
+    "events": ("사건 줄(시각 · 이름 · id 오름) — [{event, at(ISO 8601), id, session_id(없으면 null), 요약 칸}]. 요약 칸 — "
+               "session.created: name · file.uploaded: filename · size_bytes · job.finished: operation · status · report.ingested: "
+               "kind · label · campaign_run.ingested: campaign_id · run_key · report_id · auto_run.finished: state · profile · report_id · "
+               "recipe_run.finished: status · recipe · version. 게이트웨이 서비스 계정에는 요약 칸이 없다(머리 칸 넷만)."),
+    "next_cursor": "다음 호출의 cursor — 사건이 없으면 받은 cursor 그대로(cursor 없이 불렀는데 사건이 없으면 null).",
+    "truncated": "true 면 이 쪽 뒤에 사건이 더 있다 — next_cursor 로 곧바로 이어 받는다.",
+    "held_back_since": ("미룬 사건이 있으면 울타리 시각(ISO 8601) — 아직 열린 쓰기가 끝나지 않아 이 시각 이후의 사건은 다음 호출에 온다. "
+                        "next_cursor 는 이 시각을 넘지 않는다. 미룬 것이 없으면 null."),
+    "held_back": "미룬 까닭 글(열린 트랜잭션 · 방금 적힌 것 · 시작을 볼 수 없는 DB 세션). 미룬 것이 없으면 null.",
+    "environment": "응답을 낸 서버 환경 — dev · prod · unknown.",
+})
+
+
+@mcp.tool(annotations=_READ)
+async def list_changes(
+    ctx: Context,
+    cursor: Annotated[str | None, Field(max_length=512, description=(
+        "앞 호출의 next_cursor 를 그대로(불투명 글 · 512자까지). 비우면 since 부터, since 도 비우면 맨 처음부터 읽는다."))] = None,
+    since: Annotated[str | None, Field(max_length=64, description=(
+        "이 시각 이후(같은 시각 포함)의 사건만(선택) — ISO 8601 꼴 YYYY-MM-DDThh:mm:ssZ(시간대가 없으면 UTC로 읽는다). cursor 와 함께 "
+        "주면 둘 다 건다."))] = None,
+    kinds: Annotated[list[Literal[CHANGE_EVENTS]] | None, Field(max_length=len(CHANGE_EVENTS), description=(
+        f"이 사건만(선택 · 비우면 모두) — {_one_of(CHANGE_EVENTS)}. 거르기를 바꿔도 같은 cursor 로 이어 받을 수 있다."))] = None,
+    limit: Annotated[int, Field(ge=1, le=CHANGES_LIMIT_MAX, description=(
+        f"한 쪽의 최대 사건 수(1~{CHANGES_LIMIT_MAX} · 기본 100). truncated 가 true 면 next_cursor 로 이어 받는다."))] = 100,
+) -> ListChangesOut:
+    """DynaForge 에서 바뀐 것(새 세션 · 올린 파일 · 끝난 잡 · 들인 리포트 · 캠페인 런 반입 · 끝난 자동 실행 · 끝난 레시피 실행)을 시각 차례로 돌려준다.
+
+    언제 — 마지막으로 본 뒤 무엇이 생겼는지 물을 때 주기적으로 부른다. 첫 호출은 cursor 없이(since 로 시작 시각을 줄 수 있다), 다음은
+    앞 응답의 next_cursor 를 그대로 준다. 사건 하나의 자세한 것은 그 대상의 도구 — get_session · get_job · report_summary ·
+    get_campaign · campaign_ingest_status · auto_status · recipe_get. 자동 파이프라인이 다시 해석할 덱을 고르는 것은 auto_changes 다.
+
+    돌려주는 것 — events[{event, at, id, session_id, 요약 칸}] · next_cursor · truncated · held_back_since · held_back. 차례는 (시각 · 이름 ·
+    id) 오름이라 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 사건 이름은 dynaforge.<대상>.<일> 꼴이다. 다시 받은 캠페인 런은
+    같은 (event, id) 가 새 at 으로 다시 오므로 겹침은 (event, id, at) 으로 거른다.
+    늦게 커밋되는 쓰기(큰 덱 검사 · 리포트 반입)도 빠지지 않는다 — 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면
+    다음 호출에 낸다. 미뤘으면 held_back_since(그 시각)와 held_back(까닭)이 실리고 next_cursor 는 그 시각을 넘지 않는다 — 같은 cursor
+    로 잠시 뒤 다시 부른다.
+
+    시야 — 부른 사람이 그 대상을 읽을 수 있는 사건만 나온다(세션 · 파일 · 잡 · 리포트는 공개 범위와 리포트 읽기 규칙, 캠페인 런 · 자동
+    실행은 주인 것, 레시피 실행은 돌린 사람 · 시스템 관리자는 모두). 게이트웨이 서비스 계정은 모든 사건을 보되 머리 칸(event · at · id ·
+    session_id)만 받는다 — 내용은 사용자 신원으로 그 대상의 도구를 다시 부른다. 지워진 대상의 사건은 나오지 않는다. 틀린 cursor 는
+    오류다. 읽기만 한다. 결과는 부를 때마다 바뀐다 — 같은 인자로 불러도 캐시한 응답을 돌려주면 안 된다(must not be cached)."""
+    params: dict = {"limit": limit}
+    if cursor:
+        params["cursor"] = cursor
+    if since:
+        params["since"] = since
+    if kinds:
+        params["kinds"] = ",".join(dict.fromkeys(kinds))
+    return await _get(ctx, "/changes", params)
 
 
 # ── 자동 파이프라인(포털 계약 v1.1 — 계획 docs/01-plan/features/auto-pipeline-1127.plan.md) ─────────────────────
@@ -5239,6 +5542,8 @@ _A_SUBJECT = ("무엇에 대한 일인가 — auto_changes 가 준 subject 그�
 _A_PROFILE = "auto_profiles 의 profile id(예 fullangle_162 · fullangle_26)."
 _A_UPSTREAM = "앞 해석 단계의 결과 봉투 {단계 id: 봉투}(선택) — 전각도 낙하는 쓰지 않는다."
 _A_RUN_REF = "auto_submit 이 돌려준 run_ref."
+_A_AUTO_CAMPAIGN = ("판정에 쓸 DynaForge 캠페인 id(list_campaigns 의 id) — 주면 그 캠페인의 기준값 묶음(set_campaign_criteria)으로 "
+                    "auto_result 의 verdict 를 pass · fail 로 낸다. 비우면 기준 없이 verdict unknown. 만든 사람 · 서비스 계정만 쓸 수 있다.")
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5249,8 +5554,9 @@ async def auto_profiles(ctx: Context) -> CallToolResult:
 
     돌려주는 것 — app_version · service_identity(제출 계정이 정해졌나 — false 면 포털이 막힘으로 세운다) · profiles[] — id
     (fullangle_162 · fullangle_26 — Fibonacci 162 · 26 방향, 높이 · 바닥 · 시간은 stcx 제출 op 기본값) · title · inputs(덱 하나 필수) ·
-    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(null — 판정 기준이
-    아직 없어 auto_result 의 verdict 는 늘 unknown) · outputs(metrics · artifacts).
+    cost{cores(방향 수 × 각도당 코어 — 대략치), minutes(null), cluster: stcx} · sync(false — 늘 비동기) · criteria_source(판정 기준의
+    출처 글 — auto_check · auto_submit 에 campaign_id 를 주면 그 캠페인의 기준값, 안 주면 기준 없이 verdict unknown) ·
+    outputs(verdict · metrics · artifacts).
 
     실패는 isError 와 {error, detail} JSON. 읽기만 한다."""
     return await _auto_call(ctx, "GET", "/auto/profiles")
@@ -5262,6 +5568,7 @@ async def auto_check(
     subject: Annotated[dict, Field(description=_A_SUBJECT)],
     profile: Annotated[str, Field(description=_A_PROFILE)],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 이 세션을 지금 낼 수 있는지 본다 — 아무것도 바꾸지 않는다.
 
@@ -5269,10 +5576,12 @@ async def auto_check(
 
     돌려주는 것 — ready · missing[{kind, name?, why}] · inputs. kind 는 project_key · revision(세션의 과제 · 단계 칸이 비었다 —
     update_session 으로 넣는다) · input(세션 없음 · 덱이 정확히 하나가 아님 · 덱에 *INCLUDE) · infra(stcx 꺼짐 · 클러스터 공유 폴더가 아직
-    준비 전) · permission(제출 계정 없음). ready 면 inputs 가 이번에 낼 덱(이름 · sha256)이다.
+    준비 전) · permission(제출 계정 없음) · campaign(campaign_id 의 캠페인이 없거나 못 본다). ready 면 inputs 가 이번에 낼 덱(이름 ·
+    sha256)이다.
 
     실패는 isError 와 {error, detail} JSON(모르는 profile 은 bad_profile). 본문이 커서 POST 로 보내지만 읽기만 한다."""
-    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream})
+    return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream,
+                                                               "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_SUBMIT)
@@ -5283,17 +5592,24 @@ async def auto_submit(
     idem_key: Annotated[str, Field(description="포털이 만든 64자 소문자 16진수 — 같은 값으로 다시 부르면 새로 내지 않고 같은 run_ref 를 "
                                                "created false 로 돌려준다.")],
     upstream: Annotated[dict | None, Field(description=_A_UPSTREAM)] = None,
+    campaign_id: Annotated[str | None, Field(min_length=1, max_length=26, description=_A_AUTO_CAMPAIGN)] = None,
 ) -> CallToolResult:
     """자동 파이프라인으로 전각도 낙하 해석을 낸다 — 세션 덱을 stcx 클러스터에 제출하고 결과 리포트까지 run_ref 하나로 묶는다.
 
     언제 — auto_check 가 ready 일 때. 세션 덱을 실행 세션(제출 계정 소유)에 복사해 stcx 에 내고, Slurm 잡 번호가 서면 후처리 예약을 걸어
     sphere 리포트 반입까지 이어 간다. 진행은 auto_status, 끝난 결과는 auto_result, 아직 내기 전이면 auto_cancel.
 
-    돌려주는 것 — run_ref · state(queued) · created. 같은 idem_key 로 다시 부르면 새로 내지 않고 같은 run_ref 를 created false 로 준다.
+    돌려주는 것 — run_ref · state(queued) · created. 같은 idem_key 로 다시 부르면 새로 내지 않고 같은 run_ref 를 created false 로 준다 —
+    다른 인자(subject · profile · campaign_id)가 달라도 처음 낸 실행 그대로다(판정 캠페인도 처음 것 · 다시 확인하지 않는다). 판정 캠페인을
+    바꾸려면 새 idem_key 로 낸다.
     갖춰지지 않았으면 내지 않고 isError 와 {error: not_ready, detail, missing}(auto_check 의 missing 과 같다). 그 밖의 실패도 isError 와
-    {error, detail} JSON."""
+    {error, detail} JSON.
+
+    stcx 권한 관문(plat:smarttwin — run_operation 이 보는 것)은 거치지 않는다 — 제출 계정(서비스 신원) 명의로 내므로 관문 스위치가
+    켜져 있어도 막지 않는다."""
     return await _auto_call(ctx, "POST", "/auto/submit",
-                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream})
+                            body={"subject": subject, "profile": profile, "idem_key": idem_key, "upstream": upstream,
+                                  "campaign_id": campaign_id})
 
 
 @mcp.tool(annotations=_AUTO_RO)
@@ -5314,9 +5630,11 @@ async def auto_result(ctx: Context, run_ref: Annotated[str, Field(description=_A
 
     언제 — auto_status 가 done 일 때. 숫자를 더 깊이 볼 때는 report_id 로 report_summary · report_part_risk 를 연다.
 
-    돌려주는 것 — run_ref · subject · profile · app_version · verdict(늘 unknown — 판정 기준이 아직 없다) · metrics(sphere 리포트의 최대
-    응력 MPa · 최대 가속도 G — 단위계를 알 때만, 모르면 빼고 notes 에 까닭 · 끝난 각도 수 · 실패한 각도 수) · figures([]) · artifacts(결과
-    폴더 · 리포트) · inputs(낸 덱 · sha256) · notes · finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
+    돌려주는 것 — run_ref · subject · profile · app_version · verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 — 하나라도 넘으면
+    fail · 모두 재어 안 넘으면 pass · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source(기준 출처 글 또는 null) ·
+    metrics(기준마다 「축:대상」 값 · limit · limit_source · verdict, 그리고 sphere 리포트의 최대 응력 MPa · 최대 가속도 G — 단위계를 알 때만
+    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · figures([]) · artifacts(결과 폴더) · inputs(낸 덱 · sha256) · notes ·
+    finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
     return await _auto_call(ctx, "GET", f"/auto/runs/{_seg(run_ref)}/result")
 
 

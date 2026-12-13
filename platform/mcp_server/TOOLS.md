@@ -21,7 +21,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 세션
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `list_sessions` | — | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` · 최신 200개까지 |
+| `list_sessions` | limit?, offset? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) |
 | `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
 | `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
 | `update_session` | session_id, name?, description?, task_key?, dev_rev?, visibility? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) · 공개 범위(visibility) |
@@ -43,9 +43,9 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 실행 / Job
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id |
-| `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
-| `list_session_jobs` | session_id | GET /sessions/{id}/jobs | 세션의 Job 이력 |
+| `run_operation` | session_id, operation, args | POST /sessions/{id}/jobs | 오퍼레이션 실행(비동기 Job) → job_id. stcx 로 나가는 op(stcx_fullangle_drop)은 권한 관문 스위치(`KOORM_STCX_REQUIRE_PLAT` — 기본 꺼짐)가 켜지면 게이트웨이가 서명한 `plat:smarttwin` 이 없을 때 403 `{error: plat_required, job_id}`(막은 기록은 실패한 잡) · 후처리 예약(postprocess)과 자동 파이프라인(`auto_submit`)은 관문 밖(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
+| `get_job` | job_id, include_logs? | GET /jobs/{id} (+/logs) | Job 상태/exit_code/산출, 옵션으로 로그. 외부 잡(stcx · 후처리 예약)이면 `external` 요약 — `{kind, cluster_state, ontology: {state, why?}}`(가린 꼴 · 원본 external_ref 는 안 나간다 · `ontology.state` 는 다섯 — `loaded` · `absent` · `no_field` · `failed`(안 실렸다) · `unknown`(굳히다 깨지고 다시 읽지 못했거나 꾸러미 단계가 끝나기 전 · 그사이 끊겨 실렸는지 모른다 — `report_cae` 로 확인) — 반입한 잡은 반입과 같은 커밋에 이 칸을 싣는다 · 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫은 잡은 그 리포트의 꾸러미 상태 — 실렸으면 `loaded`(+ sha256), 아니면 `unknown`(이 잡은 매니페스트를 받지 않아 꾸러미가 있었는지 모른다 · 12-03)) · 반입한 후처리 예약이면 `task_links`(반입 뒤 과제 잇기의 결과 — 업로드 · 반입 응답의 `task_links` 와 같은 꼴을 같은 가림으로 · 12-03, 예전엔 DB 에서만) · 매니페스트가 이미지 출처를 실어 왔으면 `images`(리포트를 만든 노드의 post SIF · 매니페스트 노드에 깔려 있던 pre SIF — 배포 상태) |
+| `list_session_jobs` | session_id, limit?, offset? | GET /sessions/{id}/jobs | 세션의 Job 이력 — 최신순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~500 · 기본 100) |
 | `cancel_job` | job_id | POST /jobs/{id}/cancel | 대기/실행 중 Job 취소 |
 | `get_job_outputs` | job_id | GET /jobs/{id}/outputs | Job이 만든 산출 파일 목록 |
 | `mesh_section_figure` | session_id, file_id, axis?, at?, compare_file_id?, mode?, isotropic?, width?, height? | POST /sessions/{id}/jobs (section) + 폴링 + 매니페스트 | 격자를 평면으로 잘라 **단면 SVG** 와 그 매니페스트를 한 번에. 그림은 **이미지 블록**(PNG, 크면 JPEG — 폭 1500px 안팎·256KB 이하 목표)으로도 온다(`figure_png`, 못 만들면 `figure_png_error`). 그림의 요지는 **숫자로** 함께 준다(축과 고른 까닭·맞은 파트 수·ε 비킴·확대 배율·최소피처와 px·파트별 두께와 출처). 다각형은 **돌려주지 않는다**(286k 요소 덱의 단면 JSON 이 455KB 다) |
@@ -69,9 +69,9 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `ingest_report` | session_id, filename, html_content, kind?, label?, scenario_content?, kfile_id?, project?, dev_rev?, variation?, doe?, focus?, base64_encoded? | POST /sessions/{id}/reports | 리포트 HTML 인제스트(문자열 — 소용량). 대용량은 REST intake. project(없으면 리포트에 박힌 과제 이름) · dev_rev 가 있으면 반입 때 개정에 이어진다 — 자동 잇기와 **같은 판정**이다(11-12). 이름이 허브 과제 하나로 풀리면 그 과제의 판에(`rule`), 허브 과제와 맞는데 하나로 정해지지 않으면 잇지 않고, 허브가 모르는 이름만 글자 그대로의 판에(`eng_meta`). 응답 `task_links` — 반입 뒤 과제 잇기가 센 수(SRC-09 — 이름이 허브 과제 하나로 풀려 반입 때 이어졌으면 `already` 1 이고 `linked` 는 그 뒤에 새로 잇거나 옮긴 수다. `candidates`(고를 후보가 있다) · `unmatched`(없다)는 하나로 풀리지 않은 이름의 수고 선이 있는지와 따로다 — 허브가 모르는 이름은 글자 그대로 이어진 채, 하나로 정해지지 않은 이름은 잇지 않은 채 센다(선은 `report_revision` 의 `linked`). 기능이 꺼져 있으면 `skipped: off` — 그때도 반입 때 잇기는 돌지만 위 판정을 따르지 않는다(거울에 허브 과제가 남아 있어도 어느 이름이든 예전처럼 글자 그대로의 판에 `eng_meta` 로 — 허브가 바꾼 옛 과제명만 지금 과제명으로 푼다). 나중에 켜면 받기 뒤 자동 잇기 · 일괄 적용이 하나로 풀리는 이름의 그 선을 판정대로 옮긴다) |
 | `report_upload_instructions` | project?, filename? | (안내 전용) | 로컬 리포트+K파일 업로드용 REST intake 명령(kr_ PAT curl)을 준다 — MCP 로 GB 못 나름 |
 | — (REST 전용) | file, kfile?, scenario?, session_id?/session_name?, kind?, project?, … (multipart, .gz 가능) | POST /reports/intake | **원샷 반입** — (세션 생성/지정)+K파일+리포트+scenario 를 한 호출로. 대용량은 여기로. 반입 때 개정 잇기 · 응답 `task_links` 는 `ingest_report` 줄과 같다(SRC-09 — 자동 잇기와 같은 판정 · 이름이 허브 과제 하나로 풀려 반입 때 이어졌으면 `already` · `candidates` · `unmatched` 는 선이 있는지와 따로다 · 기능이 꺼져 있으면 `skipped: off` — 그때 반입 때 잇기는 판정 없이 글자 그대로 잇는다) |
-| `list_reports` | session_id, kfile_id? | GET /sessions/{id}/reports | 세션의 리포트 목록(kfile_id=그 K에 매달린 것만) |
+| `list_reports` | session_id, kfile_id? | GET /sessions/{id}/reports | 세션의 리포트 목록(kfile_id=그 K에 매달린 것만) · 행마다 `images_used`(find_reports 와 같은 칸) |
 | `report_facets` | — | GET /reports/facets | 검색 facet — 어떤 kind·과제·rev·방향컨셉·초점·심각도·높이가 있나 + 건수(먼저 '뭐가 있나') |
-| `find_reports` | kind?·project?·dev_rev?·variation?·doe?·focus?·doe_strategy?·scenario_type?·drop_height?·severity?·min_worst_stress?·min_worst_g?·has_part?·q?·since/until?·session_id?·kfile_id?·external_job_key?·sort·order·limit | GET /reports | 조건으로 리포트 검색(전 세션, 서버 다축 필터). 목표→리포트 특정 |
+| `find_reports` | kind?·project?·dev_rev?·variation?·doe?·focus?·doe_strategy?·scenario_type?·drop_height?·severity?·min_worst_stress?·min_worst_g?·has_part?·q?·since/until?·session_id?·kfile_id?·external_job_key?·sort·order·limit | GET /reports | 조건으로 리포트 검색(전 세션, 서버 다축 필터). 목표→리포트 특정 · 행마다 `images_used`(런마다 실제로 쓴 SIF — 역할 kmm · lsdyna · post 마다 version · sha256 · n_runs 와 runs{listed, read}. 7-1 반입이 런 폴더의 provenance.json 을 읽었을 때만, 아니면 null) |
 | `report_query` | report_id, part_id?·category?·angle_name?·near_roll/pitch+angle_tol_deg?(yaw 무시)·metric?·min/max_value?·sort·limit | GET /reports/{id}/query | 리포트 내부 fact 드릴다운(부품×각도×물리량×값, 서버 필터) |
 | `report_blocks` | report_id | GET /reports/{id}/blocks | 임베드 블록 **전수** 목록 — 이름·형태·크기·`read_by_parser`(정규화가 아직 해석 안 하는 것도 다 보인다) |
 | `report_block` | report_id, name, path?·limit?·max_bytes? | GET /reports/{id}/blocks/{name} | 블록 하나(또는 `a.b.0.c` 하위) — 무엇이든 끝까지 되짚는다. 크면 잘라서 **잘랐다고 말한다** |
@@ -83,17 +83,17 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `report_image` | report_id, case_key?·path?·role | (media + 파일 다운로드) | ★결과 이미지를 **그림으로** 돌려준다 — 모델이 실제로 보고 판단한다. 그림 앞에 출처 한 줄(report·case·file_id·sha256·path) |
 | `report_compare` | report_id, case_keys[], metrics?·max_images? | (cases + media) | ★케이스 여러 개를 **지표 표 + 이미지**로 한 번에 비교 — 리포트 쓸 때 쓴다. 장수 상한, 넘으면 **뺀 수를 말한다**. 이미지마다 출처 한 줄(report·case·file_id·sha256·path) |
 | `report_angle_stats` | report_id, metric?·part_id?·category?/angle_name?/near_lon+near_lat+tol_deg?·top_parts? | GET /reports/{id}/angle-stats | 특정 각도군 표준 통계(분포 n/mean/std/CoV/백분위/IQR/최악 + 부품별 위험·민감도). available_metrics 자동 감지 |
-| `update_report_meta` | report_id, label?·project?·dev_rev?·variation?·doe?·focus?·kfile_id? | PATCH /reports/{id} | 과제명·rev·초점·K파일 링크 수동 설정(""=삭제). project 나 dev_rev 를 주면 **기계가 이은** 개정 연결이 따라간다 — 자동 잇기와 **같은 판정**이다(11-12). 이름이 허브 과제 하나로 풀리면 그 과제의 판으로(이미 거기면 그대로), 허브 과제와 맞는데 하나로 정해지지 않으면 어디로도 가지 않고(있던 연결은 그대로다 — 그 연결이 메타 글자와 다른 판이면 `report_revision` 의 `mismatch` 가 말하고, 메타 글자 그대로의 판이면 `mismatch` 는 비어 있다 — 그때는 `ambiguous` · `task_candidates` · `plan_task_links` 의 그 이름 줄로 본다), 허브가 모르는 이름이면 글자 그대로의 판으로 간다. 과제·개정 기능이 꺼져 있으면 판정을 따르지 않고 어느 이름이든 글자 그대로의 판으로 간다(거울에 허브 과제가 남아 있어도). 사람이 손으로 확정한 연결 · 사람이 끊은 리포트는 그대로(메타만 저장), 설계안 · DOE 만 고치면 연결을 보지 않는다. 응답은 연결이 어떻게 됐는지 싣지 않는다 — `report_revision` 으로 확인한다 |
+| `update_report_meta` | report_id, label?·project?·dev_rev?·variation?·doe?·focus?·kfile_id? | PATCH /reports/{id} | 과제명·rev·초점·K파일 링크 수동 설정(""=삭제). project 나 dev_rev 를 주면 **기계가 이은** 개정 연결이 따라간다 — 자동 잇기와 **같은 판정**이다(11-12). 이름이 허브 과제 하나로 풀리면 그 과제의 판으로(이미 거기면 그대로), 허브 과제와 맞는데 하나로 정해지지 않으면 어디로도 가지 않고(있던 연결은 그대로다 — 그 연결이 메타 글자와 다른 판이면 `report_revision` 의 `mismatch` 가 말하고, 메타 글자 그대로의 판이면 `mismatch` 는 비어 있다 — 그때는 `ambiguous` · `task_candidates` · `plan_task_links` 의 그 이름 줄로 본다), 허브가 모르는 이름이면 글자 그대로의 판으로 간다. 과제·개정 기능이 꺼져 있으면 판정을 따르지 않고 어느 이름이든 글자 그대로의 판으로 간다(거울에 허브 과제가 남아 있어도). 사람이 손으로 확정한 연결 · 사람이 끊은 리포트 · 허브가 합쳤거나 옮긴 과제의 판에 이어진 연결은 그대로(메타만 저장 — 합쳐진 과제명도 새로 잇는 리포트만 합친 곳으로, 12-03), 설계안 · DOE 만 고치면 연결을 보지 않는다. 응답은 연결이 어떻게 됐는지 싣지 않는다 — `report_revision` 으로 확인한다 |
 | `attach_report_scenario` | report_id, scenario_content | POST /reports/{id}/scenario | 시뮬 조건 scenario.json 첨부 — 요약 캐시 + K파일 자동매칭 |
-| `attach_render` | report_id, path(결과 폴더 또는 zip) | POST /reports/{id}/renders | SceneForge 렌더 결과(C-11)를 리포트 미디어에 **더한다** — render_id 멱등 · sha256 · 크기 전부 맞아야(전부 아니면 전무) · 실패한 렌더는 기록만 · 소유자만 |
-| `attach_cad` | report_id, path(fe_cad 묶음 폴더 또는 zip) | POST /reports/{id}/cad | StepForge fe_cad 묶음(C-6 가중치 · C-7 glb)을 리포트의 형상으로 붙인다 — 리포트 하나에 하나 · 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움 · sha256 · 크기 · 열쇠 · 가중치 배열 · glb 정점 · 파트 겹침 전부 맞아야(전부 아니면 전무) · 소유자만. 붙이면 맵에서 「형상 보기」 |
-| `report_summary` | report_id | GET /reports/{id} | kind·과제메타·scenario·sim_params·parts·findings·전역 최악·검색축 · 7-1 반입이면 `reservation`(예약 원장 · 매니페스트 요약 · 이미지 출처) |
+| `attach_render` | report_id, path?(결과 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/renders | SceneForge 렌더 결과(C-11)를 리포트 미디어에 **더한다** — render_id 멱등 · sha256 · 크기 전부 맞아야(전부 아니면 전무) · 실패한 렌더는 기록만 · 소유자만 |
+| `attach_cad` | report_id, path?(fe_cad 묶음 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/cad | StepForge fe_cad 묶음(C-6 가중치 · C-7 glb)을 리포트의 형상으로 붙인다 — 리포트 하나에 하나 · 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움 · sha256 · 크기 · 열쇠 · 가중치 배열 · glb 정점 · 파트 겹침 전부 맞아야(전부 아니면 전무) · 소유자만. 붙이면 맵에서 「형상 보기」 |
+| `report_summary` | report_id | GET /reports/{id} | kind·과제메타·scenario·sim_params·parts·findings·전역 최악·검색축 · 7-1 반입이면 `reservation`(예약 원장 · 매니페스트 요약 · 이미지 출처) · `images_used`(런마다 실제로 쓴 SIF — find_reports 행과 같은 꼴) |
 | `report_worst_cases` | report_id, metric?, top_n? | GET /reports/{id}/cases | 최악 케이스 랭킹(sphere=방향, impact=위치, deep=단건) |
 | `report_part_risk` | report_id, part_id? | GET /reports/{id}/parts | 파트별 최악값·발생 케이스·최소 안전율 |
 | `report_case` | report_id, case_key | GET /reports/{id}/cases/{key} | 한 케이스 상세(파트별 메트릭) |
 | `report_directional` | report_id, part_id? | GET /reports/{id}/directional | 방향 범주(sphere 면/엣지/코너, impact F1~F6)별 최악 응력·G |
 | `report_scatter` | report_id, metric?, part_id? | GET /reports/{id}/scatter | 방향 섭동 산포(sphere) — 26방향별 mean/std/CoV/최악 + 민감도 |
-| `report_energy_flow` | report_id, case_key? | GET /reports/{id}/energy | deep=에너지밸런스·접촉력·Newton-3, sphere/impact=하중경로 그래프(엣지 peak_force·total_work·total_impulse). 상세는 **상위 각도에만** — 없는 케이스는 null + 까닭(다른 각도로 안 떨어진다) · `flow_case_key` |
+| `report_energy_flow` | report_id, case_key?, offset? | GET /reports/{id}/energy | deep=에너지밸런스·접촉력·Newton-3, sphere/impact=하중경로 그래프(엣지 peak_force·total_work·total_impulse). 상세는 **상위 각도에만** — 없는 케이스는 null + 까닭(다른 각도로 안 떨어진다) · `available_case_keys`(offset 부터 200 개) · `available_case_keys_total` · `available_case_keys_truncated` · `flow_case_key` |
 | `report_part_energy` | report_id, part_id? | GET /reports/{id}/part-energy | 파트별 에너지(내부 IE·운동 KE) 시계열(deep matsum, 있을 때) |
 | `report_part_series` | report_id, case_key, part_id | GET /reports/{id}/cases/{key}/series | 케이스·파트 시계열(응력/변형률/G/변위, 다운샘플) |
 | `report_geometry` | report_id | GET /reports/{id}/geometry | impact 디바이스 외곽선+파트 footprint(XY)+z범위 — 부품 위치 시각화 |
@@ -108,7 +108,11 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런의 마지막 시도 결과 · `report_id` 는 그 런이 가진 리포트다.
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `create_campaign` | name, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, health_thresholds?, required_extractions? | POST /campaigns | 캠페인을 만든다. 같은 이름을 이미 썼으면 오류(409) — 글에 있던 캠페인의 id 가 있다. 만든 사람만 본다(목록 · 고침 · 지우기는 없다) |
+| `create_campaign` | name, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, health_thresholds?, required_extractions? | POST /campaigns | 캠페인을 만든다. 같은 이름을 이미 썼으면 오류(409) — 글에 있던 캠페인의 id 가 있다. 만든 사람만 본다(목록 · 하나 · 고침 · 지우기는 아래 네 도구) |
+| `list_campaigns` | project?, q?, limit?, offset? | GET /campaigns | 내 캠페인 목록(최근에 만든 것부터) — total · 쪽(limit 1~200 · 기본 50) · 줄마다 만들기 칸 + runs_listed. 과제(같은 글) · 이름 일부(대소문자 무시)로 거른다 |
+| `get_campaign` | campaign_id | GET /campaigns/{id} | 캠페인 하나 — 만들기 칸 + 상태별 런 수(`counts` — 적재 상태와 같은 셈) |
+| `update_campaign` | campaign_id, name?, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, clear? | PATCH /campaigns/{id} | 설명 칸을 고친다 — 준 칸만 · `clear` 의 칸은 비운다(REST 는 null) · 검사는 만들기와 같다 · 같은 이름은 409(그 id · 아무것도 안 바뀐다) · `changed`. 설정 구역은 `set_campaign_settings` |
+| `delete_campaign` | campaign_id | DELETE /campaigns/{id} | 캠페인 · 런 목록 · 무리 · 기준값 · 자리(지표)를 지운다 — **런에 묶였던 리포트 · 세션 · 파일과 묶음 판은 남긴다**(캠페인 밖 리포트가 된다 · 런의 출처 · 건강 · 추출은 함께 사라진다). `removed` · `kept` 수. 주인만 · 다시 지우면 404 |
 | `ingest_campaign_manifest` | campaign_id, runs[]({run_key, doe?, pitch?, roll?, provenance?, config_generation?, superseded_by?, health?, extraction?}) | POST /campaigns/{id}/runs | 런 목록을 올린다 — 새 run_key 는 pending 으로 더하고, 있는 것은 상태 · 리포트를 둔 채 보낸 칸만 맞춘다(객체 칸은 통째로 · null 은 비운다). 한 요청 5,000 런까지 · 한 요청 안 겹친 run_key 는 거절 · 런을 빼는 길은 없다 · superseded_by 는 같은 캠페인의 다른 run_key(자기 자신 · 고리는 거절) · provenance · health · extraction 안의 모르는 열쇠는 거절 |
 | `set_campaign_health_thresholds` | campaign_id, energy_ratio_max?, hg_over_ie_max?, added_mass_pct_max?, ke0_rel_tol?, contact_energy_min_mJ? | PUT /campaigns/{id}/health-thresholds | 건강 판정 문턱을 바꾼다 — 안 준 열쇠는 기본값(1.05 · 0.10 · 0.5 % · 0.10 · −100 mJ). 판정은 읽을 때 세므로 곧바로 든다 |
 | `campaign_provenance` | campaign_id, config_generation?, limit?, offset? | GET /campaigns/{id}/provenance | 설정 세대별 런 수 · `mixed_config` · 출처가 빈 런 수 · 대체된 런 수 · 런마다 출처 |
@@ -152,17 +156,17 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `list_tasks` | q?·limit?·project? | GET /ontology/tasks | 허브 과제 목록. `q` 는 key(과제명)·task_code(과제코드)·**별칭**(허브 `properties.aliases` · 우리 별칭)·label 을 본다 · **순위를 매긴 뒤 자른다**(`truncated` · `total`) · 항목마다 `matched_by` · `match_kind`(prefix · word · substring). `deprecated` 는 새로 고르지 않는다. ★비면 `reason`(「꺼졌다」≠「없다」) · `last_error`(허브 오류 원문)는 관리자에게만 |
 | `task_revisions` | task_key | GET /ontology/tasks/{k}/revisions | 개정 줄 — `rev_seq` 순, 각 판의 리포트와 앞 판. 판마다 리포트는 **읽을 수 있는 것만**(`scope` — 관리자는 전부) |
 | `compare_task_revisions` | task_key | GET /ontology/tasks/{k}/compare | ★판끼리 **견준다** — 최악응력·최악G·심각도·케이스와 **앞 판 대비 변화**. 안 잰 것은 `null` 이고 0 이 아니다. 리포트 줄 · 수치는 **읽을 수 있는 리포트만**으로 센다(`scope` — 관리자는 전부, 사용자 결정 11-11) |
-| `report_revision` | report_id, task_key? | GET /reports/{id}/revision | 이어진 개정(`linked`) + **어긋남** + 후보와 근거 + 과제의 허브 처지(`task_state` — `merged` 면 관리자가 화면에서 옮긴다 · `moved` 면 허브가 다른 타입(`moved_to`)으로 옮겼다 — 그쪽 과제로 판을 다시 확정한다 · `gone` · `deprecated`). `mismatch.kind` 가 `renamed` · `merged` 면 잘못이 아니다(수동 메타가 옛 이름). `unlinked`(by · at · was) 가 있으면 사람이 끊었다 — 자동 잇기가 다시 잇지 않는다. `mismatch` 는 글자가 아니라 판정으로 가른다 — 과제코드 · 별칭으로 적힌 이름이 풀리는 과제의 판에 이어져 있으면 비어 있다(11-12). `linked.source` — 이 리포트의 선을 누가 이었나(`manual` 사람 · `rule` 기계 — 이름이 허브 과제 하나로 풀렸다(반입 · 메타 고침 · 받기 뒤 · 일괄 적용 · 끊은 기록을 지운 뒤) · `eng_meta` 기계 — 허브가 모르는 이름을(기능이 꺼져 있던 때에는 어느 이름이든) 글자 그대로 · 누가 이었는지 적지 않던 때의 옛 선은 그 판이 사람 판이면 `manual`, 아니면 null — 기계가 지은 판에 사람이 확정하면 그 판의 다른 옛 선은 그때 `eng_meta` 가 된다). 선을 이을 때 찍은 표시다 — 이름이 풀리는 그 판에 이미 이어져 있던 선은 옛 표시(`eng_meta` · `manual` · null)가 그대로다(지금은 허브 과제로 풀리는 이름인데 `eng_meta` 일 수 있다). `alias_missing` — 사람이 붙인 별칭의 끝이 거울에 없어 그 별칭으로는 허브 과제에 잇지 않았다(그 별칭만 맞는 이름이면 리포트는 글자 그대로의 판에 있을 수 있다) |
+| `report_revision` | report_id, task_key? | GET /reports/{id}/revision | 이어진 개정(`linked`) + **어긋남** + 후보와 근거 + 과제의 허브 처지(`task_state` — `merged` 면 관리자가 화면에서 옮긴다 · `moved` 면 허브가 다른 타입(`moved_to`)으로 옮겼다 — 그쪽 과제로 판을 다시 확정한다 · `gone` · `deprecated`). `mismatch.kind` 가 `renamed` · `merged` 면 잘못이 아니다(수동 메타가 옛 이름). `unlinked`(by · at · was) 가 있으면 사람이 끊었다 — 자동 잇기가 다시 잇지 않는다. `mismatch` 는 글자가 아니라 판정으로 가른다 — 과제코드 · 별칭으로 적힌 이름이 풀리는 과제의 판에 이어져 있으면 비어 있다(11-12). `linked.source` — 이 리포트의 선을 누가 이었나(`manual` 사람 · `rule` 기계 — 이름이 허브 과제 하나로 풀렸다(반입 · 메타 고침 · 받기 뒤 · 일괄 적용 · 끊은 기록을 지운 뒤) · `eng_meta` 기계 — 허브가 모르는 이름을(기능이 꺼져 있던 때에는 어느 이름이든) 글자 그대로 · 누가 이었는지 적지 않던 때의 옛 선은 그 판이 사람 판이면 `manual`, 아니면 null — 기계가 지은 판에 사람이 확정하면 그 판의 다른 옛 선은 그때 `eng_meta` 가 된다). 선을 이을 때 찍은 표시다 — 이름이 풀리는 그 판에 이미 이어져 있던 선은 옛 표시(`eng_meta` · `manual` · null)가 그대로다(지금은 허브 과제로 풀리는 이름인데 `eng_meta` 일 수 있다). `alias_missing` — 사람이 붙인 별칭의 끝이 거울에 없어(지워짐 · 받은 적 없음 · 옮김 — 합쳐진 과제는 합친 곳으로 따라간다) 그 별칭으로는 허브 과제에 잇지 않았다(그 끝은 `task_candidates` 에 까닭과 함께 · 그 별칭만 맞는 이름이면 리포트는 글자 그대로의 판에 있을 수 있다) |
 | `set_report_revision` | report_id, task_key, code, model_key?·supersedes?·note? | PUT /reports/{id}/revision | ★사람의 확정으로 기록된다(재인제스트에 안 지워진다) — **짐작으로 부르지 마라**. `task_key` 는 과제명 · 과제코드 · 옛 과제명 · 별칭 — 과제 하나로 풀리면 그 과제명으로 잇고(`task_resolved`) 없음 · 둘 이상이면 400 `task_unresolved` + 후보(허브 거울이 빈 박스는 글자 그대로). 사람이 끊은 기록이 있으면 지운다. 기계가 지은 판에 확정하면 그 판의 다른 리포트의 옛 선(누가 이었는지 안 적힌 선)에 기계가 이었다고 먼저 적는다 — 그 리포트를 누가 고치는 중이면 409 `busy`(아무것도 안 바꾼다 — 잠시 뒤 다시 부른다) |
 | `unlink_report_revision` | report_id | DELETE /reports/{id}/revision | 연결을 끊는다. **개정 객체는 남는다**(다른 리포트가 달려 있거나 줄의 가운데일 수 있다). ★끊은 사람 · 때를 **기록**한다 — 자동 잇기(받기 뒤 · 반입 뒤 · 관리자 일괄 적용) · 수동 메타 고침이 다시 잇지 않는다(11-11) |
-| `clear_report_unlink` | report_id | DELETE /reports/{id}/revision/unlinked | 사람이 끊은 기록을 지운다(소유자만) — 지운 뒤 그 리포트의 자동 잇기를 바로 한 번 돈다(`task_links`). 허브가 모르는 이름은 그때 이어지지 않는다(세기만 한다) — 글자 그대로의 선은 project 나 dev_rev 를 주는 다음 메타 저장(`update_report_meta`) 때 다시 생긴다. 기록이 없으면 거절 |
-| `confirm_task_alias` | alias, task_key, note? | POST /ontology/aliases | 자유 문자열을 정본 과제에 붙인다(관리자). 한 문자열은 **한 과제만** 가리킨다. 다른 정확 일치(과제명 · 과제코드 · 옛 과제명 · 허브 별칭 · 같은 이름)가 다른 과제를 가리키면 엇갈림이라 잇지 않고 후보로 남는다. 붙인 과제가 거울에 없으면 그 별칭으로는 잇지 않는다(`alias_missing` — 그 별칭만 맞는 이름의 리포트는 반입 때 예전처럼 글자 그대로의 판에 이어진다). 허브가 이름을 바꾼 **옛 과제명**에 붙였으면 없는 것이 아니다 — 지금 이름의 과제로 본다(합쳐 없어진 과제는 따라가지 않는다) |
+| `clear_report_unlink` | report_id | DELETE /reports/{id}/revision/unlinked | 사람이 끊은 기록을 지운다(소유자만) — 지운 뒤 그 리포트의 자동 잇기를 바로 한 번 돈다(`task_links`). 그래도 선이 없으면 반입 · 메타 고침과 같은 잇기를 한 번 돈다 — 허브가 모르는 이름은 끊기 전처럼 글자 그대로의 판에 지금 이어진다(`task_links` 는 자동 잇기의 수 그대로라 그 이름은 못 붙임으로 센다). 기록이 없으면 거절 |
+| `confirm_task_alias` | alias, task_key, note? | POST /ontology/aliases | 자유 문자열을 정본 과제에 붙인다(관리자). 한 문자열은 **한 과제만** 가리킨다. 다른 정확 일치(과제명 · 과제코드 · 옛 과제명 · 허브 별칭 · 같은 이름)가 다른 과제를 가리키면 엇갈림이라 잇지 않고 후보로 남는다. 붙인 과제가 거울에 없으면 그 별칭으로는 잇지 않는다(`alias_missing` — 그 끝은 까닭과 함께 후보로 · 그 별칭만 맞는 이름의 리포트는 반입 때 예전처럼 글자 그대로의 판에 이어진다). 허브가 이름을 바꾼 **옛 과제명**에 붙였으면 지금 이름의 과제로, **합쳐 없어진** 과제면 합친 곳으로 본다 |
 | `remove_task_alias` | alias | DELETE /ontology/aliases | 별칭을 뗀다(관리자). **이미 이어 둔 개정은 안 건드린다** |
-| `plan_task_links` | limit? | GET /ontology/task-links | 과거 붙이기 **계획**(로그인한 누구나 — SRC-10) — 아무것도 쓰지 않는다. 붙는 것·후보·못 붙인 것을 가른다. 붙는 것은 글자 그대로 맞는 원천이 과제 하나로 모일 때만 — 엇갈리면 `ambiguous: true` 후보(그만 쓴 과제는 살아 있는 과제가 안 맞을 때만 센다 — 하나면 잇고 여럿이면 못 붙임). 항목 `alias_missing` — 사람이 붙인 별칭의 끝이 거울에 없어 그 별칭으로는 잇지 않았다(그 별칭만 맞는 이름은 허브가 모르는 이름이라 반입 때 글자 그대로의 판에 이어져 있을 수 있다). ★일반 사용자는 **읽을 수 있는 리포트(소유 · 같은 소속)만** 들고 수도 그것으로 센다(`scope: readable`), 시스템 관리자는 전부(`scope: all`). 적용(`POST /ontology/task-links/apply`)은 관리자만(403) — 자동 잇기와 같은 기계 출처(`rule`)라 사람이 끊은 · 손으로 확정한 리포트는 건너뛰고 세며(`skipped_unlinked` · `kept_manual`), 받기 잠금이 잡혀 있으면 409 `busy`(그 잠금을 쥐는 길은 문구가 댄다). ★`links` 는 허브 받기 뒤 · 리포트 반입 뒤 **스스로 이어진다**(SRC-09 — 과제·개정 기능이 켜져 있을 때 · 사람이 손으로 확정한 리포트는 안 옮긴다). 반입 때 잇기 · 수동 메타 고침(`update_report_meta`)도 **이 판정을 따른다**(11-12) — `links` 의 이름은 반입 때 바로 그 과제의 판에 이어지고, 하나로 정해지지 않은 이름은 반입 때도 잇지 않으며, 허브가 모르는 이름만 글자 그대로의 판에 이어진다. 항목 `unlinked` · `counts.unlinked` 는 사람이 끊은 리포트 — 자동 잇기 · 일괄 적용이 건너뛴다 |
-| `ontology_sync_state` | — | GET /ontology/sync | 허브 수신 상태(읽기는 로그인한 사용자 누구나 — KR-17). 마지막 실행 결과는 셋(`ok` · `needs_check` · `failed`)과 사유 수 `problem_count` — 오류 원문(사유 줄 · 오류 글 · 층 2 반영의 `error` · 끊은 줄과 접을 때 못 옮긴 앞 판 줄 `dropped` · 옮긴 리포트 수 · 타입 줄 `last_error`)은 **시스템 관리자에게만**, 일반 사용자는 수(`problem_count` · 반영 수 — 미룬 이름 바뀜 `deferred` 포함 — 미뤘으면 `notes` 에도 한 줄)와 `last_status` 까지 · 정의 판 · 타입별 건수 · 옮길 합쳐진 과제 수. 타입의 `skipped` 는 **공개 안 된 타입**이라 건너뛴 것. ★타입 줄의 `stopped`(+`stopped_why`) 는 **멈춘 타입** — 받을 타입(`receive_types`) 밖이거나 카탈로그에 없어 더 받지 않는다(그 줄의 `last_status` · 건수는 마지막으로 받았을 때 그대로 — SRC-11). 맨 위 `problems` 는 지금 상태에서 본 문제(멈춘 타입 등). `last_run.counts.task_links` 는 받기 뒤 과제 잇기 결과(이음 · 후보 · 못 붙임 · 이름 없음 · 사람이 끊어 건너뜀 `skipped_unlinked` — 리포트 전부를 센 것이라 **시스템 관리자에게만**, 과제·개정 기능이 꺼져 있으면 `skipped: off`). 받기 실행은 관리자 화면에만 |
+| `plan_task_links` | limit? | GET /ontology/task-links | 과거 붙이기 **계획**(로그인한 누구나 — SRC-10) — 아무것도 쓰지 않는다. 붙는 것·후보·못 붙인 것을 가른다. 붙는 것은 글자 그대로 맞는 원천이 과제 하나로 모일 때만 — 엇갈리면 `ambiguous: true` 후보(그만 쓴 과제는 살아 있는 과제가 안 맞을 때만 센다 — 하나면 잇고 여럿이면 못 붙임). 항목 `alias_missing` — 사람이 붙인 별칭의 끝이 거울에 없어(지워짐 · 받은 적 없음 · 옮김) 그 별칭으로는 잇지 않았다 — 그 끝은 까닭과 함께 후보로 온다(그 별칭만 맞는 이름은 허브가 모르는 이름이라 반입 때 글자 그대로의 판에 이어져 있을 수 있다). 합쳐진 과제를 가리키는 별칭 · 합쳐진 과제의 제 이름(과제명 — 12-03 F-12, 예전엔 글자 그대로의 옛 판)은 합친 곳으로 따라간다 — 아직 안 이은 리포트만이다(이미 합쳐진 과제의 판에 이어진 리포트는 자동 잇기 · 일괄 적용 · 반입 · 메타 고침이 옮기지 않고 `kept_merged` 로 센다 — 관리자가 합친 과제 옮기기로, 사용자 결정 12-03). ★일반 사용자는 **읽을 수 있는 리포트(소유 · 같은 소속)만** 들고 수도 그것으로 센다(`scope: readable`), 시스템 관리자는 전부(`scope: all`). 적용(`POST /ontology/task-links/apply`)은 관리자만(403) — 자동 잇기와 같은 기계 출처(`rule`)라 사람이 끊은 · 손으로 확정한 리포트는 건너뛰고 세며(`skipped_unlinked` · `kept_manual` — 이어진 판의 과제를 허브가 합쳤거나 다른 타입으로 옮긴 리포트도 옮기지 않고 `kept_merged`), 받기 잠금이 잡혀 있으면 409 `busy`(그 잠금을 쥐는 길은 문구가 댄다). ★`links` 는 허브 받기 뒤 · 리포트 반입 뒤 **스스로 이어진다**(SRC-09 — 과제·개정 기능이 켜져 있을 때 · 사람이 손으로 확정한 리포트 · 이어진 판의 과제를 허브가 합쳤거나 다른 타입으로 옮긴 리포트는 안 옮긴다). 반입 때 잇기 · 수동 메타 고침(`update_report_meta`)도 **이 판정을 따른다**(11-12) — `links` 의 이름은 반입 때 바로 그 과제의 판에 이어지고, 하나로 정해지지 않은 이름은 반입 때도 잇지 않으며, 허브가 모르는 이름만 글자 그대로의 판에 이어진다. 항목 `unlinked` · `counts.unlinked` 는 사람이 끊은 리포트 — 자동 잇기 · 일괄 적용이 건너뛴다. `counts.kept_merged` 는 붙는 것인데 이어진 판의 과제를 허브가 합쳤거나 옮겨 자동 잇기 · 일괄 적용이 그대로 둘 리포트 수(적용이 내는 `kept_merged` 와 같은 판정) |
+| `ontology_sync_state` | — | GET /ontology/sync | 허브 수신 상태(읽기는 로그인한 사용자 누구나 — KR-17). 마지막 실행 결과는 셋(`ok` · `needs_check` · `failed`)과 사유 수 `problem_count` — 오류 원문(사유 줄 · 오류 글 · 층 2 반영의 `error` · 끊은 줄과 접을 때 못 옮긴 앞 판 줄 `dropped` · 옮긴 리포트 수 · 타입 줄 `last_error`)은 **시스템 관리자에게만**, 일반 사용자는 수(`problem_count` · 반영 수 — 미룬 이름 바뀜 `deferred` 포함 — 미뤘으면 `notes` 에도 한 줄)와 `last_status` 까지 · 정의 판 · 타입별 건수 · 옮길 합쳐진 과제 수. 타입의 `skipped` 는 **공개 안 된 타입**이라 건너뛴 것. ★타입 줄의 `stopped`(+`stopped_why`) 는 **멈춘 타입** — 받을 타입(`receive_types`) 밖이거나 카탈로그에 없어 더 받지 않는다(그 줄의 `last_status` · 건수는 마지막으로 받았을 때 그대로 — SRC-11). 맨 위 `problems` 는 지금 상태에서 본 문제(멈춘 타입 등). `last_run.counts.task_links` 는 받기 뒤 과제 잇기 결과(이음 · 후보 · 못 붙임 · 이름 없음 · 사람이 끊어 건너뜀 `skipped_unlinked` — 리포트 전부를 센 것이라 **시스템 관리자에게만**, 과제·개정 기능이 꺼져 있으면 `skipped: off`, 층 2 반영이 이름 바뀜 옮기기를 미뤘거나(`deferred`) 반영이 깨졌으면(`error` — 12-04 「늘 건너뜀」) 그 회차를 건너뛰고 `skipped: reflect_deferred` — 12-03, 미룬 것은 다음 받기가 옮긴 뒤 · 깨진 것은 반영이 고쳐진 뒤 잇는다(까닭은 `detail` · 받기 결과의 「확인 필요」)). 받기 실행은 관리자 화면에만 |
 | `ontology_types` | — | GET /ontology/types | 받은 타입 정의(칸 · 관계)와 타입별 건수(활성 · 그만 씀 · 사용 안 함) — 읽기 전용 |
 | `ontology_find` | type_slug, q?·state?·limit?·offset? | GET /ontology/objects | 받은 한 타입의 객체 — 사라진 것도 `active:false` 로 함께(지우지 않는다) |
-| `ontology_object` | type_slug, key | GET /ontology/objects/{t}/{k} | 객체 하나 — 칸 · 상태 · 합쳐진 곳 · 옛 식별자 · 선. 옛 식별자로 물으면 `renamed_to`. 끝이 리포트인 선은 읽을 수 있는 리포트만(`scope`) |
+| `ontology_object` | type_slug, key | GET /ontology/objects/{t}/{k} | 객체 하나 — 칸 · 상태 · 합쳐진 곳 · 옛 식별자 · 선. 옛 식별자로 물으면 `renamed_to`. 끝이 리포트인 선은 읽을 수 있는 리포트만(`scope`). 개정의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만(그 밖에는 `note_hidden` — 쓴 사람이 안 적힌 옛 메모는 관리자만) |
 
 ## 해석 온톨로지 (cae — 후처리 꾸러미)
 
@@ -170,11 +174,12 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 **캠페인 수준만 행으로** 싣는다(사용자 결정 10-31) — 런 · 파트 응답은 리포트 케이스가 정본이다. 리포트 행은 **리포트 가시성**을 따른다.
 
 **코어 다리**(core-link SRC-08 — 정의는 `platform/core/ontology/dynaforge-core.json`) — 해석 파트 → 코어 부품 `maps_to`(다대일 · StepForge 와
-**같은 정의** — 두 앱이 같은 블록을 바이트 그대로 싣는다. 다만 두 앱 정의를 한 허브에 함께 넣는 방법은 아직 정하지 않았다 — `revision_of` ·
-`supersedes` 가 이름은 같고 정의가 달라, 먼저 든 정의에 주인이 있으면(출처를 적은 묶음) 뒤 파일이 통째로 거절되고 주인이 없으면(손으로 넣음) 뒤
-파일이 앞 정의를 덮는다(11-14 SP 가져오기 실측 — 정할 일)) · 소견 → 고장모드 `indicates`(다대다) · 캠페인 → 해석 방법
-`follows_method`(다대일). 공유 블록의 설명은 앱 중립이라 아래가 DynaForge 쪽 규칙이다. 부르는 칸은 파트 `name` · 소견 `title` ·
-캠페인 `scenario_kind`. 그 글이 코어 거울 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 **글자 그대로**(앞뒤 공백만 걷고 — 과제 잇기와
+**같은 정의** — 두 앱이 같은 블록을 바이트 그대로 싣는다. 개정 관계 `revision_of` · `supersedes` 도 같은 블록이다(출발 · 도착에 StepForge
+`cad_revision` 과 우리 `dev_revision` — 두 앱의 회귀가 지문을 묶는다). StepForge 가 그 블록을 실으면 한 허브에 두 앱 정의를 어느 차례로 넣어도
+서로 거절하거나 덮어 바꾸지 않는다 — 그쪽이 싣기 전에는 먼저 든 정의에 주인이 있으면(출처를 적은 묶음) 뒤 파일이 통째로 거절되고 주인이
+없으면(손으로 넣음) 뒤 파일이 앞 정의를 덮는다) · 소견 → 고장모드 `indicates`(다대다) · 캠페인 → 해석 방법
+`follows_method`(다대일). 공유 블록의 설명은 앱 중립이라 아래가 DynaForge 쪽 규칙이다. 부르는 칸은 파트 `name` · 소견 `failure_mode`(없으면 `title` — 소견의
+규칙 선은 어느 칸의 글인지 `matched_from` 에 적는다) · 캠페인 `scenario_kind`. 그 글이 코어 거울 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 **글자 그대로**(앞뒤 공백만 걷고 — 과제 잇기와
 같은 견줌이지만 칸은 다르다 — 여기는 이름도 온전한 칸이라 이름만 맞아도 되고, 과제 잇기는 이름만으로 잇지 않는다) 맞고 그 칸들이 모두 객체
 **하나**를 가리킬 때만 규칙 선(`basis: rule`)을 긋는다. 여럿(칸끼리 엇갈림 — 우리 별칭은 X 인데
 다른 객체의 이름이 같은 글 — 포함. 끝이 거울에 없는 우리 별칭(허브에서 지워짐 · 허브가 key 를 바꿈)도 엇갈림이다) · 구분기호만 다름 · 품음은 후보로만 낸다(그만 쓴 객체는 후보에 안 낸다). 끝이 거울에 없는 우리 별칭은 살아 있는 객체가 글자 그대로 맞을 때만 그 후보의 까닭에 보인다 — 그 별칭 혼자이거나 그만 쓴 객체만 맞으면 까닭 없이 못 붙임(`unmatched`)이다(그만 쓴 객체 하나가 글자 그대로 맞아도 선을 긋지 않는다).
@@ -188,9 +193,9 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
 | `attach_cae_package` | report_id, path | POST /reports/{id}/cae | 꾸러미를 싣는다(소유자). 어휘 판 · 짝 HTML 지문 · 종류 · 런 키가 맞아야 — 아니면 아무것도 안 바뀐다(같은 관계가 두 번 나오는 꾸러미도 거절 — 오류 글에 `duplicate_relation`). 같은 꾸러미는 행을 그대로 둔다. 붙일 때마다 **코어 다리**(maps_to · indicates · follows_method)를 지금 거울로 다시 짓는다 — 결과 `bridges`(규칙 · 사람 · 끊긴 사람 · 이름 바뀐 사람 선 수 · 후보 · 못 붙인 수 — 다리 짓기만 깨지면 꾸러미는 실리고 `bridges.error`). 싣다 깨지면 오류고 아무것도 안 바뀐다 — 오류 글이 「실렸는지 모른다」 면 실렸을 수 있다(`report_cae` 로 확인). 번들 반입은 같은 이름 줄기를, 후처리 예약(postprocess) 반입은 귀환 매니페스트의 꾸러미를 저절로 |
-| `report_cae` | report_id | GET /reports/{id}/cae | 리포트 하나 — 파트 판정(위험한 것부터 · 최악 런 각도) · 하중 경로(충격량 큰 것부터) · 접촉 · 소견 · 응력 집중 · **코어 다리** `bridges`(선 rule · human · 끊긴 사람 선 stale · 이름 바뀐 사람 선 drift.renamed · 후보 · 못 붙인 것 · 셈). 안 실었으면 `loaded:false` |
-| `find_cae_parts` | min_severity?·max_safety_factor?·project?·kind?·limit? | GET /cae/parts | 리포트를 건너 파트 판정 — 위험한 순으로 매긴 뒤 자른다. 읽을 수 있는 리포트의 것만 |
-| `find_cae_load_paths` | sort?·min_engage_ratio?·project?·kind?·limit? | GET /cae/load-paths | 리포트를 건너 하중 경로(파트 쌍) — 충격량 · 맞닿은 비율 … 큰 것부터 |
+| `report_cae` | report_id | GET /reports/{id}/cae | 리포트 하나 — 파트 판정(위험한 것부터 · 최악 런 각도) · 하중 경로(충격량 큰 것부터) · 접촉 · 소견 · 응력 집중 · **코어 다리** `bridges`(선 rule · human · 끊긴 사람 선 stale · 이름 바뀐 사람 선 drift.renamed · 후보 · 못 붙인 것 · 셈). 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 — 리포트 주인도 남의 메모는 `note_hidden`. 선의 해석 쪽 이름은 둘 — `src_label`(지금 보이는 이름) · `confirmed_label`(사람 선을 확정할 때 남긴 부르는 글, 규칙 선은 null). 소견의 규칙 선(`indicates`)은 `matched_from` — 맞은 글(`matched_text`)을 소견의 어느 칸에서 가져왔나(`failure_mode` · 없으면 `title`). 선의 `dst_state` — 코어 끝이 살아 있지 않을 때의 처지(`merged` · `moved` · `gone` · `hidden` · `renamed` · `unknown` — 과제 `task_state` 와 같은 낱말, 살아 있으면 null). 그런 사람 선은 남고, key 만 바뀐 끝은 허브 받기가 새 key 로 옮긴다(그 이름 바뀜을 처음 받기 전에 확정한 선만 — 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 그대로). 안 실었으면 `loaded:false` |
+| `find_cae_parts` | min_severity?·max_safety_factor?·project?·kind?·limit?·offset? | GET /cae/parts | 리포트를 건너 파트 판정 — 위험한 순으로 매긴 뒤 자른다. 읽을 수 있는 리포트의 것만 — `{items, total(걸린 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}` |
+| `find_cae_load_paths` | sort?·min_engage_ratio?·project?·kind?·limit?·offset? | GET /cae/load-paths | 리포트를 건너 하중 경로(파트 쌍) — 충격량 · 맞닿은 비율 … 큰 것부터 — `{items, total, truncated, limit, offset}` |
 
 ## 레시피 — 빌드 없이 쌓이는 분석 함수
 
@@ -200,13 +205,24 @@ C++·백엔드에 박아 **빌드·배포**하는 대신, 분석 함수 하나�
 
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
-| `recipe_search` | q?·kind?·tag?·limit? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 |
-| `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 |
-| `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 |
+| `recipe_search` | q?·kind?·tag?·limit?·offset? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 — 한 쪽 `{items, total, truncated, limit, offset}` |
+| `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 · 내린 레시피면 `deprecated` · `replaced_by` · `warning` |
+| `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 · 내린 레시피도 재현용으로 돌고 `deprecated` · `replaced_by` · `warning` 을 싣는다 |
 | `recipe_propose` | name, code, meta? | POST /recipes/propose | `run(reports,params)`+`test_*`. 정적 검사→자기 시험→후보. 허용 import 는 stdlib 일부·numpy·scipy·recipe_kit 뿐 |
 | `recipe_evaluate` | run_id, useful, note | POST /recipes/runs/{id}/evaluate | useful=true+글(20자↑)이 등록 근거 |
 | `recipe_register` | name, version? | POST /recipes/{name}/register | **사람 승인 없이** 자동 관문(정적 검사 · 자기 시험 · 호환 시험 + 실데이터 성공 ≥1 + 쓸모 평가 ≥1)만 넘으면 모두에게 열린다(사용자 결정 10-26) · 파일 내보내기(커밋·푸시는 사람이) · 잘못 올라간 것은 `recipe_deprecate` |
-| `recipe_deprecate` | name, reason | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 된다. 판 기록은 남는다 |
+| `recipe_deprecate` | name, reason, replaced_by? | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 되고 경고(`warning` · 대신 쓸 `replaced_by`)를 싣는다. 판 기록은 남는다 |
+
+## 바뀐 것 목록 (포털 공통 계약 R1)
+
+게이트웨이가 커서로 묻고 `io.modelcontextprotocol/events` 로 다시 낸다. 사건 이름은 `dynaforge.<대상>.<일>` — session.created(세션) ·
+file.uploaded(입력 파일) · job.finished(잡) · report.ingested(리포트) · campaign_run.ingested(캠페인 런이 리포트를 받음) · auto_run.finished
+(자동 실행) · recipe_run.finished(레시피 실행). 시각은 있는 칸(만든 때 · 끝난 때 · 받은 때)에서 짓고 새 표는 없다 — 지워진 대상의 사건은
+사라지고, 오래 걸린 쓰기가 늦게 커밋되면 이미 지난 커서 뒤로 오지 않을 수 있다(백엔드 `changes/services.py` 머리글).
+
+| 도구 | 인자 | REST | 설명 |
+|---|---|---|---|
+| `list_changes` | cursor?, since?, kinds?, limit? | GET /changes | 읽을 수 있는 사건을 (시각 · 이름 · id) 오름으로 한 쪽씩(limit 1~500 · 기본 100) — events[{event, at, id, session_id, 요약 칸}] · next_cursor(사건이 없으면 받은 커서) · truncated · held_back_since · held_back. 같은 시각이 여럿이어도 쪽 사이에 겹치거나 빠지지 않는다. 다시 받은 캠페인 런은 같은 (event, id) 가 새 at 으로 다시 온다 — 겹침은 (event, id, at) 으로 거른다. 아직 열린 쓰기가 시작한 때 이후의 사건은 미뤘다가 그 쓰기가 끝나면 낸다(늦은 커밋도 빠지지 않는다 — 미뤘으면 held_back_since · held_back, 커서는 그 시각을 넘지 않는다). 시야는 대상의 읽기와 같다(세션 · 파일 · 잡 · 리포트는 공개 범위 · 리포트 읽기 술어, 캠페인 런은 주인, 자동 실행은 만든 사람, 레시피 실행은 돌린 사람 · 시스템 관리자). 게이트웨이 서비스 계정은 모든 사건을 머리 칸(event · at · id · session_id)만으로 본다 — 요약 칸이 없고 내용은 사용자 신원으로 다시 읽는다. 틀린 커서는 400. 결과는 부를 때마다 바뀐다 — 같은 인자로 불러도 캐시한 응답을 돌려주면 안 된다(must not be cached) |
 
 ## 자동 파이프라인 (포털 계약 v1.1 — 서비스 신원이 부른다)
 
@@ -216,19 +232,19 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
 | `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready |
-| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source null · service_identity(제출 계정 있나) |
-| `auto_check` | subject, profile, upstream? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) |
-| `auto_submit` | subject, profile, idem_key, upstream? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 |
+| `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
+| `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
+| `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false — subject · profile · campaign_id 가 달라도 처음 낸 실행 그대로, 판정 캠페인을 바꾸려면 새 idem_key) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 · stcx 권한 관문(`plat:smarttwin` · `KOORM_STCX_REQUIRE_PLAT`) 밖이다 — 제출 계정(서비스 신원) 명의로 내며 켜져 있어도 막지 않는다(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
 | `auto_status` | run_ref | GET /auto/runs/{run_ref}/status | 다섯 낱말(queued · running · done · failed · cancelled) · 부를 때 사슬을 민다 |
-| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict unknown(기준 없음) · metrics(최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
+| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
 | `auto_cancel` | run_ref | POST /auto/runs/{run_ref}/cancel | stcx 에 내기 전만 취소 |
 
 ## 시스템 / 신원
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수 · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
+| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수(첫 쪽의 mine · shared · 전체 total · capped) · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
 | `whoami` | — | GET /me | 현재 토큰의 사용자 정보(그룹 `department` 포함) |
-| `system_status` | — | GET /system/status | 플랫폼 헬스(api/db/worker/gmsh/op수) + `postprocess_versions`(최근 90일 7-1 반입 리포트가 실어 온 후처리 판 — name(tool) · adapter · version · 수 · 마지막 시각) + `observed_images`(같은 기간 매니페스트가 관측한 SIF — post · manifest_node_pre(배포 상태) 칸마다 sha256 · version · 수 · 노드 수 · 마지막 시각) |
+| `system_status` | — | GET /system/status | 플랫폼 헬스(api/db/worker/gmsh/op수) + `postprocess_versions`(최근 90일 7-1 반입 리포트가 실어 온 후처리 판 — name(tool) · adapter · version · 수 · 마지막 시각) + `observed_images`(같은 기간 매니페스트가 관측한 SIF — post · manifest_node_pre(배포 상태) 칸마다 sha256 · version · 수 · 노드 수 · 마지막 시각). 둘 다 최근 것부터 10줄 — 전체 수 `*_total` · 잘림 `*_truncated` 를 함께 싣는다 |
 | `system_capabilities` | — | GET /system/capabilities | 기능 카탈로그 + 웹/MCP 패리티 + 연결 힌트 |
 
 > 표준 워크플로: `create_session` → `upload_*` → `describe_operation` → `run_operation`
@@ -244,7 +260,7 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 120개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 135개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

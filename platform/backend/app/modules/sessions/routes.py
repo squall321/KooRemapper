@@ -28,7 +28,7 @@ from app.shared import visibility as vis
 from app.shared.auth import get_current_user
 from app.shared.ratelimit import rate_limit
 from app.reports.datahub import DataHubError, parse_stage
-from app.shared.responses import fail, ok
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 router = APIRouter(tags=["sessions"])
 
@@ -66,16 +66,20 @@ async def _owners(db: AsyncSession, user_ids: set[int]) -> dict[int, User]:
 @router.get("/sessions")
 async def list_sessions(
     limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = (await svc.list_sessions(db, user))[offset : offset + limit]
+    """보이는 세션(내 것 · 같은 그룹 · 전사 공개)을 최근 수정 순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더
+    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로."""
+    every = await svc.list_sessions(db, user)
+    rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
     for s, count in rows:
         data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count))
-    return ok(data)
+    return ok({"items": data, "total": len(every), "truncated": offset + len(rows) < len(every), "limit": limit,
+               "offset": offset})
 
 
 @router.post("/sessions")
@@ -396,6 +400,9 @@ async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str
     pl = _pid_list(pids)
     files = await svc.list_files(db, session_id)
     sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    # 읽기는 끝났다 — 표면을 만드는 바이너리(캐시가 없으면 최대 surface_mesh_timeout_s)가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것
+    # 목록의 울타리가 그 시작에 멈춘다 · changes/services.py 머리글). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
     try:
         sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
                                         mode=mode, pids=pl)
@@ -461,6 +468,9 @@ async def section_compare(
     fa, sa = await _deck_and_sig(db, user, body.a)
     fb, sb = (await _deck_and_sig(db, user, body.b)) if body.b else (None, None)
     params = body.model_dump(include={"axis", "at", "mode", "isotropic", "width", "height"})
+    # 읽기는 끝났다 — 단면을 그리는 바이너리(캐시가 없으면 덱마다 한 번)가 도는 동안 트랜잭션을 열어 두지 않는다(_surface 와 같은 까닭 —
+    # 바뀐 것 목록의 울타리가 그 시작에 멈춘다). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
     try:
         summary, svg, cache = await section_view.compare(storage.abs_path(fa.rel_path), sa,
                                                          storage.abs_path(fb.rel_path) if fb else None, sb, params)
@@ -496,6 +506,8 @@ async def search_parts(
     on = bool(settings.llm_base_url and settings.llm_model)
     info: dict = {"state": "off" if not on else "skipped", "note": "", "why": ""}
     if on and llm == "auto" and (not hits or hits[0].score < part_search.FULL_AT):
+        # 읽기는 끝났다(파일 · 파트 표) — LLM 을 기다리는 동안(최대 llm_timeout_s) 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리)
+        await db.commit()
         res = await part_search.ask_llm(parts, q, base_url=settings.llm_base_url, model=settings.llm_model,
                                         api_key=settings.llm_api_key, timeout_s=settings.llm_timeout_s,
                                         cache_key=f.sha256 or f"file:{f.id}")

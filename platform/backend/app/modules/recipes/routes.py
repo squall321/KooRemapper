@@ -10,7 +10,7 @@ from app.models import RecipeRun, User
 from app.modules.recipes import services as svc
 from app.modules.sessions import services as sess_svc
 from app.shared.auth import get_current_user
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 
 router = APIRouter(tags=["recipes"], prefix="/recipes")
 
@@ -43,6 +43,7 @@ class RegisterBody(BaseModel):
 
 class DeprecateBody(BaseModel):
     reason: str = Field(default="", max_length=1000)
+    replaced_by: str | None = Field(default=None, max_length=64)   # 대신 쓸 레시피 이름(있는 · 안 내린 것)
 
 
 @router.post("/propose", status_code=status.HTTP_201_CREATED)
@@ -67,11 +68,17 @@ async def list_recipes(
     kind: str = Query(default=""),
     tag: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """등록된(그리고 내 초안·후보) 레시피를 검색한다. 새 분석 코드를 쓰기 전에 여기부터 보라."""
-    return ok(await svc.search(db, user.id, q=q, kind=kind, tag=tag, limit=limit))
+    """등록된(그리고 내 초안·후보) 레시피를 검색한다. 새 분석 코드를 쓰기 전에 여기부터 보라.
+
+    {items(이 쪽), total(걸린 전체 수 — 자르기 전), truncated(이 쪽 뒤에 더 있다), limit, offset} — 다음 쪽은 offset 을 offset + limit 로."""
+    every = await svc.search(db, user.id, q=q, kind=kind, tag=tag)
+    page = every[offset:offset + limit]
+    return ok({"items": page, "total": len(every), "truncated": offset + len(page) < len(every), "limit": limit,
+               "offset": offset})
 
 
 @router.get("/runs/{run_id}")
@@ -138,7 +145,9 @@ async def run_recipe(
         )
     except svc.RecipeServiceError as exc:
         raise _svc_error(exc)
-    return ok({"job_id": job.id, "run_id": run.id, "status": job.status})
+    # 내린 레시피도 돈다 — 표지와 경고를 싣는다(12-03 D2).
+    return ok({"job_id": job.id, "run_id": run.id, "status": job.status,
+               **svc.deprecation_note(await svc.get_recipe(db, name))})
 
 
 @router.post("/{name}/register")
@@ -162,8 +171,8 @@ async def deprecate_recipe(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """레시피를 내린다(올린 사람 · 관리자). 검색과 남의 실행에서 빠진다 — 판 기록은 남는다."""
+    """레시피를 내린다(올린 사람 · 관리자). 검색에서 빠진다 — 이름으로 부른 get · run 은 경고와 함께 돈다. 판 기록은 남는다."""
     try:
-        return ok(await svc.deprecate(db, user, name=name, reason=body.reason))
+        return ok(await svc.deprecate(db, user, name=name, reason=body.reason, replaced_by=body.replaced_by))
     except svc.RecipeServiceError as exc:
         raise _svc_error(exc)

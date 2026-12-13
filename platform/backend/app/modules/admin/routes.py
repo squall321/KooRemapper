@@ -11,7 +11,7 @@ from app.models import Session as SessionModel
 from app.models import User
 from app.modules.auth.schemas import UserRead, normalize_email, reject_blank_password
 from app.shared.auth import require_system_admin
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 from app.shared.security import hash_password
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_system_admin)])
@@ -66,7 +66,7 @@ async def _remaining_active_admins(db: AsyncSession, exclude_id: int) -> int:
 @router.get("/admin/users")
 async def list_users(
     limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (
@@ -149,5 +149,6 @@ async def reset_password(
     if u is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "사용자를 찾을 수 없습니다.")
     u.password_hash = hash_password(body.new_password)
+    u.token_version = (u.token_version or 0) + 1   # 옛 JWT 를 끊는다 — 발급한 PAT 는 그대로(12-03 B7)
     await db.commit()
-    return ok(message="비밀번호가 재설정되었습니다.")
+    return ok(message="비밀번호가 재설정되었습니다. 그 사용자의 로그인은 끝났습니다(발급한 토큰은 그대로).")

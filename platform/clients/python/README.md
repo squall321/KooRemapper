@@ -40,6 +40,16 @@ spec = kr.describe_operation("map")    # full args JSON Schema + example
 print(spec.args_schema)
 ```
 
+Lists that the server pages (`list_sessions`, `list_session_jobs`) return one page's
+items as before; pass `limit=` / `offset=` to move through them, or call the `*_page`
+variant for the totals:
+
+```python
+page = kr.list_sessions_page(limit=100)          # .items · .total · .truncated · .limit · .offset
+while page.truncated:
+    page = kr.list_sessions_page(limit=100, offset=page.offset + page.limit)
+```
+
 ## Async
 
 ```python

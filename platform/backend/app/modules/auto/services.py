@@ -9,6 +9,8 @@
 - 입력 지문은 세션 입력 파일의 sha256 이다. 빈 옛 행은 처음 볼 때 한 번 재서 남긴다(포털 입력 지문은 sha 를 쓴다).
 - 시야 — 설정 `KOORM_AUTO_SERVICE_EMAILS` 의 사용자(게이트웨이 서비스 계정)는 모든 세션을, 그 밖은 볼 수 있는 세션만(사용자 결정
   「auto_* 만 모두 읽기」).
+- 낸 사람의 읽기 — 자동 실행을 낸 사람(created_by)은 그 실행 세션의 리포트 · 잡 · 파일을 읽는다(`submitted_run_sessions` — 사용자 결정
+  12-03 「낸 사람에게 그 리포트 읽기」). 실행 세션은 비공개 그대로다.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select, tuple_
 
 from app.config import settings
-from app.models import Session, SessionFile, User
+from app.models import AutoRun, Session, SessionFile, User
 from app.shared import storage, visibility
 
 DECK_SUFFIXES = (".k", ".key", ".dyn")   # 낼 수 있는 덱 — 인클루드 꼴(.inc · .dynain)은 뺀다
@@ -37,6 +39,27 @@ class AutoError(Exception):
 
 def is_service(user: User) -> bool:
     return (user.email or "").strip().lower() in settings.auto_service_email_set
+
+
+def submitted_run_sessions(user: User):
+    """부른 사람이 낸 자동 실행의 실행 세션 id(SQL 서브쿼리) — 서비스 계정이면 None.
+
+    실행 세션은 제출 계정 소유 · 비공개다. 그 실행을 낸 사람(created_by)은 그 실행이 낸 것(리포트 · 잡 · 파일)을 읽는다(사용자 결정 12-03
+    「낸 사람에게 그 리포트 읽기」) — 리포트 읽기(reports/services._readable_scope · get_readable_report) · 잡 읽기(jobs/routes 의 읽기
+    관문) · 파일 읽기(sessions/services.get_viewable_file)와 바뀐 것 목록의 같은 사건이 이 하나를 쓴다. 세션 자체(세션 보기 · 목록 ·
+    세션의 리포트 목록 · 가져오기)는 이 길을 쓰지 않는다 — 다른 사람에게도 낸 사람에게도 비공개 그대로다. 게이트웨이 서비스 계정은 예전
+    그대로다(auto_* 로 모든 실행을 읽고, 리포트 · 산출 읽기는 넓히지 않는다)."""
+    if is_service(user):
+        return None
+    return select(AutoRun.run_session_id).where(AutoRun.created_by == user.id, AutoRun.run_session_id.is_not(None))
+
+
+async def is_submitted_run_session(db, user: User, session_id: str | None) -> bool:
+    """session_id 가 부른 사람이 낸 자동 실행의 실행 세션인가 — submitted_run_sessions 의 단건 판정."""
+    if not session_id or is_service(user):
+        return False
+    return (await db.execute(select(AutoRun.run_ref).where(AutoRun.created_by == user.id,
+                                                           AutoRun.run_session_id == session_id).limit(1))).first() is not None
 
 
 def zulu(t: datetime | None) -> str | None:

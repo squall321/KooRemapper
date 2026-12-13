@@ -85,10 +85,10 @@ async def _versions(db: AsyncSession, recipe_id: int) -> list[RecipeVersion]:
 
 
 async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
-                 tag: str = "", limit: int = 50) -> list[dict]:
-    """등록된(그리고 자기 소유의 초안·후보) 레시피 — 검색어·종류·태그로 좁힌다.
+                 tag: str = "", limit: int | None = None) -> list[dict]:
+    """등록된(그리고 자기 소유의 초안·후보) 레시피 — 검색어·종류·태그로 좁힌다. limit 이 없으면 걸린 것 모두(라우트가 쪽을 자른다).
 
-    순위: 등록 판 가운데 '쓸모 있었다' 평가가 많은 것부터(경험이 쌓이는 길). 내려진 것은 뺀다.
+    순위: 등록 판 가운데 '쓸모 있었다' 평가가 많은 것부터(경험이 쌓이는 길 · 같으면 이름). 내려진 것은 뺀다.
     """
     rows = list((await db.execute(
         select(Recipe).where(Recipe.deprecated_at.is_(None))
@@ -127,7 +127,7 @@ async def search(db: AsyncSession, user_id: int, *, q: str = "", kind: str = "",
             "has_draft": bool(mine_vers),
         })
     out.sort(key=lambda d: (not d["registered"], -d["useful_count"], d["name"]))
-    return out[:limit]
+    return out if limit is None else out[:limit]
 
 
 async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:
@@ -142,6 +142,7 @@ async def get_detail(db: AsyncSession, name: str, user_id: int) -> dict:
         "current_version": r.current_version,
         "deprecated_at": r.deprecated_at.isoformat() if r.deprecated_at else None,
         "deprecated_reason": r.deprecated_reason,
+        **deprecation_note(r),
         "versions": [{
             "version": v.version, "status": v.status, "meta": v.meta,
             "checks": v.checks, "gate": v.gate,
@@ -189,9 +190,11 @@ def _rename_tests(code: str, prefix: str) -> str:
 
 
 async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | None) -> dict:
-    """레시피 판을 올린다 — 정적 검사 → 저장 → 자기 시험 + 앞 판 호환 시험(샌드박스) → candidate/draft.
+    """레시피 판을 올린다 — 정적 검사 → 자기 시험 + 앞 판 호환 시험(샌드박스) → 저장(candidate/draft).
 
-    이름이 처음이면 레시피를 만들고, 있으면 다음 판 번호로 올린다(누구나 새 판을 올릴 수 있다).
+    이름이 처음이면 레시피를 만들고, 있으면 다음 판 번호로 올린다(누구나 새 판을 올릴 수 있다). 샌드박스가 도는 동안 트랜잭션을 열어 두지
+    않는다 — 앞 판을 읽고 커밋한 뒤 시험하고, 레시피 행(처음 이름) · 판 번호 · 판은 시험 뒤 한 트랜잭션에서 넣는다. 시험이 깨지거나(예외)
+    넣다 부딪히면 아무것도 남지 않는다(예전에는 처음 이름의 레시피 행을 넣은 채 시험 내내 트랜잭션을 열어 두었다 — 검토 3차).
     """
     if not re.fullmatch(r"[a-z][a-z0-9_]{2,63}", name):
         raise RecipeServiceError("이름은 소문자·숫자·밑줄 3~64자, 첫 글자는 소문자여야 한다")
@@ -202,18 +205,10 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
     nmeta = normalize_meta(meta)
 
     r = await get_recipe(db, name)
-    if r is None:
-        r = Recipe(name=name, domain="report", created_by=user.id, origin="platform")
-        db.add(r)
-        await db.flush()
     # 앞 등록 판(호환 관문의 기준)
     prev = None
-    if r.current_version is not None:
+    if r is not None and r.current_version is not None:
         prev = await get_version(db, r.id, r.current_version)
-
-    next_v = ((await db.execute(
-        select(func.max(RecipeVersion.version)).where(RecipeVersion.recipe_id == r.id)
-    )).scalar() or 0) + 1
 
     combined = code
     if prev is not None:
@@ -221,6 +216,8 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
         if prev_tests:
             combined = code + "\n\n# ── 앞 판 호환 시험 ──\n" + prev_tests
 
+    # 읽기는 여기까지 — 자기 시험(샌드박스)이 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리). 쓰기는 시험 뒤에.
+    await db.commit()
     sb = await run_in_sandbox(code=combined, mode="selftest")
     checks = {
         "static_ok": True, "tests": info["tests"],
@@ -230,6 +227,15 @@ async def propose(db: AsyncSession, user, *, name: str, code: str, meta: dict | 
         "layers": sb.layers, "error": sb.error, "stdout_tail": sb.stdout_tail,
     }
     status = "candidate" if sb.ok else "draft"
+    # 쓰기 — 한 트랜잭션. 그사이 같은 이름을 다른 제안이 만들었을 수 있어 다시 읽고, 판 번호도 넣기 직전에 잰다.
+    r = await get_recipe(db, name)
+    if r is None:
+        r = Recipe(name=name, domain="report", created_by=user.id, origin="platform")
+        db.add(r)
+        await db.flush()
+    next_v = ((await db.execute(
+        select(func.max(RecipeVersion.version)).where(RecipeVersion.recipe_id == r.id)
+    )).scalar() or 0) + 1
     v = RecipeVersion(
         recipe_id=r.id, version=next_v, code=code,
         code_sha256=registry.sha256_text(code), meta=nmeta,
@@ -334,7 +340,6 @@ async def create_run(db: AsyncSession, user, session: Session, *, recipe_name: s
 # ── 워커가 부르는 실행 ────────────────────────────────────────────────
 async def execute_run(db: AsyncSession, job) -> None:
     """워커(_run_recipe)가 부른다 — 번들을 만들고 샌드박스에서 돌려 RecipeRun·Job 을 적는다."""
-    from datetime import datetime, timezone
     from app.models import SessionFile
     from app.shared import storage
 
@@ -344,7 +349,7 @@ async def execute_run(db: AsyncSession, job) -> None:
     if run is None or v is None:
         job.status = "failed"
         job.error_summary = "recipe run/version row missing"
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
         return
     run.status = "running"
@@ -362,6 +367,9 @@ async def execute_run(db: AsyncSession, job) -> None:
             await build_report_bundle(db, rep, d, with_data=bool(args.get("with_data")))
             report_dirs.append(str(d))
 
+        # 읽기(리포트 묶음)는 끝났다 — 샌드박스가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 · 검토 3차). 결과(산출 파일
+        # 행 · 실행 · 잡)는 아래 새 트랜잭션에서 예전처럼 한 번에 적는다 — 읽은 객체는 만료되지 않는다.
+        await db.commit()
         sb = await run_in_sandbox(
             code=v.code, mode="run", report_dirs=report_dirs, params=args.get("params") or {},
         )
@@ -407,21 +415,21 @@ async def execute_run(db: AsyncSession, job) -> None:
         run.stdout_tail = sb.stdout_tail
         run.elapsed_ms = sb.elapsed_ms
         run.sandbox = sb.layers
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = func.clock_timestamp()
 
         job.status = "succeeded" if sb.ok else "failed"
         job.output_file_ids = [fid]
         job.error_summary = None if sb.ok else (sb.error or "recipe run failed")[:2000]
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
     except Exception as exc:   # noqa: BLE001 — 실패도 기록으로 남긴다
         logger.exception("recipe run %s failed", run.id if run else "?")
         run.status = "failed"
         run.error = f"{type(exc).__name__}: {exc}"[:2000]
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = func.clock_timestamp()
         job.status = "failed"
         job.error_summary = run.error
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         await db.commit()
     finally:
         import shutil
@@ -507,17 +515,38 @@ async def register(db: AsyncSession, user, *, name: str, version: int | None) ->
     }
 
 
-async def deprecate(db: AsyncSession, user, *, name: str, reason: str) -> dict:
+def deprecation_note(r: Recipe) -> dict:
+    """이름으로 부른 get · run 이 싣는 내림 표지 — 내린 레시피도 재현성을 위해 그대로 돈다(사용자 결정 12-03 D2).
+
+    안 내렸으면 `{"deprecated": False}`. 내렸으면 까닭 · 대신 쓸 레시피(적었으면) · 경고 한 문장.
+    """
+    if r.deprecated_at is None:
+        return {"deprecated": False}
+    warn = f"내린 레시피다({r.deprecated_reason or '까닭 없음'})"
+    warn += f" — 대신 {r.replaced_by} 를 쓴다" if r.replaced_by else " — 재현용으로만 쓴다"
+    return {"deprecated": True, "replaced_by": r.replaced_by, "warning": warn}
+
+
+async def deprecate(db: AsyncSession, user, *, name: str, reason: str, replaced_by: str | None = None) -> dict:
     from datetime import datetime, timezone
     r = await get_recipe(db, name)
     if r is None:
         raise RecipeServiceError(f"레시피를 찾을 수 없다: {name}")
     if r.created_by != user.id and not user.is_system_admin:
         raise RecipeServiceError("올린 사람 또는 관리자만 내릴 수 있다")
+    if replaced_by:
+        if replaced_by == name:
+            raise RecipeServiceError("대신 쓸 레시피가 자기 자신이다")
+        alt = await get_recipe(db, replaced_by)
+        if alt is None:
+            raise RecipeServiceError(f"대신 쓸 레시피를 찾을 수 없다: {replaced_by}")
+        if alt.deprecated_at is not None:
+            raise RecipeServiceError(f"대신 쓸 레시피도 내린 것이다: {replaced_by}")
     r.deprecated_at = datetime.now(timezone.utc)
     r.deprecated_reason = (reason or "")[:1000]
+    r.replaced_by = replaced_by or None
     await db.commit()
-    return {"name": name, "deprecated": True, "reason": r.deprecated_reason}
+    return {"name": name, "deprecated": True, "reason": r.deprecated_reason, "replaced_by": r.replaced_by}
 
 
 # ── 기동 때 리포 씨앗 · 데이터 뿌리에서 읽어 들이기 ──────────────────────────

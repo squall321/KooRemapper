@@ -203,7 +203,9 @@ CAMPAIGN_TOOLS = ("create_campaign", "ingest_campaign_manifest", "campaign_inges
                   "set_campaign_criteria", "campaign_part_margin", "campaign_sphere_map", "set_campaign_sites", "campaign_site_table",
                   "campaign_site_map", "import_part_map", "compare_campaigns", "set_campaign_pair_rule", "compare_config_pairs",
                   # ⑥ 핫스팟 자리 · 덱 세션(DF-07 · DF-15 · 11-22)
-                  "set_campaign_frame_offset", "campaign_hotspot_sites", "rename_session_part")
+                  "set_campaign_frame_offset", "campaign_hotspot_sites", "rename_session_part",
+                  # 목록 · 하나 · 고치기 · 지우기
+                  "list_campaigns", "get_campaign", "update_campaign", "delete_campaign")
 
 
 @needs_mcp
@@ -278,6 +280,12 @@ def test_the_campaign_tools_describe_every_argument_and_mirror_the_rest_body():
     from app.modules.sessions.schemas import PartRename
     assert set(got["set_campaign_frame_offset"]["properties"]) == set(FrameOffsetBody.model_fields) | {"campaign_id"}
     assert set(got["rename_session_part"]["properties"]) == set(PartRename.model_fields) | {"session_id", "part_id"}
+    # 목록 · 하나 · 고치기 · 지우기 — 고치기 인자 = REST 고치기 본문의 칸(+ campaign_id · clear) · 비울 칸 = 본문에서 이름을 뺀 칸
+    from app.modules.campaigns.routes import CampaignPatch
+    assert set(got["update_campaign"]["properties"]) == set(CampaignPatch.model_fields) | {"campaign_id", "clear"}
+    assert c["CAMPAIGN_CLEARABLE"] == tuple(k for k in CampaignPatch.model_fields if k != "name")
+    assert all(k in got["update_campaign"]["properties"]["clear"]["description"] for k in c["CAMPAIGN_CLEARABLE"])
+    assert f"1~{c['CAMPAIGNS_LIST_MAX']}" in got["list_campaigns"]["properties"]["limit"]["description"]
 
 
 def test_the_campaign_allowed_values_are_the_backend_constraints():
@@ -312,6 +320,26 @@ def test_the_campaign_allowed_values_are_the_backend_constraints():
     assert c["MARGIN_AXES"] == tuple(G.MARGIN_AXES) and c["THICKNESS_AXES"] == G.AXES_THICK
     for path in ("/api/v1/campaigns/{campaign_id}/angle-table", "/api/v1/campaigns/{campaign_id}/peaks"):
         assert c["ANALYSIS_ROWS_MAX"] == next(m.le for m in _query(path, "limit").metadata if hasattr(m, "le")), path
+    # 목록 쪽 상한 = GET /campaigns 의 limit 상한
+    assert c["CAMPAIGNS_LIST_MAX"] == next(m.le for m in _query("/api/v1/campaigns", "limit").metadata if hasattr(m, "le"))
+
+
+def test_the_change_events_and_page_bound_are_the_backend_ones():
+    """바뀐 것 목록(포털 공통 계약 R1) — MCP 의 사건 이름 · 쪽 상한이 백엔드 GET /changes 가 받는 것과 같다(이름은 dynaforge. 머리)."""
+    c = _server_constants()
+    from app.modules.changes import services as CH
+    assert c["CHANGE_EVENTS"] == CH.EVENTS and all(e.startswith("dynaforge.") and e.count(".") == 2 for e in CH.EVENTS)
+    assert c["CHANGES_LIMIT_MAX"] == CH.LIMIT_MAX == next(m.le for m in _query("/api/v1/changes", "limit").metadata
+                                                          if hasattr(m, "le"))
+
+
+@needs_mcp
+def test_the_change_feed_tool_names_every_event_and_its_bounds():
+    got = _probe("schemas", "list_changes")["tools"]["list_changes"]["properties"]
+    c = _server_constants()
+    assert all(e in got["kinds"]["description"] for e in c["CHANGE_EVENTS"])
+    assert f"1~{c['CHANGES_LIMIT_MAX']}" in got["limit"]["description"]
+    assert set(got) == {"cursor", "since", "kinds", "limit"}
 
 
 # ── 경로 칸 감싸기(검토 반영 11-11 · 재검토 11-12) ─────────────────────────────────────
@@ -360,6 +388,7 @@ PATHS = {   # 도구 → 백엔드가 받아야 할 경로(s 는 `_seg` 로 감�
     "ontology_object": "/api/v1/ontology/objects/{s}/{k}",
     "recipe_get": "/api/v1/recipes/{s}",
     "ingest_campaign_manifest": "/api/v1/campaigns/{s}/runs",
+    "delete_campaign": "/api/v1/campaigns/{s}",
 }
 
 
@@ -401,7 +430,8 @@ def _assert_stateless(got: dict) -> None:
     call = got["call_without_initialize"]
     assert call["status"] == 200 and call["error"] is None and call["ctype"] == "text/event-stream", call
     assert got["forwarded"] == {"authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff",
-                                "x-heax-aff-proof": None}, "stateless 호출에서 머리를 나르지 않았다 — 백엔드가 401 로 막는다"
+                                "x-heax-aff-proof": None, "x-heax-user-plat": "plat:smarttwin", "x-heax-plat-proof": None}, \
+        "stateless 호출에서 머리를 나르지 않았다 — 백엔드가 401 로 막는다(권한 머리를 안 나르면 stcx 제출이 막힌다)"
     stale = got["stale_session_id"]
     assert stale["status"] == 200 and stale["error"] is None and stale["tools"] > 0, stale
     assert got["big_body"]["status"] == 200, f"본문 5 MiB 가 막혔다 — 큰 덱의 upload_kfile 이 끊긴다: {got['big_body']}"
@@ -511,6 +541,31 @@ def _verbs(fn: ast.AST, funcs: dict, seen: frozenset = frozenset()) -> set:
                     and f.attr in ("get", "post", "put", "patch", "delete"):
                 out.add(f.attr)
     return out
+
+
+@needs_mcp
+def test_every_registered_tool_runs_inside_the_time_limit_wrapper():
+    """모든 MCP 도구가 시간 한도 감싸개(`_bounded_tool` — 호출 하나에 벽시계 기한 하나 · ToolError 로 바꾸기)를 거친다. 느린 백엔드
+    시험은 도구 셋만 부르고, 소스 글자 시험은 `_register(…)` · `add_tool` · 감싸개를 끼우기 전의 등록을 못 봤다(다음 판 목록 11-15). 등록된
+    도구마다 FastMCP 가 부를 함수의 코드 객체가 감싸개의 것인지 본다 — 목록에 뜨는 도구와 등록부도 같아야 한다."""
+    got = _probe("wrapped")
+    assert got["listed"] == got["registered"] and len(got["listed"]) > 100, (len(got["listed"]), len(got["registered"]))
+    assert got["bare"] == [], f"감싸개를 거치지 않은 도구: {got['bare']}"
+
+
+@needs_mcp
+def test_the_tool_counts_written_in_the_docs_are_the_registered_tools(tools):
+    """글에 적힌 도구 수(README · CLAUDE_DESKTOP · SKILL · TOOLS.md 의 「현재 N개」)와 TOOLS.md 표의 도구 이름이 **등록된** 도구와 같다 —
+    바이너리 회귀(§7)는 소스의 데코레이터 줄을 셌고 「현재 N개」 는 보지 않았다(다음 판 목록 11-15 · 12-02 에는 글이 120 에 멈춰 있었다)."""
+    names = set(tools)
+    md = (PLATFORM / "mcp_server" / "TOOLS.md").read_text(encoding="utf-8")
+    table = set(re.findall(r"^\| `([a-z_]+)`", md, re.M))
+    assert table == names, f"표에만 {sorted(table - names)} · 등록에만 {sorted(names - table)}"
+    for path in (PLATFORM / "README.md", PLATFORM / "mcp_server" / "CLAUDE_DESKTOP.md",
+                 PLATFORM / "mcp_server" / "skill" / "kooremapper" / "SKILL.md", PLATFORM / "mcp_server" / "TOOLS.md"):
+        found = re.findall(r"(?:MCP )?도구 (\d+)개|(\d+)개 도구|현재 (\d+)개", path.read_text(encoding="utf-8"))
+        nums = {int(a or b or c) for a, b, c in found}
+        assert not nums or nums == {len(names)}, (path.name, sorted(nums), len(names))
 
 
 @needs_mcp
@@ -716,6 +771,21 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     rf = RR.RunBody.model_fields["report_ids"]
     assert (_mx(rf, "min_length"), _mx(rf, "max_length")) == (1, c["RECIPE_RUN_REPORTS_MAX"])
     assert c["RECIPE_NOTE_MIN"] == RSV._MIN_NOTE
+
+
+@needs_mcp
+def test_paged_lists_carry_the_backend_bounds():
+    """잘리던 목록(B2) — 쪽 넘김 도구의 limit 상한이 백엔드 Query 와 같고 offset 은 0 부터다(total · truncated 는 백엔드가 센다)."""
+    c = _server_constants()
+    for path, const in (("/api/v1/sessions", "SESSIONS_LIST_MAX"), ("/api/v1/sessions/{session_id}/jobs", "SESSION_JOBS_LIST_MAX"),
+                        ("/api/v1/recipes", "RECIPE_SEARCH_LIMIT_MAX"), ("/api/v1/cae/parts", "CAE_LIMIT_MAX"),
+                        ("/api/v1/cae/load-paths", "CAE_LIMIT_MAX")):
+        assert _mx(_gq(path, "limit"), "le") == c[const], path
+        assert _mx(_gq(path, "offset"), "ge") == 0, path
+    assert _mx(_gq("/api/v1/reports/{report_id}/energy", "offset"), "ge") == 0
+    from app.reports.parser import CASE_KEYS_PAGE
+    got = _probe("schemas", "report_energy_flow")["tools"]["report_energy_flow"]["properties"]
+    assert f"{CASE_KEYS_PAGE} 개" in got["offset"]["description"], "MCP 가 말하는 한 쪽 크기가 파서와 다르다"
 
 
 @needs_mcp

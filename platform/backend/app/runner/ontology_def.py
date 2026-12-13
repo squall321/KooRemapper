@@ -24,7 +24,8 @@
 허브가 그대로 읽을 수 있어야 하고 우리 검증기가 허브의 plm-core.json 도 그대로 읽어야 한다. 과제 · 개발모델 · 프로젝트는 허브 것이라
 여기 정의하지 않는다(받아서 거울로 둔다) — 여기 있는 것은 우리 것뿐이다. 해석 객체(cae_*) → 코어 다리(maps_to · indicates ·
 follows_method)도 여기 둔다 — cae_* 타입은 생산 쪽과 바이트 사본인 정본 어휘(`dynaforge-cae.json` — 그쪽 `_version` · `_note` 를 싣고
-고치지 않는다)에 있다. maps_to 는 StepForge 와 같은 정의(블록 바이트 그대로 — 사용자 결정 11-11)다.
+고치지 않는다)에 있다. maps_to 는 StepForge 와 같은 정의(블록 바이트 그대로 — 사용자 결정 11-11)고, revision_of · supersedes 도
+같은 정의다(D11 — 출발 · 도착에 그쪽 cad_revision 과 우리 dev_revision 이 함께 있다). 세 블록의 지문은 두 앱의 회귀가 함께 묶는다.
   ★이 파일의 **최상위에는 SP 가 아는 키만 둔다** — SP 가져오기는 TOP_KEYS(groups · interfaces · types · relation_types) 밖의 키를
   거절해(`_reject_unknown`) 파일 전체를 못 들인다. 그래서 이 설명은 파일의 `_note` 에 있다가 여기로 옮겼다(검토 11-11).
 
@@ -53,6 +54,7 @@ EXTERNAL_TYPES = frozenset({
     "plm_project", "plm_task", "plm_model", "plm_test_site",   # 허브 거울
     "part", "failure_mode", "analysis_method",                 # 허브 거울 — 해석 객체 → 코어 다리의 끝(core-link SRC-08)
     "part_role", "cad_part",                                   # 형제 앱(StepForge)의 타입 — 공유 정의 maps_to 의 다른 출발(11-11 · cad_part 는 ST-25, 11-26)
+    "cad_revision",                                            # 형제 앱(StepForge)의 타입 — 공유 정의 revision_of · supersedes 의 다른 끝(D11)
     "impact_report", "session", "workspace", "user",           # 우리 1급 표 · 포탈 정본
 })
 
@@ -63,7 +65,7 @@ _PROP_KNOWN = frozenset({
 })
 _TYPE_KNOWN = frozenset({
     "slug", "label", "nav_group_slug", "icon", "key_policy", "key_scope", "description",
-    "properties", "temporal_kind", "entry_policy", "kind_class", "list_view", "managed_by",
+    "properties", "temporal_kind", "entry_policy", "kind_class", "list_view", "form_view", "detail_view", "managed_by",
     "system_source", "interfaces",
 })
 _REL_KNOWN = frozenset({
@@ -114,9 +116,22 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         rep.fault("(문서)", "최상위가 객체가 아니다")
         return rep
 
-    groups = doc.get("groups") or []
-    types = doc.get("types") or []
-    rels = doc.get("relation_types") or []
+    def listed(name: str) -> list[dict]:
+        # 목록 자리 — 목록이 아니거나 표(객체)가 아닌 항목이 있으면 흠이다(SP 가져오기도 모양부터 거절한다). 예전엔 그대로 돌다 AttributeError ·
+        # TypeError 로 깨졌다(다음 판 목록 11-15). 표인 항목만 이어서 본다
+        v = doc.get(name)
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            rep.fault(name, f"{name} 가 목록이 아니다({type(v).__name__})")
+            return []
+        if any(not isinstance(x, dict) for x in v):
+            rep.fault(name, f"{name} 에 표(객체)가 아닌 항목이 있다")
+        return [x for x in v if isinstance(x, dict)]
+
+    groups = listed("groups")
+    types = listed("types")
+    rels = listed("relation_types")
     group_slugs = {str(g.get("slug")) for g in groups if isinstance(g, dict)}
     own = [str(t.get("slug")) for t in types if isinstance(t, dict)]
     pool = set(own) | set(known_types if known_types is not None else EXTERNAL_TYPES)
@@ -160,8 +175,14 @@ def validate(doc: Any, *, known_types: set[str] | None = None) -> Report:
         card = r.get("cardinality")
         if card is not None and str(card) not in CARDINALITIES:
             rep.fault(where, f"cardinality 가 {card!r} — {sorted(CARDINALITIES)} 중 하나여야 한다")
-        src = [str(x) for x in (r.get("src_type_slugs") or [])]
-        dst = [str(x) for x in (r.get("dst_type_slugs") or [])]
+        ends_of = {}
+        for name in ("src_type_slugs", "dst_type_slugs"):
+            v = r.get(name)
+            if v is not None and not isinstance(v, list):
+                rep.fault(where, f"{name} 가 목록이 아니다({type(v).__name__})")
+                v = None
+            ends_of[name] = [str(x) for x in (v or [])]
+        src, dst = ends_of["src_type_slugs"], ends_of["dst_type_slugs"]
         for name, ends in (("src_type_slugs", src), ("dst_type_slugs", dst)):
             for end in ends:
                 if end not in pool:

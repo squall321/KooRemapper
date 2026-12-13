@@ -40,6 +40,9 @@ class User(Base):
     # 정규화는 값이 쌓인 뒤에. 빈 값끼리는 매칭되지 않는다(미설정끼리 보이면 사고다).
     department: Mapped[str | None] = mapped_column(String(120))
     team: Mapped[str | None] = mapped_column(String(120))
+    # 로그인 토큰 판 — JWT 가 이 값을 싣고, 다르면 거절한다. 비밀번호를 바꾸면(본인 · 관리자 재설정) 올린다 — 옛 JWT 가 끊긴다.
+    # PAT 는 이 값을 보지 않는다(사용자 결정 12-03 B7 「JWT 만 끊는다」).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -93,8 +96,8 @@ class Session(Base):
     visibility: Mapped[str] = mapped_column(
         String(16), default="private", server_default="private", index=True, nullable=False
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    created_at: Mapped[datetime] = mapped_column(   # 바뀐 것 목록(0032)
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -119,8 +122,8 @@ class SessionFile(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     sha256: Mapped[str | None] = mapped_column(String(64))
     meta: Mapped[dict | None] = mapped_column(JSONB)  # info parse: nodes/elems/parts/bbox/includes
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    created_at: Mapped[datetime] = mapped_column(   # 바뀐 것 목록(0032)
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
 
     session: Mapped[Session] = relationship(back_populates="files")
@@ -271,7 +274,7 @@ class Job(Base):
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
     # ── 외부 잡(다른 클러스터에 던진 것) ───────────────────────────────────
     # 로컬 잡은 워커의 자식 프로세스라 워커가 죽으면 같이 죽는다. 외부 잡은 아니다 —
     # stcx 에 던진 4시간짜리는 API 를 재기동해도 계속 돈다. 그래서 수명 판정을
@@ -383,6 +386,14 @@ class OntoObject(Base):
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # 우리 개정(dev_revision)이 **지금 key 를 얻은 때** — 만들 때 · 걷힌 판을 되살릴 때 · 다른 과제에서 옮겨 올 때(이름 바뀜 · 합친 과제
+    # 옮기기) 찍는다(0034). 허브가 그 과제의 이름 바뀜을 처음 받은 때(`onto_previous_keys.seen_at`)보다 앞이면 이름 바뀜을 따라가고, 뒤면
+    # 다시 쓴 옛 key 의 것으로 남는다(사용자 결정 12-04 「판이 만들어진 때로 가른다」). 비어 있으면(0034 를 올린 뒤 재기동 전에 옛 코드가
+    # 만든 판) 만든 때(`synced_at`)로 본다. 허브 거울 행은 그 행이 그 key 를 **가리기 시작한 때**다 — 새로 들어올 때 · 지움 · 안 보임 ·
+    # 그만 씀에서 산 것 · 합쳐진 것 · 옮겨진 것으로 돌아올 때 · 이름 바뀜으로 옮겨 올 때 층 1 이 찍는다(`sp_core.save_rows` · `_rekey`). 층 2
+    # 자동 잇기가 옛 과제명을 다시 쓴 행이 나타나기 전에 이은 기계 선을 가른다(사용자 결정 12-09 D4 테두리 — 그 전의 행은 비어 있어 받은 때
+    # `synced_at` 으로 본다). 해석 행은 비어 있다.
+    keyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OntoRelation(Base):
@@ -417,6 +428,12 @@ class OntoRelation(Base):
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # 코어 다리 사람 선이 **지금 끝(dst_key)을 얻은 때** — 사람이 확정할 때(새 선 · 규칙 선을 올릴 때) · 받기 반영이 끝을 새 key 로 옮길 때
+    # 찍는다(0034). 허브가 그 끝의 이름 바뀜을 처음 받은 때(`onto_previous_keys.seen_at`)보다 앞이면 이름 바뀜을 따라가고, 뒤면 다시 쓴
+    # 옛 key 의 것으로 남는다(사용자 결정 12-04 「같은 규칙으로」 — 판 · 별칭의 `keyed_at` 과 같다). `synced_at` 은 넣을 때 한 번이고(규칙
+    # 선을 올려도 · 끝을 옮겨도 그대로) 확정 때(`properties.decided_at`)는 끝을 옮겨도 그대로라 이 칸을 따로 둔다. 비어 있으면(0034 를 올린 뒤
+    # 재기동 전에 옛 코드가 그은 선) `synced_at` 으로 본다. 허브 선 · 규칙 선은 비어 있다.
+    keyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OntoSyncState(Base):
@@ -466,13 +483,19 @@ class OntoAlias(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # 이 별칭이 **지금 key 를 가리키게 된 때** — 붙일 때 · 다른 과제로 고쳐 붙일 때 · 옮겨질 때(이름 바뀜 · 합친 과제 옮기기). 붙인 때
+    # (`confirmed_at` — 되짚기 기록)는 그대로 두고 이 칸만 바뀐다. 개정의 `keyed_at` 과 같은 규칙으로 이름 바뀜을 따라갈지 가른다(0034).
+    keyed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class OntoPreviousKey(Base):
     """허브가 바꾼 식별자 — (타입, 옛 key) → 지금 key(SP 키트 10-21 규칙 5).
 
-    가진 행 · 선은 받을 때 새 key 로 옮긴다. 이 표는 **다른 곳에 남은 옛 값**(우리 개정 · 별칭 ·
-    다른 행의 참조 칸)을 푸는 데 쓴다. A→B→C 면 A · B 둘 다 C 를 가리킨다.
+    가진 행 · 선은 받을 때 새 key 로 옮긴다 — 옛 key 로 가진 행이 다른 객체로 보이면(허브가 비운 옛 key 를 다른 객체가
+    다시 썼다 — `sp_core._rekey` 의 남기는 세 조건) 그 행과 선은 그대로 두고 이 짝만 적는다. 이 표는 **다른 곳에 남은 옛 값**
+    (우리 개정 · 별칭 · 다른 행의 참조 칸)을 푸는 데 쓴다. A→B→C 면 A · B 둘 다 C 를 가리킨다.
     """
 
     __tablename__ = "onto_previous_keys"
@@ -480,6 +503,11 @@ class OntoPreviousKey(Base):
     type_slug: Mapped[str] = mapped_column(String(80), primary_key=True)
     old_key: Mapped[str] = mapped_column(String(300), primary_key=True)
     key: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    # 이 옛 key 의 이름 바뀜을 우리 박스가 **처음 받은 때** — 같은 것을 다시 받아도(허브는 옛 식별자를 늘 함께 보낸다) 고쳐 쓰지 않는다.
+    # A→B→C 로 이어 바뀌면 A 는 처음 그대로, 옛 key 가 다른 것의 이름 바뀜이 되면(다시 쓴 A 가 D 로 바뀜) 그때로 다시 센다(`sp_core._rekey`).
+    # 쪽 경계 꼴(앞선 트랜잭션의 앞 쪽에서 다시 쓴 객체가 옛 key 의 행을 덮어 ② 로만 남김)은 그 트랜잭션이 굳은 때로 찍는다(12-12 W3 ·
+    # 12-13 D-1 — 그 뒤에 그 key 로 정한 것은 다시 쓴 객체의 것 · `sp_core._record_pairs`).
+    # 우리 개정 · 별칭 · 코어 다리 사람 선은 이것보다 먼저 지금 key 를 얻은 것만 따라간다(0034 — 예전엔 받을 때마다 고쳐 썼다)
     seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -544,9 +572,12 @@ class Recipe(Base):
     origin: Mapped[str] = mapped_column(String(10), default="platform", nullable=False)  # platform | git
     # 지금 등록된 판 — 다른 사용자가 검색 · 실행하는 판이다. 없으면 아직 등록 전이다.
     current_version: Mapped[int | None] = mapped_column(Integer)
-    # 사람이 내린 것 — 검색 · 남의 실행에서 빠진다. 판의 상태는 그대로 둔다(기록이다).
+    # 사람이 내린 것 — 검색에서 빠진다. 이름으로 부른 get · run 은 재현성을 위해 그대로 돌고 경고를 싣는다(12-03 D2).
+    # 판의 상태는 그대로 둔다(기록이다).
     deprecated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deprecated_reason: Mapped[str | None] = mapped_column(Text)
+    # 내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null.
+    replaced_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -621,7 +652,7 @@ class RecipeRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
 
 
 # ───────────── 캠페인 — 런 묶음과 그 적재 상태(요청서 DF-01 · 마이그레이션 0021) ─────────────
@@ -630,7 +661,8 @@ class RecipeRun(Base):
 
 class Campaign(Base):
     __tablename__ = "campaigns"
-    # 이름은 만든 사람 안에서 유일 — id 를 잊었을 때 같은 이름으로 다시 만들기를 부르면 409 가 id 를 돌려준다.
+    # 이름은 만든 사람 안에서 유일 — id 를 잊었으면 목록(GET /campaigns · MCP list_campaigns, q 로 이름 거르기)에서 찾는다. 같은
+    # 이름으로 다시 만들면 409 가 그 id 를 함께 돌려준다.
     __table_args__ = (UniqueConstraint("created_by", "name", name="uq_campaigns_owner_name"),)
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)  # ULID
@@ -680,7 +712,7 @@ class CampaignRun(Base):
     content_sha256: Mapped[str | None] = mapped_column(String(64))
     ingest_state: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending", nullable=False)
     reject_reason: Mapped[str | None] = mapped_column(Text)
-    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
     # ② 출처 · 유효성(DF-02 · DF-03 · 2026-11-22) — 런 목록이 보낸 그대로 둔다. 판정은 저장하지 않고 읽을 때 캠페인 문턱으로 센다.
     provenance: Mapped[dict | None] = mapped_column(JSONB)          # 래퍼 · 처방 · 설정 sha · SIF · tool_commit …
     config_generation: Mapped[str | None] = mapped_column(String(64))   # 사람이 붙이는 설정 세대 이름표
@@ -849,5 +881,7 @@ class AutoRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
                                                  nullable=False)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)   # 바뀐 것 목록(0032)
+    # 판정에 쓸 캠페인 — 그 캠페인의 기준값 묶음으로 pass · fail(0033 · 12-03 D3). 없으면 판정은 unknown, 캠페인을 지우면 비운다.
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"), index=True)
 

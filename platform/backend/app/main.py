@@ -13,12 +13,13 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
+from app.database import end_request_transaction
 from app.modules import register_routers
 from app.shared.errors import register_exception_handlers
 from app.shared.inflight import UploadCounter, uploads_in_flight
@@ -79,6 +80,8 @@ def create_app() -> FastAPI:
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
+        # 요청의 DB 세션을 응답 본문을 보내기 전에 닫는다 — 느린 받는 쪽이 트랜잭션을 쥐고 바뀐 것 목록을 묶지 않게(app/database.py)
+        dependencies=[Depends(end_request_transaction, scope="function")],
     )
 
     _configure_cors(app)

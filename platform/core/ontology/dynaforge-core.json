@@ -9,7 +9,7 @@
       "nav_group_slug": "dynaforge",
       "icon": "GitBranch",
       "key_policy": "required",
-      "description": "해석 결과가 어느 과제의 어느 개발 단계·차수인가. 식별자는 `<과제코드>@<code>`. ★StepForge 의 `cad_revision` 과 같은 꼴이되 **다른 축**이다 — 그쪽은 CAD 데이터의 판(`C2`), 이쪽은 개발 단계(`dv1`). 둘 다 같은 `plm_task` 에 매달리므로 허브에서 만나도 안 부딪히게 slug 를 갈랐다. 관계 이름 `revision_of`·`supersedes` 는 그쪽과 같지만 정의가 다르다 — 각 관계의 설명이 말한다.",
+      "description": "해석 결과가 어느 과제의 어느 개발 단계·차수인가. 식별자는 `<과제코드>@<code>`. ★StepForge 의 `cad_revision` 과 같은 꼴이되 **다른 축**이다 — 그쪽은 CAD 데이터의 판(`C2`), 이쪽은 개발 단계(`dv1`). 둘 다 같은 `plm_task` 에 매달리므로 허브에서 만나도 안 부딪히게 slug 를 갈랐다. 관계 `revision_of`·`supersedes` 는 그쪽과 **같은 정의**다 — 두 앱이 같은 블록을 바이트 그대로 싣고, 출발 · 도착에 두 타입이 함께 있다(앞 판은 같은 타입끼리만 잇는다).",
       "properties": [
         {
           "key": "task",
@@ -81,25 +81,22 @@
   "relation_types": [
     {
       "slug": "revision_of",
-      "label": "과제",
-      "inverse_label": "개발 개정",
-      "description": "같은 과제의 개정들. ★StepForge 와 같은 이름 · 다른 정의다(StepForge 는 출발이 cad_revision, 우리는 dev_revision) — 한 허브에 두 앱 정의를 함께 싣기 전에 맞춰야 한다.",
+      "label": "PLM 과제",
+      "inverse_label": "개정",
+      "description": "개정이 어느 PLM 과제의 판인가 — StepForge 는 CAD 개정(cad_revision — 원 표 cad_revisions 의 task_code 칸, 허브 과제코드 = plm_task 의 key), DynaForge 는 개발 개정(dev_revision — 과제명@개발 단계). 과제는 허브가 정본이다(읽기 전용 거울). 두 앱은 이 블록을 바이트 그대로 싣는다.",
       "cardinality": "many_to_one",
-      "transitive": false,
-      "acyclic": false,
-      "src_type_slugs": ["dev_revision"],
+      "src_type_slugs": ["cad_revision", "dev_revision"],
       "dst_type_slugs": ["plm_task"]
     },
     {
       "slug": "supersedes",
       "label": "앞 판",
-      "inverse_label": "뒤 판",
-      "description": "줄의 순서. ★StepForge 와 같은 이름 · 다른 정의다(StepForge 는 양 끝이 cad_revision 이고 transitive 가 아니다, 우리는 dev_revision · transitive) — 한 허브에 두 앱 정의를 함께 싣기 전에 맞춰야 한다. 자기 타입을 가리키므로 순환을 막아야 한다 — 막지 않으면 개정 줄을 따라가는 질의가 영원히 돈다.",
+      "inverse_label": "다음 판",
+      "description": "이 판이 대신하는 앞 판 — 같은 타입끼리만 잇는다(CAD 개정은 CAD 개정 · 개발 개정은 개발 개정). 개정의 줄은 이 관계를 따라 순서를 이룬다 — 돌아오는 길은 없다(순환 금지). 두 앱은 이 블록을 바이트 그대로 싣는다.",
       "cardinality": "many_to_one",
-      "transitive": true,
       "acyclic": true,
-      "src_type_slugs": ["dev_revision"],
-      "dst_type_slugs": ["dev_revision"]
+      "src_type_slugs": ["cad_revision", "dev_revision"],
+      "dst_type_slugs": ["cad_revision", "dev_revision"]
     },
     {
       "slug": "measured_at",
@@ -187,7 +184,7 @@
       "slug": "indicates",
       "label": "고장모드",
       "inverse_label": "판정 소견",
-      "description": "판정 소견(cae_finding)이 허브(코어)의 어느 고장모드(failure_mode)를 가리키나(core-link SRC-08). 소견을 부르는 칸은 제목(title)이다 — 해석 어휘(dynaforge-cae)에 고장 종류를 따로 적는 칸이 없고 제목이 판정 문장이다(예 「Part 3 (PCB): stress exceeds yield」). 다대다(many_to_many) — 소견 하나가 고장모드 여럿을 가리킬 수 있고(항복 초과 → 소성 변형 · 균열) 한 고장모드를 여러 소견이 가리킨다. 규칙은 맞는 고장모드가 하나뿐일 때 한 줄만 긋고 사람은 여럿을 잇는다 — 사람 선과 규칙 선이 함께 설 수 있다. 제목은 대개 파트 이름 · 수치를 품은 문장이라 규칙 선은 드물다 — 제목 글을 우리 별칭 표(사람이 붙인 기록)에 적으면 그 별칭이 정확 일치의 한 칸이 되고, 다른 칸(key · 이름 · 허브 별칭 · 옛 key)이 다른 고장모드를 가리키지 않을 때만 규칙 선이 된다(엇갈리면 후보). 고장모드 이름을 품은 제목은 후보로 나온다. 규칙 선(basis rule)은 꾸러미를 붙일 때 부르는 칸의 글이 살아 있는 코어 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷는다) 같고 그 칸들이 모두 객체 하나를 가리킬 때 긋는다 — 여럿이거나 구분기호 · 대소문자만 다르거나 한쪽이 다른 쪽을 품으면 후보로만 낸다. 그만 쓴(deprecated) 객체는 살아 있는 객체가 하나도 안 맞을 때만 세고 후보로는 내지 않는다(자세한 꼴은 리포트 보기 응답의 `bridges.rule` 이 말한다). 사람 선(basis human)은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 끊긴 사람 선(stale), 이름이 바뀌면 drift 로 보인다. 다시 붙이면 규칙 선만 다시 짓는다.",
+      "description": "판정 소견(cae_finding)이 허브(코어)의 어느 고장모드(failure_mode)를 가리키나(core-link SRC-08). 소견을 부르는 칸은 고장 종류(failure_mode — 해석 어휘 dynaforge-cae 0.6 부터 선택 칸, 코어 고장모드의 이름이나 별칭)이고, 그 칸이 없는 소견은 제목(title — 판정 문장, 예 「Part 3 (PCB): stress exceeds yield」)이다. 고장 종류가 있는데 안 맞으면 제목으로 다시 견주지 않는다. 다대다(many_to_many) — 소견 하나가 고장모드 여럿을 가리킬 수 있고(항복 초과 → 소성 변형 · 균열) 한 고장모드를 여러 소견이 가리킨다. 규칙은 맞는 고장모드가 하나뿐일 때 한 줄만 긋고 사람은 여럿을 잇는다 — 사람 선과 규칙 선이 함께 설 수 있다. 제목은 대개 파트 이름 · 수치를 품은 문장이라 제목으로 부르는 소견의 규칙 선은 드물다 — 제목 글을 우리 별칭 표(사람이 붙인 기록)에 적으면 그 별칭이 정확 일치의 한 칸이 되고, 다른 칸(key · 이름 · 허브 별칭 · 옛 key)이 다른 고장모드를 가리키지 않을 때만 규칙 선이 된다(엇갈리면 후보). 고장모드 이름을 품은 제목은 후보로 나온다. 규칙 선(basis rule)은 꾸러미를 붙일 때 부르는 칸의 글이 살아 있는 코어 객체의 key · 이름 · 허브 별칭 · 옛 key · 우리 별칭과 글자 그대로(앞뒤 공백만 걷는다) 같고 그 칸들이 모두 객체 하나를 가리킬 때 긋는다 — 여럿이거나 구분기호 · 대소문자만 다르거나 한쪽이 다른 쪽을 품으면 후보로만 낸다. 그만 쓴(deprecated) 객체는 살아 있는 객체가 하나도 안 맞을 때만 세고 후보로는 내지 않는다(자세한 꼴은 리포트 보기 응답의 `bridges.rule` 이 말한다). 사람 선(basis human)은 다시 붙여도 남고, 가리키던 해석 객체가 사라지면 끊긴 사람 선(stale), 이름이 바뀌면 drift 로 보인다. 다시 붙이면 규칙 선만 다시 짓는다.",
       "cardinality": "many_to_many",
       "transitive": false,
       "acyclic": false,
@@ -199,7 +196,9 @@
         { "key": "matched_by", "label": "맞은 칸", "data_type": "enum", "enum_options": ["key", "label", "hub_alias", "previous_key", "alias"],
           "help": "rule 선이 코어 객체의 어느 칸과 글자 그대로 맞았나 — key · 이름(label) · 허브 별칭(properties.aliases) · 허브가 바꾼 옛 key · 우리 별칭 표. 여러 칸이 같은 객체를 가리키면 우리 별칭 > key > 이름 > 허브 별칭 > 옛 key 차례로 하나를 적는다." },
         { "key": "matched_text", "label": "맞은 글", "data_type": "text", "help": "규칙 선을 지은 해석 쪽 글(앞뒤 공백만 걷은 그대로)." },
-        { "key": "src_label", "label": "소견 제목(확정 때)", "data_type": "text", "help": "사람 선을 확정할 때 소견을 부르던 글(제목 title — 규칙이 견주는 칸). 다시 반입해 그 소견이 사라져도 무엇이었는지 보이고, 제목이 달라지면 이름 바뀐 사람 선(renamed)으로 센다." },
+        { "key": "matched_from", "label": "부른 칸", "data_type": "enum", "enum_options": ["failure_mode", "title"],
+          "help": "rule 선을 지은 글(matched_text)을 소견의 어느 칸에서 가져왔나 — 고장 종류(failure_mode)가 있으면 그것, 없으면 제목(title). 사람 선에서는 비운다." },
+        { "key": "src_label", "label": "소견을 부르던 글(확정 때)", "data_type": "text", "help": "사람 선을 확정할 때 소견을 부르던 글(고장 종류 failure_mode, 없으면 제목 title — 규칙이 견주는 칸). 다시 반입해 그 소견이 사라져도 무엇이었는지 보이고, 그 글이 달라지면 이름 바뀐 사람 선(renamed)으로 센다." },
         { "key": "decided_by", "label": "확정한 사람", "data_type": "text" },
         { "key": "decided_at", "label": "확정 시각", "data_type": "datetime" },
         { "key": "note", "label": "비고", "data_type": "text_long" }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { KeyRound, Mail, ShieldCheck, User as UserIcon } from 'lucide-react'
-import { api, errorMessage, unwrap } from '@/shared/api/client'
+import { api, errorMessage, setToken, unwrap } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -9,7 +9,10 @@ import { fmtDate } from '@/shared/lib/cn'
 
 async function changePassword(current_password: string, new_password: string): Promise<string> {
   const { data } = await api.post('/me/password', { current_password, new_password })
-  return unwrap<string>(data)
+  // 비밀번호를 바꾸면 옛 로그인 토큰이 끊긴다 — 응답의 새 토큰으로 바꿔 끼운다
+  const d = unwrap<{ message: string; access_token: string }>(data)
+  setToken(d.access_token)
+  return d.message
 }
 
 function Field({ icon, label, value }: { icon: React.ReactNode; label: string; value: React.ReactNode }) {

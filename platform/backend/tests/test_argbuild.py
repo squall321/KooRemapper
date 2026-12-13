@@ -200,3 +200,49 @@ def test_matdb_defaults_to_bundled_db():
     # an explicit database is respected (not overridden)
     b2 = build_command("matdb", {"model": "m.k", "output": "o.k", "database": "custom.json"}, _wd())
     assert "custom.json" in b2.written_files.get("config.yaml", "")
+
+
+# 12-03 「쓰는 쪽은 안 접는다」 — PyYAML 은 80칸이 넘는 흐름 목록 · 공백 든 값을 다음 줄로 접는다. 두 작성기(argbuild ·
+# pyKooCAE 모듈) 모두 한 값을 한 줄로 내고 한글 경로를 글자 그대로 낸다.
+_LONG_KO_PATH = ("/data/작업 폴더/아주 긴 한글 경로 이름이 들어간 모델 파일 이름 정말 긴 것/"
+                 "그리고 더 긴 하위 폴더 이름 하나 더/또 하나의 아주 긴 하위 폴더 이름/model.k")
+_LONG_LIST = list(range(1000, 1060))
+
+
+def _one_line_values(text, cfg):
+    # 이어진 줄(들여쓴 값 조각) 없이 키마다 한 줄 — 둘 다 맨 위 칸이고 목록은 흐름 꼴이거나 블록 꼴이다
+    lines = text.splitlines()
+    assert any(line == f"model: {_LONG_KO_PATH}" for line in lines), text
+    return yaml.safe_load(text) == cfg
+
+
+def test_dump_yaml_keeps_a_long_list_and_a_long_korean_path_on_one_line():
+    cfg = {"model": _LONG_KO_PATH, "target_pids": _LONG_LIST}
+    text = _dump_yaml(cfg)
+    assert "target_pids: [" + ", ".join(map(str, _LONG_LIST)) + "]\n" in text, text
+    assert len(text.splitlines()) == 2, text
+    assert _one_line_values(text, cfg)
+
+
+def test_pykoocae_module_config_keeps_a_long_list_and_a_long_korean_path_on_one_line():
+    import importlib.util
+    import stat
+
+    src = Path(__file__).resolve().parents[2] / "integrations" / "pykoocae" / "kooremapper_module.py"
+    spec = importlib.util.spec_from_file_location("_kr_pykoocae_module", src)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    wd = _wd()
+    fake = wd / "fake_bin.sh"   # 설정 파일만 쓰고 바로 끝나는 가짜 바이너리
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    case = wd / "case"
+    case.mkdir()
+    cfg = {"model": _LONG_KO_PATH, "target_pids": _LONG_LIST,
+           "note": " ".join(f"word{i}" for i in range(40))}
+    mod.KooRemapperModule(binary=str(fake)).run("assemble", str(case), config=cfg)
+    text = (case / "config.yaml").read_text(encoding="utf-8")
+    assert f"note: {cfg['note']}\n" in text, text
+    # 블록 목록은 항목마다 한 줄 — 접힌 조각(값 없는 들여쓴 줄)이 없다
+    assert all(line.lstrip().startswith(("- ", "model:", "target_pids:", "note:")) for line in text.splitlines()), text
+    assert _one_line_values(text, cfg)

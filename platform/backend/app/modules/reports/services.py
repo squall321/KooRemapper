@@ -11,17 +11,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
 
 import ulid
 from sqlalchemy import asc, delete, desc, func, select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import json
 
 from app.models import SOURCE_SELF, ImpactCase, ImpactReport, OntoObject, OntoRelation, Session, SessionFile
 from app.reports import analyze, blockstore, cad_bundle, onto_package, parser, render_result
+from app.modules.auto import services as auto_svc
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges
 from app.reports.scenario import ScenarioParseError, summarize_scenario
@@ -53,19 +56,21 @@ async def _store_report_html(session: Session, filename: str, raw: bytes) -> Ses
     """리포트 HTML 을 세션 디렉토리에 저장하고 SessionFile(kind=report) 로 기록.
 
     K파일 인스펙터를 태우지 않는다(리포트는 덱이 아님). meta 에 report 표식만 남긴다.
+    이름 자리는 올리기와 같게 O_EXCL 로 잡는다(`storage.reserve_name`) — 예전엔 `exists()` 로 고르고 나중에 써서, 그 사이 같은 이름을 잡은
+    올리기의 파일을 덮었고 그 올리기가 끊기면 제 자리를 지우며 이 리포트 HTML 을 지웠다(고침 커밋 적대 검토 12-04 RVX5). 쓰기 · 지문이
+    깨지거나 끊기면 잡은 자리를 지운다.
     """
     safe = storage.safe_filename(filename)
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = sess_dir / safe
-    if dest.exists():
-        stem, suffix = Path(safe).stem, Path(safe).suffix
-        n = 1
-        while (sess_dir / f"{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{stem}_{n}{suffix}"
-        dest = sess_dir / safe
-    await asyncio.to_thread(dest.write_bytes, raw)
-    sha = await asyncio.to_thread(storage.sha256_of, dest)
+    safe, dest, fd = storage.reserve_name(sess_dir, safe)
+    box = {"fd": fd}
+    try:
+        await asyncio.to_thread(storage.write_reserved, box, raw)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+    except BaseException:
+        storage.close_unwritten(box)
+        dest.unlink(missing_ok=True)
+        raise
     return SessionFile(
         session_id=session.id,
         filename=safe,
@@ -190,20 +195,21 @@ async def _store_scenario(
         summary = _parse_scenario_summary(raw)
     safe = storage.safe_filename(filename or "scenario.json")
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = sess_dir / safe
-    if dest.exists():
-        stem, suffix = Path(safe).stem, Path(safe).suffix
-        n = 1
-        while (sess_dir / f"{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{stem}_{n}{suffix}"
-        dest = sess_dir / safe
-    await asyncio.to_thread(dest.write_bytes, raw)
+    # 이름 자리는 올리기와 같게 O_EXCL 로 잡는다(리포트 HTML 과 같다 — 고침 커밋 적대 검토 12-04 RVX5)
+    safe, dest, fd = storage.reserve_name(sess_dir, safe)
+    box = {"fd": fd}
+    try:
+        await asyncio.to_thread(storage.write_reserved, box, raw)
+        sha = await asyncio.to_thread(storage.sha256_of, dest)
+    except BaseException:
+        storage.close_unwritten(box)
+        dest.unlink(missing_ok=True)
+        raise
     row = SessionFile(
         session_id=session.id, filename=safe,
         rel_path=f"{session.storage_path}/{safe}", kind="scenario",
         size_bytes=dest.stat().st_size,
-        sha256=await asyncio.to_thread(storage.sha256_of, dest),
+        sha256=sha,
         meta={"scenario": True},
     )
     db.add(row)
@@ -243,6 +249,7 @@ async def _ingest_report(
     shared_affiliation: str = "",
     reservation: dict | None = None,
     campaign_run_id: int | None = None,
+    before_commit=None,
 ) -> ImpactReport:
     """리포트 HTML 을 파싱·정규화해 ImpactReport + ImpactCase 로 저장한다.
 
@@ -255,6 +262,8 @@ async def _ingest_report(
 
     `campaign_run_id` — 캠페인 런의 것으로 받을 때(DF-01). 쓰기 직전에 그 런 행을 잠그고, 이미 리포트를 가졌으면 아무것도
     쓰지 않고 `campaigns.RunTaken` 을 던진다. 리포트와 같은 커밋으로 런에 묶는다(리포트는 들어갔는데 런이 빈 중간 상태가 없다).
+
+    `before_commit(report)` — 리포트를 굳히는 커밋 바로 앞에서 부른다(같은 커밋에 실을 것 — 7-1 반입의 잡 성공 · 원장).
     """
     text = raw.decode("utf-8", errors="replace")
     # 파싱을 스레드로 오프로드(대형 HTML JSON 로드가 이벤트 루프를 막지 않게).
@@ -365,6 +374,8 @@ async def _ingest_report(
     await _link_revision(db, report)
     if campaign_run_id is not None:
         await camp_svc.bind_run(db, campaign_run_id, report_id=rid, sha256=file_row.sha256)
+    if before_commit is not None:
+        before_commit(report)
     await db.commit()
     await db.refresh(report)
     # SRC-09 — 반입을 굳힌 **뒤에** 과제 잇기(붙는 것만 · 이 리포트만). 깨져도 반입은 그대로고, 결과는 부르는 쪽이 응답 · 잡 경고에 싣는다.
@@ -493,7 +504,14 @@ async def update_report_meta(
     시맨틱: None=건드리지 않음, **빈 문자열("")=그 필드 삭제**, 값=설정. (빈 값을
     조용히 무시하면 '칸 비우고 저장'이 no-op 이 되어 낡은 과제로 등재될 수 있다.)
     kfile_id 는 세션 소속 검증.
+
+    ★리포트 행을 먼저 잠그고 **새로 읽은 뒤** 고친다 — 겹친 저장 둘이면 뒤의 저장은 앞 저장이 굳힌 메타 위에 제 칸만 고치고 선도 그 결과를
+    따른다(예전엔 읽어 둔 옛 메타로 앞 저장의 과제명을 덮고 그 이름으로 선을 옮겼다 — 기계 잇기 둘 발견 7). 그사이 리포트가 지워졌으면
+    `bridges.ReportGone`(→ 404 — 예전엔 쓰기가 StaleDataError 로 깨져 500, 재검토 11-14 F-10). 굳힌 직후 · 다시 읽기 전에 지워져도
+    `ReportGone` 이다(저장은 굳었다 — 최종 검토 12-04). 잠금 차례는 리포트 행 먼저 — 잇기(`lock_reports` → 판 이름)와 같다.
     """
+    await bridges.lock_report(db, report.id)
+    await db.refresh(report)
     if label is not None:
         report.label = label or None
     if focus is not None:
@@ -524,8 +542,16 @@ async def update_report_meta(
         # 확정한 선 · 사람이 끊은 리포트는 set_revision 이 거절해 그대로 둔다(kept_manual · unlinked). 설계안 · DOE 만 고치면 선을
         # 보지 않는다(검토 R3).
         await _link_revision(db, report)
+    rid = report.id
     await db.commit()
-    await db.refresh(report)
+    try:
+        await db.refresh(report)
+    except InvalidRequestError as exc:
+        # 굳힌 직후 · 다시 읽기 전에 그 리포트가 지워졌다 — 저장은 굳었지만 돌려줄 리포트가 없다. 404 로 말한다(라우트 — 「그사이
+        # 지워졌다」). 예전엔 일반 500 이었다(최종 검토 12-04). 리포트가 있는데 깨진 것이면 그대로 올린다
+        if (await db.execute(select(ImpactReport.id).where(ImpactReport.id == rid))).first() is None:
+            raise bridges.ReportGone(f"리포트 {rid} 가 저장 직후 지워졌다") from exc
+        raise
     return report
 
 
@@ -571,9 +597,11 @@ async def get_owned_report(
 async def get_readable_report(
     db: AsyncSession, user_id: int, report_id: str, affiliation: str = "", *, viewer=None
 ) -> Optional[ImpactReport]:
-    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같거나, 리포트가 든 세션이 보일 때.
+    """읽기(상세·판독·비교) 판정 — 소유자거나, 리포트에 얼린 소속과 읽는 사람의 소속이 같거나, 리포트가 든 세션이 보이거나, 리포트가
+    읽는 사람이 낸 자동 실행의 실행 세션에 들었을 때.
 
-    세션 길(같은 그룹 보기 · 12-02)은 `viewer`(User)를 줄 때만 — 세션 공개 범위 판정(`shared/visibility.py`)을 그대로 쓴다.
+    세션 길(같은 그룹 보기 · 12-02)은 `viewer`(User)를 줄 때만 — 세션 공개 범위 판정(`shared/visibility.py`)을 그대로 쓴다. 자동 실행 길
+    (12-03 「낸 사람에게 그 리포트 읽기」 — `auto/services.submitted_run_sessions`)도 `viewer` 를 줄 때만이다.
 
     ⚠ 빈 소속은 매칭하지 않는다. 소속 없는 사람끼리 서로의 리포트를 읽게 되면
     '소속 공유' 가 사실상 전체 공개가 된다(shared/visibility.py 가 team·department 에서 지키는 규칙과 같다).
@@ -587,6 +615,8 @@ async def get_readable_report(
     if affiliation and row.shared_affiliation and row.shared_affiliation == affiliation:
         return row
     if viewer is not None and row.session_id and await sess_svc.get_viewable_session(db, viewer, row.session_id) is not None:
+        return row
+    if viewer is not None and await auto_svc.is_submitted_run_session(db, viewer, row.session_id):
         return row
     return None
 
@@ -706,11 +736,15 @@ async def publish_to_datahub(
                 html_bytes = await asyncio.to_thread(p.read_bytes)
     if not html_bytes:
         raise ValueError("원본 리포트 HTML 을 찾을 수 없어 등재할 수 없습니다.")
+    hotspots = await _datahub_hotspot_summary(db, report)
+    # 읽기는 여기까지 — DataHub 를 부르는 동안(번호 받기 · 묶음 올리기) 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 · 검토 3차).
+    # 등재는 DB 에 쓰는 것이 없고, 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
 
     return await datahub.publish(
         report, cases, hub_url=hub_url, html_bytes=html_bytes, html_name=html_name,
         project=project, stage=stage, variation=variation, doe=doe, unit=unit, title=title,
-        hotspots=await _datahub_hotspot_summary(db, report),
+        hotspots=hotspots,
     )
 
 
@@ -882,7 +916,8 @@ _REPORT_SORTS = {
 
 
 def _readable_scope(user_id: int, affiliation: str = "", viewer=None):
-    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것 + (viewer 를 주면) 보이는 세션에 든 것.
+    """검색·facet 의 '읽을 수 있는 것' 범위 — 소유분 + 같은 소속으로 얼려 반입된 것 + (viewer 를 주면) 보이는 세션에 든 것 · 낸
+    자동 실행의 실행 세션에 든 것.
 
     빈 소속은 매칭하지 않는다(get_readable_report 와 같은 규칙). 상세를 열 수 있는 것과
     찾을 수 있는 것이 어긋나면 비교가 안 되므로 두 자리가 같은 술어를 쓴다.
@@ -894,6 +929,10 @@ def _readable_scope(user_id: int, affiliation: str = "", viewer=None):
     if viewer is not None:
         # 같은 그룹 보기(12-02) — 세션 공개 범위와 같은 술어(get_viewable_session 과 같은 규칙)
         conds.append(ImpactReport.session_id.in_(select(Session.id).where(vis.visible_filter(viewer))))
+        # 낸 자동 실행의 실행 세션(12-03 「낸 사람에게 그 리포트 읽기」 — get_readable_report 와 같은 규칙 · 서비스 계정은 None)
+        runs = auto_svc.submitted_run_sessions(viewer)
+        if runs is not None:
+            conds.append(ImpactReport.session_id.in_(runs))
     return conds[0] if len(conds) == 1 else _or(*conds)
 
 
@@ -967,7 +1006,9 @@ def _find_reports_query(
     if drop_height is not None:
         stmt = stmt.where(ImpactReport.drop_height.between(drop_height - height_tol, drop_height + height_tol))
     if severity:
-        want = {"CRITICAL": ["CRITICAL"], "WARNING": ["CRITICAL", "WARNING"]}.get(severity.upper(), [severity.upper()])
+        # 「이 심각도 이상」 — INFO 는 셋 모두(예전엔 INFO 만 걸렸다 · 사용자 결정 12-03 D1).
+        sev = severity.upper()
+        want = [k for k, v in _SEVERITY_RANK.items() if v >= _SEVERITY_RANK[sev]] if sev in _SEVERITY_RANK else [sev]
         stmt = stmt.where(ImpactReport.max_severity.in_(want))
     if min_worst_stress is not None:
         stmt = stmt.where(ImpactReport.worst_stress >= min_worst_stress)
@@ -1143,10 +1184,11 @@ async def _load_detail_data(db: AsyncSession, report: ImpactReport, *,
     return slim, report.kind
 
 
-async def case_energy(db: AsyncSession, report: ImpactReport, case_key: str | None) -> dict:
-    """케이스 에너지/접촉 상세. deep=에너지밸런스·접촉, sphere/impact=하중경로(최상위 energy_flows)."""
+async def case_energy(db: AsyncSession, report: ImpactReport, case_key: str | None, keys_offset: int = 0) -> dict:
+    """케이스 에너지/접촉 상세. deep=에너지밸런스·접촉, sphere/impact=하중경로(최상위 energy_flows). keys_offset 은 상세가 없는
+    케이스를 물었을 때 싣는 케이스 열쇠 목록의 쪽 시작."""
     data, kind = await _load_detail_data(db, report)
-    return await asyncio.to_thread(parser.case_energy, data, kind, case_key)
+    return await asyncio.to_thread(parser.case_energy, data, kind, case_key, keys_offset)
 
 
 async def part_series(db: AsyncSession, report: ImpactReport, case_key: str, part_id: int) -> dict:
@@ -1286,16 +1328,13 @@ async def delete_report(db: AsyncSession, report: ImpactReport) -> None:
         await bridges.lock_report(db, report.id)
     except bridges.ReportGone:
         return
+    sources = []
     for fid in (report.source_file_id, report.scenario_file_id):
         if fid is None:
             continue
         f = await db.get(SessionFile, fid)
         if f is not None:
-            try:
-                blockstore.remove(storage.abs_path(f.rel_path))  # 곁파일(sphere 상세 질의용)도 같이
-                storage.abs_path(f.rel_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            sources.append(storage.abs_path(f.rel_path))
             await db.delete(f)
     packages = []
     for f in (await db.execute(select(SessionFile).where(
@@ -1303,16 +1342,26 @@ async def delete_report(db: AsyncSession, report: ImpactReport) -> None:
             SessionFile.filename.like(f"ontology/{report.id}/%")))).scalars().all():
         packages.append(storage.abs_path(f.rel_path))
         await db.delete(f)
+    session = await db.get(Session, report.session_id)
+    place = storage.session_abs_dir(session.user_id, session.id) / "ontology" / report.id if session is not None else None
     await db.delete(report)
     await db.commit()
-    # 꾸러미 파일은 커밋이 굳은 뒤에 디스크에서 지운다 — 커밋이 깨지면 리포트 · 파일 행이 그대로라 파일도 그대로여야 한다(예전에는 먼저 지워
-    # 행만 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다 — 검토 3차 11-14 결함 10). 리포트가 지워졌으니 그
-    # 자리에 새 꾸러미가 올 일은 없다.
+    # 디스크 파일은 커밋이 굳은 뒤에 지운다 — 커밋이 깨지면 리포트 · 파일 행이 그대로라 파일도 그대로여야 한다(예전에는 먼저 지워 행만
+    # 남았고, 같은 바이트를 다시 붙여도 「이미 실은 꾸러미」 라 파일이 돌아오지 않았다 — 검토 3차 11-14 결함 10. 원본 HTML · 시나리오도 같다).
+    # 리포트가 지워졌으니 그 자리에 새 꾸러미가 올 일은 없다 — 꾸러미 자리(`ontology/<리포트 id>/`)는 빈 폴더 · 행 없는 남은 것째 지운다.
+    for p in sources:
+        try:
+            blockstore.remove(p)            # 곁파일(sphere 상세 질의용)도 같이
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
     for p in packages:
         try:
             p.unlink(missing_ok=True)
         except OSError:
             pass
+    if place is not None:
+        shutil.rmtree(place, ignore_errors=True)
 
 
 def _bump(slot: dict, value, case_key: str) -> None:
@@ -1469,21 +1518,80 @@ class OntoAttachError(RuntimeError):
         self.unknown = unknown
 
 
-def _package_dest(session: Session, filename: str) -> tuple[str, Path]:
-    """꾸러미 파일 자리(세션 안 상대 경로 · 디스크 경로) — 쓰지 않는다. 지문별 자리라 보통 비어 있다. 예전 실패가 남긴 디스크 파일이
-    있으면 옆 이름을 쓴다(`add_uploaded_file` 과 같은 규칙 — 다른 행이 가리키는 파일을 덮지 않는다)."""
-    safe = storage.safe_relpath(filename)
+def _package_dest(session: Session, filename: str) -> tuple[str, Path, int]:
+    """꾸러미 파일 자리를 잡는다 → (세션 안 상대 경로 · 디스크 경로 · 쓰기로 연 fd). 지문별 자리라 보통 비어 있다. 예전 실패가 남긴 디스크
+    파일이 있거나 그 이름을 남(올리기)이 잡았으면 옆 이름을 쓴다 — 올리기와 같게 O_EXCL 로 만들어 잡는다(`storage.reserve_name`). 예전엔
+    `exists()` 로 고르고 나중에 써서 그 사이 같은 이름을 잡은 올리기의 파일을 덮을 수 있었다(고침 커밋 적대 검토 12-04 RVX5). 잡은 자리의
+    파일은 이 붙이기가 만든 것이다 — 비어 있는 채로 깨지면 아래 정리가 지운다."""
     sess_dir = storage.ensure_session_dir(session.user_id, session.id)
-    dest = storage.resolve_within(sess_dir, safe)
-    if dest.exists():
-        parent, base = safe.rsplit("/", 1)
-        stem, suffix = Path(base).stem, Path(base).suffix
-        n = 1
-        while (sess_dir / f"{parent}/{stem}_{n}{suffix}").exists():
-            n += 1
-        safe = f"{parent}/{stem}_{n}{suffix}"
-        dest = storage.resolve_within(sess_dir, safe)
-    return safe, dest
+    return storage.reserve_name(sess_dir, storage.safe_relpath(filename))
+
+
+def _drop_package_file(dest: Path, *, folder: bool) -> None:
+    """실패한 붙이기가 이번에 쓴 꾸러미 파일을 지운다 — 못 지우면(권한 · 입출력) 경고 로그 한 줄로 두고 올리지 않는다(치우기의 오류가
+    원래 까닭을 가리지 않게 — 다음 판 목록 11-15). `folder` 면 비게 된 지문 폴더도 — 리포트 행 잠금을 쥔 동안에만 준다(그 폴더에 쓰는
+    붙이기는 모두 그 잠금 아래에서 쓴다. 잠금이 풀린 뒤에 지우면 뒤의 붙이기가 만든 폴더를 쓰기 직전에 걷을 수 있다)."""
+    try:
+        dest.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("꾸러미 파일을 못 지웠다(%s) — %s", bridges.short_error(exc), dest.name)
+        return
+    if folder:
+        try:
+            dest.parent.rmdir()             # 비었을 때만 — 다른 파일이 있으면 그대로
+        except OSError:
+            pass
+
+
+def _package_intact(row: SessionFile | None) -> bool:
+    return row is not None and storage.abs_path(row.rel_path).is_file()
+
+
+ROWLESS_PACKAGE_MIN_AGE_S = 3600        # 행 없는 꾸러미 파일을 쓸 나이 — 1시간(사용자 결정 12-03 8b)
+REREAD_LOCK_TIMEOUT = "10s"             # 굳히다 깨진 붙이기가 다시 읽기 전에 리포트 행을 다시 잠그며 기다리는 한도(사용자 결정 12-03 8c)
+
+
+async def _settled_reread(db: AsyncSession, report: ImpactReport, rid: str) -> bool:
+    """굳히는 문장(COMMIT)을 보낸 뒤 깨진 붙이기의 다시 읽기 — 리포트 행을 `REREAD_LOCK_TIMEOUT` 한도로 다시 잠그고(되감은 뒤라 새
+    트랜잭션이다) 읽는다(사용자 결정 12-03 8c). 그 굳히기가 서버에서 아직 돌면(응답만 잃었다 · 연결이 먼저 끊겼다) 그것이 리포트 행 잠금을
+    쥐고 있다 — 끝날 때까지(굳든 되감기든) 기다렸다가 읽는다. 바로 읽으면 굳기 전 요약을 보고 「굳지 않았다」 로 읽어 이번 파일을 지운 뒤
+    굳을 수 있었다(굳은 요약이 없는 파일을 가리킨다). 한도 안에 못 잠그거나 리포트가 그사이 지워졌으면 다시 읽지 못한 것이다(거짓 —
+    부르는 쪽이 「실렸는지 모른다」 로 답하고 파일을 지우지 않는다). 읽은 뒤 그 트랜잭션을 굳혀 잠금을 바로 놓는다(쓴 것이 없다 — 세션은
+    굳혀도 객체를 만료하지 않는다). 쥔 채 돌아가면 부르는 쪽이 끝내기 전까지 그 리포트를 고치는 다른 길이 기다렸다."""
+    from sqlalchemy import text
+    try:
+        await db.execute(text("select set_config('lock_timeout', :v, true)"), {"v": REREAD_LOCK_TIMEOUT})
+        await bridges.lock_report(db, rid)
+        fresh = await bridges.reread(db, report, rid)
+        await db.commit()
+    except Exception:                       # noqa: BLE001 — 한도 · 지워짐 · 끊김 — 다시 읽지 못한 것이다(원래 실패를 가리지 않는다)
+        logger.warning("리포트 %s 를 다시 잠그지 못했다 — 굳었는지 모른다", rid, exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:                   # noqa: BLE001
+            pass
+        return False
+    return fresh
+
+
+def _sweep_rowless_packages(place: Path, rows: list[SessionFile]) -> None:
+    """리포트의 꾸러미 자리(`ontology/<리포트 id>/`)에서 가리키는 파일 행이 없는 파일을 지운다 — `ROWLESS_PACKAGE_MIN_AGE_S` 넘은 것만.
+    부르는 쪽이 리포트 행 잠금을 쥔다(이 자리에 쓰는 붙이기는 모두 그 잠금 아래에서 쓴다).
+
+    행 없는 파일은 굳었는지 모르는 붙이기가 둔 것이다(굳히다 깨졌는데 그 틈에 다른 붙이기가 굳었다 — RF-A-1 · 다시 읽기 전에 굳지 않았다).
+    갓 생긴 것은 잠금이 풀린 뒤 제 파일을 치우는 중인 붙이기의 것일 수 있어 나이로 거른다 — 그 붙이기는 제 것만 지운다(사용자 결정 12-03
+    8b 「리포트 잠금 아래 1시간 넘은 것만」). 못 지우면 그대로 둔다(다음 붙이기가 다시 본다)."""
+    if not place.is_dir():
+        return
+    import time
+    kept = {storage.abs_path(f.rel_path).resolve() for f in rows}
+    cutoff = time.time() - ROWLESS_PACKAGE_MIN_AGE_S
+    for p in place.rglob("*"):
+        try:
+            if p.is_file() and p.resolve() not in kept and p.stat().st_mtime < cutoff:
+                p.unlink()
+        except OSError:
+            pass
 
 
 async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *, filename: str = "") -> dict:
@@ -1493,7 +1601,7 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     - 짝 — 꾸러미가 적은 HTML 지문이 리포트 원본 HTML 과 같아야 하고, 종류가 같아야 하고, 런 키가 리포트 각도와 맞아야 한다.
     - 캠페인 수준만 행으로(campaign · part · contact · load_path · finding · hotspot). 런 · 파트 응답의 정본은 impact_cases 다.
     - 다시 실으면 그 리포트의 행 · 선을 통째로 바꾼다(정본은 리포트, 꾸러미는 거기서 다시 만든다) — 코어 다리의 **사람 선만 남긴다**.
-      같은 바이트면 행은 그대로 둔다(멱등).
+      같은 바이트면 행은 그대로 둔다(멱등) — 그 꾸러미의 파일 행 · 디스크 파일이 온전할 때만. 없어졌으면 다시 싣는다.
     - 끝에 코어 다리(`bridges` — cae_part → part · cae_finding → failure_mode · cae_campaign → analysis_method, core-link SRC-08)를
       지금 거울로 다시 짓는다(같은 바이트여도). 셈은 요약의 `bridges` 에 — 다리가 깨져도 꾸러미는 실린다(`bridges.error`).
     - 꾸러미 파일은 리포트 세션에 둔다 — 하중 전달(런 × 접촉)은 거기에만 있다. 옛 파일 **행**은 새 행과 한 트랜잭션에서 지우고, 옛 디스크
@@ -1505,15 +1613,17 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
       쓰기가 깨지면 되감고 리포트 객체를 다시 읽어 둔 뒤 이번 디스크 파일을 지우고 `OntoAttachError` — 예전에는 깨진 커밋 뒤 만료된
       객체를 읽다 PendingRollbackError 가 나 정리가 돌지 않았고 파일 행 · 디스크 파일이 남았다(검토 2차 항목 2).
     - ★굳히는 문장(COMMIT)에서 깨지면 굳었는지 모른다(서버는 굳혔는데 응답만 잃을 수 있다) — 다시 읽은 요약이 가리키는 파일 행으로
-      가른다. 이번 파일 행이면 **굳은 것**이라 여느 붙이기처럼 답하고, 붙이기 전 그대로면 굳지 않은 것이라 위와 같다. 다시 읽지도 못하면
-      이번 디스크 파일을 지우지 않고 `OntoAttachError(unknown=True)`. 예전에는 굳은 새 행이 가리키는 새 파일을 지우고 「아무것도 바꾸지
+      가른다. 다시 읽기 전에 리포트 행을 짧은 한도로 다시 잠가 서버에서 아직 도는 굳히기가 끝나기를 기다린다(`_settled_reread` — 사용자
+      결정 12-03 8c). 이번 파일 행이면 **굳은 것**이라 여느 붙이기처럼 답하고, 붙이기 전 그대로면 굳지 않은 것이라 위와 같다. 다시 읽지도
+      못하면(한도를 넘겼다 · 지워졌다 · 끊겼다) 이번 디스크 파일을 지우지 않고 `OntoAttachError(unknown=True)`. 예전에는 굳은 새 행이 가리키는 새 파일을 지우고 「아무것도 바꾸지
       않았다」 로 답했다 — 같은 꾸러미를 다시 붙여도 「이미 실었다」 라 파일이 돌아오지 않았다(검토 3차 11-14 결함 7).
     - ★실패한 붙이기가 지우는 것은 **이번에 쓴 것이 분명한 파일뿐**이다(재검토 11-15 RF-A-1). 되감기 전에 그 자리에 파일이 없었으면(쓰기가
       파일을 만들지 못하고 깨졌다) 지우지 않는다 — 되감은 뒤 그 빈 자리에 선 파일은 뒤의 붙이기 것이다. 굳히다 깨졌는데 다시 읽은 요약이
       이번 것도 붙이기 전 것도 아니면 그 틈에 다른 붙이기가 굳은 것이다 — 답은 같은 `OntoAttachError` 이되 지우지 않는다. 이번 것이 굳었다가
       바뀐 것이면 그 붙이기가 이 파일을 옛 파일로 걷었고 뒤의 붙이기가 같은 자리를 다시 썼을 수 있다(예전에는 지워서 뒤의 붙이기가 굳힌
       꾸러미의 파일이 사라졌고, 같은 꾸러미를 다시 붙여도 「이미 실었다」 라 돌아오지 않았다). 이번 것이 굳지 않았던 것이면 행 없는 파일
-      하나가 남는다 — 세션 폴더가 지워질 때 함께 간다.
+      하나가 남는다 — 1시간이 지나면 다음 붙이기가 리포트 잠금 아래에서 쓴다(`_sweep_rowless_packages` · 사용자 결정 12-03 8b). 굳히는 문장을 보내기 전에 깨지거나 끊긴(`CancelledError`) 붙이기는 잠금을 쥔 채
+      이번 파일과 비게 된 지문 폴더를 걷고, 파일을 못 지워도(권한 · 입출력) 원래 까닭을 올린다.
     """
     import hashlib
     from datetime import datetime, timezone
@@ -1526,12 +1636,16 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     rid, sid = report.id, report.session_id
     # 잠금 차례 — 세션 행(KEY SHARE) → 리포트 행(FOR UPDATE). 꾸러미 파일 행의 FK 검사가 세션 행을 잡는데, 리포트를 잠근 뒤에 잡으면
     # 세션 지우기(세션 행 → 연쇄로 리포트 행)와 거꾸로 엇갈려 교착한다. 세션 지우기와 같은 차례로 먼저 잡는다.
-    await db.execute(select(Session.id).where(Session.id == sid).with_for_update(key_share=True))
+    # read=True 와 함께여야 FOR KEY SHARE 다 — key_share 만 주면 FOR NO KEY UPDATE(붙이는 동안 세션 고치기가 기다린다 · 최종 검토 12-04)
+    await db.execute(select(Session.id).where(Session.id == sid).with_for_update(read=True, key_share=True))
     await bridges.lock_report(db, rid)
     await db.refresh(report, attribute_names=["ontology"])
     prior = report.ontology if isinstance(report.ontology, dict) else None
-    if prior and prior.get("sha256") == sha:
+    if prior and prior.get("sha256") == sha and _package_intact(
+            await db.get(SessionFile, prior["file_id"]) if isinstance(prior.get("file_id"), int) else None):
         # 행은 그대로 — 다리만 지금 거울 · 별칭으로 다시 짓는다(거울이 바뀐 뒤 다시 붙이면 규칙 선이 맞춰진다). 잠근 채로 짓고 커밋한다.
+        # 그 꾸러미의 파일 행이 없거나 디스크 파일이 없으면 아래로 내려가 다시 싣는다 — 예전엔 `already` 라 파일이 돌아오지 않았다
+        # (다음 판 목록 11-15 — 세션 파일 지우기 · 밖에서 지운 파일)
         return {**prior, "bridges": await bridges.rebuild_after_attach(db, report), "already": True}
     src = await db.get(SessionFile, report.source_file_id) if report.source_file_id is not None else None
     case_keys = set((await db.execute(
@@ -1549,12 +1663,33 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
     # 굳힌 뒤 디스크에서 지울 옛 파일 — 지금 디스크에 있는 것만. 있는 자리는 뒤에 오는 붙이기가 다시 쓰지 않으므로(`_package_dest` 가 옆 이름을
     # 쓴다) 늦게 지워도 새 파일을 건드리지 않는다. 행만 있고 파일이 없는 자리는 이번이나 뒤의 붙이기가 다시 쓸 수 있어 지우지 않는다.
     old_paths = [p for f in old_files if (p := storage.abs_path(f.rel_path)).is_file()]
-    safe, dest = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    # 빈 지문 폴더 — 앞 붙이기들이 옛 파일을 지우고 남긴 것(잠금이 풀린 뒤라 거기서는 못 걷는다). 이 잠금 아래에서는 이 리포트의 꾸러미 자리에
+    # 쓰는 다른 붙이기가 없어 걷어도 된다. 그 앞에 행 없는 꾸러미 파일 가운데 1시간 넘은 것을 쓴다(사용자 결정 12-03 8b — 비게 된 폴더도
+    # 이어서 걷힌다)
+    place = storage.session_abs_dir(session.user_id, session.id) / "ontology" / rid
+    _sweep_rowless_packages(place, old_files)
+    if place.is_dir():
+        for d in place.iterdir():
+            try:
+                if d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                pass
+    try:
+        safe, dest, fd = _package_dest(session, f"{base}{sha[:12]}/{Path(filename).name or 'report.ontology.json'}")
+    except OSError as exc:
+        # 자리를 못 만들었다(디스크가 찼다 · 폴더 권한) — 싣는 쓰기가 깨진 것이다. 아무것도 쓰지 않았다 — 되감고 짧은 까닭을 올린다(라우트가
+        # 500 「싣지 못했다 — … 아무것도 바꾸지 않았다」). 자리를 O_EXCL 로 잡게 된 뒤 이 줄이 아래 try 밖에 있어 날 OSError 가 올라갔다
+        # (적대 검토 RVQ6)
+        logger.exception("꾸러미 자리를 못 만들었다 — report %s", rid)
+        await db.rollback()
+        await bridges.reread(db, report, rid)
+        raise OntoAttachError(bridges.short_error(exc)) from exc
+    box = {"fd": fd}                        # 쓰기 쓰레드와 아래 정리 가운데 먼저 꺼낸 쪽이 닫는다(`storage.write_reserved`)
     file_id = None                          # 굳히는 문장(COMMIT)을 보내기 직전에 채운다 — 그 뒤에 깨지면 굳었는지는 다시 읽어야 안다
     before = prior.get("file_id") if prior else None        # 잠근 채 읽은, 붙이기 전 요약이 가리키는 파일 행 — 굳히다 깨지면 견준다
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(dest.write_bytes, raw)
+        await asyncio.to_thread(storage.write_reserved, box, raw)
         stored = SessionFile(session_id=sid, filename=safe, rel_path=f"{session.storage_path}/{safe}", kind="generated",
                              size_bytes=len(raw), sha256=sha, meta={"filename": dest.name})
         db.add(stored)
@@ -1582,22 +1717,38 @@ async def attach_ontology(db: AsyncSession, report: ImpactReport, raw: bytes, *,
         counts = await bridges.rebuild_quietly(db, report)      # 저장점 — 다리가 깨져도 꾸러미는 실린다(`bridges.error`)
         file_id = stored.id
         await db.commit()
+    except asyncio.CancelledError:
+        # 끊겼다(재기동) — 굳히는 문장을 보내기 전이면 이 자리의 파일은 이번 붙이기만 쓴 것이 분명하다(잠금을 아직 쥐었다) — 지우고 끊김을
+        # 올린다. 트랜잭션은 부르는 쪽이 세션을 닫을 때 되감긴다. 보낸 뒤면 굳었는지 몰라 둔다. 예전엔 `except Exception` 을 지나 파일이 행
+        # 없이 남았다(다음 판 목록 11-15). 쓰기가 시작하기 전에 끊겼으면 잡은 자리의 fd 부터 닫는다
+        storage.close_unwritten(box)
+        if file_id is None and os.path.exists(dest):
+            _drop_package_file(dest, folder=True)
+        raise
     except Exception as exc:
         logger.exception("꾸러미 싣기 실패 — report %s", rid)
-        # 되감기 전에 본다 — 이 자리는 잠근 때 비어 있었고, 굳히는 문장을 보내기 전에는 이번 붙이기만 쓴다. 없으면(쓰기가 파일을 만들지 못하고
-        # 깨졌다) 지울 것이 없다 — 되감은 뒤 이 자리에 서는 파일은 뒤의 붙이기 것이다
+        storage.close_unwritten(box)        # 쓰기가 시작하기 전에 깨졌으면 잡은 자리의 fd 부터 닫는다
+        # 되감기 전에 본다 — 이 자리는 이번 붙이기가 O_EXCL 로 만들어 잡았고, 굳히는 문장을 보내기 전에는 이번 붙이기만 쓴다. 없으면(밖에서
+        # 지웠다) 지울 것이 없다 — 되감은 뒤 이 자리에 서는 파일은 뒤의 붙이기 것이다
         on_disk = os.path.exists(dest)
+        if file_id is None and on_disk:
+            # 굳히는 문장을 보내기 전이다 — 되감기 전에(잠금을 쥔 채) 지운다. 비게 된 지문 폴더도 — 실패한 붙이기마다 빈 폴더가 남았다
+            # (다음 판 목록 11-15). 아래 「이번 것이 분명한 파일」 갈래의 앞 절반이다
+            _drop_package_file(dest, folder=True)
+            on_disk = False
         await db.rollback()                 # 굳지 않았으면 파일 행 · 해석 행 · 요약이 함께 되감긴다 — 옛 것이 그대로다
-        fresh = await bridges.reread(db, report, rid)
+        # 굳히는 문장을 보냈으면 리포트 행을 짧게 다시 잠근 뒤 읽는다 — 서버에서 아직 도는 굳히기가 끝나기를 기다린다(8c)
+        fresh = await (_settled_reread(db, report, rid) if file_id is not None else bridges.reread(db, report, rid))
         if file_id is not None and not fresh:
             # 굳히다 깨졌고 다시 읽지도 못했다 — 굳었으면 새 파일 행이 이 파일을 가리키므로 지우지 않는다(굳지 않았으면 행 없는 파일이 남는다)
             raise OntoAttachError(bridges.short_error(exc), unknown=True) from exc
         # 굳히는 문장을 보냈으면 다시 읽은 요약이 가리키는 파일 행으로 가른다 — 이번 것이면 굳었고, 붙이기 전 것(`before`)이면 굳지 않았다
         now = report.ontology.get("file_id") if file_id is not None and isinstance(report.ontology, dict) else None
         if file_id is None or now != file_id:
-            if on_disk and (file_id is None or now == before):
-                # 이번에 쓴 것이 분명한 파일만 — 굳히는 문장을 보내지 않았거나, 요약이 붙이기 전 그대로다(그 틈에 굳은 붙이기가 없다)
-                dest.unlink(missing_ok=True)
+            if on_disk and now == before:
+                # 이번에 쓴 것이 분명한 파일만 — 굳히는 문장을 보냈는데 요약이 붙이기 전 그대로다(그 틈에 굳은 붙이기가 없다). 보내기 전의
+                # 것은 위에서 잠근 채 지웠다. 잠금이 풀렸으니 폴더는 두고, 못 지워도 원래 까닭을 올린다
+                _drop_package_file(dest, folder=False)
             elif on_disk:
                 # 요약이 붙이기 전 것도 이번 것도 아니다 — 그 틈에 다른 붙이기가 굳었다. 이번 것이 굳었다가 바뀐 것이면 그 붙이기가 이 파일을
                 # 옛 파일로 걷었고 뒤의 붙이기가 같은 자리를 다시 썼을 수 있다. 지우지 않는다 — 굳지 않았던 것이면 행 없는 파일이 남는다
@@ -1707,17 +1858,11 @@ async def ontology_view(db: AsyncSession, report: ImpactReport) -> dict:
             "bridges": bridge_view}
 
 
-async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_admin: bool = False,
-                        affiliation: str = "", viewer=None, project: str | None = None, kind: str | None = None,
-                        min_severity: str | None = None, max_safety_factor: float | None = None,
-                        min_engage_ratio: float | None = None, sort: str | None = None,
-                        limit: int = 100) -> list[dict]:
-    """리포트를 건너는 해석 온톨로지 질의 — **읽을 수 있는 리포트의 행만**(소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어).
-
-    `cae_part` — 판정이 min_severity 이상이거나 최소 안전율이 max_safety_factor 이하인 파트, 위험한 것부터.
-    `cae_load_path` — 맞닿은 비율이 min_engage_ratio 이상인 경로, sort(impulse_max · engage_ratio · …) 큰 것부터.
-    """
-    from sqlalchemy import Float, case, or_
+def _cae_query(user_id: int, *, type_slug: str, is_admin: bool = False, affiliation: str = "", viewer=None,
+               project: str | None = None, kind: str | None = None, min_severity: str | None = None,
+               max_safety_factor: float | None = None, min_engage_ratio: float | None = None):
+    """리포트를 건너는 해석 온톨로지 질의의 거름(차례 · 자르기 없이) — find_cae_rows · count_cae_rows 가 같은 것을 쓴다."""
+    from sqlalchemy import Float, or_
 
     stmt = (select(OntoObject, ImpactReport).join(ImpactReport, ImpactReport.id == OntoObject.report_id)
             .where(OntoObject.type_slug == type_slug))
@@ -1735,6 +1880,31 @@ async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_ad
         stmt = stmt.where(OntoObject.properties["min_safety_factor"].astext.cast(Float) <= max_safety_factor)
     if min_engage_ratio is not None:
         stmt = stmt.where(OntoObject.properties["engage_ratio"].astext.cast(Float) >= min_engage_ratio)
+    return stmt
+
+
+async def count_cae_rows(db: AsyncSession, user_id: int, **filters) -> int:
+    """find_cae_rows 와 같은 거름에 걸린 전체 수 — 자르기 전(B2 · 응답의 total)."""
+    stmt = _cae_query(user_id, **filters).with_only_columns(func.count(OntoObject.id)).order_by(None)
+    return (await db.execute(stmt)).scalar_one()
+
+
+async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_admin: bool = False,
+                        affiliation: str = "", viewer=None, project: str | None = None, kind: str | None = None,
+                        min_severity: str | None = None, max_safety_factor: float | None = None,
+                        min_engage_ratio: float | None = None, sort: str | None = None,
+                        limit: int = 100, offset: int = 0) -> list[dict]:
+    """리포트를 건너는 해석 온톨로지 질의 — **읽을 수 있는 리포트의 행만**(소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어).
+
+    `cae_part` — 판정이 min_severity 이상이거나 최소 안전율이 max_safety_factor 이하인 파트, 위험한 것부터.
+    `cae_load_path` — 맞닿은 비율이 min_engage_ratio 이상인 경로, sort(impulse_max · engage_ratio · …) 큰 것부터.
+    같은 값의 차례는 객체 id 로 갈라 offset 쪽이 겹치거나 빠지지 않는다. 걸린 전체 수는 count_cae_rows.
+    """
+    from sqlalchemy import Float, case
+
+    stmt = _cae_query(user_id, type_slug=type_slug, is_admin=is_admin, affiliation=affiliation, viewer=viewer, project=project,
+                      kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor,
+                      min_engage_ratio=min_engage_ratio)
     num = lambda name: OntoObject.properties[name].astext.cast(Float)          # noqa: E731 — 칸 하나를 수로
     # ★순위를 SQL 에서 매긴 **뒤** 자른다(KR-16 의 교훈 — 창을 먼저 자르면 위험한 것이 창 밖으로 밀린다).
     if type_slug == "cae_load_path":
@@ -1744,7 +1914,7 @@ async def find_cae_rows(db: AsyncSession, user_id: int, *, type_slug: str, is_ad
         rank = case(CAE_SEVERITY_RANK, value=OntoObject.properties["severity"].astext, else_=2)
         stmt = stmt.order_by(rank.desc(), num("min_safety_factor").asc().nulls_last(),
                              num("worst_von_mises").desc().nulls_last(), OntoObject.id)
-    rows = (await db.execute(stmt.limit(max(limit, 1)))).all()
+    rows = (await db.execute(stmt.limit(max(limit, 1)).offset(max(offset, 0)))).all()
     return [{"report_id": r.id, "report_label": r.label, "kind": r.kind,
              "project": (r.eng_meta or {}).get("project") or r.project_name,
              "key": _rel(r.id, o.key), "label": o.label, **_cae_props(r.id, o.properties)} for o, r in rows]

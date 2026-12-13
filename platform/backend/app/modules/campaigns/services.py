@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import ulid
-from sqlalchemy import and_, case, func, select, update
+from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,20 @@ class BadManifest(ValueError):
 
 class RunTaken(Exception):
     """잠그고 보니 그 런이 이미 리포트를 가졌다 — 같은 런이 동시에 왔고 이쪽이 늦었다."""
+
+
+class CampaignGone(LookupError):
+    """쓰려고 잠그니 캠페인 행이 없다 — 읽은 뒤 다른 요청이 지웠다. 라우트가 404 로 돌린다."""
+
+
+async def lock_alive(db: AsyncSession, campaign_id: str) -> Campaign:
+    """쓰기 전에 캠페인 행을 잠그고 새로 읽는다(커밋까지 쥔다) — 그사이 지워졌으면 CampaignGone. 잠근 뒤에는 지우기가 이 커밋을
+    기다리므로 고치기가 0 행에 걸리거나(StaleDataError) 자식 행이 FK 에 걸리지(지운 캠페인의 런 · 무리 · 기준값 · 자리) 않는다."""
+    row = (await db.execute(select(Campaign).where(Campaign.id == campaign_id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one_or_none()
+    if row is None:
+        raise CampaignGone(campaign_id)
+    return row
 
 
 async def create_campaign(db: AsyncSession, user_id: int, fields: dict) -> Campaign | None:
@@ -59,6 +73,73 @@ async def get_owned(db: AsyncSession, user_id: int, campaign_id: str) -> Campaig
     return row
 
 
+async def list_owned(db: AsyncSession, user_id: int, *, project: str | None, q: str | None, limit: int,
+                     offset: int) -> tuple[int, list[tuple[Campaign, int]]]:
+    """주인의 캠페인 — 최근에 만든 것부터(같은 때는 id 역순). (거른 전체 수, [(캠페인, 런 수)]). q 는 이름의 일부(대소문자 무시)."""
+    cond = [Campaign.created_by == user_id]
+    if project:
+        cond.append(Campaign.project == project)
+    if q:
+        cond.append(Campaign.name.icontains(q, autoescape=True))
+    total = (await db.execute(select(func.count()).select_from(Campaign).where(*cond))).scalar_one()
+    n_runs = (select(func.count()).select_from(CampaignRun).where(CampaignRun.campaign_id == Campaign.id)
+              .correlate(Campaign).scalar_subquery())
+    rows = (await db.execute(select(Campaign, n_runs).where(*cond)
+                             .order_by(Campaign.created_at.desc(), Campaign.id.desc()).limit(limit).offset(offset))).all()
+    return total, [(c, n) for c, n in rows]
+
+
+async def update_campaign(db: AsyncSession, campaign: Campaign, fields: dict) -> list[str] | None:
+    """설명 칸을 고친다 — 값이 바뀐 칸 이름(준 차례). 같은 사람이 그 이름을 이미 썼으면 되감고 None(부르는 쪽이 409 와 그 id 를 준다)."""
+    changed = [k for k, v in fields.items() if getattr(campaign, k) != v]
+    if not changed:
+        return []
+    for k in changed:
+        setattr(campaign, k, fields[k])
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return None
+    await db.refresh(campaign)
+    return changed
+
+
+async def delete_campaign(db: AsyncSession, campaign: Campaign) -> dict:
+    """캠페인을 지운다 — {name, removed: 지운 행 수, kept: 남긴 것의 수}. 수는 지우기 전에 같은 트랜잭션에서 센다.
+
+    런 · 부품 무리 · 기준값 · 자리(→ 자리 지표)는 FK ON DELETE CASCADE 로 캠페인과 함께 간다(마이그레이션 0021 · 0025). ★리포트는 지우지
+    않는다 — 런이 리포트를 가리킬 뿐(campaign_runs.report_id → impact_reports)이라 런이 지워져도 리포트 · 세션 · 파일은 그대로다.
+    보고서용 묶음 판(report_bundles.campaign_ids — FK 가 아닌 JSONB)도 남긴다 — 지은 때의 숫자를 인용하는 기록이다.
+    """
+    from app.models import CampaignPartGroup, CampaignSite, CampaignSiteMetric, CriteriaBinding, ReportBundle
+
+    cid, name = campaign.id, campaign.name
+    await lock_alive(db, cid)   # 런 목록 올리기와 줄 세운다 — 다른 지우기가 먼저 지웠으면 CampaignGone
+
+    async def count(q) -> int:
+        return (await db.execute(q)).scalar_one()
+
+    removed = {
+        "runs": await count(select(func.count()).select_from(CampaignRun).where(CampaignRun.campaign_id == cid)),
+        "part_groups": await count(select(func.count()).select_from(CampaignPartGroup).where(CampaignPartGroup.campaign_id == cid)),
+        "criteria": await count(select(func.count()).select_from(CriteriaBinding).where(CriteriaBinding.campaign_id == cid)),
+        "sites": await count(select(func.count()).select_from(CampaignSite).where(CampaignSite.campaign_id == cid)),
+        "site_metrics": await count(select(func.count()).select_from(CampaignSiteMetric)
+                                    .join(CampaignSite, CampaignSite.id == CampaignSiteMetric.site_row_id)
+                                    .where(CampaignSite.campaign_id == cid)),
+    }
+    kept = {
+        "reports": await count(select(func.count(func.distinct(CampaignRun.report_id)))
+                               .where(CampaignRun.campaign_id == cid, CampaignRun.report_id.is_not(None))),
+        "bundles": await count(select(func.count(func.distinct(ReportBundle.bundle_id)))
+                               .where(ReportBundle.campaign_ids.contains([cid]))),
+    }
+    await db.execute(delete(Campaign).where(Campaign.id == cid))
+    await db.commit()
+    return {"name": name, "removed": removed, "kept": kept}
+
+
 async def upsert_runs(db: AsyncSession, campaign_id: str, items: list[dict]) -> dict:
     """런 목록을 올린다 — 새 `run_key` 는 pending 으로 더하고, 있는 것은 **온 칸만**(doe · pitch · roll · provenance ·
     config_generation · superseded_by · health · extraction · impacts) 맞춘다.
@@ -66,7 +147,7 @@ async def upsert_runs(db: AsyncSession, campaign_id: str, items: list[dict]) -> 
     상태 · 리포트는 건드리지 않고 목록에서 빼지도 않는다. 같은 캠페인의 목록 올리기는 캠페인 행 잠금으로 줄 세운다.
     다 맞춘 뒤 `superseded_by` 가 같은 캠페인의 다른 런을 가리키는지 · 고리가 없는지 보고, 깨졌으면 되감고 `BadManifest`.
     """
-    await db.execute(select(Campaign.id).where(Campaign.id == campaign_id).with_for_update())
+    await lock_alive(db, campaign_id)
     have = {r.run_key: r for r in (await db.execute(
         select(CampaignRun).where(CampaignRun.campaign_id == campaign_id)
     )).scalars()}
@@ -135,8 +216,8 @@ async def mark(db: AsyncSession, run_id: int, state: str, reason: str | None = N
     await db.commit()
 
 
-async def ingest_status(db: AsyncSession, campaign_id: str, *, state: str | None, limit: int, offset: int) -> dict:
-    """목록 수 · 상태별 수 · 런마다 상태. `listed = pending + received + skipped + rejected` 가 늘 맞는다."""
+async def run_counts(db: AsyncSession, campaign_id: str) -> dict:
+    """런 수 — listed · 읽을 때의 상태별(`_EFFECTIVE`) · with_report. `listed = pending + received + skipped + rejected` 가 늘 맞는다."""
     sub = select(_EFFECTIVE.label("state"), CampaignRun.report_id).where(
         CampaignRun.campaign_id == campaign_id).subquery()
     counts = dict.fromkeys(("listed", *STATES, "with_report"), 0)
@@ -146,6 +227,12 @@ async def ingest_status(db: AsyncSession, campaign_id: str, *, state: str | None
         counts[st] = n
         counts["listed"] += n
         counts["with_report"] += n_rep
+    return counts
+
+
+async def ingest_status(db: AsyncSession, campaign_id: str, *, state: str | None, limit: int, offset: int) -> dict:
+    """목록 수 · 상태별 수 · 런마다 상태. `listed = pending + received + skipped + rejected` 가 늘 맞는다."""
+    counts = await run_counts(db, campaign_id)
     q = select(
         CampaignRun.run_key, CampaignRun.doe, CampaignRun.pitch, CampaignRun.roll, _EFFECTIVE.label("state"),
         CampaignRun.report_id, CampaignRun.content_sha256, CampaignRun.reject_reason, CampaignRun.ingested_at,

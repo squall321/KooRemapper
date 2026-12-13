@@ -435,6 +435,23 @@ def result_dir_of(status: Any) -> str:
     return str(_envelope(status)["result"].get("work_dir") or "")
 
 
+def details_from_status(status: Any) -> dict | None:
+    """상태 응답이 낱말(`state`)과 id 목록(`slurm_job_ids` · `sphere_job_id`)을 함께 실으면(KooSlurm KR-10 판 — `job_status/1.0.0/
+    script.sh` 가 둘 다 낸다) 그것으로 `get_job_details` 꼴을 만든다 — 그러면 두 번째 부름이 필요 없다(사용자 결정 12-03 D22
+    「있으면 건너뛴다」). 둘 중 하나라도 없는 옛 판이면 None — 지금처럼 두 번 부른다."""
+    env = _envelope(status)
+    inner = env.get("result")
+    if not env.get("ok") or not isinstance(inner, Mapping) or not inner.get("ok"):
+        return None
+    if not (isinstance(inner.get("state"), str) and inner["state"] in STATE_WORDS
+            and isinstance(inner.get("slurm_job_ids"), list)):
+        return None
+    job = {"slurm_job_ids": list(inner["slurm_job_ids"])}
+    if inner.get("sphere_job_id"):
+        job["sphere_job_id"] = inner["sphere_job_id"]
+    return {"ok": True, "result": {"ok": True, "job": job}}
+
+
 def parse_status(status: Any, details: Any) -> dict:
     """두 응답을 합쳐 → {"state": "active"|"succeeded"|"failed"|"unknown", …}.
 
@@ -708,11 +725,13 @@ class StcxUploader:
     """
 
     def __init__(self, base_url: str, *, client: httpx.AsyncClient | None = None,
-                 timeout: float = UPLOAD_TIMEOUT) -> None:
+                 timeout: float = UPLOAD_TIMEOUT, token: str | None = None) -> None:
         self._base = (base_url or "").strip().rstrip("/")
         self._timeout = timeout
         self._client = client
         self._owns_client = client is None
+        # 잡 소유자의 위임 토큰(kst_) — 대시보드 SSO 가 켜진 박스에서 올리기 · 지우기에 싣는다(12-03 D5). 없으면 이름 없이.
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     @property
     def available(self) -> bool:
@@ -725,7 +744,7 @@ class StcxUploader:
 
     async def _json(self, path: str, payload: dict, *, timeout: float | None = None) -> dict:
         try:
-            res = await self._http().post(self._base + path, json=payload,
+            res = await self._http().post(self._base + path, json=payload, headers=self._headers,
                                           timeout=timeout or self._timeout)
         except httpx.HTTPError as exc:
             return {"ok": False, "error": "transport_error",
@@ -746,7 +765,7 @@ class StcxUploader:
                     data={"upload_id": upload_id, "chunk_index": str(index),
                           "checksum": digest},
                     files={"chunk": (name, blob, "application/octet-stream")},
-                    timeout=self._timeout)
+                    headers=self._headers, timeout=self._timeout)
             except httpx.HTTPError as exc:
                 return {"ok": False, "error": "transport_error",
                         "detail": f"{type(exc).__name__}: {exc} (chunk {index})"}
@@ -823,7 +842,7 @@ class StcxUploader:
                     "detail": "반입 주소 또는 upload_id 가 없다"}
         try:
             res = await self._http().delete(
-                f"{self._base}/api/v2/files/uploads/{upload_id}", timeout=DELETE_TIMEOUT)
+                f"{self._base}/api/v2/files/uploads/{upload_id}", headers=self._headers, timeout=DELETE_TIMEOUT)
         except httpx.HTTPError as exc:
             return {"ok": False, "error": "transport_error",
                     "detail": f"{type(exc).__name__}: {exc}"}

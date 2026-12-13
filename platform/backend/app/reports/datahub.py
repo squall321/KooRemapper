@@ -50,28 +50,51 @@ def parse_stage(stage: str) -> dict:
     return rev
 
 
+# 다음 SIM 번호를 셀 때 허브 목록을 읽는 쪽수 — 허브 GET /api/records 의 limit 상한이 100 이다(le=100). 자연키 하나(팀 · 그룹 · 해)의
+# 레코드가 쪽수 × 100 을 넘으면 세다 말고 멈춘다 — 앞 쪽만 보고 번호를 지어내면 남의 레코드 번호와 겹친다(B6, 12-03)
+_PAGE = 100
+_MAX_PAGES = 100
+
+
 async def _next_sim_id(hub: str) -> str:
     """SIM-{TEAM}-{GROUP}-{year}-{seq} 다음 id. seq 는 (team,group,year) 자연키별 max+1.
 
     서버가 id 를 자동 부여하지 않고 번들이 record.id 를 요구하므로 클라이언트가 생성한다.
     자연키 접두로만 세어 다른 팀/그룹의 seq 에 영향받지 않게 한다.
+    ★목록을 **끝까지** 넘겨 본다(허브는 한 쪽에 100 건까지 · 갱신 시각 내림차순이다). 예전엔 첫 100 건만 보고 max+1 을 내서, 100 건을
+    넘으면 앞 쪽에 없는 큰 번호와 겹쳤다(B6). 허브가 자연키(팀 · 그룹 · 해)로 거르고, 지운 레코드도 센다(지워도 번호 자리는 남는다).
+    `total` 이 `_MAX_PAGES` × 100 을 넘거나 그만큼 넘겨도 끝나지 않으면 DataHubError — 번호를 짐작하지 않는다.
     """
     year = date.today().year
     prefix = f"SIM-{_TEAM}-{_GROUP}-{year}-"
+    pat = re.compile(rf"{re.escape(prefix)}(\d+)$")
+    cap = _PAGE * _MAX_PAGES
+    params = {"data_type": "SIM", "team": _TEAM, "group": _GROUP, "year": year, "include_deleted": True, "limit": _PAGE}
+    max_seq, offset = 0, 0
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get(f"{hub}/api/records", params={"data_type": "SIM", "limit": 100})
-            r.raise_for_status()
-            items = (r.json() or {}).get("items") or []
+            for _ in range(_MAX_PAGES):
+                r = await c.get(f"{hub}/api/records", params={**params, "offset": offset})
+                r.raise_for_status()
+                body = r.json() or {}
+                total = body.get("total")
+                if isinstance(total, int) and total > cap:
+                    raise DataHubError(f"DataHub SIM 레코드({prefix}*)가 {total} 건이라 상한 {cap} 건을 넘는다 — 다음 번호를 "
+                                       "다 세지 못해 등재하지 않았다(상한 `_MAX_PAGES` 를 올리거나 허브가 번호를 매기게 한다)")
+                items = body.get("items") or []
+                for it in items:
+                    m = pat.match(str(it.get("id") or ""))
+                    if m:
+                        max_seq = max(max_seq, int(m.group(1)))
+                offset += len(items)
+                # 끝 — 빈 쪽, 또는 허브가 준 total 만큼 읽었다(total 이 없는 허브면 덜 찬 쪽)
+                if not items or (offset >= total if isinstance(total, int) else len(items) < _PAGE):
+                    break
+            else:
+                raise DataHubError(f"DataHub SIM 목록을 {_MAX_PAGES} 쪽({cap} 건) 넘겨도 끝나지 않았다 — 다음 번호를 다 세지 못해 "
+                                   "등재하지 않았다")
     except httpx.HTTPError as exc:
         raise DataHubError(f"DataHub SIM 목록 조회 실패: {exc}") from exc
-    max_seq = 0
-    for it in items:
-        rid = it.get("id", "")
-        if rid.startswith(prefix):
-            m = re.match(rf"{re.escape(prefix)}(\d+)$", rid)
-            if m:
-                max_seq = max(max_seq, int(m.group(1)))
     return f"{prefix}{max_seq + 1:010d}"
 
 

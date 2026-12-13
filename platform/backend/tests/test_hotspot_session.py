@@ -252,8 +252,8 @@ async def test_session_revision_fields_and_warning(client, user):
     assert r.json()["data"]["deck_revision_label"] is None and r.json()["data"]["linked_cad"] is None
     r = await client.patch(f"{API}/sessions/{sid}", headers=h, json={"linked_cad": {"project_id": "SF-1", "rev": "x"}})
     assert r.status_code == 422, r.text
-    lst = (await client.get(f"{API}/sessions", headers=h)).json()["data"]
-    assert all("environment" in x for x in lst)
+    lst = (await client.get(f"{API}/sessions", headers=h)).json()["data"]["items"]
+    assert lst and all("environment" in x for x in lst)
 
 
 @_aio

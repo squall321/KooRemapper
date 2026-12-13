@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff,
 import {
   getSession, getSurfaceMesh, getSurfaceMeshBin, listFiles, listSessions, searchParts, sectionCompare,
 } from '@/shared/api/endpoints'
-import type { DeckRef, PartSearch, SessionFile, SurfaceMesh, SurfPart } from '@/shared/api/types'
+import type { DeckRef, PartSearch, SessionFile, SessionSummary, SurfaceMesh, SurfPart } from '@/shared/api/types'
 import { errorMessage } from '@/shared/api/client'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
@@ -416,8 +416,8 @@ function DeckPicker({ value, exclude, onChange }: { value: DeckRef | null; exclu
   const [sid, setSid] = useState(value?.session_id ?? '')
   const files = useQuery({ queryKey: ['session-files', sid], queryFn: () => listFiles(sid), enabled: !!sid })
   const groups = useMemo(() => {
-    const m = new Map<string, typeof sessions.data>()
-    for (const s of sessions.data ?? []) {
+    const m = new Map<string, SessionSummary[]>()
+    for (const s of sessions.data?.items ?? []) {
       const k = s.task_key || '과제 없음'
       m.set(k, [...(m.get(k) ?? []), s])
     }

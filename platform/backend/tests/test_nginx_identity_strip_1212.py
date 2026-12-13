@@ -15,7 +15,9 @@ import pytest
 PLATFORM = Path(__file__).resolve().parents[2]
 NGINX = PLATFORM / "infra" / "nginx" / "nginx.conf"
 STRIPPED = {"x-heax-gateway-secret", "x-heax-user-email", "x-heax-user-name", "x-heax-client",
-            "x-heax-user-affiliation", "x-heax-aff-proof"}
+            "x-heax-user-affiliation", "x-heax-aff-proof",
+            # 플랫폼 권한 두 장 — 소속 두 장과 같은 키 · 같은 꼴의 서명이다(stcx 제출 관문 · 사용자 결정 12-03 D6)
+            "x-heax-user-plat", "x-heax-plat-proof"}
 
 
 def _proxy_locations() -> list[tuple[str, str]]:

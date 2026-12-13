@@ -140,3 +140,72 @@ async def test_datahub_hotspot_summary_follows_the_hotspots_route(monkeypatch, k
         assert got["n_clusters"] == canned["n_clusters"] and got["criteria"] == canned["criteria"]
         assert ("envelope" in got) == (kind == "sphere") and ("clusters" in got) == (kind == "deep")
         assert calls == [{"top": services._DATAHUB_HOTSPOT_TOP}]
+
+
+# ── 다음 SIM 번호 — 허브 목록을 끝까지 넘긴다(B6, 12-03) ──────────────────────────────────────────────
+
+import httpx  # noqa: E402
+
+_REAL_CLIENT = httpx.AsyncClient          # 가짜를 두 번 끼워도 진짜 위에 하나만 얹는다
+
+
+def _fake_hub(monkeypatch, ids: list[str], *, report_total: bool = True):
+    """허브 GET /api/records 흉내 — 한 쪽에 100 건까지(limit le=100), 갱신 시각 내림차순(= 주어진 차례)으로 offset 부터 자른다."""
+    seen: list[dict] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        q = dict(req.url.params)
+        seen.append(q)
+        limit, offset = int(q["limit"]), int(q.get("offset", 0))
+        assert limit <= 100, "허브는 limit 100 을 넘으면 422 다"
+        body = {"items": [{"id": i} for i in ids[offset:offset + limit]], "limit": limit, "offset": offset}
+        if report_total:
+            body["total"] = len(ids)
+        return httpx.Response(200, json=body)
+
+    class Client(_REAL_CLIENT):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, transport=httpx.MockTransport(handle), **kw)
+    monkeypatch.setattr(datahub.httpx, "AsyncClient", Client)
+    return seen
+
+
+def _sim(seq: int, team: str = "MX", group: str = "CAE") -> str:
+    from datetime import date
+    return f"SIM-{team}-{group}-{date.today().year}-{seq:010d}"
+
+
+async def test_next_sim_id_pages_past_the_first_hundred_and_uses_max_not_count(monkeypatch):
+    """250 건 · 번호에 틈(11 ~ 20 없음) · 가장 큰 번호(260)는 셋째 쪽에 있다 — 첫 100 건만 보면 260 을 못 봐 겹친다."""
+    seqs = [s for s in range(1, 261) if not 11 <= s <= 20]
+    assert len(seqs) == 250
+    order = sorted(seqs, key=lambda s: (s == 260, s))         # 260 이 맨 뒤(셋째 쪽)
+    ids = [_sim(s) for s in order]
+    ids.insert(5, _sim(999, team="XX"))                         # 다른 팀의 큰 번호는 세지 않는다(허브가 안 걸렀어도)
+    seen = _fake_hub(monkeypatch, ids)
+    got = await datahub._next_sim_id("http://hub")
+    assert got == _sim(261), got
+    assert [int(q["offset"]) for q in seen] == [0, 100, 200], seen
+    first = seen[0]
+    assert (first["data_type"], first["team"], first["group"], first["include_deleted"]) == ("SIM", "MX", "CAE", "true")
+
+
+async def test_next_sim_id_without_a_total_stops_on_a_short_page(monkeypatch):
+    seen = _fake_hub(monkeypatch, [_sim(s) for s in range(150, 0, -1)], report_total=False)
+    assert await datahub._next_sim_id("http://hub") == _sim(151)
+    assert [int(q["offset"]) for q in seen] == [0, 100]
+
+
+async def test_next_sim_id_refuses_rather_than_guess_past_the_cap(monkeypatch):
+    monkeypatch.setattr(datahub, "_MAX_PAGES", 2)
+    _fake_hub(monkeypatch, [_sim(s) for s in range(1, 202)])
+    with pytest.raises(datahub.DataHubError, match="상한 200 건을 넘는다"):
+        await datahub._next_sim_id("http://hub")
+    _fake_hub(monkeypatch, [_sim(s) for s in range(1, 202)], report_total=False)
+    with pytest.raises(datahub.DataHubError, match="2 쪽"):
+        await datahub._next_sim_id("http://hub")
+
+
+async def test_next_sim_id_on_an_empty_hub_is_one(monkeypatch):
+    _fake_hub(monkeypatch, [])
+    assert await datahub._next_sim_id("http://hub") == _sim(1)

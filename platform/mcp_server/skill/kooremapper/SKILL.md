@@ -206,7 +206,8 @@ impact 전위치 부분충격)을 인제스트해 구조화 분석한다.
    (`POST /reports/intake`: file·kfile·scenario·project… multipart, .gz 가능 → 세션 생성/K링크까지).
    런이 수백 ~ 천 개인 묶음은 **캠페인**으로 받는다 — `create_campaign` → `ingest_campaign_manifest(campaign_id, runs=[{run_key, doe,
    pitch, roll} …])` → 런마다 intake 에 `campaign_id` · `run_key` 를 붙여 보낸다(같은 내용이 다시 오면 건너뛰고 다른 내용이면 거절) →
-   `campaign_ingest_status` 로 `listed = pending + received + skipped + rejected` 를 맞춘다. 다시 올릴 때는 pending · rejected 런만
+   `campaign_ingest_status` 로 `listed = pending + received + skipped + rejected` 를 맞춘다(id 를 잊었으면 `list_campaigns` · 칸 고치기는
+   `update_campaign` · 정리는 `delete_campaign` — 리포트는 남는다). 다시 올릴 때는 pending · rejected 런만
    걸러 보낸다(건너뛰는 런도 파일을 통째로 보내야 건너뛴다 · 올리기 길에는 분당 한도가 있다 — 429 `Retry-After`).
    런 목록에 출처(`provenance`) · 설정 세대(`config_generation`) · 대체(`superseded_by`) · 건강 수치(`health`)를 실으면
    `campaign_provenance`(세대 분포 · `mixed_config`) · `campaign_health_table`(머리 줄 「유효 n / 전체 N」 · 판정) ·

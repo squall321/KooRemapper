@@ -5,11 +5,12 @@ from pathlib import Path
 import ulid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import Job, SessionFile, User
+from app.modules.auto import services as auto_svc
 from app.modules.jobs.schemas import JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
 from app.runner import catalog
@@ -17,7 +18,7 @@ from app.config import settings
 from app.shared import diagnostics, storage
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user
-from app.shared.responses import ok
+from app.shared.responses import OFFSET_MAX, ok
 from app.worker import postprocess_return
 from app.worker.runner_loop import request_cancel
 
@@ -40,12 +41,40 @@ async def _require_job(db, user, job_id) -> Job:
 
 
 async def _require_viewable_job(db, user, job_id) -> Job:
-    """읽기 관문 — 잡 주인이거나 잡이 든 세션이 보이면(같은 그룹 보기 · 12-02 — 세션 공개 범위 판정 그대로)."""
+    """읽기 관문 — 잡 주인이거나 잡이 든 세션이 보이면(같은 그룹 보기 · 12-02 — 세션 공개 범위 판정 그대로), 또는 잡이 부른 사람이 낸
+    자동 실행의 실행 세션에 들었으면(12-03 「낸 사람에게 그 리포트 읽기」 — 실행 세션은 비공개 그대로)."""
     job = await db.get(Job, job_id)
     if job is not None and (job.user_id == user.id
-                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)):
+                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)
+                            or await auto_svc.is_submitted_run_session(db, user, job.session_id)):
         return job
     raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
+
+
+PLAT_SMARTTWIN = "plat:smarttwin"
+
+
+async def _plat_gate(request: Request, db, user: User, session_id: str, body, entry: dict):
+    """stcx 로 나가는 잡의 권한 관문 — 스위치(`stcx_require_plat`)가 켜져 있고 요청자의 검증된 권한에 `plat:smarttwin` 이 없으면 잡을
+    내지 않고 막은 기록(실패한 잡 — 누가 · 언제 · 무엇을)을 남긴 뒤 403 을 돌려준다. 꺼져 있거나 다른 op 이면 None(사용자 결정 12-03 D6).
+
+    이 라우트(잡 만들기)에만 있다 — 자동 파이프라인(auto_submit → drop.submit)은 제출 계정(서비스 신원) 명의로 잡을 바로 넣어 이 관문을
+    지나지 않는다. 막지 않는 것이 결정이다(사용자 결정 12-03 「자동 파이프라인은 빼고 문서로」 — config `stcx_require_plat` · TOOLS.md)."""
+    from app.shared.affiliation import verified_plats
+    from app.shared.responses import fail
+    if not settings.stcx_require_plat or entry.get("invocation") != "external" \
+            or body.operation == postprocess_return.OPERATION:
+        return None
+    plats = verified_plats(request.headers, user.email, settings.heax_gateway_secret)
+    if PLAT_SMARTTWIN in plats:
+        return None
+    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하라. 게이트웨이가 서명한 권한에 없다"
+           f"(받은 권한: {', '.join(plats) or '없음'})")
+    job = Job(id=ulid.new().str, session_id=session_id, user_id=user.id, operation=body.operation, args=body.args or {},
+              status="failed", error_summary=why, finished_at=func.clock_timestamp())
+    db.add(job)
+    await db.commit()
+    return fail(why, status_code=status.HTTP_403_FORBIDDEN, data={"error": "plat_required", "job_id": job.id})
 
 
 @router.post("/sessions/{session_id}/jobs")
@@ -76,6 +105,21 @@ async def create_job(
             build_eng_meta(*(body.args.get(k) for k in ("project", "dev_rev", "variation", "doe")))
         except ValueError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"인자 검증 실패: 과제 메타 — {exc}")
+        # 과제 이름(project) — 판 확정과 같은 규칙(R-09)으로 허브 과제 하나로 풀어 그 과제명을 싣는다. 못 풀면 거절하고 후보를 낸다.
+        # 허브 거울이 빈 박스는 예전처럼 글자 그대로다(사용자 결정 12-03 B14 「R-09 와 같게」 · 요청 7-4).
+        if isinstance(body.args.get("project"), str) and body.args["project"].strip():
+            from app.modules.ontology import services as onto_svc
+
+            got = await onto_svc.resolve_confirm_task(db, body.args["project"])
+            if not got["ok"]:
+                names = " · ".join(c["key"] for c in got["candidates"]) or "없음"
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    f"인자 검증 실패: task_unresolved: project {got['detail']} — 후보: {names}")
+            body.args["project"] = got["key"]
+
+    blocked = await _plat_gate(request, db, user, session_id, body, entry)
+    if blocked is not None:
+        return blocked
 
     # gmsh 가 필요한 op 은 **큐에 넣기 전에** 확인한다(P1-9). 예전에는 그냥 넣었고, 잡이 한참
     # 돌다 `Gmsh failed (exit 32512)` 로 죽었다 — 사람은 자기 덱이 잘못된 줄 안다.
@@ -190,22 +234,25 @@ async def create_job(
 async def list_session_jobs(
     session_id: str,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """세션의 잡 이력을 최신순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}."""
     if await get_viewable_session(db, user, session_id) is None:   # 읽기는 보이면(같은 그룹 보기 · 12-02)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
+    total = (await db.execute(select(func.count()).select_from(Job).where(Job.session_id == session_id))).scalar_one()
     rows = (
         await db.execute(
             select(Job)
             .where(Job.session_id == session_id)
-            .order_by(Job.created_at.desc())
+            .order_by(Job.created_at.desc(), Job.id.desc())      # 같은 때는 id — offset 쪽이 겹치거나 빠지지 않게
             .limit(limit)
             .offset(offset)
         )
-    ).scalars()
-    return ok([JobRead.model_validate(j).model_dump() for j in rows])
+    ).scalars().all()
+    return ok({"items": [JobRead.model_validate(j).model_dump() for j in rows], "total": total,
+               "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 import re

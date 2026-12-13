@@ -139,8 +139,11 @@ _KDumper.add_representer(str, _represent_str)
 
 
 def _dump_yaml(obj) -> str:
+    # width 무한 — PyYAML 은 80칸이 넘는 흐름 목록 · 공백 든 값 · 따옴표 값을 다음 줄로 접는다. 읽는 쪽이 이어 읽어도(12-03
+    # 「쓰는 쪽은 안 접고 읽는 쪽은 이어 읽는다」) 쓰는 쪽은 한 값을 한 줄로 낸다.
     return yaml.dump(
-        obj, Dumper=_KDumper, default_flow_style=False, allow_unicode=True, sort_keys=False
+        obj, Dumper=_KDumper, default_flow_style=False, allow_unicode=True, sort_keys=False,
+        width=float("inf"),
     )
 
 

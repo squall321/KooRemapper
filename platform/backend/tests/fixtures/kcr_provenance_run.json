@@ -1,0 +1,94 @@
+{
+  "schema": "kcr.provenance/1",
+  "run_dir": "/home/kim/campaigns/phone/output/Run_20261201_101500_a1b2c3",
+  "run_key": "F1_Back",
+  "doe": 1,
+  "step": 1,
+  "mode": "DROP",
+  "started_at": "2026-12-03T06:41:14.041663",
+  "ended_at": "2026-12-03T06:41:14.045316",
+  "submitted_at": null,
+  "wrapper_name": null,
+  "wrapper_version": null,
+  "wrapper_path": null,
+  "wrapper_sha256": null,
+  "prescription_set": null,
+  "job_script": null,
+  "job_script_sha256": null,
+  "prepare_record": null,
+  "scenario_path": null,
+  "scenario_sha256": null,
+  "runner_config_path": "/home/kim/campaigns/phone/runner_config.json",
+  "runner_config_sha256": "c537d1f3afdca847a704eabbecf4dd1d32033e9db4237ce887e9a78e20cf472b",
+  "runner_config_read_at": "2026-12-03T06:41:14.041614",
+  "runner_config_snapshot": "/home/kim/campaigns/phone/output/.kcr_config_snapshots/c537d1f3afdca847a704eabbecf4dd1d32033e9db4237ce887e9a78e20cf472b.json",
+  "deck": {
+    "path": "/home/kim/campaigns/phone/output/Run_20261201_101500_a1b2c3/DropSet.k",
+    "exists": true,
+    "size": 28,
+    "mtime": "2026-12-03T06:41:14",
+    "sha256": "867f510d5eeb32f8ea40297ea372e85ce35bc5ac5b14f8f0ff06c613c1f6d3b3"
+  },
+  "deck_sha256": "867f510d5eeb32f8ea40297ea372e85ce35bc5ac5b14f8f0ff06c613c1f6d3b3",
+  "include_sha256": [],
+  "deck_counts": {
+    "nodes": 1,
+    "elements": {},
+    "total_elements": 0,
+    "lines": 4
+  },
+  "model_file": null,
+  "sif": {
+    "kmm": {
+      "path": "/home/kim/apptainers/SmartTwinPreprocessor.sif",
+      "exists": true,
+      "size": 7,
+      "mtime": "2026-12-03T06:41:14",
+      "sha256": "657c1a4b36c0d723f0eac09475a41049c3dd4407c216906bde1d0193ef0e71b5",
+      "version": "pre-142"
+    },
+    "lsdyna": {
+      "path": "/home/kim/apptainers/LSDyna.sif",
+      "exists": true,
+      "size": 8,
+      "mtime": "2026-12-03T06:41:14",
+      "sha256": "a9e0d44e28396792aa3b16ca7ec23b2879c6299d73f2bcc522bb71ceeec531ed",
+      "version": null
+    },
+    "post": {
+      "path": "/home/kim/apptainers/SmartTwinPostprocessor.sif",
+      "exists": true,
+      "size": 8,
+      "mtime": "2026-12-03T06:41:14",
+      "sha256": "260e90eb07b7e9b4ceefc4d9fc8b82f27a8fad7843247e53965492c2ad6263ac",
+      "version": "post-226eca7"
+    }
+  },
+  "sif_path": "/home/kim/apptainers/LSDyna.sif",
+  "sif_version": null,
+  "solver_path": "/opt/ls-dyna/lsdyna",
+  "solver_version": "R16.1.1",
+  "mpp": 2,
+  "mpp_declared": 2,
+  "deep_report_flags": null,
+  "deep_report_profile": null,
+  "deep_report_tool_commit": null,
+  "slurm_job_id": null,
+  "array_job_id": null,
+  "array_task_id": null,
+  "job_name": null,
+  "node": "cn-a01",
+  "partition": null,
+  "submit_dir": null,
+  "job_start_time": null,
+  "restart_count": null,
+  "kooChainRun": {
+    "argv0": "/data/SmartTwinPreprocessor/bin/KooChainRun"
+  },
+  "missing": [
+    "wrapper_name — 래퍼가 KCR_WRAPPER_NAME 을 내보내지 않았다",
+    "scenario_sha256 — prepare 기록이 없거나 scenario.json 이 옮겨졌다"
+  ],
+  "status": "completed",
+  "health_verdict": "valid"
+}

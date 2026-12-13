@@ -119,6 +119,41 @@ async def test_uploaded_subpath_lands_on_disk_and_in_db(db, sess):
 
 
 @_aio
+@pytest.mark.parametrize("where", ["inspect", "sha", "insert"])
+async def test_a_crashed_upload_leaves_no_file_without_a_row(db, sess, monkeypatch, where):
+    """올린 파일은 디스크에 먼저 쓰고 덱 검사 뒤에 행을 넣는다(9d3a1979 — 검사 동안 트랜잭션을 열어 두지 않는다). 검사 · 지문 · 행 넣기가
+    깨지면 행이 없으니 쓴 파일도 지운다 — 예전엔 행 없는 파일이 세션 폴더에 남아 같은 이름의 다음 올리기가 `_1` 로 비켜 갔다. 덱 검사는
+    깨지지 않게 지었지만(best-effort) 그 밖의 것(끊김 · 메모리 · 세션이 그사이 지워져 FK)으로 깨질 수 있다."""
+    u, s = sess
+    uid, sid = u.id, s.id
+
+    def boom(*_a, **_k):
+        raise RuntimeError("검사가 깨졌다")
+    if where == "inspect":
+        monkeypatch.setattr(svc, "inspect_kfile", boom)
+    elif where == "sha":
+        monkeypatch.setattr(svc.storage, "sha256_of", boom)
+    else:
+        real_flush = db.flush
+
+        async def flush_then_fail(*a, **k):
+            await real_flush(*a, **k)
+            raise RuntimeError("행 넣기가 깨졌다")
+        monkeypatch.setattr(db, "flush", flush_then_fail)
+    with pytest.raises(RuntimeError):
+        await svc.add_uploaded_file(db, s, filename="sub/crash.k", raw=_PART)
+    monkeypatch.undo()
+    await db.rollback()
+    await db.get(User, uid)                     # 되감기가 만료시킨 픽스처 객체를 다시 읽어 둔다(뒷정리가 쓴다)
+    s = await db.get(Session, sid)
+    d = storage.session_abs_dir(uid, sid)
+    assert not (d / "sub" / "crash.k").exists(), "행 없는 파일이 남았다"
+    assert await svc.list_files(db, sid) == []
+    again = await svc.add_uploaded_file(db, s, filename="sub/crash.k", raw=_PART)
+    assert again.filename == "sub/crash.k", "남은 파일 탓에 다음 올리기가 옆 이름으로 비켜 갔다"
+
+
+@_aio
 async def test_dedup_counts_inside_the_subdirectory(db, sess):
     """같은 이름을 또 올리면 그 하위 폴더 안에서 비켜 간다(다른 폴더와 안 섞인다)."""
     _u, s = sess
@@ -126,6 +161,152 @@ async def test_dedup_counts_inside_the_subdirectory(db, sess):
     b = await svc.add_uploaded_file(db, s, filename="sub/part.k", raw=_PART)
     assert a.filename == "sub/part.k"
     assert b.filename == "sub/part_1.k", b.filename
+
+
+@_aio
+async def test_two_same_name_uploads_never_share_a_file_and_a_cancelled_one_removes_only_its_own(db, sess, monkeypatch):
+    """최종 검토 12-04 — 이름을 `Path.exists()` 로 고르고 나중에(쓰레드에서) 써서, 같은 이름의 두 올리기가 같은 순간 같은 이름을 고를 수
+    있었다. 그러면 둘이 한 파일을 덮어쓰고, 검사 중에 끊긴 쪽의 정리(2ce79a16 — 방금 쓴 파일을 지운다)가 다른 쪽이 굳힐 파일을 지웠다.
+    이제 자리를 원자적으로 잡는다(O_EXCL 로 만들기) — 둘째는 옆 이름으로 비켜 가고, 정리는 제가 만든 파일만 지운다. `Path.exists` 를
+    가로채 두 올리기가 다 「비었다」 를 보게 해(예전 고르기가 쓰기 앞에서 둘 다 지나간 순간) 교차를 강제한다."""
+    import asyncio
+    import time
+
+    from app.database import SessionLocal
+    u, s = sess
+    uid, sid = u.id, s.id
+
+    def slow_inspect(_p):
+        time.sleep(1.5)
+        return {}
+    monkeypatch.setattr(svc, "inspect_kfile", slow_inspect)
+    real_exists, seen = Path.exists, {"n": 0}
+
+    def exists(self):
+        if self.name == "deck.k" and seen["n"] < 2:
+            seen["n"] += 1
+            return False
+        return real_exists(self)
+    monkeypatch.setattr(Path, "exists", exists)
+
+    async def up(raw):
+        async with SessionLocal() as x:
+            return await svc.add_uploaded_file(x, await x.get(Session, sid), filename="deck.k", raw=raw)
+
+    a_raw, b_raw = b"*KEYWORD\n$ A\n*END\n", b"*KEYWORD\n$ B\n*END\n"
+    ta, tb = asyncio.create_task(up(a_raw)), asyncio.create_task(up(b_raw))
+    await asyncio.sleep(0.6)                    # 둘 다 검사 중
+    tb.cancel()
+    got = await asyncio.wait_for(asyncio.gather(ta, tb, return_exceptions=True), 30)
+    monkeypatch.undo()
+    assert isinstance(got[1], asyncio.CancelledError), got[1]
+    assert not isinstance(got[0], BaseException), f"남은 올리기가 끊긴 쪽의 정리에 깨졌다: {got[0]!r}"
+    # 어느 쪽이 먼저 자리를 잡는지는 두 올리기의 세션 읽기가 끝나는 차례에 달렸다 — 남은 쪽의 이름은 둘 가운데 하나다(예전엔 deck.k 로
+    # 못박아 열 번에 서넛 빨갰다 — 고침 커밋 적대 검토 12-04)
+    mine = got[0].filename
+    assert mine in ("deck.k", "deck_1.k") and storage.abs_path(got[0].rel_path).read_bytes() == a_raw, \
+        "끊긴 올리기가 남의 파일을 덮었거나 지웠다"
+    assert [r.filename for r in await svc.list_files(db, sid)] == [mine]
+    assert sorted(x.name for x in storage.session_abs_dir(uid, sid).iterdir()) == [mine], "끊긴 올리기가 제 파일을 남겼다"
+
+
+@_aio
+async def test_an_upload_cancelled_before_its_write_starts_closes_the_reserved_file(db, sess, monkeypatch):
+    """고침 커밋 적대 검토 12-04 RVX4 — 올리기는 이름 자리를 O_EXCL 로 만들고 그 fd 를 쓰기 쓰레드에 넘긴다. 쓰기가 시작하기 전에 끊기면
+    (실행기 줄에서 취소 — 바쁜 API 에서 손님이 끊었다) 쓰기 일이 돌지 않아 fd 가 닫히지 않았고, 정리는 파일만 지워 프로세스에 지워진 파일의
+    fd 가 남았다. 이제 fd 는 한 번만 꺼내는 상자로 넘기고, 정리가 아직 상자에 있는 fd 를 닫는다."""
+    import asyncio
+    import os
+    u, s = sess
+    uid, sid = u.id, s.id
+    real, queued, never = svc.asyncio.to_thread, asyncio.Event(), asyncio.Event()
+
+    async def held(fn, *a, **k):                # 쓰기 일이 실행기 줄에 서 있다(아직 안 돌았다) — 그동안 끊긴다
+        if getattr(fn, "__name__", "") == "write_reserved":
+            queued.set()
+            await never.wait()
+        return await real(fn, *a, **k)
+    monkeypatch.setattr(svc.asyncio, "to_thread", held)
+
+    def open_fds() -> dict[str, str]:
+        out = {}
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                out[fd] = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                pass
+        return out
+
+    before = open_fds()
+    task = asyncio.create_task(svc.add_uploaded_file(db, s, filename="leak.k", raw=_PART))
+    await asyncio.wait_for(queued.wait(), 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    monkeypatch.undo()
+    await db.rollback()
+    await db.get(User, uid)                     # 되감기가 만료시킨 픽스처 객체를 다시 읽어 둔다(뒷정리가 쓴다)
+    await db.get(Session, sid)
+    left = {k: v for k, v in open_fds().items() if k not in before and "leak.k" in v}
+    for k in left:
+        os.close(int(k))                        # 남았으면 닫아 둔다(뒤 시험에 새지 않게)
+    assert left == {}, f"끊긴 올리기가 이름 자리의 fd 를 닫지 않았다: {left}"
+    assert not (storage.session_abs_dir(uid, sid) / "leak.k").exists(), "끊긴 올리기가 제 파일을 남겼다"
+
+
+@_aio
+@pytest.mark.parametrize("writer", ["html", "scenario"])
+async def test_a_report_file_and_an_upload_of_the_same_name_never_share_a_place(db, sess, monkeypatch, writer):
+    """고침 커밋 적대 검토 12-04 RVX5 — 리포트 HTML · 시나리오 저장은 이름을 `exists()` 로 고르고 나중에(쓰레드에서) 써서, 그 사이 같은
+    이름을 O_EXCL 로 잡은 올리기의 파일을 덮었고 그 올리기가 끊기면 제 자리를 지우며 리포트 쪽 파일까지 지웠다(행은 그 파일을 가리킨다).
+    이제 올리기와 같게 O_EXCL 로 자리를 잡는다(`storage.reserve_name`). 리포트 쪽이 「비었다」 를 본 뒤 쓰기가 늦게 도는 틈(그 사이 올리기가
+    같은 이름을 잡는다)을 만들어 본다 — 꾸러미 자리(`_package_dest`)도 같은 함수로 잡는다."""
+    import asyncio
+    import time
+
+    from app.database import SessionLocal
+    from app.modules.reports import services as rsvc
+    u, s = sess
+    uid, sid = u.id, s.id
+    name = "same.html" if writer == "html" else "same.json"
+    mine = b"<html>REPORT</html>" if writer == "html" else b'{"report": 1}'
+
+    def slow_inspect(_p):
+        time.sleep(1.0)
+        return {}
+    monkeypatch.setattr(svc, "inspect_kfile", slow_inspect)
+    real_exists, seen = Path.exists, {"n": 0}
+
+    def exists(self):                           # 리포트 쪽이 고르는 순간 「비었다」 — 올리기가 아직 잡기 전이다
+        if self.name == name and seen["n"] < 1:
+            seen["n"] += 1
+            return False
+        return real_exists(self)
+    monkeypatch.setattr(Path, "exists", exists)
+    real_to_thread = asyncio.to_thread
+
+    async def late_write(fn, *a, **k):          # 리포트 쪽 쓰기만 늦춘다 — 그 사이 올리기가 같은 이름을 잡는다
+        if a and a[-1] == mine:
+            await asyncio.sleep(0.4)
+        return await real_to_thread(fn, *a, **k)
+    monkeypatch.setattr(asyncio, "to_thread", late_write)
+    async with SessionLocal() as s1, SessionLocal() as s2:
+        sess1, sess2 = await s1.get(Session, sid), await s2.get(Session, sid)
+        store = asyncio.create_task(rsvc._store_report_html(sess1, name, mine) if writer == "html"
+                                    else rsvc._store_scenario(s1, sess1, mine, name, summary={}))
+        await asyncio.sleep(0.1)
+        up = asyncio.create_task(svc.add_uploaded_file(s2, sess2, filename=name, raw=b"UPLOAD-BYTES"))
+        await asyncio.sleep(0.8)                # 올리기는 검사 중 · 리포트 쪽 쓰기는 지났다
+        row = await store
+        row = row if writer == "html" else row[0]
+        up.cancel()                             # 올리기가 끊긴다 — 제 자리를 지운다
+        with pytest.raises(asyncio.CancelledError):
+            await up
+        monkeypatch.undo()
+        await s1.rollback()
+    p = storage.session_abs_dir(uid, sid) / row.filename
+    assert p.is_file() and p.read_bytes() == mine, f"끊긴 올리기의 정리가 리포트 쪽 파일({row.filename})을 지웠거나 덮었다"
+    assert sorted(x.name for x in storage.session_abs_dir(uid, sid).iterdir()) == [row.filename], "끊긴 올리기가 제 파일을 남겼다"
 
 
 @_aio

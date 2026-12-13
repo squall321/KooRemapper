@@ -22,7 +22,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
@@ -33,11 +33,12 @@ from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
 from app.runner.newline_audit import audit_newlines
-from app.runner.stcx_client import (StcxClient, StcxUploader, parse_status, parse_submit,
+from app.runner.stcx_client import (StcxClient, StcxUploader, details_from_status, parse_status, parse_submit,
                                     registry_id_of, result_dir_of)
 from app.shared import storage
 from app.worker import plm_sync
 from app.shared.buildinfo import build_info
+from app.shared.errors import short_error
 from app.shared.logctx import reset_correlator, set_correlator
 
 logger = logging.getLogger("koorm.worker")
@@ -154,7 +155,7 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
                 f"\n===== KOORM WORKER CRASH {stamp} =====\n"
                 f"job    : {job_id}\n"
                 f"reason : {why}\n"
-                f"error  : {type(exc).__name__}: {exc}\n"
+                f"error  : {short_error(exc)}\n"           # 잡 주인이 읽는 로그 — 짧은 꼴(전문은 위 서버 로그, 재검토 11-14 P-05)
                 f"=====================================\n"
             )
         return True
@@ -163,6 +164,34 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
         logger.warning("job %s: 크래시 기록을 파일에 쓰지 못했다(%s) — 로그가 정본이다",
                        job_id, type(werr).__name__)
         return False
+
+
+async def _record_crash(jid: str, exc: Exception) -> None:
+    """워커 예외로 깨진 잡을 남긴다 — 파일(잡 로그)에 먼저, 그다음 잡 행에(`failed` · 짧은 꼴의 `error_summary`).
+
+    ⚠ **DB 에만 쓰려 하면 안 된다.** 잡 행은 도는 중에 사라질 수 있고(세션 삭제 + ON DELETE CASCADE) 그러면 복구가 None 을 받아 아무것도
+    남기지 못한다. 실측 — 그렇게 사라진 잡 4건이 로그에만 있고 DB 에는 없었으며 `error_summary='worker exception'` 인 잡은 **0건**이었다
+    (복구가 한 번도 성공한 적이 없다). 그래서 파일에 **먼저** 적는다.
+    잡 주인이 읽는 두 자리(잡 로그 · `error_summary`)는 짧은 꼴이다 — 코드와 뜻만(사용자 결정 D10 ⑤). 예전엔 날것(「클래스: 전문」,
+    2000자까지)이라 DB 오류면 SQL 문 · 매개변수 값이 실렸다(재검토 11-14 P-05). 전문은 서버 로그(`logger.exception`)에 있다.
+    """
+    noted = _note_crash(jid, exc)
+    async with SessionLocal() as db:
+        j = await db.get(Job, jid)
+        if j is None:
+            # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
+            # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
+            logger.error(
+                "job %s crashed and its row is gone — %s",
+                jid,
+                ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
+                else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
+            )
+        elif j.status == "running":
+            j.status = "failed"
+            j.error_summary = f"worker exception: {short_error(exc)}"[:2000]
+            j.finished_at = func.clock_timestamp()
+            await db.commit()
 
 
 async def _claim_one(db) -> str | None:
@@ -276,10 +305,70 @@ def _stcx() -> StcxClient:
     return StcxClient(settings.gateway_mcp, settings.gateway_pat)
 
 
+async def _upload_token(db, job: Job) -> dict:
+    """덱 올리기에 실을 신원 — 스위치(`stcx_upload_delegated`)가 꺼져 있으면 없음(`token: None` — 예전처럼 이름 없이), 켜져 있으면
+    잡 소유자의 위임 토큰(kst_ — 7-1 과 같은 KooSlurm 위임 창구 · 들고 있는 것이 살아 있으면 그것). 받지 못하면 실패를 돌려준다 —
+    이름 없이 올려 401 을 받느니 까닭을 말하고 잡을 닫는다(사용자 결정 12-03 D5)."""
+    if not settings.stcx_upload_delegated:
+        return {"ok": True, "token": None}
+    if not str(settings.kooslurm_sso_secret or "").strip():
+        return {"ok": False, "error": "not_configured", "detail": "KOORM_KOOSLURM_SSO_SECRET 가 비었다(위임 창구 공유 비밀)"}
+    from app.models import User
+    from app.worker.postprocess_return import _owner_token
+    owner = await db.get(User, job.user_id)
+    email = owner.email if owner is not None else None
+    # 위임 창구를 부르고 덱을 올리는 동안 트랜잭션을 열어 두지 않는다 — 바뀐 것 목록의 울타리가 멈추고 유휴 한도에 끊긴다
+    await db.commit()
+    if not email:
+        return {"ok": False, "error": "no_owner", "detail": "잡 소유자의 이메일이 없다"}
+    got = await _owner_token(email)
+    return {"ok": True, "token": got["token"], "fresh": bool(got.get("fresh")), "email": email} if got.get("ok") else got
+
+
+def _drop_rejected(tok: dict, reply: dict) -> bool:
+    """올리기 · 지우기가 위임 토큰으로 401 · 403 을 받았으면 그 토큰을 들고 있는 자리(`postprocess_return._TOKENS`)에서 버리고 True.
+    그사이 다른 곳이 새로 받아 둔 토큰은 두고 거절된 그 토큰만 버린다."""
+    if reply.get("ok") or reply.get("error") not in ("http_401", "http_403") or not tok.get("token"):
+        return False
+    from app.worker import postprocess_return as pr
+    hit = pr._TOKENS.get(tok["email"])
+    if hit and hit[0] == tok["token"]:
+        pr._TOKENS.pop(tok["email"], None)
+    return True
+
+
+async def _token_after_reject(tok: dict, reply: dict) -> dict | None:
+    """올리기 · 지우기가 위임 토큰으로 401 · 403 을 받았다 — 들고 있던 토큰을 버리고, 그것이 들고 있던 것(fresh 아님)이면 한 번 새로 받아
+    돌려준다(부르는 쪽이 한 번만 다시 한다). 같은 사람 · 같은 이름으로 다른 곳(7-1 확인 · 다른 잡)이 다시 받으면 들고 있던 것은 회수된다 —
+    버리지 않으면 들고 있는 동안(최대 10분) 그 사람의 잡이 모두 같은 토큰으로 실패했다(검토 3차). 7-1 확인(`postprocess_return._step`)과
+    같은 꼴이다. 다시 할 까닭이 없으면 None — 성공 · 다른 오류 · 이름 없이 올림 · 방금 받은 토큰도 거절됨(그때는 지금처럼 실패한다)."""
+    if not _drop_rejected(tok, reply) or tok.get("fresh"):
+        return None
+    from app.worker import postprocess_return as pr
+    got = await pr._owner_token(tok["email"])
+    return {"ok": True, "token": got["token"], "fresh": bool(got.get("fresh")), "email": tok["email"]} if got.get("ok") else got
+
+
+async def _upload_deck(model_path: Path, job_id: str, token: str | None) -> dict:
+    uploader = StcxUploader(settings.stcx_backend_url, token=token)
+    try:
+        return await uploader.upload(model_path, job_id=job_id)
+    finally:
+        await uploader.close()
+
+
+async def _delete_upload(upload_id: str, token: str | None) -> dict:
+    uploader = StcxUploader(settings.stcx_backend_url, token=token)   # 지우기는 올린 사람만 — 같은 신원
+    try:
+        return await uploader.delete(upload_id)
+    finally:
+        await uploader.close()
+
+
 def _fail(job: Job, why: str) -> None:
     job.status = "failed"
     job.error_summary = why[:2000]
-    job.finished_at = datetime.now(timezone.utc)
+    job.finished_at = func.clock_timestamp()
 
 
 def _next_poll_delay(prev: int | None) -> int:
@@ -379,6 +468,10 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     ★예전에는 파일을 나르지 않고 이 서버의 절대경로를 넘겼다 — 두 쪽이 같은 경로를 본다는
     전제였는데 사실이 아니다. cae00 `/data` 는 로컬 디스크, stcx `/data` 는 다른 NFS 다.
     """
+    # 읽기는 끝났다(잡 · 세션 — `_execute`) — 덱을 훑고(GB) 올리고 제출하는 동안 트랜잭션을 열어 두지 않는다. 열어 두면 바뀐 것 목록의
+    # 울타리가 그 시작에 멈추고(changes/services.py 머리글 · 검토 2차) 유휴 한도(db_idle_in_txn_timeout_s)를 넘는 올리기는 DB 가 접속을
+    # 끊어 제출 기록을 못 적는다. 잡에는 아직 고친 칸이 없다 — 아래 쓰기는 저마다 새 트랜잭션에서 커밋한다.
+    await db.commit()
     args = dict(job.args or {})
     errs = catalog.validate_args(job.operation, args)
     if errs:
@@ -417,12 +510,22 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
         await db.commit()
         return
 
-    # ① 반입 — stcx 는 이 서버의 경로를 못 연다.
-    uploader = StcxUploader(settings.stcx_backend_url)
-    try:
-        up = await uploader.upload(model_path, job_id=str(job.id))
-    finally:
-        await uploader.close()
+    # ① 반입 — stcx 는 이 서버의 경로를 못 연다. 대시보드 SSO 를 켠 박스는 잡 소유자의 위임 토큰으로 올린다(12-03 D5).
+    tok = await _upload_token(db, job)
+    if not tok["ok"]:
+        _fail(job, f"덱 반입 신원을 받지 못했다({tok.get('error')}): {str(tok.get('detail'))[:300]}")
+        await db.commit()
+        return
+    up = await _upload_deck(model_path, str(job.id), tok["token"])
+    again = await _token_after_reject(tok, up)      # 들고 있던 토큰이 회수됐으면 버리고 새로 받아 한 번 더
+    if again is not None:
+        if not again["ok"]:
+            _fail(job, f"덱 반입 신원을 받지 못했다({again.get('error')}): {str(again.get('detail'))[:300]}")
+            await db.commit()
+            return
+        tok = again
+        up = await _upload_deck(model_path, str(job.id), tok["token"])
+        _drop_rejected(tok, up)                     # 다시 받은 것도 거절되면 버리기만 한다(다시 하지 않는다 — 다음 잡이 새로 받는다)
     if not up.get("ok"):
         _fail(job, f"덱 반입 실패({up.get('error')}): {str(up.get('detail'))[:400]}")
         await db.commit()
@@ -496,11 +599,12 @@ async def _submit_external(db, job: Job, work_dir: Path) -> None:
     #   보낸다(`fullangle_drop_simulation/latest/script.sh`). `registry_id` 는 그 뒤에야 생기므로
     #   그것이 있다는 것이 복사가 끝났다는 근거다 — 못 받았으면 위에서 실패로 닫혀 여기 안 온다.
     #   잡을 **먼저 커밋하고** 지운다. 지우기가 걸리거나 실패해도 제출 기록은 남고, 경고뿐이다.
-    uploader = StcxUploader(settings.stcx_backend_url)
-    try:
-        gone = await uploader.delete(str(up.get("upload_id") or ""))
-    finally:
-        await uploader.close()
+    gone = await _delete_upload(str(up.get("upload_id") or ""), tok["token"])
+    # 올릴 때 받은 토큰도 제출하는 사이 회수될 수 있다 — 지금은 들고 있던 것으로 보고 거절되면 새로 받아 한 번 더(못 받으면 아래 경고)
+    again = await _token_after_reject({**tok, "fresh": False}, gone)
+    if again is not None and again["ok"]:
+        gone = await _delete_upload(str(up.get("upload_id") or ""), again["token"])
+        _drop_rejected(again, gone)
     if not gone.get("ok"):
         logger.warning("job %s: stcx 업로드 %s 를 지우지 못했다(%s): %s — 잡에는 영향 없음",
                        job.id, up.get("upload_id") or "-", gone.get("error"),
@@ -520,16 +624,21 @@ async def _poll_external_once() -> int:
         )).scalars().all()
         if not due:
             return 0
+        # 읽기를 끝낸다 — stcx 를 잡마다 한두 번 부르는 동안 트랜잭션을 열어 두지 않는다(울타리 · 검토 2차). 아래 고침은 메모리에만 하고
+        # 마지막 커밋이 새 트랜잭션에서 한꺼번에 적는다(끝난 시각은 그 트랜잭션 안의 clock_timestamp — 예전과 같은 한 커밋).
+        await db.commit()
         client = _stcx()
         try:
             for job in due:
                 ref = dict(job.external_ref or {})
                 rid = ref.get("registry_id")
                 where = str(ref.get("work_dir") or "")
-                # **두 번 부른다.** 끝났는지 판정할 근거(`slurm_job_ids`)가 상태 응답에
-                # 없다 — 자세한 이유는 `parse_status` 의 주석에 있다.
+                # 끝났는지 판정할 근거(`slurm_job_ids`)가 옛 판 상태 응답에는 없다 — 그때는 두 번 부른다(이유는 `parse_status`
+                # 의 주석). 상태 응답이 낱말과 id 목록을 함께 실으면(KR-10 판) 두 번째 부름을 건너뛴다(12-03 D22).
                 status = await client.job_status(rid, work_dir=where)
-                details = await client.job_details(rid, work_dir=where)
+                own = details_from_status(status.get("result")) if status.get("ok") else None
+                details = ({"ok": True, "result": own} if own is not None
+                           else await client.job_details(rid, work_dir=where))
                 if not status.get("ok") or not details.get("ok"):
                     verdict = {
                         "state": "unknown",
@@ -541,13 +650,13 @@ async def _poll_external_once() -> int:
                 state = verdict["state"]
                 if state == "succeeded":
                     job.status, job.progress = "succeeded", 100
-                    job.finished_at = now
+                    job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)
                 elif state == "failed":
                     job.status = "failed"
                     job.error_summary = (f"클러스터 잡 {rid} 실패 — 각도 {verdict['runs_failed']} 개 실패(드라이버 잡은 끝났다)"
                                          if verdict.get("runs_failed") else
                                          f"클러스터 잡 {rid} 실패 — slurm 상태 {verdict.get('slurm')}")
-                    job.finished_at = now
+                    job.finished_at = func.clock_timestamp()   # 이 잡을 적는 트랜잭션 안의 시각(스캔 첫 시각은 그 앞이다)
                 else:
                     # **모르면 접지 않는다.** 도구가 고장 난 것과 잡이 끝난 것을 같은 모양으로
                     # 만들지 않는다 — 다음에 다시 본다. 대신 왜 몰랐는지는 남겨 화면에 뜨게 한다.
@@ -621,7 +730,7 @@ async def _execute(job_id: str) -> None:
         if session is None:
             job.status = "failed"
             job.error_summary = "session not found"
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -651,7 +760,7 @@ async def _execute(job_id: str) -> None:
             job.status = "failed"
             job.error_summary = built.error
             job.resolved_cmd = {"error": built.error}
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -703,14 +812,19 @@ async def _execute(job_id: str) -> None:
             ).scalars()
         }
 
+        # 바이너리가 도는 동안 읽기 트랜잭션을 열어 두지 않는다 — 위 SELECT 가 연 트랜잭션이 잡 시간(최대 job_timeout_sec) 내내
+        # 열려 있으면 바뀐 것 목록이 그 시작 시각에서 멈춘다(열린 트랜잭션의 울타리 — changes/services.py 머리글).
+        await db.commit()
+
         try:
             exit_code = await asyncio.to_thread(
                 _run_blocking, job_id, built.argv, work_dir, out_path, err_path
             )
         except FileNotFoundError as exc:
+            logger.error("job %s: 실행 파일을 찾지 못했다 — %s", job_id, exc)
             job.status = "failed"
-            job.error_summary = str(exc)
-            job.finished_at = datetime.now(timezone.utc)
+            job.error_summary = short_error(exc)           # 짧은 꼴 — 서버 경로는 위 로그에(재검토 11-14 P-05)
+            job.finished_at = func.clock_timestamp()
             await db.commit()
             return
 
@@ -769,7 +883,7 @@ async def _execute(job_id: str) -> None:
 
         job.exit_code = exit_code
         job.output_file_ids = output_ids
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = func.clock_timestamp()
         reaped = await asyncio.to_thread(reap_orphan_tmp, work_dir)   # 주인 없는 오래된 임시 파일(L-13)
         if reaped:
             logger.info("job %s: 주인 없는 임시 파일 %d개를 치웠다", job_id, len(reaped))
@@ -926,6 +1040,12 @@ async def _loop() -> None:
                 await postprocess_return.poll_due()
             except Exception:
                 logger.exception("postprocess reservation poll failed")
+            # 자동 파이프라인 실행을 민다 — 안의 잡이 끝나면 포털이 묻지 않아도 실행이 끝난다(바뀐 것 목록의 auto_run.finished)
+            try:
+                from app.modules.auto import drop as auto_drop
+                await auto_drop.advance_due()
+            except Exception:
+                logger.exception("auto run sweep failed")
 
         if plm_sync.enabled() and loop_now >= next_plm:
             next_plm = loop_now + max(60, settings.sp_core_sync_sec)
@@ -946,7 +1066,7 @@ async def _loop() -> None:
                 j = await db.get(Job, job_id)
                 if j:
                     j.status = "canceled"
-                    j.finished_at = datetime.now(timezone.utc)
+                    j.finished_at = func.clock_timestamp()
                     await db.commit()
             _CANCELED.discard(job_id)
             continue
@@ -961,30 +1081,7 @@ async def _loop() -> None:
                 await _execute(jid)
             except Exception as exc:
                 logger.exception("job %s crashed", jid)
-                # ⚠ **DB 에만 쓰려 하면 안 된다.** 잡 행은 도는 중에 사라질 수 있고(세션 삭제 +
-                # ON DELETE CASCADE) 그러면 아래 복구가 None 을 받아 아무것도 남기지 못한다.
-                # 실측 — 그렇게 사라진 잡 4건이 로그에만 있고 DB 에는 없었으며
-                # `error_summary='worker exception'` 인 잡은 **0건**이었다(복구가 한 번도 성공한
-                # 적이 없다). 그래서 파일에 **먼저** 적는다.
-                noted = _note_crash(jid, exc)
-                async with SessionLocal() as db:
-                    j = await db.get(Job, jid)
-                    if j is None:
-                        # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
-                        # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
-                        logger.error(
-                            "job %s crashed and its row is gone — %s",
-                            jid,
-                            ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
-                            else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
-                        )
-                    elif j.status == "running":
-                        j.status = "failed"
-                        j.error_summary = (
-                            "worker exception: %s: %s" % (type(exc).__name__, exc)
-                        )[:2000]
-                        j.finished_at = datetime.now(timezone.utc)
-                        await db.commit()
+                await _record_crash(jid, exc)
             finally:
                 reset_correlator(token)
                 _err_paths.pop(jid, None)

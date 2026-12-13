@@ -12,6 +12,8 @@
   · 라우트 시험은 queued 잡이 생기므로 같은 세션에 `running` 로컬 잡을 하나 먼저 둔다 — 세션 직렬화 규칙
     (`_claim_one`) 때문에 워커가 그 세션의 queued 잡을 집지 않는다.
 """
+import copy
+import functools
 import hashlib
 import json
 import re
@@ -72,6 +74,7 @@ class FakeSlurm:
         self.prev = False
         self.info = {"state": "RUNNING", "exitCode": "0:0"}   # None 이면 404
         self.files: dict[str, bytes] = {}
+        self.status_of: dict[str, int] = {}   # 파일 경로 → 그 파일만 이 상태로 답한다
         self.fail_with = None         # 401 · 403 · 500 이면 REST 모든 요청에 그 상태
         self.sso_status = 200
         self.sso_body = None          # 200 이 아닐 때 돌려줄 본문
@@ -120,6 +123,8 @@ class FakeSlurm:
         if path == "output/return_manifest.prev.json":
             return (httpx.Response(200, content=b"{}") if self.prev
                     else httpx.Response(404, json={"success": False, "error": "File not found"}))
+        if path in self.status_of:
+            return httpx.Response(self.status_of[path], json={"success": False, "error": f"nope {self.status_of[path]}"})
         if path in self.files:
             return httpx.Response(200, content=self.files[path])
         return httpx.Response(404, json={"success": False, "error": f"File not found: {path}"})
@@ -396,6 +401,8 @@ async def test_the_return_links_the_task_and_keeps_it_on_the_job(db, owner, slur
         # 인제스트 때 잇기가 먼저 이었다(11-12 결정 — 예전엔 글자 그대로의 「과제코드@판」 에 잇고 반입 뒤 잇기가 옮겨 `linked` 1 이었다)
         assert (links["scope"], links["reports"], links["linked"], links["already"]) == ("reports", 1, 0, 1), links
         assert not [w for w in job.warnings or [] if "과제 잇기" in w]
+        from app.modules.jobs.schemas import external_summary   # get_job 의 external — 가린 사본(사용자 결정 12-03)
+        assert external_summary(job.external_kind, job.external_ref)["task_links"] == links
         rid = job.external_ref["report_ids"][0]
         edges = (await db.execute(select(OntoRelation.dst_key).where(
             OntoRelation.relation == "measured_at", OntoRelation.src_key == rid))).scalars().all()
@@ -458,6 +465,39 @@ async def test_the_same_job_key_is_not_ingested_twice(db, owner, slurm):
     assert second.status == "succeeded" and second.external_ref["already_ingested"] is True
     assert second.external_ref["report_ids"] == first.external_ref["report_ids"]
     assert len(slurm.calls) == calls, "이미 있는 키는 다시 받지 않는다"
+
+
+@needs_sphere
+@_aio
+@pytest.mark.parametrize("with_package", [True, False])
+async def test_a_job_closed_on_an_existing_report_records_that_reports_package_state(db, owner, slurm, with_package):
+    """사용자 결정 12-03 2f — 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫는 잡은 꾸러미 단계를 타지 않는다. 예전엔 원장에
+    `ontology` 칸이 없어 get_job 의 `external.ontology` 가 null 이었다. 이제 그 리포트에 실린 꾸러미의 상태를 적는다 — 실렸으면 `loaded`
+    와 그 sha256, 아니면 `unknown`(이 잡은 매니페스트를 받지 않아 꾸러미가 있었는지 모른다 — 새 상태 없이 D10 ③ 의 낱말)과 그 경고."""
+    from app.modules.jobs.schemas import external_summary
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    m = _manifest(raw)
+    slurm.files[REPORT] = raw
+    if with_package:
+        pkg = _package_for(raw)
+        m["reports"][0]["ontology"] = _onto_field(pkg)
+        slurm.files[ONTO] = pkg
+    slurm.manifest = m
+    first = await _reserved(db, u, s)
+    await _poll(db, first)
+    assert first.external_ref["ontology"]["state"] == ("loaded" if with_package else "no_field"), first.external_ref
+    second = await _reserved(db, u, s)
+    assert second.status == "succeeded" and second.external_ref["already_ingested"] is True
+    onto = second.external_ref["ontology"]
+    if with_package:
+        assert onto == {"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}, onto
+        assert not [w for w in second.warnings or [] if "온톨로지" in w], second.warnings
+    else:
+        assert onto == {"state": "unknown", "why": pr.PACKAGE_NOT_ON_EXISTING}, onto
+        assert [w for w in second.warnings or [] if "실렸는지 모른다" in w], second.warnings
+    out = external_summary(second.external_kind, second.external_ref)["ontology"]     # get_job 의 가린 꼴
+    assert out["state"] == onto["state"], out
 
 
 @_aio
@@ -803,8 +843,8 @@ async def test_one_job_rolling_back_does_not_stop_the_scan(db, owner, slurm, mon
 @_aio
 async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slurm, own_key, monkeypatch):
     """스캔이 잡 하나를 보다 DB 쪽에서 깨지면 그 잡을 실패로 닫되 `error_summary` 는 짧은 꼴(「클래스: 한 줄」)이다 — SQL 문 ·
-    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버가 그 한 줄에 적어 온 값은 남을 수 있다 — `short_error` 의 ★. 재검토
-    11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
+    `[parameters` 줄 · 배경 링크는 잡에 싣지 않는다(드라이버 오류는 코드 · 뜻만 — 드라이버가 한 줄에 적은 글도 싣지 않는다, 사용자 결정 D10 ⑤.
+    재검토 11-12 — 예전엔 SQLAlchemy 오류 전문). 전문은 서버 로그에."""
     from sqlalchemy import text as sql
     u, s = owner
     job = await _reserved(db, u, s)
@@ -814,7 +854,7 @@ async def test_a_crashed_poll_closes_the_job_with_the_short_error(db, owner, slu
     monkeypatch.setattr(pr, "poll_one", crash)
     j = await _scan_one(db, job)
     assert j.status == "failed", j.status
-    assert j.error_summary.startswith("worker exception: ") and "division by zero" in j.error_summary, j.error_summary
+    assert j.error_summary == "worker exception: DBAPIError: DivisionByZeroError (SQLSTATE 22012)", j.error_summary
     assert "[SQL" not in j.error_summary and "rr_scan_probe" not in j.error_summary, j.error_summary
 
 
@@ -844,10 +884,12 @@ async def test_a_bridge_failure_while_attaching_does_not_stop_the_scan(db, owner
         await db.refresh(j)
         states.append((j.status, (j.external_ref or {}).get("ontology")))
     assert [st for st, _ in states] == ["succeeded", "succeeded"], states
-    loaded = [o for _, o in states if o and o.get("state") == "loaded"]
+    loaded = [o for _, o in states if o and o.get("state") == "loaded" and "rows" in o]
     assert len(loaded) == 1, states          # 둘째 잡은 같은 키 — 먼저 반입한 리포트를 알린다(7-2)
     assert loaded[0]["bridges"] == {"error": "RuntimeError: 다리 계획이 깨졌다(시험)"} and loaded[0]["rows"]["cae_part"] == 23
-    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o and o.get("state") == "loaded"))
+    # 둘째 잡은 꾸러미 단계를 타지 않고 그 리포트에 실린 꾸러미의 상태를 적는다(사용자 결정 12-03 2f)
+    assert [o for _, o in states if o is not loaded[0]] == [{"state": "loaded", "sha256": hashlib.sha256(pkg).hexdigest()}], states
+    j = await db.get(Job, next(jid for jid, (_, o) in zip((j1.id, j2.id), states) if o is loaded[0]))
     assert any("코어 다리를 못 지었다" in w and "다리 계획이 깨졌다" in w for w in j.warnings or []), j.warnings
 
 
@@ -975,6 +1017,125 @@ async def test_a_crash_in_the_package_step_is_recorded_and_warned(db, owner, slu
 
 @_aio
 @needs_sphere
+@pytest.mark.parametrize("unknown", [True, False])
+async def test_a_package_that_may_have_landed_is_recorded_as_unknown_not_failed(db, owner, slurm, own_key, monkeypatch, unknown):
+    """싣는 커밋이 깨졌고 다시 읽지도 못해 실렸는지 모르면(`OntoAttachError.unknown`) 원장 상태는 다섯째 `unknown` 이다 — 까닭 글은
+    그대로(「꾸러미를 싣다 깨졌다 — … 실렸는지 모른다 …」)이고 경고도 「실렸는지 모른다」 로 오른다(사용자 결정 D10 ③ — 예전엔 failed 라
+    「안 실렸다」 로 읽혔다). 되감겨 안 실린 것이 분명하면 그대로 failed 다. 잡은 어느 쪽이든 성공이다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+
+    async def lost(*a, **kw):
+        raise pr.report_svc.OntoAttachError("ConnectionDoesNotExistError: connection was closed", unknown=unknown)
+    monkeypatch.setattr(pr.report_svc, "attach_ontology", lost)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    onto = j.external_ref["ontology"]
+    assert onto["state"] == ("unknown" if unknown else "failed"), onto
+    head = "꾸러미를 싣다 깨졌다 — OntoAttachError: " + ("실렸는지 모른다(굳히다 깨졌고 다시 읽지 못했다) — " if unknown else "")
+    assert onto["why"].startswith(head + "ConnectionDoesNotExistError"), onto["why"]
+    if unknown:
+        assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — ") for w in j.warnings or []), j.warnings
+        assert not any("싣지 못했다" in w for w in j.warnings or []), j.warnings
+    else:
+        assert any(w.startswith("해석 온톨로지 꾸러미를 싣지 못했다 — ") for w in j.warnings or []), j.warnings
+    from app.modules.jobs.schemas import external_summary
+    assert external_summary(j.external_kind, j.external_ref)["ontology"]["state"] == onto["state"], "잡 응답의 external.ontology.state"
+
+
+@_aio
+async def test_the_kooslurm_client_says_a_failure_in_one_line_without_a_local_path(tmp_path):
+    """KooSlurm 이 돌려준 오류 본문(HTML 오류 쪽 같은 여러 줄)과 로컬 쓰기 실패가 원장 · 잡 경고에 실리는 detail 은 한 줄이고, 쓰기
+    실패에는 저장 자리의 절대 경로가 없다(짧은 꼴 — 7-1 원장 · 잡 경고는 리포트 주인이 읽는다. 재검토 11-15 A · 검토 3차 P2)."""
+    def handler(req):
+        if "boom" in str(req.url):
+            return httpx.Response(502, text="<html>\n<h1>Bad Gateway</h1>\n</html>")
+        return httpx.Response(200, content=b"x" * 10)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        c = KooSlurmClient("http://kooslurm.test/", "kst_x", client=hc)
+        gone = tmp_path / "없는 폴더" / "x.part"
+        got = await c.download("1", "out/a.html", gone, max_bytes=100)
+        assert got["error"] == "write_failed" and str(tmp_path) not in got["detail"], got
+        assert got["detail"] == "FileNotFoundError: [Errno 2] No such file or directory", got
+        bad = await c.download("boom", "out/a.html", tmp_path / "y.part", max_bytes=100)
+        assert bad["error"] == "http_502" and bad["detail"].isprintable() and "Bad Gateway" in bad["detail"], bad
+
+
+@_aio
+async def test_a_package_path_outside_the_result_folder_is_said_in_one_line():
+    entry = {"ontology": {"present": True, "path": "/abs\n" + "p" * 3000, "size": 1, "sha256": "a"}}
+    got = await pr._attach_package(None, None, "1", "r", entry, 10)
+    assert got["state"] == "failed" and got["why"].isprintable() and len(got["why"]) <= 1000, got
+
+
+async def _scan_until_cut(db, job) -> Job:
+    """스캔이 도중에 취소돼도(재기동 — `CancelledError` 는 스캔의 except 를 지난다) 굳은 것만 남는다 — 남은 잡 행을 새로 읽는다."""
+    import asyncio
+
+    from app.database import SessionLocal
+    with pytest.raises(asyncio.CancelledError):
+        async with SessionLocal() as scan:
+            await pr._poll_jobs(scan, [job.id], FAR + timedelta(minutes=1))
+    j = await db.get(Job, job.id)
+    await db.refresh(j)
+    return j
+
+
+def _unsure(j: Job) -> None:
+    onto = (j.external_ref or {}).get("ontology")
+    assert onto and onto["state"] == "unknown" and "꾸러미 단계가 끝나지 않았다" in onto["why"], onto
+    assert any(w.startswith("해석 온톨로지 꾸러미가 실렸는지 모른다 — 꾸러미 단계가 끝나지 않았다") for w in j.warnings or []), j.warnings
+
+
+@_aio
+@needs_sphere
+@pytest.mark.parametrize("cut", ["in_package_stage", "after_report_commit", "marker_commit_lost"])
+async def test_a_job_cut_after_the_report_still_says_the_package_may_not_have_loaded(db, owner, slurm, own_key, monkeypatch, cut):
+    """7-1 잡이 리포트를 반입한 뒤 끊겨도 원장에 `external_ref.ontology` 와 경고가 남는다(검토 3차 11-14 SRC-08 결함 2a · 2b · 2c ·
+    2d). 반입 · 잡 성공 · 꾸러미 칸의 첫 상태(꾸러미가 있으면 「실렸는지 모른다」 — `unknown`, 사용자 결정 D10 ③)를 한 커밋으로 굳히고, 꾸러미
+    단계가 끝나면 그 칸과 경고를 바꾼다. 예전엔 반입 커밋 뒤 · 잡 성공 커밋 앞에서 끊기면 잡이 running 으로 남아 다음 스캔이 꾸러미 없이
+    `already_ingested` 로 닫았고(2b), 꾸러미 단계에서 취소되거나(2a) 원장을 적는 커밋을 잃으면(2c · 2d) 잡은 성공인데 칸도 경고도 없었다."""
+    import asyncio
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+    job = await _reserved(db, u, s)
+    if cut == "in_package_stage":
+        async def cancelled(*a, **kw):
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr, "_attach_package", cancelled)
+        j = await _scan_until_cut(db, job)
+    elif cut == "after_report_commit":
+        real_ingest = pr.report_svc.ingest_report
+
+        async def ingest_then_cut(*a, **kw):
+            await real_ingest(*a, **kw)
+            raise asyncio.CancelledError
+        monkeypatch.setattr(pr.report_svc, "ingest_report", ingest_then_cut)
+        j = await _scan_until_cut(db, job)
+    else:
+        real_attach = pr._attach_package
+
+        async def attach_then_lose(dbx, *a, **kw):
+            got = await real_attach(dbx, *a, **kw)
+            await _kill_connection(dbx)
+            return got
+        monkeypatch.setattr(pr, "_attach_package", attach_then_lose)
+        j = await _scan_one(db, job)
+    assert j.status == "succeeded", (j.status, j.error_summary)
+    assert j.external_ref.get("report_ids") and not j.external_ref.get("already_ingested"), j.external_ref
+    _unsure(j)
+
+
+@_aio
+@needs_sphere
 async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, owner, slurm, own_key):
     """거절 까닭에 꾸러미의 key 가 실려도 원장에 남는다 — 겹친 관계의 key 에 NUL 이 있으면 예전에는 까닭이 그 글자를 날것으로 실어 원장(JSONB)
     쓰기가 깨졌고, 잡은 표지도 경고도 없이 성공으로 끝났다(검토 3차 11-14 결함 2e). 2만 자 key 도 까닭을 부풀리지 않는다(6b)."""
@@ -999,3 +1160,373 @@ async def test_a_refusal_that_names_an_unprintable_key_is_still_recorded(db, own
     assert any("해석 온톨로지 꾸러미를 싣지 못했다" in w and "duplicate_relation" in w for w in j.warnings or []), j.warnings
     rid = j.external_ref["report_ids"][0]
     assert (await db.execute(select(ImpactReport.ontology).where(ImpactReport.id == rid))).scalar_one() is None
+
+
+@_aio
+async def test_the_project_is_resolved_to_a_hub_task_or_refused(db, owner, api):
+    """과제 이름(project)은 판 확정과 같은 규칙(R-09)으로 푼다 — 과제코드를 적으면 과제명으로 싣고, 못 풀면 422 와 후보
+    (사용자 결정 12-03 B14 「R-09 와 같게」). 허브 거울이 빈 박스는 글자 그대로다 — 위의 시험들이 `DEMO` 로 잰다."""
+    import uuid
+
+    from app.database import SessionLocal
+    from app.models import OntoObject, OntoRelation
+    from app.modules.ontology import services as onto
+    from app.runner import sp_core
+
+    u, s = owner
+    await _hold_session(db, u, s)
+    h = await _login(api, u)
+    t = uuid.uuid4().hex[:12]
+    name, code = f"과제-{t}", f"TC{t}"
+    await sp_core.save_rows(db, onto.TYPE_TASK, [{"key": name, "label": f"과제 {name}", "status": "active",
+                                                  "updated_at": "T1", "properties": {"task_code": code}}])
+    await db.commit()
+    try:
+        r = await api.post(f"/api/v1/sessions/{s.id}/jobs", headers=h,
+                           json={"operation": "postprocess", "args": _args(job_key="stcx:0", project=f" {code} ")})
+        assert r.status_code == 201, r.text
+        job = await db.get(Job, r.json()["data"]["id"])
+        await db.refresh(job)
+        assert job.args["project"] == name, job.args
+        r = await api.post(f"/api/v1/sessions/{s.id}/jobs", headers=h,
+                           json={"operation": "postprocess", "args": _args(job_key="stcx:0", project=name.upper() + "x")})
+        assert r.status_code == 422 and "task_unresolved" in r.text, r.text
+    finally:
+        async with SessionLocal() as d2:
+            await d2.execute(delete(OntoRelation).where(OntoRelation.src_key.like(f"{name}@%")))
+            await d2.execute(delete(OntoRelation).where(OntoRelation.dst_key.like(f"{name}@%")))
+            await d2.execute(delete(OntoObject).where(OntoObject.key == name))
+            await d2.commit()
+
+
+# ── 런마다 쓴 SIF(D20 — 런별 provenance.json) ─────────────────────────────────────────────────
+# 픽스처는 pyKooCAE RunProvenance(`build_provenance` · `finish_provenance` · `write_provenance`)를 scratch 에서 가짜 SIF · 덱으로
+# 돌려 얻은 실물이다 — 경로 · 노드 이름만 바꿨다. SIF 경로는 일부러 `/home/kim/…`(사용자 홈)이다 — 싣지 않는지 본다.
+_PROV = json.loads((Path(__file__).parent / "fixtures" / "kcr_provenance_run.json").read_text(encoding="utf-8"))
+KMM_SHA, LSD_SHA, POST_SHA = (_PROV["sif"][r]["sha256"] for r in ("kmm", "lsdyna", "post"))
+KMM2_SHA = "e" * 64
+
+
+@functools.lru_cache(maxsize=1)
+def _sample_folders() -> list[str]:
+    """sphere 샘플 리포트의 런 폴더(케이스 키 — 리포트의 `results[].folder`)."""
+    from app.reports import parser
+    return sorted({c["case_key"] for c in parser.parse_html(_SPHERE.read_text(encoding="utf-8"))["cases"]})
+
+
+def _prov(**sif) -> bytes:
+    d = copy.deepcopy(_PROV)
+    for role, over in sif.items():
+        d["sif"][role] = None if over is None else {**d["sif"][role], **over}
+    return json.dumps(d).encode()
+
+
+def _prov_at(folder: str) -> str:
+    return f"output/{folder}/provenance.json"
+
+
+async def _ingest_with(db, u, s, slurm, files: dict[str, bytes]) -> Job:
+    raw = _SPHERE.read_bytes()
+    slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
+    slurm.files.update(files)
+    job = await _reserved(db, u, s)
+    await _poll(db, job)
+    assert job.status == "succeeded", job.error_summary
+    return job
+
+
+async def _report_of(db, job) -> ImpactReport:
+    rep = await db.get(ImpactReport, job.external_ref["report_ids"][0])
+    await db.refresh(rep)
+    return rep
+
+
+def _no_home(*objs) -> bool:
+    blob = json.dumps(objs, ensure_ascii=False, default=str)
+    return "/home/kim" not in blob and "apptainers" not in blob and "campaigns/phone" not in blob
+
+
+@needs_sphere
+@_aio
+async def test_the_sifs_each_run_used_are_counted_onto_the_report(db, owner, slurm, own_key):
+    """두 런이 같은 SIF, 한 런이 다른 KMM — 역할마다 서로 다른 {version, sha256} 과 런 수. 나머지 런은 파일이 없다(404)."""
+    u, s = owner
+    f = _sample_folders()
+    other = _prov(kmm={"sha256": KMM2_SHA, "version": "pre-143"})
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): _prov(), _prov_at(f[5]): _prov(), _prov_at(f[9]): other})
+    n = len(f)
+    assert job.external_ref["provenance"] == {
+        "state": "loaded",
+        "runs": {"listed": n, "asked": n, "read": 3, "absent": n - 3, "refused": 0, "errors": 0}}
+    rep = await _report_of(db, job)
+    assert rep.reservation["images_used"] == {
+        "sif": {"kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 2},
+                        {"version": "pre-143", "sha256": KMM2_SHA, "n_runs": 1}],
+                "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 3}],
+                "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 3}]},
+        "runs": {"listed": n, "read": 3}}
+    assert rep.reservation["job_key"] == KEY and rep.reservation["manifest"]["sha256"], "예약 원장의 다른 칸은 그대로"
+    assert not [w for w in job.warnings or [] if "런 출처" in w]
+    asked = sorted(p for _, p, _ in slurm.calls if p and p.endswith("/provenance.json"))
+    assert asked == sorted(_prov_at(x) for x in f), "리포트 곁의 런 폴더마다 한 번"
+    assert _no_home(rep.reservation, job.external_ref), "SIF · 런의 절대 경로가 실렸다"
+
+
+@needs_sphere
+@_aio
+async def test_kooslurm_is_never_called_while_a_db_transaction_is_open(db, owner, slurm, own_key):
+    """KooSlurm 을 부르는 동안(위임 창구 · 매니페스트 · 리포트 · 꾸러미 · 런 출처) 이 잡의 DB 트랜잭션은 닫혀 있다 — 열어 두면 바뀐 것
+    목록의 울타리가 그 시작에 멈춘다(검토 2차 — 런 출처 단계가 KooSlurm 을 60초까지 읽는 내내 쥐었다)."""
+    u, s = owner
+    f = _sample_folders()
+    raw = _SPHERE.read_bytes()
+    pkg = _package_for(raw)
+    m = _manifest(raw)
+    m["reports"][0]["ontology"] = _onto_field(pkg)
+    slurm.manifest, slurm.files[REPORT], slurm.files[ONTO] = m, raw, pkg
+    slurm.files.update({_prov_at(f[0]): _prov(), _prov_at(f[1]): _prov()})
+    job = await _reserved(db, u, s)
+    seen: list[tuple] = []
+    real = slurm.handler
+    from app.database import SessionLocal
+    async with SessionLocal() as scan:          # 스캔(poll_due)처럼 새 세션으로 — 세션 · 잡을 처음 읽는 꼴
+
+        def watched(request):
+            seen.append((request.url.path, request.url.params.get("path"), scan.in_transaction()))
+            return real(request)
+        slurm.handler = watched
+        await pr._poll_jobs(scan, [job.id], FAR + timedelta(minutes=1))
+    await db.refresh(job)
+    assert job.status == "succeeded", job.error_summary
+    assert job.external_ref["ontology"]["state"] == "loaded" and job.external_ref["provenance"]["state"] == "loaded", job.external_ref
+    asked = {p for _, p, _ in seen}
+    assert {"output/return_manifest.json", REPORT, ONTO, _prov_at(f[0])} <= asked and any(p is None for p in asked), asked
+    held = [(path, p) for path, p, open_ in seen if open_]
+    assert not held, f"DB 트랜잭션을 연 채 KooSlurm 을 불렀다: {held}"
+
+
+@needs_sphere
+@_aio
+async def test_without_run_provenance_the_report_field_stays_empty(db, owner, slurm, own_key):
+    u, s = owner
+    n = len(_sample_folders())
+    job = await _ingest_with(db, u, s, slurm, {})
+    assert job.external_ref["provenance"] == {
+        "state": "absent", "why": f"런 폴더에 provenance.json 이 없다(0/{n})",
+        "runs": {"listed": n, "asked": n, "read": 0, "absent": n, "refused": 0, "errors": 0}}
+    rep = await _report_of(db, job)
+    assert "images_used" not in rep.reservation, "모르는 것을 빈 집계로 싣지 않는다"
+    assert not [w for w in job.warnings or [] if "런 출처" in w], "없는 것은 경고가 아니다"
+
+
+def test_only_run_folder_keys_are_looked_up():
+    """런 폴더 이름만 — impact 의 위치 id · 각도 이름 · 경로를 품은 글은 받으러 가지 않는다."""
+    keys = ["Run_20260207_211809_06e06e", "F1_Run_001_pos_x010_y020", "F1_Back", "P0001", "Run_", "Run_a/b",
+            "Run_a\n", "../Run_x", "Run_" + "x" * 121, None, 3, "Run_20260207_211809_06e06e"]
+    assert pr._run_folders(keys) == ["Run_20260207_211809_06e06e"]
+
+
+class _Files:
+    """KooSlurm 클라이언트의 `read_small` 대역 — 경로마다 답과 늦춤."""
+
+    def __init__(self, answers: dict | None = None, delays: dict | None = None):
+        self.answers, self.delays, self.asked = answers or {}, delays or {}, []
+
+    async def read_small(self, sid, path, *, max_bytes):
+        import asyncio
+        self.asked.append((path, max_bytes))
+        if self.delays.get(path):
+            await asyncio.sleep(self.delays[path])
+        return self.answers.get(path) or {"ok": True, "found": False}
+
+
+class _Db:
+    """`_attach_provenance` 가 쓰는 셋(케이스 키 읽기 · 읽기 뒤 커밋 · 리포트 읽기)만."""
+
+    def __init__(self, keys, report=None):
+        self.keys, self.report = keys, report
+
+    async def commit(self):
+        pass
+
+    async def execute(self, stmt):
+        from types import SimpleNamespace
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: list(self.keys)))
+
+    async def get(self, model, key):
+        return self.report
+
+
+@_aio
+async def test_a_report_without_run_folders_asks_for_nothing():
+    c = _Files()
+    got = await pr._attach_provenance(_Db(["F1_Run_001_pos_x010_y020", "F2_Run_002_pos_x020_y010"]), c, "1", "r",
+                                      {"path": "output/impact_report.html"})
+    assert got == {"state": "absent", "why": "리포트 케이스 키에 런 폴더(Run_*) 이름이 없다 — 런 출처를 찾을 자리를 모른다"}
+    assert c.asked == []
+
+
+@_aio
+async def test_at_most_400_runs_are_asked_spread_over_the_campaign():
+    folders = [f"Run_{i:04d}" for i in range(1000)]
+    c = _Files()
+    got = await pr._read_provenance(c, "1", "output", folders)
+    assert got["runs"]["listed"] == 1000 and got["runs"]["asked"] == len(c.asked) == 400 == pr.PROV_FILES_MAX
+    asked = [p for p, _ in c.asked]
+    assert len(set(asked)) == 400 and asked[0] == "output/Run_0000/provenance.json"
+    assert "output/Run_0997/provenance.json" in asked, "앞 400 개만 보면 캠페인 뒤쪽에서 바뀐 판을 놓친다"
+    assert {m for _, m in c.asked} == {64 * 1024}, "파일 하나 상한"
+
+
+@_aio
+async def test_the_time_budget_keeps_what_was_read_and_never_waits_longer(monkeypatch):
+    import time as _t
+    monkeypatch.setattr(pr, "PROV_BUDGET_S", 0.3)
+    good = {"ok": True, "found": True, "body": _prov()}
+    fast, slow = "output/Run_a/provenance.json", "output/Run_b/provenance.json"
+    report = type("R", (), {"reservation": {"job_key": "stcx:1"}})()
+    t0 = _t.monotonic()
+    got = await pr._attach_provenance(_Db(["Run_a", "Run_b"], report), _Files({fast: good, slow: good}, {slow: 30}),
+                                      "1", "r", {"path": "output/sphere_report.html"})
+    assert _t.monotonic() - t0 < 5, "시간 상한을 넘겨 기다렸다"
+    assert got["state"] == "loaded" and got["timed_out"] is True and got["runs"]["read"] == 1, got
+    assert report.reservation["images_used"]["runs"] == {"listed": 2, "read": 1}
+    assert report.reservation["job_key"] == "stcx:1"
+    nothing = await pr._attach_provenance(_Db(["Run_b"]), _Files({slow: good}, {slow: 30}), "1", "r",
+                                          {"path": "output/sphere_report.html"})
+    assert nothing["state"] == "failed" and "하나도 받지 못했다" in nothing["why"], nothing
+
+
+@needs_sphere
+@_aio
+async def test_malformed_provenance_fields_are_filtered_not_stored(db, owner, slurm, own_key):
+    """꼴이 틀린 칸은 버리고(대문자 · 끝 줄바꿈 sha, 글자 `"true"` 의 exists, 없던 SIF), 판 글자는 한 줄 · 80자로 접는다. 모르는 꼴 ·
+    JSON 아님 · 깊이 쌓은 괄호는 그 파일만 거절한다 — 잡 · 다른 런은 그대로."""
+    u, s = owner
+    f = _sample_folders()
+    hostile = _prov(kmm={"sha256": KMM_SHA.upper(), "version": "pre-142\n\x1b[31m" + "x" * 500,
+                         "path": "/home/kim/" + "p" * 5000},
+                    lsdyna={"exists": "true"},
+                    post={"sha256": POST_SHA + "\n", "version": None})
+    files = {_prov_at(f[0]): _prov(), _prov_at(f[1]): hostile,
+             _prov_at(f[2]): json.dumps({**_PROV, "schema": "kcr.provenance/2"}).encode(),
+             _prov_at(f[3]): b"\xff\xfe not json",
+             _prov_at(f[4]): b"[" * 60000,
+             _prov_at(f[5]): json.dumps({"schema": "kcr.provenance/1", "sif": "not a dict"}).encode(),
+             _prov_at(f[6]): _prov(kmm={"exists": False})}
+    job = await _ingest_with(db, u, s, slurm, files)
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "loaded" and prov["runs"]["read"] == 4 and prov["runs"]["refused"] == 3, prov
+    assert prov["refused_why"].startswith((f[2], f[3], f[4])), prov["refused_why"]
+    used = (await _report_of(db, job)).reservation["images_used"]
+    folded = "pre-142 [31m" + "x" * 68
+    assert used["sif"] == {
+        "kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 1}, {"version": folded, "sha256": None, "n_runs": 1}],
+        "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 2}],
+        "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 2}]}, used
+    assert not [w for w in job.warnings or [] if "런 출처" in w]
+    assert _no_home(used, job.external_ref)
+
+
+@needs_sphere
+@_aio
+async def test_an_oversize_provenance_file_is_refused(db, owner, slurm, own_key):
+    """한 파일 64 KB — 딱 그만큼은 받고 한 바이트 넘으면 그 파일을 거절한다(흘려 받다 끊는다)."""
+    u, s = owner
+    f = _sample_folders()
+
+    def sized(n: int) -> bytes:
+        d = {**_PROV, "pad": ""}
+        d["pad"] = "x" * (n - len(json.dumps(d).encode()))
+        raw = json.dumps(d).encode()
+        assert len(raw) == n
+        return raw
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): sized(64 * 1024 + 1), _prov_at(f[1]): sized(64 * 1024)})
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "loaded" and prov["runs"]["read"] == 1 and prov["runs"]["refused"] == 1, prov
+    assert prov["refused_why"] == f"{f[0]} — 64 KB 를 넘는다", prov
+    assert (await _report_of(db, job)).reservation["images_used"]["runs"]["read"] == 1
+
+
+@needs_sphere
+@_aio
+async def test_when_nothing_could_be_read_it_warns_and_keeps_the_report(db, owner, slurm, own_key):
+    """받기가 모두 깨졌다(5xx) — 원장에 failed · 첫 까닭, 경고 하나. 잡 · 리포트 · 꾸러미 원장은 그대로다."""
+    u, s = owner
+    f = _sample_folders()
+    slurm.status_of[_prov_at(f[0])] = 500
+    job = await _ingest_with(db, u, s, slurm, {})
+    prov = job.external_ref["provenance"]
+    assert prov["state"] == "failed" and prov["why"] == f"provenance.json 을 받지 못했다 — {f[0]} — http_500: nope 500", prov
+    assert prov["runs"]["errors"] == 1 and prov["runs"]["absent"] == len(f) - 1
+    assert any(w.startswith("런 출처(provenance.json)를 싣지 못했다 — ") and "http_500" in w for w in job.warnings), job.warnings
+    assert job.external_ref["ontology"] == {"state": "no_field"}
+    assert "images_used" not in (await _report_of(db, job)).reservation
+
+
+@_aio
+@needs_sphere
+async def test_a_crash_in_the_provenance_step_is_recorded_and_keeps_the_package_ledger(db, owner, slurm, own_key,
+                                                                                      monkeypatch):
+    """출처 단계가 예외를 내도 잡은 성공 그대로이고 원장에 실패 · 경고가 남는다. 그 단계의 되감기가 앞서 적은 꾸러미 원장을 지우지 않는다."""
+    u, s = owner
+    raw = _SPHERE.read_bytes()
+    slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
+
+    async def crash(*a, **kw):
+        raise RuntimeError("출처 단계가 깨졌다(시험)")
+    monkeypatch.setattr(pr, "_attach_provenance", crash)
+    j = await _scan_one(db, await _reserved(db, u, s))
+    assert j.status == "succeeded", j.error_summary
+    assert j.external_ref["provenance"] == {"state": "failed",
+                                            "why": "런 출처 단계가 깨졌다 — RuntimeError: 출처 단계가 깨졌다(시험)"}
+    assert j.external_ref["ontology"] == {"state": "no_field"}, "꾸러미 원장이 되감겼다"
+    assert any("런 출처(provenance.json)를 싣지 못했다" in w for w in j.warnings or []), j.warnings
+
+
+@_aio
+async def test_when_every_file_is_refused_the_step_fails():
+    big = {"ok": False, "error": "too_large", "detail": "넘었다"}
+    junk = {"ok": True, "found": True, "body": b"{}"}
+    got = await pr._attach_provenance(_Db(["Run_a", "Run_b"]),
+                                      _Files({"output/Run_a/provenance.json": big, "output/Run_b/provenance.json": junk}),
+                                      "1", "r", {"path": "output/sphere_report.html"})
+    assert got["state"] == "failed" and got["why"].startswith("provenance.json 을 받지 않았다 — Run_"), got
+    assert got["runs"]["refused"] == 2 and got["runs"]["read"] == 0
+
+
+@needs_sphere
+@_aio
+async def test_find_reports_rows_and_get_report_carry_the_images_used(db, owner, slurm, own_key, api):
+    """찾기 행(find_reports · 세션 목록)과 리포트 하나(get_report)가 같은 칸 · 같은 값을 낸다 — 목록 행에 예약 원장 전체는 싣지 않는다."""
+    u, s = owner
+    f = _sample_folders()
+    job = await _ingest_with(db, u, s, slurm, {_prov_at(f[0]): _prov()})
+    rid = job.external_ref["report_ids"][0]
+    want = {"sif": {"kmm": [{"version": "pre-142", "sha256": KMM_SHA, "n_runs": 1}],
+                    "lsdyna": [{"version": None, "sha256": LSD_SHA, "n_runs": 1}],
+                    "post": [{"version": "post-226eca7", "sha256": POST_SHA, "n_runs": 1}]},
+            "runs": {"listed": len(f), "read": 1}}
+    h = await _login(api, u)
+    found = (await api.get("/api/v1/reports", headers=h, params={"external_job_key": KEY})).json()["data"]
+    one = (await api.get(f"/api/v1/reports/{rid}", headers=h)).json()["data"]
+    listed = (await api.get(f"/api/v1/sessions/{s.id}/reports", headers=h)).json()["data"]
+    assert [r["id"] for r in found] == [rid] and found[0]["images_used"] == want, found
+    assert one["images_used"] == want == one["reservation"]["images_used"]
+    assert next(r for r in listed if r["id"] == rid)["images_used"] == want
+    assert "reservation" not in found[0] and "reservation" not in listed[0], "목록 행에 예약 원장 전체가 실렸다"
+
+
+@pytest.mark.parametrize("reservation", [None, {}, {"job_key": "stcx:1"}, {"images_used": "x"}, {"images_used": [1]}])
+def test_without_a_stored_images_used_the_row_field_is_null(reservation):
+    """예약 리포트가 아니거나 런 출처를 못 읽었다 — 칸은 있고 값은 null(목록 행 · 리포트 하나 모두)."""
+    from types import SimpleNamespace
+
+    from app.modules.reports.schemas import ReportListItem, ReportRead
+    row = SimpleNamespace(id="r1", session_id="s1", kind="sphere", label=None, source_file_id=None, generator=None,
+                          generator_version=None, project_name=None, test_dir=None, sim_params=None, parts=None,
+                          findings=None, summary=None, n_cases=1, created_at=datetime.now(timezone.utc),
+                          reservation=reservation)
+    for schema in (ReportListItem, ReportRead):
+        dumped = schema.model_validate(row).model_dump()
+        assert "images_used" in dumped and dumped["images_used"] is None, (schema.__name__, dumped.get("images_used"))

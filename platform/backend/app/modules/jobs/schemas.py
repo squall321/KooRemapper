@@ -36,6 +36,9 @@ def external_summary(kind: str | None, ref: dict | None) -> dict | None:
     `images` — 7-1 매니페스트가 이미지 출처를 실어 왔을 때만 있다(⑥, 2026-11-24). 반입이 고른 관측
     `{post: {from, node, present, size, sha256, version} | {from: null, node, why}, manifest_node_pre?: {node, …,
     kooremapper_commit}}` — `manifest_node_pre` 는 매니페스트 노드의 배포 상태다(전처리가 쓴 판의 증거가 아니다).
+
+    `task_links` — 7-1 반입 뒤 과제 잇기의 결과(원장 `external_ref.task_links` — 반입 응답 · 업로드 응답의 `task_links` 와 같은 꼴)를
+    같은 `redact` 를 거친 사본으로 싣는다(사용자 결정 12-03 — 예전엔 DB 에서만 읽을 수 있었다). 반입한 잡에만 있다.
     """
     if not kind:
         return None
@@ -52,6 +55,8 @@ def external_summary(kind: str | None, ref: dict | None) -> dict | None:
     manifest = ref.get("manifest") if isinstance(ref.get("manifest"), dict) else {}
     if isinstance(manifest.get("images_observed"), dict):
         out["images"] = _redact_deep(manifest["images_observed"])
+    if isinstance(ref.get("task_links"), dict):
+        out["task_links"] = _redact_deep(ref["task_links"])
     return out
 
 

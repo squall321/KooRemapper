@@ -15,19 +15,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.models import ImpactReport, User
+from app.models import ImpactReport, SessionFile, User
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges, services as svc
 from app.modules.reports.schemas import CaseRead, ReportListItem, ReportRead
 from app.modules.sessions import services as sess_svc
 from app.shared.auth import get_current_user
 from app.shared.affiliation import verified_affiliation
+from app.shared.identity import shown_names, shown_note
 from app.shared.ratelimit import rate_limit
 from app.reports import bundle as bundle_mod
 from app.reports.cad_bundle import CadBundleError
 from app.reports.onto_package import OntoPackageError
 from app.reports.render_result import RenderResultError
-from app.shared.responses import fail, ok
+from app.shared import storage
+from app.shared.responses import OFFSET_MAX, fail, ok
 
 logger = logging.getLogger("koorm.reports")
 
@@ -95,7 +97,8 @@ async def _require_session(db, user, session_id):
 
 
 async def _require_report(db, user, report_id, request: Request | None = None):
-    """읽기 관문 — 소유자거나 같은 소속(게이트웨이 서명 검증)이거나 리포트가 든 세션이 보이면(같은 그룹 보기 · 12-02) 연다.
+    """읽기 관문 — 소유자거나 같은 소속(게이트웨이 서명 검증)이거나 리포트가 든 세션이 보이면(같은 그룹 보기 · 12-02), 또는 리포트가 부른
+    사람이 낸 자동 실행의 실행 세션에 들었으면(12-03 「낸 사람에게 그 리포트 읽기」) 연다.
 
     소속은 요청마다 새로 검증한다. 리포트 쪽 값은 반입 때 얼린 것이라 소유자가 소속을 옮겨도
     과거 리포트의 공유 범위는 움직이지 않는다(요청서 §8).
@@ -442,6 +445,8 @@ async def patch_report_meta(
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    except bridges.ReportGone:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌다")
     return ok(ReportRead.model_validate(r).model_dump(), message="메타 갱신됨")
 
 
@@ -524,7 +529,7 @@ async def find_reports(
     sort: str = Query("created_at", pattern="^(created_at|worst_stress|worst_g|drop_height)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -673,7 +678,7 @@ async def list_report_cases(
     sort: str = Query("max_stress"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(50, ge=1, le=2000),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -946,17 +951,20 @@ async def report_energy(
     request: Request,
     report_id: str,
     case_key: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX, description="상세가 없는 케이스를 물었을 때 싣는 available_case_keys 의 쪽 시작"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """에너지/접촉 상세(원본 재파싱). deep=에너지밸런스·접촉력, sphere/impact=하중경로 그래프.
 
     sphere/impact 는 HTML 압축본·중립 꼴을 둘 다 읽는다(`energy_flow.form`). `case_key` 에 상세가 없으면 **다른 각도로
-    떨어지지 않고** null + 까닭이다 — 상세는 생성기가 상위 각도에만 싣는다(`detail_note`). 실제로 쓴 케이스는 `flow_case_key`.
+    떨어지지 않고** null + 까닭이다 — 상세는 생성기가 상위 각도에만 싣는다(`detail_note`). 그때 상세가 있는 케이스를 offset 부터 200 개
+    싣고 `available_case_keys_total`(전체 수) · `available_case_keys_truncated`(이 쪽 뒤에 더 있다)를 함께 싣는다. 실제로 쓴 케이스는
+    `flow_case_key`.
     """
     r = await _require_report(db, user, report_id, request)
     try:
-        return ok(await svc.case_energy(db, r, case_key))
+        return ok(await svc.case_energy(db, r, case_key, offset))
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 
@@ -1004,23 +1012,47 @@ class PublishDataHubBody(BaseModel):
     title: str | None = None
 
 
+async def _upload_or_file(db, user: User, file: UploadFile | None, file_id: int | None, *, what: str) -> bytes:
+    """업로드 본문 또는 먼저 올린 세션 파일(`file_id` — 부른 사람이 볼 수 있는 세션의 파일) 둘 중 하나의 바이트(사용자 결정 12-03 D7 —
+    MCP 가 자기 박스 경로만 읽던 것을 「올리기 → 붙이기」 로도 쓴다). 둘 다거나 둘 다 없으면 422, 못 보는 파일은 404, 크기는 업로드
+    상한과 같다."""
+    if (file is None) == (file_id is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{what} — file(업로드) · file_id(세션 파일) 가운데 하나만 줍니다")
+    if file is not None:
+        raw, _ = await _read_upload(file, what=what)
+        return raw
+    f = await db.get(SessionFile, file_id)
+    if f is None or await sess_svc.get_viewable_session(db, user, f.session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} — 세션 파일 {file_id} 를 찾을 수 없습니다")
+    path = storage.abs_path(f.rel_path)
+    size = path.stat().st_size if path.is_file() else None
+    if size is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} — 세션 파일 {file_id} 가 디스크에 없습니다")
+    if size > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            f"{what}이 너무 큽니다 (최대 {settings.max_upload_mb}MB)")
+    return await asyncio.to_thread(path.read_bytes)
+
+
 @router.post(
     "/reports/{report_id}/renders",
     dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
 )
 async def attach_render(
     report_id: str,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    file_id: int | None = Form(None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """SceneForge 렌더 결과(C-11 — `render_result.json` + mp4 · 정지 화면을 담은 zip)를 리포트에 더한다.
+    """SceneForge 렌더 결과(C-11 — `render_result.json` + mp4 · 정지 화면을 담은 zip)를 리포트에 더한다. 본문은 업로드(`file`) 또는
+    먼저 올린 세션 파일(`file_id`) 하나.
 
     소유자만(리포트 수정은 소유자 — 요청서 §7). 기존 미디어를 지우지 않고 더하며, 같은 render_id 는 멱등이다.
     계약에 안 맞으면 422 — 아무것도 저장하지 않는다(전부 아니면 전무). 실패한 렌더(`ok: false`)는 기록만 남긴다.
     """
     r = await _require_owned_report(db, user, report_id)
-    raw, _ = await _read_upload(file, what="렌더 결과 묶음")
+    raw = await _upload_or_file(db, user, file, file_id, what="렌더 결과 묶음")
     try:
         summary = await svc.attach_render(db, r, raw)
     except RenderResultError as exc:
@@ -1036,17 +1068,19 @@ async def attach_render(
 )
 async def attach_cad(
     report_id: str,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    file_id: int | None = Form(None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """StepForge fe_cad 묶음(C-6 가중치 · C-7 glb — manifest.json + 적힌 파일을 담은 zip)을 리포트의 형상으로 붙인다.
+    """StepForge fe_cad 묶음(C-6 가중치 · C-7 glb — manifest.json + 적힌 파일을 담은 zip)을 리포트의 형상으로 붙인다. 본문은
+    업로드(`file`) 또는 먼저 올린 세션 파일(`file_id`) 하나.
 
     소유자만(리포트 수정은 소유자). 리포트 하나에 묶음 하나 — 같은 묶음은 멱등, 다른 열쇠면 갈아 끼운다.
     받는 쪽 검사(파일 sha · 열쇠 · 가중치 배열 · glb 정점 수 · 이 리포트의 파트인가)에 안 맞으면 422 — 아무것도 저장하지 않는다.
     """
     r = await _require_owned_report(db, user, report_id)
-    raw, _ = await _read_upload(file, what="CAD 묶음")
+    raw = await _upload_or_file(db, user, file, file_id, what="CAD 묶음")
     try:
         summary = await svc.attach_cad(db, r, raw)
     except CadBundleError as exc:
@@ -1075,7 +1109,11 @@ async def attach_ontology(
     길(GET · 같은 꾸러미 다시 붙이기)을 말한다. 굳히다 깨진 그 틈에 다른 붙이기가 굳었으면 답은 여느 500 인데 실려 있는 것은 그 붙이기의
     꾸러미다 — 글의 「옛 꾸러미 · 행 그대로」 가 그때는 맞지 않는다(재검토 11-15 RF-A-1, 글은 그대로 뒀다)."""
     r = await _require_owned_report(db, user, report_id)
-    raw, name = await _read_upload(file, what="온톨로지 꾸러미")
+    # 꾸러미 크기 상한(푼 뒤) — .gz 는 푸는 동안 끊고, 안 눌린 것도 같은 한도로 본다(사용자 결정 12-03 D9).
+    raw, name = await _read_upload(file, what="온톨로지 꾸러미", decompress_cap_mb=settings.max_onto_package_mb)
+    if len(raw) > settings.max_onto_package_mb * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            f"온톨로지 꾸러미가 상한(최대 {settings.max_onto_package_mb}MB)을 넘었습니다.")
     try:
         summary = await svc.attach_ontology(db, r, raw, filename=name or "")
     except OntoPackageError as exc:
@@ -1103,9 +1141,43 @@ async def report_ontology(
     db: AsyncSession = Depends(get_db),
 ):
     """리포트 하나의 해석 온톨로지(cae — 과제 · 개정 스위치와 무관하게 돈다) — 캠페인 · 파트 판정(위험한 것부터, 최악 런의 각도 · 위치) · 하중 경로(충격량 큰 것부터) ·
-    접촉(양쪽 파트) · 소견 · 응력 집중. 리포트를 읽을 수 있는 사람만(소유 · 같은 소속). 안 실었으면 `loaded: false` 와 까닭."""
+    접촉(양쪽 파트) · 소견 · 응력 집중. 리포트를 읽을 수 있는 사람만(소유 · 같은 소속). 안 실었으면 `loaded: false` 와 까닭.
+    코어 다리의 사람 선을 확정한 사람 · 메모를 쓴 사람(`bridges.lines[]` · `stale[]` 의 `decided_by` · `note_by`)은 리포트 주인 · 시스템
+    관리자 · 그 사람 자신에게만 이메일 그대로, 같은 소속으로 읽는 사람에게는 이름 · 가린 이메일이다(F-09). 사람 선의 메모(`note`)는 그
+    메모를 쓴 사람(`note_by`) · 시스템 관리자만 본다 — 리포트 주인이어도 남이 쓴 메모는 칸이 빠지고 `note_hidden: true` 다(사용자 결정
+    「쓴 사람 · 관리자만」). 쓴 사람이 안 적힌 옛 메모는 시스템 관리자만. 선의 `dst_state` 는 코어 끝이 살아 있지 않을 때의 처지(과제
+    `task_state` 와 같은 낱말 — 그런 사람 선은 남는다). 선의 해석 쪽 이름은 둘이다 — `src_label` 은 지금 보이는 이름(해석 객체의
+    label, 사라진 객체의 선은 확정 때 남긴 글), `confirmed_label` 은 사람 선을 확정할 때 남긴 부르는 글(규칙 선은 null — 사용자 결정
+    D10 ④).
+    `can_edit_bridges` — 부른 사람이 사람 선을 확정 · 지울 수 있나(`_require_bridge_editor` 와 같은 자리 — 리포트 주인 · 시스템 관리자).
+    화면이 확정 · 지우기 단추를 그릴지 이것으로 정한다(서버 관문은 그대로 403 을 낸다)."""
     r = await _require_report(db, user, report_id, request)
-    return ok(await svc.ontology_view(db, r))
+    got = await svc.ontology_view(db, r)
+    await _shown_bridge_people(db, user, r, got.get("bridges"))
+    got["can_edit_bridges"] = bool(user.is_system_admin or r.user_id == user.id)
+    return ok(got)
+
+
+async def _shown_bridge_people(db, user: User, report: ImpactReport, view) -> None:
+    """다리 보기(`lines` · `stale`)의 사람 칸을 보는 사람에 맞춘다(제자리에서) — `_shown_bridge_lines`."""
+    if not isinstance(view, dict):
+        return
+    await _shown_bridge_lines(db, user, report, [ln for k in ("lines", "stale") for ln in view.get(k) or []])
+
+
+async def _shown_bridge_lines(db, user: User, report: ImpactReport, lines: list) -> None:
+    """다리 선의 사람 칸(제자리에서) — 메모(`note`)는 쓴 사람(`note_by`) · 시스템 관리자만(`shown_note` — 리포트 주인이어도 남의 메모는
+    못 본다), 확정한 사람 · 메모를 쓴 사람(`decided_by` · `note_by`)은 리포트 주인은 제 리포트의 선을 그대로, 그 밖에는 `shown_names`.
+    보기 · 확정 응답의 `line` · 지우기 응답의 `was` 가 이것을 지난다."""
+    lines = [ln for ln in lines if isinstance(ln, dict)]
+    for ln in lines:
+        shown_note(user, ln)                # 메모를 가리는 것은 쓴 사람의 이메일(가리기 전 값)로 본다
+    names = await shown_names(db, user, [ln.get(k) for ln in lines for k in ("decided_by", "note_by")],
+                              full=report.user_id == user.id)
+    for ln in lines:
+        for k in ("decided_by", "note_by"):
+            if ln.get(k):
+                ln[k] = names[ln[k]]
 
 
 # ── 코어 다리의 사람 선(core-link SRC-08) — 확정 · 지우기는 리포트 주인과 시스템 관리자(사용자 결정 11-10) ───────────────
@@ -1119,7 +1191,8 @@ class BridgeIn(BaseModel):
                           description="주면 다리의 끝 타입과 맞는지 본다(part · failure_mode · analysis_method)")
     relation: str = Field(default="", max_length=80,
                           description="주면 다리 이름과 맞는지 본다(maps_to · indicates · follows_method)")
-    note: str = Field(default="", max_length=2000)
+    note: str = Field(default="", max_length=2000,
+                      description="메모 — 쓴 사람(note_by)이 함께 적히고 그 사람 · 시스템 관리자만 본다. 비우면 옛 메모를 그대로 둔다")
 
 
 async def _require_bridge_editor(db, user, report_id, request: Request) -> ImpactReport:
@@ -1159,8 +1232,10 @@ async def confirm_cae_bridge(
     리포트 주인과 시스템 관리자만(같은 소속 읽기 사용자는 403). 거절 — 해석 객체 없음 404 · 다리가 없는 타입 · 끝 타입이 다름(cae_part 는
     part 에만) · 거울에 없음 · 허브에서 사용 안 함 422 · 다대일(파트 · 캠페인)인데 다른 사람 선이 이미 있음 409(먼저 지운다).
     같은 짝의 규칙 선은 사람 선으로 오르고, 다대일이면 그 객체의 다른 규칙 선은 빠진다(사람이 이긴다). 같은 짝의 사람 선이 이미 있으면
-    `already` — 그 객체를 부르는 글이 확정 때와 달라졌으면(renamed) 지금 글로 맞추고 `relabeled`(was · now)를 준다. 리포트가 그사이
-    지워졌으면 404. 응답 `bridges` 는 다시 지은 셈."""
+    `already` — 그 객체를 부르는 글이 확정 때와 달라졌으면(renamed) 지금 글로 맞추고 `relabeled`(was · now)를 준다. 새 메모를 주면
+    메모와 쓴 사람을 새로 적고 `noted` 를 준다(글이 그대로여도 — 그때 확정한 사람 · 때는 그대로). 리포트가 그사이
+    지워졌으면 404. 응답 `bridges` 는 다시 지은 셈. 메모(`note`)를 주면 쓴 사람(`note_by`)을 함께 적는다 — 메모는 그 사람 · 시스템
+    관리자만 본다(응답 `line` 도 보기와 같이 가린다)."""
     r = await _require_bridge_editor(db, user, report_id, request)
     if not isinstance(r.ontology, dict):
         raise HTTPException(status.HTTP_409_CONFLICT, "이 리포트에 실은 해석 온톨로지가 없다 — 꾸러미부터 붙인다(POST /reports/{id}/cae)")
@@ -1169,9 +1244,11 @@ async def confirm_cae_bridge(
     if not got.get("ok"):
         raise _refused(got)
     await db.commit()
+    await _shown_bridge_lines(db, user, r, [got["line"]])
     line, re_ = got["line"], got.get("relabeled")
     msg = (f"이미 이은 사람 선이다 — {line['src_key']} → {line['dst_key']}"
-           + (f" (부르는 이름을 지금 것으로 맞췄다 — 「{re_['was']}」 → 「{re_['now']}」)" if re_ else "") if got.get("already")
+           + (f" (부르는 이름을 지금 것으로 맞췄다 — 「{re_['was']}」 → 「{re_['now']}」)" if re_ else "")
+           + (" (메모를 새로 적었다)" if got.get("noted") else "") if got.get("already")
            else f"사람 선을 확정했다 — {line['src_key']} → {line['dst_key']}"
            + (" (규칙 선을 사람 선으로 올렸다)" if got.get("promoted_rule") else "")
            + (f" (규칙 선 {', '.join(got['replaced_rule'])} 는 빠졌다)" if got.get("replaced_rule") else ""))
@@ -1189,12 +1266,14 @@ async def remove_cae_bridge(
 ):
     """코어 다리의 **사람 선**을 지운다 — 끊긴 사람 선(가리키던 해석 객체가 다시 반입에서 사라진 것)도 지운다. 리포트 주인과 시스템 관리자만.
     규칙 선은 지우지 않는다(409 — 다시 지으면 다시 선다). 지운 뒤 다리를 다시 짓는다 — 그 짝이 정확히 맞으면 규칙 선으로 다시 선다.
-    리포트가 그사이 지워졌으면 404."""
+    리포트가 그사이 지워졌으면 404. 응답 `was` 는 보기의 선과 같은 꼴이다(코어 끝의 `dst_label` · `dst_active` · `dst_deprecated` ·
+    `dst_state` 까지 — 지운 때의 거울로) — 메모 · 사람 칸은 보기와 같이 가린다."""
     r = await _require_bridge_editor(db, user, report_id, request)
     got = await bridges.remove(db, r, src_key=src_key, dst_key=dst_key)
     if not got.get("ok"):
         raise _refused(got)
     await db.commit()
+    await _shown_bridge_lines(db, user, r, [got["was"]])
     was = got["was"]
     return ok(got, message=f"사람 선을 지웠다 — {was['src_key']} → {was['dst_key']}"
                            + (" (끊긴 사람 선)" if got.get("was_stale") else ""))
@@ -1209,16 +1288,19 @@ async def find_cae_parts(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """리포트를 건너 파트 판정을 찾는다 — 위험한 것부터(판정 · 안전율 · 최악 응력 순으로 매긴 뒤 자른다). **읽을 수 있는 리포트의 것만**
-    (소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어)."""
-    rows = await svc.find_cae_rows(
-        db, user.id, type_slug="cae_part", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
-        project=project, kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor, limit=limit)
-    return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
+    (소유 · 같은 소속, 관리자는 전사 — 리포트 검색과 같은 술어). {items, total(걸린 전체 수 — 자르기 전), truncated(이 쪽 뒤에 더
+    있다), limit, offset}."""
+    q = dict(type_slug="cae_part", is_admin=user.is_system_admin,
+             affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
+             project=project, kind=kind, min_severity=min_severity, max_safety_factor=max_safety_factor)
+    total = await svc.count_cae_rows(db, user.id, **q)
+    rows = await svc.find_cae_rows(db, user.id, **q, limit=limit, offset=offset)
+    return ok({"items": rows, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 @router.get("/cae/load-paths")
@@ -1229,15 +1311,18 @@ async def find_cae_load_paths(
     project: str | None = Query(default=None, description="과제(수동 메타 또는 리포트에 박힌 이름)"),
     kind: str | None = Query(default=None, pattern="^(deep|sphere|impact)$"),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """리포트를 건너 하중 경로(파트 쌍)를 찾는다 — sort 가 큰 것부터. 읽을 수 있는 리포트의 것만."""
-    rows = await svc.find_cae_rows(
-        db, user.id, type_slug="cae_load_path", is_admin=user.is_system_admin,
-        affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
-        project=project, kind=kind, min_engage_ratio=min_engage_ratio, sort=sort, limit=limit)
-    return ok({"items": rows, "total": len(rows), "truncated": len(rows) >= limit})
+    """리포트를 건너 하중 경로(파트 쌍)를 찾는다 — sort 가 큰 것부터. 읽을 수 있는 리포트의 것만. {items, total(걸린 전체 수 — 자르기
+    전), truncated(이 쪽 뒤에 더 있다), limit, offset}."""
+    q = dict(type_slug="cae_load_path", is_admin=user.is_system_admin,
+             affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
+             project=project, kind=kind, min_engage_ratio=min_engage_ratio)
+    total = await svc.count_cae_rows(db, user.id, **q)
+    rows = await svc.find_cae_rows(db, user.id, **q, sort=sort, limit=limit, offset=offset)
+    return ok({"items": rows, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
 @router.post("/reports/{report_id}/publish-datahub")

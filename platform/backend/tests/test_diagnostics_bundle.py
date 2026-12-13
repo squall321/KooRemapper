@@ -395,6 +395,46 @@ async def test_deleting_a_session_cancels_local_jobs_and_skips_external(db, sess
     assert gone is None, "상한을 넘겼다고 삭제를 거부하면 사용자가 세션을 지울 수 없게 된다"
 
 
+async def _driver_error_with_a_value():
+    """드라이버가 한 줄에 값을 적어 오는 DB 오류 하나(0 으로 나누기 — 값 칸을 함께 보낸다)."""
+    from sqlalchemy import text
+
+    from app.database import SessionLocal
+    async with SessionLocal() as other:
+        try:
+            await other.execute(text("select 1/0 as p05_probe where (:v)::text <> ''"), {"v": "p05-secret-value"})
+        except Exception as exc:  # noqa: BLE001 — 그 예외를 돌려준다
+            return exc
+    raise AssertionError("깨지지 않았다")
+
+
+@_aio
+async def test_a_worker_crash_is_stored_on_the_job_and_its_log_in_the_short_form(db, sess):
+    """여느 잡이 워커 예외로 깨지면 잡의 `error_summary` 와 잡 로그(stderr 파일)의 크래시 줄은 짧은 꼴(코드 · 뜻 — 사용자 결정 D10 ⑤)이다.
+    잡 주인이 읽는 자리다 — 예전엔 날것(「클래스: 전문」, 2000자까지)이라 DB 오류면 SQL 문 · 매개변수 값이 실렸다(재검토 11-14 P-05 —
+    7-1 스캔의 같은 문장은 27b9769 가 줄였는데 그 원본 자리가 남았다). 전문은 서버 로그에 남는다."""
+    from app.worker import runner_loop
+
+    u, s = sess
+    exc = await _driver_error_with_a_value()
+    d = storage.session_abs_dir(u.id, s.id)
+    err = d / ".job_p05.err"
+    err.write_text("", encoding="utf-8")
+    job = Job(id=ulid.new().str, session_id=s.id, user_id=u.id, operation="database", args=_DB_ARGS, status="running")
+    db.add(job)
+    await db.commit()
+    runner_loop._err_paths[job.id] = str(err)
+    try:
+        await runner_loop._record_crash(job.id, exc)
+    finally:
+        runner_loop._err_paths.pop(job.id, None)
+    await db.refresh(job)
+    short = "DBAPIError: DivisionByZeroError (SQLSTATE 22012)"
+    assert (job.status, job.error_summary) == ("failed", f"worker exception: {short}"), job.error_summary
+    text = err.read_text(encoding="utf-8")
+    assert f"error  : {short}" in text and "p05-secret-value" not in text and "select 1/0" not in text, text
+
+
 def test_a_crash_without_a_known_path_does_not_raise():
     """경로를 모를 때 예외를 내면 복구 경로 자체가 또 죽는다."""
     from app.worker import runner_loop

@@ -258,9 +258,9 @@ async def test_among_live_tasks_a_same_label_still_only_disagrees(db, tag):
 
 
 async def test_an_alias_whose_task_is_missing_disagrees_and_never_links(db, tag):
-    """사람이 붙인 별칭의 끝(과제)이 거울에 없으면(허브에서 지워짐 · 합쳐짐 · 받은 적 없음) 엇갈림이다 — 다른 원천이 한 과제로 맞아도
-    잇지 않고 후보로 낸다. 그 끝은 거울에 없어 고를 수 없으니 후보로 내지 않고 `alias_missing` 으로 보인다(SRC-08 다리와 같은 규칙 —
-    예전엔 거울에 없는 그 key 로 풀려 확인 못 한 과제의 판을 만들었다)."""
+    """사람이 붙인 별칭의 끝(과제)이 따라갈 곳 없이 거울에 없으면(받은 적 없음 · 지워짐) 엇갈림이다 — 다른 원천이 한 과제로 맞아도
+    잇지 않는다. 그 끝은 `alias_missing` 이고 까닭과 함께 후보로 보인다(사용자 결정 D10 ① — 저절로 잇지 않는다. 예전엔 고를 수 없다고
+    후보에서 뺐다 · 더 예전엔 거울에 없는 그 key 로 풀려 확인 못 한 과제의 판을 만들었다). SRC-08 다리와 같은 규칙이다."""
     from app.models import ImpactReport as IR
     live, gone, word = f"L-{tag}", f"G-{tag}", f"W-{tag}"
     u, s = await _session(db)
@@ -271,22 +271,52 @@ async def test_an_alias_whose_task_is_missing_disagrees_and_never_links(db, tag)
         assert await onto.resolve_task(db, word) == ("", ""), "끝이 거울에 없는 별칭으로 풀었다"
         assert await onto.resolve_task(db, live) == ("", ""), "끝이 없는 별칭이 엇갈리는데 과제명으로 이었다"
         cands, ambiguous = await onto.candidates_for(db, live)
-        assert ambiguous and [c["key"] for c in cands] == [live] and gone in cands[0]["why"], cands
+        assert ambiguous and [c["key"] for c in cands] == [live, gone] and gone in cands[0]["why"], cands
+        assert "받은 적이 없다" in cands[1]["why"] and cands[1]["rank"] == -1, cands
         r = await _report(db, s, project=word, code="dv1")
         e = (await onto.plan_task_links(db, scope=IR.id.in_([r.id])))["plan"][0]
-        assert e["verdict"] != "links" and e.get("alias_missing") == gone, e
+        assert e["verdict"] == "proposal" and e.get("alias_missing") == gone, e
+        assert [c["key"] for c in e["candidates"]] == [gone], "별칭의 끝을 까닭과 함께 후보로 보인다"
         got = await onto.auto_link_tasks(db, report_ids=[r.id])
         assert got["linked"] == 0 and await onto.history(db, gone) == [], got
     finally:
         await _wipe(db, u, s, keys=[live, gone, word])
 
 
+@pytest.mark.parametrize("end", ["gone", "never", "moved", "cycle"])
+async def test_an_alias_end_merged_into_a_dead_task_names_the_whole_chain(db, tag, end):
+    """별칭의 끝 A 가 B 로 합쳐졌는데 B 가 살아 있지 않으면(지워짐 · 받은 적 없음 · 다른 타입으로 옮김 · 다시 A 로 합쳐져 돎) 그 끝은
+    까닭과 함께 후보다(D10 ①) — 까닭은 줄을 다 말하고(「'A' 는 'B' 로 합쳐졌고 'B' 는 허브에서 지워졌다」) 이름은 A 의 것이다. 예전엔
+    마지막 행(B)의 처지 · 이름만 실어 「'A' 는 허브에서 지워졌다」 에 B 의 이름이 붙었다(검토 rv_beta2 탐침 2). 코어 다리 후보와 같은 글이다."""
+    a, b, word = f"A-{tag}", f"B-{tag}", f"W-{tag}"
+    try:
+        first = await _task(db, a, label="Alpha 과제")
+        first.deleted, first.merged_into = True, b
+        if end != "never":
+            then = await _task(db, b, label="Beta 과제")
+            then.deleted = True
+            then.moved_to = "plm_model" if end == "moved" else None
+            then.merged_into = a if end == "cycle" else None
+        await db.flush()
+        assert (await onto.confirm_alias(db, alias=word, key=a, by="kim"))["ok"]
+        found = await onto.exact_matches(db, word)
+        assert found == [(a, "alias_missing")], found
+        cands, _ = await onto.candidates_for(db, word, found=found)
+        c = next(x for x in cands if x["key"] == a)
+        said = {"gone": f"{b!r} 로 합쳐졌고 {b!r} 는 허브에서 지워졌다", "never": f"{b!r} 로 합쳐졌고 {b!r} 는 받은 적이 없다",
+                "moved": f"{b!r} 로 합쳐졌고 {b!r} 는 허브가 다른 타입으로 옮겼다",
+                "cycle": f"{b!r} → {a!r} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않는다"}[end]
+        assert c["label"] == "Alpha 과제" and c["why"].startswith(f"사람이 붙인 별칭이 가리키는 과제 {a!r} 는 {said}"), c
+        assert (await onto.task_state(db, a))["state"] == "merged"       # 그 끝의 처지 — 첫 걸음(합쳐짐)이다
+    finally:
+        await _wipe(db, keys=[a, b, word])
+
+
 async def test_a_missing_alias_beside_a_match_on_a_deprecated_task_only_still_disagrees(db, tag, monkeypatch):
     """끝이 거울에 없는 별칭과 **그만 쓴 과제만** 맞는 원천(과제코드)이 함께 맞으면 엇갈림을 그대로 둔다 — 그만 쓴 과제를 덜어 낸 뒤
     남는 것이 `alias_missing` 뿐이면 덜어 내지 않는다(`exact_matches` 의 끝줄 — SRC-09~11 재검토 M7h: `alive or out` 으로 바꿔도
-    초록이었다). 덜어 내면 「허브가 모르는 이름」 으로 읽혀 인제스트 때 잇기가 글자 그대로의 헛 판에 잇는다. 오늘 답 그대로 잰다 —
-    후보는 없고(그만 쓴 과제는 후보로 내지 않는다) 엇갈림으로 보이고 잇지 않는다. 미리 보기가 못 붙임으로 세는 것은 오늘 동작이다
-    (결정 대기 — 검토 「항목 2」 결과 4)."""
+    초록이었다). 덜어 내면 「허브가 모르는 이름」 으로 읽혀 인제스트 때 잇기가 글자 그대로의 헛 판에 잇는다. 엇갈림으로 보이고 잇지
+    않는다 — 그만 쓴 과제는 후보로 내지 않고 별칭의 끝만 까닭과 함께 후보다(D10 ① — 예전엔 후보 없이 못 붙임이었다)."""
     from app.config import settings
     from app.models import ImpactReport as IR
     # 인제스트 때 잇기는 과제·개정 기능이 켜져 있을 때만 판정을 따른다 — 꺼져 있으면(이 박스는 허브 설정이 없다) 글자 그대로 잇는다
@@ -297,13 +327,14 @@ async def test_a_missing_alias_beside_a_match_on_a_deprecated_task_only_still_di
         await _task(db, old, task_code=code, status="deprecated")
         assert (await onto.confirm_alias(db, alias=code, key=gone, by="kim"))["ok"]      # 끝이 거울에 없는 별칭
         assert await onto.exact_matches(db, code) == [(old, "task_code"), (gone, "alias_missing")]
-        assert await onto.candidates_for(db, code) == ([], True)
+        cands, ambiguous = await onto.candidates_for(db, code)
+        assert ambiguous and [c["key"] for c in cands] == [gone], "그만 쓴 과제는 후보로 안 내고 별칭의 끝은 까닭과 함께 낸다(D10 ①)"
         r = await _report(db, s, project=code, code="dv1")
         got = await onto.link_from_eng_meta(db, r)
         assert got["ok"] is False and got["error"] == "undecided", got
         e = (await onto.plan_task_links(db, scope=IR.id.in_([r.id])))["plan"][0]
-        seen = (e["verdict"], e["candidates"], e["ambiguous"], e.get("alias_missing"))
-        assert seen == ("unmatched", [], True, gone), e
+        seen = (e["verdict"], [c["key"] for c in e["candidates"]], e["ambiguous"], e.get("alias_missing"))
+        assert seen == ("proposal", [gone], True, gone), e
     finally:
         await _wipe(db, u, s, keys=[old, gone, code])
 

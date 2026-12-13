@@ -28,7 +28,7 @@ export function DashboardPage() {
     <div>
       <PageHeader title="대시보드" desc="KooRemapper 플랫폼 — LS-DYNA K파일 메쉬/응력/해석 전처리." />
       <div className="grid gap-3 sm:grid-cols-3 mb-6">
-        {stat('세션', sessions.data?.length ?? '–', <FolderOpen size={28} />, '/sessions')}
+        {stat('세션', sessions.data?.total ?? '–', <FolderOpen size={28} />, '/sessions')}
         {stat('오퍼레이션', ops.data?.length ?? '–', <BookOpen size={28} />, '/operations')}
         {stat('MCP 토큰', 'Claude 연결', <KeyRound size={28} />, '/tokens')}
       </div>
@@ -41,11 +41,11 @@ export function DashboardPage() {
           </div>
           {sessions.isLoading ? (
             <Spinner />
-          ) : !sessions.data?.length ? (
+          ) : !sessions.data?.items.length ? (
             <p className="text-sm text-muted">세션이 없습니다. <Link to="/sessions" className="text-primary">새로 만들기</Link></p>
           ) : (
             <div className="divide-y divide-border">
-              {sessions.data.slice(0, 6).map((s) => (
+              {sessions.data.items.slice(0, 6).map((s) => (
                 <Link key={s.id} to={`/sessions/${s.id}`} className="flex items-center justify-between py-2 text-sm hover:text-primary">
                   <span className="truncate">{s.name}</span>
                   <span className="text-xs text-muted">{s.file_count ?? 0} 파일 · {fmtDate(s.updated_at)}</span>

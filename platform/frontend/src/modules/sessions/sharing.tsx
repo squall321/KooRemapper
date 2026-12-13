@@ -48,7 +48,7 @@ export function VisibilityControl({ session }: { session: SessionSummary }) {
 export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId: string; fileIds: number[]; label: string }) {
   const qc = useQueryClient()
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: listSessions })
-  const mine = (sessions.data ?? []).filter((s) => s.mine !== false && s.id !== fromSessionId)
+  const mine = (sessions.data?.items ?? []).filter((s) => s.mine !== false && s.id !== fromSessionId)
   const [target, setTarget] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<{ id: string; name: string; n: number } | null>(null)
@@ -77,6 +77,11 @@ export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId:
           {run.isPending ? <Spinner /> : <CopyPlus size={13} />} {label}
         </Button>
       </div>
+      {sessions.data?.truncated && (
+        <div className="text-muted">
+          세션 {sessions.data.items.length} / 전체 {sessions.data.total} 가운데서 고른다 — 최근 수정한 세션만 보인다
+        </div>
+      )}
       {done && <div className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔다.</div>}
       {err && <div className="text-danger whitespace-pre-wrap">{err}</div>}
     </div>

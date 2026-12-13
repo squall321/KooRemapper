@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # 포트 5436 — 5433 은 Debian/Ubuntu 의 두 번째 시스템 PostgreSQL 클러스터가 쓴다.
     # 배정표: HWAXPortal/docs/PORT-MAP.md. 바꿀 때 platform/.env 의 POSTGRES_PORT 와 함께.
     database_url: str = "postgresql+asyncpg://koorm:koorm@127.0.0.1:5436/koorm"
+    # 앱 접속(API · 워커)의 idle_in_transaction_session_timeout(초) — 트랜잭션을 연 채 잊은 접속을 DB 가 이만큼 뒤에 끊는다. 바뀐 것 목록의
+    # 울타리가 그런 접속의 시작 시각에 멈춰 있는 시간의 상한이다(사용자 결정 「유휴 트랜잭션 30분 한도」 · changes/services.py 머리글).
+    # 앱 접속에만 건다 — DB 전역 설정이 아니다(백업 pg_dump · psql 은 그대로). 0 이면 끈다(KOORM_DB_IDLE_IN_TXN_TIMEOUT_S).
+    db_idle_in_txn_timeout_s: int = 1800
 
     # --- auth ---
     jwt_secret: str = "dev-insecure-change-me"
@@ -93,6 +97,9 @@ class Settings(BaseSettings):
     # 리포트 HTML 압축 해제 후 상한 (MB) — .gz 를 서버가 풀 때의 크기 가드(zip-bomb·메모리 보호).
     # 대용량(GB) 리포트는 .gz 로 올리면 전송은 작고 여기서만 크기를 본다. 필요 시 KOORM_MAX_REPORT_MB.
     max_report_mb: int = 2048
+    # 온톨로지 꾸러미(`*.ontology.json`) 크기 상한(MB) — 푼 뒤 크기. 정의 꾸러미는 수십 KB ~ 수 MB 라 넘는 것은 거의 압축 폭탄이다
+    # (리포트 한도 2,048 MB 를 쓰던 때 29 KB 올림이 메모리 742 MB 를 썼다 — 사용자 결정 12-03 D9). KOORM_MAX_ONTO_PACKAGE_MB.
+    max_onto_package_mb: int = 64
 
     # --- 레시피 샌드박스(docs/01-plan/features/recipes-1026.plan.md) ---
     # LLM 이 올린 분석 함수를 격리해서 돌릴 때의 상한. 이 박스는 earlyoom 이 가용 6% 아래면 남의
@@ -118,6 +125,9 @@ class Settings(BaseSettings):
     auto_submit_email: str = ""
     # 공유 폴더(KooSlurm SH-01 · 02)가 풀려 업로드 덱을 계산 노드가 읽을 수 있으면 참으로 — 거짓이면 auto_check 가 infra 로 막는다.
     auto_drop_infra_ready: bool = False
+    # 바뀐 것 목록(GET /changes)의 울타리 — 시작 시각을 볼 수 없는 DB 세션(다른 롤 · 활동 수집 꺼짐)이 있으면 최근 이 초의 사건을 미룬다.
+    # 앱의 가장 긴 쓰기 트랜잭션보다 길어야 빠지는 것이 없다(changes/services.py 머리글). 이 배포는 롤이 하나라 보통 쓰이지 않는다.
+    changes_max_txn_age_s: int = 3600
 
     # --- stcx(356대 클러스터) 전각도 낙하 — 게이트웨이 MCP 경유 ---
     # **파일을 나른다.** cae00 `/data` 와 stcx `/data` 는 다른 저장소다 — 같은 경로를 보지
@@ -144,6 +154,17 @@ class Settings(BaseSettings):
     # 받는다(사용자 결정 10-29 — 토큰을 도구 인자로 나르면 포털 절차 원장 · 챗 문맥에 남는다). 게이트웨이 per_user_sso 와
     # 같은 규격이고, 값은 KooSlurm 쪽 `HEAX_GATEWAY_SECRET` 과 같아야 한다. 비면 후처리 예약은 「구성 안 됨」 으로 실패한다.
     kooslurm_sso_secret: str = ""
+    # stcx 덱 올리기(`/api/v2/files/upload/*`)를 잡 소유자의 위임 토큰(kst_ — 위 위임 창구)으로 한다. KooSlurm 대시보드 SSO 를 켜면
+    # 이름 없는 올리기가 401 이 된다 — 그때 함께 켠다(사용자 결정 12-03 D5 「사용자 위임 토큰」 · 지어 두고 꺼 둔다).
+    # KOORM_STCX_UPLOAD_DELEGATED.
+    stcx_upload_delegated: bool = False
+    # stcx 로 나가는 잡(invocation external · 후처리 예약은 빼고)을 만들 때 요청자의 플랫폼 권한 `plat:smarttwin` 을 본다 — 게이트웨이가
+    # 서명해 싣는 두 장(X-Heax-User-Plat · X-Heax-Plat-Proof)이 없거나 틀리면 막고 막은 기록을 잡으로 남긴다(사용자 결정 12-03 D6
+    # 「지어 두고 스위치 끔」). 게이트웨이 KOORM_SEND_PLAT 를 먼저 켜 두 장이 오는 것을 본 뒤 켠다 — 먼저 켜면 MCP · 웹 콘솔 제출이 모두
+    # 막힌다(웹 콘솔은 이 권한을 받지 않는다). 자동 파이프라인(auto_submit)은 이 관문 밖이다 — 잡 만들기 라우트를 거치지 않고 제출 계정
+    # (auto_submit_email — 서비스 신원) 명의로 잡을 내며, 막지 않는 것을 문서로 둔다(사용자 결정 12-03 「자동 파이프라인은 빼고 문서로」).
+    # KOORM_STCX_REQUIRE_PLAT.
+    stcx_require_plat: bool = False
     # 매니페스트를 기다리는 기한(일). 지나면 잡을 실패로 닫는다.
     postprocess_wait_days: int = 7
     # KooSlurm 호출 한 번의 상한(초). 리포트 내려받기에는 읽기 사이 간격으로 걸린다.

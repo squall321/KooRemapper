@@ -186,6 +186,9 @@ async def test_find_reports_filters(db):
         # severity 필터(CRITICAL 있는 리포트만) — 둘 다 CRITICAL(cuboid_26 항복초과).
         crit = await svc.find_reports(db, u.id, severity="CRITICAL", session_id=s.id)
         assert {r1.id, r2.id} <= {r.id for r in crit}
+        # INFO 는 「INFO 이상」 — CRITICAL 리포트도 걸린다(INFO 만 걸던 것을 바로잡음).
+        assert {r1.id, r2.id} <= {r.id for r in await svc.find_reports(db, u.id, severity="INFO", session_id=s.id)}
+        assert {r1.id, r2.id} <= {r.id for r in await svc.find_reports(db, u.id, severity="WARNING", session_id=s.id)}
         # 최악응력 임계.
         assert {r1.id, r2.id} <= {r.id for r in await svc.find_reports(db, u.id, min_worst_stress=500, session_id=s.id)}
         assert await svc.find_reports(db, u.id, min_worst_stress=1e9, session_id=s.id) == []

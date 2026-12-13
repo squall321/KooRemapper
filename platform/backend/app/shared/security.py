@@ -31,10 +31,12 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 # ── JWT ─────────────────────────────────────────────────────────────
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, token_version: int = 0) -> str:
+    """`tv` — 사용자의 로그인 토큰 판(User.token_version). 비밀번호를 바꾸면 판이 올라 이 토큰이 끊긴다."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
+        "tv": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.jwt_access_ttl_min),
     }

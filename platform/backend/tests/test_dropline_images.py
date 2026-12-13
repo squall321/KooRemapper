@@ -239,8 +239,7 @@ async def test_system_status_counts_observed_images_from_recent_7_1_reports(db):
         assert (post[f"q{tag}"]["sha256"], post[f"q{tag}"]["n"], post[f"q{tag}"]["nodes"]) == (POST_SHA, 3, 2)
         assert (post[f"r{tag}"]["sha256"], post[f"r{tag}"]["n"], post[f"r{tag}"]["nodes"]) == ("ab" * 32, 1, 1)
         assert all(r["last_at"] for r in pre + list(post.values()))
-        assert set(got) == {"post", "manifest_node_pre"}
-        assert len(got["manifest_node_pre"]) <= 10 and len(got["post"]) <= 10
+        assert set(got) == {"post", "manifest_node_pre"}      # 10줄 자르기 · 전체 수는 system_status 가 한다(test_honest_limits)
     finally:
         await db.execute(delete(ImpactReport).where(ImpactReport.user_id == u.id))
         await db.execute(delete(Session).where(Session.id == s.id))

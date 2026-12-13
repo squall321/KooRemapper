@@ -621,6 +621,24 @@ def test_pg_dump_failure_leaves_no_file(tmp_path):
     assert not kept and not parts, f"파일이 남았다 — {kept} {parts}"
 
 
+def test_the_dump_connects_under_the_name_the_changes_fence_leaves_out(tmp_path):
+    """덤프는 PGAPPNAME=koorm-backup 으로 붙는다 — 바뀐 것 목록의 울타리가 그 이름의 세션을 뺀다(changes/services.py BACKUP_APP). 이름이
+    없으면 덤프 내내(04:10 ~) 스냅숏 트랜잭션이 울타리를 쥐어 목록이 멈춘다. 부르는 쪽 환경에 다른 이름이 있어도 덮는다."""
+    from app.modules.changes.services import BACKUP_APP
+    root, scripts = _script_tree(tmp_path, "backup-db.sh")
+    seen = tmp_path / "appname"
+    appt = _stub(tmp_path / "apptainer",
+                 '[ "${1:-} ${2:-}" = "instance list" ] && { ' + _LIST_WITH_POSTGRES + ' exit 0; }\n'
+                 'if [ "${1:-}" = "exec" ]; then\n'
+                 f'printf %s "${{PGAPPNAME:-}}" > "{seen}"\n'
+                 "cat <<'DUMPEOF'\n" + _DUMP_OK + "\nDUMPEOF\n"
+                 'exit 0\nfi\n'
+                 'exit 0\n')
+    r = _run_script(root, scripts, "backup-db.sh", appt, PGAPPNAME="psql")
+    assert r.returncode == 0, f"{r.stdout!r} {r.stderr!r}"
+    assert seen.read_text(encoding="utf-8") == BACKUP_APP, "덤프가 울타리가 빼는 이름으로 붙지 않는다"
+
+
 def test_backup_refuses_when_it_cannot_tell(tmp_path):
     """①의 규율 — 인스턴스 상태를 **모를 때** 덤프하지 않는다. 모름을 '돌고 있다' 로 읽으면
     빈 덤프가 백업으로 남고, '안 돌고 있다' 로 읽으면 조용히 백업이 빠진다. 둘 다 나쁘다."""

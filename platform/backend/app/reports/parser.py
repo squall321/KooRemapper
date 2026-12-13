@@ -568,11 +568,16 @@ def parse_data(data: dict, *, kind_hint: str | None = None) -> dict:
 # DB 엔 요약·케이스 스칼라만 저장하므로, 에너지 밸런스·접촉·시계열 같은 상세는
 # 원본 HTML 을 다시 파싱해 필요할 때만 뽑는다.
 
-def case_energy(data: dict, kind: str, case_key: str | None = None) -> dict:
+#: 물은 케이스에 상세가 없을 때 싣는 「상세가 있는 케이스」 한 쪽의 크기 — 전체 수 · 잘림은 함께 싣는다(B2).
+CASE_KEYS_PAGE = 200
+
+
+def case_energy(data: dict, kind: str, case_key: str | None = None, keys_offset: int = 0) -> dict:
     """케이스의 에너지/접촉 상세.
 
     deep: glstat 에너지 밸런스 + 접촉력(rcforc) + contact_metrics(있으면).
-    sphere/impact: energy_flows[case_key] 하중경로 그래프(있으면).
+    sphere/impact: energy_flows[case_key] 하중경로 그래프(있으면). 물은 케이스에 상세가 없으면 상세가 있는 케이스 열쇠를
+    keys_offset 부터 CASE_KEYS_PAGE 개 싣고 전체 수(`available_case_keys_total`) · 이 쪽 뒤에 더 있음(`_truncated`)을 함께 싣는다.
     """
     if kind == "deep":
         g = data.get("glstat") or {}
@@ -612,8 +617,11 @@ def case_energy(data: dict, kind: str, case_key: str | None = None) -> dict:
         if not isinstance(flow, dict):
             # ★다른 케이스로 떨어지지 않는다 — 예전엔 첫 흐름을 **이 케이스 이름으로** 돌려줬다(조용히 틀린 값).
             #   생성기는 상세(시계열)를 접촉력이 큰 상위 케이스에만 싣는다(`energy_flows_note`).
+            keys = sorted(flows)
+            page = keys[max(keys_offset, 0):max(keys_offset, 0) + CASE_KEYS_PAGE]
             return {**base, "energy_flow": None, "flow_case_key": None, "n_flows": len(flows),
-                    "available_case_keys": sorted(flows)[:200],
+                    "available_case_keys": page, "available_case_keys_total": len(keys),
+                    "available_case_keys_truncated": max(keys_offset, 0) + len(page) < len(keys),
                     "note": "이 케이스엔 하중경로 상세가 없습니다 — "
                             + (detail_note or "상세는 일부 케이스에만 실린다")
                             + " 전 케이스의 파트쌍 접촉력은 contact_profile 에 있다."}

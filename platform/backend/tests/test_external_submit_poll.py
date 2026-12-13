@@ -132,7 +132,10 @@ def patched(monkeypatch):
         up = uploader if uploader is not None else _FakeUploader()
         fake.uploader = up
         monkeypatch.setattr(runner_loop, "_stcx", lambda: fake)
-        monkeypatch.setattr(runner_loop, "StcxUploader", lambda _url: up)
+        def _make(_url, **kw):
+            up.made_with = kw
+            return up
+        monkeypatch.setattr(runner_loop, "StcxUploader", _make)
         return fake
 
     return _install
@@ -549,6 +552,31 @@ async def test_poll_asks_both_tools_with_the_registry_id(db, patched):
         await _cleanup(u.id)
 
 
+async def test_poll_skips_details_when_the_status_carries_word_and_ids(db, patched):
+    """KR-10 판 상태 응답은 낱말과 id 목록을 함께 싣는다 — 그러면 get_job_details 를 부르지 않는다(사용자 결정 12-03 D22). 판정은
+    두 번 부를 때와 같다(id 목록이 비면 아직 도는 것 · 낱말 completed 면 성공)."""
+    u, sid, wd = await _mk(db)
+    try:
+        for extra, expect in (({"state": "completed", "slurm_job_ids": ["101"]}, "succeeded"),
+                              ({"state": "unknown", "slurm_job_ids": []}, "running"),
+                              ({"state": "failed", "slurm_job_ids": [], "sphere_job_id": "202",
+                                "slurm_states": {"202": "FAILED"}}, "failed")):
+            env = _status_env({})
+            env["result"].update(extra)
+            fake = _Fake(status={"ok": True, "result": env}, details={"ok": False, "error": "should_not_be_called"})
+            job = await _poll_with(db, u.id, sid, wd, fake, patched)
+            assert fake.detail_calls == [], "id 목록이 상태에 있는데 get_job_details 를 불렀다"
+            assert job.status == expect, (extra, job.status)
+        # 낱말만 있고 id 목록이 없는 판 — 지금처럼 두 번 부른다.
+        env = _status_env({})
+        env["result"]["state"] = "completed"
+        fake = _Fake(status={"ok": True, "result": env})
+        await _poll_with(db, u.id, sid, wd, fake, patched)
+        assert fake.detail_calls, "id 목록이 없는 옛 판인데 get_job_details 를 건너뛰었다"
+    finally:
+        await _cleanup(u.id)
+
+
 async def test_an_unreadable_status_never_becomes_done(db, patched):
     """**이 시험이 이 파일의 이유다.** 모름이 완료로 새면 결과 없이 succeeded 가 뜬다."""
     u, sid, wd = await _mk(db)
@@ -592,4 +620,191 @@ async def test_the_raw_reply_is_recorded_every_time(db, patched):
         job = await _poll_with(db, u.id, sid, wd, _Fake(), patched)
         assert "101" in job.external_ref["last_raw"]
     finally:
+        await _cleanup(u.id)
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+async def test_stcx_is_never_called_while_a_db_transaction_is_open(db, patched, monkeypatch, delegated):
+    """덱을 훑고 올리고 제출하는 동안(_submit_external) · 상태를 묻는 동안(_poll_external_once) 워커의 DB 트랜잭션은 닫혀 있다 — 열어 두면
+    바뀐 것 목록의 울타리가 그 시작에 멈추고(검토 2차), 유휴 한도(30분)를 넘는 올리기는 DB 가 접속을 끊어 제출 기록을 못 적는다."""
+    from app.database import SessionLocal
+    from app.worker import runner_loop
+    made: list = []
+    seen: list[tuple[str, bool]] = []
+
+    def tracking():
+        s = SessionLocal()
+        made.append(s)
+        return s
+
+    def note(what):
+        seen.append((what, any(x.in_transaction() for x in made)))
+
+    class Up(_FakeUploader):
+        async def upload(self, src, *, job_id):
+            note("upload")
+            return await super().upload(src, job_id=job_id)
+
+        async def delete(self, upload_id):
+            note("delete")
+            return await super().delete(upload_id)
+
+    class Stcx(_Fake):
+        async def submit_fullangle_drop(self, args, *, dry_run=False):
+            note("submit")
+            return await super().submit_fullangle_drop(args, dry_run=dry_run)
+
+        async def job_status(self, registry_id=None, *, work_dir=""):
+            note("status")
+            return await super().job_status(registry_id, work_dir=work_dir)
+
+        async def job_details(self, registry_id=None, *, work_dir=""):
+            note("details")
+            return await super().job_details(registry_id, work_dir=work_dir)
+
+    patched(Stcx(status={"ok": True, "result": _status_env({})}), Up())
+    monkeypatch.setattr(runner_loop, "SessionLocal", tracking)
+    if delegated:                                    # 위임 토큰으로 올리는 박스(12-03 D5) — 주인을 읽은 뒤 창구를 부르기 전에 닫는다
+        from app.config import settings
+        from app.worker import postprocess_return as pr
+
+        async def _mint(email):
+            note("mint")
+            return {"ok": True, "token": "kst_probe_owner_1234"}
+        monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+        monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+        monkeypatch.setattr(pr, "_owner_token", _mint)
+    u, sid, wd = await _mk(db)
+    try:
+        jid = ulid.new().str
+        async with SessionLocal() as s:
+            s.add(Job(id=jid, session_id=sid, user_id=u.id, operation=OP, args={"model": "model.k"}, status="running"))
+            await s.commit()
+        async with tracking() as s:                  # _execute 처럼 잡 · 세션을 읽은 채로 넘긴다
+            job = await s.get(Job, jid)
+            await s.get(Session, sid)
+            await runner_loop._submit_external(s, job, wd)
+        async with SessionLocal() as s:
+            j = await s.get(Job, jid)
+            assert j.status == "running" and j.external_ref["registry_id"] == 12, (j.status, j.error_summary)
+            j.external_poll_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            await s.commit()
+        await runner_loop._poll_external_once()
+        async with SessionLocal() as s:
+            assert (await s.get(Job, jid)).status == "succeeded"
+        assert {w for w, _ in seen} >= {"upload", "submit", "delete", "status", "details"} | ({"mint"} if delegated else set()), seen
+        assert not [w for w, open_ in seen if open_], f"DB 트랜잭션을 연 채 stcx 를 불렀다: {seen}"
+    finally:
+        await _cleanup(u.id)
+
+async def test_the_deck_upload_carries_the_owners_delegated_token_only_when_switched_on(db, patched, monkeypatch):
+    """대시보드 SSO 를 켠 박스 — 스위치를 켜면 잡 소유자의 위임 토큰으로 올리고 지운다. 꺼져 있으면 이름 없이(예전 그대로). 토큰을
+    못 받으면 올리지 않고 까닭과 함께 실패(사용자 결정 12-03 D5)."""
+    from app.config import settings
+    from app.worker import postprocess_return as pr
+    u, sid, wd = await _mk(db)
+    uid, email = u.id, u.email
+    try:
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": None}, "스위치가 꺼져 있는데 신원을 실었다"
+
+        asked = []
+
+        async def _mint(email):
+            asked.append(email)
+            return {"ok": True, "token": "kst_owner_token_1234"}
+        monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+        monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+        monkeypatch.setattr(pr, "_owner_token", _mint)
+        fake = _Fake()
+        await _poll_with(db, uid, sid, wd, fake, patched)
+        assert fake.uploader.made_with == {"token": "kst_owner_token_1234"} and asked == [email]
+
+        async def _deny(email):
+            return {"ok": False, "error": "sso_403", "detail": "위임 거절"}
+        monkeypatch.setattr(pr, "_owner_token", _deny)
+        fake = _Fake()
+        job = await _poll_with(db, uid, sid, wd, fake, patched)
+        assert job.status == "failed" and "덱 반입 신원" in job.error_summary and fake.uploader.calls == [], job.error_summary
+    finally:
+        await _cleanup(uid)
+
+
+async def test_a_rejected_delegated_token_is_dropped_and_minted_once_again(db, patched, monkeypatch):
+    """덱 올리기 · 지우기가 들고 있던 위임 토큰으로 401 · 403 을 받으면(같은 이름으로 다른 곳이 다시 받아 회수됐다) 그 토큰을 버리고 한 번
+    새로 받아 한 번만 다시 한다 — 버리지 않으면 들고 있는 동안(최대 10분) 그 사람의 잡이 모두 같은 토큰으로 실패했다(검토 3차). 다시 받은
+    것도 거절되면 잡은 지금처럼 실패하고 그 토큰도 버린다 — 다음 잡이 새로 받는다. 위임 창구(mint)만 대역이고 들고 있기는 진짜다."""
+    import time
+
+    from app.config import settings
+    from app.worker import postprocess_return as pr
+    from app.worker import runner_loop
+
+    class Up(_FakeUploader):
+        def __init__(self):
+            super().__init__()
+            self.token, self.rejects, self.delete_rejects, self.used = None, set(), set(), []
+
+        async def upload(self, src, *, job_id):
+            self.used.append(("up", self.token))
+            if self.token in self.rejects:
+                return {"ok": False, "error": "http_401", "detail": "token revoked"}
+            return await super().upload(src, job_id=job_id)
+
+        async def delete(self, upload_id):
+            self.used.append(("del", self.token))
+            if self.token in self.delete_rejects:
+                return {"ok": False, "error": "http_403", "detail": "not yours"}
+            return await super().delete(upload_id)
+
+    mints: list[str] = []
+
+    async def mint(url, secret, email, timeout=30.0):
+        mints.append(email)
+        return {"ok": True, "token": f"kst_fresh_{len(mints)}", "expires_in": 3600, "username": "u"}
+
+    monkeypatch.setattr(settings, "stcx_upload_delegated", True)
+    monkeypatch.setattr(settings, "kooslurm_sso_secret", "s3cret")
+    monkeypatch.setattr(pr, "mint_user_token", mint)
+    up = Up()
+    patched(_Fake(), up)
+
+    def _make(_url, **kw):
+        up.token = kw.get("token")
+        return up
+    monkeypatch.setattr(runner_loop, "StcxUploader", _make)
+    u, sid, wd = await _mk(db)
+    email = u.email
+
+    async def job():
+        up.used.clear()
+        return await _submit(db, u.id, sid, wd, {"model": "model.k"})
+    try:
+        # ① 들고 있던 토큰이 회수됐다 — 버리고 새로 받아 한 번 더 올린다. 다음 잡은 새로 받은 것을 들고 쓴다(창구는 한 번)
+        pr._TOKENS[email] = ("kst_revoked", time.monotonic() + 600, "u")
+        up.rejects = {"kst_revoked"}
+        j1 = await job()
+        assert j1.status == "running" and j1.external_ref["registry_id"] == 12, (j1.status, j1.error_summary)
+        assert up.used == [("up", "kst_revoked"), ("up", "kst_fresh_1"), ("del", "kst_fresh_1")], up.used
+        j2 = await job()
+        assert j2.status == "running" and up.used == [("up", "kst_fresh_1"), ("del", "kst_fresh_1")], up.used
+        assert mints == [email] and pr._TOKENS[email][0] == "kst_fresh_1"
+
+        # ② 새로 받은 것도 거절된다 — 한 번만 다시 하고 지금처럼 실패, 그 토큰도 버린다. 다음 잡은 들고 있던 것 없이 새로 받는다
+        pr._TOKENS[email] = ("kst_revoked", time.monotonic() + 600, "u")
+        up.rejects = {"kst_revoked", "kst_fresh_2"}
+        j3 = await job()
+        assert j3.status == "failed" and "덱 반입 실패(http_401)" in j3.error_summary, (j3.status, j3.error_summary)
+        assert up.used == [("up", "kst_revoked"), ("up", "kst_fresh_2")] and email not in pr._TOKENS, (up.used, pr._TOKENS.get(email))
+        j4 = await job()
+        assert j4.status == "running" and up.used[0] == ("up", "kst_fresh_3") and len(mints) == 3, (up.used, mints)
+
+        # ③ 제출하는 사이 회수됐다 — 지우기가 거절되면 새로 받아 한 번 더 지운다
+        up.delete_rejects = {"kst_fresh_3"}
+        j5 = await job()
+        assert j5.status == "running" and up.used == [("up", "kst_fresh_3"), ("del", "kst_fresh_3"), ("del", "kst_fresh_4")], up.used
+        assert up.deleted[-2:] == ["up-1", "up-1"] and pr._TOKENS[email][0] == "kst_fresh_4"
+    finally:
+        pr._TOKENS.pop(email, None)
         await _cleanup(u.id)

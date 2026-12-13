@@ -238,6 +238,7 @@ PATH_CALLS = (
     ("ontology_object", lambda v: {"type_slug": v, "key": v}),
     ("recipe_get", lambda v: {"name": v}),
     ("ingest_campaign_manifest", lambda v: {"campaign_id": v, "runs": [{"run_key": "k"}]}),
+    ("delete_campaign", lambda v: {"campaign_id": v}),
 )
 
 
@@ -276,7 +277,8 @@ class _Who(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        got = {h: self.headers.get(h) for h in ("authorization", "x-heax-user-affiliation", "x-heax-aff-proof")}
+        got = {h: self.headers.get(h) for h in ("authorization", "x-heax-user-affiliation", "x-heax-aff-proof",
+                                                "x-heax-user-plat", "x-heax-plat-proof")}
         raw = json.dumps({"success": True, "data": {"headers": got}, "message": None}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -322,7 +324,8 @@ def stateless() -> dict:
                 r = await c.post("/mcp", json=rpc(1, "initialize", init), headers=accept)
                 out["initialize"] = seen(r, _rpc_body(r))
                 # initialize 도 세션 번호도 없이 바로 부른다 — 게이트웨이가 재기동 뒤 · 다른 대로 보내는 꼴
-                h = {**accept, "authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff"}
+                h = {**accept, "authorization": "Bearer probe-token", "x-heax-user-affiliation": "probe-aff",
+                     "x-heax-user-plat": "plat:smarttwin"}
                 r = await c.post("/mcp", json=rpc(2, "tools/call", {"name": "whoami", "arguments": {}}), headers=h)
                 b = _rpc_body(r)
                 out["call_without_initialize"] = seen(r, b)
@@ -372,6 +375,24 @@ def auto() -> dict:
     return {"annotations": ann, "calls": calls}
 
 
+def wrapped() -> dict:
+    """등록된 도구마다 FastMCP 가 부를 함수가 시간 한도 감싸개(`_bounded_tool` 의 `bounded`)인지 — 이름 · 설명은 `functools.wraps` 가 원래
+    함수 것으로 옮겨 겉으로는 가를 수 없다. 함수의 코드 객체가 감싸개의 것과 같은지 본다(1.x · 2.x 모두 `_tool_manager._tools[이름].fn`)."""
+    server = _load()
+    listed = {t.name for t in asyncio.run(server.mcp.list_tools())}
+    registry = server.mcp._tool_manager._tools
+    probe_fn = server._bounded_tool()(_probe_target)     # 감싸개가 만드는 함수 하나 — 그 코드 객체가 기준이다(등록은 버린다)
+    server.mcp._tool_manager._tools.pop("_probe_target", None)
+    bare = sorted(name for name, t in registry.items()
+                  if getattr(t.fn, "__code__", None) is not probe_fn.__code__ or not hasattr(t.fn, "__wrapped__"))
+    return {"listed": sorted(listed), "registered": sorted(registry), "bare": bare}
+
+
+async def _probe_target(ctx=None) -> str:
+    """감싸개의 코드 객체를 얻으려고 한 번 감싸 보는 빈 도구(등록하자마자 뺀다)."""
+    return ""
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "schemas"
     if mode == "schemas":
@@ -388,6 +409,8 @@ if __name__ == "__main__":
         result = scenario()
     elif mode == "auto":
         result = auto()
+    elif mode == "wrapped":
+        result = wrapped()
     else:
         result = limits()
     print(json.dumps(result, ensure_ascii=False))
