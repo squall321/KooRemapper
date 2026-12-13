@@ -94,8 +94,8 @@ bool parseVec3(const std::string& v, Vector3D& out) {
 }
 
 bool readGroups(const std::string& path, std::vector<Group>& groups, ConsoleOutput& console) {
-    std::ifstream f(path);
-    if (!f.is_open()) { console.error("Cannot open groups file: " + path); return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open groups file: " + path) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);
     std::string ln;
     int lineNo = 0;
@@ -161,8 +161,8 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
     std::string model, groupsFile, output;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     {
-        std::ifstream f(yamlFile);
-        if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+        KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
         KooRemapper::yamlSkipBOM(f);
         std::string ln;
         while (std::getline(f, ln)) {
@@ -172,7 +172,8 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
             const size_t cp = t.find(':');
             if (cp == std::string::npos) continue;
             const std::string key = trim(t.substr(0, cp));
-            const std::string val = trim(yamlStripComment(t.substr(cp + 1)));
+            // 값을 감싼 따옴표는 벗긴다(공통 규칙 — section · surfmesh 와 같다 · 12-02 전엔 따옴표째 경로 · 이름으로 읽었다)
+            const std::string val = KooRemapper::yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
             if (val.empty()) continue;
             if      (key == "model")  model = val;
             else if (key == "groups") groupsFile = val;
@@ -232,10 +233,11 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
 
     // 파트별 절점 — 절점에는 파트가 없으니 요소에서 모은다
     std::map<int, std::set<int>> partNodes;
+    // 2차 솔리드는 중간절점까지 — 강체 변환(applyRigidTransform)이 중간절점도 옮긴다. 여기서 코너만 세면 옮긴 중간절점이
+    // 「옮기지 말아야 할 절점」 으로 잡힌다(2026-12-04 · D17 op 사례)
     for (const auto& [eid, e] : mesh.elements) {
         (void)eid;
-        for (int nid : e.nodeIds)
-            if (nid > 0) partNodes[e.partId].insert(nid);
+        mesh.forEachElementNode(e, [&](int nid) { partNodes[e.partId].insert(nid); });
     }
 
     // ★ 안전장치 ① — yaml 이 가리키는 파트가 덱에 **다 있나**

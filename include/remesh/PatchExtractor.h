@@ -71,11 +71,16 @@ public:
         //   TetGen to remesh the patch successfully.
         // NODE (aggressive): any element touching ANY shared node joins.
         //   This grows patches faster but can create non-manifold patches
-        //   (a vertex touches the patch from multiple disconnected
-        //   directions) that produce malformed boundary triangulations
-        //   and crash TetGen with heap corruption / access violations.
-        //   Use NODE only with backend=localimprove, or with a manifold-
-        //   repair post-process (TODO).
+        //   (a vertex / edge touches the patch from disconnected
+        //   directions). TetGen reads such a boundary as self-intersecting.
+        //   ★다양체 고침(B18 · 2026-12-04): extract() fills each pinched
+        //   edge / vertex with the unclaimed same-PID TET4s around it, or —
+        //   when none is left — drops the non-seed TETs there, and re-checks
+        //   (kManifoldRepairRounds). A patch it cannot fix is left as is and
+        //   counted in the diagnostic (TetGen then fails it cleanly — 'F').
+        // Patches never share elements: a later patch does not grow into a
+        //   TET an earlier patch took (before 2026-12-04 they overlapped and
+        //   both refilled the shared region — duplicated volume, rc 0).
         RingMode ringMode = RingMode::FACE;
         double surfaceFlatnessDeg   = 5.0; // boundary node free if all
                                            // incident-tri normals agree within

@@ -164,7 +164,9 @@ def main():
           cat_param(ops, "matdb", "database")["required"] is False)
 
     rc, out = asm(binary, d, "of_none",
-                  '  - type: offset\n    source_pid: 1\n    thickness: 1.0\n    connection_mode: none\n' + OFFSET_CARD)
+                  # 방향은 +z — 기본 +normal 은 닫힌 솔리드(flat.k 상자)에서 평균 법선이 정해지지 않아 rc 1 이다(2026-12-03 D13)
+                  '  - type: offset\n    source_pid: 1\n    thickness: 1.0\n    offset_direction: +z\n    connection_mode: none\n'
+                  + OFFSET_CARD)
     check("assemble offset connection_mode: none 은 rc=0", rc == 0, out[-200:])
     for op, path in (("offset", "connection_mode"), ("assemble", "operations[].connection_mode")):
         vals = cat_key(ops, op, path)["values"]
@@ -178,7 +180,7 @@ def main():
         check(f"카탈로그 {op}.{path} 에 both 있음", "both" in vals, str(vals))
 
     rc, out = yaml_run(binary, d, "offset", "of_formula",
-                       "model: flat.k\noutput: of_formula.k\nsource_pid: 1\n"
+                       "model: flat.k\noutput: of_formula.k\nsource_pid: 1\noffset_direction: +z\n"
                        'thickness_formula: "0.5 + 0.1*x"\n' + OFFSET_CARD_TOP)
     check("단독 offset: thickness 없이 thickness_formula 만으로 rc=0", rc == 0, out[-200:])
     check("카탈로그 offset.thickness 는 required 아님(thickness_formula 대안)",
@@ -599,7 +601,7 @@ def main():
     check("카탈로그 contact contacts[].type desc 가 약칭 표와 생략 기본값을 적는다",
           "tied_thermal/thermal -> TIED_SURFACE_TO_SURFACE_THERMAL" in ctd
           and "Omitting the key gives AUTOMATIC_SURFACE_TO_SURFACE" in ctd, ctd[:200])
-    ctk = cat_key(ops, "assemble", "operations[].contact.actions[].type")
+    ctk = cat_key(ops, "assemble", "operations[].actions[].type")
     check("카탈로그 assemble contact type 은 enum 으로 좁히지 않는다(전체 키워드 허용)",
           ctk["values"] is None, str(ctk["values"]))
     # 3단계에서 assemble 의 ca_getContactKeyword 가 단독 contact 와 같은 표(ct_getPreset)를 쓰게 통일됐다.
@@ -647,7 +649,7 @@ def main():
     check("pids 블록 목록 == 인라인 목록 (SET_PART 포함)",
           a == b and a.count("*SET_PART") >= 1, f"len {len(a)}/{len(b)}")
     for op, path in (("contact", "contacts[].slave.pids"),
-                     ("assemble", "operations[].contact.actions[].slave.pids")):
+                     ("assemble", "operations[].actions[].slave.pids")):
         check(f"카탈로그 {op}.{path} desc 가 블록 목록을 적는다",
               "block list" in cat_key(ops, op, path)["desc"])
 

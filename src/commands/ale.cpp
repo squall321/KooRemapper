@@ -9,6 +9,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -471,8 +472,8 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     {
-        std::ifstream yin(yamlFile);
-        if (!yin.is_open()) { console.error("Cannot open YAML: " + yamlFile); return 1; }
+        KooRemapper::YamlIn yin(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+        if (!yin.is_open()) { console.error(yin.error().empty() ? std::string("Cannot open YAML: " + yamlFile) : yin.error()); return 1; }
         KooRemapper::yamlSkipBOM(yin);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
         std::string line;
         bool inAleParts = false;
@@ -481,6 +482,11 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         bool fsiPendingItem = false;  // '-' 만 있는 항목 — 값은 다음 줄에 온다
         AlePartEntry curEntry{0, ""};
         int aleIndent = 0;
+        // D12(2026-12-03) — 맨 위 키 · ale_parts[] 항목 · detonation 아래(분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+        KooRemapper::YamlKeyGuard topG("ale", {"model", "output", "flatten_includes", "fsi_pids", "elform", "dct", "nadv", "meth",
+                                               "ctype", "direc", "nquad", "pfac", "ale_parts", "detonation"});
+        KooRemapper::YamlKeyGuard partG("ale", {"pid", "material"});
+        KooRemapper::YamlKeyGuard detG("ale", {"pid", "x", "y", "z", "lt"});
         while (std::getline(yin, line)) {
             std::string raw = line;
             int indent = 0;
@@ -525,8 +531,8 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             std::string key = kw_trim(t.substr(0, colon));
             // 예전엔 값의 첫 '#' 에서 잘라 '"air # x"' 같은 따옴표 안 주석 기호까지 잘렸고 따옴표도 남았다
             std::string val = kw_trim(KooRemapper::yamlStripComment(t.substr(colon+1)));
-            if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-                val = val.substr(1, val.size() - 2);
+            // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+            val = KooRemapper::yamlDecodeQuotedScalar(val);
 
             if (key == "ale_parts" && indent < 4) {
                 inAleParts = true;
@@ -558,7 +564,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                         try { curEntry.pid = std::stoi(val); } catch (...) {}
                     } else if (ikey == "material") {
                         curEntry.material = val;
-                    }
+                    } else if (auto m = partG.check(ikey, "ale_parts[] 항목"); !m.empty()) console.warning(m);   // D12
                     continue;
                 }
             }
@@ -588,6 +594,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "direc")    try { direc  = std::stoi(val); } catch (...) {}
             else if (key == "nquad")    try { nquad  = std::stoi(val); } catch (...) {}
             else if (key == "pfac")     try { pfac   = std::stod(val); } catch (...) {}
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
         if (curEntry.pid > 0) aleEntries.push_back(curEntry);
     }

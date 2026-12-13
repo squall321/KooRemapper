@@ -34,5 +34,6 @@
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
 
+// strictNoWrite — 명령줄 `--strict-no-write`(YAML `strict_no_write: true` 와 같다)
 int runMerge(const std::string& yamlFile,
-             KooRemapper::ConsoleOutput& console);
+             KooRemapper::ConsoleOutput& console, bool strictNoWrite = false);

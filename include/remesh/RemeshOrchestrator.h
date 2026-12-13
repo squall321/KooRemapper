@@ -22,6 +22,9 @@ namespace remesh {
 //   1. PatchExtractor scans the mesh and emits one Patch per bad-TET cluster
 //   2. For each Patch:
 //        a. invoke backend.run(patch.task)
+//           ★2026-12-05 (δ8b): a result the backend calls a success is checked before splicing
+//           (remesh/TetCheck.h — signed volume, faces used by 3+ tets, patch skin, new faces shared
+//           with solids outside the patch); a result that fails counts as a failed patch (fallback first)
 //        b. if success:
 //             - delete patch.originalElemIds from mesh
 //             - allocate fresh node IDs for newly-added patch nodes
@@ -39,7 +42,10 @@ namespace remesh {
 // ------------------------
 // This module REMOVES original TET elements and emits new ones with fresh
 // IDs. Any per-element data attached to the removed elements (initial
-// stress, history variables) is dropped. The remesh step is therefore
+// stress, history variables) is dropped. ★2026-12-05 (δ8b 4-2): a result tet
+// with the same four nodes as an original patch tet, written in the same
+// orientation and with the same volume sign, is NOT removed — it keeps its
+// ID, node order, part and variant flags (only its moved nodes change). The remesh step is therefore
 // expected to run BEFORE prestress / squeeze / dynain generation in the
 // user's workflow. The map command does not propagate stress through the
 // mesh, so map -> remesh -> prestress sequencing is safe.
@@ -49,8 +55,15 @@ struct RemeshSummary {
     int patchCount      = 0;
     int patchSucceeded  = 0;
     int patchFailed     = 0;
-    int elementsRemoved = 0;
-    int elementsAdded   = 0;
+    int elementsRemoved = 0;   // 정말 바뀐(지운) 원래 사면체
+    int elementsAdded   = 0;   // 새 번호로 끼운 사면체
+    int elementsKept    = 0;   // 패치에 들었지만 산출에 그대로 남아 원래 번호를 지킨 사면체(2026-12-05 · δ8b 4-2)
+    // 쓰기 전 관문 ③ — 끼운 바로 뒤 메시에서 겉면이 패치 겉면과 달라진 패치 수 · 그 면 수(2026-12-05 · δ8b · remesh/TetCheck.h)
+    int skinBadPatches  = 0;
+    // 패치마다 검증 ① 에 걸려(굽은 겉면에서 겉면 자유 절점이 옮겨 부피가 달라졌다) 겉면 절점을 묶고 다시 돌린 패치 수(2026-12-05 · F4 (나))
+    int patchRerunPinned = 0;
+    long long skinAdded   = 0;
+    long long skinMissing = 0;
     int nodesAdded      = 0;
     double minJacBefore = 0.0;   // worst across all patches before
     double minJacAfter  = 0.0;   // worst across all patches after

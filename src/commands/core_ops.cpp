@@ -3,6 +3,7 @@
 #include "parser/DeckWriter.h"
 #include "core_ops.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/FigureSvg.h"          // secondOrderSolidPids — 그림 op·modelmeta 와 **같은 판정**
 #include "core/Platform.h"
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include "core/ShellMesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/OrthoRotation.h"     // `_ORTHO` A · D 를 요소의 국소 회전으로(map · unfold · 2026-12-04)
 #include "parser/ElementCardLayout.h"   // hasKeywordCard — 첫 카드 판정 정본
 #include "parser/DeckScan.h"            // 덧붙이는 자리 — 주 덱의 첫 *END(firstEndLine)
 #include "parser/IncludeClosure.h"     // info 가 주 덱을 인클루드까지 읽어 판정한다
@@ -620,6 +622,23 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     // bent reference contributes only the target shape.
     console.info("Writing output: " + outputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D — 전역 벡터)을 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — 요소마다 평판 · 굽은
+    //   요소 틀(평판 요소의 절점 1 · 2 · 4 — 같은 절점 번호)로 국소 회전 R = T_후 · T_전ᵀ 을 재 덧카드의 A · D 줄만 R 로. d 가 0(A1 = BETA)
+    //   이면 그대로. 예전엔 원문 그대로 두어 굽은 판의 재질 축이 평판의 전역 방향에 남았다
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        const Mesh& res = remapper.getResult();
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(res, flatMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = res.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     if (!writer.writeFileWithSource(outputFile, remapper.getResult(), flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
@@ -793,6 +812,21 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
     // Write output — preserve flat's non-geometry cards (see runMapping for rationale).
     console.info("Writing output: " + outputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — map 과 같은 셈: 평판 · 매핑된 요소 틀의
+    //   국소 회전 R = T_후 · T_전ᵀ · d 가 0(A1 = BETA)이면 그대로). 예전엔 원문 그대로 두어 셸 위에 감긴 판의 재질 축이 평판의 전역 방향에 남았다
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(resultMesh, flatMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = resultMesh.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     if (!writer.writeFileWithSource(outputFile, resultMesh, flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
@@ -1053,6 +1087,73 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
     // 원본 없는 쓰기가 `*ELEMENT_SOLID` 로 써서 두께 셸이 솔리드가 됐다)
     for (int eid : bentMesh.thickShellIds)
         if (flatMesh.elements.count(eid)) flatMesh.thickShellIds.insert(eid);
+    // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)도 펼쳐도 그 변형이다 — 같은 번호의 요소를 그 키워드 · 덧카드째 쓴다(D17 · 2026-12-04)
+    flatMesh.inheritVariants(bentMesh);
+    // ★`_ORTHO` 의 A · D 도 형상과 함께 돌린다(2026-12-04 · 「형상과 함께 돌린다」) — 굽은 → 펼친 코너 좌표(같은 절점 번호 — 펼친 메시는
+    //   격자 차례로 절점을 다시 늘어놓지만 번호는 그대로다)로 잰 국소 회전. 예전엔 A · D 를 원문 그대로 썼다
+    {
+        std::unordered_map<int, std::vector<std::string>> orthoExtra;
+        std::vector<int> failed;
+        const size_t n = ortho_rot::rotateOrthoElements(flatMesh, bentMesh,
+            [&](int nid, Vector3D& p) { const Node* nd = bentMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = flatMesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            orthoExtra, &failed);
+        for (auto& [eid, ex] : orthoExtra) flatMesh.elementVariants[eid].extra = std::move(ex);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+    }
+    // ★2차 솔리드(맨 카드의 ELFORM 23 · `_H20` 변형 — 20 절점 육면체) — 펼친 뒤 **모서리 가운데에 중간절점을 다시 둔다**(2026-12-04 · 사용자 결정
+    //   「권고 없던 셋 — 셋 다 짓는다」). 펼친 메시는 격자 절점(코너)만 지으므로, 굽은 요소의 모서리(코너 번호 짝) → 중간절점 번호를 찾아 펼친
+    //   요소의 코너 차례(격자 차례로 다시 놓였을 수 있다)로 N9-N20(topo::edgesOf 차례 — convert hex20 과 같다)을 다시 매기고, 그 절점을 펼친
+    //   두 코너의 가운데에 놓는다(같은 번호의 중간절점은 이웃 요소와 같은 모서리라 같은 자리). 모서리에 놓이지 않는 절점이 있는 2차(27 · 64 절점
+    //   …)는 예전처럼 쓰지 않고 rc 1. 12-04 앞 판은 그 요소를 거절했고, 그 앞은 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 카드가 모자랐다
+    {
+        const auto& E = topo::edgesOf(ElementType::HEX8);
+        int first = 0;
+        size_t count = 0, firstN = 0, rebuilt = 0;
+        std::set<int> placed;
+        for (const auto& [eid, all] : bentMesh.solidAllNodes) {
+            auto fe = flatMesh.elements.find(eid);
+            if (fe == flatMesh.elements.end() || flatMesh.allNodesOf(eid)) continue;
+            bool ok = all.size() == 20 && bentMesh.elements.at(eid).type == ElementType::HEX8;
+            std::map<std::pair<int, int>, int> midOf;   // 굽은 요소의 모서리(코너 번호 짝) → 중간절점
+            for (size_t e = 0; ok && e < E.size(); ++e) {
+                const int a = all[static_cast<size_t>(E[e].first)], b = all[static_cast<size_t>(E[e].second)];
+                midOf[{std::min(a, b), std::max(a, b)}] = all[8 + e];
+            }
+            std::vector<int> nn(20, 0);
+            for (size_t q = 0; ok && q < 8; ++q) nn[q] = fe->second.nodeIds[q];
+            for (size_t e = 0; ok && e < E.size(); ++e) {
+                const int a = nn[static_cast<size_t>(E[e].first)], b = nn[static_cast<size_t>(E[e].second)];
+                auto it = midOf.find({std::min(a, b), std::max(a, b)});
+                const Node* na = flatMesh.getNode(a);
+                const Node* nb = flatMesh.getNode(b);
+                if (it == midOf.end() || it->second <= 0 || !na || !nb) { ok = false; break; }
+                nn[8 + e] = it->second;
+                if (placed.insert(it->second).second)
+                    flatMesh.addNode(Node(it->second, Vector3D((na->position.x + nb->position.x) * 0.5, (na->position.y + nb->position.y) * 0.5,
+                                                               (na->position.z + nb->position.z) * 0.5)));
+            }
+            if (!ok) {
+                ++count;
+                if (first == 0 || eid < first) { first = eid; firstN = all.size(); }
+                continue;
+            }
+            flatMesh.solidAllNodes[eid] = nn;
+            ++rebuilt;
+        }
+        if (count > 0) {
+            console.error("요소 " + std::to_string(first) + " 는 2차 솔리드(절점 " + std::to_string(firstN) + " 개 · PID " +
+                          std::to_string(bentMesh.elements.at(first).partId) + ")인데 펼친 메시에 중간절점 목록이 없다 — 모서리 가운데에 다시 둘 수 "
+                          "있는 것은 20 절점 육면체뿐이다(면 · 몸 가운데 절점 · 2차 요소 " + std::to_string(count) + " 개) — 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+        if (rebuilt > 0)
+            console.info("2차 솔리드 " + std::to_string(rebuilt) + " 개 — 펼친 모서리 가운데에 중간절점 " + std::to_string(placed.size()) +
+                         " 개를 다시 두었다");
+    }
 
     if (flatMesh.getNodeCount() == 0) {
         console.error("Failed to generate flat mesh: " + generator.getErrorMessage());
@@ -1610,6 +1711,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             const auto ep = checkElementPartReferences(refLines);
             ref.dangling.insert(ref.dangling.end(), ep.dangling.begin(), ep.dangling.end());
             ref.suspect.insert(ref.suspect.end(), ep.suspect.begin(), ep.suspect.end());   // 없는 TMID(단정하지 않는다 · L-15)
+            ref.damaged.insert(ref.damaged.end(), ep.damaged.begin(), ep.damaged.end());   // 셸 _DOF 의 Card 5 빠짐(2026-12-04 · F5)
             ref.notChecked += ep.notChecked;
             if (ep.hasUnreadIncludes) ref.hasUnreadIncludes = true;
             if (ref.includeNames.empty()) ref.includeNames = ep.includeNames;
@@ -1647,6 +1749,17 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 }
                 ref.notChecked += nr.notChecked;
             }
+        }
+        // ★요소 번호 참조(2026-12-12 · δ8b · 사용자 결정 K5-i (나)) — 번호 참조 정본(`parser/IdRefs`)의 요소 칸(세트 멤버 · 이력 · 초기응력 ·
+        //   요소 죽임)이 그 족에 정의가 없는 요소를 가리키면 미정의 참조다. 예전엔 요소 번호를 아무도 보지 않아 `*SET_SOLID` 가 없는 요소
+        //   9999 를 가리킨 덱이 「참조 무결성 OK」 · rc 0 이었다(meshfix · refine 이 지운 요소를 가리키는 카드를 싣던 덱도 못 잡았다). 정의는
+        //   족마다 모으고 다 못 읽은 족의 칸은 단정하지 않는다 · 요소 정의가 하나도 없는 조각은 보지 않는다(`checkElementReferences`)
+        bool elemRefsChecked = false;
+        {
+            const auto er = checkElementReferences(refLines);
+            elemRefsChecked = er.checked;
+            ref.dangling.insert(ref.dangling.end(), er.dangling.begin(), er.dangling.end());
+            ref.notChecked += er.notChecked;
         }
         if (deckHasIncludes) {
             // 검사기는 합친 줄 안의 `*INCLUDE` 카드를 보고 「못 읽었다」고 한다 — 우리는 **읽었다.**
@@ -1690,11 +1803,12 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 ? "미정의 참조 0건 — 다만 *INCLUDE 일부를 읽지 못해 단정할 수 없습니다"
                 : "미정의 참조 0건 — 다만 *INCLUDE 를 읽지 못해 단정할 수 없습니다");
         } else if (!inclSegs.empty()) {
-            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (nodeRefsChecked ? "·절점" : "") +
-                            " 미정의 참조 0건 — 인클루드 " + std::to_string(inclSegs.size()) + "개를 함께 읽었습니다)");
+            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건 — 인클루드 " + std::to_string(inclSegs.size()) +
+                            "개를 함께 읽었습니다)");
         } else {
-            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (nodeRefsChecked ? "·절점" : "") +
-                            " 미정의 참조 0건)");
+            console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건)");
         }
         // 손상된 카드는 **참조와 다른 축**이다 — 가리킨 대상이 없는 것이 아니라 카드가 깨졌다.
         // `*INCLUDE` 와 무관하게 단정할 수 있다(이 덱 안에서 본 것이 전부다).
@@ -1888,8 +2002,8 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     // Parse YAML
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -1914,6 +2028,9 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
     int mid = 1, secid = 1, pid = 1;
     std::string partTitle = "Box";
     std::string outputPath;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("generate", {"output", "lx", "ly", "lz", "nx", "ny", "nz", "rho", "E", "nu", "mid", "secid",
+                                                    "pid", "part_title"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -1923,7 +2040,15 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         std::string val = trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
+        // 따옴표 값은 공통 규칙으로 푼다(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도). tr 은 줄 끝 따옴표 글자까지 깎인 꼴이라
+        //   값은 공백만 뗀 줄에서 다시 읽는다 — 2026-12-03 전엔 따옴표 글자만 깎아 "\uD55C…" 경로를 그 글자 그대로 썼다
+        {
+            const std::string full = KooRemapper::yamlTrimEdges(ln);
+            const std::string q = KooRemapper::yamlTrimEdges(KooRemapper::yamlStripComment(full.substr(full.find(':') + 1)));
+            if (KooRemapper::yamlIsQuotedScalar(q)) val = KooRemapper::yamlDecodeQuotedScalar(q);
+        }
 
         if      (key == "output")     outputPath = resolvePath(val);
         else if (key == "lx")         { try { lx = std::stod(val); } catch (...) {} }
@@ -2060,6 +2185,7 @@ int runGenerateVar(const std::string& configFile, const std::string& outputFile,
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
+    for (const auto& w : yamlReader.warnings()) console.warning(w);   // D12 — 모르는 키(rc 그대로)
     // ★쓰기 관문(2026-11-07 · output_guard) — 산출이 설정 · 기준 메시(그 인클루드까지)와 같은 파일이면 쓰기 전에 거절한다
     {
         std::vector<KooRemapper::output_guard::Input> reads{{configFile, "설정 YAML"}};

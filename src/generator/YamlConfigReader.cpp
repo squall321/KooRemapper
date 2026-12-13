@@ -1,4 +1,5 @@
 #include "generator/YamlConfigReader.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/YamlComment.h"
 #include <fstream>
 #include <sstream>
@@ -34,9 +35,9 @@ std::string YamlConfigReader::YamlNode::asString(const std::string& defaultVal) 
 }
 
 VariableDensityConfig YamlConfigReader::readFile(const std::string& filename) {
-    std::ifstream file(filename);
+    KooRemapper::YamlIn file(filename);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!file.is_open()) {
-        throw std::runtime_error("Cannot open file: " + filename);
+        throw std::runtime_error(file.error().empty() ? "Cannot open file: " + filename : file.error());
     }
     
     std::stringstream buffer;
@@ -107,13 +108,8 @@ YamlConfigReader::ParsedLine YamlConfigReader::parseLine(const std::string& line
     result.key = trim(content.substr(0, colonPos));
     if (colonPos + 1 < content.length()) {
         result.value = trim(yamlStripComment(content.substr(colonPos + 1)));
-        // Remove quotes if present
-        if (result.value.length() >= 2) {
-            if ((result.value.front() == '"' && result.value.back() == '"') ||
-                (result.value.front() == '\'' && result.value.back() == '\'')) {
-                result.value = result.value.substr(1, result.value.length() - 2);
-            }
-        }
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        result.value = yamlDecodeQuotedScalar(result.value);
     }
     
     return result;
@@ -255,9 +251,9 @@ VariableDensityConfig YamlConfigReader::nodeToConfig(const YamlNode& root) {
 // ============================================================
 
 ExtendedMeshConfig YamlConfigReader::readExtendedFile(const std::string& filename) {
-    std::ifstream file(filename);
+    KooRemapper::YamlIn file(filename);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!file.is_open()) {
-        throw std::runtime_error("Cannot open file: " + filename);
+        throw std::runtime_error(file.error().empty() ? "Cannot open file: " + filename : file.error());
     }
     
     std::stringstream buffer;
@@ -267,7 +263,37 @@ ExtendedMeshConfig YamlConfigReader::readExtendedFile(const std::string& filenam
 
 ExtendedMeshConfig YamlConfigReader::readExtendedString(const std::string& yamlContent) {
     YamlNode root = parseYaml(yamlContent);
+    warnings_.clear();
+    checkKeys(root, "");   // D12 — 모르는 키는 경고 한 줄(rc 그대로)
     return nodeToExtendedConfig(root);
+}
+
+// D12(2026-12-03 사용자 결정 「경고 한 줄 — rc 는 그대로」) — 자리마다 아는 키(위 nodeToConfig · parseCurvedConfig ·
+//   nodeToExtendedConfig 가 읽는 그대로). 표가 없는 자리(centerline_points 의 목록 항목 등)는 보지 않는다 · 목록 항목(숫자 키)도 보지 않는다
+void YamlConfigReader::checkKeys(const YamlNode& node, const std::string& path) {
+    static const std::vector<std::string> zone = {"length", "num_elements", "growth_type"};
+    static const std::map<std::string, std::vector<std::string>> known = {
+        {"", {"type", "reference", "elements_j", "elements_k", "variable_density", "options", "centerline_points",
+              "interpolation", "cross_section", "elements_along_curve"}},
+        {"reference", {"flat_mesh", "dimensions"}},
+        {"reference.dimensions", {"length_i", "length_j", "length_k"}},
+        {"variable_density", {"zone1_dense_start", "zone2_increasing", "zone3_sparse", "zone4_decreasing", "zone5_dense_end"}},
+        {"variable_density.zone1_dense_start", zone}, {"variable_density.zone2_increasing", zone},
+        {"variable_density.zone3_sparse", zone}, {"variable_density.zone4_decreasing", zone},
+        {"variable_density.zone5_dense_end", zone},
+        {"options", {"center_at_origin"}},
+        {"cross_section", {"width", "thickness"}},
+    };
+    auto it = known.find(path);
+    if (it == known.end()) return;
+    for (const auto& [key, child] : node.children) {
+        if (!key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
+        if (!KooRemapper::yamlKnownKey(key, it->second)) {
+            warnings_.push_back(KooRemapper::yamlUnknownKeyMessage("generate-var", key, it->second, path.empty() ? "" : path + " 아래"));
+            continue;
+        }
+        checkKeys(child, path.empty() ? key : path + "." + key);
+    }
 }
 
 MeshGenType YamlConfigReader::parseMeshType(const std::string& str) {

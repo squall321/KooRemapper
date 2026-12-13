@@ -2,17 +2,11 @@ base_model: tshell_base.k
 output: tshell_result
 
 operations:
-  # Squeeze Part 1 (TSHELL)
+  # Squeeze Part 3 (SOLID) — squeeze 는 솔리드만 쓴다(2026-12-03). 이 덱의 Part 1(TSHELL) · Part 2(SHELL)는 솔리드가 없어
+  # 대상으로 주면 rc 1 이다 — 두 파트는 assemble 을 그대로 지나간다(두께 셸 · 셸 블록 보존)
   - type: squeeze
-    target_pid: 1
+    target_pid: 3
     eps_x: -0.02
-    eps_y: 0.0
-    eps_z: 0.0
-
-  # Squeeze Part 2 (SHELL)
-  - type: squeeze
-    target_pid: 2
-    eps_x: 0.0
     eps_y: -0.01
     eps_z: 0.0
 

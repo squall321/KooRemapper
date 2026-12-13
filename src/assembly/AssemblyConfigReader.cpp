@@ -1,8 +1,10 @@
 #include "assembly/AssemblyConfigReader.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "validation/MaterialCardValidator.h"
 #include <fstream>
 #include <sstream>
+#include <map>
 #include <stdexcept>
 #include <algorithm>
 #include <cerrno>
@@ -37,10 +39,10 @@ static int countIndent(const std::string& line) {
     return n;
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-        return s.substr(1, s.size()-2);
-    return s;
+    return yamlDecodeQuotedScalar(s);
 }
 
 // 숫자 하나를 끝까지 읽는다 — 못 읽으면 false(조용히 버리지 않는다 · 단독 contact 의 규칙과 같다)
@@ -60,15 +62,65 @@ static bool caParseInt(const std::string& v, int& out) {
     return true;
 }
 
-// PID 목록: "[1, 2, 3]" 또는 "1 2 3" / "1,2,3"
-static std::vector<int> parsePidList(const std::string& raw) {
+// PID 목록: "[1, 2, 3]" 또는 "1 2 3" / "1,2,3" — 칸마다 정수 전체(사용자 결정 Q3 · 예전엔 `ss >> pid` 가 못 읽는 칸에서 말없이 멈춰
+//   「[1, 2a, 3]」 이 [1, 2] 였다)
+static std::vector<int> parsePidList(const std::string& raw, const std::string& key) {
     std::string s = stripComment(raw);
     for (auto& c : s) if (c == '[' || c == ']' || c == ',') c = ' ';
     std::istringstream ss(s);
     std::vector<int> out;
-    int pid;
-    while (ss >> pid) out.push_back(pid);
+    std::string tok;
+    while (ss >> tok) out.push_back(yamlInt(key, tok));
     return out;
+}
+
+// 파트 칸(loads · boundaries · constraints 의 part) — 값 전체가 정수면 PID, 아니면 파트 이름(사용자 결정 Q3 의 정수 규칙 · 예전엔
+//   std::stoi 가 앞머리 수만 읽어 「10abc」 를 PID 10 으로 읽었다)
+static void readPartRef(const std::string& val, int& pid, std::string& name) {
+    bool ok = false;
+    const long long n = yamlIntegerValue(yamlDecodeQuotedScalar(val), ok);
+    if (ok && n >= INT_MIN && n <= INT_MAX) pid = static_cast<int>(n);
+    else name = val;
+}
+
+// operations[] 항목의 target_pid · target_pids · pids · pid 값을 그 형의 자리에 넣는다 — 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은
+// 함수(parsePidValue). 한 줄 값과 블록 목록(값이 빈 키 아래 「- N」 줄 — 항목마다 [N] 으로 · 2026-12-03)이 같이 쓴다
+static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
+    // Helper lambda: set single PID on the relevant struct
+    auto setSingle = [&](int pid) {
+        if (op.type == AssemblyOperation::REPLACE)       op.replace.targetPid    = pid;
+        else if (op.type == AssemblyOperation::SQUEEZE)  op.squeeze.targetPid    = pid;
+        else if (op.type == AssemblyOperation::RESTACK)  op.restack.targetPid    = pid;
+        else if (op.type == AssemblyOperation::BEND)     op.bend.targetPid       = pid;
+        else if (op.type == AssemblyOperation::INDENT)   op.indent.targetPid     = pid;
+        else if (op.type == AssemblyOperation::FORMSTRAIN) op.formstrain.targetPid = pid;
+        else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPid  = pid;
+        else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPid     = pid;
+        else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPid     = pid;
+        else if (op.type == AssemblyOperation::DISCONNECT) op.disconnect.targetPid = pid;
+        else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPid    = pid;
+        else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPid     = pid;
+        else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPid      = pid;
+        else if (op.type == AssemblyOperation::EXTRACT_SURFACE) op.extractSurface.targetPid = pid;
+        // ★wrap 은 층 목록(안 → 밖)만 든다 — 번호 하나면 그 하나, 목록 표지(-1) · all(0)은 담지 않는다(δ8a M13 · 2026-12-12 — 예전엔 이 함수에
+        //   wrap 이 없고 공통 갈래가 키를 먼저 먹어 설명서 예제 「target_pid: 1」 도 늘 「wrap: no target PIDs specified」 rc 1 이었다)
+        else if (op.type == AssemblyOperation::WRAP && pid > 0) op.wrap.targetPids.assign(1, pid);
+    };
+    // Helper: push to targetPids list on structs that support it
+    auto pushMulti = [&](int pid) {
+        if (op.type == AssemblyOperation::BEND)          op.bend.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::FORMSTRAIN)    op.formstrain.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPids.push_back(pid);
+        else if (op.type == AssemblyOperation::MERGE)   op.merge.pids.push_back(pid);
+        else if (op.type == AssemblyOperation::WRAP)    op.wrap.targetPids.push_back(pid);   // 층 차례 그대로(M13)
+        else setSingle(pid); // ops without multi-pid: use first value
+    };
+    AssemblyConfigReader::parsePidValue(val, setSingle, pushMulti);
 }
 
 AssemblyConfig AssemblyConfigReader::readFile(const std::string& filename) {
@@ -81,8 +133,81 @@ AssemblyConfig AssemblyConfigReader::readFile(const std::string& filename) {
     return readString(buffer.str());
 }
 
+// ★읽다 멈춰도(값 · 필수 키 오류) 그때까지 모은 모르는 키 경고를 남긴다(2026-12-04 · 리뷰) — `sorce:` 오타가 「source 가 없다」 로 멈추면
+//   그 오타를 알리는 D12 경고가 config 와 함께 버려졌다. 부르는 쪽이 lastWarnings() 를 오류보다 먼저 낸다
 AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) {
     AssemblyConfig config;
+    lastWarnings_.clear();
+    try {
+        readInto(yamlContent, config);
+    } catch (...) {
+        lastWarnings_ = config.warnings;
+        throw;
+    }
+    lastWarnings_ = config.warnings;
+    return config;
+}
+
+void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConfig& config) {
+    // ★모르는 키는 경고 한 줄 — rc 는 그대로(2026-12-03 D12 사용자 결정). 예전엔 맨 위 · material · operations[] 항목 · 하위 목록의 모르는 키를
+    //   말없이 건너뛰었다(`frction: 0.2` 는 기본 마찰로 돌았다). 경고는 config.warnings 에 모아 runAssemble 이 낸다.
+    //   operations[] 항목은 형마다 키 표를 따로 두지 않는다 — 이 파일이 견주는 키 글자 전부(어느 형에도 없는 키만 알린다 · 그 형이 안
+    //   쓰는 다른 형의 키는 알리지 못한다). 하위 목록(contacts · loads · boundaries · constraints · materials 규칙 · layers · targets ·
+    //   data_bbox)은 그 목록의 키 표로 본다
+    KooRemapper::YamlKeyGuard topGuard("assemble", {"base_model", "output", "dynamic_relaxation", "dynain_embed", "flatten_includes",
+                                                    "strict_no_write", "operations", "material"});
+    KooRemapper::YamlKeyGuard materialGuard("assemble", {"E", "nu"});
+    KooRemapper::YamlKeyGuard opGuard("assemble", {
+        "base_model", "output", "dynamic_relaxation", "dynain_embed", "flatten_includes", "strict_no_write",
+        "operations", "material", "target_pid", "target_pids", "target_name", "exclude_name", "element_size",
+        "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s",
+        "bbox_scale_t", "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist", "thickness", "num_elements",
+        "nz", "element_type", "title", "name", "pid", "czm_normal", "czm_shear", "material_card", "match",
+        "match_part", "mid", "mat_type", "thermal", "pids", "as_segment", "facing", "slave", "master", "action",
+        "type", "contact_type", "friction", "title_prefix", "scope", "tolerance", "normal_angle", "auto_create",
+        "skip_existing", "subtract_existing", "include", "exclude", "option", "nfls", "sfls", "param", "eraten",
+        "erates", "ct2cn", "k", "frad", "h0", "lmin", "lmax", "ftosa", "chlm", "bc_flag", "bc_flg", "algo", "part",
+        "mode", "value", "select", "curve", "direction", "angle", "set_id", "contact_id", "dof", "dofx", "dofy",
+        "dofz", "dofrx", "dofry", "dofrz", "x_min", "x_max", "y_min", "y_max", "pid_refs", "source_pid", "plane",
+        "source", "dat_file", "dat_top", "dat_bottom", "expression", "detail_flat", "shell_bent", "simple_bent",
+        "prestress", "flip_input_x", "flip_input_y", "flip_input_z", "flip_x", "flip_y", "flip_z", "eps_x", "eps_y",
+        "eps_z", "interface_contact", "drop_height", "pid_start", "layers", "depth", "r1", "r2", "bottom_ratio",
+        "stress", "shell_thickness", "shape", "points", "min_curvature", "elform", "ratio", "target_elform",
+        "cohesive_part_id", "failure_strain", "face", "output_pid", "mid_surface", "midsurface", "targets",
+        "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "finite_strain",
+        "outside_behavior", "debug", "debug_prefix", "data_bbox", "offset_direction", "thickness_formula",
+        "num_layers", "use_local_normals", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin",
+        "bbox_zmax", "node_id_min", "node_id_max", "element_id_min", "element_id_max", "connection_mode",
+        "czm_part_id", "czm_mid", "prestress_mode", "inner_offset", "outer_offset", "new_pid", "new_secid",
+        "new_mid", "part_title", "shell_offset", "czm_material_card", "material_cards", "bundle", "mids", "swap_all",
+        "loads", "contacts", "actions", "boundaries", "constraints", "rbe", "axis", "tension", "center", "dynain",
+        "lx", "ly", "lz", "nx", "ny", "rho", "E", "nu", "secid", "endtime", "tssfac", "dt2ms", "hgen", "rwen",
+        "slnten", "rylen", "ihq", "qh", "q1", "q2", "bulk_type", "energy", "preset", "dt", "dt_plot", "dt_thdt",
+        "extent", "neiph", "radius", "faces", "angle_min", "angle_max", "fix_jacobian", "smooth_iter", "database",
+        "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz",
+        "damping_freq_hz", "damping_preset", "materials", "PR", "RHO", "radius_scale", "num_circum_nodes",
+        "inner_radius_ratio", "axis_direction", "z_tolerance", "r_tolerance", "head_offset_r", "head_thickness",
+        "head_position", "dt_target", "cdamp", "fhigh_ratio", "divisions", "method", "tol", "keywords", "config",
+        "node_id_offset", "elem_id_offset", "use_include"});
+    KooRemapper::YamlKeyGuard igaTargetGuard("assemble", {"target_pid", "target_pids", "target_name", "exclude_name", "element_size",
+        "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s", "bbox_scale_t",
+        "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist"});
+    KooRemapper::YamlKeyGuard layerGuard("assemble", {"thickness", "num_elements", "nz", "element_type", "title", "name", "pid",
+        "czm_normal", "czm_shear", "material_card"});
+    KooRemapper::YamlKeyGuard matdbRuleGuard("assemble", {"match", "match_part", "mid", "mat_type", "thermal"});
+    KooRemapper::YamlKeyGuard contactGuard("assemble", {"pid", "pids", "as_segment", "facing", "slave", "master", "action", "type",
+        "contact_type", "friction", "title", "title_prefix", "scope", "tolerance", "normal_angle", "auto_create", "skip_existing",
+        "subtract_existing", "include", "exclude", "option", "nfls", "sfls", "param", "eraten", "erates", "ct2cn", "k", "frad", "h0",
+        "lmin", "lmax", "ftosa", "chlm", "bc_flag", "bc_flg", "algo"});
+    KooRemapper::YamlKeyGuard loadGuard("assemble", {"part", "mode", "value", "select", "curve", "direction", "angle", "set_id",
+        "contact_id"});
+    KooRemapper::YamlKeyGuard boundaryGuard("assemble", {"part", "dof", "select", "angle", "set_id", "dofx", "dofy", "dofz",
+        "dofrx", "dofry", "dofrz", "direction"});
+    KooRemapper::YamlKeyGuard rbeGuard("assemble", {"part", "select", "type", "mode", "angle", "direction"});
+    KooRemapper::YamlKeyGuard dataBboxGuard("assemble", {"x_min", "x_max", "y_min", "y_max"});
+    auto warnKey = [&](KooRemapper::YamlKeyGuard& g, const std::string& key, const std::string& where) {
+        if (auto m = g.check(key, where); !m.empty()) config.warnings.push_back(m);
+    };
 
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::istringstream tabStream(yamlContent);
@@ -92,16 +217,24 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     }
 
     // Collect all lines first (needed for multi-line block lookahead)
+    // ★논리 줄로 모은다(2026-12-04 · YamlLogicalLines.h) — 여러 줄 흐름 목록 · 접힌 평문 · 접힌 따옴표를 한 줄로 잇고, 카드 키가 아닌
+    //   블록 스칼라('notes: |')는 한 줄 따옴표 값으로 바꾼다(내용 줄을 키로 읽지 않는다). 카드 블록은 줄째 그대로 — 아래 카드 규칙이 읽는다.
+    //   이을 수 없는 꼴 · 경로 · 제목 키의 제어 문자는 여기서 rc 1(탭 검사와 같은 자리)
     std::vector<std::string> lines;
     {
+        std::vector<std::string> raw;
         std::istringstream stream(yamlContent);
         std::string line;
         while (std::getline(stream, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            lines.push_back(line);
+            raw.push_back(line);
         }
         // 윈도우 편집기가 붙인 BOM 이 첫 키('base_model')를 망가뜨려 'base_model not specified' 였다
-        if (!lines.empty()) KooRemapper::yamlStripBOM(lines[0]);
+        if (!raw.empty()) KooRemapper::yamlStripBOM(raw[0]);
+        std::vector<int> lineOf;
+        std::string why;
+        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys()))
+            throw std::runtime_error(KooRemapper::yamlTabIndentMessage("assemble", why));
     }
 
     enum class Section { NONE, OPERATIONS, MATERIAL };
@@ -150,6 +283,10 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
     bool inRbeItem = false;
     int rbeListKeyIndent = 0;
     int pendingOpDashIndent = -1;   // '-' 만 있는 줄로 연 operations 항목 — 키는 다음 줄부터다
+    int opPidBlockIndent = -1;      // 값이 빈 target_pid(s) 키의 열 — 그 아래 「- N」 줄이 블록 목록이다(2026-12-03)
+    std::string opPidBlockKey;      // 그 키 이름(오류 글에 쓴다)
+    std::map<size_t, std::string> opPidKeySeen;   // operations[] 항목마다 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(리뷰 8)
+    std::set<std::string> topOnlyWarned;          // 항목 안에 둔 맨 위 키 — 키마다 한 번 알린다
 
     // 카드류 키(material_card·czm_material_card·material_cards 항목)의 값을 한 규칙으로 읽는다.
     // 예전엔 val == "|" 정확 비교라 '|-' '|+' '>' '|2' 와 따옴표 스칼라가 else 로 빠져 그 값 한 줄이
@@ -331,6 +468,26 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
         if (trimmed.empty() || trimmed[0] == '#') continue;
 
+        // ★op 항목의 target_pid(s) 블록 목록 — 값이 빈 키 아래 「- N」 줄(2026-12-03 · 사용자 결정 「모두 읽게」 · elform 카탈로그가
+        //   약속한 꼴). 예전엔 이 줄을 operations 항목 첫 줄로 보아 버려 목록이 비었고(-1 · 빈 목록) 경고도 없었다. 항목마다 [N] 으로
+        //   같은 값 규칙(N · N-M)에 넘긴다 — 숫자가 아닌 항목은 한 줄 목록처럼 건너뛴다. 키 열보다 얕거나 ':' 가 있는 줄에서 끝난다
+        if (opPidBlockIndent >= 0) {
+            if (trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ') && indent >= opPidBlockIndent &&
+                !config.operations.empty()) {
+                const std::string v = stripQuotes(trim(stripComment(trimmed.substr(1))));
+                if (!v.empty() && v.find(':') == std::string::npos) {
+                    // 못 읽는 칸은 rc 1(2026-12-04 · 리뷰 6) — 예전엔 catch(...) 가 먹어 목록이 빈 채 모든 파트였다
+                    try { readOpPidValue(config.operations.back(), "[" + v + "]"); }
+                    catch (const std::exception& e) {
+                        throw std::runtime_error("Operation " + std::to_string(config.operations.size()) + ": " + opPidBlockKey +
+                                                 " 값 — " + e.what() + " — N · N-M · [N, …] · all 만 받는다");
+                    }
+                    continue;
+                }
+            }
+            opPidBlockIndent = -1;
+        }
+
         // 'operations:' 아래 항목 대시를 열 0 에 쓰는 것도 YAML 에서 합법이다. 예전엔 열 0 줄을 무조건
         // 최상위 키로 보고 '- type: quad8' 을 키 '- type' 으로 버려 'No operations defined' 로 끝났고,
         // 단독 명령이 안내하는 'assemble <파일>' 도 그래서 함께 실패했다.
@@ -358,16 +515,25 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 } else if (key == "output") {
                     config.output = val;
                     section = Section::NONE;
-                } else if (key == "dynamic_relaxation") {
-                    config.dynamicRelaxation = (val == "true" || val == "yes" || val == "1");
-                    section = Section::NONE;
-                } else if (key == "dynain_embed") {
-                    config.dynainEmbed = (val == "true" || val == "yes" || val == "1");
+                } else if (key == "dynamic_relaxation" || key == "dynain_embed") {
+                    // 참 · 거짓은 공통 규칙(yamlBoolValue — True · TRUE · on 도 참)으로 읽는다(2026-12-04). 예전엔 소문자
+                    // true · yes · 1 만 참이라 PyYAML 이 참으로 읽는 'dynain_embed: True' 를 조용히 거짓으로 읽었다
+                    bool ok = true;
+                    const bool on = KooRemapper::yamlBoolValue(val, ok);
+                    if (!ok) throw std::runtime_error(key + " 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
+                    if (key == "dynamic_relaxation") config.dynamicRelaxation = on;
+                    else config.dynainEmbed = on;
                     section = Section::NONE;
                 } else if (key == "flatten_includes") {
                     bool ok = true;
                     config.flattenIncludes = KooRemapper::yamlBoolValue(val, ok);
                     if (!ok) throw std::runtime_error("flatten_includes 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
+                    section = Section::NONE;
+                } else if (key == "strict_no_write") {
+                    // `--strict-no-write` 의 YAML 꼴(2026-12-03 D18) — 참 · 거짓 말고는 거절(오타를 조용히 거짓으로 읽지 않는다)
+                    bool ok = true;
+                    config.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+                    if (!ok) throw std::runtime_error("strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
                     section = Section::NONE;
                 } else if (key == "operations") {
                     section = Section::OPERATIONS;
@@ -378,6 +544,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 } else {
                     // 모르는 최상위 키(notes·tags·version 등)도 앞 블록을 닫는다 — 예전엔 section 이
                     // OPERATIONS 로 남아, operations 가 끝난 뒤 열 0 의 '- ' 줄이 유령 operation 으로 실행됐다
+                    warnKey(topGuard, key, "");   // D12 — 경고 한 줄(rc 그대로)
                     section = Section::NONE;
                     inOperationItem = false;
                 }
@@ -413,11 +580,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
                     if (!config.operations.empty() &&
                         config.operations.back().type == AssemblyOperation::IGA) {
+                        warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
                         IGATargetConfig tgt;
                         if (key == "target_pid") {
-                            try { tgt.targetPid = std::stoi(val); } catch (...) {}
+                            tgt.targetPid = yamlInt("target_pid", val);
                         } else if (key == "target_pids") {
-                            tgt.targetPids = parsePidList(val);
+                            tgt.targetPids = parsePidList(val, "target_pids");
                         } else if (key == "target_name") {
                             tgt.targetName = stripQuotes(val);
                         } else if (key == "exclude_name") {
@@ -439,31 +607,30 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
                     auto& tgt = config.operations.back().iga.targets.back();
+                    warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
                     // String fields handled outside the try (std::stoi would throw)
                     if (key == "target_name") { tgt.targetName = stripQuotes(val); continue; }
                     if (key == "exclude_name") { tgt.excludeName = stripQuotes(val); continue; }
-                    if (key == "target_pids") { tgt.targetPids = parsePidList(val); continue; }
-                    try {
-                        if (key == "target_pid") tgt.targetPid = std::stoi(val);
-                        else if (key == "element_size") tgt.elementSize = std::stod(val);
-                        else if (key == "element_size_r") tgt.elementSizeR = std::stod(val);
-                        else if (key == "element_size_s") tgt.elementSizeS = std::stod(val);
-                        else if (key == "element_size_t") tgt.elementSizeT = std::stod(val);
-                        else if (key == "offset") tgt.offset = std::stod(val);
-                        else if (key == "bbox_scale") tgt.bboxScale = std::stod(val);
-                        else if (key == "bbox_scale_r") tgt.bboxScaleR = std::stod(val);
-                        else if (key == "bbox_scale_s") tgt.bboxScaleS = std::stod(val);
-                        else if (key == "bbox_scale_t") tgt.bboxScaleT = std::stod(val);
-                        else if (key == "ir") tgt.ir = std::stoi(val);
-                        else if (key == "styp") tgt.styp = std::stoi(val);
-                        else if (key == "tollg") tgt.tollg = std::stod(val);
-                        else if (key == "pr") tgt.pr = std::stoi(val);
-                        else if (key == "ps") tgt.ps = std::stoi(val);
-                        else if (key == "pt") tgt.pt = std::stoi(val);
-                        else if (key == "nisr") tgt.nisr = std::stoi(val);
-                        else if (key == "niss") tgt.niss = std::stoi(val);
-                        else if (key == "nist") tgt.nist = std::stoi(val);
-                    } catch (...) {}
+                    if (key == "target_pids") { tgt.targetPids = parsePidList(val, "target_pids"); continue; }
+                    if (key == "target_pid") tgt.targetPid = yamlInt("target_pid", val);
+                    else if (key == "element_size") tgt.elementSize = yamlReal("element_size", val);
+                    else if (key == "element_size_r") tgt.elementSizeR = yamlReal("element_size_r", val);
+                    else if (key == "element_size_s") tgt.elementSizeS = yamlReal("element_size_s", val);
+                    else if (key == "element_size_t") tgt.elementSizeT = yamlReal("element_size_t", val);
+                    else if (key == "offset") tgt.offset = yamlReal("offset", val);
+                    else if (key == "bbox_scale") tgt.bboxScale = yamlReal("bbox_scale", val);
+                    else if (key == "bbox_scale_r") tgt.bboxScaleR = yamlReal("bbox_scale_r", val);
+                    else if (key == "bbox_scale_s") tgt.bboxScaleS = yamlReal("bbox_scale_s", val);
+                    else if (key == "bbox_scale_t") tgt.bboxScaleT = yamlReal("bbox_scale_t", val);
+                    else if (key == "ir") tgt.ir = yamlInt("ir", val);
+                    else if (key == "styp") tgt.styp = yamlInt("styp", val);
+                    else if (key == "tollg") tgt.tollg = yamlReal("tollg", val);
+                    else if (key == "pr") tgt.pr = yamlInt("pr", val);
+                    else if (key == "ps") tgt.ps = yamlInt("ps", val);
+                    else if (key == "pt") tgt.pt = yamlInt("pt", val);
+                    else if (key == "nisr") tgt.nisr = yamlInt("nisr", val);
+                    else if (key == "niss") tgt.niss = yamlInt("niss", val);
+                    else if (key == "nist") tgt.nist = yamlInt("nist", val);
                     continue;
                 }
             }
@@ -513,20 +680,21 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         config.operations.back().type == AssemblyOperation::RESTACK &&
                         !config.operations.back().restack.layers.empty()) {
                         auto& layer = config.operations.back().restack.layers.back();
+                        warnKey(layerGuard, key, "layers[] 항목");   // D12
                         if (key == "thickness") {
-                            try { layer.thickness = std::stod(val); } catch (...) {}
+                            layer.thickness = yamlReal("thickness", val);
                         } else if (key == "num_elements" || key == "nz") {
-                            try { layer.numElements = std::stoi(val); } catch (...) {}
+                            layer.numElements = yamlInt(key, val);
                         } else if (key == "element_type") {
                             layer.elementType = val;
                         } else if (key == "title" || key == "name") {
                             layer.title = val;
                         } else if (key == "pid") {
-                            try { layer.pid = std::stoi(val); } catch (...) {}
+                            layer.pid = yamlInt("pid", val);
                         } else if (key == "czm_normal") {
-                            try { layer.czmNormal = std::stod(val); } catch (...) {}
+                            layer.czmNormal = yamlReal("czm_normal", val);
                         } else if (key == "czm_shear") {
-                            try { layer.czmShear = std::stod(val); } catch (...) {}
+                            layer.czmShear = yamlReal("czm_shear", val);
                         } else if (key == "material_card") {
                             layer.materialCard = readCardValue("material_card", rawVal, keyCol, li,
                                                                MaterialCardTarget::RESTACK_LAYER);
@@ -546,10 +714,11 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
                     if (!config.operations.empty() &&
                         config.operations.back().type == AssemblyOperation::MATDB) {
+                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
                         MatdbMaterialRule rule;
                         if (key == "match") rule.match = stripQuotes(val);
                         else if (key == "match_part") rule.matchPart = stripQuotes(val);
-                        else if (key == "mid") { try { rule.mid = std::stoi(val); } catch (...) {} }
+                        else if (key == "mid") { rule.mid = yamlInt("mid", val); }
                         config.operations.back().matdb.rules.push_back(rule);
                         inMatdbRuleItem = true;
                     }
@@ -568,9 +737,10 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         config.operations.back().type == AssemblyOperation::MATDB &&
                         !config.operations.back().matdb.rules.empty()) {
                         auto& rule = config.operations.back().matdb.rules.back();
+                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
                         if (key == "match") rule.match = stripQuotes(val);
                         else if (key == "match_part") rule.matchPart = stripQuotes(val);
-                        else if (key == "mid") { try { rule.mid = std::stoi(val); } catch (...) {} }
+                        else if (key == "mid") { rule.mid = yamlInt("mid", val); }
                         else if (key == "mat_type") rule.matType = stripQuotes(val);
                         else if (key == "thermal") {
                             if (val == "false" || val == "no" || val == "0") rule.thermalOverride = 0;
@@ -588,23 +758,18 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
             }
 
             // --- Load cases curve points: "        - [0.0, 1.0]" ---
-            if (inLoadCurveList && indent > loadCurveKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
+            // 값 없는 대시 줄(「-」 하나)도 항목이다 — 수 목록 규칙이 rc 1 로 알린다(2026-12-13 결정 · 예전엔 그 줄을 지나쳐 점이 빠졌다)
+            if (inLoadCurveList && indent > loadCurveKeyIndent && trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ')) {
                 // 주석을 떼지 않아 '- [0.0, 0.0]   # 주석' 점이 ']' 로 끝나지 않는다며 빠졌다
-                std::string rest = trim(stripComment(trimmed.substr(2)));
-                if (!rest.empty() && rest.front() == '[' && rest.back() == ']') {
-                    rest = rest.substr(1, rest.size()-2);
-                    size_t comma = rest.find(',');
-                    if (comma != std::string::npos &&
-                        !config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::LOAD &&
-                        !config.operations.back().load.loads.empty()) {
-                        LoadCurvePoint pt;
-                        try {
-                            pt.time = std::stod(trim(rest.substr(0, comma)));
-                            pt.value = std::stod(trim(rest.substr(comma+1)));
-                            config.operations.back().load.loads.back().curve.push_back(pt);
-                        } catch(...) {}
-                    }
+                std::string rest = trim(stripComment(trimmed.substr(std::min<size_t>(2, trimmed.size()))));
+                // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 예전엔 그 점을 말없이 버렸다)
+                const std::vector<double> tv = yamlRealList("curve", rest, 2);
+                if (!config.operations.empty() && config.operations.back().type == AssemblyOperation::LOAD &&
+                    !config.operations.back().load.loads.empty()) {
+                    LoadCurvePoint pt;
+                    pt.time = tv[0];
+                    pt.value = tv[1];
+                    config.operations.back().load.loads.back().curve.push_back(pt);
                 }
                 continue;
             }
@@ -650,6 +815,7 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     // contact·load·boundary·rbe 목록 값은 예전엔 주석을 떼지 않아 '- action: create   # 주석' 을 모르는 action 으로 봤다
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& cact = config.operations.back().contact.actions.back();
+                    warnKey(contactGuard, key, "contacts[] 항목");   // D12
                     auto bad = [&](bool integer) {
                         return std::runtime_error("[contact] '" + key + ": " + val + "' — " + (integer ? "정수" : "수") +
                                                   "로 읽을 수 없다");
@@ -729,16 +895,14 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     else if (key == "auto_create") cact.autoCreate = truthy(val);
                     else if (key == "skip_existing") cact.skipExisting = val;
                     else if (key == "subtract_existing") cact.subtractExisting = truthy(val);
+                    // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
+                    //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)
                     else if (key == "include" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        while (std::getline(iss, tok, ',')) cact.includeKeys.push_back(trim(tok));
+                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
+                            cact.includeKeys.push_back(tok);
                     } else if (key == "exclude" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        while (std::getline(iss, tok, ',')) cact.excludeKeys.push_back(trim(tok));
+                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
+                            cact.excludeKeys.push_back(tok);
                     }
                     // 필수 카드(TIEBREAK Card 4 · THRM 1) — 단독 contact 와 같은 키 · 같은 규칙(ct_applyMandatory, 10-24)
                     else if (key == "option") oint(cact.card.option);
@@ -771,23 +935,15 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
             // --- Load cases list items: "      - part: 3" ---
             if (inLoadCasesList && !inLoadCurveList && indent > loadCasesKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::LOAD) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    LoadCase lcase;
-                    if (key == "part") {
-                        try { lcase.pid = std::stoi(val); } catch(...) { lcase.partName = val; }
-                    } else if (key == "mode") lcase.mode = val;
-                    else if (key == "value") { try { lcase.value = std::stod(val); } catch(...) {} }
-                    else if (key == "select") lcase.select = val;
-                    config.operations.back().load.loads.push_back(lcase);
-                    inLoadCaseItem = true;
-                    inLoadCurveList = false;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::LOAD)
+                    continue;
+                config.operations.back().load.loads.push_back(LoadCase());
+                inLoadCaseItem = true;
+                inLoadCurveList = false;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · mode · value · select 만 읽어 첫 줄에 둔 direction ·
+                //   angle · set_id · contact_id · curve 를 말없이 버렸다. 층(layers)과 같은 꼴로 아래 하위 키 처리로 넘긴다
+                trimmed = afterDash;
             }
 
             // --- Load case item sub-keys ---
@@ -800,27 +956,22 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& lcase = config.operations.back().load.loads.back();
+                    warnKey(loadGuard, key, "loads[] 항목");   // D12
 
                     if (key == "curve") {
                         inLoadCurveList = true;
                         loadCurveKeyIndent = indent;
-                    } else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            try { lcase.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                            di++;
-                        }
+                    } else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) lcase.direction[di] = d[di];
                     } else if (key == "part") {
-                        try { lcase.pid = std::stoi(val); } catch(...) { lcase.partName = val; }
+                        readPartRef(val, lcase.pid, lcase.partName);
                     } else if (key == "mode") lcase.mode = val;
-                    else if (key == "value") { try { lcase.value = std::stod(val); } catch(...) {} }
+                    else if (key == "value") { lcase.value = yamlReal("value", val); }
                     else if (key == "select") lcase.select = val;
-                    else if (key == "angle") { try { lcase.angle = std::stod(val); } catch(...) {} }
-                    else if (key == "set_id") { try { lcase.setId = std::stoi(val); } catch(...) {} }
-                    else if (key == "contact_id") { try { lcase.contactId = std::stoi(val); } catch(...) {} }
+                    else if (key == "angle") { lcase.angle = yamlReal("angle", val); }
+                    else if (key == "set_id") { lcase.setId = yamlInt("set_id", val); }
+                    else if (key == "contact_id") { lcase.contactId = yamlInt("contact_id", val); }
                     continue;
                 }
             }
@@ -835,21 +986,14 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
             // --- Boundary list items: "      - part: 3" ---
             if (inBoundaryList && indent > boundaryListKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::BOUNDARY) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    BoundaryCase bcase;
-                    if (key == "part") {
-                        try { bcase.pid = std::stoi(val); } catch(...) { bcase.partName = val; }
-                    } else if (key == "dof") bcase.dof = val;
-                    else if (key == "select") bcase.select = val;
-                    config.operations.back().boundary.boundaries.push_back(bcase);
-                    inBoundaryItem = true;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::BOUNDARY)
+                    continue;
+                config.operations.back().boundary.boundaries.push_back(BoundaryCase());
+                inBoundaryItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · dof · select 만 읽어 첫 줄의 direction · angle ·
+                //   set_id · dofx … 를 말없이 버렸다(direction 이 영벡터인 채 면을 골랐다)
+                trimmed = afterDash;
             }
 
             // --- Boundary item sub-keys ---
@@ -862,28 +1006,23 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& bcase = config.operations.back().boundary.boundaries.back();
+                    warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
 
                     if (key == "part") {
-                        try { bcase.pid = std::stoi(val); } catch(...) { bcase.partName = val; }
+                        readPartRef(val, bcase.pid, bcase.partName);
                     } else if (key == "dof") bcase.dof = val;
                     else if (key == "select") bcase.select = val;
-                    else if (key == "angle") { try { bcase.angle = std::stod(val); } catch(...) {} }
-                    else if (key == "set_id") { try { bcase.setId = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofx") { try { bcase.dofx = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofy") { try { bcase.dofy = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofz") { try { bcase.dofz = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofrx") { try { bcase.dofrx = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofry") { try { bcase.dofry = std::stoi(val); } catch(...) {} }
-                    else if (key == "dofrz") { try { bcase.dofrz = std::stoi(val); } catch(...) {} }
-                    else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            try { bcase.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                            di++;
-                        }
+                    else if (key == "angle") { bcase.angle = yamlReal("angle", val); }
+                    else if (key == "set_id") { bcase.setId = yamlInt("set_id", val); }
+                    else if (key == "dofx") { bcase.dofx = yamlInt("dofx", val); }
+                    else if (key == "dofy") { bcase.dofy = yamlInt("dofy", val); }
+                    else if (key == "dofz") { bcase.dofz = yamlInt("dofz", val); }
+                    else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); }
+                    else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); }
+                    else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); }
+                    else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) bcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -898,22 +1037,14 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
             // --- RBE list items: "      - part: 9" ---
             if (inRbeList && indent > rbeListKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos &&
-                    !config.operations.empty() &&
-                    config.operations.back().type == AssemblyOperation::RBE) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = stripQuotes(trim(stripComment(afterDash.substr(colonPos + 1))));
-                    RbeCase rcase;
-                    if (key == "part") {
-                        try { rcase.pid = std::stoi(val); } catch(...) { rcase.partName = val; }
-                    } else if (key == "select") rcase.select = val;
-                    else if (key == "type") rcase.type = val;
-                    else if (key == "mode") rcase.mode = val;
-                    config.operations.back().rbe.constraints.push_back(rcase);
-                    inRbeItem = true;
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::RBE)
+                    continue;
+                config.operations.back().rbe.constraints.push_back(RbeCase());
+                inRbeItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · select · type · mode 만 읽어 첫 줄의 direction ·
+                //   angle 을 말없이 버렸다
+                trimmed = afterDash;
             }
 
             // --- RBE item sub-keys ---
@@ -926,22 +1057,17 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& rcase = config.operations.back().rbe.constraints.back();
+                    warnKey(rbeGuard, key, "constraints[] 항목");   // D12
 
                     if (key == "part") {
-                        try { rcase.pid = std::stoi(val); } catch(...) { rcase.partName = val; }
+                        readPartRef(val, rcase.pid, rcase.partName);
                     } else if (key == "select") rcase.select = val;
                     else if (key == "type") rcase.type = val;
                     else if (key == "mode") rcase.mode = val;
-                    else if (key == "angle") { try { rcase.angle = std::stod(val); } catch(...) {} }
-                    else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        std::string inner = val.substr(1, val.size()-2);
-                        std::istringstream iss(inner);
-                        std::string tok;
-                        int di = 0;
-                        while (std::getline(iss, tok, ',') && di < 3) {
-                            try { rcase.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                            di++;
-                        }
+                    else if (key == "angle") { rcase.angle = yamlReal("angle", val); }
+                    else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                        const std::vector<double> d = yamlRealList("direction", val, 3);
+                        for (int di = 0; di < 3; ++di) rcase.direction[di] = d[di];
                     }
                     continue;
                 }
@@ -1089,21 +1215,11 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
             // --- Indent shape points list: "        - [20, 15]" ---
             if (inPointsList && !config.operations.empty() &&
                 config.operations.back().type == AssemblyOperation::INDENT) {
-                if (trimmed[0] == '-' && trimmed.size() >= 2) {
-                    // Parse "- [x, y]" format
-                    std::string after = trim(trimmed.substr(1));
-                    // Strip brackets
-                    if (!after.empty() && after.front() == '[') after = after.substr(1);
-                    if (!after.empty() && after.back() == ']') after.pop_back();
-                    // Split by comma
-                    size_t commaPos = after.find(',');
-                    if (commaPos != std::string::npos) {
-                        try {
-                            double x1 = std::stod(trim(after.substr(0, commaPos)));
-                            double x2 = std::stod(trim(after.substr(commaPos + 1)));
-                            config.operations.back().indent.points.push_back({x1, x2});
-                        } catch (...) {}
-                    }
+                if (trimmed[0] == '-') {   // 값 없는 대시 줄(「-」 하나)도 항목(2026-12-13 결정 — rc 1)
+                    // "- [x, y]" — 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 괄호 없는 「- 2, 9」 · 원소 수가 틀리면 rc 1 · 예전엔 괄호를 빼도 받고
+                    //   쉼표가 없으면 그 점을 말없이 버렸다) · 뒤 주석은 뗀다(Q3)
+                    const std::vector<double> xy = yamlRealList("points", trim(stripComment(trimmed.substr(1))), 2);
+                    config.operations.back().indent.points.push_back({xy[0], xy[1]});
                     continue;
                 }
                 // Not a list item → end of points list
@@ -1122,12 +1238,11 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         std::string key = trim(trimmed.substr(0, colonPos));
                         std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
                         auto& wp = config.operations.back().warpage;
-                        try {
-                            if (key == "x_min") wp.dataBboxXmin = std::stod(val);
-                            else if (key == "x_max") wp.dataBboxXmax = std::stod(val);
-                            else if (key == "y_min") wp.dataBboxYmin = std::stod(val);
-                            else if (key == "y_max") wp.dataBboxYmax = std::stod(val);
-                        } catch (...) {}
+                        warnKey(dataBboxGuard, key, "data_bbox 아래");   // D12
+                        if (key == "x_min") wp.dataBboxXmin = yamlReal("x_min", val);
+                        else if (key == "x_max") wp.dataBboxXmax = yamlReal("x_max", val);
+                        else if (key == "y_min") wp.dataBboxYmin = yamlReal("y_min", val);
+                        else if (key == "y_max") wp.dataBboxYmax = yamlReal("y_max", val);
                     }
                     continue;  // Skip normal processing for data_bbox sub-keys
                 }
@@ -1144,6 +1259,15 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                     std::string opRawVal = trim(trimmed.substr(colonPos + 1));
 
                     auto& op = config.operations.back();
+                    warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
+                    // ★맨 위에서만 읽는 키(2026-12-04 · 리뷰 — `strict_no_write: true` 를 항목 안에 두면 아는 키라 경고도 없이 버려졌다).
+                    //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로 · 사용자 결정 2026-12-04 「경고만」 — 글에 「맨 위로 옮겨라」).
+                    //   base_model · dynamic_relaxation · dynain_embed ·
+                    //   flatten_includes 도 같은 처지라 같이 알린다
+                    if ((key == "strict_no_write" || key == "base_model" || key == "dynamic_relaxation" || key == "dynain_embed" ||
+                         key == "flatten_includes") && topOnlyWarned.insert(key).second)
+                        config.warnings.push_back("[assemble] 맨 위 키 " + key + " 는 operations[] 항목 안에서 읽지 않는다 — 맨 위로 "
+                                                  "옮겨라(지금은 쓰지 않았다)");
                     try {
                         if (key == "target_pid" ||
                             key == "target_pids" ||
@@ -1157,89 +1281,27 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                              op.type != AssemblyOperation::MATDB &&
                              op.type != AssemblyOperation::CONTROL &&
                              op.type != AssemblyOperation::GENERATE)) {
-                            // Helper lambda: set single PID on the relevant struct
-                            auto setSingle = [&](int pid) {
-                                if (op.type == AssemblyOperation::REPLACE)       op.replace.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::SQUEEZE)  op.squeeze.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::RESTACK)  op.restack.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::BEND)     op.bend.targetPid       = pid;
-                                else if (op.type == AssemblyOperation::INDENT)   op.indent.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::FORMSTRAIN) op.formstrain.targetPid = pid;
-                                else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPid  = pid;
-                                else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::DISCONNECT) op.disconnect.targetPid = pid;
-                                else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPid    = pid;
-                                else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPid     = pid;
-                                else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPid      = pid;
-                                else if (op.type == AssemblyOperation::EXTRACT_SURFACE) op.extractSurface.targetPid = pid;
-                            };
-                            // Helper: push to targetPids list on structs that support it
-                            auto pushMulti = [&](int pid) {
-                                if (op.type == AssemblyOperation::BEND)          op.bend.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::FORMSTRAIN)    op.formstrain.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::TET10_CONVERT) op.tet10.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::REFINE)   op.refine.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::ELFORM)   op.elform.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::WARPAGE)  op.warpage.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::FILLET)   op.fillet.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPids.push_back(pid);
-                                else if (op.type == AssemblyOperation::MERGE)   op.merge.pids.push_back(pid);
-                                else setSingle(pid); // ops without multi-pid: use first value
-                            };
-
-                            std::string v = val;
-                            // Normalize case for "all"
-                            std::string vl = v;
-                            for (auto& c : vl) c = (char)tolower((unsigned char)c);
-
-                            // Helper: expand a single token that may be "N", "N-M" range
-                            auto expandToken = [](const std::string& tok, std::vector<int>& out) {
-                                size_t a = tok.find_first_not_of(" \t");
-                                if (a == std::string::npos) return;
-                                std::string s = tok.substr(a);
-                                // Trim trailing whitespace
-                                size_t b = s.find_last_not_of(" \t");
-                                if (b != std::string::npos) s = s.substr(0, b + 1);
-                                // Check for range: "N-M"
-                                size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
-                                if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
-                                    int lo = std::stoi(s.substr(0, dash));
-                                    int hi = std::stoi(s.substr(dash + 1));
-                                    if (lo > hi) std::swap(lo, hi);
-                                    for (int p = lo; p <= hi; ++p) out.push_back(p);
-                                } else {
-                                    out.push_back(std::stoi(s));
-                                }
-                            };
-
-                            if (vl == "all") {
-                                setSingle(0);  // 0 = all
-                            } else if (!v.empty() && v.front() == '[') {
-                                // List: [1, 2, 3] or [1-3, 5, 7-9]
-                                std::string inner = v.substr(1, v.size() - 2);
-                                std::istringstream ss(inner);
-                                std::string tok;
-                                bool first = true;
-                                while (std::getline(ss, tok, ',')) {
-                                    std::vector<int> pids;
-                                    expandToken(tok, pids);
-                                    for (int pid : pids) {
-                                        if (first) { setSingle(-1); first = false; }
-                                        pushMulti(pid);
-                                    }
-                                }
-                            } else {
-                                // Single value or range: "3" or "1-5"
-                                std::vector<int> pids;
-                                expandToken(v, pids);
-                                if (pids.size() == 1) {
-                                    setSingle(pids[0]);
-                                } else {
-                                    setSingle(-1);
-                                    for (int pid : pids) pushMulti(pid);
-                                }
+                            // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue(readOpPidValue).
+                            // ★못 읽는 값은 rc 1(2026-12-04 · 리뷰 6) — 예전엔 둘레의 catch(...) 가 먹어 목록이 빈 채 모든 파트였다.
+                            //   다음 줄 처리 전에 던진다(cardError — 이 분기는 catch(...) 안이다)
+                            const size_t opIdx = config.operations.size();
+                            if (key == "target_pid" || key == "target_pids") {
+                                // ★target_pid 와 target_pids 를 함께 주면 rc 1(리뷰 8) — 예전엔 뒤 키가 앞 키를 말없이 지웠다
+                                //   (설명서 · 도움말은 「target_pid 하나 | target_pids 목록」 둘 중 하나로 적는다)
+                                auto seenIt = opPidKeySeen.find(opIdx);
+                                if (seenIt != opPidKeySeen.end() && seenIt->second != key && cardError.empty())
+                                    cardError = "Operation " + std::to_string(opIdx) + ": target_pid 와 target_pids 를 함께 줬다 — "
+                                                "하나만 적어라(여러 파트면 target_pids: [a, b])";
+                                opPidKeySeen.emplace(opIdx, key);
                             }
+                            try { readOpPidValue(op, val); }
+                            catch (const std::exception& e) {
+                                if (cardError.empty())
+                                    cardError = "Operation " + std::to_string(opIdx) + ": " + key + " 값 '" + val + "' — " + e.what() +
+                                                " — N · N-M · [N, …] · all 만 받는다";
+                            }
+                            // 값이 비면 아래 「- N」 줄이 블록 목록이다 — 다음 줄부터 항목마다 읽는다(2026-12-03)
+                            if (val.empty()) { opPidBlockIndent = indent; opPidBlockKey = key; }
                         } else if (key == "pid_refs") {
                             // 연산 공통 키 — 여기서 읽어 restack/merge 쪽으로 내려 준다.
                             // 예전엔 읽는 자리가 아예 없어 기본 strict 가 강제됐고,
@@ -1248,8 +1310,9 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             parsePidRefPolicy(val, op.pidRefs);
                             op.restack.pidRefs = val;       // ModelAssembler 가 읽는 자리
                             op.merge.pidRefs = val;
+                            op.fillet.pidRefs = val;        // fillet 새 파트의 원 PID 참조(G5 · 2026-12-05)
                         } else if (key == "source_pid") {
-                            int pid = std::stoi(val);
+                            int pid = yamlInt("source_pid", val);
                             if (op.type == AssemblyOperation::OFFSET) {
                                 op.offset.sourcePid = pid;
                             }
@@ -1285,18 +1348,22 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             else if (key == "flip_y")       op.replace.flipY      = boolVal(val);
                             else if (key == "flip_z")       op.replace.flipZ      = boolVal(val);
                         } else if (op.type == AssemblyOperation::SQUEEZE) {
-                            if (key == "eps_x") op.squeeze.eps_x = std::stod(val);
-                            else if (key == "eps_y") op.squeeze.eps_y = std::stod(val);
-                            else if (key == "eps_z") op.squeeze.eps_z = std::stod(val);
+                            if (key == "eps_x") op.squeeze.eps_x = yamlReal("eps_x", val);
+                            else if (key == "eps_y") op.squeeze.eps_y = yamlReal("eps_y", val);
+                            else if (key == "eps_z") op.squeeze.eps_z = yamlReal("eps_z", val);
                         } else if (op.type == AssemblyOperation::RESTACK) {
                             if (key == "direction") op.restack.direction = val;
                             else if (key == "element_type") op.restack.elementType = val;
-                            else if (key == "element_size") { try { op.restack.elementSize = std::stod(val); } catch (...) {} }
+                            else if (key == "element_size") { op.restack.elementSize = yamlReal("element_size", val); }
                             else if (key == "interface_contact") op.restack.interfaceContact = val;
-                            else if (key == "czm_normal") { try { op.restack.czmNormal = std::stod(val); } catch (...) {} }
-                            else if (key == "czm_shear")  { try { op.restack.czmShear  = std::stod(val); } catch (...) {} }
-                            else if (key == "drop_height") { try { op.restack.dropHeight = std::stod(val); } catch (...) {} }
-                            else if (key == "pid_start") { try { op.restack.pidStart = std::stoi(val); } catch (...) {} }
+                            else if (key == "czm_normal") { op.restack.czmNormal = yamlReal("czm_normal", val); }
+                            else if (key == "czm_shear")  { op.restack.czmShear  = yamlReal("czm_shear", val); }
+                            else if (key == "drop_height") {   // 값 전체가 수가 아니면(「1,000」 · 「1000mm」 · abc) czm_auto 가 거절한다(J7 · 10차 재검토 R3)
+                                bool ok = false;
+                                const double v = KooRemapper::yamlNumberValue(val, ok);
+                                op.restack.dropHeight = ok ? v : std::nan("");
+                            }
+                            else if (key == "pid_start") { op.restack.pidStart = yamlInt("pid_start", val); }
                             // 값 검사는 validateOperation 이 한다(단독 restack 과 같은 규칙)
                             else if (key == "pid_refs") {
                                 op.pidRefsRaw = val;
@@ -1311,12 +1378,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                         } else if (op.type == AssemblyOperation::INDENT) {
                             if (key == "plane") op.indent.plane = val;
                             else if (key == "direction") op.indent.direction = val;
-                            else if (key == "depth") op.indent.depth = std::stod(val);
-                            else if (key == "r1") op.indent.r1 = std::stod(val);
-                            else if (key == "r2") op.indent.r2 = std::stod(val);
-                            else if (key == "bottom_ratio") op.indent.bottomRatio = std::stod(val);
+                            else if (key == "depth") op.indent.depth = yamlReal("depth", val);
+                            else if (key == "r1") op.indent.r1 = yamlReal("r1", val);
+                            else if (key == "r2") op.indent.r2 = yamlReal("r2", val);
+                            else if (key == "bottom_ratio") op.indent.bottomRatio = yamlReal("bottom_ratio", val);
                             else if (key == "stress") op.indent.stress = (val == "true" || val == "yes" || val == "1");
-                            else if (key == "shell_thickness") op.indent.shellThickness = std::stod(val);
+                            else if (key == "shell_thickness") op.indent.shellThickness = yamlReal("shell_thickness", val);
                             else if (key == "shape") {
                                 inShapeSection = true;
                                 inPointsList = false;
@@ -1327,12 +1394,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 pointsKeyIndent = indent;
                             }
                         } else if (op.type == AssemblyOperation::FORMSTRAIN) {
-                            if (key == "shell_thickness") op.formstrain.shellThickness = std::stod(val);
-                            else if (key == "min_curvature") op.formstrain.minCurvature = std::stod(val);
+                            if (key == "shell_thickness") op.formstrain.shellThickness = yamlReal("shell_thickness", val);
+                            else if (key == "min_curvature") op.formstrain.minCurvature = yamlReal("min_curvature", val);
                         } else if (op.type == AssemblyOperation::TET10_CONVERT) {
-                            if (key == "elform") op.tet10.elform = std::stoi(val);
+                            if (key == "elform") op.tet10.elform = yamlInt("elform", val);
                         } else if (op.type == AssemblyOperation::REFINE) {
-                            if (key == "ratio") op.refine.ratio = std::stoi(val);
+                            if (key == "ratio") op.refine.ratio = yamlInt("ratio", val);
                         } else if (op.type == AssemblyOperation::ELFORM) {
                             if (key == "target_elform") {
                                 // Strip quotes if present
@@ -1346,12 +1413,12 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             }
                         } else if (op.type == AssemblyOperation::DISCONNECT) {
                             if (key == "mode") op.disconnect.mode = val;
-                            else if (key == "cohesive_part_id") op.disconnect.cohesivePartId = std::stoi(val);
-                            else if (key == "failure_strain") op.disconnect.failureStrain = std::stod(val);
+                            else if (key == "cohesive_part_id") op.disconnect.cohesivePartId = yamlInt("cohesive_part_id", val);
+                            else if (key == "failure_strain") op.disconnect.failureStrain = yamlReal("failure_strain", val);
                         } else if (op.type == AssemblyOperation::EXTRACT_SURFACE) {
                             if (key == "face") op.extractSurface.face = stripQuotes(val);
-                            else if (key == "output_pid") op.extractSurface.outputPid = std::stoi(val);
-                            else if (key == "thickness") op.extractSurface.thickness = std::stod(val);
+                            else if (key == "output_pid") op.extractSurface.outputPid = yamlInt("output_pid", val);
+                            else if (key == "thickness") op.extractSurface.thickness = yamlReal("thickness", val);
                             else if (key == "mid_surface" || key == "midsurface")
                                 op.extractSurface.midSurface = (val == "true" || val == "yes" || val == "1");
                         } else if (op.type == AssemblyOperation::IGA) {
@@ -1365,9 +1432,9 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             else if (key == "plane") op.warpage.plane = val;
                             else if (key == "deflection_axis") op.warpage.deflectionAxis = val;
                             else if (key == "unit") op.warpage.unit = val;
-                            else if (key == "mask_value") op.warpage.maskValue = std::stod(val);
-                            else if (key == "noise_threshold") op.warpage.noiseThreshold = std::stod(val);
-                            else if (key == "morph_factor") op.warpage.morphFactor = std::stod(val);
+                            else if (key == "mask_value") op.warpage.maskValue = yamlReal("mask_value", val);
+                            else if (key == "noise_threshold") op.warpage.noiseThreshold = yamlReal("noise_threshold", val);
+                            else if (key == "morph_factor") op.warpage.morphFactor = yamlReal("morph_factor", val);
                             else if (key == "mode") op.warpage.mode = val;
                             else if (key == "finite_strain") {
                                 op.warpage.useFiniteStrain = (val == "true" || val == "yes" || val == "1");
@@ -1382,34 +1449,34 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             }
                         } else if (op.type == AssemblyOperation::OFFSET) {
                             if (key == "offset_direction") op.offset.offsetDirection = val;
-                            else if (key == "thickness") op.offset.thickness = std::stod(val);
+                            else if (key == "thickness") op.offset.thickness = yamlReal("thickness", val);
                             else if (key == "thickness_formula") op.offset.thicknessFormula = val;
-                            else if (key == "num_layers") op.offset.numLayers = std::stoi(val);
+                            else if (key == "num_layers") op.offset.numLayers = yamlInt("num_layers", val);
                             else if (key == "use_local_normals") op.offset.useLocalNormals = (val == "true" || val == "True" || val == "1");
                             // Region selection
-                            else if (key == "bbox_xmin") { op.offset.region.useBoundingBox = true; op.offset.region.xMin = std::stod(val); }
-                            else if (key == "bbox_xmax") { op.offset.region.useBoundingBox = true; op.offset.region.xMax = std::stod(val); }
-                            else if (key == "bbox_ymin") { op.offset.region.useBoundingBox = true; op.offset.region.yMin = std::stod(val); }
-                            else if (key == "bbox_ymax") { op.offset.region.useBoundingBox = true; op.offset.region.yMax = std::stod(val); }
-                            else if (key == "bbox_zmin") { op.offset.region.useBoundingBox = true; op.offset.region.zMin = std::stod(val); }
-                            else if (key == "bbox_zmax") { op.offset.region.useBoundingBox = true; op.offset.region.zMax = std::stod(val); }
-                            else if (key == "node_id_min") op.offset.region.nodeIdMin = std::stoi(val);
-                            else if (key == "node_id_max") op.offset.region.nodeIdMax = std::stoi(val);
-                            else if (key == "element_id_min") op.offset.region.elementIdMin = std::stoi(val);
-                            else if (key == "element_id_max") op.offset.region.elementIdMax = std::stoi(val);
+                            else if (key == "bbox_xmin") { op.offset.region.useBoundingBox = true; op.offset.region.xMin = yamlReal("bbox_xmin", val); }
+                            else if (key == "bbox_xmax") { op.offset.region.useBoundingBox = true; op.offset.region.xMax = yamlReal("bbox_xmax", val); }
+                            else if (key == "bbox_ymin") { op.offset.region.useBoundingBox = true; op.offset.region.yMin = yamlReal("bbox_ymin", val); }
+                            else if (key == "bbox_ymax") { op.offset.region.useBoundingBox = true; op.offset.region.yMax = yamlReal("bbox_ymax", val); }
+                            else if (key == "bbox_zmin") { op.offset.region.useBoundingBox = true; op.offset.region.zMin = yamlReal("bbox_zmin", val); }
+                            else if (key == "bbox_zmax") { op.offset.region.useBoundingBox = true; op.offset.region.zMax = yamlReal("bbox_zmax", val); }
+                            else if (key == "node_id_min") op.offset.region.nodeIdMin = yamlInt("node_id_min", val);
+                            else if (key == "node_id_max") op.offset.region.nodeIdMax = yamlInt("node_id_max", val);
+                            else if (key == "element_id_min") op.offset.region.elementIdMin = yamlInt("element_id_min", val);
+                            else if (key == "element_id_max") op.offset.region.elementIdMax = yamlInt("element_id_max", val);
                             else if (key == "element_type") op.offset.elementType = val;
                             else if (key == "connection_mode") op.offset.connectionMode = val;
-                            else if (key == "czm_part_id") op.offset.czmPartId = std::stoi(val);
-                            else if (key == "czm_mid") op.offset.czmMid = std::stoi(val);
+                            else if (key == "czm_part_id") op.offset.czmPartId = yamlInt("czm_part_id", val);
+                            else if (key == "czm_mid") op.offset.czmMid = yamlInt("czm_mid", val);
                             else if (key == "prestress_mode") op.offset.prestressMode = val;
-                            else if (key == "inner_offset") op.offset.innerOffset = std::stod(val);
-                            else if (key == "outer_offset") op.offset.outerOffset = std::stod(val);
-                            else if (key == "new_pid") op.offset.newPid = std::stoi(val);
-                            else if (key == "new_secid") op.offset.newSecid = std::stoi(val);
-                            else if (key == "new_mid") op.offset.newMid = std::stoi(val);
+                            else if (key == "inner_offset") op.offset.innerOffset = yamlReal("inner_offset", val);
+                            else if (key == "outer_offset") op.offset.outerOffset = yamlReal("outer_offset", val);
+                            else if (key == "new_pid") op.offset.newPid = yamlInt("new_pid", val);
+                            else if (key == "new_secid") op.offset.newSecid = yamlInt("new_secid", val);
+                            else if (key == "new_mid") op.offset.newMid = yamlInt("new_mid", val);
                             else if (key == "part_title") op.offset.partTitle = val;
-                            else if (key == "shell_thickness") op.offset.shellThickness = std::stod(val);
-                            else if (key == "shell_offset") op.offset.shellOffset = std::stod(val);
+                            else if (key == "shell_thickness") op.offset.shellThickness = yamlReal("shell_thickness", val);
+                            else if (key == "shell_offset") op.offset.shellOffset = yamlReal("shell_offset", val);
                             else if (key == "material_card") {
                                 op.offset.materialCard = readCardValue("material_card", opRawVal, keyCol, li,
                                                                        MaterialCardTarget::OFFSET);
@@ -1433,17 +1500,17 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 std::string tok;
                                 while (std::getline(ss, tok, ',')) {
                                     std::string t = trim(tok);
-                                    if (!t.empty()) out.push_back(std::stoi(t));
+                                    if (!t.empty()) out.push_back(yamlInt(key, t));
                                 }
                             };
                             if (key == "bundle") {
                                 op.matswap.bundleFile = val;
                             } else if (key == "pid") {
-                                op.matswap.pids = { std::stoi(val) };
+                                op.matswap.pids = { yamlInt("pid", val) };
                             } else if (key == "pids") {
                                 parseIntList(val, op.matswap.pids);
                             } else if (key == "mid") {
-                                op.matswap.mids = { std::stoi(val) };
+                                op.matswap.mids = { yamlInt("mid", val) };
                             } else if (key == "mids") {
                                 parseIntList(val, op.matswap.mids);
                             } else if (key == "swap_all") {
@@ -1477,27 +1544,20 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                     std::istringstream iss(inner);
                                     std::string tok;
                                     while (std::getline(iss, tok, ',')) {
-                                        try { op.wrap.targetPids.push_back(std::stoi(trim(tok))); } catch (...) {}
+                                        op.wrap.targetPids.push_back(yamlInt("target_pid", trim(tok)));
                                     }
                                 } else {
-                                    try { op.wrap.targetPids.push_back(std::stoi(val)); } catch (...) {}
+                                    op.wrap.targetPids.push_back(yamlInt("target_pid", val));
                                 }
                             } else if (key == "axis") {
                                 op.wrap.axis = val;
                             } else if (key == "tension") {
-                                try { op.wrap.tension = std::stod(val); } catch (...) {}
-                            } else if (key == "center") {
-                                if (!val.empty() && val.front() == '[') {
-                                    std::string inner = val.substr(1, val.size() - 2);
-                                    size_t comma = inner.find(',');
-                                    if (comma != std::string::npos) {
-                                        try {
-                                            op.wrap.centerA = std::stod(trim(inner.substr(0, comma)));
-                                            op.wrap.centerB = std::stod(trim(inner.substr(comma + 1)));
-                                            op.wrap.autoCenter = false;
-                                        } catch (...) {}
-                                    }
-                                }
+                                op.wrap.tension = yamlReal("tension", val);
+                            } else if (key == "center") {   // 괄호 목록 꼴로 수 둘(사용자 결정 Q5 — 그 밖은 rc 1 · 예전엔 말없이 자동 중심)
+                                const std::vector<double> c = yamlRealList("center", val, 2);
+                                op.wrap.centerA = c[0];
+                                op.wrap.centerB = c[1];
+                                op.wrap.autoCenter = false;
                             }
                         } else if (op.type == AssemblyOperation::UPDATE) {
                             if (key == "dynain") {
@@ -1505,63 +1565,59 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             }
                         } else if (op.type == AssemblyOperation::GENERATE) {
                             auto& g = op.generate;
-                            try {
-                                if      (key == "shape")      g.shape     = val;
-                                else if (key == "lx")         g.lx        = std::stod(val);
-                                else if (key == "ly")         g.ly        = std::stod(val);
-                                else if (key == "lz")         g.lz        = std::stod(val);
-                                else if (key == "nx")         g.nx        = std::stoi(val);
-                                else if (key == "ny")         g.ny        = std::stoi(val);
-                                else if (key == "nz")         g.nz        = std::stoi(val);
-                                else if (key == "rho")        g.rho       = std::stod(val);
-                                else if (key == "E")          g.E         = std::stod(val);
-                                else if (key == "nu")         g.nu        = std::stod(val);
-                                else if (key == "mid")        g.mid       = std::stoi(val);
-                                else if (key == "secid")      g.secid     = std::stoi(val);
-                                else if (key == "pid")        g.pid       = std::stoi(val);
-                                else if (key == "part_title") g.partTitle = val;
-                            } catch (...) {}
+                            if      (key == "shape")      g.shape     = val;
+                            else if (key == "lx")         g.lx        = yamlReal("lx", val);
+                            else if (key == "ly")         g.ly        = yamlReal("ly", val);
+                            else if (key == "lz")         g.lz        = yamlReal("lz", val);
+                            else if (key == "nx")         g.nx        = yamlInt("nx", val);
+                            else if (key == "ny")         g.ny        = yamlInt("ny", val);
+                            else if (key == "nz")         g.nz        = yamlInt("nz", val);
+                            else if (key == "rho")        g.rho       = yamlReal("rho", val);
+                            else if (key == "E")          g.E         = yamlReal("E", val);
+                            else if (key == "nu")         g.nu        = yamlReal("nu", val);
+                            else if (key == "mid")        g.mid       = yamlInt("mid", val);
+                            else if (key == "secid")      g.secid     = yamlInt("secid", val);
+                            else if (key == "pid")        g.pid       = yamlInt("pid", val);
+                            else if (key == "part_title") g.partTitle = val;
                         } else if (op.type == AssemblyOperation::CONTROL) {
                             auto& ct = op.control;
-                            try {
-                                if      (key == "endtime") { ct.endtime = std::stod(val); }
-                                else if (key == "tssfac")  { ct.tssfac  = std::stod(val); }
-                                else if (key == "dt2ms")   { ct.dt2ms   = std::stod(val); ct.setDt2ms = true; }
-                                else if (key == "hgen")    { ct.hgen    = std::stoi(val); }
-                                else if (key == "rwen")    { ct.rwen    = std::stoi(val); }
-                                else if (key == "slnten")  { ct.slnten  = std::stoi(val); }
-                                else if (key == "rylen")   { ct.rylen   = std::stoi(val); }
-                                else if (key == "ihq")     { ct.ihq     = std::stoi(val); }
-                                else if (key == "qh")      { ct.qh      = std::stod(val); }
-                                else if (key == "q1")      { ct.q1      = std::stod(val); }
-                                else if (key == "q2")      { ct.q2      = std::stod(val); }
-                                else if (key == "bulk_type") { ct.bulkType = std::stoi(val); }
-                                else if (key == "energy") {
-                                    // shorthand: energy: true → hgen=rwen=2, slnten=rylen=1
-                                    if (val == "true" || val == "yes" || val == "1") {
-                                        ct.hgen = 2; ct.rwen = 2; ct.slnten = 1; ct.rylen = 1;
-                                    }
+                            if      (key == "endtime") { ct.endtime = yamlReal("endtime", val); }
+                            else if (key == "tssfac")  { ct.tssfac  = yamlReal("tssfac", val); }
+                            else if (key == "dt2ms")   { ct.dt2ms   = yamlReal("dt2ms", val); ct.setDt2ms = true; }
+                            else if (key == "hgen")    { ct.hgen    = yamlInt("hgen", val); }
+                            else if (key == "rwen")    { ct.rwen    = yamlInt("rwen", val); }
+                            else if (key == "slnten")  { ct.slnten  = yamlInt("slnten", val); }
+                            else if (key == "rylen")   { ct.rylen   = yamlInt("rylen", val); }
+                            else if (key == "ihq")     { ct.ihq     = yamlInt("ihq", val); }
+                            else if (key == "qh")      { ct.qh      = yamlReal("qh", val); }
+                            else if (key == "q1")      { ct.q1      = yamlReal("q1", val); }
+                            else if (key == "q2")      { ct.q2      = yamlReal("q2", val); }
+                            else if (key == "bulk_type") { ct.bulkType = yamlInt("bulk_type", val); }
+                            else if (key == "energy") {
+                                // shorthand: energy: true → hgen=rwen=2, slnten=rylen=1
+                                if (val == "true" || val == "yes" || val == "1") {
+                                    ct.hgen = 2; ct.rwen = 2; ct.slnten = 1; ct.rylen = 1;
                                 }
-                            } catch (...) {}
+                            }
                         } else if (op.type == AssemblyOperation::DATABASE) {
                             if (key == "preset") {
                                 op.database.preset = val;
                             } else if (key == "dt") {
-                                try { op.database.dt = std::stod(val); } catch (...) {}
+                                op.database.dt = yamlReal("dt", val);
                             } else if (key == "dt_plot") {
-                                try { op.database.dtPlot = std::stod(val); } catch (...) {}
+                                op.database.dtPlot = yamlReal("dt_plot", val);
                             } else if (key == "dt_thdt") {
-                                try { op.database.dtThdt = std::stod(val); } catch (...) {}
+                                op.database.dtThdt = yamlReal("dt_thdt", val);
                             } else if (key == "extent") {
                                 op.database.extentBinary = (val == "true" || val == "yes" || val == "1");
                             } else if (key == "neiph") {
-                                try { op.database.neiph = std::stoi(val); } catch (...) {}
+                                op.database.neiph = yamlInt("neiph", val);
                             }
                         } else if (op.type == AssemblyOperation::FILLET) {
                             if (key == "target_pid") {
-                                try { op.fillet.targetPid = std::stoi(val); } catch (...) {}
+                                op.fillet.targetPid = yamlInt("target_pid", val);
                             } else if (key == "radius") {
-                                try { op.fillet.radius = std::stod(val); } catch (...) {}
+                                op.fillet.radius = yamlReal("radius", val);
                             } else if (key == "face") {
                                 // Single face: face: z_max
                                 op.fillet.faces.clear();
@@ -1573,23 +1629,17 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 // Strip brackets
                                 if (!list.empty() && list.front() == '[') list = list.substr(1);
                                 if (!list.empty() && list.back()  == ']') list.pop_back();
-                                std::istringstream ss(list);
-                                std::string tok;
-                                while (std::getline(ss, tok, ',')) {
-                                    // trim
-                                    size_t a = tok.find_first_not_of(" \t");
-                                    size_t b = tok.find_last_not_of(" \t");
-                                    if (a != std::string::npos)
-                                        op.fillet.faces.push_back(tok.substr(a, b - a + 1));
-                                }
+                                // 칸은 따옴표 밖 쉼표에서만 가르고 따옴표를 푼다(공통 규칙 — 예전엔 "['z_max']" 의 따옴표가 남았다 · 2026-12-03)
+                                for (const std::string& tok : yamlFlowListItems(list))
+                                    if (!tok.empty()) op.fillet.faces.push_back(tok);
                             } else if (key == "angle_min") {
-                                try { op.fillet.angleMin = std::stod(val); } catch (...) {}
+                                op.fillet.angleMin = yamlReal("angle_min", val);
                             } else if (key == "angle_max") {
-                                try { op.fillet.angleMax = std::stod(val); } catch (...) {}
+                                op.fillet.angleMax = yamlReal("angle_max", val);
                             } else if (key == "fix_jacobian") {
                                 op.fillet.fixJacobian = (val == "true" || val == "1" || val == "yes");
                             } else if (key == "smooth_iter") {
-                                try { op.fillet.smoothIter = std::stoi(val); } catch (...) {}
+                                op.fillet.smoothIter = yamlInt("smooth_iter", val);
                             }
                         } else if (op.type == AssemblyOperation::MATDB) {
                             if (key == "database") {
@@ -1599,16 +1649,15 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                             } else if (key == "thermal") {
                                 op.matdb.globalThermal = (val == "true" || val == "yes" || val == "1");
                             } else if (key == "damping_alpha_scale") {
-                                try { op.matdb.dampingAlphaScale = std::stod(val); } catch (...) {}
+                                op.matdb.dampingAlphaScale = yamlReal("damping_alpha_scale", val);
                             } else if (key == "damping_alpha_floor") {
-                                try { op.matdb.dampingAlphaFloor = std::stod(val); } catch (...) {}
+                                op.matdb.dampingAlphaFloor = yamlReal("damping_alpha_floor", val);
                             } else if (key == "damping_apply_to_all_parts") {
                                 op.matdb.dampingApplyToAllParts =
                                     (val == "true" || val == "yes" || val == "1");
                             } else if (key == "damping_target_freq_hz" ||
                                        key == "damping_freq_hz") {
-                                try { op.matdb.dampingTargetFreqHz = std::stod(val); }
-                                catch (...) {}
+                                op.matdb.dampingTargetFreqHz = yamlReal(key, val);
                             } else if (key == "damping_preset") {
                                 op.matdb.dampingPreset = val;
                             } else if (key == "materials") {
@@ -1616,29 +1665,29 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 matdbRulesKeyIndent = indent;
                             }
                         } else if (op.type == AssemblyOperation::CNRB2SOLID) {
-                            if      (key == "E")                   op.cnrb2solid.E               = std::stod(val);
-                            else if (key == "PR" || key == "pr")   op.cnrb2solid.PR              = std::stod(val);
-                            else if (key == "RHO" || key == "rho") op.cnrb2solid.RHO             = std::stod(val);
-                            else if (key == "radius_scale")        op.cnrb2solid.radiusScale     = std::stod(val);
-                            else if (key == "num_circum_nodes")    op.cnrb2solid.numCircumNodes  = std::stoi(val);
-                            else if (key == "inner_radius_ratio")  op.cnrb2solid.innerRadiusRatio = std::stod(val);
+                            if      (key == "E")                   op.cnrb2solid.E               = yamlReal("E", val);
+                            else if (key == "PR" || key == "pr")   op.cnrb2solid.PR              = yamlReal(key, val);
+                            else if (key == "RHO" || key == "rho") op.cnrb2solid.RHO             = yamlReal(key, val);
+                            else if (key == "radius_scale")        op.cnrb2solid.radiusScale     = yamlReal("radius_scale", val);
+                            else if (key == "num_circum_nodes")    op.cnrb2solid.numCircumNodes  = yamlInt("num_circum_nodes", val);
+                            else if (key == "inner_radius_ratio")  op.cnrb2solid.innerRadiusRatio = yamlReal("inner_radius_ratio", val);
                             else if (key == "axis_direction")      op.cnrb2solid.axisDirection   = val;
-                            else if (key == "z_tolerance")         op.cnrb2solid.zTolerance      = std::stod(val);
-                            else if (key == "r_tolerance")         op.cnrb2solid.rTolerance      = std::stod(val);
-                            else if (key == "head_offset_r")       op.cnrb2solid.headOffsetR     = std::stod(val);
-                            else if (key == "head_thickness")      op.cnrb2solid.headThickness   = std::stod(val);
+                            else if (key == "z_tolerance")         op.cnrb2solid.zTolerance      = yamlReal("z_tolerance", val);
+                            else if (key == "r_tolerance")         op.cnrb2solid.rTolerance      = yamlReal("r_tolerance", val);
+                            else if (key == "head_offset_r")       op.cnrb2solid.headOffsetR     = yamlReal("head_offset_r", val);
+                            else if (key == "head_thickness")      op.cnrb2solid.headThickness   = yamlReal("head_thickness", val);
                             else if (key == "head_position")       op.cnrb2solid.headPosition    = val;
                         } else if (op.type == AssemblyOperation::HFDAMP) {
-                            if      (key == "dt_target")   op.hfdamp.dtTarget   = std::stod(val);
-                            else if (key == "cdamp")       op.hfdamp.cdamp      = std::stod(val);
-                            else if (key == "fhigh_ratio") op.hfdamp.fhighRatio = std::stod(val);
+                            if      (key == "dt_target")   op.hfdamp.dtTarget   = yamlReal("dt_target", val);
+                            else if (key == "cdamp")       op.hfdamp.cdamp      = yamlReal("cdamp", val);
+                            else if (key == "fhigh_ratio") op.hfdamp.fhighRatio = yamlReal("fhigh_ratio", val);
                             else if (key == "mode")        op.hfdamp.mode       = val;
-                            else if (key == "tssfac")      op.hfdamp.tssfac     = std::stod(val);
+                            else if (key == "tssfac")      op.hfdamp.tssfac     = yamlReal("tssfac", val);
                         } else if (op.type == AssemblyOperation::SPLIT) {
                             if      (key == "direction")   op.split.direction  = val;
-                            else if (key == "divisions")   op.split.divisions  = std::stoi(val);
+                            else if (key == "divisions")   op.split.divisions  = yamlInt("divisions", val);
                             else if (key == "target_pid") {
-                                try { op.split.targetPid = std::stoi(val); } catch (...) {}
+                                op.split.targetPid = yamlInt("target_pid", val);
                             }
                         } else if (op.type == AssemblyOperation::MERGE) {
                             if      (key == "direction") {
@@ -1656,10 +1705,10 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 else op.merge.method = 2;
                             }
                             else if (key == "name")    op.merge.name   = val;
-                            else if (key == "new_pid") op.merge.newPid = std::stoi(val);
-                            else if (key == "new_mid") op.merge.newMid = std::stoi(val);
-                            else if (key == "layers")  op.merge.layers = std::max(1, std::stoi(val));
-                            else if (key == "tolerance" || key == "tol") op.merge.tolerance = std::stod(val);
+                            else if (key == "new_pid") op.merge.newPid = yamlInt("new_pid", val);
+                            else if (key == "new_mid") op.merge.newMid = yamlInt("new_mid", val);
+                            else if (key == "layers")  op.merge.layers = std::max(1, yamlInt("layers", val));
+                            else if (key == "tolerance" || key == "tol") op.merge.tolerance = yamlReal(key, val);
                             // 값 검사는 validateOperation 이 한다(restack 과 같은 규칙)
                             else if (key == "pid_refs") {
                                 op.pidRefsRaw = val;
@@ -1672,23 +1721,19 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                                 std::string inner = val.substr(1);
                                 size_t rb = inner.rfind(']');
                                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                                std::istringstream ss(inner);
-                                std::string tok;
-                                while (std::getline(ss, tok, ',')) {
-                                    tok = trim(tok);
-                                    if (tok.size() >= 2 && ((tok.front() == '"' && tok.back() == '"') ||
-                                        (tok.front() == '\'' && tok.back() == '\'')))
-                                        tok = tok.substr(1, tok.size() - 2);
+                                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                                for (const std::string& tok : yamlFlowListItems(inner))
                                     if (!tok.empty()) op.strip.keywords.push_back(tok);
-                                }
                             }
                         } else if (op.type == AssemblyOperation::BATTERY) {
                             if      (key == "config")         op.battery.configFile   = val;
                             else if (key == "output")         op.battery.output        = val;
-                            else if (key == "node_id_offset") op.battery.nodeIdOffset  = std::stoi(val);
-                            else if (key == "elem_id_offset") op.battery.elemIdOffset  = std::stoi(val);
+                            else if (key == "node_id_offset") op.battery.nodeIdOffset  = yamlInt("node_id_offset", val);
+                            else if (key == "elem_id_offset") op.battery.elemIdOffset  = yamlInt("elem_id_offset", val);
                             else if (key == "use_include")    op.battery.useInclude    = (val == "true" || val == "yes" || val == "1");
                         }
+                    } catch (const YamlNumberError&) {
+                        throw;   // 수 칸을 못 읽으면 rc 1(사용자 결정 Q3) — 예전엔 이 catch 가 먹어 기본값으로 돌았다
                     } catch (...) {}
                 }
 
@@ -1728,10 +1773,9 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
                 std::string key = trim(trimmed.substr(0, colonPos));
                 std::string val = trim(stripComment(trimmed.substr(colonPos + 1)));
 
-                try {
-                    if (key == "E") config.E = std::stod(val);
-                    else if (key == "nu") config.nu = std::stod(val);
-                } catch (...) {}
+                warnKey(materialGuard, key, "material 아래");   // D12
+                if (key == "E") config.E = yamlReal("E", val);
+                else if (key == "nu") config.nu = yamlReal("nu", val);
             }
         }
     }
@@ -1800,12 +1844,76 @@ AssemblyConfig AssemblyConfigReader::readString(const std::string& yamlContent) 
 
     for (size_t i = 0; i < config.operations.size(); ++i)
         validateOperation(config.operations[i], i);
-
-    return config;
 }
 
 // 오퍼레이션 값 검증 — assemble 과 단독 명령(bend·indent·offset·restack·iga 등)이 같은 규칙을 쓴다.
 // 단독 명령은 검증 없이 적용 함수로 넘겨 bend(source 누락)는 SIGSEGV, indent(points·r1/r2 누락)는 abort 했다.
+// target_pid · target_pids 값 — 예전엔 이 읽기가 위 operations[] 항목 안에만 있어 단독 bend · formstrain · refine · elform 은 target_pid 를
+//   std::stoi 하나로 읽고 target_pids 는 말없이 버렸다(목록 「[1, 2]」 는 stoi 가 실패해 0 = 모든 파트). 2026-12-03 부터 둘이 이 함수를 쓴다
+void AssemblyConfigReader::parsePidValue(const std::string& val, const std::function<void(int)>& setSingle,
+                                         const std::function<void(int)>& pushMulti) {
+    // ★2026-12-04(리뷰 6 · 9) — 칸마다 따옴표를 푼다('2' 는 2 · '2-3' 은 범위 · PyYAML 은 수 같은 글자를 따옴표로 쓴다). 예전엔 칸을 쉼표로만
+    //   갈라 "'2'" 를 stoi 하다 던졌고, 부르는 쪽 catch(...) 가 먹어 목록이 빈 채 0(모든 파트)이 됐다. 이제 파트 번호로 못 읽는 칸은
+    //   그 칸을 대고 던진다 — 부르는 쪽이 rc 1 로 멈춘다. 빈 값은 키를 안 준 것(손대지 않는다 · 블록 목록은 부르는 쪽이 따로 읽는다),
+    //   빈 목록 [] 은 고른 파트가 없다는 뜻이라 던진다(모든 파트로 떨어지지 않는다 — surfmesh pids 와 같은 규칙)
+    const std::string v = KooRemapper::yamlTrimEdges(val);
+    std::string vl = v;
+    for (auto& c : vl) c = (char)tolower((unsigned char)c);
+    if (v.empty()) return;
+
+    // 정수 하나(앞 부호 허용) — 「2abc」 같은 앞부분만 수인 값도 받지 않는다
+    auto toInt = [](const std::string& t, const std::string& whole) -> int {
+        size_t i = (!t.empty() && (t[0] == '-' || t[0] == '+')) ? 1 : 0;
+        if (i >= t.size()) throw std::runtime_error("'" + whole + "' 을 파트 번호로 읽지 못했다");
+        for (size_t k = i; k < t.size(); ++k)
+            if (!std::isdigit((unsigned char)t[k])) throw std::runtime_error("'" + whole + "' 을 파트 번호로 읽지 못했다");
+        try { return std::stoi(t); } catch (...) { throw std::runtime_error("'" + whole + "' 은 파트 번호 범위를 넘는다"); }
+    };
+    // 칸 하나 — 'N' · 'N-M'(따옴표째여도)
+    auto expandToken = [&](const std::string& rawTok, std::vector<int>& out) {
+        const std::string s = KooRemapper::yamlTrimEdges(KooRemapper::yamlDecodeQuotedScalar(KooRemapper::yamlTrimEdges(rawTok)));
+        if (s.empty()) throw std::runtime_error("빈 칸이 있다");
+        size_t dash = s.find('-', s[0] == '-' ? 1 : 0);
+        if (dash != std::string::npos && dash > 0 && dash < s.size() - 1) {
+            int lo = toInt(KooRemapper::yamlTrimEdges(s.substr(0, dash)), s);
+            int hi = toInt(KooRemapper::yamlTrimEdges(s.substr(dash + 1)), s);
+            if (lo > hi) std::swap(lo, hi);
+            for (int p = lo; p <= hi; ++p) out.push_back(p);
+        } else {
+            out.push_back(toInt(s, s));
+        }
+    };
+
+    if (vl == "all") {
+        setSingle(0);  // 0 = all
+    } else if (v.front() == '[') {
+        // List: [1, 2, 3] or [1-3, 5, 7-9] · ['2', '3-4']
+        if (v.back() != ']') throw std::runtime_error("목록의 ']' 가 없다: " + v);
+        std::vector<std::string> items = KooRemapper::yamlFlowListItems(v.substr(1, v.size() - 2));
+        while (!items.empty() && KooRemapper::yamlTrimEdges(items.back()).empty()) items.pop_back();   // 끝 쉼표
+        if (items.empty()) throw std::runtime_error("빈 목록 [] — 고른 파트가 없다(키를 빼면 모든 파트)");
+        bool first = true;
+        for (const auto& tok : items) {
+            std::vector<int> pids;
+            expandToken(tok, pids);
+            for (int pid : pids) {
+                if (first) { setSingle(-1); first = false; }
+                pushMulti(pid);
+            }
+        }
+    } else {
+        // Single value or range: "3" or "1-5"
+        std::vector<int> pids;
+        expandToken(v, pids);
+        if (pids.size() == 1) {
+            setSingle(pids[0]);
+        } else {
+            setSingle(-1);
+            for (int pid : pids) pushMulti(pid);
+        }
+    }
+}
+
 void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t i) {
     // pid_refs — 허용값 밖은 조용히 기본값(strict)으로 떨어지지 않게 값을 찍고 거부한다(D1).
     // restack·merge 두 op 만 읽는 키라 그 두 파서만 원문을 채운다.
@@ -1920,7 +2028,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
         }
     } else if (op.type == AssemblyOperation::WARPAGE) {
         std::string pfx = "Operation " + std::to_string(i+1) + " (warpage): ";
-        if (op.warpage.targetPid <= 0)
+        // target_pid 하나 또는 target_pids 목록(그 파트들을 한 판으로 — 2026-12-04 · 예전엔 목록이면 「missing target_pid」 로 거절했다)
+        if (op.warpage.targetPid <= 0 && op.warpage.targetPids.empty())
             throw std::runtime_error(pfx + "missing target_pid");
         if (op.warpage.datFile.empty())
             throw std::runtime_error(pfx + "missing dat_file");

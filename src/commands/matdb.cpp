@@ -3,6 +3,7 @@
 #include "assembly/AssemblyConfig.h"
 #include "assembly/ModelAssembler.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <fstream>
@@ -27,8 +28,8 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -44,10 +45,10 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
     auto countIndent = [](const std::string& s) -> int {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     std::string modelFile, outputFile;
@@ -57,6 +58,11 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
     int materialsIndent = 0;
     bool inMaterialItem = false;
     int materialItemIndent = 0;
+    // D12(2026-12-03) — 맨 위 키와 materials[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("matdb", {"model", "flatten_includes", "output", "database", "mat_type", "thermal",
+        "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz", "damping_freq_hz",
+        "damping_preset", "materials"});
+    KooRemapper::YamlKeyGuard ruleG("matdb", {"match", "match_part", "mid", "mat_type", "thermal"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -101,6 +107,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                 inMaterialsList = true;
                 materialsIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
 
         if (inMaterialsList) {
@@ -119,6 +126,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                     else if (rk == "mid")        { try { rule.mid = std::stoi(rv); } catch(...) {} }
                     else if (rk == "mat_type")   rule.matType = rv;
                     else if (rk == "thermal")    rule.thermalOverride = (rv == "true" || rv == "yes" || rv == "1") ? 1 : 0;
+                    else if (auto m = ruleG.check(rk, "materials[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
             } else if (inMaterialItem && indent > materialItemIndent) {
                 auto& rule = op.rules.back();
@@ -127,6 +135,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                 else if (key == "mid")        { try { rule.mid = std::stoi(val); } catch(...) {} }
                 else if (key == "mat_type")   rule.matType = val;
                 else if (key == "thermal")    rule.thermalOverride = (val == "true" || val == "yes" || val == "1") ? 1 : 0;
+                else if (auto m = ruleG.check(key, "materials[] 항목"); !m.empty()) console.warning(m);   // D12
             }
         }
     }

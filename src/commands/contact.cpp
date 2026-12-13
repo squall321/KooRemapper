@@ -8,6 +8,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/ContactKeywords.h"
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
@@ -48,8 +49,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         return KooRemapper::yamlResolvePath(configDir, p);   // YAML 폴더 기준(절대 경로는 그대로)
     };
 
-    std::ifstream yin(yamlFile);
-    if (!yin.is_open()) { console.error("Cannot open YAML: " + yamlFile); return 1; }
+    KooRemapper::YamlIn yin(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!yin.is_open()) { console.error(yin.error().empty() ? std::string("Cannot open YAML: " + yamlFile) : yin.error()); return 1; }
     KooRemapper::yamlSkipBOM(yin);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string modelFile, outputFile;
@@ -139,10 +140,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
         };
 
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+        //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
         auto stripQuotes = [](const std::string& s) -> std::string {
-            if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-                return s.substr(1, s.size()-2);
-            return s;
+            return KooRemapper::yamlDecodeQuotedScalar(s);
         };
 
         // 숫자 칸 — 글자 전체가 수여야 한다. ⚠ 예전엔 `catch(...){}` 로 못 읽은 값을 조용히 버렸다
@@ -227,6 +228,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             {"ct2cn", &ContactAction::tb_ct2cn, nullptr},
         };
 
+        // D12(2026-12-03) — 맨 위 키와 contacts[] 항목 키(아래 분기 · 카드 칸 표 kNumKeys 가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+        KooRemapper::YamlKeyGuard topG("contact", {"model", "output", "contacts"});
+        KooRemapper::YamlKeyGuard actionG("contact", {"action", "type", "title", "contact_index", "slave_to", "master_to", "facing",
+            "scope", "contact_type", "tolerance", "normal_angle", "auto_create", "title_prefix", "skip_existing", "subtract_existing",
+            "include", "exclude", "slave", "master", "pid", "pids", "as_segment"});
+        for (const auto& nk : kNumKeys) actionG.known.emplace_back(nk.key);
+
         auto parsePidList = [](const std::string& s) -> std::vector<int> {
             std::vector<int> result;
             std::string buf;
@@ -301,7 +309,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 continue;
             }
 
-            if (!inContacts) continue;
+            if (!inContacts) {
+                if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
+                continue;
+            }
 
             if (!hasAction) continue;
 
@@ -378,14 +389,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (v.empty()) { pendingKeyList = &tgt; continue; }   // 블록 리스트 형식
                 if (!v.empty() && v.front() == '[') v.erase(v.begin());
                 if (!v.empty() && v.back() == ']') v.pop_back();
-                std::istringstream kss(v);
-                std::string kw;
-                while (std::getline(kss, kw, ',')) {
-                    size_t s = kw.find_first_not_of(" \t");
-                    size_t e = kw.find_last_not_of(" \t");
-                    if (s != std::string::npos && e != std::string::npos)
-                        tgt.push_back(stripQuotes(kw.substr(s, e - s + 1)));  // 예전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
-                }
+                // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h). 예전엔 쉼표마다 갈라
+                //   "['a, b']" 가 "'a" · "b'" 가 됐다(2026-12-03) — 그 전엔 ["CUBE"] 의 따옴표가 남아 아무 파트도 안 맞았다
+                for (const std::string& kw : yamlFlowListItems(v))
+                    if (!kw.empty()) tgt.push_back(kw);
                 continue;
             }
 
@@ -443,6 +450,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (key == "as_segment") { side.asSegment = (val=="true"||val=="yes"||val=="1"); continue; }
                 if (key == "facing") { side.facing = (val=="true"||val=="yes"||val=="1"); continue; }
             }
+            // D12 — 어느 분기도 읽지 않은 키. 표에 없으면 경고 한 줄(contacts 열 이하의 대시 없는 줄은 맨 위 키다)
+            if (!itemStart && indent <= contactsIndent) {
+                if (auto m = topG.check(key); !m.empty()) console.warning(m);
+            } else if (auto m = actionG.check(key, "contacts[] 항목"); !m.empty()) console.warning(m);
         }
         flushAction();
     }
@@ -1185,10 +1196,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(facesA, tiedA);
                             auto newB = ct_subtractFaces(facesB, tiedB);
-                            if (newA.empty() && newB.empty()) {
+                            // ★한쪽이라도 비면 그 쌍은 건너뛴다(2026-12-03 사용자 결정 「그 쌍은 건너뛴다」 · assemble 과 같다) — 예전엔
+                            //   둘 다 빌 때만 건너뛰고, 한쪽만 비면 세그먼트 0 개인 SET_SEGMENT 와 그것을 가리키는 접촉을 rc 0 으로 썼다
+                            if (newA.empty() || newB.empty()) {
                                 console.println("  PID " + std::to_string(pr.pidA) +
                                     " (" + nameA + ") <-> PID " + std::to_string(pr.pidB) +
-                                    " (" + nameB + "): all segments tied, skipped");
+                                    " (" + nameB + "): " + ct_allTiedSkipNote(newA.size(), newB.size()));
                                 skippedPairs++;
                                 continue;
                             }

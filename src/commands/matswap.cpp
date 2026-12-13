@@ -5,10 +5,12 @@
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "kw_util.h"
 #include "optimize.h"
 #include "cli/ConsoleOutput.h"
 #include "assembly/ModelAssembler.h"
+#include "parser/KFileReader.h"   // 번들 섹션 차수 검사의 요소 차수(F5-1)
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -291,10 +293,36 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
                     " SECID=" + std::to_string(tp.secid) +
                     " HGID=" + std::to_string(tp.hgid));
 
+    // 3b. ★번들 섹션의 차수가 파트 요소의 차수와 다르면 rc 1(사용자 결정 F5-1 (가) · 2026-12-12 — YAML 꼴 · assemble 과 같은 함수) — 고치기 전에
+    {
+        std::string bkw;
+        int bef = 0;
+        if (KooRemapper::ModelAssembler::matswapBundleSection(bundle.cards, bundle.bundleSecid,
+                [&](const std::string& t) { return msw_resolveInt(t, bundle.params); }, bkw, bef)) {
+            int kind = -1;
+            const int bord = KooRemapper::ModelAssembler::matswapSectionOrder(bkw, bef, kind);
+            if (bord != 0) {
+                KooRemapper::Mesh mesh;
+                try {
+                    KooRemapper::KFileReader reader;
+                    mesh = reader.readFile(modelFile);
+                } catch (const std::exception& e) {
+                    console.error("matswap: 모델의 요소를 읽지 못했다 — " + std::string(e.what()));
+                    return 1;
+                }
+                std::map<int, KooRemapper::ModelAssembler::OrderTally> tallies;
+                KooRemapper::ModelAssembler::matswapTallyMesh(mesh, targetPid, kind, tallies[targetPid]);
+                const std::string why = KooRemapper::ModelAssembler::matswapOrderRefusal(tallies, bef, bord);
+                if (!why.empty()) { console.error(why); return 1; }
+            }
+        }
+    }
+
     // 4. Check which IDs are shared with other PARTs
     bool hgidShared  = msw_isShared(modelLines, 4, tp.hgid,  targetPid);
     bool secidShared = msw_isShared(modelLines, 1, tp.secid, targetPid);
-    bool midShared   = msw_isShared(modelLines, 2, tp.mid,   targetPid);
+    // COMPOSITE 층이 그 MID 를 가리키면 쓰이는 것이다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
+    bool midShared   = msw_isShared(modelLines, 2, tp.mid,   targetPid) || KooRemapper::compositePlyMids(modelLines).count(tp.mid) > 0;
     console.println("[matswap] ID sharing -> MID:" + std::string(midShared?"shared":"orphan") +
                     "  SECID:" + std::string(secidShared?"shared":"orphan") +
                     "  HGID:" + std::string(hgidShared?"shared":"orphan"));
@@ -445,8 +473,8 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     // Simple YAML parser for matswap config
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     // Config directory for relative paths
@@ -464,10 +492,10 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
     // 예전엔 따옴표를 떼지 않아 output: "x.k" 가 '"x.k".k', bundle: "rubber.k" 가 Cannot open bundle 이었다
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     // 예전엔 'pid:'/'mid:' 를 try/catch 밖 stoi 로 읽어 숫자가 아니면 '[ERROR] Unhandled error: stoi' 로 끝났다
@@ -491,6 +519,10 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
     bool inSwapItem = false;
     int swapItemIndent = 0;
     std::vector<int>* blockList = nullptr;  // 값 없는 'pids:'/'mids:' 다음 '- 1' 줄들이 채울 목록
+    // D12(2026-12-03) — 맨 위 키와 swaps[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("matswap", {"model", "flatten_includes", "output", "swaps", "bundle", "pid", "pids", "mid", "mids",
+                                               "swap_all", "optimize", "tssfac", "analysis_type"});
+    KooRemapper::YamlKeyGuard swapG("matswap", {"bundle", "swap_all", "pid", "pids", "mid", "mids"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -532,6 +564,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                 else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
                 else if (key=="mid")  parseId("mid", val, swaps.back().mids);
                 else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
+                else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
             }
             continue;
         }
@@ -556,6 +589,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                     else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
                     else if (key=="mid")  parseId("mid", val, swaps.back().mids);
                     else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
+                    else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
                 } catch(...) {}
             }
             continue;
@@ -609,6 +643,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key=="optimize")       optimizeMode = val;
             else if (key=="tssfac")         { try { optimizeTssfac = std::stod(val); } catch(...) {} }
             else if (key=="analysis_type")  optimizeAnalysisType = val;
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
     }
 

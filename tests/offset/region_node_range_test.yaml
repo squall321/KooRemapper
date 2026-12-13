@@ -14,8 +14,9 @@ operations:
     thickness: 1.0
     num_layers: 1
     element_type: solid
-    offset_direction: +z
-    use_local_normals: true
+    # 절점 1~100 은 거의 아랫면(z = 0)이다 — 솔리드 원천은 방향에 맞는 면만 돌출하므로(D13) 그 면 쪽인 -z 로(2026-12-04 — +z 는
+    # 그 영역에 맞는 면이 없어 rc 1 · use_local_normals 는 ±normal 일 때만 뜻이 있어 뺐다)
+    offset_direction: -z
     connection_mode: tied
     new_pid: 10
     part_title: "NodeRange_Region"

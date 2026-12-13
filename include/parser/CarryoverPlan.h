@@ -200,8 +200,10 @@ void checkFragment(const FragmentScan& s, const FragmentHead& h, long long expec
 
 // 넣을 블록 — 번호 칸만 옮겨(절점 shiftNode · 요소 shiftElem) 덱 폭(fw 8 · 10)으로 쓰고 나머지 글자는 그대로 둔다.
 // `*KEYWORD` · `*END` 는 뺀다. withPart=false 면 `*PART` 블록을 통째로 뺀다(바꿔 넣기 — 덱의 `*PART` 를 그대로 쓴다).
+// orthoExtra 가 있으면(바꿔 넣기가 물려줄 `_ORTHO` 의 A · D 두 줄 — 2026-12-04 · 「열셋 모두 고친다」 8) 맨 *ELEMENT_SOLID 블록을
+// *ELEMENT_SOLID_ORTHO 로 쓰고 요소 카드마다 끝에 그 두 줄을 붙인다
 std::string renderFragment(const std::vector<std::string>& lines, const FragmentScan& s, long long shiftNode,
-                           long long shiftElem, int fw, bool withPart);
+                           long long shiftElem, int fw, bool withPart, const std::vector<std::string>* orthoExtra = nullptr);
 
 // 판 2 — 모프 줄의 새 셸 섹션 파일(`section_<PID>.k` — 요청서 §10.3 ②)을 엄격히 읽는다: `*KEYWORD` · 셸 섹션 카드
 // **하나**(`*SECTION_SHELL` · `_TITLE` — 제목 · Card 1 · Card 2 · ICOMP 1 이면 각도 카드) · `*END`. 그 밖의 키워드 · 데이터 줄 ·

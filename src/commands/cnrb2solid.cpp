@@ -11,6 +11,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -883,7 +884,8 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                        int& maxSecId,  int& maxMatId,
                        int& maxSetId,  int& /*maxPartId*/,
                        int& maxContactId,
-                       ConsoleOutput& console)
+                       ConsoleOutput& console,
+                       const std::function<bool(int, double&, double&, double&)>& curPos)
 {
     // ★덱이 선언한 칸 폭을 **여기서 한 번** 정한다. 전에는 `%8d` 로 못 박혀 있어서
     //   `*KEYWORD I10=Y` 덱에 8칸으로 써 넣었다 — 선언 10칸·본문 8칸 덱이 되고, 그것을
@@ -899,6 +901,13 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     const size_t liveEnd = KooRemapper::deckscan::firstEndLine(lines);
     const std::vector<std::string> live(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(liveEnd));
     auto allNodes  = cs_parseNodes(live);
+    // ★같은 assemble 의 앞 op 이 옮긴 절점은 지금 자리로(δ8a M15 · 2026-12-12 — M7 과 같은 규칙). 예전엔 덱 줄의 원 자리만 읽어 bend · warpage ·
+    //   indent 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었다(rc 0 · 두 걸음과 다른 볼트)
+    if (curPos)
+        for (auto& [nid, n] : allNodes) {
+            double x = 0, y = 0, z = 0;
+            if (curPos(nid, x, y, z)) { n.x = x; n.y = y; n.z = z; }
+        }
     auto nodeSets  = cs_parseNodeSets(live);
     auto cnrbs     = cs_parseCnrbs(live);
 
@@ -997,8 +1006,8 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -1008,6 +1017,10 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     Cnrb2SolidConfig cfg;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("cnrb2solid", {"model", "flatten_includes", "output", "E", "PR", "pr", "RHO", "rho",
+        "radius_scale", "num_circum_nodes", "inner_radius_ratio", "axis_direction", "z_tolerance", "r_tolerance", "head_offset_r",
+        "head_thickness", "head_position"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -1016,10 +1029,11 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = cs_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 값의 첫 '#' 에서 자르고 따옴표도 떼지 않아 'model: "bolt.k"' 를 못 열고 'output: solid#1.k' 는 'solid' 로 썼다
         std::string val = cs_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
         if (val.empty()) continue;
         try {
             if      (key == "model")               modelFile        = val;

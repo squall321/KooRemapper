@@ -16,10 +16,12 @@
   · 거절 — rc 1 · 보고 ok false · output_written false · 그 갈래(kind)가 있다 · 산출 덱이 없다 · 임시 파일이 남지 않는다 ·
     다른 줄도 적용하지 않았다
   · 개행 — CRLF 덱은 CRLF 로 나간다 · CRLF 로 바뀐 조각은 값 대조로 받고 경고한다
+  · 조각 맨 앞의 UTF-8 BOM — 떼고 받고 경고한다(fragment_bom · 2026-12-03 D15 — 예전엔 거절 rc 1)
 
 무엇을 보나.
   A 진리값 판(examples/apply_carryover_plan) · B 12 파트 덱(mesh12) · C 거절 · D 개행 · E YAML · F 바닥(보 요소) · G 품질 관문
   H 덱이 숨긴 것(리뷰 11-07) — 리더가 담지 않는 요소 블록 · 정본 밖 참조 · 풀 수 없는 세트 · EID 겹침 · *END 없음
+    (2026-12-11 · K5 — 요소 죽임 `*DEFINE_ELEMENT_DEATH_*` 의 EID 를 정본이 읽는다 · `_SET` 은 SID — H-10)
   I 계획의 실제 꼴(리뷰 11-07) — 돌린 강체의 반올림 · 셸 회전 · 셸 새 섹션 T1 · 못 지은 조각 · check 없는 transform · 이름 주입
   J 산출 자리(리뷰 11-07) — 확장자가 아닌 몫으로 가른 동반 파일 · 거절해도 앞 산출은 그대로다(11-07 밤)
   K 출력 규칙(사용자 결정 11-07 밤) — 임시 파일 + 바꿔 넣기 · 거절 · 실패면 앞 파일 그대로 · 설정 YAML · 폴더는 쓰지도 지우지도 않는다
@@ -470,7 +472,7 @@ def part_c(binary):
 
 
 def part_d(binary):
-    print("[D 개행 — CRLF 덱은 CRLF 로 · CRLF 로 바뀐 조각은 값 대조로 받고 경고]")
+    print("[D 개행 — CRLF 덱은 CRLF 로 · CRLF 로 바뀐 조각은 값 대조로 받고 경고 · 조각 BOM 은 떼고 경고]")
     d = stage(EX, "d1")
     txt = open(os.path.join(d, "deck.k"), encoding="utf-8").read()
     write(os.path.join(d, "deck.k"), txt, newline="\r\n")
@@ -501,6 +503,43 @@ def part_d(binary):
     rc, out, rep = apply_case(binary, d)
     check("D-3 어느 줄도 안 쓰는 조각 파일의 바이트가 다르다 → 적용하되 file_mismatch_unused 경고",
           rc == 0 and "file_mismatch_unused" in {x["kind"] for x in rep.get("warnings", [])}, (rc, out[-300:]))
+
+    # D-4 ~ D-5 조각 맨 앞의 UTF-8 BOM — 떼고 경고로 받는다(2026-12-03 D15 사용자 결정 · 다른 JSON 입력과 같은 꼴).
+    #   예전엔 조각 검사가 「UTF-8 BOM 으로 시작한다 — 조각은 BOM 없이 싣는다」 로 거절했다(rc 1)
+    def body_wo_comments(path):
+        return [l for l in open(path, "rb").read().split(b"\n") if not l.startswith(b"$")]
+
+    dp = stage(EX, "d4p")
+    rc0, _out0, _rep0 = apply_case(binary, dp)
+    d = stage(EX, "d4")
+    fp = os.path.join(d, "fragment_4.k")
+    raw = open(fp, "rb").read()
+    open(fp, "wb").write(b"\xef\xbb\xbf" + raw)
+    rc, out, rep = apply_case(binary, d)
+    warn = {(x.get("pid"), x["kind"]) for x in rep.get("warnings", [])}
+    pr = {r["pid"]: r for r in rep.get("parts", [])}
+    bom_lines = [l for l in out.splitlines() if "UTF-8 BOM" in l]
+    applied = os.path.join(d, "deck_applied.k")
+    check("★D-4 BOM 으로 시작하는 조각 → rc 0 · fragment_bom 경고(PID 4) · fragment_bytes 없음(뗀 바이트가 계획 지문과 같다)",
+          rc0 == 0 and rc == 0 and (4, "fragment_bom") in warn and (4, "fragment_bytes") not in warn and
+          pr.get(4, {}).get("result") == "applied" and not kinds(rep), (rc0, rc, sorted(warn), sorted(kinds(rep)), out[-300:]))
+    check("D-4 화면에 「UTF-8 BOM」 줄이 딱 하나 · 조각 이름을 댄다",
+          len(bom_lines) == 1 and bom_lines[0].startswith("[WARN]") and "fragment_4.k" in bom_lines[0], bom_lines)
+    check("D-4 산출 덱이 BOM 없는 조각의 산출과 같다($ 줄 빼고) · 산출에 BOM 없음",
+          rc == 0 and body_wo_comments(applied) == body_wo_comments(os.path.join(dp, "deck_applied.k")) and
+          b"\xef\xbb\xbf" not in open(applied, "rb").read(), rc)
+
+    d = stage(EX, "d5")
+    fp = os.path.join(d, "fragment_4.k")
+    txt = open(fp, encoding="utf-8").read()
+    open(fp, "wb").write(b"\xef\xbb\xbf" + txt.replace("\n", "\r\n").encode("utf-8"))
+    rc, out, rep = apply_case(binary, d)
+    warn = {(x.get("pid"), x["kind"]) for x in rep.get("warnings", [])}
+    fn, _fe = frag_lines(fp)
+    n1 = read_deck(os.path.join(d, "deck_applied.k"))[0] if rc == 0 else {}
+    check("D-5 BOM + CRLF 조각 → 값 대조로 받는다 · fragment_bom · fragment_bytes 경고 · 좌표 글자 그대로",
+          rc == 0 and {(4, "fragment_bom"), (4, "fragment_bytes")} <= warn and
+          bool(fn) and all(n1.get(n, ("",))[0] == t for n, t in fn.items()), (rc, sorted(warn), out[-300:]))
 
 
 def part_e(binary):
@@ -638,10 +677,13 @@ def part_h(binary):
     d = stage(EX, "h1")
     add_before_end(d, ortho)
     rc, out, rep = apply_case(binary, d)
-    refused("H-1 *ELEMENT_SOLID_ORTHO(리더가 담지 않는 변형)가 지우는 PID 7 의 절점을 쓴다 → opaque_elements", rc, out, rep, d,
-            "opaque_elements")
-    det = details(rep, "opaque_elements")
-    check("H-1b 그 키워드와 줄을 말한다", "*ELEMENT_SOLID_ORTHO(줄 %d" % deck_line(d, "*ELEMENT_SOLID_ORTHO") in det, det[:300])
+    # 2026-12-04(D17) 부터 리더가 옵션 변형을 읽는다 — `_ORTHO` 요소도 여느 요소처럼 지우는 파트의 절점을 나눠 쓰는 요소다(shared_nodes ·
+    # 상대 PID 8). 예전엔 리더가 담지 않는 변형이라 opaque_elements 로 거절했다
+    refused("H-1 *ELEMENT_SOLID_ORTHO 요소가 지우는 PID 7 의 절점을 나눠 쓴다 → shared_nodes(옵션 변형도 여느 요소처럼)", rc, out, rep, d,
+            "shared_nodes")
+    det = details(rep, "shared_nodes")
+    check("H-1b 상대 파트(PID 8 — _ORTHO 요소의 파트)를 말한다 · opaque_elements 가 아니다",
+          "상대 PID 8" in det and "opaque_elements" not in kinds(rep), (det[:300], sorted(kinds(rep))))
     keep_only(d)
     rc, out, rep = apply_case(binary, d)
     check("H-1c keep 뿐인 계획은 같은 덱도 받는다(덱을 고치는 줄이 없다)", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
@@ -654,11 +696,143 @@ def part_h(binary):
     add_before_end(d, blocks)
     keep_only(d, but=(3,))
     rc, out, rep = apply_case(binary, d)
-    det = details(rep, "opaque_elements")
-    refused("H-2 옮기기 하나만 있어도 거절 → opaque_elements", rc, out, rep, d, "opaque_elements")
-    check("H-2b 키워드 셋(ORTHO · TSHELL_BETA · H8TOH20)을 모두 말하고 BEAM_WARPAGE 는 말하지 않는다(SN 까지 읽는다 · 11-07 밤)",
-          all(k + "(줄 " in det for k in ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20")) and
-          "*ELEMENT_BEAM_WARPAGE" not in det, det[:500])
+    # 2026-12-04(D17) — ORTHO · TSHELL_BETA · H8TOH20 을 리더가 읽어 절점을 안다. 옮기기 하나뿐인 계획은 그 블록을 손대지 않고 받는다
+    # (예전엔 「리더가 담지 않는 변형」 으로 opaque_elements 거절). 산출의 그 블록은 원본 줄 그대로
+    check("H-2 옵션 변형 블록이 있어도 옮기기 하나는 받는다(rc 0 — 예전엔 opaque_elements)", rc == 0 and rep.get("ok") is True,
+          (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+
+    def block_rows(path, kw):
+        rows, cur = [], None
+        for l in open(path, encoding="utf-8", errors="replace").read().split("\n"):
+            if l.startswith("*"):
+                cur = l.split()[0].upper()
+                continue
+            if cur == kw and l.strip() and not l.startswith("$"):
+                rows.append(l.rstrip())
+        return rows
+    src, outk = os.path.join(d, "deck.k"), os.path.join(d, "deck_applied.k")
+    check("H-2b 산출의 ORTHO · TSHELL_BETA · H8TOH20 · BEAM_WARPAGE 블록 줄이 원본 그대로",
+          os.path.exists(outk) and all(block_rows(src, k) and block_rows(src, k) == block_rows(outk, k) for k in
+                                       ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20", "*ELEMENT_BEAM_WARPAGE")),
+          [(k, len(block_rows(src, k)), os.path.exists(outk) and len(block_rows(outk, k))) for k in
+           ("*ELEMENT_SOLID_ORTHO", "*ELEMENT_TSHELL_BETA", "*ELEMENT_SOLID_H8TOH20")])
+    # `_DOF` 의 스칼라 절점(솔리드 Card 6 NS1-NS8 · 셸 Card 5 NS1-NS4 — 둘 다 칸 3 부터, Vol_I 163957-163990 · 162243-162261)을 리더가 읽는다
+    # (2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」). 예전엔 아무도 읽지 않아 그 블록이 있으면 옮기기 하나도 opaque_elements 로 거절했다.
+    # 이제 다 읽은 블록이다 — NS 는 보 _WARPAGE 의 SN 처럼 「나눠 쓰는 절점」 으로 센다 · 그 요소가 있는 PID 의 바꿔 넣기만 거절한다
+    n3, n4 = sorted(pn[3]), sorted(pn[4])
+    scal = "*NODE_SCALAR\n%8d%8d\n%8d%8d\n%8d%8d\n" % (900001, 1, 900002, 1, 900003, 1)
+    blank2 = " " * 16
+
+    def dof_blocks(solid_ns, shell_ns, shell_pid=1, shell_nodes=None):
+        sn = shell_nodes or n1[:4]
+        return ("*ELEMENT_SOLID_DOF\n" + "%8d%8d\n" % (9004, 1) + "".join("%8d" % n for n in n1[:8]) + "\n" +
+                blank2 + "".join("%8d" % n for n in solid_ns) + "\n" +
+                "*ELEMENT_SHELL_DOF\n" + "%8d%8d" % (9005, shell_pid) + "".join("%8d" % n for n in sn) + "\n" +
+                blank2 + "".join("%8d" % n for n in shell_ns) + "\n")
+    d = stage(EX, "h2f")
+    add_before_end(d, scal + dof_blocks((900001, 900002, 0, 0, 0, 0, 0, 0), (900003, 0, 0, 0)))
+    keep_only(d, but=(3,))
+    rc, out, rep = apply_case(binary, d)
+    check("★H-2f *ELEMENT_SOLID_DOF · *ELEMENT_SHELL_DOF(NS 는 *NODE_SCALAR) 가 있어도 옮기기 하나는 받는다(rc 0 — 예전엔 opaque_elements)",
+          rc == 0 and rep.get("ok") is True and "opaque_elements" not in kinds(rep), (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+    outk = os.path.join(d, "deck_applied.k")
+    check("H-2f 산출의 _DOF 블록 줄(NS 카드 포함) · *NODE_SCALAR 가 원본 그대로",
+          os.path.exists(outk) and all(block_rows(os.path.join(d, "deck.k"), k) and block_rows(os.path.join(d, "deck.k"), k) == block_rows(outk, k)
+                                       for k in ("*ELEMENT_SOLID_DOF", "*ELEMENT_SHELL_DOF", "*NODE_SCALAR")),
+          [(k, len(block_rows(os.path.join(d, "deck.k"), k)), os.path.exists(outk) and len(block_rows(outk, k)))
+           for k in ("*ELEMENT_SOLID_DOF", "*ELEMENT_SHELL_DOF", "*NODE_SCALAR")])
+    for tag, solid_ns, shell_ns, what in (("h2g", (n3[0], 0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0), "솔리드 _DOF 의 NS1(칸 3)"),
+                                          ("h2h", (0, 0, 0, 0, 0, 0, 0, n3[1]), (0, 0, 0, 0), "솔리드 _DOF 의 NS8(칸 10)"),
+                                          ("h2i", (0,) * 8, (0, 0, 0, n3[2]), "셸 _DOF 의 NS4(칸 6)")):
+        d = stage(EX, tag)
+        add_before_end(d, scal + dof_blocks(solid_ns, shell_ns))
+        keep_only(d, but=(3,))
+        rc, out, rep = apply_case(binary, d)
+        refused("★H-%s %s 이 옮기는 PID 3 의 절점 → shared_nodes(PID 3 · 상대 PID 1 — 스칼라 절점까지 읽는다)" % (tag[1:], what),
+                rc, out, rep, d, "shared_nodes", 3)
+        check("H-%s 상대 PID 1 을 말한다 · opaque_elements 가 아니다" % tag[1:],
+              "PID 1" in details(rep, "shared_nodes") and "opaque_elements" not in kinds(rep), (details(rep, "shared_nodes")[:300], sorted(kinds(rep))))
+    # 바꿔 넣기(remesh)는 조각 요소에 스칼라 절점을 물려주지 못한다 — 그 _DOF 요소가 있는 PID 만 거절한다(덱 전체 거절이 그 PID 로 좁아졌다)
+    d = stage(EX, "h2j")
+    add_before_end(d, scal + dof_blocks((0,) * 8, (900003, 0, 0, 0), shell_pid=4, shell_nodes=n4[:4]))
+    keep_only(d, but=(4,))
+    rc, out, rep = apply_case(binary, d)
+    refused("★H-2j remesh PID 4 에 NS 를 쓰는 셸 _DOF 요소 → opaque_elements(PID 4 · 바꿔 넣기가 스칼라 절점을 물려주지 못한다)",
+            rc, out, rep, d, "opaque_elements", 4)
+    check("H-2j 까닭에 `_DOF` 요소 · 스칼라 절점(NS)을 말한다", "_DOF" in details(rep, "opaque_elements") and "NS" in details(rep, "opaque_elements"),
+          details(rep, "opaque_elements")[:300])
+    d = stage(EX, "h2k")
+    add_before_end(d, scal + dof_blocks((900001,) + (0,) * 7, (900003, 0, 0, 0)))
+    keep_only(d, but=(4,))
+    rc, out, rep = apply_case(binary, d)
+    check("★H-2k 같은 _DOF 요소가 손대지 않는 PID 1 에 있으면 remesh PID 4 는 받는다(rc 0)",
+          rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep)), details(rep, "opaque_elements")[:300]))
+    # COMPOSITE 층 줄은 카드의 일부다 — 공용 격자 카드 걸음(GridCardWalk)이 층 줄을 카드로 넘겨 층 MID 를 EID 로 셌다(2026-12-04 ·
+    # 「COMPOSITE 를 아는 걸음 전부」). 층 MID 가 있는 솔리드 EID 와 같으면 eid_collision 으로 거절했다
+    d = stage(EX, "h2l")
+    se1 = solid_eid_of(e0, 1)
+    add_before_end(d, "*ELEMENT_SHELL_COMPOSITE\n" + "%8d%8d" % (9006, 1) + "".join("%8d" % n for n in n1[:4]) + "\n" +
+                   "%10d%10.4f%10.2f%10s%10d%10.4f%10.2f\n" % (se1, 0.25, 0.0, "", se1, 0.25, 90.0))
+    keep_only(d, but=(3,))
+    rc, out, rep = apply_case(binary, d)
+    check("★H-2l COMPOSITE 층 줄의 MID(%d — 같은 번호의 솔리드가 있다)를 EID 로 세지 않는다 — 옮기기 하나 rc 0(예전엔 eid_collision)" % se1,
+          rc == 0 and rep.get("ok") is True and "eid_collision" not in kinds(rep), (rc, sorted(kinds(rep)), details(rep, "eid_collision")[:300]))
+    # ★바꿔 넣기와 `_ORTHO`(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 예전엔 옛 요소를 지우며 A · D(재질 방향)를 글 없이 버렸다(rc 0).
+    #   그 PID 의 솔리드가 모두 같은 `*ELEMENT_SOLID_ORTHO` 방향이면 조각 솔리드에 물려주고, 방향이 갈리거나 맨 솔리드와 섞였으면 거절한다
+    A_LINE, D_LINE = "%16.6f%16.6f%16.6f" % (0.0, 0.0, 1.0), "%16.6f%16.6f%16.6f" % (1.0, 0.0, 0.0)
+
+    def ortho_pid6(d, every=None, leave_plain=0):
+        """PID 6 의 맨 솔리드 카드를 *ELEMENT_SOLID_ORTHO 블록(두 줄 꼴 + A · D)으로 옮긴다. every(k) 가 주면 k 째 요소의 D 를 바꾼다."""
+        p = os.path.join(d, "deck.k")
+        lines = open(p, encoding="utf-8").read().split("\n")
+        out, moved, blk = [], [], None
+        for ln in lines:
+            if ln.startswith("*"):
+                blk = ln.split()[0].upper()
+            if blk == "*ELEMENT_SOLID" and not ln.startswith(("*", "$")) and ln.strip() and int(ln[8:16]) == 6:
+                if leave_plain > 0:
+                    leave_plain -= 1
+                    out.append(ln)
+                    continue
+                moved.append(ln)
+                continue
+            out.append(ln)
+        text = "\n".join(out)
+        rows = []
+        for k, ln in enumerate(moved):
+            dl = D_LINE if not every or not every(k) else "%16.6f%16.6f%16.6f" % (0.0, 1.0, 0.0)
+            rows += [ln[:16], ln[16:80], A_LINE, dl]
+        write(p, text.replace("*END", "*ELEMENT_SOLID_ORTHO\n" + "\n".join(rows) + "\n*END"))
+        reseal(d)
+        return len(moved)
+
+    d = stage(EX, "h2m")
+    n6 = ortho_pid6(d)
+    keep_only(d, but=(6,))
+    rc, out, rep = apply_case(binary, d)
+    outk = os.path.join(d, "deck_applied.k")
+    orows = block_rows(outk, "*ELEMENT_SOLID_ORTHO") if rc == 0 else []
+    cards, r = [], 0
+    while r < len(orows):   # 카드 — 옛 한 줄 꼴(EID PID N1-N8) + A · D, 또는 두 줄 꼴(EID PID / 절점) + A · D
+        n = 3 if len(orows[r]) > 16 else 4
+        cards.append(orows[r:r + n])
+        r += n
+    frag_e = len(block_rows(os.path.join(EX, "fragment_6.k"), "*ELEMENT_SOLID"))
+    check("★H-2m remesh PID 6(솔리드 %d 개가 모두 같은 *ELEMENT_SOLID_ORTHO 방향) — rc 0 · 조각 솔리드 %d 개가 *ELEMENT_SOLID_ORTHO 에 카드마다 A · D 그대로"
+          % (n6, frag_e),
+          rc == 0 and rep.get("ok") is True and frag_e > 0 and len(cards) == frag_e and
+          all(int(c[0][8:16]) == 6 and c[-2] == A_LINE and c[-1] == D_LINE for c in cards),
+          (rc, sorted(kinds(rep)), len(cards), frag_e, cards[:1], details(rep, "opaque_elements")[:200]))
+    check("H-2m 산출의 맨 *ELEMENT_SOLID 에 PID 6 카드가 없다(조각은 다 ORTHO 블록에)",
+          rc == 0 and not [l for l in block_rows(outk, "*ELEMENT_SOLID") if l[8:16].strip() == "6"])
+    for tag, kw, what in (("h2n", dict(every=lambda k: k == 3), "요소마다 A · D 가 다르다"), ("h2o", dict(leave_plain=2), "맨 솔리드")):
+        d = stage(EX, tag)
+        ortho_pid6(d, **kw)
+        keep_only(d, but=(6,))
+        rc, out, rep = apply_case(binary, d)
+        refused("★H-%s remesh PID 6 — `_ORTHO` 방향을 하나로 못 정한다(%s) → opaque_elements(PID 6)" % (tag[1:], what), rc, out, rep, d, "opaque_elements", 6)
+        check("H-%s 까닭에 `_ORTHO` · 「%s」" % (tag[1:], what), "_ORTHO" in details(rep, "opaque_elements") and what in details(rep, "opaque_elements"),
+              details(rep, "opaque_elements")[:300])
     d = stage(EX, "h2c")
     add_before_end(d, "*ELEMENT_MASS_PART\n%8d%16.6e%16.6e\n" % (7, 0.001, 0.0))   # 절점 칸이 없다(ID ADDMASS FINMASS …)
     rc, out, rep = apply_case(binary, d)
@@ -711,6 +885,34 @@ def part_h(binary):
     plan_save(d, p)
     rc, out, rep = apply_case(binary, d)
     check("H-5b 지우지 않으면(바꿔 넣기 · 옮기기만) PID 로 건 참조는 산다 → rc 0", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
+
+    # 요소 죽임 `*DEFINE_ELEMENT_DEATH_*` — 맨 · `_TITLE` 의 칸 1(EID)을 정본이 읽는다 · `_SET` 은 SID(2026-12-11 · 사용자 결정 K5 (가)).
+    # 예전엔 정본도 참조 없는 표도 몰라 그 카드가 든 덱의 바꿔 넣기 · 지우기를 늘 ref_unscanned 로 거절했다
+    e7 = min(eid for eid, (p_, _ns) in e0.items() if p_ == 7)
+    e4 = min(eid for eid, (p_, _ns) in e0.items() if p_ == 4)
+    d = stage(EX, "h10")
+    add_before_end(d, "*DEFINE_ELEMENT_DEATH_SOLID\n%10d%10.1f\n" % (e7, 1.0))
+    rc, out, rep = apply_case(binary, d)
+    refused("H-10 *DEFINE_ELEMENT_DEATH_SOLID 가 지우는 PID 7 의 요소를 가리킨다 → elem_ref(PID 7)", rc, out, rep, d, "elem_ref", 7)
+    check("H-10b 키워드와 요소 번호를 말한다 · ref_unscanned 가 아니다",
+          "*DEFINE_ELEMENT_DEATH_SOLID(" in details(rep, "elem_ref") and ("요소 %d" % e7) in details(rep, "elem_ref")
+          and "ref_unscanned" not in kinds(rep), (details(rep, "elem_ref")[:300], sorted(kinds(rep))))
+    p = plan_load(d)
+    for r in p["parts"]:
+        if r["pid"] == 7:
+            r["action"] = "keep"
+    plan_save(d, p)
+    rc, out, rep = apply_case(binary, d)
+    check("H-10c 그 PID 를 지우지 않으면 받는다 → rc 0(예전엔 ref_unscanned)", rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep))))
+    d = stage(EX, "h10d")
+    add_before_end(d, "*DEFINE_ELEMENT_DEATH_SHELL_TITLE\nkill\n%10d\n" % e4)
+    rc, out, rep = apply_case(binary, d)
+    refused("H-10d *DEFINE_ELEMENT_DEATH_SHELL_TITLE 가 다시 짜는 PID 4 의 셸을 가리킨다 → elem_ref(PID 4)", rc, out, rep, d, "elem_ref", 4)
+    d = stage(EX, "h10e")
+    add_before_end(d, "*SET_SOLID_LIST\n%10d\n%10d\n*DEFINE_ELEMENT_DEATH_SOLID_SET\n%10d%10.1f\n" % (96, solid_eid_of(e0, 1), 96, 1.0))
+    rc, out, rep = apply_case(binary, d)
+    check("H-10e *DEFINE_ELEMENT_DEATH_SOLID_SET(칸 1 은 SID — 남는 PID 1 의 세트)은 받는다 → rc 0(예전엔 ref_unscanned)",
+          rc == 0 and rep.get("ok") is True, (rc, sorted(kinds(rep)), details(rep, "ref_unscanned")[:300]))
 
     d = stage(EX, "h6")
     add_before_end(d, "*SET_NODE_GENERAL\n%10d\nPART      %10d\n" % (92, 7))

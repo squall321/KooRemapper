@@ -287,7 +287,9 @@ def main():
         #    재서 `uprightHex` 가 상·하를 맞바꾼다 — 입력 감김이 무엇이든 바로 선다.
         write(os.path.join(d, "of.yaml"),
               "base_model: box.k\noutput: of\noperations:\n  - type: offset\n"
-              "    source_pid: 1\n    thickness: 0.5\n    direction: +z\n"
+              # offset 의 방향 키는 offset_direction 이다 — 예전엔 `direction` 이라 적어 기본 +normal 이 닫힌 상자에서 (0, 0, 1)로
+              #   떨어졌다(우연히 +z). 2026-12-03 부터 닫힌 솔리드의 ±normal 은 rc 1 이라 뜻한 대로 +z 를 준다
+              "    source_pid: 1\n    thickness: 0.5\n    offset_direction: +z\n"
               "    new_pid: 9\n"
               # offset 은 새 층의 재질 카드가 있어야 한다(2026-11-08 — 없으면 rc 1)
               "    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09  2.10E+05       0.3\n")

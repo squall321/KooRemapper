@@ -6,14 +6,17 @@
 #include "parser/CardCut.h"
 #include "parser/CardFields.h"
 #include "parser/CarryoverPlan.h"
+#include "parser/OrthoRotation.h"   // ortho_rot::readTriple · isOrthoKeyword — 바꿔 넣기의 `_ORTHO` 물려주기(2026-12-04)
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/GridCardWalk.h"   // 격자 요소 카드 걸음 · 셸 요소 두께 카드(warpage 와 같이 쓴다)
 #include "parser/IdRefs.h"
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
 #include "parser/NodeRefs.h"
 #include "util/RelPath.h"   // relpathOf — 주 덱 폴더 기준 상대 경로(assemble battery 의 *INCLUDE 이름과 같은 셈)
 #include "util/Sha256.h"
+#include "util/StrictJson.h"   // stripBom · bomWarning — 조각 맨 앞의 BOM(D15)
 #include "util/Validator.h"
 #include "validation/ElementQualityChecker.h"
 
@@ -46,8 +49,9 @@
 //     바꿔 넣기에서 살고 지우기는 막는다). 정본(`NodeRefs` · `IdRefs`)이 칸 뜻을 단정하지 못한 자리, 정본이 보지도 세지도 않고
 //     참조 없는 키워드 표(`refCover`)에도 없는 키워드, 풀 수 없는 방언 세트가 덱에 있으면 그것도 거절한다 — 그 PID 를 가리키지
 //     않는다고 증명할 수 없다(리뷰 11-07)
-//   · 절점 칸을 다 읽지 못하는 요소 블록(리더가 담지 않는 솔리드 · 티쉘 변형 · 셸 `_DOF` · 칸 자리를 모르는 변형 …)이나 EID 가 겹친 덱은
-//     덱을 고치는 줄을 하나도 적용하지 않는다(리뷰 11-07)
+//   · 절점 칸을 다 읽지 못하는 요소 블록(리더가 담지 않는 변형 · 칸 자리를 모르는 변형 …)이나 EID 가 겹친 덱은 덱을 고치는 줄을 하나도
+//     적용하지 않는다(리뷰 11-07). 셸 · 솔리드 `_DOF` 는 2026-12-04 부터 리더가 스칼라 절점까지 읽어 다 읽은 블록이다 — 그 요소가 있는
+//     PID 의 바꿔 넣기만 거절한다(조각 요소에 스칼라 절점을 물려주지 못한다)
 //   · 조각 번호는 덱 바닥(`idMaxima` — 보 · 이산 · 질량 요소까지) 위여야 한다. 아래에 걸치면 조각 전부를 **한 이동량**으로 옮긴다
 //   · 쓴 뒤 **다시 읽어** 대조하고 품질 관문(새로 뒤집힌 솔리드 · 모프가 법선을 뒤집은 셸)을 건다 — 걸리면 부르는 쪽이 산출을 지운다
 //
@@ -181,7 +185,10 @@ bool hasOption(const std::string& kw, const std::string& base, const char* opt) 
 
 // ★이 `*ELEMENT_*` 블록의 절점 칸을 이월 적용이 **전부** 읽는가(리뷰 11-07 — 리더가 담지 않는 솔리드 변형을 아무도 보지 않아
 // 지운 절점을 가리키는 카드 · 겹친 EID 가 rc 0 으로 나갔다). 읽으면 빈 글자, 아니면 까닭. 읽는 것은 둘뿐이다 —
-//   · 리더가 메시에 그대로 담는 격자 블록(셸 `_DOF` 는 빼고 — Card 5 의 NS1-NS4 스칼라 절점은 아무도 읽지 않는다, Vol_I 162243-162261)
+//   · 리더가 메시에 그대로 담는 격자 블록 — 2026-12-04(D17) 부터 옵션 변형(`_ORTHO` · `_H20` … · `*ELEMENT_TSHELL_BETA` · COMPOSITE)도
+//     담는다. `_DOF` 도 — 셸 Card 5 의 NS1-NS4 · 솔리드 Card 6 의 NS1-NS8 스칼라 절점을 리더가 읽어 `Mesh::elementScalarNodes` 에 둔다
+//     (2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」 — 예전엔 아무도 읽지 않아 그 블록이 든 덱은 덱을 고치는 줄을 다 거절했다 ·
+//     Vol_I 162243-162261 · 163957-163990). 「나눠 쓰는 절점」 이 그 번호를 보 `_WARPAGE` 의 SN 처럼 센다(⑥)
 //   · 칸 자리를 아는 격자 밖 블록(`auxElementCard`) — 보의 옵션 카드 절점(`_WARPAGE` Card 9 의 SN1 · SN2 · `_ELBOW` Card 10 의 MN)도
 //     공용 걸음(`forEachNonGridElementCard`)이 읽어 카드의 절점에 싣는다(92f50fe · 6341aac — 11-07 밤에 그 두 거절을 뺐다 · Vol_I
 //     156529-156638). Card 1 의 N3(방향 절점)은 읽는다
@@ -189,8 +196,6 @@ std::string elementBlockGap(const std::string& line) {
     const ElementKeywordInfo info = parseElementKeyword(line);
     if (info.family != ElemFamily::NONE) {
         if (!gridReaderReadsKeyword(line)) return info.supported ? "리더가 메시에 담지 않는 변형" : "카드 줄 수를 확정할 수 없는 변형";
-        if (info.family == ElemFamily::SHELL && hasOption(info.keyword, "*ELEMENT_SHELL", "DOF"))
-            return "DOF 카드의 스칼라 절점(NS1-NS4)을 읽지 않는다";
         return std::string();
     }
     // `*ELEMENT_MASS_PART(_SET)` 은 파트(세트)에 질량을 나눠 얹는 카드다 — 칸은 ID ADDMASS FINMASS LCID MWD 뿐, 절점 칸이 없다(Vol_I 160154)
@@ -216,52 +221,8 @@ bool gridTitleBlock(const std::string& line) {
     return false;
 }
 
-// 리더가 담는 격자 요소 카드를 카드마다 한 번 — Card 1 줄과 그 칸. 카드 경계는 정본(`elementCardSpan`)이 정하고, 2차 솔리드의 절점
-// 수는 리더가 담은 PID → ELFORM(`Mesh::partSolidElform`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
-struct GridCard {
-    size_t line = 0;
-    ElemFamily family = ElemFamily::NONE;
-    const std::string* keyword = nullptr;
-    std::vector<std::string> f;
-    int fw = 8;                     // 그 블록의 정수 칸 폭(키워드 접미사까지)
-    bool thicknessCard = false;     // 셸 THICKNESS · BETA · MCID — Card 2(중간절점이면 Card 3 도)가 두께다
-};
-void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn) {
-    const int deckFw = deckFieldWidth(L);
-    ElementKeywordInfo info;
-    bool in = false;
-    int fw = deckFw, remaining = 0;
-    GridCard c;
-    for (size_t i = 0; i < L.size(); ++i) {
-        const std::string& l = L[i];
-        const size_t g = l.find_first_not_of(" \t");
-        if (deckscan::isKeywordLine(l)) {
-            in = gridReaderReadsKeyword(l);
-            if (in) info = parseElementKeyword(l);
-            fw = keywordFieldWidth(l, deckFw);
-            remaining = 0;
-            continue;
-        }
-        if (!in) continue;
-        if (g != std::string::npos && l[g] == '$') continue;
-        if (g == std::string::npos && remaining == 0) continue;
-        if (remaining == 0) {
-            c.line = i;
-            c.family = info.family;
-            c.keyword = &info.keyword;
-            c.f = deckscan::cardFields(l, fw);
-            c.fw = fw;
-            c.thicknessCard = info.thicknessCard;
-            int pidN = 0;
-            if (info.family == ElemFamily::SOLID)
-                if (auto it = m.partSolidElform.find(deckscan::fieldInt(c.f, 1)); it != m.partSolidElform.end())
-                    pidN = solidNodesFromElform(it->second);
-            remaining = elementCardSpan(info, c.f, pidN).lines;
-            fn(c);
-        }
-        --remaining;
-    }
-}
+// 격자 요소 카드 걸음(`GridCard` · `forEachGridCard`)은 `parser/GridCardWalk.h` 로 옮겼다(2026-12-03 — warpage 가 셸 요소 두께를 읽는 두 번째
+// 쓰는 곳이 되었다).
 
 // 8절점 셸의 중간절점(N5-N8) — 리더(`KFileReader`)는 셸 코너 넷만 담는다. 옮기면 중간절점도 옮겨야 하고, 나눠 쓴 절점을 셀 때도
 // 세야 한다. EID → 중간절점.
@@ -316,6 +277,10 @@ Cover refCover(const std::string& kw) {
         starts(kw, "*INITIAL_VELOCITY_GENERATION") || starts(kw, "*MAT_ADD_THERMAL_EXPANSION") || starts(kw, "*DEFORMABLE_TO_RIGID") ||
         starts(kw, "*INITIAL_STRAIN_SOLID") || starts(kw, "*INITIAL_STRAIN_SHELL"))
         return Cover::Scanned;
+    // 요소 죽임 — 맨 · `_TITLE` 의 칸 1(EID)은 정본(IdRefs)이 읽고 모르는 꼴은 센다. `_SET` 의 칸 1 은 SID 고 나머지 칸(TIME · BOXID · INOUT ·
+    // IDGRP · CID · PERCENT)에 절점 · 요소 · 파트 ID 가 없다(Vol_I 139544-139600 · 2026-12-11 · 사용자 결정 K5 (가) — 예전엔 표에 없어 늘 거절했다)
+    if (starts(kw, "*DEFINE_ELEMENT_DEATH"))
+        return base.size() > 4 && base.compare(base.size() - 4, 4, "_SET") == 0 ? Cover::Free : Cover::Scanned;
     if (starts(kw, "*DATABASE_HISTORY_")) {
         if (kw.size() > 4 && kw.compare(kw.size() - 4, 4, "_SET") == 0) return Cover::Free;   // 세트 ID 다
         for (const char* t : {"*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL", "*DATABASE_HISTORY_BEAM",
@@ -356,6 +321,10 @@ Cover refCover(const std::string& kw) {
     if (starts(kw, "*BOUNDARY_SPC_SET") || starts(kw, "*PARAMETER") || starts(kw, "*EOS_") || starts(kw, "*DATABASE_BINARY_") ||
         starts(kw, "*DATABASE_EXTENT_"))
         return Cover::Free;
+    // 스칼라 절점 정의(`*NODE_SCALAR` — NID NDOF · `_VALUE` — NID X1-X3 NDOF, Vol_I 214753-214870) — `*NODE` 처럼 정의뿐 참조 칸이 없다.
+    // 2026-12-04(「_DOF 스칼라 절점 읽기」) — 예전엔 표에 없어 `_DOF` 요소 · 보 `_WARPAGE` 의 스칼라 절점이 든 덱은 바꿔 넣기 · 지우기가
+    // 늘 ref_unscanned 로 거절됐다
+    if (isScalarNodeKeyword(kw)) return Cover::Free;
     if (starts(kw, "*RIGIDWALL_PLANAR")) {   // `_ORTHO` · `_FORCES` 는 절점 칸(NODE1 …)이 있다
         std::istringstream rest(kw.substr(std::string("*RIGIDWALL_PLANAR").size()));
         for (std::string t; std::getline(rest, t, '_');)
@@ -417,22 +386,9 @@ long long perElementThickness(const std::vector<std::string>& L, const Mesh& m, 
     long long n = 0;
     forEachGridCard(L, m, [&](const GridCard& c) {
         if (c.family != ElemFamily::SHELL || !c.thicknessCard || deckscan::fieldInt(c.f, 1) != pid) return;
-        const int rw = realFieldWidth(c.fw);
-        bool mid = false;
-        for (size_t q = 6; q < 10; ++q) mid = mid || deckscan::fieldInt(c.f, q) > 0;
         bool thick = false;
-        size_t j = c.line;
-        for (int card = 0; card < (mid ? 2 : 1); ++card) {
-            ++j;
-            while (j < L.size() && cardcut::isCommentLine(L[j])) ++j;
-            if (j >= L.size() || cardcut::isKeywordLine(L[j])) break;
-            const auto f = cards::fieldsFixed(L[j], rw);
-            for (size_t q = 0; q < 4 && q < f.size(); ++q) {
-                char* end = nullptr;
-                const double t = f[q].empty() ? 0.0 : std::strtod(f[q].c_str(), &end);
-                if (!f[q].empty() && (end != f[q].c_str() + f[q].size() || t != 0.0)) thick = true;   // 못 읽는 칸도 0 이라 단정하지 않는다
-            }
-        }
+        for (const double t : shellCardThickness(L, c))
+            if (t != 0.0) thick = true;   // 못 읽는 칸(NaN)도 0 이라 단정하지 않는다
         n += thick ? 1 : 0;
     });
     return n;
@@ -682,7 +638,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         if (fieldFiles.count(n) || fragmentFiles.count(n))
             problem(0, "plan_inconsistent", n + " 을 새 셸 섹션과 " + (fieldFiles.count(n) ? "변위장" : "조각") + "이 함께 가리킨다 — 한 파일의 몫은 하나다");
     const fs::path planDir = fs::path(planPath).parent_path();
-    struct Companion { bool exists = false, exact = false; std::string text, mismatch; long long claimBytes = 0; };
+    struct Companion { bool exists = false, exact = false, bom = false; std::string text, mismatch; long long claimBytes = 0; };
     std::map<std::string, Companion> comp;
     for (const auto& fe : plan.files) {
         Companion& c = comp[fe.name];
@@ -694,8 +650,18 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             continue;
         }
         c.exists = true;
-        const std::string sha = util::sha256Hex(c.text);
+        std::string sha = util::sha256Hex(c.text);
         c.exact = (sha == fe.sha256 && static_cast<long long>(c.text.size()) == fe.bytes);
+        // 조각 맨 앞의 UTF-8 BOM(윈도우 편집기가 붙인다)은 떼고 읽는다 — 다른 JSON 입력과 같은 꼴(⑧ 이 경고 한 줄 · 2026-12-03 D15 사용자
+        //   결정 「떼고 경고로 받는다」). 예전엔 조각 검사가 「BOM 으로 시작한다」 로 거절했다(rc 1). 지문은 뗀 바이트로도 견준다 — 계획을 낸
+        //   쪽(StepForge)은 BOM 없이 쓴다. 변위장 · 새 섹션은 바이트가 곧 값이라 떼지 않는다 · 계획(plan.json)의 BOM 은 거절 그대로
+        if (fragmentFiles.count(fe.name) && json::stripBom(c.text)) {
+            c.bom = true;
+            if (!c.exact) {
+                sha = util::sha256Hex(c.text);
+                c.exact = (sha == fe.sha256 && static_cast<long long>(c.text.size()) == fe.bytes);
+            }
+        }
         if (c.exact) continue;
         const std::string detail = fe.name + " — 실물 sha256 " + sha.substr(0, 16) + "… · " + std::to_string(c.text.size()) +
                                    " 바이트가 계획의 " + fe.sha256.substr(0, 16) + "… · " + std::to_string(fe.bytes) + " 바이트와 다르다";
@@ -959,6 +925,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
     // ── ⑤ 줄마다 — 덱에 있나 · 덱 자리 · 고칠 자리가 주 덱인가 · 처리별 검사 ─────────────────────────
     std::map<long long, carryover::Field> fields;
     std::set<long long> ready;   // 덱에서 찾았고 요소가 있는 고칠 PID(고칠 자리가 전부 주 덱에 있다)
+    std::map<long long, std::vector<std::string>> remeshOrtho;   // 바꿔 넣기가 조각 솔리드에 물려줄 `_ORTHO` 의 A · D(아래 ★)
     for (const auto& row : plan.parts) {
         if (!row.valid) continue;
         const long long pid = row.pid;
@@ -1070,6 +1037,53 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     kinds.insert(c.keyword + (c.unreadable ? "(칸으로 읽지 못한 " + at(c.line) + " — PID 를 모른다)" : std::string()));
             if (!kinds.empty())
                 problem(pid, "aux_in_part", "PID 에 " + join(kinds) + " 요소가 있다 — 옮기기 · 바꿔 넣기 · 지우기가 그 요소를 다루지 않는다");
+        }
+        // ★바꿔 넣기는 `_DOF` 요소의 스칼라 절점(NS)을 조각 요소에 물려주지 못한다 — 그 PID 는 예전처럼 거절한다(2026-12-04 · 「_DOF 스칼라
+        //   절점 읽기」 — 덱 전체 거절이 그 PID 로 좁아졌다). 옮기기 · 모프는 스칼라 절점(좌표 없음)을 건드리지 않고, 지우기는 요소째 지운다
+        //   (`*NODE_SCALAR` 정의는 남는다)
+        if (row.action == Action::Remesh) {
+            std::vector<int> dofs;
+            for (int e : elemsOf[pid])
+                if (M.elementScalarNodes.count(e)) dofs.push_back(e);
+            if (!dofs.empty())
+                problem(pid, "opaque_elements", "PID 의 `_DOF` 요소 " + std::to_string(dofs.size()) + " 개(" + idList(dofs, 8) +
+                                                    ")가 스칼라 절점(NS)을 쓴다 — 바꿔 넣을 조각 요소에 그 스칼라 절점을 물려줄 규칙이 없다");
+        }
+        // ★바꿔 넣기와 `_ORTHO`(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 8) — 조각 요소는 한 부모 안에 놓이지 않는다(다시 짠 메시). 그
+        //   PID 의 솔리드가 **모두** 같은 `*ELEMENT_SOLID_ORTHO`(다른 옵션 없음)이고 A · D 가 같으면 그 방향을 조각 솔리드에 물려준다(맨
+        //   *ELEMENT_SOLID 블록을 *ELEMENT_SOLID_ORTHO 로 · 카드마다 A · D 두 줄 — restack · merge 의 「부모가 모두 같은 키워드 · 덧카드」 규칙과
+        //   같다). 아니면(맨 솔리드와 섞였다 · 방향이 갈린다 · 다른 옵션을 쌓았다) 물려줄 방향이 하나로 정해지지 않아 그 PID 를 거절한다.
+        //   예전엔 옛 요소를 지우며 A · D(재질 방향)를 글 없이 버렸다(rc 0)
+        if (row.action == Action::Remesh) {
+            std::vector<int> orthos, others;
+            const std::vector<std::string>* first = nullptr;
+            bool same = true, plainOrtho = true;
+            for (int e : elemsOf[pid]) {
+                auto ei = M.elements.find(e);
+                if (ei == M.elements.end() || ei->second.type == ElementType::QUAD4 || M.thickShellIds.count(e)) continue;
+                const auto* v = M.variantOf(e);
+                const std::string kw = (v && v->kw >= 0 && static_cast<size_t>(v->kw) < M.variantKeywords.size())
+                                           ? M.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
+                if (kw.empty() || !ortho_rot::isOrthoKeyword(kw)) { others.push_back(e); continue; }
+                orthos.push_back(e);
+                if (kw != "*ELEMENT_SOLID_ORTHO") plainOrtho = false;
+                if (!first) { first = &v->extra; continue; }
+                if (v->extra.size() < 2 || first->size() < 2) { same = false; continue; }
+                double a0[3], d0[3], a1[3], d1[3];
+                const int vfw = v->fw;
+                if (!ortho_rot::readTriple((*first)[0], vfw, a0) || !ortho_rot::readTriple((*first)[1], vfw, d0) ||
+                    !ortho_rot::readTriple(v->extra[0], vfw, a1) || !ortho_rot::readTriple(v->extra[1], vfw, d1)) { same = false; continue; }
+                for (int q = 0; q < 3; ++q) same = same && a0[q] == a1[q] && d0[q] == d1[q];
+            }
+            if (!orthos.empty()) {
+                if (others.empty() && same && plainOrtho && first && first->size() == 2) remeshOrtho[pid] = *first;
+                else
+                    problem(pid, "opaque_elements", "PID 의 `_ORTHO` 요소 " + std::to_string(orthos.size()) + " 개(" + idList(orthos, 8) + ")의 재질 방향(A · D)을 "
+                            "바꿔 넣을 조각 요소에 물려줄 방향이 하나로 정해지지 않는다(" +
+                            (!others.empty() ? "맨 솔리드 " + std::to_string(others.size()) + " 개와 섞였다"
+                             : !plainOrtho ? "`_ORTHO` 에 다른 옵션을 쌓았다" : "요소마다 A · D 가 다르다") +
+                            ") — 모두 같은 `*ELEMENT_SOLID_ORTHO` 방향일 때만 물려준다");
+            }
         }
         ready.insert(pid);
         switch (row.action) {
@@ -1183,6 +1197,13 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 elementNodes(e, [&](int n) {
                     if (U.count(n)) gridUsers[n].insert(e.partId);
                 });
+            }
+            // `_DOF` 요소의 스칼라 절점(NS)도 그 요소가 쓰는 절점이다 — 보 `_WARPAGE` 의 SN 과 같게 센다(2026-12-04)
+            for (const auto& [eid, ns] : M.elementScalarNodes) {
+                auto it = M.elements.find(eid);
+                if (it == M.elements.end()) continue;
+                for (int n : ns)
+                    if (U.count(n)) gridUsers[n].insert(it->second.partId);
             }
             for (const auto& c : auxCards)
                 for (int n : c.nodes)
@@ -1428,6 +1449,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         const Companion* c = companion(j.pid, h.file, h.bytes, "조각");
         if (!c) continue;
         j.lines = splitLines(c->text);
+        if (c->bom) warn(j.pid, "fragment_bom", "조각 " + json::bomWarning(h.file));   // ③ 이 뗐다 — 값 대조 · 덱에는 BOM 이 없다
         std::vector<std::string> fp;
         if (carryover::scanFragment(j.lines, j.scan, fp)) carryover::checkFragment(j.scan, h, j.pid, fp);
         size_t shells = 0;
@@ -1644,7 +1666,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
              << h.elemHi + shiftElem;
         if (shiftNode || shiftElem) head << " (조각 번호에서 절점 +" << shiftNode << " · 요소 +" << shiftElem << " 옮김)";
         head << "\n";
-        addedKeywordBlocks_.push_back(head.str() + carryover::renderFragment(j.lines, j.scan, shiftNode, shiftElem, fw, j.added));
+        const auto ortho = j.added ? remeshOrtho.end() : remeshOrtho.find(j.pid);   // 바꿔 넣기가 물려줄 `_ORTHO` A · D(⑤ ★ · 2026-12-04)
+        addedKeywordBlocks_.push_back(head.str() + carryover::renderFragment(j.lines, j.scan, shiftNode, shiftElem, fw, j.added,
+                                                                             ortho != remeshOrtho.end() ? &ortho->second : nullptr));
         for (const auto& n : j.scan.nodes) carry_.insertedNodes[n.id + shiftNode] = n.xyz;
         for (const auto& e : j.scan.elems) {
             CarryExpect::Inserted ins;
@@ -1669,6 +1693,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         pr.removedNodes = static_cast<long long>(ns.size());
         pr.removedElements = static_cast<long long>(es.size());
     };
+    // ★`_ORTHO` 의 재질 방향(A · D)을 옮기기(transform) · 모프(morph)와 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — bend 와 같은 셈:
+    //   옮기기 전 코너를 찍고 옮긴 뒤 요소 틀의 국소 회전으로 덧카드의 A · D 줄만 · d 가 0(A1 = BETA)이면 그대로)
+    const auto orthoSnap = orthoSnapshot();
     std::map<size_t, size_t> deletedPairs;   // *PART 블록 키워드 줄 → 지운 짝 수
     std::set<size_t> dropLines;
     for (size_t k = 0; k < plan.parts.size(); ++k) {
@@ -1777,6 +1804,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 break;
         }
     }
+    rotateOrthoSince(orthoSnap, "apply_carryover_plan");   // 옮기기 · 모프가 돌린 요소의 `_ORTHO` A · D(위 ★)
     // *PART 짝 지우기 — 블록의 짝을 다 지우면 블록째(키워드 · 주석까지), 아니면 그 짝(제목 · 사이 주석 · 카드)만
     for (const auto& row : plan.parts) {
         if (row.action != Action::Delete) continue;

@@ -2,7 +2,8 @@
 
 Master index of LS-DYNA keywords that KooRemapper either **parses**, **emits**, or
 **references** in its commands. Line numbers point to the canonical card definition
-in the LS-DYNA manual volumes shipped under [`docs/LSDyna/`](../../docs/LSDyna/).
+in the LS-DYNA manual volumes under [`docs/LSDyna/`](../../docs/LSDyna/) — a local copy only since 2026-12-05 (ANSYS copyright with a
+no-distribution notice — not in the repository; the line links resolve where that R16 text is placed locally · THIRD_PARTY_NOTICES §5).
 
 Column legend:
 - **Vol/Line** — clickable jump to the keyword's definition page.

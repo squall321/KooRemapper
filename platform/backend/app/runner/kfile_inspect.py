@@ -1,8 +1,10 @@
 """Parse an LS-DYNA .k file into structured metadata.
 
-Two sources combined:
-  1. `KooRemapper info <file>`  → nodes / elements / parts / bounding box
-  2. direct text scan          → *INCLUDE references + *PART titles + keyword list
+Three sources combined:
+  1. `KooRemapper info <file>`       → nodes / elements / parts / bounding box
+  2. direct text scan (1열 규칙)      → newline kind + *PART titles + keyword counts
+  3. `KooRemapper modelmeta <cfg>`   → per-part metrics · connectivity · ★*INCLUDE 닫힘(`meta.includes` 의 정본 —
+                                       옛 바이너리 · modelmeta 실패 때만 2 의 훑기가 이름을 댄다)
 
 The result is cached in session_files.meta so the frontend / MCP can answer
 "안에 어떤 파일이 들어있는지" (what's inside) without re-running the binary.
@@ -83,8 +85,21 @@ def _parse_ref_dangling(text: str, top_n: int = 5) -> dict | None:
 _KEYWORD_HINT = re.compile(r"^\s*\*", re.M)
 
 
+def _is_keyword_line(line: str) -> bool:
+    """키워드 줄 — **1열이 `*`** 이고 그다음이 글자다(LS-DYNA 「키워드 앞 `*` 는 1열」 · 바이너리 `deckscan::isKeywordLine` 과 같다).
+
+    들여 쓴 `*` 줄 · `*` 뒤가 글자가 아닌 줄은 앞 블록의 데이터다(`*COMMENT` 글 속의 「  *PART」 는 파트가 아니다). 예전엔 앞뒤 빈칸을
+    떼고 `*` 를 보아 그 줄도 키워드로 셌다(2026-12-12 · 사용자 결정 Q4 — 훑기를 1열 규칙으로 맞춘다).
+    """
+    return len(line) > 1 and line[0] == "*" and line[1].isascii() and line[1].isalpha()
+
+
 def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
-    """Lightweight text scan for *INCLUDE paths, *PART titles, and keyword set."""
+    """Lightweight text scan for newline kind, *PART titles, and keyword counts (1열 규칙).
+
+    `includes` 는 **되돌림 값**이다 — `inspect_kfile` 이 modelmeta 의 인클루드 닫힘(정본)으로 덮고, 그 칸이 없을 때(옛 바이너리 ·
+    modelmeta 실패)만 이 값이 남는다. 이 훑기는 카드마다 첫 이름 하나만 보고 ` +` 이음 · 중첩 · `*END` 를 모른다.
+    """
     includes: list[str] = []
     part_titles: list[str] = []
     keywords: dict[str, int] = {}
@@ -112,23 +127,22 @@ def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
     n = len(lines)
     while i < n:
         line = lines[i]
-        stripped = line.strip()
-        if stripped.startswith("*"):
-            kw = stripped.split()[0].upper()
+        if _is_keyword_line(line):
+            kw = line.split()[0].upper()
             keywords[kw] = keywords.get(kw, 0) + 1
             if kw == "*INCLUDE":
                 # next non-comment line is the path
                 j = i + 1
                 while j < n and (lines[j].lstrip().startswith("$") or not lines[j].strip()):
                     j += 1
-                if j < n:
+                if j < n and not _is_keyword_line(lines[j]):     # 다음 키워드가 카드를 끝낸다 — 그 줄은 이름이 아니다
                     includes.append(lines[j].strip())
             elif kw == "*PART":
                 # the title is the first non-comment data line after *PART
                 j = i + 1
                 while j < n and (lines[j].lstrip().startswith("$")):
                     j += 1
-                if j < n and lines[j].strip() and not lines[j].strip().startswith("*"):
+                if j < n and lines[j].strip() and not _is_keyword_line(lines[j]):
                     part_titles.append(lines[j].strip())
         i += 1
 
@@ -167,5 +181,25 @@ def inspect_kfile(path: Path) -> dict:
                 meta["modelmeta"] = mm
         except Exception as exc:  # noqa: BLE001 — inspect 는 절대 실패하면 안 됨
             meta["modelmeta"] = {"error": str(exc)}
+        # ★`meta.includes` 의 정본은 바이너리의 인클루드 닫힘이다(2026-12-12 · 사용자 결정 Q4) — 이름 여러 장 · ` +` 이음 · 중첩 ·
+        #   파일마다 첫 `*END` · 1열 규칙 · `*INCLUDE_PATH` 를 LS-DYNA 처럼 읽은 맨 `*INCLUDE` 이름(적힌 그대로 · 읽은 차례)이다.
+        #   소비자(`include_status` · `dangling_status` · `_reinspect_includers`)가 보는 꼴(이름 글자 목록)은 그대로고, 찾았나 ·
+        #   따라가지 않은 카드는 `meta.modelmeta.include_closure` 에 있다. 그 칸이 없으면(옛 바이너리 · modelmeta 실패) 위 훑기의
+        #   이름으로 되돌아간다 — 어느 쪽인지 `includes_source` 가 말한다
+        names = _closure_names(meta.get("modelmeta"))
+        if names is not None:
+            meta["includes"] = names
+            meta["includes_source"] = "modelmeta"
+        elif "includes" in meta:
+            meta["includes_source"] = "scan"
 
     return meta
+
+
+def _closure_names(mm) -> list[str] | None:
+    """modelmeta 결과의 인클루드 닫힘 이름 목록 — 칸이 없거나 꼴이 어긋나면 None(되돌림)."""
+    closure = mm.get("include_closure") if isinstance(mm, dict) else None
+    names = closure.get("names") if isinstance(closure, dict) else None
+    if not isinstance(names, list) or not all(isinstance(n, dict) and isinstance(n.get("name"), str) for n in names):
+        return None
+    return [n["name"] for n in names]

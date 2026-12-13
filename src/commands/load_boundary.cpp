@@ -1,8 +1,10 @@
 #include "load_boundary.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "assembly/ModelAssembler.h"
 #include "assembly/AssemblyConfig.h"
 #include "cli/ConsoleOutput.h"
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -25,8 +27,8 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -42,14 +44,17 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
     auto countIndent = [](const std::string& s) -> int {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("load", {"model", "flatten_includes", "output", "loads"});
+    KooRemapper::YamlKeyGuard itemG("load", {"part", "mode", "value", "select", "angle", "set_id", "contact_id", "curve", "direction"});
     LoadOperation loadOp;
     bool inLoadsList = false;
     int loadsListIndent = 0;
@@ -75,25 +80,20 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         // Exit curve list
         // 예전엔 'curve:' 보다 얕은 다음 하중 항목 '- part: 2' 도 곡선 점으로 삼켜 하중 케이스가 합쳐졌다
         if (inCurveList && (indent < curveListIndent ||
-                            (indent == curveListIndent && tr.substr(0,2) != "- "))) {
+                            (indent == curveListIndent && tr != "-" && tr.substr(0,2) != "- "))) {
             inCurveList = false;
         }
 
         // Curve points: - [0.0, 1.0]
-        if (inCurveList && tr.substr(0,2) == "- ") {
-            std::string rest = trim(KooRemapper::yamlStripComment(tr.substr(2)));
-            if (!rest.empty() && rest.front() == '[' && rest.back() == ']') {
-                rest = rest.substr(1, rest.size()-2);
-                size_t comma = rest.find(',');
-                if (comma != std::string::npos) {
-                    LoadCurvePoint pt;
-                    try {
-                        pt.time = std::stod(trim(rest.substr(0, comma)));
-                        pt.value = std::stod(trim(rest.substr(comma+1)));
-                        loadOp.loads.back().curve.push_back(pt);
-                    } catch(...) {}
-                }
-            }
+        if (inCurveList && (tr == "-" || tr.substr(0,2) == "- ")) {   // 값 없는 대시 줄(「-」 하나)도 항목(2026-12-13 결정 — rc 1)
+            std::string rest = trim(KooRemapper::yamlStripComment(tr.substr(std::min<size_t>(2, tr.size()))));
+            // 괄호 목록 꼴로 수 둘 [t, v](사용자 결정 Q5 — 그 밖 · 원소 수가 틀리면 rc 1 · 원소는 수 칸 한 규칙) — 예전엔 그 점을 말없이
+            //   버렸고 「[0, 1, 2]」 의 값은 앞머리 「1」 이었다
+            const std::vector<double> tv = KooRemapper::yamlRealList("curve", rest, 2);
+            LoadCurvePoint pt;
+            pt.time = tv[0];
+            pt.value = tv[1];
+            loadOp.loads.back().curve.push_back(pt);
             continue;
         }
 
@@ -110,10 +110,15 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
                 inLoadsList = true;
                 loadsListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
         // Load list item start
+        // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · mode · value · select · angle · set_id · contact_id 만
+        //   읽어 첫 줄에 둔 direction · curve 를 말없이 버렸다. 대시 뒤 키를 아래 하위 키 처리로 넘긴다(곡선 목록의 기준 열은 그 키의 열)
+        bool dashKey = false;
+        int keyCol = indent;
         if (inLoadsList && tr.substr(0,2) == "- " && indent > loadsListIndent) {
             loadOp.loads.push_back({});
             inLoadItem = true;
@@ -121,44 +126,27 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
             loadItemIndent = indent;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                auto& lcase = loadOp.loads.back();
-                if      (rk == "part") {
-                    try { lcase.pid = std::stoi(rv); } catch(...) { lcase.partName = rv; }
-                }
-                else if (rk == "mode")       lcase.mode = rv;
-                else if (rk == "value")      { try { lcase.value = std::stod(rv); } catch(...) {} }
-                else if (rk == "select")     lcase.select = rv;
-                else if (rk == "angle")      { try { lcase.angle = std::stod(rv); } catch(...) {} }
-                else if (rk == "set_id")     { try { lcase.setId = std::stoi(rv); } catch(...) {} }
-                else if (rk == "contact_id") { try { lcase.contactId = std::stoi(rv); } catch(...) {} }
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
+            keyCol = indent + static_cast<int>(tr.size() - rest.size());
+            dashKey = true;
         }
 
         // Sub-keys of current load item
-        if (inLoadItem && indent > loadItemIndent) {
+        if (inLoadItem && (indent > loadItemIndent || dashKey)) {
             auto& lcase = loadOp.loads.back();
+            if (auto m = itemG.check(key, "loads[] 항목"); !m.empty()) console.warning(m);   // D12
 
             if (key == "curve") {
                 inCurveList = true;
-                curveListIndent = indent;
+                curveListIndent = keyCol;
                 continue;
             }
 
-            if (key == "direction") {
-                if (!val.empty() && val.front() == '[' && val.back() == ']') {   // 빈 값에 front() 를 부르던 것
-                    std::string inner = val.substr(1, val.size()-2);
-                    std::istringstream iss(inner);
-                    std::string tok;
-                    int di = 0;
-                    while (std::getline(iss, tok, ',') && di < 3) {
-                        try { lcase.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                        di++;
-                    }
-                }
+            if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) lcase.direction[di] = d[di];
                 continue;
             }
 
@@ -242,8 +230,8 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -259,14 +247,18 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
     auto countIndent = [](const std::string& s) -> int {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("boundary", {"model", "flatten_includes", "output", "boundaries"});
+    KooRemapper::YamlKeyGuard itemG("boundary", {"part", "dof", "select", "angle", "set_id", "dofx", "dofy", "dofz", "dofrx",
+                                                 "dofry", "dofrz", "direction"});
     BoundaryOperation boundaryOp;
     bool inBoundariesList = false;
     int boundariesListIndent = 0;
@@ -298,6 +290,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
                 inBoundariesList = true;
                 boundariesListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
@@ -307,21 +300,17 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             inBoundaryItem = true;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                auto& bc = boundaryOp.boundaries.back();
-                if (rk == "part") {
-                    try { bc.pid = std::stoi(rv); } catch(...) { bc.partName = rv; }
-                } else if (rk == "dof") bc.dof = rv;
-                else if (rk == "select") bc.select = rv;
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · dof · select 만 읽어 첫 줄의 direction · angle ·
+            //   set_id · dofx … 를 말없이 버렸다(direction 이 영벡터인 채 면을 골랐다). 아래 하위 키 처리로 넘긴다
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
         }
 
         // Sub-keys of boundary item
         if (inBoundaryItem && !boundaryOp.boundaries.empty()) {
             auto& bc = boundaryOp.boundaries.back();
+            if (auto m = itemG.check(key, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
                 try { bc.pid = std::stoi(val); } catch(...) { bc.partName = val; }
             } else if (key == "dof") bc.dof = val;
@@ -334,15 +323,9 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "dofrx") { try { bc.dofrx = std::stoi(val); } catch(...) {} }
             else if (key == "dofry") { try { bc.dofry = std::stoi(val); } catch(...) {} }
             else if (key == "dofrz") { try { bc.dofrz = std::stoi(val); } catch(...) {} }
-            else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                std::string inner = val.substr(1, val.size()-2);
-                std::istringstream iss(inner);
-                std::string tok;
-                int di = 0;
-                while (std::getline(iss, tok, ',') && di < 3) {
-                    try { bc.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                    di++;
-                }
+            else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) bc.direction[di] = d[di];
             }
             continue;
         }
@@ -405,8 +388,8 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -422,14 +405,17 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
     auto countIndent = [](const std::string& s) -> int {
         int n=0; while (n<(int)s.size() && s[n]==' ') ++n; return n;
     };
+    // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+    //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
     auto stripQuotes = [](const std::string& s) -> std::string {
-        if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-            return s.substr(1, s.size()-2);
-        return s;
+        return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
     std::string modelFile, outputFile;
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
+    // D12(2026-12-03) — 맨 위 키와 목록 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("rbe", {"model", "flatten_includes", "output", "rbe"});
+    KooRemapper::YamlKeyGuard itemG("rbe", {"part", "select", "type", "mode", "angle", "direction"});
     RbeOperation rbeOp;
     bool inRbeList = false;
     int rbeListIndent = 0;
@@ -461,6 +447,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
                 inRbeList = true;
                 rbeListIndent = indent;
             }
+            else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
             continue;
         }
 
@@ -470,37 +457,26 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             inRbeItem = true;
             std::string rest = trim(tr.substr(2));
             size_t rcp = rest.find(':');
-            if (rcp != std::string::npos) {
-                std::string rk = trim(rest.substr(0, rcp));
-                std::string rv = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
-                auto& rc = rbeOp.constraints.back();
-                if (rk == "part") {
-                    try { rc.pid = std::stoi(rv); } catch(...) { rc.partName = rv; }
-                } else if (rk == "select") rc.select = rv;
-                else if (rk == "type") rc.type = rv;
-                else if (rk == "mode") rc.mode = rv;
-            }
-            continue;
+            if (rcp == std::string::npos) continue;
+            // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-13) — 예전엔 part · select · type · mode 만 읽어 첫 줄의 direction ·
+            //   angle 을 말없이 버렸다. 아래 하위 키 처리로 넘긴다
+            key = trim(rest.substr(0, rcp));
+            val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(rcp+1))));
         }
 
         // Sub-keys of rbe item
         if (inRbeItem && !rbeOp.constraints.empty()) {
             auto& rc = rbeOp.constraints.back();
+            if (auto m = itemG.check(key, "rbe[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
                 try { rc.pid = std::stoi(val); } catch(...) { rc.partName = val; }
             } else if (key == "select") rc.select = val;
             else if (key == "type") rc.type = val;
             else if (key == "mode") rc.mode = val;
             else if (key == "angle") { try { rc.angle = std::stod(val); } catch(...) {} }
-            else if (key == "direction" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                std::string inner = val.substr(1, val.size()-2);
-                std::istringstream iss(inner);
-                std::string tok;
-                int di = 0;
-                while (std::getline(iss, tok, ',') && di < 3) {
-                    try { rc.direction[di] = std::stod(trim(tok)); } catch(...) {}
-                    di++;
-                }
+            else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
+                const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
+                for (int di = 0; di < 3; ++di) rc.direction[di] = d[di];
             }
             continue;
         }

@@ -7,6 +7,7 @@
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글
 #include "merge.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 #include "assembly/AssemblyConfig.h"   // pid_refs 허용값 표 — assemble 과 단독이 같은 표를 쓴다
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 assemble 과 같은 코드로 한다
@@ -40,12 +41,10 @@ static std::string mg_trim(const std::string& s) {
     return s.substr(a, b - a + 1);
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string mg_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 &&
-        ((s.front() == '"' && s.back() == '"') ||
-         (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 static std::string mg_toUpper(const std::string& s) {
@@ -94,6 +93,10 @@ struct mg_Vec3 { double x, y, z; };
 struct mg_Elem {
     int id, pid;
     int nid[8];
+    bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
+    std::string vkw;                  // 변형이면 블록 키워드(정규화 — 대문자 · 접미사 뗌)
+    int vfw = 8;                      // 그 블록의 정수 칸 폭
+    std::vector<std::string> extra;   // 절점 카드 뒤 덧카드 원문(ORTHO 의 A · D · DOF 의 NS)
 };
 
 struct mg_PartInfo {
@@ -123,6 +126,7 @@ struct mg_Config {
     // 옮기지 못한 PID 참조가 남았을 때의 정책(기본 strict) — 값은 assemble 의 merge op 과 같은 표에서 온다.
     KooRemapper::PidRefPolicy pidRefs = KooRemapper::PidRefPolicy::STRICT;
     bool badValue = false;  // 지원하지 않는 direction/method/pid_refs 값을 만났다
+    bool strictNoWrite = false;   // `--strict-no-write` · `strict_no_write: true` — strict 에서 못 옮긴 자리가 남으면 덱을 쓰지 않는다(D18)
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -131,9 +135,9 @@ struct mg_Config {
 
 static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& console) {
     mg_Config cfg;
-    std::ifstream yf(yamlFile);
+    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!yf.is_open()) {
-        console.error("Cannot open config: " + yamlFile);
+        console.error(yf.error().empty() ? "Cannot open config: " + yamlFile : yf.error());
         return cfg;
     }
     KooRemapper::yamlSkipBOM(yf);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
@@ -148,6 +152,10 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     bool inPidsList = false;
     int mergeListIndent = 0;
     mg_MergeGroup curGroup;
+    // D12(2026-12-03) — 맨 위 키와 merge[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("merge", {"model", "input", "flatten_includes", "output", "direction", "method", "pid_refs",
+                                             "strict_no_write", "merge"});
+    KooRemapper::YamlKeyGuard itemG("merge", {"pids", "name", "layers"});
 
     std::string line;
     while (std::getline(yf, line)) {
@@ -208,7 +216,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                         curGroup.name = v;
                     } else if (k == "layers") {
                         curGroup.layers = std::max(1, mg_toInt(v));
-                    }
+                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;
             } else if (indent > mergeListIndent) {
@@ -236,7 +244,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                         curGroup.name = v;
                     } else if (k == "layers") {
                         curGroup.layers = std::max(1, mg_toInt(v));
-                    }
+                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;
             }
@@ -248,6 +256,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         std::string key = mg_trim(trimmed.substr(0, colon));
         std::string val = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(colon + 1)));
         val = mg_stripQuotes(val);
+        if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
 
         if (key == "model" || key == "input") {
             cfg.modelPath = val;
@@ -282,6 +291,14 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
             // 단독 merge 에서는 그냥 통과해, strict 게이트의 유일한 탈출구가 명령마다 달랐다.
             if (!KooRemapper::parsePidRefPolicy(val, cfg.pidRefs)) {
                 console.error("merge: invalid pid_refs '" + val + "' (must be one of strict, warn)");
+                cfg.badValue = true;
+            }
+        } else if (key == "strict_no_write") {
+            // `--strict-no-write` 의 YAML 꼴(2026-12-03 D18) — 참 · 거짓 말고는 거절
+            bool ok = true;
+            cfg.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+            if (!ok) {
+                console.error("merge: strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
                 cfg.badValue = true;
             }
         } else if (key == "merge") {
@@ -364,10 +381,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int thermalExpMid = 0;
     int thermalExpCard = 0;
 
-    // Section tracking
-    bool inSection = false;
-    int sectionId = 0;
-
     auto finishVE = [&]() {
         if (matMid > 0 && matType == "VE076") {
             // Fully relaxed: G∞ = sum of Gi where betai == 0
@@ -399,6 +412,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int mgDeckFw = 8, mgKwFw = 8;
     bool mgKwSeen = false;
     KooRemapper::ElementKeywordInfo mgElemInfo;
+    bool mgElemVariant = false;   // 지금 *ELEMENT_SOLID 블록이 옵션 변형인가(D17)
     KooRemapper::ElementCardSpan mgSpan;
     std::vector<std::string> mgCard1;
     int mgCardLine = 0, mgCardRemaining = 0, mgNodeK = 0;
@@ -418,7 +432,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (inMat && matType == "VE076") finishVE();
 
             std::string up = mg_toUpper(trimmed);
-            inNode = inElemSolid = inPart = inMat = inThermalExp = inSection = false;
+            inNode = inElemSolid = inPart = inMat = inThermalExp = false;
             inUnknownMat = false;
             mgCardRemaining = 0;                      // 끝나지 않은 카드는 버린다(덱이 깨진 것이다)
             if (KooRemapper::isKeywordCardLine(line) && !mgKwSeen) {   // 첫 `*KEYWORD` 카드만(1 칸 · `_ID` · `_JOBID` — `deckFieldWidth` 와 같다)
@@ -431,6 +445,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 inNode = true;
             } else if (up.find("*ELEMENT_SOLID") == 0) {
                 inElemSolid = true;
+                mgElemVariant = KooRemapper::gridVariantKeyword(trimmed);
                 mgElemInfo = KooRemapper::parseElementKeyword(trimmed);
                 mgKwFw = KooRemapper::keywordFieldWidth(trimmed, mgDeckFw);
             } else if (up.find("*PART") == 0 && up.find("*PART_CONTACT") == std::string::npos) {
@@ -438,9 +453,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 partTitleRead = false;
                 partPid = 0;
                 partTitle.clear();
-            } else if (up.find("*SECTION_SOLID") == 0) {
-                inSection = true;
-                sectionId = 0;
             } else if (up.find("*MAT_ELASTIC") == 0 &&
                        up.find("*MAT_ELASTIC_PLASTIC") == std::string::npos &&
                        up.find("*MAT_ELASTIC_VISCOPLASTIC") == std::string::npos) {
@@ -506,6 +518,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 mgCardLine = 0;
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
+                mgCur.variant = mgElemVariant;
+                if (mgElemVariant) { mgCur.vkw = mgElemInfo.keyword; mgCur.vfw = mgKwFw; }
                 mgCur.id = KooRemapper::deckscan::fieldInt(mgCard1, 0);
                 mgCur.pid = KooRemapper::deckscan::fieldInt(mgCard1, 1);
                 mgNodeK = 0;
@@ -515,6 +529,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 const size_t from = (mgCardLine == mgSpan.nodeFirst) ? (size_t)mgSpan.nodeFieldSkip : 0u;
                 for (size_t q = from; q < f.size() && mgNodeK < 8; ++q)
                     mgCur.nid[mgNodeK++] = KooRemapper::deckscan::fieldInt(f, q);
+            } else if (mgCardLine >= mgSpan.nodeFirst + mgSpan.nodeLines && mgCur.variant) {
+                mgCur.extra.push_back(raw);   // 덧카드(ORTHO 의 A · D · DOF 의 NS) — 물려줄 때 원문 그대로
             }
             ++mgCardLine;
             if (--mgCardRemaining == 0 && mgCur.id > 0) {
@@ -542,17 +558,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 }
             }
             inPart = false;
-            continue;
-        }
-
-        // *SECTION_SOLID
-        if (inSection) {
-            auto toks = mg_tokenWS(trimmed);
-            if (toks.size() >= 1) {
-                int sid = mg_toInt(toks[0]);
-                if (sid > mdl.maxSecId) mdl.maxSecId = sid;
-            }
-            inSection = false;
             continue;
         }
 
@@ -881,7 +886,7 @@ static mg_MatProps mg_homogenize(
 // Main: runMerge
 // ─────────────────────────────────────────────────────────────
 
-int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
+int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::string tabLine;
         if (KooRemapper::yamlScanTabIndent(yamlFile, tabLine)) {
@@ -891,6 +896,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     }
     mg_Config cfg = mg_parseConfig(yamlFile, console);
     if (cfg.badValue) return 1;
+    cfg.strictNoWrite = cfg.strictNoWrite || strictNoWrite;
     if (cfg.modelPath.empty() || cfg.groups.empty()) {
         console.error("Invalid config: model and merge groups required");
         return 1;
@@ -927,6 +933,12 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     // 모델을 못 읽으면 여기서 끝낸다 — 예전엔 [ERROR] 만 찍고 5바이트짜리 빈 덱을 rc=0 으로 남겼다
     if (!mg_parseKFile(modelPathRun, mdl, console))
         return 1;
+    // ★새 섹션 번호의 바닥 — 정본 섹션 훑기(ModelAssembler::sectionIdTop — 번호 커서 · 이월 적용과 같은 카드 묶음 가르기)로 모든 *SECTION_*
+    //   (`_TITLE` 은 묶음마다 제목 줄을 건너 · 쌓인 묶음 · 셸 · 보 · 두께 셸 섹션까지)의 가장 큰 SECID 를 본다(2026-12-04 · 사용자 결정 「열셋
+    //   모두 고친다」 F3). 예전 merge 는 맨 *SECTION_SOLID 의 첫 데이터 줄만 세어 `*SECTION_SOLID_TITLE` 의 제목 줄을 SECID 로 읽고(0) 그 섹션의
+    //   번호를 몰라 새 *SECTION_SOLID 에 같은 SECID 를 주었다(쓰지 않은 SECID 둘 · LS-DYNA 는 SECID 겹침을 받지 않는다 — Vol_I *SECTION
+    //   「All section identifiers … must be unique」). 셸 · 보 섹션의 번호도 세지 않았다
+    mdl.maxSecId = std::max(mdl.maxSecId, KooRemapper::ModelAssembler::sectionIdTop(mdl.rawLines));
 
     console.info("Nodes: " + std::to_string(mdl.nodes.size()) +
                  ", Elements: " + std::to_string(mdl.elems.size()) +
@@ -944,8 +956,10 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     std::set<int> removeElemIds;
     std::set<int> mergePidSet; // All PIDs being merged (for filtering ELEMENT_SOLID)
 
-    struct NewElem { int id, pid; int nid[8]; };
+    struct NewElem { int id, pid; int nid[8]; int vgrp = -1; };   // vgrp — 물려받은 변형(아래 inherited)의 차례
     std::vector<NewElem> newElems;
+    struct Inherited { std::string kw; int fw = 8; std::vector<std::string> extra; };
+    std::vector<Inherited> inherited;   // 그룹마다 — 부모가 모두 같은 변형이면 그 키워드 · 덧카드(2026-12-04)
 
     struct GroupResult {
         std::string name;
@@ -980,6 +994,44 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
             continue;
         }
         console.info("  Elements: " + std::to_string(grpElemIds.size()));
+        // ★옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 합친 요소에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이
+        //   아직 없다 — 그 그룹은 합치지 않는다(rc 1 · 출력 없음 · assemble 의 merge 와 같다 · D17 2026-12-04). 예전엔 맨 솔리드로 다시 써
+        //   방향 카드가 말없이 사라졌다
+        // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — assemble 의
+        //   merge 와 같은 규칙 · ModelAssembler::uniformVariantParent). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 육면체 것만.
+        //   ORTHO 는 D 가 영벡터(A1 = BETA 각)여도 덧카드 원문 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1)
+        int grpVariant = -1;
+        {
+            size_t nv = 0, plain = 0;
+            int firstV = 0;
+            std::string why;
+            for (int eid : grpElemIds) {
+                const mg_Elem& e = mdl.elems[eid];
+                if (!e.variant) { ++plain; continue; }
+                if (!nv++) { firstV = eid; continue; }
+                const mg_Elem& r = mdl.elems[firstV];
+                if (e.vkw != r.vkw || e.vfw != r.vfw) why = "부모의 키워드가 하나가 아니다";
+                else if (e.extra != r.extra && why.empty()) why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)";
+            }
+            if (nv > 0 && why.empty()) {
+                const mg_Elem& r = mdl.elems[firstV];
+                const KooRemapper::ElementKeywordInfo vi = KooRemapper::parseElementKeyword(r.vkw);
+                if (plain > 0) why = r.vkw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
+                else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = r.vkw + " — 2차 · 셸 변형은 합친 요소에 물려주지 않는다";
+                else if (vi.conversion && ("_" + r.vkw + "_").find("_TET4TOTET10_") != std::string::npos) why = r.vkw + " — 합친 요소는 육면체다";
+            }
+            if (nv > 0 && !why.empty()) {
+                console.error("  옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) + ")를 합친 요소에 물려줄 수 없다 — " + why +
+                              "(부모가 모두 같은 키워드 · 덧카드일 때만 물려준다 · 2026-12-04)");
+                groupFailed = true;
+                continue;
+            }
+            if (nv > 0) {
+                const mg_Elem& r = mdl.elems[firstV];
+                inherited.push_back({r.vkw, r.vfw, r.extra});
+                grpVariant = static_cast<int>(inherited.size()) - 1;
+            }
+        }
 
         for (int pid : grp.pids) mergePidSet.insert(pid);
 
@@ -1143,6 +1195,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
                 ne.pid = grpPidNew;
                 for (int i = 0; i < 4; i++) ne.nid[i] = sortedBot[i];
                 for (int i = 0; i < 4; i++) ne.nid[i + 4] = matched[i];
+                ne.vgrp = grpVariant;
                 newElems.push_back(ne);
             }
         }
@@ -1167,17 +1220,6 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     }
 
-    console.info("\nWriting output: " + cfg.outputPath);
-
-    // 원본 덱의 개행을 따른다 — 안 그러면 원본 줄만 CRLF 로 남고 새 줄이 LF 가 되어 갈린다.
-    KooRemapper::DeckWriter outf_w(cfg.outputPath,
-                                   KooRemapper::deck_newline::detect(cfg.modelPath));
-    std::ostream& outf = outf_w.stream();
-    if (!outf_w.ok()) {
-        console.error("Cannot open output: " + cfg.outputPath);
-        return 1;
-    }
-
     // Build set of nodes still in use (remaining + new elements) for orphan removal
     std::set<int> usedNodeIds;
     for (auto& [eid, el] : mdl.elems) {
@@ -1187,13 +1229,39 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
     for (auto& ne : newElems) {
         for (int j = 0; j < 8; j++) usedNodeIds.insert(ne.nid[j]);
     }
+    // ★절점을 쓰는 다른 요소도 센다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 이 op 이 읽는 것은 솔리드의 코너뿐이라 예전엔
+    //   셸 · 두께 셸 · COMPOSITE · 보 … 의 절점과 2차 솔리드의 중간절점을 「고아」 로 지워, 그 요소가 없는 절점을 가리키는 덱을 rc 0 으로
+    //   냈다. 격자 족은 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리 · 지울 솔리드만 뺀다), 격자 밖 족은 격자 밖 걸음, 줄 수를
+    //   모르는 블록은 그 줄의 정수 전부(넉넉히 남긴다)
+    {
+        auto harvest = [&usedNodeIds](const std::string& l) {
+            std::istringstream is(l);
+            for (std::string t; is >> t;) {
+                if (t.find_first_not_of("0123456789") != std::string::npos) continue;
+                try { usedNodeIds.insert(std::stoi(t)); } catch (...) {}
+            }
+        };
+        KooRemapper::forEachElementCard(mdl.rawLines,
+            [&](const KooRemapper::ElementCardView& c) {
+                if (c.family == KooRemapper::ElemFamily::SOLID && removeElemIds.count(c.eid)) return;
+                for (int n : c.nodes) usedNodeIds.insert(n);
+            },
+            [&](size_t i, const std::string&) { harvest(mdl.rawLines[i]); });
+        KooRemapper::forEachNonGridElementCard(mdl.rawLines, [&](const KooRemapper::NonGridElementCard& c) {
+            for (int n : c.nodes) usedNodeIds.insert(n);
+            if (!c.known) harvest(mdl.rawLines[c.line]);
+        });
+    }
 
     // 합쳐진 원 파트는 요소가 0 개인 빈 파트로 남는다 — 그것을 가리키던 세트·접촉·이력 카드가
     // 매달린 채 해석까지 조용히 통과한다. assemble 의 merge 와 **같은 코드**로 옮길 수 있는 것은
     // 옮기고(세트 구성원·비-tied 접촉을 합친 PID 로), 못 옮긴 것은 덱 머리 블록과 콘솔로 알린다.
     // 옮기지 못한 자리가 남으면 rc=1 (pid_refs: warn 이면 같은 보고를 하고 rc=0).
+    // ★출력 파일을 열기 전에 한다(2026-12-03 D18) — `--strict-no-write` 면 못 옮긴 자리가 남을 때 아무것도 쓰지 않는다.
+    //   콘솔 말은 예전 자리(출력 파일을 연 뒤)에서 낸다 — 플래그가 없으면 화면이 예전과 같다
     std::string pidRefBlock;
     std::vector<std::string> pidRefAddedBlocks;
+    std::vector<std::string> pidRefLines;
     bool pidRefOk = true;
     {
         std::set<int> deadPids;
@@ -1216,13 +1284,34 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         for (const auto& gr : results) newPids.push_back(gr.pid);
 
         KooRemapper::ModelAssembler ma;
-        std::vector<std::string> pidRefLines;
+        ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
         pidRefOk = ma.processDeadReferences(
             mdl.rawLines, deadPids, deadEids, deadNodes, newPids, "merge",
             (cfg.pidRefs == KooRemapper::PidRefPolicy::WARN) ? "warn" : "strict",
             pidRefAddedBlocks, pidRefBlock, pidRefLines);
-        for (const auto& ln : pidRefLines) console.info(ln);
     }
+
+    if (!pidRefOk && cfg.strictNoWrite) {
+        for (const auto& ln : pidRefLines) console.info(ln);
+        std::istringstream bs(pidRefBlock);
+        for (std::string bl; std::getline(bs, bl);) console.println(bl);
+        console.error("[merge] --strict-no-write — 합친 파트를 가리키던 자리를 다 옮기지 못해 덱을 쓰지 않았습니다: " + cfg.outputPath +
+                      " (목록은 위 $ KOOREMAPPER-PIDREF 줄 · 덱을 쓰고 rc 1 로 끝내려면 플래그를 빼고, 알고도 넘기려면 pid_refs: warn)");
+        return 1;
+    }
+
+    console.info("\nWriting output: " + cfg.outputPath);
+
+    // 원본 덱의 개행을 따른다 — 안 그러면 원본 줄만 CRLF 로 남고 새 줄이 LF 가 되어 갈린다.
+    KooRemapper::DeckWriter outf_w(cfg.outputPath,
+                                   KooRemapper::deck_newline::detect(cfg.modelPath));
+    std::ostream& outf = outf_w.stream();
+    if (!outf_w.ok()) {
+        console.error("Cannot open output: " + cfg.outputPath);
+        return 1;
+    }
+    for (const auto& ln : pidRefLines) console.info(ln);
+
 
     // Copy raw lines, filtering removed elements and orphan nodes
     bool inElemBlock = false;
@@ -1278,7 +1367,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         outf << rawLine << "\n";
         // *KEYWORD 는 덱의 첫 키워드다 — 그 바로 뒤에 참조 보고 블록을 넣는다(assemble 과 같은 자리)
         // ⚠ 옵션이 붙은 `*KEYWORD I10=Y` 도 그 카드다 — 예전 `up == "*KEYWORD"` 는 그것을 못 찾고 맨 끝에 붙였다.
-        if (!pidRefBlock.empty() && up.rfind("*KEYWORD", 0) == 0) {
+        if (!pidRefBlock.empty() && KooRemapper::deckscan::isKeywordLine(rawLine) && up.rfind("*KEYWORD", 0) == 0) {   // 1열 규칙(J5-a · 2026-12-05) — 들여 쓴 「  *KEYWORD…」 글 뒤가 아니다
             outf << pidRefBlock;
             pidRefBlock.clear();
         }
@@ -1346,12 +1435,29 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console) {
         // 8칸 요소를 끼웠다(i10 폭 훑기 실측). 원본 줄은 위에서 그대로 베끼므로 폭이 이미 맞다.
         const int mgFw = KooRemapper::deckFieldWidth(mdl.rawLines);
         for (auto& ne : newElems) {
+            if (ne.vgrp >= 0) continue;   // 물려받은 변형은 아래 제 블록에
             char buf2[256];
             snprintf(buf2, sizeof(buf2), "%*d%*d%*d%*d%*d%*d%*d%*d%*d%*d",
                      mgFw, ne.id, mgFw, ne.pid,
                      mgFw, ne.nid[0], mgFw, ne.nid[1], mgFw, ne.nid[2], mgFw, ne.nid[3],
                      mgFw, ne.nid[4], mgFw, ne.nid[5], mgFw, ne.nid[6], mgFw, ne.nid[7]);
             outf << buf2 << "\n";
+        }
+        // 물려받은 변형(그룹마다 — 위 ★) — 그 블록 키워드에 두 줄 꼴(EID PID / N1-N8) + 덧카드 원문
+        for (size_t g = 0; g < inherited.size(); ++g) {
+            const Inherited& iv = inherited[g];
+            outf << iv.kw;
+            if (iv.fw != mgFw) outf << (iv.fw >= 20 ? " +" : iv.fw == 10 ? " %" : " -");
+            outf << "\n";
+            for (auto& ne : newElems) {
+                if (ne.vgrp != static_cast<int>(g)) continue;
+                char c1[64];
+                snprintf(c1, sizeof(c1), "%*d%*d", iv.fw, ne.id, iv.fw, ne.pid);
+                outf << c1 << "\n";
+                for (int k = 0; k < 8; ++k) { snprintf(c1, sizeof(c1), "%*d", iv.fw, ne.nid[k]); outf << c1; }
+                outf << "\n";
+                for (const auto& x : iv.extra) outf << x << "\n";
+            }
         }
     }
 

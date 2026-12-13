@@ -15,6 +15,7 @@
 #include "battery/BatteryWriter.h"
 #include "kw_util.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
 #include <array>
@@ -117,10 +118,10 @@ int cc_indent(const std::string& s) {
     int n = 0; while (n < (int)s.size() && s[n] == ' ') ++n; return n;
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 std::string cc_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-        return s.substr(1, s.size()-2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 bool cc_toBool(const std::string& v) { return v=="true" || v=="yes" || v=="1"; }
@@ -180,12 +181,9 @@ std::vector<std::string> cc_parseInlineStrList(const std::string& v) {
     std::vector<std::string> out;
     std::string s = cc_trim(v);
     if (s.size() >= 2 && s.front() == '[' && s.back() == ']') s = s.substr(1, s.size() - 2);
-    std::stringstream ss(s);
-    std::string it;
-    while (std::getline(ss, it, ',')) {
-        std::string t = cc_stripQuotes(cc_trim(it));
+    // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+    for (const std::string& t : KooRemapper::yamlFlowListItems(s))
         if (!t.empty()) out.push_back(t);
-    }
     return out;
 }
 
@@ -233,8 +231,8 @@ void cc_applyCalibKey(CcCalib& c, const std::string& k, const std::string& v) {
 // ---------------------------------------------------------------------------
 
 bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& console) {
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return false; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     size_t lastSlash = yamlFile.find_last_of("/\\");
@@ -249,6 +247,21 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
     // calibration sub-sub-block (block-form point:/curve: as emitted by the platform
     // YAML dumper): 0=none 1=point 2=curve — always resolved before any exit logic.
     CcCalib* curCalib = nullptr; int calibSub = 0; int calibSubIndent = 0;
+
+    // D12(2026-12-03) — 자리마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("cclip", {"model", "flatten_includes", "output", "mode", "attach", "stress_output", "axis", "open",
+        "element", "attach_tol", "report", "free_output", "material", "calibration", "clips"});
+    KooRemapper::YamlKeyGuard matG("cclip", {"E", "nu", "rho", "sigy"});
+    KooRemapper::YamlKeyGuard calibG("cclip", {"point", "curve", "operating_deflection", "tolerance", "calibrate", "t_min", "t_max"});
+    KooRemapper::YamlKeyGuard clipG("cclip", {"pid", "match_part", "auto", "keywords", "free_height", "overtravel", "width", "thickness",
+        "n_arc", "n_flat", "n_width", "n_thick", "elform", "match_mass", "axis", "open", "profile", "material", "calibration"});
+    KooRemapper::YamlKeyGuard profileG("cclip", {"flat_bottom", "flat_top", "radius", "tip_rise"});
+    auto warnKey = [&](KooRemapper::YamlKeyGuard& g, const std::string& k, const std::string& where) {
+        if (auto m = g.check(k, where); !m.empty()) console.warning(m);
+    };
+    auto warnInline = [&](KooRemapper::YamlKeyGuard& g, const std::string& v, const std::string& where) {
+        for (const auto& kv : cc_parseInlineMap(v)) warnKey(g, kv.first, where);
+    };
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -288,13 +301,13 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         std::string val = val0;
 
         if (!inClips) {
-            if (topBlock == 1) { cc_applyMaterialKey(cfg.material, key, val); continue; }
+            if (topBlock == 1) { warnKey(matG, key, "material 아래"); cc_applyMaterialKey(cfg.material, key, val); continue; }
             if (topBlock == 2) {
                 if ((key == "point" || key == "curve") && val.empty()) {
                     curCalib = &cfg.calib; calibSub = (key == "point") ? 1 : 2; calibSubIndent = indent;
                     if (key == "point") cfg.calib.hasPoint = true;
                     cfg.calib.set = true;
-                } else cc_applyCalibKey(cfg.calib, key, val);
+                } else { warnKey(calibG, key, "calibration 아래"); cc_applyCalibKey(cfg.calib, key, val); }
                 continue;
             }
 
@@ -311,16 +324,17 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "report")        cfg.report = cc_toBool(val);
             else if (key == "free_output")   cfg.freeOutput = cc_toBool(val);
             else if (key == "material") {
-                if (!val.empty()) for (const auto& kv : cc_parseInlineMap(val))
-                    cc_applyMaterialKey(cfg.material, kv.first, kv.second);
+                if (!val.empty()) { warnInline(matG, val, "material 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                    cc_applyMaterialKey(cfg.material, kv.first, kv.second); }
                 else { topBlock = 1; topBlockIndent = indent; }
             }
             else if (key == "calibration") {
-                if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                    cc_applyCalibKey(cfg.calib, kv.first, kv.second);
+                if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                    cc_applyCalibKey(cfg.calib, kv.first, kv.second); }
                 else { topBlock = 2; topBlockIndent = indent; }
             }
             else if (key == "clips") { inClips = true; clipsIndent = indent; }
+            else warnKey(topG, key, "");   // D12
             continue;
         }
 
@@ -347,15 +361,16 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "flat_top")    r.profile.flatTop = cc_toD(val);
             else if (key == "radius")      r.profile.radius = cc_toD(val);
             else if (key == "tip_rise")    r.profile.tipRise = cc_toD(val);
+            else warnKey(profileG, key, "clips[].profile 아래");   // D12
             continue;
         }
-        if (clipBlock == 2) { cc_applyMaterialKey(r.material, key, val); continue; }
+        if (clipBlock == 2) { warnKey(matG, key, "clips[].material 아래"); cc_applyMaterialKey(r.material, key, val); continue; }
         if (clipBlock == 3) {
             if ((key == "point" || key == "curve") && val.empty()) {
                 curCalib = &r.calib; calibSub = (key == "point") ? 1 : 2; calibSubIndent = keyIndent;
                 if (key == "point") r.calib.hasPoint = true;
                 r.calib.set = true;
-            } else cc_applyCalibKey(r.calib, key, val);
+            } else { warnKey(calibG, key, "clips[].calibration 아래"); cc_applyCalibKey(r.calib, key, val); }
             continue;
         }
 
@@ -376,6 +391,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         else if (key == "axis")        r.axis = val;
         else if (key == "open")        r.open = val;
         else if (key == "profile") {
+            if (!val.empty() && val[0]=='{') warnInline(profileG, val, "clips[].profile 아래");
             if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val)) {
                 if      (kv.first == "flat_bottom") r.profile.flatBottom = cc_toD(kv.second);
                 else if (kv.first == "flat_top")    r.profile.flatTop = cc_toD(kv.second);
@@ -385,15 +401,16 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else { clipBlock = 1; clipBlockIndent = keyIndent; }
         }
         else if (key == "material") {
-            if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                cc_applyMaterialKey(r.material, kv.first, kv.second);
+            if (!val.empty() && val[0]=='{') { warnInline(matG, val, "clips[].material 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                cc_applyMaterialKey(r.material, kv.first, kv.second); }
             else { clipBlock = 2; clipBlockIndent = keyIndent; }
         }
         else if (key == "calibration") {
-            if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val))
-                cc_applyCalibKey(r.calib, kv.first, kv.second);
+            if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "clips[].calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
+                cc_applyCalibKey(r.calib, kv.first, kv.second); }
             else { clipBlock = 3; clipBlockIndent = keyIndent; }
         }
+        else warnKey(clipG, key, "clips[] 항목");   // D12
     }
     return true;
 }
@@ -774,61 +791,36 @@ bool cc_idShared(const std::vector<std::string>& lines, int fieldIdx, int target
     return false;
 }
 
-// Remove *ELEMENT_SOLID elements whose PID is in pids. Handles the single-line
-// HEX8 form (>=6 fields), the two-line 10-node form (2-field header + node line),
-// and I10/free-format widths (whitespace-first parse; fixed-8 fallback for jammed
-// decks). Drops the keyword line too if its block becomes empty.
+// Remove *ELEMENT_SOLID elements whose PID is in pids — 카드 경계는 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리)이 정한다
+// (2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 예전 걸음은 줄마다 공백 토큰 수로 갈라 `_ORTHO` 의 방향 줄 둘 · 20 절점
+// 카드의 둘째 절점 줄을 남겼다(그 블록에 고아 줄이 든 덱 · rc 0 — 지운 수는 맞아 아래 대조를 지났다). 줄 수를 모르는 블록은 손대지
+// 않는다(부르는 쪽의 수 대조가 거절한다). Drops the keyword line too if its block becomes empty.
 // Returns removed ELEMENT count — the caller cross-checks it against the parsed mesh.
 int cc_removeSolidElements(std::vector<std::string>& lines, const std::set<int>& pids) {
     std::vector<bool> rm(lines.size(), false);
     int removed = 0;
-    auto wsToks = [](const std::string& s) {
-        std::vector<long> t; std::istringstream iss(s); long v;
-        while (iss >> v) t.push_back(v);
-        return t;
-    };
-    for (int i = 0; i < (int)lines.size(); ) {
-        std::string tr = kw_trim(lines[i]);
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) { ++i; continue; }   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        if (kw_upper(tr).rfind("*ELEMENT_SOLID",0) != 0) { ++i; continue; }
-        int kwLine = i, end = i + 1, kept = 0, removedHere = 0;
-        std::vector<int> data;   // data-line indices of this block
-        while (end < (int)lines.size()) {
-            std::string et = kw_trim(lines[end]);
-            if (KooRemapper::deckscan::isKeywordLine(lines[end])) break;
-            if (!et.empty() && et[0] != '$') data.push_back(end);
-            ++end;
-        }
-        for (size_t d = 0; d < data.size(); ) {
-            int li = data[d];
-            auto toks = wsToks(lines[li]);
-            int pid = -1;
-            size_t consume = 1;
-            if (toks.size() == 2) {                       // two-line 10-node header
-                pid = (int)toks[1];
-                consume = (d + 1 < data.size()) ? 2 : 1;  // header + node line
-            } else if (toks.size() >= 6) {                // single-line element
-                pid = (int)toks[1];
-            } else if (toks.size() <= 1 && (int)lines[li].size() >= 16) {
-                pid = cc_toI(cc_trim(lines[li].substr(8,8)), -1);   // jammed fixed-8
-            }
-            if (pid >= 0 && pids.count(pid)) {
-                for (size_t c = 0; c < consume; ++c) rm[data[d+c]] = true;
-                ++removed; ++removedHere;
-            } else {
-                ++kept;
-            }
-            d += consume;
-        }
-        if (kept == 0 && removedHere > 0) {
-            rm[kwLine] = true;
-            for (int k = kwLine+1; k < end; ++k) rm[k] = true;   // drop leftover comments too
-        }
-        i = end;
+    std::vector<size_t> kwOf(lines.size(), 0);   // 줄 → 그 줄이 든 블록의 키워드 줄
+    for (size_t i = 0, k = 0; i < lines.size(); ++i) {
+        if (KooRemapper::deckscan::isKeywordLine(lines[i])) k = i;
+        kwOf[i] = k;
+    }
+    std::map<size_t, std::pair<int, int>> blocks;   // 솔리드 블록 키워드 줄 → (남는 카드, 지운 카드)
+    KooRemapper::forEachElementCard(lines, [&](const KooRemapper::ElementCardView& c) {
+        if (c.family != KooRemapper::ElemFamily::SOLID) return;
+        auto& b = blocks[kwOf[c.line]];
+        if (!pids.count(c.pid)) { ++b.first; return; }
+        for (size_t o : *c.own) rm[o] = true;
+        ++b.second;
+        ++removed;
+    }, [&](size_t i, const std::string&) { ++blocks[kwOf[i]].first; });
+    for (const auto& [kwLine, kr] : blocks) {
+        if (kr.first != 0 || kr.second == 0) continue;
+        rm[kwLine] = true;
+        for (size_t k = kwLine + 1; k < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[k]); ++k) rm[k] = true;   // drop leftover comments too
     }
     std::vector<std::string> out;
     out.reserve(lines.size());
-    for (int i = 0; i < (int)lines.size(); ++i) if (!rm[i]) out.push_back(lines[i]);
+    for (size_t i = 0; i < lines.size(); ++i) if (!rm[i]) out.push_back(lines[i]);
     lines = std::move(out);
     return removed;
 }
@@ -1133,6 +1125,23 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
                             cc_scanMaxId(scanLines, "*CONSTRAINED_NODAL_RIGID_BODY"));
     for (const auto& [pid, p] : mesh.getParts()) nextPidX = std::max(nextPidX, (long long)pid);
     ++nextPidX;
+
+    // ★대상은 솔리드 파트뿐이다(2026-12-04) — 셸(COMPOSITE 포함) · 두께 셸 요소가 든 대상은 까닭을 대고 멈춘다. 예전엔 COMPOSITE 셸 대상이
+    //   글 없이 rc 1, 두께 셸 대상은 「unsupported *ELEMENT_SOLID layout」 이었다
+    for (const auto& [pid, rulePtr] : targets) {
+        (void)rulePtr;
+        size_t shells = 0, tshells = 0;
+        for (const auto& [eid, el] : mesh.getElements()) {
+            if (el.partId != pid) continue;
+            if (el.type == KooRemapper::ElementType::QUAD4) ++shells;
+            else if (mesh.thickShellIds.count(eid)) ++tshells;
+        }
+        if (shells || tshells) {
+            console.error("[cclip] pid " + std::to_string(pid) + " 은 솔리드 파트가 아니다 — 셸 " + std::to_string(shells) + " 개 · 두께 셸 " +
+                          std::to_string(tshells) + " 개(COMPOSITE 포함) — cclip 은 솔리드 클립 파트만 바꾼다");
+            return 1;
+        }
+    }
 
     std::vector<CcBuilt> builds;
 

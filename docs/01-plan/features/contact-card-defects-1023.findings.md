@@ -7,7 +7,7 @@
 
 **출처** 결정 3B(「contact 키 112개를 Vol_I 와 전부 대조」)를 하다가 나왔다. 설명 54개는 카탈로그에서 고쳤다(같은 날 커밋).
 아래는 **설명만으로는 못 고치는 코드 결함**이다. 3B 범위 밖이라 손대지 않았고, 고칠지는 사용자가 정한다.
-근거 — 매뉴얼 `docs/LSDyna/Vol_I.txt`(R16) 줄 번호(V) · 코드 `src/commands/contact_helpers.cpp`(CH) · `contact.cpp`(C) · `contact_defs.h`(CD).
+근거 — 매뉴얼 `docs/LSDyna/Vol_I.txt`(R16 · 2026-12-05 부터 리포에 없다 — 로컬에만 · THIRD_PARTY_NOTICES 5절) 줄 번호(V) · 코드 `src/commands/contact_helpers.cpp`(CH) · `contact.cpp`(C) · `contact_defs.h`(CD).
 「확인」은 이 세션에서 매뉴얼(일부는 PDF 원본 1210쪽)과 코드를 직접 본 것, 「프로브」는 대조 하위 에이전트가 바이너리(`252bd444`)로 돌려 본 것이다
 (입력 · 출력은 세션 스크래치 `probe/` — 지워질 수 있다).
 

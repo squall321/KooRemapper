@@ -2,6 +2,7 @@
 
 #include "squeeze/SqueezeConfig.h"
 #include <string>
+#include <vector>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/squeeze]]
@@ -44,9 +45,13 @@ public:
     SqueezeConfig readString(const std::string& yamlContent);
 
     const std::string& getErrorMessage() const { return errorMessage_; }
+    // 마지막 readString(readFile)이 모은 모르는 키 경고 — 읽다 예외로 멈췄어도 그때까지 모은 것(D12 · 2026-12-04)
+    const std::vector<std::string>& lastWarnings() const { return lastWarnings_; }
 
 private:
     std::string errorMessage_;
+    std::vector<std::string> lastWarnings_;
+    void readInto(const std::string& yamlContent, SqueezeConfig& config);
 
     std::string trim(const std::string& str);
 };

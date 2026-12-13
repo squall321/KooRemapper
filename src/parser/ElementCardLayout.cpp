@@ -5,10 +5,13 @@
 #include "util/YamlComment.h"  // yamlSkipBOM — 덱 맨 앞의 BOM
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -273,14 +276,28 @@ bool toDeckWidth(const std::string& text, int deckFw, std::string& out, std::str
 }
 
 std::string formatRealField(double value, int width, int precision) {
-    std::string s;
+    // 수마다 ostringstream 을 지어 찍던 것을 std::to_chars(scientific · 정밀도)로 — 같은 글이다. libstdc++ 의 scientific · setprecision 은
+    // C 로캘의 "%.*e" 로 찍고(이 프로그램은 로캘을 바꾸지 않는다) to_chars 는 표준이 「C 로캘 printf 와 같다」 고 정한다 — 무작위 비트 ·
+    // 반올림 경계 · inf · nan · 아래넘침 690만 개를 snprintf 와 바이트 대조해 다른 것이 없었다. 160만 요소 덱 쓰기에서 스트림 531만 개를
+    // 지었다(B16 · 2026-12-04)
+    char buf[128];
+    int len = 0;
     for (int p = std::max(precision, 0); p >= 0; --p) {
-        std::ostringstream oss;
-        oss << std::scientific << std::setprecision(p) << value;
-        s = oss.str();
-        if ((int)s.size() <= width) break;
+        const auto r = std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::scientific, p);
+        len = r.ec == std::errc() ? static_cast<int>(r.ptr - buf) : -1;
+        if (len < 0) {   // 글이 버퍼를 넘는 정밀도 — 예전 길 그대로
+            std::ostringstream oss;
+            oss << std::scientific << std::setprecision(p) << value;
+            const std::string t = oss.str();
+            if ((int)t.size() <= width || p == 0) return (int)t.size() < width ? std::string(width - t.size(), ' ') + t : t;
+            continue;
+        }
+        if (len <= width) break;
     }
-    return (int)s.size() < width ? std::string(width - s.size(), ' ') + s : s;
+    std::string s;
+    if (len < width) s.assign(static_cast<size_t>(width - len), ' ');
+    s.append(buf, static_cast<size_t>(len));
+    return s;
 }
 
 int solidCardLines(int nodes, int extraCards) {
@@ -320,14 +337,14 @@ ElementKeywordInfo parseElementKeyword(const std::string& keywordLine) {
             else if (o == "P40")               info.optionNodes = 40;
             else if (o == "H64")               info.optionNodes = 64;
             // 변환 옵션 — 덱에는 원래 4·8 절점 그대로다(Remark 1, 164017-164034)
-            else if (o == "TET4TOTET10" || o == "H8TOH20" || o == "H8TOH27" || o == "H8TOH64") {}
+            else if (o == "TET4TOTET10" || o == "H8TOH20" || o == "H8TOH27" || o == "H8TOH64") info.conversion = true;
             else if (o == "ORTHO") info.extraCards += 2;   // Card 4, Card 5 (163645-163656)
-            else if (o == "DOF")   info.extraCards += 1;   // Card 6 (163657-163667)
+            else if (o == "DOF")   { info.extraCards += 1; info.dof = true; }   // Card 6 (163657-163667)
             else unsupported("*ELEMENT_SOLID 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
         } else if (info.family == ElemFamily::SHELL) {
             if      (o == "THICKNESS" || o == "BETA" || o == "MCID") info.thicknessCard = true;
             else if (o == "OFFSET") info.extraCards += 1;  // Card 4 (162206-162219)
-            else if (o == "DOF")    info.extraCards += 1;  // Card 5 (162243-162261)
+            else if (o == "DOF")    { info.extraCards += 1; info.dof = true; }  // Card 5 (162243-162261)
             else if (o == "COMPOSITE" || o == "LONG") info.dataDependent = true;
             else if (o == "SHL4TOSHL8" || o == "SHL4" || o == "TO" || o == "SHL8") {}
             else unsupported("*ELEMENT_SHELL 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
@@ -375,7 +392,7 @@ ElementCardSpan elementCardSpan(const ElementKeywordInfo& info,
     ElementCardSpan s;
     if (info.family == ElemFamily::SOLID) {
         int nodes = info.optionNodes;
-        if (nodes == 0) nodes = pidNodeCount;
+        if (nodes == 0 && !info.conversion) nodes = pidNodeCount;   // 변환 옵션 카드는 원래 절점 그대로다(ELFORM 이 말하는 수가 아니다)
         if (nodes >= 11) {
             s.lines = solidCardLines(nodes, info.extraCards);   // Card 1 + 노드 카드 + 추가
             s.nodeFirst = 1;
@@ -889,13 +906,129 @@ std::string gridReaderKeywordName(const std::string& keywordLine) {
     return k;
 }
 
+namespace {
+
+// COMPOSITE 를 (TITLE · 셸의 LONG 말고는) 다른 옵션과 쌓지 않은 키워드인가 — 리더가 층 카드 규칙(`compositePlyLine`)으로 읽는 꼴
+bool compositeOnly(const ElementKeywordInfo& info) {
+    if (!info.dataDependent || info.family == ElemFamily::SOLID || info.family == ElemFamily::NONE) return false;
+    const char* base = info.family == ElemFamily::TSHELL ? "*ELEMENT_TSHELL" : "*ELEMENT_SHELL";
+    bool comp = false;
+    for (const auto& o : splitOptions(info.keyword, base)) {
+        if (o == "COMPOSITE") comp = true;
+        else if (o == "TITLE") continue;
+        else if (o == "LONG" && info.family == ElemFamily::SHELL) continue;
+        else return false;
+    }
+    return comp;
+}
+
+}  // namespace
+
+bool gridVariantKeyword(const std::string& keywordLine) {
+    const std::string k = gridReaderKeywordName(keywordLine);
+    if (k.empty()) return false;
+    const ElementKeywordInfo info = parseElementKeyword(keywordLine);
+    if (info.family == ElemFamily::SOLID || info.family == ElemFamily::TSHELL) {
+        if (compositeOnly(info)) return true;   // 두께 셸 COMPOSITE
+        if (!info.supported) return false;
+        const char* base = info.family == ElemFamily::SOLID ? "*ELEMENT_SOLID" : "*ELEMENT_TSHELL";
+        for (const auto& o : splitOptions(info.keyword, base))
+            if (o != "TITLE") return true;   // `_TITLE` 말고 옵션이 하나라도 있다
+        return false;
+    }
+    if (info.family == ElemFamily::SHELL) return compositeOnly(info);
+    return false;
+}
+
 bool gridReaderReadsKeyword(const std::string& keywordLine) {
     const std::string k = gridReaderKeywordName(keywordLine);
     if (k.empty()) return false;
     if (k == "ELEMENT_SOLID" || k == "ELEMENT_SOLID_TITLE" || k == "ELEMENT_TSHELL" || k == "ELEMENT_TSHELL_TITLE")
         return true;
-    // 셸 분기는 줄 수를 확정하지 못하는 변형(COMPOSITE 계열)을 통째로 건너뛴다(`parseElementShellSection`)
+    if (gridVariantKeyword(keywordLine)) return true;   // 옵션 변형(2026-12-04 · D17)
+    // 셸 분기는 줄 수를 확정하는 변형(`_THICKNESS` · `_OFFSET` …)을 읽는다(`parseElementShellSection`)
     if (k.rfind("ELEMENT_SHELL", 0) == 0) return parseElementKeyword(keywordLine).supported;
+    return false;
+}
+
+std::set<int> compositePlyMids(const std::vector<std::string>& lines) {
+    std::set<int> out;
+    const int deckFw = deckFieldWidth(lines);
+    bool comp = false, lng = false, card1 = false;
+    int fw = deckFw;
+    for (const auto& l : lines) {
+        if (deckscan::isKeywordLine(l)) {
+            const ElementKeywordInfo info = parseElementKeyword(l);
+            comp = info.dataDependent && gridVariantKeyword(l);
+            lng = comp && info.keyword.find("_LONG") != std::string::npos;
+            fw = keywordFieldWidth(l, deckFw);
+            card1 = false;
+            continue;
+        }
+        if (!comp || !deckscan::isDataLine(l)) continue;
+        if (!card1 || !compositePlyLine(l, fw)) { card1 = true; continue; }   // Card 1
+        for (const auto& ply : compositePlies(l, fw, lng))
+            if (ply.mid > 0) out.insert(ply.mid);
+    }
+    return out;
+}
+
+std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm) {
+    std::vector<CompositePly> out;
+    const auto f = deckscan::cardFields(plyLine, intFw >= 20 ? 20 : 10);
+    for (size_t q : {static_cast<size_t>(0), static_cast<size_t>(4)}) {
+        if (longForm && q == 4) continue;
+        CompositePly p;
+        p.mid = deckscan::fieldInt(f, q);
+        if (p.mid <= 0) continue;
+        const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
+        if (t.empty()) p.thick = 0.0;
+        else {
+            char* end = nullptr;
+            p.thick = std::strtod(t.c_str(), &end);
+            if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
+        }
+        out.push_back(p);
+    }
+    return out;
+}
+
+bool compositePlyLine(const std::string& line, int intFw) {
+    std::string body = line;
+    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+    const size_t cm = body.find('$');   // 꼬리 주석은 칸이 아니다
+    if (cm != std::string::npos) body.erase(cm);
+    std::string f4;
+    if (body.find(',') != std::string::npos) {
+        size_t a = 0;
+        for (int k = 0; k < 3 && a != std::string::npos; ++k) {
+            a = body.find(',', a);
+            if (a != std::string::npos) ++a;
+        }
+        if (a == std::string::npos) return true;   // 넷째 토큰이 없다 — 비었다
+        const size_t b = body.find(',', a);
+        f4 = body.substr(a, b == std::string::npos ? std::string::npos : b - a);
+    } else {
+        const size_t w = intFw >= 20 ? 20u : 10u;   // 층 카드는 10 칸 표(long 이면 20 — Vol_I 19315-19316)
+        if (body.size() <= 3 * w) return true;
+        f4 = body.substr(3 * w, w);
+    }
+    const size_t a = f4.find_first_not_of(" \t");
+    if (a == std::string::npos) return true;
+    f4 = f4.substr(a, f4.find_last_not_of(" \t") - a + 1);
+    char* end = nullptr;
+    const double v = std::strtod(f4.c_str(), &end);
+    if (end != f4.c_str() && *end == '\0' && v == 0.0) return true;
+    // 넷째 칸이 0 이 아니다 — 설명서대로면 다음 요소의 Card 1 이다. 다만 Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의
+    // 정수)이 아닌 줄은 층 카드로 읽는다 — 넷째 칸에 MID2 를 둔 덱(설명서 밖 · 「MID1 THICK1 B1 MID2 …」 를 칸마다 붙여 쓴 것)에서 층 줄을
+    // EID = MID · PID = 두께인 요소로 읽어 진짜 요소를 덮었다(2026-12-04 · D17 시험 덱)
+    const std::vector<std::string> f = deckscan::cardFields(body, intFw);
+    if (f.size() < 6) return true;
+    for (size_t q = 0; q < 6; ++q) {
+        const std::string& t = f[q];
+        if (t.empty() || t.find_first_not_of("0123456789+") != std::string::npos) return true;
+        if (deckscan::fieldInt(f, q) <= 0) return true;
+    }
     return false;
 }
 

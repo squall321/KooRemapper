@@ -2,6 +2,9 @@
 
 Stub. EOS is only consumed by the ALE converter ([[commands/ale#ale — Lagrangian → ALE converter (§35)]]) so far.
 
+References are line numbers of the LS-DYNA R16 manual text under `docs/LSDyna/` — a local copy only since 2026-12-05 (not in the repository ·
+THIRD_PARTY_NOTICES §5).
+
 | EOS | Preset family | Reference |
 |-----|---------------|-----------|
 | `*EOS_LINEAR_POLYNOMIAL` | gas (ideal-gas approximation) | [Vol_I.txt:29108](../../docs/LSDyna/Vol_I.txt#L29108) |

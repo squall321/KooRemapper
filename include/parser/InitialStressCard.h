@@ -16,10 +16,11 @@ inline const char* card1Comment() {
     return "$#     eid      nint     nhisv     large    iveflg    ialegp    nthint    nthhsv";
 }
 
-// 적분점 하나(NINT=1) · 이력변수 0 · 작은 꼴(LARGE=0) — 이 리포가 쓰는 꼴은 이것뿐이다.
-inline std::string card1(long long eid) {
+// 이력변수 0 · 작은 꼴(LARGE=0). 적분점은 하나(NINT=1)가 기본이고, warpage 의 두께 방향 한 층 ELFORM 2 솔리드만 8 이다(2026-12-03 —
+// 그 뒤에 Card 2 가 NINT 장 온다 · 점 차례는 ElementResult::ipStress).
+inline std::string card1(long long eid, int nint = 1) {
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "%10lld%10d%10d%10d%10d%10d%10d%10d", eid, 1, 0, 0, 0, 0, 0, 0);
+    std::snprintf(buf, sizeof(buf), "%10lld%10d%10d%10d%10d%10d%10d%10d", eid, nint, 0, 0, 0, 0, 0, 0);
     return buf;
 }
 

@@ -19,10 +19,16 @@ if [ ! -f "$BUILDER_SIF" ] || [ "$BUILDER_DEF" -nt "$BUILDER_SIF" ]; then
 fi
 
 echo "[1/3] configure + build (debian:12, glibc 2.36)..."
+# TetGen(third_party/tetgen · AGPL v3)을 넣는다 — tetremesh 의 backend: tetgen(2026-12-04 사용자 결정 「배포에 켠다」 · B18).
+#   소스는 리포에 있다(third_party/tetgen 1.6.0 — 내려받지 않는다). AGPL v3 의무(고지 · 소스 제공)는 사용자 판단 — 리포에 아직 고지 자리가 없다
 apptainer exec --bind "$ROOT:$ROOT" --pwd "$ROOT" "$BUILDER_SIF" \
-    sh -c "cmake -DCMAKE_BUILD_TYPE=Release -S . -B '$BUILD_DIR' >/dev/null && cmake --build '$BUILD_DIR' -j\$(nproc)"
+    sh -c "cmake -DCMAKE_BUILD_TYPE=Release -DKOOREMAPPER_BUILD_TETGEN=ON -S . -B '$BUILD_DIR' >/dev/null && cmake --build '$BUILD_DIR' -j\$(nproc)"
 
 BIN="$ROOT/$BUILD_DIR/bin/KooRemapper"
+# 옛 빌드 폴더의 캐시가 OFF 였으면 위 -D 가 이긴다 — 그래도 TetGen 이 빠진 판(스텁 글이 든 판)은 설치하지 않는다
+if grep -q "TetGenRemesher not built" "$BIN"; then
+    echo "ERROR: TetGen 이 링크되지 않았다(스텁) — KOOREMAPPER_BUILD_TETGEN=ON 으로 다시 짓는다"; exit 1
+fi
 echo "[2/3] glibc 요구 검증..."
 MAXG=$(objdump -T "$BIN" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
 echo "  최고 요구: ${MAXG:-none} (허용: <= GLIBC_2.36)"

@@ -8,6 +8,7 @@
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/OrthoRotation.h"   // ortho_rot — `_ORTHO` A · D 를 형상과 함께 돌린다(2026-12-04)
 #include "parser/DynainWriter.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
@@ -26,6 +27,8 @@
 #include <set>
 #include <unordered_map>
 #include <iomanip>
+#include <array>
+#include <map>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
@@ -84,10 +87,46 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     try {
         config = configReader.readFile(configFile);
     } catch (const std::exception& e) {
+        // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04 — 오타가 오류의 까닭인 때가 많다)
+        for (const auto& w : configReader.lastWarnings()) console.warning(w);
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
     console.success("Config: " + std::to_string(config.parts.size()) + " part(s) to squeeze");
+    for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
+
+    // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
+    //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
+    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. 없는 파트는 예전처럼 경고하고 건너뛴다
+    //   ★솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드에만 초기 응력을 쓰고 뛴 셸 · 두께 셸 수를 경고 한 줄로(2026-12-03 · 사용자 결정
+    //   「솔리드만 쓰고 경고」) — 예전엔 셸 번호에도 *INITIAL_STRESS_SOLID(strain_mode 면 _STRAIN_SOLID)를 썼다. 절점 이동(압축)은 그
+    //   파트의 절점 전부 그대로다(셸이 솔리드와 절점을 나누면 따로 움직이면 찢어진다). swelling 파트는 초기 응력을 쓰지 않아 해당 없다
+    {
+        std::map<int, std::array<size_t, 3>> kinds;   // PID → {솔리드, 셸, 두께 셸}
+        for (const auto& [eid, elem] : mesh.getElements()) {
+            auto& k = kinds[elem.partId];
+            if (elem.type == ElementType::QUAD4) ++k[1];
+            else if (mesh.thickShellIds.count(eid)) ++k[2];
+            else ++k[0];
+        }
+        bool bad = false;
+        for (const auto& pc : config.parts) {
+            auto it = kinds.find(pc.pid);
+            if (it == kinds.end()) continue;
+            if (it->second[0] > 0) {
+                if (!pc.hasSwelling() && it->second[1] + it->second[2] > 0)
+                    console.warning("[squeeze] PID " + std::to_string(pc.pid) + " 은 솔리드와 셸이 섞였다 — 솔리드 " +
+                                    std::to_string(it->second[0]) + " 개에만 초기 응력을 쓰고 셸 " + std::to_string(it->second[1]) +
+                                    " 개 · 두께 셸 " + std::to_string(it->second[2]) + " 개는 뛰었다");
+                continue;
+            }
+            console.error("[squeeze] squeeze 는 솔리드만 — PID " + std::to_string(pc.pid) + " 에 솔리드 요소가 없다(셸 " +
+                          std::to_string(it->second[1]) + " · 두께 셸 " + std::to_string(it->second[2]) +
+                          ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(아무 파일도 쓰지 않았다)");
+            bad = true;
+        }
+        if (bad) return 1;
+    }
 
     // Determine material source
     bool hasYamlMaterial = config.hasMaterial();
@@ -135,13 +174,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         }
 
         // Collect nodes belonging to this part
+        // 2차 솔리드는 중간절점까지 — 코너만 옮기면 중간절점이 제자리에 남아 요소가 찌그러졌다(2026-12-04 · D17 op 사례)
         std::set<int> partNodeIds;
         for (const auto& [eid, elem] : mesh.getElements()) {
-            if (elem.partId == partConfig.pid) {
-                for (int i = 0; i < Element::NUM_NODES; ++i) {
-                    partNodeIds.insert(elem.nodeIds[i]);
-                }
-            }
+            if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
         }
 
         // Count shared nodes
@@ -231,6 +267,21 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     std::string meshOutputFile = outputPrefix + ".k";
     console.info("Writing compressed mesh: " + meshOutputFile);
     KFileWriter writer;
+    // ★`_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」 — map · bend 와 같은 셈: 옮기기 전 · 뒤 요소
+    //   틀(절점 1 · 2 · 4)의 국소 회전 · 축마다 다른 eps 면 기운 모서리가 돈다 · d 가 0(A1 = BETA)이면 그대로)
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    {
+        std::vector<int> failed;
+        const size_t n = KooRemapper::ortho_rot::rotateOrthoElements(mesh, mesh,
+            [&](int nid, Vector3D& p) { const Node* nd = mesh.getNode(nid); if (!nd) return false; p = nd->position; return true; },
+            [&](int nid, Vector3D& p) { const Node* nd = mesh.getNode(nid); if (!nd) return false; p = nd->getEffectivePosition(); return true; },
+            orthoExtra, &failed);
+        if (n > 0) console.info("_ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
+        if (!failed.empty())
+            console.warning("_ORTHO 요소 " + std::to_string(failed.size()) + " 개(첫 EID " + std::to_string(failed.front()) +
+                            ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
+        writer.setVariantExtraOverride(&orthoExtra);
+    }
     // map/shellmap 과 같은 경로로 쓴다 — 예전엔 writeFile() 로 *NODE/*ELEMENT_SOLID 만 써서
     // *KEYWORD/*PART/*SECTION/*MAT 이 빠진, 해석에 바로 못 쓰는 덱이 나왔다
     // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다)
@@ -262,6 +313,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (it == partConfigMap.end()) continue;
             const auto& pc = *(it->second);
             if (pc.hasSwelling()) continue;
+            if (elem.type == ElementType::QUAD4 || mesh.thickShellIds.count(eid)) continue;   // 솔리드만(섞인 파트 · 위 경고)
             // Card 1
             sf << std::setw(10) << eid
                << std::setw(8)  << 1
@@ -292,6 +344,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
             const auto& pc = *(it->second);
             if (pc.hasSwelling()) continue;
+            if (elem.type == ElementType::QUAD4 || mesh.thickShellIds.count(eid)) continue;   // 솔리드만(섞인 파트 · 위 경고)
 
             double matE = 0, matNu = 0;
             if (hasYamlMaterial) {
@@ -369,13 +422,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             swellingCards += buf;
 
             // Collect nodes for this part for *INITIAL_TEMPERATURE
+            // 2차 솔리드는 중간절점까지 — 온도를 코너에만 주면 중간절점이 0 도라 요소 안 팽창이 고르지 않다(2026-12-04)
             std::set<int> partNodeIds;
             for (const auto& [eid, elem] : mesh.getElements()) {
-                if (elem.partId == partConfig.pid) {
-                    for (int i = 0; i < Element::NUM_NODES; ++i) {
-                        partNodeIds.insert(elem.nodeIds[i]);
-                    }
-                }
+                if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
             }
             swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
             swellingCards += "$#     nid      temp       loc\n";
@@ -481,7 +531,35 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 /**
  * Assemble: combine operations (replace, squeeze) on a full model
  */
-int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
+// 처리 이름(YAML type 낱말) — 뒤 처리가 앞 처리의 요소를 못 읽을 때 그 거절 글에 쓴다(사용자 결정 F2-2 · 2026-12-05)
+static std::string asm_opLabel(const AssemblyOperation& op) {
+    switch (op.type) {
+        case AssemblyOperation::REPLACE: return "replace";
+        case AssemblyOperation::SQUEEZE: return "squeeze";
+        case AssemblyOperation::RESTACK: return "restack";
+        case AssemblyOperation::BEND: return "bend";
+        case AssemblyOperation::INDENT: return "indent";
+        case AssemblyOperation::FORMSTRAIN: return "formstrain";
+        case AssemblyOperation::TET10_CONVERT: return op.tet10.convertType.empty() ? std::string("convert") : op.tet10.convertType;
+        case AssemblyOperation::REFINE: return "refine";
+        case AssemblyOperation::ELFORM: return "elform";
+        case AssemblyOperation::DISCONNECT: return "disconnect " + op.disconnect.mode;
+        case AssemblyOperation::IGA: return "iga";
+        case AssemblyOperation::WARPAGE: return "warpage";
+        case AssemblyOperation::OFFSET: return "offset";
+        case AssemblyOperation::WRAP: return "wrap";
+        case AssemblyOperation::GENERATE: return "generate";
+        case AssemblyOperation::FILLET: return "fillet";
+        case AssemblyOperation::CNRB2SOLID: return "cnrb2solid";
+        case AssemblyOperation::BATTERY: return "battery";
+        case AssemblyOperation::SPLIT: return "split";
+        case AssemblyOperation::MERGE: return "merge";
+        case AssemblyOperation::EXTRACT_SURFACE: return "extract_surface";
+        default: return "앞 처리";
+    }
+}
+
+int runAssemble(const std::string& configFile, const ConsoleOutput& console, bool strictNoWrite) {
     Timer timer;
 
     // Determine config directory for relative paths
@@ -506,10 +584,13 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
     try {
         config = configReader.readFile(configFile);
     } catch (const std::exception& e) {
+        // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04 — 오타가 오류의 까닭인 때가 많다)
+        for (const auto& w : configReader.lastWarnings()) console.warning(w);
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
     console.success("Config: " + std::to_string(config.operations.size()) + " operation(s)");
+    for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // Resolve base model path relative to config
     std::string baseModelPath = config.baseModel;
@@ -539,6 +620,41 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
     assembler.setDynamicRelaxation(config.dynamicRelaxation);
     assembler.setDynainEmbed(config.dynainEmbed);
     assembler.setFlattenIncludes(config.flattenIncludes);   // 로드 전에 — base_model 의 닫힘을 펼쳐 읽는다
+    assembler.setStrictNoWrite(strictNoWrite || config.strictNoWrite);
+    // `--strict-no-write` 로 멈출 때 — 덱 머리에 실리던 목록을 콘솔로 내고 마지막 줄은 [ERROR] 한 줄(플랫폼은 끝 줄로 요약한다).
+    //   ★처리 루프가 앞서 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 지우고 목록을 낸다 — 실행 전에 있던 파일은 지우지 않는다(2026-12-03 ·
+    //   D18 사용자 결정 「이번 실행이 쓴 것은 지운다」). 예전엔 덱 · dynain 만 쓰지 않고 곁 파일은 남았다
+    const bool noWrite = strictNoWrite || config.strictNoWrite;
+    auto dropSideFiles = [&]() {
+        std::vector<std::string> removed, kept;
+        assembler.removeMidRunWrites(removed, kept);
+        if (!removed.empty()) {
+            console.warning("[assemble] --strict-no-write — 이 실행이 앞서 쓴 곁 파일 " + std::to_string(removed.size()) + " 개를 지웠다");
+            for (const auto& f : removed) console.println("  지움: " + f);
+        }
+        if (!kept.empty()) {
+            console.warning("[assemble] --strict-no-write — 실행 전부터 있던 곁 파일 " + std::to_string(kept.size()) +
+                            " 개는 지우지 않았다(이 실행이 덮어썼다)");
+            for (const auto& f : kept) console.println("  남김: " + f);
+        }
+    };
+    auto refuseNoWrite = [&]() -> bool {
+        std::vector<std::string> listing;
+        const std::string why = assembler.strictNoWriteRefusal(listing);
+        if (why.empty()) return false;
+        for (const auto& l : listing) console.println(l);
+        dropSideFiles();
+        console.error("[assemble] " + why);
+        return true;
+    };
+    // ★`--strict-no-write` 로 돈 실행이 처리 실패 · 덱 쓰기 실패로 멈출 때도 이 실행이 앞서 쓴 곁 파일을 지운다(2026-12-04 · δ4 탐침
+    //   snw_attack G — restack(못 옮긴 자리) → battery → 뒤의 merge(pid_refs: warn)가 없는 PID 로 실패하면 battery 덱이 남았다). D18 결정
+    //   「이번 실행이 쓴 곁 파일은 지운다」 — 플래그 없는 실행은 예전 그대로(실패해도 곁 파일은 남는다). 마지막 줄은 그대로 [ERROR]
+    auto failRun = [&](const std::string& msg) -> int {
+        if (noWrite) dropSideFiles();
+        console.error(msg);
+        return 1;
+    };
     bool firstIsGenerate = !config.operations.empty() &&
                            config.operations[0].type == AssemblyOperation::GENERATE;
     if (!firstIsGenerate) {
@@ -592,15 +708,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
                 ok = assembler.applyFormStrain(op.formstrain);
             }
         } else if (op.type == AssemblyOperation::TET10_CONVERT) {
-            if (!op.tet10.targetPids.empty()) {
-                for (int pid : op.tet10.targetPids) {
-                    Tet10ConvertOperation t = op.tet10; t.targetPid = pid; t.targetPids = {};
-                    ok = assembler.applyTet10Convert(t);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyTet10Convert(op.tet10);
-            }
+            // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션의 「그 섹션을 쓰는 파트가 모두 바뀐다」 를 보려면 대상 전체가 한 번이어야 한다)
+            ok = assembler.applyTet10Convert(op.tet10);
         } else if (op.type == AssemblyOperation::REFINE) {
             if (!op.refine.targetPids.empty()) {
                 for (int pid : op.refine.targetPids) {
@@ -612,29 +721,15 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
                 ok = assembler.applyRefine(op.refine);
             }
         } else if (op.type == AssemblyOperation::ELFORM) {
-            if (!op.elform.targetPids.empty()) {
-                for (int pid : op.elform.targetPids) {
-                    ElformOperation e = op.elform; e.targetPid = pid; e.targetPids = {};
-                    ok = assembler.applyElform(e);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyElform(op.elform);
-            }
+            ok = assembler.applyElform(op.elform);   // target_pids 는 한 처리로(convert 와 같은 까닭 · G2)
         } else if (op.type == AssemblyOperation::DISCONNECT) {
             ok = assembler.applyDisconnect(op.disconnect);
         } else if (op.type == AssemblyOperation::IGA) {
             ok = assembler.applyIGA(op.iga, outputPrefix);
         } else if (op.type == AssemblyOperation::WARPAGE) {
-            if (!op.warpage.targetPids.empty()) {
-                for (int pid : op.warpage.targetPids) {
-                    WarpageOperation w = op.warpage; w.targetPid = pid; w.targetPids = {};
-                    ok = assembler.applyWarpage(w, matE, matNu, configDir);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyWarpage(op.warpage, matE, matNu, configDir);
-            }
+            // ★target_pids 는 그 파트들을 한 판으로 — 한 처리 · 한 중면(2026-12-04 · 사용자 결정 「여러 파트를 한 판으로」).
+            //   예전엔 PID 마다 따로 돌려 적층 판의 층마다 제 중면이 됐다. 파트마다 따로 하려면 warpage 처리를 따로 적는다
+            ok = assembler.applyWarpage(op.warpage, matE, matNu, configDir);
         } else if (op.type == AssemblyOperation::OFFSET) {
             ok = assembler.applyOffset(op.offset, matE, matNu);
         } else if (op.type == AssemblyOperation::MATSWAP) {
@@ -696,25 +791,33 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console) {
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
-        if (!ok) {
-            console.error(assembler.getErrorMessage());
-            return 1;
-        }
+        if (!ok) return failRun(assembler.getErrorMessage());
+        // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
+        assembler.noteOpFinished(asm_opLabel(op));
 
         // Print info messages from assembler
         for (const auto& msg : assembler.infoMessages) {
             console.println(msg);
         }
         assembler.infoMessages.clear();
+        // `--strict-no-write` — 못 옮긴 자리가 생기면 그 자리에서 멈춘다(덱은 어차피 쓰지 않는다 — 뒤 처리가 곁 파일을 쓰기 전에).
+        //   뒤에 pid_refs: warn 인 restack · merge · fillet 이 있으면 끝 판정이 warn 으로 바뀔 수 있어 끝까지 간다(플래그 없는 판정과 같게 ·
+        //   fillet 은 G5 · 2026-12-06 — 빠져 있어 그 꼴은 플래그를 주면 rc 1 · 빼면 rc 0 으로 갈렸다)
+        bool laterWarn = false;
+        for (size_t j = i + 1; j < config.operations.size(); ++j) {
+            const auto& o = config.operations[j];
+            if ((o.type == AssemblyOperation::RESTACK && o.restack.pidRefs == "warn") ||
+                (o.type == AssemblyOperation::MERGE && o.merge.pidRefs == "warn") ||
+                (o.type == AssemblyOperation::FILLET && o.fillet.pidRefs == "warn")) laterWarn = true;
+        }
+        if (!laterWarn && refuseNoWrite()) return 1;
     }
 
     // 4. Write output
     std::cout << "\n";
+    if (refuseNoWrite()) return 1;
     console.info("Writing output: " + outputPrefix + ".k");
-    if (!assembler.writeOutput(outputPrefix)) {
-        console.error(assembler.getErrorMessage());
-        return 1;
-    }
+    if (!assembler.writeOutput(outputPrefix)) return failRun(assembler.getErrorMessage());
     console.success("Output written");
     // writeOutput 안에서 나온 말(파트별 요소 수 대조·왕복 검증)도 보여 준다 — 위 반복문은
     // 쓰기 전에 돌아 이 줄들을 놓쳤다. 무증상 결함은 이 표로만 드러난다.

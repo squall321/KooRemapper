@@ -7,6 +7,7 @@
 #   - platform/backend/bin/KooRemapper   (glibc≤2.35 compat 바이너리 — debian:12 빌더 산출)
 #   - platform/frontend/dist             (standalone + portal(index.portal.html) 듀얼 빌드)
 #   - platform/infra/apptainer/cli.sif   (배치잡용 자체완결 CLI, 있으면)
+#   - THIRD_PARTY_NOTICES.md · koorm-licenses.tar.gz (제3자 고지와 라이선스 원문 — 2026-12-04 · 이 리포의 MIT 원문 LICENSE — 2026-12-05)
 #
 # 게시물에는 BUILD_INFO.txt 도 같이 올라간다 — 어느 소스로 만든 바이너리인지(커밋·브랜치·
 # 해시·빌드 방법) 운영에서 되짚을 수 있게. 바이너리는 모두 'version 1.8.0' 만 찍으므로
@@ -150,6 +151,12 @@ echo "  · binary + gmsh 번들 → koorm-bin.tar.gz"
 tar -C platform/backend --exclude=bin/BUILD_INFO.txt -chzf "$STAGE/koorm-bin.tar.gz" bin
 echo "  · frontend/dist → koorm-frontend-dist.tar.gz"
 tar -C platform/frontend -czf "$STAGE/koorm-frontend-dist.tar.gz" dist
+# 제3자 고지와 라이선스 원문(2026-12-04 · 사용자 결정 「고지 파일을 넣는다」) — 바이너리의 TetGen · bin/gmsh · 화면 묶음 · SIF 에 든 것.
+# 고지는 판 안에서 바로 읽히게 낱 파일로도 둔다(SHA256SUMS 가 ./* 를 세므로 폴더는 묶어서)
+echo "  · 제3자 고지 → THIRD_PARTY_NOTICES.md · koorm-licenses.tar.gz"
+cp THIRD_PARTY_NOTICES.md "$STAGE/"
+# 이 리포의 MIT 원문(LICENSE — 2026-12-05 · 사용자 결정 「squall321」)도 같은 묶음에 — 없으면 tar 가 실패해 올리지 않는다(set -e)
+tar -czf "$STAGE/koorm-licenses.tar.gz" THIRD_PARTY_NOTICES.md LICENSE licenses third_party/tetgen/LICENSE
 # 서비스 SIF(postgres/api/mcp/nginx) + cli.sif — 오프라인 prod 가 build.sh 없이 뜨도록
 # (build.sh 는 멱등이라 SIF 존재 시 스킵). 있는 것만 올린다.
 shopt -s nullglob

@@ -29,6 +29,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <iomanip>
+#include <limits>
 #include <fstream>
 
 #include <sstream>
@@ -308,9 +310,78 @@ TEST(idrefs_질량_PID_는_33_40열에서만_센다) {
     ASSERT_EQ(idrefs::find(P, 8).notChecked, 1);
 }
 
+TEST(idrefs_요소_죽임은_Card1_칸1_이_EID) {
+    // `*DEFINE_ELEMENT_DEATH_{SOLID|SHELL|BEAM|THICK_SHELL}` — Card 1 칸 1 = EID(맨 · `_TITLE`) · `_SET` 은 SID(Vol_I 139544-139600).
+    // 2026-12-11 · 사용자 결정 K5 (가) — 예전엔 정본이 읽지도 세지도 않았다.
+    const std::vector<std::string> L = {
+        "*KEYWORD",
+        "*DEFINE_ELEMENT_DEATH_SOLID", "        11       1.0",
+        "        12       2.0",                                     // 맨 키워드는 줄마다 Card 1(쌓인 카드)
+        "*DEFINE_ELEMENT_DEATH_SHELL_TITLE", "kill shell", "        21       0.5",
+        "*DEFINE_ELEMENT_DEATH_THICK_SHELL", "        31",
+        "*DEFINE_ELEMENT_DEATH_BEAM", "        41       3.0",
+        "*DEFINE_ELEMENT_DEATH_SOLID_SET", "         5       1.0",   // SID — 옮기지도 세지도 않는다
+        "*DEFINE_ELEMENT_DEATH_SHELL_SET_TITLE", "t", "         6",
+        "*END"};
+    const auto sc = idrefs::find(L, 8);
+    ASSERT_EQ(sc.notChecked, 0);
+    ASSERT_EQ(sc.refs.size(), (size_t)5);
+    const int want[] = {11, 12, 21, 31, 41};
+    const idrefs::ElemFamily fam[] = {idrefs::ElemFamily::Solid, idrefs::ElemFamily::Solid, idrefs::ElemFamily::Shell,
+                                      idrefs::ElemFamily::TShell, idrefs::ElemFamily::Beam};
+    for (size_t k = 0; k < 5; ++k) {
+        ASSERT_TRUE(sc.refs[k].axis == idrefs::Axis::Elem);
+        ASSERT_EQ(sc.refs[k].value, want[k]);
+        ASSERT_EQ(sc.refs[k].col, 0);
+        ASSERT_EQ(sc.refs[k].width, 10);
+        ASSERT_TRUE(idrefs::elemFamily(idrefs::keywordOf(L, sc.refs[k])) == fam[k]);
+    }
+    ASSERT_TRUE(idrefs::mayReference("*DEFINE_ELEMENT_DEATH_SOLID"));
+    ASSERT_TRUE(idrefs::mayReference("*DEFINE_ELEMENT_DEATH_THICK_SHELL_SET"));
+    // `_TITLE` 은 제목 뒤 한 장만 단정한다 — 줄이 더 있으면(제목이 카드마다 오는지 모른다) · 모르는 꼬리 · 옵션 없는 맨 키워드는 센다
+    const std::vector<std::string> U = {
+        "*KEYWORD", "*DEFINE_ELEMENT_DEATH_SOLID_TITLE", "t1", "        11", "t2", "        12",
+        "*DEFINE_ELEMENT_DEATH_SOLID_FOO", "        13",
+        "*DEFINE_ELEMENT_DEATH", "        14", "*END"};
+    const auto su = idrefs::find(U, 8);
+    ASSERT_EQ(su.refs.size(), (size_t)0);
+    ASSERT_EQ(su.notChecked, 3);
+    ASSERT_EQ(su.notCheckedByKeyword.at("*DEFINE_ELEMENT_DEATH_SOLID_TITLE"), 1);
+    ASSERT_TRUE(idrefs::elemFamily("*DEFINE_ELEMENT_DEATH_SOLID_TITLE") == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamily("*DEFINE_ELEMENT_DEATH") == idrefs::ElemFamily::None);
+    // 긴 칸(LONG) 덱은 칸 20
+    const std::vector<std::string> W20 = {"*KEYWORD LONG=Y", "*DEFINE_ELEMENT_DEATH_SOLID", "                  77", "*END"};
+    const auto s20 = idrefs::find(W20, 20);
+    ASSERT_EQ(s20.refs.size(), (size_t)1);
+    ASSERT_EQ(s20.refs[0].value, 77);
+    ASSERT_EQ(s20.refs[0].width, 20);
+}
+
+TEST(idrefs_elemFamilyOf_는_리더의_요소_족) {
+    // 셸(QUAD4) · 두께 셸(thickShellIds) · 그 밖은 솔리드 · 없는 번호는 None — refine(지운 요소의 족)과 rebind(짝지을 요소의 족)가 같이 쓴다
+    // (2026-12-12 · δ8b K7)
+    Mesh m;
+    m.addElement(1, 1, {1, 2, 3, 4, 5, 6, 7, 8});                 // 육면체
+    Element sh(2, 2, {9, 10, 11, 12, 9, 10, 11, 12});
+    sh.type = ElementType::QUAD4;
+    m.addElement(sh);
+    m.addElement(3, 3, {1, 2, 3, 4, 5, 6, 7, 8});
+    m.thickShellIds.insert(3);
+    Element tet(4, 1, {1, 2, 3, 5, 5, 5, 5, 5});
+    tet.type = ElementType::TET4;
+    m.addElement(tet);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 1) == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 2) == idrefs::ElemFamily::Shell);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 3) == idrefs::ElemFamily::TShell);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 4) == idrefs::ElemFamily::Solid);
+    ASSERT_TRUE(idrefs::elemFamilyOf(m, 99) == idrefs::ElemFamily::None);
+}
+
 // ── 격자 리더가 담지 않는 솔리드 · 티쉘 변형 — 번호 바닥이 그 EID 를 몰랐다(2026-11-07) ─────────────
-// 리더는 `*ELEMENT_SOLID`·`*ELEMENT_TSHELL` 맨 이름만 메시에 담는다. 격자 밖 걸음은 「parseElementKeyword 가 supported 면
+// 그때 리더는 `*ELEMENT_SOLID`·`*ELEMENT_TSHELL` 맨 이름만 메시에 담았다. 격자 밖 걸음은 「parseElementKeyword 가 supported 면
 // 리더가 담는다」고 보아 `_ORTHO` · `_H20` · `*ELEMENT_TSHELL_BETA` … 를 아무도 세지 않았다(id_floor · 조각 삽입 · 이월 적용).
+// ★2026-12-04(D17 사용자 결정 「리더 전체 확장」) 부터 리더가 옵션 변형(`gridVariantKeyword` — `_ORTHO` · `_DOF` · 절점 수 · 변환 옵션 ·
+// `*ELEMENT_TSHELL_BETA` · COMPOSITE)을 담는다. 담지 않는 것은 모르는 옵션 · COMPOSITE 를 다른 옵션과 쌓은 꼴이다.
 
 TEST(gridReaderReadsKeyword_는_KFileReader_분기와_같다) {
     // 키워드마다 작은 덱을 써서 **리더로 읽어 본다** — 판정이 리더 분기와 갈리면 여기서 빨개진다.
@@ -323,16 +394,23 @@ TEST(gridReaderReadsKeyword_는_KFileReader_분기와_같다) {
         {"*ELEMENT_SOLID", solid8, true},
         {"*ELEMENT_SOLID %", "         1         1\n         1         2         3         4         5         6         7         8\n", true},
         {"*ELEMENT_SOLID_ORTHO", solid8 + "             1.0             0.0             0.0\n"
-                                          "             0.0             1.0             0.0\n", false},
-        {"*ELEMENT_SOLID_DOF", solid8 + "       1       2       3       4       5       6       7       8\n", false},
-        {"*ELEMENT_SOLID_H20", solid8 + "       1       2       3       4       5       6       7       8       1       2\n", false},
-        {"*ELEMENT_SOLID_H8TOH20", solid8, false},
-        {"*ELEMENT_SOLID_TET4TOTET10", solid8, false},
+                                          "             0.0             1.0             0.0\n", true},
+        {"*ELEMENT_SOLID_DOF", solid8 + "       1       2       3       4       5       6       7       8\n", true},
+        {"*ELEMENT_SOLID_ORTHO_DOF", solid8 + "             1.0             0.0             0.0\n"
+                                              "             0.0             1.0             0.0\n"
+                                              "       0       0       0       0       0       0       0       0\n", true},
+        {"*ELEMENT_SOLID_H20", solid8 + "       1       2       3       4       5       6       7       8       1       2\n", true},
+        {"*ELEMENT_SOLID_H8TOH20", solid8, true},
+        {"*ELEMENT_SOLID_TET4TOTET10", solid8, true},
+        {"*ELEMENT_SOLID_XYZ", solid8, false},          // 모르는 옵션 — 담지 않는다
         {"*ELEMENT_TSHELL", tshell8, true},
-        {"*ELEMENT_TSHELL_BETA", tshell8 + "            30.0\n", false},
+        {"*ELEMENT_TSHELL_BETA", tshell8 + "            30.0\n", true},
+        {"*ELEMENT_TSHELL_COMPOSITE", tshell8 + "         1       1.0       0.0\n", true},
         {"*ELEMENT_SHELL", shell8, true},
         {"*ELEMENT_SHELL_THICKNESS", shell8 + "             1.0             1.0             1.0             1.0\n", true},
-        {"*ELEMENT_SHELL_COMPOSITE", shell8 + "       1     1.0     0.0\n", false},
+        {"*ELEMENT_SHELL_COMPOSITE", shell8 + "         1       1.0       0.0\n", true},
+        {"*ELEMENT_SHELL_COMPOSITE_LONG", shell8 + "         1       1.0       0.0\n", true},
+        {"*ELEMENT_SHELL_COMPOSITE_OFFSET", shell8 + "         1       1.0       0.0\n", false},   // 쌓은 꼴 — 담지 않는다
     };
     const fs::path tmp = fs::temp_directory_path() / "koorm_grid_reader_reads.k";
     for (const auto& c : cases) {
@@ -374,7 +452,8 @@ TEST(gridReaderKeywordName_은_리더와_쓰기가_같이_쓰는_블록_이름�
     ASSERT_EQ(gridReaderKeywordName("*MAT_BLATZ-KO_RUBBER-"), std::string("MAT_BLATZ-KO_RUBBER"));
     ASSERT_TRUE(gridReaderReadsKeyword("*ELEMENT_SOLID-"));
     ASSERT_TRUE(gridReaderReadsKeyword("*ELEMENT_SHELL-"));
-    ASSERT_FALSE(gridReaderReadsKeyword("*ELEMENT_SHELL_COMPOSITE-"));
+    ASSERT_TRUE(gridReaderReadsKeyword("*ELEMENT_SHELL_COMPOSITE-"));       // D17 — COMPOSITE 도 담는다(접미사와 상관없이)
+    ASSERT_FALSE(gridReaderReadsKeyword("*ELEMENT_SHELL_COMPOSITE_OFFSET-"));
     // 그 블록의 폭은 덱 선언이 무엇이든 표준(8) — 이름과 폭이 같은 줄에서 같은 답을 낸다
     ASSERT_EQ(keywordFieldWidth("*NODE-", 20), 8);
     ASSERT_EQ(keywordFieldWidth("*NODE -", 20), 8);
@@ -387,46 +466,143 @@ TEST(gridReaderKeywordName_은_리더와_쓰기가_같이_쓰는_블록_이름�
 }
 
 TEST(forEachNonGridElementCard_리더가_안_읽는_격자_변형을_센다) {
+    // 2026-12-04(D17) — 옵션 변형(`_ORTHO` · `*ELEMENT_TSHELL_BETA` · `_H20`)은 리더가 담아 이 걸음이 건너뛴다(번호 바닥은 메시가 센다).
+    // 담지 않는 꼴(모르는 옵션 `_XYZ` · COMPOSITE 를 쌓은 꼴)만 센다 — 줄 수를 몰라 **데이터 줄마다** 첫 칸을 넘치게
     const std::string hex = "       1       2       3       4       5       6       7       8";
     const std::vector<std::string> L = {
         "*KEYWORD",
         "*ELEMENT_SOLID", "       1       1", hex,                       // 리더가 담는다 — 걸음은 건너뛴다
-        // 절점 수 옵션이 없는 솔리드 변형 — 줄 수가 그 PID 의 ELFORM 에 달려 **데이터 줄마다** 첫 칸을 센다
         "*ELEMENT_SOLID_ORTHO", "   98000       1", hex, "             1.0             0.0             0.0",
-        "             0.0             1.0             0.0", "   99000       1", hex,
-        "             1.0             0.0             0.0", "             0.0             1.0             0.0",
-        // 줄 수가 PID 에 달리지 않는다 — 카드마다 한 번(Card 1 · 절점 줄 전부)
+        "             0.0             1.0             0.0",
         "*ELEMENT_TSHELL_BETA", "   97000       2       1       2       3       4       5       6       7       8",
         "            30.0",
         "*ELEMENT_SOLID_H20", "   96000       3", "       1       2       3       4       5       6       7       8       9      10",
         "      11      12      13      14      15      16      17      18      19      20",
+        "*ELEMENT_SOLID_XYZ", "   95000       4", hex,                   // 모르는 옵션 — 데이터 줄마다
+        "*ELEMENT_SHELL_COMPOSITE_OFFSET", "   94000       5       1       2       3       4", "       0.5",
         "*END"};
     std::vector<NonGridElementCard> cs;
     forEachNonGridElementCard(L, [&](const NonGridElementCard& c) { cs.push_back(c); });
-    std::vector<int> ortho;
-    const NonGridElementCard* tsh = nullptr;
-    const NonGridElementCard* h20 = nullptr;
+    std::vector<int> xyz, comp;
     for (const auto& c : cs) {
         ASSERT_NE(c.keyword, std::string("*ELEMENT_SOLID"));
-        if (c.keyword == "*ELEMENT_SOLID_ORTHO") {
-            ASSERT_FALSE(c.known);
-            ortho.push_back(c.eid);
-        }
-        if (c.keyword == "*ELEMENT_TSHELL_BETA") { ASSERT_TRUE(tsh == nullptr); tsh = &c; }
-        if (c.keyword == "*ELEMENT_SOLID_H20") { ASSERT_TRUE(h20 == nullptr); h20 = &c; }
+        ASSERT_NE(c.keyword, std::string("*ELEMENT_SOLID_ORTHO"));
+        ASSERT_NE(c.keyword, std::string("*ELEMENT_TSHELL_BETA"));
+        ASSERT_NE(c.keyword, std::string("*ELEMENT_SOLID_H20"));
+        if (c.keyword == "*ELEMENT_SOLID_XYZ") { ASSERT_FALSE(c.known); xyz.push_back(c.eid); }
+        if (c.keyword == "*ELEMENT_SHELL_COMPOSITE_OFFSET") { ASSERT_FALSE(c.known); comp.push_back(c.eid); }
     }
-    ASSERT_TRUE(std::find(ortho.begin(), ortho.end(), 98000) != ortho.end());
-    ASSERT_TRUE(std::find(ortho.begin(), ortho.end(), 99000) != ortho.end());
-    ASSERT_TRUE(tsh != nullptr && tsh->known);
-    ASSERT_EQ(tsh->eid, 97000);
-    ASSERT_EQ(tsh->pid, 2);
-    ASSERT_EQ(tsh->nodes.size(), (size_t)8);
-    ASSERT_TRUE(h20 != nullptr && h20->known);
-    ASSERT_EQ(h20->eid, 96000);
-    ASSERT_EQ(h20->pid, 3);
-    ASSERT_EQ(h20->nodes.size(), (size_t)20);
-    ASSERT_EQ(h20->nodes.back(), 20);
-    ASSERT_EQ(nonGridElementMaxId(L), 99000);
+    ASSERT_TRUE(std::find(xyz.begin(), xyz.end(), 95000) != xyz.end());
+    ASSERT_TRUE(std::find(comp.begin(), comp.end(), 94000) != comp.end());
+    ASSERT_EQ(nonGridElementMaxId(L), 95000);
+}
+
+TEST(KFileReader_옵션_변형을_메시와_덧카드로_담는다) {
+    // D17(2026-12-04) — 리더가 `_ORTHO` · `_DOF` · `_H20` · `*ELEMENT_TSHELL_BETA` · COMPOSITE 를 메시에 담고, 블록 키워드 · 덧카드 원문을
+    // `Mesh::elementVariants` 에. 카드 경계는 정본(`elementCardSpan` · 층 카드는 `compositePlyLine`)
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "koorm_variant_reader.k";
+    {
+        std::ofstream o(tmp);
+        o << "*KEYWORD\n*NODE\n";
+        for (int n = 1; n <= 20; ++n) o << std::setw(8) << n << "             0.0             0.0             0.0\n";
+        o << "*ELEMENT_SOLID_ORTHO\n       1       1\n       1       2       3       4       5       6       7       8\n"
+             "             1.0             0.0             0.0\n             0.0             1.0             0.0\n"
+             "       2       1       1       2       3       4       5       6       7       8\n"   // 옛 한 줄 꼴(Remark 4)
+             "             0.0             0.0             1.0\n             1.0             0.0             0.0\n"
+             "*ELEMENT_SOLID_H20\n       3       2\n       1       2       3       4       5       6       7       8       9      10\n"
+             "      11      12      13      14      15      16      17      18      19      20\n"
+             "*ELEMENT_TSHELL_BETA\n       4       3       1       2       3       4       5       6       7       8\n            30.0\n"
+             "*ELEMENT_SHELL_COMPOSITE\n       5       4       1       2       3       4\n"
+             "         1      0.25       0.0                   1      0.25      90.0\n         1       0.5      45.0\n"
+             "       6       4       5       6       7       8\n         1       1.0       0.0\n"
+             "*END\n";
+    }
+    KFileReader r;
+    const Mesh m = r.readFile(tmp.string());
+    std::error_code ec;
+    fs::remove(tmp, ec);
+    ASSERT_EQ(m.getElementCount(), (size_t)6);
+    const auto* v1 = m.variantOf(1);
+    ASSERT_TRUE(v1 != nullptr);
+    ASSERT_EQ(m.variantKeywords[static_cast<size_t>(v1->kw)], std::string("*ELEMENT_SOLID_ORTHO"));
+    ASSERT_EQ(v1->extra.size(), (size_t)2);
+    ASSERT_EQ(m.elements.at(1).nodeIds[7], 8);
+    ASSERT_EQ(m.variantOf(2)->extra.size(), (size_t)2);                       // 옛 한 줄 꼴도 A · D 두 줄
+    ASSERT_EQ(m.variantOf(2)->extra[0], std::string("             0.0             0.0             1.0"));
+    ASSERT_TRUE(m.allNodesOf(3) != nullptr && m.allNodesOf(3)->size() == 20 && m.allNodesOf(3)->back() == 20);
+    ASSERT_TRUE(m.variantOf(3)->extra.empty());
+    ASSERT_TRUE(m.thickShellIds.count(4) == 1);
+    ASSERT_EQ(m.variantOf(4)->extra.size(), (size_t)1);
+    ASSERT_TRUE(m.elements.at(5).type == ElementType::QUAD4);
+    ASSERT_EQ(m.variantOf(5)->extra.size(), (size_t)2);                       // 층 카드 둘 — 넷째 칸이 비었다
+    ASSERT_EQ(m.variantOf(6)->extra.size(), (size_t)1);
+    ASSERT_EQ(m.elements.at(6).nodeIds[0], 5);
+}
+
+TEST(formatRealField_는_예전_ostringstream_글과_같다) {
+    // B16(2026-12-04) — 수마다 ostringstream 을 짓던 것을 std::to_chars 로 바꿨다. 예전 식(정밀도를 줄여 가며 scientific)과 바이트가 같아야 한다
+    auto ref = [](double v, int width, int precision) {
+        std::string s;
+        for (int p = std::max(precision, 0); p >= 0; --p) {
+            std::ostringstream oss;
+            oss << std::scientific << std::setprecision(p) << v;
+            s = oss.str();
+            if ((int)s.size() <= width) break;
+        }
+        return (int)s.size() < width ? std::string(width - s.size(), ' ') + s : s;
+    };
+    const double vals[] = {0.0, -0.0, 1.5, -2.5, 9.9999999995, 123456789.123, -1.234567890123e-300, 1e-310, -4.9e-324,
+                           1.7976931348623157e308, 1.0 / 3.0, -7.0 / 3.0, std::numeric_limits<double>::infinity(),
+                           -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()};
+    for (double v : vals)
+        for (int w : {8, 10, 16, 20})
+            for (int p : {0, 3, 9, 15, 40})
+                ASSERT_EQ(formatRealField(v, w, p), ref(v, w, p));
+}
+
+TEST(KFileReader_칸_읽기는_예전_stod_stoi_규칙_그대로) {
+    // B16(2026-12-04) — 칸마다 문자열을 짓던 parseInt · parseDouble · tokenize 를 범위로 바꿨다. 규칙은 그대로 — 'D' 지수 · 숫자 뒤 글자는
+    // 버린다 · 아래넘침 · 넘침은 0(std::stod 의 out_of_range) · 쉼표 꼴 · 붙은 고정폭 좌표 · int 를 넘는 번호는 읽기 거절
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "koorm_b16_fields.k";
+    {
+        std::ofstream o(tmp);
+        o << "*KEYWORD\n*NODE\n"
+             "       1  1.5D+01  2.5abc  -3.0e-1\n"                                  // D 지수 · 숫자 뒤 글자
+             "2,1e-400,1e400,\t7\n"                                                // 쉼표 · 아래넘침 · 넘침 · 탭
+             "       3 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0\n"   // 붙은 좌표 — 고정폭으로
+             "       4             1.0             2.0             3.0       7       6\n"   // TC · RC
+             "*ELEMENT_SOLID\n"
+             "       1       1       1       2       3       4       1       2       3       4\n"
+             "*END\n";
+    }
+    KFileReader r;
+    const Mesh m = r.readFile(tmp.string());
+    ASSERT_EQ(m.getNodeCount(), (size_t)4);
+    ASSERT_NEAR(m.nodes.at(1).position.x, 15.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(1).position.y, 2.5, 0.0);
+    ASSERT_NEAR(m.nodes.at(1).position.z, -0.3, 1e-15);
+    ASSERT_NEAR(m.nodes.at(2).position.x, 0.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(2).position.y, 0.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(2).position.z, 7.0, 0.0);
+    ASSERT_NEAR(m.nodes.at(3).position.x, 12.3456789, 1e-12);
+    ASSERT_NEAR(m.nodes.at(3).position.y, -23.456789, 1e-12);
+    ASSERT_NEAR(m.nodes.at(3).position.z, -34.56789, 1e-12);
+    ASSERT_EQ(m.nodes.at(4).tc, 7);
+    ASSERT_EQ(m.nodes.at(4).rc, 6);
+    ASSERT_EQ(m.elements.at(1).nodeIds[3], 4);
+    {
+        std::ofstream o(tmp);
+        o << "*KEYWORD\n*NODE\n 99999999999             1.0             2.0             3.0\n*END\n";
+    }
+    bool threw = false;
+    std::string why;
+    try { KFileReader r2; (void)r2.readFile(tmp.string()); } catch (const std::exception& e) { threw = true; why = e.what(); }
+    std::error_code ec;
+    fs::remove(tmp, ec);
+    ASSERT_TRUE(threw);
+    ASSERT_TRUE(why.find("99999999999") != std::string::npos);
 }
 
 TEST(auxElementCard_PLOTEL_은_PID_가_없다) {

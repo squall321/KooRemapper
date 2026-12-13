@@ -10,7 +10,8 @@
 //   @lat: [[commands/cnrb2spring]]
 
 // 단독: KooRemapper cnrb2spring config.yaml
-int runCnrb2Spring(const std::string& yamlFile, KooRemapper::ConsoleOutput& console);
+// strictNoWrite — 명령줄 `--strict-no-write`(YAML `strict_no_write: true` 와 같다)
+int runCnrb2Spring(const std::string& yamlFile, KooRemapper::ConsoleOutput& console, bool strictNoWrite = false);
 
 struct Cnrb2SpringConfig {
     std::vector<int> targetPids;      // 비면 덱의 모든 CNRB
@@ -24,6 +25,9 @@ struct Cnrb2SpringConfig {
     int    elemIdStart = 9900001;
     int    cardIdStart = 990001;
     std::string pidRefs = "strict";   // strict|warn
+    // `--strict-no-write`(2026-12-03 D18) — 이 op 은 strict 에서 남은 자리가 있으면 원래부터 아무것도 쓰지 않는다. 켜면 덱 머리에
+    // 실리던 목록(KOOREMAPPER-PIDREF · SETREF)을 콘솔로 다 낸다
+    bool strictNoWrite = false;
 };
 
 // 핵심 변환 — 원문 줄 버퍼를 그 자리에서 고친다.

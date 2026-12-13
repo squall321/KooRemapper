@@ -54,6 +54,7 @@ struct SqueezeConfig {
     double nu = 0.0;      // Optional override Poisson's ratio
     SqueezeRelaxConfig relax;
     bool strainMode = false; // true = write *INITIAL_STRAIN_SOLID (no material needed)
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — runSqueeze 가 낸다
 
     bool hasMaterial() const { return E > 0 && nu > 0 && nu < 0.5; }
 };

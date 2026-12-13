@@ -11,7 +11,7 @@ $#   nid               x               y               z
        6 2.500000000e-01 5.000000000e-01 0.000000000e+00
 *ELEMENT_SHELL
 $#   eid     pid      n1      n2      n3      n4
-       1       1       1       2       3       4       5       6       0       0
+       1       1       1       2       3       3       4       5       6       6
 *PART
 TRIA3 part
 $#     pid     secid       mid

@@ -3,6 +3,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 
 #include <string>
@@ -174,8 +175,8 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -202,6 +203,15 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
     std::string line;
     enum class Section { NONE, ASCII, BINARY, EXTENT };
     Section section = Section::NONE;
+    // D12(2026-12-03) — 맨 위 키 · extent 칸 · ascii/binary 의 카드 이름(표 DB_ASCII · DB_BINARY). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard topG("database", {"model", "output", "preset", "dt", "dt_plot", "dt_thdt", "dt_dump", "ascii",
+                                                "binary", "extent"});
+    KooRemapper::YamlKeyGuard extentG("database", {"neiph", "neips", "maxint", "strflg", "sigflg", "epsflg", "rltflg", "engflg",
+                                                   "cmpflg"});
+    KooRemapper::YamlKeyGuard asciiG("database", {});
+    for (int i = 0; i < DB_ASCII_COUNT; ++i) asciiG.known.emplace_back(DB_ASCII[i].name);
+    KooRemapper::YamlKeyGuard binaryG("database", {});
+    for (int i = 0; i < DB_BINARY_COUNT; ++i) binaryG.known.emplace_back(DB_BINARY[i].name);
 
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -224,10 +234,23 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         std::string key = trimmed.substr(0, cp);
         std::string val = KooRemapper::yamlStripComment(trimmed.substr(cp + 1));
-        size_t vs = val.find_first_not_of(" \t\"'");
-        size_t ve = val.find_last_not_of(" \t\"'");
-        if (vs != std::string::npos) val = val.substr(vs, ve - vs + 1);
-        else val = "";
+        // 따옴표 값은 공통 규칙으로 푼다(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 — 2026-12-03 전엔 앞뒤 따옴표 글자만
+        //   깎아 pyKooCAE 가 쓴 "\uD55C…" 경로를 그 글자 그대로 찾았다). 따옴표 아닌 값은 예전처럼 앞뒤 공백 · 따옴표 글자를 깎는다
+        const std::string quoted = KooRemapper::yamlTrimEdges(val);
+        if (KooRemapper::yamlIsQuotedScalar(quoted)) {
+            val = KooRemapper::yamlDecodeQuotedScalar(quoted);
+        } else {
+            size_t vs = val.find_first_not_of(" \t\"'");
+            size_t ve = val.find_last_not_of(" \t\"'");
+            if (vs != std::string::npos) val = val.substr(vs, ve - vs + 1);
+            else val = "";
+        }
+
+        // D12 — 구역마다 그 표로 본다
+        if (section == Section::NONE) { if (auto m = topG.check(key); !m.empty()) console.warning(m); }
+        else if (section == Section::ASCII) { if (auto m = asciiG.check(key, "ascii 아래"); !m.empty()) console.warning(m); }
+        else if (section == Section::BINARY) { if (auto m = binaryG.check(key, "binary 아래"); !m.empty()) console.warning(m); }
+        else if (auto m = extentG.check(key, "extent 아래"); !m.empty()) console.warning(m);
 
         if (section == Section::NONE) {
             if (key == "model") {
@@ -323,6 +346,7 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::set<std::string> existingKeywords;
     for (const auto& ln : rawLines) {
+        if (!KooRemapper::deckscan::isKeywordLine(ln)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
         std::string up = ln;
         for (auto& c : up) c = (char)toupper((unsigned char)c);
         size_t s2 = up.find_first_not_of(" \t");

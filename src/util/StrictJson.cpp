@@ -209,6 +209,17 @@ bool parse(const std::string& text, Value& out, std::string& err) {
     return true;
 }
 
+bool stripBom(std::string& text) {
+    if (text.size() < 3 || (unsigned char)text[0] != 0xEF || (unsigned char)text[1] != 0xBB || (unsigned char)text[2] != 0xBF)
+        return false;
+    text.erase(0, 3);
+    return true;
+}
+
+std::string bomWarning(const std::string& path) {
+    return "맨 앞의 UTF-8 BOM(윈도우 편집기가 붙인 세 바이트)을 떼고 읽었다: " + path;
+}
+
 std::string quote(const std::string& s) {
     std::string o = "\"";
     for (unsigned char c : s) {

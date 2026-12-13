@@ -5,6 +5,7 @@
 
 #include "commands/contact_helpers.h"
 
+#include "parser/IdRefs.h"
 #include "parser/IncludeScan.h"
 #include "parser/DeckScan.h"
 #include "parser/MaterialIds.h"
@@ -17,6 +18,7 @@
 #include <sstream>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace KooRemapper {
@@ -295,6 +297,84 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
         }
     }
 
+    return rep;
+}
+
+ElementRefReport checkElementReferences(const std::vector<std::string>& lines) {
+    using IF = idrefs::ElemFamily;
+    ElementRefReport rep;
+    // ── 정의 — 족마다(LS-DYNA 는 솔리드 1 과 셸 1 을 다른 요소로 받는다) ─────────────────────────
+    std::map<IF, std::unordered_set<int>> def;
+    std::set<IF> opaque;   // 정의를 다 못 읽은 족 — 그 족의 칸은 단정하지 않는다
+    bool any = false;      // 요소 정의가 하나라도 있나(없으면 조각)
+    auto gridFamilyOf = [](const std::string& kw) {
+        if (starts(kw, "*ELEMENT_TSHELL")) return IF::TShell;   // 두께 셸을 셸보다 먼저
+        if (starts(kw, "*ELEMENT_SHELL")) return IF::Shell;
+        return IF::Solid;
+    };
+    forEachElementCard(
+        lines,
+        [&](const ElementCardView& c) {
+            any = true;
+            const IF f = c.family == ElemFamily::SHELL ? IF::Shell : c.family == ElemFamily::TSHELL ? IF::TShell : IF::Solid;
+            if (c.eid > 0) def[f].insert(c.eid);
+            else opaque.insert(f);   // 번호를 못 읽은 카드
+        },
+        [&](size_t, const std::string& kw) {   // 줄 수를 모르는 블록(모르는 옵션 · COMPOSITE 를 쌓은 꼴)
+            any = true;
+            opaque.insert(gridFamilyOf(kw));
+        });
+    forEachNonGridElementCard(lines, [&](const NonGridElementCard& c) {
+        const std::string& k = c.keyword;
+        if (!(starts(k, "*ELEMENT_BEAM") || starts(k, "*ELEMENT_DISCRETE") || starts(k, "*ELEMENT_SEATBELT") || starts(k, "*ELEMENT_PLOTEL")))
+            return;   // 질량 · 관성 …은 요소 번호 족이 아니다 · 모르는 격자 변형은 위 걸음이 줄 수를 모르는 블록으로 셌다
+        any = true;
+        if (c.known && c.eid > 0) def[IF::Beam].insert(c.eid);
+        else opaque.insert(IF::Beam);
+    });
+    // 격자 걸음이 모르는 요소 족 — 그 번호가 셸 · 솔리드 세트에 들 수 있어 그 족은 단정하지 않는다
+    for (const auto& l : lines) {
+        if (!deckscan::isKeywordLine(l)) continue;
+        const std::string kw = upper(deckscan::kwBare(deckscan::keywordToken(l)));
+        if (!starts(kw, "*ELEMENT_")) continue;
+        if (starts(kw, "*ELEMENT_GENERALIZED_SHELL") || starts(kw, "*ELEMENT_INTERPOLATION_SHELL")) { any = true; opaque.insert(IF::Shell); }
+        if (starts(kw, "*ELEMENT_GENERALIZED_SOLID") || starts(kw, "*ELEMENT_INTERPOLATION_SOLID")) { any = true; opaque.insert(IF::Solid); }
+    }
+    if (!any) return rep;
+    rep.checked = true;
+    // ── 참조 — 정본이 볼 수 있는 블록만 줄 번호와 함께 담아 넘긴다(큰 *NODE · *ELEMENT 블록을 표로 만들지 않는다 · ElemRefScan 과 같은 꼴)
+    std::vector<std::string> sub;
+    std::vector<size_t> orig;
+    bool on = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (deckscan::isKeywordLine(lines[i])) on = idrefs::mayReference(deckscan::kwBare(deckscan::keywordToken(lines[i])));
+        if (on) {
+            sub.push_back(lines[i]);
+            orig.push_back(i);
+        }
+    }
+    const auto sc = idrefs::find(sub, deckFieldWidth(lines), [](idrefs::Axis ax, int) { return ax == idrefs::Axis::Elem; });
+    // 한 줄에 없는 요소가 여럿이어도 한 건(「카드 N건」 이 부풀지 않게 — 절점과 같다) · 첫 번호와 개수
+    for (size_t k = 0; k < sc.refs.size();) {
+        size_t e = k;
+        while (e < sc.refs.size() && sc.refs[e].line == sc.refs[k].line) ++e;
+        const std::string kw = idrefs::keywordOf(sub, sc.refs[k]);
+        const IF f = idrefs::elemFamily(kw);
+        if (f != IF::None && opaque.count(f)) {
+            ++rep.notChecked;
+        } else if (f != IF::None) {
+            const auto it = def.find(f);
+            size_t n = 0;
+            int first = 0;
+            for (size_t q = k; q < e; ++q)
+                if (it == def.end() || !it->second.count(sc.refs[q].value))
+                    if (n++ == 0) first = sc.refs[q].value;
+            if (n > 0)
+                rep.dangling.push_back({static_cast<int>(orig[sc.refs[k].line]) + 1, kw,
+                                        n > 1 ? "요소 " + std::to_string(n) + "개 — 첫째" : std::string("요소"), first});
+        }
+        k = e;
+    }
     return rep;
 }
 

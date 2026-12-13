@@ -297,52 +297,36 @@ static std::vector<CgCnrbDef> cg_parseCnrbs(const std::vector<std::string>& line
 }
 
 // 노드 → 그 노드를 쓰는 PART PID 집합. 요소 연결성으로만 판정한다(이름 패턴·가정 금지).
-// *ELEMENT_SOLID 의 ten nodes format 은 한 요소가 두 줄이다 — 1줄 'eid pid', 2줄 노드 10개.
-// 한 줄짜리로 착각해 읽으면 노드 ID 를 PID 로 읽어 완전히 틀린다.
-// ⚠ 이 스캐너는 요소 카드를 **토큰 수로** 가른다(1줄/2줄). 그래서 노드 카드 뒤에 고정 카드가
-// 더 붙는 변형(`_ORTHO` 는 방향 카드 2장, `_DOF` 는 1장)을 만나면 그 카드를 "다음 요소의 첫 줄"
-// 로 오인한다 — 방향 카드 `0.0 1.0 0.0` 은 토큰이 3개라 두 줄 형식의 첫 줄과 구별되지 않는다.
-// 조용히 엉뚱한 PID 쌍을 내놓고 rc=0 으로 끝난다.
-//
-// 공용 계층(`parseElementKeyword`)은 그 변형들을 이미 정확히 안다. 사본을 거기에 맞추는 것이
-// 옳지만 파급이 크므로, 지금은 **모르는 배치를 만나면 추측하지 않고 거절**한다.
-// 조용한 오답보다 시끄러운 거절이 낫다.
-static bool cg_unsupportedElemSection(const std::string& keywordLine, std::string& why) {
-    auto info = KooRemapper::parseElementKeyword(keywordLine);
-    if (!info.supported) { why = info.reason; return true; }
-    if (info.extraCards > 0) {
-        why = keywordLine + " — 노드 카드 뒤에 고정 카드가 " + std::to_string(info.extraCards) +
-              "장 더 붙는 변형입니다. 이 op 의 요소 스캐너가 다루지 못합니다";
-        return true;
-    }
-    if (info.dataDependent) {
-        why = keywordLine + " — 카드 줄 수가 데이터로만 정해지는 변형입니다(COMPOSITE 계열)";
-        return true;
-    }
-    return false;
-}
-
+// ★격자 족(솔리드 · 셸 · 두께 셸 — 옵션 변형 `_ORTHO` · `_DOF` · 2차 · COMPOSITE 까지)은 정본 걸음(`forEachElementCard` — 공용 리더의
+//   카드 자리)으로 읽는다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 예전 이 op 의 걸음은 카드를 **토큰 수로** 갈라 방향 카드
+//   `0.0 1.0 0.0`(ORTHO) · 층 카드(COMPOSITE)를 다음 요소의 첫 줄과 구별하지 못해 그런 블록이 있으면 덱 전체를 거절했다(「다룰 수 없는 요소
+//   카드 배치」). 줄 수를 확정할 수 없는 블록(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 예전처럼 거절한다 — 조용한 오답보다 시끄러운 거절.
+//   보(*ELEMENT_BEAM)는 예전 걸음 그대로다(한 줄 카드 — 토큰)
 static std::map<int, std::set<int>> cg_parseElementOwners(const std::vector<std::string>& lines,
                                                           const std::set<int>& needed,
                                                           std::string* unsupportedWhy = nullptr) {
     std::map<int, std::set<int>> owners;
-    bool inElem = false;
+    KooRemapper::forEachElementCard(lines,
+        [&](const KooRemapper::ElementCardView& c) {
+            if (c.pid <= 0) return;
+            for (int nid : c.nodes)
+                if (needed.count(nid)) owners[nid].insert(c.pid);
+        },
+        [&](size_t, const std::string& kw) {
+            if (unsupportedWhy && unsupportedWhy->empty())
+                *unsupportedWhy = kw + " — 카드 줄 수를 확정할 수 없는 변형입니다(모르는 옵션 · COMPOSITE 를 다른 옵션과 쌓은 꼴)";
+        });
+    bool inBeam = false;
     int pendingPid = 0;       // 두 줄 형식의 첫 줄에서 읽은 PID (다음 데이터 줄이 노드 목록이다)
     for (const auto& ln : lines) {
         std::string tr = cg_trim(ln);
         if (tr.empty()) continue;
         if (cg_isKeyword(ln)) {
-            std::string up = cg_keyword(tr);
-            inElem = (up.rfind("*ELEMENT_SOLID", 0) == 0 || up.rfind("*ELEMENT_SHELL", 0) == 0 ||
-                      up.rfind("*ELEMENT_TSHELL", 0) == 0 || up.rfind("*ELEMENT_BEAM", 0) == 0);
-            if (inElem && unsupportedWhy && unsupportedWhy->empty()) {
-                std::string why;
-                if (cg_unsupportedElemSection(tr, why)) *unsupportedWhy = why;
-            }
+            inBeam = (cg_keyword(tr).rfind("*ELEMENT_BEAM", 0) == 0);
             pendingPid = 0;
             continue;
         }
-        if (!inElem || tr[0] == '$') continue;
+        if (!inBeam || tr[0] == '$') continue;
         auto t = cg_elemTokens(ln);
         if (t.empty()) continue;
         if (pendingPid > 0) {
@@ -397,7 +381,9 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             pendingElem = 0;
             // 스칼라 절점(`*NODE_SCALAR` · `_VALUE`)도 절점 번호를 차지한다 — 고정 번호대가 그 번호와 겹치면 거절해야 한다(셋째 묶음)
             if      (up == "*NODE" || up == "*NODE_SCALAR" || up == "*NODE_SCALAR_VALUE") kind = NODE;
-            else if (up.rfind("*ELEMENT_", 0) == 0)           kind = ELEM;
+            // 격자 족의 EID 는 정본 걸음이 센다(아래 · 2026-12-04) — 여기는 보 · 이산 · 질량 … 격자 밖 요소만 토큰으로
+            else if (up.rfind("*ELEMENT_", 0) == 0)
+                kind = KooRemapper::parseElementKeyword(tr).family == KooRemapper::ElemFamily::NONE ? ELEM : NONE;
             else if (up.rfind("*PART", 0) == 0)               kind = PART;
             else if (up.rfind("*SECTION_", 0) == 0)           kind = SECT;
             else if (up.rfind("*DEFINE_CURVE", 0) == 0)       kind = CURVE;
@@ -460,6 +446,14 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             default: break;
         }
     }
+    // 격자 요소(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)의 EID — 정본 걸음(2026-12-04 · 예전 토큰 셈은 ORTHO 의 방향 줄 ·
+    // COMPOSITE 층 줄의 첫 칸을 EID 로 세었다). 줄 수를 모르는 블록은 데이터 줄마다 첫 칸을 넉넉히 센다(바닥은 높아질 뿐이다)
+    KooRemapper::forEachElementCard(lines,
+        [&u](const KooRemapper::ElementCardView& c) { if (c.eid > 0) u.elem.insert(c.eid); },
+        [&u, &lines](size_t i, const std::string&) {
+            auto t = cg_elemTokens(lines[i]);
+            if (!t.empty()) { int eid = cg_toInt(t[0]); if (eid > 0) u.elem.insert(eid); }
+        });
     // MID 는 공용 재질 훑기로 센다 — 열 재질의 TMID · `*MAT_ADD_*` 의 첫 칸은 MID 가 아니고, 한 키워드 아래 쌓인 재질 묶음은 센다
     // (행 수를 모르는 꼴은 행마다 첫 칸 숫자 — 11-08 (d) · 예전엔 블록마다 첫 데이터 줄을 세어 TMID 로 거짓 겹침을, 쌓인 둘째 MID 는 놓쳤다)
     u.mat = KooRemapper::matids::inUse(lines);
@@ -1174,6 +1168,7 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     // '죽은 PID 하나 → 새 PID 하나' 이관 가정이 성립하지 않고, 어느 쪽 강체가 원 경계조건을
     // 이어받아야 하는지는 물리로 정할 수 없다(사람이 정해야 한다).
     KooRemapper::ModelAssembler ma;
+    ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
     std::vector<std::string> addedBlocks, refLines;
     std::string headerBlock;
     bool pidOk = ma.processDeadReferences(work, deadPids, {}, {}, {}, "cnrb2spring",
@@ -1275,6 +1270,9 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     console.println(cg_fmt("[cnrb2spring] 죽은 참조: PID 축 %s, SID 축 %zu건",
                            pidOk ? "0건" : "남음", sidFindings.size()));
 
+    // `--strict-no-write` — 덱 머리에 실리던 목록(PID 축 · SID 축)을 콘솔로 다 낸다(덱은 원래부터 쓰지 않는다)
+    if (cfg.strictNoWrite && (!pidOk || !sidOk))
+        for (const auto& l : head) console.println(l);
     if (!pidOk) {
         console.error("[cnrb2spring] 지운 CNRB 의 PID 를 가리키는 자리가 남았습니다 "
                       "(pid_refs: warn 으로 낮출 수 있습니다)");
@@ -1297,9 +1295,9 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
 // 'eps 가 아직 뭔가 한다' 는 거짓 안내가 되지 않게 전용 [WARN] 을 내기 위해서다.
 static const char* CG_KEYS[] = {
     "model", "output", "axis", "target_pids", "gap", "k_engage", "k_axial", "k_rot", "eps",
-    "curve_range", "node_id_start", "elem_id_start", "card_id_start", "pid_refs", "flatten_includes"};
+    "curve_range", "node_id_start", "elem_id_start", "card_id_start", "pid_refs", "flatten_includes", "strict_no_write"};
 
-int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
+int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
     {   // 탭으로 들여쓴 YAML 은 블록이 통째로 무너져 조용히 아무 일도 안 했다 — 파싱 전에 거른다
         std::string tabLine;
         if (KooRemapper::yamlScanTabIndent(yamlFile, tabLine)) {
@@ -1307,8 +1305,8 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("[cnrb2spring] 설정을 열 수 없습니다: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("[cnrb2spring] 설정을 열 수 없습니다: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -1344,8 +1342,8 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         std::string key = cg_trim(tr.substr(0, cp));
         std::string val = cg_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
         if (key == "operations") {
             console.error("[cnrb2spring] 최상위에 'operations:' 가 있습니다 — cnrb2spring 은 flat 설정 op 입니다"
                           " (assemble 설정을 그대로 쓰면 아무 일도 일어나지 않습니다)");
@@ -1365,6 +1363,13 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
             if (a == "X" || a == "Y" || a == "Z") cfg.axis = (char)(a[0] - 'X' + 'x');
             else {
                 console.error("[cnrb2spring] axis 값 '" + val + "' 를 모릅니다. 허용값: x, y, z");
+                bad = true;
+            }
+        } else if (key == "strict_no_write") {
+            bool ok = true;
+            cfg.strictNoWrite = KooRemapper::yamlBoolValue(val, ok);
+            if (!ok) {
+                console.error("[cnrb2spring] strict_no_write 값 '" + val + "' 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라");
                 bad = true;
             }
         } else if (key == "pid_refs") {
@@ -1415,6 +1420,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "card_id_start") { if (cg_parseIntStrict(val, i)) cfg.cardIdStart = i;   else numErr(key, val); }
     }
     if (bad) { console.error("[cnrb2spring] 설정 값을 읽지 못해 멈췄습니다"); return 1; }
+    cfg.strictNoWrite = cfg.strictNoWrite || strictNoWrite;
     if (modelFile.empty())  { console.error("[cnrb2spring] 'model' 이 없습니다");  return 1; }
     if (outputFile.empty()) { console.error("[cnrb2spring] 'output' 이 없습니다"); return 1; }
 

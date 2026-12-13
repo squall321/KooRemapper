@@ -706,6 +706,23 @@ def main():
               "미수정 결함" not in open(os.path.join(REPO, "lat.md", "commands", "restack.md")).read() and
               "미수정 결함" not in mrg)
 
+    print("[formstrain 의 출력 카드 — *INITIAL_STRESS_SHELL 의 EPS 칸(2026-12-03 문서 바로잡음)]")
+    fs_help = help_text(binary, "formstrain")
+    open(os.path.join(tmp, "fs.yaml"), "w").write(
+        "base_model: %s\noutput: fs\noperations:\n  - type: formstrain\n" % os.path.join(REPO, "examples", "formstrain", "bent_shell.k"))
+    rc, out = run(binary, tmp, "formstrain", "fs.yaml")
+    dyn = open(os.path.join(tmp, "fs.dynain")).read() if os.path.exists(os.path.join(tmp, "fs.dynain")) else ""
+    check("formstrain: 산출은 *INITIAL_STRESS_SHELL(EPS 칸) · *INITIAL_STRAIN_SHELL 없음",
+          rc == 0 and "*INITIAL_STRESS_SHELL" in dyn and "*INITIAL_STRAIN_SHELL" not in dyn, f"rc={rc} {out[-200:]}")
+    head = fs_help.splitlines()[1] if len(fs_help.splitlines()) > 1 else ""
+    check("formstrain: help 머리 · 예제 주석이 *INITIAL_STRESS_SHELL 로 적음(예전 *INITIAL_STRAIN_SHELL)",
+          "*INITIAL_STRESS_SHELL" in head and "Embed *INITIAL_STRESS_SHELL" in fs_help
+          and "Embed *INITIAL_STRAIN_SHELL" not in fs_help, head)
+    man = open(os.path.join(REPO, "docs", "KooRemapper_Manual.md"), encoding="utf-8").read()
+    sec = man[man.index("## 15. formstrain"):man.index("## 16. convert")]
+    check("formstrain: 설명서 §15 가 *INITIAL_STRESS_SHELL 의 EPS 칸으로 출력한다고 적음",
+          "`*INITIAL_STRESS_SHELL` 의 EPS 칸" in sec and "`*INITIAL_STRAIN_SHELL`(초기 변형률)로 출력" not in sec, sec[:300])
+
     print("[HelpCatalogData.inc 가 ops_help.py 와 같은지]")
     p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "help", "gen_help_cpp.py"), "--check"],
                        capture_output=True, text=True)

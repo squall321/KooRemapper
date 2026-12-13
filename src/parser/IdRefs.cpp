@@ -5,6 +5,7 @@
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "commands/contact_helpers.h"   // 접촉 Card 1 자리 — 카드 자리 정본(ct_parseContacts)
+#include "core/Mesh.h"
 
 #include <algorithm>
 #include <map>
@@ -25,6 +26,7 @@ struct Walker {
 
     void skipped(const std::string& kw) {
         ++s.notChecked;
+        ++s.notCheckedByKeyword[kw];
         if (s.notCheckedKeywords.size() < 8 &&
             std::find(s.notCheckedKeywords.begin(), s.notCheckedKeywords.end(), kw) == s.notCheckedKeywords.end())
             s.notCheckedKeywords.push_back(kw);
@@ -62,6 +64,9 @@ struct Walker {
 const char* const kElemSets[] = {"*SET_SOLID", "*SET_SHELL", "*SET_BEAM", "*SET_TSHELL"};
 const char* const kElemHist[] = {"*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL",
                                  "*DATABASE_HISTORY_BEAM", "*DATABASE_HISTORY_TSHELL"};
+// 요소 죽임 — 서로 앞머리가 되지 않는다(`_SHELL` 과 `_THICK_SHELL`)
+const char* const kElemDeath[] = {"*DEFINE_ELEMENT_DEATH_SOLID", "*DEFINE_ELEMENT_DEATH_SHELL",
+                                  "*DEFINE_ELEMENT_DEATH_BEAM", "*DEFINE_ELEMENT_DEATH_THICK_SHELL"};
 // PID·EID 를 가리키지만 칸 뜻을 여기서 단정하지 않는 갈래(`ModelAssembler::scanDeadReferences` 의 스칼라 PID 표 ·
 // EID 축과 같은 이름들) — 세어만 둔다.
 // (2026-10-17 — 파트 감쇠 `*DAMPING_PART_MASS`·`_STIFFNESS` 와 초기응력 `*INITIAL_STRESS_SOLID`·`_SHELL` 은 아래에서 읽는다)
@@ -105,6 +110,25 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             break;
         }
         if (done) continue;
+        // ── 요소 죽임 — `*DEFINE_ELEMENT_DEATH_{SOLID|SHELL|BEAM|THICK_SHELL}` Card 1 칸 1 = EID(맨 키워드 · `_TITLE`) ───────────
+        //   (Vol_I 139544-139600) `_TITLE` 은 Card 1 앞에 제목 한 줄이다(*DEFINE 머리말 124793). `_SET`(·`_SET_TITLE`)은 SID —
+        //   블록의 세트 번호라 옮기지 않는다. 맨 키워드는 줄마다 Card 1 로 읽는다(쌓인 카드 — LS-DYNA 가 한 장만 읽어도 더 넓게 볼 뿐이다).
+        //   `_TITLE` 은 제목 뒤 한 장만 단정한다 — 줄이 더 있으면 제목이 카드마다 오는지 몰라 세어만 둔다. 그 밖 꼬리 · 옵션 없는 맨
+        //   `*DEFINE_ELEMENT_DEATH` 도 세어만 둔다(2026-12-11 · 사용자 결정 K5 (가) — 예전엔 읽지도 세지도 않아 지운 요소를 가리켜도 몰랐다)
+        if (starts(kw, "*DEFINE_ELEMENT_DEATH")) {
+            std::string base;
+            for (const char* p : kElemDeath)
+                if (starts(kw, p)) { base = p; break; }
+            if (!base.empty() && (kw == base + "_SET" || kw == base + "_SET_TITLE")) continue;
+            if (!base.empty() && kw == base) {
+                for (size_t m = 0; m < b.data.size(); ++m) w.take(b.data[m], kw, Axis::Elem, {0}, w10);
+            } else if (!base.empty() && kw == base + "_TITLE" && b.data.size() <= 2) {
+                if (b.data.size() == 2) w.take(b.data[1], kw, Axis::Elem, {0}, w10);
+            } else {
+                w.skipped(kw);
+            }
+            continue;
+        }
 
         // ── 접촉 Card 1 — SSID MSID SSTYP MSTYP(STYP = 3 이면 그 ID 칸이 PID 다) ─────────────────
         //   앞에 오는 카드(제목 줄 · ID 카드 · MPP 1 · `&` MPP 2)는 정본이 센다(위 `contactCard1`).
@@ -240,12 +264,35 @@ bool mayReference(const std::string& kw) {
         "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL", "*DATABASE_HISTORY_BEAM", "*DATABASE_HISTORY_TSHELL",
         "*CONTACT_", "*CONSTRAINED_RIGID_BODIES", "*ELEMENT_MASS",
         "*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL",
+        "*DEFINE_ELEMENT_DEATH",
     };
     for (const char* f : kFam)
         if (starts(kw, f)) return true;
     for (const char* f : kCounted)
         if (starts(kw, f)) return true;
     return false;
+}
+
+ElemFamily elemFamily(const std::string& kw) {
+    // 두께 셸을 셸보다 먼저(`*SET_TSHELL` · `*DATABASE_HISTORY_TSHELL`)
+    if (starts(kw, "*SET_TSHELL") || starts(kw, "*DATABASE_HISTORY_TSHELL") || starts(kw, "*DEFINE_ELEMENT_DEATH_THICK_SHELL"))
+        return ElemFamily::TShell;
+    if (starts(kw, "*SET_SOLID") || starts(kw, "*DATABASE_HISTORY_SOLID") || starts(kw, "*INITIAL_STRESS_SOLID") ||
+        starts(kw, "*INITIAL_STRAIN_SOLID") || starts(kw, "*DEFINE_ELEMENT_DEATH_SOLID"))
+        return ElemFamily::Solid;
+    if (starts(kw, "*SET_SHELL") || starts(kw, "*DATABASE_HISTORY_SHELL") || starts(kw, "*INITIAL_STRESS_SHELL") ||
+        starts(kw, "*INITIAL_STRAIN_SHELL") || starts(kw, "*DEFINE_ELEMENT_DEATH_SHELL"))
+        return ElemFamily::Shell;
+    if (starts(kw, "*SET_BEAM") || starts(kw, "*DATABASE_HISTORY_BEAM") || starts(kw, "*DEFINE_ELEMENT_DEATH_BEAM"))
+        return ElemFamily::Beam;
+    return ElemFamily::None;
+}
+
+ElemFamily elemFamilyOf(const Mesh& mesh, int eid) {
+    const auto it = mesh.elements.find(eid);
+    if (it == mesh.elements.end()) return ElemFamily::None;
+    if (mesh.thickShellIds.count(eid)) return ElemFamily::TShell;
+    return it->second.type == ElementType::QUAD4 ? ElemFamily::Shell : ElemFamily::Solid;
 }
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r) {

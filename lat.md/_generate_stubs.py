@@ -245,7 +245,7 @@ COMMANDS = {
         "Generates `*ELEMENT_SOLID_NURBS_PATCH` into a per-PID include file "
         "`<output>_iga_p<pid>.k`. IGA and FE parts MUST use different MID. "
         "New PID/SECID/MID allocated from `++maxPartId_`/`++maxMaterialId_`.",
-        "- [[lsdyna/element#iga]]\n- [`IGA.txt`](../../docs/LSDyna/IGA.txt)",
+        "- [[lsdyna/element#iga]]\n- [`IGA.txt`](../../docs/LSDyna/IGA.txt) (local copy only since 2026-12-05 — not in the repository · THIRD_PARTY_NOTICES §5)",
         lsdyna_anchor="element",
     ),
     "warpage": cmd(

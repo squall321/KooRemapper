@@ -4,13 +4,13 @@
 #include "parser/OutputGuard.h"      // 쓸 파일이 읽는 파일을 덮나 — 공용 관문
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 
 #include <string>
 #include <vector>
 #include <set>
 #include <fstream>
-#include <sstream>
 #include <algorithm>
 
 // Knowledge graph (lat.md):
@@ -30,12 +30,10 @@ static std::string st_trim(const std::string& s) {
     return s.substr(a, b - a + 1);
 }
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string st_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 &&
-        ((s.front() == '"' && s.back() == '"') ||
-         (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 static std::string st_toUpper(const std::string& s) {
@@ -58,9 +56,9 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         }
     }
     // --- Parse YAML config ---
-    std::ifstream yf(yamlFile);
+    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!yf.is_open()) {
-        console.error("Cannot open config: " + yamlFile);
+        console.error(yf.error().empty() ? "Cannot open config: " + yamlFile : yf.error());
         return 1;
     }
     KooRemapper::yamlSkipBOM(yf);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
@@ -69,6 +67,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
     bool flattenIncludes = false;   // `flatten_includes: true` — 인클루드 닫힘을 펼쳐 한 덱으로(2026-10-17)
     std::vector<std::string> stripKeywords;
     bool inKeywordsList = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("strip", {"flatten_includes", "model", "input", "output", "keywords"});
 
     std::string yline;
     while (std::getline(yf, yline)) {
@@ -114,17 +114,14 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = st_trim(tok);
-                    tok = st_stripQuotes(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner))
                     if (!tok.empty()) stripKeywords.push_back(tok);
-                }
                 inKeywordsList = false;
             }
         } else {
             inKeywordsList = false;
+            if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         }
     }
     yf.close();

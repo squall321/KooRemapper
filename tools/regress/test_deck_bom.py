@@ -12,8 +12,8 @@
     · cad_solid_merge_to_deck 은 **조각**의 BOM 붙은 `*KEYWORD` 줄을 앞 블록(`*MAT_ELASTIC`)의 데이터 줄 자리에 실었다
     · 덱을 줄째 옮기는 19 op(relax · contact · merge …)은 산출 맨 앞에 BOM 을 그대로 실었다
     · apply_carryover_plan 은 BOM 붙은 조각을 「키워드 밖의 데이터 줄」 이라며 거절했다(까닭 글이 BOM 을 말하지 않는다)
-  이제 덱 · 번들 · 조각을 여는 자리가 BOM 을 떼고 읽고 산출에 싣지 않는다. apply_carryover_plan 은 그대로 거절하되(조각 검사는
-  「고치지 않고 거절한다」 · 덱은 `deck_sha` 가 지킨다) 까닭 글이 BOM 을 말한다.
+  이제 덱 · 번들 · 조각을 여는 자리가 BOM 을 떼고 읽고 산출에 싣지 않는다. apply_carryover_plan 은 덱이면 그대로 거절하되(`deck_sha` 가
+  지킨다) 까닭 글이 BOM 을 말한다. 조각은 2026-12-03(D15)부터 떼고 경고로 받는다.
 
 무엇을 보나(도움말 사례를 판으로 쓴다 — 제 명령이 읽는 덱은 명령줄 → 설정이 가리키는 파일 → `*INCLUDE` 자식 순으로 찾는다).
   op 마다 덱 입력 전부에(여럿이면 하나씩도) BOM 을 붙여 돌린다 → rc 가 같다 · 산출 파일이 BOM 없는 쌍둥이와 바이트로 같다(날짜 ·
@@ -21,8 +21,9 @@
   화면을 보는 까닭 — BOM 을 떼고 읽게 한 첫 판이 rc 와 산출은 같은데 화면에 거짓 줄을 냈다(실측 11-21). applyfold 는 입력 크기에
   BOM 세 바이트를 넣어 세어 「바이트 크기가 달라졌다」 를, apply_carryover_plan 은 뗀 줄을 파일 바이트와 견줘 `deck_changed` 를 냈다.
   matswap — 화면의 `bundle:` 줄(params · cards)도 같다.
-  apply_carryover_plan — 덱에 붙이면 rc 1 `deck_sha`(그 줄이 「BOM」 을 말하고 `deck_changed` 는 없다) · 조각에 붙이면 rc 1 에 그 조각
-  줄이 「BOM」 을 말한다 · 어느 쪽도 덱을 쓰지 않는다. 계획이 **BOM 붙은 그 덱**에서 나온 것이면(deck.sha256 이 BOM 째 바이트의 것)
+  apply_carryover_plan — 덱에 붙이면 rc 1 `deck_sha`(그 줄이 「BOM」 을 말하고 `deck_changed` 는 없다 · 덱을 쓰지 않는다). 조각에 붙이면
+  떼고 받는다 — rc 0 · 산출 덱이 쌍둥이와 같다 · 조각 이름을 대는 「UTF-8 BOM」 경고 한 줄(2026-12-03 D15 — 그 전엔 rc 1 에 그 조각 줄이
+  「BOM」 을 말했다). 계획이 **BOM 붙은 그 덱**에서 나온 것이면(deck.sha256 이 BOM 째 바이트의 것)
   rc 0 이고 산출 덱이 BOM 없는 쌍둥이와 같다 — 설치된 판(11-21)은 rc 0 에 BOM 이 실린 덱을 썼고, 첫 판은 `deck_changed` 로 막았다.
 
   matswap 의 옛 자리 인자 꼴(`matswap <모델> <번들> <pid> <산출>`)은 모델 · 번들을 읽는 자리가 따로다 — 각각에 BOM 을 붙여 따로
@@ -191,7 +192,7 @@ def differs(a, b):
 
 
 def carryover(case, plain):
-    """apply_carryover_plan — 거절은 그대로 · 조각의 까닭 글이 BOM 을 말한다."""
+    """apply_carryover_plan — 덱은 거절 그대로(까닭 글이 BOM 을 말한다) · 조각은 떼고 경고로 받는다(D15)."""
     deck = case.decks[0]
     rc, text, outs = case.go([deck])
     sha = next((l for l in text.splitlines() if "deck_sha" in l), "")
@@ -217,16 +218,19 @@ def carryover(case, plain):
     check("★apply_carryover_plan · BOM 덱에서 낸 계획(deck.sha256 이 BOM 째) → rc 0 · 산출 덱이 쌍둥이와 같다 · BOM 없음",
           rc == 0 and bool(p_decks) and not differs(p_decks, decks) and not any(BOM in d for d in outs.values()),
           (rc, differs(p_decks, decks)[:2], [l[:160] for l in text.splitlines() if l.startswith("[ERROR]")][:3]))
+    # 조각 — 떼고 경고로 받는다(2026-12-03 D15 사용자 결정 「다른 JSON 입력과 같은 꼴」 · 예전엔 rc 1 「조각은 BOM 없이 싣는다」)
+    p_decks = {r: d for r, d in plain[2].items() if r.endswith(".k")}
     for frag in case.decks[1:]:
         rc, text, outs = case.go([frag])
-        errs = [l for l in text.splitlines() if l.startswith("[ERROR]") and os.path.basename(frag) in l]
-        check("★apply_carryover_plan · 조각 %s 에 BOM → rc 1 · 까닭 글이 「BOM」 을 말한다 · 덱을 쓰지 않는다" % os.path.basename(frag),
-              rc == 1 and any("BOM" in l for l in errs) and not any(r.endswith(".k") for r in outs),
-              (rc, sorted(outs), errs or text[-300:]))
-        # BOM 을 뗀 첫 줄로 나머지 검사를 잇는다 — 안 떼고 이으면 같은 조각에 엉뚱한 까닭이 한 줄 더 붙는다(변이 확인이 찾았다)
-        check("★apply_carryover_plan · 조각 %s 에 BOM → 그 조각의 어느 줄도 「키워드 밖의 데이터 줄」 을 말하지 않는다"
+        decks = {r: d for r, d in outs.items() if r.endswith(".k")}
+        warn = [l for l in text.splitlines() if "UTF-8 BOM" in l]
+        check("★apply_carryover_plan · 조각 %s 에 BOM → rc 0 · 산출 덱이 쌍둥이와 같다 · BOM 없음" % os.path.basename(frag),
+              rc == 0 and bool(p_decks) and not differs(p_decks, decks) and not any(BOM in d for d in outs.values()),
+              (rc, differs(p_decks, decks)[:2], [l[:160] for l in text.splitlines() if l.startswith("[ERROR]")][:3]))
+        check("★apply_carryover_plan · 조각 %s 에 BOM → 「UTF-8 BOM」 경고가 딱 한 줄 · 조각 이름을 댄다 · 「키워드 밖의 데이터 줄」 없음"
               % os.path.basename(frag),
-              bool(errs) and not any("키워드 밖의 데이터 줄" in l for l in errs), errs)
+              len(warn) == 1 and warn[0].startswith("[WARN]") and os.path.basename(frag) in warn[0] and
+              "키워드 밖의 데이터 줄" not in text, warn or text[-300:])
 
 
 def legacy_matswap(binary, top):

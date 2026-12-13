@@ -4,6 +4,7 @@
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
 #include <vector>
@@ -17,10 +18,10 @@
 
 using KooRemapper::ConsoleOutput;
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string relax_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-        return s.substr(1, s.size()-2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 // ---------------------------------------------------------------------------
@@ -89,8 +90,8 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     // 1. Parse YAML
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -107,6 +108,9 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
     bool d3drlf = true;
     bool fixShellElform = false;
     bool stripMode = false;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("relax", {"model", "output", "mode", "level", "drterm", "endtime", "nrcyck", "drtol",
+        "drfctr", "tssfdr", "irelal", "edttl", "d3drlf", "fix_shell_elform", "strip"});
 
     std::string line;
     while (std::getline(f, line)) {
@@ -115,6 +119,7 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = kw_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "explicit" → 오류)
         std::string val = relax_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1))));
         if (val.empty()) continue;

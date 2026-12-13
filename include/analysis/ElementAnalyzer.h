@@ -42,6 +42,11 @@ struct ElementResult {
     double epsTop = 0.0;       // Shell top effective plastic strain
     double epsBottom = 0.0;    // Shell bottom effective plastic strain
 
+    // 솔리드 적분점마다의 응력 — 비면 적분점 하나(NINT 1 · stress 를 쓴다), 차 있으면 *INITIAL_STRESS_SOLID 의 NINT = 크기로
+    // 점마다 한 장씩 쓴다(점 차례는 Vol_I *INITIAL_STRESS_SOLID 「Ordering of Integration Points」 — ζ = −1/√3 넷(ξ, η 는 절점 1-4 차례)
+    // 다음 ζ = +1/√3 넷). 지금은 warpage 의 두께 방향 한 층 ELFORM 2 솔리드만 채운다(2026-12-03)
+    std::vector<StressTensor> ipStress;
+
     ElementResult()
         : elementId(0), vonMisesStrain(0), vonMisesStress(0)
         , maxPrincipalStrain(0), minPrincipalStrain(0)

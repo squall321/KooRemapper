@@ -162,9 +162,10 @@ def body(binary, tmp):
     check("탭: '|' 블록 안의 탭 줄은 파서가 버리던 줄이라 rc=1 로 막는다",
           rc == 1 and TAB_MSG in out and
           not os.path.exists(os.path.join(data, "blocktab.k")), f"rc={rc} {out[-200:]}")
-    # 통제군 — 같은 카드 줄을 공백으로 들여쓰면 rc=0 이고 카드 내용이 산출 덱에 다 들어간다
+    # 통제군 — 같은 카드 줄을 공백으로 들여쓰면 rc=0 이고 카드 내용이 산출 덱에 다 들어간다.
+    #   offset_direction 은 +z 로 준다 — 기본 +normal 은 닫힌 솔리드(상자)에서 평균 법선이 정해지지 않아 rc 1 이다(2026-12-03 D13)
     write(os.path.join(cfg, "blockok.yaml"),
-          "model: ../data/box.k\noutput: ../data/blockok.k\nsource_pid: 1\nthickness: 0.5\n"
+          "model: ../data/box.k\noutput: ../data/blockok.k\nsource_pid: 1\nthickness: 0.5\noffset_direction: +z\n"
           "material_cards:\n  - |\n    *MAT_ELASTIC_TITLE\n    Tabbed\n    2,7.8e-9,2.0e5,0.3\n")
     rc, out = run(binary, tmp, "offset", "cfg/blockok.yaml")
     deck = (open(os.path.join(data, "blockok.k")).read()
@@ -174,7 +175,7 @@ def body(binary, tmp):
           "2,7.8e-9,2.0e5,0.3" in deck, f"rc={rc} {out[-200:]}")
     # 블록 안(공백으로 더 깊이 들여쓴 줄) 값 중간의 탭은 값이라 막지 않는다
     write(os.path.join(cfg, "blockmid.yaml"),
-          "model: ../data/box.k\noutput: ../data/blockmid.k\nsource_pid: 1\nthickness: 0.5\n"
+          "model: ../data/box.k\noutput: ../data/blockmid.k\nsource_pid: 1\nthickness: 0.5\noffset_direction: +z\n"
           "material_cards:\n  - |\n    *MAT_ELASTIC_TITLE\n    Mid\n    2,7.8e-9\t,2.0e5,0.3\n")
     rc, out = run(binary, tmp, "offset", "cfg/blockmid.yaml")
     check("탭: '|' 블록 값 중간의 탭은 들여쓰기가 아니라 막지 않는다",

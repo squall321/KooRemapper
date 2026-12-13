@@ -12,6 +12,7 @@ keywords are kept in a `rawLines_` buffer for verbatim emit.
 | [KFileWriter.cpp](../../src/parser/KFileWriter.cpp) | writes `.k` (with `useMappedPositions` flag) |
 | [DynainWriter.cpp](../../src/parser/DynainWriter.cpp) | emits `*INITIAL_STRESS_SOLID` dynain |
 | [ShellReader.cpp](../../src/parser/ShellReader.cpp) | shell-specific parsing helpers |
+| [ElemRefScan.cpp](../../src/parser/ElemRefScan.cpp) | cards pointing at removed elements (canonical IdRefs, per element family, main deck + includes) — tetremesh warn · meshfix / refine refuse |
 
 ## Tokenization
 

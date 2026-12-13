@@ -11,6 +11,9 @@
 #include <cctype>
 #include <stdexcept>
 #include <cstdlib>
+#include <cstring>
+#include <cerrno>
+#include <climits>
 #include <iostream>
 
 // Knowledge graph (lat.md):
@@ -22,13 +25,28 @@ namespace KooRemapper {
 //   적는다(솔리드 1 · 셸 1 처럼 족을 건넌 번호도 — 요소 표가 하나다). 앞 요소의 곁표(2차 솔리드 전체 절점 · 두께 셸 번호)도 지운다 —
 //   남기면 뒤 요소(예: 셸)가 앞 솔리드의 절점 목록이나 두께 셸 표지를 물려받는다. 부르는 쪽이 곁표를 새로 채우는 것은 이 뒤다
 static void addReadElement(Mesh& mesh, const Element& e) {
+    // 오름차순으로 오는 번호는 앞 정의가 있을 수 없다 — 찾지 않고 맨 끝에(B16 · 2026-12-04)
+    if (!mesh.elements.empty() && mesh.elements.rbegin()->first < e.id) { mesh.addElement(e); return; }
     const auto it = mesh.elements.find(e.id);
     if (it != mesh.elements.end()) {
         ++mesh.readerLostElements[it->second.partId];
         mesh.solidAllNodes.erase(e.id);
+        mesh.shellMidNodes.erase(e.id);
         mesh.thickShellIds.erase(e.id);
+        mesh.elementVariants.erase(e.id);   // 옵션 변형의 덧카드도 앞 요소 것이다(D17)
     }
     mesh.addElement(e);
+}
+
+// ★6 절점 삼각형 셸의 옛 꼴(2026-12-05 · 사용자 결정 G3) — 이 도구가 2026-12-05 전에 쓴 「N1 N2 N3 m12 m23 m31 0 0」(N4 ≠ N3 이고 N5 · N6 은 양수 ·
+//   N7 = N8 = 0 — 유효한 8 절점 사각형 · Vol_I 꼴 삼각형과 겹치지 않는다)을 Vol_I 꼴(N1 N2 N3 N3 m12 m23 m31 m31)과 같은 삼각형으로 고쳐 담는다.
+//   n — 코너(N1..N4 · 사본 N5..N8 자리 포함), mid — 카드의 N5..N8. 고쳤으면 true
+static bool normalizeOldTria6(std::array<int, 8>& n, std::array<int, 4>& mid) {
+    if (!(n[3] > 0 && n[3] != n[2] && mid[0] > 0 && mid[1] > 0 && mid[2] == 0 && mid[3] == 0)) return false;
+    mid = {n[3], mid[0], mid[1], mid[1]};
+    n[3] = n[2];
+    n[7] = n[6];
+    return true;
 }
 
 // Detect PENTA6 from any degenerate HEX8 node pattern and normalize
@@ -268,11 +286,13 @@ Mesh KFileReader::readFile(const std::string& filename) {
 //   · 25·26·27·28 — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
 //     앞 8칸을 담고 기하는 거절한다(`figure::secondOrderSolidPids`). 짐작한 코너로 그럴듯한 값을 내는 것이 가장 나쁘다.
 // 칸이 하나라도 0 이면 모자란 카드다 — `partIncompleteSolids` 에 센다(그 파트의 기하도 거절된다).
-void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all) {
+void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count) {
     const auto efIt = mesh_.partSolidElform.find(pid);
     const int ef = efIt == mesh_.partSolidElform.end() ? 0 : efIt->second;
     const auto hoIt = pidHighOrderNodes_.find(pid);
-    const size_t want = hoIt == pidHighOrderNodes_.end() ? all.size() : static_cast<size_t>(hoIt->second);
+    // 절점 수 — 부르는 쪽이 정했으면 그것(옵션 변형의 `_H20` … 은 키워드가 정한다 · D17), 아니면 그 파트의 ELFORM, 그도 없으면 읽은 칸 수
+    const size_t want = count > 0 ? static_cast<size_t>(count)
+                      : hoIt == pidHighOrderNodes_.end() ? all.size() : static_cast<size_t>(hoIt->second);
     std::vector<int> full = all;
     full.resize(want, 0);
     bool complete = full.size() >= 4;
@@ -332,6 +352,32 @@ void KFileReader::prescanPartSections(std::ifstream& file) {
         try { return std::stoi(f); } catch (...) { return 0; }
     };
 
+    // 음의 정수 칸(`-1` · `-2`) — 위 `field` 는 숫자만 받는다(PID · SECID 는 양수다). ELFORM 칸에만 쓴다
+    auto negativeField = [&fw](const std::string& l, size_t idx) -> int {
+        std::string body = l;
+        const size_t cm = body.find('$');
+        if (cm != std::string::npos) body = body.substr(0, cm);
+        std::string f;
+        if (body.find(',') == std::string::npos && body.size() > idx * static_cast<size_t>(fw)) {
+            f = body.substr(idx * static_cast<size_t>(fw), static_cast<size_t>(fw));
+        } else {
+            std::vector<std::string> toks;
+            std::string tok;
+            for (char c : body) {
+                if (c == ' ' || c == '\t' || c == ',') { if (!tok.empty()) { toks.push_back(tok); tok.clear(); } }
+                else tok += c;
+            }
+            if (!tok.empty()) toks.push_back(tok);
+            if (idx >= toks.size()) return 0;
+            f = toks[idx];
+        }
+        const size_t a = f.find_first_not_of(" \t\r");
+        if (a == std::string::npos) return 0;
+        f = f.substr(a, f.find_last_not_of(" \t\r") - a + 1);
+        if (f.size() < 2 || f[0] != '-' || f.find_first_not_of("0123456789", 1) != std::string::npos || f.size() > 10) return 0;
+        return -std::stoi(f.substr(1));
+    };
+
     std::string line;
     int mode = 0;          // 0 = 관심 없음, 1 = *PART, 2 = *SECTION_SOLID
     int deckFw = 8;
@@ -361,8 +407,11 @@ void KFileReader::prescanPartSections(std::ifstream& file) {
             int pid = field(line, 0), sec = field(line, 1);
             if (pid > 0 && sec > 0 && !partSec.count(pid)) partSec[pid] = sec;
         } else if (mode == 2) {
+            // ELFORM 은 음수도 있다(−1 · −2 — 완전 적분 S/R, Vol_I *SECTION_SOLID). 예전엔 숫자만 받아 음수 ELFORM 파트를 몰랐다 —
+            //   warpage 가 그 파트의 한 층 요소를 적분점마다 쓰려면 ELFORM 을 알아야 한다(2026-12-04 · 사용자 결정 「D17 에 넣는다」)
             int sid = field(line, 0), ef = field(line, 1);
-            if (sid > 0 && ef > 0 && !secElform.count(sid)) secElform[sid] = ef;
+            if (ef == 0) ef = negativeField(line, 1);
+            if (sid > 0 && ef != 0 && !secElform.count(sid)) secElform[sid] = ef;
         }
     }
 
@@ -416,6 +465,13 @@ bool KFileReader::parseFile(std::ifstream& file) {
             }
             else if (currentKeyword_ == "NODE") {
                 if (!parseNodeSection(file)) {
+                    return false;
+                }
+            }
+            else if (gridVariantKeyword(currentKeywordLine_)) {
+                // ★옵션 변형(2026-12-04 · D17 사용자 결정 「리더 전체 확장」) — 예전엔 아래 「모르는 키워드」 로 건너뛰어 그 파트가 메시에
+                //   없었다(3D 뷰어 · info · modelmeta 가 그 요소를 몰랐다). 맨 이름 · 셸의 줄 수 변형은 예전 갈래 그대로다
+                if (!parseElementVariantSection(file)) {
                     return false;
                 }
             }
@@ -544,6 +600,39 @@ int KFileReader::cardFieldWidth() const {
 
 namespace {
 
+// 줄 하나를 읽고 다음 줄이 시작하는 자리(`pos`)를 센다 — `tellg()` 는 부를 때마다 lseek 을 한 번 한다. 절점 · 요소 줄마다 두 번 불러
+// 160만 요소 덱 읽기에 lseek 466만 번이었다(2026-12-04 · B16). 읽은 바이트(줄 + 떼어 낸 '\n')를 더하면 `tellg()` 와 같은 값이다 —
+// '\r' 은 줄에 남아 있어 함께 센다. 마지막 줄에 '\n' 이 없으면(eof) 더하지 않는다
+bool getlineTracked(std::ifstream& f, std::string& line, std::streamoff& pos) {
+    if (!std::getline(f, line)) return false;
+    pos += static_cast<std::streamoff>(line.size()) + (f.eof() ? 0 : 1);
+    return true;
+}
+
+// `KFileReader::tokenize` 와 같은 가르기(',' · ' ' · '\t' 사이의 글자 덩어리)를 글자 범위로 — 처음 `maxOut` 개만 담고(앞뒤 공백은 뺀다 ·
+// tokenize 의 trim 과 같다) 덩어리 수 전부를 돌려준다(B16 — 절점 줄마다 문자열 벡터를 지었다)
+struct RdTok { const char* b; const char* e; };
+size_t tokenizeRanges(const std::string& line, RdTok* out, size_t maxOut) {
+    size_t count = 0;
+    const char* p = line.data();
+    const char* end = p + line.size();
+    while (p < end) {
+        while (p < end && (*p == ',' || *p == ' ' || *p == '\t')) ++p;
+        if (p >= end) break;
+        const char* b = p;
+        while (p < end && !(*p == ',' || *p == ' ' || *p == '\t')) ++p;
+        if (count < maxOut) {
+            const char* tb = b;
+            const char* te = p;
+            while (tb < te && std::isspace(static_cast<unsigned char>(*tb))) ++tb;
+            while (te > tb && std::isspace(static_cast<unsigned char>(te[-1]))) --te;
+            out[count] = {tb, te};
+        }
+        ++count;
+    }
+    return count;
+}
+
 // 토큰 하나가 숫자 **여러 개**를 품고 있나 — 고정형식 칸이 부호로 붙어 버린 흔적이다.
 //
 // 판정은 좁게 한다. 부호(`+`/`-`)가 **토큰 맨 앞도 아니고 지수 표기(`E`/`D` 바로 뒤)도 아닌**
@@ -551,12 +640,12 @@ namespace {
 //   `-1.5`            → 맨 앞 부호, 정상
 //   `1.0E-3`·`1.0D+3` → 지수 부호, 정상
 //   `1.23E+01-2.34E+01` → 붙었다
-bool nd_hasGluedNumbers(const std::vector<std::string>& toks, size_t from, size_t to) {
-    for (size_t i = from; i < to && i < toks.size(); ++i) {
-        const std::string& s = toks[i];
-        for (size_t k = 1; k < s.size(); ++k) {
-            if (s[k] != '+' && s[k] != '-') continue;
-            const char prev = s[k - 1];
+// (범위 토큰에서 본다 — B16)
+bool nd_hasGluedNumbers(const RdTok* toks, size_t n, size_t from, size_t to) {
+    for (size_t i = from; i < to && i < n; ++i) {
+        for (const char* c = toks[i].b + 1; c < toks[i].e; ++c) {
+            if (*c != '+' && *c != '-') continue;
+            const char prev = c[-1];
             if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
             return true;
         }
@@ -564,18 +653,20 @@ bool nd_hasGluedNumbers(const std::vector<std::string>& toks, size_t from, size_
     return false;
 }
 
+
 }  // namespace
 
 bool KFileReader::parseNodeSection(std::ifstream& file) {
     std::string line;
     std::streampos lastPos;
+    std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int nodeCount = 0;
     int skippedLines = 0;
 
 
     while (true) {
-        lastPos = file.tellg();  // Save position BEFORE reading line
-        if (!std::getline(file, line)) break;
+        lastPos = pos;  // Save position BEFORE reading line
+        if (!getlineTracked(file, line, pos)) break;
 
         currentLine_++;
         linesProcessed_++;
@@ -606,7 +697,8 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
         try {
             // Try free format first (comma or space separated)
             // This handles most real-world k-files where data is space-separated
-            auto tokens = tokenize(line);
+            RdTok tokens[6];
+            const size_t ntok = tokenizeRanges(line, tokens, 6);   // tokenize 와 같은 가르기 — 줄마다 벡터를 짓지 않는다(B16)
             // ⚠ 토큰이 4개여도 자유형식이 아닐 수 있다 — 칸이 꽉 찬 고정형식 줄에서 좌표가
             // 부호로 **붙어 버리면** 한 토큰이 숫자 여러 개를 품는다. 그런데 TC/RC 칸의 `0` 두
             // 개가 토큰 수를 4로 만들어 이 자유형식 가지가 이겼다(2026-09-25 실측).
@@ -618,14 +710,14 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
             // **rc=0 이고 아무 말도 안 했다.** 표준 Vol_I 카드인데 기하가 조용히 뭉개진다.
             // 그래서 '붙은 숫자' 가 보이면 자유형식 결과를 채택하지 않고 고정폭으로 넘긴다.
             // 자유형식 우선 자체는 그대로 둔다 — 리포의 자체 산출 덱들이 그 순서에 기대고 있다.
-            if (tokens.size() >= 4 && !nd_hasGluedNumbers(tokens, 1, 4)) {
-                int nid = parseInt(tokens[0]);
-                double x = parseDouble(tokens[1]);
-                double y = parseDouble(tokens[2]);
-                double z = parseDouble(tokens[3]);
+            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 1, 4)) {
+                int nid = parseIntRange(tokens[0].b, tokens[0].e);
+                double x = parseDoubleRange(tokens[1].b, tokens[1].e);
+                double y = parseDoubleRange(tokens[2].b, tokens[2].e);
+                double z = parseDoubleRange(tokens[3].b, tokens[3].e);
                 // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
-                const int tc = tokens.size() >= 5 ? parseInt(tokens[4]) : 0;
-                const int rc = tokens.size() >= 6 ? parseInt(tokens[5]) : 0;
+                const int tc = ntok >= 5 ? parseIntRange(tokens[4].b, tokens[4].e) : 0;
+                const int rc = ntok >= 6 ? parseIntRange(tokens[5].b, tokens[5].e) : 0;
 
                 if (nid > 0) {
                     mesh_.addNode(nid, x, y, z, tc, rc);
@@ -674,7 +766,7 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
             return false;
         }
 
-        reportProgress(file.tellg());
+        reportProgress(pos);
     }
 
     return true;
@@ -689,12 +781,13 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
     };
     std::string line;
     std::streampos lastPos;
+    std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
 
 
     while (true) {
-        lastPos = file.tellg();  // Save position BEFORE reading line
-        if (!std::getline(file, line)) break;
+        lastPos = pos;  // Save position BEFORE reading line
+        if (!getlineTracked(file, line, pos)) break;
 
         currentLine_++;
         linesProcessed_++;
@@ -735,11 +828,11 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 int fw = sectionFieldWidth();
                 int minLen = fw * 10;  // eid + pid + 8 nodes
                 if (line.length() >= (size_t)minLen) {
-                    int eid = parseInt(line.substr(0, fw));
-                    int pid = parseInt(line.substr(fw, fw));
+                    int eid = parseIntAt(line, 0, fw);
+                    int pid = parseIntAt(line, fw, fw);
                     std::array<int, 8> nodeIds;
                     for (int i = 0; i < 8; ++i) {
-                        nodeIds[i] = parseInt(line.substr(fw * 2 + i * fw, fw));
+                        nodeIds[i] = parseIntAt(line, fw * 2 + i * fw, fw);
                     }
 
                     if (eid > 0 && nodeIds[0] > 0 && pidHighOrderNodes_.count(pid)) {
@@ -801,6 +894,14 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 addSolid(elem);
                 elementCount++;
             }
+            // ★두께 셸은 두 줄 꼴이 없다 — Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL 「Card 1」 하나 · long 꼴도 「the number
+            //   of input lines … is unchanged」). 칸이 모자란 줄(EID PID 뿐)은 절점이 빈 카드다 — 다음 줄을 절점으로 끌어오지 않는다(그 줄은 제
+            //   카드다 — LS-DYNA 와 정본 카드 걸음(elementCardSpan)이 그렇게 읽는다). 예전엔 솔리드처럼 두 줄로 읽어 리더만 요소를 보고
+            //   걸음 · LS-DYNA 와 갈렸다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F4 — info --strict 는 그 줄을 「파트 N 이 정의되지
+            //   않았다」 로 냈는데 op 은 그 요소를 고쳐 썼다)
+            else if (tshell && tokens.size() >= 2 && tokens.size() <= 3) {
+                continue;
+            }
             // Check if this is Format 2 (two lines: eid/pid on first line)
             // First line has only 2-3 tokens (eid, pid, [optional])
             else if (tokens.size() >= 2 && tokens.size() <= 3) {
@@ -817,8 +918,8 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                 std::streampos nodeLinePos;
 
                 while (true) {
-                    nodeLinePos = file.tellg();  // Save position BEFORE reading
-                    if (!std::getline(file, nodeLine)) break;
+                    nodeLinePos = pos;  // Save position BEFORE reading
+                    if (!getlineTracked(file, nodeLine, pos)) break;
                     currentLine_++;
                     linesProcessed_++;
 
@@ -885,8 +986,8 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
                             std::string more;
                             std::streampos morePos;
                             while (true) {
-                                morePos = file.tellg();
-                                if (!std::getline(file, more)) { more.clear(); break; }
+                                morePos = pos;
+                                if (!getlineTracked(file, more, pos)) { more.clear(); break; }
                                 currentLine_++;
                                 linesProcessed_++;
                                 if (!more.empty() && more.back() == '\r') more.pop_back();
@@ -975,7 +1076,7 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
             return false;
         }
 
-        reportProgress(file.tellg());
+        reportProgress(pos);
     }
 
     return true;
@@ -987,6 +1088,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     // Store as 8-node Element with N5-N8 = N1-N4 for compatibility
     std::string line;
     std::streampos lastPos;
+    std::streamoff tpos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
 
     bool hasTitle = (currentKeyword_.find("TITLE") != std::string::npos);
@@ -1003,14 +1105,19 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     }
 
     // 요소 뒤에 따라오는 카드를 그 개수만큼 먹는다. 섹션이 끝나면 되돌리고 false 를 돌려준다.
+    // 마지막으로 먹은 카드(`lastExtra`)와 다 먹었나(`eatenAll`)를 남긴다 — `_DOF` 의 NS 카드는 덧카드의 마지막이다(Card 5)
     bool sectionEnded = false;
+    std::string lastExtra;
+    bool eatenAll = false;
     auto eatExtraCards = [&](int count) {
+        eatenAll = false;
+        lastExtra.clear();
         for (int c = 0; c < count; ++c) {
             std::string extra;
             std::streampos pos;
             while (true) {
-                pos = file.tellg();
-                if (!std::getline(file, extra)) { sectionEnded = true; return; }
+                pos = tpos;
+                if (!getlineTracked(file, extra, tpos)) { sectionEnded = true; return; }
                 currentLine_++;
                 linesProcessed_++;
                 if (!extra.empty() && extra.back() == '\r') extra.pop_back();
@@ -1029,7 +1136,21 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 sectionEnded = true;
                 return;
             }
+            lastExtra = extra;
         }
+        eatenAll = true;
+    };
+    // ★셸 `_DOF` 의 스칼라 절점 — Card 5 의 칸 3-6(NS1-NS4 · 칸 1 · 2 는 빈칸, Vol_I 162243-162261)을 메시에 담는다(2026-12-04 · 사용자
+    //   결정 「_DOF 스칼라 절점 읽기」 — 예전엔 먹고 버려 이월 적용이 그 블록을 「다 읽지 못한 블록」 으로 거절했다)
+    auto keepShellScalarNodes = [&](int eid) {
+        if (!kwInfo.dof || !eatenAll || lastExtra.empty()) return;
+        const auto nf = deckscan::cardFields(lastExtra, fw);
+        std::vector<int> ns;
+        for (size_t q = 2; q < 6 && q < nf.size(); ++q) {
+            const int v = parseInt(nf[q]);
+            if (v != 0) ns.push_back(v);
+        }
+        if (!ns.empty()) mesh_.elementScalarNodes[eid] = std::move(ns);
     };
     // Card 3(THIC5-8)은 중간절점 N5-N8 이 정의됐을 때만 온다(Vol_I 162168-162169, 162567-162571).
     auto shellExtraCards = [&](const std::string& card1) {
@@ -1049,8 +1170,8 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
     };
 
     while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) break;
+        lastPos = tpos;
+        if (!getlineTracked(file, line, tpos)) break;
         currentLine_++;
         linesProcessed_++;
 
@@ -1101,12 +1222,23 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                     nodeIds[6] = nodeIds[2];
                     nodeIds[7] = nodeIds[3];
 
+                    // 2차 셸의 N5-N8(칸 7-10) — 양수가 있으면 중간절점으로 담는다(δ8a N8 · 참조 셈이 본다)
+                    std::array<int, 4> mid{0, 0, 0, 0};
+                    bool any = false;
+                    for (int q = 0; q < 4; ++q) {
+                        const size_t off = (size_t)(6 + q) * (size_t)fw;
+                        if (line.length() < off + 1) break;
+                        try { mid[(size_t)q] = parseInt(line.substr(off, (size_t)fw)); } catch (...) { mid[(size_t)q] = 0; }
+                        any = any || mid[(size_t)q] > 0;
+                    }
+                    normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
                     Element elem(eid, pid, nodeIds);
                     elem.type = ElementType::QUAD4;
                     addReadElement(mesh_, elem);
+                    if (any) mesh_.shellMidNodes[eid] = mid;
                     elementCount++;
                     int extra = shellExtraCards(line);
-                    if (extra > 0) eatExtraCards(extra);
+                    if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
                     if (sectionEnded) break;
                     continue;
                 }
@@ -1127,12 +1259,20 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
                 nodeIds[6] = nodeIds[2];
                 nodeIds[7] = nodeIds[3];
 
+                std::array<int, 4> mid{0, 0, 0, 0};   // 자유형식 — 토큰 7-10 이 N5-N8(δ8a N8)
+                bool any = false;
+                for (size_t q = 0; q < 4 && 6 + q < tokens.size(); ++q) {
+                    try { mid[q] = parseInt(tokens[6 + q]); } catch (...) { mid[q] = 0; }
+                    any = any || mid[q] > 0;
+                }
+                normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
                 Element elem(eid, pid, nodeIds);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
+                if (any) mesh_.shellMidNodes[eid] = mid;
                 elementCount++;
                 int extra = kwInfo.extraCards + (kwInfo.thicknessCard ? 1 : 0);
-                if (extra > 0) eatExtraCards(extra);
+                if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
             }
         }
         catch (const std::exception& e) {
@@ -1141,9 +1281,142 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
         }
         if (sectionEnded) break;
 
-        reportProgress(file.tellg());
+        reportProgress(tpos);
     }
 
+    return true;
+}
+
+// 옵션 변형 블록 하나를 읽는다(2026-12-04 · D17). 카드 경계는 정본이 정한다 — 솔리드 · 두께 셸 BETA 는 `elementCardSpan`(Card 1 의 칸 ·
+// 그 파트의 ELFORM 이 말하는 절점 수 — 변환 옵션은 원래 절점), COMPOSITE 는 Card 1 뒤 층 카드(`compositePlyLine`)가 이어지는 데까지.
+// 카드 안의 빈 줄은 카드 한 줄이고(격자 색인 `ecWalk` 와 같다) 주석은 건너뛴다. 절점은 정본의 절점 줄 · 칸에서 읽는다 —
+//   솔리드: 절점 수 옵션(`_H20` …)이나 그 파트의 고차 ELFORM 이면 2차 솔리드(`addSecondOrderSolid` — 코너 자리 + 전체 절점), 아니면 앞 8 칸
+//           (사면체 · 쐐기는 맨 `*ELEMENT_SOLID` 와 같은 판정) · 두께 셸: N1..N8(`thickShellIds`) · 셸: N1..N4(QUAD4 — 맨 셸과 같은 꼴)
+// 절점 카드 뒤의 덧카드(ORTHO 의 A · D · DOF 의 NS · BETA · 층)는 원문 그대로 `Mesh::elementVariants` 에 — 쓰는 쪽이 키워드째 되쓴다.
+// 카드가 모자라게 끝나면(키워드 · 파일 끝) 있는 것만 담는다(빈 절점 칸은 0 — 2차 솔리드는 `partIncompleteSolids` 에 센다)
+bool KFileReader::parseElementVariantSection(std::ifstream& file) {
+    const ElementKeywordInfo info = parseElementKeyword(currentKeywordLine_);
+    const int fw = sectionFieldWidth();
+    const int kwIdx = mesh_.variantKeywordIndex(info.keyword);
+    const bool composite = info.dataDependent;
+    std::streampos lastPos;
+    // 다음 줄을 읽는다 — 주석은 건너뛴다. 키워드 줄이면 되돌리고 false
+    auto nextLine = [&](std::string& out) -> bool {
+        while (true) {
+            lastPos = file.tellg();
+            if (!std::getline(file, out)) return false;
+            currentLine_++;
+            linesProcessed_++;
+            if (!out.empty() && out.back() == '\r') out.pop_back();
+            if (isCommentLine(out)) continue;
+            if (isKeywordLine(out)) {
+                file.clear();
+                file.seekg(lastPos);
+                currentLine_--;
+                linesProcessed_--;
+                return false;
+            }
+            return true;
+        }
+    };
+    std::string pending;   // COMPOSITE — 층 카드를 엿보다 읽은 다음 요소의 Card 1
+    bool havePending = false;
+    while (true) {
+        std::string card1;
+        if (havePending) { card1 = pending; havePending = false; }
+        else if (!nextLine(card1)) break;
+        if (card1.find_first_not_of(" \t") == std::string::npos) continue;   // 카드 밖의 빈 줄
+        const std::vector<std::string> f = deckscan::cardFields(card1, fw);
+        const int eid = parseInt(f.empty() ? std::string() : f[0]);
+        const int pid = f.size() > 1 ? parseInt(f[1]) : 0;
+        int pidN = 0;   // 그 파트의 고차 ELFORM 이 말하는 절점 수(솔리드 · 변환 옵션 아님 — 변환 옵션 카드는 원래 절점이다)
+        if (info.family == ElemFamily::SOLID && !info.conversion) {
+            auto it = pidHighOrderNodes_.find(pid);
+            if (it != pidHighOrderNodes_.end()) pidN = it->second;
+        }
+        std::vector<std::string> card{card1};
+        ElementCardSpan span;
+        bool ended = false;
+        if (composite) {
+            span.lines = 1; span.nodeFirst = 0; span.nodeLines = 1; span.nodeFieldSkip = 2;
+            std::string more;
+            while (nextLine(more)) {
+                if (more.find_first_not_of(" \t") == std::string::npos) continue;   // 층 카드 사이 빈 줄은 건너뛴다
+                if (!compositePlyLine(more, fw)) { pending = more; havePending = true; break; }
+                card.push_back(more);
+            }
+        } else {
+            span = elementCardSpan(info, f, pidN);
+            while (static_cast<int>(card.size()) < span.lines) {
+                std::string more;
+                if (!nextLine(more)) { ended = true; break; }
+                card.push_back(more);   // 카드 안의 빈 줄도 한 줄이다
+            }
+        }
+        if (eid > 0) {
+            // 절점 — 정본의 절점 줄(카드 안 차례)과 칸. 한 줄에 열 칸(8칸 표)까지
+            std::vector<int> nodes;
+            for (int k = span.nodeFirst; k < span.nodeFirst + span.nodeLines; ++k) {
+                const size_t from = (k == span.nodeFirst) ? static_cast<size_t>(span.nodeFieldSkip) : 0u;
+                if (k >= static_cast<int>(card.size())) {   // 카드가 모자랐다 — 그 줄의 칸은 0
+                    for (size_t q = from; q < 10; ++q) nodes.push_back(0);
+                    continue;
+                }
+                const auto nf = deckscan::cardFields(card[static_cast<size_t>(k)], fw);
+                for (size_t q = from; q < 10; ++q) nodes.push_back(q < nf.size() ? parseInt(nf[q]) : 0);
+            }
+            if (info.family == ElemFamily::SOLID) {
+                const int want = info.optionNodes > 0 ? info.optionNodes : pidN;
+                if (want > 0) {
+                    // 2차 솔리드 — 절점 수 옵션 · 그 파트의 고차 ELFORM. 칸 수를 그 절점 수로 맞춘다(모자란 칸은 0)
+                    nodes.resize(static_cast<size_t>(want), 0);
+                    addSecondOrderSolid(eid, pid, nodes, want);
+                } else {
+                    std::array<int, 8> c{};
+                    for (size_t q = 0; q < 8 && q < nodes.size(); ++q) c[q] = nodes[q];
+                    Element elem(eid, pid, c);
+                    if (c[4] == c[3] && c[5] == c[3] && c[6] == c[3] && c[7] == c[3]) elem.type = ElementType::TET4;
+                    else if (detectAndNormalizePenta6(c)) { elem.nodeIds = c; elem.type = ElementType::PENTA6; }
+                    addReadElement(mesh_, elem);
+                }
+            } else if (info.family == ElemFamily::TSHELL) {
+                std::array<int, 8> c{};
+                for (size_t q = 0; q < 8 && q < nodes.size(); ++q) c[q] = nodes[q];
+                addReadElement(mesh_, Element(eid, pid, c));
+                mesh_.thickShellIds.insert(eid);
+            } else {   // 셸 COMPOSITE — 맨 셸과 같은 꼴(N1..N4, n5..n8 = n1..n4)
+                std::array<int, 8> c{};
+                for (size_t q = 0; q < 4 && q < nodes.size(); ++q) c[q] = c[q + 4] = nodes[q];
+                std::array<int, 4> mid{0, 0, 0, 0};   // 2차 셸의 N5-N8(δ8a N8)
+                bool any = false;
+                for (size_t q = 0; q < 4 && 4 + q < nodes.size(); ++q) { mid[q] = nodes[4 + q]; any = any || mid[q] > 0; }
+                normalizeOldTria6(c, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
+                Element elem(eid, pid, c);
+                elem.type = ElementType::QUAD4;
+                addReadElement(mesh_, elem);
+                if (any) mesh_.shellMidNodes[eid] = mid;
+            }
+            // 덧카드 — 절점 줄 뒤(ORTHO A · D · DOF NS · BETA · 층). 원문 그대로
+            Mesh::ElementVariant v;
+            v.kw = kwIdx;
+            v.fw = fw;
+            for (size_t k = static_cast<size_t>(span.nodeFirst + span.nodeLines); k < card.size(); ++k) v.extra.push_back(card[k]);
+            // ★솔리드 `_DOF` 의 스칼라 절점 — 덧카드의 마지막(Card 6) 칸 3-10(NS1-NS8 · 칸 1 · 2 는 빈칸, Vol_I 163957-163990)을 메시에
+            //   담는다(2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」). 카드가 모자라게 끝났으면 읽지 않는다(그 줄이 NS 카드가 아니다)
+            if (info.dof && !v.extra.empty() && static_cast<int>(v.extra.size()) == info.extraCards) {
+                const auto nf = deckscan::cardFields(v.extra.back(), fw);
+                std::vector<int> ns;
+                for (size_t q = 2; q < 10 && q < nf.size(); ++q) {
+                    const int s2 = parseInt(nf[q]);
+                    if (s2 != 0) ns.push_back(s2);
+                }
+                if (!ns.empty()) mesh_.elementScalarNodes[eid] = std::move(ns);
+            }
+            mesh_.elementVariants[eid] = std::move(v);
+        }
+        if (ended) break;
+        reportProgress(file.tellg());
+    }
     return true;
 }
 
@@ -1818,38 +2091,74 @@ std::string KFileReader::trim(const std::string& str) const {
 }
 
 double KFileReader::parseDouble(const std::string& str) const {
-    std::string trimmed = trim(str);
-    if (trimmed.empty()) return 0.0;
-
-    // Handle LS-DYNA format where 'D' or 'd' is used instead of 'E' for exponent
-    std::string normalized = trimmed;
-    std::replace(normalized.begin(), normalized.end(), 'D', 'E');
-    std::replace(normalized.begin(), normalized.end(), 'd', 'e');
-
-    try {
-        return std::stod(normalized);
-    }
-    catch (...) {
-        return 0.0;
-    }
+    return parseDoubleRange(str.data(), str.data() + str.size());
 }
 
 int KFileReader::parseInt(const std::string& str) const {
-    std::string trimmed = trim(str);
-    if (trimmed.empty()) return 0;
+    return parseIntRange(str.data(), str.data() + str.size());
+}
 
-    try {
-        return std::stoi(trimmed);
+// 앞뒤 공백(`trim` 과 같은 isspace)을 뺀 범위
+static void rdTrimRange(const char*& b, const char*& e) {
+    while (b < e && std::isspace(static_cast<unsigned char>(*b))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+}
+
+// std::stod 와 같은 규칙 — 숫자를 하나도 못 읽으면(invalid_argument) · strtod 가 ERANGE 면(out_of_range — 넘침 · 아래넘침 모두) 0.0.
+// 'D' · 'd' 지수는 'E' · 'e' 로 읽는다(LS-DYNA). 예전엔 칸마다 trim · 바꾼 글 두 벌을 지었다(B16 · 2026-12-04)
+double KFileReader::parseDoubleRange(const char* b, const char* e) const {
+    rdTrimRange(b, e);
+    if (b == e) return 0.0;
+    char buf[128];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    char* text = buf;
+    if (n >= sizeof(buf)) { longText.assign(b, e); text = &longText[0]; }
+    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
+    for (char* c = text; *c; ++c) {
+        if (*c == 'D') *c = 'E';
+        else if (*c == 'd') *c = 'e';
     }
-    catch (const std::out_of_range&) {
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    const double v = std::strtod(text, &end);
+    const bool range = (errno == ERANGE);
+    errno = savedErrno;
+    if (end == text || range) return 0.0;
+    return v;
+}
+
+// std::stoi 와 같은 규칙 — 숫자를 하나도 못 읽으면 0 · long 이나 int 를 넘으면 0 과 처음 자리를 적어 둔다(읽기 끝에 거절한다)
+int KFileReader::parseIntRange(const char* b, const char* e) const {
+    rdTrimRange(b, e);
+    if (b == e) return 0;
+    char buf[64];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    const char* text = buf;
+    if (n >= sizeof(buf)) { longText.assign(b, e); text = longText.c_str(); }
+    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    const long v = std::strtol(text, &end, 10);
+    const bool range = (errno == ERANGE);
+    errno = savedErrno;
+    if (end == text) return 0;
+    if (range || v < static_cast<long>(INT_MIN) || v > static_cast<long>(INT_MAX)) {
         // 정수 꼴인데 int 를 넘는다 — 0 으로 읽으면 그 번호의 절점 · 요소가 조용히 빠진다. 처음 것을 적어 두고 읽기 끝에 거절한다
         if (intOverflow_.empty())
-            intOverflow_ = std::to_string(currentLine_) + "째 줄의 정수 " + trimmed;
+            intOverflow_ = std::to_string(currentLine_) + "째 줄의 정수 " + std::string(b, e);
         return 0;
     }
-    catch (...) {
-        return 0;
-    }
+    return static_cast<int>(v);
+}
+
+int KFileReader::parseIntAt(const std::string& s, size_t pos, size_t n) const {
+    if (pos > s.size()) (void)s.substr(pos, n);   // substr 와 같은 예외(std::out_of_range · 같은 글)
+    const size_t m = std::min(n, s.size() - pos);
+    return parseIntRange(s.data() + pos, s.data() + pos + m);
 }
 
 void KFileReader::reportProgress(std::streampos currentPos) {

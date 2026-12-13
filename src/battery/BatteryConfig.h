@@ -178,6 +178,7 @@ struct BatteryContactParams {
 // ── Swelling parameters (Phase 2) ─────────────────────────────
 struct BatterySwellingParams {
     bool   enabled      = false;
+    bool   enabledSet   = false;   // 설정에 swelling.enabled 를 적었나 — 적었으면 그 값이 이긴다(phase 2 · swell 의 자동 켜기보다 · 2026-12-03)
     double soc          = 0.8;     // state of charge snapshot (0–1)
     double graphiteCte  = 0.035;   // override mat anode cte
     double nmcCte       = 0.015;   // override mat cathode cte
@@ -253,6 +254,7 @@ struct BatteryBatch {
 struct BatteryConfig {
     // ── Output ──────────────────────────────────────────────
     std::string output     = "battery";   // output prefix
+    std::vector<std::string> warnings;    // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — 부르는 쪽이 낸다
     std::string modelType  = "stacked";   // stacked | wound
     // batch 에 모델 종류가 둘 이상이면 종류를 덱 이름에 넣는다 — <output>_<model_type><tier>_phase{1|2}.k(2026-11-07 · 사용자 결정).
     // 하나뿐이면(배치가 아니어도) 예전 이름 <output><tier>_phase{1|2}.k 그대로다
@@ -387,4 +389,16 @@ inline std::string batteryTierSuffix(double tier) {
     if (tier <   0.8) return "_tier0_5";
     if (tier <   1.3) return "_tier1";
     return "_tier2";
+}
+
+// 압입자 · 바닥판을 짓는가(2026-12-03 · B11) — mode 가 dent · side 이고 no_impactor 가 아닐 때(bare · swell 은 no_fixture 를 거쳐 늘
+// no_impactor). 짓지 않으면 그 PART · 압입자 접촉 · 세트를 쓰지 않는다 — 예전 적층 no_impactor 덱은 요소 없는 Impactor · Ground_Plate
+// PART 와 그 PID 를 가리키는 Indenter_to_Cell 접촉을 썼다
+inline bool batteryBuildsImpactor(const BatteryConfig& c) {
+    return !c.noImpactor && (c.mode == "dent" || c.mode == "side");
+}
+
+// 강체(압입자 · 바닥판 · PCM)를 하나라도 짓는가 — 없으면 그 몸만 쓰는 강체 섹션(SECID 11) · 재질(MID 7)도 쓰지 않는다(B11)
+inline bool batteryHasRigidBody(const BatteryConfig& c) {
+    return !c.noPcm || batteryBuildsImpactor(c);
 }

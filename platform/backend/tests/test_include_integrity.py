@@ -169,6 +169,30 @@ async def test_master_meta_is_remeasured_when_its_include_arrives(db, sess):
     assert before == 1 and after == 2, (before, after)
 
 
+_NEST_PART = b"*KEYWORD\n*INCLUDE\ndeep.k\n*NODE\n       2    10.0     0.0     0.0\n*END\n"
+_DEEP = b"*KEYWORD\n*NODE\n       3    20.0     0.0     0.0\n*END\n"
+
+
+@_aio
+async def test_nested_include_is_reported_and_remeasures_the_master(db, sess):
+    """meta.includes 는 바이너리 인클루드 닫힘의 이름이다(2026-12-12 · 사용자 결정 Q4) — 인클루드 안의 인클루드(중첩)도 주 덱의
+    이름에 든다. 그래서 중첩 파일이 빠졌으면 주 덱에도 빠졌다고 말하고, 그것이 들어오면 주 덱을 다시 잰다. 예전 훑기는 주 덱의
+    카드만 보아 중첩 파일이 들어와도 주 덱 meta 가 그 절점 없이 굳었다(절점 2 — 셋째는 중첩 파일에 있다)."""
+    _u, s = sess
+    m = await svc.add_uploaded_file(db, s, filename="master.k", raw=_MASTER)
+    if (m.meta or {}).get("includes_source") != "modelmeta":
+        pytest.skip("옛 바이너리 — modelmeta 닫힘 칸이 없어 훑기로 되돌아간다")
+    await svc.add_uploaded_file(db, s, filename="sub/part.k", raw=_NEST_PART)
+    await db.refresh(m)
+    assert m.meta["includes"] == ["sub/part.k", "deep.k"], m.meta["includes"]
+    st = await svc.include_status(db, s.id)
+    assert st["master.k"]["missing"] == ["deep.k"], st
+    await svc.add_uploaded_file(db, s, filename="deep.k", raw=_DEEP)
+    await db.refresh(m)
+    assert (m.meta or {}).get("nodes") == 3, m.meta
+    assert await svc.include_status(db, s.id) == {}
+
+
 # ── 실행 직전 관문 (API 수준) ──────────────────────────────────────────────
 # 여기서 막지 않으면 아무도 못 막는다 — op 은 인클루드를 읽지 않아 성공하고,
 # 깨진 산출물은 LS-DYNA 에 넣고 나서야 드러난다.

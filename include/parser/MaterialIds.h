@@ -90,6 +90,8 @@ bool isMidKeyedAddOn(const std::string& kw);
 // 그 MID 에 덧붙인 카드(위 MID 꼴 · 블록의 첫 카드 첫 칸이 그 MID)를 블록째 지운다 — 재질이 덱에서 사라질 때만 부른다(남기면 없는 재질을
 // 가리킨다). PID 꼴 덧붙임 · 열 재질은 건드리지 않는다. 지운 블록 수.
 int removeMidAddOns(std::vector<std::string>& lines, int mid);
+// 위가 지울 줄의 표(줄 수 그대로 — 지우지 않는다) · blocks 에 그 블록 수. matdb 가 줄 자리를 지킨 채 지울 줄만 적을 때 쓴다(사용자 결정 Q2 · 2026-12-12)
+std::vector<bool> midAddOnMask(const std::vector<std::string>& lines, int mid, int& blocks);
 
 }  // namespace matids
 }  // namespace KooRemapper

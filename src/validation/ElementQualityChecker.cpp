@@ -231,14 +231,18 @@ double ElementQualityChecker::computeWarpingAngle(
     const Vector3D& n3, const Vector3D& n4) {
 
     // Split quad into two triangles and compute normal vectors
+    // ★두 삼각형을 같은 감김으로 — (n1, n2, n3) 과 (n3, n4, n1). 예전엔 둘째 법선을 (n1 − n3) × (n4 − n3) 로 거꾸로 감아 평평한 면이
+    //   180° 로 재졌다(완벽한 육면체 offset 이 「warping > 45° · Max 180°」 · 2026-12-04 δ4 가 본 기존 결함)
     Vector3D v12 = n2 - n1;
     Vector3D v13 = n3 - n1;
     Vector3D normal1 = v12.cross(v13);
-    normal1 = normal1.normalized();
 
-    Vector3D v31 = n1 - n3;
     Vector3D v34 = n4 - n3;
-    Vector3D normal2 = v31.cross(v34);
+    Vector3D v31 = n1 - n3;
+    Vector3D normal2 = v34.cross(v31);
+    // 겹친 절점으로 한 삼각형이 넓이 0(쐐기 · 사면체를 퇴화 육면체로 담은 면) — 그 면은 삼각형 하나라 평평하다
+    if (normal1.magnitude() <= 0.0 || normal2.magnitude() <= 0.0) return 0.0;
+    normal1 = normal1.normalized();
     normal2 = normal2.normalized();
 
     // Angle between normals

@@ -495,6 +495,7 @@ struct FilletOperation {
     double angleMax = 150.0;         // max dihedral angle (deg) to consider as sharp edge
     bool fixJacobian = true;         // post-fillet: detect negative-J HEX8 → split to TET4 or remove
     int smoothIter = 3;              // Laplacian smoothing iterations for interior nodes (0=off)
+    std::string pidRefs;             // 연산 공통 키 pid_refs(strict | warn) — 사면체 자식을 옮긴 원 PID 를 가리키는 카드 보고의 rc(G5 · 2026-12-05)
 };
 
 struct HFDampOperation {
@@ -611,6 +612,8 @@ struct AssemblyConfig {
     bool dynamicRelaxation = false;
     bool dynainEmbed = false;        // true: embed *INITIAL_STRESS_SOLID inline (no separate .dynain)
     bool flattenIncludes = false;    // true: base_model 의 *INCLUDE 닫힘을 펼쳐 한 덱으로 고친다(2026-10-17)
+    bool strictNoWrite = false;      // true: pid_refs: strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않는다(D18)
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — runAssemble 이 낸다
     bool hasMaterial() const { return E > 0 && nu > 0 && nu < 0.5; }
 };
 

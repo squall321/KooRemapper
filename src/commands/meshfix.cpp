@@ -14,11 +14,13 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // sameFile — polish 임시 파일의 폴더가 산출 폴더인지(2026-11-07)
+#include "parser/ElemRefScan.h"   // 지울 사면체를 가리키는 카드(2026-12-05 · K2)
 #include "parser/DeckScan.h"          // keywordToken·kwBare — 흘려 읽으며 블록을 고른다
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 덱이 선언한 칸 폭을 따른다
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/NodeRefs.h"      // 지울 절점을 가리키는 카드 — 칸 자리 정본(`info --strict` 와 같은 함수)
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
 #include "commands/meshfix.h"
 #include "core/Mesh.h"
 #include "core/Element.h"
@@ -27,6 +29,7 @@
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <filesystem>
 #include <fstream>
@@ -43,8 +46,21 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cctype>
+#include <cerrno>
+#include <cstring>
+#include <chrono>
+#include <deque>
 #ifndef _WIN32
 #include <unistd.h>   // readlink (findGmshExe, POSIX)
+#include <fcntl.h>    // gmsh 로그 · 관(runGmsh 상한 — B9)
+#include <poll.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#ifdef __linux__
+#include <sys/prctl.h>   // PR_SET_PDEATHSIG — 이 프로세스가 죽으면 gmsh 도
+#endif
 #endif
 
 namespace fs = std::filesystem;
@@ -56,6 +72,7 @@ using namespace KooRemapper;
 namespace {
 
 struct Cfg {
+    std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로)
     std::string model;
     std::string output;
     int pid = -1;
@@ -89,6 +106,10 @@ struct Cfg {
     std::string algorithm   = "hxt"; // hxt | frontal3d | del3d
     bool optimizeNetgen     = true;
     int  optimizePasses     = 3;     // extra OptimizeMesh "Netgen" calls after Mesh 3
+    // gmsh 한 번 부를 때의 상한(2026-12-03 · B9) — 벽시계 초 · 로그(gmsh 의 stdout+stderr) MB. 넘으면 gmsh 프로세스 그룹을 죽이고 rc 1.
+    // 예전엔 상한이 없어 퇴화한 면에서 gmsh 가 7 분을 돌며 로그 2.7 GB 를 썼다(3차 1판 5-3)
+    double gmshTimeoutS     = 900.0;
+    double gmshLogMaxMb     = 64.0;
 
     // surface pre-processing before Gmsh
     int  refineSurface  = -1;  // -1 = auto (from lc_min); 0 = off; N = N levels
@@ -115,11 +136,10 @@ static std::string mf_trim(std::string s) {
     size_t b = s.find_last_not_of(" \t\r\n");
     return (a == std::string::npos) ? "" : s.substr(a, b - a + 1);
 }
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string mf_stripQ(std::string s) {
-    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                          (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 static bool mf_bool(const std::string& v) {
     std::string t = v;
@@ -128,12 +148,34 @@ static bool mf_bool(const std::string& v) {
 }
 
 static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
-    std::ifstream f(path);
-    if (!f.is_open()) { err = "Cannot open " + path; return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { if (f.error().empty()) err = "Cannot open " + path; else err = f.error(); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
+
+    // gmsh 상한 두 키(B9) — 0 보다 큰 수만 받는다(소수 가능). 수가 아니거나 0 이하면 그 키를 대고 멈춘다
+    std::string limitErr;
+    auto limitNum = [&](const std::string& k, const std::string& v, double& out) {
+        char* end = nullptr;
+        const double d = std::strtod(v.c_str(), &end);
+        if (v.empty() || end == v.c_str() || *end != '\0' || !std::isfinite(d) || d <= 0.0) {
+            if (limitErr.empty()) limitErr = k + " 는 0 보다 큰 수다: '" + v + "'";
+            return;
+        }
+        out = d;
+    };
 
     std::string line, section;
     int secIndent = -1;
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로 — 구역 머리 다섯 아래는 구역과 무관하게 같은 표). 경고 한 줄 · rc 그대로
+    //   attractor_ratio · attractor_min_jac 는 옛 키(읽지 않는다 — 아래 주석)라 아는 키로 둔다
+    KooRemapper::YamlKeyGuard topG("meshfix", {"model", "output", "pid", "lc_target", "lc_min", "lc_max", "min_dt", "density", "E",
+        "nu", "min_layers_thin", "adaptive", "decay_factor", "boundary_nodes", "snap_tolerance", "algorithm", "optimize_netgen",
+        "optimize_passes", "gmsh_timeout_s", "gmsh_log_max_mb", "quality_check", "warn_min_jac", "refine_surface",
+        "smooth_surface", "polish", "preview", "polish_jac", "polish_max_iter", "material", "gmsh", "boundary", "quality",
+        "attractor_ratio", "attractor_min_jac"});
+    KooRemapper::YamlKeyGuard secG("meshfix", {"min_dt", "density", "E", "nu", "min_layers_thin", "decay_factor", "nodes",
+        "snap_tolerance", "algorithm", "optimize_netgen", "optimize_passes", "gmsh_timeout_s", "gmsh_log_max_mb", "warn_min_jac",
+        "refine_surface", "smooth_surface", "polish", "polish_jac", "polish_max_iter", "attractor_ratio", "attractor_min_jac"});
     while (std::getline(f, line)) {
         // 예전엔 줄 전체를 첫 '#' 에서 잘라 'output: "mf # x.k"' 가 '"mf' 로 남았다(따옴표가 짝이 안 맞아 gmsh 가 멈춤)
         size_t h = line.find_first_not_of(" \t\r\n");
@@ -157,6 +199,10 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             return false;
         };
 
+        // D12 — 모르는 키는 경고 한 줄(맨 위 · 구역 안)
+        if (indent == 0) { if (auto m = topG.check(key); !m.empty()) cfg.warnings.push_back(m); }
+        else if (!section.empty()) { if (auto m = secG.check(key, section + " 아래"); !m.empty()) cfg.warnings.push_back(m); }
+
         // top-level
         if (indent == 0) {
             if (key=="model")          { cfg.model   = val; continue; }
@@ -178,6 +224,8 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="algorithm")      { cfg.algorithm = val; continue; }
             if (key=="optimize_netgen"){ cfg.optimizeNetgen  = mf_bool(val); continue; }
             if (key=="optimize_passes"){ cfg.optimizePasses  = std::stoi(val); continue; }
+            if (key=="gmsh_timeout_s") { limitNum(key, val, cfg.gmshTimeoutS); continue; }
+            if (key=="gmsh_log_max_mb"){ limitNum(key, val, cfg.gmshLogMaxMb); continue; }
             if (key=="quality_check")  { cfg.qualityCheck    = mf_bool(val); continue; }
             if (key=="warn_min_jac")   { cfg.warnMinJac      = std::stod(val); continue; }
             if (key=="refine_surface") { cfg.refineSurface   = (val=="auto")?-1:std::stoi(val); continue; }
@@ -205,6 +253,8 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="algorithm")      cfg.algorithm      = val;
             if (key=="optimize_netgen")cfg.optimizeNetgen = mf_bool(val);
             if (key=="optimize_passes")cfg.optimizePasses = std::stoi(val);
+            if (key=="gmsh_timeout_s") limitNum(key, val, cfg.gmshTimeoutS);
+            if (key=="gmsh_log_max_mb")limitNum(key, val, cfg.gmshLogMaxMb);
             if (key=="warn_min_jac")   cfg.warnMinJac     = std::stod(val);
             if (key=="refine_surface") cfg.refineSurface  = (val=="auto")?-1:std::stoi(val);
             if (key=="smooth_surface") cfg.smoothSurface  = std::stoi(val);
@@ -214,6 +264,7 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (key=="polish_max_iter")cfg.polishMaxIter  = std::stoi(val);
         }
     }
+    if (!limitErr.empty())  { err = limitErr; return false; }
     if (cfg.model.empty())  { err = "Missing 'model'";  return false; }
     if (cfg.output.empty()) { err = "Missing 'output'"; return false; }
     if (cfg.pid < 0)        { err = "Missing 'pid'";    return false; }
@@ -1334,11 +1385,36 @@ static bool batUnsafe(const std::string& p) {
 }
 #endif
 
+// gmsh 가 상한에 걸려 멈췄는가(B9) — 부르는 쪽이 「gmsh 실패」 와 갈라 말하고 polish 도 멈춘다
+enum class GmshStop { None, Timeout, LogCap };
+
+#ifndef _WIN32
+static void writeAllFd(int fd, const char* p, size_t n) {
+    while (n > 0) {
+        const ssize_t w = ::write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return;   // 로그는 살펴보기용이다 — 못 써도 gmsh 출력은 계속 비운다(관이 차서 gmsh 가 멈추지 않게)
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+}
+#endif
+
+#ifndef _WIN32
+// gmsh 지킴이(자식 A)의 SIGTERM 처리 — 부모(KooRemapper)가 죽으면(PR_SET_PDEATHSIG) 제 프로세스 그룹 전부를 SIGKILL(자기 포함)
+static void meshfixKillOwnGroup(int) { ::kill(0, SIGKILL); }
+#endif
+
 static bool runGmsh(const std::string& gmshExe,
                     const std::string& geoPath,
                     const std::string& mshPath,   // check for output as success criterion
-                    const std::string& logPath, std::string& err) {
+                    const std::string& logPath, std::string& err,
+                    double timeoutS, double logMaxMb, GmshStop& stop) {
+    stop = GmshStop::None;
 #ifdef _WIN32
+    (void)timeoutS; (void)logMaxMb;   // Windows 판은 상한을 걸지 않는다(예전 그대로 — 못 쟀다)
     // All paths normalized to backslash for cmd.exe; geo path stays forward-slash for Gmsh
     std::string gmshNative = backSlash(gmshExe);
     std::string geoNative  = backSlash(geoPath);
@@ -1363,14 +1439,186 @@ static bool runGmsh(const std::string& gmshExe,
     int ret = std::system(cmd.c_str());
     { std::error_code ec; fs::remove(batPath, ec); }
 #else
-    std::string cmd = shQuote(gmshExe) + " " + shQuote(geoPath) + " -v 3 -parse_and_exit"
-                    + " > " + shQuote(logPath) + " 2>&1";
-    int ret = std::system(cmd.c_str());
+    // ★상한(2026-12-03 · B9) — 예전엔 `std::system` 한 줄(`> log 2>&1`)이라 시간 · 로그 크기에 끝이 없었다. 이제 gmsh 를 자식으로 띄워
+    //   그 출력을 관으로 받아 로그에 쓰고, 벽시계 `gmsh_timeout_s` 나 로그 `gmsh_log_max_mb` 를 넘으면 자식의 **프로세스 그룹**을
+    //   SIGKILL 로 죽인다(래퍼 스크립트가 띄운 gmsh 까지). 자식은 제 그룹을 만드므로 바깥에서 이 바이너리의 그룹을 죽이면(플랫폼
+    //   실행기 `_kill_proc_group`) 못 닿는다 — 그래서 자식은 그 그룹에 남아 지키는 프로세스(지킴이)이고 gmsh 셸은 그 아래 손주다.
+    //   이 프로세스가 죽으면 지킴이가 그룹째 죽인다(2026-12-04 · 리뷰 14 — 래퍼가 exec 없이 띄운 gmsh 까지).
+    //   로그 상한은 이 프로세스의 파일 크기 상한(`prlimit --fsize`)이 더 작으면 그것까지다 — 넘겨 쓰면 SIGXFSZ 가 이 프로세스를 죽인다
+    const double capBytes = logMaxMb * 1024.0 * 1024.0;
+    const long long capWanted = capBytes >= 9.0e18 ? std::numeric_limits<long long>::max() : (long long)capBytes;
+    long long logCap = capWanted;
+    {
+        struct rlimit rl{};
+        if (::getrlimit(RLIMIT_FSIZE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && (long long)rl.rlim_cur < logCap)
+            logCap = (long long)rl.rlim_cur;
+    }
+    const std::string cmd = "exec " + shQuote(gmshExe) + " " + shQuote(geoPath) + " -v 3 -parse_and_exit";
+    const int logFd = ::open(logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (logFd < 0) {
+        err = "Gmsh 로그를 열지 못했다: " + logPath + " — " + std::strerror(errno);
+        return false;
+    }
+    int pfd[2];
+    if (::pipe2(pfd, O_CLOEXEC) != 0) {
+        err = std::string("gmsh 출력 관을 열지 못했다 — ") + std::strerror(errno);
+        ::close(logFd);
+        return false;
+    }
+    // ★SIGCHLD 기본 처분(2026-12-04 · 리뷰 13) — 띄운 쪽(파이썬 실행기 · 데몬)이 SIGCHLD 를 무시(SIG_IGN)한 채 넘기면 끝난 자식이
+    //   저절로 거둬져 waitpid 가 ECHILD 로 끝을 못 보고 gmsh_timeout_s 까지 돌았다(gmsh 는 1 초에 끝났는데 15 초 뒤 시간 상한 오류).
+    //   이 호출 동안만 기본으로 돌리고 끝에 되돌린다 — 그래도 ECHILD 면 끝난 것으로 본다(아래 고리)
+    struct ChldDefault {
+        struct sigaction old {};
+        bool set = false;
+        ChldDefault() {
+            struct sigaction d {};
+            d.sa_handler = SIG_DFL;
+            sigemptyset(&d.sa_mask);
+            set = ::sigaction(SIGCHLD, &d, &old) == 0;
+        }
+        ~ChldDefault() { if (set) ::sigaction(SIGCHLD, &old, nullptr); }
+    } chldDefault;
+    const pid_t parent = ::getpid();
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        err = std::string("gmsh 를 띄우지 못했다(fork) — ") + std::strerror(errno);
+        ::close(pfd[0]); ::close(pfd[1]); ::close(logFd);
+        return false;
+    }
+    if (pid == 0) {   // 자식 A — gmsh 그룹의 지킴이(exec 하지 않는다). 비동기 신호에 안전한 호출만
+        // ★2026-12-04 · 리뷰 14 — 예전엔 자식이 곧 셸이 되어 PR_SET_PDEATHSIG(SIGKILL)로 이 프로세스와 같이 죽었지만, 래퍼가 exec 없이
+        //   띄운 gmsh(손주)는 그 신호를 받지 못해 바깥에서 KooRemapper 를 죽이면 남았다. 이제 A 가 그룹을 만들고 셸(손주 B)을 띄운 뒤
+        //   남아 지킨다 — 부모가 죽으면 A 가 SIGTERM 을 받아(PDEATHSIG) 제 그룹 전부(B · 래퍼가 띄운 gmsh · 그 뒤 프로세스)를 SIGKILL 한다.
+        //   B 가 끝나면 그 종료를 그대로 넘기고 끝난다(신호로 죽었으면 128 + 신호 번호)
+        ::setpgid(0, 0);
+#ifdef __linux__
+        {
+            struct sigaction sa {};
+            sa.sa_handler = meshfixKillOwnGroup;
+            sigemptyset(&sa.sa_mask);
+            ::sigaction(SIGTERM, &sa, nullptr);
+        }
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (::getppid() != parent) ::_exit(127);   // 그 사이에 부모가 이미 죽었다
+#else
+        (void)parent;
+#endif
+        const pid_t a = ::getpid();
+        const pid_t b = ::fork();
+        if (b < 0) ::_exit(127);
+        if (b == 0) {   // 손주 B — gmsh(셸이 exec 로 gmsh · 래퍼가 된다)
+#ifdef __linux__
+            struct sigaction d {};
+            d.sa_handler = SIG_DFL;
+            sigemptyset(&d.sa_mask);
+            ::sigaction(SIGTERM, &d, nullptr);
+            ::prctl(PR_SET_PDEATHSIG, SIGKILL);   // 지킴이가 죽으면 같이
+            if (::getppid() != a) ::_exit(127);
+#else
+            (void)a;
+#endif
+            ::dup2(pfd[1], STDOUT_FILENO);
+            ::dup2(pfd[1], STDERR_FILENO);
+            ::execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
+            ::_exit(127);
+        }
+        ::close(pfd[0]);   // 지킴이는 관 · 로그를 쥐지 않는다 — gmsh 가 닫으면 부모가 끝을 본다
+        ::close(pfd[1]);
+        ::close(logFd);
+        int st = 0;
+        while (::waitpid(b, &st, 0) < 0)
+            if (errno != EINTR) ::_exit(127);
+        if (WIFEXITED(st)) ::_exit(WEXITSTATUS(st));
+        if (WIFSIGNALED(st)) ::_exit(128 + WTERMSIG(st));
+        ::_exit(127);
+    }
+    ::setpgid(pid, pid);   // 부모 쪽에서도 — 자식이 setpgid 앞일 때 그룹을 죽이는 틈을 없앤다(이미 exec 했으면 EACCES · 상관없다)
+    ::close(pfd[1]);
+
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    long long received = 0;
+    bool eof = false, exited = false;
+    int ret = 0;
+    Clock::time_point exitedAt{};
+    std::vector<char> buf(1 << 16);
+    while (!(eof && exited)) {
+        if (!exited) {
+            // 지킴이(A)가 끝났는가 — 거두기 전에(WNOWAIT) 그룹에 남은 것(래퍼가 뒤에 띄워 둔 프로세스)을 죽인다. A 가 좀비인 동안은
+            //   그룹 번호가 다시 쓰이지 않는다. 그다음 거둔다
+            siginfo_t si {};
+            si.si_pid = 0;
+            const int w = ::waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT);
+            if (w == 0 && si.si_pid == pid) {
+                ::kill(-pid, SIGKILL);
+                while (::waitpid(pid, &ret, 0) < 0 && errno == EINTR) {}
+                exited = true;
+                exitedAt = Clock::now();
+            } else if (w < 0 && errno == ECHILD) {   // 이미 거둬졌다(SIGCHLD 를 기본으로 돌리지 못했을 때)
+                exited = true;
+                exitedAt = Clock::now();
+            }
+        }
+        // 자식은 끝났는데 출력이 안 닫힌다(래퍼가 뒤에 띄운 프로세스가 쥐고 있다) — 2 초 비운 뒤 놓는다(예전 `system` 도 그것은 안 기다렸다)
+        if (exited && Clock::now() - exitedAt > std::chrono::seconds(2)) break;
+        const double left = timeoutS - std::chrono::duration<double>(Clock::now() - t0).count();
+        if (left <= 0.0) { stop = GmshStop::Timeout; break; }
+        const int waitMs = (int)std::max(1.0, std::min(200.0, left * 1000.0));
+        if (eof) { ::poll(nullptr, 0, std::min(waitMs, 20)); continue; }   // 출력은 닫혔고 아직 돈다 — 끝나기를 본다
+        struct pollfd pf{pfd[0], POLLIN, 0};
+        const int pr = ::poll(&pf, 1, waitMs);
+        if (pr < 0 && errno != EINTR) eof = true;
+        if (pr <= 0) continue;
+        const ssize_t n = ::read(pfd[0], buf.data(), buf.size());
+        if (n < 0) { if (errno != EINTR && errno != EAGAIN) eof = true; continue; }
+        if (n == 0) { eof = true; continue; }
+        const long long room = logCap - received;
+        writeAllFd(logFd, buf.data(), (size_t)std::max(0LL, std::min<long long>(n, room)));
+        received += n;
+        if (received > logCap) { stop = GmshStop::LogCap; break; }
+    }
+    if (stop != GmshStop::None) {
+        ::kill(-pid, SIGKILL);   // 그룹째 — 래퍼가 띄운 gmsh · 고아가 된 그룹원까지
+        if (!exited) while (::waitpid(pid, &ret, 0) < 0 && errno == EINTR) {}
+    }
+    ::close(pfd[0]);
+    ::close(logFd);
+    if (stop != GmshStop::None) {
+        std::error_code ec;
+        fs::remove(mshPath, ec);   // 반쯤 쓴 .msh 는 남기지 않는다 — 덱은 아예 쓰지 않는다
+        char what[256];
+        if (stop == GmshStop::Timeout)
+            std::snprintf(what, sizeof(what), "gmsh 가 시간 상한 gmsh_timeout_s = %g 초를 넘어 gmsh 프로세스 그룹을 죽였다", timeoutS);
+        else if (logCap < capWanted)
+            std::snprintf(what, sizeof(what), "gmsh 로그가 상한 %lld 바이트(이 프로세스의 파일 크기 상한 — gmsh_log_max_mb = %g MB 보다 "
+                          "작다)를 넘어 gmsh 프로세스 그룹을 죽였다", logCap, logMaxMb);
+        else
+            std::snprintf(what, sizeof(what), "gmsh 로그가 상한 gmsh_log_max_mb = %g MB 를 넘어 gmsh 프로세스 그룹을 죽였다", logMaxMb);
+        err = std::string(what) + " — 덱을 쓰지 않았다" + (stop == GmshStop::LogCap ? "(로그는 상한에서 잘렸다)" : "") +
+              ". See log: " + logPath;
+        return false;
+    }
+    // ★gmsh 가 신호로 죽었거나(지킴이가 128 + 신호로 넘긴다) 128 이상으로 끝났으면(셸 래퍼의 「exit 139」 꼴) .msh 를 믿지 않는다
+    //   (2026-12-04 · 리뷰 — 반쯤 쓴 .msh 로 사면체가 빠진 덱을 rc 0 으로 냈다). 1 같은 작은 코드는 경고로 끝나도 .msh 가 멀쩡할 수
+    //   있어 예전처럼 .msh 를 본다 — 그 .msh 가 끝까지 쓰였는지는 parseMsh2 가 센다
+#endif
+#ifndef _WIN32
+    const int code = WIFEXITED(ret) ? WEXITSTATUS(ret) : (WIFSIGNALED(ret) ? 128 + WTERMSIG(ret) : 0);
+    if (code >= 128) {
+        std::error_code ec;
+        fs::remove(mshPath, ec);   // 반쯤 쓴 .msh 는 남기지 않는다
+        err = "gmsh 가 비정상으로 끝났다(종료 코드 " + std::to_string(code) + " — 128 + 신호 " + std::to_string(code - 128) +
+              ") — .msh 를 믿지 않는다 · 덱을 쓰지 않았다. See log: " + logPath;
+        return false;
+    }
+#else
+    const int code = ret;
 #endif
     // Gmsh may return exit code 1 for warnings (e.g. ClassifySurfaces recursion)
     // even when the mesh was successfully written. Trust the output file.
     if (fs::exists(mshPath)) return true;
-    err = "Gmsh failed (exit " + std::to_string(ret) + "). See log: " + logPath;
+    err = "Gmsh failed (exit " + std::to_string(code) + "). See log: " + logPath;
     return false;
 }
 
@@ -1391,25 +1639,30 @@ static bool parseMsh2(const std::string& path,
     std::string line;
     enum { NONE, NODE_S, ELEM_S } sec = NONE;
     bool countRead = false;
+    // ★끝까지 쓰였는가(2026-12-04 · 리뷰 — gmsh 가 쓰다 죽은 .msh 로 사면체가 빠진 덱을 rc 0 으로 냈다) — $EndNodes · $EndElements 가
+    //   있고 머리의 개수만큼 줄을 읽었는지 센다. 모자라면 rc 1
+    long long nodeDecl = -1, elemDecl = -1, nodeLines = 0, elemLines = 0;
+    bool endNodes = false, endElems = false;
 
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back()=='\r'||line.back()=='\n')) line.pop_back();
         if (line=="$MeshFormat"||line=="$EndMeshFormat") continue;
         if (line=="$Nodes")        { sec=NODE_S; countRead=false; continue; }
-        if (line=="$EndNodes")     { sec=NONE; continue; }
+        if (line=="$EndNodes")     { sec=NONE; endNodes=true; continue; }
         if (line=="$Elements")     { sec=ELEM_S; countRead=false; continue; }
-        if (line=="$EndElements")  { sec=NONE; continue; }
+        if (line=="$EndElements")  { sec=NONE; endElems=true; continue; }
         if (!line.empty()&&line[0]=='$') { sec=NONE; continue; }
 
         std::istringstream iss(line);
         if (sec==NODE_S) {
-            if (!countRead) { countRead=true; continue; } // skip count line
+            if (!countRead) { countRead=true; if (!(iss >> nodeDecl)) nodeDecl = -1; continue; } // count line
             MshNode n;
-            if (iss >> n.id >> n.x >> n.y >> n.z) nodes.push_back(n);
+            if (iss >> n.id >> n.x >> n.y >> n.z) { nodes.push_back(n); ++nodeLines; }
         } else if (sec==ELEM_S) {
-            if (!countRead) { countRead=true; continue; }
+            if (!countRead) { countRead=true; if (!(iss >> elemDecl)) elemDecl = -1; continue; }
             int id,type,ntags;
             if (!(iss>>id>>type>>ntags)) continue;
+            ++elemLines;
             for (int i=0;i<ntags;++i) { int tmp; iss>>tmp; }
             if (type==4) { // TET4
                 MshElem e; e.id=id;
@@ -1420,6 +1673,12 @@ static bool parseMsh2(const std::string& path,
         }
     }
     if (nodes.empty()) { err="No nodes in Gmsh output (MSH2 expected)"; return false; }
+    if (!endNodes || !endElems || nodeDecl != nodeLines || elemDecl != elemLines) {
+        err = "Gmsh 산출 .msh 가 끝까지 쓰이지 않았다(절점 " + std::to_string(nodeLines) + " / " + std::to_string(nodeDecl) + " · 요소 " +
+              std::to_string(elemLines) + " / " + std::to_string(elemDecl) + (endElems ? "" : " · $EndElements 없음") +
+              ") — gmsh 가 쓰다 멈췄다. 덱을 쓰지 않았다: " + path;
+        return false;
+    }
     if (elems.empty()) { err="No TET4 elements in Gmsh output";          return false; }
     return true;
 }
@@ -1778,7 +2037,11 @@ static bool spliceMesh(const std::string& modelPath,
                         const std::vector<FinalNode>& newNodes,
                         const std::vector<FinalElem>& newElems,
                         const std::map<size_t, std::vector<std::array<int,3>>>& fieldEdits,
-                        std::string& err) {
+                        std::string& err,
+                        const KooRemapper::Mesh::ElementVariant* inherit = nullptr,
+                        const std::string& inheritKw = std::string()) {
+    // `inherit` — 부모가 모두 같은 변형이면 그 꼴(키워드 inheritKw · 칸 폭 · 덧카드 원문 — 2026-12-04 · δ6a 설계 「권고대로 모두」). 새 사면체를 그
+    //   키워드 블록에 두 줄 꼴(EID PID / N1-N8) + 덧카드로 쓴다. 지울 변형 카드는 정본 걸음(forEachElementCard)으로 덧카드 줄까지 지운다
     // `fieldEdits` — 주 덱 줄(0-기반) → 바꿀 칸들 {열, 폭, 새 절점 번호}. 재결속(11b)이 지울 절점을 가리키던 칸을
     // 같은 자리의 새 절점으로 바꾼다. 칸 폭 그대로 오른쪽에 붙여 쓰고 나머지 글자는 건드리지 않는다.
     // Buffer all input lines first (handles model==output case safely)
@@ -1830,9 +2093,31 @@ static bool spliceMesh(const std::string& modelPath,
         insertedNew = true;
         out << "*NODE\n";
         for (auto& n : newNodes) out << fmtNode(n, deckFw) << "\n";
+        if (inherit) {
+            const int vfw = inherit->fw;
+            out << inheritKw;
+            if (vfw != deckFw) out << (vfw >= 20 ? " +" : vfw == 10 ? " %" : " -");
+            out << "\n";
+            for (auto& e : newElems) {
+                char b1[64];
+                std::snprintf(b1, sizeof(b1), "%*d%*d", vfw, e.id, vfw, pid);
+                out << b1 << "\n";
+                for (int k = 0; k < 8; ++k) { std::snprintf(b1, sizeof(b1), "%*d", vfw, e.nodes[k < 4 ? k : 3]); out << b1; }
+                out << "\n";
+                for (const auto& x : inherit->extra) out << x << "\n";
+            }
+            return;
+        }
         out << "*ELEMENT_SOLID\n";
         for (auto& e : newElems) out << fmtElem(e, pid, deckFw) << "\n";
     };
+    // 지울 변형 카드의 줄 전부(Card 1 · 절점 줄 · 덧카드) — 변형 블록은 이 표로만 지운다(아래 줄 걸음은 두 줄 카드만 안다)
+    std::set<size_t> variantDrop;
+    KooRemapper::forEachElementCard(rawLines, [&](const KooRemapper::ElementCardView& c) {
+        if (!c.own || !c.keyword || !removeElems.count(c.eid) || !KooRemapper::gridVariantKeyword(*c.keyword)) return;
+        for (size_t li : *c.own) variantDrop.insert(li);
+    });
+    bool inVariantBlock = false;
 
     // ⚠ 인덱스 순회다. `*ELEMENT_SOLID` 의 **2줄 포맷**(1줄 `eid pid`, 2줄 노드 목록)에서는
     // 카드 하나가 두 줄이므로 지울 때 둘을 **함께** 소비해야 한다.
@@ -1869,6 +2154,7 @@ static bool spliceMesh(const std::string& modelPath,
                        && up.find("TO_SURFACE")==std::string::npos;
             bool isElem = up.rfind("*ELEMENT_SOLID",0)==0;
             sec = isNode ? IN_NODE : isElem ? IN_ELEM : NONE;
+            inVariantBlock = isElem && KooRemapper::gridVariantKeyword(line);
             out << line << "\n";
             continue;
         }
@@ -1880,6 +2166,8 @@ static bool spliceMesh(const std::string& modelPath,
         if (sec==IN_NODE) {
             int nid = parseFirstInt(line);
             if (nid>0 && removeNodes.count(nid)) continue; // skip removed
+        } else if (sec==IN_ELEM && inVariantBlock) {
+            if (variantDrop.count(li)) continue;   // 지울 변형 카드의 줄(덧카드까지)
         } else if (sec==IN_ELEM) {
             // 토큰이 2개면 2줄 포맷의 **헤더**다(`eid pid`). 다음 데이터 줄이 노드 목록이므로
             // 지울 때도 남길 때도 두 줄을 함께 다룬다. 토큰이 6개 이상이면 1줄 포맷이다.
@@ -1935,7 +2223,8 @@ static bool polishMesh(
     const Cfg& cfg,
     const std::string& workDir,
     const std::string& stem,
-    ConsoleOutput& console) {
+    ConsoleOutput& console,
+    std::string& limitErr) {   // gmsh 가 상한에 걸리면 그 말 — 부르는 쪽이 rc 1 로 멈춘다(B9)
 
     // TET4 face tables (indices into e.nodes[0..3])
     static const int GFW[4][3]={{0,2,1},{0,1,3},{1,2,3},{0,3,2}}; // outward winding
@@ -2131,8 +2420,17 @@ static bool polishMesh(
 
             // Run Gmsh
             std::string gerr;
-            if (!runGmsh(gmshExe,pGeo,pMsh,pLog,gerr)) {
-                cleanup(); continue; // skip silently; Gmsh warns are common for small patches
+            GmshStop gstop = GmshStop::None;
+            if (!runGmsh(gmshExe,pGeo,pMsh,pLog,gerr,cfg.gmshTimeoutS,cfg.gmshLogMaxMb,gstop)) {
+                cleanup();
+                // 상한에 걸리면 덩어리를 건너뛰지 않고 polish 를 멈춘다 — 덩어리마다 상한까지 돌면 끝이 없다(B9)
+                if (gstop != GmshStop::None) {
+                    const size_t at = gerr.find(". See log: ");   // 그 로그는 방금 지웠다
+                    limitErr = (at == std::string::npos ? gerr : gerr.substr(0, at)) + "(polish 덩어리 " +
+                               std::to_string(iter) + "_" + std::to_string(ci) + ")";
+                    return anyImproved;
+                }
+                continue; // skip silently; Gmsh warns are common for small patches
             }
 
             // Parse
@@ -2282,7 +2580,12 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     // 1. Config
     Cfg cfg;
     std::string err;
-    if (!readConfig(configPath, cfg, err)) { console.error("Config: "+err); return 1; }
+    if (!readConfig(configPath, cfg, err)) {
+        for (const auto& w : cfg.warnings) console.warning(w);   // 멈추기 전에 모은 모르는 키 경고부터(D12 · 2026-12-04)
+        console.error("Config: "+err);
+        return 1;
+    }
+    for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).
     // 예전엔 meshfix 만 작업 폴더 기준이라 'meshfix cfg/mf.yaml' 의 '../data/box.k' 를 열지 못했다.
@@ -2391,6 +2694,10 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     cfg.idFloorNode = std::max(cfg.idFloorNode, KooRemapper::scalarNodeMaxIdFile(cfg.model));
     KFileReader reader;
     Mesh mesh = reader.readFile(cfg.model);
+    // 부모가 모두 같은 변형이면 다시 짠 사면체가 물려받는 꼴(아래 ★ · 2026-12-04)
+    KooRemapper::Mesh::ElementVariant mfInherit;
+    std::string mfInheritKw;
+    bool mfHasInherit = false;
     if (mesh.getNodeCount() == 0) {
         console.error("Load failed or empty mesh: " + cfg.model); return 1;
     }
@@ -2401,6 +2708,67 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             console.error("No TET4 elements for PID "+std::to_string(cfg.pid)); return 1;
         }
         console.keyValue("PID "+std::to_string(cfg.pid)+" TET4", std::to_string(cnt));
+        // ★그 파트에 옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — 2026-12-04 · D17 부터 리더가 읽는다)가 있으면 다시 짜지 않는다 —
+        //   새 사면체에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이 아직 없고, 이 op 의 줄 쓰기는 두 줄 카드만 알아 그 카드의
+        //   덧줄을 고아로 남긴다. 예전엔 리더가 그 요소를 읽지 않아 다시 짠 사면체와 옛 변형 요소가 겹친 덱이 나갔다
+        // ★부모가 모두 같은 변형(키워드 · 칸 폭 · 덧카드 원문)이면 다시 짠 사면체가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack ·
+        //   merge 와 같은 규칙). 솔리드 변형만 · 절점 수 옵션(2차)은 아니다 · 변환 옵션은 사면체 것(`_TET4TOTET10`)만. ORTHO 는 D 가 영벡터
+        //   (A1 = BETA 각)여도 덧카드 원문 그대로 물려준다(2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1). 아니면 예전처럼 거절
+        size_t nv = 0, plain = 0;
+        int firstV = 0;
+        std::string why;
+        for (auto& [eid,e] : mesh.elements) {
+            if (e.partId != cfg.pid) continue;
+            const auto* v = mesh.variantOf(eid);
+            if (!v) { ++plain; continue; }
+            if (!nv++) { firstV = eid; continue; }
+            const auto* r = mesh.variantOf(firstV);
+            if (v->kw != r->kw || v->fw != r->fw) why = "부모의 키워드가 하나가 아니다";
+            else if (v->extra != r->extra && why.empty()) why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)";
+        }
+        if (nv > 0 && why.empty()) {
+            const auto* r = mesh.variantOf(firstV);
+            const std::string kw = mesh.variantKeywords[static_cast<size_t>(r->kw)];
+            const KooRemapper::ElementKeywordInfo vi = KooRemapper::parseElementKeyword(kw);
+            if (plain > 0) why = kw + " 요소 " + std::to_string(nv) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다";
+            else if (vi.family != KooRemapper::ElemFamily::SOLID || vi.optionNodes > 0) why = kw + " — 2차 · 셸 변형은 새 사면체에 물려주지 않는다";
+            else if (vi.conversion && ("_" + kw + "_").find("_TET4TOTET10_") == std::string::npos) why = kw + " — 새 요소는 사면체다";
+        }
+        if (nv > 0 && !why.empty()) {
+            console.error("PID " + std::to_string(cfg.pid) + " 의 옵션 변형 요소 " + std::to_string(nv) + "개(첫 EID " + std::to_string(firstV) +
+                          ")를 다시 짠 요소에 물려줄 수 없다 — " + why + "(부모가 모두 같은 키워드 · 덧카드일 때만 물려준다 · 2026-12-04) — "
+                          "출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+        if (nv > 0) { mfInherit = *mesh.variantOf(firstV); mfInheritKw = mesh.variantKeywords[static_cast<size_t>(mfInherit.kw)]; mfHasInherit = true; }
+    }
+    // ★지울 사면체를 가리키는 카드(2026-12-05 · δ8b · 사용자 결정 K2 · K3 (가)) — 이 op 은 그 파트의 TET4 를 모두 지우고 새 번호로 다시 짜는데
+    //   그 요소를 가리키는 카드(`*SET_SOLID` · `*DATABASE_HISTORY_SOLID` · `*INITIAL_STRESS_SOLID` …)를 원문 그대로 실어 없는 요소를 가리키는 덱을
+    //   rc 0 · 경고 없이 냈다(`info --strict` 도 못 잡았다). 이제 그런 카드가 있으면 gmsh 를 돌리기 전에 쓰지 않는다(rc 1) — 목록(키워드 · 줄 ·
+    //   수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 솔리드 블록(`_GENERATE` · 이력 `_ID` · 초기 변형률 …)도 거절한다(이월 적용과
+    //   같은 규칙). 절점 참조는 아래 재결속이 본다
+    {
+        std::set<int> dropTets;
+        for (const auto& [eid, e] : mesh.elements)
+            if (e.partId == cfg.pid && isTet4(e)) dropTets.insert(eid);
+        const auto refs = KooRemapper::elemrefs::scanDeck(cfg.model, dropTets, KooRemapper::idrefs::ElemFamily::Solid);
+        if (refs.any()) {
+            console.error("다시 짜면 지울 PID " + std::to_string(cfg.pid) + " 의 사면체(" + std::to_string(dropTets.size()) +
+                          " 개)를 가리키는 카드가 있다 — 그대로 쓰면 없는 요소를 가리킨다. 출력 파일을 쓰지 않았습니다");
+            size_t shown = 0;
+            for (const auto& b : refs.blocks) {
+                if (shown++ >= 20) { console.println("  · 그 밖 " + std::to_string(refs.blocks.size() - 20) + " 블록"); break; }
+                console.println("  · " + KooRemapper::elemrefs::describe(b));
+            }
+            if (refs.unresolvedBlocks > 0) {
+                std::string kws;
+                for (const auto& kw : refs.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
+                console.println("  · 칸 뜻을 단정하지 못한 솔리드 블록 " + std::to_string(refs.unresolvedBlocks) + " 개(" + kws +
+                                ") — 지울 사면체를 가리키지 않는다고 증명할 수 없다");
+            }
+            console.println("  · 그 카드를 남는 요소 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다");
+            return 1;
+        }
     }
     if (cfg.preview) return previewReferences(cfg, mesh, console);
 
@@ -2518,18 +2886,64 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     console.info("Running Gmsh (" + cfg.algorithm + ")...");
     console.println("  geo: " + geoPath);
     console.println("  stl: " + stlPath);
-    if (!runGmsh(gmshExe, geoPath, mshPath, logPath, err)) {
+    GmshStop gstop = GmshStop::None;
+    if (!runGmsh(gmshExe, geoPath, mshPath, logPath, err, cfg.gmshTimeoutS, cfg.gmshLogMaxMb, gstop)) {
         // Do NOT delete temp files on failure so user can inspect — 보이는 이름으로 남기고 말도 그 이름을 댄다
         const auto kept = keepForInspection(err);
         console.error(err);
-        // Print log (kept for diagnosis)
+        // Print log (kept for diagnosis) — 끝 100 줄만(B9 — 상한까지 찬 로그를 화면에 다 쏟지 않는다 · 전체는 남긴 파일에)
         std::string logAt = logPath;
         for (const auto& k : kept) if (k.first == logPath) logAt = k.second;
-        std::ifstream logF(logAt); std::string ln;
-        int logLines = 0;
-        while (std::getline(logF,ln)) { console.println("  "+ln); ++logLines; }
+        // ★줄 수만이 아니라 바이트로도 자른다(2026-12-04 · 리뷰) — 줄바꿈 없이 쏟는 출력(\r 진행 표시 · 한 줄 수 MB)은 「끝 100 줄」 이
+        //   통째로 화면에 찍혔다. 끝 100 줄 · 합 16 KiB 까지만 찍고, 한 줄이 그보다 길면 그 줄의 끝 16 KiB 만(앞은 생략이라 적는다)
+        const size_t kTailLines = 100, kTailBytes = 16 * 1024;
+        std::ifstream logF(logAt, std::ios::binary);
+        std::deque<std::string> tail;
+        size_t tailBytes = 0, logLines = 0;
+        unsigned long long logSize = 0;
+        {
+            std::string cur;
+            bool curCut = false;   // cur 앞부분을 버렸다
+            auto flush = [&](bool partial) {
+                if (partial && cur.empty() && !curCut) return;
+                std::string l = curCut ? "… " + cur : cur;
+                tail.push_back(l);
+                tailBytes += l.size();
+                while (tail.size() > kTailLines || (tailBytes > kTailBytes && tail.size() > 1)) {
+                    tailBytes -= tail.front().size();
+                    tail.pop_front();
+                }
+                ++logLines;
+                cur.clear();
+                curCut = false;
+            };
+            std::vector<char> b(1 << 16);
+            while (logF.read(b.data(), (std::streamsize)b.size()) || logF.gcount() > 0) {
+                const std::streamsize n = logF.gcount();
+                logSize += (unsigned long long)n;
+                for (std::streamsize i = 0; i < n; ++i) {
+                    if (b[(size_t)i] == '\n') { flush(false); continue; }
+                    cur += b[(size_t)i];
+                    if (cur.size() > 2 * kTailBytes) { cur.erase(0, cur.size() - kTailBytes); curCut = true; }
+                }
+                if (!logF) break;
+            }
+            flush(true);
+            if (!tail.empty() && tail.back().size() > kTailBytes) {   // 한 줄이 상한보다 길다 — 끝만
+                tailBytes -= tail.back().size();
+                tail.back() = "… " + tail.back().substr(tail.back().size() - kTailBytes);
+                tailBytes += tail.back().size();
+            }
+        }
+        if (logLines > tail.size() || tailBytes < logSize)
+            console.println("  … 앞 " + std::to_string(logLines - tail.size()) + " 줄 생략(로그 " + std::to_string(logSize) +
+                            " 바이트 가운데 끝 " + std::to_string(tailBytes) + " 바이트 남짓만 찍는다) — 전체: " + logAt);
+        for (const auto& l : tail) console.println("  " + l);
         if (logLines==0) console.println("  (log empty — bat/redirect may have failed)");
         printKept(kept);
+        if (gstop != GmshStop::None)
+            console.println("  · 상한은 gmsh_timeout_s(기본 900 초) · gmsh_log_max_mb(기본 64 MB)로 바꾼다 — 퇴화한 면 · 아주 작은 lc_min 이면 "
+                            "gmsh 가 오래 돌며 로그를 쏟는다");
         return 1;
     }
     console.success("Gmsh done");
@@ -2564,8 +2978,14 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         if (badCount>0) {
             console.header("Polishing bad patches");
             console.keyValue("Bad elements (J<"+[&](){std::ostringstream s;s<<cfg.polishJac;return s.str();}()+")", std::to_string(badCount));
+            std::string polishLimit;
             bool improved = polishMesh(gmshNodes, gmshElems, gmshExe, ar, cfg,
-                                       outDir.string(), stem, console);
+                                       outDir.string(), stem, console, polishLimit);
+            if (!polishLimit.empty()) {   // gmsh 상한(B9) — 덱을 쓰지 않고 멈춘다(이 실행의 임시 파일도 지운다)
+                console.error("[meshfix] polish: " + polishLimit);
+                for (auto& p : {stlPath, geoPath, mshPath, logPath}) { std::error_code ec; fs::remove(p, ec); }
+                return 1;
+            }
             if (improved && cfg.qualityCheck) {
                 console.header("Post-Polish Quality");
                 reportQuality(gmshNodes, gmshElems, cfg.warnMinJac, console);
@@ -2686,7 +3106,8 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     // 12. Splice
     console.info("Writing output: " + cfg.output);
     if (!spliceMesh(cfg.model, cfg.output, cfg.pid,
-                    removeNodes, removeElems, finalNodes, finalElems, fieldEdits, err)) {
+                    removeNodes, removeElems, finalNodes, finalElems, fieldEdits, err,
+                    mfHasInherit ? &mfInherit : nullptr, mfInheritKw)) {
         console.error(err);
         for (auto& p : {stlPath,geoPath,mshPath,logPath}) { std::error_code ec; fs::remove(p,ec); }
         return 1;

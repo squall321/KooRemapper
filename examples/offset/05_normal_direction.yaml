@@ -18,6 +18,8 @@ operations:
     offset_direction: +normal          # Along averaged surface normal direction
                                        # Automatically adapts to surface curvature
 
+    # 솔리드 원천의 ±normal 은 열린 면에서만 정해진다(2026-12-03 — 닫힌 솔리드는 rc 1). 윗면(z = 10)만 골라 그 평균 법선(+z)으로 돌출한다
+    bbox_zmin: 9.9
     # Connection
     connection_mode: tied
 

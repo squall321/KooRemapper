@@ -1261,10 +1261,12 @@ public:
             writePart(out,"PCM_Pos",     PID_PCM_POS,     SID_SOLID_RIGID,MID_RIGID,0);
             writePart(out,"PCM_Neg",     PID_PCM_NEG,     SID_SOLID_RIGID,MID_RIGID,0);
         }
-        if (cfg.mode != "bare" && cfg.mode != "swell") {
+        // ★지은 몸만 PART 를 쓴다(2026-12-03 · B11) — 예전엔 mode 만 보아 no_impactor(dent · side) 덱에도 요소 없는 Impactor ·
+        //   Ground_Plate PART 를 썼다
+        if (!psetImpactor.empty())
             writePart(out,"Impactor",    PID_INDENTER,    SID_SOLID_RIGID,MID_RIGID,0);
+        if (!psetGroundPlate.empty())
             writePart(out,"Ground_Plate",PID_GROUND,      SID_SOLID_RIGID,MID_RIGID,0);
-        }
 
         writeComment(out, "Parts — Jellyroll (per UC)");
         for (int uc = 0; uc < nUC; ++uc) {

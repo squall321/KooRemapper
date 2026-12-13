@@ -17,7 +17,7 @@ Generates `*ELEMENT_SOLID_NURBS_PATCH` into a per-PID include file `<output>_iga
 ## Key references
 
 - [[lsdyna/element#LS-DYNA ELEMENT cards in KooRemapper]]
-- [`IGA.txt`](../../docs/LSDyna/IGA.txt)
+- [`IGA.txt`](../../docs/LSDyna/IGA.txt) (local copy only since 2026-12-05 — not in the repository · THIRD_PARTY_NOTICES §5)
 
 ## From the manual
 

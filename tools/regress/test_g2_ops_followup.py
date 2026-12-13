@@ -204,10 +204,17 @@ def test_squeeze_element_ids(binary):
               "*ELEMENT_SOLID_ORTHO" in txt and "    6001" in txt, txt[-300:])
 
     write(d, "shellonly.k", SHELL_ONLY)
-    rc, out = run(binary, d, "squeeze", "shellonly.k", "sq.yaml", "so")
+    # squeeze 는 솔리드만(2026-12-03 D16 ②) — 셸 파트를 누르라면 rc 1 · 아무것도 안 쓴다
+    rc, out = run(binary, d, "squeeze", "shellonly.k", "sq.yaml", "so1")
+    check("쉘만 있는 덱의 셸 파트를 누르라면 rc=1 「squeeze 는 솔리드만」 · 출력 없음",
+          rc == 1 and "squeeze 는 솔리드만" in out and not os.path.exists(os.path.join(d, "so1.k")), f"rc={rc} {out[-200:]}")
+    # 쓰기 길(빈 *ELEMENT_SOLID 블록을 남기지 않는다)은 덱에 없는 파트를 주어 그대로 본다(없는 파트는 경고하고 건너뛴다)
+    write(d, "sq99.yaml", SQ.replace("pid: 1", "pid: 99"))
+    assert "pid: 99" in open(os.path.join(d, "sq99.yaml")).read()
+    rc, out = run(binary, d, "squeeze", "shellonly.k", "sq99.yaml", "so")
     sop = os.path.join(d, "so.k")
     ok = rc == 0 and os.path.exists(sop)
-    check("쉘만 있는 덱도 rc=0", ok, f"rc={rc} {out[-200:]}")
+    check("쉘만 있는 덱도(누를 솔리드 파트가 덱에 없으면) rc=0", ok, f"rc={rc} {out[-200:]}")
     if ok:
         txt = open(sop, errors="replace").read()
         check("쓸 솔리드가 없으면 빈 *ELEMENT_SOLID 블록을 남기지 않는다",

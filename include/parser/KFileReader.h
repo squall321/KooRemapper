@@ -96,7 +96,7 @@ private:
     // 카드가 몇 줄인지 알 수 없어서, 요소를 읽기 전에 미리 훑어 둔다.
     std::map<int, int> pidHighOrderNodes_;
     // 2차 솔리드 하나 — 코너를 위상 표 자리에, 전체 절점을 `Mesh::solidAllNodes` 에 담는다(정의의 주석 참조).
-    void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all);
+    void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count = 0);
     // *PART·*SECTION_SOLID 만 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
     void prescanPartSections(std::ifstream& file);
     ProgressCallback progressCallback_;
@@ -107,6 +107,10 @@ private:
     bool parseNodeSection(std::ifstream& file);
     bool parseElementSolidSection(std::ifstream& file);
     bool parseElementShellSection(std::ifstream& file);
+    // 옵션 변형 블록(`gridVariantKeyword` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` ·
+    // `*ELEMENT_SHELL_COMPOSITE(_LONG)`) — 카드 줄 수는 정본(`elementCardSpan` · COMPOSITE 는 `compositePlyLine`)이 정하고 요소를 메시에,
+    // 블록 키워드 · 덧카드 원문을 `Mesh::elementVariants` 에 담는다(2026-12-04 · D17)
+    bool parseElementVariantSection(std::ifstream& file);
     bool parsePartSection(std::ifstream& file);
     bool parseMatElasticSection(std::ifstream& file);
     bool parseMatPlasticSection(std::ifstream& file);
@@ -131,6 +135,11 @@ private:
     // Fixed-format parsing (LS-DYNA uses fixed column widths)
     double parseDouble(const std::string& str) const;
     int parseInt(const std::string& str) const;
+    // 같은 뜻(앞뒤 공백을 빼고 std::stod · std::stoi 와 같은 규칙)을 글자 범위에서 힙 없이 — 절점 · 요소 줄마다 부른다(B16 · 2026-12-04)
+    double parseDoubleRange(const char* b, const char* e) const;
+    int parseIntRange(const char* b, const char* e) const;
+    // `parseInt(s.substr(pos, n))` 과 같다(pos 가 길이를 넘으면 substr 처럼 std::out_of_range) — 칸 글자를 베끼지 않는다
+    int parseIntAt(const std::string& s, size_t pos, size_t n) const;
 
     // Report progress
     void reportProgress(std::streampos currentPos);

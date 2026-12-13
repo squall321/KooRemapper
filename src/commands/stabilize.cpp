@@ -3,6 +3,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
@@ -20,10 +21,10 @@
 
 using KooRemapper::ConsoleOutput;
 
+// 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+//   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
 static std::string stab_stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front()=='"' && s.back()=='"') || (s.front()=='\'' && s.back()=='\'')))
-        return s.substr(1, s.size()-2);
-    return s;
+    return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
 static bool stab_hasShellElements(const std::vector<std::string>& lines) {
@@ -416,8 +417,8 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream f(yamlFile);
-    if (!f.is_open()) { console.error("Cannot open: " + yamlFile); return 1; }
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     std::string configDir;
@@ -427,6 +428,11 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     StabilizeConfig cfg;
     cfg.mode = "explicit";
+    // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
+    KooRemapper::YamlKeyGuard keyGuard("stabilize", {"model", "output", "stabilize", "level", "confirm_erosion", "tssfac", "erode",
+        "ihq", "qh", "osu", "inn", "esort_solid", "esort_shell", "bwc", "miter", "irnxx", "wrpang", "orien", "shlthk", "enmass",
+        "islchk", "xpene", "nsbcs", "soft", "sbopt", "depth", "maxpar", "ignore", "bulk_q1", "bulk_q2", "hgen", "rwen", "slnten",
+        "rylen"});
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -436,6 +442,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = kw_trim(tr.substr(0, cp));
+        if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 따옴표를 떼지 않아 stabilize: "explicit" 가 Unknown mode, output: "x.k" 가 '"x.k"' 파일이 됐다
         std::string val = stab_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
         if (val.empty()) continue;

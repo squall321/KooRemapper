@@ -30,16 +30,16 @@ void writeSections_Phase1(std::ostream& out,
     // TSHELL: Electrodes + Electrolyte (ELFORM=1, NIP=3)
     writeSectionTshell(out, SID_SOLID_ELEC, 1, 3);
 
-    // SOLID: Rigid parts (impactor, PCM, ground plate) ELFORM=1
-    writeSectionSolid(out, SID_SOLID_RIGID, 1);
+    // SOLID: Rigid parts (impactor, PCM, ground plate) ELFORM=1 — 강체를 하나도 짓지 않으면 쓰지 않는다(B11)
+    if (batteryHasRigidBody(cfg))
+        writeSectionSolid(out, SID_SOLID_RIGID, 1);
     // SOLID: CuAl composite CC (merge_cc mode, ELFORM=2 fully-integrated)
     writeSectionSolid(out, SID_SOLID_CC, 2);
     // SOLID: Stacked solid electrodes (configurable ELFORM via solid_elform)
     if (cfg.solidElectrode)
         writeSectionSolid(out, SID_SOLID_ELEC_STACK, cfg.solidElform);
 
-    // RIGID section shell (kept for backward-compat, not used)
-    writeSectionShell(out, SID_RIGID, 2, 5.0, 5, 0.8333);
+    // ★SECID 50(옛 강체 셸 섹션 — 어느 PART 도 가리키지 않았다)은 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
 
     // Hourglass for shells and solids
     writeHourglass(out, HGID_SOLID, 6, 0.10);  // Belytschko-Bindeman (SOLID/TSHELL)
@@ -69,9 +69,10 @@ void writeSections_Wound(std::ostream& out, const BatteryConfig& cfg) {
         writeSectionTshell(out, SID_W_TSHELL_ANO, 1, 3);   // Graphite anode
     }
 
-    // Rigid (impactor, ground plate)
-    writeSectionSolid(out, SID_SOLID_RIGID, 1);
-    writeSectionShell(out, SID_RIGID, 2, 5.0, 5, 0.8333);
+    // Rigid (impactor, ground plate, PCM) — 강체를 하나도 짓지 않으면 쓰지 않는다(B11)
+    if (batteryHasRigidBody(cfg))
+        writeSectionSolid(out, SID_SOLID_RIGID, 1);
+    // SECID 50(옛 강체 셸 섹션 — 아무도 안 썼다)은 쓰지 않는다(2026-12-03)
 
     writeHourglass(out, HGID_SOLID, 6, 0.10);
     writeHourglass(out, HGID_SHELL, 4, 0.10);
@@ -277,8 +278,9 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
     writePLP(out, MID_POUCH, cfg.matPouch.rho,
              cfg.matPouch.E, cfg.matPouch.nu, 140.0, LCID_POUCH_STRESS, cfg.matPouch.name.c_str());
 
-    // ── Rigid — MAT_020 (impactor + ground) ───────────────────
-    writeRigid(out, MID_RIGID, 7.85e-9, 210000.0, 0.30, "Rigid_Steel");
+    // ── Rigid — MAT_020 (impactor + ground + PCM) — 강체를 하나도 짓지 않으면 쓰지 않는다(B11) ──
+    if (batteryHasRigidBody(cfg))
+        writeRigid(out, MID_RIGID, 7.85e-9, 210000.0, 0.30, "Rigid_Steel");
 
     // ── Electrolyte ─────────────────────────────────────────────
     if (cfg.airbagFill) {

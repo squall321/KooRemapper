@@ -78,8 +78,8 @@ State integrateHalf(double B, double k0, double L2, int nsteps, std::vector<Stat
 }
 
 bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
-    std::ifstream f(path);
-    if (!f.is_open()) { console.error("Cannot open: " + path); return false; }
+    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + path) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기의 BOM 이 첫 키를 망가뜨린다
     std::string ln;
     while (std::getline(f, ln)) {
@@ -89,7 +89,8 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         size_t cp = t.find(':');
         if (cp == std::string::npos) continue;
         std::string key = trim(t.substr(0, cp));
-        std::string val = trim(yamlStripComment(t.substr(cp + 1)));
+        // 값을 감싼 따옴표는 벗긴다(공통 규칙 — section · surfmesh 와 같다 · 12-02 전엔 따옴표째 경로 · 이름으로 읽었다)
+        std::string val = KooRemapper::yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
         if (val.empty()) continue;
         try {
             if (key == "output") c.output = val;

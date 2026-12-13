@@ -768,7 +768,19 @@ KooRemapper는 **노드 평균 법선(Node-Averaged Normal)** 을 사용하여 �
 
 ## 라이선스
 
-MIT License
+- 이 리포의 코드(KooRemapper · 플랫폼) — MIT License — 원문 [LICENSE](LICENSE)(Copyright (c) 2026 squall321).
+- 제3자 구성 요소 — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 에 목록 · 라이선스 표기 · 원문 자리(`licenses/` · `third_party/tetgen/LICENSE`)를
+  적었다(2026-12-04).
+  - TetGen 1.6.0 — GNU AGPL v3 와 상용의 이중 라이선스 — 배포 리눅스 바이너리(호환 빌드 · `KOOREMAPPER_BUILD_TETGEN=ON`)에 컴파일되어 든다.
+  - Gmsh 4.14.1 — GNU GPL v2 이상(예외 조항 있음) — meshfix 가 부르는 실행 파일로 배포물(Drive `koorm-bin.tar.gz` · `cli.sif`)에 실린다.
+  - 그 밖 — 화면 묶음의 npm 패키지 · SIF 의 바탕 이미지와 apt · pip 패키지.
+  - LS-DYNA 매뉴얼 글(`docs/LSDyna/` — ANSYS 저작 · 원문의 배포 금지 문구)은 2026-12-05 부터 리포에 싣지 않는다 — 로컬에 두고 본다
+    (`.gitignore` · 그 전 커밋에는 들어 있다 · 배포물에는 실린 적이 없다). 소스 주석 · 설명서의 「Vol_I <줄>」 은 그 R16 판 글의 줄 번호다.
+- AGPL 소스 제공 방법 — TetGen 을 넣어 지은 바이너리의 소스는 공개 리포 https://github.com/squall321/KooRemapper 에 있다. TetGen 은 그
+  리포의 `third_party/tetgen/` 에 원본 그대로 들어 있다(TetGen 원본 — http://www.tetgen.org · TetGen README 가 적은 주소). 받은 배포물에
+  맞는 커밋은 Drive 게시판의 같은 판(`dist-<시각>/`)에 실린 `BUILD_INFO.txt` 의 `commit` 줄이다(`remote` 줄이 그 리포 주소) — 운영
+  플랫폼에서는 `/api/health` 의 `revision` 이 같은 값이다. `cli.sif` 는 커밋을 안에 싣지 않는다 — 같은 판의 `BUILD_INFO.txt` 를 본다
+  (게시는 `cli.sif` 안의 바이너리가 그 판의 바이너리와 같을 때만 올린다).
 
 ## 버전
 

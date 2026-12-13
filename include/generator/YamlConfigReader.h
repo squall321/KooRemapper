@@ -77,8 +77,14 @@ public:
      */
     const std::string& getErrorMessage() const { return errorMessage_; }
 
+    /**
+     * 읽다 본 모르는 키(D12 · 2026-12-03 — 경고 한 줄씩 · rc 그대로). readExtended* 가 채운다
+     */
+    const std::vector<std::string>& warnings() const { return warnings_; }
+
 private:
     std::string errorMessage_;
+    std::vector<std::string> warnings_;
     
     // Simple nested map structure for YAML data
     struct YamlNode {
@@ -100,6 +106,9 @@ private:
     
     // Parse YAML content into node tree
     YamlNode parseYaml(const std::string& content);
+
+    // D12 — 나무를 아는 키 표(이 리더가 읽는 자리 그대로)와 견줘 모르는 키를 warnings_ 에 담는다
+    void checkKeys(const YamlNode& node, const std::string& path);
     
     // Parse a single line
     struct ParsedLine {

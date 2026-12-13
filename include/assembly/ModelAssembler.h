@@ -7,6 +7,7 @@
 #include "parser/OutputGuard.h"
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
+#include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -49,6 +50,74 @@ public:
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
+    //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
+    void noteOpFinished(const std::string& label);
+    // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
+    //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
+    //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
+    enum class InheritOp { Refine, Split, Fillet, Convert, ElformUp, ElformDown };
+    std::string inheritBlock(int eid, InheritOp op, const std::string& convertTo = std::string()) const;
+    // 대상 파트(빈 목록이면 모든 파트)의 변형 요소 가운데 그 op 이 물려줄 수 없는 것이 있으면 errorMessage_ · true(거절 · rc 1)
+    bool variantInheritRefused(const std::vector<int>& pids, const std::string& opName, InheritOp op, const std::string& convertTo = std::string());
+    // 부모(eids)가 모두 같은 변형(키워드 · 칸 폭 · 덧카드)인가 — 0: 변형 없음 · 양수: 물려줄 대표 부모 EID · -1: 물려줄 수 없다(why)
+    //   (restack · merge 의 「부모가 모두 같은 키워드 · 덧카드일 때만 물려준다」 · 2026-12-04)
+    int uniformVariantParent(const std::vector<int>& eids, bool hexChildren, std::string& why) const;
+    // 쪼갠 자식(addedElements_ · addedShellElements_ 의 EID) → 부모(변형 요소 · baseMesh_ EID) — 쓰기가 부모의 키워드 · 덧카드째 쓴다
+    std::unordered_map<int, int> addedVariantFrom_;
+    // 자식의 키워드가 부모와 다를 때 그 자식 → 변형 키워드 차례(Mesh::variantKeywords) — fillet 이 변환 옵션 육면체(`_H8TOH20` …)를 나눈 사면체
+    //   자식은 `_TET4TOTET10`(2026-12-04 · δ6a 설계 「권고대로 모두」)
+    std::unordered_map<int, int> addedVariantKw_;
+    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 와 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
+    //   요소 EID → 덱의 그 카드(블록 키워드 · 칸 폭 · Card 1 뒤 줄들). refine 이 쪼갠 자식에 물려줄 때 쓴다(shellOptSourceOf 가 처음 부를 때 짓는다)
+    struct ShellOptSrc {
+        std::string keyword;          // 블록 키워드(대문자 · 접미사 뗌)
+        int fw = 8;                   // 블록의 정수 칸 폭
+        std::vector<size_t> rest;     // Card 1 뒤 줄(rawLines_ 자리) — 두께(Card 2 · 3) · OFFSET(Card 4) · DOF(Card 5)
+        bool thick = false;           // THICKNESS · BETA · MCID — Card 2 가 두께
+        bool midside = false;         // Card 1 에 N5-N8 — Card 3(THIC5-8)이 있다
+        size_t line = 0;              // Card 1 줄(rawLines_ 자리)과 그 글 — 뒤 op 이 rawLines_ 에 줄을 끼우거나 지우면(PIDREF 이관 · matdb …)
+        std::string card1;            //   자리가 밀린다 — 찾을 때 글이 다르면 표를 다시 짓는다(δ8a M8 · 2026-12-05)
+    };
+    std::unordered_map<int, ShellOptSrc> shellOptSrc_;
+    bool shellOptBuilt_ = false;
+    const ShellOptSrc* shellOptSourceOf(int eid);
+    // refine 의 셸 자식 → (부모 EID · 자식 코너의 두께 THIC1-4 — 부모의 두께 칸을 자식 코너 자리에서 보간)
+    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; };
+    std::unordered_map<int, ShellOptChild> addedShellOptFrom_;
+    // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
+    std::vector<int> jacobianVariantSkipped_;
+    bool refuseJacobianVariants();
+    // ★앞 op 이 더한 요소를 뒤 op 이 쪼개 바꿨다 — 그 자리(addedElements_ 차례)를 벡터에서 지우고 그 요소의 곁 표(변형 출처 · 자식 키워드 ·
+    //   2차 전체 절점)도 지운다(δ8a M2 · 2026-12-05). 예전엔 removedElementIds_ 에만 넣어 더한 요소를 쓰는 자리 · 왕복 검증의 기대 셈이 앞 세대를
+    //   그대로 셌다(split→split 솔리드 18 · 두 걸음 14 — rc 0). 그래서 addedElements_ 에는 늘 살아 있는 요소만 있다
+    void eraseAddedElements(std::vector<int> idx);
+    // ★F2-2 — 대상(pids · 비면 모든 파트)에 같은 실행의 앞 처리가 더한 요소(addedKinds 꼴)나 차수를 바꾼 요소(orderKinds 꼴)가 있으면 errorMessage_ ·
+    //   true(rc 1 · 「앞 op · PID · 요소 수 — assemble 을 둘로 나눠 돌리라」). 꼬리표 없는 것(이 처리가 지금 더한 것)은 세지 않는다
+    enum ChainKind : unsigned { CK_HEX = 1, CK_TET = 2, CK_PENTA = 4, CK_TSHELL = 8, CK_QUAD = 16, CK_TRI = 32,
+                                CK_SOLID = 1 | 2 | 4 | 8, CK_SHELL = 16 | 32, CK_ALL = 63 };
+    bool chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds);
+    std::unordered_map<int, std::string> addedBy_;          // 더한 요소 EID → 더한 처리(noteOpFinished)
+    std::unordered_map<int, std::string> orderChangedBy_;   // 차수를 바꾼 주 덱 요소 EID → 바꾼 처리
+    std::string convertOpName_ = "convert";                 // applyTet10Convert 를 부른 처리 이름(elform 의 올림이면 elform)
+    bool convertKeepSection_ = false;                       // true 면 applyTet10Convert 가 섹션 ELFORM 을 정하지 않는다(elform 이 파트마다 정한다 · G1-1)
+    // ★F4-1(사용자 결정 2026-12-09) — 솔리드 차수 올림(hex20 · tet10 · elform 16 · 17 · 23)이 섹션을 그 꼴의 2차 ELFORM 으로 바꿀 파트(pids)에
+    //   그 꼴이 아닌 솔리드(hexTarget 이면 사면체 · 오면체, 아니면 육면체 · 오면체 — 앞 op 이 더한 것 포함 · 두께 셸 뺌)가 남으면 errorMessage_ · true
+    bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
+    // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
+    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
+    // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
+    //   차례)로 옮긴다. copyBlock 이면 원 묶음(키워드 · 제목 · 나머지 칸 그대로 · SECID 만 새 번호)을 사본으로 짓는다(disconnect full 은 PERI 를
+    //   따로 짓는다). 그 섹션을 쓰는 파트가 모두 대상이면 그대로. 사본 · 파트 카드를 못 지으면 errorMessage_ · false
+    //   forceWhy 의 SECID 는 대상 밖 파트가 없어도 옮긴다(disconnect full 이 제자리에서 PERI 로 바꿀 수 없는 섹션 — 값은 글의 까닭 · N3)
+    bool moveToSectionCopies(const std::set<int>& pids, const std::string& opName, bool copyBlock,
+                             const std::map<int, std::string>& forceWhy = std::map<int, std::string>());
+    struct SectionCopy { int secid = 0; int kind = -1; std::vector<std::string> lines; size_t card1 = 0; };
+    std::vector<SectionCopy> sectionCopies_;   // 쓰기가 *END 앞에 그때의 ELFORM(종류별 표)으로 낸다
+    // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
+    //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
+    std::map<int, int> addedPartSections() const;
+    bool setAddedPartSection(int pid, int newSec);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
@@ -56,8 +125,8 @@ public:
     const std::vector<fragment::Map>& mergedMaps() const { return mergedMaps_; }
     // 이 덱(인클루드 닫힘까지 센 커서)의 번호 최대값 — `id_floor` 가 StepForge 조각의 시작 번호로 낸다(요청 때 발행)
     // ★요소는 **모든 족**을 센다(2026-11-07) — 격자(솔리드 · 셸 · 티쉘)에 더해 보 · 이산 · 질량 · 안전띠 · 플롯 요소와 줄 수를
-    //   모르는 변형 · 리더가 안 읽는 솔리드 · 티쉘 옵션 변형(`_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA`)까지
-    //   (`maxAuxElementId_`). 11-07 답신이 StepForge 에 「바닥은 빔 · 이산 · 질량 요소까지 센다」고 했다 —
+    //   모르는 변형까지(`maxAuxElementId_`) — 솔리드 · 티쉘 옵션 변형(`_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA`)은 2026-12-04(D17)
+    //   부터 리더가 담아 `maxElementId_` 가 센다. 11-07 답신이 StepForge 에 「바닥은 빔 · 이산 · 질량 요소까지 센다」고 했다 —
     //   `id_floor` · `cad_solid_merge_to_deck` · `apply_carryover_plan` 이 이 값을 본다. 다른 op 의 새 요소 번호(`maxElementId_`)는 그대로다.
     struct IdMaxima { int node = 0, elem = 0, part = 0, section = 0, material = 0, set = 0; };
     IdMaxima idMaxima() const {
@@ -175,6 +244,7 @@ public:
     int getWarpagePartCount() const { return warpageParts_; }
     void setDynamicRelaxation(bool enabled) { dynamicRelaxation_ = enabled; }
     void setDynainEmbed(bool enabled) { dynainEmbed_ = enabled; }
+    bool isDynainEmbed() const { return dynainEmbed_; }   // 단독 명령이 이번에 쓴 파일(.dynain 이 따로 있나)을 되짚을 때
 
     // Info strings for console output
     std::vector<std::string> infoMessages;
@@ -189,11 +259,22 @@ public:
         std::string text;      // 원문
         std::string grade;
         std::string advice;
+        bool fillet = false;   // fillet 새 파트의 원 PID 를 가리키는 자리(G5 — 「더하기」 뜻 · 보고 글이 다르다)
     };
     const std::vector<PidRefFinding>& getPidRefFindings() const { return pidRefFindings_; }
     // pid_refs: strict(기본) | warn — strict 는 옮기지 못한 참조가 남으면 덱을 쓴 뒤 rc=1 로 끝낸다
     void setPidRefPolicy(const std::string& policy) { pidRefPolicy_ = policy; }
     const std::string& getPidRefPolicy() const { return pidRefPolicy_; }
+    // `--strict-no-write` · YAML `strict_no_write: true`(2026-12-03 D18 — 플래그로만 켠다). pid_refs: strict 에서 못 옮긴 자리가 남으면
+    // 덱 · dynain · IGA 를 하나도 쓰지 않는다(writeOutput 이 거절한다 · 끄면 오늘과 같다 — 덱은 쓰고 rc 1)
+    void setStrictNoWrite(bool on) { strictNoWrite_ = on; }
+    // 켜져 있고 strict 에서 못 옮긴 자리가 남았으면 거절 까닭 한 줄(아니면 빈 문자열). listing 에 덱 머리에 실리던
+    // $ KOOREMAPPER-PIDREF 블록 줄을 담는다 — 부르는 쪽이 콘솔로 낸다(덱을 쓰지 않으니 목록이 갈 자리가 콘솔뿐이다)
+    std::string strictNoWriteRefusal(std::vector<std::string>& listing) const;
+    // `--strict-no-write` 로 멈출 때 — 이 실행의 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · warpage 진단 셋)을 지운다(2026-12-03 ·
+    // D18 사용자 결정 「이번 실행이 쓴 것은 지운다」). 실행 전에 있던 파일(쓰기 직전에 본다)은 지우지 않고 kept 에 담는다 — 덮어쓴 채다.
+    // 진단 셋이 만든 폴더는 지운 뒤 비었으면 지운다(removed 에 「폴더/」 로)
+    void removeMidRunWrites(std::vector<std::string>& removed, std::vector<std::string>& kept);
 
     // 자기 구현으로 덱을 쓰는 경로(단독 merge)도 assemble 과 똑같은 참조 처리를 쓰게 하는 진입점.
     // lines 를 그 자리에서 고치고(옮길 수 있는 참조 이관), 덱 머리에 넣을 $ 블록을 headerBlock 에,
@@ -220,6 +301,20 @@ public:
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·
     // `info --strict` 의 겹침 — 3차 3판 L-09 에서 공개 자리로)
     static std::map<int, std::vector<size_t>> sectionDefinitionLines(const std::vector<std::string>& lines);
+
+    // ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 번들 섹션의 차수 검사. 단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다.
+    //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
+    static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
+                                     std::string& keyword, int& elform);
+    // 섹션 키워드 · ELFORM 의 종류(0 솔리드 · 1 셸 · -1 그 밖)와 차수(2 · 1 · 모름 0 — 사용자 정의 101 ~ 105 · 셸 201 · 두께 셸 · 옵션 섹션)
+    static int matswapSectionOrder(const std::string& keyword, int elform, int& kind);
+    // 파트의 그 종류 요소를 꼴 이름별로(2차 · 1차) 센다 — order(eid) 가 2 · 1 이면 그 차수(같은 실행의 앞 op 이 바꾼 차수 · 0 이면 메시대로),
+    //   skip(eid) 이면 세지 않는다(앞 op 이 지운 요소)
+    struct OrderTally { std::map<std::string, size_t> second, first; };
+    static void matswapTallyMesh(const Mesh& m, int pid, int kind, OrderTally& t,
+                                 const std::function<int(int)>& order = {}, const std::function<bool(int)>& skip = {});
+    // 번들 차수와 다른 파트가 있으면 rc 1 글(없으면 빈 글) — 2차 요소가 든 파트에 1차 ELFORM · 1차 요소만 든 파트에 2차 ELFORM
+    static std::string matswapOrderRefusal(const std::map<int, OrderTally>& tallies, int elform, int bundleOrder);
 
 private:
     struct AddedNode { int id; double x, y, z; };
@@ -252,6 +347,12 @@ private:
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)
     std::vector<std::string> midRunWritten_;         // 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · 진단 셋) — 뒤에 멈추면 말에 적는다
     std::string midRunLeftover() const;              // 「앞서 쓴 곁 파일은 남았다: …」(없으면 빈 글자)
+    // 곁 파일을 쓰기 **직전**에 부른다 — 이 실행에서 처음 쓰는 자리면 지금 있는지 적는다(있었으면 removeMidRunWrites 가 지우지 않는다)
+    void noteMidRunTarget(const std::string& path);
+    std::set<std::string> midRunNoted_;              // 있는지 이미 적은 자리
+    std::set<std::string> midRunPreExisting_;        // 실행 전부터 있던 곁 파일(링크면 링크 자체 · 절대 정규화 경로)
+    std::map<std::string, std::string> midRunLinkTargets_;   // 실행 전에 끊긴 링크였던 자리 → 그 링크가 가리키는(이 실행이 만들) 파일
+    std::vector<std::string> midRunCreatedDirs_;     // 진단 셋이 만든 폴더(얕은 것부터)
     bool flattenIncludes_ = false;
     std::vector<output_guard::Input> guardInputs_;   // 읽은 파일(모델 · 인클루드 · 다른 입력) — writeOutput 의 쓰기 관문이 본다
     std::vector<std::string> plannedWrites_;         // 덱 말고 부르는 쪽이 이 실행에서 쓸 곁 파일(대응표 · 보고)
@@ -267,6 +368,13 @@ private:
     // Tracking changes
     std::set<int> removedNodeIds_;
     std::set<int> removedElementIds_;
+    // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
+    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
+    // ★split · fillet(야코비안 고침)이 지운 부모를 가리키는 카드(사용자 결정 Q1 · 2026-12-12 — refine · meshfix · 이월 적용의 K3 와 다른 규칙) — 정본
+    //   idrefs 의 목록 갈래(*SET_SOLID · *SET_SHELL · *SET_TSHELL · *SET_BEAM 의 멤버)는 부모 자리에 자식 번호들을 넣고, 요소 하나를 가리키는 칸(이력 ·
+    //   죽임 · 초기 응력) · 칸 뜻을 단정하지 못한 블록 · 인클루드 안의 카드 · 자식 없이 지운 부모를 가리키는 카드가 있으면 errorMessage_ 에 목록을 채우고
+    //   true(rc 1 · 아무것도 고치지 않는다). childrenOf — 지운 부모 EID → 자식 EID(지은 차례) · tshellParents — 두께 셸이던 부모(그 밖은 솔리드)
+    bool remapRefsToChildren(const std::map<int, std::vector<int>>& childrenOf, const std::set<int>& tshellParents, const std::string& opName);
     std::vector<AddedNode> addedNodes_;
     std::vector<AddedElement> addedElements_;
     std::vector<AddedShellElement> addedShellElements_;
@@ -289,8 +397,8 @@ private:
     int maxSectionId_;
     int maxMaterialId_;
     int maxSetId_;       // max *SET_* ID across all set types (SEGMENT, NODE, PART, etc.)
-    // 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드(보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형 · 리더가 안 읽는
-    // 솔리드 · 티쉘 옵션 변형 — `gridReaderReadsKeyword`)의 EID 최대값 —
+    // 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드(보 · 이산 · 질량 · 안전띠 · 플롯 · 줄 수를 모르는 변형 — `gridReaderReadsKeyword` ·
+    // 옵션 변형은 2026-12-04(D17) 부터 리더가 담는다)의 EID 최대값 —
     // 주 덱과 인클루드 닫힘(`nonGridElementMaxId`). `idMaxima()` 의 바닥에만 든다(새 요소 번호 커서는 `maxElementId_`).
     int maxAuxElementId_ = 0;
 
@@ -358,6 +466,7 @@ private:
     std::map<std::pair<int,int>, int> edgeMidNodeMap_;   // sorted(nA,nB) → midNodeId (persists across calls)
     std::map<int, int> solidSectionElforms_;     // SECID → target ELFORM for *SECTION_SOLID
     std::map<int, int> shellSectionElforms_;     // SECID → target ELFORM for *SECTION_SHELL
+    std::map<int, int> tshellSectionElforms_;    // SECID → target ELFORM for *SECTION_TSHELL(elform 숫자 1 · 2 · 3 · 5 · 6 · 7 — G1-2)
     int tet10Elform_;                             // legacy (unused, kept for compat)
 
     // Refine dedup maps
@@ -369,6 +478,20 @@ private:
 
     // Disconnect: element connectivity rewrite (CZM/MEFEM modes)
     std::map<int, std::array<int,8>> modifiedElementNodes_;  // solid elemId → new nodeIds
+    // 2차 솔리드(20 절점 육면체 · 10 절점 사면체)의 새 **전체 절점**(덱 차례 — 코너 + 중간절점) — disconnect 가 붙은 면의 중간절점까지
+    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」). 쓰기는 Card 1 을 두고 절점 줄만 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
+    std::map<int, std::vector<int>> modifiedSolidAllNodes_;
+    // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
+    //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
+    std::set<int> orthoRewritten_;
+    // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
+    std::unordered_map<int, Vector3D> orthoSnapshot() const;
+    // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
+    bool applySqueezeImpl(const SqueezeOperation& op, double E, double nu);
+    bool applyIndentImpl(const IndentOperation& op, double E, double nu);
+    void rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName);
+    bool applyBendImpl(const BendOperation& op, double E, double nu, const std::string& configDir);
+    bool applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir);
     std::map<int, std::array<int,4>> modifiedShellElementNodes_;  // shell elemId → new nodeIds
     std::set<int> periSectionIds_;  // Section IDs to convert to *SECTION_SOLID_PERI
 
@@ -444,10 +567,30 @@ private:
     // 같은 스캐너를 인클루드 파일마다 돌린 최대값(인클루드가 없으면 0) — op 안에서 따로 세는 지역 커서용.
     // 이 실행이 덧붙인 덱(`addedDecks_`)도 센다(2026-11-08).
     int inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
+    // 같은 스캐너를 같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — offset 의 tied 세트 · 접촉, restack 의 세트 …)에 돌린 최대값(없으면 0 ·
+    //   δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 지역 번호 커서가 그 카드의 번호를 다시 내지 않게
+    int addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
     // 덱 머리에 넣을 $ KOOREMAPPER-PIDREF 블록(발견이 없으면 빈 문자열)
     std::string buildPidRefHeaderBlock() const;
     std::vector<PidRefFinding> pidRefFindings_;
     std::string pidRefPolicy_ = "strict";
+    bool strictNoWrite_ = false;   // `--strict-no-write` — strictNoWriteRefusal
+    // offset 다층(material_cards)의 둘째 층부터 — 첫 층이 정한 방향을 물려받는다(원천이 앞 층의 닫힌 솔리드라 ±normal 의 평균이
+    //   정해지지 않는다 · 2026-12-03). lastOffsetDir_ 은 applyOffset 이 마지막으로 쓴 방향
+    bool inheritOffsetDir_ = false;
+    Vector3D lastOffsetDir_;
+    // offset 이 마지막으로 돌출한 층의 윗면(원천 면 차례 · 감김 그대로 — 2026-12-04 · 리뷰 9). 다층(material_cards)의 둘째 층부터는
+    //   앞 층 솔리드의 바깥면을 다시 45° 로 거르지 않고 이 면에서 돌출한다(num_layers 와 같은 뜻 · 설명서 §22)
+    std::vector<ShellElement> offsetTopSurface_;
+    // ★2차 offset(2026-12-04 · 사용자 결정 「중간절점까지 잇는다」) — 원천이 20 절점 육면체(`_H20` · ELFORM 23 …)면 돋는 층도 20 절점으로
+    //   짓고 붙는 면의 중간절점을 나눠 쓴다. 모서리(코너 번호 짝) → 중간절점: 원천 2차 솔리드의 모서리와 지은 층의 모서리(다층의 다음 층이
+    //   아랫면 중간절점을 여기서 찾는다). offsetSecondOrder_ 는 앞 층이 2차로 지어졌나(다층 material_cards)
+    std::map<std::pair<int, int>, int> offsetEdgeMid_;
+    bool offsetSecondOrder_ = false;
+    // 지은 2차 솔리드 — addedElements_ 의 EID → 덱 차례 전체 절점(20). 쓰기가 두 줄 꼴(EID PID / N1-N10 / N11-N20)로 쓴다
+    std::map<int, std::vector<int>> addedSolidAllNodes_;
+    std::map<int, Vector3D> offsetTopNormals_;    // 그 윗면 절점이 물려받을 국소 법선(앞 층이 국소 법선으로 돌출했을 때)
+    std::map<int, Vector3D> lastSourceNormals_;   // 이번 국소 법선 돌출이 원천 절점에 쓴 법선(면 감김 쪽)
 
     // Restack helpers
     int detectExtrusionAxis(const std::vector<const Element*>& elems) const;
@@ -468,21 +611,30 @@ private:
 
     // Warpage helpers
     bool validateWarpageOperation(const WarpageOperation& op, const std::string& configDir);
-    void calculateWarpagePrestress(const WarpageOperation& op,
+    // 초기 응력(prestress 모드) — 이 처리의 요소 결과를 results 에 담는다(솔리드는 중면에서 잰 z · 셸은 T = ±1 · B17).
+    //   셸 두께를 *SECTION_SHELL 에서 못 찾으면 false + errorMessage_
+    bool calculateWarpagePrestress(const WarpageOperation& op,
                                    const class WarpageGrid& grid,
                                    double dataBboxXmin, double dataBboxXmax,
                                    double dataBboxYmin, double dataBboxYmax,
                                    double unitScale,
                                    int axis1, int axis2, int deflAxis,
-                                   double E, double nu);
+                                   double E, double nu,
+                                   std::vector<ElementResult>& results);
     double getUnitScale(const std::string& unit) const;
     void parseAxes(const std::string& plane,
                   const std::string& deflAxis,
                   int& axis1, int& axis2, int& deflection) const;
-    double getElementThickness(const Element& elem) const;
     void validateWarpageResults(const WarpageOperation& op, const class WarpageGrid& grid) const;
     void exportStressDistribution(const std::string& filename) const;
     Vector3D getNodePosition(int nid) const;
+    // ★지금 자리(δ8a M7 · 2026-12-05) — 더한 절점은 addedNodes_(앞 op 의 옮김은 제자리에 적는다 · 쓰기도 그것을 쓴다), 주 덱 절점은
+    //   modifiedNodePositions_(앞 op 이 옮겼으면) → 원 자리. 자리를 읽는 op 은 모두 이것으로 읽는다 — 예전엔 여러 op 이 주 덱 원 자리만 읽어
+    //   앞 op 의 옮김이 사라지거나(squeeze→squeeze · rc 0) 새 절점이 옛 자리에 지어졌다(fillet → split · refine · convert · disconnect).
+    //   없는 번호면 false
+    bool curNodePos(int nid, Vector3D& p) const;
+    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
+    mutable size_t addedNodeIdxSeen_ = 0;
 
     /** 만든 HEX8 이 뒤집혔으면 **상·하 절점을 맞바꿔** 바로 세운다.
      *
@@ -493,16 +645,37 @@ private:
      * 무엇이든 결과가 바로 선다. 0-3 과 4-7 을 맞바꾸면 기하는 그대로이고 부호만 뒤집힌다
      * (TRIA3 축퇴 패턴 `n3==n2, n7==n6` 도 보존된다). */
     void uprightHex(AddedElement& elem);
-    double getShellThickness(int pid) const;
 
     // Post-fillet Laplacian smoothing: relax interior nodes
     void laplacianSmoothInterior(const std::vector<int>& pids, int iterations);
 
     // Post-fillet Jacobian fix: split negative-J HEX8 → TET4 or remove
-    void fixNegativeJacobianElements(const std::vector<int>& pids);
+    // 거절(강체 · *PART_INERTIA 파트의 새 파트 · 원 *PART 를 못 찾음)이면 errorMessage_ · false
+    bool fixNegativeJacobianElements(const std::vector<int>& pids);
+    // ★fillet 이 변환 옵션 육면체(`_H8TOH20` · `_H8TOH27` · `_H8TOH64`)를 나눈 사면체 자식(`_TET4TOTET10`)을 새 파트 · 섹션으로 옮긴다
+    //   (2026-12-05 · 사용자 결정 「새 파트 · 섹션으로 옮긴다」 · 번호 「가장 큰 번호 다음 · <원 제목>_TET10」) — 원 PID 마다 새 PID · SECID(덱에서
+    //   가장 큰 번호 다음) · ELFORM 17 섹션(원 섹션 Card 1 사본) · *PART 는 원 블록 사본(제목 뒤 _TET10 · PID · SECID 만 새 번호). 원 파트가
+    //   강체 · *PART_INERTIA 면 rc 1(사용자 결정 F2-1). tetIds — 이번 고침이 지은 사면체 EID
+    bool moveFilletTetsToNewParts(const std::vector<int>& tetIds);
+    std::map<int, std::pair<int, int>> filletTet10Part_;
+    // ★G5(2026-12-05 · 사용자 결정 (라)) — 사면체 자식을 옮긴 원 PID 를 가리키는 카드에 새 PID 를 「더한다」: 파트 세트(LIST · COLUMN)에 더하고, 접촉
+    //   Card 1 의 파트 직접 지정(STYP 3)은 {원 PID, 새 PID} 의 새 파트 세트로(STYP 2), 그 밖의 직접 참조 · *INCLUDE 는 $ KOOREMAPPER-PIDREF 에
+    //   적어 pid_refs(strict 기본)면 덱을 쓴 뒤 rc 1. restack · merge 의 규칙(migrateDeadReferences · scanDeadReferences)과 글 · 동작은 따로다
+    void filletPidRefs(const std::map<int, int>& origToNew);   // 원 PID → (새 PID · 새 SECID) — 한 실행의 fillet 여럿이 같은 새 파트를 다시 쓴다
 
     // Offset operation helpers
     void extractSourceSurface(int sourcePid, std::vector<ShellElement>& surfaceShells);
+    // 솔리드(부피 요소) 원천의 바깥면 가운데 바깥 법선이 dir 과 같은 쪽(45° 안)인 면만 남긴다(D13). 셸 · 표면 원천 면은 그대로 둔다.
+    // 솔리드 면이 있는데 하나도 안 골라지면 false + errorMessage_. fromAverageNormal — dir 이 ±normal 의 평균 법선이면 솔리드 바깥면이
+    // 닫혀 그 평균이 정해지지 않을 때(면적 가중 바깥 법선 합 / 면적 합 < 1e-3) false + errorMessage_(2026-12-03 · D13 사용자 결정)
+    // 이번 offset 돌출의 윗면을 offsetTopSurface_ 에(다층의 다음 층 원천 · 2026-12-04)
+    void rememberOffsetTop(const std::vector<ShellElement>& source, const std::vector<AddedElement>& made);
+    // 2차 offset — 원천 파트가 2차 솔리드면 그 모서리 중간절점을 offsetEdgeMid_ 에 담고 true(20 절점 육면체가 아니거나 1차와 섞였으면
+    // errorMessage_ 와 함께 false · 2차가 아니면 secondOrder = false) · 지은 HEX8 을 20 절점으로(addedSolidAllNodes_)
+    bool offsetSecondOrderSource(int sourcePid, bool& secondOrder);
+    void offsetMakeSecondOrder(const std::vector<AddedElement>& made, const std::vector<ShellElement>& source);
+    std::map<int, Vector3D> offsetNodeNormals(const std::vector<ShellElement>& surface, bool fromLayerTop);
+    bool selectSolidFacesAlong(int sourcePid, std::vector<ShellElement>& surface, const Vector3D& dir, bool fromAverageNormal);
     Vector3D parseOffsetDirection(const std::string& direction,
                                   const std::vector<ShellElement>& surface);
     void extrudeToSolid(const std::vector<ShellElement>& surface,
@@ -559,7 +732,7 @@ private:
     int getNextMaterialId();
     void insertMaterialCard(const std::string& materialCard, int actualMid);
     void createPartKeyword(int pid, int secid, int mid, const std::string& title);
-    void createSectionSolid(int secid);
+    void createSectionSolid(int secid, int elform = 1);
     void createSectionTShell(int secid, int elform);
     void createSectionShell(int secid, double thickness);
     std::string formatPartBlock(int pid, int secid, int mid, const std::string& title);
@@ -629,6 +802,25 @@ private:
 // 강건성 원칙은 `validation/ReferenceIntegrity.h` 의 것과 같다 — 칸 뜻이 확실한 카드만 보고,
 // 애매하면 `notChecked` 로 세고, ID 0 은 dangling 이 아니며, `*INCLUDE` 가 있으면 단정하지 않는다.
 ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines);
+
+// ★격자 요소 카드(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)를 카드마다 한 번 — 정본 걸음(`ecBuildIndex` 와 같은 걸음)의
+//   공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 카드 경계는 `elementCardSpan`(2차 절점 수는 그 줄의 *PART ·
+//   *SECTION_SOLID)과 COMPOSITE 층 카드(`compositePlyLine`)가 정한다 — 부르는 쪽이 토큰 · 줄을 직접 세지 않는다(예전엔 cnrb2spring ·
+//   단독 merge · hfdamp · cclip 이 저마다 세어 COMPOSITE 를 거절하거나 층 줄 · ORTHO 방향 줄 · 2차 절점 줄을 요소로 읽었다).
+//   줄 수를 확정할 수 없는 블록(모르는 옵션 · COMPOSITE 를 쌓은 꼴)은 데이터 줄마다 `onOpaque(줄, 키워드)`
+struct ElementCardView {
+    size_t line = 0;                              // Card 1 의 줄(lines 안 0-기반)
+    const std::vector<size_t>* own = nullptr;     // 카드가 가진 데이터 줄 — Card 1 · 절점 줄 · 덧카드(COMPOSITE 는 층 줄)
+    int eid = 0, pid = 0;
+    ElemFamily family = ElemFamily::NONE;
+    const std::string* keyword = nullptr;         // 블록 키워드(대문자 · 접미사 뗌)
+    bool composite = false;                       // COMPOSITE 계열 — own 의 둘째 줄부터가 층 카드
+    bool compositeLong = false;                   // `_COMPOSITE_LONG` — 층 카드 하나에 층 하나(`compositePlies`)
+    int fw = 8;                                   // 그 블록의 정수 칸 폭
+    std::vector<int> nodes;                       // 절점 칸의 0 이 아닌 번호(덱 차례 — 2차 솔리드는 중간절점까지 · 셸은 N5-N8 까지)
+};
+void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
+                        const std::function<void(size_t, const std::string&)>& onOpaque = {});
 
 // ★절점 · 요소 번호를 두 번 정의했나(2026-11-08 · 사용자 결정) — 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 **같은 종류끼리** 본다.
 //   리더(`KFileReader` → `Mesh::addNode` · `addElement` 의 `map[id] =`)는 같은 번호를 뒤 정의로 덮어 앞 정의를 **말없이** 잃는다 —

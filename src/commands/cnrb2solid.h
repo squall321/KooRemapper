@@ -1,5 +1,6 @@
 #pragma once
 #include "cli/ConsoleOutput.h"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -31,10 +32,12 @@ struct Cnrb2SolidConfig {
 
 // Returns number of CNRBs converted, or -1 on error.
 // `maxContactId` — 덱(과 인클루드)의 기존 `*CONTACT_*_ID` CID 최대값. 새 tied 접촉의 CID 를 그 위로 낸다.
+// `curPos` — 비지 않으면 줄에서 읽은 절점 자리 대신 이 자리(같은 assemble 의 앞 op 이 옮긴 자리 · δ8a M15)를 쓴다. 단독 명령은 비운다
 int cnrb2solid_convert(std::vector<std::string>& lines,
                        const Cnrb2SolidConfig& cfg,
                        int& maxNodeId, int& maxElemId,
                        int& maxSecId,  int& maxMatId,
                        int& maxSetId,  int& maxPartId,
                        int& maxContactId,
-                       KooRemapper::ConsoleOutput& console);
+                       KooRemapper::ConsoleOutput& console,
+                       const std::function<bool(int, double&, double&, double&)>& curPos = {});

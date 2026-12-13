@@ -335,7 +335,7 @@ _CORE_JOB_FIELDS = {
     "input_file_ids": "입력 파일 id 목록(비어 있을 수 있다).",
     "output_file_ids": "산출 파일 id 목록 — 이름 · meta 는 get_job_outputs.",
     "error_summary": "실패 까닭 요약(없으면 null).",
-    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점을 가리킨다 등(없으면 null).",
+    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다 등(없으면 null).",
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
@@ -811,7 +811,7 @@ async def get_job(
     반환: id · session_id · operation · args · resolved_cmd · status(queued · running · succeeded · failed · canceled) ·
     progress(0~100) · exit_code · input_file_ids · output_file_ids · error_summary · warnings · created_at · started_at ·
     finished_at · external.
-    · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점을 가리킨다는 경고 등이다(막지 않고
+    · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킨다는 경고 등이다(막지 않고
       남긴다 · LS-DYNA 는 키워드 단계에서 멈춘다).
     · `external` — 외부 잡(stcx 제출 · 후처리 예약)의 요약 `{kind, cluster_state, ontology: {state, why?}}`(경로 · 토큰은 가린 꼴),
       로컬 잡은 null. 반입된 리포트는 `find_reports(external_job_key='stcx:<Slurm 잡 id>')` 로 찾는다. 매니페스트가 이미지 출처를
@@ -1127,7 +1127,7 @@ _O_SESSION_JOB = _shape("SessionJobRow", {
     "input_file_ids": "입력 세션 파일 id 목록.",
     "output_file_ids": "산출 세션 파일 id 목록 — 내용은 get_job_outputs · download_result.",
     "error_summary": "실패 요약 글(없으면 null).",
-    "warnings": "입력 덱 경고 글 목록(정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점을 가리킴 등 — 없으면 null).",
+    "warnings": "입력 덱 경고 글 목록(정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킴 등 — 없으면 null).",
     "created_at": "만든 시각(ISO 8601) — 목록은 이것의 내림차순.",
     "started_at": "시작 시각(없으면 null).",
     "finished_at": "끝난 시각(없으면 null).",

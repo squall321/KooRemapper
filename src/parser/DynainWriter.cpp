@@ -77,23 +77,27 @@ bool DynainWriter::writeFile(
     for (const auto& result : results.elementResults) {
         if (!result.isValid || !results.hasMaterial) continue;
 
-        // Card 1 — 매뉴얼 그대로 I10×8(규칙은 InitialStressCard.h)
+        // Card 1 — 매뉴얼 그대로 I10×8(규칙은 InitialStressCard.h). 적분점마다 쓴 요소(ipStress)는 NINT = 그 수(2026-12-03)
+        const size_t nint = result.ipStress.empty() ? 1 : result.ipStress.size();
         if (firstElement) buffer << initial_stress::card1Comment() << "\n";
-        buffer << initial_stress::card1(result.elementId) << "\n";
+        buffer << initial_stress::card1(result.elementId, static_cast<int>(nint)) << "\n";
 
-        // Card 2: sigxx, sigyy, sigzz, sigxy, sigyz, sigxz, eps
+        // Card 2: sigxx, sigyy, sigzz, sigxy, sigyz, sigxz, eps — 적분점마다 한 장
         if (firstElement) {
             buffer << "$#  sigxx     sigyy     sigzz     sigxy     sigyz     sigxz       eps\n";
             firstElement = false;
         }
-        buffer << std::setw(10) << result.stress.xx
-               << std::setw(10) << result.stress.yy
-               << std::setw(10) << result.stress.zz
-               << std::setw(10) << result.stress.xy
-               << std::setw(10) << result.stress.yz
-               << std::setw(10) << result.stress.xz
-               << std::setw(10) << 0.0
-               << "\n";
+        for (size_t k = 0; k < nint; ++k) {
+            const StressTensor& t = result.ipStress.empty() ? result.stress : result.ipStress[k];
+            buffer << std::setw(10) << t.xx
+                   << std::setw(10) << t.yy
+                   << std::setw(10) << t.zz
+                   << std::setw(10) << t.xy
+                   << std::setw(10) << t.yz
+                   << std::setw(10) << t.xz
+                   << std::setw(10) << 0.0
+                   << "\n";
+        }
     }
 
     buffer << "*END\n";

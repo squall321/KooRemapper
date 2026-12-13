@@ -105,7 +105,27 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 남은 예외: map 의 bent/flat/output 은 아직 작업 폴더 기준이다\n";
     os << "  - 단독 op 명령은 operations 항목이 2개 이상인 YAML 을 거절하고 종료 코드 1 (assemble 로 실행할 것)\n";
     os << "  - 값 뒤 '# 주석' 은 떼어내고 값을 감싼 따옴표도 벗긴다. 따옴표 안의 '#' 는 값으로 남는다\n";
-    os << "  - YAML 들여쓰기에 탭은 못 쓴다 — [ERROR] + 종료 코드 1 (파일 전체 검사. '|' 블록 안 줄도 공백)\n";
+    os << "    (작은따옴표 안 '' · 큰따옴표 안 \\\" 는 따옴표를 닫지 않는다 — ['it''s #1'] 의 ' #1' 도 값)\n";
+    os << "  - 여러 줄로 접힌 값은 YAML 대로 이어 읽는다(2026-12-04 — PyYAML 기본 폭 80): 흐름 목록 [a,⏎ b] · 더 깊이 들여쓴 평문 이어짐 ·\n";
+    os << "    끝 '\\' 로 이은 큰따옴표 · 접힌 작은따옴표. 카드 키(material_card …)가 아닌 블록 값('notes: |') 안의 줄은 키로 읽지 않는다.\n";
+    os << "    이을 수 없는 꼴(닫히지 않은 따옴표 · 괄호, 이어짐 줄의 ': ', 대시 뒤 탭)은 [ERROR] 「YAML N번째 줄: …」 + 종료 코드 1\n";
+    os << "  - 큰따옴표 안 역슬래시는 YAML 이스케이프(\\n \\t \\b \\uXXXX …)로 푼다 — YAML 에 없는 이스케이프(\\d · 16진이 모자란 \\U)는\n";
+    os << "    그대로 둔다. 경로 · 이름 · 제목 · 키워드 값에 풀린 제어 문자(줄바꿈 · 탭 …)가 들면 종료 코드 1 — Windows 경로는 작은따옴표로\n";
+    os << "  - 참 · 거짓 값은 true/false · yes/no · on/off · 1/0(대소문자 무관 — dynain_embed · flatten_includes · strict_no_write …).\n";
+    os << "    그 밖의 값은 종료 코드 1(단독 op 의 dynain_embed 도 — 2026-12-04). 단독 op 의 flatten_includes 만 경고 뒤 거짓\n";
+    os << "  - target_pid · target_pids: all · N · N-M · [N, …](따옴표 칸 '2' 도). 못 읽는 값 · 빈 목록 [] · 둘 함께는 종료 코드 1\n";
+    os << "  - assemble · 단독 op(wrap · restack · indent · offset …) 설정의 수 칸은 값 전체가 수여야 한다 — 정수 칸은 정수 전체 ·\n";
+    os << "    실수 칸은 유한한 실수 전체(따옴표 · 뒤 주석은 그대로).\n";
+    os << "    「5,0」 · 「10abc」 · 정수 칸의 「1.5」 는 「<키> 를 수로 읽지 못했다」 + 종료 코드 1(2026-12-12 — 전엔 앞머리 수만 읽거나 버렸다)\n";
+    os << "  - 수 목록 칸(load · boundary · rbe 의 direction 셋 · curve 항목 · wrap center · indent points 항목 둘)은 괄호 목록 꼴 [a, b(, c)] —\n";
+    os << "    괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다」 + 종료 코드 1(2026-12-13 — 전엔 말없이 버렸다).\n";
+    os << "    YAML null(빈 값 key: · ~ · null)도 수 칸과 같이 종료 코드 1 — 주지 않으려면 키를 뺀다(2026-12-13)\n";
+    os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
+    os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
+    os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";
+    os << "  - YAML 들여쓰기에 탭은 못 쓴다 — [ERROR] + 종료 코드 1 (파일 전체 검사. '|' 블록 안 줄도 공백).\n";
+    os << "    목록 대시 뒤에는 빈칸만(대시와 값 사이의 탭 '-<TAB>값' · '- <TAB>값' 은 종료 코드 1 — PyYAML 도 거절)\n";
+    os << "    쌍점 뒤 · 값 뒤에도 빈칸만('c:<TAB>2' · '- x<TAB>' · 'c: 2<TAB># 메모' 는 종료 코드 1 — PyYAML 도 거절 · 2026-12-04)\n";
     os << "    예외: 되감을 수 없는 입력(파이프·프로세스 치환·/dev/stdin)에는 이 검사가 없다\n";
     os << "  - 파일 앞 UTF-8 BOM 은 무시한다 (윈도우 편집기가 붙여도 그대로 돈다)\n";
     os << "  - 덱을 고쳐 쓰는 op 은 주 덱만 고친다. 대상(파트·재질·CNRB·지울 카드)이 *INCLUDE 안에만 있으면 종료 코드 1 로\n";
@@ -120,6 +140,9 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    잘렸다고 말한다). 바로 쓰는 op 의 그 파일은 잘렸을 수 있다. op 이 [WARN] 으로 견디는 임시 쓰기(map 의 앞처리 평판)는\n";
     os << "    종료 코드를 바꾸지 않는다(2026-11-08)\n";
     os << "  - restack·merge 는 비운 PID 를 가리키던 자리를 옮기고, 못 옮기면 rc=1 (pid_refs: warn 으로 끌 수 있다)\n";
+    os << "    --strict-no-write(YAML strict_no_write: true)를 주면 그때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다\n";
+    os << "    (restack · merge · assemble · cnrb2spring · 2026-12-03 — 없으면 덱은 쓰고 rc=1). 이 넷의 모르는 플래그(오타)는\n";
+    os << "    「Unknown option: X」 + 종료 코드 1(2026-12-04)\n";
     os << "  - 실패하면 [ERROR] 줄을 찍고 종료 코드 1\n";
     os << "  - SIF 안 경로: /opt/kooremapper/bin/KooRemapper, 번들 재질 DB /opt/kooremapper/materials/material_db.json\n";
 }

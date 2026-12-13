@@ -64,11 +64,10 @@ namespace {
 // 작은 보조
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::string stripQuotes(const std::string& s) {
-    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                          (s.front() == '\'' && s.back() == '\'')))
-        return s.substr(1, s.size() - 2);
-    return s;
+// YAML 값 하나 — 주석을 떼고(따옴표 안 ' #' 은 값) 감싼 따옴표를 벗긴다(공통 규칙 · util/YamlComment.h).
+// 예전엔 줄 전체에서 주석을 먼저 떼고 따옴표만 벗겨, 따옴표가 값 맨 앞이 아니라 따옴표 안 ' #' 을 주석으로 봤다(2026-12-02)
+std::string yamlValue(const std::string& s) {
+    return KooRemapper::yamlDecodeQuotedScalar(trim(KooRemapper::yamlStripComment(s)));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -223,6 +222,8 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
     int cardRemaining = 0, cardLineIdx = 0;
     std::vector<std::string> card1;
     bool elemOpaque = false;
+    bool elemComposite = false;   // COMPOSITE 계열 — Card 1 뒤 층 카드(`compositePlyLine`)가 이어진다(D17 · 2026-12-04)
+    bool compositeCard1 = false;  // 그 블록에서 Card 1 을 읽었다(첫 데이터 줄은 늘 Card 1)
     // 보·질량·이산 족 — 공용 판정기의 **별도 축**이 칸 자리를 안다(헤더의 인용 참조).
     KooRemapper::AuxElementCard aux;
     int auxRemaining = 0, auxLineIdx = 0;
@@ -271,7 +272,11 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
             }
             if (starts(kw, "*ELEMENT")) {
                 info = KooRemapper::parseElementKeyword(line);
-                elemOpaque = (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
+                // COMPOSITE(쌓지 않은 꼴)는 리더 · 색인과 같은 층 카드 규칙으로 읽는다 — Card 1 의 N1-N8 만 절점이다(층 카드는 MID · 두께 ·
+                //   각). 예전엔 모르는 변형으로 보아 줄의 정수를 다 절점으로 세어(PID · MID 까지) 되읽기가 「요소 참조 미정의」 로 멈췄다
+                elemComposite = info.dataDependent && KooRemapper::gridVariantKeyword(line);
+                compositeCard1 = false;
+                elemOpaque = !elemComposite && (info.family == KooRemapper::ElemFamily::NONE || !info.supported);
                 aux = elemOpaque ? KooRemapper::auxElementCard(line) : KooRemapper::AuxElementCard();
                 auxRemaining = 0;
                 mode = Mode::ELEM;
@@ -325,6 +330,17 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
                 }
                 ++auxLineIdx;
                 if (--auxRemaining <= 0) auxRemaining = 0;
+                continue;
+            }
+            if (elemComposite) {
+                if (g == std::string::npos) continue;                                       // 층 사이 빈 줄
+                if (compositeCard1 && KooRemapper::compositePlyLine(line, fw)) continue;    // 층 카드 — 절점 칸이 없다
+                const auto f = cardFields(line, fw);
+                for (size_t q = 2; q < 10 && q < f.size(); ++q) {
+                    const int v = fieldInt(f, q);
+                    if (v > 0) sc.byElement.push_back(v);
+                }
+                compositeCard1 = true;
                 continue;
             }
             if (elemOpaque) {
@@ -845,8 +861,8 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    std::ifstream yf(yamlFile);
-    if (!yf.is_open()) { console.error("Cannot open config: " + yamlFile); return 1; }
+    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    if (!yf.is_open()) { console.error(yf.error().empty() ? std::string("Cannot open config: " + yamlFile) : yf.error()); return 1; }
     KooRemapper::yamlSkipBOM(yf);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     Opts o;
@@ -854,18 +870,22 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     bool inKeepList = false;
     std::string raw;
     while (std::getline(yf, raw)) {
+        // ★줄 구조(빈 줄 · 목록 항목 · 쌍점 자리)는 예전처럼 줄 전체에서 주석을 뗀 꼴(tr)로 보고, 값은 원래 줄(full)의 값 부분에서
+        //   yamlValue 로 읽는다 — 예전엔 'model: "a #1.k"' 가 '"a' 를 찾다 rc 1, 'output: "ex #2.k"' 는 rc 0 으로 '"ex' 파일을 썼고
+        //   keep_referenced_by 의 목록 항목도 같은 규칙이다(2026-12-02 실측). tr 은 full 의 앞부분이라 대시 · 쌍점 자리가 같다
         std::string l = KooRemapper::yamlStripComment(raw);
         std::string tr = trim(l);
         if (tr.empty()) continue;
+        const std::string full = trim(raw);
         if (inKeepList && tr.substr(0, 2) == "- ") {
-            o.keepKeywords.push_back(stripQuotes(trim(tr.substr(2))));
+            o.keepKeywords.push_back(yamlValue(full.substr(2)));
             continue;
         }
         inKeepList = false;
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
-        std::string val = stripQuotes(trim(tr.substr(c + 1)));
+        std::string val = yamlValue(full.substr(c + 1));
         if (key == "model" || key == "input") o.model = val;
         else if (key == "output") o.output = val;
         else if (key == "report") o.reportPath = val;
@@ -879,12 +899,9 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string inner = val.substr(1);
                 size_t rb = inner.rfind(']');
                 if (rb != std::string::npos) inner = inner.substr(0, rb);
-                std::istringstream ss(inner);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = stripQuotes(trim(tok));
+                // 칸은 따옴표 밖 쉼표에서만 가른다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(inner))
                     if (!tok.empty()) o.keepKeywords.push_back(tok);
-                }
             } else {
                 inKeepList = true;
             }

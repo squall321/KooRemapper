@@ -4,8 +4,10 @@ base_model: ../arc30/arc30_flat.k
 output: dual_offset_result
 
 # Material 정의 (dual offset prestress 모드에 필요)
-E: 10000.0
-nu: 0.3
+# assemble 은 재질을 material: 아래에서만 읽는다(맨 위 E · nu 는 모르는 키라 쓰지 않았다 · 2026-12-04)
+material:
+  E: 10000.0
+  nu: 0.3
 
 operations:
   - type: offset

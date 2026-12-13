@@ -118,6 +118,10 @@ public:
     // `Element::nodeIds` 는 위상 표가 기대하는 **코너 자리**만 담는다 — TET10(ELFORM 16·17)은 `[n1,n2,n3,n4,n4,n4,n4,n4]`
     // · 20·27·64절점 육면체는 앞 8칸 그대로. 절점 **참조**(고아 · 소속 · 쓰기)는 여기를 보고, **기하**는 코너를 본다.
     std::unordered_map<int, std::vector<int>> solidAllNodes;
+    // ★2차 셸의 중간절점(2026-12-05 · δ8a N8) — EID → 카드의 N5..N8(덱 칸 그대로 · 빈 칸 0). 그 칸에 양수가 하나라도 있는 셸만 담는다.
+    //   `Element::nodeIds` 는 셸 코너 넷(N5-N8 자리는 코너 사본)이라 예전엔 고아 셈 · 파트 절점 · 지도 옮기기가 8 절점 사각 · 6 절점 삼각 셸의
+    //   중간절점을 「안 쓰인 절점」 으로 봤다(quad8 덱 info 「Orphan nodes 4 (50 %)」). 참조(`forEachElementNode`)만 여기를 본다 — 기하는 코너다
+    std::unordered_map<int, std::array<int, 4>> shellMidNodes;
     // 절점 칸이 모자란 2차 요소 수 — PID → 수. 매뉴얼 Card 2 는 N1..N10 열 칸 한 장이다(노드를 8+2 로 쪼갠 덱은 둘째 줄이
     // 다음 요소의 Card 1 로 읽힌다 — LS-DYNA 도 그렇게 읽는다). 그 파트는 기하를 믿을 수 없다.
     std::map<int, int> partIncompleteSolids;
@@ -130,6 +134,34 @@ public:
     // op 이 요소를 바꿔 끼우는 `addElement` 는 잃은 것이 아니다. 덱을 쓰는 `KFileWriter` 가 이것이 비지 않으면 거절하고, 메시를
     // 비우고 새로 짓는 곳(remap 결과 등)은 원본 메시의 것을 옮겨 받는다
     std::map<int, size_t> readerLostElements;
+    // ★옵션 변형 블록에서 읽은 요소(2026-12-04 · D17 사용자 결정 「리더 전체 확장」) — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … ·
+    // `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` · `*ELEMENT_SHELL_COMPOSITE`(`gridVariantKeyword`). 요소 자체(코너 · 2차 전체 절점 · 두께 셸 표지)는
+    // 여느 요소처럼 `elements` 에 든다. 여기는 되쓰기에 드는 것만 — 블록 키워드(정규화 — `variantKeywords` 의 차례), 그 블록의 정수 칸 폭,
+    // 절점 카드 **뒤**의 덧카드 원문(ORTHO 의 A · D 줄 · DOF 의 NS 줄 · TSHELL BETA 줄 · COMPOSITE 층 줄). 쓰는 쪽(`KFileWriter`)은 이 요소를
+    // 맨 `*ELEMENT_SOLID` 로 쓰지 않고 그 키워드 · 덧카드째 쓴다. **변형 요소만** 담는다(여느 덱은 비었다)
+    struct ElementVariant {
+        int kw = -1;                      // variantKeywords 의 차례
+        int fw = 8;                       // 읽은 블록의 정수 칸 폭(8 · 10 · 20)
+        std::vector<std::string> extra;   // 절점 카드 뒤 덧카드 원문(사이 주석은 뺐다)
+    };
+    std::unordered_map<int, ElementVariant> elementVariants;
+    std::vector<std::string> variantKeywords;   // 정규화한 블록 키워드(대문자 · 접미사 뗌)
+    int variantKeywordIndex(const std::string& kw) {
+        for (size_t i = 0; i < variantKeywords.size(); ++i)
+            if (variantKeywords[i] == kw) return static_cast<int>(i);
+        variantKeywords.push_back(kw);
+        return static_cast<int>(variantKeywords.size()) - 1;
+    }
+    const ElementVariant* variantOf(int eid) const {
+        auto it = elementVariants.find(eid);
+        return it == elementVariants.end() ? nullptr : &it->second;
+    }
+    // ★`_DOF` 옵션 요소의 스칼라 절점(2026-12-04 · 사용자 결정 「_DOF 스칼라 절점 읽기」) — 솔리드 Card 6 의 NS1-NS8 · 셸 Card 5 의 NS1-NS4.
+    // 둘 다 **칸 3 부터**다(칸 1 · 2 는 빈칸 — Vol_I 163957-163990 · 162243-162261). 0 이 아닌 번호만, 하나라도 있는 요소만 담는다.
+    // 스칼라 절점은 보통 `*NODE_SCALAR` 가 정의하고 좌표가 없다 — 그래서 요소의 절점(`forEachElementNode`)에 넣지 않는다(옮길 수 없다).
+    // 이월 적용이 「나눠 쓰는 절점」 을 셀 때 쓴다(보 `_WARPAGE` 의 SN 과 같다). 예전엔 아무도 읽지 않아 `_DOF` 블록이 든 덱은 이월 적용이
+    // 통째로 거절했다(opaque_elements)
+    std::unordered_map<int, std::vector<int>> elementScalarNodes;
     std::string name_;                      // Mesh name
 
     // Grid dimensions (for structured meshes)
@@ -147,6 +179,8 @@ public:
 
     // Node operations
     void addNode(const Node& node) {
+        // 번호가 오름차순으로 오면(덱의 흔한 꼴) 맨 끝에 바로 — 같은 결과에 트리 탐색 한 번을 던다(B16 · 2026-12-04)
+        if (!nodes.empty() && nodes.rbegin()->first < node.id) { nodes.emplace_hint(nodes.end(), node.id, node); return; }
         nodes[node.id] = node;
     }
 
@@ -178,6 +212,8 @@ public:
 
     // Element operations
     void addElement(const Element& elem) {
+        // 오름차순 번호면 맨 끝에 바로(addNode 와 같다 · B16)
+        if (!elements.empty() && elements.rbegin()->first < elem.id) { elements.emplace_hint(elements.end(), elem.id, elem); return; }
         elements[elem.id] = elem;
     }
 
@@ -285,6 +321,9 @@ public:
     template <class F> void forEachElementNode(const Element& e, F&& f) const {
         if (const auto* all = allNodesOf(e.id)) { for (int n : *all) if (n > 0) f(n); return; }
         for (int n : e.nodeIds) if (n > 0) f(n);
+        if (!shellMidNodes.empty())   // 2차 셸의 N5-N8(δ8a N8)
+            if (auto it = shellMidNodes.find(e.id); it != shellMidNodes.end())
+                for (int n : it->second) if (n > 0) f(n);
     }
 
     // Get bounding box as pair
@@ -434,6 +473,17 @@ public:
         for (const auto& [pid, n] : src.readerLostElements) readerLostElements[pid] += n;
     }
 
+    // 옵션 변형 표지(`elementVariants`)를 같은 번호의 요소에 옮겨 받는다 — 요소를 옮겨 담아 새로 지은 메시(remap 결과 · 펼친 메시)가
+    // 쓰기에서 그 요소를 맨 `*ELEMENT_SOLID` 로 쓰지 않게(D17 · 2026-12-04). 이 메시에 없는 번호는 받지 않는다
+    void inheritVariants(const Mesh& src) {
+        for (const auto& [eid, v] : src.elementVariants) {
+            if (!elements.count(eid) || v.kw < 0 || static_cast<size_t>(v.kw) >= src.variantKeywords.size()) continue;
+            ElementVariant c = v;
+            c.kw = variantKeywordIndex(src.variantKeywords[static_cast<size_t>(v.kw)]);
+            elementVariants[eid] = std::move(c);
+        }
+    }
+
     void clear() {
         nodes.clear();
         elements.clear();
@@ -441,9 +491,13 @@ public:
         materials.clear();
         partSolidElform.clear();
         solidAllNodes.clear();
+        shellMidNodes.clear();
         partIncompleteSolids.clear();
         thickShellIds.clear();
         readerLostElements.clear();
+        elementVariants.clear();
+        elementScalarNodes.clear();
+        variantKeywords.clear();
         name_.clear();
         dimI = dimJ = dimK = 0;
         gridDimensionsSet = false;

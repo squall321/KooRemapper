@@ -404,7 +404,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  3. Generates reverse (tensile) prestress via Hooke's law");
         console.println("  Use with LS-DYNA dynamic relaxation to model interference fits.");
     } else if (helpCmd == "assemble") {
-        console.println("Usage: KooRemapper assemble <config.yaml>");
+        console.println("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");
         std::cout << "\n";
         console.println("Assemble a full model with sequential part operations.");
         std::cout << "\n";
@@ -420,6 +420,8 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  output: result               # Output prefix (no extension)");
         console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION");
         console.println("  dynain_embed: true           # Embed dynain inline (no .dynain file)");
+        console.println("  strict_no_write: true        # = --strict-no-write: leftover restack/merge refs (pid_refs: strict)");
+        console.println("                               #   -> write nothing (deck/.dynain/IGA), list to console, exit 1");
         console.println("  material:");
         console.println("    E: 210000.0                # Global Young's modulus");
         console.println("    nu: 0.3                    # Global Poisson's ratio");
@@ -1118,6 +1120,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("Notes:");
         console.println("  - DB path (database omitted): ./materials/material_db.json, then <exe>/materials or <exe>/../materials");
         console.println("  - Match: title->name/tag substring, case-insensitive");
+        console.println("  - match equal to a DB name or tag (case-insensitive): every titled *MAT card takes that material");
         console.println("  - Thermal inserts: *MAT_THERMAL_ISOTROPIC + *MAT_ADD_THERMAL_EXPANSION");
     } else if (helpCmd == "load") {
         console.println("Usage: KooRemapper load <config.yaml>");
@@ -1201,7 +1204,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  spider  One centroid master node for the whole selection");
         console.println("  face    One centroid master node per selected face");
     } else if (helpCmd == "restack") {
-        console.println("Usage: KooRemapper restack <config.yaml>");
+        console.println("Usage: KooRemapper restack <config.yaml> [--strict-no-write]");
         std::cout << "\n";
         console.println("Re-divide an extruded solid part into stacked layers.");
         console.println("In-plane mesh is kept; only the thickness direction is rebuilt.");
@@ -1235,6 +1238,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  - PID: layers[].pid pins one layer, pid_start moves the automatic run to a free band");
         console.println("    (default = max PID + 1). A pid already used by the model exits 1 — nothing is renumbered");
         console.println("  - References to that empty PID are migrated where possible; leftovers exit 1 (pid_refs: warn)");
+        console.println("    --strict-no-write (or strict_no_write: true): leftovers write nothing and go to the console");
         console.println("  - disconnect op can follow restack for CZM/Peri separation");
         console.println("  - See examples/assemble_display/restack_guide.md for full docs");
     } else if (helpCmd == "bend") {
@@ -1307,7 +1311,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Config Format:");
         console.println("  base_model: bent_shell.k");
         console.println("  output: formstrain_result");
-        console.println("  dynain_embed: true          # Embed *INITIAL_STRAIN_SHELL in output");
+        console.println("  dynain_embed: true          # Embed *INITIAL_STRESS_SHELL (EPS columns) in output");
         console.println("  operations:");
         console.println("    - type: formstrain");
         console.println("      target_pid: 1            # Omit to auto-detect all shell parts");
@@ -1569,6 +1573,23 @@ static int runHelp(ConsoleOutput& console, int argc, char* argv[]) {
     return 0;
 }
 
+// `--strict-no-write`(2026-12-03 D18 — 플래그로만 켠다) — restack · merge · assemble · cnrb2spring. pid_refs: strict 에서 못 옮긴 자리가
+// 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다(YAML `strict_no_write: true` 와 같다). 설정 경로는 플래그가 아닌 첫 인자다
+// ★모르는 플래그(「-」 로 시작 — `--strict-nowrite` 같은 오타)는 badOpt 에 담는다(2026-12-04 · 리뷰) — 부르는 쪽이 다른 플래그 명령
+//   (extract-surface · neutralaxis …)과 같이 「Unknown option: X」 rc 1 로 멈춘다. 예전엔 설정 경로 뒤의 오타를 말없이 버려 플래그 없이 돌았다
+static std::string configArgWithStrictNoWrite(int argc, char* argv[], bool& strictNoWrite, std::string& badOpt) {
+    strictNoWrite = false;
+    badOpt.clear();
+    std::string cfg;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--strict-no-write") strictNoWrite = true;
+        else if (a.size() > 1 && a[0] == '-') { if (badOpt.empty()) badOpt = a; }
+        else if (cfg.empty()) cfg = a;
+    }
+    return cfg;
+}
+
 static int runMain(int argc, char* argv[]) {
 #ifdef _WIN32
     // Set console output to UTF-8 so Korean/Unicode help text renders correctly
@@ -1727,9 +1748,9 @@ static int runMain(int argc, char* argv[]) {
                     return 1;
                 }
             }
-            std::ifstream yf(positionalArgs[0]);
+            KooRemapper::YamlIn yf(positionalArgs[0]);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
             if (!yf.is_open()) {
-                console.error("Cannot open YAML config: " + positionalArgs[0]);
+                console.error(yf.error().empty() ? "Cannot open YAML config: " + positionalArgs[0] : yf.error());
                 return 1;
             }
             KooRemapper::yamlSkipBOM(yf);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
@@ -1739,12 +1760,10 @@ static int runMain(int argc, char* argv[]) {
                 if (a == std::string::npos) return std::string();
                 return s.substr(a, b - a + 1);
             };
+            // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 작은따옴표 안 '' 는 ' 하나).
+            //   예전엔 바깥 따옴표만 벗겨 pyKooCAE 가 비 ASCII 경로를 큰따옴표 "\uD55C…" 로 쓰면 그 글자 그대로인 파일을 찾았다(2026-12-03)
             auto stripQuotes = [](std::string s) {
-                if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                                      (s.front() == '\'' && s.back() == '\''))) {
-                    return s.substr(1, s.size() - 2);
-                }
-                return s;
+                return KooRemapper::yamlDecodeQuotedScalar(s);
             };
             auto parseBool = [](const std::string& v) {
                 std::string t = v;
@@ -2316,12 +2335,19 @@ static int runMain(int argc, char* argv[]) {
     // Assemble command
     // @lat: [[commands/assemble]]
     if (command == "assemble") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper assemble <config.yaml>");
+        bool strictNoWrite = false;
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper assemble <config.yaml> [--strict-no-write]");
+            return 1;
+        }
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runAssemble(argv[2], console);
+        return runAssemble(cfgPath, console, strictNoWrite);
     }
 
     // Matswap command
@@ -2545,15 +2571,17 @@ static int runMain(int argc, char* argv[]) {
             console.println("    allow_subdivide: true");
             console.println("");
             console.println("  tetgen:                   # Phase B backend tuning");
-            console.println("    quality_ratio:    1.4   # TetGen -q radius/edge ratio");
-            console.println("    min_dihedral_deg: 10.0");
+            console.println("    quality_ratio:    1.4   # TetGen -q<ratio>/<deg>: radius/edge ratio");
+            console.println("    min_dihedral_deg: 10.0  #   and minimum dihedral angle (0 = no bound)");
             console.println("");
             console.println("Backends:");
-            console.println("  localimprove   smoothing + 2-3 face-edge swap + subdivide.");
+            console.println("  localimprove   smoothing + 2-3 / 3-2 flips + interior edge split, each kept");
+            console.println("                 only when the worst scaled Jacobian it touches rises.");
             console.println("                 No external lib. Always available.");
             console.println("  tetgen         constrained Delaunay tetrahedralization via");
             console.println("                 third_party/tetgen. Build flag KOOREMAPPER_BUILD_TETGEN");
-            console.println("                 must be ON (TetGen is AGPL v3).");
+            console.println("                 must be ON (TetGen is AGPL v3). A build without it warns");
+            console.println("                 once and runs localimprove instead.");
             return 1;
         }
         printBanner(console);
@@ -2597,6 +2625,8 @@ static int runMain(int argc, char* argv[]) {
             console.println("");
             console.println("  algorithm:      hxt              # hxt | frontal3d | del3d");
             console.println("  optimize_netgen: true");
+            console.println("  gmsh_timeout_s: 900              # per gmsh run, s (Linux) -> rc 1");
+            console.println("  gmsh_log_max_mb: 64              # gmsh stdout+stderr, MB -> rc 1");
             console.println("  warn_min_jac:   0.15");
             console.println("");
             console.println("  refine_surface: 0                # 0=off; 1-3 = conforming feature");
@@ -2635,12 +2665,19 @@ static int runMain(int argc, char* argv[]) {
     // Restack command
     // @lat: [[commands/restack]]
     if (command == "restack") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper restack <config.yaml>");
+        bool strictNoWrite = false;
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper restack <config.yaml> [--strict-no-write]");
+            return 1;
+        }
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper restack <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runRestack(argv[2], console);
+        return runRestack(cfgPath, console, strictNoWrite);
     }
 
     // Bend command
@@ -2863,12 +2900,19 @@ static int runMain(int argc, char* argv[]) {
     // Cnrb2Spring command
     // @lat: [[commands/cnrb2spring]]
     if (command == "cnrb2spring") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper cnrb2spring <config.yaml>");
+        bool strictNoWrite = false;
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper cnrb2spring <config.yaml> [--strict-no-write]");
+            return 1;
+        }
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper cnrb2spring <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runCnrb2Spring(argv[2], console);
+        return runCnrb2Spring(cfgPath, console, strictNoWrite);
     }
 
     // HFDamp command
@@ -2894,12 +2938,19 @@ static int runMain(int argc, char* argv[]) {
 
     // Merge command
     if (command == "merge") {
-        if (argc < 3) {
-            console.error("Usage: KooRemapper merge <config.yaml>");
+        bool strictNoWrite = false;
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper merge <config.yaml> [--strict-no-write]");
+            return 1;
+        }
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper merge <config.yaml> [--strict-no-write]");
             return 1;
         }
         printBanner(console);
-        return runMerge(argv[2], console);
+        return runMerge(cfgPath, console, strictNoWrite);
     }
 
     // Strip command
@@ -3214,6 +3265,12 @@ int main(int argc, char* argv[]) {
     } catch (const KooRemapper::include_closure::TooLarge& e) {
         ConsoleOutput console;
         console.error(e.what());   // 인클루드 크기 관문(L-01) — 까닭 글 그대로
+        return 1;
+    } catch (const KooRemapper::YamlNumberError& e) {
+        // 단독 op 설정의 수 칸을 못 읽었다(사용자 결정 Q3 · util/YamlComment.h yamlInt · yamlReal) — 「<키> 를 수로 읽지 못했다」 그대로(rc 1).
+        //   assemble 은 설정 리더를 부른 자리가 「Failed to read config」 로 먼저 말한다
+        ConsoleOutput console;
+        console.error(std::string("[") + (argc > 1 ? argv[1] : "") + "] " + e.what());
         return 1;
     } catch (const std::exception& e) {
         ConsoleOutput console;

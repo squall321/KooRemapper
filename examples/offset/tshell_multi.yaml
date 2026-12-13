@@ -10,6 +10,8 @@ operations:
     num_layers: 2
     element_type: tshell
     offset_direction: +normal
+    # 솔리드 원천의 ±normal 은 열린 면에서만 정해진다(2026-12-03 — 닫힌 솔리드는 rc 1). 윗면(z = 10)만 골라 그 평균 법선(+z)으로 돌출한다
+    bbox_zmin: 9.9
     connection_mode: tied
     new_pid: 11
     part_title: "TShell Multi-Layer"

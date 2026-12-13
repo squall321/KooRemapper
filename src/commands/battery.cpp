@@ -11,6 +11,7 @@
 #include "cli/ConsoleOutput.h"
 #include "parser/OutputGuard.h"   // 단독 battery 의 덱이 설정 YAML(링크 · 철자가 달라도)을 덮지 않게
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <map>
 #include <set>
@@ -66,15 +67,62 @@ static bool bat_toBool(const std::string& s) {
 // Config parser
 // ─────────────────────────────────────────────────────────────
 
+// D12(2026-12-03) — 구역마다 아는 키 표(아래 파서가 읽는 그대로). "" 은 맨 위(스칼라 키 + 구역 머리), "materials" 는 재료 이름,
+//   "materials.<이름>" 은 그 재료의 칸이다. 모르는 키는 경고 한 줄 — rc 그대로
+static const std::map<std::string, std::vector<std::string>>& batteryKnownKeys() {
+    static const std::map<std::string, std::vector<std::string>> k = {
+        {"", {"output", "model_type", "tier", "phase", "mode", "displacement", "ramp_time", "hold", "plate_gap", "airbag_fill",
+              "no_pcm", "core_fill", "no_impactor", "all_shell", "solid_electrode", "solid_elform", "pouch_expand_ratio",
+              "em_randles", "merge_cc", "no_thermal", "no_fixture", "termination_time", "timestep_safety", "dt2ms",
+              "output_interval", "external_pressure", "dr_tolerance", "dr_endtim", "dr_factor", "dr_nrcyck", "pouch_gap",
+              "core_void", "target_thickness", "layer_gap_frac", "use_dynain", "dynain_file",
+              "geometry", "layer_thickness", "indenter", "ground_plate", "swelling", "contact", "materials", "pouch", "tabs",
+              "pcm", "wound", "batch"}},
+        {"geometry", {"cell_width", "cell_height", "n_unit_cells", "capacity"}},
+        {"layer_thickness", {"al_cc", "cathode", "separator", "anode", "cu_cc", "sep_overhang", "pouch", "electrolyte_buffer"}},
+        {"indenter", {"radius", "height", "offset", "cx", "cy", "n_circ", "n_radial", "type", "length", "nail_tip_length",
+                      "nail_tip_radius", "nail_shaft_radius"}},
+        {"ground_plate", {"thickness", "gap", "margin", "n_elem", "n_x", "n_y"}},
+        {"swelling", {"enabled", "soc", "graphite_cte", "nmc_cte", "sei_enabled"}},
+        {"contact", {"soft", "sofscl_base", "sofscl_power", "sst_external", "sst_self", "depth"}},
+        {"materials", {"al_cc", "cu_cc", "nmc_cathode", "graphite_anode", "separator", "pouch"}},
+        {"materials.al_cc", {"name", "E", "nu", "rho"}},
+        {"materials.cu_cc", {"name", "E", "nu", "rho"}},
+        {"materials.nmc_cathode", {"name", "rho", "G0", "G_inf", "beta", "bulk", "E_elastic", "nu_elastic", "cte_intercalation"}},
+        {"materials.graphite_anode", {"name", "rho", "G0", "G_inf", "beta", "bulk", "E_elastic", "nu_elastic", "cte_intercalation"}},
+        {"materials.separator", {"name", "rho", "E", "nu"}},
+        {"materials.pouch", {"name", "rho", "E", "nu"}},
+        {"pouch", {"r_fillet", "n_fillet_segs", "buf_x", "buf_y", "dome_cap"}},
+        {"tabs", {"width", "height", "pos_x_center", "neg_x_center"}},
+        {"pcm", {"width", "height", "thickness"}},
+        {"wound", {"flat", "flat_ratio", "n_winds", "mandrel", "mesh_size_path", "layer_gap_frac"}},
+        {"batch", {"tiers", "model_types", "phases", "phase_modes"}},
+    };
+    return k;
+}
+
 BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
-    std::ifstream f(yamlFile);
+    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
     if (!f.is_open())
-        throw std::runtime_error("Cannot open battery config: " + yamlFile);
+        throw std::runtime_error(f.error().empty() ? "Cannot open battery config: " + yamlFile : f.error());
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     BatteryConfig cfg;
     std::string section;   // current top-level section (geometry, materials, etc.)
     std::string subsect;   // sub-section (e.g. "al_cc" inside materials)
+    // D12 — 키가 놓인 구역(맨 위 · 구역 · 재료)의 표로 본다. 표가 없는 구역(모르는 구역 머리 아래)은 구역 머리에서 한 번 알렸다
+    std::set<std::string> warned;
+    // layer_gap_frac — 맨 위와 wound: 아래 둘 다 받는다(2026-12-03 · 권취 스웰 예제 아홉이 wound: 아래에 적는다). 둘 다면 wound: 쪽이 이긴다
+    double gapTop = 0.0, gapWound = 0.0;
+    bool gapTopSet = false, gapWoundSet = false;
+    auto checkKey = [&](const std::string& where, const std::string& key) {
+        const auto& known = batteryKnownKeys();
+        auto it = known.find(where);
+        if (it == known.end() || KooRemapper::yamlKnownKey(key, it->second)) return;
+        if (!warned.insert(where + "\x1f" + key).second) return;
+        cfg.warnings.push_back(KooRemapper::yamlUnknownKeyMessage("battery", key, it->second,
+                                                                  where.empty() ? "" : where + " 아래"));
+    };
 
     std::string line;
     while (std::getline(f, line)) {
@@ -98,12 +146,16 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
 
         // Detect section headers (value empty = section start)
         if (val.empty()) {
-            if (indent == 0) section = key;
-            else if (indent == 2) subsect = key;
+            if (indent == 0) { section = key; checkKey("", key); }
+            else if (indent == 2) { subsect = key; checkKey(section, key); }
             continue;
         }
-        if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
-            val = val.substr(1, val.size() - 2);
+        // D12 — 모르는 키는 경고 한 줄(파서가 읽는 자리 그대로 — 맨 위 · 구역의 2칸 · materials 의 4칸)
+        if (indent == 0) checkKey("", key);
+        else if (indent == 2 && section != "materials") checkKey(section, key);
+        else if (indent == 4 && section == "materials") checkKey("materials." + subsect, key);
+        // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
+        val = KooRemapper::yamlDecodeQuotedScalar(val);
 
         // Dispatch by section
         if (indent == 0) {
@@ -141,7 +193,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "pouch_gap")         cfg.pouchGap         = bat_toDouble(val);
             else if (key == "core_void")         cfg.coreVoid         = bat_toBool(val);
             else if (key == "target_thickness")  cfg.targetThickness  = bat_toDouble(val);
-            else if (key == "layer_gap_frac")    cfg.layerGapFrac     = bat_toDouble(val);
+            else if (key == "layer_gap_frac")    { gapTop = bat_toDouble(val); gapTopSet = true; }
             // Phase chaining
             else if (key == "use_dynain")  cfg.useDynain  = bat_toBool(val);
             else if (key == "dynain_file") cfg.dynainFile = val;
@@ -185,7 +237,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "n_y")       cfg.plate.nY        = bat_toInt(val);
         }
         else if (section == "swelling" && indent == 2) {
-            if      (key == "soc")           cfg.swelling.soc          = bat_toDouble(val);
+            // enabled — 카탈로그가 적는 키(2026-12-03 전엔 읽지 않아 D12 경고만 났고 phase 2 · swell 은 늘 켰다)
+            if      (key == "enabled")     { cfg.swelling.enabled = bat_toBool(val); cfg.swelling.enabledSet = true; }
+            else if (key == "soc")           cfg.swelling.soc          = bat_toDouble(val);
             else if (key == "graphite_cte")  cfg.swelling.graphiteCte  = bat_toDouble(val);
             else if (key == "nmc_cte")       cfg.swelling.nmcCte       = bat_toDouble(val);
             else if (key == "sei_enabled")   cfg.swelling.seiEnabled   = bat_toBool(val);
@@ -269,6 +323,8 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "n_winds")         cfg.woundNWinds       = (int)bat_toDouble(val);
             else if (key == "mandrel")         cfg.woundMandrel      = bat_toDouble(val);
             else if (key == "mesh_size_path")  cfg.woundMeshSizePath = bat_toDouble(val);
+            // 예전엔 맨 위에서만 읽어 wound: 아래 값은 말없이 버렸다(예제 아홉의 0.1 이 0 이었다)
+            else if (key == "layer_gap_frac")  { gapWound = bat_toDouble(val); gapWoundSet = true; }
         }
         else if (section == "batch" && indent == 2) {
             // batch.tiers / model_types / phases parsed as simple scalar for now
@@ -278,10 +334,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                 std::string v = val;
                 if (!v.empty() && v.front() == '[') v = v.substr(1);
                 if (!v.empty() && v.back()  == ']') v.pop_back();
-                std::istringstream ss(v);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    tok = bat_trim(tok);
+                // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐고
+                //   "['stacked']" 의 따옴표가 칸에 남았다 · 2026-12-03)
+                for (const std::string& tok : KooRemapper::yamlFlowListItems(v)) {
                     if (tok.empty()) continue;
                     if (key == "tiers")             cfg.batch.tiers.push_back(bat_toDouble(tok));
                     else if (key == "phases")        cfg.batch.phases.push_back(bat_toInt(tok));
@@ -292,8 +347,24 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         }
     }
 
-    // Phase 2 swelling: enable if phase==2
-    if (cfg.phase == 2) {
+    // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
+    if (gapWoundSet) {
+        if (gapTopSet && gapTop != gapWound) {
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%g", gapTop);
+            std::string top = buf;
+            snprintf(buf, sizeof(buf), "%g", gapWound);
+            cfg.warnings.push_back("[battery] layer_gap_frac 을 맨 위(" + top + ")와 wound: 아래(" + buf +
+                                   ") 둘 다 다른 값으로 적었다 — wound: 아래 값 " + buf + " 를 쓴다");
+        }
+        cfg.layerGapFrac = gapWound;
+    } else if (gapTopSet) {
+        cfg.layerGapFrac = gapTop;
+    }
+
+    // Phase 2 swelling: enable if phase==2 — ★swelling.enabled 를 적었으면 그 값이 이긴다(2026-12-03 · 사용자 결정 「모두 읽게 고친다」).
+    //   예전엔 enabled 를 읽지 않아 phase 2 · mode: swell 은 늘 켜고 그 밖은 늘 껐다
+    if (cfg.phase == 2 && !cfg.swelling.enabledSet) {
         cfg.swelling.enabled = true;
     }
 
@@ -307,9 +378,19 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         cfg.noFixture = true;
     }
 
-    // swell mode: initial strain + DR — enable swelling
-    if (cfg.mode == "swell") {
+    // swell mode: initial strain + DR — enable swelling(적은 enabled 가 이긴다 — 위와 같다)
+    if (cfg.mode == "swell" && !cfg.swelling.enabledSet) {
         cfg.swelling.enabled = true;
+    }
+    // enabled: true 를 적었는데 스웰링을 쓰는 덱(phase 2 · mode: swell)이 하나도 없으면 쓰이지 않는다 — 알린다(rc 그대로).
+    //   batch 면 phases · phase_modes 의 조합 가운데 하나라도 그 꼴이면 그 덱에 쓰인다
+    if (cfg.swelling.enabledSet && cfg.swelling.enabled) {
+        bool applies = (cfg.phase == 2 || cfg.mode == "swell");
+        for (int ph : cfg.batch.phases) applies = applies || ph == 2;
+        for (const auto& m : cfg.batch.phaseModes) applies = applies || m == "swell";
+        if (!applies)
+            cfg.warnings.push_back("[battery] swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다 — 이 설정(phase " +
+                                   std::to_string(cfg.phase) + " · mode " + cfg.mode + ")의 덱에는 스웰링 카드가 없다");
     }
 
     // no_fixture: implies no_pcm + no_impactor + no tabs
@@ -416,13 +497,6 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
     if (cfg.contact.softGiven)
         console.warning("[battery] contact.soft 는 덱에 쓰지 않는다 — SOFT 는 접촉마다 정한다(면 대 면 1 · 셀 자기 접촉 2)");
 
-    // Compute mesh dimensions
-    double meshSize = batteryMeshSize(cfg.tier);
-    int nx = (int)std::round(cfg.geo.cellWidth  / meshSize);
-    int ny = (int)std::round(cfg.geo.cellHeight / meshSize);
-    if (nx < 1) nx = 1;
-    if (ny < 1) ny = 1;
-
     // ── Wound model ──────────────────────────────────────────
     if (cfg.modelType == "wound") {
         std::ostringstream out;
@@ -450,8 +524,18 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         bat::writeCurves(out, cfg);
         bat::writeDatabaseCards(out, cfg);
 
-        // Swelling for wound: thermal expansion with ramped temperature
-        if (cfg.mode == "swell" && cfg.swelling.enabled) {
+        // ★부풂 — 적층과 같은 모드 처리(2026-12-04 사용자 결정 「적층과 맞춘다」): phase 2(dynain 사슬이 아닐 때)는 초기 변형률
+        //   (*INITIAL_STRAIN_* — 지은 덱에서 양극 · 음극 요소를 꼴째 모아 꼴마다 그 키워드로, 두께 방향은 요소마다 덱 좌표로 잰 ε_t 를 전역
+        //   텐서로 · 「권취도 쓴다」), 그 밖의 mode: swell 은 열팽창(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_*) — 둘 중 하나만.
+        //   예전 권취는 「phase 2 이거나 swell」 이면 초기 변형률을, mode: swell 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 ·
+        //   phase 2 swell 덱에 열팽창이 겹쳐 실렸다(적층은 둘 중 하나)
+        if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
+            auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
+            bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%zu", elems.size());
+            console.println(std::string("[battery]   swelling elements : ") + buf);
+        } else if (cfg.mode == "swell" && cfg.swelling.enabled) {
             std::vector<int> catPids = {PID_W_CAT};
             std::vector<int> anoPids = {PID_W_ANO};
             bat::writeSwellingThermal(out, cfg, catPids, anoPids);
@@ -538,7 +622,8 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
     // 8. Swelling: Phase 2 uses INITIAL_STRAIN_SOLID (post-processing),
     //    swell mode uses MAT_ADD_THERMAL_EXPANSION (structural deformation)
     if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
-        auto elems = bat::collectSwellElements(cfg, nx, ny);
+        // 부푸는 요소는 지은 덱 글에서 꼴째 모은다(번호를 짐작하지 않는다 · 2026-12-04 · 리뷰 4)
+        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
         bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
 
         char buf[64];
@@ -559,7 +644,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         }
         bat::writeSwellingThermal(out, cfg, catPids, anoPids);
 
-        auto elems = bat::collectSwellElements(cfg, nx, ny);
+        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
         char buf[64];
         snprintf(buf, sizeof(buf), "%zu", elems.size());
         console.println(std::string("[battery]   swelling elements : ") + buf);
@@ -663,8 +748,8 @@ static int generateBatch(const BatteryConfig& baseCfg,
                     cur.noImpactor = baseCfg.userNoImpactor || cur.noFixture || cur.mode == "bare" || cur.mode == "swell";
                 }
 
-                // Enable swelling for phase 2 or swell mode
-                cur.swelling.enabled = (ph == 2 || cur.mode == "swell");
+                // Enable swelling for phase 2 or swell mode — swelling.enabled 를 적었으면 그 값 그대로(2026-12-03)
+                if (!cur.swelling.enabledSet) cur.swelling.enabled = (ph == 2 || cur.mode == "swell");
 
                 // Auto-chain: later phases get *INCLUDE_DYNAIN from the previous phase output
                 if (autoChain && pi > 0 && cur.dynainFile.empty()) {
@@ -756,6 +841,7 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
         console.error(e.what());
         return 1;
     }
+    for (const auto& w : cfg.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // YAML 안의 상대 경로 = 그 YAML 폴더 기준 (§3.1(a), 다른 op 과 같은 규칙).
     // 예전엔 battery 만 작업 폴더 기준이라 'battery cfg/bat.yaml' 이 산출 덱을 작업 폴더에 떨궜다.
