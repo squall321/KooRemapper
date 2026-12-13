@@ -67,7 +67,7 @@ export function AccountPage() {
     setErr(null)
     setOk(null)
     if (!current || !next) {
-      showErr('현재 비밀번호와 새 비밀번호를 입력하세요.')
+      showErr('현재 비밀번호와 새 비밀번호를 입력하십시오.')
       return
     }
     if (next.length < 8) {
@@ -149,7 +149,7 @@ export function AccountPage() {
                 />
               </Label>
 
-              {err && <div className="text-sm text-danger">{err}</div>}
+              {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}
               {ok && <div className="text-sm text-success">{ok}</div>}
 
               <Button type="submit" variant="primary" disabled={change.isPending} className="w-full">

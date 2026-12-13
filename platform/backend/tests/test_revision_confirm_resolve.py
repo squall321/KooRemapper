@@ -69,7 +69,7 @@ async def test_an_unknown_name_is_refused_with_candidates(db):
         got = await onto.resolve_confirm_task(db, name.lower())          # 정규화해서만 같다 — 짐작으로 잇지 않는다
         assert got["ok"] is False and got["error"] == "task_unresolved" and got["ambiguous"] is False
         assert name in [c["key"] for c in got["candidates"]], got
-        assert "찾지 못했다" in got["detail"]
+        assert "찾지 못했습니다" in got["detail"]
     finally:
         await _drop_tasks([name])
 

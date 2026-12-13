@@ -118,7 +118,7 @@ def extract(raw: bytes, filename: str | None = None) -> dict:
         if total > MAX_TOTAL_BYTES:
             raise BundleError(
                 f"번들 해제 합계가 상한을 넘습니다 ({MAX_TOTAL_BYTES // (1024*1024)}MB) — "
-                "이미지·영상을 줄여서 다시 묶으세요")
+                "이미지·영상을 줄여서 다시 묶으십시오")
         members.append((mname.replace("\\", "/"), data))
 
     if raw[:4] == b"PK\x03\x04" or name.endswith(".zip"):
@@ -154,11 +154,11 @@ def extract(raw: bytes, filename: str | None = None) -> dict:
                     return f.read() if f is not None else b""
                 take(ti.name, rd, ti.size)
     else:
-        raise BundleError("번들이 아닙니다 — .zip 또는 .tar(.gz) 로 묶어 주세요")
+        raise BundleError("번들이 아닙니다 — .zip 또는 .tar(.gz) 로 묶어 주십시오")
 
     htmls = [(n, d) for n, d in members if _classify(n) == "html"]
     if not htmls:
-        raise BundleError("번들에 리포트 HTML 이 없습니다 — 리포트와 이미지를 함께 묶어 주세요")
+        raise BundleError("번들에 리포트 HTML 이 없습니다 — 리포트와 이미지를 함께 묶어 주십시오")
     html_name, html = _pick_html(htmls)
     media = []
     for n, d in members:
@@ -181,6 +181,6 @@ def extract(raw: bytes, filename: str | None = None) -> dict:
         "total_bytes": total,
     }
     if len(htmls) > 1:
-        out["note"] = ("HTML 이 %d 개여서 `%s` 를 리포트 본문으로 골랐다(이름에 report·얕은 깊이·"
-                       "큰 것 순). 다른 것을 쓰려면 그 HTML 만 따로 올려라" % (len(htmls), html_name))
+        out["note"] = ("HTML 이 %d 개여서 `%s` 를 리포트 본문으로 골랐습니다(이름에 report·얕은 깊이·"
+                       "큰 것 순). 다른 것을 쓰려면 그 HTML 만 따로 올리십시오" % (len(htmls), html_name))
     return out

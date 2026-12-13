@@ -1,12 +1,14 @@
 // 부품 리스크의 공간 컨텍스트 시각화 — 낙하 방향(구면)·충격 위치(디바이스)에 값 마커.
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { QueryError } from '@/shared/components/QueryError'
 import { Download } from 'lucide-react'
 import { reportGeometry, reportQuery } from '@/shared/api/endpoints'
 import type { Report, ReportFact, ReportGeometry } from '@/shared/api/types'
 import { Button, Input, Select, Spinner } from '@/shared/ui/ui'
 import type { GlobePoint } from './SphereGlobe3D'
 import { levelOf, lonLatGrid, makeField, ratioOf, topN, type Field, type Level, type Sample } from './sphereRisk'
+import { downloadBlob } from '@/shared/lib/download'
 
 // 값이 없는 지표는 조회 시 빈 결과로 안내되므로, 리포트에 있으면 자동으로 채워진다.
 const METRICS = [
@@ -128,7 +130,7 @@ function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => string, wor
       )})()}
     </g>
   )
-  return { w: W, h: H, inner, note: ex.fill ? '채움은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.' : undefined }
+  return { w: W, h: H, inner, note: ex.fill ? '채움은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.' : undefined }
 }
 
 /** 전위치 부분충격 — 디바이스 외곽선 + 선택 부품 footprint + 충격 위치 값 마커.
@@ -205,12 +207,6 @@ function serializeSvg(svg: SVGSVGElement): string {
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   return new XMLSerializer().serializeToString(clone)
 }
-function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = name; a.click()
-  URL.revokeObjectURL(url)
-}
 function exportSvg(svg: SVGSVGElement, name: string) {
   downloadBlob(new Blob([serializeSvg(svg)], { type: 'image/svg+xml' }), `${name}.svg`)
 }
@@ -246,7 +242,7 @@ function MarkerFigure({ plot, caption, vmin, vmax, unit, fileBase }: {
         <g transform={`translate(0,${CAP})`}>{plot.inner}</g>
         {legendGroup(vmin, vmax, unit, legX, CAP + plot.h + GAP)}
       </svg>
-      {plot.note && <div className="text-[10px] text-amber-600">{plot.note}</div>}
+      {plot.note && <div className="text-[10px] text-warning">{plot.note}</div>}
       <div className="flex gap-1">
         <Button size="sm" variant="ghost" onClick={() => svgRef.current && exportPng(svgRef.current, fileBase)}>
           <Download size={12} /> PNG
@@ -357,7 +353,7 @@ export function ReportVisuals({ report }: { report: Report }) {
   }), [samples, allowable, warnRatio])
 
   if (report.kind === 'deep') {
-    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 보세요.</div>
+    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 보십시오.</div>
   }
 
   const norm = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5)
@@ -428,8 +424,8 @@ export function ReportVisuals({ report }: { report: Report }) {
         </div>
       )}
       {isSphere && allowIsDefault && (
-        <div className="text-[10px] text-amber-600">
-          허용값은 리포트 기본값이다 — 연구 전체 항복응력 하나라 부품별 값이 아니다. 부품에 맞는 값을 넣어 바꿀 수 있다(이 브라우저에만 남는다).
+        <div className="text-[10px] text-warning">
+          허용값은 리포트 기본값입니다 — 연구 전체 항복응력 하나라 부품별 값이 아닙니다. 부품에 맞는 값을 넣어 바꿀 수 있습니다(이 브라우저에만 남습니다).
         </div>
       )}
       {isSphere && fs.length > 0 && (ratioMode ? (
@@ -437,10 +433,15 @@ export function ReportVisuals({ report }: { report: Report }) {
           초과 <b>{nExceed}</b> · 경고 <b>{nWarn}</b> / 표본 {samples.length} — 판정은 표본 값 ÷ 허용값(경고 ≥ {warnRatio})
         </div>
       ) : (
-        <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보인다.</div>
+        <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보입니다.</div>
       ))}
 
-      {facts.isLoading || (report.kind === 'impact' && geom.isLoading) ? <Spinner /> : !plot ? (
+      {report.kind === 'impact' && geom.isError && (
+        <QueryError error={geom.error} onRetry={() => geom.refetch()} what="기기 외곽을 불러오지 못했습니다 — 외곽선 없이 그립니다" />
+      )}
+      {facts.isLoading || (report.kind === 'impact' && geom.isLoading) ? <Spinner />
+        : facts.isError ? <QueryError error={facts.error} onRetry={() => facts.refetch()} what="값을 불러오지 못했습니다" />
+        : !plot ? (
         <div className="text-muted text-[11px]">이 부품·물리량의 값이 없습니다.</div>
       ) : (
         <div className="space-y-1">
@@ -455,12 +456,12 @@ export function ReportVisuals({ report }: { report: Report }) {
             <MarkerFigure plot={plot} caption={caption} vmin={lo} vmax={hi} unit={legendUnit} fileBase={fileBase} />
           )}
           {facts.data?.truncated && (
-            <div className="text-[10px] text-amber-600">
-              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보세요.
+            <div className="text-[10px] text-warning">
+              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보십시오.
             </div>
           )}
           {isSphere && view === '3d' && field && (
-            <div className="text-[10px] text-amber-600">면 색은 표본 사이 보간(추정)이다 — 판정 · 순위 · 최악은 표본 값으로 한다.</div>
+            <div className="text-[10px] text-warning">면 색은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.</div>
           )}
         </div>
       )}
@@ -472,8 +473,8 @@ export function ReportVisuals({ report }: { report: Report }) {
             <Button size="sm" onClick={() => setCadOpen((v) => !v)}>{cadOpen ? '형상 닫기' : '형상 보기'}</Button>
           ) : (
             <span className="text-muted">
-              형상 묶음이 없다 — StepForge fe_cad 묶음을 MCP <code>attach_cad(report_id, 묶음 폴더)</code> 나
-              REST <code>POST /reports/{'{id}'}/cad</code>(zip)로 붙이면 여기서 연다.
+              형상 묶음이 없습니다 — 리포트 본문의 「CAD 묶음 붙이기」 로 StepForge fe_cad 묶음(zip)을 붙이면 여기서 엽니다(MCP
+              <code>attach_cad</code> · REST <code>POST /reports/{'{id}'}/cad</code> 도 같습니다).
             </span>
           )}
         </div>
@@ -504,8 +505,8 @@ export function ReportVisuals({ report }: { report: Report }) {
               const r = ratioOf(s.value, allowable)
               const lv = levelOf(r, warnRatio)
               return (
-                <tr key={s.key} onClick={() => setSelected(s.key)} className="cursor-pointer border-t border-border"
-                    style={selected === s.key ? { background: '#fff1f2' } : undefined}>
+                <tr key={s.key} onClick={() => setSelected(s.key)}
+                    className={selected === s.key ? 'cursor-pointer border-t border-border bg-danger/10' : 'cursor-pointer border-t border-border'}>
                   <td className="pr-2">{i + 1}</td>
                   <td className="pr-2">{s.name}</td>
                   <td className="pr-2 text-right">{fmtVal(s.value)}</td>

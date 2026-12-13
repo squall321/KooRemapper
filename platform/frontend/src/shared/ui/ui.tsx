@@ -1,7 +1,7 @@
 // Lightweight Tailwind UI primitives (no external component lib).
-import { forwardRef } from 'react'
+import { cloneElement, forwardRef, useId } from 'react'
 import type {
-  ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes,
+  ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, LabelHTMLAttributes, ReactElement, ReactNode,
   SelectHTMLAttributes, TextareaHTMLAttributes,
 } from 'react'
 import { cn } from '@/shared/lib/cn'
@@ -20,24 +20,26 @@ const btnSizes: Record<Size, string> = {
   md: 'h-9 px-3.5 text-sm',
 }
 
+/** 단추 모양 클래스 — 링크를 단추처럼 그릴 때(링크 안에 단추를 넣지 않는다 — 겹친 대화형) */
+export function buttonClass(variant: Variant = 'outline', size: Size = 'md', className?: string): string {
+  return cn(
+    'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition disabled:opacity-50 disabled:pointer-events-none',
+    btnVariants[variant], btnSizes[size], className,
+  )
+}
+
 export const Button = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }
 >(({ className, variant = 'outline', size = 'md', ...props }, ref) => (
-  <button
-    ref={ref}
-    className={cn(
-      'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition disabled:opacity-50 disabled:pointer-events-none',
-      btnVariants[variant], btnSizes[size], className,
-    )}
-    {...props}
-  />
+  <button ref={ref} className={buttonClass(variant, size, className)} {...props} />
 ))
 Button.displayName = 'Button'
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-surface', className)} {...props} />
-}
+export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
+  <div ref={ref} className={cn('rounded-lg border border-border bg-surface', className)} {...props} />
+))
+Card.displayName = 'Card'
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('px-4 py-3 border-b border-border', className)} {...props} />
 }
@@ -78,8 +80,23 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 )
 Select.displayName = 'Select'
 
-export function Label({ className, ...props }: HTMLAttributes<HTMLLabelElement>) {
+export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn('text-xs font-medium text-muted', className)} {...props} />
+}
+
+/** 이름표 + 입력 칸 하나 — 칸에 id 를 주고(없으면 만든다) 이름표의 htmlFor 로 잇는다. */
+export function FormField({ label, hint, children, className }: {
+  label: ReactNode; hint?: ReactNode; children: ReactElement<{ id?: string }>; className?: string
+}) {
+  const auto = useId()
+  const id = children.props.id ?? auto
+  return (
+    <div className={cn('space-y-1', className)}>
+      <Label htmlFor={id} className="block">{label}</Label>
+      {cloneElement(children, { id })}
+      {hint && <div className="text-xs text-muted">{hint}</div>}
+    </div>
+  )
 }
 
 const toneMap: Record<string, string> = {
@@ -91,9 +108,9 @@ const toneMap: Record<string, string> = {
   default: 'bg-muted/15 text-muted',
 }
 
-export function Badge({ tone = 'default', children, className }: { tone?: string; children: React.ReactNode; className?: string }) {
+export function Badge({ tone = 'default', children, className, title }: { tone?: string; children: React.ReactNode; className?: string; title?: string }) {
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', toneMap[tone] ?? toneMap.default, className)}>
+    <span title={title} className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', toneMap[tone] ?? toneMap.default, className)}>
       {children}
     </span>
   )

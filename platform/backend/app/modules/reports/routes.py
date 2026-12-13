@@ -78,13 +78,13 @@ async def _read_upload(
     if file.size is not None and file.size > cap:
         raise HTTPException(
             status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            f"{what}이 너무 큽니다 (전송 최대 {settings.max_upload_mb}MB — 대용량은 .gz 로 올리세요)",
+            f"{what}이 너무 큽니다 (전송 최대 {settings.max_upload_mb}MB — 대용량은 .gz 로 올리십시오)",
         )
     raw = await file.read()
     if len(raw) > cap:
         raise HTTPException(
             status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            f"{what}이 너무 큽니다 (전송 최대 {settings.max_upload_mb}MB — 대용량은 .gz 로 올리세요)",
+            f"{what}이 너무 큽니다 (전송 최대 {settings.max_upload_mb}MB — 대용량은 .gz 로 올리십시오)",
         )
     return _maybe_gunzip(raw, file.filename, cap_mb=decompress_cap_mb)
 
@@ -204,14 +204,14 @@ async def _campaign_run(
         yield None
         return
     if not campaign_id or not run_key:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "campaign_id 와 run_key 는 함께 보냅니다.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "campaign_id 와 run_key 는 함께 보내십시오.")
     if await camp_svc.get_owned(db, user.id, campaign_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "캠페인을 찾을 수 없습니다.")
     run_id = await camp_svc.find_run_id(db, campaign_id, run_key)
     if run_id is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            f"run_key {run_key!r} 가 이 캠페인의 런 목록에 없습니다 — POST /campaigns/{campaign_id}/runs 로 목록을 먼저 올립니다.")
+            f"run_key {run_key!r} 가 이 캠페인의 런 목록에 없습니다 — POST /campaigns/{campaign_id}/runs 로 목록을 먼저 올리십시오.")
     try:
         yield {"id": run_id, "campaign_id": campaign_id, "run_key": run_key}
     except HTTPException as exc:
@@ -364,10 +364,10 @@ async def report_intake(
                 # 까닭(error)이 무엇이든 맞는 글 하나 — 굳히다 깨져 실렸는지 모를 때도(OntoAttachError.unknown), 꾸러미 탓이라 다시 붙여도
                 # 깨질 때도 있다. 예전 글은 「싣지 못했다 · 꾸러미만 다시 붙인다」 고만 했다(검토 3차 11-14 결함 7 · 11).
                 onto_summary = {"ok": False, "error": bridges.short_error(exc),
-                                "why": "꾸러미 싣기가 깨졌다(까닭은 error) — 리포트는 반입됐다. 번들을 다시 보내지 말고 "
+                                "why": "꾸러미 싣기가 깨졌습니다(까닭은 error) — 리포트는 반입됐습니다. 번들을 다시 보내지 말고 "
                                        f"GET /reports/{payload['report_id']}/cae 로 실렸는지 보고, 안 실렸으면 꾸러미만 "
-                                       f"POST /reports/{payload['report_id']}/cae 로 붙인다 — 까닭이 꾸러미에 있으면 다시 붙여도 "
-                                       "실패한다"}
+                                       f"POST /reports/{payload['report_id']}/cae 로 붙이십시오 — 까닭이 꾸러미에 있으면 다시 붙여도 "
+                                       "실패합니다"}
     except (ValueError, camp_svc.RunTaken) as exc:
         if created_here:
             await sess_svc.delete_session(db, s)          # 신규 세션+K 통째로 정리(cascade+rmtree)
@@ -378,7 +378,7 @@ async def report_intake(
             answered = await _answer_held_run(db, run, sha)
             if answered is not None:
                 return answered
-            raise HTTPException(status.HTTP_409_CONFLICT, "같은 런이 동시에 올라왔습니다 — 다시 올립니다.")
+            raise HTTPException(status.HTTP_409_CONFLICT, "같은 런이 동시에 올라왔습니다 — 다시 올리십시오.")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
     if bundle_info:
         payload["bundle"] = bundle_info
@@ -446,7 +446,7 @@ async def patch_report_meta(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
     except bridges.ReportGone:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌다")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌습니다")
     return ok(ReportRead.model_validate(r).model_dump(), message="메타 갱신됨")
 
 
@@ -1017,7 +1017,7 @@ async def _upload_or_file(db, user: User, file: UploadFile | None, file_id: int 
     MCP 가 자기 박스 경로만 읽던 것을 「올리기 → 붙이기」 로도 쓴다). 둘 다거나 둘 다 없으면 422, 못 보는 파일은 404, 크기는 업로드
     상한과 같다."""
     if (file is None) == (file_id is None):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{what} — file(업로드) · file_id(세션 파일) 가운데 하나만 줍니다")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{what} — file(업로드) · file_id(세션 파일) 가운데 하나만 주십시오")
     if file is not None:
         raw, _ = await _read_upload(file, what=what)
         return raw
@@ -1056,9 +1056,9 @@ async def attach_render(
     try:
         summary = await svc.attach_render(db, r, raw)
     except RenderResultError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"렌더 결과를 받지 않았다: {exc}")
-    msg = ("이미 받은 렌더다 — 바꾼 것이 없다" if summary["already"]
-           else "렌더 결과를 붙였다" if summary["ok"] else "실패한 렌더를 기록했다(붙인 그림 없음)")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"렌더 결과를 받지 않았습니다: {exc}")
+    msg = ("이미 받은 렌더입니다 — 바꾼 것이 없습니다" if summary["already"]
+           else "렌더 결과를 붙였습니다" if summary["ok"] else "실패한 렌더를 기록했습니다(붙인 그림 없음)")
     return ok(summary, message=msg)
 
 
@@ -1084,9 +1084,9 @@ async def attach_cad(
     try:
         summary = await svc.attach_cad(db, r, raw)
     except CadBundleError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"CAD 묶음을 받지 않았다: {exc}")
-    msg = ("이미 붙은 묶음이다 — 바꾼 것이 없다" if summary["already"]
-           else "CAD 묶음을 갈아 끼웠다" if summary.get("replaced") else "CAD 묶음을 붙였다")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"CAD 묶음을 받지 않았습니다: {exc}")
+    msg = ("이미 붙은 묶음입니다 — 바꾼 것이 없습니다" if summary["already"]
+           else "CAD 묶음을 갈아 끼웠습니다" if summary.get("replaced") else "CAD 묶음을 붙였습니다")
     return ok(summary, message=msg)
 
 
@@ -1117,18 +1117,18 @@ async def attach_ontology(
     try:
         summary = await svc.attach_ontology(db, r, raw, filename=name or "")
     except OntoPackageError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"온톨로지 꾸러미를 받지 않았다: {exc}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"온톨로지 꾸러미를 받지 않았습니다: {exc}")
     except bridges.ReportGone:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌다")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "리포트를 찾을 수 없습니다 — 그사이 지워졌습니다")
     except svc.OntoAttachError as exc:
         if exc.unknown:                     # 굳히다 깨졌고 다시 읽지도 못했다 — 「아무것도 안 바꿨다」 고 말할 수 없다
             raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
-                                f"온톨로지 꾸러미가 {exc} · GET /reports/{report_id}/cae 로 확인하거나 같은 꾸러미를 다시 붙인다")
+                                f"온톨로지 꾸러미가 {exc} · GET /reports/{report_id}/cae 로 확인하거나 같은 꾸러미를 다시 붙이십시오")
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            f"온톨로지 꾸러미를 싣지 못했다 — {exc} · 아무것도 바꾸지 않았다(옛 꾸러미 · 행 그대로)")
+                            f"온톨로지 꾸러미를 싣지 못했습니다 — {exc} · 아무것도 바꾸지 않았습니다(옛 꾸러미 · 행 그대로)")
     loaded = summary["counts"]["loaded"]
-    msg = ("이미 실은 꾸러미다 — 행은 그대로 둔다" if summary["already"]
-           else "해석 온톨로지를 실었다 — " + " · ".join(f"{t.removeprefix('cae_')} {n}" for t, n in loaded.items() if n))
+    msg = ("이미 실은 꾸러미입니다 — 행은 그대로 둡니다" if summary["already"]
+           else "해석 온톨로지를 실었습니다 — " + " · ".join(f"{t.removeprefix('cae_')} {n}" for t, n in loaded.items() if n))
     brief = bridges.brief(summary.get("bridges"))
     return ok(summary, message=f"{msg} · {brief}" if brief else msg)
 
@@ -1210,7 +1210,7 @@ async def _require_bridge_editor(db, user, report_id, request: Request) -> Impac
     if r.user_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "코어 다리의 사람 선을 확정하거나 지우는 것은 리포트 주인과 시스템 관리자만 할 수 있습니다 — "
-                            "리포트 주인에게 부탁하세요(보기는 report_cae 의 bridges).")
+                            "리포트 주인에게 부탁하십시오(보기는 report_cae 의 bridges).")
     return r
 
 
@@ -1238,7 +1238,7 @@ async def confirm_cae_bridge(
     관리자만 본다(응답 `line` 도 보기와 같이 가린다)."""
     r = await _require_bridge_editor(db, user, report_id, request)
     if not isinstance(r.ontology, dict):
-        raise HTTPException(status.HTTP_409_CONFLICT, "이 리포트에 실은 해석 온톨로지가 없다 — 꾸러미부터 붙인다(POST /reports/{id}/cae)")
+        raise HTTPException(status.HTTP_409_CONFLICT, "이 리포트에 실은 해석 온톨로지가 없습니다 — 꾸러미부터 붙이십시오(POST /reports/{id}/cae)")
     got = await bridges.confirm(db, r, src_key=body.src_key, dst_key=body.dst_key, dst_type=body.dst_type,
                                 relation=body.relation, by=user.email, note=body.note)
     if not got.get("ok"):
@@ -1246,12 +1246,12 @@ async def confirm_cae_bridge(
     await db.commit()
     await _shown_bridge_lines(db, user, r, [got["line"]])
     line, re_ = got["line"], got.get("relabeled")
-    msg = (f"이미 이은 사람 선이다 — {line['src_key']} → {line['dst_key']}"
-           + (f" (부르는 이름을 지금 것으로 맞췄다 — 「{re_['was']}」 → 「{re_['now']}」)" if re_ else "")
-           + (" (메모를 새로 적었다)" if got.get("noted") else "") if got.get("already")
-           else f"사람 선을 확정했다 — {line['src_key']} → {line['dst_key']}"
-           + (" (규칙 선을 사람 선으로 올렸다)" if got.get("promoted_rule") else "")
-           + (f" (규칙 선 {', '.join(got['replaced_rule'])} 는 빠졌다)" if got.get("replaced_rule") else ""))
+    msg = (f"이미 이은 사람 선입니다 — {line['src_key']} → {line['dst_key']}"
+           + (f" (부르는 이름을 지금 것으로 맞췄습니다 — 「{re_['was']}」 → 「{re_['now']}」)" if re_ else "")
+           + (" (메모를 새로 적었습니다)" if got.get("noted") else "") if got.get("already")
+           else f"사람 선을 확정했습니다 — {line['src_key']} → {line['dst_key']}"
+           + (" (규칙 선을 사람 선으로 올렸습니다)" if got.get("promoted_rule") else "")
+           + (f" (규칙 선 {', '.join(got['replaced_rule'])} 는 빠졌습니다)" if got.get("replaced_rule") else ""))
     return ok(got, message=msg)
 
 
@@ -1275,7 +1275,7 @@ async def remove_cae_bridge(
     await db.commit()
     await _shown_bridge_lines(db, user, r, [got["was"]])
     was = got["was"]
-    return ok(got, message=f"사람 선을 지웠다 — {was['src_key']} → {was['dst_key']}"
+    return ok(got, message=f"사람 선을 지웠습니다 — {was['src_key']} → {was['dst_key']}"
                            + (" (끊긴 사람 선)" if got.get("was_stale") else ""))
 
 

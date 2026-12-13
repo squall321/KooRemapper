@@ -1,4 +1,4 @@
-// 허브에서 받은 기준정보를 읽기 전용으로 보는 화면 — 타입 · 객체 목록 · 한 객체(칸 · 상태 · 옛 식별자 · 선)
+// 허브에서 받은 기준정보를 읽기 전용으로 보는 화면 — 타입 · 객체 목록 · 한 객체(칸 · 상태 · 옛 식별자 · 선), 탭 「과제 잇기」(잇기 계획 · 별칭 — TaskLinksPanel)
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -12,6 +12,7 @@ import { errorMessage } from '@/shared/api/client'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Select, Spinner } from '@/shared/ui/ui'
 import { cn } from '@/shared/lib/cn'
+import { TaskLinksPanel } from './TaskLinksPanel'
 
 const PAGE = 100
 const STATES: { value: OntoState; label: string }[] = [
@@ -63,22 +64,31 @@ export function OntologyPage() {
   }
   const known = new Set(list.map((t) => t.slug))
 
+  const tab = params.get('tab') === 'links' ? 'links' : 'objects'
   if (feat.isLoading) return <div className="p-10 text-center"><Spinner /></div>
   return (
     <div>
       <PageHeader title="온톨로지"
-                  desc="SP 허브에서 받은 기준정보 — 읽기 전용입니다(정본은 허브). 사라진 것은 지우지 않고 「사용 안 함」 으로 둡니다." />
-      {!on ? (
-        <Card><CardBody className="text-sm text-warning">과제·개정 기능이 꺼져 있다 — {feat.data?.reason}</CardBody></Card>
+                  desc="SP 허브에서 받은 기준정보는 읽기 전용입니다(정본은 허브). 사라진 것은 지우지 않고 「사용 안 함」 으로 둡니다. 「과제 잇기」 에서는 과거 리포트의 과제 이름을 정본 과제에 붙이는 계획을 보고, 시스템 관리자는 별칭을 붙이고 뗍니다." />
+      {on && (
+        <div role="tablist" aria-label="온톨로지 보기" className="flex gap-1 mb-3">
+          {([['objects', '기준정보'], ['links', '과제 잇기']] as const).map(([t, l]) => (
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === 'links' ? { tab: 'links' } : {})}
+                    className={cn('px-3 py-1.5 rounded-md text-sm', tab === t ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:text-fg hover:bg-surface')}>{l}</button>
+          ))}
+        </div>
+      )}
+      {on && tab === 'links' ? <TaskLinksPanel /> : !on ? (
+        <Card><CardBody className="text-sm text-warning">과제·개정 기능이 꺼져 있습니다 — {feat.data?.reason}</CardBody></Card>
       ) : types.isError ? (
-        <Card><CardBody className="text-sm text-danger">타입을 읽지 못했다 — {errorMessage(types.error)}</CardBody></Card>
+        <Card><CardBody className="text-sm text-danger whitespace-pre-line">타입을 읽지 못했습니다 — {errorMessage(types.error)}</CardBody></Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
           <Card className="self-start">
             <CardHeader className="text-sm font-medium">타입</CardHeader>
             <CardBody className="p-1">
               {types.isLoading ? <div className="p-3"><Spinner /></div> : !list.length ? (
-                <EmptyState title="받은 것이 없다" hint="허브 받기가 아직 한 번도 돌지 않았다" />
+                <EmptyState title="받은 것이 없습니다" hint="허브 받기가 아직 한 번도 돌지 않았습니다" />
               ) : list.map((t) => (
                 <button key={t.slug} type="button" onClick={() => open(t.slug)}
                         className={cn('w-full rounded-md px-2.5 py-1.5 text-left text-xs transition',
@@ -119,8 +129,8 @@ export function OntologyPage() {
                 </CardHeader>
                 <CardBody className="p-0">
                   {objects.isLoading ? <div className="p-6 text-center"><Spinner /></div>
-                    : objects.isError ? <div className="p-4 text-sm text-danger">{errorMessage(objects.error)}</div>
-                    : !objects.data?.items.length ? <EmptyState title="없다" hint={q ? `「${q}」 에 걸린 것이 없다` : undefined} />
+                    : objects.isError ? <div className="p-4 text-sm text-danger whitespace-pre-line">{errorMessage(objects.error)}</div>
+                    : !objects.data?.items.length ? <EmptyState title="없습니다" hint={q ? `「${q}」 에 걸린 것이 없습니다` : undefined} />
                     : (
                       <table className="w-full text-xs">
                         <tbody>
@@ -161,7 +171,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
 }) {
   const one = useQuery({ queryKey: ['onto-object', type, objKey], queryFn: () => ontologyObject(type, objKey) })
   if (one.isLoading) return <Card><CardBody><Spinner /></CardBody></Card>
-  if (one.isError) return <Card><CardBody className="text-sm text-danger">{errorMessage(one.error)}</CardBody></Card>
+  if (one.isError) return <Card><CardBody className="text-sm text-danger whitespace-pre-line">{errorMessage(one.error)}</CardBody></Card>
   const d = one.data
   if (!d) return null
   if (!d.object) {
@@ -169,7 +179,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
     return (
       <Card><CardBody className="text-sm flex items-center gap-2 flex-wrap">
         <History size={14} className="text-muted" />
-        <span><b className="mono">{objKey}</b> 는 허브에서 <b className="mono">{d.renamed_to}</b> 로 바뀌었다</span>
+        <span><b className="mono">{objKey}</b> 는 허브에서 <b className="mono">{d.renamed_to}</b> 로 바뀌었습니다</span>
         {d.renamed_to && <Button size="sm" onClick={() => open(type, d.renamed_to)}>그리로 가기</Button>}
       </CardBody></Card>
     )
@@ -205,7 +215,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
       <CardBody className="space-y-3 text-xs">
         {o.merged_into && (
           <div className="flex items-center gap-1.5 text-warning">
-            <GitMerge size={12} /> 허브에서 합쳐졌다 →
+            <GitMerge size={12} /> 허브에서 합쳐졌습니다 →
             {d.merged_into_now && known.has(type)
               ? <button type="button" className="mono text-primary hover:underline" onClick={() => open(type, d.merged_into_now!)}>{d.merged_into_now}</button>
               : <span className="mono">{d.merged_into_now ?? o.merged_into}</span>}
@@ -215,7 +225,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
           <div className="text-muted">옛 식별자 — <span className="mono">{d.previous.join(', ')}</span></div>
         )}
         {d.scope === 'readable' && o.type === 'dev_revision' && (
-          <div className="text-muted">리포트 선은 읽을 수 있는 리포트만 보인다</div>
+          <div className="text-muted">리포트 선은 읽을 수 있는 리포트만 보입니다</div>
         )}
         {Object.keys(o.properties).length ? (
           <table className="w-full">
@@ -237,7 +247,7 @@ function ObjectCard({ type, objKey, def, rels, known, open }: {
               })}
             </tbody>
           </table>
-        ) : <div className="text-muted">칸이 없다</div>}
+        ) : <div className="text-muted">칸이 없습니다</div>}
         {!!d.out.length && <div className="space-y-1"><div className="font-medium">나가는 선</div>{edges(d.out, false)}</div>}
         {!!d.in.length && <div className="space-y-1"><div className="font-medium">들어오는 선</div>{edges(d.in, true)}</div>}
         <div className="text-muted">허브 갱신 {o.updated_at ?? '—'} · 받은 때 {new Date(o.synced_at).toLocaleString()}</div>

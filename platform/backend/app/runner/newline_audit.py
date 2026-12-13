@@ -52,13 +52,13 @@ def audit_newlines(before: dict, after: dict) -> list[str]:
         n_crlf = new.get("n_crlf")
         n_lines = new.get("n_lines")
         head_only = bool(new.get("truncated_scan"))
-        tail = " (앞부분만 검사했다)" if head_only else ""
+        tail = " (앞부분만 검사했습니다)" if head_only else ""
 
         # A — 섞였다. 이것이 가장 나쁘고, 판정 대조로는 안 잡힌다.
         if isinstance(n_crlf, int) and isinstance(n_lines, int) and 0 < n_crlf < n_lines:
             warns.append(
-                f"{name}: 한 파일 안에서 개행이 갈린다 — CRLF {n_crlf}줄 · LF단독 "
-                f"{n_lines - n_crlf}줄{tail}. LS-DYNA 가 카드를 잘못 읽을 수 있다."
+                f"{name}: 한 파일 안에서 개행이 갈립니다 — CRLF {n_crlf}줄 · LF단독 "
+                f"{n_lines - n_crlf}줄{tail}. LS-DYNA 가 카드를 잘못 읽을 수 있습니다."
             )
 
         old = before.get(name)
@@ -67,16 +67,16 @@ def audit_newlines(before: dict, after: dict) -> list[str]:
             if old["newline"] != new["newline"]:
                 warns.append(
                     f"{name}: 왕복에서 개행이 {_NL_KO[old['newline']]} → "
-                    f"{_NL_KO[new['newline']]} 로 바뀌었다{tail}."
+                    f"{_NL_KO[new['newline']]} 로 바뀌었습니다{tail}."
                 )
             # D — 말미 개행이 사라졌다
             if old.get("final_newline") and not new.get("final_newline"):
-                warns.append(f"{name}: 파일 끝 개행이 사라졌다 — 마지막 카드가 흘릴 수 있다.")
+                warns.append(f"{name}: 파일 끝 개행이 사라졌습니다 — 마지막 카드가 흘릴 수 있습니다.")
         elif unanimous and new["newline"] != unanimous:
             # C — 새로 생긴 덱이 입력과 다르다
             warns.append(
                 f"{name}: 입력 덱은 {_NL_KO[unanimous]} 인데 산출 덱은 "
-                f"{_NL_KO[new['newline']]} 다{tail}."
+                f"{_NL_KO[new['newline']]} 입니다{tail}."
             )
 
     return warns

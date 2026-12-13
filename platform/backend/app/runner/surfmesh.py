@@ -99,7 +99,7 @@ def yaml_path(p: Path) -> str:
     이 거절은 설정된 저장 경로(KOORM_STORAGE_DIR)를 지키는 안전띠다."""
     s = str(p)
     if any(c in s for c in "#\"'\n\r") or s != s.strip():
-        raise SurfMeshError(422, "경로에 YAML 에서 뜻이 바뀌는 글자가 있다 — 저장 경로 설정을 보라.")
+        raise SurfMeshError(422, "경로에 YAML 에서 뜻이 바뀌는 글자가 있습니다 — 저장 경로 설정을 보십시오.")
     return s
 
 
@@ -145,7 +145,7 @@ async def get_surface(deck: Path, *, file_sha: str, session_sig: str, mode: str,
                         r = await asyncio.to_thread(_run_once, deck, d / "work", outer=(used == "outer"), pids=pids, limit=lim,
                                                     timeout=settings.surface_mesh_timeout_s)
                     except FileNotFoundError:
-                        raise SurfMeshError(503, "KooRemapper 바이너리가 없다 — 표면을 만들 수 없다.")
+                        raise SurfMeshError(503, "KooRemapper 바이너리가 없습니다 — 표면을 만들 수 없습니다.")
                 if r["ok"]:
                     shutil.move(str(r["bin"]), d / "mesh.bin")
                     state = {"ok": True, "summary": r["summary"]}
@@ -154,19 +154,19 @@ async def get_surface(deck: Path, *, file_sha: str, session_sig: str, mode: str,
                 else:
                     shutil.rmtree(d / "work", ignore_errors=True)
                     if r["unknown"]:
-                        raise SurfMeshError(501, "이 바이너리는 surfmesh 를 모른다 — 새 KooRemapper 바이너리를 깔아야 3D 뷰어가 돈다.")
+                        raise SurfMeshError(501, "이 바이너리는 surfmesh 를 모릅니다 — 새 KooRemapper 바이너리를 깔아야 3D 뷰어가 돕니다.")
                     if r["timed_out"]:
-                        raise SurfMeshError(504, f"표면 만들기가 {settings.surface_mesh_timeout_s}초를 넘겼다.")
-                    raise SurfMeshError(422, "표면을 만들지 못했다 — " + (r["message"] or "까닭 모름"))
+                        raise SurfMeshError(504, f"표면 만들기가 {settings.surface_mesh_timeout_s}초를 넘겼습니다.")
+                    raise SurfMeshError(422, "표면을 만들지 못했습니다 — " + (r["message"] or "까닭 모름"))
                 shutil.rmtree(d / "work", ignore_errors=True)
                 done.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
                 prune(keep=d)
         if state["ok"]:
             fb = None
             if first_refusal is not None:
-                fb = (f"파트별 경계면이 삼각형 {first_refusal:,}개로 상한 {limit:,}개를 넘어 겉면(전체 자유면)만 보낸다 — "
-                      "부품을 골라 그 파트만 자세히 받을 수 있다.")
+                fb = (f"파트별 경계면이 삼각형 {first_refusal:,}개로 상한 {limit:,}개를 넘어 겉면(전체 자유면)만 보냅니다 — "
+                      "부품을 골라 그 파트만 자세히 받을 수 있습니다.")
             return SurfMesh(summary=state["summary"], bin_path=d / "mesh.bin", mode_used=used, fallback=fb,
                             cache="hit" if hit else "miss")
         first_refusal = first_refusal if first_refusal is not None else state["too_many"]
-    raise SurfMeshError(413, f"표면이 삼각형 {first_refusal:,}개로 상한을 넘는다 — 부품을 골라(pids) 그 파트만 받으라.")
+    raise SurfMeshError(413, f"표면이 삼각형 {first_refusal:,}개로 상한을 넘습니다 — 부품을 골라(pids) 그 파트만 받으십시오.")

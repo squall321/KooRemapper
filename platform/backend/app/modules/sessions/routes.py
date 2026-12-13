@@ -39,7 +39,7 @@ def _revision_warning(label: str | None, cad: dict | None) -> str | None:
     rev = (cad or {}).get("revision")
     if not label or not rev or label.strip().casefold() == str(rev).strip().casefold():
         return None
-    return f"덱 판 「{label}」 과 연결된 CAD 판 「{rev}」 이 다르다 — 리포트를 근거로 쓰기 전에 판을 맞추세요"
+    return f"덱 판 「{label}」 과 연결된 CAD 판 「{rev}」 이 다릅니다 — 리포트를 근거로 쓰기 전에 판을 맞추십시오"
 
 
 def _session_out(s, *, viewer: User | None = None, owner: User | None = None, **extra) -> dict:
@@ -67,12 +67,22 @@ async def _owners(db: AsyncSession, user_ids: set[int]) -> dict[int, User]:
 async def list_sessions(
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0, le=OFFSET_MAX),
+    q: str | None = Query(None, max_length=200, description="이름 · 설명 · 과제에 든 글(대소문자 무시) — 비우면 모두"),
+    scope: str = Query("all", pattern="^(all|mine|shared)$", description="all 보이는 것 모두 · mine 내 세션 · shared 공유받은 세션"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """보이는 세션(내 것 · 같은 그룹 · 전사 공개)을 최근 수정 순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더
-    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로."""
+    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로. `q` · `scope` 는 자르기 전에 거른다(total 은 거른 뒤의 수) — 콘솔의
+    세션 찾기와 가져갈 세션 · 두 번째 덱 고르기가 200 개를 넘어서도 찾게(12-03 콘솔 UX)."""
     every = await svc.list_sessions(db, user)
+    if scope != "all":
+        every = [(s, n) for s, n in every if (s.user_id == user.id) == (scope == "mine")]
+    needle = (q or "").strip().casefold()
+    if needle:
+        # 칸마다 따로 본다 — 이어 붙이면 띄어 쓴 글이 두 칸에 걸쳐 맞았다
+        every = [(s, n) for s, n in every
+                 if any(needle in x.casefold() for x in (s.name, s.description, s.task_key) if x)]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     data = []
@@ -186,12 +196,18 @@ async def rename_session_part(
 ):
     """세션 덱 파일의 *PART 제목을 바꾼다(DF-15) — 그 파일 주 덱에서 「제목 줄 + PID 가 맞는 Card 1」 을 찾아 제목 줄만 고친다(줄 끝 꼴 · 다른
     바이트 그대로 · 제자리). 자리가 없거나(인클루드 안이면 그 파일을 file_id 로) 둘 이상이면 422. 제목은 70 자까지 · 출력 가능한 ASCII ·
-    `*` · `$` 로 시작하지 않는다. 파일의 sha256 · 메타의 파트 제목을 고친다. 세션 주인만."""
+    `*` · `$` 로 시작하지 않는다. 파일의 sha256 · 메타의 파트 제목(modelmeta)을 고친다. 세션 주인만.
+
+    메타의 다른 두 자리도 맞춘다(사용자 결정 12-04).
+    - 그 파일의 `part_titles`(올릴 때 글 훑기 — 파일 자세히의 「파트:」 줄) — 옛 제목이 한 곳뿐이면 그 자리를 고친다. 여럿이면 어느 것이 이
+      파트인지 몰라 그대로 두고 `part_titles: "ambiguous"` 로 말한다(`updated` · 없으면 `absent`).
+    - 그 파일을 *INCLUDE 하는 주 덱들의 메타 — modelmeta 는 인클루드 닫힘까지 잰 값이라 옛 제목이 남는다. 인클루드가 나중에 올라올 때와 같은
+      길(`_reinspect_includers`)로 다시 잰다(`reinspected` — 다시 잰 덱 이름들)."""
     import asyncio
     import os
 
     from app.modules.sessions import part_title as PT
-    await _require_session(db, user, session_id)
+    sess = await _require_session(db, user, session_id)
     if part_id <= 0:
         raise HTTPException(422, "part_id 는 1 이상입니다.")
     f = await svc.get_owned_file(db, user.id, session_id, body.file_id)
@@ -208,18 +224,38 @@ async def rename_session_part(
     os.replace(tmp, path)
     f.sha256 = await asyncio.to_thread(storage.sha256_of, path)
     f.size_bytes = len(new)
+    # 안쪽 묶음(modelmeta)도 새 묶음으로 — 제자리에서 고치면 옛 값도 함께 바뀌어 JSON 칸이 「안 바뀜」 으로 보이고 저장되지 않는다
     meta = dict(f.meta or {})
+    if isinstance(meta.get("modelmeta"), dict):
+        meta["modelmeta"] = dict(meta["modelmeta"])
     for holder in (meta, meta.get("modelmeta") if isinstance(meta.get("modelmeta"), dict) else None):
         if holder is None or not isinstance(holder.get("parts"), list):
             continue
         holder["parts"] = [({**p, **{k: body.title for k in ("title", "name") if k in p}}
                             if isinstance(p, dict) and str(p.get("pid", p.get("part_id", p.get("id")))) == str(part_id) else p)
                            for p in holder["parts"]]
+    # 파일 자세히의 「파트:」 줄(part_titles — 올릴 때 글 훑기 · PID 가 없다) — 옛 제목이 한 곳뿐이면 그 자리만, 여럿이면 그대로 두고 말한다
+    part_line = "absent"
+    if isinstance(meta.get("part_titles"), list):
+        hits = [i for i, t in enumerate(meta["part_titles"]) if isinstance(t, str) and t.strip() == info["old_title"]]
+        if len(hits) == 1:
+            meta["part_titles"] = [body.title if i == hits[0] else t for i, t in enumerate(meta["part_titles"])]
+            part_line = "updated"
+        elif hits:
+            part_line = "ambiguous"
     f.meta = meta
     await db.commit()
+    # 이 파일을 인클루드하는 주 덱 — 그 메타(modelmeta)는 인클루드 닫힘까지 잰 값이라 옛 제목이 남는다. 인클루드가 나중에 올라올 때와 같은
+    # 길로 다시 잰다(덱마다 검사 한 번 · 트랜잭션을 열어 두지 않는다)
+    redone = await svc._reinspect_includers(db, sess, f.filename, f.id)
+    msg = f"파트 {part_id} 제목 「{info['old_title']}」 → 「{body.title}」(줄 {info['line_no']})"
+    if part_line == "ambiguous":
+        msg += " — 파일 자세히의 파트 줄은 같은 제목이 여럿이라 그대로 두었습니다"
+    if redone:
+        msg += f" — 이 파일을 인클루드하는 덱 {len(redone)}개의 메타를 다시 쟀습니다"
     return ok({"session_id": session_id, "file_id": f.id, "part_id": part_id, "title": body.title, "old_title": info["old_title"],
-               "line_no": info["line_no"], "sha256": f.sha256, "environment": settings.environment},
-              message=f"파트 {part_id} 제목 「{info['old_title']}」 → 「{body.title}」(줄 {info['line_no']})")
+               "line_no": info["line_no"], "sha256": f.sha256, "part_titles": part_line, "reinspected": redone,
+               "environment": settings.environment}, message=msg)
 
 
 @router.delete("/sessions/{session_id}")
@@ -292,7 +328,7 @@ async def import_files(
     가져오지 않는다."""
     target = await _require_session(db, user, session_id)
     if body.from_session_id == session_id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "같은 세션이다 — 가져올 것이 없다")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "같은 세션입니다 — 가져올 것이 없습니다")
     src = await svc.get_viewable_session(db, user, body.from_session_id)
     if src is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "원본 세션을 찾을 수 없거나 볼 수 없습니다.")
@@ -388,7 +424,7 @@ def _pid_list(pids: str | None) -> list[int] | None:
         return None
     out = sorted({int(x) for x in pids.split(",")})
     if len(out) > 500:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pids 는 500 개까지다.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pids 는 500 개까지입니다.")
     return out
 
 
@@ -501,7 +537,7 @@ async def search_parts(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     parts = [p for p in (((f.meta or {}).get("modelmeta") or {}).get("parts") or []) if isinstance(p, dict) and "pid" in p]
     if not parts:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "이 파일에는 파트 표가 없다 — K파일(덱)이 아니거나 메타를 재지 못했다.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "이 파일에는 파트 표가 없습니다 — K파일(덱)이 아니거나 메타를 재지 못했습니다.")
     hits = part_search.search_lexicon(parts, q)
     on = bool(settings.llm_base_url and settings.llm_model)
     info: dict = {"state": "off" if not on else "skipped", "note": "", "why": ""}

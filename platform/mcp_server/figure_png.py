@@ -44,7 +44,7 @@ def _png_size(png: bytes) -> tuple[int, int]:
 async def _render(svg: bytes, width: int) -> bytes:
     exe = shutil.which("rsvg-convert")
     if not exe:
-        raise FigurePngError("renderer_missing: 이 mcp.sif 에 rsvg-convert 가 없다")
+        raise FigurePngError("renderer_missing: 이 mcp.sif 에 rsvg-convert 가 없습니다")
     proc = await asyncio.create_subprocess_exec(
         exe, "--width", str(width), "--keep-aspect-ratio", "--background-color", "white",
         "--format", "png",
@@ -59,7 +59,7 @@ async def _render(svg: bytes, width: int) -> bytes:
         except ProcessLookupError:
             pass
         await proc.communicate()
-        raise FigurePngError(f"timeout: 그리기가 {RENDER_TIMEOUT_S:.0f}초를 넘었다") from None
+        raise FigurePngError(f"timeout: 그리기가 {RENDER_TIMEOUT_S:.0f}초를 넘었습니다") from None
     if proc.returncode != 0 or not out.startswith(b"\x89PNG"):
         why = (err.decode("utf-8", "replace").strip().splitlines() or [""])[0][:160]
         raise FigurePngError(f"render_failed: rsvg-convert rc={proc.returncode} {why}".rstrip())
@@ -76,7 +76,7 @@ def _shrink(png: bytes) -> tuple[bytes, str, int, int]:
     except ImportError:
         if len(png) <= MAX_BYTES:
             return png, "png", w, h
-        raise FigurePngError(f"too_large: PNG {len(png) // 1024}KB 인데 줄일 pillow 가 없다") from None
+        raise FigurePngError(f"too_large: PNG {len(png) // 1024}KB 인데 줄일 pillow 가 없습니다") from None
 
     def enc(img, fmt: str, **kw) -> bytes:
         buf = io.BytesIO()
@@ -100,13 +100,13 @@ def _shrink(png: bytes) -> tuple[bytes, str, int, int]:
         im = im.resize((nw, max(1, int(im.height * 0.8))), PILImage.LANCZOS)
     best = min(tries, key=lambda t: len(t[0]))
     if len(best[0]) > MAX_BYTES:
-        raise FigurePngError(f"too_large: 가장 작게 줄여도 {len(best[0]) // 1024}KB 다")
+        raise FigurePngError(f"too_large: 가장 작게 줄여도 {len(best[0]) // 1024}KB 입니다")
     return best
 
 
 async def rasterize(svg: bytes) -> tuple[bytes, str, int, int]:
     """SVG → (bytes, "png"|"jpeg", 폭, 높이). 못 만들면 `FigurePngError`."""
     if not svg:
-        raise FigurePngError("render_failed: SVG 가 비었다")
+        raise FigurePngError("render_failed: SVG 가 비었습니다")
     png = await _render(svg, RENDER_WIDTH)
     return await asyncio.to_thread(_shrink, png)

@@ -71,11 +71,11 @@ def vocabulary(sha256: str) -> dict:
     """받아들인 판의 어휘. 파일의 바이트 지문이 목록과 다르면 고장이다(정본을 손으로 고치고 목록을 안 고친 것)."""
     name = ACCEPTED.get(sha256)
     if name is None:
-        raise OntoPackageError(f"받아들이지 않은 어휘 판이다(sha256={sha256[:12]}…) — 받아들인 판: "
+        raise OntoPackageError(f"받아들이지 않은 어휘 판입니다(sha256={sha256[:12]}…) — 받아들인 판: "
                                + ", ".join(s[:12] + "…" for s in ACCEPTED))
     raw = (VOCAB_DIR / name).read_bytes()
     if hashlib.sha256(raw).hexdigest() != sha256:
-        raise OntoPackageError(f"어휘 파일 {name} 의 지문이 받아들인 판 목록과 다르다 — 정본을 고쳤으면 판을 올리고 목록을 고친다")
+        raise OntoPackageError(f"어휘 파일 {name} 의 지문이 받아들인 판 목록과 다릅니다 — 정본을 고쳤으면 판을 올리고 목록을 고치십시오")
     return json.loads(raw)
 
 
@@ -102,18 +102,18 @@ def _check_value(where: str, prop: dict, value: Any) -> None:
     else:
         ok = isinstance(value, str)
     if not ok:
-        raise OntoPackageError(f"{where} 값이 어휘의 꼴({kind})과 다르다: {value!r}")
+        raise OntoPackageError(f"{where} 값이 어휘의 꼴({kind})과 다릅니다: {value!r}")
     # 모양 규칙(`pattern` — SP 속성 정의의 그 칸) — 글 칸의 길이 · 한 줄을 어휘가 정한다(0.6 소견 failure_mode 부터). 글 전체가 맞아야
     # 한다(`fullmatch` — 끝 줄바꿈 하나도 받지 않는다). 규칙이 없는 칸 · 0.3 ~ 0.5 의 칸은 그대로다
     pattern = prop.get("pattern")
     if pattern and isinstance(value, str) and re.fullmatch(pattern, value) is None:
-        raise OntoPackageError(f"{where} 값이 어휘의 모양 규칙({pattern})과 다르다({len(value)}자): {value[:80]!r}")
+        raise OntoPackageError(f"{where} 값이 어휘의 모양 규칙({pattern})과 다릅니다({len(value)}자): {value[:80]!r}")
     # ★모양 규칙이 있는 칸은 한 줄이다 — 줄 경계는 `str.splitlines` 의 것 전부(\n · \r 말고도 VT · FF · FS · GS · RS · NEL · U+2028 ·
     #   U+2029). 규칙 글의 `[^\r\n]` 은 \r · \n 만 막아 나머지가 지나갔다(검토 rv_beta2). 규칙 글(어휘 바이트 — 0.6 지문)은 고치지 않고 여기서
     #   막는다 — 규칙 글은 SP 가져오기 · 생산 쪽 검사기가 저마다의 정규식으로 읽는 칸이라 Unicode 줄 경계를 적는 꼴이 엔진마다 다르다.
     #   지금 받아들인 판의 모양 규칙은 모두 한 줄 규칙이다(시험이 본다 — 여러 줄을 허락하는 규칙이 생기면 이 자리를 고친다)
     if pattern and isinstance(value, str) and value.splitlines() != [value]:
-        raise OntoPackageError(f"{where} 값이 한 줄이 아니다 — 줄을 나누는 글자(VT · FF · NEL · U+2028 · U+2029 같은 것)가 있다"
+        raise OntoPackageError(f"{where} 값이 한 줄이 아닙니다 — 줄을 나누는 글자(VT · FF · NEL · U+2028 · U+2029 같은 것)가 있습니다"
                                f"({len(value)}자): {value[:80]!r}")
 
 
@@ -133,11 +133,11 @@ def _unstorable(pkg: Any) -> str | None:
             texts = [v] if isinstance(v, str) else []
         for s in texts:
             if "\x00" in s:
-                return f"{where or '꾸러미'} 에 NUL(\\x00)이 있다: {s[:80]!r}"
+                return f"{where or '꾸러미'} 에 NUL(\\x00)이 있습니다: {s[:80]!r}"
             try:
                 s.encode("utf-8")
             except UnicodeEncodeError:
-                return f"{where or '꾸러미'} 에 짝 없는 대리 문자(U+D800 ~ U+DFFF)가 있다: {s[:80]!r}"
+                return f"{where or '꾸러미'} 에 짝 없는 대리 문자(U+D800 ~ U+DFFF)가 있습니다: {s[:80]!r}"
     return None
 
 
@@ -149,36 +149,36 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
     """
     if not isinstance(pkg, dict) or pkg.get("format") != FORMAT or pkg.get("format_version") != FORMAT_VERSION:
         got = (pkg.get("format"), pkg.get("format_version")) if isinstance(pkg, dict) else type(pkg).__name__
-        raise OntoPackageError(f"모르는 꾸러미 꼴이다({got}) — {FORMAT} v{FORMAT_VERSION} 만 받는다")
+        raise OntoPackageError(f"모르는 꾸러미 꼴입니다({got}) — {FORMAT} v{FORMAT_VERSION} 만 받습니다")
     voc = pkg.get("vocabulary") if isinstance(pkg.get("vocabulary"), dict) else {}
     types, rels = _shape(vocabulary(str(voc.get("sha256") or "")))
     want = SCENARIO_OF.get(report_kind)
     scope = pkg.get("scope") if isinstance(pkg.get("scope"), dict) else {}
     if scope.get("scenario_kind") != want:
-        raise OntoPackageError(f"리포트 종류({report_kind})와 꾸러미 범위({scope.get('scenario_kind')!r})가 다르다 — {want!r} 여야 한다")
+        raise OntoPackageError(f"리포트 종류({report_kind})와 꾸러미 범위({scope.get('scenario_kind')!r})가 다릅니다 — {want!r} 여야 합니다")
     warnings: list[str] = []
     src = pkg.get("source") if isinstance(pkg.get("source"), dict) else {}
     html = src.get("html") if isinstance(src.get("html"), dict) else None
     if html and html_sha256 and str(html.get("sha256") or "").lower() != html_sha256.lower():
-        raise OntoPackageError(f"이 리포트의 꾸러미가 아니다 — 꾸러미가 가리키는 HTML({html.get('file')}) 지문이 리포트 원본과 다르다")
+        raise OntoPackageError(f"이 리포트의 꾸러미가 아닙니다 — 꾸러미가 가리키는 HTML({html.get('file')}) 지문이 리포트 원본과 다릅니다")
     if not html:
-        warnings.append("꾸러미에 짝 HTML 지문(source.html)이 없다 — 붙인 사람이 고른 리포트를 믿는다")
+        warnings.append("꾸러미에 짝 HTML 지문(source.html)이 없습니다 — 붙인 사람이 고른 리포트를 믿습니다")
 
     objects = pkg.get("objects") if isinstance(pkg.get("objects"), list) else None
     if not objects:
-        raise OntoPackageError("objects 가 비었거나 목록이 아니다")
+        raise OntoPackageError("objects 가 비었거나 목록이 아닙니다")
     # 목록 자리에 다른 꼴이 오면 거절한다 — 예전엔 relations 가 사전이면 관계를 조용히 버리고 받아들였고 warnings 가 수면 깨졌다(결함 11)
     for name in ("relations", "warnings"):
         if pkg.get(name) is not None and not isinstance(pkg.get(name), list):
-            raise OntoPackageError(f"{name} 가 목록이 아니다({type(pkg.get(name)).__name__})")
+            raise OntoPackageError(f"{name} 가 목록이 아닙니다({type(pkg.get(name)).__name__})")
     relations = pkg.get("relations") or []
     keys: dict[str, set[str]] = {}
     for o in objects:
         t, k = (o.get("type"), o.get("key")) if isinstance(o, dict) else (None, None)
         if not isinstance(t, str) or t not in types or not isinstance(k, str) or not k:
-            raise OntoPackageError(f"모르는 타입이거나 key 가 없다: {t!r} · {k!r}")
+            raise OntoPackageError(f"모르는 타입이거나 key 가 없습니다: {t!r} · {k!r}")
         if k in keys.setdefault(t, set()):
-            raise OntoPackageError(f"{t} {k!r} 가 두 번 나온다")
+            raise OntoPackageError(f"{t} {k!r} 가 두 번 나옵니다")
         keys[t].add(k)
 
     rows: list[dict] = []
@@ -187,15 +187,15 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
         defs = types[t]
         for name, value in props.items():
             if name not in defs:
-                raise OntoPackageError(f"{t} {k!r} 에 어휘에 없는 칸이 있다: {name!r}")
+                raise OntoPackageError(f"{t} {k!r} 에 어휘에 없는 칸이 있습니다: {name!r}")
             _check_value(f"{t} {k!r} 의 {name}", defs[name], value)
             target = defs[name].get("ref_type_slug")
             if defs[name].get("data_type") == "object_ref" and target != REPORT_TYPE and value not in keys.get(target, ()):
-                raise OntoPackageError(f"{t} {k!r} 의 {name} 가 가리키는 {target} {value!r} 가 꾸러미에 없다")
+                raise OntoPackageError(f"{t} {k!r} 의 {name} 가 가리키는 {target} {value!r} 가 꾸러미에 없습니다")
         missing = [n for n, d in defs.items() if d.get("required") and n not in props
                    and not (t == "cae_campaign" and n == "report")]           # report 는 받는 쪽이 채운다(계약 §3)
         if missing:
-            raise OntoPackageError(f"{t} {k!r} 에 필수 칸이 없다: {missing}")
+            raise OntoPackageError(f"{t} {k!r} 에 필수 칸이 없습니다: {missing}")
         if t not in LOADED_TYPES:
             continue
         out = {}
@@ -216,13 +216,13 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
         if not isinstance(slug, str) or slug not in rels or not (
                 isinstance(src_, list) and isinstance(dst_, list) and len(src_) == len(dst_) == 2
                 and all(isinstance(x, str) for x in src_ + dst_)):        # 끝은 [타입, key] 글 둘 — 목록 · 수는 깨지지 않고 거절
-            raise OntoPackageError(f"모르는 관계이거나 끝의 꼴이 틀렸다: {slug!r}")
+            raise OntoPackageError(f"모르는 관계이거나 끝의 꼴이 틀렸습니다: {slug!r}")
         d = rels[slug]
         for (typ, key), allowed in ((src_, d.get("src_type_slugs") or []), (dst_, d.get("dst_type_slugs") or [])):
             if allowed and typ not in allowed:
-                raise OntoPackageError(f"관계 {slug} 의 끝 타입 {typ!r} 는 어휘가 허락하지 않는다({allowed})")
+                raise OntoPackageError(f"관계 {slug} 의 끝 타입 {typ!r} 는 어휘가 허락하지 않습니다({allowed})")
             if key not in keys.get(typ, ()):
-                raise OntoPackageError(f"관계 {slug} 의 끝 {typ} {key!r} 가 꾸러미에 없다")
+                raise OntoPackageError(f"관계 {slug} 의 끝 {typ} {key!r} 가 꾸러미에 없습니다")
         ident = (slug, src_[0], src_[1], dst_[0], dst_[1])        # 만든 쪽의 「같은 관계」 열쇠와 같다(속성은 보지 않는다)
         if ident in seen:
             twice.append(f"{slug} {src_[0]} {src_[1]} → {dst_[0]} {dst_[1]}")
@@ -233,12 +233,12 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
                           "dst_type": dst_[0], "dst_key": f"{report_id}/{dst_[1]}",
                           "properties": r.get("properties") if isinstance(r.get("properties"), dict) else None})
     if twice:
-        raise OntoPackageError(f"duplicate_relation — 같은 관계가 두 번 이상 나온다({len(twice)}곳) — " + " · ".join(twice[:5])
+        raise OntoPackageError(f"duplicate_relation — 같은 관계가 두 번 이상 나옵니다({len(twice)}곳) — " + " · ".join(twice[:5])
                                + (f" 외 {len(twice) - 5}" if len(twice) > 5 else "")
-                               + " — 만든 쪽은 같은 관계(이름 · 양 끝)를 한 번만 싣는다")
+                               + " — 만든 쪽은 같은 관계(이름 · 양 끝)를 한 번만 싣습니다")
     campaigns = [x for x in rows if x["type_slug"] == "cae_campaign"]
     if len(campaigns) != 1:
-        raise OntoPackageError(f"캠페인이 하나여야 한다(지금 {len(campaigns)})")
+        raise OntoPackageError(f"캠페인이 하나여야 합니다(지금 {len(campaigns)})")
     edges.append({"relation": CAMPAIGN_REPORT, "src_type": "cae_campaign", "src_key": campaigns[0]["key"],
                   "dst_type": REPORT_TYPE, "dst_key": report_id, "properties": None})
 
@@ -247,14 +247,14 @@ def check(pkg: Any, *, report_id: str, report_kind: str, html_sha256: str | None
     matched = sorted(run_keys & case_keys)
     missing_runs = sorted(run_keys - case_keys)
     if run_keys and not matched:
-        raise OntoPackageError(f"꾸러미의 런 {len(run_keys)}개가 이 리포트의 각도와 하나도 맞지 않는다 — 다른 리포트의 꾸러미다")
+        raise OntoPackageError(f"꾸러미의 런 {len(run_keys)}개가 이 리포트의 각도와 하나도 맞지 않습니다 — 다른 리포트의 꾸러미입니다")
     if missing_runs:
-        warnings.append(_one_line(f"꾸러미의 런 {len(missing_runs)}개가 이 리포트에 없다(예 {missing_runs[:3]})"))
+        warnings.append(_one_line(f"꾸러미의 런 {len(missing_runs)}개가 이 리포트에 없습니다(예 {missing_runs[:3]})"))
     # 저장할 수 없는 글자 — 어느 칸이든, 쓰기 앞에서 422 로(예전엔 쓰기에서 깨져 500). 다른 거절(꼴 · 짝 · 겹침 …)이 먼저다 — 그 까닭이 더
     # 구체적이고, 그 까닭에 실린 글자는 한 줄 꼴로 풀려 나간다(`_one_line`)
     bad = _unstorable(pkg)
     if bad:
-        raise OntoPackageError(f"저장할 수 없는 글자다 — {bad}")
+        raise OntoPackageError(f"저장할 수 없는 글자입니다 — {bad}")
     counts = {"objects": {t: len(v) for t, v in sorted(keys.items())},
               "loaded": {t: sum(1 for x in rows if x["type_slug"] == t) for t in LOADED_TYPES},
               "edges": len(edges)}

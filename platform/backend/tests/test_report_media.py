@@ -126,7 +126,7 @@ def test_media_map_refuses_to_guess_for_deep():
         pytest.skip("실제 impact 리포트 없음")
     data = parser.extract_embedded_data(_HTML.read_text(encoding="utf-8", errors="replace"))
     m = parser.report_media_map(data, "deep")
-    assert m["n_declared"] == 0 and "추측하지 않는다" in m["note"]
+    assert m["n_declared"] == 0 and "추측하지 않습니다" in m["note"]
 
 
 # ── 저장·조회 ────────────────────────────────────────────────────────────────

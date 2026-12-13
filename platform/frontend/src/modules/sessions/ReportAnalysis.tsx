@@ -7,7 +7,7 @@
 // 색은 전부 테마 토큰(currentColor/text-*)으로 잡아 라이트·다크가 자동으로 따라온다.
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, AlertTriangle, Compass, Flame, Image as ImageIcon, Layers, LineChart, Network, Share2, Sigma, Table2, Zap } from 'lucide-react'
+import { Activity, AlertTriangle, Braces, Compass, Flame, Image as ImageIcon, Layers, LineChart, Network, Share2, Sigma, Table2, Zap } from 'lucide-react'
 import {
   mediaBlobUrl, reportAnalytics, reportAngleStats, reportBehaviorClusters, reportBlocks,
   reportContactProfile, reportDirectional,
@@ -20,7 +20,12 @@ import type {
   ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric,
 } from '@/shared/api/types'
 import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
 import { ContactHeatmap, LoadPathGraph } from './ContactGraphs'
+import { PanelBoundary } from '@/shared/components/ErrorBoundary'
+import { BlocksView } from '@/modules/reports/BlocksView'
+import { reportFlowCaseKeys } from '@/modules/reports/api'
+import { Pagination } from '@/shared/components/Pagination'
 
 // ── 표시 유틸 ────────────────────────────────────────────────────────────────
 function fmt(n: number | null | undefined, d = 1): string {
@@ -148,7 +153,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'ok
 
 // ── 탭 ───────────────────────────────────────────────────────────────────────
 type TabKey = 'parts' | 'directional' | 'scatter' | 'anglestats' | 'energy' | 'partenergy'
-  | 'series' | 'hotspots' | 'clusters' | 'contacts' | 'analytics' | 'media'
+  | 'series' | 'hotspots' | 'clusters' | 'contacts' | 'analytics' | 'media' | 'blocks'
 const TABS: Array<{ key: TabKey; label: string; icon: typeof Layers; kinds?: string[] }> = [
   { key: 'parts', label: '파트 위험도', icon: Layers },
   { key: 'directional', label: '방향 취약도', icon: Compass },
@@ -164,45 +169,57 @@ const TABS: Array<{ key: TabKey; label: string; icon: typeof Layers; kinds?: str
   { key: 'clusters', label: '거동 군집', icon: Network, kinds: ['impact'] },
   { key: 'media', label: '결과 이미지', icon: ImageIcon },
   { key: 'analytics', label: '분석 블록', icon: Table2 },
+  { key: 'blocks', label: '원본 블록', icon: Braces },
 ]
 
-export function ReportAnalysis({ report, cases }: { report: Report; cases: ReportCase[] }) {
-  const [tab, setTab] = useState<TabKey>('parts')
+/** tab · onTab 을 주면 탭이 바깥(주소 ?tab=)에 산다 — 리포트 화면이 그렇게 쓴다. 이 리포트 종류에 없는 탭이면 첫 탭. */
+export function ReportAnalysis({ report, cases, tab: tabProp, onTab }: {
+  report: Report; cases: ReportCase[]; tab?: string | null; onTab?: (t: string) => void
+}) {
+  const [tabState, setTabState] = useState<TabKey>('parts')
   // sphere 전용 탭은 다른 리포트에서 아예 숨긴다 — 눌러서 "지원 안 함"을 보는 것보다 낫다.
   const tabs = TABS.filter((t) => !t.kinds || t.kinds.includes(report.kind))
+  const wanted = (onTab ? tabProp : tabState) ?? 'parts'
+  const tab: TabKey = (tabs.find((t) => t.key === wanted)?.key ?? tabs[0]?.key ?? 'parts') as TabKey
+  const setTab = (t: TabKey) => (onTab ? onTab(t) : setTabState(t))
 
   return (
     <div className="border border-border rounded">
-      <div className="flex flex-wrap gap-1 p-1 border-b border-border bg-muted/10">
+      <div className="flex flex-wrap gap-1 p-1 border-b border-border bg-muted/10" role="tablist" aria-label="결과 분석">
         {tabs.map((t) => {
           const Icon = t.icon
           const on = tab === t.key
           return (
             <button
               key={t.key}
+              role="tab"
+              aria-selected={on}
               onClick={() => setTab(t.key)}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] transition ${
                 on ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'
               }`}
             >
-              <Icon size={12} /> {t.label}
+              <Icon size={12} aria-hidden /> {t.label}
             </button>
           )
         })}
       </div>
-      <div className="p-3">
+      <div className="p-3" role="tabpanel">
+        <PanelBoundary name={tabs.find((t) => t.key === tab)?.label ?? tab} resetKey={`${report.id}:${tab}`}>
         {tab === 'parts' && <PartsView reportId={report.id} />}
         {tab === 'directional' && <DirectionalView reportId={report.id} />}
         {tab === 'scatter' && <ScatterView reportId={report.id} />}
-        {tab === 'anglestats' && <AngleStatsView reportId={report.id} />}
-        {tab === 'energy' && <EnergyView reportId={report.id} cases={cases} />}
+        {tab === 'anglestats' && <AngleStatsView report={report} />}
+        {tab === 'energy' && <EnergyView reportId={report.id} />}
         {tab === 'partenergy' && <PartEnergyView reportId={report.id} />}
         {tab === 'series' && <SeriesView report={report} cases={cases} />}
         {tab === 'hotspots' && <HotspotsView reportId={report.id} />}
         {tab === 'contacts' && <ContactProfileView reportId={report.id} />}
         {tab === 'clusters' && <ClustersView reportId={report.id} />}
         {tab === 'media' && <MediaView report={report} />}
-        {tab === 'analytics' && <AnalyticsView reportId={report.id} />}
+        {tab === 'analytics' && <AnalyticsView reportId={report.id} onOpenBlocks={() => setTab('blocks')} />}
+        {tab === 'blocks' && <BlocksView reportId={report.id} kind={report.kind} />}
+        </PanelBoundary>
       </div>
     </div>
   )
@@ -212,6 +229,7 @@ export function ReportAnalysis({ report, cases }: { report: Report; cases: Repor
 function PartsView({ reportId }: { reportId: string }) {
   const q = useQuery<ReportPartRisk>({ queryKey: ['report-parts', reportId], queryFn: () => reportPartRisk(reportId) })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="파트 위험도를 불러오지 못했습니다" />
   const parts = q.data?.parts ?? []
   if (!parts.length) return <EmptyState title="파트 정보 없음" hint="리포트에 파트별 지표가 없습니다." />
   const rows = [...parts].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
@@ -242,6 +260,7 @@ function DirectionalView({ reportId }: { reportId: string }) {
     queryKey: ['report-directional', reportId], queryFn: () => reportDirectional(reportId),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 취약도를 불러오지 못했습니다" />
   const dirs = (q.data?.directions ?? []).filter((d) => d.n_cases > 0)
   if (!dirs.length) return <EmptyState title="방향 정보 없음" hint="방향 범주가 있는 리포트에서만 표시됩니다." />
   const rows = [...dirs].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
@@ -269,6 +288,7 @@ function ScatterView({ reportId }: { reportId: string }) {
     queryKey: ['report-scatter', reportId, metric], queryFn: () => reportScatter(reportId, metric),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 산포를 불러오지 못했습니다" />
   const dirs = q.data?.groups ?? []
   if (!dirs.length) return <EmptyState title="산포 데이터 없음" hint={q.data?.note ?? '전각도(sphere) 리포트에서만 계산됩니다.'} />
   const domainMax = Math.max(...dirs.map((d) => d.max ?? d.worst_value ?? 0), 0) || 1
@@ -299,7 +319,7 @@ function ScatterView({ reportId }: { reportId: string }) {
         <div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-warning">
           {q.data?.note ?? '방향당 표본이 1개라 산포가 0입니다.'}
           <div className="text-muted mt-0.5">
-            지금 보이는 ±1σ 가 0인 것은 안정적이라는 뜻이 아니라, <b className="text-fg">측정이 안 됐다</b>는 뜻입니다.
+            지금 보이는 ±1σ 가 0인 것은 안정적이라는 뜻이 아니라, <b className="text-fg">측정이 안 됐다는</b> 뜻입니다.
             민감도를 보려면 방향당 여러 run 을 도는 섭동 DOE 가 필요합니다.
           </div>
         </div>
@@ -329,13 +349,15 @@ function ScatterView({ reportId }: { reportId: string }) {
 }
 
 // ── 에너지·접촉 ──────────────────────────────────────────────────────────────
-function EnergyView({ reportId, cases }: { reportId: string; cases: ReportCase[] }) {
+function EnergyView({ reportId }: { reportId: string }) {
   const [caseKey, setCaseKey] = useState<string>('')
   const [seriesKey, setSeriesKey] = useState<string>('')
   const q = useQuery<ReportEnergy>({
     queryKey: ['report-energy', reportId, caseKey], queryFn: () => reportEnergy(reportId, caseKey || undefined),
+    placeholderData: (prev) => prev,      // 케이스를 바꾸는 동안 고르기 칸이 사라지지 않게
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="에너지 · 접촉을 불러오지 못했습니다" />
   const eb = q.data?.energy_balance
   const contacts = (q.data?.contacts ?? []).filter((c) => c.peak_fmag != null)
   const cmax = contacts[0]?.peak_fmag ?? 0
@@ -350,18 +372,7 @@ function EnergyView({ reportId, cases }: { reportId: string; cases: ReportCase[]
   const flowKind = q.data?.kind === 'sphere' || q.data?.kind === 'impact'
   return (
     <div className="space-y-3 text-[11px]">
-      {cases.length > 0 && (
-        <div className="flex items-center gap-2">
-          <span className="text-muted">케이스</span>
-          <select
-            value={caseKey} onChange={(e) => setCaseKey(e.target.value)}
-            className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[240px]"
-          >
-            <option value="">기본(전체/대표)</option>
-            {cases.map((c) => <option key={c.id} value={c.case_key}>{c.case_key}</option>)}
-          </select>
-        </div>
-      )}
+      {flowKind && <FlowCasePicker reportId={reportId} value={caseKey} used={q.data?.flow_case_key ?? null} onPick={setCaseKey} />}
       {eb && (
         <div className="flex flex-wrap gap-2">
           <Stat label="에너지비 최소" value={fmt(eb.energy_ratio_min, 3)}
@@ -401,21 +412,42 @@ function EnergyView({ reportId, cases }: { reportId: string; cases: ReportCase[]
         </div>
       )}
       {flow && <FlowPanel flow={flow} caseKey={q.data?.flow_case_key ?? null} detailNote={q.data?.detail_note} />}
-      {flowKind && !flow && (q.data?.available_case_keys ?? []).length > 0 && (
-        <div className="space-y-1">
-          {/* ★다른 각도로 떨어지지 않는다 — 상세가 있는 케이스를 보여 주고 고르게 한다 */}
-          <div className="text-muted">{q.data?.note}</div>
-          <div className="flex flex-wrap gap-1 items-center">
-            <span className="text-muted">상세가 있는 케이스</span>
-            {(q.data?.available_case_keys ?? []).slice(0, 60).map((k) => (
-              <button key={k} onClick={() => setCaseKey(k)}
-                      className="px-1.5 py-0.5 rounded border border-border text-[10px] text-muted hover:text-fg">{k}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      {!eb && !contacts.length && !series && !flow && !(flowKind && (q.data?.available_case_keys ?? []).length > 0) && (
+      {/* ★다른 각도로 떨어지지 않는다 — 상세가 없으면 그렇게 말하고, 위 「하중경로 케이스」 에서 상세가 있는 케이스를 고르게 한다 */}
+      {flowKind && !flow && !!q.data?.n_flows && <div className="text-warning">{q.data?.note}</div>}
+      {!eb && !contacts.length && !series && !flow && !(flowKind && q.data?.n_flows) && (
         <EmptyState title="표시할 에너지 정보 없음" hint={q.data?.note ?? '원본 리포트에 해당 항목이 없습니다.'} />
+      )}
+    </div>
+  )
+}
+
+// 하중경로 상세가 있는 케이스 고르기 — 상세는 생성기가 상위 각도(위치)에만 싣는다. 목록은 한 쪽 200 개(available_case_keys_total · offset)
+const FLOW_KEYS_PAGE = 200
+function FlowCasePicker({ reportId, value, used, onPick }: {
+  reportId: string; value: string; used: string | null; onPick: (k: string) => void
+}) {
+  const [offset, setOffset] = useState(0)
+  const q = useQuery<ReportEnergy>({
+    queryKey: ['report-flow-keys', reportId, offset], queryFn: () => reportFlowCaseKeys(reportId, offset),
+    placeholderData: (prev) => prev,
+  })
+  if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="하중경로 케이스 목록을 불러오지 못했습니다" />
+  const keys = q.data?.available_case_keys ?? []
+  const total = q.data?.available_case_keys_total ?? 0
+  if (!total) return null           // 하중경로가 없는 리포트 — 아래 본문이 그렇게 말한다
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-muted">하중경로 케이스</span>
+      <select value={value} onChange={(e) => onPick(e.target.value)} aria-label="하중경로 상세가 있는 케이스"
+              className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[240px]">
+        <option value="">첫 케이스(기본{used && !value ? ` — ${used}` : ''})</option>
+        {value && !keys.includes(value) && <option value={value}>{value}</option>}
+        {keys.map((k) => <option key={k} value={k}>{k}</option>)}
+      </select>
+      <span className="text-muted">상세가 있는 케이스 {total}개</span>
+      {total > FLOW_KEYS_PAGE && (
+        <Pagination className="flex items-center gap-2" offset={offset} limit={FLOW_KEYS_PAGE} count={keys.length} total={total} onChange={setOffset} />
       )}
     </div>
   )
@@ -491,6 +523,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
     enabled: !!pick,
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="접촉 전개를 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) {
     return <EmptyState title="파트쌍 접촉 프로파일 없음" hint={d?.note ?? d?.error ?? '이 리포트에는 접촉 프로파일이 없습니다.'} />
@@ -538,11 +571,11 @@ function ContactProfileView({ reportId }: { reportId: string }) {
                           valueLabel={CONTACT_METRIC_LABEL[metric]} />
         : <div className="text-muted">{d.matrix_note}</div>}
       <div className="text-[10px] text-muted">
-        빈 칸 = 그 {word}에 그 접촉이 없다(0 이 아니다) · 회색 글자 = 파트로 풀리지 않은 접촉(single-surface 등) ·
+        빈 칸 = 그 {word}에 그 접촉이 없음(0 이 아님) · 회색 글자 = 파트로 풀리지 않은 접촉(single-surface 등) ·
         칸을 누르면 그 {word}의 접촉 그래프
       </div>
       {pick && (
-        at.isLoading ? <Spinner /> : at.data?.at?.found ? (
+        at.isLoading ? <Spinner /> : at.isError ? <QueryError error={at.error} onRetry={() => at.refetch()} what="이 각도의 접촉을 불러오지 못했습니다" /> : at.data?.at?.found ? (
           <div className="space-y-1">
             <div className="text-muted">{word} {at.data.at.label ?? pick} — 파트쌍 엣지 {atEdges.length}
               {(at.data.at.edges?.length ?? 0) > atEdges.length && ` (파트로 안 풀린 접촉 ${(at.data.at.edges?.length ?? 0) - atEdges.length} 제외)`}
@@ -551,7 +584,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
               key: e.key, src: e.src, dst: e.dst, name: e.name, value: e.peak_force, work: e.total_work, impulse: e.total_impulse,
             }))} />
           </div>
-        ) : <div className="text-muted">{at.data?.at?.note ?? '그 케이스를 찾지 못했다.'}</div>
+        ) : <div className="text-muted">{at.data?.at?.note ?? '그 케이스를 찾지 못했습니다.'}</div>
       )}
       <div className="grid md:grid-cols-2 gap-3">
         <div className="overflow-x-auto">
@@ -640,6 +673,7 @@ function SeriesView({ report, cases }: { report: Report; cases: ReportCase[] }) 
         {seriesLabel && <Badge tone="running">{seriesLabel}</Badge>}
       </div>
       {q.isLoading ? <Spinner />
+        : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="시계열을 불러오지 못했습니다" />
         : q.data?.note ? <EmptyState title="시계열 없음" hint={q.data.note} />
         : <Sparkline xs={xs} ys={ys} />}
     </div>
@@ -649,20 +683,50 @@ function SeriesView({ report, cases }: { report: Report; cases: ReportCase[] }) 
 // ── 각도군 통계 ──────────────────────────────────────────────────────────────
 // 방향군(sphere=base·범주, impact=면)별 분포(mean/±σ/최소–최대/최악) + 위험 부품.
 // 물리량 목록은 리포트에 실재하는 것(available_metrics)으로 동적 구성 — 소성·에너지도 여기서.
-function AngleStatsView({ reportId }: { reportId: string }) {
+type AngleMode = 'all' | 'category' | 'angle' | 'near'
+const ANGLE_MODES: Array<[AngleMode, string, boolean]> = [   // [값, 이름, sphere 전용]
+  ['all', '전체', false], ['category', '방향 범주', false], ['angle', '각도 이름', true], ['near', '방향 근처(콘)', true],
+]
+const MODE_LABEL: Record<string, string> = {
+  near: '방향 근처(콘)', base: '각도 이름(같은 정준 방향의 섭동 구름)', category: '방향 범주', all_bases: '전체(정준 방향별)', all_categories: '전체(범주별)',
+}
+
+function AngleStatsView({ report }: { report: Report }) {
+  const reportId = report.id
+  const sphere = report.kind === 'sphere'
   const [metric, setMetric] = useState('peak_stress')
+  const [mode, setMode] = useState<AngleMode>('all')
+  const [category, setCategory] = useState('')
+  const [partId, setPartId] = useState('')
+  // 글 · 수 칸은 「적용」 을 눌러야 묻는다(글자마다 묻지 않게)
+  const [draft, setDraft] = useState({ angle: '', lon: '', lat: '', tol: '15' })
+  const [applied, setApplied] = useState(draft)
+  const opts: Parameters<typeof reportAngleStats>[1] = { metric }
+  if (partId) opts.part_id = Number(partId)
+  if (mode === 'category' && category) opts.category = category
+  if (mode === 'angle' && applied.angle.trim()) opts.angle_name = applied.angle.trim()
+  if (mode === 'near' && applied.lon !== '' && applied.lat !== '') {
+    opts.near_lon = Number(applied.lon); opts.near_lat = Number(applied.lat); opts.tol_deg = Number(applied.tol) || 15
+  }
   const q = useQuery<AngleGroupStats>({
-    queryKey: ['report-anglestats', reportId, metric], queryFn: () => reportAngleStats(reportId, { metric }),
+    queryKey: ['report-anglestats', reportId, opts], queryFn: () => reportAngleStats(reportId, opts),
+    placeholderData: (prev) => prev,
   })
+  // 범주 고르기 값 — 방향 취약도의 범주(sphere 면 · 엣지 · 코너, impact F1 ~ F6)
+  const dirs = useQuery<ReportDirectional>({ queryKey: ['report-directional', reportId], queryFn: () => reportDirectional(reportId) })
+  const categories = (dirs.data?.directions ?? []).filter((d) => d.n_cases > 0).map((d) => d.category)
   const avail = q.data?.available_metrics ?? []
   // 기본 metric(peak_stress)이 이 리포트에 없으면 있는 첫 물리량으로 자동 전환(빈 화면 오독 방지).
   useEffect(() => {
     if (avail.length && !avail.includes(metric)) setMetric(avail[0])
   }, [avail.join(',')])  // eslint-disable-line react-hooks/exhaustive-deps
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="각도군 통계를 불러오지 못했습니다" />
   const d = q.data
   const groups = d?.groups ?? []
   const domainMax = Math.max(...groups.map((g) => g.stats.max ?? 0), 0) || 1
+  const angleNames = [...new Set(groups.flatMap((g) => [g.representative, g.worst.angle_name]).filter((x): x is string => !!x))]
+  const ctl = 'bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg'
   return (
     <div className="space-y-2 text-[11px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -674,6 +738,56 @@ function AngleStatsView({ reportId }: { reportId: string }) {
           </button>
         ))}
       </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-muted">각도군</span>
+        <div className="flex rounded border border-border p-0.5" role="radiogroup" aria-label="각도군 고르기">
+          {ANGLE_MODES.filter(([, , sp]) => !sp || sphere).map(([v, l]) => (
+            <button key={v} role="radio" aria-checked={mode === v} onClick={() => setMode(v)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] ${mode === v ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:text-fg'}`}>{l}</button>
+          ))}
+        </div>
+        {mode === 'category' && (
+          <select className={ctl} value={category} onChange={(e) => setCategory(e.target.value)} aria-label="방향 범주">
+            <option value="">범주 고르기…</option>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        {(mode === 'angle' || mode === 'near') && (
+          <form className="flex items-center gap-1.5 flex-wrap" onSubmit={(e) => { e.preventDefault(); setApplied(draft) }}>
+            {mode === 'angle' ? (
+              <>
+                <input className={`${ctl} w-36`} list={`angles-${reportId}`} value={draft.angle} placeholder="예 F1_Back · P0001"
+                       onChange={(e) => setDraft({ ...draft, angle: e.target.value })} aria-label="각도 이름" />
+                <datalist id={`angles-${reportId}`}>{angleNames.map((n) => <option key={n} value={n} />)}</datalist>
+              </>
+            ) : (
+              <>
+                <label className="text-muted">경도<input className={`${ctl} w-16 ml-1`} type="number" step="any" min={-180} max={180} value={draft.lon}
+                       onChange={(e) => setDraft({ ...draft, lon: e.target.value })} /></label>
+                <label className="text-muted">위도<input className={`${ctl} w-16 ml-1`} type="number" step="any" min={-90} max={90} value={draft.lat}
+                       onChange={(e) => setDraft({ ...draft, lat: e.target.value })} /></label>
+                <label className="text-muted">반경(도)<input className={`${ctl} w-14 ml-1`} type="number" step="any" min={0} max={180} value={draft.tol}
+                       onChange={(e) => setDraft({ ...draft, tol: e.target.value })} /></label>
+              </>
+            )}
+            <button type="submit" className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:border-primary">적용</button>
+          </form>
+        )}
+        <span className="text-muted">파트</span>
+        <select className={`${ctl} max-w-[200px]`} value={partId} onChange={(e) => setPartId(e.target.value)} aria-label="파트">
+          <option value="">모든 파트(케이스마다 최악 · 부품별 분해)</option>
+          {(report.parts ?? []).map((p) => <option key={p.part_id} value={p.part_id}>{p.name || `part ${p.part_id}`}</option>)}
+        </select>
+        {q.isFetching && <Spinner className="text-muted" />}
+      </div>
+      {d && (
+        <div className="text-[10px] text-muted">
+          고른 것 — {MODE_LABEL[d.selection?.mode ?? ''] ?? d.selection?.mode ?? '전체'}
+          {d.selection?.category ? ` ${d.selection.category}` : ''}{d.selection?.angle_name ? ` ${d.selection.angle_name}` : ''}
+          {d.selection?.near_lon != null ? ` (${d.selection.near_lon}, ${d.selection.near_lat}) ± ${d.selection.tol_deg}°` : ''}
+          {' '}· 케이스 {d.n_cases_total}{d.n_groups != null ? ` · 방향군 ${d.n_groups}` : ''}
+        </div>
+      )}
       {!groups.length ? (
         <EmptyState title="데이터 없음" hint={d?.note ?? '이 물리량이 리포트에 없습니다.'} />
       ) : (
@@ -685,6 +799,7 @@ function AngleStatsView({ reportId }: { reportId: string }) {
             <span className="inline-block w-[2px] h-3 bg-danger" /> 최악
             <span className="ml-auto">단위 {mlabel(metric)}</span>
           </div>
+          {d?.note && <div className="text-[10px] text-muted">{d.note}</div>}
           {groups.map((g) => (
             <div key={g.group_key} className="space-y-0.5">
               <SpreadRow
@@ -713,6 +828,7 @@ function PartEnergyView({ reportId }: { reportId: string }) {
   })
   const [pid, setPid] = useState<number | null>(null)
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="파트 에너지를 불러오지 못했습니다" />
   const d = q.data
   const parts = d?.parts ?? []
   if (!parts.length) {
@@ -757,6 +873,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
     queryFn: () => reportHotspots(reportId, { criterion: criterion || undefined, top: 50, case_key: caseKey || undefined }),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="핫스팟 군집을 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) {
     return (
@@ -798,15 +915,15 @@ function HotspotsView({ reportId }: { reportId: string }) {
       {d.order_note && <div className="text-[10px] text-muted">{d.order_note}</div>}
       {/* ★값이 고른 레코드의 군집은 '가장 뜨거운 곳' 이 아니다. */}
       {d.uniform_note && (
-        <div className="text-[11px]" style={{ color: '#a33' }}>⚠ {d.uniform_note}</div>
+        <div className="text-[11px] text-danger">⚠ {d.uniform_note}</div>
       )}
       {/* ★생성기가 상한으로 골라 실었다 — 조용히 자른 것처럼 보이지 않게 */}
-      {d.cap_note && <div className="text-[11px]" style={{ color: '#a33' }}>⚠ {d.cap_note}</div>}
+      {d.cap_note && <div className="text-[11px] text-danger">⚠ {d.cap_note}</div>}
       {d.compact_note && <div className="text-[10px] text-muted">{d.compact_note}</div>}
       {sphere && (d.envelope?.length ?? 0) > 0 && (
         <div className="overflow-x-auto">
           <div className="text-[11px] text-muted mb-1">
-            전 각도 포락 — 파트 × 기준마다 가장 센 군집 · 행을 누르면 그 각도의 군집만 본다
+            전 각도 포락 — 파트 × 기준마다 가장 센 군집 · 행을 누르면 그 각도의 군집만 봅니다
           </div>
           <table className="w-full text-[11px]">
             <thead className="text-muted">
@@ -862,7 +979,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
                 {sphere && <td className="py-1 pr-2 mono">{c.angle?.name ?? c.case_key ?? '—'}</td>}
                 <td className="py-1 pr-2">
                   {c.part_id}
-                  {c.uniform && <span style={{ color: '#a33' }} title="값이 고르다 — 핫스팟이 아니다"> ⚠</span>}
+                  {c.uniform && <span className="text-danger" title="값이 고릅니다 — 핫스팟이 아닙니다"> ⚠</span>}
                 </td>
                 <td className="pr-2 mono">{c.criterion}</td>
                 <td className="pr-2">{c.rank ?? '—'}</td>
@@ -895,19 +1012,20 @@ function ClustersView({ reportId }: { reportId: string }) {
     queryKey: ['report-clusters', reportId], queryFn: () => reportBehaviorClusters(reportId),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="거동 군집을 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) return <EmptyState title="거동 군집 없음" hint={d?.note ?? ''} />
   return (
     <div className="space-y-2 text-[11px]">
       {/* ★합성 군집을 실측으로 읽으면 결론이 거짓이 된다 — 가장 먼저 크게 적는다. */}
       {d.is_mock && (
-        <div className="rounded border px-2 py-1" style={{ color: '#a33', borderColor: '#a33' }}>
-          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마세요.'}
+        <div className="rounded border border-danger px-2 py-1 text-danger">
+          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마십시오.'}
         </div>
       )}
       {/* ★선언 수와 쓰인 수가 다르면 "N 가지 거동" 으로 읽어선 안 된다. */}
       {d.degenerate && (
-        <div className="rounded border px-2 py-1" style={{ color: '#a33', borderColor: '#a33' }}>
+        <div className="rounded border border-danger px-2 py-1 text-danger">
           ★ {d.degenerate_note}
         </div>
       )}
@@ -956,6 +1074,7 @@ function MediaView({ report }: { report: Report }) {
     queryFn: () => reportMedia(report.id, { case_key: caseKey || undefined }),
   })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="결과 이미지 목록을 불러오지 못했습니다" />
   const d = q.data
   if (!d || d.n_total === 0) {
     return <EmptyState title="결과 이미지 없음" hint={d?.note ?? ''} />
@@ -984,7 +1103,7 @@ function MediaView({ report }: { report: Report }) {
       </div>
       {!!videos.length && (
         <div className="text-[10px] text-muted pt-1">
-          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 보세요:{' '}
+          영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 보십시오:{' '}
           <span className="mono">{videos.slice(0, 3).map((v) => v.path.split('/').pop()).join(', ')}</span>
           {videos.length > 3 && ' …'}
         </div>
@@ -1015,7 +1134,7 @@ function MediaTile({ sessionId, item }: { sessionId: string; item: ReportMediaIt
   const name = item.path.split('/').pop()
   return (
     <figure className="border border-border rounded overflow-hidden">
-      {/* ⚠ `<img>` 로만 띄운다 — `svgBlobUrl` 과 같은 규율(스크립트가 실행되지 않는다). */}
+      {/* ⚠ `<img>` 로만 띄운다 — `svgBlob` 과 같은 규율(스크립트가 실행되지 않는다). 결과 그림은 래스터라(mediaMime 에 svg 없음) 새 탭에서도 스크립트가 없다. */}
       {url ? (
         <img src={url} alt={name} className="w-full block" />
       ) : (
@@ -1040,20 +1159,23 @@ function MediaTile({ sessionId, item }: { sessionId: string; item: ReportMediaIt
 
 // ── 분석 블록 요약 ───────────────────────────────────────────────────────────
 // 요약은 **생성기가 계산한 값 그대로**다(여기서 다시 계산하면 리포트 화면 숫자와 갈린다).
-function AnalyticsView({ reportId }: { reportId: string }) {
+function AnalyticsView({ reportId, onOpenBlocks }: { reportId: string; onOpenBlocks: () => void }) {
   const q = useQuery<ReportAnalytics>({
     queryKey: ['report-analytics', reportId], queryFn: () => reportAnalytics(reportId),
   })
   const bq = useQuery({ queryKey: ['report-blocks', reportId], queryFn: () => reportBlocks(reportId) })
   if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="분석 블록을 불러오지 못했습니다" />
   const blocks = (q.data?.blocks ?? []).filter((b) => b.available)
   if (!blocks.length) return <EmptyState title="분석 블록 없음" hint="이 리포트에는 큰 분석 블록이 없습니다." />
   return (
     <div className="space-y-2 text-[11px]">
       {bq.data && (
-        <div className="text-muted">
-          임베드 블록 {bq.data.n_blocks}개 · 아직 해석하지 않는 것 {bq.data.n_unread}개
-          <span className="text-[10px]"> (아래 요약 + API `/blocks/{'{name}'}` 로 원본까지 볼 수 있습니다)</span>
+        <div className="text-muted flex flex-wrap items-center gap-2">
+          <span>임베드 블록 {bq.data.n_blocks}개 · 아직 해석하지 않는 것 {bq.data.n_unread}개 — 아래는 생성기 요약입니다.</span>
+          <button onClick={onOpenBlocks} className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:border-primary hover:text-fg">
+            <Braces size={11} aria-hidden /> 원본 블록 탭에서 끝까지 보기
+          </button>
         </div>
       )}
       {blocks.map((b) => (
@@ -1068,14 +1190,14 @@ function AnalyticsView({ reportId }: { reportId: string }) {
                 <div className="flex items-center gap-2">
                   <span className="mono">{sub.name}</span>
                   {sub.not_computed && (
-                    <span style={{ color: '#a33' }} title={sub.not_computed_note}>
+                    <span className="text-danger" title={sub.not_computed_note}>
                       ★미계산 ({sub.not_computed.join(', ')})
                     </span>
                   )}
                 </div>
                 {/* ★'미계산' 은 "값이 0" 이 아니다 — 그 문구를 그대로 보인다. */}
                 {sub.not_computed_note && (
-                  <div className="text-[10px]" style={{ color: '#a33' }}>{sub.not_computed_note}</div>
+                  <div className="text-[10px] text-danger">{sub.not_computed_note}</div>
                 )}
                 {sub.summary != null && (
                   <pre className="text-[10px] mono whitespace-pre-wrap break-all text-muted">

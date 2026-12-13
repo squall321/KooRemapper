@@ -199,7 +199,7 @@ async def test_next_sim_id_without_a_total_stops_on_a_short_page(monkeypatch):
 async def test_next_sim_id_refuses_rather_than_guess_past_the_cap(monkeypatch):
     monkeypatch.setattr(datahub, "_MAX_PAGES", 2)
     _fake_hub(monkeypatch, [_sim(s) for s in range(1, 202)])
-    with pytest.raises(datahub.DataHubError, match="상한 200 건을 넘는다"):
+    with pytest.raises(datahub.DataHubError, match="상한 200 건을 넘습니다"):
         await datahub._next_sim_id("http://hub")
     _fake_hub(monkeypatch, [_sim(s) for s in range(1, 202)], report_total=False)
     with pytest.raises(datahub.DataHubError, match="2 쪽"):

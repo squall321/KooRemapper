@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models import Campaign, User
 from app.modules.campaigns import analysis as A
 from app.modules.campaigns import angles as G
+from app.modules.campaigns import health as H
 from app.modules.campaigns import hotspots as HS
 from app.modules.campaigns import services as svc
 from app.modules.campaigns import sphere as SP
@@ -60,16 +61,17 @@ def _axis(campaign: Campaign, given: str | None) -> str:
 
 
 async def _groups(db: AsyncSession, campaign: Campaign, wanted: str | None) -> list[dict]:
-    """정한 무리(없으면 `all` 하나)에서 고른 것만 — 모르는 무리 키는 422."""
-    have = await A.part_groups(db, campaign.id) or [{"group_key": "all", "label": "모든 파트", "part_ids": None, "part_key": None}]
-    keys = _csv(wanted)
+    """고른 무리 — 비우면 정한 무리 전부(없으면 `all` 하나). 키는 `angles.resolve_group` 으로 푼다(`all` 은 대소문자 없이 늘 모든 파트) · 모르는 키는 422."""
+    defined = await A.part_groups(db, campaign.id)
+    keys = list(dict.fromkeys(G.group_key(k) for k in _csv(wanted)))   # all · ALL 은 한 무리
     if not keys:
-        return have
-    by = {g["group_key"]: g for g in have}
-    bad = [k for k in keys if k not in by]
+        return defined or [G.all_parts_group()]
+    got = [G.resolve_group(k, defined) for k in keys]
+    bad = [k for k, g in zip(keys, got) if g is None]
     if bad:
-        raise HTTPException(_UNPROCESSABLE, f"모르는 무리 — {', '.join(bad)}(정한 무리: {', '.join(by)})")
-    return [by[k] for k in keys]
+        raise HTTPException(_UNPROCESSABLE, f"모르는 무리 — {', '.join(bad)}(정한 무리: {', '.join(g['group_key'] for g in defined) or '없음'} · "
+                                            f"{G.ALL_GROUP} 은 늘 모든 파트)")
+    return got
 
 
 def _strip(rows: list[dict]) -> list[dict]:
@@ -102,8 +104,13 @@ class GroupsBody(_Strict):
 
 
 def _groups_items(groups: list[GroupItem]) -> list[dict]:
-    """무리 → 저장 꼴(파트 정렬 · 겹침 없이). 같은 group_key 가 둘이면 422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
+    """무리 → 저장 꼴(파트 정렬 · 겹침 없이). 같은 group_key 가 둘이거나 키가 all(대소문자 무관 — 늘 모든 파트 · 사용자 결정 12-04)이면
+    422 — PUT 과 한 번 바꾸기가 함께 쓴다."""
     keys = [g.group_key for g in groups]
+    reserved = G.reserved_group_keys(keys)
+    if reserved:
+        raise HTTPException(_UNPROCESSABLE, f"group_key 「{', '.join(reserved)}」 — 무리 이름으로 쓸 수 없습니다(대소문자 무관). "
+                                            f"{G.ALL_GROUP} 은 늘 모든 파트입니다 — 다른 이름을 주십시오.")
     dup = sorted({k for k in keys if keys.count(k) > 1})
     if dup:
         raise HTTPException(_UNPROCESSABLE, f"같은 group_key 가 둘 이상입니다 — {', '.join(dup)}")
@@ -113,7 +120,8 @@ def _groups_items(groups: list[GroupItem]) -> list[dict]:
 @router.put("/{campaign_id}/part-groups")
 async def set_campaign_part_groups(campaign_id: str, body: GroupsBody, user: User = Depends(get_current_user),
                                    db: AsyncSession = Depends(get_db)):
-    """부품 무리를 통째로 바꾼다(DF-05) — 빈 목록이면 지운다(그러면 무리 하나 `all` = 모든 파트로 센다). 같은 group_key 가 둘이면 422."""
+    """부품 무리를 통째로 바꾼다(DF-05) — 빈 목록이면 지운다(그러면 무리 하나 `all` = 모든 파트로 센다). 같은 group_key 가 둘이거나
+    키가 `all`(대소문자 무관 — `all` 은 늘 모든 파트)이면 422."""
     c = await _campaign(db, user, campaign_id)
     items = _groups_items(body.groups)
     await _alive(db, c)
@@ -222,7 +230,7 @@ class CriterionItem(_Strict):
     @model_validator(mode="after")
     def _one_target_and_unit(self):
         if (self.part_id is None) == (self.group_key is None):
-            raise ValueError("part_id · group_key 가운데 하나만 줍니다")
+            raise ValueError("part_id · group_key 가운데 하나만 주십시오")
         want = G.MARGIN_AXES[self.metric_axis][2]
         if self.unit not in _UNIT_OK[want]:
             raise ValueError(f"{self.metric_axis} 의 단위는 {sorted(_UNIT_OK[want])} 가운데 하나입니다(받은 것 「{self.unit}」)")
@@ -250,7 +258,7 @@ def _criteria_items(criteria: list[CriterionItem]) -> list[dict]:
 @router.put("/{campaign_id}/criteria")
 async def set_campaign_criteria(campaign_id: str, body: CriteriaBody, user: User = Depends(get_current_user),
                                 db: AsyncSession = Depends(get_db)):
-    """기준값 묶음을 통째로 바꾼다(DF-08) — 항목마다 파트(`part_id`) 또는 무리(`group_key`) 하나 · 고장모드 · 지표 축 · 값 · 단위 · 출처
+    """기준값 묶음을 통째로 바꾼다(DF-08) — 항목마다 파트(`part_id`) 또는 무리(`group_key` — `all` 은 늘 모든 파트) 하나 · 고장모드 · 지표 축 · 값 · 단위 · 출처
     (`source_platform` · `source_record_id` · `version`). 빈 목록이면 지운다. 같은 대상 · 지표 축 · 고장모드가 둘이면 422."""
     c = await _campaign(db, user, campaign_id)
     items = _criteria_items(body.criteria)
@@ -274,8 +282,7 @@ async def campaign_part_margin(
     무리는 `criterion_unset`(비 null)."""
     c = await _campaign(db, user, campaign_id)
     groups = await A.part_groups(db, c.id)
-    # 무리를 정하지 않은 캠페인은 무리 하나 all(모든 파트) — 각도 표 · 지도 · 쌍 규칙과 같다(기준값도 all 에 걸 수 있다)
-    by_group = {g["group_key"]: g for g in groups} or {"all": {"group_key": "all", "label": "모든 파트", "part_ids": None}}
+    # 기준값의 무리는 angles.resolve_group 으로 — all(대소문자 무관)은 늘 모든 파트(무리를 정한 캠페인에서도 · 사용자 결정 12-04), 모르는 무리는 group_unknown
     crit = await A.criteria(db, c.id)
     axes = [metric_axis] if metric_axis else sorted({b["metric_axis"] for b in crit})
     rows, hd, _ = await _rows(db, c, metrics=[], groups=groups, thickness_axis=_axis(c, None), include_invalid=include_invalid,
@@ -287,7 +294,7 @@ async def campaign_part_margin(
         if b["part_id"] is not None:
             target, ids, label = {"part_id": b["part_id"]}, [b["part_id"]], None
         else:
-            g = by_group.get(b["group_key"])
+            g = G.resolve_group(b["group_key"], groups)
             target, label = {"group_key": b["group_key"]}, (g or {}).get("label")
             if g is None:
                 out.append({"target": target, "metric_axis": b["metric_axis"], "status": "group_unknown", "criterion": b["criterion_value"]})
@@ -298,15 +305,15 @@ async def campaign_part_margin(
                     "unit": G.MARGIN_AXES[b["metric_axis"]][2], "status": "ok",
                     "criterion_source": {k: b[k] for k in ("source_platform", "source_record_id", "version")},
                     **G.margin(vals, b["criterion_value"])})
-    bound = {(b["group_key"], b["metric_axis"]) for b in crit if b["group_key"]}
+    bound = {(G.group_key(b["group_key"]), b["metric_axis"]) for b in crit if b["group_key"]}
     for ax in axes:
-        for g in groups or [{"group_key": "all", "label": "모든 파트", "part_ids": None}]:
+        for g in groups or [G.all_parts_group()]:
             if (g["group_key"], ax) in bound:
                 continue
             vals = [(r, v) for r in rows if (v := G.axis_value(r["_pm"], g["part_ids"], ax)) is not None]
             out.append({"target": {"group_key": g["group_key"]}, "label": g.get("label"), "failure_mode": None, "metric_axis": ax,
                         "unit": G.MARGIN_AXES[ax][2], "status": "criterion_unset", "criterion_source": None, **G.margin(vals, None)})
-    msg = hd["line"] if axes else "기준값이 없습니다 — set_campaign_criteria 로 기준값 묶음을 두거나 metric_axis 를 고르세요."
+    msg = hd["line"] if axes else "기준값이 없습니다 — set_campaign_criteria 로 기준값 묶음을 두거나 metric_axis 를 고르십시오."
     return ok({"campaign_id": campaign_id, "header": hd, "axes": axes, "criteria": crit, "rows": out,
                "environment": settings.environment}, message=msg)
 
@@ -317,7 +324,7 @@ async def campaign_part_margin(
 async def campaign_sphere_map(
     campaign_id: str,
     metric: str = Query(default="peak_stress", description="지표 하나 — 리포트 파트 지표 이름 또는 MET-* 별칭"),
-    group: str | None = Query(default=None, max_length=64, description="무리 키 하나 — 비우면 첫 무리(무리가 없으면 all)"),
+    group: str | None = Query(default=None, max_length=64, description="무리 키 하나 — 비우면 첫 무리(무리가 없으면 all) · all 은 늘 모든 파트"),
     format: Literal["json", "svg", "png"] = Query(default="json", description="json(격자 · 점) · svg(Mollweide 그림) · png(글자 없는 래스터)"),
     center: bool = Query(default=True, description="센 띠(cos 위도 가중 경도 열 평균이 가장 큰 열)를 경도 0° 로 돌린다"),
     thickness_axis: Literal["X", "Y", "Z"] | None = Query(default=None, description="두께축 — 비우면 캠페인의 것, 그것도 없으면 Z"),
@@ -453,7 +460,7 @@ def _site_table(sites: list[dict], facts: dict[str, dict], crit: list[dict]) -> 
            "by_face": {f: sum(1 for s in sites if s["face"] == f) for f in sorted({s["face"] for s in sites}, key=str)},
            "footprints_are_measured": measured}
     if sites and not measured:
-        cov["warning"] = "footprint 가 실측이라고 받지 않은 자리가 있다 — 자리 지도의 footprint 는 합성이다"
+        cov["warning"] = "footprint 가 실측이라고 받지 않은 자리가 있습니다 — 자리 지도의 footprint 는 합성입니다"
     return rows, cov
 
 
@@ -665,7 +672,7 @@ def _pair_rule(body: PairRuleBody) -> dict:
 @router.put("/{campaign_id}/pair-rule")
 async def set_campaign_pair_rule(campaign_id: str, body: PairRuleBody, user: User = Depends(get_current_user),
                                  db: AsyncSession = Depends(get_db)):
-    """설정 쌍 합격 규칙(DF-12) — 지표 · 무리(비우면 all)마다 최대 차 %, 순위 상관 하한(기본 0.9), 넘은 쌍 상한(기본 2 — 넘으면 전량
+    """설정 쌍 합격 규칙(DF-12) — 지표 · 무리(비우면 all — 늘 모든 파트)마다 최대 차 %, 순위 상관 하한(기본 0.9), 넘은 쌍 상한(기본 2 — 넘으면 전량
     재실행). 통째로 바꾼다."""
     c = await _campaign(db, user, campaign_id)
     rule = _pair_rule(body)
@@ -686,10 +693,12 @@ async def compare_config_pairs(
     수 · 판정(pass · rerun_required · no_pairs). 옛 세대 런이 새 세대로 대체돼 있어도 넣는다(대체 까닭만 무시한다)."""
     c = await _campaign(db, user, campaign_id)
     if not c.pair_rule:
-        raise HTTPException(_UNPROCESSABLE, "쌍 규칙이 없습니다 — set_campaign_pair_rule 로 먼저 둡니다.")
-    groups = await A.part_groups(db, c.id)
-    keys = {g["group_key"] for g in groups} | ({"all"} if not groups else set())
-    bad = sorted({x.get("group_key") or "all" for x in c.pair_rule["metrics"]} - keys)
+        raise HTTPException(_UNPROCESSABLE, "쌍 규칙이 없습니다 — set_campaign_pair_rule 로 먼저 두십시오.")
+    # 규칙의 무리는 angles.resolve_group 으로 — 비우면 all, all(대소문자 무관)은 늘 모든 파트(무리를 정한 캠페인에서도)
+    defined = await A.part_groups(db, c.id)
+    keys = list(dict.fromkeys(G.group_key(x.get("group_key")) for x in c.pair_rule["metrics"]))
+    groups = [G.resolve_group(k, defined) for k in keys]
+    bad = sorted(k for k, g in zip(keys, groups) if g is None)
     if bad:
         raise HTTPException(_UNPROCESSABLE, f"쌍 규칙의 무리가 캠페인에 없습니다 — {', '.join(bad)}")
     ms = sorted({x["metric"] for x in c.pair_rule["metrics"]})
@@ -743,7 +752,7 @@ async def campaign_hotspot_sites(
     c = await _campaign(db, user, campaign_id)
     given = [dx, dy, dz]
     if any(v is not None for v in given) and not all(v is not None for v in given):
-        raise HTTPException(_UNPROCESSABLE, "dx · dy · dz 는 셋 다 주거나 하나도 주지 않습니다.")
+        raise HTTPException(_UNPROCESSABLE, "dx · dy · dz 는 셋 다 주거나 하나도 주지 마십시오.")
     warnings = []
     if all(v is not None for v in given):
         off, osrc = (dx, dy, dz), "query"
@@ -751,13 +760,13 @@ async def campaign_hotspot_sites(
         off, osrc = (c.frame_offset["dx"], c.frame_offset["dy"], c.frame_offset["dz"]), "campaign"
     else:
         off, osrc = (0.0, 0.0, 0.0), "none"
-        warnings.append("이동값이 없다 — 결과 틀 좌표를 덱 좌표로 읽었다(set_campaign_frame_offset 또는 dx · dy · dz)")
+        warnings.append("이동값이 없습니다 — 결과 틀 좌표를 덱 좌표로 읽었습니다(set_campaign_frame_offset 또는 dx · dy · dz)")
     runs, hd = await A.analysis_runs(db, c, include_invalid=include_invalid, include_ke_jump=include_ke_jump,
                                      config_generation=config_generation)
     items = await A.hotspot_items(db, runs, part_id)
     crits = sorted({i["criterion"] for i in items if i["criterion"]})
     if criterion is None and len(crits) > 1:
-        raise HTTPException(_UNPROCESSABLE, f"파트 {part_id} 의 판정 기준이 여럿입니다 — criterion 을 고르세요: {', '.join(crits)}")
+        raise HTTPException(_UNPROCESSABLE, f"파트 {part_id} 의 판정 기준이 여럿입니다 — criterion 을 고르십시오: {', '.join(crits)}")
     if criterion is not None:
         items = [i for i in items if i["criterion"] == criterion]
     r = radius_mm or HS.default_radius(items)
@@ -765,9 +774,9 @@ async def campaign_hotspot_sites(
     bb = await A.deck_part_bbox(db, [x["report_id"] for x in runs], part_id)
     cont = HS.bbox_containment(items, off, bb["bbox_min"], bb["bbox_max"]) if bb else {"ratio": None, "inside": None, "total": len(items)}
     if bb is None:
-        cont["note"] = "원본 K 파일 메타(modelmeta)에 이 파트의 bbox 가 없다 — 포함률을 못 쟀다"
+        cont["note"] = "원본 K 파일 메타(modelmeta)에 이 파트의 bbox 가 없습니다 — 포함률을 못 쟀습니다"
     elif cont["ratio"] is not None and cont["ratio"] < 0.99:
-        warnings.append(f"bbox 포함률 {cont['ratio'] * 100:.1f} % — 이동값이 틀렸을 수 있다(99 % 아래)")
+        warnings.append(f"bbox 포함률 {cont['ratio'] * 100:.1f} % — 이동값이 틀렸을 수 있습니다(99 % 아래)")
     return ok({"campaign_id": campaign_id, "header": hd, "part_id": part_id, "criterion": criterion or (crits[0] if crits else None),
                "criteria_seen": crits, "frame_offset": {"dx": off[0], "dy": off[1], "dz": off[2], "source": osrc},
                "radius_mm": r, "n_clusters": len(items), "sites": sites, "bbox": bb, "bbox_containment": cont,
@@ -791,6 +800,20 @@ class SettingsPatch(_Strict):
     frame_offset: FrameOffsetBody | None = None
 
 
+@router.get("/{campaign_id}/settings")
+async def get_campaign_settings(campaign_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """캠페인 설정 일곱 구역의 지금 값 — `PATCH /campaigns/{id}/settings` 가 받는 꼴 그대로라 그대로 고쳐 돌려보낼 수 있다(콘솔 설정 폼).
+
+    문턱은 묶음(values · ref · changed · defaults — PATCH 에는 values 를 보낸다), 필수 추출은 저장한 목록(없으면 null), 무리 · 기준값 ·
+    자리는 저장한 목록(없으면 빈 목록 · 자리는 자리 지표 포함), 쌍 규칙 · 이동값은 없으면 null. 읽기만 한다 — MCP 도구는 없다(구역마다의
+    읽기 도구가 같은 값을 다른 응답에 싣는다)."""
+    c = await _campaign(db, user, campaign_id)
+    return ok({"campaign_id": campaign_id, "sections": list(SETTING_SECTIONS), "health_thresholds": H.bundle(c.health_thresholds),
+               "required_extractions": c.required_extractions, "part_groups": await A.part_groups(db, c.id),
+               "criteria": await A.criteria(db, c.id), "sites": await A.sites(db, c.id), "pair_rule": c.pair_rule,
+               "frame_offset": c.frame_offset, "environment": settings.environment})
+
+
 @router.patch("/{campaign_id}/settings")
 async def set_campaign_settings(campaign_id: str, body: SettingsPatch, user: User = Depends(get_current_user),
                                 db: AsyncSession = Depends(get_db)):
@@ -800,7 +823,7 @@ async def set_campaign_settings(campaign_id: str, body: SettingsPatch, user: Use
     c = await _campaign(db, user, campaign_id)
     given = [k for k in SETTING_SECTIONS if getattr(body, k) is not None]
     if not given:
-        raise HTTPException(_UNPROCESSABLE, f"바꿀 구역이 없습니다 — {', '.join(SETTING_SECTIONS)} 가운데 하나 이상을 줍니다.")
+        raise HTTPException(_UNPROCESSABLE, f"바꿀 구역이 없습니다 — {', '.join(SETTING_SECTIONS)} 가운데 하나 이상을 주십시오.")
     # ① 모두 검사 · 정규화 — 여기서 422 면 아무것도 쓰지 않았다
     plan: dict = {}
     if body.health_thresholds is not None:

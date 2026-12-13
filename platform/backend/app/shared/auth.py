@@ -74,7 +74,7 @@ async def _resolve_jwt(db: AsyncSession, token: str) -> User:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "사용자를 찾을 수 없거나 비활성입니다.")
     # 판이 다르면 비밀번호가 바뀐 뒤의 옛 토큰이다(판을 싣지 않은 옛 JWT 는 0 — 판이 오르기 전까지 통한다).
     if payload.get("tv", 0) != (user.token_version or 0):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "비밀번호가 바뀌어 이 로그인은 끝났습니다 — 다시 로그인하세요.",
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "비밀번호가 바뀌어 이 로그인은 끝났습니다 — 다시 로그인하십시오.",
                             headers={"WWW-Authenticate": "Bearer"})
     return user
 

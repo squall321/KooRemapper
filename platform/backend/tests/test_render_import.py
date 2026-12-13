@@ -142,7 +142,7 @@ async def test_a_render_is_added_and_existing_media_is_kept(db, api, owned):
                                           "renders/r1/still_0.500ms.png"]
     log = rep.renders[0]
     assert log["ok"] is True and log["render_id"] == "r1" and len(log["outputs"]) == 2
-    assert any("대조하지 못했다" in w for w in log["warnings"]), "C-3 를 아직 안 냈다 — 지어내지 않고 말한다"
+    assert any("대조하지 못했습니다" in w for w in log["warnings"]), "C-3 를 아직 안 냈다 — 지어내지 않고 말한다"
 
 
 @_aio
@@ -206,9 +206,9 @@ async def test_a_failed_render_is_logged_without_media(db, api, owned):
 
 @_aio
 @pytest.mark.parametrize("case,word", [
-    ("sha", "sha256 이 다르다"), ("bytes", "크기가 다르다"), ("extra", "outputs 에 없는 파일"),
-    ("folder", "폴더 없는 이름"), ("missing", "묶음에 없다"), ("ext", "확장자가 다르다"),
-    ("version", "v1 만 받는다"), ("nojson", "render_result.json 이 맨 위에 없다"),
+    ("sha", "sha256 이 다릅니다"), ("bytes", "크기가 다릅니다"), ("extra", "outputs 에 없는 파일"),
+    ("folder", "폴더 없는 이름"), ("missing", "묶음에 없습니다"), ("ext", "확장자가 다릅니다"),
+    ("version", "v1 만 받습니다"), ("nojson", "render_result.json 이 맨 위에 없습니다"),
 ])
 async def test_a_broken_result_stores_nothing(db, api, owned, case, word):
     o = owned

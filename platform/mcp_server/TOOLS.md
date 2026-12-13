@@ -141,7 +141,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `set_campaign_frame_offset` | campaign_id, dx, dy, dz, source? | PUT /campaigns/{id}/frame-offset | 결과(d3plot) 틀 → 덱 틀 이동값 |
 | `set_campaign_settings` | campaign_id, health_thresholds?, required_extractions?, part_groups?, criteria?, sites?, pair_rule?, frame_offset? | PATCH /campaigns/{id}/settings | 위 일곱 구역을 **한 번에** — 모두 검사한 뒤 한 커밋, 하나라도 틀리거나 쓰다 실패하면 아무것도 안 바뀐다(null = 그대로 · 빈 목록 = 지움). 둘 이상을 바꿀 때는 이것 |
 | `campaign_hotspot_sites` | campaign_id, part_id, criterion?, radius_mm?, dx?, dy?, dz?, include_invalid?, include_ke_jump?, config_generation? | GET /campaigns/{id}/hotspot-sites | 핫스팟 군집을 덱 틀로 묶은 자리 — 덱 중심 · 되풀이 각도 · 응력 분포 · 대표 각도 · bbox 포함률 |
-| `rename_session_part` | session_id, part_id, file_id, title | PATCH /sessions/{id}/parts/{pid} | *PART 제목을 제자리에서 바꾼다(70 자 · ASCII) |
+| `rename_session_part` | session_id, part_id, file_id, title | PATCH /sessions/{id}/parts/{pid} | *PART 제목을 제자리에서 바꾼다(70 자 · ASCII) — 파트 줄(같은 제목 하나일 때) · 인클루드하는 덱 메타도 |
 | `campaign_ingest_status` | campaign_id, state?, limit?, offset? | GET /campaigns/{id}/ingest-status | 목록 수 · 상태별 수(`listed = pending + received + skipped + rejected` · `with_report`) · 런마다 상태 · report_id · sha256 · 거절 까닭 |
 | — (REST 전용) | intake 폼 + campaign_id, run_key(둘 다) | POST /reports/intake | 리포트 하나를 그 런의 것으로 받는다 — 같은 내용이 다시 오면 건너뛰고(200 · skipped) 다른 내용이면 거절(409 · 가진 리포트는 그대로). 목록에 없는 run_key 는 400. 런을 찾은 뒤의 4xx 는 까닭이 런에 적힌다(401 · 429 · 요청 꼴 422 · 5xx 는 적히지 않는다). 올리기 길은 토큰 하나에 분당 한도가 있다(429 `Retry-After`) |
 
@@ -192,7 +192,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
-| `attach_cae_package` | report_id, path | POST /reports/{id}/cae | 꾸러미를 싣는다(소유자). 어휘 판 · 짝 HTML 지문 · 종류 · 런 키가 맞아야 — 아니면 아무것도 안 바뀐다(같은 관계가 두 번 나오는 꾸러미도 거절 — 오류 글에 `duplicate_relation`). 같은 꾸러미는 행을 그대로 둔다. 붙일 때마다 **코어 다리**(maps_to · indicates · follows_method)를 지금 거울로 다시 짓는다 — 결과 `bridges`(규칙 · 사람 · 끊긴 사람 · 이름 바뀐 사람 선 수 · 후보 · 못 붙인 수 — 다리 짓기만 깨지면 꾸러미는 실리고 `bridges.error`). 싣다 깨지면 오류고 아무것도 안 바뀐다 — 오류 글이 「실렸는지 모른다」 면 실렸을 수 있다(`report_cae` 로 확인). 번들 반입은 같은 이름 줄기를, 후처리 예약(postprocess) 반입은 귀환 매니페스트의 꾸러미를 저절로 |
+| `attach_cae_package` | report_id, path | POST /reports/{id}/cae | 꾸러미를 싣는다(소유자). 어휘 판 · 짝 HTML 지문 · 종류 · 런 키가 맞아야 — 아니면 아무것도 안 바뀐다(같은 관계가 두 번 나오는 꾸러미도 거절 — 오류 글에 `duplicate_relation`). 같은 꾸러미는 행을 그대로 둔다. 붙일 때마다 **코어 다리**(maps_to · indicates · follows_method)를 지금 거울로 다시 짓는다 — 결과 `bridges`(규칙 · 사람 · 끊긴 사람 · 이름 바뀐 사람 선 수 · 후보 · 못 붙인 수 — 다리 짓기만 깨지면 꾸러미는 실리고 `bridges.error`). 싣다 깨지면 오류고 아무것도 안 바뀐다 — 오류 글이 「실렸는지 모릅니다」 면 실렸을 수 있다(`report_cae` 로 확인). 번들 반입은 같은 이름 줄기를, 후처리 예약(postprocess) 반입은 귀환 매니페스트의 꾸러미를 저절로 |
 | `report_cae` | report_id | GET /reports/{id}/cae | 리포트 하나 — 파트 판정(위험한 것부터 · 최악 런 각도) · 하중 경로(충격량 큰 것부터) · 접촉 · 소견 · 응력 집중 · **코어 다리** `bridges`(선 rule · human · 끊긴 사람 선 stale · 이름 바뀐 사람 선 drift.renamed · 후보 · 못 붙인 것 · 셈). 사람 선의 메모(`note`)는 그 메모를 쓴 사람(`note_by`) · 시스템 관리자만 — 리포트 주인도 남의 메모는 `note_hidden`. 선의 해석 쪽 이름은 둘 — `src_label`(지금 보이는 이름) · `confirmed_label`(사람 선을 확정할 때 남긴 부르는 글, 규칙 선은 null). 소견의 규칙 선(`indicates`)은 `matched_from` — 맞은 글(`matched_text`)을 소견의 어느 칸에서 가져왔나(`failure_mode` · 없으면 `title`). 선의 `dst_state` — 코어 끝이 살아 있지 않을 때의 처지(`merged` · `moved` · `gone` · `hidden` · `renamed` · `unknown` — 과제 `task_state` 와 같은 낱말, 살아 있으면 null). 그런 사람 선은 남고, key 만 바뀐 끝은 허브 받기가 새 key 로 옮긴다(그 이름 바뀜을 처음 받기 전에 확정한 선만 — 허브가 옛 key 를 다시 쓴 뒤 그 key 로 확정한 선은 그대로). 안 실었으면 `loaded:false` |
 | `find_cae_parts` | min_severity?·max_safety_factor?·project?·kind?·limit?·offset? | GET /cae/parts | 리포트를 건너 파트 판정 — 위험한 순으로 매긴 뒤 자른다. 읽을 수 있는 리포트의 것만 — `{items, total(걸린 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}` |
 | `find_cae_load_paths` | sort?·min_engage_ratio?·project?·kind?·limit?·offset? | GET /cae/load-paths | 리포트를 건너 하중 경로(파트 쌍) — 충격량 · 맞닿은 비율 … 큰 것부터 — `{items, total, truncated, limit, offset}` |
@@ -205,12 +205,12 @@ C++·백엔드에 박아 **빌드·배포**하는 대신, 분석 함수 하나�
 
 | 도구 | 인자 | REST | 메모 |
 | --- | --- | --- | --- |
-| `recipe_search` | q?·kind?·tag?·limit?·offset? | GET /recipes | ★**먼저** 여기. 등록된(내 초안·후보 포함) 레시피를 '쓸모' 순으로 — 한 쪽 `{items, total, truncated, limit, offset}` |
+| `recipe_search` | q?·kind?·tag?·limit?·offset? | GET /recipes | ★**먼저** 여기. 등록된(볼 수 있는 초안·후보 포함 — 그 판을 올린 사람·레시피 주인·관리자) 레시피를 '쓸모' 순으로 — 한 쪽 `{items, total, truncated, limit, offset}` |
 | `recipe_get` | name | GET /recipes/{name} | 판 목록·상태·메타·관문·코드 · 내린 레시피면 `deprecated` · `replaced_by` · `warning` |
 | `recipe_run` | name, session_id, report_ids, params?·version?·wait_sec? | POST /recipes/{name}/run | 실데이터로 돌려 **결과까지** 기다린다(샌드박스·플랫폼 잡). 큰 결과는 산출 파일로 · 내린 레시피도 재현용으로 돌고 `deprecated` · `replaced_by` · `warning` 을 싣는다 |
 | `recipe_propose` | name, code, meta? | POST /recipes/propose | `run(reports,params)`+`test_*`. 정적 검사→자기 시험→후보. 허용 import 는 stdlib 일부·numpy·scipy·recipe_kit 뿐 |
 | `recipe_evaluate` | run_id, useful, note | POST /recipes/runs/{id}/evaluate | useful=true+글(20자↑)이 등록 근거 |
-| `recipe_register` | name, version? | POST /recipes/{name}/register | **사람 승인 없이** 자동 관문(정적 검사 · 자기 시험 · 호환 시험 + 실데이터 성공 ≥1 + 쓸모 평가 ≥1)만 넘으면 모두에게 열린다(사용자 결정 10-26) · 파일 내보내기(커밋·푸시는 사람이) · 잘못 올라간 것은 `recipe_deprecate` |
+| `recipe_register` | name, version? | POST /recipes/{name}/register | 레시피 주인·관리자만(사용자 결정 12-04 — 남의 레시피에 올린 후보는 주인이) · **사람 승인 없이** 자동 관문(정적 검사 · 자기 시험 · 호환 시험 + 실데이터 성공 ≥1 + 쓸모 평가 ≥1)만 넘으면 모두에게 열린다(사용자 결정 10-26) · 파일 내보내기(커밋·푸시는 사람이) · 잘못 올라간 것은 `recipe_deprecate` |
 | `recipe_deprecate` | name, reason, replaced_by? | POST /recipes/{name}/deprecate | 내린다(올린 사람·관리자) — 찾기(`recipe_search`)에서 빠진다. 이름으로 `recipe_get` · `recipe_run` 은 그대로 되고 경고(`warning` · 대신 쓸 `replaced_by`)를 싣는다. 판 기록은 남는다 |
 
 ## 바뀐 것 목록 (포털 공통 계약 R1)

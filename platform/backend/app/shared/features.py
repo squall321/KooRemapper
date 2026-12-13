@@ -38,23 +38,23 @@ def ontology_state() -> dict:
     raw = (settings.ontology or "").strip().lower()
     if raw in _FALSE:
         return {"enabled": False, "source": "option", "missing": missing,
-                "reason": "옵션에서 껐다(KOORM_ONTOLOGY=0)"}
+                "reason": "옵션에서 껐습니다(KOORM_ONTOLOGY=0)"}
     if raw in _TRUE:
         # 켜라고 했으면 켠다 — 허브가 없어도 개정 잇기는 돈다(과제 확인만 못 한다).
         return {"enabled": True, "source": "option", "missing": missing,
-                "reason": ("옵션에서 켰다(KOORM_ONTOLOGY=1)" if not missing else
-                           "옵션에서 켰다 — 다만 허브 설정이 없어 과제를 받지 못한다: "
+                "reason": ("옵션에서 켰습니다(KOORM_ONTOLOGY=1)" if not missing else
+                           "옵션에서 켰습니다 — 다만 허브 설정이 없어 과제를 받지 못합니다: "
                            + " · ".join(missing))}
     if raw:
         # 알 수 없는 값을 **조용히 꺼짐으로 접지 않는다** — 오타가 기능을 없애는 일이다.
         return {"enabled": bool(not missing), "source": "inferred", "missing": missing,
-                "reason": f"KOORM_ONTOLOGY={raw!r} 를 못 읽었다(1/0 을 쓴다) — 있는 것으로 정했다"}
+                "reason": f"KOORM_ONTOLOGY={raw!r} 를 못 읽었습니다(1/0 을 씁니다) — 있는 것으로 정했습니다"}
     if missing:
         return {"enabled": False, "source": "inferred", "missing": missing,
-                "reason": "허브 설정이 없다 — " + " · ".join(missing)
-                          + ". 포탈의 설정 항목을 보라(KOORM_ONTOLOGY=1 로 강제할 수도 있다)"}
+                "reason": "허브 설정이 없습니다 — " + " · ".join(missing)
+                          + ". 포탈의 설정 항목을 보십시오(KOORM_ONTOLOGY=1 로 강제할 수도 있습니다)"}
     return {"enabled": True, "source": "inferred", "missing": [],
-            "reason": "허브 주소·토큰이 있어 켰다"}
+            "reason": "허브 주소·토큰이 있어 켰습니다"}
 
 
 def ontology_enabled() -> bool:

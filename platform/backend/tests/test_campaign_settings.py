@@ -104,3 +104,41 @@ async def test_a_bad_section_or_a_failed_write_changes_nothing(db, monkeypatch):
                                   json={"sites": []})).status_code == 404
     finally:
         await drop(u, other)
+
+
+async def test_get_settings_reads_every_section_in_the_patch_shape(db):
+    """GET /campaigns/{id}/settings — 일곱 구역의 지금 값이 PATCH 가 받는 꼴이라 그대로 돌려보내면 아무것도 바뀌지 않는다(콘솔 설정 폼)."""
+    u, other = await make_user(db), await make_user(db)
+    try:
+        async with client() as c:
+            cid = await _campaign(c, u)
+            r = await c.get(f"/api/v1/campaigns/{cid}/settings", headers=auth(u))
+            assert r.status_code == 200, r.text
+            d = r.json()["data"]
+            assert d["sections"] == ["health_thresholds", "required_extractions", "part_groups", "criteria", "sites", "pair_rule",
+                                     "frame_offset"]
+            assert d["health_thresholds"]["changed"] == [] and d["required_extractions"] is None
+            assert d["part_groups"] == d["criteria"] == d["sites"] == [] and d["pair_rule"] is None and d["frame_offset"] is None
+            body = {"health_thresholds": {"hg_over_ie_max": 0.15}, "part_groups": GROUPS, "criteria": CRITERIA, "sites": SITES,
+                    "required_extractions": [{"field": "von_mises", "parts": [3, 1]}],
+                    "pair_rule": {"metrics": [{"metric": "MET-STRESS", "max_diff_pct": 3}], "max_failed_pairs": 0},
+                    "frame_offset": {"dx": 1.5, "dy": -2, "dz": 0, "source": "덱 원점 메모"}}
+            assert (await c.patch(f"/api/v1/campaigns/{cid}/settings", headers=auth(u), json=body)).status_code == 200
+            d = (await c.get(f"/api/v1/campaigns/{cid}/settings", headers=auth(u))).json()["data"]
+            assert d["health_thresholds"]["values"]["hg_over_ie_max"] == 0.15 and d["health_thresholds"]["changed"] == ["hg_over_ie_max"]
+            assert d["required_extractions"] == [{"field": "von_mises", "parts": [1, 3], "states": "all"}]
+            assert [g["part_ids"] for g in d["part_groups"]] == [[1, 2], [3]] and d["criteria"][0]["metric_axis"] == "von_mises"
+            assert d["sites"][0]["site_id"] == "T01" and d["sites"][0]["metrics"][0]["value"] == 660
+            assert d["pair_rule"]["metrics"][0]["metric"] == "peak_stress" and d["frame_offset"]["source"] == "덱 원점 메모"
+            # 읽은 그대로 돌려보내면 — 받고(검사 통과) · 저장 값이 그대로다
+            before = await _state(cid)
+            again = {k: d[k] for k in d["sections"] if d[k] is not None}
+            again["health_thresholds"] = d["health_thresholds"]["values"]
+            r = await c.patch(f"/api/v1/campaigns/{cid}/settings", headers=auth(u), json=again)
+            assert r.status_code == 200, r.text
+            assert await _state(cid) == before
+            # 남의 캠페인 · 없는 캠페인은 404
+            assert (await c.get(f"/api/v1/campaigns/{cid}/settings", headers=auth(other))).status_code == 404
+            assert (await c.get("/api/v1/campaigns/01NOPE000000000000000000/settings", headers=auth(u))).status_code == 404
+    finally:
+        await drop(u, other)

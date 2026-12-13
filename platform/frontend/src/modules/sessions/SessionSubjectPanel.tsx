@@ -1,6 +1,7 @@
 // 세션의 허브 과제 · 개발 단계를 보고 고치는 칸 — 자동 파이프라인이 이 세션의 과제 · 차수로 읽는다(KR-AP1)
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { Check, Workflow } from 'lucide-react'
 import { updateSession } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
@@ -29,19 +30,22 @@ export function SessionSubjectPanel({ session }: { session: SessionSummary }) {
         <Workflow size={14} className="text-primary" /> 허브 과제 · 개발 단계
       </CardHeader>
       <CardBody className="space-y-2 text-xs">
-        <div className="text-muted">
-          {empty
-            ? '비어 있으면 자동 파이프라인이 이 세션을 「과제 · 단계 없음」 으로 막는다.'
-            : `과제 ${session.task_key} · 단계 ${session.dev_rev}`}
+        <div className="text-muted flex flex-wrap items-center gap-x-3">
+          <span>
+            {empty
+              ? '비어 있으면 자동 파이프라인이 이 세션을 「과제 · 단계 없음」 으로 막습니다.'
+              : `과제 ${session.task_key} · 단계 ${session.dev_rev}`}
+          </span>
+          {!empty && <Link to={`/auto?session=${session.id}`} className="text-primary hover:underline">자동 파이프라인으로 내기 →</Link>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Input value={task} onChange={(e) => setTask(e.target.value)} placeholder="과제명 · 과제코드" className="w-48 text-xs" />
-          <Input value={rev} onChange={(e) => setRev(e.target.value)} placeholder="dv1 · pv2 · pre · mp" className="w-32 text-xs" />
+          <Input value={task} onChange={(e) => setTask(e.target.value)} placeholder="과제명 · 과제코드" aria-label="허브 과제(과제명 · 과제코드)" className="w-48 text-xs" />
+          <Input value={rev} onChange={(e) => setRev(e.target.value)} placeholder="dv1 · pv2 · pre · mp" aria-label="개발 단계" className="w-32 text-xs" />
           <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>
             {save.isPending ? <Spinner /> : <><Check size={13} /> 저장</>}
           </Button>
         </div>
-        {err && <div className="text-danger">{err}</div>}
+        {err && <div role="alert" className="text-danger whitespace-pre-line">{err}</div>}
       </CardBody>
     </Card>
   )

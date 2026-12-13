@@ -241,12 +241,12 @@ def _emit(fd, payload, fsize_cap):
     try:
         text = json.dumps(payload, ensure_ascii=False)
     except (TypeError, ValueError):
-        payload = {"ok": False, "error": "결과를 직렬화할 수 없다"}
+        payload = {"ok": False, "error": "결과를 직렬화할 수 없습니다"}
         text = json.dumps(payload, ensure_ascii=False)
     data = text.encode("utf-8")
     if len(data) > int(fsize_cap * 0.9):
         trimmed = {"ok": payload.get("ok", False), "result_truncated": True,
-                   "note": "결과가 파일 상한에 가까워 잘렸다 — 레시피가 더 작게 요약해야 한다"}
+                   "note": "결과가 파일 상한에 가까워 잘렸습니다 — 레시피가 더 작게 요약해야 합니다"}
         data = json.dumps(trimmed, ensure_ascii=False).encode("utf-8")
     os.write(fd, data)
     os.close(fd)

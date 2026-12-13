@@ -37,3 +37,9 @@ body {
 
 /* code/log blocks */
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* 키보드 초점은 보여야 한다 — 마우스 누름에는 그리지 않는다(:focus-visible) */
+:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+}

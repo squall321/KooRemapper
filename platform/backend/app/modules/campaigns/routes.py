@@ -260,7 +260,7 @@ async def create_campaign(
         return fail(f"같은 이름의 캠페인이 이미 있습니다 — campaign_id {cid}", status_code=status.HTTP_409_CONFLICT,
                     data={"campaign_id": cid})
     return ok({**_campaign_dict(row), "environment": settings.environment},
-              message="캠페인을 만들었습니다 — 런 목록을 POST /campaigns/{id}/runs 로 올리세요.",
+              message="캠페인을 만들었습니다 — 런 목록을 POST /campaigns/{id}/runs 로 올리십시오.",
               status_code=status.HTTP_201_CREATED)
 
 
@@ -321,7 +321,7 @@ async def update_campaign(
     uid = user.id   # 이름이 겹쳐 되감으면 user 가 만료된다 — 먼저 꺼내 둔다
     c = await _require_campaign(db, user, campaign_id)
     if not body.model_fields_set:
-        raise HTTPException(_UNPROCESSABLE, f"바꿀 칸이 없습니다 — {', '.join(CampaignPatch.model_fields)} 가운데 하나 이상을 줍니다.")
+        raise HTTPException(_UNPROCESSABLE, f"바꿀 칸이 없습니다 — {', '.join(CampaignPatch.model_fields)} 가운데 하나 이상을 주십시오.")
     fields = _descriptive(body.model_dump(include=body.model_fields_set))
     await _alive(db, c)
     changed = await svc.update_campaign(db, c, fields)
@@ -541,7 +541,7 @@ class TableSpec(_Strict):
         if bad:
             raise ValueError(f"{self.kind} 에 없는 지표 — {', '.join(bad[:10])}(받는 것: {', '.join(allowed)})")
         if self.parts is not None and self.kind != "part_peaks":
-            raise ValueError("parts 는 part_peaks 표에만 줍니다")
+            raise ValueError("parts 는 part_peaks 표에만 주십시오")
         return self
 
 
@@ -617,7 +617,7 @@ async def build_report_bundle(
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(exc))
     except IntegrityError:
         await db.rollback()
-        return fail("같은 주소의 판을 동시에 지었습니다 — 다시 지으세요", status_code=status.HTTP_409_CONFLICT)
+        return fail("같은 주소의 판을 동시에 지었습니다 — 다시 지으십시오", status_code=status.HTTP_409_CONFLICT)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "묶음을 찾을 수 없습니다.")
     head = svc.bundle_head(row)
@@ -689,6 +689,6 @@ async def campaign_latest_bundle(
     await _require_campaign(db, user, campaign_id)
     row = await svc.latest_bundle_for_campaign(db, user.id, campaign_id)
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "이 캠페인을 담은 묶음이 없습니다 — POST /bundles 로 지으세요.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "이 캠페인을 담은 묶음이 없습니다 — POST /bundles 로 지으십시오.")
     got = await svc.bundle_view(db, row, with_items=items, limit=limit, offset=offset)
     return ok({**got, "environment": settings.environment}, message=row.basis.get("line"))

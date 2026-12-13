@@ -77,7 +77,7 @@ def test_the_option_turns_it_off_even_with_a_hub(monkeypatch, hub, raw):
     monkeypatch.setattr(settings, "ontology", raw)
     st = ontology_state()
     assert st["enabled"] is False and st["source"] == "option"
-    assert "옵션에서 껐다" in st["reason"]
+    assert "옵션에서 껐습니다" in st["reason"]
 
 
 # ── ② 오타 ───────────────────────────────────────────────────────────────
@@ -87,13 +87,13 @@ def test_a_typo_is_not_silently_read_as_off(monkeypatch, hub):
     monkeypatch.setattr(settings, "ontology", "ture")
     st = ontology_state()
     assert st["enabled"] is True and st["source"] == "inferred"
-    assert "못 읽었다" in st["reason"]
+    assert "못 읽었습니다" in st["reason"]
 
 
 def test_a_typo_on_a_bare_box_stays_off_but_still_says_so(monkeypatch, bare):
     monkeypatch.setattr(settings, "ontology", "ture")
     st = ontology_state()
-    assert st["enabled"] is False and "못 읽었다" in st["reason"]
+    assert st["enabled"] is False and "못 읽었습니다" in st["reason"]
 
 
 # ── ③ 꺼지면 API 도 거절한다 ─────────────────────────────────────────────

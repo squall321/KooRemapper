@@ -81,10 +81,10 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
         d = json.loads(raw)
         t = datetime.fromisoformat(d["t"])
         if t.tzinfo is None:
-            raise ValueError("시각에 시간대가 없다")
+            raise ValueError("시각에 시간대가 없습니다")
         return t, str(d["id"])
     except Exception as exc:  # noqa: BLE001 — 무엇이 틀렸든 남이 준 글이다
-        raise AutoError("bad_cursor", f"커서를 읽을 수 없다 — 앞 호출의 next_since 를 그대로 준다({type(exc).__name__})") from None
+        raise AutoError("bad_cursor", f"커서를 읽을 수 없습니다 — 앞 호출의 next_since 를 그대로 주십시오({type(exc).__name__})") from None
 
 
 def is_deck(filename: str) -> bool:

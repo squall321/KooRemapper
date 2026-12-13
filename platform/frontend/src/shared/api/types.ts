@@ -155,7 +155,7 @@ export interface SessionFile {
   id: number
   session_id: string
   filename: string
-  kind: 'input' | 'output' | 'generated'
+  kind: 'input' | 'output' | 'generated' | 'report' | 'media' | 'scenario'
   origin_job_id: string | null
   size_bytes: number
   sha256: string | null
@@ -186,13 +186,27 @@ export interface Job {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  /** 외부 잡(stcx · 후처리 예약)의 요약 — 아니면 null. 원본 external_ref 는 내보내지 않는다(경로 · id 는 접는다) */
+  external?: JobExternal | null
+  /** 전체 작업 목록(GET /jobs)에만 — 잡이 든 세션의 이름 */
+  session_name?: string | null
+}
+
+export interface JobExternal {
+  kind: string
+  /** 클러스터 쪽 상태(SmartTwinMCP 의 잡 상태 글) */
+  cluster_state: string | null
+  /** 후처리 꾸러미(해석 온톨로지)를 실었나 */
+  ontology: { state: string | null; why?: string } | null
+  /** 7-1 매니페스트가 실어 온 이미지 출처(있을 때만) */
+  images?: Record<string, unknown>
 }
 
 export interface OperationSummary {
   name: string
   category: string
   summary: string
-  invocation: 'positional' | 'yaml'
+  invocation: 'positional' | 'yaml' | 'external'
   takes_kfile: boolean
   requires_gmsh: boolean
   requires_tetgen: boolean
@@ -209,6 +223,12 @@ export interface OperationParam {
   yaml_path?: string | null
   enum?: string[] | null
   default?: unknown
+  /** 고를 값(서버 스키마에는 들지 않는다 — 편집기는 고르기 목록 · 밖이면 경고) */
+  choices?: string[] | null
+  /** 값이 맞아야 할 정규식(서버 스키마의 pattern) */
+  pattern?: string | null
+  /** 화면에서 칸을 묶을 이름 */
+  group?: string | null
 }
 
 // 폼 한 칸의 스키마. `x-group` 은 화면이 칸을 묶을 이름이다(칸이 수십 개인 작업용).
@@ -232,7 +252,7 @@ export interface OperationKey {
   path: string
   type: string
   required: boolean
-  default?: string | null
+  default?: unknown
   values?: string[] | null
   desc: string
 }
@@ -325,6 +345,8 @@ export interface ReportCad {
   nnz: number
   pids_matched: number
   pids_bundle_only: number[]
+  /** 묶음에 든 파일(이름 · sha256) — 갈아 끼우면 서버가 이 파일들을 지운다 */
+  files?: Array<{ file: string; sha256?: string }>
   warnings: string[]
 }
 /** 최악값 + 그 값이 나온 케이스 — 분석 응답이 공통으로 쓰는 모양. */

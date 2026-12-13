@@ -287,7 +287,7 @@ async def test_metrics_carry_a_unit_or_are_left_out_with_a_note(us, want):
     if us and us["id"] == "SI":
         assert next(x for x in metrics if x["name"] == "peak_stress") ["value"] == 500.0, "SI 응력을 MPa 로 바꾸지 않았다"
     if want != {"peak_stress", "peak_acceleration"}:
-        assert any("싣지 않았다" in n for n in notes), notes
+        assert any("싣지 않았습니다" in n for n in notes), notes
 
 
 async def test_a_failed_or_cancelled_job_ends_the_run_with_its_reason(db, ready):
@@ -379,7 +379,7 @@ async def test_cancel_loses_to_a_worker_that_picked_the_job_between_read_and_upd
         monkeypatch.setattr(drop, "_jobs", worker_picks_after_read)
         with pytest.raises(AutoError) as e:
             await drop.cancel(db, u, got["run_ref"])
-        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈다" in e.value.detail, (e.value.error, e.value.detail)
+        assert e.value.error == "not_cancellable" and "이미 stcx 에 냈습니다" in e.value.detail, (e.value.error, e.value.detail)
         assert calls == ["queued", "queued"], calls
         async with SessionLocal() as v:
             job, left = await v.get(Job, jid), await v.get(AutoRun, got["run_ref"])
@@ -400,7 +400,7 @@ async def test_a_finished_stcx_job_without_a_slurm_number_fails_plainly(db, read
                                                                              external_ref={"registry_id": 9}))
         await db.commit()
         st = await drop.status(db, u, got["run_ref"])
-        assert st["state"] == "failed" and "Slurm 잡 번호가 없다" in st["detail"], st
+        assert st["state"] == "failed" and "Slurm 잡 번호가 없습니다" in st["detail"], st
     finally:
         await _cleanup([u])
 
@@ -772,7 +772,7 @@ async def test_a_campaign_judges_pass_and_fail_with_its_criteria(db, ready):
         assert (m["von_mises:part1"]["value"], m["von_mises:part1"]["limit"], m["von_mises:part1"]["verdict"]) == (812.5, 800.0, "fail")
         assert "AIDH R-1" in m["von_mises:part1"]["limit_source"]
         assert (m["effective_plastic_strain:all"]["value"], m["effective_plastic_strain:all"]["verdict"]) == (0.02, "pass")
-        assert not any("기준이 정해지지 않았다" in n for n in env["notes"]), env["notes"]
+        assert not any("기준이 정해지지 않았습니다" in n for n in env["notes"]), env["notes"]
 
         _, run2 = await _submit(db, u, s, uuid.uuid4().hex * 2)
         await db.execute(update(AutoRun).where(AutoRun.run_ref == run2.run_ref).values(campaign_id=pass_c))
@@ -780,6 +780,31 @@ async def test_a_campaign_judges_pass_and_fail_with_its_criteria(db, ready):
         await db.refresh(run2)
         env2 = await _finish(db, u, run2, cases=cases)
         assert env2["verdict"] == "pass" and env2["metrics"][0]["value"] == 812.5, env2
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
+async def test_all_is_every_part_even_when_the_campaign_has_groups(db, ready):
+    """무리를 정한 캠페인의 기준 all 도 모든 파트로 잰다(사용자 결정 12-04 「all 은 모든 파트」) — 예전에는 모르는 무리로 unknown 이었다."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 300.0}, "2": {"peak_stress": 90.0}}, {"1": {"peak_stress": 812.5}, "2": {"peak_stress": 120.0}}]
+        cid = await _campaign(db, u, [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 800.0, "unit": "MPa"}],
+                              groups=[{"group_key": "back", "label": "뒤", "part_ids": [2], "part_key": None}])
+        cids.append(cid)
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases)
+        m = {x["name"]: x for x in env["metrics"]}
+        assert env["verdict"] == "fail", env                         # 모든 파트의 최댓값 812.5 ≥ 800 — 무리 back(120)이 아니다
+        assert (m["von_mises:all"]["value"], m["von_mises:all"]["limit"]) == (812.5, 800.0)
+        assert not any("캠페인에 없습니다" in n for n in env["notes"]), env["notes"]
     finally:
         await _cleanup([u])
         await _drop_campaigns(cids)
@@ -827,15 +852,15 @@ async def test_a_campaign_with_nothing_measured_says_so_instead_of_asking_for_a_
         absent = await _campaign(db, u, [{"part_id": 9, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""}])
         empty = await _campaign(db, u, [])
         cids += [absent, empty]
-        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없다")):
+        for cid, why in ((absent, "파트 9"), (empty, "기준값이 없습니다")):
             _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
             await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
             await db.commit()
             await db.refresh(run)
             env = await _finish(db, u, run, cases=cases)
             notes = " | ".join(env["notes"])
-            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했다" in notes, notes
-            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았다" not in notes, notes
+            assert env["verdict"] == "unknown" and why in notes and "기준값을 하나도 재지 못했습니다" in notes, notes
+            assert "campaign_id 를 주면" not in notes and "기준이 정해지지 않았습니다" not in notes, notes
         _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
         env = await _finish(db, u, run, cases=cases)
         assert any("campaign_id 를 주면" in n for n in env["notes"]), env["notes"]
@@ -952,6 +977,53 @@ async def test_a_campaign_deleted_between_check_and_commit_is_not_ready_and_a_ra
         await _drop_campaigns(cids)
 
 
+async def test_the_run_list_shows_my_runs_newest_first_with_their_state_and_advances_them(db, ready):
+    """GET /auto/runs(콘솔 자동 파이프라인 화면 · 12-03 콘솔 UX U2) — 낸 사람의 실행만 최근 것부터 · 쪽 넘김 total · 줄마다 다섯 낱말 state ·
+    detail · idem_key · subject. 끝나지 않은 실행은 status 처럼 사슬을 민다 — 안의 잡이 실패했으면 목록이 바로 failed 를 말한다."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    u, other = await _user(db), await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        k1, k2 = uuid.uuid4().hex * 2, uuid.uuid4().hex * 2
+        first, run1 = await _submit(db, u, s, k1)
+        second, run2 = await _submit(db, u, s, k2)
+        async with client() as c:
+            r = await c.get("/api/v1/auto/runs", headers=auth(u))
+            assert r.status_code == 200, r.text
+            page = r.json()["data"]
+            assert (page["total"], page["truncated"]) == (2, False)
+            assert [x["run_ref"] for x in page["items"]] == [second["run_ref"], first["run_ref"]], "최근 것부터"
+            row = page["items"][1]
+            assert (row["state"], row["idem_key"], row["profile"], row["subject"]) == ("running", k1, "fullangle_162", _subject(s))
+            assert row["report_id"] is None and row["finished_at"] is None and row["detail"]
+
+            # 안의 잡이 실패했다 — 목록이 사슬을 밀어 failed 와 까닭을 낸다
+            await db.execute(update(Job).where(Job.id == run1.stcx_job_id).values(status="failed", error_summary="덱 반입 실패"))
+            await db.commit()
+            page = (await c.get("/api/v1/auto/runs", headers=auth(u))).json()["data"]
+            row = next(x for x in page["items"] if x["run_ref"] == first["run_ref"])
+            assert row["state"] == "failed" and "덱 반입 실패" in row["detail"] and row["finished_at"], row
+
+            # 쪽 넘김 · 남의 목록에는 없다 · 422 · 401
+            page = (await c.get("/api/v1/auto/runs", params={"limit": 1, "offset": 1}, headers=auth(u))).json()["data"]
+            assert [x["run_ref"] for x in page["items"]] == [first["run_ref"]] and (page["total"], page["truncated"]) == (2, False)
+            page = (await c.get("/api/v1/auto/runs", params={"limit": 1}, headers=auth(u))).json()["data"]
+            assert page["truncated"] is True
+            page = (await c.get("/api/v1/auto/runs", headers=auth(other))).json()["data"]
+            assert all(x["run_ref"] not in (first["run_ref"], second["run_ref"]) for x in page["items"]), "남의 실행이 보였다"
+            assert (await c.get("/api/v1/auto/runs", params={"limit": 0}, headers=auth(u))).status_code == 422
+            assert (await c.get("/api/v1/auto/runs")).status_code == 401
+            # 같은 idem_key 로 다시 내면 같은 실행 — 목록 수가 그대로다
+            r = await c.post("/api/v1/auto/submit", headers=auth(u),
+                             json={"subject": _subject(s), "profile": "fullangle_162", "idem_key": k2})
+            assert r.json()["data"] == {"run_ref": second["run_ref"], "state": "running", "created": False}, r.text
+            assert (await c.get("/api/v1/auto/runs", headers=auth(u))).json()["data"]["total"] == 2
+    finally:
+        await _cleanup([u, other])
+
+
 async def test_a_racing_duplicate_of_someone_elses_run_is_not_found_like_the_sequential_path(db, ready, monkeypatch):
     """같은 idem_key 를 남이 그사이 먼저 냈으면(확인 뒤 · 커밋 전) 커밋이 unique 에 부딪혀 그 실행을 다시 읽는다 — 그때도 차례대로 온
     중복과 같이 부른 사람이 그 실행의 주인이거나 서비스 계정일 때만 돌려준다. 예전엔 남의 run_ref · 상태를 그대로 돌려줬다(차례대로 오면
@@ -1066,3 +1138,32 @@ async def test_the_submitter_reads_the_report_and_outputs_of_its_run_and_the_run
             assert await found(mate) == {rid}
     finally:
         await _cleanup([owner, me, mate, service])
+
+
+async def test_one_run_that_cannot_advance_does_not_take_the_whole_list_down(db, ready, monkeypatch):
+    """GET /auto/runs 는 이 쪽의 끝나지 않은 실행마다 사슬을 민다 — 하나가 깨지면 그 실행만 되돌리고 그 줄에 advance_error 를 실어 마지막
+    상태로 낸다. 예전엔 한 실행의 예외가 목록 전체를 500 으로 만들었다(검토 12-04)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from group_helpers import auth, client
+    u = await _user(db)
+    try:
+        ready(u)
+        s = await _source(db, u)
+        first, _ = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        second, _ = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        real = drop.advance
+
+        async def flaky(d, run):
+            if run.run_ref == second["run_ref"]:          # 새 것(목록의 첫 줄)이 깨진다 — 되돌린 뒤 다음 실행도 밀어야 한다
+                raise RuntimeError("사슬이 깨졌다(시험)")
+            return await real(d, run)
+        monkeypatch.setattr(drop, "advance", flaky)
+        async with client() as c:
+            r = await c.get("/api/v1/auto/runs", headers=auth(u))
+            assert r.status_code == 200, r.text
+            rows = {x["run_ref"]: x for x in r.json()["data"]["items"]}
+            assert [x["run_ref"] for x in r.json()["data"]["items"]] == [second["run_ref"], first["run_ref"]]
+            assert "RuntimeError" in rows[second["run_ref"]]["advance_error"] and rows[second["run_ref"]]["state"] == "running"
+            assert "advance_error" not in rows[first["run_ref"]] and rows[first["run_ref"]]["state"] == "running"
+    finally:
+        await _cleanup([u])

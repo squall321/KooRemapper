@@ -301,7 +301,7 @@ export default function SphereGlobe3D(props: Props) {
       <div className="text-center text-[11px] font-semibold text-fg">{caption}</div>
       <div ref={hostRef} className="w-full border border-border rounded overflow-hidden" style={{ maxWidth: 560, cursor: 'grab' }} />
       <div className="flex items-center gap-2 text-[10px] text-muted">
-        <span>끌어서 돌리기 · 휠로 확대 · 점을 누르면 고른다</span>
+        <span>끌어서 돌리기 · 휠로 확대 · 점을 누르면 고릅니다</span>
         <button type="button" className="underline" onClick={exportPng}>PNG</button>
       </div>
     </div>

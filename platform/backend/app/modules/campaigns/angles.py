@@ -93,6 +93,45 @@ def label_of(d: tuple[float, float, float]) -> tuple[str, str]:
     return best[0], best[1]
 
 
+# ── 무리 ─────────────────────────────────────────────────────────────────────
+
+ALL_GROUP = "all"
+
+
+def all_parts_group() -> dict:
+    """무리 「all」 — 모든 파트(part_ids None)."""
+    return {"group_key": ALL_GROUP, "label": "모든 파트", "part_ids": None, "part_key": None}
+
+
+def group_key(key: str | None) -> str:
+    """무리 키의 바른 꼴 — 비었거나 all(대소문자 무관 — all · ALL · All)이면 「all」, 그 밖에는 앞뒤 빈칸만 뗀다. `resolve_group` 이 이
+    꼴로 풀고, 무리 키로 값을 찾는 자리(설정 쌍의 피크 · 여유의 「기준 없는 무리」 셈)도 같은 꼴을 쓴다(사용자 결정 12-04 「대소문자 없이
+    모든 파트」)."""
+    k = (key or "").strip()
+    return ALL_GROUP if not k or k.lower() == ALL_GROUP else k
+
+
+def resolve_group(key: str | None, groups: list[dict]) -> dict | None:
+    """무리 키 → 무리 — 기준값(여유 · 자동 판정) · 쌍 규칙 · 분석의 무리 고르기가 함께 쓰는 한 자리.
+
+    비었거나 「all」(대소문자 무관 — all · ALL · All)이면 모든 파트(part_ids None)다 — 무리를 정한 캠페인에서도 그렇다(사용자 결정 12-04
+    「all 은 모든 파트」 · 「대소문자 없이 모든 파트」). 「all」 은 무리 이름으로 쓸 수 없으므로(사용자 결정 12-04 — 무리 만들기 · 고치기가
+    대소문자 없이 거절, `reserved_group_keys`) 정한 무리와 겹치지 않는다. 그 밖에 정한 무리에 없는 키는 None(모르는 무리).
+    """
+    k = group_key(key)
+    if k == ALL_GROUP:
+        return all_parts_group()
+    for g in groups:
+        if g.get("group_key") == k:
+            return g
+    return None
+
+
+def reserved_group_keys(keys) -> list[str]:
+    """무리 이름으로 쓸 수 없는 키 — 「all」(대소문자 무관). all 은 늘 모든 파트 하나의 뜻이다(사용자 결정 12-04)."""
+    return sorted({k for k in keys if (k or "").strip().lower() == ALL_GROUP})
+
+
 # ── 무리 피크 · 충격 ────────────────────────────────────────────────────────
 
 def group_peak(parts_metrics: dict, part_ids, metric: str) -> dict:
@@ -142,7 +181,7 @@ def angle_rows(runs: list[dict], groups: list[dict], metrics: list[str], thickne
     `runs` 항목 — `{run_key, doe, pitch, roll, impacts, health, extraction, report: {cases: [{case_key, identity, parts_metrics}]}}`.
     `groups` — `[{group_key, label, part_ids}]`(비면 `all` 하나). `keep_pm` 이면 행에 케이스의 파트 지표(`_pm`)를 남긴다(여유 · 비교가 쓴다).
     """
-    gs = groups or [{"group_key": "all", "label": "모든 파트", "part_ids": None}]
+    gs = groups or [all_parts_group()]
     rows = []
     for r in runs:
         cases = (r.get("report") or {}).get("cases") or []
@@ -313,7 +352,7 @@ def config_pairs(old_rows: list[dict], new_rows: list[dict], rule: dict) -> dict
     items = rule.get("metrics") or []
     pairs, failed_keys, corr = [], set(), []
     for it in items:
-        g = it.get("group_key") or "all"
+        g = group_key(it.get("group_key"))
         m = it["metric"]
         xs, ys = [], []
         for doe in common:

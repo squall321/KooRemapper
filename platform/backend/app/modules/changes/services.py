@@ -100,9 +100,9 @@ def decode_cursor(cursor: str) -> tuple[datetime, str, str]:
         d = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode())
         t, e, i = datetime.fromisoformat(d["t"]), d["e"], d["i"]
     except Exception as exc:  # noqa: BLE001
-        raise BadCursor(f"커서를 읽을 수 없습니다 — 앞 호출의 next_cursor 를 그대로 줍니다({type(exc).__name__}).") from None
+        raise BadCursor(f"커서를 읽을 수 없습니다 — 앞 호출의 next_cursor 를 그대로 주십시오({type(exc).__name__}).") from None
     if t.tzinfo is None or e not in EVENTS or not isinstance(i, str) or not i:
-        raise BadCursor("커서를 읽을 수 없습니다 — 앞 호출의 next_cursor 를 그대로 줍니다(칸이 틀렸다).")
+        raise BadCursor("커서를 읽을 수 없습니다 — 앞 호출의 next_cursor 를 그대로 주십시오(칸이 틀렸습니다).")
     return t, e, i
 
 
@@ -177,15 +177,15 @@ async def _horizon(db: AsyncSession) -> tuple[datetime, str]:
     """울타리 — (이 시각 이후(같은 시각 포함)의 사건은 아직 내지 않는다, 그 까닭 글). 사건 질의 앞의 따로 된 문장으로 읽는다."""
     await db.execute(text("SELECT pg_stat_clear_snapshot()"))      # 이 트랜잭션이 앞서 읽은 활동 스냅숏을 버린다
     read_at, oldest, unknown = (await db.execute(_ACTIVITY)).one()
-    fence, why = read_at - _SETTLE, f"방금({_SETTLE.seconds}초 안) 적힌 사건은 다음 호출에 온다"
+    fence, why = read_at - _SETTLE, f"방금({_SETTLE.seconds}초 안) 적힌 사건은 다음 호출에 옵니다"
     if oldest is not None and oldest < fence:
-        fence, why = oldest, (f"{oldest.astimezone(timezone.utc).isoformat()} 에 시작한 트랜잭션이 아직 열려 있어 그 뒤의 사건을 미뤘다 — "
-                              "끝나면 다음 호출에 온다(빠지지 않는다)")
+        fence, why = oldest, (f"{oldest.astimezone(timezone.utc).isoformat()} 에 시작한 트랜잭션이 아직 열려 있어 그 뒤의 사건을 미뤘습니다 — "
+                              "끝나면 다음 호출에 옵니다(빠지지 않습니다)")
     if unknown:
         floor = read_at - timedelta(seconds=settings.changes_max_txn_age_s)
         if floor < fence:
             fence, why = floor, (f"시작 시각을 볼 수 없는 DB 세션이 {unknown}개 있어(다른 DB 롤 · 활동 수집 꺼짐) 최근 "
-                                 f"{settings.changes_max_txn_age_s}초의 사건을 미뤘다(KOORM_CHANGES_MAX_TXN_AGE_S)")
+                                 f"{settings.changes_max_txn_age_s}초의 사건을 미뤘습니다(KOORM_CHANGES_MAX_TXN_AGE_S)")
     return fence, why
 
 

@@ -5,17 +5,17 @@ from pathlib import Path
 import ulid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import Job, SessionFile, User
-from app.modules.auto import services as auto_svc
+from app.models import Job, Session, SessionFile, User
+from app.modules.jobs.access import viewable_job
 from app.modules.jobs.schemas import JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
 from app.runner import catalog
 from app.config import settings
-from app.shared import diagnostics, storage
+from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user
 from app.shared.responses import OFFSET_MAX, ok
@@ -41,14 +41,11 @@ async def _require_job(db, user, job_id) -> Job:
 
 
 async def _require_viewable_job(db, user, job_id) -> Job:
-    """읽기 관문 — 잡 주인이거나 잡이 든 세션이 보이면(같은 그룹 보기 · 12-02 — 세션 공개 범위 판정 그대로), 또는 잡이 부른 사람이 낸
-    자동 실행의 실행 세션에 들었으면(12-03 「낸 사람에게 그 리포트 읽기」 — 실행 세션은 비공개 그대로)."""
-    job = await db.get(Job, job_id)
-    if job is not None and (job.user_id == user.id
-                            or (job.session_id and await get_viewable_session(db, user, job.session_id) is not None)
-                            or await auto_svc.is_submitted_run_session(db, user, job.session_id)):
-        return job
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
+    """읽기 관문 — 술어는 jobs/access.viewable_job 하나(산출 묶음 받기와 같다)."""
+    job = await viewable_job(db, user, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "작업을 찾을 수 없습니다.")
+    return job
 
 
 PLAT_SMARTTWIN = "plat:smarttwin"
@@ -68,7 +65,7 @@ async def _plat_gate(request: Request, db, user: User, session_id: str, body, en
     plats = verified_plats(request.headers, user.email, settings.heax_gateway_secret)
     if PLAT_SMARTTWIN in plats:
         return None
-    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하라. 게이트웨이가 서명한 권한에 없다"
+    why = (f"권한 없음 — 포털에서 SmartTwin 권한({PLAT_SMARTTWIN})을 요청하십시오. 게이트웨이가 서명한 권한에 없습니다"
            f"(받은 권한: {', '.join(plats) or '없음'})")
     job = Job(id=ulid.new().str, session_id=session_id, user_id=user.id, operation=body.operation, args=body.args or {},
               status="failed", error_summary=why, finished_at=func.clock_timestamp())
@@ -137,7 +134,7 @@ async def create_job(
             if g["rejected"]:
                 detail += " 건너뛴 후보: " + "; ".join(g["rejected"])
             detail += (" — 서버에 gmsh 를 설치하고 KOOREMAPPER_GMSH 를 가리키거나, "
-                       "바이너리 옆 bin/gmsh/ 에 두세요.")
+                       "바이너리 옆 bin/gmsh/ 에 두십시오.")
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail)
 
     # Pre-check that file-typed args reference files that exist in the session,
@@ -153,7 +150,7 @@ async def create_job(
     if missing:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하세요)",
+            "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하십시오)",
         )
 
     # 참조된 `*INCLUDE` 가 세션에 있는지 — **여기서 막지 않으면 아무도 못 막는다.**
@@ -173,7 +170,7 @@ async def create_job(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 "덱이 참조하는 *INCLUDE 가 세션에 없습니다: " + detail
-                + " — 그 파일도 올리세요(하위 폴더면 경로째로). "
+                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). "
                   "클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
                   "있습니다(REST 전용 — MCP run_operation 에는 없습니다).",
             )
@@ -255,6 +252,52 @@ async def list_session_jobs(
                "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
 
 
+_STATUS_FILTER = {
+    "active": ("queued", "running"),
+    "queued": ("queued",), "running": ("running",), "succeeded": ("succeeded",), "failed": ("failed",), "canceled": ("canceled",),
+}
+
+
+@router.get("/jobs")
+async def list_my_jobs(
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0, le=OFFSET_MAX),
+    status_: str | None = Query(None, alias="status", pattern="^(active|queued|running|succeeded|failed|canceled)$",
+                                description="상태 하나 — active 는 queued · running 둘"),
+    operation: str | None = Query(None, min_length=1, max_length=40, description="오퍼레이션 이름(같은 것만)"),
+    scope: str = Query("mine", pattern="^(mine|all|shared)$",
+                       description="mine 내가 낸 잡(기본) · all 공유받은 세션의 잡 포함 · shared 공유받은 세션의 잡만"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """잡을 세션을 건너 최신순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더 있다), limit, offset}.
+
+    콘솔의 전체 작업 목록 · 대시보드의 최근 작업이 부른다. 줄마다 잡 칸(GET /jobs/{id} 와 같다)에 `session_name` 과 `mine`(내가 낸
+    잡인가)을 더한다. 기본(`scope=mine`)은 내가 낸 잡만이다. `all` 은 공유받은 세션(보이는 남의 세션 — 같은 그룹 · 전사 공개, 세션 목록의
+    scope 와 같은 판정)의 잡을 더하고, `shared` 는 그 잡만이다(사용자 결정 12-03 「내 잡 기본 + 공유 보기 거름」). 그 잡은 세션 화면
+    (/sessions/{id}/jobs)에서 보이는 것과 같다 — 넓히는 것은 모아 보기뿐이다."""
+    shared = and_(Session.user_id != user.id, visibility.visible_filter(user))
+    conds = [{"mine": Job.user_id == user.id, "all": or_(Job.user_id == user.id, shared), "shared": shared}[scope]]
+    if status_:
+        conds.append(Job.status.in_(_STATUS_FILTER[status_]))
+    if operation:
+        conds.append(Job.operation == operation)
+    total = (await db.execute(select(func.count()).select_from(Job).outerjoin(Session, Session.id == Job.session_id)
+                              .where(*conds))).scalar_one()
+    rows = (
+        await db.execute(
+            select(Job, Session.name)
+            .outerjoin(Session, Session.id == Job.session_id)
+            .where(*conds)
+            .order_by(Job.created_at.desc(), Job.id.desc())      # 같은 때는 id — offset 쪽이 겹치거나 빠지지 않게
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    items = [{**JobRead.model_validate(j).model_dump(), "session_name": name, "mine": j.user_id == user.id} for j, name in rows]
+    return ok({"items": items, "total": total, "truncated": offset + len(rows) < total, "limit": limit, "offset": offset})
+
+
 import re
 
 _PCT = re.compile(r"(\d{1,3})\s*%")
@@ -292,6 +335,17 @@ async def get_job(
     return ok(data)
 
 
+def _log_file(path: str | None) -> Path | None:
+    """잡 로그 파일 — 저장소 폴더 안의 것만 연다(defense in depth). 밖이거나 없으면 None."""
+    if not path:
+        return None
+    try:
+        rp = Path(path).resolve()
+    except OSError:
+        return None
+    return rp if settings.storage_dir.resolve() in rp.parents else None
+
+
 @router.get("/jobs/{job_id}/logs", response_class=PlainTextResponse)
 async def get_job_logs(
     job_id: str,
@@ -302,16 +356,10 @@ async def get_job_logs(
     job = await _require_viewable_job(db, user, job_id)
 
     def _read(path: str | None) -> str:
-        if not path:
+        rp = _log_file(path)
+        if rp is None:
             return ""
-        # defense in depth: only read log files inside the storage dir
-        from app.config import settings as _s
-
         try:
-            rp = Path(path).resolve()
-            root = _s.storage_dir.resolve()
-            if root not in rp.parents:
-                return ""
             with open(rp, encoding="utf-8", errors="ignore") as fh:
                 return fh.read()
         except OSError:
@@ -322,6 +370,70 @@ async def get_job_logs(
     if which == "stderr":
         return _read(job.stderr_path)
     return f"===== STDOUT =====\n{_read(job.stdout_path)}\n===== STDERR =====\n{_read(job.stderr_path)}"
+
+
+LOG_CHUNK_DEFAULT = 256 * 1024
+LOG_CHUNK_MAX = 2 * 1024 * 1024
+
+
+def _utf8_complete(b: bytes) -> int:
+    """끝에 걸친 덜 쓴 UTF-8 글자를 빼고 읽을 바이트 수 — 남긴 바이트는 다음 호출이 그 자리부터 읽는다(글자가 깨지지 않게)."""
+    for k in range(1, min(4, len(b)) + 1):
+        c = b[-k]
+        if c & 0xC0 == 0x80:                        # 이어지는 바이트 — 더 앞에서 글자 머리를 찾는다
+            continue
+        if c < 0x80:
+            return len(b)
+        need = 2 if c & 0xE0 == 0xC0 else 3 if c & 0xF0 == 0xE0 else 4 if c & 0xF8 == 0xF0 else 1
+        return len(b) if k >= need else len(b) - k
+    return len(b)
+
+
+def _log_chunk(path: str | None, offset: int, max_bytes: int) -> dict:
+    """로그 파일 한 조각 — offset(바이트)부터 max_bytes 까지. offset -1 은 꼬리(끝에서 max_bytes · 첫 줄바꿈 뒤부터). offset 이 파일
+    크기를 넘으면(파일이 새로 쓰였다) 처음부터 읽고 reset 을 참으로 한다. 돌려주는 next 를 다음 호출의 offset 으로 준다."""
+    rp = _log_file(path)
+    try:
+        size = rp.stat().st_size if rp is not None and rp.is_file() else 0
+    except OSError:
+        size = 0
+    reset = offset > size
+    start = 0 if reset else (max(0, size - max_bytes) if offset < 0 else offset)
+    data = b""
+    if size and start < size:
+        try:
+            with open(rp, "rb") as fh:
+                fh.seek(start)
+                data = fh.read(max_bytes)
+        except OSError:
+            data = b""
+        if offset < 0 and start > 0:                # 꼬리는 줄 머리부터 — 잘린 첫 줄은 버린다(읽은 만큼 앞으로)
+            nl = data.find(b"\n")
+            if 0 <= nl < len(data) - 1:
+                start, data = start + nl + 1, data[nl + 1:]
+    cut = _utf8_complete(data)
+    nxt = start + cut
+    return {"from": start, "next": nxt, "size": size, "text": data[:cut].decode("utf-8", errors="replace"),
+            "eof": nxt >= size, "reset": reset}
+
+
+@router.get("/jobs/{job_id}/logs/chunk")
+async def get_job_log_chunk(
+    job_id: str,
+    stdout_offset: int = Query(-1, ge=-1, le=1 << 50, description="표준 출력의 읽을 자리(바이트) — 앞 호출의 stdout.next. -1 이면 꼬리"),
+    stderr_offset: int = Query(-1, ge=-1, le=1 << 50, description="오류 출력의 읽을 자리(바이트) — 앞 호출의 stderr.next. -1 이면 꼬리"),
+    max_bytes: int = Query(LOG_CHUNK_DEFAULT, ge=1024, le=LOG_CHUNK_MAX, description="출력마다 한 번에 읽는 상한(바이트)"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """로그를 이어 받는다 — 도는 잡의 로그를 매번 통째로 받지 않고 앞 호출 뒤에 붙은 만큼만(콘솔 작업 화면 · 12-03 콘솔 UX U2).
+
+    {status, stdout, stderr} — 출력마다 {from(읽기 시작한 바이트) · next(다음 offset) · size(지금 파일 크기) · text · eof(끝까지 읽었다) ·
+    reset(offset 이 크기를 넘어 처음부터 읽었다)}. 첫 호출은 -1(꼬리)로 끝에서 max_bytes 만 받는다 — from 이 0 보다 크면 앞부분을
+    건너뛴 것이다(통째는 GET /jobs/{id}/logs). 끝에 걸친 덜 쓴 UTF-8 글자는 다음 조각으로 넘긴다. 읽기 판정은 /logs 와 같다."""
+    job = await _require_viewable_job(db, user, job_id)
+    return ok({"status": job.status, "stdout": _log_chunk(job.stdout_path, stdout_offset, max_bytes),
+               "stderr": _log_chunk(job.stderr_path, stderr_offset, max_bytes)})
 
 
 async def _assemble_diagnostic(db: AsyncSession, job: Job, deck_lines: bool) -> dict:
@@ -349,7 +461,7 @@ async def _assemble_diagnostic(db: AsyncSession, job: Job, deck_lines: bool) -> 
                 )
             )).scalars()
         )
-        basis = "세션의 input 파일 — `job.input_file_ids` 가 비어 있다(아무도 채우지 않는다)"
+        basis = "세션의 input 파일 — `job.input_file_ids` 가 비어 있습니다(아무도 채우지 않습니다)"
 
     inputs: list[tuple[str, str]] = []
     for f in rows_in:
@@ -438,14 +550,14 @@ async def cancel_job(
     if job.operation == postprocess_return.OPERATION:
         postprocess_return.cancel(job)
         await db.commit()
-        return ok(message="취소됨 — 기다림만 멈췄다(클러스터 잡은 그대로다)")
+        return ok(message="취소됨 — 기다림만 멈췄습니다(클러스터 잡은 그대로입니다)")
     # ⚠ 외부 잡은 **여기서 취소할 수 없다.** request_cancel 은 이 프로세스의 자식을
     #    죽이는 것인데, 그 잡은 다른 클러스터에서 돈다. 그대로 두면 "취소됨" 이라고
     #    답해 놓고 잡은 계속 도는 — 성공처럼 생긴 실패가 된다. 명시적으로 거절한다.
     if job.status == "running" and job.external_kind:
         raise HTTPException(
             status.HTTP_501_NOT_IMPLEMENTED,
-            f"외부 잡({job.external_kind})은 여기서 취소할 수 없습니다 — 제출한 클러스터에서 취소하세요.",
+            f"외부 잡({job.external_kind})은 여기서 취소할 수 없습니다 — 제출한 클러스터에서 취소하십시오.",
         )
     request_cancel(job_id)
     return ok(message="취소 요청됨")

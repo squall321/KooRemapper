@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { UserPlus, KeyRound, ShieldCheck, ShieldOff, Power, PowerOff, Users } from 'lucide-react'
 import { api, unwrap, errorMessage } from '@/shared/api/client'
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Label, Spinner } from '@/shared/ui/ui'
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState, FormField, Input, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { fmtDate } from '@/shared/lib/cn'
 import { useAuth } from '@/shared/auth/AuthContext'
+import { QueryError } from '@/shared/components/QueryError'
+import { Modal as SharedModal } from '@/shared/components/Modal'
 
 interface AdminUser {
   id: number
@@ -28,14 +30,12 @@ async function fetchUsers(): Promise<AdminUser[]> {
 }
 
 // ── Modal shell ─────────────────────────────────────────────────────────────
+// 공용 Modal(role=dialog · Escape · 초점 가두기 · 돌려주기) 위에 — 첫 칸(autoFocus)부터 초점
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <Card className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <CardHeader className="font-medium text-sm">{title}</CardHeader>
-        <CardBody className="space-y-3">{children}</CardBody>
-      </Card>
-    </div>
+    <SharedModal open title={title} onClose={onClose} bodyClassName="space-y-3" titleClassName="text-sm" initialFocus="input">
+      {children}
+    </SharedModal>
   )
 }
 
@@ -69,24 +69,20 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="새 사용자" onClose={onClose}>
-      <div className="space-y-1">
-        <Label>이메일</Label>
-        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" autoFocus />
-      </div>
-      <div className="space-y-1">
-        <Label>비밀번호</Label>
+      <FormField label="이메일">
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" />
+      </FormField>
+      <FormField label="비밀번호" hint="최소 8자">
         <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="초기 비밀번호" />
-        <div className="text-xs text-muted">최소 8자</div>
-      </div>
-      <div className="space-y-1">
-        <Label>표시 이름 (선택)</Label>
+      </FormField>
+      <FormField label="표시 이름 (선택)">
         <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="홍길동" />
-      </div>
+      </FormField>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} />
         시스템 관리자 권한 부여
       </label>
-      {err && <div className="text-sm text-danger">{err}</div>}
+      {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}
       <div className="flex justify-end gap-2 pt-1">
         <Button size="sm" variant="ghost" onClick={onClose}>취소</Button>
         <Button size="sm" variant="primary" disabled={!valid || create.isPending} onClick={() => { setErr(null); create.mutate() }}>
@@ -130,12 +126,10 @@ function ResetPasswordModal({ user, onClose }: { user: AdminUser; onClose: () =>
         </>
       ) : (
         <>
-          <div className="space-y-1">
-            <Label>새 비밀번호</Label>
-            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="새 비밀번호" autoFocus />
-            <div className="text-xs text-muted">최소 8자</div>
-          </div>
-          {err && <div className="text-sm text-danger">{err}</div>}
+          <FormField label="새 비밀번호" hint="최소 8자">
+            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="새 비밀번호" />
+          </FormField>
+          {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}
           <div className="flex justify-end gap-2 pt-1">
             <Button size="sm" variant="ghost" onClick={onClose}>취소</Button>
             <Button size="sm" variant="primary" disabled={password.length < 8 || reset.isPending} onClick={() => { setErr(null); reset.mutate() }}>
@@ -164,14 +158,10 @@ function GroupModal({ user, onClose }: { user: AdminUser; onClose: () => void })
   })
   return (
     <Modal title={`그룹 — ${user.email}`} onClose={onClose}>
-      <div className="space-y-1">
-        <Label>그룹</Label>
-        <Input value={group} maxLength={120} onChange={(e) => setGroup(e.target.value)} placeholder="예: 기구해석팀" autoFocus />
-        <div className="text-xs text-muted">
-          같은 그룹 사람끼리 「같은 그룹」 공개 세션을 보고 파일을 가져간다. 비우면 그룹이 없다. 포털로 들어오면 포털이 서명한 소속이 이 값을 덮는다.
-        </div>
-      </div>
-      {err && <div className="text-sm text-danger">{err}</div>}
+      <FormField label="그룹" hint="같은 그룹 사람끼리 「같은 그룹」 공개 세션을 보고 파일을 가져갑니다. 비우면 그룹이 없습니다. 포털로 들어오면 포털이 서명한 소속이 이 값을 덮습니다.">
+        <Input value={group} maxLength={120} onChange={(e) => setGroup(e.target.value)} placeholder="예: 기구해석팀" />
+      </FormField>
+      {err && <div className="text-sm text-danger whitespace-pre-line">{err}</div>}
       <div className="flex justify-end gap-2 pt-1">
         <Button size="sm" variant="ghost" onClick={onClose}>취소</Button>
         <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => { setErr(null); save.mutate() }}>
@@ -241,7 +231,7 @@ export function UsersPage() {
         actions={<Button variant="primary" onClick={() => setCreating(true)}><UserPlus size={16} /> 새 사용자</Button>}
       />
 
-      {err && <div className="text-sm text-danger mb-3">{err}</div>}
+      {err && <div className="text-sm text-danger mb-3 whitespace-pre-line">{err}</div>}
 
       <Card>
         <CardHeader className="font-medium text-sm">사용자 목록</CardHeader>
@@ -249,7 +239,7 @@ export function UsersPage() {
           {isLoading ? (
             <div className="p-6 text-center"><Spinner /></div>
           ) : isError ? (
-            <EmptyState title="사용자 목록을 불러오지 못했습니다" hint={errorMessage(error)} />
+            <QueryError className="m-3" error={error} what="사용자 목록을 불러오지 못했습니다" />
           ) : !data?.length ? (
             <EmptyState title="사용자가 없습니다" />
           ) : (
@@ -288,16 +278,16 @@ export function UsersPage() {
                       <td className="p-3 text-xs text-muted">{fmtDate(u.created_at)}</td>
                       <td className="p-3">
                         <div className="flex justify-end gap-1">
-                          <Button size="sm" variant="ghost" disabled={busy || isSelf} title={isSelf ? '본인 계정의 권한은 변경할 수 없습니다' : u.is_system_admin ? '관리자 권한 회수' : '관리자 권한 부여'} onClick={() => setPending({ u, kind: 'admin' })}>
+                          <Button size="sm" variant="ghost" disabled={busy || isSelf} aria-label={u.is_system_admin ? `${u.email} 관리자 권한 회수` : `${u.email} 관리자 권한 부여`} title={isSelf ? '본인 계정의 권한은 변경할 수 없습니다' : u.is_system_admin ? '관리자 권한 회수' : '관리자 권한 부여'} onClick={() => setPending({ u, kind: 'admin' })}>
                             {u.is_system_admin ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={busy || isSelf} title={isSelf ? '본인 계정은 비활성화할 수 없습니다' : u.is_active ? '비활성화' : '활성화'} onClick={() => setPending({ u, kind: 'active' })}>
+                          <Button size="sm" variant="ghost" disabled={busy || isSelf} aria-label={u.is_active ? `${u.email} 비활성화` : `${u.email} 활성화`} title={isSelf ? '본인 계정은 비활성화할 수 없습니다' : u.is_active ? '비활성화' : '활성화'} onClick={() => setPending({ u, kind: 'active' })}>
                             {u.is_active ? <PowerOff size={14} /> : <Power size={14} />}
                           </Button>
-                          <Button size="sm" variant="ghost" title="그룹 정하기" onClick={() => setGroupFor(u)}>
+                          <Button size="sm" variant="ghost" title="그룹 정하기" aria-label={`${u.email} 그룹 정하기`} onClick={() => setGroupFor(u)}>
                             <Users size={14} />
                           </Button>
-                          <Button size="sm" variant="ghost" title="비밀번호 재설정" onClick={() => setResetFor(u)}>
+                          <Button size="sm" variant="ghost" title="비밀번호 재설정" aria-label={`${u.email} 비밀번호 재설정`} onClick={() => setResetFor(u)}>
                             <KeyRound size={14} />
                           </Button>
                         </div>

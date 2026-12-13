@@ -1,0 +1,85 @@
+# e2e 하니스 · 일회 DB 래퍼의 멈춤 시험 — fresh_db 를 멈추면 명령(pytest)에 SIGINT 를 넘겨 뒷정리를 기다리고, 하니스가 띄운 임시 API · 워커는 부모가 죽으면 함께 내린다(검토 12-04 — 멈추면 임시 API 가 고아로 남았다). DB · 브라우저가 필요 없다
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+# 하니스 흉내 — 「임시 API」 를 제 세션으로 띄우고, 멈추면(KeyboardInterrupt) 1초 걸려 내린 뒤 표지를 남긴다(pytest 뒷정리 흉내 · rv_console/fake_e2e.py)
+FAKE = """
+import os, signal, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+open(sys.argv[1], "w").write(str(child.pid))
+try:
+    while True:
+        time.sleep(0.1)
+except KeyboardInterrupt:
+    time.sleep(1.0)
+    os.killpg(child.pid, signal.SIGTERM)
+    open(sys.argv[1] + ".done", "w").write("1")
+"""
+# fresh_db 의 명령 돌리기만 — main 처럼 SIGTERM 을 멈춤으로 받는다
+RUNNER = ("import os, signal, sys; sys.path.insert(0, sys.argv[1]); import fresh_db; signal.signal(signal.SIGTERM, fresh_db._term); "
+          "sys.exit(fresh_db._run([sys.executable, sys.argv[2], sys.argv[3]], dict(os.environ)))")
+# 하니스의 띄우기 꼴 — 제 세션 + 부모 죽음 신호
+PARENT = ("import os, subprocess, sys, time; sys.path.insert(0, sys.argv[1]); import harness; "
+          "p = subprocess.Popen(['sleep', '600'], start_new_session=True, preexec_fn=harness.die_with_parent(os.getpid())); "
+          "print(p.pid, flush=True); time.sleep(600)")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:                                   # 거두지 않은 좀비는 죽은 것으로 본다
+        return Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] != "Z"
+    except (FileNotFoundError, IndexError):
+        return False
+
+
+def _gone_within(pid: int, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if not _alive(pid):
+            return True
+        time.sleep(0.1)
+    return not _alive(pid)
+
+
+def test_stopping_fresh_db_hands_sigint_to_the_run_and_waits_for_its_teardown(tmp_path):
+    fake = tmp_path / "fake_e2e.py"
+    fake.write_text(FAKE)
+    pidf = tmp_path / "child.pid"
+    runner = subprocess.Popen([sys.executable, "-c", RUNNER, str(HERE), str(fake), str(pidf)], start_new_session=True,
+                              stderr=subprocess.PIPE, text=True)
+    end = time.monotonic() + 20
+    while not pidf.exists() or not pidf.read_text():
+        assert time.monotonic() < end and runner.poll() is None, "가짜 e2e 가 뜨지 않았다"
+        time.sleep(0.05)
+    child = int(pidf.read_text())
+    try:
+        runner.send_signal(signal.SIGTERM)          # 바깥이 fresh_db 만 멈춘다(터미널의 Ctrl-C 도 제 세션의 명령에는 닿지 않는다)
+        err = runner.communicate(timeout=30)[1]
+        assert (tmp_path / "child.pid.done").exists(), f"뒷정리가 돌지 못했다 — {err}"
+        assert _gone_within(child, 5), "임시 API(흉내)가 고아로 남았다"
+        assert "명령에 SIGINT 를 넘기고" in err
+    finally:
+        if _alive(child):
+            os.kill(child, signal.SIGKILL)
+
+
+def test_spawned_servers_die_with_the_harness_even_when_it_is_killed():
+    parent = subprocess.Popen([sys.executable, "-c", PARENT, str(HERE)], stdout=subprocess.PIPE, text=True)
+    child = int(parent.stdout.readline())
+    try:
+        assert _alive(child)
+        parent.kill()                               # 뒷정리 없이 죽는다(SIGKILL)
+        parent.wait(timeout=10)
+        assert _gone_within(child, 5), "부모가 죽어도 띄운 서버가 남았다"
+    finally:
+        if _alive(child):
+            os.kill(child, signal.SIGKILL)

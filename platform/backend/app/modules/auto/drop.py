@@ -51,7 +51,7 @@ _CRASH_LIMIT = 3
 _CRASHES: dict[str, int] = {}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
 _STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
-CRITERIA_SOURCE = ("요청의 campaign_id — DynaForge 캠페인 기준값 묶음(set_campaign_criteria). 주지 않으면 기준이 없다(verdict unknown)")
+CRITERIA_SOURCE = ("요청의 campaign_id — DynaForge 캠페인 기준값 묶음(set_campaign_criteria). 주지 않으면 기준이 없습니다(verdict unknown)")
 # 캠페인 기준의 지표 축 → 결과 봉투의 글(축 · 단위 · 값 읽기는 campaigns.angles.MARGIN_AXES 가 정본)
 _AXIS_LABEL = {"tension_principal_stress": "최대 주응력(인장)", "von_mises": "von Mises 응력", "compressive_strain": "압축 변형률",
                "board_strain_ue": "보드 변형률", "effective_plastic_strain": "유효 소성 변형률"}
@@ -89,7 +89,7 @@ async def profiles(db) -> dict:
 
 def _profile(profile: str) -> dict:
     if profile not in PROFILES:
-        raise AutoError("bad_profile", f"모르는 profile 이다: {profile!r} — {', '.join(PROFILES)} 가운데 하나")
+        raise AutoError("bad_profile", f"모르는 profile 입니다: {profile!r} — {', '.join(PROFILES)} 가운데 하나")
     return PROFILES[profile]
 
 
@@ -129,7 +129,7 @@ async def _campaign(db, user: User, campaign_id: str | None):
 
 
 def _missing_campaign(campaign_id: str) -> dict:
-    return {"kind": "campaign", "why": f"판정에 쓸 캠페인 {campaign_id!r} 를 찾을 수 없거나 볼 수 없다(list_campaigns 의 id)"}
+    return {"kind": "campaign", "why": f"판정에 쓸 캠페인 {campaign_id!r} 를 찾을 수 없거나 볼 수 없습니다(list_campaigns 의 id)"}
 
 
 async def check(db, user: User, subject: dict, profile: str, campaign_id: str | None = None) -> dict:
@@ -140,32 +140,32 @@ async def check(db, user: User, subject: dict, profile: str, campaign_id: str | 
     if campaign_id and await _campaign(db, user, campaign_id) is None:
         missing.append(_missing_campaign(campaign_id))
     if not subject.get("project"):
-        missing.append({"kind": "project_key", "why": "이 세션의 허브 과제가 비었다 — update_session 의 task_key 로 넣는다"})
+        missing.append({"kind": "project_key", "why": "이 세션의 허브 과제가 비었습니다 — update_session 의 task_key 로 넣으십시오"})
     if not subject.get("revision"):
-        missing.append({"kind": "revision", "why": "이 세션의 개발 단계가 비었다 — update_session 의 dev_rev 로 넣는다"})
+        missing.append({"kind": "revision", "why": "이 세션의 개발 단계가 비었습니다 — update_session 의 dev_rev 로 넣으십시오"})
     s = await _source_session(db, user, subject)
     deck = None
     if s is None:
-        missing.append({"kind": "input", "name": "session", "why": "subject.refs.dynaforge 의 세션을 찾을 수 없거나 볼 수 없다"})
+        missing.append({"kind": "input", "name": "session", "why": "subject.refs.dynaforge 의 세션을 찾을 수 없거나 볼 수 없습니다"})
     else:
         decks = [f for f in await src.session_inputs(db, s) if src.is_deck(f.filename)]
         if len(decks) != 1:
             names = ", ".join(f.filename for f in decks) or "없음"
             missing.append({"kind": "input", "name": "deck",
-                            "why": f"낼 덱이 하나여야 한다(지금 {len(decks)}개 — {names})"})
+                            "why": f"낼 덱이 하나여야 합니다(지금 {len(decks)}개 — {names})"})
         else:
             deck = decks[0]
             if _has_include(storage.abs_path(deck.rel_path)):
                 missing.append({"kind": "input", "name": "deck_include",
-                                "why": f"{deck.filename} 에 *INCLUDE 가 있다 — stcx 는 덱 파일 하나만 받는다(extract-parts 로 펼친 덱을 올린다)"})
+                                "why": f"{deck.filename} 에 *INCLUDE 가 있습니다 — stcx 는 덱 파일 하나만 받습니다(extract-parts 로 펼친 덱을 올리십시오)"})
     off = await _stcx_off()
     if off:
-        missing.append({"kind": "infra", "why": "stcx 제출이 꺼져 있다 — " + " · ".join(off) + " 가 비었다"})
+        missing.append({"kind": "infra", "why": "stcx 제출이 꺼져 있습니다 — " + " · ".join(off) + " 가 비었습니다"})
     if not settings.auto_drop_infra_ready:
-        missing.append({"kind": "infra", "why": "클러스터 공유 폴더(KooSlurm SH-01 · 02) 전이다 — 업로드한 덱을 계산 노드가 못 읽는다"
-                                               "(풀리면 KOORM_AUTO_DROP_INFRA_READY 를 켠다)"})
+        missing.append({"kind": "infra", "why": "클러스터 공유 폴더(KooSlurm SH-01 · 02) 전입니다 — 업로드한 덱을 계산 노드가 못 읽습니다"
+                                               "(풀리면 KOORM_AUTO_DROP_INFRA_READY 를 켜십시오)"})
     if await submit_user(db) is None:
-        missing.append({"kind": "permission", "why": "제출 계정이 정해지지 않았다(KOORM_AUTO_SUBMIT_EMAIL — 운영이 정한다)"})
+        missing.append({"kind": "permission", "why": "제출 계정이 정해지지 않았습니다(KOORM_AUTO_SUBMIT_EMAIL — 운영이 정합니다)"})
     # 빈 sha 는 재서 답에 싣되 남기지 않는다 — 확인은 아무것도 바꾸지 않는다(계약 §4-2 · 커밋하지 않으면 세션이 닫힐 때 버린다)
     inputs = [src.input_item(deck)] if deck is not None else []
     return {"ready": not missing, "missing": missing, "inputs": inputs}
@@ -174,26 +174,26 @@ async def check(db, user: User, subject: dict, profile: str, campaign_id: str | 
 async def _run(db, user: User, run_ref: str) -> AutoRun:
     run = await db.get(AutoRun, str(run_ref))
     if run is None or not (src.is_service(user) or run.created_by == user.id):
-        raise AutoError("not_found", f"실행을 찾을 수 없다: {run_ref!r}")
+        raise AutoError("not_found", f"실행을 찾을 수 없습니다: {run_ref!r}")
     return run
 
 
 async def submit(db, user: User, subject: dict, profile: str, idem_key: str, campaign_id: str | None = None) -> dict:
     p = _profile(profile)
     if not isinstance(idem_key, str) or not _IDEM.fullmatch(idem_key):
-        raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수다(계약 §2)")
+        raise AutoError("bad_idem_key", "idem_key 는 64자 소문자 16진수입니다(계약 §2)")
     # 부른 사람이 그 실행을 볼 수 있나 — 차례대로 온 중복과 커밋에서 부딪힌 중복이 같은 규칙을 쓴다. 되감으면 user 가 만료되므로 먼저 읽어 둔다
     uid, service = user.id, src.is_service(user)
     old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
     if old is not None:
         # 같은 idem_key 는 처음 낸 실행 그대로 — subject · profile · campaign_id 가 달라도 견주지 않는다(계약 §2 · MCP auto_submit · TOOLS.md)
         if not (service or old.created_by == uid):
-            raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
+            raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없습니다")
         await advance(db, old)
         return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
     got = await check(db, user, subject, profile, campaign_id)
     if not got["ready"]:
-        raise AutoError("not_ready", "입력이 갖춰지지 않았다 — missing 을 본다", missing=got["missing"])
+        raise AutoError("not_ready", "입력이 갖춰지지 않았습니다 — missing 을 보십시오", missing=got["missing"])
     owner = await submit_user(db)
     source = await _source_session(db, user, subject)
     deck = next(f for f in await src.session_inputs(db, source) if src.is_deck(f.filename))
@@ -231,12 +231,12 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         old = (await db.execute(select(AutoRun).where(AutoRun.idem_key == idem_key))).scalar_one_or_none()
         if old is not None:                      # 같은 idem_key 를 그사이 다른 호출이 냈다 — 볼 수 있으면 그 실행을 돌려준다
             if not (service or old.created_by == uid):      # 남이 냈다 — 차례대로 온 중복과 같은 답(예전엔 남의 실행을 돌려줬다)
-                raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없다")
+                raise AutoError("not_found", "이 idem_key 의 실행을 볼 수 없습니다")
             return {"run_ref": old.run_ref, "state": state_of(old, await _jobs(db, old))["state"], "created": False}
         from app.models import Campaign
         if campaign_id and await db.get(Campaign, str(campaign_id)) is None:
             # 확인 뒤 · 커밋 전에 캠페인이 지워졌다(FK) — 중복으로 읽어 없는 실행을 찾다 500 이던 것(검토 3차). 확인과 같은 답을 준다.
-            raise AutoError("not_ready", "입력이 갖춰지지 않았다 — missing 을 본다", missing=[_missing_campaign(campaign_id)])
+            raise AutoError("not_ready", "입력이 갖춰지지 않았습니다 — missing 을 보십시오", missing=[_missing_campaign(campaign_id)])
         raise
     return {"run_ref": run_ref, "state": "queued", "created": True}
 
@@ -273,11 +273,11 @@ async def advance(db, run: AutoRun) -> None:
     stcx, pp = await _jobs(db, run)
     if run.stage == "stcx":
         if stcx is None:
-            _close(run, "failed", "stcx 잡이 없다")
+            _close(run, "failed", "stcx 잡이 없습니다")
         elif stcx.status in _JOB_FAILED:
             _close(run, "failed", f"stcx 제출 · 해석 실패 — {stcx.error_summary or stcx.status}")
         elif stcx.status in _JOB_CANCELLED:
-            _close(run, "cancelled", "stcx 잡이 취소됐다")
+            _close(run, "cancelled", "stcx 잡이 취소됐습니다")
         else:
             slurm = (stcx.external_ref or {}).get("slurm_job_id")
             if slurm:
@@ -292,30 +292,30 @@ async def advance(db, run: AutoRun) -> None:
                 except ValueError as exc:
                     errs.append(f"과제 메타 — {exc}")
                 if errs:
-                    _close(run, "failed", "후처리 예약 인자가 틀렸다 — " + "; ".join(errs))
+                    _close(run, "failed", "후처리 예약 인자가 틀렸습니다 — " + "; ".join(errs))
                 else:
                     pp = Job(id=ulid.new().str, session_id=stcx.session_id, user_id=stcx.user_id, operation=POSTPROCESS_OP,
                              status="queued", external_ref={"affiliation": ""}, args=args)
                     db.add(pp)
                     run.postprocess_job_id, run.stage = pp.id, "postprocess"
             elif stcx.status == "succeeded":
-                _close(run, "failed", "stcx 잡은 끝났는데 Slurm 잡 번호가 없다 — 후처리 예약을 걸 수 없다")
+                _close(run, "failed", "stcx 잡은 끝났는데 Slurm 잡 번호가 없습니다 — 후처리 예약을 걸 수 없습니다")
     if run.stage == "postprocess":
         if pp is None:
             pp = await db.get(Job, run.postprocess_job_id)
         if pp is None:
-            _close(run, "failed", "후처리 예약 잡이 없다")
+            _close(run, "failed", "후처리 예약 잡이 없습니다")
         elif pp.status == "succeeded":
             ids = (pp.external_ref or {}).get("report_ids") or (pp.resolved_cmd or {}).get("report_ids") or []
             if ids:
                 run.report_id = str(ids[0])
                 _close(run, "done")
             else:
-                _close(run, "failed", "후처리 예약은 끝났는데 반입한 리포트가 없다")
+                _close(run, "failed", "후처리 예약은 끝났는데 반입한 리포트가 없습니다")
         elif pp.status in _JOB_FAILED:
             _close(run, "failed", f"후처리 반입 실패 — {pp.error_summary or pp.status}")
         elif pp.status in _JOB_CANCELLED:
-            _close(run, "cancelled", "후처리 예약이 취소됐다")
+            _close(run, "cancelled", "후처리 예약이 취소됐습니다")
     await db.commit()
     await db.refresh(run)               # updated_at 은 DB 가 고친다(onupdate) — 읽기 전에 다시 받는다
 
@@ -360,7 +360,7 @@ async def _fail_crashed(db, ref: str, n: int, exc: Exception) -> None:
         run = (await db.execute(select(AutoRun).where(AutoRun.run_ref == ref).with_for_update()
                                 .execution_options(populate_existing=True))).scalar_one_or_none()
         if run is not None and run.stage not in TERMINAL:
-            _close(run, "failed", f"사슬을 {n}번 잇달아 밀지 못했다 — {short_error(exc)} (안의 잡은 그대로다)")
+            _close(run, "failed", f"사슬을 {n}번 잇달아 밀지 못했습니다 — {short_error(exc)} (안의 잡은 그대로입니다)")
             await db.commit()
             logger.warning("auto run %s failed after %d crashes in a row", ref, n)
         else:
@@ -375,13 +375,54 @@ def state_of(run: AutoRun, jobs: tuple[Job | None, Job | None]) -> dict:
     """안의 걸음 → 계약의 다섯 낱말(queued · running · done · failed · cancelled)과 사람 글."""
     stcx, _ = jobs
     if run.stage in TERMINAL:
-        return {"state": run.stage, "detail": run.detail or {"done": "끝났다", "cancelled": "취소됐다"}.get(run.stage, "")}
+        return {"state": run.stage, "detail": run.detail or {"done": "끝났습니다", "cancelled": "취소됐습니다"}.get(run.stage, "")}
     slurm = (stcx.external_ref or {}).get("slurm_job_id") if stcx is not None else None
     if run.stage == "stcx":
         if stcx is not None and stcx.status == "queued":
-            return {"state": "queued", "detail": "stcx 제출을 기다린다"}
+            return {"state": "queued", "detail": "stcx 제출을 기다립니다"}
         return {"state": "running", "detail": f"stcx 해석 중(Slurm {slurm})" if slurm else "stcx 에 제출하는 중"}
-    return {"state": "running", "detail": f"sphere 리포트 반입을 기다린다(Slurm {slurm})"}
+    return {"state": "running", "detail": f"sphere 리포트 반입을 기다립니다(Slurm {slurm})"}
+
+
+async def list_runs(db, user: User, *, limit: int, offset: int) -> dict:
+    """내가 낸 실행 목록 — 최근 것부터 한 쪽 {items, total, truncated, limit, offset}(콘솔 자동 파이프라인 화면 · 12-03 콘솔 UX U2).
+
+    시야는 실행 하나(_run)와 같다 — 낸 사람, 서비스 계정은 모두. 이 쪽의 끝나지 않은 실행은 status 처럼 사슬을 한 걸음 민 뒤 state 를
+    낸다 — 목록과 실행 하나의 상태가 갈리지 않게(안의 잡이 막 끝났는데 목록만 running 이던 것). 민 걸음은 실행마다 가둔다 — 하나가 깨지면
+    그 실행만 되돌리고 그 줄에 `advance_error`(짧은 까닭)를 실어 마지막 상태로 낸다(예전엔 목록 전체가 500 — 검토 12-04). 잇달아 깨진 실행을
+    닫는 것은 워커의 쓸기(advance_due)가 한다."""
+    conds = [] if src.is_service(user) else [AutoRun.created_by == user.id]
+    total = (await db.execute(select(func.count()).select_from(AutoRun).where(*conds))).scalar_one()
+    runs = list((await db.execute(select(AutoRun).where(*conds).order_by(AutoRun.created_at.desc(), AutoRun.run_ref.desc())
+                                  .limit(limit).offset(offset))).scalars())
+    refs = [r.run_ref for r in runs]       # 되돌리면 행의 칸이 만료된다 — 열쇠는 미리 적어 둔다
+    broke: dict[str, str] = {}
+    for ref, r in [(r.run_ref, r) for r in runs if r.stage not in TERMINAL]:
+        try:
+            if broke:                     # 앞 실행에서 되돌렸다 — 만료된 행을 다시 읽고 민다
+                await db.refresh(r)
+                if r.stage in TERMINAL:
+                    continue
+            await advance(db, r)
+        except Exception as exc:  # noqa: BLE001 — 실행 하나가 깨져도 목록은 낸다
+            logger.exception("auto run %s advance crashed (list)", ref)
+            await db.rollback()
+            broke[ref] = short_error(exc)
+    if broke:   # 되돌리면 읽은 행이 만료된다 — 이 쪽을 다시 읽는다(차례 그대로)
+        fresh = {x.run_ref: x for x in (await db.execute(select(AutoRun).where(AutoRun.run_ref.in_(refs))
+                                                          .execution_options(populate_existing=True))).scalars()}
+        runs = [fresh[x] for x in refs if x in fresh]
+    ids = {i for r in runs for i in (r.stcx_job_id, r.postprocess_job_id) if i}
+    jobs = {j.id: j for j in (await db.execute(select(Job).where(Job.id.in_(ids)))).scalars()} if ids else {}
+    items = []
+    for r in runs:
+        st = state_of(r, (jobs.get(r.stcx_job_id), jobs.get(r.postprocess_job_id)))
+        items.append({"run_ref": r.run_ref, "idem_key": r.idem_key, "profile": r.profile, "subject": r.subject,
+                      "campaign_id": r.campaign_id, "report_id": r.report_id, **st,
+                      "created_at": src.zulu(r.created_at), "updated_at": src.zulu(r.updated_at),
+                      "finished_at": src.zulu(r.finished_at),
+                      **({"advance_error": broke[r.run_ref]} if r.run_ref in broke else {})})
+    return {"items": items, "total": total, "truncated": offset + len(runs) < total, "limit": limit, "offset": offset}
 
 
 async def status(db, user: User, run_ref: str) -> dict:
@@ -397,9 +438,9 @@ def _metrics(report: ImpactReport, *, judged: bool = False, campaign: bool = Fal
     us = summ.get("unit_system") if isinstance(summ.get("unit_system"), dict) else None
     out, notes = [], []
     if us is None:
-        notes.append("이 리포트에 단위계 기록이 없다(옛 산출물) — 최대 응력 · 최대 가속도는 단위를 몰라 싣지 않았다")
+        notes.append("이 리포트에 단위계 기록이 없습니다(옛 산출물) — 최대 응력 · 최대 가속도는 단위를 몰라 싣지 않았습니다")
     elif not us.get("detected"):
-        notes.append(f"생성기가 단위계를 검출하지 못했다({us.get('note') or '사유 없음'}) — 최대 응력 · 최대 가속도는 싣지 않았다")
+        notes.append(f"생성기가 단위계를 검출하지 못했습니다({us.get('note') or '사유 없음'}) — 최대 응력 · 최대 가속도는 싣지 않았습니다")
     else:
         stress = (summ.get("worst_stress") or {}).get("value")
         unit = _STRESS.get(str(us.get("id")))
@@ -408,7 +449,7 @@ def _metrics(report: ImpactReport, *, judged: bool = False, campaign: bool = Fal
                         "value": float(f"{float(stress) * unit[1]:.9g}"), "limit": None, "limit_source": None,
                         "verdict": "unknown"})
         elif stress is not None:
-            notes.append(f"단위계 {us.get('id')!r} 의 응력 단위를 정할 수 없다 — 최대 응력은 싣지 않았다")
+            notes.append(f"단위계 {us.get('id')!r} 의 응력 단위를 정할 수 없습니다 — 최대 응력은 싣지 않았습니다")
         g = (summ.get("worst_g") or {}).get("value")
         if g is not None:
             out.append({"name": "peak_acceleration", "label": "최대 가속도(전 각도)", "unit": "G", "value": float(g),
@@ -420,11 +461,11 @@ def _metrics(report: ImpactReport, *, judged: bool = False, campaign: bool = Fal
                         "limit_source": None, "verdict": "unknown"})
     if not judged and campaign:
         # 캠페인을 줬는데 잰 기준이 없다 — 「campaign_id 를 주면」 은 틀린 말이다(검토 3차). 까닭은 판정이 앞에 적었다.
-        notes.append("판정 캠페인의 기준값을 하나도 재지 못했다 — verdict 는 unknown 이다(까닭은 위 notes)")
+        notes.append("판정 캠페인의 기준값을 하나도 재지 못했습니다 — verdict 는 unknown 입니다(까닭은 위 notes)")
     elif not judged:
-        notes.append("판정 기준이 정해지지 않았다 — verdict 는 unknown 이다(요청에 campaign_id 를 주면 그 캠페인의 기준값으로 판정한다)")
+        notes.append("판정 기준이 정해지지 않았습니다 — verdict 는 unknown 입니다(요청에 campaign_id 를 주면 그 캠페인의 기준값으로 판정합니다)")
     if report.max_severity:
-        notes.append(f"리포트 생성기의 최고 심각도 표시: {report.max_severity}(공학 합부가 아니다)")
+        notes.append(f"리포트 생성기의 최고 심각도 표시: {report.max_severity}(공학 합부가 아닙니다)")
     return out, notes
 
 
@@ -433,10 +474,10 @@ async def result(db, user: User, run_ref: str) -> dict:
     await advance(db, run)
     if run.stage != "done":
         st = state_of(run, await _jobs(db, run))
-        raise AutoError("not_done", f"실행이 끝나지 않았다({st['state']} — {st['detail']})")
+        raise AutoError("not_done", f"실행이 끝나지 않았습니다({st['state']} — {st['detail']})")
     report = await db.get(ImpactReport, run.report_id)
     if report is None:
-        raise AutoError("not_found", "반입된 리포트가 이 박스에 없다(지워졌을 수 있다)")
+        raise AutoError("not_found", "반입된 리포트가 이 박스에 없습니다(지워졌을 수 있습니다)")
     verdict, judged, jnotes, source = "unknown", [], [], None
     if run.campaign_id:
         verdict, judged, jnotes, source = await _judge(db, run.campaign_id, report)
@@ -445,7 +486,7 @@ async def result(db, user: User, run_ref: str) -> dict:
     manifest = (report.reservation or {}).get("manifest") or {}
     artifacts = [{"kind": "result_dir", "location": manifest["result_dir"]}] if manifest.get("result_dir") else []
     if not metrics:
-        notes.append("실을 수 있는 수치가 없다 — 값이 없는 것이지 박스에 리포트가 없는 것이 아니다(report_summary 로 본다)")
+        notes.append("실을 수 있는 수치가 없습니다 — 값이 없는 것이지 박스에 리포트가 없는 것이 아닙니다(report_summary 로 보십시오)")
     return {"run_ref": run.run_ref, "subject": run.subject, "profile": run.profile, "app_version": app_version(),
             "verdict": verdict, "criteria_source": source, "metrics": metrics, "figures": [], "artifacts": artifacts,
             "inputs": run.inputs or [], "notes": notes, "finished_at": src.zulu(run.finished_at),
@@ -455,8 +496,8 @@ async def result(db, user: User, run_ref: str) -> dict:
 async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[dict], list[str], str | None]:
     """캠페인 기준값 묶음으로 리포트를 판정한다 → (verdict, 판정 수치, notes, 기준 출처 글).
 
-    기준마다 그 대상(파트 하나 · 무리 · 무리가 없으면 all = 모든 파트)의 지표 축 값을 각도마다 재어(campaigns.angles.axis_value — 캠페인
-    여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
+    기준마다 그 대상(파트 하나 · 무리 — 무리는 campaigns.angles.resolve_group 으로, all 은 늘 모든 파트)의 지표 축 값을 각도마다
+    재어(campaigns.angles.axis_value — 캠페인 여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
     모든 기준을 잴 수 있었고 모두 넘지 않았으면 pass, 잴 수 없는 기준이 남으면 unknown(지어내지 않는다 — 계약 §4-4). 응력 축은 리포트
     단위계로 MPa 를 정할 수 있을 때만 잰다."""
     from app.models import Campaign, ImpactCase
@@ -464,12 +505,12 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
     from app.modules.campaigns import angles as G
     c = await db.get(Campaign, campaign_id)
     if c is None:
-        return "unknown", [], ["판정에 쓸 캠페인이 지워졌다 — 기준 없이 unknown"], None
+        return "unknown", [], ["판정에 쓸 캠페인이 지워졌습니다 — 기준 없이 unknown"], None
     crit = await A.criteria(db, c.id)
     source = f"DynaForge 캠페인 {c.name}({c.id}) 기준값 {len(crit)}개"
     if not crit:
-        return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없다(set_campaign_criteria) — verdict 는 unknown"], source
-    groups = {g["group_key"]: g for g in await A.part_groups(db, c.id)}
+        return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없습니다(set_campaign_criteria) — verdict 는 unknown"], source
+    groups = await A.part_groups(db, c.id)
     cases = [pm for pm in (await db.execute(select(ImpactCase.parts_metrics).where(ImpactCase.report_id == report.id))).scalars()
              if isinstance(pm, dict)]
     us = (report.summary or {}).get("unit_system")
@@ -479,21 +520,20 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
         axis = b["metric_axis"]
         if b["part_id"] is not None:
             ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
-        elif b["group_key"] in groups or (b["group_key"] == "all" and not groups):
-            ids = groups[b["group_key"]]["part_ids"] if b["group_key"] in groups else None
-            who, tag = f"무리 {b['group_key']}", b["group_key"]
+        elif (g := G.resolve_group(b["group_key"], groups)) is not None:
+            ids, who, tag = g["part_ids"], f"무리 {b['group_key']}", b["group_key"]
         else:
-            notes.append(f"기준의 무리 {b['group_key']!r} 가 캠페인에 없다 — 그 기준은 재지 못했다")
+            notes.append(f"기준의 무리 {b['group_key']!r} 가 캠페인에 없습니다 — 그 기준은 재지 못했습니다")
             states.append("unknown")
             continue
         if axis in _STRESS_AXES and unit is None:
-            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했다")
+            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했습니다")
             states.append("unknown")
             continue
         scale = unit[1] if axis in _STRESS_AXES else 1.0
         vals = [v * scale for pm in cases if (v := G.axis_value(pm, ids, axis)) is not None]
         if not vals:
-            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했다")
+            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했습니다")
             states.append("unknown")
             continue
         value, limit = max(vals), float(b["criterion_value"])
@@ -504,7 +544,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
                     "unit": G.MARGIN_AXES[axis][2] or "-", "value": float(f"{value:.9g}"), "limit": limit,
                     "limit_source": f"캠페인 {c.name}" + (f" · {src_txt}" if src_txt else ""), "verdict": v})
     verdict = "fail" if "fail" in states else "pass" if states and all(s == "pass" for s in states) else "unknown"
-    notes.insert(0, f"캠페인 {c.name} 의 기준값 {len(crit)}개로 판정했다 — 넘은 기준 {states.count('fail')} · 못 잰 기준 "
+    notes.insert(0, f"캠페인 {c.name} 의 기준값 {len(crit)}개로 판정했습니다 — 넘은 기준 {states.count('fail')} · 못 잰 기준 "
                     f"{states.count('unknown')} · 판정 {verdict}")
     return verdict, out, notes, source
 
@@ -513,9 +553,9 @@ async def cancel(db, user: User, run_ref: str) -> dict:
     run = await _run(db, user, run_ref)
     await advance(db, run)
     if run.stage in TERMINAL:
-        raise AutoError("not_cancellable", f"이미 끝난 실행이다({run.stage})")
+        raise AutoError("not_cancellable", f"이미 끝난 실행입니다({run.stage})")
     stcx, _ = await _jobs(db, run)
-    submitted = "이미 stcx 에 냈다 — 클러스터 잡은 여기서 취소하지 않는다(KooSlurm 에서)"
+    submitted = "이미 stcx 에 냈습니다 — 클러스터 잡은 여기서 취소하지 않습니다(KooSlurm 에서)"
     if run.stage != "stcx" or stcx is None or stcx.status != "queued":
         raise AutoError("not_cancellable", submitted)
     # 읽은 status 는 낡았을 수 있다(세션이 들고 있던 잡 · 그사이 워커가 집어 stcx 에 내는 중) — 아직 큐에 있을 때만 바꾸는 조건부 고침으로
@@ -526,6 +566,6 @@ async def cancel(db, user: User, run_ref: str) -> dict:
     if got.rowcount != 1:
         await db.rollback()
         raise AutoError("not_cancellable", submitted)
-    _close(run, "cancelled", "내기 전에 취소했다")
+    _close(run, "cancelled", "내기 전에 취소했습니다")
     await db.commit()
     return {"run_ref": run.run_ref, "state": "cancelled"}

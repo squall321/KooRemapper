@@ -59,9 +59,9 @@ def check_title(title: str) -> None:
     if len(title) > 70:
         raise TitleError("제목은 70 자까지입니다(*PART 제목 칸 A70)")
     if any(ord(ch) < 0x20 or ord(ch) > 0x7E for ch in title):
-        raise TitleError("제목은 출력 가능한 ASCII 글자만 씁니다(줄바꿈 · 한글 같은 여러 바이트 글자는 칸 셈이 어긋난다)")
+        raise TitleError("제목은 출력 가능한 ASCII 글자만 쓰십시오(줄바꿈 · 한글 같은 여러 바이트 글자는 칸 셈이 어긋납니다)")
     if title[:1] in ("*", "$"):
-        raise TitleError("제목은 `*` · `$` 로 시작할 수 없습니다(키워드 · 주석으로 읽힌다)")
+        raise TitleError("제목은 `*` · `$` 로 시작할 수 없습니다(키워드 · 주석으로 읽힙니다)")
 
 
 def rename(data: bytes, pid: int, title: str) -> tuple[bytes, dict]:
@@ -85,7 +85,7 @@ def rename(data: bytes, pid: int, title: str) -> tuple[bytes, dict]:
             hits.append(prev_data)
         prev_data = i
     if not hits:
-        raise TitleError(f"주 덱의 *PART 에 파트 {pid} 가 없습니다 — 인클루드 안이면 그 파일을 file_id 로 주세요")
+        raise TitleError(f"주 덱의 *PART 에 파트 {pid} 가 없습니다 — 인클루드 안이면 그 파일을 file_id 로 주십시오")
     if len(hits) > 1:
         raise TitleError(f"파트 {pid} 의 *PART 정의가 {len(hits)} 곳입니다(줄 {', '.join(str(h + 1) for h in hits)}) — 바꾸지 않았습니다")
     i = hits[0]

@@ -68,7 +68,7 @@ def rate_limit(bucket: str, per_min: int):
             retry = max(1, int(_WINDOW - (now - dq[0])))
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
-                f"요청이 너무 많습니다. {retry}초 후 다시 시도하세요. (한도 {per_min}/분)",
+                f"요청이 너무 많습니다. {retry}초 후 다시 시도하십시오. (한도 {per_min}/분)",
                 headers={"Retry-After": str(retry), "X-RateLimit-Limit": str(per_min)},
             )
         dq.append(now)

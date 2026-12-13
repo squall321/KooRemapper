@@ -136,7 +136,7 @@ class Report:
         if self._data is None:
             if self._data_path is None:
                 raise RecipeError(
-                    "이 레시피는 임베드 데이터를 받지 못했다 — 메타 needs 에 \"data\" 를 넣어야 한다."
+                    "이 레시피는 임베드 데이터를 받지 못했습니다 — 메타 needs 에 \"data\" 를 넣어야 합니다."
                 )
             self._data = json.loads(Path(self._data_path).read_text(encoding="utf-8"))
         return self._data

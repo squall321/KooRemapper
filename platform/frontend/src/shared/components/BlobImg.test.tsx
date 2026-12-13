@@ -1,0 +1,47 @@
+// BlobImg 시험 — 그림이 그려지면(onLoad) blob 주소를 바로 거두고, 다시 붙으면 같은 Blob 에서 주소를 새로 짓는다(거둔 주소를 다시 쓰지 않는다 · 사용자 결정 12-13 Q-a)
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { BlobImg } from './BlobImg'
+
+// jsdom 에는 blob 주소가 없다 — 지은 주소 · 거둔 주소를 적는 가짜(URL 의 정적 함수 둘만 바꿔 끼운다)
+let made: string[] = []
+let revoked: string[] = []
+const real = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+beforeEach(() => {
+  made = []
+  revoked = []
+  URL.createObjectURL = () => { const u = `blob:e2e/${made.length + 1}`; made.push(u); return u }
+  URL.revokeObjectURL = (u: string) => { revoked.push(u) }
+})
+afterEach(() => { cleanup(); URL.createObjectURL = real.create; URL.revokeObjectURL = real.revoke })
+
+const svg = () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' })
+
+describe('BlobImg', () => {
+  it('그려지면(onLoad) 주소를 바로 거둔다 — 그 뒤 새 탭에 열면 없는 주소다', () => {
+    render(<BlobImg blob={svg()} alt="그림" />)
+    const img = screen.getByRole('img', { name: '그림' })
+    expect(img.getAttribute('src')).toBe('blob:e2e/1')
+    expect(revoked).toEqual([])
+    fireEvent.load(img)
+    expect(revoked).toEqual(['blob:e2e/1'])
+  })
+
+  it('다시 붙으면 같은 Blob 에서 주소를 새로 짓는다 — 거둔 주소를 다시 쓰지 않는다', () => {
+    const blob = svg()
+    const first = render(<BlobImg blob={blob} alt="그림" />)
+    fireEvent.load(screen.getByRole('img', { name: '그림' }))
+    first.unmount()
+    render(<BlobImg blob={blob} alt="그림" />)
+    const again = screen.getByRole('img', { name: '그림' }).getAttribute('src')
+    expect(again).not.toBe('blob:e2e/1')
+    expect(revoked).not.toContain(again)
+  })
+
+  it('Blob 이 바뀌면 새 주소로 다시 그리고 옛 주소는 거둔다', () => {
+    const view = render(<BlobImg blob={svg()} alt="그림" />)
+    view.rerender(<BlobImg blob={svg()} alt="그림" />)
+    expect(screen.getByRole('img', { name: '그림' }).getAttribute('src')).toBe(made[made.length - 1])
+    expect(revoked).toContain('blob:e2e/1')
+  })
+})

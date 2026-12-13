@@ -169,7 +169,7 @@ async def test_sources_that_disagree_make_a_candidate_not_a_move(db, tag):
         e = (await onto.plan_task_links(db, scope=IR.id.in_([r.id])))["plan"][0]
         assert e["verdict"] == "proposal" and e["ambiguous"] is True, e
         assert [(c["key"], c["why"]) for c in e["candidates"][:2]] == \
-            [(word, "과제명이 글자 그대로 같다"), (t1, "사람이 붙인 별칭이 가리킨다")], e["candidates"]
+            [(word, "과제명이 글자 그대로 같습니다"), (t1, "사람이 붙인 별칭이 가리킵니다")], e["candidates"]
         again = await onto.auto_link_tasks(db, report_ids=[r.id])
         await db.commit()
         assert again["linked"] == 0, again
@@ -272,7 +272,7 @@ async def test_an_alias_whose_task_is_missing_disagrees_and_never_links(db, tag)
         assert await onto.resolve_task(db, live) == ("", ""), "끝이 없는 별칭이 엇갈리는데 과제명으로 이었다"
         cands, ambiguous = await onto.candidates_for(db, live)
         assert ambiguous and [c["key"] for c in cands] == [live, gone] and gone in cands[0]["why"], cands
-        assert "받은 적이 없다" in cands[1]["why"] and cands[1]["rank"] == -1, cands
+        assert "받은 적이 없습니다" in cands[1]["why"] and cands[1]["rank"] == -1, cands
         r = await _report(db, s, project=word, code="dv1")
         e = (await onto.plan_task_links(db, scope=IR.id.in_([r.id])))["plan"][0]
         assert e["verdict"] == "proposal" and e.get("alias_missing") == gone, e
@@ -303,9 +303,9 @@ async def test_an_alias_end_merged_into_a_dead_task_names_the_whole_chain(db, ta
         assert found == [(a, "alias_missing")], found
         cands, _ = await onto.candidates_for(db, word, found=found)
         c = next(x for x in cands if x["key"] == a)
-        said = {"gone": f"{b!r} 로 합쳐졌고 {b!r} 는 허브에서 지워졌다", "never": f"{b!r} 로 합쳐졌고 {b!r} 는 받은 적이 없다",
-                "moved": f"{b!r} 로 합쳐졌고 {b!r} 는 허브가 다른 타입으로 옮겼다",
-                "cycle": f"{b!r} → {a!r} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않는다"}[end]
+        said = {"gone": f"{b!r} 로 합쳐졌고 {b!r} 는 허브에서 지워졌습니다", "never": f"{b!r} 로 합쳐졌고 {b!r} 는 받은 적이 없습니다",
+                "moved": f"{b!r} 로 합쳐졌고 {b!r} 는 허브가 다른 타입으로 옮겼습니다",
+                "cycle": f"{b!r} → {a!r} 로 합쳐졌는데 합친 곳을 따라가도 살아 있는 끝에 닿지 않습니다"}[end]
         assert c["label"] == "Alpha 과제" and c["why"].startswith(f"사람이 붙인 별칭이 가리키는 과제 {a!r} 는 {said}"), c
         assert (await onto.task_state(db, a))["state"] == "merged"       # 그 끝의 처지 — 첫 걸음(합쳐짐)이다
     finally:

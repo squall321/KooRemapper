@@ -18,6 +18,7 @@ def register_routers(app: FastAPI) -> None:
     from app.modules.campaigns.routes import item_router as campaign_item_router
     from app.modules.changes.routes import router as changes_router
     from app.modules.corpus.routes import router as corpus_router
+    from app.modules.downloads.routes import router as downloads_router
     from app.modules.jobs.routes import router as jobs_router
     from app.modules.ontology.routes import admin as ontology_admin_router
     from app.modules.ontology.routes import router as ontology_router
@@ -47,6 +48,8 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(analysis_router, prefix=API_PREFIX)
     app.include_router(operations_router, prefix=API_PREFIX)
     app.include_router(jobs_router, prefix=API_PREFIX)
+    # 한 번 쓰는 내려받기 주소(파일 · 산출 zip) — 콘솔이 큰 파일을 메모리 blob 없이 받는다(12-03 콘솔 UX)
+    app.include_router(downloads_router, prefix=API_PREFIX)
     app.include_router(admin_router, prefix=API_PREFIX)
     # 과제·개정 — 읽기는 로그인만, 과거 붙이기·별칭·수신은 시스템 관리자.
     app.include_router(ontology_router, prefix=API_PREFIX)

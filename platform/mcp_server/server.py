@@ -82,8 +82,8 @@ class _Late(RuntimeError):
 
 
 def _late() -> _Late:
-    return _Late(f"DynaForge 백엔드가 이 도구 호출의 기한 {API_TIMEOUT_S:g}초 안에 답하지 않았다({API_TIMEOUT_KNOB}) — "
-                 "오래 걸리는 일은 잡(run_operation → get_job)으로 하라")
+    return _Late(f"DynaForge 백엔드가 이 도구 호출의 기한 {API_TIMEOUT_S:g}초 안에 답하지 않았습니다({API_TIMEOUT_KNOB}) — "
+                 "오래 걸리는 일은 잡(run_operation → get_job)으로 하십시오")
 
 
 def _left() -> float:
@@ -234,7 +234,7 @@ def _seg(value) -> str:
     """
     s = str(value)
     if "/" in s or "\\" in s:
-        raise ValueError(f"경로 값에 '/' · '\\' 를 쓸 수 없다(id 에는 없는 글자다): {s!r}")
+        raise ValueError(f"경로 값에 '/' · '\\' 를 쓸 수 없습니다(id 에는 없는 글자입니다): {s!r}")
     return _seg_key(s)
 
 
@@ -509,12 +509,12 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
     mine = sum(1 for r in rows if r.get("mine", True))
     shared = len(rows) - mine
     if not rows:
-        nxt = "세션이 없다 — 덱 올리기(deck_ops)는 create_session 으로 시작한다."
+        nxt = "세션이 없습니다 — 덱 올리기(deck_ops)는 create_session 으로 시작하십시오."
     elif shared:
-        nxt = (f"공유받은 세션 {shared}개가 보인다 — list_sessions 에서 mine 이 false 인 세션은 읽기 · 내려받기만 되고, 쓰려면 "
-               "import_session_files 로 내 세션에 가져온다.")
+        nxt = (f"공유받은 세션 {shared}개가 보입니다 — list_sessions 에서 mine 이 false 인 세션은 읽기 · 내려받기만 되고, 쓰려면 "
+               "import_session_files 로 내 세션에 가져오십시오.")
     else:
-        nxt = "list_sessions 로 이어서 할 세션을 고르거나, 업무 하나를 골라 그 entry_tool 부터 부른다."
+        nxt = "list_sessions 로 이어서 할 세션을 고르거나, 업무 하나를 골라 그 entry_tool 부터 부르십시오."
     return {"app": _GUIDE["app"], "entry": _GUIDE["entry"],
             "you": {"email": me.get("email"), "display_name": me.get("display_name"), "group": me.get("department") or None},
             "sessions": {"mine": mine, "shared": shared, "total": page["total"], "capped": page["truncated"]},
@@ -990,7 +990,7 @@ async def download_result(
         return {
             "filename_id": file_id, "bytes": len(data),
             "error": f"파일이 큽니다({len(data)} bytes > {MAX}). 대화로 실어나르기엔 큽니다. "
-                     f"같은 머신이면 save_result_to_path 로 디스크에 저장하세요.",
+                     f"같은 머신이면 save_result_to_path 로 디스크에 저장하십시오.",
             "preview": data[:2000].decode("utf-8", "ignore"),
         }
     if as_base64:
@@ -1035,8 +1035,8 @@ async def _run_figure_job(ctx: Context, session_id: str, operation: str,
         pass        # 상태 조회가 기한에 걸렸다 — 잡은 그대로 둔다(아래에서 마지막으로 본 상태 · job_id 와 함께 말한다)
     if last.get("status") in ("queued", "running"):
         raise RuntimeError(
-            f"{operation} 잡이 기다린 시간 안에 끝나지 않았다(timeout_s={timeout_s} · 이 도구 호출의 기한 {API_TIMEOUT_S:g}초 "
-            f"{API_TIMEOUT_KNOB}) — 잡은 계속 돈다: job_id={job_id}. get_job 으로 지켜보고 끝나면 download_result 로 받는다")
+            f"{operation} 잡이 기다린 시간 안에 끝나지 않았습니다(timeout_s={timeout_s} · 이 도구 호출의 기한 {API_TIMEOUT_S:g}초 "
+            f"{API_TIMEOUT_KNOB}) — 잡은 계속 돕니다: job_id={job_id}. get_job 으로 지켜보고 끝나면 download_result 로 받으십시오")
     if last.get("status") != "succeeded":
         raise RuntimeError(
             "%s 잡이 끝나지 않았거나 실패했습니다: status=%s exit_code=%s job_id=%s\n--- 로그 ---\n%s"
@@ -1113,7 +1113,7 @@ async def _with_png(ctx: Context, session_id: str, svg_id: int | None, res: dict
     `figure_png`(꼴·크기) 또는 못 만든 까닭 `figure_png_error`. 못 만들면 `[res]` 만 간다.
     """
     if svg_id is None:
-        res["figure_png_error"] = "render_failed: 산출물에 SVG 가 없다"
+        res["figure_png_error"] = "render_failed: 산출물에 SVG 가 없습니다"
         return [res]
     try:
         svg = await _download_bytes(ctx, session_id, svg_id)
@@ -1267,7 +1267,7 @@ async def mesh_section_figure(
     files = await _get(ctx, f"/sessions/{_seg(session_id)}/files")
     byid = {int(f["id"]): f for f in files}
     if file_id not in byid:
-        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하세요.")
+        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하십시오.")
     args: dict = {"model": byid[file_id]["filename"], "output": "section", "axis": axis,
                   "isotropic": isotropic, "width": width, "height": height}
     if at is not None:
@@ -1383,7 +1383,7 @@ async def mesh_surface_figure(
     files = await _get(ctx, f"/sessions/{_seg(session_id)}/files")
     byid = {int(f["id"]): f for f in files}
     if file_id not in byid:
-        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하세요.")
+        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하십시오.")
 
     args = {"model": byid[file_id]["filename"], "output": "surface",
             "azimuth": azimuth, "elevation": elevation, "wire": wire,
@@ -1397,7 +1397,7 @@ async def mesh_surface_figure(
     if svg_bytes > MAX:
         res["download_warning"] = (
             "SVG 가 %d bytes 로 다운로드 상한(%d)을 넘습니다 — `download_result` 가 거절합니다. "
-            "`save_result_to_path` 로 디스크에 저장하거나 `wire=true` 로 좁히세요. 삼각형을 "
+            "`save_result_to_path` 로 디스크에 저장하거나 `wire=true` 로 좁히십시오. 삼각형을 "
             "솎아서 줄이지는 않습니다(구멍이 뚫리면 그림이 거짓이 됩니다)." % (svg_bytes, MAX))
     res["read_this_first"] = (
         "`report` 가 그림이 거짓말하지 않게 하는 숫자들입니다. 자유면 비율이 그림에 무엇이 "
@@ -1444,7 +1444,7 @@ async def mesh_stack_diagram(
     files = await _get(ctx, f"/sessions/{_seg(session_id)}/files")
     byid = {int(f["id"]): f for f in files}
     if file_id not in byid:
-        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하세요.")
+        raise RuntimeError(f"세션에 file_id={file_id} 가 없습니다. list_session_files 로 확인하십시오.")
 
     args = {"model": byid[file_id]["filename"], "output": "stack", "axis": axis,
             "force": force, "width": width, "height": height}
@@ -1632,21 +1632,21 @@ async def report_upload_instructions(
                      "2048MB(KOORM_MAX_REPORT_MB). 베어러 경로(/apps/kooremapper_api)는 portal_auth 없이 kr_ PAT 검증.",
         },
         "캠페인 묶음 적재": ("런 수백 ~ 천 개는 캠페인으로 — create_campaign → ingest_campaign_manifest(런 목록) → 런마다 위 명령에 "
-                      "-F campaign_id=<id> -F run_key=<열쇠> 를 붙여 보낸다(한 호출에 리포트 하나). 같은 런에 같은 내용이 다시 "
-                      "오면 건너뛰고(200 · ingest_state skipped) 다른 내용이면 거절한다(409). 올리기 길은 토큰 하나에 분당 "
-                      "한도가 있다(system_capabilities 의 intake.rate_limit_per_min — 넘으면 429 와 Retry-After 초). "
-                      "다시 올릴 때는 campaign_ingest_status 로 pending · rejected 런만 걸러 보낸다."),
+                      "-F campaign_id=<id> -F run_key=<열쇠> 를 붙여 보내십시오(한 호출에 리포트 하나). 같은 런에 같은 내용이 다시 "
+                      "오면 건너뛰고(200 · ingest_state skipped) 다른 내용이면 거절합니다(409). 올리기 길은 토큰 하나에 분당 "
+                      "한도가 있습니다(system_capabilities 의 intake.rate_limit_per_min — 넘으면 429 와 Retry-After 초). "
+                      "다시 올릴 때는 campaign_ingest_status 로 pending · rejected 런만 걸러 보내십시오."),
         "웹 UI": f"포탈 로그인 후 {origin}/apps/kooremapper/ 에서 세션을 열고 '리포트 업로드'.",
         "토큰 발급": f"웹 UI 로그인→MCP 토큰 화면에서 kr_ PAT, 또는 REST POST {api}/auth/login→JWT→"
-                    f"POST {api}/me/tokens. 환경변수 KR_PAT 에 둔다.",
-        "note": ("MCP 로 파일 본문을 나르지 않는다(GB 급 불가) — REST intake 를 쓴다."
-                 " 401 이면 응답 detail 글로 까닭을 가른다 — 「인증 토큰이 필요합니다.」 는 Authorization 헤더가 API 에 닿지 않았다"
-                 "(경로 · 게이트웨이가 헤더를 넘기는지 본다) · 「토큰이 유효하지 않거나 취소·만료되었습니다.」 는 kr_ 토큰인데 이 서버가"
-                 " 발급하지 않았거나(다른 인스턴스 — dev · 운영 — 에서 받은 토큰) 취소 · 만료됐다 · 「토큰이 유효하지 않거나"
-                 " 만료되었습니다.」(「취소」 없음)는 kr_ 로 시작하지 않는 토큰이다(포털 자체 토큰은 받지 않는다 — 이 서버의 kr_ PAT"
-                 " 를 쓴다) · detail 이 없는 401(이 서버의 JSON 꼴이 아니다)은 게이트웨이가 앞에서 막았다."
-                 + ("" if base else " ⚠ 이 서버는 공개 주소를 모른다(KOORM_PUBLIC_BASE 미설정) — "
-                    "<포탈오리진> 자리엔 포탈을 연 브라우저 주소창 오리진을 넣는다")),
+                    f"POST {api}/me/tokens. 환경변수 KR_PAT 에 두십시오.",
+        "note": ("MCP 로 파일 본문을 나르지 않습니다(GB 급 불가) — REST intake 를 쓰십시오."
+                 " 401 이면 응답 detail 글로 까닭을 가르십시오 — 「인증 토큰이 필요합니다.」 는 Authorization 헤더가 API 에 닿지 않았습니다"
+                 "(경로 · 게이트웨이가 헤더를 넘기는지 보십시오) · 「토큰이 유효하지 않거나 취소·만료되었습니다.」 는 kr_ 토큰인데 이 서버가"
+                 " 발급하지 않았거나(다른 인스턴스 — dev · 운영 — 에서 받은 토큰) 취소 · 만료됐습니다 · 「토큰이 유효하지 않거나"
+                 " 만료되었습니다.」(「취소」 없음)는 kr_ 로 시작하지 않는 토큰입니다(포털 자체 토큰은 받지 않습니다 — 이 서버의 kr_ PAT"
+                 " 를 쓰십시오) · detail 이 없는 401(이 서버의 JSON 꼴이 아닙니다)은 게이트웨이가 앞에서 막았습니다."
+                 + ("" if base else " ⚠ 이 서버는 공개 주소를 모릅니다(KOORM_PUBLIC_BASE 미설정) — "
+                    "<포탈오리진> 자리엔 포탈을 연 브라우저 주소창 오리진을 넣으십시오")),
     }
 
 
@@ -1977,7 +1977,7 @@ async def attach_render(
 
     돌려주는 것 — render_id · ok · already · stored(이번에 붙인 파일 수) · media_total(리포트의 미디어 수) · warnings."""
     if (path is None) == (file_id is None):
-        raise RuntimeError("path · file_id 가운데 하나만 준다")
+        raise RuntimeError("path · file_id 가운데 하나만 주십시오")
     if file_id is not None:
         async with _client() as c:
             return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", data={"file_id": str(file_id)},
@@ -2150,7 +2150,7 @@ async def update_campaign(
     }.items() if v is not None}
     both = sorted(set(body) & set(clear or ()))
     if both:
-        raise ValueError(f"같은 칸을 값과 함께 비울 수 없다 — {', '.join(both)}")
+        raise ValueError(f"같은 칸을 값과 함께 비울 수 없습니다 — {', '.join(both)}")
     body.update(dict.fromkeys(clear or ()))          # REST 는 null 을 비움으로 읽는다
     return await _patch(ctx, f"/campaigns/{_seg(campaign_id)}", body)
 
@@ -2487,7 +2487,7 @@ async def report_bundle(
     item_key · value · unit · source_path · source(source_path 를 푼 것 — report_id · case_key · part_id · metric, 런 표는
     campaign_id · run_key · metric)."""
     if (bundle_id is None) == (campaign_id is None):
-        raise RuntimeError("bundle_id · campaign_id 가운데 하나만 주세요.")
+        raise RuntimeError("bundle_id · campaign_id 가운데 하나만 주십시오.")
     params: dict = {"items": items, "limit": limit, "offset": offset}
     if campaign_id is not None:
         if version is not None:
@@ -2530,7 +2530,7 @@ THICKNESS_AXES = ("X", "Y", "Z")
 ANALYSIS_ROWS_MAX = 5000                                                      # 백엔드 각도 표 · 피크 표의 limit 상한과 같아야 한다
 _A_METRIC = (f"지표 — {_one_of(ANGLE_METRICS)} 또는 별칭 {_one_of(METRIC_ALIASES)}(MET-STRESS → peak_stress · MET-STRAIN → "
              "peak_strain · MET-ACCEL → peak_g · MET-DISP → peak_disp).")
-_A_GROUPS = "무리 키(쉼표로 여럿 · 선택) — 비우면 정한 무리 전부(무리를 안 정했으면 all = 모든 파트)."
+_A_GROUPS = "무리 키(쉼표로 여럿 · 선택) — 비우면 정한 무리 전부(무리를 안 정했으면 all = 모든 파트). all(대소문자 무관 — ALL · All 도)은 무리를 정해도 늘 모든 파트다."
 _A_THICK = f"두께축(선택) — {_one_of(THICKNESS_AXES)}. 비우면 캠페인의 thickness_axis, 그것도 없으면 Z. 라벨은 덱 축으로 나온다."
 _A_INVALID = "참이면 제외 까닭이 있는 런도 넣는다(리포트가 있는 런 모두). 기본 거짓 — 건강 표와 같다."
 _A_KEJUMP = "참이면 첫 KE 가 ½mv² 와 어긋난 런(ke0_mismatch — KE 튐)도 넣는다. 기본 거짓 — 빼고 excluded_ke_jump 로 센다."
@@ -2672,25 +2672,30 @@ _CampaignHotspotSitesOut = _shape("CampaignHotspotSitesOut", {
     "merged_part": "늘 null(가릴 칸이 없다).", "warnings": "경고 글 목록(이동값 없음 · 포함률 99 % 아래).", "environment": _CA_ENV})
 _RenameSessionPartOut = _shape("RenameSessionPartOut", {
     "session_id": "세션 id.", "file_id": "고친 파일 id.", "part_id": "파트 번호.", "title": "새 제목.", "old_title": "옛 제목.",
-    "line_no": "바꾼 줄 번호(1 부터).", "sha256": "고친 파일의 새 sha256.", "environment": _CA_ENV})
+    "line_no": "바꾼 줄 번호(1 부터).", "sha256": "고친 파일의 새 sha256.",
+    "part_titles": "그 파일 메타의 파트 줄(part_titles) — updated(옛 제목이 한 곳뿐이라 고쳤다) · ambiguous(같은 제목이 여럿이라 그대로 뒀다) · "
+                   "absent(줄에 없다).",
+    "reinspected": "그 파일을 *INCLUDE 하는 덱 가운데 메타(modelmeta)를 다시 잰 덱 이름들 — 없으면 빈 목록.", "environment": _CA_ENV})
 
 
 @mcp.tool(annotations=_SET)
 async def set_campaign_part_groups(
     campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
     groups: Annotated[list[dict], Field(max_length=ANALYSIS_GROUPS_MAX, description=(
-        f"부품 무리 목록(0~{ANALYSIS_GROUPS_MAX} 개) — 항목 {{group_key(빈칸 없는 글 · 64자까지), label?(255자까지), part_ids(양의 정수 목록 · "
+        f"부품 무리 목록(0~{ANALYSIS_GROUPS_MAX} 개) — 항목 {{group_key(빈칸 없는 글 · 64자까지 · all 은 못 쓴다), label?(255자까지), part_ids(양의 정수 목록 · "
         "1~10000 개), part_key?(표준 부품 키 PRT-*)}. 통째로 바꾸고, 빈 목록이면 지운다(그러면 무리 하나 all = 모든 파트로 센다). "
-        "같은 group_key 가 둘이면 거절된다. 예: [{\"group_key\": \"display\", \"label\": \"디스플레이\", \"part_ids\": [101, 102]}]."))],
+        "같은 group_key 가 둘이거나 group_key 가 all(대소문자 무관 — all 은 늘 모든 파트)이면 거절된다. 예: [{\"group_key\": \"display\", \"label\": \"디스플레이\", \"part_ids\": [101, 102]}]."))],
     ctx: Context,
 ) -> _SetCampaignPartGroupsOut:
     """캠페인의 부품 무리(이름 붙인 파트 묶음)를 통째로 바꾼다.
 
     각도 표 · 통계 · 피크 표 · 여유 · 구면 지도(campaign_angle_table · campaign_angle_stats · campaign_peak_table · campaign_part_margin ·
     campaign_sphere_map)와 설정 쌍 비교(compare_config_pairs)가 무리마다 그 파트들 가운데 지표 최댓값(min_ 지표는 최솟값)을 센다. 무리를
-    정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. 기준값의 group_key(set_campaign_criteria)가 여기 없는 무리면 여유에서
-    group_unknown 이 되고, 쌍 규칙(set_campaign_pair_rule)의 무리가 없으면 compare_config_pairs 가 거절한다. 목록은 덮어쓴다 — 빈 목록이면
-    지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이면 거절된다. 캠페인 주인만 쓸 수 있다.
+    정하지 않은 캠페인은 무리 하나 all(모든 파트)로 센다. all(대소문자 무관)은 무리를 정해도 늘 모든 파트다(기준값 · 쌍 규칙 · 무리 고르기 모두).
+    기준값의 group_key(set_campaign_criteria)가 all 도 아니고 여기 없는 무리면 여유에서 group_unknown 이 되고, 쌍 규칙
+    (set_campaign_pair_rule)의 무리가 그런 무리면 compare_config_pairs 가 거절한다. 목록은 덮어쓴다 — 빈 목록이면
+    지우고, 같은 목록을 다시 보내도 결과가 같다. 같은 group_key 가 둘이거나 group_key 가 all(대소문자 무관)이면 거절된다 — all 은 무리
+    이름이 아니라 늘 모든 파트 하나의 뜻이다. 캠페인 주인만 쓸 수 있다.
     여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · groups(저장된 무리 — part_ids 는 겹친 번호를 빼고 정렬) · environment.
@@ -2811,10 +2816,10 @@ async def set_campaign_criteria(
     """캠페인의 기준값 묶음(부품 · 무리마다 지표 축별 허용치)을 통째로 바꾼다.
 
     campaign_part_margin 은 이 묶음으로만 비를 센다 — 리포트의 항복값은 쓰지 않는다. 자리 표(campaign_site_table)도 자리 지표의 metric 이
-    지표 축 이름이고 그 부품(part_id)의 기준값이 있으면 기준 대비 비를 센다. group_key 는 set_campaign_part_groups 로 정한 무리 키(무리를 안
-    정했으면 all). 출처 칸(source_platform · source_record_id · version)은 MatNexus 기준 id · 판을 적는 자리다. 목록은 덮어쓴다 — 빈 목록이면
-    지운다(그러면 여유는 모두 criterion_unset). 같은 대상 · 지표 축 · 고장모드가 둘이거나 단위가 축과 맞지 않으면 거절된다. 캠페인 주인만
-    쓸 수 있다.
+    지표 축 이름이고 그 부품(part_id)의 기준값이 있으면 기준 대비 비를 센다. group_key 는 set_campaign_part_groups 로 정한 무리 키 또는
+    all(대소문자 무관 — 늘 모든 파트 · 무리를 정해도). 출처 칸(source_platform · source_record_id · version)은 MatNexus 기준 id · 판을 적는
+    자리다. 목록은 덮어쓴다 — 빈 목록이면 지운다(그러면 여유는 모두 criterion_unset). 같은 대상 · 지표 축 · 고장모드가 둘이거나 단위가
+    축과 맞지 않으면 거절된다. 캠페인 주인만 쓸 수 있다.
     여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · criteria(저장된 항목 — unit 은 축의 표준 단위 MPa · µε · 빈 글로 고쳐 적힌다) · environment.
@@ -2856,7 +2861,7 @@ async def campaign_sphere_map(
     ctx: Context,
     metric: Annotated[Literal[ANALYSIS_METRIC_NAMES], Field(description=_A_METRIC + " 하나만 준다(기본 peak_stress).")] = "peak_stress",
     group: Annotated[str | None, Field(max_length=ANALYSIS_KEY_MAX, description=(
-        f"무리 키 하나(선택 · {ANALYSIS_KEY_MAX}자까지) — 비우면 첫 무리(무리가 없으면 all). 모르는 키는 거절된다."))] = None,
+        f"무리 키 하나(선택 · {ANALYSIS_KEY_MAX}자까지) — 비우면 첫 무리(무리가 없으면 all) · all(대소문자 무관)은 늘 모든 파트. 모르는 키는 거절된다."))] = None,
     center: Annotated[bool, Field(description="참이면 센 띠를 경도 0° 로 돌린다(기본 참 — 돌린 양은 shift_deg). 거짓이면 돌리지 않는다.")] = True,
     thickness_axis: Annotated[Literal[THICKNESS_AXES] | None, Field(description=_A_THICK)] = None,
     include_invalid: Annotated[bool, Field(description=_A_INVALID)] = False,
@@ -2885,7 +2890,7 @@ async def campaign_sphere_map(
     path = f"/campaigns/{_seg(campaign_id)}/sphere-map"
     res = await _get(ctx, path, {**params, "format": "json"})
     if not include_grid and isinstance(res, dict) and isinstance(res.get("grid"), dict):
-        res["grid"] = {k: v for k, v in res["grid"].items() if k != "values"} | {"values": "include_grid=true 로 받는다"}
+        res["grid"] = {k: v for k, v in res["grid"].items() if k != "values"} | {"values": "include_grid=true 로 받으십시오"}
     return await _figure(ctx, path, params, res) if figure else [res]
 
 
@@ -3025,7 +3030,7 @@ async def compare_campaigns(
 async def set_campaign_pair_rule(
     campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)],
     metrics: Annotated[list[dict], Field(min_length=1, max_length=ANALYSIS_PAIR_METRICS_MAX, description=(
-        f"규칙 항목(1~{ANALYSIS_PAIR_METRICS_MAX}) — {{metric(" + _A_METRIC + "), group_key?(비우면 all), max_diff_pct(% · 0 초과 — "
+        f"규칙 항목(1~{ANALYSIS_PAIR_METRICS_MAX}) — {{metric(" + _A_METRIC + "), group_key?(비우면 all — all 은 대소문자 없이 늘 모든 파트), max_diff_pct(% · 0 초과 — "
         "|차 %| 가 넘으면 그 쌍이 넘은 쌍)}. 예: [{\"metric\": \"peak_stress\", \"max_diff_pct\": 5}]."))],
     ctx: Context,
     rank_corr_min: Annotated[float, Field(ge=-1, le=1, description="순위 상관(스피어먼) 하한(−1~1 · 기본 0.9) — 지표 · 무리 하나라도 "
@@ -3036,8 +3041,8 @@ async def set_campaign_pair_rule(
     """캠페인의 설정 쌍 합격 규칙(지표 · 무리마다 최대 차 % · 순위 상관 하한 · 넘은 쌍 상한)을 통째로 바꾼다.
 
     compare_config_pairs 가 이 규칙으로 옛 · 새 설정 세대를 판정한다 — 규칙이 없으면 그 도구가 거절한다. 지표는 별칭(MET-*)을 받아 리포트
-    지표 이름으로 고쳐 저장하고, 모르는 지표는 거절한다. group_key 는 set_campaign_part_groups 의 무리 키(비우면 all)이고, 캠페인에 없는
-    무리는 비교 때 거절된다. 덮어쓰기라 같은 규칙을 다시 보내도 결과가 같다. 캠페인 주인만 쓸 수 있다.
+    지표 이름으로 고쳐 저장하고, 모르는 지표는 거절한다. group_key 는 set_campaign_part_groups 의 무리 키 또는 all(비우면 all —
+    늘 모든 파트)이고, 캠페인에 없는 무리는 비교 때 거절된다. 덮어쓰기라 같은 규칙을 다시 보내도 결과가 같다. 캠페인 주인만 쓸 수 있다.
     여러 구역(문턱 · 필수 추출 · 무리 · 기준값 · 자리 · 쌍 규칙 · 이동값)을 함께 바꿀 때는 set_campaign_settings — 반만 바뀐 채 남지 않는다.
 
     돌려주는 것 — campaign_id · pair_rule{metrics[{metric, group_key, max_diff_pct}], rank_corr_min, max_failed_pairs} · environment.
@@ -3181,10 +3186,12 @@ async def rename_session_part(
 
     파트 제목을 사람이 읽는 이름으로 고칠 때 쓴다. 그 파일의 주 덱에서 제목 줄 + PID 가 맞는 카드를 찾는다 — 파트가 인클루드 안에 있으면
     그 인클루드 파일의 id 를 준다(list_session_files · inspect_file 로 찾는다). 자리가 없거나 둘 이상이면 바꾸지 않고 오류다. 제목은 70 자까지 ·
-    출력 가능한 ASCII 만 · `*` · `$` 로 시작할 수 없다. 파일의 sha256 · 메타의 파트 제목도 고친다. 같은 제목을 다시 보내도 결과가 같다.
-    세션 주인만 쓸 수 있다.
+    출력 가능한 ASCII 만 · `*` · `$` 로 시작할 수 없다. 파일의 sha256 · 메타의 파트 제목도 고친다. 그 파일 메타의 파트 줄(part_titles)은
+    옛 제목이 한 곳뿐일 때 고치고(같은 제목이 여럿이면 그대로 두고 말한다), 그 파일을 *INCLUDE 하는 덱의 메타도 다시 잰다(인클루드 안
+    파트를 바꾸면 주 덱의 파트 제목도 맞는다). 같은 제목을 다시 보내도 결과가 같다. 세션 주인만 쓸 수 있다.
 
-    돌려주는 것 — session_id · file_id · part_id · title · old_title · line_no(바꾼 줄 번호 · 1 부터) · sha256(새 값) · environment.
+    돌려주는 것 — session_id · file_id · part_id · title · old_title · line_no(바꾼 줄 번호 · 1 부터) · sha256(새 값) ·
+    part_titles(updated · ambiguous · absent) · reinspected(메타를 다시 잰 덱 이름들) · environment.
     """
     async with _client() as c:
         return _unwrap(await c.patch(f"/sessions/{_seg(session_id)}/parts/{_seg(part_id)}",
@@ -3423,7 +3430,7 @@ async def attach_cae_package(
 
     돌려주는 것 — already · vocabulary · counts · runs · warnings · bridges(선 · 후보 · 못 붙인 객체 수, 거울에 타입이 없으면 notes).
     다리 짓기만 깨지면 꾸러미는 실리고 bridges 는 {"error": …} — 같은 꾸러미를 다시 붙이면 다시 짓는다. 리포트가 그사이 지워졌으면
-    「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모른다」 고 하면 실렸을 수 있다
+    「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모릅니다」 고 하면 실렸을 수 있다
     (report_cae 로 확인하거나 같은 꾸러미를 다시 붙인다)."""
     import os as _os
     if not _os.path.isfile(path):
@@ -3546,7 +3553,7 @@ async def attach_cad(
 
     돌려주는 것 — key(묶음 열쇠) · already · stored(저장한 파일 수) · n_parts · replaced(갈아 끼운 옛 열쇠, 처음이면 null) · warnings."""
     if (path is None) == (file_id is None):
-        raise RuntimeError("path · file_id 가운데 하나만 준다")
+        raise RuntimeError("path · file_id 가운데 하나만 주십시오")
     if file_id is not None:
         async with _client() as c:
             return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", data={"file_id": str(file_id)},
@@ -3957,24 +3964,24 @@ async def report_image(
     rows = await _fetch_media(ctx, report_id, case_key=case_key,
                               role=("" if path else role), images_only=False)
     if not rows:
-        return {"error": "그림이 없다",
-                "hint": "결과 이미지는 리포트 HTML 안에 없고 **옆에 딸린 파일**이다 — "
-                        "리포트를 번들(.zip/.tar.gz)로 올려야 함께 들어온다. "
-                        "`report_media` 로 무엇이 붙어 있는지 먼저 보라"}
+        return {"error": "그림이 없습니다",
+                "hint": "결과 이미지는 리포트 HTML 안에 없고 **옆에 딸린 파일**입니다 — "
+                        "리포트를 번들(.zip/.tar.gz)로 올려야 함께 들어옵니다. "
+                        "`report_media` 로 무엇이 붙어 있는지 먼저 보십시오"}
     if path:
         rows = [r for r in rows if r.get("path") == path or r.get("stored_as") == path]
         if not rows:
-            raise RuntimeError(f"그 경로의 그림이 없다: {path} — `report_media` 로 경로를 확인하라")
+            raise RuntimeError(f"그 경로의 그림이 없습니다: {path} — `report_media` 로 경로를 확인하십시오")
     pick = next((r for r in rows if r.get("can_llm_view")), None)
     if pick is None:
         vids = [r.get("path") for r in rows][:5]
-        return {"error": "고른 것이 영상(mp4)이라 **모델이 볼 수 없다**",
+        return {"error": "고른 것이 영상(mp4)이라 **모델이 볼 수 없습니다**",
                 "videos": vids,
-                "hint": "같은 케이스의 `role=peak` png 를 써라 — `report_media(role='peak')`"}
+                "hint": "같은 케이스의 `role=peak` png 를 쓰십시오 — `report_media(role='peak')`"}
     sess = (await _get(ctx, f"/reports/{_seg(report_id)}")) or {}
     session_id = sess.get("session_id")
     if not session_id:
-        raise RuntimeError("리포트의 세션을 알 수 없다")
+        raise RuntimeError("리포트의 세션을 알 수 없습니다")
     data = await _download_bytes(ctx, session_id, pick["file_id"])
     ext = "." + (pick.get("path") or "").rsplit(".", 1)[-1].lower()
     return [_provenance(report_id, pick.get("case_key") or case_key, pick, data),
@@ -4056,12 +4063,12 @@ async def report_compare(
     if missing:
         lines += ["", "⚠ 그림이 없는 케이스: %s" % ", ".join(missing[:12])
                   + (" 외 %d 개" % (len(missing) - 12) if len(missing) > 12 else ""),
-                  "   (결과 이미지는 번들로 올려야 들어온다 — `report_media` 로 확인하라)"]
+                  "   (결과 이미지는 번들로 올려야 들어옵니다 — `report_media` 로 확인하십시오)"]
     if dropped:
-        lines += ["", "⚠ 이미지 %d 장을 **뺐다**(상한 %d) — 케이스를 줄여 다시 부르거나 "
-                      "`max_images` 를 올려라" % (dropped, max_images)]
+        lines += ["", "⚠ 이미지 %d 장을 **뺐습니다**(상한 %d) — 케이스를 줄여 다시 부르거나 "
+                      "`max_images` 를 올리십시오" % (dropped, max_images)]
     if not picks:
-        lines += ["", "그림이 하나도 없어 **표만** 돌려준다."]
+        lines += ["", "그림이 하나도 없어 **표만** 돌려줍니다."]
     out.append("\n".join(lines))
     for ck, row in picks:
         if not session_id:
@@ -4379,7 +4386,7 @@ async def find_reports(
     items = await _get(ctx, "/reports", params=params)
     items = items if isinstance(items, list) else []
     return {"items": items, "total": len(items),
-            "reason": None if items else "리포트 없음 — 이 조건에 맞는 리포트가 없다(도구 실패가 아니다)",
+            "reason": None if items else "리포트 없음 — 이 조건에 맞는 리포트가 없습니다(도구 실패가 아닙니다)",
             "truncated": len(items) >= limit}
 
 
@@ -4861,13 +4868,16 @@ RemoveTaskAliasOut = _shape("RemoveTaskAliasOut", {
 RecipeSearchOut = _shape("RecipeSearchOut", {
     "items": "이 쪽의 레시피(등록 판 먼저 · '쓸모 있었다' 많은 것부터 · 같으면 이름) — 행마다 name · domain(report) · registered(등록 "
              "판이 있으면 true) · current_version(없으면 null) · meta(title · question · when_to_use · kinds · needs · inputs · params · "
-             "tags) · useful_count · has_draft(내가 올린 초안 · 후보가 있으면 true).",
+             "tags) · useful_count · has_draft(볼 수 있는 등록 전 판(초안 · 후보 — 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자)이 "
+             "있으면 true).",
     **_PAGE_FIELDS,
 })
 RecipeGetOut = _shape("RecipeGetOut", {
     "name": "레시피 이름",
     "domain": "영역(report)",
     "origin": "platform(이 플랫폼에서 올림) · git(씨앗 · 내보낸 파일에서 읽음)",
+    "mine": "내가 처음 만든 레시피(주인)면 true — 내리기(recipe_deprecate)는 주인 · 시스템 관리자만",
+    "can_register": "등록(recipe_register)할 수 있으면 true — 레시피 주인 · 시스템 관리자만",
     "current_version": "등록 판 번호 — 없으면 null",
     "deprecated_at": "내린 때 — 안 내렸으면 null",
     "deprecated_reason": "내린 까닭",
@@ -4875,7 +4885,7 @@ RecipeGetOut = _shape("RecipeGetOut", {
     "replaced_by": "내릴 때 적은 대신 쓸 레시피 이름 — 없으면 null",
     "warning": "내린 레시피면 경고 한 문장(대신 쓸 레시피 포함) — 안 내렸으면 없다",
     "versions": "판(새 것부터) — version · status(draft · candidate · registered · superseded) · meta · checks · gate · code(볼 수 없으면 "
-                "null) · created_at · registered_at",
+                "null) · mine(내가 올린 판이면 true) · created_at · registered_at",
 })
 RecipeRunOut = _shape("RecipeRunOut", {
     "run_id": "실행 id — recipe_evaluate 에 넣는다",
@@ -5253,7 +5263,8 @@ async def recipe_search(
 ) -> RecipeSearchOut:
     """쌓인 레시피(빌드 없이 쌓이는 분석 함수)를 검색어 · 종류 · 태그로 찾는다 — 분석 · 비교 코드를 쓰기 전에 먼저 본다.
 
-    등록된 레시피와 내가 올린 초안 · 후보가 온다(내려진 것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
+    등록된 레시피와, 볼 수 있는 등록 전 판(초안 · 후보 — 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자)이 있는 레시피가 온다(내려진
+    것은 빠진다). 등록 판이 먼저, 그 안에서 '쓸모 있었다' 평가가 많은
     것부터다. 쓸 만한 게 있으면 recipe_get 으로 코드 · 인자를 보고 recipe_run, 없으면 직접 분석하고 효과를 보면 recipe_propose 로
     올린다.
     돌려주는 것 — items(name · domain · registered · current_version · meta(title · question · when_to_use · kinds · tags · inputs ·
@@ -5271,10 +5282,11 @@ async def recipe_get(name: Annotated[str, Field(description=_A_RECIPE_NAME)], ct
     recipe_search.
     돌려주는 것 — `name` · `domain` · `origin`(platform 이 플랫폼에서 올림 · git 씨앗 · 내보낸 파일) · `current_version`(등록 판 —
     없으면 null) · `deprecated_at` · `deprecated_reason` · `deprecated`(내렸으면 true — 그래도 돈다) · `replaced_by`(대신 쓸 레시피) ·
-    `warning`(내렸을 때만) · `versions[]`(새 판부터 — version · status(draft 자기 시험 실패 · candidate
-    후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 · 앞 판 호환) · gate(등록 근거) · code ·
-    created_at · registered_at).
-    ★코드는 등록 · 물러난 판과 내가 올린 판만 보인다 — 남의 초안 · 후보는 `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
+    `warning`(내렸을 때만) · `mine`(레시피 주인) · `can_register`(등록할 수 있나 — 주인 · 시스템 관리자) · `versions[]`(새 판부터 —
+    version · status(draft 자기 시험 실패 · candidate 후보 · registered 등록 · superseded 물러남) · meta · checks(정적 검사 · 자기 시험 ·
+    앞 판 호환) · gate(등록 근거) · code · mine(내가 올린 판) · created_at · registered_at).
+    ★코드는 등록 · 물러난 판은 누구나, 등록 전 판(초안 · 후보)은 그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 보인다 — 아니면
+    `code:null`. 없는 이름이면 거절된다(HTTP 404)."""
     return await _get(ctx, f"/recipes/{_seg(name)}")
 
 
@@ -5292,7 +5304,7 @@ async def recipe_run(
                                                      '와 코드의 params.get(...)). 예 angles_over_threshold 는 {"metric": '
                                                      '"max_stress", "threshold": 300}. 비우면 {}(레시피의 기본값).')] = None,
     version: Annotated[int | None, Field(description="돌릴 판 번호 — 비우면 등록 판(current_version). 등록 전 판(초안 · 후보)은 "
-                                                     "올린 사람만 돌린다.")] = None,
+                                                     "그 판을 올린 사람 · 레시피 주인 · 시스템 관리자만 돌린다.")] = None,
     wait_sec: Annotated[int, Field(description="결과를 기다릴 최대 초(약 1초마다 확인 — 0 이하는 한 번만 본다). 기본 200. 도구 호출 "
                                                "기한(기본 540초)을 넘기면 오류로 끊기고 run_id 를 못 받으니 그보다 작게 둔다.")] = 200,
 ) -> RecipeRunOut:
@@ -5325,7 +5337,7 @@ async def recipe_run(
         "output_file_id": last.get("output_file_id"), "error": last.get("error"),
         "sandbox": last.get("sandbox"), "elapsed_ms": last.get("elapsed_ms"),
         "deprecated": bool(sub.get("deprecated")), "replaced_by": sub.get("replaced_by"), "warning": sub.get("warning"),
-        "hint": "쓸모 있었으면 recipe_evaluate(run_id, useful=true, note=...) 로 근거를 남겨라",
+        "hint": "쓸모 있었으면 recipe_evaluate(run_id, useful=true, note=...) 로 근거를 남기십시오",
     }
 
 
@@ -5376,9 +5388,10 @@ async def recipe_register(
     name: Annotated[str, Field(description=_A_RECIPE_NAME)],
     ctx: Context,
     version: Annotated[int | None, Field(description="등록할 판 번호 — 비우면 지금 등록 판(current_version)이라, 새 후보를 등록하려면 "
-                                                     "꼭 넣는다(recipe_propose 응답의 version). 내가 올린 후보만 등록할 수 있다.")] = None,
+                                                     "꼭 넣는다(recipe_propose 응답의 version). 레시피 주인(처음 만든 사람) · 시스템 "
+                                                     "관리자만 등록한다 — 남의 레시피에 올린 후보는 그 주인이 등록한다.")] = None,
 ) -> RecipeRegisterOut:
-    """후보 판을 등록한다 — 사람 승인 없이 자동 관문만 넘으면 바로 모두가 검색 · 실행한다.
+    """후보 판을 등록한다(레시피 주인 · 시스템 관리자) — 사람 승인 없이 자동 관문만 넘으면 바로 모두가 검색 · 실행한다.
 
     recipe_propose → recipe_run → recipe_evaluate 뒤에 부른다. 관문 — 정적 검사 · 자기 시험 · (있으면)앞 판 호환 시험 통과, 이 판으로
     성공한 실데이터 실행 1건 이상, 그 실행에 「쓸모 있었다」 평가(글 20자 이상) 1건 이상. 못 넘으면 무엇이 빠졌는지 알려 준다
@@ -5498,9 +5511,9 @@ async def _auto_call(ctx, method: str, path: str, *, params=None, body=None) -> 
             r = await c.request(method, path, params=params, json=body, headers=_forward_headers(ctx))
         doc = r.json()
     except httpx.TimeoutException:
-        return _auto_out({"error": "timeout", "detail": f"DynaForge API 가 {API_TIMEOUT_S}초 안에 답하지 않았다"}, error=True)
+        return _auto_out({"error": "timeout", "detail": f"DynaForge API 가 {API_TIMEOUT_S}초 안에 답하지 않았습니다"}, error=True)
     except Exception as exc:  # noqa: BLE001 — 닿지 않음 · JSON 아님 모두 계약 꼴의 실패로
-        return _auto_out({"error": "unreachable", "detail": f"DynaForge API 에 닿지 못했다({type(exc).__name__})"}, error=True)
+        return _auto_out({"error": "unreachable", "detail": f"DynaForge API 에 닿지 못했습니다({type(exc).__name__})"}, error=True)
     if r.status_code >= 400 or not (isinstance(doc, dict) and doc.get("success", True)):
         data = doc.get("data") if isinstance(doc, dict) and isinstance(doc.get("data"), dict) else {}
         err = {"error": data.get("error") or f"http_{r.status_code}",

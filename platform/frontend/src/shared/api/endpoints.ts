@@ -1,5 +1,5 @@
 // Typed API functions per resource.
-import { api, unwrap } from './client'
+import { api, readBlobError, unwrap } from './client'
 import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
@@ -47,12 +47,15 @@ export async function revokeToken(id: number): Promise<void> {
 
 // sessions
 // 한 쪽(서버 기본 200개) — items 와 함께 total(전체 수) · truncated(뒤에 더 있다)를 그대로 넘긴다. 화면이 잘렸다고 말한다(B2)
-export async function listSessions(): Promise<Page<SessionSummary>> {
-  const { data } = await api.get('/sessions')
+// q — 이름 · 설명 · 과제에 든 글 · scope — all · mine · shared(서버가 자르기 전에 거른다 — total 은 거른 뒤의 수)
+export type SessionQuery = { q?: string; scope?: 'all' | 'mine' | 'shared'; limit?: number; offset?: number }
+export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSummary>> {
+  const { data } = await api.get('/sessions', { params: { ...p, q: p.q?.trim() || undefined } })
   return unwrap<Page<SessionSummary>>(data)
 }
-export async function createSession(name: string, description?: string): Promise<SessionSummary> {
-  const { data } = await api.post('/sessions', { name, description })
+// 공개 범위를 비우면 서버가 같은 그룹으로 시작한다(사용자 결정 12-01)
+export async function createSession(name: string, description?: string, visibility?: SessionVisibility): Promise<SessionSummary> {
+  const { data } = await api.post('/sessions', { name, description: description || undefined, visibility })
   return unwrap<SessionSummary>(data)
 }
 export async function getSession(id: string): Promise<SessionDetail> {
@@ -68,18 +71,40 @@ export async function importSessionFiles(sessionId: string, fromSessionId: strin
   const { data } = await api.post(`/sessions/${sessionId}/files/import`, { from_session_id: fromSessionId, file_ids: fileIds })
   return unwrap<SessionFile[]>(data)
 }
+/** 덱 파일의 *PART 제목 한 줄을 제자리에서 바꾼다(MCP rename_session_part 와 같은 REST · 세션 주인만) — 파트가 인클루드 안이면 그 파일의 id */
+export interface PartRenamed {
+  session_id: string; file_id: number; part_id: number; title: string; old_title: string; line_no: number; sha256: string
+  /** 그 파일 메타의 파트 줄(part_titles) — updated · ambiguous(같은 제목이 여럿이라 그대로) · absent */
+  part_titles?: 'updated' | 'ambiguous' | 'absent'
+  /** 그 파일을 *INCLUDE 하는 덱 가운데 메타를 다시 잰 덱 이름들 */
+  reinspected?: string[]
+}
+export async function renameSessionPart(sessionId: string, partId: number, fileId: number, title: string): Promise<PartRenamed> {
+  return unwrap<PartRenamed>((await api.patch(`/sessions/${sessionId}/parts/${partId}`, { file_id: fileId, title })).data)
+}
 export async function deleteSession(id: string): Promise<void> {
   await api.delete(`/sessions/${id}`)
 }
 
 // files
-export async function uploadFiles(sessionId: string, files: File[]): Promise<SessionFile[]> {
+/** 올리기 진행 — 보낸 바이트 · 전체(모르면 null). 큰 덱 · 리포트를 올리는 동안 화면이 멈춘 것처럼 보이지 않게. */
+export type UploadProgress = { loaded: number; total: number | null }
+export type UploadOpts = { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal }
+function progressOpts(o?: UploadOpts) {
+  return {
+    signal: o?.signal,
+    onUploadProgress: o?.onProgress
+      ? (e: { loaded: number; total?: number }) => o.onProgress!({ loaded: e.loaded, total: e.total ?? null })
+      : undefined,
+  }
+}
+export async function uploadFiles(sessionId: string, files: File[], opts?: UploadOpts): Promise<SessionFile[]> {
   const fd = new FormData()
   // 폴더로 고른 파일은 `webkitRelativePath` 에 하위 경로가 들어 있다. 그 경로를 파트 이름으로
   // 실어 보내야 서버가 `sub/part.k` 를 그대로 저장한다 — 눕히면 산출물의 `*INCLUDE sub/part.k`
   // 가 가리킬 곳이 없어지고, LS-DYNA 는 인클루드를 따라가므로 거기서 깨진다.
   for (const f of files) fd.append('files', f, f.webkitRelativePath || f.name)
-  const { data } = await api.post(`/sessions/${sessionId}/files`, fd)
+  const { data } = await api.post(`/sessions/${sessionId}/files`, fd, progressOpts(opts))
   return unwrap<SessionFile[]>(data)
 }
 
@@ -111,14 +136,48 @@ export async function extractConnectivity(
   )
   return unwrap<ModelMeta>(data)
 }
-export async function downloadFile(sessionId: string, fileId: number, filename: string): Promise<void> {
-  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const url = URL.createObjectURL(res.data as Blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+/** 한 번 쓰는 짧은 주소로 브라우저가 직접 흘려 받는다 — 예전처럼 통째로 메모리 blob 을 만들지 않는다(수백 MB 덱이면 탭이 그만큼
+ *  먹고 다 받기 전에는 내려받기 표시도 없었다). 주소는 60초 · 한 번(백엔드 app/shared/download_links.py).
+ *
+ * 받기는 같은 원천의 숨은 iframe 으로 연다 — 받기가 시작되면(Content-Disposition: attachment) 틀에 문서가 그려지지 않아 load 가 오지 않고,
+ * 실패면 서버가 작은 오류 HTML(#dl-error)을 그려 load 가 온다. 그 글을 onFail 로 넘긴다(예전엔 <a download> 라 실패가 브라우저 내려받기
+ * 표시에만 남고 화면은 말이 없었다 — 검토 12-04). 틀은 늦게 걷는다 — 받는 중에 걷어도 받기는 이어진다(chromium 12-04 잼).
+ *
+ * 틀은 sandbox="allow-same-origin allow-downloads" 로 연다 — 스크립트는 못 돌고(allow-scripts 없음) 같은 원천은 남아 실패 글을 읽으며 받기는
+ * 된다. 지금 /dl 이 내는 것은 첨부 · zip · 이스케이프한 오류 HTML 뿐이지만, 나중에 미리보기 꼴의 inline 응답이 생겨도 남이 올린 HTML 이 이
+ * 틀(콘솔과 같은 원천)에서 돌지 않게 굳힌다(보안 검토 R6 · 사용자 결정 12-12). allow-scripts 를 함께 주면 sandbox 가 뜻이 없어진다 — 주지 않는다. */
+type DownloadLink = { path: string; filename: string; expires_in: number }
+export type DownloadFail = (message: string) => void
+const FRAME_KEEP_MS = 120_000
+export function followLink(link: Pick<DownloadLink, 'path'>, onFail?: DownloadFail): void {
+  const f = document.createElement('iframe')
+  f.setAttribute('sandbox', 'allow-same-origin allow-downloads')   // 주소를 열기 전에 — sandbox 는 틀이 문서를 받을 때 정해진다
+  f.hidden = true
+  f.setAttribute('aria-hidden', 'true')
+  f.tabIndex = -1
+  const t = window.setTimeout(() => f.remove(), FRAME_KEEP_MS)
+  f.addEventListener('load', () => {
+    let text = ''
+    try {
+      const doc = f.contentDocument
+      if (!doc || doc.URL === 'about:blank') return            // 빈 처음 문서 — 실패가 아니다
+      text = (doc.getElementById('dl-error')?.textContent ?? doc.body?.textContent ?? '').trim()
+    } catch { /* 다른 원천의 문서(프록시 오류 등) — 글을 못 읽는다 */ }
+    window.clearTimeout(t)
+    f.remove()
+    onFail?.(`내려받기가 실패했습니다${text ? ` — ${text.slice(0, 300)}` : ''}`)
+  })
+  f.src = `${api.defaults.baseURL}${link.path}`
+  document.body.appendChild(f)
+}
+export async function downloadFile(sessionId: string, fileId: number, onFail?: DownloadFail): Promise<void> {
+  const { data } = await api.post(`/sessions/${sessionId}/files/${fileId}/link`)
+  followLink(unwrap<DownloadLink>(data), onFail)
+}
+/** 작업 산출 전부를 zip 하나로(서버가 묶는다) — 같은 한 번 쓰는 주소. 산출이 없으면 409. */
+export async function downloadJobOutputs(jobId: string, onFail?: DownloadFail): Promise<void> {
+  const { data } = await api.post(`/jobs/${jobId}/outputs/link`)
+  followLink(unwrap<DownloadLink>(data), onFail)
 }
 
 // operations
@@ -160,7 +219,7 @@ export async function ontologyState(): Promise<OntologyState> {
   const caps = unwrap<{ ontology?: OntologyState }>(data)
   // 서버가 아직 이 칸을 안 주는 판(배포 전)이면 **켜진 것으로 치지 않는다** — 없는 기능을
   // 보여 주면 누르는 사람이 409 를 본다.
-  return caps.ontology ?? { enabled: false, source: 'inferred', reason: '서버가 상태를 주지 않는다(배포 전일 수 있다)', missing: [] }
+  return caps.ontology ?? { enabled: false, source: 'inferred', reason: '서버가 상태를 주지 않습니다(배포 전일 수 있습니다)', missing: [] }
 }
 
 // 온톨로지 — 과제 거울과 개발 개정. **과제는 읽기만**이다(정본은 허브).
@@ -389,9 +448,10 @@ export async function createJob(sessionId: string, operation: string, args: Reco
   const { data } = await api.post(`/sessions/${sessionId}/jobs`, { operation, args })
   return unwrap<Job>(data)
 }
-export async function listSessionJobs(sessionId: string): Promise<Job[]> {
-  const { data } = await api.get(`/sessions/${sessionId}/jobs`)
-  return unwrap<Page<Job>>(data).items
+// 세션의 작업 이력 한 쪽 — total 로 쪽 넘김(최신순)
+export async function listSessionJobs(sessionId: string, p: { limit?: number; offset?: number } = {}): Promise<Page<Job>> {
+  const { data } = await api.get(`/sessions/${sessionId}/jobs`, { params: { limit: p.limit ?? 20, offset: p.offset ?? 0 } })
+  return unwrap<Page<Job>>(data)
 }
 export async function getJob(jobId: string): Promise<Job> {
   const { data } = await api.get(`/jobs/${jobId}`)
@@ -434,31 +494,35 @@ export async function listReports(sessionId: string): Promise<ReportListItem[]> 
   const { data } = await api.get(`/sessions/${sessionId}/reports`)
   return unwrap<ReportListItem[]>(data)
 }
-export async function ingestReport(sessionId: string, file: File, kind?: string): Promise<Report> {
+export async function ingestReport(sessionId: string, file: File, kind?: string, opts?: UploadOpts): Promise<Report> {
   const fd = new FormData()
   fd.append('file', file)
   if (kind) fd.append('kind', kind)
-  const { data } = await api.post(`/sessions/${sessionId}/reports`, fd)
+  const { data } = await api.post(`/sessions/${sessionId}/reports`, fd, progressOpts(opts))
   return unwrap<Report>(data)
 }
 /** 원샷 반입 — 리포트+K파일(+scenario)을 한 호출로. .gz 가능(서버가 해제). */
 export interface ReportIntakeResult {
   session_id: string; report_id: string; kfile_id: number | null
   source_kfile_id: number | null; kind: ReportKind; n_cases: number; label: string | null
+  /** 캠페인 런으로 받았을 때(campaign_id · run_key) — received(새로 받음) · skipped(같은 내용을 이미 가져 건너뜀 · 다른 칸은 비어 온다) */
+  campaign_id?: string; run_key?: string; ingest_state?: 'received' | 'skipped'; content_sha256?: string
 }
 export async function reportIntake(opts: {
-  file: File; kfile?: File | null; scenario?: File | null; session_id?: string;
-  kind?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
-}): Promise<ReportIntakeResult> {
+  file: File; kfile?: File | null; scenario?: File | null; session_id?: string; session_name?: string;
+  kind?: string; label?: string; project?: string; dev_rev?: string; variation?: string; doe?: string; focus?: string;
+  /** 캠페인 런의 것으로 받는다 — 둘은 함께 보낸다(런 목록에 있는 run_key) */
+  campaign_id?: string; run_key?: string;
+}, up?: UploadOpts): Promise<ReportIntakeResult> {
   const fd = new FormData()
   fd.append('file', opts.file)
   if (opts.kfile) fd.append('kfile', opts.kfile)
   if (opts.scenario) fd.append('scenario', opts.scenario)
-  for (const k of ['session_id', 'kind', 'project', 'dev_rev', 'variation', 'doe', 'focus'] as const) {
+  for (const k of ['session_id', 'session_name', 'kind', 'label', 'project', 'dev_rev', 'variation', 'doe', 'focus', 'campaign_id', 'run_key'] as const) {
     const v = opts[k]
     if (v) fd.append(k, v)
   }
-  const { data } = await api.post('/reports/intake', fd)
+  const { data } = await api.post('/reports/intake', fd, progressOpts(up))
   return unwrap<ReportIntakeResult>(data)
 }
 export async function getReport(reportId: string): Promise<Report> {
@@ -559,6 +623,24 @@ export async function attachCae(reportId: string, file: File): Promise<CaeSummar
   const { data } = await api.post(`/reports/${reportId}/cae`, fd)
   return unwrap<CaeSummary & { already: boolean }>(data)
 }
+/** 리포트에 붙이는 묶음(zip) — 브라우저 파일(file) 또는 먼저 올린 세션 파일(fileId) 하나. 소유자만 · 계약에 안 맞으면 422(아무것도 안 바뀐다). */
+export type AttachSource = { file: File } | { fileId: number }
+function attachForm(src: AttachSource): FormData {
+  const fd = new FormData()
+  if ('file' in src) fd.append('file', src.file)
+  else fd.append('file_id', String(src.fileId))
+  return fd
+}
+export interface CadAttached { key: string; already: boolean; stored: number; n_parts: number; replaced: string | null; warnings: string[] }
+export interface RenderAttached { render_id: string; ok: boolean; already: boolean; stored: number; media_total: number; warnings: string[] }
+/** StepForge fe_cad 묶음(MCP attach_cad 와 같은 REST) — 리포트 하나에 묶음 하나(다른 열쇠면 갈아 끼운다) */
+export async function attachReportCad(reportId: string, src: AttachSource, opts?: UploadOpts): Promise<CadAttached> {
+  return unwrap<CadAttached>((await api.post(`/reports/${reportId}/cad`, attachForm(src), progressOpts(opts))).data)
+}
+/** SceneForge 렌더 결과(MCP attach_render 와 같은 REST) — 미디어를 지우지 않고 더한다(같은 render_id 는 그대로) */
+export async function attachReportRender(reportId: string, src: AttachSource, opts?: UploadOpts): Promise<RenderAttached> {
+  return unwrap<RenderAttached>((await api.post(`/reports/${reportId}/renders`, attachForm(src), progressOpts(opts))).data)
+}
 /** 세션 파일을 바이트로 — glb 처럼 화면이 직접 읽는 파일(인증 헤더가 필요해 직접 받는다). */
 export async function sessionFileBytes(sessionId: string, fileId: number): Promise<ArrayBuffer> {
   const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'arraybuffer' })
@@ -571,7 +653,7 @@ export async function listReportCases(
   return unwrap<ReportCase[]>(data)
 }
 export async function publishReportToDatahub(
-  reportId: string, body: { project: string; stage: string; variation?: string; doe?: string },
+  reportId: string, body: { project: string; stage: string; variation?: string; doe?: string; unit?: string; title?: string },
 ): Promise<{ record_id: string; view: string }> {
   const { data } = await api.post(`/reports/${reportId}/publish-datahub`, body)
   return unwrap<{ record_id: string; view: string }>(data)
@@ -653,13 +735,19 @@ export async function reportPartSeries(
 /** 원본 리포트 HTML 을 blob URL 로 (iframe src 용 — 인증 헤더가 필요해 직접 fetch).
  *  백엔드 download 는 octet-stream 이라 iframe 이 다운로드해버린다 → text/html 로 리타입.
  *
- *  ⚠ blob URL 은 콘솔과 같은 원천이다. 이 주소를 띄우는 iframe 은 **반드시 sandbox(allow-same-origin 없이)** 여야
- *  한다 — 아니면 리포트 안 스크립트가 로그인 토큰을 읽는다(12-04 긴급 고침 · ReportsPanel). 그리고 틀에 붙인 직후 거둔다 —
- *  살아 있는 주소를 새 탭에 열면 sandbox 없이 콘솔 원천에서 돈다(12-12 긴급 고침 · ReportsPanel). */
+ * ⚠ 이 주소는 **sandbox 를 건 iframe 으로만** 연다(ReportsPanel 의 ReportHtmlFrame — `allow-scripts allow-downloads`,
+ * allow-same-origin 없이). blob 주소는 콘솔과 같은 원천이라 sandbox 없이 열면 리포트 안 스크립트가 localStorage 의 로그인 토큰과 부모 창에
+ * 닿는다(검토 12-04 — 같은 그룹 공개 리포트로 남의 토큰을 빼 갔다). 실패(없는 파일 · 권한)는 봉투를 풀어 던진다 — 화면이 서버 글을 말한다.
+ * 그리고 틀에 붙인 직후 거둔다 — 살아 있는 주소를 새 탭에 열면 sandbox 없이 콘솔 원천에서 돈다(12-12 긴급 고침 · ReportsPanel). */
 export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Promise<string> {
-  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const html = new Blob([res.data as Blob], { type: 'text/html' })
-  return URL.createObjectURL(html)
+  try {
+    const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
+    const html = new Blob([res.data as Blob], { type: 'text/html' })
+    return URL.createObjectURL(html)
+  } catch (e) {
+    await readBlobError(e)
+    throw e
+  }
 }
 
 /** 산출 SVG(단면 그림)를 그림으로 띄울 blob URL. `reportHtmlBlobUrl` 과 같은 선례다.
@@ -668,11 +756,11 @@ export async function reportHtmlBlobUrl(sessionId: string, fileId: number): Prom
  * 줄의 자유 텍스트라 무엇이든 들어 있다(op 쪽이 이스케이프하지만 방어는 두 겹이어야 한다).
  * `<img>` 로 불러들인 SVG 는 스크립트가 **실행되지 않는다** — `dangerouslySetInnerHTML` 이나
  * `<object>`·`<iframe>` 으로 바꾸면 그 보호가 사라진다. 다운로드 엔드포인트가 MIME 을
- * `application/octet-stream` 으로 주므로 타입은 여기서 정한다. */
-export async function svgBlobUrl(sessionId: string, fileId: number): Promise<string> {
+ * `application/octet-stream` 으로 주므로 타입은 여기서 정한다. 주소가 아니라 Blob 을 돌려준다 — BlobImg 가 붙을 때 주소를 짓고 그려지면 바로
+ * 거둔다(사용자 결정 12-13 Q-a — 살아 있는 같은 원천 blob 주소는 새 탭에서 콘솔 원천의 SVG 문서로 열린다). */
+export async function svgBlob(sessionId: string, fileId: number): Promise<Blob> {
   const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'blob' })
-  const svg = new Blob([res.data as Blob], { type: 'image/svg+xml' })
-  return URL.createObjectURL(svg)
+  return new Blob([res.data as Blob], { type: 'image/svg+xml' })
 }
 
 /** 리포트 임베드 블록 전수 — 무엇이 들어 있나 / 무엇이 아직 해석 안 되나. */
@@ -715,7 +803,7 @@ export async function reportMedia(
 
 /** 결과 이미지를 `<img src>` 로 띄울 blob URL.
  *
- * ⚠ `svgBlobUrl` 과 같은 선례이고 같은 이유로 **`<img>` 로만** 쓴다. 다운로드 엔드포인트가
+ * ⚠ `svgBlob` 과 같은 선례이고 같은 이유로 **`<img>` 로만** 쓴다. 다운로드 엔드포인트가
  * MIME 을 `application/octet-stream` 으로 주므로 타입을 여기서 정한다. 확장자로 정하되
  * 모르는 것은 png 로 두지 않고 그대로 octet-stream 을 쓴다 — 틀린 타입을 억지로 붙이면
  * 브라우저가 깨진 그림을 조용히 보여 준다. */

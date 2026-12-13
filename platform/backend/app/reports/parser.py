@@ -623,8 +623,8 @@ def case_energy(data: dict, kind: str, case_key: str | None = None, keys_offset:
                     "available_case_keys": page, "available_case_keys_total": len(keys),
                     "available_case_keys_truncated": max(keys_offset, 0) + len(page) < len(keys),
                     "note": "이 케이스엔 하중경로 상세가 없습니다 — "
-                            + (detail_note or "상세는 일부 케이스에만 실린다")
-                            + " 전 케이스의 파트쌍 접촉력은 contact_profile 에 있다."}
+                            + (detail_note or "상세는 일부 케이스에만 실립니다")
+                            + " 전 케이스의 파트쌍 접촉력은 contact_profile 에 있습니다."}
         used = case_key
     else:
         # 케이스를 안 주면 대표 하나 — **어느 케이스인지 반드시 적는다**(flow_case_key).
@@ -717,9 +717,9 @@ def normalize_flow(flow: dict) -> dict:
             missing.append("first_engage_t")
         if flow.get("propagation_order") is None:
             missing.append("전파 순서")
-        out["form_note"] = ("HTML 압축본이다" + (" — " + " · ".join(missing) + " 가 실려 있지 않아 null 이다"
-                                                  "(솎은 시계열로 다시 재지 않는다)" if missing else "")
-                            + (". first_engage_idx 는 솎은 시간축의 인덱스다." if any(
+        out["form_note"] = ("HTML 압축본입니다" + (" — " + " · ".join(missing) + " 가 실려 있지 않아 null 입니다"
+                                                  "(솎은 시계열로 다시 재지 않습니다)" if missing else "")
+                            + (". first_engage_idx 는 솎은 시간축의 인덱스입니다." if any(
                                 e["first_engage_idx"] is not None for e in edges) else "."))
     # impact 압축본이 함께 싣는 접촉 계측 요약(contact_available·contact_checks…) — 버리지 않는다.
     contact = {k[len("contact_"):]: flow[k] for k in flow if k.startswith("contact_")}
@@ -769,8 +769,8 @@ def extract_geometry(data: dict, kind: str) -> dict:
         "synthetic_footprints": syn,
         "footprints_are_measured": syn == 0,
         **({"footprint_warning":
-            "파트 %d/%d 의 footprint 는 상류 생성기가 **파트 id 해시로 지어낸 사각형**이다"
-            "(실측 형상이 아니다). 부품 위치·크기로 쓰면 안 된다." % (syn, len(parts))}
+            "파트 %d/%d 의 footprint 는 상류 생성기가 **파트 id 해시로 지어낸 사각형**입니다"
+            "(실측 형상이 아닙니다). 부품 위치·크기로 쓰면 안 됩니다." % (syn, len(parts))}
            if syn else {}),
     }
 
@@ -922,18 +922,18 @@ def report_media_map(data: dict, kind: str) -> dict:
     out = {"declared": [], "n_declared": 0, "n_empty_slots": 0,
            "mapped_by": None, "note": None}
     if kind != "impact":
-        out["note"] = ("이 리포트 종류는 미디어 매핑을 선언하지 않는다 — 번들에 들어온 그림은 "
-                       "케이스에 묶지 않고 목록으로만 낸다(파일명으로 추측하지 않는다)")
+        out["note"] = ("이 리포트 종류는 미디어 매핑을 선언하지 않습니다 — 번들에 들어온 그림은 "
+                       "케이스에 묶지 않고 목록으로만 냅니다(파일명으로 추측하지 않습니다)")
         return out
     sr = data.get("set_report")
     if not isinstance(sr, dict):
-        out["note"] = "`set_report` 가 없다 — 선언된 미디어가 없다"
+        out["note"] = "`set_report` 가 없습니다 — 선언된 미디어가 없습니다"
         return out
     media = sr.get("media")
     positions = sr.get("positions") or []
     sets = sr.get("sets") or []
     if not isinstance(media, list):
-        out["note"] = "`set_report.media` 가 없다"
+        out["note"] = "`set_report.media` 가 없습니다"
         return out
     out["mapped_by"] = "set_report.media[set][position]"
     for si, per_set in enumerate(media):
@@ -1008,7 +1008,7 @@ def _summarize_sub(name: str, v) -> dict:
             caveats.append(flag)
     if caveats:
         out["not_computed"] = caveats
-        out["not_computed_note"] = ("%s — 이 분석은 **계산되지 않았다**(값이 0 인 것이 아니다)"
+        out["not_computed_note"] = ("%s — 이 분석은 **계산되지 않았습니다**(값이 0 인 것이 아닙니다)"
                                     % ", ".join("%s=%s" % (f, v.get(f)) for f in caveats))
     if isinstance(v.get("summary"), (dict, list)):
         out["summary"] = v["summary"]          # ★생성기 값 그대로 — 다시 계산하지 않는다
@@ -1035,12 +1035,12 @@ def analytics_summary(data: dict, block: str | None = None) -> dict:
     """
     names = [block] if block else list(ANALYTICS_BLOCKS)
     out: dict = {"blocks": [], "requested": block,
-                 "raw_access_note": "원본은 `/blocks/{name}` (path= 로 하위 선택)로 꺼낸다"}
+                 "raw_access_note": "원본은 `/blocks/{name}` (path= 로 하위 선택)로 꺼내십시오"}
     for name in names:
         v = data.get(name)
         if v is None:
             out["blocks"].append({"name": name, "available": False,
-                                  "note": "이 리포트에 없는 블록이다"})
+                                  "note": "이 리포트에 없는 블록입니다"})
             continue
         entry: dict = {"name": name, "available": True, "bytes": _rough_bytes(v)}
         if isinstance(v, dict):
@@ -1087,8 +1087,8 @@ def hotspot_clusters(data: dict, *, criterion: str | None = None,
                                 case_key=case_key)
     if not isinstance(recs, list) or not recs:
         return {"available": False, "n_records": 0, "clusters": [],
-                "note": "이 리포트에는 핫스팟 군집이 없다 — 생성기를 "
-                        "`unified_analyzer --hotspot-clusters` 로 돌려야 실린다"}
+                "note": "이 리포트에는 핫스팟 군집이 없습니다 — 생성기를 "
+                        "`unified_analyzer --hotspot-clusters` 로 돌려야 실립니다"}
     if order not in _HOTSPOT_ORDERS:
         order = "stress_max"
 
@@ -1159,14 +1159,14 @@ def hotspot_clusters(data: dict, *, criterion: str | None = None,
         "criteria": sorted(c for c in criteria if c),
         "parts": sorted(p for p in parts if p is not None),
         "order": order,
-        "order_note": "stress_* 는 **절대값** 기준이다 — direction=min 기준의 값은 음수다",
+        "order_note": "stress_* 는 **절대값** 기준입니다 — direction=min 기준의 값은 음수입니다",
         "filter": {"criterion": criterion, "part_id": part_id},
         "clusters": shown,
     }
     if n_uniform:
         out["uniform_records"] = n_uniform
-        out["uniform_note"] = ("값이 고른(uniform) 레코드가 %d 개다 — 그 군집은 '가장 뜨거운 곳' "
-                               "이 아니다" % n_uniform)
+        out["uniform_note"] = ("값이 고른(uniform) 레코드가 %d 개입니다 — 그 군집은 '가장 뜨거운 곳' "
+                               "이 아닙니다" % n_uniform)
     if total > len(shown):
         out["truncated"] = {"returned": len(shown), "total": total}
     return out
@@ -1215,9 +1215,9 @@ def _sphere_hotspots(data: dict, *, criterion: str | None, part_id: int | None, 
         **({"mesh_note": data["hotspot_mesh_note"]} if data.get("hotspot_mesh_note") else {}),
         # 생성기 상한 — 조용히 자른 것처럼 보이지 않게 그대로 올린다
         **({"cap_note": data["hotspot_cap_note"]} if data.get("hotspot_cap_note") else {}),
-        "compact_note": ("HTML 압축본이다 — 군집의 volume·stress_mean·peak_element_id 와 레코드의 uniform·top_percent·"
-                         "threshold 는 실려 있지 않다. 값이 고른(uniform) 파트의 군집도 섞여 있을 수 있다 — "
-                         "원형은 생성기 report.json 의 hotspot_clusters 에 있다."),
+        "compact_note": ("HTML 압축본입니다 — 군집의 volume·stress_mean·peak_element_id 와 레코드의 uniform·top_percent·"
+                         "threshold 는 실려 있지 않습니다. 값이 고른(uniform) 파트의 군집도 섞여 있을 수 있습니다 — "
+                         "원형은 생성기 report.json 의 hotspot_clusters 에 있습니다."),
     }
     if order not in _SPHERE_HOTSPOT_ORDERS:
         order = "stress_max"
@@ -1262,8 +1262,8 @@ def _sphere_hotspots(data: dict, *, criterion: str | None, part_id: int | None, 
 
     if not runs:
         return {"available": False, "n_records": 0, "clusters": [], **common,
-                "note": "이 리포트에는 핫스팟 군집이 없다 — 각도 런의 분석 YAML 에서 `hotspot_clusters` 를 켜야"
-                        "(`unified_analyzer --hotspot-clusters`) 실린다"}
+                "note": "이 리포트에는 핫스팟 군집이 없습니다 — 각도 런의 분석 YAML 에서 `hotspot_clusters` 를 켜야"
+                        "(`unified_analyzer --hotspot-clusters`) 실립니다"}
     flat.sort(key=_hotspot_sort_key(order))
     total = len(flat)
     shown = flat[: max(0, top)] if top else flat
@@ -1290,11 +1290,11 @@ def _sphere_hotspots(data: dict, *, criterion: str | None, part_id: int | None, 
         "criteria": sorted(c for c in criteria if c),
         "parts": sorted(p for p in parts if p is not None),
         "order": order,
-        "order_note": "stress_* 는 **절대값** 기준이다 — direction=min 기준의 값은 음수다",
+        "order_note": "stress_* 는 **절대값** 기준입니다 — direction=min 기준의 값은 음수입니다",
         "filter": {"criterion": criterion, "part_id": part_id, "case_key": case_key},
         "envelope": envelope[: max(0, top)] if top else envelope,
         "envelope_note": "파트 × 기준마다 전 각도에서 가장 센(|응력| 최대) 군집 하나 — n_angles 는 그 파트·기준에"
-                         " 군집이 난 각도 수다",
+                         " 군집이 난 각도 수입니다",
         "clusters": shown,
     }
     if top and len(envelope) > top:
@@ -1362,11 +1362,11 @@ def contact_profile(data: dict, kind: str, *, metric: str = "pf", top: int = 30,
     base = {"kind": kind, "metric": metric, "metric_name": CONTACT_PROFILE_METRICS.get(metric),
             **({"trust": trust} if trust else {})}
     if metric not in CONTACT_PROFILE_METRICS:
-        return {**base, "available": False, "error": "metric 은 pf · ti · tw 중 하나다"}
+        return {**base, "available": False, "error": "metric 은 pf · ti · tw 중 하나입니다"}
     if not isinstance(cp, dict) or not cp.get("pairs"):
         return {**base, "available": False,
-                "note": "이 리포트에는 파트쌍 접촉 프로파일이 없다 — 생성기가 하중경로(binout 의 matsum·rcforc)를 "
-                        "만들지 못하면 비어 있다"}
+                "note": "이 리포트에는 파트쌍 접촉 프로파일이 없습니다 — 생성기가 하중경로(binout 의 matsum·rcforc)를 "
+                        "만들지 못하면 비어 있습니다"}
     axis = _profile_axis(data, kind)
     names = _part_names(data)
     raw_pairs = [pr for pr in cp["pairs"] if isinstance(pr, dict)]
@@ -1406,7 +1406,7 @@ def contact_profile(data: dict, kind: str, *, metric: str = "pf", top: int = 30,
            "axis_kind": "position" if kind == "impact" else "angle",
            "n_pairs": len(rows), "n_resolved": sum(1 for r in rows if r["resolved"]), "n_axis": n_axis,
            "pairs": [rows[i] for i in order][: max(0, top)] if top else [rows[i] for i in order],
-           "note": "None = 그 %s 에 그 접촉이 없다(0 이 아니다) · resolved=false 는 파트로 분해되지 않은 접촉 · "
+           "note": "None = 그 %s 에 그 접촉이 없습니다(0 이 아닙니다) · resolved=false 는 파트로 분해되지 않은 접촉 · "
                    "크기 비교는 |값|" % ("위치" if kind == "impact" else "각도")}
     if top and len(rows) > top:
         out["pairs_truncated"] = {"returned": top, "total": len(rows)}
@@ -1420,7 +1420,7 @@ def contact_profile(data: dict, kind: str, *, metric: str = "pf", top: int = 30,
     if case_key:
         j = next((k for k, ax in enumerate(axis) if ax["case_key"] == case_key), None)
         if j is None:
-            out["at"] = {"case_key": case_key, "found": False, "note": "그 케이스가 축에 없다"}
+            out["at"] = {"case_key": case_key, "found": False, "note": "그 케이스가 축에 없습니다"}
         else:
             edges = []
             for i, pr in enumerate(raw_pairs):
@@ -1437,7 +1437,7 @@ def contact_profile(data: dict, kind: str, *, metric: str = "pf", top: int = 30,
         cells = len(rows) * n_axis
         if cells > max_cells:
             out["matrix"] = None
-            out["matrix_note"] = "행렬이 %d 칸이라 상한 %d 을 넘는다 — metric 을 하나로 · axis 를 줄여 다시 청하라" % (
+            out["matrix_note"] = "행렬이 %d 칸이라 상한 %d 을 넘습니다 — metric 을 하나로 · axis 를 줄여 다시 청하십시오" % (
                 cells, max_cells)
         else:
             out["matrix"] = {"pairs": [rows[i]["key"] for i in order],
@@ -1455,7 +1455,7 @@ def behavior_clusters(data: dict) -> dict:
     """
     c = data.get("clusters")
     if not isinstance(c, dict) or not c:
-        return {"available": False, "note": "이 리포트에는 거동 군집이 없다"}
+        return {"available": False, "note": "이 리포트에는 거동 군집이 없습니다"}
     arche = c.get("archetypes") or []
     labels = c.get("labels") if isinstance(c.get("labels"), dict) else {}
     members: dict[str, list] = {}
@@ -1483,16 +1483,16 @@ def behavior_clusters(data: dict) -> dict:
     if out["n_clusters"] and n_used < out["n_clusters"]:
         out["degenerate"] = True
         out["degenerate_note"] = (
-            "선언 %s 군집 중 **실제로 쓰인 것은 %d 개**다 — 거동이 갈리지 않았다는 뜻이고, "
-            "'%s' 가지 거동으로 읽으면 안 된다"
+            "선언 %s 군집 중 **실제로 쓰인 것은 %d 개**입니다 — 거동이 갈리지 않았다는 뜻이고, "
+            "'%s' 가지 거동으로 읽으면 안 됩니다"
             % (out["n_clusters"], n_used, out["n_clusters"]))
     else:
         out["degenerate"] = False
 
     if c.get("is_mock"):
         out["is_mock"] = True
-        out["mock_note"] = ("★이 군집은 **합성(mock)** 이다 — 실측 거동이 아니므로 결론의 "
-                            "근거로 쓰지 말라")
+        out["mock_note"] = ("★이 군집은 **합성(mock)** 입니다 — 실측 거동이 아니므로 결론의 "
+                            "근거로 쓰지 마십시오")
     else:
         out["is_mock"] = False
     return out
@@ -1586,7 +1586,7 @@ def get_block(data: dict, name: str, path: str | None = None,
     if name not in data:
         return {"name": name, "found": False,
                 "available": sorted(data)[:80],
-                "note": "그런 블록이 없다 — list_blocks 로 목록을 보라"}
+                "note": "그런 블록이 없습니다 — list_blocks 로 목록을 보십시오"}
     cur = data[name]
     walked = []
     for seg in (path or "").split(".") if path else []:
@@ -1598,7 +1598,7 @@ def get_block(data: dict, name: str, path: str | None = None,
             cur = cur[int(seg)]
         else:
             return {"name": name, "found": False, "path": path, "walked": ".".join(walked),
-                    "note": "경로가 끊겼다 — 여기서 쓸 수 있는 키/인덱스: %s"
+                    "note": "경로가 끊겼습니다 — 여기서 쓸 수 있는 키/인덱스: %s"
                             % (sorted(cur)[:30] if isinstance(cur, dict)
                                else ("0..%d" % (len(cur) - 1) if isinstance(cur, list) else "(스칼라)"))}
         walked.append(seg)
@@ -1618,13 +1618,13 @@ def get_block(data: dict, name: str, path: str | None = None,
             return {"name": name, "found": True, "path": path, "value": None,
                     "shape": _block_shape(cur), "bytes": nbytes,
                     "truncated": {"kind": "too_big", "bytes": nbytes, "max_bytes": max_bytes},
-                    "note": "통째로는 너무 크다 — `path` 로 하위를 좁히거나 max_bytes 를 올려라"}
+                    "note": "통째로는 너무 큽니다 — `path` 로 하위를 좁히거나 max_bytes 를 올리십시오"}
     out = {"name": name, "found": True, "path": path, "value": cur,
            "shape": _block_shape(cur), "bytes": _rough_bytes(cur),
            "read_by_parser": name in PARSER_READS}
     if truncated:
         out["truncated"] = truncated
-        out["note"] = "배열을 잘라서 돌려줬다 — 전체 %d 중 %d" % (truncated["total"], truncated["returned"])
+        out["note"] = "배열을 잘라서 돌려줬습니다 — 전체 %d 중 %d" % (truncated["total"], truncated["returned"])
     return out
 
 
