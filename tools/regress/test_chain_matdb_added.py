@@ -8,9 +8,13 @@
   못해, 한 번에 돌리면 그 재질이 그대로 남고(두 걸음은 DB 재질로 바꾼다 · J6 의 「이름 그대로 → 제목 재질 전부」 와 만나 차이가 컸다) 규칙 없는
   MID 맞춤 · damping_apply_to_all_parts 의 새 파트 감쇠 · match_part 의 새 파트도 빠졌다(rc 0). 결정 Q2 — 「matdb 가 덧붙인 *MAT 블록 · 새
   파트도 읽고 바꿔 두 걸음과 같은 산출을 낸다(새 고쳐 쓰기 길).」 matdb 는 덧붙인 블록 줄을 덱의 첫 *END 앞에 넣은 한 덱으로 셈을 돌리고 줄마다
-  제 자리로 되돌리며, 넣는 카드는 덧붙인 블록 뒤에 새 블록으로 간다(두 걸음은 그 블록 뒤 첫 *END 앞).
+  제 자리로 되돌리며, 넣는 카드(*MAT_ADD_THERMAL_EXPANSION · 감쇠 *SET_PART_LIST + *DAMPING_PART_* …)는 합치지 않은 길과 같이 주 덱의 첫 *END
+  앞에 넣는다 — 뒤 op(merge · restack 의 PID 옮기기 · PIDREF 훑기)이 주 덱 줄을 보기 때문이다(11차 검토 D1 · 처음 판은 새 덧붙인 블록으로 보내
+  merge 가 열팽창 PID 를 「1 2 3」(두 걸음 「4 4 3」)으로 두고 restack 기본 PIDREF rc 1 을 비켜 갔다). 그래서 쓴 덱의 블록 차례는 두 걸음과 다를
+  수 있다(덧붙인 블록이 그 카드 뒤에 온다) — 견주기는 블록 차례 무관이다.
 
-무엇을 보나 — 칸마다 한 번에(앞 op + matdb) 산출 x.k 와 두 걸음(앞 op → a.k → matdb) 산출 y.k 가 **바이트 같다**(rc 0 둘 다).
+무엇을 보나 — 칸마다 한 번에(앞 op + matdb) 산출 x.k 와 두 걸음(앞 op → a.k → matdb) 산출 y.k 가 **블록 차례 무관으로 같다**(키워드 블록마다
+  글자 그대로 · rc 0 둘 다).
   M-1 ★offset 의 제목 있는 층 재질(layer_mat) · match "Mobile.STS304"(J6 이름 그대로 → 제목 재질 전부)
   M-2 ★offset · match "layer"(제목 부분 맞춤)
   M-3 ★restack 층 두 장(layer_mat) · match "Mobile.STS304"
@@ -22,7 +26,10 @@
   M-9 ★matdb 뒤에도 새 파트의 블록은 덧붙인 블록이다 — offset → matdb → elform 2 는 F2-2 글 rc 1(R4 그대로 · 블록을 주 덱 줄로 녹이면
       새 파트 섹션을 못 찾아 rc 0 으로 그대로 둔다)
   M-10 ★offset → matdb → disconnect full(PID 10) — 한 번에 = 걸음마다(요소 · 절점 · 섹션 포함 · R7 그대로)
-  시작 판(69b52a1f)에서 빨강 — ★.
+  P ★앞 op(database · offset · control) × matdb(thermal · damping) × 뒤 op(merge · restack pid_refs: warn · restack 기본) 열여덟 칸 — 한 번에의
+    rc = 걸음마다의 rc, 덱은 요소 · 쓰인 절점 · 그 밖 카드가 같다(11차 검토 D1 — 처음 판은 열팽창 PID · 감쇠 세트가 옮겨지지 않고 restack 기본이
+    rc 0 으로 비켜 갔다)
+  시작 판(69b52a1f)에서 빨강 — ★(P 는 Q2 처음 판 7c116fba 에서 빨강).
 
 usage: test_chain_matdb_added.py <KooRemapper 바이너리>
 """
@@ -47,6 +54,31 @@ def check(name, cond, detail=""):
     (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[-600:]))
     print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
     return cond
+
+
+def upto_end(text):
+    """덱의 첫 *END 까지(그 뒤는 LS-DYNA 가 읽지 않는다 — *END 뒤로 간 카드는 빠진 것으로 본다)."""
+    lines = text.split("\n")
+    for i, l in enumerate(lines):
+        if l.upper().startswith("*END"):
+            return "\n".join(lines[:i + 1])
+    return text
+
+
+def blocks(text):
+    """첫 *END 까지의 키워드 블록(1열 * 줄 + 뒤 줄)의 차례 무관 목록 — 블록 안은 글자 그대로(줄 끝 빈칸만 뗀다)."""
+    out, cur = [], None
+    for l in upto_end(text).split("\n"):
+        l = l.rstrip()
+        if l.startswith("*"):
+            if cur is not None:
+                out.append("\n".join(cur).rstrip("\n"))
+            cur = [l]
+        elif cur is not None:
+            cur.append(l)
+    if cur is not None:
+        out.append("\n".join(cur).rstrip("\n"))
+    return sorted(out)
 
 
 def run(binary, d, *args):
@@ -102,9 +134,10 @@ def main():
             rx, ox = run(binary, d, "assemble", "x.yaml")
             ra, oa = run(binary, d, "assemble", "a.yaml")
             ry, oy = run(binary, d, "assemble", "y.yaml") if ra == 0 else (ra, oa)
-            tx = open(os.path.join(d, "x.k"), "rb").read() if rx == 0 else b""
-            ty = open(os.path.join(d, "y.k"), "rb").read() if ry == 0 else b""
-            check("%s ★%s — 한 번에 = 두 걸음(바이트)" % (k, title), rx == 0 and ry == 0 and tx == ty and len(tx) > 0, (rx, ra, ry, ox[-300:], oy[-300:]))
+            tx = open(os.path.join(d, "x.k"), encoding="utf-8").read() if rx == 0 else ""
+            ty = open(os.path.join(d, "y.k"), encoding="utf-8").read() if ry == 0 else ""
+            check("%s ★%s — 한 번에 = 두 걸음(블록 차례 무관)" % (k, title), rx == 0 and ry == 0 and blocks(tx) == blocks(ty) and len(tx) > 0,
+                  (rx, ra, ry, ox[-300:], oy[-300:]))
         # M-9 · M-10 — matdb 뒤의 op 이 새 파트를 여전히 앞 op 의 것으로 본다
         d = os.path.join(root, "M-9")
         os.makedirs(d)
@@ -133,6 +166,40 @@ def main():
         ty = open(os.path.join(Y, "s2.k")).read() if ry == 0 else ""
         same = rx == 0 and ry == 0 and MO.sig(tx) == MO.sig(ty) and MV.nodes_used(tx) == MV.nodes_used(ty) and MO.cards(tx, X, "x") == MO.cards(ty, Y, "s2")
         check("M-10 ★offset → matdb → disconnect full(PID 10) — 한 번에 = 걸음마다(섹션 포함)", same, (rx, ry, ox[-300:]))
+        # P — 앞 op × matdb(넣는 카드) × 뒤 op(PID 를 옮기거나 훑는 op)
+        PREV = {"database": "  - type: database\n    preset: all\n    dt: 0.001\n    dt_plot: 0.01\n",
+                "offset": OFFT + "      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n",
+                "control": "  - type: control\n    endtime: 0.01\n"}
+        MDB = {"thermal": "  - type: matdb\n    mat_type: MAT_ELASTIC\n    thermal: true\n    materials:\n      - mid: 1\n        match: \"Mobile.STS304\"\n",
+               "damping": MD["damp"]}
+        LAYER = ("    layers:\n      - thickness: 0.4\n        material_card: |\n          *MAT_ELASTIC\n"
+                 "               @MID@  7.85E-09    210000       0.3\n")
+        NEXT = {"merge": "  - type: merge\n    pids: [1, 2]\n    direction: z\n    method: vrh\n    pid_refs: warn\n",
+                "restack_warn": "  - type: restack\n    target_pid: 1\n    direction: z\n    element_type: solid\n    pid_refs: warn\n" + LAYER,
+                "restack": "  - type: restack\n    target_pid: 1\n    direction: z\n    element_type: solid\n" + LAYER}
+        for pn, pt in PREV.items():
+            for mn, mt in MDB.items():
+                for nn, nt in NEXT.items():
+                    d = os.path.join(root, "P_%s_%s_%s" % (pn, mn, nn))
+                    os.makedirs(d)
+                    write(os.path.join(d, "m.k"), deck)
+                    write(os.path.join(d, "x.yaml"), "base_model: m.k\noutput: x\n" + HDR + "operations:\n" + pt + mt + nt)
+                    steps = [("s0", "m.k", pt), ("s1", "s0.k", mt), ("s2", "s1.k", nt)]
+                    for sn, base, body in steps:
+                        write(os.path.join(d, sn + ".yaml"), "base_model: %s\noutput: %s\n" % (base, sn) + HDR + "operations:\n" + body)
+                    rx, ox = run(binary, d, "assemble", "x.yaml")
+                    ry, oy = 0, ""
+                    for sn, _, _ in steps:
+                        ry, oy = run(binary, d, "assemble", sn + ".yaml")
+                        if ry != 0 and sn != "s2":
+                            break
+                    px, py = os.path.join(d, "x.k"), os.path.join(d, "s2.k")
+                    tx = upto_end(open(px, encoding="utf-8").read()) if os.path.exists(px) else ""
+                    ty = upto_end(open(py, encoding="utf-8").read()) if os.path.exists(py) else ""
+                    same = (rx == ry and bool(tx) == bool(ty) and
+                            (not tx or (MO.sig(tx) == MO.sig(ty) and MV.nodes_used(tx) == MV.nodes_used(ty) and
+                                        MO.cards(tx, d, "x") == MO.cards(ty, d, "s2"))))
+                    check("P ★%s → matdb %s → %s — 한 번에 = 걸음마다(rc %d · 덱 내용)" % (pn, mn, nn, ry), same, (rx, ry, ox[-300:], oy[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

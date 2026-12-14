@@ -942,8 +942,9 @@ materials:
           "  쌓인 둘째 재질이 사라졌다). 매칭은 지금도 블록의 첫 카드 재질만 본다",
           "★COMPOSITE 층 카드가 가리키는 MID 는 고아 재질로 지우지 않는다(D17 · 2026-12-04)",
           "★assemble — 같은 실행의 앞 op(offset · restack 층 …)이 덧붙인 *MAT · 새 파트의 *PART 도 읽고 바꾼다(2026-12-12 · 사용자 결정 Q2) — 덧붙인",
-          "  블록을 첫 *END 앞에 넣은 한 덱으로 제목 · MID 규칙 · match_part · 감쇠(새 파트 포함) · 열 카드를 돌리고 제 자리로 되돌린다 · 넣는 카드는",
-          "  덧붙인 블록 뒤 새 블록 — 두 걸음과 바이트 같다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0"])
+          "  블록을 첫 *END 앞에 넣은 한 덱으로 제목 · MID 규칙 · match_part · 감쇠(새 파트 포함) · 열 카드를 돌리고 제 자리로 되돌린다 · 넣는 카드",
+          "  (열팽창 PID · 감쇠 세트)는 주 덱 첫 *END 앞 — 뒤 merge · restack 이 그 PID 를 옮기고 훑는다(11차 검토 D1 · 처음 판은 새 블록이라 못 봤다).",
+          "  두 걸음과 블록마다 같고 블록 차례만 다를 수 있다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0"])
 op("matswap", "재료·어셈블리", "MAT+HOURGLASS+CURVE+SECTION 번들을 파트에 통째로 교체", "재질교체 bundle rubber",
    "KooRemapper matswap <config.yaml>\nKooRemapper matswap <model.k> <bundle.k> <pid> <output.k>",
    needs=["examples/matswap/two_cubes.k", "examples/matswap/rubber.k"],

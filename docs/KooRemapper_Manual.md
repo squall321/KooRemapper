@@ -3306,10 +3306,15 @@ materials:                # 개별 규칙 (선택)
 - **앞 op 이 덧붙인 재질 · 새 파트**(assemble · 2026-12-12 · 사용자 결정 Q2 · 10차 재검토 R2) — 같은 실행의 앞 op(offset · restack 의 층 …)이
   덧붙인 블록의 `*MAT`(제목 있는 층 재질) · 새 파트의 `*PART` 도 주 덱 줄처럼 읽고 바꿉니다. 두 걸음이면 그 블록이 덱의 첫 `*END` 앞에
   있으므로, 그 자리에 블록 줄을 넣은 한 덱으로 제목 · MID 규칙 · `match_part` · 감쇠(`damping_apply_to_all_parts` 의 새 파트 포함) · 열 카드 ·
-  고아 재질의 덧붙임 지우기를 그대로 돌리고 줄마다 제 자리(주 덱 · 그 블록)로 되돌립니다. matdb 가 넣는 카드는 덧붙인 블록 뒤에 새 블록으로
-  갑니다(두 걸음은 그 블록 뒤 첫 `*END` 앞에 넣는다) — 산출은 앞 산출 덱에 돌린 것(두 걸음)과 바이트까지 같습니다. 뒤 op 에게 새 파트의 블록은
-  여전히 앞 op 이 덧붙인 블록입니다(elform 의 F2-2 · disconnect full 의 PERI 바꿔치기 그대로). 이 전 판은 주 덱 줄만 보아 그 재질 · 파트를
-  빼고(J6 의 「이름 그대로 → 제목 재질 전부」 에서도 층 재질이 남았다) 종료 코드 0 이었습니다. 회귀 `test_chain_matdb_added.py`(M · 10 항).
+  고아 재질의 덧붙임 지우기를 그대로 돌리고 줄마다 제 자리(주 덱 · 그 블록)로 되돌립니다. matdb 가 넣는 카드(`*MAT_ADD_THERMAL_EXPANSION` 의
+  PID 칸 · 감쇠 `*SET_PART_LIST_TITLE default_damping_pid_N` + `*DAMPING_PART_MASS_SET` · `_STIFFNESS_SET` …)는 합치지 않은 길과 같이 주 덱의 첫
+  `*END` 앞에 넣습니다(LONG 덱이면 넓혀서) — 뒤 op(merge · restack 의 PID 옮기기 · 표 12-3 · PIDREF 훑기)이 주 덱 줄을 보기 때문입니다(11차 검토
+  D1 · 2026-12-14 — 처음 판은 덧붙인 블록 뒤 새 블록으로 보내, database → matdb `thermal` → merge 한 번에 열팽창 PID 가 「1 2 3」 으로 남았고(두
+  걸음 「4 4 3」) 감쇠 세트가 빈 원 PID {1} 을 가리켰으며(두 걸음 {4}) restack 기본의 PIDREF 종료 코드 1 을 비켜 갔습니다). 산출은 앞 산출 덱에
+  돌린 것(두 걸음)과 키워드 블록마다 글자가 같고 **블록 차례만** 다를 수 있습니다(덧붙인 블록은 쓰기가 첫 `*END` 앞에 넣어 그 카드 뒤에 온다). 뒤
+  op 에게 새 파트의 블록은 여전히 앞 op 이 덧붙인 블록입니다(elform 의 F2-2 · disconnect full 의 PERI 바꿔치기 그대로). 이 전 판은 주 덱 줄만 보아
+  그 재질 · 파트를 빼고(J6 의 「이름 그대로 → 제목 재질 전부」 에서도 층 재질이 남았다) 종료 코드 0 이었습니다. 회귀 `test_chain_matdb_added.py`
+  (M 10 항 · P 18 칸 — 앞 op database · offset · control × matdb thermal · damping × 뒤 op merge · restack warn · restack 기본).
 
 ### 열 재료 삽입 (`thermal: true`)
 - `*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` 자동 삽입
@@ -4544,7 +4549,8 @@ operations:
   squeeze · indent · bend · wrap 의 더한 솔리드 · offset 의 더한 셸 · iga · update · battery(더한 번호 위로) · 파트 번호만 쓰는 contact create ·
   hfdamp global. 요소를 고치지 않는 op(matswap · database · control · identity · 요소 밖 키워드의 strip · cnrb2solid)은 해당 없음입니다. matdb 는
   앞 op 이 덧붙인 `*MAT` 블록 · 새 파트도 읽고 바꿔 두 걸음과 같습니다(2026-12-12 · 사용자 결정 Q2 · §24 「앞 op 이 덧붙인 재질 · 새 파트」 — 이 전
-  판은 「해당 없음」 이라 적었지만 그 재질 · 파트를 빼고 종료 코드 0 으로 두 걸음과 다른 덱을 냈다 · 10차 재검토 R2).
+  판은 「해당 없음」 이라 적었지만 그 재질 · 파트를 빼고 종료 코드 0 으로 두 걸음과 다른 덱을 냈다 · 10차 재검토 R2). 넣는 카드(열팽창 · 감쇠 세트)는
+  주 덱의 첫 `*END` 앞이라 뒤 merge · restack 이 그 PID 를 옮기고 훑습니다 — 블록 차례만 다를 수 있습니다(11차 검토 D1 · 2026-12-14).
   이 전 판은 그런 잇기에서 종료 코드 0 으로 두 걸음과 다른 덱(옛 면의 세그먼트 · 더한 요소에 없는 초기 응력 · 옛 자리의 중간절점 · 더한 요소만
   남은 strip · 옛 20 절점 카드가 묻은 generate 상자)을 내거나 엉뚱한 글로 멈췄습니다(`Part 1 not found for restack` · `Part 3 not found for
   indent`). 표의 180 칸은 이제 모두 두 걸음과 같거나 정직한 종료 코드 1 입니다(종료 코드 0 으로 다른 칸 0 · 예전 59 칸). 회귀

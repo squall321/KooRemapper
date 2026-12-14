@@ -16845,8 +16845,12 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
     // ★같은 실행의 앞 op 이 덧붙인 블록(addedKeywordBlocks_ — offset · restack 층의 *MAT · *PART …)도 읽고 고친다(사용자 결정 Q2 · 2026-12-12 · 새 고쳐
     //   쓰기 길). 두 걸음이면 그 블록이 덱의 첫 *END 앞에 있다 — 그 자리에 블록 줄을 넣은 한 덱(합친 줄)으로 아래 셈(제목 · MID 규칙 · 파트 MID ·
-    //   감쇠 · 열 카드)을 그대로 돌리고, 끝에 줄마다 제 자리(주 덱 · 블록 k)로 되돌린다. matdb 가 넣는 카드는 덧붙인 블록 뒤에 새 블록으로 간다(두
-    //   걸음은 그 블록 뒤 첫 *END 앞에 넣는다). 예전엔 주 덱 줄만 보아 앞 op 이 덧붙인 재질 · 새 파트를 빼고 rc 0(두 걸음은 바꾼다 · 10차 재검토 R2)
+    //   감쇠 · 열 카드)을 그대로 돌리고, 끝에 줄마다 제 자리(주 덱 · 블록 k)로 되돌린다. 예전엔 주 덱 줄만 보아 앞 op 이 덧붙인 재질 · 새 파트를
+    //   빼고 rc 0(두 걸음은 바꾼다 · 10차 재검토 R2).
+    //   ★matdb 가 넣는 카드(*MAT_ADD_THERMAL_EXPANSION 의 PID 칸 · 감쇠 *SET_PART_LIST + *DAMPING_PART_* …)는 합치지 않은 길과 같이 줄을 되돌린 뒤
+    //   주 덱의 첫 *END 앞에 넣는다(넓히기 포함) — 뒤 op(merge · restack 의 PID 옮기기 · G5 더하기 · PIDREF 훑기)이 주 덱 줄을 보기 때문이다
+    //   (11차 검토 D1 · 처음 판은 새 덧붙인 블록으로 보내 merge 가 열팽창 PID 를 「1 2 3」 으로 두고(두 걸음 「4 4 3」) restack 기본 PIDREF rc 1 을
+    //   비켜 갔다). 쓴 덱의 블록 차례는 두 걸음과 다를 수 있다 — 덧붙인 블록은 쓰기가 첫 *END 앞에 넣어 이 카드 뒤에 온다(내용은 같다)
     std::vector<std::pair<int, size_t>> origin;   // 합친 줄 → (블록 차례 — 주 덱이면 -1, 그 안의 줄)
     const bool merged = !addedKeywordBlocks_.empty();
     if (merged) {
@@ -16861,8 +16865,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         rawLines_.swap(combined);
     }
     const std::string DEL = "\x01""DEL";
-    // 합친 줄을 주 덱 · 블록으로 되돌린다(지운 줄은 빼고 · 빈 블록은 뺀다) — cards 는 matdb 가 넣는 카드(덧붙인 블록 뒤 새 블록 · 넓히기는 쓰기가 한다)
-    auto unmerge = [&](const std::vector<std::string>& cards) {
+    // 합친 줄을 주 덱 · 블록으로 되돌린다(지운 줄은 빼고 · 빈 블록은 뺀다)
+    auto unmerge = [&]() {
         std::vector<std::string> mainLines;
         std::vector<std::string> blocks(addedKeywordBlocks_.size());
         for (size_t i = 0; i < rawLines_.size(); ++i) {
@@ -16874,11 +16878,6 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         std::vector<std::string> nb;
         for (auto& b : blocks)
             if (b.find_first_not_of(" \t\r\n") != std::string::npos) nb.push_back(b);
-        if (!cards.empty()) {
-            std::string b;
-            for (const auto& l : cards) b += l + "\n";
-            nb.push_back(b);
-        }
         addedKeywordBlocks_.swap(nb);
     };
 
@@ -17099,7 +17098,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
     if (matches.empty()) {
         infoMessages.push_back("[matdb] WARNING: No materials matched");
-        if (merged) unmerge({});   // 3c 가 고친 파트 MID 를 제 자리로
+        if (merged) unmerge();   // 3c 가 고친 파트 MID 를 제 자리로
         return true;
     }
 
@@ -17389,7 +17388,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     }
 
     if (merged) {
-        unmerge(insertCards);   // 8 · 9 — 합친 줄을 제 자리로 · 넣는 카드는 덧붙인 블록 뒤 새 블록(두 걸음과 같은 차례)
+        unmerge();   // 8 — 합친 줄을 제 자리로(지운 줄은 뺀다)
     } else {
     // 8. Remove sentinel-marked lines from deletions
     std::vector<std::string> cleanLines;
@@ -17398,13 +17397,13 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         if (ln != DEL) cleanLines.push_back(ln);
     }
     rawLines_ = std::move(cleanLines);
+    }
 
     // 9. Insert new cards before the first *END(없으면 끝) — 공용 첫 *END 찾기(1열 규칙 · 2026-11-08)
-    //    재질 DB 카드는 표준 폭이다 — LONG(20 칸) 덱이면 넓혀 넣는다(2026-11-22)
+    //    재질 DB 카드는 표준 폭이다 — LONG(20 칸) 덱이면 넓혀 넣는다(2026-11-22). 합친 줄 길도 같은 자리(주 덱 — 11차 검토 D1)
     widenGeneratedCards(insertCards, deckFieldWidth(rawLines_));
     rawLines_.insert(rawLines_.begin() + static_cast<std::ptrdiff_t>(deckscan::firstEndLine(rawLines_)),
                      insertCards.begin(), insertCards.end());
-    }
 
     infoMessages.push_back("[matdb] Replaced " + std::to_string(structCount) + " structural MAT cards");
     if (thermalCount > 0)
