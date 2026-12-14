@@ -137,6 +137,8 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   키트 2026-12-06 그대로 · coreapi diff 0 — 받는 쪽에 닿는 것이 없다. 정의 가져오기(importer.py)는 사람이 검증한 타입의 뜻을 바꾸는
     #   계획에 경고만 더했다(막지 않음 — 우리 정의 시험은 칸 목록을 AST 로 읽어 그대로 통과). StepForge 는 가지 feat-d718-sp0121(9e47a64a)
     #   에서 9ba5602 로 맞추는 중이다(그쪽 main b4d407e0 은 f530538 — 8100cff 는 건너뛴다).
+    #   12-14 9ba5602 → 083d498(v0.4.121 뒤 한 커밋 · fetch 로 main 끝 확인) — datasources 동기 스크립트 · 검색 화면 글 · 흔들리는 시험만.
+    #   키트 2026-12-06 그대로 · coreapi · kit diff 0 — 받는 쪽에 닿는 것이 없다. StepForge main 42a72dc1 은 9ba5602 라 알린다(큰 판 착지 때).
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "9ba5602bfbe39a3c6c9ab5610646aba348c75f18" in status, status
+    assert "083d498ffeea3282d0a70438801e48d4a8d4103a" in status, status
