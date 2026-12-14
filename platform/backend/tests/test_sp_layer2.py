@@ -1481,6 +1481,48 @@ async def test_a_failed_commit_between_pages_stops_the_receive_before_its_record
             await s.commit()
 
 
+@pytest.mark.parametrize("decide_at", [1, 2])
+async def test_known_limit_a_reuse_settled_before_a_restart_is_stamped_when_received_again(db, monkeypatch, own_sync_lock, decide_at):
+    """알려진 한계(사용자 결정 12-14 D-1r 「동작은 두고 … 노트 · 키트 알림 글에 한계로 적는다」) — [다시 쓴 A] | 커서 잃음 → 처음부터 [다시 쓴 A] |
+    [B(옛 A)]. 받기의 굳은 기록은 「이번 받기」 와 같이 다시 시작한 데서 새로 열리므로 다시 시작 앞에 굳은 다시 쓴 A 는 기록에서 빠지고, 짝 A → B 는
+    다시 받은 쪽이 굳은 때로 찍힌다 — 첫 쪽이 굳기 전(decide_at 1)은 물론 굳은 뒤(decide_at 2 — 그때 남의 눈엔 거울이 이미 다시 쓴 A)에 정한 판도
+    B 로 간다(봉투로 못 가름 · 앞 판에서 원래 것 자신을 맞춘 꼴과 섞이지 않게 기록을 새로 연다 — 시험 restarted)."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b = f"WA-{t}", f"WB-{t}"
+    rep = _report(project=a, code="dv1")
+    decided: list[int] = []
+
+    async def before_call(i: int) -> None:
+        if i == decide_at and not decided:
+            decided.append(i)
+            async with SessionLocal() as s:
+                await _rev(s, rep, a, "dv1")
+                await s.commit()
+
+    x = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "T2"}
+    tail = {"key": b, "label": "원래 A", "status": "active", "updated_at": "T4", "renamed_from": a, "previous_keys": [a]}
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await db.commit()
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, [[x], "lost", [x], [tail]], before_call=before_call))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert got["ok"] and decided == [decide_at], got
+        async with SessionLocal() as s:
+            assert await _on(s, rep.id) == [f"{b}@dv1"], decide_at
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep.id, f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
+
+
 @pytest.mark.parametrize("chain", [False, True])
 async def test_a_deferred_rename_also_holds_back_the_rename_onto_its_old_key(db, monkeypatch, chain):
     """A → B 뒤 X → A. 반영 ① 에서 A → B 가 미뤄지면(그 과제의 리포트를 누가 쥐고 있다) 뒤의 X → A 도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에

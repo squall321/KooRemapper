@@ -595,3 +595,9 @@
   운영 길(sync_once)이 쪽 사이 커밋이 깨지면 failed 로 멈추고 뒤 쪽을 받지 않으며 세션을 버린다는 것을
   박았다(test_a_failed_commit_between_pages_stops_the_receive_before_its_record_is_used). 보호 꼴 다리 시험에 전제 단언(첫 받기에서 규칙 10 이 Q-3
   → B 를 건너뜀 — skipped_gone 1)을 더했다.
+- D-1r(이 줄과 같은 커밋 · 결정 12-14 「동작은 두고 「다시 시작 앞에 굳은 다시 쓴 A 는 기록에서 빠져 다시 받은 쪽이 굳은 때로 찍힌다 — 그사이 정한
+  판은 B 로 간다(봉투로 못 가름)」 를 노트 · 키트 알림 글에 한계로 적는다.」) — D-1 에서 정한 것 ① 대로 받기의 굳은 기록은 커서를 잃거나 reset
+  으로 다시 시작할 때 새로 열린다(앞 판에서 원래 것 자신을 맞춘 때가 섞이지 않게). 그 대가로 [다시 쓴 A] | 커서 잃음 → 처음부터 [다시 쓴 A] |
+  [B(옛 A)] 에서 첫 쪽이 굳은 뒤(남의 눈엔 거울이 이미 다시 쓴 A) 정한 판도 B 로 간다 — 결정 D-1 문장(앞선 트랜잭션이 굳은 때)과 갈리는 알려진
+  한계다(W3 의 synced_at 판 8133dc6f 도 같은 꼴 — 적대 검토 rvpy11). 시험
+  test_known_limit_a_reuse_settled_before_a_restart_is_stamped_when_received_again[1 · 2](둘 다 B). 글 — 키트 알림 글 §7 · 작성일.
