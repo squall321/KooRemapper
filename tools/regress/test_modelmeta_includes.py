@@ -22,6 +22,9 @@
     not_followed · complete · depth_cut. E-1 규칙 사례(이름 여러 장 · ` +` 이음 · 파일마다 첫 `*END` · 들여 쓴 줄 · `*INCLUDE_PATH` ·
     못 찾음 · `_TRANSFORM` · 주 덱 `*END` 뒤) · E-2 다 읽은 중첩 · E-3 순환 · E-4 깊이 상한 · E-5 하위 폴더 · E-6 인클루드 없음 ·
     E-7 열 수 없는 파일 · E-8 주 덱이 하위 폴더(model: deck/main.k — file 은 주 덱 폴더 기준). 시작 판(69b52a1f)에서 빨강 — 칸이 없었다
+  F ★JSON 은 늘 유효한 UTF-8(2026-12-14 · 11차 검토 D3) — cp949 *INCLUDE 이름 · cp949 파트 제목이 든 덱의 JSON 을 파이썬 json 이 UTF-8 로
+    읽고, 비 UTF-8 글자열은 바이트 값 그대로의 \\u00XX(latin-1 꼴)라 latin-1 로 되돌리면 cp949 로 다시 읽힌다(「한글」). UTF-8 글자열은 그대로.
+    예전엔 바이트를 그대로 실어 UTF-8 로 못 읽었다(플랫폼이 modelmeta 를 통째로 잃었다)
 
 usage: test_modelmeta_includes.py <KooRemapper 바이너리>
 """
@@ -169,6 +172,53 @@ def closure_cases(binary):
           rc == 0 and [x[:2] + x[3:4] for x in nm(c)] == [("a.k", "", True), ("sub/b.k", "a.k", True)], (rc, c))
 
 
+def utf8_cases(binary):
+    print("[F JSON 은 늘 유효한 UTF-8]")
+    d = tempfile.mkdtemp(prefix="mmu_")
+    try:
+        cp = "한글.k".encode("cp949")
+        u8 = "부품.k".encode("utf-8")
+        with open(os.path.join(d.encode(), cp), "wb") as f:
+            f.write(b"*KEYWORD\n*END\n")
+        with open(os.path.join(d.encode(), u8), "wb") as f:
+            f.write(b"*KEYWORD\n*END\n")
+        main = (MESH.replace("plate", "PLATE").encode("utf-8").replace(b"PLATE", "판재 제목".encode("cp949"))
+                + b"*INCLUDE\n" + cp + b"\n*INCLUDE\n" + u8 + b"\n*END\n")
+        with open(os.path.join(d, "main.k"), "wb") as f:
+            f.write(main)
+        open(os.path.join(d, "m.yaml"), "w", encoding="utf-8").write("model: main.k\noutput: o\ndetect: false\n")
+        r = subprocess.run([binary, "modelmeta", "m.yaml"], cwd=d, capture_output=True, timeout=120)
+        raw = open(os.path.join(d, "o_modelmeta.json"), "rb").read() if os.path.exists(os.path.join(d, "o_modelmeta.json")) else b""
+        try:
+            j = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as e:
+            j = None
+            err = "%s %s" % (type(e).__name__, str(e)[:80])
+        if not check("F-1 cp949 인클루드 이름 · 파트 제목 덱 — rc 0 · JSON 이 UTF-8 로 읽힌다", r.returncode == 0 and j is not None,
+                     (r.returncode, raw[:0] if j else err)):
+            return
+        names = [n["name"] for n in j["model"]["include_closure"]["names"]]
+        back = []
+        for n in names:
+            try:
+                back.append(n.encode("latin-1").decode("cp949"))
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                back.append(n)
+        check("F-2 cp949 이름은 latin-1 꼴 — 되돌리면 「한글.k」 · 찾음", "한글.k" in back and all(x["found"] for x in j["model"]["include_closure"]["names"]),
+              (names, back))
+        check("F-3 UTF-8 이름은 그대로 「부품.k」", "부품.k" in names, names)
+        titles = [p.get("title") for p in j.get("parts", [])]
+        tb = []
+        for t in titles:
+            try:
+                tb.append((t or "").encode("latin-1").decode("cp949"))
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                tb.append(t)
+        check("F-4 cp949 파트 제목도 latin-1 꼴 — 되돌리면 「판재 제목」", "판재 제목" in tb, (titles, tb))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -206,6 +256,7 @@ def main():
             shutil.rmtree(d, ignore_errors=True)
 
     closure_cases(binary)
+    utf8_cases(binary)
 
     print()
     if FAILS:

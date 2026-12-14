@@ -1334,6 +1334,8 @@ gap_tol: 0.2
           "  unresolved · cycle · depth_cut) · `why`(없다 · 열 수 없다 · 그 밖 null), 따라가지 않은 카드 `not_followed`(`*INCLUDE_TRANSFORM` … —",
           "  keyword · name · file · line) · `complete` · `depth_cut`. DynaForge 업로드 메타 `meta.includes` 가 이 names[].name 이다(예전엔 업로드의",
           "  키워드 훑기가 카드마다 첫 이름만 · 중첩 없이 · `*END` 뒤와 들여 쓴 줄까지 셌다)",
+          "★JSON 은 늘 유효한 UTF-8(2026-12-14) — UTF-8 이 아닌 덱 글자열(cp949 파트 제목 · *INCLUDE 이름)은 바이트 값 그대로의 \\u00XX(latin-1 꼴 —",
+          "  latin-1 로 되돌리면 원래 바이트). 예전엔 바이트를 그대로 실어 플랫폼이 modelmeta 를 통째로 잃었다",
           "★접촉 면이 가리키는 세트는 **정본 해석기**로 푼다(2026-10-23) — `_ADD`(PART 는 음수 = 앞 칸부터의 범위 ·",
           "  없는 세트는 빼고 적는다)·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 푸는 면(`_GENERAL`·`_ADVANCED`·순환·",
           "  없는 세트·STYP 1/6/7)은 `unresolved_sides` 로 세고 까닭을 `unresolved_detail` 에 적는다",

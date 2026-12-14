@@ -5719,6 +5719,12 @@ KooRemapper modelmeta <config.yaml>
 > 훑기가 이름을 대어 한 카드의 둘째 이름 · 중첩 인클루드를 못 보고, `␣+` 이음을 반쪽 이름으로, 덱의 `*END` 뒤 카드와 들여 쓴
 > `  *INCLUDE`(앞 블록의 데이터)를 인클루드로 셌습니다(키워드 셈 · 파트 제목 훑기도 이제 1열 규칙 — 들여 쓴 `*` 줄은 데이터).
 
+> **JSON 은 늘 유효한 UTF-8 입니다(2026-12-14 · 11차 검토 D3)**: 덱에서 온 글자열(파트 제목 · `*INCLUDE` 이름 · 경로)이 UTF-8 이 아니면(cp949 …)
+> 그 글자열의 0x80 이상 바이트를 모두 바이트 값 그대로의 `\u00XX`(latin-1 꼴)로 냅니다 — 받는 쪽이 그 글자열을 latin-1 로 되돌리면 원래
+> 바이트를 얻어 cp949 로 다시 읽을 수 있습니다(U+FFFD 로 바꾸면 원래 바이트를 잃는다). 바이트마다 가르지 않고 글자열째 정하는 것은 cp949 두
+> 바이트가 우연히 유효한 UTF-8 열이 되기도 해서입니다(「한글」 의 D1 B1). UTF-8 글자열은 그대로입니다. 예전엔 바이트를 그대로 실어 JSON 이
+> UTF-8 이 아니었고, 플랫폼 업로드 메타(`kfile_modelmeta`)가 modelmeta 를 통째로 잃었습니다(회귀 `test_modelmeta_includes.py` F 절).
+
 **근거**: pyKooCAE `info_meta.md`, `examples/modelmeta/modelmeta.yaml`, 2026-09-18 실행 확인. JSON 스키마 상세 필드·기본값은 확인 필요.
 세트 해석은 `tools/regress/test_set_add_resolution.py`(2026-10-23). 닫힘 칸은 `tools/regress/test_modelmeta_includes.py` E 절 ·
 `platform/backend/tests/test_include_closure_meta.py`(2026-12-12).
