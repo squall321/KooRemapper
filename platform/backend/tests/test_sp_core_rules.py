@@ -596,6 +596,23 @@ async def test_rule5_a_key_matched_inside_a_rolled_back_savepoint_is_not_an_earl
     assert at > mid, ("되감긴 저장점에서 맞춘 key 를 앞선 트랜잭션의 덮음으로 읽었다", mid, at)
 
 
+async def test_rule5_a_key_matched_by_another_type_is_not_an_earlier_cover(db, slug):
+    """받기의 굳은 기록은 (타입, key) 로 가른다 — 다른 타입이 같은 글자의 key 를 맞춘 기록은 이 타입의 ② 로만 남긴 옛 행의 판정에 들지 않아 짝은
+    지금(이 트랜잭션)으로 찍힌다(사용자 결정 12-13 D-1 · 적대 검토 rvpy11 의 변이 d1_any_type 을 잡는다)."""
+    from app.runner import sp_core
+    await _rows(db, slug, {"key": "A"})
+    sp_core._new_receive(db)
+    await sp_core.save_rows(db, f"{slug}_b", [{"key": "A", "label": "남의 타입", "status": "active", "updated_at": "T2"}])
+    await db.commit()
+    assert sp_core._settled_at(db, f"{slug}_b", "A") is not None
+    mid = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    await sp_core.save_rows(db, slug, [{"key": "B", "status": "active", "updated_at": "T3", "renamed_from": "A",
+                                        "previous_keys": ["A"]}], got={"A": []})
+    await db.commit()
+    at = (await _ledger(db, slug))["A"][1]
+    assert at > mid, ("다른 타입이 맞춘 같은 글자 key 를 이 타입의 앞선 덮음으로 읽었다", at, mid)
+
+
 async def test_a_hub_row_records_when_it_started_to_hold_its_key(db, slug):
     """거울 허브 행의 `keyed_at` 은 그 행이 그 key 를 가리기 시작한 때다(산 것 · 그만 쓰지 않은 것 · 합쳐진 것 — 층 2 `_reused_live` 와 같은
     뜻) — 새로 들어올 때 · 가리지 않던 처지(안 보임 · 지움 · 그만 씀)에서 돌아올 때 · 이름 바뀜으로 옮겨 올 때 찍고, 그대로 가리는 동안은 둔다.

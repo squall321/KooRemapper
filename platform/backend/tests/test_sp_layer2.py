@@ -1337,6 +1337,150 @@ async def test_a_real_receive_with_a_keyless_row_is_not_stopped(db, monkeypatch,
             await s.commit()
 
 
+@pytest.mark.parametrize("x_form", ["alive", "dead", "hidden"])
+async def test_the_same_transaction_restamps_what_was_decided_after_the_rename_row(db, monkeypatch, own_sync_lock, x_form):
+    """한 쪽(한 트랜잭션)에 [X(A — 산 · 무덤 · 숨김), B(옛 A)] 이고 B 행을 맞춘 **뒤** · 그 트랜잭션이 굳기 전에 사람이 A 로 판을 정한다 — 같은
+    트랜잭션의 덮음이라 짝은 지금으로 찍히고 굳을 때 다시 찍혀(RVQ3) 그 판도 B 로 간다(사용자 결정 12-13 D-1 「같은 트랜잭션 판정도 그 기록으로
+    한다」). 결정을 X 묶음 바로 뒤에 두는 시험은 이 창을 못 가른다 — 적대 검토 rvpy11 의 변이 d1_same_txn_counts(이 트랜잭션이 맞춘 key 도 굳은
+    것으로 읽음)를 잡는다."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b = f"WA-{t}", f"WB-{t}"
+    rep = _report(project=a, code="dv1")
+    decided: list[str] = []
+    x = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "T2"}
+    if x_form == "dead":
+        x = {**x, "deleted": True}
+    if x_form == "hidden":
+        x = {"key": a, "hidden": True, "deleted": True, "updated_at": "T2"}
+    tail = {"key": b, "label": "원래 A", "status": "active", "updated_at": "T4", "renamed_from": a, "previous_keys": [a]}
+    real_save = sp_core.save_rows
+
+    async def save_rows(db_, type_slug, rows, *, got=None):
+        out = await real_save(db_, type_slug, rows, got=got)
+        if rows and rows[0].get("key") == b and not decided:
+            decided.append(x_form)
+            async with SessionLocal() as s:                 # B 행을 맞춘 뒤 · 그 트랜잭션이 굳기 전(남의 눈엔 거울이 아직 원래 A)
+                await _rev(s, rep, a, "dv1")
+                await s.commit()
+        return out
+
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await db.commit()
+        monkeypatch.setattr(sp_core, "save_rows", save_rows)
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, [[x, tail]]))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert got["ok"] and decided == [x_form], got
+        async with SessionLocal() as s:
+            assert await _on(s, rep.id) == [f"{b}@dv1"], x_form
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep.id, f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
+
+
+async def test_a_real_receive_moves_the_key_vacated_in_the_reuse_page_before_the_rename_onto_it(db, monkeypatch, own_sync_lock):
+    """쪽 1 — O2: B → Q · X 가 A 를 다시 씀(새 객체). 쪽 2 — O: A → B. 허브에선 O2 가 B 를 비운 뒤 O 가 B 를 얻었다 — 반영은 짝의 처음 받은 때
+    차례로 옮기므로 B → Q 가 A → B 보다 먼저 돌아야 O2 의 판은 Q 로, O 의 판은 B 로 간다. A → B 는 ② 로만 남긴 꼴이라 처음 받은 때가 쪽 1 이 굳은
+    때(took)인데, 그 때는 쪽 1 이 굳기 바로 앞에 다시 찍은 B → Q 보다 늦어야 한다 — 굳은 때를 다시 찍기 **뒤의** 문장 시각으로 잰다(사용자 결정 12-13
+    D-1 · 적대 검토 rvpy11 의 변이 d1_settle_before_restamp 를 잡는다 — 다시 찍기 앞에 재면 O 의 판이 B 의 O2 판에 섞여 함께 Q 로 갔다)."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b, q = f"WA-{t}", f"WB-{t}", f"WQ-{t}"
+    rep_o, rep_o2 = _report(project=a, code="dv1"), _report(project=b, code="dv1")
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await _task(db, b)
+        await _rev(db, rep_o, a, "dv1")
+        await _rev(db, rep_o2, b, "dv1")
+        await db.commit()
+        script = [
+            [{"key": q, "label": "O2", "status": "active", "updated_at": "T2", "renamed_from": b, "previous_keys": [b]},
+             {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "T3"}],
+            [{"key": b, "label": "O", "status": "active", "updated_at": "T4", "renamed_from": a, "previous_keys": [a]}]]
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, script))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert got["ok"], got
+        async with SessionLocal() as s:
+            assert (await _on(s, rep_o.id), await _on(s, rep_o2.id)) == ([f"{b}@dv1"], [f"{q}@dv1"])
+    finally:
+        await db.rollback()
+        await _forget_tag(t, rep_o.id, f"ww {t}")
+        await _forget_tag(t, rep_o2.id, f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
+
+
+async def test_a_failed_commit_between_pages_stops_the_receive_before_its_record_is_used(db, monkeypatch, own_sync_lock):
+    """굳기 바로 앞(`_restamp_before_commit`)이 그 트랜잭션의 굳은 때를 받기의 기록에 덧붙인 뒤 COMMIT 이 깨지면 그 기록은 남는다(단위로 같은
+    세션을 이으면 뒤 트랜잭션이 그 때를 앞선 덮음으로 쓴다). 운영 길(`sync_once`)은 쪽 사이 커밋이 깨지면 받기가 failed 로 멈추고 뒤 쪽을 받지 않으며
+    세션을 버린다 — 그 기록이 쓰일 자리가 없음을 박는다(적대 검토 rvpy11 의 failed_commit_unit · 「커밋이 실패하면 기록을 걷는다」 는 굳은 뒤로
+    기록을 미루는 듣개가 더 드는 넓은 고침이라 이 시험을 골랐다)."""
+    from sqlalchemy import event
+
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    a, b = f"WA-{t}", f"WB-{t}"
+    x = {"key": a, "label": "다시 쓴 A", "status": "active", "updated_at": "T2"}
+    tail = {"key": b, "label": "원래 A", "status": "active", "updated_at": "T4", "renamed_from": a, "previous_keys": [a]}
+    seen_tail: list[int] = []
+    real_save = sp_core.save_rows
+
+    async def save_rows(db_, type_slug, rows, *, got=None):
+        if any(r.get("key") == b for r in rows):
+            seen_tail.append(1)
+        return await real_save(db_, type_slug, rows, got=got)
+
+    orig_get = plm_sync._CommitBeforeCall.get
+    calls = {"n": 0, "fired": False}
+
+    async def get(self, path, params=None):
+        calls["n"] += 1
+        if calls["n"] == 2 and not calls["fired"]:          # 첫 쪽을 맞춘 뒤 · 둘째 부름 앞의 커밋을 정말 깨뜨린다(우리 듣개 뒤에 돈다)
+            calls["fired"] = True
+
+            def fail_once(session):
+                event.remove(self._db.sync_session, "before_commit", fail_once)
+                raise RuntimeError("쪽 사이 커밋 깨짐")
+
+            event.listen(self._db.sync_session, "before_commit", fail_once)
+        return await orig_get(self, path, params)
+
+    runs: list[int] = []
+    try:
+        await _task(db, a)
+        await db.commit()
+        monkeypatch.setattr(sp_core, "save_rows", save_rows)
+        monkeypatch.setattr(plm_sync._CommitBeforeCall, "get", get)
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, [[x], [tail]]))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert calls["fired"] and got["result"] == "failed" and not seen_tail, (got, seen_tail)
+    finally:
+        await db.rollback()
+        await _forget_tag(t, "-", f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
+
+
 @pytest.mark.parametrize("chain", [False, True])
 async def test_a_deferred_rename_also_holds_back_the_rename_onto_its_old_key(db, monkeypatch, chain):
     """A → B 뒤 X → A. 반영 ① 에서 A → B 가 미뤄지면(그 과제의 리포트를 누가 쥐고 있다) 뒤의 X → A 도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에

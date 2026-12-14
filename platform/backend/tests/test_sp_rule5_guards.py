@@ -394,7 +394,9 @@ async def test_rule5_an_edge_skipped_while_the_new_key_held_a_strangers_grave_co
         sim.link(sim.user("Q-3"), o)
 
     sim.hook = change
-    for _ in range(3):
+    first = await _pull(db, sim)
+    assert first["relations"][sim.oth]["skipped_gone"] == 1, ("전제 — 첫 받기에서 규칙 10 이 Q-3 → B 를 건너뛰어야 한다", first["relations"])
+    for _ in range(2):
         await _pull(db, sim)
     await _check(db, sim, ghosts={"P-A": "O"})
 

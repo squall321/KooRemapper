@@ -586,3 +586,12 @@
   트랜잭션)에서 `weakref.ref(None)` TypeError 를 내 받기 전체가 failed 였다(D-1 38a97df7 의 퇴행 · 허브 스키마는 key 가 필수라 실제로는 안 오는
   무른 입력). 시험 test_a_page_of_keyless_rows_needs_no_transaction · test_a_real_receive_with_a_keyless_row_is_not_stopped — 시작 판 2 빨강 →
   초록 · 변이 2/3(둘 다 걷음 · 트랜잭션 막이만 걷음 — 일찍 돌아가기만 걷으면 막이가 받아 등가 · 지시대로 둘 다 둔 겹친 막이).
+- 검토 rvpy11 시험 구멍(이 줄과 같은 커밋 · 주 세션 지시 12-14) — 탐침을 리포 시험으로 옮겼다. 타입
+  갈래(test_rule5_a_key_matched_by_another_type_is_not_an_earlier_cover) · 같은 트랜잭션에서 B 행을 맞춘 뒤 · 굳기 전에 정한
+  판(test_the_same_transaction_restamps_what_was_decided_after_the_rename_row[산 · 무덤 · 숨김]) · 굳은 때 차례
+  사슬(test_a_real_receive_moves_the_key_vacated_in_the_reuse_page_before_the_rename_onto_it) — 지금 판 초록 · 검토 변이 d1_any_type ·
+  d1_same_txn_counts · d1_settle_before_restamp 3/3 빨강. 실패한 커밋 — 굳기 바로 앞에 덧붙인 기록은 COMMIT 이 깨져도 남는다(같은 세션으로 받기를
+  이으면 뒤 트랜잭션이 앞선 덮음으로 쓴다). 「커밋이 실패하면 기록을 걷는다」 는 굳은 뒤로 기록을 미루는 듣개가 더 드는 넓은 고침이라 고르지 않고,
+  운영 길(sync_once)이 쪽 사이 커밋이 깨지면 failed 로 멈추고 뒤 쪽을 받지 않으며 세션을 버린다는 것을
+  박았다(test_a_failed_commit_between_pages_stops_the_receive_before_its_record_is_used). 보호 꼴 다리 시험에 전제 단언(첫 받기에서 규칙 10 이 Q-3
+  → B 를 건너뜀 — skipped_gone 1)을 더했다.
