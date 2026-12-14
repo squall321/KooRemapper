@@ -679,8 +679,10 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   (걸린 것은 수 칸이 아닌 같은 이름 키 — restack · indent · split 의 `direction: z` · load 의 `part: "Block"`(이름)뿐), 실물 assemble 설정 194 개의
   종료 코드 · 산출이 이 전 판과 같습니다.
 - 이미 엄격했던 자리는 그대로입니다 — 공용 `target_pid(s)` 값 규칙(`N` · `N-M` · `[N, …]` · `all`) · contact 의 수 칸 · restack 의
-  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · battery · cnrb2spring …)는 제 규칙이 있습니다
-  (cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다).
+  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · database · battery · cnrb2spring …)는 아직 제 규칙이
+  있습니다 — 이 규칙은 엄격한 두 리더(AssemblyConfigReader · standalone_ops)만이고 나머지 리더는 다음 물결에서 넓힙니다(2026-12-14 U4 결정 ·
+  cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다). 단독 load · boundary · rbe 의 `direction` · `curve` 만은 아래 수 목록
+  칸 규칙을 따릅니다.
 - 회귀 `test_yaml_number_strict.py`(사례 전수 × 변형 하나 — 수를 읽는 자리마다 `1,5` · `1.5` · `[1, 2x]`).
 - **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
   항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
