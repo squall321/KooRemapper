@@ -4,9 +4,9 @@
 **정본** DynaForge 쪽 결정 · 계약은 KooRemapper `platform/docs/REQUEST-postprocess-operation.md` §10, `docs/01-plan/features/{postprocess-reservation-1028,sphere-risk-map-1029}.plan.md`, 총괄 `drop-twin-1028.checklist.md`. KooSlurm 쪽은 KooSlurm `docs/sso_enable_20261029/{icn401_apply_check,sso_enable_procedure}.md`(origin `46c647e4`).
 
 ## 0. 순서 — 한 줄씩
-1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261212-072246Z` 를 받는다) →
+1. **cae00** — `git pull && update-all`(kooremapper 가 Drive 판 `dist-20261214-115835Z` 를 받는다) →
    §1 · §1-1 · §1-2 · §1-3 · §1-4 · §1-5 · §1-6 · §1-7 · §1-8 · §1-9 · §1-10 · §1-11 · §1-12 · §1-13 · §1-14 · §1-15 · §1-16 · §1-17 · §1-18 · §1-19 · §1-20 ·
-   §1-21 · §1-22 · §1-23 · §1-24 확인.
+   §1-21 · §1-22 · §1-23 · §1-24 · §1-25 확인(§1-25 는 받기 차례가 있다 — 워커와 API 를 함께 멈추고 0034 까지).
 2. **icn401** — `git pull && sudo ./dashboard/start_production.sh` → §3 확인(KooSlurm 문서 §2).
 3. **비밀 하나를 두 곳에** — icn401 `HEAX_GATEWAY_SECRET`(backend_5010/.env) = cae00 `KOORM_KOOSLURM_SSO_SECRET`(KooRemapper platform/.env) → §2 · §3-3.
 4. **cae00** — `KOORM_STCX_BACKEND_URL` 확인 → DynaForge 재기동 → §2 확인.
@@ -18,7 +18,7 @@ SSO 켜기는 **이번에 하지 않는다**(§7 — 조건이 안 섰다).
 
 ## 1. cae00 — DynaForge 받기(update-all 뒤)
 10-30 판에 든 것 — 반입 속도(raw_decode `288afb7` · sphere 블록 분리 `c7970dc`) · 후처리 예약 `postprocess`(`4ff9a79` → 위임 창구 `e62f601` · rc 3 경고) · 구면 위험도 맵(3D · 허용비 · 상위 N, `f366816`) · 렌더 결과 반입 C-11(`85ba2f0`) · postprocess 의 비운 선택 칸 null 을 없는 칸으로(`07679d7`) · `dev_rev` 를 예약 때 반입 규칙으로(`3574342`) · **변형 뷰어 1단계** — 리포트에 StepForge fe_cad 묶음 붙이기(REST `POST /reports/{id}/cad` · MCP `attach_cad`, `aa63e2a`) · 맵에서 각도를 고르면 「형상 보기」(`d37fcbb`). 그 판의 **마이그레이션 셋**(0015 · 0016 · 0017 — 모두 null 허용 칸 · 유일 제약, 옛 코드에 영향 없음) — 그 뒤 0018 · 0019 · 0020 · 0021 이 더해져
-지금은 0015 ~ 0029 열다섯이다(아래 표 · §8). 바이너리는 그 판까지 그대로(`8c7c4f87`)였고 **11-07 판에서 바뀌었고**(`15d013ec` — §1-3) **11-08 판에서 또 바뀌었다**(`c5f74c18` — §1-4). 11-15 판에서는 그대로였고(§1-5) **11-17 판에서 다시 바뀌었다**(`248ec9bc` — §1-6). **11-21 판에서 또 바뀌었다**(`f20d5d5b` — §1-7). **11-21 밤 판에서 다시 바뀌었다**(`d1e2ce96` — §1-8). **11-22 판에서 또 바뀌었다**(`1106bef1` — §1-9). **11-22 낮 판에서 다시 바뀌었다**(`4b8fe975` — §1-10). **11-22 오후 판에서 또 바뀌었다**(`066e21a3` — §1-11). **12-02 판에서 다시 바뀌었다**(`469424ca` — 새 명령 `surfmesh` · §1-21).
+지금은 0015 ~ 0034 스물이다(아래 표 · §8). 바이너리는 그 판까지 그대로(`8c7c4f87`)였고 **11-07 판에서 바뀌었고**(`15d013ec` — §1-3) **11-08 판에서 또 바뀌었다**(`c5f74c18` — §1-4). 11-15 판에서는 그대로였고(§1-5) **11-17 판에서 다시 바뀌었다**(`248ec9bc` — §1-6). **11-21 판에서 또 바뀌었다**(`f20d5d5b` — §1-7). **11-21 밤 판에서 다시 바뀌었다**(`d1e2ce96` — §1-8). **11-22 판에서 또 바뀌었다**(`1106bef1` — §1-9). **11-22 낮 판에서 다시 바뀌었다**(`4b8fe975` — §1-10). **11-22 오후 판에서 또 바뀌었다**(`066e21a3` — §1-11). **12-02 판에서 다시 바뀌었다**(`469424ca` — 새 명령 `surfmesh` · §1-21). **12-14 판에서 또 바뀌었다**(`448b2dbc` — §1-25).
 
 **어디서 재나(11-24 바로잡음 — cae00 넘김)** — cae00 은 DynaForge 를 운영 노드로 넘겨 띄운다. 이 문서 표들의 `curl -s
 http://127.0.0.1:8700/api/health` 는 **DynaForge API 가 도는 자리**의 health 다 — cae00 에서는 운영 노드의 것을 보고, cae00 박스의 8700 은
@@ -801,6 +801,96 @@ postgres SIF 와 콘솔 묶음은 sha256 이 같다(실측). MCP 도구 100 → 
 | DB 붙는 주소(읽기만) | 운영 노드에서 `ss -ltn 'sport = :<DB 포트>'` | `127.0.0.1:<DB 포트>` 하나(`0.0.0.0` · `*` · `[::]` 없음) |
 | dev 실측(12-12 오후) | 고친 판 · 새 시험 8 항 | nginx 포트의 맞는 비밀 401 · 직결 204 · SPA · health · `/me` · MCP 그대로 · postgres 는 127.0.0.1:5436 에만 · 바깥 주소 연결 거절 · 시험은 옛 판에서 6 빨강 · 변이 2/2 |
 
+## 1-25. cae00 — 12-14 큰 판(미완료 전부 · 콘솔 UX · 새 바이너리 · SP 키트 2026-12-06 · 보안 머리)
+새 Drive 판 `dist-20261214-115835Z`(코드 `16cf053` · 바이너리 `448b2dbc` — 12-02 판의 `469424ca` 뒤 처음 바뀐다). 앞 판과 견주어 바뀐 파일은
+`koorm-bin.tar.gz` · `koorm-frontend-dist.tar.gz` · `cli.sif`(`be3e54cb`) · `nginx.sif`(`0176e888` — §1-24 덧붙임 ④) · `postgres.sif`(`24afe060`
+— 덧붙임 ⑤) · `BUILD_INFO.txt` 와 새로 실린 `THIRD_PARTY_NOTICES.md` · `koorm-licenses.tar.gz` 이고, `api.sif`(`59f7d2e4`) · `mcp.sif`(`b515cc05`)는
+그대로다. 되돌릴 판 `dist-20261212-072246Z`(코드 `71725f3` · §8). SP 서브모듈은 `083d498`(키트 2026-12-06 — 앞 판은 `f530538` · 키트 2026-11-28).
+- 받기 — **마이그레이션 다섯**(0030 ~ 0034 — 모두 null 허용 칸 · 기본값 칸 · 색인)이 있다. 사용자 결정(12-05 D5)대로 **워커와 API 를 함께 멈추고
+  0034 까지 올린 뒤 새 코드로 다시 띄운다**. 옛 코드가 도는 동안 0034 를 올리면 그사이 옛 코드가 만든 판 · 그은 사람 선은 새 칸(지금 key 를 얻은
+  때)이 비어 「넣은 때」 로 읽힌다.
+  - 포털 deploy-all 의 KooRemapper 구역(멈춰 둔 사본이 아닌 박스)은 반입 → `stop.sh`(nginx · MCP · API — 워커는 API 안 · postgres) → `start.sh`
+    (postgres → 마이그레이션 → API · MCP · nginx) 차례라 이미 이 차례다. 새 nginx · postgres SIF 도 그때 쓴다.
+  - API 를 uvicorn 으로 바로 띄우는 운영 노드는 도는 잡 · 올리기가 없을 때 API(워커 함께)를 내리고 → `git pull` ·
+    `git submodule update --init external/StandardPlatform` → `bash platform/infra/scripts/migrate.sh` → API 를 새 코드로 띄우고 → MCP 를 다시
+    띄운다(stop → 목록에서 빠진 것 확인 → 띄움). `dist-from-drive.sh --restart` 는 옛 API 가 떠 있는 채로 마이그레이션을 먼저 돌리니 이번 판에는
+    인자 없이(반입만) 부른다.
+  - 그 노드가 이 판의 postgres SIF 로 DB 를 띄우면 API 를 내린 김에 postgres 를 먼저 다시 띄운다(§1-24 덧붙임 ⑤ 차례). nginx 가 있으면 nginx 도.
+  - 새 설정 다섯 — 모두 기본값이 있어 넣지 않아도 된다. `KOORM_DB_IDLE_IN_TXN_TIMEOUT_S`(1800 — 트랜잭션을 연 채 잊은 앱 접속을 DB 가 끊는 초 ·
+    0 은 끔) · `KOORM_CHANGES_MAX_TXN_AGE_S`(3600 — 바뀐 것 목록의 울타리) · `KOORM_MAX_ONTO_PACKAGE_MB`(64 — 온톨로지 꾸러미를 푼 크기 상한 ·
+    넘으면 413) · `KOORM_STCX_UPLOAD_DELEGATED`(꺼짐 — KooSlurm SSO 를 켤 때 함께) · `KOORM_STCX_REQUIRE_PLAT`(꺼짐 — 게이트웨이가 plat 두 장을
+    보내는 것을 본 뒤 켠다 · 먼저 켜면 MCP · 콘솔 제출이 모두 막힌다).
+- **§1-24 바로잡음** — §1-24 의 「Drive 판에는 api.sif 가 없으니」 와 덧붙임의 「둘 다 Drive 판에 들지 않는다」 는 틀렸다. Drive 판에는 서비스 SIF
+  넷(api · mcp · nginx · postgres)과 cli.sif 가 늘 실리고 `dist-from-drive.sh` 가 바뀐 것만 갈아 넣는다. 12-12 판에 이미 새 api.sif(`59f7d2e4` —
+  `KOORM_API_BIND`)가 실렸고, 덧붙임 ④ ⑤ 의 nginx · postgres 는 이 판의 SIF 에 실렸다 — 손으로 굽지 않는다. 떠 있는 인스턴스는 갈아 넣은 SIF 를
+  다시 띄워야 쓴다(`start.sh` 는 떠 있는 인스턴스를 건너뛴다). 포털은 12-14 cae00 받은 편지함에 같은 바로잡음을 실었다.
+- 바뀐 것 — 플랫폼(REST · MCP 도구 130 → 135)
+  - 새 도구 다섯 — `list_changes`(바뀐 것 목록 — 사건 일곱 · 커서 · 서비스 계정에는 머리만) · `list_campaigns` · `get_campaign` ·
+    `update_campaign` · `delete_campaign`.
+  - 조용히 잘리던 목록(시스템 상태의 후처리 판 · 관측 이미지 · 하중경로 상세 케이스 · 레시피 실행)과 새 전체 작업 목록 `GET /jobs` 에 `total` ·
+    `truncated` 를 싣고, MCP `report_energy_flow` 에 `offset` 을 단다(응답 꼴이 바뀐다). 자동 파이프라인 요청에 선택 칸 `campaign_id` — 그
+    캠페인의 기준값으로 pass/fail 을 낸다(0033 · 없으면 unknown 그대로).
+  - 비밀번호를 바꾸거나 관리자가 재설정하면 그 사람의 옛 JWT 가 끊긴다(0031 · 발급해 둔 kr_ PAT 는 그대로). 내린 레시피는 찾기에서 빠지고
+    이름으로는 돌되 응답에 내림 표지와 대신 쓸 레시피를 싣는다(0030).
+  - 인클루드 닫힘 — 업로드 때 도는 modelmeta 의 `model.include_closure` 가 `meta.includes` 의 정본이고, 출처를 `meta.includes_source` 가
+    말한다(`modelmeta` · 옛 바이너리이거나 modelmeta 가 실패하면 `scan`). 찾았나 · 따라가지 않은 카드는 `meta.modelmeta.include_closure` 에 있다.
+  - 빈 인자 — 플랫폼은 값이 None 인 인자를 설정 YAML 에 쓰지 않고, 소수부가 0 인 실수는 정수로 써서 넘긴다. REST 맨 위 칸의 null 은 422 다
+    (postprocess 만 10-29 결정대로 null = 없는 칸 — MCP 설명이 「칸째 빼십시오」 라고 말한다).
+  - SP 키트 2026-12-06 받기(층 1 · 층 2) — 허브가 과제 A 를 B 로 바꾼 뒤 A 를 다시 쓰면 판이 만들어진 때로 가른다(0034). 받는 쪽 한계 · 키트에
+    청한 것은 `docs/requests/sp-kit-rule5-key-reuse-1204.md`.
+  - 그 밖 — `attach_cad` · `attach_render` 가 경로 대신 먼저 올린 세션 파일 id(`file_id`)도 받는다 · 후처리 예약의 과제 이름을 허브 거울로 풀고
+    못 풀면 거절한다(R-09 와 같게 · 허브 없는 박스는 그대로) · 반입 때 `provenance.json` 을 리포트에 싣는다 · 소견 어휘 0.6(`failure_mode`).
+- 바뀐 것 — 콘솔(MCP 없이 다 쓰게) — 오류 정직 · 잡 끝남 알림 · 리포트 · 잡 주소 · 길잡이 · 리포트 찾기 · 자동 파이프라인 화면 · 캠페인 작업대 ·
+  키를 아는 op 편집기 · 레시피 · 코퍼스 · 온톨로지 관리 · 지도 둘(구면 위험도 · 부분충격 자리)의 SVG 내려받기 단추. 원본 리포트 틀에서 리포트가
+  띄우는 alert · prompt · confirm 은 조용히 버려진다(sandbox 의 allow-modals 를 뺐다 — 운영에 없던 값).
+- 바뀐 것 — 보안 머리(앱 한 곳 — 허브 게이트웨이는 nginx 를 거치지 않고 API 에 붙는다) — 모든 응답에 `X-Content-Type-Options: nosniff` ·
+  `X-Frame-Options: SAMEORIGIN` · `Referrer-Policy: same-origin` 을, 콘솔 문서(SPA index · 허브 서브패스 index)에는 CSP 와 Permissions-Policy 를
+  더 건다. CSP 는 `frame-ancestors 'self'` · `frame-src 'self' blob:` · `object-src 'none'` · `base-uri 'self'` · `form-action 'self'` ·
+  `img-src 'self' data: blob:` · `connect-src 'self' blob:` 이다. 포털 정문은 앱이 같거나 더 엄한 Referrer-Policy 를 내면 덧붙이지 않으니 허브
+  길에도 한 줄이다(포털 changelog).
+- 바뀐 것 — 바이너리 — 아래 표의 꼴을 이제 rc 1 로 막는다(예전엔 rc 0 으로 틀린 덱 · 틀린 값을 냈다). 그 밖에 modelmeta 의
+  `model.include_closure` · modelmeta JSON 의 깨진 UTF-8 바이트를 `\u00XX` 로 · 리더가 `SOLID_ORTHO` · `*_DOF` · `SHELL_COMPOSITE` · `TSHELL_BETA` ·
+  `SOLID_H20` 을 온전히 읽고 쓴다 · 대응표 · range_diff · 재질 DB JSON 과 apply_carryover_plan 조각의 맨 앞 BOM 은 떼고 경고로 받는다(조각은
+  rc 1 → 0 · 계획 JSON 의 BOM 은 거절 그대로).
+
+| 꼴 | 이제 | 말뭉치 대조(저장소 · /data) |
+|---|---|---|
+| 설정 수 칸이 값 전체가 수가 아니다(정수 칸 `1.5` · `5,0` · `nan`) — assemble · 단독 wrap · update · restack · bend · indent · formstrain · convert · refine · elform · disconnect · iga · warpage · offset | 「<키> 를 수로 읽지 못했다 — '<값>'」 rc 1 · 산출 없음(전엔 앞머리 수만 읽거나 기본값으로 떨어뜨렸다). load · boundary · rbe · matdb · database · contact 따위의 리더는 다음 판에서 같은 규칙으로 | 설정 353 — 새로 막힘 0 |
+| 수 · 수 목록 칸의 빈 값(`key:` · `~` · `null`) · 괄호 목록 꼴이 아닌 수 목록(`z` · `0.0 1.0`) | 「<키> 를 수 목록으로 읽지 못했다」 rc 1 — 플랫폼은 None 인자를 쓰지 않으니 손으로 쓴 YAML 만 걸린다 | 설정 353 에 그런 칸 0 · assemble 설정 194 rc · 산출 같음 |
+| split · fillet 이 지운 부모 요소를 가리키는 카드 | 목록 멤버(`*SET_SOLID` 따위)는 자식 번호로 바꾸고, 요소 하나를 가리키는 칸(이력 · 요소 죽임 · 초기 응력)은 rc 1 과 목록 · 단정 못 하는 블록도 rc 1 | — |
+| 대상 요소가 정의되지 않은 절점을 가리킨다(조각 덱 · 펼치지 않은 인클루드의 절점) | split · refine · hex20 · tet10 · quad8 · tria6 · elform 올림이 rc 1(「flatten_includes: true 로 펼쳐」) — 전엔 원점 · 미초기화 좌표로 rc 0 | 덱 893 × op 열둘 — 새로 막힘은 조각 덱 `examples/extract-parts/part2_include.k` 의 셋뿐 · assemble 설정 194 같음 |
+| 솔리드 파트에 꼴이 섞였는데(육면체 + 오면체 · 사면체) 한 꼴만 올린다(hex20 · tet10 · elform 23 따위) | rc 1(「target_pid(s) 로 빼거나 꼴마다 파트를 나눠」) — 전엔 나머지 꼴이 2차 ELFORM 아래 남았다 | 모든 덱에 hex20 · elform 23 을 건 탐침에서 34 덱 · 실제 설정 194 에서 0 |
+| matswap 번들 섹션의 ELFORM 차수가 파트 요소의 차수와 다르다 | rc 1(「먼저 elform 으로 차수를 맞추거나 그 차수의 섹션이 든 번들을」) | 저장소 matswap 설정 여덟 rc · 산출 그대로 |
+| assemble 의 앞 op 이 더하거나(쪼갠 · 사면체 · 새 층) 차수를 바꾼 요소를 뒤 op(refine · tet10 · extract_surface · convert · elform · disconnect czm · mefem)이 고쳐야 한다 | rc 1(「assemble 을 둘로 나눠 앞 산출을 base_model 로」 — czm · mefem 은 차수를 바꾼 요소에서만 · extract_surface 는 더한 요소에서만) — 읽는 op(split · fillet · disconnect full)은 두 걸음과 같은 산출 | — |
+| meshfix · refine 이 지운 요소를 가리키는 카드(`*SET_SOLID` · `*DATABASE_HISTORY_SOLID` · `*INITIAL_STRESS_SOLID` 따위)가 남는다 | rc 1 과 목록(키워드 · 줄 · 수) — tetremesh 는 [WARN] 목록 · rc 0 | — |
+| fillet 변환 옵션이 사면체 자식을 새 파트로 옮길 원 파트가 강체 · `*PART_INERTIA` · refine · offset 대상에 2차 셸 | rc 1 | — |
+| restack 의 czm · czm_auto 값(czm_normal · czm_shear · drop_height)이 없거나 0 이하 · 점탄성 셸 층의 Prony 항을 못 읽음 · squeeze 대상에 솔리드 없음 · 설정 YAML 의 탭(따옴표 · 블록 글 · 주석 밖) | rc 1(층 번호 · 키 이름) | — |
+| `info --strict` — 요소 세트 · 이력 · 초기 응력 · 요소 죽임 카드가 정의되지 않은 요소를 가리킨다 | 「정의되지 않은 것을 가리키는 카드」 로 센다(줄 꼴은 그대로) | — |
+
+- 바뀐 서버 글 — 서버 글 말투를 합쇼체로 맞췄다(백엔드 · MCP 56 파일 — 사라진 글 655 · 생긴 글 938, 새 기능 글 포함 · 뜻은 그대로).
+  기계 머리말(`renderer_missing:` · `[timeout exceeded]` · `not_ready` · `BUSY_PRESS`)은 그대로다. 이웃 리포 아홉을 훑어 우리 응답 글을 글자로
+  견주는 곳은 0 이었다 — 포털 `docs/cae00-deploy-guide.md` 가 옮겨 적은 아래 다섯만 고치면 된다.
+
+| 꼴 | 옛 글(12-12 판) | 새 글(이 판) |
+|---|---|---|
+| 후처리 구성 안 됨 | 「구성 안 됨 — … 이(가) 비었다. 후처리 예약은 … 귀환 매니페스트를 본다(값을 지어내지 않는다)」 | 「구성 안 됨 — … 이(가) 비었습니다. 후처리 예약은 … 귀환 매니페스트를 봅니다(값을 지어내지 않습니다)」 |
+| 위임 창구 sso_401 · 404 · 400 · 403 | 「KooSlurm 위임 창구가 잡 소유자의 토큰을 내주지 않았다(sso_NNN): …」 | 「… 내주지 않았습니다(sso_NNN): …」 |
+| `/info` 404 | 「클러스터가 이 잡을 모른다(`/info` 404 를 N번 연달아 받았다) — …」 | 「클러스터가 이 잡을 모릅니다(`/info` 404 를 N번 연달아 받았습니다) — …」 |
+| 꾸러미 지문 | 「이 리포트의 꾸러미가 아니다 — … 리포트 원본과 다르다」 | 「이 리포트의 꾸러미가 아닙니다 — … 리포트 원본과 다릅니다」 |
+| 어휘 판 | 「받아들이지 않은 어휘 판이다(sha256=…) — …」 | 「받아들이지 않은 어휘 판입니다(sha256=…) — …」 |
+
+| 확인 | 명령 | 기대값 |
+|---|---|---|
+| 판 | 운영 노드의 DynaForge `/api/health`(§1 「어디서 재나」) | `revision` `16cf0538…` · `revision_matches_binary` true · `binary_sha256` `448b2dbc…` · `published_utc` `2026-12-14T11:58:39Z` |
+| 소스 | KooRemapper 리포 루트에서 `git log -1 --oneline` · `git -C external/StandardPlatform log -1 --oneline` | `16cf053` 이거나 그 뒤 · `083d498` |
+| 마이그레이션 | 받기 차례(위) 안의 `bash platform/infra/scripts/migrate.sh` | 「Running upgrade」 다섯 줄(`0029_onto_moved_to -> 0030_recipe_replaced_by` … `0033_auto_run_campaign -> 0034_onto_keyed_at`) 뒤 「✓ migrations applied」 · 다시 돌리면 줄 없음 |
+| MCP 도구 | §1 「어디서 재나」 의 게이트웨이 tools-map 에서 `heax-kooremapper_mcp` | `tool_count` 135 · `reachable` true |
+| 보안 머리(읽기만) | 운영 노드에서 `curl -s -o /dev/null -D - http://127.0.0.1:<API 포트>/ \| grep -i -E '^(content-security-policy\|permissions-policy\|x-content-type-options\|x-frame-options\|referrer-policy)'` | 다섯 줄 — CSP 는 `frame-ancestors 'self'` 로 시작해 `connect-src 'self' blob:` 로 끝난다 · `/api/health` 에는 셋(nosniff · SAMEORIGIN · same-origin)만 |
+| 허브 길 Referrer-Policy | 포털 정문으로 연 콘솔 첫 화면 — 브라우저 개발자 도구의 응답 머리 | `Referrer-Policy: same-origin` 한 줄 |
+| 기본 관리자(읽기만) | 운영 노드에서 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:<API 포트>/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@kooremapper.local","password":"admin"}'` | `401`. `200` 이면 시드 관리자가 `.env.example` 의 기본 비밀번호 그대로다 — 콘솔 「내 계정」 에서 바꾸고(그 계정의 다른 로그인은 끊긴다) 그 노드 `.env` 의 `KOORM_ADMIN_PASSWORD` 도 같은 값으로 둔다(seed 는 이미 있는 계정을 건너뛴다). dev 는 12-14 에 바꿨다 |
+| nginx · postgres SIF | `apptainer exec platform/infra/apptainer/nginx.sif grep -c 'X-Heax-Gateway-Secret   ""' /etc/nginx/nginx.conf` · `apptainer inspect --startscript platform/infra/apptainer/postgres.sif \| grep listen` | `3` · `listen_addresses="${POSTGRES_LISTEN_ADDRESSES:-127.0.0.1}"`(그 노드가 이 SIF 로 띄울 때만 뜻이 있다) |
+| dev 실측(12-14) | 이 판 · D5 차례 | 0029 → 0034 다섯 줄 · health 일치 · MCP 135 · whoami · 스모크 여섯(MCP PASS · 덱 op 29/29 · 그림 26/26 · 레시피 20/20 · 리포트 59/59 · 플랫폼 op 64/64 — stcx 전각도는 바깥 잡이라 늘 건너뜀) · 보안 머리 다섯 · nginx 포트의 게이트웨이 비밀 401 · postgres · API · MCP 루프백 · 콘솔 첫 화면이 CSP 아래 뜸 |
+
 ## 2. cae00 — 후처리 예약(7-1) 설정
 `platform/.env`(KooRemapper)에 둘. **값은 화면 · 로그 · 채팅에 붙이지 않는다.**
 ```
@@ -909,7 +999,7 @@ KooSlurm `docs/sso_enable_20261029/sso_enable_procedure.md`. 켜기 전에 설 �
 - 걸린 예약이 없을 때 켠다 — 켜는 순간 신원이 admin → 실제 사용자로 바뀌어 켜기 전 예약은 403 으로 닫힌다.
 
 ## 8. 되돌리기
-- **DynaForge** — 아티팩트: `rclone copy ApptainerImages:KooRemapper/dist/dist-<이전 판>/ ApptainerImages:KooRemapper/dist/latest/`(이번 판 바로 앞은 `dist-20261202-075304Z` — 코드 `5814b13` · 바이너리 `469424ca` · Drive 에는 11-30 밤 · 12-01 · 12-02 · 12-02 밤 넷이 있다) 뒤 `update-all`(또는 `dist-from-drive.sh --restart`). 코드: 이전 커밋으로. 마이그레이션 0015 · 0016 · 0017 은 null 허용 칸 · 유일 제약, 0018 은 새 표 셋과 null 허용 칸 둘, 0019 는 트리거, 0020 은 null 허용 칸 셋(FK 둘 · JSONB 하나), 0021 은 새 표 둘(있던 표는 그대로 · 리포트를 가리키는 FK 는 SET NULL), 0022 는 캠페인 · 런 표의 null 허용 칸 다섯, 0023 은 같은 표의 null 허용 칸 둘, 0024 는 새 표 둘이라 옛 코드가 그대로 돈다 — 되돌리지 않아도 된다(0019 가 지운 「지운 리포트의 선」 은 되살리지 않는다 — 리포트가 없다). 11-15 판은 마이그레이션이 없다 — 새 코드가 적은 다리 선 · 끊은 기록을 옛 코드로 읽는 것은 재지 않았다. 11-17 판도 마이그레이션이 없고 새 칸은 응답에만 있다(DB 에 남는 것이 없다) — 되돌리면 겹친 덱을 쓰는 op 이 다시 그 요소가 빠진 덱을 낸다. 11-21 판을 되돌리면 캠페인 길(REST 셋 · MCP 셋)이 없어지고(표 둘과 그 행은 남는다 — 옛 코드를 0021 DB 에 돌려 재지는 않았다 · 표 꼴로 본 것이다) 이번에 고친 조용한 틀림(펼치기의 바꿔 끼운 요소 · 칸이 붙은 덱 · BOM 인클루드에서 지워진 절점 — §1-7)이 돌아온다. 11-21 밤 판을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 덱 · 번들 BOM 이 다시 산출에 실리고 matswap BOM 번들 · ale 재료 파일 · 격자 첫 행의 조용한 틀림과 strain · squeeze 의 빈 산출(§1-8)이 돌아온다. 11-22 판을 되돌리면 캠페인 출처 · 건강 판정 길(REST 넷 · MCP 넷)이 없어지고(0022 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다) 동시 올리기의 500 이 돌아오며, 바이너리는 LONG=Y 덱에 10 칸 카드 · 넘친 음수 번호 · extract_surface 의 정의 안 된 파트로 돌아간다(§1-9 — extract_surface 의 두께 필수 계약도 풀린다). 11-22 낮 판을 되돌리면 추출 완전성 · 삭제 허가 길(REST 셋 · MCP 셋)과 피크 표지가 없어지고(0023 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다), 바이너리는 쌓인 카드 묶음을 블록째 지우거나 그 번호를 다시 내는 판 · 첫 정의만 보는 `--strict` 겹침으로 돌아간다(§1-10). 11-22 저녁 반영(파이썬만)을 되돌리면 캠페인 분석 · 핫스팟 · 세션 판 길이 없어진다(0025 · 0026 의 칸과 표는 남는다 — 옛 코드는 읽지 않는다). 12-02 밤 판(`dist-20261202-232119Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬만 바뀐다 — set_campaign_settings · get_guide 가 없어지고(도구 130 → 128) 캠페인 설정은 구역 도구로만 바꾼다. 12-02 판(`dist-20261202-075304Z`)을 되돌리면 마이그레이션 없이 바이너리가 `139036f2` 로 돌아간다 — 3D 뷰어 표면은 501(옛 바이너리는 surfmesh 를 모른다)이고, 코드까지 되돌리면 같은 그룹이 작업 결과 · 리포트를 다시 못 보고 뷰어 · 단면 비교 · 부품 찾기 길이 없어진다(저장 폴더 `.cache` 는 남는다 — 지워도 된다). 12-01 판(`dist-20261201-073854Z`)을 되돌리면 마이그레이션 없이 파이썬 · 콘솔만 바뀐다 — 그룹 맞추기 · 가져오기 길(REST 하나 · MCP 하나) · visibility 인자 · 콘솔 공유 화면이 없어지고 새 세션이 다시 비공개로 시작한다(맞춘 그룹 칸 · 같은 그룹 공개로 만든 세션 · 가져온 파일과 출처는 남는다 — 옛 코드도 같은 칸을 같은 규칙으로 읽어 그 세션은 같은 그룹에 계속 보인다). 11-30 밤 판(`dist-20261130-221347Z`)을 되돌리면 SP 받기가 키트 2026-11-06 규칙으로 돌아간다(작은 표가 빈 응답에 전부 비활성 · 타입 합침을 모름 — 0029 칸은 남는다, null 칸이라 옛 코드가 그대로 돈다 · SP 서브모듈도 `a6feab5` 로). 11-30 판(`dist-20261130-124051Z`)을 되돌리면 MCP 가 옛 SIF(mcp 1.28.0 — 세션을 쥔다)로 돌아가고 도구 127 → 120 · auto_* · 세션 과제 칸 · 계약 표지가 없어지며 KR-10 판정이 예전 squeue 규칙으로 돌아간다(0027 · 0028 의 칸과 표는 남는다 — null 칸과 새 표라 옛 코드가 그대로 돈다 · server.py 는 1.x 로도 돈다). 11-25 판(`dist-20261125-161932Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬 · 스크립트 · 콘솔만 바뀐다 — ⑥ 이미지 칸이 응답에서 빠지고(원장에 남은 칸은 옛 코드가 읽지 않는다), 판 확정이 다시 글자 그대로 잇고, 레시피를 다시 리포 폴더에 내보내며, stop 이 다시 기다리지 않는다(§1-15). 11-23 판(7판 · `dist-20261123-094507Z`)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 권취 바닥판 · PCM 이 다시 뒤집히고 tied Card 3 정수꼴 · 빈 탭 PART · ale EOS 제목 줄 · 들여 쓴 `*` 줄 나머지(§1-14)가 예전으로 돌아간다. 11-23 아침 판(6판)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — phase_modes swell 판의 고정구 · 맨 위 swell 의 dent 판 · 권취 탭 · PCM 차례 · contact.depth · 나선 판 섹션 33 · 들여 쓴 `*` 줄(§1-13)이 예전으로 돌아간다. 11-22 오후 판을 되돌리면 보고서용 묶음 길(REST 넷 · MCP 셋)이 없어지고(0024 표와 행은 남는다 — 옛 코드는 그 표를 읽지 않는다), 바이너리는 없는 재질 · 세트를 가리키는 battery 덱 · 크기를 보지 않는 인클루드 펼치기 · 자기를 끌어오는 산출로 돌아간다(§1-11).
+- **DynaForge** — 아티팩트: `rclone copy ApptainerImages:KooRemapper/dist/dist-<이전 판>/ ApptainerImages:KooRemapper/dist/latest/`(이번 판 바로 앞은 `dist-20261212-072246Z` — 코드 `71725f3` · 바이너리 `469424ca` · Drive 에는 12-02 밤 · 12-04 · 12-12 · 12-14 넷이 있다) 뒤 `update-all`(또는 `dist-from-drive.sh --restart`). 코드: 이전 커밋으로. 마이그레이션 0015 · 0016 · 0017 은 null 허용 칸 · 유일 제약, 0018 은 새 표 셋과 null 허용 칸 둘, 0019 는 트리거, 0020 은 null 허용 칸 셋(FK 둘 · JSONB 하나), 0021 은 새 표 둘(있던 표는 그대로 · 리포트를 가리키는 FK 는 SET NULL), 0022 는 캠페인 · 런 표의 null 허용 칸 다섯, 0023 은 같은 표의 null 허용 칸 둘, 0024 는 새 표 둘이라 옛 코드가 그대로 돈다 — 되돌리지 않아도 된다(0019 가 지운 「지운 리포트의 선」 은 되살리지 않는다 — 리포트가 없다). 12-14 판(`dist-20261214-115835Z`)을 되돌리면 0030 ~ 0034 는 null 허용 칸 · 기본값 칸 · 색인이라 내리지 않는다(옛 코드가 그대로 돈다 — 옛 코드는 JWT 판 칸을 보지 않는다) · SP 서브모듈도 `f530538` 로 · 바이너리가 `469424ca` 로 돌아가 §1-25 표의 꼴이 다시 rc 0 으로 틀린 덱을 내고 도구는 135 → 130 이다. 이 판의 nginx · postgres SIF 로 띄운 노드는 되돌린 뒤에도 그 둘을 이 판 것(`0176e888` · `24afe060`)으로 둔다 — 앞 판 것은 §1-24 덧붙임 ④ ⑤ 고침 전이다. 11-15 판은 마이그레이션이 없다 — 새 코드가 적은 다리 선 · 끊은 기록을 옛 코드로 읽는 것은 재지 않았다. 11-17 판도 마이그레이션이 없고 새 칸은 응답에만 있다(DB 에 남는 것이 없다) — 되돌리면 겹친 덱을 쓰는 op 이 다시 그 요소가 빠진 덱을 낸다. 11-21 판을 되돌리면 캠페인 길(REST 셋 · MCP 셋)이 없어지고(표 둘과 그 행은 남는다 — 옛 코드를 0021 DB 에 돌려 재지는 않았다 · 표 꼴로 본 것이다) 이번에 고친 조용한 틀림(펼치기의 바꿔 끼운 요소 · 칸이 붙은 덱 · BOM 인클루드에서 지워진 절점 — §1-7)이 돌아온다. 11-21 밤 판을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 덱 · 번들 BOM 이 다시 산출에 실리고 matswap BOM 번들 · ale 재료 파일 · 격자 첫 행의 조용한 틀림과 strain · squeeze 의 빈 산출(§1-8)이 돌아온다. 11-22 판을 되돌리면 캠페인 출처 · 건강 판정 길(REST 넷 · MCP 넷)이 없어지고(0022 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다) 동시 올리기의 500 이 돌아오며, 바이너리는 LONG=Y 덱에 10 칸 카드 · 넘친 음수 번호 · extract_surface 의 정의 안 된 파트로 돌아간다(§1-9 — extract_surface 의 두께 필수 계약도 풀린다). 11-22 낮 판을 되돌리면 추출 완전성 · 삭제 허가 길(REST 셋 · MCP 셋)과 피크 표지가 없어지고(0023 칸과 값은 남는다 — 옛 코드는 그 칸을 읽지 않는다 · 표 꼴로 본 것이다), 바이너리는 쌓인 카드 묶음을 블록째 지우거나 그 번호를 다시 내는 판 · 첫 정의만 보는 `--strict` 겹침으로 돌아간다(§1-10). 11-22 저녁 반영(파이썬만)을 되돌리면 캠페인 분석 · 핫스팟 · 세션 판 길이 없어진다(0025 · 0026 의 칸과 표는 남는다 — 옛 코드는 읽지 않는다). 12-02 밤 판(`dist-20261202-232119Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬만 바뀐다 — set_campaign_settings · get_guide 가 없어지고(도구 130 → 128) 캠페인 설정은 구역 도구로만 바꾼다. 12-02 판(`dist-20261202-075304Z`)을 되돌리면 마이그레이션 없이 바이너리가 `139036f2` 로 돌아간다 — 3D 뷰어 표면은 501(옛 바이너리는 surfmesh 를 모른다)이고, 코드까지 되돌리면 같은 그룹이 작업 결과 · 리포트를 다시 못 보고 뷰어 · 단면 비교 · 부품 찾기 길이 없어진다(저장 폴더 `.cache` 는 남는다 — 지워도 된다). 12-01 판(`dist-20261201-073854Z`)을 되돌리면 마이그레이션 없이 파이썬 · 콘솔만 바뀐다 — 그룹 맞추기 · 가져오기 길(REST 하나 · MCP 하나) · visibility 인자 · 콘솔 공유 화면이 없어지고 새 세션이 다시 비공개로 시작한다(맞춘 그룹 칸 · 같은 그룹 공개로 만든 세션 · 가져온 파일과 출처는 남는다 — 옛 코드도 같은 칸을 같은 규칙으로 읽어 그 세션은 같은 그룹에 계속 보인다). 11-30 밤 판(`dist-20261130-221347Z`)을 되돌리면 SP 받기가 키트 2026-11-06 규칙으로 돌아간다(작은 표가 빈 응답에 전부 비활성 · 타입 합침을 모름 — 0029 칸은 남는다, null 칸이라 옛 코드가 그대로 돈다 · SP 서브모듈도 `a6feab5` 로). 11-30 판(`dist-20261130-124051Z`)을 되돌리면 MCP 가 옛 SIF(mcp 1.28.0 — 세션을 쥔다)로 돌아가고 도구 127 → 120 · auto_* · 세션 과제 칸 · 계약 표지가 없어지며 KR-10 판정이 예전 squeue 규칙으로 돌아간다(0027 · 0028 의 칸과 표는 남는다 — null 칸과 새 표라 옛 코드가 그대로 돈다 · server.py 는 1.x 로도 돈다). 11-25 판(`dist-20261125-161932Z`)을 되돌리면 마이그레이션 · 바이너리 없이 파이썬 · 스크립트 · 콘솔만 바뀐다 — ⑥ 이미지 칸이 응답에서 빠지고(원장에 남은 칸은 옛 코드가 읽지 않는다), 판 확정이 다시 글자 그대로 잇고, 레시피를 다시 리포 폴더에 내보내며, stop 이 다시 기다리지 않는다(§1-15). 11-23 판(7판 · `dist-20261123-094507Z`)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — 권취 바닥판 · PCM 이 다시 뒤집히고 tied Card 3 정수꼴 · 빈 탭 PART · ale EOS 제목 줄 · 들여 쓴 `*` 줄 나머지(§1-14)가 예전으로 돌아간다. 11-23 아침 판(6판)을 되돌리면 마이그레이션 없이 바이너리만 바뀐다 — phase_modes swell 판의 고정구 · 맨 위 swell 의 dent 판 · 권취 탭 · PCM 차례 · contact.depth · 나선 판 섹션 33 · 들여 쓴 `*` 줄(§1-13)이 예전으로 돌아간다. 11-22 오후 판을 되돌리면 보고서용 묶음 길(REST 넷 · MCP 셋)이 없어지고(0024 표와 행은 남는다 — 옛 코드는 그 표를 읽지 않는다), 바이너리는 없는 재질 · 세트를 가리키는 battery 덱 · 크기를 보지 않는 인클루드 펼치기 · 자기를 끌어오는 산출로 돌아간다(§1-11).
 - **KooSlurm** — 그쪽 문서의 되돌리기 절.
 
 ## 9. 남은 사람 결정(참고)
