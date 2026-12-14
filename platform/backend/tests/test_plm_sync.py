@@ -426,7 +426,8 @@ async def test_a_run_that_deferred_nothing_says_nothing_about_it(db, on, monkeyp
     try:
         got = await plm_sync.sync_once(client=_one_task_hub(slug))
         assert got["result"] == "ok", got
-        assert not [n for n in got.get("notes") or [] if "미뤘다" in n], got.get("notes")
+        # 미룸 알림 줄은 「…미뤘습니다」(콘솔 말투 고침 0290b658 — 「미뤘다」 를 찾으면 늘 초록인 빈 단정이었다 · 검토 rvcux11 T-a)
+        assert not [n for n in got.get("notes") or [] if "미뤘습니다" in n], got.get("notes")
     finally:
         await _forget(db, slug, got, mark)
 
