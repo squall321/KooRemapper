@@ -593,6 +593,17 @@
     (conftest svg_download_button — blob 링크 없음 · 눌러 받은 이름 · svg 내용 · 누를 때 지은 주소 하나가 octet-stream 이고 거둬졌으며 콘솔 fetch 도
     실패). 대응표 ui_coverage.json note 셋(구면 지도 · 자리 지도 · mesh_section_figure)에 「SVG 내려받기」 단추.
   - 같은 꼴 사본(고치지 않음) — endpoints.downloadJobDiagnostics(바로 거둠) · SphereGlobe3D 의 3D PNG(2 초 뒤 거둠)도 링크 누르기로 받는다.
+- 콘솔 검토 11차 고침(12-14 — 통합 integrate-1213 위 검토의 콘솔 몫 · 다시 검토하지 않고 관문으로만 잰다)
+  - D1(Q-a 결과에 못 미침) — BlobImg 가 onError 에서도 바로 거둔다. 그리지 못한 Blob(XHTML 뿌리)의 주소가 살아 새 탭에서 콘솔 원천 문서로 열려
+    스크립트가 토큰을 읽었다(두 브라우저). e2e test_section_figure_failed(검토 탐침 test_rv11_failed_img 를 옮김 — XHTML 뿌리 · 스크립트 든
+    SVG · 깨진 XML 셋 다 거둠 · 새 탭 ERR_FILE_NOT_FOUND · 토큰 표지 없음) · vitest onError 항 · conftest blob_img_revoked(drawn=False).
+  - D2(Q-c 경합 갈래) — 받기(openHtml)가 오류 상자 뒤에서 끝나 주소가 다시 서면 1 초 뒤 거둬져 「다시 시도」 에 빈 틀이 붙었다. 비우는 효과의
+    의존을 [frameDropped, htmlUrl] 로 두고 frameDropped && htmlUrl 이면 비운다. e2e test_report_frame_after_error 둘째 항(검토 탐침
+    test_rv11_qc_race 를 옮김 — 받기를 붙잡아 두고 질의 실패 → 받기 끝 → 다시 시도 뒤 틀 0 · 다시 누르면 그려짐).
+  - D4(결정 12-14 「ReportPage 에서 리포트마다 본문 부품을 새로 붙이게(`key={r.id}`) 하고, 재현 탐침을 e2e 로 옮긴다.」) — 리포트 화면이 같은
+    세션의 캐시된 다른 리포트로 옮겨도 본문을 그대로 두어 앞 리포트의 원본 틀이 남았다(크로미움). e2e test_report_page_switch(검토 탐침
+    test_rv11_report_switch 를 옮김 — A 원본을 연 뒤 B 로 돌아가면 틀 0 · 다시 누르면 B 원본).
+  - 통합 일꾼 몫(이 가지에서 안 함) — core argbuild 해요체 글 넷 · test_plm_sync 빈 부정 단정.
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·

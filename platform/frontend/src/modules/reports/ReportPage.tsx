@@ -50,7 +50,10 @@ export function ReportPage() {
       {session.isLoading ? <Spinner /> : (
         <Card className="overflow-hidden">
           <PanelBoundary name="리포트" resetKey={r.id}>
-            <ReportBody sessionId={r.session_id} reportId={r.id} files={session.data?.files ?? []} readOnly={readOnly}
+            {/* 리포트마다 본문을 새로 붙인다(key) — 캐시에 든 같은 세션의 다른 리포트로 옮기면 본문이 떨어지지 않아 앞 리포트의 원본 틀 · 주소
+                상태가 남았다(콘솔 검토 11차 D4 · 사용자 결정 12-14 「ReportPage 에서 리포트마다 본문 부품을 새로 붙이게(`key={r.id}`) 하고, 재현
+                탐침을 e2e 로 옮긴다.」) */}
+            <ReportBody key={r.id} sessionId={r.session_id} reportId={r.id} files={session.data?.files ?? []} readOnly={readOnly}
                         tab={sp.get('tab')} onTab={(t) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }) }} />
           </PanelBoundary>
         </Card>

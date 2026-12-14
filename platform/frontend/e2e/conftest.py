@@ -122,11 +122,16 @@ def open_as(stack, browser, request):
     assert not errors, f"페이지에서 잡히지 않은 오류 — {errors}"
 
 
-def blob_img_revoked(page: Page, img) -> str:
+def blob_img_revoked(page: Page, img, drawn: bool = True) -> str:
     """그림 blob 은 그려진 뒤 바로 거둔다(사용자 결정 12-13 Q-a · 콘솔 BlobImg) — 그림이 그려졌고(naturalWidth) 그 주소는 곧 거둬지며(콘솔 문서의
-    fetch 실패) 새 탭에 열면 ERR_FILE_NOT_FOUND 인지 잰다. 살아 있는 같은 원천 blob 주소는 새 탭에서 SVG 가 콘솔 원천의 문서로 열린다. 그 주소를 돌려준다."""
-    expect(img).to_be_visible()
-    page.wait_for_function("el => el.complete && el.naturalWidth > 0", arg=img.element_handle())
+    fetch 실패) 새 탭에 열면 ERR_FILE_NOT_FOUND 인지 잰다. 살아 있는 같은 원천 blob 주소는 새 탭에서 SVG 가 콘솔 원천의 문서로 열린다. 그 주소를 돌려준다.
+    drawn=False 는 그리지 못한 그림(onError — naturalWidth 0)도 주소를 바로 거두는지 잰다(콘솔 검토 11차 D1)."""
+    if drawn:
+        expect(img).to_be_visible()
+        page.wait_for_function("el => el.complete && el.naturalWidth > 0", arg=img.element_handle())
+    else:
+        expect(img).to_have_count(1)
+        page.wait_for_function("el => el.complete && el.naturalWidth === 0", arg=img.element_handle())
     src = img.get_attribute("src") or ""
     assert src.startswith("blob:"), src
     alive = "alive"

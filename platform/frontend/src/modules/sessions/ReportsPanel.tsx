@@ -245,9 +245,10 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
   }, [htmlUrl])
   // 틀이 떨어지는 갈래(아래 — 리포트 질의 실패면 본문이 오류 상자로 바뀌어 틀이 빠진다)에서는 리포트 주소를 비운다. 주소는 붙인 직후 거뒀으므로
   // 「다시 시도」 로 본문이 돌아올 때 같은 주소로 틀을 다시 붙이면 빈 틀(chrome-error)이었다 — 비워 두면 「원본 리포트 보기」 를 다시 눌러 새로
-  // 연다(콘솔 검토 10차 D3 · 사용자 결정 12-13 Q-c 「틀이 떨어지는 갈래에서 리포트 주소를 비워, 다시 누르면 새로 열리게 한다.」)
+  // 연다(콘솔 검토 10차 D3 · 사용자 결정 12-13 Q-c 「틀이 떨어지는 갈래에서 리포트 주소를 비워, 다시 누르면 새로 열리게 한다.」). 받기(openHtml)가
+  // 오류 상자 뒤에서 끝나 주소가 다시 서는 갈래도 비운다 — 그 주소는 1 초 뒤 거둬져 「다시 시도」 에 빈 틀로 붙었다(콘솔 검토 11차 D2)
   const frameDropped = report.isError || !report.data
-  useEffect(() => { if (frameDropped) setHtmlUrl(null) }, [frameDropped])
+  useEffect(() => { if (frameDropped && htmlUrl) setHtmlUrl(null) }, [frameDropped, htmlUrl])
   // 원본 보기 — 실패(없는 파일 · 권한 · 끊김)를 화면에 말한다(예전엔 조용히 아무것도 안 열렸다)
   const openHtml = async (fileId: number) => {
     setHtmlErr(null)

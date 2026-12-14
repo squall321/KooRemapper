@@ -1,4 +1,4 @@
-// BlobImg 시험 — 그림이 그려지면(onLoad) blob 주소를 바로 거두고, 다시 붙으면 같은 Blob 에서 주소를 새로 짓는다(거둔 주소를 다시 쓰지 않는다 · 사용자 결정 12-13 Q-a)
+// BlobImg 시험 — 그림이 그려지거나(onLoad) 그리지 못하면(onError) blob 주소를 바로 거두고, 다시 붙으면 같은 Blob 에서 주소를 새로 짓는다(거둔 주소를 다시 쓰지 않는다 · 사용자 결정 12-13 Q-a · 콘솔 검토 11차 D1)
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BlobImg } from './BlobImg'
@@ -24,6 +24,12 @@ describe('BlobImg', () => {
     expect(img.getAttribute('src')).toBe('blob:e2e/1')
     expect(revoked).toEqual([])
     fireEvent.load(img)
+    expect(revoked).toEqual(['blob:e2e/1'])
+  })
+
+  it('그리지 못해도(onError) 주소를 바로 거둔다 — 살아 있으면 새 탭에서 콘솔 원천의 문서로 열린다(콘솔 검토 11차 D1)', () => {
+    render(<BlobImg blob={new Blob(['<html xmlns="http://www.w3.org/1999/xhtml"/>'], { type: 'image/svg+xml' })} alt="그림" />)
+    fireEvent.error(screen.getByRole('img', { name: '그림' }))
     expect(revoked).toEqual(['blob:e2e/1'])
   })
 
