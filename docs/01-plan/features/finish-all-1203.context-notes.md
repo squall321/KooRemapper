@@ -581,3 +581,23 @@
   1839 = 8133dc6f 의 1780 + D-1 15 · D-3 7 · Z3 되돌림 37). 거울(SP 9ba5602) 시험장 · 규칙 · 층 2 · 정의 · 보호 312(건너뜀 0) · MCP 계약 다섯 파일
   47(주 체크아웃의 MCP venv · mcp.sif 를 거울에 잠깐 이음) · 받기 500 겹치기 나쁨 0 · 반쪽 0 · 다음 반영 뒤 옛 key 에 남음 1 · 다리 300 나쁨 0 ·
   반쪽 0 · 남음 4(RVQ3 짧은 창의 흔들림 — 앞 판 1 ~ 6). 탐침 — D-721 끝 판 = NOZ3(74 칸) · SF = 행마다 판(16) · py8 = OLD(37).
+- 검토 rvpy11 F1(이 줄과 같은 커밋 · 주 세션 지시 12-14 「`_wrote` 가 keys 가 비면 곧바로 돌아가고, `_this_transaction` 도 트랜잭션이 없으면 버릴
+  dict 를 돌려준다(둘 다)」) — key 없는 행만 든 묶음에서 save_rows 끝의 `_wrote` → `_this_transaction` 이 쪽 사이 커밋 뒤(SQL 을 아직 안 낸
+  트랜잭션)에서 `weakref.ref(None)` TypeError 를 내 받기 전체가 failed 였다(D-1 38a97df7 의 퇴행 · 허브 스키마는 key 가 필수라 실제로는 안 오는
+  무른 입력). 시험 test_a_page_of_keyless_rows_needs_no_transaction · test_a_real_receive_with_a_keyless_row_is_not_stopped — 시작 판 2 빨강 →
+  초록 · 변이 2/3(둘 다 걷음 · 트랜잭션 막이만 걷음 — 일찍 돌아가기만 걷으면 막이가 받아 등가 · 지시대로 둘 다 둔 겹친 막이).
+- 검토 rvpy11 시험 구멍(이 줄과 같은 커밋 · 주 세션 지시 12-14) — 탐침을 리포 시험으로 옮겼다. 타입
+  갈래(test_rule5_a_key_matched_by_another_type_is_not_an_earlier_cover) · 같은 트랜잭션에서 B 행을 맞춘 뒤 · 굳기 전에 정한
+  판(test_the_same_transaction_restamps_what_was_decided_after_the_rename_row[산 · 무덤 · 숨김]) · 굳은 때 차례
+  사슬(test_a_real_receive_moves_the_key_vacated_in_the_reuse_page_before_the_rename_onto_it) — 지금 판 초록 · 검토 변이 d1_any_type ·
+  d1_same_txn_counts · d1_settle_before_restamp 3/3 빨강. 실패한 커밋 — 굳기 바로 앞에 덧붙인 기록은 COMMIT 이 깨져도 남는다(같은 세션으로 받기를
+  이으면 뒤 트랜잭션이 앞선 덮음으로 쓴다). 「커밋이 실패하면 기록을 걷는다」 는 굳은 뒤로 기록을 미루는 듣개가 더 드는 넓은 고침이라 고르지 않고,
+  운영 길(sync_once)이 쪽 사이 커밋이 깨지면 failed 로 멈추고 뒤 쪽을 받지 않으며 세션을 버린다는 것을
+  박았다(test_a_failed_commit_between_pages_stops_the_receive_before_its_record_is_used). 보호 꼴 다리 시험에 전제 단언(첫 받기에서 규칙 10 이 Q-3
+  → B 를 건너뜀 — skipped_gone 1)을 더했다.
+- D-1r(이 줄과 같은 커밋 · 결정 12-14 「동작은 두고 「다시 시작 앞에 굳은 다시 쓴 A 는 기록에서 빠져 다시 받은 쪽이 굳은 때로 찍힌다 — 그사이 정한
+  판은 B 로 간다(봉투로 못 가름)」 를 노트 · 키트 알림 글에 한계로 적는다.」) — D-1 에서 정한 것 ① 대로 받기의 굳은 기록은 커서를 잃거나 reset
+  으로 다시 시작할 때 새로 열린다(앞 판에서 원래 것 자신을 맞춘 때가 섞이지 않게). 그 대가로 [다시 쓴 A] | 커서 잃음 → 처음부터 [다시 쓴 A] |
+  [B(옛 A)] 에서 첫 쪽이 굳은 뒤(남의 눈엔 거울이 이미 다시 쓴 A) 정한 판도 B 로 간다 — 결정 D-1 문장(앞선 트랜잭션이 굳은 때)과 갈리는 알려진
+  한계다(W3 의 synced_at 판 8133dc6f 도 같은 꼴 — 적대 검토 rvpy11). 시험
+  test_known_limit_a_reuse_settled_before_a_restart_is_stamped_when_received_again[1 · 2](둘 다 B). 글 — 키트 알림 글 §7 · 작성일.
