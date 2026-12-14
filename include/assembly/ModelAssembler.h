@@ -104,6 +104,8 @@ public:
     // ★F4-1(사용자 결정 2026-12-09) — 솔리드 차수 올림(hex20 · tet10 · elform 16 · 17 · 23)이 섹션을 그 꼴의 2차 ELFORM 으로 바꿀 파트(pids)에
     //   그 꼴이 아닌 솔리드(hexTarget 이면 사면체 · 오면체, 아니면 육면체 · 오면체 — 앞 op 이 더한 것 포함 · 두께 셸 뺌)가 남으면 errorMessage_ · true
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
+    // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
+    bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems);
     // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
     bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID

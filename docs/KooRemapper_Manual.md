@@ -2468,6 +2468,13 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 남았습니다(종료 코드 0 · strict 경고 없음 — 말뭉치에서 산출이 바뀌는 덱은 저장소 1 · `/data` 3). 솔버가 2차 섹션 아래 1차 카드를 어떻게 읽는지는 재지 못했습니다
 (라이선스 만료). 회귀 `test_convert_mixed_shapes.py`(X · Y · 15 항).
 
+### 정의되지 않은 절점 (2026-12-14 · 11차 검토 D2)
+
+대상 요소가 덱에 정의되지 않은 절점을 가리키면(인클루드 조각 덱 · 펼치지 않은 인클루드에만 있는 절점) 중간절점의 자리를 짐작하지 않고 종료
+코드 1 입니다 — `[ERROR] hex20: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 · 요소 2) — 새 절점의 자리를 짐작하지 않는다. …`
+(tet10 · quad8 · tria6 · elform 올림도 — §39 「정의되지 않은 절점」). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전
+판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
+
 ---
 
 ## 17. refine — 메시 세분화
@@ -2519,6 +2526,11 @@ ratio: 2                 # 2 또는 3
 자식은 부모의 국소 절점 차례를 받아 두께 방향(N1-N4 → N5-N8)이 부모와 같고 두께는 1/2 · 1/3 입니다(두께 셸을 두께 방향으로 겹쳐 쌓는
 꼴). assemble 의 `split` 도 같습니다. 이 전 판은 자식을 `*ELEMENT_SOLID` 로 써 두께 셸 파트(`*SECTION_TSHELL`)에 솔리드 요소가 섞인 덱을
 냈습니다(종료 코드 0). 회귀 `test_tshell_card_defects.py` R-3 · R-4.
+
+**정의되지 않은 절점**(2026-12-14 · 11차 검토 D2) — 대상 요소가 덱에 정의되지 않은 절점을 가리키면 자식 절점의 자리를 짐작하지 않고 종료 코드
+1 입니다(`refine: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …` · 출력 없음 — assemble 의 split · convert · elform
+올림도 같다 · §39). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전 판은 원점 좌표의 자식 절점을 지어 종료 코드 0
+이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
 
 ---
 
@@ -2626,6 +2638,9 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
 고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
 `test_order_change_defects.py` O-4 ~ O-7.
+
+올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
+N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
 
 ---
 
@@ -4528,6 +4543,16 @@ operations:
   덱을 종료 코드 0 으로 냈습니다(되읽기 `info --strict` 종료 코드 1). 실물 assemble 설정 194 에 새로 막힌 것은 없고, 덱 말뭉치(저장소 339 · `/data`
   554)에 `split`(divisions 2)을 돌리면 29 덱이 새로 종료 코드 1(초기 응력 `*INITIAL_STRESS_SOLID` 28 — 26 은 인클루드의 dynain · 초기 변형률 1)
   이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 19 항 — Q-14 는 결정 Q1 밖의 보수 규칙).
+- **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
+  대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
+  않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·
+  요소 2) — 새 절점의 자리를 짐작하지 않는다. 절점이 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리고, 절점이 다른 파일에 있는 조각
+  덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — 출력 파일을 쓰지 않았습니다 ``. 펼치지 않은 인클루드의
+  `*NODE` 는 읽지 않으므로 주 덱 요소의 절점이 인클루드에만 있어도 같습니다(`flatten_includes: true` 면 지나간다). 이 전 판은 split 이 미초기화
+  좌표(실행마다 다름 — 자동 방향만 `split: cannot read node N` 으로 종료 코드 1)를, 나머지는 원점 좌표의 새 절점을 지어 종료 코드 0 이었습니다
+  (조각 덱 `examples/extract-parts/part2_include.k`). 덱 말뭉치(저장소 339 · `/data` 554)에 split · refine · hex20 · tet10 · quad8 · tria6 · elform
+  (1 · 16 · 23 · 24 · fully_integrated_shell)을 돌리면 새로 막히는 것은 그 조각 덱 하나의 refine · hex20 · refine → split 뿐이고(split 은 자동
+  방향이라 예전에도 종료 코드 1 — 글만 바뀐다), 실물 assemble 설정 194 의 종료 코드 · 산출은 같습니다. 회귀 `test_undefined_nodes_ops.py`(U · 74 항).
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·

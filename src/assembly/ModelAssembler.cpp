@@ -8751,6 +8751,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             return true;
         }
         if (mixedSolidRefused(convertWho, targetParts, false)) return false;   // 꼴이 섞인 파트(F4-1)
+        {   // 정의되지 않은 절점(11차 검토 D2 — 예전엔 원점 좌표의 중간절점)
+            std::vector<std::pair<int, std::vector<int>>> chk;
+            for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
+            if (undefinedNodesRefused(convertWho, chk)) return false;
+        }
         for (const auto& [eid, elem] : targets) {
             int n1=elem->nodeIds[0], n2=elem->nodeIds[1], n3=elem->nodeIds[2], n4=elem->nodeIds[3];
             tet10Elements_[eid] = {n1, n2, n3, n4,
@@ -8804,6 +8809,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             return true;
         }
         if (mixedSolidRefused(convertWho, targetParts, true)) return false;    // 꼴이 섞인 파트(F4-1)
+        {   // 정의되지 않은 절점(11차 검토 D2 — 예전엔 원점 좌표의 중간절점)
+            std::vector<std::pair<int, std::vector<int>>> chk;
+            for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 8)});
+            if (undefinedNodesRefused(convertWho, chk)) return false;
+        }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
             // LS-DYNA HEX20 mid-edge node convention:
@@ -8877,6 +8887,12 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             infoMessages.push_back("  " + tag + ": no " + (quadFirst ? "QUAD4" : "TRIA3") + " elements found" +
                 partNote + alreadyNote);
             return true;
+        }
+        {   // 정의되지 않은 절점(11차 검토 D2 — 예전엔 원점 좌표의 중간절점)
+            std::vector<std::pair<int, std::vector<int>>> chk;
+            for (const auto* v : {&quads, &tris})
+                for (const auto& [eid, elem] : *v) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
+            if (undefinedNodesRefused(convertWho, chk)) return false;
         }
         for (const auto& [eid, elem] : quads) {
             const auto& n = elem->nodeIds;
@@ -9385,6 +9401,12 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             if (op.ratio == 3) continue; // TET4 1:3 not supported
             tetTargets.push_back({eid, &elem});
         }
+    }
+    {   // 대상 요소가 정의되지 않은 절점을 가리키면 rc 1(11차 검토 D2 — 예전엔 원점 좌표의 새 절점)
+        std::vector<std::pair<int, std::vector<int>>> chk;
+        for (const auto* v : {&quadTargets, &triTargets, &hexTargets, &tetTargets})
+            for (const auto& t : *v) chk.push_back({t.eid, std::vector<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end())});
+        if (undefinedNodesRefused("refine", chk)) return false;
     }
 
     int totalRefined = 0;
@@ -12841,6 +12863,30 @@ bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
         return true;
     }
     return false;
+}
+
+// ★대상 요소가 정의되지 않은 절점을 가리키면 rc 1(2026-12-14 · 11차 검토 D2) — 지금 자리(curNodePos — 더한 절점 · 앞 op 이 옮긴 절점 · 원 자리)로
+//   못 찾는 절점이면 새 절점(중간절점 · 자식)의 자리를 짐작할 수 없다. 예전엔 split 이 미초기화 좌표(실행마다 다름)를, refine · hex20(tet10 ·
+//   quad8 · tria6 · elform 올림도)이 원점 좌표의 새 절점을 지어 rc 0 이었다(절점이 다른 파일에 있는 인클루드 조각 덱 —
+//   examples/extract-parts/part2_include.k). 주 덱 요소의 절점이 인클루드에만 있어도 같다 — 펼치지 않으면 인클루드의 *NODE 는 읽지 않는다
+//   (flatten_includes: true 면 펼친 주 덱이라 지나간다)
+bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems) {
+    std::set<int> missing;
+    int firstNode = 0, firstEid = 0;
+    for (const auto& [eid, nids] : elems)
+        for (int nid : nids) {
+            if (nid <= 0) continue;
+            Vector3D p;
+            if (curNodePos(nid, p)) continue;
+            if (missing.empty()) { firstNode = nid; firstEid = eid; }
+            missing.insert(nid);
+        }
+    if (missing.empty()) return false;
+    errorMessage_ = opName + ": 대상 요소가 정의되지 않은 절점 " + std::to_string(missing.size()) + " 개를 가리킨다(첫째 절점 " +
+                    std::to_string(firstNode) + " · 요소 " + std::to_string(firstEid) + ") — 새 절점의 자리를 짐작하지 않는다. 절점이 인클루드 안에 "
+                    "있으면 `flatten_includes: true` 로 펼쳐 돌리고, 절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 "
+                    "`flatten_includes: true` 로 돌려라 — 출력 파일을 쓰지 않았습니다";
+    return true;
 }
 
 Vector3D ModelAssembler::getNodePosition(int nid) const {
@@ -22569,6 +22615,11 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     if (targets.empty()) {
         infoMessages.push_back("  split: no target HEX8/PENTA6 elements found");
         return true;
+    }
+    {   // 대상 요소가 정의되지 않은 절점을 가리키면 rc 1(11차 검토 D2 — 예전엔 미초기화 좌표의 자식 절점 · 실행마다 달랐다)
+        std::vector<std::pair<int, std::vector<int>>> chk;
+        for (const auto& t : targets) chk.push_back({t.eid, std::vector<int>(t.nids.begin(), t.nids.end())});
+        if (undefinedNodesRefused("split", chk)) return false;
     }
 
     // ── 2. Build node position lookup ───────────────────────
