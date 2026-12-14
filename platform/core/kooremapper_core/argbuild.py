@@ -165,6 +165,23 @@ def _drop_none(value: Any) -> Any:
     return value
 
 
+_EXACT_INT = 2 ** 53   # 이보다 작은 크기의 실수만 정수로 정확히 나타난다(배정도 가수 53 비트)
+
+
+def _whole_floats_as_int(value: Any) -> Any:
+    """소수부가 0 인 실수를 정수로 바꾼다 — 중첩 dict · 목록 안 값까지(사용자 결정 2026-12-14 「플랫폼(argbuild)이 소수부가 0 인 실수를 정수로
+    써서 넘긴다(None 빼기와 같은 자리 · 실수 칸은 `2` 를 받으므로 뜻이 같다) — 바이너리 규칙과 사람이 쓴 YAML 의 `1.5` rc 1 은 그대로」).
+    잡 인자(JSONB)나 MCP 손님이 정수 칸에 2.0 을 실어 오면 예전엔 `2.0` 으로 써서 바이너리의 정수 칸 엄격 읽기가 rc 1 로 막았다.
+    bool · 소수부가 있는 실수 · 정수로 정확히 나타나지 않는 큰 값(|x| ≥ 2^53) · NaN · inf 는 그대로 둔다."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and abs(value) < _EXACT_INT else value   # NaN · inf 는 is_integer() 가 거짓
+    if isinstance(value, dict):
+        return {k: _whole_floats_as_int(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_whole_floats_as_int(v) for v in value]
+    return value
+
+
 def _set_dotted(d: dict, dotted: str, value: Any) -> None:
     keys = dotted.split(".")
     cur = d
@@ -186,7 +203,8 @@ def build_command(op: str, args: dict, work_dir: Path,
 
     # 값이 None 인 인자는 주지 않은 것과 같다(사용자 결정 2026-12-13) — 검증 앞에서 빼므로 필수 인자면 「빠졌다」 로 거절되고, 선택 인자면
     # 플래그 · 위치 인자 · YAML 칸 어디에도 쓰이지 않는다. 그 안의 dict 칸도 같다(_drop_none — 목록 항목의 None 은 그대로).
-    args = _drop_none(args)
+    # 같은 자리에서 소수부가 0 인 실수(2.0)를 정수로 바꾼다(_whole_floats_as_int — 사용자 결정 2026-12-14 U1).
+    args = _whole_floats_as_int(_drop_none(args))
 
     # Validate against the op's JSON Schema first.
     errs = catalog.validate_args(op, args)

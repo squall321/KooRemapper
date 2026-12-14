@@ -342,3 +342,68 @@ def test_none_wrap_runs_like_the_key_left_out(key):
         got.append((p.returncode, said[-1:], out.read_bytes() if out.exists() else None))
     assert got[0] == got[1], (got[0][:2], got[1][:2])
     assert got[0][0] == (0 if key == "center" else 1), got[0][:2]
+
+
+# ── 소수부가 0 인 실수(사용자 결정 2026-12-14 U1 「플랫폼(argbuild)이 소수부가 0 인 실수를 정수로 써서 넘긴다(None 빼기와 같은 자리 · 실수 칸은
+#    `2` 를 받으므로 뜻이 같다) — 바이너리 규칙과 사람이 쓴 YAML 의 `1.5` rc 1 은 그대로」) — 예전엔 정수 칸의 2.0 을 `2.0` 으로 써서 바이너리의
+#    정수 칸 엄격 읽기가 rc 1 로 막았다(검토 rvcpp11 — 카탈로그 예제의 정수 칸을 실수로 바꾸면 열하나 op 이 rc 1). ──────────────────────────
+
+def test_whole_float_structured_top_level_is_written_as_an_int():
+    """구조형(relax) — level 2.0 은 `level: 2`, 소수부가 있는 실수는 그대로."""
+    wd = _wd()
+    b = build_command("relax", {"model": "m.k", "output": "r.k", "level": 2.0, "drterm": 100.5, "endtime": 1.0}, wd)
+    assert b.error is None, b.error
+    text = (wd / "config.yaml").read_text()
+    assert "level: 2\n" in text and "drterm: 100.5\n" in text and "endtime: 1\n" in text, text
+
+
+def test_whole_float_nested_dict_and_list_values_and_what_is_left_alone():
+    """중첩 dict · 목록 안 값까지 바꾸고, bool · 소수부가 있는 실수 · 2^53 넘는 큰 값 · NaN · inf 는 그대로."""
+    wd = _wd()
+    config = {"base_model": "x.k", "output": "r", "verbose": True, "big": 1e20, "nan": float("nan"), "inf": float("-inf"),
+              "operations": [{"type": "bend", "target_pid": [1.0, 2.0], "radius": 12.5, "angle": -90.0}]}
+    b = build_command("assemble", {"config": config}, wd)
+    assert b.error is None, b.error
+    text = (wd / "config.yaml").read_text()
+    assert "target_pid: [1, 2]\n" in text and "radius: 12.5\n" in text and "angle: -90\n" in text, text
+    assert "verbose: true\n" in text and "big: 1.0e+20\n" in text and "nan: .nan\n" in text and "inf: -.inf\n" in text, text
+
+
+def test_whole_float_flags_are_written_as_ints():
+    """위치형 op 의 플래그 값도 같다(prestress --E 210000.0 → 210000)."""
+    given = {"ref_mesh": "r.k", "def_mesh": "d.k", "output": "o.dynain", "E": 210000, "strain": "green"}
+    b = build_command("prestress", {**given, "E": 210000.0}, _wd())
+    assert b.error is None, b.error
+    assert b.argv == build_command("prestress", given, _wd()).argv
+
+
+def _ints_to_floats(o):
+    if isinstance(o, dict):
+        return {k: _ints_to_floats(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_ints_to_floats(v) for v in o]
+    return float(o) if isinstance(o, int) and not isinstance(o, bool) else o
+
+
+def test_whole_float_every_catalog_example_builds_the_same_command():
+    """카탈로그 예제 전수 — 인자의 정수를 모두 실수로 바꾼 변형이 원래 예제와 같은 argv · 같은 설정 파일을 낸다(그러면 바이너리 동작도 같다 —
+    바이너리로 재는 쪽은 회귀 tools/regress/test_argbuild_whole_floats.py)."""
+    from app.runner import catalog
+
+    changed = []
+    for op in catalog.operation_names():
+        entry = catalog.get_operation(op)
+        args = (entry.get("example") or {}).get("args")
+        if entry.get("invocation") == "external" or not isinstance(args, dict):
+            continue
+        floats = _ints_to_floats(args)
+        if floats == args and repr(floats) == repr(args):
+            continue
+        got = []
+        for a in (args, floats):
+            wd = _wd()
+            b = build_command(op, a, wd)
+            got.append((b.error, [t.replace(str(wd), "<WD>") for t in b.argv], b.written_files))
+        changed.append(op)
+        assert got[0] == got[1], (op, got[0][:2], got[1][:2])
+    assert len(changed) >= 11, changed
