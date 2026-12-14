@@ -593,6 +593,10 @@
     (conftest svg_download_button — blob 링크 없음 · 눌러 받은 이름 · svg 내용 · 누를 때 지은 주소 하나가 octet-stream 이고 거둬졌으며 콘솔 fetch 도
     실패). 대응표 ui_coverage.json note 셋(구면 지도 · 자리 지도 · mesh_section_figure)에 「SVG 내려받기」 단추.
   - 같은 꼴 사본(고치지 않음) — endpoints.downloadJobDiagnostics(바로 거둠) · SphereGlobe3D 의 3D PNG(2 초 뒤 거둠)도 링크 누르기로 받는다.
+- 콘솔 검토 11차 고침(12-14 — 통합 integrate-1213 위 검토의 콘솔 몫 · 다시 검토하지 않고 관문으로만 잰다)
+  - D1(Q-a 결과에 못 미침) — BlobImg 가 onError 에서도 바로 거둔다. 그리지 못한 Blob(XHTML 뿌리)의 주소가 살아 새 탭에서 콘솔 원천 문서로 열려
+    스크립트가 토큰을 읽었다(두 브라우저). e2e test_section_figure_failed(검토 탐침 test_rv11_failed_img 를 옮김 — XHTML 뿌리 · 스크립트 든
+    SVG · 깨진 XML 셋 다 거둠 · 새 탭 ERR_FILE_NOT_FOUND · 토큰 표지 없음) · vitest onError 항 · conftest blob_img_revoked(drawn=False).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
