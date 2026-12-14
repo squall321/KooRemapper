@@ -4,7 +4,8 @@
 - 규칙은 한 벌이다 — `platform/frontend/src/tone.rules.json`(끝맺음 정규식 · 거를 목록 · 표본 표 · 서술 꼴 지시 막기). 콘솔 말투 시험
   (`platform/frontend/src/tone.test.ts`)과 이 시험이 같은 파일을 읽고 같은 표본 표를 돌린다 — 두 정규식 엔진(JS · 파이썬)이 같은 답을 내야
   초록이다.
-- 재는 글 — `app/**/*.py` 의 한글이 든 글자열 상수 모두(f-string 은 조각마다)와 MCP 서버(`platform/mcp_server/server.py` ·
+- 재는 글 — `app/**/*.py` · `platform/core/kooremapper_core/*.py`(argbuild 의 카드 직렬화 거절 글이 잡의 error_summary 로 실려 콘솔 실패
+  진단 · MCP get_job 에 그대로 뜬다 — 검토 rvcux11 · 12-14)의 한글이 든 글자열 상수 모두(f-string 은 조각마다)와 MCP 서버(`platform/mcp_server/server.py` ·
   `figure_png.py`)의 함수 몸 안 글(get_guide 의 next · 도구 결과의 note · hint · 오류 — 사용자 결정 12-05 밤 Q1). 콘솔은 실패 봉투의
   message · errors 와 응답의 note · detail · why 따위를 글자 그대로 띄운다. MCP 서버의 모듈 수준 글(도구 설명 · 출력 칸 설명)과 docstring ·
   Field 설명은 LLM 이 읽는 문서라 재지 않는다.
@@ -25,6 +26,7 @@ RULES_FILE = ROOT / "platform" / "frontend" / "src" / "tone.rules.json"
 APP = ROOT / "platform" / "backend" / "app"
 MCP_DIR = ROOT / "platform" / "mcp_server"
 MCP_FILES = ("server.py", "figure_png.py")
+CORE = ROOT / "platform" / "core" / "kooremapper_core"
 
 TONE = json.loads(RULES_FILE.read_text(encoding="utf-8"))
 HANGUL = re.compile(r"[가-힣]")
@@ -134,13 +136,19 @@ def texts_of(tree: ast.AST, *, functions_only: bool = False) -> tuple[list[tuple
 
 
 def server_texts() -> tuple[list[tuple[str, int, str]], dict[str, int], int]:
-    """재는 글 모두 [(자리, 줄, 글)] · 구조로 거른 수 · 읽은 app 파일 수. 자리는 app 기준 경로, MCP 서버는 `mcp_server/<파일>`."""
+    """재는 글 모두 [(자리, 줄, 글)] · 구조로 거른 수 · 읽은 app 파일 수. 자리는 app 기준 경로, MCP 서버는 `mcp_server/<파일>`,
+    platform/core 는 `core/<파일>`."""
     out: list[tuple[str, int, str]] = []
     skipped: dict[str, int] = {}
     files = sorted(APP.rglob("*.py"))
     for path in files:
         kept, skip = texts_of(ast.parse(path.read_text(encoding="utf-8")))
         out += [(path.relative_to(APP).as_posix(), line, text) for line, text in kept]
+        for k, v in skip.items():
+            skipped[k] = skipped.get(k, 0) + v
+    for path in sorted(CORE.rglob("*.py")):                # app 과 같은 꼴 — 모든 글자열(구조로 거르기는 같다)
+        kept, skip = texts_of(ast.parse(path.read_text(encoding="utf-8")))
+        out += [(f"core/{path.relative_to(CORE).as_posix()}", line, text) for line, text in kept]
         for k, v in skip.items():
             skipped[k] = skipped.get(k, 0) + v
     for name in MCP_FILES:
@@ -222,6 +230,7 @@ def test_server_texts_are_hapsyo():
     assert len(texts) > 1300
     assert sum(1 for at, _, _ in texts if at == "mcp_server/server.py") > 80
     assert sum(1 for at, _, _ in texts if at == "mcp_server/figure_png.py") >= 5
+    assert sum(1 for at, _, _ in texts if at == "core/argbuild.py") >= 5
     assert set(skipped) <= {"docstring", "혼자 선 글자열", "로그", "설명 인자"}, skipped
     bad, used = _problems()
     assert not bad, "합쇼체로 고친다(설명 「-습니다」 · 지시 「-십시오」 — 그대로 둬야 하는 글이면 KEPT 에 까닭과 함께)\n" + "\n".join(bad)

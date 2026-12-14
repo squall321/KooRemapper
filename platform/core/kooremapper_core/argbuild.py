@@ -98,28 +98,28 @@ def _check_block_card(text: str) -> None:
             # 탭을 펴면 탭 폭 가정(8? 4?)에 따라 뒤 칸이 밀린다 → RO 가 사라지는 식으로 조용히 틀린다.
             raise CardSerializationError(
                 f"material_card line {i} contains a TAB — "
-                "LS-DYNA 고정폭 카드는 공백으로 칸을 맞춰 주세요"
+                "LS-DYNA 고정폭 카드는 공백으로 칸을 맞추십시오"
             )
         bad = next((ch for ch in line if ch in _CARD_BREAKS), None)
         if bad is not None:
             # 블록으로는 나가지만 읽을 때 한 줄이 두 줄로 쪼개진다(카드 줄 수가 달라진다).
             raise CardSerializationError(
                 f"material_card line {i} contains U+{ord(bad):04X}, which YAML reads as a line "
-                "break — 줄바꿈은 \\n 만 쓰세요"
+                "break — 줄바꿈은 \\n 만 쓰십시오"
             )
     if text.startswith(" "):
         # 첫 줄이 공백으로 시작하면 YAML 은 `|2` 명시 들여쓰기 헤더를 붙이는데, 받는 쪽은 블록
         # 들여쓰기를 '첫 내용 줄' 기준으로 잡아 그 선행 공백을 먹는다 → MID 칸이 밀린다.
         raise CardSerializationError(
             "material_card 의 첫 줄이 공백으로 시작합니다 — "
-            "카드는 *KEYWORD 줄로 시작해야 합니다(선행 공백을 떼 주세요)"
+            "카드는 *KEYWORD 줄로 시작해야 합니다(선행 공백을 떼십시오)"
         )
     if not yaml.emitter.Emitter(io.StringIO()).analyze_scalar(text).allow_block:
         # 위에서 걸러낸 것 말고도 emitter 가 블록을 포기하는 입력이 있으면(특수 문자 등) 따옴표
         # 스칼라로 조용히 떨어진다. 그게 바로 원래 결함이므로 여기서 멈춘다.
         raise CardSerializationError(
             "material_card 를 YAML 리터럴 블록으로 내보낼 수 없습니다 — "
-            "카드에 제어·특수 문자가 있는지 확인해 주세요"
+            "카드에 제어·특수 문자가 있는지 확인하십시오"
         )
 
 
