@@ -581,3 +581,8 @@
   1839 = 8133dc6f 의 1780 + D-1 15 · D-3 7 · Z3 되돌림 37). 거울(SP 9ba5602) 시험장 · 규칙 · 층 2 · 정의 · 보호 312(건너뜀 0) · MCP 계약 다섯 파일
   47(주 체크아웃의 MCP venv · mcp.sif 를 거울에 잠깐 이음) · 받기 500 겹치기 나쁨 0 · 반쪽 0 · 다음 반영 뒤 옛 key 에 남음 1 · 다리 300 나쁨 0 ·
   반쪽 0 · 남음 4(RVQ3 짧은 창의 흔들림 — 앞 판 1 ~ 6). 탐침 — D-721 끝 판 = NOZ3(74 칸) · SF = 행마다 판(16) · py8 = OLD(37).
+- 검토 rvpy11 F1(이 줄과 같은 커밋 · 주 세션 지시 12-14 「`_wrote` 가 keys 가 비면 곧바로 돌아가고, `_this_transaction` 도 트랜잭션이 없으면 버릴
+  dict 를 돌려준다(둘 다)」) — key 없는 행만 든 묶음에서 save_rows 끝의 `_wrote` → `_this_transaction` 이 쪽 사이 커밋 뒤(SQL 을 아직 안 낸
+  트랜잭션)에서 `weakref.ref(None)` TypeError 를 내 받기 전체가 failed 였다(D-1 38a97df7 의 퇴행 · 허브 스키마는 key 가 필수라 실제로는 안 오는
+  무른 입력). 시험 test_a_page_of_keyless_rows_needs_no_transaction · test_a_real_receive_with_a_keyless_row_is_not_stopped — 시작 판 2 빨강 →
+  초록 · 변이 2/3(둘 다 걷음 · 트랜잭션 막이만 걷음 — 일찍 돌아가기만 걷으면 막이가 받아 등가 · 지시대로 둘 다 둔 겹친 막이).

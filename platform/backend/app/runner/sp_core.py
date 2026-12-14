@@ -377,8 +377,11 @@ def _listen(db) -> None:
 
 
 def _this_transaction(db, name: str) -> dict:
-    """세션 info 의 그 자리를 지금 트랜잭션의 것으로 — 다른(지난) 트랜잭션의 것이면 새로 연다."""
+    """세션 info 의 그 자리를 지금 트랜잭션의 것으로 — 다른(지난) 트랜잭션의 것이면 새로 연다. 트랜잭션이 아직 없으면(SQL 을 하나도 내지 않은
+    쪽 사이 — 적을 것이 없다) 버릴 dict 를 돌려준다(적대 검토 rvpy11 F1 — 예전엔 `weakref.ref(None)` 이 TypeError 로 받기를 멈췄다)."""
     root = db.sync_session.get_transaction()
+    if root is None:
+        return {}
     held = db.info.get(name)
     if held is None or held[0]() is not root:
         held = (weakref.ref(root), {})
@@ -407,7 +410,11 @@ def _stamped_now(db, type_slug: str, old: str) -> None:
 
 def _wrote(db, type_slug: str, keys: Iterable[str]) -> None:
     """이 트랜잭션이 그 key 들의 행을 맞췄다고 적는다 — 굳기 바로 앞에 그 트랜잭션이 굳는 때와 함께 받기 한 번의 기록(`_SETTLED`)으로
-    옮긴다(`_restamp_before_commit` · 사용자 결정 12-13 D-1). 감싼 저장점이 되감기면 그 안에서 처음 적은 key 는 걷는다(찍은 짝과 같다)."""
+    옮긴다(`_restamp_before_commit` · 사용자 결정 12-13 D-1). 감싼 저장점이 되감기면 그 안에서 처음 적은 key 는 걷는다(찍은 짝과 같다). key 가
+    없으면(key 없는 행만 든 묶음 — SQL 도 없다) 곧바로 돌아간다."""
+    keys = list(keys)
+    if not keys:
+        return
     _listen(db)
     marks = _this_transaction(db, _WRITTEN)
     around: list[weakref.ref] | None = None

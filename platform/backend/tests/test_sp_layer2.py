@@ -1303,6 +1303,40 @@ async def test_a_real_receive_stamps_the_rename_when_the_reuse_settled(db, monke
             await s.commit()
 
 
+async def test_a_page_of_keyless_rows_needs_no_transaction(db):
+    """key 없는 행만 든 묶음은 SQL 을 내지 않는다 — 쪽 사이 커밋 뒤라 트랜잭션이 아직 없어도 맞춘 key 기록(D-1 · `_wrote`)이 깨지지 않고, 트랜잭션이
+    없을 때 그 자리는 버릴 dict 다(적대 검토 rvpy11 F1 — 예전엔 `_wrote` → `_this_transaction` 이 `weakref.ref(None)` 으로 TypeError 를 내 받기
+    전체가 failed 였다 · 허브 스키마는 key 를 반드시 싣지만 무른 입력 하나에 받기가 멈추지 않게)."""
+    await db.commit()                                   # 트랜잭션 없음(받기의 쪽 사이와 같은 자리)
+    got = await sp_core.save_rows(db, f"t_{_tag()[:12]}", [{"label": "key 없음", "status": "active", "updated_at": "T1"}])
+    assert (got["rows"], got["renamed"]) == (1, 0), got
+    assert sp_core._this_transaction(db, sp_core._WRITTEN) == {}, "트랜잭션이 없을 때는 버릴 자리를 돌려준다"
+    await db.rollback()
+
+
+async def test_a_real_receive_with_a_keyless_row_is_not_stopped(db, monkeypatch, own_sync_lock):
+    """실제 받기(`sync_once` — 쪽마다 굳힘)의 둘째 쪽이 key 없는 행 하나뿐이어도 받기는 끝까지 간다(적대 검토 rvpy11 F1 — 예전엔 failed)."""
+    from app.database import SessionLocal
+    from app.models import OntoSyncRun
+    from app.worker import plm_sync
+    _sync_on(monkeypatch)
+    t = _tag()
+    runs: list[int] = []
+    try:
+        monkeypatch.setattr(plm_sync, "sync_all", _receive_pages(onto.TYPE_TASK, [
+            [{"key": f"WK-{t}", "label": "앞", "status": "active", "updated_at": "T1"}],
+            [{"label": "key 없음", "status": "active", "updated_at": "T2"}]]))
+        got = await plm_sync.sync_once(client=_QuietHub())
+        runs.append(got.get("run_id"))
+        assert got["ok"] and got["result"] == "ok", got
+    finally:
+        await db.rollback()
+        await _forget_tag(t, "-", f"ww {t}")
+        async with SessionLocal() as s:
+            await s.execute(delete(OntoSyncRun).where(OntoSyncRun.id.in_([r for r in runs if r] or [-1])))
+            await s.commit()
+
+
 @pytest.mark.parametrize("chain", [False, True])
 async def test_a_deferred_rename_also_holds_back_the_rename_onto_its_old_key(db, monkeypatch, chain):
     """A → B 뒤 X → A. 반영 ① 에서 A → B 가 미뤄지면(그 과제의 리포트를 누가 쥐고 있다) 뒤의 X → A 도 함께 미룬다 — 돌리면 X 의 판이 아직 A 에
