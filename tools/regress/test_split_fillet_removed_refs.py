@@ -26,6 +26,10 @@
   Q-11 ★fillet — *DATABASE_HISTORY_SOLID 2 → rc 1
   Q-12 ★인클루드 안의 목록 → rc 1(「인클루드 안의 카드는 고쳐 쓰지 못한다」) · flatten_includes: true 면 rc 0 · 자식 번호로
   Q-13 refine 은 K3 그대로 — *SET_SOLID 1 → rc 1(「지운 요소 … 가리키는 카드가 있다」)
+  Q-14 결정 Q1 밖의 보수 규칙(2026-12-14 U2 결정 — 동작은 12-12 판 그대로, 설명서 §39 에 적은 것을 박는다)
+       a *SET_SOLID_GENERATE 가 쪼갠 범위 밖(9000-9010)만 가리켜도 rc 1 · b *SET_SOLID_GENERAL → rc 1 ·
+       c 카드 꼴이 맞지 않는 *INITIAL_STRESS_SOLID_SET(NINT 1 인데 응력 줄 없음) → rc 1 · d *INITIAL_STRAIN_SOLID → rc 1 ·
+       e 꼴이 맞는 *INITIAL_STRESS_SOLID_SET 은 세트를 가리킨다 — rc 0 · 그 세트의 멤버가 자식 넷 · 응력 카드 그대로 · strict rc 0
   시작 판(69b52a1f)에서 빨강 — ★.
 
 usage: test_split_fillet_removed_refs.py <KooRemapper 바이너리>
@@ -171,6 +175,21 @@ def main():
               (rc, m, out[-300:]))
         rc, out, t, rs, wrote = go(binary, root, "q13", end("*SET_SOLID\n        77\n         1\n"), REFINE)
         check("Q-13 refine 은 K3 그대로 — *SET_SOLID 1 → rc 1 · 「지운 요소」 · 산출 없음", rc == 1 and "지운 요소" in out and not wrote, (rc, out[-300:]))
+        st = "%10.1f" % 0.0 * 7 + "\n"
+        for tag, extra, kw in (
+                ("a", "*SET_SOLID_GENERATE\n        80\n      9000      9010\n", "*SET_SOLID_GENERATE"),
+                ("b", "*SET_SOLID_GENERAL\n        81\nPART               2\n", "*SET_SOLID_GENERAL"),
+                ("c", "*SET_SOLID\n       100\n         1         2\n*INITIAL_STRESS_SOLID_SET\n       100         1         0\n",
+                 "*INITIAL_STRESS_SOLID_SET"),
+                ("d", "*INITIAL_STRAIN_SOLID\n      9000         1         0\n" + "%10.1f" % 0.0 * 6 + "\n", "*INITIAL_STRAIN_SOLID")):
+            rc, out, t, rs, wrote = go(binary, root, "q14" + tag, end(extra), SPLIT)
+            check("Q-14%s 결정 Q1 밖 — %s → rc 1 · 「증명할 수 없다」 · 산출 없음" % (tag, kw),
+                  rc == 1 and kw in out and "증명할 수 없다" in out and not wrote, (rc, out[-300:]))
+        iss = "*INITIAL_STRESS_SOLID_SET\n       100         1         0         0\n" + st
+        rc, out, t, rs, _ = go(binary, root, "q14e", end("*SET_SOLID\n       100\n         1         2\n" + iss), SPLIT)
+        m, s = members(t, "*SET_SOLID"), solids(t)
+        check("Q-14e 꼴이 맞는 *INITIAL_STRESS_SOLID_SET 은 세트를 가리킨다 — rc 0 · 세트 멤버가 자식 넷 · 응력 카드 그대로 · strict rc 0",
+              rc == 0 and len(m) == 4 and not ({1, 2} & set(m)) and all(s.get(x) == 1 for x in m) and iss in t and rs == 0, (rc, m, out[-300:], rs))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
