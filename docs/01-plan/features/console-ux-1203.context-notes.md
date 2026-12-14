@@ -597,6 +597,9 @@
   - D1(Q-a 결과에 못 미침) — BlobImg 가 onError 에서도 바로 거둔다. 그리지 못한 Blob(XHTML 뿌리)의 주소가 살아 새 탭에서 콘솔 원천 문서로 열려
     스크립트가 토큰을 읽었다(두 브라우저). e2e test_section_figure_failed(검토 탐침 test_rv11_failed_img 를 옮김 — XHTML 뿌리 · 스크립트 든
     SVG · 깨진 XML 셋 다 거둠 · 새 탭 ERR_FILE_NOT_FOUND · 토큰 표지 없음) · vitest onError 항 · conftest blob_img_revoked(drawn=False).
+  - D2(Q-c 경합 갈래) — 받기(openHtml)가 오류 상자 뒤에서 끝나 주소가 다시 서면 1 초 뒤 거둬져 「다시 시도」 에 빈 틀이 붙었다. 비우는 효과의
+    의존을 [frameDropped, htmlUrl] 로 두고 frameDropped && htmlUrl 이면 비운다. e2e test_report_frame_after_error 둘째 항(검토 탐침
+    test_rv11_qc_race 를 옮김 — 받기를 붙잡아 두고 질의 실패 → 받기 끝 → 다시 시도 뒤 틀 0 · 다시 누르면 그려짐).
 - 운영 확인 거리(§1-25 에 옮길 것)
   - 모든 응답에 nosniff · X-Frame-Options SAMEORIGIN · Referrer-Policy same-origin, 콘솔 문서에 CSP `frame-ancestors 'self'; frame-src 'self' blob:;
     object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' blob:` ·
