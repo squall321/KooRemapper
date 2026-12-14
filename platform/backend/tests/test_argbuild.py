@@ -407,3 +407,80 @@ def test_whole_float_every_catalog_example_builds_the_same_command():
         changed.append(op)
         assert got[0] == got[1], (op, got[0][:2], got[1][:2])
     assert len(changed) >= 11, changed
+
+
+# ── pyKooCAE 연동 모듈 작성기(사용자 결정 2026-12-14 N2 「None 인 dict 칸을 빼고 쓴다(목록 항목의 None 은 그대로 · 모듈은 kooremapper-core 없이도
+#    돌아야 하니 같은 꼴의 사본)」 · U3 「모듈의 YAML 쓰기에 argbuild 의 흐름 꼴 목록 규칙을 같이 싣는다」) — 예전엔 None 을 `key: null` 로,
+#    스칼라 목록을 블록(`- 0` 줄들)으로 써서 바이너리의 수 목록 칸(Q5 — 괄호 목록만)에서 rc 1 이었다. ─────────────────────────────────────────
+
+def _pykoocae_module():
+    import importlib.util
+
+    src = Path(__file__).resolve().parents[2] / "integrations" / "pykoocae" / "kooremapper_module.py"
+    spec = importlib.util.spec_from_file_location("_kr_pykoocae_module_n2", src)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _fake_binary(wd):
+    import stat
+
+    fake = wd / "fake_bin.sh"   # 설정 파일만 쓰고 바로 끝나는 가짜 바이너리
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    return fake
+
+
+def test_pykoocae_module_drops_none_dict_keys_and_keeps_list_items():
+    """N2 — 모듈도 None 인 dict 칸을 쓰지 않는다(맨 위 · 목록 안 dict) · 목록 항목의 None 은 자리가 밀리지 않게 그대로."""
+    mod, wd = _pykoocae_module(), _wd()
+    case = wd / "case"
+    case.mkdir()
+    cfg = {"model": "a.k", "center": None, "operations": [{"type": "bend", "radius": None, "target_pid": [1, None]}]}
+    mod.KooRemapperModule(binary=str(_fake_binary(wd))).run("assemble", str(case), config=cfg)
+    got = yaml.safe_load((case / "config.yaml").read_text(encoding="utf-8"))
+    assert got == {"model": "a.k", "operations": [{"type": "bend", "target_pid": [1, None]}]}, got
+
+
+def test_pykoocae_module_writes_lists_like_argbuild():
+    """U3 — 스칼라 목록은 흐름 꼴 · 목록이 든 목록은 들여 쓴 블록(안의 스칼라 목록은 흐름 꼴) — argbuild 가 쓰는 글과 같다."""
+    mod, wd = _pykoocae_module(), _wd()
+    case = wd / "case"
+    case.mkdir()
+    cfg = {"model": "m.k", "target_pid": [1, 2], "loads": [{"part": 10, "direction": [0, 0, -1], "curve": [[0, 0], [0.001, 1]]}]}
+    mod.KooRemapperModule(binary=str(_fake_binary(wd))).run("load", str(case), config=cfg)
+    text = (case / "config.yaml").read_text(encoding="utf-8")
+    assert "target_pid: [1, 2]\n" in text and "    direction: [0, 0, -1]\n" in text, text
+    assert "    curve:\n      - [0, 0]\n      - [0.001, 1]\n" in text, text
+    assert text == _dump_yaml(cfg), (text, _dump_yaml(cfg))
+
+
+_MODULE_CASES = {
+    # 수 목록 칸 — wrap center(수 둘) · load direction(수 셋) · curve 항목(수 둘) · indent points 항목(수 둘). None 칸 하나씩(기본값이 있는 칸).
+    "wrap_center": ("wrap", "wrap/cylinder_2layer.k", {"model": "cylinder_2layer.k", "output": "cylinder_wrapped", "target_pid": [1, 2], "axis": "z",
+                             "tension": 100, "E": 210000, "nu": 0.3, "center": [0, 0]}),
+    "load_direction_curve": ("load", "load/mesh.k", {"model": "mesh.k", "output": "mesh_loaded.k", "loads": [
+        {"part": 10, "mode": "pressure", "value": 1, "direction": [0, 0, 1], "select": "tied", "angle": 45, "set_id": None,
+         "curve": [[0, 0], [0.001, 1], [0.01, 1]]}]}),
+    "indent_points": ("indent", "indent/small/block.k", {"base_model": "block.k", "output": "indent_result", "material": {"E": 210000, "nu": 0.3}, "operations": [
+        {"type": "indent", "target_pid": 1, "plane": "xy", "direction": "-z", "depth": 0.5, "r1": 0.5, "r2": 1, "bottom_ratio": None,
+         "stress": True, "shape": {"type": "polygon", "points": [[3, 3], [7, 3], [7, 7], [3, 7]]}}]}),
+}
+
+
+@pytest.mark.skipif(not settings.kooremapper_bin.exists(), reason="KooRemapper 바이너리 없음")
+@pytest.mark.parametrize("case_name", sorted(_MODULE_CASES))
+def test_pykoocae_module_config_runs_on_the_binary_like_argbuild(case_name):
+    """바이너리까지 — 모듈이 쓴 설정을 바이너리가 rc 0 으로 받고(run 은 rc ≠ 0 이면 RuntimeError), 그 글이 플랫폼 길(argbuild)이 같은 설정으로
+    쓰는 글과 같다. 예전 모듈은 수 목록을 블록 꼴로 · None 을 null 로 써서 이 칸들에서 rc 1 이었다."""
+    import shutil
+
+    op, deck, cfg = _MODULE_CASES[case_name]
+    case = _wd()
+    shutil.copy(Path(__file__).resolve().parents[3] / "examples" / deck, case / Path(deck).name)
+    made = _pykoocae_module().KooRemapperModule(binary=str(settings.kooremapper_bin)).run(op, str(case), config=cfg)
+    assert [m for m in made if m.endswith(".k")], made
+    platform = build_command(op, {"config": cfg}, _wd())
+    assert platform.error is None, platform.error
+    assert (case / "config.yaml").read_text(encoding="utf-8") == platform.written_files["config.yaml"]

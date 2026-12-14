@@ -14,6 +14,11 @@ For a fully dict-driven invocation of ANY op (arg validation + config
 generation from a plain dict), install `kooremapper-core` and build the argv/yaml
 with it; this module keeps the dependency-free subprocess path.
 
+dict 설정의 YAML 쓰기는 플랫폼 작성기(kooremapper_core.argbuild)와 같은 규칙의 사본이다(kooremapper-core 없이 돈다) — None 인 dict 칸은
+쓰지 않고(주지 않은 것과 같다 · 목록 항목의 None 은 자리가 밀리지 않게 그대로), 스칼라만 든 목록은 흐름 꼴 `[0, 0, 1]`, 묶음 · 목록이 든
+목록은 키 아래로 들여 쓴 블록, 여러 줄 카드는 `|` 블록, 값 하나는 한 줄(2026-12-14 사용자 결정 N2 · U3). argbuild 와 다른 것 둘 — 키 차례를
+바꾸지 않고(argbuild 는 잡 인자 JSONB 가 차례를 잃어 type · action 을 먼저 쓴다) 소수부가 0 인 실수를 정수로 바꾸지 않는다(U1 은 argbuild 만).
+
 Example:
     m = KooRemapperModule(sif="/opt/kooremapper/cli.sif")
     out = m.run("matdb", workdir="/cases/phone", config={
@@ -29,6 +34,19 @@ from __future__ import annotations
 import io
 import subprocess
 from pathlib import Path
+
+
+def _drop_none(value):
+    """값이 None 인 dict 칸을 뺀다 — 중첩 dict · 목록 안의 dict 도(kooremapper_core.argbuild._drop_none 의 사본 · 사용자 결정 2026-12-14 N2
+    「플랫폼이 넘기는 설정의 None 은 주지 않은 것」). 예전엔 `center: null` 처럼 써서 바이너리의 엄격 읽기가 rc 1 로 막았다. 목록 항목의 None 은
+    빼지 않는다 — 빼면 뒤 항목의 자리가 밀린다. 그대로 쓴 `null` 은 받는 칸의 리더가 정한다(수 목록 칸 direction · center · curve · points 항목은
+    rc 1, 글자 목록은 글자 「null」 로 읽고, 그 밖의 리더는 제 규칙 — extract-parts 의 parts 는 말없이 뺀다)."""
+    if isinstance(value, dict):
+        return {k: _drop_none(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_none(v) for v in value]
+    return value
+
 
 try:
     import yaml  # optional — only needed for dict-based yaml ops
@@ -111,6 +129,15 @@ try:
         return dumper.represent_scalar("tag:yaml.org,2002:str", text.rstrip("\n"))
 
     _IndentDumper.add_representer(str, _represent_str)
+
+    def _represent_list(dumper, data):
+        # argbuild._represent_list 와 같은 규칙 — 스칼라만 든 목록은 흐름 꼴(`[0, 0, 1]` · `[1, 2]`), 묶음이나 목록이 든 목록은 들여 쓴 블록
+        # (`- …` 항목마다 한 줄 · 안의 스칼라 목록은 다시 흐름 꼴). 바이너리의 수 목록 칸(direction · center · curve 항목 · points 항목)은
+        # 괄호 목록 꼴만 받는다(2026-12-13 Q5) — 예전 블록 꼴(`- 0` 줄들)은 그 칸에서 rc 1 이었다(사용자 결정 2026-12-14 U3).
+        scalar = all(isinstance(x, (int, float, str, bool)) or x is None for x in data)
+        return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=scalar)
+
+    _IndentDumper.add_representer(list, _represent_list)
 except Exception:  # pragma: no cover
     yaml = None
     _IndentDumper = None
@@ -156,9 +183,10 @@ class KooRemapperModule:
             if yaml is None:
                 raise RuntimeError("PyYAML required for dict config; pass a config.yaml via argv instead")
             # width 무한 · allow_unicode — PyYAML 은 80칸이 넘는 값을 다음 줄로 접고 한글 경로를 \uXXXX 따옴표 값으로
-            # 낸다. 플랫폼 작성기(argbuild)와 같게 한 값을 한 줄로 낸다(12-03 「쓰는 쪽은 안 접는다」).
+            # 낸다. 플랫폼 작성기(argbuild)와 같게 한 값을 한 줄로 낸다(12-03 「쓰는 쪽은 안 접는다」). None 인 dict 칸은 쓰지 않는다
+            # (_drop_none · 모듈 머리글의 쓰기 규칙).
             (wd / config_name).write_text(
-                yaml.dump(config, Dumper=_IndentDumper, sort_keys=False, default_flow_style=False,
+                yaml.dump(_drop_none(config), Dumper=_IndentDumper, sort_keys=False, default_flow_style=False,
                           allow_unicode=True, width=float("inf")),
                 encoding="utf-8",
             )

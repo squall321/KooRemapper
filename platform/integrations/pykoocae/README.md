@@ -47,6 +47,9 @@ kr.run("generate", workdir=case_dir, argv=["torus", "t", "--dim-i", "10", "--dim
 - **번들 DB** — matdb `database:` 에 `/opt/kooremapper/materials/material_db.json` 을 주면 업로드 없이 525종 사용.
 - **YAML 들여쓰기** — matdb의 미니 파서가 리스트 항목을 키보다 더 들여써야 인식한다. 모듈이
   `_IndentDumper`로 이를 보장한다(직접 config.yaml을 쓸 땐 `  - match:` 처럼 들여쓸 것).
+- **None · 목록 꼴(2026-12-14)** — dict 의 None 칸은 쓰지 않고(주지 않은 것 · 목록 항목의 None 은 그대로), 스칼라만 든 목록은 흐름 꼴
+  `[0, 0, 1]` 로 쓴다 — 바이너리의 수 목록 칸(direction · center · curve · points 항목)은 괄호 목록만 받는다. 플랫폼 작성기(argbuild)와 같은
+  규칙의 사본이다(argbuild 와 달리 키 차례와 소수부가 0 인 실수는 그대로 둔다).
 - **임의 op의 dict 인자 전체 지원** — 전체 op를 dict로 완전 검증·생성하려면 `kooremapper-core`
   (argbuild+catalog) 를 설치해 argv/yaml을 생성하면 된다. 이 모듈은 무의존 subprocess 경로를 유지한다.
 
