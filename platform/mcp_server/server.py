@@ -756,7 +756,7 @@ async def list_session_files(
     origin_job_id · size_bytes · sha256 · meta. meta 는 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes ·
     includes_source · part_titles(앞 50개) · keyword_counts · modelmeta 이고, 키워드 훑기가 앞 8 MB 에서 멈췄으면 truncated_scan 이
     true 다. includes 는 덱이 읽는 `*INCLUDE` 이름이고 includes_source 가 출처입니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) ·
-    scan(옛 바이너리 · modelmeta 실패 때 앞 8 MB 훑기). 이름마다 찾았나 · 적힌 파일 · 줄과 따라가지 않은 카드는
+    scan(옛 바이너리 · modelmeta 실패 때 앞 8 MB 훑기). 이름마다 찾았나 · 적힌 파일 · 줄(names[] 배열)과 따라가지 않은 카드(not_followed[])는
     meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure — inspect_file 설명)에 있습니다. 파일이 많으면 응답이 크다."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/files")
 
@@ -797,10 +797,10 @@ async def inspect_file(
     truncated_scan(키워드 훑기가 앞 8 MB 에서 멈췄으면 true) · modelmeta(실패하면 {error}) · info_error(바이너리 실패 때), 덱이 아니면
     {filename} 만. includes 는 덱이 읽는 `*INCLUDE` 이름(적힌 그대로 · 읽는 차례 · 인클루드 안의 인클루드까지)이고, includes_source 가
     그 출처를 말합니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) · scan(옛 바이너리이거나 modelmeta 가 실패해 앞 8 MB 훑기로
-    되돌아감). 닫힘 자체는 meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure)입니다 — 이름마다 name · file(그 이름을
-    적은 파일 · 주 덱 폴더 기준 · 주 덱은 "") · line · found(찾았나) · what(followed · unresolved · cycle · depth_cut) · why(못 찾은
-    까닭), 따라가지 않은 인클루드 카드 not_followed(keyword · name · file · line — *INCLUDE_TRANSFORM 따위), 다 읽었나 complete ·
-    깊이에서 끊겼나 depth_cut."""
+    되돌아감). 닫힘 자체는 meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure)입니다 — 이름별 항목은 names[] 배열이고
+    항목마다 name · file(그 이름을 적은 파일 · 주 덱 폴더 기준 · 주 덱은 "") · line · found(찾았나) · what(followed · unresolved · cycle ·
+    depth_cut) · why(못 찾은 까닭), 따라가지 않은 인클루드 카드는 not_followed[] 배열(keyword · name · file · line — *INCLUDE_TRANSFORM
+    따위), 다 읽었나 complete · 깊이에서 끊겼나 depth_cut."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/inspect")
 
 
@@ -812,7 +812,8 @@ async def run_operation(
     args: Annotated[dict, Field(description="오퍼레이션 인자 — describe_operation(operation) 의 args_schema 를 따르는 객체. "
                                             "파일 인자는 이 세션의 파일 이름(get_session 의 files[].filename). "
                                             "객체 칸(config 등) 안에서 값이 null 인 칸은 주지 않은 것과 같습니다(YAML 에 쓰지 않습니다). "
-                                            "맨 위 칸에는 null 을 넣지 말고 칸째 빼십시오(검증이 422 로 막습니다).")],
+                                            "맨 위 칸에는 null 을 넣지 말고 칸째 빼십시오(검증이 422 로 막습니다 — 후처리 예약 postprocess "
+                                            "만 맨 위 null 칸을 걷어 없는 칸으로 받습니다).")],
     ctx: Context,
 ) -> RunOperationOut:
     """세션 파일에 오퍼레이션을 거는 비동기 잡을 낸다 — 큐에 넣고 바로 잡 정보를 돌려준다(끝날 때까지 기다리지 않는다).

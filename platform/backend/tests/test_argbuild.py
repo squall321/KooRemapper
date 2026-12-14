@@ -311,11 +311,28 @@ def test_none_flags_are_not_written():
 
 
 def test_none_list_items_are_kept_so_positions_do_not_shift():
-    """목록 항목의 None 은 빼지 않는다 — 빼면 [0, None] 이 [0] 으로 자리가 밀린다. 그대로 써서 바이너리가 rc 1 로 알린다."""
+    """목록 항목의 None 은 빼지 않는다 — 빼면 [0, None] 이 [0] 으로 자리가 밀린다. 그대로 쓴 null 은 받는 칸의 리더가 정한다 — 수 목록 칸
+    (wrap center 같은 Q5 칸)은 rc 1(아래 바이너리 시험) · 글자 목록은 글자 「null」 · 그 밖의 리더는 제 규칙(extract-parts parts 는 말없이 뺀다)."""
     wd = _wd()
     b = build_command("wrap", {"config": {"model": "c.k", "output": "w", "target_pid": [1], "center": [0, None]}}, wd)
     assert b.error is None, b.error
     assert "center: [0, null]" in (wd / "config.yaml").read_text()
+
+
+@pytest.mark.skipif(not settings.kooremapper_bin.exists(), reason="KooRemapper 바이너리 없음")
+def test_none_list_item_in_a_number_list_key_is_refused_by_the_binary():
+    """바이너리까지 — 수 목록 칸(wrap center)의 None 항목은 그대로 쓰여 「center 를 수로 읽지 못했다」 rc 1 이다(산출 없음 · 검토 rvpy11 —
+    목록 None 의 바이너리 rc 시험이 없었다)."""
+    import shutil
+    import subprocess
+
+    wd = _wd()
+    shutil.copy(Path(__file__).resolve().parents[3] / "examples" / "wrap" / "cylinder_2layer.k", wd / "cylinder_2layer.k")
+    b = build_command("wrap", {"config": {"model": "cylinder_2layer.k", "output": "w", "target_pid": [1, 2], "axis": "z",
+                                          "tension": 100, "E": 210000, "nu": 0.3, "center": [0, None]}}, wd)
+    assert b.error is None, b.error
+    p = subprocess.run([str(settings.kooremapper_bin), *b.argv], cwd=wd, capture_output=True, text=True, timeout=300)
+    assert p.returncode == 1 and "center" in p.stdout + p.stderr and not (wd / "w.k").exists(), (p.stdout + p.stderr)[-400:]
 
 
 @pytest.mark.skipif(not settings.kooremapper_bin.exists(), reason="KooRemapper 바이너리 없음")

@@ -157,6 +157,29 @@ def test_the_file_meta_descriptions_name_the_include_closure_fields():
         assert "includes_source" in text and "include_closure" in text, where
         assert "modelmeta" in text and "scan" in text, where
     assert "model.include_closure" in docs["inspect_file"] and "not_followed" in docs["inspect_file"]
+    # 이름별 항목은 names[] 배열이다(검토 rvpy11 — 「이름마다」 만 적어 배열 자리를 말하지 않았다 · 12-14)
+    assert "names[]" in docs["inspect_file"] and "names[]" in rows["inspect_file"], "include_closure 의 이름별 항목 자리(names[])"
+
+
+def _field_description(func: str, arg: str) -> str:
+    """server.py 의 도구 함수 인자 하나의 Field(description=…) 글 — AST 로(MCP 를 들이지 않는다)."""
+    tree = ast.parse(SERVER.read_text(encoding="utf-8"))
+    fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == func)
+    ann = next(a.annotation for a in fn.args.args if a.arg == arg)
+    call = next(n for n in ast.walk(ann) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Field")
+    return next(k.value.value for k in call.keywords if k.arg == "description")
+
+
+def test_run_operation_says_how_null_arguments_are_taken():
+    """run_operation 의 args 설명 · TOOLS.md 줄이 null 을 사실대로 말한다 — 객체 칸 안의 null 은 주지 않은 것 · 맨 위 null 은 422(사용자 결정
+    12-14 N1 「맨 위 null 은 422 로 알리고, MCP 설명이 「칸째 빼십시오」 라고 말한다」) · 다만 후처리 예약(postprocess)은 맨 위 null 칸을 걷는다
+    (jobs/routes.py — 10-29 결정 「이 연산만」 · 검토 rvpy11)."""
+    desc = _field_description("run_operation", "args")
+    row = next(line for line in (PLATFORM / "mcp_server" / "TOOLS.md").read_text(encoding="utf-8").splitlines()
+               if line.startswith("| `run_operation`"))
+    for where, text in (("server.py", desc), ("TOOLS.md", row)):
+        assert "null" in text and "422" in text and "칸째" in text, where
+        assert "postprocess" in text and "걷" in text, f"{where} — 후처리 예약의 맨 위 null 걷기"
 
 
 def test_no_hard_coded_limit_is_left_in_the_mcp_server():

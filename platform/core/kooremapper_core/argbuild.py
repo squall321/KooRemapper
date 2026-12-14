@@ -157,7 +157,9 @@ class BuiltCommand:
 def _drop_none(value: Any) -> Any:
     """값이 None 인 dict 칸을 뺀다 — 중첩 dict · 목록 안의 dict 도(사용자 결정 2026-12-13 「플랫폼(argbuild)이 값이 None 인 인자를 YAML 에
     쓰지 않는다(주지 않은 것과 같게)」). 예전엔 `center: null` 처럼 써서 바이너리의 엄격 읽기가 rc 1 로 막았다(손으로 쓴 `key:` 는 그대로 rc 1).
-    목록의 None 항목은 빼지 않는다 — 빼면 뒤 항목의 자리가 밀려 다른 값이 되므로 그대로 써서 바이너리가 rc 1 로 알리게 둔다."""
+    목록의 None 항목은 빼지 않는다 — 빼면 뒤 항목의 자리가 밀려 다른 값이 된다. 그대로 쓴 `null` 은 받는 칸의 리더가 정한다 — 수 목록 칸
+    (direction · center · curve 항목 · points 항목 — Q5)은 rc 1, 글자 목록은 글자 「null」 로 읽고, 그 밖의 리더는 제 규칙(extract-parts 의
+    parts 는 말없이 뺀다 — 12-14 잼 · 다른 op 리더의 수 칸은 다음 물결 U4)."""
     if isinstance(value, dict):
         return {k: _drop_none(v) for k, v in value.items() if v is not None}
     if isinstance(value, list):
