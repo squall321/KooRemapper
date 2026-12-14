@@ -679,8 +679,10 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   (걸린 것은 수 칸이 아닌 같은 이름 키 — restack · indent · split 의 `direction: z` · load 의 `part: "Block"`(이름)뿐), 실물 assemble 설정 194 개의
   종료 코드 · 산출이 이 전 판과 같습니다.
 - 이미 엄격했던 자리는 그대로입니다 — 공용 `target_pid(s)` 값 규칙(`N` · `N-M` · `[N, …]` · `all`) · contact 의 수 칸 · restack 의
-  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · battery · cnrb2spring …)는 제 규칙이 있습니다
-  (cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다).
+  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · database · battery · cnrb2spring …)는 아직 제 규칙이
+  있습니다 — 이 규칙은 엄격한 두 리더(AssemblyConfigReader · standalone_ops)만이고 나머지 리더는 다음 물결에서 넓힙니다(2026-12-14 U4 결정 ·
+  cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다). 단독 load · boundary · rbe 의 `direction` · `curve` 만은 아래 수 목록
+  칸 규칙을 따릅니다.
 - 회귀 `test_yaml_number_strict.py`(사례 전수 × 변형 하나 — 수를 읽는 자리마다 `1,5` · `1.5` · `[1, 2x]`).
 - **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
   항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
@@ -2466,6 +2468,13 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 남았습니다(종료 코드 0 · strict 경고 없음 — 말뭉치에서 산출이 바뀌는 덱은 저장소 1 · `/data` 3). 솔버가 2차 섹션 아래 1차 카드를 어떻게 읽는지는 재지 못했습니다
 (라이선스 만료). 회귀 `test_convert_mixed_shapes.py`(X · Y · 15 항).
 
+### 정의되지 않은 절점 (2026-12-14 · 11차 검토 D2)
+
+대상 요소가 덱에 정의되지 않은 절점을 가리키면(인클루드 조각 덱 · 펼치지 않은 인클루드에만 있는 절점) 중간절점의 자리를 짐작하지 않고 종료
+코드 1 입니다 — `[ERROR] hex20: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 · 요소 2) — 새 절점의 자리를 짐작하지 않는다. …`
+(tet10 · quad8 · tria6 · elform 올림도 — §39 「정의되지 않은 절점」). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전
+판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
+
 ---
 
 ## 17. refine — 메시 세분화
@@ -2483,7 +2492,8 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 > 읽습니다(사용자 결정 K5 (가) — `_SET` 은 세트 번호 · 제목 뒤 줄이 둘 이상인 `_TITLE` 은 단정하지 못한 블록 · 회귀 K-5).
 > **split · fillet 의 야코비안 고침은 다른 규칙입니다**(2026-12-12 · 사용자 결정 Q1) — 목록 멤버(`*SET_SOLID` …)는 부모 자리에 자식 번호들을
 > 넣고 요소 하나를 가리키는 칸만 종료 코드 1 입니다(§39 「쪼개 지운 부모를 가리키는 카드」). refine · meshfix · 이월 적용은 이 K3 그대로입니다 —
-> 사용자가 12-12 에 split · fillet 만 그렇게 정했습니다.
+> 사용자가 12-12 에 split · fillet 만 그렇게 정했습니다. 그 결정 밖의 자리(정본이 칸 뜻을 단정 못 하는 블록 · 인클루드 안 카드)는 split · fillet
+> 도 이 K3 처럼 종료 코드 1 입니다(2026-12-14 U2 결정 · §39 의 보수 규칙).
 
 ### 사용법
 
@@ -2516,6 +2526,11 @@ ratio: 2                 # 2 또는 3
 자식은 부모의 국소 절점 차례를 받아 두께 방향(N1-N4 → N5-N8)이 부모와 같고 두께는 1/2 · 1/3 입니다(두께 셸을 두께 방향으로 겹쳐 쌓는
 꼴). assemble 의 `split` 도 같습니다. 이 전 판은 자식을 `*ELEMENT_SOLID` 로 써 두께 셸 파트(`*SECTION_TSHELL`)에 솔리드 요소가 섞인 덱을
 냈습니다(종료 코드 0). 회귀 `test_tshell_card_defects.py` R-3 · R-4.
+
+**정의되지 않은 절점**(2026-12-14 · 11차 검토 D2) — 대상 요소가 덱에 정의되지 않은 절점을 가리키면 자식 절점의 자리를 짐작하지 않고 종료 코드
+1 입니다(`refine: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …` · 출력 없음 — assemble 의 split · convert · elform
+올림도 같다 · §39). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전 판은 원점 좌표의 자식 절점을 지어 종료 코드 0
+이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
 
 ---
 
@@ -2623,6 +2638,9 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
 고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
 `test_order_change_defects.py` O-4 ~ O-7.
+
+올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
+N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
 
 ---
 
@@ -3306,10 +3324,15 @@ materials:                # 개별 규칙 (선택)
 - **앞 op 이 덧붙인 재질 · 새 파트**(assemble · 2026-12-12 · 사용자 결정 Q2 · 10차 재검토 R2) — 같은 실행의 앞 op(offset · restack 의 층 …)이
   덧붙인 블록의 `*MAT`(제목 있는 층 재질) · 새 파트의 `*PART` 도 주 덱 줄처럼 읽고 바꿉니다. 두 걸음이면 그 블록이 덱의 첫 `*END` 앞에
   있으므로, 그 자리에 블록 줄을 넣은 한 덱으로 제목 · MID 규칙 · `match_part` · 감쇠(`damping_apply_to_all_parts` 의 새 파트 포함) · 열 카드 ·
-  고아 재질의 덧붙임 지우기를 그대로 돌리고 줄마다 제 자리(주 덱 · 그 블록)로 되돌립니다. matdb 가 넣는 카드는 덧붙인 블록 뒤에 새 블록으로
-  갑니다(두 걸음은 그 블록 뒤 첫 `*END` 앞에 넣는다) — 산출은 앞 산출 덱에 돌린 것(두 걸음)과 바이트까지 같습니다. 뒤 op 에게 새 파트의 블록은
-  여전히 앞 op 이 덧붙인 블록입니다(elform 의 F2-2 · disconnect full 의 PERI 바꿔치기 그대로). 이 전 판은 주 덱 줄만 보아 그 재질 · 파트를
-  빼고(J6 의 「이름 그대로 → 제목 재질 전부」 에서도 층 재질이 남았다) 종료 코드 0 이었습니다. 회귀 `test_chain_matdb_added.py`(M · 10 항).
+  고아 재질의 덧붙임 지우기를 그대로 돌리고 줄마다 제 자리(주 덱 · 그 블록)로 되돌립니다. matdb 가 넣는 카드(`*MAT_ADD_THERMAL_EXPANSION` 의
+  PID 칸 · 감쇠 `*SET_PART_LIST_TITLE default_damping_pid_N` + `*DAMPING_PART_MASS_SET` · `_STIFFNESS_SET` …)는 합치지 않은 길과 같이 주 덱의 첫
+  `*END` 앞에 넣습니다(LONG 덱이면 넓혀서) — 뒤 op(merge · restack 의 PID 옮기기 · 표 12-3 · PIDREF 훑기)이 주 덱 줄을 보기 때문입니다(11차 검토
+  D1 · 2026-12-14 — 처음 판은 덧붙인 블록 뒤 새 블록으로 보내, database → matdb `thermal` → merge 한 번에 열팽창 PID 가 「1 2 3」 으로 남았고(두
+  걸음 「4 4 3」) 감쇠 세트가 빈 원 PID {1} 을 가리켰으며(두 걸음 {4}) restack 기본의 PIDREF 종료 코드 1 을 비켜 갔습니다). 산출은 앞 산출 덱에
+  돌린 것(두 걸음)과 키워드 블록마다 글자가 같고 **블록 차례만** 다를 수 있습니다(덧붙인 블록은 쓰기가 첫 `*END` 앞에 넣어 그 카드 뒤에 온다). 뒤
+  op 에게 새 파트의 블록은 여전히 앞 op 이 덧붙인 블록입니다(elform 의 F2-2 · disconnect full 의 PERI 바꿔치기 그대로). 이 전 판은 주 덱 줄만 보아
+  그 재질 · 파트를 빼고(J6 의 「이름 그대로 → 제목 재질 전부」 에서도 층 재질이 남았다) 종료 코드 0 이었습니다. 회귀 `test_chain_matdb_added.py`
+  (M 10 항 · P 18 칸 — 앞 op database · offset · control × matdb thermal · damping × 뒤 op merge · restack warn · restack 기본).
 
 ### 열 재료 삽입 (`thermal: true`)
 - `*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` 자동 삽입
@@ -4504,6 +4527,13 @@ operations:
   | `*INITIAL_STRESS_SOLID`(맨) | 세트마다 Card 1 칸 1 | **칸** — 종료 코드 1 · 목록 |
   | `*SET_SOLID_GENERATE` · `_GENERAL` · 이력 `_ID` · `_LOCAL` · `*INITIAL_STRAIN_SOLID` … | 정본이 칸 뜻을 단정하지 못함 | 종료 코드 1(「가리키지 않는다고 증명할 수 없다」 — K3 와 같은 까닭) |
 
+  **결정 Q1 밖의 보수 규칙**(2026-12-14 U2 결정 — 동작은 12-12 판 그대로, 결정 문장이 정하지 않은 자리를 적는다) — 정본이 칸 뜻을 단정하지 못하는
+  블록(`*SET_SOLID_GENERATE`(쪼갠 범위 밖을 가리켜도) · `_GENERAL` · 카드 꼴(NINT · NHISV · LARGE 로 센 줄 수)이 맞지 않는
+  `*INITIAL_STRESS_SOLID(_SET)` · `*INITIAL_STRAIN_*` …)과 인클루드 안의 카드는 목록 멤버라도 자식 번호로 바꾸지 않고 종료 코드 1 · 목록입니다 —
+  refine · meshfix 의 K3 와 같은 규칙입니다(가리키는지 증명할 수 없거나 고쳐 쓸 수 없는 카드를 원문 그대로 실어 없는 요소를 가리키는 덱을 내지
+  않는다). 꼴이 맞는 `*INITIAL_STRESS_SOLID_SET` 은 요소가 아니라 세트를 가리켜, 그 세트(`*SET_SOLID`)의 멤버가 자식 번호로 바뀌고 종료 코드
+  0 입니다(12-14 에 잼).
+
   인클루드 안의 카드는 고쳐 쓰지 못해 종료 코드 1 입니다(`flatten_includes: true` 로 펼치면 목록은 자식 번호로 바꾼다). 족이 다른 같은 번호
   (`*SET_SHELL` 의 1 은 셸 1)는 다른 요소라 그대로이고, 자식 없이 지운 부모(fillet 의 퇴화 육면체)를 가리키는 목록 멤버는 넣을 자식이 없어
   종료 코드 1 입니다. 글 — `[split] 쪼개 지운 요소를 가리키는 목록 멤버 3 곳(*SET_SOLID)을 자식 번호 6 개로 바꿨다` · `split: 쪼개 지운
@@ -4512,7 +4542,17 @@ operations:
   목록) 그대로입니다 — 사용자가 12-12 에 split · fillet 만 이 규칙으로 정했습니다(§17). 이 전 판은 둘 다 원문 그대로 실어 없는 요소를 가리키는
   덱을 종료 코드 0 으로 냈습니다(되읽기 `info --strict` 종료 코드 1). 실물 assemble 설정 194 에 새로 막힌 것은 없고, 덱 말뭉치(저장소 339 · `/data`
   554)에 `split`(divisions 2)을 돌리면 29 덱이 새로 종료 코드 1(초기 응력 `*INITIAL_STRESS_SOLID` 28 — 26 은 인클루드의 dynain · 초기 변형률 1)
-  이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 14 항).
+  이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 19 항 — Q-14 는 결정 Q1 밖의 보수 규칙).
+- **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
+  대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
+  않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·
+  요소 2) — 새 절점의 자리를 짐작하지 않는다. 절점이 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리고, 절점이 다른 파일에 있는 조각
+  덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — 출력 파일을 쓰지 않았습니다 ``. 펼치지 않은 인클루드의
+  `*NODE` 는 읽지 않으므로 주 덱 요소의 절점이 인클루드에만 있어도 같습니다(`flatten_includes: true` 면 지나간다). 이 전 판은 split 이 미초기화
+  좌표(실행마다 다름 — 자동 방향만 `split: cannot read node N` 으로 종료 코드 1)를, 나머지는 원점 좌표의 새 절점을 지어 종료 코드 0 이었습니다
+  (조각 덱 `examples/extract-parts/part2_include.k`). 덱 말뭉치(저장소 339 · `/data` 554)에 split · refine · hex20 · tet10 · quad8 · tria6 · elform
+  (1 · 16 · 23 · 24 · fully_integrated_shell)을 돌리면 새로 막히는 것은 그 조각 덱 하나의 refine · hex20 · refine → split 뿐이고(split 은 자동
+  방향이라 예전에도 종료 코드 1 — 글만 바뀐다), 실물 assemble 설정 194 의 종료 코드 · 산출은 같습니다. 회귀 `test_undefined_nodes_ops.py`(U · 74 항).
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
@@ -4544,7 +4584,8 @@ operations:
   squeeze · indent · bend · wrap 의 더한 솔리드 · offset 의 더한 셸 · iga · update · battery(더한 번호 위로) · 파트 번호만 쓰는 contact create ·
   hfdamp global. 요소를 고치지 않는 op(matswap · database · control · identity · 요소 밖 키워드의 strip · cnrb2solid)은 해당 없음입니다. matdb 는
   앞 op 이 덧붙인 `*MAT` 블록 · 새 파트도 읽고 바꿔 두 걸음과 같습니다(2026-12-12 · 사용자 결정 Q2 · §24 「앞 op 이 덧붙인 재질 · 새 파트」 — 이 전
-  판은 「해당 없음」 이라 적었지만 그 재질 · 파트를 빼고 종료 코드 0 으로 두 걸음과 다른 덱을 냈다 · 10차 재검토 R2).
+  판은 「해당 없음」 이라 적었지만 그 재질 · 파트를 빼고 종료 코드 0 으로 두 걸음과 다른 덱을 냈다 · 10차 재검토 R2). 넣는 카드(열팽창 · 감쇠 세트)는
+  주 덱의 첫 `*END` 앞이라 뒤 merge · restack 이 그 PID 를 옮기고 훑습니다 — 블록 차례만 다를 수 있습니다(11차 검토 D1 · 2026-12-14).
   이 전 판은 그런 잇기에서 종료 코드 0 으로 두 걸음과 다른 덱(옛 면의 세그먼트 · 더한 요소에 없는 초기 응력 · 옛 자리의 중간절점 · 더한 요소만
   남은 strip · 옛 20 절점 카드가 묻은 generate 상자)을 내거나 엉뚱한 글로 멈췄습니다(`Part 1 not found for restack` · `Part 3 not found for
   indent`). 표의 180 칸은 이제 모두 두 걸음과 같거나 정직한 종료 코드 1 입니다(종료 코드 0 으로 다른 칸 0 · 예전 59 칸). 회귀
@@ -5712,6 +5753,12 @@ KooRemapper modelmeta <config.yaml>
 > 키워드 훑기(앞 8 MB · 카드마다 첫 이름)로 되돌아가고 `meta.includes_source` 가 `scan` 입니다(정본이면 `modelmeta`). 예전엔 늘 그
 > 훑기가 이름을 대어 한 카드의 둘째 이름 · 중첩 인클루드를 못 보고, `␣+` 이음을 반쪽 이름으로, 덱의 `*END` 뒤 카드와 들여 쓴
 > `  *INCLUDE`(앞 블록의 데이터)를 인클루드로 셌습니다(키워드 셈 · 파트 제목 훑기도 이제 1열 규칙 — 들여 쓴 `*` 줄은 데이터).
+
+> **JSON 은 늘 유효한 UTF-8 입니다(2026-12-14 · 11차 검토 D3)**: 덱에서 온 글자열(파트 제목 · `*INCLUDE` 이름 · 경로)이 UTF-8 이 아니면(cp949 …)
+> 그 글자열의 0x80 이상 바이트를 모두 바이트 값 그대로의 `\u00XX`(latin-1 꼴)로 냅니다 — 받는 쪽이 그 글자열을 latin-1 로 되돌리면 원래
+> 바이트를 얻어 cp949 로 다시 읽을 수 있습니다(U+FFFD 로 바꾸면 원래 바이트를 잃는다). 바이트마다 가르지 않고 글자열째 정하는 것은 cp949 두
+> 바이트가 우연히 유효한 UTF-8 열이 되기도 해서입니다(「한글」 의 D1 B1). UTF-8 글자열은 그대로입니다. 예전엔 바이트를 그대로 실어 JSON 이
+> UTF-8 이 아니었고, 플랫폼 업로드 메타(`kfile_modelmeta`)가 modelmeta 를 통째로 잃었습니다(회귀 `test_modelmeta_includes.py` F 절).
 
 **근거**: pyKooCAE `info_meta.md`, `examples/modelmeta/modelmeta.yaml`, 2026-09-18 실행 확인. JSON 스키마 상세 필드·기본값은 확인 필요.
 세트 해석은 `tools/regress/test_set_add_resolution.py`(2026-10-23). 닫힘 칸은 `tools/regress/test_modelmeta_includes.py` E 절 ·

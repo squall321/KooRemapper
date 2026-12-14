@@ -268,6 +268,9 @@ operations:
           "  2026-12-04). 전엔 코너로 중간절점을 새로 지어 고쳐 쓰고 옛 중간절점을 고아로 남겼다(rc 0)",
           "  셸도 같다(2026-12-05) — quad8 · tria6 은 N5-N8 에 절점이 있는 셸(8 · 6 절점 · 옛 꼴 삼각 포함)을 그대로 둔다",
           "맨 두께 셸(*ELEMENT_TSHELL)은 hex20 이 건너뛰고 경고 한 줄(2026-12-05 — 전엔 converted 로 세고 중간절점 열둘이 고아 · rc 0)",
+          "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「<tet10 · hex20 · quad8 · tria6>: 대상 요소가",
+          "  정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은",
+          "  인클루드의 *NODE 는 읽지 않는다). 전엔 원점 좌표의 중간절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
           "★꼴이 섞인 파트(2026-12-09 · 사용자 결정 F4-1) — 솔리드는 그 꼴이 아닌 요소(hex20 이면 사면체 · 오면체 · tet10 이면 육면체 · 오면체)가",
           "  남는 파트면 rc 1 「파트에 꼴이 섞였다(PID … — 오면체 N 개 · 첫 EID …) — … target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오」.",
           "  셸 quad8 · tria6 은 그 꼴이 있는 파트의 사각 · 삼각을 둘 다 올린다(elform 23 · 24 와 같다). 전엔 그 꼴만 올려 나머지가 2차 섹션 아래(rc 0)",
@@ -304,7 +307,10 @@ operations:
           "  (2026-12-05 · 사용자 결정 K3 — 전엔 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0). 족은 지운 요소마다 · 칸 뜻을 단정하지 못한 그 족의",
           "  블록(_GENERATE · 이력 _ID · 초기 변형률 …)도 거절 · assemble 의 type: refine 도 같다",
           "  요소 죽임 *DEFINE_ELEMENT_DEATH_*(맨 · _TITLE 의 칸 1 = EID)도 센다(2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)",
-          "  split · fillet 의 야코비안 고침은 다른 규칙이다(2026-12-12 · 사용자 결정 Q1 — 목록 멤버는 자식 번호로 · 요소 하나를 가리키는 칸만 rc 1)"])
+          "  split · fillet 의 야코비안 고침은 다른 규칙이다(2026-12-12 · 사용자 결정 Q1 — 목록 멤버는 자식 번호로 · 요소 하나를 가리키는 칸만 rc 1)",
+          "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「refine: 대상 요소가 정의되지 않은 절점 N 개를",
+          "  가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은 인클루드의 *NODE 는 읽지",
+          "  않는다). 전엔 원점 좌표의 자식 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -334,6 +340,9 @@ operations:
           "  + [WARN] 한 줄(까닭마다) · 끝 글은 종류마다 센다(rc 0). 전엔 한 종류로만 읽어 솔리드 섹션을 그대로 두고 「changed to 2 for 5 part(s)」",
           "★꼴이 섞인 솔리드 파트(2026-12-09 · 사용자 결정 F4-1) — 16 · 17 · 23 을 받는 파트에 그 꼴이 아닌 솔리드(사면체 · 육면체 · 오면체)가",
           "  있으면 rc 1(convert 와 같은 글 · 이미 그 차수라 섹션만 바꾸는 파트도). 전엔 그 꼴만 올리고 나머지를 2차 섹션 아래 두었다(rc 0)",
+          "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「elform:",
+          "  대상 요소가 정의되지 않은 절점 N 개를 가리킨다 …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true. 전엔 원점 좌표의",
+          "  중간절점(rc 0)",
           "★덧카드가 따라야 하는 ELFORM(2026-12-09 · 사용자 결정 F4-2) — 101 ~ 105(사용자 정의 · NIPP … 카드) · 셸 201(IGA)을 받는 파트와 섹션이",
           "  101 ~ 105 인 파트는 섹션 그대로 + [WARN](rc 0) — elform 은 그 카드를 짓지도 지우지도 않는다. 전엔 ELFORM 칸만 고쳐 덧카드 없는 101",
           "  섹션 · 덧카드가 남은 1차 섹션(strict 「망가진 카드」)을 냈다(rc 0)",
@@ -942,8 +951,9 @@ materials:
           "  쌓인 둘째 재질이 사라졌다). 매칭은 지금도 블록의 첫 카드 재질만 본다",
           "★COMPOSITE 층 카드가 가리키는 MID 는 고아 재질로 지우지 않는다(D17 · 2026-12-04)",
           "★assemble — 같은 실행의 앞 op(offset · restack 층 …)이 덧붙인 *MAT · 새 파트의 *PART 도 읽고 바꾼다(2026-12-12 · 사용자 결정 Q2) — 덧붙인",
-          "  블록을 첫 *END 앞에 넣은 한 덱으로 제목 · MID 규칙 · match_part · 감쇠(새 파트 포함) · 열 카드를 돌리고 제 자리로 되돌린다 · 넣는 카드는",
-          "  덧붙인 블록 뒤 새 블록 — 두 걸음과 바이트 같다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0"])
+          "  블록을 첫 *END 앞에 넣은 한 덱으로 제목 · MID 규칙 · match_part · 감쇠(새 파트 포함) · 열 카드를 돌리고 제 자리로 되돌린다 · 넣는 카드",
+          "  (열팽창 PID · 감쇠 세트)는 주 덱 첫 *END 앞 — 뒤 merge · restack 이 그 PID 를 옮기고 훑는다(11차 검토 D1 · 처음 판은 새 블록이라 못 봤다).",
+          "  두 걸음과 블록마다 같고 블록 차례만 다를 수 있다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0"])
 op("matswap", "재료·어셈블리", "MAT+HOURGLASS+CURVE+SECTION 번들을 파트에 통째로 교체", "재질교체 bundle rubber",
    "KooRemapper matswap <config.yaml>\nKooRemapper matswap <model.k> <bundle.k> <pid> <output.k>",
    needs=["examples/matswap/two_cubes.k", "examples/matswap/rubber.k"],
@@ -1040,7 +1050,11 @@ material:
           "★split · fillet(야코비안 고침)이 쪼개 지운 부모를 가리키는 카드(2026-12-12 · 사용자 결정 Q1) — 목록 멤버(*SET_SOLID · *SET_TSHELL)는 부모",
           "  자리에 자식 번호들(남은 자식은 그 블록 끝에 새 줄) · 요소 하나를 가리키는 칸(*DATABASE_HISTORY_SOLID · *DEFINE_ELEMENT_DEATH_SOLID ·",
           "  *INITIAL_STRESS_SOLID)은 rc 1 · 목록 · 칸 뜻을 단정하지 못한 블록(_GENERATE · *INITIAL_STRAIN_SOLID …) · 인클루드 안의 카드 · 자식 없이",
-          "  지운 부모도 rc 1. refine · meshfix · 이월 적용은 K3(가리키면 rc 1) 그대로. 전엔 원문 그대로 실어 없는 요소를 가리키는 덱 rc 0"])
+          "  지운 부모도 rc 1. refine · meshfix · 이월 적용은 K3(가리키면 rc 1) 그대로. 전엔 원문 그대로 실어 없는 요소를 가리키는 덱 rc 0",
+          "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — split · refine · hex20 · tet10 · quad8 · tria6 · elform 올림의 대상 요소가 정의되지 않은",
+          "  절점을 가리키면 rc 1 「<op>: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — 새 절점의 자리를 짐작하지 않는다 …」 ·",
+          "  출력 없음. 펼치지 않은 인클루드의 *NODE 는 읽지 않는다 — 절점이 인클루드에만 있으면 flatten_includes: true. 전엔 split 이 미초기화 좌표(실행",
+          "  마다 다름 · 자동 방향만 「cannot read node」 rc 1)를, 나머지가 원점 좌표의 새 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",
@@ -1333,6 +1347,8 @@ gap_tol: 0.2
           "  unresolved · cycle · depth_cut) · `why`(없다 · 열 수 없다 · 그 밖 null), 따라가지 않은 카드 `not_followed`(`*INCLUDE_TRANSFORM` … —",
           "  keyword · name · file · line) · `complete` · `depth_cut`. DynaForge 업로드 메타 `meta.includes` 가 이 names[].name 이다(예전엔 업로드의",
           "  키워드 훑기가 카드마다 첫 이름만 · 중첩 없이 · `*END` 뒤와 들여 쓴 줄까지 셌다)",
+          "★JSON 은 늘 유효한 UTF-8(2026-12-14) — UTF-8 이 아닌 덱 글자열(cp949 파트 제목 · *INCLUDE 이름)은 바이트 값 그대로의 \\u00XX(latin-1 꼴 —",
+          "  latin-1 로 되돌리면 원래 바이트). 예전엔 바이트를 그대로 실어 플랫폼이 modelmeta 를 통째로 잃었다",
           "★접촉 면이 가리키는 세트는 **정본 해석기**로 푼다(2026-10-23) — `_ADD`(PART 는 음수 = 앞 칸부터의 범위 ·",
           "  없는 세트는 빼고 적는다)·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 푸는 면(`_GENERAL`·`_ADVANCED`·순환·",
           "  없는 세트·STYP 1/6/7)은 `unresolved_sides` 로 세고 까닭을 `unresolved_detail` 에 적는다",

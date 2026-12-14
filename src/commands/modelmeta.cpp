@@ -74,19 +74,57 @@ bool mm_toBool(const std::string& v) {
     return s == "true" || s == "yes" || s == "on" || s == "1";
 }
 
+// UTF-8 한 글자의 바이트 수 — s[i] 에서 유효한 UTF-8 열(겹친 꼴 · 서로게이트 · U+10FFFF 넘음 · 잘린 열은 아니다)이 시작하면 그 길이, 아니면 0
+static size_t mm_utf8Len(const std::string& s, size_t i) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    size_t n = 0;
+    unsigned cp = 0;
+    if (c >= 0xC2 && c <= 0xDF) { n = 2; cp = c & 0x1Fu; }
+    else if (c >= 0xE0 && c <= 0xEF) { n = 3; cp = c & 0x0Fu; }
+    else if (c >= 0xF0 && c <= 0xF4) { n = 4; cp = c & 0x07u; }
+    else return 0;
+    if (i + n > s.size()) return 0;
+    for (size_t k = 1; k < n; ++k) {
+        const unsigned char d = static_cast<unsigned char>(s[i + k]);
+        if ((d & 0xC0u) != 0x80u) return 0;
+        cp = (cp << 6) | (d & 0x3Fu);
+    }
+    if ((n == 3 && cp < 0x800) || (n == 4 && (cp < 0x10000 || cp > 0x10FFFF)) || (cp >= 0xD800 && cp <= 0xDFFF)) return 0;
+    return n;
+}
+
+// ★JSON 글자 — 늘 유효한 UTF-8 JSON 을 낸다(2026-12-14 · 11차 검토 D3). 덱 글자(파트 제목 · *INCLUDE 이름 · 경로)는 cp949 같은 비 UTF-8
+//   바이트일 수 있다 — 글자열 전체가 유효한 UTF-8 이면 그대로 두고, 아니면 0x80 이상 바이트를 모두 바이트 값 그대로의 `\u00XX`(latin-1 꼴)로
+//   낸다. U+FFFD 로 바꾸면 원래 바이트를 잃는다 — latin-1 꼴이면 받는 쪽이 그 글자열을 latin-1 로 되돌려 원래 바이트를 얻고(cp949 로 다시 읽기 …)
+//   플랫폼 Python 훑기가 덱을 latin-1 로 1:1 읽는 것과 같은 꼴이다. 바이트마다 가르지 않고 글자열째 정하는 까닭 — cp949 두 바이트가 우연히
+//   유효한 UTF-8 열이 되기도 해(「한글」 의 D1 B1 = U+0471) 섞으면 되돌릴 수 없다. 예전엔 바이트를 그대로 실어 cp949 *INCLUDE 이름 · 파트 제목이
+//   든 덱의 JSON 이 UTF-8 이 아니어서 플랫폼(kfile_modelmeta 의 json.loads)이 modelmeta 를 통째로 잃었다
 std::string mm_jsonEsc(const std::string& s) {
+    bool utf8 = true;
+    for (size_t i = 0; i < s.size() && utf8; ++i) {
+        if (static_cast<unsigned char>(s[i]) < 0x80) continue;
+        const size_t n = mm_utf8Len(s, i);
+        if (n == 0) utf8 = false;
+        else i += n - 1;
+    }
     std::string out;
     out.reserve(s.size() + 8);
-    for (char c : s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
         switch (c) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             case '\n': out += "\\n"; break;
             case '\r': break;
             case '\t': out += "\\t"; break;
-            default:
-                if (static_cast<unsigned char>(c) < 0x20) { /* skip control */ }
-                else out += c;
+            default: {
+                const unsigned char u = static_cast<unsigned char>(c);
+                if (u < 0x20) break;   // skip control
+                if (u < 0x80 || utf8) { out += c; break; }
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(u));
+                out += buf;
+            }
         }
     }
     return out;
