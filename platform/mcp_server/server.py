@@ -50,8 +50,9 @@ API = f"{API_BASE}/api/v1"
 # list_changed · roots)은 버려지는데 이 서버는 쓰지 않는다 — ctx 는 들어온 HTTP 요청의 머리(_forward_headers)만 읽는다. 응답은 SSE 그대로라
 # 같은 요청의 진행 알림은 간다. 시험 `tests/test_mcp_tools_contract.py` 의 stateless 절. 1.x 는 생성자에서, 2.x 는 기동(http_options)에서 켠다.
 STATELESS_HTTP = True
-# 요청 본문 상한 — 1.x 는 상한이 없었다. 2.x 기본(4 MiB)이면 덱을 본문에 싣는 upload_kfile 이 큰 덱에서 막힌다. 앞단 nginx 의
-# client_max_body_size(1g)와 같게 둔다 — 파일 하나의 실제 상한은 백엔드 KOORM_MAX_UPLOAD_MB(기본 512)가 건다.
+# 요청 본문 상한 — 1.x 는 상한이 없었다. 2.x 기본(4 MiB)이면 덱을 본문에 싣는 upload_kfile 이 큰 덱에서 막힌다. 1 GiB 로 둔다 — MCP 를
+# 거치는 바이트는 upload_kfile 의 파일 하나이고 그 실제 상한은 백엔드 KOORM_MAX_UPLOAD_MB(기본 512)가 건다. 앞단 nginx 는 이월 파생 묶음
+# (합 2 GB — REST multipart) 때문에 2200m 이다(사용자 결정 12-19) — MCP 파생은 파일 id 로 가리키므로 묶음 바이트가 여기를 지나지 않는다.
 MAX_REQUEST_BODY_BYTES = 1 << 30
 mcp = MCPServer("DynaForge") if SDK2 else MCPServer("DynaForge", stateless_http=STATELESS_HTTP)
 
