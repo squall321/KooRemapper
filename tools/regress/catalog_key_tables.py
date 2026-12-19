@@ -22,7 +22,7 @@ CATALOG = os.path.join(REPO, "platform", "core", "kooremapper_core", "catalog_da
 # D12 키 표가 없는 op — if-else 로 읽어 모르는 키를 「무시한다」 로 경고하거나 거절한다(키 표는 손으로 채운다 · 대조에서 뺀다)
 NO_TABLE_OPS = ("linkage-fit", "foldsurface", "stackwrap", "applyfold", "refshell", "section", "surfview", "stackdiagram",
                 "cleanup-nodes", "extract-parts", "id_floor", "rebind_entities_after_remesh", "cad_solid_merge_to_deck",
-                "apply_carryover_plan")
+                "apply_carryover_plan", "deck_variants")
 # YAML 설정이 없는 op — 자리 인자 · 플래그로 부르거나(map …) 다른 클러스터에서 돈다(external)
 NON_YAML_OPS = ("map", "shellmap", "unfold", "strain", "prestress", "info", "extract-surface", "neutralaxis", "postprocess",
                 "stcx_fullangle_drop")

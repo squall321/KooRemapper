@@ -80,6 +80,7 @@
 #include "commands/stackwrap.h"
 #include "commands/linkage_fit.h"
 #include "commands/applyfold.h"
+#include "commands/deck_variants.h"
 #include "commands/section.h"
 #include "commands/surfview.h"
 #include "commands/surfmesh.h"
@@ -2819,6 +2820,27 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runApplyCarryoverPlan(argv[2], console);
+    }
+    // 설계 변수 후보 N 개를 덱 N 개로(2026-12-19 · DF-RL4 + DF-RL5 — 모프 기저의 선형 합과 덱 변수를 한 op 으로 · 번호 그대로)
+    if (command == "deck_variants") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper deck_variants <config.yaml>");
+            console.info("Builds one deck per design candidate from a base deck read once: morph bases (StepForge hwax-morph-basis");
+            console.info("head + displacement field, value outside `valid` refused) and deck parameters (shell section thickness,");
+            console.info("rigid move / rotate, gap to another part, contact FS, *ELEMENT_MASS_PART). Node and element numbers stay");
+            console.info("the same; each deck is re-read, checked and quality-gated before it replaces <output>/<batch key>/<value");
+            console.info("fingerprint>.k (the fingerprint is the pyKooCAE candidate id). An existing fingerprint is not rebuilt.");
+            console.info("A JSON report is always written.");
+            console.info("Minimal config:");
+            console.info("  model: base.k");
+            console.info("  variables: variables.json");
+            console.info("  candidates: candidates.json");
+            console.info("  bases: [basis_rib_t.json]");
+            console.info("  output: variants");
+            return 1;
+        }
+        printBanner(console);
+        return runDeckVariants(argv[2], console);
     }
 
     // Disconnect command

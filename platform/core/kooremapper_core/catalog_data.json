@@ -16283,6 +16283,90 @@
       "notes": "Relative paths resolve against the YAML file's directory; companion files resolve against plan.json's directory. Unknown YAML keys are refused. Output and report may not be a file the op reads (the config YAML, the deck and its *INCLUDE closure, plan.json, the plan's companion files) or a folder: a clashing output is refused as output_clobber in the report, a clashing report is refused on the console only. When plan.json cannot be read (cannot be opened, broken JSON, a leading BOM, not an object, no files table) its companion files are unknown, so every file in plan.json's folder counts as read, except a previous carry-over report recognised by its \"format\": \"dynaforge-carryover-apply\" marker, which may be rewritten (since 2026-11-08 — before, report: field_2.bin was refused as plan_json but overwrote field_2.bin with the report). In that case no deck is written, so the output path is not checked at all: the report names only the plan's problem (plan_read, plan_json or plan_schema) and nothing but the report is written (since 2026-11-08 — before, a previous run's output in plan.json's folder made a re-run of a broken plan report only output_clobber). A fragment (fragment_<PID>.k) that starts with a UTF-8 BOM is read with the BOM stripped and accepted with a fragment_bom warning naming the file; the fingerprint is also compared on the stripped bytes, and if those differ too the usual value comparison applies (fragment_bytes warning) (since 2026-12-03 — before, such a fragment was refused, rc 1). A leading BOM on plan.json is still refused (plan_json).\n\nremesh and _ORTHO (since 2026-12-04, item 8): fragment elements do not sit inside one parent. When every solid of the PID is the same *ELEMENT_SOLID_ORTHO (no other option) with equal A and D (compared by value), the fragment's plain *ELEMENT_SOLID block is written as *ELEMENT_SOLID_ORTHO with those two lines after every card (the same 'all parents share keyword and extra cards' rule as restack / merge). Mixed with plain solids, differing A / D or stacked options: the PID is refused as opaque_elements (the detail names which). Before, the old elements were deleted and A / D silently dropped (exit 0).\n\n_ORTHO material directions (since 2026-12-04, δ6a design accepted): the A and D vectors of *ELEMENT_SOLID_ORTHO elements are turned with the geometry by the element's local rotation R = T_after · T_beforeᵀ (element frame from nodes 1, 2, 4 — the same rule as map / bend / unfold / warpage deform); a zero D (A1 is a BETA angle) is left as written. Before, the A / D lines stayed as written."
     },
     {
+      "name": "deck_variants",
+      "category": "mesh",
+      "summary": "Build one deck per design candidate from a base deck read once: StepForge morph bases (linear sum) and deck parameters (shell section thickness, rigid move, rotate, gap to another part, contact FS, added part mass), with node and element numbers unchanged.",
+      "description": "Design-iteration batch op of the CAD revision loop (portal contract v1.7 §7 design variables and candidates, §8 morph bases; DynaForge user decision 2026-12-12: the morph basis and the deck variables are one C++ op that reads the base deck once, builds N candidates, checks that numbers stay the same and applies the same quality gate, also from the CLI SIF). variables is a JSON array of contract §7 variable definitions of kind morph_basis or deck_param (cad_op is refused: pass the design's deck as model instead); the fields are the ones pyKooCAE accepts (name [a-z0-9_]{1,40}, kind, target, param, unit, bounds or choices, baseline, integer, plus part, address and delta which are only passed through) and the per-param fields; any other field is refused. candidates is a JSON array of contract §7 candidates [{id?, values, source?}]. Values are normalized exactly like pyKooCAE normalize_values (integer floor(x+0.5), real %.6g, a bound overshoot within 1e-9 x max(1, |hi-lo|) is clipped, choices return the list element) and the value fingerprint — the SHA-256 of the compact [[name, value], ...] JSON in name order, first 12 hex characters — names the deck; for a study with only morph_basis and deck_param variables it equals the pyKooCAE candidate id (a given id is echoed in the report, never compared). bases lists hwax-morph-basis version 1 heads: the head's variable links it to the morph_basis variable of that name, the binary field next to the head must match its files sha256 and size, base_deck_sha256 must equal the model file and deck.includes the model's include closure exactly, the definition's baseline and unit must match the head, and a basis that moves a node outside its pids is refused (decision 7). Node displacement = sum over bases of (value - baseline) / delta x field; a value outside the basis valid range refuses that candidate; the basis nonlinearity is reported per candidate only (no refusal or warning, decision 2026-12-19). deck_param words (provisional names): shell_t (target pid:<n>, pids:<n,...> or section:id:<n>; T1 and any given T2-T4 of the *SECTION_SHELL; a section shared with other parts moves the target parts to a new SECID copy; non-uniform T1-T4, per-element thickness cards, thick shells and solids are refused), move (pids, direction, distance), rotate (axis, pivot, degrees), gap (target and other parts, direction, target gap >= 0 where 0 abuts: both surfaces — solid boundary faces, shell element faces at mid-surface — are projected on the plane normal to the direction and the first-contact distance to the part ahead is measured, then the target is moved rigidly; interpenetration, no facing surface, or reaching the far wall of an enclosing part refuses the candidate; parts sharing nodes are refused), friction (contact:id:<n> or contact:title:<text>, FS only, bounds 0 <= FS < 2; a deck FS of -1, -2 or 2, TIED contacts and comma or long-format cards are refused) and add_mass (pid:<n>, one *ELEMENT_MASS_PART with ADDMASS; 0 writes no card; a PID that already has one is refused). mat and op are not built yet. Order: morph bases, then move/rotate/gap in definition order, then thickness, FS and mass. Moves follow shared nodes (neighbours stretch and are quality-gated). Each deck is written to a temporary file, re-read and checked (node id set, element number/PID/nodes, node positions, card values), quality-gated on the elements touching moved nodes (a newly inverted solid or a flipped shell refuses the candidate; the minimum hex Jacobian ratio is reported only) and renamed into <output>/<batch key 12>/<value fingerprint 12>.k. The batch key is the SHA-256 of the deck SHA-256, include digests, variable definitions (independent of how they are written) and basis digests; an existing fingerprint in that folder is not rebuilt (state existing). The JSON report (format dynaforge-deck-variants, version 1) is always written.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "Base deck, read once. Its SHA-256 must equal every basis head's base_deck_sha256. A deck with *INCLUDE needs flatten_includes: true (candidate decks are written in another folder)."
+        },
+        {
+          "name": "variables",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "variables",
+          "required": true,
+          "description": "JSON array of contract §7 variable definitions (kind morph_basis or deck_param). Unknown fields, cad_op, a missing per-param field or two variables editing the same target with the same param are refused."
+        },
+        {
+          "name": "candidates",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "candidates",
+          "required": true,
+          "description": "JSON array of contract §7 candidates [{id?, values, source?}]. Every variable needs a value; unknown names are refused per candidate."
+        },
+        {
+          "name": "bases",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "bases",
+          "required": false,
+          "description": "hwax-morph-basis version 1 head files, one per morph_basis variable (linked by the head's variable). The binary field lies next to each head."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Root folder. Decks go to <output>/<batch key 12>/<value fingerprint 12>.k; an existing fingerprint there is not rebuilt."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "description": "Report JSON (format dynaforge-deck-variants). Default <output>/<batch key>/deck_variants.json. Always written, also on refusal."
+        },
+        {
+          "name": "flatten_includes",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "flatten_includes",
+          "required": false,
+          "default": false,
+          "description": "Optional, default false. Required when the model *INCLUDEs other files: each candidate deck is the flattened closure as one standalone file."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "deck.k",
+          "variables": "variables.json",
+          "candidates": "candidates.json",
+          "bases": [
+            "basis.json"
+          ],
+          "output": "variants"
+        },
+        "note": "실행 검증된 예제 (StepForge 기저 표본 rib_t × 셸 두께 can_t — 후보 다섯 · 덱 다섯)"
+      },
+      "example_folder": "examples/deck_variants",
+      "notes": "Exit code 1 when the pre-checks (definitions, candidates file, bases, deck match) fail — no deck is written — or when any candidate is refused (built decks are kept; the report lists every candidate with state built, existing or refused and a one-line why). The deck_param words, per-param fields and report fields are provisional until confirmed."
+    },
+    {
       "name": "stcx_fullangle_drop",
       "category": "analysis",
       "summary": "Submit a full-angle (Fibonacci) LS-DYNA drop study to the stcx cluster",

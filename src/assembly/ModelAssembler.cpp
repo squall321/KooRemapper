@@ -38,6 +38,7 @@
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
 #include "util/StrictJson.h"           // stripBom — 재질 DB 맨 앞의 BOM(B12)
 #include "commands/contact_helpers.h"   // ct_getPreset — 단독 contact 와 같은 짧은 이름 표
+#include "commands/kw_util.h"           // kw_real — deck_variants 셸 두께 칸(값을 지키는 가장 짧은 글)
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -21711,6 +21712,100 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
         else
             infoMessages.push_back("  [" + opName + "] 섹션(SECID " + std::to_string(sec) + ")을 대상 밖 파트(PID " + list(others) + ")도 쓴다 — 대상 파트(PID " + list(mine) +
                                    ")는 새 섹션(SECID " + std::to_string(newSec) + (copyBlock ? " · 원 섹션 사본" : "") + ")으로 옮겨 그것만 바꾼다(사용자 결정 G2)");
+    }
+    return true;
+}
+
+// ── deck_variants — 셸 섹션 두께(2026-12-19 · DF-RL5 · DeckVariantsApply.cpp 가 부른다) ──────────────────────────────────────────────
+// 셸 섹션 SECID 의 Card 2 자리 — 같은 실행의 섹션 사본(G2 · sectionCopies_)을 먼저, 없으면 주 덱의 *SECTION_SHELL(_TITLE) 묶음(쌓인 묶음까지 —
+// 공용 가르기 cur_sectionBlocks). 인클루드에만 있으면 고칠 수 없다(주 덱만 고친다 — false 와 까닭). line — 주 덱 줄 자리(사본이면 npos) · copy — 사본 차례
+bool ModelAssembler::shellSectionCard2(int secid, size_t& line, int& copy, int& w, std::string& why) const {
+    line = std::string::npos;
+    copy = -1;
+    w = 10;
+    for (size_t k = 0; k < sectionCopies_.size(); ++k) {
+        const auto& cp = sectionCopies_[k];
+        if (cp.secid != secid) continue;
+        if (cp.kind != 1 || cp.card1 + 1 >= cp.lines.size()) { why = "SECID " + std::to_string(secid) + " 의 섹션 사본이 셸 섹션이 아니다"; return false; }
+        copy = static_cast<int>(k);
+        return true;
+    }
+    bool other = false;
+    for (const auto& blk : cur_sectionBlocks(rawLines_)) {
+        for (const auto& st : blk.sets) {
+            if (st.id != secid) continue;
+            const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
+            const std::string base = title ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+            if (base != "*SECTION_SHELL") { other = true; why = "SECID " + std::to_string(secid) + " 는 " + blk.kw + " 다(셸 섹션 *SECTION_SHELL 이 아니다)"; continue; }
+            const size_t c2 = st.a + blk.t + 1;
+            if (c2 >= blk.rows.size() || (st.len >= 0 && static_cast<long long>(blk.t + 2) > st.len)) {
+                why = "SECID " + std::to_string(secid) + " 의 셸 섹션에 Card 2(T1 ~ T4)가 없다";
+                return false;
+            }
+            line = blk.rows[c2];
+            w = blk.w;
+            return true;
+        }
+    }
+    if (!other) {
+        bool inIncl = false;
+        for (const auto& f : incl_.files)
+            for (const auto& blk : cur_sectionBlocks(f.lines))
+                for (const auto& st : blk.sets) inIncl = inIncl || st.id == secid;
+        why = "SECID " + std::to_string(secid) + (inIncl ? " 의 섹션이 인클루드 안에만 있다 — 주 덱만 고친다(flatten 한 덱으로 돌리십시오)"
+                                                      : " 의 섹션을 주 덱에서 찾지 못했다");
+    }
+    return false;
+}
+
+// 그 셸 섹션의 T1 ~ T4 — given 은 칸에 글이 있었나(빈 칸은 T1 · T1 이 비면 0 — Vol_I *SECTION_SHELL Card 2 Default). 못 읽으면 false
+bool ModelAssembler::readShellSectionT(int secid, std::array<double, 4>& t, std::array<bool, 4>& given, std::string& why) const {
+    size_t line = 0;
+    int copy = -1, w = 10;
+    if (!shellSectionCard2(secid, line, copy, w, why)) return false;
+    const std::string& l = copy >= 0 ? sectionCopies_[static_cast<size_t>(copy)].lines[sectionCopies_[static_cast<size_t>(copy)].card1 + 1] : rawLines_[line];
+    const auto f = deckscan::cardFields(l, w);
+    for (size_t k = 0; k < 4; ++k) {
+        std::string x = k < f.size() ? f[k] : std::string();
+        x.erase(0, x.find_first_not_of(" \t"));
+        x.erase(x.find_last_not_of(" \t\r") + 1);
+        given[k] = !x.empty();
+        t[k] = 0;
+        if (given[k] && !carryover::realField(x, t[k])) { why = "SECID " + std::to_string(secid) + " 의 T" + std::to_string(k + 1) + " 「" + x + "」 를 수로 읽지 못했다"; return false; }
+    }
+    for (size_t k = 1; k < 4; ++k) if (!given[k]) t[k] = t[0];
+    return true;
+}
+
+// 그 셸 섹션의 T1 과 글이 있던 T2 ~ T4 를 t 로 고쳐 쓴다(빈 칸은 그대로 — Default T1). 고정폭이면 그 칸 폭에 · 쉼표 줄이면 칸을 다시 잇는다
+bool ModelAssembler::writeShellSectionT(int secid, double t, std::string& why) {
+    std::array<double, 4> old{};
+    std::array<bool, 4> given{};
+    if (!readShellSectionT(secid, old, given, why)) return false;
+    size_t line = 0;
+    int copy = -1, w = 10;
+    if (!shellSectionCard2(secid, line, copy, w, why)) return false;
+    std::string& l = copy >= 0 ? sectionCopies_[static_cast<size_t>(copy)].lines[sectionCopies_[static_cast<size_t>(copy)].card1 + 1] : rawLines_[line];
+    if (copy >= 0) w = 10;
+    std::string text = kw_real(t, w);   // 값을 지키는 가장 짧은 글(칸에 들게) — 0.55 · 2e-06
+    while (!text.empty() && text.front() == ' ') text.erase(text.begin());
+    for (size_t k = 0; k < 4; ++k) {
+        if (k > 0 && !given[k]) continue;
+        std::string body = l;
+        while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
+        if (body.find(',') != std::string::npos) {
+            auto f = deckscan::cardFields(body, w);
+            while (f.size() <= k) f.push_back("");
+            f[k] = text;
+            std::string o;
+            for (size_t i = 0; i < f.size(); ++i) o += (i ? "," : "") + f[i];
+            l = o;
+        } else {
+            const size_t a = k * static_cast<size_t>(w);
+            if (body.size() < a + static_cast<size_t>(w)) body.resize(a + static_cast<size_t>(w), ' ');
+            body.replace(a, static_cast<size_t>(w), std::string(static_cast<size_t>(w) - std::min(text.size(), static_cast<size_t>(w)), ' ') + text);
+            l = body;
+        }
     }
     return true;
 }

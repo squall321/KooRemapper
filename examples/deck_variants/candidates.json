@@ -1,0 +1,7 @@
+[
+  {"values": {"rib_t": 0.8, "can_t": 0.4}, "source": "grid"},
+  {"values": {"rib_t": 1.1, "can_t": 0.4}, "source": "grid"},
+  {"values": {"rib_t": 1.4, "can_t": 0.5}, "source": "grid"},
+  {"values": {"rib_t": 1.7, "can_t": 0.6}, "source": "grid"},
+  {"values": {"rib_t": 2.0, "can_t": 0.6}, "source": "grid"}
+]

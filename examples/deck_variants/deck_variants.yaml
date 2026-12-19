@@ -1,0 +1,5 @@
+model: deck.k
+variables: variables.json
+candidates: candidates.json
+bases: [basis.json]
+output: variants

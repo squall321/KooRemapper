@@ -7964,3 +7964,83 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - 인클루드 파일 안의 고칠 자리는 고치지 않는다(거절 — 사용자 결정 11-07). 그 파트를 고치려면 닫힘을 펼친 한 덱으로 계획을 다시 받아야 한다.
 - 절점 두께 카드로 두께를 옮기는 일 · 요소마다 두께를 싣는 PID 의 새 섹션은 받지 않는다(그쪽도 조각으로 물러선다 · §10.7).
 
+
+## 53. `deck_variants` — 설계 변수 후보 N 개를 덱 N 개로(모프 기저 + 덱 변수 · 번호 그대로)
+
+```
+KooRemapper deck_variants <config.yaml>
+```
+
+```yaml
+model: deck.k                 # 기준 덱 — 한 번만 읽는다(인클루드가 있으면 flatten_includes: true)
+variables: variables.json     # 계약 §7 변수 정의 JSON 배열 — kind morph_basis | deck_param
+candidates: candidates.json   # 계약 §7 후보 JSON 배열 [{id?, values, source?}]
+bases: [basis.json]           # morph_basis 변수의 기저 머리(hwax-morph-basis v1) — 머리의 variable 이 변수 이름과 잇는다
+output: variants              # 뿌리 — 덱은 <output>/<일괄 열쇠 12>/<값 지문 12>.k
+# report: report.json         # (선택) 보고 JSON — 기본 <output>/<일괄 열쇠>/deck_variants.json · 거절해도 쓴다
+# flatten_includes: true      # (선택) 인클루드가 있는 덱 — 후보 덱을 펼친 한 파일로
+```
+
+예제는 `examples/deck_variants/` 에 있다(StepForge 기저 표본 그대로 — rib_t push_face · valid [0.8, 2.0] — 와 셸 두께 하나 · 후보 다섯 · 덱 다섯).
+deck_param 의 `param` 낱말 · 꼴별 칸 · 보고 칸은 임시 이름이다(사용자 확인 전 — 바뀌면 이 절도 바뀐다).
+
+### 53.1 왜 한 op 인가
+
+CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 · §8)이다. 연구(pyKooCAE KCR)가 후보 값을 내면 우리는 덱을 짓는다(사용자 결정 12-12
+「묻는 것 여덟」 5). 같은 결정 4 — 「일괄 덱은 세션 안 `variants/<일괄 열쇠 12>/<값 지문 12>.k`(같은 값 지문이면 다시 안 지음) … 기저 적용과 덱 변수는
+한 C++ op(기준 덱 한 번 읽고 후보 N 개 · 번호 그대로 검사 · 같은 품질 관문 · CLI SIF 에서도 같은 op)」. 한 후보에 기저와 덱 변수가 섞인다(포털 E2E-3).
+
+### 53.2 변수 · 후보 · 값 지문
+
+- 변수 정의의 칸은 pyKooCAE 가 받는 칸(name `[a-z0-9_]{1,40}` · kind · target · param · unit · bounds | choices · baseline · integer) + 계약 칸 part · address ·
+  delta(받기만) + 꼴별 칸이다. 그 밖의 칸 · 빠진 꼴별 칸 · cad_op · 같은 꼴로 같은 대상을 고치는 두 변수는 정의째 거절(`variables_schema`).
+- 값은 pyKooCAE `normalize_values` 와 같이 정규화한다 — 정수 floor(x + 0.5) · 실수 `%.6g` 뒤 파이썬 float · −0.0 → 0.0 · 경계 밖 오차가 1e-9 × max(1, |hi − lo|)
+  안이면 경계로 자르고 그 밖이면 그 후보 거절 · 고르기는 목록 쪽 원소. **값 지문** = 이름 차례 `[[이름, 값], …]` 빈칸 없는 JSON(파이썬 float repr)의 sha256 앞 12 —
+  덱 파일 이름이다. morph_basis · deck_param 만 있는 연구면 pyKooCAE 후보 id 와 같다(단위 시험이 그쪽 고정 벡터 셋을 맞댄다). 후보가 준 id 는 보고에
+  되돌려 줄 뿐 견주지 않는다(cad_op 이 섞인 연구는 id 가 다르다).
+- **일괄 열쇠** = sha256(정렬 키 빈칸 없는 JSON — 주 덱 sha256 · 인클루드 닫힘 지문 · 변수 정의 그대로(이름 차례) · 기저 머리 · 이진 지문) 앞 12. 정의를 적은 꼴(칸 차례 ·
+  수 글자)과 무관하고 내용이 바뀌면 바뀐다. 그 폴더에 같은 값 지문의 덱이 있으면 다시 짓지 않는다(`existing` — sha256 을 다시 재어 싣는다).
+
+### 53.3 모프 기저(morph_basis)
+
+- 머리는 계약 §8 칸 + 이진을 읽는 칸(nodes · layout · files) + StepForge 표본의 칸(key · bounds · nonlinearity_parts · points · op — 받기만). 모르는 칸은 거절.
+  이진은 이월 변위장 꼴 그대로(`carryover::readFieldLayout` · `readField` — 계획 리더와 같은 규칙) · files 의 sha256 · 바이트로 대조.
+- `base_deck_sha256` = 기준 덱 바이트 · `deck.includes` = 덱 인클루드 닫힘(글자 그대로) · 정의의 baseline · unit 은 머리와 같아야 한다 · 기저가 pids 밖 절점을 옮기면
+  거절(`basis_outside_pids` — 사용자 결정 12-12 7) · 변위장 절점이 덱에 없으면 거절.
+- 절점 변위 = Σ (값 − baseline) / delta × 변위장. 값이 valid 밖이면 **그 후보만** 거절. 기저 nonlinearity 는 후보마다 보고에 싣기만 한다 — 「후보마다 보고에
+  nonlinearity 값을 싣고 거절 · 경고는 하지 않는다(StepForge 와 같음). 문턱을 정할 실측이 아직 없다.」(사용자 결정 12-19).
+
+### 53.4 덱 변수(deck_param)
+
+| param(임시) | 대상 | 꼴별 칸 | 하는 일 · 거절 |
+|---|---|---|---|
+| `shell_t` | `pid:` · `pids:` · `section:id:` | — | `*SECTION_SHELL` T1 과 글이 있던 T2 ~ T4 를 값으로(빈 칸은 Default T1). 다른 파트와 나눠 쓰는 섹션은 대상만 새 SECID 사본(G2). 고르지 않은 T1 ~ T4 · 요소 두께 카드 · 두께 셸 · 솔리드 · 인클루드 안 섹션은 거절 |
+| `move` | `pid:` · `pids:` | `direction` | 강체 이동(방향은 단위로 고친다) |
+| `rotate` | `pid:` · `pids:` | `axis` · `pivot` | 강체 회전(도) · `_ORTHO` A · D 도 함께 돌린다 |
+| `gap` | `pid:` · `pids:`(옮길 쪽) | `other` · `direction` | 목표 간격 ≥ 0(0 = 맞대기 — 12-15 결정) — §53.5 |
+| `friction` | `contact:id:` · `contact:title:` | — | 접촉 Card 2 FS 만(FD · DC 그대로) · 경계 0 ≤ FS < 2. 덱의 FS 가 −1 · −2 · 2 · 묶는 접촉(TIED) · 쉼표 · 20 칸 꼴 카드는 거절 |
+| `add_mass` | `pid:` | — | `*ELEMENT_MASS_PART` 한 장(ADDMASS) · 값 0 이면 카드 없음 · 같은 PID 의 질량 카드가 이미 있으면 거절(Vol_I — 같은 PID 는 마지막만 쓴다) |
+| `mat` · `op` | — | — | 이 판에 아직 짓지 않았다(정의째 거절) |
+
+순서 — 모프 기저 합 → move · rotate · gap(정의 차례 · 앞 옮김이 끝난 자리에서) → 셸 두께 · FS · 질량. 옮김은 **follow** 다 — 대상 파트와 절점을 나눠 쓰는 이웃은 함께
+늘어나고(changes 줄이 그 PID · 절점 수를 말한다) 이웃 요소에도 품질 관문을 건다(사용자 결정 12-12 7 「모프 기저 · 덱 변수의 옮김은 follow 로 돈다」).
+
+### 53.5 간격 목표 · 맞대기
+
+옮길 쪽과 상대의 겉면(솔리드는 경계 면 · 셸은 요소 면 — 가운데 면 · 2차 요소는 코너)을 direction 에 수직인 평면으로 투영해 겹치는 자리마다 깊이 차를 잰다 — 꼭짓점 ↔ 삼각형 둘과
+모서리 ↔ 모서리(투영에서 엇갈린 두 모서리 — 꼭짓점이 서로의 면 위에 없는 두 막대도 잰다). 앞에 있는 상대의 최소가 지금 간격이고 (지금 − 목표)만큼 direction 으로 옮긴다. 뒤에 있는
+상대(감싼 상대의 먼 벽)는 빼고, 옮긴 뒤 다시 재어 목표와 같아야 한다. 그 후보만 거절 — 이미 서로 파고든다(한쪽 모서리가 다른 쪽 면을 가로지른다 — 같은 간격 격자의 대칭 겹침처럼
+지나는 점이 삼각형 테두리에 떨어져도) · 그 방향으로 마주 보지 않는다 · 목표까지 옮기면 감싼 상대의 뒤 벽에 닿는다. 두 쪽이 절점을 나눠 쓰면 사전 검사에서 거절.
+
+### 53.6 지키는 것 · 보고
+
+- 사전 검사(정의 · 후보 파일 · 기저 · 덱 대조)는 걸린 것을 **전부** 모아 거절한다 — rc 1 · 덱 없음 · 보고에 problems.
+- 후보마다 — 기준 모델의 사본을 고쳐 임시 파일에 쓰고(공용 `staged_write`) 되읽어 절점 번호 집합 · 요소(번호 · PID · 절점) · 자리(옮긴 절점은 기대 자리 · 나머지 그대로 ·
+  NaN 도 어긋남) · 카드 값(섹션 두께 · 파트 SECID · 접촉 FS · 질량 카드)을 대조하고, 옮긴 절점에 닿는 요소에서 새로 뒤집힌 솔리드(사면체 6V · 육면체 · 쐐기
+  가우스점 야코비안 ≤ 0) · 법선이 뒤집힌 셸이 있으면 그 후보를 거절한다. 최소 야코비안 비(육면체 가우스점 최소 / 최대)는 보고에만 싣는다. 지나면 바꿔 넣는다.
+- 보고(`dynaforge-deck-variants` v1) — ok · batch_key · output_dir · deck{sha256, includes} · variables[{name, kind, param, target, basis{sha256, field_sha256, valid,
+  nonlinearity}}] · counts{built, existing, refused} · candidates[{id, fingerprint, values, state, file, sha256, bytes, nodes_moved, max_disp, quality{checked, inverted,
+  flipped, min_ratio}, nonlinearity, changes, why}] · problems · warnings.
+- rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
+- 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 ·
+  옮김 · 회전 · 간격 · follow 의 품질 관문) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠).

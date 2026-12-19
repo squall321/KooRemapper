@@ -1,0 +1,183 @@
+// deck_variants(설계 변수 일괄 덱)의 순수 읽기 — 계약 §7 변수 · 후보 · 값 지문(pyKooCAE 와 같은 셈) · §8 기저 머리 · 일괄 열쇠 · 보고 JSON
+#pragma once
+
+#include "parser/CarryoverPlan.h"
+#include "util/StrictJson.h"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace KooRemapper {
+namespace variants {
+
+// 왜 이 단위가 있나 (2026-12-19 · DF-RL4 + DF-RL5).
+//
+//   포털 계약 v1.7 §7 · §8 — 설계 변수(morph_basis · deck_param)의 후보 N 개를 덱 N 개로 짓는다(사용자 결정 12-12 「묻는 것 여덟」 4 — 기저 적용과 덱
+//   변수는 한 C++ op · 기준 덱 한 번 읽고 후보 N 개 · 번호 그대로 검사 · 같은 품질 관문 · CLI SIF 에서도 같은 op). 덱을 모르는 읽기와 셈만 여기 둔다
+//   (덱과 대조하고 고치는 일은 `ModelAssembler::variant*` · 부르기는 `commands/deck_variants.cpp`).
+//
+// 지키는 것.
+//   · 값 지문 = pyKooCAE `Runner/StudyLedger.py` 의 `normalize_values` + `candidate_id` 와 **바이트까지 같은 셈**(계약 §7 v1.6 — StepForge 설계안 id 도
+//     같은 셈). 파이썬 float 의 글(repr)까지 따라 쓴다 — 고정 시험 벡터 셋을 단위 시험이 맞댄다
+//   · 정의 · 후보 · 기저 머리는 엄격히 읽는다 — 모르는 칸 · 꼴 밖은 걸린 것 **전부**를 모아 거절한다(이월 계획 리더와 같은 규칙)
+//   · 이름 — `param` 낱말 · 칸 이름 · 보고 칸은 임시다(forks — 사용자 확인 전 · 메모리 「이름은 적용 전 확인」)
+
+struct Problem {
+    std::string kind;     // 기계가 읽는 갈래(variables_schema · candidates_schema · basis_schema …)
+    std::string detail;   // 사람이 읽는 까닭
+};
+
+// 대상 지목(계약 §7 `target`) — pid:<n> · pids:<n,…> · contact:id:<n> · contact:title:<글> · section:id:<n>
+struct Target {
+    enum class Kind { None, Pid, Pids, ContactId, ContactTitle, SectionId };
+    Kind kind = Kind::None;
+    std::vector<long long> ids;   // Pid · Pids · ContactId · SectionId
+    std::string title;            // ContactTitle
+    std::string text;             // 적힌 그대로
+};
+// 대상 글을 가른다. 못 가르면 false 와 까닭
+bool parseTarget(const std::string& text, Target& out, std::string& why);
+
+enum class VarKind { MorphBasis, DeckParam };
+
+// deck_param 의 낱말(★임시 — forks)
+enum class Param { None, ShellT, Mat, Move, Rotate, Gap, Friction, AddMass };
+const char* paramName(Param p);
+
+struct Variable {
+    std::string name;
+    VarKind kind = VarKind::DeckParam;
+    Param param = Param::None;   // deck_param 만
+    std::string paramText, unit;
+    Target target;
+    bool hasBounds = false;
+    double lo = 0, hi = 0;
+    bool integer = false;
+    bool hasChoices = false;
+    std::vector<json::Value> choices;
+    bool hasBaseline = false;
+    json::Value baseline;
+    // deck_param 꼴별 칸(★임시)
+    bool hasDirection = false;
+    std::array<double, 3> direction{};   // move · gap — 0 이 아닌 벡터(단위로 고쳐 든다)
+    bool hasAxis = false, hasPivot = false;
+    std::array<double, 3> axis{}, pivot{};
+    bool hasOther = false;
+    Target other;                        // gap 의 상대 파트
+    json::Value raw;                     // 적힌 정의 그대로(일괄 열쇠)
+};
+
+// 변수 정의 JSON 배열을 읽는다(계약 §7). 걸린 것을 `problems` 에 **모두** 더하고, 없으면 true
+bool parseVariables(const std::string& text, std::vector<Variable>& out, std::vector<Problem>& problems);
+
+// 후보(계약 §7 — {"id"?, "values": {...}, "source"?})
+struct Candidate {
+    bool hasId = false;
+    std::string id, source;
+    json::Value values;   // 객체
+};
+bool parseCandidates(const std::string& text, std::vector<Candidate>& out, std::vector<Problem>& problems);
+
+// 정규화한 값 하나 — 수(정수 · 실수) 또는 고르기 원소(글 · 수)
+struct NormValue {
+    json::Value v;              // Int · Real · String
+    double num() const { return v.type == json::Value::Type::Int ? static_cast<double>(v.i) : v.d; }
+};
+// pyKooCAE normalize_values 와 같다 — 빠짐 · 모르는 이름 · 경계 밖 · 고르기 밖은 false 와 까닭(그쪽 글을 한국어 그대로 옮겼다)
+bool normalizeValues(const std::vector<Variable>& vars, const json::Value& values, std::map<std::string, NormValue>& out, std::string& why);
+// 값 지문 — 이름 차례 [[이름, 값], …] 빈칸 없는 JSON(파이썬 json.dumps ensure_ascii=False 꼴)과 그 sha256 앞 12
+std::string candidateText(const std::map<std::string, NormValue>& values);
+std::string candidateId(const std::map<std::string, NormValue>& values);
+
+// 파이썬 float repr(가장 짧은 되읽힘 · 1e16 이상 · 1e-4 아래는 지수 꼴 · 정수면 `.0`) — 값 지문 · 일괄 열쇠의 수 글
+std::string pyFloatRepr(double x);
+// 파이썬 json.dumps(ensure_ascii=False) 의 글 따옴표
+std::string pyJsonQuote(const std::string& s);
+// 정렬 키 · 빈칸 없는 JSON(파이썬 json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False) 꼴) — 실수는 pyFloatRepr
+std::string canonicalJson(const json::Value& v);
+
+// ── 기저 머리(계약 §8 — `hwax-morph-basis` v1) ─────────────────────────────
+struct BasisHead {
+    std::string format, variable, unit, field, baseDeckSha256, key;
+    long long version = 0;
+    double baseline = 0, delta = 0, nonlinearity = 0;
+    double validLo = 0, validHi = 0;
+    std::vector<long long> pids;
+    std::string deckSha256;                              // deck.sha256
+    std::vector<carryover::IncludeEntry> deckIncludes;   // deck.includes
+    carryover::FieldHead head;                           // 이진 차례(nodes · bytes · layout) — 이월 변위장 리더를 그대로 쓴다
+    std::string fieldSha256;                             // files[] 의 field 줄
+    long long fieldBytes = 0;
+};
+// 머리 JSON 을 읽는다 — 계약 §8 칸 + StepForge 표본의 칸(key · bounds · nodes · layout · nonlinearity_parts · points · op · files). 모르는 칸 거절
+bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem>& problems);
+
+// ── 일괄 열쇠 ───────────────────────────────────────────────────────────────
+struct BasisDigest { std::string variable, headSha256, fieldSha256; };
+// sha256(canonicalJson({"bases": [[변수, 머리 sha256, 이진 sha256], …](변수 차례), "deck": <주 덱 sha256>, "includes": [[상대 경로, sha256], …],
+// "variables": [<정의 그대로>, …](이름 차례)})) 앞 12
+std::string batchKey(const std::string& deckSha256, const std::vector<carryover::IncludeEntry>& includes,
+                     const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases);
+
+// ── 후보 하나의 고침(덱과 대조를 마친 꼴) ───────────────────────────────────
+// 기저 하나 — 머리와 읽은 이진
+struct Basis {
+    BasisHead head;
+    carryover::Field field;
+    std::string headSha256;
+};
+
+// 덱과 대조한 정의(`ModelAssembler::variantPrecheck` 가 한 번 채운다 — 후보마다 다시 재지 않는다)
+struct DeckFacts {
+    std::map<std::string, int> contactIndex;          // friction 변수 → 주 덱 접촉의 읽은 차례(ct_parseContacts)
+    std::map<std::string, std::vector<int>> pids;     // shell_t · move · rotate · gap · add_mass 변수 → 고칠 PID(section:id 면 그 섹션을 쓰는 PID)
+    std::map<std::string, std::vector<int>> other;    // gap 변수 → 상대 PID
+    std::map<std::string, int> secid;                 // shell_t 변수의 section:id 대상(아니면 없음)
+};
+
+// 정의 차례로 거는 옮김(모프 다음)
+struct Geo {
+    enum class Kind { Move, Rotate, Gap };
+    Kind kind = Kind::Move;
+    std::string var;
+    std::vector<int> pids, other;
+    std::array<double, 3> dir{}, pivot{};   // Move · Gap — 방향(단위) · Rotate — 축(단위)과 피벗
+    double amount = 0;                      // Move 거리 · Rotate 각(도) · Gap 목표 간격
+};
+struct Edits {
+    std::map<int, std::array<double, 3>> morph;   // 절점 → 기저 변위의 합(Σ (값 − 기준) / Δ × 변위장)
+    std::vector<std::string> morphVars;
+    std::vector<Geo> geo;
+    struct ShellT { std::string var; std::vector<int> pids; int secid = 0; double t = 0; };
+    std::vector<ShellT> shellT;
+    struct Friction { std::string var; int contact = -1; double fs = 0; };
+    std::vector<Friction> friction;
+    struct Mass { std::string var; int pid = 0; double mass = 0; };
+    std::vector<Mass> mass;
+};
+// 값 → 고침. morph_basis 값이 기저의 valid 밖이면 false 와 까닭(그 후보만 거절)
+bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const std::map<std::string, const Basis*>& bases,
+                const std::map<std::string, NormValue>& values, Edits& out, std::string& why);
+
+// 후보 하나의 결과(적용 · 대조가 채운다)
+struct Outcome {
+    long long nodesMoved = 0;
+    double maxDisp = 0;
+    long long checked = 0, inverted = 0, flipped = 0;   // 품질 관문 — 옮긴 절점에 닿는 요소 · 새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸
+    bool hasRatio = false;
+    double minRatio = 0;                                 // 닿는 솔리드의 최소 야코비안 비(가우스점 최소 / 최대 · 사면체는 1)
+    std::vector<std::string> changes;                    // 사람이 읽는 한 줄씩(변수마다)
+    std::string why;                                     // 거절 까닭(한 줄)
+    // 쓴 덱과 대조할 기대(적용이 채운다)
+    std::map<int, std::array<double, 3>> expectPos;     // 옮긴 절점 → 새 자리
+    std::map<int, double> expectShellT;                  // SECID → 셸 두께(쓴 글자를 되읽은 값)
+    std::map<int, int> expectPartSec;                    // 섹션 사본으로 옮긴 PID → 새 SECID
+    std::map<int, double> expectFs;                      // 접촉 차례 → FS(쓴 글자를 되읽은 값)
+    std::map<int, double> expectMass;                    // PID → ADDMASS(쓴 글자를 되읽은 값)
+};
+
+}  // namespace variants
+}  // namespace KooRemapper

@@ -1,0 +1,139 @@
+{
+ "format": "hwax-morph-basis",
+ "version": 1,
+ "key": "b6c336a843fa73e2e80a255538a6fab48530937dd2c0f1c8e2acf48760366736",
+ "base_deck_sha256": "0713a659789236408247e4a1e1f27a87a60e9e9fd8dbb135f3226cca563f1f03",
+ "deck": {
+  "project_id": "001a27b9f73d76e1639660f",
+  "relpath": "decks/3d7766b6c3ce/deck.k",
+  "deck_from": "raw",
+  "sha256": "0713a659789236408247e4a1e1f27a87a60e9e9fd8dbb135f3226cca563f1f03",
+  "includes": [],
+  "max": {
+   "node": 3420,
+   "elem": 2578,
+   "pid": 8,
+   "secid": 8,
+   "mid": 8
+  },
+  "unread_cards": [],
+  "deck_id": "3d7766b6c3ce",
+  "closure_sha256": "3d7766b6c3ce680fb852744357ff52ff3a68c0f681f330ad36ef4384a2a7b506"
+ },
+ "variable": "rib_t",
+ "unit": "mm",
+ "bounds": [
+  0.8,
+  2.0
+ ],
+ "baseline": 1.0,
+ "delta": 0.06,
+ "field": "basis_rib_t.bin",
+ "nodes": 178,
+ "layout": [
+  {
+   "name": "node",
+   "dtype": "<u4",
+   "offset": 0,
+   "count": 178
+  },
+  {
+   "name": "disp",
+   "dtype": "<f8",
+   "offset": 712,
+   "shape": [
+    178,
+    3
+   ],
+   "unit": "mm"
+  },
+  {
+   "name": "kind",
+   "dtype": "<u1",
+   "offset": 4984,
+   "count": 178,
+   "codes": {
+    "0": "interior",
+    "1": "face",
+    "2": "edge",
+    "3": "corner",
+    "4": "unlabeled"
+   },
+   "shared_bit": 8
+  }
+ ],
+ "valid": [
+  0.8,
+  2.0
+ ],
+ "nonlinearity": 3.45557e-14,
+ "nonlinearity_parts": {
+  "delta_2delta": 2.96059e-14,
+  "five_point": 3.45557e-14,
+  "basis": "Δ · 2Δ — max‖f(2Δ)/2 − f(Δ)‖ ÷ max‖f(Δ)‖ · 다섯 점 — 유효 구간 안 통과 점마다 max‖(x − b)/Δ · f(Δ) − f(x)‖ ÷ max‖f(x)‖ 의 최대"
+ },
+ "pids": [
+  2
+ ],
+ "points": [
+  {
+   "value": 1.06,
+   "role": "delta",
+   "state": "pass"
+  },
+  {
+   "value": 1.12,
+   "role": "two_delta",
+   "state": "pass"
+  },
+  {
+   "value": 0.8,
+   "role": "validity",
+   "state": "pass",
+   "error": 1.80411e-14
+  },
+  {
+   "value": 1.1,
+   "role": "validity",
+   "state": "pass",
+   "error": 3.45557e-14
+  },
+  {
+   "value": 1.4,
+   "role": "validity",
+   "state": "pass",
+   "error": 1.80411e-14
+  },
+  {
+   "value": 1.7,
+   "role": "validity",
+   "state": "pass",
+   "error": 2.03012e-14
+  },
+  {
+   "value": 2.0,
+   "role": "validity",
+   "state": "pass",
+   "error": 2.12053e-14
+  }
+ ],
+ "op": {
+  "kind": "push_face",
+  "args": {
+   "faces": [
+    "+y"
+   ],
+   "frame": "world",
+   "scope": "definition"
+  },
+  "arg": "to_thickness_mm",
+  "part": "/basis-sample-v1/v1.step/V1/RIB"
+ },
+ "files": [
+  {
+   "name": "basis_rib_t.bin",
+   "sha256": "64c2272e0c019431762a051228d590054bfe6cf8bf7d2504b7c4e010c2911285",
+   "bytes": 5162
+  }
+ ]
+}

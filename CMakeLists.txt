@@ -56,6 +56,7 @@ set(PARSER_SOURCES
     src/parser/GridCardWalk.cpp
     src/parser/FragmentMap.cpp
     src/parser/CarryoverPlan.cpp
+    src/parser/DeckVariants.cpp
     src/parser/IncludeClosure.cpp
     src/parser/OutputGuard.cpp
     src/parser/NodeRefs.cpp
@@ -121,6 +122,7 @@ set(SQUEEZE_SOURCES
 set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
+    src/assembly/DeckVariantsApply.cpp
     src/assembly/AssemblyConfigReader.cpp
     src/assembly/ModelAssembler.cpp
     src/assembly/DeflectionGrid.cpp
@@ -269,6 +271,7 @@ set(COMMAND_SOURCES
     src/commands/stackdiagram.cpp
     src/commands/cleanup_nodes.cpp
     src/commands/extract_parts.cpp
+    src/commands/deck_variants.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

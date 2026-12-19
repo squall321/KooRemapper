@@ -1,0 +1,170 @@
+// deck_variants 순수 읽기(값 지문 · 파이썬 repr · 정의 · 후보 · 기저 머리 · 일괄 열쇠)를 못 박는 단위 시험 — 값 지문은 pyKooCAE 고정 벡터와 맞댄다
+#include "TestFramework.h"
+
+#include "parser/DeckVariants.h"
+
+#include <string>
+#include <vector>
+
+using namespace KooRemapper;
+
+namespace {
+std::vector<variants::Variable> dvVars(const std::string& text) {
+    std::vector<variants::Variable> v;
+    std::vector<variants::Problem> p;
+    variants::parseVariables(text, v, p);
+    return v;
+}
+json::Value dvJson(const std::string& text) {
+    json::Value v;
+    std::string err;
+    json::parse(text, v, err);
+    return v;
+}
+std::string dvProblems(const std::string& text) {
+    std::vector<variants::Variable> v;
+    std::vector<variants::Problem> p;
+    variants::parseVariables(text, v, p);
+    std::string s;
+    for (const auto& x : p) s += x.detail + "\n";
+    return s;
+}
+}  // namespace
+
+TEST(DeckVariants_pyFloatRepr_는_파이썬_repr_과_같다) {
+    struct C { double v; const char* want; };
+    const C cs[] = {
+        {0.1, "0.1"}, {1.0, "1.0"}, {5.0, "5.0"}, {1e-07, "1e-07"}, {1234570.0, "1234570.0"}, {2000000.0, "2000000.0"},
+        {-0.123457, "-0.123457"}, {0.0001, "0.0001"}, {1e-05, "1e-05"}, {1e+16, "1e+16"}, {1000000000000000.0, "1000000000000000.0"},
+        {9999999999999998.0, "9999999999999998.0"}, {123456.0, "123456.0"}, {1.5e-07, "1.5e-07"}, {1.23e+100, "1.23e+100"},
+        {-2.5, "-2.5"}, {0.8, "0.8"}, {1.2, "1.2"}, {3.3, "3.3"}, {1e+22, "1e+22"}, {5e-324, "5e-324"},
+        {1.7976931348623157e+308, "1.7976931348623157e+308"}, {0.30000000000000004, "0.30000000000000004"}, {100.0, "100.0"},
+        {-0.0001, "-0.0001"}, {1.2345678901234567e+19, "1.2345678901234567e+19"}, {9007199254740992.0, "9007199254740992.0"},
+        {0.3333333333333333, "0.3333333333333333"}, {0.0, "0.0"}, {-0.0, "-0.0"},
+    };
+    for (const auto& c : cs) ASSERT_EQ(variants::pyFloatRepr(c.v), std::string(c.want));
+}
+
+TEST(DeckVariants_canonicalJson_은_json_dumps_sort_keys_와_같다) {
+    // 파이썬 json.dumps(json.loads(…), sort_keys=True, separators=(",", ":"), ensure_ascii=False) 로 잰 글
+    const auto v = dvJson("{\"b\":[1,2.50,\"한글\\n\\u0001\",{\"z\":null,\"a\":true}],\"a\":1e2,\"\\u00e9\":-0.0,\"c\":1E-7}");
+    ASSERT_EQ(variants::canonicalJson(v), std::string("{\"a\":100.0,\"b\":[1,2.5,\"한글\\n\\u0001\",{\"a\":true,\"z\":null}],\"c\":1e-07,\"é\":-0.0}"));
+}
+
+TEST(DeckVariants_값_지문은_pyKooCAE_고정_벡터_셋과_같다) {
+    // pyKooCAE tests/test_study_candidate_id_contract.py(main 808e8862) 의 VARS · CASES 그대로(계약 §7 v1.6 — 후보 id = 설계안 id 셈)
+    // pyKooCAE 의 정의는 kind 를 적지 않으면 deck_param 이다 — 우리 리더는 deck_param 에 param 을 요구하니 셈만 보려고 morph_basis 로 적는다(고르기는 mat)
+    const auto vars = dvVars(
+        "[{\"name\": \"a_len\", \"kind\": \"morph_basis\", \"bounds\": [0.0, 10.0]},"
+        " {\"name\": \"b_cnt\", \"kind\": \"morph_basis\", \"bounds\": [-5, 5], \"integer\": true},"
+        " {\"name\": \"c_pick\", \"kind\": \"deck_param\", \"param\": \"mat\", \"target\": \"pid:1\", \"choices\": [\"x1\", \"x2\", \"wide\"]},"
+        " {\"name\": \"d_small\", \"kind\": \"morph_basis\", \"bounds\": [-1.0, 1.0]},"
+        " {\"name\": \"e_big\", \"kind\": \"morph_basis\", \"bounds\": [0.0, 2e6]}]");
+    ASSERT_EQ(vars.size(), size_t(5));
+    // 고르기 셈은 수 원소도 본다 — 계약 벡터의 c_pick 은 [1, 2, "wide"] 다(mat 은 글만 받으니 여기서 고르기 칸을 바꿔 셈만 잰다)
+    auto v = vars;
+    v[2].choices = dvJson("[1, 2, \"wide\"]").arr;
+    struct C { const char* values; const char* text; const char* id; };
+    const C cs[] = {
+        {"{\"a_len\": 5, \"b_cnt\": 2.5, \"c_pick\": 1.0, \"d_small\": -0.0, \"e_big\": 1234567}",
+         "[[\"a_len\",5.0],[\"b_cnt\",3],[\"c_pick\",1],[\"d_small\",0.0],[\"e_big\",1234570.0]]", "2fda0c76c73e"},
+        {"{\"a_len\": 0.1, \"b_cnt\": -2.5, \"c_pick\": \"wide\", \"d_small\": 1e-7, \"e_big\": 2e6}",
+         "[[\"a_len\",0.1],[\"b_cnt\",-2],[\"c_pick\",\"wide\"],[\"d_small\",1e-07],[\"e_big\",2000000.0]]", "73abb5945c30"},
+        {"{\"a_len\": 10.0000000001, \"b_cnt\": 4.49, \"c_pick\": 2, \"d_small\": -0.123456789, \"e_big\": 0}",
+         "[[\"a_len\",10.0],[\"b_cnt\",4],[\"c_pick\",2],[\"d_small\",-0.123457],[\"e_big\",0.0]]", "f74ba5f861d3"},
+    };
+    for (const auto& c : cs) {
+        std::map<std::string, variants::NormValue> n;
+        std::string why;
+        ASSERT_TRUE(variants::normalizeValues(v, dvJson(c.values), n, why));
+        ASSERT_EQ(variants::candidateText(n), std::string(c.text));
+        ASSERT_EQ(variants::candidateId(n), std::string(c.id));
+    }
+}
+
+TEST(DeckVariants_정규화는_빠짐_모르는_이름_경계_밖_고르기_밖을_거절한다) {
+    const auto vars = dvVars("[{\"name\": \"t\", \"kind\": \"morph_basis\", \"bounds\": [0.8, 2.0]},"
+                             " {\"name\": \"m\", \"param\": \"mat\", \"target\": \"pid:3\", \"choices\": [\"A\", \"B\"]}]");
+    ASSERT_EQ(vars.size(), size_t(2));
+    std::map<std::string, variants::NormValue> n;
+    std::string why;
+    ASSERT_FALSE(variants::normalizeValues(vars, dvJson("{\"t\": 1.0}"), n, why));                          // 빠짐
+    ASSERT_FALSE(variants::normalizeValues(vars, dvJson("{\"t\": 1.0, \"m\": \"A\", \"x\": 1}"), n, why));  // 모르는 이름
+    ASSERT_FALSE(variants::normalizeValues(vars, dvJson("{\"t\": 2.1, \"m\": \"A\"}"), n, why));            // 경계 밖
+    ASSERT_FALSE(variants::normalizeValues(vars, dvJson("{\"t\": 1.0, \"m\": \"C\"}"), n, why));            // 고르기 밖
+    ASSERT_FALSE(variants::normalizeValues(vars, dvJson("{\"t\": true, \"m\": \"A\"}"), n, why));           // 불은 수가 아니다
+    ASSERT_TRUE(variants::normalizeValues(vars, dvJson("{\"t\": 2.0000000001, \"m\": \"B\"}"), n, why));    // 경계 오차 안 — 경계로 자름
+    ASSERT_EQ(variants::candidateText(n), std::string("[[\"m\",\"B\"],[\"t\",2.0]]"));
+}
+
+TEST(DeckVariants_정의_리더는_꼴_밖을_전부_모아_거절한다) {
+    // cad_op · 모르는 param · 꼴에 안 맞는 대상 · 빠진 꼴별 칸 · 모르는 칸 · bounds 와 choices 둘 다 · FS 2 이상 · 두께 0 · 같은 대상 두 번
+    const std::string p = dvProblems(
+        "[{\"name\": \"a\", \"kind\": \"cad_op\", \"bounds\": [0, 1]},"
+        " {\"name\": \"b\", \"param\": \"wobble\", \"target\": \"pid:1\", \"bounds\": [0, 1]},"
+        " {\"name\": \"c\", \"param\": \"friction\", \"target\": \"pid:1\", \"bounds\": [0, 1]},"
+        " {\"name\": \"d\", \"param\": \"move\", \"target\": \"pid:1\", \"bounds\": [0, 1]},"
+        " {\"name\": \"e\", \"param\": \"shell_t\", \"target\": \"pid:1\", \"bounds\": [0.5, 1], \"direciton\": [0, 0, 1]},"
+        " {\"name\": \"f\", \"param\": \"shell_t\", \"target\": \"pid:2\", \"bounds\": [0.5, 1], \"choices\": [1, 2]},"
+        " {\"name\": \"g\", \"param\": \"friction\", \"target\": \"contact:id:4\", \"bounds\": [0, 2]},"
+        " {\"name\": \"h\", \"param\": \"shell_t\", \"target\": \"pid:5\", \"bounds\": [0, 1]},"
+        " {\"name\": \"i\", \"param\": \"shell_t\", \"target\": \"pids:6,7\", \"bounds\": [0.1, 1]},"
+        " {\"name\": \"j\", \"param\": \"shell_t\", \"target\": \"pid:7\", \"bounds\": [0.1, 1]},"
+        " {\"name\": \"k\", \"param\": \"gap\", \"target\": \"pid:8\", \"other\": \"pid:8\", \"direction\": [0, 0, -1], \"bounds\": [0, 1]}]");
+    for (const char* want : {"cad_op 는 StepForge", "'wobble'", "friction 는 contact:id", "칸 'direction' 가 없다", "모르는 칸 'direciton'",
+                             "bounds(수) 와 choices(고르기) 가운데 하나만", "FS 는 0 이상 2 미만", "셸 두께는 0 보다 커야", "같은 대상",
+                             "옮길 쪽과 상대 쪽에 함께"})
+        ASSERT_TRUE(p.find(want) != std::string::npos);
+}
+
+TEST(DeckVariants_대상_글은_다섯_꼴만_받는다) {
+    variants::Target t;
+    std::string why;
+    ASSERT_TRUE(variants::parseTarget("pids:3, 4,5", t, why));
+    ASSERT_EQ(t.ids.size(), size_t(3));
+    ASSERT_TRUE(variants::parseTarget("contact:title:BAT_TO_CASE", t, why));
+    ASSERT_EQ(t.title, std::string("BAT_TO_CASE"));
+    ASSERT_FALSE(variants::parseTarget("pid:3,4", t, why));
+    ASSERT_FALSE(variants::parseTarget("pids:3,3", t, why));
+    ASSERT_FALSE(variants::parseTarget("pid:0", t, why));
+    ASSERT_FALSE(variants::parseTarget("part:3", t, why));
+}
+
+TEST(DeckVariants_기저_머리는_계약_칸과_표본_칸을_받고_모르는_칸은_거절한다) {
+    const std::string ok =
+        "{\"format\": \"hwax-morph-basis\", \"version\": 1, \"key\": \"k\", \"base_deck_sha256\": \"" + std::string(64, 'a') + "\","
+        " \"deck\": {\"sha256\": \"" + std::string(64, 'a') + "\", \"includes\": [], \"deck_id\": \"x\"},"
+        " \"variable\": \"rib_t\", \"unit\": \"mm\", \"bounds\": [0.8, 2.0], \"baseline\": 1.0, \"delta\": 0.06, \"field\": \"b.bin\", \"nodes\": 2,"
+        " \"layout\": [{\"name\": \"node\", \"dtype\": \"<u4\", \"offset\": 0, \"count\": 2},"
+        "             {\"name\": \"disp\", \"dtype\": \"<f8\", \"offset\": 8, \"shape\": [2, 3], \"unit\": \"mm\"},"
+        "             {\"name\": \"kind\", \"dtype\": \"<u1\", \"offset\": 56, \"count\": 2, \"codes\": {}, \"shared_bit\": 8}],"
+        " \"valid\": [0.8, 2.0], \"nonlinearity\": 1e-14, \"nonlinearity_parts\": {}, \"pids\": [2], \"points\": [], \"op\": {},"
+        " \"files\": [{\"name\": \"b.bin\", \"sha256\": \"" + std::string(64, 'b') + "\", \"bytes\": 58}]}";
+    variants::BasisHead h;
+    std::vector<variants::Problem> p;
+    ASSERT_TRUE(variants::parseBasisHead(ok, h, p));
+    ASSERT_EQ(h.head.nodes, 2LL);
+    ASSERT_EQ(h.head.kind.offset, 56LL);
+    ASSERT_EQ(h.fieldBytes, 58LL);
+    // 모르는 칸 · valid 가 기준값을 안 품음 · deck.sha256 이 다름
+    std::string bad = ok;
+    bad.replace(bad.find("\"op\": {}"), 8, "\"opx\": {}");
+    bad.replace(bad.find("\"valid\": [0.8, 2.0]"), 19, "\"valid\": [1.1, 2.0]");
+    p.clear();
+    ASSERT_FALSE(variants::parseBasisHead(bad, h, p));
+    std::string all;
+    for (const auto& x : p) all += x.detail + "\n";
+    ASSERT_TRUE(all.find("모르는 칸 'opx'") != std::string::npos);
+    ASSERT_TRUE(all.find("기준값(baseline)을 품지 않는다") != std::string::npos);
+}
+
+TEST(DeckVariants_일괄_열쇠는_정의_적힌_꼴과_무관하고_내용이_바뀌면_바뀐다) {
+    const auto a = dvVars("[{\"name\": \"t\", \"param\": \"shell_t\", \"target\": \"pid:3\", \"bounds\": [0.80, 2.0]}]");
+    const auto b = dvVars("[{\"bounds\": [0.8, 2.00], \"target\": \"pid:3\", \"param\": \"shell_t\", \"name\": \"t\"}]");
+    const auto c = dvVars("[{\"name\": \"t\", \"param\": \"shell_t\", \"target\": \"pid:4\", \"bounds\": [0.8, 2.0]}]");
+    const std::string sha(64, 'c');
+    ASSERT_EQ(variants::batchKey(sha, {}, a, {}), variants::batchKey(sha, {}, b, {}));
+    ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(sha, {}, c, {}));
+    ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(std::string(64, 'd'), {}, a, {}));
+    ASSERT_EQ(variants::batchKey(sha, {}, a, {}).size(), size_t(12));
+}

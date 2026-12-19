@@ -7,6 +7,7 @@
 #include "parser/OutputGuard.h"
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
+#include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
@@ -144,6 +145,14 @@ public:
     // 대조하고 품질 관문(새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸)을 건다. false 면 `rep.problems` 에 까닭 — 부르는 쪽이 그 산출을 지운다.
     // `outputPath` 는 덱이 놓일 자리(준 산출 경로) — 임시 파일(`deckPath`)을 되읽을 때 `*INCLUDE` 이름을 그 폴더에서 푼다(11-08 S6)
     bool verifyCarryoverOutput(const std::string& deckPath, carryover::Report& rep, const std::string& outputPath = std::string()) const;
+    // ★deck_variants(2026-12-19 · DF-RL4 + DF-RL5 · DeckVariantsApply.cpp) — 부르기가 기준 덱을 `loadBaseModel` 로 **한 번** 읽고 후보마다 이 모델의
+    //   사본을 지어 고친다(번호는 그대로 — 절점을 옮기고 · 섹션 두께 · 접촉 FS · 질량 카드만). 사전 검사는 정의를 덱과 대조해 걸린 것을 전부 모은다
+    //   (후보와 무관한 것 — 대상이 덱에 있나 · 기저가 이 덱의 것인가 · 꼴마다 고칠 수 있나). 적용은 편집 상태를 꾸미고 쓰기는 부르는 쪽(`writeOutput`).
+    //   대조는 쓴 덱을 되읽어 번호 집합 · 연결 · 자리 · 카드 값과 품질 관문(새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸)을 본다 — false 면 out.why
+    bool variantPrecheck(const std::vector<variants::Variable>& vars, const std::map<std::string, const variants::Basis*>& bases,
+                         variants::DeckFacts& facts, std::vector<variants::Problem>& problems) const;
+    bool variantApply(const variants::Edits& e, variants::Outcome& out);
+    bool variantVerify(const std::string& deckPath, variants::Outcome& out) const;
     bool loadRawOnly(const std::string& filename);
     bool applyReplace(const ReplaceOperation& op, double E, double nu,
                       const std::string& configDir);
@@ -319,6 +328,10 @@ public:
     static std::string matswapOrderRefusal(const std::map<int, OrderTally>& tallies, int elform, int bundleOrder);
 
 private:
+    // deck_variants 의 셸 섹션 두께(ModelAssembler.cpp — 섹션 묶음 가르기를 쓴다): Card 2 자리 · T1 ~ T4 읽기 · 쓰기
+    bool shellSectionCard2(int secid, size_t& line, int& copy, int& w, std::string& why) const;
+    bool readShellSectionT(int secid, std::array<double, 4>& t, std::array<bool, 4>& given, std::string& why) const;
+    bool writeShellSectionT(int secid, double t, std::string& why);
     struct AddedNode { int id; double x, y, z; };
     struct AddedElement {
         int id; int pid;
