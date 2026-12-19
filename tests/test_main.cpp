@@ -36,6 +36,10 @@
 #include "test_TetCheck.cpp"
 // 새 절점의 부모 절점 규칙(목록 절점 세트 · 초기 속도 · SPC 넓히기 · 사용자 결정 K23) — 2026-12-19
 #include "test_NewNodeRefs.cpp"
+// 이월 적용 geometric 재결속 · follow 이웃 관문의 자리 셈(DF-RL2 · 2026-12-19)
+#include "test_CarryoverRebind.cpp"
+// 모델링 레시피 덱 반쪽(섹션 · 두께 · 재질 · 접촉 · 연결 낱말 — DF-RL3 · 2026-12-19)
+#include "test_DeckRecipe.cpp"
 
 int main(int argc, char* argv[]) {
     (void)argc;

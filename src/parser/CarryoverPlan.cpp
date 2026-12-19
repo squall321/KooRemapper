@@ -1444,6 +1444,9 @@ std::string toJson(const Report& r) {
         o << "]";
     }
     o << "},\n";
+    // 쓴 정책(계약 §6 · DF-RL2) — 옵트인 둘과 덮은 허용 거리
+    o << "  \"policy\": {\"rebind\": " << (r.policy.geometric ? "\"geometric\"" : "\"refuse\"") << ", \"shared_nodes\": "
+      << (r.policy.follow ? "\"follow\"" : "\"refuse\"") << ", \"rebind_tol\": " << (r.policy.hasTol ? num(r.policy.tol) : "null") << "},\n";
     auto list = [&](const char* key, const std::vector<Problem>& v) {
         o << "  \"" << key << "\": [";
         for (size_t k = 0; k < v.size(); ++k) o << (k ? ",\n    " : "\n    ") << problemJson(v[k]);
@@ -1495,7 +1498,27 @@ std::string toJson(const Report& r) {
     o << "  \"touches_changed\": [";
     for (size_t k = 0; k < r.touches.size(); ++k)
         o << (k ? ", " : "") << "{\"pid\": " << r.touches[k].pid << ", \"with\": " << intList(r.touches[k].with) << "}";
-    o << "]\n}\n";
+    o << "],\n";
+    // geometric 이 다시 이은 블록 · follow 가 옮긴 나눔(DF-RL2 — 계약 §6 「엔티티마다 옮긴 거리 · 못 이은 것」)
+    o << "  \"rebind\": [";
+    for (size_t k = 0; k < r.rebind.size(); ++k) {
+        const auto& e = r.rebind[k];
+        o << (k ? ",\n    " : "\n    ") << "{\"keyword\": " << q(e.keyword) << ", \"line\": " << e.line << ", \"file\": "
+          << (e.file.empty() ? "null" : q(e.file)) << ", \"pid\": " << e.pid << ", \"kind\": " << q(e.kind) << ", \"id\": "
+          << (e.hasId ? std::to_string(e.id) : "null") << ", \"before\": " << e.before << ", \"after\": " << e.after << ", \"max_mm\": "
+          << num(e.maxMm) << ", \"tol_mm\": " << num(e.tolMm) << ", \"isolated_max_mm\": " << (e.hasIsolated ? num(e.isolatedMaxMm) : "null")
+          << ", \"isolated_tol_mm\": " << (e.hasIsolatedTol ? num(e.isolatedTolMm) : "null") << ", \"refused\": " << intList(e.refused) << "}";
+    }
+    o << (r.rebind.empty() ? "]" : "\n  ]") << ",\n";
+    o << "  \"shared\": [";
+    for (size_t k = 0; k < r.shared.size(); ++k) {
+        const auto& e = r.shared[k];
+        o << (k ? ",\n    " : "\n    ") << "{\"pid\": " << e.pid << ", \"nodes\": " << e.nodes << ", \"with\": [";
+        for (size_t w = 0; w < e.with.size(); ++w) o << (w ? ", " : "") << q(e.with[w]);
+        o << "], \"neighbours\": " << e.neighbours << ", \"inverted\": " << e.inverted << ", \"unchecked\": " << e.unchecked
+          << ", \"flat\": " << e.flat << ", \"min_ratio\": " << (e.hasRatio ? num(e.minRatio) : "null") << "}";
+    }
+    o << (r.shared.empty() ? "]" : "\n  ]") << "\n}\n";
     return o.str();
 }
 

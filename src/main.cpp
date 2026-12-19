@@ -34,6 +34,7 @@
 #include "analysis/StrainCalculator.h"
 #include "analysis/ElementAnalyzer.h"
 #include "analysis/MaterialModel.h"
+#include "cli/Version.h"
 #include "cli/ArgumentParser.h"
 #include "cli/ConsoleOutput.h"
 #include "cli/HelpCatalog.h"
@@ -106,8 +107,8 @@
 
 using namespace KooRemapper;
 
-// Version info
-constexpr const char* VERSION = "1.8.0";
+// Version info — 판 글자는 한 곳(cli/Version.h · modelmeta 레시피의 source.deck_by 도 쓴다)
+constexpr const char* VERSION = KooRemapper::kVersion;
 
 /**
  * Display program banner

@@ -133,7 +133,9 @@ def undated(data):
     for l in data.split(b"\n"):
         if l.startswith(b"$ Date:") or l.startswith(b"$ Generated"):
             continue
-        out.append(re.sub(rb"line \d+", b"line N", l) if l.startswith(b"$") else re.sub(rb'"line": \d+', b'"line": N', l))
+        # 레시피의 덱 닫힘 지문(`modeling_recipe.deck_sha256` — 2026-12-19 DF-RL3)은 덱 바이트의 지문이라 줄을 끼운 덱에서 늘 다르다 — 같은 까닭으로 가린다
+        l2 = re.sub(rb'"deck_sha256": "[0-9a-f]{64}"', b'"deck_sha256": "S"', l)
+        out.append(re.sub(rb"line \d+", b"line N", l2) if l2.startswith(b"$") else re.sub(rb'"line": \d+', b'"line": N', l2))
     return b"\n".join(out)
 
 

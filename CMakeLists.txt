@@ -122,6 +122,7 @@ set(SQUEEZE_SOURCES
 set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
+    src/assembly/CarryoverRebind.cpp
     src/assembly/AssemblyConfigReader.cpp
     src/assembly/ModelAssembler.cpp
     src/assembly/DeflectionGrid.cpp
@@ -258,6 +259,7 @@ set(COMMAND_SOURCES
     src/commands/surface_extract.cpp
     src/commands/cclip.cpp
     src/commands/modelmeta.cpp
+    src/commands/deck_recipe.cpp
     src/commands/neutralaxis.cpp
     src/commands/foldsurface.cpp
     src/commands/refshell.cpp
@@ -280,10 +282,18 @@ set(COMMAND_SOURCES
     src/battery/BatteryIdShift.cpp
 )
 
+# 빌드 커밋 헤더 — 짓기마다 git HEAD 를 읽어 바뀌었을 때만 쓴다(레시피 source.deck_by · 사용자 결정 12-19 RB 검토 Q8)
+add_custom_target(kooremapper_build_commit
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/generated/BuildCommit.h
+            -P ${CMAKE_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/generated/BuildCommit.h
+    VERBATIM)
+
 # Main executable
-add_executable(KooRemapper src/main.cpp ${COMMAND_SOURCES})
-target_include_directories(KooRemapper PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_executable(KooRemapper src/main.cpp src/cli/BuildInfo.cpp ${COMMAND_SOURCES})
+target_include_directories(KooRemapper PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(KooRemapper PRIVATE kooremapper_lib)
+add_dependencies(KooRemapper kooremapper_build_commit)
 if(MSVC)
     target_compile_definitions(KooRemapper PRIVATE _USE_MATH_DEFINES)
 endif()
@@ -337,7 +347,7 @@ if(BUILD_TESTS)
     # Test executable
     # 세트 해석 정본(`set_members.cpp`)은 의존이 없는 순수 함수라 명령 소스지만 시험에 직접 넣는다.
     add_executable(KooRemapper_tests tests/test_main.cpp src/commands/set_members.cpp src/commands/contact_helpers.cpp
-                   src/battery/BatteryIdShift.cpp)
+                   src/battery/BatteryIdShift.cpp src/commands/deck_recipe.cpp)
     target_link_libraries(KooRemapper_tests PRIVATE kooremapper_lib)
     target_include_directories(KooRemapper_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/src)
 

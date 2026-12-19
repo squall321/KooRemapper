@@ -15783,13 +15783,20 @@ static int mw_scanMaxId(const std::vector<std::string>& lines, const std::string
     return maxId;
 }
 
+// *PART 카드 줄인가 — 첫 칸(PID)이 양수(리더 parsePartSection 과 같은 판정 · 카드 뒤 떠돌이 빈 줄 · 글 줄은 카드가 아니다 — 검토 D12)
+static bool mw_cardPid(const std::string& ln, int cw) {
+    const auto toks = mw_tok10(ln, cw);
+    if (toks.empty()) return false;
+    try { return std::stoi(toks[0]) > 0; } catch (...) { return false; }
+}
+
 static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targetPid, int cw = 0) {
     cw = mw_cardW(lines, cw);
     MwPartInfo info;
     bool inPart=false; bool titleDone=false;
     for (int i=0; i<(int)lines.size(); ++i) {
         std::string tr = mw_trim(lines[i]);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {
             std::string up=mw_upper(tr);
             inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
@@ -15809,7 +15816,7 @@ static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targ
                 }
             } catch(...) {}
         }
-        titleDone=false; // ready for next title+data pair in same *PART block
+        if (mw_cardPid(lines[i], cw)) titleDone=false; // ready for next title+data pair in same *PART block(PID 가 양수인 줄만 카드 — 검토 D12)
     }
     return info;
 }
@@ -15822,7 +15829,7 @@ static bool mw_isSharedExcludeSet(const std::vector<std::string>& lines,
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
             std::string up=mw_upper(tr);
             inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
@@ -15836,7 +15843,7 @@ static bool mw_isSharedExcludeSet(const std::vector<std::string>& lines,
                 if (!excludeSet.count(pid) && std::stoi(toks[fieldIdx])==targetId) return true;
             } catch(...) {}
         }
-        titleDone=false; // ready for next title+data pair in same *PART block
+        if (mw_cardPid(ln, cw)) titleDone=false; // ready for next title+data pair in same *PART block(PID 가 양수인 줄만 카드 — 검토 D12)
     }
     return false;
 }
@@ -15877,7 +15884,7 @@ static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines,
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
             std::string up=mw_upper(tr);
             inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
@@ -15886,7 +15893,7 @@ static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines,
         if (!titleDone) { titleDone=true; continue; }
         auto toks = mw_tok10(ln, cw);
         if (!toks.empty()) { try{ pids.push_back(std::stoi(toks[0])); }catch(...){} }
-        titleDone=false; // ready for next title+data pair in same *PART block
+        if (mw_cardPid(ln, cw)) titleDone=false; // ready for next title+data pair in same *PART block(PID 가 양수인 줄만 카드 — 검토 D12)
     }
     return pids;
 }
@@ -15899,7 +15906,7 @@ static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
             std::string up=mw_upper(tr);
             inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
@@ -15914,7 +15921,7 @@ static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
                 if (targetMids.count(mid)) pids.push_back(pid);
             } catch(...) {}
         }
-        titleDone=false;
+        if (mw_cardPid(ln, cw)) titleDone=false;   // PID 가 양수인 줄만 카드(검토 D12)
     }
     return pids;
 }
@@ -16694,7 +16701,10 @@ static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::s
     bool inPart = false, titleDone = false;
     for (const auto& ln : lines) {
         const std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) {   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
+            if (inPart && !titleDone) titleDone = true;
+            continue;
+        }
         if (deckscan::isKeywordLine(ln)) {
             const std::string up = mw_upper(tr);
             inPart = (up == "*PART" || up == "*PART_TITLE");
@@ -16716,7 +16726,7 @@ static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::s
                 }
             } catch (...) {}
         }
-        titleDone = false;   // 같은 *PART 블록의 다음 (제목, 데이터) 짝
+        if (mw_cardPid(ln, cw)) titleDone = false;   // 같은 *PART 블록의 다음 (제목, 데이터) 짝 — PID 가 양수인 줄만 카드(검토 D12)
     }
     return out;
 }

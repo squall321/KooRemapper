@@ -161,7 +161,10 @@ public:
     //   통과하면 처리마다 편집 상태(옮긴 절점 · 지운 요소 · 넣을 블록 · `*PART` 고침)를 꾸민다 — 쓰기는 부르는 쪽(`writeOutput`).
     //   `loadBaseModel` 뒤에 부른다(덱 지문은 그 파일의 바이트로 잰다). 판 2 · 인클루드가 있는 덱은 닫힘 전체를 읽기만 하고
     //   주 덱만 고친다 — `outputPath` 는 그 산출이 덱과 같은 폴더인지 본다(산출의 `*INCLUDE` 이름이 같은 파일을 가리켜야 한다).
-    bool applyCarryoverPlan(const std::string& planPath, const std::string& outputPath, carryover::Report& rep);
+    //   `opt` — 옵트인 둘(DF-RL2 · 2026-12-19): `rebind: geometric` 은 바꿔 넣는 PID 를 가리키는 카드를 자리로 새 조각에 다시 잇고,
+    //   `shared_nodes: follow` 는 transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(기본은 둘 다 11-07 그대로 거절)
+    bool applyCarryoverPlan(const std::string& planPath, const std::string& outputPath, carryover::Report& rep,
+                            const carryover::Options& opt = carryover::Options());
     // 쓴 덱을 다시 읽어(인클루드가 있으면 닫힘째) 기대(옮긴 자리 · 지운 번호 · 넣은 번호와 좌표 · 파트별 요소 수 · 섹션)와
     // 대조하고 품질 관문(새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸)을 건다. false 면 `rep.problems` 에 까닭 — 부르는 쪽이 그 산출을 지운다.
     // `outputPath` 는 덱이 놓일 자리(준 산출 경로) — 임시 파일(`deckPath`)을 되읽을 때 `*INCLUDE` 이름을 그 폴더에서 푼다(11-08 S6)
@@ -465,6 +468,14 @@ private:
         std::map<long long, AddedPart> addedParts;
         struct Gate { long long pid = 0; carryover::Action action = carryover::Action::Keep; bool added = false; size_t row = 0; };
         std::vector<Gate> gates;                                // 품질 관문을 걸 PID(계획 줄 차례)
+        // follow(DF-RL2) — 움직인 줄의 PID 와 보고 `shared[]` 자리 · 그 PID 가 옮긴 나눔 절점. 되읽기가 이웃 요소(움직이지 않는 PID 의 격자 요소)의
+        // 뒤집힘 · 몫을 잰다
+        struct Follow { long long pid = 0; size_t entry = 0; std::set<int> nodes; };
+        std::vector<Follow> follow;
+        std::set<long long> movingPids;                         // transform · morph 로 옮긴 PID 전부(이웃이 아니다)
+        // geometric(DF-RL2) — 다시 쓴 세트의 기대 멤버(종류 · 번호 → 번호 오름차순 · SEGMENT 는 넷씩 이은 N1 ~ N4) · 다시 이은 참조가 있었나
+        std::map<std::pair<std::string, int>, std::vector<long long>> setMembers;
+        bool rebound = false;
     };
     CarryExpect carry_;
 

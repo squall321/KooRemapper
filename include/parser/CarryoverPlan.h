@@ -238,6 +238,40 @@ bool integralField(const std::string& s, long long& v);
 // Card 1.1 — 공용 MID 훑기 `matids`)이 쓴다
 bool realField(const std::string& s, double& v);
 
+// ── 옵션(DF-RL2 · 2026-12-19 — 계약 §6 · 사용자 결정 12-12 묻는 것 2 · 7) ──────────────────────────
+// 기본값은 11-07 결정 그대로다(바꿔 넣거나 지우는 PID 를 절점 · 세그먼트 · 요소로 가리키는 카드 · 나눠 쓰는 절점은 거절 + 목록). 새 동작은 옵트인이다.
+struct Options {
+    bool geometric = false;     // `rebind: geometric` — 바꿔 넣는 PID 를 가리키는 카드를 자리로 새 조각에 다시 잇는다(refuse 가 기본)
+    bool hasTol = false;        // `rebind_tol` — 두 기본 허용 거리(새 변 p50 × 1.0 · max(0.05 mm, p50 × 0.1))에 같이 곱하는 배수(mm 가 아니다 ·
+    double tol = 0;             //   사용자 결정 12-19 물음 5 — 두 거리의 비가 지켜진다)
+    bool follow = false;        // `shared_nodes: follow` — transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(refuse 가 기본)
+};
+
+// 다시 이은 블록 하나(보고 `rebind[]` — 블록(키워드 줄) × PID). 거절한 블록도 싣는다(refused 가 빈 목록이 아니다)
+struct RebindEntry {
+    std::string keyword, file, kind;    // file — 인클루드면 상대 경로(주 덱이면 빈 글자 → null) · kind node · node_set · segment_set · element_set · element
+    long long line = 0, pid = 0;        // line — 1-기반 키워드 줄(그 파일 안)
+    bool hasId = false;
+    long long id = 0;                   // 세트 번호
+    long long before = 0, after = 0;    // 옛 멤버 · 참조 수 → 새 멤버 · 참조 수
+    double maxMm = 0, tolMm = 0;        // 옮긴 거리의 최대 · 쓴 허용 거리(절점 세트 · 절점 줄 묶음은 덮개 거리 — 외딴 멤버는 아래 칸)
+    // 절점 세트 · 절점 줄 묶음의 외딴 멤버(덮개를 못 이룬 옛 멤버 — 가장 가까운 새 절점) — 옮긴 거리의 최대(없으면 null) · 그 허용 거리(새 변 p50 × 배수)
+    //   (검토 Q8 · D14 — 예전엔 외딴 멤버 거리가 max_mm 에 들어 max_mm > tol_mm 로 읽혔다 · 이름은 임시)
+    bool hasIsolated = false, hasIsolatedTol = false;
+    double isolatedMaxMm = 0, isolatedTolMm = 0;
+    std::vector<long long> refused;     // 못 이은 옛 번호(세그먼트는 N1) 앞 20
+};
+
+// follow 로 옮긴 나눔 하나(보고 `shared[]` — 움직인 줄마다)
+struct SharedEntry {
+    long long pid = 0, nodes = 0;       // 움직인 PID · 나눠 쓴 절점 수
+    std::vector<std::string> with;      // 상대(「PID n」 · 격자 밖 요소 키워드)
+    long long neighbours = 0, inverted = 0, unchecked = 0;   // 관문에 든 이웃 요소 · 뒤집힌 수 · 꼴을 몰라 못 잰 수(거절)
+    long long flat = 0;                 // 처음부터 납작해 셈에서 뺀 수(거절 안 함 — 사용자 결정 12-19 VA 물음 6 · 이름은 가칭)
+    bool hasRatio = false;
+    double minRatio = 0;                // 계약 §2 min_ratio — 모서리 사면체 부피(셸은 법선)의 뒤 ÷ 앞 가장 작은 값
+};
+
 // ── 보고(`dynaforge-carryover-apply` v1) ─────────────────────────────────────
 struct PartResult {
     long long pid = 0;
@@ -292,6 +326,9 @@ struct Report {
     std::vector<PartResult> parts;
     std::vector<AddedResult> added;
     std::vector<Touch> touches;
+    Options policy;                     // 쓴 정책(계약 §6 — 보고 `policy`)
+    std::vector<RebindEntry> rebind;    // geometric 이 다시 이은(또는 못 이은) 블록
+    std::vector<SharedEntry> shared;    // follow 가 옮긴 나눔
 };
 std::string toJson(const Report& r);
 
