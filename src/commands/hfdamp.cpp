@@ -578,17 +578,18 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "selective" → 조용히 global)
         std::string val = hf_stripQuotes(hf_trim(KooRemapper::yamlStripComment(t.substr(colon + 1))));
-        if (val.empty()) continue;
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
+        //   catch(...) 가 못 읽은 값을 버리고 std::stod 가 앞머리 수만 읽었다(「1,5」 → 1 · rc 0). 빈 값은 글 칸에서만 「안 준 것」 이고
+        //   수 칸의 빈 값(`cdamp:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」)
+        if (val.empty() && (key == "model" || key == "output" || key == "mode")) continue;
 
-        try {
-            if      (key == "model")        modelFile       = val;
-            else if (key == "output")       outputFile      = val;
-            else if (key == "dt_target")    cfg.dtTarget    = std::stod(val);
-            else if (key == "cdamp")        cfg.cdamp       = std::stod(val);
-            else if (key == "fhigh_ratio")  cfg.fhighRatio  = std::stod(val);
-            else if (key == "mode")         cfg.mode        = val;
-            else if (key == "tssfac")       cfg.tssfac      = std::stod(val);
-        } catch (...) {}
+        if      (key == "model")        modelFile       = val;
+        else if (key == "output")       outputFile      = val;
+        else if (key == "dt_target")    cfg.dtTarget    = KooRemapper::yamlReal("dt_target", val);
+        else if (key == "cdamp")        cfg.cdamp       = KooRemapper::yamlReal("cdamp", val);
+        else if (key == "fhigh_ratio")  cfg.fhighRatio  = KooRemapper::yamlReal("fhigh_ratio", val);
+        else if (key == "mode")         cfg.mode        = val;
+        else if (key == "tssfac")       cfg.tssfac      = KooRemapper::yamlReal("tssfac", val);
     }
 
     if (modelFile.empty())  { console.error("hfdamp: 'model' not specified");     return 1; }

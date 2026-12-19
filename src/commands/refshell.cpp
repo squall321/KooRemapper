@@ -54,24 +54,28 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         std::string key = trim(t.substr(0, cp));
         // 값을 감싼 따옴표는 벗긴다(공통 규칙 — section · surfmesh 와 같다 · 12-02 전엔 따옴표째 경로 · 이름으로 읽었다)
         std::string val = KooRemapper::yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
-        if (val.empty()) continue;
+        // 빈 값은 글 칸에서만 「안 준 것」 이다 — 수 칸의 빈 값(`E:`)은 아래 수 읽기가 rc 1 로 알린다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의
+        //   key:(값 빠뜨림)는 rc 1」 · U4 — 예전엔 수 칸의 빈 값도 건너뛰어 기본값으로 돌았다). 수 칸은 값 전체가 수일 때만(Q3 — 예전 std::stod ·
+        //   std::stoi 는 앞머리 수만 읽었다 · 「1,5」 → 1)
+        if (val.empty() && key != "E" && key != "divisions" && key != "mid" && key != "nu" && key != "pid" && key != "rho" && key != "secid" && key != "thickness" && key != "width" && key != "width_divisions") continue;
         try {
             if      (key == "curve")            c.curve = val;
             else if (key == "output")           c.output = val;
             else if (key == "part_title")       c.partTitle = val;
-            else if (key == "width")            c.width = std::stod(val);
-            else if (key == "divisions")        c.divisions = std::stoi(val);
-            else if (key == "width_divisions")  c.widthDivisions = std::stoi(val);
-            else if (key == "thickness")        c.thickness = std::stod(val);
-            else if (key == "rho")              c.rho = std::stod(val);
-            else if (key == "E")                c.E = std::stod(val);
-            else if (key == "nu")               c.nu = std::stod(val);
-            else if (key == "pid")              c.pid = std::stoi(val);
-            else if (key == "secid")            c.secid = std::stoi(val);
-            else if (key == "mid")              c.mid = std::stoi(val);
+            else if (key == "width")            c.width = KooRemapper::yamlReal("width", val);
+            else if (key == "divisions")        c.divisions = KooRemapper::yamlInt("divisions", val);
+            else if (key == "width_divisions")  c.widthDivisions = KooRemapper::yamlInt("width_divisions", val);
+            else if (key == "thickness")        c.thickness = KooRemapper::yamlReal("thickness", val);
+            else if (key == "rho")              c.rho = KooRemapper::yamlReal("rho", val);
+            else if (key == "E")                c.E = KooRemapper::yamlReal("E", val);
+            else if (key == "nu")               c.nu = KooRemapper::yamlReal("nu", val);
+            else if (key == "pid")              c.pid = KooRemapper::yamlInt("pid", val);
+            else if (key == "secid")            c.secid = KooRemapper::yamlInt("secid", val);
+            else if (key == "mid")              c.mid = KooRemapper::yamlInt("mid", val);
             else console.warning("모르는 키는 무시한다: " + key);
-        } catch (const std::exception&) {
-            console.error("숫자를 읽을 수 없다: " + key + ": " + val);
+        } catch (const KooRemapper::YamlNumberError& e) {
+            // 수 칸(사용자 결정 Q3 · U4) — 다른 단독 op 과 같은 꼴 「[<op>] <키> 를 수로 읽지 못했다 — '<값>'」
+            console.error(std::string("[refshell] ") + e.what());
             return false;
         }
     }

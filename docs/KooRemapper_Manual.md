@@ -664,6 +664,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 `assemble` 설정의 수 칸(op 항목 · `targets` · `layers` · `materials` · `loads` · `curve` · `boundaries` · `constraints` · `data_bbox` ·
 `points` · `material`)과 단독 op 설정(wrap · update · restack · bend · indent · formstrain · convert · refine · elform · disconnect · iga ·
 warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **전체**가 수일 때만 받습니다(util/YamlComment.h `yamlInt` · `yamlReal`).
+2026-12-19 부터 그 밖의 설정 리더 모두도 같은 규칙입니다(아래 「넓힌 범위」 · 사용자 결정 U4).
 
 - **정수 칸**(PID · MID · SECID · 개수 · 번호 · 플래그 …) — 정수 전체(앞뒤 빈칸 · 부호 · 숫자만 · int 범위). **실수 칸**(두께 · 시간 · 계수 ·
   좌표 …) — 유한한 실수 전체(지수 꼴 `1.5e-3` 도). 따옴표 스칼라(`"0.5"` · `'4'`)는 푼 값으로, 뒤 `# 주석`은 떼고 읽습니다.
@@ -678,12 +679,41 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
 - 짓기 전에 잰 것 — 저장소 추적 · /data YAML 353 개(assemble · 단독)의 수 칸 값과 목록 항목(`points` · `curve`) 71 개를 새 규칙으로 견줘 새로 막히는 값 0
   (걸린 것은 수 칸이 아닌 같은 이름 키 — restack · indent · split 의 `direction: z` · load 의 `part: "Block"`(이름)뿐), 실물 assemble 설정 194 개의
   종료 코드 · 산출이 이 전 판과 같습니다.
-- 이미 엄격했던 자리는 그대로입니다 — 공용 `target_pid(s)` 값 규칙(`N` · `N-M` · `[N, …]` · `all`) · contact 의 수 칸 · restack 의
-  `drop_height`(J7). 다른 op 의 설정 리더(contact · load · boundary · rbe 단독 · matdb · database · battery · cnrb2spring …)는 아직 제 규칙이
-  있습니다 — 이 규칙은 엄격한 두 리더(AssemblyConfigReader · standalone_ops)만이고 나머지 리더는 다음 물결에서 넓힙니다(2026-12-14 U4 결정 ·
-  cnrb2spring 의 `cg_parseDoubleStrict` 는 값 전체를 읽되 inf · nan 을 받는다). 단독 load · boundary · rbe 의 `direction` · `curve` 만은 아래 수 목록
-  칸 규칙을 따릅니다.
+- 이미 엄격했던 자리는 그대로입니다 — 공용 `target_pid(s)` 값 규칙(`N` · `N-M` · `[N, …]` · `all`) · contact 의 카드 칸 · restack 의
+  `drop_height`(J7).
 - 회귀 `test_yaml_number_strict.py`(사례 전수 × 변형 하나 — 수를 읽는 자리마다 `1,5` · `1.5` · `[1, 2x]`).
+- **넓힌 범위**(2026-12-19 · 사용자 결정 U4 「이번 판은 두고, 다음 물결에서 같은 규칙으로 넓힌다(말뭉치 대조 먼저)」) — 단독 load · boundary ·
+  rbe · matdb · database · contact(PID 목록) · optimize · stabilize · ale · relax · implicit · modal · hfdamp · cnrb2solid · cnrb2spring ·
+  meshfix · tetremesh · squeeze · generate(box) · generate-var · map(`prestress` 의 `E` · `nu` · `bbox_align_max_drift`) · battery · merge ·
+  matswap · cclip · refshell · foldsurface · section · surfview · stackdiagram · stackwrap · linkage-fit · modelmeta · extract-parts(`parts`) ·
+  applyfold(묶음 파일)의 수 칸 390 자리(키 · 구역마다 — 회귀 S 와 같은 셈)입니다. 글은 `[<op>] <키> 를 수로 읽지 못했다 — '<값>'(…)` 와 **종료 코드 1** · 산출 없음입니다
+  (squeeze · generate-var 는 `[ERROR] Failed to read config: …`). cnrb2spring(`'<키>' 값을 수로 읽을 수 없습니다`)과 applyfold 묶음 파일
+  (`<파일>:<줄> <키> 을 수로 읽지 못했다` · `parts 를 읽을 수 없다`)은 제 글 그대로이고 받는 값만 같은 규칙입니다 — cnrb2spring 은 예전부터 값
+  전체를 읽었지만 inf · nan · int 범위 밖(`99999999999`)을 받았고 이제는 받지 않습니다.
+  - 예전엔 칸마다 `try { std::stoi · std::stod } catch(...) {}` · `atof` · `atoi` 가 앞머리 수만 읽거나(`1,5` → 1 · 정수 칸 `1.5` → 1) 못 읽은 값을
+    기본값으로 떨어뜨렸고(종료 코드 0 — `database` 의 `extent` · `relax` · `implicit` · `hfdamp` · `cnrb2solid` · squeeze 설정은 둘레의 말없는
+    `catch(...)` 가 통째로 삼켰다), 감싸는 catch 없이 수가 아니면 「Unhandled error: stoi」 로 끝나는 리더(meshfix · tetremesh · modal)도 있었습니다. PID
+    목록(contact · optimize · ale `fsi_pids` · merge · matswap · tetremesh `target_pids` · `element_ids`)은 못 읽는 칸을 말없이 버렸습니다(`[1, 2x]` →
+    [1]) — 이제 칸마다 정수 전체입니다(블록 목록 `- N` 도).
+  - **빈 값**(`key:` · `~` · `null`)도 수 칸이면 같은 글로 종료 코드 1 입니다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 `key:`(값 빠뜨림)는
+    rc 1 로 알린다」). 예전엔 리더 여럿이 빈 값을 건너뛰어 기본값으로 돌았고(stabilize · relax · implicit · modal · hfdamp · cnrb2solid ·
+    cnrb2spring · refshell · foldsurface · section · surfview · stackdiagram · stackwrap · linkage-fit · generate-var), battery 는 수 칸의 빈 값을
+    이름 모를 구역 머리로 읽었습니다. 글 칸 · 참거짓 칸의 빈 값은 예전처럼 「안 준 것」 이고 surfmesh `pids` 의 null(덱 전체)은 그대로입니다.
+  - 쓰기 전에 정수로 자르던 칸은 정수 칸으로 읽습니다 — relax · squeeze 의 `nrcyck`, battery 의 `solid_elform` · `n_winds`(예전엔 실수로 읽어
+    `250.5` 를 250 으로 잘랐다).
+  - 점 목록 — generate-var 의 `centerline_points` 항목과 cclip `calibration` 의 `curve`(흐름 꼴 `[[d, f], …]` · 블록 꼴 `- [d, f]`)는 아래 수 목록
+    칸 규칙(괄호 목록 꼴 수 둘)입니다. 예전엔 generate-var 가 못 읽은 점을 (0, 0) 으로 · 이름 붙은 칸이면 버렸고, cclip 은 수 글자만 골라
+    짝지어 `[[1x, 2]]` 를 (1, 2) 로 · 홀수 개의 끝 수를 말없이 버렸습니다.
+  - extract-parts `parts` — 칸마다 정수 전체(`[1, null]` · `[1, x]` · 블록 `- x` · 값 없는 대시 줄은 거절), 값도 항목도 없는 `parts:` 와 괄호 목록
+    꼴이 아닌 값(`parts: 3` · `parts: null`)도 거절합니다(`[ERROR] [extract-parts] parts 를 수(목록으)로 읽지 못했다` · 설정 거절로 보고
+    `refusals` 에도). 예전엔 못 읽는 칸 · 괄호 없는 값을 말없이 버려 `part_titles` 와 함께 주면 그 PID 가 빠진 덱이 종료 코드 0 으로 나갔습니다
+    (플랫폼은 null 칸을 빼고 넘긴다 · 12-14).
+  - 이 규칙이 아닌 것 — 명령줄 인자(`map --target-pids` · `extract-surface --pid` · `prestress` 의 E · nu 인자 …)와 설정이 아닌 데이터(번들
+    `*PARAMETER` · refshell 곡선 CSV · 계획 · 조각 지도 JSON — JSON 은 제 엄격 리더) · 참 · 거짓 칸(제 규칙).
+  - 짓기 전에 잰 것 — 저장소 추적 · /data YAML 7,160 개 가운데 남은 리더 op 의 설정으로 짝지은 260 개(contact 69 · implicit 57 · relax 53 ·
+    battery 19 · ale 17 · stabilize 17 · matswap 14 · database 12 · squeeze 11 …)의 수 칸 값 1,689 개를 새 규칙으로 견줘 새로 막히는 값 0 ·
+    빈 값 0, 그 설정을 옛 판 · 새 판으로 돌린 326 실행(op 후보가 둘인 설정은 둘 다)의 종료 코드 · 산출 · 오류 줄이 같습니다.
+  - 회귀 `test_yaml_number_strict_ops.py`(사례 전수 × 변형 하나 S · 빈 값 N · extract-parts E · 받는 꼴 T · 범위 V).
 - **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
   항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
   빈 칸(`[0, , 1]`) · 원소 수가 틀리면(`[0, 1]` · `[2, 9, 1]`) `<키> 를 수 목록으로 읽지 못했다 — '<값>'(괄호 목록 꼴로 수 N 개 — …)` 와 함께

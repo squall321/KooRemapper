@@ -111,13 +111,15 @@ bool parseBool(const std::string& v) {
     for (auto& c : t) c = (char)std::tolower((unsigned char)c);
     return t == "true" || t == "yes" || t == "on" || t == "1";
 }
-std::vector<int> parseIntList(const std::string& v) {
+// 정수 목록 칸(target_pids · element_ids) — 칸마다 정수 전체(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔
+//   `iss >> x` 가 못 읽는 칸에서 말없이 멈춰 「[1, 2x, 3]」 이 [1, 2] 였다(rc 0)
+std::vector<int> parseIntList(const std::string& key, const std::string& v) {
     std::vector<int> out;
     std::string t = v;
     for (auto& c : t) if (c == '[' || c == ']' || c == ',') c = ' ';
     std::istringstream iss(t);
-    int x;
-    while (iss >> x) out.push_back(x);
+    std::string tok;
+    while (iss >> tok) out.push_back(KooRemapper::yamlInt(key, tok));
     return out;
 }
 
@@ -188,11 +190,11 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             else if (key == "backend")      cfg.backend = val;
             else if (key == "fallback")     cfg.fallback = val;
             else if (key == "report_only")  cfg.reportOnly = parseBool(val);
-            else if (key == "target_pids")  cfg.targetPids = parseIntList(val);
+            else if (key == "target_pids")  cfg.targetPids = parseIntList("target_pids", val);
             // Convenience: top-level selection_mode / element_ids /
             // ring_mode / iterate (without nesting under section)
             else if (key == "selection_mode") cfg.selectionMode = val;
-            else if (key == "element_ids")    cfg.selectedElementIds = parseIntList(val);
+            else if (key == "element_ids")    cfg.selectedElementIds = parseIntList("element_ids", val);
             else if (key == "ring_mode")      cfg.ringMode = val;
             else if (key == "iterate")      { /* may also be section header */
                 // bool form: iterate: true
@@ -201,33 +203,34 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             continue;
         }
 
-        // Section keys
+        // Section keys — 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 std::stoi ·
+        //   std::stod 가 앞머리 수만 읽었고 수가 아니면 「stoi」 오류였다)
         if (section == "selection") {
             if      (key == "mode")              cfg.selectionMode = val;
-            else if (key == "element_ids")       cfg.selectedElementIds = parseIntList(val);
+            else if (key == "element_ids")       cfg.selectedElementIds = parseIntList("element_ids", val);
             else if (key == "ring_mode")         cfg.ringMode = val;
-            else if (key == "ring_expand")       cfg.ringExpand = std::stoi(val);
+            else if (key == "ring_expand")       cfg.ringExpand = KooRemapper::yamlInt("ring_expand", val);
         } else if (section == "iterate") {
             cfg.iterate = true;  // any sub-key under section enables it
-            if      (key == "max_iterations")   cfg.iterMax = std::stoi(val);
-            else if (key == "quality_target")   cfg.iterTarget = std::stod(val);
-            else if (key == "convergence_tol")  cfg.iterConvergenceTol = std::stod(val);
+            if      (key == "max_iterations")   cfg.iterMax = KooRemapper::yamlInt("max_iterations", val);
+            else if (key == "quality_target")   cfg.iterTarget = KooRemapper::yamlReal("quality_target", val);
+            else if (key == "convergence_tol")  cfg.iterConvergenceTol = KooRemapper::yamlReal("convergence_tol", val);
             else if (key == "keep_best")        cfg.iterKeepBest = parseBool(val);
         } else if (section == "quality") {
-            if      (key == "min_jacobian")     cfg.minJacobian = std::stod(val);
-            else if (key == "max_aspect_ratio") cfg.maxAspectRatio = std::stod(val);
+            if      (key == "min_jacobian")     cfg.minJacobian = KooRemapper::yamlReal("min_jacobian", val);
+            else if (key == "max_aspect_ratio") cfg.maxAspectRatio = KooRemapper::yamlReal("max_aspect_ratio", val);
         } else if (section == "patch") {
-            if      (key == "ring_expand")            cfg.ringExpand = std::stoi(val);
-            else if (key == "surface_flatness_deg")   cfg.surfaceFlatnessDeg = std::stod(val);
-            else if (key == "surface_move_tolerance") cfg.surfaceMoveTolerance = std::stod(val);
+            if      (key == "ring_expand")            cfg.ringExpand = KooRemapper::yamlInt("ring_expand", val);
+            else if (key == "surface_flatness_deg")   cfg.surfaceFlatnessDeg = KooRemapper::yamlReal("surface_flatness_deg", val);
+            else if (key == "surface_move_tolerance") cfg.surfaceMoveTolerance = KooRemapper::yamlReal("surface_move_tolerance", val);
             else if (key == "preserve_multi_material") cfg.preserveMultiMaterial = parseBool(val);
         } else if (section == "improve") {
-            if      (key == "laplacian_iters")  cfg.laplacianIters = std::stoi(val);
-            else if (key == "max_outer_iters")  cfg.maxOuterIters = std::stoi(val);
+            if      (key == "laplacian_iters")  cfg.laplacianIters = KooRemapper::yamlInt("laplacian_iters", val);
+            else if (key == "max_outer_iters")  cfg.maxOuterIters = KooRemapper::yamlInt("max_outer_iters", val);
             else if (key == "allow_subdivide")  cfg.allowSubdivide = parseBool(val);
         } else if (section == "tetgen") {
-            if      (key == "quality_ratio")    cfg.tetgenQualityRatio = std::stod(val);
-            else if (key == "min_dihedral_deg") cfg.tetgenMinDihedral  = std::stod(val);
+            if      (key == "quality_ratio")    cfg.tetgenQualityRatio = KooRemapper::yamlReal("quality_ratio", val);
+            else if (key == "min_dihedral_deg") cfg.tetgenMinDihedral  = KooRemapper::yamlReal("min_dihedral_deg", val);
         }
     }
     if (cfg.model.empty() || cfg.output.empty()) {

@@ -347,7 +347,7 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
         // 'pids:' 아래 '- 1' 블록 목록 — 예전엔 ':' 가 없는 줄이라 건너뛰어 인라인 [..] 만 먹었다
         if (inPidsBlock && tr[0]=='-') {
             std::string t = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(1))));
-            if (!t.empty()) try { cfg.pids.push_back(std::stoi(t)); } catch(...) {}
+            if (!t.empty()) cfg.pids.push_back(KooRemapper::yamlInt("pids", t));   // 칸마다 정수 전체(Q3 · U4 — 예전엔 못 읽는 칸을 버렸다)
             continue;
         }
         inPidsBlock = false;
@@ -361,12 +361,12 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
         if      (key == "model")    modelFile = val;
         else if (key == "output")   outputFile = val;
         else if (key == "optimize")      cfg.mode = val;
-        else if (key == "tssfac")        { try { cfg.tssfac = std::stod(val); } catch(...) {} }
+        // 수 칸 — 값 전체가 수일 때만(사용자 결정 Q3 · U4 · 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 — 예전엔 「1,5」 를 1 로 · 못 읽으면 기본값)
+        else if (key == "tssfac")        { cfg.tssfac = KooRemapper::yamlReal("tssfac", val); }
         else if (key == "analysis_type") cfg.analysisType = val;
         // 예전엔 try/catch 밖 stoi 라 'pid: abc' 가 '[ERROR] Unhandled error: stoi' 로 끝났다
         else if (key == "pid") {
-            try { cfg.pids = { std::stoi(val) }; }
-            catch (...) { console.error("optimize YAML: 'pid' must be an integer: " + val); return 1; }
+            cfg.pids = { KooRemapper::yamlInt("pid", val) };   // 「1.5」 · 「2x」 도 rc 1(예전 std::stoi 는 앞머리 수 1 · 2 를 받았다)
         }
         else if (key == "pids") {
             if (val.empty()) inPidsBlock = true;
@@ -376,7 +376,7 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
             std::istringstream ss(lv); std::string tok;
             while (std::getline(ss, tok, ',')) {
                 std::string t = trim(tok);
-                if (!t.empty()) try { cfg.pids.push_back(std::stoi(t)); } catch(...) {}
+                if (!t.empty()) cfg.pids.push_back(KooRemapper::yamlInt("pids", t));
             }
         }
     }

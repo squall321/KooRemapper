@@ -89,6 +89,7 @@ private:
     // Simple nested map structure for YAML data
     struct YamlNode {
         std::string value;
+        std::string name;   // 이 칸의 키(목록 항목이면 그 목록의 키) — 수로 못 읽을 때 글에 쓴다(2026-12-19 · U4)
         std::map<std::string, YamlNode> children;
         
         bool hasValue() const { return !value.empty(); }
@@ -99,8 +100,10 @@ private:
             return (it != children.end()) ? &it->second : nullptr;
         }
         
-        double asDouble(double defaultVal = 0) const;
-        int asInt(int defaultVal = 0) const;
+        // 수 칸 — 값 전체가 수일 때만(사용자 결정 Q3 · U4 · util/YamlComment.h yamlReal · yamlInt). 빈 값(`width:` — null 이나 아래 칸이 있는
+        //   구역)도 「<키> 를 수로 읽지 못했다」(YamlNumberError) — 키가 없을 때의 기본값은 부르는 쪽이 정한다
+        double asDouble() const;
+        int asInt() const;
         std::string asString(const std::string& defaultVal = "") const;
     };
     

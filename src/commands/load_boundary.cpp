@@ -151,14 +151,14 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
             }
 
             if      (key == "part") {
-                try { lcase.pid = std::stoi(val); } catch(...) { lcase.partName = val; }
+                KooRemapper::yamlPartRef(val, lcase.pid, lcase.partName);   // 값 전체가 정수면 PID · 아니면 이름(Q3 · U4 — 예전엔 「1abc」 가 PID 1)
             }
             else if (key == "mode")       lcase.mode = val;
-            else if (key == "value")      { try { lcase.value = std::stod(val); } catch(...) {} }
+            else if (key == "value")      { lcase.value = KooRemapper::yamlReal("value", val); }
             else if (key == "select")     lcase.select = val;
-            else if (key == "angle")      { try { lcase.angle = std::stod(val); } catch(...) {} }
-            else if (key == "set_id")     { try { lcase.setId = std::stoi(val); } catch(...) {} }
-            else if (key == "contact_id") { try { lcase.contactId = std::stoi(val); } catch(...) {} }
+            else if (key == "angle")      { lcase.angle = KooRemapper::yamlReal("angle", val); }
+            else if (key == "set_id")     { lcase.setId = KooRemapper::yamlInt("set_id", val); }
+            else if (key == "contact_id") { lcase.contactId = KooRemapper::yamlInt("contact_id", val); }
         }
     }
     f.close();
@@ -312,17 +312,17 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             auto& bc = boundaryOp.boundaries.back();
             if (auto m = itemG.check(key, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
-                try { bc.pid = std::stoi(val); } catch(...) { bc.partName = val; }
+                KooRemapper::yamlPartRef(val, bc.pid, bc.partName);   // 값 전체가 정수면 PID · 아니면 이름(Q3 · U4)
             } else if (key == "dof") bc.dof = val;
             else if (key == "select") bc.select = val;
-            else if (key == "angle") { try { bc.angle = std::stod(val); } catch(...) {} }
-            else if (key == "set_id") { try { bc.setId = std::stoi(val); } catch(...) {} }
-            else if (key == "dofx") { try { bc.dofx = std::stoi(val); } catch(...) {} }
-            else if (key == "dofy") { try { bc.dofy = std::stoi(val); } catch(...) {} }
-            else if (key == "dofz") { try { bc.dofz = std::stoi(val); } catch(...) {} }
-            else if (key == "dofrx") { try { bc.dofrx = std::stoi(val); } catch(...) {} }
-            else if (key == "dofry") { try { bc.dofry = std::stoi(val); } catch(...) {} }
-            else if (key == "dofrz") { try { bc.dofrz = std::stoi(val); } catch(...) {} }
+            else if (key == "angle") { bc.angle = KooRemapper::yamlReal("angle", val); }
+            else if (key == "set_id") { bc.setId = KooRemapper::yamlInt("set_id", val); }
+            else if (key == "dofx") { bc.dofx = KooRemapper::yamlInt("dofx", val); }
+            else if (key == "dofy") { bc.dofy = KooRemapper::yamlInt("dofy", val); }
+            else if (key == "dofz") { bc.dofz = KooRemapper::yamlInt("dofz", val); }
+            else if (key == "dofrx") { bc.dofrx = KooRemapper::yamlInt("dofrx", val); }
+            else if (key == "dofry") { bc.dofry = KooRemapper::yamlInt("dofry", val); }
+            else if (key == "dofrz") { bc.dofrz = KooRemapper::yamlInt("dofrz", val); }
             else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
                 const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
                 for (int di = 0; di < 3; ++di) bc.direction[di] = d[di];
@@ -469,11 +469,11 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
             auto& rc = rbeOp.constraints.back();
             if (auto m = itemG.check(key, "rbe[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
-                try { rc.pid = std::stoi(val); } catch(...) { rc.partName = val; }
+                KooRemapper::yamlPartRef(val, rc.pid, rc.partName);   // 값 전체가 정수면 PID · 아니면 이름(Q3 · U4)
             } else if (key == "select") rc.select = val;
             else if (key == "type") rc.type = val;
             else if (key == "mode") rc.mode = val;
-            else if (key == "angle") { try { rc.angle = std::stod(val); } catch(...) {} }
+            else if (key == "angle") { rc.angle = KooRemapper::yamlReal("angle", val); }
             else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
                 const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
                 for (int di = 0; di < 3; ++di) rc.direction[di] = d[di];

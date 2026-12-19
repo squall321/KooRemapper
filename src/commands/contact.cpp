@@ -235,18 +235,20 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             "include", "exclude", "slave", "master", "pid", "pids", "as_segment"});
         for (const auto& nk : kNumKeys) actionG.known.emplace_back(nk.key);
 
+        // PID 목록 칸 — 칸마다 정수 전체(사용자 결정 Q3 · U4 — 못 읽으면 「pids 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을 말없이 버려
+        //   「[1, 2x]」 가 [1] 이 됐다(rc 0)
         auto parsePidList = [](const std::string& s) -> std::vector<int> {
             std::vector<int> result;
             std::string buf;
             for (char c : s) {
                 if (c == '[' || c == ']' || c == ' ') continue;
                 if (c == ',') {
-                    if (!buf.empty()) { try { result.push_back(std::stoi(buf)); } catch(...){} buf.clear(); }
+                    if (!buf.empty()) { result.push_back(KooRemapper::yamlInt("pids", buf)); buf.clear(); }
                 } else {
                     buf += c;
                 }
             }
-            if (!buf.empty()) { try { result.push_back(std::stoi(buf)); } catch(...){} }
+            if (!buf.empty()) result.push_back(KooRemapper::yamlInt("pids", buf));
             return result;
         };
 
@@ -273,7 +275,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string item = kw_trim(yamlStripComment(t.substr(1)));
                 if (item.find(':') == std::string::npos) {
                     item = stripQuotes(item);
-                    if (!item.empty()) { try { pendingPidList->push_back(std::stoi(item)); } catch(...){} }
+                    if (!item.empty()) pendingPidList->push_back(KooRemapper::yamlInt("pids", item));   // 칸마다 정수 전체(Q3 · U4)
                     continue;
                 }
             }

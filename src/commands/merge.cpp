@@ -168,7 +168,9 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         // PID list items
         if (inPidsList && trimmed[0] == '-' && indent > mergeListIndent + 2) {
             std::string val = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(1)));
-            int pid = mg_toInt(val);
+            // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
+            //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
+            int pid = KooRemapper::yamlInt("pids", val);
             if (pid > 0) curGroup.pids.push_back(pid);
             continue;
         } else if (inPidsList && !(trimmed[0] == '-' && indent > mergeListIndent + 2)) {
@@ -206,7 +208,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                             std::istringstream ss(inner);
                             std::string tok;
                             while (std::getline(ss, tok, ',')) {
-                                int pid = mg_toInt(mg_trim(tok));
+                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
                                 if (pid > 0) curGroup.pids.push_back(pid);
                             }
                         } else {
@@ -215,7 +217,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                     } else if (k == "name") {
                         curGroup.name = v;
                     } else if (k == "layers") {
-                        curGroup.layers = std::max(1, mg_toInt(v));
+                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
                     } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;
@@ -234,7 +236,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                             std::istringstream ss(inner);
                             std::string tok;
                             while (std::getline(ss, tok, ',')) {
-                                int pid = mg_toInt(mg_trim(tok));
+                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
                                 if (pid > 0) curGroup.pids.push_back(pid);
                             }
                         } else {
@@ -243,7 +245,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                     } else if (k == "name") {
                         curGroup.name = v;
                     } else if (k == "layers") {
-                        curGroup.layers = std::max(1, mg_toInt(v));
+                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
                     } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
                 }
                 continue;

@@ -301,28 +301,30 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "static" → 오류)
         std::string val = impl_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
-        if (val.empty()) continue;
-        try {
-            if      (key=="model")   modelFile  = val;
-            else if (key=="output")  outputFile = val;
-            else if (key=="mode")    mode = val;
-            else if (key=="level")   level = std::stoi(val);
-            else if (key=="endtime") endtimeYaml = std::stod(val);
-            else if (key=="dctol")   dctolOvr  = std::stod(val);
-            else if (key=="ectol")   ectolOvr  = std::stod(val);
-            else if (key=="dt0")     dt0Ovr    = std::stod(val);
-            else if (key=="dtmax")   dtmaxOvr  = std::stod(val);
-            else if (key=="nsolvr")     nsolvrOvr    = std::stoi(val);
-            else if (key=="kfail")      kfailOvr     = std::stoi(val);
-            else if (key=="lsolvr")     lsolvrOvr    = std::stoi(val);
-            else if (key=="rctol")      rctolOvr     = std::stod(val);
-            else if (key=="stab")        stabOvr      = (val=="true"||val=="yes"||val=="1")?1:0;
-            else if (key=="stab_scale")  stabScaleOvr = std::stod(val);
-            else if (key=="arc_length")  arcOvr       = (val=="true"||val=="yes"||val=="1")?1:0;
-            else if (key=="fix_shell_elform") fixShellElform=(val=="true"||val=="yes"||val=="1");
-            else if (key=="keep_dr_curves")   keepDrCurves  =(val=="true"||val=="yes"||val=="1");
-            else if (key=="strip") stripMode=(val=="true"||val=="yes"||val=="1");
-        } catch(...) {}
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
+        //   catch(...) 가 못 읽은 값을 버리고 std::stoi · std::stod 가 앞머리 수만 읽었다(「1,5」 → 1 · rc 0). 빈 값은 글 · 참거짓 칸에서만
+        //   「안 준 것」 이고 수 칸의 빈 값(`level:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」)
+        if (val.empty() && (key=="model" || key=="output" || key=="mode" || key=="stab" || key=="arc_length" ||
+                            key=="fix_shell_elform" || key=="keep_dr_curves" || key=="strip")) continue;
+        if      (key=="model")   modelFile  = val;
+        else if (key=="output")  outputFile = val;
+        else if (key=="mode")    mode = val;
+        else if (key=="level")   level = KooRemapper::yamlInt("level", val);
+        else if (key=="endtime") endtimeYaml = KooRemapper::yamlReal("endtime", val);
+        else if (key=="dctol")   dctolOvr  = KooRemapper::yamlReal("dctol", val);
+        else if (key=="ectol")   ectolOvr  = KooRemapper::yamlReal("ectol", val);
+        else if (key=="dt0")     dt0Ovr    = KooRemapper::yamlReal("dt0", val);
+        else if (key=="dtmax")   dtmaxOvr  = KooRemapper::yamlReal("dtmax", val);
+        else if (key=="nsolvr")     nsolvrOvr    = KooRemapper::yamlInt("nsolvr", val);
+        else if (key=="kfail")      kfailOvr     = KooRemapper::yamlInt("kfail", val);
+        else if (key=="lsolvr")     lsolvrOvr    = KooRemapper::yamlInt("lsolvr", val);
+        else if (key=="rctol")      rctolOvr     = KooRemapper::yamlReal("rctol", val);
+        else if (key=="stab")        stabOvr      = (val=="true"||val=="yes"||val=="1")?1:0;
+        else if (key=="stab_scale")  stabScaleOvr = KooRemapper::yamlReal("stab_scale", val);
+        else if (key=="arc_length")  arcOvr       = (val=="true"||val=="yes"||val=="1")?1:0;
+        else if (key=="fix_shell_elform") fixShellElform=(val=="true"||val=="yes"||val=="1");
+        else if (key=="keep_dr_curves")   keepDrCurves  =(val=="true"||val=="yes"||val=="1");
+        else if (key=="strip") stripMode=(val=="true"||val=="yes"||val=="1");
     }
 
     if (modelFile.empty())  { console.error("implicit YAML: 'model' not specified");  return 1; }

@@ -88,24 +88,20 @@ static double cg_toDouble(const std::string& s) {
     try { return std::stod(cg_trim(s)); } catch (...) { return 0.0; }
 }
 
-// 문자열이 '수 하나' 인가 — YAML 값 검증에서 조용히 기본값으로 떨어지지 않게 한다
+// 문자열이 '수 하나' 인가 — YAML 값 검증에서 조용히 기본값으로 떨어지지 않게 한다. 수 칸 한 규칙(사용자 결정 Q3 · U4 — util/YamlComment.h
+//   yamlNumberValue · yamlIntegerValue)과 같은 판정이다 — 실수는 유한한 수 전체, 정수는 정수 전체(int 범위 · 따옴표는 푼 값). 예전엔
+//   strtod 가 inf · nan 을, strtol 이 int 범위 밖(「99999999999」 → 잘린 값)을 받았다
 static bool cg_parseDoubleStrict(const std::string& s, double& out) {
-    std::string t = cg_trim(s);
-    if (t.empty()) return false;
-    const char* p = t.c_str();
-    char* endp = nullptr;
-    double v = std::strtod(p, &endp);
-    if (endp == p || *endp != '\0') return false;
+    bool ok = false;
+    const double v = KooRemapper::yamlNumberValue(KooRemapper::yamlDecodeQuotedScalar(cg_trim(s)), ok);
+    if (!ok) return false;
     out = v;
     return true;
 }
 static bool cg_parseIntStrict(const std::string& s, int& out) {
-    std::string t = cg_trim(s);
-    if (t.empty()) return false;
-    const char* p = t.c_str();
-    char* endp = nullptr;
-    long v = std::strtol(p, &endp, 10);
-    if (endp == p || *endp != '\0') return false;
+    bool ok = false;
+    const long long v = KooRemapper::yamlIntegerValue(KooRemapper::yamlDecodeQuotedScalar(cg_trim(s)), ok);
+    if (!ok || v < INT_MIN || v > INT_MAX) return false;
     out = (int)v;
     return true;
 }
@@ -1354,7 +1350,11 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
         if (!known) { console.warning("[cnrb2spring] 알 수 없는 키 '" + key + "' 를 무시합니다"); continue; }
         seen.insert(key);
         double d = 0; int i = 0;
-        if (val.empty() && key != "target_pids") continue;
+        // 빈 값은 글 · 참거짓 칸에서만 「안 준 것」 이다 — 수 칸의 빈 값(`gap:`)은 아래 수 읽기가 알린다(2026-12-13 결정 「사람이 손으로 쓴
+        //   YAML 의 key:(값 빠뜨림)는 rc 1」 · U4 — 예전엔 수 칸의 빈 값도 말없이 건너뛰었다)
+        const bool numKey = key == "gap" || key == "k_engage" || key == "k_axial" || key == "k_rot" || key == "curve_range" ||
+                            key == "node_id_start" || key == "elem_id_start" || key == "card_id_start";
+        if (val.empty() && key != "target_pids" && !numKey) continue;
         if      (key == "model")  modelFile  = val;
         else if (key == "output") outputFile = val;
         else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }

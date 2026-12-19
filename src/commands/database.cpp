@@ -259,10 +259,11 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
             } else if (key == "output") {
                 outputPath = KooRemapper::yamlResolvePath(configDir, val);
             } else if (key == "preset") preset = val;
-            else if (key == "dt")      try { dt      = std::stod(val); } catch (...) {}
-            else if (key == "dt_plot") try { dt_plot = std::stod(val); } catch (...) {}
-            else if (key == "dt_thdt") try { dt_thdt = std::stod(val); } catch (...) {}
-            else if (key == "dt_dump") try { dt_dump = std::stod(val); } catch (...) {}
+            // 수 칸 — 값 전체가 수(사용자 결정 Q3 · U4 · 예전엔 try { std::stod } catch(...) {} 가 「1,5」 를 1 로 · 못 읽으면 기본값으로)
+            else if (key == "dt")      dt = KooRemapper::yamlReal("dt", val);
+            else if (key == "dt_plot") dt_plot = KooRemapper::yamlReal("dt_plot", val);
+            else if (key == "dt_thdt") dt_thdt = KooRemapper::yamlReal("dt_thdt", val);
+            else if (key == "dt_dump") dt_dump = KooRemapper::yamlReal("dt_dump", val);
         } else if (section == Section::ASCII) {
             hasIndividual = true;
             if (val == "true" || val == "1" || val == "on") enabledAscii.insert(key);
@@ -271,17 +272,17 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
             if (val == "true" || val == "1" || val == "on") enabledBinary.insert(key);
         } else if (section == Section::EXTENT) {
             extentBinary = true;
-            try {
-                if      (key == "neiph")  neiph  = std::stoi(val);
-                else if (key == "neips")  neips  = std::stoi(val);
-                else if (key == "maxint") maxint = std::stoi(val);
-                else if (key == "strflg") strflg = std::stoi(val);
-                else if (key == "sigflg") sigflg = std::stoi(val);
-                else if (key == "epsflg") epsflg = std::stoi(val);
-                else if (key == "rltflg") rltflg = std::stoi(val);
-                else if (key == "engflg") engflg = std::stoi(val);
-                else if (key == "cmpflg") cmpflg = std::stoi(val);
-            } catch (...) {}
+            // 수 칸은 값 전체가 정수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
+            //   catch(...) 가 못 읽은 값을 버리고 std::stoi 가 앞머리 수만 읽었다(「1,5」 → 1 · rc 0)
+            if      (key == "neiph")  neiph  = KooRemapper::yamlInt("neiph", val);
+            else if (key == "neips")  neips  = KooRemapper::yamlInt("neips", val);
+            else if (key == "maxint") maxint = KooRemapper::yamlInt("maxint", val);
+            else if (key == "strflg") strflg = KooRemapper::yamlInt("strflg", val);
+            else if (key == "sigflg") sigflg = KooRemapper::yamlInt("sigflg", val);
+            else if (key == "epsflg") epsflg = KooRemapper::yamlInt("epsflg", val);
+            else if (key == "rltflg") rltflg = KooRemapper::yamlInt("rltflg", val);
+            else if (key == "engflg") engflg = KooRemapper::yamlInt("engflg", val);
+            else if (key == "cmpflg") cmpflg = KooRemapper::yamlInt("cmpflg", val);
         }
     }
     f.close();

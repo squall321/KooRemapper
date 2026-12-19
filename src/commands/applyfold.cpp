@@ -50,7 +50,8 @@ std::string num(const char* f, double v) {
     return std::string(b);
 }
 
-// "[1, 2, 3]" → {1,2,3}
+// "[1, 2, 3]" → {1,2,3} — 칸마다 정수 전체(사용자 결정 Q3 · U4 · util/YamlComment.h yamlIntegerValue · 따옴표는 푼 값). 예전엔 std::stoi 가
+//   앞머리 수만 읽어 「[1, 2x]」 를 {1, 2} 로 받았다
 bool parseIntList(const std::string& v, std::set<int>& out) {
     std::string s = trim(v);
     if (s.size() < 2 || s.front() != '[' || s.back() != ']') return false;
@@ -60,7 +61,10 @@ bool parseIntList(const std::string& v, std::set<int>& out) {
         if (ch == ',') {
             const std::string t = trim(tok);
             if (!t.empty()) {
-                try { out.insert(std::stoi(t)); } catch (const std::exception&) { return false; }
+                bool ok = false;
+                const long long n = KooRemapper::yamlIntegerValue(KooRemapper::yamlDecodeQuotedScalar(t), ok);
+                if (!ok || n < INT_MIN || n > INT_MAX) return false;
+                out.insert(static_cast<int>(n));
             }
             tok.clear();
         } else {
@@ -70,7 +74,7 @@ bool parseIntList(const std::string& v, std::set<int>& out) {
     return !out.empty();
 }
 
-// "[1.0, 2.0, 3.0]" → Vector3D
+// "[1.0, 2.0, 3.0]" → Vector3D — 칸마다 유한한 수 전체(Q3 · U4 · yamlNumberValue — 예전 std::stod 는 「1x」 를 1 로 받았다)
 bool parseVec3(const std::string& v, Vector3D& out) {
     std::string s = trim(v);
     if (s.size() < 2 || s.front() != '[' || s.back() != ']') return false;
@@ -81,7 +85,10 @@ bool parseVec3(const std::string& v, Vector3D& out) {
         if (ch == ',') {
             const std::string t = trim(tok);
             if (!t.empty()) {
-                try { xs.push_back(std::stod(t)); } catch (const std::exception&) { return false; }
+                bool ok = false;
+                const double d = KooRemapper::yamlNumberValue(KooRemapper::yamlDecodeQuotedScalar(t), ok);
+                if (!ok) return false;
+                xs.push_back(d);
             }
             tok.clear();
         } else {
@@ -126,12 +133,14 @@ bool readGroups(const std::string& path, std::vector<Group>& groups, ConsoleOutp
                 console.error(path + ":" + std::to_string(lineNo) + " parts 를 읽을 수 없다: " + val);
                 return false;
             }
-        } else if (key == "angle") {
-            try { g.angle = std::stod(val); } catch (const std::exception&) {
-                console.error(path + ":" + std::to_string(lineNo) + " angle 을 읽을 수 없다"); return false; }
-        } else if (key == "slide") {
-            try { g.slide = std::stod(val); } catch (const std::exception&) {
-                console.error(path + ":" + std::to_string(lineNo) + " slide 를 읽을 수 없다"); return false; }
+        } else if (key == "angle" || key == "slide") {   // 값 전체가 유한한 수(Q3 · U4 — 예전 std::stod 는 「90deg」 를 90 으로 받았다)
+            bool ok = false;
+            const double d = KooRemapper::yamlNumberValue(KooRemapper::yamlDecodeQuotedScalar(val), ok);
+            if (!ok) {
+                console.error(path + ":" + std::to_string(lineNo) + " " + key + (key == "angle" ? " 을" : " 를") + " 수로 읽지 못했다 — '" + val + "'");
+                return false;
+            }
+            (key == "angle" ? g.angle : g.slide) = d;
         } else if (key == "axis") {
             if (!parseVec3(val, g.axis)) {
                 console.error(path + ":" + std::to_string(lineNo) + " axis 를 읽을 수 없다: " + val);

@@ -122,24 +122,27 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (mode: "explicit" → 오류)
         std::string val = relax_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1))));
-        if (val.empty()) continue;
-        try {
-            if      (key == "model")   modelFile  = val;
-            else if (key == "output")  outputFile = val;
-            else if (key == "mode")    mode = val;
-            else if (key == "level")   level = std::stoi(val);
-            else if (key == "drterm")  drterm = std::stod(val);
-            else if (key == "endtime") endtimeYaml = std::stod(val);
-            else if (key == "nrcyck")  nrcyckOvr = std::stod(val);
-            else if (key == "drtol")   drtolOvr  = std::stod(val);
-            else if (key == "drfctr")  drfctrOvr = std::stod(val);
-            else if (key == "tssfdr")  tssfdrOvr = std::stod(val);
-            else if (key == "irelal")  irelalOvr = std::stoi(val);
-            else if (key == "edttl")   edttlOvr  = std::stod(val);
-            else if (key == "d3drlf")  d3drlf = (val == "true" || val == "yes" || val == "1");
-            else if (key == "fix_shell_elform") fixShellElform = (val == "true" || val == "yes" || val == "1");
-            else if (key == "strip") stripMode = (val == "true" || val == "yes" || val == "1");
-        } catch (...) {}
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
+        //   catch(...) 가 못 읽은 값을 버리고 std::stoi · std::stod 가 앞머리 수만 읽었다(「1,5」 → 1 · rc 0). 빈 값은 글 · 참거짓 칸에서만
+        //   「안 준 것」 이고 수 칸의 빈 값(`level:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」).
+        //   nrcyck 는 쓰기 전에 정수로 자르는 칸이라 정수 칸으로 읽는다(예전엔 「250.5」 를 250 으로 잘랐다)
+        if (val.empty() && (key == "model" || key == "output" || key == "mode" || key == "d3drlf" || key == "fix_shell_elform" ||
+                            key == "strip")) continue;
+        if      (key == "model")   modelFile  = val;
+        else if (key == "output")  outputFile = val;
+        else if (key == "mode")    mode = val;
+        else if (key == "level")   level = KooRemapper::yamlInt("level", val);
+        else if (key == "drterm")  drterm = KooRemapper::yamlReal("drterm", val);
+        else if (key == "endtime") endtimeYaml = KooRemapper::yamlReal("endtime", val);
+        else if (key == "nrcyck")  nrcyckOvr = KooRemapper::yamlInt("nrcyck", val);
+        else if (key == "drtol")   drtolOvr  = KooRemapper::yamlReal("drtol", val);
+        else if (key == "drfctr")  drfctrOvr = KooRemapper::yamlReal("drfctr", val);
+        else if (key == "tssfdr")  tssfdrOvr = KooRemapper::yamlReal("tssfdr", val);
+        else if (key == "irelal")  irelalOvr = KooRemapper::yamlInt("irelal", val);
+        else if (key == "edttl")   edttlOvr  = KooRemapper::yamlReal("edttl", val);
+        else if (key == "d3drlf")  d3drlf = (val == "true" || val == "yes" || val == "1");
+        else if (key == "fix_shell_elform") fixShellElform = (val == "true" || val == "yes" || val == "1");
+        else if (key == "strip") stripMode = (val == "true" || val == "yes" || val == "1");
     }
 
     if (modelFile.empty())  { console.error("relax YAML: 'model' not specified");  return 1; }

@@ -126,12 +126,10 @@ std::string cc_stripQuotes(const std::string& s) {
 
 bool cc_toBool(const std::string& v) { return v=="true" || v=="yes" || v=="1"; }
 
-double cc_toD(const std::string& v, double dflt = 0.0) {
-    try { return std::stod(v); } catch (...) { return dflt; }
-}
-int cc_toI(const std::string& v, int dflt = 0) {
-    try { return std::stoi(v); } catch (...) { return dflt; }
-}
+// 수 칸 — 값 전체가 수일 때만(사용자 결정 Q3 · U4 · util/YamlComment.h yamlReal · yamlInt — 못 읽거나 빈 값이면 「<키> 를 수로 읽지 못했다」
+//   rc 1). 예전엔 std::stod · std::stoi 가 앞머리 수만 읽고(「1,5」 → 1) 못 읽은 값은 기본값으로 떨어뜨렸다(rc 0)
+double cc_toD(const std::string& key, const std::string& v) { return KooRemapper::yamlReal(key, v); }
+int cc_toI(const std::string& key, const std::string& v) { return KooRemapper::yamlInt(key, v); }
 
 // glob match (*, ?) — copied from ModelAssembler::wildcardMatch (header-private there)
 bool cc_wildcardMatch(const std::string& pattern, const std::string& text) {
@@ -187,42 +185,57 @@ std::vector<std::string> cc_parseInlineStrList(const std::string& v) {
     return out;
 }
 
-// inline curve "[[d,f],[d,f],...]" → pairs
+// inline curve "[[d,f],[d,f],...]" → pairs — 항목마다 괄호 목록 꼴 수 둘 [d, f](사용자 결정 Q5 · U4 · yamlRealList — 그 꼴이 아니거나 원소 수가
+//   틀리면 「curve 를 수 목록으로 읽지 못했다」 rc 1). 예전엔 수 글자만 골라 짝지어 「[[1x, 2]]」 를 (1, 2) 로 · 홀수 개의 끝 수를 말없이 버렸다
 std::vector<std::pair<double,double>> cc_parseInlineCurve(const std::string& v) {
     std::vector<std::pair<double,double>> out;
-    std::vector<double> nums;
-    std::string cur;
-    for (char c : v) {
-        if ((c >= '0' && c <= '9') || c=='.' || c=='-' || c=='+' || c=='e' || c=='E') cur += c;
-        else { if (!cur.empty()) { nums.push_back(cc_toD(cur)); cur.clear(); } }
+    const std::string s = cc_trim(v);
+    if (s.size() < 2 || s.front() != '[' || s.back() != ']') { KooRemapper::yamlRealList("curve", s, 2); return out; }   // 던진다
+    // 바깥 괄호 안을 깊이 0 의 쉼표에서만 가른다(안쪽 [d, f] 의 쉼표는 그 항목의 글자 — cc_parseInlineMap 과 같은 깊이 셈)
+    std::vector<std::string> items;
+    int depth = 0; std::string cur;
+    for (char c : s.substr(1, s.size() - 2)) {
+        if (c == '[' || c == '{') ++depth;
+        else if (c == ']' || c == '}') --depth;
+        if (c == ',' && depth == 0) { items.push_back(cur); cur.clear(); }
+        else cur += c;
     }
-    if (!cur.empty()) nums.push_back(cc_toD(cur));
-    for (size_t i = 0; i + 1 < nums.size(); i += 2) out.push_back({nums[i], nums[i+1]});
+    if (!cc_trim(cur).empty()) items.push_back(cur);
+    for (const std::string& item : items) {
+        const std::vector<double> p = KooRemapper::yamlRealList("curve", cc_trim(item), 2);
+        out.push_back({p[0], p[1]});
+    }
     return out;
 }
 
+// 블록 꼴 곡선 점 「- [d, f]」 하나(같은 규칙)
+std::pair<double,double> cc_parseCurvePoint(const std::string& v) {
+    const std::vector<double> p = KooRemapper::yamlRealList("curve", cc_trim(v), 2);
+    return {p[0], p[1]};
+}
+
 void cc_applyMaterialKey(CcMaterial& m, const std::string& k, const std::string& v) {
-    if      (k == "E")    m.E = cc_toD(v, m.E);
-    else if (k == "nu")   m.nu = cc_toD(v, m.nu);
-    else if (k == "rho")  m.rho = cc_toD(v, m.rho);
-    else if (k == "sigy") m.sigy = cc_toD(v, m.sigy);
+    if      (k == "E")    m.E = cc_toD(k, v);
+    else if (k == "nu")   m.nu = cc_toD(k, v);
+    else if (k == "rho")  m.rho = cc_toD(k, v);
+    else if (k == "sigy") m.sigy = cc_toD(k, v);
     m.set = true;
 }
 
 void cc_applyCalibKey(CcCalib& c, const std::string& k, const std::string& v) {
     if (k == "point") {
         for (const auto& kv : cc_parseInlineMap(v)) {
-            if (kv.first == "deflection") c.pointDefl = cc_toD(kv.second);
-            else if (kv.first == "force") c.pointForce = cc_toD(kv.second);
+            if (kv.first == "deflection") c.pointDefl = cc_toD(kv.first, kv.second);
+            else if (kv.first == "force") c.pointForce = cc_toD(kv.first, kv.second);
         }
         c.hasPoint = true;
     }
     else if (k == "curve")                 c.curve = cc_parseInlineCurve(v);
-    else if (k == "operating_deflection") { c.operatingDefl = cc_toD(v); c.hasOperatingDefl = true; }
-    else if (k == "tolerance")             c.tolerance = cc_toD(v, c.tolerance);
+    else if (k == "operating_deflection") { c.operatingDefl = cc_toD(k, v); c.hasOperatingDefl = true; }
+    else if (k == "tolerance")             c.tolerance = cc_toD(k, v);
     else if (k == "calibrate")             c.calibrate = v;
-    else if (k == "t_min")                 c.tMin = cc_toD(v, c.tMin);
-    else if (k == "t_max")                 c.tMax = cc_toD(v, c.tMax);
+    else if (k == "t_min")                 c.tMin = cc_toD(k, v);
+    else if (k == "t_max")                 c.tMax = cc_toD(k, v);
     c.set = true;
 }
 
@@ -278,13 +291,12 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         if (curCalib && calibSub != 0) {
             // YAML sequence items may sit at the SAME indent as their key
             if (calibSub == 2 && tr.substr(0,2) == "- " && indent >= calibSubIndent) {
-                auto pr = cc_parseInlineCurve(tr.substr(2));   // "- [d, f]"
-                if (!pr.empty()) curCalib->curve.push_back(pr[0]);
+                curCalib->curve.push_back(cc_parseCurvePoint(yamlStripComment(tr.substr(2))));   // "- [d, f]" — 괄호 목록 꼴 수 둘(Q5 · U4)
                 continue;
             }
             if (calibSub == 1 && indent > calibSubIndent) {
-                if      (key0 == "deflection") { curCalib->pointDefl = cc_toD(val0); continue; }
-                else if (key0 == "force")      { curCalib->pointForce = cc_toD(val0); continue; }
+                if      (key0 == "deflection") { curCalib->pointDefl = cc_toD(key0, val0); continue; }
+                else if (key0 == "force")      { curCalib->pointForce = cc_toD(key0, val0); continue; }
             }
             calibSub = 0;
         }
@@ -320,7 +332,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "axis")          cfg.axis = val;
             else if (key == "open")          cfg.open = val;
             else if (key == "element")       cfg.element = val;
-            else if (key == "attach_tol")    cfg.attachTol = cc_toD(val, cfg.attachTol);
+            else if (key == "attach_tol")    cfg.attachTol = cc_toD(key, val);
             else if (key == "report")        cfg.report = cc_toBool(val);
             else if (key == "free_output")   cfg.freeOutput = cc_toBool(val);
             else if (key == "material") {
@@ -357,10 +369,10 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
 
         CcRule& r = cfg.clips.back();
         if (clipBlock == 1) {   // profile
-            if      (key == "flat_bottom") r.profile.flatBottom = cc_toD(val);
-            else if (key == "flat_top")    r.profile.flatTop = cc_toD(val);
-            else if (key == "radius")      r.profile.radius = cc_toD(val);
-            else if (key == "tip_rise")    r.profile.tipRise = cc_toD(val);
+            if      (key == "flat_bottom") r.profile.flatBottom = cc_toD(key, val);
+            else if (key == "flat_top")    r.profile.flatTop = cc_toD(key, val);
+            else if (key == "radius")      r.profile.radius = cc_toD(key, val);
+            else if (key == "tip_rise")    r.profile.tipRise = cc_toD(key, val);
             else warnKey(profileG, key, "clips[].profile 아래");   // D12
             continue;
         }
@@ -374,29 +386,29 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             continue;
         }
 
-        if      (key == "pid")         r.pid = cc_toI(val);
+        if      (key == "pid")         r.pid = cc_toI(key, val);
         else if (key == "match_part")  r.matchPart = val;
         else if (key == "auto")        r.autoDetect = cc_toBool(val);
         else if (key == "keywords")    r.keywords = cc_parseInlineStrList(val);
-        else if (key == "free_height") r.freeHeight = cc_toD(val);
-        else if (key == "overtravel")  r.overtravel = cc_toD(val);
-        else if (key == "width")       r.width = cc_toD(val);
-        else if (key == "thickness")   r.thickness = cc_toD(val);
-        else if (key == "n_arc")       r.nArc = cc_toI(val, r.nArc);
-        else if (key == "n_flat")      r.nFlat = cc_toI(val, r.nFlat);
-        else if (key == "n_width")     r.nWidth = cc_toI(val, r.nWidth);
-        else if (key == "n_thick")     r.nThick = cc_toI(val, r.nThick);
-        else if (key == "elform")      r.elform = cc_toI(val, r.elform);
+        else if (key == "free_height") r.freeHeight = cc_toD(key, val);
+        else if (key == "overtravel")  r.overtravel = cc_toD(key, val);
+        else if (key == "width")       r.width = cc_toD(key, val);
+        else if (key == "thickness")   r.thickness = cc_toD(key, val);
+        else if (key == "n_arc")       r.nArc = cc_toI(key, val);
+        else if (key == "n_flat")      r.nFlat = cc_toI(key, val);
+        else if (key == "n_width")     r.nWidth = cc_toI(key, val);
+        else if (key == "n_thick")     r.nThick = cc_toI(key, val);
+        else if (key == "elform")      r.elform = cc_toI(key, val);
         else if (key == "match_mass")  r.matchMass = cc_toBool(val);
         else if (key == "axis")        r.axis = val;
         else if (key == "open")        r.open = val;
         else if (key == "profile") {
             if (!val.empty() && val[0]=='{') warnInline(profileG, val, "clips[].profile 아래");
             if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val)) {
-                if      (kv.first == "flat_bottom") r.profile.flatBottom = cc_toD(kv.second);
-                else if (kv.first == "flat_top")    r.profile.flatTop = cc_toD(kv.second);
-                else if (kv.first == "radius")      r.profile.radius = cc_toD(kv.second);
-                else if (kv.first == "tip_rise")    r.profile.tipRise = cc_toD(kv.second);
+                if      (kv.first == "flat_bottom") r.profile.flatBottom = cc_toD(kv.first, kv.second);
+                else if (kv.first == "flat_top")    r.profile.flatTop = cc_toD(kv.first, kv.second);
+                else if (kv.first == "radius")      r.profile.radius = cc_toD(kv.first, kv.second);
+                else if (kv.first == "tip_rise")    r.profile.tipRise = cc_toD(kv.first, kv.second);
             }
             else { clipBlock = 1; clipBlockIndent = keyIndent; }
         }

@@ -114,11 +114,11 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 참 · 거짓 값은 true/false · yes/no · on/off · 1/0(대소문자 무관 — dynain_embed · flatten_includes · strict_no_write …).\n";
     os << "    그 밖의 값은 종료 코드 1(단독 op 의 dynain_embed 도 — 2026-12-04). 단독 op 의 flatten_includes 만 경고 뒤 거짓\n";
     os << "  - target_pid · target_pids: all · N · N-M · [N, …](따옴표 칸 '2' 도). 못 읽는 값 · 빈 목록 [] · 둘 함께는 종료 코드 1\n";
-    os << "  - 엄격한 두 설정 리더 — assemble 과 단독 wrap · update · restack · bend · indent · formstrain · convert · refine · elform ·\n";
-    os << "    disconnect · iga · warpage · offset — 의 수 칸은 값 전체가 수여야 한다 — 정수 칸은 정수 전체 · 실수 칸은 유한한 실수 전체\n";
-    os << "    (따옴표 · 뒤 주석은 그대로). 「5,0」 · 「10abc」 · 정수 칸의 「1.5」 는 「<키> 를 수로 읽지 못했다」 + 종료 코드 1(2026-12-12 —\n";
-    os << "    전엔 앞머리 수만 읽거나 버렸다). 그 밖 단독 op(load · boundary · rbe · matdb · database · contact …)의 리더는\n";
-    os << "    아직 제 규칙이다(다음 물결에서 넓힌다)\n";
+    os << "  - 설정 YAML 의 수 칸(assemble 과 모든 단독 op — load · boundary · rbe · matdb · database · contact · battery · cclip …)은 값 전체가\n";
+    os << "    수여야 한다 — 정수 칸은 정수 전체 · 실수 칸은 유한한 실수 전체(따옴표 · 뒤 주석은 그대로 · 목록은 칸마다).\n";
+    os << "    「5,0」 · 「10abc」 · 정수 칸의 「1.5」 · 빈 값(key: · ~ · null)은 「<키> 를 수로 읽지 못했다」 + 종료 코드 1\n";
+    os << "    (2026-12-12 assemble · 단독 열셋 — 2026-12-19 그 밖 리더 모두(U4) — 전엔 앞머리 수만 읽거나 기본값으로 버렸다).\n";
+    os << "    cnrb2spring · applyfold 묶음 파일은 제 글 그대로 — 받는 값만 같다\n";
     os << "  - 수 목록 칸(load · boundary · rbe 의 direction 셋 · curve 항목 · wrap center · indent points 항목 둘)은 괄호 목록 꼴 [a, b(, c)] —\n";
     os << "    괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다」 + 종료 코드 1(2026-12-13 — 전엔 말없이 버렸다).\n";
     os << "    YAML null(빈 값 key: · ~ · null)도 수 칸과 같이 종료 코드 1 — 주지 않으려면 키를 뺀다(2026-12-13)\n";

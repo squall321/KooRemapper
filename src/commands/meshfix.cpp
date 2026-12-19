@@ -203,38 +203,40 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         if (indent == 0) { if (auto m = topG.check(key); !m.empty()) cfg.warnings.push_back(m); }
         else if (!section.empty()) { if (auto m = secG.check(key, section + " 아래"); !m.empty()) cfg.warnings.push_back(m); }
 
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 std::stoi · std::stod 가
+        //   앞머리 수만 읽었고(「1,5」 → 1 · rc 0) 수가 아니면 「Unhandled error: stoi」 였다
         // top-level
         if (indent == 0) {
             if (key=="model")          { cfg.model   = val; continue; }
             if (key=="output")         { cfg.output  = val; continue; }
-            if (key=="pid")            { cfg.pid     = std::stoi(val); continue; }
-            if (key=="lc_target")      { cfg.lcTarget= std::stod(val); continue; }
-            if (key=="lc_min")         { cfg.lcMin   = std::stod(val); continue; }
-            if (key=="lc_max")         { cfg.lcMax   = std::stod(val); continue; }
-            if (key=="min_dt")         { cfg.minDt   = std::stod(val); continue; }
-            if (key=="density")        { cfg.density = std::stod(val); continue; }
-            if (key=="E")              { cfg.E       = std::stod(val); continue; }
-            if (key=="nu")             { cfg.nu      = std::stod(val); continue; }
-            if (key=="min_layers_thin"){ cfg.minLayersThin = std::stoi(val); continue; }
+            if (key=="pid")            { cfg.pid     = KooRemapper::yamlInt("pid", val); continue; }
+            if (key=="lc_target")      { cfg.lcTarget= KooRemapper::yamlReal("lc_target", val); continue; }
+            if (key=="lc_min")         { cfg.lcMin   = KooRemapper::yamlReal("lc_min", val); continue; }
+            if (key=="lc_max")         { cfg.lcMax   = KooRemapper::yamlReal("lc_max", val); continue; }
+            if (key=="min_dt")         { cfg.minDt   = KooRemapper::yamlReal("min_dt", val); continue; }
+            if (key=="density")        { cfg.density = KooRemapper::yamlReal("density", val); continue; }
+            if (key=="E")              { cfg.E       = KooRemapper::yamlReal("E", val); continue; }
+            if (key=="nu")             { cfg.nu      = KooRemapper::yamlReal("nu", val); continue; }
+            if (key=="min_layers_thin"){ cfg.minLayersThin = KooRemapper::yamlInt("min_layers_thin", val); continue; }
             if (key=="adaptive"&&!val.empty()){ cfg.adaptive = mf_bool(val); continue; }
             // attractor_ratio / attractor_min_jac: legacy, ignored (MathEval field now)
-            if (key=="decay_factor")       { cfg.decayFactor = std::stod(val); continue; }
+            if (key=="decay_factor")       { cfg.decayFactor = KooRemapper::yamlReal("decay_factor", val); continue; }
             if (key=="boundary_nodes") { cfg.boundaryNodes = val; continue; }
-            if (key=="snap_tolerance") { cfg.snapTolerance = std::stod(val); continue; }
+            if (key=="snap_tolerance") { cfg.snapTolerance = KooRemapper::yamlReal("snap_tolerance", val); continue; }
             if (key=="algorithm")      { cfg.algorithm = val; continue; }
             if (key=="optimize_netgen"){ cfg.optimizeNetgen  = mf_bool(val); continue; }
-            if (key=="optimize_passes"){ cfg.optimizePasses  = std::stoi(val); continue; }
+            if (key=="optimize_passes"){ cfg.optimizePasses  = KooRemapper::yamlInt("optimize_passes", val); continue; }
             if (key=="gmsh_timeout_s") { limitNum(key, val, cfg.gmshTimeoutS); continue; }
             if (key=="gmsh_log_max_mb"){ limitNum(key, val, cfg.gmshLogMaxMb); continue; }
             if (key=="quality_check")  { cfg.qualityCheck    = mf_bool(val); continue; }
-            if (key=="warn_min_jac")   { cfg.warnMinJac      = std::stod(val); continue; }
-            if (key=="refine_surface") { cfg.refineSurface   = (val=="auto")?-1:std::stoi(val); continue; }
-            if (key=="smooth_surface") { cfg.smoothSurface   = std::stoi(val); continue; }
-            if (key=="decay_factor")   { cfg.decayFactor     = std::stod(val); continue; }
+            if (key=="warn_min_jac")   { cfg.warnMinJac      = KooRemapper::yamlReal("warn_min_jac", val); continue; }
+            if (key=="refine_surface") { cfg.refineSurface   = (val=="auto")?-1:KooRemapper::yamlInt("refine_surface", val); continue; }
+            if (key=="smooth_surface") { cfg.smoothSurface   = KooRemapper::yamlInt("smooth_surface", val); continue; }
+            if (key=="decay_factor")   { cfg.decayFactor     = KooRemapper::yamlReal("decay_factor", val); continue; }
             if (key=="polish")         { cfg.polish          = mf_bool(val); continue; }
             if (key=="preview")        { cfg.preview         = mf_bool(val); continue; }
-            if (key=="polish_jac")     { cfg.polishJac       = std::stod(val); continue; }
-            if (key=="polish_max_iter"){ cfg.polishMaxIter   = std::stoi(val); continue; }
+            if (key=="polish_jac")     { cfg.polishJac       = KooRemapper::yamlReal("polish_jac", val); continue; }
+            if (key=="polish_max_iter"){ cfg.polishMaxIter   = KooRemapper::yamlInt("polish_max_iter", val); continue; }
             // section headers (val empty)
             if (trySection("material")) continue;
             if (trySection("adaptive")) continue;
@@ -242,26 +244,26 @@ static bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             if (trySection("boundary")) continue;
             if (trySection("quality"))  continue;
         } else if (!section.empty()) {
-            if (key=="min_dt")         cfg.minDt   = std::stod(val);
-            if (key=="density")        cfg.density = std::stod(val);
-            if (key=="E")              cfg.E       = std::stod(val);
-            if (key=="nu")             cfg.nu      = std::stod(val);
-            if (key=="min_layers_thin")cfg.minLayersThin = std::stoi(val);
-            if (key=="decay_factor")       cfg.decayFactor = std::stod(val);
+            if (key=="min_dt")         cfg.minDt   = KooRemapper::yamlReal("min_dt", val);
+            if (key=="density")        cfg.density = KooRemapper::yamlReal("density", val);
+            if (key=="E")              cfg.E       = KooRemapper::yamlReal("E", val);
+            if (key=="nu")             cfg.nu      = KooRemapper::yamlReal("nu", val);
+            if (key=="min_layers_thin")cfg.minLayersThin = KooRemapper::yamlInt("min_layers_thin", val);
+            if (key=="decay_factor")       cfg.decayFactor = KooRemapper::yamlReal("decay_factor", val);
             if (key=="nodes")          cfg.boundaryNodes = val;
-            if (key=="snap_tolerance") cfg.snapTolerance = std::stod(val);
+            if (key=="snap_tolerance") cfg.snapTolerance = KooRemapper::yamlReal("snap_tolerance", val);
             if (key=="algorithm")      cfg.algorithm      = val;
             if (key=="optimize_netgen")cfg.optimizeNetgen = mf_bool(val);
-            if (key=="optimize_passes")cfg.optimizePasses = std::stoi(val);
+            if (key=="optimize_passes")cfg.optimizePasses = KooRemapper::yamlInt("optimize_passes", val);
             if (key=="gmsh_timeout_s") limitNum(key, val, cfg.gmshTimeoutS);
             if (key=="gmsh_log_max_mb")limitNum(key, val, cfg.gmshLogMaxMb);
-            if (key=="warn_min_jac")   cfg.warnMinJac     = std::stod(val);
-            if (key=="refine_surface") cfg.refineSurface  = (val=="auto")?-1:std::stoi(val);
-            if (key=="smooth_surface") cfg.smoothSurface  = std::stoi(val);
-            if (key=="decay_factor")   cfg.decayFactor    = std::stod(val);
+            if (key=="warn_min_jac")   cfg.warnMinJac     = KooRemapper::yamlReal("warn_min_jac", val);
+            if (key=="refine_surface") cfg.refineSurface  = (val=="auto")?-1:KooRemapper::yamlInt("refine_surface", val);
+            if (key=="smooth_surface") cfg.smoothSurface  = KooRemapper::yamlInt("smooth_surface", val);
+            if (key=="decay_factor")   cfg.decayFactor    = KooRemapper::yamlReal("decay_factor", val);
             if (key=="polish")         cfg.polish         = mf_bool(val);
-            if (key=="polish_jac")     cfg.polishJac      = std::stod(val);
-            if (key=="polish_max_iter")cfg.polishMaxIter  = std::stoi(val);
+            if (key=="polish_jac")     cfg.polishJac      = KooRemapper::yamlReal("polish_jac", val);
+            if (key=="polish_max_iter")cfg.polishMaxIter  = KooRemapper::yamlInt("polish_max_iter", val);
         }
     }
     if (!limitErr.empty())  { err = limitErr; return false; }

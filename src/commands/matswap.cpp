@@ -498,14 +498,17 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         return KooRemapper::yamlDecodeQuotedScalar(s);
     };
 
-    // 예전엔 'pid:'/'mid:' 를 try/catch 밖 stoi 로 읽어 숫자가 아니면 '[ERROR] Unhandled error: stoi' 로 끝났다
-    bool badId = false;
+    // PID · MID 칸은 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 'pid:'/'mid:' 를
+    //   std::stoi 로 읽어 앞머리 수만 받았고(「5,0」 → 5), 목록 칸(pids · mids · 블록 목록)은 못 읽는 칸을 말없이 버렸다(「[1, 2x]」 → [1])
     auto parseId = [&](const std::string& key, const std::string& v, std::vector<int>& out) {
-        try { out = { std::stoi(v) }; }
-        catch (...) {
-            console.error("matswap YAML: '" + key + "' must be an integer: " + v);
-            badId = true;
-        }
+        out = { KooRemapper::yamlInt(key, v) };
+    };
+    auto parseIL = [&](const std::string& key, const std::string& v, std::vector<int>& out) {
+        std::string lv=v;
+        if (!lv.empty()&&lv.front()=='[') lv=lv.substr(1);
+        if (!lv.empty()&&lv.back()==']') lv.pop_back();
+        std::istringstream ss(lv); std::string tok;
+        while (std::getline(ss,tok,',')) { std::string t=trim(tok); if(!t.empty()) out.push_back(KooRemapper::yamlInt(key, t)); }
     };
 
     std::string modelFile, outputFile;
@@ -519,6 +522,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
     bool inSwapItem = false;
     int swapItemIndent = 0;
     std::vector<int>* blockList = nullptr;  // 값 없는 'pids:'/'mids:' 다음 '- 1' 줄들이 채울 목록
+    std::string blockKey;                   // 그 목록의 키(pids · mids) — 못 읽는 칸의 글에 쓴다
     // D12(2026-12-03) — 맨 위 키와 swaps[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
     KooRemapper::YamlKeyGuard topG("matswap", {"model", "flatten_includes", "output", "swaps", "bundle", "pid", "pids", "mid", "mids",
                                                "swap_all", "optimize", "tssfac", "analysis_type"});
@@ -536,7 +540,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         // 'Swaps : 3' 이 되고 정작 첫 항목은 'no target PIDs' 로 끝났다
         if (blockList && tr[0]=='-' && (!inSwapItem || indent > swapItemIndent)) {
             std::string t = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(1))));
-            if (!t.empty()) { try { blockList->push_back(std::stoi(t)); } catch(...) {} }
+            if (!t.empty()) blockList->push_back(KooRemapper::yamlInt(blockKey, t));
             continue;
         }
         blockList = nullptr;
@@ -551,19 +555,12 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             if (cp != std::string::npos) {
                 std::string key = trim(rest.substr(0,cp));
                 std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(cp+1))));
-                auto parseIL = [&](const std::string& v, std::vector<int>& out) {
-                    std::string lv=v;
-                    if (!lv.empty()&&lv.front()=='[') lv=lv.substr(1);
-                    if (!lv.empty()&&lv.back()==']') lv.pop_back();
-                    std::istringstream ss(lv); std::string tok;
-                    while (std::getline(ss,tok,',')) { std::string t=trim(tok); if(!t.empty()) try{ out.push_back(std::stoi(t)); }catch(...){} }
-                };
                 if (key=="bundle") swaps.back().bundleFile = val;
                 else if (key=="swap_all") swaps.back().swapAll = (val=="true"||val=="yes"||val=="1");
                 else if (key=="pid")  parseId("pid", val, swaps.back().pids);
-                else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
+                else if (key=="pids") { parseIL("pids", val, swaps.back().pids); if (val.empty()) { blockList = &swaps.back().pids; blockKey = "pids"; } }
                 else if (key=="mid")  parseId("mid", val, swaps.back().mids);
-                else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
+                else if (key=="mids") { parseIL("mids", val, swaps.back().mids); if (val.empty()) { blockList = &swaps.back().mids; blockKey = "mids"; } }
                 else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
             }
             continue;
@@ -575,22 +572,13 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             if (cp != std::string::npos) {
                 std::string key = trim(tr.substr(0,cp));
                 std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
-                auto parseIL = [&](const std::string& v, std::vector<int>& out) {
-                    std::string lv=v;
-                    if (!lv.empty()&&lv.front()=='[') lv=lv.substr(1);
-                    if (!lv.empty()&&lv.back()==']') lv.pop_back();
-                    std::istringstream ss(lv); std::string tok;
-                    while (std::getline(ss,tok,',')) { std::string t=trim(tok); if(!t.empty()) try{ out.push_back(std::stoi(t)); }catch(...){} }
-                };
-                try {
-                    if (key=="bundle") swaps.back().bundleFile = val;
-                    else if (key=="swap_all") swaps.back().swapAll=(val=="true"||val=="yes"||val=="1");
-                    else if (key=="pid")  parseId("pid", val, swaps.back().pids);
-                    else if (key=="pids") { parseIL(val, swaps.back().pids); if (val.empty()) blockList = &swaps.back().pids; }
-                    else if (key=="mid")  parseId("mid", val, swaps.back().mids);
-                    else if (key=="mids") { parseIL(val, swaps.back().mids); if (val.empty()) blockList = &swaps.back().mids; }
-                    else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
-                } catch(...) {}
+                if (key=="bundle") swaps.back().bundleFile = val;
+                else if (key=="swap_all") swaps.back().swapAll=(val=="true"||val=="yes"||val=="1");
+                else if (key=="pid")  parseId("pid", val, swaps.back().pids);
+                else if (key=="pids") { parseIL("pids", val, swaps.back().pids); if (val.empty()) { blockList = &swaps.back().pids; blockKey = "pids"; } }
+                else if (key=="mid")  parseId("mid", val, swaps.back().mids);
+                else if (key=="mids") { parseIL("mids", val, swaps.back().mids); if (val.empty()) { blockList = &swaps.back().mids; blockKey = "mids"; } }
+                else if (auto m = swapG.check(key, "swaps[] 항목"); !m.empty()) console.warning(m);   // D12
             }
             continue;
         }
@@ -603,13 +591,6 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
         if (cp != std::string::npos) {
             std::string key = trim(tr.substr(0,cp));
             std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
-            auto parseIL = [&](const std::string& v, std::vector<int>& out) {
-                std::string lv=v;
-                if (!lv.empty()&&lv.front()=='[') lv=lv.substr(1);
-                if (!lv.empty()&&lv.back()==']') lv.pop_back();
-                std::istringstream ss(lv); std::string tok;
-                while (std::getline(ss,tok,',')) { std::string t=trim(tok); if(!t.empty()) try{ out.push_back(std::stoi(t)); }catch(...){} }
-            };
             if      (key=="model")  modelFile  = val;
             else if (key=="flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
             else if (key=="output") outputFile = val;
@@ -624,8 +605,8 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             }
             else if (key=="pids") {
                 if (swaps.empty()) swaps.push_back(MatswapOperation{});
-                parseIL(val, swaps.back().pids);
-                if (val.empty()) blockList = &swaps.back().pids;
+                parseIL("pids", val, swaps.back().pids);
+                if (val.empty()) { blockList = &swaps.back().pids; blockKey = "pids"; }
             }
             else if (key=="mid") {
                 if (swaps.empty()) swaps.push_back(MatswapOperation{});
@@ -633,21 +614,20 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             }
             else if (key=="mids") {
                 if (swaps.empty()) swaps.push_back(MatswapOperation{});
-                parseIL(val, swaps.back().mids);
-                if (val.empty()) blockList = &swaps.back().mids;
+                parseIL("mids", val, swaps.back().mids);
+                if (val.empty()) { blockList = &swaps.back().mids; blockKey = "mids"; }
             }
             else if (key=="swap_all") {
                 if (swaps.empty()) swaps.push_back(MatswapOperation{});
                 swaps.back().swapAll = (val=="true"||val=="yes"||val=="1");
             }
             else if (key=="optimize")       optimizeMode = val;
-            else if (key=="tssfac")         { try { optimizeTssfac = std::stod(val); } catch(...) {} }
+            else if (key=="tssfac")         { optimizeTssfac = KooRemapper::yamlReal("tssfac", val); }   // 값 전체가 수(Q3 · U4)
             else if (key=="analysis_type")  optimizeAnalysisType = val;
             else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
     }
 
-    if (badId) return 1;  // 잘못된 pid/mid 는 parseId 가 이미 알렸다
     if (modelFile.empty())  { console.error("matswap YAML: 'model' not specified");  return 1; }
     if (outputFile.empty()) { console.error("matswap YAML: 'output' not specified"); return 1; }
     if (swaps.empty())      { console.error("matswap YAML: no swaps defined");        return 1; }

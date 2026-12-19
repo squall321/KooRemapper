@@ -480,6 +480,15 @@ inline double yamlReal(const std::string& key, const std::string& raw) {
     return v;
 }
 
+// 파트 칸(loads · boundaries · constraints 의 part — assemble 과 단독 load · boundary · rbe) — 값 전체가 정수면 PID, 아니면 파트 이름(사용자 결정
+//   Q3 의 정수 규칙 · 예전엔 std::stoi 가 앞머리 수만 읽어 「10abc」 를 PID 10 으로 읽었다). 2026-12-19 — 두 리더가 같이 쓰게 여기로 옮겼다(U4)
+inline void yamlPartRef(const std::string& val, int& pid, std::string& name) {
+    bool ok = false;
+    const long long n = yamlIntegerValue(yamlDecodeQuotedScalar(val), ok);
+    if (ok && n >= INT_MIN && n <= INT_MAX) pid = static_cast<int>(n);
+    else name = val;
+}
+
 // ★수 목록 칸(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 direction(수 셋) · load curve 항목 · wrap center · indent points 항목
 //   (수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 한다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `2, 9`) 빈 목록 · 빈 칸 ·
 //   원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다 — '<값>'(…)」(YamlNumberError · rc 1). 원소마다는 수 칸 한 규칙(Q3 · yamlReal —

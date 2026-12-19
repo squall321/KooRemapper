@@ -41,7 +41,7 @@ static std::vector<int> ale_parsePidList(const std::string& val) {
     std::string tok;
     while (std::getline(iss, tok, ',')) {
         std::string t = kw_trim(tok);
-        if (!t.empty()) { try { pids.push_back(std::stoi(t)); } catch (...) {} }
+        if (!t.empty()) pids.push_back(KooRemapper::yamlInt("fsi_pids", t));   // 칸마다 정수 전체(Q3 · U4 — 예전엔 못 읽는 칸을 버렸다)
     }
     return pids;
 }
@@ -501,7 +501,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                     // '-' 만 있는 줄은 값이 다음 줄에 온다 — 예전엔 그 다음 줄도 콜론이 없다고 버려져
                     // fsi_pids 가 통째로 비었고 FSI 커플링이 조용히 빠졌다
                     if (pv.empty()) { fsiPendingItem = true; continue; }
-                    try { fsiPids.push_back(std::stoi(pv)); } catch (...) {}
+                    fsiPids.push_back(KooRemapper::yamlInt("fsi_pids", pv));   // 칸마다 정수 전체(Q3 · U4)
                     fsiPendingItem = false;
                     continue;
                 }
@@ -509,7 +509,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string tNoComment = kw_trim(KooRemapper::yamlStripComment(t));
                 if (fsiPendingItem && tNoComment.find(':') == std::string::npos) {
                     std::string pv = tNoComment;
-                    try { fsiPids.push_back(std::stoi(pv)); } catch (...) {}
+                    fsiPids.push_back(KooRemapper::yamlInt("fsi_pids", pv));
                     fsiPendingItem = false;
                     continue;
                 }
@@ -561,7 +561,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                         curEntry = {0, ""};
                     }
                     if (ikey == "pid") {
-                        try { curEntry.pid = std::stoi(val); } catch (...) {}
+                        curEntry.pid = KooRemapper::yamlInt("pid", val);   // 값 전체가 정수(Q3 · U4 — 예전엔 못 읽으면 그 항목을 말없이 버렸다)
                     } else if (ikey == "material") {
                         curEntry.material = val;
                     } else if (auto m = partG.check(ikey, "ale_parts[] 항목"); !m.empty()) console.warning(m);   // D12
@@ -573,11 +573,11 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                 if (indent < 2 && key != "pid" && key != "x" && key != "y" && key != "z" && key != "lt") {
                     inDetonation = false;
                 } else {
-                    if (key == "pid") try { detPid = std::stoi(val); } catch (...) {}
-                    else if (key == "x") try { detX = std::stod(val); } catch (...) {}
-                    else if (key == "y") try { detY = std::stod(val); } catch (...) {}
-                    else if (key == "z") try { detZ = std::stod(val); } catch (...) {}
-                    else if (key == "lt") try { detLt = std::stod(val); } catch (...) {}
+                    if (key == "pid") detPid = KooRemapper::yamlInt("pid", val);
+                    else if (key == "x") detX = KooRemapper::yamlReal("x", val);
+                    else if (key == "y") detY = KooRemapper::yamlReal("y", val);
+                    else if (key == "z") detZ = KooRemapper::yamlReal("z", val);
+                    else if (key == "lt") detLt = KooRemapper::yamlReal("lt", val);
                     continue;
                 }
             }
@@ -586,14 +586,16 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "output")   outputFile = val;
             else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
             else if (key == "fsi_pids") { if (val.empty()) inFsiPids = true; else fsiPids = ale_parsePidList(val); }
-            else if (key == "elform")   try { elform = std::stoi(val); } catch (...) {}
-            else if (key == "dct")      try { dct    = std::stoi(val); } catch (...) {}
-            else if (key == "nadv")     try { nadv   = std::stoi(val); } catch (...) {}
-            else if (key == "meth")     try { meth   = std::stoi(val); } catch (...) {}
-            else if (key == "ctype")    try { ctype  = std::stoi(val); } catch (...) {}
-            else if (key == "direc")    try { direc  = std::stoi(val); } catch (...) {}
-            else if (key == "nquad")    try { nquad  = std::stoi(val); } catch (...) {}
-            else if (key == "pfac")     try { pfac   = std::stod(val); } catch (...) {}
+            // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi } catch(...) {} 가
+            //   앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다)
+            else if (key == "elform")   elform = KooRemapper::yamlInt("elform", val);
+            else if (key == "dct")      dct = KooRemapper::yamlInt("dct", val);
+            else if (key == "nadv")     nadv = KooRemapper::yamlInt("nadv", val);
+            else if (key == "meth")     meth = KooRemapper::yamlInt("meth", val);
+            else if (key == "ctype")    ctype = KooRemapper::yamlInt("ctype", val);
+            else if (key == "direc")    direc = KooRemapper::yamlInt("direc", val);
+            else if (key == "nquad")    nquad = KooRemapper::yamlInt("nquad", val);
+            else if (key == "pfac")     pfac = KooRemapper::yamlReal("pfac", val);
             else if (auto m = topG.check(key); !m.empty()) console.warning(m);   // D12
         }
         if (curEntry.pid > 0) aleEntries.push_back(curEntry);

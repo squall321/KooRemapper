@@ -12,22 +12,14 @@
 
 namespace KooRemapper {
 
-double YamlConfigReader::YamlNode::asDouble(double defaultVal) const {
-    if (value.empty()) return defaultVal;
-    try {
-        return std::stod(value);
-    } catch (...) {
-        return defaultVal;
-    }
+// 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 · generate-var 는 「Failed to read config」 와 rc 1).
+//   예전엔 std::stod · std::stoi 가 앞머리 수만 읽고(「1,5」 → 1) 못 읽거나 빈 값이면 기본값으로 떨어졌다(rc 0)
+double YamlConfigReader::YamlNode::asDouble() const {
+    return yamlReal(name, value);
 }
 
-int YamlConfigReader::YamlNode::asInt(int defaultVal) const {
-    if (value.empty()) return defaultVal;
-    try {
-        return std::stoi(value);
-    } catch (...) {
-        return defaultVal;
-    }
+int YamlConfigReader::YamlNode::asInt() const {
+    return yamlInt(name, value);
 }
 
 std::string YamlConfigReader::YamlNode::asString(const std::string& defaultVal) const {
@@ -154,11 +146,13 @@ YamlConfigReader::YamlNode YamlConfigReader::parseYaml(const std::string& conten
             
             YamlNode& newNode = parent->children[key];
             newNode.value = parsed.value;
+            newNode.name = parent->name;   // 목록 항목은 그 목록의 키로 말한다
             // List items typically don't have children in our use case
         } else {
             // Regular key-value pair
             YamlNode& newNode = parent->children[parsed.key];
             newNode.value = parsed.value;
+            newNode.name = parsed.key;
             
             // Push to stack if this might have children
             if (parsed.value.empty()) {
@@ -184,10 +178,10 @@ ZoneConfig YamlConfigReader::parseZoneConfig(const YamlNode* node) {
     if (!node) return config;
     
     if (auto* length = node->getChild("length")) {
-        config.length = length->asDouble(0);
+        config.length = length->asDouble();
     }
     if (auto* num = node->getChild("num_elements")) {
-        config.numElements = num->asInt(0);
+        config.numElements = num->asInt();
     }
     if (auto* growth = node->getChild("growth_type")) {
         config.growthType = parseGrowthType(growth->asString("linear"));
@@ -219,10 +213,10 @@ VariableDensityConfig YamlConfigReader::nodeToConfig(const YamlNode& root) {
     
     // Parse elements J, K
     if (auto* ej = root.getChild("elements_j")) {
-        config.elementsJ = ej->asInt(10);
+        config.elementsJ = ej->asInt();
     }
     if (auto* ek = root.getChild("elements_k")) {
-        config.elementsK = ek->asInt(5);
+        config.elementsK = ek->asInt();
     }
     
     // Parse variable density zones
@@ -316,29 +310,11 @@ InterpolationType YamlConfigReader::parseInterpolationType(const std::string& st
 }
 
 Vector2D YamlConfigReader::parsePoint(const std::string& str) {
-    // Parse "[x, y]" or "x, y" format
-    std::string s = trim(str);
-    
-    // Remove brackets if present
-    if (!s.empty() && s.front() == '[') s = s.substr(1);
-    if (!s.empty() && s.back() == ']') s.pop_back();
-    
-    // Find comma
-    size_t commaPos = s.find(',');
-    if (commaPos == std::string::npos) {
-        return Vector2D(0, 0);
-    }
-    
-    std::string xStr = trim(s.substr(0, commaPos));
-    std::string yStr = trim(s.substr(commaPos + 1));
-    
-    double x = 0, y = 0;
-    try {
-        x = std::stod(xStr);
-        y = std::stod(yStr);
-    } catch (...) {}
-    
-    return Vector2D(x, y);
+    // 괄호 목록 꼴 [x, y] 에 수 둘(사용자 결정 Q5 · U4 — util/YamlComment.h yamlRealList). 그 꼴이 아니거나 원소 수가 틀리거나 수가 아니면
+    //   「centerline_points 를 수 목록으로 읽지 못했다」 · 「… 를 수로 읽지 못했다」(rc 1). 예전엔 괄호 없는 「x, y」 도 받았고 못 읽으면 (0, 0) 으로,
+    //   쉼표가 없으면 (0, 0) 으로 떨어졌다 — 그 점은 아래 parseCenterlinePoints 가 말없이 버리기도 했다
+    const std::vector<double> v = yamlRealList("centerline_points", str, 2);
+    return Vector2D(v[0], v[1]);
 }
 
 std::vector<Vector2D> YamlConfigReader::parseCenterlinePoints(const YamlNode* node) {
@@ -353,18 +329,12 @@ std::vector<Vector2D> YamlConfigReader::parseCenterlinePoints(const YamlNode* no
         // Collect all numeric-keyed children and sort them
         std::vector<std::pair<int, Vector2D>> indexedPoints;
         
+        // 점마다 parsePoint 가 괄호 목록 꼴 수 둘을 본다(못 읽으면 rc 1 · Q5 · U4). 예전엔 못 읽은 점이 (0, 0) 이 되어 이름 붙은 칸이면
+        //   말없이 빠졌다(그래서 진짜 (0, 0) 점도 빠졌다)
         for (const auto& [key, child] : node->children) {
-            try {
-                int idx = std::stoi(key);
-                Vector2D pt = parsePoint(child.value);
-                indexedPoints.push_back({idx, pt});
-            } catch (...) {
-                // Non-numeric key, try to parse value
-                Vector2D pt = parsePoint(child.value);
-                if (pt.x != 0 || pt.y != 0) {
-                    indexedPoints.push_back({static_cast<int>(indexedPoints.size()), pt});
-                }
-            }
+            const Vector2D pt = parsePoint(child.value);
+            const bool listItem = !key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+            indexedPoints.push_back({listItem ? std::stoi(key) : static_cast<int>(indexedPoints.size()), pt});
         }
         
         // Sort by index
@@ -395,22 +365,22 @@ CurvedMeshConfig YamlConfigReader::parseCurvedConfig(const YamlNode& root) {
     // Parse cross section (when no reference)
     if (auto* cs = root.getChild("cross_section")) {
         if (auto* w = cs->getChild("width")) {
-            config.width = w->asDouble(1.0);
+            config.width = w->asDouble();
         }
         if (auto* t = cs->getChild("thickness")) {
-            config.thickness = t->asDouble(1.0);
+            config.thickness = t->asDouble();
         }
     }
     
     // Parse element counts
     if (auto* e = root.getChild("elements_along_curve")) {
-        config.elementsAlongCurve = e->asInt(10);
+        config.elementsAlongCurve = e->asInt();
     }
     if (auto* ej = root.getChild("elements_j")) {
-        config.elementsWidth = ej->asInt(5);
+        config.elementsWidth = ej->asInt();
     }
     if (auto* ek = root.getChild("elements_k")) {
-        config.elementsThickness = ek->asInt(5);
+        config.elementsThickness = ek->asInt();
     }
     
     // Parse options

@@ -1034,24 +1034,26 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
         std::string val = cs_trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
         // 값을 감싼 따옴표를 푼다 — 공통 규칙(util/YamlComment.h · 큰따옴표 안 이스케이프 \uXXXX 도 · 2026-12-03 전엔 바깥 따옴표만 벗겼다)
         val = KooRemapper::yamlDecodeQuotedScalar(val);
-        if (val.empty()) continue;
-        try {
-            if      (key == "model")               modelFile        = val;
-            else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
-            else if (key == "output")              outputFile       = val;
-            else if (key == "E")                   cfg.E            = std::stod(val);
-            else if (key == "PR" || key == "pr")   cfg.PR           = std::stod(val);
-            else if (key == "RHO" || key == "rho") cfg.RHO          = std::stod(val);
-            else if (key == "radius_scale")        cfg.radiusScale  = std::stod(val);
-            else if (key == "num_circum_nodes")    cfg.numCircumNodes = std::stoi(val);
-            else if (key == "inner_radius_ratio")  cfg.innerRadiusRatio = std::stod(val);
-            else if (key == "axis_direction")      cfg.axisDirection = val;
-            else if (key == "z_tolerance")         cfg.zTolerance   = std::stod(val);
-            else if (key == "r_tolerance")         cfg.rTolerance   = std::stod(val);
-            else if (key == "head_offset_r")       cfg.headOffsetR  = std::stod(val);
-            else if (key == "head_thickness")      cfg.headThickness = std::stod(val);
-            else if (key == "head_position")       cfg.headPosition = val;
-        } catch (...) {}
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
+        //   catch(...) 가 못 읽은 값을 버리고 std::stod · std::stoi 가 앞머리 수만 읽었다(「1,5」 → 1 · rc 0). 빈 값은 글 · 참거짓 칸에서만
+        //   「안 준 것」 이고 수 칸의 빈 값(`E:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」)
+        if (val.empty() && (key == "model" || key == "flatten_includes" || key == "output" || key == "axis_direction" ||
+                            key == "head_position")) continue;
+        if      (key == "model")               modelFile        = val;
+        else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
+        else if (key == "output")              outputFile       = val;
+        else if (key == "E")                   cfg.E            = KooRemapper::yamlReal("E", val);
+        else if (key == "PR" || key == "pr")   cfg.PR           = KooRemapper::yamlReal(key, val);
+        else if (key == "RHO" || key == "rho") cfg.RHO          = KooRemapper::yamlReal(key, val);
+        else if (key == "radius_scale")        cfg.radiusScale  = KooRemapper::yamlReal("radius_scale", val);
+        else if (key == "num_circum_nodes")    cfg.numCircumNodes = KooRemapper::yamlInt("num_circum_nodes", val);
+        else if (key == "inner_radius_ratio")  cfg.innerRadiusRatio = KooRemapper::yamlReal("inner_radius_ratio", val);
+        else if (key == "axis_direction")      cfg.axisDirection = val;
+        else if (key == "z_tolerance")         cfg.zTolerance   = KooRemapper::yamlReal("z_tolerance", val);
+        else if (key == "r_tolerance")         cfg.rTolerance   = KooRemapper::yamlReal("r_tolerance", val);
+        else if (key == "head_offset_r")       cfg.headOffsetR  = KooRemapper::yamlReal("head_offset_r", val);
+        else if (key == "head_thickness")      cfg.headThickness = KooRemapper::yamlReal("head_thickness", val);
+        else if (key == "head_position")       cfg.headPosition = val;
     }
 
     if (modelFile.empty())  { console.error("cnrb2solid: 'model' not specified");  return 1; }

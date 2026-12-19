@@ -120,15 +120,16 @@ def main():
     ):
         write(d, f"bad_{name}.yaml", body)
         rc, out = run(binary, d, "matswap", f"bad_{name}.yaml")
+        # 글은 수 칸 한 규칙(2026-12-19 · U4 — 「[matswap] pid 를 수로 읽지 못했다」 · 예전 「'pid' must be an integer」)
         check(f"matswap: 'pid: abc' ({name}) 가 키 이름을 밝히는 오류 (stoi 아님)",
-              rc == 1 and "'pid' must be an integer" in out and "Unhandled error" not in out,
+              rc == 1 and "[matswap] pid 를 수로 읽지 못했다" in out and "Unhandled error" not in out,
               f"rc={rc} {out[-300:]}")
 
     write(d, "bad_mid.yaml",
           "model: two_cubes.k\noutput: bad_mid.k\nswaps:\n  - bundle: rubber.k\n    mid: xyz\n")
     rc, out = run(binary, d, "matswap", "bad_mid.yaml")
     check("matswap: 'mid: xyz' 도 키 이름을 밝히는 오류 (stoi 아님)",
-          rc == 1 and "'mid' must be an integer" in out and "Unhandled error" not in out,
+          rc == 1 and "[matswap] mid 를 수로 읽지 못했다" in out and "Unhandled error" not in out,
           f"rc={rc} {out[-300:]}")
 
     print("[optimize: 목록 키(pids)와 pid 숫자 검증]")
@@ -148,7 +149,7 @@ def main():
           "model: two_cubes.k\noutput: opt_bad.k\noptimize: rubber\npid: abc\n")
     rc, out = run(binary, d, "optimize", "opt_bad.yaml")
     check("optimize: 'pid: abc' 가 키 이름을 밝히는 오류 (stoi 아님)",
-          rc == 1 and "'pid' must be an integer" in out and "Unhandled error" not in out,
+          rc == 1 and "[optimize] pid 를 수로 읽지 못했다" in out and "Unhandled error" not in out,
           f"rc={rc} {out[-300:]}")
 
     print("[matswap+optimize 연쇄가 CRLF 를 잃지 않는다]")
