@@ -36,6 +36,11 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
   mesh_section_figure: { what: '단면 보기', where: '3D 뷰어의 단면 — 방향 · 넘겨 보기 · 그림 받기. 그림 파일은 오퍼레이션 section', to: SESSION },
   mesh_stack_diagram: { what: '층 모식도', where: '오퍼레이션 stackdiagram 실행 → 작업 화면에서 「그림 보기」', to: SESSION },
   import_session_files: { what: '다른 과제 덱 가져오기', where: '공유받은 세션의 파일 칸 「내 세션으로 가져오기」(3D 뷰어의 두 번째 덱은 가져오지 않고 바로 견줍니다)', to: SESSION },
+  derive_session_from_carryover: { what: '개정 모델 짓기(파생)', where: '앞 세션 화면의 「개정 따라가기」 — 이월 묶음(plan.json + 동반 파일)을 끌어 놓고 「파생 짓기」', to: SESSION },
+  session_lineage: { what: '계보 · 적용 요약 보기', where: '파생 세션 화면의 「개정 따라가기」 — 앞 세션 · 적용 잡 · 요약 · 거절 줄 · 계보의 머리', to: SESSION },
+  variant_candidates: { what: '변수 후보 고르기', where: '세션 화면의 「설계 반복」 — 덱을 고르고 후보 표에서 변수를 고르십시오', to: SESSION },
+  deck_variants: { what: '후보 덱 일괄 짓기', where: '「설계 반복」 — 변수마다 값을 적고 「일괄 짓기」(값의 격자가 후보)', to: SESSION },
+  promote_variant: { what: '후보를 모델로 올리기', where: '「설계 반복」 의 후보 덱 표 — 「세션으로 올리기」', to: SESSION },
   auto_profiles: { what: '프로파일 고르기', where: '자동 파이프라인 ① 프로파일 — 방향 수 · 코어', to: '/auto' },
   auto_changes: { what: '원천 세션 고르기', where: '자동 파이프라인 ② 원천 세션 — 과제별로 찾기(세션 화면 「허브 과제 · 개발 단계」 칸의 「자동 파이프라인으로 내기」 로도)', to: '/auto' },
   auto_check: { what: '제출 전 확인', where: '자동 파이프라인 ④ 확인 — 빠진 것마다 고칠 곳 링크', to: '/auto' },
@@ -48,7 +53,7 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
 export const CONSOLE_NOTE: Record<string, string> = {
   deck_ops: '*INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — 실행 전에 파일 칸 위의 경고를 보십시오. 큰 덱은 올리는 동안 진행 막대가 뜹니다.',
   report_review: '리포트 찾기가 세션을 건너 찾습니다 — 같은 그룹이 공유한 세션의 리포트도 열립니다(읽기만). 거르기와 분석 탭은 주소에 남아 링크로 건넬 수 있습니다.',
-  deck_view: '3D 뷰어 — 파일 줄의 상자 단추. 부품을 찾고 그 부품 단면을 넘겨 봅니다. 그림 오퍼레이션은 세션에 작업 · 산출 파일을 남깁니다.',
-  section_compare: '3D 뷰어의 「두 번째 덱」 은 보이는 다른 세션(다른 과제)의 덱을 가져오지 않고 바로 견줍니다.',
+  deck_view: '3D 뷰어 — 파일 줄의 상자 단추. 부품을 찾고 그 부품 단면을 넘겨 봅니다. 뷰어의 「두 번째 덱」 은 보이는 다른 세션(다른 과제)의 덱을 가져오지 않고 바로 견줍니다. 그림 오퍼레이션은 세션에 작업 · 산출 파일을 남깁니다.',
+  revision_follow: '세션 화면의 「개정 따라가기」 에 이월 묶음을 끌어 놓으면 새 세션이 서고 적용이 끝나면 산출 덱이 입력 덱이 됩니다. 「설계 반복」 은 후보 덱을 세션 안에 짓고(입력 덱으로 세지 않습니다) 고른 것만 세션이 됩니다.',
   auto_pipeline: '세션에 과제 · 개발 단계가 없으면 막힙니다 — 확인의 「고칠 곳」 링크가 세션의 「허브 과제 · 개발 단계」 칸으로 갑니다. 운영 스위치가 꺼져 있으면 확인이 「운영 설정」 으로 말하고 제출은 거절됩니다.',
 }
