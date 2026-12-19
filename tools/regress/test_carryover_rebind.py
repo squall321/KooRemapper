@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+# apply_carryover_plan 의 옵트인 둘(rebind: geometric · shared_nodes: follow)이 바꿔 넣는 PID 를 가리키는 카드를 자리로 잇고 나눔 절점을 옮기는지 보는 회귀 시험
+"""`apply_carryover_plan` — DF-RL2 옵트인(2026-12-19 · 포털 계약 §6 · 사용자 결정 12-12 묻는 것 2 · 7).
+
+왜 이 시험이 있나.
+  11-07 결정(바꿔 넣거나 지우는 PID 를 절점 · 세그먼트 · 요소로 가리키는 카드 · 나눠 쓰는 절점은 거절 + 목록)은 기본값으로 남는다.
+  옵트인 `rebind: geometric` 은 바꿔 넣는(remesh) PID 를 가리키는 칸을 새 조각에 자리로 잇는다 — 절점 하나는 새 변 길이 p50 × 1.0 안의 가장
+  가까운 새 절점, 세트(세그먼트 · 요소)는 영역 덮기(옛 멤버가 덮던 겉면 · 부피 안에 중심이 드는 새 멤버를 모두 — 겉면 투영 · 중심 거리 ≤
+  max(0.05 mm, 새 변 p50 × 0.1) · 법선 45° 안). 넘은 줄만 거절하고 목록에 싣는다(계획 전체는 사전 검사 규칙대로 쓰지 않는다).
+  옵트인 `shared_nodes: follow` 는 transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮기고 이웃 요소에 관문(뒤집힘 — 몫 ≤ 0)을 건다.
+  remesh · delete 줄은 follow 여도 거절이다. 11-07 에 같은 op 에서 적대적 검토가 「초록 관문 뒤 조용히 틀린 덱」 열하나를 찾았다 — 그래서
+  신탁은 이 시험이 따로 잰다(바이너리의 보고를 믿지 않는다).
+
+신탁.
+  · 절점 하나(SPC · 이력 절점) — 산출의 새 번호가 이 시험이 고른 가장 가까운 조각 절점(번호는 보고의 shift 만큼 옮긴 것)이고 거리가 p50 안
+  · 세그먼트 세트 — 산출 멤버(그 PID 몫)가 이 시험이 고른 집합과 같다(새 조각 겉면 면 가운데 중심이 옛 세그먼트에 tolF 안 · |법선 내적| ≥ cos45 ·
+    감김은 가장 가까운 옛 세그먼트의 법선 쪽 — 고리 차례로 견준다)
+  · 요소 세트 — 사면체(PID 5)는 새 요소 중심이 옛 멤버 사면체 안(또는 tolF 안), 셸(PID 4)은 투영 tolF 안 · 법선 45° 안
+  · 산출의 어느 참조 칸도 지운 절점 · 요소를 가리키지 않는다 · 이 PID 들을 안 가리킨 카드(접촉 Card 1)는 그대로다
+  · 허용 거리를 넘긴 줄(형상이 바뀐 자리의 PID 4 절점 SPC)만 rebind_far 로 거절되고 산출이 없다
+  · follow — 나눔 절점이 x + 2 로 옮겨지고 이웃 사면체의 몫이 0.6(= 3/5) · 뒤집히면 quality_neighbour · 두 줄이 한 절점을 다르게 옮기면
+    follow_conflict · remesh 줄은 follow 여도 shared_nodes
+
+usage: test_carryover_rebind.py <KooRemapper 바이너리>
+"""
+import hashlib
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+EX = os.path.join(REPO, "examples", "apply_carryover_plan")
+FAILS, OKS = [], []
+OP = "apply_carryover_plan"
+COS45 = math.cos(math.pi / 4)
+HEXF = [(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]
+TETF = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]
+
+
+def check(name, cond, detail=""):
+    (OKS if cond else FAILS).append(name if cond else "%s   %s" % (name, str(detail).strip()[:400]))
+    print("  %-70s %s" % (name[:70], "OK" if cond else "FAIL"))
+    return cond
+
+
+def run(binary, d, yaml_text):
+    with open(os.path.join(d, "c.yaml"), "w", encoding="utf-8") as f:
+        f.write(yaml_text)
+    p = subprocess.run([binary, OP, "c.yaml"], cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    return p.returncode, p.stdout + p.stderr
+
+
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+# ── 덱 읽기(이 시험의 리더 — 바이너리와 따로) ─────────────────────────────────────────
+def load_rep(d):
+    """보고(없으면 빈 꼴 — 옛 바이너리 · 쓰지 못한 실행도 항목마다 FAIL 로 센다)."""
+    try:
+        r = json.load(open(os.path.join(d, "out_carryover.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        r = {}
+    for k, v in (("problems", []), ("warnings", []), ("rebind", []), ("shared", []), ("policy", {}), ("shift", None)):
+        r.setdefault(k, v)
+    return r
+
+
+def read_k(path):
+    """절점 · 요소(번호 → (PID, 절점, 셸인가)) · 블록(키워드 → [(키워드 줄, [데이터 줄])]) — 없는 파일은 빈 덱."""
+    nodes, elems, blocks = {}, {}, []
+    kw, data, start = None, [], 0
+    raw = open(path, encoding="utf-8").read().split("\n") if os.path.exists(path) else []
+
+    def flush():
+        if kw is not None:
+            blocks.append((kw, start, data))
+
+    for i, ln in enumerate(raw):
+        if ln.startswith("*"):
+            flush()
+            kw, data, start = ln.strip().split()[0].upper(), [], i
+            continue
+        if ln.startswith("$"):
+            continue
+        data.append(ln)
+        if kw == "*NODE" and ln.strip():
+            nodes[int(ln[0:8])] = (float(ln[8:24]), float(ln[24:40]), float(ln[40:56]))
+        elif kw in ("*ELEMENT_SOLID", "*ELEMENT_SHELL") and ln.strip():
+            f = [int(ln[i2:i2 + 8]) for i2 in range(0, 80, 8) if ln[i2:i2 + 8].strip()]
+            elems[f[0]] = (f[1], f[2:], kw == "*ELEMENT_SHELL")
+    flush()
+    return nodes, elems, blocks, raw
+
+
+def ints(line, w=10):
+    out = []
+    for k in range(0, len(line), w):
+        t = line[k:k + w].strip()
+        if t:
+            out.append(int(t))
+    return out
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def unit(v):
+    m = math.sqrt(dot(v, v))
+    return (v[0] / m, v[1] / m, v[2] / m) if m > 0 else (0.0, 0.0, 0.0)
+
+
+def face_normal(ps):
+    if len(ps) == 3:
+        return unit(cross(sub(ps[1], ps[0]), sub(ps[2], ps[0])))
+    return unit(cross(sub(ps[2], ps[0]), sub(ps[3], ps[1])))
+
+
+def centroid(ps):
+    return tuple(sum(p[k] for p in ps) / len(ps) for k in range(3))
+
+
+def pt_tri(p, a, b, c):
+    """점에서 삼각형까지 — 평면 투영이 안이면 그 거리, 아니면 세 모서리까지의 최소(바이너리와 다른 꼴의 셈)."""
+    n = cross(sub(b, a), sub(c, a))
+    nn = dot(n, n)
+    if nn > 0:
+        t = dot(sub(p, a), n) / nn
+        q = (p[0] - n[0] * t, p[1] - n[1] * t, p[2] - n[2] * t)
+        inside = all(dot(cross(sub(v1, v0), sub(q, v0)), n) >= -1e-12 * nn for v0, v1 in ((a, b), (b, c), (c, a)))
+        if inside:
+            return abs(t) * math.sqrt(nn)
+
+    def seg(u, v):
+        uv = sub(v, u)
+        L = dot(uv, uv)
+        s = max(0.0, min(1.0, dot(sub(p, u), uv) / L)) if L > 0 else 0.0
+        return math.dist(p, (u[0] + uv[0] * s, u[1] + uv[1] * s, u[2] + uv[2] * s))
+
+    return min(seg(a, b), seg(b, c), seg(c, a))
+
+
+def pt_poly(p, ps):
+    d = pt_tri(p, ps[0], ps[1], ps[2])
+    if len(ps) == 4:
+        d = min(d, pt_tri(p, ps[0], ps[2], ps[3]))
+    return d
+
+
+def in_tet(p, a, b, c, d):
+    def v(x, y, z, w):
+        return dot(sub(y, x), cross(sub(z, x), sub(w, x)))
+
+    V = v(a, b, c, d)
+    s = 1 if V > 0 else -1
+    e = 1e-12 * abs(V)
+    return s * v(p, b, c, d) >= -e and s * v(a, p, c, d) >= -e and s * v(a, b, p, d) >= -e and s * v(a, b, c, p) >= -e
+
+
+def pt_tet(p, ps):
+    if in_tet(p, *ps):
+        return 0.0
+    return min(pt_tri(p, ps[f[0]], ps[f[1]], ps[f[2]]) for f in TETF)
+
+
+def uniq(seq):
+    out = []
+    for x in seq:
+        if x > 0 and x not in out:
+            out.append(x)
+    return out
+
+
+def ring(t):
+    """고리 차례(방향 지킴) — 가장 작은 번호부터 돈다 · 삼각(n4 = n3)은 셋."""
+    u = uniq(list(t))
+    k = u.index(min(u))
+    return tuple(u[k:] + u[:k])
+
+
+def frag(d, pid):
+    nodes, elems, _b, _r = read_k(os.path.join(d, "fragment_%d.k" % pid))
+    return nodes, elems
+
+
+def p50(nodes, elems):
+    E = {}
+    for _e, (_p, ns, sh) in elems.items():
+        u = uniq(ns)
+        if sh or len(u) == 4 and len(ns) >= 4 and ns[3:].count(ns[3]) == len(ns[3:]):
+            pairs = [(u[k], u[(k + 1) % len(u)]) for k in range(len(u))] if sh else [(u[0], u[1]), (u[1], u[2]), (u[2], u[0]), (u[0], u[3]), (u[1], u[3]), (u[2], u[3])]
+        else:
+            pairs = [(ns[a], ns[b]) for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))]
+        for a, b in pairs:
+            E[(min(a, b), max(a, b))] = math.dist(nodes[a], nodes[b])
+    L = sorted(E.values())
+    return L[len(L) // 2]
+
+
+def boundary_faces(nodes, elems):
+    """새 조각 겉면 — 셸은 요소 면, 사면체는 한 번 쓰인 면(바깥 감김)."""
+    out, cnt, keep = [], {}, {}
+    for _e, (_p, ns, sh) in elems.items():
+        if sh:
+            out.append(tuple(uniq(ns[:4])))
+            continue
+        u = uniq(ns)
+        for f in TETF:
+            q = tuple(u[i] for i in f)
+            k = tuple(sorted(q))
+            cnt[k] = cnt.get(k, 0) + 1
+            keep[k] = q
+    out += [keep[k] for k, c in cnt.items() if c == 1]
+    return out
+
+
+# ── K2 덱 — 예제에 remesh PID 를 가리키는 카드를 덧붙인다 ─────────────────────────────
+def i10(v):
+    return "%10d" % v
+
+
+def stage(name):
+    d = os.path.join(TMP, name)
+    shutil.copytree(EX, d)
+    return d
+
+
+def reseal(d, files=()):
+    p = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+    p["deck"]["sha256"] = sha(os.path.join(d, "deck.k"))
+    for f in files:
+        p["files"][f] = {"sha256": sha(os.path.join(d, f)), "bytes": os.path.getsize(os.path.join(d, f))}
+    json.dump(p, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def append_cards(d, add):
+    path = os.path.join(d, "deck.k")
+    lines = open(path, encoding="utf-8").read().split("\n")
+    end = max(i for i, l in enumerate(lines) if l.strip().upper().startswith("*END"))
+    lines[end:end] = add
+    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    reseal(d)
+
+
+def k2_cards(nodes, elems, far_node=None):
+    def free_faces(pid):
+        cnt, keep = {}, {}
+        for _e, (p, ns, sh) in elems.items():
+            if p != pid or sh:
+                continue
+            for f in HEXF:
+                q = tuple(ns[i] for i in f)
+                k = tuple(sorted(set(q)))
+                cnt[k] = cnt.get(k, 0) + 1
+                keep[k] = q
+        return [keep[k] for k, c in cnt.items() if c == 1 and len(k) >= 3]
+
+    cz = lambda ns: sum(nodes[n][2] for n in set(ns)) / len(set(ns))
+    cx = lambda ns: sum(nodes[n][0] for n in set(ns)) / len(set(ns))
+    f6 = free_faces(6)
+    zmin6 = min(cz(f) for f in f6)
+    seg101 = sorted(f for f in f6 if abs(cz(f) - zmin6) < 1e-6)
+    s4 = sorted((e, ns) for e, (p, ns, sh) in elems.items() if p == 4 and sh)
+    xmin4 = min(cx(ns) for _e, ns in s4)
+    seg102 = [ns[:4] for _e, ns in s4 if cx(ns) < xmin4 + 1.5]
+    sh103 = [e for e, ns in s4 if cx(ns) < xmin4 + 1.5]
+    t5 = sorted((e, ns) for e, (p, ns, sh) in elems.items() if p == 5 and not sh)
+    zs = sorted(cz(ns) for _e, ns in t5)
+    zmid = zs[len(zs) // 2]
+    so104 = [e for e, ns in t5 if cz(ns) < zmid]
+    add = ["*SET_SEGMENT_TITLE", "K2 PID6 bottom", i10(101)] + ["".join(i10(n) for n in f) for f in seg101]
+    add += ["*SET_SEGMENT", i10(102)] + ["".join(i10(n) for n in ns) for ns in seg102]
+    add += ["*SET_SHELL_LIST", i10(103)] + ["".join(i10(v) for v in sh103[k:k + 8]) for k in range(0, len(sh103), 8)]
+    add += ["*SET_SOLID", i10(104)] + ["".join(i10(v) for v in so104[k:k + 8]) for k in range(0, len(so104), 8)]
+    add += ["*SET_NODE_LIST", i10(105)] + [i10(1) + i10(2) + i10(3)]   # PID 1 절점만 — 그대로 남아야 한다
+    seg108 = [(f[0], f[3], f[2], f[1]) for f in seg101]                    # 101 을 거꾸로 감은 것(안쪽 법선) — 새 세그먼트도 거꾸로 감겨야 한다
+    add += ["*SET_SEGMENT", i10(108)] + ["".join(i10(n) for n in f) for f in seg108]
+    add += ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", i10(77) + "K2 contact", i10(101) + i10(1) + i10(0) + i10(3), "", ""]
+    n6 = sorted({n for f in seg101 for n in f})[:3]
+    add += ["*BOUNDARY_SPC_NODE"] + [i10(n) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0) for n in n6]
+    n5 = sorted({n for _e, ns in t5 for n in ns})[:2]
+    add += ["*DATABASE_HISTORY_NODE", "".join(i10(n) for n in n5)]
+    if far_node:
+        add += ["*BOUNDARY_SPC_NODE", i10(far_node) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)]
+    return add, {"seg101": seg101, "seg102": seg102, "sh103": sh103, "so104": so104, "spc": n6, "hist": n5, "seg108": seg108}
+
+
+def set_block(blocks, kw_prefix, sid):
+    for kw, start, data in blocks:
+        if not kw.startswith(kw_prefix):
+            continue
+        rows = [l for l in data if l.strip()]
+        t = 1 if kw.endswith("_TITLE") else 0
+        if len(rows) > t and ints(rows[t])[:1] == [sid]:
+            return kw, rows[t + 1:]
+    return None, []
+
+
+def main(binary):
+    global TMP
+    TMP = tempfile.mkdtemp(prefix="krb_")
+    try:
+        dn, de, _db, _dr = read_k(os.path.join(EX, "deck.k"))
+        fr = {pid: frag(EX, pid) for pid in (4, 5, 6)}
+        p50s = {pid: p50(*fr[pid]) for pid in (4, 5, 6)}
+
+        print("A 기본(refuse) — 11-07 그대로 거절")
+        d = stage("k2_refuse")
+        add, ref = k2_cards(dn, de)
+        append_cards(d, add)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\n")
+        rep = load_rep(d)
+        kinds = sorted({p["kind"] for p in rep["problems"]})
+        check("A-1 rc 1 · 산출 없음", rc == 1 and not os.path.exists(os.path.join(d, "out.k")), out[-300:])
+        check("A-2 node_ref · elem_ref · contact_side 로 거절", kinds == ["contact_side", "elem_ref", "node_ref"], kinds)
+        check("A-3 보고 policy refuse · rebind 빈 목록", rep["policy"] == {"rebind": "refuse", "shared_nodes": "refuse", "rebind_tol": None} and rep["rebind"] == [],
+              rep.get("policy"))
+
+        print("B geometric — 자리로 잇는다(신탁은 이 시험의 셈)")
+        d = stage("k2_geo")
+        append_cards(d, add)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        check("B-1 rc 0 · 산출 있음", rc == 0 and os.path.exists(os.path.join(d, "out.k")), out[-400:])
+        rep = load_rep(d)
+        shift = rep["shift"]["node"] if rep["shift"] else 0
+        eshift = rep["shift"]["elem"] if rep["shift"] else 0
+        on, oe, ob, oraw = read_k(os.path.join(d, "out.k"))
+        check("B-2 policy geometric · 블록 일곱", rep["policy"].get("rebind") == "geometric" and len(rep["rebind"]) == 7, rep["rebind"])
+        # 절점 하나 — 가장 가까운 조각 절점(옮긴 번호)
+        def nearest(pid, x):
+            fn, _fe = fr[pid]
+            best = min(fn, key=lambda n: (math.dist(fn[n], x), n))
+            return best + shift, math.dist(fn[best], x)
+
+        _k, spc_rows = None, []
+        for kw, start, data in ob:
+            if kw == "*BOUNDARY_SPC_NODE":
+                spc_rows = [ints(l)[0] for l in data if l.strip()]
+        want = [nearest(6, dn[n]) for n in ref["spc"]]
+        check("B-3 SPC 절점 셋이 가장 가까운 새 절점으로", spc_rows == [w[0] for w in want] and all(w[1] <= p50s[6] for w in want), (spc_rows, want))
+        hist = []
+        for kw, start, data in ob:
+            if kw == "*DATABASE_HISTORY_NODE":
+                hist = ints([l for l in data if l.strip()][0])
+        want = [nearest(5, dn[n])[0] for n in ref["hist"]]
+        check("B-4 이력 절점 둘이 가장 가까운 새 절점으로", hist == want, (hist, want))
+        # 세그먼트 세트 — 그 PID 몫이 신탁과 같다(고리 차례로 감김까지)
+        def seg_oracle(pid, old_segs):
+            fn, fe = fr[pid]
+            tolF = max(0.05, 0.1 * p50s[pid])
+            olds = []
+            for s in old_segs:
+                ps = [dn[n] for n in uniq(s)]
+                olds.append((ps, face_normal(ps), centroid(ps)))
+            want = set()
+            for f in boundary_faces(fn, fe):
+                ps = [fn[n] for n in f]
+                c, nf = centroid(ps), face_normal(ps)
+                best, bd = None, float("inf")
+                for o in olds:
+                    if abs(dot(nf, o[1])) < COS45:
+                        continue
+                    dd = pt_poly(c, o[0])
+                    if dd < bd:
+                        bd, best = dd, o
+                if best is None or bd > tolF:
+                    continue
+                ids = [n + shift for n in f]
+                if dot(nf, best[1]) < 0:
+                    ids = [ids[0]] + ids[1:][::-1]
+                want.add(ring(ids))
+            return want
+
+        for sid, pid, old in ((101, 6, ref["seg101"]), (102, 4, ref["seg102"]), (108, 6, ref["seg108"])):
+            kw, rows = set_block(ob, "*SET_SEGMENT", sid)
+            got = {ring(ints(r)[:4]) for r in rows}
+            want = seg_oracle(pid, old)
+            check("B-5 세그먼트 세트 %d(PID %d) 멤버 · 감김이 신탁과 같다(%d)" % (sid, pid, len(want)), got == want and len(want) > 0,
+                  (len(got), len(want), sorted(got ^ want)[:4]))
+        # 요소 세트 — 셸(PID 4) · 사면체(PID 5)
+        g101 = {ring(ints(r)[:4]) for r in set_block(ob, "*SET_SEGMENT", 101)[1]}
+        g108 = {ring(ints(r)[:4]) for r in set_block(ob, "*SET_SEGMENT", 108)[1]}
+        check("B-13 거꾸로 감은 세트 108 은 101 과 같은 면을 거꾸로 감는다", g108 and g108 == {ring([t[0]] + list(t[1:])[::-1]) for t in g101}, (len(g101), len(g108)))
+        kw, rows = set_block(ob, "*SET_SHELL", 103)
+        got = {v for r in rows for v in ints(r)}
+        fn, fe = fr[4]
+        tolF = max(0.05, 0.1 * p50s[4])
+        olds = [([dn[n] for n in uniq(de[e][1][:4])]) for e in ref["sh103"]]
+        want = set()
+        for e, (p, ns, sh) in fe.items():
+            ps = [fn[n] for n in uniq(ns[:4])]
+            c, nf = centroid(ps), face_normal(ps)
+            if any(abs(dot(nf, face_normal(o))) >= COS45 and pt_poly(c, o) <= tolF for o in olds):
+                want.add(e + eshift)
+        check("B-6 셸 세트 103 멤버가 신탁과 같다(%d)" % len(want), got == want and want, (len(got), len(want)))
+        kw, rows = set_block(ob, "*SET_SOLID", 104)
+        got = {v for r in rows for v in ints(r)}
+        fn, fe = fr[5]
+        tolF = max(0.05, 0.1 * p50s[5])
+        olds = [[dn[n] for n in uniq(de[e][1])] for e in ref["so104"]]
+        want = set()
+        for e, (p, ns, sh) in fe.items():
+            c = centroid([fn[n] for n in uniq(ns)])
+            if any(pt_tet(c, o) <= tolF for o in olds):
+                want.add(e + eshift)
+        check("B-7 솔리드 세트 104 멤버가 신탁과 같다(%d)" % len(want), got == want and want, (len(got), len(want), sorted(got ^ want)[:6]))
+        # 지운 번호를 가리키는 칸이 없다 · 손대지 않을 카드는 그대로
+        removed_n = {n for _e, (p, ns, sh) in de.items() if p in (4, 5, 6) for n in ns}
+        removed_e = {e for e, (p, ns, sh) in de.items() if p in (4, 5, 6)}
+        refs = set(spc_rows) | set(hist)
+        for sid in (101, 102):
+            refs |= {v for r in set_block(ob, "*SET_SEGMENT", sid)[1] for v in ints(r)[:4]}
+        els = {v for r in set_block(ob, "*SET_SHELL", 103)[1] + set_block(ob, "*SET_SOLID", 104)[1] for v in ints(r)}
+        check("B-8 참조 칸이 지운 절점 · 요소를 가리키지 않는다", bool(on) and not (refs & removed_n) and not (els & removed_e), (sorted(refs & removed_n)[:5], sorted(els & removed_e)[:5]))
+        check("B-9 새 번호가 산출에 정의돼 있다(절점 · 요소)", bool(on) and refs <= set(on) and els <= set(oe), (sorted(refs - set(on))[:5], sorted(els - set(oe))[:5]))
+        kw, rows = set_block(ob, "*SET_NODE", 105)
+        check("B-10 PID 를 안 가리킨 절점 세트 · 접촉 Card 1 은 그대로", [ints(r) for r in rows] == [[1, 2, 3]] and
+              any(l.startswith(i10(101) + i10(1) + i10(0) + i10(3)) for l in oraw), rows)
+        e = {(x["kind"], x["pid"]): x for x in rep["rebind"]}
+        e.setdefault(("segment_set", 6), {"before": -1, "after": -2, "tol_mm": -1})
+        e.setdefault(("node", 6), {"tol_mm": -1})
+        check("B-11 보고 — 세그먼트 101 의 before 는 옛 수 · after 는 산출 수 · tol_mm 은 max(0.05, 0.1 p50)",
+              e[("segment_set", 6)]["before"] == len(ref["seg101"]) and e[("segment_set", 6)]["after"] == len(set_block(ob, "*SET_SEGMENT", 101)[1]) and
+              abs(e[("segment_set", 6)]["tol_mm"] - max(0.05, 0.1 * p50s[6])) < 1e-9, e.get(("segment_set", 6)))
+        check("B-12 보고 — 절점 칸의 tol_mm 은 새 변 p50", abs(e[("node", 6)]["tol_mm"] - p50s[6]) < 1e-9, e.get(("node", 6)))
+
+        print("C 허용 거리를 넘긴 줄만 거절")
+        fn4 = fr[4][0]
+        old4 = sorted({n for _e, (p, ns, sh) in de.items() if p == 4 for n in ns})
+        far = max(old4, key=lambda n: min(math.dist(dn[n], q) for q in fn4.values()))
+        far_d = min(math.dist(dn[far], q) for q in fn4.values())
+        d = stage("k2_far")
+        add_far, _r = k2_cards(dn, de, far_node=far)
+        append_cards(d, add_far)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        probs = [(p["kind"], p["pid"]) for p in rep["problems"]]
+        check("C-1 rc 1 · 산출 없음 · 형상이 바뀐 자리(%.3f mm > p50 %.3f)" % (far_d, p50s[4]), rc == 1 and not os.path.exists(os.path.join(d, "out.k")) and far_d > p50s[4], out[-300:])
+        check("C-2 거절은 그 SPC 줄 하나(rebind_far · PID 4)", probs == [("rebind_far", 4)] and str(far) in rep["problems"][0]["detail"], probs)
+        refused = [x for x in rep["rebind"] if x["refused"]]
+        check("C-3 보고 rebind 의 refused 에 그 절점", [x["refused"] for x in refused] == [[far]], refused)
+        d = stage("k2_tol")
+        append_cards(d, add_far)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\nrebind_tol: 1.3\n")
+        rep = load_rep(d)
+        check("C-4 rebind_tol 1.3 이 덮으면 rc 0 · policy 에 1.3", rc == 0 and rep["policy"].get("rebind_tol") == 1.3, out[-300:])
+
+        # 형상이 바뀐 자리의 PID 4 셸 — 중심이 새 조각 셸 면에서 tolF 밖인 옛 셸을 세그먼트 세트 · 셸 세트로(그 두 블록만 거절)
+        fn4, fe4 = fr[4]
+        tol4 = max(0.05, 0.1 * p50s[4])
+        newf = [[fn4[n] for n in uniq(ns[:4])] for _e, (p_, ns, sh) in fe4.items()]
+        moved = [e for e, (p_, ns, sh) in sorted(de.items()) if p_ == 4 and sh and
+                 min(pt_poly(centroid([dn[n] for n in uniq(ns[:4])]), f) for f in newf) > tol4]
+        d = stage("k2_farset")
+        extra = ["*SET_SEGMENT", i10(106)] + ["".join(i10(n) for n in de[e][1][:4]) for e in moved]
+        extra += ["*SET_SHELL_LIST", i10(107)] + ["".join(i10(v) for v in moved[k:k + 8]) for k in range(0, len(moved), 8)]
+        append_cards(d, add + extra)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        far_blocks = sorted((x["kind"], x["id"], len(x["refused"])) for x in rep["rebind"] if x["refused"])
+        check("C-5 형상이 바뀐 자리의 옛 셸 %d 개 — 세그먼트 세트 106 · 셸 세트 107 만 rebind_far" % len(moved),
+              rc == 1 and len(moved) > 0 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 4), ("rebind_far", 4)] and
+              far_blocks == [("element_set", 107, min(20, len(moved))), ("segment_set", 106, min(20, len(moved)))], (rep["problems"], far_blocks))
+
+        near_d = {n: min(math.dist(dn[n], q) for q in fn4.values()) for n in old4}
+        mid = min((n for n in old4 if 0.2 < near_d[n] < 0.5), key=lambda n: (abs(near_d[n] - 0.35), n))
+        d = stage("k2_justfar")
+        append_cards(d, ["*BOUNDARY_SPC_NODE", i10(mid) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)])
+        tol = round(near_d[mid] * 0.95, 6)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\nrebind_tol: %s\n" % tol)
+        rep = load_rep(d)
+        check("C-6 가장 가까운 새 절점(%.4f)이 rebind_tol(%.4f) 바로 밖 — 그 줄만 rebind_far" % (near_d[mid], tol),
+              rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 4)], (rep["problems"], out[-200:]))
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\nrebind_tol: %s\n" % round(near_d[mid] * 1.05, 6))
+        check("C-7 같은 줄 — rebind_tol 을 바로 넘기면 rc 0", rc == 0, out[-200:])
+
+        print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
+        d = stage("yaml")
+        for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),
+                                   ("D-2 shared_nodes: yes", "shared_nodes: yes\n", "shared_nodes 은 refuse"),
+                                   ("D-3 rebind: (빈 값)", "rebind:\n", "rebind 은 refuse"),
+                                   ("D-4 rebind_tol: -1", "rebind: geometric\nrebind_tol: -1\n", "0 보다 큰"),
+                                   ("D-5 rebind_tol: abc", "rebind: geometric\nrebind_tol: abc\n", "수로 읽지 못했다"),
+                                   ("D-6 rebind_tol 만(refuse)", "rebind_tol: 0.5\n", "geometric 과 함께만"),
+                                   ("D-7 모르는 키는 그대로 거절", "rebinds: geometric\n", "모르는 키")):
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\n" + extra)
+            check(name + " → rc 1", rc == 1 and frag_ in out and not os.path.exists(os.path.join(d, "out.k")), out[-200:])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: 'refuse'\nshared_nodes: \"refuse\"\n")
+        check("D-8 따옴표 값 refuse 는 기본과 같다(rc 0)", rc == 0, out[-200:])
+
+        print("E follow — 나눔 절점을 움직이는 쪽으로 · 이웃 관문")
+        n3 = sorted({n for _e, (p, ns, sh) in de.items() if p == 3 for n in ns})
+        s3 = max(n3, key=lambda n: (dn[n][0], -n))
+        n2 = sorted({n for _e, (p, ns, sh) in de.items() if p == 2 for n in ns})
+        n5 = sorted({n for _e, (p, ns, sh) in de.items() if p == 5 for n in ns})
+
+        def follow_deck(name, shared, base_dx, pid, new_part):
+            d = stage(name)
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            x = dn[shared]
+            a = (x[0] + base_dx, x[1] - 1.0, x[2] - 1.0)
+            b = (x[0] + base_dx, x[1] + 1.0, x[2] - 1.0)
+            c = (x[0] + base_dx, x[1], x[2] + 1.0)
+            v = dot(sub(a, x), cross(sub(b, x), sub(c, x)))
+            order = [shared, 9001, 9002, 9003] if v > 0 else [shared, 9001, 9003, 9002]
+            nl = ["%8d%16.9e%16.9e%16.9e" % (9001 + k, *pt) for k, pt in enumerate((a, b, c))]
+            el = "%8d%8d" % (9001, pid) + "".join("%8d" % n for n in order + [order[3]] * 4)
+            out = []
+            for ln in lines:
+                u = ln.strip().upper()
+                if u.startswith("*SECTION_SOLID_TITLE") and new_part:
+                    out += ["*PART", "NEIGHBOUR#9", "%10d%10d%10d" % (9, 5, 5)]
+                    new_part = False
+                out.append(ln)
+                if u == "*NODE":
+                    out += nl
+                if u == "*ELEMENT_SOLID":
+                    out.append(el)
+            open(path, "w", encoding="utf-8").write("\n".join(out))
+            reseal(d)
+            return d
+
+        d = follow_deck("f_pass", s3, 5.0, 9, True)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\n")
+        rep = load_rep(d)
+        check("E-1 기본(refuse)은 shared_nodes(PID 3) · follow 길을 말한다", rc == 1 and ("shared_nodes", 3) in [(p["kind"], p["pid"]) for p in rep["problems"]] and
+              "shared_nodes: follow" in out, out[-300:])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        on, oe, _ob, _or = read_k(os.path.join(d, "out.k"))
+        sh = rep["shared"]
+        check("E-2 follow rc 0 · 나눔 절점 x + 2", rc == 0 and s3 in on and 9001 in on and abs(on[s3][0] - (dn[s3][0] + 2.0)) < 1e-6 and on[9001] == read_k(os.path.join(d, "deck.k"))[0][9001], out[-300:])
+        check("E-3 보고 shared — PID 3 · 절점 1 · 이웃 1 · 몫 0.6(= 3/5)", len(sh) == 1 and sh[0]["pid"] == 3 and sh[0]["nodes"] == 1 and sh[0]["neighbours"] == 1 and
+              sh[0]["inverted"] == 0 and abs(sh[0]["min_ratio"] - 0.6) < 1e-9 and sh[0]["with"] == ["PID 9"], sh)
+        check("E-4 이웃 요소의 절점은 그대로(번호)", 9001 in oe and oe[9001][1][:4] == read_k(os.path.join(d, "deck.k"))[1][9001][1][:4], oe.get(9001))
+        d = follow_deck("f_inv", s3, 1.0, 9, True)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        check("E-5 이웃이 뒤집히면 quality_neighbour · rc 1 · 산출 없음",
+              rc == 1 and ("quality_neighbour", 3) in [(p["kind"], p["pid"]) for p in rep["problems"]] and not os.path.exists(os.path.join(d, "out.k")) and
+              bool(rep["shared"]) and rep["shared"][0]["inverted"] == 1, out[-300:])
+        d = follow_deck("f_conflict", n2[0], 5.0, 3, False)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        check("E-6 두 줄(transform 3 · morph 2)이 한 절점을 다르게 옮기면 follow_conflict", rc == 1 and "follow_conflict" in [p["kind"] for p in rep["problems"]], out[-300:])
+        d = follow_deck("f_remesh", n5[0], 5.0, 9, True)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        check("E-7 remesh 줄은 follow 여도 shared_nodes(PID 5)", rc == 1 and ("shared_nodes", 5) in [(p["kind"], p["pid"]) for p in rep["problems"]] and
+              "follow 도 remesh" in out, out[-300:])
+        d = follow_deck("f_morph", n2[0], 5.0, 9, True)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        check("E-8 morph 줄의 나눔도 follow 로 옮긴다(rc 0 · 이웃 1)", rc == 0 and rep["shared"] and rep["shared"][0]["pid"] == 2 and rep["shared"][0]["neighbours"] == 1, out[-300:])
+
+        print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
+        d = stage("bit")
+        plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+        row = [r for r in plan["parts"] if r["pid"] == 2][0]
+        kind = [l for l in row["field"]["layout"] if l["name"] == "kind"][0]
+        b = bytearray(open(os.path.join(d, "field_2.bin"), "rb").read())
+        b[kind["offset"]] |= 8
+        open(os.path.join(d, "field_2.bin"), "wb").write(bytes(b))
+        reseal(d, ["field_2.bin"])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\n")
+        rep = load_rep(d)
+        check("F-1 refuse — shared_bit(PID 2)", rc == 1 and ("shared_bit", 2) in [(p["kind"], p["pid"]) for p in rep["problems"]], out[-300:])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        check("F-2 follow — 비트를 거절 까닭으로 보지 않는다(rc 0)", rc == 0, out[-300:])
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    print("")
+    if FAILS:
+        print("FAILED %d / %d" % (len(FAILS), len(FAILS) + len(OKS)))
+        for f in FAILS:
+            print("  ✗ " + f)
+        sys.exit(1)
+    print("ALL PASS — %d 항" % len(OKS))
+
+
+if __name__ == "__main__":
+    main(os.path.abspath(sys.argv[1]))

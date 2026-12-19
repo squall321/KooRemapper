@@ -34,6 +34,8 @@
 #include "test_GridIndexer.cpp"
 // 사면체 산출이 패치를 그대로 채우는지 재는 공용 검사(겉면 건너편 가르기 · 패치마다 검증) — 2026-12-05
 #include "test_TetCheck.cpp"
+// 이월 적용 geometric 재결속 · follow 이웃 관문의 자리 셈(DF-RL2 · 2026-12-19)
+#include "test_CarryoverRebind.cpp"
 
 int main(int argc, char* argv[]) {
     (void)argc;

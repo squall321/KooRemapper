@@ -7762,6 +7762,9 @@ model: deck.k                # 계획이 지문(deck.sha256)으로 고정한 덱
 plan: plan.json              # StepForge 이월 계획 — 동반 파일(field_<PID>.bin · fragment_<PID>.k · section_<PID>.k)은 같은 폴더
 output: deck_applied.k       # 고친 덱 — 걸린 것이 하나라도 있으면 바꿔 넣지 않는다(rc 1 · 그 자리의 앞 파일은 그대로)
 # report: my_report.json     # (선택) 보고 JSON — 기본 <output 줄기>_carryover.json · 거절해도 쓴다
+# rebind: geometric          # (선택) 바꿔 넣는 PID 를 가리키는 카드를 새 조각에 자리로 잇는다 — 기본 refuse(§52.9)
+# rebind_tol: 0.5            # (선택 · geometric 과 함께만) 절점 · 겉면 두 허용 거리를 이 길이(mm)로 덮는다
+# shared_nodes: follow       # (선택) transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다 — 기본 refuse(§52.9)
 ```
 
 예제는 `examples/apply_carryover_plan/` 에 있다(StepForge 진리값 판 — 판 1 · keep 2 · morph 1 · transform 1 · remesh 3 · delete 1 · 새 파트 1).
@@ -7830,8 +7833,12 @@ CAD 개정이 오면 StepForge 가 덱 PID 마다 처리(그대로 · 강체 옮
 | `new_section` · `secid_collision` · `secid_order` · `element_thickness` | 모프의 새 셸 섹션(§52.7) |
 | `plan_inconsistent` | summary 가 줄과 다르다 · 한 파일을 두 몫이 가리킨다 |
 
+옵트인이 더한 갈래(§52.9) — `rebind_far`(허용 거리를 넘어 못 이은 줄) · `rebind_unsupported`(geometric 이 다시 쓰지 못하는 꼴) ·
+`follow_conflict`(두 줄이 한 나눔 절점을 다른 자리로) · `quality_neighbour`(follow 이웃 요소가 뒤집혔다 — 되읽기 관문).
+
 판 1 부터 있던 갈래(나눠 쓰는 절점 · 절점/세그먼트/요소 참조 · 정본 밖 키워드 · 풀 수 없는 세트 · 읽지 못하는 요소 블록 · EID 겹침 ·
-번호 바닥 · 못 지은 조각 …)는 그대로다 — 판 2 의 인클루드 덱에서는 그 검사가 **닫힘 전체**를 본다(인클루드 파일의 세트가 바꿔 넣는
+번호 바닥 · 못 지은 조각 …)는 그대로다(기본값 — 나눠 쓰는 절점 · 바꿔 넣는 PID 를 가리키는 칸은 §52.9 의 옵트인이 풀 수 있다)
+— 판 2 의 인클루드 덱에서는 그 검사가 **닫힘 전체**를 본다(인클루드 파일의 세트가 바꿔 넣는
 PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절하고 「`inc/sets.k` 줄 N」 처럼 그 파일 · 줄을 댄다). 판 1 계획은 `*INCLUDE` 가
 있으면 `deck_include` 로 거절하고, 셸 두께가 바뀐 모프(`field.thickness`)를 `field_thickness` 로 거절한다.
 
@@ -7927,7 +7934,8 @@ null). 칸 하나라도 다르면 손대는 줄은 `deck_range`(칸 · 계획 �
 
 `ok` · `plan{sha256 · version · report_key · deck_from}` · `deck{sha256_in · sha256_out · includes}` · `problems[{pid · kind · detail}]` ·
 `warnings` · `shift` · `parts[처리마다 result · 옮긴 수 · 최대 변위 · 지운 수 · 넣은 구간 · 새 섹션(바꿔 넣기 {secid · elform} · 모프
-{secid · thickness}) · 뒤집힘 앞뒤 · refused_transform]` · `added` · `touches_changed`. 거절해도 · 내부 오류에도 쓴다 — `ok` · `output_written`(이번
+{secid · thickness}) · 뒤집힘 앞뒤 · refused_transform]` · `added` · `touches_changed` · `policy`(쓴 정책 — §52.9) · `rebind[]` · `shared[]`(§52.9).
+거절해도 · 내부 오류에도 쓴다 — `ok` · `output_written`(이번
 실행이 output 자리에 덱을 바꿔 넣었나) · 걸린 것 전부. 보고의 글자는 늘 바른 UTF-8 이다 — 계획(JSON 리더는 글자를 검사하지 않는다) · 덱 줄 · 경로에서 온
 깨진 바이트는 U+FFFD 로 바꿔 싣고(공용 함수 `util::validUtf8` — extract-parts 보고도 같다), 줄을 보일 때는 글자 경계에서 자른다(계획 글자를
 이유로 거절하지 않는다 — 실을 때 고친다).
@@ -7955,11 +7963,59 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 읽기 전용 폴더라 시스템 임시 폴더에 써 둔 덱 · 다른 폴더의 파일을 가리키는 링크 산출은 닫힘이 달라 `verify` 로 거절한다(앞 파일 그대로 ·
 배포 판은 판 2 를 받지 않았다).
 
-### 52.9 시험 · 아직 하지 않는 것
+### 52.9 옵트인 둘 — `rebind: geometric` · `shared_nodes: follow`(DF-RL2 · 2026-12-19)
+
+포털 이월 계약 §6 · 사용자 결정(12-12 묻는 것 2 · 7). 기본값은 11-07 그대로다 — 키를 주지 않거나 `refuse` 면 나눠 쓰는 절점 · 바꿔 넣거나
+지우는 PID 를 절점 · 세그먼트 · 요소로 가리키는 칸을 거절하고 목록에 싣는다. 자동 개정 이월 사슬(허브)만 geometric 을 켠다. 값이 둘 밖이거나
+빈 값(`rebind:` · null)이면 rc 1, `rebind_tol` 은 0 보다 큰 수여야 하고 geometric 과 함께만 받는다(refuse 는 거리를 재지 않는다 — 말없이 버리지 않는다).
+
+**`rebind: geometric`** — 바꿔 넣는(remesh) PID 를 가리키는 칸을 그 PID 의 **새 조각**에 자리로 잇는다(새 번호는 바닥 위로 옮긴 덱 번호 · §52.3).
+허용 거리는 셈마다 따로 — 새 변 길이 p50(그 조각 요소의 서로 다른 코너 변 길이 가운데값) 기준이고 `rebind_tol` 이 둘 다 덮는다.
+
+| 칸 | 잇는 법 |
+|---|---|
+| 절점 하나를 가리키는 칸 — `*BOUNDARY_SPC_NODE` · `*INITIAL_VELOCITY_NODE` · `*LOAD_NODE_POINT` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*DATABASE_HISTORY_NODE` · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 새 변 p50 × 1.0 안의 가장 가까운 새 조각 절점(같으면 작은 번호) — 그 칸만 제자리에서 고친다 |
+| 세그먼트 세트(`*SET_SEGMENT` 평범한 목록) | 영역 덮기 — 새 조각 겉면 면(솔리드는 한 번 쓰인 면 · 셸은 요소 면) 가운데 중심이 그 PID 의 옛 세그먼트에 투영 거리 ≤ max(0.05 mm, 새 변 p50 × 0.1)이고 법선이 45° 안인 면을 모두 넣는다(개수가 바뀐다). 감김은 가장 가까운 옛 세그먼트의 법선 쪽이고 A1 ~ A4 는 그 줄의 글자 그대로다. 옛 줄은 빼고 새 줄을 그 자리에 둔다 |
+| 요소 세트(`*SET_SOLID` · `*SET_SHELL` 평범한 목록) | 영역 덮기 — 같은 족의 새 요소 가운데 중심이 옛 멤버 요소 안(솔리드 · 거리 ≤ max(0.05 mm, 새 변 p50 × 0.1))이거나 옛 멤버 셸 면에 그 거리 안 · 법선 45° 안인 것을 모두 넣는다. 옛 멤버는 그 줄에서 빼고 새 멤버는 블록 끝에 줄마다 여덟(그 블록의 칸 폭) |
+
+- **넘은 줄만 거절한다** — 절점 하나는 가장 가까운 새 절점이 허용 거리 밖이면, 세트는 옛 멤버의 중심(세그먼트 · 셸은 법선 45° 안)이 새 조각에서
+  허용 거리 밖이거나 옛 자리 안에 중심이 드는 새 멤버가 하나도 없으면 그 블록이 `rebind_far`(못 이은 옛 번호 목록)다. 사전 검사 규칙대로 그
+  계획은 쓰지 않는다 — 보고가 어느 줄인지 말한다(예제 PID 4 의 형상이 바뀐 자리 절점은 가장 가까운 새 절점이 1.199 mm · 새 변 p50 0.711 mm).
+- **그대로 거절하는 것** — 지우는(delete) PID 를 가리키는 칸(이을 새 자리가 없다) · 다시 지은 요소의 `*INITIAL_STRESS_*`(자리로 옮길 뜻이 없다 ·
+  `elem_ref`) · `_COLUMN` 세트(멤버마다 칸 값) · `_GENERAL` 세트 · `_ADD` 밖의 방언 세트(`_ADD` 는 멤버 세트가 모두 평범한 목록일 때만 — 멤버 세트를
+  다시 쓰면 합이 따라온다) · 인클루드 안의 카드 · 족이 다른 칸 · 새 조각에 그 족의 요소가 없는 세트(`*SET_TSHELL` · `*SET_BEAM`) · 세그먼트가 다른
+  PID 의 절점과 함께 잇는 줄(`rebind_unsupported`). 정본이 칸 뜻을 단정하지 못한 자리(`not_checked`) · 정본 밖 키워드(`ref_unscanned`) · 풀 수 없는
+  세트(`set_unresolved` · `contact_side`)도 그대로다 — 옵트인이 거절 범위를 넓히지 않는다.
+- **아직 정하지 않은 꼴**(12-19 — 사용자 물음 대기) — 절점 세트(`*SET_NODE` 목록 — `*BOUNDARY_SPC_SET` · CNRB 의 NSID · 접촉 STYP 4 가 쓴다)와
+  요소 하나를 가리키는 칸(`*DATABASE_HISTORY_SOLID` · `_SHELL` 의 요소 · `*DEFINE_ELEMENT_DEATH_*`)은 geometric 에서도 `rebind_unsupported` 로 거절한다.
+- 접촉의 세그먼트 · 셸 세트 면(STYP 0 · 1)은 그 세트를 다시 쓰면 따라온다 — Card 1 은 그대로다.
+- 되읽기가 더 본다 — 쓴 주 덱의 참조 칸(정본 NodeRefs · IdRefs)이 지운 절점 · 요소를 하나도 가리키지 않고, 다시 쓴 세트의 멤버(정본 해석기)가 기대와
+  같아야 바꿔 넣는다(`verify`).
+
+**`shared_nodes: follow`** — transform · morph 줄의 나눠 쓴 절점(다른 PID 의 격자 요소 · 보 · 이산 · 질량 · 안전띠 · 플롯 요소가 함께 쓰는 절점)을 그
+줄과 함께 옮긴다(절점 전부를 옮기는 지금 셈 그대로 — 거절만 걷는다). remesh · delete 줄은 follow 여도 `shared_nodes` 다. 두 줄(움직이는 줄끼리)이
+한 나눔 절점을 서로 다른 자리로 옮기면(대각선의 1e-6 넘게) `follow_conflict`. 판 2 의 계획 칸 `shared_nodes` 와 변위장 꼴 바이트의 나눔 비트
+(`kind.shared_bit` — 8)는 꼴을 바꾸지 않고 그대로 받는다 — follow 면 거절 까닭이 아니고(옮길 나눔은 우리 덱 리더로 센다 · 계획 목록이 다르면 경고
+`shared_nodes_plan`), refuse 면 예전처럼 `shared_nodes_plan` · `shared_bit` 로 거절한다.
+
+이웃 관문(되읽기) — 옮긴 나눔 절점을 쓰는, 움직이지 않는 PID 의 격자 요소마다 모서리 사면체 부피(셸은 앞 셋 꼭짓점의 법선)의 뒤 ÷ 앞 가장 작은
+몫을 잰다 — 계약 §2 의 `min_ratio` 이고 StepForge `core/carryover_build.py` check_elements 와 같은 셈이다. 몫 ≤ 0(뒤집힘)인 이웃이 있으면
+`quality_neighbour` 로 바꿔 넣지 않는다. 꼴을 모르는 요소(정규화하지 않은 쐐기 …)는 `unchecked` 로 센다. 격자 밖 요소(보 · 이산 · 질량 …)는
+옮긴 절점을 그대로 따른다(관문 없음 · 보고의 `with` 에 적는다).
+
+보고 — `policy{rebind · shared_nodes · rebind_tol}` · `rebind[{keyword · line(1-기반 키워드 줄) · file(인클루드면 상대 경로 · 주 덱이면 null) · pid ·
+kind(node · segment_set · element_set) · id(세트 번호) · before · after · max_mm · tol_mm · refused(못 이은 옛 번호 앞 20)}]` · `shared[{pid · nodes · with ·
+neighbours · inverted · unchecked · min_ratio}]`. (칸 이름은 12-19 사용자 확인 대기 — 물음 4.)
+
+### 52.10 시험 · 아직 하지 않는 것
 
 - 회귀 `tools/regress/test_apply_carryover_plan.py`(판 1 · 119항 — K 출력 규칙 · L StepForge 권고 · 보 ELBOW · WARPAGE · H-2f ~ k `_DOF` 스칼라 절점) · `tools/regress/test_apply_carryover_plan_v2.py`(판 2 · 88항 — 실물 둘 ·
   진리값 판을 판 2 로 · 칸 표 · 덱 자리 · §10.5 새 셸 섹션 · 인클루드 · refused_transform · 적대적 검토 고침 R-1~R-8 · S StepForge 권고 — R-8 은 gdb 로
   적용 직전에 멈춰 파일을 바꾼다 · gdb 로 멈추지 못하면 SKIP) · 단위 `tests/test_CarryoverPlan.cpp`.
+- 옵트인 둘(§52.9) — 회귀 `tools/regress/test_carryover_rebind.py`(K2 — 예제에 remesh PID 4 · 5 · 6 을 가리키는 세그먼트 세트 둘 · 셸 · 솔리드 세트 ·
+  SPC · 이력 절점 · 접촉을 덧붙인 덱 — refuse 는 거절 · geometric 은 이 시험이 따로 잰 신탁과 같다 · 허용 거리를 일부러 넘긴 줄만 거절 · 설정 ·
+  follow 다섯 꼴 · 나눔 비트) · 단위 `tests/test_CarryoverRebind.cpp`(면 거리 · 꼴 가르기 · 요소 안 거리 · 모서리 몫 · 격자 색인).
+- 나눠 쓴 절점을 접촉으로 묶기(`tie`)는 하지 않는다(사용자 결정 12-12 묻는 것 7 — P3 이후).
 - 쓰기 규칙(extract-parts 와 공용 도우미 `staged_write`) — 회귀 `tools/regress/test_staged_write.py`(E 긴 이름 · K 죽은 실행 · O 산출 자리 꼴 · C 바꿔 넣기 차례 · 잠금 · M 말 · U extract-parts 보고 글자 · W 쓰기 오류 · D 매달린 링크 · F 제자리 쓰기 뒤의 임시 파일 · P 제자리로 옮겨 쓰다 멈춘 산출 · T 임시 파일 이름 표지) · 단위 `tests/test_StagedWrite.cpp` · `tests/test_Utf8.cpp`.
 - 인클루드 파일 안의 고칠 자리는 고치지 않는다(거절 — 사용자 결정 11-07). 그 파트를 고치려면 닫힘을 펼친 한 덱으로 계획을 다시 받아야 한다.
 - 절점 두께 카드로 두께를 옮기는 일 · 요소마다 두께를 싣는 PID 의 새 섹션은 받지 않는다(그쪽도 조각으로 물러선다 · §10.7).

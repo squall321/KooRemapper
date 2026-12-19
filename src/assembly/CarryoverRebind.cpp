@@ -1,0 +1,294 @@
+// 이월 적용의 자리 셈 — geometric 재결속(겉면 투영 · 요소 안 거리 · 격자 색인)과 follow 이웃 관문의 모서리 사면체 몫(CarryoverRebind.h)
+#include "assembly/CarryoverRebind.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace KooRemapper {
+namespace rebind {
+namespace {
+
+// 점에서 삼각형까지 가장 가까운 점(Ericson, Real-Time Collision Detection 5.1.5)
+Vector3D closestOnTriangle(const Vector3D& p, const Vector3D& a, const Vector3D& b, const Vector3D& c) {
+    const Vector3D ab = b - a, ac = c - a, ap = p - a;
+    const double d1 = ab.dot(ap), d2 = ac.dot(ap);
+    if (d1 <= 0 && d2 <= 0) return a;
+    const Vector3D bp = p - b;
+    const double d3 = ab.dot(bp), d4 = ac.dot(bp);
+    if (d3 >= 0 && d4 <= d3) return b;
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+        const double v = d1 / (d1 - d3);
+        return a + ab * v;
+    }
+    const Vector3D cp = p - c;
+    const double d5 = ab.dot(cp), d6 = ac.dot(cp);
+    if (d6 >= 0 && d5 <= d6) return c;
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+        const double w = d2 / (d2 - d6);
+        return a + ac * w;
+    }
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+        const double w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return b + (c - b) * w;
+    }
+    const double den = va + vb + vc;
+    if (!(std::fabs(den) > 0)) {   // 넓이 0 인 삼각형 — 세 모서리 가운데 가장 가까운 점
+        Vector3D best = a;
+        double bd = (p - a).magnitudeSquared();
+        for (const auto& [u, w] : {std::make_pair(a, b), std::make_pair(b, c), std::make_pair(c, a)}) {
+            const Vector3D uw = w - u;
+            const double L = uw.magnitudeSquared();
+            const double t = L > 0 ? std::clamp((p - u).dot(uw) / L, 0.0, 1.0) : 0.0;
+            const Vector3D q = u + uw * t;
+            const double d = (p - q).magnitudeSquared();
+            if (d < bd) { bd = d; best = q; }
+        }
+        return best;
+    }
+    const double v = vb / den, w = vc / den;
+    return a + ab * v + ac * w;
+}
+
+double signedVolume(const Vector3D& a, const Vector3D& b, const Vector3D& c, const Vector3D& d) {
+    return (b - a).dot((c - a).cross(d - a));
+}
+
+// 점이 사면체 안(경계 포함 · 부피에 비례한 여유)인가 — 부피 0 인 사면체는 아니다
+bool insideTet(const Vector3D& q, const Vector3D& a, const Vector3D& b, const Vector3D& c, const Vector3D& d) {
+    const double V = signedVolume(a, b, c, d);
+    if (!(std::fabs(V) > 0)) return false;
+    const double eps = 1e-12 * std::fabs(V);
+    const double s = V > 0 ? 1.0 : -1.0;
+    return s * signedVolume(q, b, c, d) >= -eps && s * signedVolume(a, q, c, d) >= -eps && s * signedVolume(a, b, q, d) >= -eps &&
+           s * signedVolume(a, b, c, q) >= -eps;
+}
+
+// 꼴마다 안 판정에 쓰는 사면체(고유 꼭짓점 차례) — 육면체는 대각선 0-6 둘레 여섯 · 쐐기 셋 · 피라미드 둘
+const std::vector<std::array<int, 4>>& tetsOf(Form f) {
+    static const std::vector<std::array<int, 4>> tet = {{0, 1, 2, 3}};
+    static const std::vector<std::array<int, 4>> pyr = {{0, 1, 2, 4}, {0, 2, 3, 4}};
+    static const std::vector<std::array<int, 4>> wedge = {{0, 1, 2, 3}, {1, 2, 3, 4}, {2, 3, 4, 5}};
+    static const std::vector<std::array<int, 4>> hex = {{0, 1, 2, 6}, {0, 2, 3, 6}, {0, 3, 7, 6}, {0, 7, 4, 6}, {0, 4, 5, 6}, {0, 5, 1, 6}};
+    static const std::vector<std::array<int, 4>> none = {};
+    switch (f) {
+        case Form::Tet: return tet;
+        case Form::Pyramid: return pyr;
+        case Form::Wedge: return wedge;
+        case Form::Hex: return hex;
+        case Form::Unknown: return none;
+    }
+    return none;
+}
+
+}  // namespace
+
+Vector3D centroid(const Face& f) {
+    Vector3D s;
+    for (int i = 0; i < f.n; ++i) s += f.p[static_cast<size_t>(i)];
+    return f.n > 0 ? s / f.n : s;
+}
+
+Vector3D normal(const Face& f) {
+    Vector3D n;
+    if (f.n == 3) n = (f.p[1] - f.p[0]).cross(f.p[2] - f.p[0]);
+    else if (f.n == 4) n = (f.p[2] - f.p[0]).cross(f.p[3] - f.p[1]);
+    const double m = n.magnitude();
+    return m > 0 ? n / m : Vector3D();
+}
+
+double distance(const Vector3D& q, const Face& f) {
+    if (f.n < 3) return std::numeric_limits<double>::infinity();
+    double d = (q - closestOnTriangle(q, f.p[0], f.p[1], f.p[2])).magnitude();
+    if (f.n == 4) d = std::min(d, (q - closestOnTriangle(q, f.p[0], f.p[2], f.p[3])).magnitude());
+    return d;
+}
+
+double distanceToSegment(const Vector3D& q, const Vector3D& a, const Vector3D& b) {
+    const Vector3D ab = b - a;
+    const double L = ab.magnitudeSquared();
+    const double t = L > 0 ? std::clamp((q - a).dot(ab) / L, 0.0, 1.0) : 0.0;
+    return (q - (a + ab * t)).magnitude();
+}
+
+Form formOf(const std::array<long long, 8>& n) {
+    std::vector<long long> u;
+    for (long long v : n)
+        if (std::find(u.begin(), u.end(), v) == u.end()) u.push_back(v);
+    for (long long v : n)
+        if (v <= 0) return Form::Unknown;
+    if (u.size() == 8) return Form::Hex;
+    if (n[3] == n[4] && n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && u.size() == 4) return Form::Tet;
+    if (u.size() == 6 && n[2] == n[3] && n[6] == n[7]) return Form::Wedge;
+    if (u.size() == 5 && n[4] == n[5] && n[5] == n[6] && n[6] == n[7]) return Form::Pyramid;
+    return Form::Unknown;
+}
+
+const std::vector<int>& cornerSlots(Form f) {
+    static const std::vector<int> tet = {0, 1, 2, 3};
+    static const std::vector<int> pyr = {0, 1, 2, 3, 4};
+    static const std::vector<int> wedge = {0, 1, 2, 4, 5, 6};
+    static const std::vector<int> hex = {0, 1, 2, 3, 4, 5, 6, 7};
+    static const std::vector<int> none = {};
+    switch (f) {
+        case Form::Tet: return tet;
+        case Form::Pyramid: return pyr;
+        case Form::Wedge: return wedge;
+        case Form::Hex: return hex;
+        case Form::Unknown: return none;
+    }
+    return none;
+}
+
+Vector3D centroid(const Solid& s) {
+    Vector3D c;
+    for (const auto& p : s.c) c += p;
+    return s.c.empty() ? c : c / static_cast<double>(s.c.size());
+}
+
+const std::vector<std::vector<int>>& faceSlots(Form f) {
+    static const std::vector<std::vector<int>> tet = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+    static const std::vector<std::vector<int>> pyr = {{0, 3, 2, 1}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}};
+    static const std::vector<std::vector<int>> wedge = {{0, 2, 1}, {3, 4, 5}, {0, 1, 4, 3}, {1, 2, 5, 4}, {0, 3, 5, 2}};
+    static const std::vector<std::vector<int>> hex = {{0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
+    static const std::vector<std::vector<int>> none = {};
+    switch (f) {
+        case Form::Tet: return tet;
+        case Form::Pyramid: return pyr;
+        case Form::Wedge: return wedge;
+        case Form::Hex: return hex;
+        case Form::Unknown: return none;
+    }
+    return none;
+}
+
+const std::vector<std::pair<int, int>>& edgeSlots(Form f) {
+    static const std::vector<std::pair<int, int>> tet = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}};
+    static const std::vector<std::pair<int, int>> pyr = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}};
+    static const std::vector<std::pair<int, int>> wedge = {{0, 1}, {1, 2}, {2, 0}, {3, 4}, {4, 5}, {5, 3}, {0, 3}, {1, 4}, {2, 5}};
+    static const std::vector<std::pair<int, int>> hex = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    static const std::vector<std::pair<int, int>> none = {};
+    switch (f) {
+        case Form::Tet: return tet;
+        case Form::Pyramid: return pyr;
+        case Form::Wedge: return wedge;
+        case Form::Hex: return hex;
+        case Form::Unknown: return none;
+    }
+    return none;
+}
+
+std::vector<Face> faces(const Solid& s) {
+    if (s.form == Form::Unknown || s.c.size() != cornerSlots(s.form).size()) return {};
+    std::vector<Face> out;
+    for (const auto& v : faceSlots(s.form)) {
+        Face f;
+        f.n = static_cast<int>(v.size());
+        for (size_t k = 0; k < v.size(); ++k) f.p[k] = s.c[static_cast<size_t>(v[k])];
+        out.push_back(f);
+    }
+    return out;
+}
+
+double distance(const Vector3D& q, const Solid& s) {
+    if (s.form == Form::Unknown || s.c.size() != cornerSlots(s.form).size()) return std::numeric_limits<double>::infinity();
+    for (const auto& t : tetsOf(s.form))
+        if (insideTet(q, s.c[static_cast<size_t>(t[0])], s.c[static_cast<size_t>(t[1])], s.c[static_cast<size_t>(t[2])],
+                      s.c[static_cast<size_t>(t[3])]))
+            return 0.0;
+    double d = std::numeric_limits<double>::infinity();
+    for (const auto& f : faces(s)) d = std::min(d, distance(q, f));
+    return d;
+}
+
+std::vector<double> cornerVolumes(const Solid& s) {
+    // StepForge `core/carryover_build.py` `_CORNERS` 그대로(꼭짓점, 이웃 셋 — 고유 꼭짓점 차례)
+    static const std::vector<std::array<int, 4>> hex = {{0, 1, 3, 4}, {1, 2, 0, 5}, {2, 3, 1, 6}, {3, 0, 2, 7},
+                                                        {4, 7, 5, 0}, {5, 4, 6, 1}, {6, 5, 7, 2}, {7, 6, 4, 3}};
+    static const std::vector<std::array<int, 4>> tet = {{0, 1, 2, 3}};
+    static const std::vector<std::array<int, 4>> wedge = {{0, 1, 2, 3}, {1, 2, 0, 4}, {2, 0, 1, 5}, {3, 5, 4, 0}, {4, 3, 5, 1}, {5, 4, 3, 2}};
+    static const std::vector<std::array<int, 4>> pyr = {{0, 1, 3, 4}, {1, 2, 0, 4}, {2, 3, 1, 4}, {3, 0, 2, 4}};
+    const std::vector<std::array<int, 4>>* t = nullptr;
+    switch (s.form) {
+        case Form::Tet: t = &tet; break;
+        case Form::Pyramid: t = &pyr; break;
+        case Form::Wedge: t = &wedge; break;
+        case Form::Hex: t = &hex; break;
+        case Form::Unknown: return {};
+    }
+    if (s.c.size() != cornerSlots(s.form).size()) return {};
+    std::vector<double> out;
+    for (const auto& k : *t) {
+        const Vector3D& pc = s.c[static_cast<size_t>(k[0])];
+        out.push_back((s.c[static_cast<size_t>(k[1])] - pc).dot((s.c[static_cast<size_t>(k[2])] - pc).cross(s.c[static_cast<size_t>(k[3])] - pc)));
+    }
+    return out;
+}
+
+bool solidRatio(const Solid& before, const Solid& after, double& minRatio) {
+    const auto vb = cornerVolumes(before), va = cornerVolumes(after);
+    if (vb.empty() || vb.size() != va.size()) return false;
+    bool any = false;
+    double worst = std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k < vb.size(); ++k) {
+        if (vb[k] == 0) continue;   // StepForge 와 같다 — 앞 부피 0 인 모서리는 건넌다
+        worst = std::min(worst, va[k] / vb[k]);
+        any = true;
+    }
+    if (any) minRatio = worst;
+    return any;
+}
+
+bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio) {
+    if (before.size() < 3 || after.size() < 3) return false;
+    const Vector3D nb = (before[1] - before[0]).cross(before[2] - before[0]);
+    const Vector3D na = (after[1] - after[0]).cross(after[2] - after[0]);
+    const double den = std::max(nb.dot(nb), 1e-300);
+    ratio = nb.dot(na) / den;
+    return true;
+}
+
+void BoxGrid::build(const std::vector<std::pair<Vector3D, Vector3D>>& boxes, double cell) {
+    cells_.clear();
+    cell_ = cell > 0 && std::isfinite(cell) ? cell : 1.0;
+    count_ = static_cast<int>(boxes.size());
+    // 상자 하나가 걸치는 칸이 축마다 여덟을 넘지 않게 셀을 키운다(셀보다 아주 큰 옛 요소 하나가 칸 수백만에 들지 않게 — 후보가 늘 뿐 놓치지 않는다)
+    double ext = 0;
+    for (const auto& [lo, hi] : boxes) ext = std::max({ext, hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+    if (std::isfinite(ext)) cell_ = std::max(cell_, ext / 8.0);
+    for (size_t b = 0; b < boxes.size(); ++b) {
+        const auto& [lo, hi] = boxes[b];
+        const long long i0 = index(lo.x), i1 = index(hi.x), j0 = index(lo.y), j1 = index(hi.y), k0 = index(lo.z), k1 = index(hi.z);
+        for (long long i = i0; i <= i1; ++i)
+            for (long long j = j0; j <= j1; ++j)
+                for (long long k = k0; k <= k1; ++k) cells_[key(i, j, k)].push_back(static_cast<int>(b));
+    }
+}
+
+std::vector<int> BoxGrid::near(const Vector3D& q, double r) const {
+    std::vector<int> out;
+    const long long i0 = index(q.x - r), i1 = index(q.x + r), j0 = index(q.y - r), j1 = index(q.y + r), k0 = index(q.z - r), k1 = index(q.z + r);
+    for (long long i = i0; i <= i1; ++i)
+        for (long long j = j0; j <= j1; ++j)
+            for (long long k = k0; k <= k1; ++k) {
+                auto it = cells_.find(key(i, j, k));
+                if (it != cells_.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+            }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+int64_t BoxGrid::key(long long i, long long j, long long k) const {
+    // 칸 번호 셋을 21 비트씩 한 열쇠로(±100 만 칸 — 셀이 허용 거리라 모델 크기 ÷ 셀이 그 안이다 · 넘으면 겹쳐 후보가 늘 뿐 놓치지 않는다)
+    const auto m = [](long long v) { return static_cast<int64_t>(v & 0x1FFFFF); };
+    return (m(i) << 42) | (m(j) << 21) | m(k);
+}
+
+long long BoxGrid::index(double v) const { return static_cast<long long>(std::floor(v / cell_)); }
+
+}  // namespace rebind
+}  // namespace KooRemapper

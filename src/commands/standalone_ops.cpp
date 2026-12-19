@@ -2135,6 +2135,9 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);
     std::string planFile, reportFile;
     std::vector<std::string> unknown;
+    // 옵트인 셋(DF-RL2 · 2026-12-19 — 계약 §6 · 사용자 결정 12-12 묻는 것 2 · 7). 없으면 11-07 그대로(거절). 값이 둘 밖이거나 빈 값(`key:` · null)이면 rc 1
+    KooRemapper::carryover::Options opt;
+    std::string optError;
     for (std::string ln; std::getline(f, ln);) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
@@ -2142,18 +2145,41 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         const std::string key = y.keyOf(tr, cp);
-        const std::string val = y.stripQuotes(y.trim(KooRemapper::yamlStripComment(tr.substr(cp + 1))));
+        const std::string raw = y.trim(KooRemapper::yamlStripComment(tr.substr(cp + 1)));
+        const std::string val = y.stripQuotes(raw);
         if (key == "model" || key == "output") y.parseCommonKey(key, val);
         else if (key == "plan") planFile = val;
         else if (key == "report") reportFile = val;
-        else unknown.push_back(key);
+        else if (key == "rebind" || key == "shared_nodes") {
+            const std::string v = KooRemapper::yamlDecodeQuotedScalar(raw);
+            const char* other = key == "rebind" ? "geometric" : "follow";
+            if (v == "refuse" || v == other) (key == "rebind" ? opt.geometric : opt.follow) = (v == other);
+            else if (optError.empty())
+                optError = key + " 은 refuse · " + other + " 가운데 하나다 — '" + raw + "'(빈 값 · null 은 받지 않는다 — 기본 refuse 면 키째 뺀다)";
+        } else if (key == "rebind_tol") {
+            try {
+                opt.tol = KooRemapper::yamlReal(key, raw);
+                opt.hasTol = true;
+                if (!(opt.tol > 0) && optError.empty()) optError = "rebind_tol 은 0 보다 큰 길이(mm)다 — '" + raw + "'";
+            } catch (const KooRemapper::YamlNumberError& e) {
+                if (optError.empty()) optError = e.what();
+            }
+        } else unknown.push_back(key);
     }
     f.close();
     // 모르는 키는 거절한다 — 형제 op(cad_solid_merge_to_deck · id_floor)과 같다
     if (!unknown.empty()) {
         std::string ks;
         for (const auto& k : unknown) ks += (ks.empty() ? "" : ", ") + k;
-        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택)만 받는다");
+        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택) · rebind · rebind_tol · shared_nodes(선택)만 받는다");
+        return 1;
+    }
+    if (!optError.empty()) {
+        console.error(std::string("[") + tag + "] " + optError);
+        return 1;
+    }
+    if (opt.hasTol && !opt.geometric) {   // 덮을 허용 거리가 없다 — 말없이 버리지 않는다
+        console.error(std::string("[") + tag + "] rebind_tol 은 rebind: geometric 과 함께만 받는다(refuse 는 거리를 재지 않는다)");
         return 1;
     }
     if (y.modelFile.empty() || planFile.empty()) {
@@ -2212,6 +2238,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     //   (예전엔 거절하면 앞 실행의 덱을 「옛 산출」로 지웠다 — 플랫폼에서 앞 잡의 출력이 사라졌다 · `stale_output_removed`)
     KooRemapper::staged_write::StagedFiles staged;
     KooRemapper::carryover::Report rep;
+    rep.policy = opt;
     // 도우미가 남긴 말(읽기 전용 폴더의 제자리 쓰기 · 이름 바꾸기 대신 제자리로 쓴 것 — 원자적이 아니다)을 찍는다
     auto stagedNotes = [&]() {
         for (const auto& n : staged.takeNotes())
@@ -2307,7 +2334,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
             rep.problems.push_back({0, "deck_read", assembler.getErrorMessage()});
             return refuse("덱을 읽지 못했다 — 덱을 쓰지 않았다");
         }
-        if (!assembler.applyCarryoverPlan(planPath, outPath, rep))
+        if (!assembler.applyCarryoverPlan(planPath, outPath, rep, opt))
             return refuse("사전 검사에서 " + std::to_string(rep.problems.size()) + " 건이 걸렸다 — 계획 전체를 적용하지 않았고 덱을 쓰지 않았다");
         for (const auto& msg : assembler.infoMessages) console.println(msg);
         // 덱은 output 옆의 임시 파일에 쓴다(쓰기는 <접두>.k 를 쓴다). 쓰기 관문이 남긴 말의 임시 이름은 output 이름으로 바꿔 싣는다.

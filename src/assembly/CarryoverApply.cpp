@@ -1,6 +1,7 @@
 // StepForge 이월 계획을 이 덱에 적용한다 — 사전 검사(전부 아니면 전무) · 처리마다 편집 상태 · 쓴 덱 되읽기 대조 · 품질 관문
 #include "assembly/ModelAssembler.h"
 
+#include "assembly/CarryoverRebind.h"   // geometric 재결속 · follow 이웃 관문의 자리 셈(DF-RL2 · 2026-12-19)
 #include "commands/contact_helpers.h"
 #include "core/Mesh.h"
 #include "parser/CardCut.h"
@@ -441,10 +442,12 @@ bool shellNormal(const Mesh& m, const Element& e, Vector3D& n) {
 
 }  // namespace
 
-bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::string& outputPath, carryover::Report& rep) {
+bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::string& outputPath, carryover::Report& rep,
+                                        const carryover::Options& opt) {
     namespace fs = std::filesystem;
     carry_ = CarryExpect{};
     carry_.base = &baseMesh_;
+    rep.policy = opt;
     std::vector<Problem>& P = rep.problems;
     auto problem = [&](long long pid, const char* kind, const std::string& detail) { P.push_back({pid, kind, detail}); };
     auto warn = [&](long long pid, const char* kind, const std::string& detail) { rep.warnings.push_back({pid, kind, detail}); };
@@ -1152,8 +1155,10 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 std::vector<int> sharedBit;
                 for (size_t i = 0; i < fld.node.size(); ++i)
                     if (fld.kind[i] & static_cast<uint8_t>(row.field.kind.sharedBit)) sharedBit.push_back(static_cast<int>(fld.node[i]));
-                if (!sharedBit.empty())
-                    problem(pid, "shared_bit", "변위장의 꼴 바이트가 다른 PID 와 나눠 쓴 절점으로 적었다 — " + idList(sharedBit));
+                // follow(DF-RL2)면 나눠 쓴 절점도 이 줄이 옮긴다 — 꼴 바이트의 나눔 비트는 거절 까닭이 아니다(⑥ 이 우리 덱 리더로 다시 센다)
+                if (!sharedBit.empty() && !opt.follow)
+                    problem(pid, "shared_bit", "변위장의 꼴 바이트가 다른 PID 와 나눠 쓴 절점으로 적었다 — " + idList(sharedBit) +
+                                                   " · shared_nodes: follow 면 transform · morph 줄은 그 절점을 옮긴다(사용자 결정 12-12 묻는 것 7)");
                 fields[pid] = std::move(fld);
                 break;
             }
@@ -1185,6 +1190,11 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
     }
 
     // ── ⑥ 나눠 쓰는 절점 — 격자 요소(다른 PID) · 보 · 이산 · 질량 · 안전띠 · 플롯 요소 ───────────
+    // ★`shared_nodes: follow`(DF-RL2 · 사용자 결정 12-12 묻는 것 7) — transform · morph 줄은 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(그 절점을 쓰는
+    //   이웃 요소에는 되읽기가 관문을 건다 — verifyCarryoverOutput ⑧). remesh · delete 줄은 follow 여도 거절이다. 두 줄이 한 절점을 서로 다른
+    //   자리로 옮기면 follow_conflict(아래)
+    struct FollowRow { long long pid = 0; std::vector<long long> nodes; std::set<std::string> with; };
+    std::vector<FollowRow> followRows;
     {
         std::unordered_set<int> U;
         for (long long pid : ready)
@@ -1214,6 +1224,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         for (const auto& row : plan.parts) {
             if (!row.valid || !ready.count(row.pid)) continue;
             const long long pid = row.pid;
+            const bool follows = opt.follow && (row.action == Action::Transform || row.action == Action::Morph);
             std::vector<long long> shared;
             std::set<std::string> with;
             for (int n : nodesOf[pid]) {
@@ -1229,34 +1240,116 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             }
             const std::set<long long> ours(shared.begin(), shared.end());
             const std::set<long long> theirs(row.shared.nodes.begin(), row.shared.nodes.end());
-            if (!shared.empty())
-                problem(pid, "shared_nodes", "PID 의 절점 " + std::to_string(shared.size()) + " 개를 다른 요소와 나눠 쓴다 — 절점 " +
-                                                 idList(shared) + " · 상대 " + join(with) +
-                                                 " · 나눠 쓰는 절점이 있는 PID 는 적용하지 않는다(사용자 결정 11-07 — `disconnect` 로 먼저 뗀다)" +
-                                                 (row.shared.present && theirs != ours ? " · 계획의 shared_nodes 와 다르다" : ""));
-            if (row.shared.present && !row.shared.nodes.empty())
-                problem(pid, "shared_nodes_plan", "계획이 나눠 쓰는 절점 " + std::to_string(row.shared.nodes.size()) + " 개(" +
-                                                      idList(row.shared.nodes) + " · 상대 PID " + idList(row.shared.with) +
-                                                      ")를 적었다 — 그런 PID 는 적용하지 않는다" +
-                                                      (shared.empty() ? " · 우리 덱 리더로 다시 세면 0 개다" : ""));
+            const std::string how = opt.follow ? std::string(" · shared_nodes: follow 도 remesh · delete 줄은 옮기지 않는다(사용자 결정 12-12 묻는 것 7)")
+                                               : (row.action == Action::Transform || row.action == Action::Morph)
+                                                     ? std::string(" · transform · morph 줄은 shared_nodes: follow 로 그 절점을 함께 옮길 수 있다")
+                                                     : std::string();
+            if (!shared.empty()) {
+                if (follows) followRows.push_back({pid, shared, with});
+                else
+                    problem(pid, "shared_nodes", "PID 의 절점 " + std::to_string(shared.size()) + " 개를 다른 요소와 나눠 쓴다 — 절점 " +
+                                                     idList(shared) + " · 상대 " + join(with) +
+                                                     " · 나눠 쓰는 절점이 있는 PID 는 적용하지 않는다(사용자 결정 11-07 — `disconnect` 로 먼저 뗀다)" + how +
+                                                     (row.shared.present && theirs != ours ? " · 계획의 shared_nodes 와 다르다" : ""));
+            }
+            if (row.shared.present && !row.shared.nodes.empty()) {
+                if (!follows)
+                    problem(pid, "shared_nodes_plan", "계획이 나눠 쓰는 절점 " + std::to_string(row.shared.nodes.size()) + " 개(" +
+                                                          idList(row.shared.nodes) + " · 상대 PID " + idList(row.shared.with) +
+                                                          ")를 적었다 — 그런 PID 는 적용하지 않는다" + how +
+                                                          (shared.empty() ? " · 우리 덱 리더로 다시 세면 0 개다" : ""));
+                else if (theirs != ours)   // follow — 옮길 나눔은 우리 덱 리더로 센 것이다(계획의 목록은 대조만)
+                    warn(pid, "shared_nodes_plan", "계획의 나눠 쓰는 절점 " + std::to_string(row.shared.nodes.size()) + " 개(" + idList(row.shared.nodes) +
+                                                       ")가 우리 덱 리더로 센 " + std::to_string(shared.size()) + " 개와 다르다 — follow 는 우리가 센 절점을 옮긴다");
+            }
         }
     }
+    // follow — 움직이는 두 줄이 한 나눔 절점을 서로 다른 자리로 옮기면 거절한다(한 절점은 한 자리로만 간다). 자리는 적용(⑩)과 같은 셈 —
+    //   transform 은 4×4 · morph 는 변위장(절점 오름차순)
+    if (!followRows.empty()) {
+        std::set<int> sharedAll;
+        for (const auto& fr : followRows) sharedAll.insert(fr.nodes.begin(), fr.nodes.end());
+        Vector3D bmin, bmax;
+        M.calculateBoundingBox(bmin, bmax);
+        const double tolPos = 1e-6 * std::max(1.0, (bmax - bmin).magnitude());
+        std::map<int, std::vector<std::pair<long long, Vector3D>>> claims;
+        for (const auto& row : plan.parts) {
+            if (!row.valid || !ready.count(row.pid) || (row.action != Action::Transform && row.action != Action::Morph)) continue;
+            const carryover::Field* fld = nullptr;
+            if (row.action == Action::Morph) {
+                auto f = fields.find(row.pid);
+                if (f == fields.end()) continue;   // 변위장을 못 읽었다 — 이미 말했다
+                fld = &f->second;
+            }
+            for (int n : nodesOf[row.pid]) {
+                if (!sharedAll.count(n)) continue;
+                const Node* nd = M.getNode(n);
+                if (!nd) continue;
+                const Vector3D x = nd->position;
+                Vector3D y;
+                if (!fld) {
+                    const auto& m = row.m;
+                    y = Vector3D(m[0] * x.x + m[1] * x.y + m[2] * x.z + m[3], m[4] * x.x + m[5] * x.y + m[6] * x.z + m[7],
+                                 m[8] * x.x + m[9] * x.y + m[10] * x.z + m[11]);
+                } else {
+                    auto it = std::lower_bound(fld->node.begin(), fld->node.end(), static_cast<uint32_t>(n));
+                    if (it == fld->node.end() || *it != static_cast<uint32_t>(n)) continue;
+                    const size_t i = static_cast<size_t>(it - fld->node.begin());
+                    y = Vector3D(x.x + fld->disp[3 * i], x.y + fld->disp[3 * i + 1], x.z + fld->disp[3 * i + 2]);
+                }
+                claims[n].push_back({row.pid, y});
+            }
+        }
+        std::map<std::pair<long long, long long>, std::pair<std::vector<int>, double>> conflicts;   // 두 PID → (절점 · 가장 먼 차)
+        for (const auto& [n, cs] : claims)
+            for (size_t a = 1; a < cs.size(); ++a) {
+                const double d = (cs[a].second - cs[0].second).magnitude();
+                if (d <= tolPos) continue;
+                auto& c = conflicts[{std::min(cs[0].first, cs[a].first), std::max(cs[0].first, cs[a].first)}];
+                if (c.first.empty() || c.first.back() != n) c.first.push_back(n);
+                c.second = std::max(c.second, d);
+            }
+        for (const auto& [pr, c] : conflicts)
+            problem(pr.first, "follow_conflict", "PID " + std::to_string(pr.first) + " 와 PID " + std::to_string(pr.second) + " 가 나눠 쓴 절점 " +
+                                                     std::to_string(c.first.size()) + " 개(" + idList(c.first, 8) + ")를 서로 다른 자리로 옮긴다(가장 먼 차 " +
+                                                     num(c.second) + ") — follow 는 한 절점을 한 자리로만 옮긴다 · 두 줄의 처리를 맞춘다");
+    }
+
+    for (const auto& fr : followRows) {   // 보고 `shared[]` · 되읽기 관문(이웃 수 · 뒤집힘 · 몫은 verifyCarryoverOutput 이 채운다)
+        carryover::SharedEntry e;
+        e.pid = fr.pid;
+        e.nodes = static_cast<long long>(fr.nodes.size());
+        e.with.assign(fr.with.begin(), fr.with.end());
+        carry_.follow.push_back({fr.pid, rep.shared.size(), std::set<int>(fr.nodes.begin(), fr.nodes.end())});
+        rep.shared.push_back(e);
+    }
+    for (const auto& row : plan.parts)
+        if (row.valid && ready.count(row.pid) && (row.action == Action::Transform || row.action == Action::Morph)) carry_.movingPids.insert(row.pid);
 
     // ── ⑦ 참조 — 바꿔 넣기 · 지우기 PID 를 절점 · 세그먼트 · 요소(지우기는 PID 도)로 가리키는 카드 ──────────
+    // ★`rebind: geometric`(DF-RL2 · 사용자 결정 12-12 묻는 것 2) — 바꿔 넣는(remesh) PID 를 가리키는 절점 · 요소 칸은 거절하지 않고 모아 두었다가
+    //   ⑨b 가 새 조각에 자리로 잇는다(조각을 읽고 번호를 옮긴 뒤라야 새 번호를 안다). 지우는(delete) PID 는 이을 새 자리가 없어 그대로 거절이다.
+    //   정본이 칸 뜻을 단정하지 못한 자리 · 정본 밖 키워드 · 풀 수 없는 방언 세트도 그대로 거절이다(옵트인이 거절 범위를 넓히지 않는다)
+    std::unordered_map<int, long long> nodeOwner, elemOwner;
+    std::set<long long> deletePids, remeshPids;
+    std::vector<SetDef> sets;
+    std::vector<noderefs::Ref> rebindNode;   // ⑨b 가 이을 절점 칸(주인은 nodeOwner)
+    std::vector<idrefs::Ref> rebindElem;     // ⑨b 가 이을 요소 칸(주인은 elemOwner · 족이 맞는 것만)
     if (anyRefRows) {
-        std::unordered_map<int, long long> nodeOwner, elemOwner;
-        std::set<long long> deletePids;
         for (const auto& row : plan.parts) {
             if (!row.valid || !ready.count(row.pid) || (row.action != Action::Remesh && row.action != Action::Delete)) continue;
             for (int n : nodesOf[row.pid]) nodeOwner.emplace(n, row.pid);
             for (int e : elemsOf[row.pid]) elemOwner.emplace(e, row.pid);
             if (row.action == Action::Delete) deletePids.insert(row.pid);
+            else remeshPids.insert(row.pid);
         }
+        const auto rebindable = [&](long long owner) { return opt.geometric && remeshPids.count(owner) != 0; };
         // 블록마다 한 문장으로 모은다 — 절점 세트 한 블록이 수천 줄이다
         struct Hit { long long count = 0; size_t firstLine = 0; std::set<int> values; std::string kw; };
         std::map<std::pair<long long, size_t>, Hit> nodeHits;
         const auto nr = noderefs::find(S, fw, [&](int v) { return nodeOwner.count(v) != 0; });
         for (const auto& r : nr.refs) {
+            if (rebindable(nodeOwner.at(r.value))) { rebindNode.push_back(r); continue; }
             auto& h = nodeHits[{nodeOwner.at(r.value), r.kwLine}];
             if (h.count++ == 0) { h.firstLine = r.line; h.kw = noderefs::keywordOf(S, r); }
             if (h.values.size() < 12) h.values.insert(r.value);
@@ -1271,6 +1364,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         });
         for (const auto& r : ir.refs) {
             const long long owner = r.axis == idrefs::Axis::Elem ? elemOwner.at(r.value) : r.value;
+            if (r.axis == idrefs::Axis::Elem && rebindable(owner)) { rebindElem.push_back(r); continue; }   // 족 대조는 ⑨b 가 한다
             auto& h = idHits[{owner, r.kwLine, r.axis == idrefs::Axis::Elem ? 0 : 1}];
             if (h.count++ == 0) { h.firstLine = r.line; h.kw = idrefs::keywordOf(S, r); }
             if (h.values.size() < 12) h.values.insert(r.value);
@@ -1349,8 +1443,24 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                                                           "바꿔 넣거나 지우는 PID 를 가리키지 않는다고 증명할 수 없다")));
         }
         // 접촉 면 — 세트로 건 면은 정본(`ct_setMembers`)으로 풀어 본다(방언 `_ADD` · `_GENERATE` … 까지)
-        auto sets = ct_parseSets(S);
+        sets = ct_parseSets(S);
         ct_resolveSetRanges(sets, M);
+        // geometric 이 다시 쓰는 세트인가 — 평범한 목록(· `_COLLECT`)이거나, 멤버 세트가 모두 그런 `_ADD`(멤버 세트를 다시 쓰면 합이 따라온다).
+        //   `_GENERATE` · `_GENERAL` · `_INTERSECT` · `_COLUMN`(멤버마다 칸 값) · 없는 세트 · 순환은 아니다
+        std::function<bool(int, const std::string&, int)> rewritable = [&](int id, const std::string& type, int depth) {
+            if (depth > 16) return false;
+            bool found = false;
+            for (const auto& d : sets) {
+                const std::string t = d.type == "NODE_SMOOTH" ? "NODE" : d.type;
+                if (d.id != id || t != type) continue;
+                found = true;
+                if (d.dialect.empty() || d.dialect == "COLLECT") continue;
+                if (d.dialect != "ADD") return false;
+                for (int m : d.memberSets)
+                    if (m <= 0 || !rewritable(m, type, depth + 1)) return false;
+            }
+            return found;
+        };
         for (const auto& c : ct_parseContacts(S)) {
             if (c.cardLine[0] < 0) continue;   // Card 1 이 없으면 정본이 단정하지 않았다고 이미 셌다
             const std::string where = c.fullKeyword + "(" + at(static_cast<size_t>(c.startLine)) + ")";
@@ -1379,10 +1489,14 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                         else if (deletePids.count(v)) ++hits[v];
                     }
                 }
-                for (const auto& [owner, cnt] : hits)
+                for (const auto& [owner, cnt] : hits) {
+                    // geometric — 다시 쓰는 세트(평범한 목록 · 그런 세트의 `_ADD`)면 그 세트의 칸이 ⑨b 에서 이어지고 면이 따라온다
+                    if (rebindable(owner) && std::string(type) != "PART" && rewritable(id, type, 0)) continue;
                     problem(owner, "contact_side", where + " 의 " + side + "(STYP " + std::to_string(st) + " · " + type + " 세트 " +
                                                        std::to_string(id) + ")가 이 PID 를 " + std::to_string(cnt) +
-                                                       " 곳 담는다 — 바꿔 넣거나 지우면 그 면이 조용히 비거나 깨진다");
+                                                       " 곳 담는다 — 바꿔 넣거나 지우면 그 면이 조용히 비거나 깨진다" +
+                                                       (rebindable(owner) ? " · rebind: geometric 은 평범한 목록 세트(· 그런 세트의 _ADD)만 다시 쓴다" : ""));
+                }
             }
         }
         // 세트 — 평범한 목록 · `_COLUMN` 은 위 정본이 읽었다. 방언(_GENERATE · _ADD · _INTERSECT)은 정본 해석기로 풀어 보고, 풀 수 없으면
@@ -1417,8 +1531,11 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 else if (type == "NODE") { if (auto it = nodeOwner.find(v); it != nodeOwner.end()) ++hits[it->second]; }
                 else if (partSet && deletePids.count(v)) ++hits[v];
             }
-            for (const auto& [owner, cnt] : hits)
-                problem(owner, "set_member", where + "이 이 PID 를 " + std::to_string(cnt) + " 곳 담는다 — 바꿔 넣거나 지우면 그 세트가 조용히 바뀐다");
+            for (const auto& [owner, cnt] : hits) {
+                if (rebindable(owner) && s.dialect == "ADD" && rewritable(s.id, type, 0)) continue;   // 멤버 세트를 ⑨b 가 다시 쓴다
+                problem(owner, "set_member", where + "이 이 PID 를 " + std::to_string(cnt) + " 곳 담는다 — 바꿔 넣거나 지우면 그 세트가 조용히 바뀐다" +
+                                                 (rebindable(owner) ? " · rebind: geometric 은 방언 " + s.dialect + " 세트를 다시 쓰지 않는다" : std::string()));
+            }
         }
     }
 
@@ -1640,6 +1757,679 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                  std::to_string(shiftElem) + "(조각끼리는 그대로 잇는다)");
     }
 
+    // ── ⑨b geometric — 바꿔 넣는 PID 를 가리키는 칸을 새 조각에 자리로 잇는다(DF-RL2 · 사용자 결정 12-12 묻는 것 2) ──────────
+    // 허용 거리는 셈마다 따로 — 절점은 새 변 길이 p50 × 1.0 안의 가장 가까운 새 절점, 세그먼트 · 요소는 겉면 투영 · 중심 거리 ≤ max(0.05 mm,
+    // 새 변 p50 × 0.1)(법선 45° 안) · 둘 다 `rebind_tol` 이 덮는다. 세트(세그먼트 · 요소)는 영역 덮기 — 옛 멤버가 덮던 겉면 · 부피 안에 중심이 드는
+    // 새 멤버를 모두 넣는다(개수가 바뀐다). 옛 멤버 자리가 새 조각에서 허용 거리 밖이면 그 블록을 거절하고 목록에 싣는다(넘은 줄만 거절 — 계획
+    // 전체는 사전 검사 규칙대로 쓰지 않는다). 새로 지은 요소의 `*INITIAL_STRESS_*` 는 geometric 에서도 거절이다. 고치는 것은 주 덱의 줄뿐이다
+    // (인클루드 안의 카드는 rebind_unsupported). 새 번호는 ⑨ 가 옮긴 뒤의 덱 번호다
+    std::map<size_t, std::vector<std::string>> lineEdits;   // 주 덱 줄 → 갈음할 줄들(빈 목록 = 지움) — ⑩ 끝에서 *PART 지우기와 함께 쓴다
+    if (opt.geometric && (!rebindNode.empty() || !rebindElem.empty())) {
+        using rebind::Face;
+        using rebind::Solid;
+        const double cos45 = std::cos(std::acos(-1.0) / 4.0);
+        const size_t npos = std::string::npos;
+        auto mainLine = [&](size_t i) -> size_t {   // 훑은 줄 → 주 덱 줄(인클루드 안이면 npos)
+            if (!closureActive) return i;
+            if (i >= origins.size() || origins[i].file != include_closure::LineOrigin::kMain) return npos;
+            return origins[i].line;
+        };
+        auto fileLine = [&](size_t i, std::string& file) -> long long {   // 보고의 자리 — 그 파일 안 1-기반 줄 · 인클루드면 상대 경로
+            file.clear();
+            if (!closureActive || i >= origins.size()) return static_cast<long long>(i) + 1;
+            const auto& o = origins[i];
+            if (o.file != include_closure::LineOrigin::kMain && o.file < entries.size()) file = entries[o.file].relpath;
+            return static_cast<long long>(o.line) + 1;
+        };
+        // 새 조각 하나(바꿔 넣는 PID) — 절점 · 겉면(솔리드 자유면 · 셸 면) · 요소 · 변 길이 p50 · 허용 거리 · 격자 색인
+        struct NewPart {
+            bool ok = false;
+            std::string why;
+            double p50 = 0, tolN = 0, tolF = 0;
+            std::vector<long long> nid;
+            std::vector<Vector3D> nxyz;
+            rebind::BoxGrid ngrid;
+            struct F { std::array<long long, 4> n{}; int cnt = 0; Face f; Vector3D c, nrm; };
+            std::vector<F> faces;
+            rebind::BoxGrid fgrid;
+            struct E { long long id = 0; bool shell = false; Solid s; Face f; Vector3D c, nrm; };
+            std::vector<E> elems;
+            rebind::BoxGrid egrid;
+        };
+        std::map<long long, NewPart> newParts;
+        auto boxOf = [](const std::vector<Vector3D>& ps, double pad) {
+            Vector3D lo = ps.front(), hi = ps.front();
+            for (const auto& p : ps) {
+                lo = Vector3D(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+                hi = Vector3D(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+            }
+            return std::make_pair(lo - Vector3D(pad, pad, pad), hi + Vector3D(pad, pad, pad));
+        };
+        auto facePoints = [](const Face& f) { return std::vector<Vector3D>(f.p.begin(), f.p.begin() + f.n); };
+        auto partOf = [&](long long pid) -> NewPart& {
+            auto found = newParts.find(pid);
+            if (found != newParts.end()) return found->second;
+            NewPart& np = newParts[pid];
+            const Job* job = nullptr;
+            for (const auto& j : jobs)
+                if (!j.added && j.pid == pid) job = &j;
+            if (!job || job->scan.nodes.empty() || job->scan.elems.empty()) {
+                np.why = "그 PID 의 조각을 읽지 못했다(조각 문제를 먼저 고친다)";
+                return np;
+            }
+            std::unordered_map<long long, Vector3D> xyz;
+            for (const auto& n : job->scan.nodes) {
+                const Vector3D p(n.xyz[0], n.xyz[1], n.xyz[2]);
+                xyz[n.id] = p;
+                np.nid.push_back(n.id + shiftNode);
+                np.nxyz.push_back(p);
+            }
+            auto at3 = [&](long long id, Vector3D& p) {
+                auto it = xyz.find(id);
+                if (it == xyz.end()) return false;
+                p = it->second;
+                return true;
+            };
+            std::map<std::pair<long long, long long>, double> edges;
+            auto edge = [&](long long a, long long b) {
+                Vector3D pa, pb;
+                if (a == b || !at3(a, pa) || !at3(b, pb)) return;
+                edges[{std::min(a, b), std::max(a, b)}] = (pa - pb).magnitude();
+            };
+            std::map<std::array<long long, 4>, std::pair<int, NewPart::F>> solidFaces;   // 정렬한 절점 → (나온 수, 바깥 감김 면)
+            for (const auto& e : job->scan.elems) {
+                NewPart::E ne;
+                ne.id = e.id + shiftElem;
+                ne.shell = e.shell;
+                if (e.shell) {
+                    std::vector<long long> u;
+                    for (size_t k = 0; k < 4; ++k)
+                        if (e.n[k] > 0 && std::find(u.begin(), u.end(), e.n[k]) == u.end()) u.push_back(e.n[k]);
+                    if (u.size() < 3) continue;
+                    ne.f.n = static_cast<int>(u.size());
+                    bool okp = true;
+                    for (size_t k = 0; k < u.size(); ++k) okp = okp && at3(u[k], ne.f.p[k]);
+                    if (!okp) { np.why = "조각 요소 " + std::to_string(e.id) + " 가 조각에 없는 절점을 가리킨다"; return np; }
+                    ne.c = rebind::centroid(ne.f);
+                    ne.nrm = rebind::normal(ne.f);
+                    for (size_t k = 0; k < u.size(); ++k) edge(u[k], u[(k + 1) % u.size()]);
+                    NewPart::F fc;
+                    fc.cnt = ne.f.n;
+                    for (size_t k = 0; k < u.size(); ++k) fc.n[k] = u[k] + shiftNode;
+                    if (fc.cnt == 3) fc.n[3] = fc.n[2];
+                    fc.f = ne.f;
+                    fc.c = ne.c;
+                    fc.nrm = ne.nrm;
+                    np.faces.push_back(fc);
+                } else {
+                    std::array<long long, 8> n8{};
+                    for (size_t k = 0; k < 8; ++k) n8[k] = e.n[k];
+                    const rebind::Form fm = rebind::formOf(n8);
+                    if (fm == rebind::Form::Unknown) { np.why = "조각 요소 " + std::to_string(e.id) + " 의 꼴을 모른다"; return np; }
+                    const auto& cs = rebind::cornerSlots(fm);
+                    ne.s.form = fm;
+                    for (int sl : cs) {
+                        Vector3D p;
+                        if (!at3(n8[static_cast<size_t>(sl)], p)) { np.why = "조각 요소 " + std::to_string(e.id) + " 가 조각에 없는 절점을 가리킨다"; return np; }
+                        ne.s.c.push_back(p);
+                    }
+                    ne.c = rebind::centroid(ne.s);
+                    for (const auto& [a, b] : rebind::edgeSlots(fm)) edge(n8[static_cast<size_t>(cs[static_cast<size_t>(a)])], n8[static_cast<size_t>(cs[static_cast<size_t>(b)])]);
+                    for (const auto& fs : rebind::faceSlots(fm)) {
+                        NewPart::F fc;
+                        fc.cnt = static_cast<int>(fs.size());
+                        std::array<long long, 4> key{};
+                        for (size_t k = 0; k < fs.size(); ++k) {
+                            const long long id = n8[static_cast<size_t>(cs[static_cast<size_t>(fs[k])])];
+                            fc.n[k] = id + shiftNode;
+                            key[k] = id;
+                            fc.f.p[k] = ne.s.c[static_cast<size_t>(fs[k])];
+                        }
+                        if (fc.cnt == 3) { fc.n[3] = fc.n[2]; key[3] = 0; }
+                        fc.f.n = fc.cnt;
+                        std::sort(key.begin(), key.end());
+                        auto& slot = solidFaces[key];
+                        if (slot.first++ == 0) slot.second = fc;
+                    }
+                }
+                np.elems.push_back(ne);
+            }
+            for (auto& [key, slot] : solidFaces) {
+                (void)key;
+                if (slot.first != 1) continue;   // 두 요소가 나눠 쓴 면은 겉면이 아니다
+                slot.second.c = rebind::centroid(slot.second.f);
+                slot.second.nrm = rebind::normal(slot.second.f);
+                np.faces.push_back(slot.second);
+            }
+            if (edges.empty()) { np.why = "조각 요소의 변을 잴 수 없다"; return np; }
+            std::vector<double> L;
+            L.reserve(edges.size());
+            for (const auto& kv : edges) L.push_back(kv.second);
+            std::sort(L.begin(), L.end());
+            np.p50 = L[L.size() / 2];
+            np.tolN = opt.hasTol ? opt.tol : np.p50;
+            np.tolF = opt.hasTol ? opt.tol : std::max(0.05, 0.1 * np.p50);
+            std::vector<std::pair<Vector3D, Vector3D>> boxes;
+            for (const auto& p : np.nxyz) boxes.push_back({p, p});
+            np.ngrid.build(boxes, std::max(np.tolN, np.p50));
+            boxes.clear();
+            for (const auto& f : np.faces) boxes.push_back(boxOf(facePoints(f.f), 0.0));
+            np.fgrid.build(boxes, std::max(np.tolF, np.p50));
+            boxes.clear();
+            for (const auto& e : np.elems) boxes.push_back(boxOf(e.shell ? facePoints(e.f) : e.s.c, 0.0));
+            np.egrid.build(boxes, std::max(np.tolF, np.p50));
+            np.ok = true;
+            return np;
+        };
+        // 옛 덱(닫힘째 읽은 메시)의 자리
+        auto oldPos = [&](long long n, Vector3D& p) {
+            const Node* nd = M.getNode(static_cast<int>(n));
+            if (!nd) return false;
+            p = nd->position;
+            return true;
+        };
+        auto oldShape = [&](int eid, bool& shell, Solid& s, Face& f) {   // 옛 요소 — 셸은 고유 코너 셋 · 넷, 솔리드는 꼴과 코너
+            auto it = M.elements.find(eid);
+            if (it == M.elements.end()) return false;
+            const Element& e = it->second;
+            shell = e.type == ElementType::QUAD4;
+            if (shell) {
+                std::vector<int> u;
+                for (size_t k = 0; k < 4; ++k)
+                    if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
+                if (u.size() < 3) return false;
+                f.n = static_cast<int>(u.size());
+                for (size_t k = 0; k < u.size(); ++k)
+                    if (!oldPos(u[k], f.p[k])) return false;
+                return true;
+            }
+            std::array<long long, 8> n8{};
+            for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
+            s.form = rebind::formOf(n8);
+            if (s.form == rebind::Form::Unknown) return false;
+            s.c.clear();
+            for (int sl : rebind::cornerSlots(s.form)) {
+                Vector3D p;
+                if (!oldPos(n8[static_cast<size_t>(sl)], p)) return false;
+                s.c.push_back(p);
+            }
+            return true;
+        };
+        // 보고 `rebind[]` — (키워드 줄 · PID) 마다 한 줄
+        std::map<std::pair<size_t, long long>, size_t> entryAt;
+        auto entry = [&](size_t kwl, long long pid, const char* kind, bool hasId, long long id, double tolMm) -> size_t {
+            auto it = entryAt.find({kwl, pid});
+            if (it != entryAt.end()) return it->second;
+            carryover::RebindEntry e;
+            e.keyword = deckscan::kwBare(deckscan::keywordToken(S[kwl]));
+            e.line = fileLine(kwl, e.file);
+            e.pid = pid;
+            e.kind = kind;
+            e.hasId = hasId;
+            e.id = id;
+            e.tolMm = tolMm;
+            entryAt[{kwl, pid}] = rep.rebind.size();
+            rep.rebind.push_back(e);
+            return rep.rebind.size() - 1;
+        };
+        auto setDefAt = [&](size_t kwl) -> const SetDef* {
+            for (const auto& d : sets)
+                if (static_cast<size_t>(d.startLine) == kwl) return &d;
+            return nullptr;
+        };
+        auto unsupported = [&](long long pid, size_t kwl, const std::string& why) {
+            problem(pid, "rebind_unsupported", deckscan::kwBare(deckscan::keywordToken(S[kwl])) + "(" + at(kwl) + ") — " + why +
+                                                   " · rebind: geometric 이 다시 쓰지 못하는 꼴이라 이 PID 를 바꿔 넣지 않는다");
+        };
+        // 블록의 데이터 줄(주석 뺌 · 끝 빈 줄 뺌)
+        auto dataLines = [&](size_t kwl) {
+            std::vector<size_t> d;
+            for (size_t j = kwl + 1; j < S.size() && !cardcut::isKeywordLine(S[j]); ++j)
+                if (!cardcut::isCommentLine(S[j])) d.push_back(j);
+            while (!d.empty() && cardcut::isBlank(S[d.back()])) d.pop_back();
+            return d;
+        };
+        auto pad = [](const std::string& s, int w) { return s.size() < static_cast<size_t>(w) ? std::string(static_cast<size_t>(w) - s.size(), ' ') + s : s; };
+
+        // ── 칸 가르기 — 절점 하나 · 세그먼트 세트 · 요소 세트 · 아직 정하지 않은 꼴 · 다시 쓰지 못하는 꼴 ──
+        std::map<std::pair<size_t, long long>, std::vector<const noderefs::Ref*>> singleNode;
+        std::map<size_t, std::set<long long>> segBlocks, elemBlocks;
+        std::map<std::pair<size_t, long long>, std::string> refusedBlocks;   // (키워드 줄 · PID) → 까닭(한 번씩)
+        for (const auto& r : rebindNode) {
+            const long long pid = nodeOwner.at(r.value);
+            const std::string kw = noderefs::keywordOf(S, r);
+            switch (noderefs::listCardOf(kw)) {
+                case noderefs::ListCard::SetSegment: segBlocks[r.kwLine].insert(pid); break;
+                case noderefs::ListCard::SetNodeList:
+                    refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "절점 세트를 자리로 잇는 규칙은 아직 정하지 않았다(11-07 그대로 거절)");
+                    break;
+                case noderefs::ListCard::SetNodeColumn:
+                    refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_COLUMN 세트는 멤버마다 칸 값(A1 ~ A4)이 있어 새 멤버에 물려줄 규칙이 없다");
+                    break;
+                case noderefs::ListCard::SetNodeGeneral:
+                    refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_GENERAL 세트는 옵션 줄로 멤버를 고른다 — 멤버 목록으로 다시 쓰지 않는다");
+                    break;
+                default: singleNode[{r.kwLine, pid}].push_back(&r); break;
+            }
+        }
+        std::map<std::pair<size_t, long long>, std::vector<int>> stressHits;
+        for (const auto& r : rebindElem) {
+            const long long pid = elemOwner.at(r.value);
+            const std::string kw = idrefs::keywordOf(S, r);
+            const idrefs::ElemFamily fam = idrefs::elemFamily(kw);
+            if (fam != idrefs::ElemFamily::None && fam != idrefs::elemFamilyOf(M, r.value)) {
+                // 족이 다른 칸(셸 세트의 그 번호가 이 PID 의 솔리드 번호다) — 덱 안에 그 족의 그 번호가 없다(번호는 족을 건너 하나다 · ④). 짝을 지어낼
+                // 수 없고 그대로 두면 지운 번호를 가리킨 채 나간다 — 거절한다
+                refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "그 칸의 족과 이 PID 의 요소 " + std::to_string(r.value) + " 의 족이 다르다(덱에 그 족의 그 번호가 없다)");
+                continue;
+            }
+            if (kw.rfind("*SET_", 0) == 0) {
+                if (kw.find("_COLUMN") != std::string::npos)
+                    refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_COLUMN 세트는 멤버마다 칸 값(A1 ~ A4)이 있어 새 멤버에 물려줄 규칙이 없다");
+                else if (fam != idrefs::ElemFamily::Solid && fam != idrefs::ElemFamily::Shell)
+                    refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "새 조각은 솔리드 · 셸만 짓는다 — 그 족의 새 요소가 없다");
+                else elemBlocks[r.kwLine].insert(pid);
+            } else if (kw.rfind("*INITIAL_STRESS_", 0) == 0) {
+                stressHits[{r.kwLine, pid}].push_back(r.value);
+            } else if (kw.rfind("*DATABASE_HISTORY_", 0) == 0 || kw.rfind("*DEFINE_ELEMENT_DEATH", 0) == 0) {
+                refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "요소 하나를 가리키는 칸을 자리로 잇는 규칙은 아직 정하지 않았다(11-07 그대로 거절)");
+            } else {
+                refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "그 요소 칸을 자리로 잇는 규칙이 없다");
+            }
+        }
+        for (const auto& [key, why] : refusedBlocks) unsupported(key.second, key.first, why);
+        for (const auto& [key, ids] : stressHits)   // 사용자 결정 12-12 묻는 것 2 — 새로 지은 요소의 초기 응력은 자리로 옮길 뜻이 없다
+            problem(key.second, "elem_ref", deckscan::kwBare(deckscan::keywordToken(S[key.first])) + "(" + at(key.first) + ")이 이 PID 의 요소를 " +
+                                                std::to_string(ids.size()) + " 곳 가리킨다(요소 " + idList(ids, 10) +
+                                                ") — 다시 지은 요소의 초기 응력은 자리로 옮길 뜻이 없어 rebind: geometric 에서도 거절한다");
+
+        // ── 절점 하나를 가리키는 칸 — 새 조각의 가장 가까운 절점(새 변 p50 × 1.0 안) ──
+        struct FieldEdit { int col = -1, width = 0; long long oldV = 0, newV = 0; };
+        std::map<size_t, std::vector<FieldEdit>> fieldEdits;
+        for (const auto& [key, refs] : singleNode) {
+            const auto [kwl, pid] = key;
+            NewPart& np = partOf(pid);
+            if (!np.ok) { unsupported(pid, kwl, np.why); continue; }
+            if (mainLine(kwl) == npos) { unsupported(pid, kwl, "인클루드 안의 카드는 고쳐 쓰지 못한다(주 덱만 고친다 · 사용자 결정 11-07)"); continue; }
+            const size_t ei = entry(kwl, pid, "node", false, 0, np.tolN);
+            std::vector<long long> far;
+            double maxd = 0;
+            for (const noderefs::Ref* r : refs) {
+                Vector3D x;
+                long long best = -1;
+                double bd = std::numeric_limits<double>::infinity();
+                if (oldPos(r->value, x))
+                    for (int c : np.ngrid.near(x, np.tolN)) {
+                        const double d = (np.nxyz[static_cast<size_t>(c)] - x).magnitude();
+                        if (d < bd || (d == bd && np.nid[static_cast<size_t>(c)] < best)) { bd = d; best = np.nid[static_cast<size_t>(c)]; }
+                    }
+                if (best < 0 || !(bd <= np.tolN)) { far.push_back(r->value); continue; }
+                maxd = std::max(maxd, bd);
+                fieldEdits[mainLine(r->line)].push_back({r->col, r->width, r->value, best});
+            }
+            auto& e = rep.rebind[ei];
+            e.before += static_cast<long long>(refs.size());
+            e.after += static_cast<long long>(refs.size() - far.size());
+            e.maxMm = std::max(e.maxMm, maxd);
+            for (size_t k = 0; k < far.size() && e.refused.size() < 20; ++k) e.refused.push_back(far[k]);
+            if (!far.empty())
+                problem(pid, "rebind_far", e.keyword + "(" + at(kwl) + ") — 절점 " + std::to_string(far.size()) + " 개(" + idList(far, 10) +
+                                               ")의 가장 가까운 새 절점이 허용 거리 " + num(np.tolN) + " mm" +
+                                               (opt.hasTol ? std::string("(rebind_tol)") : "(새 변 길이 p50 " + num(np.p50) + " × 1.0)") +
+                                               " 밖이다 — 그 칸을 잇지 않는다");
+        }
+
+        // ── 세트 다시 쓰기의 공통 — 목록 줄에서 값 빼기 · 새 멤버 줄 붙이기(그 블록의 칸 폭 · 줄마다 여덟) ──
+        std::map<size_t, std::string> newContent;            // 주 덱 줄 → 새 글(빈 글 + dropped 면 지움)
+        std::set<size_t> droppedLines;
+        std::map<size_t, std::vector<std::string>> appendAfter;   // 주 덱 줄 → 그 뒤에 붙일 줄
+        auto stripValues = [&](size_t li, int w, const std::set<long long>& drop, std::vector<long long>& kept) {
+            const std::string& src = S[li];
+            const bool comma = src.find(',') != std::string::npos;
+            const auto c = cardcut::cut(src, w);
+            std::string line;
+            size_t n = 0;
+            for (size_t q = 0; q < c.f.size(); ++q) {
+                int v = 0;
+                const std::string t = deckscan::trim(c.f[q]);
+                if (t.empty()) continue;
+                if (cards::toInt(c.f[q], v) && drop.count(v)) continue;
+                if (cards::toInt(c.f[q], v)) kept.push_back(v);
+                line += comma ? std::string(n ? "," : "") + t : pad(t, w);
+                ++n;
+            }
+            return std::make_pair(line, n);
+        };
+
+        // ── 세그먼트 세트 — 영역 덮기(새 겉면 면의 중심이 옛 세그먼트에 투영 거리 tolF 안 · 법선 45° 안이면 넣는다 · 감김은 옛 세그먼트를 따른다) ──
+        for (const auto& [kwl, pids] : segBlocks) {
+            const SetDef* sd = setDefAt(kwl);
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(S[kwl]));
+            if (mainLine(kwl) == npos) {
+                for (long long pid : pids) unsupported(pid, kwl, "인클루드 안의 세트는 고쳐 쓰지 못한다(주 덱만 고친다 · 사용자 결정 11-07)");
+                continue;
+            }
+            const auto data = dataLines(kwl);
+            const size_t head = noderefs::listCardHeader(noderefs::ListCard::SetSegment, kw);
+            const int w = keywordFieldWidth(S[kwl], fw) >= 20 ? 20 : 10;
+            struct OldSeg { size_t line = 0; std::array<long long, 4> n{}; long long owner = 0; Face f; Vector3D c, nrm; };
+            std::vector<OldSeg> olds;
+            bool mixed = false;
+            std::vector<std::array<long long, 4>> keptSegs;   // 그대로 남는 세그먼트(되읽기 기대)
+            for (size_t m = head; m < data.size(); ++m) {
+                const auto c = cardcut::cut(S[data[m]], w);
+                OldSeg o;
+                o.line = data[m];
+                for (size_t k = 0; k < 4 && k < c.f.size(); ++k) {
+                    int v = 0;
+                    if (cards::toInt(c.f[k], v)) o.n[k] = v;
+                }
+                if (o.n[0] == 0) continue;
+                std::set<long long> owners;
+                bool foreign = false;
+                for (long long v : o.n) {
+                    if (v <= 0) continue;
+                    auto it = nodeOwner.find(static_cast<int>(v));
+                    if (it == nodeOwner.end() || !pids.count(it->second)) foreign = true;
+                    else owners.insert(it->second);
+                }
+                if (owners.empty()) { keptSegs.push_back(o.n); continue; }
+                if (foreign || owners.size() > 1) { mixed = true; continue; }
+                o.owner = *owners.begin();
+                std::vector<long long> u;
+                for (long long v : o.n)
+                    if (v > 0 && std::find(u.begin(), u.end(), v) == u.end()) u.push_back(v);
+                o.f.n = static_cast<int>(std::min<size_t>(u.size(), 4));
+                bool okp = o.f.n >= 3;
+                for (size_t k = 0; okp && k < static_cast<size_t>(o.f.n); ++k) okp = oldPos(u[k], o.f.p[k]);
+                if (!okp) { mixed = true; continue; }
+                o.c = rebind::centroid(o.f);
+                o.nrm = rebind::normal(o.f);
+                olds.push_back(o);
+            }
+            if (mixed) {
+                for (long long pid : pids)
+                    unsupported(pid, kwl, "세그먼트가 바꿔 넣는 PID 의 절점과 다른 절점(또는 다른 바꿔 넣는 PID 의 절점 · 퇴화 면)을 함께 잇는다");
+                continue;
+            }
+            std::vector<std::array<long long, 4>> newSegsAll;
+            bool blockOk = true;
+            std::map<long long, size_t> firstLineOf;   // PID → 첫 옛 줄(새 줄을 그 자리에 넣는다)
+            std::map<long long, std::vector<std::string>> newLinesOf;
+            for (long long pid : pids) {
+                NewPart& np = partOf(pid);
+                if (!np.ok) { unsupported(pid, kwl, np.why); blockOk = false; continue; }
+                std::vector<const OldSeg*> mine;
+                for (const auto& o : olds)
+                    if (o.owner == pid) mine.push_back(&o);
+                const size_t ei = entry(kwl, pid, "segment_set", sd != nullptr, sd ? sd->id : 0, np.tolF);
+                // 못 이은 것 — 옛 세그먼트의 중심이 새 겉면(법선 45° 안 · 어느 감김이든)에서 tolF 밖
+                std::vector<long long> far;
+                double maxd = 0;
+                for (const OldSeg* o : mine) {
+                    double bd = std::numeric_limits<double>::infinity();
+                    for (int fi : np.fgrid.near(o->c, np.tolF)) {
+                        const auto& F = np.faces[static_cast<size_t>(fi)];
+                        if (std::fabs(F.nrm.dot(o->nrm)) < cos45) continue;
+                        bd = std::min(bd, rebind::distance(o->c, F.f));
+                    }
+                    if (!(bd <= np.tolF)) far.push_back(o->n[0]);
+                    else maxd = std::max(maxd, bd);
+                }
+                // 고르기 — 새 면의 중심이 옛 세그먼트 하나에 tolF 안(법선 45° 안)이면 넣고, 그 옛 세그먼트의 법선 쪽으로 감는다 · A1 ~ A4 는 그 줄의 것
+                rebind::BoxGrid og;
+                {
+                    std::vector<std::pair<Vector3D, Vector3D>> boxes;
+                    for (const OldSeg* o : mine) boxes.push_back(boxOf(facePoints(o->f), 0.0));
+                    og.build(boxes, std::max(np.tolF, np.p50));
+                }
+                std::vector<std::string> lines;
+                for (const auto& F : np.faces) {
+                    const OldSeg* best = nullptr;
+                    double bd = std::numeric_limits<double>::infinity();
+                    for (int oi : og.near(F.c, np.tolF)) {
+                        const OldSeg* o = mine[static_cast<size_t>(oi)];
+                        if (std::fabs(F.nrm.dot(o->nrm)) < cos45) continue;
+                        const double d = rebind::distance(F.c, o->f);
+                        if (d < bd) { bd = d; best = o; }
+                    }
+                    if (!best || !(bd <= np.tolF)) continue;
+                    std::array<long long, 4> n = F.n;
+                    if (F.nrm.dot(best->nrm) < 0) {   // 옛 세그먼트의 법선 쪽으로 — 감김을 뒤집는다(삼각은 n4 = n3 그대로)
+                        if (F.cnt == 3) n = {F.n[0], F.n[2], F.n[1], F.n[1]};
+                        else n = {F.n[0], F.n[3], F.n[2], F.n[1]};
+                    }
+                    newSegsAll.push_back(n);
+                    const std::string& src = S[best->line];
+                    std::string l;
+                    if (src.find(',') != std::string::npos) {
+                        const auto c = cardcut::cut(src, w);
+                        l = std::to_string(n[0]) + "," + std::to_string(n[1]) + "," + std::to_string(n[2]) + "," + std::to_string(n[3]);
+                        for (size_t q = 4; q < 8 && q < c.f.size(); ++q) l += "," + deckscan::trim(c.f[q]);
+                    } else {
+                        for (long long v : n) l += pad(std::to_string(v), w);
+                        if (src.size() > static_cast<size_t>(4 * w)) l += src.substr(static_cast<size_t>(4 * w));   // A1 ~ A4 글자 그대로
+                    }
+                    lines.push_back(l);
+                }
+                auto& e = rep.rebind[ei];
+                e.before += static_cast<long long>(mine.size());
+                e.after += static_cast<long long>(lines.size());
+                e.maxMm = std::max(e.maxMm, maxd);
+                for (size_t k = 0; k < far.size() && e.refused.size() < 20; ++k) e.refused.push_back(far[k]);
+                if (!far.empty()) {
+                    problem(pid, "rebind_far", e.keyword + "(" + at(kwl) + ") — 옛 세그먼트 " + std::to_string(far.size()) + " 개(첫 절점 " + idList(far, 10) +
+                                                   ")의 자리가 새 조각 겉면에서 허용 거리 " + num(np.tolF) + " mm" +
+                                                   (opt.hasTol ? std::string("(rebind_tol)") : "(max(0.05, 새 변 길이 p50 " + num(np.p50) + " × 0.1))") +
+                                                   " · 법선 45° 밖이다 — 그 세트를 잇지 않는다");
+                    blockOk = false;
+                    continue;
+                }
+                if (lines.empty()) {   // 옛 자리는 있는데 중심이 드는 새 면이 하나도 없다(옛 세그먼트가 새 면보다 아주 작다) — 세트가 비지 않게 거절한다
+                    problem(pid, "rebind_far", e.keyword + "(" + at(kwl) + ") — 옛 세그먼트 " + std::to_string(mine.size()) +
+                                                   " 개가 덮던 자리 안에 중심이 드는 새 겉면 면이 없다 — 그 세트가 이 PID 몫을 잃는다");
+                    blockOk = false;
+                    continue;
+                }
+                firstLineOf[pid] = mine.front()->line;
+                newLinesOf[pid] = std::move(lines);
+            }
+            if (!blockOk) continue;
+            for (const auto& o : olds) {
+                const size_t ml = mainLine(o.line);
+                droppedLines.insert(ml);
+                newContent.erase(ml);
+            }
+            for (const auto& [pid, ls] : newLinesOf) {
+                const size_t ml = mainLine(firstLineOf.at(pid));
+                droppedLines.erase(ml);
+                newContent[ml] = ls.front();
+                appendAfter[ml].insert(appendAfter[ml].end(), ls.begin() + 1, ls.end());
+            }
+            if (sd && sd->dialect.empty()) {
+                keptSegs.insert(keptSegs.end(), newSegsAll.begin(), newSegsAll.end());
+                std::vector<long long> flat;
+                for (const auto& g : keptSegs) flat.insert(flat.end(), g.begin(), g.end());
+                carry_.setMembers[{"SEGMENT", sd->id}] = std::move(flat);
+            }
+        }
+
+        // ── 요소 세트 — 영역 덮기(새 요소의 중심이 옛 멤버 요소 안(솔리드 — tolF 안) · 옛 멤버 셸 면에 투영 거리 tolF 안(법선 45° 안)이면 넣는다) ──
+        for (const auto& [kwl, pids] : elemBlocks) {
+            const SetDef* sd = setDefAt(kwl);
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(S[kwl]));
+            const bool shellSet = idrefs::elemFamily(kw) == idrefs::ElemFamily::Shell;
+            if (mainLine(kwl) == npos) {
+                for (long long pid : pids) unsupported(pid, kwl, "인클루드 안의 세트는 고쳐 쓰지 못한다(주 덱만 고친다 · 사용자 결정 11-07)");
+                continue;
+            }
+            const auto data = dataLines(kwl);
+            const size_t head = static_cast<size_t>(cards::titleLines(kw)) + 1;
+            const int w = keywordFieldWidth(S[kwl], fw) >= 20 ? 20 : 10;
+            std::map<long long, std::vector<int>> mine;   // PID → 옛 멤버(그 족 · 그 PID)
+            for (const auto& r : rebindElem)
+                if (r.kwLine == kwl) mine[elemOwner.at(r.value)].push_back(r.value);
+            std::set<long long> dropIds, addIds;
+            bool blockOk = true;
+            for (long long pid : pids) {
+                NewPart& np = partOf(pid);
+                if (!np.ok) { unsupported(pid, kwl, np.why); blockOk = false; continue; }
+                auto& olds = mine[pid];
+                std::sort(olds.begin(), olds.end());
+                olds.erase(std::unique(olds.begin(), olds.end()), olds.end());
+                const size_t ei = entry(kwl, pid, "element_set", sd != nullptr, sd ? sd->id : 0, np.tolF);
+                std::vector<const NewPart::E*> cands;
+                for (const auto& e : np.elems)
+                    if (e.shell == shellSet) cands.push_back(&e);
+                if (cands.empty()) {
+                    unsupported(pid, kwl, std::string("새 조각에 ") + (shellSet ? "셸" : "솔리드") + " 요소가 없다 — 그 족의 세트에 넣을 새 멤버가 없다");
+                    blockOk = false;
+                    continue;
+                }
+                struct Old { int id = 0; bool shell = false; Solid s; Face f; Vector3D c, nrm; };
+                std::vector<Old> os;
+                bool bad = false;
+                for (int id : olds) {
+                    Old o;
+                    o.id = id;
+                    if (!oldShape(id, o.shell, o.s, o.f) || o.shell != shellSet) { bad = true; break; }
+                    o.c = o.shell ? rebind::centroid(o.f) : rebind::centroid(o.s);
+                    if (o.shell) o.nrm = rebind::normal(o.f);
+                    os.push_back(o);
+                }
+                if (bad) { unsupported(pid, kwl, "옛 멤버 요소의 꼴을 모른다(축퇴 꼴 · 없는 절점)"); blockOk = false; continue; }
+                // 못 이은 것 — 옛 멤버의 중심이 새 요소(셸은 법선 45° 안)에서 tolF 밖
+                std::vector<long long> far;
+                double maxd = 0;
+                for (const auto& o : os) {
+                    double bd = std::numeric_limits<double>::infinity();
+                    for (int ci : np.egrid.near(o.c, np.tolF)) {
+                        const auto& e = np.elems[static_cast<size_t>(ci)];
+                        if (e.shell != shellSet) continue;
+                        if (shellSet) {
+                            if (std::fabs(e.nrm.dot(o.nrm)) < cos45) continue;
+                            bd = std::min(bd, rebind::distance(o.c, e.f));
+                        } else {
+                            bd = std::min(bd, rebind::distance(o.c, e.s));
+                        }
+                    }
+                    if (!(bd <= np.tolF)) far.push_back(o.id);
+                    else maxd = std::max(maxd, bd);
+                }
+                rebind::BoxGrid og;
+                {
+                    std::vector<std::pair<Vector3D, Vector3D>> boxes;
+                    for (const auto& o : os) boxes.push_back(boxOf(o.shell ? facePoints(o.f) : o.s.c, 0.0));
+                    og.build(boxes, std::max(np.tolF, np.p50));
+                }
+                std::vector<long long> picked;
+                for (const auto* e : cands) {
+                    bool in = false;
+                    for (int oi : og.near(e->c, np.tolF)) {
+                        const Old& o = os[static_cast<size_t>(oi)];
+                        if (shellSet) in = std::fabs(e->nrm.dot(o.nrm)) >= cos45 && rebind::distance(e->c, o.f) <= np.tolF;
+                        else in = rebind::distance(e->c, o.s) <= np.tolF;
+                        if (in) break;
+                    }
+                    if (in) picked.push_back(e->id);
+                }
+                auto& en = rep.rebind[ei];
+                en.before += static_cast<long long>(os.size());
+                en.after += static_cast<long long>(picked.size());
+                en.maxMm = std::max(en.maxMm, maxd);
+                for (size_t k = 0; k < far.size() && en.refused.size() < 20; ++k) en.refused.push_back(far[k]);
+                if (!far.empty()) {
+                    problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 멤버 요소 " + std::to_string(far.size()) + " 개(" + idList(far, 10) +
+                                                   ")의 중심이 새 조각 요소에서 허용 거리 " + num(np.tolF) + " mm" +
+                                                   (opt.hasTol ? std::string("(rebind_tol)") : "(max(0.05, 새 변 길이 p50 " + num(np.p50) + " × 0.1))") +
+                                                   (shellSet ? " · 법선 45°" : "") + " 밖이다 — 그 세트를 잇지 않는다");
+                    blockOk = false;
+                    continue;
+                }
+                if (picked.empty()) {
+                    problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 멤버 요소 " + std::to_string(os.size()) +
+                                                   " 개가 덮던 자리 안에 중심이 드는 새 요소가 없다 — 그 세트가 이 PID 몫을 잃는다");
+                    blockOk = false;
+                    continue;
+                }
+                dropIds.insert(olds.begin(), olds.end());
+                addIds.insert(picked.begin(), picked.end());
+            }
+            if (!blockOk) continue;
+            std::vector<long long> kept;
+            size_t lastMember = npos;
+            for (size_t m = head; m < data.size(); ++m) {
+                lastMember = data[m];
+                std::vector<long long> k;
+                const auto [line, n] = stripValues(data[m], w, dropIds, k);
+                kept.insert(kept.end(), k.begin(), k.end());
+                const auto c = cardcut::cut(S[data[m]], w);
+                bool touched = false;
+                for (const auto& f : c.f) {
+                    int v = 0;
+                    if (cards::toInt(f, v) && dropIds.count(v)) touched = true;
+                }
+                if (!touched) continue;
+                const size_t ml = mainLine(data[m]);
+                if (n == 0) droppedLines.insert(ml);
+                else newContent[ml] = line;
+            }
+            for (long long v : kept) addIds.erase(v);   // 이미 든 번호는 다시 넣지 않는다
+            if (lastMember == npos) continue;
+            std::vector<std::string> extra;
+            std::vector<long long> ids(addIds.begin(), addIds.end());
+            for (size_t a = 0; a < ids.size(); a += 8) {
+                std::string l;
+                for (size_t q = a; q < ids.size() && q < a + 8; ++q) l += pad(std::to_string(ids[q]), w);
+                extra.push_back(l);
+            }
+            const size_t ml = mainLine(lastMember);
+            appendAfter[ml].insert(appendAfter[ml].end(), extra.begin(), extra.end());
+            if (sd && sd->dialect.empty()) {
+                std::set<long long> all(kept.begin(), kept.end());
+                all.insert(ids.begin(), ids.end());
+                carry_.setMembers[{sd->type, sd->id}] = std::vector<long long>(all.begin(), all.end());
+            }
+        }
+
+        // ── 고친 줄 모으기 — 칸 고침(절점 하나) · 세트 줄(빼기 · 갈음 · 붙이기) ──
+        for (const auto& [ml, es] : fieldEdits) {
+            if (newContent.count(ml) || droppedLines.count(ml)) continue;   // 같은 줄을 세트 고침이 이미 다시 썼다(일어나지 않는다 — 칸 고침은 세트 밖 카드다)
+            const std::string& src = rawLines_[ml];
+            bool fixed = true;
+            for (const auto& e : es) fixed = fixed && e.col >= 0 && static_cast<int>(std::to_string(e.newV).size()) <= e.width;
+            std::string line = src;
+            if (fixed) {
+                for (const auto& e : es) {
+                    if (line.size() < static_cast<size_t>(e.col + e.width)) line.resize(static_cast<size_t>(e.col + e.width), ' ');
+                    line.replace(static_cast<size_t>(e.col), static_cast<size_t>(e.width), pad(std::to_string(e.newV), e.width));
+                }
+            } else {   // 쉼표 꼴 · 칸이 어긋난 줄 — 그 칸 폭으로 칸을 다시 잇는다(remapRefsToChildren 과 같은 꼴)
+                const int wd = es.front().width > 0 ? es.front().width : 10;
+                const bool comma = src.find(',') != std::string::npos;
+                const auto c = cardcut::cut(src, wd);
+                std::map<long long, long long> to;
+                for (const auto& e : es) to[e.oldV] = e.newV;
+                line.clear();
+                for (size_t q = 0; q < c.f.size(); ++q) {
+                    int v = 0;
+                    std::string t = c.f[q];
+                    if (cards::toInt(t, v) && to.count(v)) t = std::to_string(to.at(v));
+                    line += comma ? std::string(q ? "," : "") + deckscan::trim(t) : pad(deckscan::trim(t), wd);
+                }
+            }
+            newContent[ml] = line;
+        }
+        for (size_t ml : droppedLines) lineEdits[ml];   // 빈 목록 = 지움
+        for (const auto& [ml, l] : newContent) lineEdits[ml] = {l};
+        for (const auto& [ml, ls] : appendAfter) {
+            auto& v = lineEdits[ml];
+            if (v.empty() && !droppedLines.count(ml) && !newContent.count(ml)) v.push_back(rawLines_[ml]);
+            v.insert(v.end(), ls.begin(), ls.end());
+        }
+        carry_.rebound = !lineEdits.empty();
+    }
+
     // ── 거절 — 걸린 것이 하나라도 있으면 덱을 건드리지 않는다 ─────────────────────
     if (!P.empty()) {
         for (auto& pr : rep.parts) {
@@ -1832,12 +2622,25 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                std::to_string(j.h->nodeHi + shiftNode) + " · 요소 " + std::to_string(j.h->elemLo + shiftElem) + "~" +
                                std::to_string(j.h->elemHi + shiftElem));
     }
-    if (!dropLines.empty()) {
+    // *PART 짝 지우기 · geometric 이 다시 쓴 줄(⑨b — 세트 멤버 · 절점 칸)을 한 번에 — 둘은 겹치지 않는다(세트 · 참조 카드와 *PART 카드)
+    if (!dropLines.empty() || !lineEdits.empty()) {
         std::vector<std::string> kept;
-        kept.reserve(rawLines_.size() - dropLines.size());
-        for (size_t i = 0; i < rawLines_.size(); ++i)
-            if (!dropLines.count(i)) kept.push_back(std::move(rawLines_[i]));
+        kept.reserve(rawLines_.size() + 16);
+        for (size_t i = 0; i < rawLines_.size(); ++i) {
+            if (dropLines.count(i)) continue;
+            if (auto e = lineEdits.find(i); e != lineEdits.end()) {
+                kept.insert(kept.end(), e->second.begin(), e->second.end());
+                continue;
+            }
+            kept.push_back(std::move(rawLines_[i]));
+        }
         rawLines_.swap(kept);
+    }
+    if (!lineEdits.empty()) {
+        long long blocks = 0, members = 0;
+        for (const auto& e : rep.rebind) { ++blocks; members += e.after; }
+        infoMessages.push_back(tag + "rebind: geometric — 바꿔 넣은 PID 를 가리키던 블록 " + std::to_string(blocks) + " 개를 새 조각에 자리로 이었다(새 멤버 · 칸 " +
+                               std::to_string(members) + ")");
     }
     return true;
 }
@@ -1994,6 +2797,46 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
         if (it == out.parts.end() || it->second.sectionId != ap.secid || it->second.materialId != ap.mid)
             problem(pid, "verify", "새 파트의 *PART(SECID " + std::to_string(ap.secid) + " · MID " + std::to_string(ap.mid) + ")가 쓴 덱에 없다");
     }
+    // ⑥b geometric(DF-RL2) — 쓴 주 덱에 지운 절점 · 요소를 가리키는 칸이 남지 않았고(정본 NodeRefs · IdRefs), 다시 쓴 세트의 멤버가 기대와 같다
+    if (rep.policy.geometric && (!carry_.removedNodes.empty() || !carry_.removedElems.empty())) {
+        std::vector<std::string> outLines;
+        {
+            std::ifstream f(deckPath, std::ios::binary);
+            for (std::string l; std::getline(f, l);) {
+                if (!l.empty() && l.back() == '\r') l.pop_back();
+                outLines.push_back(std::move(l));
+            }
+        }
+        const int ofw = deckFieldWidth(outLines);
+        const auto nr = noderefs::find(outLines, ofw, [&](int v) { return carry_.removedNodes.count(v) && !carry_.insertedNodes.count(v); });
+        const auto ir = idrefs::find(outLines, ofw, [&](idrefs::Axis ax, int v) {
+            return ax == idrefs::Axis::Elem && carry_.removedElems.count(v) && !carry_.insertedElems.count(v);
+        });
+        if (!nr.refs.empty() || !ir.refs.empty()) {
+            const size_t first = !nr.refs.empty() ? nr.refs.front().line : ir.refs.front().line;
+            problem(0, "verify", "쓴 덱에 지운 절점 " + std::to_string(nr.refs.size()) + " · 요소 " + std::to_string(ir.refs.size()) +
+                                     " 칸을 가리키는 카드가 남았다(첫 줄 " + std::to_string(first + 1) + ") — 다시 잇기가 그 칸을 놓쳤다");
+        }
+        if (!carry_.setMembers.empty()) {
+            auto outSets = ct_parseSets(outLines);
+            for (const auto& [key, want] : carry_.setMembers) {
+                const SetMembers m = ct_setMembers(outSets, key.second, key.first);
+                std::vector<long long> got;
+                if (key.first == "SEGMENT") {
+                    std::set<std::array<long long, 4>> uniq;   // 같은 면은 한 번(정본 해석기와 같은 규칙)
+                    for (size_t k = 0; k + 3 < want.size(); k += 4) uniq.insert({want[k], want[k + 1], want[k + 2], want[k + 3]});
+                    std::set<std::array<long long, 4>> have;
+                    for (const auto& g : m.segments) have.insert({g[0], g[1], g[2], g[3]});
+                    if (m.resolved && have == uniq) continue;
+                } else {
+                    got.assign(m.ids.begin(), m.ids.end());
+                    if (m.resolved && got == want) continue;
+                }
+                problem(0, "verify", "쓴 덱의 *SET_" + key.first + " " + std::to_string(key.second) + " 멤버가 다시 잇기의 기대와 다르다" +
+                                         (m.resolved ? std::string() : " — " + m.why));
+            }
+        }
+    }
     if (P.size() != before) return finish();   // 대조가 틀린 덱의 품질은 재지 않는다
 
     // ⑦ 품질 관문 — 새로 뒤집힌 솔리드(야코비안 ≤ 0) · 법선이 뒤집힌 셸(모프)
@@ -2056,6 +2899,67 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
             problem(g.pid, "quality_inverted", "새로 뒤집힌 솔리드 " + std::to_string(fresh) + " 개(야코비안 ≤ 0) — 덱을 쓰지 않는다(답신 Q5)");
         if (flipped)
             problem(g.pid, "quality_flipped", "법선이 뒤집힌(또는 넓이가 0 이 된) 셸 " + std::to_string(flipped) + " 개 — 덱을 쓰지 않는다(답신 Q5)");
+    }
+    // ⑧ follow 이웃 관문(DF-RL2 · 사용자 결정 12-12 묻는 것 7) — 옮긴 나눔 절점을 쓰는, 움직이지 않는 PID 의 격자 요소마다 모서리 사면체 부피(셸은
+    //   법선)의 뒤 ÷ 앞 가장 작은 몫(계약 §2 min_ratio — StepForge check_elements 와 같은 셈). 몫 ≤ 0(뒤집힘)이면 거절한다. 꼴을 모르는 요소는
+    //   unchecked 로 센다. 이웃은 그 요소가 쓴 옮긴 절점의 주인 줄마다 센다
+    if (!carry_.follow.empty()) {
+        std::map<long long, size_t> entryOf;
+        for (const auto& f : carry_.follow) entryOf[f.pid] = f.entry;
+        auto corners = [](const Mesh& m, const Element& e, bool& shell, rebind::Solid& s, std::vector<Vector3D>& sh) {
+            shell = e.type == ElementType::QUAD4;
+            if (shell) {
+                std::vector<int> u;
+                for (size_t k = 0; k < 4; ++k)
+                    if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
+                for (int n : u) {
+                    const Node* nd = m.getNode(n);
+                    if (!nd) return false;
+                    sh.push_back(nd->position);
+                }
+                return sh.size() >= 3;
+            }
+            std::array<long long, 8> n8{};
+            for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
+            s.form = rebind::formOf(n8);
+            if (s.form == rebind::Form::Unknown) return false;
+            for (int sl : rebind::cornerSlots(s.form)) {
+                const Node* nd = m.getNode(static_cast<int>(n8[static_cast<size_t>(sl)]));
+                if (!nd) return false;
+                s.c.push_back(nd->position);
+            }
+            return true;
+        };
+        for (const auto& [eid, eb] : base.elements) {
+            if (carry_.movingPids.count(eb.partId)) continue;
+            std::set<long long> owners;
+            base.forEachElementNode(eb, [&](int n) {
+                auto it = carry_.movedPid.find(n);
+                if (it != carry_.movedPid.end() && entryOf.count(it->second)) owners.insert(it->second);
+            });
+            if (owners.empty()) continue;
+            const Element* ea = out.getElement(eid);
+            bool shB = false, shA = false;
+            rebind::Solid sb, sa;
+            std::vector<Vector3D> pb, pa;
+            double ratio = 0;
+            const bool okB = corners(base, eb, shB, sb, pb);
+            const bool okA = ea && corners(out, *ea, shA, sa, pa);
+            const bool measured = okB && okA && shB == shA && (shB ? rebind::shellRatio(pb, pa, ratio) : (sb.form == sa.form && rebind::solidRatio(sb, sa, ratio)));
+            for (long long o : owners) {
+                auto& e = rep.shared[entryOf.at(o)];
+                ++e.neighbours;
+                if (!measured) { ++e.unchecked; continue; }
+                if (!e.hasRatio || ratio < e.minRatio) { e.minRatio = ratio; e.hasRatio = true; }
+                if (ratio <= 0) ++e.inverted;
+            }
+        }
+        for (const auto& f : carry_.follow) {
+            const auto& e = rep.shared[f.entry];
+            if (e.inverted)
+                problem(f.pid, "quality_neighbour", "follow 로 옮긴 나눔 절점을 쓰는 이웃 요소 " + std::to_string(e.inverted) + " 개가 뒤집혔다(몫 ≤ 0 · 가장 작은 몫 " +
+                                                        num(e.minRatio) + ") — 덱을 쓰지 않는다(사용자 결정 12-12 묻는 것 7)");
+        }
     }
     return finish();
 }
