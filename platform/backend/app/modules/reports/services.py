@@ -1269,7 +1269,8 @@ def _contract_units(report: ImpactReport) -> tuple[tuple[float, float, str] | No
 
 async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion: str | None = None,
                             part_id: int | None = None, top: int = 20, case_key: str | None = None) -> dict:
-    """핫스팟 군집을 이월 계약 §9 꼴로 — |값| 큰 차례로 top 개. deck 은 리포트의 원본 K 파일 ref(허브가 StepForge 덱 등록으로 바꿔 넣는다)."""
+    """핫스팟 군집을 이월 계약 §9 꼴로 — 양 하나(von_mises 먼저 · 기준을 주면 그 양)의 |값| 큰 차례로 top 개. deck 은 리포트의 원본 K 파일
+    ref(허브가 StepForge 덱 등록으로 바꿔 넣는다)."""
     data, _kind = await _load_detail_data(db, report)
     got = await asyncio.to_thread(parser.hotspot_clusters, data, criterion=criterion, part_id=part_id, top=0,
                                   order="stress_max", case_key=case_key)
@@ -1278,12 +1279,19 @@ async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion
     units, unit_why = _contract_units(report)
     base = report.external_job_key or f"report:{report.id}"
     sphere = report.kind == "sphere" or got.get("kind") == "sphere"
+    # 양 하나만 — pyKooCAE(StudyKpi.hotspots)처럼 von_mises 먼저, 없으면 첫 양(차례는 이름순). 기준을 주면 그 양(검토 D11 — 실제 sphere 고정본에서
+    # x_tension · max_shear 가 |값| 차례로 섞여 단위가 다른 줄이 한 목록이 됐다)
+    quantities = sorted({_CONTRACT_QUANTITY.get(c.get("criterion"), c.get("criterion")) for c in got.get("clusters") or []
+                         if c.get("criterion") and c.get("stress_max") is not None})
+    chosen = "von_mises" if "von_mises" in quantities else (quantities[0] if quantities else None)
     rows = []
     for c in got.get("clusters") or []:
         value = c.get("stress_max")
         if value is None:
             continue
         q = _CONTRACT_QUANTITY.get(c.get("criterion"), c.get("criterion"))
+        if q != chosen:
+            continue
         why = []
         center = c.get("center")
         xyz = ([float(f"{float(x) * units[0]:.9g}") for x in center]
@@ -1306,8 +1314,8 @@ async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion
                      "run": f"{base}/{c['case_key']}" if sphere and c.get("case_key") else base,
                      "reason": " · ".join(why)})
     # 차례는 군집 읽기가 이미 |값| 큰 차례다(order="stress_max" — 절대값)
-    out = {"view": "contract", "kind": report.kind, "available": bool(got.get("available")), "hotspots": rows[:top],
-           "total": len(rows), "truncated": len(rows) > top}
+    out = {"view": "contract", "kind": report.kind, "available": bool(got.get("available")), "quantity": chosen, "quantities": quantities,
+           "hotspots": rows[:top], "total": len(rows), "truncated": len(rows) > top}
     if not got.get("available"):
         out["note"] = got.get("note")
     return out

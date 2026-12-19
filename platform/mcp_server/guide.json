@@ -91,7 +91,7 @@
         "deck_variants",
         "promote_variant"
       ],
-      "note": "이월 묶음은 게이트웨이가 세션에 옮겨 둔 파일을 id 로 가리킵니다(바이트는 대화를 거치지 않습니다). 같은 열쇠 · 같은 값 지문이면 새로 짓지 않습니다. 파생 결과는 session_lineage(view=summary · refusals), 후보 덱은 파일 종류 variant 이고 고른 것만 promote_variant 로 모델이 됩니다."
+      "note": "이월 묶음은 게이트웨이가 세션에 옮겨 둔 파일을 id 로 가리킵니다(바이트는 대화를 거치지 않습니다). 같은 열쇠 · 같은 일괄의 같은 값 지문이면 새로 짓지 않습니다. 파생 결과는 session_lineage(view=summary · refusals), 후보 덱은 파일 종류 variant 이고 고른 것만 promote_variant 로 모델이 됩니다."
     },
     {
       "key": "auto_pipeline",

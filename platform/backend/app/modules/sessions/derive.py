@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import ulid
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 
 from app.config import settings
 from app.models import Job, Session, SessionFile, User
@@ -57,6 +57,8 @@ LINE_MAX = 120                            # 결정 8 — 거절 한 줄
 ANCESTORS_MAX = 5                         # 계보 응답의 앞 세션 줄(가까운 것부터) — 더 먼 것은 다섯째의 계보로 이어 읽는다
 REPORT_READ_MAX = 64 * 1024 * 1024        # 적용 보고 JSON 을 읽는 상한(넘으면 요약 없이 그렇다고 말한다)
 _COPY_CHUNK = 1 << 20
+CURSOR_MAX = 1_000_000                    # 쪽 커서 상한 — 넘으면 400(SQL OFFSET 에 큰 수가 닿아 500 이던 것 · 검토 D7)
+COPY_ROOM = 8                             # 요약 다시 접기의 여유 글자
 JOB_STATE = {"queued": "queued", "running": "running", "succeeded": "done", "failed": "failed", "canceled": "failed"}
 
 
@@ -101,6 +103,16 @@ def read_plan(raw: bytes) -> dict:
     deck = plan.get("deck")
     if not isinstance(deck, dict) or not isinstance(deck.get("sha256"), str) or not deck["sha256"]:
         raise DeriveError(400, "plan_unreadable", "plan.json 에 deck.sha256 이 없습니다 — 어느 덱의 계획인지 알 수 없습니다")
+    np = new_project_of(plan)
+    if np is not None:
+        # 새 판 과제 id 는 linked_cad · derived_from 에 그대로 실린다 — 세션 칸과 같은 꼴로 본다(검토 D4 — 3000 자가 128 상한 밖으로 들어갔다)
+        from pydantic import ValidationError
+
+        from app.modules.sessions.schemas import LinkedCad
+        try:
+            LinkedCad(project_id=np)
+        except ValidationError:
+            raise DeriveError(400, "plan_unreadable", "plan.json 의 cad.new.project_id 가 과제 id 꼴(1 ~ 128 자)이 아닙니다") from None
     return plan
 
 
@@ -280,9 +292,16 @@ def job_view(job: Job | None) -> dict | None:
 
 # ── 파생 ────────────────────────────────────────────────────────────────
 
+def _linked(s: Session | None) -> bool:
+    cad = s.linked_cad if s is not None and isinstance(s.linked_cad, dict) else {}
+    return bool(cad.get("project_id"))
+
+
 async def may_derive(db, user: User, prior: Session | None) -> bool:
-    """앞 세션 주인 · 서비스 계정(KOORM_AUTO_SERVICE_EMAILS)만 — 주인은 늘 앞 세션 주인이다(결정 6)."""
-    return prior is not None and (prior.user_id == user.id or auto_svc.is_service(user))
+    """앞 세션 주인, 또는 서비스 계정(KOORM_AUTO_SERVICE_EMAILS)이고 앞 세션이 StepForge 에 묶였을 때만 — 주인은 늘 앞 세션 주인이다(결정 6).
+    사용자 결정 12-19 검토 D2 「서비스 계정의 파생은 앞 세션이 StepForge 에 묶인 세션(linked_cad.project_id 가 있는 세션)일 때만 받고 아니면 404」
+    — 묶이지 않은 남의 비공개 세션 덱을 파생 사본으로 받아 가던 길을 막는다(자동 사슬의 앞 세션은 묶여 있다)."""
+    return prior is not None and (prior.user_id == user.id or (auto_svc.is_service(user) and _linked(prior)))
 
 
 async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Part], *, linked_cad: dict | None = None,
@@ -313,14 +332,21 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         # 인클루드 덱 — 닫힘을 그대로 복사해 적용하고(산출은 덱 폴더 · *INCLUDE 줄 그대로) 적용 뒤 펼침 잡이 한 파일로 펼친다(결정 6 ·
         # 묶음 B (나) — after_job_session)
         deck, incs = await find_deck(db, prior, plan)
+        if int(plan.get("version") or 0) == 1 and (deck.meta or {}).get("includes"):
+            # 판 1 계획은 인클루드 덱을 받지 않는다(바이너리 deck_include) — 세션을 짓기 전에 같은 낱말로 말한다(검토 D13)
+            raise DeriveError(422, "deck_include", "판 1 계획은 *INCLUDE 가 있는 덱에 적용할 수 없습니다 — 판 2 계획(deck.includes)으로 다시 지으십시오")
         out_name, report_name = output_names(deck.filename, pk)
         args = {"model": deck.filename, "plan": f"{KIND}/{pk}/{PLAN_NAME}", "output": out_name, "report": report_name, **raw_opts}
         errs = catalog.validate_args(APPLY_OP, args)
         if errs:
             raise DeriveError(422, "bad_args", "적용 잡 인자 검증 실패: " + "; ".join(errs))
-        # ④ 동반 파일
+        # ④ 동반 파일 · 앞 세션 덱 닫힘 복사 — 잠금 트랜잭션 앞에서(긴 IO 동안 트랜잭션 · 잠금을 쥐지 않는다 · 검토 D8)
         await db.commit()
         staged = await asyncio.to_thread(stage_bundle, plan, parts, bundle_dir)
+        for f in [deck, *incs]:
+            dest = storage.resolve_within(sess_dir, f.filename)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.copy2, storage.abs_path(f.rel_path), dest)
         # ⑤ 같은 열쇠 — 짧은 트랜잭션 안에서 잠그고 본다(두 요청이 같은 열쇠로 둘을 짓지 않게)
         await db.commit()
         lock = int.from_bytes(hashlib.sha256(f"derive:{prior_sid}:{plan_sha}:{json.dumps(opts, sort_keys=True)}".encode())
@@ -347,9 +373,6 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         db.add(row)
         await db.flush()
         for f in [deck, *incs]:
-            dest = storage.resolve_within(sess_dir, f.filename)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copy2, storage.abs_path(f.rel_path), dest)
             db.add(SessionFile(session_id=sid, filename=f.filename, rel_path=f"{row.storage_path}/{f.filename}", kind=KIND,
                                size_bytes=f.size_bytes, sha256=f.sha256, meta=f.meta))
         db.add(SessionFile(session_id=sid, filename=f"{KIND}/{pk}/{PLAN_NAME}", rel_path=f"{row.storage_path}/{KIND}/{pk}/{PLAN_NAME}",
@@ -544,7 +567,7 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
     if added:
         counts["add"] = len(added)
     if report is None:
-        return {"plan_key": plan_key, "counts": counts, "report": None, "truncated": False, "next_cursor": None}
+        return _trim({"plan_key": plan_key, "counts": counts, "report": None, "truncated": False, "next_cursor": None}, budget)
     parts = report.get("parts") if isinstance(report.get("parts"), list) else []
     rep_added = report.get("added") if isinstance(report.get("added"), list) else []
     results = _counts([*parts, *rep_added], "result")
@@ -571,15 +594,25 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
         ratios = [e["min_ratio"] for e in sh if isinstance(e.get("min_ratio"), (int, float))]
         out["shared"] = {"count": len(sh), "unchecked": sum(int(e.get("unchecked") or 0) for e in sh),
                          "min_ratio": min(ratios) if ratios else None}
-    # 1,500 자 지키기 — 경고 낱말부터, 그다음 거절 낱말을 적은 것부터 던다(줄 목록은 view="refusals"). 그래도 넘으면 덧붙인 칸을 던다
+    return _trim(out, budget)
+
+
+def _trim(out: dict, budget: int) -> dict:
+    """budget 자 지키기 — 경고 낱말부터, 그다음 거절 낱말을 적은 것부터 던다(줄 목록은 view="refusals"). 그래도 넘으면 덧붙인 칸, 그다음
+    계획 줄 · 결과 낱말(남이 지은 계획이라 낱말이 많을 수 있다 — 검토 D3)을 적은 것부터 던다."""
     for key in ("warnings", "refusals"):
-        while text_len(out) > budget and out[key]:
+        while text_len(out) > budget and out.get(key):
             last = list(out[key])[-1]
             out[key] = {k: v for k, v in out[key].items() if k != last}
             out["truncated"] = True
     for key in ("shared", "rebind", "policy", "shift"):
         if text_len(out) > budget and key in out:
             out.pop(key)
+            out["truncated"] = True
+    for key in ("results", "counts"):
+        while text_len(out) > budget and out.get(key):
+            least = min(out[key], key=lambda k: (out[key][k], k))
+            out[key] = {k: v for k, v in out[key].items() if k != least}
             out["truncated"] = True
     return out
 
@@ -605,7 +638,7 @@ def _decode_cursor(cursor: str | None) -> int:
         return 0
     try:
         n = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))["o"]
-        if not isinstance(n, int) or n < 0:
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0 or n > CURSOR_MAX:
             raise ValueError
         return n
     except Exception:  # noqa: BLE001 — 남이 준 글이다
@@ -632,9 +665,10 @@ async def _session_json(db, s: Session, filename: str | None) -> dict | None:
 # ── 계보 읽기 ────────────────────────────────────────────────────────────
 
 async def _viewable(db, user: User, s: Session | None) -> bool:
+    """계보 읽기 — 내 것 · 공개 범위로 보이는 세션, 서비스 계정은 더해 StepForge 에 묶인 세션(검토 D9 — 파생과 같은 범위)."""
     if s is None:
         return False
-    if s.user_id == user.id or auto_svc.is_service(user):
+    if s.user_id == user.id or (auto_svc.is_service(user) and _linked(s)):
         return True
     owner = await db.get(User, s.user_id)
     return vis.can_view(user, s, owner)
@@ -666,6 +700,7 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     s = await db.get(Session, session_id)
     if not await _viewable(db, user, s):
         raise DeriveError(404, "not_found", "세션을 찾을 수 없습니다.")
+    _decode_cursor(cursor)                           # 어느 보기든 틀린 · 너무 큰 커서는 400(검토 D7)
     await after_job_session(db, s)
     d = s.derived_from if isinstance(s.derived_from, dict) else None
     out: dict = {"session_id": s.id, "derived_from": d, "view": view}
@@ -682,8 +717,8 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
         cur = pd or None
     out["ancestors"] = anc
     kids_q = select(Session).where(Session.derived_from["session_id"].astext == s.id)
-    if not auto_svc.is_service(user):
-        kids_q = kids_q.where(vis.visible_filter(user))
+    linked_expr = func.coalesce(Session.linked_cad["project_id"].astext, "") != ""
+    kids_q = kids_q.where(or_(vis.visible_filter(user), linked_expr) if auto_svc.is_service(user) else vis.visible_filter(user))
     out["children_total"] = (await db.execute(select(func.count()).select_from(kids_q.subquery()))).scalar_one()
     if d is not None:
         out["head_session_id"] = await head_of(db, d.get("session_id"), d.get("step_forge_project"))
@@ -715,8 +750,34 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
         out["refusals"] = refusal_page(report, cursor)
         return out
     plan = await _session_json(db, s, f"{KIND}/{d.get('plan_key')}/{PLAN_NAME}")
-    # 응답 전체가 1,500 자 안 — 요약 밖 칸이 쓴 자리를 빼고 남은 자리를 요약에 준다(MCP text 블록 그대로 잰다 · 계약 §11)
-    out["summary"] = None
-    room = SUMMARY_MAX - text_len(out) + len("null")
-    out["summary"] = summarize(report, plan, plan_key=str(d.get("plan_key")), budget=room)
+    _fit_summary(out, lambda budget: summarize(report, plan, plan_key=str(d.get("plan_key")), budget=budget))
     return out
+
+
+def _fit_summary(out: dict, build) -> None:
+    """응답 전체(MCP text 블록 — 요약은 한 단 안이라 줄마다 들여쓰기가 더 붙는다)로 1,500 자를 잰다(계약 §11). 넘치면 예산을 줄여 다시 접고,
+    그래도 넘치면 앞 세션 줄을 id 만으로 · 가까운 것만 남기며 truncated 를 단다(검토 D3 — 앞 세션 다섯이면 1,790 자였고, 요약 몫이 들여쓰기를
+    안 세어 truncated false 로 1,584 자가 나갔다)."""
+    def fit() -> bool:
+        out["summary"] = None
+        room = SUMMARY_MAX - text_len(out) + len("null")
+        for _ in range(8):
+            out["summary"] = build(max(room, 0))
+            over = text_len(out) - SUMMARY_MAX
+            if over <= 0:
+                return True
+            room -= over + COPY_ROOM
+        return False
+
+    folded = lambda: bool((out["summary"] or {}).get("refusals"))
+    full = build(SUMMARY_MAX * 100)                  # 자리가 넉넉할 때의 꼴 — 접기를 비웠는지 견주려고
+    if fit() and (folded() or not full.get("refusals")):
+        return
+    # 거절 낱말을 다 덜어야 들어가거나 그래도 넘으면 — 앞 세션 줄을 id 만으로 줄이고 다시 접는다(줄은 그 세션의 계보로 이어 읽는다)
+    if out.get("ancestors") and isinstance(out["ancestors"][0], dict):
+        out["ancestors"] = [a.get("session_id") for a in out["ancestors"]]
+    ok = fit()
+    while not ok and len(out.get("ancestors") or []) > 1:
+        out["ancestors"].pop()
+        ok = fit()
+    out["summary"]["truncated"] = True

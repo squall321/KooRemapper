@@ -163,7 +163,7 @@ async def test_promote_builds_one_child_session_per_fingerprint(db):
             assert (child.user_id, child.visibility, child.task_key, child.dev_rev) == (u.id, "department", "과제-vp", "dv1")
             d = child.derived_from
             assert (d["session_id"], d["plan_key"], d["step_forge_project"], d["state"], d["by"]) == (base.id, FP, "p-base", "final", u.email)
-            assert child.linked_cad is None
+            assert child.linked_cad == {"project_id": "p-base", "revision": "r1"}      # 기준 세션의 연결을 물려받는다(검토 D1)
         cf = await _files(got["session_id"])
         assert list(cf) == [f"{FP}.k"] and cf[f"{FP}.k"].kind == "input" and cf[f"{FP}.k"].sha256 == fs[vname].sha256
         assert storage.abs_path(cf[f"{FP}.k"].rel_path).read_bytes() == DECK + b"$ v\n"
@@ -209,12 +209,13 @@ async def test_candidates_come_from_the_upload_meta_in_pages_of_twenty(db):
         assert r.status_code == 200, r.text
         got = r.json()["data"]
         rows = got["items"]
+        # 묶음(TIED) 접촉은 마찰 후보가 아니다(검토 D12)
         assert [(x["param"], x["target"]) for x in rows] == [
-            ("shell_t", "pid:1"), ("friction", "contact:id:7"), ("friction", "contact:title:glue"), ("mat", "pid:1"), ("mat", "pid:2"),
+            ("shell_t", "pid:1"), ("friction", "contact:id:7"), ("mat", "pid:1"), ("mat", "pid:2"),
             ("move", "pid:1"), ("move", "pid:2"), ("add_mass", "pid:1"), ("add_mass", "pid:2")]
         assert rows[0] == {"name": "shell_t_pid_1", "kind": "deck_param", "target": "pid:1", "param": "shell_t", "unit": None, "baseline": 0.8,
                            "title": "CASE"}
-        assert (rows[1]["baseline"], rows[1]["unit"], rows[3]["baseline"], rows[4]["baseline"]) == (0.2, "-", "AL6061", "*MAT_RIGID")
+        assert (rows[1]["baseline"], rows[1]["unit"], rows[2]["baseline"], rows[3]["baseline"]) == (0.2, "-", "AL6061", "*MAT_RIGID")
         assert all(len(x["name"]) <= 40 and x["name"] == x["name"].lower() for x in rows) and got["next_cursor"] is None
         # 쪽 — 8 파트 × (shell_t · mat · move · add_mass) = 32 줄 → 20 + 12
         p1 = (await _call(u, "GET", f"/sessions/{s.id}/files/{fs['b.k'].id}/variant-candidates")).json()["data"]
@@ -224,6 +225,13 @@ async def test_candidates_come_from_the_upload_meta_in_pages_of_twenty(db):
         assert (await _call(u, "GET", f"/sessions/{s.id}/files/{fs['c.k'].id}/variant-candidates")).json()["data"]["error"] == "no_modelmeta"
         assert (await _call(other, "GET", f"/sessions/{s.id}/files/{fs['a.k'].id}/variant-candidates")).status_code == 404
         assert (await _call(u, "GET", f"/sessions/{s.id}/files/{fs['b.k'].id}/variant-candidates", params={"cursor": "x"})).status_code == 400
+        huge = V._cursor(10 ** 19)                       # 커서 상한(검토 D7 — SQL OFFSET 에 닿으면 500 이던 꼴)
+        assert (await _call(u, "GET", f"/sessions/{s.id}/files/{fs['b.k'].id}/variant-candidates", params={"cursor": huge})).status_code == 400
+        # 이름 겹침 풀기 — 제목이 같은 꼴로 줄어드는 접촉 둘
+        clash = {"parts": [], "connectivity": {"contact_edges": [{"type": "AUTOMATIC", "title": "case-boss", "fs": 0.1, "cid": None},
+                                                                  {"type": "AUTOMATIC", "title": "case boss", "fs": 0.2, "cid": None}]}}
+        names = [r["name"] for r in V.candidate_rows(clash)]
+        assert names == ["friction_case_boss", "friction_case_boss_2"], names
     finally:
         await _drop([u, other])
 
@@ -259,5 +267,53 @@ async def test_an_include_candidate_is_flattened_into_the_child_input_deck(db):
         assert cf[f"{FP}_flat.k"].kind == "input" and cf[f"{FP}.k"].kind == "carryover"
         flat = storage.abs_path(cf[f"{FP}_flat.k"].rel_path).read_bytes()
         assert b"*INCLUDE" not in flat and b"       2       1.0" in flat
+    finally:
+        await _drop([u])
+
+
+async def test_promote_matches_batch_and_fingerprint_and_inherits_the_cad_link(db):
+    """같은 일괄 열쇠 · 같은 값 지문(결국 같은 덱 sha256)일 때만 처음 자식 세션 · 자식은 기준 세션의 linked_cad 를 물려받는다(검토 D1) ·
+    다른 세션의 파일 id 로는 못 올린다(V2)."""
+    u = await _user(db)
+    try:
+        a, b = f"variants/aaaaaaaaaaaa/{FP}.k", f"variants/bbbbbbbbbbbb/{FP}.k"
+        base = await _session(db, u, [("base.k", DECK, "input", None), (a, DECK + b"$ a\n", "variant", {"includes": []}),
+                                      (b, DECK + b"$ b\n", "variant", {"includes": []})])
+        other = await _session(db, u, [(f"variants/cccccccccccc/{FP}.k", DECK, "variant", {"includes": []})])
+        fs = await _files(base.id)
+        ra = (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[a].id}/promote")).json()["data"]
+        rb = (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[b].id}/promote")).json()["data"]
+        assert ra["created"] is True and rb["created"] is True and ra["session_id"] != rb["session_id"], (ra, rb)
+        again = await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[a].id}/promote")
+        assert again.status_code == 200 and again.json()["data"]["session_id"] == ra["session_id"]
+        async with SessionLocal() as db2:
+            child = await db2.get(Session, ra["session_id"])
+            assert child.linked_cad == {"project_id": "p-base", "revision": "r1"}
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == ra["session_id"]]
+        assert items[0]["links"] == {"step_forge": "p-base"}
+        ofs = await _files(other.id)
+        r = await _call(u, "POST", f"/sessions/{base.id}/variants/{ofs[f'variants/cccccccccccc/{FP}.k'].id}/promote")
+        assert r.status_code == 404, r.text
+    finally:
+        await _drop([u])
+
+
+async def test_submit_takes_a_lock_and_refuses_more_than_20_gb_of_candidate_decks(db, monkeypatch):
+    """같은 본문 둘이 한꺼번에 — generated 행이 겹치지 않고 다음 제출도 산다(검토 D5) · 덱 크기 × 후보 수가 20 GB 를 넘으면 413(후보 1,000 상한은 그대로)."""
+    u = await _user(db)
+    try:
+        monkeypatch.setattr(V.catalog, "validate_args", lambda op, args: [])
+        s = await _session(db, u, [("base.k", DECK, "input", {"includes": []})])
+        r1, r2 = await asyncio.gather(_call(u, "POST", f"/sessions/{s.id}/variants", json=BODY),
+                                      _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY))
+        assert (r1.status_code, r2.status_code) == (201, 201), (r1.text, r2.text)
+        assert len([k for k in await _files(s.id) if k.startswith("variants/_in/")]) == 2
+        assert (await _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY)).status_code == 201
+        async with SessionLocal() as db2:
+            row = (await db2.execute(select(SessionFile).where(SessionFile.session_id == s.id, SessionFile.filename == "base.k"))).scalar_one()
+            row.size_bytes = 30 * 1024 ** 3 // 2
+            await db2.commit()
+        big = await _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY)          # 15 GB × 후보 둘 = 30 GB
+        assert big.status_code == 413 and big.json()["data"]["error"] == "too_large" and big.json()["data"]["total_limit"] == 20 * 1024 ** 3
     finally:
         await _drop([u])

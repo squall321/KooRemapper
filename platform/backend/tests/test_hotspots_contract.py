@@ -81,27 +81,28 @@ def _feed(monkeypatch, data, kind):
     monkeypatch.setattr(svc, "_load_detail_data", fake)
 
 
-async def test_sphere_clusters_become_contract_rows_with_units_and_no_element(db, monkeypatch):
+async def test_sphere_clusters_become_contract_rows_of_one_quantity_with_units_and_no_element(db, monkeypatch):
+    """양 하나만 — von_mises 먼저(검토 D11 · pyKooCAE 와 같다), 기준을 주면 그 양. 단위 · 차례 · 요소 없음 · 덱 ref."""
     u, s, r, kf = await _mk(db, kind="sphere", unit_system={"id": "ton-mm-s", "detected": True})
     try:
         _feed(monkeypatch, _sphere_data(), "sphere")
         got = await svc.hotspots_contract(db, r, top=20)
-        assert got["view"] == "contract" and got["available"] is True and got["total"] == 4 and got["truncated"] is False
+        assert got["view"] == "contract" and got["available"] is True and got["total"] == 2 and got["truncated"] is False
+        assert got["quantity"] == "von_mises" and got["quantities"] == ["eff_plastic_strain", "min_principal", "von_mises"]
         rows = got["hotspots"]
         assert all(set(x) == KEYS for x in rows), rows[0]
-        assert [x["value"] for x in rows] == [-300.0, 100.0, 80.0, 0.12], "|값| 큰 차례"
-        vm = rows[1]
+        assert [x["value"] for x in rows] == [100.0, 80.0] and {x["quantity"] for x in rows} == {"von_mises"}
+        vm = rows[0]
         assert vm["deck"] == {"session_id": s.id, "file_id": kf.id, "sha256": "c" * 64}
-        assert (vm["pid"], vm["elem"], vm["xyz_mm"], vm["frame"], vm["quantity"], vm["unit"]) == (1, None, [1.0, 2.0, 3.0], "initial",
-                                                                                                 "von_mises", "MPa")
+        assert (vm["pid"], vm["elem"], vm["xyz_mm"], vm["frame"], vm["unit"]) == (1, None, [1.0, 2.0, 3.0], "initial", "MPa")
         assert vm["time_ms"] == 1.2 and vm["run"] == f"{r.external_job_key}/Run_A"
         assert "요소 번호 없음" in vm["reason"] and "결과 틀" in vm["reason"]
-        eps = rows[3]
-        assert eps["quantity"] == "eff_plastic_strain" and eps["unit"] == "-" and eps["time_ms"] is None
-        assert (await svc.hotspots_contract(db, r, top=2))["truncated"] is True
-        assert len((await svc.hotspots_contract(db, r, top=2))["hotspots"]) == 2
-        only = await svc.hotspots_contract(db, r, criterion="von_mises")
-        assert {x["quantity"] for x in only["hotspots"]} == {"von_mises"} and only["total"] == 2
+        t1 = await svc.hotspots_contract(db, r, top=1)
+        assert t1["truncated"] is True and len(t1["hotspots"]) == 1 and t1["total"] == 2
+        mp = await svc.hotspots_contract(db, r, criterion="min_principal")
+        assert mp["quantity"] == "min_principal" and [x["value"] for x in mp["hotspots"]] == [-300.0] and mp["hotspots"][0]["time_ms"] == 0.05
+        eps = await svc.hotspots_contract(db, r, criterion="plastic_strain")
+        assert eps["quantity"] == "eff_plastic_strain" and eps["hotspots"][0]["unit"] == "-" and eps["hotspots"][0]["time_ms"] is None
     finally:
         await _drop(db, u, s)
 
@@ -114,7 +115,9 @@ async def test_unknown_units_leave_place_and_time_null_with_a_reason(db, monkeyp
         _feed(monkeypatch, _sphere_data(), "sphere")
         rows = (await svc.hotspots_contract(db, r))["hotspots"]
         assert all(x["xyz_mm"] is None and x["time_ms"] is None and why in x["reason"] for x in rows), rows[0]
-        assert rows[1]["unit"] is None and rows[3]["unit"] == "-"
+        assert rows[0]["unit"] is None
+        eps = (await svc.hotspots_contract(db, r, criterion="plastic_strain"))["hotspots"]
+        assert eps[0]["unit"] == "-"
     finally:
         await _drop(db, u, s)
 
@@ -123,7 +126,7 @@ async def test_si_meters_and_seconds_become_mm_and_ms(db, monkeypatch):
     u, s, r, _ = await _mk(db, kind="sphere", unit_system={"id": "SI", "detected": True})
     try:
         _feed(monkeypatch, _sphere_data(), "sphere")
-        vm = (await svc.hotspots_contract(db, r))["hotspots"][1]
+        vm = (await svc.hotspots_contract(db, r))["hotspots"][0]
         assert vm["xyz_mm"] == [1000.0, 2000.0, 3000.0] and vm["time_ms"] == 1.2 and vm["unit"] == "Pa"
     finally:
         await _drop(db, u, s)
@@ -159,9 +162,13 @@ async def test_real_sphere_fixture_rows_are_contract_shaped(db, monkeypatch):
     try:
         _feed(monkeypatch, raw, "sphere")
         got = await svc.hotspots_contract(db, r, top=500)
-        assert got["total"] == 58 and all(set(x) == KEYS and x["elem"] is None for x in got["hotspots"]), got["total"]
+        clusters = [c for c in P.hotspot_clusters(raw, top=0)["clusters"] if c.get("stress_max") is not None]
+        q = got["quantity"]
+        assert q == ("von_mises" if "von_mises" in got["quantities"] else got["quantities"][0])
+        assert got["total"] == sum(1 for c in clusters if svc._CONTRACT_QUANTITY.get(c["criterion"], c["criterion"]) == q) > 0
+        assert all(set(x) == KEYS and x["elem"] is None and x["quantity"] == q for x in got["hotspots"]), got["total"]
         vals = [abs(x["value"]) for x in got["hotspots"]]
-        assert vals == sorted(vals, reverse=True)
+        assert vals == sorted(vals, reverse=True) and len(got["quantities"]) > 1, got["quantities"]
     finally:
         await _drop(db, u, s)
 
@@ -173,9 +180,11 @@ async def test_real_deep_fixture_rows_keep_the_peak_elements(db, monkeypatch):
     try:
         _feed(monkeypatch, raw, "deep")
         got = await svc.hotspots_contract(db, r, top=500)
-        clusters = P.hotspot_clusters(raw, top=0)["clusters"]
-        assert got["total"] == sum(1 for c in clusters if c.get("stress_max") is not None)
-        assert {x["elem"] for x in got["hotspots"]} == {c["peak_element_id"] for c in clusters if c.get("stress_max") is not None}
+        q = got["quantity"]
+        clusters = [c for c in P.hotspot_clusters(raw, top=0)["clusters"] if c.get("stress_max") is not None
+                    and svc._CONTRACT_QUANTITY.get(c["criterion"], c["criterion"]) == q]
+        assert q == "von_mises" and got["total"] == len(clusters) > 0
+        assert {x["elem"] for x in got["hotspots"]} == {c["peak_element_id"] for c in clusters}
         assert all(x["xyz_mm"] is None and "단위계 기록이 없습니다" in x["reason"] for x in got["hotspots"])
     finally:
         await _drop(db, u, s)

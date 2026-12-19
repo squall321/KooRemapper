@@ -665,7 +665,8 @@ async def derive_session_from_carryover(
     결과 요약 · 거절 줄은 session_lineage(view=summary · refusals). 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)로 다시 부르면 새로 짓지 않고
     그 세션을 돌려준다(created false — 실패한 파생도 그대로, 다시 지으려면 그 세션을 지운다).
 
-    한도 — 앞 세션 주인 · 게이트웨이 서비스 계정만. 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large). 앞 세션에 계획의 덱이 없으면
+    한도 — 앞 세션 주인, 게이트웨이 서비스 계정은 StepForge 에 묶인 앞 세션만(아니면 404). 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large).
+    판 1 계획을 인클루드 덱에 주면 deck_include. 앞 세션에 계획의 덱이 없으면
     deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch. 인클루드 덱은 닫힘째 적용한 뒤 펼침 잡(strip flatten_includes)이 한 파일로
     펼쳐 그 덱이 입력 덱이 된다(job 이 펼침 잡을 가리킨다 · 펼칠 수 없으면 failed)."""
     body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
@@ -681,7 +682,7 @@ VARIANT_CANDIDATES_MAX = 1000
 VARIANT_BASES_MAX = 100
 VARIANT_PARAMS = ("shell_t", "mat", "move", "rotate", "gap", "friction", "add_mass", "op")   # deck_param 의 param 낱말(deck_variants)
 PromoteVariantOut = _shape("PromoteVariantOut", {
-    "session_id": "자식 세션 id(같은 값 지문이면 처음 올린 세션).",
+    "session_id": "자식 세션 id(같은 일괄 열쇠 · 같은 값 지문이면 처음 올린 세션).",
     "created": "새로 지었으면 true, 이미 올린 값 지문이면 false.",
     "fingerprint": "후보의 값 지문 12 자(자식 세션 derived_from.plan_key 와 같다).",
 })
@@ -720,7 +721,8 @@ async def deck_variants(
     짓지 않는다(existing).
 
     한도 — 세션 주인만. 변수 · 후보는 서버가 variants/_in/<본문 지문>/ 에 generated 파일로 둔다(입력 지문은 그대로). 후보 하나라도 거절이면 잡은
-    failed(rc 1)지만 지은 덱은 남는다 — 보고의 후보 상태(built · existing · refused)와 까닭을 본다. 메시 번호가 바뀌는 op 은 변수로 받지 않는다."""
+    failed(rc 1)지만 지은 덱은 남는다 — 보고의 후보 상태(built · existing · refused)와 까닭을 본다. 메시 번호가 바뀌는 op 은 변수로 받지 않는다.
+    기준 덱 크기 × 후보 수가 20 GB 를 넘으면 too_large(후보를 나눠 낸다)."""
     return await _post(ctx, f"/sessions/{_seg(session_id)}/variants",
                        {"model": model, "variables": variables, "candidates": candidates, "bases": list(bases)})
 
@@ -735,9 +737,11 @@ async def promote_variant(
     """일괄 덱 후보 하나를 자식 세션(해석 모델)으로 올린다 — 고른 후보만 모델이 된다.
 
     언제 — deck_variants 가 지은 후보 가운데 해석 · 자동 파이프라인에 넣을 것을 골랐을 때. 자식 세션은 기준 세션의 주인 · 보이기 · 과제 ·
-    개발 단계를 물려받고 후보 덱 하나가 입력 덱이며, 계보(derived_from)는 기준 세션 · 값 지문이다 — auto_changes 에 한 줄이 선다.
+    개발 단계 · 연결 CAD(linked_cad)를 물려받고 후보 덱 하나가 입력 덱이며, 계보(derived_from)는 기준 세션 · 값 지문이다 — auto_changes 에
+    한 줄이 선다(links.step_forge 포함).
 
-    돌려주는 것 — session_id · created · fingerprint. 같은 값 지문을 다시 올리면 처음 자식 세션(created false).
+    돌려주는 것 — session_id · created · fingerprint. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false) —
+    다른 일괄의 같은 값 지문은 새 자식이다.
 
     한도 — 기준 세션 주인만. variant 가 아닌 파일은 404. 인클루드가 남은 후보 덱은 기준 세션의 그 인클루드를 함께 두고 펼침 잡이 끝나면
     펼친 덱이 입력 덱이다(없는 인클루드는 include_not_found)."""
@@ -757,7 +761,7 @@ async def variant_candidates(
     언제 — deck_variants 의 variables 를 지을 때. 줄은 계약 꼴 변수의 앞 칸이라 bounds(또는 mat 의 choices · move 의 direction 같은 꼴별 칸)만
     더하면 된다.
 
-    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40}), kind(deck_param), target, param(shell_t · friction · mat · move · add_mass), unit, baseline(지금
+    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40} · 겹치면 _2), kind(deck_param), target, param(shell_t · friction(묶음 TIED 접촉은 빼고) · mat · move · add_mass), unit, baseline(지금
     값 — 셸 두께 · 마찰 FS · 재질 이름 · 옮김 0 · 질량 0), title}] · total · next_cursor. 차례는 셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기.
 
     한도 — 업로드 때 잰 메타(modelmeta)를 읽는다(다시 재지 않는다 — 메타가 없으면 no_modelmeta). 길이 · 질량 단위는 덱 단위계 그대로라 null 이다.
@@ -803,7 +807,8 @@ async def session_lineage(
     view=refusals 로 쪽마다 20 줄씩(next_cursor). 앞 세션의 파생 목록은 view=children.
 
     한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
-    내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404). 읽기만 한다."""
+    내 세션과 조직에 공개된 세션을 볼 수 있고, 게이트웨이 서비스 계정은 더해 StepForge 에 묶인 세션을 본다(없거나 볼 수 없으면 404 · 파생 목록도
+    같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 읽기만 한다."""
     q: dict = {"view": view}
     if cursor:
         q["cursor"] = cursor
@@ -832,7 +837,7 @@ async def upload_kfile(
     들어오면 그것을 가리키는 덱의 meta 를 다시 잰다(큰 마스터면 그 인클루드 업로드가 그만큼 더 걸린다). 같은 이름으로 또 올리면 `_1` 이
     붙은 새 파일이 된다(덮어쓰지 않는다). 올린 뒤 session_includes 로 빠진 것이 없는지 확인하라.
 
-    반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename(실제로 둔 이름) · kind(input) · origin_job_id ·
+    반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename(실제로 둔 이름) · kind(input — 이름이 carryover/ 로 시작하면 carryover: 이월 묶음 자리라 입력 덱으로 세지 않는다) · origin_job_id ·
     size_bytes · sha256 · meta · created_at. 한계: 파일당 서버 상한(기본 512 MB — 넘으면 413), 속도 제한이 켜져 있으면 분당 업로드
     횟수 상한(기본 60)."""
     raw = base64.b64decode(content) if base64_encoded else content.encode("utf-8")
@@ -3563,6 +3568,8 @@ ReportHotspotsOut = _shape("ReportHotspotsOut", {
                 "elem(피크 요소 · sphere 는 null), xyz_mm(군집 중심 × 단위계 mm 배수 · 모르면 null), frame(initial), quantity, value(덱 단위), unit, "
                 "time_ms, run(잡 열쇠 또는 report:<id> · sphere 는 /각도 런), reason(빈 칸 · 자리의 까닭 한 줄)}].",
     "total": "view=contract — 거른 뒤 핫스팟 수(top 으로 자르기 전).",
+    "quantity": "view=contract — 실은 양 하나(criterion 을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양).",
+    "quantities": "view=contract — 이 리포트 군집의 양 목록(이름순 — criterion 으로 골라 다시 부른다).",
 })
 ReportContactProfileOut = _shape("ReportContactProfileOut", {
     "available": "프로파일이 있나 — false 면 note(또는 error)가 까닭",
@@ -3913,7 +3920,8 @@ async def report_hotspots(
 
     돌려주는 것 — available · n_records · n_clusters(거른 뒤 수) · criteria · parts · order · filter · clusters[] · truncated({returned,
     total} — top 에서 잘랐을 때) · peak_provenance, sphere 는 더해 envelope[] · envelope_truncated · n_clusters_all · n_angles_total ·
-    n_angles_with_clusters. view=contract 면 view · kind · available · hotspots[] · total · truncated(true · false) — 자리는 처음 형상 ·
+    n_angles_with_clusters. view=contract 면 view · kind · available · quantity · quantities · hotspots[] · total · truncated(true · false) — 양은
+    하나(기준을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양 — quantities 가 고를 수 있는 양), 자리는 처음 형상 ·
     결과 틀(덱 틀로 다시 재지 않는다), sphere 압축본은 요소 번호가 없어 elem null 이고 그 까닭을 reason 이 말한다."""
     q = {"top": top, "order": order}
     if view != "clusters":

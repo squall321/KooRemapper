@@ -584,7 +584,8 @@ def _kpi_name(axis: str, b: dict, groups: list[dict], taken: dict) -> str:
     else:
         key = re.sub(r"[^a-z0-9_]", "_", str(b.get("group_key") or "").strip().lower())
         name = f"{axis}_{key}"
-        if not _KPI_NAME.fullmatch(name) or name in taken:
+        # 무리 키가 part<N> 꼴이면 파트 기준 이름을 차지하지 않게 group<차례>(검토 D10 — 무리 part1 이 앞이면 파트 1 이 _2 가 됐다)
+        if not _KPI_NAME.fullmatch(name) or name in taken or re.fullmatch(r"part\d+", key):
             order = next((i for i, g in enumerate(groups, 1) if g.get("group_key") == b.get("group_key")), 0)
             name = f"{axis}_group{order}"
     base, n = name, 1

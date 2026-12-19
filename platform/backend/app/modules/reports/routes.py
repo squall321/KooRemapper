@@ -857,7 +857,7 @@ async def report_hotspots(
 ):
     """핫스팟 군집(deep · sphere) — 어디가 뜨거운가. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지).
 
-    view=contract 는 같은 군집을 포털 이월 계약 §9 꼴로 낸다(DF-RL8 — |값| 큰 차례로 top 개 · 빈 칸은 reason 한 줄).
+    view=contract 는 같은 군집을 포털 이월 계약 §9 꼴로 낸다(DF-RL8 — 양 하나 · |값| 큰 차례로 top 개 · 빈 칸은 reason 한 줄).
 
     sphere 는 각도 런마다 실린 군집을 각도와 함께 내고, 파트 × 기준마다 전 각도에서 가장 센 군집(`envelope`)을 붙인다.
     ★`stress_*` 정렬은 **절대값**이다(`min_principal` 기준의 값은 음수다).

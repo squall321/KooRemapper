@@ -7,8 +7,8 @@
   펼친 한 파일 — VA op 꼴). 후보 하나라도 거절이면 op 은 rc 1 이지만 지은 덱은 남고 러너가 variant 로 올린다(VA 결정).
 - E1 — 자식 세션은 기준 세션의 주인 · 보이기 · task_key · dev_rev 를 물려받고 후보 덱 하나를 입력으로 두며, derived_from 은 {session_id: 기준 세션,
   plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final}. 인클루드 덱 후보는 묶음 B 의 펼치기로 — 후보 덱과
-  기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes)이 한 파일로 펼치면 그 덱이 입력이 된다. 같은 값 지문을 두 번
-  올리면 처음 자식 세션을 돌려준다.
+  기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes)이 한 파일로 펼치면 그 덱이 입력이 된다. 같은 일괄 열쇠 ·
+  같은 값 지문(결국 같은 덱 sha256)을 두 번 올리면 처음 자식 세션을 돌려주고, 자식은 기준 세션의 linked_cad 도 물려받는다(검토 D1 — E1 (다)를 바로잡음).
 - E3 — 덱의 업로드 메타(modelmeta)에서 변수 후보를 20 줄 쪽으로 — 줄은 계약 §7 변수 꼴의 앞 칸 {name(제안), kind: deck_param, target, param, unit,
   baseline, title}. param 낱말은 VA 결정(io_draft 임시 이름 그대로 확정 — shell_t · mat · move · rotate · gap · friction · add_mass · op).
 """
@@ -32,6 +32,8 @@ OP = "deck_variants"
 ROOT = "variants"
 INPUTS = f"{ROOT}/_in"
 PAGE = 20
+CURSOR_MAX = 1_000_000                            # 쪽 커서 상한(검토 D7)
+OUTPUT_MAX_BYTES = 20 * 1024 ** 3                 # 기준 덱 크기 × 후보 수 상한 — 넘으면 413(후보 1,000 상한은 그대로 · 검토 결정)
 _FP = re.compile(r"[0-9a-f]{12}")
 _NAME_BAD = re.compile(r"[^a-z0-9_]")
 
@@ -62,8 +64,15 @@ async def submit(db, user: User, session_id: str, *, model: str, variables: list
     missing = [b for b in bases if await _file(db, s.id, b) is None]
     if missing:
         raise DeriveError(422, "not_found", "세션에 없는 기저 머리 파일: " + ", ".join(missing))
+    need = (deck.size_bytes or 0) * len(candidates)
+    if need > OUTPUT_MAX_BYTES:
+        raise DeriveError(413, "too_large", f"후보 덱이 다 지어지면 {need} 바이트(덱 {deck.size_bytes} × 후보 {len(candidates)})로 상한 "
+                          f"{OUTPUT_MAX_BYTES} 바이트를 넘습니다 — 후보를 나눠 내십시오", total_bytes=need, total_limit=OUTPUT_MAX_BYTES)
     key = hashlib.sha256(_canon({"model": model, "variables": variables, "candidates": candidates, "bases": bases})).hexdigest()[:12]
     folder = f"{INPUTS}/{key}"
+    # 같은 본문 둘이 한꺼번에 와도 generated 행이 둘 서지 않게(검토 D5 — 행이 겹쳐 그 본문이 늘 500 이었다)
+    lock = int.from_bytes(hashlib.sha256(f"variants:{s.id}:{key}".encode()).digest()[:8], "big", signed=True)
+    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock})
     args = {"model": model, "variables": f"{folder}/variables.json", "candidates": f"{folder}/candidates.json", "output": ROOT}
     if bases:
         args["bases"] = list(bases)
@@ -114,10 +123,17 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
     base_id, owner_id = base.id, base.user_id
     lock = int.from_bytes(hashlib.sha256(f"promote:{base_id}:{fp}".encode()).digest()[:8], "big", signed=True)
     await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock})
+    leaf = PurePosixPath(f.filename).name
+    # 같은 일괄 열쇠 · 같은 값 지문(결국 같은 덱 sha256)일 때만 처음 자식 세션(검토 D1 — 다른 일괄의 같은 값 지문이 첫 자식을 돌려받았다).
+    # 자식 세션에는 그 후보 덱이 같은 이름 · 같은 sha256 으로 있다(입력 또는 펼치기 전 carryover)
     for c in (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == base_id,
                                                      Session.derived_from["plan_key"].astext == fp)
                                .order_by(Session.created_at, Session.id))).scalars():
-        if (await db.execute(select(Job.id).where(Job.session_id == c.id, Job.operation == "apply_carryover_plan"))).first() is None:
+        if (await db.execute(select(Job.id).where(Job.session_id == c.id, Job.operation == "apply_carryover_plan"))).first() is not None:
+            continue
+        same = (await db.execute(select(SessionFile.id).where(SessionFile.session_id == c.id, SessionFile.filename == leaf,
+                                                              SessionFile.sha256 == f.sha256))).first()
+        if same is not None and f.sha256:
             await db.commit()
             return {"session_id": c.id, "created": False, "fingerprint": fp}
     # 인클루드가 남은 후보 — 기준 세션의 그 이름(자식 세션 뿌리 기준 · 주 덱 폴더 먼저의 규칙)의 파일을 함께 두고 펼친다
@@ -134,13 +150,13 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
                     description=f"일괄 후보 올리기 — 기준 세션 {base_id} · 값 지문 {fp}",
                     storage_path=storage.session_rel_dir(owner_id, sid), visibility=base.visibility,
                     task_key=base.task_key, dev_rev=base.dev_rev,
+                    linked_cad=dict(cad) if cad.get("project_id") else None,          # 검토 D1 — 서비스 읽기 · links.step_forge 가 선다
                     derived_from={"session_id": base_id, "plan_key": fp, "step_forge_project": cad.get("project_id") or None,
                                   "at": now_iso(), "by": user.email, "state": "final"})
     db.add(child)
     await db.flush()
     import asyncio
     import shutil
-    leaf = PurePosixPath(f.filename).name
     dest_dir = storage.ensure_session_dir(owner_id, sid)
     try:
         await asyncio.to_thread(shutil.copy2, src, dest_dir / leaf)
@@ -182,6 +198,8 @@ def candidate_rows(mm: dict) -> list[dict]:
                          "unit": None, "baseline": p.get("thickness"), "title": p.get("title")})
     seen = set()
     for e in edges:
+        if "TIED" in str(e.get("type") or "").upper():
+            continue                                  # 묶음 접촉 — 마찰 칸이 뜻이 없다(검토 D12)
         cid, title = e.get("cid"), e.get("title")
         key = ("id", cid) if cid not in (None, 0, "") else ("title", title)
         if key in seen or key[1] in (None, ""):
@@ -200,6 +218,14 @@ def candidate_rows(mm: dict) -> list[dict]:
         for p in parts:
             rows.append({"name": _vname(param, "pid", p["pid"]), "kind": "deck_param", "target": f"pid:{p['pid']}", "param": param,
                          "unit": None, "baseline": 0, "title": p.get("title")})
+    # 이름 겹침 풀기 — 제목이 같은 꼴로 줄어든 접촉 · 같은 이름 줄은 뒤에 _2 · _3(40 자 안 · 검토 D12)
+    taken: set[str] = set()
+    for r in rows:
+        base, n = r["name"], 1
+        while r["name"] in taken:
+            n += 1
+            r["name"] = f"{base[:40 - len(str(n)) - 1]}_{n}"
+        taken.add(r["name"])
     return rows
 
 
@@ -212,7 +238,7 @@ def _offset(cursor: str | None) -> int:
         return 0
     try:
         n = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))["o"]
-        if not isinstance(n, int) or n < 0:
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0 or n > CURSOR_MAX:
             raise ValueError
         return n
     except Exception:  # noqa: BLE001 — 남이 준 글이다

@@ -290,7 +290,7 @@ async def derive_session(
     그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다(인클루드 덱은 닫힘째 적용한 뒤 펼침 잡이
     한 파일로 펼쳐 그 덱이 입력이 되고, 원래 닫힘 · 인클루드 줄이 남은 산출은 carryover). 주인 · 보이기 · task_key 는 앞 세션 것,
     dev_rev 는 준 값 또는 앞 세션 것. 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 새로 짓지 않고 그 세션을 돌려준다(created false).
-    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인 · 서비스 계정만.
+    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인, 서비스 계정은 StepForge 에 묶인 앞 세션만(검토 D2).
 
     JSON 꼴(application/json · 사용자 결정 12-19 A3) — `{bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?,
     shared_nodes?}` — 묶음이 이미 올라간 세션 파일(부른 사람이 읽을 수 있는 것)을 가리키면 서버 안에서 복사한다(MCP derive_session_from_carryover)."""
@@ -390,7 +390,8 @@ async def promote_variant(
     db: AsyncSession = Depends(get_db),
 ):
     """일괄 후보 덱 하나를 자식 세션으로 올린다 — 주인 · 보이기 · task_key · dev_rev 는 기준 세션 것, 후보 덱이 입력 덱, derived_from 은 기준
-    세션 · 값 지문(plan_key 자리). 같은 값 지문을 다시 올리면 처음 자식 세션(created false). 세션 주인만."""
+    세션 · 값 지문(plan_key 자리) · 연결 CAD 도 물려받는다. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false).
+    세션 주인만."""
     from app.modules.sessions import derive as D
     from app.modules.sessions import variants as V
     try:
@@ -457,7 +458,10 @@ async def upload_files(
                 status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 f"{uf.filename}: 파일이 너무 큽니다 (최대 {settings.max_upload_mb}MB)",
             )
-        row = await svc.add_uploaded_file(db, s, filename=uf.filename or "file", raw=raw)
+        # 이월 묶음 자리(carryover/ — 게이트웨이 artifact_to_dynaforge_session 이 그 접두로 올린다)는 종류 carryover — 입력 덱으로 세지 않아
+        # 앞 세션의 deck_ready · 입력 지문이 그대로다(검토 결정 12-19 — 묶음 조각 .k 가 입력이 되어 deck_ready 가 false 로 바뀌었다)
+        kind = "carryover" if storage.safe_relpath(uf.filename or "file").startswith("carryover/") else "input"
+        row = await svc.add_uploaded_file(db, s, filename=uf.filename or "file", raw=raw, kind=kind)
         created.append(FileRead.model_validate(row).model_dump())
     # 인클루드가 빠져 있으면 **여기서** 귀띔한다 — 덱을 고쳐 쓰는 op 은 인클루드 안을 고치지 않아 그대로 성공하고,
     # 깨진 것은 산출물이라 LS-DYNA 에 넣고 나서야 드러난다. 막지는 않는다(순서가 달라 아직 안

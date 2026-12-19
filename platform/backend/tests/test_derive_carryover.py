@@ -139,8 +139,10 @@ async def test_k1_derive_builds_a_new_session_applies_the_plan_and_shows_in_auto
         assert len(items) == 1 and items[0]["inputs"] == [] and items[0]["ready"] == {"deck_ready": False, "final": True}
         assert items[0]["lineage"] == {"derived_from": prior.id, "state": "final", "plan_key": pk}
         # 적용 잡 — 실제 바이너리
+        before_at = new.updated_at
         await _run_job(got["job_id"])
         async with SessionLocal() as db2:
+            assert (await db2.get(Session, new.id)).updated_at > before_at, "입력 덱을 올리면 세션 고친 때가 바뀐다(auto_changes 가 다시 낸다)"
             job = await db2.get(Job, got["job_id"])
             assert job.status == "succeeded", job.error_summary
             assert job.args["model"] == "deck.k" and job.args["plan"] == f"carryover/{pk}/plan.json"
@@ -542,6 +544,194 @@ async def test_json_refs_need_a_readable_bundle_a_plan_and_the_right_names(db, m
         assert r.status_code == 404, "묶이지 않은 남의 비공개 묶음은 서비스도 못 읽는다"
     finally:
         await _drop([u, other, svc_user])
+
+
+# ── 검토 결정(12-19 · 적대 검토 120dc2f1) ────────────────────────────────────────
+
+async def _child(db, u, parent_id, *, plan_key, state="final", project="p-x", visibility="department", job_status=None, report=None,
+                 at=None, linked=True):
+    """계보 시험용 파생 세션 행을 바로 — 적용 잡 행 · 보고 파일까지(바이너리 없이 머리 · 계보 · 요약 몫만 잰다)."""
+    from datetime import datetime, timezone
+    import ulid as _ulid
+    sid = uuid.uuid4().hex[:26]
+    s = Session(id=sid, user_id=u.id, name=f"c-{sid[:6]}", storage_path=storage.session_rel_dir(u.id, sid), visibility=visibility,
+                linked_cad={"project_id": project, "revision": None} if linked else None,
+                derived_from={"session_id": parent_id, "plan_key": plan_key, "step_forge_project": project, "at": "2026-12-19T00:00:00Z",
+                              "by": u.email, "state": state}, created_at=at or datetime.now(timezone.utc))
+    db.add(s)
+    await db.flush()
+    if job_status:
+        rep = f"deck_{plan_key}_carryover.json"
+        db.add(Job(id=_ulid.new().str, session_id=sid, user_id=u.id, operation=D.APPLY_OP, status=job_status,
+                   args={"model": "deck.k", "plan": f"carryover/{plan_key}/plan.json", "output": f"deck_{plan_key}.k", "report": rep}))
+        if report is not None:
+            raw = json.dumps(report).encode()
+            p = storage.abs_path(f"{s.storage_path}/{rep}")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(raw)
+            db.add(SessionFile(session_id=sid, filename=rep, rel_path=f"{s.storage_path}/{rep}", kind="output", size_bytes=len(raw)))
+    await db.commit()
+    return s
+
+
+async def test_service_derive_needs_a_prior_linked_to_stepforge(db, monkeypatch):
+    """검토 D2 — 서비스 계정의 파생은 앞 세션이 StepForge 에 묶였을 때만(아니면 404 — 묶이지 않은 남의 비공개 덱을 파생 사본으로 받던 길)."""
+    u, svc_user = await _user(db), await _user(db)
+    try:
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        prior = await _prior(db, u, visibility="private", linked_cad=None)
+        r = await _derive(svc_user, prior.id)
+        assert r.status_code == 404 and r.json()["data"]["error"] == "not_found", r.text
+        b, ids = await _bundle_session(db, svc_user, prefix="carryover/s/")
+        r = await _call(svc_user, "POST", f"/sessions/{prior.id}/derive", json={"bundle_session_id": b.id, "bundle_file_ids": list(ids.values())})
+        assert r.status_code == 404
+        async with SessionLocal() as db2:
+            row = await db2.get(Session, prior.id)
+            row.linked_cad = {"project_id": "p-1", "revision": None}
+            await db2.commit()
+        assert (await _derive(svc_user, prior.id)).status_code == 201
+        assert (await _derive(u, prior.id, data={"name": "주인은 묶임과 상관없이"})).status_code in (200, 201)
+    finally:
+        await _drop([u, svc_user])
+
+
+async def test_lineage_is_read_in_the_same_scope_as_files(db, monkeypatch):
+    """검토 G1 · G2 · D9 — 남의 비공개 세션 계보는 404 · 파생 목록은 보이는 것만 · 서비스 계정은 StepForge 에 묶인 세션(과 보이는 것)만."""
+    owner, colleague, stranger, svc_user = await _user(db), await _user(db), await _user(db), await _user(db)
+    try:
+        async with SessionLocal() as db2:
+            for x in (owner, colleague):
+                row = await db2.get(User, x.id)
+                row.department = "dv-d1"
+            await db2.commit()
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        private = await _prior(db, owner, visibility="private", linked_cad={"project_id": "p-1", "revision": None})
+        unlinked = await _prior(db, owner, visibility="private", linked_cad=None)
+        shared = await _prior(db, owner, visibility="department", linked_cad=None)
+        assert (await _call(stranger, "GET", f"/sessions/{private.id}/lineage")).status_code == 404
+        assert (await _call(svc_user, "GET", f"/sessions/{private.id}/lineage")).status_code == 200
+        assert (await _call(svc_user, "GET", f"/sessions/{unlinked.id}/lineage")).status_code == 404
+        await _child(db, owner, shared.id, plan_key="a" * 12, visibility="department", linked=False)
+        await _child(db, owner, shared.id, plan_key="b" * 12, visibility="private", linked=False)
+        await _child(db, owner, shared.id, plan_key="c" * 12, visibility="private", linked=True)
+        kids = (await _call(colleague, "GET", f"/sessions/{shared.id}/lineage", params={"view": "children"})).json()["data"]
+        assert [k["plan_key"] for k in kids["children"]["items"]] == ["a" * 12] and kids["children_total"] == 1
+        mine = (await _call(owner, "GET", f"/sessions/{shared.id}/lineage", params={"view": "children"})).json()["data"]
+        assert mine["children_total"] == 3
+        assert (await _call(svc_user, "GET", f"/sessions/{shared.id}/lineage")).status_code == 404     # 묶이지 않았다
+        async with SessionLocal() as db2:
+            row = await db2.get(Session, shared.id)
+            row.linked_cad = {"project_id": "p-2", "revision": None}
+            await db2.commit()
+        svck = (await _call(svc_user, "GET", f"/sessions/{shared.id}/lineage", params={"view": "children"})).json()["data"]
+        assert [k["plan_key"] for k in svck["children"]["items"]] == ["c" * 12], svck
+    finally:
+        await _drop([owner, colleague, stranger, svc_user])
+
+
+async def test_the_head_is_the_latest_final_with_a_finished_apply(db):
+    """검토 G6 · G7 — 머리는 같은 새 판에서 적용이 끝난 가장 늦은 final(초안 · 실패는 머리가 아니다)."""
+    from datetime import datetime, timedelta, timezone
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        t0 = datetime.now(timezone.utc)
+        f1 = await _child(db, u, prior.id, plan_key="1" * 12, job_status="succeeded", at=t0)
+        f2 = await _child(db, u, prior.id, plan_key="2" * 12, job_status="succeeded", at=t0 + timedelta(seconds=1))
+        await _child(db, u, prior.id, plan_key="3" * 12, state="draft", job_status="succeeded", at=t0 + timedelta(seconds=2))
+        await _child(db, u, prior.id, plan_key="4" * 12, job_status="failed", at=t0 + timedelta(seconds=3))
+        assert await D.head_of(db, prior.id, "p-x") == f2.id
+        kids = (await _call(u, "GET", f"/sessions/{prior.id}/lineage", params={"view": "children"})).json()["data"]["children"]["items"]
+        assert [k["plan_key"][0] for k in kids if k["head"]] == ["2"] and f1.id != f2.id
+    finally:
+        await _drop([u])
+
+
+async def test_the_whole_lineage_response_keeps_1500_characters(db):
+    """검토 D3 · G12 — 응답 전체(요약은 한 단 안 — 들여쓰기가 더 붙는다)로 1,500 자를 잰다 — 앞 세션 다섯 · 거절 낱말이 많아도 넘지 않고 덜었다고
+    말한다 · 거절 없는 성공도(앞 세션 다섯이면 1,790 자였다)."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        parent = prior.id
+        for i in range(5):
+            parent = (await _child(db, u, parent, plan_key=f"{i:012d}", project="001a1b41fb98a771916aaf4-long-project-id")).id
+        bad = _report(400, 30)
+        tgt = await _child(db, u, parent, plan_key="f" * 12, job_status="failed", report=bad, project="001a1b41fb98a771916aaf4-long-project-id")
+        lin = (await _call(u, "GET", f"/sessions/{tgt.id}/lineage")).json()["data"]
+        assert D.text_len(lin) <= D.SUMMARY_MAX, D.text_len(lin)
+        assert lin["summary"]["truncated"] is True and lin["summary"]["refusals"], lin["summary"]
+        good = await _child(db, u, parent, plan_key="e" * 12, job_status="succeeded", report={**_report(0, 1), "ok": True, "output_written": True},
+                            project="001a1b41fb98a771916aaf4-long-project-id")
+        lin2 = (await _call(u, "GET", f"/sessions/{good.id}/lineage")).json()["data"]
+        assert D.text_len(lin2) <= D.SUMMARY_MAX, D.text_len(lin2)
+        # 보고가 없는 요약도 몫 안(남이 지은 계획의 낱말이 많을 수 있다)
+        many = {"parts": [{"pid": i, "action": f"act_{i:04d}"} for i in range(200)]}
+        s0 = D.summarize(None, many, plan_key="x" * 12, budget=1500)
+        assert D.text_len(s0) <= 1500 and s0["truncated"] is True
+    finally:
+        await _drop([u])
+
+
+async def test_plan_inputs_and_cursors_are_bounded(db, monkeypatch):
+    """검토 D4 · D7 · D13 · G3 — 계획의 새 판 과제 id 는 과제 id 꼴 · 쪽 커서 상한 · 판 1 계획 + 인클루드 덱은 짓기 전에 422 · 크기를 안 밝힌 파일도
+    흘려 쓰는 동안 상한."""
+    import io
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        plan = json.loads((EX / "plan.json").read_bytes())
+        plan["cad"]["new"]["project_id"] = "x" * 3000
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 400 and r.json()["data"]["error"] == "plan_unreadable", r.text
+        huge = D._encode_cursor(10 ** 19)
+        for view in ("children", "refusals"):
+            assert (await _call(u, "GET", f"/sessions/{prior.id}/lineage", params={"view": view, "cursor": huge})).status_code == 400
+        inc_prior = await _prior(db, u)
+        async with SessionLocal() as db2:
+            f = (await db2.execute(select(SessionFile).where(SessionFile.session_id == inc_prior.id, SessionFile.filename == "deck.k"))).scalar_one()
+            f.meta = {"includes": ["inc/a.k"]}
+            await db2.commit()
+        r = await _derive(u, inc_prior.id)
+        assert r.status_code == 422 and r.json()["data"]["error"] == "deck_include", r.text
+        assert (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == inc_prior.id))).first() is None
+        monkeypatch.setattr(settings, "max_upload_mb", 0)
+        with pytest.raises(D.DeriveError) as ei:
+            await D.derive(db, u, prior.id, D.Part("plan.json", None, io.BytesIO((EX / "plan.json").read_bytes())), [])
+        assert ei.value.status == 413 and ei.value.error == "too_large"
+    finally:
+        await _drop([u])
+
+
+async def test_json_refs_from_a_non_owner_are_refused_before_any_bundle_file_is_looked_up(db):
+    """검토 G4 — 앞 세션 주인 · 묶인 세션의 서비스가 아니면 묶음 파일을 찾기 전에 404(어느 파일이 있나를 알려 주지 않는다)."""
+    u, other = await _user(db), await _user(db)
+    try:
+        prior = await _prior(db, u)
+        theirs = await _prior(db, other)
+        r = await _call(other, "POST", f"/sessions/{prior.id}/derive", json={"bundle_session_id": theirs.id, "bundle_file_ids": [987654321]})
+        assert r.status_code == 404 and r.json()["data"]["detail"] == "세션을 찾을 수 없습니다.", r.text
+    finally:
+        await _drop([u, other])
+
+
+async def test_a_gateway_upload_under_carryover_is_not_an_input(db):
+    """검토 결정 — 게이트웨이가 carryover/ 접두로 올린 묶음은 종류 carryover — 앞 세션의 deck_ready · 입력 지문이 그대로다."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        items = lambda: auto.changes(db, u, since=None, limit=500)
+        before = [i for i in (await items())["items"] if i["subject"]["refs"]["dynaforge"] == prior.id][0]
+        files = [("files", ("carryover/abc123abc123/fragment_4.k", (EX / "fragment_4.k").read_bytes(), "application/octet-stream")),
+                 ("files", ("carryover/abc123abc123/plan.json", (EX / "plan.json").read_bytes(), "application/json"))]
+        r = await _call(u, "POST", f"/sessions/{prior.id}/files", files=files)
+        assert r.status_code == 201 and {x["kind"] for x in r.json()["data"]} == {"carryover"}, r.text
+        after = [i for i in (await items())["items"] if i["subject"]["refs"]["dynaforge"] == prior.id][0]
+        assert after["inputs"] == before["inputs"] and after["ready"]["deck_ready"] is True
+        r = await _call(u, "POST", f"/sessions/{prior.id}/files", files=[("files", ("sub/extra.k", b"*KEYWORD\n*END\n", "text/plain"))])
+        assert r.json()["data"][0]["kind"] == "input"
+    finally:
+        await _drop([u])
 
 
 # ── K5 — 요약 글자 · 거절 쪽 보기 ────────────────────────────────────────────

@@ -109,8 +109,12 @@ function Variants({ sessionId, files }: { sessionId: string; files: SessionFile[
     onError: (e) => setErr(errorMessage(e)),
   })
   if (!variants.length && !reports.length) return null
+  // 보고의 후보는 일괄 열쇠 · 값 지문으로 잇는다 — 다른 일괄의 같은 값 지문은 다른 후보다(검토 D1)
   const byFp = new Map<string, { state: string; why?: string | null; values: Record<string, unknown> }>()
-  for (const x of rq.data ?? []) for (const c of x.rep?.candidates ?? []) byFp.set(c.fingerprint, c)
+  for (const x of rq.data ?? []) {
+    const batch = REPORT.exec(x.file.filename)?.[1] ?? ''
+    for (const c of x.rep?.candidates ?? []) byFp.set(`${batch}/${c.fingerprint}`, c)
+  }
   const refused = [...byFp.entries()].filter(([, c]) => c.state === 'refused')
   return (
     <div className="space-y-1 border-t border-border/60 pt-2">
@@ -118,10 +122,11 @@ function Variants({ sessionId, files }: { sessionId: string; files: SessionFile[
       <ul className="space-y-0.5">
         {variants.map((f) => {
           const fp = f.filename.replace(/^.*\//, '').replace(DECK, '')
-          const c = byFp.get(fp)
+          const batch = f.filename.split('/')[1] ?? ''
+          const c = byFp.get(`${batch}/${fp}`)
           return (
             <li key={f.id} className="flex flex-wrap items-center gap-2">
-              <span className="font-mono">{fp}</span>
+              <span className="font-mono">{batch}/{fp}</span>
               {c && <Badge tone={STATE_TONE[c.state] ?? 'default'}>{STATE_LABEL[c.state] ?? c.state}</Badge>}
               {c && <span className="text-muted font-mono">{Object.entries(c.values).map(([k, v]) => `${k}=${String(v)}`).join(' · ')}</span>}
               {done[f.id]
