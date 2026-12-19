@@ -895,6 +895,32 @@ def main(binary):
               rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 4)] and
               any(x["kind"] == "node_set" and x["refused"] == [far] for x in rep["rebind"]), (rep["problems"], rep["rebind"]))
 
+        # 인클루드 안의 카드(검토 2 절 — 시험이 없던 꼴) — 판 2 인클루드 덱에서 인클루드 안 SPC 는 geometric 에서도 rebind_unsupported · 주 덱 SPC 는 잇는다
+        sys.path.insert(0, HERE)
+        import test_apply_carryover_plan_v2 as V2
+        V2.TMP = TMP
+        for tag in ("inc", "main"):
+            d = V2.stage("k_include_" + tag)
+            spc_ = ["*BOUNDARY_SPC_NODE", i10(n6s[0]) + i10(0) + i10(1) + i10(1) + i10(1)]
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            end = max(i for i, l in enumerate(lines) if l.strip().upper().startswith("*END"))
+            with open(os.path.join(d, "inc.k"), "w", encoding="utf-8") as f:
+                f.write("\n".join(["*KEYWORD"] + (spc_ if tag == "inc" else ["$ empty"]) + ["*END"]) + "\n")
+            lines[end:end] = (["*INCLUDE", "inc.k"] if tag == "inc" else spc_ + ["*INCLUDE", "inc.k"])
+            open(path, "w", encoding="utf-8").write("\n".join(lines))
+            V2.to_v2(d, include_files=["inc.k"])
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+            rep = load_rep(d)
+            if tag == "inc":
+                check("K-1 판 2 인클루드 안의 SPC(PID 6 절점) — geometric 에서도 rebind_unsupported(PID 6) · 인클루드 파일은 쓰지 않는다",
+                      rc == 1 and ("rebind_unsupported", 6) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and "인클루드 안" in out,
+                      (rep["problems"], out[-200:]))
+            else:
+                ent = [x for x in rep["rebind"] if x["keyword"] == "*BOUNDARY_SPC_NODE"]
+                check("K-2 같은 덱의 주 덱 SPC — rc 0 · rebind 줄의 file null(주 덱)", rc == 0 and ent and ent[0]["file"] is None and ent[0]["after"] >= 1,
+                      (rep["problems"], ent))
+
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
         for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),
