@@ -299,6 +299,31 @@ def mixed_deck(path, boxes, plates):
     return nodes
 
 
+def make_basis(d, var, pids, disp, baseline=1.0, delta=1.0, valid=(0.0, 2.0), deck="deck.k"):
+    """합성 기저 — disp {절점: (dx, dy, dz)} · 계약 §8 머리(basis.json) + 이진(node <u4 · disp <f8 · kind <u1)"""
+    deck_sha = hashlib.sha256(open(os.path.join(d, deck), "rb").read()).hexdigest()
+    ids = sorted(disp)
+    n = len(ids)
+    nb = struct.pack("<%dI" % n, *ids)
+    nb += bytes((-len(nb)) % 8)
+    doff = len(nb)
+    b = nb + struct.pack("<%dd" % (3 * n), *[c for i in ids for c in disp[i]]) + bytes([4] * n)
+    open(os.path.join(d, "basis.bin"), "wb").write(b)
+    write_json(d, "basis.json", {"format": "hwax-morph-basis", "version": 1, "base_deck_sha256": deck_sha, "deck": {"sha256": deck_sha, "includes": []},
+                                 "variable": var, "unit": "mm", "baseline": baseline, "delta": delta, "field": "basis.bin", "valid": list(valid),
+                                 "nonlinearity": 0.0, "pids": pids, "nodes": n,
+                                 "layout": [{"name": "node", "dtype": "<u4", "offset": 0, "count": n},
+                                            {"name": "disp", "dtype": "<f8", "offset": doff, "shape": [n, 3], "unit": "mm"},
+                                            {"name": "kind", "dtype": "<u1", "offset": doff + 24 * n, "count": n,
+                                             "codes": {"0": "interior", "1": "face", "2": "edge", "3": "corner", "4": "unlabeled"}, "shared_bit": 8}],
+                                 "files": [{"name": "basis.bin", "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}]})
+
+
+def write_lines(path, lines):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def pid_nodes(path, pids):
     _, elems = read_deck(path)
     s = set()
@@ -825,16 +850,19 @@ def body(binary, tmp):
     # N-6 상대 솔리드 안에 통째로 든 파트 — 간격 거절(#6)
     d, nodes, rc, out, rep = gap_case(binary, tmp, "n6", [(1, 4, 5, 4, 5, 4, 5, 1), (2, 0, 10, 0, 10, 0, 10, 2)], gv, [0.5])
     refused_pre("N-6 상대 솔리드 안에 통째로 들어 있다 → 사전 검사 gap_pierced(D14)", rc, out, rep, d, "gap_pierced")
-    # N-7 셸 판을 180° 돌려도 뒤집힘이 아니다(강체 · #7)
+    # N-7 강체로 돌린 셸의 몫 1 은 법선이 같은 쪽일 때만(사용자 결정 12-19 Q-b) — 180° · 120° 는 법선이 반대라 거절 · 80° 는 몫 1 로 짓는다(정본 셈이면 cos 80° = 0.17)
     d = os.path.join(tmp, "n7")
     os.makedirs(d)
     shutil.copy(os.path.join(EX, "deck.k"), os.path.join(d, "deck.k"))
     write_json(d, "variables.json", [{"name": "r", "param": "rotate", "target": "pid:4", "axis": [1, 0, 0], "pivot": [0, 0, 0], "bounds": [-180, 180]}])
-    write_json(d, "candidates.json", [{"values": {"r": 180}}, {"values": {"r": 120}}])
+    write_json(d, "candidates.json", [{"values": {"r": 180}}, {"values": {"r": 120}}, {"values": {"r": 80}}])
     write_cfg(d, bases=())
     rc, out, rep = run(binary, d)
-    st = [r["state"] for r in (rep or {}).get("candidates", [])]
-    check("N-7 셸 파트(PID 4)를 x 축 180° · 120° 돌림 → 둘 다 짓는다(강체로 옮긴 셸은 법선이 함께 돈다)", rc == 0 and st == ["built", "built"], (st, out[-300:]))
+    rows = (rep or {}).get("candidates", [])
+    st = [r["state"] for r in rows]
+    mr = rows[2]["quality"]["min_ratio"] if len(rows) > 2 and rows[2]["quality"] else None
+    check("N-7 셸 파트(PID 4) x 축 180° · 120° → 거절(법선 반대 · Q-b) · 80° → 짓는다(강체 · 같은 쪽 → min_ratio 1)",
+          rc == 1 and st == ["refused", "refused", "built"] and mr == 1.0 and all("법선" in (r["why"] or "") for r in rows[:2]), (st, mr, out[-300:]))
     # N-8 T2 ~ T4 의 0.0 은 Default(T1) — 고르지 않음이 아니다(#8)
     d = stage(tmp, "n8")
     s8 = open(os.path.join(d, "deck.k"), encoding="utf-8").read().replace("       0.4       0.4       0.4       0.4", "       0.4       0.0       0.0       0.0")
@@ -1035,6 +1063,104 @@ def body(binary, tmp):
     write_cfg(d, bases=())
     rc, out, rep = run(binary, d)
     refused_pre("R-11 쉼표 꼴 섹션을 나눠 쓰는 shell_t → 사전 검사 shell_t_section(후보마다 같은 거절이 아니다)", rc, out, rep, d, "shell_t_section")
+    # R-12 모프가 삼각 셸을 제 평면에서 거울로 뒤집는다(코너 거리 그대로 · 법선 반대 — Q-b) → 거절
+    d = os.path.join(tmp, "r12")
+    os.makedirs(d)
+    N = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0)}
+    write_lines(os.path.join(d, "deck.k"), ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *N[i]) for i in sorted(N)] +
+                ["*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 3, 3), "*PART", "P1", "%10d%10d%10d" % (1, 1, 1),
+                 "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1),
+                 "*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+    make_basis(d, "w", [1], {2: (-1.0, 1.0, 0.0), 3: (1.0, -1.0, 0.0)}, baseline=1.0, delta=1.0, valid=(0.0, 2.0))
+    write_json(d, "variables.json", [{"name": "w", "kind": "morph_basis", "target": "x", "unit": "mm", "bounds": [0.0, 2.0], "baseline": 1.0}])
+    write_json(d, "candidates.json", [{"values": {"w": 2.0}}])
+    write_cfg(d, bases=("basis.json",))
+    rc, out, rep = run(binary, d)
+    row = (rep or {}).get("candidates", [{}])[0]
+    check("R-12 제 평면에서 거울로 뒤집힌 삼각 셸(코너 거리 그대로) → 거절(법선 · min_ratio −1)", rc == 1 and row.get("state") == "refused" and "법선" in (row.get("why") or ""),
+          (rc, row.get("why"), out[-300:]))
+    # R-13 셸 잡음은 정본 규칙(Q-c) — 앞 셋이 한 줄인 사각 셸(follow 이웃)을 조금 늘여도 셈 밖(예전엔 몫 0 으로 거절)
+    d = os.path.join(tmp, "r13")
+    os.makedirs(d)
+    N = {1: (0, 0, 0), 2: (0.5, 0, 0), 3: (1, 0, 0), 4: (0.5, 1, 0), 5: (1.5, 1, 0), 6: (1.5, 2, 0), 7: (0.5, 2, 0)}
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *N[i]) for i in sorted(N)]
+    L += ["*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 3, 4), "%8d%8d%8d%8d%8d%8d" % (2, 2, 4, 5, 6, 7)]
+    for q in (1, 2):
+        L += ["*PART", "P%d" % q, "%10d%10d%10d" % (q, q, 1), "*SECTION_SHELL", "%10d%10d" % (q, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1)]
+    write_lines(os.path.join(d, "deck.k"), L + ["*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:2", "direction": [1, 0, 0], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": 0.01}}, {"values": {"mv": -0.01}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    check("R-13 앞 셋이 한 줄인 사각 셸을 ±0.01 늘임 → 둘 다 짓는다(그 셸은 셈 밖)", rc == 0 and [r["state"] for r in rep["candidates"]] == ["built", "built"], (rc, out[-300:]))
+    # R-14 2차 사면체의 코너만 옮기고 중간절점은 그대로(D10) — 코너 4 를 +2 → 중간절점 9 가 모서리 1-4 의 0.17 자리 → 거절 · +0.2 → 0.37 자리 → 짓는다
+    d = os.path.join(tmp, "r14")
+    os.makedirs(d)
+    shutil.copyfile(os.path.join(REPO, "examples", "tet10", "tet10_result.k"), os.path.join(d, "deck.k"))
+    make_basis(d, "w", [1], {4: (0.0, 0.0, 1.0)}, baseline=0.0, delta=1.0, valid=(0.0, 3.0))
+    write_json(d, "variables.json", [{"name": "w", "kind": "morph_basis", "target": "x", "unit": "mm", "bounds": [0.0, 3.0], "baseline": 0.0}])
+    write_json(d, "candidates.json", [{"values": {"w": 2.0}}, {"values": {"w": 0.2}}])
+    write_cfg(d, bases=("basis.json",))
+    rc, out, rep = run(binary, d)
+    rows = (rep or {}).get("candidates", [])
+    check("R-14 코너만 옮긴 2차 사면체 — +2 는 중간절점이 1/4 ~ 3/4 밖이라 거절 · +0.2 는 짓는다",
+          rc == 1 and [r["state"] for r in rows] == ["refused", "built"] and "1/4 ~ 3/4" in (rows[0]["why"] or ""), ([(r["state"], r["why"]) for r in rows], out[-300:]))
+    # R-15 매뉴얼 꼴 쐐기(N1 N2 N3 N4 N5 N5 N6 N6 — 리더가 차례를 바꾸지 않는 PENTA6)도 min_ratio 를 잰다 — 이웃 육면체를 내려 쐐기를 10 % 로 누르면 거절
+    d = os.path.join(tmp, "r15")
+    os.makedirs(d)
+    N = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0), 5: (0.5, 0, 1), 6: (0.5, 1, 1), 7: (1.5, 0, 1), 8: (1.5, 1, 1),
+         9: (0.5, 0, 2), 10: (1.5, 0, 2), 11: (1.5, 1, 2), 12: (0.5, 1, 2)}
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *N[i]) for i in sorted(N)]
+    L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % x for x in (1, 2, 3, 4, 5, 5, 6, 6)),
+          "%8d%8d" % (2, 2) + "".join("%8d" % x for x in (5, 7, 8, 6, 9, 10, 11, 12))]
+    for q in (1, 2):
+        L += ["*PART", "P%d" % q, "%10d%10d%10d" % (q, q, 1), "*SECTION_SOLID", "%10d%10d" % (q, 1)]
+    write_lines(os.path.join(d, "deck.k"), L + ["*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:2", "direction": [0, 0, 1], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": -0.9}}, {"values": {"mv": -0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    rows = (rep or {}).get("candidates", [])
+    mr = rows[1]["quality"]["min_ratio"] if len(rows) > 1 and rows[1]["quality"] else None
+    check("R-15 매뉴얼 꼴 쐐기를 10 % 로 누름 → min_ratio 0.2 아래 거절 · 50 % → 짓는다(min_ratio 0.5)",
+          rc == 1 and [r["state"] for r in rows] == ["refused", "built"] and "min_ratio" in (rows[0]["why"] or "") and mr is not None and abs(mr - 0.5) < 1e-9,
+          ([(r["state"], r["why"], r["quality"]) for r in rows], out[-300:]))
+    # R-16 원점에서 먼 덱(좌표 2e5)의 되읽기 공차(D12) — 쓰는 글의 유효숫자 10 이 대각 공차를 넘던 것
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "r16", [(1, 200000, 200010, 200000, 200010, 200000, 200010, 2)],
+                                      {"name": "mv", "param": "move", "target": "pid:1", "direction": [1, 1, 1], "bounds": [-5, 5]}, [0.123457])
+    check("R-16 좌표 2e5 · 크기 10 상자의 move 0.123457(대각) → 짓는다(되읽기 공차는 자리 크기의 1e-8 까지)", rc == 0 and rep and rep["counts"]["built"] == 1, (rc, out[-300:]))
+    # R-17 셈 밖 이웃이 있으면 거절(사용자 결정 12-19 RB 검토 Q1) — 꼴을 모르는 축퇴 꼴(n1 n2 n3 n3 n4 n4 n4 n4 — 리더는 육면체로 둔다)이 옮긴 절점에 닿는다
+    d = os.path.join(tmp, "r17")
+    os.makedirs(d)
+    N = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 5: (1, 0, 1), 6: (0, 1, 1), 7: (1, 1, 1), 8: (1, 0, 2), 9: (0, 0, 2), 10: (0, 1, 2), 11: (1, 1, 2)}
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *N[i]) for i in sorted(N)]
+    L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % x for x in (1, 2, 3, 3, 4, 4, 4, 4)),
+          "%8d%8d" % (2, 2) + "".join("%8d" % x for x in (4, 5, 7, 6, 9, 8, 11, 10))]
+    for q in (1, 2):
+        L += ["*PART", "P%d" % q, "%10d%10d%10d" % (q, q, 1), "*SECTION_SOLID", "%10d%10d" % (q, 1)]
+    write_lines(os.path.join(d, "deck.k"), L + ["*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:2", "direction": [0, 0, 1], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    why = (rep or {}).get("candidates", [{}])[0].get("why") or ""
+    check("R-17 꼴을 모르는 축퇴 꼴 이웃(follow)이 옮긴 절점에 닿는다 → 그 후보 거절(셈 밖은 못 본 것)", rc == 1 and "셈 밖" in why, (rc, why[:300], out[-300:]))
+    # R-18 셸 몫은 꼭짓점마다(사용자 결정 12-19 RB 검토 Q2) — 한 꼭짓점을 옮겨 두 꼭짓점이 뒤집힌 사각 셸(대각 법선 · 앞 셋 법선은 그대로)도 거절
+    d = os.path.join(tmp, "r18")
+    os.makedirs(d)
+    N = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0)}
+    write_lines(os.path.join(d, "deck.k"), ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *N[i]) for i in sorted(N)] +
+                ["*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 3, 4), "*PART", "P1", "%10d%10d%10d" % (1, 1, 1),
+                 "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1),
+                 "*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+    make_basis(d, "w", [1], {4: (1.5, -0.2, 0.0)}, baseline=0.0, delta=1.0, valid=(0.0, 1.0))
+    write_json(d, "variables.json", [{"name": "w", "kind": "morph_basis", "target": "x", "unit": "mm", "bounds": [0.0, 1.0], "baseline": 0.0}])
+    write_json(d, "candidates.json", [{"values": {"w": 1.0}}, {"values": {"w": 0.1}}])
+    write_cfg(d, bases=("basis.json",))
+    rc, out, rep = run(binary, d)
+    rows = (rep or {}).get("candidates", [])
+    check("R-18 꼭짓점 둘이 뒤집힌 사각 셸 → min_ratio(꼭짓점마다) −0.7 로 거절 · 조금 옮긴 것은 짓는다",
+          rc == 1 and [r["state"] for r in rows] == ["refused", "built"] and "min_ratio" in (rows[0]["why"] or ""), ([(r["state"], r["why"]) for r in rows], out[-300:]))
 
     print("M 말뭉치(12-19)에서 나온 꼴")
     # M-1 번호 칸에 붙은 음수 x(LS-PrePost 꼴) — 옮긴 뒤 다시 쓰면 다른 칸이 띄어 리더가 자유형식으로 잘못 읽던 것(KFileReader 번호 칸 붙음 · applyfold 도)
@@ -1057,7 +1183,8 @@ def body(binary, tmp):
         ok = all(abs(got[n][2] - (nodes[n][2] + 0.1)) < 1e-6 and abs(got[n][0] - nodes[n][0]) < 1e-9 for n in nodes)
         ok = ok and any(l[8] == "-" for l in open(decks(d)[0]) if l[:8].strip().isdigit())   # 붙은 꼴이 실제로 있다
     check("M-1 x 가 번호 칸에 붙은 절점(음수 x 16 칸 꽉) → 옮긴 덱을 맞게 되읽는다(짓는다)", ok, out[-400:])
-    # M-2 처음부터 축퇴한 요소(teardrop 끝)는 강체 이동의 반올림으로 「새로 뒤집힌 솔리드」 가 아니다
+    # M-2 처음부터 축퇴한 요소(teardrop 끝 — 절점은 여덟이나 자리가 겹쳐 부피 0)는 강체 이동의 반올림으로 「새로 뒤집힌 솔리드」 가 아니다. 다만 모서리 부피가 다
+    #     잡음이라 min_ratio 를 잴 수 없어(셈 밖) 그 후보는 거절한다(사용자 결정 12-19 RB 검토 Q1 「셈 밖은 못 본 것이다」)
     d = os.path.join(tmp, "m2")
     os.makedirs(d)
     shutil.copy(os.path.join(REPO, "examples", "teardrop", "teardrop_mapped.k"), os.path.join(d, "deck.k"))
@@ -1065,7 +1192,8 @@ def body(binary, tmp):
     write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
     write_cfg(d, bases=())
     rc, out, rep = run(binary, d)
-    check("M-2 teardrop(끝이 축퇴한 육면체) 강체 이동 → 짓는다 · 뒤집힘 0", rc == 0 and rep and rep["candidates"][0]["quality"]["inverted"] == 0, (rc, out[-300:]))
+    why = (rep or {}).get("candidates", [{}])[0].get("why") or ""
+    check("M-2 teardrop(부피 0 끝) 강체 이동 → 거절의 까닭은 셈 밖(Q1)이지 뒤집힘이 아니다", rc == 1 and "셈 밖" in why and "뒤집힌" not in why, (rc, why[:300]))
 
 
 if __name__ == "__main__":
