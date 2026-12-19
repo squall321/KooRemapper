@@ -1143,13 +1143,23 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             if (!cornersOf(baseMesh_, e, nullptr, cb) || !cornersOf(after, after.elements.at(eid), nullptr, ca)) continue;
             ++out.checked;
             if (!touchCorner) continue;   // 코너가 그대로면 코너 셈은 같다
-            // min_ratio — 고친 자리(메모리의 기대 자리 — 칸 글의 반올림 앞)와 기준 자리의 모서리 사면체 부피 몫(셸은 법선 몫 · 강체로 옮긴 셸은 모양이 그대로라 1)
+            // min_ratio — 고친 자리(메모리의 기대 자리 — 칸 글의 반올림 앞)와 기준 자리의 모서리 사면체 부피 몫(셸은 법선 몫). 강체로 옮긴 요소(코너 사이 거리가
+            // 그대로)는 모양이 그대로라 1 — 셸 · 솔리드 같은 규칙(말뭉치 — fillet_result 의 0 에 붙은 모서리(−2.8e-17)가 0.1 평행 이동만으로 0 이 되어 몫 −0 이었다)
             {
                 auto posAfter = [&](int n) {
                     auto it = out.expectPos.find(n);
                     if (it != out.expectPos.end()) return Vector3D(it->second[0], it->second[1], it->second[2]);
                     const Node* nd = baseMesh_.getNode(n);
                     return nd ? nd->position : Vector3D(0, 0, 0);
+                };
+                auto rigid = [](const std::vector<Vector3D>& pb, const std::vector<Vector3D>& pa) {
+                    double dmax = 0, dev = 0;
+                    for (size_t i = 0; i < pb.size(); ++i)
+                        for (size_t j = i + 1; j < pb.size(); ++j) {
+                            dmax = std::max(dmax, (pb[i] - pb[j]).magnitude());
+                            dev = std::max(dev, std::fabs((pa[i] - pa[j]).magnitude() - (pb[i] - pb[j]).magnitude()));
+                        }
+                    return dev <= 1e-9 * std::max(dmax, 1e-300);
                 };
                 std::array<int, 8> n8{};
                 for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
@@ -1164,13 +1174,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                         pb.push_back(baseMesh_.getNode(n)->position);
                         pa.push_back(posAfter(n));
                     }
-                    double dmax = 0, dev = 0;
-                    for (size_t i = 0; i < pb.size(); ++i)
-                        for (size_t j = i + 1; j < pb.size(); ++j) {
-                            dmax = std::max(dmax, (pb[i] - pb[j]).magnitude());
-                            dev = std::max(dev, std::fabs((pa[i] - pa[j]).magnitude() - (pb[i] - pb[j]).magnitude()));
-                        }
-                    if (dev <= 1e-9 * std::max(dmax, 1e-300)) { ratio = 1.0; measured = true; }
+                    if (rigid(pb, pa)) { ratio = 1.0; measured = true; }
                     else measured = rShellRatio(pb, pa, ratio);
                 } else {
                     const RForm f = rFormOf(n8);
@@ -1179,7 +1183,8 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                         pb.push_back(baseMesh_.getNode(n8[static_cast<size_t>(sl)])->position);
                         pa.push_back(posAfter(n8[static_cast<size_t>(sl)]));
                     }
-                    measured = f != RForm::Unknown && rSolidRatio(f, pb, pa, ratio);
+                    if (f != RForm::Unknown && rigid(pb, pa)) { ratio = 1.0; measured = true; }
+                    else measured = f != RForm::Unknown && rSolidRatio(f, pb, pa, ratio);
                 }
                 if (measured) {
                     out.minRatio = out.hasRatio ? std::min(out.minRatio, ratio) : ratio;
