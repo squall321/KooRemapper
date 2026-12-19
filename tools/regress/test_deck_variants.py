@@ -556,18 +556,27 @@ def body(binary, tmp):
     why = rows[1]["why"] if len(rows) > 1 else ""
     check("I-2 min_ratio — 몫 0.3 은 짓고(보고 min_ratio 0.3) 몫 0.16 은 거절(뒤집힘은 아니다 · 0.2 아래)",
           st == ["built", "refused"] and mr is not None and abs(mr - 0.3) < 1e-9 and "min_ratio" in why and "뒤집힌" not in why, (st, mr, why))
-    # I-3 강체 이동은 몫 1 — 솔리드도 셸과 같다(말뭉치 fillet_result — 0 에 붙은 모서리(−2.8e-17)가 평행 이동만으로 0 이 되어 몫 −0 · 거절이었다)
-    d = os.path.join(tmp, "i3")
-    os.makedirs(d)
-    shutil.copyfile(os.path.join(REPO, "tests", "fillet", "fillet_result.k"), os.path.join(d, "deck.k"))
-    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:1", "direction": [0, 0, 1], "bounds": [-1, 1]}])
-    write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
-    write_cfg(d, bases=())
-    rc, out, rep = run(binary, d)
-    rows = (rep or {}).get("candidates", [])
-    q = rows[0]["quality"] if rows and rows[0]["quality"] else {}
-    check("I-3 0 에 붙은 모서리가 있는 솔리드 덱의 강체 이동 → 짓는다(min_ratio 1)",
-          rc == 0 and [r["state"] for r in rows] == ["built"] and q.get("min_ratio") == 1.0 and q.get("inverted") == 0, (rc, rows[:1], out[-400:]))
+    # I-3 · I-4 0 에 붙은 모서리 사면체는 몫 셈에서 건넌다(사용자 결정 12-19 물음 5 — 앞 부피가 그 요소의 가장 큰 모서리 부피의 1e-9 배 안) — 말뭉치 fillet_result 의
+    # 섞인 부호 요소 셋은 한 모서리가 −2.78e-17(같은 평면 네 점의 잡음)이라 평행 이동 · 고른 눌림만으로 몫 −0 · −1 · −2 로 거절이었다
+    def fillet_case(tag, var, values):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        shutil.copyfile(os.path.join(REPO, "tests", "fillet", "fillet_result.k"), os.path.join(d, "deck.k"))
+        write_json(d, "variables.json", [var])
+        write_json(d, "candidates.json", [{"values": {var["name"]: x}} for x in values])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        rows = (rep or {}).get("candidates", [])
+        return rc, [r["state"] for r in rows], [(r["quality"] or {}).get("min_ratio") for r in rows], [(r["quality"] or {}).get("inverted") for r in rows], out
+    rc, st, mr, inv, out = fillet_case("i3", {"name": "mv", "param": "move", "target": "pid:1", "direction": [0, 0, 1], "bounds": [-1, 1]}, [0.1])
+    check("I-3 0 에 붙은 모서리가 있는 솔리드 덱의 평행 이동 → 짓는다(min_ratio 1)",
+          rc == 0 and st == ["built"] and mr[0] is not None and abs(mr[0] - 1.0) < 1e-9 and inv == [0], (rc, st, mr, inv, out[-400:]))
+    sqf = {"name": "ez", "param": "op", "op": {"type": "squeeze", "target_pid": 1, "eps_x": 0.0, "eps_y": 0.0, "eps_z": 0.0},
+           "field": "eps_z", "material": {"E": 210000.0, "nu": 0.3}, "bounds": [-0.05, 0.0]}
+    rc, st, mr, inv, out = fillet_case("i4", sqf, [-0.01, -0.05])
+    check("I-4 같은 덱을 고르게 눌러도(변형 · eps_z −0.01 · −0.05) 짓는다 — 몫은 1 + eps_z",
+          rc == 0 and st == ["built", "built"] and None not in mr and abs(mr[0] - 0.99) < 1e-6 and abs(mr[1] - 0.95) < 1e-6 and inv == [0, 0],
+          (rc, st, mr, inv, out[-400:]))
 
     print("J 재질 고르기(mat) — 대상 파트만 새 MID 의 번들 DB 재질(matdb 엔진)")
     d = stage(tmp, "j1")
