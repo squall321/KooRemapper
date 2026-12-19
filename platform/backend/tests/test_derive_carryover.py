@@ -176,6 +176,25 @@ async def test_k1_derive_builds_a_new_session_applies_the_plan_and_shows_in_auto
         await _drop([u])
 
 
+async def test_two_derives_with_the_same_key_at_once_make_one_session(db):
+    """같은 열쇠의 파생 둘이 한꺼번에 와도 세션은 하나 — 하나는 created true, 다른 하나는 그 세션을 돌려준다(묶음 자리는 남지 않는다)."""
+    import asyncio
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        r1, r2 = await asyncio.gather(_derive(u, prior.id), _derive(u, prior.id))
+        got = sorted([r1.json()["data"], r2.json()["data"]], key=lambda d: not d["created"])
+        assert [d["created"] for d in got] == [True, False], (r1.text, r2.text)
+        assert got[0]["session_id"] == got[1]["session_id"]
+        async with SessionLocal() as db2:
+            rows = (await db2.execute(select(Session).where(Session.derived_from["session_id"].astext == prior.id))).scalars().all()
+            assert len(rows) == 1
+        left = [p.name for p in storage.session_abs_dir(u.id, "x").parent.iterdir()]
+        assert sorted(left) == sorted([prior.id, got[0]["session_id"]]), left
+    finally:
+        await _drop([u])
+
+
 async def test_derived_session_reads_in_get_session_and_dev_rev_linked_cad_name_given(db):
     u = await _user(db)
     try:
