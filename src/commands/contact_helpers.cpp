@@ -522,8 +522,8 @@ std::vector<std::array<int,4>> ct_extractSurface(
             auto fn = elem.getFaceNodeIds(fi);
             std::array<int,4> winding = {fn[0], fn[1], fn[2], fn[3]};
 
-            std::array<int,4> key = winding;
-            std::sort(key.begin(), key.end());
+            // 열쇠는 겹친 꼭짓점을 걷은 꼴(topo::faceKey · 12-19) — 정렬만 하면 맞닿은 두 사면체 · 쐐기의 삼각 면이 다른 면이 돼 안쪽 면이 겉면으로 세어졌다
+            const std::array<int,4> key = topo::faceKey(winding);
 
             auto it = faceMap.find(key);
             if (it == faceMap.end()) {

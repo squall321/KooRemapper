@@ -3,6 +3,7 @@
 #include "remesh/PatchExtractor.h"
 #include "remesh/Remesher.h"
 #include "core/Mesh.h"
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,8 @@ struct RemeshSummary {
     long long skinAdded   = 0;
     long long skinMissing = 0;
     int nodesAdded      = 0;
+    // 나눔 절점(LocalImprove — 새 번호 · 부모 둘, 전역 번호 · 지은 차례 · 사용자 결정 A3-2). nodesAdded 가운데 이것 밖은 부모가 없는 새 형상 절점이다
+    std::vector<std::array<int, 3>> splitNodes;
     double minJacBefore = 0.0;   // worst across all patches before
     double minJacAfter  = 0.0;   // worst across all patches after
     std::vector<std::string> messages;

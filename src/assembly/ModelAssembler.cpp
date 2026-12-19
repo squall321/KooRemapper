@@ -11495,8 +11495,7 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         for (int fi : e.getValidFaceIndices()) {
             auto fn = e.getFaceNodeIds(fi);
             FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
-            std::sort(fn.begin(), fn.end());
-            FaceKey key{fn[0], fn[1], fn[2], fn[3]};
+            const FaceKey key = topo::faceKey(fn);   // 겹친 꼭짓점을 걷은 열쇠(맞닿은 삼각 면 — 12-19)
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, orig, ezc, e.partId};
             else ++it->second.count;
@@ -13717,11 +13716,7 @@ void ModelAssembler::offsetMakeSecondOrder(const std::vector<AddedElement>& made
 //   삼각형 면이 네 칸 가운데 한 절점을 두 번 쓰는데, 어느 절점이 겹치는지가 요소마다 달라 정렬만 한 열쇠는 두 요소가 나눠 가진 안쪽
 //   면을 서로 다른 면으로 봤다 — 안쪽 면이 바깥면으로 세어져 돌출됐다(사면체 둘: 맞닿은 면을 +z 로 밀어 rc 0)
 static std::array<int, 4> offsetFaceKey(std::array<int, 4> f) {
-    std::sort(f.begin(), f.end());
-    const auto end = std::unique(f.begin(), f.end());
-    std::array<int, 4> k = {0, 0, 0, 0};
-    std::copy(f.begin(), end, k.begin());
-    return k;
+    return topo::faceKey(f);   // 정본(Element.h)으로 모음 — 겉면 뽑기들이 같은 열쇠를 쓴다(12-19)
 }
 
 void ModelAssembler::extractSourceSurface(int sourcePid,
@@ -17623,8 +17618,10 @@ static std::vector<std::array<int,4>> ld_extractSurface(
         for (int fi : elem.getValidFaceIndices()) {
             auto fn = elem.getFaceNodeIds(fi);
             std::array<int,4> winding = {fn[0], fn[1], fn[2], fn[3]};
-            std::array<int,4> key = winding;
-            std::sort(key.begin(), key.end());
+            // ★열쇠는 겹친 꼭짓점을 걷은 꼴(삼각 면은 세 꼭짓점 · topo::faceKey — 2026-12-19 사용자 결정 「계속 모두 고친다」). 삼각 면은
+            //   `[a,b,c,c]` 로 오는데 어느 꼭짓점이 겹치는지가 요소마다 달라, 정렬만 한 열쇠는 맞닿은 두 사면체(· 쐐기)의 같은 면을 다른 면으로
+            //   봤다 — 안쪽 면이 겉면으로 세어져 boundary · load · contact · rbe 가 그 면을 골랐다(두 사면체 덱 -z 45° 에 안쪽 면 1-2-3 · rc 0)
+            const std::array<int,4> key = topo::faceKey(winding);
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, winding};
             else it->second.first++;
@@ -19098,16 +19095,11 @@ static std::string bc_generateSpcSet(int nsid, const int dof[6]) {
 // ── applyBoundary() main ────────────────────────────────────────
 std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const {
     std::vector<std::vector<int>> out(faces.size());
-    // 면(코너 정렬) → 그 면을 가진 요소 — ld_extractSurface 와 같은 걸음(겉면은 요소 하나에만 있다)
+    // 면(겹친 꼭짓점을 걷은 열쇠) → 그 면을 가진 요소 — ld_extractSurface 와 같은 걸음(겉면은 요소 하나에만 있다)
     std::map<std::array<int, 4>, int> faceElem;
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (elem.partId != pid) continue;
-        for (int fi : elem.getValidFaceIndices()) {
-            auto fn = elem.getFaceNodeIds(fi);
-            std::array<int, 4> key = {fn[0], fn[1], fn[2], fn[3]};
-            std::sort(key.begin(), key.end());
-            faceElem.emplace(key, eid);
-        }
+        for (int fi : elem.getValidFaceIndices()) faceElem.emplace(topo::faceKey(elem.getFaceNodeIds(fi)), eid);   // ld_extractSurface 와 같은 열쇠
     }
     static const int H20[12][2] = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
     static const int T10[6][2] = {{0,1},{1,2},{2,0},{0,3},{1,3},{2,3}};
@@ -19140,9 +19132,7 @@ std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::v
         return 0;
     };
     for (size_t i = 0; i < faces.size(); ++i) {
-        std::array<int, 4> key = faces[i];
-        std::sort(key.begin(), key.end());
-        auto fe = faceElem.find(key);
+        auto fe = faceElem.find(topo::faceKey(faces[i]));
         if (fe == faceElem.end()) continue;
         std::vector<int> corners;
         for (int n : faces[i]) if (n > 0 && std::find(corners.begin(), corners.end(), n) == corners.end()) corners.push_back(n);

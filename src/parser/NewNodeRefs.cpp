@@ -435,6 +435,7 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
     std::map<std::pair<size_t, size_t>, std::vector<std::string>> ins;
     for (const auto& d : sets) {
         if (d.added.empty()) continue;
+        res.setAdds.push_back({d.sid, d.added.size()});
         auto& v = ins[{d.src, d.after}];
         for (size_t k = 0; k < d.added.size(); k += 8) {
             std::string ln;
@@ -549,21 +550,51 @@ SourceRefs sourceRefs(const std::vector<Source>& sources, int deckFw, const std:
     return r;
 }
 
-SourceRefs sourceRefsFile(const std::string& path, const std::vector<int>& nodes) {
+namespace {
+// 파일의 줄 — refsOnly 면 *KEYWORD 줄(칸 폭) · 세트 · IV · SPC 블록만, 아니면 격자(*NODE · 솔리드 · 셸 · 두께 셸 · 보 요소) 블록만 뺀 줄
+std::vector<std::string> deckLinesFile(const std::string& path, bool refsOnly) {
     std::ifstream f(path);
-    std::vector<std::string> keep;   // *KEYWORD 줄(칸 폭) · 세트 · IV · SPC 블록만
+    std::vector<std::string> keep;
     bool on = false;
     for (std::string l; std::getline(f, l);) {
         if (!l.empty() && l.back() == '\r') l.pop_back();
         if (deckscan::isKeywordLine(l)) {
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
-            on = starts(kw, "*SET_NODE") || kw == "*INITIAL_VELOCITY_NODE" || kw == "*BOUNDARY_SPC_NODE";
+            if (refsOnly) on = starts(kw, "*SET_NODE") || kw == "*INITIAL_VELOCITY_NODE" || kw == "*BOUNDARY_SPC_NODE";
+            else on = !(starts(kw, "*NODE") || starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") ||
+                        starts(kw, "*ELEMENT_BEAM"));
             if (on || starts(kw, "*KEYWORD")) keep.push_back(l);
             continue;
         }
         if (on) keep.push_back(l);
     }
+    return keep;
+}
+}  // namespace
+
+SourceRefs sourceRefsFile(const std::string& path, const std::vector<int>& nodes) {
+    const std::vector<std::string> keep = deckLinesFile(path, true);
     return sourceRefs({{&keep, false, path}}, deckFieldWidth(keep), nodes);
+}
+
+std::vector<std::string> pendingWarnings(const std::string& path, const std::vector<Born>& born, const std::function<bool(int)>& alive) {
+    std::vector<std::string> out;
+    size_t n = 0;
+    for (const auto& b : born) if (!alive || alive(b.id)) ++n;
+    if (n == 0) return out;
+    const std::vector<std::string> keep = deckLinesFile(path, false);
+    const Result r = expand({{&keep, true, "원본 덱"}}, deckFieldWidth(keep), born, alive);
+    if (r.setAdds.empty() && !r.ivLines && !r.spcLines && !r.warnings) return out;
+    const std::string op = born.front().op;
+    out.push_back(op + ": 나눔 절점 " + std::to_string(n) + " 개는 산출이 메시만이라 원본 덱의 세트 · 절점 줄에 넣지 않았다 — 원본 카드를 옮겨 붙일 때 "
+                  "부모 절점 규칙(모서리 두 끝)으로 더할 것(사용자 결정 A3-2)");
+    for (const auto& [sid, k] : r.setAdds) out.push_back("  · 목록 절점 세트 SID " + std::to_string(sid) + " — 새 절점 " + std::to_string(k) + " 개");
+    if (r.ivLines) out.push_back("  · *INITIAL_VELOCITY_NODE — 줄 " + std::to_string(r.ivLines) + " 개(두 끝 값의 가운데)");
+    if (r.spcLines) out.push_back("  · *BOUNDARY_SPC_NODE — 줄 " + std::to_string(r.spcLines) + " 개(두 끝이 함께 막은 자유도)");
+    const std::string head = "  [WARN] " + op + ": ";
+    for (const auto& m : r.messages)
+        if (m.rfind(head, 0) == 0) out.push_back("  · " + m.substr(head.size()));
+    return out;
 }
 
 std::string describe(const SourceRefs& r, bool withIv) {

@@ -181,6 +181,25 @@ TEST(Element_FaceInvariants_대각과_집합) {
     for (int a : f0) for (int b : f1) ASSERT_NE(a, b);
 }
 
+// ★면 열쇠 정본(topo::faceKey · 2026-12-19) — 맞닿은 두 사면체가 같은 삼각 면에 같은 열쇠를 낸다. 정렬만 하면 겹친 꼭짓점이 요소마다 달라
+//   {1,2,2,3} · {1,2,3,3} 이 돼 안쪽 면을 겉면으로 셌다(boundary · load · contact · rbe · extract-surface)
+TEST(Element_FaceKey_맞닿은_사면체의_같은_면) {
+    Element a, b;
+    a.type = b.type = ElementType::TET4;
+    a.nodeIds = {1, 2, 3, 4, 4, 4, 4, 4};
+    b.nodeIds = {1, 3, 2, 5, 5, 5, 5, 5};
+    int shared = 0;
+    for (int fa : a.getValidFaceIndices())
+        for (int fb : b.getValidFaceIndices())
+            if (topo::faceKey(a.getFaceNodeIds(fa)) == topo::faceKey(b.getFaceNodeIds(fb))) ++shared;
+    ASSERT_EQ(shared, 1);
+    const std::array<int, 4> want = {1, 2, 3, 0};
+    ASSERT_TRUE(topo::faceKey({1, 3, 2, 2}) == want);
+    ASSERT_TRUE(topo::faceKey({2, 1, 3, 3}) == want);
+    const std::array<int, 4> quad = {1, 2, 6, 7};
+    ASSERT_TRUE(topo::faceKey({7, 6, 2, 1}) == quad);
+}
+
 TEST(Element_PartId) {
     Element elem;
     elem.id = 1;

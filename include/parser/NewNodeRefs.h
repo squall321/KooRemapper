@@ -5,6 +5,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace KooRemapper {
@@ -44,6 +45,7 @@ struct Result {
     std::vector<NewBlock> newBlocks;
     std::vector<std::string> messages;      // op 마다 요약 한 줄 · 경고 줄(콘솔 그대로)
     size_t setMembers = 0;                  // 세트에 넣은 멤버 수(모든 세트 합)
+    std::vector<std::pair<int, size_t>> setAdds;   // 세트 SID → 넣은 멤버 수(덱 차례)
     size_t ivLines = 0, spcLines = 0;       // 더한 *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 줄
     size_t warnings = 0;                    // 경고 줄 수
 };
@@ -63,6 +65,11 @@ struct SourceRefs {
 SourceRefs sourceRefs(const std::vector<Source>& sources, int deckFw, const std::vector<int>& nodes);
 // 같은 셈을 파일에서 — 세트 · 초기 속도 · SPC 절점 블록만 담는다(덱 원문을 들지 않는 op · tetremesh)
 SourceRefs sourceRefsFile(const std::string& path, const std::vector<int>& nodes);
+// ★산출이 메시만인 op(tetremesh localimprove)의 나눔 절점(사용자 결정 A3-2 · 12-19) — 「localimprove 의 나눔 절점마다 부모(모서리 두 끝)가 모두 든
+//   원본 덱의 목록 세트 · IV · SPC 줄을 셈해, 원본 카드를 옮겨 붙일 때 더할 것(세트 SID · 새 절점 수 · IV · SPC 줄 수)을 [WARN] 한 줄씩 말한다(H3 와
+//   같은 꼴 · 산출은 그대로 메시만).」 K23 규칙(expand)으로 셈만 하고 덱은 고치지 않는다 — 머리 한 줄 + 「  · …」 줄들(부르는 쪽이 경고로 찍는다) ·
+//   더할 것도 경고도 없으면 빈 목록
+std::vector<std::string> pendingWarnings(const std::string& path, const std::vector<Born>& born, const std::function<bool(int)>& alive);
 // 그 세트 · 줄을 말하는 꼴(「목록 세트(SID 1, 2) · *INITIAL_VELOCITY_NODE 줄 3 곳 · *BOUNDARY_SPC_NODE 줄 2 곳」 — 0 인 칸은 뺀다)
 std::string describe(const SourceRefs& r, bool withIv = true);
 // 새 형상 op 의 경고 한 줄(결정 A4 · 말머리 빈칸 둘 · `[WARN] <op>: …`) — 새 절점이 없거나 원천 참조가 없으면 빈 글

@@ -595,7 +595,9 @@ op("extract-surface", "표면·재메시", "솔리드 파트의 윗면/아랫면
           "--thickness T 는 그 섹션의 T1~T4 — 새 번호면 필수다(없거나 0 이하 · 수가 아니면 rc 1)",
           "assemble 의 `type: extract_surface` 도 같다 — `output_pid`(빼면 최대값 위 새 번호) · `thickness`(필수). 이미 있는 번호면 rc 1",
           "  (예전엔 그 파트에 셸을 rc 0 으로 넣었고, 새 번호면 *PART 없이 셸만 썼다)",
-          "산출 덱은 솔리드 덱의 칸 폭(맨 · I10=Y · LONG=Y)을 머리에 밝히고 그 폭으로 쓴다(2026-11-22)"])
+          "산출 덱은 솔리드 덱의 칸 폭(맨 · I10=Y · LONG=Y)을 머리에 밝히고 그 폭으로 쓴다(2026-11-22)",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 셸이 안쪽 면에도 나왔다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("tetremesh", "표면·재메시", "TET4 파트의 불량 요소 패치를 국소 재메시 (localimprove | tetgen)", "사면체 품질 tet remesh",
    "KooRemapper tetremesh <config.yaml>",
    files={"tet.yaml": """model: demo_flat_tet.k
@@ -664,7 +666,12 @@ quality:
           "  스스로 엇갈린 공 메시 덱에서 SIGSEGV 로 실행째 죽었다(rc 139 · 산출 없음). 이제 「crashed in its own process (signal 11 …)」 로",
           "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)",
           "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 산출은 메시만이다. backend: tetgen 이 새 절점을 지었고 대상 파트의 절점이 원본 덱의 목록",
-          "  세트 · IV · SPC 줄에 있으면 [WARN] 「tetremesh tetgen: 새 형상의 새 절점 N 개는 …」. localimprove 의 나눔 절점은 아직 말이 없다(갈림길)"])
+          "  세트 · IV · SPC 줄에 있으면 [WARN] 「tetremesh tetgen: 새 형상의 새 절점 N 개는 …」(N 은 나눔 절점을 뺀 수)",
+          "★나눔 절점과 원본 카드(2026-12-19 · 사용자 결정 A3-2) — localimprove 의 나눔 절점(긴 안쪽 모서리의 가운데)은 K23 부모 절점 규칙(모서리 두 끝)으로",
+          "  셈만 해, 원본 카드를 옮겨 붙일 때 더할 것을 [WARN] 목록으로 말한다 — 「tetremesh localimprove: 나눔 절점 N 개는 산출이 메시만이라 원본 덱의 세트 ·",
+          "  절점 줄에 넣지 않았다 — 원본 카드를 옮겨 붙일 때 부모 절점 규칙(모서리 두 끝)으로 더할 것(사용자 결정 A3-2)」 + 「  · 목록 절점 세트 SID S — 새 절점 K 개」",
+          "  · 「  · *INITIAL_VELOCITY_NODE — 줄 A 개(두 끝 값의 가운데)」 · 「  · *BOUNDARY_SPC_NODE — 줄 B 개(두 끝이 함께 막은 자유도)」 · 하중 세트 경고.",
+          "  산출은 그대로 메시만. 전엔 나눔 절점에 말이 없었다(rc 0)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k
@@ -1089,7 +1096,9 @@ material:
           "  F3-2). *LOAD_NODE_SET 이 쓰는 세트 · GENERATE · 그 밖의",
           "  절점 줄 카드 · 펼치지 않은 인클루드의 세트는 그대로 + [WARN]. disconnect 의 사본(원 절점 하나 · A1) · restack 의 층 절점(기둥 두 끝 · A2)도 같은",
           "  규칙. 새 형상(offset · replace · cnrb2solid)은 넣지 않고 원천 참조가 있으면 경고 한 줄(A4) · fillet 의 _H8TOH* → _TET4TOTET10 은 부모 절점이",
-          "  세트 · SPC 에 있으면 경고 한 줄(A5 — LS-DYNA 가 지을 사면체 중간절점은 세트에 안 든다) · boundary · rbe2 는 2차 면의 중간절점도(D1)"])
+          "  세트 · SPC 에 있으면 경고 한 줄(A5 — LS-DYNA 가 지을 사면체 중간절점은 세트에 안 든다) · boundary · rbe2 는 2차 면의 중간절점도(D1)",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 load · boundary · rbe · contact(as_segment) · extract_surface 가 안쪽 면을 골랐다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",
@@ -1114,7 +1123,9 @@ loads:
           "select: direction(법선과 direction 사이 angle 이내 면) | tied(tied 접촉 세그먼트) | set(기존 *SET_SEGMENT, set_id 필요)",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
-          "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)"])
+          "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 압력 세그먼트가 안쪽 면에도 걸렸다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("boundary", "하중·경계·접촉", "파트 면을 골라 SPC 구속", "구속 spc 경계조건 fixed",
    "KooRemapper boundary <config.yaml>",
    files=boxed({"bc.yaml": """model: box.k
@@ -1136,7 +1147,9 @@ boundaries:
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — direction: z 는 방향 영벡터로 면을 골랐다)",
           "★2차 요소 면의 중간절점(2026-12-19 · 사용자 결정 D1) — 고른 면이 20 절점 육면체 · 10 절점 사면체 · 8 · 6 절점 셸(덱의 2차 카드 · 같은",
           "  실행의 앞 op 이 올린 요소)의 면이면 그 면 모서리의 중간절점도 SPC 세트에(글 「nodes=N (2차 중간절점 M 포함)」 · 두 걸음과 같다).",
-          "  27 · 64 절점은 넣지 않는다. 전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다(rc 0)"])
+          "  27 · 64 절점은 넣지 않는다. 전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다(rc 0)",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 방향 고르기가 안쪽 면을 골랐다(두 사면체 -z 45° 에 안쪽 면 1-2-3)(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("rbe", "하중·경계·접촉", "파트 면에 RBE2(CNRB)/RBE3(INTERPOLATION) 강체 요소", "rbe2 rbe3 spider 강체요소",
    "KooRemapper rbe <config.yaml>",
    files=boxed({"rbe.yaml": """model: box.k
@@ -1156,7 +1169,9 @@ rbe:
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
           "★2차 요소 면의 중간절점(2026-12-19 · 사용자 결정 D1) — rbe2(CNRB)는 고른 면의 중간절점도 세트에(주 절점 자리는 코너로) · rbe3 은 독립",
-          "  절점을 그대로 두고 [WARN] 「rbe3(PID P)의 독립 절점에 고른 면의 2차 중간절점 N 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다)」"])
+          "  절점을 그대로 두고 [WARN] 「rbe3(PID P)의 독립 절점에 고른 면의 2차 중간절점 N 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다)」",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 face 꼴이 안쪽 면마다 구속을 지었다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("cnrb2spring", "하중·경계·접촉", "CNRB 체결점을 두 강체 + 유격 discrete beam 조인트로 분할",
    "볼트 유격 gap clearance 나사 체결 스프링 discrete beam 측면낙하",
    "KooRemapper cnrb2spring <config.yaml> [--strict-no-write]",
@@ -1216,7 +1231,9 @@ contacts:
           "카드 칸 값은 준 것만 쓰고(음수도 그대로) 반올림하지 않는다. 숫자로 못 읽는 값은 rc=1",
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
-          "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다"])
+          "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 as_segment 의 세그먼트 세트에 안쪽 면이 들었다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("relax", "하중·경계·접촉", "초기응력 평형용 동적 이완(DR) 설정 (5단계 프리셋)", "dr dynamic relaxation 이완",
    "KooRemapper relax <config.yaml>",
    files=boxed({"relax.yaml": """model: box.k
@@ -1394,7 +1411,9 @@ gap_tol: 0.2
           "  없는 세트·STYP 1/6/7)은 `unresolved_sides` 로 세고 까닭을 `unresolved_detail` 에 적는다",
           "  (예전엔 `*SET_PART_ADD` 면이 **0쌍 · 미해석 0** 으로 사라졌고 `*SET_SEGMENT_ADD` 는 세트 ID 를 절점으로 읽었다)",
           "`*CONTACT_…_ID` 의 제목은 CID(1~10칸)와 갈라 낸다 · 엣지·자기접촉·미해석 면에 `cid`(없으면 null) — 결과 쪽",
-          "  rcforc·contact_profile 의 접촉 id 와 잇는 열쇠다(예전엔 제목이 `1ADD_to_3` 처럼 CID 와 붙어 나왔다 · 2026-10-23)"])
+          "  rcforc·contact_profile 의 접촉 id 와 잇는 열쇠다(예전엔 제목이 `1ADD_to_3` 처럼 CID 와 붙어 나왔다 · 2026-10-23)",
+          "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 area_ext · proj 가 안쪽 면만큼 컸다(tetramesh.k 8222.9 → 1775.7)(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
 op("foldsurface", "변형·초기응력", "접힘 곡면(평면 elastica) 중심선 — 최소 곡률반경 고정", "접힘 fold elastica 곡률 중심선 폴더블",
    "KooRemapper foldsurface <config.yaml>",
    files={"fold.yaml": """output: fold

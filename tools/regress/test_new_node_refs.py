@@ -35,6 +35,7 @@
   K-13 ★새 형상 op(결정 A4) — offset · cnrb2solid · cclip · tetremesh(tetgen) · replace · meshfix 의 경고 한 줄 · 원천 참조가 없으면 경고 없음 · cnrb2solid 는 바꾼
        CNRB 자신의 세트를 세지 않는다
   K-14 ★fillet 의 `_H8TOH20` → `_TET4TOTET10`(결정 A5) — 부모 절점이 목록 세트에 있으면 경고 · 없으면 경고 없음
+  K-15 ★tetremesh localimprove 의 나눔 절점(결정 A3-2) — 원본 카드에 더할 것(세트 SID · 새 절점 수 · IV · SPC 줄 수)을 [WARN] 목록으로 · 산출은 메시만
   시작 판(8ebc61a9)에서 빨강 — 시험 끝에 센다.
 
 usage: test_new_node_refs.py <KooRemapper 바이너리>
@@ -738,6 +739,23 @@ def main():
         else:
             check("K-13e tetremesh — TetGen 없는 빌드(localimprove 로 돈다)는 새 형상 경고가 없다(나눔 절점은 갈림길 A3-2)",
                   rc0 == 0 and rc1 == 0 and "Backend: LocalImprove" in con1 and "새 형상의 새 절점" not in con1, (rc0, rc1, con1[-500:]))
+        # tetgen + fallback localimprove — 엉킨 덱(겉면까지 흔든 tetramesh)에서 TetGen 이 못 한 패치를 localimprove 가 나눈다. A4 의 N 은 TetGen 의
+        # 새 절점(Nodes added − 나눔 절점)이다. TetGen 없는 빌드는 localimprove 로만 돌아 A4 가 없다
+        d = os.path.join(root, "k13h")
+        os.makedirs(d)
+        LI.jiggle_deck(os.path.join(REPO, "examples", "mesh", "tetramesh.k"), os.path.join(d, "tm.k"), 0.5, 0.8, 1)
+        tm = open(os.path.join(d, "tm.k")).read()
+        open(os.path.join(d, "tm.k"), "w").write(tm.replace("*END", "*SET_NODE_LIST\n" + f10(77) + "\n" + f10(1, 2, 3) + "\n*END", 1))
+        open(os.path.join(d, "t.yaml"), "w").write("model: tm.k\noutput: o.k\nbackend: tetgen\nring_mode: node\nfallback: localimprove\n")
+        rc, con = run(binary, d, "tetremesh", "t.yaml")
+        added = int(re.search(r"Nodes added:\s+(\d+)", con).group(1)) if re.search(r"Nodes added:\s+(\d+)", con) else -1
+        li = sum(int(x) for x in re.findall(r"LocalImprove: smoothMoves=\d+ flips=\d+ splits=\d+ newNodes=(\d+)", con))
+        m = re.search(r"tetremesh tetgen: 새 형상의 새 절점 (\d+) 개", con)
+        if "Backend: TetGen" in con:
+            check("K-13h tetgen + localimprove 받기 — A4 의 새 절점 %s = Nodes added %d − 나눔 절점 %d" % (m.group(1) if m else "?", added, li),
+                  rc == 0 and li > 0 and m and int(m.group(1)) == added - li, (rc, con[-500:]))
+        else:
+            check("K-13h TetGen 없는 빌드 — localimprove 로만 돌아 A4 경고가 없다", rc == 0 and not m, (rc, con[-400:]))
         d = os.path.join(root, "k13f")
         os.makedirs(d)
         rb = open(os.path.join(REPO, "examples", "replace_test", "base_model.k")).read()
@@ -803,6 +821,37 @@ def main():
             warned = "fillet: 변환 옵션 부모(_H8TOH*) 1 개를 _TET4TOTET10 사면체로 나눴다 — 그 부모의 절점이 목록 세트(SID 5)에 있다" in con
             check("K-14 fillet(%s) — 경고 %s" % (tag, "있음" if extra else "없음"), rc == 0 and warned == bool(extra) and ("_TET4TOTET10 사면체로 나눴다" in con) == bool(extra),
                   (rc, con[-500:]))
+
+        print("K-15  tetremesh localimprove 의 나눔 절점(결정 A3-2)")
+        # 늘인 팔면체 — 긴 대각선(5-6)을 가운데서 나눈다(새 절점 1 · 부모 5 · 6). 세트 8(모두) · 세트 9(5 · 6 — *LOAD_NODE_SET) · 세트 10(6 · 7) · 11(1 · 5) · IV · SPC
+        P8 = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1.5), (0, 0, -1.5), (1.2, 1.2, 1.0)]
+        O = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (i, *q) for i, q in enumerate(P8, 1)] + ["*ELEMENT_SOLID"]
+        for e, t in enumerate(((6, 5, 1, 3), (6, 5, 3, 2), (6, 5, 2, 4), (6, 5, 4, 1)), 1):
+            O.append("%8d%8d" % (e, 1) + "".join("%8d" % v for v in t + (t[3],) * 4))
+        O += ["%8d%8d" % (5, 1) + "".join("%8d" % v for v in (1, 3, 5, 7, 7, 7, 7, 7)), "*PART", "octa", f10(1, 1, 1), "*SECTION_SOLID", f10(1, 13),
+              "*MAT_ELASTIC", f10(1, "7.8E-9", "210000", "0.3")]
+        refs = ["*SET_NODE_LIST", f10(8), f10(1, 2, 3, 4, 5, 6, 7), "*SET_NODE_LIST", f10(9), f10(5, 6), "*LOAD_NODE_SET", f10(9, 3, 1, "1.0"),
+                "*SET_NODE_LIST", f10(10), f10(6, 7), "*SET_NODE_LIST", f10(11), f10(1, 5),   # 부모 하나만 든 세트 — 더할 것에 들지 않는다
+                "*INITIAL_VELOCITY_NODE", f10(5, "0.0", "0.0", "-1000.0"), f10(6, "0.0", "0.0", "-3000.0"),
+                "*BOUNDARY_SPC_NODE", f10(5, 0, 1, 1, 0), f10(6, 0, 1, 0, 1)]
+        for tag, extra in (("참조 있음", refs), ("참조 없음", [])):
+            d = os.path.join(root, "k15_" + ("a" if extra else "b"))
+            os.makedirs(d)
+            open(os.path.join(d, "o.k"), "w").write("\n".join(O + extra + ["*END", ""]))
+            open(os.path.join(d, "t.yaml"), "w").write("model: o.k\noutput: r.k\nbackend: localimprove\nring_mode: face\nquality:\n  min_jacobian: 0.3\n")
+            rc, con = run(binary, d, "tetremesh", "t.yaml")
+            out = open(os.path.join(d, "r.k")).read() if rc == 0 else ""
+            if extra:
+                want = ["[WARN] tetremesh localimprove: 나눔 절점 1 개는 산출이 메시만이라 원본 덱의 세트 · 절점 줄에 넣지 않았다 — 원본 카드를 옮겨 붙일 때 "
+                        "부모 절점 규칙(모서리 두 끝)으로 더할 것(사용자 결정 A3-2)",
+                        "[WARN]   · 목록 절점 세트 SID 8 — 새 절점 1 개", "[WARN]   · *INITIAL_VELOCITY_NODE — 줄 1 개(두 끝 값의 가운데)",
+                        "[WARN]   · *BOUNDARY_SPC_NODE — 줄 1 개(두 끝이 함께 막은 자유도)",
+                        "[WARN]   · 절점 세트 SID 9 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점 1 개를 넣지 않았다"]
+                check("K-15a localimprove 나눔 절점 1 — 원본 카드에 더할 것 목록(세트 8 · IV 1 · SPC 1(함께 막은 x) · 하중 세트 9 경고) · 산출은 메시만 · A4 경고 없음",
+                      rc == 0 and all(w in con for w in want) and "SID 10" not in con and "SID 11" not in con and "*SET_NODE" not in out and "새 형상의 새 절점" not in con,
+                      (rc, con[-700:]))
+            else:
+                check("K-15b 참조 없는 덱 — 나눔 절점이 있어도 말이 없다", rc == 0 and "나눔 절점" not in con and "Nodes added:             1" in con, (rc, con[-400:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

@@ -410,7 +410,8 @@ int flip32Pass(TetSoup& soup, double target) {
 // ★예전 나눔은 목표 밑 사면체마다 중심점을 넣어 넷으로 갈랐다 — 넷 가운데 둘의 척도 야코비안이 부모의 1/4 이라 바깥 반복마다 수가 네 배 ·
 //   최소값이 1/4 이 됐다(②).
 // -----------------------------------------------------------------------
-int splitPass(TetSoup& soup, std::vector<Vector3D>& original, double target) {
+// parents — 받은 나눔마다 새 점의 부모(모서리 두 끝 · 패치 차례 번호)를 새 점이 붙은 차례대로 적는다(사용자 결정 A3-2)
+int splitPass(TetSoup& soup, std::vector<Vector3D>& original, double target, std::vector<std::array<int, 2>>& parents) {
     int splits = 0;
     std::vector<int> bad;
     for (int i = 0; i < soup.size(); ++i)
@@ -461,6 +462,7 @@ int splitPass(TetSoup& soup, std::vector<Vector3D>& original, double target) {
             const bool countOk = oldMin <= 0.0 || badAfter <= badBefore;
             if (countOk && newMin > POSITIVE && newMin > oldMin + GAIN) {
                 ++splits;
+                parents.push_back({p, q});
                 break;
             }
             // 되돌린다 — 새 사면체를 죽이고 옛 것을 제 번호로 되살린다(새 점은 아무도 안 쓰니 떼어 낸다)
@@ -518,7 +520,7 @@ RemeshResult LocalImproveRemesher::run(const RemeshTask& task) {
         if (flips > 0) changed += smooth();
 
         if (task.allowSubdivide) {
-            const int s = splitPass(soup, original, task.minJacobianTarget);
+            const int s = splitPass(soup, original, task.minJacobianTarget, result.newNodeParents);
             totalSplits += s;
             changed += s;
             if (s > 0) changed += smooth();

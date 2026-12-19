@@ -246,6 +246,11 @@ RemeshSummary RemeshOrchestrator::run(Mesh& mesh) {
             }
             patchIdxToGlobalId[i] = globalId;
         }
+        // 나눔 절점의 부모를 전역 번호로(사용자 결정 A3-2) — 덧붙인 절점 k 는 패치 차례 inputCount + k 다
+        for (size_t k = 0; k < r.newNodeParents.size() && inputCount + k < r.nodes.size(); ++k) {
+            const auto& pq = r.newNodeParents[k];
+            s.splitNodes.push_back({patchIdxToGlobalId[inputCount + k], patchIdxToGlobalId[(size_t)pq[0]], patchIdxToGlobalId[(size_t)pq[1]]});
+        }
 
         // ★물려주기(2026-12-04 · δ6a 설계 「권고대로」 · δ7b) — 패치의 부모 사면체가 모두 같은 옵션 변형(키워드 · 칸 폭 · 덧카드 원문 —
         //   `_ORTHO` 의 A · D · `_DOF` 의 NS · 변환 옵션 `_TET4TOTET10` …)이면 새 사면체가 그 키워드 · 덧카드를 그대로 받는다. 모두 맨 요소면
@@ -579,6 +584,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.elementsAdded   += s.elementsAdded;
             aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
+            aggregate.splitNodes.insert(aggregate.splitNodes.end(), s.splitNodes.begin(), s.splitNodes.end());
             aggregate.skinBadPatches  += s.skinBadPatches;
             aggregate.skinAdded       += s.skinAdded;
             aggregate.skinMissing     += s.skinMissing;
@@ -614,6 +620,7 @@ RemeshOrchestrator::runIterative(Mesh& mesh, const IterativeOptions& opts) {
             aggregate.elementsAdded   += s.elementsAdded;
             aggregate.elementsKept    += s.elementsKept;
             aggregate.nodesAdded      += s.nodesAdded;
+            aggregate.splitNodes.insert(aggregate.splitNodes.end(), s.splitNodes.begin(), s.splitNodes.end());
             aggregate.skinBadPatches  += s.skinBadPatches;
             aggregate.skinAdded       += s.skinAdded;
             aggregate.skinMissing     += s.skinMissing;
