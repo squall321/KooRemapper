@@ -95,3 +95,15 @@ def test_the_stack_repr_never_carries_the_database_url(tmp_path):
     text = repr(st)
     assert "s3cr3t" not in text and "db_url" not in text and "t1219" in text, text
     assert st.db_url == secret
+
+
+def test_the_child_environment_never_shows_its_values_in_a_traceback(tmp_path, monkeypatch):
+    """`_serve` · `_spawn` 이 깨지면 pytest 추적이 그 인자 env 를 repr 로 찍는다 — 호스트 환경의 비밀 · DB 주소가 값째 남지 않는다(검토 D6)."""
+    sys.path.insert(0, str(HERE))
+    import harness
+    monkeypatch.setenv("E2E_FAKE_API_KEY", "k3y-must-not-leak")
+    st = harness.Stack(db_url="postgresql+asyncpg://u:pw-must-not-leak@127.0.0.1:1/x", root=tmp_path / "root", artifacts=tmp_path / "art")
+    env = st.env()
+    assert env["E2E_FAKE_API_KEY"] == "k3y-must-not-leak" and env["KOORM_DATABASE_URL"].endswith("/x")
+    shown = repr(env) + str(env) + repr({"env": env}) + repr([env])
+    assert "must-not-leak" not in shown and "KOORM_DATABASE_URL" not in shown, shown

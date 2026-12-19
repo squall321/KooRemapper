@@ -90,6 +90,16 @@ def build_dist(out: Path) -> Path:
     return out
 
 
+class SecretEnv(dict):
+    """자식 프로세스에 넘길 환경 — repr 에 값을 싣지 않는다. `_serve` · `_spawn` 이 실패하면 pytest 추적이 그 인자(env)를 repr 로 찍는데, 호스트
+    환경의 다른 비밀(API 키)과 DB 주소가 값째 남았다(검토 D6 · 12-19). 내용은 보통 dict 그대로다."""
+
+    def __repr__(self) -> str:
+        return f"<환경 {len(self)}칸 — 값은 싣지 않는다>"
+
+    __str__ = __repr__
+
+
 @dataclass
 class Stack:
     """임시 API 하나 · 작은 워커 하나 · 꼬리표 사용자 셋. start() → 시험 → stop()."""
@@ -113,7 +123,7 @@ class Stack:
         self.artifacts.mkdir(parents=True, exist_ok=True)
 
     # ── 환경 ──────────────────────────────────────────────────────────────
-    def env(self, dist: Path | None = None) -> dict[str, str]:
+    def env(self, dist: Path | None = None) -> "SecretEnv":
         """바깥 KOORM_* 는 버리고 시험에 쓸 것만 — dev 설정(.env 의 런처 · LLM · 허브 · 받기)이 시험에 새지 않게 빈 값으로 덮는다."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("KOORM_") and k not in ("PYTHONPATH", "PYTHONHOME")}
         submit = self.users.get("submit", {}).get("email", "")
@@ -132,7 +142,7 @@ class Stack:
         })
         if dist is not None:
             env["KOORM_SERVE_FRONTEND_DIST"] = str(dist)
-        return env
+        return SecretEnv(env)
 
     def helper(self, *args: str, timeout: float = 300) -> str:
         r = subprocess.run([str(self.python), "-B", str(HELPER), *args], cwd=BACKEND, env=self.env(), capture_output=True,
