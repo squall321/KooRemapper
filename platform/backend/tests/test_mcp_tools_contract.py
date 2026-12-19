@@ -742,6 +742,8 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     assert c["CONTACT_METRICS"] == _pattern_values(_gq(cp, "metric")) == tuple(CONTACT_PROFILE_METRICS)
     assert _mx(_gq(cp, "top"), "le") == c["CONTACT_TOP_MAX"] and _mx(_gq(cp, "axis_top"), "le") == c["CONTACT_AXIS_TOP_MAX"]
     assert _mx(_gq("/api/v1/reports/{report_id}/hotspots", "top"), "le") == c["HOTSPOT_TOP_MAX"]
+    assert c["HOTSPOT_VIEWS"] == _pattern_values(_gq("/api/v1/reports/{report_id}/hotspots", "view"))
+    assert c["LINEAGE_VIEWS"] == _pattern_values(_gq("/api/v1/sessions/{session_id}/lineage", "view"))
     mb = _gq("/api/v1/reports/{report_id}/blocks/{name}", "max_bytes")
     assert (_mx(mb, "ge"), _mx(mb, "le")) == (c["BLOCK_MAX_BYTES_MIN"], c["BLOCK_MAX_BYTES_MAX"])
     assert c["HOTSPOT_ORDERS_DEEP"] == tuple(_HOTSPOT_ORDERS) and c["HOTSPOT_ORDERS_SPHERE"] == tuple(_SPHERE_HOTSPOT_ORDERS)

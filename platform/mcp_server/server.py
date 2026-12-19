@@ -3266,6 +3266,7 @@ CONTACT_METRICS = ("pf", "ti", "tw")              # peak_force · total_impulse 
 CONTACT_TOP_MAX = 1000
 CONTACT_AXIS_TOP_MAX = 5000
 HOTSPOT_TOP_MAX = 500
+HOTSPOT_VIEWS = ("clusters", "contract")       # 핫스팟 보기(백엔드 GET /reports/{id}/hotspots 의 view 패턴과 같다)
 BLOCK_MAX_BYTES_MIN = 1_000
 BLOCK_MAX_BYTES_MAX = 4_000_000
 HOTSPOT_ORDERS_DEEP = ("stress_max", "stress_mean", "volume", "element_count", "radius_enclosing", "rank")
@@ -3410,6 +3411,11 @@ ReportHotspotsOut = _shape("ReportHotspotsOut", {
     "compact_note": "sphere 압축본에 없는 칸 안내",
     "note": "군집이 없을 때 까닭",
     "peak_provenance": "피크 출처 표지 — 캠페인 런의 추출에서, 모르면 known=false",
+    "view": "view=contract 일 때만 — contract.",
+    "hotspots": "view=contract — 계약 꼴 핫스팟(|값| 큰 차례 · top 개) [{deck{session_id, file_id, sha256}(리포트의 원본 K 파일 · 없으면 null), pid, "
+                "elem(피크 요소 · sphere 는 null), xyz_mm(군집 중심 × 단위계 mm 배수 · 모르면 null), frame(initial), quantity, value(덱 단위), unit, "
+                "time_ms, run(잡 열쇠 또는 report:<id> · sphere 는 /각도 런), reason(빈 칸 · 자리의 까닭 한 줄)}].",
+    "total": "view=contract — 거른 뒤 핫스팟 수(top 으로 자르기 전).",
 })
 ReportContactProfileOut = _shape("ReportContactProfileOut", {
     "available": "프로파일이 있나 — false 면 note(또는 error)가 까닭",
@@ -3742,6 +3748,9 @@ async def report_hotspots(
                                             "(응답 order 가 실제로 쓴 값). 기본 stress_max.")] = "stress_max",
     case_key: Annotated[str, Field(description="각도 런(폴더) 하나만(sphere, 선택) — clusters[].case_key · envelope[].worst_case_key "
                                                "의 값. envelope 는 이 값과 상관없이 전 각도로 센다. 비우면 전 각도.")] = "",
+    view: Annotated[Literal[HOTSPOT_VIEWS], Field(description=f"보기 — {', '.join(HOTSPOT_VIEWS)}. clusters(기본)는 군집 그대로, contract 는 같은 "
+                                                         "군집을 CAD 피처 잇기 꼴(deck · pid · elem · xyz_mm · frame · quantity · value · "
+                                                         "unit · time_ms · run · reason)로 — order 는 쓰지 않는다(|값| 큰 차례).")] = "clusters",
 ) -> ReportHotspotsOut:
     """핫스팟 군집(deep · sphere)을 돌려준다 — 파트 × 판정 기준마다 응력이 높은 요소가 모인 곳, sphere 는 각도별 군집과 포락까지.
 
@@ -3757,8 +3766,11 @@ async def report_hotspots(
 
     돌려주는 것 — available · n_records · n_clusters(거른 뒤 수) · criteria · parts · order · filter · clusters[] · truncated({returned,
     total} — top 에서 잘랐을 때) · peak_provenance, sphere 는 더해 envelope[] · envelope_truncated · n_clusters_all · n_angles_total ·
-    n_angles_with_clusters."""
+    n_angles_with_clusters. view=contract 면 view · kind · available · hotspots[] · total · truncated(true · false) — 자리는 처음 형상 ·
+    결과 틀(덱 틀로 다시 재지 않는다), sphere 압축본은 요소 번호가 없어 elem null 이고 그 까닭을 reason 이 말한다."""
     q = {"top": top, "order": order}
+    if view != "clusters":
+        q["view"] = view
     if criterion:
         q["criterion"] = criterion
     if part_id is not None:

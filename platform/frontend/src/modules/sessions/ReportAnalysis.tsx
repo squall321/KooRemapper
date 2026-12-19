@@ -11,7 +11,7 @@ import { Activity, AlertTriangle, Braces, Compass, Flame, Image as ImageIcon, La
 import {
   mediaBlobUrl, reportAnalytics, reportAngleStats, reportBehaviorClusters, reportBlocks,
   reportContactProfile, reportDirectional,
-  reportEnergy, reportHotspots, reportMedia, reportPartEnergy, reportPartRisk,
+  reportEnergy, reportHotspots, reportHotspotsContract, reportMedia, reportPartEnergy, reportPartRisk,
   reportPartSeries, reportScatter,
 } from '@/shared/api/endpoints'
 import type {
@@ -21,6 +21,8 @@ import type {
 } from '@/shared/api/types'
 import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
+import { errorMessage } from '@/shared/api/client'
+import { downloadBlob } from '@/shared/lib/download'
 import { ContactHeatmap, LoadPathGraph } from './ContactGraphs'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { BlocksView } from '@/modules/reports/BlocksView'
@@ -862,6 +864,34 @@ function PartEnergyView({ reportId }: { reportId: string }) {
   )
 }
 
+// 핫스팟 계약 꼴 JSON 내려받기(DF-RL8) — 지금 거른 기준 · 각도 그대로 앞 500 개. StepForge 로 넘기는 것은 허브 몫이다
+function ContractJsonButton({ reportId, criterion, caseKey }: { reportId: string; criterion: string; caseKey: string }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const go = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      const d = await reportHotspotsContract(reportId, { criterion: criterion || undefined, case_key: caseKey || undefined, top: 500 })
+      downloadBlob(new Blob([JSON.stringify(d, null, 2)], { type: 'application/octet-stream' }),
+                   `hotspots_contract_${reportId}${criterion ? `_${criterion}` : ''}${caseKey ? `_${caseKey}` : ''}.json`)
+    } catch (e) {
+      setErr(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button onClick={go} disabled={busy} title="같은 군집을 CAD 피처 잇기 꼴(deck · pid · elem · xyz_mm …)로 받습니다"
+              className="px-1.5 py-0.5 rounded border border-border text-[10px] text-muted hover:text-fg">
+        {busy ? '받는 중…' : '계약 꼴 JSON 내려받기'}
+      </button>
+      {err && <span role="alert" className="text-danger text-[10px]">{err}</span>}
+    </>
+  )
+}
+
 // ── 핫스팟 군집 (deep) ───────────────────────────────────────────────────────
 // 생성기(`unified_analyzer --hotspot-clusters`)가 만든 **공간 군집**이다. 리포트에 있었는데
 // 플랫폼이 읽지 않아 어디에도 도달하지 않았다(실측 102 레코드 · 105 군집 · 34파트 × 3기준).
@@ -910,6 +940,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
             각도 {caseKey} — 전체로
           </button>
         )}
+        <ContractJsonButton reportId={reportId} criterion={criterion} caseKey={caseKey} />
       </div>
       {/* ★크기 비교는 절대값이다 — min 기준의 값은 음수다. 그 사실을 화면에도 적는다. */}
       {d.order_note && <div className="text-[10px] text-muted">{d.order_note}</div>}

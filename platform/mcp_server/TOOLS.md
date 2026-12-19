@@ -76,7 +76,7 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `report_query` | report_id, part_id?·category?·angle_name?·near_roll/pitch+angle_tol_deg?(yaw 무시)·metric?·min/max_value?·sort·limit | GET /reports/{id}/query | 리포트 내부 fact 드릴다운(부품×각도×물리량×값, 서버 필터) |
 | `report_blocks` | report_id | GET /reports/{id}/blocks | 임베드 블록 **전수** 목록 — 이름·형태·크기·`read_by_parser`(정규화가 아직 해석 안 하는 것도 다 보인다) |
 | `report_block` | report_id, name, path?·limit?·max_bytes? | GET /reports/{id}/blocks/{name} | 블록 하나(또는 `a.b.0.c` 하위) — 무엇이든 끝까지 되짚는다. 크면 잘라서 **잘랐다고 말한다** |
-| `report_hotspots` | report_id, criterion?·part_id?·top·order·case_key? | GET /reports/{id}/hotspots | ★핫스팟 군집(deep · sphere) — **어디가 뜨거운가**. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지). sphere 는 각도마다 + `envelope`(파트 × 기준마다 전 각도 최강) · `case_key` 로 한 각도. 정렬은 **절대값** |
+| `report_hotspots` | report_id, criterion?·part_id?·top·order·case_key?·view? | GET /reports/{id}/hotspots | ★핫스팟 군집(deep · sphere) — **어디가 뜨거운가**. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지). sphere 는 각도마다 + `envelope`(파트 × 기준마다 전 각도 최강) · `case_key` 로 한 각도. 정렬은 **절대값**. `view="contract"` 는 같은 군집을 이월 계약 꼴(deck · pid · elem · xyz_mm · frame · quantity · value · unit · time_ms · run · reason)로 |
 | `report_contact_profile` | report_id, metric?(pf·ti·tw)·top·case_key?·axis_top | GET /reports/{id}/contact_profile | ★파트쌍 × 각도(위치) 접촉 스칼라(sphere · impact) — 쌍마다 최대와 그 각도 · 가장 센 각도 상위 · `case_key` 면 그 각도의 엣지(접촉 그래프). **전 각도**가 실린다. None = 접촉 없음(0 이 아니다) |
 | `report_behavior_clusters` | report_id | GET /reports/{id}/clusters | 거동 아키타입 군집(impact). `degenerate`(선언≠사용)·`is_mock` 를 숨기지 않는다 |
 | `report_analytics` | report_id, block? | GET /reports/{id}/analytics | 큰 분석 블록 요약(doe_analysis·deep_analytics·insights·physics…). 생성기 `summary` **그대로** |

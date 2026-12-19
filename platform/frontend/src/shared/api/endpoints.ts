@@ -791,6 +791,14 @@ export async function reportHotspots(
   const { data } = await api.get(`/reports/${reportId}/hotspots`, { params: opts })
   return unwrap<ReportHotspots>(data)
 }
+/** 핫스팟 군집을 CAD 피처 잇기 꼴로(view=contract — deck · pid · elem · xyz_mm · frame · quantity · value · unit · time_ms · run · reason).
+ *  StepForge 로 넘기는 것은 허브 몫이다 — 화면은 JSON 을 내려받기만 한다(DF-RL8). */
+export async function reportHotspotsContract(
+  reportId: string, opts: { criterion?: string; case_key?: string; top?: number } = {},
+): Promise<Record<string, unknown>> {
+  const { data } = await api.get(`/reports/${reportId}/hotspots`, { params: { ...opts, view: 'contract' } })
+  return unwrap<Record<string, unknown>>(data)
+}
 /** 파트쌍 × 각도(위치) 접촉 스칼라(sphere · impact) — 히트맵은 matrix, 한 각도의 엣지는 case_key. */
 export async function reportContactProfile(
   reportId: string,

@@ -850,10 +850,14 @@ async def report_hotspots(
     top: int = Query(default=20, ge=1, le=500),
     order: str = Query(default="stress_max"),
     case_key: str | None = Query(default=None, description="sphere — 한 각도 런(폴더)만"),
+    view: str = Query(default="clusters", pattern="^(clusters|contract)$",
+                      description="clusters 군집 그대로 · contract 이월 계약 §9 꼴(deck · pid · elem · xyz_mm · frame · quantity · value · unit · time_ms · run)"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """핫스팟 군집(deep · sphere) — 어디가 뜨거운가. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지).
+
+    view=contract 는 같은 군집을 포털 이월 계약 §9 꼴로 낸다(DF-RL8 — |값| 큰 차례로 top 개 · 빈 칸은 reason 한 줄).
 
     sphere 는 각도 런마다 실린 군집을 각도와 함께 내고, 파트 × 기준마다 전 각도에서 가장 센 군집(`envelope`)을 붙인다.
     ★`stress_*` 정렬은 **절대값**이다(`min_principal` 기준의 값은 음수다).
@@ -861,6 +865,8 @@ async def report_hotspots(
       그 표시가 없다(`compact_note`).
     """
     r = await _require_report(db, user, report_id, request)
+    if view == "contract":
+        return ok(await svc.hotspots_contract(db, r, criterion=criterion, part_id=part_id, top=top, case_key=case_key))
     return ok(_with_peak(await svc.hotspots(db, r, criterion=criterion, part_id=part_id,
                                             top=top, order=order, case_key=case_key), await camp_svc.peak_provenance_of(db, r.id)))
 
