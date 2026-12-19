@@ -7794,7 +7794,7 @@ plan: plan.json              # StepForge 이월 계획 — 동반 파일(field_<
 output: deck_applied.k       # 고친 덱 — 걸린 것이 하나라도 있으면 바꿔 넣지 않는다(rc 1 · 그 자리의 앞 파일은 그대로)
 # report: my_report.json     # (선택) 보고 JSON — 기본 <output 줄기>_carryover.json · 거절해도 쓴다
 # rebind: geometric          # (선택) 바꿔 넣는 PID 를 가리키는 카드를 새 조각에 자리로 잇는다 — 기본 refuse(§52.9)
-# rebind_tol: 0.5            # (선택 · geometric 과 함께만) 절점 · 겉면 두 허용 거리를 이 길이(mm)로 덮는다
+# rebind_tol: 1.5            # (선택 · geometric 과 함께만) mm 가 아니라 배수 — 절점 · 겉면 두 기본 허용 거리에 같이 곱한다(§52.9)
 # shared_nodes: follow       # (선택) transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다 — 기본 refuse(§52.9)
 ```
 
@@ -8071,7 +8071,9 @@ refused(못 이은 옛 번호 앞 20)}]` ·
   적용 직전에 멈춰 파일을 바꾼다 · gdb 로 멈추지 못하면 SKIP) · 단위 `tests/test_CarryoverPlan.cpp`.
 - 옵트인 둘(§52.9) — 회귀 `tools/regress/test_carryover_rebind.py`(K2 — 예제에 remesh PID 4 · 5 · 6 을 가리키는 세그먼트 · 셸 · 솔리드 · 절점 세트 ·
   CNRB · SPC · 이력 절점 · 이력 요소 · 접촉을 덧붙인 덱 — refuse 는 거절 · geometric 은 이 시험이 따로 잰 신탁과 같다 · 허용 거리를 일부러 넘긴 줄만
-  거절 · 배수 · 설정 · follow 꼴 · 문턱 0.2 · 나눔 비트) · 단위 `tests/test_CarryoverRebind.cpp`(면 거리 · 꼴 가르기 · 요소 안 거리 · 모서리 몫 · 격자 색인).
+  거절 · 배수 · 설정 · follow 꼴 · 문턱 0.2 · 나눔 비트 · 검토 결정 12-19 — 잡음 모서리 · 쐐기 표준 꼴 · 셸 나비넥타이 · 셈 밖 거절 · 값 줄 묶음 · 좌표계 ·
+  `_COLLECT` · `_ADD` · 방언 세트 · 보 길이 · review · keep · 외딴 멤버 칸 — 99항) · 단위 `tests/test_CarryoverRebind.cpp`(면 거리 · 꼴 가르기 ·
+  쐐기 열두 꼴 · 요소 안 거리 · 모서리 몫 · 셸 꼭짓점 넷 · 잡음 · 격자 색인).
 - 나눠 쓴 절점을 접촉으로 묶기(`tie`)는 하지 않는다(사용자 결정 12-12 묻는 것 7 — P3 이후).
 - 쓰기 규칙(extract-parts 와 공용 도우미 `staged_write`) — 회귀 `tools/regress/test_staged_write.py`(E 긴 이름 · K 죽은 실행 · O 산출 자리 꼴 · C 바꿔 넣기 차례 · 잠금 · M 말 · U extract-parts 보고 글자 · W 쓰기 오류 · D 매달린 링크 · F 제자리 쓰기 뒤의 임시 파일 · P 제자리로 옮겨 쓰다 멈춘 산출 · T 임시 파일 이름 표지) · 단위 `tests/test_StagedWrite.cpp` · `tests/test_Utf8.cpp`.
 - 인클루드 파일 안의 고칠 자리는 고치지 않는다(거절 — 사용자 결정 11-07). 그 파트를 고치려면 닫힘을 펼친 한 덱으로 계획을 다시 받아야 한다.
