@@ -21,7 +21,9 @@
   · follow — 나눔 절점이 x + 2 로 옮겨지고 이웃 사면체의 몫이 0.6(= 3/5) · 뒤집히면 quality_neighbour · 두 줄이 한 절점을 다르게 옮기면
     follow_conflict · remesh 줄은 follow 여도 shared_nodes
   · 잡음 모서리(사용자 결정 12-19) — 겹친 꼭짓점의 필렛 꼴 이웃(앞 모서리 부피 −2.78e-17)이 0.1 평행 이동하면 몫 1(그 모서리를 건넌다) ·
-    앞 셋이 한 줄인 셸 이웃은 셈 밖(unchecked) — 전제(잡음이 덱에 있다)는 이 시험이 덱에서 따로 잰다
+    한 꼭짓점의 두 변이 한 줄인 셸 이웃은 그 꼭짓점만 건넌다 — 전제(잡음이 덱에 있다)는 이 시험이 덱에서 따로 잰다
+  · 검토 결정(12-19) — 셈 밖 이웃은 거절(Q1) · 쐐기는 Vol_I 표준 꼴까지 잰다(D1) · 셸 나비넥타이는 뒤집힘(Q2) · 모르는 꼴이 절점 세트 멤버를
+    덮으면 rebind_unsupported(D2) · 표준 꼴 쐐기의 절점 세트 덮개는 육면체 신탁과 같다
 
 usage: test_carryover_rebind.py <KooRemapper 바이너리>
 """
@@ -671,6 +673,61 @@ def main(binary):
             rep = load_rep(d)
             check("H-9 절점 세트 %d(%s) — 그 세트만 rebind_far(PID 5 · 옛 멤버 자리가 허용 거리 밖)" % (sid, label), rc == 1 and
                   [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 5)] and "허용 거리" in rep["problems"][0]["detail"], rep["problems"])
+        # 옛 요소가 Vol_I 표준 꼴 쐐기(N1 N2 N3 N4 N5 N5 N6 N6)여도 덮개가 선다(검토 D1 · D2 — 예전엔 꼴을 몰라 모든 멤버가 외딴 멤버로 떨어졌다).
+        #   PID 6 의 육면체마다 같은 절점 · 같은 자리의 쐐기 둘 — 바닥 면 절점 세트의 새 멤버가 육면체 덱의 신탁과 같다
+        def pid6_rewrite(d, conv):
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            out_, kw_ = [], ""
+            for ln in lines:
+                if ln.startswith("*"):
+                    kw_ = ln.strip().upper()
+                if kw_ == "*ELEMENT_SOLID" and ln[:8].strip().isdigit() and ln[8:16].strip() == "6" and de.get(int(ln[:8]), (0,))[0] == 6:
+                    out_ += conv(int(ln[:8]), de[int(ln[:8])][1])
+                    continue
+                out_.append(ln)
+            open(path, "w", encoding="utf-8").write("\n".join(out_))
+
+        def two_wedges(e, h):
+            res = []
+            for k, (a, b, c, A, B, C) in enumerate(((h[0], h[1], h[2], h[4], h[5], h[6]), (h[0], h[2], h[3], h[4], h[6], h[7]))):
+                n = [a, b, B, A, c, c, C, C]   # 끝 삼각 (N1 N2 N5) · (N4 N3 N6)
+                ps = [dn[v] for v in n]
+                if dot(sub(ps[1], ps[0]), cross(sub(ps[3], ps[0]), sub(ps[4], ps[0]))) < 0:
+                    n = [b, a, A, B, c, c, C, C]
+                res.append("%8d%8d" % (30001 + 2 * e + k, 6) + "".join("%8d" % v for v in n))
+            return res
+
+        spc301 = ["*SET_NODE_LIST", i10(301)] + ["".join(i10(v) for v in bottom6[k:k + 8]) for k in range(0, len(bottom6), 8)] + \
+                 ["*BOUNDARY_SPC_SET", i10(301) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)]
+        d = stage("k2_wedge6")
+        pid6_rewrite(d, two_wedges)
+        append_cards(d, spc301)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        _on, _oe, obw, _orw = read_k(os.path.join(d, "out.k"))
+        got = {v for r in set_block(obw, "*SET_NODE", 301)[1] for v in ints(r)}
+        want = node_oracle(6, bottom6)
+        nsr = [x for x in rep["rebind"] if x["kind"] == "node_set"]
+        check("H-11 옛 PID 6 이 표준 꼴 쐐기여도 바닥 면 세트가 육면체 신탁과 같다(%d → %d) · max_mm ≤ tol_mm" % (len(bottom6), len(want)),
+              rc == 0 and (rep["shift"] or {}).get("node", 0) == shift_n and got == want and nsr and nsr[0]["max_mm"] <= nsr[0]["tol_mm"],
+              (rc, rep["problems"], len(got), len(want), nsr))
+        # 끝내 모르는 꼴(맞선 모서리가 아닌 두 모서리가 접힘)이 멤버를 덮으면 외딴 멤버로 떨어뜨리지 않고 rebind_unsupported(검토 D2)
+        first_bottom = min(e for e, (p_, ns, sh) in de.items() if p_ == 6 and not sh and set(ns) & set(bottom6))
+
+        def one_odd(e, h):
+            if e != first_bottom:
+                return ["%8d%8d" % (e, 6) + "".join("%8d" % v for v in h)]
+            return ["%8d%8d" % (e, 6) + "".join("%8d" % v for v in (h[0], h[0], h[2], h[3], h[4], h[5], h[6], h[6]))]
+
+        d = stage("k2_odd6")
+        pid6_rewrite(d, one_odd)
+        append_cards(d, spc301)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("H-12 모르는 꼴의 옛 요소 %d 가 멤버를 덮으면 rebind_unsupported(PID 6) · 산출 없음" % first_bottom,
+              rc == 1 and ("rebind_unsupported", 6) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and "꼴을 몰라" in out and
+              not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-300:]))
         d = stage("k2_death")
         append_cards(d, add + ["*DEFINE_ELEMENT_DEATH_SOLID", i10(ref["so104"][0]) + "       1.0"])
         rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
@@ -839,7 +896,8 @@ def main(binary):
             check("E-11%s 필렛 꼴 이웃(요소 202 · 220 · 231 — 잡음 모서리) %s 0.1 평행 이동 — 몫 1 · 뒤집힘 0 · rc 0" % (tag, tag),
                   noisy and rc == 0 and moved and sh.get("neighbours") == 3 and sh.get("inverted") == 0 and sh.get("unchecked") == 0 and
                   sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 1.0) < 1e-6, (noisy, moved, rep["problems"], rep["shared"]))
-        # 셸 — 앞 셋이 한 줄(십진으로 정확한 가운데 점)인 사각 셸 이웃(PID 10)은 법선 제곱이 잡음이라 셈 밖(unchecked) · 넷 다 PID 3 사면체 둘과 나눈다
+        # 셸 — 꼭짓점 하나의 두 이웃 변이 한 줄(십진으로 정확한 가운데 점)인 사각 셸 이웃(PID 10) · 넷 다 PID 3 사면체 둘과 나눈다 — 그 꼭짓점만 잡음이라
+        #   건너고 나머지 셋으로 잰다(검토 Q2 — 셸 몫은 꼭짓점마다 외적 · 평행 이동은 몫 1)
         sp = [(1.047732982, 0.143198950, 3.952267016), (1.523866491, 0.291269389, 4.256463594), (2.0, 0.439339828, 4.560660172),
               (1.155876399, 0.467629198, 4.532370802), (1.5, 0.3, 3.0), (1.6, 0.5, 3.1)]
 
@@ -849,10 +907,10 @@ def main(binary):
             return "".join("%8d" % (9201 + i) for i in o + [o[3]] * 4)
 
         s_nodes = ["%8d%16.9f%16.9f%16.9f" % (9201 + i, *pt) for i, pt in enumerate(sp)]
-        s3 = ["%8d%8d" % (9201, 3) + tet8(0, 1, 3, 4), "%8d%8d" % (9202, 3) + tet8(1, 2, 3, 5)]
+        st3 = ["%8d%8d" % (9201, 3) + tet8(0, 1, 3, 4), "%8d%8d" % (9202, 3) + tet8(1, 2, 3, 5)]
         s10 = ["%8d%8d%8d%8d%8d%8d" % (9211, 10, 9201, 9202, 9203, 9204)]
         for tag, dvec in (("x", (0.1, 0.0, 0.0)), ("z", (0.0, 0.0, 0.1)), ("xyz", (0.1, 0.1, 0.1))):
-            d = noise_deck("s_noise_" + tag, dvec, s_nodes, s3, [], s10)
+            d = noise_deck("s_noise_" + tag, dvec, s_nodes, st3, [], s10)
             dn_, _de, _b, _r = read_k(os.path.join(d, "deck.k"))
             q = [dn_[9201 + i] for i in range(4)]
             nb = cross(sub(q[1], q[0]), sub(q[2], q[0]))
@@ -861,9 +919,48 @@ def main(binary):
             rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
             rep = load_rep(d)
             sh = rep["shared"][0] if rep["shared"] else {}
-            check("E-12%s 앞 셋이 한 줄인 셸 이웃 %s 0.1 평행 이동 — 셈 밖(unchecked 1) · rc 0" % (tag, tag),
-                  noisy and rc == 0 and sh.get("neighbours") == 1 and sh.get("unchecked") == 1 and sh.get("inverted") == 0 and sh.get("min_ratio") is None,
-                  (noisy, rep["problems"], rep["shared"]))
+            check("E-12%s 한 꼭짓점이 한 줄인 셸 이웃 %s 0.1 평행 이동 — 그 꼭짓점만 건너 몫 1 · rc 0" % (tag, tag),
+                  noisy and rc == 0 and sh.get("neighbours") == 1 and sh.get("unchecked") == 0 and sh.get("inverted") == 0 and
+                  sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 1.0) < 1e-6, (noisy, rep["problems"], rep["shared"]))
+
+        # 셈 밖 이웃은 거절(검토 Q1) · 쐐기 열두 꼴을 다 잰다(D1) · 셸 나비넥타이(Q2 · D3) — PID 3 은 +2 x(계획 그대로)
+        x0, y0, z0 = dn[s3]
+
+        def gate(name, nodes, solids, shells):
+            d = noise_deck(name, (2.0, 0.0, 0.0), nodes, [], solids, shells)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            return rc, rep, rep["shared"][0] if rep["shared"] else {}
+
+        a_, b_, c_ = (x0, y0 - 1.0, z0), (x0 + 1.0, y0 - 1.0, z0), (x0 + 1.0, y0, z0)
+        bn = ["%8d%16.9e%16.9e%16.9e" % (9301 + k, *pt) for k, pt in enumerate((a_, b_, c_))]
+        for tag, conn in (("N4", (9301, 9302, 9303, s3)), ("N1", (s3, 9301, 9302, 9303))):
+            rc, rep, sh = gate("bowtie_" + tag, bn, [], ["%8d%8d" % (9311, 10) + "".join("%8d" % n for n in conn)])
+            check("E-13%s 사각 셸 이웃의 %s 를 면 안에서 +2 x — 나비넥타이(두 꼭짓점 뒤집힘) · quality_neighbour" % (tag, tag),
+                  rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("inverted") == 1 and
+                  sh.get("min_ratio") is not None and sh["min_ratio"] < 0, (rep["problems"], rep["shared"]))
+
+        def wedge_nodes(hgt):   # 밑면(x0 + hgt) · 마루(x0 — 나눔 절점 s3 · 위 = −x) — 국소 (p · q · r) → (x0 + hgt − r, y0 − 0.5 + p, z0 − q)
+            W_ = lambda p_, q_, r_: (x0 + hgt - r_, y0 - 0.5 + p_, z0 - q_)
+            P_ = {1: W_(0, 0, 0), 2: W_(1, 0, 0), 3: W_(1, 1, 0), 4: W_(0, 1, 0), 6: W_(0.5, 1, hgt)}
+            return ["%8d%16.9e%16.9e%16.9e" % (9400 + k, *P_[k]) for k in (1, 2, 3, 4, 6)]
+
+        manual = "%8d%8d" % (9411, 9) + "".join("%8d" % n for n in (9401, 9402, 9403, 9404, s3, s3, 9406, 9406))   # Vol_I 표준 N1 N2 N3 N4 N5 N5 N6 N6
+        normal = "%8d%8d" % (9411, 9) + "".join("%8d" % n for n in (9401, s3, 9402, 9402, 9404, 9406, 9403, 9403))  # 리더 정규 꼴(n3 = n4 · n7 = n8)
+        for tag, el in (("manual", manual), ("normal", normal)):
+            rc, rep, sh = gate("wedge_flip_" + tag, wedge_nodes(1.0), [el], [])
+            check("E-14%s 쐐기 이웃(%s 꼴)의 마루가 +2 x 로 밑면을 뚫는다 — 뒤집힘 1 · quality_neighbour" % (tag, tag),
+                  rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("inverted") == 1 and
+                  sh.get("unchecked") == 0, (rep["problems"], rep["shared"]))
+            rc, rep, sh = gate("wedge_ok_" + tag, wedge_nodes(5.0), [el], [])
+            check("E-15%s 쐐기 이웃(%s 꼴) 높이 5 — 잰다(몫 0.6 = 3/5 · unchecked 0) · rc 0" % (tag, tag),
+                  rc == 0 and sh.get("unchecked") == 0 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.6) < 1e-6, (rep["problems"], rep["shared"]))
+        # 끝내 모르는 꼴(고유 여섯이지만 맞선 모서리가 아닌 두 모서리가 접힘 — 리더도 PENTA6 로 모른다)은 셈 밖 → 거절
+        odd = "%8d%8d" % (9411, 9) + "".join("%8d" % n for n in (9401, 9401, 9403, 9404, s3, 9402, 9406, 9406))
+        rc, rep, sh = gate("odd_form", wedge_nodes(5.0), [odd], [])
+        check("E-16 모르는 꼴의 이웃은 셈 밖 — unchecked 1 · quality_neighbour(셈 밖은 못 본 것이다)",
+              rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("unchecked") == 1 and
+              "잴 수 없는 것 1" in json.dumps(rep["problems"], ensure_ascii=False), (rep["problems"], rep["shared"]))
 
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")

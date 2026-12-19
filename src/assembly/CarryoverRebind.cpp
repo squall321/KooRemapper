@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace KooRemapper {
 namespace rebind {
@@ -116,7 +117,49 @@ double distanceToSegment(const Vector3D& q, const Vector3D& a, const Vector3D& b
     return (q - (a + ab * t)).magnitude();
 }
 
-Form formOf(const std::array<long long, 8>& n) {
+namespace {
+// 접힌 쐐기(정규 꼴 밖 열한 꼴)를 정규 꼴로 — 육면체 여섯 면(바깥 감김)의 고리에서 이어진 같은 절점을 지우고(셋 미만은 버림), 고리가 닫힌
+// 다면체(모서리마다 면 둘 · 고리 안에 떨어진 같은 절점 없음)이고 삼각 둘 · 사각 셋이면 앞 삼각(바깥 감김을 뒤집어 법선이 맞은편 삼각 쪽)과
+// 옆 모서리로 이은 짝으로 다시 놓는다. 못 하면 false(n 은 그대로)
+bool normalizeWedge(std::array<long long, 8>& n) {
+    static const int kHexFaces[6][4] = {{0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
+    std::vector<std::vector<long long>> rings;
+    for (const auto& f : kHexFaces) {
+        std::vector<long long> r;
+        for (int k : f)
+            if (r.empty() || r.back() != n[static_cast<size_t>(k)]) r.push_back(n[static_cast<size_t>(k)]);
+        while (r.size() > 1 && r.front() == r.back()) r.pop_back();
+        if (r.size() < 3) continue;
+        for (size_t a = 0; a < r.size(); ++a)
+            for (size_t b = a + 1; b < r.size(); ++b)
+                if (r[a] == r[b]) return false;   // 고리 안에 떨어진 같은 절점 — 면이 꼬였다
+        rings.push_back(r);
+    }
+    std::map<std::pair<long long, long long>, int> edges;
+    for (const auto& r : rings)
+        for (size_t k = 0; k < r.size(); ++k) ++edges[{std::min(r[k], r[(k + 1) % r.size()]), std::max(r[k], r[(k + 1) % r.size()])}];
+    for (const auto& kv : edges)
+        if (kv.second != 2) return false;   // 닫힌 다면체가 아니다
+    std::vector<const std::vector<long long>*> tri, quad;
+    for (const auto& r : rings) (r.size() == 3 ? tri : quad).push_back(&r);
+    if (tri.size() != 2 || quad.size() != 3) return false;
+    const auto& t1 = *tri[0];
+    const auto& t2 = *tri[1];
+    const std::array<long long, 3> a = {t1[0], t1[2], t1[1]};   // 바깥 감김을 뒤집는다 — 법선이 맞은편 삼각 쪽
+    std::array<long long, 3> b{};
+    for (size_t k = 0; k < 3; ++k) {
+        int found = 0;
+        for (long long w : t2)
+            if (edges.count({std::min(a[k], w), std::max(a[k], w)})) { b[k] = w; ++found; }
+        if (found != 1) return false;
+    }
+    if (b[0] == b[1] || b[1] == b[2] || b[0] == b[2]) return false;
+    n = {a[0], a[1], a[2], a[2], b[0], b[1], b[2], b[2]};
+    return true;
+}
+}  // namespace
+
+Form formOf(std::array<long long, 8>& n) {
     std::vector<long long> u;
     for (long long v : n)
         if (std::find(u.begin(), u.end(), v) == u.end()) u.push_back(v);
@@ -125,6 +168,7 @@ Form formOf(const std::array<long long, 8>& n) {
     if (u.size() == 8) return Form::Hex;
     if (n[3] == n[4] && n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && u.size() == 4) return Form::Tet;
     if (u.size() == 6 && n[2] == n[3] && n[6] == n[7]) return Form::Wedge;
+    if (u.size() == 6 && normalizeWedge(n)) return Form::Wedge;   // 리더가 PENTA6 로 아는 나머지 꼴(사용자 결정 12-19 검토 Q1)
     if (u.size() == 5 && n[4] == n[5] && n[5] == n[6] && n[6] == n[7]) return Form::Pyramid;
     return Form::Unknown;
 }
@@ -249,19 +293,26 @@ bool solidRatio(const Solid& before, const Solid& after, double& minRatio) {
 }
 
 bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio) {
-    if (before.size() < 3 || after.size() < 3) return false;
-    const Vector3D nb = (before[1] - before[0]).cross(before[2] - before[0]);
-    const Vector3D na = (after[1] - after[0]).cross(after[2] - after[0]);
-    // 솔리드와 같은 잡음 규칙 — 앞 셋의 법선이 그 요소의 가장 큰 |앞 모서리 외적| 의 kCornerNoise 배 안이면(앞 셋이 한 줄) 잴 것이 없다(false — 셈 밖)
-    double big = 0;
     const size_t m = before.size();
+    if (m < 3 || after.size() != m) return false;
+    auto corner = [m](const std::vector<Vector3D>& p, size_t k) { return (p[(k + 1) % m] - p[k]).cross(p[(k + m - 1) % m] - p[k]); };
+    std::vector<Vector3D> cb(m), ca(m);
+    double big = 0;
     for (size_t k = 0; k < m; ++k) {
-        const Vector3D& p = before[k];
-        big = std::max(big, (before[(k + 1) % m] - p).cross(before[(k + m - 1) % m] - p).magnitude());
+        cb[k] = corner(before, k);
+        ca[k] = corner(after, k);
+        big = std::max(big, cb[k].magnitude());
     }
-    if (nb.magnitude() <= kCornerNoise * big) return false;
-    ratio = nb.dot(na) / nb.dot(nb);
-    return true;
+    // 솔리드와 같은 잡음 규칙 — |앞 c_k| 가 가장 큰 |앞 c_j| 의 kCornerNoise 배 안인 꼭짓점(이웃 두 변이 한 줄)은 건넌다 · 다 건너면 false(셈 밖)
+    bool any = false;
+    double worst = std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k < m; ++k) {
+        if (cb[k].magnitude() <= kCornerNoise * big) continue;
+        worst = std::min(worst, ca[k].dot(cb[k]) / cb[k].dot(cb[k]));
+        any = true;
+    }
+    if (any) ratio = worst;
+    return any;
 }
 
 bool elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio) {

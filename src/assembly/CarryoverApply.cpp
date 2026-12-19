@@ -2472,6 +2472,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 std::set<int> inVol, inSurf;
                 std::map<std::array<long long, 4>, std::pair<int, std::vector<int>>> faceUse;   // 솔리드 면 → (쓴 수 · 바깥 감김 절점)
                 std::set<std::pair<int, int>> edgeSeen;
+                bool unknownCover = false;
+                int unknownEid = 0;
                 auto pos = [&](int n, Vector3D& p) { return oldPos(n, p); };
                 auto addEdge = [&](int a, int b) {
                     if (a == b || !Mp.count(a) || !Mp.count(b) || !edgeSeen.insert({std::min(a, b), std::max(a, b)}).second) return;
@@ -2505,7 +2507,11 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     std::array<long long, 8> n8{};
                     for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
                     const rebind::Form fm = rebind::formOf(n8);
-                    if (fm == rebind::Form::Unknown) continue;
+                    if (fm == rebind::Form::Unknown) {   // 끝내 모르는 꼴이 멤버를 덮으면 덮개를 못 세운다 — 외딴 갈래로 보내지 않는다(검토 D2)
+                        for (size_t k = 0; k < 8 && !unknownCover; ++k) unknownCover = e.nodeIds[k] > 0 && Mp.count(e.nodeIds[k]) != 0;
+                        if (unknownCover) unknownEid = eid;
+                        continue;
+                    }
                     const auto& cs = rebind::cornerSlots(fm);
                     std::vector<int> ids;
                     for (int sl : cs) ids.push_back(static_cast<int>(n8[static_cast<size_t>(sl)]));
@@ -2528,6 +2534,11 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                         if (u.first++ == 0) u.second = fn;
                     }
                     for (const auto& [a, b] : rebind::edgeSlots(fm)) addEdge(ids[static_cast<size_t>(a)], ids[static_cast<size_t>(b)]);
+                }
+                if (unknownCover) {
+                    unsupported(pid, kwl, "옛 요소 " + std::to_string(unknownEid) + " 의 꼴을 몰라(축퇴 꼴) 그 멤버가 덮던 자리를 세우지 못한다(검토 D2)");
+                    blockOk = false;
+                    continue;
                 }
                 std::set<int> onSurface;   // 옛 솔리드 겉면(한 번 쓰인 면)의 절점 — 면 · 모서리 멤버가 겉면 자리인지 가른다
                 for (const auto& [key, u] : faceUse)
@@ -3162,8 +3173,8 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
     // ⑧ follow 이웃 관문(DF-RL2 · 사용자 결정 12-12 묻는 것 7 · 12-19 물음 2) — 옮긴 나눔 절점을 쓰는, 움직이지 않는 PID 의 격자 요소마다 모서리
     //   사면체 부피(셸은 법선)의 뒤 ÷ 앞 가장 작은 몫(계약 §2 min_ratio — StepForge check_elements 와 같은 셈 · 정본 rebind::elementMinRatio).
     //   앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 1e-9 배 안인 잡음 모서리는 건넌다(rebind::kCornerNoise · 사용자 결정 12-19).
-    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르거나 잡음 모서리만 있는 요소는 unchecked 로 센다. 이웃은
-    //   그 요소가 쓴 옮긴 절점의 주인 줄마다 센다
+    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르거나 잡음 모서리만 있는 요소(unchecked)도
+    //   거절한다(사용자 결정 12-19 검토 Q1 — 셈 밖은 못 본 것이다 · 쐐기는 리더가 아는 열두 꼴을 다 잰다). 이웃은 그 요소가 쓴 옮긴 절점의 주인 줄마다 센다
     if (!carry_.follow.empty()) {
         std::map<long long, size_t> entryOf;
         for (const auto& f : carry_.follow) entryOf[f.pid] = f.entry;
@@ -3191,10 +3202,12 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
         for (const auto& f : carry_.follow) {
             const auto& e = rep.shared[f.entry];
             const long long low = below.count(f.pid) ? below.at(f.pid) : 0;
-            if (e.inverted || low)
+            if (e.inverted || low || e.unchecked)
                 problem(f.pid, "quality_neighbour", "follow 로 옮긴 나눔 절점을 쓰는 이웃 요소 가운데 뒤집힌 것 " + std::to_string(e.inverted) + " 개 · min_ratio 가 " +
-                                                        num(rebind::kMinRatioFloor) + " 아래인 것 " + std::to_string(low) + " 개(가장 작은 몫 " + num(e.minRatio) +
-                                                        " — 모서리 사면체 부피의 뒤 ÷ 앞) — 덱을 쓰지 않는다(사용자 결정 12-12 묻는 것 7 · 12-19 물음 2)");
+                                                        num(rebind::kMinRatioFloor) + " 아래인 것 " + std::to_string(low) + " 개 · 잴 수 없는 것 " +
+                                                        std::to_string(e.unchecked) + " 개(꼴을 모르거나 잡음 모서리뿐 — 셈 밖은 못 본 것이다)" +
+                                                        (e.hasRatio ? "(가장 작은 몫 " + num(e.minRatio) + " — 모서리 사면체 부피의 뒤 ÷ 앞)" : std::string()) +
+                                                        " — 덱을 쓰지 않는다(사용자 결정 12-12 묻는 것 7 · 12-19 물음 2 · 검토 Q1)");
         }
     }
     return finish();

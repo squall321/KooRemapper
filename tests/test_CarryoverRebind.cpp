@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace rb = KooRemapper::rebind;
 using KooRemapper::Vector3D;
@@ -43,14 +44,55 @@ TEST(CarryoverRebind_faceDistanceAndNormal) {
 }
 
 TEST(CarryoverRebind_formOfDegenerateHexes) {
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 4, 5, 6, 7, 8}) == rb::Form::Hex);
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 4, 4, 4, 4, 4}) == rb::Form::Tet);
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 3, 5, 6, 7, 7}) == rb::Form::Wedge);
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 4, 5, 5, 5, 5}) == rb::Form::Pyramid);
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 4, 1, 2, 5, 6}) == rb::Form::Unknown);   // 정규화하지 않은 쐐기 — 지어내지 않는다
-    ASSERT_TRUE(rb::formOf({1, 2, 3, 0, 0, 0, 0, 0}) == rb::Form::Unknown);   // 빈 칸
+    auto form = [](std::array<long long, 8> n) { return rb::formOf(n); };
+    ASSERT_TRUE(form({1, 2, 3, 4, 5, 6, 7, 8}) == rb::Form::Hex);
+    ASSERT_TRUE(form({1, 2, 3, 4, 4, 4, 4, 4}) == rb::Form::Tet);
+    ASSERT_TRUE(form({1, 2, 3, 3, 5, 6, 7, 7}) == rb::Form::Wedge);
+    ASSERT_TRUE(form({1, 2, 3, 4, 5, 5, 5, 5}) == rb::Form::Pyramid);
+    ASSERT_TRUE(form({1, 2, 3, 0, 0, 0, 0, 0}) == rb::Form::Unknown);   // 빈 칸
+    // 접힌 쐐기(검토 Q1) — 매뉴얼 표준 N1 N2 N3 N4 N5 N5 N6 N6 · 리더 정규화 밖 꼴 — 정규 꼴로 제자리에서 다시 놓는다
+    std::array<long long, 8> m = {1, 2, 3, 4, 5, 5, 6, 6};
+    ASSERT_TRUE(rb::formOf(m) == rb::Form::Wedge);
+    ASSERT_TRUE(m[2] == m[3] && m[6] == m[7]);
+    std::array<long long, 8> v = {1, 2, 3, 4, 1, 2, 5, 6};
+    ASSERT_TRUE(rb::formOf(v) == rb::Form::Wedge);
+    ASSERT_TRUE(v[2] == v[3] && v[6] == v[7]);
+    // 고유 여섯이어도 맞선 모서리가 아닌 두 모서리가 접힌 꼴(n1 = n2 · n7 = n8 — 꼬인 다면체)은 모른다 · n 은 그대로
+    std::array<long long, 8> x = {1, 1, 3, 4, 5, 6, 7, 7};
+    ASSERT_TRUE(rb::formOf(x) == rb::Form::Unknown);
+    ASSERT_TRUE((x == std::array<long long, 8>{1, 1, 3, 4, 5, 6, 7, 7}));
     ASSERT_EQ(rb::cornerSlots(rb::Form::Wedge).size(), static_cast<size_t>(6));
     ASSERT_EQ(rb::cornerSlots(rb::Form::Wedge)[3], 4);
+}
+
+TEST(CarryoverRebind_formOfAllTwelveWedgeCollapses) {
+    // 단위 정육면체의 한 면에서 맞선 두 모서리를 접은 열두 꼴(리더 detectAndNormalizePenta6 가 PENTA6 로 아는 꼴 전부) — 접은 점은 두 끝의 가운데.
+    // 정규 꼴로 다시 놓은 쐐기는 모서리 부피가 모두 양수(오른손) · 면은 바깥 감김 · 중심이 안이다
+    const double P[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+    const int F[6][4] = {{0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
+    int seen = 0;
+    for (const auto& f : F) {
+        for (int shift = 0; shift < 2; ++shift) {
+            const int a = f[shift], b = f[shift + 1], c = f[shift + 2], d = f[(shift + 3) % 4];   // a = b · c = d 를 접는다
+            std::array<long long, 8> n{};
+            std::map<long long, Vector3D> at;
+            for (int k = 0; k < 8; ++k) n[static_cast<size_t>(k)] = k + 1;
+            n[static_cast<size_t>(b)] = a + 1;
+            n[static_cast<size_t>(d)] = c + 1;
+            for (int k = 0; k < 8; ++k) at[k + 1] = Vector3D(P[k][0], P[k][1], P[k][2]);
+            at[a + 1] = Vector3D((P[a][0] + P[b][0]) / 2, (P[a][1] + P[b][1]) / 2, (P[a][2] + P[b][2]) / 2);
+            at[c + 1] = Vector3D((P[c][0] + P[d][0]) / 2, (P[c][1] + P[d][1]) / 2, (P[c][2] + P[d][2]) / 2);
+            ASSERT_TRUE(rb::formOf(n) == rb::Form::Wedge);
+            rb::Solid w;
+            w.form = rb::Form::Wedge;
+            for (int sl : rb::cornerSlots(w.form)) w.c.push_back(at.at(n[static_cast<size_t>(sl)]));
+            for (double vol : rb::cornerVolumes(w)) ASSERT_GT(vol, 0.0);
+            for (const rb::Face& fc : rb::faces(w)) ASSERT_GT(rb::normal(fc).dot(rb::centroid(fc) - rb::centroid(w)), 0.0);
+            ASSERT_NEAR(rb::distance(rb::centroid(w), w), 0.0, 1e-15);
+            ++seen;
+        }
+    }
+    ASSERT_EQ(seen, 12);
 }
 
 TEST(CarryoverRebind_solidDistanceInsideAndOutside) {
@@ -152,19 +194,42 @@ TEST(CarryoverRebind_noiseCornersAreSkipped) {
     rb::Solid flat = rebindtest::unitHex();
     for (auto& c : flat.c) c.z = 0;
     ASSERT_FALSE(rb::solidRatio(flat, flat, r));
-    // ⑤ 셸 — 앞 셋이 한 줄(십진으로 정확한 가운데 점 · 이진 잡음 법선)이면 셈 밖, 넷째 꼭짓점이 있어도. 앞 셋이 한 줄이 아니면 그대로 잰다
+    // ⑤ 셸 — 꼭짓점 하나의 이웃 두 변이 한 줄(십진으로 정확한 가운데 점 · 이진 잡음 외적)이면 그 꼭짓점만 건너고 나머지 셋으로 잰다(평행 이동 → 1).
+    //    네 점이 모두 한 줄(외적이 다 정확히 0)이면 잴 꼭짓점이 없다(false)
     const std::vector<Vector3D> line = {Vector3D(1.047732982, 0.143198950, 3.952267016), Vector3D(1.523866491, 0.291269389, 4.256463594),
                                         Vector3D(2.0, 0.439339828, 4.560660172), Vector3D(1.155876399, 0.467629198, 4.532370802)};
-    for (const Vector3D& d : {Vector3D(0.1, 0, 0), Vector3D(0, 0, 0.1), Vector3D(0.1, 0.1, 0.1)}) {
+    for (const Vector3D& d : {Vector3D(0.1, 0, 0), Vector3D(0, 0.1, 0), Vector3D(0, 0, 0.1), Vector3D(0.1, 0.1, 0.1)}) {
         std::vector<Vector3D> moved = line;
         for (auto& c : moved) c = c + d;
-        ASSERT_FALSE(rb::shellRatio(line, moved, r));
+        ASSERT_TRUE(rb::shellRatio(line, moved, r));
+        ASSERT_NEAR(r, 1.0, 1e-6);
     }
-    const std::vector<Vector3D> ok = {line[0], line[3], line[2], line[1]};   // 앞 셋 0 · 3 · 2 — 한 줄이 아니다
-    std::vector<Vector3D> okMoved = ok;
-    for (auto& c : okMoved) c = c + Vector3D(0, 0, 0.1);
-    ASSERT_TRUE(rb::shellRatio(ok, okMoved, r));
-    ASSERT_NEAR(r, 1.0, 1e-9);
+    const std::vector<Vector3D> axis = {Vector3D(0, 0, 0), Vector3D(1, 0, 0), Vector3D(2, 0, 0), Vector3D(3, 0, 0)};
+    ASSERT_FALSE(rb::shellRatio(axis, axis, r));
+}
+
+TEST(CarryoverRebind_shellRatioSeesBowtie) {
+    // 검토 Q2 — 1 × 1 사각의 한 꼭짓점을 면 안에서 +2 x 로 끌면 나비넥타이(두 꼭짓점의 외적이 뒤집힌다) — 앞 셋 법선 하나로는 1 로 보였다
+    const std::vector<Vector3D> a = {Vector3D(0, 0, 0), Vector3D(1, 0, 0), Vector3D(1, 1, 0), Vector3D(0, 1, 0)};
+    double r = 0;
+    for (size_t k : {size_t(0), size_t(3)}) {   // 끈 꼭짓점이 N1 이든 N4 든
+        std::vector<Vector3D> b = a;
+        b[k] = b[k] + Vector3D(2, 0, 0);
+        ASSERT_TRUE(rb::shellRatio(a, b, r));
+        ASSERT_LT(r, 0.0);
+    }
+    // 그대로 · 한 축으로 절반 누름(넓이 절반 — 꼭짓점마다 0.5) · 삼각
+    ASSERT_TRUE(rb::shellRatio(a, a, r));
+    ASSERT_NEAR(r, 1.0, 1e-12);
+    std::vector<Vector3D> h = a;
+    for (auto& c : h) c.y *= 0.5;
+    ASSERT_TRUE(rb::shellRatio(a, h, r));
+    ASSERT_NEAR(r, 0.5, 1e-12);
+    const std::vector<Vector3D> t = {Vector3D(0, 0, 0), Vector3D(1, 0, 0), Vector3D(0, 1, 0)};
+    const std::vector<Vector3D> tf = {Vector3D(0, 0, 0), Vector3D(0, 1, 0), Vector3D(1, 0, 0)};
+    ASSERT_TRUE(rb::shellRatio(t, tf, r));
+    ASSERT_NEAR(r, -1.0, 1e-12);
+    ASSERT_FALSE(rb::shellRatio(a, t, r));   // 꼭짓점 수가 다르다
 }
 
 TEST(CarryoverRebind_boxGridFindsEveryBoxWithinRadius) {
