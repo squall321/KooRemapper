@@ -2133,6 +2133,15 @@ $#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
          2         2        90         0         7         0         0         9
 ```
 
+
+### 새 층 경계면 절점은 기둥 두 끝을 부모로 (2026-12-19 · 사용자 결정 A2)
+
+restack 이 기둥(아랫면 절점 · 윗면 절점) 사이에 새로 지은 층 경계면 절점과 셸 층의 가운데 면 절점은 그 기둥의 두 끝을 부모로 K23 규칙(§39
+「새 절점의 부모 절점 규칙」)을 따릅니다 — 두 끝이 모두 든 목록 절점 세트에 들고, `*INITIAL_VELOCITY_NODE` 는 기둥 위 선형 보간으로 · SPC 는 두 끝이
+함께 막은 자유도로 줄을 받습니다. 지운 중간면 절점과 같은 자리에 생긴 새 절점은 예전처럼 그 자리에서 옮기고(이미 든 멤버 · 줄은 다시 넣지 않는다).
+이 전 판은 새 층 절점이 세트 · 초기 속도에 없어 낙하 속도를 준 파트를 restack 하면 안쪽 절점이 0 에서 출발했습니다(종료 코드 0). 회귀
+`test_new_node_refs.py` K-11.
+
 ---
 
 ## 13. bend — 굽힘 변형 + 초기 응력
@@ -2489,7 +2498,7 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 
 ### 새 중간절점은 세트 · 초기 속도 · SPC 에 (2026-12-19 · 사용자 결정 K23)
 
-새 중간절점은 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고, 두 끝 모두에 `*INITIAL_VELOCITY_NODE` 줄이 있으면 그 평균으로 · 두 끝이 함께 막은
+새 중간절점은 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고, 두 끝 모두에 `*INITIAL_VELOCITY_NODE` 줄이 있으면 그 평균(가운데라 보간과 같다)으로 · 두 끝이 함께 막은
 `*BOUNDARY_SPC_NODE` 자유도가 있으면 그 자유도로 줄을 더합니다(§39 「새 절점의 부모 절점 규칙」 — `*LOAD_NODE_SET` 이 쓰는 세트 · 범위 꼴 세트 ·
 그 밖의 절점 줄 카드는 그대로 두고 경고). 이 전 판은 바닥 고정 면의 새 중간절점이 풀리고 덱에 적은 낙하 속도가 새 절점에 없었습니다(종료 코드 0).
 elform 올림도 같습니다.
@@ -2553,7 +2562,8 @@ ratio: 2                 # 2 또는 3
 
 **새 절점은 세트 · 초기 속도 · SPC 에**(2026-12-19 · 사용자 결정 K23) — 모서리 위 새 절점(가운데 · 1/3 · 2/3)은 그 두 끝, 면 가운데 · 면 안 절점 ·
 셸 가운데는 그 면의 꼭짓점, 몸 가운데 · 몸 안 절점은 그 요소의 꼭짓점을 부모로 셈해, 부모가 모두 든 목록 절점 세트에 넣고 `*INITIAL_VELOCITY_NODE`
-(부모 값의 평균) · `*BOUNDARY_SPC_NODE`(부모가 함께 막은 자유도) 줄을 더합니다(§39 「새 절점의 부모 절점 규칙」). assemble 의 split 도 같습니다
+(부모 안 보간 — 1:3 의 1/3 · 2/3 자리 · 면 안 · 몸 안은 선형 · 쌍선형 · 삼선형 가중 · 결정 B4) · `*BOUNDARY_SPC_NODE`(부모가 함께 막은 자유도) 줄을
+더합니다(§39 「새 절점의 부모 절점 규칙」). assemble 의 split 도 같습니다
 (새 절점은 아랫면 · 윗면 절점을 잇는 모서리 위 — 그 두 끝).
 
 ---
@@ -2667,7 +2677,7 @@ ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element typ
 N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
 
 올림이 지은 새 중간절점은 convert 와 같이 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고 `*INITIAL_VELOCITY_NODE`(두 끝 값의 평균) ·
-`*BOUNDARY_SPC_NODE`(두 끝이 함께 막은 자유도) 줄을 받습니다(2026-12-19 · 사용자 결정 K23 · §39 「새 절점의 부모 절점 규칙」).
+`*BOUNDARY_SPC_NODE`(두 끝이 함께 막은 자유도) 줄을 받습니다(2026-12-19 · 사용자 결정 K23 · B4 · §39 「새 절점의 부모 절점 규칙」).
 
 ---
 
@@ -2771,6 +2781,14 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   걸리지 않았다). 그 카드가 모든 조각에 걸려야 하면 disconnect full 뒤에 손으로 더하십시오. 오면체(N1 N2 N3 N3 N4 N5 N6 N6)의 N7 · N8 이
 >   초기화되지 않은 값(앞 요소의 새 절점)을 물던 결함도 같이 고쳤습니다(종료 코드 0 이던 깨진 카드). 회귀 `test_disconnect_full_keep_nodes.py`(K · 7 항).
 > - 회귀 `test_second_order_tshell_ops.py`(D · U 61 항). 솔버로 재지 못했습니다(라이선스 만료).
+
+
+### 사본은 원 절점의 세트 · 초기 속도 · SPC 를 받는다 (2026-12-19 · 사용자 결정 A1)
+
+full · czm · mefem 이 지은 절점 사본은 원 절점 하나를 부모로(가중 1) K23 규칙(§39 「새 절점의 부모 절점 규칙」)을 따릅니다 — 원 절점이 든 목록 절점
+세트에 들고, `*INITIAL_VELOCITY_NODE` 는 원 절점 값 그대로 · `*BOUNDARY_SPC_NODE` 는 원 절점의 자유도로 줄을 받습니다(`*LOAD_NODE_SET` 이 쓰는 세트 ·
+그 밖의 절점 줄 카드 · GENERATE 는 그대로 두고 경고). 그 세트를 접촉 절점 세트로 쓰면 다른 파트의 사본도 그 접촉에 듭니다. 이 전 판은 사본이 세트 ·
+절점 줄에 없어 고정 면의 사본이 풀리고 낙하 속도가 없었습니다(종료 코드 0). 회귀 `test_new_node_refs.py` K-10.
 
 ---
 
@@ -3148,6 +3166,14 @@ operations:
   czm` · `contact`(접착 요소는 8 절점 · 떼는 접촉이 중간절점을 나누지 않는다), `offset_direction: both`, `prestress_mode: dual_offset`. 원천의
   2차 솔리드가 20 절점 육면체가 아니거나(10 절점 사면체 · 27 절점 …) 1차와 섞였거나, 원천 면 모서리에 중간절점이 없을 때도.
 - 회귀 `test_offset_second_order.py`(S · 11 항 — 중간절점이 모서리 가운데 · 휜 면을 따른다 1e-9 · 나눠 쓴 수). 솔버로 재지 못했습니다(라이선스 만료).
+
+
+### 돋은 층의 절점과 경계 조건 (2026-12-19 · 사용자 결정 A4)
+
+돋은 층의 절점은 새 형상이라 절점 세트 · `*INITIAL_VELOCITY_NODE` · `*BOUNDARY_SPC_NODE` 에 넣지 않습니다. 원천 파트의 절점이 목록 세트 · IV · SPC
+줄에 있었으면 `[WARN] offset: 새 형상의 새 절점 N 개는 … 넣지 않았다 — 원천 절점이 목록 세트(SID …) · …에 있었다(경계 조건 · 초기 속도를 새 절점에
+따로 주십시오 · 사용자 결정 A4)` 한 줄을 냅니다 — 낙하 속도를 받는 원천에 돋운 코팅 · 접착층은 따로 주지 않으면 0 에서 출발합니다(§39). 회귀
+`test_new_node_refs.py` K-13.
 
 ---
 
@@ -3874,6 +3900,14 @@ boundaries:
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). help 의 `dof` 목록은 `all|x|y|z|xy|xz|yz` 이나 예제는 3방향 병진 구속에 `xyz` 도 사용합니다.
 
+
+### 2차 요소 면의 중간절점도 SPC 세트에 (2026-12-19 · 사용자 결정 D1)
+
+고른 면이 2차 요소(20 절점 육면체 · 10 절점 사면체 · 8 · 6 절점 셸 — 덱의 2차 카드든 같은 실행의 앞 op 이 올린 요소든)의 면이면 그 면 모서리의 중간절점도
+SPC 세트에 넣습니다 — 글에 `nodes=N (2차 중간절점 M 포함)`. 앞 산출을 다음 덱으로 돌린 두 걸음과 같습니다. 27 · 64 절점처럼 모서리 절점이 하나가
+아닌 꼴은 넣지 않습니다. 이 전 판은 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸습니다(종료 코드 0). 회귀 `test_new_node_refs.py` K-12 ·
+`test_chain_more_ops.py` S-8.
+
 ---
 
 ## 28. rbe — RBE 구속 조건
@@ -3925,6 +3959,13 @@ rbe:
 > 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.
+
+
+### 2차 요소 면의 중간절점 — rbe2 는 넣고 rbe3 은 경고 (2026-12-19 · 사용자 결정 D1)
+
+rbe2(CNRB — spider · face)는 고른 면의 2차 중간절점(그 면 모서리의 중간절점)도 절점 세트에 넣습니다(주 절점 자리는 코너로 셈한다). rbe3 은 독립
+절점을 그대로 두고 `[WARN] rbe: rbe3(PID P)의 독립 절점에 고른 면의 2차 중간절점 N 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다 · 사용자
+결정 D1)` 한 줄을 냅니다. 회귀 `test_new_node_refs.py` K-12.
 
 ---
 
@@ -4591,12 +4632,14 @@ operations:
   | 카드 | 다룸 |
   |---|---|
   | 목록 절점 세트(`*SET_NODE` · `_LIST` · `_LIST_SMOOTH` · `_TITLE`) | 부모가 모두 든 세트에 넣는다 — 블록 끝에 새 줄(줄마다 여덟 칸 · 그 블록의 칸 폭). 그 세트를 쓰는 `*BOUNDARY_SPC_SET` · `*INITIAL_VELOCITY` · `*CONSTRAINED_NODAL_RIGID_BODY` · `*DATABASE_HISTORY_NODE_SET` … 이 새 절점에도 걸린다 |
-  | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)의 평균으로 줄을 더한다 — 그 카드의 마지막 블록 끝 |
+  | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)을 부모 안 보간으로 셈해 줄을 더한다(사용자 결정 B4 — 모서리는 선형 · 면은 쌍선형 · 요소는 삼선형 가중 · 가운데 절점은 산술 평균과 같고 1/3 자리에서 강체 회전도 맞는다) — 그 카드의 마지막 블록 끝. 부모 일부에만 줄이 있거나 ICID 가 다르면 줄 없이 경고(결정 B1) |
   | `*BOUNDARY_SPC_NODE` | 부모가 함께 막은 자유도(절점마다 줄의 합 → 부모끼리 교집합)가 하나라도 있고 CID 가 같으면 그 자유도로 줄을 더한다. 부모 일부에만 줄이 있으면 함께 막은 자유도가 없어 줄을 더하지 않는다(고정 면에서 나가는 모서리의 가운데 절점) |
   | `*LOAD_NODE_SET` · `_ONCE` 이 쓰는 세트(`*SET_NODE_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 총 힘이 커진다(Vol_I `*LOAD_NODE` 「each node in a set」). SPC · 초기 속도가 같은 세트를 써도 그대로 |
   | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` | 그대로 · 부모 모두를 가리키면 경고 한 줄 |
   | 범위 꼴 세트(`*SET_NODE_LIST_GENERATE` · `_INCREMENT`) · `*SET_NODE_COLUMN` · `*SET_NODE_GENERAL` 의 NODE 줄 | 그대로 · 경고 한 줄(범위가 새 번호까지 덮으면 이미 들었다 · GENERAL 의 PART · BOX · SET_SOLID … 꼴은 LS-DYNA 가 새 요소로 다시 모은다) |
-  | 펼치지 않은 인클루드의 세트 · 절점 줄 | 그대로 · 경고 — `flatten_includes: true` 로 펼치면 넓힌다 |
+  | 펼치지 않은 인클루드의 세트 | 그대로 · SID · 파일 · 수를 경고 — `flatten_includes: true` 로 펼치면 넓힌다(결정 B2) |
+  | 부모의 IV · SPC 절점 줄이 펼치지 않은 인클루드에만 | 주 덱의 그 카드 블록(없으면 새 블록 — 첫 `*END` 앞)에 더한다 — 절점 줄은 번호로 묶이지 않아 어느 파일에 있어도 함께 읽힌다(결정 B2) |
+  | 이미 그 세트에 든 · 줄이 있는 새 절점 | 다시 넣지 않는다(restack 의 같은 자리 옮기기가 먼저 넣은 것) |
 
   `*INITIAL_VELOCITY` · `*INITIAL_VELOCITY_GENERATION`(STYP 3)은 그 세트를 넓히면 저절로 새 절점에 걸리고, GENERATION 의 파트 · 파트 세트
   꼴(STYP 1 · 2)은 LS-DYNA 가 새 요소의 절점까지 모아 이미 덮습니다. 같은 실행의 앞 op 이 지은 새 절점이 뒤 op 의 부모면 지은 차례대로
@@ -4607,7 +4650,17 @@ operations:
   *INITIAL_VELOCITY_NODE 줄 +33 · *BOUNDARY_SPC_NODE 줄 +12` · `[WARN] hex20: 절점 세트 SID 5 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점
   12 개를 넣지 않았다(넣으면 총 힘이 커진다 · 세트는 그대로)`. 이 전 판은 새 절점이 그 어디에도 들지 않았습니다(종료 코드 0 — hex20 은 바닥 고정
   면의 새 중간절점 12 개가 풀리고 새 절점 33 개에 덱의 낙하 속도가 없었다). disconnect · restack · offset · tetremesh 처럼 다른 꼴(절점 하나의 사본 ·
-  기둥 · 새 형상)로 지은 새 절점은 이 규칙 밖입니다(결정 K23 밖 — 따로 정한다). 회귀 `test_new_node_refs.py`(K) · 단위 `test_NewNodeRefs.cpp`.
+  기둥 · 새 형상)은 12-19 결정으로 이렇게 갈립니다 — **disconnect(full · czm · mefem)의 사본**은 원 절점 하나를 부모로(가중 1) 같은 규칙을 따라
+  원 절점의 세트 · IV 값 · SPC 자유도를 받고(결정 A1), **restack 의 새 층 경계면 · 셸 층 절점**은 기둥 두 끝(아랫면 절점 · 윗면 절점)을 부모로 같은
+  규칙을 따릅니다(결정 A2 — IV 는 기둥 위 선형 보간 · 같은 자리 옮기기 1 건은 그대로). **새 형상을 짓는 op**(offset · replace · cnrb2solid · cclip ·
+  meshfix · tetremesh 의 tetgen)은 새 절점을 넣지 않고, 원천 절점(돋은 원천 파트 · 바꾼 파트 · 바꾼 CNRB 의 구멍 절점 · 다시 짠 파트)이 목록 세트 ·
+  IV · SPC 줄에 있었으면 `[WARN] <op>: 새 형상의 새 절점 N 개는 절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 넣지 않았다 — 원천 절점이
+  목록 세트(SID …) · …에 있었다(경계 조건 · 초기 속도를 새 절점에 따로 주십시오 · 사용자 결정 A4)` 한 줄을 냅니다(rbe · cnrb2spring 의 주 절점은
+  말하지 않는다 · cnrb2solid 는 바꾼 CNRB 자신의 세트를 세지 않는다 · cad_solid_merge 는 원천 절점이 없고 apply_carryover_plan 은 바꿀 PID 의 절점을
+  가리키는 카드가 있으면 이미 종료 코드 1). **fillet** 이 변환 옵션 육면체(`_H8TOH*`)를 `_TET4TOTET10` 사면체로 나누면 그 부모의 절점이 목록 세트 · SPC
+  에 있을 때 `[WARN] fillet: 변환 옵션 부모(_H8TOH*) N 개를 _TET4TOTET10 사면체로 나눴다 — …` 한 줄을 냅니다 — LS-DYNA 는 `_TET4TOTET10` 이 지을
+  중간절점을 세트에 넣지 않는다(Vol_I *ELEMENT_SOLID Remark 1 — `_H8TOH20` 의 것은 넣는다 · 결정 A5). tetremesh localimprove 의 나눔 절점은 산출이 메시만이라
+  아직 말이 없습니다(갈림길 A3-2). 회귀 `test_new_node_refs.py`(K) · 단위 `test_NewNodeRefs.cpp`.
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
@@ -5366,6 +5419,13 @@ Total time: 13.6 s
 - **처리 시간**: 10만 요소 이상에서 수 분 소요 가능
 - **polish 제한**: `polish: true`는 실험적 기능. 90° 코너 구속 형상에서는 불량 수 감소 불가로 자동 스킵
 
+
+### 새 절점과 경계 조건 (2026-12-19 · 사용자 결정 A4)
+
+다시 짠 파트의 새 절점(같은 자리로 옮긴 표면 절점 밖)은 절점 세트 · IV · SPC 줄에 넣지 않습니다. 그 파트의 절점이 목록 세트 · IV · SPC 줄에
+있었으면 `[WARN] meshfix: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(§39 「새 절점의 부모 절점 규칙」). N 은 더한 절점에서
+재결속으로 옛 절점의 세트 · 줄을 받은 같은 자리 새 절점을 뺀 수입니다. 회귀 `test_new_node_refs.py` K-13g.
+
 ---
 
 ## 41. 수학 이론
@@ -5665,6 +5725,10 @@ TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 — �
 같은 규칙 · 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다). 재질이 덱에서 사라지므로 그 MID 꼴 덧붙임(`*MAT_ADD_EROSION` 등 — 첫 칸이
 MID)도 지운다 — 남기면 없는 재질을 가리킨다. 새 MID 는 공용 재질 훑기 위로 낸다(§3.1(h)). 회귀 `test_material_id_family.py` B.
 
+
+**새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 클립의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 바꾼 파트의 절점이 목록 세트 · IV ·
+SPC 줄에 있었으면 `[WARN] cclip: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다. 회귀 `test_new_node_refs.py` K-13.
+
 ---
 
 ### 43.3 cnrb2solid — CNRB 볼트를 솔리드로 변환
@@ -5701,6 +5765,11 @@ KooRemapper cnrb2solid <config.yaml>
 ★키워드는 **1열의 `*`** 만입니다(리더 · LS-DYNA 와 같다) — 들여 쓴 `*` 줄(제목 `  *Bolt_NodeSet` 등)은 앞 블록의 데이터입니다. 2026-11-22
 전엔 앞 공백을 지운 줄로 보아 그 제목에서 세트 블록을 닫고 멤버를 못 읽어 「NSID=1 not found or empty」 로 CNRB 를 건너뛴 채 종료 코드
 0 이었습니다(회귀 `test_cnrb2solid_indented_star.py`).
+
+
+**새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점
+세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면 `[WARN] cnrb2solid: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(바꾼 CNRB
+자신의 세트는 세지 않는다 · assemble 의 cnrb2solid 도 같다). 회귀 `test_new_node_refs.py` K-13.
 
 ---
 
@@ -6087,6 +6156,11 @@ tetramesh(`node` 523.554 → 523.579 · 둘, `face` 둘)에서 TetGen 이 패치
 | Kuhn 상자 8×8×3 안쪽만 흔듦(1152 · −0.086 · 304 · 7) | 1152 / 0.0469 / 72 / 0 / 0 | 1195 / 0.0114 / 207 / 0 / 0 |
 | tetramesh 안쪽만 흔듦(28413 · −0.095 · 2143 · 7) | 28757 / −0.0067 / 1400 / 1 / 0 | 28938 / −0.0072 / 1993 / 2 / 0 |
 | tetramesh 겉면까지 흔듦(28413 · −0.208 · 6119 · 126) | 29862 / −0.1352 / 5327 / 17 / 0 | 29538 / −0.2082 / 6006 / 26 / 0 |
+
+
+★**새 절점과 원본 카드**(2026-12-19 · 사용자 결정 A4) — 산출은 메시만이라 원본 카드를 옮겨 붙입니다. `backend: tetgen` 이 새 절점을 지었고 대상 파트의
+절점이 원본 덱의 목록 세트 · IV · SPC 줄에 있으면 `[WARN] tetremesh tetgen: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다. localimprove 의
+나눔 절점(모서리 가운데)은 아직 말이 없습니다(K23 규칙을 어디에 할지 갈림길 A3-2). 회귀 `test_new_node_refs.py` K-13.
 
 ---
 

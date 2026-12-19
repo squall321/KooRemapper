@@ -27,17 +27,27 @@
        boundary(뒤 op 이 지을 세트는 보지 않는다 — 두 걸음과 같다 · 사용자 결정 F3-2)
   K-7 ★IV 줄이 부모 일부에만 · ICID 가 다르면 줄 없이 경고 · SPC 는 부모 일부에만 있으면 함께 막은 자유도가 없어 줄 없음(말 없음)
   K-8 새 절점이 없는 op(elform 2)은 덱의 세트 · IV · SPC 줄이 입력과 같다
+  K-9 ★인클루드(결정 B2) — 인클루드의 세트는 경고, 부모의 IV · SPC 절점 줄이 인클루드에만 있으면 주 덱에 새 블록으로 더한다 · 인클루드 파일은
+       그대로 / 절점이 인클루드에만 있는 덱(RD 갈래의 인클루드 *NODE 읽기가 들어오면 지나간다 — 그 전에는 「정의되지 않은 절점」 rc 1)
+  K-10 ★disconnect full · czm · mefem 의 사본(결정 A1) — 원 절점의 세트 · IV 값 · SPC 자유도를 그대로 받는다
+  K-11 ★restack 의 새 층 경계면 절점(결정 A2) — 기둥 두 끝을 부모로 · IV 는 기둥 위 선형 보간 · 셸 층의 가운데 면 절점도
+  K-12 ★boundary · rbe 의 2차 면(결정 D1) — 20 절점 육면체 · 8 절점 셸 덱에서 SPC 세트 · rbe2 세트(spider · face)에 고른 면의 중간절점 · rbe3 은 경고
+  K-13 ★새 형상 op(결정 A4) — offset · cnrb2solid · cclip · tetremesh(tetgen) · replace · meshfix 의 경고 한 줄 · 원천 참조가 없으면 경고 없음 · cnrb2solid 는 바꾼
+       CNRB 자신의 세트를 세지 않는다
+  K-14 ★fillet 의 `_H8TOH20` → `_TET4TOTET10`(결정 A5) — 부모 절점이 목록 세트에 있으면 경고 · 없으면 경고 없음
   시작 판(8ebc61a9)에서 빨강 — 시험 끝에 센다.
 
 usage: test_new_node_refs.py <KooRemapper 바이너리>
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 FAILS, OKS = [], []
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def check(name, cond, detail=""):
@@ -244,6 +254,52 @@ def parents_of(p, nodes, ents):
     return None
 
 
+def weights_of(p, nodes, ents):
+    """부모 안 보간 가중(사용자 결정 B4 — 모서리 선형 · 면 쌍선형 · 요소 삼선형 · 삼각 · 사면체는 무게중심) — {절점: 가중}"""
+    E, F, C = ents
+
+    def proj(a, b):
+        ab = sub(nodes[b], nodes[a])
+        return dot(sub(p, nodes[a]), ab) / dot(ab, ab)
+    for a, b in sorted(E):
+        A, B = nodes[a], nodes[b]
+        ab, ap = sub(B, A), sub(p, A)
+        t = dot(ap, ab) / dot(ab, ab)
+        if 1e-9 < t < 1 - 1e-9 and dot(sub(ap, [t * x for x in ab]), sub(ap, [t * x for x in ab])) < 1e-12:
+            return {a: 1 - t, b: t}
+    for f in sorted(F):
+        P = [nodes[n] for n in f]
+        if in_tri(p, P[0], P[1], P[2]) or (len(P) == 4 and in_tri(p, P[0], P[2], P[3])):
+            if len(f) == 4:
+                s_, t_ = proj(f[0], f[1]), proj(f[0], f[3])
+                return {f[0]: (1 - s_) * (1 - t_), f[1]: s_ * (1 - t_), f[2]: s_ * t_, f[3]: (1 - s_) * t_}
+            A, B, Cc = P
+            n = cross(sub(B, A), sub(Cc, A))
+            nn = dot(n, n)
+            return {f[0]: dot(cross(sub(B, p), sub(Cc, p)), n) / nn, f[1]: dot(cross(sub(Cc, p), sub(A, p)), n) / nn,
+                    f[2]: dot(cross(sub(A, p), sub(B, p)), n) / nn}
+    for c in C:
+        if len(set(c)) == 8:
+            P = [nodes[n] for n in c]
+            lo = [min(q[k] for q in P) for k in range(3)]
+            hi = [max(q[k] for q in P) for k in range(3)]
+            if not all(lo[k] - 1e-9 <= p[k] <= hi[k] + 1e-9 for k in range(3)):
+                continue
+            r, s_, u = proj(c[0], c[1]), proj(c[0], c[3]), proj(c[0], c[4])
+            w = [(1 - r) * (1 - s_) * (1 - u), r * (1 - s_) * (1 - u), r * s_ * (1 - u), (1 - r) * s_ * (1 - u),
+                 (1 - r) * (1 - s_) * u, r * (1 - s_) * u, r * s_ * u, (1 - r) * s_ * u]
+            return {c[k]: w[k] for k in range(8)}
+        q = list(dict.fromkeys(c))
+        if len(q) == 4:
+            A, B, Cc, D = [nodes[n] for n in q]
+            V = dot(sub(B, A), cross(sub(Cc, A), sub(D, A)))
+            bs = [dot(sub(B, p), cross(sub(Cc, p), sub(D, p))) / V, dot(sub(p, A), cross(sub(Cc, A), sub(D, A))) / V,
+                  dot(sub(B, A), cross(sub(p, A), sub(D, A))) / V, dot(sub(B, A), cross(sub(Cc, A), sub(p, A))) / V]
+            if min(bs) >= -1e-9:
+                return {q[k]: bs[k] for k in range(4)}
+    return None
+
+
 def expect(nodes_in, els, bottom, out):
     """새 절점마다 (부모, 세트 2 에 드나, IV vz, SPC 자유도 또는 None)"""
     o_nodes = out[0]
@@ -278,11 +334,12 @@ def verify(tag, kind, out_path, nodes_in, els, bottom, con, set2=True):
         check("%s 세트 2(바닥) — 부모가 모두 바닥인 새 절점 %d 개" % (tag, len(want2)), got2 == want2, (want2[:8], got2[:8]))
     bad_iv = []
     for n in new:
-        want = sum(iv_vz(p) for p in exp[n]) / len(exp[n])
+        w = weights_of(o_nodes[n], nodes_in, entities(els, nodes_in))   # 부모 안 보간(결정 B4)
+        want = sum(x * iv_vz(q) for q, x in w.items())
         got = ivn.get(n)
-        if not got or len(got) != 1 or abs(got[0][2] - want) > 1e-6 * max(1.0, abs(want)) or any(abs(got[0][k]) > 0 for k in (0, 1, 3, 4, 5)) or got[0][6] != 0:
+        if not got or len(got) != 1 or abs(got[0][2] - want) > 2e-6 * max(1.0, abs(want)) or any(abs(got[0][k]) > 0 for k in (0, 1, 3, 4, 5)) or got[0][6] != 0:
             bad_iv.append((n, want, got))
-    check("%s *INITIAL_VELOCITY_NODE — 새 절점마다 부모 vz 의 평균" % tag, not bad_iv, bad_iv[:4])
+    check("%s *INITIAL_VELOCITY_NODE — 새 절점마다 부모 vz 의 부모 안 보간(결정 B4)" % tag, not bad_iv, bad_iv[:4])
     bad_spc = []
     for n in new:
         P = exp[n]
@@ -422,11 +479,14 @@ def main():
             bset = [set(m) for s, m in o[1].items() if set(bottom) <= set(m)]
             ents = entities(els, nodes)
             orig = bset[0] - set(new) if len(bset) == 1 else set()
-            want = 0 if later else sum(1 for n in new if parents_of(o[0][n], nodes, ents) <= orig)
+            if later:   # 뒤 op 이 지을 세트는 K23 이 넓히지 않고, boundary 가 고른 면(z = 0 · 10)의 2차 중간절점을 넣는다(결정 D1)
+                want = sum(1 for n in new if parents_of(o[0][n], nodes, ents) <= orig and abs(o[0][n][2] - 5.0) > 1e-9)
+            else:       # 앞 op 이 덧붙인 세트 — 부모가 모두 든 새 절점(K23)
+                want = sum(1 for n in new if parents_of(o[0][n], nodes, ents) <= orig)
             got = len(bset[0] & set(new)) if len(bset) == 1 else -1
             check("%s — boundary 세트(옛 절점 %d)의 새 중간절점 %d 개(%s)" % ("hex20 → boundary" if later else "boundary → hex20", len(orig), want,
-                  "뒤 op 이 지은 세트 — 두 걸음과 같다" if later else "앞 op 이 덧붙인 세트 — 부모가 모두 든 것"),
-                  rc == 0 and got == want and (later or want > 0), (rc, got, want, con[-500:]))
+                  "고른 면의 2차 중간절점 — 결정 D1 · 두 걸음과 같다" if later else "앞 op 이 덧붙인 세트 — 부모가 모두 든 것"),
+                  rc == 0 and got == want and want > 0, (rc, got, want, con[-500:]))
 
         print("K-7  절점 줄이 부모 일부에만 · 좌표계가 다름")
         d = os.path.join(root, "k7")
@@ -452,6 +512,297 @@ def main():
         a = open(os.path.join(d, "m.k")).read().split("*SET_NODE_LIST_TITLE")[1]
         b = open(os.path.join(d, "o.k")).read().split("*SET_NODE_LIST_TITLE")[1] if rc == 0 else ""
         check("elform 2 — 세트 · IV · SPC 줄이 입력과 같다 · 요약 글 없음", rc == 0 and a == b and "부모 절점 규칙" not in con, con[-400:])
+
+        print("K-9  인클루드(결정 B2)")
+        d = os.path.join(root, "k9")
+        os.makedirs(d)
+        text, nodes, els, bottom = deck("hex", cards=False, incl="bc.k")
+        allids = sorted(nodes)
+        bc = ["*KEYWORD", "*SET_NODE_LIST", f10(2)] + [f10(*bottom[k:k + 8]) for k in range(0, len(bottom), 8)]
+        bc += ["*INITIAL_VELOCITY_NODE"] + [f10(n, "0.0", "0.0", "%.1f" % iv_vz(n)) for n in allids]
+        bc += ["*BOUNDARY_SPC_NODE"] + [f10(n, 0, *spc_dofs(n)) for n in bottom] + ["*END", ""]
+        open(os.path.join(d, "m.k"), "w").write(text)
+        open(os.path.join(d, "bc.k"), "w").write("\n".join(bc))
+        open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: hex20\n")
+        rc, con = run(binary, d, "convert", "c.yaml")
+        o = parse(os.path.join(d, "o.k")) if rc == 0 else ({}, {}, {}, {})
+        new = sorted(set(o[0]) - set(nodes))
+        ents = entities(els, nodes)
+        bad = [n for n in new if abs(o[2].get(n, [[0, 0, 1e9]])[0][2] - sum(x * iv_vz(q) for q, x in weights_of(o[0][n], nodes, ents).items())) > 1e-3]
+        botnew = [n for n in new if parents_of(o[0][n], nodes, ents) <= set(bottom)]
+        check("K-9a hex20 · IV · SPC 절점 줄이 인클루드에만 — 주 덱에 새 블록(IV %d 줄 · SPC 줄은 함께 막은 자유도) · 인클루드 세트는 경고 · bc.k 그대로" % len(new),
+              rc == 0 and not bad and len(new) == 33 and all(n in o[3] for n in botnew) and o[1].get(2) is None
+              and "인클루드 bc.k 의 절점 세트 SID 2 — 부모가 모두 든 새 절점 12 개를 넣지 못했다" in con
+              and open(os.path.join(d, "bc.k")).read() == "\n".join(bc) and "*INITIAL_VELOCITY_NODE 줄 +33" in con, (rc, bad[:3], con[-600:]))
+        # 절점이 인클루드에만 있는 덱 — RD 갈래(인클루드 *NODE 읽기)가 합쳐지면 지나간다. 그 전에는 「정의되지 않은 절점」 rc 1
+        d = os.path.join(root, "k9b")
+        os.makedirs(d)
+        text, nodes, els, bottom = deck("hex")
+        lines = text.split("\n")
+        i0 = lines.index("*NODE")
+        i1 = next(k for k in range(i0 + 1, len(lines)) if lines[k].startswith("*"))
+        mesh = ["*KEYWORD"] + lines[i0:i1] + ["*END", ""]
+        main = lines[:i0] + lines[i1:]
+        main.insert(main.index("*END"), "*INCLUDE")
+        main.insert(main.index("*END"), "nodes.k")
+        open(os.path.join(d, "m.k"), "w").write("\n".join(main))
+        open(os.path.join(d, "nodes.k"), "w").write("\n".join(mesh))
+        open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: hex20\n")
+        rc, con = run(binary, d, "convert", "c.yaml")
+        if rc == 0:
+            o = parse(os.path.join(d, "o.k"))
+            newn = [n for n in o[2] if n not in nodes]
+            check("K-9b 절점이 인클루드에만 있는 덱 — 세트 1 에 새 절점 · IV 줄 33(RD 합침 뒤)", len(newn) == 33 and set(newn) <= set(o[1].get(1, [])), con[-500:])
+        else:
+            check("K-9b 절점이 인클루드에만 있는 덱 — RD 합침 전에는 「정의되지 않은 절점」 rc 1", "정의되지 않은 절점" in con, con[-500:])
+
+        print("K-10  disconnect 사본(결정 A1)")
+        for mode in ("full", "czm", "mefem"):
+            d = os.path.join(root, "k10_" + mode)
+            os.makedirs(d)
+            nid = lambda i, j, k: 1 + i + 3 * j + 9 * k
+            nd = {nid(i, j, k): (10.0 * i, 10.0 * j, 10.0 * k) for k in range(3) for j in range(3) for i in range(3)}
+            L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *p) for n, p in sorted(nd.items())] + ["*ELEMENT_SOLID"]
+            e = 1
+            for k in range(2):
+                for j in range(2):
+                    for i in range(2):
+                        L.append("".join("%8d" % v for v in (e, k + 1, nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                                                              nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1))))
+                        e += 1
+            mid = sorted(n for n, p in nd.items() if abs(p[2] - 10.0) < 1e-9)
+            L += ["*PART", "p1", f10(1, 1, 1), "*PART", "p2", f10(2, 1, 1), "*SECTION_SOLID", f10(1, 1), "*MAT_ELASTIC", f10(1, "7.85E-09", "210000", "0.3")]
+            L += ["*SET_NODE_LIST", f10(2)] + [f10(*mid[k:k + 8]) for k in range(0, len(mid), 8)]
+            L += ["*INITIAL_VELOCITY_NODE"] + [f10(n, "0.0", "0.0", "%.1f" % iv_vz(n)) for n in sorted(nd)]
+            L += ["*BOUNDARY_SPC_NODE"] + [f10(n, 0, *spc_dofs(n)) for n in mid] + ["*END", ""]
+            open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+            body = "  - type: disconnect\n    mode: %s\n    target_pid: 0\n" % mode + ("    failure_strain: 0.085\n" if mode == "mefem" else "")
+            open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n" + body)
+            rc, con = run(binary, d, "assemble", "c.yaml")
+            o = parse(os.path.join(d, "o.k")) if rc == 0 else ({}, {}, {}, {})
+            new = sorted(set(o[0]) - set(nd))
+            orig = {}
+            for n in new:
+                same = [m for m, p in nd.items() if all(abs(p[k] - o[0][n][k]) < 1e-9 for k in range(3))]
+                orig[n] = same[0] if len(same) == 1 else None
+            s2 = set(o[1].get(2, []))
+            bad = [n for n in new if orig[n] is None or ((n in s2) != (orig[n] in s2)) or n not in o[2] or abs(o[2][n][0][2] - iv_vz(orig[n])) > 1e-6
+                   or (o[3].get(n) != ([[0, *spc_dofs(orig[n])]] if orig[n] in mid else None))] if rc == 0 else ["rc"]
+            check("K-10 disconnect %s — 사본 %d 개가 원 절점의 세트 · IV 값 · SPC 자유도를 받는다 · 요약 글" % (mode, len(new)),
+                  rc == 0 and len(new) > 0 and not bad and ("disconnect %s: 부모 절점 규칙 — 새 절점 %d 개" % (mode, len(new))) in con, (rc, bad[:3], con[-500:]))
+
+        print("K-11  restack 새 층 경계면(결정 A2)")
+        d, rc, con, nodes, els, bottom = one(binary, root, "k11", "hex", "assemble",
+                                             "  - type: restack\n    target_pid: 1\n    direction: z\n    element_type: solid\n    layers:\n"
+                                             "      - thickness: 4.0\n        material_card: |\n          *MAT_ELASTIC\n              MID001  7.85E-09  2.10E+05       0.3\n"
+                                             "      - thickness: 6.0\n        material_card: |\n          *MAT_ELASTIC\n              MID002  1.20E-09  3.00E+03      0.45\n")
+        o = parse(os.path.join(d, "o.k")) if rc == 0 else ({}, {}, {}, {})
+        new = sorted(set(o[0]) - set(nodes))
+        bad = []
+        for n in new:
+            x, y, z = o[0][n]
+            b = [m for m, p in nodes.items() if abs(p[0] - x) < 1e-9 and abs(p[1] - y) < 1e-9 and abs(p[2]) < 1e-9]
+            t = [m for m, p in nodes.items() if abs(p[0] - x) < 1e-9 and abs(p[1] - y) < 1e-9 and abs(p[2] - 10.0) < 1e-9]
+            fr = z / 10.0
+            want = (1 - fr) * iv_vz(b[0]) + fr * iv_vz(t[0])
+            if n not in set(o[1].get(1, [])) or n in set(o[1].get(2, [])) or n not in o[2] or abs(o[2][n][0][2] - want) > 1e-3 or n in o[3]:
+                bad.append((n, want, o[2].get(n)))
+        check("K-11 restack — 새 층 경계면 절점 %d 개가 세트 1 · 기둥 위 보간 IV · 바닥 세트 · SPC 에는 없다(윗면이 안 막혔다)" % len(new),
+              rc == 0 and len(new) == 9 and not bad and "restack: 부모 절점 규칙 — 새 절점 9 개" in con, (rc, bad[:3], con[-500:]))
+        # 셸 층 — 층마다 가운데 면 절점(z 2 · 7)과 층 경계면 절점(z 4)도 같은 기둥 두 끝을 부모로
+        d, rc, con, nodes, els, bottom = one(binary, root, "k11b", "hex", "assemble",
+                                             "  - type: restack\n    target_pid: 1\n    direction: z\n    element_type: shell\n    layers:\n"
+                                             "      - thickness: 4.0\n        material_card: |\n          *MAT_ELASTIC\n              MID001  7.85E-09  2.10E+05       0.3\n"
+                                             "      - thickness: 6.0\n        material_card: |\n          *MAT_ELASTIC\n              MID002  1.20E-09  3.00E+03      0.45\n")
+        o = parse(os.path.join(d, "o.k")) if rc == 0 else ({}, {}, {}, {})
+        new = sorted(set(o[0]) - set(nodes))
+        bad = []
+        for n in new:
+            x, y, z = o[0][n]
+            b = [m for m, p in nodes.items() if abs(p[0] - x) < 1e-9 and abs(p[1] - y) < 1e-9 and abs(p[2]) < 1e-9]
+            t = [m for m, p in nodes.items() if abs(p[0] - x) < 1e-9 and abs(p[1] - y) < 1e-9 and abs(p[2] - 10.0) < 1e-9]
+            fr = z / 10.0
+            want = (1 - fr) * iv_vz(b[0]) + fr * iv_vz(t[0])
+            if n not in set(o[1].get(1, [])) or n in set(o[1].get(2, [])) or n not in o[2] or abs(o[2][n][0][2] - want) > 1e-3 or n in o[3]:
+                bad.append((n, want, o[2].get(n)))
+        zs = sorted({round(o[0][n][2], 6) for n in new})
+        check("K-11b restack 셸 층 — 가운데 면(z 2 · 7) · 경계면(z 4) 새 절점 %d 개가 세트 1 · 기둥 위 보간 IV · 바닥 세트 · SPC 에는 없다" % len(new),
+              rc == 0 and len(new) == 27 and zs == [2.0, 4.0, 7.0] and not bad and "restack: 부모 절점 규칙 — 새 절점 27 개" in con, (rc, zs, bad[:3], con[-500:]))
+
+        print("K-12  boundary · rbe 의 2차 면(결정 D1)")
+        d = os.path.join(root, "k12")
+        os.makedirs(d)
+        text, nodes, els, bottom = deck("hex", cards=False)
+        open(os.path.join(d, "h.k"), "w").write(text)
+        open(os.path.join(d, "a.yaml"), "w").write("base_model: h.k\noutput: h20\noperations:\n  - type: hex20\n")
+        run(binary, d, "assemble", "a.yaml")
+        h20 = parse(os.path.join(d, "h20.k"))
+        mids = {n for n in h20[0] if n not in nodes and abs(h20[0][n][2] - 5.0) > 1e-9}   # 윗면 · 바닥 면 모서리의 중간절점
+        open(os.path.join(d, "b.yaml"), "w").write("model: h20.k\noutput: bc.k\nboundaries:\n  - part: 1\n    dof: xyz\n    direction: [0, 0, -1]\n"
+                                                    "    select: direction\n    angle: 30.0\n")
+        rc, con = run(binary, d, "boundary", "b.yaml")
+        o = parse(os.path.join(d, "bc.k")) if rc == 0 else ({}, {}, {}, {})
+        sm = list(o[1].values())
+        check("K-12a 20 절점 덱 boundary — SPC 세트에 고른 면의 중간절점 %d 개(코너 18 + 중간 · 글 「2차 중간절점 24 포함」)" % len(mids),
+              rc == 0 and len(sm) == 1 and mids <= set(sm[0]) and len(sm[0]) == 18 + len(mids) and "(2차 중간절점 24 포함)" in con, (rc, con[-400:]))
+        for ty in ("rbe2", "rbe3"):
+            open(os.path.join(d, ty + ".yaml"), "w").write("model: h20.k\noutput: %s.k\nrbe:\n  - part: 1\n    select: direction\n    direction: [0, 0, -1]\n"
+                                                         "    angle: 30.0\n    type: %s\n    mode: spider\n" % (ty, ty))
+            rc, con = run(binary, d, "rbe", ty + ".yaml")
+            o = parse(os.path.join(d, ty + ".k")) if rc == 0 else ({}, {}, {}, {})
+            if ty == "rbe2":
+                sm = list(o[1].values())
+                check("K-12b rbe2 — CNRB 세트에 고른 면의 중간절점 %d 개" % len(mids), rc == 0 and len(sm) == 1 and mids <= set(sm[0]), (rc, con[-400:]))
+                # face 꼴 — 면마다 CNRB 하나 · 그 면의 중간절점이 그 세트에
+                open(os.path.join(d, "rbe2f.yaml"), "w").write("model: h20.k\noutput: rbe2f.k\nrbe:\n  - part: 1\n    select: direction\n"
+                                                               "    direction: [0, 0, -1]\n    angle: 30.0\n    type: rbe2\n    mode: face\n")
+                rcf, conf = run(binary, d, "rbe", "rbe2f.yaml")
+                of = parse(os.path.join(d, "rbe2f.k")) if rcf == 0 else ({}, {}, {}, {})
+                sf = list(of[1].values())
+                got = set().union(*[set(v) for v in sf]) if sf else set()
+                check("K-12e rbe2 face — 면마다 CNRB 세트 %d 개 · 모두 합치면 고른 면의 중간절점 %d 개가 든다 · 세트마다 중간절점 4" % (len(sf), len(mids)),
+                      rcf == 0 and len(sf) == 8 and mids <= got and all(len(set(v) & mids) == 4 for v in sf), (rcf, conf[-400:]))
+            else:
+                check("K-12c rbe3 — 경고 「rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 24 개를 넣지 않았다」",
+                      rc == 0 and "rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 24 개를 넣지 않았다" in con, (rc, con[-400:]))
+        text, nodes, els, bottom = deck("quad", cards=False)
+        open(os.path.join(d, "q.k"), "w").write(text)
+        open(os.path.join(d, "q8.yaml"), "w").write("base_model: q.k\noutput: q8\noperations:\n  - type: quad8\n")
+        run(binary, d, "assemble", "q8.yaml")
+        q8 = parse(os.path.join(d, "q8.k"))
+        qm = {n for n in q8[0] if n not in nodes}
+        open(os.path.join(d, "qb.yaml"), "w").write("model: q8.k\noutput: qb.k\nboundaries:\n  - part: 1\n    dof: xyz\n    direction: [0, 0, 1]\n"
+                                                     "    select: direction\n    angle: 30.0\n")
+        rc, con = run(binary, d, "boundary", "qb.yaml")
+        o = parse(os.path.join(d, "qb.k")) if rc == 0 else ({}, {}, {}, {})
+        sm = list(o[1].values())
+        check("K-12d 8 절점 셸 덱 boundary — 세트에 중간절점 %d 개" % len(qm), rc == 0 and len(sm) == 1 and qm <= set(sm[0]) and len(qm) == 12, (rc, con[-400:]))
+
+        print("K-13  새 형상 op 의 경고(결정 A4)")
+        mat = "    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09  2.10E+05       0.3\n"
+        off = ("  - type: offset\n    source_pid: 1\n    element_type: solid\n    thickness: 1.0\n    num_layers: 2\n"
+               "    offset_direction: +z\n    connection_mode: tied\n    new_pid: 10\n" + mat)
+        d, rc, con, nodes, els, bottom = one(binary, root, "k13a", "quad", "assemble", off)
+        check("K-13a offset — 「offset: 새 형상의 새 절점 18 개는 … 원천 절점이 목록 세트(SID 1, 2) · … 줄(절점 9) · … 줄(절점 3)에 있었다」",
+              rc == 0 and "[WARN] offset: 새 형상의 새 절점 18 개는 절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 넣지 않았다 — 원천 절점이 "
+              "목록 세트(SID 1, 2) · *INITIAL_VELOCITY_NODE 줄(절점 9) · *BOUNDARY_SPC_NODE 줄(절점 3)에 있었다" in con, con[-700:])
+        d, rc, con, nodes, els, bottom = one(binary, root, "k13b", "quad", "assemble", off, cards=False)
+        check("K-13b offset — 원천 참조가 없으면 경고 없음", rc == 0 and "새 형상의 새 절점" not in con, con[-400:])
+        d = os.path.join(root, "k13c")
+        os.makedirs(d)
+        bolt = open(os.path.join(REPO, "examples", "cnrb2solid", "bolt_simple.k")).read()
+        cyaml = ("model: b.k\noutput: o.k\nE: 200000.0\nPR: 0.3\nRHO: 7.85e-9\nradius_scale: 0.999\nnum_circum_nodes: 8\ninner_radius_ratio: 0.3\n"
+                 "axis_direction: auto\nz_tolerance: 0.1\nr_tolerance: 0.5\n")
+        open(os.path.join(d, "b.k"), "w").write(bolt)
+        open(os.path.join(d, "c.yaml"), "w").write(cyaml)
+        rc0, con0 = run(binary, d, "cnrb2solid", "c.yaml")
+        extra = "*SET_NODE_LIST\n" + f10(9100) + "\n" + f10(2, 3, 4) + "\n*BOUNDARY_SPC_SET\n" + f10(9100, 0, 1, 1, 1) + "\n"
+        open(os.path.join(d, "b.k"), "w").write(bolt.replace("*END", extra + "*END", 1))
+        rc1, con1 = run(binary, d, "cnrb2solid", "c.yaml")
+        check("K-13c cnrb2solid — 바꾼 CNRB 의 세트만이면 경고 없음 · 구멍 절점을 SPC 세트 9100 이 쓰면 「목록 세트(SID 9100)」 경고",
+              rc0 == 0 and "새 형상의 새 절점" not in con0 and rc1 == 0 and "cnrb2solid: 새 형상의 새 절점" in con1 and "목록 세트(SID 9100)" in con1,
+              (rc0, rc1, con1[-500:]))
+        d = os.path.join(root, "k13d")
+        os.makedirs(d)
+        open(os.path.join(d, "board.yaml"), "w").write("output: clip_board.k\nlx: 3.0\nly: 1.5\nlz: 0.5\nnx: 6\nny: 3\nnz: 1\nrho: 8.36e-9\nE: 131000.0\n"
+                                                        "nu: 0.3\nmid: 2\nsecid: 2\npid: 2\npart_title: CCLIP_ANT_01\n")
+        run(binary, d, "generate", "box", "board.yaml")
+        cb = open(os.path.join(d, "clip_board.k")).read()
+        open(os.path.join(d, "clip_board.k"), "w").write(cb.replace("*END", "*SET_NODE_LIST\n" + f10(77) + "\n" + f10(1, 2, 3) + "\n*END", 1))
+        open(os.path.join(d, "cclip.yaml"), "w").write("model: clip_board.k\noutput: o\nmode: analytic\nattach: none\nstress_output: embed\n"
+                                                        "calibration:\n  point: {deflection: 0.15, force: 1.2}\n  tolerance: 0.05\nclips:\n  - pid: 2\n"
+                                                        "    overtravel: 0.15\n")
+        rc, con = run(binary, d, "cclip", "cclip.yaml")
+        check("K-13d cclip — 바꾼 파트의 절점을 세트 77 이 쓰면 「cclip: 새 형상의 새 절점 … 목록 세트(SID 77)」", rc == 0 and "cclip: 새 형상의 새 절점" in con and
+              "목록 세트(SID 77)" in con, (rc, con[-500:]))
+        # tetremesh tetgen — 흔든 Kuhn 6³(TetGen 이 새 절점을 짓는 덱). TetGen 없는 빌드는 localimprove 로 돌아 말이 없다(나눔 절점은 갈림길 A3-2)
+        d = os.path.join(root, "k13e")
+        os.makedirs(d)
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import test_tetremesh_localimprove as LI  # noqa: E402 — 흔든 Kuhn 덱
+        LI.kuhn_box(os.path.join(d, "k6.k"), 6, 0.45, 5)
+        k6 = open(os.path.join(d, "k6.k")).read()
+        open(os.path.join(d, "k6s.k"), "w").write(k6.replace("*END", "*SET_NODE_LIST\n" + f10(88) + "\n" + f10(1, 2, 3) + "\n*END", 1))
+        for m in ("k6", "k6s"):
+            open(os.path.join(d, m + ".yaml"), "w").write("model: %s.k\noutput: %s_o.k\nbackend: tetgen\nring_mode: face\n" % (m, m))
+        rc0, con0 = run(binary, d, "tetremesh", "k6.yaml")
+        rc1, con1 = run(binary, d, "tetremesh", "k6s.yaml")
+        m_add = re.search(r"Nodes added:\s*(\d+)", con1)
+        added = int(m_add.group(1)) if m_add else -1
+        if "Backend: TetGen" in con1:
+            check("K-13e tetremesh tetgen — 새 절점 %d 개 · 대상 파트 절점을 세트 88 이 쓰면 「tetremesh tetgen: 새 형상의 새 절점 %d 개 … 목록 세트(SID 88)」 · 없으면 경고 없음"
+                  % (added, added), rc0 == 0 and rc1 == 0 and added > 0 and
+                  ("[WARN] tetremesh tetgen: 새 형상의 새 절점 %d 개는" % added) in con1 and "목록 세트(SID 88)에 있었다" in con1 and "새 형상의 새 절점" not in con0,
+                  (rc0, rc1, con1[-500:]))
+        else:
+            check("K-13e tetremesh — TetGen 없는 빌드(localimprove 로 돈다)는 새 형상 경고가 없다(나눔 절점은 갈림길 A3-2)",
+                  rc0 == 0 and rc1 == 0 and "Backend: LocalImprove" in con1 and "새 형상의 새 절점" not in con1, (rc0, rc1, con1[-500:]))
+        d = os.path.join(root, "k13f")
+        os.makedirs(d)
+        rb = open(os.path.join(REPO, "examples", "replace_test", "base_model.k")).read()
+        ryaml = ("base_model: base_model.k\noutput: out\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: %s\n    shell_bent: %s\n"
+                 "    prestress: true\nmaterial:\n  E: 210000.0\n  nu: 0.3\n" % (os.path.join(REPO, "tests", "test_shell_flat.k"),
+                                                                        os.path.join(REPO, "tests", "test_shell_bent.k")))
+        open(os.path.join(d, "r.yaml"), "w").write(ryaml)
+        open(os.path.join(d, "base_model.k"), "w").write(rb)
+        rc0, con0 = run(binary, d, "assemble", "r.yaml")
+        open(os.path.join(d, "base_model.k"), "w").write(rb.replace("*END", "*SET_NODE_LIST\n" + f10(66) + "\n" + f10(9, 10) + "\n*END", 1))
+        rc1, con1 = run(binary, d, "assemble", "r.yaml")
+        check("K-13f replace — 바뀐 파트의 절점을 세트 66 이 쓰면 「replace: 새 형상의 새 절점 … 목록 세트(SID 66)」 · 없으면 경고 없음",
+              rc0 == 0 and "새 형상의 새 절점" not in con0 and rc1 == 0 and re.search(r"\[WARN\] replace: 새 형상의 새 절점 \d+ 개는 .* 목록 세트\(SID 66\)에 있었다", con1),
+              (rc0, rc1, con1[-500:]))
+        # meshfix — gmsh 가 없으면 건너뛰지 않고 FAIL(meshfix 시험과 같은 규율)
+        g = os.environ.get("KOOREMAPPER_GMSH")
+        g = g if g and os.path.exists(g) else (os.path.join(REPO, "dist", "gmsh", "gmsh") if os.path.exists(os.path.join(REPO, "dist", "gmsh", "gmsh")) else None)
+        if check("K-13g0 gmsh 를 찾았다(KOOREMAPPER_GMSH 또는 dist/gmsh/gmsh)", bool(g)):
+            d = os.path.join(root, "k13g")
+            os.makedirs(d)
+            genv = dict(os.environ, KOOREMAPPER_GMSH=g)
+            subprocess.run([binary, "generate", "--dim-i", "20", "--dim-j", "5", "arc", "demo"], cwd=d, capture_output=True, text=True, env=genv)
+            src = open(os.path.join(d, "demo_flat_tet.k")).read().splitlines()
+            xyz, mode = {}, None
+            for l in src:
+                if l.startswith("*"):
+                    mode = l.strip().upper()
+                    continue
+                if mode == "*NODE" and l.strip() and not l.startswith("$"):
+                    xyz[int(l[:8])] = tuple(float(l[8 + 16 * k:24 + 16 * k]) for k in range(3))
+            lo = [min(q[k] for q in xyz.values()) for k in range(3)]
+            hi = [max(q[k] for q in xyz.values()) for k in range(3)]
+            corners = sorted(n for n, q in xyz.items() if all(abs(q[k] - lo[k]) < 1e-9 or abs(q[k] - hi[k]) < 1e-9 for k in range(3)))
+            endi = max(k for k, l in enumerate(src) if l.strip().upper() == "*END")
+            L = list(src)
+            L[endi:endi] = ["*SET_NODE_LIST", f10(77), f10(*corners[:8]), "*BOUNDARY_SPC_NODE", f10(corners[0], 0, 1, 1, 1)]
+            open(os.path.join(d, "mf.k"), "w").write("\n".join(L) + "\n")
+            open(os.path.join(d, "mf.yaml"), "w").write("model: mf.k\noutput: mf_out.k\npid: 1\nlc_target: 5.0\n")
+            open(os.path.join(d, "mf0.yaml"), "w").write("model: demo_flat_tet.k\noutput: mf0_out.k\npid: 1\nlc_target: 5.0\n")
+            p1 = subprocess.run([binary, "meshfix", "mf.yaml"], cwd=d, capture_output=True, text=True, env=genv)
+            p0 = subprocess.run([binary, "meshfix", "mf0.yaml"], cwd=d, capture_output=True, text=True, env=genv)
+            con1, con0 = p1.stdout + p1.stderr, p0.stdout + p0.stderr
+            m_add = re.search(r"Nodes added to model:\s*(\d+)", con1)
+            m_w = re.search(r"\[WARN\] meshfix: 새 형상의 새 절점 (\d+) 개는 .* 목록 세트\(SID 77\) · \*BOUNDARY_SPC_NODE 줄\(절점 1\)에 있었다", con1)
+            # 꼭짓점 8 개는 같은 자리 새 절점으로 옮겨 써(재결속) 세트 · SPC 를 받았다 — 경고의 수는 그것을 뺀다
+            check("K-13g meshfix — 다시 짠 파트의 절점이 세트 77 · SPC 에 있으면 경고(수 = 더한 절점 − 재결속한 8) · 참조가 없으면 경고 없음",
+                  p1.returncode == 0 and m_add and m_w and int(m_w.group(1)) == int(m_add.group(1)) - 8 and
+                  p0.returncode == 0 and "새 형상의 새 절점" not in con0, (p1.returncode, p0.returncode, con1[-600:]))
+
+        print("K-14  fillet 의 변환 옵션 자식(결정 A5)")
+        PTS = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        INV = (5, 6, 7, 8, 1, 2, 3, 4)
+        for tag, extra in (("세트 있음", ["*SET_NODE_LIST", f10(5), f10(1, 2, 3, 4)]), ("세트 없음", [])):
+            d = os.path.join(root, "k14_" + ("a" if extra else "b"))
+            os.makedirs(d)
+            F = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *q) for k, q in enumerate(PTS)]
+            F += ["*PART", "conv", f10(1, 1, 1), "*SECTION_SOLID", f10(1, 23), "*MAT_ELASTIC", "%10d%10.2e%10.1f%10.2f" % (1, 7.8e-9, 210000.0, 0.3)]
+            F += ["*ELEMENT_SOLID_H8TOH20", "%8d%8d" % (1, 1), "".join("%8d" % v for v in INV)] + extra + ["*END", ""]
+            open(os.path.join(d, "h.k"), "w").write("\n".join(F))
+            open(os.path.join(d, "f.yaml"), "w").write("base_model: h.k\noutput: f\noperations:\n  - type: fillet\n    target_pid: 1\n    radius: 0.001\n"
+                                                        "    smooth_iter: 0\n    fix_jacobian: true\n")
+            rc, con = run(binary, d, "assemble", "f.yaml")
+            warned = "fillet: 변환 옵션 부모(_H8TOH*) 1 개를 _TET4TOTET10 사면체로 나눴다 — 그 부모의 절점이 목록 세트(SID 5)에 있다" in con
+            check("K-14 fillet(%s) — 경고 %s" % (tag, "있음" if extra else "없음"), rc == 0 and warned == bool(extra) and ("_TET4TOTET10 사면체로 나눴다" in con) == bool(extra),
+                  (rc, con[-500:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

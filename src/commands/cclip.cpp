@@ -4,7 +4,8 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IdAllocator.h"   // 못 본 자리 · 단정 못 함 경고
-#include "assembly/ModelAssembler.h"   // 섹션 번호 · 섹션 묶음 지우기를 쌓인 묶음까지(조립기와 같은 가르기)
+#include "assembly/ModelAssembler.h"
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)   // 섹션 번호 · 섹션 묶음 지우기를 쌓인 묶음까지(조립기와 같은 가르기)
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 칸 폭 정본
 #include "parser/IncludeClosure.h"   // 충돌 코퍼스 — 인클루드 닫힘(정본)
@@ -1073,6 +1074,15 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     if (targets.empty()) { console.error("[cclip] no target parts resolved"); return 1; }
+    // ★새 형상 경고(사용자 결정 A4 · 12-19) — 바꿀 파트의 절점이 목록 세트 · IV · SPC 줄에 있었나(클립 절점은 넣지 않는다 · 끝에 한 줄)
+    KooRemapper::newnoderefs::SourceRefs a4Refs;
+    {
+        std::set<int> tp;
+        for (const auto& t : targets) tp.insert(t.first);
+        std::vector<int> src;
+        for (const auto& [eid, el] : mesh.getElements()) if (tp.count(el.partId)) mesh.forEachElementNode(el, [&](int n) { src.push_back(n); });
+        a4Refs = KooRemapper::newnoderefs::sourceRefs({{&lines, true, "deck"}}, KooRemapper::deckFieldWidth(lines), src);
+    }
     console.info("[cclip] Targets: " + std::to_string(targets.size()) + " part(s)");
     // ★쓰기 관문(2026-11-07 · output_guard) — 본 덱 · dynain · _free.k · 보고 · 검증용 압축 덱이 설정 · 모델 · 그 인클루드와 같은
     //   파일이면 쓰기 전에 거절한다(예: model `X_free.k` + output `X` 면 _free.k 가 모델을 덮었다)
@@ -1114,6 +1124,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     // 커서는 long long 으로 센다 — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 번호를 냈다(2026-11-22 · 보고의 new_mid · new_secid
     // -2147483648). 끝 번호가 상한을 넘으면 산출을 쓰기 전에 멈춘다(아래 「정수 상한」)
     long long nextNid  = (long long)std::max({mesh.getMaxNodeId(), inclReaderMax.node, KooRemapper::scalarNodeMaxId(lines)}) + 1;
+    const long long nextNid0 = nextNid;   // 이 실행이 낸 클립 절점 수(새 형상 경고 A4)
     long long nextEid  = (long long)std::max(mesh.getMaxElementId(), inclReaderMax.elem) + 1;
     // SECID 는 쌓인 묶음까지(조립기와 같은 가르기 — 3차 3판 L-10 · 첫 카드만 세면 쌓인 이웃의 SECID 를 다시 냈다)
     long long nextSec  = (long long)std::max({cc_scanMaxId(scanLines, "*SECTION"), KooRemapper::ModelAssembler::sectionIdTop(scanLines), 0}) + 1;
@@ -1767,6 +1778,11 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     std::ostream& of = of_w.stream();
     for (const auto& l : lines) of << l << "\n";
     of_w.close();
+    {   // 새 형상 경고(A4) — 이 실행이 낸 클립 절점 수
+        const long long made = nextNid - nextNid0;
+        const std::string w = KooRemapper::newnoderefs::newGeometryWarning("cclip", made > 0 ? (size_t)made : 0, a4Refs);
+        if (!w.empty()) console.println(w);
+    }
     console.success("[cclip] Done → " + outPath);
 
     // ------------------------------------------------------------------

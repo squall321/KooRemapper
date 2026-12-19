@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,10 +16,14 @@ namespace newnoderefs {
 //   부모는 새 절점이 선 가장 작은 꼴의 꼭짓점이다(모서리 위면 두 끝 · 면 안이면 그 면 · 요소 안이면 그 요소 — 결정의 잰 사실 「refine 16/57」 과 같은 읽기).
 //   op 이 절점을 지을 때 Born 을 적고, 그 처리가 끝날 때 expand 가 넣을 줄을 낸다(그때 덱에 있는 세트 · 앞 op 이 덧붙인 블록까지 — 뒤 op 이 지을
 //   세트는 보지 않는다 · 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다).
+//   ★IV 값은 부모 안 보간(사용자 결정 B4 · 12-19) — 「부모 안 보간(모서리는 선형 · 면은 쌍선형 · 요소는 삼선형 가중) — 가운데 절점은 산술 평균과
+//   같고 1/3 자리에서 강체 회전도 맞는다.」 weights 는 parents 와 같은 차례(비면 고르게). 절점 하나를 베낀 사본(disconnect · restack 셸 층 —
+//   결정 A1)은 부모 하나 · 가중 1 이다.
 struct Born {
     int id = 0;
-    std::vector<int> parents;     // 겹치지 않는 부모 절점(둘 · 셋 · 넷 · 여덟)
+    std::vector<int> parents;     // 겹치지 않는 부모 절점(하나 · 둘 · 셋 · 넷 · 여덟)
     std::string op;               // 지은 op 이름 — 글의 말머리
+    std::vector<double> weights;  // 부모마다 보간 가중(parents 와 같은 차례 · 합 1 — 비면 고르게)
 };
 
 // 덱 줄 묶음 하나 — 주 덱 · 같은 실행이 덧붙인 블록(고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
@@ -31,8 +36,12 @@ struct Source {
 // 그 묶음의 after 줄(0-기반) 바로 뒤에 lines 를 넣는다 — 한 자리에 하나(같은 자리의 줄은 합쳐 낸다)
 struct Insert { size_t source = 0; size_t after = 0; std::vector<std::string> lines; };
 
+// 주 덱에 그 카드 블록이 없어 새로 지을 블록(결정 B2 — 부모의 IV · SPC 절점 줄이 인클루드에만 있을 때) — 부르는 쪽이 *END 앞에 덧붙인다
+struct NewBlock { std::string keyword; std::vector<std::string> lines; };
+
 struct Result {
     std::vector<Insert> inserts;
+    std::vector<NewBlock> newBlocks;
     std::vector<std::string> messages;      // op 마다 요약 한 줄 · 경고 줄(콘솔 그대로)
     size_t setMembers = 0;                  // 세트에 넣은 멤버 수(모든 세트 합)
     size_t ivLines = 0, spcLines = 0;       // 더한 *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 줄
@@ -42,6 +51,22 @@ struct Result {
 // deckFw — 덱 기본 정수 칸 폭(`deckFieldWidth`). alive — 그 번호의 절점이 쓸 덱에 있나(같은 실행의 뒤 op 이 지운 새 절점은 넣지 않는다)
 Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<Born>& born,
               const std::function<bool(int)>& alive);
+
+// ★원천 절점이 목록 절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 있나(사용자 결정 A4 · A5 · 12-19) — 새 형상 op(offset · replace ·
+//   cnrb2solid · cclip · meshfix · tetremesh tetgen)과 fillet 의 `_TET4TOTET10` 자식이 경고 한 줄을 낼지 본다. 세트는 LIST · _SMOOTH · _TITLE ·
+//   COLUMN 의 멤버와 GENERAL 의 NODE 줄(범위 꼴 · _ADD 는 보지 않는다)
+struct SourceRefs {
+    std::set<int> sets;            // 원천 절점이 하나라도 든 세트 SID
+    size_t ivNodes = 0, spcNodes = 0;   // 줄이 있는 원천 절점 수
+    bool any() const { return !sets.empty() || ivNodes || spcNodes; }
+};
+SourceRefs sourceRefs(const std::vector<Source>& sources, int deckFw, const std::vector<int>& nodes);
+// 같은 셈을 파일에서 — 세트 · 초기 속도 · SPC 절점 블록만 담는다(덱 원문을 들지 않는 op · tetremesh)
+SourceRefs sourceRefsFile(const std::string& path, const std::vector<int>& nodes);
+// 그 세트 · 줄을 말하는 꼴(「목록 세트(SID 1, 2) · *INITIAL_VELOCITY_NODE 줄 3 곳 · *BOUNDARY_SPC_NODE 줄 2 곳」 — 0 인 칸은 뺀다)
+std::string describe(const SourceRefs& r, bool withIv = true);
+// 새 형상 op 의 경고 한 줄(결정 A4 · 말머리 빈칸 둘 · `[WARN] <op>: …`) — 새 절점이 없거나 원천 참조가 없으면 빈 글
+std::string newGeometryWarning(const std::string& op, size_t newNodes, const SourceRefs& r);
 
 // 실수 하나를 width 칸에 — 가장 짧게 되살아나는 글(소수점이 없으면 「.0」)이 들면 그것, 아니면 지수 꼴(`formatRealField`)
 std::string realField(double v, int width);

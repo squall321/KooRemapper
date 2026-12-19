@@ -9,6 +9,7 @@
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "remesh/PatchExtractor.h"
 #include "remesh/RemeshOrchestrator.h"
 #include "remesh/LocalImproveRemesher.h"
@@ -419,6 +420,13 @@ int runTetRemesh(const std::string& configPath,
     console.info("Backend: " + std::string(backend->name()) +
                  (fallback ? std::string("  fallback=") + fallback->name() : ""));
 
+    // ★새 형상 경고(사용자 결정 A4 · 12-19) — tetgen 이 지은 새 절점(산출은 메시만 — 원본 카드를 옮겨 붙일 때)의 원천은 대상 파트의 절점이다
+    std::vector<int> a4Src;
+    if (cfg.backend == "tetgen") {
+        const std::set<int> tp(cfg.targetPids.begin(), cfg.targetPids.end());
+        for (const auto& [eid, e] : mesh.getElements())
+            if (tp.empty() || tp.count(e.partId)) mesh.forEachElementNode(e, [&](int n) { a4Src.push_back(n); });
+    }
     RemeshOrchestrator orch(pc, backend, fallback);
     // 인클루드에 이미 있는 번호 위로 낸다 · 스칼라 절점(`*NODE_SCALAR` — 리더가 담지 않는다)의 번호 위로도(셋째 묶음)
     orch.setIdFloor(std::max(inclMax.node, KooRemapper::scalarNodeMaxIdFile(cfg.model)), inclMax.elem);
@@ -600,6 +608,11 @@ int runTetRemesh(const std::string& configPath,
                             (solid ? "(메시에 없어 사면체로 다시 나누지도 않았다)" : "(원본 덱에서 옮겨 붙인다)"));
         }
         console.success("Output written");
+        if (!a4Src.empty() && summary.nodesAdded > 0) {
+            const std::string w = KooRemapper::newnoderefs::newGeometryWarning("tetremesh tetgen", (size_t)summary.nodesAdded,
+                                                                               KooRemapper::newnoderefs::sourceRefsFile(modelOrig, a4Src));
+            if (!w.empty()) console.println(w);
+        }
     }
 
     timer.stop();

@@ -236,7 +236,9 @@ clips:
    notes=["옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임 · 쌓인 다른",
           "  재질은 둔다. 재질이 사라지므로 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 지운다. 새 MID 는 공용 재질 훑기 위로(쌓인 재질 묶음까지)",
           "★대상 솔리드를 지울 때 카드 경계는 정본 걸음(공용 리더의 카드 자리)이 정한다(2026-12-04 — 전엔 토큰 수로 갈라 _ORTHO 의 방향 줄 ·",
-          "  20 절점 카드의 둘째 절점 줄을 블록에 남겼다 · rc 0). 대상에 셸 · 두께 셸(COMPOSITE 포함)이 있으면 「솔리드 파트가 아니다」 rc 1"])
+          "  20 절점 카드의 둘째 절점 줄을 블록에 남겼다 · rc 0). 대상에 셸 · 두께 셸(COMPOSITE 포함)이 있으면 「솔리드 파트가 아니다」 rc 1",
+          "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 클립 절점은 세트 · 절점 줄에 넣지 않고, 바꾼 파트의 절점이 목록 세트 · IV · SPC 줄에",
+          "  있었으면 [WARN] 「cclip: 새 형상의 새 절점 N 개는 …」"])
 
 # ── 메시 편집 ──
 op("convert", "메시 편집", "1차 요소를 2차 요소로 (TET10·HEX20·QUAD8·TRIA6)", "2차요소 quadratic hex20 tet10",
@@ -272,8 +274,9 @@ operations:
           "  정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은",
           "  인클루드의 *NODE 는 읽지 않는다). 전엔 원점 좌표의 중간절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
           "★새 중간절점은 부모 절점 규칙으로(2026-12-19 · 사용자 결정 K23) — 모서리 두 끝이 모두 든 목록 절점 세트(*SET_NODE · _LIST · _SMOOTH · _TITLE)에",
-          "  넣고 *INITIAL_VELOCITY_NODE 는 두 끝 값의 평균 · *BOUNDARY_SPC_NODE 는 두 끝이 함께 막은 자유도로 줄을 더한다(처리가 끝날 때 · 앞 op 이 덧붙인 세트도).",
-          "  *LOAD_NODE_SET 이 쓰는 세트 · 범위 꼴(GENERATE) · 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속) · 펼치지 않은 인클루드는 그대로 + [WARN] 한 줄.",
+          "  넣고 *INITIAL_VELOCITY_NODE 는 두 끝 값의 평균(가운데라 보간과 같다) · *BOUNDARY_SPC_NODE 는 두 끝이 함께 막은 자유도로 줄을 더한다(처리가 끝날 때 ·",
+          "  앞 op 이 덧붙인 세트도 · 부모 줄이 인클루드에만 있으면 주 덱 블록 · 없으면 새 블록 — 결정 B2).",
+          "  *LOAD_NODE_SET 이 쓰는 세트 · 범위 꼴(GENERATE) · 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속) · 펼치지 않은 인클루드의 세트는 그대로 + [WARN] 한 줄.",
           "  글 「<op>: 부모 절점 규칙 — 새 절점 N 개 · 목록 절점 세트 M 개에 +K(SID … ) · …」. 전엔 새 절점이 그 어디에도 들지 않았다(rc 0 —",
           "  바닥 고정 면의 중간절점이 풀리고 낙하 속도가 없었다 · pyKooCAE K23)",
           "★꼴이 섞인 파트(2026-12-09 · 사용자 결정 F4-1) — 솔리드는 그 꼴이 아닌 요소(hex20 이면 사면체 · 오면체 · tet10 이면 육면체 · 오면체)가",
@@ -317,9 +320,10 @@ operations:
           "  가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은 인클루드의 *NODE 는 읽지",
           "  않는다). 전엔 원점 좌표의 자식 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
           "★새 절점은 부모 절점 규칙으로(2026-12-19 · 사용자 결정 K23) — 부모는 그 절점이 선 가장 작은 꼴의 꼭짓점(모서리 위 가운데 · 1/3 · 2/3 은 두 끝 ·",
-          "  면 가운데 · 면 안 · 셸 가운데는 그 면 · 몸 가운데 · 몸 안은 그 요소). 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 값의",
-          "  평균) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다. *LOAD_NODE_SET 이 쓰는 세트 · GENERATE · 그 밖의 절점 줄 카드 · 펼치지 않은",
-          "  인클루드는 그대로 + [WARN]. assemble 의 split 도(모서리 두 끝). 전엔 새 절점이 세트 · 절점 줄 어디에도 없었다(rc 0)"])
+          "  면 가운데 · 면 안 · 셸 가운데는 그 면 · 몸 가운데 · 몸 안은 그 요소). 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 안",
+          "  보간 — 모서리 선형 · 면 쌍선형 · 요소 삼선형 가중 · 결정 B4) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다. *LOAD_NODE_SET 이",
+          "  쓰는 세트 · GENERATE · 그 밖의 절점 줄 카드 · 펼치지 않은 인클루드의 세트는 그대로 + [WARN]. assemble 의 split 도(모서리 두 끝). 전엔 새 절점이",
+          "  세트 · 절점 줄 어디에도 없었다(rc 0)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -412,7 +416,10 @@ operations:
           "  같은 자리 사본. 대상 밖 요소도 쓰는 절점은 대상 밖에 남는다. 한계 — 절점을 가리키는 다른 카드(SPC · SET_NODE · 보 …)는 원 번호를 쓴 그",
           "  요소 하나에만 걸린다. 전엔 모든 절점을 새로 지어 원 절점이 고아(예제 12 · rc 0) · 오면체 N7 · N8 이 앞 요소 절점을 물었다",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
-          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키",
+          "★사본은 원 절점의 세트 · IV · SPC 를 받는다(2026-12-19 · 사용자 결정 A1) — full · czm · mefem 의 절점 사본은 원 절점 하나를 부모로 K23 규칙 —",
+          "  원 절점이 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE 는 원 절점 값 그대로 · *BOUNDARY_SPC_NODE 는 원 절점의 자유도로 줄을 더한다",
+          "  (*LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · GENERATE 는 그대로 + [WARN]). 전엔 사본이 세트 · 절점 줄에 없었다(rc 0)"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k
@@ -457,7 +464,9 @@ operations:
           "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO … — D17)로 된 파트도 원천으로 받는다(예전엔 「Source PID not found」)",
           "★원천이 20 절점 육면체(ELFORM 23 · _H20)면 돋는 층도 20 절점(ELFORM 23 · 두 줄 카드)으로 짓고 붙는 면의 중간절점을 나눠 쓴다(tied ·",
           "  2026-12-04 — 전엔 코너만 써 8 절점 층이 중간절점과 떨어졌다 · rc 0). 새 중간절점은 이웃 · 위아래 층이 나눠 쓰고 휜 원천 면을 따른다.",
-          "  2차 원천에 tshell · shell · czm · contact · both · dual_offset 은 rc 1(결정 거리) · 10 절점 사면체 · 1차와 섞인 원천도 rc 1"])
+          "  2차 원천에 tshell · shell · czm · contact · both · dual_offset 은 rc 1(결정 거리) · 10 절점 사면체 · 1차와 섞인 원천도 rc 1",
+          "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 돋은 층의 절점은 세트 · 절점 줄에 넣지 않고, 원천 파트의 절점이 목록 세트 · IV · SPC 줄에",
+          "  있었으면 [WARN] 「offset: 새 형상의 새 절점 N 개는 … 넣지 않았다 — 원천 절점이 목록 세트(SID …) · …에 있었다(…따로 주십시오)」"])
 op("wrap", "메시 편집", "원통 파트에 와인딩 인장 초기응력(후프+반경) 부여", "와인딩 인장 hoop 압입",
    "KooRemapper wrap <config.yaml>",
    needs=["examples/wrap/cylinder_2layer.k"],
@@ -536,7 +545,10 @@ operations:
           "못 옮긴 자리가 하나라도 남으면 rc=1 이고 덱은 쓴다. 전체 목록은 덱 머리(*KEYWORD 바로 뒤)의 '$ KOOREMAPPER-PIDREF' 블록에 moved/left/manual/unknown/maybe 등급과 입력 덱 기준 줄 번호로 들어간다. maybe(화이트리스트 밖)는 rc 에 넣지 않는다",
           "pid_refs: strict(기본) | warn — warn 은 같은 보고를 하고 rc=0 으로 끝낸다(기존 파이프라인의 탈출구). 그 밖의 값은 rc=1 + invalid pid_refs. assemble 은 operations[] 항목 안에, 단독 restack 은 YAML 에 그대로 적는다",
           "--strict-no-write(또는 YAML strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 · 덱 머리에 실리던 $ KOOREMAPPER-PIDREF 목록을 콘솔로 낸다(마지막 줄 [ERROR]). 없으면 오늘과 같다(덱을 쓰고 rc 1) · warn 은 그대로",
-          "strict 가 기본인 이유 — pyKooCAE 체인과 플랫폼 워커는 종료 코드로만 성공을 판정한다. rc=0 이면 콘솔 경고가 자동화에 안 보인 채 그대로 솔버까지 간다"])
+          "strict 가 기본인 이유 — pyKooCAE 체인과 플랫폼 워커는 종료 코드로만 성공을 판정한다. rc=0 이면 콘솔 경고가 자동화에 안 보인 채 그대로 솔버까지 간다",
+          "★새 층 경계면 · 셸 층 절점은 기둥 두 끝(아랫면 · 윗면 절점)을 부모로 K23 규칙(2026-12-19 · 사용자 결정 A2) — 두 끝이 모두 든 목록 세트에",
+          "  넣고 IV 는 기둥 위 선형 보간 · SPC 는 함께 막은 자유도. 같은 자리 옮기기(지운 중간면 절점 → 같은 자리 새 절점)는 그대로. 전엔 새 층 절점이",
+          "  세트 · 초기 속도에 없었다(rc 0)"])
 op("update", "메시 편집", "dynain·k 파일의 *NODE 좌표로 모델 절점 좌표 덮어쓰기", "좌표갱신 dynain node",
    "KooRemapper update <config.yaml>",
    files=boxed({"sq.yaml": """parts:
@@ -650,7 +662,9 @@ quality:
           "  lies on the patch side」 · 겉면이 안팎을 못 가름 · 엉킨 덱에서 밖의 면과 같은 새 면)도 같은 길이다(사용자 결정 H1 (가))",
           "  TetGen 이 죽는 패치도 그 패치만의 실패다(2026-12-05) — 리눅스 · 유닉스 빌드는 TetGen 을 패치마다 자식 프로세스에서 돌린다. 예전엔",
           "  스스로 엇갈린 공 메시 덱에서 SIGSEGV 로 실행째 죽었다(rc 139 · 산출 없음). 이제 「crashed in its own process (signal 11 …)」 로",
-          "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)"])
+          "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)",
+          "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 산출은 메시만이다. backend: tetgen 이 새 절점을 지었고 대상 파트의 절점이 원본 덱의 목록",
+          "  세트 · IV · SPC 줄에 있으면 [WARN] 「tetremesh tetgen: 새 형상의 새 절점 N 개는 …」. localimprove 의 나눔 절점은 아직 말이 없다(갈림길)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k
@@ -685,7 +699,9 @@ warn_min_jac: 0.15
           "★지울 사면체를 가리키는 카드(*SET_SOLID · *DATABASE_HISTORY_SOLID · *INITIAL_STRESS_SOLID …)가 있으면 gmsh 전에 rc 1 · 출력 없음 · 블록마다",
           "  「<키워드>(줄 L) N 곳 · 요소 …」(2026-12-05 · 사용자 결정 K2 — 전엔 원문 그대로 실어 rc 0). 칸 뜻을 단정하지 못한 솔리드 블록도 거절 ·",
           "  셸 카드의 같은 번호는 다른 요소 · preview: true 도 같다 · 요소 죽임 *DEFINE_ELEMENT_DEATH_SOLID(맨 · _TITLE 의 칸 1)도 센다",
-          "  (2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)"])
+          "  (2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)",
+          "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 다시 짠 파트의 새 절점은 세트 · 절점 줄에 넣지 않고, 그 파트의 절점이 목록 세트 · IV ·",
+          "  SPC 줄에 있었으면 [WARN] 「meshfix: 새 형상의 새 절점 N 개는 …」(N 은 재결속으로 옛 절점의 세트 · 줄을 받은 같은 자리 새 절점을 뺀 수)"])
 op("cnrb2solid", "표면·재메시", "CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환", "볼트 bolt cnrb 원통",
    "KooRemapper cnrb2solid <config.yaml>",
    needs=["examples/cnrb2solid/bolt_simple.k"],
@@ -705,7 +721,9 @@ r_tolerance: 0.5
    notes=["입력 모델에 원형으로 배치된 *CONSTRAINED_NODAL_RIGID_BODY 가 있어야 한다. 헤드는 head_offset_r·head_thickness·head_position",
           "주 덱의 첫 *END 앞만 읽는다(CNRB · 절점 · 세트) — 그 뒤의(읽히지 않는) CNRB 는 바꾸지 않고 그 자리에 둔다",
           "키워드는 1열의 * 만(리더와 같다) — 들여 쓴 * 줄(제목 「  *Bolt」 등)은 데이터다(2026-11-22 — 전엔 그 제목에서 세트를",
-          "  닫아 「NSID not found or empty」 로 CNRB 를 건너뛰고 rc 0)"])
+          "  닫아 「NSID not found or empty」 로 CNRB 를 건너뛰고 rc 0)",
+          "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 세트 · 절점 줄에 넣지 않고, 구멍 절점이 그 CNRB 밖의 목록 세트 ·",
+          "  IV · SPC 줄에 있었으면 [WARN] 「cnrb2solid: 새 형상의 새 절점 N 개는 …」(바꾼 CNRB 자신의 세트는 세지 않는다)"])
 op("merge", "표면·재메시", "적층 파트들을 하나의 균질화 재질 층으로 병합 (voigt/reuss/vrh)", "병합 균질화 homogenize",
    "KooRemapper merge <config.yaml> [--strict-no-write]",
    needs=["examples/merge/three_layer.k"],
@@ -1066,10 +1084,12 @@ material:
           "  출력 없음. 펼치지 않은 인클루드의 *NODE 는 읽지 않는다 — 절점이 인클루드에만 있으면 flatten_includes: true. 전엔 split 이 미초기화 좌표(실행",
           "  마다 다름 · 자동 방향만 「cannot read node」 rc 1)를, 나머지가 원점 좌표의 새 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
           "★새 절점의 부모 절점 규칙(2026-12-19 · 사용자 결정 K23) — convert 넷 · elform 올림 · refine · split 이 지은 새 절점은 그 처리가 끝날 때 부모(모서리 두 끝 ·",
-          "  면 · 요소의 꼭짓점)가 모두 든 목록 절점 세트에 들고 *INITIAL_VELOCITY_NODE(부모 평균) · *BOUNDARY_SPC_NODE(함께 막은 자유도) 줄을 받는다 —",
+          "  면 · 요소의 꼭짓점)가 모두 든 목록 절점 세트에 들고 *INITIAL_VELOCITY_NODE(부모 안 보간 · B4) · *BOUNDARY_SPC_NODE(함께 막은 자유도) 줄을 받는다 —",
           "  같은 실행의 앞 op 이 지은 새 절점이 부모면 차례대로 · 앞 op(boundary · rbe)이 덧붙인 세트도(뒤 op 이 지을 세트는 보지 않는다 — 두 걸음과 같다 ·",
           "  F3-2). *LOAD_NODE_SET 이 쓰는 세트 · GENERATE · 그 밖의",
-          "  절점 줄 카드 · 펼치지 않은 인클루드는 그대로 + [WARN]. disconnect · restack · offset 같은 다른 꼴의 새 절점은 규칙 밖(rc 0 그대로)"])
+          "  절점 줄 카드 · 펼치지 않은 인클루드의 세트는 그대로 + [WARN]. disconnect 의 사본(원 절점 하나 · A1) · restack 의 층 절점(기둥 두 끝 · A2)도 같은",
+          "  규칙. 새 형상(offset · replace · cnrb2solid)은 넣지 않고 원천 참조가 있으면 경고 한 줄(A4) · fillet 의 _H8TOH* → _TET4TOTET10 은 부모 절점이",
+          "  세트 · SPC 에 있으면 경고 한 줄(A5 — LS-DYNA 가 지을 사면체 중간절점은 세트에 안 든다) · boundary · rbe2 는 2차 면의 중간절점도(D1)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",
@@ -1113,7 +1133,10 @@ boundaries:
           "— load 의 select(direction|set|tied)와 값이 다르다",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다(boundary 는 방향 영벡터로 면을 골랐다)",
-          "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — direction: z 는 방향 영벡터로 면을 골랐다)"])
+          "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — direction: z 는 방향 영벡터로 면을 골랐다)",
+          "★2차 요소 면의 중간절점(2026-12-19 · 사용자 결정 D1) — 고른 면이 20 절점 육면체 · 10 절점 사면체 · 8 · 6 절점 셸(덱의 2차 카드 · 같은",
+          "  실행의 앞 op 이 올린 요소)의 면이면 그 면 모서리의 중간절점도 SPC 세트에(글 「nodes=N (2차 중간절점 M 포함)」 · 두 걸음과 같다).",
+          "  27 · 64 절점은 넣지 않는다. 전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다(rc 0)"])
 op("rbe", "하중·경계·접촉", "파트 면에 RBE2(CNRB)/RBE3(INTERPOLATION) 강체 요소", "rbe2 rbe3 spider 강체요소",
    "KooRemapper rbe <config.yaml>",
    files=boxed({"rbe.yaml": """model: box.k
@@ -1131,7 +1154,9 @@ rbe:
           "select: direction | all(파트 노출면 전체) — boundary 와 달리 set 은 없다",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
-          "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)"])
+          "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
+          "★2차 요소 면의 중간절점(2026-12-19 · 사용자 결정 D1) — rbe2(CNRB)는 고른 면의 중간절점도 세트에(주 절점 자리는 코너로) · rbe3 은 독립",
+          "  절점을 그대로 두고 [WARN] 「rbe3(PID P)의 독립 절점에 고른 면의 2차 중간절점 N 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다)」"])
 op("cnrb2spring", "하중·경계·접촉", "CNRB 체결점을 두 강체 + 유격 discrete beam 조인트로 분할",
    "볼트 유격 gap clearance 나사 체결 스프링 discrete beam 측면낙하",
    "KooRemapper cnrb2spring <config.yaml> [--strict-no-write]",
