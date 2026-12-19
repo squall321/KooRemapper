@@ -4,7 +4,7 @@ import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
-  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User,
+  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeriveResult, SessionLineage,
   DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
@@ -106,6 +106,22 @@ export async function uploadFiles(sessionId: string, files: File[], opts?: Uploa
   for (const f of files) fd.append('files', f, f.webkitRelativePath || f.name)
   const { data } = await api.post(`/sessions/${sessionId}/files`, fd, progressOpts(opts))
   return unwrap<SessionFile[]>(data)
+}
+
+// 이월 파생(DF-RL1) — plan.json 과 동반 파일을 한 요청에(multipart). 이름은 계획 files 표 그대로 — 서버가 지문 · 크기를 대조한다.
+// 옵션은 비우면 바이너리 기본값(refuse)이다. 같은 열쇠(앞 세션 · 계획 · 옵션)면 서버가 앞 파생을 돌려준다(created false).
+export type DeriveOpts = { rebind?: 'refuse' | 'geometric'; shared_nodes?: 'refuse' | 'follow'; dev_rev?: string; name?: string }
+export async function deriveSession(sessionId: string, plan: File, companions: File[], opts: DeriveOpts = {}): Promise<DeriveResult> {
+  const fd = new FormData()
+  fd.append('plan', plan, 'plan.json')
+  for (const f of companions) fd.append('files', f, f.name)
+  for (const [k, v] of Object.entries(opts)) if (v) fd.append(k, v)
+  const { data } = await api.post(`/sessions/${sessionId}/derive`, fd)
+  return unwrap<DeriveResult>(data)
+}
+export async function sessionLineage(sessionId: string, view: SessionLineage['view'] = 'summary', cursor?: string | null): Promise<SessionLineage> {
+  const { data } = await api.get(`/sessions/${sessionId}/lineage`, { params: { view, cursor: cursor || undefined } })
+  return unwrap<SessionLineage>(data)
 }
 
 export type IncludeStatus = { ok: boolean; missing_by_file: Record<string, { missing: string[]; satisfied: string[] }> }
