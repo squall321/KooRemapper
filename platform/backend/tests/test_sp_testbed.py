@@ -19,6 +19,7 @@
 (온톨로지 화면 · API · MCP)에서 읽기 전용으로 보인다 — 그래서 선의 상태는 채점기가 보는 사본 그대로이고, 층 2 가 지켜야
 할 것은 둘이다. ① **사람이 이은 연결**(우리 선, 출처 `dynaforge`)은 SP 에 없어도 어느 단계에서도 끊기거나 바뀌지 않는다.
 ② 끝이 인터페이스인 선은 보기가 **도착 타입**으로 끝을 찾는다 — 같은 key(K-1)가 공급사 · 공장 두 표에 있다(§9).
+객체도 같은 사본을 보기가 읽는다 — §8.1 객체 표의 11(키트 2026-12-19)은 보기의 부품 칸에 새로 공개된 재질의 기존 값이 보이는 것으로 본다.
 """
 from __future__ import annotations
 
@@ -172,6 +173,11 @@ async def test_the_receiver_passes_all_eleven_testbed_steps(db, tmp_path):
                 failures.append(f"{info['step']}단계 — 시험장이 이 키트의 판({sp_core.KIT_VERSION})을 내는데 새 키트 알림을 적었다")
             if info["step"] in (6, 8):         # 8단계는 정리를 멈췄으니 6단계 뒤와 같아야 한다
                 failures += await _interface_ends(db, info["step"])
+            if info["step"] == 11:             # §8.1 11 — 보기(화면 · API · MCP 가 읽는 길)에 새로 공개된 칸의 기존 값이 보인다
+                shown = {k: (((await _browse(db, "part", k))["object"] or {}).get("properties") or {}).get("material")
+                         for k in ("P-2", "P-1X")}
+                if shown != {"P-2": "황동", "P-1X": "강"}:
+                    failures.append(f"11단계 — 보기의 부품 재질이 {shown}(기대 P-2 황동 · P-1X 강 — 새로 공개된 칸의 기존 값)")
         mine = (await db.execute(select(OntoRelation).where(OntoRelation.id == made_id)
                                  .execution_options(populate_existing=True))).scalar_one_or_none()
         if mine is None or mine.deleted or (mine.dst_type, mine.dst_key) != ("plant", "PL-1"):
