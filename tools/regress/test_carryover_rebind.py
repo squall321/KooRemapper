@@ -307,7 +307,7 @@ def set_block(blocks, kw_prefix, sid):
             continue
         rows = [l for l in data if l.strip()]
         t = 1 if kw.endswith("_TITLE") else 0
-        if len(rows) > t and ints(rows[t])[:1] == [sid]:
+        if len(rows) > t and rows[t][:10].strip() == str(sid):   # Card 1 의 SID 칸(뒤 DA1 ~ DA4 는 실수)
             return kw, rows[t + 1:]
     return None, []
 
@@ -489,6 +489,30 @@ def main(binary):
               rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 4)], (rep["problems"], out[-200:]))
         rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\nrebind_tol: %s\n" % round(near_d[mid] * 1.05, 6))
         check("C-7 같은 줄 — rebind_tol 을 바로 넘기면 rc 0", rc == 0, out[-200:])
+
+        print("G 칸 꼴 — 쉼표 줄 · 세그먼트 A1 ~ A4 · 평범한 세트의 _ADD · 족이 다른 칸")
+        d = stage("k2_forms")
+        spc2 = ref["spc"][1]
+        seg0 = "".join(i10(n) for n in ref["seg101"][0])
+        extra = ["*BOUNDARY_SPC_NODE", "%d,0,1,1,1,0,0,0" % spc2,
+                 "*SET_SEGMENT", i10(201) + "       0.0       0.0       0.0       0.0", seg0 + "       1.5       2.5       3.5       4.5",
+                 "*SET_SEGMENT_ADD", i10(202), i10(101) + i10(201),
+                 "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", i10(202) + i10(1) + i10(0) + i10(3), "", ""]
+        append_cards(d, add + extra)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        _on, _oe, ob2, oraw2 = read_k(os.path.join(d, "out.k"))
+        want_spc = nearest(6, dn[spc2])[0]
+        check("G-1 평범한 세트의 _ADD 를 쓰는 접촉은 거절하지 않는다(rc 0)", rc == 0, out[-300:])
+        check("G-2 쉼표 줄의 SPC 도 가장 가까운 새 절점으로 · 쉼표 꼴 그대로", ("%d,0,1,1,1,0,0,0" % want_spc) in oraw2, want_spc)
+        _k, rows201 = set_block(ob2, "*SET_SEGMENT", 201)
+        check("G-3 세그먼트의 A1 ~ A4 는 그 옛 줄의 글자 그대로(%d 줄)" % len(rows201),
+              rows201 and all(r.endswith("       1.5       2.5       3.5       4.5") for r in rows201), rows201[:3])
+        d = stage("k2_family")
+        append_cards(d, add + ["*SET_SHELL_LIST", i10(203), i10(ref["so104"][0])])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("G-4 셸 세트가 PID 5 솔리드 번호를 가리키면 rebind_unsupported(PID 5) 하나", rc == 1 and
+              [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_unsupported", 5)], rep["problems"])
 
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
