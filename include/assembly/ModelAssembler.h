@@ -332,6 +332,10 @@ private:
     bool shellSectionCard2(int secid, size_t& line, int& copy, int& w, std::string& why) const;
     bool readShellSectionT(int secid, std::array<double, 4>& t, std::array<bool, 4>& given, std::string& why) const;
     bool writeShellSectionT(int secid, double t, std::string& why);
+    // deck_variants 의 재질 고르기(ModelAssembler.cpp — matdb 엔진): 번들 DB 이름 → 열쇠 · 대상 파트를 새 MID 의 DB 재질로
+    bool matdbNameKeys(std::map<std::string, int>& out, std::string& dbPath, std::string& why) const;
+    bool variantMaterial(const std::vector<int>& pids, int dbKey, std::map<int, int>& newMid, std::string& why);
+    std::string variantPartWhy(int pid) const;
     struct AddedNode { int id; double x, y, z; };
     struct AddedElement {
         int id; int pid;

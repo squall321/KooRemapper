@@ -136,6 +136,7 @@ struct DeckFacts {
     std::map<std::string, std::vector<int>> pids;     // shell_t · move · rotate · gap · add_mass 변수 → 고칠 PID(section:id 면 그 섹션을 쓰는 PID)
     std::map<std::string, std::vector<int>> other;    // gap 변수 → 상대 PID
     std::map<std::string, int> secid;                 // shell_t 변수의 section:id 대상(아니면 없음)
+    std::map<std::string, std::map<std::string, int>> matKey;   // mat 변수 → 고르기 글 → 번들 재질 DB 열쇠
 };
 
 // 정의 차례로 거는 옮김(모프 다음)
@@ -157,6 +158,8 @@ struct Edits {
     std::vector<Friction> friction;
     struct Mass { std::string var; int pid = 0; double mass = 0; };
     std::vector<Mass> mass;
+    struct Mat { std::string var; std::vector<int> pids; int dbKey = 0; std::string name; };
+    std::vector<Mat> mat;
 };
 // 값 → 고침. morph_basis 값이 기저의 valid 밖이면 false 와 까닭(그 후보만 거절)
 bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const std::map<std::string, const Basis*>& bases,
@@ -177,6 +180,7 @@ struct Outcome {
     std::map<int, int> expectPartSec;                    // 섹션 사본으로 옮긴 PID → 새 SECID
     std::map<int, double> expectFs;                      // 접촉 차례 → FS(쓴 글자를 되읽은 값)
     std::map<int, double> expectMass;                    // PID → ADDMASS(쓴 글자를 되읽은 값)
+    std::map<int, int> expectPartMid;                    // 재질을 바꾼 PID → 새 MID
 };
 
 }  // namespace variants

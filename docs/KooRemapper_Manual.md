@@ -8020,9 +8020,10 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
 | `gap` | `pid:` · `pids:`(옮길 쪽) | `other` · `direction` | 목표 간격 ≥ 0(0 = 맞대기 — 12-15 결정) — §53.5 |
 | `friction` | `contact:id:` · `contact:title:` | — | 접촉 Card 2 FS 만(FD · DC 그대로) · 경계 0 ≤ FS < 2. 덱의 FS 가 −1 · −2 · 2 · 묶는 접촉(TIED) · 쉼표 · 20 칸 꼴 카드는 거절 |
 | `add_mass` | `pid:` | — | `*ELEMENT_MASS_PART` 한 장(ADDMASS) · 값 0 이면 카드 없음 · 같은 PID 의 질량 카드가 이미 있으면 거절(Vol_I — 같은 PID 는 마지막만 쓴다) |
-| `mat` · `op` | — | — | 이 판에 아직 짓지 않았다(정의째 거절) |
+| `mat` | `pid:` · `pids:` | `choices`(번들 재질 DB 이름) | 대상 파트만 새 MID 로 옮기고 그 MID 에 DB 재질의 기본 카드 꼴 — matdb 엔진의 match_part 길 그대로(같은 MID 의 다른 파트는 그대로 · 아무도 안 쓰게 된 옛 재질은 지움 · DB 감쇠 값이 있으면 감쇠 카드). 이름은 대소문자 무시 · 글자 그대로 · 없는 이름 · 옵션 `*PART_*` · 20 칸 · 쉼표 꼴은 거절 |
+| `op` | — | — | 이 판에 아직 짓지 않았다(정의째 거절) |
 
-순서 — 모프 기저 합 → move · rotate · gap(정의 차례 · 앞 옮김이 끝난 자리에서) → 셸 두께 · FS · 질량. 옮김은 **follow** 다 — 대상 파트와 절점을 나눠 쓰는 이웃은 함께
+순서 — 모프 기저 합 → move · rotate · gap(정의 차례 · 앞 옮김이 끝난 자리에서) → 셸 두께 · FS · 재질 · 질량. 옮김은 **follow** 다 — 대상 파트와 절점을 나눠 쓰는 이웃은 함께
 늘어나고(changes 줄이 그 PID · 절점 수를 말한다) 이웃 요소에도 품질 관문을 건다(사용자 결정 12-12 7 「모프 기저 · 덱 변수의 옮김은 follow 로 돈다」).
 
 ### 53.5 간격 목표 · 맞대기
@@ -8036,11 +8037,11 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
 
 - 사전 검사(정의 · 후보 파일 · 기저 · 덱 대조)는 걸린 것을 **전부** 모아 거절한다 — rc 1 · 덱 없음 · 보고에 problems.
 - 후보마다 — 기준 모델의 사본을 고쳐 임시 파일에 쓰고(공용 `staged_write`) 되읽어 절점 번호 집합 · 요소(번호 · PID · 절점) · 자리(옮긴 절점은 기대 자리 · 나머지 그대로 ·
-  NaN 도 어긋남) · 카드 값(섹션 두께 · 파트 SECID · 접촉 FS · 질량 카드)을 대조하고, 옮긴 절점에 닿는 요소에서 새로 뒤집힌 솔리드(사면체 6V · 육면체 · 쐐기
+  NaN 도 어긋남) · 카드 값(섹션 두께 · 파트 SECID · 파트 MID 와 그 재질 카드 · 접촉 FS · 질량 카드)을 대조하고, 옮긴 절점에 닿는 요소에서 새로 뒤집힌 솔리드(사면체 6V · 육면체 · 쐐기
   가우스점 야코비안 ≤ 0) · 법선이 뒤집힌 셸이 있으면 그 후보를 거절한다. 최소 야코비안 비(육면체 가우스점 최소 / 최대)는 보고에만 싣는다. 지나면 바꿔 넣는다.
 - 보고(`dynaforge-deck-variants` v1) — ok · batch_key · output_dir · deck{sha256, includes} · variables[{name, kind, param, target, basis{sha256, field_sha256, valid,
   nonlinearity}}] · counts{built, existing, refused} · candidates[{id, fingerprint, values, state, file, sha256, bytes, nodes_moved, max_disp, quality{checked, inverted,
   flipped, min_ratio}, nonlinearity, changes, why}] · problems · warnings.
 - rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
-- 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 ·
+- 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 ·
   옮김 · 회전 · 간격 · follow 의 품질 관문) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠).

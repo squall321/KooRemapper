@@ -10,6 +10,7 @@
 #include "parser/KFileReader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -560,9 +561,36 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 facts.other[v.name] = std::vector<int>(other.begin(), other.end());
                 break;
             }
-            case variants::Param::Mat:
-                bad("mat_not_built", who + " — mat(재질 고르기)은 이 판에 아직 짓지 않았다");
+            case variants::Param::Mat: {
+                if (!targetsOk) break;
+                std::map<std::string, int> keys;
+                std::string dbPath, why;
+                if (!matdbNameKeys(keys, dbPath, why)) { bad("mat_db", who + " — " + why); break; }
+                std::map<std::string, int> mk;
+                std::vector<std::string> unknown;
+                for (const auto& c : v.choices) {
+                    std::string low = c.s;
+                    for (auto& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    auto it = keys.find(low);
+                    if (it == keys.end()) unknown.push_back(c.s);
+                    else mk[c.s] = it->second;
+                }
+                if (!unknown.empty()) {
+                    std::string l;
+                    for (const auto& u : unknown) l += (l.empty() ? "" : " · ") + u;
+                    bad("mat_unknown", who + " — 번들 재질 DB(" + dbPath + ")에 없는 이름 " + l + " — 이름은 글자 그대로(대소문자 무시) · `matdb list` 로 보십시오");
+                    break;
+                }
+                bool ok = true;
+                for (int p : pids) {
+                    const std::string w = variantPartWhy(p);
+                    if (!w.empty()) { bad("mat_part", who + " — " + w); ok = false; }
+                }
+                if (!ok) break;
+                facts.matKey[v.name] = mk;
+                facts.pids[v.name] = std::vector<int>(pids.begin(), pids.end());
                 break;
+            }
             case variants::Param::None:
                 break;
         }
@@ -720,7 +748,19 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
             out.changes.push_back(f.var + " — 접촉 " + (c.hasId ? "ID " + std::to_string(c.idCid) : "#" + std::to_string(f.contact + 1)) + " FS " + num(c.fs) + " → " + t);
         }
     }
-    // 5) 질량 — *ELEMENT_MASS_PART 한 장(ADDMASS). 0 이면 카드를 넣지 않는다(Vol_I — FINMASS 가 0 이면 ADDMASS 는 0 보다 커야 한다)
+    // 5) 재질 — 대상 파트만 새 MID 로 옮겨 번들 DB 재질 카드(matdb 엔진 · 질량 카드보다 앞 — 엔진은 덧붙인 블록과 합쳐 읽는다)
+    for (const auto& m : e.mat) {
+        std::map<int, int> nm;
+        std::string why;
+        if (!variantMaterial(m.pids, m.dbKey, nm, why)) { out.why = m.var + " — " + why; return false; }
+        std::string mids;
+        for (const auto& [p, mid] : nm) {
+            out.expectPartMid[p] = mid;
+            mids += (mids.empty() ? "" : " · ") + std::to_string(p) + " → MID " + std::to_string(mid);
+        }
+        out.changes.push_back(m.var + " — 재질 " + m.name + "(번들 DB 열쇠 " + std::to_string(m.dbKey) + " · matdb) · PID " + mids);
+    }
+    // 6) 질량 — *ELEMENT_MASS_PART 한 장(ADDMASS). 0 이면 카드를 넣지 않는다(Vol_I — FINMASS 가 0 이면 ADDMASS 는 0 보다 커야 한다)
     for (const auto& m : e.mass) {
         if (!(m.mass > 0)) {
             out.changes.push_back(m.var + " — PID " + std::to_string(m.pid) + " 더할 질량 0 — 카드를 넣지 않았다");
@@ -818,12 +858,22 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
         }
     }
     // 카드 값 — 섹션 두께 · 파트 SECID · 접촉 FS · 질량
-    if (!out.expectShellT.empty() || !out.expectPartSec.empty() || !out.expectFs.empty() || !out.expectMass.empty()) {
+    if (!out.expectShellT.empty() || !out.expectPartSec.empty() || !out.expectFs.empty() || !out.expectMass.empty() || !out.expectPartMid.empty()) {
         ModelAssembler chk;
         if (!chk.loadRawOnly(deckPath)) { out.why = "쓴 덱의 줄을 다시 읽지 못했다: " + chk.getErrorMessage(); return false; }
         for (const auto& [pid, sec] : out.expectPartSec) {
             auto it = after.parts.find(pid);
             if (it == after.parts.end() || it->second.sectionId != sec) { out.why = "되읽은 PID " + std::to_string(pid) + " 의 SECID 가 " + std::to_string(sec) + " 이 아니다"; return false; }
+        }
+        if (!out.expectPartMid.empty()) {
+            const auto defined = definedMaterialIds(chk.rawLines_);
+            for (const auto& [pid, mid] : out.expectPartMid) {
+                auto it = after.parts.find(pid);
+                if (it == after.parts.end() || it->second.materialId != mid || !defined.count(mid)) {
+                    out.why = "되읽은 PID " + std::to_string(pid) + " 의 MID 가 " + std::to_string(mid) + " 이 아니거나 그 재질 카드가 없다";
+                    return false;
+                }
+            }
         }
         for (const auto& [sec, t] : out.expectShellT) {
             std::array<double, 4> got{};

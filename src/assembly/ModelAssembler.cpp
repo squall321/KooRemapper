@@ -16794,6 +16794,22 @@ static MdResolvedDamping md_resolveDamping(const MatdbOperation& op) {
 }
 
 // ── applyMatdb() main ────────────────────────────────────────
+// 번들 재질 DB 를 찾는 자리 — 작업 폴더 materials/, 실행 파일 옆 materials/ · ../materials/.
+// (help 의 'relative to exe' 와 맞춘다. SIF 는 /opt/kooremapper/bin + /opt/kooremapper/materials) — matdb 와 deck_variants 의 mat 이 같이 쓴다(2026-12-19)
+static std::string md_findBundledDb(const std::string& name) {
+    std::string cand = "materials/" + name;
+    if (std::ifstream(cand).good()) return cand;
+    std::error_code ec;
+    auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec) {
+        for (const char* rel : {"materials/", "../materials/"}) {
+            auto c = (exe.parent_path() / (std::string(rel) + name)).lexically_normal();
+            if (std::ifstream(c.string()).good()) return c.string();
+        }
+    }
+    return "";
+}
+
 bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& configDir) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     {
@@ -16819,24 +16835,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         }
     }
 
-    // 1. Resolve database path
-    //
-    // 번들 재질 DB 를 찾는 자리 — 작업 폴더 materials/, 실행 파일 옆 materials/ · ../materials/.
-    // (help 의 'relative to exe' 와 맞춘다. SIF 는 /opt/kooremapper/bin + /opt/kooremapper/materials)
-    auto md_findBundledDb = [](const std::string& name) -> std::string {
-        std::string cand = "materials/" + name;
-        if (std::ifstream(cand).good()) return cand;
-        std::error_code ec;
-        auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-        if (!ec) {
-            for (const char* rel : {"materials/", "../materials/"}) {
-                auto c = (exe.parent_path() / (std::string(rel) + name)).lexically_normal();
-                if (std::ifstream(c.string()).good()) return c.string();
-            }
-        }
-        return "";
-    };
-
+    // 1. Resolve database path(번들 DB 자리 — md_findBundledDb)
     std::string dbPath = op.databasePath;
     if (dbPath.empty()) {
         // 키를 아예 생략하면 번들 DB (예전과 같다)
@@ -21806,6 +21805,68 @@ bool ModelAssembler::writeShellSectionT(int secid, double t, std::string& why) {
             body.replace(a, static_cast<size_t>(w), std::string(static_cast<size_t>(w) - std::min(text.size(), static_cast<size_t>(w)), ' ') + text);
             l = body;
         }
+    }
+    return true;
+}
+
+// ── deck_variants — 재질 고르기(mat · 2026-12-19) ──────────────────────────────────────────────────────────────
+// 번들 재질 DB(matdb 와 같은 자리)의 이름(소문자 · 빈 이름 뺌) → DB 열쇠
+bool ModelAssembler::matdbNameKeys(std::map<std::string, int>& out, std::string& dbPath, std::string& why) const {
+    out.clear();
+    dbPath = md_findBundledDb("material_db.json");
+    if (dbPath.empty()) { why = "번들 재질 DB(materials/material_db.json)를 찾지 못했다 — 작업 폴더나 바이너리 이웃에 두십시오"; return false; }
+    bool bom = false;
+    const MdMaterialDatabase db = md_loadDatabase(dbPath, bom);
+    if (db.materials.empty()) { why = "재질 DB 를 읽지 못했다: " + dbPath; return false; }
+    for (const auto& [key, m] : db.materials)
+        if (!m.name.empty()) out.emplace(md_lowerStr(m.name), key);
+    return true;
+}
+
+// 대상 파트를 새 MID 로 옮기고 그 MID 에 DB 재질(열쇠 dbKey · 그 재질의 기본 카드 꼴)의 카드를 넣는다 — matdb 엔진의 match_part 길(「Always assign fresh MID so other
+// parts sharing old MID are unaffected」)을 그대로 쓴다. 엔진은 파트를 제목으로 고르므로 대상 *PART 의 제목 줄을 잠깐 홀로 서는 표지로 바꿔 넘기고 엔진이 끝나면
+// 제자리로 되돌린다(엔진이 줄을 지워 자리가 밀려도 표지 글자로 찾는다). newMid — PID → 새 MID
+// mat 이 고칠 수 있는 *PART 인가 — 주 덱의 맨 *PART 묶음 · 10 칸 고정폭(matdb 엔진은 제목 줄 · 셋째 칸 MID 를 고정폭으로 읽는다). 아니면 까닭
+std::string ModelAssembler::variantPartWhy(int pid) const {
+    const FtPartGroup g = ft_findPartGroup(rawLines_, pid);
+    if (!g.found) return "PID " + std::to_string(pid) + " 의 *PART 를 주 덱에서 찾지 못했다";
+    if (!g.why.empty() || g.rows.size() < 2 || g.kw != "*PART")
+        return "PID " + std::to_string(pid) + " 의 *PART 를 맨 *PART 묶음으로 가르지 못했다(" + g.kw + (g.why.empty() ? "" : " — " + g.why) + ")";
+    if (g.fw != 10 || rawLines_[g.rows[1]].find(',') != std::string::npos)
+        return "PID " + std::to_string(pid) + " 의 *PART 가 20 칸 · 쉼표 꼴이다 — matdb 엔진은 10 칸 고정폭만 고쳐 쓴다";
+    return std::string();
+}
+
+bool ModelAssembler::variantMaterial(const std::vector<int>& pids, int dbKey, std::map<int, int>& newMid, std::string& why) {
+    newMid.clear();
+    std::map<std::string, std::string> sentinel;   // 표지 → 원래 제목 줄
+    MatdbOperation op;
+    op.globalMatType.clear();   // DB 재질의 기본 카드 꼴
+    for (int p : pids) {
+        why = variantPartWhy(p);
+        if (!why.empty()) return false;
+        const FtPartGroup g = ft_findPartGroup(rawLines_, p);
+        const std::string s = "krdvmat_" + std::to_string(p) + "_7f3a9c";
+        sentinel[s] = rawLines_[g.rows[0]];
+        rawLines_[g.rows[0]] = s;
+        MatdbMaterialRule r;
+        r.matchPart = s;
+        r.mid = dbKey;
+        op.rules.push_back(r);
+    }
+    const bool ok = applyMatdb(op, std::string());
+    size_t back = 0;
+    for (auto& l : rawLines_) {
+        auto it = sentinel.find(l);
+        if (it != sentinel.end()) { l = it->second; ++back; }
+    }
+    if (!ok) { why = errorMessage_; return false; }
+    if (back != sentinel.size()) { why = "재질을 바꾼 뒤 *PART 제목 줄을 제자리로 되돌리지 못했다(내부)"; return false; }
+    for (int p : pids) {
+        const FtPartGroup g = ft_findPartGroup(rawLines_, p);
+        const int mid = g.found && g.rows.size() >= 2 ? deckscan::fieldInt(deckscan::cardFields(rawLines_[g.rows[1]], g.fw), 2) : 0;
+        if (mid <= 0) { why = "재질을 바꾼 뒤 PID " + std::to_string(p) + " 의 MID 를 읽지 못했다(내부)"; return false; }
+        newMid[p] = mid;
     }
     return true;
 }

@@ -549,6 +549,42 @@ def body(binary, tmp):
     check("I-1 +0.2 는 짓고(이웃 늘어남 · follow 를 말한다) −1.5 는 이웃 솔리드가 뒤집혀 거절", st == ["built", "refused"] and "뒤집힌 솔리드" in why and
           any("follow" in c for c in ch), (st, why, ch, out[-500:]))
 
+    print("J 재질 고르기(mat) — 대상 파트만 새 MID 의 번들 DB 재질(matdb 엔진)")
+    d = stage(tmp, "j1")
+    write_json(d, "variables.json", [{"name": "m4", "param": "mat", "target": "pid:4", "choices": ["Mobile.STS304", "tpu"]}])
+    write_json(d, "candidates.json", [{"values": {"m4": "Mobile.STS304"}}, {"values": {"m4": "tpu"}}])
+    write_cfg(d, bases=())
+    shutil.copytree(os.path.join(REPO, "materials"), os.path.join(d, "materials"))   # 번들 DB — 작업 폴더 materials/(matdb 와 같은 자리)
+    rc, out, rep = run(binary, d)
+    ok = rc == 0 and rep and rep["counts"]["built"] == 2
+    detail = out[-600:]
+    if ok:
+        for row, name in zip(rep["candidates"], ("Mobile.STS304", "TPU")):
+            p = os.path.join(d, "variants", rep["batch_key"], row["file"])
+            mids = {}
+            for b in blocks(p, "*PART"):
+                rows = [r for r in b if r.strip()]
+                if len(rows) >= 2:
+                    mids[int(rows[1][:10])] = int(rows[1][20:30])
+            titles = set()
+            for kw in ("*MAT_ELASTIC_TITLE", "*MAT_ELASTIC"):
+                for b in blocks(p, kw):
+                    if kw.endswith("_TITLE") and len(b) >= 2 and b[1][:10].strip() and int(b[1][:10]) == mids.get(4):
+                        titles.add(b[0].strip())
+            others = all(mids.get(q) == q for q in (1, 2, 3, 5, 6, 7, 8))
+            nodes, elems = read_deck(p)
+            if not (mids.get(4) == 9 and name in titles and others and set(nodes) == set(base_nodes) and elems == base_elems):
+                ok = False
+                detail = (name, mids, titles)
+    check("J-1 PID 4 → 새 MID 9 · 그 MID 는 DB 재질(이름 대소문자 무시) · 다른 파트 MID 그대로 · 번호 그대로", ok, detail)
+    d = stage(tmp, "j2")
+    write_json(d, "variables.json", [{"name": "m4", "param": "mat", "target": "pid:4", "choices": ["Mobile.STS304", "NOT_A_MATERIAL"]}])
+    write_json(d, "candidates.json", [{"values": {"m4": "Mobile.STS304"}}])
+    write_cfg(d, bases=())
+    shutil.copytree(os.path.join(REPO, "materials"), os.path.join(d, "materials"))
+    rc, out, rep = run(binary, d)
+    refused_pre("J-2 DB 에 없는 이름 → mat_unknown", rc, out, rep, d, "mat_unknown")
+
 
 if __name__ == "__main__":
     sys.exit(main())

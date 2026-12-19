@@ -797,9 +797,20 @@ bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const
                 out.mass.push_back({v.name, p.empty() ? 0 : p[0], x});
                 break;
             }
-            case Param::Mat:
+            case Param::Mat: {
+                const std::string choice = vi->second.v.type == json::Value::Type::String ? vi->second.v.s : std::string();
+                int key = 0;
+                auto fi = facts.matKey.find(v.name);
+                if (fi != facts.matKey.end()) {
+                    auto ki = fi->second.find(choice);
+                    if (ki != fi->second.end()) key = ki->second;
+                }
+                if (key <= 0) { why = "변수 " + v.name + " — 재질 「" + choice + "」 의 DB 열쇠가 없다(내부)"; return false; }
+                out.mat.push_back({v.name, pidsOf(v.name), key, choice});
+                break;
+            }
             case Param::None:
-                why = "변수 " + v.name + " — " + paramName(v.param) + " 는 이 판에 짓지 않았다";
+                why = "변수 " + v.name + " — param 이 없다(내부)";
                 return false;
         }
     }
