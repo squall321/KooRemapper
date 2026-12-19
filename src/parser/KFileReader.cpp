@@ -710,10 +710,12 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
             // **rc=0 이고 아무 말도 안 했다.** 표준 Vol_I 카드인데 기하가 조용히 뭉개진다.
             // 그래서 '붙은 숫자' 가 보이면 자유형식 결과를 채택하지 않고 고정폭으로 넘긴다.
             // 자유형식 우선 자체는 그대로 둔다 — 리포의 자체 산출 덱들이 그 순서에 기대고 있다.
-            // ★첫 토큰(NID)도 본다(2026-12-19 · 12차 K23 갈래) — 음수 X 가 꽉 찬 NID 칸에 붙으면(`       1-1.084202172E-19 …       1       0`)
-            //   TC · RC 칸 때문에 토큰이 넷 이상이라 이 가지가 이겼다 — NID 1 · X = 참 Y · Y = 참 Z · Z = TC 로 한 칸씩 밀렸다(rc 0 · 말뭉치 /data
-            //   drop_attitude/taylor_A.k 의 info bbox 최대 (0.0212, 3.0, 3.0)). NID 토큰 안의 부호는 숫자 둘이 붙은 흔적이다
-            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 0, 4)) {
+            // ★번호 칸도 본다(2026-12-19 · 12차 K23 · deck_variants 두 갈래가 따로 잡음) — 음수 x 가 칸을 꽉 채우면 번호 칸에 붙는다
+            //   (`      16-1.599999960e-03 …` · `       1-1.084202172E-19 …       1       0`). 예전엔 좌표 칸만 보아 그 토큰을 번호(앞머리 읽기)로 · y 를 x 로
+            //   읽었다 — 다른 칸이 띄어 있으면 토큰 수가 맞아 자유형식이 이겼다(rc 0 · LS-PrePost 덱의 절점을 옮겨 다시 쓰면 생긴다 · 말뭉치 /data
+            //   drop_attitude/taylor_A.k 의 info bbox 최대 (0.0212, 3.0, 3.0) · applyfold 도 같은 덱에서 「요구한 변환과 다르다」 로 멈췄다).
+            //   NID · TC · RC 토큰 안의 부호는 숫자 둘이 붙은 흔적이다
+            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 0, 6)) {
                 int nid = parseIntRange(tokens[0].b, tokens[0].e);
                 double x = parseDoubleRange(tokens[1].b, tokens[1].e);
                 double y = parseDoubleRange(tokens[2].b, tokens[2].e);

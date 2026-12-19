@@ -751,6 +751,14 @@ std::string problemJson(const Problem& p) {
 
 }  // namespace
 
+// 기저 머리(계약 §8 · deck_variants)도 이월 변위장과 같은 이진 꼴이다 — 차례(`layout`)를 읽는 규칙을 이 한 곳에서 나눠 쓴다(2026-12-19 —
+// 두 번째 소비자가 생겨 사본을 두지 않는다). 칸 표는 판 2 의 것(LayoutCount · LayoutShape)
+void readFieldLayout(const json::Value& L, const std::string& where, FieldHead& h, std::vector<Problem>& problems) {
+    Reader r(problems);
+    r.setVersion(2);
+    readLayout(r, L, where, 0, h);
+}
+
 const char* actionName(Action a) {
     switch (a) {
         case Action::Keep: return "keep";

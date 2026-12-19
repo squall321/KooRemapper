@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace KooRemapper {
+namespace json { struct Value; }   // util/StrictJson.h — readFieldLayout 의 인자
 namespace carryover {
 
 // 왜 이 단위가 있나 (2026-11-07).
@@ -167,6 +168,9 @@ struct Field {
     std::vector<uint8_t> kind;
 };
 bool readField(const std::string& bytes, const FieldHead& h, Field& out, std::string& err);
+// 변위장 차례(`layout` 배열)를 엄격히 읽는다 — h.nodes · h.bytes 를 먼저 채운다. 걸린 것을 `problems` 에 더한다(갈래 field_layout · plan_schema).
+// 계획 리더와 기저 머리(계약 §8 · deck_variants)가 같은 규칙을 나눠 쓴다(2026-12-19)
+void readFieldLayout(const json::Value& layout, const std::string& where, FieldHead& h, std::vector<Problem>& problems);
 
 // 조각(.k)을 줄 단위로 읽는다 — 계약 키워드(*KEYWORD · *END · *NODE · *ELEMENT_SOLID · *ELEMENT_SHELL · *PART ·
 // *SECTION_SOLID_TITLE · *SECTION_SHELL_TITLE) · 표준 8칸 고정폭 · 자유 형식 금지(CadSolidMerge `remapFragment` 와 같은 규칙).

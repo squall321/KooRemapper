@@ -261,6 +261,28 @@ def main():
         check("F-1 output: ffold.k → ffold.k 를 쓴다(ffold.k.k 가 아니다)",
               rc == 0 and os.path.exists(os.path.join(d, "ffold.k"))
               and not os.path.exists(os.path.join(d, "ffold.k.k")), (rc, out[-200:]))
+
+        # ── G: x 가 번호 칸에 붙은 절점(음수 x 가 16 칸을 꽉 채운 LS-PrePost 꼴) — 옮긴 뒤 다시 쓰면 다른 칸이 띄어 토큰 수가 맞아 리더가 자유형식으로
+        #      번호 16 · x ← y 로 읽었다(「되읽은 좌표가 요구한 변환과 다르다」 rc 1 · 2026-12-19 deck_variants 말뭉치 — KFileReader 가 번호 칸도 붙음을 본다) ──
+        glued = ["*KEYWORD", "*NODE"]
+        k = 0
+        for z in (-1.084202172e-19, 1.0):
+            for y in (0.0, 1.0):
+                for x in (-1.6e-3, -1.0):
+                    k += 1
+                    glued.append("%8d%16.9E%16.9E%16.9E%8d%8d" % (k, x, y, z, 3, 0))   # TC 3 — 다시 쓴 줄에 TC · RC 가 남아 토큰 수가 맞는다
+        glued += ["*ELEMENT_SOLID", "%8d%8d%8d%8d%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 4, 3, 5, 6, 8, 7),
+                  "*PART", "glued", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 1),
+                  "*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"]
+        with open(os.path.join(d, "glued.k"), "w", newline="\n") as f:
+            f.write("\n".join(glued) + "\n")
+        with open(os.path.join(d, "g_groups.yaml"), "w", newline="\n") as f:
+            f.write("groups:\n  - parts: [1]\n    angle: 0\n    axis: [0, 0, 1]\n    pivot: [0, 0, 0]\n    slide: 0.1\n")
+        write_cfg(os.path.join(d, "g.yaml"), model="glued.k", groups="g_groups.yaml", output="gfold")
+        rc, out = run(binary, d, "applyfold", "g.yaml")
+        gn = read_nodes(os.path.join(d, "gfold.k")) if rc == 0 else {}
+        check("G-1 x 가 번호 칸에 붙은 덱(TC 3) → rc 0 · 다시 쓴 줄도 붙은 꼴이다",
+              rc == 0 and len(gn) == 8 and any(l[8] == "-" for l in open(os.path.join(d, "gfold.k")) if l[:8].strip().isdigit()), (rc, out[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

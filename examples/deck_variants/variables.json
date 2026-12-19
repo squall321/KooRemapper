@@ -1,0 +1,4 @@
+[
+  {"name": "rib_t", "kind": "morph_basis", "target": "rib#1", "unit": "mm", "bounds": [0.8, 2.0], "baseline": 1.0},
+  {"name": "can_t", "kind": "deck_param", "param": "shell_t", "target": "pid:4", "unit": "mm", "bounds": [0.3, 0.8], "baseline": 0.4}
+]
