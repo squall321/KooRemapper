@@ -9,6 +9,7 @@
   "list_sessions": {"ui": "/sessions"},
   "create_session": {"ui": "/sessions"},
   "get_session": {"ui": "/sessions/:id"},
+  "session_lineage": {"ui": "src/modules/sessions/RevisionFollowPanel.tsx", "note": "세션 상세의 「개정 따라가기」 — 계보 · 적용 요약 · 거절 줄 쪽 · 파생 목록"},
   "upload_kfile": {"ui": "src/modules/sessions/FilePanel.tsx", "note": "브라우저 파일을 바로 올린다(내용을 인자로 싣지 않는다)"},
   "upload_local_path": {"ui": null, "reason": "MCP 서버가 도는 머신의 로컬 경로를 읽는 도구 — 브라우저에는 그 경로가 없다. 브라우저 파일 올리기는 FilePanel 「업로드」(upload_kfile 과 같은 REST)"},
   "save_result_to_path": {"ui": null, "reason": "MCP 서버 머신의 디스크에 쓰는 도구 — 브라우저는 내려받기로 받는다(FilePanel · 작업 산출의 받기 단추)"},

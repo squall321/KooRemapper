@@ -621,6 +621,48 @@ async def get_session(
     return await _get(ctx, f"/sessions/{_seg(session_id)}")
 
 
+LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
+SessionLineageOut = _shape("SessionLineageOut", {
+    "session_id": "이 세션 id.",
+    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)} — 파생이 아니면 null.",
+    "view": "쓴 보기 — summary · refusals · children.",
+    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다.",
+    "children_total": "이 세션에서 지은 파생 세션 수(볼 수 있는 것).",
+    "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없으면 null.",
+    "job": "파생 세션의 적용 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 파생이 아니면 null.",
+    "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
+               "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, truncated, next_cursor} — "
+               "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
+    "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
+    "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",
+})
+
+
+@mcp.tool(annotations=_READ)
+async def session_lineage(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    ctx: Context,
+    view: Annotated[Literal[LINEAGE_VIEWS], Field(description=f"보기 — {', '.join(LINEAGE_VIEWS)}. summary(기본)는 계보와 적용 요약(1,500 자 안), "
+                                                         "refusals 는 거절 줄 쪽(20 줄 · 한 줄 120 자), children 은 이 세션에서 지은 파생 쪽(20 줄).")] = "summary",
+    cursor: Annotated[str | None, Field(description="refusals · children 의 다음 쪽 — 앞 응답의 next_cursor 그대로. 비우면 첫 쪽.")] = None,
+) -> SessionLineageOut:
+    """세션의 계보(이월로 지은 파생 세션이 어디서 왔고 어디로 이어지나)와 적용 요약을 돌려준다.
+
+    언제 — CAD 개정 이월로 지은 파생 세션의 결과를 볼 때, 같은 개정에 파생이 여럿이면 다음 판의 원천(계보의 머리)을 고를 때. 파생은 허브가
+    REST POST /sessions/{id}/derive 로 짓는다(파생 세션의 이월 묶음 · 옛 덱은 파일 종류 carryover — 입력 덱으로 세지 않는다).
+
+    돌려주는 것 — derived_from · ancestors · children_total · head_session_id · job(적용 잡 상태) 과 보기 하나. summary 는 적용 보고를 접은
+    요약이다 — 거절 · 경고는 낱말별 {count, pids(앞 다섯)} 로 접고, 1,500 자를 넘으면 적은 낱말부터 덜고 truncated=true. 거절 줄 전체는
+    view=refusals 로 쪽마다 20 줄씩(next_cursor). 앞 세션의 파생 목록은 view=children.
+
+    한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
+    내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404). 읽기만 한다."""
+    q: dict = {"view": view}
+    if cursor:
+        q["cursor"] = cursor
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/lineage", q)
+
+
 @mcp.tool(annotations=_ADD)
 async def upload_kfile(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
