@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <vector>
 #include <string>
 
@@ -328,6 +329,8 @@ struct MatdbOperation {
     std::string dampingPreset;
 
     std::vector<MatdbMaterialRule> rules;       // per-material override rules
+    // YAML 키 없음 — 비지 않으면 이 MID 들만 고아로 지울 수 있다(deck_variants 의 mat 이 대상 파트의 옛 MID 만 · 2026-12-19). 빈 것은 예전 그대로
+    std::set<int> orphanOnly;
 };
 
 struct LoadCurvePoint {

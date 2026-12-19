@@ -187,3 +187,26 @@ TEST(DeckVariants_op_칸은_assemble_설정_글로_값을_넣고_객체_칸은_�
     ASSERT_TRUE(dvProblems("[{\"name\": \"d\", \"param\": \"op\", \"target\": \"pid:1\", \"op\": {\"type\": \"squeeze\"}, \"field\": \"eps_z\","
                            " \"bounds\": [-1, 0]}]").find("target 칸을 빼라") != std::string::npos);
 }
+
+TEST(DeckVariants_pyFloatRepr_는_2_의_거듭제곱도_가장_짧은_글이다) {
+    // 적대적 검토 12-19 #11 — 「%.*e 를 늘려 가며」 는 비대칭 반올림 구간에서 한 자리 길었다(파이썬 repr 7.120236347223045e-307)
+    ASSERT_EQ(variants::pyFloatRepr(7.120236347223045e-307), std::string("7.120236347223045e-307"));
+    ASSERT_EQ(variants::pyFloatRepr(9007199254740993.0), std::string("9007199254740992.0"));
+}
+
+TEST(DeckVariants_exactReal_은_값_그대로_칸에_들거나_거절한다) {
+    std::string s;
+    ASSERT_TRUE(variants::exactReal(0.000123456, 10, s));
+    ASSERT_EQ(s, std::string("1.23456e-4"));   // 0.00012346 로 반올림하지 않는다(적대적 검토 #9)
+    ASSERT_FALSE(variants::exactReal(-0.000123456, 10, s));   // 11 자 꼴뿐 — 「-.00012346」 처럼 값이 바뀌는 글은 쓰지 않는다
+    ASSERT_TRUE(variants::exactReal(1.23456e-05, 10, s));
+    ASSERT_EQ(s, std::string("1.23456e-5"));
+    ASSERT_TRUE(variants::exactReal(0.55, 10, s));
+    ASSERT_EQ(s, std::string("      0.55"));
+    ASSERT_TRUE(variants::exactReal(2.0, 10, s));
+    ASSERT_EQ(s, std::string("        2."));
+    ASSERT_TRUE(variants::exactReal(1234570.0, 10, s));
+    ASSERT_EQ(s, std::string("  1234570."));
+    ASSERT_FALSE(variants::exactReal(1.23456e-15, 10, s));   // 「1.23456e-15」 11 자 — 반올림해 쓰지 않는다
+    ASSERT_TRUE(variants::exactReal(1.23456e-15, 20, s));
+}

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,9 @@ std::string candidateId(const std::map<std::string, NormValue>& values);
 
 // 파이썬 float repr(가장 짧은 되읽힘 · 1e16 이상 · 1e-4 아래는 지수 꼴 · 정수면 `.0`) — 값 지문 · 일괄 열쇠의 수 글
 std::string pyFloatRepr(double x);
+// 실수를 w 칸 안에 **값 그대로**(되읽으면 같은 double) 쓰는 가장 짧은 글 — 소수 꼴(앞 0 을 뺀 꼴 포함)과 지수 꼴(가수 · 지수를 줄인 꼴)을 견준다.
+// 오른쪽 맞춤 w 칸. 어느 꼴도 w 칸에 안 들면 false(값을 반올림해 쓰지 않는다 — 두 지문이 한 덱이 되지 않게)
+bool exactReal(double v, int w, std::string& out);
 // 파이썬 json.dumps(ensure_ascii=False) 의 글 따옴표
 std::string pyJsonQuote(const std::string& s);
 // 정렬 키 · 빈칸 없는 JSON(파이썬 json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False) 꼴) — 실수는 pyFloatRepr
@@ -127,8 +131,10 @@ bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem
 struct BasisDigest { std::string variable, headSha256, fieldSha256; };
 // sha256(canonicalJson({"bases": [[변수, 머리 sha256, 이진 sha256], …](변수 차례), "deck": <주 덱 sha256>, "includes": [[상대 경로, sha256], …],
 // "variables": [<정의 그대로>, …](이름 차례)})) 앞 12
+// files — 덱을 바꾸는 바깥 파일 [변수, 경로, sha256](있을 때만 "files" 칸으로 든다 — 없으면 셈이 예전과 같다)
 std::string batchKey(const std::string& deckSha256, const std::vector<carryover::IncludeEntry>& includes,
-                     const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases);
+                     const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases,
+                     const std::vector<std::array<std::string, 3>>& files = {});
 
 // ── 후보 하나의 고침(덱과 대조를 마친 꼴) ───────────────────────────────────
 // 기저 하나 — 머리와 읽은 이진
@@ -146,6 +152,8 @@ struct DeckFacts {
     std::map<std::string, int> secid;                 // shell_t 변수의 section:id 대상(아니면 없음)
     std::map<std::string, std::map<std::string, int>> matKey;   // mat 변수 → 고르기 글 → 번들 재질 DB 열쇠
     std::string configDir;                            // op 처리 안의 상대 경로(dat_file …)를 푸는 폴더 — 설정 YAML 의 폴더(부르기가 채운다)
+    std::vector<Problem> notes;                       // 사전 검사가 남기는 경고(rc 그대로 — 보고 warnings)
+    std::vector<std::array<std::string, 3>> keyFiles; // 덱을 바꾸는 바깥 파일 [변수, 경로, sha256](op 칸이 가리키는 dat_file … · mat 의 번들 재질 DB) — 일괄 열쇠에 든다
 };
 
 // 정의 차례로 거는 옮김(모프 다음)
@@ -192,6 +200,8 @@ struct Outcome {
     std::map<int, double> expectFs;                      // 접촉 차례 → FS(쓴 글자를 되읽은 값)
     std::map<int, double> expectMass;                    // PID → ADDMASS(쓴 글자를 되읽은 값)
     std::map<int, int> expectPartMid;                    // 재질을 바꾼 PID → 새 MID
+    std::set<int> baseDanglingMids;                      // 고치기 전부터 파트가 가리키나 정의가 없던 MID(재질 대조에서 뺀다)
+    long long cornerOnly = 0;                            // 중간절점이 옮겨졌으나 코너로만 잰 2차 요소 수
 };
 
 }  // namespace variants

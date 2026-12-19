@@ -660,6 +660,148 @@ def body(binary, tmp):
             all(abs(nodes[n] - (base_nodes[n][2] + (0.5 if n in n6 else 0.0))) < 1e-6 for n in base_nodes)
     check("L-4 LONG=Y 덱 → rc 0 · 20 칸 셸 두께 T1 ~ T4 = 0.6 · PID 6 은 z + 0.5", ok, (rc, out[-400:]))
 
+    print("N 적대적 검토(12-19) 고침 — 결함마다 하나")
+    # N-1 mat — 다른 파트(*PART_CONTACT · *PART_INERTIA)가 쓰는 재질은 지우지 않는다(#1)
+    d = stage(tmp, "n1")
+    append_before_end(os.path.join(d, "deck.k"), "*PART_CONTACT\nCONTACT_USER#9\n         9         1         4\n         0.0       0.0\n"
+                                                 "*MAT_ELASTIC_TITLE\nUNUSED_MAT\n        99   7.8e-09  210000.0       0.3\n")
+    write_json(d, "variables.json", [{"name": "m4", "param": "mat", "target": "pid:4", "choices": ["Mobile.STS304", "TPU"]}])
+    write_json(d, "candidates.json", [{"values": {"m4": "TPU"}}])
+    write_cfg(d, bases=())
+    shutil.copytree(os.path.join(REPO, "materials"), os.path.join(d, "materials"))
+    rc, out, rep = run(binary, d)
+    p = decks(d)[0] if decks(d) else None
+    mids = set()
+    if p:
+        for kw in ("*MAT_ELASTIC_TITLE", "*MAT_ELASTIC"):
+            for b in blocks(p, kw):
+                rows = b[1:] if kw.endswith("_TITLE") else b
+                if rows and rows[0][:10].strip():
+                    mids.add(int(rows[0][:10]))
+    check("N-1 mat — PID 4 는 새 MID · 옛 MID 4 는 *PART_CONTACT 가 써서 남는다 · 아무도 안 쓰던 MID 99 도 그대로(지우는 고아는 대상의 옛 MID 뿐)",
+          rc == 0 and p and 4 in mids and 99 in mids and part_secid(p, 4) == 4, (rc, sorted(mids), out[-300:]))
+    # N-2 op — 그 처리가 쓰지 않는 칸은 사전 검사 거절(#2)
+    sqd = {"name": "s", "param": "op", "op": {"type": "squeeze", "target_pid": 1, "eps_x": 0.0, "eps_y": 0.001, "eps_z": 0.0},
+           "field": "depth", "material": {"E": 210000.0, "nu": 0.3}, "bounds": [0.001, 0.01]}
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "n2", [(1, 0, 1, 0, 1, 0, 1, 2)], sqd, [0.002])
+    refused_pre("N-2 op 칸이 그 처리가 쓰지 않는 칸(squeeze 의 depth) → op_field_unused", rc, out, rep, d, "op_field_unused")
+    # N-3 같은 지문의 덱이 비었으면 existing 이 아니라 다시 짓는다(#3)
+    d = stage(tmp, "n3")
+    write_json(d, "candidates.json", [{"values": {"rib_t": 1.2, "can_t": 0.5}}])
+    write_cfg(d)
+    run(binary, d)
+    p = decks(d)[0]
+    good = open(p, "rb").read()
+    open(p, "wb").close()
+    rc, out, rep = run(binary, d)
+    check("N-3 같은 지문의 0 바이트 덱 → 다시 짓는다(built · existing_rebuilt 경고 · 바이트가 처음과 같다)",
+          rc == 0 and rep["candidates"][0]["state"] == "built" and "existing_rebuilt" in [w["kind"] for w in rep["warnings"]] and open(p, "rb").read() == good,
+          (rc, rep and rep["candidates"][0]["state"], out[-300:]))
+    # N-4 op 칸이 가리키는 바깥 파일(dat_file)이 바뀌면 일괄 열쇠가 바뀐다(#3)
+    wv = {"name": "mf", "param": "op", "op": {"type": "warpage", "target_pid": 1, "dat_file": "w.dat", "plane": "xy", "unit": "mm", "mode": "deform"},
+          "field": "morph_factor", "material": {"E": 210000.0, "nu": 0.3}, "bounds": [0.5, 2.0]}
+    keys = []
+    for k, amp in enumerate(("1.0", "5.0")):
+        d = os.path.join(tmp, "n4_%d" % k)
+        os.makedirs(d)
+        box_deck(os.path.join(d, "deck.k"), [(1, 0, 10, 0, 10, 0, 2, 2)])
+        with open(os.path.join(d, "w.dat"), "w") as f:
+            f.write(open(os.path.join(REPO, "examples", "bend", "small", "warpage_3x3.dat")).read().replace("1.0", amp))
+        write_json(d, "variables.json", [wv])
+        write_json(d, "candidates.json", [{"values": {"mf": 1.0}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        keys.append((rc, rep and rep["batch_key"], rep and rep["candidates"][0]["sha256"]))
+    check("N-4 op 의 dat_file 내용이 다르면 일괄 열쇠 · 덱이 다르다", keys[0][0] == 0 and keys[1][0] == 0 and keys[0][1] != keys[1][1] and keys[0][2] != keys[1][2], keys)
+    # N-5 *PART_INERTIA 파트를 옮기는 변수는 거절(#5)
+    d = stage(tmp, "n5")
+    s5 = open(os.path.join(d, "deck.k"), encoding="utf-8").read().replace("*PART\n$# BATTERY#6\nBATTERY#6\n$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid\n         6         6         6\n",
+                                                                       "*PART_INERTIA\nBATTERY#6\n         6         6         6\n       0.0       0.0       0.0\n"
+                                                                       "       1.0       0.0       0.0       1.0       0.0       1.0\n       0.0       0.0       0.0\n")
+    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(s5)
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:6", "direction": [0, 0, 1], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": 0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    refused_pre("N-5 *PART_INERTIA 파트 옮김 → follow_refused(무게중심 · 관성이 따라가지 않는다)", rc, out, rep, d, "follow_refused")
+    # N-6 상대 솔리드 안에 통째로 든 파트 — 간격 거절(#6)
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "n6", [(1, 4, 5, 4, 5, 4, 5, 1), (2, 0, 10, 0, 10, 0, 10, 2)], gv, [0.5])
+    check("N-6 상대 솔리드 안에 통째로 들어 있다 → 그 후보 거절(파고든다)", rc == 1 and rep and "파고든다" in rep["candidates"][0]["why"], (rc, out[-300:]))
+    # N-7 셸 판을 180° 돌려도 뒤집힘이 아니다(강체 · #7)
+    d = os.path.join(tmp, "n7")
+    os.makedirs(d)
+    shutil.copy(os.path.join(EX, "deck.k"), os.path.join(d, "deck.k"))
+    write_json(d, "variables.json", [{"name": "r", "param": "rotate", "target": "pid:4", "axis": [1, 0, 0], "pivot": [0, 0, 0], "bounds": [-180, 180]}])
+    write_json(d, "candidates.json", [{"values": {"r": 180}}, {"values": {"r": 120}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    st = [r["state"] for r in (rep or {}).get("candidates", [])]
+    check("N-7 셸 파트(PID 4)를 x 축 180° · 120° 돌림 → 둘 다 짓는다(강체로 옮긴 셸은 법선이 함께 돈다)", rc == 0 and st == ["built", "built"], (st, out[-300:]))
+    # N-8 T2 ~ T4 의 0.0 은 Default(T1) — 고르지 않음이 아니다(#8)
+    d = stage(tmp, "n8")
+    s8 = open(os.path.join(d, "deck.k"), encoding="utf-8").read().replace("       0.4       0.4       0.4       0.4", "       0.4       0.0       0.0       0.0")
+    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(s8)
+    write_json(d, "variables.json", [vars0[1]])
+    write_json(d, "candidates.json", [{"values": {"can_t": 0.55}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    p = decks(d)[0] if decks(d) else None
+    check("N-8 T1 0.4 · T2 ~ T4 0.0 → 짓는다 · T1 = 0.55 · T2 ~ T4 의 0.0 은 그대로(Default T1)", rc == 0 and p and section_t(p, 4) == ["0.55", "0.0", "0.0", "0.0"],
+          (rc, p and section_t(p, 4), out[-300:]))
+    # N-9 질량 값 그대로(10 칸 — 반올림하지 않는다 · #9)
+    d = stage(tmp, "n9")
+    write_json(d, "variables.json", [{"name": "m6", "param": "add_mass", "target": "pid:6", "bounds": [0.0, 1e-3]}])
+    write_json(d, "candidates.json", [{"values": {"m6": 0.000123456}}, {"values": {"m6": 0.000123457}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    vals = []
+    for row in (rep or {}).get("candidates", []):
+        f = os.path.join(d, "variants", rep["batch_key"], row["file"] or "")
+        b = blocks(f, "*ELEMENT_MASS_PART") if row["state"] == "built" and os.path.isfile(f) else []
+        vals.append(float(b[0][0][10:20]) if b else row["state"])
+    check("N-9 ADDMASS 0.000123456 · 0.000123457 → 값 그대로 두 덱(두 지문이 한 덱이 되지 않는다)", rc == 0 and vals == [0.000123456, 0.000123457], (vals, out[-300:]))
+    # N-10 LONG=Y 덱의 질량 카드는 20 칸(#4)
+    d = stage(tmp, "n10")
+    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(TL.to_long(raw.decode("utf-8")))
+    write_json(d, "variables.json", [{"name": "m6", "param": "add_mass", "target": "pid:6", "bounds": [0.0, 1.0]}])
+    write_json(d, "candidates.json", [{"values": {"m6": 0.25}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    p = decks(d)[0] if decks(d) else None
+    card = blocks(p, "*ELEMENT_MASS_PART")[0][0] if p and blocks(p, "*ELEMENT_MASS_PART") else ""
+    check("N-10 LONG=Y 덱 → *ELEMENT_MASS_PART 카드가 20 칸(ID 칸 1 · ADDMASS 칸 0.25)", rc == 0 and card[:20].strip() == "6" and card[20:40].strip() == "0.25", (rc, repr(card)))
+
+    print("M 말뭉치(12-19)에서 나온 꼴")
+    # M-1 번호 칸에 붙은 음수 x(LS-PrePost 꼴) — 옮긴 뒤 다시 쓰면 다른 칸이 띄어 리더가 자유형식으로 잘못 읽던 것(KFileReader 번호 칸 붙음 · applyfold 도)
+    d = os.path.join(tmp, "m1")
+    os.makedirs(d)
+    nodes = box_deck(os.path.join(d, "deck.k"), [(1, -2, -1, 0, 1, -1e-19, 1, 1)])
+    t, kw = [], None
+    for ln in open(os.path.join(d, "deck.k")).read().split("\n"):   # 절점 줄에 TC 3 · RC 0 — 다시 쓴 줄에도 남아 토큰 수가 맞는다(그때 예전 리더가 잘못 읽었다)
+        if ln.startswith("*"):
+            kw = ln.strip()
+        t.append(ln + "       3       0" if kw == "*NODE" and ln[:8].strip().isdigit() else ln)
+    open(os.path.join(d, "deck.k"), "w", newline="\n").write("\n".join(t))
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:1", "direction": [0, 0, 1], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    ok = rc == 0 and decks(d)
+    if ok:
+        got = read_deck(decks(d)[0])[0]
+        ok = all(abs(got[n][2] - (nodes[n][2] + 0.1)) < 1e-6 and abs(got[n][0] - nodes[n][0]) < 1e-9 for n in nodes)
+        ok = ok and any(l[8] == "-" for l in open(decks(d)[0]) if l[:8].strip().isdigit())   # 붙은 꼴이 실제로 있다
+    check("M-1 x 가 번호 칸에 붙은 절점(음수 x 16 칸 꽉) → 옮긴 덱을 맞게 되읽는다(짓는다)", ok, out[-400:])
+    # M-2 처음부터 축퇴한 요소(teardrop 끝)는 강체 이동의 반올림으로 「새로 뒤집힌 솔리드」 가 아니다
+    d = os.path.join(tmp, "m2")
+    os.makedirs(d)
+    shutil.copy(os.path.join(REPO, "examples", "teardrop", "teardrop_mapped.k"), os.path.join(d, "deck.k"))
+    write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:1", "direction": [0, 0, 1], "bounds": [-1, 1]}])
+    write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    check("M-2 teardrop(끝이 축퇴한 육면체) 강체 이동 → 짓는다 · 뒤집힘 0", rc == 0 and rep and rep["candidates"][0]["quality"]["inverted"] == 0, (rc, out[-300:]))
+
 
 if __name__ == "__main__":
     sys.exit(main())

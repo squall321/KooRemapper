@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -155,13 +156,12 @@ const char* targetKindName(Target::Kind k) {
     return "?";
 }
 
-// 가장 짧은 되읽힘 글자(유효숫자)와 소수점 자리 — 파이썬 repr 이 쓰는 _Py_dg_dtoa(mode 0)와 같은 수열을 낸다
+// 가장 짧은 되읽힘 글자(유효숫자)와 소수점 자리 — 파이썬 repr 이 쓰는 _Py_dg_dtoa(mode 0)와 같은 수열을 낸다. std::to_chars(정밀도 없음)는 가장 짧은
+// 되읽힘을 표준이 정한다(2 의 거듭제곱의 비대칭 반올림 구간까지 — 예전 「%.*e 를 늘려 가며」 는 거기서 한 자리 길었다 · 적대적 검토 12-19 #11)
 void shortestDigits(double x, std::string& digits, int& decpt) {
     char buf[64];
-    for (int p = 1; p <= 17; ++p) {
-        std::snprintf(buf, sizeof buf, "%.*e", p - 1, x);
-        if (std::strtod(buf, nullptr) == x) break;
-    }
+    const auto r = std::to_chars(buf, buf + sizeof(buf) - 1, x, std::chars_format::scientific);
+    *r.ptr = '\0';
     // buf — [-]d[.ddd]e±XX
     const char* s = buf;
     if (*s == '-') ++s;
@@ -563,6 +563,46 @@ std::string pyFloatRepr(double x) {
     return s + digits.substr(0, static_cast<size_t>(decpt)) + "." + digits.substr(static_cast<size_t>(decpt));
 }
 
+bool exactReal(double v, int w, std::string& out) {
+    if (!std::isfinite(v)) return false;
+    std::vector<std::string> cand;
+    if (v == 0) {
+        cand.push_back("0.0");
+        cand.push_back("0.");
+    } else {
+        std::string d;
+        int decpt = 0;
+        shortestDigits(v, d, decpt);
+        const std::string sg = v < 0 ? "-" : "";
+        const int n = static_cast<int>(d.size());
+        // 고르는 차례 — 소수 꼴(0.55 · 12.5 · 1234570.) → 지수 꼴(1.23456e-4) → 앞 0 을 뺀 소수(.000123456) → .ddd 지수(.123456e-3)
+        std::string fixed0, fixedNo0;
+        if (decpt <= 0) {
+            const std::string frac = std::string(static_cast<size_t>(-decpt), '0') + d;
+            fixed0 = sg + "0." + frac;
+            fixedNo0 = sg + "." + frac;
+        } else if (decpt < n) {
+            fixed0 = sg + d.substr(0, static_cast<size_t>(decpt)) + "." + d.substr(static_cast<size_t>(decpt));
+        } else {
+            fixed0 = sg + d + std::string(static_cast<size_t>(decpt - n), '0') + ".";
+        }
+        cand.push_back(fixed0);
+        const std::string mant = d.substr(0, 1) + (n > 1 ? "." + d.substr(1) : std::string("."));
+        cand.push_back(sg + mant + "e" + std::to_string(decpt - 1));
+        if (!fixedNo0.empty()) cand.push_back(fixedNo0);
+        if (n > 1) cand.push_back(sg + "." + d + "e" + std::to_string(decpt));
+    }
+    std::string best;
+    for (const auto& c : cand) {
+        if (static_cast<int>(c.size()) > w || std::strtod(c.c_str(), nullptr) != v) continue;
+        best = c;
+        break;
+    }
+    if (best.empty()) return false;
+    out = std::string(static_cast<size_t>(w) - best.size(), ' ') + best;
+    return true;
+}
+
 std::string pyJsonQuote(const std::string& in) {
     std::string s = "\"";
     for (unsigned char c : in) {
@@ -765,7 +805,8 @@ bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem
 }
 
 std::string batchKey(const std::string& deckSha256, const std::vector<carryover::IncludeEntry>& includes,
-                     const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases) {
+                     const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases,
+                     const std::vector<std::array<std::string, 3>>& files) {
     auto str = [](const std::string& s) { json::Value v; v.type = VT::String; v.s = s; return v; };
     json::Value root;
     root.type = VT::Object;
@@ -794,6 +835,19 @@ std::string batchKey(const std::string& deckSha256, const std::vector<carryover:
     std::sort(order.begin(), order.end(), [](const Variable* x, const Variable* y) { return x->name < y->name; });
     for (const auto* v : order) vs.arr.push_back(v->raw);
     root.obj = {{"bases", b}, {"deck", str(deckSha256)}, {"includes", inc}, {"variables", vs}};
+    if (!files.empty()) {   // 덱을 바꾸는 바깥 파일(내용 지문) — 같은 정의라도 dat_file · 재질 DB 가 바뀌면 다른 폴더(적대적 검토 12-19 #3)
+        std::vector<std::array<std::string, 3>> fs = files;
+        std::sort(fs.begin(), fs.end());
+        json::Value fl;
+        fl.type = VT::Array;
+        for (const auto& f : fs) {
+            json::Value row;
+            row.type = VT::Array;
+            row.arr = {str(f[0]), str(f[1]), str(f[2])};
+            fl.arr.push_back(row);
+        }
+        root.obj.push_back({"files", fl});
+    }
     return util::sha256Hex(canonicalJson(root)).substr(0, 12);
 }
 

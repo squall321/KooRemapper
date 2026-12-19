@@ -16794,6 +16794,10 @@ static MdResolvedDamping md_resolveDamping(const MatdbOperation& op) {
 }
 
 // ── applyMatdb() main ────────────────────────────────────────
+// *PART 블록 묶음 걸음(정의는 아래 G2 자리) — matdb 의 「파트가 쓰는 MID」 가 옵션 *PART_*(CONTACT · INERTIA …)까지 본다(2026-12-19)
+template <class Fn>
+static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn);
+
 // 번들 재질 DB 를 찾는 자리 — 작업 폴더 materials/, 실행 파일 옆 materials/ · ../materials/.
 // (help 의 'relative to exe' 와 맞춘다. SIF 는 /opt/kooremapper/bin + /opt/kooremapper/materials) — matdb 와 deck_variants 의 mat 이 같이 쓴다(2026-12-19)
 static std::string md_findBundledDb(const std::string& name) {
@@ -17082,6 +17086,21 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::set<int> orphanMids;   // 모든 파트가 새 MID 로 옮겨 지우기만 하는 재질(DB 카드로 바꿔 넣지 않는다)
     // COMPOSITE 층이 가리키는 MID 는 파트가 없어도 고아가 아니다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
     const std::set<int> plyMids = compositePlyMids(rawLines_);
+    // ★어느 *PART 묶음(옵션 *PART_CONTACT · *PART_INERTIA … 포함 · 주 덱 · 인클루드)이든 쓰는 MID 는 고아가 아니다(2026-12-19 · deck_variants 적대적 검토 #1 —
+    //   위 3b 의 제목 표는 *PART_CONTACT 를 건너고 *PART_INERTIA 를 제목 없이 읽어, 그 파트만 쓰는 재질을 고아로 지웠다 · 파트가 없는 MID 를 가리켰다 · rc 0)
+    std::set<int> partUsedMids;
+    {
+        std::vector<const std::vector<std::string>*> srcs{&rawLines_};
+        for (const auto& f : incl_.files) srcs.push_back(&f.lines);
+        for (const auto* L : srcs)
+            ft_forEachPartGroup(*L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+                if (cards.size() >= 2) {
+                    const int m = deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 2);
+                    if (m > 0) partUsedMids.insert(m);
+                }
+                return false;
+            });
+    }
 
     for (int bi = 0; bi < (int)matBlocks.size(); ++bi) {
         auto& blk = matBlocks[bi];
@@ -17105,7 +17124,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
         if (dbMid <= 0) {
             // Skip warning for orphan MAT blocks (all referencing parts reassigned to new MIDs)
-            if (blk.partTitles.empty() && blk.startLine >= 0 && !plyMids.count(blk.mid)) {
+            if (blk.partTitles.empty() && blk.startLine >= 0 && !plyMids.count(blk.mid) && !partUsedMids.count(blk.mid) &&
+                (op.orphanOnly.empty() || op.orphanOnly.count(blk.mid))) {
                 // Mark orphan MAT block for deletion
                 matchedMids.insert(blk.mid);
                 orphanMids.insert(blk.mid);
@@ -21771,6 +21791,7 @@ bool ModelAssembler::readShellSectionT(int secid, std::array<double, 4>& t, std:
         given[k] = !x.empty();
         t[k] = 0;
         if (given[k] && !carryover::realField(x, t[k])) { why = "SECID " + std::to_string(secid) + " 의 T" + std::to_string(k + 1) + " 「" + x + "」 를 수로 읽지 못했다"; return false; }
+        if (k > 0 && given[k] && t[k] == 0) given[k] = false;   // T2 ~ T4 의 0 은 Default(T1) — 빈 칸과 같다(적대적 검토 12-19 #8 · 메모리 「0 은 Default」)
     }
     for (size_t k = 1; k < 4; ++k) if (!given[k]) t[k] = t[0];
     return true;
@@ -21786,7 +21807,8 @@ bool ModelAssembler::writeShellSectionT(int secid, double t, std::string& why) {
     if (!shellSectionCard2(secid, line, copy, w, why)) return false;
     std::string& l = copy >= 0 ? sectionCopies_[static_cast<size_t>(copy)].lines[sectionCopies_[static_cast<size_t>(copy)].card1 + 1] : rawLines_[line];
     if (copy >= 0) w = 10;
-    std::string text = kw_real(t, w);   // 값을 지키는 가장 짧은 글(칸에 들게) — 0.55 · 2e-06
+    std::string text;   // 값 그대로(되읽으면 같은 수)인 가장 읽기 쉬운 글 — 칸에 안 들면 반올림하지 않고 거절(적대적 검토 12-19 #9)
+    if (!variants::exactReal(t, w, text)) { why = "두께 " + variants::pyFloatRepr(t) + " 를 " + std::to_string(w) + " 칸에 값 그대로 쓸 수 없다"; return false; }
     while (!text.empty() && text.front() == ' ') text.erase(text.begin());
     for (size_t k = 0; k < 4; ++k) {
         if (k > 0 && !given[k]) continue;
@@ -21826,6 +21848,25 @@ bool ModelAssembler::matdbNameKeys(std::map<std::string, int>& out, std::string&
 // 대상 파트를 새 MID 로 옮기고 그 MID 에 DB 재질(열쇠 dbKey · 그 재질의 기본 카드 꼴)의 카드를 넣는다 — matdb 엔진의 match_part 길(「Always assign fresh MID so other
 // parts sharing old MID are unaffected」)을 그대로 쓴다. 엔진은 파트를 제목으로 고르므로 대상 *PART 의 제목 줄을 잠깐 홀로 서는 표지로 바꿔 넘기고 엔진이 끝나면
 // 제자리로 되돌린다(엔진이 줄을 지워 자리가 밀려도 표지 글자로 찾는다). newMid — PID → 새 MID
+// *PART 묶음(옵션 *PART_* 포함)이 쓰는 MID — deck_variants 대조(재질을 바꾼 뒤 파트가 가리키는 재질이 다 있나)
+std::set<int> ModelAssembler::partGroupMids(const std::vector<std::string>& L) const {
+    std::set<int> out;
+    ft_forEachPartGroup(L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+        if (cards.size() >= 2) {
+            const int m = deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 2);
+            if (m > 0) out.insert(m);
+        }
+        return false;
+    });
+    return out;
+}
+
+// 그 PID 의 *PART 묶음 키워드(옵션 접미사째 — 주 덱) · 못 찾으면 빈 글
+std::string ModelAssembler::partKeywordOf(int pid) const {
+    const FtPartGroup g = ft_findPartGroup(rawLines_, pid);
+    return g.found ? g.kw : std::string();
+}
+
 // mat 이 고칠 수 있는 *PART 인가 — 주 덱의 맨 *PART 묶음 · 10 칸 고정폭(matdb 엔진은 제목 줄 · 셋째 칸 MID 를 고정폭으로 읽는다). 아니면 까닭
 std::string ModelAssembler::variantPartWhy(int pid) const {
     const FtPartGroup g = ft_findPartGroup(rawLines_, pid);
@@ -21846,6 +21887,9 @@ bool ModelAssembler::variantMaterial(const std::vector<int>& pids, int dbKey, st
         why = variantPartWhy(p);
         if (!why.empty()) return false;
         const FtPartGroup g = ft_findPartGroup(rawLines_, p);
+        const int oldMid = deckscan::fieldInt(deckscan::cardFields(rawLines_[g.rows[1]], g.fw), 2);
+        if (oldMid > 0) op.orphanOnly.insert(oldMid);   // 고아로 지울 수 있는 것은 대상의 옛 MID 뿐(아무 파트도 안 쓰게 됐을 때) — 덱의 다른 재질은 그대로
+        else op.orphanOnly.insert(-1);                  // 빈 집합이면 엔진은 예전 규칙(모두) — 옛 MID 가 없어도 지우지 않게
         const std::string s = "krdvmat_" + std::to_string(p) + "_7f3a9c";
         sentinel[s] = rawLines_[g.rows[0]];
         rawLines_[g.rows[0]] = s;

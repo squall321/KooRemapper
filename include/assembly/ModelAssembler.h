@@ -153,6 +153,8 @@ public:
                          variants::DeckFacts& facts, std::vector<variants::Problem>& problems) const;
     bool variantApply(const variants::Edits& e, variants::Outcome& out);
     bool variantVerify(const std::string& deckPath, variants::Outcome& out) const;
+    std::string variantStateKey() const;   // 편집 상태(옮긴 절점 · 쌓인 초기응력)의 지문 — op 칸이 덱을 바꾸나 견준다
+    bool variantSameShape(const std::string& deckPath, std::string& why) const;   // 같은 지문의 덱이 기준과 번호 · 연결이 같은 덱인가(existing 확인)
     bool loadRawOnly(const std::string& filename);
     bool applyReplace(const ReplaceOperation& op, double E, double nu,
                       const std::string& configDir);
@@ -336,6 +338,8 @@ private:
     bool matdbNameKeys(std::map<std::string, int>& out, std::string& dbPath, std::string& why) const;
     bool variantMaterial(const std::vector<int>& pids, int dbKey, std::map<int, int>& newMid, std::string& why);
     std::string variantPartWhy(int pid) const;
+    std::set<int> partGroupMids(const std::vector<std::string>& L) const;
+    std::string partKeywordOf(int pid) const;
     struct AddedNode { int id; double x, y, z; };
     struct AddedElement {
         int id; int pid;

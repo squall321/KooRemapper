@@ -94,7 +94,7 @@ std::string reportJson(const Report& r) {
         if (w.applied) {
             o << ", \"nodes_moved\": " << w.oc.nodesMoved << ", \"max_disp\": " << vr::pyFloatRepr(w.oc.maxDisp) << ", \"quality\": {\"checked\": " << w.oc.checked
               << ", \"inverted\": " << w.oc.inverted << ", \"flipped\": " << w.oc.flipped << ", \"min_ratio\": "
-              << (w.oc.hasRatio ? vr::pyFloatRepr(w.oc.minRatio) : std::string("null")) << "}";
+              << (w.oc.hasRatio ? vr::pyFloatRepr(w.oc.minRatio) : std::string("null")) << ", \"corner_only\": " << w.oc.cornerOnly << "}";
         } else {
             o << ", \"nodes_moved\": null, \"max_disp\": null, \"quality\": null";
         }
@@ -353,7 +353,8 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
     }
     if (!internal.empty()) { problem("internal_error", "사전 검사 안에서 예외가 났다(" + internal + ") — 이 op 의 결함이다"); return refuse("내부 오류로 멈췄다"); }
 
-    rep.batchKey = vr::batchKey(rep.deckSha, rep.includes, vars, digests);
+    for (const auto& n : facts.notes) rep.warnings.push_back(n);
+    rep.batchKey = vr::batchKey(rep.deckSha, rep.includes, vars, digests, facts.keyFiles);
     const fs::path folder = fs::path(output) / rep.batchKey;
     rep.outputDir = folder.string();
     if (report.empty()) reportPath = (folder / "deck_variants.json").string();
@@ -395,13 +396,18 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
         auto bh = builtHere.find(w.fingerprint);
         std::error_code ec;
         if (bh != builtHere.end() || fs::is_regular_file(deckPath, ec)) {
-            std::string b;
-            if (!readFile(deckPath, b)) { w.why = "같은 지문의 덱이 있는데 읽지 못했다: " + deckPath; rep.rows.push_back(w); continue; }
-            w.state = "existing";
-            w.sha256 = KooRemapper::util::sha256Hex(b);
-            w.bytes = static_cast<long long>(b.size());
-            rep.rows.push_back(w);
-            continue;
+            // 이미 있는 덱은 기준과 번호 · 연결이 같은 덱이어야 받는다 — 비었거나 깨졌거나 다른 덱이면 다시 짓는다(적대적 검토 12-19 #3)
+            std::string b, shapeWhy;
+            if (bh != builtHere.end() || (readFile(deckPath, b) && !b.empty() && base.variantSameShape(deckPath, shapeWhy))) {
+                if (b.empty()) readFile(deckPath, b);
+                w.state = "existing";
+                w.sha256 = KooRemapper::util::sha256Hex(b);
+                w.bytes = static_cast<long long>(b.size());
+                rep.rows.push_back(w);
+                continue;
+            }
+            rep.warnings.push_back({"existing_rebuilt", "같은 지문의 덱 " + w.file + " 이 " + (b.empty() ? std::string("비었거나 읽지 못했다") : shapeWhy) +
+                                                            " — 다시 짓는다"});
         }
         std::string clash;
         if (KooRemapper::output_guard::findClash({deckPath}, reads, clash)) { w.why = clash; rep.rows.push_back(w); continue; }
