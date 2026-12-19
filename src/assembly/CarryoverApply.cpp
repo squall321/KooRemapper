@@ -2562,7 +2562,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 // 셸 파트의 멤버는 새 겉면(셸 면)에서 tolF · 외딴 멤버는 가장 가까운 새 절점 tolN
                 std::vector<long long> far;
                 std::vector<long long> picked;
-                double maxd = 0;
+                double maxd = 0, maxIso = 0;
+                bool anyIso = false;
                 for (int n : Mp) {
                     Vector3D x;
                     if (!pos(n, x)) { far.push_back(n); continue; }
@@ -2578,14 +2579,14 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                         for (int fi : np.fgrid.near(x, np.tolF)) bd = std::min(bd, rebind::distance(x, np.faces[static_cast<size_t>(fi)].f));
                         if (!(bd <= np.tolF)) far.push_back(n);
                         else maxd = std::max(maxd, bd);
-                    } else {   // 외딴 멤버 — 가장 가까운 새 절점 하나
+                    } else {   // 외딴 멤버 — 가장 가까운 새 절점 하나(거리는 따로 — 보고 isolated_max_mm)
                         long long best = -1;
                         for (int c : np.ngrid.near(x, np.tolN)) {
                             const double d = (np.nxyz[static_cast<size_t>(c)] - x).magnitude();
                             if (d < bd || (d == bd && np.nid[static_cast<size_t>(c)] < best)) { bd = d; best = np.nid[static_cast<size_t>(c)]; }
                         }
                         if (best < 0 || !(bd <= np.tolN)) far.push_back(n);
-                        else { maxd = std::max(maxd, bd); picked.push_back(best); }
+                        else { maxIso = std::max(maxIso, bd); anyIso = true; picked.push_back(best); }
                     }
                 }
                 // 고르기 — 새 조각 절점마다 덮개에서 tolF 안이면 넣는다
@@ -2611,6 +2612,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 en.before += static_cast<long long>(Mp.size());
                 en.after += static_cast<long long>(picked.size());
                 en.maxMm = std::max(en.maxMm, maxd);
+                en.hasIsolatedTol = true;
+                en.isolatedTolMm = np.tolN;
+                if (anyIso) { en.isolatedMaxMm = std::max(en.isolatedMaxMm, maxIso); en.hasIsolated = true; }
                 for (size_t k = 0; k < far.size() && en.refused.size() < 20; ++k) en.refused.push_back(far[k]);
                 if (!far.empty()) {
                     problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 멤버 절점 " + std::to_string(far.size()) + " 개(" + idList(far, 10) +

@@ -254,7 +254,11 @@ struct RebindEntry {
     bool hasId = false;
     long long id = 0;                   // 세트 번호
     long long before = 0, after = 0;    // 옛 멤버 · 참조 수 → 새 멤버 · 참조 수
-    double maxMm = 0, tolMm = 0;        // 옮긴 거리의 최대 · 쓴 허용 거리
+    double maxMm = 0, tolMm = 0;        // 옮긴 거리의 최대 · 쓴 허용 거리(절점 세트 · 절점 줄 묶음은 덮개 거리 — 외딴 멤버는 아래 칸)
+    // 절점 세트 · 절점 줄 묶음의 외딴 멤버(덮개를 못 이룬 옛 멤버 — 가장 가까운 새 절점) — 옮긴 거리의 최대(없으면 null) · 그 허용 거리(새 변 p50 × 배수)
+    //   (검토 Q8 · D14 — 예전엔 외딴 멤버 거리가 max_mm 에 들어 max_mm > tol_mm 로 읽혔다 · 이름은 임시)
+    bool hasIsolated = false, hasIsolatedTol = false;
+    double isolatedMaxMm = 0, isolatedTolMm = 0;
     std::vector<long long> refused;     // 못 이은 옛 번호(세그먼트는 N1) 앞 20
 };
 

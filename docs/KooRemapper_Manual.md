@@ -8046,7 +8046,9 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 옮긴 절점을 그대로 따른다(관문 없음 · 보고의 `with` 에 적는다).
 
 보고 — `policy{rebind · shared_nodes · rebind_tol}` · `rebind[{keyword · line(1-기반 키워드 줄) · file(인클루드면 상대 경로 · 주 덱이면 null) · pid ·
-kind(node · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm · refused(못 이은 옛 번호 앞 20)}]` ·
+kind(node · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm(절점 세트는 덮개 거리) · isolated_max_mm ·
+isolated_tol_mm(절점 세트의 외딴 멤버가 가장 가까운 새 절점으로 옮긴 거리의 최대와 그 허용 거리 p50 × 배수 — 다른 꼴 · 외딴 멤버가 없으면 null · 검토 Q8 · 이름은 임시) ·
+refused(못 이은 옛 번호 앞 20)}]` ·
 `shared[{pid · nodes · with · neighbours · inverted · unchecked · min_ratio}]` · 새 거절 낱말 `rebind_far` · `rebind_unsupported` · `follow_conflict` ·
 `quality_neighbour`(이름 — 12-19 사용자 확인).
 

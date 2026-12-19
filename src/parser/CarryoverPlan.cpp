@@ -1506,7 +1506,8 @@ std::string toJson(const Report& r) {
         o << (k ? ",\n    " : "\n    ") << "{\"keyword\": " << q(e.keyword) << ", \"line\": " << e.line << ", \"file\": "
           << (e.file.empty() ? "null" : q(e.file)) << ", \"pid\": " << e.pid << ", \"kind\": " << q(e.kind) << ", \"id\": "
           << (e.hasId ? std::to_string(e.id) : "null") << ", \"before\": " << e.before << ", \"after\": " << e.after << ", \"max_mm\": "
-          << num(e.maxMm) << ", \"tol_mm\": " << num(e.tolMm) << ", \"refused\": " << intList(e.refused) << "}";
+          << num(e.maxMm) << ", \"tol_mm\": " << num(e.tolMm) << ", \"isolated_max_mm\": " << (e.hasIsolated ? num(e.isolatedMaxMm) : "null")
+          << ", \"isolated_tol_mm\": " << (e.hasIsolatedTol ? num(e.isolatedTolMm) : "null") << ", \"refused\": " << intList(e.refused) << "}";
     }
     o << (r.rebind.empty() ? "]" : "\n  ]") << ",\n";
     o << "  \"shared\": [";

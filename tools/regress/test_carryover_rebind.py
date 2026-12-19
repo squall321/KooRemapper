@@ -642,6 +642,13 @@ def main(binary):
               hs == [ws[0]] and hh == [wh[0]] and ws[1] <= max(0.05, 0.1 * p50s[5]), (hs, ws, hh, wh))
         e = {(x["kind"], x["pid"]): x for x in rep["rebind"]}
         check("H-6 보고 kind — node_set · element", ("node_set", 6) in e and ("node_set", 5) in e and ("element", 5) in e and ("element", 4) in e, sorted(e))
+        # 보고 — 절점 세트의 외딴 멤버 거리는 따로(검토 Q8 · D14 — max_mm 은 덮개 거리라 tol_mm 안 · isolated_tol_mm 은 새 변 p50)
+        byid = {x["id"]: x for x in rep["rebind"] if x["kind"] == "node_set"}
+        e208, e205 = byid.get(208, {}), byid.get(205, {})
+        check("H-13 보고 — 외딴 멤버 세트 208 은 isolated_max_mm(0 < d ≤ isolated_tol_mm = p50) · 덮개 세트 205 는 null · 둘 다 max_mm ≤ tol_mm",
+              e208.get("isolated_max_mm") is not None and 0 < e208["isolated_max_mm"] <= e208["isolated_tol_mm"] and
+              abs(e208["isolated_tol_mm"] - p50s[6]) < 1e-9 and e208["max_mm"] <= e208["tol_mm"] and
+              e205.get("isolated_max_mm", 0) is None and e205.get("max_mm", 1) <= e205.get("tol_mm", 0), (e208, e205))
         d = stage("k2_farnodes")
         far_ns = sorted({n for e in moved for n in uniq(de[e][1][:4])})
         append_cards(d, add + ["*SET_NODE_LIST", i10(210)] + ["".join(i10(v) for v in far_ns[k:k + 8]) for k in range(0, len(far_ns), 8)])
