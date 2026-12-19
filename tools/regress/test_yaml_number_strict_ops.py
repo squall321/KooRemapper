@@ -162,7 +162,8 @@ def all_cases():
         for k, kind in pairs(ks):
             v = bad_value(kind)
             y = "output: o\nmodel_type: stacked\n" + ("%s: %s\n" % (k, v) if not sec else "%s:\n  %s: %s\n" % (sec, k, v))
-            out.append(("battery · " + (sec + "." if sec else "") + k, "battery", y, k, kind, "std", {}))
+            # contact.depth 는 이미 엄격한 칸 — 제 글 「contact.depth 는 정수 0 이상이다」(2026-11-22 · 3차 6판)
+            out.append(("battery · " + (sec + "." if sec else "") + k, "battery", y, k, kind, "bd" if k == "depth" else "std", {}))
     for mat, ks in BAT_MAT:
         for k in ks.split():
             y = "output: o\nmodel_type: stacked\nmaterials:\n  %s:\n    %s: 1,5\n" % (mat, k)
@@ -233,6 +234,8 @@ def run(binary, root, cmd, yaml, extra=None):
 def msg_ok(form, key, kind, out):
     if form == "cg":
         return ("'%s' 값을 수로 읽을 수 없습니다" % key) in out or ("'target_pids' 원소가 정수가 아닙니다" in out and key == "target_pids")
+    if form == "bd":
+        return "contact.depth" in out and "0 이상" in out
     if form == "af":
         return ("%s 를 읽을 수 없다" % key) in out or ("%s 을 읽을 수 없다" % key) in out or ("%s 을 수로 읽지 못했다" % key) in out or \
                ("%s 를 수로 읽지 못했다" % key) in out

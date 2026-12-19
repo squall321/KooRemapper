@@ -462,7 +462,17 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
             // 예전엔 -1 은 조용한 no-op, 13/99 는 stab_resolveLevel 에서 12 로 클램프됐다.
             // 0 은 문서(examples/explicit/full_manual.yaml)에 적힌 수동 모드 —
             // 레벨 기본값을 얹지 않고 여기 적은 값만 쓴다.
-            const int lv = KooRemapper::yamlInt("level", val);   // 값 전체가 정수(「5,0」 · 「1.5」 도 rc 1 — 예전 std::stoi 는 앞머리 5 · 1 을 받았다)
+            // 값 전체가 정수(「5,0」 · 「1.5」 도 rc 1 — 예전 std::stoi 는 앞머리 5 · 1 을 받았다). 글은 수 칸 한 규칙에 범위 안내를 붙인다
+            int lv = 0;
+            {
+                bool ok = false;
+                const long long n = KooRemapper::yamlIntegerValue(KooRemapper::yamlDecodeQuotedScalar(val), ok);
+                if (!ok || n < INT_MIN || n > INT_MAX) {
+                    console.error("[stabilize] level 를 수로 읽지 못했다 — '" + val + "'(정수 0~12 — 0 = 수동)");
+                    return 1;
+                }
+                lv = static_cast<int>(n);
+            }
             if (lv < 0 || lv > 12) {
                 console.error("stabilize: level must be 0~12, 0 = manual (got " +
                               std::to_string(lv) + ")");

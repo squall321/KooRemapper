@@ -689,7 +689,8 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   applyfold(묶음 파일)의 수 칸 390 자리(키 · 구역마다 — 회귀 S 와 같은 셈)입니다. 글은 `[<op>] <키> 를 수로 읽지 못했다 — '<값>'(…)` 와 **종료 코드 1** · 산출 없음입니다
   (squeeze · generate-var 는 `[ERROR] Failed to read config: …`). cnrb2spring(`'<키>' 값을 수로 읽을 수 없습니다`)과 applyfold 묶음 파일
   (`<파일>:<줄> <키> 을 수로 읽지 못했다` · `parts 를 읽을 수 없다`)은 제 글 그대로이고 받는 값만 같은 규칙입니다 — cnrb2spring 은 예전부터 값
-  전체를 읽었지만 inf · nan · int 범위 밖(`99999999999`)을 받았고 이제는 받지 않습니다.
+  전체를 읽었지만 inf · nan · int 범위 밖(`99999999999`)을 받았고 이제는 받지 않습니다. 이미 엄격했던 battery `contact.depth`(정수 0 이상 —
+  `contact.depth 는 정수 0 이상이다`)는 제 규칙 그대로이고, stabilize `level` 의 글에는 범위 안내(`정수 0~12 — 0 = 수동`)가 붙습니다.
   - 예전엔 칸마다 `try { std::stoi · std::stod } catch(...) {}` · `atof` · `atoi` 가 앞머리 수만 읽거나(`1,5` → 1 · 정수 칸 `1.5` → 1) 못 읽은 값을
     기본값으로 떨어뜨렸고(종료 코드 0 — `database` 의 `extent` · `relax` · `implicit` · `hfdamp` · `cnrb2solid` · squeeze 설정은 둘레의 말없는
     `catch(...)` 가 통째로 삼켰다), 감싸는 catch 없이 수가 아니면 「Unhandled error: stoi」 로 끝나는 리더(meshfix · tetremesh · modal)도 있었습니다. PID

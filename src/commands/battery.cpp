@@ -257,7 +257,12 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "sofscl_power") cfg.contact.sofscl_pow  = KooRemapper::yamlReal("sofscl_power", val);
             else if (key == "sst_external") cfg.contact.sst_ext     = KooRemapper::yamlReal("sst_external", val);
             else if (key == "sst_self")     cfg.contact.sst_self    = KooRemapper::yamlReal("sst_self", val);
-            else if (key == "depth")        { cfg.contact.depth = KooRemapper::yamlInt("depth", val); cfg.contact.depthText = val; }
+            else if (key == "depth") {   // 이미 엄격한 칸 — 정수 0 이상만(아래 depthText 판정 · 제 글 「contact.depth 는 정수 0 이상이다」) — 여기선 던지지 않는다
+                bool ok = false;
+                const long long n = KooRemapper::yamlIntegerValue(val, ok);
+                cfg.contact.depth = (ok && n >= INT_MIN && n <= INT_MAX) ? static_cast<int>(n) : 0;
+                cfg.contact.depthText = val;
+            }
         }
         else if (section == "materials" && indent == 2) {
             subsect = key;  // al_cc / nmc_cathode / graphite_anode / etc.
