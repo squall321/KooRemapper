@@ -130,8 +130,9 @@ def main():
               "없는 키=%r" % [k for k in OLD_PART_KEYS if k not in p])
         check("A-3 새 키 7개가 있다", all(k in p for k in NEW_PART_KEYS),
               "없는 키=%r" % [k for k in NEW_PART_KEYS if k not in p])
-        check("A-4 최상위는 4키 그대로(새 키를 위에 넣지 않았다)",
-              set(d) == {"model", "conventions", "parts", "connectivity"}, sorted(d))
+        # 2026-12-19 — 레시피 덱 반쪽 `recipe` 하나만 맨 위에 더했다(DF-RL3 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」 · 칸 이름 recipe)
+        check("A-4 최상위는 4키 + recipe(그 밖의 새 키를 위에 넣지 않았다)",
+              set(d) == {"model", "conventions", "parts", "connectivity", "recipe"}, sorted(d))
     else:
         check("A 산출물", False)
 
