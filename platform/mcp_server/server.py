@@ -310,6 +310,8 @@ _CORE_SESSION_FIELDS = {
     "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
+    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)}, "
+                    "아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
     "file_count": "파일 수 — 목록 · 상세에서만 채운다(만들기 · 고치기 응답은 null).",
@@ -320,7 +322,7 @@ _CORE_FILE_FIELDS = {
     "id": "세션 파일 id — inspect_file · download_result · save_result_to_path · delete_file 의 file_id.",
     "session_id": "세션 id.",
     "filename": "세션 안 파일 이름(하위 경로 포함 — 예 sub/part.k).",
-    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것).",
+    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것) · carryover(파생 세션의 이월 묶음 · 옛 덱 — 입력 덱으로 세지 않는다).",
     "origin_job_id": "만든 잡 id(올린 파일은 null).",
     "size_bytes": "크기(바이트).",
     "sha256": "내용 지문(16진 64자).",
@@ -5552,8 +5554,9 @@ async def auto_changes(
 
     돌려주는 것 — items[] · next_since · complete. 항목마다 subject{project: 세션의 허브 과제명 | null, revision: 개발 단계 | null, refs:
     {dynaforge: 세션 id}} · links{step_forge?} · inputs[세션 입력 파일 — kind(deck · file) · ref(파일 id) · sha256 · at] ·
-    ready{deck_ready: 낼 덱이 정확히 하나} · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 · 단계는 update_session 의 task_key ·
-    dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
+    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼으면 false · 그 밖은 늘 true)} ·
+    lineage{derived_from, state(final · draft), plan_key}(이월 파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
+    단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 
     한도 — 한 쪽은 limit(1~500 · 기본 200) 세션. complete 가 false 면 같은 next_since 로 다시 부른다. 게이트웨이 서비스 계정(설정)으로
     부르면 모든 세션, 그 밖은 볼 수 있는 세션만. 실패는 isError 와 {error, detail} JSON(틀린 커서는 bad_cursor). 읽기만 한다."""

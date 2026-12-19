@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -256,6 +256,81 @@ async def rename_session_part(
     return ok({"session_id": session_id, "file_id": f.id, "part_id": part_id, "title": body.title, "old_title": info["old_title"],
                "line_no": info["line_no"], "sha256": f.sha256, "part_titles": part_line, "reinspected": redone,
                "environment": settings.environment}, message=msg)
+
+
+# ── 파생 · 계보(DF-RL1 · DF-RL7) ─────────────────────────────────────────
+def _derive_fail(e):
+    return fail(f"{e.error}: {e.detail}", status_code=e.status, data={"error": e.error, "detail": e.detail, **e.extra})
+
+
+@router.post(
+    "/sessions/{session_id}/derive",
+    dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
+)
+async def derive_session(
+    session_id: str,
+    plan: UploadFile = File(..., description="StepForge 이월 계획 plan.json"),
+    files: list[UploadFile] | None = File(None, description="계획 files 표의 동반 파일(field_<PID>.bin · fragment_<PID>.k · section_<PID>.k) — 이름 그대로"),
+    linked_cad: str | None = Form(None, max_length=400, description='JSON 글 {"project_id", "revision"} — 비우면 계획의 cad.new.project_id'),
+    dev_rev: str | None = Form(None, min_length=1, max_length=8, description="개발 단계 — 비우면 앞 세션 것"),
+    name: str | None = Form(None, min_length=1, max_length=255, description="새 세션 이름 — 비우면 「앞 세션 이름 (plan_key)」"),
+    rebind: str | None = Form(None, pattern="^(refuse|geometric)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
+    rebind_tol: float | None = Form(None, gt=0, description="적용 옵션 — 그대로 넘긴다"),
+    shared_nodes: str | None = Form(None, pattern="^(refuse|follow)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """이월 계획 묶음으로 앞 세션에서 새 세션을 짓고 적용 잡을 건다(포털 이월 계약 v1.7 §5 단계 4 · 5 · 사용자 결정 12-12 DF-RL 1 · 6).
+
+    multipart 한 요청 — plan.json 과 동반 파일. 묶음은 새 세션의 `carryover/<plan_key>/`(종류 carryover — 입력 덱으로 세지 않는다)에 흘려
+    쓰고 계획의 files 표(sha256 · bytes)로 대조한다. 앞 세션 입력 파일에서 계획 deck.sha256 인 덱을 찾아 새 세션에 복사하고(종류 carryover)
+    그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다. 주인 · 보이기 · task_key 는 앞 세션 것,
+    dev_rev 는 준 값 또는 앞 세션 것. 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 새로 짓지 않고 그 세션을 돌려준다(created false).
+    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인 · 서비스 계정만."""
+    from pydantic import ValidationError
+
+    from app.modules.sessions import derive as D
+    from app.modules.sessions.schemas import LinkedCad
+    cad = None
+    if linked_cad is not None and linked_cad.strip():
+        try:
+            cad = LinkedCad.model_validate_json(linked_cad).model_dump()
+        except ValidationError as exc:
+            return fail(f"bad_linked_cad: linked_cad 는 JSON 글 {{\"project_id\", \"revision\"}} 입니다({exc.error_count()} 곳 틀림)",
+                        status_code=422, data={"error": "bad_linked_cad"})
+    if dev_rev is not None:
+        dev_rev = dev_rev.strip()
+        try:
+            parse_stage(dev_rev)
+        except DataHubError as exc:
+            return fail(f"bad_dev_rev: {exc}", status_code=status.HTTP_400_BAD_REQUEST, data={"error": "bad_dev_rev"})
+    parts = [D.Part(f.filename or "", f.size, f.file) for f in (files or [])]
+    try:
+        got = await D.derive(db, user, session_id, D.Part(plan.filename or D.PLAN_NAME, plan.size, plan.file), parts,
+                             linked_cad=cad, dev_rev=dev_rev, name=name,
+                             options={"rebind": rebind, "rebind_tol": rebind_tol, "shared_nodes": shared_nodes})
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    msg = (f"파생 세션 {got['session_id']} 을 지었습니다 — 적용 잡 {got['job_id']}" if got["created"]
+           else f"같은 열쇠의 파생 세션 {got['session_id']} 이 이미 있습니다(새로 짓지 않음)")
+    return ok(got, message=msg, status_code=201 if got["created"] else 200)
+
+
+@router.get("/sessions/{session_id}/lineage")
+async def session_lineage(
+    session_id: str,
+    view: str = Query("summary", pattern="^(summary|refusals|children)$",
+                      description="summary 계보 · 적용 요약(1,500 자 안) · refusals 거절 줄 쪽 · children 이 세션의 파생 쪽"),
+    cursor: str | None = Query(None, max_length=200, description="refusals · children 쪽 — 앞 응답의 next_cursor 그대로"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """세션의 계보 — 앞 세션(가까운 것부터 다섯) · 파생 수 · 계보의 머리 · 적용 잡 상태 · 적용 요약 또는 쪽 보기(DF-RL1 · DF-RL7)."""
+    from app.modules.sessions import derive as D
+    try:
+        return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
+    except D.DeriveError as e:
+        return _derive_fail(e)
 
 
 @router.delete("/sessions/{session_id}")

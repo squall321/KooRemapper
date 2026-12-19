@@ -1,0 +1,397 @@
+# 이월 파생 연산(DF-RL1)과 계보 · 요약 · 거절 쪽(DF-RL7) — 예제 묶음으로 새 세션 · 적용 잡 · 입력 덱 · auto_changes · 같은 열쇠 · 상한 · 권한
+"""계획 docs/01-plan/features/cad-revision-loop-1212.plan.md §3 K1 · K5 · 사용자 결정 12-12 DF-RL 1 · 6 · 8(고른 문장이 규격).
+
+예제 묶음은 저장소 `examples/apply_carryover_plan`(StepForge 진리값 판 — 판 1 · keep 2 · morph 1 · transform 1 · remesh 3 · delete 1 · 새 파트 1).
+적용 잡은 실제 바이너리(KOORM_KOOREMAPPER_BIN)로 `_execute` 를 직접 돌린다. 공유 시험 DB 라 이 시험이 만든 행만 보고 치운다.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import shutil
+import sys
+import uuid
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import httpx
+import pytest
+from sqlalchemy import delete, select
+
+from app.config import settings
+from app.database import SessionLocal
+from app.models import Job, Session, SessionFile, User
+from app.modules.auto import services as auto
+from app.modules.sessions import derive as D
+from app.shared import security, storage
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+EX = Path(__file__).resolve().parents[3] / "examples" / "apply_carryover_plan"
+COMPANIONS = ("field_2.bin", "fragment_4.k", "fragment_5.k", "fragment_6.k")
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+async def _user(db, email=None) -> User:
+    u = User(email=email or f"dv_{uuid.uuid4().hex}@kooremapper.test", password_hash=security.hash_password("x"), is_active=True)
+    db.add(u)
+    await db.commit()
+    await db.refresh(u)
+    return u
+
+
+async def _prior(db, u: User, files=None, **kw) -> Session:
+    sid = uuid.uuid4().hex[:26]
+    s = Session(id=sid, user_id=u.id, name=f"dv-{sid[:6]}", storage_path=storage.session_rel_dir(u.id, sid),
+                visibility=kw.pop("visibility", "department"), task_key=kw.pop("task_key", "과제-dv"),
+                dev_rev=kw.pop("dev_rev", "dv1"), linked_cad=kw.pop("linked_cad", {"project_id": "old-proj", "revision": "r1"}), **kw)
+    db.add(s)
+    await db.flush()
+    for name, body in (files if files is not None else [("deck.k", (EX / "deck.k").read_bytes())]):
+        rel = f"{s.storage_path}/{name}"
+        p = storage.abs_path(rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(body)
+        db.add(SessionFile(session_id=sid, filename=name, rel_path=rel, kind="input", size_bytes=len(body), sha256=_sha(body)))
+    await db.commit()
+    return s
+
+
+async def _drop(users):
+    async with SessionLocal() as db:
+        for u in users:
+            sids = (await db.execute(select(Session.id).where(Session.user_id == u.id))).scalars().all()
+            await db.execute(delete(Job).where(Job.session_id.in_(sids)))
+            await db.execute(delete(SessionFile).where(SessionFile.session_id.in_(sids)))
+            await db.execute(delete(Session).where(Session.user_id == u.id))
+            await db.execute(delete(User).where(User.id == u.id))
+            for sid in sids:
+                shutil.rmtree(storage.session_abs_dir(u.id, sid), ignore_errors=True)
+        await db.commit()
+
+
+def _bundle(plan: bytes | None = None, files=None):
+    plan = plan if plan is not None else (EX / "plan.json").read_bytes()
+    parts = [("plan", ("plan.json", plan, "application/json"))]
+    for name in (files if files is not None else COMPANIONS):
+        body = name[1] if isinstance(name, tuple) else (EX / name).read_bytes()
+        parts.append(("files", (name[0] if isinstance(name, tuple) else name, body, "application/octet-stream")))
+    return parts
+
+
+async def _call(u, method, url, **kw):
+    from app.main import create_app
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
+                                 base_url="http://t") as c:
+        return await c.request(method, f"/api/v1{url}", headers={"authorization": f"Bearer {security.create_access_token(u.id)}"}, **kw)
+
+
+async def _derive(u, sid, data=None, **kw):
+    return await _call(u, "POST", f"/sessions/{sid}/derive", files=kw.pop("files", None) or _bundle(), data=data or {})
+
+
+async def _files(db, sid) -> dict[str, SessionFile]:
+    return {f.filename: f for f in (await db.execute(select(SessionFile).where(SessionFile.session_id == sid))).scalars()}
+
+
+async def _run_job(job_id: str):
+    from app.worker.runner_loop import _execute
+    await _execute(job_id)
+
+
+# ── K1 — 예제 묶음으로 새 세션 ───────────────────────────────────────────────
+
+async def test_k1_derive_builds_a_new_session_applies_the_plan_and_shows_in_auto_changes(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        before = {k: (f.sha256, f.kind) for k, f in (await _files(db, prior.id)).items()}
+        plan_bytes = (EX / "plan.json").read_bytes()
+        pk = _sha(plan_bytes)[:12]
+        r = await _derive(u, prior.id)
+        assert r.status_code == 201, r.text
+        got = r.json()["data"]
+        assert got["created"] is True and got["plan_key"] == pk and got["state"] == "final" and got["job_state"] == "queued", got
+        new = await db.get(Session, got["session_id"])
+        await db.refresh(new)
+        plan = json.loads(plan_bytes)
+        # 주인 · 보이기 · task_key 는 앞 세션 · dev_rev 는 앞 세션(준 값 없음) · linked_cad 는 계획의 새 판
+        assert (new.user_id, new.visibility, new.task_key, new.dev_rev) == (u.id, "department", "과제-dv", "dv1")
+        assert new.linked_cad == {"project_id": plan["cad"]["new"]["project_id"], "revision": None}
+        d = new.derived_from
+        assert d["session_id"] == prior.id and d["plan_key"] == pk and d["state"] == "final" and d["by"] == u.email
+        assert d["step_forge_project"] == plan["cad"]["new"]["project_id"] and d["at"].endswith("Z")
+        fs = await _files(db, new.id)
+        want = {"deck.k", f"carryover/{pk}/plan.json", *(f"carryover/{pk}/{n}" for n in COMPANIONS)}
+        assert set(fs) == want and {f.kind for f in fs.values()} == {"carryover"}, {k: f.kind for k, f in fs.items()}
+        for n in COMPANIONS:
+            assert fs[f"carryover/{pk}/{n}"].sha256 == plan["files"][n]["sha256"]
+        assert fs["deck.k"].sha256 == plan["deck"]["sha256"]
+        # 잡 전 — 입력 덱이 없다(옛 덱이 자동 규칙에 잡히지 않는다)
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == new.id]
+        assert len(items) == 1 and items[0]["inputs"] == [] and items[0]["ready"] == {"deck_ready": False, "final": True}
+        assert items[0]["lineage"] == {"derived_from": prior.id, "state": "final", "plan_key": pk}
+        # 적용 잡 — 실제 바이너리
+        await _run_job(got["job_id"])
+        async with SessionLocal() as db2:
+            job = await db2.get(Job, got["job_id"])
+            assert job.status == "succeeded", job.error_summary
+            assert job.args["model"] == "deck.k" and job.args["plan"] == f"carryover/{pk}/plan.json"
+            fs = await _files(db2, new.id)
+            out = fs[job.args["output"]]
+            assert out.kind == "input" and out.sha256 == "6eb9221d5965dfb6949d688fbfd850568c32128cc646e2b7732b04c490c84282"
+            assert fs[job.args["report"]].kind == "output" and fs["deck.k"].kind == "carryover"
+            items = [i for i in (await auto.changes(db2, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == new.id]
+            assert items[0]["ready"]["deck_ready"] is True and [x["name"] for x in items[0]["inputs"]] == [job.args["output"]]
+            # 앞 세션은 그대로
+            assert {k: (f.sha256, f.kind) for k, f in (await _files(db2, prior.id)).items()} == before
+            assert (await db2.get(Session, prior.id)).derived_from is None
+        # 같은 열쇠 — 그 세션
+        r2 = await _derive(u, prior.id, data={"name": "다른 이름", "dev_rev": "dv2"})
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["data"] == {**got, "created": False, "job_state": "done"}
+        async with SessionLocal() as db3:
+            n = (await db3.execute(select(Session).where(Session.derived_from["session_id"].astext == prior.id))).scalars().all()
+            assert len(n) == 1
+        # 계보 — 파생 세션 쪽(요약) · 앞 세션 쪽(파생 목록 · 머리)
+        r = await _call(u, "GET", f"/sessions/{new.id}/lineage")
+        lin = r.json()["data"]
+        assert lin["derived_from"]["session_id"] == prior.id and lin["head_session_id"] == new.id
+        assert lin["job"]["state"] == "done" and lin["ancestors"] == [{"session_id": prior.id, "plan_key": None, "state": None}]
+        sm = lin["summary"]
+        assert sm["ok"] is True and sm["output_written"] is True and sm["refusals"] == {} and sm["truncated"] is False
+        assert sm["counts"] == {"keep": 2, "morph": 1, "transform": 1, "remesh": 3, "delete": 1, "add": 1}, sm["counts"]
+        assert D.text_len(lin) <= D.SUMMARY_MAX, D.text_len(lin)
+        r = await _call(u, "GET", f"/sessions/{prior.id}/lineage", params={"view": "children"})
+        kids = r.json()["data"]["children"]
+        assert kids["total"] == 1 and kids["items"][0]["session_id"] == new.id and kids["items"][0]["head"] is True
+        assert kids["items"][0]["job_state"] == "done" and kids["next_cursor"] is None
+    finally:
+        await _drop([u])
+
+
+async def test_derived_session_reads_in_get_session_and_dev_rev_linked_cad_name_given(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        r = await _derive(u, prior.id, data={"dev_rev": "dv2", "name": "새 판 모델",
+                                             "linked_cad": json.dumps({"project_id": "p-new", "revision": "r2"})})
+        assert r.status_code == 201, r.text
+        sid = r.json()["data"]["session_id"]
+        g = (await _call(u, "GET", f"/sessions/{sid}")).json()["data"]
+        assert g["name"] == "새 판 모델" and g["dev_rev"] == "dv2" and g["linked_cad"] == {"project_id": "p-new", "revision": "r2"}
+        assert g["derived_from"]["session_id"] == prior.id
+        bad = await _derive(u, prior.id, data={"linked_cad": "{\"project\": 1}"})
+        assert bad.status_code == 422 and bad.json()["data"]["error"] == "bad_linked_cad"
+        bad = await _derive(u, prior.id, data={"dev_rev": "DV9"})
+        assert bad.status_code == 400 and bad.json()["data"]["error"] == "bad_dev_rev"
+    finally:
+        await _drop([u])
+
+
+# ── 묶음 대조 · 상한 ──────────────────────────────────────────────────────
+
+async def test_bundle_must_match_the_plan_files_table_and_nothing_is_left_behind(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        d = storage.session_abs_dir(u.id, "x").parent
+        before = {p.name for p in d.iterdir()} if d.exists() else set()
+        tampered = bytearray((EX / "fragment_5.k").read_bytes())
+        tampered[-2] = ord("9") if tampered[-2] != ord("9") else ord("8")
+        cases = {
+            "missing": _bundle(files=COMPANIONS[:-1]),
+            "extra": _bundle(files=[*COMPANIONS, ("notes.txt", b"x")]),
+            "sha256": _bundle(files=[*COMPANIONS[:2], ("fragment_5.k", bytes(tampered)), COMPANIONS[3]]),
+            "bytes": _bundle(files=[*COMPANIONS[:2], ("fragment_5.k", bytes(tampered) + b"\n"), COMPANIONS[3]]),
+            "duplicate": _bundle(files=[*COMPANIONS, COMPANIONS[0]]),
+            "bad_name": _bundle(files=[*COMPANIONS, ("../evil.k", b"x")]),
+        }
+        for why, files in cases.items():
+            r = await _derive(u, prior.id, files=files)
+            assert r.status_code == 400, (why, r.text)
+            body = r.json()["data"]
+            assert body["error"] == "bundle_mismatch" and why in {x["why"] for x in body["files"]}, (why, body)
+        r = await _derive(u, prior.id, files=_bundle(plan=b"[1, 2]"))
+        assert r.status_code == 400 and r.json()["data"]["error"] == "plan_unreadable"
+        r = await _derive(u, prior.id, files=_bundle(plan=b"{not json"))
+        assert r.status_code == 400 and r.json()["data"]["error"] == "plan_unreadable"
+        after = {p.name for p in d.iterdir()} if d.exists() else set()
+        assert after == before, f"거절된 파생이 폴더를 남겼다: {sorted(after - before)}"
+        assert (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == prior.id))).first() is None
+    finally:
+        await _drop([u])
+
+
+async def test_too_large_is_413_with_the_list_of_files(db, monkeypatch):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        monkeypatch.setattr(settings, "max_upload_mb", 0)       # 파일마다 0 MB — 모두 넘는다
+        r = await _derive(u, prior.id)
+        assert r.status_code == 413, r.text
+        body = r.json()["data"]
+        assert body["error"] == "too_large" and {x["name"] for x in body["files"]} == {"plan.json", *COMPANIONS}
+        monkeypatch.setattr(settings, "max_upload_mb", 512)
+        monkeypatch.setattr(D, "BUNDLE_MAX_BYTES", 100_000)     # 묶음 합(약 208 KB)만 넘는다
+        r = await _derive(u, prior.id)
+        assert r.status_code == 413 and r.json()["data"]["files"] == [] and r.json()["data"]["total_bytes"] > 100_000
+    finally:
+        await _drop([u])
+
+
+# ── 앞 세션 · 권한 · 초안 · 인클루드 · 옵션 ─────────────────────────────────────
+
+async def test_deck_must_be_in_the_prior_session_and_only_owner_or_service_may_derive(db, monkeypatch):
+    u = await _user(db)
+    other = await _user(db)
+    svc_user = await _user(db)
+    try:
+        empty = await _prior(db, u, files=[("other.k", b"*KEYWORD\n*END\n")])
+        r = await _derive(u, empty.id)
+        assert r.status_code == 409 and r.json()["data"]["error"] == "deck_not_found", r.text
+        prior = await _prior(db, u, visibility="company")
+        r = await _derive(other, prior.id)                     # 보여도 남은 못 짓는다
+        assert r.status_code == 404 and r.json()["data"]["error"] == "not_found"
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        r = await _derive(svc_user, prior.id)
+        assert r.status_code == 201, r.text
+        new = await db.get(Session, r.json()["data"]["session_id"])
+        await db.refresh(new)
+        assert new.user_id == u.id and new.derived_from["by"] == svc_user.email
+        job = await db.get(Job, r.json()["data"]["job_id"])
+        assert job.user_id == u.id
+    finally:
+        await _drop([u, other, svc_user])
+
+
+async def test_a_plan_with_review_rows_makes_a_draft_and_auto_changes_says_not_final(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        plan = json.loads((EX / "plan.json").read_bytes())
+        plan["parts"][0]["action"] = "review"
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 201 and r.json()["data"]["state"] == "draft", r.text
+        sid = r.json()["data"]["session_id"]
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == sid]
+        assert items[0]["ready"]["final"] is False and items[0]["lineage"]["state"] == "draft"
+        # 파생 아닌 세션은 늘 final(칸을 비우지 않는다)
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == prior.id]
+        assert items[0]["ready"]["final"] is True and "lineage" not in items[0]
+    finally:
+        await _drop([u])
+
+
+async def test_an_include_deck_waits_for_the_flatten_step(db):
+    u = await _user(db)
+    try:
+        deck = (EX / "deck.k").read_bytes()
+        prior = await _prior(db, u, files=[("deck.k", deck), ("inc/a.k", b"*KEYWORD\n*END\n")])
+        plan = json.loads((EX / "plan.json").read_bytes())
+        plan["deck"]["includes"] = [{"relpath": "inc/a.k", "sha256": _sha(b"*KEYWORD\n*END\n")}]
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 422 and r.json()["data"]["error"] == "include_flatten_pending", r.text
+        plan["deck"]["includes"] = [{"relpath": "inc/a.k", "sha256": "0" * 64}]
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 409 and r.json()["data"]["includes"] == [{"relpath": "inc/a.k", "why": "sha256"}], r.text
+    finally:
+        await _drop([u])
+
+
+async def test_options_are_passed_through_and_are_part_of_the_key(db, monkeypatch):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        # 지금 카탈로그는 옵션 칸을 모른다 — 잡 인자 검증이 거절한다(RB 갈래가 칸을 더하면 그대로 넘어간다)
+        r = await _derive(u, prior.id, data={"rebind": "geometric"})
+        assert r.status_code == 422 and r.json()["data"]["error"] == "bad_args", r.text
+        monkeypatch.setattr(D.catalog, "validate_args", lambda op, args: [])
+        r1 = await _derive(u, prior.id, data={"rebind": "geometric", "rebind_tol": "0.5", "shared_nodes": "follow"})
+        assert r1.status_code == 201, r1.text
+        job = await db.get(Job, r1.json()["data"]["job_id"])
+        assert {k: job.args[k] for k in ("rebind", "rebind_tol", "shared_nodes")} == {"rebind": "geometric", "rebind_tol": 0.5,
+                                                                                    "shared_nodes": "follow"}
+        r2 = await _derive(u, prior.id)                         # 옵션이 다르면 다른 열쇠
+        assert r2.status_code == 201 and r2.json()["data"]["session_id"] != r1.json()["data"]["session_id"]
+        r3 = await _derive(u, prior.id, data={"rebind": "refuse"})    # 안 준 것 = 기본값 — 같은 열쇠
+        assert r3.status_code == 200 and r3.json()["data"]["session_id"] == r2.json()["data"]["session_id"]
+        bad = await _derive(u, prior.id, data={"rebind": "loose"})
+        assert bad.status_code == 422
+    finally:
+        await _drop([u])
+
+
+async def test_a_refused_apply_keeps_the_session_reports_folded_refusals_and_is_not_the_head(db):
+    """적용이 거절(rc 1)된 파생은 남고(앞 세션 그대로) 잡 상태 failed · 요약의 거절 접기 · 쪽 보기가 실제 보고에서 나오며, 계보의 머리는
+    적용이 끝난 앞 final 파생이다(결정 6 「가장 늦은 final」 — 적용이 끝나지 않은 세션은 다음 판의 원천이 될 수 없다)."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        good = (await _derive(u, prior.id)).json()["data"]
+        await _run_job(good["job_id"])
+        plan = json.loads((EX / "plan.json").read_bytes())
+        plan["unit"] = "m-kg-s"                                  # 바이너리가 거절하는 단위(plan_schema)
+        bad = (await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))).json()["data"]
+        assert bad["created"] is True and bad["session_id"] != good["session_id"]
+        await _run_job(bad["job_id"])
+        lin = (await _call(u, "GET", f"/sessions/{bad['session_id']}/lineage")).json()["data"]
+        assert lin["job"]["state"] == "failed" and lin["job"]["detail"], lin["job"]
+        assert lin["head_session_id"] == good["session_id"], lin
+        sm = lin["summary"]
+        assert sm["ok"] is False and sm["output_written"] is False and sm["refusals"], sm
+        assert D.text_len(lin) <= D.SUMMARY_MAX, D.text_len(lin)
+        page = (await _call(u, "GET", f"/sessions/{bad['session_id']}/lineage", params={"view": "refusals"})).json()["data"]["refusals"]
+        assert page["total"] == sum(v["count"] for v in sm["refusals"].values()) and page["items"][0]["kind"] in sm["refusals"]
+        kids = (await _call(u, "GET", f"/sessions/{prior.id}/lineage", params={"view": "children"})).json()["data"]["children"]
+        assert {k["session_id"]: k["head"] for k in kids["items"]} == {good["session_id"]: True, bad["session_id"]: False}
+        async with SessionLocal() as db2:
+            fs = await _files(db2, bad["session_id"])
+            assert "input" not in {f.kind for f in fs.values()}, {k: f.kind for k, f in fs.items()}
+    finally:
+        await _drop([u])
+
+
+# ── K5 — 요약 글자 · 거절 쪽 보기 ────────────────────────────────────────────
+
+def _report(n_problems: int, kinds: int, detail_len: int = 160) -> dict:
+    probs = [{"pid": 100 + i % 37, "kind": f"kind_{i % kinds:02d}_node_ref", "detail": "가" * detail_len} for i in range(n_problems)]
+    return {"format": "dynaforge-carryover-apply", "version": 1, "ok": False, "output_written": False,
+            "plan": {"sha256": "a" * 64}, "deck": {"sha256_in": "b" * 64, "sha256_out": None, "includes": None},
+            "problems": probs, "warnings": [{"pid": 3, "kind": "transform_axes", "detail": "x"}],
+            "shift": None, "parts": [], "added": [], "touches_changed": []}
+
+
+async def test_k5_summary_keeps_1500_characters_and_folds_refusals_by_word():
+    plan = json.loads((EX / "plan.json").read_bytes())
+    for n, kinds in ((0, 1), (5, 5), (200, 12), (2000, 53)):
+        s = D.summarize(_report(n, kinds) if n else {**_report(0, 1), "ok": True, "output_written": True}, plan, plan_key="60cb4f248a45")
+        assert D.text_len(s) <= D.SUMMARY_MAX, (n, kinds, D.text_len(s))
+        total = sum(v["count"] for v in s["refusals"].values())
+        if n and not s["truncated"]:
+            assert total == n
+        for v in s["refusals"].values():
+            assert len(v["pids"]) <= 5 and v["pids"] == sorted(set(v["pids"]), key=v["pids"].index)
+    big = D.summarize(_report(2000, 53), plan, plan_key="60cb4f248a45")
+    assert big["truncated"] is True and big["refusals"], "53 낱말은 1,500 자에 다 안 든다 — 잘랐다고 말해야 한다"
+
+
+async def test_refusal_page_is_20_lines_of_120_characters_with_a_cursor():
+    rep = _report(45, 3)
+    seen, cur, pages = [], None, 0
+    while True:
+        p = D.refusal_page(rep, cur)
+        assert len(p["items"]) <= 20 and all(len(i["text"]) <= 120 for i in p["items"]) and p["total"] == 45
+        seen += p["items"]
+        cur, pages = p["next_cursor"], pages + 1
+        if cur is None:
+            break
+    assert pages == 3 and len(seen) == 45 and seen[0]["text"].endswith("…")
+    with pytest.raises(D.DeriveError):
+        D.refusal_page(rep, "not-a-cursor")

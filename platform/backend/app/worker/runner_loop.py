@@ -909,6 +909,10 @@ async def _execute(job_id: str) -> None:
             job.error_summary = f"exit {exit_code}: {tail}".strip()
         await db.commit()
         logger.info("job %s %s (exit=%s, %d outputs)", job_id, job.status, exit_code, len(output_ids))
+        if job.operation == "apply_carryover_plan":
+            # 파생 세션(DF-RL1)이면 적용 산출 덱을 입력으로 올린다 — 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)
+            from app.modules.sessions import derive
+            await derive.after_job(db, job_id)
 
 
 # ★바이너리가 남긴 임시 파일 치우기(2026-11-22 · 미룬 결함 3차 4판 L-13) — 취소 · 시간 초과(SIGKILL)된 잡은 `*.kr_tmp_*`(반쯤 쓴 산출 ·

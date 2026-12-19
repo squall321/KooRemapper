@@ -4,6 +4,7 @@ export const JOB_STATUS_LABEL: Record<string, string> = {
 }
 export const FILE_KIND_LABEL: Record<string, string> = {
   input: '올린 파일', output: '산출', generated: '생성', report: '리포트', media: '결과 그림', scenario: '시뮬 조건',
+  carryover: '이월 묶음',
 }
 export const INVOCATION_LABEL: Record<string, string> = {
   positional: '인자 칸', yaml: 'YAML 설정', external: '외부 클러스터',
