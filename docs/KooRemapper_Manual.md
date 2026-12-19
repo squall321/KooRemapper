@@ -8087,4 +8087,6 @@ gap 이 맞춘 간격은 모든 단계를 건 끝 자리에서 다시 재어 목
   flipped, min_ratio, corner_only}, nonlinearity, changes, why}] · problems · warnings.
 - rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
 - 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 · op 칸 ·
-  옮김 · 회전 · 간격 · follow 의 품질 관문) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠).
+  옮김 · 회전 · 간격 · follow 의 품질 관문 · 적대 검토 둘째 R 절(질량 칸 · 정의 차례 · 수 글자 · 모르는 칸 · 맞닿음 · 끝 자리 간격 · 같은 대상 · 셸 통째로 · SPOTWELD ·
+  큰 판 메모리 · 사전 검사 · 셸 몫 · 셈 밖 · 2차 중간절점 · 매뉴얼 꼴 쐐기 · 먼 덱 공차) · S 절(거절 · 경고 갈래 열하나)) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정
+  벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠 고정 값).

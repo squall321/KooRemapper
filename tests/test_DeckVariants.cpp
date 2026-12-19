@@ -194,6 +194,9 @@ TEST(DeckVariants_일괄_열쇠는_정의_적힌_꼴과_무관하고_내용이_�
     ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(sha, {}, c, {}));
     ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(std::string(64, 'd'), {}, a, {}));
     ASSERT_EQ(variants::batchKey(sha, {}, a, {}).size(), size_t(12));
+    // 고정 값 — sha256({"bases":[],"deck":"c…","includes":[],"output_format":2,"variables":[{"bounds":[0.8,2],"name":"t","param":"shell_t","target":"pid:3"}]}) 앞 12
+    // (출력 꼴 판이 열쇠에 든다 — Q-e · 수 글자 정규화 — D13)
+    ASSERT_EQ(variants::batchKey(sha, {}, a, {}), std::string("8436f48bb815"));
 }
 
 TEST(DeckVariants_op_칸은_assemble_설정_글로_값을_넣고_객체_칸은_거절한다) {
