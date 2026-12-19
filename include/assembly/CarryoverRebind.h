@@ -83,8 +83,8 @@ Ratio solidRatio(const Solid& before, const Solid& after, double& minRatio);
 //   꼭짓점 수가 다르면 Unchecked
 Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio);
 
-// ★min_ratio 의 정본 — 요소 하나의 가장 작아진 몫(follow 이웃 관문 · deck_variants 후보 관문이 같은 셈 · 같은 문턱 — 사용자 결정 12-19 물음 2 · 합칠 때
-//   이 자리로 모은다). 셸(QUAD4 — 삼각 포함)은 shellRatio(고유 꼭짓점 고리) · 솔리드는 formOf(8칸 절점 번호 — 쐐기 열두 꼴은 정규 꼴로 다시 놓는다)로
+// ★min_ratio 의 정본 — 요소 하나의 가장 작아진 몫(follow 이웃 관문 · deck_variants 후보 관문이 이 함수 하나를 부른다 — 사용자 결정 12-19 물음 2 · 통합
+//   12-19 에 VA 사본을 걷었다). 셸(QUAD4 — 삼각 포함)은 shellRatio(고유 꼭짓점 고리) · 솔리드는 formOf(8칸 절점 번호 — 쐐기 열두 꼴은 정규 꼴로 다시 놓는다)로
 //   가른 꼴의 solidRatio. 돌림은 Ratio — 부르는 쪽은 Unchecked(꼴 모름 · 절점 없음 · 앞뒤 꼴 다름)를 거절하고(검토 Q1 — 셈 밖은 못 본 것이다),
 //   Flat(처음부터 납작)은 거절하지 않고 수만 센다(VA 물음 6). StepForge check_elements 와 다른 점 — 잡음 모서리 · 처음부터 납작 · 쐐기 열두 꼴 ·
 //   셸 꼭짓점 넷 · 강체 셸 몫 1.

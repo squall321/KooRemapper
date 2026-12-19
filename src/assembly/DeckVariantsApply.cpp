@@ -2,6 +2,7 @@
 #include "assembly/ModelAssembler.h"
 
 #include "assembly/AssemblyConfigReader.h"   // op 칸 — assemble 처리 하나를 같은 리더로
+#include "assembly/CarryoverRebind.h"       // min_ratio 정본(rebind::elementMinRatio — follow 이웃 관문과 같은 셈)
 
 #include "commands/contact_helpers.h"
 #include "commands/kw_util.h"     // kw_real — 값을 지키는 가장 짧은 칸 글(contact modify 와 같은 꼴)
@@ -72,136 +73,9 @@ bool isSolid(ElementType t) {
 }
 
 // ── min_ratio — 모서리 사면체 부피의 뒤 ÷ 앞 가장 작은 몫(사용자 결정 12-19 「follow 의 이웃 요소와 deck_variants 후보 모두 뒤집힘에 더해 min_ratio(모서리 사면체
-//    부피의 뒤 ÷ 앞 최솟값)가 0.2 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절하고 min_ratio 는 보고에 싣는다」) — RB 갈래 `rebind::formOf` · `cornerVolumes` ·
-//    `solidRatio` · `shellRatio`(include/assembly/CarryoverRebind.h · StepForge core/carryover_build.py check_elements `_CORNERS`)와 같은 셈의 사본이다(두 op 의 셈은 합칠 때
-//    한 곳으로 모은다). 꼴은 8 칸 절점 번호로 가른다 — 육면체 여덟 다름 · 사면체 n4 = … = n8 · 쐐기 고유 여섯 n3 = n4 · n7 = n8 · 피라미드 고유 다섯 n5 = … = n8
-enum class RForm { Unknown, Tet, Pyramid, Wedge, Hex };
-// 쐐기의 고유 꼭짓점 자리 — 육면체 모서리 12 가운데 축퇴하지 않은 것으로 이웃을 세어(꼭짓점마다 셋) 삼각형 면 둘과 그 짝을 찾는다. 리더가 PENTA6 로 아는 축퇴 꼴
-// 전부를 받는다 — 표준 꼴(n3 = n4 · n7 = n8)만 받던 정본은 매뉴얼 꼴 N1 N2 N3 N4 N5 N5 N6 N6(말뭉치 쐐기의 95 % — 리더는 차례를 바꾸지 않고 둔다)을 셈 밖에 두었다
-// (RB 검토 12-19 — ★사본 · 정본은 RB 가 고친다). 자리는 [a0 a1 a2 b0 b1 b2] — 삼각형 a(가장 작은 자리를 품은 쪽 · 자리 차례)와 bi 는 ai 의 짝(StepForge 쐐기 표 차례)
-bool rWedgeSlots(const std::array<int, 8>& n, std::vector<int>& slots) {
-    std::vector<int> ids, at;   // 고유 절점 · 처음 나온 자리
-    for (int k = 0; k < 8; ++k)
-        if (std::find(ids.begin(), ids.end(), n[static_cast<size_t>(k)]) == ids.end()) { ids.push_back(n[static_cast<size_t>(k)]); at.push_back(k); }
-    if (ids.size() != 6) return false;
-    auto idx = [&](int id) { return static_cast<int>(std::find(ids.begin(), ids.end(), id) - ids.begin()); };
-    std::array<std::set<int>, 6> adj;
-    for (const auto& [a, b] : topo::edgesOf(ElementType::HEX8)) {
-        const int x = n[static_cast<size_t>(a)], y = n[static_cast<size_t>(b)];
-        if (x == y) continue;
-        adj[static_cast<size_t>(idx(x))].insert(idx(y));
-        adj[static_cast<size_t>(idx(y))].insert(idx(x));
-    }
-    for (const auto& s : adj)
-        if (s.size() != 3) return false;
-    std::vector<std::array<int, 3>> tris;
-    for (int i = 0; i < 6; ++i)
-        for (int j = i + 1; j < 6; ++j)
-            for (int k = j + 1; k < 6; ++k)
-                if (adj[static_cast<size_t>(i)].count(j) && adj[static_cast<size_t>(j)].count(k) && adj[static_cast<size_t>(i)].count(k)) tris.push_back({i, j, k});
-    if (tris.size() != 2) return false;
-    const auto& A = tris[0];   // i < j < k 차례라 가장 작은 고유 차례(= 가장 작은 자리)를 품은 쪽이 먼저다
-    const auto& B = tris[1];
-    slots.clear();
-    for (int a : A) slots.push_back(at[static_cast<size_t>(a)]);
-    for (int a : A) {
-        int partner = -1;
-        for (int b : B)
-            if (adj[static_cast<size_t>(a)].count(b)) { if (partner >= 0) return false; partner = b; }
-        if (partner < 0) return false;
-        slots.push_back(at[static_cast<size_t>(partner)]);
-    }
-    return true;
-}
-// 꼴과 고유 꼭짓점 자리(8칸 안) — 사면체 0 1 2 3 · 피라미드 0 1 2 3 4 · 쐐기 rWedgeSlots · 육면체 0 … 7
-RForm rFormOf(const std::array<int, 8>& n, std::vector<int>& slots) {
-    std::vector<int> u;
-    for (int v : n) {
-        if (v <= 0) return RForm::Unknown;
-        if (std::find(u.begin(), u.end(), v) == u.end()) u.push_back(v);
-    }
-    if (u.size() == 8) { slots = {0, 1, 2, 3, 4, 5, 6, 7}; return RForm::Hex; }
-    if (n[3] == n[4] && n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && u.size() == 4) { slots = {0, 1, 2, 3}; return RForm::Tet; }
-    if (u.size() == 6 && rWedgeSlots(n, slots)) return RForm::Wedge;
-    if (u.size() == 5 && n[4] == n[5] && n[5] == n[6] && n[6] == n[7]) { slots = {0, 1, 2, 3, 4}; return RForm::Pyramid; }
-    return RForm::Unknown;
-}
-size_t rCornerCount(RForm f) { return f == RForm::Tet ? 4 : f == RForm::Pyramid ? 5 : f == RForm::Wedge ? 6 : f == RForm::Hex ? 8 : 0; }
-std::vector<double> rCornerVolumes(RForm f, const std::vector<Vector3D>& c) {
-    static const std::vector<std::array<int, 4>> hex = {{0, 1, 3, 4}, {1, 2, 0, 5}, {2, 3, 1, 6}, {3, 0, 2, 7}, {4, 7, 5, 0}, {5, 4, 6, 1}, {6, 5, 7, 2}, {7, 6, 4, 3}};
-    static const std::vector<std::array<int, 4>> tet = {{0, 1, 2, 3}};
-    static const std::vector<std::array<int, 4>> wedge = {{0, 1, 2, 3}, {1, 2, 0, 4}, {2, 0, 1, 5}, {3, 5, 4, 0}, {4, 3, 5, 1}, {5, 4, 3, 2}};
-    static const std::vector<std::array<int, 4>> pyr = {{0, 1, 3, 4}, {1, 2, 0, 4}, {2, 3, 1, 4}, {3, 0, 2, 4}};
-    const std::vector<std::array<int, 4>>* t = f == RForm::Tet ? &tet : f == RForm::Pyramid ? &pyr : f == RForm::Wedge ? &wedge : f == RForm::Hex ? &hex : nullptr;
-    std::vector<double> out;
-    if (!t || c.size() != rCornerCount(f)) return out;
-    for (const auto& k : *t) {
-        const Vector3D& pc = c[static_cast<size_t>(k[0])];
-        out.push_back((c[static_cast<size_t>(k[1])] - pc).dot((c[static_cast<size_t>(k[2])] - pc).cross(c[static_cast<size_t>(k[3])] - pc)));
-    }
-    return out;
-}
-// 몫 셈의 돌림 — 잼 · 처음부터 납작(부피 0 — 거절하지 않고 수만 센다) · 셈 밖(꼴을 모르는 축퇴 꼴 · 절점 없음 — 거절)(사용자 결정 12-19 물음 6 「처음부터 모서리가
-// 다 잡음인(부피 0 — 납작한) 요소는 셈 밖에서 빼고 보고에 그 수만 싣는다 — 꼴을 모르는 요소만 거절한다(RB follow · VA 후보 둘 다).」)
-enum class RMeasure { Measured, Flat, Unmeasured };
-// 고유 꼭짓점 사이 가장 긴 앞 거리 — 납작 판정의 잣대(요소 안 상대 규칙만이면 비스듬히 놓인 납작 요소가 잡음 ÷ 잡음 몫이 된다)
-double rLongest(const std::vector<Vector3D>& c) {
-    double L = 0;
-    for (size_t i = 0; i < c.size(); ++i)
-        for (size_t j = i + 1; j < c.size(); ++j) L = std::max(L, (c[i] - c[j]).magnitude());
-    return L;
-}
-// 솔리드 — 앞 · 뒤 몫의 가장 작은 값. 처음부터 납작 — 가장 큰 |앞 모서리 부피| 가 L³ × 1e-9 안(L — 고유 꼭짓점 사이 가장 긴 앞 거리 · 물음 6). 납작이 아니면 앞 부피가
-// 그 요소의 가장 큰 모서리 부피(크기)의 1e-9 배 안인 모서리는 건넌다(물음 5 「앞 부피가 그 요소의 가장 큰 모서리 부피의 1e-9 배 안인 모서리 사면체는 몫 셈에서 건넌다 —
-// 강체 이동뿐 아니라 변형에서도 잡음을 덮고, 진짜 뒤집힘은 다른 모서리 · 야코비안 검사가 잡는다. RB · VA 가 한 함수를 쓰고 StepForge 에 알린다.」).
-// ★사본 — 정본은 RB 갈래 rebind::solidRatio · elementMinRatio(같은 규칙 · CarryoverRebind) · 합칠 때 주 세션이 이 사본을 걷고 정본을 부르게 모은다. 몫은 메모리의 자리
-// (칸 글의 반올림 앞)로 잰다
-RMeasure rSolidRatio(RForm f, const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
-    const auto vb = rCornerVolumes(f, b), va = rCornerVolumes(f, a);
-    if (vb.empty() || vb.size() != va.size()) return RMeasure::Unmeasured;
-    double vmax = 0;
-    for (double v : vb) vmax = std::max(vmax, std::fabs(v));
-    const double L = rLongest(b);
-    if (vmax <= 1e-9 * L * L * L) return RMeasure::Flat;
-    bool any = false;
-    double worst = std::numeric_limits<double>::infinity();
-    for (size_t k = 0; k < vb.size(); ++k) {
-        if (std::fabs(vb[k]) <= 1e-9 * vmax) continue;   // 0 에 붙은(잡음) 모서리
-        worst = std::min(worst, va[k] / vb[k]);
-        any = true;
-    }
-    if (!any) return RMeasure::Flat;
-    ratio = worst;
-    return RMeasure::Measured;
-}
-// 셸 넓이 법선 — 사각은 두 대각선의 외적 · 삼각은 두 변의 외적(강체 셸의 「같은 쪽」 견줌 — Q-b)
-Vector3D rShellNormal(const std::vector<Vector3D>& c) {
-    return c.size() >= 4 ? (c[2] - c[0]).cross(c[3] - c[1]) : (c[1] - c[0]).cross(c[2] - c[0]);
-}
-// 셸 — 고유 꼭짓점(셋 · 넷)마다 이웃 두 변의 외적 c_k 로 (뒤 c_k · 앞 c_k) ÷ (앞 c_k · 앞 c_k) 가장 작은 몫(사용자 결정 12-19 RB 검토 Q2 「꼭짓점마다 외적(넷)의 최솟값」 —
-// 앞 셋 법선 하나로만 재면 나비넥타이(두 꼭짓점이 뒤집힘)를 못 본다 · 정본 꼴 그대로). 처음부터 납작 — 가장 큰 |앞 c_k| 가 L² × 1e-9 안(물음 6). 납작이 아니면
-// |앞 c_k| 가 그 1e-9 배 안인 꼭짓점(이웃 두 변이 한 줄)은 건넌다(Q-c). 고유 꼭짓점이 셋 아래면 셈 밖. ★사본 — 정본 rebind::shellRatio(합칠 때 한 곳으로)
-RMeasure rShellRatio(const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
-    if (b.size() < 3 || a.size() != b.size()) return RMeasure::Unmeasured;
-    const size_t m = b.size();
-    auto cornerCross = [m](const std::vector<Vector3D>& c, size_t k) { return (c[(k + 1) % m] - c[k]).cross(c[(k + m - 1) % m] - c[k]); };
-    double big = 0;
-    for (size_t k = 0; k < m; ++k) big = std::max(big, cornerCross(b, k).magnitude());
-    const double L = rLongest(b);
-    if (big <= 1e-9 * L * L) return RMeasure::Flat;
-    bool any = false;
-    double worst = std::numeric_limits<double>::infinity();
-    for (size_t k = 0; k < m; ++k) {
-        const Vector3D cb = cornerCross(b, k);
-        if (cb.magnitude() <= 1e-9 * big) continue;   // 이웃 두 변이 한 줄인 꼭짓점 — 잡음
-        worst = std::min(worst, cornerCross(a, k).dot(cb) / cb.dot(cb));
-        any = true;
-    }
-    if (!any) return RMeasure::Flat;
-    ratio = worst;
-    return RMeasure::Measured;
-}
-constexpr double kMinRatio = 0.2;   // 사용자 결정 12-19 — 이 아래인 요소가 하나라도 있으면 그 후보 거절
+//    부피의 뒤 ÷ 앞 최솟값)가 0.2 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절하고 min_ratio 는 보고에 싣는다」)는 정본 rebind::elementMinRatio(CarryoverRebind) 하나로
+//    잰다 — 꼴 가르기(쐐기 열두 꼴) · 잡음 모서리(물음 5) · 처음부터 납작(물음 6) · 셸 꼭짓점 외적(RB 검토 Q2 · Q-c) · 강체 셸 몫 1(Q-b)이 follow 이웃 관문과 같다
+//    (통합 12-19 — 갈래의 사본을 걷었다). 문턱은 rebind::kMinRatioFloor
 
 // 솔리드의 야코비안 — 사면체는 6V(코너 넷 · 상수), 육면체 · 쐐기(축퇴 육면체)는 2×2×2 가우스점의 행렬식(코너 여덟). 뒤집힘(부호)만 본다 — 꼴의 몫은
 // min_ratio(모서리 사면체 부피)가 잰다
@@ -1466,47 +1340,29 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                     }
                 }
             }
-            // min_ratio — 고친 자리와 기준 자리의 모서리 사면체 부피 몫(셸은 꼭짓점 외적 몫). 강체로 옮긴 셸(코너 사이 거리 그대로)은 넓이 법선이 같은 쪽(내적 > 0)일
-            // 때만 1 — 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다(사용자 결정 12-19 Q-b). 솔리드의 0 에 붙은 모서리는 rSolidRatio 가 건넌다(물음 5) ·
-            // 처음부터 납작한 요소는 수만 센다(물음 6)
+            // min_ratio — 고친 자리와 기준 자리의 몫을 정본 rebind::elementMinRatio 로(솔리드 모서리 사면체 부피 · 셸 꼭짓점 외적 · 강체 셸은 넓이 법선이 같은
+            // 쪽일 때만 1 — 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다(Q-b) · 0 에 붙은 모서리는 건넘(물음 5) · 처음부터 납작한 요소는 수만(물음 6))
             {
-                std::array<int, 8> n8{};
-                for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
                 double ratio = 0;
-                RMeasure measured = RMeasure::Unmeasured;
-                if (shell) {
-                    std::vector<int> u;
-                    for (size_t k = 0; k < 4; ++k)
-                        if (n8[k] > 0 && std::find(u.begin(), u.end(), n8[k]) == u.end()) u.push_back(n8[k]);
-                    std::vector<Vector3D> pb, pa;
-                    for (int n : u) {
-                        pb.push_back(baseMesh_.getNode(n)->position);
-                        pa.push_back(posAfter(n));
-                    }
-                    double dmax = 0, dev = 0;
-                    for (size_t i = 0; i < pb.size(); ++i)
-                        for (size_t j = i + 1; j < pb.size(); ++j) {
-                            dmax = std::max(dmax, (pb[i] - pb[j]).magnitude());
-                            dev = std::max(dev, std::fabs((pa[i] - pa[j]).magnitude() - (pb[i] - pb[j]).magnitude()));
-                        }
-                    const bool sameSide = pb.size() >= 3 && rShellNormal(pb).dot(rShellNormal(pa)) > 0;
-                    if (sameSide && dev <= 1e-9 * std::max(dmax, 1e-300)) { ratio = 1.0; measured = RMeasure::Measured; }
-                    else measured = rShellRatio(pb, pa, ratio);
-                } else {
-                    std::vector<int> slots;
-                    const RForm f = rFormOf(n8, slots);
-                    std::vector<Vector3D> pb, pa;
-                    for (int sl : slots) {
-                        pb.push_back(baseMesh_.getNode(n8[static_cast<size_t>(sl)])->position);
-                        pa.push_back(posAfter(n8[static_cast<size_t>(sl)]));
-                    }
-                    measured = f == RForm::Unknown ? RMeasure::Unmeasured : rSolidRatio(f, pb, pa, ratio);
-                }
-                if (measured == RMeasure::Measured) {
+                const rebind::Ratio measured = rebind::elementMinRatio(
+                    e,
+                    [&](int n, Vector3D& p) {
+                        const Node* nd = baseMesh_.getNode(n);
+                        if (!nd) return false;
+                        p = nd->position;
+                        return true;
+                    },
+                    [&](int n, Vector3D& p) {
+                        if (!out.expectPos.count(n) && !baseMesh_.getNode(n)) return false;
+                        p = posAfter(n);
+                        return true;
+                    },
+                    ratio);
+                if (measured == rebind::Ratio::Measured) {
                     out.minRatio = out.hasRatio ? std::min(out.minRatio, ratio) : ratio;
                     out.hasRatio = true;
-                    if (ratio < kMinRatio) ++lowRatio;
-                } else if (measured == RMeasure::Flat) {
+                    if (ratio < rebind::kMinRatioFloor) ++lowRatio;
+                } else if (measured == rebind::Ratio::Flat) {
                     ++out.flat;   // 처음부터 납작(부피 0) — 셈 밖에서 빼고 수만 싣는다(물음 6)
                 } else {
                     // 셈 밖 — 꼴을 모르는 축퇴 꼴. 옮긴 코너에 닿는데 못 잰 요소는 못 본 것이라 그 후보를 거절한다(사용자 결정 12-19 RB 검토 Q1 「정본 꼴 가르기가 리더가 아는
