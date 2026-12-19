@@ -428,14 +428,11 @@ async def test_include_sha_mismatch_is_still_refused_before_anything_is_built(db
         await _drop([u])
 
 
-async def test_options_are_passed_through_and_are_part_of_the_key(db, monkeypatch):
+async def test_options_are_passed_through_and_are_part_of_the_key(db):
     u = await _user(db)
     try:
         prior = await _prior(db, u)
-        # 지금 카탈로그는 옵션 칸을 모른다 — 잡 인자 검증이 거절한다(RB 갈래가 칸을 더하면 그대로 넘어간다)
-        r = await _derive(u, prior.id, data={"rebind": "geometric"})
-        assert r.status_code == 422 and r.json()["data"]["error"] == "bad_args", r.text
-        monkeypatch.setattr(D.catalog, "validate_args", lambda op, args: [])
+        # 카탈로그(apply_carryover_plan 의 rebind · rebind_tol · shared_nodes — RB 갈래 · 통합 12-19)가 옵션 칸을 안다 — 잡 인자 검증이 그대로 넘긴다
         r1 = await _derive(u, prior.id, data={"rebind": "geometric", "rebind_tol": "0.5", "shared_nodes": "follow"})
         assert r1.status_code == 201, r1.text
         job = await db.get(Job, r1.json()["data"]["job_id"])
@@ -445,8 +442,8 @@ async def test_options_are_passed_through_and_are_part_of_the_key(db, monkeypatc
         assert r2.status_code == 201 and r2.json()["data"]["session_id"] != r1.json()["data"]["session_id"]
         r3 = await _derive(u, prior.id, data={"rebind": "refuse"})    # 안 준 것 = 기본값 — 같은 열쇠
         assert r3.status_code == 200 and r3.json()["data"]["session_id"] == r2.json()["data"]["session_id"]
-        bad = await _derive(u, prior.id, data={"rebind": "loose"})
-        assert bad.status_code == 422
+        bad = await _derive(u, prior.id, data={"rebind": "loose"})    # 라우트 Form 꼴(refuse|geometric) 밖 — 잡 인자 검증 앞에서 422
+        assert bad.status_code == 422, bad.text
     finally:
         await _drop([u])
 
