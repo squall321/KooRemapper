@@ -548,6 +548,14 @@ def body(binary, tmp):
     ch = rep["candidates"][0]["changes"] if rep else []
     check("I-1 +0.2 는 짓고(이웃 늘어남 · follow 를 말한다) −1.5 는 이웃 솔리드가 뒤집혀 거절", st == ["built", "refused"] and "뒤집힌 솔리드" in why and
           any("follow" in c for c in ch), (st, why, ch, out[-500:]))
+    # I-2 min_ratio 0.2 문턱(사용자 결정 12-19) — 이웃 층(두께 0.5)을 0.15 로 누르면 몫 0.3(짓는다) · 0.08 로 누르면 몫 0.16(거절) · 보고 min_ratio 는 그 몫
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "i2", [(1, 0, 1, 0, 1, 0, 1, 2), (2, 0, 1, 0, 1, 1, 2, 2)], mv, [-0.35, -0.42], share=True)
+    rows = (rep or {}).get("candidates", [])
+    st = [r["state"] for r in rows]
+    mr = rows[0]["quality"]["min_ratio"] if rows and rows[0]["quality"] else None
+    why = rows[1]["why"] if len(rows) > 1 else ""
+    check("I-2 min_ratio — 몫 0.3 은 짓고(보고 min_ratio 0.3) 몫 0.16 은 거절(뒤집힘은 아니다 · 0.2 아래)",
+          st == ["built", "refused"] and mr is not None and abs(mr - 0.3) < 1e-9 and "min_ratio" in why and "뒤집힌" not in why, (st, mr, why))
 
     print("J 재질 고르기(mat) — 대상 파트만 새 MID 의 번들 DB 재질(matdb 엔진)")
     d = stage(tmp, "j1")

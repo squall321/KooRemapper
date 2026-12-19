@@ -70,9 +70,75 @@ bool isSolid(ElementType t) {
     return t == ElementType::HEX8 || t == ElementType::HEX20 || t == ElementType::PENTA6 || t == ElementType::TET4 || t == ElementType::TET10;
 }
 
+// ── min_ratio — 모서리 사면체 부피의 뒤 ÷ 앞 가장 작은 몫(사용자 결정 12-19 「follow 의 이웃 요소와 deck_variants 후보 모두 뒤집힘에 더해 min_ratio(모서리 사면체
+//    부피의 뒤 ÷ 앞 최솟값)가 0.2 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절하고 min_ratio 는 보고에 싣는다」) — RB 갈래 `rebind::formOf` · `cornerVolumes` ·
+//    `solidRatio` · `shellRatio`(include/assembly/CarryoverRebind.h · StepForge core/carryover_build.py check_elements `_CORNERS`)와 같은 셈의 사본이다(두 op 의 셈은 합칠 때
+//    한 곳으로 모은다). 꼴은 8 칸 절점 번호로 가른다 — 육면체 여덟 다름 · 사면체 n4 = … = n8 · 쐐기 고유 여섯 n3 = n4 · n7 = n8 · 피라미드 고유 다섯 n5 = … = n8
+enum class RForm { Unknown, Tet, Pyramid, Wedge, Hex };
+RForm rFormOf(const std::array<int, 8>& n) {
+    std::vector<int> u;
+    for (int v : n) {
+        if (v <= 0) return RForm::Unknown;
+        if (std::find(u.begin(), u.end(), v) == u.end()) u.push_back(v);
+    }
+    if (u.size() == 8) return RForm::Hex;
+    if (n[3] == n[4] && n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && u.size() == 4) return RForm::Tet;
+    if (u.size() == 6 && n[2] == n[3] && n[6] == n[7]) return RForm::Wedge;
+    if (u.size() == 5 && n[4] == n[5] && n[5] == n[6] && n[6] == n[7]) return RForm::Pyramid;
+    return RForm::Unknown;
+}
+const std::vector<int>& rCornerSlots(RForm f) {
+    static const std::vector<int> tet = {0, 1, 2, 3}, pyr = {0, 1, 2, 3, 4}, wedge = {0, 1, 2, 4, 5, 6}, hex = {0, 1, 2, 3, 4, 5, 6, 7}, none = {};
+    switch (f) {
+        case RForm::Tet: return tet;
+        case RForm::Pyramid: return pyr;
+        case RForm::Wedge: return wedge;
+        case RForm::Hex: return hex;
+        case RForm::Unknown: break;
+    }
+    return none;
+}
+std::vector<double> rCornerVolumes(RForm f, const std::vector<Vector3D>& c) {
+    static const std::vector<std::array<int, 4>> hex = {{0, 1, 3, 4}, {1, 2, 0, 5}, {2, 3, 1, 6}, {3, 0, 2, 7}, {4, 7, 5, 0}, {5, 4, 6, 1}, {6, 5, 7, 2}, {7, 6, 4, 3}};
+    static const std::vector<std::array<int, 4>> tet = {{0, 1, 2, 3}};
+    static const std::vector<std::array<int, 4>> wedge = {{0, 1, 2, 3}, {1, 2, 0, 4}, {2, 0, 1, 5}, {3, 5, 4, 0}, {4, 3, 5, 1}, {5, 4, 3, 2}};
+    static const std::vector<std::array<int, 4>> pyr = {{0, 1, 3, 4}, {1, 2, 0, 4}, {2, 3, 1, 4}, {3, 0, 2, 4}};
+    const std::vector<std::array<int, 4>>* t = f == RForm::Tet ? &tet : f == RForm::Pyramid ? &pyr : f == RForm::Wedge ? &wedge : f == RForm::Hex ? &hex : nullptr;
+    std::vector<double> out;
+    if (!t || c.size() != rCornerSlots(f).size()) return out;
+    for (const auto& k : *t) {
+        const Vector3D& pc = c[static_cast<size_t>(k[0])];
+        out.push_back((c[static_cast<size_t>(k[1])] - pc).dot((c[static_cast<size_t>(k[2])] - pc).cross(c[static_cast<size_t>(k[3])] - pc)));
+    }
+    return out;
+}
+// 앞 · 뒤 몫의 가장 작은 값 — 앞 부피가 0 인 모서리는 건넌다(StepForge 와 같다). 몫은 메모리의 자리(칸 글의 반올림 앞)로 재므로 강체로 옮긴 납작한 요소(말뭉치
+// teardrop 끝)도 몫 1 이다. 잴 모서리가 없으면 false
+bool rSolidRatio(RForm f, const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
+    const auto vb = rCornerVolumes(f, b), va = rCornerVolumes(f, a);
+    if (vb.empty() || vb.size() != va.size()) return false;
+    bool any = false;
+    double worst = std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k < vb.size(); ++k) {
+        if (vb[k] == 0) continue;
+        worst = std::min(worst, va[k] / vb[k]);
+        any = true;
+    }
+    if (any) ratio = worst;
+    return any;
+}
+// 셸 — 앞 · 뒤 법선(고유 꼭짓점 앞 셋의 외적)의 내적 ÷ 앞 법선의 제곱
+bool rShellRatio(const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
+    if (b.size() < 3 || a.size() < 3) return false;
+    const Vector3D nb = (b[1] - b[0]).cross(b[2] - b[0]), na = (a[1] - a[0]).cross(a[2] - a[0]);
+    ratio = nb.dot(na) / std::max(nb.dot(nb), 1e-300);
+    return true;
+}
+constexpr double kMinRatio = 0.2;   // 사용자 결정 12-19 — 이 아래인 요소가 하나라도 있으면 그 후보 거절
+
 // 솔리드의 야코비안 — 사면체는 6V(코너 넷 · 상수), 육면체 · 쐐기(축퇴 육면체)는 2×2×2 가우스점의 행렬식(코너 여덟). ratio 는 육면체만(쐐기 ·
 // 사면체는 비가 꼴을 말하지 않는다 — 축퇴 사상의 비는 바른 쐐기도 1 이 아니다)
-struct Jac { bool ok = false; double mn = 0, mx = 0; bool hasRatio = false; };
+struct Jac { bool ok = false; double mn = 0, mx = 0; };
 Jac solidJac(const Element& e, const std::array<Vector3D, 8>& c) {
     Jac j;
     j.ok = true;
@@ -98,7 +164,6 @@ Jac solidJac(const Element& e, const std::array<Vector3D, 8>& c) {
         j.mn = std::min(j.mn, d);
         j.mx = std::max(j.mx, d);
     }
-    j.hasRatio = e.type == ElementType::HEX8 || e.type == ElementType::HEX20;
     return j;
 }
 
@@ -1056,6 +1121,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
     out.hasRatio = false;
     out.minRatio = 0;
     out.cornerOnly = 0;
+    long long lowRatio = 0;
     if (!out.expectPos.empty()) {
         for (const auto& [eid, e] : baseMesh_.elements) {
             // 닿음은 요소의 절점 전부로(2차 중간절점 포함 — 적대적 검토 12-19 #12) · 관문 셈은 코너로 — 중간절점만 옮긴 2차 요소는 코너로만 잰 수(cornerOnly)로 말한다
@@ -1077,6 +1143,50 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             if (!cornersOf(baseMesh_, e, nullptr, cb) || !cornersOf(after, after.elements.at(eid), nullptr, ca)) continue;
             ++out.checked;
             if (!touchCorner) continue;   // 코너가 그대로면 코너 셈은 같다
+            // min_ratio — 고친 자리(메모리의 기대 자리 — 칸 글의 반올림 앞)와 기준 자리의 모서리 사면체 부피 몫(셸은 법선 몫 · 강체로 옮긴 셸은 모양이 그대로라 1)
+            {
+                auto posAfter = [&](int n) {
+                    auto it = out.expectPos.find(n);
+                    if (it != out.expectPos.end()) return Vector3D(it->second[0], it->second[1], it->second[2]);
+                    const Node* nd = baseMesh_.getNode(n);
+                    return nd ? nd->position : Vector3D(0, 0, 0);
+                };
+                std::array<int, 8> n8{};
+                for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
+                double ratio = 0;
+                bool measured = false;
+                if (e.type == ElementType::QUAD4 && !baseMesh_.thickShellIds.count(eid)) {
+                    std::vector<int> u;
+                    for (size_t k = 0; k < 4; ++k)
+                        if (n8[k] > 0 && std::find(u.begin(), u.end(), n8[k]) == u.end()) u.push_back(n8[k]);
+                    std::vector<Vector3D> pb, pa;
+                    for (int n : u) {
+                        pb.push_back(baseMesh_.getNode(n)->position);
+                        pa.push_back(posAfter(n));
+                    }
+                    double dmax = 0, dev = 0;
+                    for (size_t i = 0; i < pb.size(); ++i)
+                        for (size_t j = i + 1; j < pb.size(); ++j) {
+                            dmax = std::max(dmax, (pb[i] - pb[j]).magnitude());
+                            dev = std::max(dev, std::fabs((pa[i] - pa[j]).magnitude() - (pb[i] - pb[j]).magnitude()));
+                        }
+                    if (dev <= 1e-9 * std::max(dmax, 1e-300)) { ratio = 1.0; measured = true; }
+                    else measured = rShellRatio(pb, pa, ratio);
+                } else {
+                    const RForm f = rFormOf(n8);
+                    std::vector<Vector3D> pb, pa;
+                    for (int sl : rCornerSlots(f)) {
+                        pb.push_back(baseMesh_.getNode(n8[static_cast<size_t>(sl)])->position);
+                        pa.push_back(posAfter(n8[static_cast<size_t>(sl)]));
+                    }
+                    measured = f != RForm::Unknown && rSolidRatio(f, pb, pa, ratio);
+                }
+                if (measured) {
+                    out.minRatio = out.hasRatio ? std::min(out.minRatio, ratio) : ratio;
+                    out.hasRatio = true;
+                    if (ratio < kMinRatio) ++lowRatio;
+                }
+            }
             if (e.type == ElementType::QUAD4 && !baseMesh_.thickShellIds.count(eid)) {
                 // 강체로 옮긴 셸(코너 사이 거리가 그대로)은 법선이 함께 돈다 — 뒤집힘이 아니다(90° 넘게 돌린 셸 · 적대적 검토 12-19 #7)
                 double dmax = 0, dev = 0;
@@ -1103,16 +1213,15 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                 for (size_t j = i + 1; j < 8; ++j) lmax = std::max(lmax, (cb[i] - cb[j]).magnitude());
             const double tolJ = std::max(1e-9 * std::max(std::fabs(jb.mx), std::fabs(ja.mx)), tol * lmax * lmax);
             if (jb.mn > tolJ && !(ja.mn > tolJ)) ++out.inverted;
-            if (ja.hasRatio && ja.mx > 0) {
-                const double r = ja.mn / ja.mx;
-                out.minRatio = out.hasRatio ? std::min(out.minRatio, r) : r;
-                out.hasRatio = true;
-            }
         }
-        if (out.inverted || out.flipped) {
-            out.why = "품질 관문 — " + (out.inverted ? "새로 뒤집힌 솔리드 " + std::to_string(out.inverted) + " 개(야코비안 ≤ 0)" : std::string()) +
-                      (out.inverted && out.flipped ? " · " : "") + (out.flipped ? "법선이 뒤집힌(넓이 0 포함) 셸 " + std::to_string(out.flipped) + " 개" : std::string()) +
-                      " — 이 후보의 덱을 쓰지 않는다";
+        if (out.inverted || out.flipped || lowRatio) {
+            std::string what;
+            if (out.inverted) what += "새로 뒤집힌 솔리드 " + std::to_string(out.inverted) + " 개(야코비안 ≤ 0)";
+            if (out.flipped) what += std::string(what.empty() ? "" : " · ") + "법선이 뒤집힌(넓이 0 포함) 셸 " + std::to_string(out.flipped) + " 개";
+            if (lowRatio)
+                what += std::string(what.empty() ? "" : " · ") + "min_ratio(모서리 사면체 부피의 뒤 ÷ 앞)가 0.2 아래인 요소 " + std::to_string(lowRatio) + " 개(가장 작은 몫 " +
+                        num(out.minRatio) + " — 사용자 결정 12-19)";
+            out.why = "품질 관문 — " + what + " — 이 후보의 덱을 쓰지 않는다";
             return false;
         }
     }

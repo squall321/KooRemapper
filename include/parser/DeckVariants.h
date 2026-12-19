@@ -24,7 +24,7 @@ namespace variants {
 //   · 값 지문 = pyKooCAE `Runner/StudyLedger.py` 의 `normalize_values` + `candidate_id` 와 **바이트까지 같은 셈**(계약 §7 v1.6 — StepForge 설계안 id 도
 //     같은 셈). 파이썬 float 의 글(repr)까지 따라 쓴다 — 고정 시험 벡터 셋을 단위 시험이 맞댄다
 //   · 정의 · 후보 · 기저 머리는 엄격히 읽는다 — 모르는 칸 · 꼴 밖은 걸린 것 **전부**를 모아 거절한다(이월 계획 리더와 같은 규칙)
-//   · 이름 — `param` 낱말 · 칸 이름 · 보고 칸은 임시다(forks — 사용자 확인 전 · 메모리 「이름은 적용 전 확인」)
+//   · 이름 — `param` 낱말 · 칸 이름 · 보고 칸은 사용자 결정 12-19(VA 물음 1 (가) — 제안 그대로 확정 · 포털 계약 §7 표에 회신)이다
 
 struct Problem {
     std::string kind;     // 기계가 읽는 갈래(variables_schema · candidates_schema · basis_schema …)
@@ -44,7 +44,7 @@ bool parseTarget(const std::string& text, Target& out, std::string& why);
 
 enum class VarKind { MorphBasis, DeckParam };
 
-// deck_param 의 낱말(★임시 — forks)
+// deck_param 의 낱말(12-19 확정)
 enum class Param { None, ShellT, Mat, Move, Rotate, Gap, Friction, AddMass, Op };
 const char* paramName(Param p);
 
@@ -61,7 +61,7 @@ struct Variable {
     std::vector<json::Value> choices;
     bool hasBaseline = false;
     json::Value baseline;
-    // deck_param 꼴별 칸(★임시)
+    // deck_param 꼴별 칸(12-19 확정)
     bool hasDirection = false;
     std::array<double, 3> direction{};   // move · gap — 0 이 아닌 벡터(단위로 고쳐 든다)
     bool hasAxis = false, hasPivot = false;
@@ -190,7 +190,7 @@ struct Outcome {
     double maxDisp = 0;
     long long checked = 0, inverted = 0, flipped = 0;   // 품질 관문 — 옮긴 절점에 닿는 요소 · 새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸
     bool hasRatio = false;
-    double minRatio = 0;                                 // 닿는 솔리드의 최소 야코비안 비(가우스점 최소 / 최대 · 사면체는 1)
+    double minRatio = 0;                                 // min_ratio — 닿는 요소의 모서리 사면체 부피 뒤 ÷ 앞 가장 작은 몫(셸은 법선 몫 · 0.2 아래면 거절 — 결정 12-19)
     std::vector<std::string> changes;                    // 사람이 읽는 한 줄씩(변수마다)
     std::string why;                                     // 거절 까닭(한 줄)
     // 쓴 덱과 대조할 기대(적용이 채운다)

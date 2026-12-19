@@ -7984,7 +7984,7 @@ output: variants              # 뿌리 — 덱은 <output>/<일괄 열쇠 12>/<�
 ```
 
 예제는 `examples/deck_variants/` 에 있다(StepForge 기저 표본 그대로 — rib_t push_face · valid [0.8, 2.0] — 와 셸 두께 하나 · 후보 다섯 · 덱 다섯).
-deck_param 의 `param` 낱말 · 꼴별 칸 · 보고 칸은 임시 이름이다(사용자 확인 전 — 바뀌면 이 절도 바뀐다).
+deck_param 의 `param` 낱말 · 꼴별 칸 · 보고 칸 · 상태 낱말은 사용자 결정 12-19 로 확정했다(포털 계약 §7 표에 회신).
 
 ### 53.1 왜 한 op 인가
 
@@ -8014,7 +8014,7 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
 
 ### 53.4 덱 변수(deck_param)
 
-| param(임시) | 대상 | 꼴별 칸 | 하는 일 · 거절 |
+| param | 대상 | 꼴별 칸 | 하는 일 · 거절 |
 |---|---|---|---|
 | `shell_t` | `pid:` · `pids:` · `section:id:` | — | `*SECTION_SHELL` T1 과 글이 있던 T2 ~ T4 를 값으로(빈 칸은 Default T1). 다른 파트와 나눠 쓰는 섹션은 대상만 새 SECID 사본(G2). 고르지 않은 T1 ~ T4 · 요소 두께 카드 · 두께 셸 · 솔리드 · 인클루드 안 섹션은 거절 |
 | `move` | `pid:` · `pids:` | `direction` | 강체 이동(방향은 단위로 고친다) |
@@ -8048,11 +8048,14 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
 - 후보마다 — 기준 모델의 사본을 고쳐 임시 파일에 쓰고(공용 `staged_write`) 되읽어 절점 번호 집합 · 요소(번호 · PID · 절점) · 자리(옮긴 절점은 기대 자리 · 나머지 그대로 ·
   NaN 도 어긋남) · 카드 값(섹션 두께 · 파트 SECID · 파트 MID 와 그 재질 카드 · 접촉 FS · 질량 카드)을 대조하고, 옮긴 절점에 닿는 요소에서 새로 뒤집힌 솔리드(사면체 6V · 육면체 · 쐐기
   가우스점 야코비안 — 칸 글의 반올림 흔들림(자리 공차 × 요소 크기²) 안이면 처음부터 납작한 요소로 보아 「새로」 가 아니다) · 법선이 뒤집힌 셸(강체로 옮긴 셸 — 코너 사이
-  거리가 그대로 — 은 빼고)이 있으면 그 후보를 거절한다. 닿음은 중간절점까지 보고 셈은 코너로 — 중간절점만 옮긴 2차 요소는 `quality.corner_only` 로 센다. 최소 야코비안
-  비(육면체 가우스점 최소 / 최대)는 보고에만 싣는다. 지나면 바꿔 넣는다.
+  거리가 그대로 — 은 빼고), 그리고 **min_ratio**(모서리 사면체 부피의 뒤 ÷ 앞 가장 작은 몫 — 셸은 법선 몫 · 강체로 옮긴 셸은 1 · StepForge check_elements · 이월 적용
+  follow 이웃 관문과 같은 셈 · 앞 부피 0 인 모서리는 건넌다)가 **0.2 아래**인 요소가 하나라도 있으면 그 후보를 거절한다(사용자 결정 12-19 「follow 의 이웃 요소와
+  deck_variants 후보 모두 뒤집힘에 더해 min_ratio(모서리 사면체 부피의 뒤 ÷ 앞 최솟값)가 0.2 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절하고 min_ratio 는 보고에
+  싣는다」). min_ratio 는 메모리의 자리(칸 글의 반올림 앞)로 재어 `quality.min_ratio` 에 싣는다 — StepForge 가 통과시킨 기저도 우리가 거절할 수 있다. 닿음은 중간절점까지
+  보고 셈은 코너로 — 중간절점만 옮긴 2차 요소는 `quality.corner_only` 로 센다. 지나면 바꿔 넣는다.
 - 보고(`dynaforge-deck-variants` v1) — ok · batch_key · output_dir · deck{sha256, includes} · variables[{name, kind, param, target, basis{sha256, field_sha256, valid,
   nonlinearity}}] · counts{built, existing, refused} · candidates[{id, fingerprint, values, state, file, sha256, bytes, nodes_moved, max_disp, quality{checked, inverted,
-  flipped, min_ratio}, nonlinearity, changes, why}] · problems · warnings.
+  flipped, min_ratio, corner_only}, nonlinearity, changes, why}] · problems · warnings.
 - rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
 - 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 · op 칸 ·
   옮김 · 회전 · 간격 · follow 의 품질 관문) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠).
