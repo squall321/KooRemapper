@@ -2501,10 +2501,11 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 
 ### 정의되지 않은 절점 (2026-12-14 · 11차 검토 D2)
 
-대상 요소가 덱에 정의되지 않은 절점을 가리키면(인클루드 조각 덱 · 펼치지 않은 인클루드에만 있는 절점) 중간절점의 자리를 짐작하지 않고 종료
+대상 요소가 덱에 정의되지 않은 절점을 가리키면(인클루드 조각 덱 · 읽지 못한 인클루드에만 있는 절점) 중간절점의 자리를 짐작하지 않고 종료
 코드 1 입니다 — `[ERROR] hex20: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 · 요소 2) — 새 절점의 자리를 짐작하지 않는다. …`
-(tet10 · quad8 · tria6 · elform 올림도 — §39 「정의되지 않은 절점」). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전
-판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
+(tet10 · quad8 · tria6 · elform 올림도 — §39 「정의되지 않은 절점」). 2026-12-19 부터 펼치지 않은 인클루드의 `*NODE` 도 자리 셈에 씁니다 — 절점이
+인클루드에만 있어도 펼친 덱과 같은 산출입니다(§39 · 사용자 결정 B1 ~ B4). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다
+(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py` · `test_include_nodes.py`.
 
 ---
 
@@ -2560,8 +2561,8 @@ ratio: 2                 # 2 또는 3
 
 **정의되지 않은 절점**(2026-12-14 · 11차 검토 D2) — 대상 요소가 덱에 정의되지 않은 절점을 가리키면 자식 절점의 자리를 짐작하지 않고 종료 코드
 1 입니다(`refine: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …` · 출력 없음 — assemble 의 split · convert · elform
-올림도 같다 · §39). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전 판은 원점 좌표의 자식 절점을 지어 종료 코드 0
-이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
+올림도 같다 · §39). 펼치지 않은 인클루드의 `*NODE` 는 2026-12-19 부터 자리 셈에 씁니다(§39). 이 전 판은 원점 좌표의 자식 절점을 지어 종료 코드 0
+이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py` · `test_include_nodes.py`.
 
 ---
 
@@ -4577,13 +4578,31 @@ operations:
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·
-  요소 2) — 새 절점의 자리를 짐작하지 않는다. 절점이 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리고, 절점이 다른 파일에 있는 조각
-  덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — 출력 파일을 쓰지 않았습니다 ``. 펼치지 않은 인클루드의
-  `*NODE` 는 읽지 않으므로 주 덱 요소의 절점이 인클루드에만 있어도 같습니다(`flatten_includes: true` 면 지나간다). 이 전 판은 split 이 미초기화
+  요소 2) — 새 절점의 자리를 짐작하지 않는다. 절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true`
+  로 돌려라 — 출력 파일을 쓰지 않았습니다 ``. 이 전 판은 split 이 미초기화
   좌표(실행마다 다름 — 자동 방향만 `split: cannot read node N` 으로 종료 코드 1)를, 나머지는 원점 좌표의 새 절점을 지어 종료 코드 0 이었습니다
   (조각 덱 `examples/extract-parts/part2_include.k`). 덱 말뭉치(저장소 339 · `/data` 554)에 split · refine · hex20 · tet10 · quad8 · tria6 · elform
   (1 · 16 · 23 · 24 · fully_integrated_shell)을 돌리면 새로 막히는 것은 그 조각 덱 하나의 refine · hex20 · refine → split 뿐이고(split 은 자동
   방향이라 예전에도 종료 코드 1 — 글만 바뀐다), 실물 assemble 설정 194 의 종료 코드 · 산출은 같습니다. 회귀 `test_undefined_nodes_ops.py`(U · 74 항).
+- **펼치지 않은 인클루드의 `*NODE`(2026-12-19 · 사용자 결정 B1 ~ B4 — 모두 (가))**: 새 번호 커서 · `flatten_includes: true` · `info --strict` 가 읽는
+  같은 인클루드 닫힘(이름 여러 장 · ` +` 이음 · 중첩 · 1열 규칙 · 주 덱 폴더 먼저 · `*INCLUDE_PATH` · 주 덱 폴더 밖도)의 `*NODE` 를 자리 셈에 씁니다
+  (B1). 주 덱 요소의 절점이 인클루드에만 있어도 split · refine · 차수 올림이 그 자리로 새 절점을 짓고, 산출은 펼친 덱과 요소 줄 · 절점(산출 +
+  인클루드)이 같습니다 — 쓰기는 주 덱 그대로이고 인클루드 파일은 고치지 않습니다. 12-14 판은 이 꼴이 종료 코드 1(「flatten_includes: true 로」)이었고
+  그 앞 판은 원점 좌표의 새 절점이었습니다.
+  - 읽지 못한 닫힘(B2) — 절점이 못 찾은 인클루드 · 따라가지 않는 `*INCLUDE_TRANSFORM` 등 · 폭이 주 덱과 다른 파일(`*INCLUDE ±` 가 있는 닫힘도)에만
+    있으면 종료 코드 1 에 까닭을 붙입니다 — `` <op>: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 …) — 인클루드 「x」 를 찾지 못했다 ·
+    `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 폭이 주 덱과 달라 읽지 않는다 — 새 절점의 자리를 짐작하지 않는다 ``. `_TRANSFORM` 은
+    읽지 않습니다(오프셋을 반만 읽으면 번호가 그럴듯하게 틀린다).
+  - 겹친 번호(B4) — 대상 요소의 절점이 주 덱과 인클루드(또는 인클루드 둘)에 둘 다 정의돼 있으면 어느 자리인지 정하지 않고 종료 코드 1 —
+    `` <op>: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다(겹친 M 개) — 어느 자리인지 정하지 않는다 ``(Vol_I 「The nodal point ID must be
+    unique」). 대상 밖의 겹침은 그대로 두고 `info --strict` 가 말합니다.
+  - 옮기는 op(B3) — squeeze · bend · indent · warpage · fillet(+ 매끄럽게) · update · applyfold · stackwrap 평행이동 …이 인클루드에만 정의된 절점을
+    옮겨야 하면 종료 코드 1 · 출력 없음 — `` <op>: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다(첫째 절점 …) — 주 덱만 고쳐 쓰므로 옮기지
+    못한다 · `flatten_includes: true` 로 펼쳐 돌리십시오 ``(쓰기 직전에 옮긴 절점을 한 번에 본다 · 옮긴 절점이 주 덱과 인클루드에 겹쳐도 위 B4 글).
+    예전엔 주 덱 *NODE 줄만 고쳐 쓰며 옮긴 자리를 말없이 버려 squeeze 가 「363 nodes」 라 말하고 아무것도 안 옮긴 덱을 종료 코드 0 으로 냈습니다
+    (applyfold · update · stackwrap 은 인클루드 절점을 건너뛰어 파트가 찢겼다).
+  - 말뭉치 — 덱 1,071 장 가운데 인클루드 덱 39 장 × 새 절점 op 일곱 × 펼침 끔/켬에서 산출 · 종료 코드가 이 전 판과 같습니다(주 덱 요소의 절점이
+    인클루드에만 있는 실물 덱은 없다). 회귀 `test_include_nodes.py`(I-1 ~ I-6) · `test_undefined_nodes_ops.py` U-3.
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·

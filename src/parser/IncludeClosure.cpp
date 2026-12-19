@@ -545,7 +545,8 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     return true;
 }
 
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c) {
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
+                    IncludeNodes* nodes) {
     ReaderMax r;
     const int mainFw = deckFieldWidth(mainLines);
     auto plusMinusCard = [&r](const std::vector<std::string>& lines, const std::string& file) {
@@ -561,7 +562,21 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
     };
     if (c.files.empty()) return r;
     plusMinusCard(mainLines, mainPath);
-    for (const auto& f : c.files) {
+    bool widthChanged = false;   // `*INCLUDE ±` 가 닫힘 어디든 있다 — 어느 파일 폭이 바뀌는지 단정하지 않는다(절점 자리만 — 글은 아래 그대로)
+    if (nodes) {
+        auto scan = [&](const std::vector<std::string>& lines) {
+            for (const auto& l : lines) {
+                if (deckscan::isDataLine(l) || deckscan::keywordToken(l) != "*INCLUDE") continue;
+                const size_t a = l.find_first_not_of(" \t");
+                const size_t b = l.find_first_not_of(" \t", a + 8);
+                if (b != std::string::npos && (l[b] == '+' || l[b] == '-')) widthChanged = true;
+            }
+        };
+        scan(mainLines);
+        for (const auto& f : c.files) scan(f.lines);
+    }
+    for (size_t fi = 0; fi < c.files.size(); ++fi) {
+        const auto& f = c.files[fi];
         plusMinusCard(f.lines, f.path);
         const int fw = deckFieldWidth(f.lines);
         if (fw != mainFw)
@@ -570,6 +585,16 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
         try {
             KFileReader reader;
             const Mesh m = reader.readFile(f.path);
+            if (nodes) {   // 절점 자리(B1 · B2 · B4) — 폭을 단정할 수 있는 파일만
+                if (fw != mainFw) nodes->skipped.push_back({f.path, "폭이 주 덱과 달라 읽지 않는다"});
+                else if (widthChanged) nodes->skipped.push_back({f.path, "`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다"});
+                else
+                    for (const auto& [nid, nd] : m.getNodes()) {
+                        auto [it, fresh] = nodes->pos.try_emplace(nid, IncludeNodes::P{nd.position.x, nd.position.y, nd.position.z,
+                                                                                       static_cast<uint32_t>(fi)});
+                        if (!fresh) nodes->dupFile.try_emplace(nid, static_cast<uint32_t>(fi));
+                    }
+            }
             r.node = std::max(r.node, m.getMaxNodeId());
             // 스칼라 절점(`*NODE_SCALAR` · `_VALUE` — 보 `_WARPAGE` 의 SN)도 절점 번호다 — 리더는 `*NODE` 만 담는다(셋째 묶음)
             r.node = std::max(r.node, scalarNodeMaxId(f.lines));
@@ -588,6 +613,7 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
             }
         } catch (const std::exception& e) {
             r.unsure.push_back(f.path + " — 메시로 읽지 못해 노드·요소·파트·재질 번호를 세지 못했다: " + e.what());
+            if (nodes) nodes->skipped.push_back({f.path, std::string("메시로 읽지 못했다(") + e.what() + ")"});
         }
     }
     return r;

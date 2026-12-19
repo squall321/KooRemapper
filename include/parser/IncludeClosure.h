@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
+#include <unordered_map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -216,7 +218,20 @@ struct ReaderMax {
     // 인클루드 파일 안에 요소가 있는 PID → 그 첫 파일(2026-10-17) — 고쳐 쓰는 op 이 「대상이 인클루드 안에만 있다」를 알아보게
     std::map<int, std::string> elemPidFile;
 };
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c);
+
+// ★펼치지 않은 인클루드의 절점 자리(2026-12-19 · 12차 RD · 사용자 결정 B1 (가)) — readerMax 가 파일마다 같은 리더로 읽은 메시에서 `*NODE` 를
+//   모은다. 주 덱 요소의 절점이 인클루드에만 있을 때 새 절점 op(split · refine · 차수 올림)이 그 자리로 셈하게 한다 — 쓰기는 주 덱 그대로다.
+//   폭이 주 덱과 다른 파일 · `*INCLUDE ±` 가 있는 닫힘 · 메시로 못 읽은 파일의 절점은 믿지 않는다(skipped — 번호 커서의 「단정 못 함」 과 같은
+//   까닭 · 결정 B2 (가) 「폭이 주 덱과 달라 읽지 않는다」). 같은 번호가 인클루드 둘에 있으면 첫 정의를 두고 겹침에 적는다(결정 B4 (가))
+struct IncludeNodes {
+    struct P { double x = 0, y = 0, z = 0; uint32_t file = 0; };   // file — Closure::files 색인
+    std::unordered_map<int, P> pos;
+    std::unordered_map<int, uint32_t> dupFile;                  // 인클루드 둘에 겹친 번호 → 둘째 파일 색인(첫째는 pos 의 file)
+    std::vector<std::pair<std::string, std::string>> skipped;   // 절점을 쓰지 않은 파일과 까닭
+};
+// nodes 를 주면 같은 걸음에서 절점 자리도 모은다(ModelAssembler — 펼치지 않은 닫힘일 때만)
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
+                    IncludeNodes* nodes = nullptr);
 
 }  // namespace include_closure
 }  // namespace KooRemapper

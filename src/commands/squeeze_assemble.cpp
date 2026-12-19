@@ -3,6 +3,7 @@
 #include "parser/DeckScan.h"      // 덧붙이는 자리 — 주 덱의 첫 *END(insertBeforeFirstEnd)
 #include "parser/DeckWriter.h"
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
+#include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "util/YamlComment.h"
 #include "relax.h"
 #include "core/Mesh.h"
@@ -126,6 +127,43 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             bad = true;
         }
         if (bad) return 1;
+    }
+    // ★인클루드에만 정의된 절점을 옮겨야 하면 멈춘다(2026-12-19 · 사용자 결정 B3 (가) 「옮기는 op 모두」) — 이 명령은 주 덱만 읽고 쓴다. 예전엔 주 덱에
+    //   있는 절점만 눌러 산출을 rc 0 으로 냈다(인클루드 절점은 그 자리에 남아 파트가 찢겼다). 대상 파트 요소가 주 덱에 없는 절점을 가리키면 닫힘
+    //   (`include_closure` — assemble 과 같은 읽기)에서 찾아 인클루드에 있으면 거절한다. 이 명령엔 flatten_includes 가 없다 — 펼친 한 파일을 준다
+    {
+        std::set<int> want;
+        for (const auto& pc : config.parts) want.insert(pc.pid);
+        std::set<int> missing;
+        for (const auto& [eid, elem] : mesh.getElements()) {
+            (void)eid;
+            if (!want.count(elem.partId)) continue;
+            mesh.forEachElementNode(elem, [&](int nid) { if (nid > 0 && !mesh.getNode(nid)) missing.insert(nid); });
+        }
+        if (!missing.empty()) {
+            std::vector<std::string> mainLines;
+            {
+                std::ifstream mf(meshFile);
+                for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); mainLines.push_back(l); }
+            }
+            const auto clo = KooRemapper::include_closure::read(meshFile, mainLines);
+            KooRemapper::include_closure::IncludeNodes inc;
+            if (!clo.files.empty()) (void)KooRemapper::include_closure::readerMax(mainLines, meshFile, clo, &inc);
+            size_t n = 0;
+            int first = 0;
+            std::string file;
+            for (int nid : missing) {
+                auto it = inc.pos.find(nid);
+                if (it == inc.pos.end()) continue;
+                if (n++ == 0) { first = nid; file = it->second.file < clo.files.size() ? clo.files[it->second.file].path : std::string(); }
+            }
+            if (n > 0) {
+                console.error("squeeze: 옮길 절점 " + std::to_string(n) + " 개가 인클루드 「" + file + "」 안에 정의돼 있다(첫째 절점 " +
+                              std::to_string(first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 "
+                              "flatten_includes: true 로 펼친다) — 출력 파일을 쓰지 않았습니다");
+                return 1;
+            }
+        }
     }
 
     // Determine material source

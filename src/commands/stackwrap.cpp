@@ -169,6 +169,7 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
         const std::string shiftedPrefix = c.output + "_neutral";
+        asm_.setOpLabel("stackwrap");   // 옮기는 op 관문(B3)이 이 이름으로 말한다
         if (!asm_.writeOutput(shiftedPrefix)) {
             console.error(asm_.getErrorMessage());
             return 1;

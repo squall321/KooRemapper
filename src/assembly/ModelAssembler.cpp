@@ -917,6 +917,12 @@ void ModelAssembler::noteOpFinished(const std::string& label) {
     for (const auto& [eid, n] : quad8Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
     for (const auto& [eid, n] : tria6Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
     for (int eid : downgradeElementIds_) orderChangedBy_.emplace(eid, label);
+    // 인클루드에 정의된 절점(인클루드에만 · 주 덱과 겹침)을 옮긴 처리 — 쓰기 직전 관문(B3 · B4)이 이 이름으로 말한다
+    if (!inclNodes_.pos.empty())
+        for (const auto& [nid, pos] : modifiedNodePositions_) {
+            (void)pos;
+            if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
+        }
 }
 
 bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {
@@ -1341,7 +1347,8 @@ void ModelAssembler::raiseMaxIdsOverIncludes() {
     if (incl_.files.empty()) return;
     // 리더로 세는 것(노드·요소·파트·파트의 SECID·재질)과 「단정 못 함」 판정은 정본 한 곳에서 한다 —
     // 단독 발행자(tetremesh·meshfix·cclip)도 같은 것을 쓴다(`include_closure::readerMax`).
-    const auto rm = include_closure::readerMax(rawLines_, baseModelPath_, incl_);
+    inclNodes_ = include_closure::IncludeNodes{};
+    const auto rm = include_closure::readerMax(rawLines_, baseModelPath_, incl_, &inclNodes_);   // 절점 자리도 같은 걸음에서(B1 · 2026-12-19)
     includeElemPidFile_ = rm.elemPidFile;
     maxNodeId_ = std::max(maxNodeId_, rm.node);
     maxElementId_ = std::max(maxElementId_, rm.elem);
@@ -6516,6 +6523,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             return false;
         }
     }
+    // ★옮기는 op 관문(B3 · B4 — 2026-12-19) — 파일을 열기 전에. 인클루드 절점을 옮겼으면 쓰지 않는다
+    if (includeMovesRefused()) return false;
 
     // ★쓰기 관문(2026-11-07 · 헤더의 `noteInput` 주석) — 파일을 하나라도 열기 **전에** 이번에 쓸 파일 전부(덱 · dynain · IGA ·
     //   부르는 쪽이 적은 곁 파일)를 읽은 파일(모델 · 인클루드 닫힘 · apply* 와 부르는 쪽이 적은 입력 · 명령줄 설정)과 견준다.
@@ -12862,30 +12871,110 @@ bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
         p = n->position;
         return true;
     }
+    // ★펼치지 않은 인클루드의 절점(2026-12-19 · 사용자 결정 B1 (가) 「새 번호 커서 · flatten_includes: true · info --strict 가 읽는 같은 인클루드
+    //   닫힘 … 의 *NODE 를 모두 자리 셈에 쓴다」) — 마지막 차례. 쓰기는 주 덱 그대로다(옮기면 includeMovesRefused 가 막는다 · B3)
+    if (auto it = inclNodes_.pos.find(nid); it != inclNodes_.pos.end()) {
+        p = Vector3D(it->second.x, it->second.y, it->second.z);
+        return true;
+    }
     return false;
 }
 
-// ★대상 요소가 정의되지 않은 절점을 가리키면 rc 1(2026-12-14 · 11차 검토 D2) — 지금 자리(curNodePos — 더한 절점 · 앞 op 이 옮긴 절점 · 원 자리)로
-//   못 찾는 절점이면 새 절점(중간절점 · 자식)의 자리를 짐작할 수 없다. 예전엔 split 이 미초기화 좌표(실행마다 다름)를, refine · hex20(tet10 ·
-//   quad8 · tria6 · elform 올림도)이 원점 좌표의 새 절점을 지어 rc 0 이었다(절점이 다른 파일에 있는 인클루드 조각 덱 —
-//   examples/extract-parts/part2_include.k). 주 덱 요소의 절점이 인클루드에만 있어도 같다 — 펼치지 않으면 인클루드의 *NODE 는 읽지 않는다
-//   (flatten_includes: true 면 펼친 주 덱이라 지나간다)
+std::string ModelAssembler::inclNodeFile(int nid) const {
+    auto it = inclNodes_.pos.find(nid);
+    if (it == inclNodes_.pos.end() || it->second.file >= incl_.files.size()) return std::string();
+    return incl_.files[it->second.file].path;
+}
+
+// ★옮기는 op 관문(2026-12-19 · 사용자 결정 B3 (가) 「op 이 옮길 절점 가운데 인클루드에만 정의된 것이 있으면 rc 1 · 출력 없음으로 「<op>: 옮길 절점 N 개가
+//   인클루드 「f」 안에 정의돼 있다(첫째 절점 …) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · flatten_includes: true 로 펼쳐 돌리십시오」 를 낸다(옮기는 op 모두 —
+//   쓰기 직전에 옮긴 절점을 한 번에 본다 · 지금의 rc 0 무변경도 함께 고친다)」 · B4 (가) — 옮긴 절점이 주 덱과 인클루드에 겹치면 rc 1).
+//   쓰기(writeOutput)는 주 덱 *NODE 줄만 고쳐 쓴다 — 예전엔 주 덱에 없는 번호의 옮긴 자리를 말없이 버려 squeeze 가 「363 nodes」 라 말하고도 아무것도
+//   안 옮긴 덱을 rc 0 으로 냈다. 옮긴 처리의 이름은 noteOpFinished(assemble) · setOpLabel(단독 op)
+bool ModelAssembler::includeMovesRefused() {
+    if (inclNodes_.pos.empty() || modifiedNodePositions_.empty()) return false;
+    std::vector<int> only, dup;
+    for (const auto& [nid, pos] : modifiedNodePositions_) {
+        (void)pos;
+        if (!inclNodes_.pos.count(nid)) continue;
+        if (baseMesh_.getNode(nid) != nullptr || inclNodes_.dupFile.count(nid)) dup.push_back(nid);
+        else only.push_back(nid);
+    }
+    if (only.empty() && dup.empty()) return false;
+    const bool isOnly = !only.empty();
+    const int first = isOnly ? only.front() : dup.front();
+    auto mb = movedBy_.find(first);
+    const std::string op = mb != movedBy_.end() ? mb->second : opLabel_;
+    const std::string head = op.empty() ? std::string() : op + ": ";
+    if (isOnly) {
+        errorMessage_ = head + "옮길 절점 " + std::to_string(only.size()) + " 개가 인클루드 「" + inclNodeFile(first) + "」 안에 정의돼 있다(첫째 절점 " +
+                        std::to_string(first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · `flatten_includes: true` 로 펼쳐 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+    } else {
+        std::string where = baseMesh_.getNode(first) != nullptr ? "주 덱과 인클루드 「" + inclNodeFile(first) + "」 에" : std::string();
+        if (where.empty()) {
+            const auto it = inclNodes_.dupFile.find(first);
+            where = "인클루드 「" + inclNodeFile(first) + "」 와 「" +
+                    ((it != inclNodes_.dupFile.end() && it->second < incl_.files.size()) ? incl_.files[it->second].path : std::string()) + "」 에";
+        }
+        errorMessage_ = head + "절점 " + std::to_string(first) + " 이 " + where + " 둘 다 정의돼 있다(겹친 " + std::to_string(dup.size()) +
+                        " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다";
+    }
+    return true;
+}
+
+// ★대상 요소가 정의되지 않은 절점을 가리키면 rc 1(2026-12-14 · 11차 검토 D2) — 지금 자리(curNodePos — 더한 절점 · 앞 op 이 옮긴 절점 · 원 자리 ·
+//   펼치지 않은 인클루드의 절점)로 못 찾는 절점이면 새 절점(중간절점 · 자식)의 자리를 짐작할 수 없다. 예전엔 split 이 미초기화 좌표(실행마다 다름)를,
+//   refine · hex20(tet10 · quad8 · tria6 · elform 올림도)이 원점 좌표의 새 절점을 지어 rc 0 이었다(절점이 다른 파일에 있는 인클루드 조각 덱 —
+//   examples/extract-parts/part2_include.k).
+//   2026-12-19 — 펼치지 않은 인클루드의 *NODE 도 읽는다(B1 (가)) — 주 덱 요소의 절점이 인클루드에만 있으면 그 자리로 짓는다(펼친 덱과 같은 산출).
+//   ★B2 (가) — 닫힘에서 못 읽은 자리(못 찾은 이름 · 따라가지 않은 *INCLUDE_TRANSFORM 등 · 폭이 주 덱과 다른 파일)가 있으면 글에 그 까닭을 붙인다.
+//   ★B4 (가) — 대상 요소의 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹쳐 있으면 어느 자리인지 정하지 않고 rc 1(대상 밖의 겹침은 그대로 —
+//   info --strict 가 말한다)
 bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems) {
-    std::set<int> missing;
-    int firstNode = 0, firstEid = 0;
+    std::set<int> missing, dup;
+    int firstNode = 0, firstEid = 0, firstDup = 0;
     for (const auto& [eid, nids] : elems)
         for (int nid : nids) {
             if (nid <= 0) continue;
+            if (!inclNodes_.pos.empty() && inclNodes_.pos.count(nid) &&
+                (baseMesh_.getNode(nid) != nullptr || inclNodes_.dupFile.count(nid))) {
+                if (dup.empty()) firstDup = nid;
+                dup.insert(nid);
+                continue;
+            }
             Vector3D p;
             if (curNodePos(nid, p)) continue;
             if (missing.empty()) { firstNode = nid; firstEid = eid; }
             missing.insert(nid);
         }
+    if (!dup.empty()) {
+        const std::string f = inclNodeFile(firstDup);
+        std::string where;
+        if (baseMesh_.getNode(firstDup) != nullptr) where = "주 덱과 인클루드 「" + f + "」 에";
+        else {
+            const auto it = inclNodes_.dupFile.find(firstDup);
+            const std::string g = (it != inclNodes_.dupFile.end() && it->second < incl_.files.size()) ? incl_.files[it->second].path : "";
+            where = "인클루드 「" + f + "」 와 「" + g + "」 에";
+        }
+        errorMessage_ = opName + ": 절점 " + std::to_string(firstDup) + " 이 " + where + " 둘 다 정의돼 있다(겹친 " +
+                        std::to_string(dup.size()) + " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다";
+        return true;
+    }
     if (missing.empty()) return false;
+    // 닫힘에서 못 읽은 자리(B2) — 그 안에 절점이 있었을 수 있다
+    std::vector<std::string> gaps;
+    for (const auto& u : incl_.unresolved) gaps.push_back("인클루드 「" + u.name + "」 를 찾지 못했다");
+    for (const auto& n : incl_.notFollowed) gaps.push_back("`" + n.keyword + "` 「" + n.name + "」 는 따라가지 않는다");
+    for (const auto& [path, why] : inclNodes_.skipped) gaps.push_back("「" + path + "」 는 " + why);
+    if (incl_.depthCut) gaps.push_back("인클루드 깊이 상한에 걸려 더 따라가지 않았다");
+    std::string gapText;
+    for (size_t g = 0; g < gaps.size() && g < 4; ++g) gapText += (g ? " · " : "") + gaps[g];
+    if (gaps.size() > 4) gapText += " 외 " + std::to_string(gaps.size() - 4) + " 곳";
     errorMessage_ = opName + ": 대상 요소가 정의되지 않은 절점 " + std::to_string(missing.size()) + " 개를 가리킨다(첫째 절점 " +
-                    std::to_string(firstNode) + " · 요소 " + std::to_string(firstEid) + ") — 새 절점의 자리를 짐작하지 않는다. 절점이 인클루드 안에 "
-                    "있으면 `flatten_includes: true` 로 펼쳐 돌리고, 절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 "
-                    "`flatten_includes: true` 로 돌려라 — 출력 파일을 쓰지 않았습니다";
+                    std::to_string(firstNode) + " · 요소 " + std::to_string(firstEid) + ")" +
+                    (gapText.empty() ? std::string() : " — " + gapText) + " — 새 절점의 자리를 짐작하지 않는다. " +
+                    (gapText.empty() ? "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — "
+                                     : "") + "출력 파일을 쓰지 않았습니다";
     return true;
 }
 
@@ -20124,12 +20213,11 @@ bool ModelAssembler::applyRigidTransform(const std::set<int>& pids, const Vector
     const auto snap = orthoSnapshot();
     long long moved = 0;
     for (int nid : nodeIds) {
-        const Node* n = baseMesh_.getNode(nid);
-        if (!n) continue;
-        auto it = modifiedNodePositions_.find(nid);
-        const Vector3D p = (it != modifiedNodePositions_.end())
-                               ? it->second
-                               : Vector3D(n->position.x, n->position.y, n->position.z);
+        // 지금 자리 — 주 덱 · 펼치지 않은 인클루드(2026-12-19 · B3 — 예전엔 인클루드에만 있는 절점을 말없이 건너뛰어 파트가 찢긴 덱을 rc 0 으로
+        //   냈다. 이제 옮길 절점으로 적고 쓰기 직전 관문 includeMovesRefused 가 rc 1 로 막는다)
+        if (baseMesh_.getNode(nid) == nullptr && !inclNodes_.pos.count(nid)) continue;   // 앞선 연산이 만든 절점은 예전처럼 건드리지 않는다
+        Vector3D p;
+        if (!curNodePos(nid, p)) continue;
         modifiedNodePositions_[nid] = rotate(p - pivot) + pivot + u * slide;
         ++moved;
     }
@@ -20156,6 +20244,12 @@ bool ModelAssembler::applyTranslate(double dx, double dy, double dz) {
                                   ? it->second
                                   : Vector3D(node.position.x, node.position.y, node.position.z);
         modifiedNodePositions_[nid] = Vector3D(base.x + dx, base.y + dy, base.z + dz);
+    }
+    // 펼치지 않은 인클루드의 절점도 옮길 절점이다(2026-12-19 · B3 — 예전엔 주 덱 절점만 옮겨 인클루드 메시가 그 자리에 남았다 · rc 0).
+    //   쓰기 직전 관문 includeMovesRefused 가 rc 1 로 막는다
+    for (const auto& [nid, ip] : inclNodes_.pos) {
+        if (baseMesh_.getNode(nid) != nullptr || modifiedNodePositions_.count(nid)) continue;
+        modifiedNodePositions_[nid] = Vector3D(ip.x + dx, ip.y + dy, ip.z + dz);
     }
     std::ostringstream oss;
     oss << "[translate] " << (addedNodes_.size() + baseMesh_.nodes.size())
@@ -20249,6 +20343,11 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
         // Check base mesh nodes
         const auto* node = baseMesh_.getNode(nid);
         if (node) {
+            modifiedNodePositions_[nid] = pos;
+            ++updatedBase;
+        } else if (inclNodes_.pos.count(nid)) {
+            // 펼치지 않은 인클루드의 절점(2026-12-19 · B3) — 옮길 절점으로 적고 쓰기 직전 관문 includeMovesRefused 가 rc 1 로 막는다
+            //   (예전엔 「not in model (skipped)」 로 세고 rc 0)
             modifiedNodePositions_[nid] = pos;
             ++updatedBase;
         }

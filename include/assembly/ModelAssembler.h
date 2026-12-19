@@ -53,6 +53,8 @@ public:
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
     void noteOpFinished(const std::string& label);
+    // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
+    void setOpLabel(const std::string& label) { opLabel_ = label; }
     // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
     //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
     //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
@@ -106,6 +108,9 @@ public:
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
     // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
     bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems);
+    // ★옮기는 op 관문(2026-12-19 · 사용자 결정 B3 (가) · B4 (가)) — 쓰기 직전에 옮긴 절점을 한 번에 본다. 인클루드에만 정의된 절점을 옮겼거나(주 덱만
+    //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
+    bool includeMovesRefused();
     // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
     bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
@@ -361,6 +366,10 @@ private:
     bool inPlaceAllowed_ = false;                    // 덱 산출이 주 덱 그 자체여도 되나(assemble)
     void noteModelInputs(const std::string& filename, bool flattened);
     std::map<int, std::string> includeElemPidFile_;   // 인클루드 안에 요소가 있는 PID → 첫 파일(`readerMax`)
+    include_closure::IncludeNodes inclNodes_;         // 펼치지 않은 인클루드의 절점 자리(`readerMax` · B1) — curNodePos 의 마지막 차례
+    std::unordered_map<int, std::string> movedBy_;    // 인클루드에 정의된 절점을 옮긴 처리(noteOpFinished · B3 관문의 글)
+    std::string opLabel_;                             // 단독 op 이름(setOpLabel)
+    std::string inclNodeFile(int nid) const;          // 그 인클루드 절점의 파일(없으면 빈 글자)
     std::vector<fragment::Map> mergedMaps_;   // applyCadSolidMerge 가 옮긴 대응표(덱 번호) — 부르는 쪽이 파일로 쓴다
     // 입력 덱의 개행. 읽을 때 기억했다가 최종 출력에서 되붙인다 — 리더가 CR 을 떼므로
     // 이것이 없으면 CRLF 덱이 조용히 LF 로 바뀐다(구조 카운트는 전부 정상이라 안 보인다).

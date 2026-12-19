@@ -322,6 +322,7 @@ int runApplyFold(const std::string& yamlFile, ConsoleOutput& console) {
     }
     console.println("");
 
+    asm_.setOpLabel("applyfold");   // 옮기는 op 관문(B3)이 이 이름으로 말한다
     if (!asm_.writeOutput(output)) { console.error(asm_.getErrorMessage()); return 1; }
     for (const auto& m : asm_.infoMessages) console.info(m);
 

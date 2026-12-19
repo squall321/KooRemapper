@@ -323,6 +323,7 @@ static bool writeOutputChecked(ModelAssembler& assembler, const std::string& out
     // `show` — 찍기 전에 말을 고친다(임시 파일에 쓰는 op 이 임시 이름을 제 이름으로 — apply_carryover_plan)
     auto say = [&](const std::string& s) { return show ? show(s) : s; };
     size_t before = assembler.infoMessages.size();
+    assembler.setOpLabel(tag);   // 옮기는 op 관문(B3)이 이 이름으로 말한다
     if (!assembler.writeOutput(outputPrefix)) { console.error(say(assembler.getErrorMessage())); return false; }
     for (size_t m = before; m < assembler.infoMessages.size(); ++m)
         console.println(say(assembler.infoMessages[m]));
