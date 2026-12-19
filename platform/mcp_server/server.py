@@ -5703,8 +5703,10 @@ async def auto_result(ctx: Context, run_ref: Annotated[str, Field(description=_A
     돌려주는 것 — run_ref · subject · profile · app_version · verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 — 하나라도 넘으면
     fail · 모두 재어 안 넘으면 pass · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source(기준 출처 글 또는 null) ·
     metrics(기준마다 「축:대상」 값 · limit · limit_source · verdict, 그리고 sphere 리포트의 최대 응력 MPa · 최대 가속도 G — 단위계를 알 때만
-    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · figures([]) · artifacts(결과 폴더) · inputs(낸 덱 · sha256) · notes ·
-    finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
+    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · kpis(같은 기준을 연구 · 이월 계약 꼴로 — {이름: {value, unit,
+    criterion{op: "<", value}, verdict, where{pid, run}?, reason?}} · 이름은 <축>_part<N> · <축>_<무리 키>(길거나 겹치면 <축>_group<차례>) ·
+    값 ≥ 기준이면 fail · 못 잰 기준은 value null · verdict unknown · reason · 캠페인 없이 냈으면 {}) · figures([]) · artifacts(결과 폴더) ·
+    inputs(낸 덱 · sha256) · notes · finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
     return await _auto_call(ctx, "GET", f"/auto/runs/{_seg(run_ref)}/result")
 
 
