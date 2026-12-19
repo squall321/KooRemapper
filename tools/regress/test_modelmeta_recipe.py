@@ -117,7 +117,8 @@ def main(binary):
                     dk.get("origin") == "machine" and (dk.get("t_mm") == secT.get(sec) if secw.get(sec) == "shell" else dk.get("t_mm") is None)):
                 bad.append(pid)
         check("R-1 PID %d 줄 — secid · mid · title · section · t_mm · origin 이 덱 카드와 같다" % len(partc), ok and not bad, (sorted(rows), bad))
-        check("R-1 PID 맨 위 칸은 pid · title · deck 셋", all(sorted(p) == ["deck", "pid", "title"] for p in r.get("parts", [])), r.get("parts", [{}])[0].keys())
+        check("R-1 PID 맨 위 칸은 pid · title · deck 셋", bool(r.get("parts")) and all(sorted(p) == ["deck", "pid", "title"] for p in r.get("parts", [])),
+              [sorted(p) for p in r.get("parts", [])[:1]])
 
         print("R-2 · R-3 인클루드")
         d2 = os.path.join(d, "inc")
