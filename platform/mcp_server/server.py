@@ -794,7 +794,7 @@ async def list_session_files(
     """세션 안의 파일 목록을 파일마다 meta 와 함께 돌려준다 — 「이 K파일 안에 무엇이 들었나」 를 한 번에 볼 때 쓴다.
 
     세션 정보까지 함께 보려면 get_session(같은 files), 파일 하나의 meta · sha256 은 inspect_file, 잡 하나의 산출물만은
-    get_job_outputs, 내용은 download_result. 내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404).
+    get_job_outputs, 내용은 download_result. 내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404). 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: 행 목록(id 순 · 자르지 않는다) — id(file_id) · session_id · filename · kind(input 올린 것 · output 잡 산출물 · generated) ·
     origin_job_id · size_bytes · sha256 · meta. meta 는 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes ·
@@ -834,7 +834,7 @@ async def inspect_file(
 
     meta 는 업로드 때(또는 그 덱이 가리키는 인클루드가 나중에 들어온 때) 잰 값이고 이 도구가 다시 재지 않는다. 세션의 모든 파일은
     list_session_files, 내용은 download_result. 파트 메트릭 · 재질 · 접촉 연결은 meta.modelmeta 에 있고, 더 깊은 분석은
-    run_operation(info · modelmeta) 으로 한다. 내 세션과 조직에 공개된 세션의 파일을 볼 수 있다(없으면 404).
+    run_operation(info · modelmeta) 으로 한다. 내 세션과 조직에 공개된 세션의 파일을 볼 수 있다(없으면 404). 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename · sha256(덱 판 지문) · meta — 덱(.k · .key · .dyn · .dynain · .inc)이면 nodes · elements · parts · bbox_min ·
     bbox_max · size · valid · ref_dangling · newline · includes · includes_source · part_titles(앞 50개) · keyword_counts ·
@@ -1018,7 +1018,7 @@ async def download_result(
     """세션 파일 하나의 내용을 대화로 가져온다 — 오퍼레이션 산출물 · 올린 덱을 읽을 때 쓴다.
 
     큰 파일은 save_result_to_path(MCP 서버와 같은 머신의 디스크로)가 낫다. 무엇이 있는지는 get_job_outputs · list_session_files 로
-    본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다.
+    본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다. 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename_id(받은 file_id) · bytes(크기)와 content(UTF-8 글) 또는 base64. as_base64=false 여도 UTF-8 로 못 풀면 base64 ·
     note 로 돌려준다. 한계: 서버 상한(기본 5 MB · 손잡이 KOORM_MCP_MAX_DOWNLOAD_BYTES)을 넘으면 내용 대신 error · bytes ·

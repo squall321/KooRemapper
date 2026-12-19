@@ -228,7 +228,8 @@ file.uploaded(입력 파일) · job.finished(잡) · report.ingested(리포트) 
 ## 자동 파이프라인 (포털 계약 v1.1 — 서비스 신원이 부른다)
 
 실패는 isError true 와 본문 `{error, detail(, missing)}` JSON, 성공에는 error 칸이 없다. 게이트웨이 서비스 계정(`KOORM_AUTO_SERVICE_EMAILS`)은
-auto_* 에서만 모든 세션 · 실행을 본다.
+auto_* 에서 모든 세션 · 실행을 보고, 그 밖에는 StepForge 에 묶인 세션(linked_cad.project_id 가 있는)의 파일 목록 · 파일 하나 · inspect · 내려받기와
+이월 파생(POST /sessions/{id}/derive — 주인 · 보이기는 앞 세션 그대로)만 넓어진다(사용자 결정 12-19 — 쓰기는 파생 하나뿐).
 
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|

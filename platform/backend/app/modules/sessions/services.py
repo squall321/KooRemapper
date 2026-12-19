@@ -97,6 +97,35 @@ async def get_viewable_file(
     return f
 
 
+def service_reads_linked(viewer: User, session: Session | None) -> bool:
+    """게이트웨이 서비스 계정(KOORM_AUTO_SERVICE_EMAILS)의 묶인 세션 파일 읽기 — 사용자 결정 12-19(PY A2) 「StepForge 에 묶인
+    세션(linked_cad.project_id 가 있는 세션)의 파일 목록 · 읽기 · 내려받기도 공개 범위와 상관없이 된다(쓰기는 파생 하나뿐)」.
+    자동 사슬 단계 2(세션 덱 → StepForge 덱 등록 — 포털 HB-RL2 W1)가 이것으로 받는다. 세션 보기 · 쓰기 · 다른 읽기(표면 · 단면 · 찾기)는
+    넓히지 않는다 — 파일 목록 · 파일 하나 · inspect · 내려받기 넷만 이 판정을 쓴다."""
+    cad = session.linked_cad if session is not None and isinstance(session.linked_cad, dict) else {}
+    return bool(cad.get("project_id")) and auto_svc.is_service(viewer)
+
+
+async def get_listable_session(db: AsyncSession, viewer: User, session_id: str) -> Optional[Session]:
+    """파일 목록용 — 보이는 세션, 또는 서비스 계정이 읽는 묶인 세션(service_reads_linked)."""
+    sess = await get_viewable_session(db, viewer, session_id)
+    if sess is not None:
+        return sess
+    row = await db.get(Session, session_id)
+    return row if service_reads_linked(viewer, row) else None
+
+
+async def get_readable_file(db: AsyncSession, viewer: User, session_id: str, file_id: int) -> Optional[SessionFile]:
+    """파일 하나 · inspect · 내려받기용 — get_viewable_file 에 서비스 계정의 묶인 세션 읽기(service_reads_linked)를 더한다."""
+    f = await get_viewable_file(db, viewer, session_id, file_id)
+    if f is not None:
+        return f
+    if not service_reads_linked(viewer, await db.get(Session, session_id)):
+        return None
+    f = await db.get(SessionFile, file_id)
+    return f if f is not None and f.session_id == session_id else None
+
+
 async def set_visibility(
     db: AsyncSession, user_id: int, session_id: str, level: str
 ) -> Optional[Session]:

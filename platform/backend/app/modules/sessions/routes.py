@@ -461,7 +461,9 @@ async def list_files(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _require_viewable(db, user, session_id)
+    """파일 목록 — 보이는 세션, 또는 게이트웨이 서비스 계정이 읽는 StepForge 에 묶인 세션(사용자 결정 12-19 A2)."""
+    if await svc.get_listable_session(db, user, session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
     files = await svc.list_files(db, session_id)
     return ok([FileRead.model_validate(f).model_dump() for f in files])
 
@@ -473,7 +475,7 @@ async def get_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     return ok(FileRead.model_validate(f).model_dump())
@@ -487,7 +489,7 @@ async def inspect_file(
     db: AsyncSession = Depends(get_db),
 ):
     """Cached metadata (nodes/elements/parts/bbox/*INCLUDE/keywords/modelmeta)."""
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     # sha256 은 파일 행의 것(덱 판을 가리는 지문 — 리스크 앱 RK-06 이 여기서 찾는다, 2026-11-17)
@@ -667,7 +669,7 @@ async def download_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     path = storage.abs_path(f.rel_path)
