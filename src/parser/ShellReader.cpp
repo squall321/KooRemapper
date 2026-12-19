@@ -116,9 +116,22 @@ bool ShellReader::parseNodeSection(std::ifstream& file) {
         }
 
         try {
-            // Try free format first
+            // Try free format first — 단 토큰(NID · X · Y · Z) 안에 맨 앞도 지수 표기 뒤도 아닌 부호가 있으면 고정폭 칸이 붙은 줄이라 자유형식으로
+            // 읽지 않는다(2026-12-19 · 12차 K23 갈래 — `       1-1.084202172E-19 …       0       0` 를 NID 1 · X = 참 Y … 로 한 칸씩 밀어 읽었다 ·
+            // KFileReader 의 붙은 숫자 판정과 같다)
             auto tokens = tokenize(line);
-            if (tokens.size() >= 4) {
+            auto glued = [](const std::string& t) {
+                for (size_t c = 1; c < t.size(); ++c) {
+                    if (t[c] != '+' && t[c] != '-') continue;
+                    const char prev = t[c - 1];
+                    if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
+                    return true;
+                }
+                return false;
+            };
+            bool anyGlued = false;
+            for (size_t k = 0; k < 4 && k < tokens.size(); ++k) anyGlued = anyGlued || glued(tokens[k]);
+            if (tokens.size() >= 4 && !anyGlued) {
                 int nid = parseInt(tokens[0]);
                 double x = parseDouble(tokens[1]);
                 double y = parseDouble(tokens[2]);
