@@ -523,6 +523,19 @@ def main(binary):
         check("G-5 아직 정하지 않은 꼴 — 절점 세트(PID 6) · 이력 요소(PID 5)는 geometric 에서도 rebind_unsupported(11-07 그대로)",
               rc == 1 and kinds == [("rebind_unsupported", 5), ("rebind_unsupported", 6)], kinds)
 
+        # 다시 지은 요소의 초기 응력 · 지우는(delete) PID 의 절점 — geometric 에서도 거절(결정 2 · 이을 새 자리가 없다)
+        e5 = ref["so104"][0]
+        n7 = sorted({n for _e, (p_, ns, sh) in de.items() if p_ == 7 for n in ns})[0]
+        d = stage("k2_stress")
+        append_cards(d, add + ["*INITIAL_STRESS_SOLID", i10(e5) + i10(1) + i10(0) + i10(0),
+                               "%10.3f%10.3f%10.3f%10.3f%10.3f%10.3f%10.3f" % (1, 2, 3, 0, 0, 0, 0),
+                               "*BOUNDARY_SPC_NODE", i10(n7) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        kinds = sorted((p_["kind"], p_["pid"]) for p_ in rep["problems"])
+        check("G-6 다시 지은 요소의 *INITIAL_STRESS_SOLID 는 elem_ref(PID 5) · 지우는 PID 7 절점의 SPC 는 node_ref(PID 7)",
+              rc == 1 and kinds == [("elem_ref", 5), ("node_ref", 7)] and "geometric 에서도" in out, kinds)
+
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
         for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),
