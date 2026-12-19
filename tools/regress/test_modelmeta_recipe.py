@@ -167,6 +167,70 @@ def main(binary):
               {"id": 9, "type": "AUTOMATIC_SURFACE_TO_SURFACE", "side": "slave", "via": "part_set", "set": 50} in c1, c1)
         c2 = rows.get(2, {}).get("deck", {}).get("contacts", [])
         check("R-6 PID SURFB — master · part · set null", {"id": 9, "type": "AUTOMATIC_SURFACE_TO_SURFACE", "side": "master", "via": "part", "set": None} in c2, c2)
+
+        print("R-7 ~ R-13 검토 D11 · D15 · 시험 구멍(M8 · M9 · M10)")
+        SEC = ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (1, 7.85e-9, 2.1e5, 0.3),
+               "*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (2, 7.85e-9, 2.1e5, 0.3)]
+
+        def run_deck(name, lines):
+            dd = os.path.join(d, name)
+            os.makedirs(dd)
+            with open(os.path.join(dd, "x.k"), "w", encoding="utf-8") as f:
+                f.write("\n".join(["*KEYWORD"] + lines + ["*END"]) + "\n")
+            rc_, j_, out_ = meta(binary, dd, "x.k")
+            r_ = j_.get("modeling_recipe") or {}
+            return rc_, j_, r_, {p_["pid"]: p_ for p_ in r_.get("parts", [])}
+
+        def no_part_cards(L):   # small() 의 *PART 셋 줄을 뺀다(변형 · 떠돌이 줄을 손으로 적는다)
+            out_, k = [], 0
+            while k < len(L):
+                if L[k] == "*PART":
+                    k += 3
+                    continue
+                out_.append(L[k])
+                k += 1
+            return out_
+
+        cons = ["*SET_NODE_LIST", "%10d" % 7, "%10d%10d" % (1, 9),
+                "*CONSTRAINED_NODE_SET", "%10d%10d" % (7, 7), "*CONSTRAINED_LINEAR_GLOBAL", "%10d" % 1, "%10d" % 2, "%10d%10d%10.3f" % (1, 1, 1.0),
+                "%10d%10d%10.3f" % (9, 1, -1.0), "*CONSTRAINED_SPR2", "%10d%10d" % (1, 2), "*CONSTRAINED_SHELL_IN_SOLID", "%10d%10d%10d%10d" % (1, 2, 1, 1),
+                "*CONSTRAINED_LAGRANGE_IN_SOLID", "%10d%10d%10d%10d" % (1, 2, 1, 1)]
+        rc, j, r, rows = run_deck("cons", small([(1, 1, 1, "A"), (2, 1, 1, "B")]) + SEC + cons)
+        got = {u["keyword"] for u in r.get("deck", {}).get("unresolved", []) if u.get("what") == "connection"}
+        want = {"*CONSTRAINED_NODE_SET", "*CONSTRAINED_LINEAR_GLOBAL", "*CONSTRAINED_SPR2", "*CONSTRAINED_SHELL_IN_SOLID", "*CONSTRAINED_LAGRANGE_IN_SOLID"}
+        check("R-7 아는 꼴 밖의 *CONSTRAINED_* 다섯 — deck.unresolved 에 connection 으로(검토 D11)", rc == 0 and want <= got, sorted(got))
+        cts = ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", "%10d%10d%10d%10d" % (1, 2, 3, 3), "", "",
+               "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", "%10d" % 1 + "tie", "%10d%10d%10d%10d" % (1, 2, 3, 3), "", ""]
+        rc, j, r, rows = run_deck("ids", small([(1, 1, 1, "A"), (2, 1, 1, "B")]) + SEC + cts)
+        ids = sorted({c["id"] for c in rows.get(1, {}).get("deck", {}).get("contacts", [])})
+        check("R-8 CID 없는 접촉은 가장 큰 CID 뒤 번호(덱 차례 1 · _ID CID 1 → 2 · 1 — 부딪히지 않는다 · 검토 D15)", rc == 0 and ids == [1, 2], ids)
+        pc_ = ["*PART_CONTACT", "A", "%10d%10d%10d" % (1, 1, 1), "%10.3f%10.3f" % (0.1, 0.1), "B", "%10d%10d%10d" % (2, 1, 2), "%10.3f%10.3f" % (0.2, 0.2)]
+        rc, j, r, rows = run_deck("pcontact", no_part_cards(small([(1, 1, 1, "A"), (2, 1, 2, "B")])) + pc_ + SEC)
+        check("R-9 *PART_CONTACT 한 블록의 두 파트 — 둘 다 카드(MID 1 · 2 · 제목 A · B · no_part_card 없음 · 검토 D15)",
+              rows.get(1, {}).get("deck", {}).get("mid") == 1 and rows.get(2, {}).get("deck", {}).get("mid") == 2 and rows.get(2, {}).get("title") == "B" and
+              "no_part_card" not in json.dumps(r.get("parts")), [(p_["pid"], p_["title"], p_["deck"].get("mid"), p_["deck"].get("null_why")) for p_ in r.get("parts", [])])
+        stray = ["*PART", "named", "%10d%10d%10d" % (1, 1, 1), "", "second", "%10d%10d%10d" % (2, 1, 2)]
+        rc, j, r, rows = run_deck("stray", no_part_cards(small([(1, 1, 1, "x"), (2, 1, 2, "y")])) + stray + SEC)
+        mm2 = {p_["pid"]: p_ for p_ in j.get("parts", [])}.get(2, {})
+        check("R-10 카드 뒤 떠돌이 빈 줄 — 레시피 PID 2 가 리더 parts[] 와 같다(MID 2 · 빈 제목 · 검토 D15)",
+              rows.get(2, {}).get("deck", {}).get("mid") == 2 and rows.get(2, {}).get("title") == "" and (mm2.get("material") or {}).get("mid") == 2 and
+              mm2.get("title") == "", (rows.get(2), mm2.get("material"), mm2.get("title")))
+        shell = ["*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, x, y, 0.0) for k, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)))] + \
+                ["*ELEMENT_SHELL_THICKNESS", "%8d%8d%8d%8d%8d%8d" % (1, 1, 1, 2, 3, 4), "%16.3f%16.3f%16.3f%16.3f" % (0.7, 0.7, 0.7, 0.7),
+                 "*PART", "S", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (1.0, 1.0, 1.0, 1.0),
+                 "*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (1, 7.85e-9, 2.1e5, 0.3)]
+        rc, j, r, rows = run_deck("ethick", shell)
+        check("R-11 요소마다 두께(*ELEMENT_SHELL_THICKNESS 0.7) — t_mm null · null_why element_thickness(시험 구멍 M8)",
+              rows.get(1, {}).get("deck", {}).get("t_mm") is None and rows.get(1, {}).get("deck", {}).get("null_why", {}).get("t_mm") == "element_thickness", rows.get(1))
+        ex = ["*SET_PART_LIST", "%10d" % 50, "%10d" % 1, "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "%10d%10d%10d%10d" % (50, 0, 6, 0), "", ""]
+        rc, j, r, rows = run_deck("exempt", small([(1, 1, 1, "A"), (2, 1, 1, "B"), (3, 1, 1, "C")]) + SEC + ex)
+        c1, c2 = rows.get(1, {}).get("deck", {}).get("contacts"), rows.get(2, {}).get("deck", {}).get("contacts", [])
+        check("R-12 파트 세트 제외(STYP 6) — 세트의 PID 1 은 접촉이 없고 PID 2 는 via part_set_exempt(시험 구멍 M9)",
+              c1 == [] and any(c.get("via") == "part_set_exempt" for c in c2), (c1, c2))
+        dup = ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 2), "*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (1, 7.85e-9, 2.1e5, 0.3)]
+        rc, j, r, rows = run_deck("dupsec", small([(1, 1, 1, "A")]) + dup)
+        check("R-13 SECID 1 을 두 번 정의 — section null · null_why duplicate_section(시험 구멍 M10)",
+              rows.get(1, {}).get("deck", {}).get("section") is None and rows.get(1, {}).get("deck", {}).get("null_why", {}).get("section") == "duplicate_section", rows.get(1))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("")

@@ -121,42 +121,65 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
     //    아는 변형 · *PART_COMPOSITE. 리더(KFileReader)의 파트 표는 쓰지 않는다 — 빈 제목 줄을 건너뛰어 그 파트를 잃는다(12-19 실측 · DropSet PID 23)
     struct PartInfo { std::string title; long long secid = 0, mid = 0; bool card = false, composite = false; };
     std::map<long long, PartInfo> parts;
-    for (const auto& blk : cardcut::blocks(L)) {
-        if (blk.kw != "*PART" && blk.kw != "*PART_TITLE") continue;
-        const int w = w10(blk.kwLine);
-        for (size_t k = 0; k + 1 < blk.data.size(); k += 2) {
-            bool ok = false;
-            const long long pid = intField(L[blk.data[k + 1]], w, 0, ok);
-            if (!ok || pid <= 0) continue;
-            PartInfo& pi = parts[pid];
-            pi.title = deckscan::trim(L[blk.data[k]]);
-            bool o1 = false, o2 = false;
-            pi.secid = intField(L[blk.data[k + 1]], w, 1, o1);
-            pi.mid = intField(L[blk.data[k + 1]], w, 2, o2);
-            pi.card = true;
+    // 짝 읽기 — 제목(빈 줄도 제목) 다음의 첫 「PID 가 양수인 줄」 이 카드다(리더 parsePartSection 과 같은 규칙 — 카드 뒤 떠돌이 빈 줄 · 글 줄은
+    //   건너뛴다 · 검토 D15 — 예전엔 줄 둘씩 잘라 modelmeta parts[] 와 레시피가 한 JSON 안에서 갈렸다). 변형은 카드 뒤에 옵션 카드가 붙는다
+    //   (Vol_I *PART Card 3 ~ 11 — INERTIA 셋(IRCS = 1 이면 넷) · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 하나씩 · AVERAGED 없음)
+    auto isCard = [&](size_t li, int w) {
+        bool ok = false;
+        return intField(L[li], w, 0, ok) > 0 && ok;
+    };
+    auto readParts = [&](const std::vector<size_t>& d, int w, const std::string& kw) {
+        const bool inertia = has(kw, "_INERTIA");
+        const int fixedExtra = (has(kw, "_REPOSITION") ? 1 : 0) + (has(kw, "_CONTACT") ? 1 : 0) + (has(kw, "_PRINT") ? 1 : 0) +
+                               (has(kw, "_ATTACHMENT_NODES") ? 1 : 0) + (has(kw, "_FIELD") ? 1 : 0);
+        std::vector<std::pair<size_t, size_t>> got;   // (제목 줄 · 카드 줄)
+        size_t k = 0;
+        while (k < d.size()) {
+            size_t j = k + 1;
+            while (j < d.size() && !isCard(d[j], w)) ++j;
+            if (j >= d.size()) break;
+            got.push_back({d[k], d[j]});
+            int extra = fixedExtra;
+            if (inertia) {
+                extra += 3;
+                bool ok = false;
+                if (j + 1 < d.size() && intField(L[d[j + 1]], w, 4, ok) == 1 && ok) ++extra;   // Card 3 의 IRCS = 1 이면 Card 6 이 따른다
+            }
+            k = j + 1 + static_cast<size_t>(extra);
         }
-    }
+        // INERTIA 의 Card 6 은 IRCS = 0 이어도 올 수 있다(Vol_I 「optional unless IRCS = 1」) — 셈이 블록 끝에 딱 맞지 않으면 첫 파트만 믿는다
+        if (inertia && got.size() > 1 && k != d.size()) got.resize(1);
+        return got;
+    };
     for (size_t i = 0; i < L.size(); ++i) {
         if (!cardcut::isKeywordLine(L[i])) continue;
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
+        const bool plain = kw == "*PART" || kw == "*PART_TITLE";
         const bool composite = starts(kw, "*PART_COMPOSITE");
         const bool variant = !composite && (starts(kw, "*PART_INERTIA") || starts(kw, "*PART_CONTACT") || starts(kw, "*PART_AVERAGED") ||
-                                            starts(kw, "*PART_PRINT") || starts(kw, "*PART_REPOSITION") || starts(kw, "*PART_ATTACHMENT_NODES"));
-        if (!composite && !variant) continue;
+                                            starts(kw, "*PART_PRINT") || starts(kw, "*PART_REPOSITION") || starts(kw, "*PART_ATTACHMENT_NODES") ||
+                                            starts(kw, "*PART_FIELD"));
+        if (!plain && !composite && !variant) continue;
         const auto d = dataOf(L, i);
-        if (d.size() < 2) continue;
-        bool ok = false;
         const int w = w10(i);
-        const long long pid = intField(L[d[1]], w, 0, ok);
-        if (!ok || pid <= 0) continue;
-        PartInfo& pi = parts[pid];
-        pi.title = deckscan::trim(L[d[0]]);
-        pi.card = true;
-        pi.composite = composite;
-        if (!composite) {
-            bool o1 = false, o2 = false;
-            pi.secid = intField(L[d[1]], w, 1, o1);
-            pi.mid = intField(L[d[1]], w, 2, o2);
+        std::vector<std::pair<size_t, size_t>> pairs;
+        if (composite) {   // 층 카드가 블록 끝까지 — 첫 파트만(그 뒤 줄은 층이다)
+            if (d.size() >= 2 && isCard(d[1], w)) pairs.push_back({d[0], d[1]});
+        } else {
+            pairs = readParts(d, w, kw);
+        }
+        for (const auto& [tl, cl] : pairs) {
+            bool ok = false;
+            const long long pid = intField(L[cl], w, 0, ok);
+            PartInfo& pi = parts[pid];
+            pi.title = deckscan::trim(L[tl]);
+            pi.card = true;
+            pi.composite = composite;
+            if (!composite) {
+                bool o1 = false, o2 = false;
+                pi.secid = intField(L[cl], w, 1, o1);
+                pi.mid = intField(L[cl], w, 2, o2);
+            }
         }
     }
     // 요소의 PID(격자 · 격자 밖) — *PART 카드가 없는 PID 도 줄을 낸다
@@ -285,10 +308,21 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
     std::vector<long long> allPids;
     for (const auto& kv : rows) allPids.push_back(kv.first);
     const auto contacts = ct_parseContacts(L);
+    // 접촉 번호 — `_ID` 의 CID, 없으면 가장 큰 CID 뒤로 덱 차례(1-기반 — CID 가 없는 덱은 덱 차례 그대로). 예전엔 덱 차례가 다른 접촉의 CID 와
+    //   부딪혀 두 접촉이 한 번호였다(tie 연결의 열쇠도 겹쳤다 — 검토 D15)
+    long long maxCid = 0;
+    std::vector<long long> noCidRank(contacts.size(), 0);
+    {
+        long long rank = 0;
+        for (const auto& c : contacts)
+            if (c.hasId && c.idCid > 0) maxCid = std::max<long long>(maxCid, c.idCid);
+        for (size_t k = 0; k < contacts.size(); ++k)
+            if (!(contacts[k].hasId && contacts[k].idCid > 0)) noCidRank[k] = ++rank;
+    }
     std::map<long long, std::vector<long long>> tiedContactPids;   // TIED 접촉 → 두 면의 PID(연결 tie)
     for (size_t k = 0; k < contacts.size(); ++k) {
         const ContactDef& c = contacts[k];
-        const long long id = c.hasId && c.idCid > 0 ? c.idCid : static_cast<long long>(k + 1);
+        const long long id = c.hasId && c.idCid > 0 ? c.idCid : maxCid + noCidRank[k];
         std::string type = c.type;
         for (const char* suf : {"_MPP", "_ID", "_TITLE"})
             if (type.size() > std::string(suf).size() && type.compare(type.size() - std::string(suf).size(), std::string::npos, suf) == 0)
@@ -568,10 +602,8 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
         } else if (starts(kw, "*CONSTRAINED_JOINT_") && !has(kw, "_ID") && !has(kw, "_LOCAL") && !has(kw, "_FAILURE") && !has(kw, "STIFFNESS")) {
             for (size_t d : data)   // N1 ~ N6 RPS DAMP — 맨 키워드는 줄마다 하나(Vol_I *CONSTRAINED_JOINT)
                 for (long long p : ownersOf(ints(d, {0, 1, 2, 3, 4, 5}))) add(p, "other", kw + " — 관절 절점이 이 PID 요소에 있다");
-        } else if (starts(kw, "*CONSTRAINED_SPOTWELD") || starts(kw, "*CONSTRAINED_GENERALIZED_WELD") || starts(kw, "*CONSTRAINED_JOINT_") ||
-                   starts(kw, "*CONSTRAINED_TIED_NODES") || starts(kw, "*CONSTRAINED_EXTRA_NODES") || starts(kw, "*CONSTRAINED_SHELL_TO_SOLID") ||
-                   starts(kw, "*CONSTRAINED_INTERPOLATION") || starts(kw, "*CONSTRAINED_RIVET") || starts(kw, "*CONSTRAINED_BEAM_IN_SOLID")) {
-            out.unresolved.push_back({"connection", kw, 0, "", "그 꼴의 칸 자리를 PID 로 나누지 않는다(옵션 · 카드 세트 길이)"});
+        } else {   // 그 밖의 *CONSTRAINED_* — PID 로 나누지 못한다고 말한다(검토 D11 — 예전엔 아는 아홉 꼴 밖은 connections 에도 unresolved 에도 없었다)
+            out.unresolved.push_back({"connection", kw, 0, "", "그 꼴의 칸 자리를 PID 로 나누지 않는다(옵션 · 카드 세트 길이 · 읽지 않는 꼴)"});
         }
     }
     for (const auto& [id, pids] : tiedContactPids) {

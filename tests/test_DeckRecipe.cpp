@@ -229,15 +229,15 @@ TEST(DeckRecipe_contactsSideViaSet) {
     const auto* p3 = recipetest::row(d, 3);
     ASSERT_TRUE(has(p1, 11, "slave", "part_set", 100));                 // `_ID` 의 CID
     ASSERT_TRUE(has(p3, 11, "master", "part", -1));
-    ASSERT_TRUE(has(p1, 2, "slave", "all", -1));                         // CID 없음 — 차례 2 · 단일면 · STYP 5
-    ASSERT_TRUE(has(p1, 3, "slave", "node_set", 200));                   // 절점 세트 → 그 절점을 쓰는 PID
-    ASSERT_TRUE(has(p2, 3, "master", "segment_set", 300));
-    ASSERT_FALSE(has(p3, 3, "slave", "node_set", 200));
-    ASSERT_TRUE(has(p3, 4, "slave", "all", -1));                         // 단일면의 SURFA 0
-    ASSERT_FALSE(has(recipetest::row(d, 7), 3, "master", "segment_set", 300));   // 절점 하나만 나눠 쓴 셸은 그 세그먼트의 주인이 아니다
+    ASSERT_TRUE(has(p1, 12, "slave", "all", -1));                        // CID 없음 — 가장 큰 CID(11) 뒤 차례 1 → 12(검토 D15) · 단일면 · STYP 5
+    ASSERT_TRUE(has(p1, 13, "slave", "node_set", 200));                  // 절점 세트 → 그 절점을 쓰는 PID
+    ASSERT_TRUE(has(p2, 13, "master", "segment_set", 300));
+    ASSERT_FALSE(has(p3, 13, "slave", "node_set", 200));
+    ASSERT_TRUE(has(p3, 14, "slave", "all", -1));                        // 단일면의 SURFA 0
+    ASSERT_FALSE(has(recipetest::row(d, 7), 13, "master", "segment_set", 300));   // 절점 하나만 나눠 쓴 셸은 그 세그먼트의 주인이 아니다
     // 격자 밖 요소(볼트 보 4 · 용접 보 5)는 절점 · 세그먼트 세트의 주인이 아니다(그 절점을 써도)
-    ASSERT_FALSE(has(recipetest::row(d, 4), 3, "slave", "node_set", 200));
-    ASSERT_FALSE(has(recipetest::row(d, 5), 3, "master", "segment_set", 300));
+    ASSERT_FALSE(has(recipetest::row(d, 4), 13, "slave", "node_set", 200));
+    ASSERT_FALSE(has(recipetest::row(d, 5), 13, "master", "segment_set", 300));
     for (const auto& c : p1->contacts) ASSERT_TRUE(c.type.find("_ID") == std::string::npos);
 }
 
