@@ -878,6 +878,12 @@ static bool cs_convertOneCnrb(
 // cnrb2solid_convert  — main entry point
 // ============================================================
 
+// 마지막 거절 까닭(cnrb2solid_convert 가 -1 을 돌려줄 때 — assemble 이 그 글을 errorMessage_ 로 쓴다 · 검토 결정 Q5)
+static std::string cs_lastError;
+static std::set<int> cs_readNodes;   // 마지막 convert 의 대상 CNRB 가 읽은 절점(단독 쪽 겹친 번호 관문 · 검토 결정 Q4)
+const std::string& cnrb2solid_lastError() { return cs_lastError; }
+const std::set<int>& cnrb2solid_lastReadNodes() { return cs_readNodes; }
+
 int cnrb2solid_convert(std::vector<std::string>& lines,
                        const Cnrb2SolidConfig& cfg,
                        int& maxNodeId, int& maxElemId,
@@ -891,6 +897,7 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     //   `*KEYWORD I10=Y` 덱에 8칸으로 써 넣었다 — 선언 10칸·본문 8칸 덱이 되고, 그것을
     //   다시 읽는 쪽은 칸을 어긋나게 자른다(ElementCardLayout.h:54 가 경고한 그 사고).
     cs_fieldWidth = KooRemapper::deckFieldWidth(lines);
+    cs_lastError.clear();
     cs_widthOverflow.clear();
     cs_idOverflow.clear();
     cs_widthOverflowCount = 0;
@@ -901,19 +908,54 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     const size_t liveEnd = KooRemapper::deckscan::firstEndLine(lines);
     const std::vector<std::string> live(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(liveEnd));
     auto allNodes  = cs_parseNodes(live);
-    // ★같은 assemble 의 앞 op 이 옮긴 절점은 지금 자리로(δ8a M15 · 2026-12-12 — M7 과 같은 규칙). 예전엔 덱 줄의 원 자리만 읽어 bend · warpage ·
-    //   indent 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었다(rc 0 · 두 걸음과 다른 볼트)
-    if (curPos)
-        for (auto& [nid, n] : allNodes) {
-            double x = 0, y = 0, z = 0;
-            if (curPos(nid, x, y, z)) { n.x = x; n.y = y; n.z = z; }
-        }
     auto nodeSets  = cs_parseNodeSets(live);
     auto cnrbs     = cs_parseCnrbs(live);
 
     if (cnrbs.empty()) {
         console.println("[cnrb2solid] No *CONSTRAINED_NODAL_RIGID_BODY found.");
         return 0;
+    }
+    // 대상 CNRB 가 읽는 절점(절점 세트 · PNODE) — 볼트 자리는 이 절점만 읽는다(cs_convertOneCnrb)
+    cs_readNodes.clear();
+    {
+        std::set<int> wantPid(cfg.targetPids.begin(), cfg.targetPids.end());
+        for (const auto& cnrb : cnrbs) {
+            if (!wantPid.empty() && !wantPid.count(cnrb.pid)) continue;
+            if (auto it = nodeSets.find(cnrb.nsid); it != nodeSets.end()) cs_readNodes.insert(it->second.begin(), it->second.end());
+            if (cnrb.pnode > 0) cs_readNodes.insert(cnrb.pnode);
+        }
+        cs_readNodes.erase(0);
+    }
+    // ★같은 assemble 의 앞 op 이 옮긴 절점은 지금 자리로(δ8a M15 · 2026-12-12 — M7 과 같은 규칙). 예전엔 덱 줄의 원 자리만 읽어 bend · warpage ·
+    //   indent 뒤 볼트를 옛 구멍 자리 · 옛 고리 묶음으로 지었다(rc 0 · 두 걸음과 다른 볼트).
+    //   읽는 절점만 묻는다(2026-12-19 · 검토 결정 Q4 — 지금 자리를 묻는 일이 겹친 번호 표시이므로 볼트가 안 읽는 절점까지 물으면 넓게 막는다)
+    if (curPos)
+        for (int nid : cs_readNodes) {
+            auto it = allNodes.find(nid);
+            if (it == allNodes.end()) continue;
+            double x = 0, y = 0, z = 0;
+            if (curPos(nid, x, y, z)) { it->second.x = x; it->second.y = y; it->second.z = z; }
+        }
+    // ★대상 CNRB 의 절점(절점 세트 · PNODE)이 주 덱에 없으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q5 (나) 「cnrb2solid · load · boundary · rbe —
+    //   대상 파트 요소의 절점이 주 덱에 없으면 rc 1(targetsReachable 꼴 · 이번 판)」). 이 op 은 주 덱 *NODE 로 볼트 자리를 셈한다 — 예전엔 인클루드에
+    //   있는 절점을 건너뛰어 볼트를 틀린 자리에 짓거나(절반) 0 개를 바꾸고 rc 0 이었다
+    {
+        std::set<int> wantPid(cfg.targetPids.begin(), cfg.targetPids.end());
+        for (const auto& cnrb : cnrbs) {
+            if (!wantPid.empty() && !wantPid.count(cnrb.pid)) continue;
+            std::vector<int> nids;
+            if (auto it = nodeSets.find(cnrb.nsid); it != nodeSets.end()) nids = it->second;
+            if (cnrb.pnode > 0) nids.push_back(cnrb.pnode);
+            size_t miss = 0;
+            int first = 0;
+            for (int nid : nids)
+                if (nid > 0 && !allNodes.count(nid)) { if (miss++ == 0) first = nid; }
+            if (miss == 0) continue;
+            cs_lastError = "[cnrb2solid] CNRB PID " + std::to_string(cnrb.pid) + " 의 절점 " + std::to_string(miss) +
+                           " 개가 주 덱에 없다(첫째 절점 " + std::to_string(first) + ") — 주 덱 *NODE 로 볼트 자리를 셈하므로 다룰 수 없다. "
+                           "절점이 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+            return -1;   // 부르는 쪽이 cnrb2solid_lastError() 를 낸다
+        }
     }
 
     // Seed max IDs from parsed nodes/elements (if not already set by caller)
@@ -1218,7 +1260,17 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
                                 maxNodeId, maxElemId, maxSecId, maxMatId, maxSetId, maxPartId,
                                 maxContactId, console);
 
-    if (n < 0) { console.error("[cnrb2solid] Conversion failed"); return 1; }
+    if (n < 0) { console.error(cnrb2solid_lastError().empty() ? std::string("[cnrb2solid] Conversion failed") : cnrb2solid_lastError()); return 1; }
+    {   // ★볼트가 자리를 읽은 절점이 주 덱과 인클루드에 둘 다 정의돼 있으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q4 (가) — assemble 의 쓰기 앞 관문과
+        //   같은 글). 예전엔 주 덱 자리로 볼트를 짓고 rc 0 이었다(LS-DYNA 는 번호가 겹친 덱을 멈춘다)
+        const auto& rn = cnrb2solid_lastReadNodes();
+        const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(rn.begin(), rn.end()));
+        if (hit.n > 0) {
+            console.error("cnrb2solid: 절점 " + std::to_string(hit.first) + " 이 주 덱과 인클루드 「" + hit.file + "」 에 둘 다 정의돼 있다(겹친 " +
+                          std::to_string(hit.n) + " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
 
     char buf[64]; snprintf(buf, sizeof(buf), "[cnrb2solid] Converted %d CNRB(s)", n);
     console.println(buf);

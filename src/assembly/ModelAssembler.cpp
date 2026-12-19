@@ -923,6 +923,7 @@ void ModelAssembler::noteOpFinished(const std::string& label) {
             (void)pos;
             if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
         }
+    for (int nid : dupRead_) movedBy_.emplace(nid, label);   // 겹친 번호를 읽은 처리(Q4)
 }
 
 bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {
@@ -1742,6 +1743,7 @@ bool ModelAssembler::applySqueeze(const SqueezeOperation& op, double E, double n
 bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "squeeze")) return false;
+    if (moveTargetsRefused("squeeze", {op.targetPid})) return false;   // 대상 요소 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1)
     // --- Gather nodes/elements from both base model and added (replaced) data ---
 
     // 1a. Base model nodes/elements (excluding already-removed ones from prior replace)
@@ -5960,6 +5962,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
                                 const std::string& configDir) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "bend")) return false;
+    if (moveTargetsRefused("bend", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids)) return false;   // 검토 결정 Q1
     // Resolve file paths relative to config directory
     auto resolvePath = [&](const std::string& path) -> std::string {
         if (path.empty()) return path;
@@ -8126,6 +8129,7 @@ bool ModelAssembler::applyIndent(const IndentOperation& op, double E, double nu)
 bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "indent")) return false;
+    if (moveTargetsRefused("indent", {op.targetPid})) return false;   // 대상 요소 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1)
     // 1. Determine axis mapping from plane + direction
     int inAxis1, inAxis2, normalAxis;
     if (op.plane == "xy") {
@@ -8577,6 +8581,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             return true;
         }
 
+        // ★셸 절점이 주 덱에 없으면(인클루드 안 · 정의 안 됨) 곡률을 셈할 수 없다 — 까닭 글로 rc 1(2026-12-19 · 12차 RD 검토 D8 · 예전엔
+        //   「Unhandled error: map::at」)
+        if (targetNodesOutsideMainRefused("formstrain", {op.targetPid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;
         ShellCurvature curvCalc;
         auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature);
 
@@ -8628,6 +8635,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             double E = matIt->second.E;
             double sigy = matIt->second.sigy;
 
+            if (targetNodesOutsideMainRefused("formstrain", {pid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;   // 검토 D8 — 위 단일 파트 갈래와 같다
             ShellCurvature curvCalc;
             auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature);
 
@@ -11785,6 +11793,7 @@ bool ModelAssembler::applyWarpageImpl(const WarpageOperation& op, double E, doub
     for (int p : pids) pidLabel += (pidLabel.empty() ? "" : ",") + std::to_string(p);
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(pids, "warpage")) return false;
+    if (moveTargetsRefused("warpage", pids)) return false;   // 대상 요소 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1)
     // 1. Input validation
     if (!validateWarpageOperation(op, configDir)) {
         return false;
@@ -12868,12 +12877,14 @@ bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
         return true;
     }
     if (const Node* n = baseMesh_.getNode(nid)) {
+        if (!inclNodes_.pos.empty() && inclNodes_.pos.count(nid)) dupRead_.insert(nid);   // 주 덱과 인클루드에 겹친 번호(Q4 — 쓰기 앞에 rc 1)
         p = n->position;
         return true;
     }
     // ★펼치지 않은 인클루드의 절점(2026-12-19 · 사용자 결정 B1 (가) 「새 번호 커서 · flatten_includes: true · info --strict 가 읽는 같은 인클루드
     //   닫힘 … 의 *NODE 를 모두 자리 셈에 쓴다」) — 마지막 차례. 쓰기는 주 덱 그대로다(옮기면 includeMovesRefused 가 막는다 · B3)
     if (auto it = inclNodes_.pos.find(nid); it != inclNodes_.pos.end()) {
+        if (inclNodes_.dupFile.count(nid)) dupRead_.insert(nid);   // 인클루드 둘(같은 파일 두 번 포함)에 겹친 번호(Q4)
         p = Vector3D(it->second.x, it->second.y, it->second.z);
         return true;
     }
@@ -12892,7 +12903,7 @@ std::string ModelAssembler::inclNodeFile(int nid) const {
 //   쓰기(writeOutput)는 주 덱 *NODE 줄만 고쳐 쓴다 — 예전엔 주 덱에 없는 번호의 옮긴 자리를 말없이 버려 squeeze 가 「363 nodes」 라 말하고도 아무것도
 //   안 옮긴 덱을 rc 0 으로 냈다. 옮긴 처리의 이름은 noteOpFinished(assemble) · setOpLabel(단독 op)
 bool ModelAssembler::includeMovesRefused() {
-    if (inclNodes_.pos.empty() || modifiedNodePositions_.empty()) return false;
+    if (inclNodes_.pos.empty() || (modifiedNodePositions_.empty() && dupRead_.empty())) return false;
     std::vector<int> only, dup;
     for (const auto& [nid, pos] : modifiedNodePositions_) {
         (void)pos;
@@ -12900,6 +12911,10 @@ bool ModelAssembler::includeMovesRefused() {
         if (baseMesh_.getNode(nid) != nullptr || inclNodes_.dupFile.count(nid)) dup.push_back(nid);
         else only.push_back(nid);
     }
+    // ★자리를 읽은 겹친 번호(검토 결정 Q4 (가) 「자리를 읽는 모든 op — curNodePos · getNodePosition 이 겹친 번호를 읽으면 표시하고 쓰기 앞에 rc 1」)
+    for (int nid : dupRead_)
+        if (std::find(dup.begin(), dup.end(), nid) == dup.end()) dup.push_back(nid);
+    std::sort(dup.begin(), dup.end());
     if (only.empty() && dup.empty()) return false;
     const bool isOnly = !only.empty();
     const int first = isOnly ? only.front() : dup.front();
@@ -12930,7 +12945,8 @@ bool ModelAssembler::includeMovesRefused() {
 //   ★B2 (가) — 닫힘에서 못 읽은 자리(못 찾은 이름 · 따라가지 않은 *INCLUDE_TRANSFORM 등 · 폭이 주 덱과 다른 파일)가 있으면 글에 그 까닭을 붙인다.
 //   ★B4 (가) — 대상 요소의 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹쳐 있으면 어느 자리인지 정하지 않고 rc 1(대상 밖의 겹침은 그대로 —
 //   info --strict 가 말한다)
-bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems) {
+bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems,
+                                           const char* what) {
     std::set<int> missing, dup;
     int firstNode = 0, firstEid = 0, firstDup = 0;
     for (const auto& [eid, nids] : elems)
@@ -12961,21 +12977,72 @@ bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std:
         return true;
     }
     if (missing.empty()) return false;
-    // 닫힘에서 못 읽은 자리(B2) — 그 안에 절점이 있었을 수 있다
-    std::vector<std::string> gaps;
-    for (const auto& u : incl_.unresolved) gaps.push_back("인클루드 「" + u.name + "」 를 찾지 못했다");
-    for (const auto& n : incl_.notFollowed) gaps.push_back("`" + n.keyword + "` 「" + n.name + "」 는 따라가지 않는다");
-    for (const auto& [path, why] : inclNodes_.skipped) gaps.push_back("「" + path + "」 는 " + why);
-    if (incl_.depthCut) gaps.push_back("인클루드 깊이 상한에 걸려 더 따라가지 않았다");
-    std::string gapText;
-    for (size_t g = 0; g < gaps.size() && g < 4; ++g) gapText += (g ? " · " : "") + gaps[g];
-    if (gaps.size() > 4) gapText += " 외 " + std::to_string(gaps.size() - 4) + " 곳";
+    // 닫힘에서 못 읽은 자리(B2) — 그 안에 절점이 있었을 수 있다(글은 단독 squeeze 와 한 곳 · include_closure::unreadText)
+    const std::string gapText = include_closure::unreadText(incl_, &inclNodes_);
     errorMessage_ = opName + ": 대상 요소가 정의되지 않은 절점 " + std::to_string(missing.size()) + " 개를 가리킨다(첫째 절점 " +
                     std::to_string(firstNode) + " · 요소 " + std::to_string(firstEid) + ")" +
-                    (gapText.empty() ? std::string() : " — " + gapText) + " — 새 절점의 자리를 짐작하지 않는다. " +
+                    (gapText.empty() ? std::string() : " — " + gapText) + " — " + what + "를 짐작하지 않는다. " +
                     (gapText.empty() ? "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — "
                                      : "") + "출력 파일을 쓰지 않았습니다";
     return true;
+}
+
+// ★옮기는 op 의 대상 요소 절점(2026-12-19 · 12차 RD 검토 결정 Q1 (가) 「옮기는 op(squeeze · bend · indent · warpage · fillet · update · applyfold ·
+//   stackwrap)도 대상 요소 절점을 지금 자리로 못 찾으면 B2 까닭 글로 rc 1 · 출력 없음」) — 예전엔 못 찾은 절점을 원점으로 읽거나 건너뛰어 rc 0 으로
+//   아무것도 안 옮긴 덱을 냈다(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드 안의 절점)
+bool ModelAssembler::moveTargetsRefused(const std::string& opName, const std::vector<int>& pids) {
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    std::vector<std::pair<int, std::vector<int>>> elems;
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (!want.empty() && !want.count(e.partId)) continue;
+        std::vector<int> nids;
+        baseMesh_.forEachElementNode(e, [&](int nid) { nids.push_back(nid); });
+        elems.push_back({eid, std::move(nids)});
+    }
+    return undefinedNodesRefused(opName, elems, "옮길 자리");
+}
+
+// ★면 · 절점을 고르는 op(2026-12-19 · 12차 RD 검토 결정 Q5 (나) 「cnrb2solid · load · boundary · rbe — 대상 파트 요소의 절점이 주 덱에 없으면 rc 1
+//   (targetsReachable 꼴 · 이번 판)」) — 그 op 은 주 덱 절점으로 면 · 세트 · 대표 절점을 고른다. 예전엔 인클루드에 있는 절점의 면을 빠뜨리거나
+//   0 개를 적용하고 WARNING 뒤 rc 0 이었다
+bool ModelAssembler::targetNodesOutsideMainRefused(const std::string& opName, const std::vector<int>& pids, const char* why) {
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    std::set<int> outside;
+    int first = 0, firstPid = 0;
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        (void)eid;
+        if (!want.empty() && !want.count(e.partId)) continue;
+        baseMesh_.forEachElementNode(e, [&](int nid) {
+            if (nid <= 0 || baseMesh_.getNode(nid) != nullptr) return;
+            if (outside.empty()) { first = nid; firstPid = e.partId; }
+            outside.insert(nid);
+        });
+    }
+    if (outside.empty()) {
+        markDupReads(pids);   // 부르는 op 은 그 절점의 자리를 baseMesh_ 에서 읽는다 — 겹친 번호면 쓰기 앞에 rc 1(검토 결정 Q4 (가))
+        return false;
+    }
+    const std::string f = inclNodeFile(first);
+    errorMessage_ = opName + ": PID " + std::to_string(firstPid) + " 의 요소가 가리키는 절점 " + std::to_string(outside.size()) +
+                    " 개가 주 덱에 없다(첫째 절점 " + std::to_string(first) + (f.empty() ? std::string(" — 정의되지 않았다") : " — 인클루드 「" + f + "」 안") +
+                    ") — " + why + " 그 파트를 다룰 수 없다" + ma_flattenHint();
+    return true;
+}
+
+void ModelAssembler::markDupReads(const std::vector<int>& pids) const {
+    if (inclNodes_.pos.empty()) return;
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        (void)eid;
+        if (!want.empty() && !want.count(e.partId)) continue;
+        baseMesh_.forEachElementNode(e, [&](int nid) {
+            if (!inclNodes_.pos.count(nid)) return;
+            if (baseMesh_.getNode(nid) != nullptr || inclNodes_.dupFile.count(nid)) dupRead_.insert(nid);
+        });
+    }
 }
 
 Vector3D ModelAssembler::getNodePosition(int nid) const {
@@ -18002,6 +18069,11 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.loads) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "load")) return false;
+        {   // 대상 파트 요소의 절점이 주 덱에 없으면 rc 1(검토 결정 Q5 (나) — 이름으로 고른 항목이 있으면 모든 파트)
+            bool anyName = false;
+            for (const auto& c : op.loads) if (c.pid <= 0) anyName = true;
+            if (targetNodesOutsideMainRefused("load", anyName ? std::vector<int>{} : pids)) return false;
+        }
         // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
         //   항목이 있으면 모든 파트를 본다
         bool byName = false;
@@ -18675,6 +18747,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             }
         }
         if (geo && chainRefused("contact", all ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
+        if (geo) markDupReads(all ? std::vector<int>{} : pids);   // 면 · 근접을 baseMesh_ 자리로 읽는다 — 겹친 번호면 쓰기 앞에 rc 1(검토 결정 Q4 (가))
     }
 
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
@@ -19067,6 +19140,11 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.boundaries) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "boundary")) return false;
+        {   // 대상 파트 요소의 절점이 주 덱에 없으면 rc 1(검토 결정 Q5 (나) — 이름으로 고른 항목이 있으면 모든 파트)
+            bool anyName = false;
+            for (const auto& c : op.boundaries) if (c.pid <= 0) anyName = true;
+            if (targetNodesOutsideMainRefused("boundary", anyName ? std::vector<int>{} : pids)) return false;
+        }
         // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
         //   항목이 있으면 모든 파트를 본다
         bool byName = false;
@@ -19292,6 +19370,11 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         std::vector<int> pids;
         for (const auto& c : op.constraints) if (c.pid > 0) pids.push_back(c.pid);
         if (!pids.empty() && !targetsReachable(pids, "rbe")) return false;
+        {   // 대상 파트 요소의 절점이 주 덱에 없으면 rc 1(검토 결정 Q5 (나) — 이름으로 고른 항목이 있으면 모든 파트)
+            bool anyName = false;
+            for (const auto& c : op.constraints) if (c.pid <= 0) anyName = true;
+            if (targetNodesOutsideMainRefused("rbe", anyName ? std::vector<int>{} : pids)) return false;
+        }
         // ★같은 실행의 앞 op 이 더한 요소는 면 · 절점 고르기가 읽지 못한다(주 덱 요소만) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 이름으로 고른
         //   항목이 있으면 모든 파트를 본다
         bool byName = false;
@@ -20198,6 +20281,8 @@ bool ModelAssembler::applyRigidTransform(const std::set<int>& pids, const Vector
         return v * c + u.cross(v) * s + u * (u.dot(v) * (1.0 - c));
     };
 
+    // 대상 요소 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1 — 예전엔 건너뛰어 파트가 찢겼다)
+    if (moveTargetsRefused(opLabel_.empty() ? "applyfold" : opLabel_, std::vector<int>(pids.begin(), pids.end()))) return false;
     // 이 파트들에 속한 절점을 모은다 — 절점 자체에는 파트가 없어 요소에서 모아야 한다
     std::set<int> nodeIds;
     for (const auto& [eid, e] : baseMesh_.elements) {
@@ -20231,6 +20316,7 @@ bool ModelAssembler::applyTranslate(double dx, double dy, double dz) {
         infoMessages.push_back("[translate] 이동량이 0 이라 아무것도 바꾸지 않았다");
         return true;
     }
+    if (moveTargetsRefused(opLabel_.empty() ? "translate" : opLabel_, {})) return false;   // 모든 요소의 절점(검토 결정 Q1)
     // `applyUpdate` 와 같은 자리에 쓴다 — 앞선 연산이 만든 절점(addedNodes_)과 원본 절점을
     // 모두 옮겨야 한다. 한쪽만 옮기면 모델이 찢어진다.
     for (auto& an : addedNodes_) {
@@ -20324,6 +20410,16 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
     int updatedAdded = 0;
 
     // Build addedNodes index for fast lookup
+    {   // 대상 요소(dynain 절점을 쓰는 주 덱 요소)의 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1 — 예전엔 「not in model (skipped)」 로 세고 rc 0)
+        std::vector<std::pair<int, std::vector<int>>> elems;
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            std::vector<int> nids;
+            bool touches = false;
+            baseMesh_.forEachElementNode(e, [&](int nid) { nids.push_back(nid); if (dynainNodes.count(nid)) touches = true; });
+            if (touches) elems.push_back({eid, std::move(nids)});
+        }
+        if (undefinedNodesRefused("update", elems, "옮길 자리")) return false;
+    }
     std::map<int, size_t> addedNodeIdx;
     for (size_t i = 0; i < addedNodes_.size(); ++i) {
         addedNodeIdx[addedNodes_[i].id] = i;
@@ -20408,6 +20504,7 @@ static const int HEX8_TO_TET4[5][4] = {
 bool ModelAssembler::applyFillet(const FilletOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "fillet")) return false;
+    if (moveTargetsRefused("fillet", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids)) return false;   // 검토 결정 Q1
     // 연산 공통 키 pid_refs — 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키는 카드 보고의 rc(G5 · restack · merge 와 같은 키 · 같은 값 검사)
     if (!op.pidRefs.empty()) pidRefPolicy_ = op.pidRefs;
     // Resolve which PIDs to process
@@ -22203,7 +22300,7 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
                                 maxSetId_, maxPartId_,
                                 maxContactId, console, cur);
     if (n < 0) {
-        errorMessage_ = "[cnrb2solid] Conversion failed";
+        errorMessage_ = cnrb2solid_lastError().empty() ? std::string("[cnrb2solid] Conversion failed") : cnrb2solid_lastError();   // 검토 결정 Q5
         return false;
     }
     char buf[64];
@@ -22216,6 +22313,7 @@ bool ModelAssembler::applyHFDamp(const HFDampOperation& op) {
     // ★selective 는 요소 크기로 파트를 고른다 — 같은 실행의 앞 op 이 더한 요소를 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). global 은
     //   요소를 읽지 않는다
     if (op.mode == "selective" && chainRefused("hfdamp", {}, CK_ALL, 0)) return false;
+    if (op.mode == "selective") markDupReads({});   // 요소 크기를 자리로 잰다 — 겹친 번호면 쓰기 앞에 rc 1(검토 결정 Q4 (가))
     HFDampConfig cfg;
     cfg.dtTarget   = op.dtTarget;
     cfg.cdamp      = op.cdamp;

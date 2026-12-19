@@ -697,6 +697,39 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
     }
     console.success("Loaded " + std::to_string(flatMesh.getNodeCount()) + " nodes, " +
                    std::to_string(flatMesh.getElementCount()) + " elements");
+    // ★평면 덱 요소의 절점이 인클루드에 있으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q3 (가) 「shellmap — 평면 덱 절점이 인클루드에 있으면 rc 1(B3 글
+    //   꼴)」) — 이 명령은 평면 덱의 주 덱만 읽고 쓴다. 예전엔 그 절점을 못 읽어 「0 nodes mapped」 로 rc 0 이었다(경고 없음)
+    {
+        std::set<int> missing, present;
+        for (const auto& [eid, e] : flatMesh.getElements()) {
+            (void)eid;
+            flatMesh.forEachElementNode(e, [&](int nid) { if (nid > 0) (flatMesh.getNode(nid) ? present : missing).insert(nid); });
+        }
+        std::vector<int> ask(missing.begin(), missing.end());
+        ask.insert(ask.end(), present.begin(), present.end());
+        auto hit = KooRemapper::include_closure::nodesInIncludes(flatFile, ask);
+        {   // ★주 덱과 인클루드에 겹친 번호(검토 결정 Q4 (가) — assemble 의 B4 글과 같다)
+            int dupFirst = 0;
+            size_t dupN = 0;
+            std::string dupFile;
+            for (size_t k = 0; k < hit.hits.size(); ++k)
+                if (present.count(hit.hits[k]) && dupN++ == 0) { dupFirst = hit.hits[k]; dupFile = hit.hitFiles[k]; }
+            if (dupN > 0) {
+                console.error(std::string("shellmap") + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + dupFile + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
+                          " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
+                return 1;
+            }
+            hit.n -= dupN;
+            for (size_t k = 0; hit.n > 0 && k < hit.hits.size(); ++k)   // 인클루드에만 있는 첫 번호와 그 파일
+                if (!present.count(hit.hits[k])) { hit.first = hit.hits[k]; hit.file = hit.hitFiles[k]; break; }
+        }
+        if (hit.n > 0) {
+            console.error("shellmap: 옮길 절점 " + std::to_string(hit.n) + " 개가 인클루드 「" + hit.file + "」 안에 정의돼 있다(첫째 절점 " +
+                          std::to_string(hit.first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 "
+                          "flatten_includes: true 로 펼친다) — 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
 
     // Auto-detect thickness from flat mesh Z-range if not specified
     if (thickness <= 0.0) {

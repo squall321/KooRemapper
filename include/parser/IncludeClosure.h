@@ -233,5 +233,16 @@ struct IncludeNodes {
 ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
                     IncludeNodes* nodes = nullptr);
 
+// 주 덱(mainPath)만 읽는 op(단독 squeeze · shellmap · cclip · cnrb2solid · contact)이 절점 ids 가운데 닫힘의 인클루드에 정의된 것을 센다 — 수 · 첫 번호 ·
+//   그 파일(B3 · 검토 결정 Q3 · Q4 — 「옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다」 · 「절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다」 글에
+//   쓴다). ids 가 비거나 인클루드가 없으면 n 0
+//   gaps — 닫힘에서 못 읽은 자리의 까닭 글(unreadText — 못 찾은 이름 · 따라가지 않은 변형 · 폭이 다른 파일 · 깊이 상한). 없으면 빈 글
+//   hits · hitFiles — ids 가운데 인클루드에 정의된 번호(ids 차례)와 그 파일 · 부르는 쪽이 주 덱에도 있는 번호(겹침)와 인클루드에만 있는 번호를 가른다
+struct IncludeHit { size_t n = 0; int first = 0; std::string file; std::string gaps; std::vector<int> hits; std::vector<std::string> hitFiles; };
+IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& ids);
+// 닫힘에서 못 읽은 자리(B2) — 「인클루드 「x」 를 찾지 못했다 · `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 <까닭> · 인클루드 깊이 상한에
+//   걸려 더 따라가지 않았다」 를 넷까지 「 · 」 로 잇고 넘치면 「외 N 곳」(ModelAssembler 의 「정의되지 않은 절점」 글 · 단독 squeeze 가 같이 쓴다). 없으면 빈 글
+std::string unreadText(const Closure& c, const IncludeNodes* nodes);
+
 }  // namespace include_closure
 }  // namespace KooRemapper

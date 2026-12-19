@@ -107,7 +107,18 @@ public:
     //   그 꼴이 아닌 솔리드(hexTarget 이면 사면체 · 오면체, 아니면 육면체 · 오면체 — 앞 op 이 더한 것 포함 · 두께 셸 뺌)가 남으면 errorMessage_ · true
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
     // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
-    bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems);
+    bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems,
+                               const char* what = "새 절점의 자리");
+    // ★옮기는 op 의 대상 요소 절점(2026-12-19 · 12차 RD 검토 결정 Q1 (가)) — pids(비면 모든 파트)의 주 덱 요소 절점을 지금 자리로 못 찾으면
+    //   undefinedNodesRefused 와 같은 까닭 글(「옮길 자리를 짐작하지 않는다」)로 errorMessage_ 와 참
+    bool moveTargetsRefused(const std::string& opName, const std::vector<int>& pids);
+    // ★면 · 절점을 고르는 op(load · boundary · rbe — 검토 결정 Q5 (나)) — pids(비면 모든 파트)의 주 덱 요소가 주 덱에 없는 절점을 가리키면
+    //   targetsReachable 꼴 글(「flatten_includes: true」)로 errorMessage_ 와 참
+    // 대상 파트(비면 모든 파트) 요소의 절점 가운데 겹친 번호(주 덱과 인클루드 · 인클루드 둘)를 dupRead_ 에 적는다 — curNodePos 를 거치지 않고
+    //   baseMesh_ 의 자리를 읽는 op(면 · 곡률 · 근접 · 요소 크기)이 부른다(검토 결정 Q4 (가) — 쓰기 앞 관문이 rc 1)
+    void markDupReads(const std::vector<int>& pids) const;
+    bool targetNodesOutsideMainRefused(const std::string& opName, const std::vector<int>& pids,
+                                       const char* why = "주 덱 절점으로 면 · 절점을 고르므로");
     // ★옮기는 op 관문(2026-12-19 · 사용자 결정 B3 (가) · B4 (가)) — 쓰기 직전에 옮긴 절점을 한 번에 본다. 인클루드에만 정의된 절점을 옮겼거나(주 덱만
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
@@ -367,7 +378,8 @@ private:
     void noteModelInputs(const std::string& filename, bool flattened);
     std::map<int, std::string> includeElemPidFile_;   // 인클루드 안에 요소가 있는 PID → 첫 파일(`readerMax`)
     include_closure::IncludeNodes inclNodes_;         // 펼치지 않은 인클루드의 절점 자리(`readerMax` · B1) — curNodePos 의 마지막 차례
-    std::unordered_map<int, std::string> movedBy_;    // 인클루드에 정의된 절점을 옮긴 처리(noteOpFinished · B3 관문의 글)
+    std::unordered_map<int, std::string> movedBy_;    // 인클루드에 정의된 절점을 옮기거나 겹친 번호를 읽은 처리(noteOpFinished · B3 · Q4 관문의 글)
+    mutable std::set<int> dupRead_;                   // curNodePos 가 읽은 겹친 번호(주 덱과 인클루드 · 인클루드 둘 — 검토 결정 Q4 (가))
     std::string opLabel_;                             // 단독 op 이름(setOpLabel)
     std::string inclNodeFile(int nid) const;          // 그 인클루드 절점의 파일(없으면 빈 글자)
     std::vector<fragment::Map> mergedMaps_;   // applyCadSolidMerge 가 옮긴 대응표(덱 번호) — 부르는 쪽이 파일로 쓴다

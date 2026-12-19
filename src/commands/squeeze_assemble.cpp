@@ -134,35 +134,51 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     {
         std::set<int> want;
         for (const auto& pc : config.parts) want.insert(pc.pid);
-        std::set<int> missing;
+        std::set<int> missing, present;
+        int firstMissEid = 0;
         for (const auto& [eid, elem] : mesh.getElements()) {
-            (void)eid;
             if (!want.count(elem.partId)) continue;
-            mesh.forEachElementNode(elem, [&](int nid) { if (nid > 0 && !mesh.getNode(nid)) missing.insert(nid); });
+            mesh.forEachElementNode(elem, [&](int nid) {
+                if (nid <= 0) return;
+                if (mesh.getNode(nid)) { present.insert(nid); return; }
+                if (missing.empty() || nid < *missing.begin()) firstMissEid = eid;
+                missing.insert(nid);
+            });
         }
-        if (!missing.empty()) {
-            std::vector<std::string> mainLines;
-            {
-                std::ifstream mf(meshFile);
-                for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); mainLines.push_back(l); }
-            }
-            const auto clo = KooRemapper::include_closure::read(meshFile, mainLines);
-            KooRemapper::include_closure::IncludeNodes inc;
-            if (!clo.files.empty()) (void)KooRemapper::include_closure::readerMax(mainLines, meshFile, clo, &inc);
-            size_t n = 0;
-            int first = 0;
-            std::string file;
-            for (int nid : missing) {
-                auto it = inc.pos.find(nid);
-                if (it == inc.pos.end()) continue;
-                if (n++ == 0) { first = nid; file = it->second.file < clo.files.size() ? clo.files[it->second.file].path : std::string(); }
-            }
-            if (n > 0) {
-                console.error("squeeze: 옮길 절점 " + std::to_string(n) + " 개가 인클루드 「" + file + "」 안에 정의돼 있다(첫째 절점 " +
-                              std::to_string(first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 "
-                              "flatten_includes: true 로 펼친다) — 출력 파일을 쓰지 않았습니다");
+        std::vector<int> ask(missing.begin(), missing.end());
+        ask.insert(ask.end(), present.begin(), present.end());
+        auto hit = KooRemapper::include_closure::nodesInIncludes(meshFile, ask);
+        {   // ★주 덱과 인클루드에 겹친 번호(2026-12-19 · 12차 RD 검토 결정 Q4 (가) — assemble 의 B4 글과 같다). 예전엔 주 덱 자리로 눌러 rc 0
+            int dupFirst = 0;
+            size_t dupN = 0;
+            std::string dupFile;
+            for (size_t k = 0; k < hit.hits.size(); ++k)
+                if (present.count(hit.hits[k]) && dupN++ == 0) { dupFirst = hit.hits[k]; dupFile = hit.hitFiles[k]; }
+            if (dupN > 0) {
+                console.error(std::string("squeeze") + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + dupFile + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
+                          " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
                 return 1;
             }
+            hit.n -= dupN;   // 아래는 인클루드에만 있는 번호
+            for (size_t k = 0; hit.n > 0 && k < hit.hits.size(); ++k)   // 인클루드에만 있는 첫 번호와 그 파일
+                if (!present.count(hit.hits[k])) { hit.first = hit.hits[k]; hit.file = hit.hitFiles[k]; break; }
+        }
+        if (hit.n > 0) {
+            console.error("squeeze: 옮길 절점 " + std::to_string(hit.n) + " 개가 인클루드 「" + hit.file + "」 안에 정의돼 있다(첫째 절점 " +
+                          std::to_string(hit.first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 "
+                          "flatten_includes: true 로 펼친다) — 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+        // ★어디에도 없는 절점(못 찾은 인클루드 · 따라가지 않은 변형 · 폭이 다른 파일 안일 수 있다)이면 B2 까닭 글로 멈춘다(2026-12-19 · 12차 RD 검토
+        //   결정 Q1 (가) 「옮기는 op(squeeze …)도 대상 요소 절점을 지금 자리로 못 찾으면 B2 까닭 글로 rc 1 · 출력 없음」 — assemble 과 같은 글).
+        //   예전엔 찾은 절점만 눌러 rc 0 이었다(파트가 찢긴 덱)
+        if (!missing.empty()) {
+            console.error("squeeze: 대상 요소가 정의되지 않은 절점 " + std::to_string(missing.size()) + " 개를 가리킨다(첫째 절점 " +
+                          std::to_string(*missing.begin()) + " · 요소 " + std::to_string(firstMissEid) + ")" +
+                          (hit.gaps.empty() ? std::string() : " — " + hit.gaps) + " — 옮길 자리를 짐작하지 않는다. " +
+                          (hit.gaps.empty() ? "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)을 펼친 한 파일을 주십시오 — " : "") +
+                          "출력 파일을 쓰지 않았습니다");
+            return 1;
         }
     }
 

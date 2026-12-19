@@ -196,6 +196,7 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[load] Load cases: " + std::to_string(loadOp.loads.size()));
 
     ModelAssembler assembler;
+    assembler.setOpLabel("load");   // 쓰기 앞 겹친 번호 관문(검토 결정 Q4)이 이 이름으로 말한다
     assembler.noteInput(yamlFile, "설정 YAML");   // 쓰기 관문이 output 과 견준다(2026-11-07)
     assembler.setFlattenIncludes(flattenIncludes);
     if (!assembler.loadBaseModel(modelFile)) {
@@ -354,6 +355,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[boundary] Boundary cases: " + std::to_string(boundaryOp.boundaries.size()));
 
     ModelAssembler assembler;
+    assembler.setOpLabel("boundary");   // 쓰기 앞 겹친 번호 관문(검토 결정 Q4)이 이 이름으로 말한다
     assembler.noteInput(yamlFile, "설정 YAML");   // 쓰기 관문이 output 과 견준다(2026-11-07)
     assembler.setFlattenIncludes(flattenIncludes);
     if (!assembler.loadBaseModel(modelFile)) {
@@ -505,6 +507,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[rbe] Constraints: " + std::to_string(rbeOp.constraints.size()));
 
     ModelAssembler assembler;
+    assembler.setOpLabel("rbe");   // 쓰기 앞 겹친 번호 관문(검토 결정 Q4)이 이 이름으로 말한다
     assembler.noteInput(yamlFile, "설정 YAML");   // 쓰기 관문이 output 과 견준다(2026-11-07)
     assembler.setFlattenIncludes(flattenIncludes);
     if (!assembler.loadBaseModel(modelFile)) {

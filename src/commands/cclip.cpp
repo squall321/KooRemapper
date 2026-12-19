@@ -493,6 +493,9 @@ CcFrame deriveBoxFrame(const Mesh& mesh, int pid, const std::string& axisSel,
     for (int a = 0; a < 3; ++a) { fr.lo[a] = lo[a]; fr.hi[a] = hi[a]; }
     fr.L = ext[iu]; fr.W = ext[iv]; fr.hInst = ext[iw];
     fr.valid = (fr.L > 0 && fr.W > 0 && fr.hInst > 0);
+    if (!fr.valid)   // 납작한 파트(한 방향 크기 0) — 예전엔 글 없이 rc 1 이었다(검토 D8)
+        console.error("[cclip] part " + std::to_string(pid) + " 의 상자 크기가 0 인 방향이 있다(길이 " + std::to_string(fr.L) + " · 폭 " +
+                      std::to_string(fr.W) + " · 높이 " + std::to_string(fr.hInst) + ") — 클립 꼴을 셈할 수 없다");
     return fr;
 }
 
@@ -1153,6 +1156,34 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
                           std::to_string(tshells) + " 개(COMPOSITE 포함) — cclip 은 솔리드 클립 파트만 바꾼다");
             return 1;
         }
+    }
+    // ★대상 요소의 절점이 주 덱에 없으면(인클루드 안 · 정의 안 됨) 클립 자리를 셈할 수 없다 — 까닭 글로 rc 1(2026-12-19 · 12차 RD 검토 D8 ·
+    //   예전엔 「Parsed: 0 nodes」 뒤 글 없이 rc 1)
+    for (const auto& [pid, rulePtr] : targets) {
+        (void)rulePtr;
+        std::set<int> missing, present;
+        for (const auto& [eid, el] : mesh.getElements()) {
+            (void)eid;
+            if (el.partId != pid) continue;
+            mesh.forEachElementNode(el, [&](int nid) { if (nid > 0) (mesh.getNode(nid) ? present : missing).insert(nid); });
+        }
+        if (missing.empty()) {   // ★주 덱과 인클루드에 겹친 번호(검토 결정 Q4 (가) — assemble 의 B4 글과 같다). 예전엔 주 덱 자리로 클립을 셈했다
+            const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(present.begin(), present.end()));
+            if (hit.n > 0) {
+                const int dupFirst = hit.first;
+                const size_t dupN = hit.n;
+                console.error(std::string("cclip") + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + hit.file + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
+                          " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
+                return 1;
+            }
+            continue;
+        }
+        const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(missing.begin(), missing.end()));
+        console.error("[cclip] pid " + std::to_string(pid) + " 의 요소가 가리키는 절점 " + std::to_string(missing.size()) + " 개가 주 덱에 없다(첫째 절점 " +
+                      std::to_string(hit.n ? hit.first : *missing.begin()) +
+                      (hit.n ? " — 인클루드 「" + hit.file + "」 안" : std::string(" — 정의되지 않았다")) +
+                      ") — 주 덱 절점 자리로 클립 꼴을 셈하므로 그 파트를 바꿀 수 없다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱으로 고친다");
+        return 1;
     }
 
     std::vector<CcBuilt> builds;

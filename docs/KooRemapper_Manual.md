@@ -1066,6 +1066,11 @@ $$\mathbf{x}' = \mathbf{x}_{shell}(u,v) + \frac{z}{t/2} \cdot \frac{t}{2} \hat{\
 - 축 자동 교환(`axes swapped`)은 **반사가 아니라 90° 회전**이다(행렬식 양수). 다만 **flat Y 의
   방향이 뒤집힌다** — Y 대칭 형상에서는 보이지 않고, Y 비대칭 요소는 좌우가 바뀐다.
 
+> **인클루드 절점(2026-12-19 · 검토 결정 Q3)**: shellmap 은 평면 덱의 주 덱만 읽고 씁니다. 평면 덱 요소의 절점이 인클루드에 정의돼 있으면
+> `` shellmap: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다(첫째 절점 …) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · 닫힘을 펼친 한 파일을
+> 주십시오(strip 의 flatten_includes: true 로 펼친다) — 출력 파일을 쓰지 않았습니다 `` 와 종료 코드 1 입니다(예전엔 그 절점을 못 읽어
+> 「0 nodes mapped」 로 종료 코드 0). 주 덱과 인클루드에 겹친 번호면 §39 의 겹친 번호 글입니다. 회귀 `test_include_nodes_review.py` R-3.
+
 ---
 
 ## 6. prestress — 초기 응력/변형률 계산
@@ -1227,6 +1232,11 @@ swelling 파트는 dynain에 포함되지 않습니다.
 > `assemble` 의 `type: squeeze` 도 같습니다. 고치기 전 판은 섞인 파트의 셸 · 두께 셸 번호에도 `*INITIAL_STRESS_SOLID` 를 썼습니다.
 > 예제 `examples/replace_test/assemble_tshell_test.yaml` 은 이제 그 덱의 솔리드 파트(PID 3)를 누릅니다 — 예전 예제는 두께 셸 파트(PID 1)와
 > 셸 파트(PID 2)를 눌러 위 규칙(솔리드만) 뒤로는 종료 코드 1 이었습니다.
+
+> **인클루드 절점(2026-12-19 · 검토 결정 Q1 · Q4)**: 단독 squeeze 는 주 덱만 읽고 씁니다 — 대상 요소의 절점이 인클루드에 정의돼 있으면
+> `` squeeze: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다 … ``, 어디에서도 못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른
+> 파일 안) `` squeeze: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — <까닭> — 옮길 자리를 짐작하지 않는다 ``, 주 덱과
+> 인클루드에 겹치면 §39 의 겹친 번호 글로 종료 코드 1 · 출력 없음입니다. 예전엔 찾은 절점만 눌러 파트가 찢긴 덱을 종료 코드 0 으로 냈습니다.
 
 ---
 
@@ -2373,6 +2383,10 @@ $$\kappa = \frac{\theta}{L}$$
 $$\text{EPS} = \frac{t}{\sqrt{3} L} \theta$$
 
 > 동일 요소에 복수 이웃 곡률이 있을 경우 **최대값(max)** 적용 (합산 아님).
+
+> **주 덱에 없는 셸 절점(2026-12-19 · 검토 D8)**: 대상 셸의 절점이 주 덱에 없으면(인클루드 안 · 정의 안 됨) `` formstrain: PID p 의 요소가
+> 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점 자리로 곡률을 셈하므로 그 파트를 다룰 수 없다 … `` 와 종료
+> 코드 1 입니다(예전엔 `Unhandled error: map::at`). `flatten_includes: true` 로 펼치면 지나갑니다. 주 덱과 인클루드에 겹친 번호는 §39.
 
 ---
 
@@ -3816,6 +3830,11 @@ loads:
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type`/`nid`/`pid`/`dof`/`lcid` 노드·파트 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`mode`/`select`/`direction`/`angle` **면-선택 스키마**를 씁니다(help·`examples/load`).
 
+> **주 덱에 없는 대상 절점(2026-12-19 · 검토 결정 Q5 · Q4)**: 대상 파트(이름으로 고른 항목이 있으면 모든 파트) 요소의 절점이 주 덱에 없으면
+> `` load: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점으로 면 · 절점을 고르므로 그 파트를
+> 다룰 수 없다 … `` 와 종료 코드 1 · 출력 없음, 그 절점이 주 덱과 인클루드에 겹치면 §39 의 겹친 번호 글로 종료 코드 1 입니다. 예전엔 인클루드
+> 절점의 면을 빠뜨리거나 0 개를 적용하고 종료 코드 0 이었습니다. `flatten_includes: true` 로 펼치면 지나갑니다.
+
 ---
 
 ## 27. boundary — 경계 조건 적용
@@ -3879,6 +3898,11 @@ boundaries:
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). help 의 `dof` 목록은 `all|x|y|z|xy|xz|yz` 이나 예제는 3방향 병진 구속에 `xyz` 도 사용합니다.
 
+> **주 덱에 없는 대상 절점(2026-12-19 · 검토 결정 Q5 · Q4)**: 대상 파트(이름으로 고른 항목이 있으면 모든 파트) 요소의 절점이 주 덱에 없으면
+> `` boundary: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점으로 면 · 절점을 고르므로 그 파트를
+> 다룰 수 없다 … `` 와 종료 코드 1 · 출력 없음, 그 절점이 주 덱과 인클루드에 겹치면 §39 의 겹친 번호 글로 종료 코드 1 입니다. 예전엔 인클루드
+> 절점의 면을 빠뜨리거나 0 개를 적용하고 종료 코드 0 이었습니다. `flatten_includes: true` 로 펼치면 지나갑니다.
+
 ---
 
 ## 28. rbe — RBE 구속 조건
@@ -3930,6 +3954,11 @@ rbe:
 > 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.
+
+> **주 덱에 없는 대상 절점(2026-12-19 · 검토 결정 Q5 · Q4)**: 대상 파트(이름으로 고른 항목이 있으면 모든 파트) 요소의 절점이 주 덱에 없으면
+> `` rbe: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점으로 면 · 절점을 고르므로 그 파트를
+> 다룰 수 없다 … `` 와 종료 코드 1 · 출력 없음, 그 절점이 주 덱과 인클루드에 겹치면 §39 의 겹친 번호 글로 종료 코드 1 입니다. 예전엔 인클루드
+> 절점의 면을 빠뜨리거나 0 개를 적용하고 종료 코드 0 이었습니다. `flatten_includes: true` 로 펼치면 지나갑니다.
 
 ---
 
@@ -4603,6 +4632,27 @@ operations:
     (applyfold · update · stackwrap 은 인클루드 절점을 건너뛰어 파트가 찢겼다).
   - 말뭉치 — 덱 1,071 장 가운데 인클루드 덱 39 장 × 새 절점 op 일곱 × 펼침 끔/켬에서 산출 · 종료 코드가 이 전 판과 같습니다(주 덱 요소의 절점이
     인클루드에만 있는 실물 덱은 없다). 회귀 `test_include_nodes.py`(I-1 ~ I-6) · `test_undefined_nodes_ops.py` U-3.
+  - 검토 결정(2026-12-19 · 12차 RD 적대 검토 · 사용자 「모두 권고대로」) — 아래 다섯은 위 규칙을 넓힌다.
+    - 옮기는 op 의 읽지 못한 닫힘(Q1) — squeeze · bend · indent · warpage · fillet · update · applyfold · stackwrap 도 대상 요소의 절점을 지금 자리로
+      못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른 파일 안) 위 B2 글(끝이 「옮길 자리를 짐작하지 않는다」)로 종료 코드 1 · 출력
+      없음입니다. 단독 squeeze 도 같습니다. 예전엔 못 찾은 절점을 원점으로 읽거나 건너뛰어 아무것도 안 옮긴 덱을 종료 코드 0 으로 냈습니다.
+    - `*KEYWORD` 없는 인클루드(Q2) — 주 덱의 폭을 물려받아 그 폭으로 절점을 읽습니다(`flatten_includes: true` 의 펼치기와 한 규칙 · LS-DYNA 는
+      주 덱 `*KEYWORD` 의 폭을 닫힘 전체에 쓴다). 새 번호 커서도 같은 폭으로 셉니다. 예전엔 I10 · LONG 주 덱 아래에서 「폭이 주 덱과 달라 읽지
+      않는다」 로 건너뛰었습니다. 제 `*KEYWORD` 가 있는 인클루드는 그대로 제 폭입니다.
+    - 겹친 번호(Q4) — 자리를 읽는 모든 op(새 절점 op · 옮기는 op · 지금 자리로 읽는 op, 면 · 곡률 · 근접 · 요소 크기를 읽는 formstrain · load ·
+      boundary · rbe · contact 의 detect · 세그먼트 · facing · hfdamp selective, 볼트 자리를 읽는 cnrb2solid, 단독 contact)이 겹친 번호를 읽으면
+      쓰기 앞에 위 B4 글로 종료 코드 1 입니다. 같은 파일을 두 번 인클루드한 꼴도 겹침입니다(`` … 인클루드 「f」 와 「f」 에 둘 다 정의돼 있다 ``).
+      예전엔 indent · bend · wrap · disconnect · offset · iga · extract_surface · formstrain · load · boundary · rbe · contact · cnrb2solid 가 주 덱
+      자리로 읽고 종료 코드 0 이었습니다.
+    - 주 덱에 없는 절점(Q5 · D8) — cnrb2solid · load · boundary · rbe · formstrain · cclip 은 대상 파트 요소의 절점이 주 덱에 없으면(인클루드 안 ·
+      정의 안 됨) 종료 코드 1 · 출력 없음입니다 — `` <op>: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) —
+      주 덱 절점으로 면 · 절점을 고르므로 그 파트를 다룰 수 없다 … ``(cnrb2solid 은 `` [cnrb2solid] CNRB PID p 의 절점 N 개가 주 덱에 없다 … `` ·
+      formstrain 은 「주 덱 절점 자리로 곡률을 셈하므로」 · cclip 은 「주 덱 절점 자리로 클립 꼴을 셈하므로」). `flatten_includes: true` 로 펼치면
+      지나갑니다. 예전엔 인클루드 절점의 면을 빠뜨리거나 0 개를 적용하고 종료 코드 0, formstrain 은 `Unhandled error: map::at`, cclip 은 글 없이
+      종료 코드 1 이었습니다.
+    - shellmap(Q3) — 평면 덱 요소의 절점이 인클루드에 있으면 `` shellmap: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다 … `` 로 종료 코드
+      1 입니다(§5).
+    - 회귀 `test_include_nodes_review.py`(R-1 ~ R-8).
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
@@ -5660,6 +5710,11 @@ TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 — �
 같은 규칙 · 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다). 재질이 덱에서 사라지므로 그 MID 꼴 덧붙임(`*MAT_ADD_EROSION` 등 — 첫 칸이
 MID)도 지운다 — 남기면 없는 재질을 가리킨다. 새 MID 는 공용 재질 훑기 위로 낸다(§3.1(h)). 회귀 `test_material_id_family.py` B.
 
+> **주 덱에 없는 클립 절점(2026-12-19 · 검토 D8)**: 대상 파트 요소의 절점이 주 덱에 없으면 `` [cclip] pid p 의 요소가 가리키는 절점 N 개가
+> 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점 자리로 클립 꼴을 셈하므로 그 파트를 바꿀 수 없다. `flatten_includes: true` 를 주면
+> 닫힘을 펼쳐 한 덱으로 고친다 `` 와 종료 코드 1 입니다(예전엔 「Parsed: 0 nodes」 뒤 글 없이 종료 코드 1). 그 절점이 주 덱과 인클루드에 겹치면
+> §39 의 겹친 번호 글, 한 방향 크기가 0 인 납작한 파트는 `` [cclip] part p 의 상자 크기가 0 인 방향이 있다(…) — 클립 꼴을 셈할 수 없다 `` 입니다.
+
 ---
 
 ### 43.3 cnrb2solid — CNRB 볼트를 솔리드로 변환
@@ -5696,6 +5751,11 @@ KooRemapper cnrb2solid <config.yaml>
 ★키워드는 **1열의 `*`** 만입니다(리더 · LS-DYNA 와 같다) — 들여 쓴 `*` 줄(제목 `  *Bolt_NodeSet` 등)은 앞 블록의 데이터입니다. 2026-11-22
 전엔 앞 공백을 지운 줄로 보아 그 제목에서 세트 블록을 닫고 멤버를 못 읽어 「NSID=1 not found or empty」 로 CNRB 를 건너뛴 채 종료 코드
 0 이었습니다(회귀 `test_cnrb2solid_indented_star.py`).
+
+> **주 덱에 없는 볼트 절점(2026-12-19 · 검토 결정 Q5 · Q4)**: 대상 CNRB 의 절점(절점 세트 · PNODE)이 주 덱에 없으면 `` [cnrb2solid] CNRB
+> PID p 의 절점 N 개가 주 덱에 없다(첫째 절점 n) — 주 덱 *NODE 로 볼트 자리를 셈하므로 다룰 수 없다 … `` 와 종료 코드 1, 주 덱과 인클루드에
+> 겹치면 `` cnrb2solid: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다 … `` 와 종료 코드 1 입니다(assemble 도 같다). 예전엔 볼트를 틀린
+> 자리에 짓거나 0 개를 바꾸고 종료 코드 0 이었습니다.
 
 ---
 
@@ -6246,8 +6306,8 @@ keywords:
 **근거**: help(`Usage:` 한 줄), pyKooCAE `surface_remesh.md`, `examples/strip/strip_test.yaml`.
 
 ★**펼치기만**(2026-12-19 · 사용자 결정 「strip 이 `flatten_includes: true` 일 때 `keywords` 를 비워도 된다(펼치기만)」) — `keywords` 가 없거나 비었고
-(`keywords: []`) `flatten_includes: true` 이면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 그대로 씁니다(종료 코드 0 · 산출에 `*INCLUDE` 가 없다 ·
-닫힘이 없으면 주 덱 그대로). 플랫폼이 인클루드 덱을 파생할 때 이 꼴로 부릅니다. 펼칠 수 없는 닫힘(못 찾은 파일 · `*INCLUDE_TRANSFORM` 등 ·
+(`keywords: []`) `flatten_includes: true` 이면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 그대로 씁니다(종료 코드 0 · 산출에 `*INCLUDE` 카드가 없다 —
+`*INCLUDE_PATH` 카드는 그대로 남는다 · 닫힘이 없으면 주 덱 그대로). 플랫폼이 인클루드 덱을 파생할 때 이 꼴로 부릅니다. 펼칠 수 없는 닫힘(못 찾은 파일 · `*INCLUDE_TRANSFORM` 등 ·
 `*INCLUDE ±` · 폭이 다른 `*KEYWORD`)은 `flatten_includes: <까닭>` 과 종료 코드 1, `keywords` 도 `flatten_includes` 도 없으면 예전처럼
 `'keywords' list is required` 와 종료 코드 1 입니다. 회귀 `test_strip_flatten_only.py`.
 
