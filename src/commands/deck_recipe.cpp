@@ -11,6 +11,7 @@
 #include "parser/GridCardWalk.h"
 #include "parser/MaterialIds.h"
 #include "util/StrictJson.h"
+#include "util/Sha256.h"
 #include "util/Utf8.h"
 
 #include <algorithm>
@@ -613,9 +614,11 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
     return out;
 }
 
-std::string toJson(const DeckHalf& d, const std::string& deckSha256, const std::string& deckBy) {
+std::string toJson(const DeckHalf& d, const std::string& deckSha256, const std::string& deckBy,
+                   const std::function<std::string(const std::string&)>& quote) {
+    const auto q = [&](const std::string& s) { return quote ? quote(s) : recipe::q(s); };
     std::ostringstream o;
-    o << "{\"format\": \"hwax-modeling-recipe\", \"version\": 1, \"deck_sha256\": " << q(deckSha256) << ",\n";
+    o << "{\"format\": \"hwax-modeling-recipe\", \"version\": 1, \"deck_sha256\": " << (deckSha256.empty() ? std::string("null") : q(deckSha256)) << ",\n";
     o << " \"deck\": {\"from\": \"own_deck\", \"always_null\": {}, \"unresolved\": [";
     for (size_t k = 0; k < d.unresolved.size(); ++k) {
         const auto& u = d.unresolved[k];
@@ -647,6 +650,40 @@ std::string toJson(const DeckHalf& d, const std::string& deckSha256, const std::
     }
     o << (d.parts.empty() ? "]" : "\n ]") << ",\n \"source\": {\"deck_by\": " << q(deckBy) << "}}\n";
     return o.str();
+}
+
+// Python json.dumps(ensure_ascii=False) 의 글자 꼴 — `"` · `\` · 제어 글자만 벗기고 나머지 바이트는 그대로
+static std::string pyQuote(const std::string& s) {
+    std::string o = "\"";
+    for (const char ch : s) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        switch (c) {
+            case '"': o += "\\\""; break;
+            case '\\': o += "\\\\"; break;
+            case '\n': o += "\\n"; break;
+            case '\r': o += "\\r"; break;
+            case '\t': o += "\\t"; break;
+            case '\b': o += "\\b"; break;
+            case '\f': o += "\\f"; break;
+            default:
+                if (c < 0x20) {
+                    char b[8];
+                    std::snprintf(b, sizeof b, "\\u%04x", c);
+                    o += b;
+                } else {
+                    o += ch;
+                }
+        }
+    }
+    return o + "\"";
+}
+
+std::string closureFingerprint(const std::string& mainName, const std::string& mainSha256, const std::vector<ClosureFile>& includes) {
+    std::string doc = "{\"includes\":[";
+    for (size_t k = 0; k < includes.size(); ++k)
+        doc += (k ? "," : "") + std::string("{\"relpath\":") + pyQuote(includes[k].relpath) + ",\"sha256\":" + pyQuote(includes[k].sha256) + "}";
+    doc += "],\"main\":{\"name\":" + pyQuote(mainName) + ",\"sha256\":" + pyQuote(mainSha256) + "}}";
+    return util::sha256Hex(doc);
 }
 
 }  // namespace recipe

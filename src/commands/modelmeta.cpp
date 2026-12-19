@@ -19,12 +19,16 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
 #include "contact_helpers.h"
+#include "deck_recipe.h"          // 레시피 덱 반쪽(DF-RL3 · 사용자 결정 12-19 물음 3 — modelmeta JSON 의 recipe 칸)
+#include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 번호 커서와 같은 섹션 묶음 셈(레시피가 쓴다)
 #include "cli/ConsoleOutput.h"
+#include "cli/Version.h"          // 레시피 source.deck_by 의 판
 #include "parser/KFileReader.h"
 #include "core/Mesh.h"
 #include "core/Element.h"
 #include "util/FigureSvg.h"      // secondOrderSolidPids — 세 그림 op 과 **같은 판정**
 #include "util/RelPath.h"        // relpathOf — include_closure 의 적힌 파일(주 덱 폴더 기준)
+#include "util/Sha256.h"         // 레시피 deck_sha256 — 덱 닫힘 지문의 재료
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -218,6 +222,9 @@ struct MmLines {
     std::vector<KooRemapper::include_closure::NotFollowed> notFollowed;
     bool depthCut = false;
     bool complete = true;
+    // 레시피 deck_sha256(덱 닫힘 지문 · 포털 계약 §1)의 재료 — 주 덱 이름 · 바이트 sha256 · 인클루드(주 덱 폴더 기준 상대 경로 · 바이트 sha256 · 읽는 차례)
+    std::string mainSha;
+    std::vector<KooRemapper::recipe::ClosureFile> closureFiles;
 };
 
 MmLines mm_collectLines(const std::string& modelPath) {
@@ -227,7 +234,22 @@ MmLines mm_collectLines(const std::string& modelPath) {
     if (!f.is_open()) return out;
     std::string line;
     while (std::getline(f, line)) mainLines.push_back(line);
+    auto fileSha = [](const std::string& p, std::string& out) {
+        std::ifstream b(p, std::ios::binary);
+        if (!b.is_open()) return false;
+        std::ostringstream ss;
+        ss << b.rdbuf();
+        out = KooRemapper::util::sha256Hex(ss.str());
+        return true;
+    };
+    fileSha(modelPath, out.mainSha);
     const auto c = KooRemapper::include_closure::read(modelPath, mainLines);
+    for (const auto& cf : c.files) {
+        KooRemapper::recipe::ClosureFile e;
+        e.relpath = KooRemapper::util::relpathOf(cf.path, mm_dirOf(modelPath));
+        if (!fileSha(cf.path, e.sha256)) out.mainSha.clear();   // 못 연 파일 — 지문을 지어내지 않는다(null)
+        out.closureFiles.push_back(e);
+    }
     out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c);
     out.refs = c.refs;
     out.unresolved = c.unresolved;
@@ -662,6 +684,13 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         console.warning("[modelmeta] 못 본 인클루드 — 그 안의 파트·재질·접촉은 이 보고에 없다: " + b);
     auto rawLines = std::move(collected.lines);
     collected.lines.clear();
+    // 덱 닫힘 지문(레시피 deck_sha256) — 닫힘을 다 읽었고 파일을 다 열었을 때만
+    std::string recipeFingerprint;
+    if (collected.complete && !collected.depthCut && !collected.mainSha.empty()) {
+        const size_t cut = cfg.model.find_last_of("/\\");
+        recipeFingerprint = KooRemapper::recipe::closureFingerprint(cut == std::string::npos ? cfg.model : cfg.model.substr(cut + 1),
+                                                                    collected.mainSha, collected.closureFiles);
+    }
 
     // 파트별 요소 분류
     std::map<int, std::vector<const KooRemapper::Element*>> byPart;
@@ -1301,8 +1330,17 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     }
     rf << "    ],\n";
     rf << "    \"edges_truncated\": " << (edgesTruncated ? "true" : "false") << "\n";
-    rf << "  }\n";
-    rf << "}\n";
+    rf << "  },\n";
+    // ★레시피 덱 반쪽(DF-RL3 · 포털 계약 §3 hwax-modeling-recipe · 사용자 결정 12-19 물음 3 「modelmeta JSON 에 늘 더한다」) — PID 마다 섹션 · 두께 ·
+    //   재질 · 접촉 · 연결. deck_sha256 은 덱 닫힘 지문(StepForge 덱 등록과 같은 셈 — 닫힘을 다 못 읽었으면 null). 글자는 이 JSON 의 규칙(mm_jsonEsc)
+    {
+        const std::string fp = recipeFingerprint;
+        const auto half = KooRemapper::recipe::build(rawLines, mesh, KooRemapper::ModelAssembler::sectionDefinitionLines(rawLines));
+        rf << "  \"recipe\": "
+           << KooRemapper::recipe::toJson(half, fp, std::string("dynaforge@") + KooRemapper::kVersion,
+                                          [](const std::string& t) { return "\"" + mm_jsonEsc(t) + "\""; })
+           << "}\n";
+    }
     if (std::string why; !KooRemapper::deck_write::finish(rf, outPath, &why)) {   // 디스크가 차면 잘린 파일을 rc 0 으로 냈다(L-18)
         console.error("[modelmeta] JSON 쓰기가 멈췄다: " + why);
         return 1;

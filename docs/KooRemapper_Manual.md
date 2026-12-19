@@ -5766,6 +5766,26 @@ KooRemapper modelmeta <config.yaml>
 > 바이트가 우연히 유효한 UTF-8 열이 되기도 해서입니다(「한글」 의 D1 B1). UTF-8 글자열은 그대로입니다. 예전엔 바이트를 그대로 실어 JSON 이
 > UTF-8 이 아니었고, 플랫폼 업로드 메타(`kfile_modelmeta`)가 modelmeta 를 통째로 잃었습니다(회귀 `test_modelmeta_includes.py` F 절).
 
+> **레시피 덱 반쪽 칸 `recipe`(2026-12-19 · DF-RL3 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」)**: 포털 이월 계약 §3 `hwax-modeling-recipe`
+> v1 의 덱 반쪽이다 — 덱 PID 마다 「어떻게 모델링했나」(섹션 · 두께 · 재질 · 접촉 · 연결)를 덱에서 읽고, StepForge 가 짓는 CAD 반쪽(간소화 · 메시)과
+> 같은 덱으로 잇는다. 업로드 때 도는 modelmeta 가 늘 싣는다(덱을 다시 읽지 않는다 — 실측 셈 0.002 ~ 0.33 초 · modelmeta 의 3 ~ 11 %).
+> - 맨 위 — `format` "hwax-modeling-recipe" · `version` 1 · `deck_sha256`(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈: sha256(JSON `{"includes":
+>   [{"relpath", "sha256"} — 읽는 차례], "main": {"name", "sha256"}}` · 키 차례 · 빈칸 없음 · UTF-8 그대로) · relpath 는 주 덱 폴더 기준 · 닫힘을 다
+>   못 읽었으면 null) · `deck`(`from` "own_deck" · `always_null` {} · `unresolved[]` — PID 로 나누지 못한 접촉 면 · 연결 카드 `{what: contact |
+>   connection, keyword, id(접촉), side(접촉), why}`) · `parts[]` · `source` `{deck_by: "dynaforge@<판>"}`.
+> - `parts[]` — PID 오름차순 `{pid, title, deck}`(맨 위 칸은 셋 — role 은 StepForge 가 쓴다). `deck` 은 `secid` · `section`(섹션 키워드 족의 소문자 —
+>   shell · solid · tshell · beam · discrete · seatbelt · sph · 그 밖 other) · `t_mm`(셸 섹션 T1 — T2 ~ T4 의 0 · 빈 칸은 T1 · 덱 단위 그대로) · `mid` ·
+>   `mat`(재질 키워드를 적힌 그대로 `*` · `_TITLE` 만 뗀 것) · `contacts[]` `{id(`_ID` 의 CID · 없으면 덱에서 읽은 차례 1-기반), type(`*CONTACT_` 뒤 형
+>   이름 · `_ID` · `_TITLE` · `_MPP` 뗌), side(slave · master — 단일면은 slave), via(part · part_set · part_set_exempt · segment_set · shell_set ·
+>   node_set · all), set}` · `connections[]` `{type, count, rule}`(type 은 덱 키워드 족으로 가른 열한 + other — spotweld_beam · spotweld_solid ·
+>   spotweld_constraint · bolt_beam_cnrb · cnrb · rigid_merge · extra_nodes · tie · mass · adhesive · discrete · other · 사용자 결정 12-12 묻는 것 3 ·
+>   count 는 이 PID 에 닿은 그 꼴의 수) · `origin` "machine" · `null_why`(null 인 칸 → 까닭 낱말 — no_part_card · composite · no_section ·
+>   duplicate_section · no_material · duplicate_material · not_shell · no_thickness · varying_thickness · element_thickness).
+> - 절점의 주인은 격자 요소(솔리드 · 셸 · 두께 셸)만이다 — 보 · 이산 · 질량은 연결 그 자체라 접촉 면 · CNRB 고리의 주인으로 세지 않는다. 세그먼트 면의
+>   주인은 네 절점을 모두 쓰는 격자 요소의 PID 다. `*PART` 는 제목 · 카드 짝으로 읽는다(빈 제목 줄도 카드 — §11). 글자는 이 JSON 의 규칙(latin-1 꼴)이다.
+> - 플랫폼 업로드 메타(`meta.modelmeta`)에 이 칸을 통과시키는 일과 MCP 설명은 플랫폼 쪽 몫이다(2026-12-19 — 바이너리는 이 판부터 낸다).
+> 회귀 `tools/regress/test_modelmeta_recipe.py` 12항 · 단위 `tests/test_DeckRecipe.cpp`.
+
 **근거**: pyKooCAE `info_meta.md`, `examples/modelmeta/modelmeta.yaml`, 2026-09-18 실행 확인. JSON 스키마 상세 필드·기본값은 확인 필요.
 세트 해석은 `tools/regress/test_set_add_resolution.py`(2026-10-23). 닫힘 칸은 `tools/regress/test_modelmeta_includes.py` E 절 ·
 `platform/backend/tests/test_include_closure_meta.py`(2026-12-12).

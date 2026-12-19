@@ -1,6 +1,7 @@
 // 모델링 레시피의 덱 반쪽(포털 계약 §3 hwax-modeling-recipe · DF-RL3) — PID 마다 섹션 · 두께 · 재질 · 접촉 · 연결을 덱에서 읽는다
 #pragma once
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -67,8 +68,15 @@ const std::map<std::string, std::string>& nullWhyWords();
 // 부르는 쪽이 `ModelAssembler::sectionDefinitionLines(lines)` 로 준다 · 번호 커서와 같은 카드 묶음 셈 — 이 단위가 조립기에 묶이지 않게)
 DeckHalf build(const std::vector<std::string>& lines, const Mesh& mesh, const std::map<int, std::vector<size_t>>& secDefs);
 
-// 계약 §3 꼴의 JSON(덱 반쪽만) — deckBy 는 `dynaforge@<판>`
-std::string toJson(const DeckHalf& d, const std::string& deckSha256, const std::string& deckBy);
+// 계약 §3 꼴의 JSON(덱 반쪽만) — deckSha256 은 덱 닫힘 지문(빈 글자면 null) · deckBy 는 `dynaforge@<판>` · quote 는 글자 하나를 JSON 글자로(따옴표 포함 —
+// 비우면 바른 UTF-8 로 고친 json::quote · modelmeta 는 제 규칙 mm_jsonEsc 를 준다 — 한 JSON 안에서 같은 꼴로)
+std::string toJson(const DeckHalf& d, const std::string& deckSha256, const std::string& deckBy,
+                   const std::function<std::string(const std::string&)>& quote = {});
+
+// 덱 닫힘 지문(포털 계약 §1 — StepForge `core.deck_registry.fingerprint` 와 같은 셈): sha256(JSON `{"includes": [{"relpath", "sha256"} — 읽는 차례],
+// "main": {"name", "sha256"}}` — 키 차례(sort_keys) · 빈칸 없음 · UTF-8 그대로). 레시피의 deck_sha256 은 이 값이다(두 반쪽을 같은 덱으로 잇는다)
+struct ClosureFile { std::string relpath, sha256; };
+std::string closureFingerprint(const std::string& mainName, const std::string& mainSha256, const std::vector<ClosureFile>& includes);
 
 }  // namespace recipe
 }  // namespace KooRemapper
