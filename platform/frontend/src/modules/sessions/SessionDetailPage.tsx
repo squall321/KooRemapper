@@ -98,7 +98,7 @@ export function SessionDetailPage() {
         <div className="grid lg:grid-cols-2 gap-4">
           <div className="space-y-4">
             <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} readOnly /></PanelBoundary>
-            <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} readOnly /></PanelBoundary>
+            <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} files={files} readOnly /></PanelBoundary>
             {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
           </div>
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} readOnly /></PanelBoundary>
@@ -124,7 +124,7 @@ export function SessionDetailPage() {
         <div className="space-y-4">
           <div id="subject" className="scroll-mt-4"><PanelBoundary name="과제 · 개발 단계"><SessionSubjectPanel session={session.data} /></PanelBoundary></div>
           <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} /></PanelBoundary>
-          <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} /></PanelBoundary>
+          <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} files={files} /></PanelBoundary>
           <PanelBoundary name="설계 반복"><DesignIterationPanel sessionId={id} files={files} /></PanelBoundary>
           {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>

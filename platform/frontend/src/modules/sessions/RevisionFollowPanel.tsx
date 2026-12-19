@@ -4,9 +4,9 @@ import axios from 'axios'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GitFork, Upload } from 'lucide-react'
-import { deriveSession, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
+import { deriveSession, sessionJsonFile, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
-import type { FoldedWords, SessionLineage, SessionSummary } from '@/shared/api/types'
+import type { FoldedWords, SessionFile, SessionLineage, SessionSummary } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 
@@ -61,6 +61,60 @@ function Summary({ data }: { data: SessionLineage }) {
       <Folded title="거절(낱말별)" words={s.refusals} />
       <Folded title="경고(낱말별)" words={s.warnings} />
       {s.truncated && <div className="text-warning">요약이 1,500 자를 넘어 적은 낱말을 덜었습니다 — 거절 줄 전체는 아래 「거절 줄 보기」 에 있습니다.</div>}
+    </div>
+  )
+}
+
+// 다시 이은 엔티티 표 — 적용 보고의 policy · rebind[] · shared[](RB 보고 칸 — 이름 확정 12-19). 보고 JSON 을 그대로 읽는다
+type RebindRow = { keyword: string; line: number; file: string | null; pid: number; kind: string; id: number | null; before: number; after: number;
+                   max_mm: number; tol_mm: number; refused: number[] }
+type SharedRow = { pid: number; nodes: number; with: string[]; neighbours: number; inverted: number; unchecked: number; min_ratio: number | null }
+type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null }; rebind?: RebindRow[]; shared?: SharedRow[] }
+
+function RebindTable({ sessionId, report }: { sessionId: string; report: SessionFile }) {
+  const q = useQuery({ queryKey: ['apply-report', sessionId, report.id, report.sha256], queryFn: () => sessionJsonFile<ApplyReport>(sessionId, report.id) })
+  if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="적용 보고를 불러오지 못했습니다" />
+  const r = q.data
+  if (!r?.policy && !r?.rebind?.length && !r?.shared?.length) return null
+  return (
+    <div className="space-y-1">
+      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}</div>}
+      {(r.rebind?.length ?? 0) > 0 && (
+        <table className="w-full text-[11px]" aria-label="다시 이은 엔티티">
+          <thead><tr className="text-muted text-left">
+            <th className="font-normal">카드</th><th className="font-normal">PID</th><th className="font-normal">꼴</th><th className="font-normal">멤버 · 참조</th>
+            <th className="font-normal">옮긴 거리(최대 / 허용)</th><th className="font-normal">못 이음</th>
+          </tr></thead>
+          <tbody>
+            {r.rebind!.map((e, i) => (
+              <tr key={i} className="border-t border-border/50">
+                <td className="font-mono">{e.keyword}{e.id !== null ? ` ${e.id}` : ''}<div className="text-muted">{e.file ?? '주 덱'}:{e.line}</div></td>
+                <td>{e.pid}</td><td>{e.kind}</td><td>{e.before} → {e.after}</td>
+                <td className={e.max_mm > e.tol_mm ? 'text-danger' : ''}>{e.max_mm.toFixed(3)} / {e.tol_mm.toFixed(3)} mm</td>
+                <td className={e.refused.length ? 'text-danger font-mono' : 'text-muted'}>{e.refused.length ? e.refused.join(', ') : '없음'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(r.shared?.length ?? 0) > 0 && (
+        <table className="w-full text-[11px]" aria-label="따라 옮긴 나눔 절점">
+          <thead><tr className="text-muted text-left">
+            <th className="font-normal">PID</th><th className="font-normal">나눈 절점</th><th className="font-normal">상대</th><th className="font-normal">이웃 요소</th>
+            <th className="font-normal">뒤집힘</th><th className="font-normal">못 잼</th><th className="font-normal">최소 비</th>
+          </tr></thead>
+          <tbody>
+            {r.shared!.map((e, i) => (
+              <tr key={i} className="border-t border-border/50">
+                <td>{e.pid}</td><td>{e.nodes}</td><td>{e.with.join(', ')}</td><td>{e.neighbours}</td>
+                <td className={e.inverted ? 'text-danger' : ''}>{e.inverted}</td><td className={e.unchecked ? 'text-warning' : ''}>{e.unchecked}</td>
+                <td>{e.min_ratio === null ? '—' : e.min_ratio.toFixed(3)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
@@ -180,7 +234,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
   )
 }
 
-export function RevisionFollowPanel({ session, readOnly }: { session: SessionSummary; readOnly?: boolean }) {
+export function RevisionFollowPanel({ session, files = [], readOnly }: { session: SessionSummary; files?: SessionFile[]; readOnly?: boolean }) {
   const q = useQuery({
     queryKey: ['lineage', session.id, 'summary'],
     queryFn: () => sessionLineage(session.id, 'summary'),
@@ -190,6 +244,7 @@ export function RevisionFollowPanel({ session, readOnly }: { session: SessionSum
   const [showRefusals, setShowRefusals] = useState(false)
   const d = q.data
   const df = d?.derived_from
+  const report = d?.job ? files.find((f) => f.origin_job_id === d.job!.id && f.filename.endsWith('_carryover.json')) : undefined
   return (
     <Card>
       <CardHeader className="font-medium text-sm flex items-center gap-2"><GitFork size={14} className="text-primary" aria-hidden /> 개정 따라가기</CardHeader>
@@ -211,6 +266,7 @@ export function RevisionFollowPanel({ session, readOnly }: { session: SessionSum
               <div className="text-warning">같은 개정의 머리는 다른 파생입니다 — <Link to={`/sessions/${d.head_session_id}`} className="text-primary hover:underline font-mono">{d.head_session_id}</Link></div>
             )}
             <Summary data={d} />
+            {report && <RebindTable sessionId={session.id} report={report} />}
             {(d.summary?.refusals && Object.keys(d.summary.refusals).length > 0) || d.summary?.truncated ? (
               showRefusals ? <Refusals sessionId={session.id} /> : <Button size="sm" onClick={() => setShowRefusals(true)}>거절 줄 보기</Button>
             ) : null}

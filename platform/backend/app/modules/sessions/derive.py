@@ -500,11 +500,29 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
            "refusals": fold(report.get("problems")), "warnings": fold(report.get("warnings")),
            "quality": {"inverted": inv, "flipped": flip}, "shift": report.get("shift"),
            "touches_changed": len(report.get("touches_changed") or []), "truncated": False, "next_cursor": None}
-    # 1,500 자 지키기 — 경고 낱말부터, 그다음 거절 낱말을 적은 것부터 던다(줄 목록은 view="refusals")
+    # 다시 잇기 · 나눠 쓰는 절점(RB 보고 칸 policy · rebind[] · shared[] — 사용자 결정 12-19 이름 확정) — 기본 정책(refuse · refuse)이고 줄이
+    # 없으면 싣지 않는다(옛 바이너리 보고에는 칸이 없다). 엔티티 표는 보고 JSON 그대로(콘솔 「개정 따라가기」)
+    pol = report.get("policy") if isinstance(report.get("policy"), dict) else None
+    rb = [e for e in (report.get("rebind") or []) if isinstance(e, dict)]
+    sh = [e for e in (report.get("shared") or []) if isinstance(e, dict)]
+    if pol and (pol.get("rebind") != "refuse" or pol.get("shared_nodes") != "refuse" or pol.get("rebind_tol") is not None) or rb or sh:
+        out["policy"] = pol
+    if rb:
+        mm = [e["max_mm"] for e in rb if isinstance(e.get("max_mm"), (int, float))]
+        out["rebind"] = {"count": len(rb), "refused": sum(len(e.get("refused") or []) for e in rb), "max_mm": max(mm) if mm else None}
+    if sh:
+        ratios = [e["min_ratio"] for e in sh if isinstance(e.get("min_ratio"), (int, float))]
+        out["shared"] = {"count": len(sh), "unchecked": sum(int(e.get("unchecked") or 0) for e in sh),
+                         "min_ratio": min(ratios) if ratios else None}
+    # 1,500 자 지키기 — 경고 낱말부터, 그다음 거절 낱말을 적은 것부터 던다(줄 목록은 view="refusals"). 그래도 넘으면 덧붙인 칸을 던다
     for key in ("warnings", "refusals"):
         while text_len(out) > budget and out[key]:
             last = list(out[key])[-1]
             out[key] = {k: v for k, v in out[key].items() if k != last}
+            out["truncated"] = True
+    for key in ("shared", "rebind", "policy", "shift"):
+        if text_len(out) > budget and key in out:
+            out.pop(key)
             out["truncated"] = True
     return out
 

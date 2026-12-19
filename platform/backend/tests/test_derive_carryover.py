@@ -467,6 +467,28 @@ async def test_k5_summary_keeps_1500_characters_and_folds_refusals_by_word():
     assert big["truncated"] is True and big["refusals"], "53 낱말은 1,500 자에 다 안 든다 — 잘랐다고 말해야 한다"
 
 
+async def test_summary_carries_the_rebind_policy_and_counts_only_when_used():
+    """RB 보고 칸(policy · rebind[] · shared[] — 이름 확정 12-19) — 기본 정책이고 줄이 없으면 요약에 없고, 쓰면 정책 · 수 · 최대 거리 · 못 잰 수가
+    실린다. 그래도 1,500 자를 넘으면 덜고 truncated."""
+    plan = json.loads((EX / "plan.json").read_bytes())
+    base = {**_report(0, 1), "ok": True, "output_written": True}
+    s0 = D.summarize({**base, "policy": {"rebind": "refuse", "shared_nodes": "refuse", "rebind_tol": None}, "rebind": [], "shared": []},
+                     plan, plan_key="x" * 12)
+    assert not {"policy", "rebind", "shared"} & set(s0), s0
+    rb = [{"keyword": "*SET_NODE_LIST", "line": 10, "file": None, "pid": 4, "kind": "node_set", "id": 7, "before": 12, "after": 30,
+           "max_mm": 0.61, "tol_mm": 0.99, "refused": []},
+          {"keyword": "*BOUNDARY_SPC_NODE", "line": 40, "file": None, "pid": 5, "kind": "node", "id": None, "before": 3, "after": 2,
+           "max_mm": 1.4, "tol_mm": 1.0, "refused": [901]}]
+    sh = [{"pid": 2, "nodes": 6, "with": ["PID 3"], "neighbours": 40, "inverted": 0, "unchecked": 2, "min_ratio": 0.41}]
+    s1 = D.summarize({**base, "policy": {"rebind": "geometric", "shared_nodes": "follow", "rebind_tol": None}, "rebind": rb, "shared": sh},
+                     plan, plan_key="x" * 12)
+    assert s1["policy"]["rebind"] == "geometric" and s1["rebind"] == {"count": 2, "refused": 1, "max_mm": 1.4}
+    assert s1["shared"] == {"count": 1, "unchecked": 2, "min_ratio": 0.41} and s1["truncated"] is False
+    tight = D.summarize({**base, "policy": {"rebind": "geometric", "shared_nodes": "follow", "rebind_tol": 2.0}, "rebind": rb, "shared": sh},
+                        plan, plan_key="x" * 12, budget=700)
+    assert D.text_len(tight) <= 700 and tight["truncated"] is True and "shared" not in tight
+
+
 async def test_refusal_page_is_20_lines_of_120_characters_with_a_cursor():
     rep = _report(45, 3)
     seen, cur, pages = [], None, 0

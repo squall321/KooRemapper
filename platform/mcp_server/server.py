@@ -773,7 +773,8 @@ SessionLineageOut = _shape("SessionLineageOut", {
     "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없으면 null.",
     "job": "파생 세션의 적용 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 파생이 아니면 null.",
     "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
-               "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, truncated, next_cursor} — "
+               "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
+               "shared_nodes, rebind_tol} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio}, truncated, next_cursor} — "
                "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
     "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
     "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",
