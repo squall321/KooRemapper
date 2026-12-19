@@ -3462,8 +3462,10 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
     // ⑧ follow 이웃 관문(DF-RL2 · 사용자 결정 12-12 묻는 것 7 · 12-19 물음 2) — 옮긴 나눔 절점을 쓰는, 움직이지 않는 PID 의 격자 요소마다 모서리
     //   사면체 부피(셸은 법선)의 뒤 ÷ 앞 가장 작은 몫(계약 §2 min_ratio — StepForge check_elements 와 같은 셈 · 정본 rebind::elementMinRatio).
     //   앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 1e-9 배 안인 잡음 모서리는 건넌다(rebind::kCornerNoise · 사용자 결정 12-19).
-    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르거나 잡음 모서리만 있는 요소(unchecked)도
-    //   거절한다(사용자 결정 12-19 검토 Q1 — 셈 밖은 못 본 것이다 · 쐐기는 리더가 아는 열두 꼴을 다 잰다). 이웃은 그 요소가 쓴 옮긴 절점의 주인 줄마다 센다
+    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르는 요소(unchecked — 앞뒤 꼴이 다르거나 절점이
+    //   없는 것 포함)도 거절한다(사용자 결정 12-19 검토 Q1 — 셈 밖은 못 본 것이다 · 쐐기는 리더가 아는 열두 꼴을 다 잰다). 처음부터 납작한 요소(두께 0
+    //   CZM · 세 점 한 줄 셸 — rebind::Ratio::Flat)는 거절하지 않고 flat 으로 수만 센다(VA 물음 6 · 경고 줄은 내지 않는다). 이웃은 그 요소가 쓴 옮긴
+    //   절점의 주인 줄마다 센다
     if (!carry_.follow.empty()) {
         std::map<long long, size_t> entryOf;
         for (const auto& f : carry_.follow) entryOf[f.pid] = f.entry;
@@ -3478,11 +3480,12 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
             if (owners.empty()) continue;
             const Element* ea = out.getElement(eid);
             double ratio = 0;
-            const bool measured = ea && rebind::elementMinRatio(base, eb, out, *ea, ratio);   // min_ratio 정본(CarryoverRebind)
+            const rebind::Ratio res = ea ? rebind::elementMinRatio(base, eb, out, *ea, ratio) : rebind::Ratio::Unchecked;   // min_ratio 정본(CarryoverRebind)
             for (long long o : owners) {
                 auto& e = rep.shared[entryOf.at(o)];
                 ++e.neighbours;
-                if (!measured) { ++e.unchecked; continue; }
+                if (res == rebind::Ratio::Unchecked) { ++e.unchecked; continue; }
+                if (res == rebind::Ratio::Flat) { ++e.flat; continue; }
                 if (!e.hasRatio || ratio < e.minRatio) { e.minRatio = ratio; e.hasRatio = true; }
                 if (ratio <= 0) ++e.inverted;
                 else if (ratio < rebind::kMinRatioFloor) ++below[o];
@@ -3494,7 +3497,7 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
             if (e.inverted || low || e.unchecked)
                 problem(f.pid, "quality_neighbour", "follow 로 옮긴 나눔 절점을 쓰는 이웃 요소 가운데 뒤집힌 것 " + std::to_string(e.inverted) + " 개 · min_ratio 가 " +
                                                         num(rebind::kMinRatioFloor) + " 아래인 것 " + std::to_string(low) + " 개 · 잴 수 없는 것 " +
-                                                        std::to_string(e.unchecked) + " 개(꼴을 모르거나 잡음 모서리뿐 — 셈 밖은 못 본 것이다)" +
+                                                        std::to_string(e.unchecked) + " 개(꼴을 모르거나 앞뒤 꼴이 다르다 — 셈 밖은 못 본 것이다)" +
                                                         (e.hasRatio ? "(가장 작은 몫 " + num(e.minRatio) + " — 모서리 사면체 부피의 뒤 ÷ 앞)" : std::string()) +
                                                         " — 덱을 쓰지 않는다(사용자 결정 12-12 묻는 것 7 · 12-19 물음 2 · 검토 Q1)");
         }

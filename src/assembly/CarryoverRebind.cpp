@@ -274,13 +274,26 @@ std::vector<double> cornerVolumes(const Solid& s) {
     return out;
 }
 
-bool solidRatio(const Solid& before, const Solid& after, double& minRatio) {
+namespace {
+// 꼭짓점 사이 가장 긴 거리 — 「처음부터 납작」 · 강체 판정의 잣대 L
+double longest(const std::vector<Vector3D>& p) {
+    double L = 0;
+    for (size_t a = 0; a < p.size(); ++a)
+        for (size_t b = a + 1; b < p.size(); ++b) L = std::max(L, (p[a] - p[b]).magnitude());
+    return L;
+}
+}  // namespace
+
+Ratio solidRatio(const Solid& before, const Solid& after, double& minRatio) {
     const auto vb = cornerVolumes(before), va = cornerVolumes(after);
-    if (vb.empty() || vb.size() != va.size()) return false;
-    // 잡음 모서리(사용자 결정 12-19) — 앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 kCornerNoise 배 안이면 건넌다(겹친 두 꼭짓점의 −2.78e-17
-    //   같은 부피는 평행 이동만으로도 부호가 바뀐다). 다 건너면 잴 모서리가 없다(false — 셈 밖)
+    if (vb.empty() || vb.size() != va.size()) return Ratio::Unchecked;
     double big = 0;
     for (double v : vb) big = std::max(big, std::fabs(v));
+    // 처음부터 납작(사용자 결정 12-19 VA 물음 6) — 가장 큰 |앞 모서리 부피| 가 L³ × kCornerNoise 안(두께 0 CZM · 비스듬히 돌린 납작 요소의 반올림 잡음)
+    const double L = longest(before.c);
+    if (big <= kCornerNoise * L * L * L) return Ratio::Flat;
+    // 잡음 모서리(사용자 결정 12-19) — 앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 kCornerNoise 배 안이면 건넌다(겹친 두 꼭짓점의 −2.78e-17
+    //   같은 부피는 평행 이동만으로도 부호가 바뀐다)
     bool any = false;
     double worst = std::numeric_limits<double>::infinity();
     for (size_t k = 0; k < vb.size(); ++k) {
@@ -288,13 +301,14 @@ bool solidRatio(const Solid& before, const Solid& after, double& minRatio) {
         worst = std::min(worst, va[k] / vb[k]);
         any = true;
     }
-    if (any) minRatio = worst;
-    return any;
+    if (!any) return Ratio::Flat;   // 납작이 아니면 가장 큰 모서리는 늘 잰다 — 닿지 않는 자리(지키는 쪽으로 납작)
+    minRatio = worst;
+    return Ratio::Measured;
 }
 
-bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio) {
+Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio) {
     const size_t m = before.size();
-    if (m < 3 || after.size() != m) return false;
+    if (m < 3 || after.size() != m) return Ratio::Unchecked;
     auto corner = [m](const std::vector<Vector3D>& p, size_t k) { return (p[(k + 1) % m] - p[k]).cross(p[(k + m - 1) % m] - p[k]); };
     std::vector<Vector3D> cb(m), ca(m);
     double big = 0;
@@ -303,7 +317,22 @@ bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>
         ca[k] = corner(after, k);
         big = std::max(big, cb[k].magnitude());
     }
-    // 솔리드와 같은 잡음 규칙 — |앞 c_k| 가 가장 큰 |앞 c_j| 의 kCornerNoise 배 안인 꼭짓점(이웃 두 변이 한 줄)은 건넌다 · 다 건너면 false(셈 밖)
+    // 처음부터 납작(VA 물음 6) — 가장 큰 |앞 c_k| 가 L² × kCornerNoise 안(세 점 한 줄 · 넓이 0)
+    const double L = longest(before);
+    if (big <= kCornerNoise * L * L) return Ratio::Flat;
+    // 강체 셸(VA 검토 결정 Q-b) — 꼭짓점 사이 거리가 모두 1e-9 × L 안으로 같고 넓이 법선이 같은 쪽이면 몫 1
+    bool rigid = true;
+    for (size_t a = 0; a < m && rigid; ++a)
+        for (size_t b = a + 1; b < m && rigid; ++b)
+            rigid = std::fabs((after[a] - after[b]).magnitude() - (before[a] - before[b]).magnitude()) <= 1e-9 * L;
+    if (rigid) {
+        auto areaNormal = [m](const std::vector<Vector3D>& p) { return m == 4 ? (p[2] - p[0]).cross(p[3] - p[1]) : (p[1] - p[0]).cross(p[2] - p[0]); };
+        if (areaNormal(before).dot(areaNormal(after)) > 0) {
+            ratio = 1.0;
+            return Ratio::Measured;
+        }
+    }
+    // 꼭짓점마다(검토 Q2) — 잡음 꼭짓점(|앞 c_k| 가 가장 큰 |앞 c_j| 의 kCornerNoise 배 안 — 이웃 두 변이 한 줄)은 건넌다
     bool any = false;
     double worst = std::numeric_limits<double>::infinity();
     for (size_t k = 0; k < m; ++k) {
@@ -311,42 +340,48 @@ bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>
         worst = std::min(worst, ca[k].dot(cb[k]) / cb[k].dot(cb[k]));
         any = true;
     }
-    if (any) ratio = worst;
-    return any;
+    if (!any) return Ratio::Flat;   // 닿지 않는 자리(납작이 아니면 가장 큰 꼭짓점은 늘 잰다)
+    ratio = worst;
+    return Ratio::Measured;
 }
 
-bool elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio) {
-    const bool sb = eb.type == ElementType::QUAD4, sa = ea.type == ElementType::QUAD4;
-    if (sb != sa) return false;
-    if (sb) {
-        auto corners = [](const Mesh& m, const Element& e, std::vector<Vector3D>& out) {
-            std::vector<int> u;
-            for (size_t k = 0; k < 4; ++k)
-                if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
-            for (int n : u) {
-                const Node* nd = m.getNode(n);
-                if (!nd) return false;
-                out.push_back(nd->position);
-            }
-            return out.size() >= 3;
-        };
-        std::vector<Vector3D> pb, pa;
-        return corners(before, eb, pb) && corners(after, ea, pa) && shellRatio(pb, pa, ratio);
+Ratio elementMinRatio(const Element& e, const PosLookup& posBefore, const PosLookup& posAfter, double& ratio) {
+    if (e.type == ElementType::QUAD4) {
+        std::vector<int> u;
+        for (size_t k = 0; k < 4; ++k)
+            if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
+        if (u.size() < 3) return Ratio::Unchecked;
+        std::vector<Vector3D> pb(u.size()), pa(u.size());
+        for (size_t k = 0; k < u.size(); ++k)
+            if (!posBefore(u[k], pb[k]) || !posAfter(u[k], pa[k])) return Ratio::Unchecked;
+        return shellRatio(pb, pa, ratio);
     }
-    auto solid = [](const Mesh& m, const Element& e, Solid& s) {
-        std::array<long long, 8> n8{};
-        for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
-        s.form = formOf(n8);
-        if (s.form == Form::Unknown) return false;
-        for (int sl : cornerSlots(s.form)) {
-            const Node* nd = m.getNode(static_cast<int>(n8[static_cast<size_t>(sl)]));
-            if (!nd) return false;
-            s.c.push_back(nd->position);
-        }
-        return true;
-    };
+    std::array<long long, 8> n8{};
+    for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
     Solid b, a;
-    return solid(before, eb, b) && solid(after, ea, a) && b.form == a.form && solidRatio(b, a, ratio);
+    b.form = a.form = formOf(n8);
+    if (b.form == Form::Unknown) return Ratio::Unchecked;
+    for (int sl : cornerSlots(b.form)) {
+        Vector3D pb, pa;
+        const int n = static_cast<int>(n8[static_cast<size_t>(sl)]);
+        if (!posBefore(n, pb) || !posAfter(n, pa)) return Ratio::Unchecked;
+        b.c.push_back(pb);
+        a.c.push_back(pa);
+    }
+    return solidRatio(b, a, ratio);
+}
+
+Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio) {
+    if (eb.type != ea.type || eb.nodeIds != ea.nodeIds) return Ratio::Unchecked;   // 앞뒤 꼴이 다르다
+    auto at = [](const Mesh& m) {
+        return [&m](int n, Vector3D& p) {
+            const Node* nd = m.getNode(n);
+            if (!nd) return false;
+            p = nd->position;
+            return true;
+        };
+    };
+    return elementMinRatio(eb, at(before), at(after), ratio);
 }
 
 void BoxGrid::build(const std::vector<std::pair<Vector3D, Vector3D>>& boxes, double cell) {

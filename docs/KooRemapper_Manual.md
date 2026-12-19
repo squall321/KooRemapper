@@ -8040,14 +8040,21 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - 솔리드 꼴 — 육면체 · 사면체(n4 = … = n8) · 피라미드(n5 = … = n8) · 쐐기는 리더가 PENTA6 로 아는 열두 꼴(한 면의 맞선 두 모서리가 접힌 꼴 —
   정규 꼴 n3 = n4 · n7 = n8 과 Vol_I 표준 `N1 N2 N3 N4 N5 N5 N6 N6` 포함 · 말뭉치 쐐기의 95 % 가 표준 꼴)을 다 정규 꼴로 다시 놓아 잰다(검토 Q1).
 - 셸 — 꼭짓점마다 이웃 두 변의 외적을 뒤 · 앞으로 재어 (뒤 · 앞) ÷ (앞 · 앞) 의 가장 작은 값(검토 Q2 — 면 안에서 꼭짓점 하나를 끌어 생긴 나비넥타이는
-  두 꼭짓점이 음수다 · 앞 셋 꼭짓점의 법선 하나만 보면 몫 1 로 지나갔다).
+  두 꼭짓점이 음수다 · 앞 셋 꼭짓점의 법선 하나만 보면 몫 1 로 지나갔다). 강체로 옮긴 셸(꼭짓점 사이 거리가 모두 1e-9 × L 안으로 같다)은 앞뒤 넓이
+  법선(사각은 두 대각선 외적 · 삼각은 두 변 외적)이 같은 쪽이면 몫 1 이다(VA 검토 결정 Q-b — 꼭짓점 외적 셈은 강체로 돌린 셸에도 cos θ 를 냈다 ·
+  법선이 뒤집힌 강체는 꼭짓점 셈 그대로 — 120° 면 −0.5).
 - 잡음 모서리는 몫 셈에서 건넌다 — 앞 부피(셸은 앞 외적)가 그 요소의 가장 큰 값의 1e-9 배 안인 모서리(`rebind::kCornerNoise` · 사용자 결정 12-19 —
   겹친 두 꼭짓점의 −2.78e-17 같은 부피는 평행 이동만으로 부호가 바뀌어 뒤집힘으로 읽혔다). 진짜 뒤집힘은 다른 모서리가 잡는다 — 이 관문에 야코비안
   검사는 따로 없다.
-- **셈 밖은 거절한다**(검토 Q1 — 셈 밖은 못 본 것이다) — 꼴을 모르는 요소(맞선 모서리가 아닌 두 모서리가 접힌 육면체 …)와 모든 모서리가 잡음인 요소는
-  `unchecked` 로 세고 `quality_neighbour` 로 거절한다.
-- StepForge `core/carryover_build.py` check_elements 와 다른 점 — 쐐기 열두 꼴 · 셸 꼭짓점 넷 · 잡음 모서리 · 셈 밖 거절(그쪽은 앞 부피가 정확히 0 인 모서리만
-  건너고, 셸은 앞 셋 법선이고, 꼴을 모르는 요소는 센다).
+- **처음부터 납작한 요소는 셈에서 빼고 수만 센다**(사용자 결정 12-19 VA 물음 6) — 솔리드는 가장 큰 |앞 모서리 부피| 가 L³ × 1e-9 안, 셸은 가장 큰
+  |앞 외적| 이 L² × 1e-9 안(L 은 그 요소 꼭짓점 사이 가장 긴 앞 거리 — 두께 0 CZM · 기운 평면에 누운 납작 육면체(부피는 반올림 잡음) · 세 점 한 줄
+  셸)이면 `flat` 으로 세고 거절하지 않는다(경고 줄 없음). 덱의 좌표 자릿수(16 칸이면 유효 숫자 열)가 그보다 큰 반올림을 남긴 납작 요소는 잰다.
+- **셈 밖은 거절한다**(검토 Q1 — 셈 밖은 못 본 것이다) — 꼴을 모르는 요소(맞선 모서리가 아닌 두 모서리가 접힌 육면체 …) · 절점이 없거나 앞뒤 꼴이
+  다른 요소는 `unchecked` 로 세고 `quality_neighbour` 로 거절한다.
+- StepForge `core/carryover_build.py` check_elements 와 다른 점 — 쐐기 열두 꼴 · 셸 꼭짓점 넷 · 강체 셸 몫 1 · 잡음 모서리 · 처음부터 납작 · 셈 밖 거절
+  (그쪽은 앞 부피가 정확히 0 인 모서리만 건너고, 셸은 앞 셋 법선이고, 꼴을 모르는 요소는 센다).
+- 자리 수준 입구 — `rebind::elementMinRatio(Element, posBefore, posAfter, ratio)`(절점 번호 → 앞 · 뒤 자리 조회 — 뒤 메시 없이 재는 deck_variants 후보
+  관문이 부른다)와 그것을 감싼 메시 판 · 돌림은 `rebind::Ratio`(Measured · Flat · Unchecked).
 
 격자 밖 요소(보고의 `with` 에 적는다) — 보 · 이산 · 안전띠는 두 끝(N1 · N2) 거리가 바뀌면(대각선의 1e-6 넘게) `quality_neighbour` 로 거절한다
 (검토 Q5 — PID 와 멈춘 셸을 잇는 길이 0 점용접 보가 2 mm 틈을 건너는 덱을 rc 0 으로 내지 않는다 · 두 끝이 함께 움직이면 통과 · 두 끝을 칸으로 읽지
@@ -8061,7 +8068,7 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 kind(node · node_lines · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm(절점 세트 · 값 줄 묶음은 덮개 거리) · isolated_max_mm ·
 isolated_tol_mm(절점 세트 · 값 줄 묶음의 외딴 멤버가 가장 가까운 새 절점으로 옮긴 거리의 최대와 그 허용 거리 p50 × 배수 — 다른 꼴 · 외딴 멤버가 없으면 null · 검토 Q8 · 이름은 임시) ·
 refused(못 이은 옛 번호 앞 20)}]` ·
-`shared[{pid · nodes · with · neighbours · inverted · unchecked · min_ratio}]` · 새 거절 낱말 `rebind_far` · `rebind_unsupported` · `follow_conflict` ·
+`shared[{pid · nodes · with · neighbours · inverted · unchecked · flat(처음부터 납작해 뺀 수 · 가칭) · min_ratio}]` · 새 거절 낱말 `rebind_far` · `rebind_unsupported` · `follow_conflict` ·
 `quality_neighbour`(이름 — 12-19 사용자 확인).
 
 ### 52.10 시험 · 아직 하지 않는 것
@@ -8071,8 +8078,8 @@ refused(못 이은 옛 번호 앞 20)}]` ·
   적용 직전에 멈춰 파일을 바꾼다 · gdb 로 멈추지 못하면 SKIP) · 단위 `tests/test_CarryoverPlan.cpp`.
 - 옵트인 둘(§52.9) — 회귀 `tools/regress/test_carryover_rebind.py`(K2 — 예제에 remesh PID 4 · 5 · 6 을 가리키는 세그먼트 · 셸 · 솔리드 · 절점 세트 ·
   CNRB · SPC · 이력 절점 · 이력 요소 · 접촉을 덧붙인 덱 — refuse 는 거절 · geometric 은 이 시험이 따로 잰 신탁과 같다 · 허용 거리를 일부러 넘긴 줄만
-  거절 · 배수 · 설정 · follow 꼴 · 문턱 0.2 · 나눔 비트 · 검토 결정 12-19 — 잡음 모서리 · 쐐기 표준 꼴 · 셸 나비넥타이 · 셈 밖 거절 · 값 줄 묶음 · 좌표계 ·
-  `_COLLECT` · `_ADD` · 방언 세트 · 보 길이 · review · keep · 외딴 멤버 칸 — 99항) · 단위 `tests/test_CarryoverRebind.cpp`(면 거리 · 꼴 가르기 ·
+  거절 · 배수 · 설정 · follow 꼴 · 문턱 0.2 · 나눔 비트 · 검토 결정 12-19 — 잡음 모서리 · 처음부터 납작 · 강체 셸 · 쐐기 표준 꼴 · 셸 나비넥타이 · 셈 밖 거절 · 값 줄 묶음 · 좌표계 ·
+  `_COLLECT` · `_ADD` · 방언 세트 · 보 길이 · review · keep · 외딴 멤버 칸 · 인클루드 안 카드 — 106항) · 단위 `tests/test_CarryoverRebind.cpp`(면 거리 · 꼴 가르기 ·
   쐐기 열두 꼴 · 요소 안 거리 · 모서리 몫 · 셸 꼭짓점 넷 · 잡음 · 격자 색인).
 - 나눠 쓴 절점을 접촉으로 묶기(`tie`)는 하지 않는다(사용자 결정 12-12 묻는 것 7 — P3 이후).
 - 쓰기 규칙(extract-parts 와 공용 도우미 `staged_write`) — 회귀 `tools/regress/test_staged_write.py`(E 긴 이름 · K 죽은 실행 · O 산출 자리 꼴 · C 바꿔 넣기 차례 · 잠금 · M 말 · U extract-parts 보고 글자 · W 쓰기 오류 · D 매달린 링크 · F 제자리 쓰기 뒤의 임시 파일 · P 제자리로 옮겨 쓰다 멈춘 산출 · T 임시 파일 이름 표지) · 단위 `tests/test_StagedWrite.cpp` · `tests/test_Utf8.cpp`.

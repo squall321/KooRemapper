@@ -1516,7 +1516,7 @@ std::string toJson(const Report& r) {
         o << (k ? ",\n    " : "\n    ") << "{\"pid\": " << e.pid << ", \"nodes\": " << e.nodes << ", \"with\": [";
         for (size_t w = 0; w < e.with.size(); ++w) o << (w ? ", " : "") << q(e.with[w]);
         o << "], \"neighbours\": " << e.neighbours << ", \"inverted\": " << e.inverted << ", \"unchecked\": " << e.unchecked
-          << ", \"min_ratio\": " << (e.hasRatio ? num(e.minRatio) : "null") << "}";
+          << ", \"flat\": " << e.flat << ", \"min_ratio\": " << (e.hasRatio ? num(e.minRatio) : "null") << "}";
     }
     o << (r.shared.empty() ? "]" : "\n  ]") << "\n}\n";
     return o.str();

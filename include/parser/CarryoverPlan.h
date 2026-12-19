@@ -266,7 +266,8 @@ struct RebindEntry {
 struct SharedEntry {
     long long pid = 0, nodes = 0;       // 움직인 PID · 나눠 쓴 절점 수
     std::vector<std::string> with;      // 상대(「PID n」 · 격자 밖 요소 키워드)
-    long long neighbours = 0, inverted = 0, unchecked = 0;   // 관문에 든 이웃 요소 · 뒤집힌 수 · 꼴을 몰라 못 잰 수
+    long long neighbours = 0, inverted = 0, unchecked = 0;   // 관문에 든 이웃 요소 · 뒤집힌 수 · 꼴을 몰라 못 잰 수(거절)
+    long long flat = 0;                 // 처음부터 납작해 셈에서 뺀 수(거절 안 함 — 사용자 결정 12-19 VA 물음 6 · 이름은 가칭)
     bool hasRatio = false;
     double minRatio = 0;                // 계약 §2 min_ratio — 모서리 사면체 부피(셸은 법선)의 뒤 ÷ 앞 가장 작은 값
 };

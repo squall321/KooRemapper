@@ -22,6 +22,8 @@
     follow_conflict · remesh 줄은 follow 여도 shared_nodes
   · 잡음 모서리(사용자 결정 12-19) — 겹친 꼭짓점의 필렛 꼴 이웃(앞 모서리 부피 −2.78e-17)이 0.1 평행 이동하면 몫 1(그 모서리를 건넌다) ·
     한 꼭짓점의 두 변이 한 줄인 셸 이웃은 그 꼭짓점만 건넌다 — 전제(잡음이 덱에 있다)는 이 시험이 덱에서 따로 잰다
+  · 처음부터 납작한 이웃(두께 0 CZM · 기운 평면의 납작 육면체 · 세 점 한 줄 셸 — 사용자 결정 12-19 VA 물음 6)은 거절하지 않고 shared[].flat 에 센다 ·
+    강체로 60° 돈 셸 이웃은 몫 1 · 120° 는 꼭짓점 셈(−0.5 — 뒤집힘)
   · 검토 결정(12-19) — 셈 밖 이웃은 거절(Q1) · 쐐기는 Vol_I 표준 꼴까지 잰다(D1) · 셸 나비넥타이는 뒤집힘(Q2) · 모르는 꼴이 절점 세트 멤버를
     덮으면 rebind_unsupported(D2) · 표준 꼴 쐐기의 절점 세트 덮개는 육면체 신탁과 같다
 
@@ -1213,6 +1215,75 @@ def main(binary):
             else:
                 check("E-21 keep 줄 파트(PID 9)와 나눈 절점 — rc 0 · parts[] PID 9 에 옮긴 절점 1 · 최대 변위 2",
                       rc == 0 and row9 and row9[0].get("nodes_moved") == 1 and abs(row9[0].get("max_disp", 0) - 2.0) < 1e-9, (rep["problems"], row9))
+
+        # 처음부터 납작한 이웃(사용자 결정 12-19 VA 물음 6) — 거절하지 않고 shared[].flat 에 센다 · 꼴 모름만 거절(E-16)
+        def corner_max(ps):   # 육면체 모서리 부피의 가장 큰 절댓값 · 꼭짓점 사이 가장 긴 거리
+            vs = corner_vols(ps)
+            return max(abs(v) for v in vs), max(math.dist(a, b) for a in ps for b in ps)
+
+        def flat_case(name, nodes, solids, shells):
+            d = noise_deck(name, (2.0, 0.0, 0.0), nodes, [], solids, shells)
+            dn_, _de, _b, _r = read_k(os.path.join(d, "deck.k"))
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            return dn_, rc, out, rep, rep["shared"][0] if rep["shared"] else {}
+
+        sq_pts = [(x0, y0 + 1.0, z0), (x0, y0 + 1.0, z0 + 1.0), (x0, y0, z0 + 1.0)]   # s3 와 한 평면(x = x0)의 정사각
+        czm_nodes = ["%8d%16.9e%16.9e%16.9e" % (9601 + k, *pt) for k, pt in enumerate(sq_pts + [dn[s3]] + sq_pts)]
+        czm = "%8d%8d" % (9611, 9) + "".join("%8d" % n for n in (s3, 9601, 9602, 9603, 9604, 9605, 9606, 9607))   # 윗면 = 아랫면 자리(두께 0)
+        dn_, rc, out, rep, sh = flat_case("flat_czm", czm_nodes, [czm], [])
+        big, L = corner_max([dn_[n] for n in (s3, 9601, 9602, 9603, 9604, 9605, 9606, 9607)])
+        check("E-22 두께 0 육면체(CZM) 이웃 — 처음부터 납작 · rc 0 · flat 1 · unchecked 0",
+              big == 0 and rc == 0 and sh.get("flat") == 1 and sh.get("unchecked") == 0 and sh.get("neighbours") == 1, (big, rep["problems"], rep["shared"]))
+        u_, v_ = (1 / 3, 2 / 3, 2 / 3), (2 / 3, 1 / 3, -2 / 3)   # 기운 평면(정규직교)
+        P_ = lambda a, b: tuple(dn[s3][k] + a * u_[k] + b * v_[k] for k in range(3))
+        tilt_pts = [P_(1, 0), P_(1, 1), P_(0, 1), P_(0.3, 0.4), P_(1.3, 0.4), P_(1.3, 1.4), P_(0.3, 1.4)]
+        tilt_nodes = ["%8d%16.9e%16.9e%16.9e" % (9621 + k, *pt) for k, pt in enumerate(tilt_pts)]
+        tilt = "%8d%8d" % (9631, 9) + "".join("%8d" % n for n in [s3] + list(range(9621, 9628)))
+        dn_, rc, out, rep, sh = flat_case("flat_tilt", tilt_nodes, [tilt], [])
+        big, L = corner_max([dn_[n] for n in [s3] + list(range(9621, 9628))])
+        check("E-23 기운 평면에 누운 납작 육면체 이웃(부피는 반올림 잡음 %.1e ≤ 1e-9 L³) — rc 0 · flat 1" % big,
+              0 < big <= 1e-9 * L ** 3 and rc == 0 and sh.get("flat") == 1 and sh.get("unchecked") == 0, (big, L, rep["problems"], rep["shared"]))
+        col_pts = [tuple(dn[s3][k] + t_ * (0.3, 0.5, 0.7)[k] for k in range(3)) for t_ in (1.7, 3.4)]   # s3 와 한 줄(기운 방향 — 외적은 반올림 잡음)
+        col_nodes = ["%8d%16.9e%16.9e%16.9e" % (9641 + k, *pt) for k, pt in enumerate(col_pts)]
+        col = "%8d%8d%8d%8d%8d%8d" % (9651, 10, s3, 9641, 9642, 9642)
+        dn_, rc, out, rep, sh = flat_case("flat_col", col_nodes, [], [col])
+        q_ = [dn_[n] for n in (s3, 9641, 9642)]
+        cr_ = cross(sub(q_[1], q_[0]), sub(q_[2], q_[0]))
+        noise_ = math.sqrt(dot(cr_, cr_))
+        check("E-24 세 점이 한 줄인 삼각 셸 이웃(외적은 반올림 잡음 %.1e ≤ 1e-9 L²) — 처음부터 납작 · rc 0 · flat 1" % noise_,
+              0 < noise_ <= 1e-9 * math.dist(q_[0], q_[2]) ** 2 and rc == 0 and sh.get("flat") == 1 and sh.get("unchecked") == 0,
+              (noise_, rep["problems"], rep["shared"]))
+        # 강체 셸 몫 1(VA 검토 결정 Q-b) — PID 3 을 x 축 둘레로 60° · 120° 돌리면 PID 3 과 절점 넷을 다 나눈 사각 셸 이웃도 강체로 돈다 ·
+        #   60° 는 법선이 같은 쪽이라 몫 1 · 120° 는 꼭짓점 셈(cos 120° = −0.5 — 뒤집힘 · 거절)
+        rq = [(1.0, 1.0, 1.0), (3.0, 1.0, 1.0), (3.0, 3.0, 1.0), (1.0, 3.0, 1.0), (2.0, 2.0, -1.0)]
+        rq_nodes = ["%8d%16.9e%16.9e%16.9e" % (9661 + k, *pt) for k, pt in enumerate(rq)]
+        def tet_r(a, b, c, e):
+            v = dot(sub(rq[b], rq[a]), cross(sub(rq[c], rq[a]), sub(rq[e], rq[a])))
+            o = [a, b, c, e] if v > 0 else [a, c, b, e]
+            return "".join("%8d" % (9661 + i) for i in o + [o[3]] * 4)
+        rq3 = ["%8d%8d" % (9671, 3) + tet_r(0, 1, 2, 4), "%8d%8d" % (9672, 3) + tet_r(0, 2, 3, 4)]
+        rq10 = ["%8d%8d%8d%8d%8d%8d" % (9681, 10, 9661, 9662, 9663, 9664)]
+        for deg in (60, 120):
+            d = noise_deck("rigid_%d" % deg, (0.0, 0.0, 0.0), rq_nodes, rq3, [], rq10)
+            t_ = math.radians(deg)
+            c_, s_ = round(math.cos(t_), 9), round(math.sin(t_), 9)
+            plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+            row = [r_ for r_ in plan["parts"] if r_["pid"] == 3][0]
+            row["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, c_, -s_, 0.0, 0.0, s_, c_, 0.0, 0.0, 0.0, 0.0, 1.0]
+            row["translation"] = [0.0, 0.0, 0.0]
+            row["rotation_deg"] = float(deg)
+            json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            reseal(d)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            sh = next((x for x in rep["shared"] if "PID 10" in x["with"]), {})
+            if deg == 60:
+                check("E-25 강체로 60° 돈 셸 이웃 — 법선이 같은 쪽 · 몫 1 · rc 0", rc == 0 and sh.get("min_ratio") == 1, (rep["problems"], rep["shared"]))
+            else:
+                check("E-26 강체로 120° 돈 셸 이웃 — 법선이 뒤집혀 꼭짓점 셈(−0.5) · 뒤집힘 · quality_neighbour",
+                      rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("inverted") == 1 and
+                      sh.get("min_ratio") is not None and abs(sh["min_ratio"] + 0.5) < 1e-6, (rep["problems"], rep["shared"]))
 
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")
