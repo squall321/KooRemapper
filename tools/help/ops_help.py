@@ -412,7 +412,9 @@ operations:
           "  같은 자리 사본. 대상 밖 요소도 쓰는 절점은 대상 밖에 남는다. 한계 — 절점을 가리키는 다른 카드(SPC · SET_NODE · 보 …)는 원 번호를 쓴 그",
           "  요소 하나에만 걸린다. 전엔 모든 절점을 새로 지어 원 절점이 고아(예제 12 · rc 0) · 오면체 N7 · N8 이 앞 요소 절점을 물었다",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
-          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키",
+          "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
+          "  「disconnect: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 새 절점의 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k
@@ -457,7 +459,9 @@ operations:
           "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO … — D17)로 된 파트도 원천으로 받는다(예전엔 「Source PID not found」)",
           "★원천이 20 절점 육면체(ELFORM 23 · _H20)면 돋는 층도 20 절점(ELFORM 23 · 두 줄 카드)으로 짓고 붙는 면의 중간절점을 나눠 쓴다(tied ·",
           "  2026-12-04 — 전엔 코너만 써 8 절점 층이 중간절점과 떨어졌다 · rc 0). 새 중간절점은 이웃 · 위아래 층이 나눠 쓰고 휜 원천 면을 따른다.",
-          "  2차 원천에 tshell · shell · czm · contact · both · dual_offset 은 rc 1(결정 거리) · 10 절점 사면체 · 1차와 섞인 원천도 rc 1"])
+          "  2차 원천에 tshell · shell · czm · contact · both · dual_offset 은 rc 1(결정 거리) · 10 절점 사면체 · 1차와 섞인 원천도 rc 1",
+          "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
+          "  「offset: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 새 절점의 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)"])
 op("wrap", "메시 편집", "원통 파트에 와인딩 인장 초기응력(후프+반경) 부여", "와인딩 인장 hoop 압입",
    "KooRemapper wrap <config.yaml>",
    needs=["examples/wrap/cylinder_2layer.k"],
@@ -476,7 +480,9 @@ tension: 100.0
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "★assemble 의 「- type: wrap」 도 target_pid(하나 · [층 목록 안 → 밖]) · target_pids · 블록 목록을 읽는다(2026-12-12 · δ8a M13 — 전엔",
           "  설정 읽기의 공통 갈래가 키를 먹고 wrap 에 넘기지 않아 늘 「wrap: no target PIDs specified」 rc 1). all 은 층 목록이 아니라 rc 1",
-          "center 는 괄호 목록 꼴로 수 둘([c1, c2] · 주지 않으면 자동 중심) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「center 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — center: 5 는 자동 중심으로 돌았다)"])
+          "center 는 괄호 목록 꼴로 수 둘([c1, c2] · 주지 않으면 자동 중심) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「center 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — center: 5 는 자동 중심으로 돌았다)",
+          "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
+          "  「wrap: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 초기 응력을 셈할 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)"])
 op("restack", "메시 편집", "extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔", "적층 layer stack 두께분할",
    "KooRemapper restack <config.yaml> [--strict-no-write]",
    files=boxed({"restack.yaml": """base_model: box.k
@@ -656,7 +662,10 @@ quality:
           "  스스로 엇갈린 공 메시 덱에서 SIGSEGV 로 실행째 죽었다(rc 139 · 산출 없음). 이제 「crashed in its own process (signal 11 …)」 로",
           "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)",
           "★빈 칸(2026-12-19 · 검토 결정 Q6) — target_pids · element_ids 의 빈 칸([2, , 3])은 rc 1 「<키> 를 수로 읽지 못했다」 · 끝 쉼표는",
-          "  칸이 아니다(전엔 빈 칸을 건너뛰었다)"])
+          "  칸이 아니다(전엔 빈 칸을 건너뛰었다)",
+          "★인클루드 절점(2026-12-19 · C2) — 펼치지 않은 덱의 요소가 인클루드 절점을 가리키면 rc 1 「tetremesh: 옮길 절점 N 개가",
+          "  인클루드 「f」 안에 정의돼 있다 … 닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」(shellmap 과 같은 글 ·",
+          "  이 op 의 flatten_includes: true 도 된다) · 겹친 번호도 rc 1(전엔 산출에 그 절점이 없는 덱을 rc 0)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k
@@ -1276,7 +1285,11 @@ mode: global
           "  구조 재질의 Card 1 만 읽는다(공용 재질 훑기 — *MAT_ADD_* 는 재질이 아니고 _TITLE 은 제목 다음 줄 · 쌓인 묶음도 · 2026-11-08 —",
           "  예전엔 재질 뒤의 *MAT_ADD_EROSION 이 RO · E 를 덮었고 _TITLE 재질은 제목 줄을 읽어 그 파트가 감쇠에서 빠졌다)",
           "★selective 의 요소는 정본 걸음으로 읽는다(2026-12-04 — 전엔 토큰 수로 갈라 두 줄 꼴 솔리드(_ORTHO · _DOF · 2차 · 맨 두 줄 카드)의",
-          "  시간 간격을 재지 않았고 COMPOSITE 층 줄을 셸로 읽었다). COMPOSITE 셸은 층 MID 로 — 가장 빠른 층의 파동 속도. 두께 셸은 예전처럼 재지 않는다"])
+          "  시간 간격을 재지 않았고 COMPOSITE 층 줄을 셸로 읽었다). COMPOSITE 셸은 층 MID 로 — 가장 빠른 층의 파동 속도. 두께 셸은 예전처럼 재지 않는다",
+          "★selective 덱 칸(2026-12-19 · C4) — *PART 카드(한 블록의 「제목 + 카드」 되풀이 · _MODES · _MOVE · _COMPOSITE 등은 안 읽는다) · *NODE 줄을",
+          "  수 전체로 읽는다. 못 읽은 카드(매개변수 참조 &id 등)는 「*PART 카드 N 장의 PID · SECID · MID 를 정수로 읽지 못했다」 —",
+          "  고른 파트가 있으면 경고, 없으면 rc 1",
+          "  (전체 감쇠로 바꾸지 않는다 · 전엔 「Unhandled error: stoi」)"])
 
 # ── 솔버 설정 ──
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
@@ -1446,7 +1459,8 @@ output: wrapped
           "★인클루드 절점(2026-12-19 · B3 · 검토 결정 Q1 · Q4) — 주 덱만 고쳐 쓴다. 옮길 절점이 인클루드에만 있으면 rc 1 「stackwrap: 옮길 절점 N 개가",
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「stackwrap: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
-          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · 이 op 엔 flatten_includes 가 없다 — 펼친 한 파일을 준다"])
+          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · 이 op 엔 flatten_includes 가 없어 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의",
+          "  flatten_includes: true 로 펼친다)」(C3)"])
 op("applyfold", "변형·초기응력", "linkage-fit 의 군별 변환을 덱에 찍기", "접힘 적용 applyfold 강체 변환 찍기",
    "KooRemapper applyfold <config.yaml>",
    needs=["examples/linkage_fit/arm_flat.k"],

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <stdexcept>
 #include <string>
@@ -243,6 +244,12 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
 // 닫힘에서 못 읽은 자리(B2) — 「인클루드 「x」 를 찾지 못했다 · `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 <까닭> · 인클루드 깊이 상한에
 //   걸려 더 따라가지 않았다」 를 넷까지 「 · 」 로 잇고 넘치면 「외 N 곳」(ModelAssembler 의 「정의되지 않은 절점」 글 · 단독 squeeze 가 같이 쓴다). 없으면 빈 글
 std::string unreadText(const Closure& c, const IncludeNodes* nodes);
+// 주 덱만 읽고 쓰는 단독 op(squeeze · shellmap · cclip · tetremesh)의 인클루드 절점 관문 — 대상 요소의 절점 가운데 주 덱에 있는 것(present)과
+//   없는 것(missing)을 닫힘에 묻는다. 주 덱과 인클루드에 겹치면 B4 글(검토 결정 Q4), 인클루드에만 있으면 B3 글 「<op>: 옮길 절점 N 개가 인클루드
+//   「f」 안에 정의돼 있다(첫째 절점 n) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · <tail> — 출력 파일을 쓰지 않았습니다」(Q3 · C2)를 돌려준다. 걸리지
+//   않으면 빈 글. rest 를 주면 닫힘의 까닭 글(gaps)을 담는다 — 인클루드에도 없는 missing 은 부르는 쪽이 B2 글로 다룬다(단독 squeeze)
+std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest = nullptr);
 
 }  // namespace include_closure
 }  // namespace KooRemapper

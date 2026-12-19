@@ -2795,6 +2795,10 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   초기화되지 않은 값(앞 요소의 새 절점)을 물던 결함도 같이 고쳤습니다(종료 코드 0 이던 깨진 카드). 회귀 `test_disconnect_full_keep_nodes.py`(K · 7 항).
 > - 회귀 `test_second_order_tshell_ops.py`(D · U 61 항). 솔버로 재지 못했습니다(라이선스 만료).
 
+> **못 읽은 닫힘(2026-12-19 · 12차 RD C1 (가))**: 대상 요소의 절점을 지금 자리로 못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른
+> 파일 안) 새 절점 op 일곱과 같은 관문으로 종료 코드 1 · 출력 없음입니다 — `` disconnect: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 …) — <까닭> —
+> 새 절점의 자리를 짐작하지 않는다 ``(§39 B2). 예전엔 그 절점을 원점으로 읽어 (0, 0, 0) 새 절점을 종료 코드 0 으로 냈습니다.
+
 ---
 
 ## 20. iga — 등기하해석 NURBS 박스 생성
@@ -3171,6 +3175,10 @@ operations:
   czm` · `contact`(접착 요소는 8 절점 · 떼는 접촉이 중간절점을 나누지 않는다), `offset_direction: both`, `prestress_mode: dual_offset`. 원천의
   2차 솔리드가 20 절점 육면체가 아니거나(10 절점 사면체 · 27 절점 …) 1차와 섞였거나, 원천 면 모서리에 중간절점이 없을 때도.
 - 회귀 `test_offset_second_order.py`(S · 11 항 — 중간절점이 모서리 가운데 · 휜 면을 따른다 1e-9 · 나눠 쓴 수). 솔버로 재지 못했습니다(라이선스 만료).
+
+> **못 읽은 닫힘(2026-12-19 · 12차 RD C1 (가))**: 대상 요소의 절점을 지금 자리로 못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른
+> 파일 안) 새 절점 op 일곱과 같은 관문으로 종료 코드 1 · 출력 없음입니다 — `` offset: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 …) — <까닭> —
+> 새 절점의 자리를 짐작하지 않는다 ``(§39 B2). 예전엔 그 절점을 원점으로 읽어 틀린 자리의 층을 종료 코드 0 으로 냈습니다.
 
 ---
 
@@ -4251,6 +4259,10 @@ $$\sigma_{xx} = \sigma_{rr}\cos^2\theta + \sigma_{\theta\theta}\sin^2\theta$$
 $$\sigma_{yy} = \sigma_{rr}\sin^2\theta + \sigma_{\theta\theta}\cos^2\theta$$
 $$\sigma_{xy} = (\sigma_{\theta\theta} - \sigma_{rr})\sin\theta\cos\theta$$
 
+> **못 읽은 닫힘(2026-12-19 · 12차 RD C1 (가))**: 대상 요소의 절점을 지금 자리로 못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른
+> 파일 안) 새 절점 op 일곱과 같은 관문으로 종료 코드 1 · 출력 없음입니다 — `` wrap: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 …) — <까닭> —
+> 초기 응력을 셈할 자리를 짐작하지 않는다 ``(§39 B2). 예전엔 그 절점을 원점으로 읽어 틀린 초기 응력을 종료 코드 0 으로 냈습니다.
+
 ---
 
 ## 34. optimize — 재료별 해석 최적화
@@ -4656,7 +4668,11 @@ operations:
       종료 코드 1 이었습니다.
     - shellmap(Q3) — 평면 덱 요소의 절점이 인클루드에 있으면 `` shellmap: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다 … `` 로 종료 코드
       1 입니다(§5).
-    - 회귀 `test_include_nodes_review.py`(R-1 ~ R-8).
+    - C 결정(2026-12-19 · 사용자 「이번 판에 고침」) — disconnect · offset · wrap 도 대상 절점을 못 찾으면 위 B2 글로 종료 코드 1(C1 · §19 · §22 ·
+      §33), tetremesh 는 주 덱 요소의 절점이 인클루드에 있으면 shellmap 과 같은 글로 종료 코드 1(C2 · §43.8), `flatten_includes` 키가 없는 stackwrap
+      의 B3 · B2 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」(C3 · §44.5), hfdamp selective 는 덱 칸을
+      정직하게 읽는다(C4 · §43.4).
+    - 회귀 `test_include_nodes_review.py`(R-1 ~ R-11).
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·
@@ -5810,6 +5826,14 @@ selective 의 재료는 `*MAT_*` Card 1 의 MID · RO · E · PR 로 읽는다 �
 
 **근거**: pyKooCAE `load_bc_contact.md`, `examples/hfdamp/{basic,selective,hfdamp_full}.yaml`. DEFORM 옵션은 요소 응력/힘을 감쇠하고 강체 운동은 감쇠하지 않으며 동적 강성을 약 CDAMP% 높인다. `--help` 는 인자를 config 경로로 해석해 에러를 내므로 근거는 예제·README.
 
+> **selective 의 덱 칸 읽기(2026-12-19 · 12차 RD C4)**: 파트 · 재질을 고르는 `*PART` 카드와 `*NODE` 줄을 정수 · 실수 전체로 읽습니다(빈칸 ·
+> 쉼표 꼴 다음 고정 칸 · 빈 칸은 0). 한 `*PART` 블록의 「제목 + 카드」 되풀이(빈 제목 줄 포함)도 읽고, 재질을 정하지 않는 꼴(`_MODES` · `_MOVE` ·
+> `_SENSOR` …)과 층마다 MID 가 있는 `_COMPOSITE` 는 읽지 않습니다. 못 읽은 카드(매개변수 참조 `&id` 등)가 있으면 고른 파트가
+> 있을 때는 `` [hfdamp] Selective mode: *PART 카드 N 장의 PID · SECID · MID 를 정수로 읽지 못했다(첫째 「…」 — *PARAMETER 참조는 풀지 않는다) — 그
+> 파트는 보지 않았다 `` 경고 뒤 그대로, 고른 파트가 없으면 전체 감쇠(PSID=0)로 바꾸지 않고 같은 까닭으로 종료 코드 1 입니다(못 읽은 인클루드와 같은
+> 규칙). 예전엔 둘 다 `Unhandled error: stoi`(종료 코드 1)였습니다 — 인클루드 덱 일곱(IGA 감싼 결과 덱 · 파트가 여럿인 `*PART` 블록)이 말뭉치
+> 사례입니다.
+
 ---
 
 ### 43.5 modelmeta — 파트별 메타 JSON 추출
@@ -6152,6 +6176,12 @@ tetramesh(`node` 523.554 → 523.579 · 둘, `face` 둘)에서 TetGen 이 패치
 | Kuhn 상자 8×8×3 안쪽만 흔듦(1152 · −0.086 · 304 · 7) | 1152 / 0.0469 / 72 / 0 / 0 | 1195 / 0.0114 / 207 / 0 / 0 |
 | tetramesh 안쪽만 흔듦(28413 · −0.095 · 2143 · 7) | 28757 / −0.0067 / 1400 / 1 / 0 | 28938 / −0.0072 / 1993 / 2 / 0 |
 | tetramesh 겉면까지 흔듦(28413 · −0.208 · 6119 · 126) | 29862 / −0.1352 / 5327 / 17 / 0 | 29538 / −0.2082 / 6006 / 26 / 0 |
+
+> **인클루드 절점(2026-12-19 · 12차 RD C2 (가))**: 이 op 은 주 덱의 `*NODE` · `*ELEMENT` 만 다시 씁니다. 펼치지 않은 덱의 요소가 인클루드에
+> 정의된 절점을 가리키면 shellmap(§5)과 같은 글 `` tetremesh: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다(첫째 절점 …) — 주 덱만 고쳐 쓰므로
+> 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다) `` 와 종료 코드 1 입니다(이 op 의 `flatten_includes: true`
+> 로 펼쳐도 된다). 주 덱과 인클루드에 겹친 번호면 §39 의 겹친 번호 글입니다. 예전엔 그 절점을 산출에 싣지 않아 없는 절점을 가리키는 요소가 든
+> 덱이 종료 코드 0 으로 나갔습니다.
 
 ---
 
@@ -6515,6 +6545,10 @@ B ≤ κ₀² / (2(1 - cos(α/2)))
 
 > `output` 은 접두사다 — 끝의 `.k` 는 먼저 뗀다(2026-10-16 · 다른 접두사 op 과 같다). 그 전에는 `output: x.k` 가 `x.k.k` ·
 > `x.k_neutral.k` 를 써서 pyKooCAE REMAP 스텝(`output: Remap_dti.k` 를 넣는다)이 덱을 못 찾았다. 회귀 `test_stackwrap.py` D-2.
+
+> **인클루드 절점의 글 꼬리(2026-12-19 · 12차 RD C3)**: stackwrap 에는 `flatten_includes` 키가 없습니다. 옮길 절점이 인클루드에 있거나(§39 B3)
+> 정의되지 않은 절점(B2)이면 글 꼬리가 단독 squeeze 처럼 `닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)` 입니다(예전엔
+> 이 op 에 없는 `flatten_includes: true` 를 권했다).
 
 ### 44.6 `linkage-fit` — 접힌 덱에서 힌지를 되찾기
 

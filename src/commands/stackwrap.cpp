@@ -165,6 +165,7 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
         asm_.setOpLabel("stackwrap");   // 옮기는 op 관문(B3 · Q1)이 이 이름으로 말한다
+        asm_.setNoFlattenKey(true);      // 이 op 엔 flatten_includes 가 없다 — 글 꼬리는 단독 squeeze 처럼(12차 RD C3)
         if (!asm_.applyTranslate(d[0], d[1], d[2])) {
             console.error(asm_.getErrorMessage());
             return 1;

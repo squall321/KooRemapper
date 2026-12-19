@@ -55,6 +55,8 @@ public:
     void noteOpFinished(const std::string& label);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
     void setOpLabel(const std::string& label) { opLabel_ = label; }
+    // flatten_includes 키가 없는 단독 op(stackwrap) — B3 · B2 글 꼬리를 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」 로(12차 RD C3)
+    void setNoFlattenKey(bool v) { noFlattenKey_ = v; }
     // ★변형 요소 물려주기(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — op 마다 물려줄 뜻이 정해진 변형은 자식이 부모의 키워드 ·
     //   덧카드를 그대로(쪼갠 자식) 받거나 카드 꼴을 맞게 바꾼다(차수를 바꾸는 convert · elform). 뜻이 정해지지 않은 변형만 거절한다.
     //   InheritOp 마다 그 요소를 물려줄 수 있나 — 못 하면 까닭(빈 글자면 된다)
@@ -112,6 +114,9 @@ public:
     // ★옮기는 op 의 대상 요소 절점(2026-12-19 · 12차 RD 검토 결정 Q1 (가)) — pids(비면 모든 파트)의 주 덱 요소 절점을 지금 자리로 못 찾으면
     //   undefinedNodesRefused 와 같은 까닭 글(「옮길 자리를 짐작하지 않는다」)로 errorMessage_ 와 참
     bool moveTargetsRefused(const std::string& opName, const std::vector<int>& pids);
+    // 대상 파트(비면 · 0 이면 모든 파트) 주 덱 요소의 절점을 지금 자리로 못 찾으면 undefinedNodesRefused 글(what)로 rc 1 — moveTargetsRefused 의 본체 ·
+    //   disconnect · offset · wrap 도 부른다(12차 RD C1 (가))
+    bool elementNodesRefused(const std::string& opName, const std::vector<int>& pids, const char* what);
     // ★면 · 절점을 고르는 op(load · boundary · rbe — 검토 결정 Q5 (나)) — pids(비면 모든 파트)의 주 덱 요소가 주 덱에 없는 절점을 가리키면
     //   targetsReachable 꼴 글(「flatten_includes: true」)로 errorMessage_ 와 참
     // 대상 파트(비면 모든 파트) 요소의 절점 가운데 겹친 번호(주 덱과 인클루드 · 인클루드 둘)를 dupRead_ 에 적는다 — curNodePos 를 거치지 않고
@@ -381,6 +386,7 @@ private:
     std::unordered_map<int, std::string> movedBy_;    // 인클루드에 정의된 절점을 옮기거나 겹친 번호를 읽은 처리(noteOpFinished · B3 · Q4 관문의 글)
     mutable std::set<int> dupRead_;                   // curNodePos 가 읽은 겹친 번호(주 덱과 인클루드 · 인클루드 둘 — 검토 결정 Q4 (가))
     std::string opLabel_;                             // 단독 op 이름(setOpLabel)
+    bool noFlattenKey_ = false;                       // flatten_includes 키가 없는 op(setNoFlattenKey · C3)
     std::string inclNodeFile(int nid) const;          // 그 인클루드 절점의 파일(없으면 빈 글자)
     std::vector<fragment::Map> mergedMaps_;   // applyCadSolidMerge 가 옮긴 대응표(덱 번호) — 부르는 쪽이 파일로 쓴다
     // 입력 덱의 개행. 읽을 때 기억했다가 최종 출력에서 되붙인다 — 리더가 CR 을 떼므로

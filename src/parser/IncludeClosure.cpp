@@ -673,6 +673,28 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
     return h;
 }
 
+std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest) {
+    std::vector<int> ask(missing.begin(), missing.end());
+    ask.insert(ask.end(), present.begin(), present.end());
+    const IncludeHit hit = nodesInIncludes(mainPath, ask);
+    if (rest) *rest = hit;
+    size_t dupN = 0, onlyN = 0;
+    int dupFirst = 0, onlyFirst = 0;
+    std::string dupFile, onlyFile;
+    for (size_t k = 0; k < hit.hits.size(); ++k) {
+        if (present.count(hit.hits[k])) { if (dupN++ == 0) { dupFirst = hit.hits[k]; dupFile = hit.hitFiles[k]; } }
+        else if (onlyN++ == 0) { onlyFirst = hit.hits[k]; onlyFile = hit.hitFiles[k]; }
+    }
+    if (dupN > 0)
+        return op + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + dupFile + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
+               " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다";
+    if (onlyN > 0)
+        return op + ": 옮길 절점 " + std::to_string(onlyN) + " 개가 인클루드 「" + onlyFile + "」 안에 정의돼 있다(첫째 절점 " + std::to_string(onlyFirst) +
+               ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · " + tail + " — 출력 파일을 쓰지 않았습니다";
+    return std::string();
+}
+
 std::string unreadText(const Closure& c, const IncludeNodes* nodes) {
     std::vector<std::string> gaps;
     for (const auto& u : c.unresolved) gaps.push_back("인클루드 「" + u.name + "」 를 찾지 못했다");

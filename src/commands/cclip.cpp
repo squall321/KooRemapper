@@ -1168,14 +1168,8 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             mesh.forEachElementNode(el, [&](int nid) { if (nid > 0) (mesh.getNode(nid) ? present : missing).insert(nid); });
         }
         if (missing.empty()) {   // ★주 덱과 인클루드에 겹친 번호(검토 결정 Q4 (가) — assemble 의 B4 글과 같다). 예전엔 주 덱 자리로 클립을 셈했다
-            const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(present.begin(), present.end()));
-            if (hit.n > 0) {
-                const int dupFirst = hit.first;
-                const size_t dupN = hit.n;
-                console.error(std::string("cclip") + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + hit.file + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
-                          " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
-                return 1;
-            }
+            const std::string why = KooRemapper::include_closure::mainOnlyNodesRefusal("cclip", modelPath, present, {}, std::string());
+            if (!why.empty()) { console.error(why); return 1; }
             continue;
         }
         const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(missing.begin(), missing.end()));

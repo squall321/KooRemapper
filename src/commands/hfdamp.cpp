@@ -5,6 +5,7 @@
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드 걸음의 정본(2026-12-04)
 #include "parser/ElementCardLayout.h"   // compositePlies — COMPOSITE 층 카드
+#include "parser/CardFields.h"   // toInt · fieldsFixed — 덱 칸의 정수 전체 읽기(C4)
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
@@ -175,13 +176,29 @@ struct HFParseResult {
     std::map<int, MatData> mats;
     // max set ID found
     int maxSetId = 0;
+    // ★읽지 못한 카드(2026-12-19 · 12차 RD C4 「hfdamp selective 의 덱 칸 std::stoi 를 정직한 읽기 · 글로」) — 수 · 첫 줄(펼친 닫힘의 줄이라 번호는 적지 않는다)
+    size_t badParts = 0, badNodes = 0;
+    std::string badPartText, badNodeText;
 };
+
+// 덱 칸의 실수 전체(앞뒤 빈칸만 · 유한) — std::stod 는 앞머리 수만 읽고(「1.0-2.0」 → 1.0) 못 읽으면 던졌다
+static bool hf_toReal(const std::string& raw, double& v) {
+    const std::string t = KooRemapper::cards::trim(raw);
+    if (t.empty()) return false;
+    char* end = nullptr;
+    v = std::strtod(t.c_str(), &end);
+    return end && *end == '\0' && std::isfinite(v);
+}
 
 static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
     HFParseResult res;
+    const int fw = KooRemapper::deckFieldWidth(lines);           // *NODE 번호 칸(8 · 10 · 20)
+    const int rw = fw >= 20 ? 20 : 16;                            // *NODE 좌표 칸
+    const int cw = fw >= 20 ? 20 : 10;                            // *PART 카드 칸
 
     std::string section;
     bool inPartTitle  = false;
+    bool partRepeats  = false;   // 맨 *PART · *PART_TITLE — 「제목 + 카드」 가 되풀이된다
     bool inSetTitle   = false;  // true if *SET_*_TITLE: skip one title line before SID
 
     for (const auto& raw : lines) {
@@ -198,7 +215,25 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             if (kw == "*NODE") { section = "NODE"; }
             // 요소는 아래 정본 걸음이 읽는다(2026-12-04) — 여기서는 지나간다
             else if (kw.substr(0,9) == "*ELEMENT_") { section = "OTHER"; }
-            else if (kw.substr(0,5) == "*PART") { section = "PART"; inPartTitle = true; }
+            else if (kw.substr(0,5) == "*PART") {
+                // 파트 → 재질을 정하는 카드만 읽는다(C4). 맨 *PART · *PART_TITLE 은 「제목 + 카드」 가 되풀이되고, 제목이 있고 첫 카드가 PID SECID MID
+                //   인 꼴(_INERTIA · _REPOSITION · _CONTACT · _PRINT · _ATTACHMENT_NODES · _AVERAGED 와 그 짝)은 제목 + 첫 카드만 읽는다. 다른 꼴은 재질을
+                //   정하지 않거나(_MODES · _MOVE · _SENSOR · _ANNEAL · _DUPLICATE … — 제목 줄도 없다) 첫 카드에 MID 가 없어(_COMPOSITE — 층마다 MID)
+                //   읽지 않는다. 예전엔 *PART 로 시작하는 블록의 둘째 줄부터를 모두 카드로 읽어 _MODES 의 첫 카드를 제목으로 먹고 _COMPOSITE 의 층
+                //   카드를 PID · MID 로 읽었다(std::stoi 가 「0.0」 을 0 으로)
+                const std::string base = kw.substr(0, kw.find_first_of(" \t%+"));
+                partRepeats = (base == "*PART" || base == "*PART_TITLE");
+                bool titledCard = partRepeats;
+                if (!titledCard && base.rfind("*PART_", 0) == 0) {
+                    static const std::set<std::string> kTitled = {"INERTIA", "REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "NODES", "AVERAGED", "TITLE"};
+                    titledCard = true;
+                    std::stringstream opts(base.substr(6));
+                    for (std::string w; std::getline(opts, w, '_');)
+                        if (!kTitled.count(w)) { titledCard = false; break; }
+                }
+                section = titledCard ? "PART" : "OTHER";
+                inPartTitle = titledCard;
+            }
             // *MAT_ 블록은 줄마다 걷지 않는다 — 재질은 아래에서 공용 재질 훑기로 읽는다
             else if (kw.substr(0,9) == "*SET_PART") {
                 section = "SETPART";
@@ -211,31 +246,55 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         }
         // Skip comments
         if (!line.empty() && line[0] == '$') continue;
-        if (hf_trim(line).empty()) continue;
+        if (hf_trim(line).empty()) {
+            if (section == "PART" && inPartTitle) inPartTitle = false;   // 빈 제목 줄도 제목이다(*PART 의 제목은 비어도 된다 — C4)
+            continue;
+        }
 
         // --- NODE ---
+        // NID X Y Z — 쉼표 · 빈칸으로 갈린 꼴을 먼저(예전과 같은 읽기), 안 되면 이 덱 폭의 고정 칸(번호 8 · 10 · 20 · 좌표 16 · 20).
+        //   둘 다 수가 아니면 그 줄을 세고 넘어간다(아래 selective 가 「다 보지 못했다」 로 다룬다 · C4 — 예전엔 「Unhandled error: stoi」 ·
+        //   std::stod 는 붙은 칸 「1.0-2.0」 의 앞머리만 읽었다)
         if (section == "NODE") {
-            // NID X Y Z (free format or fixed)
-            auto toks = hf_splitWS(line);
-            if (toks.size() >= 4) {
-                int nid = std::stoi(toks[0]);
-                Vec3d p;
-                p.x = std::stod(toks[1]);
-                p.y = std::stod(toks[2]);
-                p.z = std::stod(toks[3]);
-                res.nodes[nid] = p;
+            std::string norm = line;
+            for (char& ch : norm) if (ch == ',') ch = ' ';
+            auto toks = hf_splitWS(norm);
+            int nid = 0;
+            Vec3d p{0, 0, 0};
+            bool ok = toks.size() >= 4 && KooRemapper::cards::toInt(toks[0], nid) &&
+                      hf_toReal(toks[1], p.x) && hf_toReal(toks[2], p.y) && hf_toReal(toks[3], p.z);
+            if (!ok && line.find(',') == std::string::npos) {
+                ok = line.size() > static_cast<size_t>(fw) && KooRemapper::cards::toInt(KooRemapper::cards::trim(line.substr(0, fw)), nid);
+                const auto cell = [&](int k) { const size_t a = static_cast<size_t>(fw + k * rw); return a < line.size() ? line.substr(a, rw) : std::string(); };
+                // 빈 좌표 칸은 0(LS-DYNA 의 빈 칸 = 기본값 0)
+                const auto real = [&](int k, double& v) { const std::string c = cell(k); v = 0.0; return KooRemapper::cards::trim(c).empty() || hf_toReal(c, v); };
+                ok = ok && real(0, p.x) && real(1, p.y) && real(2, p.z);
             }
+            if (ok) res.nodes[nid] = p;
+            else if (res.badNodes++ == 0) res.badNodeText = line;
         }
         // --- PART ---
+        // *PART 는 「제목 줄 + 카드」 가 되풀이된다(KFileReader 와 같다 — 예전엔 첫 제목 뒤 줄을 모두 카드로 읽어 둘째 파트의 제목에서 던졌다).
+        //   카드는 PID SECID MID — 빈칸으로 갈린 정수 셋을 먼저, 안 되면 10 칸(LONG 20) 고정 칸. 둘 다 정수가 아니면(매개변수 참조 `&id` 등)
+        //   그 카드를 세고 넘어간다(C4)
         else if (section == "PART") {
             if (inPartTitle) { inPartTitle = false; continue; } // skip title line
-            // data: PID SECID MID
-            auto toks = hf_splitWS(line);
-            if (toks.size() >= 3) {
-                int pid = std::stoi(toks[0]);
-                int mid = std::stoi(toks[2]);
-                res.partMid[pid] = mid;
+            std::string norm = line;
+            for (char& ch : norm) if (ch == ',') ch = ' ';
+            auto toks = hf_splitWS(norm);
+            int pid = 0, sec = 0, mid = 0;
+            bool ok = toks.size() >= 3 && KooRemapper::cards::toInt(toks[0], pid) && KooRemapper::cards::toInt(toks[1], sec) &&
+                      KooRemapper::cards::toInt(toks[2], mid);
+            if (!ok && line.find(',') == std::string::npos) {
+                const auto f = KooRemapper::cards::fieldsFixed(line, cw);
+                ok = !f.empty() && KooRemapper::cards::toInt(f[0], pid);
+                mid = 0;   // 빈 MID 칸은 0(재질 없음 — 아래 시간 간격 셈이 건너뛴다)
+                if (ok && f.size() >= 3 && !f[2].empty()) ok = KooRemapper::cards::toInt(f[2], mid);
             }
+            if (ok) res.partMid[pid] = mid;
+            else if (res.badParts++ == 0) res.badPartText = line;
+            if (partRepeats) inPartTitle = true;   // 다음 파트의 제목 줄
+            else section = "OTHER";                 // 다른 꼴은 첫 카드만
         }
         // --- SET_PART (find max SID) ---
         else if (section == "SETPART") {
@@ -465,6 +524,23 @@ int hfdamp_apply(std::vector<std::string>& lines,
         // Update maxSetId from what we found in the file
         if (pr.maxSetId > maxSetId) maxSetId = pr.maxSetId;
         targetPids = hf_findTargetParts(pr, cfg, console);
+        // ★읽지 못한 *PART 카드 · *NODE 줄(C4) — 그 파트(그 절점을 쓰는 요소)는 시간 간격을 재지 못했다. 못 본 인클루드와 같이 다룬다 —
+        //   고른 파트가 있으면 경고 뒤 그대로, 없으면 전체 감쇠로 바꾸지 않고 멈춘다(예전엔 「Unhandled error: stoi」 rc 1)
+        if (pr.badParts || pr.badNodes) {
+            std::string why;
+            if (pr.badParts)
+                why += "*PART 카드 " + std::to_string(pr.badParts) + " 장의 PID · SECID · MID 를 정수로 읽지 못했다(첫째 「" +
+                       KooRemapper::cards::trim(pr.badPartText) + "」 — *PARAMETER 참조는 풀지 않는다)";
+            if (pr.badNodes)
+                why += std::string(why.empty() ? "" : " · ") + "*NODE 줄 " + std::to_string(pr.badNodes) + " 개를 수로 읽지 못했다(첫째 「" +
+                       KooRemapper::cards::trim(pr.badNodeText) + "」)";
+            if (targetPids.empty()) {
+                console.error("[hfdamp] Selective mode: " + why + " — 파트를 다 보지 못해 전체 감쇠(PSID=0)로 바꾸지 않는다. 값을 수로 적거나 "
+                              "mode: global 로 주라");
+                return -1;
+            }
+            console.warning("[hfdamp] Selective mode: " + why + " — 그 파트는 보지 않았다");
+        }
 
         if (targetPids.empty() && !analysisComplete) {
             // 못 본 인클루드 안에 대상 파트가 있을 수 있다 — 그때 전체로 바꾸면 요청과 다른 덱이 조용히 나간다

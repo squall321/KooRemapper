@@ -16,6 +16,8 @@
          겹침으로).
   Q5 (나) cnrb2solid · load · boundary · rbe — 대상 파트 요소의 절점이 주 덱에 없으면 rc 1(targetsReachable 꼴 · 이번 판).
   D8 cclip · formstrain 의 까닭 없는 rc 1 · map::at 을 정직한 글로.
+  C1 ~ C4(사용자 「이번 판에 고침」) — disconnect · offset · wrap 앞에 새 절점 op 과 같은 관문 · tetremesh 는 shellmap 과 같은 글로 rc 1 ·
+     stackwrap 글 꼬리는 단독 squeeze 처럼 · hfdamp selective 의 덱 칸 std::stoi 를 정직한 읽기 · 글로.
 
 무엇을 보나(덱 — examples 의 덱을 「주 덱 요소 + 인클루드 절점」 으로 가른 꼴 · block.k 꼴은 test_include_nodes.make).
   R-1 ★Q1 못 찾은 · _TRANSFORM · 폭이 다른 인클루드 × assemble squeeze · indent · fillet · 단독 applyfold · update → rc 1 · 「<op>: 대상 요소가
@@ -31,6 +33,10 @@
   R-6 ★D8 formstrain → rc 1 · 까닭 글(map::at 아님) / cclip deck → rc 1 · 까닭 글(예전엔 글 없음)
   R-7 mB3 stackwrap 평면 적층의 절점 절반이 인클루드 → rc 1 · 「stackwrap: 옮길 절점 N 개가 인클루드」 · 출력 없음(예전 rc 0 찢긴 덱)
   R-8 mB5 인클루드 중첩이 깊이 상한을 넘어 절점을 못 읽음 → split rc 1 · 「인클루드 깊이 상한에 걸려 더 따라가지 않았다」
+  R-9 ★C1 disconnect · offset · wrap 의 절점이 못 찾은 인클루드 안 → rc 1 · B2 까닭 글(예전 rc 0 — 원점 새 절점 · 틀린 층 · 틀린 응력)
+  R-10 ★C2 tetremesh 주 덱 요소의 절점이 인클루드 → rc 1 · shellmap 과 같은 글(예전 rc 0 · 산출에 그 절점이 없다)
+  R-11 ★C4 hfdamp selective — *PART 카드의 매개변수 참조는 「정수로 읽지 못했다」 rc 1 · 한 블록의 파트 여럿은 rc 0(예전 둘 다 「Unhandled error: stoi」)
+  R-7 의 ★C3 — stackwrap 의 B3 · B2 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」
   시작 판(bdc1db0e)에서 ★ 는 빨강. mB 항(넷)은 그 판도 초록이다 — 검토가 짚은 살아남은 변이(mB1 · mB2 · mB3 · mB5)를 잡으려고 둔다.
 
 usage: test_include_nodes_review.py <KooRemapper 바이너리>
@@ -137,9 +143,13 @@ def prep(root, name, src, deck, how="split"):
     shutil.copytree(os.path.join(REPO, "examples", src), d)
     path = os.path.join(d, deck)
     if how is not None:
-        m, inc = {"split": split_all, "half": split_half, "dup": dup_first}[how](read(path))
+        m, inc = {"split": split_all, "half": split_half, "dup": dup_first, "missing": split_all}[how](read(path))
+        if how == "missing":   # 인클루드 이름이 가리키는 파일이 없다 — 절점은 어디에도 없다
+            m = m.replace("*INCLUDE\n" + INC, "*INCLUDE\nnodes_missing.k")
+            inc = None
         put(path, m)
-        put(os.path.join(d, INC), inc)
+        if inc is not None:
+            put(os.path.join(d, INC), inc)
     return d
 
 
@@ -372,6 +382,87 @@ def main():
         rc, out, made = sh(binary, d, "stackwrap", "stackwrap.yaml")
         check("R-7 mB3 stackwrap · 평면 적층 절점 절반이 인클루드 → rc 1 · 「stackwrap: 옮길 절점 N 개가 인클루드 「nodes_inc.k」 안에」 · 출력 없음",
               rc == 1 and "stackwrap: 옮길 절점 " in out and "인클루드 「nodes_inc.k」 안에 정의돼 있다" in out and not made, (rc, made, out[-400:]))
+        check("R-7 ★C3 stackwrap 의 B3 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」(이 op 엔 키가 없다)",
+              "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)" in errs(out) and "로 펼쳐 돌리십시오" not in errs(out), out[-400:])
+        d = prep(root, "stackwrap_undef", "stackwrap", "flat_stack.k", how=None)   # 인클루드 없이 정의되지 않은 절점(*NODE 한 줄을 뺀다)
+        L = read(os.path.join(d, "flat_stack.k")).replace("\r", "").split("\n")
+        i = next(k for k, l in enumerate(L) if l.startswith("*") and l.split()[0].upper() == "*NODE")
+        j = next(k for k in range(i + 1, len(L)) if L[k].strip() and not L[k].startswith("$"))
+        put(os.path.join(d, "flat_stack.k"), "\n".join(L[:j] + L[j + 1:]))
+        rc, out, made = sh(binary, d, "stackwrap", "stackwrap.yaml")
+        check("R-7 ★C3 stackwrap · 정의되지 않은 절점(인클루드 없음) → rc 1 · B2 글 꼬리 「…을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」",
+              rc == 1 and "stackwrap: 대상 요소가 정의되지 않은 절점 " in out and "(strip 의 flatten_includes: true 로 펼친다)" in errs(out)
+              and "로 돌려라" not in errs(out) and not made, (rc, made, out[-400:]))
+
+        print("[R-9 C1 disconnect · offset · wrap — 못 읽은 닫힘이면 rc 1 · B2 까닭]")
+        c1 = (
+            ("disconnect", "disconnect", "two_hex.k", ["assemble", "c.yaml"],
+             "base_model: two_hex.k\noutput: out\noperations:\n  - type: disconnect\n    mode: full\n    target_pid: 0\n", "새 절점의 자리"),
+            ("offset", "arc30", "arc30_flat.k", ["assemble", "c.yaml"],
+             "base_model: arc30_flat.k\noutput: out\noperations:\n  - type: offset\n    source_pid: 1\n    element_type: solid\n    thickness: 1.0\n"
+             "    num_layers: 1\n    offset_direction: +z\n    connection_mode: tied\n    new_pid: 10\n    material_card: |\n      *MAT_ELASTIC\n"
+             "      $#     mid        ro         e        pr\n          9001       2.0     12000      0.25\n", "새 절점의 자리"),
+            ("wrap", "wrap", "cylinder_2layer.k", ["wrap", "c.yaml"],
+             "model: cylinder_2layer.k\noutput: out\nmaterial:\n  E: 210000.0\n  nu: 0.3\ntarget_pid: [1, 2]\naxis: z\ntension: 100.0\n", "초기 응력을 셈할 자리"),
+        )
+        for label, src, deck, args, yaml, what in c1:
+            for how, want in (("missing", "인클루드 「nodes_missing.k」 를 찾지 못했다"), ("half", None)):
+                d = prep(root, "c1_%s_%s" % (label, how), src, deck, how=how)
+                put(os.path.join(d, "c.yaml"), yaml)
+                rc, out, made = sh(binary, d, *args)
+                if want:
+                    check("R-9 ★C1 %s · 절점이 못 찾은 인클루드 안 → rc 1 · 「%s: 대상 요소가 정의되지 않은 절점 … — %s — %s를 짐작하지 않는다」 · 출력 없음"
+                          % (label, label, want, what),
+                          rc == 1 and "%s: 대상 요소가 정의되지 않은 절점 " % label in out and want in errs(out) and what + "를 짐작하지 않는다" in errs(out)
+                          and not made, (rc, made, out[-400:]))
+                else:
+                    check("R-9 C1 대조 — %s · 절점 절반이 읽히는 인클루드 → 관문에 걸리지 않는다" % label,
+                          "대상 요소가 정의되지 않은 절점" not in out, (rc, out[-400:]))
+
+        print("[R-10 C2 tetremesh — 주 덱 요소의 절점이 인클루드]")
+        d = os.path.join(root, "c2_tet")
+        os.makedirs(d)
+        if sh(binary, d, "generate", "arc", "demo")[0] == 0 and os.path.exists(os.path.join(d, "demo_flat_tet.k")):
+            m, inc = split_half(read(os.path.join(d, "demo_flat_tet.k")))
+            put(os.path.join(d, "demo_flat_tet.k"), m)
+            put(os.path.join(d, INC), inc)
+            put(os.path.join(d, "t.yaml"), "model: demo_flat_tet.k\noutput: out.k\nbackend: localimprove\ntarget_pids: [1]\n")
+            rc, out, made = sh(binary, d, "tetremesh", "t.yaml")
+            check("R-10 ★C2 tetremesh · 절점 절반이 인클루드 → rc 1 · 「tetremesh: 옮길 절점 N 개가 인클루드 「nodes_inc.k」 안에 정의돼 있다 …(strip 의 "
+                  "flatten_includes: true 로 펼친다)」 · 출력 없음(예전 rc 0 · 산출에 그 절점이 없었다)",
+                  rc == 1 and "tetremesh: 옮길 절점 " in out and "인클루드 「nodes_inc.k」 안에 정의돼 있다" in out
+                  and "(strip 의 flatten_includes: true 로 펼친다)" in errs(out) and not made, (rc, made, out[-400:]))
+            put(os.path.join(d, "f.yaml"), "model: demo_flat_tet.k\noutput: out.k\nbackend: localimprove\ntarget_pids: [1]\nflatten_includes: true\n")
+            rc, out, made = sh(binary, d, "tetremesh", "f.yaml")
+            check("R-10 대조 — tetremesh · flatten_includes: true → 관문에 걸리지 않는다", "옮길 절점" not in out, (rc, out[-300:]))
+        else:
+            check("R-10   └ generate arc demo 로 사면체 덱을 짓는다", False, "generate 실패")
+
+        print("[R-11 C4 hfdamp selective — 덱 칸을 정직하게 읽는다]")
+        for deck, want_rc, want in (("examples/iga/iga_single_result.k", 1, "*PART 카드 1 장의 PID · SECID · MID 를 정수로 읽지 못했다"),
+                                    ("examples/extract-parts/assembly.k", 0, None)):
+            d = os.path.join(root, "c4_" + os.path.basename(deck))
+            os.makedirs(d)
+            put(os.path.join(d, "h.yaml"), "model: %s\noutput: o.k\nmode: selective\ndt_target: 3.0e-8\n" % os.path.join(REPO, deck))
+            rc, out, made = sh(binary, d, "hfdamp", "h.yaml")
+            if want:
+                check("R-11 ★C4 hfdamp selective · %s(*PART 카드가 매개변수 참조 &id) → rc 1 · 「%s」(예전 「Unhandled error: stoi」)" % (deck, want),
+                      rc == 1 and want in out and "*PARAMETER 참조는 풀지 않는다" in out and "stoi" not in out and not made, (rc, out[-400:]))
+            else:
+                check("R-11 ★C4 hfdamp selective · %s(한 *PART 블록에 파트 여럿) → rc 0 · 산출(예전 「Unhandled error: stoi」 — 둘째 파트의 제목을 "
+                      "카드로 읽었다)" % deck, rc == 0 and "o.k" in made and "stoi" not in out, (rc, made, out[-400:]))
+
+        # 한 *PART 블록의 파트 둘(둘째 파트의 빈 제목 줄도 제목 · 그 재질도 안다) · 재질을 정하지 않는 *PART_MODES(제목 줄 없음 · 파일 이름 줄)는 읽지 않는다
+        dm = os.path.join(root, "c4_multipart")
+        e2 = ["*ELEMENT_SOLID"] + ["%8d%8d%s" % (int(l[:8]) + 100000, 2, l[16:]) for l in tin.ELEM[1:] if l.strip() and not l.startswith("$")]
+        tin.write(os.path.join(dm, "m.k"), ["*KEYWORD"] + tin.NODE + tin.ELEM + e2 + tin.REST[:6] +
+                  ["*PART", "P1", "%10d%10d%10d" % (1, 1, 1), "", "%10d%10d%10d" % (2, 1, 1),   # 둘째 파트의 제목은 빈 줄
+                   "*PART_MODES", "$      PID      NMFB      FORM", "%10d%10d%10d" % (1, 10, 3), "/no/such/d3mode", "%10d%10d%10.4f" % (1, 10, 0.02),
+                   "*END"])
+        put(os.path.join(dm, "h.yaml"), "model: m.k\noutput: o.k\nmode: selective\ndt_target: 1.0e-5\n")
+        rc, out, made = sh(binary, dm, "hfdamp", "h.yaml")
+        check("R-11 ★C4 hfdamp selective · 한 *PART 블록의 파트 둘(둘째 제목은 빈 줄) + *PART_MODES → rc 0 · 「2 part(s) targeted」 · 「읽지 못했다」 없음(예전 「Unhandled error: stoi」)",
+              rc == 0 and "2 part(s) targeted" in out and "읽지 못했다" not in out and "o.k" in made, (rc, made, out[-400:]))
 
         print("[R-8 mB5 인클루드 깊이 상한]")
         dd = os.path.join(root, "deep")

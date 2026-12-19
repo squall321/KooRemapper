@@ -10243,6 +10243,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
     //   앞 op 이 올린 셸은 아래 2차 셸 거절(δ8a M10)이 나눠야 할 때만 멈춘다 — 두 걸음과 같다(나누지 않는 셸은 그대로)
     if (op.mode != "full" && chainRefused("disconnect " + op.mode, {op.targetPid}, 0, CK_SOLID)) return false;
+    if (elementNodesRefused("disconnect", {op.targetPid}, "새 절점의 자리")) return false;   // 12차 RD C1 (가)
     // --- Build active element map (baseMesh_ not-removed + addedElements_ not-removed) ---
     struct ElemData {
         int pid;
@@ -12923,7 +12924,9 @@ bool ModelAssembler::includeMovesRefused() {
     const std::string head = op.empty() ? std::string() : op + ": ";
     if (isOnly) {
         errorMessage_ = head + "옮길 절점 " + std::to_string(only.size()) + " 개가 인클루드 「" + inclNodeFile(first) + "」 안에 정의돼 있다(첫째 절점 " +
-                        std::to_string(first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · `flatten_includes: true` 로 펼쳐 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+                        std::to_string(first) + ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · " +
+                        (noFlattenKey_ ? "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)" : "`flatten_includes: true` 로 펼쳐 돌리십시오") +
+                        " — 출력 파일을 쓰지 않았습니다";
     } else {
         std::string where = baseMesh_.getNode(first) != nullptr ? "주 덱과 인클루드 「" + inclNodeFile(first) + "」 에" : std::string();
         if (where.empty()) {
@@ -12982,7 +12985,9 @@ bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std:
     errorMessage_ = opName + ": 대상 요소가 정의되지 않은 절점 " + std::to_string(missing.size()) + " 개를 가리킨다(첫째 절점 " +
                     std::to_string(firstNode) + " · 요소 " + std::to_string(firstEid) + ")" +
                     (gapText.empty() ? std::string() : " — " + gapText) + " — " + what + "를 짐작하지 않는다. " +
-                    (gapText.empty() ? "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — "
+                    (gapText.empty() ? (noFlattenKey_ ? "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)을 펼친 한 파일을 주십시오"
+                                                        "(strip 의 flatten_includes: true 로 펼친다) — "   // C3 — flatten_includes 키가 없는 op
+                                                      : "절점이 다른 파일에 있는 조각 덱이면 그 조각을 담은 주 덱(인클루드 닫힘)에서 `flatten_includes: true` 로 돌려라 — ")
                                      : "") + "출력 파일을 쓰지 않았습니다";
     return true;
 }
@@ -12991,16 +12996,24 @@ bool ModelAssembler::undefinedNodesRefused(const std::string& opName, const std:
 //   stackwrap)도 대상 요소 절점을 지금 자리로 못 찾으면 B2 까닭 글로 rc 1 · 출력 없음」) — 예전엔 못 찾은 절점을 원점으로 읽거나 건너뛰어 rc 0 으로
 //   아무것도 안 옮긴 덱을 냈다(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드 안의 절점)
 bool ModelAssembler::moveTargetsRefused(const std::string& opName, const std::vector<int>& pids) {
+    return elementNodesRefused(opName, pids, "옮길 자리");
+}
+
+// ★대상 요소의 절점(2026-12-19 · 12차 RD C1 (가) 「disconnect · offset · wrap 앞에 새 절점 op 일곱과 같은 관문(undefinedNodesRefused · rc 1 · B2 까닭
+//   글)」) — 예전엔 못 읽은 닫힘(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) 안의 절점을 원점으로 읽어 disconnect 는 (0, 0, 0) 새 절점을,
+//   offset 은 틀린 자리의 층을, wrap 은 틀린 초기 응력을 rc 0 으로 냈다. 지운 요소(앞 op)는 보지 않는다
+bool ModelAssembler::elementNodesRefused(const std::string& opName, const std::vector<int>& pids, const char* what) {
     std::set<int> want;
     for (int p : pids) if (p > 0) want.insert(p);
     std::vector<std::pair<int, std::vector<int>>> elems;
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (!want.empty() && !want.count(e.partId)) continue;
+        if (removedElementIds_.count(eid)) continue;
         std::vector<int> nids;
         baseMesh_.forEachElementNode(e, [&](int nid) { nids.push_back(nid); });
         elems.push_back({eid, std::move(nids)});
     }
-    return undefinedNodesRefused(opName, elems, "옮길 자리");
+    return undefinedNodesRefused(opName, elems, what);
 }
 
 // ★면 · 절점을 고르는 op(2026-12-19 · 12차 RD 검토 결정 Q5 (나) 「cnrb2solid · load · boundary · rbe — 대상 파트 요소의 절점이 주 덱에 없으면 rc 1
@@ -13061,6 +13074,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     //   split 뒤 「방향에 맞는 면 없음」 rc 1 · refine 뒤 rc 0 다른 층 · hex20 · quad8 뒤 rc 0 — 두 걸음은 2차 원천 거절 rc 1). 더한 셸은 읽는다
     //   원천이 앞 op 이 지은 새 파트(주 덱에 없다)면 셸도 찾지 못한다(「Source PID N not found」 대신 · F3-2)
     if (chainRefused("offset", {op.sourcePid}, baseMesh_.parts.count(op.sourcePid) ? CK_SOLID : CK_ALL, CK_ALL)) return false;
+    if (op.sourcePid > 0 && elementNodesRefused("offset", {op.sourcePid}, "새 절점의 자리")) return false;   // 12차 RD C1 (가)
     {   // ★원천이 2차 셸(8 절점 사각 · 6 절점 삼각 — 옛 꼴 삼각 포함)이면 element_type 이 무엇이든 rc 1(사용자 결정 G4 · 2026-12-05). 예전엔 코너만 읽어
         //   1차 층을 지어 원천의 중간절점이 층과 이어지지 않은 덱을 rc 0 으로 냈다(옛 꼴 삼각은 음의 야코비안을 찍고도 rc 0)
         size_t q8 = 0, t6 = 0;
@@ -19569,6 +19583,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
     }
     // ★같은 실행의 앞 op 이 더한 셸은 wrap 이 읽지 못한다(초기 응력을 짓지 않는다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12). 더한 솔리드는 읽는다
     if (chainRefused("wrap", op.targetPids, CK_SHELL, 0)) return false;
+    if (elementNodesRefused("wrap", op.targetPids, "초기 응력을 셈할 자리")) return false;   // 12차 RD C1 (가)
     if (op.tension == 0.0) {
         errorMessage_ = "wrap: tension must be non-zero";
         return false;
