@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -268,8 +268,9 @@ def _derive_fail(e):
     dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
 )
 async def derive_session(
+    request: Request,
     session_id: str,
-    plan: UploadFile = File(..., description="StepForge 이월 계획 plan.json"),
+    plan: UploadFile | None = File(None, description="StepForge 이월 계획 plan.json(multipart 꼴)"),
     files: list[UploadFile] | None = File(None, description="계획 files 표의 동반 파일(field_<PID>.bin · fragment_<PID>.k · section_<PID>.k) — 이름 그대로"),
     linked_cad: str | None = Form(None, max_length=400, description='JSON 글 {"project_id", "revision"} — 비우면 계획의 cad.new.project_id'),
     dev_rev: str | None = Form(None, min_length=1, max_length=8, description="개발 단계 — 비우면 앞 세션 것"),
@@ -286,11 +287,34 @@ async def derive_session(
     쓰고 계획의 files 표(sha256 · bytes)로 대조한다. 앞 세션 입력 파일에서 계획 deck.sha256 인 덱을 찾아 새 세션에 복사하고(종류 carryover)
     그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다. 주인 · 보이기 · task_key 는 앞 세션 것,
     dev_rev 는 준 값 또는 앞 세션 것. 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 새로 짓지 않고 그 세션을 돌려준다(created false).
-    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인 · 서비스 계정만."""
+    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인 · 서비스 계정만.
+
+    JSON 꼴(application/json · 사용자 결정 12-19 A3) — `{bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?,
+    shared_nodes?}` — 묶음이 이미 올라간 세션 파일(부른 사람이 읽을 수 있는 것)을 가리키면 서버 안에서 복사한다(MCP derive_session_from_carryover)."""
     from pydantic import ValidationError
 
     from app.modules.sessions import derive as D
-    from app.modules.sessions.schemas import LinkedCad
+    from app.modules.sessions.schemas import DeriveRefs, LinkedCad
+    if plan is None:
+        if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "plan(multipart 파일) 또는 JSON 본문 {bundle_session_id, bundle_file_ids, …} 가 필요합니다")
+        try:
+            body = DeriveRefs.model_validate_json(await request.body())
+        except ValidationError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors(include_url=False, include_context=False))
+        if body.dev_rev is not None:
+            try:
+                parse_stage(body.dev_rev.strip())
+            except DataHubError as exc:
+                return fail(f"bad_dev_rev: {exc}", status_code=status.HTTP_400_BAD_REQUEST, data={"error": "bad_dev_rev"})
+        try:
+            got = await D.derive_from_refs(db, user, session_id, body)
+        except D.DeriveError as e:
+            return _derive_fail(e)
+        msg = (f"파생 세션 {got['session_id']} 을 지었습니다 — 적용 잡 {got['job_id']}" if got["created"]
+               else f"같은 열쇠의 파생 세션 {got['session_id']} 이 이미 있습니다(새로 짓지 않음)")
+        return ok(got, message=msg, status_code=201 if got["created"] else 200)
     cad = None
     if linked_cad is not None and linked_cad.strip():
         try:

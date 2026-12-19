@@ -24,6 +24,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `list_sessions` | limit?, offset? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) |
 | `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
 | `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
+| `derive_session_from_carryover` | session_id, bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?, shared_nodes? | POST /sessions/{id}/derive(JSON) | 이월 묶음(세션 파일 id 로 — 서버 안 복사)으로 앞 세션에서 새 세션을 짓고 적용 잡을 건다 — 주인 · 보이기 · 과제는 앞 세션 · 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 그 세션(created false) · 잡이 끝나면 산출 덱이 입력 덱 |
 | `session_lineage` | session_id, view?, cursor? | GET /sessions/{id}/lineage | 이월 파생 세션의 계보(앞 세션 · 파생 수 · 계보의 머리 · 적용 잡) — view summary(적용 요약 1,500 자 안 · 거절 낱말 접기) · refusals(거절 줄 20 · 한 줄 120 자) · children(이 세션의 파생 20) |
 | `update_session` | session_id, name?, description?, task_key?, dev_rev?, visibility? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) · 공개 범위(visibility) |
 | `delete_session` | session_id | DELETE /sessions/{id} | 세션 + 전체 파일 삭제 |
@@ -262,7 +263,7 @@ auto_* 에서 모든 세션 · 실행을 보고, 그 밖에는 StepForge 에 묶
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 136개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 137개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

@@ -369,6 +369,47 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         raise
 
 
+async def derive_from_refs(db, user: User, prior_id: str, body) -> dict:
+    """JSON 꼴 파생(사용자 결정 12-19 A3 (나)) — 묶음이 이미 올라간 세션 파일을 서버 안에서 읽어 multipart 꼴과 같은 길(derive)로 짓는다.
+
+    묶음 파일은 부른 사람이 읽을 수 있어야 한다(보이는 세션 · 서비스 계정의 묶인 세션 — sessions/services.get_readable_file). plan.json 은
+    파일 이름의 마지막 조각이 plan.json 인 것 하나, 나머지는 마지막 조각을 이름으로 계획 files 표와 대조한다(게이트웨이가 옮긴
+    carryover/<plan_key>/ 아래 파일 그대로)."""
+    from app.modules.sessions import services as sess_svc
+    prior = await db.get(Session, prior_id)
+    if not await may_derive(db, user, prior):            # 묶음을 열기 전에 — 남의 세션 묶음 파일을 열어 보는 길이 되지 않게
+        raise DeriveError(404, "not_found", "세션을 찾을 수 없습니다.")
+    rows = []
+    for fid in dict.fromkeys(body.bundle_file_ids):
+        f = await sess_svc.get_readable_file(db, user, body.bundle_session_id, fid)
+        if f is None:
+            raise DeriveError(404, "not_found", f"묶음 세션 {body.bundle_session_id} 에 읽을 수 있는 file_id={fid} 가 없습니다")
+        rows.append(f)
+    plans = [f for f in rows if f.filename.rsplit("/", 1)[-1] == PLAN_NAME]
+    if len(plans) != 1:
+        raise DeriveError(400, "plan_unreadable" if not plans else "bundle_mismatch",
+                          "묶음에 plan.json 이 없습니다" if not plans else "묶음에 plan.json 이 둘 이상입니다",
+                          **({} if not plans else {"files": [{"name": PLAN_NAME, "why": "duplicate"}]}))
+    opened = []
+    try:
+        def _open(f):
+            p = storage.abs_path(f.rel_path)
+            if not p.is_file():
+                raise DeriveError(404, "not_found", f"{f.filename}: 파일 실물이 없습니다")
+            h = p.open("rb")
+            opened.append(h)
+            return Part(f.filename.rsplit("/", 1)[-1], p.stat().st_size, h)
+        plan_part = _open(plans[0])
+        parts = [_open(f) for f in rows if f is not plans[0]]
+        return await derive(db, user, prior_id, plan_part, parts,
+                            linked_cad=body.linked_cad.model_dump() if body.linked_cad is not None else None,
+                            dev_rev=body.dev_rev.strip() if body.dev_rev else None, name=body.name,
+                            options={"rebind": body.rebind, "rebind_tol": body.rebind_tol, "shared_nodes": body.shared_nodes})
+    finally:
+        for h in opened:
+            h.close()
+
+
 # ── 잡이 끝난 뒤 — 적용 산출 덱을 입력으로 ─────────────────────────────────────
 
 async def after_job_session(db, s: Session) -> bool:

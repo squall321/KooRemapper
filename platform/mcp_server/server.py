@@ -146,6 +146,7 @@ _ADD_OUT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotent
 _SET = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)     # 덮어쓰기 — 같은 값이면 같다
 _SET_OUT = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True)
 _DELETE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+_ADD_IDEM = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # 새로 짓되 같은 열쇠면 같은 결과
 _REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)  # 덮되 부를 때마다 새 파일
 
 
@@ -621,6 +622,57 @@ async def get_session(
     return await _get(ctx, f"/sessions/{_seg(session_id)}")
 
 
+DERIVE_REBIND = ("refuse", "geometric")          # 적용 옵션 rebind(백엔드 DeriveRefs · 카탈로그 apply_carryover_plan 과 같다)
+DERIVE_SHARED_NODES = ("refuse", "follow")       # 적용 옵션 shared_nodes
+DERIVE_FILE_IDS_MAX = 1000                       # 묶음 파일 id 수 상한(DeriveRefs.bundle_file_ids)
+DeriveSessionOut = _shape("DeriveSessionOut", {
+    "session_id": "파생 세션 id(같은 열쇠면 처음 지은 세션) — session_lineage · get_session 의 session_id.",
+    "job_id": "적용 잡 id(apply_carryover_plan) — get_job 으로 상태를 본다.",
+    "state": "계보 상태 — final(review 줄 없음) · draft(review 가 남음 — 사람 판정이 남았다).",
+    "plan_key": "계획 열쇠 — plan.json 바이트 sha256 앞 12 자.",
+    "created": "새로 지었으면 true, 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)의 세션을 돌려줬으면 false.",
+    "job_state": "적용 잡 상태 — queued · running · done · failed.",
+})
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def derive_session_from_carryover(
+    session_id: Annotated[str, Field(description="앞 세션 id — 계획을 지은 덱(계획 deck.sha256)이 입력 파일로 든 세션. 새 세션의 주인 · 보이기 · 과제는 이 세션 것이다.")],
+    bundle_session_id: Annotated[str, Field(description="이월 묶음(plan.json · field_<PID>.bin · fragment_<PID>.k · section_<PID>.k)이 올라간 세션 id — "
+                                                        "부른 사람이 읽을 수 있는 세션(게이트웨이가 옮겨 둔 자리 그대로).")],
+    bundle_file_ids: Annotated[list[int], Field(min_length=1, max_length=DERIVE_FILE_IDS_MAX,
+                                                description=f"묶음 파일 id 목록(1~{DERIVE_FILE_IDS_MAX}개) — list_session_files 의 id. 이름 마지막 조각이 "
+                                                            "plan.json 인 것 하나와 계획 files 표의 동반 파일 전부.")],
+    ctx: Context,
+    linked_cad: Annotated[dict | None, Field(description="새 세션의 연결 CAD {project_id, revision} — 비우면 계획의 새 판 과제(cad.new.project_id) · "
+                                                         "revision null.")] = None,
+    dev_rev: Annotated[str | None, Field(description=f"새 세션의 개발 단계 — {' · '.join(DEV_REV_CODES)}. 비우면 앞 세션 것.")] = None,
+    name: Annotated[str | None, Field(description="새 세션 이름(255 자까지) — 비우면 「앞 세션 이름 (plan_key)」.")] = None,
+    rebind: Annotated[Literal[DERIVE_REBIND] | None, Field(description="적용 옵션 다시 잇기 — refuse(바이너리 기본 · 바꿔 넣는 파트를 가리키는 "
+                                                                       "카드가 있으면 거절) · geometric(자리로 새 메시에 잇는다). 비우면 기본.")] = None,
+    rebind_tol: Annotated[float | None, Field(gt=0, description="적용 옵션 — geometric 의 두 기본 허용 거리에 같이 곱하는 배수(0 보다 큼). 비우면 1.")] = None,
+    shared_nodes: Annotated[Literal[DERIVE_SHARED_NODES] | None, Field(description="적용 옵션 나눠 쓰는 절점 — refuse(바이너리 기본) · follow(움직이는 "
+                                                                               "쪽으로 옮기고 이웃 요소에 품질 관문). 비우면 기본.")] = None,
+) -> DeriveSessionOut:
+    """CAD 개정 이월 계획 묶음으로 앞 세션에서 새 세션(파생)을 짓고 적용 잡을 건다 — 앞 세션은 손대지 않는다.
+
+    언제 — StepForge 이월 계획(carryover_report 의 묶음)을 게이트웨이가 DynaForge 세션에 옮겨 둔 뒤, 그 계획을 해석 모델에 적용할 때.
+    묶음 바이트는 대화를 거치지 않는다 — 파일 id 로 가리키면 서버가 새 세션의 carryover/<plan_key>/ 로 복사하고 계획 files 표로 대조한다.
+
+    돌려주는 것 — session_id · job_id · state(final · draft) · plan_key · created · job_state. 잡이 끝나면 산출 덱이 새 세션의 입력 덱이 된다 —
+    결과 요약 · 거절 줄은 session_lineage(view=summary · refusals). 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)로 다시 부르면 새로 짓지 않고
+    그 세션을 돌려준다(created false — 실패한 파생도 그대로, 다시 지으려면 그 세션을 지운다).
+
+    한도 — 앞 세션 주인 · 게이트웨이 서비스 계정만. 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large). 앞 세션에 계획의 덱이 없으면
+    deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch, 인클루드 덱은 펼치는 수단이 서기 전 include_flatten_pending."""
+    body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
+    for k, v in (("linked_cad", linked_cad), ("dev_rev", dev_rev), ("name", name), ("rebind", rebind), ("rebind_tol", rebind_tol),
+                 ("shared_nodes", shared_nodes)):
+        if v is not None:
+            body[k] = v
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/derive", body)
+
+
 LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
@@ -648,8 +700,8 @@ async def session_lineage(
 ) -> SessionLineageOut:
     """세션의 계보(이월로 지은 파생 세션이 어디서 왔고 어디로 이어지나)와 적용 요약을 돌려준다.
 
-    언제 — CAD 개정 이월로 지은 파생 세션의 결과를 볼 때, 같은 개정에 파생이 여럿이면 다음 판의 원천(계보의 머리)을 고를 때. 파생은 허브가
-    REST POST /sessions/{id}/derive 로 짓는다(파생 세션의 이월 묶음 · 옛 덱은 파일 종류 carryover — 입력 덱으로 세지 않는다).
+    언제 — CAD 개정 이월로 지은 파생 세션의 결과를 볼 때, 같은 개정에 파생이 여럿이면 다음 판의 원천(계보의 머리)을 고를 때. 파생은
+    derive_session_from_carryover(허브 자동 사슬은 REST POST /sessions/{id}/derive)로 짓는다(파생 세션의 이월 묶음 · 옛 덱은 파일 종류 carryover — 입력 덱으로 세지 않는다).
 
     돌려주는 것 — derived_from · ancestors · children_total · head_session_id · job(적용 잡 상태) 과 보기 하나. summary 는 적용 보고를 접은
     요약이다 — 거절 · 경고는 낱말별 {count, pids(앞 다섯)} 로 접고, 1,500 자를 넘으면 적은 낱말부터 덜고 truncated=true. 거절 줄 전체는

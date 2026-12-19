@@ -89,7 +89,8 @@ async def _call(u, method, url, **kw):
     from app.main import create_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
                                  base_url="http://t") as c:
-        return await c.request(method, f"/api/v1{url}", headers={"authorization": f"Bearer {security.create_access_token(u.id)}"}, **kw)
+        headers = {"authorization": f"Bearer {security.create_access_token(u.id)}", **kw.pop("headers", {})}
+        return await c.request(method, f"/api/v1{url}", headers=headers, **kw)
 
 
 async def _derive(u, sid, data=None, **kw):
@@ -375,6 +376,71 @@ async def test_a_refused_apply_keeps_the_session_reports_folded_refusals_and_is_
             assert "input" not in {f.kind for f in fs.values()}, {k: f.kind for k, f in fs.items()}
     finally:
         await _drop([u])
+
+
+# ── JSON 꼴(사용자 결정 12-19 A3 (나)) — 묶음이 올라간 세션 파일을 가리킨다 ──────────────────────────
+
+async def _bundle_session(db, u, *, linked=None, prefix="carryover/x/", visibility="private"):
+    files = [(f"{prefix}plan.json", (EX / "plan.json").read_bytes())] + [(f"{prefix}{n}", (EX / n).read_bytes()) for n in COMPANIONS]
+    s = await _prior(db, u, files=files, visibility=visibility, linked_cad=linked)
+    rows = await _files(db, s.id)
+    return s, {k.rsplit("/", 1)[-1]: v.id for k, v in rows.items()}
+
+
+async def test_json_refs_derive_like_multipart_and_share_the_same_key(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        b, ids = await _bundle_session(db, u)
+        r = await _call(u, "POST", f"/sessions/{prior.id}/derive", json={"bundle_session_id": b.id, "bundle_file_ids": list(ids.values()),
+                                                                          "dev_rev": "dv2", "name": "참조로 지은 파생"})
+        assert r.status_code == 201, r.text
+        got = r.json()["data"]
+        new = await db.get(Session, got["session_id"])
+        await db.refresh(new)
+        assert new.name == "참조로 지은 파생" and new.dev_rev == "dv2" and new.derived_from["session_id"] == prior.id
+        fs = await _files(db, new.id)
+        pk = got["plan_key"]
+        assert set(fs) == {"deck.k", f"carryover/{pk}/plan.json", *(f"carryover/{pk}/{n}" for n in COMPANIONS)}
+        # 같은 묶음을 multipart 로 — 같은 열쇠라 그 세션
+        r2 = await _derive(u, prior.id)
+        assert r2.status_code == 200 and r2.json()["data"]["session_id"] == got["session_id"]
+        # 묶음 세션은 그대로
+        assert set(await _files(db, b.id)) == {f"carryover/x/{n}" for n in ("plan.json", *COMPANIONS)}
+    finally:
+        await _drop([u])
+
+
+async def test_json_refs_need_a_readable_bundle_a_plan_and_the_right_names(db, monkeypatch):
+    u, other, svc_user = await _user(db), await _user(db), await _user(db)
+    try:
+        prior = await _prior(db, u, linked_cad={"project_id": "p-1", "revision": None})
+        b, ids = await _bundle_session(db, u)
+        theirs, tids = await _bundle_session(db, other)                     # 남의 비공개 세션 — 못 읽는다
+        call = lambda who, body: _call(who, "POST", f"/sessions/{prior.id}/derive", json=body)
+        r = await call(u, {"bundle_session_id": theirs.id, "bundle_file_ids": list(tids.values())})
+        assert r.status_code == 404 and r.json()["data"]["error"] == "not_found", r.text
+        r = await call(u, {"bundle_session_id": b.id, "bundle_file_ids": [ids[n] for n in COMPANIONS]})
+        assert r.status_code == 400 and r.json()["data"]["error"] == "plan_unreadable"
+        r = await call(u, {"bundle_session_id": b.id, "bundle_file_ids": [ids["plan.json"], *[ids[n] for n in COMPANIONS[:-1]]]})
+        assert r.status_code == 400 and {"name": COMPANIONS[-1], "why": "missing"} in r.json()["data"]["files"]
+        r = await call(other, {"bundle_session_id": theirs.id, "bundle_file_ids": list(tids.values())})
+        assert r.status_code == 404, "앞 세션 주인이 아니면 묶음을 열기 전에 막는다"
+        assert (await call(u, {"bundle_session_id": b.id, "bundle_file_ids": [ids["plan.json"]], "extra": 1})).status_code == 422
+        assert (await call(u, {"bundle_session_id": b.id, "bundle_file_ids": list(ids.values()), "dev_rev": "DV9"})).status_code == 400
+        assert (await _call(u, "POST", f"/sessions/{prior.id}/derive", content=b"x", headers={"content-type": "text/plain"})).status_code == 422
+        # 서비스 계정 — 묶음이 남의 비공개라도 그 세션이 StepForge 에 묶였으면 읽는다(A2) · 주인은 앞 세션 주인
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        lb, lids = await _bundle_session(db, other, linked={"project_id": "p-2", "revision": None}, prefix="carryover/y/")
+        r = await call(svc_user, {"bundle_session_id": lb.id, "bundle_file_ids": list(lids.values())})
+        assert r.status_code == 201, r.text
+        new = await db.get(Session, r.json()["data"]["session_id"])
+        await db.refresh(new)
+        assert new.user_id == u.id and new.derived_from["by"] == svc_user.email
+        r = await call(svc_user, {"bundle_session_id": theirs.id, "bundle_file_ids": list(tids.values())})
+        assert r.status_code == 404, "묶이지 않은 남의 비공개 묶음은 서비스도 못 읽는다"
+    finally:
+        await _drop([u, other, svc_user])
 
 
 # ── K5 — 요약 글자 · 거절 쪽 보기 ────────────────────────────────────────────
