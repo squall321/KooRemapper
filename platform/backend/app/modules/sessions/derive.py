@@ -510,7 +510,7 @@ async def _session_json(db, s: Session, filename: str | None) -> dict | None:
     if not filename:
         return None
     f = (await db.execute(select(SessionFile).where(SessionFile.session_id == s.id, SessionFile.filename == filename))).scalar_one_or_none()
-    return None if f is None else _read_json(storage.abs_path(f.rel_path))
+    return None if f is None else await asyncio.to_thread(_read_json, storage.abs_path(f.rel_path))   # 보고는 클 수 있다(64 MB 까지)
 
 
 # ── 계보 읽기 ────────────────────────────────────────────────────────────
