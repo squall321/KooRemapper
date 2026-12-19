@@ -235,18 +235,20 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             "include", "exclude", "slave", "master", "pid", "pids", "as_segment"});
         for (const auto& nk : kNumKeys) actionG.known.emplace_back(nk.key);
 
+        // PID 목록 칸 — 칸마다 정수 전체(사용자 결정 Q3 · U4 — 못 읽으면 「pids 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을 말없이 버려
+        //   「[1, 2x]」 가 [1] 이 됐다(rc 0)
         auto parsePidList = [](const std::string& s) -> std::vector<int> {
             std::vector<int> result;
             std::string buf;
             for (char c : s) {
                 if (c == '[' || c == ']' || c == ' ') continue;
                 if (c == ',') {
-                    if (!buf.empty()) { try { result.push_back(std::stoi(buf)); } catch(...){} buf.clear(); }
+                    if (!buf.empty()) { result.push_back(KooRemapper::yamlInt("pids", buf)); buf.clear(); }
                 } else {
                     buf += c;
                 }
             }
-            if (!buf.empty()) { try { result.push_back(std::stoi(buf)); } catch(...){} }
+            if (!buf.empty()) result.push_back(KooRemapper::yamlInt("pids", buf));
             return result;
         };
 
@@ -273,7 +275,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string item = kw_trim(yamlStripComment(t.substr(1)));
                 if (item.find(':') == std::string::npos) {
                     item = stripQuotes(item);
-                    if (!item.empty()) { try { pendingPidList->push_back(std::stoi(item)); } catch(...){} }
+                    if (!item.empty()) pendingPidList->push_back(KooRemapper::yamlInt("pids", item));   // 칸마다 정수 전체(Q3 · U4)
                     continue;
                 }
             }
@@ -530,6 +532,38 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
             // 읽기 전용 보고다 — 멈추지 않는다. 대신 무엇을 못 하게 됐는지 말한다.
             console.warning("메시를 읽지 못해 세트 범위를 좁히지 못합니다: " + std::string(e.what()));
+        }
+    }
+    // ★면 · 근접을 자리로 읽는 동작(detect · 세그먼트 create · facing · facing convert)이 읽는 주 덱 절점이 인클루드에도 정의돼 있으면 멈춘다
+    //   (2026-12-19 · 12차 RD 검토 결정 Q4 (가) 「자리를 읽는 모든 op … 겹친 번호를 읽으면 … 쓰기 앞에 rc 1」 — assemble 의 쓰기 앞 관문과 같은 글).
+    //   예전엔 주 덱 자리로 면을 골라 rc 0 이었다(LS-DYNA 는 번호가 겹친 덱을 멈춘다)
+    if (!inclClosure.files.empty() && !mesh.getElements().empty()) {
+        bool geo = false, all = false;
+        std::set<int> pids;
+        for (const auto& a : actions) {
+            const bool det = a.action == "detect";
+            const bool cvf = a.action == "convert" && a.convertFacing;
+            if (!det && !cvf && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
+            geo = true;
+            if (cvf || (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty()))) { all = true; continue; }
+            for (const auto* sd : {&a.slave, &a.master}) {
+                if (sd->pid > 0) pids.insert(sd->pid);
+                for (int q : sd->pids) if (q > 0) pids.insert(q);
+            }
+        }
+        if (geo) {
+            std::set<int> read;
+            for (const auto& [eid, el] : mesh.getElements()) {
+                (void)eid;
+                if (!all && !pids.count(el.partId)) continue;
+                mesh.forEachElementNode(el, [&](int nid) { if (nid > 0 && mesh.getNode(nid)) read.insert(nid); });
+            }
+            const auto hit = KooRemapper::include_closure::nodesInIncludes(modelPath, std::vector<int>(read.begin(), read.end()));
+            if (hit.n > 0) {
+                console.error("contact: 절점 " + std::to_string(hit.first) + " 이 주 덱과 인클루드 「" + hit.file + "」 에 둘 다 정의돼 있다(겹친 " +
+                              std::to_string(hit.n) + " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다");
+                return 1;
+            }
         }
     }
 

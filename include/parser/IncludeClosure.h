@@ -2,7 +2,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
+#include <set>
+#include <unordered_map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -216,7 +219,37 @@ struct ReaderMax {
     // 인클루드 파일 안에 요소가 있는 PID → 그 첫 파일(2026-10-17) — 고쳐 쓰는 op 이 「대상이 인클루드 안에만 있다」를 알아보게
     std::map<int, std::string> elemPidFile;
 };
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c);
+
+// ★펼치지 않은 인클루드의 절점 자리(2026-12-19 · 12차 RD · 사용자 결정 B1 (가)) — readerMax 가 파일마다 같은 리더로 읽은 메시에서 `*NODE` 를
+//   모은다. 주 덱 요소의 절점이 인클루드에만 있을 때 새 절점 op(split · refine · 차수 올림)이 그 자리로 셈하게 한다 — 쓰기는 주 덱 그대로다.
+//   폭이 주 덱과 다른 파일 · `*INCLUDE ±` 가 있는 닫힘 · 메시로 못 읽은 파일의 절점은 믿지 않는다(skipped — 번호 커서의 「단정 못 함」 과 같은
+//   까닭 · 결정 B2 (가) 「폭이 주 덱과 달라 읽지 않는다」). 같은 번호가 인클루드 둘에 있으면 첫 정의를 두고 겹침에 적는다(결정 B4 (가))
+struct IncludeNodes {
+    struct P { double x = 0, y = 0, z = 0; uint32_t file = 0; };   // file — Closure::files 색인
+    std::unordered_map<int, P> pos;
+    std::unordered_map<int, uint32_t> dupFile;                  // 인클루드 둘에 겹친 번호 → 둘째 파일 색인(첫째는 pos 의 file)
+    std::vector<std::pair<std::string, std::string>> skipped;   // 절점을 쓰지 않은 파일과 까닭
+};
+// nodes 를 주면 같은 걸음에서 절점 자리도 모은다(ModelAssembler — 펼치지 않은 닫힘일 때만)
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
+                    IncludeNodes* nodes = nullptr);
+
+// 주 덱(mainPath)만 읽는 op(단독 squeeze · shellmap · cclip · cnrb2solid · contact)이 절점 ids 가운데 닫힘의 인클루드에 정의된 것을 센다 — 수 · 첫 번호 ·
+//   그 파일(B3 · 검토 결정 Q3 · Q4 — 「옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다」 · 「절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다」 글에
+//   쓴다). ids 가 비거나 인클루드가 없으면 n 0
+//   gaps — 닫힘에서 못 읽은 자리의 까닭 글(unreadText — 못 찾은 이름 · 따라가지 않은 변형 · 폭이 다른 파일 · 깊이 상한). 없으면 빈 글
+//   hits · hitFiles — ids 가운데 인클루드에 정의된 번호(ids 차례)와 그 파일 · 부르는 쪽이 주 덱에도 있는 번호(겹침)와 인클루드에만 있는 번호를 가른다
+struct IncludeHit { size_t n = 0; int first = 0; std::string file; std::string gaps; std::vector<int> hits; std::vector<std::string> hitFiles; };
+IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& ids);
+// 닫힘에서 못 읽은 자리(B2) — 「인클루드 「x」 를 찾지 못했다 · `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 <까닭> · 인클루드 깊이 상한에
+//   걸려 더 따라가지 않았다」 를 넷까지 「 · 」 로 잇고 넘치면 「외 N 곳」(ModelAssembler 의 「정의되지 않은 절점」 글 · 단독 squeeze 가 같이 쓴다). 없으면 빈 글
+std::string unreadText(const Closure& c, const IncludeNodes* nodes);
+// 주 덱만 읽고 쓰는 단독 op(squeeze · shellmap · cclip · tetremesh)의 인클루드 절점 관문 — 대상 요소의 절점 가운데 주 덱에 있는 것(present)과
+//   없는 것(missing)을 닫힘에 묻는다. 주 덱과 인클루드에 겹치면 B4 글(검토 결정 Q4), 인클루드에만 있으면 B3 글 「<op>: 옮길 절점 N 개가 인클루드
+//   「f」 안에 정의돼 있다(첫째 절점 n) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · <tail> — 출력 파일을 쓰지 않았습니다」(Q3 · C2)를 돌려준다. 걸리지
+//   않으면 빈 글. rest 를 주면 닫힘의 까닭 글(gaps)을 담는다 — 인클루드에도 없는 missing 은 부르는 쪽이 B2 글로 다룬다(단독 squeeze)
+std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest = nullptr);
 
 }  // namespace include_closure
 }  // namespace KooRemapper

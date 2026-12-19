@@ -74,15 +74,6 @@ static std::vector<int> parsePidList(const std::string& raw, const std::string& 
     return out;
 }
 
-// 파트 칸(loads · boundaries · constraints 의 part) — 값 전체가 정수면 PID, 아니면 파트 이름(사용자 결정 Q3 의 정수 규칙 · 예전엔
-//   std::stoi 가 앞머리 수만 읽어 「10abc」 를 PID 10 으로 읽었다)
-static void readPartRef(const std::string& val, int& pid, std::string& name) {
-    bool ok = false;
-    const long long n = yamlIntegerValue(yamlDecodeQuotedScalar(val), ok);
-    if (ok && n >= INT_MIN && n <= INT_MAX) pid = static_cast<int>(n);
-    else name = val;
-}
-
 // operations[] 항목의 target_pid · target_pids · pids · pid 값을 그 형의 자리에 넣는다 — 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은
 // 함수(parsePidValue). 한 줄 값과 블록 목록(값이 빈 키 아래 「- N」 줄 — 항목마다 [N] 으로 · 2026-12-03)이 같이 쓴다
 static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
@@ -965,7 +956,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                         const std::vector<double> d = yamlRealList("direction", val, 3);
                         for (int di = 0; di < 3; ++di) lcase.direction[di] = d[di];
                     } else if (key == "part") {
-                        readPartRef(val, lcase.pid, lcase.partName);
+                        yamlPartRef(val, lcase.pid, lcase.partName);
                     } else if (key == "mode") lcase.mode = val;
                     else if (key == "value") { lcase.value = yamlReal("value", val); }
                     else if (key == "select") lcase.select = val;
@@ -1009,7 +1000,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
 
                     if (key == "part") {
-                        readPartRef(val, bcase.pid, bcase.partName);
+                        yamlPartRef(val, bcase.pid, bcase.partName);
                     } else if (key == "dof") bcase.dof = val;
                     else if (key == "select") bcase.select = val;
                     else if (key == "angle") { bcase.angle = yamlReal("angle", val); }
@@ -1060,7 +1051,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     warnKey(rbeGuard, key, "constraints[] 항목");   // D12
 
                     if (key == "part") {
-                        readPartRef(val, rcase.pid, rcase.partName);
+                        yamlPartRef(val, rcase.pid, rcase.partName);
                     } else if (key == "select") rcase.select = val;
                     else if (key == "type") rcase.type = val;
                     else if (key == "mode") rcase.mode = val;

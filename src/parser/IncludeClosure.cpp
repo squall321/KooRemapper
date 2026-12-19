@@ -545,7 +545,8 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     return true;
 }
 
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c) {
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
+                    IncludeNodes* nodes) {
     ReaderMax r;
     const int mainFw = deckFieldWidth(mainLines);
     auto plusMinusCard = [&r](const std::vector<std::string>& lines, const std::string& file) {
@@ -561,15 +562,62 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
     };
     if (c.files.empty()) return r;
     plusMinusCard(mainLines, mainPath);
-    for (const auto& f : c.files) {
+    bool widthChanged = false;   // `*INCLUDE ±` 가 닫힘 어디든 있다 — 어느 파일 폭이 바뀌는지 단정하지 않는다(절점 자리만 — 글은 아래 그대로)
+    if (nodes) {
+        auto scan = [&](const std::vector<std::string>& lines) {
+            for (const auto& l : lines) {
+                if (deckscan::isDataLine(l) || deckscan::keywordToken(l) != "*INCLUDE") continue;
+                const size_t a = l.find_first_not_of(" \t");
+                const size_t b = l.find_first_not_of(" \t", a + 8);
+                if (b != std::string::npos && (l[b] == '+' || l[b] == '-')) widthChanged = true;
+            }
+        };
+        scan(mainLines);
+        for (const auto& f : c.files) scan(f.lines);
+    }
+    // ★제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다(2026-12-19 · 12차 RD 검토 결정 Q2 (가) — FlatDeck(`inlined` · `widthMixWhy`)와 한 규칙 ·
+    //   LS-DYNA 는 폭을 주 덱 `*KEYWORD` 로 전체에 정한다). 리더는 파일마다 제 `*KEYWORD` 를 보므로 그런 파일은 주 덱의 `*KEYWORD` 줄을 앞에 붙인
+    //   임시 사본으로 읽는다(주 덱이 표준 폭이면 그대로). 예전엔 표준 폭으로 읽어 I10 · LONG 주 덱 아래에서 「폭이 다르다」 로 건너뛰었다
+    std::string mainKw;
+    for (const auto& l : mainLines)
+        if (isKeywordCardLine(l)) { mainKw = l; break; }
+    for (size_t fi = 0; fi < c.files.size(); ++fi) {
+        const auto& f = c.files[fi];
         plusMinusCard(f.lines, f.path);
-        const int fw = deckFieldWidth(f.lines);
+        const bool ownKw = hasKeywordCard(f.lines);
+        const int fw = ownKw ? deckFieldWidth(f.lines) : mainFw;
         if (fw != mainFw)
             r.unsure.push_back(f.path + " — `*KEYWORD` 의 폭(" + std::to_string(fw) + ")이 주 덱(" +
                                std::to_string(mainFw) + ")과 다르다");
         try {
             KFileReader reader;
-            const Mesh m = reader.readFile(f.path);
+            Mesh m;
+            if (ownKw || mainFw == 8 || mainKw.empty()) {
+                m = reader.readFile(f.path);
+            } else {
+                const auto tick = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
+                const fs::path tmp = fs::temp_directory_path() /
+                    (".kr_tmp_incw_" + std::to_string(tick % 1000000007ULL) + "_" + std::to_string(fi) + ".k");
+                struct Gone { fs::path p; ~Gone() { std::error_code ec; fs::remove(p, ec); } } gone{tmp};
+                {
+                    std::ofstream o(tmp, std::ios::binary);
+                    o << mainKw << "\n";
+                    for (const auto& l : f.lines) o << l << "\n";
+                    o << "*END\n";
+                    if (!o) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 쓸 수 없다: " + tmp.string());
+                }
+                m = reader.readFile(tmp.string());
+            }
+            if (nodes) {   // 절점 자리(B1 · B2 · B4) — 폭을 단정할 수 있는 파일만
+                if (fw != mainFw) nodes->skipped.push_back({f.path, "폭이 주 덱과 달라 읽지 않는다"});
+                else if (widthChanged) nodes->skipped.push_back({f.path, "`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다"});
+                else
+                    for (const auto& [nid, nd] : m.getNodes()) {
+                        auto [it, fresh] = nodes->pos.try_emplace(nid, IncludeNodes::P{nd.position.x, nd.position.y, nd.position.z,
+                                                                                       static_cast<uint32_t>(fi)});
+                        if (!fresh) nodes->dupFile.try_emplace(nid, static_cast<uint32_t>(fi));
+                    }
+            }
             r.node = std::max(r.node, m.getMaxNodeId());
             // 스칼라 절점(`*NODE_SCALAR` · `_VALUE` — 보 `_WARPAGE` 의 SN)도 절점 번호다 — 리더는 `*NODE` 만 담는다(셋째 묶음)
             r.node = std::max(r.node, scalarNodeMaxId(f.lines));
@@ -588,9 +636,76 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
             }
         } catch (const std::exception& e) {
             r.unsure.push_back(f.path + " — 메시로 읽지 못해 노드·요소·파트·재질 번호를 세지 못했다: " + e.what());
+            if (nodes) nodes->skipped.push_back({f.path, std::string("메시로 읽지 못했다(") + e.what() + ")"});
         }
     }
+    // ★같은 파일을 두 번 인클루드한 꼴(닫힘은 한 번만 읽고 cycles 에 적는다) — LS-DYNA 에선 그 파일의 절점이 모두 두 번 정의된다(12차 RD 검토 결정
+    //   Q4 (가) 「같은 파일을 두 번 인클루드한 꼴도 겹침으로」). 그 파일의 절점을 겹친 번호로 적는다(둘째 파일 = 같은 파일)
+    if (nodes && !c.cycles.empty())
+        for (const auto& cyc : c.cycles)
+            for (size_t fi = 0; fi < c.files.size(); ++fi) {
+                if (!sameFile(c.files[fi].path, cyc)) continue;
+                for (const auto& [nid, p] : nodes->pos)
+                    if (p.file == fi) nodes->dupFile.try_emplace(nid, static_cast<uint32_t>(fi));
+            }
     return r;
+}
+
+IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& ids) {
+    IncludeHit h;
+    if (ids.empty()) return h;
+    std::vector<std::string> mainLines;
+    {
+        std::ifstream mf(mainPath);
+        for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); mainLines.push_back(l); }
+    }
+    const Closure clo = read(mainPath, mainLines);
+    IncludeNodes inc;
+    if (!clo.files.empty()) (void)readerMax(mainLines, mainPath, clo, &inc);
+    h.gaps = unreadText(clo, &inc);
+    for (int nid : ids) {
+        auto it = inc.pos.find(nid);
+        if (it == inc.pos.end()) continue;
+        if (h.n++ == 0) { h.first = nid; h.file = it->second.file < clo.files.size() ? clo.files[it->second.file].path : std::string(); }
+        h.hits.push_back(nid);
+        h.hitFiles.push_back(it->second.file < clo.files.size() ? clo.files[it->second.file].path : std::string());
+    }
+    return h;
+}
+
+std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest) {
+    std::vector<int> ask(missing.begin(), missing.end());
+    ask.insert(ask.end(), present.begin(), present.end());
+    const IncludeHit hit = nodesInIncludes(mainPath, ask);
+    if (rest) *rest = hit;
+    size_t dupN = 0, onlyN = 0;
+    int dupFirst = 0, onlyFirst = 0;
+    std::string dupFile, onlyFile;
+    for (size_t k = 0; k < hit.hits.size(); ++k) {
+        if (present.count(hit.hits[k])) { if (dupN++ == 0) { dupFirst = hit.hits[k]; dupFile = hit.hitFiles[k]; } }
+        else if (onlyN++ == 0) { onlyFirst = hit.hits[k]; onlyFile = hit.hitFiles[k]; }
+    }
+    if (dupN > 0)
+        return op + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + dupFile + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
+               " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다";
+    if (onlyN > 0)
+        return op + ": 옮길 절점 " + std::to_string(onlyN) + " 개가 인클루드 「" + onlyFile + "」 안에 정의돼 있다(첫째 절점 " + std::to_string(onlyFirst) +
+               ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · " + tail + " — 출력 파일을 쓰지 않았습니다";
+    return std::string();
+}
+
+std::string unreadText(const Closure& c, const IncludeNodes* nodes) {
+    std::vector<std::string> gaps;
+    for (const auto& u : c.unresolved) gaps.push_back("인클루드 「" + u.name + "」 를 찾지 못했다");
+    for (const auto& n : c.notFollowed) gaps.push_back("`" + n.keyword + "` 「" + n.name + "」 는 따라가지 않는다");
+    if (nodes)
+        for (const auto& [path, why] : nodes->skipped) gaps.push_back("「" + path + "」 는 " + why);
+    if (c.depthCut) gaps.push_back("인클루드 깊이 상한에 걸려 더 따라가지 않았다");
+    std::string t;
+    for (size_t g = 0; g < gaps.size() && g < 4; ++g) t += (g ? " · " : "") + gaps[g];
+    if (gaps.size() > 4) t += " 외 " + std::to_string(gaps.size() - 4) + " 곳";
+    return t;
 }
 
 }  // namespace include_closure

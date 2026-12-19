@@ -49,14 +49,6 @@ static int bat_countIndent(const std::string& line) {
     return n;
 }
 
-static double bat_toDouble(const std::string& s, double def = 0.0) {
-    try { return std::stod(s); } catch (...) { return def; }
-}
-
-static int bat_toInt(const std::string& s, int def = 0) {
-    try { return std::stoi(s); } catch (...) { return def; }
-}
-
 static bool bat_toBool(const std::string& s) {
     std::string lo = s;
     for (auto& c : lo) c = (char)tolower((unsigned char)c);
@@ -124,6 +116,23 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                                                                   where.empty() ? "" : where + " 아래"));
     };
 
+    // ★batch 목록(tiers · phases · model_types · phase_modes) — 흐름 꼴 `[a, b]` 과 블록 꼴(값 없는 키 아래 `- a` 줄)을 똑같이 읽고, 빈 칸(`[0, , 1]` ·
+    //   값 없는 대시 줄)과 값도 항목도 없는 키는 rc 1(2026-12-19 · 12차 RD 검토 결정 Q6 (가)). 예전엔 블록 꼴을 말없이 버렸고(model_types 는 rc 0 ·
+    //   tiers · phases 는 「수로 읽지 못했다 — ''」) 빈 칸을 건너뛰었다
+    auto pushBatch = [&](const std::string& key, const std::string& tok) {
+        if (key == "tiers")       cfg.batch.tiers.push_back(KooRemapper::yamlReal("tiers", tok));    // 빈 칸이면 「수로 읽지 못했다 — ''」
+        else if (key == "phases") cfg.batch.phases.push_back(KooRemapper::yamlInt("phases", tok));
+        else {
+            if (tok.empty()) throw std::runtime_error("[battery] batch." + key + " 에 빈 칸이 있다 — 칸마다 값을 적으십시오");
+            (key == "model_types" ? cfg.batch.modelTypes : cfg.batch.phaseModes).push_back(tok);
+        }
+    };
+    std::string batchList;   // 값 없는 batch 목록 키 — 그 아래 `- a` 줄을 읽는 중
+    int batchItems = 0;
+    auto closeBatch = [&]() {
+        if (!batchList.empty() && batchItems == 0) pushBatch(batchList, "");   // 값도 항목도 없다 — 빈 칸과 같은 글로 rc 1
+        batchList.clear();
+    };
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -131,6 +140,12 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         if (t.empty() || t[0] == '#') continue;
 
         int indent = bat_countIndent(line);
+        if (!batchList.empty() && indent >= 2 && (t == "-" || t.rfind("- ", 0) == 0)) {
+            pushBatch(batchList, KooRemapper::yamlDecodeQuotedScalar(bat_trim(KooRemapper::yamlStripComment(t.substr(1)))));
+            ++batchItems;
+            continue;
+        }
+        closeBatch();
 
         // Top-level keys (indent=0)
         if (indent == 0) {
@@ -145,7 +160,28 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         std::string val = bat_trim(KooRemapper::yamlStripComment(t.substr(colon + 1)));
 
         // Detect section headers (value empty = section start)
+        // ★수 칸의 빈 값(`tier:` · 구역 안의 `n_circ:`)은 구역 머리가 아니라 값을 빠뜨린 것이다 — 「<키> 를 수로 읽지 못했다」 rc 1(2026-12-13 결정
+        //   「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」 · U4). 예전엔 이름 모를 구역 머리로 읽혀 기본값으로 돌았다. 글 · 참거짓 칸과
+        //   구역 이름은 그대로 둔다
         if (val.empty()) {
+            if (section == "batch" && indent == 2 &&
+                (key == "tiers" || key == "phases" || key == "model_types" || key == "phase_modes")) {
+                batchList = key;   // 블록 꼴 목록 — 아래 `- a` 줄(Q6)
+                batchItems = 0;
+                continue;
+            }
+            static const std::set<std::string> kNotNumber = {
+                "output", "model_type", "mode", "dynain_file", "type", "name", "model_types", "phase_modes",
+                "hold", "airbag_fill", "no_pcm", "core_fill", "no_impactor", "all_shell", "solid_electrode", "em_randles", "merge_cc",
+                "no_thermal", "no_fixture", "core_void", "use_dynain", "enabled", "sei_enabled", "dome_cap", "flat",
+                "geometry", "layer_thickness", "indenter", "ground_plate", "swelling", "contact", "materials", "tabs", "pcm",
+                "wound", "batch"};   // 맨 위 pouch 는 구역 이름 · layer_thickness 의 pouch 는 수 칸(아래에서 가른다)
+            const std::string where = indent == 0 ? std::string() : indent == 2 && section != "materials" ? section
+                                    : indent == 4 && section == "materials" ? "materials." + subsect : std::string("\x1f");
+            const auto& known = batteryKnownKeys();
+            if (auto it = known.find(where); it != known.end() && KooRemapper::yamlKnownKey(key, it->second) &&
+                !kNotNumber.count(key) && !(indent == 0 && key == "pouch"))
+                KooRemapper::yamlReal(key, val);   // 던진다(빈 값)
             if (indent == 0) { section = key; checkKey("", key); }
             else if (indent == 2) { subsect = key; checkKey(section, key); }
             continue;
@@ -161,96 +197,101 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         if (indent == 0) {
             if      (key == "output")      cfg.output     = val;
             else if (key == "model_type")  cfg.modelType  = val;
-            else if (key == "tier")        cfg.tier       = bat_toDouble(val);
-            else if (key == "phase")       cfg.phase      = bat_toInt(val);
+            else if (key == "tier")        cfg.tier       = KooRemapper::yamlReal("tier", val);
+            else if (key == "phase")       cfg.phase      = KooRemapper::yamlInt("phase", val);
             else if (key == "mode")        cfg.mode       = val;
-            else if (key == "displacement") cfg.displacement = bat_toDouble(val);
-            else if (key == "ramp_time")   cfg.rampTime   = bat_toDouble(val);
+            else if (key == "displacement") cfg.displacement = KooRemapper::yamlReal("displacement", val);
+            else if (key == "ramp_time")   cfg.rampTime   = KooRemapper::yamlReal("ramp_time", val);
             else if (key == "hold")        cfg.hold       = bat_toBool(val);
-            else if (key == "plate_gap")   cfg.plateGap   = bat_toDouble(val);
+            else if (key == "plate_gap")   cfg.plateGap   = KooRemapper::yamlReal("plate_gap", val);
             else if (key == "airbag_fill")  cfg.airbagFill  = bat_toBool(val);
             else if (key == "no_pcm")            cfg.noPcm            = bat_toBool(val);
             else if (key == "core_fill")         cfg.coreFill         = bat_toBool(val);
             else if (key == "no_impactor")       cfg.noImpactor       = bat_toBool(val);
             else if (key == "all_shell")          cfg.allShell         = bat_toBool(val);
             else if (key == "solid_electrode")    cfg.solidElectrode   = bat_toBool(val);
-            else if (key == "solid_elform")       cfg.solidElform      = (int)bat_toDouble(val);
-            else if (key == "pouch_expand_ratio") cfg.pouchExpandRatio = bat_toDouble(val);
+            else if (key == "solid_elform")       cfg.solidElform      = KooRemapper::yamlInt("solid_elform", val);
+            else if (key == "pouch_expand_ratio") cfg.pouchExpandRatio = KooRemapper::yamlReal("pouch_expand_ratio", val);
             else if (key == "em_randles")         cfg.emRandles        = bat_toBool(val);
             else if (key == "merge_cc")           cfg.mergeCc          = bat_toBool(val);
             else if (key == "no_thermal")         cfg.noThermal        = bat_toBool(val);
             else if (key == "no_fixture")         cfg.noFixture        = bat_toBool(val);
-            else if (key == "termination_time") cfg.terminationTime = bat_toDouble(val);
-            else if (key == "timestep_safety")  cfg.tssfac          = bat_toDouble(val);
-            else if (key == "dt2ms")            cfg.dt2ms           = bat_toDouble(val);
-            else if (key == "output_interval")  cfg.outputInterval  = bat_toDouble(val);
+            else if (key == "termination_time") cfg.terminationTime = KooRemapper::yamlReal("termination_time", val);
+            else if (key == "timestep_safety")  cfg.tssfac          = KooRemapper::yamlReal("timestep_safety", val);
+            else if (key == "dt2ms")            cfg.dt2ms           = KooRemapper::yamlReal("dt2ms", val);
+            else if (key == "output_interval")  cfg.outputInterval  = KooRemapper::yamlReal("output_interval", val);
             // Bare mode / DR parameters
-            else if (key == "external_pressure") cfg.externalPressure = bat_toDouble(val);
-            else if (key == "dr_tolerance")      cfg.drTolerance      = bat_toDouble(val);
-            else if (key == "dr_endtim")         cfg.drEndtim         = bat_toDouble(val);
-            else if (key == "dr_factor")         cfg.drFactor         = bat_toDouble(val);
-            else if (key == "dr_nrcyck")         cfg.drNrcyck         = bat_toInt(val);
-            else if (key == "pouch_gap")         cfg.pouchGap         = bat_toDouble(val);
+            else if (key == "external_pressure") cfg.externalPressure = KooRemapper::yamlReal("external_pressure", val);
+            else if (key == "dr_tolerance")      cfg.drTolerance      = KooRemapper::yamlReal("dr_tolerance", val);
+            else if (key == "dr_endtim")         cfg.drEndtim         = KooRemapper::yamlReal("dr_endtim", val);
+            else if (key == "dr_factor")         cfg.drFactor         = KooRemapper::yamlReal("dr_factor", val);
+            else if (key == "dr_nrcyck")         cfg.drNrcyck         = KooRemapper::yamlInt("dr_nrcyck", val);
+            else if (key == "pouch_gap")         cfg.pouchGap         = KooRemapper::yamlReal("pouch_gap", val);
             else if (key == "core_void")         cfg.coreVoid         = bat_toBool(val);
-            else if (key == "target_thickness")  cfg.targetThickness  = bat_toDouble(val);
-            else if (key == "layer_gap_frac")    { gapTop = bat_toDouble(val); gapTopSet = true; }
+            else if (key == "target_thickness")  cfg.targetThickness  = KooRemapper::yamlReal("target_thickness", val);
+            else if (key == "layer_gap_frac")    { gapTop = KooRemapper::yamlReal("layer_gap_frac", val); gapTopSet = true; }
             // Phase chaining
             else if (key == "use_dynain")  cfg.useDynain  = bat_toBool(val);
             else if (key == "dynain_file") cfg.dynainFile = val;
         }
         else if (section == "geometry" && indent == 2) {
-            if      (key == "cell_width")   cfg.geo.cellWidth  = bat_toDouble(val);
-            else if (key == "cell_height")  cfg.geo.cellHeight = bat_toDouble(val);
-            else if (key == "n_unit_cells") cfg.geo.nUnitCells = bat_toInt(val);
-            else if (key == "capacity")     cfg.geo.capacity   = bat_toDouble(val);
+            if      (key == "cell_width")   cfg.geo.cellWidth  = KooRemapper::yamlReal("cell_width", val);
+            else if (key == "cell_height")  cfg.geo.cellHeight = KooRemapper::yamlReal("cell_height", val);
+            else if (key == "n_unit_cells") cfg.geo.nUnitCells = KooRemapper::yamlInt("n_unit_cells", val);
+            else if (key == "capacity")     cfg.geo.capacity   = KooRemapper::yamlReal("capacity", val);
         }
         else if (section == "layer_thickness" && indent == 2) {
-            if      (key == "al_cc")        cfg.thick.alCC     = bat_toDouble(val);
-            else if (key == "cathode")      cfg.thick.cathode  = bat_toDouble(val);
-            else if (key == "separator")    cfg.thick.separator= bat_toDouble(val);
-            else if (key == "anode")        cfg.thick.anode    = bat_toDouble(val);
-            else if (key == "cu_cc")        cfg.thick.cuCC     = bat_toDouble(val);
-            else if (key == "sep_overhang") cfg.thick.sepOverhang = bat_toDouble(val);
-            else if (key == "pouch")        cfg.thick.pouch    = bat_toDouble(val);
-            else if (key == "electrolyte_buffer") cfg.thick.buffer = bat_toDouble(val);
+            if      (key == "al_cc")        cfg.thick.alCC     = KooRemapper::yamlReal("al_cc", val);
+            else if (key == "cathode")      cfg.thick.cathode  = KooRemapper::yamlReal("cathode", val);
+            else if (key == "separator")    cfg.thick.separator= KooRemapper::yamlReal("separator", val);
+            else if (key == "anode")        cfg.thick.anode    = KooRemapper::yamlReal("anode", val);
+            else if (key == "cu_cc")        cfg.thick.cuCC     = KooRemapper::yamlReal("cu_cc", val);
+            else if (key == "sep_overhang") cfg.thick.sepOverhang = KooRemapper::yamlReal("sep_overhang", val);
+            else if (key == "pouch")        cfg.thick.pouch    = KooRemapper::yamlReal("pouch", val);
+            else if (key == "electrolyte_buffer") cfg.thick.buffer = KooRemapper::yamlReal("electrolyte_buffer", val);
         }
         else if (section == "indenter" && indent == 2) {
-            if      (key == "radius")            cfg.indenter.radius          = bat_toDouble(val);
-            else if (key == "height")            cfg.indenter.height          = bat_toDouble(val);
-            else if (key == "offset")            cfg.indenter.offset          = bat_toDouble(val);
-            else if (key == "cx")                cfg.indenter.cx              = bat_toDouble(val);
-            else if (key == "cy")                cfg.indenter.cy              = bat_toDouble(val);
-            else if (key == "n_circ")            cfg.indenter.nCirc           = bat_toInt(val);
-            else if (key == "n_radial")          cfg.indenter.nRadial         = bat_toInt(val);
+            if      (key == "radius")            cfg.indenter.radius          = KooRemapper::yamlReal("radius", val);
+            else if (key == "height")            cfg.indenter.height          = KooRemapper::yamlReal("height", val);
+            else if (key == "offset")            cfg.indenter.offset          = KooRemapper::yamlReal("offset", val);
+            else if (key == "cx")                cfg.indenter.cx              = KooRemapper::yamlReal("cx", val);
+            else if (key == "cy")                cfg.indenter.cy              = KooRemapper::yamlReal("cy", val);
+            else if (key == "n_circ")            cfg.indenter.nCirc           = KooRemapper::yamlInt("n_circ", val);
+            else if (key == "n_radial")          cfg.indenter.nRadial         = KooRemapper::yamlInt("n_radial", val);
             else if (key == "type")              cfg.indenter.type            = val;
-            else if (key == "length")            cfg.indenter.length          = bat_toDouble(val);
-            else if (key == "nail_tip_length")   cfg.indenter.nailTipLength   = bat_toDouble(val);
-            else if (key == "nail_tip_radius")   cfg.indenter.nailTipRadius   = bat_toDouble(val);
-            else if (key == "nail_shaft_radius") cfg.indenter.nailShaftRadius = bat_toDouble(val);
+            else if (key == "length")            cfg.indenter.length          = KooRemapper::yamlReal("length", val);
+            else if (key == "nail_tip_length")   cfg.indenter.nailTipLength   = KooRemapper::yamlReal("nail_tip_length", val);
+            else if (key == "nail_tip_radius")   cfg.indenter.nailTipRadius   = KooRemapper::yamlReal("nail_tip_radius", val);
+            else if (key == "nail_shaft_radius") cfg.indenter.nailShaftRadius = KooRemapper::yamlReal("nail_shaft_radius", val);
         }
         else if (section == "ground_plate" && indent == 2) {
-            if      (key == "thickness") cfg.plate.thickness = bat_toDouble(val);
-            else if (key == "gap")       cfg.plate.gap       = bat_toDouble(val);
-            else if (key == "margin")    cfg.plate.margin    = bat_toDouble(val);
-            else if (key == "n_elem")    cfg.plate.nX = cfg.plate.nY = bat_toInt(val);
-            else if (key == "n_x")       cfg.plate.nX        = bat_toInt(val);
-            else if (key == "n_y")       cfg.plate.nY        = bat_toInt(val);
+            if      (key == "thickness") cfg.plate.thickness = KooRemapper::yamlReal("thickness", val);
+            else if (key == "gap")       cfg.plate.gap       = KooRemapper::yamlReal("gap", val);
+            else if (key == "margin")    cfg.plate.margin    = KooRemapper::yamlReal("margin", val);
+            else if (key == "n_elem")    cfg.plate.nX = cfg.plate.nY = KooRemapper::yamlInt("n_elem", val);
+            else if (key == "n_x")       cfg.plate.nX        = KooRemapper::yamlInt("n_x", val);
+            else if (key == "n_y")       cfg.plate.nY        = KooRemapper::yamlInt("n_y", val);
         }
         else if (section == "swelling" && indent == 2) {
             // enabled — 카탈로그가 적는 키(2026-12-03 전엔 읽지 않아 D12 경고만 났고 phase 2 · swell 은 늘 켰다)
             if      (key == "enabled")     { cfg.swelling.enabled = bat_toBool(val); cfg.swelling.enabledSet = true; }
-            else if (key == "soc")           cfg.swelling.soc          = bat_toDouble(val);
-            else if (key == "graphite_cte")  cfg.swelling.graphiteCte  = bat_toDouble(val);
-            else if (key == "nmc_cte")       cfg.swelling.nmcCte       = bat_toDouble(val);
+            else if (key == "soc")           cfg.swelling.soc          = KooRemapper::yamlReal("soc", val);
+            else if (key == "graphite_cte")  cfg.swelling.graphiteCte  = KooRemapper::yamlReal("graphite_cte", val);
+            else if (key == "nmc_cte")       cfg.swelling.nmcCte       = KooRemapper::yamlReal("nmc_cte", val);
             else if (key == "sei_enabled")   cfg.swelling.seiEnabled   = bat_toBool(val);
         }
         else if (section == "contact" && indent == 2) {
-            if      (key == "soft")         { cfg.contact.soft = bat_toInt(val); cfg.contact.softGiven = true; }
-            else if (key == "sofscl_base")  cfg.contact.sofscl_base = bat_toDouble(val);
-            else if (key == "sofscl_power") cfg.contact.sofscl_pow  = bat_toDouble(val);
-            else if (key == "sst_external") cfg.contact.sst_ext     = bat_toDouble(val);
-            else if (key == "sst_self")     cfg.contact.sst_self    = bat_toDouble(val);
-            else if (key == "depth")        { cfg.contact.depth = bat_toInt(val); cfg.contact.depthText = val; }
+            if      (key == "soft")         { cfg.contact.soft = KooRemapper::yamlInt("soft", val); cfg.contact.softGiven = true; }
+            else if (key == "sofscl_base")  cfg.contact.sofscl_base = KooRemapper::yamlReal("sofscl_base", val);
+            else if (key == "sofscl_power") cfg.contact.sofscl_pow  = KooRemapper::yamlReal("sofscl_power", val);
+            else if (key == "sst_external") cfg.contact.sst_ext     = KooRemapper::yamlReal("sst_external", val);
+            else if (key == "sst_self")     cfg.contact.sst_self    = KooRemapper::yamlReal("sst_self", val);
+            else if (key == "depth") {   // 이미 엄격한 칸 — 정수 0 이상만(아래 depthText 판정 · 제 글 「contact.depth 는 정수 0 이상이다」) — 여기선 던지지 않는다
+                bool ok = false;
+                const long long n = KooRemapper::yamlIntegerValue(val, ok);
+                cfg.contact.depth = (ok && n >= INT_MIN && n <= INT_MAX) ? static_cast<int>(n) : 0;
+                cfg.contact.depthText = val;
+            }
         }
         else if (section == "materials" && indent == 2) {
             subsect = key;  // al_cc / nmc_cathode / graphite_anode / etc.
@@ -259,72 +300,72 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             // Material sub-properties
             if (subsect == "al_cc") {
                 if      (key == "name") cfg.matAl.name = val;
-                else if (key == "E")   cfg.matAl.E   = bat_toDouble(val);
-                else if (key == "nu")  cfg.matAl.nu  = bat_toDouble(val);
-                else if (key == "rho") cfg.matAl.rho = bat_toDouble(val);
+                else if (key == "E")   cfg.matAl.E   = KooRemapper::yamlReal("E", val);
+                else if (key == "nu")  cfg.matAl.nu  = KooRemapper::yamlReal("nu", val);
+                else if (key == "rho") cfg.matAl.rho = KooRemapper::yamlReal("rho", val);
             } else if (subsect == "cu_cc") {
                 if      (key == "name") cfg.matCu.name = val;
-                else if (key == "E")   cfg.matCu.E   = bat_toDouble(val);
-                else if (key == "nu")  cfg.matCu.nu  = bat_toDouble(val);
-                else if (key == "rho") cfg.matCu.rho = bat_toDouble(val);
+                else if (key == "E")   cfg.matCu.E   = KooRemapper::yamlReal("E", val);
+                else if (key == "nu")  cfg.matCu.nu  = KooRemapper::yamlReal("nu", val);
+                else if (key == "rho") cfg.matCu.rho = KooRemapper::yamlReal("rho", val);
             } else if (subsect == "nmc_cathode") {
                 if      (key == "name")  cfg.matCat.name   = val;
-                else if (key == "rho")   cfg.matCat.rho    = bat_toDouble(val);
-                else if (key == "G0")    cfg.matCat.G0     = bat_toDouble(val);
-                else if (key == "G_inf") cfg.matCat.Ginf   = bat_toDouble(val);
-                else if (key == "beta")  cfg.matCat.beta   = bat_toDouble(val);
-                else if (key == "bulk")  cfg.matCat.bulk   = bat_toDouble(val);
-                else if (key == "E_elastic")  cfg.matCat.E_elas  = bat_toDouble(val);
-                else if (key == "nu_elastic") cfg.matCat.nu_elas = bat_toDouble(val);
-                else if (key == "cte_intercalation") cfg.matCat.cte = bat_toDouble(val);
+                else if (key == "rho")   cfg.matCat.rho    = KooRemapper::yamlReal("rho", val);
+                else if (key == "G0")    cfg.matCat.G0     = KooRemapper::yamlReal("G0", val);
+                else if (key == "G_inf") cfg.matCat.Ginf   = KooRemapper::yamlReal("G_inf", val);
+                else if (key == "beta")  cfg.matCat.beta   = KooRemapper::yamlReal("beta", val);
+                else if (key == "bulk")  cfg.matCat.bulk   = KooRemapper::yamlReal("bulk", val);
+                else if (key == "E_elastic")  cfg.matCat.E_elas  = KooRemapper::yamlReal("E_elastic", val);
+                else if (key == "nu_elastic") cfg.matCat.nu_elas = KooRemapper::yamlReal("nu_elastic", val);
+                else if (key == "cte_intercalation") cfg.matCat.cte = KooRemapper::yamlReal("cte_intercalation", val);
             } else if (subsect == "graphite_anode") {
                 if      (key == "name")  cfg.matAno.name   = val;
-                else if (key == "rho")   cfg.matAno.rho    = bat_toDouble(val);
-                else if (key == "G0")    cfg.matAno.G0     = bat_toDouble(val);
-                else if (key == "G_inf") cfg.matAno.Ginf   = bat_toDouble(val);
-                else if (key == "beta")  cfg.matAno.beta   = bat_toDouble(val);
-                else if (key == "bulk")  cfg.matAno.bulk   = bat_toDouble(val);
-                else if (key == "E_elastic")  cfg.matAno.E_elas  = bat_toDouble(val);
-                else if (key == "nu_elastic") cfg.matAno.nu_elas = bat_toDouble(val);
-                else if (key == "cte_intercalation") cfg.matAno.cte = bat_toDouble(val);
+                else if (key == "rho")   cfg.matAno.rho    = KooRemapper::yamlReal("rho", val);
+                else if (key == "G0")    cfg.matAno.G0     = KooRemapper::yamlReal("G0", val);
+                else if (key == "G_inf") cfg.matAno.Ginf   = KooRemapper::yamlReal("G_inf", val);
+                else if (key == "beta")  cfg.matAno.beta   = KooRemapper::yamlReal("beta", val);
+                else if (key == "bulk")  cfg.matAno.bulk   = KooRemapper::yamlReal("bulk", val);
+                else if (key == "E_elastic")  cfg.matAno.E_elas  = KooRemapper::yamlReal("E_elastic", val);
+                else if (key == "nu_elastic") cfg.matAno.nu_elas = KooRemapper::yamlReal("nu_elastic", val);
+                else if (key == "cte_intercalation") cfg.matAno.cte = KooRemapper::yamlReal("cte_intercalation", val);
             } else if (subsect == "separator") {
                 if      (key == "name") cfg.matSep.name = val;
-                else if (key == "rho")  cfg.matSep.rho  = bat_toDouble(val);
-                else if (key == "E")    cfg.matSep.E    = bat_toDouble(val);
-                else if (key == "nu")   cfg.matSep.nu   = bat_toDouble(val);
+                else if (key == "rho")  cfg.matSep.rho  = KooRemapper::yamlReal("rho", val);
+                else if (key == "E")    cfg.matSep.E    = KooRemapper::yamlReal("E", val);
+                else if (key == "nu")   cfg.matSep.nu   = KooRemapper::yamlReal("nu", val);
             } else if (subsect == "pouch") {
                 if      (key == "name") cfg.matPouch.name = val;
-                else if (key == "rho")  cfg.matPouch.rho  = bat_toDouble(val);
-                else if (key == "E")    cfg.matPouch.E    = bat_toDouble(val);
-                else if (key == "nu")   cfg.matPouch.nu   = bat_toDouble(val);
+                else if (key == "rho")  cfg.matPouch.rho  = KooRemapper::yamlReal("rho", val);
+                else if (key == "E")    cfg.matPouch.E    = KooRemapper::yamlReal("E", val);
+                else if (key == "nu")   cfg.matPouch.nu   = KooRemapper::yamlReal("nu", val);
             }
         }
         else if (section == "pouch" && indent == 2) {
-            if      (key == "r_fillet")       cfg.pouch.rFillet     = bat_toDouble(val);
-            else if (key == "n_fillet_segs")  cfg.pouch.nFilletSegs = bat_toInt(val);
-            else if (key == "buf_x")          cfg.pouch.bufX        = bat_toDouble(val);
-            else if (key == "buf_y")          cfg.pouch.bufY        = bat_toDouble(val);
+            if      (key == "r_fillet")       cfg.pouch.rFillet     = KooRemapper::yamlReal("r_fillet", val);
+            else if (key == "n_fillet_segs")  cfg.pouch.nFilletSegs = KooRemapper::yamlInt("n_fillet_segs", val);
+            else if (key == "buf_x")          cfg.pouch.bufX        = KooRemapper::yamlReal("buf_x", val);
+            else if (key == "buf_y")          cfg.pouch.bufY        = KooRemapper::yamlReal("buf_y", val);
             else if (key == "dome_cap")       cfg.pouch.domeCap     = bat_toBool(val);
         }
         else if (section == "tabs" && indent == 2) {
-            if      (key == "width")          cfg.tabs.width        = bat_toDouble(val);
-            else if (key == "height")         cfg.tabs.height       = bat_toDouble(val);
-            else if (key == "pos_x_center")   cfg.tabs.posXCenter   = bat_toDouble(val);
-            else if (key == "neg_x_center")   cfg.tabs.negXCenter   = bat_toDouble(val);
+            if      (key == "width")          cfg.tabs.width        = KooRemapper::yamlReal("width", val);
+            else if (key == "height")         cfg.tabs.height       = KooRemapper::yamlReal("height", val);
+            else if (key == "pos_x_center")   cfg.tabs.posXCenter   = KooRemapper::yamlReal("pos_x_center", val);
+            else if (key == "neg_x_center")   cfg.tabs.negXCenter   = KooRemapper::yamlReal("neg_x_center", val);
         }
         else if (section == "pcm" && indent == 2) {
-            if      (key == "width")          cfg.pcm.width         = bat_toDouble(val);
-            else if (key == "height")         cfg.pcm.height        = bat_toDouble(val);
-            else if (key == "thickness")      cfg.pcm.thickness     = bat_toDouble(val);
+            if      (key == "width")          cfg.pcm.width         = KooRemapper::yamlReal("width", val);
+            else if (key == "height")         cfg.pcm.height        = KooRemapper::yamlReal("height", val);
+            else if (key == "thickness")      cfg.pcm.thickness     = KooRemapper::yamlReal("thickness", val);
         }
         else if (section == "wound" && indent == 2) {
             if      (key == "flat")            cfg.woundFlat         = bat_toBool(val);
-            else if (key == "flat_ratio")      cfg.woundFlatRatio    = bat_toDouble(val);
-            else if (key == "n_winds")         cfg.woundNWinds       = (int)bat_toDouble(val);
-            else if (key == "mandrel")         cfg.woundMandrel      = bat_toDouble(val);
-            else if (key == "mesh_size_path")  cfg.woundMeshSizePath = bat_toDouble(val);
+            else if (key == "flat_ratio")      cfg.woundFlatRatio    = KooRemapper::yamlReal("flat_ratio", val);
+            else if (key == "n_winds")         cfg.woundNWinds       = KooRemapper::yamlInt("n_winds", val);
+            else if (key == "mandrel")         cfg.woundMandrel      = KooRemapper::yamlReal("mandrel", val);
+            else if (key == "mesh_size_path")  cfg.woundMeshSizePath = KooRemapper::yamlReal("mesh_size_path", val);
             // 예전엔 맨 위에서만 읽어 wound: 아래 값은 말없이 버렸다(예제 아홉의 0.1 이 0 이었다)
-            else if (key == "layer_gap_frac")  { gapWound = bat_toDouble(val); gapWoundSet = true; }
+            else if (key == "layer_gap_frac")  { gapWound = KooRemapper::yamlReal("layer_gap_frac", val); gapWoundSet = true; }
         }
         else if (section == "batch" && indent == 2) {
             // batch.tiers / model_types / phases parsed as simple scalar for now
@@ -336,16 +377,18 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                 if (!v.empty() && v.back()  == ']') v.pop_back();
                 // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐고
                 //   "['stacked']" 의 따옴표가 칸에 남았다 · 2026-12-03)
-                for (const std::string& tok : KooRemapper::yamlFlowListItems(v)) {
-                    if (tok.empty()) continue;
-                    if (key == "tiers")             cfg.batch.tiers.push_back(bat_toDouble(tok));
-                    else if (key == "phases")        cfg.batch.phases.push_back(bat_toInt(tok));
-                    else if (key == "model_types")   cfg.batch.modelTypes.push_back(tok);
-                    else if (key == "phase_modes")   cfg.batch.phaseModes.push_back(tok);
-                }
+                std::vector<std::string> cells = KooRemapper::yamlFlowListItems(v);
+                const size_t lastComma = v.find_last_of(',');
+                if (cells.size() > 1 && cells.back().empty() && lastComma != std::string::npos &&
+                    v.find_first_not_of(" \t", lastComma + 1) == std::string::npos)
+                    cells.pop_back();   // 끝 쉼표(`[0, 1, ]`) 뒤는 칸이 아니다(YAML 흐름 목록 규칙 — 따옴표로 쓴 빈 칸 `''` 은 칸이다)
+                for (const std::string& tok : cells)
+                    pushBatch(key, tok);   // 빈 칸은 rc 1(Q6 — 예전엔 건너뛰었다)
             }
         }
     }
+
+    closeBatch();   // 파일 끝의 블록 목록(Q6)
 
     // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
     if (gapWoundSet) {
@@ -837,6 +880,9 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
     BatteryConfig cfg;
     try {
         cfg = parseBatteryConfig(yamlFile);
+    } catch (const KooRemapper::YamlNumberError& e) {
+        console.error(std::string("[battery] ") + e.what());   // 수 칸(Q3 · U4) — 다른 단독 op 과 같은 꼴 「[<op>] <키> 를 수로 읽지 못했다」
+        return 1;
     } catch (const std::exception& e) {
         console.error(e.what());
         return 1;

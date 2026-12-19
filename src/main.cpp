@@ -1813,8 +1813,10 @@ static int runMain(int argc, char* argv[]) {
                     if      (key == "enabled")     pre_enabled = parseBool(val);
                     else if (key == "output")      pre_output = val;
                     else if (key == "strain_type") pre_strainType = val;
-                    else if (key == "E")        { try { pre_E = std::stod(val); } catch(...) {} }
-                    else if (key == "nu")       { try { pre_nu = std::stod(val); } catch(...) {} }
+                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 「1,5」 를 1 로 ·
+                    //   못 읽으면 기본값으로 떨어뜨렸다)
+                    else if (key == "E")        { pre_E = KooRemapper::yamlReal("E", val); }
+                    else if (key == "nu")       { pre_nu = KooRemapper::yamlReal("nu", val); }
                     else if (key == "csv")         pre_csv = parseBool(val);
                     continue;
                 }
@@ -1831,9 +1833,9 @@ static int runMain(int argc, char* argv[]) {
                 else if (key == "flip_input_y") { yamlFlipInY = parseBool(val); sawFlipInY = true; }
                 else if (key == "flip_input_z") { yamlFlipInZ = parseBool(val); sawFlipInZ = true; }
                 else if (key == "bbox_align")   { yamlBboxAlign = val; sawBboxAlignYaml = true; }
-                else if (key == "bbox_align_max_drift") {
-                    try { yamlBboxDrift = std::stod(val); sawBboxDriftYaml = true; }
-                    catch(...) { console.warning("Invalid bbox_align_max_drift: " + val); }
+                else if (key == "bbox_align_max_drift") {   // 값 전체가 수(Q3 · U4 — 예전엔 못 읽으면 경고 뒤 기본값 2 % 로 돌았다 · rc 0)
+                    yamlBboxDrift = KooRemapper::yamlReal("bbox_align_max_drift", val);
+                    sawBboxDriftYaml = true;
                 }
                 else if (key == "prestress")    { /* handled above as section */ }
                 else {

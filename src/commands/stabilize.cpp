@@ -445,10 +445,14 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
         // 예전엔 따옴표를 떼지 않아 stabilize: "explicit" 가 Unknown mode, output: "x.k" 가 '"x.k"' 파일이 됐다
         std::string val = stab_stripQuotes(kw_trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
-        if (val.empty()) continue;
+        // 빈 값은 글 칸 · 참거짓 칸에서만 「안 준 것」 이다 — 수 칸의 빈 값(`level:` · `tssfac:`)은 아래 수 읽기가 rc 1 로 알린다(2026-12-13 결정
+        //   「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」 · U4 — 예전엔 수 칸의 빈 값도 말없이 건너뛰어 기본값으로 돌았다)
+        if (val.empty() && (key == "model" || key == "output" || key == "stabilize" || key == "confirm_erosion")) continue;
 
-        auto parseInt  = [&](int& v)    { try { v = std::stoi(val); } catch(...) {} };
-        auto parseDbl  = [&](double& v) { try { v = std::stod(val); } catch(...) {} };
+        // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 try { std::stoi ·
+        //   std::stod } catch(...) {} 가 앞머리 수만 읽거나(「1,5」 → 1) 못 읽은 값을 기본값으로 떨어뜨렸다(rc 0)
+        auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); };
+        auto parseDbl  = [&](double& v) { v = KooRemapper::yamlReal(key, val); };
         auto parseBool = [&](bool& v)   { v = (val=="true"||val=="yes"||val=="1"); };
 
         if      (key == "model")           modelFile = val;
@@ -458,11 +462,16 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
             // 예전엔 -1 은 조용한 no-op, 13/99 는 stab_resolveLevel 에서 12 로 클램프됐다.
             // 0 은 문서(examples/explicit/full_manual.yaml)에 적힌 수동 모드 —
             // 레벨 기본값을 얹지 않고 여기 적은 값만 쓴다.
+            // 값 전체가 정수(「5,0」 · 「1.5」 도 rc 1 — 예전 std::stoi 는 앞머리 5 · 1 을 받았다). 글은 수 칸 한 규칙에 범위 안내를 붙인다
             int lv = 0;
-            try { lv = std::stoi(val); }
-            catch (...) {
-                console.error("stabilize: level must be an integer 0~12 (got '" + val + "')");
-                return 1;
+            {
+                bool ok = false;
+                const long long n = KooRemapper::yamlIntegerValue(KooRemapper::yamlDecodeQuotedScalar(val), ok);
+                if (!ok || n < INT_MIN || n > INT_MAX) {
+                    console.error("[stabilize] level 를 수로 읽지 못했다 — '" + val + "'(정수 0~12 — 0 = 수동)");
+                    return 1;
+                }
+                lv = static_cast<int>(n);
             }
             if (lv < 0 || lv > 12) {
                 console.error("stabilize: level must be 0~12, 0 = manual (got " +

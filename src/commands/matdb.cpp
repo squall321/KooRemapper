@@ -88,17 +88,19 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "database") op.databasePath = val;
             else if (key == "mat_type") op.globalMatType = val;
             else if (key == "thermal")  op.globalThermal = (val == "true" || val == "yes" || val == "1");
+            // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stod }
+            //   catch(...) {} 가 「1,5」 를 1 로 · 못 읽은 값을 기본값으로 떨어뜨렸다)
             else if (key == "damping_alpha_scale") {
-                try { op.dampingAlphaScale = std::stod(val); } catch(...) {}
+                op.dampingAlphaScale = KooRemapper::yamlReal("damping_alpha_scale", val);
             }
             else if (key == "damping_alpha_floor") {
-                try { op.dampingAlphaFloor = std::stod(val); } catch(...) {}
+                op.dampingAlphaFloor = KooRemapper::yamlReal("damping_alpha_floor", val);
             }
             else if (key == "damping_apply_to_all_parts") {
                 op.dampingApplyToAllParts = (val == "true" || val == "yes" || val == "1");
             }
             else if (key == "damping_target_freq_hz" || key == "damping_freq_hz") {
-                try { op.dampingTargetFreqHz = std::stod(val); } catch(...) {}
+                op.dampingTargetFreqHz = KooRemapper::yamlReal(key, val);
             }
             else if (key == "damping_preset") {
                 op.dampingPreset = val;
@@ -123,7 +125,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                     auto& rule = op.rules.back();
                     if      (rk == "match")      rule.match = rv;
                     else if (rk == "match_part") rule.matchPart = rv;
-                    else if (rk == "mid")        { try { rule.mid = std::stoi(rv); } catch(...) {} }
+                    else if (rk == "mid")        { rule.mid = KooRemapper::yamlInt("mid", rv); }
                     else if (rk == "mat_type")   rule.matType = rv;
                     else if (rk == "thermal")    rule.thermalOverride = (rv == "true" || rv == "yes" || rv == "1") ? 1 : 0;
                     else if (auto m = ruleG.check(rk, "materials[] 항목"); !m.empty()) console.warning(m);   // D12
@@ -132,7 +134,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
                 auto& rule = op.rules.back();
                 if      (key == "match")      rule.match = val;
                 else if (key == "match_part") rule.matchPart = val;
-                else if (key == "mid")        { try { rule.mid = std::stoi(val); } catch(...) {} }
+                else if (key == "mid")        { rule.mid = KooRemapper::yamlInt("mid", val); }
                 else if (key == "mat_type")   rule.matType = val;
                 else if (key == "thermal")    rule.thermalOverride = (val == "true" || val == "yes" || val == "1") ? 1 : 0;
                 else if (auto m = ruleG.check(key, "materials[] 항목"); !m.empty()) console.warning(m);   // D12

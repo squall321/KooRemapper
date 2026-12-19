@@ -114,15 +114,19 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12
             // 예전엔 find('#') 로 따옴표 안 # 까지 잘랐고 따옴표도 떼지 않았다 (output: "x.k" → '"x.k"')
             std::string val = modal_stripQuotes(kw_trim(KooRemapper::yamlStripComment(t.substr(colon+1))));
-            if (val.empty()) continue;
+            // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 std::stoi ·
+            //   std::stod 가 앞머리 수만 읽었고(「1,5」 → 1 · rc 0) 수가 아니면 「Unhandled error: stoi」 였다. 빈 값은 글 · 참거짓 칸에서만
+            //   「안 준 것」 이고 수 칸의 빈 값(`nmode:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」)
+            if (val.empty() && (key == "model" || key == "output" || key == "fix_shell_elform" || key == "keep_dr_curves" ||
+                                key == "strip")) continue;
             if      (key == "model")             modelPath    = val;
             else if (key == "output")            outPath      = val;
-            else if (key == "nmode")             nmode        = std::stoi(val);
-            else if (key == "fmin")              fmin         = std::stod(val);
-            else if (key == "fmax")              fmax         = std::stod(val);
-            else if (key == "center")            center       = std::stod(val);
-            else if (key == "eigmth")            eigmth       = std::stoi(val);
-            else if (key == "solver")            lsolvr       = std::stoi(val);
+            else if (key == "nmode")             nmode        = KooRemapper::yamlInt("nmode", val);
+            else if (key == "fmin")              fmin         = KooRemapper::yamlReal("fmin", val);
+            else if (key == "fmax")              fmax         = KooRemapper::yamlReal("fmax", val);
+            else if (key == "center")            center       = KooRemapper::yamlReal("center", val);
+            else if (key == "eigmth")            eigmth       = KooRemapper::yamlInt("eigmth", val);
+            else if (key == "solver")            lsolvr       = KooRemapper::yamlInt("solver", val);
             else if (key == "fix_shell_elform")  fixElform    = (val == "true");
             else if (key == "keep_dr_curves")    keepDrCurves = (val == "true");
             else if (key == "strip")             stripMode    = (val == "true" || val == "yes" || val == "1");

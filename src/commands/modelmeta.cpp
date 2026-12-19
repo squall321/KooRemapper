@@ -172,11 +172,13 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
         if (key == "model") cfg.model = val;
         else if (key == "output") cfg.output = val;
         else if (key == "detect") cfg.detect = mm_toBool(val);
-        else if (key == "gap_tol") cfg.gapTol = std::atof(val.c_str());
-        else if (key == "normal_angle") cfg.normalAngleDeg = std::atof(val.c_str());
+        // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 atof · atoi 가 앞머리 수만
+        //   읽고 수가 아니면 0 으로 돌았다 — 「gap_tol: abc」 가 틈 0 으로 rc 0)
+        else if (key == "gap_tol") cfg.gapTol = KooRemapper::yamlReal("gap_tol", val);
+        else if (key == "normal_angle") cfg.normalAngleDeg = KooRemapper::yamlReal("normal_angle", val);
         else if (key == "material_db") cfg.materialDb = val;
         else if (key == "db_mid_fallback") cfg.dbMidFallback = mm_toBool(val);
-        else if (key == "max_edges") cfg.maxEdges = std::atoi(val.c_str());
+        else if (key == "max_edges") cfg.maxEdges = KooRemapper::yamlInt("max_edges", val);
     }
     if (cfg.model.empty()) {
         console.error("[modelmeta] 'model' is required");

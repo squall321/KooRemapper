@@ -1567,6 +1567,19 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     enum class List { NONE, PARTS, TITLES };
     List inList = List::NONE;
     bool inInclude = false;
+    // ★parts 는 정수 칸 목록이다(사용자 결정 Q3 · Q5 · 12-13 null · U4 — 수 칸 한 규칙). 칸마다 정수 전체여야 하고 수가 아닌 칸 · null 칸
+    //   (`[1, null]`)과 값도 항목도 없는 `parts:` 는 「parts 를 수로 읽지 못했다」 로 거절한다(설정 거절 — 보고의 refusals 에도). 예전엔 못 읽는
+    //   칸을 말없이 버렸다(「[1, x]」 → [1] · rc 0 — 플랫폼은 null 칸을 빼고 넘긴다 · b8ebe613)
+    std::string partsErr;
+    int partsBlockItems = -1;   // 값 없는 `parts:` 를 만나면 0 — 그 아래 `- N` 줄을 센다(끝까지 0 이면 값을 빠뜨린 것)
+    auto pushPart = [&](const std::string& item) {
+        try { o.parts.push_back(KooRemapper::yamlInt("parts", item)); }
+        catch (const KooRemapper::YamlNumberError& e) { if (partsErr.empty()) partsErr = e.what(); }
+    };
+    auto closePartsBlock = [&]() {
+        if (partsBlockItems == 0 && partsErr.empty()) pushPart("");   // 값도 항목도 없다 — null(던지는 글을 그대로 쓴다)
+        partsBlockItems = -1;
+    };
     std::string raw;
     auto boolOf = [](const std::string& v) { return upper(v) != "FALSE" && v != "0" && upper(v) != "NO"; };
     while (std::getline(yf, raw)) {
@@ -1578,13 +1591,14 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         const size_t indent = l.find_first_not_of(' ');
         std::string tr = trim(l);
         const std::string full = trim(raw);
-        if (inList != List::NONE && tr.substr(0, 2) == "- ") {
-            std::string item = yamlValue(full.substr(2));
-            if (inList == List::PARTS) { int v = 0; if (toInt(item, v)) o.parts.push_back(v); }
+        if (inList != List::NONE && (tr.substr(0, 2) == "- " || (tr == "-" && inList == List::PARTS))) {   // 값 없는 대시 줄도 parts 항목(null)
+            std::string item = tr == "-" ? std::string() : yamlValue(full.substr(2));
+            if (inList == List::PARTS) { pushPart(item); ++partsBlockItems; }
             else o.partTitles.push_back(item);
             continue;
         }
         inList = List::NONE;
+        closePartsBlock();
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
@@ -1614,16 +1628,22 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
                 //   "['a, b']" 가 "'a" · "b'" 두 칸이 되어 그 제목의 파트를 고르지 못했다(2026-12-03)
                 for (const std::string& tok : KooRemapper::yamlFlowListItems(inner)) {
                     if (tok.empty()) continue;
-                    if (isParts) { int v = 0; if (toInt(tok, v)) o.parts.push_back(v); }
+                    if (isParts) pushPart(tok);
                     else o.partTitles.push_back(tok);
                 }
             } else if (val.empty()) {
                 inList = isParts ? List::PARTS : List::TITLES;
+                if (isParts) partsBlockItems = 0;
+            } else if (isParts && partsErr.empty()) {
+                // 괄호 목록 꼴이 아닌 값(`parts: 3` · `parts: 1, 2`)은 수 목록으로 읽지 않는다(사용자 결정 Q5 「괄호 목록 꼴이 아닌 수 목록 값이면 rc 1」 ·
+                //   U4). 예전엔 말없이 버려 part_titles 와 함께 주면 그 PID 가 빠진 덱을 rc 0 으로 냈다
+                partsErr = "parts 를 수 목록으로 읽지 못했다 — '" + val + "'(괄호 목록 꼴 [a, b, …] 이나 아래 「- a」 줄로 — 정수 칸)";
             }
         }
         else console.warning("[extract-parts] 모르는 키는 무시한다: " + key);   // 조용히 넘어가지 않는다(오타면 기본값으로 돈다)
     }
     yf.close();
+    closePartsBlock();
 
     const std::string cfgDir = dirOf(yamlFile);
     auto rp = [&](const std::string& p) {
@@ -1778,6 +1798,7 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     };
 
+    if (!partsErr.empty()) return fail("config", "[extract-parts] " + partsErr);   // parts 칸을 못 읽었다(위 — Q3 · U4)
     if (o.model.empty()) return fail("config", "'model' is required in YAML config");
     { std::ifstream probe(o.model);
       if (!probe.is_open()) return fail("config", "Cannot open model: " + o.model); }

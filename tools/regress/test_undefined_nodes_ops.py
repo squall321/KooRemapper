@@ -15,12 +15,14 @@
   elform 23 셸 · 단독 refine · 단독 convert hex20 · 단독 elform 23.
   U-1 ★절점이 하나도 없는 덱 × op 열넷 → rc 1 · 글(op 이름 · 절점 수 · flatten_includes) · 출력 없음
   U-2 ★절점 하나(2)만 없는 덱 × op 열넷 → rc 1 · 「절점 1 개를 가리킨다(첫째 절점 2 · 요소 1)」
-  U-3 ★주 덱 요소의 절점이 인클루드에만 있는 덱(펼치지 않음) × op 열넷 → rc 1(예전엔 원점 · 미초기화 좌표의 새 절점으로 rc 0)
+  U-3 ★주 덱 요소의 절점이 인클루드에만 있는 덱(펼치지 않음) × op 열넷 → rc 0 · 펼친 산출(U-4)과 요소 줄이 같고 산출 절점 + 인클루드 절점이
+      펼친 산출의 절점과 같다(2026-12-19 · 사용자 결정 B1 (가) — 펼치지 않은 인클루드의 *NODE 를 자리 셈에 쓴다 · 12-14 판은 rc 1 · 그 앞 판은
+      원점 · 미초기화 좌표의 새 절점으로 rc 0)
   U-4 같은 덱을 flatten_includes: true 로 × op 열넷 → rc 0 · 절점이 모두 [0, 1] 상자 안 · 자리가 겹치는 절점 없음
   U-5 절점이 다 있는 덱 × op 열넷 → rc 0 · 절점이 모두 상자 안 · 자리가 겹치는 절점 없음(지나감)
   U-6 같은 실행의 split → split(뒤 split 이 앞 split 이 더한 절점을 쓴다) → rc 0 · 요소 넷 · 겹치는 절점 없음
   U-7 ★저장소 예제 examples/extract-parts/part2_include.k 에 refine · hex20 · split(z) → rc 1 · 출력 없음
-  시작 판(D2 앞)에서 빨강 — ★(split 자동 방향은 예전에도 rc 1 「cannot read node」 — 글이 다르다).
+  시작 판(D2 앞)에서 빨강 — ★(split 자동 방향은 예전에도 rc 1 「cannot read node」 — 글이 다르다). U-3 은 12-14 판(rc 1)에서도 빨강.
 
 usage: test_undefined_nodes_ops.py <KooRemapper 바이너리>
 """
@@ -113,6 +115,23 @@ def nodes_of(text):
     return out
 
 
+def node_set(ns):
+    return sorted((n, round(x, 6), round(y, 6), round(z, 6)) for n, x, y, z in ns)
+
+
+def elems_of(text):
+    """*ELEMENT 블록의 데이터 줄(빈칸을 접은 꼴) — 펼친 산출과 견준다."""
+    out, on = [], False
+    for l in (text or "").split("\n"):
+        if l.startswith("*"):
+            on = l.upper().startswith("*ELEMENT")
+            if on: out.append(l.split()[0].upper())
+            continue
+        if on and l.strip() and not l.startswith("$"):
+            out.append(" ".join(l.split()))
+    return out
+
+
 def sane(text):
     """절점이 모두 [0, 1] 상자 안이고 자리가 겹치는 절점이 없다(원점 · 미초기화 좌표의 새 절점이면 절점 1 과 겹친다)."""
     ns = nodes_of(text or "")
@@ -142,12 +161,14 @@ def main():
             check("U-2 ★절점 2 만 없는 덱 · %s → rc 1 · 「절점 1 개 … 첫째 절점 2」 · 출력 없음" % name,
                   rc == 1 and want in out and text is None, (rc, out[-400:]))
             m, inc = deck(kind, inc=True)
-            rc, out, text = run_op(binary, root, "u3_%d" % k, op, m, inc)
-            check("U-3 ★절점이 인클루드에만 있는 덱(펼치지 않음) · %s → rc 1 · 「flatten_includes: true」 · 출력 없음" % name,
-                  rc == 1 and "정의되지 않은 절점" in out and "flatten_includes: true" in out and text is None, (rc, out[-400:]))
+            rc3, out3, text3 = run_op(binary, root, "u3_%d" % k, op, m, inc)
             rc, out, text = run_op(binary, root, "u4_%d" % k, op, m, inc, head="flatten_includes: true\n")
             ok, why = sane(text)
             check("U-4 같은 덱을 flatten_includes: true 로 · %s → rc 0 · 절점이 상자 안 · 겹침 없음" % name, rc == 0 and ok, (rc, why, out[-300:]))
+            same = rc3 == 0 and text3 is not None and text is not None and elems_of(text3) == elems_of(text) and \
+                   node_set(nodes_of(text3) + nodes_of(inc)) == node_set(nodes_of(text))
+            check("U-3 ★절점이 인클루드에만 있는 덱(펼치지 않음) · %s → rc 0 · 펼친 산출과 요소 줄 · 절점(산출 + 인클루드)이 같다" % name,
+                  same and "정의되지 않은 절점" not in out3, (rc3, out3[-400:]))
             m, _ = deck(kind)
             rc, out, text = run_op(binary, root, "u5_%d" % k, op, m, None)
             ok, why = sane(text)

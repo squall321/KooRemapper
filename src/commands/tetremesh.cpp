@@ -111,13 +111,27 @@ bool parseBool(const std::string& v) {
     for (auto& c : t) c = (char)std::tolower((unsigned char)c);
     return t == "true" || t == "yes" || t == "on" || t == "1";
 }
-std::vector<int> parseIntList(const std::string& v) {
+// 정수 목록 칸(target_pids · element_ids) — 칸마다 정수 전체(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔
+//   `iss >> x` 가 못 읽는 칸에서 말없이 멈춰 「[1, 2x, 3]」 이 [1, 2] 였다(rc 0)
+//   빈 칸(`[1, , 2]`)도 rc 1 이다(2026-12-19 · 검토 결정 Q6 — 예전엔 건너뛰었다). 끝 쉼표 뒤는 칸이 아니고, 쉼표 없는 빈칸 가름(「1 2 3」)은 예전처럼 받는다
+std::vector<int> parseIntList(const std::string& key, const std::string& v) {
     std::vector<int> out;
     std::string t = v;
-    for (auto& c : t) if (c == '[' || c == ']' || c == ',') c = ' ';
-    std::istringstream iss(t);
-    int x;
-    while (iss >> x) out.push_back(x);
+    for (auto& c : t) if (c == '[' || c == ']') c = ' ';
+    std::vector<std::string> cells;
+    {
+        std::string cur;
+        for (char c : t) { if (c == ',') { cells.push_back(cur); cur.clear(); } else cur += c; }
+        cells.push_back(cur);
+    }
+    for (size_t i = 0; i < cells.size(); ++i) {
+        std::istringstream iss(cells[i]);
+        std::string tok;
+        bool any = false;
+        while (iss >> tok) { out.push_back(KooRemapper::yamlInt(key, tok)); any = true; }
+        const bool lastAfterComma = (i + 1 == cells.size() && i > 0);
+        if (!any && cells.size() > 1 && !lastAfterComma) KooRemapper::yamlInt(key, "");   // 빈 칸 — 던진다
+    }
     return out;
 }
 
@@ -139,6 +153,16 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         {"improve", {"laplacian_iters", "max_outer_iters", "allow_subdivide"}},
         {"tetgen", {"quality_ratio", "min_dihedral_deg"}}};
     std::vector<std::string> warned;
+    // ★블록 목록(값 없는 `target_pids:` · `element_ids:` 아래 `- N` 줄 — 2026-12-19 · 12차 RD). 예전엔 대시 줄이 쌍점이 없다고 버려져
+    //   `target_pids:` 블록은 모든 파트를, `element_ids:` 블록은 고른 요소 0 개를 rc 0 으로 다뤘다(흐름 꼴 [2] 만 읽었다). 칸마다 정수 전체이고
+    //   값도 항목도 없으면 빈 값(null)으로 rc 1 이다(수 칸 한 규칙 · 12-13 결정)
+    std::vector<int>* blockList = nullptr;
+    std::string blockKey;
+    int blockIndent = 0, blockItems = 0;
+    auto closeBlock = [&]() {
+        if (blockList && blockItems == 0) KooRemapper::yamlInt(blockKey, "");   // 던진다(값도 항목도 없다)
+        blockList = nullptr;
+    };
     while (std::getline(f, line)) {
         // 예전엔 줄 전체를 첫 '#' 에서 잘라 따옴표 안 #('"tet # 1.k"')이나 붙은 #('tet#1.k')까지 날아갔다
         size_t first = line.find_first_not_of(" \t\r\n");
@@ -149,6 +173,12 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         while (indent < (int)line.size() && (line[indent] == ' ' || line[indent] == '\t'))
             ++indent;
         std::string body = trim(line);
+        if (blockList && indent >= blockIndent && (body == "-" || body.rfind("- ", 0) == 0)) {
+            blockList->push_back(KooRemapper::yamlInt(blockKey, trim(KooRemapper::yamlStripComment(body.substr(1)))));
+            ++blockItems;
+            continue;
+        }
+        closeBlock();
         size_t colon = body.find(':');
         if (colon == std::string::npos) continue;
         std::string key = trim(body.substr(0, colon));
@@ -188,11 +218,13 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             else if (key == "backend")      cfg.backend = val;
             else if (key == "fallback")     cfg.fallback = val;
             else if (key == "report_only")  cfg.reportOnly = parseBool(val);
-            else if (key == "target_pids")  cfg.targetPids = parseIntList(val);
+            else if (key == "target_pids")  { cfg.targetPids = parseIntList("target_pids", val);
+                                              if (val.empty()) { blockList = &cfg.targetPids; blockKey = key; blockIndent = indent; blockItems = 0; } }
             // Convenience: top-level selection_mode / element_ids /
             // ring_mode / iterate (without nesting under section)
             else if (key == "selection_mode") cfg.selectionMode = val;
-            else if (key == "element_ids")    cfg.selectedElementIds = parseIntList(val);
+            else if (key == "element_ids")    { cfg.selectedElementIds = parseIntList("element_ids", val);
+                                                if (val.empty()) { blockList = &cfg.selectedElementIds; blockKey = key; blockIndent = indent; blockItems = 0; } }
             else if (key == "ring_mode")      cfg.ringMode = val;
             else if (key == "iterate")      { /* may also be section header */
                 // bool form: iterate: true
@@ -201,35 +233,38 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             continue;
         }
 
-        // Section keys
+        // Section keys — 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 std::stoi ·
+        //   std::stod 가 앞머리 수만 읽었고 수가 아니면 「stoi」 오류였다)
         if (section == "selection") {
             if      (key == "mode")              cfg.selectionMode = val;
-            else if (key == "element_ids")       cfg.selectedElementIds = parseIntList(val);
+            else if (key == "element_ids")       { cfg.selectedElementIds = parseIntList("element_ids", val);
+                                                   if (val.empty()) { blockList = &cfg.selectedElementIds; blockKey = key; blockIndent = indent; blockItems = 0; } }
             else if (key == "ring_mode")         cfg.ringMode = val;
-            else if (key == "ring_expand")       cfg.ringExpand = std::stoi(val);
+            else if (key == "ring_expand")       cfg.ringExpand = KooRemapper::yamlInt("ring_expand", val);
         } else if (section == "iterate") {
             cfg.iterate = true;  // any sub-key under section enables it
-            if      (key == "max_iterations")   cfg.iterMax = std::stoi(val);
-            else if (key == "quality_target")   cfg.iterTarget = std::stod(val);
-            else if (key == "convergence_tol")  cfg.iterConvergenceTol = std::stod(val);
+            if      (key == "max_iterations")   cfg.iterMax = KooRemapper::yamlInt("max_iterations", val);
+            else if (key == "quality_target")   cfg.iterTarget = KooRemapper::yamlReal("quality_target", val);
+            else if (key == "convergence_tol")  cfg.iterConvergenceTol = KooRemapper::yamlReal("convergence_tol", val);
             else if (key == "keep_best")        cfg.iterKeepBest = parseBool(val);
         } else if (section == "quality") {
-            if      (key == "min_jacobian")     cfg.minJacobian = std::stod(val);
-            else if (key == "max_aspect_ratio") cfg.maxAspectRatio = std::stod(val);
+            if      (key == "min_jacobian")     cfg.minJacobian = KooRemapper::yamlReal("min_jacobian", val);
+            else if (key == "max_aspect_ratio") cfg.maxAspectRatio = KooRemapper::yamlReal("max_aspect_ratio", val);
         } else if (section == "patch") {
-            if      (key == "ring_expand")            cfg.ringExpand = std::stoi(val);
-            else if (key == "surface_flatness_deg")   cfg.surfaceFlatnessDeg = std::stod(val);
-            else if (key == "surface_move_tolerance") cfg.surfaceMoveTolerance = std::stod(val);
+            if      (key == "ring_expand")            cfg.ringExpand = KooRemapper::yamlInt("ring_expand", val);
+            else if (key == "surface_flatness_deg")   cfg.surfaceFlatnessDeg = KooRemapper::yamlReal("surface_flatness_deg", val);
+            else if (key == "surface_move_tolerance") cfg.surfaceMoveTolerance = KooRemapper::yamlReal("surface_move_tolerance", val);
             else if (key == "preserve_multi_material") cfg.preserveMultiMaterial = parseBool(val);
         } else if (section == "improve") {
-            if      (key == "laplacian_iters")  cfg.laplacianIters = std::stoi(val);
-            else if (key == "max_outer_iters")  cfg.maxOuterIters = std::stoi(val);
+            if      (key == "laplacian_iters")  cfg.laplacianIters = KooRemapper::yamlInt("laplacian_iters", val);
+            else if (key == "max_outer_iters")  cfg.maxOuterIters = KooRemapper::yamlInt("max_outer_iters", val);
             else if (key == "allow_subdivide")  cfg.allowSubdivide = parseBool(val);
         } else if (section == "tetgen") {
-            if      (key == "quality_ratio")    cfg.tetgenQualityRatio = std::stod(val);
-            else if (key == "min_dihedral_deg") cfg.tetgenMinDihedral  = std::stod(val);
+            if      (key == "quality_ratio")    cfg.tetgenQualityRatio = KooRemapper::yamlReal("quality_ratio", val);
+            else if (key == "min_dihedral_deg") cfg.tetgenMinDihedral  = KooRemapper::yamlReal("min_dihedral_deg", val);
         }
     }
+    closeBlock();   // 파일 끝의 블록(값도 항목도 없으면 rc 1)
     if (cfg.model.empty() || cfg.output.empty()) {
         err = "Required keys missing: model, output";
         return false;
@@ -354,6 +389,19 @@ int runTetRemesh(const std::string& configPath,
         }
         console.warning("이 덱은 *INCLUDE 로 쪼개져 있다 — 산출은 주 덱의 메시만 담는다(인클루드 안의 메시·카드는 없다). "
                         "같이 고치려면 `flatten_includes: true`");
+    }
+    // ★주 덱 요소의 절점이 인클루드에 있으면 멈춘다(2026-12-19 · 12차 RD C2 (가) 「tetremesh 는 절점이 인클루드에 있으면 shellmap(Q3)과 같은 글로
+    //   rc 1」) — 이 op 은 주 덱의 *NODE · *ELEMENT 만 다시 쓴다. 예전엔 그 절점을 못 읽고 산출에도 싣지 않아 없는 절점을 가리키는 요소가 든 덱을
+    //   rc 0 으로 냈다. 주 덱과 인클루드에 겹친 번호도 같은 관문이다(Q4 — B4 글)
+    if (splitDeck) {
+        std::set<int> missing, present;
+        for (const auto& [eid, e] : mesh.getElements()) {
+            (void)eid;
+            mesh.forEachElementNode(e, [&](int nid) { if (nid > 0) (mesh.getNode(nid) ? present : missing).insert(nid); });
+        }
+        const std::string why = KooRemapper::include_closure::mainOnlyNodesRefusal(
+            "tetremesh", cfg.model, present, missing, "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)");
+        if (!why.empty()) { console.error(why); return 1; }
     }
 
     PatchExtractor::Config pc;

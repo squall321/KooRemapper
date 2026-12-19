@@ -1,6 +1,7 @@
 #pragma once
 #include "cli/ConsoleOutput.h"
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,3 +42,7 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                        int& maxContactId,
                        KooRemapper::ConsoleOutput& console,
                        const std::function<bool(int, double&, double&, double&)>& curPos = {});
+// 마지막 -1 의 까닭(없으면 빈 글자 — 2026-12-19 · 검토 결정 Q5 의 「절점이 주 덱에 없다」)
+const std::string& cnrb2solid_lastError();
+// 마지막 cnrb2solid_convert 의 대상 CNRB 가 자리를 읽은 절점(절점 세트 · PNODE) — 단독 쪽이 겹친 번호(주 덱과 인클루드)를 본다(검토 결정 Q4)
+const std::set<int>& cnrb2solid_lastReadNodes();

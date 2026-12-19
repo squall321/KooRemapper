@@ -136,8 +136,10 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                     warnKey(partG, key, "parts[] 항목");   // D12
 
                     PartSqueezeConfig part;
+                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi ·
+                    //   std::stod } catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다 — 빈 값도 rc 1)
                     if (key == "pid") {
-                        try { part.pid = std::stoi(val); } catch (...) {}
+                        part.pid = yamlInt("pid", val);
                     }
                     config.parts.push_back(part);
                     inPartItem = true;
@@ -154,13 +156,11 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
 
                     auto& part = config.parts.back();
                     if (indent > 0) warnKey(partG, key, "parts[] 항목");   // D12 — 0칸 줄은 맨 위 키로 이미 봤다
-                    try {
-                        if (key == "pid") part.pid = std::stoi(val);
-                        else if (key == "eps_x") part.eps_x = std::stod(val);
-                        else if (key == "eps_y") part.eps_y = std::stod(val);
-                        else if (key == "eps_z") part.eps_z = std::stod(val);
-                        else if (key == "swelling") part.swelling = std::stod(val);
-                    } catch (...) {}
+                    if (key == "pid") part.pid = yamlInt("pid", val);
+                    else if (key == "eps_x") part.eps_x = yamlReal("eps_x", val);
+                    else if (key == "eps_y") part.eps_y = yamlReal("eps_y", val);
+                    else if (key == "eps_z") part.eps_z = yamlReal("eps_z", val);
+                    else if (key == "swelling") part.swelling = yamlReal("swelling", val);
                 }
             }
         }
@@ -171,10 +171,8 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 std::string val = value(trimmed.substr(colonPos + 1));
                 if (indent > 0) warnKey(matG, key, "material 아래");   // D12
 
-                try {
-                    if (key == "E") config.E = std::stod(val);
-                    else if (key == "nu") config.nu = std::stod(val);
-                } catch (...) {}
+                if (key == "E") config.E = yamlReal("E", val);
+                else if (key == "nu") config.nu = yamlReal("nu", val);
             }
         }
         else if (section == Section::RELAX) {
@@ -184,20 +182,19 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 std::string val = value(trimmed.substr(colonPos + 1));
                 if (indent > 0) warnKey(relaxG, key, "relax 아래");   // D12
                 auto& r = config.relax;
-                try {
-                    if      (key == "enabled") r.enabled = (val == "true" || val == "yes" || val == "1");
-                    else if (key == "level")   r.level   = std::stoi(val);
-                    else if (key == "mode")    r.mode    = val;
-                    else if (key == "drterm")  r.drterm  = std::stod(val);
-                    else if (key == "endtime") r.endtime = std::stod(val);
-                    else if (key == "d3drlf")  r.d3drlf  = (val == "true" || val == "yes" || val == "1");
-                    else if (key == "nrcyck")  r.nrcyckOvr = std::stod(val);
-                    else if (key == "drtol")   r.drtolOvr  = std::stod(val);
-                    else if (key == "drfctr")  r.drfctrOvr = std::stod(val);
-                    else if (key == "tssfdr")  r.tssfdrOvr = std::stod(val);
-                    else if (key == "irelal")  r.irelalOvr = std::stoi(val);
-                    else if (key == "edttl")   r.edttlOvr  = std::stod(val);
-                } catch (...) {}
+                // nrcyck 는 쓰기 전에 정수로 자르는 칸이라 정수 칸으로 읽는다(단독 relax 와 같다 — 예전엔 「250.5」 를 250 으로 잘랐다)
+                if      (key == "enabled") r.enabled = (val == "true" || val == "yes" || val == "1");
+                else if (key == "level")   r.level   = yamlInt("level", val);
+                else if (key == "mode")    r.mode    = val;
+                else if (key == "drterm")  r.drterm  = yamlReal("drterm", val);
+                else if (key == "endtime") r.endtime = yamlReal("endtime", val);
+                else if (key == "d3drlf")  r.d3drlf  = (val == "true" || val == "yes" || val == "1");
+                else if (key == "nrcyck")  r.nrcyckOvr = yamlInt("nrcyck", val);
+                else if (key == "drtol")   r.drtolOvr  = yamlReal("drtol", val);
+                else if (key == "drfctr")  r.drfctrOvr = yamlReal("drfctr", val);
+                else if (key == "tssfdr")  r.tssfdrOvr = yamlReal("tssfdr", val);
+                else if (key == "irelal")  r.irelalOvr = yamlInt("irelal", val);
+                else if (key == "edttl")   r.edttlOvr  = yamlReal("edttl", val);
             }
         }
     }

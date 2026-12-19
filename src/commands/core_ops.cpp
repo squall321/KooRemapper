@@ -697,6 +697,18 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
     }
     console.success("Loaded " + std::to_string(flatMesh.getNodeCount()) + " nodes, " +
                    std::to_string(flatMesh.getElementCount()) + " elements");
+    // ★평면 덱 요소의 절점이 인클루드에 있으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q3 (가) 「shellmap — 평면 덱 절점이 인클루드에 있으면 rc 1(B3 글
+    //   꼴)」) — 이 명령은 평면 덱의 주 덱만 읽고 쓴다. 예전엔 그 절점을 못 읽어 「0 nodes mapped」 로 rc 0 이었다(경고 없음)
+    {
+        std::set<int> missing, present;
+        for (const auto& [eid, e] : flatMesh.getElements()) {
+            (void)eid;
+            flatMesh.forEachElementNode(e, [&](int nid) { if (nid > 0) (flatMesh.getNode(nid) ? present : missing).insert(nid); });
+        }
+        // 겹친 번호(Q4 — B4 글) · 인클루드에만 있는 절점(B3 글) — 주 덱만 읽고 쓰는 단독 op 의 공용 관문
+        const std::string why = KooRemapper::include_closure::mainOnlyNodesRefusal("shellmap", flatFile, present, missing, "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)");
+        if (!why.empty()) { console.error(why); return 1; }
+    }
 
     // Auto-detect thickness from flat mesh Z-range if not specified
     if (thickness <= 0.0) {
@@ -2050,19 +2062,21 @@ int runGenerateBox(const std::string& yamlFile, ConsoleOutput& console) {
             if (KooRemapper::yamlIsQuotedScalar(q)) val = KooRemapper::yamlDecodeQuotedScalar(q);
         }
 
+        // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stod · std::stoi }
+        //   catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다)
         if      (key == "output")     outputPath = resolvePath(val);
-        else if (key == "lx")         { try { lx = std::stod(val); } catch (...) {} }
-        else if (key == "ly")         { try { ly = std::stod(val); } catch (...) {} }
-        else if (key == "lz")         { try { lz = std::stod(val); } catch (...) {} }
-        else if (key == "nx")         { try { nx = std::stoi(val); } catch (...) {} }
-        else if (key == "ny")         { try { ny = std::stoi(val); } catch (...) {} }
-        else if (key == "nz")         { try { nz = std::stoi(val); } catch (...) {} }
-        else if (key == "rho")        { try { rho = std::stod(val); } catch (...) {} }
-        else if (key == "E")          { try { E   = std::stod(val); } catch (...) {} }
-        else if (key == "nu")         { try { nu  = std::stod(val); } catch (...) {} }
-        else if (key == "mid")        { try { mid   = std::stoi(val); } catch (...) {} }
-        else if (key == "secid")      { try { secid = std::stoi(val); } catch (...) {} }
-        else if (key == "pid")        { try { pid   = std::stoi(val); } catch (...) {} }
+        else if (key == "lx")         { lx = KooRemapper::yamlReal("lx", val); }
+        else if (key == "ly")         { ly = KooRemapper::yamlReal("ly", val); }
+        else if (key == "lz")         { lz = KooRemapper::yamlReal("lz", val); }
+        else if (key == "nx")         { nx = KooRemapper::yamlInt("nx", val); }
+        else if (key == "ny")         { ny = KooRemapper::yamlInt("ny", val); }
+        else if (key == "nz")         { nz = KooRemapper::yamlInt("nz", val); }
+        else if (key == "rho")        { rho = KooRemapper::yamlReal("rho", val); }
+        else if (key == "E")          { E = KooRemapper::yamlReal("E", val); }
+        else if (key == "nu")         { nu = KooRemapper::yamlReal("nu", val); }
+        else if (key == "mid")        { mid = KooRemapper::yamlInt("mid", val); }
+        else if (key == "secid")      { secid = KooRemapper::yamlInt("secid", val); }
+        else if (key == "pid")        { pid = KooRemapper::yamlInt("pid", val); }
         else if (key == "part_title") partTitle = val;
     }
     f.close();
