@@ -10486,12 +10486,10 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     struct FaceEntry { int elemId; int faceIdx; };
     std::map<FaceKey, std::vector<FaceEntry>> faceToElements;
 
-    auto makeFaceKey = [](const std::array<int, 4>& faceNodes) -> FaceKey {
-        FaceKey key = faceNodes;
-        std::sort(key.begin(), key.end());
-        return key;
-    };
-
+    // ★면 열쇠는 정본 `topo::faceKey`(겹친 꼭짓점을 걷은 꼴 — 삼각 면은 세 꼭짓점 · 남는 칸 0) 하나다(2026-12-19 · 사용자 결정 F1 (나)). 예전엔
+    //   사면체 길이 「가장 큰 번호를 넷째 칸에 겹친다」 로, 육면체 길(쐐기 · 축퇴 육면체)이 정렬만으로 지어 쐐기의 겹친 꼭짓점이 가장 큰 번호가
+    //   아니면 사면체와 맞닿은 삼각 면을 못 찾았다(쐐기 `2 3 1 1 7 8 6 6` + 사면체 czm — 「no inter-part faces found」 rc 1). 열쇠의 0 칸은
+    //   절점이 아니다(사이 절점을 모을 때 뺀다)
     for (int eid : targetElems) {
         const auto& ed = activeElems.at(eid);
         if (ed.isTet) {
@@ -10501,12 +10499,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             const auto& TF = topo::facesOf(ElementType::TET4);
             for (int f = 0; f < static_cast<int>(TF.size()); ++f) {
                 const int* v = TF[f].v;
-                // ★세 절점을 먼저 가지런히 놓고 **가장 큰 것**을 넷째 칸에 겹친다(2026-12-04) — 예전엔 면 표의 셋째 절점을 겹친 뒤
-                //   가지런히 놓아, 같은 면도 두 사면체가 셋째로 둔 절점이 다르면 열쇠가 달랐다({2,3,4,4} · {2,3,3,4}) — 붙은 사면체 면을
-                //   못 찾아 「no inter-part faces found」 였다(10 절점 사면체 시험에서 봄 · 4 절점도 같다)
-                std::array<int, 3> tri = {ed.nodeIds[v[0]], ed.nodeIds[v[1]], ed.nodeIds[v[2]]};
-                std::sort(tri.begin(), tri.end());
-                FaceKey key = {tri[0], tri[1], tri[2], tri[2]};
+                // 세 꼭짓점의 정본 열쇠(2026-12-04 — 면 표의 셋째 절점을 겹친 뒤 정렬하던 열쇠가 같은 면을 둘로 봤다 · 12-19 정본으로)
+                const FaceKey key = topo::faceKey({ed.nodeIds[v[0]], ed.nodeIds[v[1]], ed.nodeIds[v[2]], ed.nodeIds[v[2]]});
                 faceToElements[key].push_back({eid, f});
             }
         } else {
@@ -10515,7 +10509,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 auto faceNodes = getHexFaceNodes(ed.nodeIds, f);
                 // Skip degenerate faces (PENTA6 face 3: n2,n2,n6,n6)
                 if (faceNodes[0] == faceNodes[1] && faceNodes[2] == faceNodes[3]) continue;
-                FaceKey key = makeFaceKey(faceNodes);
+                const FaceKey key = topo::faceKey(faceNodes);
+                if (key[2] == 0) continue;   // 꼭짓점이 둘 이하 — 면이 아니라 선이다(쐐기 `[c,f,f,c]` 꼴)
                 faceToElements[key].push_back({eid, f});
             }
         }
@@ -10830,7 +10825,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         // Collect all interface node IDs
         std::set<int> interfaceNodeIds;
         for (const auto& sf : interPartFaces)
-            for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
+            for (int nid : sf.faceKey) if (nid > 0) interfaceNodeIds.insert(nid);   // 정본 열쇠의 0 칸은 절점이 아니다
         for (const auto& sf : shellInterPartFaces)
             for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
         // 2차 솔리드의 붙은 면 — 그 면의 중간절점도 사이 절점이다(코너와 같이 PID 마다 나눈다)

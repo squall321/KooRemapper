@@ -19,6 +19,9 @@
   F-6 ★extract-surface --face all — 셸 수 = 겉면 수
   F-7 ★assemble extract_surface(face all) — 셸 수 = 겉면 수
   F-8 10 절점 사면체 boundary 면 전체 — 삼각 2차 면의 중간절점(D1)을 같은 열쇠로 찾는다
+  F-9 ★disconnect 쐐기 + 사면체(사용자 결정 F1 (나)) — 쐐기 번호 둘(`1 2 3 3 6 7 8 8` · `2 3 1 1 7 8 6 6`) × czm · mefem · full 모두 맞닿은 면 1 · 새 절점 3
+  F-10 disconnect 접힌 모서리만 나눈 두 쐐기 — 선은 사이 면이 아니다(rc 1 · 예전엔 넓이 0 의 접착 요소 · rc 0)
+  F-11 disconnect 쐐기 + 사면체 + 삼각 셸(N4 = 0) — 정본 열쇠의 0 칸을 사이 절점으로 세지 않는다
   시작 판(021bcf51)에서 빨강 — 시험 끝에 센다.
 
 usage: test_surface_face_key.py <KooRemapper 바이너리>
@@ -215,6 +218,62 @@ def main():
                 for blk in blocks(os.path.join(d, "x.k")).get("*ELEMENT_SHELL", []):
                     shells += sum(1 for r in blk if len(r) >= 16 and r[8:16].strip() == "50")
             check("F-7 %s assemble extract_surface(face all) — 셸 %d = 겉면 %d" % (kind, shells, nf), rc == 0 and shells == nf, (rc, con[-300:]))
+        # F-9 disconnect — 쐐기(파트 1) + 사면체(파트 2)가 삼각 면 1-2-3 을 나눔. 쐐기 번호 둘(겹친 꼭짓점이 가장 큰 번호 · 아닌 번호) × czm · mefem · full
+        print("[disconnect] 쐐기 + 사면체")
+        for wtag, wedge in (("a", WEDGE(1, 2, 3, 6, 7, 8)), ("b", WEDGE(2, 3, 1, 7, 8, 6))):
+            d = os.path.join(root, "disc_" + wtag)
+            os.makedirs(d)
+            L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *P[n]) for n in (1, 2, 3, 5, 6, 7, 8)] + ["*ELEMENT_SOLID"]
+            L.append("%8d%8d" % (1, 1) + "".join("%8d" % n for n in wedge))
+            L.append("%8d%8d" % (2, 2) + "".join("%8d" % n for n in TET(1, 3, 2, 5)))
+            L += ["*PART", "w", f10(1, 1, 1), "*PART", "t", f10(2, 1, 1), "*SECTION_SOLID", f10(1, 1), "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"),
+                  "*END", ""]
+            open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+            for mode in ("czm", "mefem", "full"):
+                open(os.path.join(d, mode + ".yaml"), "w").write("base_model: m.k\noutput: o_%s\noperations:\n  - type: disconnect\n    mode: %s\n"
+                                                                 "    target_pid: 0\n" % (mode, mode))
+                rc, con = run(binary, d, "assemble", mode + ".yaml")
+                if mode == "full":
+                    ok = rc == 0 and "Disconnect (full): 2 elements, 3 new nodes" in con
+                else:
+                    ok = rc == 0 and ("Disconnect (%s): 1 interface faces, 3 new nodes" % mode) in con
+                if ok and mode == "czm":   # 접착 요소의 아랫면 절점 = 맞닿은 면 1 2 3
+                    rows = [r for b in blocks(os.path.join(d, "o_czm.k")).get("*ELEMENT_SOLID", []) for r in b if r[8:16].strip() == "3"]
+                    ok = len(rows) == 1 and {int(rows[0][16 + 8 * k:24 + 8 * k]) for k in range(4)} == {1, 2, 3}
+                check("F-9 disconnect %s 쐐기 %s + 사면체 — 맞닿은 삼각 면 1 개 · 새 절점 3%s" % (mode, " ".join(map(str, wedge)), " · 접착 요소 아랫면 1 2 3" if mode == "czm" else ""),
+                      ok, (rc, con[-300:]))
+        # F-11 쐐기 + 사면체 + 다른 파트의 삼각 셸 둘(N4 = 0) — 정본 열쇠의 0 칸을 사이 절점으로 세지 않는다(세면 절점 0 의 사본이 생긴다)
+        d = os.path.join(root, "disc_tria0")
+        os.makedirs(d)
+        P.update({41: (5, 5, 0), 42: (6, 5, 0), 43: (5, 6, 0), 44: (8, 5, 0), 45: (9, 5, 0), 46: (8, 6, 0)})
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *P[n]) for n in (1, 2, 3, 5, 6, 7, 8, 41, 42, 43, 44, 45, 46)] + ["*ELEMENT_SOLID"]
+        L.append("%8d%8d" % (1, 1) + "".join("%8d" % n for n in WEDGE(2, 3, 1, 7, 8, 6)))
+        L.append("%8d%8d" % (2, 2) + "".join("%8d" % n for n in TET(1, 3, 2, 5)))
+        L += ["*ELEMENT_SHELL", "%8d%8d%8d%8d%8d%8d" % (3, 3, 41, 42, 43, 0), "%8d%8d%8d%8d%8d%8d" % (4, 4, 44, 45, 46, 0)]
+        L += ["*PART", "w", f10(1, 1, 1), "*PART", "t", f10(2, 1, 1), "*PART", "s3", f10(3, 2, 1), "*PART", "s4", f10(4, 2, 1),
+              "*SECTION_SOLID", f10(1, 1), "*SECTION_SHELL", f10(2, 2), f10("1.0", "1.0", "1.0", "1.0"),
+              "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"), "*END", ""]
+        open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+        open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: disconnect\n    mode: czm\n    target_pid: 0\n")
+        rc, con = run(binary, d, "assemble", "c.yaml")
+        check("F-11 disconnect czm 쐐기 + 사면체 + 삼각 셸(N4 = 0) 둘 — 새 절점 3(열쇠의 0 칸은 절점이 아니다)",
+              rc == 0 and "Disconnect (czm): 1 interface faces, 3 new nodes" in con, (rc, con[-300:]))
+        # F-10 접힌 모서리(3-8)만 나눈 두 쐐기 — 선은 면이 아니다(예전엔 넓이 0 의 접착 요소를 지었다 · rc 0)
+        P.update({31: (-1, 1.5, 0), 32: (-1, 0.5, 0), 36: (-1, 1.5, 1), 37: (-1, 0.5, 1)})
+        d = os.path.join(root, "disc_edge")
+        os.makedirs(d)
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *P[n]) for n in (1, 2, 3, 6, 7, 8, 31, 32, 36, 37)] + ["*ELEMENT_SOLID"]
+        L.append("%8d%8d" % (1, 1) + "".join("%8d" % n for n in WEDGE(1, 2, 3, 6, 7, 8)))
+        L.append("%8d%8d" % (2, 2) + "".join("%8d" % n for n in WEDGE(31, 32, 3, 36, 37, 8)))
+        L += ["*PART", "w1", f10(1, 1, 1), "*PART", "w2", f10(2, 1, 1), "*SECTION_SOLID", f10(1, 1), "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"),
+              "*END", ""]
+        open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+        for mode in ("czm", "mefem"):
+            open(os.path.join(d, mode + ".yaml"), "w").write("base_model: m.k\noutput: o_%s\noperations:\n  - type: disconnect\n    mode: %s\n"
+                                                             "    target_pid: 0\n" % (mode, mode))
+            rc, con = run(binary, d, "assemble", mode + ".yaml")
+            check("F-10 disconnect %s 접힌 모서리만 나눈 두 쐐기 — 「no inter-part faces found」 rc 1(선을 사이 면으로 보지 않는다)" % mode,
+                  rc == 1 and "no inter-part faces found" in con and not os.path.exists(os.path.join(d, "o_%s.k" % mode)), (rc, con[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

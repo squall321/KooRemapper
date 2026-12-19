@@ -419,7 +419,10 @@ operations:
           "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키",
           "★사본은 원 절점의 세트 · IV · SPC 를 받는다(2026-12-19 · 사용자 결정 A1) — full · czm · mefem 의 절점 사본은 원 절점 하나를 부모로 K23 규칙 —",
           "  원 절점이 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE 는 원 절점 값 그대로 · *BOUNDARY_SPC_NODE 는 원 절점의 자유도로 줄을 더한다",
-          "  (*LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · GENERATE 는 그대로 + [WARN]). 전엔 사본이 세트 · 절점 줄에 없었다(rc 0)"])
+          "  (*LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · GENERATE 는 그대로 + [WARN]). 전엔 사본이 세트 · 절점 줄에 없었다(rc 0)",
+          "★사이 면 찾기(2026-12-19 · 사용자 결정 F1 (나)) — czm · mefem 의 면 열쇠는 정본 topo::faceKey 다. 쐐기 + 사면체의 맞닿은 삼각 면을 쐐기 번호 차례와",
+          "  상관없이 찾는다(전엔 쐐기 `2 3 1 1 7 8 6 6` 이면 「no inter-part faces found」 rc 1). 쐐기의 접힌 면(선)은 사이 면이 아니다 — 접힌 모서리만",
+          "  나눈 두 파트는 이제 「no inter-part faces found」(전엔 넓이 0 의 접착 요소 · rc 0)"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k
