@@ -5772,7 +5772,8 @@ KooRemapper modelmeta <config.yaml>
 > - 맨 위 — `format` "hwax-modeling-recipe" · `version` 1 · `deck_sha256`(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈: sha256(JSON `{"includes":
 >   [{"relpath", "sha256"} — 읽는 차례], "main": {"name", "sha256"}}` · 키 차례 · 빈칸 없음 · UTF-8 그대로) · relpath 는 주 덱 폴더 기준 · 닫힘을 다
 >   못 읽었으면 null) · `deck`(`from` "own_deck" · `always_null` {} · `unresolved[]` — PID 로 나누지 못한 접촉 면 · 연결 카드 `{what: contact |
->   connection, keyword, id(접촉), side(접촉), why}`) · `parts[]` · `source` `{deck_by: "dynaforge@<판>"}`.
+>   connection, keyword, id(접촉), side(접촉), why}`) · `parts[]` · `source` `{deck_by: "dynaforge@<판>+<빌드 커밋>"}`(빌드 커밋은 지은 git HEAD 앞 12자 · 모르면 `unknown` — 판 글자만으로는 어느 빌드가
+>   지은 레시피인지 못 가른다 · 검토 Q8 · 꼴은 임시).
 > - `parts[]` — PID 오름차순 `{pid, title, deck}`(맨 위 칸은 셋 — role 은 StepForge 가 쓴다). `deck` 은 `secid` · `section`(섹션 키워드 족의 소문자 —
 >   shell · solid · tshell · beam · discrete · seatbelt · sph · 그 밖 other) · `t_mm`(셸 섹션 T1 — T2 ~ T4 의 0 · 빈 칸은 T1 · 덱 단위 그대로) · `mid` ·
 >   `mat`(재질 키워드를 적힌 그대로 `*` · `_TITLE` 만 뗀 것) · `contacts[]` `{id(`_ID` 의 CID · 없으면 덱에서 읽은 차례 1-기반), type(`*CONTACT_` 뒤 형

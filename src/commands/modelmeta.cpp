@@ -1338,7 +1338,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         const auto half = KooRemapper::recipe::build(rawLines, mesh, KooRemapper::ModelAssembler::sectionDefinitionLines(rawLines));
         // 칸 이름 modeling_recipe — 사용자 결정 12-19 검토 Q7(계약 §3 hwax-modeling-recipe 와 맞고 분석 레시피와 가른다)
         rf << "  \"modeling_recipe\": "
-           << KooRemapper::recipe::toJson(half, fp, std::string("dynaforge@") + KooRemapper::kVersion,
+           << KooRemapper::recipe::toJson(half, fp, std::string("dynaforge@") + KooRemapper::kVersion + "+" + KooRemapper::buildCommit(),
                                           [](const std::string& t) { return "\"" + mm_jsonEsc(t) + "\""; })
            << "}\n";
     }

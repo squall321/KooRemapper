@@ -281,10 +281,18 @@ set(COMMAND_SOURCES
     src/battery/BatteryIdShift.cpp
 )
 
+# 빌드 커밋 헤더 — 짓기마다 git HEAD 를 읽어 바뀌었을 때만 쓴다(레시피 source.deck_by · 사용자 결정 12-19 RB 검토 Q8)
+add_custom_target(kooremapper_build_commit
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/generated/BuildCommit.h
+            -P ${CMAKE_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/generated/BuildCommit.h
+    VERBATIM)
+
 # Main executable
-add_executable(KooRemapper src/main.cpp ${COMMAND_SOURCES})
-target_include_directories(KooRemapper PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_executable(KooRemapper src/main.cpp src/cli/BuildInfo.cpp ${COMMAND_SOURCES})
+target_include_directories(KooRemapper PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(KooRemapper PRIVATE kooremapper_lib)
+add_dependencies(KooRemapper kooremapper_build_commit)
 if(MSVC)
     target_compile_definitions(KooRemapper PRIVATE _USE_MATH_DEFINES)
 endif()

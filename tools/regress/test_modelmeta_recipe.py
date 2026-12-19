@@ -19,6 +19,7 @@ usage: test_modelmeta_recipe.py <KooRemapper 바이너리>
 """
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -85,6 +86,9 @@ def main(binary):
         check("R-1 rc 0 · modeling_recipe 칸 · format hwax-modeling-recipe v1", rc == 0 and r.get("format") == "hwax-modeling-recipe" and r.get("version") == 1, out[-300:])
         check("R-1 deck 묶음 — from own_deck · always_null {} · unresolved []", r.get("deck") == {"from": "own_deck", "always_null": {}, "unresolved": []}, r.get("deck"))
         check("R-1 deck_sha256 = 닫힘 지문(인클루드 없음)", r.get("deck_sha256") == fingerprint("deck.k", sha(os.path.join(d, "deck.k")), []), r.get("deck_sha256"))
+        # source.deck_by — 판 글자에 빌드 커밋(git HEAD 앞 12자 · 모르면 unknown — 사용자 결정 12-19 RB 검토 Q8 · 꼴은 임시)
+        check("R-1 source.deck_by = dynaforge@<판>+<빌드 커밋 12자>", re.fullmatch(r"dynaforge@\d+\.\d+\.\d+\+([0-9a-f]{12}|unknown)",
+                                                                              str((r.get("source") or {}).get("deck_by"))) is not None, r.get("source"))
         # 덱 카드(이 시험의 읽기) — *PART 짝 · 섹션 키워드 · 셸 T1
         lines = open(os.path.join(d, "deck.k"), encoding="utf-8").read().split("\n")
         partc, secw, secT, kw, data = {}, {}, {}, None, []
