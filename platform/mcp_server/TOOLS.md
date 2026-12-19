@@ -24,13 +24,18 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `list_sessions` | limit?, offset? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) |
 | `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
 | `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
+| `derive_session_from_carryover` | session_id, bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?, shared_nodes? | POST /sessions/{id}/derive(JSON) | 이월 묶음(세션 파일 id 로 — 서버 안 복사)으로 앞 세션에서 새 세션을 짓고 적용 잡을 건다 — 주인 · 보이기 · 과제는 앞 세션 · 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 그 세션(created false) · 잡이 끝나면 산출 덱이 입력 덱(인클루드 덱은 적용 뒤 펼침 잡이 펼친 한 파일) · 서비스 계정은 StepForge 에 묶인 앞 세션만 · 판 1 계획 + 인클루드 덱은 deck_include |
+| `deck_variants` | session_id, model, variables, candidates, bases? | POST /sessions/{id}/variants | 설계 변수 후보 N 개 → 덱 N 개 잡(번호 그대로) — 변수 · 후보는 variants/_in/<본문 지문>/ 에 generated · 후보 덱은 variants/<일괄 열쇠>/<값 지문>.k(종류 variant · 같은 지문은 다시 안 지음) · 후보 하나라도 거절이면 잡 failed 지만 지은 덱은 남는다 · 덱 크기 × 후보 수 20 GB 상한 |
+| `promote_variant` | session_id, file_id, name? | POST /sessions/{id}/variants/{file_id}/promote | 후보 덱 하나를 자식 세션으로 — 주인 · 보이기 · 과제 · 단계는 기준 세션 · 후보 덱이 입력 덱 · derived_from = 기준 세션 · 값 지문 · 같은 일괄 열쇠 · 같은 값 지문(같은 덱)이면 처음 자식 세션(created false) · 연결 CAD 도 물려받는다 |
+| `variant_candidates` | session_id, file_id, cursor? | GET /sessions/{id}/files/{file_id}/variant-candidates | 덱의 변수 후보(셸 두께 · 접촉 마찰(묶음 TIED 는 빼고) · 재질 · 파트 옮김 · 질량 더하기) 20 줄 쪽 — 계약 꼴 변수의 앞 칸 {name, kind, target, param, unit, baseline, title} · 업로드 메타에서 |
+| `session_lineage` | session_id, view?, cursor? | GET /sessions/{id}/lineage | 이월 파생 세션의 계보(앞 세션 · 파생 수 · 계보의 머리 · 적용 잡) — view summary(적용 요약 1,500 자 안 · 거절 낱말 접기) · refusals(거절 줄 20 · 한 줄 120 자) · children(이 세션의 파생 20) |
 | `update_session` | session_id, name?, description?, task_key?, dev_rev?, visibility? | PATCH /sessions/{id} | 세션 이름/설명 수정 · 허브 과제(과제명 · 과제코드 · 별칭 → 판 확정과 같은 규칙으로 풀고 못 풀면 거절) · 개발 단계(dev_rev 꼴) — 자동 파이프라인이 읽는다(빈 글은 지움) · 공개 범위(visibility) |
 | `delete_session` | session_id | DELETE /sessions/{id} | 세션 + 전체 파일 삭제 |
 
 ## 파일
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `upload_kfile` | session_id, filename, content, base64_encoded? | POST /sessions/{id}/files | 내용(텍스트/base64)으로 업로드 |
+| `upload_kfile` | session_id, filename, content, base64_encoded? | POST /sessions/{id}/files | 내용(텍스트/base64)으로 업로드 · 이름이 carryover/ 로 시작하면 종류 carryover(이월 묶음 — 입력 덱이 아니다) |
 | `upload_local_path` | session_id, path, filename? | POST /sessions/{id}/files | 로컬 디스크 파일 업로드(대형 메쉬, 같은 머신) |
 | `list_session_files` | session_id | GET /sessions/{id}/files | 파일 목록 + meta(노드/요소/bbox/*INCLUDE — `includes` 는 덱이 읽는 인클루드 이름, `includes_source` 는 그 출처: modelmeta = 바이너리의 인클루드 닫힘 · scan = 옛 바이너리 · 실패 때 앞 8 MB 훑기) |
 | `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
@@ -75,7 +80,7 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `report_query` | report_id, part_id?·category?·angle_name?·near_roll/pitch+angle_tol_deg?(yaw 무시)·metric?·min/max_value?·sort·limit | GET /reports/{id}/query | 리포트 내부 fact 드릴다운(부품×각도×물리량×값, 서버 필터) |
 | `report_blocks` | report_id | GET /reports/{id}/blocks | 임베드 블록 **전수** 목록 — 이름·형태·크기·`read_by_parser`(정규화가 아직 해석 안 하는 것도 다 보인다) |
 | `report_block` | report_id, name, path?·limit?·max_bytes? | GET /reports/{id}/blocks/{name} | 블록 하나(또는 `a.b.0.c` 하위) — 무엇이든 끝까지 되짚는다. 크면 잘라서 **잘랐다고 말한다** |
-| `report_hotspots` | report_id, criterion?·part_id?·top·order·case_key? | GET /reports/{id}/hotspots | ★핫스팟 군집(deep · sphere) — **어디가 뜨거운가**. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지). sphere 는 각도마다 + `envelope`(파트 × 기준마다 전 각도 최강) · `case_key` 로 한 각도. 정렬은 **절대값** |
+| `report_hotspots` | report_id, criterion?·part_id?·top·order·case_key?·view? | GET /reports/{id}/hotspots | ★핫스팟 군집(deep · sphere) — **어디가 뜨거운가**. 중심·반경·요소수·피크시각(deep 은 부피·피크요소까지). sphere 는 각도마다 + `envelope`(파트 × 기준마다 전 각도 최강) · `case_key` 로 한 각도. 정렬은 **절대값**. `view="contract"` 는 같은 군집을 양 하나(von_mises 먼저 · criterion 이면 그 양 · quantity · quantities)로 이월 계약 꼴(deck · pid · elem · xyz_mm · frame · quantity · value · unit · time_ms · run · reason)로 |
 | `report_contact_profile` | report_id, metric?(pf·ti·tw)·top·case_key?·axis_top | GET /reports/{id}/contact_profile | ★파트쌍 × 각도(위치) 접촉 스칼라(sphere · impact) — 쌍마다 최대와 그 각도 · 가장 센 각도 상위 · `case_key` 면 그 각도의 엣지(접촉 그래프). **전 각도**가 실린다. None = 접촉 없음(0 이 아니다) |
 | `report_behavior_clusters` | report_id | GET /reports/{id}/clusters | 거동 아키타입 군집(impact). `degenerate`(선언≠사용)·`is_mock` 를 숨기지 않는다 |
 | `report_analytics` | report_id, block? | GET /reports/{id}/analytics | 큰 분석 블록 요약(doe_analysis·deep_analytics·insights·physics…). 생성기 `summary` **그대로** |
@@ -227,16 +232,17 @@ file.uploaded(입력 파일) · job.finished(잡) · report.ingested(리포트) 
 ## 자동 파이프라인 (포털 계약 v1.1 — 서비스 신원이 부른다)
 
 실패는 isError true 와 본문 `{error, detail(, missing)}` JSON, 성공에는 error 칸이 없다. 게이트웨이 서비스 계정(`KOORM_AUTO_SERVICE_EMAILS`)은
-auto_* 에서만 모든 세션 · 실행을 본다.
+auto_* 에서 모든 세션 · 실행을 보고, 그 밖에는 StepForge 에 묶인 세션(linked_cad.project_id 가 있는)의 파일 목록 · 파일 하나 · inspect · 내려받기와
+StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 주인 · 보이기는 앞 세션 그대로)과 그 범위의 계보 읽기만 넓어진다(사용자 결정 12-19 · 검토 D2 · D9 — 쓰기는 파생 하나뿐).
 
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready |
+| `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready · ready.final(이월 파생 초안이면 false) · lineage(파생 세션만) |
 | `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
 | `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
 | `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false — subject · profile · campaign_id 가 달라도 처음 낸 실행 그대로, 판정 캠페인을 바꾸려면 새 idem_key) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 · stcx 권한 관문(`plat:smarttwin` · `KOORM_STCX_REQUIRE_PLAT`) 밖이다 — 제출 계정(서비스 신원) 명의로 내며 켜져 있어도 막지 않는다(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
 | `auto_status` | run_ref | GET /auto/runs/{run_ref}/status | 다섯 낱말(queued · running · done · failed · cancelled) · 부를 때 사슬을 민다 |
-| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · artifacts 결과 폴더 · report_id |
+| `auto_result` | run_ref | GET /auto/runs/{run_ref}/result | 결과 봉투 — verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 pass · fail · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source · metrics(기준마다 값 · limit · limit_source · verdict + 최대 응력 · 최대 가속도는 단위계를 알 때만 · 각도 수) · kpis(같은 기준의 계약 꼴 — <축>_part<N> · criterion {op: "<", value} · where · 못 잰 기준은 null + reason) · artifacts 결과 폴더 · report_id |
 | `auto_cancel` | run_ref | POST /auto/runs/{run_ref}/cancel | stcx 에 내기 전만 취소 |
 
 ## 시스템 / 신원
@@ -260,7 +266,7 @@ auto_* 에서만 모든 세션 · 실행을 본다.
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 135개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 140개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

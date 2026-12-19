@@ -1167,3 +1167,93 @@ async def test_one_run_that_cannot_advance_does_not_take_the_whole_list_down(db,
             assert "advance_error" not in rows[first["run_ref"]] and rows[first["run_ref"]]["state"] == "running"
     finally:
         await _cleanup([u])
+
+
+async def test_kpis_carry_the_contract_shape_beside_the_unchanged_metrics(db, ready):
+    """auto_result 의 kpis — 포털 이월 계약 §7 꼴(사용자 결정 12-12 DF-RL 5 「이름 axis_partN · criterion {op: "<", value} — 지금 판정 경계
+    그대로 · metrics 목록은 그대로」). 무리 이름 · 못 잰 기준 줄은 forks D2 (가)(사용자 확인 전) — 이름은 늘 [a-z0-9_]{1,40}."""
+    import re as _re
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 300.0, "peak_plastic_strain": 0.01}, "2": {"peak_stress": 90.0}},
+                 {"1": {"peak_stress": 812.5, "peak_plastic_strain": 0.02}, "2": {"peak_stress": 120.0}}]
+        long_key = "Back-Cover " + "x" * 40
+        cid = await _campaign(db, u, [
+            {"part_id": 1, "metric_axis": "von_mises", "criterion_value": 800.0, "unit": "MPa"},
+            {"part_id": 1, "metric_axis": "von_mises", "criterion_value": 900.0, "unit": "MPa", "failure_mode": "항복"},
+            {"group_key": "all", "metric_axis": "effective_plastic_strain", "criterion_value": 0.05, "unit": ""},
+            {"group_key": "Back-Cover", "metric_axis": "von_mises", "criterion_value": 120.0, "unit": "MPa"},
+            {"group_key": long_key, "metric_axis": "von_mises", "criterion_value": 500.0, "unit": "MPa"},
+            {"group_key": "ghost", "metric_axis": "von_mises", "criterion_value": 1.0, "unit": "MPa"}],
+            groups=[{"group_key": "Back-Cover", "label": "뒤", "part_ids": [2], "part_key": None},
+                    {"group_key": long_key, "label": "긴", "part_ids": [1, 2], "part_key": None}])
+        cids.append(cid)
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases)
+        k = env["kpis"]
+        assert set(k) == {"von_mises_part1", "von_mises_part1_2", "effective_plastic_strain_all", "von_mises_back_cover",
+                          "von_mises_group2", "von_mises_ghost"}, sorted(k)
+        assert all(_re.fullmatch(r"[a-z0-9_]{1,40}", n) for n in k), sorted(k)
+        assert k["von_mises_part1"] == {"value": 812.5, "unit": "MPa", "criterion": {"op": "<", "value": 800.0}, "verdict": "fail",
+                                        "where": {"pid": 1, "run": "Run_1"}}
+        assert k["von_mises_part1_2"]["verdict"] == "pass" and k["von_mises_part1_2"]["criterion"]["value"] == 900.0
+        assert (k["effective_plastic_strain_all"]["value"], k["effective_plastic_strain_all"]["verdict"],
+                k["effective_plastic_strain_all"]["unit"]) == (0.02, "pass", "-")
+        # 같으면 fail(지금 판정 경계 그대로 — op "<")
+        assert k["von_mises_back_cover"] == {"value": 120.0, "unit": "MPa", "criterion": {"op": "<", "value": 120.0},
+                                             "verdict": "fail", "where": {"pid": 2, "run": "Run_1"}}
+        assert k["von_mises_group2"]["value"] == 812.5 and k["von_mises_group2"]["where"] == {"pid": 1, "run": "Run_1"}
+        g = k["von_mises_ghost"]
+        assert g["value"] is None and g["verdict"] == "unknown" and "ghost" in g["reason"] and "where" not in g
+        # metrics 목록은 그대로(쌍점 이름 · 못 잰 기준은 notes 에만)
+        names = [x["name"] for x in env["metrics"] if x.get("limit") is not None]
+        assert "von_mises:part1" in names and "von_mises:Back-Cover" in names and not any("ghost" in n for n in names)
+        assert env["verdict"] == "fail"
+        # 캠페인 없이 낸 실행 — kpis 는 빈 객체
+        _, run2 = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        env2 = await _finish(db, u, run2, cases=cases)
+        assert env2["kpis"] == {} and env2["verdict"] == "unknown"
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)
+
+
+async def test_kpi_names_do_not_let_a_group_take_a_part_name_and_unmeasured_units_are_null_rows(db, ready):
+    """무리 키가 part<N> 꼴이면 group<차례>(검토 D10 — 파트 1 이 _2 로 밀리던 것) · 다른 무리가 같은 이름으로 줄면 group<차례>(K1) · 단위계를 몰라
+    못 잰 응력 기준도 value null · reason 줄(K2)."""
+    u = await _user(db)
+    cids = []
+    try:
+        ready(u)
+        s = await _source(db, u)
+        cases = [{"1": {"peak_stress": 300.0, "peak_plastic_strain": 0.01}, "2": {"peak_stress": 90.0, "peak_plastic_strain": 0.02}}]
+        groups = [{"group_key": "part1", "label": "무리 part1", "part_ids": [2], "part_key": None},
+                  {"group_key": "Back-Cover", "label": "뒤", "part_ids": [2], "part_key": None},
+                  {"group_key": "back cover", "label": "뒤 2", "part_ids": [1], "part_key": None}]
+        cid = await _campaign(db, u, [
+            {"group_key": "part1", "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+            {"part_id": 1, "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+            {"group_key": "Back-Cover", "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+            {"group_key": "back cover", "metric_axis": "effective_plastic_strain", "criterion_value": 0.5, "unit": ""},
+            {"part_id": 1, "metric_axis": "von_mises", "criterion_value": 100.0, "unit": "MPa"}], groups=groups)
+        cids.append(cid)
+        _, run = await _submit(db, u, s, uuid.uuid4().hex * 2)
+        await db.execute(update(AutoRun).where(AutoRun.run_ref == run.run_ref).values(campaign_id=cid))
+        await db.commit()
+        await db.refresh(run)
+        env = await _finish(db, u, run, cases=cases, unit_system={"id": "ton-mm-ms", "detected": True})
+        k = env["kpis"]
+        assert set(k) == {"effective_plastic_strain_group1", "effective_plastic_strain_part1", "effective_plastic_strain_back_cover",
+                          "effective_plastic_strain_group3", "von_mises_part1"}, sorted(k)
+        assert k["effective_plastic_strain_part1"]["where"]["pid"] == 1 and k["effective_plastic_strain_group1"]["where"]["pid"] == 2
+        vm = k["von_mises_part1"]
+        assert vm["value"] is None and vm["verdict"] == "unknown" and "MPa" in vm["reason"] and vm["criterion"] == {"op": "<", "value": 100.0}
+    finally:
+        await _cleanup([u])
+        await _drop_campaigns(cids)

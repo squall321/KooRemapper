@@ -7,45 +7,108 @@
       "key": "deck_ops",
       "title": "덱 올리기 → 오퍼레이션",
       "purpose": "K파일 덱을 세션에 올리고 오퍼레이션(매핑 · 메시 고치기 · 접촉 · 재질 · 모델 만들기 등)을 돌려 산출 덱을 받습니다.",
-      "steps": ["list_sessions", "create_session", "upload_kfile", "session_includes", "list_operations", "describe_operation", "run_operation", "get_job", "get_job_outputs", "download_result"],
+      "steps": [
+        "list_sessions",
+        "create_session",
+        "upload_kfile",
+        "session_includes",
+        "list_operations",
+        "describe_operation",
+        "run_operation",
+        "get_job",
+        "get_job_outputs",
+        "download_result"
+      ],
       "entry_tool": "list_sessions",
-      "writes": ["create_session", "upload_kfile", "run_operation"],
+      "writes": [
+        "create_session",
+        "upload_kfile",
+        "run_operation"
+      ],
       "note": "큰 덱은 upload_kfile 대신 upload_local_path(같은 머신). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — run_operation 전에 session_includes."
     },
     {
       "key": "report_review",
       "title": "리포트 보기",
       "purpose": "전각도 낙하 · 전위치 부분충격 · 단일 해석 리포트를 찾아 최악 케이스 · 파트 위험 · 방향 · 소견을 판독합니다.",
-      "steps": ["find_reports", "report_summary", "report_worst_cases", "report_part_risk", "report_directional", "report_findings", "report_image"],
+      "steps": [
+        "find_reports",
+        "report_summary",
+        "report_worst_cases",
+        "report_part_risk",
+        "report_directional",
+        "report_findings",
+        "report_image"
+      ],
       "entry_tool": "find_reports",
-      "writes": ["ingest_report"],
+      "writes": [
+        "ingest_report"
+      ],
       "note": "새 리포트 HTML 을 들일 때만 ingest_report. 같은 그룹이 공유한 세션의 리포트도 찾아집니다(읽기만)."
     },
     {
       "key": "deck_view",
-      "title": "3D — 덱 모양 보기",
-      "purpose": "덱의 겉모습 · 단면 · 적층 구조를 그림으로 봅니다(사람이 돌려 보는 3D 는 콘솔 뷰어).",
-      "steps": ["list_sessions", "list_session_files", "inspect_file", "mesh_surface_figure", "mesh_section_figure", "mesh_stack_diagram"],
+      "title": "3D · 단면 — 덱 모양 보기 · 두 덱 비교",
+      "purpose": "덱의 겉모습 · 단면 · 적층 구조를 그림으로 보고, 두 과제의 덱을 한 평면으로 잘라 층 · 두께 · 재질 차를 봅니다(사람이 돌려 보는 3D 는 콘솔 뷰어).",
+      "steps": [
+        "list_sessions",
+        "get_session",
+        "list_session_files",
+        "inspect_file",
+        "import_session_files",
+        "mesh_surface_figure",
+        "mesh_section_figure",
+        "mesh_stack_diagram"
+      ],
       "entry_tool": "list_session_files",
-      "writes": ["mesh_surface_figure", "mesh_section_figure", "mesh_stack_diagram"],
-      "note": "그림 도구는 세션에 잡 · 산출 파일을 남깁니다. 콘솔 3D 뷰어 — /sessions/{session_id}/files/{file_id}/view(부품 찾기 → 그 부품 단면 넘겨 보기)."
+      "writes": [
+        "import_session_files",
+        "mesh_surface_figure",
+        "mesh_section_figure",
+        "mesh_stack_diagram"
+      ],
+      "note": "그림 도구는 세션에 잡 · 산출 파일을 남깁니다. mesh_section_figure 의 compare_file_id 는 같은 세션의 덱만 받습니다 — 다른 세션(같은 그룹 공유) 덱은 import_session_files 로 먼저 가져오십시오. 콘솔 3D 뷰어(/sessions/{session_id}/files/{file_id}/view)와 REST POST /section-compare 는 가져오지 않고 두 세션 덱을 바로 견줍니다."
     },
     {
-      "key": "section_compare",
-      "title": "단면 비교 — 다른 과제 두 덱",
-      "purpose": "두 과제의 덱을 한 평면으로 잘라 층 · 두께 · 재질 차를 봅니다.",
-      "steps": ["list_sessions", "get_session", "import_session_files", "mesh_section_figure"],
-      "entry_tool": "list_sessions",
-      "writes": ["import_session_files", "mesh_section_figure"],
-      "note": "mesh_section_figure 의 compare_file_id 는 같은 세션의 덱만 받습니다 — 다른 세션(같은 그룹 공유) 덱은 import_session_files 로 먼저 가져오십시오. 콘솔 뷰어와 REST POST /section-compare 는 가져오지 않고 두 세션 덱을 바로 견줍니다."
+      "key": "revision_follow",
+      "title": "CAD 개정 따라가기 · 설계 반복",
+      "purpose": "StepForge 의 CAD 개정 이월 계획으로 앞 모델에서 새 해석 모델(파생 세션)을 짓고 결과 요약 · 계보를 보며, 덱 변수 · 모프 기저 후보를 한꺼번에 지어 고른 후보를 모델(자식 세션)로 삼습니다.",
+      "steps": [
+        "list_sessions",
+        "get_session",
+        "list_session_files",
+        "derive_session_from_carryover",
+        "session_lineage",
+        "variant_candidates",
+        "deck_variants",
+        "get_job",
+        "get_job_outputs",
+        "promote_variant"
+      ],
+      "entry_tool": "session_lineage",
+      "writes": [
+        "derive_session_from_carryover",
+        "deck_variants",
+        "promote_variant"
+      ],
+      "note": "이월 묶음은 게이트웨이가 세션에 옮겨 둔 파일을 id 로 가리킵니다(바이트는 대화를 거치지 않습니다). 같은 열쇠 · 같은 일괄의 같은 값 지문이면 새로 짓지 않습니다. 파생 결과는 session_lineage(view=summary · refusals), 후보 덱은 파일 종류 variant 이고 고른 것만 promote_variant 로 모델이 됩니다."
     },
     {
       "key": "auto_pipeline",
       "title": "자동 파이프라인",
       "purpose": "허브 과제 · 개발 단계가 붙은 세션의 바뀐 덱을 정해진 프로파일로 검사하고 해석을 낸 뒤 결과를 받습니다.",
-      "steps": ["auto_profiles", "auto_changes", "auto_check", "auto_submit", "auto_status", "auto_result"],
+      "steps": [
+        "auto_profiles",
+        "auto_changes",
+        "auto_check",
+        "auto_submit",
+        "auto_status",
+        "auto_result"
+      ],
       "entry_tool": "auto_changes",
-      "writes": ["auto_submit"],
+      "writes": [
+        "auto_submit"
+      ],
       "note": "세션에 과제(task_key) · 단계(dev_rev)가 없으면 막힘으로 섭니다 — update_session 으로 두십시오. 운영 스위치가 꺼져 있으면 auto_submit 은 거절됩니다."
     }
   ]

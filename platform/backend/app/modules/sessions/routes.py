@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,8 @@ from app.models import User
 from app.modules.ontology import services as onto_svc
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
+    VariantPromote,
+    VariantsSubmit,
     FileImport,
     FileRead,
     PartRename,
@@ -258,6 +260,165 @@ async def rename_session_part(
                "environment": settings.environment}, message=msg)
 
 
+# ── 파생 · 계보(DF-RL1 · DF-RL7) ─────────────────────────────────────────
+def _derive_fail(e):
+    return fail(f"{e.error}: {e.detail}", status_code=e.status, data={"error": e.error, "detail": e.detail, **e.extra})
+
+
+@router.post(
+    "/sessions/{session_id}/derive",
+    dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
+)
+async def derive_session(
+    request: Request,
+    session_id: str,
+    plan: UploadFile | None = File(None, description="StepForge 이월 계획 plan.json(multipart 꼴)"),
+    files: list[UploadFile] | None = File(None, description="계획 files 표의 동반 파일(field_<PID>.bin · fragment_<PID>.k · section_<PID>.k) — 이름 그대로"),
+    linked_cad: str | None = Form(None, max_length=400, description='JSON 글 {"project_id", "revision"} — 비우면 계획의 cad.new.project_id'),
+    dev_rev: str | None = Form(None, min_length=1, max_length=8, description="개발 단계 — 비우면 앞 세션 것"),
+    name: str | None = Form(None, min_length=1, max_length=255, description="새 세션 이름 — 비우면 「앞 세션 이름 (plan_key)」"),
+    rebind: str | None = Form(None, pattern="^(refuse|geometric)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
+    rebind_tol: float | None = Form(None, gt=0, description="적용 옵션 — 그대로 넘긴다"),
+    shared_nodes: str | None = Form(None, pattern="^(refuse|follow)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """이월 계획 묶음으로 앞 세션에서 새 세션을 짓고 적용 잡을 건다(포털 이월 계약 v1.7 §5 단계 4 · 5 · 사용자 결정 12-12 DF-RL 1 · 6).
+
+    multipart 한 요청 — plan.json 과 동반 파일. 묶음은 새 세션의 `carryover/<plan_key>/`(종류 carryover — 입력 덱으로 세지 않는다)에 흘려
+    쓰고 계획의 files 표(sha256 · bytes)로 대조한다. 앞 세션 입력 파일에서 계획 deck.sha256 인 덱을 찾아 새 세션에 복사하고(종류 carryover)
+    그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다(인클루드 덱은 닫힘째 적용한 뒤 펼침 잡이
+    한 파일로 펼쳐 그 덱이 입력이 되고, 원래 닫힘 · 인클루드 줄이 남은 산출은 carryover). 주인 · 보이기 · task_key 는 앞 세션 것,
+    dev_rev 는 준 값 또는 앞 세션 것. 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 새로 짓지 않고 그 세션을 돌려준다(created false).
+    파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인, 서비스 계정은 StepForge 에 묶인 앞 세션만(검토 D2).
+
+    JSON 꼴(application/json · 사용자 결정 12-19 A3) — `{bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?,
+    shared_nodes?}` — 묶음이 이미 올라간 세션 파일(부른 사람이 읽을 수 있는 것)을 가리키면 서버 안에서 복사한다(MCP derive_session_from_carryover)."""
+    from pydantic import ValidationError
+
+    from app.modules.sessions import derive as D
+    from app.modules.sessions.schemas import DeriveRefs, LinkedCad
+    if plan is None:
+        if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "plan(multipart 파일) 또는 JSON 본문 {bundle_session_id, bundle_file_ids, …} 가 필요합니다")
+        try:
+            body = DeriveRefs.model_validate_json(await request.body())
+        except ValidationError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors(include_url=False, include_context=False))
+        if body.dev_rev is not None:
+            try:
+                parse_stage(body.dev_rev.strip())
+            except DataHubError as exc:
+                return fail(f"bad_dev_rev: {exc}", status_code=status.HTTP_400_BAD_REQUEST, data={"error": "bad_dev_rev"})
+        try:
+            got = await D.derive_from_refs(db, user, session_id, body)
+        except D.DeriveError as e:
+            return _derive_fail(e)
+        msg = (f"파생 세션 {got['session_id']} 을 지었습니다 — 적용 잡 {got['job_id']}" if got["created"]
+               else f"같은 열쇠의 파생 세션 {got['session_id']} 이 이미 있습니다(새로 짓지 않음)")
+        return ok(got, message=msg, status_code=201 if got["created"] else 200)
+    cad = None
+    if linked_cad is not None and linked_cad.strip():
+        try:
+            cad = LinkedCad.model_validate_json(linked_cad).model_dump()
+        except ValidationError as exc:
+            return fail(f"bad_linked_cad: linked_cad 는 JSON 글 {{\"project_id\", \"revision\"}} 입니다({exc.error_count()} 곳 틀림)",
+                        status_code=422, data={"error": "bad_linked_cad"})
+    if dev_rev is not None:
+        dev_rev = dev_rev.strip()
+        try:
+            parse_stage(dev_rev)
+        except DataHubError as exc:
+            return fail(f"bad_dev_rev: {exc}", status_code=status.HTTP_400_BAD_REQUEST, data={"error": "bad_dev_rev"})
+    parts = [D.Part(f.filename or "", f.size, f.file) for f in (files or [])]
+    try:
+        got = await D.derive(db, user, session_id, D.Part(plan.filename or D.PLAN_NAME, plan.size, plan.file), parts,
+                             linked_cad=cad, dev_rev=dev_rev, name=name,
+                             options={"rebind": rebind, "rebind_tol": rebind_tol, "shared_nodes": shared_nodes})
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    msg = (f"파생 세션 {got['session_id']} 을 지었습니다 — 적용 잡 {got['job_id']}" if got["created"]
+           else f"같은 열쇠의 파생 세션 {got['session_id']} 이 이미 있습니다(새로 짓지 않음)")
+    return ok(got, message=msg, status_code=201 if got["created"] else 200)
+
+
+@router.get("/sessions/{session_id}/lineage")
+async def session_lineage(
+    session_id: str,
+    view: str = Query("summary", pattern="^(summary|refusals|children)$",
+                      description="summary 계보 · 적용 요약(1,500 자 안) · refusals 거절 줄 쪽 · children 이 세션의 파생 쪽"),
+    cursor: str | None = Query(None, max_length=200, description="refusals · children 쪽 — 앞 응답의 next_cursor 그대로"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """세션의 계보 — 앞 세션(가까운 것부터 다섯) · 파생 수 · 계보의 머리 · 적용 잡 상태 · 적용 요약 또는 쪽 보기(DF-RL1 · DF-RL7)."""
+    from app.modules.sessions import derive as D
+    try:
+        return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
+# ── 일괄 덱(DF-RL4 · 5 플랫폼 몫 — 사용자 결정 12-19 E1 · E2 · E3) ──────────────────────
+@router.post("/sessions/{session_id}/variants")
+async def submit_variants(
+    session_id: str,
+    body: VariantsSubmit,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """일괄 덱 잡 하나를 건다 — 변수 · 후보를 세션의 variants/_in/<본문 sha256 앞 12>/ 에 generated 파일로 쓰고 deck_variants(output variants)를
+    낸다. 후보 덱은 variants/<일괄 열쇠 12>/<값 지문 12>.k(파일 종류 variant — 입력 덱으로 세지 않는다 · 같은 값 지문은 다시 짓지 않는다).
+    후보 하나라도 거절이면 잡은 실패(rc 1)지만 지은 덱은 남는다. 세션 주인만."""
+    from app.modules.jobs.schemas import JobRead
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        job = await V.submit(db, user, session_id, model=body.model, variables=body.variables, candidates=body.candidates, bases=body.bases)
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    return ok(JobRead.model_validate(job).model_dump(), message="일괄 덱 작업이 큐에 등록되었습니다.", status_code=201)
+
+
+@router.post("/sessions/{session_id}/variants/{file_id}/promote")
+async def promote_variant(
+    session_id: str,
+    file_id: int,
+    body: VariantPromote | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """일괄 후보 덱 하나를 자식 세션으로 올린다 — 주인 · 보이기 · task_key · dev_rev 는 기준 세션 것, 후보 덱이 입력 덱, derived_from 은 기준
+    세션 · 값 지문(plan_key 자리) · 연결 CAD 도 물려받는다. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false).
+    세션 주인만."""
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        got = await V.promote(db, user, session_id, file_id, name=body.name if body else None)
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    msg = f"후보를 세션 {got['session_id']} 으로 올렸습니다" if got["created"] else f"이미 올린 후보입니다 — 세션 {got['session_id']}"
+    return ok(got, message=msg, status_code=201 if got["created"] else 200)
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/variant-candidates")
+async def variant_candidates(
+    session_id: str,
+    file_id: int,
+    cursor: str | None = Query(None, max_length=200, description="다음 쪽 — 앞 응답의 next_cursor 그대로"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱의 변수 후보(셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기)를 20 줄 쪽으로 — 업로드 메타에서 읽는다(다시 재지 않는다)."""
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        return ok(await V.candidates(db, user, session_id, file_id, cursor))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
 @router.delete("/sessions/{session_id}")
 async def delete_session(
     session_id: str,
@@ -297,7 +458,10 @@ async def upload_files(
                 status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 f"{uf.filename}: 파일이 너무 큽니다 (최대 {settings.max_upload_mb}MB)",
             )
-        row = await svc.add_uploaded_file(db, s, filename=uf.filename or "file", raw=raw)
+        # 이월 묶음 자리(carryover/ — 게이트웨이 artifact_to_dynaforge_session 이 그 접두로 올린다)는 종류 carryover — 입력 덱으로 세지 않아
+        # 앞 세션의 deck_ready · 입력 지문이 그대로다(검토 결정 12-19 — 묶음 조각 .k 가 입력이 되어 deck_ready 가 false 로 바뀌었다)
+        kind = "carryover" if storage.safe_relpath(uf.filename or "file").startswith("carryover/") else "input"
+        row = await svc.add_uploaded_file(db, s, filename=uf.filename or "file", raw=raw, kind=kind)
         created.append(FileRead.model_validate(row).model_dump())
     # 인클루드가 빠져 있으면 **여기서** 귀띔한다 — 덱을 고쳐 쓰는 op 은 인클루드 안을 고치지 않아 그대로 성공하고,
     # 깨진 것은 산출물이라 LS-DYNA 에 넣고 나서야 드러난다. 막지는 않는다(순서가 달라 아직 안
@@ -386,7 +550,9 @@ async def list_files(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _require_viewable(db, user, session_id)
+    """파일 목록 — 보이는 세션, 또는 게이트웨이 서비스 계정이 읽는 StepForge 에 묶인 세션(사용자 결정 12-19 A2)."""
+    if await svc.get_listable_session(db, user, session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "세션을 찾을 수 없습니다.")
     files = await svc.list_files(db, session_id)
     return ok([FileRead.model_validate(f).model_dump() for f in files])
 
@@ -398,7 +564,7 @@ async def get_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     return ok(FileRead.model_validate(f).model_dump())
@@ -412,7 +578,7 @@ async def inspect_file(
     db: AsyncSession = Depends(get_db),
 ):
     """Cached metadata (nodes/elements/parts/bbox/*INCLUDE/keywords/modelmeta)."""
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     # sha256 은 파일 행의 것(덱 판을 가리는 지문 — 리스크 앱 RK-06 이 여기서 찾는다, 2026-11-17)
@@ -592,7 +758,7 @@ async def download_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    f = await svc.get_viewable_file(db, user, session_id, file_id)
+    f = await svc.get_readable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
     path = storage.abs_path(f.rel_path)

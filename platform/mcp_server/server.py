@@ -50,8 +50,9 @@ API = f"{API_BASE}/api/v1"
 # list_changed · roots)은 버려지는데 이 서버는 쓰지 않는다 — ctx 는 들어온 HTTP 요청의 머리(_forward_headers)만 읽는다. 응답은 SSE 그대로라
 # 같은 요청의 진행 알림은 간다. 시험 `tests/test_mcp_tools_contract.py` 의 stateless 절. 1.x 는 생성자에서, 2.x 는 기동(http_options)에서 켠다.
 STATELESS_HTTP = True
-# 요청 본문 상한 — 1.x 는 상한이 없었다. 2.x 기본(4 MiB)이면 덱을 본문에 싣는 upload_kfile 이 큰 덱에서 막힌다. 앞단 nginx 의
-# client_max_body_size(1g)와 같게 둔다 — 파일 하나의 실제 상한은 백엔드 KOORM_MAX_UPLOAD_MB(기본 512)가 건다.
+# 요청 본문 상한 — 1.x 는 상한이 없었다. 2.x 기본(4 MiB)이면 덱을 본문에 싣는 upload_kfile 이 큰 덱에서 막힌다. 1 GiB 로 둔다 — MCP 를
+# 거치는 바이트는 upload_kfile 의 파일 하나이고 그 실제 상한은 백엔드 KOORM_MAX_UPLOAD_MB(기본 512)가 건다. 앞단 nginx 는 이월 파생 묶음
+# (합 2 GB — REST multipart) 때문에 2200m 이다(사용자 결정 12-19) — MCP 파생은 파일 id 로 가리키므로 묶음 바이트가 여기를 지나지 않는다.
 MAX_REQUEST_BODY_BYTES = 1 << 30
 mcp = MCPServer("DynaForge") if SDK2 else MCPServer("DynaForge", stateless_http=STATELESS_HTTP)
 
@@ -146,6 +147,7 @@ _ADD_OUT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotent
 _SET = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)     # 덮어쓰기 — 같은 값이면 같다
 _SET_OUT = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True)
 _DELETE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+_ADD_IDEM = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # 새로 짓되 같은 열쇠면 같은 결과
 _REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)  # 덮되 부를 때마다 새 파일
 
 
@@ -310,6 +312,8 @@ _CORE_SESSION_FIELDS = {
     "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
+    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)}, "
+                    "아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
     "file_count": "파일 수 — 목록 · 상세에서만 채운다(만들기 · 고치기 응답은 null).",
@@ -320,13 +324,14 @@ _CORE_FILE_FIELDS = {
     "id": "세션 파일 id — inspect_file · download_result · save_result_to_path · delete_file 의 file_id.",
     "session_id": "세션 id.",
     "filename": "세션 안 파일 이름(하위 경로 포함 — 예 sub/part.k).",
-    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것).",
+    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것) · carryover(파생 세션의 이월 묶음 · 옛 덱 — 입력 덱으로 세지 않는다) · variant(일괄 덱 op 의 후보 덱 variants/<일괄 열쇠>/<값 지문>.k — 입력 덱으로 세지 않는다).",
     "origin_job_id": "만든 잡 id(올린 파일은 null).",
     "size_bytes": "크기(바이트).",
     "sha256": "내용 지문(16진 64자).",
     "meta": "업로드 때 잰 메타 — 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes(덱이 읽는 *INCLUDE 이름) · "
             "includes_source(그 출처 — modelmeta 바이너리의 인클루드 닫힘 · scan 앞 8 MB 훑기) · part_titles(앞 50개) · "
-            "keyword_counts · modelmeta(인클루드 닫힘 칸 include_closure 포함) 등, 덱이 아니면 {filename} 만, 재지 않은 파일은 null.",
+            "keyword_counts · modelmeta(인클루드 닫힘 칸 include_closure · 모델링 레시피 덱 반쪽 modeling_recipe — 바이너리가 낼 때 포함) 등, 덱이 아니면 {filename} 만, "
+            "재지 않은 파일은 null.",
     "created_at": "만든 시각(ISO 8601).",
 }
 _CORE_JOB_FIELDS = {
@@ -619,6 +624,197 @@ async def get_session(
     return await _get(ctx, f"/sessions/{_seg(session_id)}")
 
 
+DERIVE_REBIND = ("refuse", "geometric")          # 적용 옵션 rebind(백엔드 DeriveRefs · 카탈로그 apply_carryover_plan 과 같다)
+DERIVE_SHARED_NODES = ("refuse", "follow")       # 적용 옵션 shared_nodes
+DERIVE_FILE_IDS_MAX = 1000                       # 묶음 파일 id 수 상한(DeriveRefs.bundle_file_ids)
+DeriveSessionOut = _shape("DeriveSessionOut", {
+    "session_id": "파생 세션 id(같은 열쇠면 처음 지은 세션) — session_lineage · get_session 의 session_id.",
+    "job_id": "적용 잡 id(apply_carryover_plan) — get_job 으로 상태를 본다.",
+    "state": "계보 상태 — final(review 줄 없음) · draft(review 가 남음 — 사람 판정이 남았다).",
+    "plan_key": "계획 열쇠 — plan.json 바이트 sha256 앞 12 자.",
+    "created": "새로 지었으면 true, 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)의 세션을 돌려줬으면 false.",
+    "job_state": "적용 잡 상태 — queued · running · done · failed.",
+})
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def derive_session_from_carryover(
+    session_id: Annotated[str, Field(description="앞 세션 id — 계획을 지은 덱(계획 deck.sha256)이 입력 파일로 든 세션. 새 세션의 주인 · 보이기 · 과제는 이 세션 것이다.")],
+    bundle_session_id: Annotated[str, Field(description="이월 묶음(plan.json · field_<PID>.bin · fragment_<PID>.k · section_<PID>.k)이 올라간 세션 id — "
+                                                        "부른 사람이 읽을 수 있는 세션(게이트웨이가 옮겨 둔 자리 그대로).")],
+    bundle_file_ids: Annotated[list[int], Field(min_length=1, max_length=DERIVE_FILE_IDS_MAX,
+                                                description=f"묶음 파일 id 목록(1~{DERIVE_FILE_IDS_MAX}개) — list_session_files 의 id. 이름 마지막 조각이 "
+                                                            "plan.json 인 것 하나와 계획 files 표의 동반 파일 전부.")],
+    ctx: Context,
+    linked_cad: Annotated[dict | None, Field(description="새 세션의 연결 CAD {project_id, revision} — 비우면 계획의 새 판 과제(cad.new.project_id) · "
+                                                         "revision null.")] = None,
+    dev_rev: Annotated[str | None, Field(description=f"새 세션의 개발 단계 — {' · '.join(DEV_REV_CODES)}. 비우면 앞 세션 것.")] = None,
+    name: Annotated[str | None, Field(description="새 세션 이름(255 자까지) — 비우면 「앞 세션 이름 (plan_key)」.")] = None,
+    rebind: Annotated[Literal[DERIVE_REBIND] | None, Field(description="적용 옵션 다시 잇기 — refuse(바이너리 기본 · 바꿔 넣는 파트를 가리키는 "
+                                                                       "카드가 있으면 거절) · geometric(자리로 새 메시에 잇는다). 비우면 기본.")] = None,
+    rebind_tol: Annotated[float | None, Field(gt=0, description="적용 옵션 — geometric 의 두 기본 허용 거리에 같이 곱하는 배수(0 보다 큼). 비우면 1.")] = None,
+    shared_nodes: Annotated[Literal[DERIVE_SHARED_NODES] | None, Field(description="적용 옵션 나눠 쓰는 절점 — refuse(바이너리 기본) · follow(움직이는 "
+                                                                               "쪽으로 옮기고 이웃 요소에 품질 관문). 비우면 기본.")] = None,
+) -> DeriveSessionOut:
+    """CAD 개정 이월 계획 묶음으로 앞 세션에서 새 세션(파생)을 짓고 적용 잡을 건다 — 앞 세션은 손대지 않는다.
+
+    언제 — StepForge 이월 계획(carryover_report 의 묶음)을 게이트웨이가 DynaForge 세션에 옮겨 둔 뒤, 그 계획을 해석 모델에 적용할 때.
+    묶음 바이트는 대화를 거치지 않는다 — 파일 id 로 가리키면 서버가 새 세션의 carryover/<plan_key>/ 로 복사하고 계획 files 표로 대조한다.
+
+    돌려주는 것 — session_id · job_id · state(final · draft) · plan_key · created · job_state. 잡이 끝나면 산출 덱이 새 세션의 입력 덱이 된다 —
+    결과 요약 · 거절 줄은 session_lineage(view=summary · refusals). 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)로 다시 부르면 새로 짓지 않고
+    그 세션을 돌려준다(created false — 실패한 파생도 그대로, 다시 지으려면 그 세션을 지운다).
+
+    한도 — 앞 세션 주인, 게이트웨이 서비스 계정은 StepForge 에 묶인 앞 세션만(아니면 404). 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large).
+    판 1 계획을 인클루드 덱에 주면 deck_include. 앞 세션에 계획의 덱이 없으면
+    deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch. 인클루드 덱은 닫힘째 적용한 뒤 펼침 잡(strip flatten_includes)이 한 파일로
+    펼쳐 그 덱이 입력 덱이 된다(job 이 펼침 잡을 가리킨다 · 펼칠 수 없으면 failed)."""
+    body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
+    for k, v in (("linked_cad", linked_cad), ("dev_rev", dev_rev), ("name", name), ("rebind", rebind), ("rebind_tol", rebind_tol),
+                 ("shared_nodes", shared_nodes)):
+        if v is not None:
+            body[k] = v
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/derive", body)
+
+
+VARIANT_VARIABLES_MAX = 100                     # 일괄 덱 본문 상한(백엔드 VariantsSubmit 과 같다)
+VARIANT_CANDIDATES_MAX = 1000
+VARIANT_BASES_MAX = 100
+VARIANT_PARAMS = ("shell_t", "mat", "move", "rotate", "gap", "friction", "add_mass", "op")   # deck_param 의 param 낱말(deck_variants)
+PromoteVariantOut = _shape("PromoteVariantOut", {
+    "session_id": "자식 세션 id(같은 일괄 열쇠 · 같은 값 지문이면 처음 올린 세션).",
+    "created": "새로 지었으면 true, 이미 올린 값 지문이면 false.",
+    "fingerprint": "후보의 값 지문 12 자(자식 세션 derived_from.plan_key 와 같다).",
+})
+VariantCandidatesOut = _shape("VariantCandidatesOut", {
+    "file_id": "덱 파일 id.",
+    "filename": "덱 파일 이름.",
+    "items": "변수 후보(셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기 차례 · 20 줄) [{name(제안), kind(deck_param), target, param, unit(길이 · "
+             "질량은 덱 단위계라 null · 마찰은 -), baseline, title}].",
+    "total": "후보 전체 수.",
+    "next_cursor": "다음 쪽 커서 — 없으면 null.",
+})
+
+
+@mcp.tool(annotations=_ADD)
+async def deck_variants(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    model: Annotated[str, Field(description="기준 덱의 세션 파일 이름(list_session_files 의 filename) — 한 번만 읽는다. 인클루드 덱이면 후보 덱은 닫힘을 펼친 한 파일이다.")],
+    variables: Annotated[list[dict], Field(min_length=1, max_length=VARIANT_VARIABLES_MAX,
+                                           description=f"설계 변수 정의 목록(1~{VARIANT_VARIABLES_MAX}) — {{name([a-z0-9_]{{1,40}}), kind(morph_basis · "
+                                                       f"deck_param), target(pid:<n> · pids:<n,…> · contact:id:<n> · contact:title:<글> · section:id:<n>), "
+                                                       f"param(deck_param — {' · '.join(VARIANT_PARAMS)}), bounds 또는 choices, baseline?, integer?}}. "
+                                                       "variant_candidates 의 줄을 그대로 시작점으로 쓸 수 있다.")],
+    candidates: Annotated[list[dict], Field(min_length=1, max_length=VARIANT_CANDIDATES_MAX,
+                                            description=f"후보 목록(1~{VARIANT_CANDIDATES_MAX}) — {{values: {{변수 이름: 값}}, id?, source?}}. 후보마다 덱 하나.")],
+    ctx: Context,
+    bases: Annotated[list[str], Field(max_length=VARIANT_BASES_MAX,
+                                      description=f"morph_basis 변수의 기저 머리 파일 이름 목록(세션 파일 · 0~{VARIANT_BASES_MAX}) — 변위장 이진은 머리 옆.")] = [],
+) -> RunOperationOut:
+    """설계 변수 후보 N 개를 기준 덱에서 덱 N 개로 짓는 잡(deck_variants)을 건다 — 절점 · 요소 번호는 기준 덱 그대로다.
+
+    언제 — 설계 반복에서 모프 기저 · 덱 변수(셸 두께 · 재질 · 옮김 · 간격 · 마찰 · 질량 · op 칸) 후보를 한꺼번에 지을 때. 변수 후보는
+    variant_candidates 로 고르고, 지은 후보 하나를 모델로 올릴 때는 promote_variant.
+
+    돌려주는 것 — 잡(run_operation 과 같은 칸). 끝나면 후보 덱이 세션의 variants/<일괄 열쇠 12>/<값 지문 12>.k(파일 종류 variant — 입력 덱으로
+    세지 않는다)에, 보고가 variants/<일괄 열쇠>/deck_variants.json 에 선다 — get_job_outputs · list_session_files 로 본다. 같은 값 지문은 다시
+    짓지 않는다(existing).
+
+    한도 — 세션 주인만. 변수 · 후보는 서버가 variants/_in/<본문 지문>/ 에 generated 파일로 둔다(입력 지문은 그대로). 후보 하나라도 거절이면 잡은
+    failed(rc 1)지만 지은 덱은 남는다 — 보고의 후보 상태(built · existing · refused)와 까닭을 본다. 메시 번호가 바뀌는 op 은 변수로 받지 않는다.
+    기준 덱 크기 × 후보 수가 20 GB 를 넘으면 too_large(후보를 나눠 낸다)."""
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/variants",
+                       {"model": model, "variables": variables, "candidates": candidates, "bases": list(bases)})
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def promote_variant(
+    session_id: Annotated[str, Field(description="일괄 덱을 지은 기준 세션 id.")],
+    file_id: Annotated[int, Field(description="후보 덱의 세션 파일 id(파일 종류 variant — list_session_files 의 id).")],
+    ctx: Context,
+    name: Annotated[str | None, Field(description="자식 세션 이름(255 자까지) — 비우면 「기준 세션 이름 (값 지문)」.")] = None,
+) -> PromoteVariantOut:
+    """일괄 덱 후보 하나를 자식 세션(해석 모델)으로 올린다 — 고른 후보만 모델이 된다.
+
+    언제 — deck_variants 가 지은 후보 가운데 해석 · 자동 파이프라인에 넣을 것을 골랐을 때. 자식 세션은 기준 세션의 주인 · 보이기 · 과제 ·
+    개발 단계 · 연결 CAD(linked_cad)를 물려받고 후보 덱 하나가 입력 덱이며, 계보(derived_from)는 기준 세션 · 값 지문이다 — auto_changes 에
+    한 줄이 선다(links.step_forge 포함).
+
+    돌려주는 것 — session_id · created · fingerprint. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false) —
+    다른 일괄의 같은 값 지문은 새 자식이다.
+
+    한도 — 기준 세션 주인만. variant 가 아닌 파일은 404. 인클루드가 남은 후보 덱은 기준 세션의 그 인클루드를 함께 두고 펼침 잡이 끝나면
+    펼친 덱이 입력 덱이다(없는 인클루드는 include_not_found)."""
+    body = {"name": name} if name else {}
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/variants/{_seg(file_id)}/promote", body)
+
+
+@mcp.tool(annotations=_READ)
+async def variant_candidates(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    file_id: Annotated[int, Field(description=_A_CORE_FILE_ID)],
+    ctx: Context,
+    cursor: Annotated[str | None, Field(description="다음 쪽 — 앞 응답의 next_cursor 그대로. 비우면 첫 쪽.")] = None,
+) -> VariantCandidatesOut:
+    """덱에서 설계 변수로 받을 수 있는 후보를 20 줄 쪽으로 돌려준다 — 설계 공간을 짓는 첫걸음이다.
+
+    언제 — deck_variants 의 variables 를 지을 때. 줄은 계약 꼴 변수의 앞 칸이라 bounds(또는 mat 의 choices · move 의 direction 같은 꼴별 칸)만
+    더하면 된다.
+
+    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40} · 겹치면 _2), kind(deck_param), target, param(shell_t · friction(묶음 TIED 접촉은 빼고) · mat · move · add_mass), unit, baseline(지금
+    값 — 셸 두께 · 마찰 FS · 재질 이름 · 옮김 0 · 질량 0), title}] · total · next_cursor. 차례는 셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기.
+
+    한도 — 업로드 때 잰 메타(modelmeta)를 읽는다(다시 재지 않는다 — 메타가 없으면 no_modelmeta). 길이 · 질량 단위는 덱 단위계 그대로라 null 이다.
+    내 세션과 조직에 공개된 세션의 덱을 볼 수 있다. 읽기만 한다."""
+    q = {"cursor": cursor} if cursor else None
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/variant-candidates", q)
+
+
+LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
+SessionLineageOut = _shape("SessionLineageOut", {
+    "session_id": "이 세션 id.",
+    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)} — 파생이 아니면 null.",
+    "view": "쓴 보기 — summary · refusals · children.",
+    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다.",
+    "children_total": "이 세션에서 지은 파생 세션 수(볼 수 있는 것).",
+    "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없으면 null.",
+    "job": "파생 세션의 지금 걸음 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 적용 잡, 인클루드 덱이면 적용 뒤 "
+           "펼침 잡(펼침까지 끝나야 done) · 파생이 아니면 null.",
+    "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
+               "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
+               "shared_nodes, rebind_tol} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio}, truncated, next_cursor} — "
+               "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
+    "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
+    "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",
+})
+
+
+@mcp.tool(annotations=_READ)
+async def session_lineage(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    ctx: Context,
+    view: Annotated[Literal[LINEAGE_VIEWS], Field(description=f"보기 — {', '.join(LINEAGE_VIEWS)}. summary(기본)는 계보와 적용 요약(1,500 자 안), "
+                                                         "refusals 는 거절 줄 쪽(20 줄 · 한 줄 120 자), children 은 이 세션에서 지은 파생 쪽(20 줄).")] = "summary",
+    cursor: Annotated[str | None, Field(description="refusals · children 의 다음 쪽 — 앞 응답의 next_cursor 그대로. 비우면 첫 쪽.")] = None,
+) -> SessionLineageOut:
+    """세션의 계보(이월로 지은 파생 세션이 어디서 왔고 어디로 이어지나)와 적용 요약을 돌려준다.
+
+    언제 — CAD 개정 이월로 지은 파생 세션의 결과를 볼 때, 같은 개정에 파생이 여럿이면 다음 판의 원천(계보의 머리)을 고를 때. 파생은
+    derive_session_from_carryover(허브 자동 사슬은 REST POST /sessions/{id}/derive)로 짓는다(파생 세션의 이월 묶음 · 옛 덱은 파일 종류 carryover — 입력 덱으로 세지 않는다).
+
+    돌려주는 것 — derived_from · ancestors · children_total · head_session_id · job(적용 잡 상태) 과 보기 하나. summary 는 적용 보고를 접은
+    요약이다 — 거절 · 경고는 낱말별 {count, pids(앞 다섯)} 로 접고, 1,500 자를 넘으면 적은 낱말부터 덜고 truncated=true. 거절 줄 전체는
+    view=refusals 로 쪽마다 20 줄씩(next_cursor). 앞 세션의 파생 목록은 view=children.
+
+    한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
+    내 세션과 조직에 공개된 세션을 볼 수 있고, 게이트웨이 서비스 계정은 더해 StepForge 에 묶인 세션을 본다(없거나 볼 수 없으면 404 · 파생 목록도
+    같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 읽기만 한다."""
+    q: dict = {"view": view}
+    if cursor:
+        q["cursor"] = cursor
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/lineage", q)
+
+
 @mcp.tool(annotations=_ADD)
 async def upload_kfile(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
@@ -641,7 +837,7 @@ async def upload_kfile(
     들어오면 그것을 가리키는 덱의 meta 를 다시 잰다(큰 마스터면 그 인클루드 업로드가 그만큼 더 걸린다). 같은 이름으로 또 올리면 `_1` 이
     붙은 새 파일이 된다(덮어쓰지 않는다). 올린 뒤 session_includes 로 빠진 것이 없는지 확인하라.
 
-    반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename(실제로 둔 이름) · kind(input) · origin_job_id ·
+    반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename(실제로 둔 이름) · kind(input — 이름이 carryover/ 로 시작하면 carryover: 이월 묶음 자리라 입력 덱으로 세지 않는다) · origin_job_id ·
     size_bytes · sha256 · meta · created_at. 한계: 파일당 서버 상한(기본 512 MB — 넘으면 413), 속도 제한이 켜져 있으면 분당 업로드
     횟수 상한(기본 60)."""
     raw = base64.b64decode(content) if base64_encoded else content.encode("utf-8")
@@ -750,7 +946,7 @@ async def list_session_files(
     """세션 안의 파일 목록을 파일마다 meta 와 함께 돌려준다 — 「이 K파일 안에 무엇이 들었나」 를 한 번에 볼 때 쓴다.
 
     세션 정보까지 함께 보려면 get_session(같은 files), 파일 하나의 meta · sha256 은 inspect_file, 잡 하나의 산출물만은
-    get_job_outputs, 내용은 download_result. 내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404).
+    get_job_outputs, 내용은 download_result. 내 세션과 조직에 공개된 세션을 볼 수 있다(없거나 볼 수 없으면 404). 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: 행 목록(id 순 · 자르지 않는다) — id(file_id) · session_id · filename · kind(input 올린 것 · output 잡 산출물 · generated) ·
     origin_job_id · size_bytes · sha256 · meta. meta 는 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes ·
@@ -790,7 +986,7 @@ async def inspect_file(
 
     meta 는 업로드 때(또는 그 덱이 가리키는 인클루드가 나중에 들어온 때) 잰 값이고 이 도구가 다시 재지 않는다. 세션의 모든 파일은
     list_session_files, 내용은 download_result. 파트 메트릭 · 재질 · 접촉 연결은 meta.modelmeta 에 있고, 더 깊은 분석은
-    run_operation(info · modelmeta) 으로 한다. 내 세션과 조직에 공개된 세션의 파일을 볼 수 있다(없으면 404).
+    run_operation(info · modelmeta) 으로 한다. 내 세션과 조직에 공개된 세션의 파일을 볼 수 있다(없으면 404). 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename · sha256(덱 판 지문) · meta — 덱(.k · .key · .dyn · .dynain · .inc)이면 nodes · elements · parts · bbox_min ·
     bbox_max · size · valid · ref_dangling · newline · includes · includes_source · part_titles(앞 50개) · keyword_counts ·
@@ -974,7 +1170,7 @@ async def download_result(
     """세션 파일 하나의 내용을 대화로 가져온다 — 오퍼레이션 산출물 · 올린 덱을 읽을 때 쓴다.
 
     큰 파일은 save_result_to_path(MCP 서버와 같은 머신의 디스크로)가 낫다. 무엇이 있는지는 get_job_outputs · list_session_files 로
-    본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다.
+    본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다. 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename_id(받은 file_id) · bytes(크기)와 content(UTF-8 글) 또는 base64. as_base64=false 여도 UTF-8 로 못 풀면 base64 ·
     note 로 돌려준다. 한계: 서버 상한(기본 5 MB · 손잡이 KOORM_MCP_MAX_DOWNLOAD_BYTES)을 넘으면 내용 대신 error · bytes ·
@@ -3222,6 +3418,7 @@ CONTACT_METRICS = ("pf", "ti", "tw")              # peak_force · total_impulse 
 CONTACT_TOP_MAX = 1000
 CONTACT_AXIS_TOP_MAX = 5000
 HOTSPOT_TOP_MAX = 500
+HOTSPOT_VIEWS = ("clusters", "contract")       # 핫스팟 보기(백엔드 GET /reports/{id}/hotspots 의 view 패턴과 같다)
 BLOCK_MAX_BYTES_MIN = 1_000
 BLOCK_MAX_BYTES_MAX = 4_000_000
 HOTSPOT_ORDERS_DEEP = ("stress_max", "stress_mean", "volume", "element_count", "radius_enclosing", "rank")
@@ -3366,6 +3563,13 @@ ReportHotspotsOut = _shape("ReportHotspotsOut", {
     "compact_note": "sphere 압축본에 없는 칸 안내",
     "note": "군집이 없을 때 까닭",
     "peak_provenance": "피크 출처 표지 — 캠페인 런의 추출에서, 모르면 known=false",
+    "view": "view=contract 일 때만 — contract.",
+    "hotspots": "view=contract — 계약 꼴 핫스팟(|값| 큰 차례 · top 개) [{deck{session_id, file_id, sha256}(리포트의 원본 K 파일 · 없으면 null), pid, "
+                "elem(피크 요소 · sphere 는 null), xyz_mm(군집 중심 × 단위계 mm 배수 · 모르면 null), frame(initial), quantity, value(덱 단위), unit, "
+                "time_ms, run(잡 열쇠 또는 report:<id> · sphere 는 /각도 런), reason(빈 칸 · 자리의 까닭 한 줄)}].",
+    "total": "view=contract — 거른 뒤 핫스팟 수(top 으로 자르기 전).",
+    "quantity": "view=contract — 실은 양 하나(criterion 을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양).",
+    "quantities": "view=contract — 이 리포트 군집의 양 목록(이름순 — criterion 으로 골라 다시 부른다).",
 })
 ReportContactProfileOut = _shape("ReportContactProfileOut", {
     "available": "프로파일이 있나 — false 면 note(또는 error)가 까닭",
@@ -3698,6 +3902,9 @@ async def report_hotspots(
                                             "(응답 order 가 실제로 쓴 값). 기본 stress_max.")] = "stress_max",
     case_key: Annotated[str, Field(description="각도 런(폴더) 하나만(sphere, 선택) — clusters[].case_key · envelope[].worst_case_key "
                                                "의 값. envelope 는 이 값과 상관없이 전 각도로 센다. 비우면 전 각도.")] = "",
+    view: Annotated[Literal[HOTSPOT_VIEWS], Field(description=f"보기 — {', '.join(HOTSPOT_VIEWS)}. clusters(기본)는 군집 그대로, contract 는 같은 "
+                                                         "군집을 CAD 피처 잇기 꼴(deck · pid · elem · xyz_mm · frame · quantity · value · "
+                                                         "unit · time_ms · run · reason)로 — order 는 쓰지 않는다(|값| 큰 차례).")] = "clusters",
 ) -> ReportHotspotsOut:
     """핫스팟 군집(deep · sphere)을 돌려준다 — 파트 × 판정 기준마다 응력이 높은 요소가 모인 곳, sphere 는 각도별 군집과 포락까지.
 
@@ -3713,8 +3920,12 @@ async def report_hotspots(
 
     돌려주는 것 — available · n_records · n_clusters(거른 뒤 수) · criteria · parts · order · filter · clusters[] · truncated({returned,
     total} — top 에서 잘랐을 때) · peak_provenance, sphere 는 더해 envelope[] · envelope_truncated · n_clusters_all · n_angles_total ·
-    n_angles_with_clusters."""
+    n_angles_with_clusters. view=contract 면 view · kind · available · quantity · quantities · hotspots[] · total · truncated(true · false) — 양은
+    하나(기준을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양 — quantities 가 고를 수 있는 양), 자리는 처음 형상 ·
+    결과 틀(덱 틀로 다시 재지 않는다), sphere 압축본은 요소 번호가 없어 elem null 이고 그 까닭을 reason 이 말한다."""
     q = {"top": top, "order": order}
+    if view != "clusters":
+        q["view"] = view
     if criterion:
         q["criterion"] = criterion
     if part_id is not None:
@@ -5552,8 +5763,9 @@ async def auto_changes(
 
     돌려주는 것 — items[] · next_since · complete. 항목마다 subject{project: 세션의 허브 과제명 | null, revision: 개발 단계 | null, refs:
     {dynaforge: 세션 id}} · links{step_forge?} · inputs[세션 입력 파일 — kind(deck · file) · ref(파일 id) · sha256 · at] ·
-    ready{deck_ready: 낼 덱이 정확히 하나} · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 · 단계는 update_session 의 task_key ·
-    dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
+    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼으면 false · 그 밖은 늘 true)} ·
+    lineage{derived_from, state(final · draft), plan_key}(이월 파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
+    단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 
     한도 — 한 쪽은 limit(1~500 · 기본 200) 세션. complete 가 false 면 같은 next_since 로 다시 부른다. 게이트웨이 서비스 계정(설정)으로
     부르면 모든 세션, 그 밖은 볼 수 있는 세션만. 실패는 isError 와 {error, detail} JSON(틀린 커서는 bad_cursor). 읽기만 한다."""
@@ -5658,8 +5870,10 @@ async def auto_result(ctx: Context, run_ref: Annotated[str, Field(description=_A
     돌려주는 것 — run_ref · subject · profile · app_version · verdict(campaign_id 를 주고 냈으면 그 캠페인 기준값으로 — 하나라도 넘으면
     fail · 모두 재어 안 넘으면 pass · 못 잰 기준이 남으면 unknown, 안 줬으면 unknown) · criteria_source(기준 출처 글 또는 null) ·
     metrics(기준마다 「축:대상」 값 · limit · limit_source · verdict, 그리고 sphere 리포트의 최대 응력 MPa · 최대 가속도 G — 단위계를 알 때만
-    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · figures([]) · artifacts(결과 폴더) · inputs(낸 덱 · sha256) · notes ·
-    finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
+    · 끝난 각도 수 · 실패한 각도 수 — 이들은 limit 없이 unknown) · kpis(같은 기준을 연구 · 이월 계약 꼴로 — {이름: {value, unit,
+    criterion{op: "<", value}, verdict, where{pid, run}?, reason?}} · 이름은 <축>_part<N> · <축>_<무리 키>(길거나 겹치면 <축>_group<차례>) ·
+    값 ≥ 기준이면 fail · 못 잰 기준은 value null · verdict unknown · reason · 캠페인 없이 냈으면 {}) · figures([]) · artifacts(결과 폴더) ·
+    inputs(낸 덱 · sha256) · notes · finished_at · report_id. done 이 아니면 isError 와 {error: not_done, detail}."""
     return await _auto_call(ctx, "GET", f"/auto/runs/{_seg(run_ref)}/result")
 
 

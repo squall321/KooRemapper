@@ -1246,6 +1246,81 @@ async def hotspots(db: AsyncSession, report: ImpactReport, *, criterion: str | N
         top=top, order=order, case_key=case_key)
 
 
+# ── 핫스팟 계약 꼴(view="contract" · DF-RL8) ─────────────────────────────────────
+# 포털 이월 계약 §9 {deck, pid, elem, xyz_mm, frame, quantity, value, unit, time_ms, run} — pyKooCAE(Runner/StudyKpi.py hotspots)와 같은 셈 ·
+# 같은 낱말이다(forks D1 (가) — 사용자 확인 전): 자리는 군집 중심 × 단위계 mm 배수(처음 형상 · 결과 틀 — 덱 틀로 다시 재지 않는다), quantity 는
+# 기준 이름(plastic_strain → eff_plastic_strain), 값은 덱 단위 그대로 + unit, 시각은 ms 로. 빈 칸이 있으면 까닭(reason) 한 줄.
+# 단위계(sphere summary.unit_system — 생성기가 검출했을 때만) → (mm 배수, ms 배수, 응력 단위). ton-mm-ms 는 일관 단위계가 아니라 모른다.
+_CONTRACT_UNITS = {"ton-mm-s": (1.0, 1e3, "MPa"), "mm-t-s": (1.0, 1e3, "MPa"), "g-mm-ms": (1.0, 1.0, "MPa"),
+                   "kg-mm-ms": (1.0, 1.0, "GPa"), "SI": (1e3, 1e3, "Pa"), "si": (1e3, 1e3, "Pa")}
+_CONTRACT_QUANTITY = {"plastic_strain": "eff_plastic_strain"}
+_CONTRACT_DIMENSIONLESS = {"eff_plastic_strain", "plastic_strain", "strain"}
+
+
+def _contract_units(report: ImpactReport) -> tuple[tuple[float, float, str] | None, str | None]:
+    us = (report.summary or {}).get("unit_system")
+    if not isinstance(us, dict):
+        return None, "리포트에 단위계 기록이 없습니다 — 자리 · 시각을 mm · ms 로 바꾸지 못했습니다(null)"
+    if not us.get("detected"):
+        return None, "생성기가 단위계를 검출하지 못했습니다 — 자리 · 시각을 mm · ms 로 바꾸지 못했습니다(null)"
+    u = _CONTRACT_UNITS.get(str(us.get("id")))
+    return (u, None) if u else (None, f"단위계 {us.get('id')!r} 의 mm · ms 배수를 모릅니다 — 자리 · 시각은 null 입니다")
+
+
+async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion: str | None = None,
+                            part_id: int | None = None, top: int = 20, case_key: str | None = None) -> dict:
+    """핫스팟 군집을 이월 계약 §9 꼴로 — 양 하나(von_mises 먼저 · 기준을 주면 그 양)의 |값| 큰 차례로 top 개. deck 은 리포트의 원본 K 파일
+    ref(허브가 StepForge 덱 등록으로 바꿔 넣는다)."""
+    data, _kind = await _load_detail_data(db, report)
+    got = await asyncio.to_thread(parser.hotspot_clusters, data, criterion=criterion, part_id=part_id, top=0,
+                                  order="stress_max", case_key=case_key)
+    kf = await db.get(SessionFile, report.source_kfile_id) if report.source_kfile_id else None
+    deck = {"session_id": kf.session_id, "file_id": kf.id, "sha256": kf.sha256} if kf is not None else None
+    units, unit_why = _contract_units(report)
+    base = report.external_job_key or f"report:{report.id}"
+    sphere = report.kind == "sphere" or got.get("kind") == "sphere"
+    # 양 하나만 — pyKooCAE(StudyKpi.hotspots)처럼 von_mises 먼저, 없으면 첫 양(차례는 이름순). 기준을 주면 그 양(검토 D11 — 실제 sphere 고정본에서
+    # x_tension · max_shear 가 |값| 차례로 섞여 단위가 다른 줄이 한 목록이 됐다)
+    quantities = sorted({_CONTRACT_QUANTITY.get(c.get("criterion"), c.get("criterion")) for c in got.get("clusters") or []
+                         if c.get("criterion") and c.get("stress_max") is not None})
+    chosen = "von_mises" if "von_mises" in quantities else (quantities[0] if quantities else None)
+    rows = []
+    for c in got.get("clusters") or []:
+        value = c.get("stress_max")
+        if value is None:
+            continue
+        q = _CONTRACT_QUANTITY.get(c.get("criterion"), c.get("criterion"))
+        if q != chosen:
+            continue
+        why = []
+        center = c.get("center")
+        xyz = ([float(f"{float(x) * units[0]:.9g}") for x in center]
+               if units and isinstance(center, (list, tuple)) and len(center) == 3 else None)
+        if xyz is None:
+            why.append(unit_why or "군집 중심이 없습니다")
+        else:
+            why.append("자리는 군집 중심(처음 형상 · 결과 틀) — 덱 틀로 다시 재지 않았습니다"
+                       + (" · 각도 런의 결과 틀입니다" if sphere else ""))
+        elem = c.get("peak_element_id")
+        if elem is None:
+            why.append("요소 번호 없음 — sphere 압축 리포트에는 실리지 않습니다(같은 런의 deep 산출에서)" if sphere
+                       else "요소 번호 없음 — 이 군집에 피크 요소가 실리지 않았습니다")
+        if deck is None:
+            why.append("리포트에 묶인 원본 K 파일이 없습니다 — deck 은 허브가 채웁니다")
+        t = c.get("peak_time")
+        rows.append({"deck": deck, "pid": c.get("part_id"), "elem": elem, "xyz_mm": xyz, "frame": "initial", "quantity": q,
+                     "value": value, "unit": "-" if q in _CONTRACT_DIMENSIONLESS else (units[2] if units else None),
+                     "time_ms": float(f"{float(t) * units[1]:.9g}") if (units and t is not None) else None,
+                     "run": f"{base}/{c['case_key']}" if sphere and c.get("case_key") else base,
+                     "reason": " · ".join(why)})
+    # 차례는 군집 읽기가 이미 |값| 큰 차례다(order="stress_max" — 절대값)
+    out = {"view": "contract", "kind": report.kind, "available": bool(got.get("available")), "quantity": chosen, "quantities": quantities,
+           "hotspots": rows[:top], "total": len(rows), "truncated": len(rows) > top}
+    if not got.get("available"):
+        out["note"] = got.get("note")
+    return out
+
+
 async def contact_profile(db: AsyncSession, report: ImpactReport, *, metric: str = "pf", top: int = 30,
                           case_key: str | None = None, matrix: bool = False,
                           axis_top: int | None = None) -> dict:

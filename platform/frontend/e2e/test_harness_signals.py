@@ -83,3 +83,27 @@ def test_spawned_servers_die_with_the_harness_even_when_it_is_killed():
     finally:
         if _alive(child):
             os.kill(child, signal.SIGKILL)
+
+
+def test_the_stack_repr_never_carries_the_database_url(tmp_path):
+    """실패한 e2e 의 pytest 추적은 시험 인자(stack)를 repr 로 찍는다 — DB 주소(비밀번호 포함)가 거기 실리면 로그 · 대화에 남는다(12-19 — 실제로
+    찍혔다). 주소 칸은 repr 에서 빠지고 나머지 칸(꼬리표 · 폴더)은 그대로다."""
+    sys.path.insert(0, str(HERE))
+    import harness
+    secret = "postgresql+asyncpg://user:s3cr3t-pass@127.0.0.1:1/koorm_e2e_x"
+    st = harness.Stack(db_url=secret, root=tmp_path / "root", artifacts=tmp_path / "art", tag="t1219")
+    text = repr(st)
+    assert "s3cr3t" not in text and "db_url" not in text and "t1219" in text, text
+    assert st.db_url == secret
+
+
+def test_the_child_environment_never_shows_its_values_in_a_traceback(tmp_path, monkeypatch):
+    """`_serve` · `_spawn` 이 깨지면 pytest 추적이 그 인자 env 를 repr 로 찍는다 — 호스트 환경의 비밀 · DB 주소가 값째 남지 않는다(검토 D6)."""
+    sys.path.insert(0, str(HERE))
+    import harness
+    monkeypatch.setenv("E2E_FAKE_API_KEY", "k3y-must-not-leak")
+    st = harness.Stack(db_url="postgresql+asyncpg://u:pw-must-not-leak@127.0.0.1:1/x", root=tmp_path / "root", artifacts=tmp_path / "art")
+    env = st.env()
+    assert env["E2E_FAKE_API_KEY"] == "k3y-must-not-leak" and env["KOORM_DATABASE_URL"].endswith("/x")
+    shown = repr(env) + str(env) + repr({"env": env}) + repr([env])
+    assert "must-not-leak" not in shown and "KOORM_DATABASE_URL" not in shown, shown

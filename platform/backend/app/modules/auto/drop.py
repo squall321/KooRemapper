@@ -478,9 +478,9 @@ async def result(db, user: User, run_ref: str) -> dict:
     report = await db.get(ImpactReport, run.report_id)
     if report is None:
         raise AutoError("not_found", "반입된 리포트가 이 박스에 없습니다(지워졌을 수 있습니다)")
-    verdict, judged, jnotes, source = "unknown", [], [], None
+    verdict, judged, jnotes, source, kpis = "unknown", [], [], None, {}
     if run.campaign_id:
-        verdict, judged, jnotes, source = await _judge(db, run.campaign_id, report)
+        verdict, judged, jnotes, source, kpis = await _judge(db, run.campaign_id, report)
     metrics, notes = _metrics(report, judged=bool(judged), campaign=bool(run.campaign_id))
     metrics, notes = judged + metrics, jnotes + notes
     manifest = (report.reservation or {}).get("manifest") or {}
@@ -488,13 +488,18 @@ async def result(db, user: User, run_ref: str) -> dict:
     if not metrics:
         notes.append("실을 수 있는 수치가 없습니다 — 값이 없는 것이지 박스에 리포트가 없는 것이 아닙니다(report_summary 로 보십시오)")
     return {"run_ref": run.run_ref, "subject": run.subject, "profile": run.profile, "app_version": app_version(),
-            "verdict": verdict, "criteria_source": source, "metrics": metrics, "figures": [], "artifacts": artifacts,
+            "verdict": verdict, "criteria_source": source, "metrics": metrics, "kpis": kpis, "figures": [], "artifacts": artifacts,
             "inputs": run.inputs or [], "notes": notes, "finished_at": src.zulu(run.finished_at),
             "report_id": run.report_id}
 
 
-async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[dict], list[str], str | None]:
-    """캠페인 기준값 묶음으로 리포트를 판정한다 → (verdict, 판정 수치, notes, 기준 출처 글).
+async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[dict], list[str], str | None, dict]:
+    """캠페인 기준값 묶음으로 리포트를 판정한다 → (verdict, 판정 수치, notes, 기준 출처 글, kpis).
+
+    kpis — 포털 이월 계약 §7 꼴 {이름: {value, unit, criterion{op: "<", value}, verdict, where{pid, run}?, reason?}}(사용자 결정 12-12 DF-RL 5
+    「이름 axis_partN · criterion {op: "<", value} — 지금 판정 경계 그대로 · metrics 목록은 그대로」). 이름은 `<축>_part<N>`, 무리 대상은
+    `<축>_<무리 키>`(소문자 · [a-z0-9_] 밖 글자는 `_`) — 40 자를 넘거나 겹치면 `<축>_group<무리 차례>`(forks D2 (가) — 사용자 확인 전).
+    잴 수 없던 기준도 value null · verdict unknown · reason 으로 싣는다(계약 v1.1 KPI 값 칸). where 는 잰 기준의 최대 자리(파트 · 각도 런).
 
     기준마다 그 대상(파트 하나 · 무리 — 무리는 campaigns.angles.resolve_group 으로, all 은 늘 모든 파트)의 지표 축 값을 각도마다
     재어(campaigns.angles.axis_value — 캠페인 여유 표와 같은 읽기) 그 최댓값을 기준과 견준다 — 같거나 넘으면 fail(여유 표의 「넘은 각도」 와 같은 경계). 하나라도 fail 이면 fail,
@@ -505,48 +510,89 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
     from app.modules.campaigns import angles as G
     c = await db.get(Campaign, campaign_id)
     if c is None:
-        return "unknown", [], ["판정에 쓸 캠페인이 지워졌습니다 — 기준 없이 unknown"], None
+        return "unknown", [], ["판정에 쓸 캠페인이 지워졌습니다 — 기준 없이 unknown"], None, {}
     crit = await A.criteria(db, c.id)
     source = f"DynaForge 캠페인 {c.name}({c.id}) 기준값 {len(crit)}개"
     if not crit:
-        return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없습니다(set_campaign_criteria) — verdict 는 unknown"], source
+        return "unknown", [], [f"캠페인 {c.name} 에 기준값이 없습니다(set_campaign_criteria) — verdict 는 unknown"], source, {}
     groups = await A.part_groups(db, c.id)
-    cases = [pm for pm in (await db.execute(select(ImpactCase.parts_metrics).where(ImpactCase.report_id == report.id))).scalars()
+    cases = [(ck, pm) for ck, pm in (await db.execute(select(ImpactCase.case_key, ImpactCase.parts_metrics)
+                                                      .where(ImpactCase.report_id == report.id).order_by(ImpactCase.id))).all()
              if isinstance(pm, dict)]
     us = (report.summary or {}).get("unit_system")
     unit = _STRESS.get(str(us.get("id"))) if isinstance(us, dict) and us.get("detected") else None
-    out, notes, states = [], [], []
+    out, notes, states, kpis = [], [], [], {}
     for b in crit:
         axis = b["metric_axis"]
+        kname = _kpi_name(axis, b, groups, kpis)
+        kunit = G.MARGIN_AXES[axis][2] or "-"
+        crit_obj = {"op": "<", "value": float(b["criterion_value"])}
         if b["part_id"] is not None:
             ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
         elif (g := G.resolve_group(b["group_key"], groups)) is not None:
             ids, who, tag = g["part_ids"], f"무리 {b['group_key']}", b["group_key"]
         else:
-            notes.append(f"기준의 무리 {b['group_key']!r} 가 캠페인에 없습니다 — 그 기준은 재지 못했습니다")
+            why = f"기준의 무리 {b['group_key']!r} 가 캠페인에 없습니다 — 그 기준은 재지 못했습니다"
+            notes.append(why)
             states.append("unknown")
+            kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
             continue
         if axis in _STRESS_AXES and unit is None:
-            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했습니다")
+            why = f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했습니다"
+            notes.append(why)
             states.append("unknown")
+            kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
             continue
         scale = unit[1] if axis in _STRESS_AXES else 1.0
-        vals = [v * scale for pm in cases if (v := G.axis_value(pm, ids, axis)) is not None]
-        if not vals:
-            notes.append(f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했습니다")
+        # 자리째 잰다 — 각도 런 · 파트마다(최대 자리가 where 다). 값은 예전 셈(G.axis_value — 무리의 최댓값)과 같다
+        best = None
+        for ck, pm in cases:
+            for pid in (ids if ids is not None else [k for k in pm]):
+                v = G.axis_value(pm, [pid], axis)
+                if v is not None and (best is None or v * scale > best[0]):
+                    best = (v * scale, pid, ck)
+        if best is None:
+            why = f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했습니다"
+            notes.append(why)
             states.append("unknown")
+            kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
             continue
-        value, limit = max(vals), float(b["criterion_value"])
+        value, limit = best[0], float(b["criterion_value"])
         v = "fail" if value >= limit else "pass"
         states.append(v)
         src_txt = " ".join(str(b[k]) for k in ("source_platform", "source_record_id", "version") if b.get(k))
         out.append({"name": f"{axis}:{tag}", "label": f"{_AXIS_LABEL[axis]} — {who}" + (f" · {b['failure_mode']}" if b.get("failure_mode") else ""),
-                    "unit": G.MARGIN_AXES[axis][2] or "-", "value": float(f"{value:.9g}"), "limit": limit,
+                    "unit": kunit, "value": float(f"{value:.9g}"), "limit": limit,
                     "limit_source": f"캠페인 {c.name}" + (f" · {src_txt}" if src_txt else ""), "verdict": v})
+        pid = int(best[1]) if str(best[1]).lstrip("-").isdigit() else best[1]
+        kpis[kname] = {"value": float(f"{value:.9g}"), "unit": kunit, "criterion": crit_obj, "verdict": v,
+                       "where": {"pid": pid, "run": best[2]}}
     verdict = "fail" if "fail" in states else "pass" if states and all(s == "pass" for s in states) else "unknown"
     notes.insert(0, f"캠페인 {c.name} 의 기준값 {len(crit)}개로 판정했습니다 — 넘은 기준 {states.count('fail')} · 못 잰 기준 "
                     f"{states.count('unknown')} · 판정 {verdict}")
-    return verdict, out, notes, source
+    return verdict, out, notes, source, kpis
+
+
+_KPI_NAME = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def _kpi_name(axis: str, b: dict, groups: list[dict], taken: dict) -> str:
+    """계약 §7 KPI 이름(`[a-z0-9_]{1,40}`) — 파트는 `<축>_part<N>`, 무리는 `<축>_<무리 키>`(소문자 · 밖 글자 `_`), 길거나 겹치면
+    `<축>_group<무리 차례>`. 그래도 겹치면(같은 대상 · 같은 축의 기준 둘) 뒤에 `_2` · `_3`."""
+    if b.get("part_id") is not None:
+        name = f"{axis}_part{b['part_id']}"
+    else:
+        key = re.sub(r"[^a-z0-9_]", "_", str(b.get("group_key") or "").strip().lower())
+        name = f"{axis}_{key}"
+        # 무리 키가 part<N> 꼴이면 파트 기준 이름을 차지하지 않게 group<차례>(검토 D10 — 무리 part1 이 앞이면 파트 1 이 _2 가 됐다)
+        if not _KPI_NAME.fullmatch(name) or name in taken or re.fullmatch(r"part\d+", key):
+            order = next((i for i, g in enumerate(groups, 1) if g.get("group_key") == b.get("group_key")), 0)
+            name = f"{axis}_group{order}"
+    base, n = name, 1
+    while name in taken:
+        n += 1
+        name = f"{base[:40 - len(str(n)) - 1]}_{n}"
+    return name
 
 
 async def cancel(db, user: User, run_ref: str) -> dict:

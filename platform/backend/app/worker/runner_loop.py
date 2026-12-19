@@ -721,6 +721,20 @@ async def _register_file(
     return row.id
 
 
+VARIANT_OP = "deck_variants"
+VARIANT_KIND = "variant"
+_DECK_EXTS = (".k", ".key", ".dyn")
+
+
+def _output_kind(job: Job, name: str) -> str:
+    """잡 산출의 파일 종류 — 일괄 덱 op 이 산출 뿌리(output) 아래 쓴 덱은 variant(사용자 결정 12-12 DF-RL 4 「새 종류 variant」 — 입력 덱으로
+    세지 않고, 고른 후보만 promote_variant 로 자식 세션이 된다), 보고 JSON 과 그 밖은 output."""
+    if job.operation != VARIANT_OP:
+        return "output"
+    root = str((job.args or {}).get("output") or "variants").strip("/")
+    return VARIANT_KIND if name.startswith(f"{root}/") and name.lower().endswith(_DECK_EXTS) else "output"
+
+
 async def _execute(job_id: str) -> None:
     async with SessionLocal() as db:
         job = await db.get(Job, job_id)
@@ -862,7 +876,7 @@ async def _execute(job_id: str) -> None:
             if ".kr_tmp_" in base:
                 continue
             fid = await _register_file(
-                db, session, name, work_dir / name, kind="output", job_id=job_id
+                db, session, name, work_dir / name, kind=_output_kind(job, name), job_id=job_id
             )
             output_ids.append(fid)
 
@@ -909,6 +923,11 @@ async def _execute(job_id: str) -> None:
             job.error_summary = f"exit {exit_code}: {tail}".strip()
         await db.commit()
         logger.info("job %s %s (exit=%s, %d outputs)", job_id, job.status, exit_code, len(output_ids))
+        if job.operation in ("apply_carryover_plan", "strip"):
+            # 파생 세션(DF-RL1)이면 다음 걸음 — 적용 산출 덱을 입력으로(인클루드 덱은 펼침 잡 · 펼친 덱을 입력으로). 파생이 아닌 세션의
+            # strip 은 아무것도 안 한다. 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)
+            from app.modules.sessions import derive
+            await derive.after_job(db, job_id)
 
 
 # ★바이너리가 남긴 임시 파일 치우기(2026-11-22 · 미룬 결함 3차 4판 L-13) — 취소 · 시간 초과(SIGKILL)된 잡은 `*.kr_tmp_*`(반쯤 쓴 산출 ·

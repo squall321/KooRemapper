@@ -58,6 +58,63 @@ export interface SessionSummary {
   visibility?: SessionVisibility
   mine?: boolean
   owner?: { email: string; display_name: string | null } | null
+  // 계보 — 이월 계획으로 지은 파생 세션이면 앞 세션 · 계획 열쇠 · 새 판 과제 · 때 · 지은 신원 · 상태(final · draft), 아니면 null(DF-RL1)
+  derived_from?: DerivedFrom | null
+}
+
+export interface DerivedFrom {
+  session_id: string
+  plan_key: string
+  step_forge_project: string | null
+  at: string
+  by: string
+  state: 'final' | 'draft'
+}
+
+export type FoldedWords = Record<string, { count: number; pids: number[] }>
+export type DeriveJobState = 'queued' | 'running' | 'done' | 'failed'
+
+// 계보 읽기(GET /sessions/{id}/lineage) — 보기 셋(summary · refusals · children)
+export interface SessionLineage {
+  session_id: string
+  derived_from: DerivedFrom | null
+  view: 'summary' | 'refusals' | 'children'
+  ancestors: { session_id: string; plan_key: string | null; state: string | null }[]
+  children_total: number
+  head_session_id: string | null
+  job: { id: string; state: DeriveJobState; detail: string | null } | null
+  summary?: {
+    plan_key: string
+    ok?: boolean
+    output_written?: boolean
+    deck?: { sha256_in: string | null; sha256_out: string | null }
+    counts: Record<string, number>
+    results?: Record<string, number>
+    refusals?: FoldedWords
+    warnings?: FoldedWords
+    quality?: { inverted: number; flipped: number }
+    shift?: unknown
+    touches_changed?: number
+    report?: null
+    truncated: boolean
+    next_cursor: string | null
+  } | null
+  refusals?: { items: { pid: number | null; kind: string; text: string }[]; total: number; next_cursor: string | null }
+  children?: {
+    items: { session_id: string; name: string; plan_key: string | null; state: string | null; step_forge_project: string | null;
+             at: string | null; job_state: DeriveJobState | null; head: boolean }[]
+    total: number
+    next_cursor: string | null
+  }
+}
+
+export interface DeriveResult {
+  session_id: string
+  job_id: string | null
+  state: 'final' | 'draft'
+  plan_key: string
+  created: boolean
+  job_state: DeriveJobState | null
 }
 
 export type SessionVisibility = 'company' | 'department' | 'team' | 'private'
@@ -155,7 +212,7 @@ export interface SessionFile {
   id: number
   session_id: string
   filename: string
-  kind: 'input' | 'output' | 'generated' | 'report' | 'media' | 'scenario'
+  kind: 'input' | 'output' | 'generated' | 'report' | 'media' | 'scenario' | 'carryover' | 'variant'
   origin_job_id: string | null
   size_bytes: number
   sha256: string | null

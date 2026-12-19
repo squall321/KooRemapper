@@ -1,0 +1,282 @@
+// 세션의 「개정 따라가기」 — 계보 · 적용 요약 · 거절 줄 · 파생 목록과, 이월 묶음을 끌어 놓아 파생 세션을 짓는 자리(DF-RL1 · DF-RL7)
+import { useRef, useState } from 'react'
+import axios from 'axios'
+import { Link, useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { GitFork, Upload } from 'lucide-react'
+import { deriveSession, sessionJsonFile, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
+import { errorMessage } from '@/shared/api/client'
+import type { FoldedWords, SessionFile, SessionLineage, SessionSummary } from '@/shared/api/types'
+import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
+
+const STATE_LABEL: Record<string, string> = { final: '확정', draft: '초안 — 사람 판정이 남았습니다' }
+const JOB_LABEL: Record<string, string> = { queued: '적용 대기', running: '적용 중', done: '적용 끝', failed: '적용 실패' }
+const JOB_TONE: Record<string, string> = { queued: 'default', running: 'running', done: 'succeeded', failed: 'failed' }
+
+/** 서버 거절의 목록 칸(묶음 대조 · 크기 · 인클루드) — 메시지 뒤에 줄로 붙인다. */
+function deriveError(e: unknown): string {
+  const base = errorMessage(e)
+  if (!axios.isAxiosError(e)) return base
+  const d = (e.response?.data as { data?: { files?: { name: string; why?: string; bytes?: number; limit?: number }[]; includes?: { relpath: string; why: string }[] } } | undefined)?.data
+  const lines = [
+    ...(d?.files ?? []).map((f) => `· ${f.name} — ${f.why ?? `${f.bytes} 바이트(상한 ${f.limit})`}`),
+    ...(d?.includes ?? []).map((i) => `· ${i.relpath} — ${i.why}`),
+  ]
+  return [base, ...lines].join('\n')
+}
+
+function Folded({ title, words }: { title: string; words?: FoldedWords }) {
+  const rows = Object.entries(words ?? {})
+  if (!rows.length) return null
+  return (
+    <div>
+      <div className="text-muted mb-1">{title}</div>
+      <table className="w-full text-[11px]">
+        <thead><tr className="text-muted text-left"><th className="font-normal">낱말</th><th className="font-normal">수</th><th className="font-normal">앞 PID</th></tr></thead>
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k} className="border-t border-border/50"><td className="font-mono">{k}</td><td>{v.count}</td><td className="font-mono">{v.pids.join(', ') || '—'}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Summary({ data }: { data: SessionLineage }) {
+  const s = data.summary
+  if (!s) return null
+  const counts = Object.entries(s.counts ?? {}).map(([k, v]) => `${k} ${v}`).join(' · ')
+  const results = Object.entries(s.results ?? {}).map(([k, v]) => `${k} ${v}`).join(' · ')
+  return (
+    <div className="space-y-2">
+      <div className="text-muted">계획 줄 — {counts || '없음'}{results && <> · 결과 — {results}</>}</div>
+      {s.ok !== undefined && (
+        <div className="flex flex-wrap gap-x-3">
+          <span>보고 {s.ok ? '통과' : '거절'} · 덱 {s.output_written ? '씀' : '안 씀'}</span>
+          {s.quality && <span>새로 뒤집힌 요소 {s.quality.inverted} · 뒤집힌 셸 법선 {s.quality.flipped}</span>}
+        </div>
+      )}
+      <Folded title="거절(낱말별)" words={s.refusals} />
+      <Folded title="경고(낱말별)" words={s.warnings} />
+      {s.truncated && <div className="text-warning">요약이 1,500 자를 넘어 적은 낱말을 덜었습니다 — 거절 줄 전체는 아래 「거절 줄 보기」 에 있습니다.</div>}
+    </div>
+  )
+}
+
+// 다시 이은 엔티티 표 — 적용 보고의 policy · rebind[] · shared[](RB 보고 칸 — 이름 확정 12-19). 보고 JSON 을 그대로 읽는다
+type RebindRow = { keyword: string; line: number; file: string | null; pid: number; kind: string; id: number | null; before: number; after: number;
+                   max_mm: number; tol_mm: number; refused: number[] }
+type SharedRow = { pid: number; nodes: number; with: string[]; neighbours: number; inverted: number; unchecked: number; min_ratio: number | null }
+type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null }; rebind?: RebindRow[]; shared?: SharedRow[] }
+
+function RebindTable({ sessionId, report }: { sessionId: string; report: SessionFile }) {
+  const q = useQuery({ queryKey: ['apply-report', sessionId, report.id, report.sha256], queryFn: () => sessionJsonFile<ApplyReport>(sessionId, report.id) })
+  if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="적용 보고를 불러오지 못했습니다" />
+  const r = q.data
+  if (!r?.policy && !r?.rebind?.length && !r?.shared?.length) return null
+  return (
+    <div className="space-y-1">
+      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}</div>}
+      {(r.rebind?.length ?? 0) > 0 && (
+        <table className="w-full text-[11px]" aria-label="다시 이은 엔티티">
+          <thead><tr className="text-muted text-left">
+            <th className="font-normal">카드</th><th className="font-normal">PID</th><th className="font-normal">꼴</th><th className="font-normal">멤버 · 참조</th>
+            <th className="font-normal">옮긴 거리(최대 / 허용)</th><th className="font-normal">못 이음</th>
+          </tr></thead>
+          <tbody>
+            {r.rebind!.map((e, i) => (
+              <tr key={i} className="border-t border-border/50">
+                <td className="font-mono">{e.keyword}{e.id !== null ? ` ${e.id}` : ''}<div className="text-muted">{e.file ?? '주 덱'}:{e.line}</div></td>
+                <td>{e.pid}</td><td>{e.kind}</td><td>{e.before} → {e.after}</td>
+                <td className={e.max_mm > e.tol_mm ? 'text-danger' : ''}>{e.max_mm.toFixed(3)} / {e.tol_mm.toFixed(3)} mm</td>
+                <td className={e.refused.length ? 'text-danger font-mono' : 'text-muted'}>{e.refused.length ? e.refused.join(', ') : '없음'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(r.shared?.length ?? 0) > 0 && (
+        <table className="w-full text-[11px]" aria-label="따라 옮긴 나눔 절점">
+          <thead><tr className="text-muted text-left">
+            <th className="font-normal">PID</th><th className="font-normal">나눈 절점</th><th className="font-normal">상대</th><th className="font-normal">이웃 요소</th>
+            <th className="font-normal">뒤집힘</th><th className="font-normal">못 잼</th><th className="font-normal">최소 비</th>
+          </tr></thead>
+          <tbody>
+            {r.shared!.map((e, i) => (
+              <tr key={i} className="border-t border-border/50">
+                <td>{e.pid}</td><td>{e.nodes}</td><td>{e.with.join(', ')}</td><td>{e.neighbours}</td>
+                <td className={e.inverted ? 'text-danger' : ''}>{e.inverted}</td><td className={e.unchecked ? 'text-warning' : ''}>{e.unchecked}</td>
+                <td>{e.min_ratio === null ? '—' : e.min_ratio.toFixed(3)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+function Refusals({ sessionId }: { sessionId: string }) {
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [stack, setStack] = useState<(string | null)[]>([])
+  const q = useQuery({ queryKey: ['lineage', sessionId, 'refusals', cursor], queryFn: () => sessionLineage(sessionId, 'refusals', cursor) })
+  if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="거절 줄을 불러오지 못했습니다" />
+  const page = q.data?.refusals
+  if (!page || !page.total) return <div className="text-muted">거절 줄이 없습니다.</div>
+  return (
+    <div className="space-y-1">
+      <div className="text-muted">거절 줄 {page.total}개</div>
+      <ul className="space-y-0.5">
+        {page.items.map((r, i) => (
+          <li key={`${cursor}-${i}`} className="font-mono text-[11px]"><span className="text-danger">{r.kind}</span>{r.pid ? ` · PID ${r.pid}` : ''} — {r.text}</li>
+        ))}
+      </ul>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!stack.length} onClick={() => { const prev = stack[stack.length - 1] ?? null; setStack(stack.slice(0, -1)); setCursor(prev) }}>앞 쪽</Button>
+        <Button size="sm" disabled={!page.next_cursor} onClick={() => { setStack([...stack, cursor]); setCursor(page.next_cursor) }}>다음 쪽</Button>
+      </div>
+    </div>
+  )
+}
+
+function Children({ sessionId }: { sessionId: string }) {
+  const [cursor, setCursor] = useState<string | null>(null)
+  const q = useQuery({ queryKey: ['lineage', sessionId, 'children', cursor], queryFn: () => sessionLineage(sessionId, 'children', cursor) })
+  if (q.isLoading) return <Spinner />
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="파생 목록을 불러오지 못했습니다" />
+  const page = q.data?.children
+  if (!page?.items.length) return null
+  return (
+    <div className="space-y-1">
+      <div className="text-muted">이 세션에서 지은 파생 {page.total}개</div>
+      <ul className="space-y-0.5">
+        {page.items.map((c) => (
+          <li key={c.session_id} className="flex flex-wrap items-center gap-2">
+            <Link to={`/sessions/${c.session_id}`} className="text-primary hover:underline">{c.name}</Link>
+            <span className="font-mono text-muted">{c.plan_key}</span>
+            {c.state && <Badge tone={c.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[c.state] ?? c.state}</Badge>}
+            {c.job_state && <Badge tone={JOB_TONE[c.job_state]}>{JOB_LABEL[c.job_state] ?? c.job_state}</Badge>}
+            {c.head && <Badge tone="succeeded" title="같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 확정 파생 — 다음 판의 원천">계보의 머리</Badge>}
+          </li>
+        ))}
+      </ul>
+      {page.next_cursor && <Button size="sm" onClick={() => setCursor(page.next_cursor)}>다음 쪽</Button>}
+    </div>
+  )
+}
+
+function DeriveForm({ session }: { session: SessionSummary }) {
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const input = useRef<HTMLInputElement>(null)
+  const [picked, setPicked] = useState<File[]>([])
+  const [opts, setOpts] = useState<DeriveOpts>({ rebind: 'refuse', shared_nodes: 'refuse' })
+  const [err, setErr] = useState<string | null>(null)
+  const plan = picked.find((f) => f.name === 'plan.json') ?? picked.find((f) => f.name.toLowerCase().endsWith('.json'))
+  const companions = picked.filter((f) => f !== plan)
+  const go = useMutation({
+    mutationFn: () => deriveSession(session.id, plan as File, companions, {
+      ...opts,
+      // 기본값(refuse)은 보내지 않는다 — 바이너리 기본값이고, 옵션 칸을 모르는 판에서도 그대로 돈다
+      rebind: opts.rebind === 'refuse' ? undefined : opts.rebind,
+      shared_nodes: opts.shared_nodes === 'refuse' ? undefined : opts.shared_nodes,
+    }),
+    onSuccess: (r) => {
+      setErr(null)
+      qc.invalidateQueries({ queryKey: ['lineage', session.id] })
+      nav(`/sessions/${r.session_id}`)
+    },
+    onError: (e) => setErr(deriveError(e)),
+  })
+  const add = (list: FileList | null) => { if (list) setPicked((cur) => [...cur.filter((f) => !Array.from(list).some((n) => n.name === f.name)), ...Array.from(list)]) }
+  return (
+    <div className="space-y-2 border-t border-border/60 pt-2">
+      <div className="font-medium">이월 묶음으로 파생 짓기</div>
+      <div className="text-muted">StepForge 이월 계획(plan.json)과 동반 파일(field_*.bin · fragment_*.k · section_*.k)을 함께 고르거나 끌어 놓으십시오. 새 세션을 지어
+        묶음을 대조하고 적용 잡을 겁니다 — 이 세션은 바뀌지 않습니다.</div>
+      <div
+        role="button" tabIndex={0} aria-label="이월 묶음 파일 고르기"
+        className="border border-dashed border-border rounded p-3 text-center cursor-pointer hover:bg-muted/5"
+        onClick={() => input.current?.click()}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') input.current?.click() }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files) }}
+      >
+        <Upload size={14} className="inline mr-1" aria-hidden />
+        {picked.length ? `${picked.length}개 — 계획 ${plan?.name ?? '없음'} · 동반 ${companions.length}개` : '여기에 끌어 놓거나 눌러 고르십시오'}
+      </div>
+      <input ref={input} type="file" multiple className="hidden" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1">다시 잇기
+          <Select value={opts.rebind} onChange={(e) => setOpts({ ...opts, rebind: e.target.value as DeriveOpts['rebind'] })} className="w-auto text-xs" aria-label="다시 잇기 정책">
+            <option value="refuse">거절(기본)</option>
+            <option value="geometric">자리로 잇기</option>
+          </Select>
+        </label>
+        <label className="flex items-center gap-1">나눠 쓰는 절점
+          <Select value={opts.shared_nodes} onChange={(e) => setOpts({ ...opts, shared_nodes: e.target.value as DeriveOpts['shared_nodes'] })} className="w-auto text-xs" aria-label="나눠 쓰는 절점 정책">
+            <option value="refuse">거절(기본)</option>
+            <option value="follow">따라 옮기기</option>
+          </Select>
+        </label>
+        <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="파생 세션 단계" className="w-36 text-xs" />
+      </div>
+      {opts.rebind === 'geometric' && <div className="text-warning">자리로 잇기는 바꿔 넣거나 지우는 파트를 가리키는 세트 · 접촉 · 구속을 거리 안의 새 메시에 잇습니다 — 거리를 넘은 줄은 거절로 남습니다.</div>}
+      <Button size="sm" variant="primary" disabled={!plan || go.isPending} onClick={() => go.mutate()}>
+        {go.isPending ? <Spinner /> : <><GitFork size={13} /> 파생 짓기</>}
+      </Button>
+      {err && <div role="alert" className="text-danger whitespace-pre-line">{err}</div>}
+    </div>
+  )
+}
+
+export function RevisionFollowPanel({ session, files = [], readOnly }: { session: SessionSummary; files?: SessionFile[]; readOnly?: boolean }) {
+  const q = useQuery({
+    queryKey: ['lineage', session.id, 'summary'],
+    queryFn: () => sessionLineage(session.id, 'summary'),
+    // 적용 잡이 도는 동안은 몇 초마다 다시 읽는다(끝나면 멈춘다)
+    refetchInterval: (query) => (['queued', 'running'].includes(query.state.data?.job?.state ?? '') ? 3000 : false),
+  })
+  const [showRefusals, setShowRefusals] = useState(false)
+  const d = q.data
+  const df = d?.derived_from
+  // 적용 보고(apply_carryover_plan 의 산출) — 인클루드 덱이면 job 은 펼침 잡을 가리키므로 잡 id 가 아니라 이름 · 종류로 찾는다
+  const report = df ? files.find((f) => f.kind === 'output' && f.filename.endsWith('_carryover.json')) : undefined
+  return (
+    <Card>
+      <CardHeader className="font-medium text-sm flex items-center gap-2"><GitFork size={14} className="text-primary" aria-hidden /> 개정 따라가기</CardHeader>
+      <CardBody className="space-y-3 text-xs">
+        {q.isLoading && <Spinner />}
+        {q.isError && <QueryError error={q.error} onRetry={() => q.refetch()} what="계보를 불러오지 못했습니다" />}
+        {d && df && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>앞 세션 <Link to={`/sessions/${df.session_id}`} className="text-primary hover:underline font-mono">{df.session_id}</Link></span>
+              <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>
+              <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>
+              {d.job && <Badge tone={JOB_TONE[d.job.state]}>{JOB_LABEL[d.job.state] ?? d.job.state}</Badge>}
+            </div>
+            <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at} · {df.by}</div>
+            {d.job?.detail && <div className="text-danger whitespace-pre-line">{d.job.detail}</div>}
+            {d.head_session_id === session.id && <div className="text-success">이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.</div>}
+            {d.head_session_id && d.head_session_id !== session.id && (
+              <div className="text-warning">같은 개정의 머리는 다른 파생입니다 — <Link to={`/sessions/${d.head_session_id}`} className="text-primary hover:underline font-mono">{d.head_session_id}</Link></div>
+            )}
+            <Summary data={d} />
+            {report && <RebindTable sessionId={session.id} report={report} />}
+            {(d.summary?.refusals && Object.keys(d.summary.refusals).length > 0) || d.summary?.truncated ? (
+              showRefusals ? <Refusals sessionId={session.id} /> : <Button size="sm" onClick={() => setShowRefusals(true)}>거절 줄 보기</Button>
+            ) : null}
+          </div>
+        )}
+        {d && !df && <div className="text-muted">이 세션은 이월로 지은 파생이 아닙니다.</div>}
+        {d && d.children_total > 0 && <Children sessionId={session.id} />}
+        {!readOnly && <DeriveForm session={session} />}
+      </CardBody>
+    </Card>
+  )
+}

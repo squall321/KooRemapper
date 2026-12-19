@@ -4,7 +4,7 @@ import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
-  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User,
+  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeriveResult, SessionLineage,
   DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
@@ -106,6 +106,42 @@ export async function uploadFiles(sessionId: string, files: File[], opts?: Uploa
   for (const f of files) fd.append('files', f, f.webkitRelativePath || f.name)
   const { data } = await api.post(`/sessions/${sessionId}/files`, fd, progressOpts(opts))
   return unwrap<SessionFile[]>(data)
+}
+
+// 이월 파생(DF-RL1) — plan.json 과 동반 파일을 한 요청에(multipart). 이름은 계획 files 표 그대로 — 서버가 지문 · 크기를 대조한다.
+// 옵션은 비우면 바이너리 기본값(refuse)이다. 같은 열쇠(앞 세션 · 계획 · 옵션)면 서버가 앞 파생을 돌려준다(created false).
+export type DeriveOpts = { rebind?: 'refuse' | 'geometric'; shared_nodes?: 'refuse' | 'follow'; dev_rev?: string; name?: string }
+export async function deriveSession(sessionId: string, plan: File, companions: File[], opts: DeriveOpts = {}): Promise<DeriveResult> {
+  const fd = new FormData()
+  fd.append('plan', plan, 'plan.json')
+  for (const f of companions) fd.append('files', f, f.name)
+  for (const [k, v] of Object.entries(opts)) if (v) fd.append(k, v)
+  const { data } = await api.post(`/sessions/${sessionId}/derive`, fd)
+  return unwrap<DeriveResult>(data)
+}
+export async function sessionLineage(sessionId: string, view: SessionLineage['view'] = 'summary', cursor?: string | null): Promise<SessionLineage> {
+  const { data } = await api.get(`/sessions/${sessionId}/lineage`, { params: { view, cursor: cursor || undefined } })
+  return unwrap<SessionLineage>(data)
+}
+
+// 일괄 덱(DF-RL4 · 5 플랫폼 몫) — 변수 후보 읽기(20 줄 쪽) · 일괄 짓기 잡 · 후보를 세션으로 올리기
+export type VariantCandidate = { name: string; kind: string; target: string; param: string; unit: string | null; baseline: unknown; title: string | null }
+export async function variantCandidates(sessionId: string, fileId: number, cursor?: string | null) {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/variant-candidates`, { params: { cursor: cursor || undefined } })
+  return unwrap<{ file_id: number; filename: string; items: VariantCandidate[]; total: number; next_cursor: string | null }>(data)
+}
+export async function submitVariants(sessionId: string, body: { model: string; variables: Record<string, unknown>[]; candidates: Record<string, unknown>[]; bases?: string[] }): Promise<Job> {
+  const { data } = await api.post(`/sessions/${sessionId}/variants`, body)
+  return unwrap<Job>(data)
+}
+export async function promoteVariant(sessionId: string, fileId: number, name?: string) {
+  const { data } = await api.post(`/sessions/${sessionId}/variants/${fileId}/promote`, name ? { name } : {})
+  return unwrap<{ session_id: string; created: boolean; fingerprint: string }>(data)
+}
+/** 세션의 JSON 파일(보고 따위)을 읽어 풀기 — 내려받기 길 그대로. */
+export async function sessionJsonFile<T = unknown>(sessionId: string, fileId: number): Promise<T> {
+  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'text' })
+  return JSON.parse(res.data as string) as T
 }
 
 export type IncludeStatus = { ok: boolean; missing_by_file: Record<string, { missing: string[]; satisfied: string[] }> }
@@ -774,6 +810,14 @@ export async function reportHotspots(
 ): Promise<ReportHotspots> {
   const { data } = await api.get(`/reports/${reportId}/hotspots`, { params: opts })
   return unwrap<ReportHotspots>(data)
+}
+/** 핫스팟 군집을 CAD 피처 잇기 꼴로(view=contract — deck · pid · elem · xyz_mm · frame · quantity · value · unit · time_ms · run · reason).
+ *  StepForge 로 넘기는 것은 허브 몫이다 — 화면은 JSON 을 내려받기만 한다(DF-RL8). */
+export async function reportHotspotsContract(
+  reportId: string, opts: { criterion?: string; case_key?: string; top?: number } = {},
+): Promise<Record<string, unknown>> {
+  const { data } = await api.get(`/reports/${reportId}/hotspots`, { params: { ...opts, view: 'contract' } })
+  return unwrap<Record<string, unknown>>(data)
 }
 /** 파트쌍 × 각도(위치) 접촉 스칼라(sphere · impact) — 히트맵은 matrix, 한 각도의 엣지는 case_key. */
 export async function reportContactProfile(

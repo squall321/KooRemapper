@@ -90,6 +90,8 @@ class Session(Base):
     # 허브 과제(과제명 — plm_task key) · 개발 단계 코드(pre · dv1 … · mp) — 자동 파이프라인 원천의 subject(KR-AP1 · 0027)
     task_key: Mapped[str | None] = mapped_column(String(300))
     dev_rev: Mapped[str | None] = mapped_column(String(8))
+    # 계보 — 이월 계획으로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1 · 0035), 아니면 null
+    derived_from: Mapped[dict | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     # 공개 범위 — company|department|team|private (HEAX Hub 와 같은 4단).
     # 기본 private: 만들어 두기만 한 세션이 조직에 노출되지 않는다. 넓히는 것은 소유자의 명시 행위.
@@ -117,7 +119,7 @@ class SessionFile(Base):
     )
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     rel_path: Mapped[str] = mapped_column(String(1024), nullable=False)  # rel to the storage root, not the session dir
-    kind: Mapped[str] = mapped_column(String(16), default="input", nullable=False)  # input|output|generated
+    kind: Mapped[str] = mapped_column(String(16), default="input", nullable=False)  # input|output|generated|carryover(파생)|variant(일괄 덱 후보) — 뒤 둘은 입력 덱으로 세지 않는다
     origin_job_id: Mapped[str | None] = mapped_column(String(26), index=True)
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     sha256: Mapped[str | None] = mapped_column(String(64))

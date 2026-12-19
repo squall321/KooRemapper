@@ -59,6 +59,37 @@ class LinkedCad(BaseModel):
     revision: str | None = Field(default=None, min_length=1, max_length=64)
 
 
+class DeriveRefs(BaseModel):
+    """이월 파생의 JSON 꼴(사용자 결정 12-19 A3 (나)) — 묶음이 이미 올라간 세션 파일을 가리킨다(서버 안에서 새 세션으로 복사 · 바이트는 LLM 을
+    거치지 않는다). plan.json 은 파일 이름(마지막 조각)이 plan.json 인 것 하나, 나머지는 계획 files 표의 이름(마지막 조각)과 같아야 한다."""
+
+    model_config = {"extra": "forbid"}
+    bundle_session_id: str = Field(min_length=1, max_length=26)
+    bundle_file_ids: list[int] = Field(min_length=1, max_length=1000)
+    linked_cad: "LinkedCad | None" = None
+    dev_rev: str | None = Field(default=None, min_length=1, max_length=8)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    rebind: Literal["refuse", "geometric"] | None = None
+    rebind_tol: float | None = Field(default=None, gt=0)
+    shared_nodes: Literal["refuse", "follow"] | None = None
+
+
+class VariantsSubmit(BaseModel):
+    """일괄 덱 잡(사용자 결정 12-19 E2 (가)) — model 은 세션 파일 이름, variables · candidates 는 계약 §7 꼴 목록 그대로, bases 는 기저 머리
+    세션 파일 이름 목록. 칸의 뜻은 바이너리(deck_variants)가 판정한다."""
+
+    model_config = {"extra": "forbid"}
+    model: str = Field(min_length=1, max_length=512)
+    variables: list[dict] = Field(min_length=1, max_length=100)
+    candidates: list[dict] = Field(min_length=1, max_length=1000)
+    bases: list[str] = Field(default_factory=list, max_length=100)
+
+
+class VariantPromote(BaseModel):
+    model_config = {"extra": "forbid"}
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class PartRename(BaseModel):
     """덱 파일의 *PART 제목 바꾸기(DF-15)."""
 
@@ -77,6 +108,8 @@ class SessionRead(BaseModel):
     linked_cad: dict | None = None
     task_key: str | None = None
     dev_rev: str | None = None
+    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1), 아니면 null
+    derived_from: dict | None = None
     created_at: datetime
     updated_at: datetime
     file_count: int | None = None
@@ -99,3 +132,4 @@ class FileRead(BaseModel):
 
 
 SessionUpdate.model_rebuild()
+DeriveRefs.model_rebuild()
