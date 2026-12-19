@@ -8021,9 +8021,9 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
 | `friction` | `contact:id:` · `contact:title:` | — | 접촉 Card 2 FS 만(FD · DC 그대로) · 경계 0 ≤ FS < 2. 덱의 FS 가 −1 · −2 · 2 · 묶는 접촉(TIED) · 쉼표 · 20 칸 꼴 카드는 거절 |
 | `add_mass` | `pid:` | — | `*ELEMENT_MASS_PART` 한 장(ADDMASS) · 값 0 이면 카드 없음 · 같은 PID 의 질량 카드가 이미 있으면 거절(Vol_I — 같은 PID 는 마지막만 쓴다) |
 | `mat` | `pid:` · `pids:` | `choices`(번들 재질 DB 이름) | 대상 파트만 새 MID 로 옮기고 그 MID 에 DB 재질의 기본 카드 꼴 — matdb 엔진의 match_part 길 그대로(같은 MID 의 다른 파트는 그대로 · 아무도 안 쓰게 된 옛 재질은 지움 · DB 감쇠 값이 있으면 감쇠 카드). 이름은 대소문자 무시 · 글자 그대로 · 없는 이름 · 옵션 `*PART_*` · 20 칸 · 쉼표 꼴은 거절 |
-| `op` | — | — | 이 판에 아직 짓지 않았다(정의째 거절) |
+| `op` | (그 처리의 칸 — target 칸 없음) | `op`(assemble 처리 하나 — type 필수) · `field`(그 처리의 수 칸) · `material{E, nu}`(선택) | 번호가 그대로인 형상 · 초기응력 처리만(warpage · bend · squeeze · indent · wrap) — assemble 과 같은 리더로 읽어 건다. 계약 §7 의 번호가 바뀌는 처리 · 그 밖의 처리 · 리더가 본 모르는 칸(assemble 은 경고만) · 객체 · 목록 안 목록 칸 · warpage debug 는 거절. 초기응력은 덱 한 파일에(dynain_embed) · 상대 경로는 설정 YAML 폴더 기준 · 사전 검사가 가운데 값(기준이 있으면 기준)으로 한 번 걸어 본다 |
 
-순서 — 모프 기저 합 → move · rotate · gap(정의 차례 · 앞 옮김이 끝난 자리에서) → 셸 두께 · FS · 재질 · 질량. 옮김은 **follow** 다 — 대상 파트와 절점을 나눠 쓰는 이웃은 함께
+순서 — 모프 기저 합 → move · rotate · gap(정의 차례 · 앞 옮김이 끝난 자리에서) → op → 셸 두께 · FS · 재질 · 질량. 옮김은 **follow** 다 — 대상 파트와 절점을 나눠 쓰는 이웃은 함께
 늘어나고(changes 줄이 그 PID · 절점 수를 말한다) 이웃 요소에도 품질 관문을 건다(사용자 결정 12-12 7 「모프 기저 · 덱 변수의 옮김은 follow 로 돈다」).
 
 ### 53.5 간격 목표 · 맞대기
@@ -8043,5 +8043,5 @@ CAD 개정 따라가기 · 설계 반복의 빠른 길(포털 계약 v1.7 §7 ·
   nonlinearity}}] · counts{built, existing, refused} · candidates[{id, fingerprint, values, state, file, sha256, bytes, nodes_moved, max_disp, quality{checked, inverted,
   flipped, min_ratio}, nonlinearity, changes, why}] · problems · warnings.
 - rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
-- 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 ·
+- 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 · op 칸 ·
   옮김 · 회전 · 간격 · follow 의 품질 관문) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠).

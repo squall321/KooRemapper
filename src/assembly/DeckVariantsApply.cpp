@@ -1,6 +1,8 @@
 // deck_variants 의 덱 쪽 — 정의를 덱과 대조하고(사전 검사) 후보 하나의 고침(모프 기저 · 옮김 · 간격 · 셸 두께 · 접촉 FS · 질량)을 걸고 쓴 덱을 되읽어 대조한다
 #include "assembly/ModelAssembler.h"
 
+#include "assembly/AssemblyConfigReader.h"   // op 칸 — assemble 처리 하나를 같은 리더로
+
 #include "commands/contact_helpers.h"
 #include "commands/kw_util.h"     // kw_real — 값을 지키는 가장 짧은 칸 글(contact modify 와 같은 꼴)
 #include "core/Mesh.h"
@@ -340,6 +342,61 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
     return out;
 }
 
+// op 칸 하나 — assemble 설정 글(variants::opYaml)을 assemble 과 같은 리더로 읽어 처리 하나를 건다. 번호가 그대로인 형상 · 초기응력 처리만(warpage · bend ·
+// squeeze · indent · wrap) — 계약 §7 의 번호가 바뀌는 처리와 그 밖의 처리는 거절. 리더가 본 모르는 칸도 거절한다(assemble 은 경고만 — 오타가 값 없이 지나간다)
+bool runOp(ModelAssembler& a, const std::string& yaml, const std::string& configDir, std::string& why) {
+    AssemblyConfigReader rd;
+    AssemblyConfig cfg;
+    try {
+        cfg = rd.readString(yaml);
+    } catch (const std::exception& ex) {
+        why = std::string("op 를 assemble 처리로 읽지 못했다 — ") + ex.what();
+        return false;
+    }
+    if (cfg.operations.size() != 1) { why = "op 가 처리 하나가 아니다"; return false; }
+    const auto& op = cfg.operations[0];
+    switch (op.type) {   // 꼴을 먼저 — 받지 않는 꼴이면 그 까닭이 첫째다
+        case AssemblyOperation::WARPAGE:
+        case AssemblyOperation::BEND:
+        case AssemblyOperation::SQUEEZE:
+        case AssemblyOperation::INDENT:
+        case AssemblyOperation::WRAP:
+            break;
+        case AssemblyOperation::RESTACK:
+        case AssemblyOperation::ELFORM:
+        case AssemblyOperation::TET10_CONVERT:
+        case AssemblyOperation::REFINE:
+        case AssemblyOperation::DISCONNECT:
+        case AssemblyOperation::CNRB2SOLID:
+            why = "그 처리는 메시 번호가 바뀐다(계약 §7 목록 — restack · elform · convert · refine · disconnect · cnrb2solid …) — 반복 변수로 쓰지 않는다";
+            return false;
+        default:
+            why = "op 칸은 warpage · bend · squeeze · indent · wrap 만 받는다(번호가 그대로인 형상 · 초기응력 처리)";
+            return false;
+    }
+    if (!cfg.warnings.empty()) {
+        why.clear();
+        for (const auto& w : cfg.warnings) why += (why.empty() ? "" : " · ") + w;
+        why = "op 에 모르는 칸이 있다 — " + why;
+        return false;
+    }
+    bool ok = false;
+    switch (op.type) {
+        case AssemblyOperation::WARPAGE:
+            if (op.warpage.debug) { why = "warpage 의 debug 는 곁 파일(진단 셋)을 쓴다 — op 칸에서는 빼라"; return false; }
+            ok = a.applyWarpage(op.warpage, cfg.E, cfg.nu, configDir);
+            break;
+        case AssemblyOperation::BEND: ok = a.applyBend(op.bend, cfg.E, cfg.nu, configDir); break;
+        case AssemblyOperation::SQUEEZE: ok = a.applySqueeze(op.squeeze, cfg.E, cfg.nu); break;
+        case AssemblyOperation::INDENT: ok = a.applyIndent(op.indent, cfg.E, cfg.nu); break;
+        case AssemblyOperation::WRAP: ok = a.applyWrap(op.wrap, cfg.E, cfg.nu); break;
+        default: why = "op 꼴(내부)"; return false;
+    }
+    if (!ok) why = a.getErrorMessage();
+    a.setDynainEmbed(true);   // 초기응력은 덱 한 파일에(후보 덱 하나 = 평가 사슬의 입력 하나)
+    return ok;
+}
+
 }  // namespace
 
 bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars, const std::map<std::string, const variants::Basis*>& bases,
@@ -591,6 +648,16 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 facts.pids[v.name] = std::vector<int>(pids.begin(), pids.end());
                 break;
             }
+            case variants::Param::Op: {
+                // 가운데 값(기준이 있으면 기준)으로 한 번 걸어 본다 — 처리 꼴 · 칸 · 대상이 덱과 맞나(후보마다 같은 까닭으로 거절되지 않게)
+                double x = v.hasBaseline ? variants::NormValue{v.baseline}.num() : 0.5 * (v.lo + v.hi);
+                if (v.integer) x = std::floor(x + 0.5);
+                std::string yaml, why;
+                if (!variants::opYaml(v, x, yaml, why)) { bad("op_schema", who + " — " + why); break; }
+                ModelAssembler probe = *this;
+                if (!runOp(probe, yaml, facts.configDir, why)) { bad("op_refused", who + " — " + why + "(값 " + variants::pyFloatRepr(x) + " 으로 걸어 봄)"); break; }
+                break;
+            }
             case variants::Param::None:
                 break;
         }
@@ -694,6 +761,12 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
                                   num(g.dir[0]) + ", " + num(g.dir[1]) + ", " + num(g.dir[2]) + ") 으로 " + num(shift) + " 옮김 · 절점 " + std::to_string(moved) + ")" +
                                   sharedNote(pids));
         }
+    }
+    // 2b) op 칸 — 번호가 그대로인 처리 하나씩(정의 차례 · 옮김 다음)
+    for (const auto& o : e.op) {
+        std::string why;
+        if (!runOp(*this, o.yaml, o.configDir, why)) { out.why = o.var + " — " + why; return false; }
+        out.changes.push_back(o.var + " — op 칸 " + o.field + " = " + variants::pyFloatRepr(o.value));
     }
     // 옮긴 절점 · 최대 변위
     for (const auto& [nid, y] : modifiedNodePositions_) {

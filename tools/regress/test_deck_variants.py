@@ -585,6 +585,29 @@ def body(binary, tmp):
     rc, out, rep = run(binary, d)
     refused_pre("J-2 DB 에 없는 이름 → mat_unknown", rc, out, rep, d, "mat_unknown")
 
+    print("K op 칸 — 번호가 그대로인 처리 하나의 수 칸(squeeze eps_z) · 번호가 바뀌는 처리 · 모르는 칸은 거절")
+    sq = {"name": "ez", "param": "op", "op": {"type": "squeeze", "target_pid": 1, "eps_x": 0.0, "eps_y": 0.0, "eps_z": 0.0},
+          "field": "eps_z", "material": {"E": 210000.0, "nu": 0.3}, "bounds": [-0.05, 0.0]}
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "k1", [(1, 0, 1, 0, 1, 0, 1, 2)], sq, [-0.02, -0.04])
+    ok = rc == 0 and rep and rep["counts"]["built"] == 2
+    if ok:
+        zs = []
+        for row in rep["candidates"]:
+            p = os.path.join(d, "variants", rep["batch_key"], row["file"])
+            got, el = read_deck(p)
+            txt = open(p, encoding="utf-8").read()
+            ok = ok and set(got) == set(nodes) and len(el) == 8 and "*INITIAL_STRESS_SOLID" in txt and row["nodes_moved"] > 0
+            zs.append(max(c[2] for c in got.values()) - min(c[2] for c in got.values()))
+        ok = ok and len(zs) == 2 and zs[0] > zs[1] and abs(zs[0] - 1.0) > 1e-6
+    check("K-1 squeeze eps_z −0.02 · −0.04 → 덱 둘(번호 그대로 · 초기응력은 덱 안 · 높이가 차례로 준다)", ok, out[-600:])
+    bad1 = dict(sq, op={"type": "refine", "target_pid": 1}, field="ratio", bounds=[2, 3], integer=True)
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "k2", [(1, 0, 1, 0, 1, 0, 1, 2)], bad1, [2])
+    refused_pre("K-2 번호가 바뀌는 처리(refine) → op_refused(계약 §7 목록)", rc, out, rep, d, "op_refused")
+    check("K-2b 그 까닭은 「메시 번호가 바뀐다」", rep is not None and any("번호가 바뀐다" in p["detail"] for p in rep.get("problems", [])), (rep or {}).get("problems"))
+    bad2 = dict(sq, op={"type": "squeeze", "target_pid": 1, "eps_x": 0.0, "eps_y": 0.0, "eps_z": 0.0, "eps_zz": 1.0})
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "k3", [(1, 0, 1, 0, 1, 0, 1, 2)], bad2, [-0.02])
+    refused_pre("K-3 op 의 모르는 칸(eps_zz) → op_refused(assemble 은 경고만 — 오타가 값 없이 지나간다)", rc, out, rep, d, "op_refused")
+
 
 if __name__ == "__main__":
     sys.exit(main())

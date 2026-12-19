@@ -2827,7 +2827,8 @@ static int runMain(int argc, char* argv[]) {
             console.error("Usage: KooRemapper deck_variants <config.yaml>");
             console.info("Builds one deck per design candidate from a base deck read once: morph bases (StepForge hwax-morph-basis");
             console.info("head + displacement field, value outside `valid` refused) and deck parameters (shell section thickness,");
-            console.info("rigid move / rotate, gap to another part, contact FS, *ELEMENT_MASS_PART). Node and element numbers stay");
+            console.info("rigid move / rotate, gap to another part, contact FS, *ELEMENT_MASS_PART, bundled-DB material, one numeric");
+            console.info("field of a number-preserving assemble operation). Node and element numbers stay");
             console.info("the same; each deck is re-read, checked and quality-gated before it replaces <output>/<batch key>/<value");
             console.info("fingerprint>.k (the fingerprint is the pyKooCAE candidate id). An existing fingerprint is not rebuilt.");
             console.info("A JSON report is always written.");

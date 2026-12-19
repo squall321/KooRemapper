@@ -332,6 +332,7 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& in : reads) base.noteInput(in.path, in.role);
     base.setFlattenIncludes(flatten);
     vr::DeckFacts facts;
+    facts.configDir = dir == "." ? std::string() : dir;   // op 처리 안의 상대 경로 — 설정 YAML 폴더 기준(assemble 과 같다)
     std::string internal;
     try {
         if (!base.loadBaseModel(model)) { problem("deck_read", base.getErrorMessage()); return refuse("기준 덱을 읽지 못했다 — 덱을 짓지 않았다"); }

@@ -44,7 +44,7 @@ bool parseTarget(const std::string& text, Target& out, std::string& why);
 enum class VarKind { MorphBasis, DeckParam };
 
 // deck_param 의 낱말(★임시 — forks)
-enum class Param { None, ShellT, Mat, Move, Rotate, Gap, Friction, AddMass };
+enum class Param { None, ShellT, Mat, Move, Rotate, Gap, Friction, AddMass, Op };
 const char* paramName(Param p);
 
 struct Variable {
@@ -67,6 +67,10 @@ struct Variable {
     std::array<double, 3> axis{}, pivot{};
     bool hasOther = false;
     Target other;                        // gap 의 상대 파트
+    json::Value op;                      // op — assemble 처리 하나(객체 · type 필수)
+    std::string opField;                 // op — 값을 넣을 그 처리의 칸 이름
+    bool hasMaterial = false;            // op — assemble 의 material{E, nu}(초기응력을 내는 처리)
+    double matE = 0, matNu = 0;
     json::Value raw;                     // 적힌 정의 그대로(일괄 열쇠)
 };
 
@@ -98,6 +102,10 @@ std::string pyFloatRepr(double x);
 std::string pyJsonQuote(const std::string& s);
 // 정렬 키 · 빈칸 없는 JSON(파이썬 json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False) 꼴) — 실수는 pyFloatRepr
 std::string canonicalJson(const json::Value& v);
+
+// op 변수 하나를 값 하나로 — assemble 설정 글(맨 위 base_model · output 은 자리 채움 · material · operations 한 줄). 칸 값은 글 · 수 · 불 · 수 · 글의 목록만
+// (그 밖 — 객체 · 목록 안 목록 — 은 false 와 까닭). 칸 이름은 `[A-Za-z0-9_]` 만
+bool opYaml(const Variable& v, double value, std::string& out, std::string& why);
 
 // ── 기저 머리(계약 §8 — `hwax-morph-basis` v1) ─────────────────────────────
 struct BasisHead {
@@ -137,6 +145,7 @@ struct DeckFacts {
     std::map<std::string, std::vector<int>> other;    // gap 변수 → 상대 PID
     std::map<std::string, int> secid;                 // shell_t 변수의 section:id 대상(아니면 없음)
     std::map<std::string, std::map<std::string, int>> matKey;   // mat 변수 → 고르기 글 → 번들 재질 DB 열쇠
+    std::string configDir;                            // op 처리 안의 상대 경로(dat_file …)를 푸는 폴더 — 설정 YAML 의 폴더(부르기가 채운다)
 };
 
 // 정의 차례로 거는 옮김(모프 다음)
@@ -160,6 +169,8 @@ struct Edits {
     std::vector<Mass> mass;
     struct Mat { std::string var; std::vector<int> pids; int dbKey = 0; std::string name; };
     std::vector<Mat> mat;
+    struct Op { std::string var, field, yaml, configDir; double value = 0; };
+    std::vector<Op> op;
 };
 // 값 → 고침. morph_basis 값이 기저의 valid 밖이면 false 와 까닭(그 후보만 거절)
 bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const std::map<std::string, const Basis*>& bases,

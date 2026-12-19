@@ -168,3 +168,22 @@ TEST(DeckVariants_일괄_열쇠는_정의_적힌_꼴과_무관하고_내용이_�
     ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(std::string(64, 'd'), {}, a, {}));
     ASSERT_EQ(variants::batchKey(sha, {}, a, {}).size(), size_t(12));
 }
+
+TEST(DeckVariants_op_칸은_assemble_설정_글로_값을_넣고_객체_칸은_거절한다) {
+    const auto v = dvVars("[{\"name\": \"ez\", \"param\": \"op\", \"op\": {\"type\": \"squeeze\", \"target_pid\": 1, \"eps_z\": 0.0, \"plane\": \"xy\","
+                          " \"ids\": [1, 2]}, \"field\": \"eps_z\", \"material\": {\"E\": 210000, \"nu\": 0.3}, \"bounds\": [-0.05, 0.0]}]");
+    ASSERT_EQ(v.size(), size_t(1));
+    std::string y, why;
+    ASSERT_TRUE(variants::opYaml(v[0], -0.02, y, why));
+    ASSERT_EQ(y, std::string("base_model: deck_variants_base.k\noutput: deck_variants_out\nmaterial:\n  E: 210000.0\n  nu: 0.3\noperations:\n"
+                             "  - type: \"squeeze\"\n    target_pid: 1\n    eps_z: -0.02\n    plane: \"xy\"\n    ids: [1, 2]\n"));
+    // 칸이 없으면 끝에 더한다 · 객체 칸은 거절
+    const auto w = dvVars("[{\"name\": \"d\", \"param\": \"op\", \"op\": {\"type\": \"indent\", \"shape\": {\"points\": [[0, 0]]}}, \"field\": \"depth\","
+                          " \"bounds\": [0.1, 1.0]}]");
+    ASSERT_EQ(w.size(), size_t(1));
+    ASSERT_FALSE(variants::opYaml(w[0], 0.5, y, why));
+    ASSERT_TRUE(why.find("'shape'") != std::string::npos);
+    // target 칸은 받지 않는다(그 처리의 칸이 대상을 정한다)
+    ASSERT_TRUE(dvProblems("[{\"name\": \"d\", \"param\": \"op\", \"target\": \"pid:1\", \"op\": {\"type\": \"squeeze\"}, \"field\": \"eps_z\","
+                           " \"bounds\": [-1, 0]}]").find("target 칸을 빼라") != std::string::npos);
+}

@@ -4,6 +4,7 @@
 #include "util/Sha256.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -137,6 +138,7 @@ const std::vector<ParamSpec>& paramSpecs() {
         {Param::Gap, "gap", {K::Pid, K::Pids}, {"other", "direction"}, false},
         {Param::Friction, "friction", {K::ContactId, K::ContactTitle}, {}, false},
         {Param::AddMass, "add_mass", {K::Pid}, {}, false},
+        {Param::Op, "op", {}, {"op", "field"}, false},   // 대상은 그 처리의 칸(target_pid …)이 정한다 — target 칸을 받지 않는다
     };
     return t;
 }
@@ -274,6 +276,7 @@ bool parseVariables(const std::string& text, std::vector<Variable>& out, std::ve
             if (spec) {
                 var.param = spec->p;
                 required = spec->extra;
+                if (spec->p == Param::Op) optional.push_back("material");
             }
         }
         r.keys(v, where, required, optional);
@@ -288,9 +291,10 @@ bool parseVariables(const std::string& text, std::vector<Variable>& out, std::ve
                     else var.target = Target{};   // morph_basis 의 대상은 보이는 이름표(피처 주소 rib#1 …) — 읽지 않는다
                 }
             }
-        } else if (var.kind == VarKind::DeckParam) {
+        } else if (var.kind == VarKind::DeckParam && var.param != Param::Op) {
             r.bad(where, "deck_param 은 칸 'target' 이 있어야 한다");
         }
+        if (var.param == Param::Op && v.get("target")) r.bad(where + ".target", "op 의 대상은 그 처리의 칸(target_pid …)이 정한다 — target 칸을 빼라");
         if (spec && var.target.kind != Target::Kind::None &&
             std::find(spec->targets.begin(), spec->targets.end(), var.target.kind) == spec->targets.end()) {
             std::string all;
@@ -384,6 +388,25 @@ bool parseVariables(const std::string& text, std::vector<Variable>& out, std::ve
                 else { for (auto& x : var.axis) x /= n; var.hasAxis = true; }
             }
             if (r.vec3(v.get("pivot"), where + ".pivot", var.pivot)) var.hasPivot = true;
+        }
+        if (var.param == Param::Op) {
+            if (const Value* o = v.get("op")) {
+                std::string type;
+                if (o->type != VT::Object) r.bad(where + ".op", "객체가 아니다(assemble 처리 하나 — type 필수)");
+                else if (!o->get("type") || !r.str(o->get("type"), where + ".op.type", type)) {
+                    if (!o->get("type")) r.bad(where + ".op", "칸 'type' 이 없다");
+                } else var.op = *o;
+            }
+            if (r.str(v.get("field"), where + ".field", var.opField)) {
+                bool okName = !var.opField.empty() && var.opField != "type";
+                for (char ch : var.opField) okName = okName && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_');
+                if (!okName) r.bad(where + ".field", "'" + var.opField + "' — 처리의 수 칸 이름([A-Za-z0-9_] · type 아님)이 아니다");
+            }
+            if (const Value* m = v.get("material")) {
+                if (r.keys(*m, where + ".material", {"E", "nu"}, {}) && r.number(m->get("E"), where + ".material.E", var.matE) &&
+                    r.number(m->get("nu"), where + ".material.nu", var.matNu))
+                    var.hasMaterial = true;
+            }
         }
         if (var.param == Param::Gap) {
             std::string ot, why;
@@ -586,6 +609,50 @@ std::string canonicalJson(const json::Value& v) {
         }
     }
     return "null";
+}
+
+bool opYaml(const Variable& v, double value, std::string& out, std::string& why) {
+    if (v.op.type != VT::Object) { why = "op 가 객체가 아니다(내부)"; return false; }
+    auto scalar = [&](const json::Value& x, std::string& s) {
+        switch (x.type) {
+            case VT::String: s = pyJsonQuote(x.s); return true;   // YAML 큰따옴표 — 이스케이프는 JSON 과 같은 꼴(yamlDecodeQuotedScalar 가 푼다)
+            case VT::Int: s = std::to_string(x.i); return true;
+            case VT::Real: s = pyFloatRepr(x.d); return true;
+            case VT::Bool: s = x.b ? "true" : "false"; return true;
+            default: return false;
+        }
+    };
+    std::string body = "  - type: ";
+    std::string t;
+    scalar(*v.op.get("type"), t);
+    body += t + "\n";
+    bool fieldDone = false;
+    for (const auto& [k, x] : v.op.obj) {
+        if (k == "type") continue;
+        bool okName = !k.empty();
+        for (char ch : k) okName = okName && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_');
+        if (!okName) { why = "op 칸 이름 '" + k + "' — [A-Za-z0-9_] 만 받는다"; return false; }
+        std::string s;
+        if (k == v.opField) { s = v.integer ? std::to_string(static_cast<long long>(value)) : pyFloatRepr(value); fieldDone = true; }
+        else if (x.type == VT::Array) {
+            s = "[";
+            for (size_t i = 0; i < x.arr.size(); ++i) {
+                std::string e;
+                if (!scalar(x.arr[i], e)) { why = "op 칸 '" + k + "' — 목록 안에 글 · 수 · 불이 아닌 값이 있다(이 op 칸은 받지 않는다)"; return false; }
+                s += (i ? ", " : "") + e;
+            }
+            s += "]";
+        } else if (!scalar(x, s)) {
+            why = "op 칸 '" + k + "' — 글 · 수 · 불 · 그 목록이 아니다(객체 · null 은 받지 않는다)";
+            return false;
+        }
+        body += "    " + k + ": " + s + "\n";
+    }
+    if (!fieldDone) body += "    " + v.opField + ": " + (v.integer ? std::to_string(static_cast<long long>(value)) : pyFloatRepr(value)) + "\n";
+    out = "base_model: deck_variants_base.k\noutput: deck_variants_out\n";
+    if (v.hasMaterial) out += "material:\n  E: " + pyFloatRepr(v.matE) + "\n  nu: " + pyFloatRepr(v.matNu) + "\n";
+    out += "operations:\n" + body;
+    return true;
 }
 
 bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem>& problems) {
@@ -807,6 +874,16 @@ bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const
                 }
                 if (key <= 0) { why = "변수 " + v.name + " — 재질 「" + choice + "」 의 DB 열쇠가 없다(내부)"; return false; }
                 out.mat.push_back({v.name, pidsOf(v.name), key, choice});
+                break;
+            }
+            case Param::Op: {
+                Edits::Op o;
+                o.var = v.name;
+                o.field = v.opField;
+                o.value = x;
+                o.configDir = facts.configDir;
+                if (!opYaml(v, x, o.yaml, why)) { why = "변수 " + v.name + " — " + why; return false; }
+                out.op.push_back(o);
                 break;
             }
             case Param::None:
