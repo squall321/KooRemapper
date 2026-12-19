@@ -271,6 +271,11 @@ operations:
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「<tet10 · hex20 · quad8 · tria6>: 대상 요소가",
           "  정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은",
           "  인클루드의 *NODE 는 읽지 않는다). 전엔 원점 좌표의 중간절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
+          "★새 중간절점은 부모 절점 규칙으로(2026-12-19 · 사용자 결정 K23) — 모서리 두 끝이 모두 든 목록 절점 세트(*SET_NODE · _LIST · _SMOOTH · _TITLE)에",
+          "  넣고 *INITIAL_VELOCITY_NODE 는 두 끝 값의 평균 · *BOUNDARY_SPC_NODE 는 두 끝이 함께 막은 자유도로 줄을 더한다(처리가 끝날 때 · 앞 op 이 덧붙인 세트도).",
+          "  *LOAD_NODE_SET 이 쓰는 세트 · 범위 꼴(GENERATE) · 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속) · 펼치지 않은 인클루드는 그대로 + [WARN] 한 줄.",
+          "  글 「<op>: 부모 절점 규칙 — 새 절점 N 개 · 목록 절점 세트 M 개에 +K(SID … ) · …」. 전엔 새 절점이 그 어디에도 들지 않았다(rc 0 —",
+          "  바닥 고정 면의 중간절점이 풀리고 낙하 속도가 없었다 · pyKooCAE K23)",
           "★꼴이 섞인 파트(2026-12-09 · 사용자 결정 F4-1) — 솔리드는 그 꼴이 아닌 요소(hex20 이면 사면체 · 오면체 · tet10 이면 육면체 · 오면체)가",
           "  남는 파트면 rc 1 「파트에 꼴이 섞였다(PID … — 오면체 N 개 · 첫 EID …) — … target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오」.",
           "  셸 quad8 · tria6 은 그 꼴이 있는 파트의 사각 · 삼각을 둘 다 올린다(elform 23 · 24 와 같다). 전엔 그 꼴만 올려 나머지가 2차 섹션 아래(rc 0)",
@@ -310,7 +315,11 @@ operations:
           "  split · fillet 의 야코비안 고침은 다른 규칙이다(2026-12-12 · 사용자 결정 Q1 — 목록 멤버는 자식 번호로 · 요소 하나를 가리키는 칸만 rc 1)",
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「refine: 대상 요소가 정의되지 않은 절점 N 개를",
           "  가리킨다(첫째 절점 … · 요소 …) — …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true(펼치지 않은 인클루드의 *NODE 는 읽지",
-          "  않는다). 전엔 원점 좌표의 자식 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)"])
+          "  않는다). 전엔 원점 좌표의 자식 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
+          "★새 절점은 부모 절점 규칙으로(2026-12-19 · 사용자 결정 K23) — 부모는 그 절점이 선 가장 작은 꼴의 꼭짓점(모서리 위 가운데 · 1/3 · 2/3 은 두 끝 ·",
+          "  면 가운데 · 면 안 · 셸 가운데는 그 면 · 몸 가운데 · 몸 안은 그 요소). 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 값의",
+          "  평균) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다. *LOAD_NODE_SET 이 쓰는 세트 · GENERATE · 그 밖의 절점 줄 카드 · 펼치지 않은",
+          "  인클루드는 그대로 + [WARN]. assemble 의 split 도(모서리 두 끝). 전엔 새 절점이 세트 · 절점 줄 어디에도 없었다(rc 0)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -343,6 +352,7 @@ operations:
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「elform:",
           "  대상 요소가 정의되지 않은 절점 N 개를 가리킨다 …」 · 출력 없음 · 절점이 인클루드에만 있으면 flatten_includes: true. 전엔 원점 좌표의",
           "  중간절점(rc 0)",
+          "★올림의 새 중간절점은 convert 와 같이 부모 절점 규칙으로 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 든다(2026-12-19 · 사용자 결정 K23)",
           "★덧카드가 따라야 하는 ELFORM(2026-12-09 · 사용자 결정 F4-2) — 101 ~ 105(사용자 정의 · NIPP … 카드) · 셸 201(IGA)을 받는 파트와 섹션이",
           "  101 ~ 105 인 파트는 섹션 그대로 + [WARN](rc 0) — elform 은 그 카드를 짓지도 지우지도 않는다. 전엔 ELFORM 칸만 고쳐 덧카드 없는 101",
           "  섹션 · 덧카드가 남은 1차 섹션(strict 「망가진 카드」)을 냈다(rc 0)",
@@ -1054,7 +1064,12 @@ material:
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — split · refine · hex20 · tet10 · quad8 · tria6 · elform 올림의 대상 요소가 정의되지 않은",
           "  절점을 가리키면 rc 1 「<op>: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — 새 절점의 자리를 짐작하지 않는다 …」 ·",
           "  출력 없음. 펼치지 않은 인클루드의 *NODE 는 읽지 않는다 — 절점이 인클루드에만 있으면 flatten_includes: true. 전엔 split 이 미초기화 좌표(실행",
-          "  마다 다름 · 자동 방향만 「cannot read node」 rc 1)를, 나머지가 원점 좌표의 새 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)"])
+          "  마다 다름 · 자동 방향만 「cannot read node」 rc 1)를, 나머지가 원점 좌표의 새 절점을 지어 rc 0(조각 덱 examples/extract-parts/part2_include.k)",
+          "★새 절점의 부모 절점 규칙(2026-12-19 · 사용자 결정 K23) — convert 넷 · elform 올림 · refine · split 이 지은 새 절점은 그 처리가 끝날 때 부모(모서리 두 끝 ·",
+          "  면 · 요소의 꼭짓점)가 모두 든 목록 절점 세트에 들고 *INITIAL_VELOCITY_NODE(부모 평균) · *BOUNDARY_SPC_NODE(함께 막은 자유도) 줄을 받는다 —",
+          "  같은 실행의 앞 op 이 지은 새 절점이 부모면 차례대로 · 앞 op(boundary · rbe)이 덧붙인 세트도(뒤 op 이 지을 세트는 보지 않는다 — 두 걸음과 같다 ·",
+          "  F3-2). *LOAD_NODE_SET 이 쓰는 세트 · GENERATE · 그 밖의",
+          "  절점 줄 카드 · 펼치지 않은 인클루드는 그대로 + [WARN]. disconnect · restack · offset 같은 다른 꼴의 새 절점은 규칙 밖(rc 0 그대로)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

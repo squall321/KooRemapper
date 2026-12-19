@@ -910,6 +910,9 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
 }
 
 void ModelAssembler::noteOpFinished(const std::string& label) {
+    // ★새 절점의 부모 절점 규칙(K23)은 처리가 끝날 때 — 그때 덱에 있는 세트(앞 op 이 덧붙인 블록까지)만 넓힌다. 뒤 op 이 지을 세트(boundary · rbe 의
+    //   절점 세트)는 보지 않는다 — 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다(사용자 결정 F3-2 · test_chain_more_ops S-8)
+    applyNewNodeRefs();
     for (const auto& ae : addedElements_) addedBy_.emplace(ae.id, label);
     for (const auto& se : addedShellElements_) addedBy_.emplace(se.id, label);
     for (const auto& [eid, n] : tet10Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
@@ -6502,6 +6505,55 @@ std::string shellThickFormat(const std::array<double, 4>& t, const std::string& 
 }
 }  // namespace
 
+void ModelAssembler::noteBorn(int id, std::vector<int> parents) {
+    std::sort(parents.begin(), parents.end());
+    parents.erase(std::unique(parents.begin(), parents.end()), parents.end());
+    parents.erase(std::remove_if(parents.begin(), parents.end(), [](int p) { return p <= 0; }), parents.end());
+    if (id <= 0 || parents.empty()) return;
+    born_.push_back({id, std::move(parents), bornOp_});
+}
+
+// ★K23 — 새 절점을 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 값의 평균) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다
+//   (assemble 은 처리가 끝날 때 · 단독 op 은 덱을 쓰기 앞).
+//   *LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · 범위 꼴 세트는 그대로 두고 경고(규칙의 정본은 newnoderefs::expand). 주 덱과 같은 실행의 앞 op 이
+//   덧붙인 블록(addedKeywordBlocks_)을 고치고, 펼치지 않은 인클루드는 읽기만 한다(고칠 수 없는 것은 경고)
+void ModelAssembler::applyNewNodeRefs() {
+    if (born_.empty()) return;
+    std::vector<std::vector<std::string>> added(addedKeywordBlocks_.size());
+    for (size_t k = 0; k < addedKeywordBlocks_.size(); ++k) added[k] = ma_blockLines(addedKeywordBlocks_[k]);
+    std::vector<newnoderefs::Source> src;
+    src.push_back({&rawLines_, true, "주 덱"});
+    for (const auto& a : added) src.push_back({&a, true, "덧붙인 블록"});
+    if (!flattenIncludes_)
+        for (const auto& f : incl_.files) {
+            const size_t sl = f.path.find_last_of("/\\");
+            src.push_back({&f.lines, false, sl == std::string::npos ? f.path : f.path.substr(sl + 1)});
+        }
+    const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; });
+    born_.clear();   // 한 번만(쓰기를 다시 불러도 두 번 넣지 않는다)
+    // 뒤 자리부터 넣어 앞 자리의 번호가 밀리지 않게
+    std::vector<const newnoderefs::Insert*> order;
+    for (const auto& in : res.inserts) order.push_back(&in);
+    std::sort(order.begin(), order.end(), [](const newnoderefs::Insert* a, const newnoderefs::Insert* b) {
+        return a->source != b->source ? a->source < b->source : a->after > b->after;
+    });
+    for (const auto* in : order) {
+        if (in->source > added.size()) continue;   // 고칠 수 있는 묶음(주 덱 · 덧붙인 블록)만 — 인클루드에는 넣지 않는다
+        std::vector<std::string>& L = in->source == 0 ? rawLines_ : added[in->source - 1];
+        if (in->after >= L.size()) continue;
+        L.insert(L.begin() + static_cast<std::ptrdiff_t>(in->after + 1), in->lines.begin(), in->lines.end());
+    }
+    for (size_t k = 0; k < added.size(); ++k) {
+        bool touched = false;
+        for (const auto& in : res.inserts) touched = touched || in.source == k + 1;
+        if (!touched) continue;
+        std::string b;
+        for (const auto& l : added[k]) b += l + "\n";
+        addedKeywordBlocks_[k] = b;
+    }
+    for (const auto& m : res.messages) infoMessages.push_back(m);
+}
+
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::string outputFile = outputPrefix + ".k";
     std::string dynainFile = outputPrefix + ".dynain";
@@ -6539,6 +6591,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             return false;
         }
     }
+
+    // ★새 절점의 부모 절점 규칙(사용자 결정 K23 · 2026-12-14) — 단독 op(convert · refine · elform)은 쓰기 앞에 여기서 한 번(assemble 은 처리마다
+    //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
+    applyNewNodeRefs();
 
     // Get dynain basename for *INCLUDE
     std::string dynainBasename = dynainFile;
@@ -8672,6 +8728,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
     // 글의 처리 이름 — elform 의 올림이면 elform, 아니면 convert 종류(hex20 · quad8 · tria6 · tet10)
     const std::string convertWho = convertOpName_ == "convert" && !op.convertType.empty() ? op.convertType : convertOpName_;
+    bornOp_ = convertWho;   // 새 중간절점의 부모 기록(K23)의 op 이름
     // 앞 op 이 1차로 내린 요소(k 꼴 · want 파트 — 비면 모든 파트)가 있으면 errorMessage_ · true
     auto orderRefused = [&](unsigned k, const std::set<int>& want) {
         for (int eid : downgradeElementIds_) {
@@ -8725,6 +8782,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             (posA.y + posB.y) * 0.5,
             (posA.z + posB.z) * 0.5});
         edgeMidNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB});   // 부모 — 모서리 두 끝(K23)
         return newId;
     };
     size_t midNodesBefore = edgeMidNodeMap_.size();
@@ -9210,6 +9268,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         errorMessage_ = "Refine ratio must be 2 or 3, got " + std::to_string(op.ratio);
         return false;
     }
+    bornOp_ = "refine";   // 새 절점의 부모 기록(K23) — 모서리 두 끝 · 면 꼭짓점 · 요소 꼭짓점
 
     // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(curNodePos · δ8a M7). 예전엔 주 덱 원 자리만 읽어
     // fillet · squeeze 뒤 refine 이 새 절점을 옛 자리에 지었다(rc 0)
@@ -9225,6 +9284,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         const Vector3D pB = P(nB);
         addedNodes_.push_back({newId, (pA.x+pB.x)*0.5, (pA.y+pB.y)*0.5, (pA.z+pB.z)*0.5});
         edgeMidNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB});
         return newId;
     };
 
@@ -9243,6 +9303,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         addedNodes_.push_back({newId,
             pA.x + t*(pB.x-pA.x), pA.y + t*(pB.y-pA.y), pA.z + t*(pB.z-pA.z)});
         edgeThirdNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB});
         return newId;
     };
 
@@ -9262,13 +9323,15 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             (p1.x+p2.x+p3.x+p4.x)*0.25, (p1.y+p2.y+p3.y+p4.y)*0.25,
             (p1.z+p2.z+p3.z+p4.z)*0.25});
         faceCenterNodeMap_[key] = newId;
+        noteBorn(newId, {n1, n2, n3, n4});   // 부모 — 그 면의 꼭짓점
         return newId;
     };
 
-    // Helper: create a unique node (no dedup needed - body centers, face interiors)
-    auto createNode = [&](double x, double y, double z) -> int {
+    // Helper: create a unique node (no dedup needed - body centers, face interiors) — parents 는 그 절점이 선 면 · 요소의 꼭짓점(K23)
+    auto createNode = [&](double x, double y, double z, std::vector<int> parents) -> int {
         int newId = bumpId(maxNodeId_, "절점 번호");
         addedNodes_.push_back({newId, x, y, z});
+        noteBorn(newId, std::move(parents));
         return newId;
     };
 
@@ -9430,7 +9493,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto p0 = pos(n[0]), p1 = pos(n[1]), p2 = pos(n[2]), p3 = pos(n[3]);
             int c = createNode((p0.x+p1.x+p2.x+p3.x)*0.25,
                                (p0.y+p1.y+p2.y+p3.y)*0.25,
-                               (p0.z+p1.z+p2.z+p3.z)*0.25);
+                               (p0.z+p1.z+p2.z+p3.z)*0.25, {n[0], n[1], n[2], n[3]});
 
             addQuad(pid, n[0], m01, c, m30);
             addQuad(pid, m01, n[1], m12, c);
@@ -9521,7 +9584,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int bc = createNode(
                 (p0.x+p1.x+p2.x+p3.x+p4.x+p5.x+p6.x+p7.x)*0.125,
                 (p0.y+p1.y+p2.y+p3.y+p4.y+p5.y+p6.y+p7.y)*0.125,
-                (p0.z+p1.z+p2.z+p3.z+p4.z+p5.z+p6.z+p7.z)*0.125);
+                (p0.z+p1.z+p2.z+p3.z+p4.z+p5.z+p6.z+p7.z)*0.125, {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]});
 
             // 8 sub-hexes (one per corner)
             addHex(pid, n[0], e01,  fb,  e30,  e04,  fjm,  bc,  fim);
@@ -9567,10 +9630,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto v10 = bilinear(2.0/3, 1.0/3);
             auto v01 = bilinear(1.0/3, 2.0/3);
             auto v11 = bilinear(2.0/3, 2.0/3);
-            int i00 = createNode(v00.x, v00.y, v00.z);
-            int i10 = createNode(v10.x, v10.y, v10.z);
-            int i01 = createNode(v01.x, v01.y, v01.z);
-            int i11 = createNode(v11.x, v11.y, v11.z);
+            int i00 = createNode(v00.x, v00.y, v00.z, {n[0], n[1], n[2], n[3]});
+            int i10 = createNode(v10.x, v10.y, v10.z, {n[0], n[1], n[2], n[3]});
+            int i01 = createNode(v01.x, v01.y, v01.z, {n[0], n[1], n[2], n[3]});
+            int i11 = createNode(v11.x, v11.y, v11.z, {n[0], n[1], n[2], n[3]});
 
             // 9 sub-quads (3×3 grid, row-major bottom→top)
             addQuad(pid, n[0],  t01a, i00,  t30a);
@@ -9605,7 +9668,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto p0=pos(n[0]), p1=pos(n[1]), p2=pos(n[2]);
             int ctr = createNode((p0.x+p1.x+p2.x)/3.0,
                                  (p0.y+p1.y+p2.y)/3.0,
-                                 (p0.z+p1.z+p2.z)/3.0);
+                                 (p0.z+p1.z+p2.z)/3.0, {n[0], n[1], n[2]});
 
             // 3 corner tris
             addTri(pid, n[0],  t01a, t20b);
@@ -9675,7 +9738,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             double x = (1-sp)*(1-tp)*p0.x + sp*(1-tp)*p1.x + sp*tp*p2.x + (1-sp)*tp*p3.x;
             double y = (1-sp)*(1-tp)*p0.y + sp*(1-tp)*p1.y + sp*tp*p2.y + (1-sp)*tp*p3.y;
             double z = (1-sp)*(1-tp)*p0.z + sp*(1-tp)*p1.z + sp*tp*p2.z + (1-sp)*tp*p3.z;
-            int newId = createNode(x, y, z);
+            int newId = createNode(x, y, z, {canonical[0], canonical[1], canonical[2], canonical[3]});
             faceInteriorMap[fullKey] = newId;
             return newId;
         };
@@ -9769,7 +9832,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
                         else {
                             // Body interior (unique, no dedup)
                             auto v = trilinear(thirds[gi], thirds[gj], thirds[gk]);
-                            grid[gi][gj][gk] = createNode(v.x, v.y, v.z);
+                            grid[gi][gj][gk] = createNode(v.x, v.y, v.z, {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]});
                         }
                     }
                 }
@@ -22571,6 +22634,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         errorMessage_ = "split: divisions must be >= 2";
         return false;
     }
+    bornOp_ = "split";   // 새 절점의 부모 기록(K23) — 아랫면 · 윗면 절점을 잇는 모서리 두 끝
 
     // ── 1. Collect target elements ──────────────────────────
     struct ElemInfo {
@@ -22751,6 +22815,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         int nid = bumpId(maxNodeId_, "절점 번호");
         addedNodes_.push_back({nid, mx, my, mz});
         midNodeMap[key] = nid;
+        noteBorn(nid, {nBot, nTop});
         return nid;
     };
 

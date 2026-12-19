@@ -8,6 +8,7 @@
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
+#include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -470,6 +471,16 @@ private:
     std::map<int, int> shellSectionElforms_;     // SECID → target ELFORM for *SECTION_SHELL
     std::map<int, int> tshellSectionElforms_;    // SECID → target ELFORM for *SECTION_TSHELL(elform 숫자 1 · 2 · 3 · 5 · 6 · 7 — G1-2)
     int tet10Elform_;                             // legacy (unused, kept for compat)
+
+    // ★새 절점의 부모(사용자 결정 K23 · 2026-12-14) — convert 네 종류 · elform 올림 · refine · split 이 절점을 지을 때 부모(그 절점이 선 가장 작은 꼴의
+    //   꼭짓점 — 모서리 두 끝 · 면 · 요소)와 지은 op 이름을 적는다. 처리가 끝날 때(noteOpFinished — 단독 op 은 writeOutput) applyNewNodeRefs 가 목록
+    //   절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 를 넓힌다(newnoderefs::expand — 그때 덱의 세트 · 앞 op 이 덧붙인 블록까지 · 뒤 op 이
+    //   지을 세트는 보지 않는다 — 두 걸음과 같다). 예전엔 새 절점이 그 어디에도
+    //   들지 않아(rc 0) 고정 면의 중간절점이 풀리고 덱에 적은 낙하 속도가 새 절점에 없었다(pyKooCAE 운영 시험 목록 K23)
+    std::vector<newnoderefs::Born> born_;
+    std::string bornOp_;                       // 지금 절점을 짓는 op 이름(글의 말머리)
+    void noteBorn(int id, std::vector<int> parents);
+    void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
 
     // Refine dedup maps
     std::map<std::tuple<int,int,int,int>, int> faceCenterNodeMap_;  // sorted 4-tuple → nodeId

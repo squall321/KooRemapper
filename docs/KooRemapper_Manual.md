@@ -2475,6 +2475,13 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 (tet10 · quad8 · tria6 · elform 올림도 — §39 「정의되지 않은 절점」). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전
 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
 
+### 새 중간절점은 세트 · 초기 속도 · SPC 에 (2026-12-19 · 사용자 결정 K23)
+
+새 중간절점은 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고, 두 끝 모두에 `*INITIAL_VELOCITY_NODE` 줄이 있으면 그 평균으로 · 두 끝이 함께 막은
+`*BOUNDARY_SPC_NODE` 자유도가 있으면 그 자유도로 줄을 더합니다(§39 「새 절점의 부모 절점 규칙」 — `*LOAD_NODE_SET` 이 쓰는 세트 · 범위 꼴 세트 ·
+그 밖의 절점 줄 카드는 그대로 두고 경고). 이 전 판은 바닥 고정 면의 새 중간절점이 풀리고 덱에 적은 낙하 속도가 새 절점에 없었습니다(종료 코드 0).
+elform 올림도 같습니다.
+
 ---
 
 ## 17. refine — 메시 세분화
@@ -2531,6 +2538,11 @@ ratio: 2                 # 2 또는 3
 1 입니다(`refine: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — …` · 출력 없음 — assemble 의 split · convert · elform
 올림도 같다 · §39). 절점이 인클루드에만 있으면 `flatten_includes: true` 로 펼쳐 돌립니다. 이 전 판은 원점 좌표의 자식 절점을 지어 종료 코드 0
 이었습니다(`examples/extract-parts/part2_include.k`). 회귀 `test_undefined_nodes_ops.py`.
+
+**새 절점은 세트 · 초기 속도 · SPC 에**(2026-12-19 · 사용자 결정 K23) — 모서리 위 새 절점(가운데 · 1/3 · 2/3)은 그 두 끝, 면 가운데 · 면 안 절점 ·
+셸 가운데는 그 면의 꼭짓점, 몸 가운데 · 몸 안 절점은 그 요소의 꼭짓점을 부모로 셈해, 부모가 모두 든 목록 절점 세트에 넣고 `*INITIAL_VELOCITY_NODE`
+(부모 값의 평균) · `*BOUNDARY_SPC_NODE`(부모가 함께 막은 자유도) 줄을 더합니다(§39 「새 절점의 부모 절점 규칙」). assemble 의 split 도 같습니다
+(새 절점은 아랫면 · 윗면 절점을 잇는 모서리 위 — 그 두 끝).
 
 ---
 
@@ -2641,6 +2653,9 @@ ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element typ
 
 올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
 N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
+
+올림이 지은 새 중간절점은 convert 와 같이 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고 `*INITIAL_VELOCITY_NODE`(두 끝 값의 평균) ·
+`*BOUNDARY_SPC_NODE`(두 끝이 함께 막은 자유도) 줄을 받습니다(2026-12-19 · 사용자 결정 K23 · §39 「새 절점의 부모 절점 규칙」).
 
 ---
 
@@ -4553,6 +4568,34 @@ operations:
   (조각 덱 `examples/extract-parts/part2_include.k`). 덱 말뭉치(저장소 339 · `/data` 554)에 split · refine · hex20 · tet10 · quad8 · tria6 · elform
   (1 · 16 · 23 · 24 · fully_integrated_shell)을 돌리면 새로 막히는 것은 그 조각 덱 하나의 refine · hex20 · refine → split 뿐이고(split 은 자동
   방향이라 예전에도 종료 코드 1 — 글만 바뀐다), 실물 assemble 설정 194 의 종료 코드 · 산출은 같습니다. 회귀 `test_undefined_nodes_ops.py`(U · 74 항).
+- **새 절점의 부모 절점 규칙(2026-12-19 · 사용자 결정 K23 — pyKooCAE 운영 시험 목록 K23)**: convert(tet10 · hex20 · quad8 · tria6) · elform
+  올림(16 · 17 · 23 · 셸 23 · 24) · refine(솔리드 · 셸 · 1:2 · 1:3) · split 이 지은 새 절점은 덱을 쓸 때 절점을 가리키는 카드에 들어갑니다. 결정 —
+  「새 절점을 낳은 부모(모서리 두 끝 · refine · split 은 그 면 · 요소의 꼭짓점)가 모두 든 목록 절점 세트에 새 절점을 넣고, *INITIAL_VELOCITY_NODE 는
+  부모 값의 평균으로 · *BOUNDARY_SPC_NODE 는 부모가 함께 막은 자유도로 줄을 더한다. 그 세트를 *LOAD_NODE_SET 이 쓰면(총 힘이 커진다) 그 세트는
+  두고 경고, 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속)와 범위 꼴 세트(GENERATE)는 그대로 두고 경고 한 줄.」 부모는 새 절점이 선 가장 작은 꼴의
+  꼭짓점입니다 — 모서리 위(중간절점 · refine 의 모서리 가운데 · 1/3 · 2/3 자리 · split 의 모서리 위 절점)면 그 두 끝, 면 안(refine 의 면 가운데 ·
+  면 안 절점 · 셸 가운데)이면 그 면의 꼭짓점, 요소 안(refine 의 몸 가운데 · 몸 안 절점)이면 그 요소의 꼭짓점입니다.
+
+  | 카드 | 다룸 |
+  |---|---|
+  | 목록 절점 세트(`*SET_NODE` · `_LIST` · `_LIST_SMOOTH` · `_TITLE`) | 부모가 모두 든 세트에 넣는다 — 블록 끝에 새 줄(줄마다 여덟 칸 · 그 블록의 칸 폭). 그 세트를 쓰는 `*BOUNDARY_SPC_SET` · `*INITIAL_VELOCITY` · `*CONSTRAINED_NODAL_RIGID_BODY` · `*DATABASE_HISTORY_NODE_SET` … 이 새 절점에도 걸린다 |
+  | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)의 평균으로 줄을 더한다 — 그 카드의 마지막 블록 끝 |
+  | `*BOUNDARY_SPC_NODE` | 부모가 함께 막은 자유도(절점마다 줄의 합 → 부모끼리 교집합)가 하나라도 있고 CID 가 같으면 그 자유도로 줄을 더한다. 부모 일부에만 줄이 있으면 함께 막은 자유도가 없어 줄을 더하지 않는다(고정 면에서 나가는 모서리의 가운데 절점) |
+  | `*LOAD_NODE_SET` · `_ONCE` 이 쓰는 세트(`*SET_NODE_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 총 힘이 커진다(Vol_I `*LOAD_NODE` 「each node in a set」). SPC · 초기 속도가 같은 세트를 써도 그대로 |
+  | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` | 그대로 · 부모 모두를 가리키면 경고 한 줄 |
+  | 범위 꼴 세트(`*SET_NODE_LIST_GENERATE` · `_INCREMENT`) · `*SET_NODE_COLUMN` · `*SET_NODE_GENERAL` 의 NODE 줄 | 그대로 · 경고 한 줄(범위가 새 번호까지 덮으면 이미 들었다 · GENERAL 의 PART · BOX · SET_SOLID … 꼴은 LS-DYNA 가 새 요소로 다시 모은다) |
+  | 펼치지 않은 인클루드의 세트 · 절점 줄 | 그대로 · 경고 — `flatten_includes: true` 로 펼치면 넓힌다 |
+
+  `*INITIAL_VELOCITY` · `*INITIAL_VELOCITY_GENERATION`(STYP 3)은 그 세트를 넓히면 저절로 새 절점에 걸리고, GENERATION 의 파트 · 파트 세트
+  꼴(STYP 1 · 2)은 LS-DYNA 가 새 요소의 절점까지 모아 이미 덮습니다. 같은 실행의 앞 op 이 지은 새 절점이 뒤 op 의 부모면 지은 차례대로
+  넓힙니다(split → split). 넓히는 때는 그 처리가 끝날 때입니다(단독 op 은 덱을 쓸 때) — 앞 op 이 덧붙인 세트(boundary · rbe 의 절점 세트)는
+  넓히고, 뒤 op 이 지을 세트는 보지 않습니다(앞 산출을 다음 `base_model` 로 돌린 두 걸음과 같다 — 사용자 결정 F3-2 · hex20 → boundary 의 SPC 세트는
+  모서리 끝 절점만 든다 — 그 세트에 새 중간절점을 넣으려면 boundary 를 앞에 둡니다). 종료 코드는 그대로이고
+  글은 처리마다 요약 한 줄과 경고입니다 — `hex20: 부모 절점 규칙 — 새 절점 33 개 · 목록 절점 세트 2 개에 +45(SID 1 +33 · SID 2 +12) ·
+  *INITIAL_VELOCITY_NODE 줄 +33 · *BOUNDARY_SPC_NODE 줄 +12` · `[WARN] hex20: 절점 세트 SID 5 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점
+  12 개를 넣지 않았다(넣으면 총 힘이 커진다 · 세트는 그대로)`. 이 전 판은 새 절점이 그 어디에도 들지 않았습니다(종료 코드 0 — hex20 은 바닥 고정
+  면의 새 중간절점 12 개가 풀리고 새 절점 33 개에 덱의 낙하 속도가 없었다). disconnect · restack · offset · tetremesh 처럼 다른 꼴(절점 하나의 사본 ·
+  기둥 · 새 형상)로 지은 새 절점은 이 규칙 밖입니다(결정 K23 밖 — 따로 정한다). 회귀 `test_new_node_refs.py`(K) · 단위 `test_NewNodeRefs.cpp`.
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·

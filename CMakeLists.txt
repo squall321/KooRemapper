@@ -59,6 +59,7 @@ set(PARSER_SOURCES
     src/parser/IncludeClosure.cpp
     src/parser/OutputGuard.cpp
     src/parser/NodeRefs.cpp
+    src/parser/NewNodeRefs.cpp
     src/parser/IdRefs.cpp
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp

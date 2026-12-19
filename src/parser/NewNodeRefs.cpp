@@ -1,0 +1,504 @@
+// 새 절점을 부모 절점 규칙으로 목록 절점 세트 · 초기 속도 · SPC 절점 줄에 넣는다(사용자 결정 K23 · 2026-12-14 — 결정 원문은 헤더)
+#include "parser/NewNodeRefs.h"
+
+#include "parser/CardCut.h"
+#include "parser/CardFields.h"
+#include "parser/DeckScan.h"
+#include "parser/ElementCardLayout.h"
+#include "parser/NodeRefs.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <sstream>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace KooRemapper {
+namespace newnoderefs {
+namespace {
+
+using cards::has;
+using cards::starts;
+using cards::toInt;
+using cardcut::cut;
+
+// 목록 절점 세트 한 블록(세트 하나) — 넣는 꼴(LIST · _SMOOTH · 맨 *SET_NODE)과 경고만 하는 꼴(COLUMN · GENERAL · GENERATE)
+struct SetDef {
+    enum Kind { List, Column, General, Range };
+    Kind kind = List;
+    size_t src = 0;            // Source 차례
+    size_t after = 0;          // 블록의 마지막 데이터 줄 — 새 멤버 줄을 그 뒤에 넣는다
+    int w = 10;                // 멤버 줄의 칸 폭(1-8 칸 표 — LONG 이면 20)
+    int sid = 0;
+    std::string kw;            // 블록 키워드(대문자 · 접미사 뗌)
+    bool opaque = false;       // `&` 매개변수 칸 — 멤버를 단정하지 못한다(넓히지 않는다)
+    std::vector<std::array<long long, 3>> ranges;   // GENERATE — (시작 · 끝 · 증분 — 0 이면 1)
+    std::vector<int> added;    // 넣을 새 절점(지은 차례)
+    bool inRange(long long n) const {
+        for (const auto& r : ranges) {
+            const long long lo = std::min(r[0], r[1]), hi = std::max(r[0], r[1]), inc = r[2] > 0 ? r[2] : 1;
+            if (n >= lo && n <= hi && (n - r[0]) % inc == 0) return true;
+        }
+        return false;
+    }
+};
+
+// 한 절점의 *INITIAL_VELOCITY_NODE 값 · *BOUNDARY_SPC_NODE 자유도(여러 줄이면 줄마다)
+struct IvEntry { std::array<double, 6> v{}; int icid = 0; bool ok = true; bool editable = true; size_t src = 0; };
+struct SpcEntry { int cid = 0; unsigned mask = 0; bool ok = true; bool editable = true; size_t src = 0; };
+
+// op 하나의 셈 — 글은 op 이 처음 나온 차례로 낸다
+struct Tally {
+    std::string op;
+    size_t born = 0;
+    size_t iv = 0, spc = 0;
+    std::map<size_t, size_t> setAdd;                        // 세트 차례 → 넣은 수
+    std::map<size_t, size_t> warnLoad, warnRange, warnForm, warnInclude;
+    std::map<std::string, size_t> warnCard;                 // 그 밖의 절점 줄 카드 → 새 절점 수
+    size_t ivPartial = 0, ivFrame = 0, ivConflict = 0, spcPartial = 0, spcFrame = 0, spcConflict = 0;
+    std::map<std::string, size_t> ivInclude, spcInclude;    // 부모 줄이 있는 인클루드 → 새 절점 수
+    size_t ivNoBlock = 0, spcNoBlock = 0;
+};
+
+std::string upperOf(std::string s) { return cards::upper(std::move(s)); }
+
+bool parseReal(const std::string& s, double& out) {
+    if (s.empty()) { out = 0.0; return true; }   // 빈 칸 = 기본값 0
+    char* end = nullptr;
+    out = std::strtod(s.c_str(), &end);
+    return end && *end == '\0';
+}
+bool parseIntField(const std::string& s, int& out) {
+    if (s.empty()) { out = 0; return true; }
+    if (toInt(s, out)) return true;
+    double d = 0.0;
+    if (!parseReal(s, d) || d != static_cast<double>(static_cast<long long>(d))) return false;
+    out = static_cast<int>(d);
+    return true;
+}
+std::string intField(long long v, int w) {
+    std::string s = std::to_string(v);
+    return static_cast<int>(s.size()) < w ? std::string(static_cast<size_t>(w) - s.size(), ' ') + s : s;
+}
+std::string sidList(const std::vector<std::pair<int, size_t>>& v) {
+    std::string s;
+    for (size_t k = 0; k < v.size() && k < 8; ++k) s += (k ? " · " : "") + std::string("SID ") + std::to_string(v[k].first) + " +" + std::to_string(v[k].second);
+    if (v.size() > 8) s += " 외 " + std::to_string(v.size() - 8) + " 개";
+    return s;
+}
+
+}  // namespace
+
+std::string realField(double v, int width) {
+    if (v == 0.0) v = 0.0;   // -0 을 0 으로
+    // 후보 — 가장 짧게 되살아나는 글 · 고정 소수(자릿수를 줄여 가며) · 지수 꼴. 칸에 드는 것 가운데 되읽은 값이 가장 가까운 것(같으면 앞 후보)
+    std::vector<std::string> cand;
+    char buf[64];
+    const auto r = std::to_chars(buf, buf + sizeof(buf), v);
+    if (r.ec == std::errc()) {
+        std::string s(buf, r.ptr);
+        if (s.find_first_of(".eEn") == std::string::npos) s += ".0";
+        cand.push_back(s);
+    }
+    for (int p = 9; p >= 1; --p) {
+        const auto f = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed, p);
+        if (f.ec == std::errc() && static_cast<int>(f.ptr - buf) <= width) { cand.emplace_back(buf, f.ptr); break; }
+    }
+    cand.push_back(formatRealField(v, width));
+    std::string best;
+    double err = -1.0;
+    for (auto s : cand) {
+        while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+        if (s.empty() || static_cast<int>(s.size()) > width) continue;
+        const double back = std::strtod(s.c_str(), nullptr);
+        const double e = back > v ? back - v : v - back;
+        if (err < 0.0 || e < err) { err = e; best = s; }
+    }
+    return std::string(static_cast<size_t>(width) - std::min(best.size(), static_cast<size_t>(width)), ' ') + best;
+}
+
+Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<Born>& bornAll,
+              const std::function<bool(int)>& alive) {
+    Result res;
+    std::vector<const Born*> born;
+    for (const auto& b : bornAll)
+        if (b.id > 0 && !b.parents.empty() && (!alive || alive(b.id))) born.push_back(&b);
+    if (born.empty()) return res;
+
+    // 부모 · 새 절점만 담는다(전체 절점 세트가 1,300만 멤버인 덱이 있다 — NodeRefs.h)
+    std::unordered_set<int> need;
+    for (const auto* b : born) {
+        need.insert(b->id);
+        for (int p : b->parents) need.insert(p);
+    }
+
+    std::vector<SetDef> sets;
+    std::unordered_map<int, std::vector<size_t>> setsOf;     // 절점 → 그 절점이 든 세트(LIST · COLUMN · GENERAL 의 NODE 줄)
+    std::map<int, std::vector<int>> setRefs;                  // _ADD · _INTERSECT · GENERAL 의 SET_NODE — 세트 → 품은 세트
+    std::set<int> loadDirect;                                 // *LOAD_NODE_SET 이 쓰는 SID
+    std::unordered_map<int, std::vector<IvEntry>> ivOf;
+    std::unordered_map<int, std::vector<SpcEntry>> spcOf;
+    std::map<std::string, std::unordered_set<int>> cardNodes; // 그 밖의 절점 줄 카드 → 가리킨 절점
+    struct Target { bool found = false; size_t src = 0, after = 0; int w = 10; };
+    Target ivTarget, spcTarget;                               // 새 줄을 넣을 블록 — 주 덱의 마지막 블록(없으면 덧붙인 블록의 마지막)
+    auto noteTarget = [&](Target& t, size_t src, size_t after, int w) {
+        if (t.found && t.src == 0 && src != 0) return;        // 주 덱 블록이 먼저다
+        t.found = true; t.src = src; t.after = after; t.w = w;
+    };
+
+    static const char* const kWarnCards[] = {"*LOAD_NODE_POINT", "*CONSTRAINED_EXTRA_NODES_NODE", "*ELEMENT_MASS",
+                                             "*BOUNDARY_PRESCRIBED_MOTION_NODE", "*DATABASE_HISTORY_NODE"};
+    for (size_t si = 0; si < sources.size(); ++si) {
+        const auto& S = sources[si];
+        if (!S.lines) continue;
+        const auto& L = *S.lines;
+        for (const auto& b : cardcut::blocks(L)) {
+            const std::string& kw = b.kw;
+            const int ifw = keywordFieldWidth(L[b.kwLine], deckFw);
+            const int w10 = ifw >= 20 ? 20 : 10;
+            if (starts(kw, "*SET_NODE")) {
+                const noderefs::ListCard lc = noderefs::listCardOf(kw);
+                const size_t head = static_cast<size_t>(cards::titleLines(kw)) + 1;
+                if (b.data.size() < head) continue;
+                SetDef d;
+                d.src = si; d.after = b.data.back(); d.w = w10; d.kw = kw;
+                const std::string& card1 = L[b.data[head - 1]];
+                const auto c1 = cut(card1, w10);
+                if (cards::hasParameterRef(card1) || c1.f.empty() || !toInt(c1.f[0], d.sid)) d.opaque = true;
+                std::vector<int> mem;
+                if (lc == noderefs::ListCard::SetNodeList || lc == noderefs::ListCard::SetNodeColumn || lc == noderefs::ListCard::SetNodeGeneral) {
+                    d.kind = lc == noderefs::ListCard::SetNodeList ? SetDef::List : lc == noderefs::ListCard::SetNodeColumn ? SetDef::Column : SetDef::General;
+                    for (size_t m = head; m < b.data.size(); ++m) {
+                        const std::string& ln = L[b.data[m]];
+                        if (cards::hasParameterRef(ln)) { d.opaque = true; continue; }
+                        const auto c = cut(ln, w10);
+                        if (lc == noderefs::ListCard::SetNodeGeneral) {
+                            if (c.f.empty()) continue;
+                            const std::string opt = upperOf(c.f[0]);
+                            if (opt == "SET_NODE")
+                                for (size_t q = 1; q < c.f.size() && q < 8; ++q) { int v = 0; if (toInt(c.f[q], v) && v > 0) setRefs[d.sid].push_back(v); }
+                            if (opt != "NODE") continue;
+                        }
+                        for (int q : noderefs::listCardFields(lc)) {
+                            if (static_cast<size_t>(q) >= c.f.size()) continue;
+                            int v = 0;
+                            if (toInt(c.f[static_cast<size_t>(q)], v) && v > 0 && need.count(v)) mem.push_back(v);
+                        }
+                    }
+                } else if (has(kw, "_GENERATE")) {
+                    d.kind = SetDef::Range;
+                    const bool incr = has(kw, "_INCREMENT");
+                    for (size_t m = head; m < b.data.size(); ++m) {
+                        const std::string& ln = L[b.data[m]];
+                        if (cards::hasParameterRef(ln)) { d.opaque = true; continue; }
+                        const auto c = cut(ln, w10);
+                        std::vector<long long> v;
+                        for (const auto& f : c.f) { int x = 0; v.push_back(toInt(f, x) ? x : 0); }
+                        if (incr) { if (v.size() >= 2) d.ranges.push_back({v[0], v[1], v.size() >= 3 ? v[2] : 1}); }
+                        else for (size_t k = 0; k + 1 < v.size(); k += 2) if (v[k] || v[k + 1]) d.ranges.push_back({v[k], v[k + 1], 1});
+                    }
+                } else {
+                    // _ADD · _INTERSECT(+ _ADVANCED) — 멤버가 세트 번호다. 하중이 쓰는 세트를 따라가려고만 적는다(넉넉히 — 칸마다 정수)
+                    if (!d.opaque)
+                        for (size_t m = head; m < b.data.size(); ++m) {
+                            const auto c = cut(L[b.data[m]], w10);
+                            for (const auto& f : c.f) { int v = 0; if (toInt(f, v) && v > 0) setRefs[d.sid].push_back(v); }
+                        }
+                    continue;
+                }
+                const size_t idx = sets.size();
+                if (!d.opaque) for (int v : mem) setsOf[v].push_back(idx);
+                sets.push_back(std::move(d));
+                continue;
+            }
+            if (starts(kw, "*LOAD_NODE_SET")) {
+                const bool once = kw == "*LOAD_NODE_SET_ONCE";   // Card 1 · Card 2 짝(Vol_I *LOAD_NODE)
+                for (size_t m = 0; m < b.data.size(); m += once ? 2 : 1) {
+                    const auto c = cut(L[b.data[m]], w10);
+                    int v = 0;
+                    if (!c.f.empty() && toInt(c.f[0], v) && v != 0) loadDirect.insert(std::abs(v));
+                }
+                continue;
+            }
+            if (kw == "*INITIAL_VELOCITY_NODE") {   // NID VX VY VZ VXR VYR VZR ICID(Vol_I 192116)
+                for (size_t m : b.data) {
+                    const std::string& ln = L[m];
+                    const auto c = cut(ln, w10);
+                    int nid = 0;
+                    if (c.f.empty() || !toInt(c.f[0], nid) || !need.count(nid)) continue;
+                    IvEntry e;
+                    e.editable = S.editable; e.src = si;
+                    e.ok = !cards::hasParameterRef(ln);
+                    for (size_t k = 0; k < 6 && e.ok; ++k) e.ok = parseReal(k + 1 < c.f.size() ? c.f[k + 1] : std::string(), e.v[k]);
+                    if (e.ok) e.ok = parseIntField(c.f.size() > 7 ? c.f[7] : std::string(), e.icid);
+                    ivOf[nid].push_back(e);
+                }
+                if (S.editable && !b.data.empty()) noteTarget(ivTarget, si, b.data.back(), w10);
+                continue;
+            }
+            if (kw == "*BOUNDARY_SPC_NODE") {   // NID CID DOFX … DOFRZ(Vol_I 46945)
+                for (size_t m : b.data) {
+                    const std::string& ln = L[m];
+                    const auto c = cut(ln, w10);
+                    int nid = 0;
+                    if (c.f.empty() || !toInt(c.f[0], nid) || !need.count(nid)) continue;
+                    SpcEntry e;
+                    e.editable = S.editable; e.src = si;
+                    e.ok = !cards::hasParameterRef(ln) && parseIntField(c.f.size() > 1 ? c.f[1] : std::string(), e.cid);
+                    for (size_t k = 0; k < 6 && e.ok; ++k) {
+                        int dof = 0;
+                        e.ok = parseIntField(k + 2 < c.f.size() ? c.f[k + 2] : std::string(), dof);
+                        if (dof != 0) e.mask |= 1u << k;
+                    }
+                    spcOf[nid].push_back(e);
+                }
+                if (S.editable && !b.data.empty()) noteTarget(spcTarget, si, b.data.back(), w10);
+                continue;
+            }
+            // SPC 절점 카드의 옵션 꼴(_ID 의 ID 카드 · _BIRTH_DEATH 의 둘째 카드가 Card 1 과 짝 — 줄을 더하지 않고 경고만)
+            if (starts(kw, "*BOUNDARY_SPC_NODE_")) {
+                const size_t idc = has(kw, "_ID") ? 1 : 0, grp = 1 + idc + (has(kw, "BIRTH_DEATH") ? 1 : 0);
+                for (size_t m = idc; m < b.data.size(); m += grp) {
+                    const auto c = cut(L[b.data[m]], w10);
+                    int v = 0;
+                    if (!c.f.empty() && toInt(c.f[0], v) && need.count(v)) cardNodes[kw].insert(v);
+                }
+                continue;
+            }
+        }
+        // 하중 점 · 이력 · 구속 · 질량 — 칸 뜻은 정본 탐지기(`noderefs::find`)
+        const auto scan = noderefs::find(L, deckFw, [&](int v) { return need.count(v) > 0; });
+        for (const auto& r : scan.refs) {
+            const std::string k = noderefs::keywordOf(L, r);
+            for (const char* w : kWarnCards)
+                if (k == w) { cardNodes[k].insert(r.value); break; }
+        }
+    }
+
+    // *LOAD_NODE_SET 이 쓰는 세트 — _ADD · _INTERSECT · GENERAL SET_NODE 로 품은 세트까지(그 세트가 커지면 하중 세트도 커진다)
+    std::set<int> loadUsed = loadDirect;
+    for (std::vector<int> todo(loadDirect.begin(), loadDirect.end()); !todo.empty();) {
+        const int s = todo.back();
+        todo.pop_back();
+        auto it = setRefs.find(s);
+        if (it == setRefs.end()) continue;
+        for (int c : it->second)
+            if (loadUsed.insert(c).second) todo.push_back(c);
+    }
+
+    std::vector<size_t> rangeSets;   // 범위 꼴 세트만(새 절점마다 모든 세트를 돌지 않게)
+    for (size_t s = 0; s < sets.size(); ++s)
+        if (sets[s].kind == SetDef::Range && !sets[s].opaque && !sets[s].ranges.empty()) rangeSets.push_back(s);
+    std::vector<Tally> tallies;
+    std::map<std::string, size_t> tallyOf;   // op 이름 → 셈
+    std::vector<std::string> ivLines, spcLines;
+    for (const auto* b : born) {
+        auto ti = tallyOf.find(b->op);
+        if (ti == tallyOf.end()) {
+            ti = tallyOf.emplace(b->op, tallies.size()).first;
+            tallies.push_back(Tally());
+            tallies.back().op = b->op.empty() ? std::string("새 절점") : b->op;
+        }
+        Tally& T = tallies[ti->second];
+        ++T.born;
+        const auto& P = b->parents;
+
+        // ── 목록 절점 세트 — 부모가 모두 든 세트(첫 부모가 든 세트만 견준다) ──
+        auto it0 = setsOf.find(P.front());
+        if (it0 != setsOf.end()) {
+            std::vector<size_t> cand = it0->second;   // 넣으면 setsOf 가 자란다 — 사본으로 돈다
+            std::sort(cand.begin(), cand.end());
+            cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+            for (size_t s : cand) {
+                bool all = true;
+                for (size_t k = 1; k < P.size() && all; ++k) {
+                    auto itk = setsOf.find(P[k]);
+                    all = itk != setsOf.end() && std::find(itk->second.begin(), itk->second.end(), s) != itk->second.end();
+                }
+                if (!all) continue;
+                SetDef& d = sets[s];
+                if (d.kind == SetDef::Column || d.kind == SetDef::General) { ++T.warnForm[s]; continue; }
+                if (loadUsed.count(d.sid)) { ++T.warnLoad[s]; continue; }
+                if (!sources[d.src].editable) { ++T.warnInclude[s]; continue; }
+                d.added.push_back(b->id);
+                setsOf[b->id].push_back(s);
+                ++T.setAdd[s];
+                ++res.setMembers;
+            }
+        }
+        // ── 범위 꼴 세트(GENERATE) — 부모가 모두 범위 안인데 새 번호는 밖이면 경고 ──
+        for (size_t s : rangeSets) {
+            const SetDef& d = sets[s];
+            if (d.inRange(b->id)) continue;
+            bool all = true;
+            for (int p : P) if (!d.inRange(p)) { all = false; break; }
+            if (all) ++T.warnRange[s];
+        }
+
+        // ── *INITIAL_VELOCITY_NODE — 부모 값의 평균(부모 모두에 줄 · 같은 ICID 일 때) ──
+        {
+            size_t have = 0;
+            bool conflict = false, frame = false, include = false;
+            std::string incFile;
+            std::array<double, 6> sum{};
+            int icid = 0;
+            bool icidSet = false;
+            for (int p : P) {
+                auto it = ivOf.find(p);
+                if (it == ivOf.end() || it->second.empty()) continue;
+                ++have;
+                const IvEntry& e0 = it->second.front();
+                for (const auto& e : it->second) {
+                    if (!e.ok || e.v != e0.v || e.icid != e0.icid) conflict = true;
+                    if (!e.editable) { include = true; if (incFile.empty()) incFile = sources[e.src].label; }
+                }
+                if (!icidSet) { icid = e0.icid; icidSet = true; }
+                else if (e0.icid != icid) frame = true;
+                for (size_t q = 0; q < 6; ++q) sum[q] += e0.v[q];
+            }
+            if (have == P.size() && !conflict && !frame && !include && ivTarget.found) {
+                IvEntry e;
+                e.icid = icid;
+                std::string ln = intField(b->id, ivTarget.w);
+                for (size_t q = 0; q < 6; ++q) { e.v[q] = sum[q] / static_cast<double>(P.size()); ln += realField(e.v[q], ivTarget.w); }
+                ln += intField(icid, ivTarget.w);
+                ivLines.push_back(ln);
+                ivOf[b->id].push_back(e);
+                ++T.iv;
+                ++res.ivLines;
+            } else if (have > 0) {
+                if (have < P.size()) ++T.ivPartial;
+                else if (conflict) ++T.ivConflict;
+                else if (frame) ++T.ivFrame;
+                else if (include) ++T.ivInclude[incFile];
+                else ++T.ivNoBlock;
+            }
+        }
+        // ── *BOUNDARY_SPC_NODE — 부모가 함께 막은 자유도(부모 모두에 줄 · 같은 CID 일 때 · 자유도가 하나라도 남으면) ──
+        {
+            size_t have = 0;
+            bool conflict = false, frame = false, include = false;
+            std::string incFile;
+            unsigned common = 0x3f;
+            int cid = 0;
+            bool cidSet = false;
+            for (int p : P) {
+                auto it = spcOf.find(p);
+                if (it == spcOf.end() || it->second.empty()) continue;
+                ++have;
+                unsigned mine = 0;
+                for (const auto& e : it->second) {
+                    if (!e.ok) conflict = true;
+                    if (!e.editable) { include = true; if (incFile.empty()) incFile = sources[e.src].label; }
+                    if (!cidSet) { cid = e.cid; cidSet = true; }
+                    else if (e.cid != cid) frame = true;
+                    mine |= e.mask;   // 한 절점의 줄은 모두 함께 걸린다
+                }
+                common &= mine;
+            }
+            if (have == P.size() && !conflict && !frame && !include && (common == 0 || spcTarget.found)) {
+                if (common != 0) {
+                    std::string ln = intField(b->id, spcTarget.w) + intField(cid, spcTarget.w);
+                    for (size_t q = 0; q < 6; ++q) ln += intField((common >> q) & 1u, spcTarget.w);
+                    spcLines.push_back(ln);
+                    SpcEntry e;
+                    e.cid = cid;
+                    e.mask = common;
+                    spcOf[b->id].push_back(e);
+                    ++T.spc;
+                    ++res.spcLines;
+                }
+            } else if (have > 0) {
+                // 부모 일부에만 줄이 있으면 「함께 막은 자유도」 가 없다 — 문장대로 줄 없이 말도 없다(고정 면에서 나가는 모서리의 가운데 절점이 이 꼴이다)
+                if (have < P.size()) {}
+                else if (conflict) ++T.spcConflict;
+                else if (frame) ++T.spcFrame;
+                else if (include) ++T.spcInclude[incFile];
+                else ++T.spcNoBlock;
+            }
+        }
+        // ── 그 밖의 절점 줄 카드 — 부모 모두를 가리키면 경고만 ──
+        for (const auto& [k, nodes] : cardNodes) {
+            bool all = true;
+            for (int p : P) if (!nodes.count(p)) { all = false; break; }
+            if (all) ++T.warnCard[k];
+        }
+    }
+
+    // ── 넣을 줄 — 세트마다 블록 끝 · 절점 줄은 대상 블록 끝(같은 자리는 합친다) ──
+    std::map<std::pair<size_t, size_t>, std::vector<std::string>> ins;
+    for (const auto& d : sets) {
+        if (d.added.empty()) continue;
+        auto& v = ins[{d.src, d.after}];
+        for (size_t k = 0; k < d.added.size(); k += 8) {
+            std::string ln;
+            for (size_t q = k; q < d.added.size() && q < k + 8; ++q) ln += intField(d.added[q], d.w);
+            v.push_back(ln);
+        }
+    }
+    if (!ivLines.empty()) { auto& v = ins[{ivTarget.src, ivTarget.after}]; v.insert(v.end(), ivLines.begin(), ivLines.end()); }
+    if (!spcLines.empty()) { auto& v = ins[{spcTarget.src, spcTarget.after}]; v.insert(v.end(), spcLines.begin(), spcLines.end()); }
+    for (auto& [at, lines] : ins) res.inserts.push_back({at.first, at.second, std::move(lines)});
+
+    // ── 글 — op 마다 요약 한 줄 · 경고(카드 · 세트마다 한 줄) ──
+    auto warn = [&](const std::string& s) { res.messages.push_back(s); ++res.warnings; };
+    std::vector<int> opaqueSids;
+    for (const auto& d : sets) if (d.opaque) opaqueSids.push_back(d.sid);
+    for (const auto& T : tallies) {
+        if (!T.setAdd.empty() || T.iv || T.spc) {
+            std::vector<std::pair<int, size_t>> v;
+            size_t members = 0;
+            for (const auto& [s, n] : T.setAdd) { v.push_back({sets[s].sid, n}); members += n; }
+            std::string m = "  " + T.op + ": 부모 절점 규칙 — 새 절점 " + std::to_string(T.born) + " 개";
+            if (!v.empty()) m += " · 목록 절점 세트 " + std::to_string(v.size()) + " 개에 +" + std::to_string(members) + "(" + sidList(v) + ")";
+            if (T.iv) m += " · *INITIAL_VELOCITY_NODE 줄 +" + std::to_string(T.iv);
+            if (T.spc) m += " · *BOUNDARY_SPC_NODE 줄 +" + std::to_string(T.spc);
+            res.messages.push_back(m);
+        }
+        const std::string head = "  [WARN] " + T.op + ": ";
+        for (const auto& [s, n] : T.warnLoad)
+            warn(head + "절점 세트 SID " + std::to_string(sets[s].sid) + " 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점 " + std::to_string(n) +
+                 " 개를 넣지 않았다(넣으면 총 힘이 커진다 · 세트는 그대로)");
+        for (const auto& [s, n] : T.warnRange)
+            warn(head + sets[s].kw + " SID " + std::to_string(sets[s].sid) + "(범위 꼴) — 부모가 모두 든 새 절점 " + std::to_string(n) +
+                 " 개를 넣지 않았다(세트는 그대로)");
+        for (const auto& [s, n] : T.warnForm)
+            warn(head + sets[s].kw + " SID " + std::to_string(sets[s].sid) + " — 부모가 모두 든 새 절점 " + std::to_string(n) +
+                 " 개를 넣지 않았다(세트는 그대로)");
+        for (const auto& [s, n] : T.warnInclude)
+            warn(head + "인클루드 " + sources[sets[s].src].label + " 의 절점 세트 SID " + std::to_string(sets[s].sid) + " — 부모가 모두 든 새 절점 " +
+                 std::to_string(n) + " 개를 넣지 못했다(인클루드는 고치지 않는다 — flatten_includes: true 로 돌리십시오)");
+        for (const auto& [k, n] : T.warnCard)
+            warn(head + k + " 줄이 부모 모두에 있는 새 절점 " + std::to_string(n) + " 개에는 줄을 더하지 않았다(그대로)");
+        auto lineWarn = [&](const std::string& card, const char* frameName, size_t partial, size_t frame, size_t conflict,
+                            const std::map<std::string, size_t>& include, size_t noBlock) {
+            if (partial || frame || conflict) {
+                std::string why, sep;
+                if (partial) { why += std::to_string(partial) + " 개는 부모 일부에만 줄이 있다"; sep = " · "; }
+                if (frame) { why += sep + std::to_string(frame) + " 개는 부모의 좌표계(" + frameName + ")가 다르다"; sep = " · "; }
+                if (conflict) why += sep + std::to_string(conflict) + " 개는 한 부모에 값이 다른 줄이 둘 이상이거나 읽지 못한 칸이 있다";
+                warn(head + card + " 줄을 더하지 않은 새 절점 " + std::to_string(partial + frame + conflict) + " 개 — " + why);
+            }
+            for (const auto& [f, n] : include)
+                warn(head + "부모의 " + card + " 줄이 인클루드 " + f + " 에 있어 새 절점 " + std::to_string(n) +
+                     " 개에는 줄을 더하지 않았다(flatten_includes: true 로 돌리십시오)");
+            if (noBlock) warn(head + card + " 줄을 더할 블록이 주 덱에 없어 새 절점 " + std::to_string(noBlock) + " 개에는 줄을 더하지 않았다");
+        };
+        lineWarn("*INITIAL_VELOCITY_NODE", "ICID", T.ivPartial, T.ivFrame, T.ivConflict, T.ivInclude, T.ivNoBlock);
+        lineWarn("*BOUNDARY_SPC_NODE", "CID", T.spcPartial, T.spcFrame, T.spcConflict, T.spcInclude, T.spcNoBlock);
+    }
+    if (!opaqueSids.empty()) {
+        std::string l;
+        for (size_t k = 0; k < opaqueSids.size() && k < 8; ++k) l += (k ? ", " : "") + std::to_string(opaqueSids[k]);
+        if (opaqueSids.size() > 8) l += " 외 " + std::to_string(opaqueSids.size() - 8) + " 개";
+        warn("  [WARN] " + tallies.front().op + ": 매개변수(&) 칸이 든 절점 세트(SID " + l + ")는 멤버를 단정하지 못해 넓히지 않았다");
+    }
+    return res;
+}
+
+}  // namespace newnoderefs
+}  // namespace KooRemapper
