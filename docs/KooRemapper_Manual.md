@@ -6245,6 +6245,18 @@ keywords:
 
 **근거**: help(`Usage:` 한 줄), pyKooCAE `surface_remesh.md`, `examples/strip/strip_test.yaml`.
 
+★**펼치기만**(2026-12-19 · 사용자 결정 「strip 이 `flatten_includes: true` 일 때 `keywords` 를 비워도 된다(펼치기만)」) — `keywords` 가 없거나 비었고
+(`keywords: []`) `flatten_includes: true` 이면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 그대로 씁니다(종료 코드 0 · 산출에 `*INCLUDE` 가 없다 ·
+닫힘이 없으면 주 덱 그대로). 플랫폼이 인클루드 덱을 파생할 때 이 꼴로 부릅니다. 펼칠 수 없는 닫힘(못 찾은 파일 · `*INCLUDE_TRANSFORM` 등 ·
+`*INCLUDE ±` · 폭이 다른 `*KEYWORD`)은 `flatten_includes: <까닭>` 과 종료 코드 1, `keywords` 도 `flatten_includes` 도 없으면 예전처럼
+`'keywords' list is required` 와 종료 코드 1 입니다. 회귀 `test_strip_flatten_only.py`.
+
+```yaml
+model: assembly.k
+output: assembly_flat.k
+flatten_includes: true
+```
+
 ★`output` 이 읽는 파일과 같은 파일이면(철자가 달라도 · 하드 링크도) **거절**한다 — 산출을 열어(잘라 비워) 놓고 주 덱을 흘려
 읽으니 같은 파일이면 입력이 0 바이트가 된다(2026-11-07 전엔 rc 0 「Total lines: 0」). 읽는 파일은 `extract-parts` · `cleanup-nodes` 와
 같다 — 설정 YAML · 주 덱 · 인클루드 닫힘 · 따라가지 않는 변형 인클루드의 파일(공용 관문 [§3.1(j)](#31-yaml-공통-규칙-모든-op)).

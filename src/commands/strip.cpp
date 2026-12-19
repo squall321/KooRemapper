@@ -152,7 +152,11 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         else
             outputPath = modelPath + "_stripped";
     }
-    if (stripKeywords.empty()) {
+    // ★펼치기만(2026-12-19 · 사용자 결정 PY B (나) 「strip 이 flatten_includes: true 일 때 keywords 를 비워도 된다(펼치기만)」) — keywords 가 비고
+    //   flatten_includes 가 참이면 닫힘을 펼친 한 덱을 거르지 않고 그대로 쓴다(플랫폼이 인클루드 덱을 파생할 때 부른다). flatten_includes 가 없으면
+    //   지금처럼 rc 1
+    const bool flattenOnly = stripKeywords.empty() && flattenIncludes;
+    if (stripKeywords.empty() && !flattenIncludes) {
         console.error("'keywords' list is required (nothing to strip)");
         return 1;
     }
@@ -177,7 +181,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         stripSet.insert(up);
     }
 
-    console.info("Strip keywords from: " + modelPath);
+    if (flattenOnly) console.info("Flatten only (keywords 없음 — 거르지 않는다): " + modelPath);
+    else console.info("Strip keywords from: " + modelPath);
     for (auto& kw : stripKeywords)
         console.info("  strip: " + kw);
 
@@ -193,6 +198,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
             console.info("flatten_includes: 인클루드 " + std::to_string(flat.files()) +
                          "개를 펼쳐 한 덱으로 고친다 — 산출은 홀로 선다");
             modelPath = flat.path();
+        } else if (flattenOnly) {
+            console.info("flatten_includes: 인클루드가 없다 — 덱을 그대로 쓴다");
         }
     }
     if (!flat.active() && KooRemapper::include_scan::scanFile(modelPath).count > 0) {

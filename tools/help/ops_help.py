@@ -736,7 +736,9 @@ keywords:
 """}),
    cmds=[BOX_CMD, "KooRemapper strip strip.yaml"], outputs=["box_cards_only.k"],
    notes=["output 이 읽는 파일(설정 YAML · 주 덱 · 인클루드 · 따라가지 않는 변형 인클루드의 파일)과 같은 파일이면 **거절**한다 —",
-          "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)"])
+          "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)",
+          "★펼치기만(2026-12-19) — keywords 가 없거나 비고 flatten_includes: true 면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 쓴다(rc 0 ·",
+          "  펼칠 수 없는 닫힘은 rc 1). keywords 도 flatten_includes 도 없으면 예전처럼 rc 1"])
 
 # ── 변형·초기응력 ──
 op("strain", "변형·초기응력", "기준·변형 메시 쌍의 요소별 변형률(6성분) CSV", "변형률 strain csv",
