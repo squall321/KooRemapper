@@ -149,6 +149,8 @@ export function DesignIterationPanel({ sessionId, files }: { sessionId: string; 
   const [picked, setPicked] = useState<Record<string, Picked>>({})
   const [err, setErr] = useState<string | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
+  // 닫힌 채로 시작한다 — 열 때만 덱의 변수 후보를 읽고 고르기 칸을 그린다(세션 화면을 열 때마다 읽지 않게)
+  const [open, setOpen] = useState(false)
   const vars = Object.values(picked).map((p) => ({ name: p.row.name, values: parseValues(p.values) }))
   const size = vars.reduce((n, v) => n * v.values.length, vars.length ? 1 : 0)
   const go = useMutation({
@@ -167,6 +169,8 @@ export function DesignIterationPanel({ sessionId, files }: { sessionId: string; 
       <CardBody className="space-y-3 text-xs">
         <div className="text-muted">덱의 변수(셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량)마다 값을 적으면 값의 격자가 후보가 됩니다. 후보 덱은 이 세션 안에 지어지고
           입력 덱으로 세지 않으며, 고른 후보만 세션이 됩니다.</div>
+        {!open && <Button size="sm" onClick={() => setOpen(true)}>설계 반복 열기</Button>}
+        {open && <>
         <label className="flex items-center gap-2">기준 덱
           <Select value={deck?.id ?? ''} onChange={(e) => { setDeckId(Number(e.target.value)); setPicked({}) }} className="w-auto text-xs" aria-label="기준 덱">
             {decks.map((d) => <option key={d.id} value={d.id}>{d.filename}</option>)}
@@ -182,6 +186,7 @@ export function DesignIterationPanel({ sessionId, files }: { sessionId: string; 
           {jobId && <Link to={`/jobs/${jobId}`} className="text-primary hover:underline">작업 보기 →</Link>}
         </div>
         {err && <div role="alert" className="text-danger whitespace-pre-line">{err}</div>}
+        </>}
         <Variants sessionId={sessionId} files={files} />
       </CardBody>
     </Card>
