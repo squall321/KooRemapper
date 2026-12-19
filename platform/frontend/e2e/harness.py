@@ -93,7 +93,8 @@ def build_dist(out: Path) -> Path:
 @dataclass
 class Stack:
     """임시 API 하나 · 작은 워커 하나 · 꼬리표 사용자 셋. start() → 시험 → stop()."""
-    db_url: str
+    # DB 주소(비밀번호 포함)는 repr 에서 뺀다 — 실패한 e2e 의 pytest 추적이 시험 인자(stack)를 repr 로 찍어 주소가 로그에 남았다(12-19 · 사용자 결정)
+    db_url: str = field(repr=False)
     root: Path
     artifacts: Path
     tag: str = field(default_factory=lambda: secrets.token_hex(4))
