@@ -1195,6 +1195,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
     //   자리로 옮기면 follow_conflict(아래)
     struct FollowRow { long long pid = 0; std::vector<long long> nodes; std::set<std::string> with; };
     std::vector<FollowRow> followRows;
+    std::set<long long> reviewPids;
+    for (const auto& row : plan.parts)
+        if (row.valid && row.action == Action::Review) reviewPids.insert(row.pid);
     {
         std::unordered_set<int> U;
         for (long long pid : ready)
@@ -1237,6 +1240,16 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     s = true;
                 }
                 if (s) shared.push_back(n);
+            }
+            if (follows) {   // 사용자 결정 12-19 검토 Q6 · D10 — review 줄(사람이 정할 파트)의 절점은 follow 도 옮기지 않는다(keep 은 옮기고 보고에 센다)
+                std::set<long long> reviewNb;
+                for (long long n : shared)
+                    if (auto g = gridUsers.find(static_cast<int>(n)); g != gridUsers.end())
+                        for (long long q : g->second)
+                            if (q != pid && reviewPids.count(q)) reviewNb.insert(q);
+                if (!reviewNb.empty())
+                    problem(pid, "shared_nodes", "PID 의 나눠 쓴 절점이 review 줄 파트(PID " + idList(reviewNb) + ")의 요소에 든다 — review 는 사람이 정할 파트라 "
+                                                 "shared_nodes: follow 도 그 절점을 옮기지 않는다(검토 Q6 · StepForge SF-RL6 의 review)");
             }
             const std::set<long long> ours(shared.begin(), shared.end());
             const std::set<long long> theirs(row.shared.nodes.begin(), row.shared.nodes.end());
@@ -1313,6 +1326,47 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             problem(pr.first, "follow_conflict", "PID " + std::to_string(pr.first) + " 와 PID " + std::to_string(pr.second) + " 가 나눠 쓴 절점 " +
                                                      std::to_string(c.first.size()) + " 개(" + idList(c.first, 8) + ")를 서로 다른 자리로 옮긴다(가장 먼 차 " +
                                                      num(c.second) + ") — follow 는 한 절점을 한 자리로만 옮긴다 · 두 줄의 처리를 맞춘다");
+        // 격자 밖 이웃(사용자 결정 12-19 검토 Q5 · D9) — 옮긴 나눔 절점을 쓰는 보 · 이산 · 안전띠는 두 끝(N1 · N2) 거리가 바뀌면 거절한다(점용접 보가
+        //   틈을 건너는 덱을 내지 않는다 · 대각선의 1e-6 넘게). 질량 · 관성 · 플롯 요소는 절점을 따른다. 두 끝을 칸으로 읽지 못하면 잴 수 없어 거절한다
+        std::map<long long, std::vector<std::string>> stretched;   // 움직인 줄 → 걸린 요소(키워드 · 줄 · 길이 앞 → 뒤)
+        for (const auto& c : auxCards) {
+            int movedBy = 0;   // 그 요소의 옮긴 절점의 주인 줄(첫 것)
+            for (int n : c.nodes)
+                if (auto it = claims.find(n); it != claims.end()) { movedBy = static_cast<int>(it->second.front().first); break; }
+            if (!movedBy) continue;
+            size_t kl = c.line;
+            while (kl > 0 && !deckscan::isKeywordLine(S[kl])) --kl;
+            const AuxElementCard a = auxElementCard(S[kl]);
+            if (a.family != AuxFamily::BEAM && a.family != AuxFamily::DISCRETE && a.family != AuxFamily::SEATBELT) continue;
+            const AuxCardReadings rd = auxCardReadings(a, S[c.line], keywordFieldWidth(S[kl], fw));
+            int n1 = 0, n2 = 0;
+            bool readable = !auxLineUnreadable(rd) && auxNodesDisputed(a, rd).empty();
+            if (readable) {
+                const auto& f = auxPrimaryFields(rd);
+                readable = static_cast<size_t>(a.nodeSkip + 1) < f.size() && cards::toInt(f[static_cast<size_t>(a.nodeSkip)], n1) &&
+                           cards::toInt(f[static_cast<size_t>(a.nodeSkip + 1)], n2) && n1 > 0 && n2 > 0;
+            }
+            const Node* p1 = readable ? M.getNode(n1) : nullptr;
+            const Node* p2 = readable ? M.getNode(n2) : nullptr;
+            if (!p1 || !p2) {
+                stretched[movedBy].push_back(c.keyword + "(" + at(c.line) + " — 두 끝을 칸으로 읽지 못해 잴 수 없다)");
+                continue;
+            }
+            auto after = [&](int n, const Vector3D& x) {
+                auto it = claims.find(n);
+                return it == claims.end() ? x : it->second.front().second;
+            };
+            const double l0 = (p1->position - p2->position).magnitude();
+            const double l1 = (after(n1, p1->position) - after(n2, p2->position)).magnitude();
+            if (std::fabs(l1 - l0) > tolPos)
+                stretched[movedBy].push_back(c.keyword + "(" + at(c.line) + " · 길이 " + num(l0) + " → " + num(l1) + ")");
+        }
+        for (const auto& [pid, what] : stretched) {
+            std::string list;
+            for (size_t k = 0; k < what.size() && k < 5; ++k) list += (k ? " · " : "") + what[k];
+            problem(pid, "quality_neighbour", "follow 로 옮긴 나눔 절점을 쓰는 보 · 이산 · 안전띠 요소 " + std::to_string(what.size()) + " 개의 두 끝 거리가 바뀐다 — " +
+                                                  list + " — 덱을 쓰지 않는다(검토 Q5 — 질량 · 관성 · 플롯 요소는 따른다)");
+        }
     }
 
     for (const auto& fr : followRows) {   // 보고 `shared[]` · 되읽기 관문(이웃 수 · 뒤집힘 · 몫은 verifyCarryoverOutput 이 채운다)
@@ -3072,6 +3126,31 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             case Action::Review:
                 pr.result = "skipped";
                 break;
+        }
+    }
+    // keep 줄의 파트 절점을 follow 가 옮겼으면 그 수와 최대 변위를 싣는다(검토 Q6 · D10 — 예전엔 옮겨졌는데 0 으로 실렸다)
+    if (!carry_.follow.empty()) {
+        std::map<long long, std::set<int>> keepNodes;   // keep 줄 PID → 그 요소의 절점(nodesOf 는 고치는 PID 만 센다)
+        for (const auto& row : plan.parts)
+            if (row.action == Action::Keep) keepNodes[row.pid];
+        for (const auto& [eid, e] : M.elements) {
+            (void)eid;
+            if (auto it = keepNodes.find(e.partId); it != keepNodes.end()) elementNodes(e, [&](int n) { it->second.insert(n); });
+        }
+        for (size_t k = 0; k < plan.parts.size(); ++k) {
+            if (plan.parts[k].action != Action::Keep) continue;
+            long long moved = 0;
+            double maxd = 0;
+            for (int n : keepNodes[plan.parts[k].pid])
+                if (auto it = carry_.moved.find(n); it != carry_.moved.end()) {
+                    ++moved;
+                    maxd = std::max(maxd, (it->second - M.getNode(n)->position).magnitude());
+                }
+            if (!moved) continue;
+            auto& pr = rep.parts[k];
+            pr.hasMove = true;
+            pr.nodesMoved = moved;
+            pr.maxDisp = maxd;
         }
     }
     rotateOrthoSince(orthoSnap, "apply_carryover_plan");   // 옮기기 · 모프가 돌린 요소의 `_ORTHO` A · D(위 ★)

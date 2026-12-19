@@ -1109,6 +1109,85 @@ def main(binary):
               rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("unchecked") == 1 and
               "잴 수 없는 것 1" in json.dumps(rep["problems"], ensure_ascii=False), (rep["problems"], rep["shared"]))
 
+        # 격자 밖 이웃(검토 Q5 · D9) — 보 · 이산 · 안전띠는 두 끝 거리가 바뀌면 거절 · 질량은 따른다 · 두 끝이 함께 움직이면 통과
+        def follow_more(name, nodes, shells, before_sec, plan_rows=()):
+            d = stage(name)
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            out_, first = [], True
+            for ln in lines:
+                u = ln.strip().upper()
+                if u.startswith("*SECTION_SOLID_TITLE") and first:
+                    out_ += before_sec
+                    first = False
+                out_.append(ln)
+                if u == "*NODE":
+                    out_ += nodes
+                if u == "*ELEMENT_SHELL":
+                    out_ += shells
+            open(path, "w", encoding="utf-8").write("\n".join(out_))
+            plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+            for pid_, act in plan_rows:
+                plan["parts"].append({"pid": pid_, "name": "NEIGHBOUR#%d" % pid_, "action": act, "why": "시험 — SF-RL6 중간 정책", "mapping": "one_to_one",
+                                      "members": ["/x/NEIGHBOUR"]})
+                plan["summary"]["actions"][act] = plan["summary"]["actions"].get(act, 0) + 1
+            json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            reseal(d)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            return d, rc, out, load_rep(d)
+
+        skin = ["%8d%16.9e%16.9e%16.9e" % (9501 + k, *pt) for k, pt in enumerate(((x0, y0, z0), (x0 + 1, y0, z0), (x0 + 1, y0 + 1, z0), (x0, y0 + 1, z0)))]
+        skin_el = ["%8d%8d%8d%8d%8d%8d" % (9511, 10, 9501, 9502, 9503, 9504)]
+        weld_parts = ["*PART", "SKIN#10", "%10d%10d%10d" % (10, 4, 4), "*PART", "WELD#11", "%10d%10d%10d" % (11, 11, 1),
+                      "*SECTION_BEAM", "%10d%10d" % (11, 9), "%10.3f%10.3f" % (1.0, 1.0)]
+        d, rc, out, rep = follow_more("follow_weld", skin, skin_el, weld_parts + ["*ELEMENT_BEAM", "%8d%8d%8d%8d" % (9521, 11, s3, 9501)])
+        check("E-17 길이 0 점용접 보(PID 3 ↔ 멈춘 셸)가 2 mm 로 늘어난다 — quality_neighbour(PID 3) · 산출 없음",
+              rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and "두 끝 거리" in out and
+              not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-200:]))
+        other3 = min(n for n in n3 if n != s3)
+        d, rc, out, rep = follow_more("follow_beam_both", [], [], ["*PART", "WELD#11", "%10d%10d%10d" % (11, 11, 1),
+                                      "*SECTION_BEAM", "%10d%10d" % (11, 9), "%10.3f%10.3f" % (1.0, 1.0), "*ELEMENT_BEAM", "%8d%8d%8d%8d" % (9521, 11, s3, other3)])
+        check("E-18 두 끝이 다 PID 3 절점인 보 — 함께 옮겨 길이 그대로 · rc 0", rc == 0, (rep["problems"], out[-200:]))
+        d, rc, out, rep = follow_more("follow_mass", [], [], ["*ELEMENT_MASS", "%8d%8d%16.6e" % (9531, s3, 0.001)])
+        check("E-19 질량 요소는 절점을 따른다 — rc 0", rc == 0, (rep["problems"], out[-200:]))
+        # review · keep 이웃(검토 Q6 · D10) — review 줄 파트의 절점은 follow 도 옮기지 않는다 · keep 은 옮기되 parts[] 에 옮긴 수
+        xs = dn[s3]
+        a_, b_, c_ = (xs[0] + 5, xs[1] - 1, xs[2] - 1), (xs[0] + 5, xs[1] + 1, xs[2] - 1), (xs[0] + 5, xs[1], xs[2] + 1)
+        vv = dot(sub(a_, xs), cross(sub(b_, xs), sub(c_, xs)))
+        order = [s3, 9001, 9002, 9003] if vv > 0 else [s3, 9001, 9003, 9002]
+        nb_nodes = ["%8d%16.9e%16.9e%16.9e" % (9001 + k, *pt) for k, pt in enumerate((a_, b_, c_))]
+        for act in ("review", "keep"):
+            d = stage("follow_" + act)
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            out_, first = [], True
+            for ln in lines:
+                u = ln.strip().upper()
+                if u.startswith("*SECTION_SOLID_TITLE") and first:
+                    out_ += ["*PART", "NEIGHBOUR#9", "%10d%10d%10d" % (9, 5, 5)]
+                    first = False
+                out_.append(ln)
+                if u == "*NODE":
+                    out_ += nb_nodes
+                if u == "*ELEMENT_SOLID":
+                    out_.append("%8d%8d" % (9001, 9) + "".join("%8d" % n for n in order + [order[3]] * 4))
+            open(path, "w", encoding="utf-8").write("\n".join(out_))
+            plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+            plan["parts"].append({"pid": 9, "name": "NEIGHBOUR#9", "action": act, "why": "시험 — SF-RL6 중간 정책", "mapping": "one_to_one", "members": ["/x/NEIGHBOUR"]})
+            plan["summary"]["actions"][act] = plan["summary"]["actions"].get(act, 0) + 1
+            json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            reseal(d)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            row9 = [r_ for r_ in rep.get("parts", []) if r_.get("pid") == 9]
+            if act == "review":
+                check("E-20 review 줄 파트(PID 9)와 나눈 절점 — follow 도 shared_nodes(PID 3) · 산출 없음",
+                      rc == 1 and ("shared_nodes", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and "review" in out and
+                      not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-200:]))
+            else:
+                check("E-21 keep 줄 파트(PID 9)와 나눈 절점 — rc 0 · parts[] PID 9 에 옮긴 절점 1 · 최대 변위 2",
+                      rc == 0 and row9 and row9[0].get("nodes_moved") == 1 and abs(row9[0].get("max_disp", 0) - 2.0) < 1e-9, (rep["problems"], row9))
+
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")
         plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))

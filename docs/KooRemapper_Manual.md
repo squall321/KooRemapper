@@ -8044,8 +8044,13 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - StepForge `core/carryover_build.py` check_elements 와 다른 점 — 쐐기 열두 꼴 · 셸 꼭짓점 넷 · 잡음 모서리 · 셈 밖 거절(그쪽은 앞 부피가 정확히 0 인 모서리만
   건너고, 셸은 앞 셋 법선이고, 꼴을 모르는 요소는 센다).
 
-격자 밖 요소(보 · 이산 · 질량 …)는
-옮긴 절점을 그대로 따른다(관문 없음 · 보고의 `with` 에 적는다).
+격자 밖 요소(보고의 `with` 에 적는다) — 보 · 이산 · 안전띠는 두 끝(N1 · N2) 거리가 바뀌면(대각선의 1e-6 넘게) `quality_neighbour` 로 거절한다
+(검토 Q5 — PID 와 멈춘 셸을 잇는 길이 0 점용접 보가 2 mm 틈을 건너는 덱을 rc 0 으로 내지 않는다 · 두 끝이 함께 움직이면 통과 · 두 끝을 칸으로 읽지
+못하면 잴 수 없어 거절). 질량 · 관성 · 플롯 요소는 옮긴 절점을 그대로 따른다.
+
+이웃 파트의 계획 줄(검토 Q6) — 나눠 쓴 절점이 **review** 줄 파트(StepForge 가 사람이 정할 것으로 내린 파트 · SF-RL6)의 요소에 들면 follow 도 그 절점을
+옮기지 않고 `shared_nodes` 로 거절한다. **keep** 줄 파트는 옮기되 보고 `parts[]` 의 그 줄에 `nodes_moved` · `max_disp`(follow 가 옮긴 그 파트 절점 수 ·
+최대 변위)를 싣는다 — 예전엔 옮겨졌는데 칸이 없었다. 계획에 줄이 없는 파트는 keep 처럼 따른다(경고 `unplanned_parts`).
 
 보고 — `policy{rebind · shared_nodes · rebind_tol}` · `rebind[{keyword · line(1-기반 키워드 줄) · file(인클루드면 상대 경로 · 주 덱이면 null) · pid ·
 kind(node · node_lines · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm(절점 세트 · 값 줄 묶음은 덮개 거리) · isolated_max_mm ·
