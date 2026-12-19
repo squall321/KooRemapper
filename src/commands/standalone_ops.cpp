@@ -2160,7 +2160,8 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
             try {
                 opt.tol = KooRemapper::yamlReal(key, raw);
                 opt.hasTol = true;
-                if (!(opt.tol > 0) && optError.empty()) optError = "rebind_tol 은 0 보다 큰 길이(mm)다 — '" + raw + "'";
+                if (!(opt.tol > 0) && optError.empty())
+                    optError = "rebind_tol 은 0 보다 큰 배수다(두 기본 허용 거리에 같이 곱한다 — mm 가 아니다) — '" + raw + "'";
             } catch (const KooRemapper::YamlNumberError& e) {
                 if (optError.empty()) optError = e.what();
             }
@@ -2179,7 +2180,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     }
     if (opt.hasTol && !opt.geometric) {   // 덮을 허용 거리가 없다 — 말없이 버리지 않는다
-        console.error(std::string("[") + tag + "] rebind_tol 은 rebind: geometric 과 함께만 받는다(refuse 는 거리를 재지 않는다)");
+        console.error(std::string("[") + tag + "] rebind_tol 은 rebind: geometric 과 함께만 받는다(refuse 는 거리를 재지 않는다 — 덮을 허용 거리가 없다)");
         return 1;
     }
     if (y.modelFile.empty() || planFile.empty()) {

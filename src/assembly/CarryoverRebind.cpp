@@ -1,6 +1,8 @@
 // 이월 적용의 자리 셈 — geometric 재결속(겉면 투영 · 요소 안 거리 · 격자 색인)과 follow 이웃 관문의 모서리 사면체 몫(CarryoverRebind.h)
 #include "assembly/CarryoverRebind.h"
 
+#include "core/Mesh.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -249,6 +251,40 @@ bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>
     const double den = std::max(nb.dot(nb), 1e-300);
     ratio = nb.dot(na) / den;
     return true;
+}
+
+bool elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio) {
+    const bool sb = eb.type == ElementType::QUAD4, sa = ea.type == ElementType::QUAD4;
+    if (sb != sa) return false;
+    if (sb) {
+        auto corners = [](const Mesh& m, const Element& e, std::vector<Vector3D>& out) {
+            std::vector<int> u;
+            for (size_t k = 0; k < 4; ++k)
+                if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
+            for (int n : u) {
+                const Node* nd = m.getNode(n);
+                if (!nd) return false;
+                out.push_back(nd->position);
+            }
+            return out.size() >= 3;
+        };
+        std::vector<Vector3D> pb, pa;
+        return corners(before, eb, pb) && corners(after, ea, pa) && shellRatio(pb, pa, ratio);
+    }
+    auto solid = [](const Mesh& m, const Element& e, Solid& s) {
+        std::array<long long, 8> n8{};
+        for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
+        s.form = formOf(n8);
+        if (s.form == Form::Unknown) return false;
+        for (int sl : cornerSlots(s.form)) {
+            const Node* nd = m.getNode(static_cast<int>(n8[static_cast<size_t>(sl)]));
+            if (!nd) return false;
+            s.c.push_back(nd->position);
+        }
+        return true;
+    };
+    Solid b, a;
+    return solid(before, eb, b) && solid(after, ea, a) && b.form == a.form && solidRatio(b, a, ratio);
 }
 
 void BoxGrid::build(const std::vector<std::pair<Vector3D, Vector3D>>& boxes, double cell) {

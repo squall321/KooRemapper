@@ -242,8 +242,8 @@ bool realField(const std::string& s, double& v);
 // 기본값은 11-07 결정 그대로다(바꿔 넣거나 지우는 PID 를 절점 · 세그먼트 · 요소로 가리키는 카드 · 나눠 쓰는 절점은 거절 + 목록). 새 동작은 옵트인이다.
 struct Options {
     bool geometric = false;     // `rebind: geometric` — 바꿔 넣는 PID 를 가리키는 카드를 자리로 새 조각에 다시 잇는다(refuse 가 기본)
-    bool hasTol = false;        // `rebind_tol`(모델 길이 · mm 덱) — 주면 절점 · 겉면 두 허용 거리를 그 값으로 덮는다
-    double tol = 0;
+    bool hasTol = false;        // `rebind_tol` — 두 기본 허용 거리(새 변 p50 × 1.0 · max(0.05 mm, p50 × 0.1))에 같이 곱하는 배수(mm 가 아니다 ·
+    double tol = 0;             //   사용자 결정 12-19 물음 5 — 두 거리의 비가 지켜진다)
     bool follow = false;        // `shared_nodes: follow` — transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(refuse 가 기본)
 };
 

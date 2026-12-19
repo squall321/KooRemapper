@@ -10,6 +10,8 @@
 #include <vector>
 
 namespace KooRemapper {
+class Mesh;
+class Element;
 namespace rebind {
 
 // 왜 이 단위가 있나 (2026-12-19 · DF-RL2).
@@ -59,6 +61,13 @@ std::vector<double> cornerVolumes(const Solid& s);
 bool solidRatio(const Solid& before, const Solid& after, double& minRatio);
 // 셸(고유 꼭짓점 셋 이상 — 앞 셋) — 앞 · 뒤 법선(외적)의 내적 ÷ 앞 법선의 제곱. 잴 수 없으면 false
 bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio);
+
+// ★min_ratio 의 정본 — 메시 요소 하나의 가장 작아진 몫(앞 메시의 요소 → 뒤 메시의 같은 요소). 셸(QUAD4 — 삼각 포함)은 shellRatio(앞 셋 고유
+//   꼭짓점) · 솔리드는 formOf(8칸 절점 번호)로 가른 꼴의 solidRatio. 꼴을 모르거나 절점이 없으면 false(부르는 쪽이 「못 잰 요소」 로 센다).
+//   follow 이웃 관문(이 갈래)과 deck_variants 후보 관문(VA 갈래)이 같은 셈 · 같은 문턱을 쓴다(사용자 결정 12-19 물음 2 — 합칠 때 이 자리로 모은다)
+bool elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio);
+// 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)
+constexpr double kMinRatioFloor = 0.2;
 
 // 격자 색인 — 상자(최소 · 최대)를 칸에 넣고, 점 둘레 반지름 r 안에 걸칠 수 있는 상자 번호를 한 번씩 준다(거리는 부르는 쪽이 잰다).
 class BoxGrid {
