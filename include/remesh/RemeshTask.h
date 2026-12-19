@@ -93,6 +93,9 @@ struct RemeshResult {
 
     // Diagnostics (not all backends populate every field).
     int newNodeCount   = 0;   // == nodes.size() - input.nodes.size()
+    // 덧붙인 절점마다 부모 — 모서리 두 끝의 패치 차례 번호(LocalImprove 의 나눔 · 사용자 결정 A3-2 · 12-19). 덧붙인 차례와 같고, 부모가 앞서
+    //   덧붙인 절점일 수도 있다. TetGen(부모 없는 새 형상 절점)은 비운다
+    std::vector<std::array<int, 2>> newNodeParents;
     int subdivideCount = 0;   // Phase A: subdivided original TETs
     int swapCount      = 0;   // Phase A: edge swaps applied (future)
     int smoothMoves    = 0;   // Phase A: smoothing displacements

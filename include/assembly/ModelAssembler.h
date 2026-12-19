@@ -8,6 +8,7 @@
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
+#include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -167,7 +168,7 @@ public:
     bool verifyCarryoverOutput(const std::string& deckPath, carryover::Report& rep, const std::string& outputPath = std::string()) const;
     bool loadRawOnly(const std::string& filename);
     bool applyReplace(const ReplaceOperation& op, double E, double nu,
-                      const std::string& configDir);
+                      const std::string& configDir);   // 본체는 applyReplaceImpl — 감싸서 새 형상 경고(결정 A4)
     bool applySqueeze(const SqueezeOperation& op, double E, double nu);
     bool applyRestack(const RestackOperation& op, double E, double nu);
     bool applyBend(const BendOperation& op, double E, double nu,
@@ -182,7 +183,7 @@ public:
     bool applyIGA(const IGAOperation& op, const std::string& outputPrefix);
     bool applyWarpage(const WarpageOperation& op, double E, double nu,
                       const std::string& configDir);
-    bool applyOffset(const OffsetOperation& op, double E, double nu);
+    bool applyOffset(const OffsetOperation& op, double E, double nu);   // 본체는 applyOffsetImpl — 감싸서 새 형상 경고(결정 A4)
     bool applyMatswap(const MatswapOperation& op, const std::string& configDir);
     bool applyMatdb(const MatdbOperation& op, const std::string& configDir);
     bool applyLoad(const LoadOperation& op);
@@ -498,6 +499,25 @@ private:
     std::map<int, int> tshellSectionElforms_;    // SECID → target ELFORM for *SECTION_TSHELL(elform 숫자 1 · 2 · 3 · 5 · 6 · 7 — G1-2)
     int tet10Elform_;                             // legacy (unused, kept for compat)
 
+    // ★새 절점의 부모(사용자 결정 K23 · 2026-12-14) — convert 네 종류 · elform 올림 · refine · split 이 절점을 지을 때 부모(그 절점이 선 가장 작은 꼴의
+    //   꼭짓점 — 모서리 두 끝 · 면 · 요소)와 지은 op 이름을 적는다. 처리가 끝날 때(noteOpFinished — 단독 op 은 writeOutput) applyNewNodeRefs 가 목록
+    //   절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 를 넓힌다(newnoderefs::expand — 그때 덱의 세트 · 앞 op 이 덧붙인 블록까지 · 뒤 op 이
+    //   지을 세트는 보지 않는다 — 두 걸음과 같다). 예전엔 새 절점이 그 어디에도
+    //   들지 않아(rc 0) 고정 면의 중간절점이 풀리고 덱에 적은 낙하 속도가 새 절점에 없었다(pyKooCAE 운영 시험 목록 K23)
+    std::vector<newnoderefs::Born> born_;
+    std::string bornOp_;                       // 지금 절점을 짓는 op 이름(글의 말머리)
+    // weights — 부모마다 보간 가중(결정 B4 — 부모 안 보간 · parents 와 같은 차례 · 비면 고르게). 겹친 부모(퇴화 요소)는 가중을 더해 하나로
+    void noteBorn(int id, std::vector<int> parents, std::vector<double> weights = {});
+    void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
+    // 절점 참조를 볼 덱 줄 묶음 — 주 덱 · 덧붙인 블록(addedStore 에 줄로 펼쳐 둔다 · 고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
+    std::vector<newnoderefs::Source> refSources(std::vector<std::vector<std::string>>& addedStore) const;
+    // ★새 형상 op 의 경고 한 줄(사용자 결정 A4) — 원천 절점(지우기 전 · 그 op 이 바꾼 자리)이 목록 세트 · IV · SPC 줄에 있었으면 newNodes 개가 들지
+    //   않았다고 말한다. before 는 op 앞에 잰 것(sourceRefs)
+    void warnNewGeometry(const std::string& opName, size_t newNodes, const newnoderefs::SourceRefs& before);
+    // ★고른 면(코너 넷 — 파트 pid 의 겉면)마다 그 면 모서리의 2차 중간절점(사용자 결정 D1 · 12-19) — 같은 실행의 앞 op 이 올린 요소(edgeMidNodeMap_)와
+    //   덱의 2차 카드(20 절점 육면체 · 10 절점 사면체 · 8 · 6 절점 셸) 모두 — 두 걸음과 같다. 27 · 64 절점처럼 모서리 절점이 하나가 아닌 꼴은 넣지 않는다
+    std::vector<std::vector<int>> faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const;
+
     // Refine dedup maps
     std::map<std::tuple<int,int,int,int>, int> faceCenterNodeMap_;  // sorted 4-tuple → nodeId
     std::map<std::pair<std::pair<int,int>, int>, int> edgeThirdNodeMap_;  // (sorted(nA,nB), idx) → nodeId
@@ -517,6 +537,8 @@ private:
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
     // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
     bool applySqueezeImpl(const SqueezeOperation& op, double E, double nu);
+    bool applyOffsetImpl(const OffsetOperation& op, double E, double nu);
+    bool applyReplaceImpl(const ReplaceOperation& op, double E, double nu, const std::string& configDir);
     bool applyIndentImpl(const IndentOperation& op, double E, double nu);
     void rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName);
     bool applyBendImpl(const BendOperation& op, double E, double nu, const std::string& configDir);

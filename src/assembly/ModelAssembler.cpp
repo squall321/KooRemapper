@@ -910,6 +910,9 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
 }
 
 void ModelAssembler::noteOpFinished(const std::string& label) {
+    // ★새 절점의 부모 절점 규칙(K23)은 처리가 끝날 때 — 그때 덱에 있는 세트(앞 op 이 덧붙인 블록까지)만 넓힌다. 뒤 op 이 지을 세트(boundary · rbe 의
+    //   절점 세트)는 보지 않는다 — 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다(사용자 결정 F3-2 · test_chain_more_ops S-8)
+    applyNewNodeRefs();
     for (const auto& ae : addedElements_) addedBy_.emplace(ae.id, label);
     for (const auto& se : addedShellElements_) addedBy_.emplace(se.id, label);
     for (const auto& [eid, n] : tet10Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
@@ -1401,8 +1404,20 @@ bool ModelAssembler::loadRawOnly(const std::string& filename) {
     return true;
 }
 
+// ★새 형상 op — 바꿔 넣은 상세 메시의 절점은 세트 · 절점 줄에 넣지 않고, 바뀐 파트의 절점이 목록 세트 · IV · SPC 에 있었으면 경고 한 줄(결정 A4)
 bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double nu,
                                    const std::string& configDir) {
+    const size_t before = addedNodes_.size();
+    std::vector<std::vector<std::string>> added;
+    const auto ids = getPartNodeIds(op.targetPid);
+    const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
+    if (!applyReplaceImpl(op, E, nu, configDir)) return false;
+    warnNewGeometry("replace", addedNodes_.size() - before, refs);
+    return true;
+}
+
+bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, double nu,
+                                      const std::string& configDir) {
     // Resolve paths relative to config directory
     auto resolvePath = [&](const std::string& path) -> std::string {
         if (path.empty()) return path;
@@ -4609,6 +4624,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     // ★같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 restack 이 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 split 뒤
     //   「Part 1 not found」 rc 1 · hex20 뒤 8 절점으로 다시 쌓아 rc 0 — 두 걸음은 rc 0 · 「20 절점 고차 요소 파트」 rc 1)
     if (chainRefused("restack", {op.targetPid}, CK_ALL, CK_ALL)) return false;
+    bornOp_ = "restack";   // 새 층 경계면 · 셸 층 절점의 부모 — 기둥 두 끝(사용자 결정 A2 · K23 규칙 그대로)
     // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(δ8a M7 · 2026-12-05). 예전엔 원 자리만 읽어 squeeze ·
     // fillet 뒤 restack 이 옛 자리로 기둥 · 층을 지었다(rc 0). 옮긴 절점은 사본(자리만 바꾼)을 돌려준다
     std::unordered_map<int, Node> movedNodes;
@@ -5255,6 +5271,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             int newId = bumpId(maxNodeId_, "절점 번호");
             newCol.nodeIds[p] = newId;
             addedNodes_.push_back({newId, nx, ny, nz});
+            noteBorn(newId, {bottomNodeId, topNodeId}, {1.0 - frac, frac});   // 기둥 두 끝 · 선형 가중(결정 A2 · B4)
         }
     }
 
@@ -5516,6 +5533,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                             double nz = bn->position.z + fracMid * (tn->position.z - bn->position.z);
                             int dupId = bumpId(maxNodeId_, "절점 번호");
                             addedNodes_.push_back({dupId, nx, ny, nz});
+                            noteBorn(dupId, {columns[colIdx].coordAndId[0].second, columns[colIdx].coordAndId[nodesPerColumn - 1].second},
+                                     {1.0 - fracMid, fracMid});   // 셸 층 가운데 면 — 같은 기둥 위(결정 A2 · B4)
                             shellDupMap[colIdx] = dupId;
                             it = shellDupMap.find(colIdx);
                         }
@@ -6512,6 +6531,79 @@ std::string shellThickFormat(const std::array<double, 4>& t, const std::string& 
 }
 }  // namespace
 
+void ModelAssembler::noteBorn(int id, std::vector<int> parents, std::vector<double> weights) {
+    if (weights.size() != parents.size()) weights.assign(parents.size(), 1.0);
+    std::map<int, double> w;   // 부모 → 가중(겹친 부모는 더한다)
+    for (size_t k = 0; k < parents.size(); ++k)
+        if (parents[k] > 0) w[parents[k]] += weights[k];
+    if (id <= 0 || w.empty()) return;
+    newnoderefs::Born b;
+    b.id = id;
+    b.op = bornOp_;
+    double sum = 0.0;
+    for (const auto& [p, x] : w) sum += x;
+    for (const auto& [p, x] : w) { b.parents.push_back(p); b.weights.push_back(sum > 0.0 ? x / sum : 1.0 / static_cast<double>(w.size())); }
+    born_.push_back(std::move(b));
+}
+
+// ★K23 — 새 절점을 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 안 보간 · 결정 B4) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다
+//   (assemble 은 처리가 끝날 때 · 단독 op 은 덱을 쓰기 앞).
+//   *LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · 범위 꼴 세트는 그대로 두고 경고(규칙의 정본은 newnoderefs::expand). 주 덱과 같은 실행의 앞 op 이
+//   덧붙인 블록(addedKeywordBlocks_)을 고치고, 펼치지 않은 인클루드는 읽기만 한다(고칠 수 없는 것은 경고)
+std::vector<newnoderefs::Source> ModelAssembler::refSources(std::vector<std::vector<std::string>>& added) const {
+    added.assign(addedKeywordBlocks_.size(), {});
+    for (size_t k = 0; k < addedKeywordBlocks_.size(); ++k) added[k] = ma_blockLines(addedKeywordBlocks_[k]);
+    std::vector<newnoderefs::Source> src;
+    src.push_back({&rawLines_, true, "주 덱"});
+    for (const auto& a : added) src.push_back({&a, true, "덧붙인 블록"});
+    if (!flattenIncludes_)
+        for (const auto& f : incl_.files) {
+            const size_t sl = f.path.find_last_of("/\\");
+            src.push_back({&f.lines, false, sl == std::string::npos ? f.path : f.path.substr(sl + 1)});
+        }
+    return src;
+}
+
+void ModelAssembler::warnNewGeometry(const std::string& opName, size_t newNodes, const newnoderefs::SourceRefs& before) {
+    const std::string w = newnoderefs::newGeometryWarning(opName, newNodes, before);   // 새 절점이 없거나 원천 참조가 없으면 빈 글
+    if (!w.empty()) infoMessages.push_back(w);
+}
+
+void ModelAssembler::applyNewNodeRefs() {
+    if (born_.empty()) return;
+    std::vector<std::vector<std::string>> added;
+    const auto src = refSources(added);
+    const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; });
+    born_.clear();   // 한 번만(쓰기를 다시 불러도 두 번 넣지 않는다)
+    // 뒤 자리부터 넣어 앞 자리의 번호가 밀리지 않게
+    std::vector<const newnoderefs::Insert*> order;
+    for (const auto& in : res.inserts) order.push_back(&in);
+    std::sort(order.begin(), order.end(), [](const newnoderefs::Insert* a, const newnoderefs::Insert* b) {
+        return a->source != b->source ? a->source < b->source : a->after > b->after;
+    });
+    for (const auto* in : order) {
+        if (in->source > added.size()) continue;   // 고칠 수 있는 묶음(주 덱 · 덧붙인 블록)만 — 인클루드에는 넣지 않는다
+        std::vector<std::string>& L = in->source == 0 ? rawLines_ : added[in->source - 1];
+        if (in->after >= L.size()) continue;
+        L.insert(L.begin() + static_cast<std::ptrdiff_t>(in->after + 1), in->lines.begin(), in->lines.end());
+    }
+    for (size_t k = 0; k < added.size(); ++k) {
+        bool touched = false;
+        for (const auto& in : res.inserts) touched = touched || in.source == k + 1;
+        if (!touched) continue;
+        std::string b;
+        for (const auto& l : added[k]) b += l + "\n";
+        addedKeywordBlocks_[k] = b;
+    }
+    // 주 덱에 그 카드 블록이 없으면 새 블록(결정 B2 — 부모의 절점 줄이 인클루드에만 있을 때) — *END 앞에 덧붙인다
+    for (const auto& nb : res.newBlocks) {
+        std::string b = nb.keyword + "\n";
+        for (const auto& l : nb.lines) b += l + "\n";
+        addedKeywordBlocks_.push_back(b);
+    }
+    for (const auto& m : res.messages) infoMessages.push_back(m);
+}
+
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::string outputFile = outputPrefix + ".k";
     std::string dynainFile = outputPrefix + ".dynain";
@@ -6551,6 +6643,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             return false;
         }
     }
+
+    // ★새 절점의 부모 절점 규칙(사용자 결정 K23 · 2026-12-14) — 단독 op(convert · refine · elform)은 쓰기 앞에 여기서 한 번(assemble 은 처리마다
+    //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
+    applyNewNodeRefs();
 
     // Get dynain basename for *INCLUDE
     std::string dynainBasename = dynainFile;
@@ -8689,6 +8785,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
     // 글의 처리 이름 — elform 의 올림이면 elform, 아니면 convert 종류(hex20 · quad8 · tria6 · tet10)
     const std::string convertWho = convertOpName_ == "convert" && !op.convertType.empty() ? op.convertType : convertOpName_;
+    bornOp_ = convertWho;   // 새 중간절점의 부모 기록(K23)의 op 이름
     // 앞 op 이 1차로 내린 요소(k 꼴 · want 파트 — 비면 모든 파트)가 있으면 errorMessage_ · true
     auto orderRefused = [&](unsigned k, const std::set<int>& want) {
         for (int eid : downgradeElementIds_) {
@@ -8742,6 +8839,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             (posA.y + posB.y) * 0.5,
             (posA.z + posB.z) * 0.5});
         edgeMidNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB}, {0.5, 0.5});   // 부모 — 모서리 두 끝(K23)
         return newId;
     };
     size_t midNodesBefore = edgeMidNodeMap_.size();
@@ -9227,6 +9325,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         errorMessage_ = "Refine ratio must be 2 or 3, got " + std::to_string(op.ratio);
         return false;
     }
+    bornOp_ = "refine";   // 새 절점의 부모 기록(K23) — 모서리 두 끝 · 면 꼭짓점 · 요소 꼭짓점
 
     // 절점의 지금 자리 — 앞 op 이 옮긴 주 덱 절점(modifiedNodePositions_)까지(curNodePos · δ8a M7). 예전엔 주 덱 원 자리만 읽어
     // fillet · squeeze 뒤 refine 이 새 절점을 옛 자리에 지었다(rc 0)
@@ -9242,6 +9341,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         const Vector3D pB = P(nB);
         addedNodes_.push_back({newId, (pA.x+pB.x)*0.5, (pA.y+pB.y)*0.5, (pA.z+pB.z)*0.5});
         edgeMidNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB}, {0.5, 0.5});
         return newId;
     };
 
@@ -9260,6 +9360,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         addedNodes_.push_back({newId,
             pA.x + t*(pB.x-pA.x), pA.y + t*(pB.y-pA.y), pA.z + t*(pB.z-pA.z)});
         edgeThirdNodeMap_[key] = newId;
+        noteBorn(newId, {nA, nB}, {1.0 - t, t});   // 1/3 · 2/3 자리 — 선형 가중(결정 B4)
         return newId;
     };
 
@@ -9279,13 +9380,15 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             (p1.x+p2.x+p3.x+p4.x)*0.25, (p1.y+p2.y+p3.y+p4.y)*0.25,
             (p1.z+p2.z+p3.z+p4.z)*0.25});
         faceCenterNodeMap_[key] = newId;
+        noteBorn(newId, {n1, n2, n3, n4}, {0.25, 0.25, 0.25, 0.25});   // 부모 — 그 면의 꼭짓점
         return newId;
     };
 
-    // Helper: create a unique node (no dedup needed - body centers, face interiors)
-    auto createNode = [&](double x, double y, double z) -> int {
+    // Helper: create a unique node (no dedup needed - body centers, face interiors) — parents 는 그 절점이 선 면 · 요소의 꼭짓점(K23)
+    auto createNode = [&](double x, double y, double z, std::vector<int> parents, std::vector<double> weights) -> int {
         int newId = bumpId(maxNodeId_, "절점 번호");
         addedNodes_.push_back({newId, x, y, z});
+        noteBorn(newId, std::move(parents), std::move(weights));
         return newId;
     };
 
@@ -9447,7 +9550,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto p0 = pos(n[0]), p1 = pos(n[1]), p2 = pos(n[2]), p3 = pos(n[3]);
             int c = createNode((p0.x+p1.x+p2.x+p3.x)*0.25,
                                (p0.y+p1.y+p2.y+p3.y)*0.25,
-                               (p0.z+p1.z+p2.z+p3.z)*0.25);
+                               (p0.z+p1.z+p2.z+p3.z)*0.25, {n[0], n[1], n[2], n[3]}, {0.25, 0.25, 0.25, 0.25});
 
             addQuad(pid, n[0], m01, c, m30);
             addQuad(pid, m01, n[1], m12, c);
@@ -9538,7 +9641,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int bc = createNode(
                 (p0.x+p1.x+p2.x+p3.x+p4.x+p5.x+p6.x+p7.x)*0.125,
                 (p0.y+p1.y+p2.y+p3.y+p4.y+p5.y+p6.y+p7.y)*0.125,
-                (p0.z+p1.z+p2.z+p3.z+p4.z+p5.z+p6.z+p7.z)*0.125);
+                (p0.z+p1.z+p2.z+p3.z+p4.z+p5.z+p6.z+p7.z)*0.125, {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]},
+                std::vector<double>(8, 0.125));
 
             // 8 sub-hexes (one per corner)
             addHex(pid, n[0], e01,  fb,  e30,  e04,  fjm,  bc,  fim);
@@ -9584,10 +9688,12 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto v10 = bilinear(2.0/3, 1.0/3);
             auto v01 = bilinear(1.0/3, 2.0/3);
             auto v11 = bilinear(2.0/3, 2.0/3);
-            int i00 = createNode(v00.x, v00.y, v00.z);
-            int i10 = createNode(v10.x, v10.y, v10.z);
-            int i01 = createNode(v01.x, v01.y, v01.z);
-            int i11 = createNode(v11.x, v11.y, v11.z);
+            // 쌍선형 가중(결정 B4) — (1-s)(1-t) · s(1-t) · st · (1-s)t
+            auto bw = [](double s_, double t_) { return std::vector<double>{(1-s_)*(1-t_), s_*(1-t_), s_*t_, (1-s_)*t_}; };
+            int i00 = createNode(v00.x, v00.y, v00.z, {n[0], n[1], n[2], n[3]}, bw(1.0/3, 1.0/3));
+            int i10 = createNode(v10.x, v10.y, v10.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 1.0/3));
+            int i01 = createNode(v01.x, v01.y, v01.z, {n[0], n[1], n[2], n[3]}, bw(1.0/3, 2.0/3));
+            int i11 = createNode(v11.x, v11.y, v11.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 2.0/3));
 
             // 9 sub-quads (3×3 grid, row-major bottom→top)
             addQuad(pid, n[0],  t01a, i00,  t30a);
@@ -9622,7 +9728,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             auto p0=pos(n[0]), p1=pos(n[1]), p2=pos(n[2]);
             int ctr = createNode((p0.x+p1.x+p2.x)/3.0,
                                  (p0.y+p1.y+p2.y)/3.0,
-                                 (p0.z+p1.z+p2.z)/3.0);
+                                 (p0.z+p1.z+p2.z)/3.0, {n[0], n[1], n[2]}, {1.0/3, 1.0/3, 1.0/3});
 
             // 3 corner tris
             addTri(pid, n[0],  t01a, t20b);
@@ -9692,7 +9798,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             double x = (1-sp)*(1-tp)*p0.x + sp*(1-tp)*p1.x + sp*tp*p2.x + (1-sp)*tp*p3.x;
             double y = (1-sp)*(1-tp)*p0.y + sp*(1-tp)*p1.y + sp*tp*p2.y + (1-sp)*tp*p3.y;
             double z = (1-sp)*(1-tp)*p0.z + sp*(1-tp)*p1.z + sp*tp*p2.z + (1-sp)*tp*p3.z;
-            int newId = createNode(x, y, z);
+            int newId = createNode(x, y, z, {canonical[0], canonical[1], canonical[2], canonical[3]},
+                                   {(1-sp)*(1-tp), sp*(1-tp), sp*tp, (1-sp)*tp});   // 쌍선형 가중(결정 B4)
             faceInteriorMap[fullKey] = newId;
             return newId;
         };
@@ -9786,7 +9893,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
                         else {
                             // Body interior (unique, no dedup)
                             auto v = trilinear(thirds[gi], thirds[gj], thirds[gk]);
-                            grid[gi][gj][gk] = createNode(v.x, v.y, v.z);
+                            const double r_ = thirds[gi], s_ = thirds[gj], u_ = thirds[gk];   // 삼선형 가중(결정 B4 · trilinear 와 같은 차례)
+                            grid[gi][gj][gk] = createNode(v.x, v.y, v.z, {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]},
+                                {(1-r_)*(1-s_)*(1-u_), r_*(1-s_)*(1-u_), r_*s_*(1-u_), (1-r_)*s_*(1-u_),
+                                 (1-r_)*(1-s_)*u_,     r_*(1-s_)*u_,     r_*s_*u_,     (1-r_)*s_*u_});
                         }
                     }
                 }
@@ -10239,6 +10349,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
+    bornOp_ = "disconnect " + op.mode;   // 사본의 부모 — 원 절점 하나(사용자 결정 A1)
     // ★czm · mefem 은 같은 실행의 앞 op 이 차수를 바꾼 솔리드를 1차로 본다 — rc 1(사용자 결정 F2-2 · 2026-12-05 · 예전엔 hex20 → czm 이 1차 면으로
     //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
     //   앞 op 이 올린 셸은 아래 2차 셸 거절(δ8a M10)이 나눠야 할 때만 멈춘다 — 두 걸음과 같다(나누지 않는 셸은 그대로)
@@ -10393,12 +10504,10 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     struct FaceEntry { int elemId; int faceIdx; };
     std::map<FaceKey, std::vector<FaceEntry>> faceToElements;
 
-    auto makeFaceKey = [](const std::array<int, 4>& faceNodes) -> FaceKey {
-        FaceKey key = faceNodes;
-        std::sort(key.begin(), key.end());
-        return key;
-    };
-
+    // ★면 열쇠는 정본 `topo::faceKey`(겹친 꼭짓점을 걷은 꼴 — 삼각 면은 세 꼭짓점 · 남는 칸 0) 하나다(2026-12-19 · 사용자 결정 F1 (나)). 예전엔
+    //   사면체 길이 「가장 큰 번호를 넷째 칸에 겹친다」 로, 육면체 길(쐐기 · 축퇴 육면체)이 정렬만으로 지어 쐐기의 겹친 꼭짓점이 가장 큰 번호가
+    //   아니면 사면체와 맞닿은 삼각 면을 못 찾았다(쐐기 `2 3 1 1 7 8 6 6` + 사면체 czm — 「no inter-part faces found」 rc 1). 열쇠의 0 칸은
+    //   절점이 아니다(사이 절점을 모을 때 뺀다)
     for (int eid : targetElems) {
         const auto& ed = activeElems.at(eid);
         if (ed.isTet) {
@@ -10408,12 +10517,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             const auto& TF = topo::facesOf(ElementType::TET4);
             for (int f = 0; f < static_cast<int>(TF.size()); ++f) {
                 const int* v = TF[f].v;
-                // ★세 절점을 먼저 가지런히 놓고 **가장 큰 것**을 넷째 칸에 겹친다(2026-12-04) — 예전엔 면 표의 셋째 절점을 겹친 뒤
-                //   가지런히 놓아, 같은 면도 두 사면체가 셋째로 둔 절점이 다르면 열쇠가 달랐다({2,3,4,4} · {2,3,3,4}) — 붙은 사면체 면을
-                //   못 찾아 「no inter-part faces found」 였다(10 절점 사면체 시험에서 봄 · 4 절점도 같다)
-                std::array<int, 3> tri = {ed.nodeIds[v[0]], ed.nodeIds[v[1]], ed.nodeIds[v[2]]};
-                std::sort(tri.begin(), tri.end());
-                FaceKey key = {tri[0], tri[1], tri[2], tri[2]};
+                // 세 꼭짓점의 정본 열쇠(2026-12-04 — 면 표의 셋째 절점을 겹친 뒤 정렬하던 열쇠가 같은 면을 둘로 봤다 · 12-19 정본으로)
+                const FaceKey key = topo::faceKey({ed.nodeIds[v[0]], ed.nodeIds[v[1]], ed.nodeIds[v[2]], ed.nodeIds[v[2]]});
                 faceToElements[key].push_back({eid, f});
             }
         } else {
@@ -10422,7 +10527,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 auto faceNodes = getHexFaceNodes(ed.nodeIds, f);
                 // Skip degenerate faces (PENTA6 face 3: n2,n2,n6,n6)
                 if (faceNodes[0] == faceNodes[1] && faceNodes[2] == faceNodes[3]) continue;
-                FaceKey key = makeFaceKey(faceNodes);
+                const FaceKey key = topo::faceKey(faceNodes);
+                if (key[2] == 0) continue;   // 꼭짓점이 둘 이하 — 면이 아니라 선이다(쐐기 `[c,f,f,c]` 꼴)
                 faceToElements[key].push_back({eid, f});
             }
         }
@@ -10541,6 +10647,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                     getNodeXYZ(origId, x, y, z);
                     nid = bumpId(maxNodeId_, "절점 번호");
                     addedNodes_.push_back({nid, x, y, z});
+                    noteBorn(nid, {origId}, {1.0});   // 사본 — 원 절점의 세트 · IV · SPC 를 받는다(결정 A1)
                     newNodeCount++;
                 }
                 local[origId] = nid;
@@ -10736,7 +10843,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         // Collect all interface node IDs
         std::set<int> interfaceNodeIds;
         for (const auto& sf : interPartFaces)
-            for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
+            for (int nid : sf.faceKey) if (nid > 0) interfaceNodeIds.insert(nid);   // 정본 열쇠의 0 칸은 절점이 아니다
         for (const auto& sf : shellInterPartFaces)
             for (int nid : sf.faceKey) interfaceNodeIds.insert(nid);
         // 2차 솔리드의 붙은 면 — 그 면의 중간절점도 사이 절점이다(코너와 같이 PID 마다 나눈다)
@@ -10810,6 +10917,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                     getNodeXYZ(nid, x, y, z);
                     int newId = bumpId(maxNodeId_, "절점 번호");
                     addedNodes_.push_back({newId, x, y, z});
+                    noteBorn(newId, {nid}, {1.0});   // 사본 — 원 절점의 세트 · IV · SPC 를 받는다(결정 A1)
                     nodePartRemap[{nid, pid}] = newId;
                     dupNodeCount++;
                 }
@@ -11400,8 +11508,7 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         for (int fi : e.getValidFaceIndices()) {
             auto fn = e.getFaceNodeIds(fi);
             FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
-            std::sort(fn.begin(), fn.end());
-            FaceKey key{fn[0], fn[1], fn[2], fn[3]};
+            const FaceKey key = topo::faceKey(fn);   // 겹친 꼭짓점을 걷은 열쇠(맞닿은 삼각 면 — 12-19)
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, orig, ezc, e.partId};
             else ++it->second.count;
@@ -13067,7 +13174,18 @@ Vector3D ModelAssembler::getNodePosition(int nid) const {
 
 // ========== OFFSET OPERATION ==========
 
+// ★새 형상 op — 돋은 층의 절점은 세트 · 절점 줄에 넣지 않고, 원천 파트의 절점이 목록 세트 · IV · SPC 에 있었으면 경고 한 줄(사용자 결정 A4 · 12-19)
 bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu) {
+    const size_t before = addedNodes_.size();
+    std::vector<std::vector<std::string>> added;
+    const auto ids = getPartNodeIds(op.sourcePid);
+    const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
+    if (!applyOffsetImpl(op, E, nu)) return false;
+    warnNewGeometry("offset", addedNodes_.size() - before, refs);
+    return true;
+}
+
+bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.sourcePid}, "offset")) return false;
     // ★같은 실행의 앞 op 이 더한 솔리드 · 차수를 바꾼 요소는 offset 이 원천으로 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔
@@ -13763,11 +13881,7 @@ void ModelAssembler::offsetMakeSecondOrder(const std::vector<AddedElement>& made
 //   삼각형 면이 네 칸 가운데 한 절점을 두 번 쓰는데, 어느 절점이 겹치는지가 요소마다 달라 정렬만 한 열쇠는 두 요소가 나눠 가진 안쪽
 //   면을 서로 다른 면으로 봤다 — 안쪽 면이 바깥면으로 세어져 돌출됐다(사면체 둘: 맞닿은 면을 +z 로 밀어 rc 0)
 static std::array<int, 4> offsetFaceKey(std::array<int, 4> f) {
-    std::sort(f.begin(), f.end());
-    const auto end = std::unique(f.begin(), f.end());
-    std::array<int, 4> k = {0, 0, 0, 0};
-    std::copy(f.begin(), end, k.begin());
-    return k;
+    return topo::faceKey(f);   // 정본(Element.h)으로 모음 — 겉면 뽑기들이 같은 열쇠를 쓴다(12-19)
 }
 
 void ModelAssembler::extractSourceSurface(int sourcePid,
@@ -15225,7 +15339,7 @@ bool ModelAssembler::applyMultiMaterialOffset(const OffsetOperation& op, double 
 
         // Apply single-layer offset — 둘째 층부터는 첫 층이 정한 방향을 물려받는다(applyOffset 의 inheritOffsetDir_)
         inheritOffsetDir_ = (layerIdx > 0);
-        bool success = applyOffset(layerOp, E, nu);
+        bool success = applyOffsetImpl(layerOp, E, nu);   // 층마다 경고하지 않는다 — 감싼 applyOffset 이 한 번(A4)
         inheritOffsetDir_ = false;
         if (!success) {
             return false;
@@ -17669,8 +17783,10 @@ static std::vector<std::array<int,4>> ld_extractSurface(
         for (int fi : elem.getValidFaceIndices()) {
             auto fn = elem.getFaceNodeIds(fi);
             std::array<int,4> winding = {fn[0], fn[1], fn[2], fn[3]};
-            std::array<int,4> key = winding;
-            std::sort(key.begin(), key.end());
+            // ★열쇠는 겹친 꼭짓점을 걷은 꼴(삼각 면은 세 꼭짓점 · topo::faceKey — 2026-12-19 사용자 결정 「계속 모두 고친다」). 삼각 면은
+            //   `[a,b,c,c]` 로 오는데 어느 꼭짓점이 겹치는지가 요소마다 달라, 정렬만 한 열쇠는 맞닿은 두 사면체(· 쐐기)의 같은 면을 다른 면으로
+            //   봤다 — 안쪽 면이 겉면으로 세어져 boundary · load · contact · rbe 가 그 면을 골랐다(두 사면체 덱 -z 45° 에 안쪽 면 1-2-3 · rc 0)
+            const std::array<int,4> key = topo::faceKey(winding);
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, winding};
             else it->second.first++;
@@ -19148,6 +19264,57 @@ static std::string bc_generateSpcSet(int nsid, const int dof[6]) {
 } // anonymous namespace
 
 // ── applyBoundary() main ────────────────────────────────────────
+std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const {
+    std::vector<std::vector<int>> out(faces.size());
+    // 면(겹친 꼭짓점을 걷은 열쇠) → 그 면을 가진 요소 — ld_extractSurface 와 같은 걸음(겉면은 요소 하나에만 있다)
+    std::map<std::array<int, 4>, int> faceElem;
+    for (const auto& [eid, elem] : baseMesh_.getElements()) {
+        if (elem.partId != pid) continue;
+        for (int fi : elem.getValidFaceIndices()) faceElem.emplace(topo::faceKey(elem.getFaceNodeIds(fi)), eid);   // ld_extractSurface 와 같은 열쇠
+    }
+    static const int H20[12][2] = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+    static const int T10[6][2] = {{0,1},{1,2},{2,0},{0,3},{1,3},{2,3}};
+    auto mm = [](int x, int y) { return std::pair<int, int>(std::min(x, y), std::max(x, y)); };
+    auto midOf = [&](int eid, int a, int b) -> int {
+        const std::pair<int, int> key = mm(a, b);
+        if (hex20Elements_.count(eid) || tet10Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid)) {
+            auto it = edgeMidNodeMap_.find(key);   // 같은 실행의 앞 op 이 올린 요소 — 그 op 이 이 표로 중간절점을 지었다
+            return it == edgeMidNodeMap_.end() ? 0 : it->second;
+        }
+        if (const auto* all = baseMesh_.allNodesOf(eid)) {   // 덱의 2차 솔리드 카드(덱 차례 — N9 … 은 모서리 표 차례)
+            const auto& v = *all;
+            if (v.size() == 20) {
+                for (int k = 0; k < 12; ++k)
+                    if (mm(v[static_cast<size_t>(H20[k][0])], v[static_cast<size_t>(H20[k][1])]) == key) return v[static_cast<size_t>(8 + k)];
+            } else if (v.size() == 10) {
+                for (int k = 0; k < 6; ++k)
+                    if (mm(v[static_cast<size_t>(T10[k][0])], v[static_cast<size_t>(T10[k][1])]) == key) return v[static_cast<size_t>(4 + k)];
+            }
+            return 0;   // 27 · 64 절점 — 모서리 절점이 하나가 아니다
+        }
+        auto sm = baseMesh_.shellMidNodes.find(eid);   // 덱의 2차 셸(N5-N8 — 삼각은 m12 m23 m31 m31)
+        if (sm != baseMesh_.shellMidNodes.end()) {
+            const auto& c = baseMesh_.getElements().at(eid).nodeIds;
+            const bool tri = c[3] == c[2] || c[3] == 0;
+            const int nc = tri ? 3 : 4;
+            for (int k = 0; k < nc; ++k)
+                if (mm(c[static_cast<size_t>(k)], c[static_cast<size_t>((k + 1) % nc)]) == key) return sm->second[static_cast<size_t>(k)];
+        }
+        return 0;
+    };
+    for (size_t i = 0; i < faces.size(); ++i) {
+        auto fe = faceElem.find(topo::faceKey(faces[i]));
+        if (fe == faceElem.end()) continue;
+        std::vector<int> corners;
+        for (int n : faces[i]) if (n > 0 && std::find(corners.begin(), corners.end(), n) == corners.end()) corners.push_back(n);
+        for (size_t k = 0; k < corners.size() && corners.size() >= 2; ++k) {
+            const int m = midOf(fe->second, corners[k], corners[(k + 1) % corners.size()]);
+            if (m > 0 && std::find(out[i].begin(), out[i].end(), m) == out[i].end()) out[i].push_back(m);
+        }
+    }
+    return out;
+}
+
 bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     {
@@ -19207,6 +19374,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
 
         std::vector<int> nodeIds;
         int usedSetId = 0;
+        int midAdded = 0;   // 넣은 2차 중간절점(D1)
 
         if (bc.select == "set") {
             if (bc.setId <= 0) {
@@ -19241,6 +19409,12 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
                 std::cout << "[boundary] WARNING: No nodes collected for PID=" << pid << ", skipping\n";
                 continue;
             }
+            // ★고른 면의 2차 중간절점도 SPC 세트에(사용자 결정 D1 · 12-19 — 예전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다 · rc 0)
+            {
+                std::set<int> all(nodeIds.begin(), nodeIds.end());
+                for (const auto& mids : faceMidNodes(pid, selectedFaces)) for (int m : mids) if (all.insert(m).second) ++midAdded;
+                nodeIds.assign(all.begin(), all.end());
+            }
 
             // Generate SET_NODE
             usedSetId = bumpId(setCursor, "세트 번호");
@@ -19258,7 +19432,9 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
 
         int nodeCount = bc.select == "set" ? 0 : (int)nodeIds.size();
         std::cout << "[boundary] PID=" << pid << " dof=" << bc.dof
-                  << " select=" << bc.select << " nodes=" << nodeCount << "\n";
+                  << " select=" << bc.select << " nodes=" << nodeCount;
+        if (midAdded > 0) std::cout << " (2차 중간절점 " << midAdded << " 포함)";
+        std::cout << "\n";
     }
 
     // 주 덱의 첫 *END 앞에 한 번(없으면 끝에)
@@ -19476,6 +19652,17 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
             selectedFaceInfos = ld_buildFaceInfo(allFaces, baseMesh_);
         }
 
+        // ★2차 면의 중간절점(사용자 결정 D1) — rbe2(CNRB) 세트에 넣고 rbe3 은 그대로 두고 경고(독립 절점의 가중이 바뀐다). 주 절점 자리는 코너로 셈한다
+        const auto faceMids = faceMidNodes(pid, selectedFaces);
+        size_t midCount = 0;
+        {
+            std::set<int> u;
+            for (const auto& v : faceMids) u.insert(v.begin(), v.end());
+            midCount = u.size();
+        }
+        if (rc.type == "rbe3" && midCount > 0)
+            infoMessages.push_back("  [WARN] rbe: rbe3(PID " + std::to_string(pid) + ")의 독립 절점에 고른 면의 2차 중간절점 " + std::to_string(midCount) +
+                                   " 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다 · 사용자 결정 D1)");
         if (rc.mode == "spider") {
             // ── Spider mode: one centroid → one constraint ──
             auto nodeIds = bc_collectNodes(selectedFaces);
@@ -19509,6 +19696,12 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
                 std::vector<int> allNodes;
                 allNodes.push_back(centroidNid);
                 allNodes.insert(allNodes.end(), nodeIds.begin(), nodeIds.end());
+                {   // 2차 면의 중간절점(D1)
+                    std::set<int> have(nodeIds.begin(), nodeIds.end());
+                    std::set<int> mids;
+                    for (const auto& v : faceMids) for (int m : v) if (!have.count(m)) mids.insert(m);
+                    allNodes.insert(allNodes.end(), mids.begin(), mids.end());
+                }
                 int setId = bumpId(setCursor, "세트 번호");
                 std::string setTitle = "RBE2_PID" + std::to_string(pid) + "_spider";
                 insertBlocks.push_back(bc_generateSetNode(setId, allNodes, setTitle));
@@ -19548,6 +19741,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
                     std::vector<int> allNodes;
                     allNodes.push_back(centroidNid);
                     allNodes.insert(allNodes.end(), cornerNodes.begin(), cornerNodes.end());
+                    allNodes.insert(allNodes.end(), faceMids[static_cast<size_t>(fi)].begin(), faceMids[static_cast<size_t>(fi)].end());   // 그 면의 2차 중간절점(D1)
                     int setId = bumpId(setCursor, "세트 번호");
                     std::string setTitle = "RBE2_PID" + std::to_string(pid)
                                          + "_face" + std::to_string(fi);
@@ -21938,6 +22132,24 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
         byPid[addedElements_[it->second].pid].push_back(it->second);
     }
     if (byPid.empty()) return true;
+    {   // ★변환 옵션 부모의 절점이 목록 세트 · SPC 에 있으면 경고 한 줄(사용자 결정 A5) — LS-DYNA 는 `_TET4TOTET10` 의 중간절점을 세트에 넣지 않는다
+        //   (Vol_I *ELEMENT_SOLID Remark 1 — `_H8TOH20` 의 중간절점 · 면 절점은 넣는다). 덱에 새 절점은 없다
+        std::set<int> parents;
+        std::vector<int> nodes;
+        for (const auto& [orig, kids] : byPid)
+            for (size_t i : kids) {
+                const auto& ae = addedElements_[i];
+                if (auto pv = addedVariantFrom_.find(ae.id); pv != addedVariantFrom_.end()) parents.insert(pv->second);
+                for (int n : ae.nodeIds) if (n > 0) nodes.push_back(n);
+            }
+        std::vector<std::vector<std::string>> added;
+        auto r = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), nodes);
+        r.ivNodes = 0;   // 문장 — 「목록 세트 · SPC」
+        if (r.any())
+            infoMessages.push_back("  [WARN] fillet: 변환 옵션 부모(_H8TOH*) " + std::to_string(parents.size()) + " 개를 _TET4TOTET10 사면체로 나눴다 — 그 부모의 "
+                                   "절점이 " + newnoderefs::describe(r, false) + "에 있다 — LS-DYNA 가 읽을 때 지을 사면체 중간절점은 세트에 들지 않는다"
+                                   "(Vol_I *ELEMENT_SOLID Remark 1 · 사용자 결정 A5)");
+    }
     std::map<int, int> madeNow;   // 이번에 지은 새 파트(원 PID → 새 PID) — 원 PID 를 가리키는 카드에 새 PID 를 더한다(G5)
     std::vector<std::vector<std::string>> addedLines;   // 앞 op 이 넣은 블록(줄로)
     for (const auto& blk : addedKeywordBlocks_) {
@@ -22783,6 +22995,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         errorMessage_ = "split: divisions must be >= 2";
         return false;
     }
+    bornOp_ = "split";   // 새 절점의 부모 기록(K23) — 아랫면 · 윗면 절점을 잇는 모서리 두 끝
 
     // ── 1. Collect target elements ──────────────────────────
     struct ElemInfo {
@@ -22963,6 +23176,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         int nid = bumpId(maxNodeId_, "절점 번호");
         addedNodes_.push_back({nid, mx, my, mz});
         midNodeMap[key] = nid;
+        noteBorn(nid, {nBot, nTop}, {1.0 - t, t});   // 모서리 위 layer/N 자리 — 선형 가중(결정 B4)
         return nid;
     };
 

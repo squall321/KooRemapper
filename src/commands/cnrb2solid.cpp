@@ -6,6 +6,7 @@
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 덱이 선언한 칸 폭을 따른다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘까지 센 최대값 · 못 본 자리 경고
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "commands/contact_helpers.h"   // ct_findMaxContactId — 단독 contact 와 같은 CID 스캐너
 #include "cnrb2solid.h"
 #include "kw_util.h"
@@ -999,6 +1000,28 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     }
 
     if (converted == 0) return 0;
+
+    // ★새 형상(볼트 원통)의 절점은 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면
+    //   경고 한 줄(사용자 결정 A4 · 12-19) — 바꾼 CNRB 자신의 NSID 는 원천의 정의라 세지 않는다
+    {
+        std::vector<int> src;
+        std::set<int> ownSets;
+        size_t newNodes = 0;
+        for (const auto& cnrb : cnrbs) {
+            if (!targetSet.empty() && targetSet.find(cnrb.pid) == targetSet.end()) continue;
+            ownSets.insert(cnrb.nsid);
+            if (auto it = nodeSets.find(cnrb.nsid); it != nodeSets.end()) src.insert(src.end(), it->second.begin(), it->second.end());
+        }
+        bool inNode = false;
+        for (const auto& l : insertLines) {   // 새 *NODE 줄 수
+            if (!l.empty() && l[0] == '*') { inNode = l.rfind("*NODE", 0) == 0; continue; }
+            if (inNode && !l.empty() && l[0] != '$') ++newNodes;
+        }
+        auto r = KooRemapper::newnoderefs::sourceRefs({{&live, true, "deck"}}, cs_fieldWidth, src);
+        for (int s : ownSets) r.sets.erase(s);
+        const std::string w = KooRemapper::newnoderefs::newGeometryWarning("cnrb2solid", newNodes, r);
+        if (!w.empty()) console.println(w);
+    }
 
     // --- Remove CNRB blocks (mark removed lines) ---
     std::vector<bool> rm(lines.size(), false);

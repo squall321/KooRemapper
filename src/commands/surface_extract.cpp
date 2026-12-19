@@ -296,8 +296,8 @@ int runExtractSurface(const std::string& solidFile,
         for (int fi : elem.getValidFaceIndices()) {
             auto fn = elem.getFaceNodeIds(fi);
             FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
-            std::sort(fn.begin(), fn.end());
-            FaceKey key{fn[0], fn[1], fn[2], fn[3]};
+            // 열쇠는 겹친 꼭짓점을 걷은 꼴(topo::faceKey · 12-19) — 정렬만 하면 맞닿은 두 사면체 · 쐐기의 삼각 면이 다른 면이 돼 안쪽 면이 겉면으로 나왔다
+            const FaceKey key = topo::faceKey(fn);
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, orig, ezc, elem.partId};
             else ++it->second.count;

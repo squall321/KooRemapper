@@ -9,6 +9,7 @@
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "remesh/PatchExtractor.h"
 #include "remesh/RemeshOrchestrator.h"
 #include "remesh/LocalImproveRemesher.h"
@@ -467,6 +468,13 @@ int runTetRemesh(const std::string& configPath,
     console.info("Backend: " + std::string(backend->name()) +
                  (fallback ? std::string("  fallback=") + fallback->name() : ""));
 
+    // ★새 형상 경고(사용자 결정 A4 · 12-19) — tetgen 이 지은 새 절점(산출은 메시만 — 원본 카드를 옮겨 붙일 때)의 원천은 대상 파트의 절점이다
+    std::vector<int> a4Src;
+    if (cfg.backend == "tetgen") {
+        const std::set<int> tp(cfg.targetPids.begin(), cfg.targetPids.end());
+        for (const auto& [eid, e] : mesh.getElements())
+            if (tp.empty() || tp.count(e.partId)) mesh.forEachElementNode(e, [&](int n) { a4Src.push_back(n); });
+    }
     RemeshOrchestrator orch(pc, backend, fallback);
     // 인클루드에 이미 있는 번호 위로 낸다 · 스칼라 절점(`*NODE_SCALAR` — 리더가 담지 않는다)의 번호 위로도(셋째 묶음)
     orch.setIdFloor(std::max(inclMax.node, KooRemapper::scalarNodeMaxIdFile(cfg.model)), inclMax.elem);
@@ -648,6 +656,23 @@ int runTetRemesh(const std::string& configPath,
                             (solid ? "(메시에 없어 사면체로 다시 나누지도 않았다)" : "(원본 덱에서 옮겨 붙인다)"));
         }
         console.success("Output written");
+        // 새 절점 가운데 나눔 절점(LocalImprove — 부모가 모서리 두 끝)은 A3-2, 그 밖(TetGen 의 새 형상 절점)은 A4. 원본 카드는 리더가 읽은 덱(펼쳤으면
+        //   펼친 덱 — H3 와 같다)에서 센다
+        const size_t splitMade = summary.splitNodes.size();
+        const size_t shapeMade = (size_t)summary.nodesAdded > splitMade ? (size_t)summary.nodesAdded - splitMade : 0;
+        if (!a4Src.empty() && shapeMade > 0) {
+            const std::string w = KooRemapper::newnoderefs::newGeometryWarning("tetremesh tetgen", shapeMade,
+                                                                               KooRemapper::newnoderefs::sourceRefsFile(cfg.model, a4Src));
+            if (!w.empty()) console.println(w);
+        }
+        // ★나눔 절점(사용자 결정 A3-2 · 12-19) — 산출은 메시만이라 부모 절점 규칙(K23)으로 셈만 해 원본 카드에 더할 것을 H3 와 같은 꼴로 말한다
+        if (splitMade > 0) {
+            std::vector<KooRemapper::newnoderefs::Born> born;
+            born.reserve(splitMade);
+            for (const auto& sn : summary.splitNodes) born.push_back({sn[0], {sn[1], sn[2]}, "tetremesh localimprove", {0.5, 0.5}});
+            for (const auto& l : KooRemapper::newnoderefs::pendingWarnings(cfg.model, born, [&](int id) { return mesh.getNode(id) != nullptr; }))
+                console.warning(l);
+        }
     }
 
     timer.stop();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <utility>
@@ -116,6 +117,17 @@ inline const std::vector<std::pair<int, int>>& edgesOf(ElementType t) {
         case ElementType::UNKNOWN: return none;
     }
     return hex;
+}
+
+// ★면 열쇠 정본 — 절점 번호를 줄 세우고 겹친 번호는 하나로(남는 칸은 0 · 삼각 면은 세 꼭짓점). `getFaceNodeIds` 는 삼각 면을 `[a,b,c,c]` 로
+//   주는데 어느 꼭짓점이 겹치는지가 요소마다 달라, 정렬만 한 열쇠는 맞닿은 두 사면체(· 쐐기)의 같은 면을 다른 면으로 봤다 — 겉면(한 번만 나온
+//   면)을 셀 때 안쪽 면이 겉면으로 세어졌다(offset 2026-12-04 D13 · 겉면 뽑기 넷 2026-12-19 사용자 결정 「계속 모두 고친다」)
+inline std::array<int, 4> faceKey(std::array<int, 4> f) {
+    std::sort(f.begin(), f.end());
+    const auto end = std::unique(f.begin(), f.end());
+    std::array<int, 4> k = {0, 0, 0, 0};
+    std::copy(f.begin(), end, k.begin());
+    return k;
 }
 
 }  // namespace topo

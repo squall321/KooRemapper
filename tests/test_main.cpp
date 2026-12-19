@@ -34,6 +34,8 @@
 #include "test_GridIndexer.cpp"
 // 사면체 산출이 패치를 그대로 채우는지 재는 공용 검사(겉면 건너편 가르기 · 패치마다 검증) — 2026-12-05
 #include "test_TetCheck.cpp"
+// 새 절점의 부모 절점 규칙(목록 절점 세트 · 초기 속도 · SPC 넓히기 · 사용자 결정 K23) — 2026-12-19
+#include "test_NewNodeRefs.cpp"
 
 int main(int argc, char* argv[]) {
     (void)argc;

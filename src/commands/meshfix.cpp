@@ -20,7 +20,8 @@
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/NodeRefs.h"      // 지울 절점을 가리키는 카드 — 칸 자리 정본(`info --strict` 와 같은 함수)
-#include "assembly/ModelAssembler.h"   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
+#include "assembly/ModelAssembler.h"
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
 #include "commands/meshfix.h"
 #include "core/Mesh.h"
 #include "core/Element.h"
@@ -3031,6 +3032,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     //      인클루드 안 · 자유형식 줄 · 짝 없음(내부 절점은 거의 언제나 그렇다)은 못 푼 것이다.
     std::map<size_t, std::vector<std::array<int,3>>> fieldEdits;   // 주 덱 0-기반 줄 → {열, 폭, 새 번호}
     size_t rebound = 0;
+    std::set<int> reboundIds;   // 옮겨 쓴 칸이 가리키게 된 새 절점(A4 경고의 수에서 뺀다 — 그 절점은 옛 절점의 세트 · 줄을 받았다)
     {
         const auto hits = refsToNodes(cfg.model, removeNodes);
         if (!hits.empty()) {
@@ -3079,6 +3081,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
                 }
                 fieldEdits[h.line - 1].push_back({h.col, h.width, bestId});
                 ++rebound;
+                reboundIds.insert(bestId);
             }
             if (!unresolved.empty()) {
                 console.error("다시 짠 PID " + std::to_string(cfg.pid) + " 에서 지울 절점을 가리키는 칸 " +
@@ -3105,6 +3108,16 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         }
     }
 
+    // ★새 형상 경고(사용자 결정 A4 · 12-19) — 다시 짠 파트의 절점이 목록 세트 · IV · SPC 줄에 있었으면 새 절점 수를 한 줄로(새 절점은 넣지 않는다)
+    std::string a4Warn;
+    {
+        std::vector<int> src;
+        for (const auto& [eid, e] : mesh.elements) if (e.partId == cfg.pid) mesh.forEachElementNode(e, [&](int n) { src.push_back(n); });
+        size_t made = 0;
+        for (const auto& fn : finalNodes) if (!mesh.getNode(fn.id) && !reboundIds.count(fn.id)) ++made;
+        a4Warn = KooRemapper::newnoderefs::newGeometryWarning("meshfix", made, KooRemapper::newnoderefs::sourceRefsFile(cfg.model, src));
+    }
+
     // 12. Splice
     console.info("Writing output: " + cfg.output);
     if (!spliceMesh(cfg.model, cfg.output, cfg.pid,
@@ -3122,6 +3135,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         return 1;
     }
     console.success("Output written");
+    if (!a4Warn.empty()) console.println(a4Warn);
 
     // 13. Cleanup temp files
     for (auto& p : {stlPath, geoPath, mshPath, logPath}) {
