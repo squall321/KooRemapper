@@ -161,12 +161,13 @@ def test_scan_follows_the_column_one_rule(tmp_path):
     assert r["includes"] == [], r      # `*INCLUDE` 바로 뒤의 `*NODE` 는 이름이 아니다
 
 
-def test_run_modelmeta_passes_the_recipe_through(tmp_path, monkeypatch):
-    """모델링 레시피 덱 반쪽(DF-RL3 — 사용자 결정 12-19 「modelmeta JSON recipe 칸으로 늘 싣는다」)은 바이너리 꼴 그대로 통과한다 · 옛 바이너리면 None."""
+def test_run_modelmeta_passes_the_modeling_recipe_through(tmp_path, monkeypatch):
+    """모델링 레시피 덱 반쪽(DF-RL3 — 사용자 결정 12-19 「modelmeta JSON recipe 칸으로 늘 싣는다」 · 같은 날 RB 검토 Q7 칸 이름
+    modeling_recipe)은 바이너리 꼴 그대로 통과한다 · 옛 바이너리면 None."""
     deck = tmp_path / "d.k"
     deck.write_text(_EMPTY)
     recipe = {"format": "hwax-modeling-recipe", "version": 1, "parts": [{"pid": 4, "title": "FRAME", "deck": {"secid": 4, "t_mm": 0.4}}]}
-    monkeypatch.setattr(km, "run_kooremapper", _fake_mm_writing({"model": {}, "parts": [], "recipe": recipe}))
-    assert km.run_modelmeta(deck)["recipe"] == recipe
+    monkeypatch.setattr(km, "run_kooremapper", _fake_mm_writing({"model": {}, "parts": [], "modeling_recipe": recipe}))
+    assert km.run_modelmeta(deck)["modeling_recipe"] == recipe
     monkeypatch.setattr(km, "run_kooremapper", _fake_mm_writing({"model": {}, "parts": []}))
-    assert km.run_modelmeta(deck)["recipe"] is None
+    assert km.run_modelmeta(deck)["modeling_recipe"] is None

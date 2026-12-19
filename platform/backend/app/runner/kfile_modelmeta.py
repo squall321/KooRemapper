@@ -73,9 +73,11 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
                 #   (`not_followed`)를 싣는다. `kfile_inspect` 가 이 names[].name 으로 `meta.includes` 를 채운다. 옛 바이너리는 이 칸을
                 #   내지 않는다(None)
                 "include_closure": model.get("include_closure"),
-                # ★모델링 레시피 덱 반쪽(DF-RL3 · 포털 이월 계약 §3 `deck` — 사용자 결정 12-19 「modelmeta JSON recipe 칸으로 늘 싣는다」) —
-                #   바이너리 꼴 그대로 통과시킨다(PID 마다 섹션 · 두께 · 재질 · 접촉 · 연결). 옛 바이너리는 이 칸을 내지 않는다(None)
-                "recipe": data.get("recipe"),
+                # ★모델링 레시피 덱 반쪽(DF-RL3 · 포털 이월 계약 §3 `deck` — 사용자 결정 12-19 「modelmeta JSON recipe 칸으로 늘 싣는다」 ·
+                #   같은 날 RB 검토 Q7 「맨 위 칸을 modeling_recipe 로 바꾼다 — 계약 §3 의 hwax-modeling-recipe 와도 맞고 분석 레시피와
+                #   헷갈리지 않는다(PY 통과 칸도 함께)」) — 바이너리 꼴 그대로 통과시킨다(PID 마다 섹션 · 두께 · 재질 · 접촉 · 연결).
+                #   옛 바이너리는 이 칸을 내지 않는다(None)
+                "modeling_recipe": data.get("modeling_recipe"),
                 "detect": detect,
             }
         return {"error": (res.stderr or res.stdout or "modelmeta produced no output")[-500:]}
