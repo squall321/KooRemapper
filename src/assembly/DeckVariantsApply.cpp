@@ -327,10 +327,11 @@ struct Grid2 {
 struct GP { double x, y, z; Vector3D p; };   // 투영 자리(평면 u · v · 깊이 d)와 3 차원 자리
 
 // 안팎 가르기 — 한 쪽의 솔리드 경계 면(닫힌 겉면)을 고정한 비스듬한 방향 r 에 수직인 평면으로 투영해 칸에 넣고, 점에서 +r · −r 두 반직선이 그 면을 지나는 수를
-// 센다. 둘 다 홀수일 때만 안이다 — 겉면 위의 점은 한쪽만 홀수가 된다(맞닿은 면 위의 점을 안으로 보지 않는다 · D3 · D6)
+// 센다. 둘 다 홀수일 때만 안이다 — 겉면 위의 점은 한쪽만 홀수가 된다(맞닿은 면 위의 점을 안으로 보지 않는다 · D3 · D6). 반직선이 점에서 공차(onTol — 덱 크기의
+// 1e-9) 안에서 면을 만나면 그 점은 겉면 위다(안이 아니다 — 절점이 겹친 두 파트의 맞닿은 모서리 가운데에서 반올림이 한쪽 반직선의 수를 바꾸던 것 · 말뭉치 Impact 덱)
 class InsideIndex {
 public:
-    InsideIndex(const std::vector<Tri>& T, const std::unordered_map<int, GP>& M) : T_(T), M_(M) {
+    InsideIndex(const std::vector<Tri>& T, const std::unordered_map<int, GP>& M, double onTol) : T_(T), M_(M), onTol_(onTol) {
         const double nr = std::sqrt(0.3141592653 * 0.3141592653 + 0.5772156649 * 0.5772156649 + 0.7071067812 * 0.7071067812);
         r_ = Vector3D(0.3141592653, 0.5772156649, 0.7071067812) * (1.0 / nr);
         Vector3D a = std::fabs(r_.x) < 0.9 ? Vector3D(1, 0, 0) : Vector3D(0, 1, 0);
@@ -354,7 +355,11 @@ public:
     bool any() const { return !ids_.empty(); }
     bool inside(const Vector3D& p) {
         if (ids_.empty()) return false;
-        return count(p, 1.0) % 2 == 1 && count(p, -1.0) % 2 == 1;
+        bool on = false;
+        const long long up = count(p, 1.0, on);
+        if (on) return false;
+        const long long down = count(p, -1.0, on);
+        return !on && up % 2 == 1 && down % 2 == 1;
     }
 
 private:
@@ -367,7 +372,7 @@ private:
         }
         return {x0, y0, x1, y1};
     }
-    long long count(const Vector3D& p, double sgn) {
+    long long count(const Vector3D& p, double sgn, bool& on) {
         const Vector3D dir = r_ * sgn;
         const double x = p.dot(u_), y = p.dot(v_);
         long long cross = 0;
@@ -384,12 +389,15 @@ private:
             const Vector3D q = s.cross(e1);
             const double vv = f * dir.dot(q);
             if (vv < 0 || uu + vv > 1) return;
-            if (f * e2.dot(q) > 0) ++cross;
+            const double tr = f * e2.dot(q);
+            if (std::fabs(tr) <= onTol_) on = true;
+            else if (tr > 0) ++cross;
         });
         return cross;
     }
     const std::vector<Tri>& T_;
     const std::unordered_map<int, GP>& M_;
+    double onTol_;
     Vector3D r_, u_, v_;
     std::vector<int> ids_;
     Grid2 g_;
@@ -555,7 +563,7 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
         t = f * e2.dot(q);
         return t >= -eps && t <= 1 + eps;
     };
-    InsideIndex inA(TA, pa), inB(TB, pb);
+    InsideIndex inA(TA, pa, tol), inB(TB, pb, tol);
     auto pierceSide = [&](const std::vector<std::pair<int, int>>& E, const std::unordered_map<int, GP>& ME, const std::vector<Tri>& T,
                           const std::unordered_map<int, GP>& MT, const Grid2& g, std::vector<int>& stamp, int& tick, InsideIndex& in) {
         for (const auto& e : E) {

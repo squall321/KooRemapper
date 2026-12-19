@@ -969,6 +969,33 @@ def body(binary, tmp):
         res.append((tag, rc, st, zs, kinds(rep)))
     check("R-4 맞닿은 상자(좁은 위 · 넓은 위) → 맞대기 0 · 0.5 를 짓는다(위 상자 바닥 z 2.0 · 2.5)",
           all(r[1] == 0 and r[2] == ["built", "built"] and r[3] == [2.0, 2.5] for r in res), res)
+    # R-4b 같은 격자 두 상자를 절점을 겹쳐(나누지 않고) 쌓아 비스듬히 돌렸다 — 맞닿은 모서리 가운데가 상대 모서리 위라 반올림이 반직선 수를 바꾸던 것(말뭉치
+    #      Impact 덱 27) · 겉면 위(공차 안)는 안이 아니다
+    d = os.path.join(tmp, "r4b")
+    os.makedirs(d)
+    box_deck(os.path.join(d, "deck.k"), [(1, 0, 1, 0, 1, 1, 2, 3), (2, 0, 1, 0, 1, 0, 1, 3)])
+    ang = (0.17, 0.71, 0.33)
+
+    def rot3(v):
+        x, y, z = v
+        y, z = math.cos(ang[0]) * y - math.sin(ang[0]) * z, math.sin(ang[0]) * y + math.cos(ang[0]) * z
+        x, z = math.cos(ang[1]) * x + math.sin(ang[1]) * z, -math.sin(ang[1]) * x + math.cos(ang[1]) * z
+        x, y = math.cos(ang[2]) * x - math.sin(ang[2]) * y, math.sin(ang[2]) * x + math.cos(ang[2]) * y
+        return x, y, z
+    lines, kw = [], None
+    for l in open(os.path.join(d, "deck.k"), encoding="utf-8").read().splitlines():
+        if l.startswith("*"):
+            kw = l
+        elif kw == "*NODE" and l.strip():
+            l = "%8d%16.9e%16.9e%16.9e" % ((int(l[:8]),) + rot3((float(l[8:24]), float(l[24:40]), float(l[40:56]))))
+        lines.append(l)
+    write_lines(os.path.join(d, "deck.k"), lines)
+    write_json(d, "variables.json", [{"name": "g", "param": "gap", "target": "pid:1", "other": "pid:2", "direction": list(rot3((0, 0, -1))), "bounds": [0, 3]}])
+    write_json(d, "candidates.json", [{"values": {"g": 0.0}}, {"values": {"g": 0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    check("R-4b 절점이 겹친 같은 격자 두 상자를 비스듬히 쌓음 → 맞대기 0 · 0.5 를 짓는다(겉면 위는 안이 아니다)",
+          rc == 0 and [r["state"] for r in rep["candidates"]] == ["built", "built"], (rc, kinds(rep), out[-300:]))
     # R-5 예제 덱(하우징 위에 부품이 맞닿아 놓임)의 배터리 ↔ 하우징 · PCB ↔ 하우징 gap 0 · 0.5
     res = []
     for tag, tgt in (("r5b", 6), ("r5p", 5)):
