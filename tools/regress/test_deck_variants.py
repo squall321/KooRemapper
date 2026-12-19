@@ -472,10 +472,11 @@ def body(binary, tmp):
     rows = (rep or {}).get("candidates", [])
     m1 = blocks(os.path.join(d, "variants", rep["batch_key"], rows[0]["file"]), "*ELEMENT_MASS_PART") if rows and rows[0]["state"] == "built" else []
     m0 = blocks(os.path.join(d, "variants", rep["batch_key"], rows[1]["file"]), "*ELEMENT_MASS_PART") if len(rows) > 1 and rows[1]["state"] == "built" else None
-    check("F-1 PID 6 ADDMASS 2e-6 한 장 · 0 이면 카드 없음",
-          rc == 0 and len(m1) == 1 and int(m1[0][0][:10]) == 6 and abs(float(m1[0][0][10:20]) - 2e-6) < 1e-12 and m0 == [], (rc, m1, m0, out[-400:]))
+    # 칸은 설명서 꼴 ID(I8) ADDMASS(F16)(Vol_I 160135-160207 · ElementCardLayout 정본 — 사용자 결정 12-19 D1)
+    check("F-1 PID 6 ADDMASS 2e-6 한 장(I8 · F16 칸) · 0 이면 카드 없음",
+          rc == 0 and len(m1) == 1 and int(m1[0][0][:8]) == 6 and abs(float(m1[0][0][8:24]) - 2e-6) < 1e-12 and m0 == [], (rc, m1, m0, out[-400:]))
     d = stage(tmp, "f2")
-    append_before_end(os.path.join(d, "deck.k"), "*ELEMENT_MASS_PART\n         6    1.0e-6\n")
+    append_before_end(os.path.join(d, "deck.k"), "*ELEMENT_MASS_PART\n%8d%16s\n" % (6, "1.0e-6"))
     write_json(d, "variables.json", [{"name": "m6", "param": "add_mass", "target": "pid:6", "bounds": [0.0, 1e-3]}])
     write_json(d, "candidates.json", [{"values": {"m6": 2e-6}}])
     write_cfg(d, bases=())
@@ -787,8 +788,8 @@ def body(binary, tmp):
     for row in (rep or {}).get("candidates", []):
         f = os.path.join(d, "variants", rep["batch_key"], row["file"] or "")
         b = blocks(f, "*ELEMENT_MASS_PART") if row["state"] == "built" and os.path.isfile(f) else []
-        vals.append(float(b[0][0][10:20]) if b else row["state"])
-    check("N-9 ADDMASS 0.000123456 · 0.000123457 → 값 그대로 두 덱(두 지문이 한 덱이 되지 않는다)", rc == 0 and vals == [0.000123456, 0.000123457], (vals, out[-300:]))
+        vals.append(float(b[0][0][8:24]) if b else row["state"])
+    check("N-9 ADDMASS 0.000123456 · 0.000123457 → 값 그대로 두 덱(F16 칸 · 두 지문이 한 덱이 되지 않는다)", rc == 0 and vals == [0.000123456, 0.000123457], (vals, out[-300:]))
     # N-10 LONG=Y 덱의 질량 카드는 20 칸(#4)
     d = stage(tmp, "n10")
     open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(TL.to_long(raw.decode("utf-8")))
@@ -799,6 +800,60 @@ def body(binary, tmp):
     p = decks(d)[0] if decks(d) else None
     card = blocks(p, "*ELEMENT_MASS_PART")[0][0] if p and blocks(p, "*ELEMENT_MASS_PART") else ""
     check("N-10 LONG=Y 덱 → *ELEMENT_MASS_PART 카드가 20 칸(ID 칸 1 · ADDMASS 칸 0.25)", rc == 0 and card[:20].strip() == "6" and card[20:40].strip() == "0.25", (rc, repr(card)))
+    # N-10b I10=Y 덱의 질량 카드는 I10 · F16(D1 — 실수 칸은 i10 에서도 16)
+    d = os.path.join(tmp, "n10b")
+    os.makedirs(d)
+    with open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("*KEYWORD I10=Y\n*NODE\n")
+        k = 0
+        for z in (0.0, 1.0):
+            for y in (0.0, 1.0):
+                for x in (0.0, 1.0):
+                    k += 1
+                    f.write("%10d%16.9e%16.9e%16.9e\n" % (k, x, y, z))
+        f.write("*ELEMENT_SOLID\n%10d%10d" % (1, 1) + "".join("%10d" % n for n in (1, 2, 4, 3, 5, 6, 8, 7)) + "\n")
+        f.write("*PART\nBOX\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*MAT_ELASTIC\n%10d%10.3e%10.3e%10.3f\n*END\n" % (1, 1, 1, 1, 1, 1, 7.85e-9, 2.1e5, 0.3))
+    write_json(d, "variables.json", [{"name": "m1", "param": "add_mass", "target": "pid:1", "bounds": [0.0, 1.0]}])
+    write_json(d, "candidates.json", [{"values": {"m1": 0.25}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    p = decks(d)[0] if decks(d) else None
+    card = blocks(p, "*ELEMENT_MASS_PART")[0][0] if p and blocks(p, "*ELEMENT_MASS_PART") else ""
+    check("N-10b I10=Y 덱 → *ELEMENT_MASS_PART 카드가 I10 · F16(ID 칸 1 · ADDMASS 칸 0.25)", rc == 0 and card[:10].strip() == "1" and card[10:26].strip() == "0.25", (rc, repr(card), out[-300:]))
+
+    print("R 적대 검토 둘째(12-19 · 결정 「VA 검토 결정」) — 결함마다 하나")
+    # R-1 일괄 열쇠에 정의 차례(D2) — 옮김은 정의 차례로 겹쳐 걸어 [mv, rt] 와 [rt, mv] 는 다른 덱이다 · 같은 output 에서 existing 으로 섞이지 않는다
+    mv = {"name": "mv", "param": "move", "target": "pid:1", "direction": [1, 0, 0], "bounds": [0.0, 5.0]}
+    rt = {"name": "rt", "param": "rotate", "target": "pid:1", "axis": [0, 0, 1], "pivot": [0, 0, 0], "bounds": [0.0, 180.0]}
+    d = os.path.join(tmp, "r1")
+    os.makedirs(d)
+    box_deck(os.path.join(d, "deck.k"), [(1, 0, 1, 0, 1, 0, 1, 1)])
+    res = []
+    for order in ((mv, rt), (rt, mv)):
+        write_json(d, "variables.json", list(order))
+        write_json(d, "candidates.json", [{"values": {"mv": 2.0, "rt": 90.0}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        row = (rep or {}).get("candidates", [{}])[0]
+        res.append((rc, (rep or {}).get("batch_key"), row.get("state"), row.get("fingerprint"), row.get("sha256")))
+    check("R-1 정의 차례만 바꾼 [rt, mv] → 다른 일괄 열쇠 · built(existing 아님) · 값 지문은 같고 덱은 다르다",
+          res[0][0] == 0 and res[1][0] == 0 and res[0][1] != res[1][1] and res[1][2] == "built" and res[0][3] == res[1][3] and res[0][4] != res[1][4], res)
+    # R-2 수 글자 정규화(D13) — bounds [0, 5] 와 [0.0, 5.0] · direction [1, 0, 0] 과 [1.0, 0, 0] 은 같은 열쇠
+    keys = []
+    for b, dr in (([0, 5], [1, 0, 0]), ([0.0, 5.0], [1.0, 0, 0.0])):
+        write_json(d, "variables.json", [dict(mv, bounds=b, direction=dr)])
+        write_json(d, "candidates.json", [{"values": {"mv": 2.0}}])
+        rc, out, rep = run(binary, d)
+        keys.append((rc, (rep or {}).get("batch_key")))
+    check("R-2 수 글자만 다른 정의(2 · 2.0) → 같은 일괄 열쇠", keys[0][0] == 0 and keys[0] == keys[1], keys)
+    # R-3 모르는 칸은 지나보내고 열쇠에 든다 · unit null 을 받는다(D7 — PY variant_candidates 줄 꼴)
+    keys = []
+    for extra in ({"title": "뚜껑 옮김", "unit": None, "label": "a"}, {"title": "뚜껑 옮김", "unit": None, "label": "b"}):
+        write_json(d, "variables.json", [dict(mv, **extra)])
+        write_json(d, "candidates.json", [{"values": {"mv": 2.0}}])
+        rc, out, rep = run(binary, d)
+        keys.append((rc, (rep or {}).get("batch_key"), kinds(rep)))
+    check("R-3 title · label · unit null 을 받는다(rc 0) · 모르는 칸이 다르면 열쇠가 다르다", keys[0][0] == 0 and keys[1][0] == 0 and keys[0][1] != keys[1][1], keys)
 
     print("M 말뭉치(12-19)에서 나온 꼴")
     # M-1 번호 칸에 붙은 음수 x(LS-PrePost 꼴) — 옮긴 뒤 다시 쓰면 다른 칸이 띄어 리더가 자유형식으로 잘못 읽던 것(KFileReader 번호 칸 붙음 · applyfold 도)

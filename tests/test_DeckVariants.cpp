@@ -98,7 +98,7 @@ TEST(DeckVariants_정규화는_빠짐_모르는_이름_경계_밖_고르기_밖�
 }
 
 TEST(DeckVariants_정의_리더는_꼴_밖을_전부_모아_거절한다) {
-    // cad_op · 모르는 param · 꼴에 안 맞는 대상 · 빠진 꼴별 칸 · 모르는 칸 · bounds 와 choices 둘 다 · FS 2 이상 · 두께 0 · 같은 대상 두 번
+    // cad_op · 모르는 param · 꼴에 안 맞는 대상 · 빠진 꼴별 칸 · bounds 와 choices 둘 다 · FS 2 이상 · 두께 0 · 같은 대상 두 번(모르는 칸은 지나보낸다 — D7)
     const std::string p = dvProblems(
         "[{\"name\": \"a\", \"kind\": \"cad_op\", \"bounds\": [0, 1]},"
         " {\"name\": \"b\", \"param\": \"wobble\", \"target\": \"pid:1\", \"bounds\": [0, 1]},"
@@ -111,10 +111,37 @@ TEST(DeckVariants_정의_리더는_꼴_밖을_전부_모아_거절한다) {
         " {\"name\": \"i\", \"param\": \"shell_t\", \"target\": \"pids:6,7\", \"bounds\": [0.1, 1]},"
         " {\"name\": \"j\", \"param\": \"shell_t\", \"target\": \"pid:7\", \"bounds\": [0.1, 1]},"
         " {\"name\": \"k\", \"param\": \"gap\", \"target\": \"pid:8\", \"other\": \"pid:8\", \"direction\": [0, 0, -1], \"bounds\": [0, 1]}]");
-    for (const char* want : {"cad_op 는 StepForge", "'wobble'", "friction 는 contact:id", "칸 'direction' 가 없다", "모르는 칸 'direciton'",
+    for (const char* want : {"cad_op 는 StepForge", "'wobble'", "friction 는 contact:id", "칸 'direction' 가 없다",
                              "bounds(수) 와 choices(고르기) 가운데 하나만", "FS 는 0 이상 2 미만", "셸 두께는 0 보다 커야", "같은 대상",
                              "옮길 쪽과 상대 쪽에 함께"})
         ASSERT_TRUE(p.find(want) != std::string::npos);
+    ASSERT_TRUE(p.find("모르는 칸") == std::string::npos);
+}
+
+TEST(DeckVariants_일괄_열쇠는_정의_차례_모르는_칸_출력_꼴_판을_담고_수_글자에_걸리지_않는다) {
+    // D2 정의 차례 · D7 모르는 칸 · unit null · D13 수 글자 · Q-e 출력 꼴 판(사용자 결정 12-19 「VA 검토 결정」)
+    const std::string mv = "{\"name\": \"mv\", \"param\": \"move\", \"target\": \"pid:1\", \"direction\": [1, 0, 0], \"bounds\": [0, 5]}";
+    const std::string rt = "{\"name\": \"rt\", \"param\": \"rotate\", \"target\": \"pid:1\", \"axis\": [0, 0, 1], \"pivot\": [0, 0, 0], \"bounds\": [0, 90]}";
+    const std::string sha(64, 'c');
+    const auto ab = dvVars("[" + mv + ", " + rt + "]"), ba = dvVars("[" + rt + ", " + mv + "]");
+    ASSERT_TRUE(variants::batchKey(sha, {}, ab, {}) != variants::batchKey(sha, {}, ba, {}));
+    const auto n1 = dvVars("[{\"name\": \"mv\", \"param\": \"move\", \"target\": \"pid:1\", \"direction\": [1.0, 0, -0.0], \"bounds\": [0.0, 5.0]}]");
+    const auto n0 = dvVars("[" + mv + "]");
+    ASSERT_EQ(variants::batchKey(sha, {}, n0, {}), variants::batchKey(sha, {}, n1, {}));
+    std::vector<variants::Variable> u;
+    std::vector<variants::Problem> pr;
+    ASSERT_TRUE(variants::parseVariables("[{\"name\": \"mv\", \"param\": \"move\", \"target\": \"pid:1\", \"direction\": [1, 0, 0], \"bounds\": [0, 5],"
+                                         " \"title\": \"lid\", \"unit\": null}]", u, pr));
+    ASSERT_TRUE(variants::batchKey(sha, {}, u, {}) != variants::batchKey(sha, {}, n0, {}));
+    // 열쇠의 글 — 출력 꼴 판이 든다 · 값이 정수인 실수는 정수 글
+    json::Value root;
+    root.type = json::Value::Type::Object;
+    json::Value x;
+    x.type = json::Value::Type::Real;
+    x.d = 2.0;
+    root.obj = {{"b", x}, {"a", x}};
+    ASSERT_EQ(variants::keyJson(root), std::string("{\"a\":2,\"b\":2}"));
+    ASSERT_EQ(variants::kOutputFormat, 2LL);
 }
 
 TEST(DeckVariants_대상_글은_다섯_꼴만_받는다) {

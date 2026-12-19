@@ -61,10 +61,12 @@ public:
     Reader(std::vector<Problem>& out, const char* kind) : out_(out), kind_(kind) {}
     size_t count() const { return out_.size(); }
     void bad(const std::string& where, const std::string& what) { out_.push_back({kind_, where + " — " + what}); }
-    // 객체인가 · 칸이 표대로인가(모르는 칸 · 빠진 칸을 이름으로)
-    bool keys(const Value& v, const std::string& where, const std::vector<const char*>& required, const std::vector<const char*>& optional) {
+    // 객체인가 · 칸이 표대로인가(모르는 칸 · 빠진 칸을 이름으로). allowUnknown — 모르는 칸을 지나보낸다(변수 정의 — 사용자 결정 12-19 D7)
+    bool keys(const Value& v, const std::string& where, const std::vector<const char*>& required, const std::vector<const char*>& optional,
+              bool allowUnknown = false) {
         if (v.type != VT::Object) { bad(where, "객체가 아니다"); return false; }
         for (const auto& kv : v.obj) {
+            if (allowUnknown) break;
             bool known = false;
             for (const char* r : required) known = known || kv.first == r;
             for (const char* o : optional) known = known || kv.first == o;
@@ -254,7 +256,9 @@ bool parseVariables(const std::string& text, std::vector<Variable>& out, std::ve
             r.bad(where + ".kind", "'" + kind + "' — morph_basis · deck_param 만 받는다");
             continue;
         }
-        // 칸 표 — 공통(pyKooCAE VAR_KEYS + 계약 칸 part · address · delta) + 꼴별
+        // 칸 표 — 공통(pyKooCAE VAR_KEYS + 계약 칸 part · address · delta) + 꼴별. 모르는 칸(title · label …)은 지나보내고 일괄 열쇠에 든다(사용자 결정
+        // 12-19 D7 「deck_variants 는 모르는 칸을 지나보내고 일괄 열쇠에 넣는다 · unit null 도 받는다(io_draft 문장 · pyKooCAE 와 같음).」) — 빠진 꼴별 칸 ·
+        // 아는 칸의 꼴은 그대로 본다
         std::vector<const char*> optional = {"name", "owner", "kind", "target", "param", "unit", "bounds", "choices", "baseline",
                                              "integer", "part", "address", "delta"};
         const ParamSpec* spec = nullptr;
@@ -279,9 +283,9 @@ bool parseVariables(const std::string& text, std::vector<Variable>& out, std::ve
                 if (spec->p == Param::Op) optional.push_back("material");
             }
         }
-        r.keys(v, where, required, optional);
+        r.keys(v, where, required, optional, true);
         if (var.kind == VarKind::DeckParam && !spec) continue;
-        if (const Value* u = v.get("unit")) r.str(u, where + ".unit", var.unit);
+        if (const Value* u = v.get("unit"); u && !u->isNull()) r.str(u, where + ".unit", var.unit);   // null — 단위 없음(pyKooCAE 와 같음)
         // 대상
         if (const Value* t = v.get("target")) {
             std::string tt, why;
@@ -804,6 +808,34 @@ bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem
     return problems.size() == before;
 }
 
+std::string keyJson(const json::Value& v) {
+    switch (v.type) {
+        case VT::Real:
+            // 값이 정수인 실수는 정수 글로(2.0 → 2 · −0.0 → 0) — 적은 수 글자가 달라도 같은 정의는 같은 열쇠(사용자 결정 12-19 D13)
+            if (std::isfinite(v.d) && v.d == std::floor(v.d) && std::fabs(v.d) < 9007199254740992.0) {
+                char b[32];
+                std::snprintf(b, sizeof b, "%.0f", v.d + 0.0);
+                return b;
+            }
+            return pyFloatRepr(v.d);
+        case VT::Array: {
+            std::string s = "[";
+            for (size_t k = 0; k < v.arr.size(); ++k) s += (k ? "," : "") + keyJson(v.arr[k]);
+            return s + "]";
+        }
+        case VT::Object: {
+            std::vector<const std::pair<std::string, json::Value>*> kv;
+            for (const auto& p : v.obj) kv.push_back(&p);
+            std::sort(kv.begin(), kv.end(), [](const auto* a, const auto* b) { return a->first < b->first; });
+            std::string s = "{";
+            for (size_t k = 0; k < kv.size(); ++k) s += (k ? "," : "") + pyJsonQuote(kv[k]->first) + ":" + keyJson(kv[k]->second);
+            return s + "}";
+        }
+        default:
+            return canonicalJson(v);
+    }
+}
+
 std::string batchKey(const std::string& deckSha256, const std::vector<carryover::IncludeEntry>& includes,
                      const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases,
                      const std::vector<std::array<std::string, 3>>& files) {
@@ -828,13 +860,14 @@ std::string batchKey(const std::string& deckSha256, const std::vector<carryover:
         row.arr = {str(e.relpath), str(e.sha256)};
         inc.arr.push_back(row);
     }
+    // 변수 정의는 적힌 차례 그대로 — 옮김(move · rotate · gap) · op 는 정의 차례로 겹쳐 걸어 차례가 덱을 바꾼다(사용자 결정 12-19 D2 · 값 지문은 이름 차례 그대로)
     json::Value vs;
     vs.type = VT::Array;
-    std::vector<const Variable*> order;
-    for (const auto& v : vars) order.push_back(&v);
-    std::sort(order.begin(), order.end(), [](const Variable* x, const Variable* y) { return x->name < y->name; });
-    for (const auto* v : order) vs.arr.push_back(v->raw);
-    root.obj = {{"bases", b}, {"deck", str(deckSha256)}, {"includes", inc}, {"variables", vs}};
+    for (const auto& v : vars) vs.arr.push_back(v.raw);
+    json::Value fmt;
+    fmt.type = VT::Int;
+    fmt.i = kOutputFormat;
+    root.obj = {{"bases", b}, {"deck", str(deckSha256)}, {"includes", inc}, {"output_format", fmt}, {"variables", vs}};
     if (!files.empty()) {   // 덱을 바꾸는 바깥 파일(내용 지문) — 같은 정의라도 dat_file · 재질 DB 가 바뀌면 다른 폴더(적대적 검토 12-19 #3)
         std::vector<std::array<std::string, 3>> fs = files;
         std::sort(fs.begin(), fs.end());
@@ -848,7 +881,7 @@ std::string batchKey(const std::string& deckSha256, const std::vector<carryover:
         }
         root.obj.push_back({"files", fl});
     }
-    return util::sha256Hex(canonicalJson(root)).substr(0, 12);
+    return util::sha256Hex(keyJson(root)).substr(0, 12);
 }
 
 bool buildEdits(const std::vector<Variable>& vars, const DeckFacts& facts, const std::map<std::string, const Basis*>& bases,

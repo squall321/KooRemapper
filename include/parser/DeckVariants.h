@@ -23,7 +23,8 @@ namespace variants {
 // 지키는 것.
 //   · 값 지문 = pyKooCAE `Runner/StudyLedger.py` 의 `normalize_values` + `candidate_id` 와 **바이트까지 같은 셈**(계약 §7 v1.6 — StepForge 설계안 id 도
 //     같은 셈). 파이썬 float 의 글(repr)까지 따라 쓴다 — 고정 시험 벡터 셋을 단위 시험이 맞댄다
-//   · 정의 · 후보 · 기저 머리는 엄격히 읽는다 — 모르는 칸 · 꼴 밖은 걸린 것 **전부**를 모아 거절한다(이월 계획 리더와 같은 규칙)
+//   · 후보 · 기저 머리는 엄격히 읽는다 — 모르는 칸 · 꼴 밖은 걸린 것 **전부**를 모아 거절한다(이월 계획 리더와 같은 규칙). 변수 정의의 모르는 칸은
+//     지나보내고 일괄 열쇠에 넣는다(사용자 결정 12-19 D7 — pyKooCAE 와 같음) · 빠진 꼴별 칸 · 아는 칸의 꼴은 걸린 것 전부를 모아 거절한다
 //   · 이름 — `param` 낱말 · 칸 이름 · 보고 칸은 사용자 결정 12-19(VA 물음 1 (가) — 제안 그대로 확정 · 포털 계약 §7 표에 회신)이다
 
 struct Problem {
@@ -128,10 +129,15 @@ struct BasisHead {
 bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem>& problems);
 
 // ── 일괄 열쇠 ───────────────────────────────────────────────────────────────
+// 출력 꼴 판 — 같은 정의 · 같은 덱이어도 이 op 이 쓰는 덱의 꼴(카드 칸 · 고침 셈)이 바뀌면 올린다(사용자 결정 12-19 Q-e — 바이너리 판이 아니라 꼴이 바뀔
+// 때만). 1 = 첫 판(칸 없음) · 2 = *ELEMENT_MASS_PART 를 I8 · F16 으로(D1 — 그 전의 10 칸 질량 카드 덱을 existing 으로 다시 쓰지 않게)
+constexpr long long kOutputFormat = 2;
 struct BasisDigest { std::string variable, headSha256, fieldSha256; };
-// sha256(canonicalJson({"bases": [[변수, 머리 sha256, 이진 sha256], …](변수 차례), "deck": <주 덱 sha256>, "includes": [[상대 경로, sha256], …],
-// "variables": [<정의 그대로>, …](이름 차례)})) 앞 12
-// files — 덱을 바꾸는 바깥 파일 [변수, 경로, sha256](있을 때만 "files" 칸으로 든다 — 없으면 셈이 예전과 같다)
+// sha256(keyJson({"bases": [[변수, 머리 sha256, 이진 sha256], …](변수 차례), "deck": <주 덱 sha256>, "includes": [[상대 경로, sha256], …],
+// "output_format": kOutputFormat, "variables": [<정의 그대로 — 모르는 칸 포함>, …](적힌 차례 — D2)})) 앞 12
+// files — 덱을 바꾸는 바깥 파일 [변수, 경로, sha256](있을 때만 "files" 칸으로 든다)
+// 일괄 열쇠의 글 — canonicalJson 과 같되 값이 정수인 실수는 정수 글(2.0 → 2 · 수 글자 정규화 — 사용자 결정 12-19 D13). 값 지문에는 쓰지 않는다(pyKooCAE 와 같은 셈)
+std::string keyJson(const json::Value& v);
 std::string batchKey(const std::string& deckSha256, const std::vector<carryover::IncludeEntry>& includes,
                      const std::vector<Variable>& vars, const std::vector<BasisDigest>& bases,
                      const std::vector<std::array<std::string, 3>>& files = {});

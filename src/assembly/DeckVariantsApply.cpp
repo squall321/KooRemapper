@@ -443,6 +443,18 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
     return out;
 }
 
+// *ELEMENT_MASS_PART 데이터 줄 하나의 ID · ADDMASS 칸 — 설명서 칸(ElementCardLayout 정본 — ID(I8) ADDMASS(F16) · i10 은 I10 F16 · LONG 은 20 · 20 ·
+// 쉼표 줄은 쉼표 토큰). 이 op 이 쓰는 칸과 같은 자리로 읽어 넓이 결함을 본다(사용자 결정 12-19 D1 — 예전엔 10 · 10 칸으로 쓰고 같은 칸으로 읽어 자기와만 맞았다)
+bool massPartFields(const std::string& kwLine, const std::string& line, int deckFw, std::string& id, std::string& addmass) {
+    const AuxElementCard a = auxElementCard(kwLine);
+    if (a.family != AuxFamily::MASS || a.hasEid) return false;
+    const auto r = auxCardReadings(a, line, keywordFieldWidth(kwLine, deckFw));
+    const auto& f = auxPrimaryFields(r);
+    id = f.size() > 0 ? f[0] : std::string();
+    addmass = f.size() > 1 ? f[1] : std::string();
+    return true;
+}
+
 // op 칸 하나 — assemble 설정 글(variants::opYaml)을 assemble 과 같은 리더로 읽어 처리 하나를 건다. 번호가 그대로인 형상 · 초기응력 처리만(warpage · bend ·
 // squeeze · indent · wrap) — 계약 §7 의 번호가 바뀌는 처리와 그 밖의 처리는 거절. 리더가 본 모르는 칸도 거절한다(assemble 은 경고만 — 오타가 값 없이 지나간다)
 bool runOp(ModelAssembler& a, const std::string& yaml, const std::string& configDir, std::string& why) {
@@ -529,18 +541,19 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
     };
     const auto contacts = ct_parseContacts(rawLines_);
     const int deckFw = deckFieldWidth(rawLines_);
-    // 이미 있는 *ELEMENT_MASS_PART(옵션 없음)의 PID — 주 덱 · 인클루드(같은 PID 에 둘이면 마지막만 쓴다 — Vol_I)
+    // 이미 있는 *ELEMENT_MASS_PART(옵션 없음)의 PID — 주 덱 · 인클루드(같은 PID 에 둘이면 마지막만 쓴다 — Vol_I). 칸은 설명서 꼴(ID(I8) — D1)
     std::map<int, std::string> massPid;
     auto scanMass = [&](const std::vector<std::string>& L, const std::string& where) {
+        const int fw = deckFieldWidth(L);
         for (size_t i = 0; i < L.size(); ++i) {
             if (!deckscan::isKeywordLine(L[i])) continue;
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
             if (kw != "*ELEMENT_MASS_PART") continue;
-            const int w = keywordFieldWidth(L[i], deckFieldWidth(L)) == 20 ? 20 : 10;
             for (size_t j = i + 1; j < L.size() && !deckscan::isKeywordLine(L[j]); ++j) {
                 if (!deckscan::isDataLine(L[j])) continue;
-                const int pid = deckscan::fieldInt(deckscan::cardFields(L[j], w), 0);
-                if (pid > 0) massPid.emplace(pid, where);
+                std::string id, am;
+                long long pid = 0;
+                if (massPartFields(L[i], L[j], fw, id, am) && carryover::integralField(id, pid) && pid > 0) massPid.emplace(static_cast<int>(pid), where);
             }
         }
     };
@@ -1041,20 +1054,23 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
             out.changes.push_back(f.var + " — 접촉 " + (c.hasId ? "ID " + std::to_string(c.idCid) : "#" + std::to_string(f.contact + 1)) + " FS " + num(c.fs) + " → " + t);
         }
     }
-    // 7) 질량 — *ELEMENT_MASS_PART 한 장(ADDMASS · 덱 칸 폭 — LONG=Y 면 20 칸 · 쓰기의 넓히기는 *ELEMENT_* 를 건너뛴다 — 적대적 검토 12-19 #4). 0 이면 카드를
-    //    넣지 않는다(Vol_I — FINMASS 가 0 이면 ADDMASS 는 0 보다 커야 한다)
-    const int massW = deckFieldWidth(rawLines_) == 20 ? 20 : 10;
+    // 7) 질량 — *ELEMENT_MASS_PART 한 장. 칸은 설명서 꼴 ID(I8) ADDMASS(F16)(Vol_I 160135-160207 · ElementCardLayout 정본 — i10 덱은 I10 F16 · LONG=Y 는
+    //    20 · 20 · 쓰기의 넓히기는 *ELEMENT_* 를 건너뛴다 — 사용자 결정 12-19 D1). 0 이면 카드를 넣지 않는다(Vol_I — FINMASS 가 0 이면 ADDMASS 는 0 보다
+    //    커야 한다)
+    const int massFw = deckFieldWidth(rawLines_), massRw = realFieldWidth(massFw);
     for (const auto& m : e.mass) {
         if (!(m.mass > 0)) {
             out.changes.push_back(m.var + " — PID " + std::to_string(m.pid) + " 더할 질량 0 — 카드를 넣지 않았다");
             continue;
         }
         std::string text;
-        if (!variants::exactReal(m.mass, massW, text)) { out.why = m.var + " — ADDMASS " + variants::pyFloatRepr(m.mass) + " 를 " + std::to_string(massW) + " 칸에 값 그대로 쓸 수 없다"; return false; }
+        if (!variants::exactReal(m.mass, massRw, text)) { out.why = m.var + " — ADDMASS " + variants::pyFloatRepr(m.mass) + " 를 " + std::to_string(massRw) + " 칸에 값 그대로 쓸 수 없다"; return false; }
         char pid[32];
-        std::snprintf(pid, sizeof pid, "%*d", massW, m.pid);
-        addedKeywordBlocks_.push_back("$\n$ === deck_variants — " + m.var + " ===\n*ELEMENT_MASS_PART\n$#      id   addmass   finmass      lcid       mwd\n" +
-                                      std::string(pid) + text + "\n");
+        std::snprintf(pid, sizeof pid, "%*d", massFw, m.pid);
+        std::string head = "$#";
+        head += std::string(static_cast<size_t>(std::max(0, massFw - 4)), ' ') + "id";
+        head += std::string(static_cast<size_t>(std::max(0, massRw - 7)), ' ') + "addmass";
+        addedKeywordBlocks_.push_back("$\n$ === deck_variants — " + m.var + " ===\n*ELEMENT_MASS_PART\n" + head + "\n" + std::string(pid) + text + "\n");
         out.expectMass[m.pid] = m.mass;
         std::string t = text;
         t.erase(0, t.find_first_not_of(' '));
@@ -1274,30 +1290,16 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
         if (!out.expectMass.empty()) {
             std::map<int, std::vector<double>> got;
             const auto& L = chk.rawLines_;
+            const int fw = deckFieldWidth(L);
             for (size_t i = 0; i < L.size(); ++i) {
                 if (!deckscan::isKeywordLine(L[i]) || deckscan::kwBare(deckscan::keywordToken(L[i])) != "*ELEMENT_MASS_PART") continue;
-                const int w = keywordFieldWidth(L[i], deckFieldWidth(L)) == 20 ? 20 : 10;
                 for (size_t j = i + 1; j < L.size() && !deckscan::isKeywordLine(L[j]); ++j) {
                     if (!deckscan::isDataLine(L[j])) continue;
-                    // 칸 폭 그대로 자른다(쉼표 줄만 쉼표로) — 낱말로 가르면 10 칸 카드가 LONG 덱에서도 맞게 읽혀 넓이 결함을 못 본다(적대적 검토 12-19 #4)
+                    // 설명서 칸 자리 그대로 자른다(쉼표 줄만 쉼표로 — D1) — 낱말로 가르면 칸이 어긋난 카드도 맞게 읽혀 넓이 결함을 못 본다(적대적 검토 12-19 #4)
                     std::string id, am;
-                    const std::string& l = L[j];
-                    if (l.find(',') != std::string::npos) {
-                        const auto f = deckscan::cardFields(l, w);
-                        id = f.size() > 0 ? f[0] : std::string();
-                        am = f.size() > 1 ? f[1] : std::string();
-                    } else {
-                        id = l.size() > 0 ? l.substr(0, std::min<size_t>(l.size(), static_cast<size_t>(w))) : std::string();
-                        am = l.size() > static_cast<size_t>(w) ? l.substr(static_cast<size_t>(w), static_cast<size_t>(w)) : std::string();
-                    }
-                    auto trim = [](std::string s) {
-                        s.erase(0, s.find_first_not_of(' '));
-                        s.erase(s.find_last_not_of(" \r") + 1);
-                        return s;
-                    };
                     long long pid = 0;
                     double v = 0;
-                    if (!carryover::integralField(trim(id), pid) || !carryover::realField(trim(am), v)) { pid = -1; v = 0; }
+                    if (!massPartFields(L[i], L[j], fw, id, am) || !carryover::integralField(id, pid) || !carryover::realField(am, v)) { pid = -1; v = 0; }
                     got[static_cast<int>(pid)].push_back(v);
                 }
             }
