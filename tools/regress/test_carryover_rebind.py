@@ -514,6 +514,15 @@ def main(binary):
         check("G-4 셸 세트가 PID 5 솔리드 번호를 가리키면 rebind_unsupported(PID 5) 하나", rc == 1 and
               [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_unsupported", 5)], rep["problems"])
 
+        d = stage("k2_nodeset")
+        append_cards(d, add + ["*SET_NODE_LIST", i10(204)] + ["".join(i10(n) for n in ref["spc"])] +
+                     ["*DATABASE_HISTORY_SOLID", i10(ref["so104"][0])])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        kinds = sorted((p_["kind"], p_["pid"]) for p_ in rep["problems"])
+        check("G-5 아직 정하지 않은 꼴 — 절점 세트(PID 6) · 이력 요소(PID 5)는 geometric 에서도 rebind_unsupported(11-07 그대로)",
+              rc == 1 and kinds == [("rebind_unsupported", 5), ("rebind_unsupported", 6)], kinds)
+
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
         for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),
