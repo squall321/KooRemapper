@@ -142,6 +142,12 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   12-19 083d498 → d8c1004(v0.4.124 · fetch 로 main 끝 확인) — 데이터 규칙 · 행동/상태 흐름 · 문서 속 이름(ADR 0120 ~ 0122 · 새 표만).
     #   키트 2026-12-06 그대로 · coreapi · kit · 정의 가져오기(importer.py) diff 0 — 받는 쪽에 닿는 것이 없다. StepForge 는 083d498(D-723)이라
     #   이 물결 착지 때 알린다.
+    #   12-19 d8c1004 → 7898926(v0.4.125 · fetch 로 main 끝 확인) — 네 번째 점검 고침(ADR 0123) · 키트 2026-12-06 → 2026-12-19(정의 판이
+    #   바뀐 것을 알면 비운 since 를 받기 전에 저장 · 되살림으로 비운 선의 since 도 곧바로 — 규칙 8 · 12 · 시험장 10 · 11단계). 받는 쪽은
+    #   이미 그렇게 한다(비우기를 새 카탈로그와 한 트랜잭션에 두고 허브를 부르기 전에 굳힌다 — plm_sync `_CommitBeforeCall`) — 판 표시와
+    #   시험장 11단계. coreapi 는 `_moved_away` 가 열람 제한에 걸리는 전역 객체의 무덤을 안 보낼 뿐(봉투 · 오류 코드 그대로) · 정의
+    #   가져오기(importer.py)는 상태 흐름(ADR 0121)이 걸린 칸의 여러 값 바꿈 · 종류 변경을 거절하는 길만 더했다(TOP_KEYS · 칸 목록 그대로 —
+    #   우리 정의 파일에 interfaces · multi 가 없다). StepForge main 68d5d357 은 083d498 이라 알린다.
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "d8c1004b788cbc0cefb64e56f556ee291060b14e" in status, status
+    assert "7898926c16ee835638400ff2ec61cf0c2ecd1bc3" in status, status
