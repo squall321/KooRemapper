@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# modelmeta JSON 의 recipe 칸(모델링 레시피 덱 반쪽 — 포털 계약 §3 · DF-RL3)이 덱과 맞고 deck_sha256 이 StepForge 덱 닫힘 지문과 같은 셈인지 보는 회귀 시험
-"""modelmeta 의 `recipe`(2026-12-19 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」).
+# modelmeta JSON 의 modeling_recipe 칸(모델링 레시피 덱 반쪽 — 포털 계약 §3 · DF-RL3)이 덱과 맞고 deck_sha256 이 StepForge 덱 닫힘 지문과 같은 셈인지 보는 회귀 시험
+"""modelmeta 의 `modeling_recipe`(2026-12-19 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」 · 칸 이름은 검토 Q7).
 
 왜 이 시험이 있나.
   레시피는 덱 PID 마다 「어떻게 모델링했나」 다 — CAD 반쪽은 StepForge, 덱 반쪽(섹션 · 두께 · 재질 · 접촉 · 연결)은 우리가 짓고 같은 덱으로
@@ -8,11 +8,11 @@
   sha256}…], "main": {name, sha256}} · sort_keys · 빈칸 없음 · UTF-8 그대로))과 같은 셈이어야 두 반쪽이 한 덱으로 붙는다. 신탁은 이 시험이 따로 잰다.
 
 무엇을 보나.
-  R-1 예제 덱 — recipe 꼴(format · version · deck.from · always_null · unresolved) · PID 여덟 · secid · mid · section · t_mm 이 덱 카드와 같다 · origin
+  R-1 예제 덱 — modeling_recipe 꼴(format · version · deck.from · always_null · unresolved) · PID 여덟 · secid · mid · section · t_mm 이 덱 카드와 같다 · origin
   R-2 인클루드 덱 — deck_sha256 이 인클루드 relpath · sha256 까지 든 지문과 같다 · 인클루드 안 파트도 줄이 있다
-  R-3 못 찾는 인클루드 — deck_sha256 null(지문을 지어내지 않는다) · recipe 는 낸다
+  R-3 못 찾는 인클루드 — deck_sha256 null(지문을 지어내지 않는다) · modeling_recipe 는 낸다
   R-4 빈 제목 *PART — 그 파트의 줄 · MID · 빈 제목
-  R-5 비 UTF-8(cp949) 파트 제목 — JSON 이 유효하고 recipe 제목이 parts[] 의 제목과 같은 꼴(latin-1 \\u00XX)
+  R-5 비 UTF-8(cp949) 파트 제목 — JSON 이 유효하고 modeling_recipe 제목이 parts[] 의 제목과 같은 꼴(latin-1 \\u00XX)
   R-6 접촉 — 파트 세트로 건 SURFA 는 slave · part_set · set 번호
 
 usage: test_modelmeta_recipe.py <KooRemapper 바이너리>
@@ -81,8 +81,8 @@ def main(binary):
         print("R-1 예제 덱")
         shutil.copy(EX, os.path.join(d, "deck.k"))
         rc, j, out = meta(binary, d, "deck.k")
-        r = j.get("recipe") or {}
-        check("R-1 rc 0 · recipe 칸 · format hwax-modeling-recipe v1", rc == 0 and r.get("format") == "hwax-modeling-recipe" and r.get("version") == 1, out[-300:])
+        r = j.get("modeling_recipe") or {}
+        check("R-1 rc 0 · modeling_recipe 칸 · format hwax-modeling-recipe v1", rc == 0 and r.get("format") == "hwax-modeling-recipe" and r.get("version") == 1, out[-300:])
         check("R-1 deck 묶음 — from own_deck · always_null {} · unresolved []", r.get("deck") == {"from": "own_deck", "always_null": {}, "unresolved": []}, r.get("deck"))
         check("R-1 deck_sha256 = 닫힘 지문(인클루드 없음)", r.get("deck_sha256") == fingerprint("deck.k", sha(os.path.join(d, "deck.k")), []), r.get("deck_sha256"))
         # 덱 카드(이 시험의 읽기) — *PART 짝 · 섹션 키워드 · 셸 T1
@@ -130,7 +130,7 @@ def main(binary):
                               ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (1, 7.85e-9, 2.1e5, 0.3),
                                "*INCLUDE", "sub/b.k", "*END"]) + "\n")
         rc, j, out = meta(binary, d, "inc/main.k")   # 주 덱을 하위 폴더 경로로 — relpath 는 주 덱 폴더 기준(연 경로가 아니다)
-        r = j.get("recipe") or {}
+        r = j.get("modeling_recipe") or {}
         want = fingerprint("main.k", sha(os.path.join(d2, "main.k")), [("sub/b.k", sha(os.path.join(d2, "sub", "b.k")))])
         check("R-2 deck_sha256 = 인클루드까지 든 닫힘 지문", rc == 0 and r.get("deck_sha256") == want, (r.get("deck_sha256"), want))
         check("R-2 인클루드 안 파트(PID 2)도 줄이 있다", {p["pid"] for p in r.get("parts", [])} == {1, 2}, [p["pid"] for p in r.get("parts", [])])
@@ -139,8 +139,8 @@ def main(binary):
         with open(os.path.join(d3, "main.k"), "w") as f:
             f.write("\n".join(["*KEYWORD"] + small([(1, 1, 1, "MAIN_PART")]) + ["*INCLUDE", "nowhere.k", "*END"]) + "\n")
         rc, j, out = meta(binary, d3, "main.k")
-        r = j.get("recipe") or {}
-        check("R-3 못 찾는 인클루드 — deck_sha256 null · recipe 는 낸다", "recipe" in j and r.get("deck_sha256") is None and r.get("parts"), (rc, r.get("deck_sha256")))
+        r = j.get("modeling_recipe") or {}
+        check("R-3 못 찾는 인클루드 — deck_sha256 null · modeling_recipe 는 낸다", "modeling_recipe" in j and r.get("deck_sha256") is None and r.get("parts"), (rc, r.get("deck_sha256")))
 
         print("R-4 · R-5 · R-6 제목 · 접촉")
         d4 = os.path.join(d, "t")
@@ -152,11 +152,11 @@ def main(binary):
         raw = ("\n".join(L) + "\n").encode("utf-8").replace(b"TITLE_PLACEHOLDER", "판".encode("cp949") + b"_A")
         open(os.path.join(d4, "t.k"), "wb").write(raw)
         rc, j, out = meta(binary, d4, "t.k")
-        r = j.get("recipe") or {}
+        r = j.get("modeling_recipe") or {}
         rows = {p["pid"]: p for p in r.get("parts", [])}
         check("R-4 빈 제목 *PART — 줄 · MID 1 · 빈 제목", rows.get(1, {}).get("deck", {}).get("mid") == 1 and rows.get(1, {}).get("title") == "", rows.get(1))
         ptitle = {p["pid"]: p.get("title") for p in j.get("parts", [])}
-        check("R-5 cp949 제목 — JSON 유효 · recipe 제목 = parts[] 제목(latin-1 꼴)", rc == 0 and rows.get(2, {}).get("title") == ptitle.get(2) and
+        check("R-5 cp949 제목 — JSON 유효 · modeling_recipe 제목 = parts[] 제목(latin-1 꼴)", rc == 0 and rows.get(2, {}).get("title") == ptitle.get(2) and
               ptitle.get(2, "").encode("latin-1").decode("cp949") == "판_A", (rows.get(2, {}).get("title"), ptitle.get(2)))
         c1 = rows.get(1, {}).get("deck", {}).get("contacts", [])
         check("R-6 파트 세트 SURFA — id 9 · slave · part_set · set 50 · type 에 _ID 없음",

@@ -1355,7 +1355,7 @@ gap_tol: 0.2
           "  (예전엔 `*SET_PART_ADD` 면이 **0쌍 · 미해석 0** 으로 사라졌고 `*SET_SEGMENT_ADD` 는 세트 ID 를 절점으로 읽었다)",
           "`*CONTACT_…_ID` 의 제목은 CID(1~10칸)와 갈라 낸다 · 엣지·자기접촉·미해석 면에 `cid`(없으면 null) — 결과 쪽",
           "  rcforc·contact_profile 의 접촉 id 와 잇는 열쇠다(예전엔 제목이 `1ADD_to_3` 처럼 CID 와 붙어 나왔다 · 2026-10-23)",
-          "★JSON 맨 위 `recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
+          "★JSON 맨 위 `modeling_recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
           "  deck_sha256(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈 · 닫힘을 다 못 읽으면 null) · deck{from own_deck · always_null · unresolved[]} ·",
           "  parts[{pid · title · deck{secid · section · t_mm · mid · mat · contacts[id · type · side · via · set] · connections[type · count · rule] ·",
           "  origin machine · null_why}}] · source{deck_by}. 연결 type 은 열한 + other(spotweld_beam · spotweld_solid · spotweld_constraint · bolt_beam_cnrb ·",

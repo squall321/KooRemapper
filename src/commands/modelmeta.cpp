@@ -19,7 +19,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
 #include "contact_helpers.h"
-#include "deck_recipe.h"          // 레시피 덱 반쪽(DF-RL3 · 사용자 결정 12-19 물음 3 — modelmeta JSON 의 recipe 칸)
+#include "deck_recipe.h"          // 레시피 덱 반쪽(DF-RL3 · 사용자 결정 12-19 물음 3 — modelmeta JSON 의 modeling_recipe 칸 · 이름은 검토 Q7)
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 번호 커서와 같은 섹션 묶음 셈(레시피가 쓴다)
 #include "cli/ConsoleOutput.h"
 #include "cli/Version.h"          // 레시피 source.deck_by 의 판
@@ -1336,7 +1336,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     {
         const std::string fp = recipeFingerprint;
         const auto half = KooRemapper::recipe::build(rawLines, mesh, KooRemapper::ModelAssembler::sectionDefinitionLines(rawLines));
-        rf << "  \"recipe\": "
+        // 칸 이름 modeling_recipe — 사용자 결정 12-19 검토 Q7(계약 §3 hwax-modeling-recipe 와 맞고 분석 레시피와 가른다)
+        rf << "  \"modeling_recipe\": "
            << KooRemapper::recipe::toJson(half, fp, std::string("dynaforge@") + KooRemapper::kVersion,
                                           [](const std::string& t) { return "\"" + mm_jsonEsc(t) + "\""; })
            << "}\n";

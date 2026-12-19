@@ -5766,7 +5766,7 @@ KooRemapper modelmeta <config.yaml>
 > 바이트가 우연히 유효한 UTF-8 열이 되기도 해서입니다(「한글」 의 D1 B1). UTF-8 글자열은 그대로입니다. 예전엔 바이트를 그대로 실어 JSON 이
 > UTF-8 이 아니었고, 플랫폼 업로드 메타(`kfile_modelmeta`)가 modelmeta 를 통째로 잃었습니다(회귀 `test_modelmeta_includes.py` F 절).
 
-> **레시피 덱 반쪽 칸 `recipe`(2026-12-19 · DF-RL3 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」)**: 포털 이월 계약 §3 `hwax-modeling-recipe`
+> **레시피 덱 반쪽 칸 `modeling_recipe`(2026-12-19 · DF-RL3 · 사용자 결정 물음 3 「modelmeta JSON 에 늘 더한다」 · 칸 이름은 검토 Q7 — 계약 §3 의 hwax-modeling-recipe 와 맞고 분석 레시피와 가른다)**: 포털 이월 계약 §3 `hwax-modeling-recipe`
 > v1 의 덱 반쪽이다 — 덱 PID 마다 「어떻게 모델링했나」(섹션 · 두께 · 재질 · 접촉 · 연결)를 덱에서 읽고, StepForge 가 짓는 CAD 반쪽(간소화 · 메시)과
 > 같은 덱으로 잇는다. 업로드 때 도는 modelmeta 가 늘 싣는다(덱을 다시 읽지 않는다 — 실측 셈 0.002 ~ 0.33 초 · modelmeta 의 3 ~ 11 %).
 > - 맨 위 — `format` "hwax-modeling-recipe" · `version` 1 · `deck_sha256`(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈: sha256(JSON `{"includes":

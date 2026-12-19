@@ -363,7 +363,7 @@ def main():
             groups = [("전부", case.decks)] + ([(d, [d]) for d in case.decks] if len(case.decks) > 1 else [])
             for label, group in groups:
                 rc, text, outs = case.go(group)
-                if name == "modelmeta":   # 레시피의 덱 닫힘 지문(recipe.deck_sha256 — 2026-12-19)은 파일 바이트의 지문이다 — BOM 세 바이트로 늘 다르다(가린다)
+                if name == "modelmeta":   # 레시피의 덱 닫힘 지문(modeling_recipe.deck_sha256 — 2026-12-19)은 파일 바이트의 지문이다 — BOM 세 바이트로 늘 다르다(가린다)
                     def masked(o):
                         return {k: re.sub(rb'"deck_sha256": "[0-9a-f]{64}"', b'"deck_sha256": "S"', v) for k, v in o.items()}
                     outs, p_outs_cmp = masked(outs), masked(p_outs)
