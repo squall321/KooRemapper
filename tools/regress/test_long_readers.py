@@ -14,7 +14,7 @@
      사례와 같다 · 산출 덱이 `*KEYWORD LONG=Y` 를 싣는다
   B. 화면만 내는 둘(neutralaxis · info) — LONG 사례 rc 0 · 「키: 값」 줄이 표준 사례와 같다(시각 · 걸린 시간은 뺀다) · `[ERROR]` 가 없다
   C. info --strict — LONG 사례 rc 0
-  D. 나머지 사례 전부 — 설계된 거절 아홉(REFUSE)은 LONG 사례 rc 가 0 이 아니다. 그 밖은 A 와 같다 — 새로 쓰는 카드 · 곁 파일(dynain ·
+  D. 나머지 사례 전부 — 설계된 거절 열(REFUSE)은 LONG 사례 rc 가 0 이 아니다. 그 밖은 A 와 같다 — 새로 쓰는 카드 · 곁 파일(dynain ·
      IGA 인클루드)도 덱 폭으로 쓴다(11-22 · 2판 탐침이 찾은 표준 폭 카드 열다섯 op). 산출 가운데 덱 꼴(`.k` · `.dynain` · `*KEYWORD` 로
      시작하는 파일)을 다 견준다. 머리 없는 산출은 LS-DYNA 처럼 주 덱 폭을 물려받는 것으로 읽는다. IGA 인클루드는 낱말(`&이름`)로 견주므로
      LONG 쪽 칸이 20 칸 자리에 섰는지(왼쪽 · 오른쪽 맞춤)를 따로 본다.
@@ -40,8 +40,9 @@ FAILS, OKS = [], []
 OPS8 = ("cnrb2solid", "cnrb2spring", "cclip", "matswap", "ale", "stackwrap", "neutralaxis", "info")
 SCREEN_ONLY = ("neutralaxis", "info")
 TOKEN_KW = ("*ELEMENT_", "*SET_")
-# LONG=Y 덱을 「20 칸 서식을 확정하지 못했다」 로 거절하는 op 일곱 · 계약상 표준 폭 조각을 받는 둘(조각 폭 · 계획 sha)
-REFUSE = ("convert", "refine", "disconnect", "offset", "restack", "meshfix", "rbe", "cad_solid_merge_to_deck", "apply_carryover_plan")
+# LONG=Y 덱을 「20 칸 서식을 확정하지 못했다」 로 거절하는 op 일곱 · 계약상 표준 폭 조각을 받는 둘(조각 폭 · 계획 sha) · 사례가 기저 sha 로 덱 바이트를
+# 고정하는 하나(deck_variants — LONG 덱의 셸 두께 · 옮김은 test_deck_variants.py L 이 본다)
+REFUSE = ("convert", "refine", "disconnect", "offset", "restack", "meshfix", "rbe", "cad_solid_merge_to_deck", "apply_carryover_plan", "deck_variants")
 
 
 def check(name, cond, detail=""):

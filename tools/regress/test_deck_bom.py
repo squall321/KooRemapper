@@ -191,6 +191,44 @@ def differs(a, b):
     return out
 
 
+def variants(case, plain):
+    """deck_variants — 사례는 모프 기저를 쓴다(기저의 base_deck_sha256 이 덱 바이트를 고정한다). 덱의 BOM 은 거절 그대로(까닭 글이 BOM 을 말한다) ·
+    BOM 덱에서 낸 기저면 받는다(산출 덱은 쌍둥이와 같은 바이트 · BOM 없음). 기저 머리 JSON 의 BOM 은 떼고 경고로 받는다(D15 — 다른 JSON 입력과 같은 꼴)."""
+    deck = case.decks[0]
+    rc, text, outs = case.go([deck])
+    line = next((l for l in text.splitlines() if "basis_deck_sha" in l), "")
+    check("★deck_variants · 덱에 BOM → rc 1 · basis_deck_sha 줄이 「BOM」 을 말한다 · 덱을 쓰지 않는다",
+          rc == 1 and "BOM" in line and not any(r.endswith(".k") for r in outs), (rc, sorted(outs), line[-200:]))
+
+    def kdecks(o):
+        return {os.path.basename(r): d for r, d in o.items() if r.endswith(".k")}
+
+    def from_bom_deck(run):
+        """기저 머리의 base_deck_sha256 · deck.sha256 을 BOM 붙은 덱 바이트의 것으로 — 그 덱에서 낸 기저(파일의 files 지문은 이진의 것이라 그대로)."""
+        head = next(os.path.join(run, t.strip("[],")) for t in case.spec["files"]["dv.yaml"].split() if t.strip("[],").endswith("basis.json"))
+        with open(head, encoding="utf-8") as f:
+            t = f.read()
+        with open(os.path.join(run, deck), "rb") as f:
+            new = hashlib.sha256(f.read()).hexdigest()
+        old = json.loads(t)["base_deck_sha256"]
+        assert t.count(old) == 2
+        with open(head, "w", encoding="utf-8") as f:
+            f.write(t.replace(old, new))
+
+    rc, text, outs = case.go([deck], patch=from_bom_deck)
+    p_decks, decks = kdecks(plain[2]), kdecks(outs)
+    check("★deck_variants · BOM 덱에서 낸 기저 → rc 0 · 산출 덱(값 지문 이름)이 쌍둥이와 같다 · BOM 없음",
+          rc == 0 and bool(p_decks) and not differs(p_decks, decks) and not any(BOM in d for d in outs.values()),
+          (rc, sorted(p_decks), sorted(decks), [l[:160] for l in text.splitlines() if l.startswith("[ERROR]")][:3]))
+    jsons = [t.strip("[],") for t in case.spec["files"]["dv.yaml"].split() if t.strip("[],").endswith(".json")]
+    check("★deck_variants · 사례의 JSON 입력 셋(변수 · 후보 · 기저 머리)을 찾았다", len(jsons) == 3, jsons)
+    for js in jsons:
+        rc, text, outs = case.go([js])
+        warn = [l for l in text.splitlines() if "UTF-8 BOM" in l]
+        check("★deck_variants · %s 에 BOM → rc 0 · 「UTF-8 BOM」 경고 한 줄 · 산출 덱이 쌍둥이와 같다" % os.path.basename(js),
+              rc == 0 and len(warn) == 1 and not differs(p_decks, kdecks(outs)), (rc, warn, text[-300:]))
+
+
 def carryover(case, plain):
     """apply_carryover_plan — 덱은 거절 그대로(까닭 글이 BOM 을 말한다) · 조각은 떼고 경고로 받는다(D15)."""
     deck = case.decks[0]
@@ -358,6 +396,10 @@ def main():
                 continue
             if name == "apply_carryover_plan":
                 carryover(case, (p_rc, p_text, p_outs))
+                shutil.rmtree(root, ignore_errors=True)
+                continue
+            if name == "deck_variants":
+                variants(case, (p_rc, p_text, p_outs))
                 shutil.rmtree(root, ignore_errors=True)
                 continue
             groups = [("전부", case.decks)] + ([(d, [d]) for d in case.decks] if len(case.decks) > 1 else [])

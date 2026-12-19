@@ -608,6 +608,58 @@ def body(binary, tmp):
     d, nodes, rc, out, rep = gap_case(binary, tmp, "k3", [(1, 0, 1, 0, 1, 0, 1, 2)], bad2, [-0.02])
     refused_pre("K-3 op 의 모르는 칸(eps_zz) → op_refused(assemble 은 경고만 — 오타가 값 없이 지나간다)", rc, out, rep, d, "op_refused")
 
+    print("L 덱 꼴 — CRLF · 말미 개행 없음 · BOM · LONG=Y(기저 없이 셸 두께 · 옮김)")
+    tv = [{"name": "t4", "param": "shell_t", "target": "pid:4", "bounds": [0.1, 1.0]},
+          {"name": "mv", "param": "move", "target": "pid:6", "direction": [0, 0, 1], "bounds": [-1, 1]}]
+    raw = open(os.path.join(EX, "deck.k"), "rb").read()
+    for tag, data, what in (("l1", raw.replace(b"\n", b"\r\n"), "CRLF"), ("l2", raw.rstrip(b"\n"), "말미 개행 없음"),
+                            ("l3", b"\xef\xbb\xbf" + raw, "BOM")):
+        d = stage(tmp, tag)
+        open(os.path.join(d, "deck.k"), "wb").write(data)
+        write_json(d, "variables.json", tv)
+        write_json(d, "candidates.json", [{"values": {"t4": 0.6, "mv": 0.5}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        p = decks(d)[0] if decks(d) else None
+        ok = rc == 0 and p is not None
+        if ok:
+            b = open(p, "rb").read()
+            if what == "CRLF":
+                ok = b.count(b"\r\n") == b.count(b"\n") and b.endswith(b"\r\n")
+            elif what == "말미 개행 없음":
+                ok = not b.endswith(b"\n") and b"\r" not in b
+            else:
+                ok = not b.startswith(b"\xef\xbb\xbf")
+            ok = ok and abs(float(section_t(p, 4)[0]) - 0.6) < 1e-12
+        check("L-%s %s 덱 → rc 0 · 개행 · 머리 꼴 그대로(BOM 은 싣지 않는다) · 두께 0.6" % (tag[1:], what), ok, (rc, out[-400:]))
+    sys.path.insert(0, HERE)
+    import test_long_readers as TL   # 표준 덱을 LONG=Y 로(칸마다 20 칸)
+    d = stage(tmp, "l4")
+    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(TL.to_long(raw.decode("utf-8")))
+    write_json(d, "variables.json", tv)
+    write_json(d, "candidates.json", [{"values": {"t4": 0.6, "mv": 0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    p = decks(d)[0] if decks(d) else None
+    ok = rc == 0 and p is not None
+    if ok:
+        t4 = None
+        for b in blocks(p, "*SECTION_SHELL_TITLE"):
+            if len(b) >= 3 and b[1][:20].strip() == "4":
+                t4 = [b[2][i:i + 20].strip() for i in range(0, 80, 20)]
+        nodes = {}
+        kw = None
+        for ln in open(p, encoding="utf-8"):
+            if ln.startswith("*"):
+                kw = ln.strip().upper()
+                continue
+            if kw == "*NODE" and not ln.startswith("$") and ln.strip():
+                nodes[int(ln[0:20])] = float(ln[60:80])
+        n6 = pid_nodes(os.path.join(EX, "deck.k"), {6})
+        ok = t4 is not None and all(abs(float(x) - 0.6) < 1e-12 for x in t4) and \
+            all(abs(nodes[n] - (base_nodes[n][2] + (0.5 if n in n6 else 0.0))) < 1e-6 for n in base_nodes)
+    check("L-4 LONG=Y 덱 → rc 0 · 20 칸 셸 두께 T1 ~ T4 = 0.6 · PID 6 은 z + 0.5", ok, (rc, out[-400:]))
+
 
 if __name__ == "__main__":
     sys.exit(main())

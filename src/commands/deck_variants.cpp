@@ -10,6 +10,7 @@
 #include "util/RelPath.h"
 #include "util/Sha256.h"
 #include "util/StagedWrite.h"
+#include "util/StrictJson.h"
 #include "util/Utf8.h"
 #include "util/YamlComment.h"
 #include "util/YamlLogicalLines.h"
@@ -222,6 +223,7 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
     };
     auto refuse = [&](const std::string& why) {
         rep.ok = false;
+        for (const auto& w : rep.warnings) console.warning(tag + w.detail);
         for (const auto& p : rep.problems) console.error(tag + p.kind + " — " + p.detail);
         writeReport();
         console.error(tag + why);
@@ -232,10 +234,14 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
     std::string text;
     std::vector<vr::Variable> vars;
     std::vector<vr::Candidate> cands;
+    // JSON 입력 맨 앞의 UTF-8 BOM 은 떼고 경고 한 줄(다른 JSON 입력과 같은 꼴 — 2026-12-03 D15 · json::stripBom)
+    auto bomOff = [&](std::string& t, const std::string& path) {
+        if (KooRemapper::json::stripBom(t)) rep.warnings.push_back({"json_bom", KooRemapper::json::bomWarning(path)});
+    };
     if (!readFile(variables, text)) problem("variables_read", "변수 정의를 열지 못했다: " + variables);
-    else vr::parseVariables(text, vars, rep.problems);
+    else { bomOff(text, variables); vr::parseVariables(text, vars, rep.problems); }
     if (!readFile(candidates, text)) problem("candidates_read", "후보 목록을 열지 못했다: " + candidates);
-    else vr::parseCandidates(text, cands, rep.problems);
+    else { bomOff(text, candidates); vr::parseCandidates(text, cands, rep.problems); }
     std::vector<vr::Basis> basisStore(bases.size());
     std::map<std::string, const vr::Basis*> basisOf;
     std::vector<vr::BasisDigest> digests;
@@ -244,7 +250,8 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
         std::string head;
         if (!readFile(bases[k], head)) { problem("basis_read", "기저 머리를 열지 못했다: " + bases[k]); continue; }
         vr::Basis& b = basisStore[k];
-        b.headSha256 = KooRemapper::util::sha256Hex(head);
+        b.headSha256 = KooRemapper::util::sha256Hex(head);   // 받은 바이트 그대로(일괄 열쇠)
+        bomOff(head, bases[k]);
         std::vector<vr::Problem> bp;
         if (!vr::parseBasisHead(head, b.head, bp)) {
             for (auto& p : bp) problem(p.kind, bases[k] + " — " + p.detail);
@@ -305,7 +312,10 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& [n, b] : basisOf) {
         if (rep.deckSha.empty()) break;
         if (b->head.baseDeckSha256 != rep.deckSha)
-            problem("basis_deck_sha", "기저 " + n + " — base_deck_sha256(" + b->head.baseDeckSha256.substr(0, 12) + ")이 기준 덱(" + rep.deckSha.substr(0, 12) + ")과 다르다 — 이 덱의 기저가 아니다");
+            problem("basis_deck_sha", "기저 " + n + " — base_deck_sha256(" + b->head.baseDeckSha256.substr(0, 12) + ")이 기준 덱(" + rep.deckSha.substr(0, 12) + ")과 다르다 — 이 덱의 기저가 아니다" +
+                                          (deckBytes.compare(0, 3, "\xEF\xBB\xBF") == 0
+                                               ? std::string(" · 이 덱은 UTF-8 BOM 으로 시작한다 — 기저를 낸 덱에 BOM 이 없었다면 그 세 바이트만으로 지문이 다르다(이월 적용 deck_sha 와 같은 규칙)")
+                                               : std::string()));
         bool same = b->head.deckIncludes.size() == rep.includes.size();
         for (size_t k = 0; same && k < rep.includes.size(); ++k)
             same = b->head.deckIncludes[k].relpath == rep.includes[k].relpath && b->head.deckIncludes[k].sha256 == rep.includes[k].sha256;
@@ -437,6 +447,7 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     for (const auto& n : staged.takeNotes()) n.warn ? console.warning(tag + n.text) : console.println(tag + n.text);
+    for (const auto& w : rep.warnings) console.warning(tag + w.detail);
     long long built = 0, existing = 0, refused = 0;
     for (const auto& w : rep.rows) {
         (w.state == "built" ? built : w.state == "existing" ? existing : refused)++;
