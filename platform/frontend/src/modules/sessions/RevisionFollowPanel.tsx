@@ -169,7 +169,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
             <option value="follow">따라 옮기기</option>
           </Select>
         </label>
-        <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="개발 단계" className="w-36 text-xs" />
+        <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="파생 세션 단계" className="w-36 text-xs" />
       </div>
       {opts.rebind === 'geometric' && <div className="text-warning">자리로 잇기는 바꿔 넣거나 지우는 파트를 가리키는 세트 · 접촉 · 구속을 거리 안의 새 메시에 잇습니다 — 거리를 넘은 줄은 거절로 남습니다.</div>}
       <Button size="sm" variant="primary" disabled={!plan || go.isPending} onClick={() => go.mutate()}>
