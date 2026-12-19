@@ -8030,7 +8030,11 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 몫을 잰다 — 계약 §2 의 `min_ratio` 이고 StepForge `core/carryover_build.py` check_elements 와 같은 셈이다(정본 `rebind::elementMinRatio` ·
 `include/assembly/CarryoverRebind.h` — deck_variants 후보 관문도 같은 셈 · 같은 문턱). 몫 ≤ 0(뒤집힘)이거나 **0.2 아래**(`rebind::kMinRatioFloor` —
 모서리 사면체 부피가 옮기기 전의 1/5 아래로 줄었다)인 이웃이 하나라도 있으면 `quality_neighbour` 로 바꿔 넣지 않고 min_ratio 를 보고에 싣는다
-(12-19 물음 2 · StepForge 기저 잡은 뒤집힘만 거절해 그쪽이 통과시킨 기저를 우리가 거절할 수 있다). 꼴을 모르는 요소(정규화하지 않은 쐐기 …)는 `unchecked` 로 센다. 격자 밖 요소(보 · 이산 · 질량 …)는
+(12-19 물음 2 · StepForge 기저 잡은 뒤집힘만 거절해 그쪽이 통과시킨 기저를 우리가 거절할 수 있다). 잡음 모서리는 몫 셈에서 건넌다 — 앞 부피가
+그 요소의 가장 큰 |앞 모서리 부피| 의 1e-9 배 안인 모서리(`rebind::kCornerNoise` · 사용자 결정 12-19 — 겹친 두 꼭짓점의 −2.78e-17 같은 부피는 평행
+이동만으로 부호가 바뀌어 뒤집힘으로 읽혔다 · 진짜 뒤집힘은 다른 모서리 · 야코비안 검사가 잡는다)이고, 셸은 앞 셋의 법선이 그 요소의 가장 큰 |앞
+모서리 외적| 의 1e-9 배 안이면(앞 셋이 한 줄) 잴 것이 없다. StepForge check_elements 는 앞 부피가 정확히 0 인 모서리만 건너므로 이 점만 다르다.
+다 건넌 요소와 꼴을 모르는 요소(정규화하지 않은 쐐기 …)는 `unchecked` 로 센다. 격자 밖 요소(보 · 이산 · 질량 …)는
 옮긴 절점을 그대로 따른다(관문 없음 · 보고의 `with` 에 적는다).
 
 보고 — `policy{rebind · shared_nodes · rebind_tol}` · `rebind[{keyword · line(1-기반 키워드 줄) · file(인클루드면 상대 경로 · 주 덱이면 null) · pid ·

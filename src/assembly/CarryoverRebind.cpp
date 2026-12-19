@@ -233,10 +233,14 @@ std::vector<double> cornerVolumes(const Solid& s) {
 bool solidRatio(const Solid& before, const Solid& after, double& minRatio) {
     const auto vb = cornerVolumes(before), va = cornerVolumes(after);
     if (vb.empty() || vb.size() != va.size()) return false;
+    // 잡음 모서리(사용자 결정 12-19) — 앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 kCornerNoise 배 안이면 건넌다(겹친 두 꼭짓점의 −2.78e-17
+    //   같은 부피는 평행 이동만으로도 부호가 바뀐다). 다 건너면 잴 모서리가 없다(false — 셈 밖)
+    double big = 0;
+    for (double v : vb) big = std::max(big, std::fabs(v));
     bool any = false;
     double worst = std::numeric_limits<double>::infinity();
     for (size_t k = 0; k < vb.size(); ++k) {
-        if (vb[k] == 0) continue;   // StepForge 와 같다 — 앞 부피 0 인 모서리는 건넌다
+        if (std::fabs(vb[k]) <= kCornerNoise * big) continue;
         worst = std::min(worst, va[k] / vb[k]);
         any = true;
     }
@@ -248,8 +252,15 @@ bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>
     if (before.size() < 3 || after.size() < 3) return false;
     const Vector3D nb = (before[1] - before[0]).cross(before[2] - before[0]);
     const Vector3D na = (after[1] - after[0]).cross(after[2] - after[0]);
-    const double den = std::max(nb.dot(nb), 1e-300);
-    ratio = nb.dot(na) / den;
+    // 솔리드와 같은 잡음 규칙 — 앞 셋의 법선이 그 요소의 가장 큰 |앞 모서리 외적| 의 kCornerNoise 배 안이면(앞 셋이 한 줄) 잴 것이 없다(false — 셈 밖)
+    double big = 0;
+    const size_t m = before.size();
+    for (size_t k = 0; k < m; ++k) {
+        const Vector3D& p = before[k];
+        big = std::max(big, (before[(k + 1) % m] - p).cross(before[(k + m - 1) % m] - p).magnitude());
+    }
+    if (nb.magnitude() <= kCornerNoise * big) return false;
+    ratio = nb.dot(na) / nb.dot(nb);
     return true;
 }
 

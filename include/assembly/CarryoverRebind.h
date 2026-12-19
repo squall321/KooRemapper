@@ -57,13 +57,18 @@ double distance(const Vector3D& q, const Solid& s);         // 안이면 0 · �
 // 모서리 사면체 부피(꼭짓점, 이웃 셋) — StepForge `_CORNERS` 와 같은 차례 · 같은 셈(dot(pi − pc, (pj − pc) × (pk − pc))).
 // 옮기기 전 · 뒤 두 값의 몫(뒤 ÷ 앞)이 `min_ratio` 의 재료다
 std::vector<double> cornerVolumes(const Solid& s);
-// 앞 · 뒤 솔리드(같은 꼴)의 가장 작아진 몫 — 앞 부피가 0 인 모서리는 건넌다. 잴 모서리가 없으면 false
+// 잡음 모서리의 문턱(사용자 결정 12-19) — 앞 모서리 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 이 배 안이면 몫 셈에서 건넌다(강체 이동 · 변형
+//   모두 — 겹친 꼭짓점의 −2.78e-17 같은 부피는 평행 이동만으로 부호가 바뀐다). 진짜 뒤집힘은 다른 모서리 · 야코비안 검사가 잡는다
+constexpr double kCornerNoise = 1e-9;
+// 앞 · 뒤 솔리드(같은 꼴)의 가장 작아진 몫 — 잡음 모서리(kCornerNoise)는 건넌다. 잴 모서리가 없으면(다 건넜으면) false
 bool solidRatio(const Solid& before, const Solid& after, double& minRatio);
-// 셸(고유 꼭짓점 셋 이상 — 앞 셋) — 앞 · 뒤 법선(외적)의 내적 ÷ 앞 법선의 제곱. 잴 수 없으면 false
+// 셸(고유 꼭짓점 셋 이상 — 앞 셋) — 앞 · 뒤 법선(외적)의 내적 ÷ 앞 법선의 제곱. 앞 셋의 법선이 그 요소의 가장 큰 |앞 모서리 외적|(고유 꼭짓점마다
+//   이웃 두 변의 외적)의 kCornerNoise 배 안이면(앞 셋이 한 줄) 잡음이라 false — 솔리드와 같은 규칙
 bool shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio);
 
 // ★min_ratio 의 정본 — 메시 요소 하나의 가장 작아진 몫(앞 메시의 요소 → 뒤 메시의 같은 요소). 셸(QUAD4 — 삼각 포함)은 shellRatio(앞 셋 고유
-//   꼭짓점) · 솔리드는 formOf(8칸 절점 번호)로 가른 꼴의 solidRatio. 꼴을 모르거나 절점이 없으면 false(부르는 쪽이 「못 잰 요소」 로 센다).
+//   꼭짓점) · 솔리드는 formOf(8칸 절점 번호)로 가른 꼴의 solidRatio. 꼴을 모르거나 절점이 없거나 잡음 모서리만 있으면 false(부르는 쪽이
+//   「못 잰 요소」 로 센다 — 뒤집힘 검사는 따로). StepForge check_elements 와 같은 셈에 잡음 규칙(kCornerNoise)만 더했다.
 //   follow 이웃 관문(이 갈래)과 deck_variants 후보 관문(VA 갈래)이 같은 셈 · 같은 문턱을 쓴다(사용자 결정 12-19 물음 2 — 합칠 때 이 자리로 모은다)
 bool elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio);
 // 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)

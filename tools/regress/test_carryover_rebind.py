@@ -20,6 +20,8 @@
   · 허용 거리를 넘긴 줄(형상이 바뀐 자리의 PID 4 절점 SPC)만 rebind_far 로 거절되고 산출이 없다
   · follow — 나눔 절점이 x + 2 로 옮겨지고 이웃 사면체의 몫이 0.6(= 3/5) · 뒤집히면 quality_neighbour · 두 줄이 한 절점을 다르게 옮기면
     follow_conflict · remesh 줄은 follow 여도 shared_nodes
+  · 잡음 모서리(사용자 결정 12-19) — 겹친 꼭짓점의 필렛 꼴 이웃(앞 모서리 부피 −2.78e-17)이 0.1 평행 이동하면 몫 1(그 모서리를 건넌다) ·
+    앞 셋이 한 줄인 셸 이웃은 셈 밖(unchecked) — 전제(잡음이 덱에 있다)는 이 시험이 덱에서 따로 잰다
 
 usage: test_carryover_rebind.py <KooRemapper 바이너리>
 """
@@ -779,6 +781,89 @@ def main(binary):
         rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
         rep = load_rep(d)
         check("E-8 morph 줄의 나눔도 follow 로 옮긴다(rc 0 · 이웃 1)", rc == 0 and rep["shared"] and rep["shared"][0]["pid"] == 2 and rep["shared"][0]["neighbours"] == 1, out[-300:])
+
+        # 잡음 모서리(사용자 결정 12-19 — 앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 1e-9 배 안이면 몫 셈에서 건넌다). 이웃이 움직이는 PID 3 과
+        #   절점을 모두 나누면 이웃은 평행 이동만 한다 — 몫은 1 이어야 한다(옛 셈은 잡음 모서리의 부호로 뒤집힘 · 0.2 아래라 했다)
+        def noise_deck(name, dvec, extra_nodes, solid3, solid9, shell10):
+            d = stage(name)
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            out, part = [], True
+            for ln in lines:
+                u = ln.strip().upper()
+                if u.startswith("*SECTION_SOLID_TITLE") and part:
+                    out += ["*PART", "NEIGHBOUR#9", "%10d%10d%10d" % (9, 5, 5), "*PART", "SKIN#10", "%10d%10d%10d" % (10, 4, 4)]
+                    part = False
+                out.append(ln)
+                if u == "*NODE":
+                    out += extra_nodes
+                if u == "*ELEMENT_SOLID":
+                    out += solid3 + solid9
+                if u == "*ELEMENT_SHELL":
+                    out += shell10
+            open(path, "w", encoding="utf-8").write("\n".join(out))
+            plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+            row = [r for r in plan["parts"] if r["pid"] == 3][0]
+            row["transform"] = [1.0, 0.0, 0.0, dvec[0], 0.0, 1.0, 0.0, dvec[1], 0.0, 0.0, 1.0, dvec[2], 0.0, 0.0, 0.0, 1.0]
+            row["translation"] = list(dvec)
+            json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            reseal(d)
+            return d
+
+        HEXC = [(0, 1, 3, 4), (1, 2, 0, 5), (2, 3, 1, 6), (3, 0, 2, 7), (4, 7, 5, 0), (5, 4, 6, 1), (6, 5, 7, 2), (7, 6, 4, 3)]
+
+        def corner_vols(ps):
+            return [dot(sub(ps[b], ps[a]), cross(sub(ps[c], ps[a]), sub(ps[e], ps[a]))) for a, b, c, e in HEXC]
+
+        fn_, fe_, _fb, _fr = read_k(os.path.join(REPO, "tests", "fillet", "fillet_result.k"))
+        fraw = {int(l[:8]): l[8:56] for l in _fr if l[:8].strip().isdigit() and len(l) >= 56 and "." in l[8:56]}
+        f_nodes, f3, f9, nid = [], [], [], 9101
+        for k, eid in enumerate((202, 220, 231)):
+            ids = []
+            for n in fe_[eid][1]:
+                f_nodes.append("%8d%s" % (nid, fraw[n]))
+                ids.append(nid)
+                nid += 1
+            f3.append("%8d%8d" % (9101 + k, 3) + "".join("%8d" % i for i in ids))
+            f9.append("%8d%8d" % (9111 + k, 9) + "".join("%8d" % i for i in ids))
+        for tag, dvec in (("x", (0.1, 0.0, 0.0)), ("y", (0.0, 0.1, 0.0)), ("z", (0.0, 0.0, 0.1)), ("xyz", (0.1, 0.1, 0.1))):
+            d = noise_deck("f_noise_" + tag, dvec, f_nodes, f3, f9, [])
+            dn_, de_, _b, _r = read_k(os.path.join(d, "deck.k"))
+            vols = [corner_vols([dn_[n] for n in de_[e][1]]) for e in (9111, 9112, 9113)]
+            noisy = all(any(v != 0 and abs(v) <= 1e-9 * max(abs(x) for x in vs) for v in vs) for vs in vols)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            on, _oe, _ob, _or = read_k(os.path.join(d, "out.k"))
+            moved = all(n in on and max(abs(on[n][i] - (dn_[n][i] + dvec[i])) for i in range(3)) < 1e-6 for n in range(9101, 9125))
+            sh = rep["shared"][0] if rep["shared"] else {}
+            check("E-11%s 필렛 꼴 이웃(요소 202 · 220 · 231 — 잡음 모서리) %s 0.1 평행 이동 — 몫 1 · 뒤집힘 0 · rc 0" % (tag, tag),
+                  noisy and rc == 0 and moved and sh.get("neighbours") == 3 and sh.get("inverted") == 0 and sh.get("unchecked") == 0 and
+                  sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 1.0) < 1e-6, (noisy, moved, rep["problems"], rep["shared"]))
+        # 셸 — 앞 셋이 한 줄(십진으로 정확한 가운데 점)인 사각 셸 이웃(PID 10)은 법선 제곱이 잡음이라 셈 밖(unchecked) · 넷 다 PID 3 사면체 둘과 나눈다
+        sp = [(1.047732982, 0.143198950, 3.952267016), (1.523866491, 0.291269389, 4.256463594), (2.0, 0.439339828, 4.560660172),
+              (1.155876399, 0.467629198, 4.532370802), (1.5, 0.3, 3.0), (1.6, 0.5, 3.1)]
+
+        def tet8(a, b, c, e):
+            v = dot(sub(sp[b], sp[a]), cross(sub(sp[c], sp[a]), sub(sp[e], sp[a])))
+            o = [a, b, c, e] if v > 0 else [a, c, b, e]
+            return "".join("%8d" % (9201 + i) for i in o + [o[3]] * 4)
+
+        s_nodes = ["%8d%16.9f%16.9f%16.9f" % (9201 + i, *pt) for i, pt in enumerate(sp)]
+        s3 = ["%8d%8d" % (9201, 3) + tet8(0, 1, 3, 4), "%8d%8d" % (9202, 3) + tet8(1, 2, 3, 5)]
+        s10 = ["%8d%8d%8d%8d%8d%8d" % (9211, 10, 9201, 9202, 9203, 9204)]
+        for tag, dvec in (("x", (0.1, 0.0, 0.0)), ("z", (0.0, 0.0, 0.1)), ("xyz", (0.1, 0.1, 0.1))):
+            d = noise_deck("s_noise_" + tag, dvec, s_nodes, s3, [], s10)
+            dn_, _de, _b, _r = read_k(os.path.join(d, "deck.k"))
+            q = [dn_[9201 + i] for i in range(4)]
+            nb = cross(sub(q[1], q[0]), sub(q[2], q[0]))
+            big = max(math.sqrt(dot(c_, c_)) for c_ in (cross(sub(q[(k + 1) % 4], q[k]), sub(q[(k + 3) % 4], q[k])) for k in range(4)))
+            noisy = math.sqrt(dot(nb, nb)) <= 1e-9 * big
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+            rep = load_rep(d)
+            sh = rep["shared"][0] if rep["shared"] else {}
+            check("E-12%s 앞 셋이 한 줄인 셸 이웃 %s 0.1 평행 이동 — 셈 밖(unchecked 1) · rc 0" % (tag, tag),
+                  noisy and rc == 0 and sh.get("neighbours") == 1 and sh.get("unchecked") == 1 and sh.get("inverted") == 0 and sh.get("min_ratio") is None,
+                  (noisy, rep["problems"], rep["shared"]))
 
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")

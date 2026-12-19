@@ -3161,7 +3161,8 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
     }
     // ⑧ follow 이웃 관문(DF-RL2 · 사용자 결정 12-12 묻는 것 7 · 12-19 물음 2) — 옮긴 나눔 절점을 쓰는, 움직이지 않는 PID 의 격자 요소마다 모서리
     //   사면체 부피(셸은 법선)의 뒤 ÷ 앞 가장 작은 몫(계약 §2 min_ratio — StepForge check_elements 와 같은 셈 · 정본 rebind::elementMinRatio).
-    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르는 요소는 unchecked 로 센다. 이웃은
+    //   앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 1e-9 배 안인 잡음 모서리는 건넌다(rebind::kCornerNoise · 사용자 결정 12-19).
+    //   몫 ≤ 0(뒤집힘)이거나 0.2(rebind::kMinRatioFloor) 아래인 이웃이 하나라도 있으면 거절한다. 꼴을 모르거나 잡음 모서리만 있는 요소는 unchecked 로 센다. 이웃은
     //   그 요소가 쓴 옮긴 절점의 주인 줄마다 센다
     if (!carry_.follow.empty()) {
         std::map<long long, size_t> entryOf;
