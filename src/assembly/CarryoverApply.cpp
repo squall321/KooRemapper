@@ -1994,7 +1994,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         auto pad = [](const std::string& s, int w) { return s.size() < static_cast<size_t>(w) ? std::string(static_cast<size_t>(w) - s.size(), ' ') + s : s; };
 
         // ── 칸 가르기 — 절점 하나 · 세그먼트 세트 · 요소 세트 · 아직 정하지 않은 꼴 · 다시 쓰지 못하는 꼴 ──
-        std::map<std::pair<size_t, long long>, std::vector<const noderefs::Ref*>> singleNode;
+        std::map<std::pair<size_t, long long>, std::vector<const noderefs::Ref*>> singleNode, valueGroups;
         std::map<size_t, std::set<long long>> segBlocks, elemBlocks, nodeSetBlocks;
         std::map<std::pair<size_t, long long>, std::string> refusedBlocks;   // (키워드 줄 · PID) → 까닭(한 번씩)
         for (const auto& r : rebindNode) {
@@ -2009,7 +2009,14 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 case noderefs::ListCard::SetNodeGeneral:
                     refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_GENERAL 세트는 옵션 줄로 멤버를 고른다 — 멤버 목록으로 다시 쓰지 않는다");
                     break;
-                default: singleNode[{r.kwLine, pid}].push_back(&r); break;
+                default:
+                    if (kw.rfind("*DEFINE_COORDINATE_NODES", 0) == 0)   // 사용자 결정 12-19 검토 Q3 — 세 절점이 한 틀이다
+                        refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "세 절점(N1 · N2 · N3)이 한 좌표계를 정의한다 — 따로 가장 가까운 새 절점으로 옮기면 "
+                                                                              "축이 무너지거나 돈다(검토 Q3)");
+                    else if (kw == "*BOUNDARY_SPC_NODE" || kw == "*INITIAL_VELOCITY_NODE" || kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE")
+                        valueGroups[{r.kwLine, pid}].push_back(&r);   // 절점마다 값을 주는 줄 — 줄 묶음을 절점 세트처럼 덮는다(검토 Q3)
+                    else singleNode[{r.kwLine, pid}].push_back(&r);
+                    break;
             }
         }
         std::map<std::pair<size_t, long long>, std::vector<int>> stressHits, deathHits;
@@ -2442,6 +2449,155 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             }
         }
 
+        // ── 절점 덮개(사용자 결정 12-19 물음 1 a · 검토 Q3 — 절점 세트 · 절점마다 값을 주는 줄 묶음이 같이 쓴다) — 옛 멤버가 모두 든 옛 요소(솔리드는 부피 ·
+        //    셸은 면) · 솔리드 겉면 면 · 두 끝이 멤버인 요소 모서리가 덮던 자리 안(거리 ≤ tolF)에 드는 새 조각 절점을 모두 고르고, 그 어느 것도 이루지
+        //    못하는 외딴 옛 멤버는 가장 가까운 새 절점 하나(tolN 안). 옛 멤버 자리가 새 조각에서 허용 거리 밖이면 far 에 싣는다. 끝내 모르는 꼴의 옛
+        //    요소가 멤버를 덮으면 unknown(검토 D2 — 외딴 갈래로 떨어뜨리지 않는다) ──
+        struct Cover { bool unknown = false; int unknownEid = 0; std::vector<long long> picked, far; double maxCover = 0, maxIso = 0; bool anyIso = false; };
+        auto coverNodes = [&](long long pid, const std::set<int>& Mp, const NewPart& np) {
+            Cover cv;
+            // 덮개 — 부피(솔리드) · 면(셸 요소 · 솔리드 겉면 면) · 모서리(두 끝이 멤버인 요소 모서리)
+            struct Prim { int kind = 0; Solid s; Face f; Vector3D a, b; };   // 0 부피 · 1 면 · 2 모서리
+            std::vector<Prim> prims;
+            std::set<int> inVol, inSurf;
+            std::map<std::array<long long, 4>, std::pair<int, std::vector<int>>> faceUse;   // 솔리드 면 → (쓴 수 · 바깥 감김 절점)
+            std::set<std::pair<int, int>> edgeSeen;
+            bool unknownCover = false;
+            int unknownEid = 0;
+            auto pos = [&](int n, Vector3D& p) { return oldPos(n, p); };
+            auto addEdge = [&](int a, int b) {
+                if (a == b || !Mp.count(a) || !Mp.count(b) || !edgeSeen.insert({std::min(a, b), std::max(a, b)}).second) return;
+                Prim pr;
+                pr.kind = 2;
+                if (!pos(a, pr.a) || !pos(b, pr.b)) return;
+                prims.push_back(pr);
+                inSurf.insert(a);
+                inSurf.insert(b);
+            };
+            for (int eid : elemsOf[pid]) {
+                const Element& e = M.elements.at(eid);
+                if (e.type == ElementType::QUAD4) {
+                    std::vector<int> u;
+                    for (size_t k = 0; k < 4; ++k)
+                        if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
+                    if (u.size() < 3) continue;
+                    bool all = true;
+                    for (int n : u) all = all && Mp.count(n);
+                    if (all) {
+                        Prim pr;
+                        pr.kind = 1;
+                        pr.f.n = static_cast<int>(u.size());
+                        bool ok = true;
+                        for (size_t k = 0; k < u.size(); ++k) ok = ok && pos(u[k], pr.f.p[k]);
+                        if (ok) { prims.push_back(pr); inSurf.insert(u.begin(), u.end()); }
+                    }
+                    for (size_t k = 0; k < u.size(); ++k) addEdge(u[k], u[(k + 1) % u.size()]);
+                    continue;
+                }
+                std::array<long long, 8> n8{};
+                for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
+                const rebind::Form fm = rebind::formOf(n8);
+                if (fm == rebind::Form::Unknown) {   // 끝내 모르는 꼴이 멤버를 덮으면 덮개를 못 세운다 — 외딴 갈래로 보내지 않는다(검토 D2)
+                    for (size_t k = 0; k < 8 && !unknownCover; ++k) unknownCover = e.nodeIds[k] > 0 && Mp.count(e.nodeIds[k]) != 0;
+                    if (unknownCover) unknownEid = eid;
+                    continue;
+                }
+                const auto& cs = rebind::cornerSlots(fm);
+                std::vector<int> ids;
+                for (int sl : cs) ids.push_back(static_cast<int>(n8[static_cast<size_t>(sl)]));
+                bool all = true;
+                for (int n : ids) all = all && Mp.count(n);
+                if (all) {
+                    Prim pr;
+                    pr.kind = 0;
+                    pr.s.form = fm;
+                    bool ok = true;
+                    for (int n : ids) { Vector3D p; ok = ok && pos(n, p); pr.s.c.push_back(p); }
+                    if (ok) { prims.push_back(pr); inVol.insert(ids.begin(), ids.end()); }
+                }
+                for (const auto& fs : rebind::faceSlots(fm)) {
+                    std::array<long long, 4> key{};
+                    std::vector<int> fn;
+                    for (size_t k = 0; k < fs.size(); ++k) { fn.push_back(ids[static_cast<size_t>(fs[k])]); key[k] = fn.back(); }
+                    std::sort(key.begin(), key.end());
+                    auto& u = faceUse[key];
+                    if (u.first++ == 0) u.second = fn;
+                }
+                for (const auto& [a, b] : rebind::edgeSlots(fm)) addEdge(ids[static_cast<size_t>(a)], ids[static_cast<size_t>(b)]);
+            }
+            if (unknownCover) { cv.unknownEid = unknownEid; cv.unknown = true; return cv; }
+            std::set<int> onSurface;   // 옛 솔리드 겉면(한 번 쓰인 면)의 절점 — 면 · 모서리 멤버가 겉면 자리인지 가른다
+            for (const auto& [key, u] : faceUse)
+                if (u.first == 1) onSurface.insert(u.second.begin(), u.second.end());
+            bool shellPart = true;
+            for (int eid : elemsOf[pid]) shellPart = shellPart && M.elements.at(eid).type == ElementType::QUAD4;
+            for (const auto& [key, u] : faceUse) {   // 솔리드 겉면 면(한 번 쓰인 면)이 멤버로만 이뤄졌으면
+                (void)key;
+                if (u.first != 1) continue;
+                bool all = true;
+                for (int n : u.second) all = all && Mp.count(n);
+                if (!all) continue;
+                Prim pr;
+                pr.kind = 1;
+                pr.f.n = static_cast<int>(u.second.size());
+                bool ok = true;
+                for (size_t k = 0; k < u.second.size(); ++k) ok = ok && pos(u.second[k], pr.f.p[k]);
+                if (ok) { prims.push_back(pr); inSurf.insert(u.second.begin(), u.second.end()); }
+            }
+            // 못 이은 것 — 멤버 자리마다: 부피 멤버 · 겉면이 아닌 면 · 모서리 멤버는 새 요소(솔리드 안이면 0)에서, 옛 겉면 자리의 면 · 모서리 멤버와
+            // 셸 파트의 멤버는 새 겉면(셸 면)에서 tolF · 외딴 멤버는 가장 가까운 새 절점 tolN
+            auto& far = cv.far;
+            auto& picked = cv.picked;
+            double& maxd = cv.maxCover;
+            double& maxIso = cv.maxIso;
+            bool& anyIso = cv.anyIso;
+            for (int n : Mp) {
+                Vector3D x;
+                if (!pos(n, x)) { far.push_back(n); continue; }
+                double bd = std::numeric_limits<double>::infinity();
+                if (inVol.count(n) || (inSurf.count(n) && !shellPart && !onSurface.count(n))) {
+                    for (int ci : np.egrid.near(x, np.tolF)) {
+                        const auto& e = np.elems[static_cast<size_t>(ci)];
+                        bd = std::min(bd, e.shell ? rebind::distance(x, e.f) : rebind::distance(x, e.s));
+                    }
+                    if (!(bd <= np.tolF)) far.push_back(n);
+                    else maxd = std::max(maxd, bd);
+                } else if (inSurf.count(n)) {
+                    for (int fi : np.fgrid.near(x, np.tolF)) bd = std::min(bd, rebind::distance(x, np.faces[static_cast<size_t>(fi)].f));
+                    if (!(bd <= np.tolF)) far.push_back(n);
+                    else maxd = std::max(maxd, bd);
+                } else {   // 외딴 멤버 — 가장 가까운 새 절점 하나(거리는 따로 — 보고 isolated_max_mm)
+                    long long best = -1;
+                    for (int c : np.ngrid.near(x, np.tolN)) {
+                        const double d = (np.nxyz[static_cast<size_t>(c)] - x).magnitude();
+                        if (d < bd || (d == bd && np.nid[static_cast<size_t>(c)] < best)) { bd = d; best = np.nid[static_cast<size_t>(c)]; }
+                    }
+                    if (best < 0 || !(bd <= np.tolN)) far.push_back(n);
+                    else { maxIso = std::max(maxIso, bd); anyIso = true; picked.push_back(best); }
+                }
+            }
+            // 고르기 — 새 조각 절점마다 덮개에서 tolF 안이면 넣는다
+            if (!prims.empty()) {
+                rebind::BoxGrid pg;
+                std::vector<std::pair<Vector3D, Vector3D>> boxes;
+                for (const auto& pr : prims)
+                    boxes.push_back(pr.kind == 0 ? boxOf(pr.s.c, 0.0) : pr.kind == 1 ? boxOf(facePoints(pr.f), 0.0) : boxOf({pr.a, pr.b}, 0.0));
+                pg.build(boxes, std::max(np.tolF, np.p50));
+                for (size_t k = 0; k < np.nxyz.size(); ++k) {
+                    const Vector3D& q = np.nxyz[k];
+                    for (int pi : pg.near(q, np.tolF)) {
+                        const Prim& pr = prims[static_cast<size_t>(pi)];
+                        const double d = pr.kind == 0 ? rebind::distance(q, pr.s) : pr.kind == 1 ? rebind::distance(q, pr.f)
+                                                                                                : rebind::distanceToSegment(q, pr.a, pr.b);
+                        if (d <= np.tolF) { picked.push_back(np.nid[k]); break; }
+                    }
+                }
+            }
+            std::sort(picked.begin(), picked.end());
+            picked.erase(std::unique(picked.begin(), picked.end()), picked.end());
+            return cv;
+        };
+
         // ── 절점 세트 — 영역 덮기(사용자 결정 12-19 물음 1 a) — 옛 멤버가 모두 든 옛 요소(솔리드는 부피 · 셸은 면) · 솔리드 겉면 면 · 요소 모서리가 덮던
         //    자리 안(거리 ≤ tolF)에 드는 새 조각 절점을 모두 넣고(개수가 바뀐다), 그 어느 것도 이루지 못하는 외딴 옛 멤버는 가장 가까운 새 절점 하나(tolN 안).
         //    옛 멤버 자리가 새 조각에서 허용 거리 밖이면(부피 멤버 — 새 요소에서 · 면 · 모서리 멤버 — 새 겉면에서 tolF · 외딴 멤버 — 가장 가까운 새 절점
@@ -2466,155 +2622,21 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 if (!np.ok) { unsupported(pid, kwl, np.why); blockOk = false; continue; }
                 const std::set<int>& Mp = mine[pid];
                 const size_t ei = entry(kwl, pid, "node_set", sd != nullptr, sd ? sd->id : 0, np.tolF);
-                // 덮개 — 부피(솔리드) · 면(셸 요소 · 솔리드 겉면 면) · 모서리(두 끝이 멤버인 요소 모서리)
-                struct Prim { int kind = 0; Solid s; Face f; Vector3D a, b; };   // 0 부피 · 1 면 · 2 모서리
-                std::vector<Prim> prims;
-                std::set<int> inVol, inSurf;
-                std::map<std::array<long long, 4>, std::pair<int, std::vector<int>>> faceUse;   // 솔리드 면 → (쓴 수 · 바깥 감김 절점)
-                std::set<std::pair<int, int>> edgeSeen;
-                bool unknownCover = false;
-                int unknownEid = 0;
-                auto pos = [&](int n, Vector3D& p) { return oldPos(n, p); };
-                auto addEdge = [&](int a, int b) {
-                    if (a == b || !Mp.count(a) || !Mp.count(b) || !edgeSeen.insert({std::min(a, b), std::max(a, b)}).second) return;
-                    Prim pr;
-                    pr.kind = 2;
-                    if (!pos(a, pr.a) || !pos(b, pr.b)) return;
-                    prims.push_back(pr);
-                    inSurf.insert(a);
-                    inSurf.insert(b);
-                };
-                for (int eid : elemsOf[pid]) {
-                    const Element& e = M.elements.at(eid);
-                    if (e.type == ElementType::QUAD4) {
-                        std::vector<int> u;
-                        for (size_t k = 0; k < 4; ++k)
-                            if (e.nodeIds[k] > 0 && std::find(u.begin(), u.end(), e.nodeIds[k]) == u.end()) u.push_back(e.nodeIds[k]);
-                        if (u.size() < 3) continue;
-                        bool all = true;
-                        for (int n : u) all = all && Mp.count(n);
-                        if (all) {
-                            Prim pr;
-                            pr.kind = 1;
-                            pr.f.n = static_cast<int>(u.size());
-                            bool ok = true;
-                            for (size_t k = 0; k < u.size(); ++k) ok = ok && pos(u[k], pr.f.p[k]);
-                            if (ok) { prims.push_back(pr); inSurf.insert(u.begin(), u.end()); }
-                        }
-                        for (size_t k = 0; k < u.size(); ++k) addEdge(u[k], u[(k + 1) % u.size()]);
-                        continue;
-                    }
-                    std::array<long long, 8> n8{};
-                    for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
-                    const rebind::Form fm = rebind::formOf(n8);
-                    if (fm == rebind::Form::Unknown) {   // 끝내 모르는 꼴이 멤버를 덮으면 덮개를 못 세운다 — 외딴 갈래로 보내지 않는다(검토 D2)
-                        for (size_t k = 0; k < 8 && !unknownCover; ++k) unknownCover = e.nodeIds[k] > 0 && Mp.count(e.nodeIds[k]) != 0;
-                        if (unknownCover) unknownEid = eid;
-                        continue;
-                    }
-                    const auto& cs = rebind::cornerSlots(fm);
-                    std::vector<int> ids;
-                    for (int sl : cs) ids.push_back(static_cast<int>(n8[static_cast<size_t>(sl)]));
-                    bool all = true;
-                    for (int n : ids) all = all && Mp.count(n);
-                    if (all) {
-                        Prim pr;
-                        pr.kind = 0;
-                        pr.s.form = fm;
-                        bool ok = true;
-                        for (int n : ids) { Vector3D p; ok = ok && pos(n, p); pr.s.c.push_back(p); }
-                        if (ok) { prims.push_back(pr); inVol.insert(ids.begin(), ids.end()); }
-                    }
-                    for (const auto& fs : rebind::faceSlots(fm)) {
-                        std::array<long long, 4> key{};
-                        std::vector<int> fn;
-                        for (size_t k = 0; k < fs.size(); ++k) { fn.push_back(ids[static_cast<size_t>(fs[k])]); key[k] = fn.back(); }
-                        std::sort(key.begin(), key.end());
-                        auto& u = faceUse[key];
-                        if (u.first++ == 0) u.second = fn;
-                    }
-                    for (const auto& [a, b] : rebind::edgeSlots(fm)) addEdge(ids[static_cast<size_t>(a)], ids[static_cast<size_t>(b)]);
-                }
-                if (unknownCover) {
-                    unsupported(pid, kwl, "옛 요소 " + std::to_string(unknownEid) + " 의 꼴을 몰라(축퇴 꼴) 그 멤버가 덮던 자리를 세우지 못한다(검토 D2)");
+                const Cover cv = coverNodes(pid, Mp, np);
+                if (cv.unknown) {
+                    unsupported(pid, kwl, "옛 요소 " + std::to_string(cv.unknownEid) + " 의 꼴을 몰라(축퇴 꼴) 그 멤버가 덮던 자리를 세우지 못한다(검토 D2)");
                     blockOk = false;
                     continue;
                 }
-                std::set<int> onSurface;   // 옛 솔리드 겉면(한 번 쓰인 면)의 절점 — 면 · 모서리 멤버가 겉면 자리인지 가른다
-                for (const auto& [key, u] : faceUse)
-                    if (u.first == 1) onSurface.insert(u.second.begin(), u.second.end());
-                bool shellPart = true;
-                for (int eid : elemsOf[pid]) shellPart = shellPart && M.elements.at(eid).type == ElementType::QUAD4;
-                for (const auto& [key, u] : faceUse) {   // 솔리드 겉면 면(한 번 쓰인 면)이 멤버로만 이뤄졌으면
-                    (void)key;
-                    if (u.first != 1) continue;
-                    bool all = true;
-                    for (int n : u.second) all = all && Mp.count(n);
-                    if (!all) continue;
-                    Prim pr;
-                    pr.kind = 1;
-                    pr.f.n = static_cast<int>(u.second.size());
-                    bool ok = true;
-                    for (size_t k = 0; k < u.second.size(); ++k) ok = ok && pos(u.second[k], pr.f.p[k]);
-                    if (ok) { prims.push_back(pr); inSurf.insert(u.second.begin(), u.second.end()); }
-                }
-                // 못 이은 것 — 멤버 자리마다: 부피 멤버 · 겉면이 아닌 면 · 모서리 멤버는 새 요소(솔리드 안이면 0)에서, 옛 겉면 자리의 면 · 모서리 멤버와
-                // 셸 파트의 멤버는 새 겉면(셸 면)에서 tolF · 외딴 멤버는 가장 가까운 새 절점 tolN
-                std::vector<long long> far;
-                std::vector<long long> picked;
-                double maxd = 0, maxIso = 0;
-                bool anyIso = false;
-                for (int n : Mp) {
-                    Vector3D x;
-                    if (!pos(n, x)) { far.push_back(n); continue; }
-                    double bd = std::numeric_limits<double>::infinity();
-                    if (inVol.count(n) || (inSurf.count(n) && !shellPart && !onSurface.count(n))) {
-                        for (int ci : np.egrid.near(x, np.tolF)) {
-                            const auto& e = np.elems[static_cast<size_t>(ci)];
-                            bd = std::min(bd, e.shell ? rebind::distance(x, e.f) : rebind::distance(x, e.s));
-                        }
-                        if (!(bd <= np.tolF)) far.push_back(n);
-                        else maxd = std::max(maxd, bd);
-                    } else if (inSurf.count(n)) {
-                        for (int fi : np.fgrid.near(x, np.tolF)) bd = std::min(bd, rebind::distance(x, np.faces[static_cast<size_t>(fi)].f));
-                        if (!(bd <= np.tolF)) far.push_back(n);
-                        else maxd = std::max(maxd, bd);
-                    } else {   // 외딴 멤버 — 가장 가까운 새 절점 하나(거리는 따로 — 보고 isolated_max_mm)
-                        long long best = -1;
-                        for (int c : np.ngrid.near(x, np.tolN)) {
-                            const double d = (np.nxyz[static_cast<size_t>(c)] - x).magnitude();
-                            if (d < bd || (d == bd && np.nid[static_cast<size_t>(c)] < best)) { bd = d; best = np.nid[static_cast<size_t>(c)]; }
-                        }
-                        if (best < 0 || !(bd <= np.tolN)) far.push_back(n);
-                        else { maxIso = std::max(maxIso, bd); anyIso = true; picked.push_back(best); }
-                    }
-                }
-                // 고르기 — 새 조각 절점마다 덮개에서 tolF 안이면 넣는다
-                if (!prims.empty()) {
-                    rebind::BoxGrid pg;
-                    std::vector<std::pair<Vector3D, Vector3D>> boxes;
-                    for (const auto& pr : prims)
-                        boxes.push_back(pr.kind == 0 ? boxOf(pr.s.c, 0.0) : pr.kind == 1 ? boxOf(facePoints(pr.f), 0.0) : boxOf({pr.a, pr.b}, 0.0));
-                    pg.build(boxes, std::max(np.tolF, np.p50));
-                    for (size_t k = 0; k < np.nxyz.size(); ++k) {
-                        const Vector3D& q = np.nxyz[k];
-                        for (int pi : pg.near(q, np.tolF)) {
-                            const Prim& pr = prims[static_cast<size_t>(pi)];
-                            const double d = pr.kind == 0 ? rebind::distance(q, pr.s) : pr.kind == 1 ? rebind::distance(q, pr.f)
-                                                                                                    : rebind::distanceToSegment(q, pr.a, pr.b);
-                            if (d <= np.tolF) { picked.push_back(np.nid[k]); break; }
-                        }
-                    }
-                }
-                std::sort(picked.begin(), picked.end());
-                picked.erase(std::unique(picked.begin(), picked.end()), picked.end());
+                const auto& far = cv.far;
+                const auto& picked = cv.picked;
                 auto& en = rep.rebind[ei];
                 en.before += static_cast<long long>(Mp.size());
                 en.after += static_cast<long long>(picked.size());
-                en.maxMm = std::max(en.maxMm, maxd);
+                en.maxMm = std::max(en.maxMm, cv.maxCover);
                 en.hasIsolatedTol = true;
                 en.isolatedTolMm = np.tolN;
-                if (anyIso) { en.isolatedMaxMm = std::max(en.isolatedMaxMm, maxIso); en.hasIsolated = true; }
+                if (cv.anyIso) { en.isolatedMaxMm = std::max(en.isolatedMaxMm, cv.maxIso); en.hasIsolated = true; }
                 for (size_t k = 0; k < far.size() && en.refused.size() < 20; ++k) en.refused.push_back(far[k]);
                 if (!far.empty()) {
                     problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 멤버 절점 " + std::to_string(far.size()) + " 개(" + idList(far, 10) +
@@ -2664,6 +2686,105 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 all.insert(ids.begin(), ids.end());
                 carry_.setMembers[{"NODE", sd->id}] = std::vector<long long>(all.begin(), all.end());
             }
+        }
+
+        // ── 절점마다 값을 주는 줄 — `*BOUNDARY_SPC_NODE` · `*INITIAL_VELOCITY_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE`(사용자 결정 12-19 검토 Q3 —
+        //    물음 1 a 와 한 규칙). 한 블록에서 그 PID 를 가리킨 줄 묶음의 절점을 절점 세트처럼 덮고(coverNodes), 고른 새 절점마다 가장 가까운 옛 줄(그
+        //    절점의 줄이 여럿이면 다 — 덱 차례)의 값을 준다. 옛 줄은 지우고 새 줄을 그 묶음의 첫 줄 자리에 새 번호 차례로 둔다(NID 칸만 바꾼다 —
+        //    값 칸은 그 옛 줄의 글자 그대로). 예전엔 줄마다 가장 가까운 새 절점 하나라 면을 막은 SPC 가 면 일부를 풀었고 초기 속도가 파트 일부에만 갔다 ──
+        auto rewriteNid = [&](const std::string& src, const noderefs::Ref& r, long long newV) {
+            if (r.col >= 0 && static_cast<int>(std::to_string(newV).size()) <= r.width) {
+                std::string line = src;
+                if (line.size() < static_cast<size_t>(r.col + r.width)) line.resize(static_cast<size_t>(r.col + r.width), ' ');
+                line.replace(static_cast<size_t>(r.col), static_cast<size_t>(r.width), pad(std::to_string(newV), r.width));
+                return line;
+            }
+            const int wd = r.width > 0 ? r.width : 10;   // 쉼표 꼴 · 칸이 어긋난 줄 — 그 칸 폭으로 칸을 다시 잇는다(칸 고침과 같은 꼴)
+            const bool comma = src.find(',') != std::string::npos;
+            const auto c = cardcut::cut(src, wd);
+            std::string line;
+            for (size_t q = 0; q < c.f.size(); ++q) {
+                const std::string t = q == 0 ? std::to_string(newV) : deckscan::trim(c.f[q]);
+                line += comma ? std::string(q ? "," : "") + t : pad(t, wd);
+            }
+            return line;
+        };
+        for (const auto& [key, refs] : valueGroups) {
+            const auto [kwl, pid] = key;
+            NewPart& np = partOf(pid);
+            if (!np.ok) { unsupported(pid, kwl, np.why); continue; }
+            bool inInclude = mainLine(kwl) == npos;
+            for (const noderefs::Ref* r : refs) inInclude = inInclude || mainLine(r->line) == npos;
+            if (inInclude) { unsupported(pid, kwl, "인클루드 안의 카드는 고쳐 쓰지 못한다(주 덱만 고친다 · 사용자 결정 11-07)"); continue; }
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(S[kwl]));
+            if (kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE") {   // |DOF| 9 ~ 11 · VAD 4 면 Card 3 이 따라온다 — 줄 하나가 항목 하나가 아니다
+                const int w10 = keywordFieldWidth(S[kwl], fw) >= 20 ? 20 : 10;
+                bool card3 = false;
+                for (size_t li : dataLines(kwl)) {
+                    const auto c = cardcut::cut(S[li], w10);
+                    int dof = 0, vad = 0;
+                    const bool hasDof = c.f.size() > 1 && cards::toInt(c.f[1], dof);
+                    if (c.f.size() > 2) cards::toInt(c.f[2], vad);
+                    card3 = card3 || (hasDof && ((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4));
+                }
+                if (card3) { unsupported(pid, kwl, "Card 3(OFFSET · NODE1 · NODE2)이 따르는 항목이 있다 — 줄 하나가 항목 하나가 아니다"); continue; }
+            }
+            std::set<int> Mp;
+            std::map<int, std::vector<const noderefs::Ref*>> linesOf;   // 옛 절점 → 그 절점의 줄(덱 차례)
+            for (const noderefs::Ref* r : refs) {
+                Mp.insert(r->value);
+                linesOf[r->value].push_back(r);
+            }
+            const size_t ei = entry(kwl, pid, "node_lines", false, 0, np.tolF);
+            const Cover cv = coverNodes(pid, Mp, np);
+            if (cv.unknown) {
+                unsupported(pid, kwl, "옛 요소 " + std::to_string(cv.unknownEid) + " 의 꼴을 몰라(축퇴 꼴) 그 줄의 절점이 덮던 자리를 세우지 못한다(검토 D2)");
+                continue;
+            }
+            auto& en = rep.rebind[ei];
+            en.before += static_cast<long long>(refs.size());
+            en.maxMm = std::max(en.maxMm, cv.maxCover);
+            en.hasIsolatedTol = true;
+            en.isolatedTolMm = np.tolN;
+            if (cv.anyIso) { en.isolatedMaxMm = std::max(en.isolatedMaxMm, cv.maxIso); en.hasIsolated = true; }
+            for (size_t k = 0; k < cv.far.size() && en.refused.size() < 20; ++k) en.refused.push_back(cv.far[k]);
+            if (!cv.far.empty()) {
+                problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 줄의 절점 " + std::to_string(cv.far.size()) + " 개(" + idList(cv.far, 10) +
+                                               ")의 자리가 새 조각에서 허용 거리(덮개 " + num(np.tolF) + " mm · 외딴 절점 " + num(np.tolN) + " mm" +
+                                               (opt.hasTol ? " · rebind_tol " + num(opt.tol) + " 배" : std::string()) + ") 밖이다 — 그 줄 묶음을 잇지 않는다");
+                continue;
+            }
+            if (cv.picked.empty()) {
+                problem(pid, "rebind_far", en.keyword + "(" + at(kwl) + ") — 옛 줄의 절점 " + std::to_string(Mp.size()) +
+                                               " 개가 덮던 자리 안에 드는 새 절점이 없다 — 그 줄 묶음이 이 PID 몫을 잃는다");
+                continue;
+            }
+            std::unordered_map<long long, size_t> idx;   // 새 번호 → 조각 절점 자리
+            for (size_t k = 0; k < np.nid.size(); ++k) idx[np.nid[k]] = k;
+            std::vector<std::pair<int, Vector3D>> olds;
+            for (int n : Mp) {
+                Vector3D x;
+                if (oldPos(n, x)) olds.push_back({n, x});
+            }
+            std::vector<std::string> fresh;
+            for (long long q : cv.picked) {
+                const Vector3D& y = np.nxyz[idx.at(q)];
+                int best = 0;
+                double bd = std::numeric_limits<double>::infinity();
+                for (const auto& [n, x] : olds) {
+                    const double d = (x - y).magnitude();
+                    if (d < bd || (d == bd && n < best)) { bd = d; best = n; }
+                }
+                for (const noderefs::Ref* r : linesOf.at(best)) fresh.push_back(rewriteNid(rawLines_[mainLine(r->line)], *r, q));
+            }
+            size_t first = npos;
+            for (const noderefs::Ref* r : refs) {
+                const size_t ml = mainLine(r->line);
+                droppedLines.insert(ml);
+                first = std::min(first, ml);
+            }
+            appendAfter[first].insert(appendAfter[first].end(), fresh.begin(), fresh.end());
+            en.after += static_cast<long long>(fresh.size());
         }
 
         // ── 고친 줄 모으기 — 칸 고침(절점 하나) · 세트 줄(빼기 · 갈음 · 붙이기) ──

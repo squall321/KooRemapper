@@ -352,12 +352,66 @@ def main(binary):
             best = min(fn, key=lambda n: (math.dist(fn[n], x), n))
             return best + shift, math.dist(fn[best], x)
 
+        def node_oracle(pid, members, sh):
+            """덮개 — 멤버로만 된 옛 요소(부피 · 셸 면) · 솔리드 겉면 면 · 두 끝이 멤버인 요소 모서리 · 그 밖은 외딴 멤버(가장 가까운 새 절점)."""
+            fn, fe = fr[pid]
+            tolF = max(0.05, 0.1 * p50s[pid])
+            M = set(members)
+            els = [(ns, sh) for _e, (p_, ns, sh) in sorted(de.items()) if p_ == pid]
+            vols, faces, segs, cov = [], [], set(), set()
+            fuse = {}
+            for ns, sh in els:
+                u = uniq(ns)
+                if sh:
+                    if set(u) <= M:
+                        faces.append([dn[n] for n in u]); cov |= set(u)
+                    for k in range(len(u)):
+                        a, b = u[k], u[(k + 1) % len(u)]
+                        if a in M and b in M: segs.add((min(a, b), max(a, b)))
+                    continue
+                if len(u) == 4:
+                    if set(u) <= M:
+                        vols.append([dn[n] for n in u]); cov |= set(u)
+                    fl, el = [(u[0], u[2], u[1]), (u[0], u[1], u[3]), (u[1], u[2], u[3]), (u[2], u[0], u[3])], \
+                        [(u[0], u[1]), (u[1], u[2]), (u[2], u[0]), (u[0], u[3]), (u[1], u[3]), (u[2], u[3])]
+                else:
+                    if set(ns) <= M:   # 육면체 부피 — 대각선 0-6 둘레 사면체 여섯(면이 평평한 예제 상자 메시에서 육면체 거리와 같다)
+                        for t in ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)):
+                            vols.append([dn[ns[i]] for i in t])
+                        cov |= set(ns)
+                    fl = [tuple(ns[i] for i in f) for f in HEXF]
+                    el = [(ns[a], ns[b]) for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))]
+                for f in fl:
+                    fuse.setdefault(tuple(sorted(f)), []).append(f)
+                for a, b in el:
+                    if a in M and b in M: segs.add((min(a, b), max(a, b)))
+            for k, fs in fuse.items():
+                if len(fs) == 1 and set(k) <= M:
+                    faces.append([dn[n] for n in fs[0]]); cov |= set(k)
+            for a, b in segs: cov |= {a, b}
+
+            def seg_d(q, a, b):
+                ab = sub(b, a); L = dot(ab, ab)
+                t = max(0.0, min(1.0, dot(sub(q, a), ab) / L)) if L > 0 else 0.0
+                return math.dist(q, (a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t))
+            want = set()
+            for n, q in fn.items():
+                if any(pt_tet(q, v) <= tolF for v in vols) or any(pt_poly(q, f) <= tolF for f in faces) or \
+                   any(seg_d(q, dn[a], dn[b]) <= tolF for a, b in segs):
+                    want.add(n + sh)
+            for m in M - cov:
+                want.add(min(fn, key=lambda x: (math.dist(fn[x], dn[m]), x)) + sh)
+            return want
+
         _k, spc_rows = None, []
         for kw, start, data in ob:
             if kw == "*BOUNDARY_SPC_NODE":
                 spc_rows = [ints(l)[0] for l in data if l.strip()]
-        want = [nearest(6, dn[n]) for n in ref["spc"]]
-        check("B-3 SPC 절점 셋이 가장 가까운 새 절점으로", spc_rows == [w[0] for w in want] and all(w[1] <= p50s[6] for w in want), (spc_rows, want))
+        want = node_oracle(6, ref["spc"], shift)
+        spc_vals = [l[10:] for kw, start, data in ob if kw == "*BOUNDARY_SPC_NODE" for l in data if l.strip()]
+        check("B-3 SPC 줄 셋(PID 6 절점)을 절점 세트처럼 덮어 새 절점마다 한 줄 · 값 칸은 옛 줄 그대로(검토 Q3 — %d 줄)" % len(want),
+              spc_rows == sorted(want) and len(want) >= 3 and set(spc_vals) == {i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)},
+              (spc_rows, sorted(want), set(spc_vals)))
         hist = []
         for kw, start, data in ob:
             if kw == "*DATABASE_HISTORY_NODE":
@@ -438,11 +492,16 @@ def main(binary):
               any(l.startswith(i10(101) + i10(1) + i10(0) + i10(3)) for l in oraw), rows)
         e = {(x["kind"], x["pid"]): x for x in rep["rebind"]}
         e.setdefault(("segment_set", 6), {"before": -1, "after": -2, "tol_mm": -1})
-        e.setdefault(("node", 6), {"tol_mm": -1})
+        e.setdefault(("node", 5), {"tol_mm": -1})
+        e.setdefault(("node_lines", 6), {"tol_mm": -1, "isolated_tol_mm": -1, "before": -1, "after": -2})
         check("B-11 보고 — 세그먼트 101 의 before 는 옛 수 · after 는 산출 수 · tol_mm 은 max(0.05, 0.1 p50)",
               e[("segment_set", 6)]["before"] == len(ref["seg101"]) and e[("segment_set", 6)]["after"] == len(set_block(ob, "*SET_SEGMENT", 101)[1]) and
               abs(e[("segment_set", 6)]["tol_mm"] - max(0.05, 0.1 * p50s[6])) < 1e-9, e.get(("segment_set", 6)))
-        check("B-12 보고 — 절점 칸의 tol_mm 은 새 변 p50", abs(e[("node", 6)]["tol_mm"] - p50s[6]) < 1e-9, e.get(("node", 6)))
+        check("B-12 보고 — 절점 하나 칸(이력 절점)의 tol_mm 은 새 변 p50", abs(e[("node", 5)]["tol_mm"] - p50s[5]) < 1e-9, e.get(("node", 5)))
+        check("B-14 보고 — SPC 줄 묶음은 kind node_lines · before 3 · after 새 줄 수 · tol_mm 덮개 · isolated_tol_mm p50",
+              e[("node_lines", 6)]["before"] == 3 and e[("node_lines", 6)]["after"] == len(spc_rows) and
+              abs(e[("node_lines", 6)]["tol_mm"] - max(0.05, 0.1 * p50s[6])) < 1e-9 and abs(e[("node_lines", 6)]["isolated_tol_mm"] - p50s[6]) < 1e-9,
+              e.get(("node_lines", 6)))
 
         print("C 허용 거리를 넘긴 줄만 거절")
         fn4 = fr[4][0]
@@ -466,8 +525,8 @@ def main(binary):
         rep = load_rep(d)
         e = {(x["kind"], x["pid"], x["id"]): x for x in rep["rebind"]}
         check("C-4 rebind_tol %s(배수)이면 그 줄도 이어지고 rc 0 · policy 에 %s" % (mult, mult), rc == 0 and rep["policy"].get("rebind_tol") == mult, out[-300:])
-        check("C-4b 두 거리에 같은 배수 — 절점 칸 tol_mm = p50 × %s · 세트 tol_mm = max(0.05, 0.1 p50) × %s(두 거리의 비가 지켜진다)" % (mult, mult),
-              abs(e.get(("node", 4, None), {}).get("tol_mm", -1) - p50s[4] * mult) < 1e-9 and
+        check("C-4b 두 거리에 같은 배수 — 외딴 절점 isolated_tol_mm = p50 × %s · 세트 tol_mm = max(0.05, 0.1 p50) × %s(두 거리의 비가 지켜진다)" % (mult, mult),
+              abs(e.get(("node_lines", 4, None), {}).get("isolated_tol_mm", -1) - p50s[4] * mult) < 1e-9 and
               abs(e.get(("segment_set", 6, 101), {}).get("tol_mm", -1) - max(0.05, 0.1 * p50s[6]) * mult) < 1e-9, list(e)[:8])
 
         # 형상이 바뀐 자리의 PID 4 셸 — 중심이 새 조각 셸 면에서 tolF 밖인 옛 셸을 세그먼트 세트 · 셸 세트로(그 두 블록만 거절)
@@ -564,60 +623,12 @@ def main(binary):
         on, oe, ob, oraw = read_k(os.path.join(d, "out.k"))
         check("H-1 절점 세트 넷 · CNRB · 절점 세트 접촉 · 이력 요소 — geometric rc 0", rc == 0, (rep["problems"], out[-300:]))
 
-        def node_oracle(pid, members):
-            """덮개 — 멤버로만 된 옛 요소(부피 · 셸 면) · 솔리드 겉면 면 · 두 끝이 멤버인 요소 모서리 · 그 밖은 외딴 멤버(가장 가까운 새 절점)."""
-            fn, fe = fr[pid]
-            tolF = max(0.05, 0.1 * p50s[pid])
-            M = set(members)
-            els = [(ns, sh) for _e, (p_, ns, sh) in sorted(de.items()) if p_ == pid]
-            vols, faces, segs, cov = [], [], set(), set()
-            fuse = {}
-            for ns, sh in els:
-                u = uniq(ns)
-                if sh:
-                    if set(u) <= M:
-                        faces.append([dn[n] for n in u]); cov |= set(u)
-                    for k in range(len(u)):
-                        a, b = u[k], u[(k + 1) % len(u)]
-                        if a in M and b in M: segs.add((min(a, b), max(a, b)))
-                    continue
-                if len(u) == 4:
-                    if set(u) <= M:
-                        vols.append([dn[n] for n in u]); cov |= set(u)
-                    fl, el = [(u[0], u[2], u[1]), (u[0], u[1], u[3]), (u[1], u[2], u[3]), (u[2], u[0], u[3])], \
-                        [(u[0], u[1]), (u[1], u[2]), (u[2], u[0]), (u[0], u[3]), (u[1], u[3]), (u[2], u[3])]
-                else:
-                    assert not set(ns) <= M   # 이 시험의 세트는 육면체를 통째로 담지 않는다(부피 신탁은 사면체만)
-                    fl = [tuple(ns[i] for i in f) for f in HEXF]
-                    el = [(ns[a], ns[b]) for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))]
-                for f in fl:
-                    fuse.setdefault(tuple(sorted(f)), []).append(f)
-                for a, b in el:
-                    if a in M and b in M: segs.add((min(a, b), max(a, b)))
-            for k, fs in fuse.items():
-                if len(fs) == 1 and set(k) <= M:
-                    faces.append([dn[n] for n in fs[0]]); cov |= set(k)
-            for a, b in segs: cov |= {a, b}
-
-            def seg_d(q, a, b):
-                ab = sub(b, a); L = dot(ab, ab)
-                t = max(0.0, min(1.0, dot(sub(q, a), ab) / L)) if L > 0 else 0.0
-                return math.dist(q, (a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t))
-            want = set()
-            for n, q in fn.items():
-                if any(pt_tet(q, v) <= tolF for v in vols) or any(pt_poly(q, f) <= tolF for f in faces) or \
-                   any(seg_d(q, dn[a], dn[b]) <= tolF for a, b in segs):
-                    want.add(n + shift_n)
-            for m in M - cov:
-                want.add(min(fn, key=lambda x: (math.dist(fn[x], dn[m]), x)) + shift_n)
-            return want
-
         shift_n = rep["shift"]["node"] if rep["shift"] else 0
         shift_e = rep["shift"]["elem"] if rep["shift"] else 0
         for sid, pid, label in ((205, 6, "겉면 면"), (207, 6, "모서리"), (208, 6, "외딴 멤버"), (209, 5, "부피 · 아래 절반 사면체")):
             kw, rows = set_block(ob, "*SET_NODE", sid)
             got = {v for r in rows for v in ints(r)}
-            want = node_oracle(pid, nsets[sid])
+            want = node_oracle(pid, nsets[sid], shift_n)
             check("H-2 절점 세트 %d(%s · PID %d) — 멤버가 신탁과 같다(%d → %d)" % (sid, label, pid, len(nsets[sid]), len(want)),
                   got == want and len(want) > 0, (len(got), len(want), sorted(got ^ want)[:6]))
         got209 = {v for r in set_block(ob, "*SET_NODE", 209)[1] for v in ints(r)}
@@ -714,7 +725,7 @@ def main(binary):
         rep = load_rep(d)
         _on, _oe, obw, _orw = read_k(os.path.join(d, "out.k"))
         got = {v for r in set_block(obw, "*SET_NODE", 301)[1] for v in ints(r)}
-        want = node_oracle(6, bottom6)
+        want = node_oracle(6, bottom6, shift_n)
         nsr = [x for x in rep["rebind"] if x["kind"] == "node_set"]
         check("H-11 옛 PID 6 이 표준 꼴 쐐기여도 바닥 면 세트가 육면체 신탁과 같다(%d → %d) · max_mm ≤ tol_mm" % (len(bottom6), len(want)),
               rc == 0 and (rep["shift"] or {}).get("node", 0) == shift_n and got == want and nsr and nsr[0]["max_mm"] <= nsr[0]["tol_mm"],
@@ -754,6 +765,70 @@ def main(binary):
         kinds = sorted((p_["kind"], p_["pid"]) for p_ in rep["problems"])
         check("G-6 다시 지은 요소의 *INITIAL_STRESS_SOLID 는 elem_ref(PID 5) · 지우는 PID 7 절점의 SPC 는 node_ref(PID 7)",
               rc == 1 and kinds == [("elem_ref", 5), ("node_ref", 7)] and "geometric 에서도" in out, kinds)
+
+        print("I 절점마다 값을 주는 줄 · 좌표계 절점(사용자 결정 12-19 검토 Q3 — 물음 1 a 와 한 규칙)")
+        fn6, fe6 = fr[6]
+        tol6 = max(0.05, 0.1 * p50s[6])
+        tets6 = [[fn6[n] for n in uniq(ns)] for _e, (p_, ns, sh) in fe6.items()]
+        grid6 = {}
+        for ti, t in enumerate(tets6):
+            lo = [min(p[k] for p in t) for k in range(3)]; hi = [max(p[k] for p in t) for k in range(3)]
+            for gx in range(int(math.floor(lo[0])), int(math.floor(hi[0])) + 1):
+                for gy in range(int(math.floor(lo[1])), int(math.floor(hi[1])) + 1):
+                    for gz in range(int(math.floor(lo[2])), int(math.floor(hi[2])) + 1):
+                        grid6.setdefault((gx, gy, gz), []).append(ti)
+
+        def near6(q):
+            c = [int(math.floor(v)) for v in q]
+            cand = {ti for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1) for ti in grid6.get((c[0] + dx, c[1] + dy, c[2] + dz), [])}
+            return any(pt_tet(q, tets6[ti]) <= tol6 for ti in cand)
+        # 초기 속도 — 새 조각 안에 다 드는 옛 PID 6 육면체의 절점마다 값이 다른 줄(VZ = −1000 − 옛 절점 번호) → 덮개가 고른 새 절점마다 한 줄 ·
+        #   값은 가장 가까운 옛 절점의 줄(형상이 바뀐 자리의 옛 절점은 빼야 이어진다 — 넣으면 rebind_far 가 맞다)
+        old6 = sorted({n for _e, (p_, ns, sh) in de.items() if p_ == 6 and not sh and all(near6(dn[m]) for m in ns) for n in ns})
+        d = stage("q3_iv")
+        append_cards(d, ["*INITIAL_VELOCITY_NODE"] + [i10(n) + "%10.1f%10.1f%10.1f" % (0.0, 0.0, -1000.0 - n) for n in old6])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        sh_ = rep["shift"]["node"] if rep["shift"] else 0
+        _on, _oe, obq, _orq = read_k(os.path.join(d, "out.k"))
+        rows = [l for kw, st, data in obq if kw == "*INITIAL_VELOCITY_NODE" for l in data if l.strip()]
+        got = {int(l[:10]): float(l[30:40]) for l in rows}
+        want = {}
+        for n in node_oracle(6, old6, sh_):
+            o = min(old6, key=lambda m: (math.dist(dn[m], fn6[n - sh_]), m))
+            want[n] = -1000.0 - o
+        check("I-1 초기 속도 줄 %d → 덮개가 고른 새 절점 %d 에 한 줄씩 · VZ 는 가장 가까운 옛 절점 줄의 값" % (len(old6), len(want)),
+              rc == 0 and len(old6) > 50 and len(rows) == len(want) and got == want,
+              (rc, rep["problems"], len(rows), len(want), sorted(set(got.items()) ^ set(want.items()))[:4]))
+        # SPC — 바닥 면 절점마다 한 줄 → 절점 세트로 막은 것과 같은 새 절점(면이 풀리지 않는다 · 검토 D7)
+        for kw_, tag in (("*BOUNDARY_SPC_NODE", "SPC"), ("*BOUNDARY_PRESCRIBED_MOTION_NODE", "규정 운동")):
+            d = stage("q3_" + tag)
+            body = [i10(n) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0) for n in bottom6] if tag == "SPC" else \
+                   [i10(n) + i10(3) + i10(2) + i10(1) + "%10.1f" % 1.0 for n in bottom6]
+            append_cards(d, [kw_] + body)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+            rep = load_rep(d)
+            _on, _oe, obq, _orq = read_k(os.path.join(d, "out.k"))
+            nid = sorted(ints(l[:10])[0] for kw, st, data in obq if kw == kw_ for l in data if l.strip())
+            want = node_oracle(6, bottom6, rep["shift"]["node"] if rep["shift"] else 0)
+            check("I-2 %s 줄 %d(바닥 면) → 절점 세트 덮개와 같은 새 절점 %d · rc 0" % (tag, len(bottom6), len(want)),
+                  rc == 0 and nid == sorted(want), (rc, rep["problems"], len(nid), len(want)))
+        # 규정 운동의 Card 3(|DOF| 9 ~ 11 · VAD 4)이 따르는 블록 — 줄 하나가 항목 하나가 아니다
+        d = stage("q3_card3")
+        append_cards(d, ["*BOUNDARY_PRESCRIBED_MOTION_NODE", i10(bottom6[0]) + i10(3) + i10(2) + i10(1) + "%10.1f" % 1.0,
+                         i10(bottom6[1]) + i10(9) + i10(2) + i10(1) + "%10.1f" % 1.0, "%10.1f%10.1f%10d%10d%10d" % (0.0, 0.0, 0, 0, 0)])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("I-3 Card 3 이 따르는 규정 운동 블록은 그대로 거절(rc 1 · 산출 없음)", rc == 1 and not os.path.exists(os.path.join(d, "out.k")),
+              (rep["problems"], out[-200:]))
+        # 좌표계 절점 — 세 절점이 한 틀 · geometric 에서도 rebind_unsupported(검토 Q3 · D4)
+        d = stage("q3_coord")
+        append_cards(d, ["*DEFINE_COORDINATE_NODES", i10(77) + i10(bottom6[0]) + i10(bottom6[1]) + i10(bottom6[2])])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("I-4 *DEFINE_COORDINATE_NODES(PID 6 절점) — rebind_unsupported(PID 6) · 산출 없음",
+              rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_unsupported", 6)] and "좌표계" in out and
+              not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-200:]))
 
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")

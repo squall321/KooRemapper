@@ -8002,7 +8002,8 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 
 | 칸 | 잇는 법 |
 |---|---|
-| 절점 하나를 가리키는 칸 — `*BOUNDARY_SPC_NODE` · `*INITIAL_VELOCITY_NODE` · `*LOAD_NODE_POINT` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*DATABASE_HISTORY_NODE` · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 새 변 p50 × 1.0 안의 가장 가까운 새 조각 절점(같으면 작은 번호) — 그 칸만 제자리에서 고친다 |
+| 절점 하나를 가리키는 칸 — `*LOAD_NODE_POINT`(줄 수가 힘의 합이다) · `*CONSTRAINED_EXTRA_NODES_NODE` · `*ELEMENT_MASS` 의 절점 · `*DATABASE_HISTORY_NODE` · CNRB 의 PNODE | 새 변 p50 × 1.0 안의 가장 가까운 새 조각 절점(같으면 작은 번호) — 그 칸만 제자리에서 고친다 |
+| 절점마다 값을 주는 줄 — `*BOUNDARY_SPC_NODE` · `*INITIAL_VELOCITY_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE`(검토 Q3 — 물음 1 a 와 한 규칙) | 한 블록에서 그 PID 를 가리킨 줄 묶음의 절점을 아래 절점 세트처럼 덮고, 고른 새 절점마다 가장 가까운 옛 절점의 줄(그 절점의 줄이 여럿이면 다)을 NID 만 바꿔 준다 — 옛 줄은 지우고 새 줄을 묶음의 첫 줄 자리에 새 번호 차례로 둔다(보고 kind `node_lines` · 이름은 임시). 예전엔 줄마다 가장 가까운 새 절점 하나라 면을 막은 SPC 가 면 일부(예제 64 중 11)를 풀었고 파트에 준 초기 속도가 새 절점 일부에만 갔다. Card 3 이 따르는 규정 운동 항목(\|DOF\| 9 ~ 11 · VAD 4)이 든 블록은 거절 |
 | 세그먼트 세트(`*SET_SEGMENT` 평범한 목록) | 영역 덮기 — 새 조각 겉면 면(솔리드는 한 번 쓰인 면 · 셸은 요소 면) 가운데 중심이 그 PID 의 옛 세그먼트에 투영 거리 ≤ max(0.05 mm, 새 변 p50 × 0.1)이고 법선이 45° 안인 면을 모두 넣는다(개수가 바뀐다). 감김은 가장 가까운 옛 세그먼트의 법선 쪽이고 A1 ~ A4 는 그 줄의 글자 그대로다. 옛 줄은 빼고 새 줄을 그 자리에 둔다 |
 | 요소 세트(`*SET_SOLID` · `*SET_SHELL` 평범한 목록) | 영역 덮기 — 같은 족의 새 요소 가운데 중심이 옛 멤버 요소 안(솔리드 · 거리 ≤ max(0.05 mm, 새 변 p50 × 0.1))이거나 옛 멤버 셸 면에 그 거리 안 · 법선 45° 안인 것을 모두 넣는다. 옛 멤버는 그 줄에서 빼고 새 멤버는 블록 끝에 줄마다 여덟(그 블록의 칸 폭) |
 | 절점 세트(`*SET_NODE` · `_LIST` 평범한 목록 — `*BOUNDARY_SPC_SET` · CNRB 의 NSID · 접촉 STYP 4 · `*INITIAL_VELOCITY` 의 NSID 가 쓴다 · 12-19 물음 1 a) | 영역 덮기 — 옛 멤버가 모두 든 옛 요소(솔리드는 부피 · 셸은 면) · 솔리드 겉면 면 · 두 끝이 멤버인 요소 모서리가 덮던 자리 안(거리 ≤ max(0.05 mm, p50 × 0.1))에 드는 새 조각 절점을 모두 넣고(개수가 바뀐다 · 예제 PID 6 바닥 면 55 → 64), 그 어느 것도 이루지 못하는 외딴 옛 멤버는 가장 가까운 새 절점 하나(p50 × 1.0 안)로 잇는다. 옛 멤버 자리(부피 · 겉면이 아닌 면 · 모서리 멤버는 새 요소에서 · 옛 겉면 자리의 멤버와 셸 파트는 새 겉면에서 · 외딴 멤버는 가장 가까운 새 절점)가 허용 거리 밖이면 그 세트를 거절하고 목록에 싣는다 |
@@ -8014,7 +8015,8 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - **그대로 거절하는 것** — 지우는(delete) PID 를 가리키는 칸(이을 새 자리가 없다) · 다시 지은 요소의 `*INITIAL_STRESS_*`(자리로 옮길 뜻이 없다 ·
   `elem_ref`) · 다시 지은 요소의 `*DEFINE_ELEMENT_DEATH_*`(크기가 달라 하나를 죽이든 여럿을 죽이든 물리가 바뀐다 — 초기 응력처럼 `elem_ref` · 12-19 물음 1 b) · `_COLUMN` 세트(멤버마다 칸 값) · `_GENERAL` 세트 · `_ADD` 밖의 방언 세트(`_ADD` 는 멤버 세트가 모두 평범한 목록일 때만 — 멤버 세트를
   다시 쓰면 합이 따라온다) · 인클루드 안의 카드 · 족이 다른 칸 · 새 조각에 그 족의 요소가 없는 세트(`*SET_TSHELL` · `*SET_BEAM`) · 세그먼트가 다른
-  PID 의 절점과 함께 잇는 줄(`rebind_unsupported`). 정본이 칸 뜻을 단정하지 못한 자리(`not_checked`) · 정본 밖 키워드(`ref_unscanned`) · 풀 수 없는
+  PID 의 절점과 함께 잇는 줄 · `*DEFINE_COORDINATE_NODES`(세 절점이 한 좌표계다 — 따로 옮기면 축이 무너지거나 돈다 · 검토 Q3) · 끝내 모르는 꼴의
+  옛 요소가 덮는 절점 세트 · 값 줄 묶음(검토 D2 — 외딴 멤버로 떨어뜨리지 않는다)(`rebind_unsupported`). 정본이 칸 뜻을 단정하지 못한 자리(`not_checked`) · 정본 밖 키워드(`ref_unscanned`) · 풀 수 없는
   세트(`set_unresolved` · `contact_side`)도 그대로다 — 옵트인이 거절 범위를 넓히지 않는다.
 - 접촉의 세그먼트 · 셸 · 절점 세트 면(STYP 0 · 1 · 4)은 그 세트를 다시 쓰면 따라온다 — Card 1 은 그대로다.
 - 되읽기가 더 본다 — 쓴 주 덱의 참조 칸(정본 NodeRefs · IdRefs)이 지운 절점 · 요소를 하나도 가리키지 않고, 다시 쓴 세트의 멤버(정본 해석기)가 기대와
@@ -8046,8 +8048,8 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 옮긴 절점을 그대로 따른다(관문 없음 · 보고의 `with` 에 적는다).
 
 보고 — `policy{rebind · shared_nodes · rebind_tol}` · `rebind[{keyword · line(1-기반 키워드 줄) · file(인클루드면 상대 경로 · 주 덱이면 null) · pid ·
-kind(node · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm(절점 세트는 덮개 거리) · isolated_max_mm ·
-isolated_tol_mm(절점 세트의 외딴 멤버가 가장 가까운 새 절점으로 옮긴 거리의 최대와 그 허용 거리 p50 × 배수 — 다른 꼴 · 외딴 멤버가 없으면 null · 검토 Q8 · 이름은 임시) ·
+kind(node · node_lines · node_set · segment_set · element_set · element) · id(세트 번호) · before · after · max_mm · tol_mm(절점 세트 · 값 줄 묶음은 덮개 거리) · isolated_max_mm ·
+isolated_tol_mm(절점 세트 · 값 줄 묶음의 외딴 멤버가 가장 가까운 새 절점으로 옮긴 거리의 최대와 그 허용 거리 p50 × 배수 — 다른 꼴 · 외딴 멤버가 없으면 null · 검토 Q8 · 이름은 임시) ·
 refused(못 이은 옛 번호 앞 20)}]` ·
 `shared[{pid · nodes · with · neighbours · inverted · unchecked · min_ratio}]` · 새 거절 낱말 `rebind_far` · `rebind_unsupported` · `follow_conflict` ·
 `quality_neighbour`(이름 — 12-19 사용자 확인).
