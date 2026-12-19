@@ -74,6 +74,22 @@ class DeriveRefs(BaseModel):
     shared_nodes: Literal["refuse", "follow"] | None = None
 
 
+class VariantsSubmit(BaseModel):
+    """일괄 덱 잡(사용자 결정 12-19 E2 (가)) — model 은 세션 파일 이름, variables · candidates 는 계약 §7 꼴 목록 그대로, bases 는 기저 머리
+    세션 파일 이름 목록. 칸의 뜻은 바이너리(deck_variants)가 판정한다."""
+
+    model_config = {"extra": "forbid"}
+    model: str = Field(min_length=1, max_length=512)
+    variables: list[dict] = Field(min_length=1, max_length=100)
+    candidates: list[dict] = Field(min_length=1, max_length=1000)
+    bases: list[str] = Field(default_factory=list, max_length=100)
+
+
+class VariantPromote(BaseModel):
+    model_config = {"extra": "forbid"}
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class PartRename(BaseModel):
     """덱 파일의 *PART 제목 바꾸기(DF-15)."""
 

@@ -630,7 +630,7 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
         out["children"] = {"items": rows, "total": out["children_total"],
                            "next_cursor": _encode_cursor(end) if end < out["children_total"] else None}
         return out
-    if d is None:
+    if d is None or out["job"] is None:              # 파생이 아니거나 적용 잡 없는 파생(일괄 후보를 올린 자식 세션)
         out["summary"] = None
         return out
     job = await apply_job(db, s)

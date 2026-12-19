@@ -673,6 +673,95 @@ async def derive_session_from_carryover(
     return await _post(ctx, f"/sessions/{_seg(session_id)}/derive", body)
 
 
+VARIANT_VARIABLES_MAX = 100                     # 일괄 덱 본문 상한(백엔드 VariantsSubmit 과 같다)
+VARIANT_CANDIDATES_MAX = 1000
+VARIANT_BASES_MAX = 100
+VARIANT_PARAMS = ("shell_t", "mat", "move", "rotate", "gap", "friction", "add_mass", "op")   # deck_param 의 param 낱말(deck_variants)
+PromoteVariantOut = _shape("PromoteVariantOut", {
+    "session_id": "자식 세션 id(같은 값 지문이면 처음 올린 세션).",
+    "created": "새로 지었으면 true, 이미 올린 값 지문이면 false.",
+    "fingerprint": "후보의 값 지문 12 자(자식 세션 derived_from.plan_key 와 같다).",
+})
+VariantCandidatesOut = _shape("VariantCandidatesOut", {
+    "file_id": "덱 파일 id.",
+    "filename": "덱 파일 이름.",
+    "items": "변수 후보(셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기 차례 · 20 줄) [{name(제안), kind(deck_param), target, param, unit(길이 · "
+             "질량은 덱 단위계라 null · 마찰은 -), baseline, title}].",
+    "total": "후보 전체 수.",
+    "next_cursor": "다음 쪽 커서 — 없으면 null.",
+})
+
+
+@mcp.tool(annotations=_ADD)
+async def deck_variants(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    model: Annotated[str, Field(description="기준 덱의 세션 파일 이름(list_session_files 의 filename) — 한 번만 읽는다. 인클루드 덱이면 후보 덱은 닫힘을 펼친 한 파일이다.")],
+    variables: Annotated[list[dict], Field(min_length=1, max_length=VARIANT_VARIABLES_MAX,
+                                           description=f"설계 변수 정의 목록(1~{VARIANT_VARIABLES_MAX}) — {{name([a-z0-9_]{{1,40}}), kind(morph_basis · "
+                                                       f"deck_param), target(pid:<n> · pids:<n,…> · contact:id:<n> · contact:title:<글> · section:id:<n>), "
+                                                       f"param(deck_param — {' · '.join(VARIANT_PARAMS)}), bounds 또는 choices, baseline?, integer?}}. "
+                                                       "variant_candidates 의 줄을 그대로 시작점으로 쓸 수 있다.")],
+    candidates: Annotated[list[dict], Field(min_length=1, max_length=VARIANT_CANDIDATES_MAX,
+                                            description=f"후보 목록(1~{VARIANT_CANDIDATES_MAX}) — {{values: {{변수 이름: 값}}, id?, source?}}. 후보마다 덱 하나.")],
+    ctx: Context,
+    bases: Annotated[list[str], Field(max_length=VARIANT_BASES_MAX,
+                                      description=f"morph_basis 변수의 기저 머리 파일 이름 목록(세션 파일 · 0~{VARIANT_BASES_MAX}) — 변위장 이진은 머리 옆.")] = [],
+) -> RunOperationOut:
+    """설계 변수 후보 N 개를 기준 덱에서 덱 N 개로 짓는 잡(deck_variants)을 건다 — 절점 · 요소 번호는 기준 덱 그대로다.
+
+    언제 — 설계 반복에서 모프 기저 · 덱 변수(셸 두께 · 재질 · 옮김 · 간격 · 마찰 · 질량 · op 칸) 후보를 한꺼번에 지을 때. 변수 후보는
+    variant_candidates 로 고르고, 지은 후보 하나를 모델로 올릴 때는 promote_variant.
+
+    돌려주는 것 — 잡(run_operation 과 같은 칸). 끝나면 후보 덱이 세션의 variants/<일괄 열쇠 12>/<값 지문 12>.k(파일 종류 variant — 입력 덱으로
+    세지 않는다)에, 보고가 variants/<일괄 열쇠>/deck_variants.json 에 선다 — get_job_outputs · list_session_files 로 본다. 같은 값 지문은 다시
+    짓지 않는다(existing).
+
+    한도 — 세션 주인만. 변수 · 후보는 서버가 variants/_in/<본문 지문>/ 에 generated 파일로 둔다(입력 지문은 그대로). 후보 하나라도 거절이면 잡은
+    failed(rc 1)지만 지은 덱은 남는다 — 보고의 후보 상태(built · existing · refused)와 까닭을 본다. 메시 번호가 바뀌는 op 은 변수로 받지 않는다."""
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/variants",
+                       {"model": model, "variables": variables, "candidates": candidates, "bases": list(bases)})
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def promote_variant(
+    session_id: Annotated[str, Field(description="일괄 덱을 지은 기준 세션 id.")],
+    file_id: Annotated[int, Field(description="후보 덱의 세션 파일 id(파일 종류 variant — list_session_files 의 id).")],
+    ctx: Context,
+    name: Annotated[str | None, Field(description="자식 세션 이름(255 자까지) — 비우면 「기준 세션 이름 (값 지문)」.")] = None,
+) -> PromoteVariantOut:
+    """일괄 덱 후보 하나를 자식 세션(해석 모델)으로 올린다 — 고른 후보만 모델이 된다.
+
+    언제 — deck_variants 가 지은 후보 가운데 해석 · 자동 파이프라인에 넣을 것을 골랐을 때. 자식 세션은 기준 세션의 주인 · 보이기 · 과제 ·
+    개발 단계를 물려받고 후보 덱 하나가 입력 덱이며, 계보(derived_from)는 기준 세션 · 값 지문이다 — auto_changes 에 한 줄이 선다.
+
+    돌려주는 것 — session_id · created · fingerprint. 같은 값 지문을 다시 올리면 처음 자식 세션(created false).
+
+    한도 — 기준 세션 주인만. variant 가 아닌 파일은 404, 인클루드가 남은 후보 덱은 include_flatten_pending."""
+    body = {"name": name} if name else {}
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/variants/{_seg(file_id)}/promote", body)
+
+
+@mcp.tool(annotations=_READ)
+async def variant_candidates(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    file_id: Annotated[int, Field(description=_A_CORE_FILE_ID)],
+    ctx: Context,
+    cursor: Annotated[str | None, Field(description="다음 쪽 — 앞 응답의 next_cursor 그대로. 비우면 첫 쪽.")] = None,
+) -> VariantCandidatesOut:
+    """덱에서 설계 변수로 받을 수 있는 후보를 20 줄 쪽으로 돌려준다 — 설계 공간을 짓는 첫걸음이다.
+
+    언제 — deck_variants 의 variables 를 지을 때. 줄은 계약 꼴 변수의 앞 칸이라 bounds(또는 mat 의 choices · move 의 direction 같은 꼴별 칸)만
+    더하면 된다.
+
+    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40}), kind(deck_param), target, param(shell_t · friction · mat · move · add_mass), unit, baseline(지금
+    값 — 셸 두께 · 마찰 FS · 재질 이름 · 옮김 0 · 질량 0), title}] · total · next_cursor. 차례는 셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기.
+
+    한도 — 업로드 때 잰 메타(modelmeta)를 읽는다(다시 재지 않는다 — 메타가 없으면 no_modelmeta). 길이 · 질량 단위는 덱 단위계 그대로라 null 이다.
+    내 세션과 조직에 공개된 세션의 덱을 볼 수 있다. 읽기만 한다."""
+    q = {"cursor": cursor} if cursor else None
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/variant-candidates", q)
+
+
 LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",

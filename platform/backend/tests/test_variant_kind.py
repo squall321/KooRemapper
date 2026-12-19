@@ -115,3 +115,14 @@ async def test_an_existing_fingerprint_is_not_registered_again_and_other_roots_o
     # 산출 뿌리를 다른 이름으로 주면 그 아래가 variant
     root = await _run(db, u, s, args={"model": "base.k", "output": "other"})
     assert root.status == "succeeded" and (await _kinds(db, s.id))["other/x.k"] == "variant"
+
+
+async def test_a_refused_candidate_fails_the_job_but_built_decks_still_become_variants(db, sess, tmp_path, monkeypatch):
+    """후보 하나라도 거절이면 op 은 rc 1 이지만 지은 덱은 남는다 — 러너는 rc 1 이어도 그 덱을 variant 로 올린다(VA 결정 12-19)."""
+    u, s = sess
+    _fake(tmp_path, monkeypatch, f"mkdir -p variants/{BATCH}\nprintf 'a' > variants/{BATCH}/{FP1}.k\nprintf '{{}}' > variants/{BATCH}/deck_variants.json\n"
+                                 "echo '[ERROR] 후보 하나를 거절했다' \nexit 1\n")
+    job = await _run(db, u, s)
+    assert job.status == "failed" and job.exit_code == 1, (job.status, job.exit_code)
+    k = await _kinds(db, s.id)
+    assert k[f"variants/{BATCH}/{FP1}.k"] == "variant" and k[f"variants/{BATCH}/deck_variants.json"] == "output"

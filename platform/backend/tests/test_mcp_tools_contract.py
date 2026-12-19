@@ -749,6 +749,10 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     assert c["DERIVE_REBIND"] == get_args(get_args(dr["rebind"].annotation)[0])
     assert c["DERIVE_SHARED_NODES"] == get_args(get_args(dr["shared_nodes"].annotation)[0])
     assert _mx(dr["bundle_file_ids"], "max_length") == c["DERIVE_FILE_IDS_MAX"]
+    from app.modules.sessions.schemas import VariantsSubmit
+    vs = VariantsSubmit.model_fields
+    assert (_mx(vs["variables"], "max_length"), _mx(vs["candidates"], "max_length"), _mx(vs["bases"], "max_length")) == \
+        (c["VARIANT_VARIABLES_MAX"], c["VARIANT_CANDIDATES_MAX"], c["VARIANT_BASES_MAX"])
     mb = _gq("/api/v1/reports/{report_id}/blocks/{name}", "max_bytes")
     assert (_mx(mb, "ge"), _mx(mb, "le")) == (c["BLOCK_MAX_BYTES_MIN"], c["BLOCK_MAX_BYTES_MAX"])
     assert c["HOTSPOT_ORDERS_DEEP"] == tuple(_HOTSPOT_ORDERS) and c["HOTSPOT_ORDERS_SPHERE"] == tuple(_SPHERE_HOTSPOT_ORDERS)

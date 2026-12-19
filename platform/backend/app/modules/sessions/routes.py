@@ -13,6 +13,8 @@ from app.models import User
 from app.modules.ontology import services as onto_svc
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
+    VariantPromote,
+    VariantsSubmit,
     FileImport,
     FileRead,
     PartRename,
@@ -353,6 +355,64 @@ async def session_lineage(
     from app.modules.sessions import derive as D
     try:
         return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
+# ── 일괄 덱(DF-RL4 · 5 플랫폼 몫 — 사용자 결정 12-19 E1 · E2 · E3) ──────────────────────
+@router.post("/sessions/{session_id}/variants")
+async def submit_variants(
+    session_id: str,
+    body: VariantsSubmit,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """일괄 덱 잡 하나를 건다 — 변수 · 후보를 세션의 variants/_in/<본문 sha256 앞 12>/ 에 generated 파일로 쓰고 deck_variants(output variants)를
+    낸다. 후보 덱은 variants/<일괄 열쇠 12>/<값 지문 12>.k(파일 종류 variant — 입력 덱으로 세지 않는다 · 같은 값 지문은 다시 짓지 않는다).
+    후보 하나라도 거절이면 잡은 실패(rc 1)지만 지은 덱은 남는다. 세션 주인만."""
+    from app.modules.jobs.schemas import JobRead
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        job = await V.submit(db, user, session_id, model=body.model, variables=body.variables, candidates=body.candidates, bases=body.bases)
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    return ok(JobRead.model_validate(job).model_dump(), message="일괄 덱 작업이 큐에 등록되었습니다.", status_code=201)
+
+
+@router.post("/sessions/{session_id}/variants/{file_id}/promote")
+async def promote_variant(
+    session_id: str,
+    file_id: int,
+    body: VariantPromote | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """일괄 후보 덱 하나를 자식 세션으로 올린다 — 주인 · 보이기 · task_key · dev_rev 는 기준 세션 것, 후보 덱이 입력 덱, derived_from 은 기준
+    세션 · 값 지문(plan_key 자리). 같은 값 지문을 다시 올리면 처음 자식 세션(created false). 세션 주인만."""
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        got = await V.promote(db, user, session_id, file_id, name=body.name if body else None)
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    msg = f"후보를 세션 {got['session_id']} 으로 올렸습니다" if got["created"] else f"이미 올린 후보입니다 — 세션 {got['session_id']}"
+    return ok(got, message=msg, status_code=201 if got["created"] else 200)
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/variant-candidates")
+async def variant_candidates(
+    session_id: str,
+    file_id: int,
+    cursor: str | None = Query(None, max_length=200, description="다음 쪽 — 앞 응답의 next_cursor 그대로"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱의 변수 후보(셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기)를 20 줄 쪽으로 — 업로드 메타에서 읽는다(다시 재지 않는다)."""
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import variants as V
+    try:
+        return ok(await V.candidates(db, user, session_id, file_id, cursor))
     except D.DeriveError as e:
         return _derive_fail(e)
 
