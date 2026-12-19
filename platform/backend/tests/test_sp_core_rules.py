@@ -1497,16 +1497,19 @@ class _BreaksAt(_Hub):
         return super().handler(request)
 
 
-async def test_rule8_a_revival_still_restarts_the_edges_after_a_run_that_stopped_midway(db, slug):
+@pytest.mark.parametrize("ending", ["caller_commits", "caller_dies"])
+async def test_rule8_a_revival_still_restarts_the_edges_after_a_run_that_stopped_midway(db, slug, ending):
     """되살아난 객체의 선은 처음부터 받는다 — 되살린 쪽을 받은 뒤 받기가 멈춰도(쪽마다 커밋하는 받기 — plm_sync) 되살린 행만 굳고 선 다시
-    받기가 빠지면 안 된다. 선 흐름의 기준 시각을 되살린 때 비워 다음 실행이 처음부터 받는다(키트 §5.4-5)."""
+    받기가 빠지면 안 된다. 선 흐름의 기준 시각을 되살린 때 비워 다음 실행이 처음부터 받는다(키트 §5.4-5). 키트 2026-12-19(규칙 8 「곧바로
+    저장」) — 부르는 쪽이 멈춘 실행을 커밋하지 못해도(`caller_dies` — 받다 프로세스가 죽어 마지막 허브 요청 앞 굳힘 뒤를 잃음) 비운 것은 되살린
+    쪽과 함께 이미 굳었다. 끝에 한 번에 비우는 구현은 그 꼴에서 비우기를 잃는다."""
     from app.worker.plm_sync import _CommitBeforeCall
     await _sync(db, _Hub(slug, pages=[_page([_row("A", deleted=True)])], relations_on=True), slug)
     await db.commit()
     assert (await db.get(OntoSyncState, slug)).relations_as_of == "T1"
     hub = _BreaksAt(slug, pages=[_page([_row("A")], as_of=None, next_="c2"), "boom"], relations_on=True)
     stopped = await sync_all(db, _CommitBeforeCall(_client(hub), db), types=[slug])
-    await db.commit()
+    await (db.commit() if ending == "caller_commits" else db.rollback())
     assert stopped["result"] == "failed" and (await _objects(db, slug))["A"].deleted is False, stopped
     db.expire_all()
     assert (await db.get(OntoSyncState, slug)).relations_as_of is None, "되살린 행만 굳고 선의 기준 시각은 그대로다"
@@ -1662,9 +1665,12 @@ async def test_rule12_definitions_are_mirrored_and_a_revision_change_restarts_ev
     assert (await db.get(OntoSyncState, slug)).catalog_revision == "r-2"
 
 
-async def test_rule12_a_revision_change_still_restarts_after_a_run_that_stopped_midway(db, slug):
+@pytest.mark.parametrize("ending", ["caller_commits", "caller_dies"])
+async def test_rule12_a_revision_change_still_restarts_after_a_run_that_stopped_midway(db, slug, ending):
     """정의 판이 바뀐 실행이 받다 멈춰도(쪽마다 커밋하는 받기 — plm_sync · 멈춘 실행도 부르는 쪽이 커밋한다) 바뀐 판의 기억만 굳고 다시
-    받기가 빠지면 안 된다 — 모든 흐름의 기준 시각을 비운 채 남아 다음 실행이 처음부터 받는다."""
+    받기가 빠지면 안 된다 — 모든 흐름의 기준 시각을 비운 채 남아 다음 실행이 처음부터 받는다. 키트 2026-12-19(규칙 12 · §5.1-2 「비운 것은
+    받기 전에 저장한다 — 새 카탈로그와 같은 트랜잭션으로」) — 부르는 쪽이 멈춘 실행을 커밋하지 못해도(`caller_dies`) 비우기는 새 카탈로그와
+    함께 첫 객체 요청 앞에서 이미 굳었다."""
     from app.worker.plm_sync import _CommitBeforeCall
 
     def cat(rev):
@@ -1675,7 +1681,7 @@ async def test_rule12_a_revision_change_still_restarts_after_a_run_that_stopped_
     assert (await db.get(OntoSyncState, slug)).objects_as_of == "T1"
     stopped = await sync_all(db, _CommitBeforeCall(_client(_BreaksAt(slug, catalog=cat("r-2"), pages=["boom"])), db),
                              types=[slug])
-    await db.commit()
+    await (db.commit() if ending == "caller_commits" else db.rollback())
     assert stopped["result"] == "failed" and any("r-1 → r-2" in n for n in stopped["notes"]), stopped
     db.expire_all()
     assert (await db.get(OntoSyncState, slug)).objects_as_of is None, "바뀐 판의 기억만 굳고 기준 시각은 그대로다"

@@ -1,12 +1,19 @@
-# SP 키트 2026-12-06 시험장(가짜 SP 9단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
-"""SP `backend/app/modules/coreapi/kit/01-AI-GUIDE.md`@ab41cff §8 — 「시험장 9단계를 도는 자동 시험을 이 저장소의
+# SP 키트 2026-12-19 시험장(가짜 SP 11단계)으로 받기(층 1)를 채점한다 — 지시서 완료 조건 3 · 7
+"""SP `backend/app/modules/coreapi/kit/01-AI-GUIDE.md`@7898926 §8 — 「시험장 11단계를 도는 자동 시험을 이 저장소의
 시험에 넣었다」 가 완료 조건이다. 시험장은 실제 SP 에서 일부러 만들 수 없는 상황(식별자 두 번 바뀜 · 합치기 · 안 보이게
-됨 · 오래 안 받음 · 커서 오류 · 정의 판 바뀜 · 공개 거둠 · 범위 줄어듦)을 겪게 하는 유일한 자리다.
+됨 · 오래 안 받음 · 커서 오류 · 정의 판 바뀜 · 공개 거둠 · 범위 줄어듦 · 타입 합치기 · 정의 판이 바뀐 직후 끊김)을 겪게 하는
+유일한 자리다.
 
 가짜 SP(`testbed/fake_sp.py`)는 서브모듈에서 **하위 프로세스로** 띄운다 — 런타임은 서브모듈을 import 하지 않는다
 (`test_external_boundary.py`). 단계마다 `POST /_step` → 받기 → 사본(층 1)을 채점기 꼴로 내보내기 → `compare.py`
 끝값 0 · 결과 상태가 `expect_status` 와 같은지 본다. 한 트랜잭션 안에서 돌리고 끝에 되돌린다 — 떠 있는 dev DB 에
 시험장 객체가 남지 않는다.
+
+10 · 11단계(키트 2026-12-19 — 규칙 12 · §5.1-2)는 정의 판이 바뀐 직후 객체 쪽이 503 으로 끊긴 뒤 다시 실행하는 꼴이다. 비운
+기준 시각을 **받기 전에 저장**했어야 11단계가 처음부터 받아 새로 공개된 칸(`part.material`)의 기존 값을 받는다. 한 트랜잭션
+안이면 저장하지 않은 비우기도 11단계에 보여 그것을 못 가른다 — 그래서 10단계만 plm_sync `_CommitBeforeCall` 과 같은 자리(허브를
+부르기 **전**)에서 저장점을 굳히고(`_SavepointBeforeCall`), 실패 뒤 마지막 굳힘 뒤의 것을 되감는다(받다 끊겨 부르는 쪽이
+커밋하지 못한 꼴).
 
 §8.1 선 확인표(키트 2026-11-03)는 이 플랫폼의 말로 옮긴다. DynaForge 는 받은 선을 우리 연결 표로 옮기지 않고 보기
 (온톨로지 화면 · API · MCP)에서 읽기 전용으로 보인다 — 그래서 선의 상태는 채점기가 보는 사본 그대로이고, 층 2 가 지켜야
@@ -24,7 +31,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.models import SOURCE_HUB, SOURCE_SELF, OntoObject, OntoRelation
+from app.models import SOURCE_HUB, SOURCE_SELF, OntoObject, OntoRelation, OntoSyncState
 from app.modules.ontology import routes as onto_routes
 from app.runner import sp_core
 
@@ -33,13 +40,42 @@ ROOT = Path(__file__).resolve().parents[3]
 KIT = ROOT / "external" / "StandardPlatform" / "backend" / "app" / "modules" / "coreapi" / "kit"
 pytestmark = [pytest.mark.skipif(not (KIT / "testbed" / "fake_sp.py").exists(),
                                  reason="SP 시험장 없음(서브모듈 778db2f 이후)")]
-EXPECT = {"정상": "ok", "확인 필요": "needs_check"}
+EXPECT = {"정상": "ok", "확인 필요": "needs_check", "실패": "failed"}
 
 
 def _post(url: str) -> dict:
     req = urllib.request.Request(url, method="POST", data=b"")
     with urllib.request.urlopen(req, timeout=10) as res:
         return json.loads(res.read())
+
+
+class _SavepointBeforeCall:
+    """plm_sync `_CommitBeforeCall` 과 같은 자리(허브를 부르기 **전**)에서 굳히되, 시험 트랜잭션 안의 저장점으로 — `crash()` 는 마지막
+    굳힘 뒤의 것을 모두 잃는 꼴(받다 끊겨 · 프로세스가 죽어 부르는 쪽이 커밋하지 못함)이다. 밖의 트랜잭션은 시험 끝에 되돌린다."""
+
+    def __init__(self, client: sp_core.SpCoreClient, db) -> None:
+        self._client, self._db, self._point = client, db, None
+
+    @property
+    def page_size(self) -> int:
+        return self._client.page_size
+
+    async def _settle(self) -> None:
+        if self._point is not None and self._point.is_active:
+            await self._point.commit()
+        self._point = await self._db.begin_nested()
+
+    async def catalog(self) -> dict:
+        await self._settle()
+        return await self._client.catalog()
+
+    async def get(self, path: str, params=None) -> dict:
+        await self._settle()
+        return await self._client.get(path, params)
+
+    async def crash(self) -> None:
+        if self._point is not None and self._point.is_active:
+            await self._point.rollback()
 
 
 async def _dump(db, types: set[str]) -> dict:
@@ -79,7 +115,7 @@ async def _interface_ends(db, step: int) -> list[str]:
 
 
 @_aio
-async def test_the_receiver_passes_all_nine_testbed_steps(db, tmp_path):
+async def test_the_receiver_passes_all_eleven_testbed_steps(db, tmp_path):
     srv = subprocess.Popen([sys.executable, "-I", "-B", str(KIT / "testbed" / "fake_sp.py"), "--port", "0", "--quiet"],
                            stdout=subprocess.PIPE, text=True, cwd=str(tmp_path))
     client = None
@@ -101,9 +137,22 @@ async def test_the_receiver_passes_all_nine_testbed_steps(db, tmp_path):
         db.add(made)
         await db.flush()
         human_id, made_id = human.id, made.id
-        for _ in range(9):
+        for _ in range(11):
             info = _post(base + "/_step")
-            got = await sp_core.sync_all(db, client, full=info.get("run") == "처음부터")
+            if info["step"] == 10:
+                # 정의 판이 바뀐 직후 끊김 — 받다 끊겨 마지막 굳힘(허브를 부르기 전) 뒤의 것을 잃어도 비운 기준 시각은 남아야 한다
+                #   (규칙 12 · §5.1-2 「비운 것은 받기 전에 저장한다」). 끝에 저장하는 구현은 여기서 비우기를 잃고 11단계가 증분만 받는다
+                cut = _SavepointBeforeCall(client, db)
+                got = await sp_core.sync_all(db, cut, full=info.get("run") == "처음부터")
+                await cut.crash()
+                held = [(s.type_slug, s.objects_as_of, s.relations_as_of) for s in (await db.execute(
+                    select(OntoSyncState).where(OntoSyncState.type_slug.in_(types))
+                    .execution_options(populate_existing=True))).scalars()
+                        if s.objects_as_of or s.relations_as_of]
+                if held:
+                    failures.append(f"10단계 — 판이 바뀐 뒤 끊긴 받기가 비운 기준 시각을 받기 전에 저장하지 않았다(남은 것 {held})")
+            else:
+                got = await sp_core.sync_all(db, client, full=info.get("run") == "처음부터")
             types.update(got.get("opened") or [])
             dump = tmp_path / f"state_{info['step']}.json"
             dump.write_text(json.dumps(await _dump(db, types), ensure_ascii=False))

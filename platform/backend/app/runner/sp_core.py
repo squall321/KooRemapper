@@ -43,7 +43,7 @@ from app.models import (
     OntoType,
 )
 
-KIT_VERSION = "2026-12-06"
+KIT_VERSION = "2026-12-19"
 DEFAULT_TIMEOUT = 60.0
 # 규칙 11 — 연결 오류 · 429 · 5xx 는 2초 · 4초 뒤 다시(모두 세 번 시도). 시험은 (0, 0) 을 준다.
 RETRY_WAITS = (2.0, 4.0)
@@ -1132,7 +1132,9 @@ async def sync_all(db, client: SpCoreClient, *, types: list[str] | None = None,
     그때까지 끝까지 받은 흐름의 기준 시각은 옮겨 둔다 — 다음 실행이 거기서 잇는다. 부르는 쪽은 허브를 부를 때마다 커밋해도 된다(키트
     §5.3 「쪽마다 커밋해도 된다」 — plm_sync 가 그렇게 한다). 그래서 처음부터 다시 받아야 하는 것(정의 판이 바뀜 · 되살아난 객체의 선 ·
     규칙 5 의 ② 로만 남긴 행에 매달린 선)은 실행 안의 표시로만 두지 않고 기준 시각을 비워 상태에 남긴다 — 중간에 멈춰도 다음 실행이 처음부터
-    받는다.
+    받는다. 키트 2026-12-19 가 같은 것을 규칙 8 · 12(§5.1-2 · §5.4-5 「비운 것은 받기 전에 · 곧바로 저장한다」)로 적었다 — 정의 판의 비우기는
+    새 카탈로그를 적는 트랜잭션에, 되살림의 비우기는 되살린 쪽의 트랜잭션에 들고, 부르는 쪽이 허브를 부르기 **전에** 굳힌다(plm_sync
+    `_CommitBeforeCall`) — 받다 끊겨 부르는 쪽이 커밋하지 못해도 비운 것은 남는다(시험장 10 · 11단계).
     """
     out: dict[str, Any] = {"ok": False, "result": "failed", "kit": KIT_VERSION, "system": None, "revision": None,
                            "opened": [], "skipped": [], "types": {}, "relations": {}, "problems": [], "notes": [],
