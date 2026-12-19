@@ -141,7 +141,9 @@ variable_density:
    outputs=["var.k"],
    invariants={"var.k": {"bbox": [100.0, 10.0, 2.0]}},
    notes=["구간 이름은 고정 5개: zone1_dense_start zone2_increasing zone3_sparse zone4_decreasing zone5_dense_end",
-          "--ref flat.k 를 주면 기준 메시 크기에 맞춰 스케일한다. 곡선형은 type: curved + centerline_points"])
+          "--ref flat.k 를 주면 기준 메시 크기에 맞춰 스케일한다. 곡선형은 type: curved + centerline_points",
+          "★centerline_points 는 목록만(2026-12-19 · 검토 D7) — 이름 붙은 칸(start: [0, 0])은 rc 1 「centerline_points 는 목록만 받는다 —",
+          "  이름 붙은 칸 '<이름>'」(전엔 이름의 사전 차례로 점을 이어 p10 이 p2 앞이었다)"])
 op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링 DR 덱 생성", "배터리 셀 pouch swelling 스웰링",
    "KooRemapper battery <config.yaml>",
    needs=["examples/battery/swell/stacked/stacked_swell.yaml"],
@@ -204,7 +206,10 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "use_dynain: true 인데 dynain_file 이 비었고 자동 이름도 없으면(홑 실행 · assemble · phases 에 1 · 2 가 다 있지 않은 batch)",
           "  *INCLUDE_DYNAIN 을 쓰지 않고 그 덱 이름을 [WARN] 으로 알린다(2026-11-08 전엔 말없이 빠졌다)",
           "batch 의 조합 하나라도 못 만들면(쓸 수 없는 경로 · 모르는 model_type) 나머지는 끝까지 만들고 rc 1 · 못 만든 조합과 덱 이름을",
-          "  끝에 모아 적는다(2026-11-07 전엔 실패를 버리고 rc 0)"])
+          "  끝에 모아 적는다(2026-11-07 전엔 실패를 버리고 rc 0)",
+          "★batch 목록(2026-12-19 · 검토 결정 Q6) — tiers · phases · model_types · phase_modes 의 블록 꼴(값 없는 키 아래 「- a」 줄)을 흐름 꼴",
+          "  [a, b] 과 똑같이 읽는다(같은 덱). 빈 칸([0, , 1] · 값 없는 대시 줄) · 값도 항목도 없는 키는 rc 1 · 끝 쉼표 [0, 1, ] 는 칸이 아니다",
+          "  (전엔 tiers · phases 블록 rc 1 · model_types · phase_modes 블록은 말없이 버려 한 판 rc 0 · 빈 칸은 건너뛰었다)"])
 op("cclip", "메시 생성", "육면체 파트를 힘-변위로 보정한 C형 스프링 클립(눌린 상태 초기응력)으로 치환", "클립 spring 스프링 접점",
    "KooRemapper cclip <config.yaml>",
    files={"board.yaml": """output: clip_board.k
@@ -649,7 +654,9 @@ quality:
           "  lies on the patch side」 · 겉면이 안팎을 못 가름 · 엉킨 덱에서 밖의 면과 같은 새 면)도 같은 길이다(사용자 결정 H1 (가))",
           "  TetGen 이 죽는 패치도 그 패치만의 실패다(2026-12-05) — 리눅스 · 유닉스 빌드는 TetGen 을 패치마다 자식 프로세스에서 돌린다. 예전엔",
           "  스스로 엇갈린 공 메시 덱에서 SIGSEGV 로 실행째 죽었다(rc 139 · 산출 없음). 이제 「crashed in its own process (signal 11 …)」 로",
-          "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)"])
+          "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)",
+          "★빈 칸(2026-12-19 · 검토 결정 Q6) — target_pids · element_ids 의 빈 칸([2, , 3])은 rc 1 「<키> 를 수로 읽지 못했다」 · 끝 쉼표는",
+          "  칸이 아니다(전엔 빈 칸을 건너뛰었다)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k
@@ -1325,7 +1332,9 @@ tssfac: 0.67
    notes=["pids 가 드는 접촉을 고를 때 세트를 가리키는 면은 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다(2026-10-23) —",
           "  풀지 못하면 건드리지 않고 `세트를 풀지 못해 대상 파트가 드는지 모른다` 를 남긴다",
           "★`*CONTACT_…_ID` 접촉도 Card A 를 제자리에서 고친다(2026-10-23) — 예전엔 (CID+제목) 줄을 세지 않아 Card 3 을",
-          "  Card A 로 알고 SOFT=0 을 SFSA 칸(슬레이브 강성 배율)에 썼다. 보고는 「SOFT=1->0」 이라 거짓이었다"])
+          "  Card A 로 알고 SOFT=0 을 SFSA 칸(슬레이브 강성 배율)에 썼다. 보고는 「SOFT=1->0」 이라 거짓이었다",
+          "★빈 칸(2026-12-19 · 검토 결정 Q6) — pids 의 빈 칸([1, , 2] · 값 없는 대시 줄)은 rc 1 「pids 를 수로 읽지 못했다」 · 끝 쉼표는 칸이",
+          "  아니다(전엔 빈 칸을 건너뛰었다)"])
 
 # ── 정보 ──
 op("info", "정보·메타", "메시 정보(절점·요소·파트 수, bbox 두 기준, 품질) 출력",

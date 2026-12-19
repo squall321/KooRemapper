@@ -116,6 +116,23 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                                                                   where.empty() ? "" : where + " 아래"));
     };
 
+    // ★batch 목록(tiers · phases · model_types · phase_modes) — 흐름 꼴 `[a, b]` 과 블록 꼴(값 없는 키 아래 `- a` 줄)을 똑같이 읽고, 빈 칸(`[0, , 1]` ·
+    //   값 없는 대시 줄)과 값도 항목도 없는 키는 rc 1(2026-12-19 · 12차 RD 검토 결정 Q6 (가)). 예전엔 블록 꼴을 말없이 버렸고(model_types 는 rc 0 ·
+    //   tiers · phases 는 「수로 읽지 못했다 — ''」) 빈 칸을 건너뛰었다
+    auto pushBatch = [&](const std::string& key, const std::string& tok) {
+        if (key == "tiers")       cfg.batch.tiers.push_back(KooRemapper::yamlReal("tiers", tok));    // 빈 칸이면 「수로 읽지 못했다 — ''」
+        else if (key == "phases") cfg.batch.phases.push_back(KooRemapper::yamlInt("phases", tok));
+        else {
+            if (tok.empty()) throw std::runtime_error("[battery] batch." + key + " 에 빈 칸이 있다 — 칸마다 값을 적으십시오");
+            (key == "model_types" ? cfg.batch.modelTypes : cfg.batch.phaseModes).push_back(tok);
+        }
+    };
+    std::string batchList;   // 값 없는 batch 목록 키 — 그 아래 `- a` 줄을 읽는 중
+    int batchItems = 0;
+    auto closeBatch = [&]() {
+        if (!batchList.empty() && batchItems == 0) pushBatch(batchList, "");   // 값도 항목도 없다 — 빈 칸과 같은 글로 rc 1
+        batchList.clear();
+    };
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -123,6 +140,12 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         if (t.empty() || t[0] == '#') continue;
 
         int indent = bat_countIndent(line);
+        if (!batchList.empty() && indent >= 2 && (t == "-" || t.rfind("- ", 0) == 0)) {
+            pushBatch(batchList, KooRemapper::yamlDecodeQuotedScalar(bat_trim(KooRemapper::yamlStripComment(t.substr(1)))));
+            ++batchItems;
+            continue;
+        }
+        closeBatch();
 
         // Top-level keys (indent=0)
         if (indent == 0) {
@@ -141,6 +164,12 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         //   「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」 · U4). 예전엔 이름 모를 구역 머리로 읽혀 기본값으로 돌았다. 글 · 참거짓 칸과
         //   구역 이름은 그대로 둔다
         if (val.empty()) {
+            if (section == "batch" && indent == 2 &&
+                (key == "tiers" || key == "phases" || key == "model_types" || key == "phase_modes")) {
+                batchList = key;   // 블록 꼴 목록 — 아래 `- a` 줄(Q6)
+                batchItems = 0;
+                continue;
+            }
             static const std::set<std::string> kNotNumber = {
                 "output", "model_type", "mode", "dynain_file", "type", "name", "model_types", "phase_modes",
                 "hold", "airbag_fill", "no_pcm", "core_fill", "no_impactor", "all_shell", "solid_electrode", "em_randles", "merge_cc",
@@ -348,16 +377,18 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
                 if (!v.empty() && v.back()  == ']') v.pop_back();
                 // 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔 쉼표마다 갈랐고
                 //   "['stacked']" 의 따옴표가 칸에 남았다 · 2026-12-03)
-                for (const std::string& tok : KooRemapper::yamlFlowListItems(v)) {
-                    if (tok.empty()) continue;
-                    if (key == "tiers")             cfg.batch.tiers.push_back(KooRemapper::yamlReal("tiers", tok));
-                    else if (key == "phases")        cfg.batch.phases.push_back(KooRemapper::yamlInt("phases", tok));
-                    else if (key == "model_types")   cfg.batch.modelTypes.push_back(tok);
-                    else if (key == "phase_modes")   cfg.batch.phaseModes.push_back(tok);
-                }
+                std::vector<std::string> cells = KooRemapper::yamlFlowListItems(v);
+                const size_t lastComma = v.find_last_of(',');
+                if (cells.size() > 1 && cells.back().empty() && lastComma != std::string::npos &&
+                    v.find_first_not_of(" \t", lastComma + 1) == std::string::npos)
+                    cells.pop_back();   // 끝 쉼표(`[0, 1, ]`) 뒤는 칸이 아니다(YAML 흐름 목록 규칙 — 따옴표로 쓴 빈 칸 `''` 은 칸이다)
+                for (const std::string& tok : cells)
+                    pushBatch(key, tok);   // 빈 칸은 rc 1(Q6 — 예전엔 건너뛰었다)
             }
         }
     }
+
+    closeBatch();   // 파일 끝의 블록 목록(Q6)
 
     // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
     if (gapWoundSet) {

@@ -113,13 +113,25 @@ bool parseBool(const std::string& v) {
 }
 // 정수 목록 칸(target_pids · element_ids) — 칸마다 정수 전체(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔
 //   `iss >> x` 가 못 읽는 칸에서 말없이 멈춰 「[1, 2x, 3]」 이 [1, 2] 였다(rc 0)
+//   빈 칸(`[1, , 2]`)도 rc 1 이다(2026-12-19 · 검토 결정 Q6 — 예전엔 건너뛰었다). 끝 쉼표 뒤는 칸이 아니고, 쉼표 없는 빈칸 가름(「1 2 3」)은 예전처럼 받는다
 std::vector<int> parseIntList(const std::string& key, const std::string& v) {
     std::vector<int> out;
     std::string t = v;
-    for (auto& c : t) if (c == '[' || c == ']' || c == ',') c = ' ';
-    std::istringstream iss(t);
-    std::string tok;
-    while (iss >> tok) out.push_back(KooRemapper::yamlInt(key, tok));
+    for (auto& c : t) if (c == '[' || c == ']') c = ' ';
+    std::vector<std::string> cells;
+    {
+        std::string cur;
+        for (char c : t) { if (c == ',') { cells.push_back(cur); cur.clear(); } else cur += c; }
+        cells.push_back(cur);
+    }
+    for (size_t i = 0; i < cells.size(); ++i) {
+        std::istringstream iss(cells[i]);
+        std::string tok;
+        bool any = false;
+        while (iss >> tok) { out.push_back(KooRemapper::yamlInt(key, tok)); any = true; }
+        const bool lastAfterComma = (i + 1 == cells.size() && i > 0);
+        if (!any && cells.size() > 1 && !lastAfterComma) KooRemapper::yamlInt(key, "");   // 빈 칸 — 던진다
+    }
     return out;
 }
 

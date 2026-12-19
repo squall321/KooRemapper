@@ -330,11 +330,16 @@ std::vector<Vector2D> YamlConfigReader::parseCenterlinePoints(const YamlNode* no
         std::vector<std::pair<int, Vector2D>> indexedPoints;
         
         // 점마다 parsePoint 가 괄호 목록 꼴 수 둘을 본다(못 읽으면 rc 1 · Q5 · U4). 예전엔 못 읽은 점이 (0, 0) 이 되어 이름 붙은 칸이면
-        //   말없이 빠졌다(그래서 진짜 (0, 0) 점도 빠졌다)
+        //   말없이 빠졌다(그래서 진짜 (0, 0) 점도 빠졌다).
+        //   ★목록만 받는다(2026-12-19 · 검토 결정 D7) — 이름 붙은 칸(`p1: [0, 0]`)은 거절한다. 예전엔 받되 점 차례가 이름의 사전 차례였다
+        //   (`p10` 이 `p2` 앞) — 곡선이 말없이 엉켰다
         for (const auto& [key, child] : node->children) {
-            const Vector2D pt = parsePoint(child.value);
             const bool listItem = !key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-            indexedPoints.push_back({listItem ? std::stoi(key) : static_cast<int>(indexedPoints.size()), pt});
+            if (!listItem)
+                throw std::runtime_error("centerline_points 는 목록만 받는다 — 이름 붙은 칸 '" + key +
+                                         "'(점마다 대시 줄 `- [x, y]` 로 차례대로 적으십시오)");
+            const Vector2D pt = parsePoint(child.value);
+            indexedPoints.push_back({std::stoi(key), pt});
         }
         
         // Sort by index

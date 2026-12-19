@@ -695,7 +695,9 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
     기본값으로 떨어뜨렸고(종료 코드 0 — `database` 의 `extent` · `relax` · `implicit` · `hfdamp` · `cnrb2solid` · squeeze 설정은 둘레의 말없는
     `catch(...)` 가 통째로 삼켰다), 감싸는 catch 없이 수가 아니면 「Unhandled error: stoi」 로 끝나는 리더(meshfix · tetremesh · modal)도 있었습니다. PID
     목록(contact · optimize · ale `fsi_pids` · merge · matswap · tetremesh `target_pids` · `element_ids`)은 못 읽는 칸을 말없이 버렸습니다(`[1, 2x]` →
-    [1]) — 이제 칸마다 정수 전체입니다(블록 목록 `- N` 도).
+    [1]) — 이제 칸마다 정수 전체입니다(블록 목록 `- N` 도). 빈 칸(`[1, , 2]` · 값 없는 대시 줄)도 같은 글로 종료 코드 1 입니다(2026-12-19 · 검토
+    결정 Q6 — optimize `pids` · tetremesh `target_pids` · `element_ids` 가 예전엔 빈 칸을 건너뛰었다). YAML 흐름 목록의 끝 쉼표(`[1, 2, ]`)는 칸이
+    아닙니다.
   - **빈 값**(`key:` · `~` · `null`)도 수 칸이면 같은 글로 종료 코드 1 입니다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 `key:`(값 빠뜨림)는
     rc 1 로 알린다」). 예전엔 리더 여럿이 빈 값을 건너뛰어 기본값으로 돌았고(stabilize · relax · implicit · modal · hfdamp · cnrb2solid ·
     cnrb2spring · refshell · foldsurface · section · surfview · stackdiagram · stackwrap · linkage-fit · generate-var), battery 는 수 칸의 빈 값을
@@ -704,7 +706,9 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
     `250.5` 를 250 으로 잘랐다).
   - 점 목록 — generate-var 의 `centerline_points` 항목과 cclip `calibration` 의 `curve`(흐름 꼴 `[[d, f], …]` · 블록 꼴 `- [d, f]`)는 아래 수 목록
     칸 규칙(괄호 목록 꼴 수 둘)입니다. 예전엔 generate-var 가 못 읽은 점을 (0, 0) 으로 · 이름 붙은 칸이면 버렸고, cclip 은 수 글자만 골라
-    짝지어 `[[1x, 2]]` 를 (1, 2) 로 · 홀수 개의 끝 수를 말없이 버렸습니다.
+    짝지어 `[[1x, 2]]` 를 (1, 2) 로 · 홀수 개의 끝 수를 말없이 버렸습니다. generate-var `centerline_points` 는 **목록만** 받습니다(2026-12-19 ·
+    검토 결정 D7) — 이름 붙은 칸(`start: [0, 0]`)은 `Failed to read config: centerline_points 는 목록만 받는다 — 이름 붙은 칸 '<이름>'(점마다 대시
+    줄 `- [x, y]` 로 차례대로 적으십시오)` 와 종료 코드 1 입니다(이 전 판은 받되 점 차례를 이름의 사전 차례로 정해 `p10` 이 `p2` 앞이었다).
   - extract-parts `parts` — 칸마다 정수 전체(`[1, null]` · `[1, x]` · 블록 `- x` · 값 없는 대시 줄은 거절), 값도 항목도 없는 `parts:` 와 괄호 목록
     꼴이 아닌 값(`parts: 3` · `parts: null`)도 거절합니다(`[ERROR] [extract-parts] parts 를 수(목록으)로 읽지 못했다` · 설정 거절로 보고
     `refusals` 에도). 예전엔 못 읽는 칸 · 괄호 없는 값을 말없이 버려 `part_titles` 와 함께 주면 그 PID 가 빠진 덱이 종료 코드 0 으로 나갔습니다
@@ -5664,6 +5668,12 @@ KooRemapper battery <config.yaml>
 > 1 · 셀 자기 접촉 2) 정하고, 설정에 적으면 `[WARN]` 이 그렇다고 알립니다(카탈로그의 「SOFT 늘 1」 은 틀린 말이었다).
 
 **근거**: pyKooCAE `mesh_generate.md`, `examples/battery/swell/{stacked,wound}/*.yaml`, 2026-09-18 실행 확인. 미등장 필드·기본값은 확인 필요.
+
+> **batch 목록 꼴(2026-12-19 · 검토 결정 Q6)**: `tiers` · `phases` · `model_types` · `phase_modes` 는 흐름 꼴 `[a, b]` 과 블록 꼴(값 없는 키
+> 아래 `- a` 줄)을 똑같이 읽습니다(같은 덱 · 같은 바이트). 빈 칸(`[0, , 1]` · 값 없는 대시 줄)과 값도 항목도 없는 키는 종료 코드 1 입니다 — 수
+> 칸은 `<키> 를 수로 읽지 못했다`, 글 칸은 `[battery] batch.<키> 에 빈 칸이 있다 — 칸마다 값을 적으십시오`. 끝 쉼표(`[0, 1, ]`)는 칸이
+> 아닙니다. 예전엔 tiers · phases 블록 꼴이 「수로 읽지 못했다 — ''」 로 종료 코드 1, model_types · phase_modes 블록 꼴은 말없이 버려 배치 없이
+> 한 판을 냈고(종료 코드 0), 빈 칸은 건너뛰었습니다. 회귀 `test_list_cells_review.py` L-1 · L-2.
 
 ---
 

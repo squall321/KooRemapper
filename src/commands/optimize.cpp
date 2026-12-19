@@ -347,7 +347,7 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
         // 'pids:' 아래 '- 1' 블록 목록 — 예전엔 ':' 가 없는 줄이라 건너뛰어 인라인 [..] 만 먹었다
         if (inPidsBlock && tr[0]=='-') {
             std::string t = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(1))));
-            if (!t.empty()) cfg.pids.push_back(KooRemapper::yamlInt("pids", t));   // 칸마다 정수 전체(Q3 · U4 — 예전엔 못 읽는 칸을 버렸다)
+            cfg.pids.push_back(KooRemapper::yamlInt("pids", t));   // 칸마다 정수 전체 · 값 없는 대시 줄도 rc 1(Q3 · U4 · 검토 결정 Q6 — 예전엔 버렸다)
             continue;
         }
         inPidsBlock = false;
@@ -374,10 +374,11 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
             if (!lv.empty() && lv.front()=='[') lv = lv.substr(1);
             if (!lv.empty() && lv.back()==']') lv.pop_back();
             std::istringstream ss(lv); std::string tok;
-            while (std::getline(ss, tok, ',')) {
-                std::string t = trim(tok);
-                if (!t.empty()) cfg.pids.push_back(KooRemapper::yamlInt("pids", t));
-            }
+            std::vector<std::string> cells;
+            while (std::getline(ss, tok, ',')) cells.push_back(trim(tok));
+            if (cells.size() > 1 && cells.back().empty()) cells.pop_back();   // 끝 쉼표(`[1, 2, ]`) 뒤는 칸이 아니다(YAML 흐름 목록 규칙)
+            for (const auto& t : cells)
+                cfg.pids.push_back(KooRemapper::yamlInt("pids", t));   // 빈 칸(`[1, , 2]`)도 rc 1(검토 결정 Q6 — 예전엔 건너뛰었다)
         }
     }
 
