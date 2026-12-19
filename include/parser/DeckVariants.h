@@ -208,6 +208,7 @@ struct Outcome {
     std::map<int, int> expectPartMid;                    // 재질을 바꾼 PID → 새 MID
     std::set<int> baseDanglingMids;                      // 고치기 전부터 파트가 가리키나 정의가 없던 MID(재질 대조에서 뺀다)
     long long cornerOnly = 0;                            // 중간절점이 옮겨졌으나 코너로만 잰 2차 요소 수
+    long long flat = 0;                                  // 옮긴 코너에 닿는데 처음부터 납작한(부피 0) 요소 수 — 셈 밖에서 빼고 수만 싣는다(사용자 결정 12-19 물음 6 · 칸 이름 가칭)
 };
 
 }  // namespace variants

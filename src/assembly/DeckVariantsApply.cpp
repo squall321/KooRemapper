@@ -34,7 +34,8 @@
 //   · 옮김은 follow 로 돈다(결정 7 — 「모프 기저 · 덱 변수의 옮김은 follow 로 돌고 기저가 pids 밖 절점을 옮기면 거절한다」) — 대상 파트와 절점을
 //     나눠 쓰는 이웃은 함께 늘어나고 그 이웃 요소에도 품질 관문을 건다
 //   · 쓴 덱을 되읽어 번호 집합 · 연결 · 자리 · 카드 값을 대조하고, 옮긴 절점에 닿는 요소에 품질 관문을 건다 — 새로 뒤집힌 솔리드 · 법선이 뒤집힌 셸 ·
-//     min_ratio 0.2 아래(사용자 결정 12-19) · 셈 밖(잴 수 없는 요소 — RB 검토 Q1) · 2차 요소의 중간절점이 모서리 1/4 ~ 3/4 밖(D10)
+//     min_ratio 0.2 아래(사용자 결정 12-19) · 셈 밖(꼴을 모르는 요소 — RB 검토 Q1 · 처음부터 납작한 요소는 수만 — 물음 6) · 2차 요소의 중간절점이 모서리 1/4 ~ 3/4
+//     밖(D10)
 
 namespace KooRemapper {
 namespace {
@@ -140,53 +141,65 @@ std::vector<double> rCornerVolumes(RForm f, const std::vector<Vector3D>& c) {
     }
     return out;
 }
-// 앞 · 뒤 몫의 가장 작은 값 — 앞 부피가 그 요소의 가장 큰 모서리 부피(크기)의 1e-9 배 안인 모서리는 건넌다(사용자 결정 12-19 물음 5 「앞 부피가 그 요소의 가장 큰
-// 모서리 부피의 1e-9 배 안인 모서리 사면체는 몫 셈에서 건넌다 — 강체 이동뿐 아니라 변형에서도 잡음을 덮고, 진짜 뒤집힘은 다른 모서리 · 야코비안 검사가 잡는다. RB · VA 가
-// 한 함수를 쓰고 StepForge 에 알린다.」 — 말뭉치 fillet_result 의 −2.78e-17 모서리). ★사본 — 정본은 RB 갈래 rebind::solidRatio(같은 규칙 · CarryoverRebind) ·
-// 합칠 때 주 세션이 이 사본을 걷고 정본을 부르게 모은다. 몫은 메모리의 자리(칸 글의 반올림 앞)로 잰다. 잴 모서리가 없으면 false
-bool rSolidRatio(RForm f, const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
+// 몫 셈의 돌림 — 잼 · 처음부터 납작(부피 0 — 거절하지 않고 수만 센다) · 셈 밖(꼴을 모르는 축퇴 꼴 · 절점 없음 — 거절)(사용자 결정 12-19 물음 6 「처음부터 모서리가
+// 다 잡음인(부피 0 — 납작한) 요소는 셈 밖에서 빼고 보고에 그 수만 싣는다 — 꼴을 모르는 요소만 거절한다(RB follow · VA 후보 둘 다).」)
+enum class RMeasure { Measured, Flat, Unmeasured };
+// 고유 꼭짓점 사이 가장 긴 앞 거리 — 납작 판정의 잣대(요소 안 상대 규칙만이면 비스듬히 놓인 납작 요소가 잡음 ÷ 잡음 몫이 된다)
+double rLongest(const std::vector<Vector3D>& c) {
+    double L = 0;
+    for (size_t i = 0; i < c.size(); ++i)
+        for (size_t j = i + 1; j < c.size(); ++j) L = std::max(L, (c[i] - c[j]).magnitude());
+    return L;
+}
+// 솔리드 — 앞 · 뒤 몫의 가장 작은 값. 처음부터 납작 — 가장 큰 |앞 모서리 부피| 가 L³ × 1e-9 안(L — 고유 꼭짓점 사이 가장 긴 앞 거리 · 물음 6). 납작이 아니면 앞 부피가
+// 그 요소의 가장 큰 모서리 부피(크기)의 1e-9 배 안인 모서리는 건넌다(물음 5 「앞 부피가 그 요소의 가장 큰 모서리 부피의 1e-9 배 안인 모서리 사면체는 몫 셈에서 건넌다 —
+// 강체 이동뿐 아니라 변형에서도 잡음을 덮고, 진짜 뒤집힘은 다른 모서리 · 야코비안 검사가 잡는다. RB · VA 가 한 함수를 쓰고 StepForge 에 알린다.」).
+// ★사본 — 정본은 RB 갈래 rebind::solidRatio · elementMinRatio(같은 규칙 · CarryoverRebind) · 합칠 때 주 세션이 이 사본을 걷고 정본을 부르게 모은다. 몫은 메모리의 자리
+// (칸 글의 반올림 앞)로 잰다
+RMeasure rSolidRatio(RForm f, const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
     const auto vb = rCornerVolumes(f, b), va = rCornerVolumes(f, a);
-    if (vb.empty() || vb.size() != va.size()) return false;
+    if (vb.empty() || vb.size() != va.size()) return RMeasure::Unmeasured;
     double vmax = 0;
     for (double v : vb) vmax = std::max(vmax, std::fabs(v));
+    const double L = rLongest(b);
+    if (vmax <= 1e-9 * L * L * L) return RMeasure::Flat;
     bool any = false;
     double worst = std::numeric_limits<double>::infinity();
     for (size_t k = 0; k < vb.size(); ++k) {
-        if (std::fabs(vb[k]) <= 1e-9 * vmax) continue;   // 0 에 붙은(잡음) 모서리 — vmax 가 0 이면 모두 건넌다
+        if (std::fabs(vb[k]) <= 1e-9 * vmax) continue;   // 0 에 붙은(잡음) 모서리
         worst = std::min(worst, va[k] / vb[k]);
         any = true;
     }
-    if (any) ratio = worst;
-    return any;
+    if (!any) return RMeasure::Flat;
+    ratio = worst;
+    return RMeasure::Measured;
 }
-// 셸 앞 법선 — 사각은 두 대각선의 외적 · 삼각은 두 변의 외적(앞 셋이 한 줄인 사각도 법선이 선다)
+// 셸 넓이 법선 — 사각은 두 대각선의 외적 · 삼각은 두 변의 외적(강체 셸의 「같은 쪽」 견줌 — Q-b)
 Vector3D rShellNormal(const std::vector<Vector3D>& c) {
     return c.size() >= 4 ? (c[2] - c[0]).cross(c[3] - c[1]) : (c[1] - c[0]).cross(c[2] - c[0]);
 }
-// 셸 — 고유 꼭짓점(셋 · 넷)마다 이웃 두 변의 외적을 앞 법선에 대어 뒤 ÷ 앞 가장 작은 몫(사용자 결정 12-19 RB 검토 Q2 「꼭짓점마다 외적(넷)의 최솟값」 — 앞 셋
-// 법선 하나로만 재면 나비넥타이(두 꼭짓점이 뒤집힘)를 못 본다). 잡음 규칙(솔리드와 같음 · Q-c) — 앞 법선이 그 요소의 가장 큰 |앞 꼭짓점 외적| 의 1e-9 배 안이면
-// false(잴 것이 없다), 앞 꼭짓점 외적이 앞 법선에 댄 크기로 그 1e-9 배 안인 꼭짓점(이웃 두 변이 한 줄)은 건넌다. ★사본 — 정본 rebind::shellRatio(RB 가 같은 규칙을
-// 넣는다 · 합칠 때 한 곳으로)
-bool rShellRatio(const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
-    if (b.size() < 3 || a.size() != b.size()) return false;
+// 셸 — 고유 꼭짓점(셋 · 넷)마다 이웃 두 변의 외적 c_k 로 (뒤 c_k · 앞 c_k) ÷ (앞 c_k · 앞 c_k) 가장 작은 몫(사용자 결정 12-19 RB 검토 Q2 「꼭짓점마다 외적(넷)의 최솟값」 —
+// 앞 셋 법선 하나로만 재면 나비넥타이(두 꼭짓점이 뒤집힘)를 못 본다 · 정본 꼴 그대로). 처음부터 납작 — 가장 큰 |앞 c_k| 가 L² × 1e-9 안(물음 6). 납작이 아니면
+// |앞 c_k| 가 그 1e-9 배 안인 꼭짓점(이웃 두 변이 한 줄)은 건넌다(Q-c). 고유 꼭짓점이 셋 아래면 셈 밖. ★사본 — 정본 rebind::shellRatio(합칠 때 한 곳으로)
+RMeasure rShellRatio(const std::vector<Vector3D>& b, const std::vector<Vector3D>& a, double& ratio) {
+    if (b.size() < 3 || a.size() != b.size()) return RMeasure::Unmeasured;
     const size_t m = b.size();
     auto cornerCross = [m](const std::vector<Vector3D>& c, size_t k) { return (c[(k + 1) % m] - c[k]).cross(c[(k + m - 1) % m] - c[k]); };
     double big = 0;
     for (size_t k = 0; k < m; ++k) big = std::max(big, cornerCross(b, k).magnitude());
-    const Vector3D nb = rShellNormal(b);
-    const double nn = nb.magnitude();
-    if (!(nn > 1e-9 * big)) return false;
-    const Vector3D u = nb * (1.0 / nn);
+    const double L = rLongest(b);
+    if (big <= 1e-9 * L * L) return RMeasure::Flat;
     bool any = false;
     double worst = std::numeric_limits<double>::infinity();
     for (size_t k = 0; k < m; ++k) {
-        const double den = cornerCross(b, k).dot(u);
-        if (std::fabs(den) <= 1e-9 * big) continue;   // 이웃 두 변이 한 줄인 꼭짓점 — 잡음
-        worst = std::min(worst, cornerCross(a, k).dot(u) / den);
+        const Vector3D cb = cornerCross(b, k);
+        if (cb.magnitude() <= 1e-9 * big) continue;   // 이웃 두 변이 한 줄인 꼭짓점 — 잡음
+        worst = std::min(worst, cornerCross(a, k).dot(cb) / cb.dot(cb));
         any = true;
     }
-    if (any) ratio = worst;
-    return any;
+    if (!any) return RMeasure::Flat;
+    ratio = worst;
+    return RMeasure::Measured;
 }
 constexpr double kMinRatio = 0.2;   // 사용자 결정 12-19 — 이 아래인 요소가 하나라도 있으면 그 후보 거절
 
@@ -1389,6 +1402,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
     out.hasRatio = false;
     out.minRatio = 0;
     out.cornerOnly = 0;
+    out.flat = 0;
     long long lowRatio = 0, midOut = 0, unmeasured = 0;
     int firstMid = 0, firstUnmeasured = 0;
     double firstMidT = 0;
@@ -1452,13 +1466,14 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                     }
                 }
             }
-            // min_ratio — 고친 자리와 기준 자리의 모서리 사면체 부피 몫(셸은 법선 몫). 강체로 옮긴 셸(코너 사이 거리 그대로)은 법선이 같은 쪽(내적 > 0)일 때만 1 —
-            // 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다(사용자 결정 12-19 Q-b). 솔리드의 0 에 붙은 모서리는 rSolidRatio 가 건넌다(물음 5)
+            // min_ratio — 고친 자리와 기준 자리의 모서리 사면체 부피 몫(셸은 꼭짓점 외적 몫). 강체로 옮긴 셸(코너 사이 거리 그대로)은 넓이 법선이 같은 쪽(내적 > 0)일
+            // 때만 1 — 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다(사용자 결정 12-19 Q-b). 솔리드의 0 에 붙은 모서리는 rSolidRatio 가 건넌다(물음 5) ·
+            // 처음부터 납작한 요소는 수만 센다(물음 6)
             {
                 std::array<int, 8> n8{};
                 for (size_t k = 0; k < 8; ++k) n8[k] = e.nodeIds[k];
                 double ratio = 0;
-                bool measured = false;
+                RMeasure measured = RMeasure::Unmeasured;
                 if (shell) {
                     std::vector<int> u;
                     for (size_t k = 0; k < 4; ++k)
@@ -1475,7 +1490,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                             dev = std::max(dev, std::fabs((pa[i] - pa[j]).magnitude() - (pb[i] - pb[j]).magnitude()));
                         }
                     const bool sameSide = pb.size() >= 3 && rShellNormal(pb).dot(rShellNormal(pa)) > 0;
-                    if (sameSide && dev <= 1e-9 * std::max(dmax, 1e-300)) { ratio = 1.0; measured = true; }
+                    if (sameSide && dev <= 1e-9 * std::max(dmax, 1e-300)) { ratio = 1.0; measured = RMeasure::Measured; }
                     else measured = rShellRatio(pb, pa, ratio);
                 } else {
                     std::vector<int> slots;
@@ -1485,16 +1500,17 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                         pb.push_back(baseMesh_.getNode(n8[static_cast<size_t>(sl)])->position);
                         pa.push_back(posAfter(n8[static_cast<size_t>(sl)]));
                     }
-                    measured = f != RForm::Unknown && rSolidRatio(f, pb, pa, ratio);
+                    measured = f == RForm::Unknown ? RMeasure::Unmeasured : rSolidRatio(f, pb, pa, ratio);
                 }
-                if (measured) {
+                if (measured == RMeasure::Measured) {
                     out.minRatio = out.hasRatio ? std::min(out.minRatio, ratio) : ratio;
                     out.hasRatio = true;
                     if (ratio < kMinRatio) ++lowRatio;
+                } else if (measured == RMeasure::Flat) {
+                    ++out.flat;   // 처음부터 납작(부피 0) — 셈 밖에서 빼고 수만 싣는다(물음 6)
                 } else {
-                    // 셈 밖 — 꼴을 모르는 축퇴 꼴 · 잡음 모서리뿐인 요소. 옮긴 코너에 닿는데 못 잰 요소는 못 본 것이라 그 후보를 거절한다(사용자 결정 12-19 RB 검토 Q1
-                    // 「정본 꼴 가르기가 리더가 아는 쐐기 꼴을 다 재고, 그래도 셈 밖인 이웃(후보는 옮긴 절점에 닿는 요소)이 있으면 그 줄 · 후보를 거절한다 — 셈 밖은 못
-                    // 본 것이다.」)
+                    // 셈 밖 — 꼴을 모르는 축퇴 꼴. 옮긴 코너에 닿는데 못 잰 요소는 못 본 것이라 그 후보를 거절한다(사용자 결정 12-19 RB 검토 Q1 「정본 꼴 가르기가 리더가 아는
+                    // 쐐기 꼴을 다 재고, 그래도 셈 밖인 이웃(후보는 옮긴 절점에 닿는 요소)이 있으면 그 줄 · 후보를 거절한다 — 셈 밖은 못 본 것이다.」)
                     if (!unmeasured) firstUnmeasured = eid;
                     ++unmeasured;
                 }
@@ -1528,7 +1544,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                 what += std::string(what.empty() ? "" : " · ") + "코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남은 2차 요소 " + std::to_string(midOut) + " 개(첫 요소 " +
                         std::to_string(firstMid) + " · 모서리 위 자리 " + num(firstMidT) + " — 사용자 결정 12-19 D10)";
             if (unmeasured)
-                what += std::string(what.empty() ? "" : " · ") + "옮긴 코너에 닿는데 min_ratio 를 잴 수 없는(셈 밖 — 꼴을 모르는 축퇴 꼴 · 잡음 모서리뿐) 요소 " +
+                what += std::string(what.empty() ? "" : " · ") + "옮긴 코너에 닿는데 min_ratio 를 잴 수 없는(셈 밖 — 꼴을 모르는 축퇴 꼴) 요소 " +
                         std::to_string(unmeasured) + " 개(첫 요소 " + std::to_string(firstUnmeasured) + " — 셈 밖은 못 본 것이다 · 사용자 결정 12-19 RB 검토 Q1)";
             out.why = "품질 관문 — " + what + " — 이 후보의 덱을 쓰지 않는다";
             return false;

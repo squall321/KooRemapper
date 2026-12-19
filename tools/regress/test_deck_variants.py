@@ -1201,6 +1201,37 @@ def body(binary, tmp):
     rc, out, rep = run(binary, d)
     why = ((rep or {}).get("candidates") or [{}])[0].get("why") or ""
     check("R-17 꼴을 모르는 축퇴 꼴 이웃(follow)이 옮긴 절점에 닿는다 → 그 후보 거절(셈 밖은 못 본 것)", rc == 1 and "셈 밖" in why, (rc, why[:300], out[-300:]))
+    # R-19 ~ R-21 처음부터 납작한(부피 0) 이웃은 셈 밖에서 빼고 수만 싣는다(사용자 결정 12-19 물음 6 「처음부터 모서리가 다 잡음인(부피 0 — 납작한) 요소는 셈 밖에서
+    #     빼고 보고에 그 수만 싣는다 — 꼴을 모르는 요소만 거절한다(RB follow · VA 후보 둘 다).」) — 두께 0 접착 요소 · offset 납작 층 · 비스듬히 돌린 납작 육면체
+    def flat_case(tag, N, elems, moved_pid, direction, rot=None):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        P = {i: (rot3(v) if rot else v) for i, v in N.items()}
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.9e%16.9e%16.9e" % (i, *P[i]) for i in sorted(P)]
+        L += ["*ELEMENT_SOLID"] + ["%8d%8d" % (e, q) + "".join("%8d" % x for x in c) for e, q, c in elems]
+        for q in sorted({q for _, q, _ in elems}):
+            L += ["*PART", "P%d" % q, "%10d%10d%10d" % (q, q, 1), "*SECTION_SOLID", "%10d%10d" % (q, 1)]
+        write_lines(os.path.join(d, "deck.k"), L + ["*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"])
+        dv = rot3(direction) if rot else direction
+        write_json(d, "variables.json", [{"name": "mv", "param": "move", "target": "pid:%d" % moved_pid, "direction": list(dv), "bounds": [-1, 1]}])
+        write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        row = ((rep or {}).get("candidates") or [{}])[0]
+        return rc, row.get("state"), (row.get("quality") or {}).get("flat"), (row.get("why") or "")[:200]
+    box = lambda base, z0: {base + k: (x, y, z0 + z) for k, (x, y, z) in enumerate([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)], 1)}
+    N = dict(box(0, 0.0))
+    N.update(box(8, 1.0))
+    czm = [(1, 2, [1, 2, 3, 4, 5, 6, 7, 8]), (2, 1, [9, 10, 11, 12, 13, 14, 15, 16]), (3, 3, [5, 6, 7, 8, 9, 10, 11, 12])]
+    res = flat_case("r19", N, czm, 1, (0, 0, 1))
+    check("R-19 두께 0 접착 요소(CZM — 위 · 아래 절점이 겹침)의 이웃을 옮김 → 짓는다 · flat 1", res[0] == 0 and res[1] == "built" and res[2] == 1, res)
+    N = dict(box(0, 0.0))
+    N.update({9: (0, 0, 0.2), 10: (1, 0, 0.2), 11: (1, 0, 1.2), 12: (0, 0, 1.2)})
+    wall = [(1, 1, [1, 2, 3, 4, 5, 6, 7, 8]), (2, 2, [1, 2, 6, 5, 9, 10, 11, 12])]
+    res = flat_case("r20", N, wall, 1, (1, 0, 0))
+    check("R-20 offset 납작 층(여덟 절점이 한 평면)의 이웃을 옮김 → 짓는다 · flat 1", res[0] == 0 and res[1] == "built" and res[2] == 1, res)
+    res = flat_case("r21", N, wall, 1, (1, 0, 0), rot=True)
+    check("R-21 같은 납작 층을 비스듬히 돌린 덱 → 짓는다 · flat 1(납작 판정은 요소 크기의 세제곱 잣대 — 잡음 ÷ 잡음 몫이 되지 않게)", res[0] == 0 and res[1] == "built" and res[2] == 1, res)
     # R-18 셸 몫은 꼭짓점마다(사용자 결정 12-19 RB 검토 Q2) — 한 꼭짓점을 옮겨 두 꼭짓점이 뒤집힌 사각 셸(대각 법선 · 앞 셋 법선은 그대로)도 거절
     d = os.path.join(tmp, "r18")
     os.makedirs(d)
@@ -1318,8 +1349,8 @@ def body(binary, tmp):
         ok = all(abs(got[n][2] - (nodes[n][2] + 0.1)) < 1e-6 and abs(got[n][0] - nodes[n][0]) < 1e-9 for n in nodes)
         ok = ok and any(l[8] == "-" for l in open(decks(d)[0]) if l[:8].strip().isdigit())   # 붙은 꼴이 실제로 있다
     check("M-1 x 가 번호 칸에 붙은 절점(음수 x 16 칸 꽉) → 옮긴 덱을 맞게 되읽는다(짓는다)", ok, out[-400:])
-    # M-2 처음부터 축퇴한 요소(teardrop 끝 — 절점은 여덟이나 자리가 겹쳐 부피 0)는 강체 이동의 반올림으로 「새로 뒤집힌 솔리드」 가 아니다. 다만 모서리 부피가 다
-    #     잡음이라 min_ratio 를 잴 수 없어(셈 밖) 그 후보는 거절한다(사용자 결정 12-19 RB 검토 Q1 「셈 밖은 못 본 것이다」)
+    # M-2 처음부터 축퇴한 요소(teardrop 끝 — 절점은 여덟이나 자리가 겹쳐 부피 0)는 강체 이동의 반올림으로 「새로 뒤집힌 솔리드」 가 아니다 · 처음부터 납작한 요소는
+    #     셈 밖에서 빼고 그 수만 싣는다(사용자 결정 12-19 물음 6)
     d = os.path.join(tmp, "m2")
     os.makedirs(d)
     shutil.copy(os.path.join(REPO, "examples", "teardrop", "teardrop_mapped.k"), os.path.join(d, "deck.k"))
@@ -1327,8 +1358,10 @@ def body(binary, tmp):
     write_json(d, "candidates.json", [{"values": {"mv": 0.1}}])
     write_cfg(d, bases=())
     rc, out, rep = run(binary, d)
-    why = ((rep or {}).get("candidates") or [{}])[0].get("why") or ""
-    check("M-2 teardrop(부피 0 끝) 강체 이동 → 거절의 까닭은 셈 밖(Q1)이지 뒤집힘이 아니다", rc == 1 and "셈 밖" in why and "뒤집힌" not in why, (rc, why[:300]))
+    row = ((rep or {}).get("candidates") or [{}])[0]
+    q = row.get("quality") or {}
+    check("M-2 teardrop(부피 0 끝) 강체 이동 → 짓는다 · 뒤집힘 0 · 처음부터 납작한 요소 수(quality.flat)를 싣는다",
+          rc == 0 and row.get("state") == "built" and q.get("inverted") == 0 and (q.get("flat") or 0) > 0, (rc, q, (row.get("why") or "")[:300]))
 
 
 if __name__ == "__main__":

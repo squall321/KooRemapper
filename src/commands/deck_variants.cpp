@@ -94,7 +94,8 @@ std::string reportJson(const Report& r) {
         if (w.applied) {
             o << ", \"nodes_moved\": " << w.oc.nodesMoved << ", \"max_disp\": " << vr::pyFloatRepr(w.oc.maxDisp) << ", \"quality\": {\"checked\": " << w.oc.checked
               << ", \"inverted\": " << w.oc.inverted << ", \"flipped\": " << w.oc.flipped << ", \"min_ratio\": "
-              << (w.oc.hasRatio ? vr::pyFloatRepr(w.oc.minRatio) : std::string("null")) << ", \"corner_only\": " << w.oc.cornerOnly << "}";
+              << (w.oc.hasRatio ? vr::pyFloatRepr(w.oc.minRatio) : std::string("null")) << ", \"corner_only\": " << w.oc.cornerOnly
+              << ", \"flat\": " << w.oc.flat << "}";
         } else {
             o << ", \"nodes_moved\": null, \"max_disp\": null, \"quality\": null";
         }

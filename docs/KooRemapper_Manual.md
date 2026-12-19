@@ -8075,17 +8075,20 @@ gap 이 맞춘 간격은 모든 단계를 건 끝 자리에서 다시 재어 목
   - **min_ratio 0.2 아래**(사용자 결정 12-19 「follow 의 이웃 요소와 deck_variants 후보 모두 뒤집힘에 더해 min_ratio(모서리 사면체 부피의 뒤 ÷ 앞 최솟값)가 0.2 아래인
     요소가 하나라도 있으면 그 줄 · 후보를 거절하고 min_ratio 는 보고에 싣는다」). 솔리드는 모서리 사면체 부피의 뒤 ÷ 앞 가장 작은 몫(StepForge check_elements ·
     이월 적용 follow 이웃 관문과 같은 셈 · 앞 부피가 그 요소 가장 큰 모서리 부피의 1e-9 배 안인 모서리는 잡음으로 건넌다 — 물음 5). 꼴은 8 칸 절점 번호로 가르고
-    쐐기는 리더가 PENTA6 로 아는 축퇴 꼴 전부(매뉴얼 표준 꼴 N1 N2 N3 N4 N5 N5 N6 N6 포함)를 잰다. 셸은 고유 꼭짓점마다 이웃 두 변의 외적을 앞 법선(사각은 두 대각선의
-    외적)에 대어 뒤 ÷ 앞 가장 작은 몫(RB 검토 Q2 — 나비넥타이도 본다 · 이웃 두 변이 한 줄인 꼭짓점은 잡음으로 건넌다 · Q-c). 강체로 옮긴 셸(코너 사이 거리 그대로)은
-    법선이 같은 쪽(내적 > 0)일 때만 몫 1 이다(Q-b — 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다). min_ratio 는 메모리의 자리(칸 글의 반올림 앞)로
-    재어 `quality.min_ratio` 에 싣는다 — StepForge 가 통과시킨 기저도 우리가 거절할 수 있다.
-  - **셈 밖** — 옮긴 코너에 닿는데 min_ratio 를 잴 수 없는 요소(꼴을 모르는 축퇴 꼴 · 모서리가 다 잡음인 부피 0 요소)가 있다(RB 검토 Q1 「정본 꼴 가르기가 리더가 아는
-    쐐기 꼴을 다 재고, 그래도 셈 밖인 이웃(후보는 옮긴 절점에 닿는 요소)이 있으면 그 줄 · 후보를 거절한다 — 셈 밖은 못 본 것이다.」).
+    쐐기는 리더가 PENTA6 로 아는 축퇴 꼴 전부(매뉴얼 표준 꼴 N1 N2 N3 N4 N5 N5 N6 N6 포함)를 잰다. 셸은 고유 꼭짓점마다 이웃 두 변의 외적 c_k 로 (뒤 c_k · 앞 c_k) ÷
+    (앞 c_k · 앞 c_k) 가장 작은 몫(RB 검토 Q2 — 나비넥타이도 본다 · |앞 c_k| 가 그 요소 가장 큰 것의 1e-9 배 안인 꼭짓점(이웃 두 변이 한 줄)은 잡음으로 건넌다 · Q-c).
+    강체로 옮긴 셸(코너 사이 거리 그대로)은 넓이 법선이 같은 쪽(내적 > 0)일 때만 몫 1 이다(Q-b — 90° 넘게 돌린 셸 · 제 평면에서 거울로 뒤집은 셸은 몫을 잰다).
+    min_ratio 는 메모리의 자리(칸 글의 반올림 앞)로 재어 `quality.min_ratio` 에 싣는다 — StepForge 가 통과시킨 기저도 우리가 거절할 수 있다.
+    **처음부터 납작한 요소**(부피 0 — 솔리드는 가장 큰 |앞 모서리 부피| 가 L³ × 1e-9 안 · 셸은 가장 큰 |앞 c_k| 가 L² × 1e-9 안 · L 은 고유 꼭짓점 사이 가장 긴 앞
+    거리 — 두께 0 접착 요소 · offset 납작 층 · teardrop 끝)는 셈 밖에서 빼고 그 수만 `quality.flat` 에 싣는다(사용자 결정 12-19 물음 6 「처음부터 모서리가 다
+    잡음인(부피 0 — 납작한) 요소는 셈 밖에서 빼고 보고에 그 수만 싣는다 — 꼴을 모르는 요소만 거절한다(RB follow · VA 후보 둘 다).」 · 칸 이름은 가칭 · 경고 줄은 없다).
+  - **셈 밖** — 옮긴 코너에 닿는데 꼴을 몰라(축퇴 꼴) min_ratio 를 잴 수 없는 요소가 있다(RB 검토 Q1 「정본 꼴 가르기가 리더가 아는 쐐기 꼴을 다 재고, 그래도 셈 밖인
+    이웃(후보는 옮긴 절점에 닿는 요소)이 있으면 그 줄 · 후보를 거절한다 — 셈 밖은 못 본 것이다.」).
   - 2차 요소의 코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남는다(D10 — 10 절점 사면체 · 20 절점 육면체 · 8 절점 사각 셸).
   닿음은 중간절점까지 보고 셈은 코너로 — 중간절점만 옮긴 2차 요소는 `quality.corner_only` 로 센다.
 - 보고(`dynaforge-deck-variants` v1) — ok · batch_key · output_dir · deck{sha256, includes} · variables[{name, kind, param, target, basis{sha256, field_sha256, valid,
   nonlinearity}}] · counts{built, existing, refused} · candidates[{id, fingerprint, values, state, file, sha256, bytes, nodes_moved, max_disp, quality{checked, inverted,
-  flipped, min_ratio, corner_only}, nonlinearity, changes, why}] · problems · warnings.
+  flipped, min_ratio, corner_only, flat}, nonlinearity, changes, why}] · problems · warnings.
 - rc — 사전 검사 거절이면 1. 후보가 하나라도 거절되면 1(지은 덱은 남긴다 — 후보마다 state · why).
 - 시험 — 회귀 `tools/regress/test_deck_variants.py`(K4 — 기저 하나 × 다섯 값 · 번호 · 좌표 신탁 · valid 밖 · 다시 부르면 새로 0 · 사전 검사 · 셸 두께 · 접촉 FS · 질량 · 재질 · op 칸 ·
   옮김 · 회전 · 간격 · follow 의 품질 관문 · 적대 검토 둘째 R 절(질량 칸 · 정의 차례 · 수 글자 · 모르는 칸 · 맞닿음 · 끝 자리 간격 · 같은 대상 · 셸 통째로 · SPOTWELD ·
