@@ -330,7 +330,8 @@ _CORE_FILE_FIELDS = {
     "sha256": "내용 지문(16진 64자).",
     "meta": "업로드 때 잰 메타 — 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes(덱이 읽는 *INCLUDE 이름) · "
             "includes_source(그 출처 — modelmeta 바이너리의 인클루드 닫힘 · scan 앞 8 MB 훑기) · part_titles(앞 50개) · "
-            "keyword_counts · modelmeta(인클루드 닫힘 칸 include_closure 포함) 등, 덱이 아니면 {filename} 만, 재지 않은 파일은 null.",
+            "keyword_counts · modelmeta(인클루드 닫힘 칸 include_closure · 모델링 레시피 덱 반쪽 recipe — 바이너리가 낼 때 포함) 등, 덱이 아니면 {filename} 만, "
+            "재지 않은 파일은 null.",
     "created_at": "만든 시각(ISO 8601).",
 }
 _CORE_JOB_FIELDS = {
