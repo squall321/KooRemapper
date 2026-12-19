@@ -1521,8 +1521,14 @@ bool KFileReader::parsePartSection(std::ifstream& file) {
             line.pop_back();
         }
 
-        // Skip empty lines
+        // ★빈 줄도 카드다 — 제목 자리의 빈 줄은 빈 제목이다(Vol_I *PART Card 1 HEADING · 이월 적용 indexParts · extract-parts 와 같은 규칙 ·
+        //   2026-12-19). 예전엔 빈 줄을 건너뛰어 다음 줄(카드)을 제목으로 삼고 그 파트를 잃었다 — `info` 의 Parts · modelmeta 의 재질이 모자랐다
+        //   (저장소 · /data 말뭉치 888 덱 가운데 69 — KooCAE 낙하 덱이 빈 제목으로 쓴다). 카드 자리의 빈 줄은 예전처럼 건너뛴다
         if (line.empty()) {
+            if (!readTitle) {
+                partTitle.clear();
+                readTitle = true;
+            }
             continue;
         }
 
