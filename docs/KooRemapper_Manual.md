@@ -1585,7 +1585,9 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 이월 적용 · extract-parts 와 같은 규칙). 예전엔 빈 줄을 건너뛰어 다음 줄(카드)을 제목으로 삼고 그 파트를 잃었다 — `info` 의 Parts 가 모자라고
 modelmeta 의 그 파트 MID 가 0, 파트 표를 쓰는 op 이 그 PID 의 SECID 를 몰랐다(저장소 · `/data` 말뭉치 888 덱 가운데 69 — KooCAE 낙하 덱이 빈 제목으로
 쓴다 · DropSet PID 23 · 24). 카드 자리(제목 다음)의 빈 줄은 예전처럼 건너뛴다. 말뭉치 대조 — 빈 제목 덱 69 가운데 57 덱의 `info` Parts 가 늘고(0 → 2 · 22 → 23 … — 다른 줄 · rc 는 같다) 나머지 표본 60 덱의
-`info` 글은 그대로다. 회귀 `tools/regress/test_part_blank_title.py` 4항.
+`info` 글은 그대로다. matswap 의 `*PART` 훑기(`pid:` · `swap_all` · `mids:` · 공유 섹션 판정 · 열 재질 TMID)도 같은 규칙이다(검토 D12 — 예전엔
+빈 제목 파트에서 「PID 2 not found」 rc 1 · `swap_all` 이 그 파트만 빼고 rc 0 · `mids:` 가 그 파트를 못 찾았다) — 카드는 제목 다음의 첫 「PID 가
+양수인 줄」 이다(리더와 같다). 회귀 `tools/regress/test_part_blank_title.py` 7항.
 
 **세트·경계조건·이력이 가리키는 절점도 본다(2026-10-16).** 미정의 참조에 「절점」이 들어간다 —
 `line N *SET_NODE_LIST: 절점 4개 — 첫째 379 이 정의되지 않았습니다` 처럼 **줄마다 한 건**(첫 번호와 개수)으로 센다.

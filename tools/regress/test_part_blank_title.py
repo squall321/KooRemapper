@@ -12,6 +12,8 @@
   P-1 빈 제목 파트 — info Parts 2 · modelmeta 의 그 파트 MID 2 · 제목 빈 글자
   P-2 제목 · 카드 사이 주석 — 빈 제목 뒤 `$$` 주석 줄이 와도 카드를 읽는다(DropSet 꼴)
   P-3 카드 뒤 떠돌이 빈 줄 — 다음 파트의 PID 는 그대로 읽는다(제목만 비게 된다 — LS-DYNA 도 그 빈 줄을 제목으로 읽는다)
+  P-4 ~ P-6 matswap 의 *PART 훑기(검토 D12 — mw_getPartInfo · mw_getAllPartPids · mw_getPidsByMid · mw_isSharedExcludeSet · md_partThermalRefs)도
+      빈 제목 파트를 잃지 않는다 — pid: 2 · swap_all · mids: [2, 3](예전엔 「PID 2 not found」 rc 1 · 「swap_all: 2 parts」 · 「found 1 part(s)」)
 
 usage: test_part_blank_title.py <KooRemapper 바이너리>
 """
@@ -82,6 +84,47 @@ def main(binary):
         check("P-2 빈 제목 뒤 주석 줄 — 카드를 읽는다(Parts 2 · MID 2)", n == "2" and mat.get(2) == ("", 2), (n, mat))
         n, mat = probe(binary, d, "p3", ["*PART", "named", card(1, 1, 1), "", "second", card(2, 1, 2)])
         check("P-3 카드 뒤 떠돌이 빈 줄 — 다음 파트 PID · MID 는 그대로(Parts 2)", n == "2" and mat.get(2, (None, None))[1] == 2 and mat.get(1) == ("named", 1), (n, mat))
+        # matswap — 세 파트 덱(PID 2 만 빈 제목) · 저장소 materials/rubber.k 번들
+        L = ["*KEYWORD", "*NODE"]
+        k = 1
+        for x0 in (0, 2, 4):
+            for z in (0, 1):
+                for (x, y) in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    L.append("%8d%16.6f%16.6f%16.6f" % (k, x + x0, y, z))
+                    k += 1
+        L += ["*ELEMENT_SOLID"] + ["%8d%8d" % (q, q) + "".join("%8d" % v for v in range(8 * (q - 1) + 1, 8 * q + 1)) for q in (1, 2, 3)]
+        L += ["*PART", "first", card(1, 1, 1), "*PART", "", card(2, 1, 2), "*PART", "third", card(3, 1, 3), "*SECTION_SOLID", "%10d%10d" % (1, 1)]
+        for m in (1, 2, 3):
+            L += ["*MAT_ELASTIC", "%10d%10.3g%10.3g%10.3g" % (m, 7.85e-9, 2.1e5, 0.3)]
+        with open(os.path.join(d, "m.k"), "w") as f:
+            f.write("\n".join(L + ["*END"]) + "\n")
+        repo = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+        shutil.copy(os.path.join(repo, "materials", "rubber.k"), os.path.join(d, "rubber.k"))
+
+        def swap(name, line):
+            with open(os.path.join(d, name + ".yaml"), "w") as f:
+                f.write("model: m.k\noutput: %s_out.k\nswaps:\n  - bundle: rubber.k\n    %s\n" % (name, line))
+            rc_, out_ = run(binary, d, "matswap", name + ".yaml")
+            cards_ = {}
+            path = os.path.join(d, name + "_out.k")
+            if os.path.exists(path):
+                ls = open(path).read().split("\n")
+                for i, l in enumerate(ls):
+                    if l.strip().upper() == "*PART":
+                        j = i + 1
+                        while ls[j].startswith("$"):
+                            j += 1
+                        cards_[int(ls[j + 1][:10])] = (ls[j].strip(), int(ls[j + 1][20:30]))
+            return rc_, out_, cards_
+
+        rc, out, cards_ = swap("pid2", "pid: 2")
+        check("P-4 matswap pid: 2(빈 제목 파트) — rc 0 · 그 파트를 찾는다", rc == 0 and "not found" not in out and 2 in cards_, (rc, out[-200:], cards_))
+        rc, out, cards_ = swap("all", "swap_all: true")
+        check("P-5 matswap swap_all — 세 파트 모두(빈 제목 파트 포함)", rc == 0 and "swap_all: 3 parts" in out and len({m for _t, m in cards_.values()}) == 1 and
+              cards_.get(2, ("", 2))[1] != 2, (rc, out[-200:], cards_))
+        rc, out, cards_ = swap("mids", "mids: [2, 3]")
+        check("P-6 matswap mids: [2, 3] — 두 파트(빈 제목 PID 2 포함)의 MID 를 바꾼다 · PID 1 은 그대로",
+              rc == 0 and cards_.get(1, (None, 0))[1] == 1 and cards_.get(2, (None, 2))[1] != 2 and cards_.get(3, (None, 3))[1] != 3, (rc, out[-200:], cards_))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("")
