@@ -22,6 +22,7 @@ done · failed).
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -294,11 +295,14 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
     sid = ulid.new().str
     owner_id, prior_sid = prior.user_id, prior.id
     sess_dir = storage.session_abs_dir(owner_id, sid)
+    # 묶음을 흘려 쓰고 지문을 재는 동안(파일마다 512 MB · 합 2 GB) 트랜잭션을 열어 두지 않고(바뀐 것 목록의 울타리) 이벤트 루프도 막지 않는다
+    # (쓰레드에서 — 올리기와 같은 규칙). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
+    await db.commit()
     try:
         # ② 계획 — 새 세션 자리에 흘려 쓰며 지문을 잰다(계획 열쇠가 그 지문이다)
         tmp_plan = sess_dir / KIND / f".{PLAN_NAME}.incoming"
-        plan_sha, plan_bytes = _stream(plan_part.fileobj, tmp_plan, settings.max_upload_mb * 1024 * 1024)
-        plan = read_plan(tmp_plan.read_bytes())
+        plan_sha, plan_bytes = await asyncio.to_thread(_stream, plan_part.fileobj, tmp_plan, settings.max_upload_mb * 1024 * 1024)
+        plan = read_plan(await asyncio.to_thread(tmp_plan.read_bytes))
         pk = plan_key_of(plan_sha)
         bundle_dir = sess_dir / KIND / pk
         bundle_dir.mkdir(parents=True, exist_ok=True)
@@ -315,7 +319,8 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         if errs:
             raise DeriveError(422, "bad_args", "적용 잡 인자 검증 실패: " + "; ".join(errs))
         # ④ 동반 파일
-        staged = stage_bundle(plan, parts, bundle_dir)
+        await db.commit()
+        staged = await asyncio.to_thread(stage_bundle, plan, parts, bundle_dir)
         # ⑤ 같은 열쇠 — 짧은 트랜잭션 안에서 잠그고 본다(두 요청이 같은 열쇠로 둘을 짓지 않게)
         await db.commit()
         lock = int.from_bytes(hashlib.sha256(f"derive:{prior_sid}:{plan_sha}:{json.dumps(opts, sort_keys=True)}".encode())
@@ -344,7 +349,7 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         for f in [deck, *incs]:
             dest = storage.resolve_within(sess_dir, f.filename)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(storage.abs_path(f.rel_path), dest)
+            await asyncio.to_thread(shutil.copy2, storage.abs_path(f.rel_path), dest)
             db.add(SessionFile(session_id=sid, filename=f.filename, rel_path=f"{row.storage_path}/{f.filename}", kind=KIND,
                                size_bytes=f.size_bytes, sha256=f.sha256, meta=f.meta))
         db.add(SessionFile(session_id=sid, filename=f"{KIND}/{pk}/{PLAN_NAME}", rel_path=f"{row.storage_path}/{KIND}/{pk}/{PLAN_NAME}",
