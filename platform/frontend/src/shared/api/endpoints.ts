@@ -124,6 +124,26 @@ export async function sessionLineage(sessionId: string, view: SessionLineage['vi
   return unwrap<SessionLineage>(data)
 }
 
+// 일괄 덱(DF-RL4 · 5 플랫폼 몫) — 변수 후보 읽기(20 줄 쪽) · 일괄 짓기 잡 · 후보를 세션으로 올리기
+export type VariantCandidate = { name: string; kind: string; target: string; param: string; unit: string | null; baseline: unknown; title: string | null }
+export async function variantCandidates(sessionId: string, fileId: number, cursor?: string | null) {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/variant-candidates`, { params: { cursor: cursor || undefined } })
+  return unwrap<{ file_id: number; filename: string; items: VariantCandidate[]; total: number; next_cursor: string | null }>(data)
+}
+export async function submitVariants(sessionId: string, body: { model: string; variables: Record<string, unknown>[]; candidates: Record<string, unknown>[]; bases?: string[] }): Promise<Job> {
+  const { data } = await api.post(`/sessions/${sessionId}/variants`, body)
+  return unwrap<Job>(data)
+}
+export async function promoteVariant(sessionId: string, fileId: number, name?: string) {
+  const { data } = await api.post(`/sessions/${sessionId}/variants/${fileId}/promote`, name ? { name } : {})
+  return unwrap<{ session_id: string; created: boolean; fingerprint: string }>(data)
+}
+/** 세션의 JSON 파일(보고 따위)을 읽어 풀기 — 내려받기 길 그대로. */
+export async function sessionJsonFile<T = unknown>(sessionId: string, fileId: number): Promise<T> {
+  const res = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'text' })
+  return JSON.parse(res.data as string) as T
+}
+
 export type IncludeStatus = { ok: boolean; missing_by_file: Record<string, { missing: string[]; satisfied: string[] }> }
 // 덱이 정의되지 않은 것을 가리키나 (P1-5). `grade` 가 게이트를 가른다 — `certain` 만 잡 제출을 막는다.
 export type RefDangling = {
