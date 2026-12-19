@@ -5888,7 +5888,7 @@ KooRemapper tetremesh <config.yaml>
 | `backend` | localimprove | `localimprove` \| `tetgen` |
 | `fallback` | (없음) | 주 백엔드 실패 시 대체 백엔드 |
 | `report_only` | false | true 면 스캔·보고만 |
-| `target_pids` | [](전체) | 대상 파트 ID 리스트 |
+| `target_pids` | [](전체) | 대상 파트 ID 리스트 — 흐름 꼴 `[1, 2]` 이나 블록 꼴(값 없는 `target_pids:` 아래 `- 1` 줄 · `selection.element_ids` 도 같다). 칸마다 정수 전체이고 값도 항목도 없는 `target_pids:` 는 종료 코드 1(2026-12-19 — 예전엔 블록 꼴 항목을 말없이 버려 모든 파트 · 고른 요소 0 개로 돌았다 · 회귀 `test_tetremesh_block_lists.py`) |
 | `quality.min_jacobian` | 0.2 | 스케일드 자코비안 하한 |
 | `quality.max_aspect_ratio` | 8.0 | 종횡비 상한 |
 | `ring_mode` (또는 `selection.ring_mode`) | node | `node`(꼭짓점으로 넓힘 — 패치 경계를 다양체로 고친다) \| `face`(면으로 넓힘) |

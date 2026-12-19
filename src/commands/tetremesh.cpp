@@ -141,6 +141,16 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         {"improve", {"laplacian_iters", "max_outer_iters", "allow_subdivide"}},
         {"tetgen", {"quality_ratio", "min_dihedral_deg"}}};
     std::vector<std::string> warned;
+    // ★블록 목록(값 없는 `target_pids:` · `element_ids:` 아래 `- N` 줄 — 2026-12-19 · 12차 RD). 예전엔 대시 줄이 쌍점이 없다고 버려져
+    //   `target_pids:` 블록은 모든 파트를, `element_ids:` 블록은 고른 요소 0 개를 rc 0 으로 다뤘다(흐름 꼴 [2] 만 읽었다). 칸마다 정수 전체이고
+    //   값도 항목도 없으면 빈 값(null)으로 rc 1 이다(수 칸 한 규칙 · 12-13 결정)
+    std::vector<int>* blockList = nullptr;
+    std::string blockKey;
+    int blockIndent = 0, blockItems = 0;
+    auto closeBlock = [&]() {
+        if (blockList && blockItems == 0) KooRemapper::yamlInt(blockKey, "");   // 던진다(값도 항목도 없다)
+        blockList = nullptr;
+    };
     while (std::getline(f, line)) {
         // 예전엔 줄 전체를 첫 '#' 에서 잘라 따옴표 안 #('"tet # 1.k"')이나 붙은 #('tet#1.k')까지 날아갔다
         size_t first = line.find_first_not_of(" \t\r\n");
@@ -151,6 +161,12 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         while (indent < (int)line.size() && (line[indent] == ' ' || line[indent] == '\t'))
             ++indent;
         std::string body = trim(line);
+        if (blockList && indent >= blockIndent && (body == "-" || body.rfind("- ", 0) == 0)) {
+            blockList->push_back(KooRemapper::yamlInt(blockKey, trim(KooRemapper::yamlStripComment(body.substr(1)))));
+            ++blockItems;
+            continue;
+        }
+        closeBlock();
         size_t colon = body.find(':');
         if (colon == std::string::npos) continue;
         std::string key = trim(body.substr(0, colon));
@@ -190,11 +206,13 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             else if (key == "backend")      cfg.backend = val;
             else if (key == "fallback")     cfg.fallback = val;
             else if (key == "report_only")  cfg.reportOnly = parseBool(val);
-            else if (key == "target_pids")  cfg.targetPids = parseIntList("target_pids", val);
+            else if (key == "target_pids")  { cfg.targetPids = parseIntList("target_pids", val);
+                                              if (val.empty()) { blockList = &cfg.targetPids; blockKey = key; blockIndent = indent; blockItems = 0; } }
             // Convenience: top-level selection_mode / element_ids /
             // ring_mode / iterate (without nesting under section)
             else if (key == "selection_mode") cfg.selectionMode = val;
-            else if (key == "element_ids")    cfg.selectedElementIds = parseIntList("element_ids", val);
+            else if (key == "element_ids")    { cfg.selectedElementIds = parseIntList("element_ids", val);
+                                                if (val.empty()) { blockList = &cfg.selectedElementIds; blockKey = key; blockIndent = indent; blockItems = 0; } }
             else if (key == "ring_mode")      cfg.ringMode = val;
             else if (key == "iterate")      { /* may also be section header */
                 // bool form: iterate: true
@@ -207,7 +225,8 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         //   std::stod 가 앞머리 수만 읽었고 수가 아니면 「stoi」 오류였다)
         if (section == "selection") {
             if      (key == "mode")              cfg.selectionMode = val;
-            else if (key == "element_ids")       cfg.selectedElementIds = parseIntList("element_ids", val);
+            else if (key == "element_ids")       { cfg.selectedElementIds = parseIntList("element_ids", val);
+                                                   if (val.empty()) { blockList = &cfg.selectedElementIds; blockKey = key; blockIndent = indent; blockItems = 0; } }
             else if (key == "ring_mode")         cfg.ringMode = val;
             else if (key == "ring_expand")       cfg.ringExpand = KooRemapper::yamlInt("ring_expand", val);
         } else if (section == "iterate") {
@@ -233,6 +252,7 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
             else if (key == "min_dihedral_deg") cfg.tetgenMinDihedral  = KooRemapper::yamlReal("min_dihedral_deg", val);
         }
     }
+    closeBlock();   // 파일 끝의 블록(값도 항목도 없으면 rc 1)
     if (cfg.model.empty() || cfg.output.empty()) {
         err = "Required keys missing: model, output";
         return false;
