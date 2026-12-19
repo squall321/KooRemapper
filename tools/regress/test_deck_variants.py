@@ -166,6 +166,14 @@ def run(binary, d, cfg="cfg.yaml"):
     return p.returncode, p.stdout + p.stderr, rep
 
 
+def fnum(text, conv=float):
+    """칸 글 → 수(못 읽으면 None — 옛 판의 칸이 어긋난 카드에서 시험이 죽지 않게)"""
+    try:
+        return conv(text)
+    except ValueError:
+        return None
+
+
 def kinds(rep):
     return sorted({p["kind"] for p in (rep or {}).get("problems", [])})
 
@@ -239,6 +247,56 @@ def gap_case(binary, tmp, tag, boxes, var, values, share=None):
     write_cfg(d, bases=())
     rc, out, rep = run(binary, d)
     return d, nodes, rc, out, rep
+
+
+def mixed_deck(path, boxes, plates):
+    """솔리드 상자(boxes — box_deck 꼴) + 셸 판(plates — [(pid, x0, x1, y0, y1, z, n)] · 사각 n×n · 섹션 T 1.0). 절점은 나누지 않는다"""
+    nodes, solids, shells, nid, eid = {}, [], [], 0, 0
+    for (pid, x0, x1, y0, y1, z0, z1, n) in boxes:
+        ids = {}
+        for k in range(n + 1):
+            for j in range(n + 1):
+                for i in range(n + 1):
+                    nid += 1
+                    nodes[nid] = (x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n, z0 + (z1 - z0) * k / n)
+                    ids[(i, j, k)] = nid
+        for k in range(n):
+            for j in range(n):
+                for i in range(n):
+                    eid += 1
+                    solids.append((eid, pid, [ids[(i, j, k)], ids[(i + 1, j, k)], ids[(i + 1, j + 1, k)], ids[(i, j + 1, k)],
+                                              ids[(i, j, k + 1)], ids[(i + 1, j, k + 1)], ids[(i + 1, j + 1, k + 1)], ids[(i, j + 1, k + 1)]]))
+    for (pid, x0, x1, y0, y1, z, n) in plates:
+        ids = {}
+        for j in range(n + 1):
+            for i in range(n + 1):
+                nid += 1
+                nodes[nid] = (x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n, z)
+                ids[(i, j)] = nid
+        for j in range(n):
+            for i in range(n):
+                eid += 1
+                shells.append((eid, pid, [ids[(i, j)], ids[(i + 1, j)], ids[(i + 1, j + 1)], ids[(i, j + 1)]]))
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("*KEYWORD\n*NODE\n")
+        for i, (x, y, z) in sorted(nodes.items()):
+            f.write("%8d%16.9e%16.9e%16.9e\n" % (i, x, y, z))
+        if solids:
+            f.write("*ELEMENT_SOLID\n")
+            for e, p, c in solids:
+                f.write("%8d%8d" % (e, p) + "".join("%8d" % x for x in c) + "\n")
+        if shells:
+            f.write("*ELEMENT_SHELL\n")
+            for e, p, c in shells:
+                f.write("%8d%8d" % (e, p) + "".join("%8d" % x for x in c) + "\n")
+        for b in boxes:
+            f.write("*PART\nBOX%d\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n" % (b[0], b[0], b[0], b[0], b[0], 1))
+            f.write("*MAT_ELASTIC\n%10d%10.3e%10.3e%10.3f\n" % (b[0], 7.85e-9, 2.1e5, 0.3))
+        for pl in plates:
+            f.write("*PART\nPLATE%d\n%10d%10d%10d\n*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (pl[0], pl[0], pl[0], pl[0], pl[0], 2, 1, 1, 1, 1))
+            f.write("*MAT_ELASTIC\n%10d%10.3e%10.3e%10.3f\n" % (pl[0], 7.85e-9, 2.1e5, 0.3))
+        f.write("*END\n")
+    return nodes
 
 
 def pid_nodes(path, pids):
@@ -474,7 +532,8 @@ def body(binary, tmp):
     m0 = blocks(os.path.join(d, "variants", rep["batch_key"], rows[1]["file"]), "*ELEMENT_MASS_PART") if len(rows) > 1 and rows[1]["state"] == "built" else None
     # 칸은 설명서 꼴 ID(I8) ADDMASS(F16)(Vol_I 160135-160207 · ElementCardLayout 정본 — 사용자 결정 12-19 D1)
     check("F-1 PID 6 ADDMASS 2e-6 한 장(I8 · F16 칸) · 0 이면 카드 없음",
-          rc == 0 and len(m1) == 1 and int(m1[0][0][:8]) == 6 and abs(float(m1[0][0][8:24]) - 2e-6) < 1e-12 and m0 == [], (rc, m1, m0, out[-400:]))
+          rc == 0 and len(m1) == 1 and fnum(m1[0][0][:8], int) == 6 and fnum(m1[0][0][8:24]) is not None and abs(fnum(m1[0][0][8:24]) - 2e-6) < 1e-12 and m0 == [],
+          (rc, m1, m0, out[-400:]))
     d = stage(tmp, "f2")
     append_before_end(os.path.join(d, "deck.k"), "*ELEMENT_MASS_PART\n%8d%16s\n" % (6, "1.0e-6"))
     write_json(d, "variables.json", [{"name": "m6", "param": "add_mass", "target": "pid:6", "bounds": [0.0, 1e-3]}])
@@ -523,11 +582,20 @@ def body(binary, tmp):
                 if max(abs(got[nid][k] - e[k]) for k in range(3)) > 1e-6:
                     ok = False
     check("H-1 간격 2 → 0.5(A 를 +1.5) · 맞대기 0(+2.0) · B 그대로", ok, (rc, out[-600:]))
+    # 앞에 절점을 옮기는 것이 없으면 지금 간격의 잴 수 없음은 어느 값이든 같다 — 사전 검사(사용자 결정 12-19 D14)
     d, nodes, rc, out, rep = gap_case(binary, tmp, "h2", [(1, 5, 6, 5, 6, 0, 1, 1), B], gv, [0.5])
-    check("H-2 그 방향으로 마주 보지 않는다 → 그 후보 거절", rc == 1 and rep and rep["candidates"][0]["state"] == "refused" and "마주 보지" in rep["candidates"][0]["why"],
-          (rc, out[-400:]))
+    refused_pre("H-2 그 방향으로 마주 보지 않는다 → 사전 검사 gap_not_facing", rc, out, rep, d, "gap_not_facing")
     d, nodes, rc, out, rep = gap_case(binary, tmp, "h3", [(1, 0, 1, 0, 1, 0, 1, 2), (2, 0.25, 0.75, 0.25, 0.75, 0.5, 1.5, 1)], gv, [0.5])
-    check("H-3 이미 서로 파고든다 → 그 후보 거절", rc == 1 and rep and "파고든다" in rep["candidates"][0]["why"], (rc, out[-400:]))
+    refused_pre("H-3 이미 서로 파고든다 → 사전 검사 gap_pierced", rc, out, rep, d, "gap_pierced")
+    # 앞선 옮김이 있으면 후보마다 잰다 — 같은 꼴이 그 후보 거절로
+    d = os.path.join(tmp, "h3b")
+    os.makedirs(d)
+    box_deck(os.path.join(d, "deck.k"), [(1, 0, 1, 0, 1, 0, 1, 2), (2, 0.25, 0.75, 0.25, 0.75, 0.5, 1.5, 1)])
+    write_json(d, "variables.json", [{"name": "m0", "param": "move", "target": "pid:2", "direction": [1, 0, 0], "bounds": [0, 1]}, gv])
+    write_json(d, "candidates.json", [{"values": {"m0": 0.0, "g": 0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    check("H-3b 앞선 옮김(0)이 있는 같은 꼴 → 그 후보 거절(파고든다)", rc == 1 and rep and rep["candidates"] and "파고든다" in (rep["candidates"][0]["why"] or ""), (rc, out[-400:]))
     # 감싼 상대 — 아래 상자도 PID 2 · 목표가 크면 뒤 벽에 닿는다
     d, nodes, rc, out, rep = gap_case(binary, tmp, "h4", [A, B, (2, 0, 1, 0, 1, -3, -2, 1)], gv, [1.0, 5.0])
     st = [r["state"] for r in (rep or {}).get("candidates", [])]
@@ -756,7 +824,7 @@ def body(binary, tmp):
     refused_pre("N-5 *PART_INERTIA 파트 옮김 → follow_refused(무게중심 · 관성이 따라가지 않는다)", rc, out, rep, d, "follow_refused")
     # N-6 상대 솔리드 안에 통째로 든 파트 — 간격 거절(#6)
     d, nodes, rc, out, rep = gap_case(binary, tmp, "n6", [(1, 4, 5, 4, 5, 4, 5, 1), (2, 0, 10, 0, 10, 0, 10, 2)], gv, [0.5])
-    check("N-6 상대 솔리드 안에 통째로 들어 있다 → 그 후보 거절(파고든다)", rc == 1 and rep and "파고든다" in rep["candidates"][0]["why"], (rc, out[-300:]))
+    refused_pre("N-6 상대 솔리드 안에 통째로 들어 있다 → 사전 검사 gap_pierced(D14)", rc, out, rep, d, "gap_pierced")
     # N-7 셸 판을 180° 돌려도 뒤집힘이 아니다(강체 · #7)
     d = os.path.join(tmp, "n7")
     os.makedirs(d)
@@ -788,7 +856,7 @@ def body(binary, tmp):
     for row in (rep or {}).get("candidates", []):
         f = os.path.join(d, "variants", rep["batch_key"], row["file"] or "")
         b = blocks(f, "*ELEMENT_MASS_PART") if row["state"] == "built" and os.path.isfile(f) else []
-        vals.append(float(b[0][0][8:24]) if b else row["state"])
+        vals.append(fnum(b[0][0][8:24]) if b else row["state"])
     check("N-9 ADDMASS 0.000123456 · 0.000123457 → 값 그대로 두 덱(F16 칸 · 두 지문이 한 덱이 되지 않는다)", rc == 0 and vals == [0.000123456, 0.000123457], (vals, out[-300:]))
     # N-10 LONG=Y 덱의 질량 카드는 20 칸(#4)
     d = stage(tmp, "n10")
@@ -819,7 +887,7 @@ def body(binary, tmp):
     rc, out, rep = run(binary, d)
     p = decks(d)[0] if decks(d) else None
     card = blocks(p, "*ELEMENT_MASS_PART")[0][0] if p and blocks(p, "*ELEMENT_MASS_PART") else ""
-    check("N-10b I10=Y 덱 → *ELEMENT_MASS_PART 카드가 I10 · F16(ID 칸 1 · ADDMASS 칸 0.25)", rc == 0 and card[:10].strip() == "1" and card[10:26].strip() == "0.25", (rc, repr(card), out[-300:]))
+    check("N-10b I10=Y 덱 → *ELEMENT_MASS_PART 카드가 I10 · F16(ID 칸 1 · ADDMASS 칸 0.25)", rc == 0 and card[:10].strip() == "1" and card[10:26] == "%16s" % "0.25", (rc, repr(card), out[-300:]))
 
     print("R 적대 검토 둘째(12-19 · 결정 「VA 검토 결정」) — 결함마다 하나")
     # R-1 일괄 열쇠에 정의 차례(D2) — 옮김은 정의 차례로 겹쳐 걸어 [mv, rt] 와 [rt, mv] 는 다른 덱이다 · 같은 output 에서 existing 으로 섞이지 않는다
@@ -854,6 +922,119 @@ def body(binary, tmp):
         rc, out, rep = run(binary, d)
         keys.append((rc, (rep or {}).get("batch_key"), kinds(rep)))
     check("R-3 title · label · unit null 을 받는다(rc 0) · 모르는 칸이 다르면 열쇠가 다르다", keys[0][0] == 0 and keys[1][0] == 0 and keys[0][1] != keys[1][1], keys)
+    # R-4 맞닿음은 닿음(D3) — 발자국이 다른 두 상자가 같은 평면에 맞닿아 놓였다(절점 나눔 없음) · 맞대기 0 · 0.5 를 둘 다 짓는다(좁은 위 · 넓은 위)
+    gd = {"name": "g", "param": "gap", "target": "pid:1", "other": "pid:2", "direction": [0, 0, -1], "bounds": [0, 3]}
+    Bw = (2, 0, 4, 0, 4, 0, 2, 2)
+    res = []
+    for tag, A in (("r4n", (1, 1, 2, 1, 2, 2, 3, 1)), ("r4w", (1, -1, 5, -1, 5, 2, 3, 2))):
+        d, nodes, rc, out, rep = gap_case(binary, tmp, tag, [A, Bw], gd, [0.0, 0.5])
+        st = [r["state"] for r in (rep or {}).get("candidates", [])]
+        zs = []
+        for row in (rep or {}).get("candidates", []):
+            if row["state"] == "built":
+                got = read_deck(os.path.join(d, "variants", rep["batch_key"], row["file"]))[0]
+                zs.append(round(min(got[n][2] for n in pid_nodes(os.path.join(d, "deck.k"), {1})), 9))
+        res.append((tag, rc, st, zs, kinds(rep)))
+    check("R-4 맞닿은 상자(좁은 위 · 넓은 위) → 맞대기 0 · 0.5 를 짓는다(위 상자 바닥 z 2.0 · 2.5)",
+          all(r[1] == 0 and r[2] == ["built", "built"] and r[3] == [2.0, 2.5] for r in res), res)
+    # R-5 예제 덱(하우징 위에 부품이 맞닿아 놓임)의 배터리 ↔ 하우징 · PCB ↔ 하우징 gap 0 · 0.5
+    res = []
+    for tag, tgt in (("r5b", 6), ("r5p", 5)):
+        d = stage(tmp, tag)
+        write_json(d, "variables.json", [{"name": "g", "param": "gap", "target": "pid:%d" % tgt, "other": "pid:1", "direction": [0, 0, -1], "bounds": [0, 3]}])
+        write_json(d, "candidates.json", [{"values": {"g": 0.0}}, {"values": {"g": 0.5}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        res.append((tag, rc, [r["state"] for r in (rep or {}).get("candidates", [])], kinds(rep)))
+    check("R-5 예제 덱 배터리 ↔ 하우징 · PCB ↔ 하우징 맞대기 0 · 0.5 → 짓는다", all(r[1] == 0 and r[2] == ["built", "built"] for r in res), res)
+    # R-6 뒤 단계가 맞춘 간격을 바꾸면 거절(D4) — gap 뒤 op squeeze(옮길 쪽을 누른다) · gap 뒤 move(상대를 옮긴다)
+    sqv = {"name": "ez", "param": "op", "op": {"type": "squeeze", "target_pid": 1, "eps_x": 0.0, "eps_y": 0.0, "eps_z": 0.0},
+           "field": "eps_z", "material": {"E": 210000.0, "nu": 0.3}, "bounds": [-0.2, 0.0]}
+    res = []
+    for tag, second, vals in (("r6a", sqv, {"g": 0.5, "ez": -0.08}), ("r6b", {"name": "mb", "param": "move", "target": "pid:2", "direction": [0, 0, 1], "bounds": [0, 2]},
+                                                                      {"g": 0.5, "mb": 1.0})):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        box_deck(os.path.join(d, "deck.k"), [A, B])
+        write_json(d, "variables.json", [gv, second])
+        write_json(d, "candidates.json", [{"values": vals}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        row = (rep or {}).get("candidates", [{}])[0]
+        res.append((tag, rc, row.get("state"), (row.get("why") or "")[:120]))
+    check("R-6 gap 뒤 op · move 가 간격을 바꾸면 끝 자리에서 다시 재어 거절(D4)", all(r[1] == 1 and r[2] == "refused" and "다시 재" in r[3] for r in res), res)
+    # R-7 지목 꼴이 달라도 같은 대상이면 정의째 거절(D5) — section:id:4(PID 4 · 9)와 pid:4 · contact:id:7 과 contact:title:BAT_TO_HOUSING(같은 접촉)
+    d = stage(tmp, "r7a")
+    write_json(d, "variables.json", [{"name": "ta", "param": "shell_t", "target": "section:id:4", "bounds": [0.5, 1.0]},
+                                     {"name": "tb", "param": "shell_t", "target": "pid:4", "bounds": [0.5, 1.0]}])
+    write_json(d, "candidates.json", [{"values": {"ta": 0.6, "tb": 0.9}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    refused_pre("R-7a section:id:4 와 pid:4(같은 섹션) → target_clash", rc, out, rep, d, "target_clash")
+    d = stage(tmp, "r7b")
+    append_before_end(os.path.join(d, "deck.k"), contact % "       0.1       0.0")
+    write_json(d, "variables.json", [{"name": "fa", "param": "friction", "target": "contact:id:7", "bounds": [0.0, 1.0]},
+                                     {"name": "fb", "param": "friction", "target": "contact:title:BAT_TO_HOUSING", "bounds": [0.0, 1.0]}])
+    write_json(d, "candidates.json", [{"values": {"fa": 0.3, "fb": 0.4}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    refused_pre("R-7b contact:id:7 과 contact:title:BAT_TO_HOUSING(같은 접촉) → target_clash", rc, out, rep, d, "target_clash")
+    # R-8 셸도 「통째로 듦」(D6) — 솔리드 상자 안에 셸 판이 통째로 있다(옮길 쪽 셸 · 솔리드 둘 다)
+    res = []
+    for tag, tgt, oth in (("r8s", 1, 2), ("r8b", 2, 1)):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        mixed_deck(os.path.join(d, "deck.k"), [(2, 0, 10, 0, 10, 0, 10, 2)], [(1, 3, 6, 3, 6, 5.0, 2)])
+        write_json(d, "variables.json", [{"name": "g", "param": "gap", "target": "pid:%d" % tgt, "other": "pid:%d" % oth, "direction": [0, 0, 1], "bounds": [0, 3]}])
+        write_json(d, "candidates.json", [{"values": {"g": 0.2}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        res.append((tag, rc, kinds(rep), bool(decks(d))))
+    check("R-8 솔리드 안에 통째로 든 셸 판 → 사전 검사 gap_pierced(옮길 쪽이 셸이든 솔리드든)", all(r[1] == 1 and "gap_pierced" in r[2] and not r[3] for r in res), res)
+    # R-8b 셸 판이 솔리드 아래 면에 맞닿았다(겉면 위 — 안이 아니다) → 짓는다
+    d = os.path.join(tmp, "r8c")
+    os.makedirs(d)
+    mixed_deck(os.path.join(d, "deck.k"), [(2, 0, 4, 0, 4, 1, 3, 2)], [(1, 1, 3, 1, 3, 1.0, 2)])
+    write_json(d, "variables.json", [{"name": "g", "param": "gap", "target": "pid:1", "other": "pid:2", "direction": [0, 0, 1], "bounds": [0, 3]}])
+    write_json(d, "candidates.json", [{"values": {"g": 0.0}}, {"values": {"g": 0.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    check("R-8b 솔리드 아래 면에 맞닿은 셸 판 → 맞대기 0 · 0.5 를 짓는다", rc == 0 and [r["state"] for r in rep["candidates"]] == ["built", "built"], (rc, kinds(rep), out[-300:]))
+    # R-9 묶는 접촉 SPOTWELD(D9) → friction_tied
+    for tag, kw in (("r9a", "SPOTWELD_ID"), ("r9b", "SPOTWELD_WITH_TORSION_ID")):
+        d = stage(tmp, tag)
+        append_before_end(os.path.join(d, "deck.k"), (contact % "       0.1       0.0").replace("AUTOMATIC_SURFACE_TO_SURFACE_ID", kw))
+        write_json(d, "variables.json", [{"name": "fs", "param": "friction", "target": "contact:id:7", "bounds": [0.0, 1.0]}])
+        write_json(d, "candidates.json", [{"values": {"fs": 0.3}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        refused_pre("R-9 *CONTACT_%s → friction_tied(묶는 접촉)" % kw, rc, out, rep, d, "friction_tied")
+    # R-10 고운 상자 대 큰 판 한 장의 간격 — 칸 크기는 쪽마다(D11) · 1.5 GB 안에서 짓는다
+    d = os.path.join(tmp, "r10")
+    os.makedirs(d)
+    mixed_deck(os.path.join(d, "deck.k"), [(1, 0, 1, 0, 1, 1, 2, 30)], [(2, -500, 500, -500, 500, 0.0, 1)])
+    write_json(d, "variables.json", [{"name": "g", "param": "gap", "target": "pid:1", "other": "pid:2", "direction": [0, 0, -1], "bounds": [0, 3]}])
+    write_json(d, "candidates.json", [{"values": {"g": 0.5}}])
+    write_cfg(d, bases=())
+    import resource
+    p = subprocess.run([binary, "deck_variants", "cfg.yaml"], capture_output=True, text=True, timeout=600, cwd=d,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (1536 << 20, 1536 << 20)))
+    rep = json.load(open(os.path.join(d, "report.json"), encoding="utf-8")) if os.path.isfile(os.path.join(d, "report.json")) else None
+    check("R-10 상자 30³ 대 1000 판 한 장 gap → 1.5 GB 안에서 짓는다(예전 3.7 GB)", p.returncode == 0 and rep and rep["counts"]["built"] == 1, (p.returncode, (p.stdout + p.stderr)[-300:]))
+    # R-11 후보와 무관한 거절은 사전 검사로(D14) — 쉼표 꼴 섹션을 나눠 쓰는 shell_t
+    d = os.path.join(tmp, "r11")
+    os.makedirs(d)
+    mixed_deck(os.path.join(d, "deck.k"), [], [(1, 0, 1, 0, 1, 0.0, 2), (2, 0, 1, 0, 1, 2.0, 2)])
+    s11 = open(os.path.join(d, "deck.k"), encoding="utf-8").read()
+    s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (2, 2, 1, 1, 1, 1), "")
+    s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (1, 2, 1, 1, 1, 1), "*SECTION_SHELL\n1,2\n1.0,1.0,1.0,1.0\n")
+    s11 = s11.replace("PLATE2\n%10d%10d%10d\n" % (2, 2, 2), "PLATE2\n%10d%10d%10d\n" % (2, 1, 2))
+    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(s11)
+    write_json(d, "variables.json", [{"name": "t", "param": "shell_t", "target": "pid:1", "bounds": [0.5, 3]}])
+    write_json(d, "candidates.json", [{"values": {"t": 2.5}}, {"values": {"t": 1.5}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    refused_pre("R-11 쉼표 꼴 섹션을 나눠 쓰는 shell_t → 사전 검사 shell_t_section(후보마다 같은 거절이 아니다)", rc, out, rep, d, "shell_t_section")
 
     print("M 말뭉치(12-19)에서 나온 꼴")
     # M-1 번호 칸에 붙은 음수 x(LS-PrePost 꼴) — 옮긴 뒤 다시 쓰면 다른 칸이 띄어 리더가 자유형식으로 잘못 읽던 것(KFileReader 번호 칸 붙음 · applyfold 도)

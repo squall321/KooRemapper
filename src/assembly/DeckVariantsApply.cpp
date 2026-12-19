@@ -194,7 +194,8 @@ bool shellNormal(const std::array<Vector3D, 8>& c, Vector3D& n) {
 // ── 간격 재기 — 옮길 쪽(A)을 방향 d 로 옮길 때 상대(B)와 처음 닿는 거리 ────────────────────────────────
 // 두 겉면(솔리드는 경계 면 · 셸은 요소 면 — 코너만)을 d 에 수직인 평면으로 투영해 겹치는 자리마다 깊이 차(B 깊이 − A 깊이)를 잰다 — A 꼭짓점이 든 B 삼각형 ·
 // B 꼭짓점이 든 A 삼각형 · 투영에서 엇갈린 A 모서리와 B 모서리(첫 닿음은 이 셋 가운데 하나다). 차가 0 이상인 것이 「앞에 있는 B」 이고 그 최소가 간격이다.
-// 음수(뒤에 있는 B — 감싼 상대의 먼 벽)는 옮겨 가며 닿지 않으니 뺀다. 이미 서로 파고든 자리(한쪽 모서리가 다른 쪽 면을 꿰뚫는다)는 따로 본다
+// 음수(뒤에 있는 B — 감싼 상대의 먼 벽)는 옮겨 가며 닿지 않으니 뺀다. 이미 서로 파고든 자리는 따로 본다 — 맞닿음(같은 평면에 놓임 · 테두리 위의 지남)은
+// 닿음이지 파고듦이 아니다(사용자 결정 12-19 D3)
 struct Tri { std::array<int, 3> n; bool solid = false; };   // solid — 솔리드 경계 면(닫힌 겉면 — 안팎 가르기에 쓴다)
 std::vector<Tri> boundaryTris(const Mesh& m, const std::set<int>& pids) {
     std::vector<Tri> out;
@@ -232,50 +233,158 @@ std::vector<Tri> boundaryTris(const Mesh& m, const std::set<int>& pids) {
     return out;
 }
 
+// 평면 칸 색인 — 상자를 칸에 넣는다. 칸을 너무 많이 덮는 큰 상자(kCap 넘게)는 칸에 넣지 않고 따로 둔다 — 고운 파트 대 큰 판에서 큰 삼각형 하나가 칸 수백만을
+// 덮어 메모리가 GB 로 늘던 것(사용자 결정 12-19 D11 — 칸 크기는 쪽마다 그 쪽 삼각형 크기로 · 큰 삼각형은 상한)
 struct Grid2 {
-    double ox = 0, oy = 0, cs = 1;
+    static constexpr long long kCap = 1024;
+    double cs = 1;
     std::unordered_map<long long, std::vector<int>> cells;
+    std::vector<int> big;
     static long long key(long long i, long long j) { return (i << 32) ^ (j & 0xffffffffLL); }
-    long long ci(double x) const { return static_cast<long long>(std::floor((x - ox) / cs)); }
-    long long cj(double y) const { return static_cast<long long>(std::floor((y - oy) / cs)); }
+    long long ci(double x) const { return static_cast<long long>(std::floor(x / cs)); }
     void add(int id, double x0, double y0, double x1, double y1) {
-        for (long long i = ci(x0); i <= ci(x1); ++i)
-            for (long long j = cj(y0); j <= cj(y1); ++j) cells[key(i, j)].push_back(id);
+        const long long i0 = ci(x0), i1 = ci(x1), j0 = ci(y0), j1 = ci(y1);
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > kCap) { big.push_back(id); return; }
+        for (long long i = i0; i <= i1; ++i)
+            for (long long j = j0; j <= j1; ++j) cells[key(i, j)].push_back(id);
     }
     template <class F>
     void visit(double x0, double y0, double x1, double y1, std::vector<int>& stamp, int& tick, F f) const {
         ++tick;
-        for (long long i = ci(x0); i <= ci(x1); ++i)
-            for (long long j = cj(y0); j <= cj(y1); ++j) {
+        auto once = [&](int id) {
+            if (stamp[static_cast<size_t>(id)] == tick) return;
+            stamp[static_cast<size_t>(id)] = tick;
+            f(id);
+        };
+        for (int id : big) once(id);
+        const long long i0 = ci(x0), i1 = ci(x1), j0 = ci(y0), j1 = ci(y1);
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > static_cast<long long>(4 * cells.size() + 16)) {   // 큰 물음 — 칸을 다 훑는 편이 싸다
+            for (const auto& [k, ids] : cells) {
+                (void)k;
+                for (int id : ids) once(id);
+            }
+            return;
+        }
+        for (long long i = i0; i <= i1; ++i)
+            for (long long j = j0; j <= j1; ++j) {
                 auto it = cells.find(key(i, j));
                 if (it == cells.end()) continue;
-                for (int id : it->second) {
-                    if (stamp[static_cast<size_t>(id)] == tick) continue;
-                    stamp[static_cast<size_t>(id)] = tick;
-                    f(id);
-                }
+                for (int id : it->second) once(id);
             }
     }
 };
 
+struct GP { double x, y, z; Vector3D p; };   // 투영 자리(평면 u · v · 깊이 d)와 3 차원 자리
+
+// 안팎 가르기 — 한 쪽의 솔리드 경계 면(닫힌 겉면)을 고정한 비스듬한 방향 r 에 수직인 평면으로 투영해 칸에 넣고, 점에서 +r · −r 두 반직선이 그 면을 지나는 수를
+// 센다. 둘 다 홀수일 때만 안이다 — 겉면 위의 점은 한쪽만 홀수가 된다(맞닿은 면 위의 점을 안으로 보지 않는다 · D3 · D6)
+class InsideIndex {
+public:
+    InsideIndex(const std::vector<Tri>& T, const std::unordered_map<int, GP>& M) : T_(T), M_(M) {
+        const double nr = std::sqrt(0.3141592653 * 0.3141592653 + 0.5772156649 * 0.5772156649 + 0.7071067812 * 0.7071067812);
+        r_ = Vector3D(0.3141592653, 0.5772156649, 0.7071067812) * (1.0 / nr);
+        Vector3D a = std::fabs(r_.x) < 0.9 ? Vector3D(1, 0, 0) : Vector3D(0, 1, 0);
+        u_ = a - r_ * a.dot(r_);
+        u_ = u_ * (1.0 / u_.magnitude());
+        v_ = r_.cross(u_);
+        double ext = 0;
+        for (size_t k = 0; k < T.size(); ++k) {
+            if (!T[k].solid) continue;
+            ids_.push_back(static_cast<int>(k));
+            const auto b = box(T[k]);
+            ext += std::max(b[2] - b[0], b[3] - b[1]);
+        }
+        g_.cs = ids_.empty() ? 1.0 : std::max(ext / static_cast<double>(ids_.size()), 1e-9);
+        for (int k : ids_) {
+            const auto b = box(T[static_cast<size_t>(k)]);
+            g_.add(k, b[0], b[1], b[2], b[3]);
+        }
+        stamp_.assign(T.size() + 1, 0);
+    }
+    bool any() const { return !ids_.empty(); }
+    bool inside(const Vector3D& p) {
+        if (ids_.empty()) return false;
+        return count(p, 1.0) % 2 == 1 && count(p, -1.0) % 2 == 1;
+    }
+
+private:
+    std::array<double, 4> box(const Tri& t) const {
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (int n : t.n) {
+            const Vector3D& q = M_.at(n).p;
+            const double x = q.dot(u_), y = q.dot(v_);
+            x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
+        }
+        return {x0, y0, x1, y1};
+    }
+    long long count(const Vector3D& p, double sgn) {
+        const Vector3D dir = r_ * sgn;
+        const double x = p.dot(u_), y = p.dot(v_);
+        long long cross = 0;
+        g_.visit(x, y, x, y, stamp_, tick_, [&](int k) {
+            const auto& t = T_[static_cast<size_t>(k)];
+            const Vector3D v0 = M_.at(t.n[0]).p, v1 = M_.at(t.n[1]).p, v2 = M_.at(t.n[2]).p;
+            const Vector3D e1 = v1 - v0, e2 = v2 - v0, h = dir.cross(e2);
+            const double det = e1.dot(h);
+            if (std::fabs(det) <= 1e-14 * e1.magnitude() * e2.magnitude()) return;
+            const double f = 1.0 / det;
+            const Vector3D s = p - v0;
+            const double uu = f * s.dot(h);
+            if (uu < 0 || uu > 1) return;
+            const Vector3D q = s.cross(e1);
+            const double vv = f * dir.dot(q);
+            if (vv < 0 || uu + vv > 1) return;
+            if (f * e2.dot(q) > 0) ++cross;
+        });
+        return cross;
+    }
+    const std::vector<Tri>& T_;
+    const std::unordered_map<int, GP>& M_;
+    Vector3D r_, u_, v_;
+    std::vector<int> ids_;
+    Grid2 g_;
+    std::vector<int> stamp_;
+    int tick_ = 0;
+};
+
 struct GapMeasure {
     bool faced = false;      // 앞에 있는 B 가 하나라도 있다
-    bool pierced = false;    // 한쪽 모서리가 다른 쪽 면을 꿰뚫는다(이미 파고들었다)
+    bool pierced = false;    // 이미 서로 파고들었다(한쪽 모서리가 상대 솔리드 안쪽 부피로 들어간다 · 셸 면을 가로지른다 · 통째로 들어 있다)
     double gap = 0;
 };
 
-// inA · inB — 각 쪽 솔리드 요소 하나의 중심(그 쪽 안의 점 · 솔리드가 없으면 null) — 통째로 들어 있나 가르는 데 쓴다
-GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const std::vector<Tri>& TA, const std::vector<Tri>& TB,
-                      const Vector3D& d, double tol, const Vector3D* inA, const Vector3D* inB) {
+// 각 쪽 안의 점 — 그 쪽 첫 솔리드 요소의 코너 중심, 솔리드가 없으면 첫 셸의 첫 절점(D6 — 셸도 통째로 들어 있나 가른다). 겉면 위의 점은 InsideIndex 가 안으로
+// 보지 않는다
+bool innerPointOf(const Mesh& m, const std::map<int, Vector3D>& mod, const std::set<int>& ps, Vector3D& c) {
+    const Element* shell = nullptr;
+    for (const auto& [eid, el] : m.elements) {
+        (void)eid;
+        if (!ps.count(el.partId)) continue;
+        if (!isSolid(el.type)) {
+            if (!shell && el.type == ElementType::QUAD4) shell = &el;
+            continue;
+        }
+        std::set<int> uniq(el.nodeIds.begin(), el.nodeIds.end());
+        Vector3D s(0, 0, 0);
+        for (int n : uniq) s = s + posOf(m, mod, n);
+        c = s * (1.0 / static_cast<double>(uniq.size()));
+        return true;
+    }
+    if (!shell) return false;
+    c = posOf(m, mod, shell->nodeIds[0]);
+    return true;
+}
+
+GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const std::vector<Tri>& TA, const std::vector<Tri>& TB, const Vector3D& d, double tol,
+                      const std::set<int>& pidsA, const std::set<int>& pidsB) {
     GapMeasure out;
     // 평면 틀 — d 에 수직인 u · v
     Vector3D a = std::fabs(d.x) < 0.9 ? Vector3D(1, 0, 0) : Vector3D(0, 1, 0);
     Vector3D u = a - d * a.dot(d);
     u = u * (1.0 / u.magnitude());
     const Vector3D v = d.cross(u);
-    struct P { double x, y, z; Vector3D p; };
-    std::unordered_map<int, P> pa, pb;
-    auto proj = [&](std::unordered_map<int, P>& M, const std::vector<Tri>& T) {
+    std::unordered_map<int, GP> pa, pb;
+    auto proj = [&](std::unordered_map<int, GP>& M, const std::vector<Tri>& T) {
         for (const auto& t : T)
             for (int n : t.n)
                 if (!M.count(n)) {
@@ -285,22 +394,20 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
     };
     proj(pa, TA);
     proj(pb, TB);
-    auto bbox = [](const P& p, const P& q, const P& r) {
+    auto bbox = [](const GP& p, const GP& q, const GP& r) {
         return std::array<double, 4>{std::min({p.x, q.x, r.x}), std::min({p.y, q.y, r.y}), std::max({p.x, q.x, r.x}), std::max({p.y, q.y, r.y})};
     };
-    // 칸 크기 — 삼각형 투영 크기의 평균(둘 다)
-    double ext = 0;
-    size_t cnt = 0;
-    for (const auto* T : {&TA, &TB})
-        for (const auto& t : *T) {
-            const auto& M = T == &TA ? pa : pb;
+    // 칸 크기 — 쪽마다 그 쪽 삼각형 투영 크기의 평균(D11 — 예전엔 두 쪽 평균이라 고운 쪽에 맞춘 칸에 큰 판 삼각형이 칸 수백만을 덮었다)
+    auto cellOf = [&](const std::vector<Tri>& T, const std::unordered_map<int, GP>& M) {
+        double ext = 0;
+        for (const auto& t : T) {
             const auto b = bbox(M.at(t.n[0]), M.at(t.n[1]), M.at(t.n[2]));
             ext += std::max(b[2] - b[0], b[3] - b[1]);
-            ++cnt;
         }
-    const double cs = cnt ? std::max(ext / static_cast<double>(cnt), 1e-9) : 1.0;
-    auto buildTris = [&](const std::vector<Tri>& T, const std::unordered_map<int, P>& M, Grid2& g) {
-        g.cs = cs;
+        return T.empty() ? 1.0 : std::max(ext / static_cast<double>(T.size()), 1e-9);
+    };
+    auto buildTris = [&](const std::vector<Tri>& T, const std::unordered_map<int, GP>& M, Grid2& g) {
+        g.cs = cellOf(T, M);
         for (size_t k = 0; k < T.size(); ++k) {
             const auto b = bbox(M.at(T[k].n[0]), M.at(T[k].n[1]), M.at(T[k].n[2]));
             g.add(static_cast<int>(k), b[0], b[1], b[2], b[3]);
@@ -322,10 +429,10 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
     };
     const auto EA = edgesOf(TA), EB = edgesOf(TB);
     Grid2 gEB;
-    gEB.cs = cs;
+    gEB.cs = gB.cs;
     for (size_t k = 0; k < EB.size(); ++k) {
-        const P& p = pb.at(EB[k].first);
-        const P& q = pb.at(EB[k].second);
+        const GP& p = pb.at(EB[k].first);
+        const GP& q = pb.at(EB[k].second);
         gEB.add(static_cast<int>(k), std::min(p.x, q.x), std::min(p.y, q.y), std::max(p.x, q.x), std::max(p.y, q.y));
     }
     double best = std::numeric_limits<double>::max();
@@ -333,7 +440,7 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
         if (diff >= -tol) { out.faced = true; best = std::min(best, diff); }
     };
     // 점이 삼각형(투영) 안이면 그 자리의 깊이
-    auto inTri = [](const P& p, const P& q, const P& r, double x, double y, double& depth) {
+    auto inTri = [](const GP& p, const GP& q, const GP& r, double x, double y, double& depth) {
         const double det = (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
         if (std::fabs(det) < 1e-300) return false;
         const double l1 = ((q.x - x) * (r.y - y) - (r.x - x) * (q.y - y)) / det;
@@ -363,11 +470,11 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
         });
     }
     for (const auto& ea : EA) {
-        const P& p = pa.at(ea.first);
-        const P& p2 = pa.at(ea.second);
+        const GP& p = pa.at(ea.first);
+        const GP& p2 = pa.at(ea.second);
         gEB.visit(std::min(p.x, p2.x), std::min(p.y, p2.y), std::max(p.x, p2.x), std::max(p.y, p2.y), stampB, tickB, [&](int k) {
-            const P& q = pb.at(EB[static_cast<size_t>(k)].first);
-            const P& q2 = pb.at(EB[static_cast<size_t>(k)].second);
+            const GP& q = pb.at(EB[static_cast<size_t>(k)].first);
+            const GP& q2 = pb.at(EB[static_cast<size_t>(k)].second);
             const double rx = p2.x - p.x, ry = p2.y - p.y, sx = q2.x - q.x, sy = q2.y - q.y;
             const double den = rx * sy - ry * sx;
             if (std::fabs(den) <= 1e-12 * (std::fabs(rx * sy) + std::fabs(ry * sx)) || den == 0) return;   // 나란하다 — 꼭짓점 셈이 본다
@@ -377,14 +484,16 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
             take((q.z + w * (q2.z - q.z)) - (p.z + t * (p2.z - p.z)));
         });
     }
-    // 꿰뚫음 — 한쪽 모서리(3차원 선분)가 다른 쪽 삼각형을 **가로질러** 지난다: 두 끝점이 삼각형 평면의 양쪽에 있고(끝점이 면에 닿거나 선분이 면 안에
-    // 누운 것은 닿음이다) 지나는 점이 삼각형 안 · 테두리 위다. 테두리를 넣는 까닭 — 같은 간격의 격자끼리 겹치면 지나는 점이 늘 삼각형 대각 위에
-    // 떨어져(맞대 놓은 대칭 꼴) 안쪽만 보면 파고든 것을 못 본다
-    auto pierce = [](const Vector3D& s0, const Vector3D& s1, const Vector3D& v0, const Vector3D& v1, const Vector3D& v2) {
+    // 파고듦 — 한쪽 모서리(3 차원 선분)와 다른 쪽 삼각형.
+    //   · 상대 솔리드 면 — 모서리가 그 면들과 만나는 자리(테두리 · 끝점 포함)로 모서리를 토막 내고, 토막의 가운데가 상대 솔리드 **안쪽 부피**에 들면(InsideIndex — 겉면
+    //     위는 안이 아니다) 파고든 것이다(D3 — 접촉 평면에 누운 모서리가 옆면의 위 테두리를 지나는 맞닿음을 예전엔 「꿰뚫음」 으로 셌다)
+    //   · 상대 셸 면(부피 없음) — 모서리가 면을 **가로질러** 지난다: 두 끝점이 평면의 양쪽에 있고(끝점이 면에 닿거나 선분이 면 안에 누운 것은 닿음) 지나는 점이
+    //     삼각형 안 · 테두리 위다(같은 간격 격자의 대칭 겹침에서 지나는 점이 삼각형 대각 위에 떨어진다)
+    auto hitParam = [](const Vector3D& s0, const Vector3D& s1, const Vector3D& v0, const Vector3D& v1, const Vector3D& v2, double& t) {
         const Vector3D e1 = v1 - v0, e2 = v2 - v0, dir = s1 - s0;
         const Vector3D h = dir.cross(e2);
         const double det = e1.dot(h);
-        if (std::fabs(det) <= 1e-12 * e1.magnitude() * e2.magnitude() * dir.magnitude()) return false;
+        if (std::fabs(det) <= 1e-12 * e1.magnitude() * e2.magnitude() * dir.magnitude()) return false;   // 나란하다(면 안에 누움 · 떨어짐)
         const double f = 1.0 / det;
         const Vector3D s = s0 - v0;
         const double uu = f * s.dot(h);
@@ -393,54 +502,70 @@ GapMeasure measureGap(const Mesh& m, const std::map<int, Vector3D>& mod, const s
         const Vector3D q = s.cross(e1);
         const double vv = f * dir.dot(q);
         if (vv < -eps || uu + vv > 1 + eps) return false;
-        const double t = f * e2.dot(q);
-        return t > eps && t < 1 - eps;
+        t = f * e2.dot(q);
+        return t >= -eps && t <= 1 + eps;
     };
-    auto pierceSide = [&](const std::vector<std::pair<int, int>>& E, const std::unordered_map<int, P>& ME, const std::vector<Tri>& T,
-                          const std::unordered_map<int, P>& MT, const Grid2& g, std::vector<int>& stamp, int& tick) {
+    InsideIndex inA(TA, pa), inB(TB, pb);
+    auto pierceSide = [&](const std::vector<std::pair<int, int>>& E, const std::unordered_map<int, GP>& ME, const std::vector<Tri>& T,
+                          const std::unordered_map<int, GP>& MT, const Grid2& g, std::vector<int>& stamp, int& tick, InsideIndex& in) {
         for (const auto& e : E) {
             if (out.pierced) return;
-            const P& p = ME.at(e.first);
-            const P& q = ME.at(e.second);
+            const GP& p = ME.at(e.first);
+            const GP& q = ME.at(e.second);
+            std::vector<double> ts;
+            bool shellCross = false;
             g.visit(std::min(p.x, q.x), std::min(p.y, q.y), std::max(p.x, q.x), std::max(p.y, q.y), stamp, tick, [&](int k) {
-                if (out.pierced) return;
+                if (shellCross) return;
                 const auto& t = T[static_cast<size_t>(k)];
-                if (pierce(p.p, q.p, MT.at(t.n[0]).p, MT.at(t.n[1]).p, MT.at(t.n[2]).p)) out.pierced = true;
+                double s = 0;
+                if (!hitParam(p.p, q.p, MT.at(t.n[0]).p, MT.at(t.n[1]).p, MT.at(t.n[2]).p, s)) return;
+                if (t.solid) ts.push_back(std::min(1.0, std::max(0.0, s)));
+                else if (s > 1e-9 && s < 1 - 1e-9) shellCross = true;
             });
+            if (shellCross) { out.pierced = true; return; }
+            if (ts.empty() || !in.any()) continue;
+            ts.push_back(0.0);
+            ts.push_back(1.0);
+            std::sort(ts.begin(), ts.end());
+            const double len = (q.p - p.p).magnitude();
+            for (size_t i = 0; i + 1 < ts.size() && !out.pierced; ++i) {
+                if ((ts[i + 1] - ts[i]) * len <= tol) continue;
+                const double tm = 0.5 * (ts[i] + ts[i + 1]);
+                if (in.inside(p.p + (q.p - p.p) * tm)) out.pierced = true;
+            }
         }
     };
-    pierceSide(EA, pa, TB, pb, gB, stampB, tickB);
-    pierceSide(EB, pb, TA, pa, gA, stampA, tickA);
-    // 통째로 들어 있음 — 겉면끼리 엇갈리지 않아도 한쪽이 다른 쪽 솔리드 안에 통째로 있으면 파고든 것이다(적대적 검토 12-19 #6). 한쪽 솔리드 요소의 중심(겉면에
-    // 닿아 있어도 그 안의 점 — 맞대기에서 꼭짓점은 상대 면 위라 가를 수 없다)에서 고정한 비스듬한
-    // 방향으로 반직선을 쏘아 상대의 솔리드 경계 면(닫힌 겉면 — 속 빈 자리의 안 벽도 든다)을 몇 번 지나는지 센다 — 홀수면 안이다. 셸 면은 닫히지 않아 세지 않는다
-    auto inside = [](const Vector3D& p, const std::vector<Tri>& T, const std::unordered_map<int, P>& M) {
-        const Vector3D dir = Vector3D(0.3141592653, 0.5772156649, 0.7071067812) * (1.0 / std::sqrt(0.3141592653 * 0.3141592653 + 0.5772156649 * 0.5772156649 +
-                                                                                                     0.7071067812 * 0.7071067812));
-        long long cross = 0;
-        bool any = false;
-        for (const auto& t : T) {
-            if (!t.solid) continue;
-            any = true;
-            const Vector3D v0 = M.at(t.n[0]).p, v1 = M.at(t.n[1]).p, v2 = M.at(t.n[2]).p;
-            const Vector3D e1 = v1 - v0, e2 = v2 - v0, h = dir.cross(e2);
-            const double det = e1.dot(h);
-            if (std::fabs(det) <= 1e-14 * e1.magnitude() * e2.magnitude()) continue;
-            const double f = 1.0 / det;
-            const Vector3D s = p - v0;
-            const double uu = f * s.dot(h);
-            if (uu < 0 || uu > 1) continue;
-            const Vector3D q = s.cross(e1);
-            const double vv = f * dir.dot(q);
-            if (vv < 0 || uu + vv > 1) continue;
-            if (f * e2.dot(q) > 0) ++cross;
-        }
-        return any && (cross % 2 == 1);
-    };
-    if (!out.pierced && inA && inside(*inA, TB, pb)) out.pierced = true;
-    if (!out.pierced && inB && inside(*inB, TA, pa)) out.pierced = true;
+    pierceSide(EA, pa, TB, pb, gB, stampB, tickB, inB);
+    pierceSide(EB, pb, TA, pa, gA, stampA, tickA, inA);
+    // 통째로 들어 있음 — 겉면끼리 만나지 않아도 한쪽이 다른 쪽 솔리드 안에 통째로 있으면 파고든 것이다(적대적 검토 12-19 #6 · 셸도 — D6). 안의 점 — 솔리드 요소의
+    // 중심 · 셸이면 그 셸의 절점(겉면 위의 점은 안으로 보지 않는다)
+    Vector3D ca, cb;
+    if (!out.pierced && innerPointOf(m, mod, pidsA, ca) && inB.inside(ca)) out.pierced = true;
+    if (!out.pierced && innerPointOf(m, mod, pidsB, cb) && inA.inside(cb)) out.pierced = true;
     if (out.faced) out.gap = std::max(0.0, best);
     return out;
+}
+
+// 간격 변수 하나의 겉면 · 크기 · 공차(지금 자리)
+struct GapSides {
+    std::vector<Tri> TA, TB;
+    double L = 1, tol = 1e-9;
+};
+GapSides gapSides(const Mesh& m, const std::map<int, Vector3D>& mod, const std::set<int>& pids, const std::set<int>& other) {
+    GapSides s;
+    s.TA = boundaryTris(m, pids);
+    s.TB = boundaryTris(m, other);
+    Vector3D lo(1e300, 1e300, 1e300), hi(-1e300, -1e300, -1e300);
+    for (const auto* T : {&s.TA, &s.TB})
+        for (const auto& t : *T)
+            for (int n : t.n) {
+                const Vector3D x = posOf(m, mod, n);
+                lo = Vector3D(std::min(lo.x, x.x), std::min(lo.y, x.y), std::min(lo.z, x.z));
+                hi = Vector3D(std::max(hi.x, x.x), std::max(hi.y, x.y), std::max(hi.z, x.z));
+            }
+    s.L = std::max(1.0, (hi - lo).magnitude());
+    s.tol = 1e-9 * s.L;
+    return s;
 }
 
 // *ELEMENT_MASS_PART 데이터 줄 하나의 ID · ADDMASS 칸 — 설명서 칸(ElementCardLayout 정본 — ID(I8) ADDMASS(F16) · i10 은 I10 F16 · LONG 은 20 · 20 ·
@@ -579,9 +704,17 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
         return std::string();
     };
     bool rotateNoted = false;
+    bool hasMorph = false, geoBefore = false;   // 간격의 지금 자리가 후보와 무관한가(D14) — 모프는 늘 먼저 · 옮김은 정의 차례
+    for (const auto& v : vars) hasMorph = hasMorph || v.kind == variants::VarKind::MorphBasis;
 
     for (const auto& v : vars) {
         const std::string who = "변수 " + v.name;
+        struct GeoMark {   // 이 변수를 다 본 뒤 — 옮김 셋이면 뒤의 간격은 앞 옮김이 끝난 자리에서 잰다
+            bool& flag;
+            bool geo;
+            ~GeoMark() { if (geo) flag = true; }
+        } geoMark{geoBefore, v.kind == variants::VarKind::DeckParam &&
+                                 (v.param == variants::Param::Move || v.param == variants::Param::Rotate || v.param == variants::Param::Gap)};
         if (v.kind == variants::VarKind::MorphBasis) {
             auto bi = bases.find(v.name);
             if (bi == bases.end() || !bi->second) continue;   // 짝 없는 기저는 부르기가 말했다
@@ -672,6 +805,25 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                         ok = false;
                     }
                 }
+                // 후보와 무관한 거절은 여기서(사용자 결정 12-19 D14) — 나눠 쓰는 섹션의 사본(G2)을 실제로 지어 보고 그 사본의 두께 칸을 읽는다(쉼표 꼴 섹션 묶음 …)
+                if (ok && v.target.kind != variants::Target::Kind::SectionId) {
+                    ModelAssembler probe = *this;
+                    std::map<int, int> before;
+                    for (int p : pids) before[p] = probe.baseMesh_.parts[p].sectionId;
+                    if (!probe.moveToSectionCopies(pids, "deck_variants", true, {})) {
+                        bad("shell_t_section", who + " — " + probe.errorMessage_);
+                        ok = false;
+                    } else {
+                        for (int p : pids) {
+                            const int now = probe.baseMesh_.parts[p].sectionId;
+                            if (now == before[p]) continue;
+                            std::array<double, 4> t{};
+                            std::array<bool, 4> given{};
+                            std::string why;
+                            if (!probe.readShellSectionT(now, t, given, why)) { bad("shell_t_section", who + " — 섹션 사본 " + why); ok = false; break; }
+                        }
+                    }
+                }
                 if (ok) facts.pids[v.name] = std::vector<int>(pids.begin(), pids.end());
                 break;
             }
@@ -704,7 +856,9 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 if (hit.size() > 1) { bad("contact_ambiguous", who + " — 접촉 " + v.target.text + " 이 " + std::to_string(hit.size()) + " 개다 — 하나만 가리키라"); break; }
                 const auto& c = contacts[static_cast<size_t>(hit[0])];
                 std::string type = c.type;
-                if (type.find("TIED") != std::string::npos) {
+                // 묶는 접촉 — TIED 계열과 SPOTWELD(_WITH_TORSION · _CONSTRAINED_OFFSET — Vol_I 「TIED_SHELL_EDGE_TO_SURFACE or SPOTWELD」 같은 꼴)는 FS 가 마찰이 아니다
+                // (사용자 결정 12-19 D9 · TIEBREAK 는 끊긴 뒤 마찰을 쓰므로 받는다)
+                if (type.find("TIED") != std::string::npos || type.find("SPOTWELD") != std::string::npos) {
                     bad("friction_tied", who + " — 접촉 " + v.target.text + " 은 " + c.fullKeyword + " 다(묶는 접촉 — FS 가 마찰이 아니다)");
                     break;
                 }
@@ -772,6 +926,28 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 if (!common.empty()) {
                     bad("gap_shared_nodes", who + " — 옮길 쪽과 상대가 절점 " + idList(common) + " 을 나눠 쓴다(붙어 있다) — 간격을 잴 수 없다");
                     break;
+                }
+                // 후보와 무관한 거절은 여기서(D14) — 겉면이 없는 쪽 · 그리고 이 간격 앞에 절점을 옮기는 것(모프 · 앞선 옮김)이 없으면 지금 간격의 잴 수 없음
+                // (이미 파고듦 · 마주 보지 않음)은 어느 값이든 같다
+                {
+                    const GapSides gs = gapSides(baseMesh_, modifiedNodePositions_, pids, other);
+                    if (gs.TA.empty() || gs.TB.empty()) {
+                        bad("gap_surface", who + " — 겉면을 짓지 못했다(" + (gs.TA.empty() ? "옮길 쪽" : "상대") + " — 솔리드 · 셸 요소가 없다)");
+                        break;
+                    }
+                    if (!hasMorph && !geoBefore) {
+                        const Vector3D dir(v.direction[0], v.direction[1], v.direction[2]);
+                        const GapMeasure m0 = measureGap(baseMesh_, modifiedNodePositions_, gs.TA, gs.TB, dir, gs.tol, pids, other);
+                        if (m0.pierced) {
+                            bad("gap_pierced", who + " — 옮길 쪽(PID " + idList(pids) + ")과 상대(PID " + idList(other) + ")가 이미 서로 파고든다 — 간격을 잴 수 없다");
+                            break;
+                        }
+                        if (!m0.faced) {
+                            bad("gap_not_facing", who + " — 방향 (" + num(v.direction[0]) + ", " + num(v.direction[1]) + ", " + num(v.direction[2]) + ") 으로 옮길 쪽(PID " +
+                                                      idList(pids) + ") 앞에 상대(PID " + idList(other) + ")의 면이 없다 — 그 방향으로 마주 보지 않는다");
+                            break;
+                        }
+                    }
                 }
                 facts.pids[v.name] = std::vector<int>(pids.begin(), pids.end());
                 facts.other[v.name] = std::vector<int>(other.begin(), other.end());
@@ -865,6 +1041,26 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 break;
         }
     }
+    // 같은 대상을 두 변수가 고치면 지목 꼴이 달라도(section:id 와 pid · contact:id 와 contact:title) 정의째 거절 — 덱과 대조한 실제 대상(두께 · 재질 · 질량은
+    // 고칠 PID · 마찰은 접촉 차례)으로 견준다(사용자 결정 12-19 D5 — 같은 꼴만 견주던 정의 리더는 두 지문이 한 덱이 되는 것을 놓쳤다)
+    for (size_t a = 0; a < vars.size(); ++a)
+        for (size_t b = a + 1; b < vars.size(); ++b) {
+            const auto& x = vars[a];
+            const auto& y = vars[b];
+            if (x.kind != variants::VarKind::DeckParam || y.kind != variants::VarKind::DeckParam || x.param != y.param) continue;
+            bool clash = false;
+            if (x.param == variants::Param::Friction) {
+                auto i = facts.contactIndex.find(x.name), j = facts.contactIndex.find(y.name);
+                clash = i != facts.contactIndex.end() && j != facts.contactIndex.end() && i->second == j->second;
+            } else if (x.param == variants::Param::ShellT || x.param == variants::Param::Mat || x.param == variants::Param::AddMass) {
+                auto i = facts.pids.find(x.name), j = facts.pids.find(y.name);
+                if (i != facts.pids.end() && j != facts.pids.end())
+                    for (int p : i->second) clash = clash || std::find(j->second.begin(), j->second.end(), p) != j->second.end();
+            }
+            if (clash)
+                bad("target_clash", "변수 " + x.name + " 와 " + y.name + " 가 덱에서 같은 대상(" + x.target.text + " · " + y.target.text + ")의 " + variants::paramName(x.param) +
+                                        " 를 고친다 — 하나만 두라(두 지문이 한 덱이 된다)");
+        }
     return problems.size() == before;
 }
 
@@ -914,7 +1110,9 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
         if (!shared) return std::string();
         return " · 이웃(PID " + idList(withPid) + ")과 나눠 쓰는 절점 " + std::to_string(shared) + " 은 함께 옮김(follow — 이웃 요소는 품질 관문)";
     };
-    // 2) 옮김 — 정의 차례
+    // 2) 옮김 — 정의 차례. 맞춘 간격은 모든 단계를 건 끝 자리에서 다시 잰다(아래 — D4)
+    struct GapCheck { std::string var; std::set<int> pids, other; Vector3D dir; double amount, L; };
+    std::vector<GapCheck> gapChecks;
     for (const auto& g : e.geo) {
         const std::set<int> pids(g.pids.begin(), g.pids.end());
         long long moved = 0;
@@ -931,35 +1129,9 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
                                   "° 돌림" + sharedNote(pids));
         } else {
             const std::set<int> other(g.other.begin(), g.other.end());
-            const auto TA = boundaryTris(baseMesh_, pids), TB = boundaryTris(baseMesh_, other);
-            if (TA.empty() || TB.empty()) { out.why = g.var + " — 겉면을 짓지 못했다(" + (TA.empty() ? "옮길 쪽" : "상대") + ")"; return false; }
-            // 크기 — 두 겉면 절점의 상자 대각
-            Vector3D lo(1e300, 1e300, 1e300), hi(-1e300, -1e300, -1e300);
-            for (const auto* T : {&TA, &TB})
-                for (const auto& t : *T)
-                    for (int n : t.n) {
-                        const Vector3D x = posOf(baseMesh_, modifiedNodePositions_, n);
-                        lo = Vector3D(std::min(lo.x, x.x), std::min(lo.y, x.y), std::min(lo.z, x.z));
-                        hi = Vector3D(std::max(hi.x, x.x), std::max(hi.y, x.y), std::max(hi.z, x.z));
-                    }
-            const double L = std::max(1.0, (hi - lo).magnitude());
-            const double tol = 1e-9 * L;
-            // 각 쪽 안의 점 — 그 쪽 첫 솔리드 요소(두께 셸 포함)의 코너 중심(지금 자리)
-            auto innerPoint = [&](const std::set<int>& ps, Vector3D& c) {
-                for (const auto& [eid, el] : baseMesh_.elements) {
-                    (void)eid;
-                    if (!ps.count(el.partId) || !isSolid(el.type)) continue;
-                    std::set<int> uniq(el.nodeIds.begin(), el.nodeIds.end());
-                    Vector3D s(0, 0, 0);
-                    for (int n : uniq) s = s + posOf(baseMesh_, modifiedNodePositions_, n);
-                    c = s * (1.0 / static_cast<double>(uniq.size()));
-                    return true;
-                }
-                return false;
-            };
-            Vector3D ca, cb;
-            const bool hasA = innerPoint(pids, ca), hasB = innerPoint(other, cb);
-            const GapMeasure m0 = measureGap(baseMesh_, modifiedNodePositions_, TA, TB, dir, tol, hasA ? &ca : nullptr, hasB ? &cb : nullptr);
+            const GapSides gs = gapSides(baseMesh_, modifiedNodePositions_, pids, other);
+            if (gs.TA.empty() || gs.TB.empty()) { out.why = g.var + " — 겉면을 짓지 못했다(" + (gs.TA.empty() ? "옮길 쪽" : "상대") + ")"; return false; }
+            const GapMeasure m0 = measureGap(baseMesh_, modifiedNodePositions_, gs.TA, gs.TB, dir, gs.tol, pids, other);
             if (m0.pierced) { out.why = g.var + " — 옮길 쪽(PID " + idList(g.pids) + ")과 상대(PID " + idList(g.other) + ")가 이미 서로 파고든다 — 간격을 잴 수 없다"; return false; }
             if (!m0.faced) {
                 out.why = g.var + " — 방향 (" + num(g.dir[0]) + ", " + num(g.dir[1]) + ", " + num(g.dir[2]) + ") 으로 옮길 쪽(PID " + idList(g.pids) +
@@ -968,14 +1140,17 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
             }
             const double shift = m0.gap - g.amount;
             if (!applyRigidTransform(pids, dir, 0.0, Vector3D(0, 0, 0), shift, &moved)) { out.why = g.var + " — " + errorMessage_; return false; }
-            const bool hasA1 = innerPoint(pids, ca);   // 옮긴 뒤의 자리로 다시
-            const GapMeasure m1 = measureGap(baseMesh_, modifiedNodePositions_, TA, TB, dir, tol, hasA1 ? &ca : nullptr, hasB ? &cb : nullptr);
-            if (m1.pierced || !m1.faced || std::fabs(m1.gap - g.amount) > 1e-9 * L + 1e-12) {
-                out.why = g.var + " — 목표 간격 " + num(g.amount) + " 까지 옮겼더니(" + num(shift) + ") " +
-                          (m1.pierced ? std::string("상대와 서로 파고든다") : !m1.faced ? std::string("마주 보는 면이 없어졌다") : "간격이 " + num(m1.gap) + " 이다") +
-                          " — 상대가 옮길 쪽을 감싸 뒤쪽 면에 닿는다 · 이 값은 짓지 않는다";
+            const GapMeasure m1 = measureGap(baseMesh_, modifiedNodePositions_, gs.TA, gs.TB, dir, gs.tol, pids, other);   // 옮긴 뒤의 자리로 다시
+            if (m1.pierced || !m1.faced || std::fabs(m1.gap - g.amount) > 1e-9 * gs.L + 1e-12) {
+                std::string what;
+                if (m1.pierced) what = "상대와 서로 파고든다";
+                else if (!m1.faced) what = "마주 보는 면이 없어졌다";
+                else if (shift < 0) what = "간격이 " + num(m1.gap) + " 이다 — 뒤로 물리자 감싼 상대의 뒤쪽 벽이 앞에 든다";
+                else what = "간격이 " + num(m1.gap) + " 이다";
+                out.why = g.var + " — 목표 간격 " + num(g.amount) + " 까지 옮겼더니(" + num(shift) + ") " + what + " · 이 값은 짓지 않는다";
                 return false;
             }
+            gapChecks.push_back({g.var, pids, other, dir, g.amount, gs.L});
             out.changes.push_back(g.var + " — PID " + idList(g.pids) + " 와 상대 PID " + idList(g.other) + " 의 간격 " + num(m0.gap) + " → " + num(g.amount) + "(방향 (" +
                                   num(g.dir[0]) + ", " + num(g.dir[1]) + ", " + num(g.dir[2]) + ") 으로 " + num(shift) + " 옮김 · 절점 " + std::to_string(moved) + ")" +
                                   sharedNote(pids));
@@ -1029,6 +1204,18 @@ bool ModelAssembler::variantApply(const variants::Edits& e, variants::Outcome& o
         std::string why;
         if (!runOp(*this, o.yaml, o.configDir, why)) { out.why = o.var + " — " + why; return false; }
         out.changes.push_back(o.var + " — op 칸 " + o.field + " = " + variants::pyFloatRepr(o.value));
+    }
+    // 간격 다시 재기 — 모든 단계(뒤 옮김 · op)를 건 끝 자리에서 목표와 다르면 그 후보 거절(사용자 결정 12-19 D4 「모든 단계를 건 끝 덱에서 간격을 다시 재어 목표와
+    // 다르면 그 후보를 거절한다 — 정하신 차례(옮김 셋 → 두께 → 재질 → op)는 그대로이고 보고가 거짓이 되지 않는다.」)
+    for (const auto& c : gapChecks) {
+        const GapSides gs = gapSides(baseMesh_, modifiedNodePositions_, c.pids, c.other);
+        const GapMeasure m = measureGap(baseMesh_, modifiedNodePositions_, gs.TA, gs.TB, c.dir, gs.tol, c.pids, c.other);
+        if (m.pierced || !m.faced || std::fabs(m.gap - c.amount) > 1e-9 * std::max(c.L, gs.L) + 1e-12) {
+            out.why = c.var + " — 모든 단계를 건 끝 자리에서 간격을 다시 재니 " +
+                      (m.pierced ? std::string("서로 파고든다") : !m.faced ? std::string("마주 보는 면이 없다") : num(m.gap) + " 이다") + "(목표 " + num(c.amount) +
+                      ") — 뒤 단계(정의 차례로 뒤의 옮김 · op)가 맞춘 간격을 바꿨다 · 이 후보는 짓지 않는다(사용자 결정 12-19 D4)";
+            return false;
+        }
     }
     // 옮긴 절점 · 최대 변위(모프 · 옮김 · op 칸이 끝난 자리)
     for (const auto& [nid, y] : modifiedNodePositions_) {
