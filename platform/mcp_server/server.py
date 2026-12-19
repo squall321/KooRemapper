@@ -322,7 +322,7 @@ _CORE_FILE_FIELDS = {
     "id": "세션 파일 id — inspect_file · download_result · save_result_to_path · delete_file 의 file_id.",
     "session_id": "세션 id.",
     "filename": "세션 안 파일 이름(하위 경로 포함 — 예 sub/part.k).",
-    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것) · carryover(파생 세션의 이월 묶음 · 옛 덱 — 입력 덱으로 세지 않는다).",
+    "kind": "input(올린 것) · output(잡 산출물) · generated(서버가 만든 것) · carryover(파생 세션의 이월 묶음 · 옛 덱 — 입력 덱으로 세지 않는다) · variant(일괄 덱 op 의 후보 덱 variants/<일괄 열쇠>/<값 지문>.k — 입력 덱으로 세지 않는다).",
     "origin_job_id": "만든 잡 id(올린 파일은 null).",
     "size_bytes": "크기(바이트).",
     "sha256": "내용 지문(16진 64자).",

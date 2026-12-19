@@ -212,7 +212,7 @@ export interface SessionFile {
   id: number
   session_id: string
   filename: string
-  kind: 'input' | 'output' | 'generated' | 'report' | 'media' | 'scenario' | 'carryover'
+  kind: 'input' | 'output' | 'generated' | 'report' | 'media' | 'scenario' | 'carryover' | 'variant'
   origin_job_id: string | null
   size_bytes: number
   sha256: string | null

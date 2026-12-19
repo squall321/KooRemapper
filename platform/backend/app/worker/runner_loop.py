@@ -721,6 +721,20 @@ async def _register_file(
     return row.id
 
 
+VARIANT_OP = "deck_variants"
+VARIANT_KIND = "variant"
+_DECK_EXTS = (".k", ".key", ".dyn")
+
+
+def _output_kind(job: Job, name: str) -> str:
+    """잡 산출의 파일 종류 — 일괄 덱 op 이 산출 뿌리(output) 아래 쓴 덱은 variant(사용자 결정 12-12 DF-RL 4 「새 종류 variant」 — 입력 덱으로
+    세지 않고, 고른 후보만 promote_variant 로 자식 세션이 된다), 보고 JSON 과 그 밖은 output."""
+    if job.operation != VARIANT_OP:
+        return "output"
+    root = str((job.args or {}).get("output") or "variants").strip("/")
+    return VARIANT_KIND if name.startswith(f"{root}/") and name.lower().endswith(_DECK_EXTS) else "output"
+
+
 async def _execute(job_id: str) -> None:
     async with SessionLocal() as db:
         job = await db.get(Job, job_id)
@@ -862,7 +876,7 @@ async def _execute(job_id: str) -> None:
             if ".kr_tmp_" in base:
                 continue
             fid = await _register_file(
-                db, session, name, work_dir / name, kind="output", job_id=job_id
+                db, session, name, work_dir / name, kind=_output_kind(job, name), job_id=job_id
             )
             output_ids.append(fid)
 
