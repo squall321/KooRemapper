@@ -830,6 +830,71 @@ def main(binary):
               rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_unsupported", 6)] and "좌표계" in out and
               not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-200:]))
 
+        print("J 세트 방언(사용자 결정 12-19 검토 Q4) · 시험 구멍(검토 2 절 — M2 · M3 · M6)")
+        face6 = sorted(bottom6, key=lambda n: (dn[n][0], dn[n][1], n))
+        half = len(face6) // 2
+
+        def nblk(kw_, sid, ns):
+            return [kw_, i10(sid)] + ["".join(i10(v) for v in ns[k:k + 8]) for k in range(0, len(ns), 8)]
+
+        def set_union(blocks_, sid):   # 산출에서 그 SID 의 *SET_NODE 블록 전부의 멤버(_COLLECT 는 합친다)
+            got_, nblocks = set(), 0
+            for kw_, st, data in blocks_:
+                rows_ = [l for l in data if l.strip()]
+                if kw_.startswith("*SET_NODE") and rows_ and rows_[0][:10].strip() == str(sid):
+                    nblocks += 1
+                    got_ |= {v for r in rows_[1:] for v in ints(r)}
+            return got_, nblocks
+
+        spc_set = lambda sid: ["*BOUNDARY_SPC_SET", i10(sid) + i10(0) + i10(1) + i10(1) + i10(1) + i10(0) + i10(0) + i10(0)]
+        for tag, parts_ in (("halves", (face6[:half], face6[half:])), ("alternate", (face6[0::2], face6[1::2]))):
+            d = stage("j_collect_" + tag)
+            append_cards(d, nblk("*SET_NODE_LIST_COLLECT", 301, parts_[0]) + nblk("*SET_NODE_LIST_COLLECT", 301, parts_[1]) + spc_set(301))
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+            rep = load_rep(d)
+            _on, _oe, obj, _orj = read_k(os.path.join(d, "out.k"))
+            got, nb = set_union(obj, 301)
+            want = node_oracle(6, bottom6, rep["shift"]["node"] if rep["shift"] else 0)
+            check("J-1%s _COLLECT 두 블록(%s)으로 나눈 바닥 면 세트 — 합친 멤버로 덮어 한 블록과 같다(%d) · 블록 둘 그대로" % (tag, tag, len(want)),
+                  rc == 0 and got == want and nb == 2, (rc, rep["problems"], len(got), len(want), nb))
+        d = stage("j_add")
+        append_cards(d, nblk("*SET_NODE_LIST", 311, face6[:half]) + nblk("*SET_NODE_LIST", 312, face6[half:]) +
+                     ["*SET_NODE_ADD", i10(303), i10(311) + i10(312)] + spc_set(303))
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("J-2 _ADD 절점 세트 — geometric 에서도 rebind_unsupported(PID 6) · 산출 없음",
+              rc == 1 and ("rebind_unsupported", 6) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and "_ADD 절점 세트" in out and
+              not os.path.exists(os.path.join(d, "out.k")), (rep["problems"], out[-200:]))
+        # 방언 세트(_GENERATE · _INTERSECT)가 바꿔 넣는 PID 의 절점을 담으면 geometric 에서도 set_member(검토 M2 — 정본이 그 꼴을 읽지 않아 되읽기도 못 본다)
+        n6s = sorted({n for _e, (p_, ns, sh) in de.items() if p_ == 6 for n in ns})
+        for tag, cards_ in (("generate", ["*SET_NODE_GENERATE", i10(401), i10(n6s[0]) + i10(n6s[3])] + spc_set(401)),
+                            ("intersect", nblk("*SET_NODE_LIST", 411, face6) + nblk("*SET_NODE_LIST", 412, face6[:half]) +
+                             ["*SET_NODE_INTERSECT", i10(402), i10(411) + i10(412)] + spc_set(402))):
+            d = stage("j_dialect_" + tag)
+            append_cards(d, cards_)
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+            rep = load_rep(d)
+            check("J-3%s _%s 절점 세트 — geometric 에서도 set_member(PID 6) · 산출 없음" % (tag, tag.upper()),
+                  rc == 1 and ("set_member", 6) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and not os.path.exists(os.path.join(d, "out.k")),
+                  rep["problems"])
+        # 접촉 면이 방언 세트를 쓰면 접촉 쪽도 거절을 말한다(검토 M6 — 세트 쪽 set_member 와 함께)
+        d = stage("j_contact_generate")
+        append_cards(d, ["*SET_NODE_GENERATE", i10(401), i10(n6s[0]) + i10(n6s[3]),
+                         "*CONTACT_NODES_TO_SURFACE", i10(401) + i10(1) + i10(4) + i10(3), "", ""])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        kinds_ = {(p_["kind"], p_["pid"]) for p_ in rep["problems"]}
+        check("J-4 접촉 STYP 4 가 _GENERATE 절점 세트 — contact_side · set_member(PID 6) 둘 다", rc == 1 and ("contact_side", 6) in kinds_ and ("set_member", 6) in kinds_,
+              rep["problems"])
+        # 외딴 멤버의 거리 상한(검토 M3) — 형상이 바뀐 자리의 PID 4 절점 하나로 된 세트는 가장 가까운 새 절점이 p50 밖이라 rebind_far
+        d = stage("j_lone_far")
+        append_cards(d, ["*SET_NODE_LIST", i10(421), i10(far)] + spc_set(421))
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nrebind: geometric\n")
+        rep = load_rep(d)
+        check("J-5 외딴 멤버 하나(%.3f mm > p50 %.3f)의 절점 세트 — rebind_far(PID 4) · refused 에 그 절점" % (far_d, p50s[4]),
+              rc == 1 and [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] == [("rebind_far", 4)] and
+              any(x["kind"] == "node_set" and x["refused"] == [far] for x in rep["rebind"]), (rep["problems"], rep["rebind"]))
+
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
         for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),

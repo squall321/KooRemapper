@@ -1446,7 +1446,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         sets = ct_parseSets(S);
         ct_resolveSetRanges(sets, M);
         // geometric 이 다시 쓰는 세트인가 — 평범한 목록(· `_COLLECT`)이거나, 멤버 세트가 모두 그런 `_ADD`(멤버 세트를 다시 쓰면 합이 따라온다).
-        //   `_GENERATE` · `_GENERAL` · `_INTERSECT` · `_COLUMN`(멤버마다 칸 값) · 없는 세트 · 순환은 아니다
+        //   `_GENERATE` · `_GENERAL` · `_INTERSECT` · `_COLUMN`(멤버마다 칸 값) · 없는 세트 · 순환은 아니다. 절점 세트의 `_ADD` 도 아니다(사용자 결정
+        //   12-19 검토 Q4 · D8 — 멤버 세트마다 덮으면 합의 이음매 절점을 잃는다 · 세그먼트 · 요소 세트는 옛 멤버마다 덮어 합이 같다)
         std::function<bool(int, const std::string&, int)> rewritable = [&](int id, const std::string& type, int depth) {
             if (depth > 16) return false;
             bool found = false;
@@ -1455,7 +1456,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 if (d.id != id || t != type) continue;
                 found = true;
                 if (d.dialect.empty() || d.dialect == "COLLECT") continue;
-                if (d.dialect != "ADD") return false;
+                if (d.dialect != "ADD" || type == "NODE") return false;
                 for (int m : d.memberSets)
                     if (m <= 0 || !rewritable(m, type, depth + 1)) return false;
             }
@@ -1533,6 +1534,11 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             }
             for (const auto& [owner, cnt] : hits) {
                 if (rebindable(owner) && s.dialect == "ADD" && rewritable(s.id, type, 0)) continue;   // 멤버 세트를 ⑨b 가 다시 쓴다
+                if (rebindable(owner) && s.dialect == "ADD" && type == "NODE") {   // 검토 Q4 · D8
+                    problem(owner, "rebind_unsupported", where + "이 이 PID 를 " + std::to_string(cnt) + " 곳 담는다 — _ADD 절점 세트는 멤버 세트마다 덮으면 합의 "
+                                                         "이음매 절점을 잃는다(검토 Q4) · rebind: geometric 이 다시 쓰지 못하는 꼴이라 이 PID 를 바꿔 넣지 않는다");
+                    continue;
+                }
                 problem(owner, "set_member", where + "이 이 PID 를 " + std::to_string(cnt) + " 곳 담는다 — 바꿔 넣거나 지우면 그 세트가 조용히 바뀐다" +
                                                  (rebindable(owner) ? " · rebind: geometric 은 방언 " + s.dialect + " 세트를 다시 쓰지 않는다" : std::string()));
             }
@@ -2602,25 +2608,44 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         //    자리 안(거리 ≤ tolF)에 드는 새 조각 절점을 모두 넣고(개수가 바뀐다), 그 어느 것도 이루지 못하는 외딴 옛 멤버는 가장 가까운 새 절점 하나(tolN 안).
         //    옛 멤버 자리가 새 조각에서 허용 거리 밖이면(부피 멤버 — 새 요소에서 · 면 · 모서리 멤버 — 새 겉면에서 tolF · 외딴 멤버 — 가장 가까운 새 절점
         //    tolN) 그 세트를 거절하고 목록에 싣는다 ──
-        for (const auto& [kwl, pids] : nodeSetBlocks) {
+        //    `_COLLECT`(사용자 결정 12-19 검토 Q4 · D5)는 (NODE · SID)가 같은 블록을 한 세트로 묶어 합친 멤버로 덮고 새 멤버를 블록마다 나눠 쓴다(새 절점은
+        //    가장 가까운 옛 멤버가 든 블록 — 블록이 비면 그 블록 옛 멤버에 가장 가까운 새 절점 하나를 함께 둔다). 예전엔 블록마다 따로 덮어 이음매 절점을 잃었다
+        std::vector<std::vector<size_t>> nodeGroups;
+        {
+            std::map<long long, size_t> collectAt;   // SID → 묶음
+            for (const auto& [kwl, pids] : nodeSetBlocks) {
+                (void)pids;
+                const SetDef* sd = setDefAt(kwl);
+                if (sd && sd->dialect == "COLLECT") {
+                    if (auto it = collectAt.find(sd->id); it != collectAt.end()) { nodeGroups[it->second].push_back(kwl); continue; }
+                    collectAt[sd->id] = nodeGroups.size();
+                }
+                nodeGroups.push_back({kwl});
+            }
+        }
+        for (const auto& grp : nodeGroups) {
+            const size_t kwl = grp.front();   // 보고 · 문장의 자리는 묶음의 첫 블록
             const SetDef* sd = setDefAt(kwl);
-            const std::string kw = deckscan::kwBare(deckscan::keywordToken(S[kwl]));
-            if (mainLine(kwl) == npos) {
+            const bool collect = sd && sd->dialect == "COLLECT";
+            std::set<long long> pids;
+            for (size_t b : grp) pids.insert(nodeSetBlocks.at(b).begin(), nodeSetBlocks.at(b).end());
+            bool inInclude = false;
+            for (size_t b : grp) inInclude = inInclude || mainLine(b) == npos;
+            if (inInclude) {
                 for (long long pid : pids) unsupported(pid, kwl, "인클루드 안의 세트는 고쳐 쓰지 못한다(주 덱만 고친다 · 사용자 결정 11-07)");
                 continue;
             }
-            const auto data = dataLines(kwl);
-            const size_t head = noderefs::listCardHeader(noderefs::ListCard::SetNodeList, kw);
-            const int w = keywordFieldWidth(S[kwl], fw) >= 20 ? 20 : 10;
-            std::map<long long, std::set<int>> mine;   // PID → 옛 멤버
+            std::map<size_t, std::map<long long, std::set<int>>> mine;   // 블록 → PID → 옛 멤버
             for (const auto& r : rebindNode)
-                if (r.kwLine == kwl) mine[nodeOwner.at(r.value)].insert(r.value);
-            std::set<long long> dropIds, addIds;
+                if (std::find(grp.begin(), grp.end(), r.kwLine) != grp.end()) mine[r.kwLine][nodeOwner.at(r.value)].insert(r.value);
+            std::map<size_t, std::set<long long>> dropIds, addIds;   // 블록마다
             bool blockOk = true;
             for (long long pid : pids) {
                 NewPart& np = partOf(pid);
                 if (!np.ok) { unsupported(pid, kwl, np.why); blockOk = false; continue; }
-                const std::set<int>& Mp = mine[pid];
+                std::set<int> Mp;
+                for (size_t b : grp)
+                    if (auto it = mine[b].find(pid); it != mine[b].end()) Mp.insert(it->second.begin(), it->second.end());
                 const size_t ei = entry(kwl, pid, "node_set", sd != nullptr, sd ? sd->id : 0, np.tolF);
                 const Cover cv = coverNodes(pid, Mp, np);
                 if (cv.unknown) {
@@ -2651,40 +2676,100 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     blockOk = false;
                     continue;
                 }
-                dropIds.insert(Mp.begin(), Mp.end());
-                addIds.insert(picked.begin(), picked.end());
+                for (size_t b : grp)
+                    if (auto it = mine[b].find(pid); it != mine[b].end()) dropIds[b].insert(it->second.begin(), it->second.end());
+                if (grp.size() == 1) {
+                    addIds[kwl].insert(picked.begin(), picked.end());
+                    continue;
+                }
+                // 묶음 — 새 절점마다 가장 가까운 옛 멤버가 든 블록(같으면 앞 블록)
+                std::unordered_map<long long, size_t> idx;
+                for (size_t k = 0; k < np.nid.size(); ++k) idx[np.nid[k]] = k;
+                std::vector<std::pair<Vector3D, size_t>> olds;   // 옛 멤버 자리 → 블록
+                for (size_t b : grp)
+                    if (auto it = mine[b].find(pid); it != mine[b].end())
+                        for (int n : it->second) {
+                            Vector3D x;
+                            if (oldPos(n, x)) olds.push_back({x, b});
+                        }
+                for (long long q : picked) {
+                    const Vector3D& y = np.nxyz[idx.at(q)];
+                    size_t bestB = grp.front();
+                    double bd = std::numeric_limits<double>::infinity();
+                    for (const auto& [x, b] : olds) {
+                        const double d = (x - y).magnitude();
+                        if (d < bd) { bd = d; bestB = b; }
+                    }
+                    addIds[bestB].insert(q);
+                }
+                for (size_t b : grp) {   // 몫이 빈 블록 — 그 블록 옛 멤버에 가장 가까운 새 절점 하나를 함께 둔다(빈 세트 블록을 쓰지 않는다)
+                    auto it = mine[b].find(pid);
+                    if (it == mine[b].end() || !addIds[b].empty()) continue;
+                    long long bestQ = picked.front();
+                    double bd = std::numeric_limits<double>::infinity();
+                    for (int n : it->second) {
+                        Vector3D x;
+                        if (!oldPos(n, x)) continue;
+                        for (long long q : picked) {
+                            const double d = (np.nxyz[idx.at(q)] - x).magnitude();
+                            if (d < bd) { bd = d; bestQ = q; }
+                        }
+                    }
+                    addIds[b].insert(bestQ);
+                }
             }
             if (!blockOk) continue;
-            std::vector<long long> kept;
-            size_t lastMember = npos;
-            for (size_t m = head; m < data.size(); ++m) {
-                lastMember = data[m];
-                std::vector<long long> k;
-                const auto [line, n] = stripValues(data[m], w, dropIds, k);
-                kept.insert(kept.end(), k.begin(), k.end());
-                bool touched = false;
-                for (const auto& f : cardcut::cut(S[data[m]], w).f) {
-                    int v = 0;
-                    if (cards::toInt(f, v) && dropIds.count(v)) touched = true;
+            std::set<long long> allDrop, allAdd;
+            for (size_t b : grp) {
+                const auto data = dataLines(b);
+                const std::string kwb = deckscan::kwBare(deckscan::keywordToken(S[b]));
+                const size_t head = noderefs::listCardHeader(noderefs::ListCard::SetNodeList, kwb);
+                const int w = keywordFieldWidth(S[b], fw) >= 20 ? 20 : 10;
+                const std::set<long long>& drop = dropIds[b];
+                std::set<long long>& adds = addIds[b];
+                allDrop.insert(drop.begin(), drop.end());
+                std::vector<long long> kept;
+                size_t lastMember = npos;
+                for (size_t m = head; m < data.size(); ++m) {
+                    lastMember = data[m];
+                    std::vector<long long> k;
+                    const auto [line, n] = stripValues(data[m], w, drop, k);
+                    kept.insert(kept.end(), k.begin(), k.end());
+                    bool touched = false;
+                    for (const auto& f : cardcut::cut(S[data[m]], w).f) {
+                        int v = 0;
+                        if (cards::toInt(f, v) && drop.count(v)) touched = true;
+                    }
+                    if (!touched) continue;
+                    const size_t ml = mainLine(data[m]);
+                    if (n == 0) droppedLines.insert(ml);
+                    else newContent[ml] = line;
                 }
-                if (!touched) continue;
-                const size_t ml = mainLine(data[m]);
-                if (n == 0) droppedLines.insert(ml);
-                else newContent[ml] = line;
+                for (long long v : kept) adds.erase(v);
+                allAdd.insert(adds.begin(), adds.end());
+                if (lastMember == npos) continue;
+                std::vector<long long> ids(adds.begin(), adds.end());
+                const size_t ml = mainLine(lastMember);
+                for (size_t a = 0; a < ids.size(); a += 8) {
+                    std::string l;
+                    for (size_t q2 = a; q2 < ids.size() && q2 < a + 8; ++q2) l += pad(std::to_string(ids[q2]), w);
+                    appendAfter[ml].push_back(l);
+                }
+                if (!collect && sd && sd->dialect.empty()) {
+                    std::set<long long> all(kept.begin(), kept.end());
+                    all.insert(ids.begin(), ids.end());
+                    carry_.setMembers[{"NODE", sd->id}] = std::vector<long long>(all.begin(), all.end());
+                }
             }
-            for (long long v : kept) addIds.erase(v);
-            if (lastMember == npos) continue;
-            std::vector<long long> ids(addIds.begin(), addIds.end());
-            const size_t ml = mainLine(lastMember);
-            for (size_t a = 0; a < ids.size(); a += 8) {
-                std::string l;
-                for (size_t q2 = a; q2 < ids.size() && q2 < a + 8; ++q2) l += pad(std::to_string(ids[q2]), w);
-                appendAfter[ml].push_back(l);
-            }
-            if (sd && sd->dialect.empty()) {
-                std::set<long long> all(kept.begin(), kept.end());
-                all.insert(ids.begin(), ids.end());
-                carry_.setMembers[{"NODE", sd->id}] = std::vector<long long>(all.begin(), all.end());
+            if (collect) {   // 되읽기 기대 — 같은 SID 의 블록 전부(바꾸지 않은 블록 포함)를 정본 해석기로 푼 멤버에서 뺀 것 · 더한 것
+                const SetMembers base = ct_setMembers(sets, sd->id, "NODE");
+                if (base.resolved) {
+                    std::set<long long> all;
+                    for (int v : base.ids)
+                        if (!allDrop.count(v)) all.insert(v);
+                    all.insert(allAdd.begin(), allAdd.end());
+                    carry_.setMembers[{"NODE", sd->id}] = std::vector<long long>(all.begin(), all.end());
+                }
             }
         }
 
