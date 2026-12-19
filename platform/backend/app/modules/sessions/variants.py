@@ -6,8 +6,9 @@
   입력 지문(input 파일)이 그대로라 자동 규칙이 헛돌지 않고, 같은 본문은 같은 자리다. 인클루드 덱이면 `flatten_includes: true`(후보 덱은 닫힘을
   펼친 한 파일 — VA op 꼴). 후보 하나라도 거절이면 op 은 rc 1 이지만 지은 덱은 남고 러너가 variant 로 올린다(VA 결정).
 - E1 — 자식 세션은 기준 세션의 주인 · 보이기 · task_key · dev_rev 를 물려받고 후보 덱 하나를 입력으로 두며, derived_from 은 {session_id: 기준 세션,
-  plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final}. 인클루드 덱 후보는 묶음 B 의 펼치기로(그 꼴이 서기
-  전에는 422 include_flatten_pending). 같은 값 지문을 두 번 올리면 처음 자식 세션을 돌려준다.
+  plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final}. 인클루드 덱 후보는 묶음 B 의 펼치기로 — 후보 덱과
+  기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes)이 한 파일로 펼치면 그 덱이 입력이 된다. 같은 값 지문을 두 번
+  올리면 처음 자식 세션을 돌려준다.
 - E3 — 덱의 업로드 메타(modelmeta)에서 변수 후보를 20 줄 쪽으로 — 줄은 계약 §7 변수 꼴의 앞 칸 {name(제안), kind: deck_param, target, param, unit,
   baseline, title}. param 낱말은 VA 결정(io_draft 임시 이름 그대로 확정 — shell_t · mat · move · rotate · gap · friction · add_mass · op).
 """
@@ -105,9 +106,7 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
     f = await db.get(SessionFile, file_id)
     if f is None or f.session_id != base.id or f.kind != "variant":
         raise DeriveError(404, "not_found", f"이 세션에 일괄 후보 덱(file_id={file_id})이 없습니다")
-    if (f.meta or {}).get("includes"):
-        raise DeriveError(422, "include_flatten_pending",
-                          "인클루드가 남은 후보 덱입니다 — 닫힘을 한 파일로 펼친 뒤에 올릴 수 있습니다(deck_variants 의 flatten_includes)")
+    incs = [str(x) for x in ((f.meta or {}).get("includes") or [])]
     fp = fingerprint_of(f)
     src = storage.abs_path(f.rel_path)
     if not src.is_file():
@@ -121,6 +120,14 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
         if (await db.execute(select(Job.id).where(Job.session_id == c.id, Job.operation == "apply_carryover_plan"))).first() is None:
             await db.commit()
             return {"session_id": c.id, "created": False, "fingerprint": fp}
+    # 인클루드가 남은 후보 — 기준 세션의 그 이름(자식 세션 뿌리 기준 · 주 덱 폴더 먼저의 규칙)의 파일을 함께 두고 펼친다
+    inc_rows, missing = [], []
+    for name in dict.fromkeys(storage.safe_relpath(n) for n in incs):
+        g = await _file(db, base_id, name)
+        (inc_rows.append(g) if g is not None else missing.append({"relpath": name, "why": "missing"}))
+    if missing:
+        await db.rollback()
+        raise DeriveError(409, "include_not_found", "후보 덱이 가리키는 인클루드가 기준 세션에 없습니다", includes=missing)
     cad = base.linked_cad if isinstance(base.linked_cad, dict) else {}
     sid = ulid.new().str
     child = Session(id=sid, user_id=owner_id, name=(name or f"{base.name} ({fp})")[:255],
@@ -137,8 +144,17 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
     dest_dir = storage.ensure_session_dir(owner_id, sid)
     try:
         await asyncio.to_thread(shutil.copy2, src, dest_dir / leaf)
-        db.add(SessionFile(session_id=sid, filename=leaf, rel_path=f"{child.storage_path}/{leaf}", kind="input",
+        db.add(SessionFile(session_id=sid, filename=leaf, rel_path=f"{child.storage_path}/{leaf}", kind="carryover" if incs else "input",
                            size_bytes=f.size_bytes, sha256=f.sha256, meta=f.meta))
+        for g in inc_rows:
+            dest = storage.resolve_within(dest_dir, g.filename)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.copy2, storage.abs_path(g.rel_path), dest)
+            db.add(SessionFile(session_id=sid, filename=g.filename, rel_path=f"{child.storage_path}/{g.filename}", kind="carryover",
+                               size_bytes=g.size_bytes, sha256=g.sha256, meta=g.meta))
+        if incs:
+            from app.modules.sessions.derive import queue_flatten
+            await queue_flatten(db, child, leaf)
         await db.commit()
     except BaseException:
         await db.rollback()

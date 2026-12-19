@@ -923,8 +923,9 @@ async def _execute(job_id: str) -> None:
             job.error_summary = f"exit {exit_code}: {tail}".strip()
         await db.commit()
         logger.info("job %s %s (exit=%s, %d outputs)", job_id, job.status, exit_code, len(output_ids))
-        if job.operation == "apply_carryover_plan":
-            # 파생 세션(DF-RL1)이면 적용 산출 덱을 입력으로 올린다 — 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)
+        if job.operation in ("apply_carryover_plan", "strip"):
+            # 파생 세션(DF-RL1)이면 다음 걸음 — 적용 산출 덱을 입력으로(인클루드 덱은 펼침 잡 · 펼친 덱을 입력으로). 파생이 아닌 세션의
+            # strip 은 아무것도 안 한다. 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)
             from app.modules.sessions import derive
             await derive.after_job(db, job_id)
 

@@ -15,7 +15,8 @@
 차례 — ① 묶음 크기(413) ② plan.json 읽기 · 계획 열쇠(plan_key = plan.json 바이트 sha256 앞 12 — 계약 §1) ③ 앞 세션 입력 파일에서 계획의 deck.sha256
 인 덱(판 2 는 deck.includes 의 닫힘까지)을 찾는다 ④ 동반 파일을 새 세션 자리 `carryover/<plan_key>/` 에 흘려 쓰며 지문 · 크기 대조 ⑤ 같은 열쇠(앞
 세션 · 계획 sha256 · 옵션 셋)의 파생이 있으면 그 세션을 돌려준다(묶음은 지운다) ⑥ 새 세션 · 덱 닫힘 서버 복사(종류 carryover) · 적용 잡 하나.
-잡이 끝나면(`after_job` — 러너가 부른다 · 계보 · 파생을 읽을 때도 한 번 민다) 적용 산출 덱을 입력(input)으로 올린다. 앞 세션은 손대지 않는다.
+잡이 끝나면(`after_job` — 러너가 부른다 · 계보 · 파생을 읽을 때도 한 번 민다) 적용 산출 덱을 입력(input)으로 올린다 — 인클루드 덱은 적용 뒤
+펼침 잡(strip `flatten_includes: true` · keywords 빈 목록 — 묶음 B (나))을 걸고 펼친 한 파일을 입력으로. 앞 세션은 손대지 않는다.
 
 임시 이름(forks.md 묶음 C — 사용자 확인 전) — 응답 칸 · 거절 낱말 · 요약 칸. 상태 낱말은 계약 그대로(final · draft · 잡은 queued · running ·
 done · failed).
@@ -45,6 +46,7 @@ from app.shared import visibility as vis
 logger = logging.getLogger(__name__)
 
 APPLY_OP = "apply_carryover_plan"
+FLATTEN_OP = "strip"                      # 펼치기만(flatten_includes: true · keywords 없음 — RD 갈래 바이너리 · 묶음 B (나))
 KIND = "carryover"                        # 새 파일 종류 — 입력 덱으로 세지 않는다(auto_changes · 자동 낙하는 input 만 본다)
 PLAN_NAME = "plan.json"
 BUNDLE_MAX_BYTES = 2 * 1024 ** 3          # 묶음 합 상한(결정 1)
@@ -308,11 +310,9 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
         bundle_dir.mkdir(parents=True, exist_ok=True)
         os.replace(tmp_plan, bundle_dir / PLAN_NAME)
         # ③ 앞 세션의 덱 닫힘
+        # 인클루드 덱 — 닫힘을 그대로 복사해 적용하고(산출은 덱 폴더 · *INCLUDE 줄 그대로) 적용 뒤 펼침 잡이 한 파일로 펼친다(결정 6 ·
+        # 묶음 B (나) — after_job_session)
         deck, incs = await find_deck(db, prior, plan)
-        if incs:
-            # forks B — 인클루드 덱은 적용 뒤 펼친 한 파일이 입력 덱이어야 한다(결정 6). 펼치는 수단이 정해지기 전에는 짓지 않는다
-            raise DeriveError(422, "include_flatten_pending",
-                              "인클루드 덱의 파생은 적용 뒤 닫힘을 한 파일로 펼쳐야 합니다 — 펼치는 수단이 아직 이 판에 없습니다")
         out_name, report_name = output_names(deck.filename, pk)
         args = {"model": deck.filename, "plan": f"{KIND}/{pk}/{PLAN_NAME}", "output": out_name, "report": report_name, **raw_opts}
         errs = catalog.validate_args(APPLY_OP, args)
@@ -333,7 +333,7 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
             await after_job_session(db, same)
             job = await apply_job(db, same)
             return {"session_id": same.id, "job_id": job.id if job else None, "state": same.derived_from.get("state"),
-                    "plan_key": pk, "created": False, "job_state": (job_view(job) or {}).get("state")}
+                    "plan_key": pk, "created": False, "job_state": (job_view(await derive_job(db, same)) or {}).get("state")}
         # ⑥ 새 세션 · 덱 닫힘 복사 · 적용 잡
         prior = await db.get(Session, prior_sid)
         cad = dict(linked_cad) if linked_cad else ({"project_id": new_project_of(plan), "revision": None}
@@ -410,14 +410,71 @@ async def derive_from_refs(db, user: User, prior_id: str, body) -> dict:
             h.close()
 
 
-# ── 잡이 끝난 뒤 — 적용 산출 덱을 입력으로 ─────────────────────────────────────
+# ── 잡이 끝난 뒤 — 적용 산출 덱을 입력으로(인클루드 덱은 펼친 한 파일을) ──────────────────────────
+
+def flat_name(deck_name: str) -> str:
+    """펼친 덱 이름 — 같은 폴더 · 줄기 뒤 `_flat`."""
+    p = PurePosixPath(deck_name)
+    folder = "" if str(p.parent) == "." else f"{p.parent}/"
+    return f"{folder}{p.stem}_flat{p.suffix or '.k'}"
+
+
+async def flatten_job(db, s: Session) -> Job | None:
+    for j in (await db.execute(select(Job).where(Job.session_id == s.id, Job.operation == FLATTEN_OP)
+                               .order_by(Job.created_at, Job.id))).scalars():
+        if (j.args or {}).get("flatten_includes") is True:
+            return j
+    return None
+
+
+async def derive_job(db, s: Session) -> Job | None:
+    """파생 세션의 지금 걸음 — 펼침 잡이 있으면 그것(적용은 이미 끝났다), 없으면 적용 잡."""
+    return await flatten_job(db, s) or await apply_job(db, s)
+
+
+async def queue_flatten(db, s: Session, model: str) -> Job:
+    """펼치기만 strip 잡 하나(이미 있으면 그것) — model 은 *INCLUDE 가 남은 덱(세션 파일 이름). keywords 는 빈 목록으로 싣는다 — 옛 카탈로그(keywords
+    필수)와 새 카탈로그(없어도 됨)가 함께 받고, 바이너리는 `keywords: []` 를 「펼치기만」 으로 읽는다(RD 갈래)."""
+    j = await flatten_job(db, s)
+    if j is not None:
+        return j
+    args = {"model": model, "output": flat_name(model), "keywords": [], "flatten_includes": True}
+    errs = catalog.validate_args(FLATTEN_OP, args)
+    if errs:
+        raise DeriveError(422, "bad_args", "펼침 잡 인자 검증 실패: " + "; ".join(errs))
+    j = Job(id=ulid.new().str, session_id=s.id, user_id=s.user_id, operation=FLATTEN_OP, args=args, status="queued")
+    db.add(j)
+    return j
+
+
+async def _promote_to_input(db, s: Session, out: str | None, demote: str | None = None) -> bool:
+    f = (await db.execute(select(SessionFile).where(SessionFile.session_id == s.id, SessionFile.filename == out))).scalar_one_or_none()
+    if f is None or f.kind == "input":
+        return False
+    f.kind = "input"
+    if demote:
+        g = (await db.execute(select(SessionFile).where(SessionFile.session_id == s.id, SessionFile.filename == demote))).scalar_one_or_none()
+        if g is not None and g.kind in ("input", "output"):
+            g.kind = KIND                            # *INCLUDE 가 남은 덱 — 입력 덱으로 세지 않는다
+    s.updated_at = func.clock_timestamp()
+    await db.commit()
+    await db.refresh(s, ["updated_at"])          # 식이 아니라 굳은 값을 들고 있게
+    return True
+
 
 async def after_job_session(db, s: Session) -> bool:
-    """파생 세션의 적용 잡이 성공했으면 산출 덱을 input 으로 올린다(한 번 · 여러 번 불러도 같다) → 올렸으면 True.
+    """파생 세션의 걸음을 민다(한 번 · 여러 번 불러도 같다) → 입력 덱을 올렸으면 True.
 
+    - 펼침 잡이 있으면 — 성공했을 때 펼친 덱을 input 으로, *INCLUDE 가 남은 덱은 carryover 로.
+    - 적용 잡이 성공했으면 — 산출 덱에 *INCLUDE 가 남았으면(인클루드 덱) 펼침 잡을 걸고, 아니면 산출 덱을 input 으로.
     세션 행의 고친 때를 지금(DB 시계)으로 — auto_changes 가 이 세션을 새 입력 덱과 함께 다시 낸다(커서가 산출 등록 때를 지나쳤어도)."""
     if not isinstance(s.derived_from, dict):
         return False
+    fj = await flatten_job(db, s)
+    if fj is not None:
+        if fj.status != "succeeded":
+            return False
+        return await _promote_to_input(db, s, (fj.args or {}).get("output"), demote=(fj.args or {}).get("model"))
     job = await apply_job(db, s)
     if job is None or job.status != "succeeded":
         return False
@@ -425,18 +482,18 @@ async def after_job_session(db, s: Session) -> bool:
     f = (await db.execute(select(SessionFile).where(SessionFile.session_id == s.id, SessionFile.filename == out))).scalar_one_or_none()
     if f is None or f.kind == "input":
         return False
-    f.kind = "input"
-    s.updated_at = func.clock_timestamp()
-    await db.commit()
-    await db.refresh(s, ["updated_at"])          # 식이 아니라 굳은 값을 들고 있게
-    return True
+    if (f.meta or {}).get("includes"):
+        await queue_flatten(db, s, out)
+        await db.commit()
+        return False
+    return await _promote_to_input(db, s, out)
 
 
 async def after_job(db, job_id: str) -> None:
-    """러너가 잡을 끝낸 뒤 부른다 — 적용 잡이고 파생 세션이면 산출 덱을 입력으로. 깨져도 잡 기록은 그대로(로그만)."""
+    """러너가 잡을 끝낸 뒤 부른다 — 파생 세션의 적용 잡 · 펼침 잡이면 다음 걸음을. 깨져도 잡 기록은 그대로(로그만)."""
     try:
         job = await db.get(Job, job_id)
-        if job is None or job.operation != APPLY_OP:
+        if job is None or job.operation not in (APPLY_OP, FLATTEN_OP):
             return
         s = await db.get(Session, job.session_id)
         if s is not None and isinstance(s.derived_from, dict):
@@ -590,7 +647,9 @@ async def head_of(db, prior_id: str, project: str | None) -> str | None:
     q = q.where(Session.derived_from["step_forge_project"].astext == project) if project else \
         q.where(Session.derived_from["step_forge_project"].astext.is_(None))
     for s in (await db.execute(q.order_by(Session.created_at.desc(), Session.id.desc()))).scalars():
-        job = await apply_job(db, s)
+        if await apply_job(db, s) is None:          # 이월 파생만(일괄 후보를 올린 자식은 머리가 아니다)
+            continue
+        job = await derive_job(db, s)                # 인클루드 덱은 펼침까지 끝나야
         if job is not None and job.status == "succeeded":
             return s.id
     return None
@@ -628,8 +687,7 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     out["children_total"] = (await db.execute(select(func.count()).select_from(kids_q.subquery()))).scalar_one()
     if d is not None:
         out["head_session_id"] = await head_of(db, d.get("session_id"), d.get("step_forge_project"))
-        job = await apply_job(db, s)
-        out["job"] = job_view(job)
+        out["job"] = job_view(await derive_job(db, s))
     else:
         out["head_session_id"] = None
         out["job"] = None
@@ -643,15 +701,15 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
             key = kd.get("step_forge_project")
             if key not in heads:
                 heads[key] = await head_of(db, s.id, key)
-            rows.append(_child_row(k, await apply_job(db, k), heads[key]))
+            rows.append(_child_row(k, await derive_job(db, k), heads[key]))
         end = start + len(rows)
         out["children"] = {"items": rows, "total": out["children_total"],
                            "next_cursor": _encode_cursor(end) if end < out["children_total"] else None}
         return out
-    if d is None or out["job"] is None:              # 파생이 아니거나 적용 잡 없는 파생(일괄 후보를 올린 자식 세션)
+    job = await apply_job(db, s) if d is not None else None
+    if job is None:                                  # 파생이 아니거나 적용 잡 없는 파생(일괄 후보를 올린 자식 세션)
         out["summary"] = None
         return out
-    job = await apply_job(db, s)
     report = await _session_json(db, s, (job.args or {}).get("report") if job else None)
     if view == "refusals":
         out["refusals"] = refusal_page(report, cursor)

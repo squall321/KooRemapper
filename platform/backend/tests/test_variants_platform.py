@@ -186,10 +186,10 @@ async def test_promote_builds_one_child_session_per_fingerprint(db):
         # auto_changes 에 한 줄 — 입력 덱 하나 · 계보 칸
         items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == got["session_id"]]
         assert items[0]["ready"] == {"deck_ready": True, "final": True} and items[0]["lineage"]["plan_key"] == FP
-        # 거절 — variant 가 아닌 파일 · 인클루드가 남은 후보 · 남의 세션
+        # 거절 — variant 가 아닌 파일 · 기준 세션에 없는 인클루드를 가리키는 후보 · 남의 세션
         assert (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs['out.k'].id}/promote")).status_code == 404
         inc = await _call(u, "POST", f"/sessions/{base.id}/variants/{fs['variants/a1b2c3d4e5f6/inc.k'].id}/promote")
-        assert inc.status_code == 422 and inc.json()["data"]["error"] == "include_flatten_pending"
+        assert inc.status_code == 409 and inc.json()["data"]["includes"] == [{"relpath": "x.k", "why": "missing"}], inc.text
         assert (await _call(other, "POST", f"/sessions/{base.id}/variants/{fs[vname].id}/promote")).status_code == 404
     finally:
         await _drop([u, other])
@@ -226,3 +226,38 @@ async def test_candidates_come_from_the_upload_meta_in_pages_of_twenty(db):
         assert (await _call(u, "GET", f"/sessions/{s.id}/files/{fs['b.k'].id}/variant-candidates", params={"cursor": "x"})).status_code == 400
     finally:
         await _drop([u, other])
+
+
+async def test_an_include_candidate_is_flattened_into_the_child_input_deck(db):
+    """인클루드가 남은 후보(묶음 B 와 같은 펼치기) — 후보 덱과 기준 세션의 인클루드는 carryover, 펼침 잡이 끝나면 펼친 덱이 자식의 입력 덱이다.
+    펼치기만 strip 을 받는 바이너리(RD 갈래)에서만 끝까지 잰다 — 옛 바이너리면 펼침 잡이 실패하고 입력 덱이 서지 않는다."""
+    from test_derive_carryover import _flatten_supported
+    from app.modules.sessions import derive as D
+    from app.worker.runner_loop import _execute
+    u = await _user(db)
+    try:
+        cand = b"*KEYWORD\n*NODE\n       1       0.0       0.0       0.0\n*INCLUDE\ninc/a.k\n*END\n"
+        inc = b"*KEYWORD\n*NODE\n       2       1.0       0.0       0.0\n*END\n"
+        base = await _session(db, u, [("base.k", DECK, "input", None), ("inc/a.k", inc, "input", None),
+                                      (f"variants/a1b2c3d4e5f6/{FP}.k", cand, "variant", {"includes": ["inc/a.k"]})])
+        fid = (await _files(base.id))[f"variants/a1b2c3d4e5f6/{FP}.k"].id
+        r = await _call(u, "POST", f"/sessions/{base.id}/variants/{fid}/promote")
+        assert r.status_code == 201, r.text
+        sid = r.json()["data"]["session_id"]
+        cf = await _files(sid)
+        assert {k: f.kind for k, f in cf.items()} == {f"{FP}.k": "carryover", "inc/a.k": "carryover"}
+        async with SessionLocal() as db2:
+            fj = await D.flatten_job(db2, await db2.get(Session, sid))
+            assert fj.args == {"model": f"{FP}.k", "output": f"{FP}_flat.k", "keywords": [], "flatten_includes": True}
+        lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+        assert lin["job"]["state"] == "queued" and lin["summary"] is None and lin["head_session_id"] is None
+        await _execute(fj.id)
+        cf = await _files(sid)
+        if not _flatten_supported():
+            assert "input" not in {f.kind for f in cf.values()}
+            pytest.skip("펼치기만 strip 이 없는 바이너리 — 실패 갈래까지만 쟀다")
+        assert cf[f"{FP}_flat.k"].kind == "input" and cf[f"{FP}.k"].kind == "carryover"
+        flat = storage.abs_path(cf[f"{FP}_flat.k"].rel_path).read_bytes()
+        assert b"*INCLUDE" not in flat and b"       2       1.0" in flat
+    finally:
+        await _drop([u])

@@ -666,7 +666,8 @@ async def derive_session_from_carryover(
     그 세션을 돌려준다(created false — 실패한 파생도 그대로, 다시 지으려면 그 세션을 지운다).
 
     한도 — 앞 세션 주인 · 게이트웨이 서비스 계정만. 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large). 앞 세션에 계획의 덱이 없으면
-    deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch, 인클루드 덱은 펼치는 수단이 서기 전 include_flatten_pending."""
+    deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch. 인클루드 덱은 닫힘째 적용한 뒤 펼침 잡(strip flatten_includes)이 한 파일로
+    펼쳐 그 덱이 입력 덱이 된다(job 이 펼침 잡을 가리킨다 · 펼칠 수 없으면 failed)."""
     body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
     for k, v in (("linked_cad", linked_cad), ("dev_rev", dev_rev), ("name", name), ("rebind", rebind), ("rebind_tol", rebind_tol),
                  ("shared_nodes", shared_nodes)):
@@ -738,7 +739,8 @@ async def promote_variant(
 
     돌려주는 것 — session_id · created · fingerprint. 같은 값 지문을 다시 올리면 처음 자식 세션(created false).
 
-    한도 — 기준 세션 주인만. variant 가 아닌 파일은 404, 인클루드가 남은 후보 덱은 include_flatten_pending."""
+    한도 — 기준 세션 주인만. variant 가 아닌 파일은 404. 인클루드가 남은 후보 덱은 기준 세션의 그 인클루드를 함께 두고 펼침 잡이 끝나면
+    펼친 덱이 입력 덱이다(없는 인클루드는 include_not_found)."""
     body = {"name": name} if name else {}
     return await _post(ctx, f"/sessions/{_seg(session_id)}/variants/{_seg(file_id)}/promote", body)
 
@@ -772,7 +774,8 @@ SessionLineageOut = _shape("SessionLineageOut", {
     "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다.",
     "children_total": "이 세션에서 지은 파생 세션 수(볼 수 있는 것).",
     "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없으면 null.",
-    "job": "파생 세션의 적용 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 파생이 아니면 null.",
+    "job": "파생 세션의 지금 걸음 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 적용 잡, 인클루드 덱이면 적용 뒤 "
+           "펼침 잡(펼침까지 끝나야 done) · 파생이 아니면 null.",
     "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
                "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
                "shared_nodes, rebind_tol} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio}, truncated, next_cursor} — "

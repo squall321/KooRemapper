@@ -309,18 +309,119 @@ async def test_a_plan_with_review_rows_makes_a_draft_and_auto_changes_says_not_f
         await _drop([u])
 
 
-async def test_an_include_deck_waits_for_the_flatten_step(db):
+def _flatten_supported() -> bool:
+    """이 바이너리가 「펼치기만」 strip(keywords 없이 flatten_includes: true — RD 갈래)을 받나 — 작은 덱 하나로 재어 본다."""
+    import subprocess
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="flatprobe_"))
+    try:
+        (d / "m.k").write_text("*KEYWORD\n*INCLUDE\ni.k\n*END\n")
+        (d / "i.k").write_text("*KEYWORD\n*NODE\n       1       0.0       0.0       0.0\n*END\n")
+        (d / "c.yaml").write_text("model: m.k\noutput: o.k\nkeywords: []\nflatten_includes: true\n")
+        r = subprocess.run([str(settings.kooremapper_bin), "strip", "c.yaml"], cwd=d, capture_output=True, timeout=60)
+        return r.returncode == 0 and (d / "o.k").is_file() and b"*INCLUDE" not in (d / "o.k").read_bytes()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _include_case(tmp: Path) -> Path:
+    """이월 예제를 인클루드 덱으로(keep 파트 PID 8 을 inc/part8.k 로 빼고 판 2 계획 — 회귀 test_apply_carryover_plan_v2 의 꼴 그대로)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("acp_v2", EX.parents[1] / "tools" / "regress" / "test_apply_carryover_plan_v2.py")
+    R = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(R)
+    d = tmp / "inc_case"
+    shutil.copytree(EX, d)
+    R.split_include(str(d), "inc/part8.k", 8, move_defs=True)
+    R.to_v2(str(d), include_files=["inc/part8.k"])
+    return d
+
+
+async def _include_derive(db, u, d: Path):
+    prior = await _prior(db, u, files=[("deck.k", (d / "deck.k").read_bytes()), ("inc/part8.k", (d / "inc" / "part8.k").read_bytes())])
+    files = _bundle(plan=(d / "plan.json").read_bytes(), files=[(n, (d / n).read_bytes()) for n in COMPANIONS])
+    r = await _derive(u, prior.id, files=files)
+    assert r.status_code == 201, r.text
+    got = r.json()["data"]
+    await _run_job(got["job_id"])                       # 적용 — 산출 덱은 *INCLUDE 줄 그대로 → 펼침 잡이 걸린다
+    async with SessionLocal() as db2:
+        s = await db2.get(Session, got["session_id"])
+        fj = await D.flatten_job(db2, s)
+        assert fj is not None and fj.status == "queued", "적용 뒤 펼침 잡이 걸려야 한다"
+        assert fj.args == {"model": f"deck_{got['plan_key']}.k", "output": f"deck_{got['plan_key']}_flat.k", "keywords": [],
+                           "flatten_includes": True}, fj.args
+    lin = (await _call(u, "GET", f"/sessions/{got['session_id']}/lineage")).json()["data"]
+    assert lin["job"]["id"] == fj.id and lin["job"]["state"] == "queued" and lin["head_session_id"] is None
+    return prior, got, fj
+
+
+async def test_an_include_deck_is_applied_then_flattened_into_one_input_deck(db, tmp_path):
+    """묶음 B (나) — 인클루드 덱은 닫힘째 복사해 적용하고(산출은 *INCLUDE 줄 그대로) 펼침 잡이 한 파일로 펼치면 그 덱이 입력 덱이다. 원래 닫힘 ·
+    *INCLUDE 가 남은 적용 산출은 carryover(결정 6). 펼치기만 strip 을 받는 바이너리(RD 갈래)에서만 끝까지 잰다."""
+    if not _flatten_supported():
+        pytest.skip("이 바이너리는 펼치기만 strip(keywords 없이 flatten_includes)을 받지 않는다 — RD 갈래 바이너리로 돌린다")
+    u = await _user(db)
+    try:
+        d = _include_case(tmp_path)
+        prior, got, fj = await _include_derive(db, u, d)
+        await _run_job(fj.id)
+        pk = got["plan_key"]
+        async with SessionLocal() as db2:
+            job = await db2.get(Job, fj.id)
+            assert job.status == "succeeded", job.error_summary
+            fs = await _files(db2, got["session_id"])
+            assert {k: f.kind for k, f in fs.items() if f.kind == "input"} == {f"deck_{pk}_flat.k": "input"}
+            assert (fs["deck.k"].kind, fs["inc/part8.k"].kind, fs[f"deck_{pk}.k"].kind) == ("carryover", "carryover", "carryover")
+            flat = storage.abs_path(fs[f"deck_{pk}_flat.k"].rel_path).read_bytes()
+            assert b"*INCLUDE" not in flat and b"*KEYWORD" in flat
+            items = [i for i in (await auto.changes(db2, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == got["session_id"]]
+            assert items[0]["ready"]["deck_ready"] is True and [x["name"] for x in items[0]["inputs"]] == [f"deck_{pk}_flat.k"]
+        lin = (await _call(u, "GET", f"/sessions/{got['session_id']}/lineage")).json()["data"]
+        assert lin["job"]["state"] == "done" and lin["head_session_id"] == got["session_id"] and lin["summary"]["ok"] is True
+        # 같은 열쇠 — 그 세션(펼친 뒤에도)
+        again = await _derive(u, prior.id, files=_bundle(plan=(d / "plan.json").read_bytes(), files=[(n, (d / n).read_bytes()) for n in COMPANIONS]))
+        assert again.status_code == 200 and again.json()["data"]["session_id"] == got["session_id"] and again.json()["data"]["job_state"] == "done"
+    finally:
+        await _drop([u])
+
+
+async def test_a_flatten_that_cannot_run_fails_the_derive_without_an_input_deck(db, tmp_path):
+    """펼칠 수 없는 닫힘(여기서는 파생 세션의 인클루드 파일이 사라짐)이면 펼침 잡이 rc 1 · 산출 없음 → 파생은 failed 이고 입력 덱이 서지 않으며 머리가
+    아니다. 바이너리와 상관없이 잰다(펼치기만을 모르는 옛 바이너리도 rc 1)."""
+    u = await _user(db)
+    try:
+        d = _include_case(tmp_path)
+        _prior_s, got, fj = await _include_derive(db, u, d)
+        async with SessionLocal() as db2:
+            fs = await _files(db2, got["session_id"])
+            storage.abs_path(fs["inc/part8.k"].rel_path).unlink()
+        await _run_job(fj.id)
+        async with SessionLocal() as db2:
+            job = await db2.get(Job, fj.id)
+            assert job.status == "failed" and job.exit_code == 1, (job.status, job.exit_code)
+            fs = await _files(db2, got["session_id"])
+            assert "input" not in {f.kind for f in fs.values()} and f"deck_{got['plan_key']}_flat.k" not in fs
+        lin = (await _call(u, "GET", f"/sessions/{got['session_id']}/lineage")).json()["data"]
+        assert lin["job"]["id"] == fj.id and lin["job"]["state"] == "failed" and lin["job"]["detail"], lin["job"]
+        assert lin["head_session_id"] is None
+    finally:
+        await _drop([u])
+
+
+async def test_include_sha_mismatch_is_still_refused_before_anything_is_built(db):
     u = await _user(db)
     try:
         deck = (EX / "deck.k").read_bytes()
         prior = await _prior(db, u, files=[("deck.k", deck), ("inc/a.k", b"*KEYWORD\n*END\n")])
         plan = json.loads((EX / "plan.json").read_bytes())
-        plan["deck"]["includes"] = [{"relpath": "inc/a.k", "sha256": _sha(b"*KEYWORD\n*END\n")}]
-        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
-        assert r.status_code == 422 and r.json()["data"]["error"] == "include_flatten_pending", r.text
         plan["deck"]["includes"] = [{"relpath": "inc/a.k", "sha256": "0" * 64}]
         r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
         assert r.status_code == 409 and r.json()["data"]["includes"] == [{"relpath": "inc/a.k", "why": "sha256"}], r.text
+        plan["deck"]["includes"] = [{"relpath": "inc/missing.k", "sha256": "0" * 64}]
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 409 and r.json()["data"]["includes"] == [{"relpath": "inc/missing.k", "why": "missing"}], r.text
     finally:
         await _drop([u])
 

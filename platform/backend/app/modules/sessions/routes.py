@@ -287,7 +287,8 @@ async def derive_session(
 
     multipart 한 요청 — plan.json 과 동반 파일. 묶음은 새 세션의 `carryover/<plan_key>/`(종류 carryover — 입력 덱으로 세지 않는다)에 흘려
     쓰고 계획의 files 표(sha256 · bytes)로 대조한다. 앞 세션 입력 파일에서 계획 deck.sha256 인 덱을 찾아 새 세션에 복사하고(종류 carryover)
-    그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다. 주인 · 보이기 · task_key 는 앞 세션 것,
+    그 세션에서 `apply_carryover_plan` 잡을 건다 — 잡이 성공하면 산출 덱이 입력(input)이 된다(인클루드 덱은 닫힘째 적용한 뒤 펼침 잡이
+    한 파일로 펼쳐 그 덱이 입력이 되고, 원래 닫힘 · 인클루드 줄이 남은 산출은 carryover). 주인 · 보이기 · task_key 는 앞 세션 것,
     dev_rev 는 준 값 또는 앞 세션 것. 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 새로 짓지 않고 그 세션을 돌려준다(created false).
     파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인 · 서비스 계정만.
 

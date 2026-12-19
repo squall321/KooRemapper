@@ -244,7 +244,8 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
   const [showRefusals, setShowRefusals] = useState(false)
   const d = q.data
   const df = d?.derived_from
-  const report = d?.job ? files.find((f) => f.origin_job_id === d.job!.id && f.filename.endsWith('_carryover.json')) : undefined
+  // 적용 보고(apply_carryover_plan 의 산출) — 인클루드 덱이면 job 은 펼침 잡을 가리키므로 잡 id 가 아니라 이름 · 종류로 찾는다
+  const report = df ? files.find((f) => f.kind === 'output' && f.filename.endsWith('_carryover.json')) : undefined
   return (
     <Card>
       <CardHeader className="font-medium text-sm flex items-center gap-2"><GitFork size={14} className="text-primary" aria-hidden /> 개정 따라가기</CardHeader>
