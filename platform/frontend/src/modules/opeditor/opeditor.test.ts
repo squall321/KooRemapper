@@ -1,4 +1,4 @@
-// op 편집기 시험 — 키 표 나무 · 값 꼴 · 모르는 키(바이너리 D12 와 같은 셈) · 고르기 자리 · 카탈로그 예제 65 를 편집기에 불러 오류 0(경고는 표로)
+// op 편집기 시험 — 키 표 나무 · 값 꼴 · 모르는 키(바이너리 D12 와 같은 셈) · 고르기 자리 · 카탈로그 예제 66 을 편집기에 불러 오류 0(경고는 표로)
 import { describe, expect, it } from 'vitest'
 import catalogData from '@opeditor-catalog'
 import type { OperationDetail, OperationKey } from '@/shared/api/types'
@@ -210,7 +210,7 @@ describe('카탈로그 예제를 편집기에 불러(관문)', () => {
       // eslint-disable-next-line no-console
       console.log(`예제 ${OPS.length} · 오류 ${errors.length} · 경고 ${warnings.length}\n${warnings.join('\n')}`)
     } else {
-      expect(OPS.length).toBe(65)
+      expect(OPS.length).toBe(66)                    // 정본 카탈로그의 op 수 — op 을 더하거나 빼면 여기도(12-19 deck_variants 로 66)
       expect(warnings).toEqual(EXPECTED_WARNINGS)
     }
   })
