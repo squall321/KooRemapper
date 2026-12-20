@@ -794,7 +794,7 @@ SessionLineageOut = _shape("SessionLineageOut", {
 })
 
 
-@mcp.tool(annotations=_ADD_IDEM)
+@mcp.tool(annotations=_READ)
 async def session_lineage(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
@@ -814,8 +814,8 @@ async def session_lineage(
     한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
     내 세션과 조직에 공개된 세션을 볼 수 있고, 게이트웨이 서비스 계정은 더해 StepForge 에 묶인 세션을 본다(없거나 볼 수 없으면 404 · 파생 목록도
     같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 볼 수 없는 머리는 null.
-    읽으며 파생의 놓친 걸음을 민다 — 적용이 끝난 인클루드 덱 파생에 펼침 잡이 아직 없으면 그 세션 주인 이름으로 펼침 잡을 하나 건다(다시
-    불러도 하나 · 그 밖에는 바꾸지 않는다)."""
+    읽기 표지지만 부작용이 하나 있다 — 적용이 끝난 인클루드 덱 파생에 펼침 잡이 아직 없으면 그 세션 주인 이름으로 펼침 잡을 하나 건다(놓친
+    걸음을 미는 것 · 멱등 — 다시 불러도 하나 · 그 밖에는 바꾸지 않는다)."""
     q: dict = {"view": view}
     if cursor:
         q["cursor"] = cursor
