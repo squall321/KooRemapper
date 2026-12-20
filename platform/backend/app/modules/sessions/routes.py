@@ -352,7 +352,8 @@ async def session_lineage(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """세션의 계보 — 앞 세션(가까운 것부터 다섯) · 파생 수 · 계보의 머리 · 적용 잡 상태 · 적용 요약 또는 쪽 보기(DF-RL1 · DF-RL7)."""
+    """세션의 계보 — 앞 세션(가까운 것부터 다섯) · 파생 수 · 계보의 머리(볼 수 없으면 null) · 지금 걸음 잡 상태 · 적용 요약 또는 쪽 보기(DF-RL1 ·
+    DF-RL7). 읽으며 놓친 걸음을 민다 — 적용이 끝난 인클루드 덱 파생에 펼침 잡이 없으면 주인 이름으로 하나 건다(사용자 결정 12-20 Q-E — 그대로)."""
     from app.modules.sessions import derive as D
     try:
         return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
@@ -390,8 +391,8 @@ async def promote_variant(
     db: AsyncSession = Depends(get_db),
 ):
     """일괄 후보 덱 하나를 자식 세션으로 올린다 — 주인 · 보이기 · task_key · dev_rev 는 기준 세션 것, 후보 덱이 입력 덱, derived_from 은 기준
-    세션 · 값 지문(plan_key 자리) · 연결 CAD 도 물려받는다. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false).
-    세션 주인만."""
+    세션 · 값 지문(plan_key 자리) · 연결 CAD 도 물려받는다. 같은 덱(같은 값 지문 · 같은 덱 sha256)을 다시 올리면 일괄이 달라도 처음 자식
+    세션(created false — 사용자 결정 12-20 Q-A (나)). 세션 주인만."""
     from app.modules.sessions import derive as D
     from app.modules.sessions import variants as V
     try:

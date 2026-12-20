@@ -547,6 +547,8 @@ _WRITE_VERBS = {"post", "put", "patch", "delete"}
 LOCAL_WRITES = {"save_result_to_path"}
 # 읽기인데 POST 로 보내는 도구 — 본문이 커서(바꾸지 않는다는 것은 그 도구의 백엔드 시험이 잰다)
 READ_BY_POST = {"auto_check"}
+# 쓰기 표지인데 GET 만 보내는 도구 — 읽으며 놓친 걸음을 백엔드가 민다(session_lineage 는 펼침 잡 하나 · 사용자 결정 12-20 Q-E)
+WRITE_BY_GET = {"session_lineage"}
 
 
 @pytest.fixture(scope="module")
@@ -626,7 +628,7 @@ def test_the_read_write_marks_match_what_the_tool_sends(tools):
         verbs, ro = _verbs(fn, funcs, frozenset({name})), tools[name]["annotations"]["readOnlyHint"]
         if ro and name not in READ_BY_POST:
             assert not verbs & _WRITE_VERBS, f"{name} 은 읽기 표지인데 {sorted(verbs)} 를 보낸다"
-        elif name not in LOCAL_WRITES:
+        elif name not in LOCAL_WRITES | WRITE_BY_GET:
             assert verbs & _WRITE_VERBS, f"{name} 은 쓰기 표지인데 백엔드에 쓰지 않는다({sorted(verbs)})"
 
 
