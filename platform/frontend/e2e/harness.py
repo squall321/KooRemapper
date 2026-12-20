@@ -152,6 +152,7 @@ class Stack:
         return r.stdout
 
     def _spawn(self, name: str, argv: list[str], env: dict[str, str]) -> subprocess.Popen:
+        env = SecretEnv(env)                         # 이 틀의 env 도 가린다 — 추적은 지금 값을 찍는다(검토 D2 · 부른 쪽이 dict 를 줘도)
         log = open(self.artifacts / f"{name}.log", "wb")
         self._logs.append(log)
         p = subprocess.Popen(argv, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
@@ -162,6 +163,7 @@ class Stack:
     # ── 띄우기 · 내리기 ───────────────────────────────────────────────────
     def _serve(self, name: str, env: dict[str, str]) -> str:
         """임시 API 하나를 빈 포트에 띄우고 health · dist 를 본 뒤 그 주소를 돌려준다."""
+        env = SecretEnv(env)                         # 검토 D2 — extra_api 가 {**env} 로 푼 dict 를 넘겨 호스트 환경 앞머리가 추적에 찍혔다
         port = free_port()
         base = f"http://127.0.0.1:{port}"
         api = self._spawn(name, [str(self.python), "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
@@ -187,7 +189,7 @@ class Stack:
         """같은 시험 DB · 저장소 · dist 로 설정만 바꾼 임시 API 를 하나 더 — 기능 스위치가 다른 화면을 잰다(예 과제 · 개정 KOORM_ONTOLOGY=1).
         한 번 띄운 이름은 다시 쓴다. stop() 이 함께 내린다."""
         if name not in self._extra:
-            self._extra[name] = self._serve(name, {**self.env(self._dist), **overrides})
+            self._extra[name] = self._serve(name, SecretEnv({**self.env(self._dist), **overrides}))
         return self._extra[name]
 
     def start(self, dist: Path) -> None:
