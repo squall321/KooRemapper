@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 
 namespace KooRemapper {
 namespace rebind {
@@ -282,16 +283,31 @@ double longest(const std::vector<Vector3D>& p) {
         for (size_t b = a + 1; b < p.size(); ++b) L = std::max(L, (p[a] - p[b]).magnitude());
     return L;
 }
+// 좌표 절댓값의 최댓값 — 덱 반올림의 크기(사용자 결정 12-20 RB-Q1)
+double absMax(const std::vector<Vector3D>& p) {
+    double X = 0;
+    for (const auto& q : p) X = std::max({X, std::fabs(q.x), std::fabs(q.y), std::fabs(q.z)});
+    return X;
+}
 }  // namespace
+
+double deckTolerance(double L, double X) { return std::max(kCornerNoise * L, kDeckRound * (X + L)); }
 
 Ratio solidRatio(const Solid& before, const Solid& after, double& minRatio) {
     const auto vb = cornerVolumes(before), va = cornerVolumes(after);
     if (vb.empty() || vb.size() != va.size()) return Ratio::Unchecked;
     double big = 0;
     for (double v : vb) big = std::max(big, std::fabs(v));
-    // 처음부터 납작(사용자 결정 12-19 VA 물음 6) — 가장 큰 |앞 모서리 부피| 가 L³ × kCornerNoise 안(두께 0 CZM · 비스듬히 돌린 납작 요소의 반올림 잡음)
+    // 처음부터 납작(사용자 결정 12-19 VA 물음 6 · 12-20 RB-Q1 덱 반올림) — 가장 큰 |앞 모서리 부피| 가 L² × deckTolerance 안(두께 0 CZM · 기운 평면에 누운
+    //   납작 층의 반올림 잡음 — 16 칸 덱의 유효 숫자 열 · 8 자리 덱까지)
     const double L = longest(before.c);
-    if (big <= kCornerNoise * L * L * L) return Ratio::Flat;
+    const double flatTol = L * L * deckTolerance(L, absMax(before.c));
+    if (big <= flatTol) {
+        // 뒤에 크게 뒤집혔나(사용자 결정 12-20 RB-Q2) — 어느 뒤 모서리 부피가 음수이고 그 크기가 납작 잣대를 넘으면 거절 갈래(두께 0 CZM 을 뚫고 지나간 옮김)
+        for (double v : va)
+            if (v < 0 && -v > flatTol) return Ratio::FlatInverted;
+        return Ratio::Flat;
+    }
     // 잡음 모서리(사용자 결정 12-19) — 앞 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 kCornerNoise 배 안이면 건넌다(겹친 두 꼭짓점의 −2.78e-17
     //   같은 부피는 평행 이동만으로도 부호가 바뀐다)
     bool any = false;
@@ -317,17 +333,22 @@ Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D
         ca[k] = corner(after, k);
         big = std::max(big, cb[k].magnitude());
     }
-    // 처음부터 납작(VA 물음 6) — 가장 큰 |앞 c_k| 가 L² × kCornerNoise 안(세 점 한 줄 · 넓이 0)
+    // 처음부터 납작(VA 물음 6 · 12-20 RB-Q1 덱 반올림) — 가장 큰 |앞 c_k| 가 L × deckTolerance 안(세 점 한 줄 · 넓이 0)
     const double L = longest(before);
-    if (big <= kCornerNoise * L * L) return Ratio::Flat;
-    // 강체 셸(VA 검토 결정 Q-b) — 꼭짓점 사이 거리가 모두 1e-9 × L 안으로 같고 넓이 법선이 같은 쪽이면 몫 1
+    if (big <= L * deckTolerance(L, absMax(before))) return Ratio::Flat;
+    // 강체 셸(VA 검토 결정 Q-b · 12-20 RB-2 덱 반올림) — 꼭짓점 사이 거리가 모두 앞 · 뒤 좌표로 잰 deckTolerance 안으로 같고 넓이 법선이 같은 쪽이면 몫 1
+    //   (follow 는 되읽은 덱의 자리로 잰다 — 1e-9 × L 은 먼 자리의 반올림에 빗나갔다)
+    const double rigidTol = deckTolerance(L, std::max(absMax(before), absMax(after)));
     bool rigid = true;
     for (size_t a = 0; a < m && rigid; ++a)
         for (size_t b = a + 1; b < m && rigid; ++b)
-            rigid = std::fabs((after[a] - after[b]).magnitude() - (before[a] - before[b]).magnitude()) <= 1e-9 * L;
+            rigid = std::fabs((after[a] - after[b]).magnitude() - (before[a] - before[b]).magnitude()) <= rigidTol;
     if (rigid) {
+        // 넓이도 같아야 강체(사용자 결정 12-20 RB-F1) — 넓이 법선 크기 차 ≤ L × 같은 잣대. 거리만 보면 가는 셸(높이 h ≲ √(2 tol L))의 납작해짐이 반올림 잣대 안에
+        //   들어 몫 1 로 지나갔다(자리 18 · h 2e-5 · 0.9 h 누름이 rc 0) — 그 셸은 꼭짓점 셈으로 간다
         auto areaNormal = [m](const std::vector<Vector3D>& p) { return m == 4 ? (p[2] - p[0]).cross(p[3] - p[1]) : (p[1] - p[0]).cross(p[2] - p[0]); };
-        if (areaNormal(before).dot(areaNormal(after)) > 0) {
+        const Vector3D nb = areaNormal(before), na = areaNormal(after);
+        if (nb.dot(na) > 0 && std::fabs(na.magnitude() - nb.magnitude()) <= L * rigidTol) {
             ratio = 1.0;
             return Ratio::Measured;
         }
@@ -382,6 +403,45 @@ Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, 
         };
     };
     return elementMinRatio(eb, at(before), at(after), ratio);
+}
+
+bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAfter, const std::function<bool(int)>& moved, double& t) {
+    std::vector<int> cn, mn;
+    const std::vector<std::pair<int, int>>* E = nullptr;
+    if (const auto* all = before.allNodesOf(e.id)) {
+        if (all->size() == 10 && e.type == ElementType::TET10) {
+            E = &topo::edgesOf(ElementType::TET4);
+            cn.assign(all->begin(), all->begin() + 4);
+            mn.assign(all->begin() + 4, all->end());
+        } else if (all->size() == 20 && (e.type == ElementType::HEX20 || e.type == ElementType::HEX8)) {
+            E = &topo::edgesOf(ElementType::HEX8);
+            cn.assign(all->begin(), all->begin() + 8);
+            mn.assign(all->begin() + 8, all->end());
+        }
+    } else if (e.type == ElementType::QUAD4 && !before.thickShellIds.count(e.id)) {
+        auto it = before.shellMidNodes.find(e.id);
+        std::set<int> u(e.nodeIds.begin(), e.nodeIds.begin() + 4);
+        if (it != before.shellMidNodes.end() && u.size() == 4) {
+            E = &topo::edgesOf(ElementType::QUAD4);
+            cn.assign(e.nodeIds.begin(), e.nodeIds.begin() + 4);
+            mn.assign(it->second.begin(), it->second.end());
+        }
+    }
+    for (size_t k = 0; E && k < E->size() && k < mn.size(); ++k) {
+        const int na = cn[static_cast<size_t>((*E)[k].first)], nb = cn[static_cast<size_t>((*E)[k].second)], m = mn[k];
+        if (m <= 0 || na <= 0 || nb <= 0 || (!moved(na) && !moved(nb))) continue;
+        Vector3D pa, pb, pm;
+        if (!posAfter(na, pa) || !posAfter(nb, pb) || !posAfter(m, pm)) continue;
+        const Vector3D ab = pb - pa;
+        const double l2 = ab.dot(ab);
+        if (!(l2 > 0)) continue;
+        const double tk = (pm - pa).dot(ab) / l2;
+        if (!(tk >= 0.25 && tk <= 0.75)) {
+            t = tk;
+            return true;
+        }
+    }
+    return false;
 }
 
 void BoxGrid::build(const std::vector<std::pair<Vector3D, Vector3D>>& boxes, double cell) {

@@ -1228,22 +1228,55 @@ def main(binary):
             rep = load_rep(d)
             return dn_, rc, out, rep, rep["shared"][0] if rep["shared"] else {}
 
+        # 처음부터 납작한 솔리드가 뒤에 크게 뒤집히면 거절(사용자 결정 12-20 RB-Q2 — 어느 뒤 모서리 부피가 음수이고 그 크기가 납작 잣대 L² × max(1e-9 L,
+        #   1e-7 (|X|max + L)) 를 넘는다) — 같은 납작 요소를 두 차례(아랫면 먼저 · 윗면 먼저)로 적으면 s3 의 +2 x 가 한쪽은 열고 한쪽은 뚫는다
+        def flat_tol(ps):
+            L = max(math.dist(a, b) for a in ps for b in ps)
+            X = max(abs(c) for q in ps for c in q)
+            return L * L * max(1e-9 * L, 1e-7 * (X + L))
+
+        def opens(dn_, order):   # s3 +2 x 뒤 모서리 부피가 납작 잣대 밖으로 음수인 것이 없나
+            ps = [dn_[n] for n in order]
+            after = [(q[0] + 2.0, q[1], q[2]) if n == s3 else q for n, q in zip(order, ps)]
+            return min(corner_vols(after)) >= -flat_tol(ps)
+
+        def flat_pair(tag, label, nodes, order, big_ok):
+            got = []
+            for k, o in enumerate((order, order[4:] + order[:4])):
+                el = "%8d%8d" % (9611, 9) + "".join("%8d" % n for n in o)
+                dn_, rc, out, rep, sh = flat_case("flat_%s_%d" % (tag, k), nodes, [el], [])
+                big, L = corner_max([dn_[n] for n in o])
+                got.append((opens(dn_, o), rc, rep, sh, big, L, dn_))
+            op_ = [g for g in got if g[0]]
+            iv = [g for g in got if not g[0]]
+            check("%s-a %s — 윗 · 아랫면 차례 둘 가운데 s3 의 +2 x 가 여는 쪽은 처음부터 납작(rc 0 · flat 1 · 뒤집힘 0)" % (tag, label),
+                  len(op_) == 1 and big_ok(op_[0][4], op_[0][5]) and op_[0][1] == 0 and op_[0][3].get("flat") == 1 and op_[0][3].get("inverted") == 0,
+                  [(g[0], g[1], g[4], g[3]) for g in got])
+            check("%s-b %s — 뚫는 쪽은 처음부터 납작한 요소의 큰 뒤집힘(RB-Q2) — quality_neighbour · 뒤집힘 1 · flat 0" % (tag, label),
+                  len(iv) == 1 and iv[0][1] == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in iv[0][2]["problems"]] and
+                  iv[0][3].get("inverted") == 1 and iv[0][3].get("flat") == 0, [(g[0], g[1], g[3]) for g in got])
+
         sq_pts = [(x0, y0 + 1.0, z0), (x0, y0 + 1.0, z0 + 1.0), (x0, y0, z0 + 1.0)]   # s3 와 한 평면(x = x0)의 정사각
         czm_nodes = ["%8d%16.9e%16.9e%16.9e" % (9601 + k, *pt) for k, pt in enumerate(sq_pts + [dn[s3]] + sq_pts)]
-        czm = "%8d%8d" % (9611, 9) + "".join("%8d" % n for n in (s3, 9601, 9602, 9603, 9604, 9605, 9606, 9607))   # 윗면 = 아랫면 자리(두께 0)
-        dn_, rc, out, rep, sh = flat_case("flat_czm", czm_nodes, [czm], [])
-        big, L = corner_max([dn_[n] for n in (s3, 9601, 9602, 9603, 9604, 9605, 9606, 9607)])
-        check("E-22 두께 0 육면체(CZM) 이웃 — 처음부터 납작 · rc 0 · flat 1 · unchecked 0",
-              big == 0 and rc == 0 and sh.get("flat") == 1 and sh.get("unchecked") == 0 and sh.get("neighbours") == 1, (big, rep["problems"], rep["shared"]))
-        u_, v_ = (1 / 3, 2 / 3, 2 / 3), (2 / 3, 1 / 3, -2 / 3)   # 기운 평면(정규직교)
-        P_ = lambda a, b: tuple(dn[s3][k] + a * u_[k] + b * v_[k] for k in range(3))
-        tilt_pts = [P_(1, 0), P_(1, 1), P_(0, 1), P_(0.3, 0.4), P_(1.3, 0.4), P_(1.3, 1.4), P_(0.3, 1.4)]
-        tilt_nodes = ["%8d%16.9e%16.9e%16.9e" % (9621 + k, *pt) for k, pt in enumerate(tilt_pts)]
-        tilt = "%8d%8d" % (9631, 9) + "".join("%8d" % n for n in [s3] + list(range(9621, 9628)))
-        dn_, rc, out, rep, sh = flat_case("flat_tilt", tilt_nodes, [tilt], [])
-        big, L = corner_max([dn_[n] for n in [s3] + list(range(9621, 9628))])
-        check("E-23 기운 평면에 누운 납작 육면체 이웃(부피는 반올림 잡음 %.1e ≤ 1e-9 L³) — rc 0 · flat 1" % big,
-              0 < big <= 1e-9 * L ** 3 and rc == 0 and sh.get("flat") == 1 and sh.get("unchecked") == 0, (big, L, rep["problems"], rep["shared"]))
+        flat_pair("E-22", "두께 0 육면체(CZM) 이웃", czm_nodes, [s3, 9601, 9602, 9603, 9604, 9605, 9606, 9607], lambda big, L: big == 0)
+        # 기운 평면에 누운 납작 육면체(윗면 = 아랫면을 평면 안에서 민 것 — 부피는 반올림 잡음) — s3 의 +2 x 가 평면 안이면(평면이 x 축을 품는다) 처음부터
+        #   납작(flat 1 · rc 0), 평면 밖이면 모서리마다 부호가 갈려 어느 차례로 적어도 뒤집힌다(RB-Q2 · 거절)
+        def tilt_case(tag, u_, v_):
+            P_ = lambda a, b: tuple(dn[s3][k] + a * u_[k] + b * v_[k] for k in range(3))
+            pts = [P_(1, 0), P_(1, 1), P_(0, 1), P_(0.3, 0.4), P_(1.3, 0.4), P_(1.3, 1.4), P_(0.3, 1.4)]
+            nodes = ["%8d%16.9e%16.9e%16.9e" % (9621 + k, *pt) for k, pt in enumerate(pts)]
+            el = "%8d%8d" % (9631, 9) + "".join("%8d" % n for n in [s3] + list(range(9621, 9628)))
+            dn_, rc, out, rep, sh = flat_case(tag, nodes, [el], [])
+            big, L = corner_max([dn_[n] for n in [s3] + list(range(9621, 9628))])
+            return rc, rep, sh, big, flat_tol([dn_[n] for n in [s3] + list(range(9621, 9628))])
+
+        rc, rep, sh, big, tolf = tilt_case("flat_tilt_in", (1.0, 0.0, 0.0), (0.0, math.sin(0.6457718232379019), math.cos(0.6457718232379019)))
+        check("E-23-a 기운 평면(x 축을 품음)에 누운 납작 육면체 — 반올림 잡음 %.1e ≤ 납작 잣대 %.1e · s3 의 +2 x 는 평면 안 → rc 0 · flat 1" % (big, tolf),
+              0 < big <= tolf and rc == 0 and sh.get("flat") == 1 and sh.get("inverted") == 0, (big, tolf, rep["problems"], rep["shared"]))
+        rc, rep, sh, big, tolf = tilt_case("flat_tilt_out", (1 / 3, 2 / 3, 2 / 3), (2 / 3, 1 / 3, -2 / 3))
+        check("E-23-b 평면 밖으로 끌린 납작 육면체 — 처음부터 납작한 요소의 큰 뒤집힘(RB-Q2) · quality_neighbour · 뒤집힘 1",
+              0 < big <= tolf and rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("inverted") == 1,
+              (big, tolf, rep["problems"], rep["shared"]))
         col_pts = [tuple(dn[s3][k] + t_ * (0.3, 0.5, 0.7)[k] for k in range(3)) for t_ in (1.7, 3.4)]   # s3 와 한 줄(기운 방향 — 외적은 반올림 잡음)
         col_nodes = ["%8d%16.9e%16.9e%16.9e" % (9641 + k, *pt) for k, pt in enumerate(col_pts)]
         col = "%8d%8d%8d%8d%8d%8d" % (9651, 10, s3, 9641, 9642, 9642)
@@ -1284,6 +1317,161 @@ def main(binary):
                 check("E-26 강체로 120° 돈 셸 이웃 — 법선이 뒤집혀 꼭짓점 셈(−0.5) · 뒤집힘 · quality_neighbour",
                       rc == 1 and ("quality_neighbour", 3) in [(p_["kind"], p_["pid"]) for p_ in rep["problems"]] and sh.get("inverted") == 1 and
                       sh.get("min_ratio") is not None and abs(sh["min_ratio"] + 0.5) < 1e-6, (rep["problems"], rep["shared"]))
+
+        # 덱 반올림 잣대(사용자 결정 12-20 RB-Q1 · RB-2) — 덱 전체(조각 포함)를 원점에서 먼 자리로 옮겨도 판정이 같다. 16 칸 글(유효 숫자 열)의 반올림이
+        #   1e-9 L³ · 1e-9 L 잣대를 넘던 것 — 이제 잣대는 L² × max(1e-9 L, 1e-7 (|X|max + L)) · 강체 거리 차 max(1e-9 L, 1e-7 (|X|max + L))
+        def shifted_stage(name, off):
+            d = stage(name)
+            for f in ("deck.k", "fragment_4.k", "fragment_5.k", "fragment_6.k"):
+                path = os.path.join(d, f)
+                L_ = open(path, encoding="utf-8").read().split("\n")
+                kw_ = None
+                for i_, l in enumerate(L_):
+                    if l.startswith("*"):
+                        kw_ = l.strip().split()[0].upper()
+                        continue
+                    if kw_ == "*NODE" and l.strip() and not l.startswith("$"):
+                        q = (float(l[8:24]) + off[0], float(l[24:40]) + off[1], float(l[40:56]) + off[2])
+                        L_[i_] = "%8d%16.9e%16.9e%16.9e" % (int(l[:8]), *q) + l[56:]
+                open(path, "w", encoding="utf-8").write("\n".join(L_))
+            reseal(d, ("fragment_4.k", "fragment_5.k", "fragment_6.k"))
+            return d
+
+        def add_cards(d, nodes, solids, shells, parts_, plan_fn=None):
+            path = os.path.join(d, "deck.k")
+            L_ = open(path, encoding="utf-8").read().split("\n")
+            out_, first = [], True
+            for l in L_:
+                u = l.strip().upper()
+                if u.startswith("*SECTION_SOLID_TITLE") and first:
+                    out_ += parts_
+                    first = False
+                out_.append(l)
+                if u == "*NODE":
+                    out_ += nodes
+                if u == "*ELEMENT_SOLID":
+                    out_ += solids
+                if u == "*ELEMENT_SHELL":
+                    out_ += shells
+            open(path, "w", encoding="utf-8").write("\n".join(out_))
+            if plan_fn:
+                plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+                plan_fn([r_ for r_ in plan["parts"] if r_["pid"] == 3][0])
+                json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            reseal(d, ("fragment_4.k", "fragment_5.k", "fragment_6.k"))
+
+        far_res = {}
+        for off in (0.0, 300.0):
+            for k_ in range(6):
+                phi = 0.3 + 0.47 * k_
+                d = shifted_stage("far_flat_%d_%d" % (off, k_), (off, off, off))
+                dno, deo, _b, _r = read_k(os.path.join(d, "deck.k"))
+                s3o = max(sorted({n for _e, (p_, ns, sh) in deo.items() if p_ == 3 for n in ns}), key=lambda n: (dno[n][0], -n))
+                u_, v_ = (1.0, 0.0, 0.0), (0.0, math.cos(phi), math.sin(phi))   # x 축을 품은 평면 — s3 의 +2 x 는 평면 안
+                P_ = lambda a, b: tuple(dno[s3o][q] + a * u_[q] + b * v_[q] for q in range(3))
+                pts = [P_(1, 0), P_(1, 1), P_(0, 1), P_(0.3, 0.4), P_(1.3, 0.4), P_(1.3, 1.4), P_(0.3, 1.4)]
+                add_cards(d, ["%8d%16.9e%16.9e%16.9e" % (9621 + q, *pt) for q, pt in enumerate(pts)],
+                          ["%8d%8d" % (9631, 9) + "".join("%8d" % n for n in [s3o] + list(range(9621, 9628)))], [],
+                          ["*PART", "NEIGHBOUR#9", "%10d%10d%10d" % (9, 5, 5)])
+                rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+                rep = load_rep(d)
+                sh = next((x for x in rep["shared"] if "PID 9" in x["with"]), {})
+                far_res[(off, k_)] = (rc, sh.get("flat"), sh.get("inverted"))
+        check("E-27 자리 300 에 옮긴 덱 — 기운 평면의 납작 육면체 이웃 여섯 방향이 원점과 같이 처음부터 납작(rc 0 · flat 1)",
+              all(far_res[(o, q)] == (0, 1, 0) for o in (0.0, 300.0) for q in range(6)), far_res)
+        rq = [(1.0, 1.0, 1.0), (3.0, 1.0, 1.0), (3.0, 3.0, 1.0), (1.0, 3.0, 1.0), (2.0, 2.0, -1.0)]
+        rig = {}
+        for off in (300.0, 3000.0):
+            for deg in (79, 85, 89):
+                d = stage("far_rigid_%d_%d" % (off, deg))
+                pts = [(x, y + off, z + off) for x, y, z in rq]
+
+                def tet_o(a, b, c, e):
+                    v = dot(sub(pts[b], pts[a]), cross(sub(pts[c], pts[a]), sub(pts[e], pts[a])))
+                    o = [a, b, c, e] if v > 0 else [a, c, b, e]
+                    return "".join("%8d" % (9661 + i) for i in o + [o[3]] * 4)
+                t_ = math.radians(deg)
+                c_, s_ = round(math.cos(t_), 9), round(math.sin(t_), 9)
+
+                def rot_fn(row, c_=c_, s_=s_, deg=deg):
+                    row["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, c_, -s_, 0.0, 0.0, s_, c_, 0.0, 0.0, 0.0, 0.0, 1.0]
+                    row["translation"] = [0.0, 0.0, 0.0]
+                    row["rotation_deg"] = float(deg)
+                add_cards(d, ["%8d%16.9e%16.9e%16.9e" % (9661 + q, *pt) for q, pt in enumerate(pts)],
+                          ["%8d%8d" % (9671, 3) + tet_o(0, 1, 2, 4), "%8d%8d" % (9672, 3) + tet_o(0, 2, 3, 4)],
+                          ["%8d%8d%8d%8d%8d%8d" % (9681, 10, 9661, 9662, 9663, 9664)], ["*PART", "SKIN#10", "%10d%10d%10d" % (10, 4, 4)], rot_fn)
+                rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+                rep = load_rep(d)
+                sh = next((x for x in rep["shared"] if "PID 10" in x["with"]), {})
+                rig[(off, deg)] = (rc, sh.get("min_ratio"))
+        check("E-28 자리 300 · 3000 에서 강체로 79° · 85° · 89° 돈 셸 이웃 — 되읽은 덱 반올림에도 몫 1 · rc 0", all(v == (0, 1) for v in rig.values()), rig)
+        # 2차 이웃의 중간절점(사용자 결정 12-20 RB-Q3 — VA D10 문장 그대로) — 10 절점 사면체 이웃의 꼭짓점 s3 만 −2 x 로 끌면 중간절점이 모서리의 0.82 자리
+        d = stage("follow_tet10")
+        A = dn[s3]
+        B = [tuple(A[q] + dd[q] for q in range(3)) for dd in ((1.0, -0.5, -0.5), (1.0, 0.5, -0.5), (1.0, 0.0, 0.5))]
+        if dot(sub(B[1], B[0]), cross(sub(B[2], B[0]), sub(A, B[0]))) < 0:
+            B[1], B[2] = B[2], B[1]
+        mid_ = lambda p_, q_: tuple((p_[q] + q_[q]) / 2 for q in range(3))
+        P10 = {9701: B[0], 9702: B[1], 9703: B[2], 9711: mid_(B[0], B[1]), 9712: mid_(B[1], B[2]), 9713: mid_(B[2], B[0]),
+               9714: mid_(B[0], A), 9715: mid_(B[1], A), 9716: mid_(B[2], A)}
+        path = os.path.join(d, "deck.k")
+        L_ = open(path, encoding="utf-8").read().split("\n")
+        out_, first = [], True
+        for l in L_:
+            u = l.strip().upper()
+            if u.startswith("*SECTION_SOLID_TITLE") and first:
+                out_ += ["*PART", "TET10#9", "%10d%10d%10d" % (9, 99, 5), "*SECTION_SOLID", "%10d%10d" % (99, 16)]
+                first = False
+            if u.startswith("*END"):
+                out_ += ["*ELEMENT_SOLID", "%8d%8d" % (9801, 9), "".join("%8d" % n for n in [9701, 9702, 9703, s3, 9711, 9712, 9713, 9714, 9715, 9716])]
+            out_.append(l)
+            if u == "*NODE":
+                out_ += ["%8d%16.9e%16.9e%16.9e" % (n, *pt) for n, pt in P10.items()]
+        open(path, "w", encoding="utf-8").write("\n".join(out_))
+        plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))
+        row = [r_ for r_ in plan["parts"] if r_["pid"] == 3][0]
+        row["transform"] = [1.0, 0.0, 0.0, -2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        row["translation"] = [-2.0, 0.0, 0.0]
+        json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        reseal(d)
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        check("E-29 10 절점 사면체 이웃의 꼭짓점만 끌려 중간절점이 모서리의 1/4 ~ 3/4 밖(0.82) — quality_neighbour · 까닭(중간절점 · 첫 요소 9801)",
+              rc == 1 and any(p_["kind"] == "quality_neighbour" and "중간절점" in p_["detail"] and "9801" in p_["detail"] for p_ in rep["problems"]),
+              (rep["problems"], out[-200:]))
+        # 얇지만 납작하지 않은 이웃(두께 2e-5 — 자리 18 의 납작 잣대 3.9e-6 L² 밖)은 잰다 — s3 를 두께의 0.9 만큼 밀면 몫 0.1 로 거절(잣대를 넓히면 납작으로 지나간다)
+        h_ = 2e-5
+        bot = [dn[s3], (x0, y0 + 1.0, z0), (x0, y0 + 1.0, z0 + 1.0), (x0, y0, z0 + 1.0)]
+        top = [(q[0] + h_, q[1], q[2]) for q in bot]
+        ids_b, ids_t = [s3, 9741, 9742, 9743], [9744, 9745, 9746, 9747]
+        if min(corner_vols(bot + top)) < 0:
+            ids_b, ids_t = [ids_b[0], ids_b[3], ids_b[2], ids_b[1]], [ids_t[0], ids_t[3], ids_t[2], ids_t[1]]
+        thin_nodes = ["%8d%16.9e%16.9e%16.9e" % (9741 + q, *pt) for q, pt in enumerate(bot[1:] + top)]
+        d = noise_deck("thin_squash", (0.9 * h_, 0.0, 0.0), thin_nodes, [], ["%8d%8d" % (9751, 9) + "".join("%8d" % n for n in ids_b + ids_t)], [])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        sh = rep["shared"][0] if rep["shared"] else {}
+        check("E-30 두께 2e-5 의 얇은 육면체 이웃을 두께의 0.9 만큼 누름 — 납작이 아니라 잰다 · 몫 0.1 · quality_neighbour",
+              rc == 1 and sh.get("flat") == 0 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.1) < 2e-3, (rep["problems"], rep["shared"]))
+        # 가는 삼각 셸(밑변 2 · 높이 0.01 — 자리 18 의 셸 납작 잣대 4e-6 L 밖 · 누를 때 꼭짓점 거리가 5e-5 바뀌어 강체 잣대 2e-6 밖)
+        hs = 0.01
+        sl_nodes = ["%8d%16.9e%16.9e%16.9e" % (9761 + q, *pt) for q, pt in enumerate(((x0 + hs, y0 - 1.0, z0), (x0 + hs, y0 + 1.0, z0)))]
+        d = noise_deck("thin_sliver", (0.9 * hs, 0.0, 0.0), sl_nodes, [], [], ["%8d%8d%8d%8d%8d%8d" % (9771, 10, s3, 9761, 9762, 9762)])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        sh = rep["shared"][0] if rep["shared"] else {}
+        check("E-31 높이 0.01 의 가는 삼각 셸 이웃을 높이의 0.9 만큼 누름 — 납작이 아니라 잰다 · 몫 0.1 · quality_neighbour",
+              rc == 1 and sh.get("flat") == 0 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.1) < 2e-3, (rep["problems"], rep["shared"]))
+
+        # 넓이도 같아야 강체(사용자 결정 12-20 RB-F1) — 높이 2e-5 의 가는 삼각을 높이의 0.9 만큼 누르면 꼭짓점 거리는 h²/2(2e-10)만 바뀌어 거리 잣대 안이지만
+        #   넓이가 1/10 — 강체가 아니라 꼭짓점 셈(몫 0.1)으로 거절(예전엔 몫 1 · rc 0)
+        sl2 = ["%8d%16.9e%16.9e%16.9e" % (9781 + q, *pt) for q, pt in enumerate(((x0 + h_, y0 - 1.0, z0), (x0 + h_, y0 + 1.0, z0)))]
+        d = noise_deck("thin_sliver_rigid", (0.9 * h_, 0.0, 0.0), sl2, [], [], ["%8d%8d%8d%8d%8d%8d" % (9791, 10, s3, 9781, 9782, 9782)])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        sh = rep["shared"][0] if rep["shared"] else {}
+        check("E-32 높이 2e-5 의 가는 삼각 셸을 0.9 h 누름(꼭짓점 거리는 잣대 안) — 넓이가 1/10 이라 강체 아님 · 몫 0.1 · quality_neighbour",
+              rc == 1 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.1) < 2e-3, (rep["problems"], rep["shared"]))
 
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")

@@ -1022,6 +1022,17 @@ def body(binary, tmp):
         row = ((rep or {}).get("candidates") or [{}])[0]
         res.append((tag, rc, row.get("state"), (row.get("why") or "")[:120]))
     check("R-6 gap 뒤 op · move 가 간격을 바꾸면 끝 자리에서 다시 재어 거절(D4)", all(r[1] == 1 and r[2] == "refused" and "다시 재" in r[3] for r in res), res)
+    # R-6c 다시 재기의 공차는 자리 크기의 1e-9 — 뒤 옮김이 간격을 1e-4 만 바꿔도 거절(검토 12-20 시험 구멍 V5 — 공차를 1e-3 로 넓히면 짓던 것)
+    d = os.path.join(tmp, "r6c")
+    os.makedirs(d)
+    box_deck(os.path.join(d, "deck.k"), [A, B])
+    write_json(d, "variables.json", [gv, {"name": "mb", "param": "move", "target": "pid:2", "direction": [0, 0, 1], "bounds": [0, 2]}])
+    write_json(d, "candidates.json", [{"values": {"g": 0.5, "mb": 1e-4}}])
+    write_cfg(d, bases=())
+    rc, out, rep = run(binary, d)
+    row = ((rep or {}).get("candidates") or [{}])[0]
+    check("R-6c gap 0.5 뒤 move 1e-4 — 끝 자리 간격 0.5001 ≠ 0.5 → 다시 재어 거절(D4 공차는 1e-9 × 크기)",
+          rc == 1 and row.get("state") == "refused" and "다시 재" in (row.get("why") or ""), (rc, row.get("state"), (row.get("why") or "")[:160]))
     # R-7 지목 꼴이 달라도 같은 대상이면 정의째 거절(D5) — section:id:4(PID 4 · 9)와 pid:4 · contact:id:7 과 contact:title:BAT_TO_HOUSING(같은 접촉)
     d = stage(tmp, "r7a")
     write_json(d, "variables.json", [{"name": "ta", "param": "shell_t", "target": "section:id:4", "bounds": [0.5, 1.0]},
@@ -1121,6 +1132,9 @@ def body(binary, tmp):
     row = ((rep or {}).get("candidates") or [{}])[0]
     check("R-12 제 평면에서 거울로 뒤집힌 삼각 셸(코너 거리 그대로) → 거절(법선 · min_ratio −1)", rc == 1 and row.get("state") == "refused" and "법선" in (row.get("why") or ""),
           (rc, row.get("why"), out[-300:]))
+    # 강체(코너 거리 그대로)여도 넓이 법선이 반대쪽이면 몫 1 이 아니라 꼭짓점 셈(−1)을 싣는다(Q-b — 검토 12-20 시험 구멍 V7 「같은 쪽」 을 끄면 1 로 실렸다)
+    q12 = row.get("quality") or {}
+    check("R-12b 그 셸의 quality.min_ratio 는 −1(강체 갈래는 법선이 같은 쪽일 때만)", q12.get("min_ratio") is not None and abs(q12["min_ratio"] + 1.0) < 1e-9, q12)
     # R-13 셸 잡음(Q-c · Q2) — 앞 셋이 한 줄인 사각 셸(follow 이웃)을 조금 늘여도 거절하지 않는다(예전엔 몫 0 으로 거절 · 앞 법선은 대각선 외적이라 선다)
     d = os.path.join(tmp, "r13")
     os.makedirs(d)
@@ -1225,6 +1239,9 @@ def body(binary, tmp):
     czm = [(1, 2, [1, 2, 3, 4, 5, 6, 7, 8]), (2, 1, [9, 10, 11, 12, 13, 14, 15, 16]), (3, 3, [5, 6, 7, 8, 9, 10, 11, 12])]
     res = flat_case("r19", N, czm, 1, (0, 0, 1))
     check("R-19 두께 0 접착 요소(CZM — 위 · 아래 절점이 겹침)의 이웃을 옮김 → 짓는다 · flat 1", res[0] == 0 and res[1] == "built" and res[2] == 1, res)
+    # 처음부터 납작한 요소가 뒤에 크게 뒤집히면 거절(사용자 결정 12-20 RB-Q2) — 같은 CZM 을 위 상자가 −0.1 파고들게(뒤 모서리 부피 −0.1 · 납작 잣대 밖)
+    res = flat_case("r19b", N, czm, 1, (0, 0, -1))
+    check("R-19b 위 상자가 CZM 을 뚫고 −0.1 내려옴 → 새로 뒤집힌 솔리드로 거절(flat 0)", res[0] == 1 and res[1] == "refused" and "새로 뒤집힌 솔리드" in res[3], res)
     N = dict(box(0, 0.0))
     N.update({9: (0, 0, 0.2), 10: (1, 0, 0.2), 11: (1, 0, 1.2), 12: (0, 0, 1.2)})
     wall = [(1, 1, [1, 2, 3, 4, 5, 6, 7, 8]), (2, 2, [1, 2, 6, 5, 9, 10, 11, 12])]

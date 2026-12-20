@@ -1309,35 +1309,20 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             if (!touchCorner) continue;   // 코너가 그대로면 코너 셈은 같다
             const bool shell = e.type == ElementType::QUAD4 && !baseMesh_.thickShellIds.count(eid);
             // 2차 요소 — 코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남으면 거절(사용자 결정 12-19 D10 「코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에
-            // 남으면 그 후보를 거절하고 까닭을 말한다.」). 덱 차례가 모서리 표(topo::edgesOf)와 같은 꼴만 — 10 절점 사면체(N5 ~ N10) · 20 절점 육면체(N9 ~ N20 ·
-            // convert hex20 과 같은 차례) · 8 절점 사각 셸(N5 ~ N8)
+            // 남으면 그 후보를 거절하고 까닭을 말한다.」). 셈은 정본 rebind::midNodeOutside 하나(follow 이웃 관문과 같은 함수 — 12-20 RB-Q3 · 두 번째 소비자)
             if (second) {
-                std::vector<int> cn, mn;
-                const std::vector<std::pair<int, int>>* E = nullptr;
-                if (const auto* all = baseMesh_.allNodesOf(eid)) {
-                    if (all->size() == 10 && e.type == ElementType::TET10) { E = &topo::edgesOf(ElementType::TET4); cn.assign(all->begin(), all->begin() + 4); mn.assign(all->begin() + 4, all->end()); }
-                    else if (all->size() == 20 && (e.type == ElementType::HEX20 || e.type == ElementType::HEX8)) { E = &topo::edgesOf(ElementType::HEX8); cn.assign(all->begin(), all->begin() + 8); mn.assign(all->begin() + 8, all->end()); }
-                } else if (shell) {
-                    auto it = baseMesh_.shellMidNodes.find(eid);
-                    std::set<int> u(e.nodeIds.begin(), e.nodeIds.begin() + 4);
-                    if (it != baseMesh_.shellMidNodes.end() && u.size() == 4) {
-                        E = &topo::edgesOf(ElementType::QUAD4);
-                        cn.assign(e.nodeIds.begin(), e.nodeIds.begin() + 4);
-                        mn.assign(it->second.begin(), it->second.end());
-                    }
-                }
-                for (size_t k = 0; E && k < E->size() && k < mn.size(); ++k) {
-                    const int na = cn[static_cast<size_t>((*E)[k].first)], nb = cn[static_cast<size_t>((*E)[k].second)], m = mn[k];
-                    if (m <= 0 || na <= 0 || nb <= 0 || (!out.expectPos.count(na) && !out.expectPos.count(nb))) continue;
-                    const Vector3D pa = posAfter(na), ab = posAfter(nb) - pa;
-                    const double l2 = ab.dot(ab);
-                    if (!(l2 > 0)) continue;
-                    const double t = (posAfter(m) - pa).dot(ab) / l2;
-                    if (!(t >= 0.25 && t <= 0.75)) {
-                        if (!midOut) { firstMid = eid; firstMidT = t; }
-                        ++midOut;
-                        break;
-                    }
+                double t = 0;
+                const bool outside = rebind::midNodeOutside(
+                    baseMesh_, e,
+                    [&](int n, Vector3D& p) {
+                        if (!out.expectPos.count(n) && !baseMesh_.getNode(n)) return false;
+                        p = posAfter(n);
+                        return true;
+                    },
+                    [&](int n) { return out.expectPos.count(n) != 0; }, t);
+                if (outside) {
+                    if (!midOut) { firstMid = eid; firstMidT = t; }
+                    ++midOut;
                 }
             }
             // min_ratio — 고친 자리와 기준 자리의 몫을 정본 rebind::elementMinRatio 로(솔리드 모서리 사면체 부피 · 셸 꼭짓점 외적 · 강체 셸은 넓이 법선이 같은
@@ -1364,6 +1349,8 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
                     if (ratio < rebind::kMinRatioFloor) ++lowRatio;
                 } else if (measured == rebind::Ratio::Flat) {
                     ++out.flat;   // 처음부터 납작(부피 0) — 셈 밖에서 빼고 수만 싣는다(물음 6)
+                } else if (measured == rebind::Ratio::FlatInverted) {
+                    ++out.inverted;   // 처음부터 납작했는데 뒤에 크게 뒤집혔다 — 새로 뒤집힌 솔리드와 같은 줄(사용자 결정 12-20 RB-Q2 · 야코비안 셈은 납작한 앞을 「새로」 로 보지 않는다)
                 } else {
                     // 셈 밖 — 꼴을 모르는 축퇴 꼴. 옮긴 코너에 닿는데 못 잰 요소는 못 본 것이라 그 후보를 거절한다(사용자 결정 12-19 RB 검토 Q1 「정본 꼴 가르기가 리더가 아는
                     // 쐐기 꼴을 다 재고, 그래도 셈 밖인 이웃(후보는 옮긴 절점에 닿는 요소)이 있으면 그 줄 · 후보를 거절한다 — 셈 밖은 못 본 것이다.」)
