@@ -148,6 +148,8 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   시험장 11단계. coreapi 는 `_moved_away` 가 열람 제한에 걸리는 전역 객체의 무덤을 안 보낼 뿐(봉투 · 오류 코드 그대로) · 정의
     #   가져오기(importer.py)는 상태 흐름(ADR 0121)이 걸린 칸의 여러 값 바꿈 · 종류 변경을 거절하는 길만 더했다(TOP_KEYS · 칸 목록 그대로 —
     #   우리 정의 파일에 interfaces · multi 가 없다). StepForge main 68d5d357 은 083d498 이라 알린다.
+    #   12-20 7898926 → f018493(v0.4.126 · fetch 로 main 끝 확인) — SP 쪽 시험 둘(DB 정렬 · 정의 점검 상한에 기대지 않게)뿐. 키트 2026-12-19
+    #   그대로 · coreapi · kit · importer diff 0 — 받는 쪽에 닿는 것이 없다.
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "7898926c16ee835638400ff2ec61cf0c2ecd1bc3" in status, status
+    assert "f0184935475c4c842b5fd0e6a61dfab44ed3b85f" in status, status
