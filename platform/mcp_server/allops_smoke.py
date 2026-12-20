@@ -142,6 +142,11 @@ def needed_files(args, d):
             continue
         if isinstance(obj, dict) and obj.get("format") == "stepforge-carryover-plan":
             want.update(n for n in (obj.get("files") or {}) if n in names)
+        # deck_variants 의 기저 머리(`hwax-morph-basis` · 계약 §8)도 변위장 파일을 이름으로 가리킨다(`field` · `files[].name`) —
+        #   안 올리면 바이너리가 basis_read 로 거절한다(12-20 dev 올리기 스모크에서 잡음)
+        if isinstance(obj, dict) and obj.get("format") == "hwax-morph-basis":
+            refs = [obj.get("field")] + [e.get("name") for e in (obj.get("files") or []) if isinstance(e, dict)]
+            want.update(n for n in refs if isinstance(n, str) and n in names)
     return sorted(want)
 
 
