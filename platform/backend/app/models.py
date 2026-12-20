@@ -90,7 +90,8 @@ class Session(Base):
     # 허브 과제(과제명 — plm_task key) · 개발 단계 코드(pre · dv1 … · mp) — 자동 파이프라인 원천의 subject(KR-AP1 · 0027)
     task_key: Mapped[str | None] = mapped_column(String(300))
     dev_rev: Mapped[str | None] = mapped_column(String(8))
-    # 계보 — 이월 계획으로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1 · 0035), 아니면 null
+    # 계보 — 이월 계획으로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1 · 0035) + 인클루드 덱이면
+    # 시스템이 건 펼침 잡 flatten_job_id(검토 D1 · 이관 없음), 아니면 null
     derived_from: Mapped[dict | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     # 공개 범위 — company|department|team|private (HEAX Hub 와 같은 4단).

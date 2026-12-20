@@ -103,6 +103,12 @@ async def test_sphere_clusters_become_contract_rows_of_one_quantity_with_units_a
         assert mp["quantity"] == "min_principal" and [x["value"] for x in mp["hotspots"]] == [-300.0] and mp["hotspots"][0]["time_ms"] == 0.05
         eps = await svc.hotspots_contract(db, r, criterion="plastic_strain")
         assert eps["quantity"] == "eff_plastic_strain" and eps["hotspots"][0]["unit"] == "-" and eps["hotspots"][0]["time_ms"] is None
+        # quantities 의 값(계약 낱말)으로 다시 불러도 그 양이 나온다 · 목록은 그대로(검토 D11 — eff_plastic_strain 이 빈 목록이었다)
+        for q in got["quantities"]:
+            again = await svc.hotspots_contract(db, r, criterion=q)
+            assert again["quantity"] == q and again["hotspots"] and {x["quantity"] for x in again["hotspots"]} == {q}, (q, again)
+            assert again["quantities"] == got["quantities"]
+        assert (await svc.hotspots_contract(db, r, criterion="no_such"))["hotspots"] == []
     finally:
         await _drop(db, u, s)
 

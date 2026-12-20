@@ -16,7 +16,8 @@
 인 덱(판 2 는 deck.includes 의 닫힘까지)을 찾는다 ④ 동반 파일을 새 세션 자리 `carryover/<plan_key>/` 에 흘려 쓰며 지문 · 크기 대조 ⑤ 같은 열쇠(앞
 세션 · 계획 sha256 · 옵션 셋)의 파생이 있으면 그 세션을 돌려준다(묶음은 지운다) ⑥ 새 세션 · 덱 닫힘 서버 복사(종류 carryover) · 적용 잡 하나.
 잡이 끝나면(`after_job` — 러너가 부른다 · 계보 · 파생을 읽을 때도 한 번 민다) 적용 산출 덱을 입력(input)으로 올린다 — 인클루드 덱은 적용 뒤
-펼침 잡(strip `flatten_includes: true` · keywords 빈 목록 — 묶음 B (나))을 걸고 펼친 한 파일을 입력으로. 앞 세션은 손대지 않는다.
+펼침 잡(strip `flatten_includes: true` · keywords 빈 목록 — 묶음 B (나))을 걸고 펼친 한 파일을 입력으로 — 건 잡 id 는
+derived_from.flatten_job_id 이고 그 잡만 걸음이다(사용자 strip 은 닿지 않는다). 앞 세션은 손대지 않는다.
 
 임시 이름(forks.md 묶음 C — 사용자 확인 전) — 응답 칸 · 거절 낱말 · 요약 칸. 상태 낱말은 계약 그대로(final · draft · 잡은 queued · running ·
 done · failed).
@@ -103,6 +104,13 @@ def read_plan(raw: bytes) -> dict:
     deck = plan.get("deck")
     if not isinstance(deck, dict) or not isinstance(deck.get("sha256"), str) or not deck["sha256"]:
         raise DeriveError(400, "plan_unreadable", "plan.json 에 deck.sha256 이 없습니다 — 어느 덱의 계획인지 알 수 없습니다")
+    # 판 · cad 꼴 — 여기서 읽는 칸이라 틀린 꼴은 400 으로 말한다(검토 D6 — 판 "v2" · [2] · cad "x" 가 500 이었다). 나머지 꼴은 바이너리가 판정한다
+    v = plan.get("version")
+    if v is not None and (not isinstance(v, int) or isinstance(v, bool)):
+        raise DeriveError(400, "plan_unreadable", "plan.json 의 version 이 정수가 아닙니다")
+    cad = plan.get("cad")
+    if cad is not None and (not isinstance(cad, dict) or not isinstance(cad.get("new", {}) or {}, dict)):
+        raise DeriveError(400, "plan_unreadable", "plan.json 의 cad · cad.new 가 객체가 아닙니다")
     np = new_project_of(plan)
     if np is not None:
         # 새 판 과제 id 는 linked_cad · derived_from 에 그대로 실린다 — 세션 칸과 같은 꼴로 본다(검토 D4 — 3000 자가 128 상한 밖으로 들어갔다)
@@ -358,8 +366,9 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
             shutil.rmtree(sess_dir, ignore_errors=True)
             await after_job_session(db, same)
             job = await apply_job(db, same)
+            # job_id · job_state 는 같은 적용 잡을 말한다(검토 D9 — 상태만 펼침 잡을 말해 엇갈렸다 · 지금 걸음은 계보의 job)
             return {"session_id": same.id, "job_id": job.id if job else None, "state": same.derived_from.get("state"),
-                    "plan_key": pk, "created": False, "job_state": (job_view(await derive_job(db, same)) or {}).get("state")}
+                    "plan_key": pk, "created": False, "job_state": (job_view(job) or {}).get("state")}
         # ⑥ 새 세션 · 덱 닫힘 복사 · 적용 잡
         prior = await db.get(Session, prior_sid)
         cad = dict(linked_cad) if linked_cad else ({"project_id": new_project_of(plan), "revision": None}
@@ -443,11 +452,11 @@ def flat_name(deck_name: str) -> str:
 
 
 async def flatten_job(db, s: Session) -> Job | None:
-    for j in (await db.execute(select(Job).where(Job.session_id == s.id, Job.operation == FLATTEN_OP)
-                               .order_by(Job.created_at, Job.id))).scalars():
-        if (j.args or {}).get("flatten_includes") is True:
-            return j
-    return None
+    """시스템이 건 펼침 잡 — derived_from.flatten_job_id 에 적은 그 잡만 걸음으로 본다. 사용자가 그 세션에서 돌린 strip 은 어떤 꼴이든(펼치기
+    포함) 파생의 입력 덱 · 계보 job · 머리 · auto_changes 에 닿지 않는다(사용자 결정 12-20 PY 둘째 검토 D1 「잡 id 를 적어 그것만」 — 세션의 첫
+    strip + flatten_includes 를 걸음으로 읽어 사용자 strip 산출이 입력 덱이 되던 길)."""
+    jid = s.derived_from.get("flatten_job_id") if isinstance(s.derived_from, dict) else None
+    return await db.get(Job, str(jid)) if jid else None          # derived_from 은 서버만 쓴다(queue_flatten)
 
 
 async def derive_job(db, s: Session) -> Job | None:
@@ -457,7 +466,9 @@ async def derive_job(db, s: Session) -> Job | None:
 
 async def queue_flatten(db, s: Session, model: str) -> Job:
     """펼치기만 strip 잡 하나(이미 있으면 그것) — model 은 *INCLUDE 가 남은 덱(세션 파일 이름). keywords 는 빈 목록으로 싣는다 — 옛 카탈로그(keywords
-    필수)와 새 카탈로그(없어도 됨)가 함께 받고, 바이너리는 `keywords: []` 를 「펼치기만」 으로 읽는다(RD 갈래)."""
+    필수)와 새 카탈로그(없어도 됨)가 함께 받고, 바이너리는 `keywords: []` 를 「펼치기만」 으로 읽는다(RD 갈래). 건 잡 id 는 derived_from 의
+    `flatten_job_id` 에 적는다(검토 D1 — 그 잡만 걸음이다). 세션 행을 잠그고 다시 읽어 러너 훅 · 계보 읽기가 한꺼번에 밀어도 잡은 하나다."""
+    await db.execute(select(Session).where(Session.id == s.id).with_for_update().execution_options(populate_existing=True))
     j = await flatten_job(db, s)
     if j is not None:
         return j
@@ -467,6 +478,7 @@ async def queue_flatten(db, s: Session, model: str) -> Job:
         raise DeriveError(422, "bad_args", "펼침 잡 인자 검증 실패: " + "; ".join(errs))
     j = Job(id=ulid.new().str, session_id=s.id, user_id=s.user_id, operation=FLATTEN_OP, args=args, status="queued")
     db.add(j)
+    s.derived_from = {**s.derived_from, "flatten_job_id": j.id}      # 새 dict 로 — JSONB 칸 바뀜을 ORM 이 알게
     return j
 
 
@@ -721,7 +733,9 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     kids_q = kids_q.where(or_(vis.visible_filter(user), linked_expr) if auto_svc.is_service(user) else vis.visible_filter(user))
     out["children_total"] = (await db.execute(select(func.count()).select_from(kids_q.subquery()))).scalar_one()
     if d is not None:
-        out["head_session_id"] = await head_of(db, d.get("session_id"), d.get("step_forge_project"))
+        head = await head_of(db, d.get("session_id"), d.get("step_forge_project"))
+        # 부른 사람이 볼 수 없는 머리는 null(사용자 결정 12-20 Q-F — 범위 밖 형제 세션 id 를 알려 주던 것)
+        out["head_session_id"] = head if head is not None and await _viewable(db, user, await db.get(Session, head)) else None
         out["job"] = job_view(await derive_job(db, s))
     else:
         out["head_session_id"] = None
