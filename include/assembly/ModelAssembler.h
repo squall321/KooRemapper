@@ -542,7 +542,8 @@ private:
     void noteBorn(int id, std::vector<int> parents, std::vector<double> weights = {});
     void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
     // ★Q1(12-20) — 새 절점마다 부모 꼴을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점을 붙인다(세트 절점만으로 이룬 겉면 위인지)
-    void attachParentFaces(std::vector<newnoderefs::Born>& born) const;
+    //   lumpParts 에 안쪽 꼭짓점이 있는 파트의 꼭짓점을 담는다(덩어리 세트 — 사용자 결정 G2)
+    void attachParentFaces(std::vector<newnoderefs::Born>& born, std::map<int, std::vector<int>>& lumpParts) const;
     std::set<int> opaqueWarned_;               // 이 실행에서 이미 말한 매개변수(&) 세트(12-20 D3 — 실행에 한 번)
     // 절점 참조를 볼 덱 줄 묶음 — 주 덱 · 덧붙인 블록(addedStore 에 줄로 펼쳐 둔다 · 고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
     std::vector<newnoderefs::Source> refSources(std::vector<std::vector<std::string>>& addedStore) const;

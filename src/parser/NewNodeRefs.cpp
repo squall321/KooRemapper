@@ -131,7 +131,7 @@ std::string realField(double v, int width) {
 }
 
 Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<Born>& bornAll,
-              const std::function<bool(int)>& alive) {
+              const std::function<bool(int)>& alive, const std::map<int, std::vector<int>>* lumpParts) {
     Result res;
     std::vector<const Born*> born;
     for (const auto& b : bornAll)
@@ -145,6 +145,13 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
         for (int p : b->parents) need.insert(p);
         for (const auto& f : b->faces) need.insert(f.begin(), f.end());   // 부모 꼴을 담는 겉면의 꼭짓점(Q1 — 그 세트에 다 드나)
     }
+    // 덩어리 세트 판정(G2) — 새 절점의 파트 가운데 안쪽 꼭짓점이 있는 파트의 꼭짓점도 담는다(세트가 그 파트를 다 품나)
+    std::set<int> lumpPids;
+    if (lumpParts)
+        for (const auto* b : born)
+            if (b->facesKnown)
+                for (int p : b->parts)
+                    if (auto it = lumpParts->find(p); it != lumpParts->end() && lumpPids.insert(p).second) need.insert(it->second.begin(), it->second.end());
 
     std::vector<SetDef> sets;
     std::unordered_map<int, std::vector<size_t>> setsOf;     // 절점 → 그 절점이 든 세트(LIST · COLUMN · GENERAL 의 NODE 줄)
@@ -349,6 +356,25 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
         if (sets[s].opaque)
             for (int v : sets[s].readMem) opaqueOf[v].push_back(s);
     std::set<int> opaqueHit;
+    // 덩어리 세트(G2) — 세트 s 가 새 절점의 파트(안쪽 꼭짓점이 있는 파트) 하나의 꼭짓점을 모두 품는가(세트 · 파트마다 한 번 셈)
+    std::map<std::pair<size_t, int>, bool> lumpMemo;
+    auto isLump = [&](size_t s, const Born& b) {
+        for (int p : b.parts) {
+            if (!lumpPids.count(p)) continue;
+            auto key = std::make_pair(s, p);
+            auto m = lumpMemo.find(key);
+            if (m == lumpMemo.end()) {
+                bool all = true;
+                for (int c : lumpParts->at(p)) {
+                    auto ic = setsOf.find(c);
+                    if (ic == setsOf.end() || std::find(ic->second.begin(), ic->second.end(), s) == ic->second.end()) { all = false; break; }
+                }
+                m = lumpMemo.emplace(key, all).first;
+            }
+            if (m->second) return true;
+        }
+        return false;
+    };
 
     std::vector<size_t> rangeSets;   // 범위 꼴 세트만(새 절점마다 모든 세트를 돌지 않게)
     for (size_t s = 0; s < sets.size(); ++s)
@@ -394,8 +420,9 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                 setsOf[b->id].push_back(s);
                 ++T.setAdd[s];
                 ++res.setMembers;
-                // ★Q1(12-20) — 넣되, 부모 꼴을 담는 겉면 가운데 그 세트 절점만으로 이룬 것이 없으면 센다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점)
-                if (b->facesKnown) {
+                // ★Q1(12-20) — 넣되, 부모 꼴을 담는 겉면 가운데 그 세트 절점만으로 이룬 것이 없으면 센다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점).
+                //   덩어리 세트(그 파트의 꼭짓점을 모두 품은 세트 — 안쪽 꼭짓점이 있는 파트)는 안쪽 절점이 드는 것이 뜻대로라 세지 않는다(G2)
+                if (b->facesKnown && !isLump(s, *b)) {
                     bool onSurface = false;
                     for (const auto& f : b->faces) {
                         bool allIn = !f.empty();

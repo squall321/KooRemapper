@@ -6,7 +6,8 @@
   W-1 ★「그 밖의 절점 줄 카드」 경고 — 절점 1 · 2 를 가리키는 카드마다 hex20 이 경고 한 줄(새 절점 1 개). 이 전 판은 다섯 카드만 보았다
       (*CONSTRAINED_INTERPOLATION · 온도 · 열 하중 · 선형 구속 · 점용접 · 이력 _ID · _LOCAL 은 말 없음 — 결정 Q3 · 표 ④)
   W-2 ★*CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트(바로 · _ADD 로 품은 세트) — 넓히지 않고 경고(결정 Q2 · 이 전 판은 말 없이 넓혔다)
-  W-3 ★얇은 파트(한 겹 판 · 세트 = 윗면 + 바닥) — 넣고 안쪽 새 절점 수를 경고(결정 Q1) · 바닥만 세트면 경고 없음
+  W-3 ★얇은 파트(한 겹 판 · 세트 = 윗면 + 바닥) — 넣고 안쪽 새 절점 수를 경고(결정 Q1) · 바닥만 세트면 경고 없음 · 두 겹 상자의 모든 절점 세트는
+      덩어리 세트라 경고 없음(결정 G2 — 그 파트의 꼭짓점을 모두 품은 세트 · 안쪽 꼭짓점이 있는 파트)
   W-4 ★매개변수(&) 세트 — 부모와 상관없는 세트는 말 없음 · 부모가 걸리면 실행에 한 번(split → split 에도 한 줄 · 검토 D3)
   V-01 *LOAD_NODE_SET_ONCE 의 Card 2(LCIDSF)를 세트 번호로 읽지 않는다
   V-03 · V-04 · V-05 *ELEMENT_MASS · *CONSTRAINED_EXTRA_NODES_NODE · *BOUNDARY_PRESCRIBED_MOTION_NODE 경고(W-1 에 든다)
@@ -123,6 +124,29 @@ def main():
               "목록 절점 세트(SID 4)에 넣은 새 절점 1 개는 그 세트 절점만으로 이룬 겉면 위가 아니다" in con, (rc, con[-500:]))
         d, rc, con, nodes, bottom = go(binary, root, "w3b", "\n".join(set2))
         check("W-3 바닥만 세트 — 넣고(12) 겉면 경고 없음", rc == 0 and "겉면 위가 아니다" not in con and "SID 2 +12" in con, (rc, con[-400:]))
+
+        # 덩어리 세트(사용자 결정 G2) — 두 겹 상자(2×2×2 · 가운데 꼭짓점 14 가 안쪽)의 모든 절점 세트는 안쪽 절점이 드는 것이 뜻대로라 경고 없음
+        d = os.path.join(root, "w3c")
+        os.makedirs(d)
+        nid = lambda i, j, k: 1 + i + 3 * j + 9 * k
+        L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (nid(i, j, k), 10.0 * i, 10.0 * j, 10.0 * k)
+                                     for k in range(3) for j in range(3) for i in range(3)] + ["*ELEMENT_SOLID"]
+        e = 0
+        for k in range(2):
+            for j in range(2):
+                for i in range(2):
+                    e += 1
+                    q = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                         nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                    L.append("%8d%8d" % (e, 1) + "".join("%8d" % n for n in q))
+        all27 = list(range(1, 28))
+        L += ["*PART", "box", f10(1, 1, 1), "*SECTION_SOLID", f10(1, 1), "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"),
+              "*SET_NODE_LIST", f10(6)] + [f10(*all27[k:k + 8]) for k in range(0, 27, 8)] + ["*END", ""]
+        open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+        open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: hex20\n")
+        rc, con = T.run(binary, d, "assemble", "c.yaml")
+        check("W-3 두 겹 상자 · 모든 절점 세트(덩어리 세트 · G2) — 넣고(+54) 겉면 경고 없음", rc == 0 and "SID 6 +54" in con and "겉면 위가 아니다" not in con,
+              (rc, con[-400:]))
 
         print("W-4  매개변수(&) 세트")
         par = ["*PARAMETER", "Rnn       77"]

@@ -6581,9 +6581,10 @@ void ModelAssembler::applyNewNodeRefs() {
             if (l.size() > 9 && l[0] == '*' && (l.compare(1, 8, "SET_NODE") == 0 || l.compare(1, 8, "set_node") == 0)) { anySet = true; break; }
         if (anySet) break;
     }
-    if (anySet) attachParentFaces(born_);
+    std::map<int, std::vector<int>> lumpParts;   // 안쪽 꼭짓점이 있는 파트 → 꼭짓점(덩어리 세트 — G2)
+    if (anySet) attachParentFaces(born_, lumpParts);
     const std::string op0 = born_.front().op.empty() ? std::string("새 절점") : born_.front().op;
-    const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; });
+    const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; }, &lumpParts);
     born_.clear();   // 한 번만(쓰기를 다시 불러도 두 번 넣지 않는다)
     // 뒤 자리부터 넣어 앞 자리의 번호가 밀리지 않게
     std::vector<const newnoderefs::Insert*> order;
@@ -19348,19 +19349,32 @@ static std::string bc_generateSpcSet(int nsid, const int dof[6]) {
 // ★Q1(사용자 결정 · 12-20) — 새 절점마다 부모 꼴(모서리 · 면 · 요소 — 사본은 그 절점)을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의
 //   꼭짓점을 붙인다. 부모가 덱 절점이 아니면(같은 실행의 앞 op 이 지은 절점) 겉면을 모른다(facesKnown 거짓 — 경고에 세지 않는다). 지운 요소도
 //   덱 요소라 그대로 본다(restack 의 옛 기둥 · 「부모 꼴」 은 옛 꼴이다)
-void ModelAssembler::attachParentFaces(std::vector<newnoderefs::Born>& born) const {
+void ModelAssembler::attachParentFaces(std::vector<newnoderefs::Born>& born, std::map<int, std::vector<int>>& lumpParts) const {
     std::unordered_set<int> P;
     for (const auto& b : born) for (int p : b.parents) P.insert(p);
     std::set<int> pids;
     for (const auto& [eid, e] : baseMesh_.getElements())
         for (int n : e.nodeIds)
             if (n > 0 && P.count(n)) { pids.insert(e.partId); break; }
+    // 그 파트들의 꼭짓점 · 부모 절점 → 그 절점을 꼭짓점으로 가진 파트(덩어리 세트 — G2)
+    std::map<int, std::set<int>> corners;
+    std::unordered_map<int, std::set<int>> partsOf;
+    for (const auto& [eid, e] : baseMesh_.getElements()) {
+        if (!pids.count(e.partId)) continue;
+        for (int n : e.nodeIds)
+            if (n > 0) {
+                corners[e.partId].insert(n);
+                if (P.count(n)) partsOf[n].insert(e.partId);
+            }
+    }
     std::vector<std::vector<int>> faces;
     std::unordered_map<int, std::vector<size_t>> faceOf;   // 부모 절점 → 그 절점을 꼭짓점으로 가진 겉면
-    for (int pid : pids)
+    for (int pid : pids) {
+        std::set<int> onSurface;
         for (const auto& f : ld_extractSurface(baseMesh_, pid)) {
             std::vector<int> c;
             for (int n : topo::faceKey(f)) if (n > 0) c.push_back(n);
+            onSurface.insert(c.begin(), c.end());
             bool touch = false;
             for (int n : c) touch = touch || P.count(n) > 0;
             if (!touch) continue;
@@ -19368,12 +19382,26 @@ void ModelAssembler::attachParentFaces(std::vector<newnoderefs::Born>& born) con
             faces.push_back(std::move(c));
             for (int n : faces.back()) if (P.count(n)) faceOf[n].push_back(idx);
         }
+        // 안쪽 꼭짓점(겉면에 없는 꼭짓점)이 있는 파트만 덩어리 세트를 따진다 — 한 겹 판은 모든 꼭짓점이 겉면이라 윗면 · 바닥 세트와 가를 수 없다
+        const auto& cs = corners[pid];
+        bool interior = false;
+        for (int n : cs) if (!onSurface.count(n)) { interior = true; break; }
+        if (interior) lumpParts[pid] = std::vector<int>(cs.begin(), cs.end());
+    }
     for (auto& b : born) {
         bool known = !b.parents.empty();
         for (int p : b.parents) known = known && baseMesh_.getNode(p) != nullptr;
         b.facesKnown = known;
         b.faces.clear();
+        b.parts.clear();
         if (!known) continue;
+        // 부모를 다 품은 파트
+        if (auto ip = partsOf.find(b.parents.front()); ip != partsOf.end())
+            for (int pid : ip->second) {
+                bool all = true;
+                for (int p : b.parents) all = all && corners[pid].count(p) > 0;
+                if (all) b.parts.push_back(pid);
+            }
         auto it = faceOf.find(b.parents.front());
         if (it == faceOf.end()) continue;
         for (size_t idx : it->second) {

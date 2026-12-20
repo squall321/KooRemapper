@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -29,6 +30,7 @@ struct Born {
     //   그 세트 절점만으로 이룬 겉면이 하나도 없으면 경고 한 줄에 센다. facesKnown 이 거짓이면(부모가 앞 op 의 새 절점 · 겉면을 모름) 세지 않는다
     std::vector<std::vector<int>> faces;
     bool facesKnown = false;
+    std::vector<int> parts;       // 부모를 다 품은 파트(덩어리 세트 판정 — 사용자 결정 G2 · 12-20)
 };
 
 // 덱 줄 묶음 하나 — 주 덱 · 같은 실행이 덧붙인 블록(고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
@@ -55,9 +57,12 @@ struct Result {
     std::vector<int> opaqueSids;            // 부모가 읽힌 멤버에 걸린 매개변수(&) 세트 — 경고는 부르는 쪽이 실행에 한 번(opaqueWarning · 12-20 D3)
 };
 
-// deckFw — 덱 기본 정수 칸 폭(`deckFieldWidth`). alive — 그 번호의 절점이 쓸 덱에 있나(같은 실행의 뒤 op 이 지운 새 절점은 넣지 않는다)
+// deckFw — 덱 기본 정수 칸 폭(`deckFieldWidth`). alive — 그 번호의 절점이 쓸 덱에 있나(같은 실행의 뒤 op 이 지운 새 절점은 넣지 않는다).
+// lumpParts — 안쪽 꼭짓점(겉면에 없는 꼭짓점)이 있는 파트 → 그 파트의 꼭짓점 절점. 세트가 새 절점의 파트(Born::parts)의 꼭짓점을 모두 품으면
+//   덩어리 세트라 Q1 겉면 경고에서 뺀다(사용자 결정 G2 · 12-20 — 안쪽 절점이 드는 것이 뜻대로다). 안쪽 꼭짓점이 없는 파트(한 겹 판)는 덩어리로 보지
+//   않는다 — 그 세트는 윗면 · 바닥 세트와 같은 꼴이라 말한다
 Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<Born>& born,
-              const std::function<bool(int)>& alive);
+              const std::function<bool(int)>& alive, const std::map<int, std::vector<int>>* lumpParts = nullptr);
 
 // ★원천 절점이 목록 절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 있나(사용자 결정 A4 · A5 · 12-19) — 새 형상 op(offset · replace ·
 //   cnrb2solid · cclip · meshfix · tetremesh tetgen)과 fillet 의 `_TET4TOTET10` 자식이 경고 한 줄을 낼지 본다. 세트는 LIST · _SMOOTH · _TITLE ·

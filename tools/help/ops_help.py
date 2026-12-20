@@ -303,7 +303,8 @@ operations:
           "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
           "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
-          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
+          "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
           "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
@@ -345,7 +346,8 @@ operations:
           "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
           "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
-          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
+          "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
           "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
@@ -400,7 +402,8 @@ operations:
           "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
           "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
-          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
+          "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
           "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
@@ -1182,7 +1185,8 @@ material:
           "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
           "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
-          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
+          "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
           "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 
 # ── 하중·경계·접촉 ──
