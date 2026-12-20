@@ -286,7 +286,8 @@ operations:
           "★새 중간절점은 부모 절점 규칙으로(2026-12-19 · 사용자 결정 K23) — 모서리 두 끝이 모두 든 목록 절점 세트(*SET_NODE · _LIST · _SMOOTH · _TITLE)에",
           "  넣고 *INITIAL_VELOCITY_NODE 는 두 끝 값의 평균(가운데라 보간과 같다) · *BOUNDARY_SPC_NODE 는 두 끝이 함께 막은 자유도로 줄을 더한다(처리가 끝날 때 ·",
           "  앞 op 이 덧붙인 세트도 · 부모 줄이 인클루드에만 있으면 주 덱 블록 · 없으면 새 블록 — 결정 B2).",
-          "  *LOAD_NODE_SET 이 쓰는 세트 · 범위 꼴(GENERATE) · 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속) · 펼치지 않은 인클루드의 세트는 그대로 + [WARN] 한 줄.",
+          "  *LOAD_NODE_SET 이 쓰는 세트 · 범위 꼴(GENERATE) · 그 밖의 절점 줄 카드(하중 점 · 이력 · 구속 · 질량 · 온도 — 아래 12-20) · 펼치지 않은 인클루드의",
+          "  세트는 그대로 + [WARN] 한 줄.",
           "  글 「<op>: 부모 절점 규칙 — 새 절점 N 개 · 목록 절점 세트 M 개에 +K(SID … ) · …」. 전엔 새 절점이 그 어디에도 들지 않았다(rc 0 —",
           "  바닥 고정 면의 중간절점이 풀리고 낙하 속도가 없었다 · pyKooCAE K23)",
           "★꼴이 섞인 파트(2026-12-09 · 사용자 결정 F4-1) — 솔리드는 그 꼴이 아닌 요소(hex20 이면 사면체 · 오면체 · tet10 이면 육면체 · 오면체)가",
@@ -297,7 +298,13 @@ operations:
           "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
           "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
-          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키",
+          "★12-20 고침(사용자 결정 Q1 · Q2 · Q3) — 「그 밖의 절점 줄 카드」 경고가 *CONSTRAINED_INTERPOLATION(ITYP 0 의 독립 · 종속 절점) ·",
+          "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
+          "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
+          "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
+          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -333,7 +340,13 @@ operations:
           "  면 가운데 · 면 안 · 셸 가운데는 그 면 · 몸 가운데 · 몸 안은 그 요소). 부모가 모두 든 목록 절점 세트에 넣고 *INITIAL_VELOCITY_NODE(부모 안",
           "  보간 — 모서리 선형 · 면 쌍선형 · 요소 삼선형 가중 · 결정 B4) · *BOUNDARY_SPC_NODE(부모가 함께 막은 자유도) 줄을 더한다. *LOAD_NODE_SET 이",
           "  쓰는 세트 · GENERATE · 그 밖의 절점 줄 카드 · 펼치지 않은 인클루드의 세트는 그대로 + [WARN]. assemble 의 split 도(모서리 두 끝). 전엔 새 절점이",
-          "  세트 · 절점 줄 어디에도 없었다(rc 0)"])
+          "  세트 · 절점 줄 어디에도 없었다(rc 0)",
+          "★12-20 고침(사용자 결정 Q1 · Q2 · Q3) — 「그 밖의 절점 줄 카드」 경고가 *CONSTRAINED_INTERPOLATION(ITYP 0 의 독립 · 종속 절점) ·",
+          "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
+          "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
+          "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
+          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("elform", "메시 편집", "*SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)", "요소공식 section",
    "KooRemapper elform <config.yaml>",
    files=boxed({"elform.yaml": """base_model: box.k
@@ -382,7 +395,13 @@ operations:
           "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
           "  새 중간절점의 THIC5-8 은 모서리 두 끝의 평균(Card 3 을 더한다 · 내림은 뺀다). 전엔 Card 2 · 3 · 4 를 버려 깨진 덱(rc 0)",
           "★맨 위 `config:` 감싸기(플랫폼이 이 op 의 설정을 그 아래로 감싸 쓴다)는 아는 줄이다 — 감싼 안의 키를 그대로 읽고 키 표로 잰다",
-          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키"])
+          "  (2026-12-04 · 예전엔 플랫폼 잡마다 「모르는 키 config」 거짓 경고). 값을 준 `config: x` · 들여 쓴 `config:` 는 모르는 키",
+          "★12-20 고침(사용자 결정 Q1 · Q2 · Q3) — 「그 밖의 절점 줄 카드」 경고가 *CONSTRAINED_INTERPOLATION(ITYP 0 의 독립 · 종속 절점) ·",
+          "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
+          "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
+          "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
+          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 op("disconnect", "메시 편집", "파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)", "분리 czm 파손 interface",
    "KooRemapper disconnect <config.yaml>",
    needs=["examples/disconnect/two_hex_2part.k"],
@@ -434,7 +453,10 @@ operations:
           "  (*LOAD_NODE_SET 이 쓰는 세트 · 그 밖의 절점 줄 카드 · GENERATE 는 그대로 + [WARN]). 전엔 사본이 세트 · 절점 줄에 없었다(rc 0)",
           "★사이 면 찾기(2026-12-19 · 사용자 결정 F1 (나)) — czm · mefem 의 면 열쇠는 정본 topo::faceKey 다. 쐐기 + 사면체의 맞닿은 삼각 면을 쐐기 번호 차례와",
           "  상관없이 찾는다(전엔 쐐기 `2 3 1 1 7 8 6 6` 이면 「no inter-part faces found」 rc 1). 쐐기의 접힌 면(선)은 사이 면이 아니다 — 접힌 모서리만",
-          "  나눈 두 파트는 이제 「no inter-part faces found」(전엔 넓이 0 의 접착 요소 · rc 0)"])
+          "  나눈 두 파트는 이제 「no inter-part faces found」(전엔 넓이 0 의 접착 요소 · rc 0)",
+          "★삼각 사이 면의 접착 요소(2026-12-20 · 사용자 결정 Q4) — 겹친 꼭짓점을 표준 자리 N3 = N4 · N7 = N8 에 둔다(낮은 PID 쪽이 쐐기면 전엔",
+          "  [2,1,1,3] · [1,1,3,2] · [1,3,2,1] 꼴). 절점 칸이 0 인 요소가 있으면 rc 1 「disconnect: 요소 E 의 절점 칸이 0 이다(Nk) — …」(셸 N4 = 0 은 뺀다",
+          "  · 전엔 망가진 덱에서 full 이 절점 0 의 사본을 지어 rc 0)"])
 op("offset", "메시 편집", "셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)", "돌출 두께 extrude layer",
    "KooRemapper offset <config.yaml>",
    files=boxed({"offset.yaml": """base_model: box.k
@@ -1155,7 +1177,13 @@ material:
           "  규칙. 새 형상(offset · replace · cnrb2solid)은 넣지 않고 원천 참조가 있으면 경고 한 줄(A4) · fillet 의 _H8TOH* → _TET4TOTET10 은 부모 절점이",
           "  세트 · SPC 에 있으면 경고 한 줄(A5 — LS-DYNA 가 지을 사면체 중간절점은 세트에 안 든다) · boundary · rbe2 는 2차 면의 중간절점도(D1)",
           "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
-          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 load · boundary · rbe · contact(as_segment) · extract_surface 가 안쪽 면을 골랐다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)"])
+          "  전엔 그 안쪽 면을 겉면으로 두 번 세어 load · boundary · rbe · contact(as_segment) · extract_surface 가 안쪽 면을 골랐다(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)",
+          "★12-20 고침(사용자 결정 Q1 · Q2 · Q3) — 「그 밖의 절점 줄 카드」 경고가 *CONSTRAINED_INTERPOLATION(ITYP 0 의 독립 · 종속 절점) ·",
+          "  *INITIAL_TEMPERATURE_NODE · *BOUNDARY_TEMPERATURE_NODE · *LOAD_THERMAL_CONSTANT_NODE · _VARIABLE_NODE · *CONSTRAINED_LINEAR_GLOBAL · _LOCAL ·",
+          "  *CONSTRAINED_SPOTWELD · *DATABASE_HISTORY_NODE_ID · _LOCAL 까지 본다(온도 카드는 경고만). *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트는",
+          "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
+          "  (얇은 파트의 윗면 · 바닥 세트). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",

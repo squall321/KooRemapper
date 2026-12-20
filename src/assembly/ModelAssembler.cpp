@@ -6574,6 +6574,15 @@ void ModelAssembler::applyNewNodeRefs() {
     if (born_.empty()) return;
     std::vector<std::vector<std::string>> added;
     const auto src = refSources(added);
+    // 덱에 절점 세트가 있을 때만 부모 꼴의 겉면을 붙인다(Q1 — 겉면 뽑기는 파트마다 한 번)
+    bool anySet = false;
+    for (const auto& S : src) {
+        for (const auto& l : *S.lines)
+            if (l.size() > 9 && l[0] == '*' && (l.compare(1, 8, "SET_NODE") == 0 || l.compare(1, 8, "set_node") == 0)) { anySet = true; break; }
+        if (anySet) break;
+    }
+    if (anySet) attachParentFaces(born_);
+    const std::string op0 = born_.front().op.empty() ? std::string("새 절점") : born_.front().op;
     const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; });
     born_.clear();   // 한 번만(쓰기를 다시 불러도 두 번 넣지 않는다)
     // 뒤 자리부터 넣어 앞 자리의 번호가 밀리지 않게
@@ -6603,6 +6612,11 @@ void ModelAssembler::applyNewNodeRefs() {
         addedKeywordBlocks_.push_back(b);
     }
     for (const auto& m : res.messages) infoMessages.push_back(m);
+    // 매개변수(&) 세트 — 부모가 읽힌 멤버에 걸린 세트만 · 실행에 한 번(12-20 D3)
+    std::vector<int> fresh;
+    for (int sid : res.opaqueSids)
+        if (opaqueWarned_.insert(sid).second) fresh.push_back(sid);
+    if (const std::string w = newnoderefs::opaqueWarning(op0, fresh); !w.empty()) infoMessages.push_back(w);
 }
 
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
@@ -10467,6 +10481,30 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         errorMessage_ = "disconnect: no elements found for target";
         return false;
     }
+    // ★절점 칸이 0 인 요소(망가진 덱 — 한 줄 꼴로 적은 *ELEMENT_SOLID_H20 등 · info --strict rc 1)가 있으면 나누지 않는다(2026-12-20 · 사용자 결정
+    //   「rc 1」). 덱에 없는 양수 번호는 위의 정의되지 않은 절점 관문이 이미 막는다 — 0 은 그 관문이 「없음」 으로 건너뛰어, 예전엔 full 이 절점 0 의
+    //   사본을 지어 rc 0 이었다(/data …/raw/skip.k — 요소 19 · 22). 셸은 N4 = 0(삼각)을 뺀다
+    {
+        for (int eid : targetElems) {
+            const auto& ed = activeElems.at(eid);
+            const int nc = ed.isTet ? 4 : 8;
+            for (int k = 0; k < nc; ++k)
+                if (ed.nodeIds[static_cast<size_t>(k)] <= 0) {
+                    errorMessage_ = "disconnect: 요소 " + std::to_string(eid) + " 의 절점 칸이 0 이다(N" + std::to_string(k + 1) +
+                                    ") — 덱의 요소 카드 꼴을 확인한다(info --strict) — 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+        }
+        for (int eid : targetShellElems) {
+            const auto& sed = activeShellElems.at(eid);
+            for (int k = 0; k < 3; ++k)
+                if (sed.nodeIds[static_cast<size_t>(k)] <= 0) {
+                    errorMessage_ = "disconnect: 셸 " + std::to_string(eid) + " 의 절점 칸이 0 이다(N" + std::to_string(k + 1) +
+                                    ") — 덱의 요소 카드 꼴을 확인한다(info --strict) — 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+        }
+    }
 
     using FaceKey = std::array<int, 4>;
     // ★2차 솔리드(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 붙은 면의 **중간절점**도 PID 마다 나눈다. 다루는 꼴은 덱 차례가
@@ -11006,7 +11044,20 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 const auto& eLow = activeElems.at(elemLow);
 
                 auto faceNodesOf = [&](const std::array<int, 8>& nids) -> std::array<int, 4> {
-                    if (!eLow.isTet) return getHexFaceNodes(nids, faceLow);
+                    if (!eLow.isTet) {
+                        // ★삼각 면(쐐기)은 겹친 꼭짓점을 N3 = N4 자리로 돌린다 — 접착 요소의 표준 꼴 N1 N2 N3 N3 N4 N5 N6 N6(Vol_I 3987 · 사용자 결정 Q4 ·
+                        //   12-20). 쐐기 면(getHexFaceNodes)은 겹친 자리가 면마다 달라 [2,1,1,3] · [1,1,3,2] · [1,3,2,1] 꼴로 나왔다. 아랫면을 돌리면(감김 그대로)
+                        //   윗면 짝(1-5 … 4-8)도 같은 자리로 간다
+                        std::array<int, 4> f = getHexFaceNodes(nids, faceLow);
+                        for (int i = 0; i < 4; ++i)
+                            if (f[static_cast<size_t>(i)] == f[static_cast<size_t>((i + 1) % 4)]) {
+                                const int k = (i + 2) % 4;   // r[j] = f[(j + k) % 4] → r[2] = f[i] · r[3] = f[i + 1]
+                                std::array<int, 4> r{};
+                                for (int j = 0; j < 4; ++j) r[static_cast<size_t>(j)] = f[static_cast<size_t>((j + k) % 4)];
+                                return r;
+                            }
+                        return f;
+                    }
                     int n[4] = {nids[0], nids[1], nids[2], nids[3]};
                     std::array<std::array<int,3>, 4> tetFaces = {{
                         {n[0], n[2], n[1]}, {n[0], n[1], n[3]},
@@ -19294,6 +19345,46 @@ static std::string bc_generateSpcSet(int nsid, const int dof[6]) {
 } // anonymous namespace
 
 // ── applyBoundary() main ────────────────────────────────────────
+// ★Q1(사용자 결정 · 12-20) — 새 절점마다 부모 꼴(모서리 · 면 · 요소 — 사본은 그 절점)을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의
+//   꼭짓점을 붙인다. 부모가 덱 절점이 아니면(같은 실행의 앞 op 이 지은 절점) 겉면을 모른다(facesKnown 거짓 — 경고에 세지 않는다). 지운 요소도
+//   덱 요소라 그대로 본다(restack 의 옛 기둥 · 「부모 꼴」 은 옛 꼴이다)
+void ModelAssembler::attachParentFaces(std::vector<newnoderefs::Born>& born) const {
+    std::unordered_set<int> P;
+    for (const auto& b : born) for (int p : b.parents) P.insert(p);
+    std::set<int> pids;
+    for (const auto& [eid, e] : baseMesh_.getElements())
+        for (int n : e.nodeIds)
+            if (n > 0 && P.count(n)) { pids.insert(e.partId); break; }
+    std::vector<std::vector<int>> faces;
+    std::unordered_map<int, std::vector<size_t>> faceOf;   // 부모 절점 → 그 절점을 꼭짓점으로 가진 겉면
+    for (int pid : pids)
+        for (const auto& f : ld_extractSurface(baseMesh_, pid)) {
+            std::vector<int> c;
+            for (int n : topo::faceKey(f)) if (n > 0) c.push_back(n);
+            bool touch = false;
+            for (int n : c) touch = touch || P.count(n) > 0;
+            if (!touch) continue;
+            const size_t idx = faces.size();
+            faces.push_back(std::move(c));
+            for (int n : faces.back()) if (P.count(n)) faceOf[n].push_back(idx);
+        }
+    for (auto& b : born) {
+        bool known = !b.parents.empty();
+        for (int p : b.parents) known = known && baseMesh_.getNode(p) != nullptr;
+        b.facesKnown = known;
+        b.faces.clear();
+        if (!known) continue;
+        auto it = faceOf.find(b.parents.front());
+        if (it == faceOf.end()) continue;
+        for (size_t idx : it->second) {
+            const auto& c = faces[idx];
+            bool all = true;
+            for (int p : b.parents) all = all && std::find(c.begin(), c.end(), p) != c.end();
+            if (all) b.faces.push_back(c);
+        }
+    }
+}
+
 std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const {
     std::vector<std::vector<int>> out(faces.size());
     // 면(겹친 꼭짓점을 걷은 열쇠) → 그 면을 가진 요소 — ld_extractSurface 와 같은 걸음(겉면은 요소 하나에만 있다)

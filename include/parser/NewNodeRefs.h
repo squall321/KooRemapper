@@ -25,6 +25,10 @@ struct Born {
     std::vector<int> parents;     // 겹치지 않는 부모 절점(하나 · 둘 · 셋 · 넷 · 여덟)
     std::string op;               // 지은 op 이름 — 글의 말머리
     std::vector<double> weights;  // 부모마다 보간 가중(parents 와 같은 차례 · 합 1 — 비면 고르게)
+    // ★부모 꼴을 담는 겉면(사용자 결정 Q1 · 12-20) — 부모 절점이 다 든 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점들. 세트에 넣을 때
+    //   그 세트 절점만으로 이룬 겉면이 하나도 없으면 경고 한 줄에 센다. facesKnown 이 거짓이면(부모가 앞 op 의 새 절점 · 겉면을 모름) 세지 않는다
+    std::vector<std::vector<int>> faces;
+    bool facesKnown = false;
 };
 
 // 덱 줄 묶음 하나 — 주 덱 · 같은 실행이 덧붙인 블록(고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
@@ -48,6 +52,7 @@ struct Result {
     std::vector<std::pair<int, size_t>> setAdds;   // 세트 SID → 넣은 멤버 수(덱 차례)
     size_t ivLines = 0, spcLines = 0;       // 더한 *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 줄
     size_t warnings = 0;                    // 경고 줄 수
+    std::vector<int> opaqueSids;            // 부모가 읽힌 멤버에 걸린 매개변수(&) 세트 — 경고는 부르는 쪽이 실행에 한 번(opaqueWarning · 12-20 D3)
 };
 
 // deckFw — 덱 기본 정수 칸 폭(`deckFieldWidth`). alive — 그 번호의 절점이 쓸 덱에 있나(같은 실행의 뒤 op 이 지운 새 절점은 넣지 않는다)
@@ -72,6 +77,8 @@ SourceRefs sourceRefsFile(const std::string& path, const std::vector<int>& nodes
 std::vector<std::string> pendingWarnings(const std::string& path, const std::vector<Born>& born, const std::function<bool(int)>& alive);
 // 그 세트 · 줄을 말하는 꼴(「목록 세트(SID 1, 2) · *INITIAL_VELOCITY_NODE 줄 3 곳 · *BOUNDARY_SPC_NODE 줄 2 곳」 — 0 인 칸은 뺀다)
 std::string describe(const SourceRefs& r, bool withIv = true);
+// 매개변수(&) 칸이 든 절점 세트의 경고 한 줄(말머리 빈칸 둘) — 부모가 그 세트의 읽힌 멤버에 걸릴 때만 · 실행에 한 번(부르는 쪽이 이미 말한 SID 를 뺀다)
+std::string opaqueWarning(const std::string& op, const std::vector<int>& sids);
 // 새 형상 op 의 경고 한 줄(결정 A4 · 말머리 빈칸 둘 · `[WARN] <op>: …`) — 새 절점이 없거나 원천 참조가 없으면 빈 글
 std::string newGeometryWarning(const std::string& op, size_t newNodes, const SourceRefs& r);
 

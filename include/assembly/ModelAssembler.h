@@ -541,6 +541,9 @@ private:
     // weights — 부모마다 보간 가중(결정 B4 — 부모 안 보간 · parents 와 같은 차례 · 비면 고르게). 겹친 부모(퇴화 요소)는 가중을 더해 하나로
     void noteBorn(int id, std::vector<int> parents, std::vector<double> weights = {});
     void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
+    // ★Q1(12-20) — 새 절점마다 부모 꼴을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점을 붙인다(세트 절점만으로 이룬 겉면 위인지)
+    void attachParentFaces(std::vector<newnoderefs::Born>& born) const;
+    std::set<int> opaqueWarned_;               // 이 실행에서 이미 말한 매개변수(&) 세트(12-20 D3 — 실행에 한 번)
     // 절점 참조를 볼 덱 줄 묶음 — 주 덱 · 덧붙인 블록(addedStore 에 줄로 펼쳐 둔다 · 고칠 수 있다) · 펼치지 않은 인클루드(읽기만)
     std::vector<newnoderefs::Source> refSources(std::vector<std::vector<std::string>>& addedStore) const;
     // ★새 형상 op 의 경고 한 줄(사용자 결정 A4) — 원천 절점(지우기 전 · 그 op 이 바꾼 자리)이 목록 세트 · IV · SPC 줄에 있었으면 newNodes 개가 들지
