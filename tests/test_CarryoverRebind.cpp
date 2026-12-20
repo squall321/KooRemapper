@@ -346,13 +346,13 @@ TEST(CarryoverRebind_deckRoundingTolerance) {
             ASSERT_TRUE(res == rb::Ratio::Flat);
         }
     }
-    // ② 셸 — 밑변 2 · 높이 h 의 가는 삼각(원점) — h 2e-3 은 잰다(높이를 1/10 로 누르면 꼭짓점 거리가 2e-6 바뀌어 강체 잣대 4e-7 밖 · 몫 0.1) · 1e-7 은 납작.
-    //    (더 가는 삼각은 누를 때 거리가 h²/2 만 바뀌어 강체로 읽힌다 — forks RB-F1)
-    for (double h : {2e-3, 1e-7}) {
+    // ② 셸 — 밑변 2 · 높이 h 의 가는 삼각(원점) — h 2e-3 · 2e-6 은 잰다(높이를 1/10 로 누르면 몫 0.1 — 2e-6 은 꼭짓점 거리가 h²/2 만 바뀌어 거리 잣대 안이지만
+    //    넓이가 1/10 이라 강체가 아니다 · 사용자 결정 12-20 RB-F1 「넓이도 같아야 강체」) · 1e-7 은 납작
+    for (double h : {2e-3, 2e-6, 1e-7}) {
         const std::vector<Vector3D> tri = {Vector3D(0, 0, 0), Vector3D(2, 0, 0), Vector3D(1, h, 0)};
         const std::vector<Vector3D> pressed = {Vector3D(0, 0, 0), Vector3D(2, 0, 0), Vector3D(1, 0.1 * h, 0)};
         const rb::Ratio res = rb::shellRatio(tri, pressed, r);
-        if (h > 1e-4) {
+        if (h > 1e-6) {
             ASSERT_TRUE(res == rb::Ratio::Measured);
             ASSERT_NEAR(r, 0.1, 1e-6);
         } else {

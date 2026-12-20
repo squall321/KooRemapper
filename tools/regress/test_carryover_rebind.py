@@ -1463,6 +1463,16 @@ def main(binary):
         check("E-31 높이 0.01 의 가는 삼각 셸 이웃을 높이의 0.9 만큼 누름 — 납작이 아니라 잰다 · 몫 0.1 · quality_neighbour",
               rc == 1 and sh.get("flat") == 0 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.1) < 2e-3, (rep["problems"], rep["shared"]))
 
+        # 넓이도 같아야 강체(사용자 결정 12-20 RB-F1) — 높이 2e-5 의 가는 삼각을 높이의 0.9 만큼 누르면 꼭짓점 거리는 h²/2(2e-10)만 바뀌어 거리 잣대 안이지만
+        #   넓이가 1/10 — 강체가 아니라 꼭짓점 셈(몫 0.1)으로 거절(예전엔 몫 1 · rc 0)
+        sl2 = ["%8d%16.9e%16.9e%16.9e" % (9781 + q, *pt) for q, pt in enumerate(((x0 + h_, y0 - 1.0, z0), (x0 + h_, y0 + 1.0, z0)))]
+        d = noise_deck("thin_sliver_rigid", (0.9 * h_, 0.0, 0.0), sl2, [], [], ["%8d%8d%8d%8d%8d%8d" % (9791, 10, s3, 9781, 9782, 9782)])
+        rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+        rep = load_rep(d)
+        sh = rep["shared"][0] if rep["shared"] else {}
+        check("E-32 높이 2e-5 의 가는 삼각 셸을 0.9 h 누름(꼭짓점 거리는 잣대 안) — 넓이가 1/10 이라 강체 아님 · 몫 0.1 · quality_neighbour",
+              rc == 1 and sh.get("min_ratio") is not None and abs(sh["min_ratio"] - 0.1) < 2e-3, (rep["problems"], rep["shared"]))
+
         print("F 변위장 꼴 바이트의 나눔 비트(판 2 SHARED_BIT = 8) — refuse 는 거절 · follow 는 받는다")
         d = stage("bit")
         plan = json.load(open(os.path.join(d, "plan.json"), encoding="utf-8"))

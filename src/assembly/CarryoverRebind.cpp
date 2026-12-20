@@ -344,8 +344,11 @@ Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D
         for (size_t b = a + 1; b < m && rigid; ++b)
             rigid = std::fabs((after[a] - after[b]).magnitude() - (before[a] - before[b]).magnitude()) <= rigidTol;
     if (rigid) {
+        // 넓이도 같아야 강체(사용자 결정 12-20 RB-F1) — 넓이 법선 크기 차 ≤ L × 같은 잣대. 거리만 보면 가는 셸(높이 h ≲ √(2 tol L))의 납작해짐이 반올림 잣대 안에
+        //   들어 몫 1 로 지나갔다(자리 18 · h 2e-5 · 0.9 h 누름이 rc 0) — 그 셸은 꼭짓점 셈으로 간다
         auto areaNormal = [m](const std::vector<Vector3D>& p) { return m == 4 ? (p[2] - p[0]).cross(p[3] - p[1]) : (p[1] - p[0]).cross(p[2] - p[0]); };
-        if (areaNormal(before).dot(areaNormal(after)) > 0) {
+        const Vector3D nb = areaNormal(before), na = areaNormal(after);
+        if (nb.dot(na) > 0 && std::fabs(na.magnitude() - nb.magnitude()) <= L * rigidTol) {
             ratio = 1.0;
             return Ratio::Measured;
         }

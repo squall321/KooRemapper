@@ -83,8 +83,9 @@ enum class Ratio { Measured, Flat, FlatInverted, Unchecked };
 // 앞 · 뒤 솔리드(같은 꼴)의 가장 작아진 몫 — 처음부터 납작하면 Flat(뒤에 크게 뒤집혔으면 FlatInverted), 아니면 잡음 모서리(kCornerNoise)를 건너 Measured.
 //   꼴 · 코너 수가 안 맞으면 Unchecked
 Ratio solidRatio(const Solid& before, const Solid& after, double& minRatio);
-// 셸(고유 꼭짓점 셋 · 넷 — 고리 차례) — 처음부터 납작하면 Flat. 강체(뒤 꼭짓점 사이 거리가 모두 앞과 tol 안으로 같다 — tol 은 앞 · 뒤 좌표로 잰
-//   deckTolerance)이고 앞뒤 넓이 법선(사각은 두 대각선 외적 (c2 − c0) × (c3 − c1) · 삼각은 두 변 외적)의 내적 > 0 이면 몫 1(VA 검토 결정 Q-b 「강체 셸 몫 1 은
+// 셸(고유 꼭짓점 셋 · 넷 — 고리 차례) — 처음부터 납작하면 Flat. 강체(뒤 꼭짓점 사이 거리가 모두 앞과 tol 안으로 같고 넓이 법선 크기 차가 L × tol 안 —
+//   tol 은 앞 · 뒤 좌표로 잰 deckTolerance · 넓이 조건은 사용자 결정 12-20 RB-F1 「넓이도 같아야 강체」)이고 앞뒤 넓이 법선(사각은 두 대각선 외적
+//   (c2 − c0) × (c3 − c1) · 삼각은 두 변 외적)의 내적 > 0 이면 몫 1(VA 검토 결정 Q-b 「강체 셸 몫 1 은
 //   법선이 같은 쪽일 때만」 — 꼭짓점 외적 셈은 강체로 돌린 셸에도 cos θ 를 낸다). 그 밖은 꼭짓점마다 이웃 두 변의 외적(c_k = (p_{k+1} − p_k) × (p_{k−1} − p_k))을
 //   뒤 · 앞으로 재어 (뒤 · 앞) ÷ (앞 · 앞) 의 가장 작은 값(검토 Q2 — 나비넥타이는 두 꼭짓점이 음수 · 잡음 꼭짓점은 건넌다). 꼭짓점 수가 다르면 Unchecked
 Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio);
