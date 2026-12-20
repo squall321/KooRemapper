@@ -393,7 +393,9 @@ int runTetRemesh(const std::string& configPath,
     }
     // ★주 덱 요소의 절점이 인클루드에 있으면 멈춘다(2026-12-19 · 12차 RD C2 (가) 「tetremesh 는 절점이 인클루드에 있으면 shellmap(Q3)과 같은 글로
     //   rc 1」) — 이 op 은 주 덱의 *NODE · *ELEMENT 만 다시 쓴다. 예전엔 그 절점을 못 읽고 산출에도 싣지 않아 없는 절점을 가리키는 요소가 든 덱을
-    //   rc 0 으로 냈다. 주 덱과 인클루드에 겹친 번호도 같은 관문이다(Q4 — B4 글)
+    //   rc 0 으로 냈다. 주 덱과 인클루드에 겹친 번호도 같은 관문이다(Q4 — B4 글).
+    //   글 꼬리는 제 키를 먼저(2026-12-20 사용자 결정 「제 키를 먼저 + strip — … 이 op 의 flatten_includes: true 로 펼치거나 strip 의 flatten_includes:
+    //   true 로 펼친 한 파일을 주십시오」) · 이 op 은 절점을 옮기지 않으니 「그 절점을 싣지 못한다」(위 [WARN] 줄과 한 길)
     if (splitDeck) {
         std::set<int> missing, present;
         for (const auto& [eid, e] : mesh.getElements()) {
@@ -401,7 +403,9 @@ int runTetRemesh(const std::string& configPath,
             mesh.forEachElementNode(e, [&](int nid) { if (nid > 0) (mesh.getNode(nid) ? present : missing).insert(nid); });
         }
         const std::string why = KooRemapper::include_closure::mainOnlyNodesRefusal(
-            "tetremesh", cfg.model, present, missing, "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)");
+            "tetremesh", cfg.model, present, missing,
+            "이 op 의 flatten_includes: true 로 펼치거나 strip 의 flatten_includes: true 로 펼친 한 파일을 주십시오", nullptr,
+            "주 덱의 *NODE · *ELEMENT 만 다시 쓰므로 그 절점을 싣지 못한다");
         if (!why.empty()) { console.error(why); return 1; }
     }
 

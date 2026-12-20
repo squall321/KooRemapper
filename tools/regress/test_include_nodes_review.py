@@ -34,8 +34,11 @@
   R-7 mB3 stackwrap 평면 적층의 절점 절반이 인클루드 → rc 1 · 「stackwrap: 옮길 절점 N 개가 인클루드」 · 출력 없음(예전 rc 0 찢긴 덱)
   R-8 mB5 인클루드 중첩이 깊이 상한을 넘어 절점을 못 읽음 → split rc 1 · 「인클루드 깊이 상한에 걸려 더 따라가지 않았다」
   R-9 ★C1 disconnect · offset · wrap 의 절점이 못 찾은 인클루드 안 → rc 1 · B2 까닭 글(예전 rc 0 — 원점 새 절점 · 틀린 층 · 틀린 응력)
-  R-10 ★C2 tetremesh 주 덱 요소의 절점이 인클루드 → rc 1 · shellmap 과 같은 글(예전 rc 0 · 산출에 그 절점이 없다)
+  R-10 ★C2 tetremesh 주 덱 요소의 절점이 인클루드 → rc 1 · shellmap 과 같은 틀의 글 — 꼬리는 제 키를 먼저 + strip · 「그 절점을 싣지 못한다」(12-20 결정)
   R-11 ★C4 hfdamp selective — *PART 카드의 매개변수 참조는 「정수로 읽지 못했다」 rc 1 · 한 블록의 파트 여럿은 rc 0(예전 둘 다 「Unhandled error: stoi」)
+       ★RD-1(12-20) 옵션 꼴(_CONTACT · _PRINT · _FIELD · _CONTACT_FIELD · _INERTIA IRCS 0 · 1 · _REPOSITION_PRINT 빈 옵션 카드)의 파트를 다 고른다
+       ★RD-Q2(12-20) 층 MID 꼴(_STACKED_ELEMENTS · _COMPOSITE)만 있으면 rc 1 · 다른 파트를 고르면 경고
+  R-12 RD-2(12-20) 인클루드 폭 물려받기 임시 사본 — O_EXCL · 0600(strace 가 있을 때) · TMPDIR 에 남지 않는다
   R-7 의 ★C3 — stackwrap 의 B3 · B2 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」
   시작 판(bdc1db0e)에서 ★ 는 빨강. mB 항(넷)은 그 판도 초록이다 — 검토가 짚은 살아남은 변이(mB1 · mB2 · mB3 · mB5)를 잡으려고 둔다.
 
@@ -428,13 +431,15 @@ def main():
             put(os.path.join(d, INC), inc)
             put(os.path.join(d, "t.yaml"), "model: demo_flat_tet.k\noutput: out.k\nbackend: localimprove\ntarget_pids: [1]\n")
             rc, out, made = sh(binary, d, "tetremesh", "t.yaml")
-            check("R-10 ★C2 tetremesh · 절점 절반이 인클루드 → rc 1 · 「tetremesh: 옮길 절점 N 개가 인클루드 「nodes_inc.k」 안에 정의돼 있다 …(strip 의 "
-                  "flatten_includes: true 로 펼친다)」 · 출력 없음(예전 rc 0 · 산출에 그 절점이 없었다)",
-                  rc == 1 and "tetremesh: 옮길 절점 " in out and "인클루드 「nodes_inc.k」 안에 정의돼 있다" in out
-                  and "(strip 의 flatten_includes: true 로 펼친다)" in errs(out) and not made, (rc, made, out[-400:]))
+            check("R-10 ★C2 tetremesh · 절점 절반이 인클루드 → rc 1 · 「tetremesh: 절점 N 개가 인클루드 「nodes_inc.k」 안에 정의돼 있다 … 그 절점을 "
+                  "싣지 못한다 · 이 op 의 flatten_includes: true 로 펼치거나 strip 의 flatten_includes: true 로 펼친 한 파일을 주십시오」 · 출력 없음"
+                  "(예전 rc 0 · 산출에 그 절점이 없었다 · 12-20 결정 — 제 키를 먼저 · 「옮길 절점」 말은 이 op 에 안 맞다)",
+                  rc == 1 and "tetremesh: 절점 " in out and "인클루드 「nodes_inc.k」 안에 정의돼 있다" in out
+                  and "그 절점을 싣지 못한다 · 이 op 의 flatten_includes: true 로 펼치거나 strip 의 flatten_includes: true 로 펼친 한 파일을 주십시오" in errs(out)
+                  and "옮길 절점" not in errs(out) and not made, (rc, made, out[-400:]))
             put(os.path.join(d, "f.yaml"), "model: demo_flat_tet.k\noutput: out.k\nbackend: localimprove\ntarget_pids: [1]\nflatten_includes: true\n")
             rc, out, made = sh(binary, d, "tetremesh", "f.yaml")
-            check("R-10 대조 — tetremesh · flatten_includes: true → 관문에 걸리지 않는다", "옮길 절점" not in out, (rc, out[-300:]))
+            check("R-10 대조 — tetremesh · flatten_includes: true → 관문에 걸리지 않는다", "인클루드 「" not in errs(out), (rc, out[-300:]))
         else:
             check("R-10   └ generate arc demo 로 사면체 덱을 짓는다", False, "generate 실패")
 
@@ -463,6 +468,88 @@ def main():
         rc, out, made = sh(binary, dm, "hfdamp", "h.yaml")
         check("R-11 ★C4 hfdamp selective · 한 *PART 블록의 파트 둘(둘째 제목은 빈 줄) + *PART_MODES → rc 0 · 「2 part(s) targeted」 · 「읽지 못했다」 없음(예전 「Unhandled error: stoi」)",
               rc == 0 and "2 part(s) targeted" in out and "읽지 못했다" not in out and "o.k" in made, (rc, made, out[-400:]))
+
+        # RD-1 — 옵션 꼴(Vol_I *PART Card 3 ~ 11)은 한 블록의 「제목 + 카드 2 + 옵션 카드」 되풀이 · RD-Q2 — 층 MID 꼴만 있으면 rc 1
+        def hexel(eid, pid, base):
+            return "%8d%8d" % (eid, pid) + "".join("%8d" % (base + k) for k in range(8))
+
+        def cube(base, x0):
+            pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+            return ["%8d%16.6f%16.6f%16.6f" % (base + k, x0 + x, y, z) for k, (x, y, z) in enumerate(pts)]
+        I3 = lambda ircs: "%10.3f%10.3f%10.3f%10.3e%10d%10d" % (0.5, 0.5, 0.5, 1e-6, ircs, 0)
+        I4 = "%10.3e%10.3e%10.3e%10.3e%10.3e%10.3e" % (1e-6, 0, 0, 1e-6, 0, 1e-6)
+        I5 = "%10.3f%10.3f%10.3f%10.3f%10.3f%10.3f" % (0, 0, 0, 0, 0, 0)
+        I6 = "%10.3f%10.3f%10.3f%10.3f%10.3f%10.3f%10d" % (1, 0, 0, 0, 1, 0, 0)
+        card = lambda pid: "%10d%10d%10d" % (pid, 1, 1)
+        opt_cases = (
+            ("*PART_CONTACT 두 파트", ["*PART_CONTACT", "PC1", card(1), "%10.3f%10.3f" % (0.2, 0.1), "PC2", card(2), "%10.3f%10.3f" % (0.2, 0.1)], [1, 2]),
+            ("*PART_PRINT 두 파트", ["*PART_PRINT", "PP1", card(1), "%10d" % 1, "PP2", card(2), "%10d" % 1], [1, 2]),
+            ("*PART_FIELD", ["*PART_FIELD", "PF1", card(1), "%10d" % 7], [1]),
+            ("*PART_CONTACT_FIELD 두 파트", ["*PART_CONTACT_FIELD", "A", card(1), "%10.3f" % 0.2, "%10d" % 7, "B", card(2), "%10.3f" % 0.2, "%10d" % 7], [1, 2]),
+            ("*PART_INERTIA 두 파트(IRCS 0)", ["*PART_INERTIA", "PI1", card(1), I3(0), I4, I5, "PI2", card(2), I3(0), I4, I5], [1, 2]),
+            ("*PART_INERTIA 두 파트(IRCS 1 — Card 6)", ["*PART_INERTIA", "PI1", card(1), I3(1), I4, I5, I6, "PI2", card(2), I3(1), I4, I5, I6], [1, 2]),
+            ("*PART_REPOSITION_PRINT · 빈 옵션 카드", ["*PART_REPOSITION_PRINT", "RP1", card(1), "%10d%10d%10d" % (1, 0, 0), "", "RP2", card(2),
+                                                     "%10d%10d%10d" % (1, 0, 0), "%10d" % 1], [1, 2]),
+        )
+        for k, (label, partlines, pids) in enumerate(opt_cases):
+            dd = os.path.join(root, "rd1_%d" % k)
+            os.makedirs(dd)
+            L = ["*KEYWORD", "*NODE"]
+            for j, pid in enumerate(pids):
+                L += cube(100 * (j + 1), 3.0 * j)
+            L += ["*ELEMENT_SOLID"] + [hexel(10 + j, pid, 100 * (j + 1)) for j, pid in enumerate(pids)]
+            L += partlines + ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"]
+            put(os.path.join(dd, "m.k"), "\n".join(L) + "\n")
+            put(os.path.join(dd, "h.yaml"), "model: m.k\noutput: o.k\nmode: selective\ndt_target: 1.0e-5\n")
+            rc, out, made = sh(binary, dd, "hfdamp", "h.yaml")
+            check("R-11 ★RD-1 hfdamp selective · %s → 「%d part(s) targeted」 · 경고 없음(12-19 판은 둘째 파트 · _FIELD 파트를 말없이 뺐다)" % (label, len(pids)),
+                  rc == 0 and "%d part(s) targeted" % len(pids) in out and "[WARN]" not in out and "Falling back" not in out, (rc, out[-400:]))
+        # RD-Q2 — 층 MID 꼴(_STACKED_ELEMENTS · _COMPOSITE)만 있으면 rc 1 · 다른 파트를 고르면 경고
+        for k, (label, extra, want_rc) in enumerate((
+                ("*PART_STACKED_ELEMENTS 만", ["*PART_STACKED_ELEMENTS", "PS1", "%10d%10d" % (1, 1), "%10d%10d%10d%10d" % (1, 1, 1, 0)], 1),
+                ("*PART_COMPOSITE 만", ["*PART_COMPOSITE", "PCO", "%10d%10d" % (1, 0), "%10d%10.3e%10.3f" % (1, 0.5, 0.0)], 1),
+                ("*PART_COMPOSITE + 맨 *PART 파트(고른다)", ["*PART_COMPOSITE", "PCO", "%10d%10d" % (9, 0), "%10d%10.3e%10.3f" % (1, 0.5, 0.0),
+                                                          "*PART", "P1", card(1)], 0))):
+            dd = os.path.join(root, "rdq2_%d" % k)
+            os.makedirs(dd)
+            L = ["*KEYWORD", "*NODE"] + cube(100, 0.0) + ["*ELEMENT_SOLID", hexel(10, 1, 100)] + extra + \
+                ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10.3e%10.3e%10.3f" % (1, 7.85e-9, 2.1e5, 0.3), "*END"]
+            put(os.path.join(dd, "m.k"), "\n".join(L) + "\n")
+            put(os.path.join(dd, "h.yaml"), "model: m.k\noutput: o.k\nmode: selective\ndt_target: 1.0e-5\n")
+            rc, out, made = sh(binary, dd, "hfdamp", "h.yaml")
+            want = "층마다 MID 를 두는 *PART 블록 1 개를 읽지 않았다"
+            if want_rc:
+                check("R-11 ★RD-Q2 hfdamp selective · %s → rc 1 · 「%s」 · 전체 감쇠로 바꾸지 않는다(예전 「Falling back to global」 rc 0)" % (label, want),
+                      rc == 1 and want in errs(out) and "전체 감쇠(PSID=0)로 바꾸지 않는다" in errs(out) and "Falling back" not in out and not made,
+                      (rc, made, out[-400:]))
+            else:
+                check("R-11 ★RD-Q2 대조 — hfdamp selective · %s → rc 0 · 「1 part(s) targeted」 · [WARN] 「%s … 그 파트는 보지 않았다」" % (label, want),
+                      rc == 0 and "1 part(s) targeted" in out and want in out and "그 파트는 보지 않았다" in out, (rc, out[-400:]))
+
+        print("[R-12 RD-2 인클루드 폭 물려받기 임시 사본 — 0600 · 남지 않는다]")
+        tdir = os.path.join(root, "tmpd")
+        os.makedirs(tdir)
+        env = dict(os.environ, TMPDIR=tdir)
+        for f in ("o.k",):
+            if os.path.exists(os.path.join(idr, f)):
+                os.remove(os.path.join(idr, f))
+        strace = shutil.which("strace")
+        trace = os.path.join(root, "strace.log")
+        args = ([strace, "-f", "-e", "trace=open,openat", "-o", trace] if strace else []) + [binary, "assemble", "c.yaml"]
+        p = subprocess.run(args, cwd=idr, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace", env=env)
+        left = [f for f in os.listdir(tdir) if ".kr_tmp_incw_" in f]
+        check("R-12 RD-2 I10 주 덱 + `*KEYWORD` 없는 인클루드 · split → rc 0 · 임시 사본이 TMPDIR 에 남지 않는다", p.returncode == 0 and not left,
+              (p.returncode, left, (p.stdout + p.stderr)[-300:]))
+        if strace:
+            first = {}   # 임시 사본 경로마다 처음 만든 열기(뒤의 ofstream 다시 열기는 이미 0600 인 파일을 자른다)
+            for l in open(trace, encoding="utf-8", errors="replace"):
+                m = re.search(r'"([^"]*\.kr_tmp_incw_[^"]*)"', l)
+                if m and "O_CREAT" in l and m.group(1) not in first:
+                    first[m.group(1)] = l.strip()
+            check("R-12 ★RD-2 임시 사본은 O_EXCL · 0600 으로 처음 만든다(예전 공용 temp 에 ofstream 0644)",
+                  bool(first) and all("O_EXCL" in l and "0600" in l for l in first.values()), list(first.values())[:3])
+        else:
+            check("R-12 RD-2 임시 사본 권한 — strace 가 없어 재지 않는다(건너뜀)", True)
 
         print("[R-8 mB5 인클루드 깊이 상한]")
         dd = os.path.join(root, "deep")

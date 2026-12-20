@@ -16,6 +16,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <system_error>
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace KooRemapper {
 namespace include_closure {
@@ -595,12 +602,22 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
             if (ownKw || mainFw == 8 || mainKw.empty()) {
                 m = reader.readFile(f.path);
             } else {
+                // 임시 사본은 나만 읽게(0600) O_EXCL 로 먼저 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다 ·
+                //   StagedWrite 의 0600 관례). 이름에 프로세스 번호를 넣어 동시 실행이 겹치지 않는다. `.kr_tmp_` 표지 — 죽은 잡이 남겨도 산출로 올리지 않는다
                 const auto tick = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
                 const fs::path tmp = fs::temp_directory_path() /
-                    (".kr_tmp_incw_" + std::to_string(tick % 1000000007ULL) + "_" + std::to_string(fi) + ".k");
+                    (".kr_tmp_incw_" + std::to_string(static_cast<long long>(::getpid())) + "_" + std::to_string(tick % 1000000007ULL) + "_" +
+                     std::to_string(fi) + ".k");
+#ifndef _WIN32
+                {
+                    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+                    if (fd < 0) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 만들 수 없다: " + tmp.string());
+                    ::close(fd);
+                }
+#endif
                 struct Gone { fs::path p; ~Gone() { std::error_code ec; fs::remove(p, ec); } } gone{tmp};
                 {
-                    std::ofstream o(tmp, std::ios::binary);
+                    std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
                     o << mainKw << "\n";
                     for (const auto& l : f.lines) o << l << "\n";
                     o << "*END\n";
@@ -674,7 +691,7 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
 }
 
 std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
-                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest) {
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest, const std::string& why) {
     std::vector<int> ask(missing.begin(), missing.end());
     ask.insert(ask.end(), present.begin(), present.end());
     const IncludeHit hit = nodesInIncludes(mainPath, ask);
@@ -690,8 +707,9 @@ std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainP
         return op + ": 절점 " + std::to_string(dupFirst) + " 이 주 덱과 인클루드 「" + dupFile + "」 에 둘 다 정의돼 있다(겹친 " + std::to_string(dupN) +
                " 개) — 어느 자리인지 정하지 않는다(LS-DYNA 는 번호가 겹친 덱을 멈춘다) — 출력 파일을 쓰지 않았습니다";
     if (onlyN > 0)
-        return op + ": 옮길 절점 " + std::to_string(onlyN) + " 개가 인클루드 「" + onlyFile + "」 안에 정의돼 있다(첫째 절점 " + std::to_string(onlyFirst) +
-               ") — 주 덱만 고쳐 쓰므로 옮기지 못한다 · " + tail + " — 출력 파일을 쓰지 않았습니다";
+        return op + (why.empty() ? ": 옮길 절점 " : ": 절점 ") + std::to_string(onlyN) + " 개가 인클루드 「" + onlyFile + "」 안에 정의돼 있다(첫째 절점 " +
+               std::to_string(onlyFirst) + ") — " + (why.empty() ? std::string("주 덱만 고쳐 쓰므로 옮기지 못한다") : why) + " · " + tail +
+               " — 출력 파일을 쓰지 않았습니다";
     return std::string();
 }
 

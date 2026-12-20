@@ -690,9 +690,9 @@ quality:
           "  세고 이어 간다(fallback 이 받는다 · 코어 덤프 없음 · 패치마다 약 0.6 ms 더 든다 · 윈도 빌드는 격리 없음)",
           "★빈 칸(2026-12-19 · 검토 결정 Q6) — target_pids · element_ids 의 빈 칸([2, , 3])은 rc 1 「<키> 를 수로 읽지 못했다」 · 끝 쉼표는",
           "  칸이 아니다(전엔 빈 칸을 건너뛰었다)",
-          "★인클루드 절점(2026-12-19 · C2) — 펼치지 않은 덱의 요소가 인클루드 절점을 가리키면 rc 1 「tetremesh: 옮길 절점 N 개가",
-          "  인클루드 「f」 안에 정의돼 있다 … 닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」(shellmap 과 같은 글 ·",
-          "  이 op 의 flatten_includes: true 도 된다) · 겹친 번호도 rc 1(전엔 산출에 그 절점이 없는 덱을 rc 0)",
+          "★인클루드 절점(2026-12-19 · C2 · 12-20 결정) — 펼치지 않은 덱의 요소가 인클루드 절점을 가리키면 rc 1 「tetremesh: 절점 N 개가 인클루드",
+          "  「f」 안에 정의돼 있다 … 그 절점을 싣지 못한다 · 이 op 의 flatten_includes: true 로 펼치거나 strip 의 flatten_includes: true 로 펼친 한",
+          "  파일을 주십시오」(shellmap 과 같은 틀) · 겹친 번호도 rc 1(전엔 산출에 그 절점이 없는 덱을 rc 0)",
           "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 산출은 메시만이다. backend: tetgen 이 새 절점을 지었고 대상 파트의 절점이 원본 덱의 목록",
           "  세트 · IV · SPC 줄에 있으면 [WARN] 「tetremesh tetgen: 새 형상의 새 절점 N 개는 …」(N 은 나눔 절점을 뺀 수)",
           "★나눔 절점과 원본 카드(2026-12-19 · 사용자 결정 A3-2) — localimprove 의 나눔 절점(긴 안쪽 모서리의 가운데)은 K23 부모 절점 규칙(모서리 두 끝)으로",
@@ -1348,10 +1348,10 @@ mode: global
           "  예전엔 재질 뒤의 *MAT_ADD_EROSION 이 RO · E 를 덮었고 _TITLE 재질은 제목 줄을 읽어 그 파트가 감쇠에서 빠졌다)",
           "★selective 의 요소는 정본 걸음으로 읽는다(2026-12-04 — 전엔 토큰 수로 갈라 두 줄 꼴 솔리드(_ORTHO · _DOF · 2차 · 맨 두 줄 카드)의",
           "  시간 간격을 재지 않았고 COMPOSITE 층 줄을 셸로 읽었다). COMPOSITE 셸은 층 MID 로 — 가장 빠른 층의 파동 속도. 두께 셸은 예전처럼 재지 않는다",
-          "★selective 덱 칸(2026-12-19 · C4) — *PART 카드(한 블록의 「제목 + 카드」 되풀이 · _MODES · _MOVE · _COMPOSITE 등은 안 읽는다) · *NODE 줄을",
-          "  수 전체로 읽는다. 못 읽은 카드(매개변수 참조 &id 등)는 「*PART 카드 N 장의 PID · SECID · MID 를 정수로 읽지 못했다」 —",
-          "  고른 파트가 있으면 경고, 없으면 rc 1",
-          "  (전체 감쇠로 바꾸지 않는다 · 전엔 「Unhandled error: stoi」)"])
+          "★selective 덱 칸(2026-12-19 · C4 · 12-20 RD-1 · RD-Q2) — 맨 *PART 와 옵션 꼴(_INERTIA · _REPOSITION · _CONTACT · _PRINT · _ATTACHMENT_NODES ·",
+          "  _AVERAGED · _FIELD)은 한 블록의 「제목 + 카드 2 + 옵션 카드」 되풀이로 읽는다 · 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR …)은 지나간다",
+          "  · *NODE 줄은 수 전체로. 못 읽은 카드(매개변수 참조 &id 등) · 못 읽은 *NODE 줄 · 읽지 않은 층 MID 꼴(_COMPOSITE · _STACKED_ELEMENTS)이",
+          "  있으면 고른 파트가 있을 때 경고, 없을 때 전체 감쇠로 바꾸지 않고 rc 1(전엔 「Unhandled error: stoi」 · 층 MID 꼴은 말없이 전체 감쇠 rc 0)"])
 
 # ── 솔버 설정 ──
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
