@@ -218,6 +218,26 @@ const std::vector<DefinitionNodeCard>& definitionNodeCards() {
     return t;
 }
 
+const std::vector<NodeLineCard>& nodeLineCards() {
+    static const std::vector<NodeLineCard> t = {
+        {"*INITIAL_TEMPERATURE_NODE", 0, 1, 0, {0}},           // NID TEMP LOC                Vol_I 191142-191190
+        {"*BOUNDARY_TEMPERATURE_NODE", 0, 1, 0, {0}},          // NID TLCID TMULT LOC …       47914-47990
+        {"*LOAD_THERMAL_CONSTANT_NODE", 0, 1, 0, {0}},         // NID T                       212433-212460
+        {"*LOAD_THERMAL_VARIABLE_NODE", 0, 1, 0, {0}},         // NID TS TB LCID              213431-213460
+        {"*DATABASE_HISTORY_NODE_ID", 0, 1, 0, {0}},           // ID HEADING(Card 1b)         122066-122200
+        {"*DATABASE_HISTORY_NODE_LOCAL", 0, 1, 0, {0}},        // ID CID REF HFO(Card 1c)
+        {"*DATABASE_HISTORY_NODE_LOCAL_ID", 0, 2, 0, {0}},     // Card 1c + HEADING(Card 1c.1)
+        {"*CONSTRAINED_LINEAR_GLOBAL", 1, 1, 0, {0}},          // LCID / NID DOF COEF …       60210-60300
+        {"*CONSTRAINED_LINEAR_LOCAL", 1, 1, 0, {0}},           // LCID / NID DOF CID COEF …   60428-60520
+        {"*CONSTRAINED_SPOTWELD", 0, 1, 0, {0, 1}},            // N1 N2 SN SS N M TF EP       65365-65450
+        {"*CONSTRAINED_SPOTWELD_ID", 0, 2, 1, {0, 1}},         // WID / N1 N2 …
+        {"*CONSTRAINED_SPOTWELD_FILTERED_FORCE", 0, 2, 0, {0, 1}},      // N1 N2 … / NF TW
+        {"*CONSTRAINED_SPOTWELD_ID_FILTERED_FORCE", 0, 3, 1, {0, 1}},   // WID / N1 N2 … / NF TW
+        {"*CONSTRAINED_SPOTWELD_FILTERED_FORCE_ID", 0, 3, 1, {0, 1}},   // (옵션 차례는 자유)
+    };
+    return t;
+}
+
 bool mayReference(const std::string& kw) {
     // `find` 가 칸을 읽는 갈래 — 위 가지들과 같은 이름이어야 한다.
     static const char* const kFam[] = {

@@ -37,6 +37,7 @@ struct SetDef {
     int sid = 0;
     std::string kw;            // 블록 키워드(대문자 · 접미사 뗌)
     bool opaque = false;       // `&` 매개변수 칸 — 멤버를 단정하지 못한다(넓히지 않는다)
+    std::vector<int> readMem;  // 매개변수 세트가 읽힌 줄에서 가진 부모 · 새 절점(경고를 부모가 걸릴 때만 낸다 — 12-20 D3)
     std::vector<std::array<long long, 3>> ranges;   // GENERATE — (시작 · 끝 · 증분 — 0 이면 1)
     std::vector<int> added;    // 넣을 새 절점(지은 차례)
     bool inRange(long long n) const {
@@ -58,13 +59,21 @@ struct Tally {
     size_t born = 0;
     size_t iv = 0, spc = 0;
     std::map<size_t, size_t> setAdd;                        // 세트 차례 → 넣은 수
-    std::map<size_t, size_t> warnLoad, warnRange, warnForm, warnInclude;
+    std::map<size_t, size_t> warnLoad, warnRange, warnForm, warnInclude, warnInterp;
+    std::set<int> offSurface;                               // 세트에 넣었는데 그 세트 절점만으로 이룬 겉면 위가 아닌 새 절점(12-20 Q1)
+    std::set<int> offSurfaceSids;
     size_t ivDone = 0, spcDone = 0;                         // 이미 줄이 있던 새 절점(같은 자리 옮기기가 옮겨 둔 줄 — 더하지 않는다)
     std::map<std::string, size_t> warnCard;                 // 그 밖의 절점 줄 카드 → 새 절점 수
     size_t ivPartial = 0, ivFrame = 0, ivConflict = 0, spcPartial = 0, spcFrame = 0, spcConflict = 0;
 };
 
 std::string upperOf(std::string s) { return cards::upper(std::move(s)); }
+
+const noderefs::NodeLineCard* nodeLineCardOf(const std::string& kw) {
+    for (const auto& c : noderefs::nodeLineCards())
+        if (kw == c.keyword) return &c;
+    return nullptr;
+}
 
 bool parseReal(const std::string& s, double& out) {
     if (s.empty()) { out = 0.0; return true; }   // 빈 칸 = 기본값 0
@@ -122,7 +131,7 @@ std::string realField(double v, int width) {
 }
 
 Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<Born>& bornAll,
-              const std::function<bool(int)>& alive) {
+              const std::function<bool(int)>& alive, const std::map<int, std::vector<int>>* lumpParts) {
     Result res;
     std::vector<const Born*> born;
     for (const auto& b : bornAll)
@@ -134,12 +143,21 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
     for (const auto* b : born) {
         need.insert(b->id);
         for (int p : b->parents) need.insert(p);
+        for (const auto& f : b->faces) need.insert(f.begin(), f.end());   // 부모 꼴을 담는 겉면의 꼭짓점(Q1 — 그 세트에 다 드나)
     }
+    // 덩어리 세트 판정(G2) — 새 절점의 파트 가운데 안쪽 꼭짓점이 있는 파트의 꼭짓점도 담는다(세트가 그 파트를 다 품나)
+    std::set<int> lumpPids;
+    if (lumpParts)
+        for (const auto* b : born)
+            if (b->facesKnown)
+                for (int p : b->parts)
+                    if (auto it = lumpParts->find(p); it != lumpParts->end() && lumpPids.insert(p).second) need.insert(it->second.begin(), it->second.end());
 
     std::vector<SetDef> sets;
     std::unordered_map<int, std::vector<size_t>> setsOf;     // 절점 → 그 절점이 든 세트(LIST · COLUMN · GENERAL 의 NODE 줄)
     std::map<int, std::vector<int>> setRefs;                  // _ADD · _INTERSECT · GENERAL 의 SET_NODE — 세트 → 품은 세트
     std::set<int> loadDirect;                                 // *LOAD_NODE_SET 이 쓰는 SID
+    std::set<int> interpDirect;                               // *CONSTRAINED_INTERPOLATION ITYP 1 의 독립 절점 세트 SID(12-20 Q2)
     std::unordered_map<int, std::vector<IvEntry>> ivOf;
     std::unordered_map<int, std::vector<SpcEntry>> spcOf;
     std::map<std::string, std::unordered_set<int>> cardNodes; // 그 밖의 절점 줄 카드 → 가리킨 절점
@@ -174,7 +192,8 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                     d.kind = lc == noderefs::ListCard::SetNodeList ? SetDef::List : lc == noderefs::ListCard::SetNodeColumn ? SetDef::Column : SetDef::General;
                     for (size_t m = head; m < b.data.size(); ++m) {
                         const std::string& ln = L[b.data[m]];
-                        if (cards::hasParameterRef(ln)) { d.opaque = true; continue; }
+                        // `&` 줄은 세트를 단정하지 못하게 한다 — 그 줄의 숫자 칸은 읽힌 멤버로만 적는다(경고를 부모가 걸릴 때만 내려고 · 넓히지 않는다 · 12-20 D3)
+                        if (cards::hasParameterRef(ln)) d.opaque = true;
                         const auto c = cut(ln, w10);
                         if (lc == noderefs::ListCard::SetNodeGeneral) {
                             if (c.f.empty()) continue;
@@ -212,6 +231,7 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                 }
                 const size_t idx = sets.size();
                 if (!d.opaque) for (int v : mem) setsOf[v].push_back(idx);
+                else d.readMem = std::move(mem);
                 sets.push_back(std::move(d));
                 continue;
             }
@@ -267,6 +287,38 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                 }
                 continue;
             }
+            // ★보간 구속(2026-12-20 · 사용자 결정 Q2) — Card 1 의 DNID 는 절점, Card 2(_LOCAL 이면 Card 3 과 짝)의 INID 는 ITYP 0 이면 절점 · 1 이면
+            //   절점 세트(Vol_I 54076 — 블록 하나가 구속 하나). 세트는 *LOAD_NODE_SET 처럼 두고 경고(넓히면 독립 절점의 가중이 바뀐다 — RBE3)
+            if (kw == "*CONSTRAINED_INTERPOLATION" || kw == "*CONSTRAINED_INTERPOLATION_LOCAL") {
+                if (b.data.empty()) continue;
+                const auto c1 = cut(L[b.data[0]], w10);
+                int dnid = 0, ityp = 0;
+                if (c1.f.size() > 1 && toInt(c1.f[1], dnid) && need.count(dnid)) cardNodes[kw].insert(dnid);
+                if (c1.f.size() > 4 && !parseIntField(c1.f[4], ityp)) ityp = 0;
+                const size_t grp = kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1;
+                for (size_t m = 1; m < b.data.size(); m += grp) {
+                    const auto c = cut(L[b.data[m]], w10);
+                    int v = 0;
+                    if (c.f.empty() || !toInt(c.f[0], v) || v <= 0) continue;
+                    if (ityp == 1) interpDirect.insert(v);
+                    else if (need.count(v)) cardNodes[kw].insert(v);
+                }
+                continue;
+            }
+            // 줄마다 절점 칸이 있는 그 밖의 카드(온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접 — 12-20) — 칸 자리는 정본 표 ④
+            //   (`noderefs::nodeLineCards` · `find` 는 아직 읽지 않는다). 온도 절점 카드는 경고만(사용자 결정 Q3)
+            if (const auto* nl = nodeLineCardOf(kw)) {
+                for (size_t m = nl->head + nl->line; m < b.data.size(); m += nl->group) {
+                    // 절점 칸은 고정폭으로 읽는다(콤마 줄만 자유형식) — 이력 _ID 의 HEADING 처럼 같은 줄의 글 칸에 빈칸이 있어도 번호 칸은 그 자리다
+                    const std::string& ln = L[b.data[m]];
+                    const auto c = ln.find(',') != std::string::npos ? cut(ln, w10) : cardcut::Cut{cards::fieldsFixed(ln, w10), true};
+                    for (int q : nl->fields) {
+                        int v = 0;
+                        if (static_cast<size_t>(q) < c.f.size() && toInt(c.f[static_cast<size_t>(q)], v) && need.count(v)) cardNodes[kw].insert(v);
+                    }
+                }
+                continue;
+            }
         }
         // 하중 점 · 이력 · 구속 · 질량 — 칸 뜻은 정본 탐지기(`noderefs::find`)
         const auto scan = noderefs::find(L, deckFw, [&](int v) { return need.count(v) > 0; });
@@ -288,6 +340,42 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
             if (loadUsed.insert(c).second) todo.push_back(c);
     }
 
+    // 보간 구속의 독립 절점 세트 — 하중 세트와 같은 닫힘(_ADD · _INTERSECT · GENERAL SET_NODE 로 품은 세트까지)
+    std::set<int> interpUsed = interpDirect;
+    for (std::vector<int> todo(interpDirect.begin(), interpDirect.end()); !todo.empty();) {
+        const int s = todo.back();
+        todo.pop_back();
+        auto it = setRefs.find(s);
+        if (it == setRefs.end()) continue;
+        for (int c : it->second)
+            if (interpUsed.insert(c).second) todo.push_back(c);
+    }
+    // 매개변수 세트 — 읽힌 줄에서 가진 절점 → 그 세트(부모가 걸리면 실행에 한 번 경고 — 12-20 D3)
+    std::unordered_map<int, std::vector<size_t>> opaqueOf;
+    for (size_t s = 0; s < sets.size(); ++s)
+        if (sets[s].opaque)
+            for (int v : sets[s].readMem) opaqueOf[v].push_back(s);
+    std::set<int> opaqueHit;
+    // 덩어리 세트(G2) — 세트 s 가 새 절점의 파트(안쪽 꼭짓점이 있는 파트) 하나의 꼭짓점을 모두 품는가(세트 · 파트마다 한 번 셈)
+    std::map<std::pair<size_t, int>, bool> lumpMemo;
+    auto isLump = [&](size_t s, const Born& b) {
+        for (int p : b.parts) {
+            if (!lumpPids.count(p)) continue;
+            auto key = std::make_pair(s, p);
+            auto m = lumpMemo.find(key);
+            if (m == lumpMemo.end()) {
+                bool all = true;
+                for (int c : lumpParts->at(p)) {
+                    auto ic = setsOf.find(c);
+                    if (ic == setsOf.end() || std::find(ic->second.begin(), ic->second.end(), s) == ic->second.end()) { all = false; break; }
+                }
+                m = lumpMemo.emplace(key, all).first;
+            }
+            if (m->second) return true;
+        }
+        return false;
+    };
+
     std::vector<size_t> rangeSets;   // 범위 꼴 세트만(새 절점마다 모든 세트를 돌지 않게)
     for (size_t s = 0; s < sets.size(); ++s)
         if (sets[s].kind == SetDef::Range && !sets[s].opaque && !sets[s].ranges.empty()) rangeSets.push_back(s);
@@ -304,6 +392,9 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
         Tally& T = tallies[ti->second];
         ++T.born;
         const auto& P = b->parents;
+        for (int p : P)
+            if (auto io = opaqueOf.find(p); io != opaqueOf.end())
+                for (size_t s : io->second) opaqueHit.insert(sets[s].sid);
 
         // ── 목록 절점 세트 — 부모가 모두 든 세트(첫 부모가 든 세트만 견준다) ──
         auto it0 = setsOf.find(P.front());
@@ -323,11 +414,26 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                     continue;   // 이미 든 멤버(restack 의 같은 자리 옮기기가 넣었다 — 결정 A2 「그대로」)
                 if (d.kind == SetDef::Column || d.kind == SetDef::General) { ++T.warnForm[s]; continue; }
                 if (loadUsed.count(d.sid)) { ++T.warnLoad[s]; continue; }
+                if (interpUsed.count(d.sid)) { ++T.warnInterp[s]; continue; }
                 if (!sources[d.src].editable) { ++T.warnInclude[s]; continue; }
                 d.added.push_back(b->id);
                 setsOf[b->id].push_back(s);
                 ++T.setAdd[s];
                 ++res.setMembers;
+                // ★Q1(12-20) — 넣되, 부모 꼴을 담는 겉면 가운데 그 세트 절점만으로 이룬 것이 없으면 센다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점).
+                //   덩어리 세트(그 파트의 꼭짓점을 모두 품은 세트 — 안쪽 꼭짓점이 있는 파트)는 안쪽 절점이 드는 것이 뜻대로라 세지 않는다(G2)
+                if (b->facesKnown && !isLump(s, *b)) {
+                    bool onSurface = false;
+                    for (const auto& f : b->faces) {
+                        bool allIn = !f.empty();
+                        for (int c : f) {
+                            auto ic = setsOf.find(c);
+                            allIn = allIn && ic != setsOf.end() && std::find(ic->second.begin(), ic->second.end(), s) != ic->second.end();
+                        }
+                        if (allIn) { onSurface = true; break; }
+                    }
+                    if (!onSurface) { T.offSurface.insert(b->id); T.offSurfaceSids.insert(d.sid); }
+                }
             }
         }
         // ── 범위 꼴 세트(GENERATE) — 부모가 모두 범위 안인데 새 번호는 밖이면 경고 ──
@@ -456,8 +562,6 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
 
     // ── 글 — op 마다 요약 한 줄 · 경고(카드 · 세트마다 한 줄) ──
     auto warn = [&](const std::string& s) { res.messages.push_back(s); ++res.warnings; };
-    std::vector<int> opaqueSids;
-    for (const auto& d : sets) if (d.opaque) opaqueSids.push_back(d.sid);
     for (const auto& T : tallies) {
         if (!T.setAdd.empty() || T.iv || T.spc) {
             std::vector<std::pair<int, size_t>> v;
@@ -473,6 +577,16 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
         for (const auto& [s, n] : T.warnLoad)
             warn(head + "절점 세트 SID " + std::to_string(sets[s].sid) + " 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점 " + std::to_string(n) +
                  " 개를 넣지 않았다(넣으면 총 힘이 커진다 · 세트는 그대로)");
+        for (const auto& [s, n] : T.warnInterp)
+            warn(head + "절점 세트 SID " + std::to_string(sets[s].sid) + " 는 *CONSTRAINED_INTERPOLATION 의 독립 절점 세트다 — 부모가 모두 든 새 절점 " +
+                 std::to_string(n) + " 개를 넣지 않았다(넣으면 독립 절점의 가중이 바뀐다 · 세트는 그대로)");
+        if (!T.offSurface.empty()) {
+            std::string l;
+            size_t k = 0;
+            for (int sid : T.offSurfaceSids) { if (k == 8) { l += " 외 " + std::to_string(T.offSurfaceSids.size() - 8) + " 개"; break; } l += (k++ ? ", " : "") + std::to_string(sid); }
+            warn(head + "목록 절점 세트(SID " + l + ")에 넣은 새 절점 " + std::to_string(T.offSurface.size()) + " 개는 그 세트 절점만으로 이룬 겉면 위가 아니다 — " +
+                 "부모가 모두 세트에 들어 넣었다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점도 든다 · 사용자 결정 Q1)");
+        }
         for (const auto& [s, n] : T.warnRange)
             warn(head + sets[s].kw + " SID " + std::to_string(sets[s].sid) + "(범위 꼴) — 부모가 모두 든 새 절점 " + std::to_string(n) +
                  " 개를 넣지 않았다(세트는 그대로)");
@@ -496,12 +610,7 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
         lineWarn("*INITIAL_VELOCITY_NODE", "ICID", T.ivPartial, T.ivFrame, T.ivConflict);
         lineWarn("*BOUNDARY_SPC_NODE", "CID", T.spcPartial, T.spcFrame, T.spcConflict);
     }
-    if (!opaqueSids.empty()) {
-        std::string l;
-        for (size_t k = 0; k < opaqueSids.size() && k < 8; ++k) l += (k ? ", " : "") + std::to_string(opaqueSids[k]);
-        if (opaqueSids.size() > 8) l += " 외 " + std::to_string(opaqueSids.size() - 8) + " 개";
-        warn("  [WARN] " + tallies.front().op + ": 매개변수(&) 칸이 든 절점 세트(SID " + l + ")는 멤버를 단정하지 못해 넓히지 않았다");
-    }
+    res.opaqueSids.assign(opaqueHit.begin(), opaqueHit.end());
     return res;
 }
 
@@ -584,7 +693,7 @@ std::vector<std::string> pendingWarnings(const std::string& path, const std::vec
     if (n == 0) return out;
     const std::vector<std::string> keep = deckLinesFile(path, false);
     const Result r = expand({{&keep, true, "원본 덱"}}, deckFieldWidth(keep), born, alive);
-    if (r.setAdds.empty() && !r.ivLines && !r.spcLines && !r.warnings) return out;
+    if (r.setAdds.empty() && !r.ivLines && !r.spcLines && !r.warnings && r.opaqueSids.empty()) return out;
     const std::string op = born.front().op;
     out.push_back(op + ": 나눔 절점 " + std::to_string(n) + " 개는 산출이 메시만이라 원본 덱의 세트 · 절점 줄에 넣지 않았다 — 원본 카드를 옮겨 붙일 때 "
                   "부모 절점 규칙(모서리 두 끝)으로 더할 것(사용자 결정 A3-2)");
@@ -594,6 +703,7 @@ std::vector<std::string> pendingWarnings(const std::string& path, const std::vec
     const std::string head = "  [WARN] " + op + ": ";
     for (const auto& m : r.messages)
         if (m.rfind(head, 0) == 0) out.push_back("  · " + m.substr(head.size()));
+    if (const std::string w = opaqueWarning(op, r.opaqueSids); !w.empty()) out.push_back("  · " + w.substr(head.size()));
     return out;
 }
 
@@ -609,6 +719,14 @@ std::string describe(const SourceRefs& r, bool withIv) {
     if (withIv && r.ivNodes) { s += sep + "*INITIAL_VELOCITY_NODE 줄(절점 " + std::to_string(r.ivNodes) + ")"; sep = " · "; }
     if (r.spcNodes) s += sep + "*BOUNDARY_SPC_NODE 줄(절점 " + std::to_string(r.spcNodes) + ")";
     return s;
+}
+
+std::string opaqueWarning(const std::string& op, const std::vector<int>& sids) {
+    if (sids.empty()) return std::string();
+    std::string l;
+    for (size_t k = 0; k < sids.size() && k < 8; ++k) l += (k ? ", " : "") + std::to_string(sids[k]);
+    if (sids.size() > 8) l += " 외 " + std::to_string(sids.size() - 8) + " 개";
+    return "  [WARN] " + op + ": 매개변수(&) 칸이 든 절점 세트(SID " + l + ")는 멤버를 단정하지 못해 넓히지 않았다";
 }
 
 std::string newGeometryWarning(const std::string& op, size_t newNodes, const SourceRefs& r) {

@@ -22,6 +22,8 @@
   F-9 ★disconnect 쐐기 + 사면체(사용자 결정 F1 (나)) — 쐐기 번호 둘(`1 2 3 3 6 7 8 8` · `2 3 1 1 7 8 6 6`) × czm · mefem · full 모두 맞닿은 면 1 · 새 절점 3
   F-10 disconnect 접힌 모서리만 나눈 두 쐐기 — 선은 사이 면이 아니다(rc 1 · 예전엔 넓이 0 의 접착 요소 · rc 0)
   F-11 disconnect 쐐기 + 사면체 + 삼각 셸(N4 = 0) — 정본 열쇠의 0 칸을 사이 절점으로 세지 않는다
+  F-12 ★czm 삼각 사이 면의 접착 요소 꼴(사용자 결정 Q4) — 쐐기가 낮은 PID · 쐐기 번호 셋 × 이웃 둘 — 겹친 꼭짓점이 N3 = N4 · N7 = N8
+  F-13 ★절점 칸이 0 인 요소 — disconnect full rc 1(예전엔 절점 0 사본 · rc 0) · 없는 번호는 정의되지 않은 절점 관문 그대로
   시작 판(021bcf51)에서 빨강 — 시험 끝에 센다.
 
 usage: test_surface_face_key.py <KooRemapper 바이너리>
@@ -274,6 +276,40 @@ def main():
             rc, con = run(binary, d, "assemble", mode + ".yaml")
             check("F-10 disconnect %s 접힌 모서리만 나눈 두 쐐기 — 「no inter-part faces found」 rc 1(선을 사이 면으로 보지 않는다)" % mode,
                   rc == 1 and "no inter-part faces found" in con and not os.path.exists(os.path.join(d, "o_%s.k" % mode)), (rc, con[-300:]))
+        # F-12 삼각 사이 면의 접착 요소 꼴(사용자 결정 Q4) — 쐐기가 낮은 PID · 쐐기 번호 셋 × 이웃(사면체 · 아래 쐐기) — N3 = N4 · N7 = N8
+        print("[disconnect] 접착 요소 꼴")
+        P.update({51: (0, 0, -1), 52: (1, 0, -1), 53: (0, 1, -1)})
+        for wtag, wedge in (("a", WEDGE(1, 2, 3, 6, 7, 8)), ("b", WEDGE(2, 3, 1, 7, 8, 6)), ("c", WEDGE(3, 1, 2, 8, 6, 7))):
+            for nb, nbel, nbn in (("tet", TET(1, 3, 2, 5), (5,)), ("wedge", WEDGE(51, 52, 53, 1, 2, 3), (51, 52, 53))):
+                d = os.path.join(root, "coh_%s_%s" % (wtag, nb))
+                os.makedirs(d)
+                L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *P[n]) for n in sorted((1, 2, 3, 6, 7, 8) + nbn)] + ["*ELEMENT_SOLID"]
+                L.append("%8d%8d" % (1, 1) + "".join("%8d" % n for n in wedge))
+                L.append("%8d%8d" % (2, 2) + "".join("%8d" % n for n in nbel))
+                L += ["*PART", "w", f10(1, 1, 1), "*PART", "n", f10(2, 1, 1), "*SECTION_SOLID", f10(1, 1),
+                      "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"), "*END", ""]
+                open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+                open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: disconnect\n    mode: czm\n    target_pid: 0\n")
+                rc, con = run(binary, d, "assemble", "c.yaml")
+                rows = [r for b in (blocks(os.path.join(d, "o.k")).get("*ELEMENT_SOLID", []) if rc == 0 else []) for r in b if r[8:16].strip() == "3"]
+                v = [int(rows[0][16 + 8 * k:24 + 8 * k]) for k in range(8)] if len(rows) == 1 else []
+                check("F-12 czm 쐐기 %s + %s(쐐기가 낮은 PID) — 접착 요소 %s 가 N3 = N4 · N7 = N8 · 아랫면 1 2 3" % (" ".join(map(str, wedge)), nb, v),
+                      rc == 0 and len(v) == 8 and v[2] == v[3] and v[6] == v[7] and set(v[:4]) == {1, 2, 3} and len(set(v[4:])) == 3, (rc, rows, con[-300:]))
+        # F-13 없는 절점(0 · 덱에 없는 번호)을 가리키는 요소 — disconnect 는 rc 1(까닭 글 · 산출 없음)
+        for mtag, bad in (("0", 0), ("없는 번호", 999)):
+            d = os.path.join(root, "miss_" + ("z" if bad == 0 else "n"))
+            os.makedirs(d)
+            L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *P[n]) for n in (1, 2, 3, 5, 6, 7, 8)] + ["*ELEMENT_SOLID"]
+            L.append("%8d%8d" % (1, 1) + "".join("%8d" % n for n in WEDGE(1, 2, 3, 6, 7, 8)))
+            L.append("%8d%8d" % (2, 2) + "".join("%8d" % n for n in [1, 3, bad, 5, 5, 5, 5, 5]))
+            L += ["*PART", "w", f10(1, 1, 1), "*PART", "t", f10(2, 1, 1), "*SECTION_SOLID", f10(1, 1),
+                  "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"), "*END", ""]
+            open(os.path.join(d, "m.k"), "w").write("\n".join(L))
+            open(os.path.join(d, "c.yaml"), "w").write("base_model: m.k\noutput: o\noperations:\n  - type: disconnect\n    mode: full\n    target_pid: 0\n")
+            rc, con = run(binary, d, "assemble", "c.yaml")
+            want = "disconnect: 요소 2 의 절점 칸이 0 이다(N3)" if bad == 0 else "disconnect: 대상 요소가 정의되지 않은 절점 1 개를 가리킨다(첫째 절점 999 · 요소 2)"
+            check("F-13 disconnect full · 요소가 %s 절점을 가리킴 — rc 1 「%s」 · 산출 없음" % (mtag, want[:30]),
+                  rc == 1 and want in con and not os.path.exists(os.path.join(d, "o.k")), (rc, con[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

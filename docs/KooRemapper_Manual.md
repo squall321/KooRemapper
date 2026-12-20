@@ -2858,6 +2858,20 @@ czm · mefem 이 두 파트가 맞닿은 면을 찾는 열쇠는 정본 `topo::f
 둘 — 선)은 사이 면으로 보지 않습니다 — 두 파트의 쐐기가 접힌 모서리 하나만 나누면 이제 「no inter-part faces found」입니다(이 전 판은 넓이 0 의 접착
 요소를 지었습니다 · 종료 코드 0). 회귀 `test_surface_face_key.py` F-9 · F-10.
 
+### 삼각 사이 면의 접착 요소 꼴 (2026-12-20 · 사용자 결정 Q4)
+
+czm 이 삼각 사이 면에 짓는 접착 요소는 겹친 꼭짓점을 표준 자리 N3 = N4 · N7 = N8 에 둡니다(Vol_I 「N1, N2, N3, N3, N4, N5, N6, N6」). 낮은 PID 쪽이
+쐐기면 쐐기 면의 겹친 자리가 면마다 달라, 이 전 판은 `[2,1,1,3]` · `[1,1,3,2]` · `[1,3,2,1]` 꼴(쐐기끼리 · 겹친 꼭짓점이 가장 큰 번호인 덱에서도
+`[1,3,3,2]` · `[3,3,2,1]`)로 냈습니다 — 이제 아랫면을 감김 그대로 돌려 겹친 꼭짓점을 셋째 · 넷째 자리에 놓고 윗면 짝도 같은 자리로 갑니다(쐐기 번호
+24 꼴 × 사면체 · 쐐기 이웃 · 낮은 PID 둘 — 접착 요소 96 이 모두 표준 꼴). 사면체 쪽은 예전에도 이 꼴이었습니다. 회귀 `test_surface_face_key.py` F-12.
+
+### 절점 칸이 0 인 요소 (2026-12-20 · 사용자 결정)
+
+나눌 요소 가운데 하나라도 절점 칸이 0 이면 `disconnect: 요소 E 의 절점 칸이 0 이다(Nk) — 덱의 요소 카드 꼴을 확인한다(info --strict) — 출력 파일을 쓰지
+않았습니다` 로 종료 코드 1 입니다(셸은 N4 = 0 삼각 셸을 뺀다 · 덱에 없는 양수 번호는 앞의 「정의되지 않은 절점」 관문 그대로). 이 전 판은 망가진 덱
+(`*ELEMENT_SOLID_H20` 을 한 줄 꼴로 적어 `info --strict` 가 종료 코드 1 인 덱)에서 full 이 절점 0 의 사본을 지어 종료 코드 0 이었습니다. 회귀
+`test_surface_face_key.py` F-13.
+
 ---
 
 ## 20. iga — 등기하해석 NURBS 박스 생성
@@ -4785,7 +4799,10 @@ operations:
   | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)을 부모 안 보간으로 셈해 줄을 더한다(사용자 결정 B4 — 모서리는 선형 · 면은 쌍선형 · 요소는 삼선형 가중 · 가운데 절점은 산술 평균과 같고 1/3 자리에서 강체 회전도 맞는다) — 그 카드의 마지막 블록 끝. 부모 일부에만 줄이 있거나 ICID 가 다르면 줄 없이 경고(결정 B1) |
   | `*BOUNDARY_SPC_NODE` | 부모가 함께 막은 자유도(절점마다 줄의 합 → 부모끼리 교집합)가 하나라도 있고 CID 가 같으면 그 자유도로 줄을 더한다. 부모 일부에만 줄이 있으면 함께 막은 자유도가 없어 줄을 더하지 않는다(고정 면에서 나가는 모서리의 가운데 절점) |
   | `*LOAD_NODE_SET` · `_ONCE` 이 쓰는 세트(`*SET_NODE_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 총 힘이 커진다(Vol_I `*LOAD_NODE` 「each node in a set」). SPC · 초기 속도가 같은 세트를 써도 그대로 |
-  | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` | 그대로 · 부모 모두를 가리키면 경고 한 줄 |
+  | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `_ID` · `_LOCAL` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` · `*CONSTRAINED_INTERPOLATION`(ITYP 0 의 독립 절점 · 종속 절점) · `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` · `*CONSTRAINED_SPOTWELD` | 그대로 · 부모 모두를 가리키면 경고 한 줄(2026-12-20 넓힘 — 온도 절점 카드는 경고만 · 결정 Q3. 칸 자리는 정본 `noderefs` 의 표 — 이 전 판은 앞의 일곱만 보고 보간 구속 · 온도 카드는 말 없이 지나갔다) |
+  | `*CONSTRAINED_INTERPOLATION` ITYP 1 의 독립 절점 세트(`_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 독립 절점의 가중이 바뀐다(RBE3 · 2026-12-20 · 사용자 결정 Q2 — 이 전 판은 말 없이 넓혔다) |
+  | 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아닐 때 | 넣고 그 수를 경고 한 줄 — 부모 꼴(모서리 · 면 · 요소)을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소) 가운데 꼭짓점이 다 그 세트에 든 것이 없다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점 · 2026-12-20 · 사용자 결정 Q1). 부모가 같은 실행의 앞 op 이 지은 절점이면 세지 않는다. 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 안쪽 절점이 드는 것이 뜻대로라 세지 않는다(사용자 결정 G2) — 덩어리로 보는 것은 안쪽 꼭짓점(겉면에 없는 꼭짓점)이 있는 파트뿐이다(한 겹 판은 모든 꼭짓점이 겉면이라 그 세트가 윗면 · 바닥 세트와 같은 꼴이어서 말한다) |
+  | 매개변수(`&`) 칸이 든 절점 세트 | 그대로 · 부모가 그 세트의 읽힌 멤버에 걸릴 때만 경고 · 실행에 한 번(2026-12-20 · 검토 D3 — 이 전 판은 부모와 상관없이 처리마다 말했다) |
   | 범위 꼴 세트(`*SET_NODE_LIST_GENERATE` · `_INCREMENT`) · `*SET_NODE_COLUMN` · `*SET_NODE_GENERAL` 의 NODE 줄 | 그대로 · 경고 한 줄(범위가 새 번호까지 덮으면 이미 들었다 · GENERAL 의 PART · BOX · SET_SOLID … 꼴은 LS-DYNA 가 새 요소로 다시 모은다) |
   | 펼치지 않은 인클루드의 세트 | 그대로 · SID · 파일 · 수를 경고 — `flatten_includes: true` 로 펼치면 넓힌다(결정 B2) |
   | 부모의 IV · SPC 절점 줄이 펼치지 않은 인클루드에만 | 주 덱의 그 카드 블록(없으면 새 블록 — 첫 `*END` 앞)에 더한다 — 절점 줄은 번호로 묶이지 않아 어느 파일에 있어도 함께 읽힌다(결정 B2) |
@@ -4794,8 +4811,8 @@ operations:
   `*INITIAL_VELOCITY` · `*INITIAL_VELOCITY_GENERATION`(STYP 3)은 그 세트를 넓히면 저절로 새 절점에 걸리고, GENERATION 의 파트 · 파트 세트
   꼴(STYP 1 · 2)은 LS-DYNA 가 새 요소의 절점까지 모아 이미 덮습니다. 같은 실행의 앞 op 이 지은 새 절점이 뒤 op 의 부모면 지은 차례대로
   넓힙니다(split → split). 넓히는 때는 그 처리가 끝날 때입니다(단독 op 은 덱을 쓸 때) — 앞 op 이 덧붙인 세트(boundary · rbe 의 절점 세트)는
-  넓히고, 뒤 op 이 지을 세트는 보지 않습니다(앞 산출을 다음 `base_model` 로 돌린 두 걸음과 같다 — 사용자 결정 F3-2 · hex20 → boundary 의 SPC 세트는
-  모서리 끝 절점만 든다 — 그 세트에 새 중간절점을 넣으려면 boundary 를 앞에 둡니다). 종료 코드는 그대로이고
+  넓히고, 뒤 op 이 지을 세트는 보지 않습니다(앞 산출을 다음 `base_model` 로 돌린 두 걸음과 같다 — 사용자 결정 F3-2 · hex20 → boundary 는 boundary 가
+  고른 2차 면의 중간절점을 그 SPC 세트에 넣는다 — 결정 D1 · §27). 종료 코드는 그대로이고
   글은 처리마다 요약 한 줄과 경고입니다 — `hex20: 부모 절점 규칙 — 새 절점 33 개 · 목록 절점 세트 2 개에 +45(SID 1 +33 · SID 2 +12) ·
   *INITIAL_VELOCITY_NODE 줄 +33 · *BOUNDARY_SPC_NODE 줄 +12` · `[WARN] hex20: 절점 세트 SID 5 는 *LOAD_NODE_SET 이 쓴다 — 부모가 모두 든 새 절점
   12 개를 넣지 않았다(넣으면 총 힘이 커진다 · 세트는 그대로)`. 이 전 판은 새 절점이 그 어디에도 들지 않았습니다(종료 코드 0 — hex20 은 바닥 고정
