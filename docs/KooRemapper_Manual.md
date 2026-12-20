@@ -4767,7 +4767,7 @@ operations:
     - shellmap(Q3) — 평면 덱 요소의 절점이 인클루드에 있으면 `` shellmap: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다 … `` 로 종료 코드
       1 입니다(§5).
     - C 결정(2026-12-19 · 사용자 「이번 판에 고침」) — disconnect · offset · wrap 도 대상 절점을 못 찾으면 위 B2 글로 종료 코드 1(C1 · §19 · §22 ·
-      §33), tetremesh 는 주 덱 요소의 절점이 인클루드에 있으면 shellmap 과 같은 글로 종료 코드 1(C2 · §43.8), `flatten_includes` 키가 없는 stackwrap
+      §33), tetremesh 는 주 덱 요소의 절점이 인클루드에 있으면 shellmap 과 같은 틀의 글로 종료 코드 1(C2 · §43.8), `flatten_includes` 키가 없는 stackwrap
       의 B3 · B2 글 꼬리는 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」(C3 · §44.5), hfdamp selective 는 덱 칸을
       정직하게 읽는다(C4 · §43.4).
     - 회귀 `test_include_nodes_review.py`(R-1 ~ R-11).
@@ -5979,13 +5979,20 @@ selective 의 재료는 `*MAT_*` Card 1 의 MID · RO · E · PR 로 읽는다 �
 
 **근거**: pyKooCAE `load_bc_contact.md`, `examples/hfdamp/{basic,selective,hfdamp_full}.yaml`. DEFORM 옵션은 요소 응력/힘을 감쇠하고 강체 운동은 감쇠하지 않으며 동적 강성을 약 CDAMP% 높인다. `--help` 는 인자를 config 경로로 해석해 에러를 내므로 근거는 예제·README.
 
-> **selective 의 덱 칸 읽기(2026-12-19 · 12차 RD C4)**: 파트 · 재질을 고르는 `*PART` 카드와 `*NODE` 줄을 정수 · 실수 전체로 읽습니다(빈칸 ·
-> 쉼표 꼴 다음 고정 칸 · 빈 칸은 0). 한 `*PART` 블록의 「제목 + 카드」 되풀이(빈 제목 줄 포함)도 읽고, 재질을 정하지 않는 꼴(`_MODES` · `_MOVE` ·
-> `_SENSOR` …)과 층마다 MID 가 있는 `_COMPOSITE` 는 읽지 않습니다. 못 읽은 카드(매개변수 참조 `&id` 등)가 있으면 고른 파트가
-> 있을 때는 `` [hfdamp] Selective mode: *PART 카드 N 장의 PID · SECID · MID 를 정수로 읽지 못했다(첫째 「…」 — *PARAMETER 참조는 풀지 않는다) — 그
-> 파트는 보지 않았다 `` 경고 뒤 그대로, 고른 파트가 없으면 전체 감쇠(PSID=0)로 바꾸지 않고 같은 까닭으로 종료 코드 1 입니다(못 읽은 인클루드와 같은
-> 규칙). 예전엔 둘 다 `Unhandled error: stoi`(종료 코드 1)였습니다 — 인클루드 덱 일곱(IGA 감싼 결과 덱 · 파트가 여럿인 `*PART` 블록)이 말뭉치
-> 사례입니다.
+> **selective 의 덱 칸 읽기(2026-12-19 · 12차 RD C4 · 2026-12-20 고침 RD-1 · 사용자 결정 RD-Q2)**: 파트 · 재질을 고르는 `*PART` 카드와 `*NODE`
+> 줄을 정수 · 실수 전체로 읽습니다(빈칸 · 쉼표 꼴 다음 고정 칸 · 빈 칸은 0). 맨 `*PART` 와 옵션 꼴 `*PART_{INERTIA|REPOSITION}_{CONTACT}_{PRINT}`
+> `_{ATTACHMENT_NODES}_{AVERAGED}_{FIELD}`(차례는 아무렇게나 · `_TITLE` 도)는 한 블록에서 「제목 + 카드 2 + 옵션 카드」 를 되풀이로 읽습니다 —
+> 옵션 카드는 INERTIA 셋(Card 3 의 IRCS = 1 이면 넷) · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 가 하나씩(Vol_I *PART Card 3 ~ 11 ·
+> 빈 제목 줄 · 빈 옵션 카드도 한 줄). 재질을 정하지 않는 꼴(`_MODES` · `_MOVE` · `_SENSOR` · `_ANNEAL` · `_DUPLICATE` · `_ADAPTIVE_FAILURE`)은
+> 지나갑니다. 다음 셋이 있으면 그 파트의 시간 간격을 재지 못한 것입니다 — 고른 파트가 있으면 「… — 그 파트는 보지 않았다」 경고 뒤 그대로, 고른
+> 파트가 없으면 전체 감쇠(PSID=0)로 바꾸지 않고 같은 까닭으로 종료 코드 1(못 읽은 인클루드와 같은 규칙).
+> - 못 읽은 카드(매개변수 참조 `&id` 등) — `` [hfdamp] Selective mode: *PART 카드 N 장의 PID · SECID · MID 를 정수로 읽지 못했다(첫째 「…」 —
+>   *PARAMETER 참조는 풀지 않는다) … ``(예전엔 `Unhandled error: stoi` · 인클루드 덱 일곱이 말뭉치 사례).
+> - 못 읽은 `*NODE` 줄 — `` … *NODE 줄 N 개를 수로 읽지 못했다(첫째 「…」) … ``.
+> - 층마다 MID 를 두는 꼴(`*PART_COMPOSITE …` · `*PART_STACKED_ELEMENTS`) — `` … 층마다 MID 를 두는 *PART 블록 N 개를 읽지 않았다(첫째 「…」 — 파트
+>   하나의 재질로 시간 간격을 재지 않는다) … ``(RD-Q2 — 예전엔 고른 파트가 0 이면 말없이 「Falling back to global (PSID=0)」 종료 코드 0).
+> 12-19 판(C4)은 옵션 꼴의 첫 카드만 읽고 `_FIELD` 를 몰라 `*PART_CONTACT` · `*PART_PRINT` · `*PART_INERTIA` 한 블록의 둘째 파트와 `_FIELD` 파트를
+> 말없이 뺐습니다(대상이 다 빠지면 전체 감쇠로 종료 코드 0). 회귀 `test_include_nodes_review.py` R-11.
 
 ---
 
@@ -6363,11 +6370,12 @@ tetramesh(`node` 523.554 → 523.579 · 둘, `face` 둘)에서 TetGen 이 패치
 | tetramesh 안쪽만 흔듦(28413 · −0.095 · 2143 · 7) | 28757 / −0.0067 / 1400 / 1 / 0 | 28938 / −0.0072 / 1993 / 2 / 0 |
 | tetramesh 겉면까지 흔듦(28413 · −0.208 · 6119 · 126) | 29862 / −0.1352 / 5327 / 17 / 0 | 29538 / −0.2082 / 6006 / 26 / 0 |
 
-> **인클루드 절점(2026-12-19 · 12차 RD C2 (가))**: 이 op 은 주 덱의 `*NODE` · `*ELEMENT` 만 다시 씁니다. 펼치지 않은 덱의 요소가 인클루드에
-> 정의된 절점을 가리키면 shellmap(§5)과 같은 글 `` tetremesh: 옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다(첫째 절점 …) — 주 덱만 고쳐 쓰므로
-> 옮기지 못한다 · 닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다) `` 와 종료 코드 1 입니다(이 op 의 `flatten_includes: true`
-> 로 펼쳐도 된다). 주 덱과 인클루드에 겹친 번호면 §39 의 겹친 번호 글입니다. 예전엔 그 절점을 산출에 싣지 않아 없는 절점을 가리키는 요소가 든
-> 덱이 종료 코드 0 으로 나갔습니다.
+> **인클루드 절점(2026-12-19 · 12차 RD C2 (가) · 2026-12-20 사용자 결정 「제 키를 먼저 + strip」)**: 이 op 은 주 덱의 `*NODE` · `*ELEMENT` 만 다시
+> 씁니다. 펼치지 않은 덱의 요소가 인클루드에 정의된 절점을 가리키면 shellmap(§5)과 같은 틀의 글 `` tetremesh: 절점 N 개가 인클루드 「f」 안에
+> 정의돼 있다(첫째 절점 …) — 주 덱의 *NODE · *ELEMENT 만 다시 쓰므로 그 절점을 싣지 못한다 · 이 op 의 flatten_includes: true 로 펼치거나 strip 의
+> flatten_includes: true 로 펼친 한 파일을 주십시오 `` 와 종료 코드 1 입니다(같은 실행의 [WARN] 「같이 고치려면 `flatten_includes: true`」 와 한 길).
+> 주 덱과 인클루드에 겹친 번호면 §39 의 겹친 번호 글입니다. 예전엔 그 절점을 산출에 싣지 않아 없는 절점을 가리키는 요소가 든 덱이 종료 코드 0 으로
+> 나갔습니다.
 
 ★**새 절점과 원본 카드**(2026-12-19 · 사용자 결정 A4) — 산출은 메시만이라 원본 카드를 옮겨 붙입니다. `backend: tetgen` 이 새 절점을 지었고 대상 파트의
 절점이 원본 덱의 목록 세트 · IV · SPC 줄에 있으면 `[WARN] tetremesh tetgen: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(N 은 나눔 절점을

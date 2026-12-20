@@ -179,6 +179,10 @@ struct HFParseResult {
     // ★읽지 못한 카드(2026-12-19 · 12차 RD C4 「hfdamp selective 의 덱 칸 std::stoi 를 정직한 읽기 · 글로」) — 수 · 첫 줄(펼친 닫힘의 줄이라 번호는 적지 않는다)
     size_t badParts = 0, badNodes = 0;
     std::string badPartText, badNodeText;
+    // ★읽지 않은 파트 정의 블록(2026-12-20 · 12차 RD 고침 RD-1 · 사용자 결정 RD-Q2) — 층마다 MID 를 두는 꼴(*PART_COMPOSITE … · *PART_STACKED_ELEMENTS)은
+    //   파트 하나의 재질로 시간 간격을 재지 않는다. 수 · 첫 키워드 — 고른 파트가 0 이면 전체 감쇠로 바꾸지 않고 rc 1, 있으면 경고
+    size_t unreadBlocks = 0;
+    std::string unreadText;
 };
 
 // 덱 칸의 실수 전체(앞뒤 빈칸만 · 유한) — std::stod 는 앞머리 수만 읽고(「1.0-2.0」 → 1.0) 못 읽으면 던졌다
@@ -197,9 +201,14 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
     const int cw = fw >= 20 ? 20 : 10;                            // *PART 카드 칸
 
     std::string section;
-    bool inPartTitle  = false;
-    bool partRepeats  = false;   // 맨 *PART · *PART_TITLE — 「제목 + 카드」 가 되풀이된다
+    bool inPartTitle  = false;   // 다음 줄이 파트 제목(빈 줄도 제목)
     bool inSetTitle   = false;  // true if *SET_*_TITLE: skip one title line before SID
+    // *PART 옵션 꼴(RD-1 · Vol_I *PART_{OPTION1} … {OPTION6}) — 파트마다 「제목 + 카드 2 + 옵션 카드」 가 되풀이된다. 옵션 카드는 INERTIA 3(IRCS = 1 이면
+    //   4 — Card 6) · REPOSITION 1 · CONTACT 1 · PRINT 1 · ATTACHMENT_NODES 1 · FIELD 1 · AVERAGED 0. 카드 2 뒤 남은 옵션 카드 수와 INERTIA 첫 카드 자리
+    int partOptCards  = 0;       // 이 블록의 파트마다 옵션 카드 수(IRCS 전)
+    bool partInertia  = false;
+    int optLeft       = 0;       // 지금 파트에 남은 옵션 카드
+    bool optFirst     = false;   // 다음 옵션 카드가 INERTIA Card 3(IRCS 칸)인가
 
     for (const auto& raw : lines) {
         std::string line = raw;
@@ -216,23 +225,34 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             // 요소는 아래 정본 걸음이 읽는다(2026-12-04) — 여기서는 지나간다
             else if (kw.substr(0,9) == "*ELEMENT_") { section = "OTHER"; }
             else if (kw.substr(0,5) == "*PART") {
-                // 파트 → 재질을 정하는 카드만 읽는다(C4). 맨 *PART · *PART_TITLE 은 「제목 + 카드」 가 되풀이되고, 제목이 있고 첫 카드가 PID SECID MID
-                //   인 꼴(_INERTIA · _REPOSITION · _CONTACT · _PRINT · _ATTACHMENT_NODES · _AVERAGED 와 그 짝)은 제목 + 첫 카드만 읽는다. 다른 꼴은 재질을
-                //   정하지 않거나(_MODES · _MOVE · _SENSOR · _ANNEAL · _DUPLICATE … — 제목 줄도 없다) 첫 카드에 MID 가 없어(_COMPOSITE — 층마다 MID)
-                //   읽지 않는다. 예전엔 *PART 로 시작하는 블록의 둘째 줄부터를 모두 카드로 읽어 _MODES 의 첫 카드를 제목으로 먹고 _COMPOSITE 의 층
-                //   카드를 PID · MID 로 읽었다(std::stoi 가 「0.0」 을 0 으로)
+                // 파트 → 재질을 정하는 카드만 읽는다(C4 · RD-1). 맨 *PART 와 옵션 꼴(*PART_{INERTIA|REPOSITION}_{CONTACT}_{PRINT}_{ATTACHMENT_NODES}
+                //   _{AVERAGED}_{FIELD} — 차례는 아무렇게나 · _TITLE 도)은 「제목 + 카드 2(PID SECID MID …) + 옵션 카드」 가 한 블록에서 되풀이된다
+                //   (Vol_I 「Card Sets.  Repeat as many sets of data cards as desired」). 층마다 MID 를 두는 꼴(_COMPOSITE … · _STACKED_ELEMENTS)은 읽지
+                //   않았다는 사실만 남긴다(RD-Q2). 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR · _ANNEAL · _DUPLICATE · _ADAPTIVE_FAILURE — 제목 줄도
+                //   없다)은 지나간다. C4 판은 옵션 꼴의 첫 카드만 읽고 _FIELD 를 몰라 한 블록의 둘째 파트 · _FIELD 파트를 말없이 뺐다(전체 감쇠로 rc 0)
                 const std::string base = kw.substr(0, kw.find_first_of(" \t%+"));
-                partRepeats = (base == "*PART" || base == "*PART_TITLE");
-                bool titledCard = partRepeats;
-                if (!titledCard && base.rfind("*PART_", 0) == 0) {
-                    static const std::set<std::string> kTitled = {"INERTIA", "REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "NODES", "AVERAGED", "TITLE"};
-                    titledCard = true;
+                section = "OTHER";
+                if (base == "*PART" || base == "*PART_TITLE") {
+                    section = "PART"; partOptCards = 0; partInertia = false;
+                } else if (base.rfind("*PART_", 0) == 0) {
+                    static const std::set<std::string> kOpt = {"INERTIA", "REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "NODES", "AVERAGED", "FIELD", "TITLE"};
+                    std::vector<std::string> words;
                     std::stringstream opts(base.substr(6));
-                    for (std::string w; std::getline(opts, w, '_');)
-                        if (!kTitled.count(w)) { titledCard = false; break; }
+                    for (std::string w; std::getline(opts, w, '_');) words.push_back(w);
+                    bool all = !words.empty();
+                    for (const auto& w : words) if (!kOpt.count(w)) { all = false; break; }
+                    if (all) {
+                        section = "PART";
+                        partInertia = std::count(words.begin(), words.end(), std::string("INERTIA")) > 0;
+                        partOptCards = (partInertia ? 3 : 0);
+                        for (const auto& w : words)
+                            if (w == "REPOSITION" || w == "CONTACT" || w == "PRINT" || w == "ATTACHMENT" || w == "FIELD") ++partOptCards;
+                    } else if (!words.empty() && (words[0] == "COMPOSITE" || words[0] == "STACKED")) {
+                        if (res.unreadBlocks++ == 0) res.unreadText = base;
+                    }
                 }
-                section = titledCard ? "PART" : "OTHER";
-                inPartTitle = titledCard;
+                inPartTitle = (section == "PART");
+                optLeft = 0;
             }
             // *MAT_ 블록은 줄마다 걷지 않는다 — 재질은 아래에서 공용 재질 훑기로 읽는다
             else if (kw.substr(0,9) == "*SET_PART") {
@@ -248,6 +268,8 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         if (!line.empty() && line[0] == '$') continue;
         if (hf_trim(line).empty()) {
             if (section == "PART" && inPartTitle) inPartTitle = false;   // 빈 제목 줄도 제목이다(*PART 의 제목은 비어도 된다 — C4)
+            else if (section == "PART" && optLeft > 0 && --optLeft == 0) inPartTitle = true;   // 빈 옵션 카드도 카드다(기본값 — RD-1)
+            optFirst = false;
             continue;
         }
 
@@ -279,6 +301,16 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         //   그 카드를 세고 넘어간다(C4)
         else if (section == "PART") {
             if (inPartTitle) { inPartTitle = false; continue; } // skip title line
+            if (optLeft > 0) {   // 옵션 카드 — 재질과 무관하다. INERTIA Card 3 의 IRCS(다섯째 칸) = 1 이면 Card 6 이 더 있다
+                if (optFirst) {
+                    const auto f = KooRemapper::cards::fieldsFixed(line, cw);
+                    int ircs = 0;
+                    if (f.size() >= 5 && KooRemapper::cards::toInt(f[4], ircs) && ircs == 1) ++optLeft;
+                    optFirst = false;
+                }
+                if (--optLeft == 0) inPartTitle = true;
+                continue;
+            }
             std::string norm = line;
             for (char& ch : norm) if (ch == ',') ch = ' ';
             auto toks = hf_splitWS(norm);
@@ -293,8 +325,9 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             }
             if (ok) res.partMid[pid] = mid;
             else if (res.badParts++ == 0) res.badPartText = line;
-            if (partRepeats) inPartTitle = true;   // 다음 파트의 제목 줄
-            else section = "OTHER";                 // 다른 꼴은 첫 카드만
+            optLeft = partOptCards;   // 이 파트의 옵션 카드 뒤에 다음 파트의 제목
+            optFirst = partInertia;
+            inPartTitle = (optLeft == 0);
         }
         // --- SET_PART (find max SID) ---
         else if (section == "SETPART") {
@@ -524,9 +557,11 @@ int hfdamp_apply(std::vector<std::string>& lines,
         // Update maxSetId from what we found in the file
         if (pr.maxSetId > maxSetId) maxSetId = pr.maxSetId;
         targetPids = hf_findTargetParts(pr, cfg, console);
-        // ★읽지 못한 *PART 카드 · *NODE 줄(C4) — 그 파트(그 절점을 쓰는 요소)는 시간 간격을 재지 못했다. 못 본 인클루드와 같이 다룬다 —
-        //   고른 파트가 있으면 경고 뒤 그대로, 없으면 전체 감쇠로 바꾸지 않고 멈춘다(예전엔 「Unhandled error: stoi」 rc 1)
-        if (pr.badParts || pr.badNodes) {
+        // ★읽지 못한 *PART 카드 · *NODE 줄(C4) · 읽지 않은 파트 정의 블록(RD-Q2 — 층 MID 꼴) — 그 파트(그 절점을 쓰는 요소)는 시간 간격을 재지
+        //   못했다. 못 본 인클루드와 같이 다룬다 — 고른 파트가 있으면 경고 뒤 그대로, 없으면 전체 감쇠로 바꾸지 않고 멈춘다(예전엔 「Unhandled error:
+        //   stoi」 rc 1 · 층 MID 꼴만 있으면 말없이 「Falling back to global」 rc 0 — 2026-12-20 사용자 결정 RD-Q2 「hfdamp 가 읽지 않은 *PART 블록이
+        //   있고 고른 파트가 0 이면 rc 1(전체 감쇠로 바꾸지 않음)」)
+        if (pr.badParts || pr.badNodes || pr.unreadBlocks) {
             std::string why;
             if (pr.badParts)
                 why += "*PART 카드 " + std::to_string(pr.badParts) + " 장의 PID · SECID · MID 를 정수로 읽지 못했다(첫째 「" +
@@ -534,9 +569,12 @@ int hfdamp_apply(std::vector<std::string>& lines,
             if (pr.badNodes)
                 why += std::string(why.empty() ? "" : " · ") + "*NODE 줄 " + std::to_string(pr.badNodes) + " 개를 수로 읽지 못했다(첫째 「" +
                        KooRemapper::cards::trim(pr.badNodeText) + "」)";
+            if (pr.unreadBlocks)
+                why += std::string(why.empty() ? "" : " · ") + "층마다 MID 를 두는 *PART 블록 " + std::to_string(pr.unreadBlocks) +
+                       " 개를 읽지 않았다(첫째 「" + pr.unreadText + "」 — 파트 하나의 재질로 시간 간격을 재지 않는다)";
             if (targetPids.empty()) {
-                console.error("[hfdamp] Selective mode: " + why + " — 파트를 다 보지 못해 전체 감쇠(PSID=0)로 바꾸지 않는다. 값을 수로 적거나 "
-                              "mode: global 로 주라");
+                console.error("[hfdamp] Selective mode: " + why + " — 파트를 다 보지 못해 전체 감쇠(PSID=0)로 바꾸지 않는다. " +
+                              std::string(pr.badParts || pr.badNodes ? "값을 수로 적거나 " : "") + "mode: global 로 주라");
                 return -1;
             }
             console.warning("[hfdamp] Selective mode: " + why + " — 그 파트는 보지 않았다");

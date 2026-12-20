@@ -248,8 +248,11 @@ std::string unreadText(const Closure& c, const IncludeNodes* nodes);
 //   없는 것(missing)을 닫힘에 묻는다. 주 덱과 인클루드에 겹치면 B4 글(검토 결정 Q4), 인클루드에만 있으면 B3 글 「<op>: 옮길 절점 N 개가 인클루드
 //   「f」 안에 정의돼 있다(첫째 절점 n) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · <tail> — 출력 파일을 쓰지 않았습니다」(Q3 · C2)를 돌려준다. 걸리지
 //   않으면 빈 글. rest 를 주면 닫힘의 까닭 글(gaps)을 담는다 — 인클루드에도 없는 missing 은 부르는 쪽이 B2 글로 다룬다(단독 squeeze)
+//   why 를 주면 인클루드에만 있는 절점의 글이 「<op>: 절점 N 개가 인클루드 「f」 안에 정의돼 있다(첫째 절점 n) — <why> · <tail> …」 이 된다 — 절점을
+//   옮기지 않는 op(tetremesh — 「… 그 절점을 싣지 못한다」 · 12-20 사용자 결정 RD 물음)
 std::string mainOnlyNodesRefusal(const std::string& op, const std::string& mainPath, const std::set<int>& present,
-                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest = nullptr);
+                                 const std::set<int>& missing, const std::string& tail, IncludeHit* rest = nullptr,
+                                 const std::string& why = std::string());
 
 }  // namespace include_closure
 }  // namespace KooRemapper
