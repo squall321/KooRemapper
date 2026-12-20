@@ -63,36 +63,49 @@ double distance(const Vector3D& q, const Solid& s);         // 안이면 0 · �
 std::vector<double> cornerVolumes(const Solid& s);
 // 잡음 모서리의 문턱(사용자 결정 12-19) — 앞 모서리 부피가 그 요소의 가장 큰 |앞 모서리 부피| 의 이 배 안이면 몫 셈에서 건넌다(강체 이동 · 변형
 //   모두 — 겹친 꼭짓점의 −2.78e-17 같은 부피는 평행 이동만으로 부호가 바뀐다). 진짜 뒤집힘은 다른 모서리가 잡는다(follow 이웃 관문에는 야코비안
-//   검사가 따로 없다). 같은 수가 「처음부터 납작」 의 잣대도 된다(아래 Ratio::Flat)
+//   검사가 따로 없다)
 constexpr double kCornerNoise = 1e-9;
+// 덱 반올림 몫(사용자 결정 12-20 RB-Q1 = VA-Q1 「덱 반올림을 넣음」) — 길이 잣대 tol = max(kCornerNoise × L, kDeckRound × (|X|max + L))(L 은 그 요소 꼭짓점
+//   사이 가장 긴 앞 거리 · |X|max 는 그 요소 좌표 절댓값의 최댓값). 16 칸 덱의 유효 숫자 열(먼 자리 300 의 반올림 1.5e-7)과 8 자리 덱(5e-8)을 덮는다 —
+//   1e-9 L³ 잣대는 원점에서만 섰다(자리 300 에서 기운 납작 육면체 12 가운데 10 이 거절 · 강체 셸 79° 이상이 거절)
+constexpr double kDeckRound = 1e-7;
+double deckTolerance(double L, double absMax);
 
 // 몫 셈의 돌림(사용자 결정 12-19 VA 물음 6 — RB follow · VA 후보 둘 다) — 「처음부터 모서리가 다 잡음인(부피 0 — 납작한) 요소는 셈 밖에서 빼고
 //   보고에 그 수만 싣는다 — 꼴을 모르는 요소만 거절한다.」
-//   Measured — 쟀다(ratio 를 채운다). Flat — 처음부터 납작(솔리드는 가장 큰 |앞 모서리 부피| ≤ kCornerNoise × L³ · 셸은 가장 큰 |앞 c_k| ≤
-//   kCornerNoise × L² — L 은 그 요소 꼭짓점 사이 가장 긴 앞 거리 · 두께 0 CZM · 세 점 한 줄 셸) — 거절하지 않고 수만 센다. Unchecked — 셈 밖(꼴을
-//   모름 · 절점 없음 · 앞뒤 꼴이 다름) — 거절한다(검토 Q1). 요소 안 상대 규칙만으로는 정확히 0 인 축 정렬 납작 요소만 「다 건넘」 이 되고 비스듬한
-//   납작 요소(부피가 반올림 잡음 ~1e-16 L³)는 가장 큰 잡음 모서리가 잡음 ÷ 잡음 몫으로 거절되었다 — 그래서 L 에 댄 절대 잣대를 먼저 본다
-enum class Ratio { Measured, Flat, Unchecked };
+//   Measured — 쟀다(ratio 를 채운다). Flat — 처음부터 납작(솔리드는 가장 큰 |앞 모서리 부피| ≤ L² × tol · 셸은 가장 큰 |앞 c_k| ≤ L × tol — tol 은
+//   deckTolerance · 두께 0 CZM · 세 점 한 줄 셸 · 기운 평면에 누운 납작 층) — 거절하지 않고 수만 센다. FlatInverted — 처음부터 납작한 솔리드가 뒤에 크게
+//   뒤집혔다(어느 뒤 모서리 부피가 음수이고 그 크기가 납작 잣대 L² × tol 을 넘는다 — 사용자 결정 12-20 RB-Q2) — 거절한다(follow 는 quality_neighbour 의
+//   뒤집힌 것 · deck_variants 는 새로 뒤집힌 솔리드와 같은 줄 · min_ratio 에는 넣지 않는다). Unchecked — 셈 밖(꼴을 모름 · 절점 없음 · 앞뒤 꼴이 다름) —
+//   거절한다(검토 Q1)
+enum class Ratio { Measured, Flat, FlatInverted, Unchecked };
 
-// 앞 · 뒤 솔리드(같은 꼴)의 가장 작아진 몫 — 처음부터 납작하면 Flat, 아니면 잡음 모서리(kCornerNoise)를 건너 Measured. 꼴 · 코너 수가 안 맞으면 Unchecked
+// 앞 · 뒤 솔리드(같은 꼴)의 가장 작아진 몫 — 처음부터 납작하면 Flat(뒤에 크게 뒤집혔으면 FlatInverted), 아니면 잡음 모서리(kCornerNoise)를 건너 Measured.
+//   꼴 · 코너 수가 안 맞으면 Unchecked
 Ratio solidRatio(const Solid& before, const Solid& after, double& minRatio);
-// 셸(고유 꼭짓점 셋 · 넷 — 고리 차례) — 처음부터 납작하면 Flat. 강체(뒤 꼭짓점 사이 거리가 모두 앞과 1e-9 × L 안으로 같다)이고 앞뒤 넓이 법선(사각은
-//   두 대각선 외적 (c2 − c0) × (c3 − c1) · 삼각은 두 변 외적)의 내적 > 0 이면 몫 1(VA 검토 결정 Q-b 「강체 셸 몫 1 은 법선이 같은 쪽일 때만」 —
-//   꼭짓점 외적 셈은 강체로 돌린 셸에도 cos θ 를 낸다). 그 밖은 꼭짓점마다 이웃 두 변의 외적(c_k = (p_{k+1} − p_k) × (p_{k−1} − p_k))을 뒤 · 앞으로 재어
-//   (뒤 · 앞) ÷ (앞 · 앞) 의 가장 작은 값(검토 Q2 — 나비넥타이는 두 꼭짓점이 음수 · 잡음 꼭짓점은 건넌다 · StepForge check_elements 의 앞 셋 법선과 갈린다).
-//   꼭짓점 수가 다르면 Unchecked
+// 셸(고유 꼭짓점 셋 · 넷 — 고리 차례) — 처음부터 납작하면 Flat. 강체(뒤 꼭짓점 사이 거리가 모두 앞과 tol 안으로 같다 — tol 은 앞 · 뒤 좌표로 잰
+//   deckTolerance)이고 앞뒤 넓이 법선(사각은 두 대각선 외적 (c2 − c0) × (c3 − c1) · 삼각은 두 변 외적)의 내적 > 0 이면 몫 1(VA 검토 결정 Q-b 「강체 셸 몫 1 은
+//   법선이 같은 쪽일 때만」 — 꼭짓점 외적 셈은 강체로 돌린 셸에도 cos θ 를 낸다). 그 밖은 꼭짓점마다 이웃 두 변의 외적(c_k = (p_{k+1} − p_k) × (p_{k−1} − p_k))을
+//   뒤 · 앞으로 재어 (뒤 · 앞) ÷ (앞 · 앞) 의 가장 작은 값(검토 Q2 — 나비넥타이는 두 꼭짓점이 음수 · 잡음 꼭짓점은 건넌다). 꼭짓점 수가 다르면 Unchecked
 Ratio shellRatio(const std::vector<Vector3D>& before, const std::vector<Vector3D>& after, double& ratio);
 
 // ★min_ratio 의 정본 — 요소 하나의 가장 작아진 몫(follow 이웃 관문 · deck_variants 후보 관문이 이 함수 하나를 부른다 — 사용자 결정 12-19 물음 2 · 통합
 //   12-19 에 VA 사본을 걷었다). 셸(QUAD4 — 삼각 포함)은 shellRatio(고유 꼭짓점 고리) · 솔리드는 formOf(8칸 절점 번호 — 쐐기 열두 꼴은 정규 꼴로 다시 놓는다)로
-//   가른 꼴의 solidRatio. 돌림은 Ratio — 부르는 쪽은 Unchecked(꼴 모름 · 절점 없음 · 앞뒤 꼴 다름)를 거절하고(검토 Q1 — 셈 밖은 못 본 것이다),
-//   Flat(처음부터 납작)은 거절하지 않고 수만 센다(VA 물음 6). StepForge check_elements 와 다른 점 — 잡음 모서리 · 처음부터 납작 · 쐐기 열두 꼴 ·
-//   셸 꼭짓점 넷 · 강체 셸 몫 1.
+//   가른 꼴의 solidRatio. 돌림은 Ratio — 부르는 쪽은 Unchecked(꼴 모름 · 절점 없음 · 앞뒤 꼴 다름) · FlatInverted 를 거절하고(검토 Q1 · RB-Q2),
+//   Flat(처음부터 납작)은 거절하지 않고 수만 센다(VA 물음 6).
+//   StepForge `core/carryover_build.py` check_elements 와 다른 점 — 쐐기 열두 꼴 · 셸 꼭짓점 넷(그쪽은 앞 셋 법선 하나) · 강체 셸 몫 1 · 잡음 모서리(그쪽은
+//   앞 부피가 정확히 0 인 모서리만 건넌다) · 처음부터 납작 · 덱 반올림 잣대 · 납작한 요소의 큰 뒤집힘 · 셈 밖 거절(그쪽은 꼴을 모르는 요소를 센다).
 //   자리 수준 입구 — 요소 하나(앞뒤 같은 절점 번호)와 절점 번호 → 앞 · 뒤 자리 조회 둘(VA 는 뒤 메시 없이 posAfter 로 잰다). 조회가 false 면 Unchecked
 using PosLookup = std::function<bool(int, Vector3D&)>;
 Ratio elementMinRatio(const Element& e, const PosLookup& posBefore, const PosLookup& posAfter, double& ratio);
 // 메시 판 — 위 입구를 감싼다(앞뒤 요소의 종류 · 절점 번호가 다르면 Unchecked)
 Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, const Element& ea, double& ratio);
+
+// 2차 요소의 중간절점(사용자 결정 12-19 D10 「코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남으면 그 후보를 거절하고 까닭을 말한다.」 · 12-20 RB-Q3 —
+//   follow 이웃도 같은 문장) — 10 절점 사면체(N5 ~ N10) · 20 절점 육면체(N9 ~ N20 — convert hex20 과 같은 차례) · 8 절점 사각 셸(N5 ~ N8 · 두꺼운 셸이
+//   아닌 것)에서 코너가 움직인(moved) 모서리의 중간절점이 뒤 자리 모서리의 1/4 ~ 3/4 밖이면 true · t 에 그 모서리 위 자리(0 ~ 1). 2차 요소가 아니거나 다
+//   안이면 false. 덱 차례가 모서리 표(topo::edgesOf)와 같은 꼴만 본다(그 밖의 2차 꼴은 건넌다)
+bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAfter, const std::function<bool(int)>& moved, double& t);
 // 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)
 constexpr double kMinRatioFloor = 0.2;
 

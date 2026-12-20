@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstdio>
 #include <map>
 
 namespace rb = KooRemapper::rebind;
@@ -301,6 +303,127 @@ TEST(CarryoverRebind_flatAndRigidAndPositionalEntry) {
     ASSERT_TRUE(rb::elementMinRatio(mb, q, ma, q2, r) == rb::Ratio::Unchecked);
     KooRemapper::Element odd(8, 1, {1, 1, 3, 4, 5, 6, 7, 7});   // 꼴 모름
     ASSERT_TRUE(rb::elementMinRatio(odd, look(before), look(after), r) == rb::Ratio::Unchecked);
+}
+
+namespace rebindtest {
+// 16 칸 덱의 글자 반올림(%16.9e — 유효 숫자 열)
+inline double round10(double v) {
+    char b[64];
+    std::snprintf(b, sizeof(b), "%.9e", v);
+    return std::atof(b);
+}
+inline Vector3D round10(const Vector3D& p) { return Vector3D(round10(p.x), round10(p.y), round10(p.z)); }
+}  // namespace rebindtest
+
+TEST(CarryoverRebind_deckRoundingTolerance) {
+    // 사용자 결정 12-20 RB-Q1 = VA-Q1 「덱 반올림을 넣음」 — 납작 = 가장 큰 |앞 모서리 부피| ≤ L² × max(1e-9 L, 1e-7 (|X|max + L)) · 셸은 L × 같은 잣대 ·
+    // 강체 거리 차도 같은 잣대
+    double r = 0;
+    ASSERT_NEAR(rb::deckTolerance(2.0, 300.0), 1e-7 * 302.0, 1e-18);
+    ASSERT_NEAR(rb::deckTolerance(1e5, 0.0), 1e-2, 1e-15);   // 원점 요소는 1e-7 L(|X| ≥ 0 이라 결정 식의 1e-9 L 몫은 늘 1e-7 (|X| + L) 아래다)
+    // ① 자리 300 의 기운 납작 육면체(16 칸 글로 반올림한 자리) — 납작. 원점의 얇은 육면체 — 두께 2e-6 은 잰다 · 1e-7 은 납작
+    rb::Solid far = rebindtest::unitHex();
+    for (size_t k = 4; k < 8; ++k) far.c[k] = far.c[k - 4] + Vector3D(0.3, 0.4, 0);
+    const Vector3D ax = Vector3D(1, 2, 3) / std::sqrt(14.0);
+    const double th = 0.6457718232379019;
+    for (auto& c : far.c) c = rebindtest::round10(c * std::cos(th) + ax.cross(c) * std::sin(th) + ax * (ax.dot(c) * (1 - std::cos(th))) + Vector3D(300, 300, 300));
+    double big = 0;
+    for (double v : rb::cornerVolumes(far)) big = std::max(big, std::fabs(v));
+    ASSERT_TRUE(big > 1e-9 * 8.0);   // 전제 — 옛 잣대(1e-9 L³)보다 큰 반올림
+    rb::Solid farMoved = far;
+    for (auto& c : farMoved.c) c = c + Vector3D(0.1, 0, 0.1);
+    ASSERT_TRUE(rb::solidRatio(far, farMoved, r) == rb::Ratio::Flat);
+    for (double h : {2e-6, 1e-7}) {
+        rb::Solid thin = rebindtest::unitHex();
+        for (size_t k = 4; k < 8; ++k) thin.c[k].z = h;
+        rb::Solid squash = thin;
+        for (size_t k = 4; k < 8; ++k) squash.c[k].z = 0.1 * h;   // 두께 1/10 — 몫 0.1
+        const rb::Ratio res = rb::solidRatio(thin, squash, r);
+        if (h > 1e-6) {
+            ASSERT_TRUE(res == rb::Ratio::Measured);
+            ASSERT_NEAR(r, 0.1, 1e-6);
+        } else {
+            ASSERT_TRUE(res == rb::Ratio::Flat);
+        }
+    }
+    // ② 셸 — 밑변 2 · 높이 h 의 가는 삼각(원점) — h 2e-3 은 잰다(높이를 1/10 로 누르면 꼭짓점 거리가 2e-6 바뀌어 강체 잣대 4e-7 밖 · 몫 0.1) · 1e-7 은 납작.
+    //    (더 가는 삼각은 누를 때 거리가 h²/2 만 바뀌어 강체로 읽힌다 — forks RB-F1)
+    for (double h : {2e-3, 1e-7}) {
+        const std::vector<Vector3D> tri = {Vector3D(0, 0, 0), Vector3D(2, 0, 0), Vector3D(1, h, 0)};
+        const std::vector<Vector3D> pressed = {Vector3D(0, 0, 0), Vector3D(2, 0, 0), Vector3D(1, 0.1 * h, 0)};
+        const rb::Ratio res = rb::shellRatio(tri, pressed, r);
+        if (h > 1e-4) {
+            ASSERT_TRUE(res == rb::Ratio::Measured);
+            ASSERT_NEAR(r, 0.1, 1e-6);
+        } else {
+            ASSERT_TRUE(res == rb::Ratio::Flat);
+        }
+    }
+    // ③ 강체 셸 — 자리 (0, 300, 300) 의 사각을 x 축 둘레로 85° 돌려 16 칸 글로 반올림 — 몫 1(옛 잣대 1e-9 L 은 빗나가 cos 85° 로 거절했다).
+    //    x 를 1e-4 늘이면(거리 2e-4 — 자리 300 의 강체 잣대 3e-5 밖) 강체가 아니다 — 꼭짓점 셈(cos 85° ≈ 0.087 · 0.2 아래)
+    const std::vector<Vector3D> sq = {Vector3D(1, 301, 301), Vector3D(3, 301, 301), Vector3D(3, 303, 301), Vector3D(1, 303, 301)};
+    const double t85 = 85.0 * std::acos(-1.0) / 180.0;
+    for (double stretch : {0.0, 1e-4}) {
+        std::vector<Vector3D> rot;
+        for (const auto& c : sq) {
+            const Vector3D q(c.x * (1 + stretch), c.y * std::cos(t85) - c.z * std::sin(t85), c.y * std::sin(t85) + c.z * std::cos(t85));
+            rot.push_back(rebindtest::round10(q));
+        }
+        std::vector<Vector3D> sqr;
+        for (const auto& c : sq) sqr.push_back(rebindtest::round10(c));
+        ASSERT_TRUE(rb::shellRatio(sqr, rot, r) == rb::Ratio::Measured);
+        ASSERT_NEAR(r, stretch == 0 ? 1.0 : std::cos(t85), stretch == 0 ? 1e-12 : 1e-3);
+    }
+}
+
+TEST(CarryoverRebind_flatElementInvertedLater) {
+    // 사용자 결정 12-20 RB-Q2 — 처음부터 납작한 솔리드가 뒤에 크게 뒤집히면(어느 뒤 모서리 부피가 음수 · 그 크기가 납작 잣대를 넘음) 거절 갈래
+    double r = 0;
+    rb::Solid czm = rebindtest::unitHex();
+    for (size_t k = 4; k < 8; ++k) czm.c[k] = czm.c[k - 4];   // 두께 0
+    for (double dz : {0.1, -0.1, -1e-9}) {
+        rb::Solid moved = czm;
+        for (size_t k = 4; k < 8; ++k) moved.c[k].z += dz;   // 윗면을 +0.1(연다) · −0.1(뚫는다) · −1e-9(반올림 크기)
+        const rb::Ratio res = rb::solidRatio(czm, moved, r);
+        ASSERT_TRUE(res == (dz < -1e-6 ? rb::Ratio::FlatInverted : rb::Ratio::Flat));
+    }
+}
+
+TEST(CarryoverRebind_midNodeOutsideSecondOrder) {
+    // 사용자 결정 12-19 D10 · 12-20 RB-Q3 — 코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖이면 true(follow 이웃 · deck_variants 후보가 같이 부른다)
+    KooRemapper::Mesh m;
+    const Vector3D P[4] = {Vector3D(0, 0, 0), Vector3D(1, 0, 0), Vector3D(0, 1, 0), Vector3D(0, 0, 1)};
+    for (int k = 0; k < 4; ++k) m.addNode(k + 1, P[k].x, P[k].y, P[k].z);
+    const int E[6][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}};   // topo::edgesOf(TET4) 차례
+    std::map<int, Vector3D> pos;
+    for (int k = 0; k < 4; ++k) pos[k + 1] = P[k];
+    for (int k = 0; k < 6; ++k) {
+        const Vector3D mid = (P[E[k][0]] + P[E[k][1]]) * 0.5;
+        m.addNode(11 + k, mid.x, mid.y, mid.z);
+        pos[11 + k] = mid;
+    }
+    KooRemapper::Element t(5, 1, {1, 2, 3, 4, 4, 4, 4, 4});
+    t.type = KooRemapper::ElementType::TET10;
+    m.addElement(t);
+    m.solidAllNodes[5] = {1, 2, 3, 4, 11, 12, 13, 14, 15, 16};
+    auto look = [&pos](int n, Vector3D& p) {
+        auto it = pos.find(n);
+        if (it == pos.end()) return false;
+        p = it->second;
+        return true;
+    };
+    auto moved = [](int n) { return n == 4; };
+    double tt = 0;
+    ASSERT_FALSE(rb::midNodeOutside(m, t, look, moved, tt));   // 그대로
+    pos[4] = Vector3D(0, 0, 3.6);   // 코너 4 를 끌어 중간절점(0, 0, 0.5)이 모서리 0-4 의 1/7.2 자리
+    ASSERT_TRUE(rb::midNodeOutside(m, t, look, moved, tt));
+    ASSERT_TRUE(tt < 0.25);
+    pos[4] = Vector3D(0, 0, 1.2);   // 조금 — 중간절점이 0.42 자리(1/4 ~ 3/4 안)
+    ASSERT_FALSE(rb::midNodeOutside(m, t, look, moved, tt));
+    pos[4] = Vector3D(0, 0, 3.6);
+    ASSERT_FALSE(rb::midNodeOutside(m, t, look, [](int) { return false; }, tt));   // 코너가 안 움직였으면 보지 않는다
+    KooRemapper::Element hex(6, 1, {1, 2, 3, 4, 5, 6, 7, 8});   // 1차 요소는 늘 false
+    ASSERT_FALSE(rb::midNodeOutside(m, hex, look, moved, tt));
 }
 
 TEST(CarryoverRebind_boxGridFindsEveryBoxWithinRadius) {
