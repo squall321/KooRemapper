@@ -20,8 +20,8 @@
 #include "parser/IncludeScan.h"   // scanFile — 흘려 읽어 인클루드가 있나만 본다
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/NodeRefs.h"      // 지울 절점을 가리키는 카드 — 칸 자리 정본(`info --strict` 와 같은 함수)
-#include "assembly/ModelAssembler.h"
-#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 지울 변형 카드의 덧카드 줄까지(2026-12-04)
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "commands/meshfix.h"
 #include "core/Mesh.h"
 #include "core/Element.h"

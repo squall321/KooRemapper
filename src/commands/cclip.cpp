@@ -4,8 +4,8 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IdAllocator.h"   // 못 본 자리 · 단정 못 함 경고
-#include "assembly/ModelAssembler.h"
-#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)   // 섹션 번호 · 섹션 묶음 지우기를 쌓인 묶음까지(조립기와 같은 가르기)
+#include "assembly/ModelAssembler.h"   // 섹션 번호 · 섹션 묶음 지우기를 쌓인 묶음까지(조립기와 같은 가르기)
+#include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 칸 폭 정본
 #include "parser/IncludeClosure.h"   // 충돌 코퍼스 — 인클루드 닫힘(정본)
