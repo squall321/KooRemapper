@@ -37,7 +37,7 @@ def test_revision_follow(open_as, stack):
 
     # 새 세션 — 앞 세션 · 적용 잡(작은 워커가 실제 바이너리로 돈다) · 요약 · 머리
     expect(page.get_by_role("link", name=prior)).to_be_visible()
-    expect(page.get_by_text("적용 끝")).to_be_visible(timeout=90_000)
+    expect(page.get_by_text("파생 끝")).to_be_visible(timeout=90_000)
     expect(page.get_by_text("보고 통과 · 덱 씀")).to_be_visible()
     expect(page.get_by_text("이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.")).to_be_visible()
     expect(page.get_by_text(re.compile(r"계획 줄 — keep 2 · morph 1 · transform 1 · remesh 3 · delete 1 · add 1"))).to_be_visible()
@@ -49,4 +49,4 @@ def test_revision_follow(open_as, stack):
     expect(page).to_have_url(re.compile(rf"/sessions/{prior}$"))
     row = page.get_by_role("listitem").filter(has=page.get_by_role("link", name=re.compile(re.escape(name))))
     expect(row).to_contain_text("계보의 머리")
-    expect(row).to_contain_text("적용 끝")
+    expect(row).to_contain_text("파생 끝")

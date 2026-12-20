@@ -1257,3 +1257,13 @@ async def test_kpi_names_do_not_let_a_group_take_a_part_name_and_unmeasured_unit
     finally:
         await _cleanup([u])
         await _drop_campaigns(cids)
+
+
+async def test_any_part_n_group_key_stays_off_the_part_names():
+    """검토 W5 — 무리 키가 어느 part<N> 꼴이든(part1 만이 아니다 · 대소문자 무관) group<차례> 이고, part 로 시작할 뿐인 키는 그대로다."""
+    groups = [{"group_key": "x"}, {"group_key": "Part12"}, {"group_key": "part7"}, {"group_key": "parts"}, {"group_key": "part3b"}]
+    assert drop._kpi_name("von_mises", {"group_key": "Part12"}, groups, {}) == "von_mises_group2"
+    assert drop._kpi_name("von_mises", {"group_key": "part7"}, groups, {}) == "von_mises_group3"
+    assert drop._kpi_name("von_mises", {"group_key": "parts"}, groups, {}) == "von_mises_parts"
+    assert drop._kpi_name("von_mises", {"group_key": "part3b"}, groups, {}) == "von_mises_part3b"
+    assert drop._kpi_name("von_mises", {"part_id": 12}, groups, {}) == "von_mises_part12"

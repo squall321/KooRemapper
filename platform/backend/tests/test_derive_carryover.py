@@ -731,6 +731,162 @@ async def test_a_gateway_upload_under_carryover_is_not_an_input(db):
         await _drop([u])
 
 
+# ── 검토 결정(12-20 · PY 둘째 검토) ────────────────────────────────────────────
+
+async def _user_strip(sid: str, uid: int, model: str, out: str, status: str) -> str:
+    """사람이 파생 세션에서 돌린 strip(펼치기 포함) 한 번 — 잡 행 · 산출 파일(성공이면)을 두고 러너가 strip 끝에 부르는 훅(after_job)을 그대로 부른다."""
+    import ulid as _ulid
+    jid = _ulid.new().str
+    async with SessionLocal() as db2:
+        s = await db2.get(Session, sid)
+        db2.add(Job(id=jid, session_id=sid, user_id=uid, operation="strip", status=status,
+                    args={"model": model, "output": out, "keywords": [], "flatten_includes": True}))
+        await db2.flush()
+        if status == "succeeded":
+            body = b"*KEYWORD\n$ user strip\n*END\n"
+            rel = f"{s.storage_path}/{out}"
+            storage.abs_path(rel).parent.mkdir(parents=True, exist_ok=True)
+            storage.abs_path(rel).write_bytes(body)
+            db2.add(SessionFile(session_id=sid, filename=out, rel_path=rel, kind="output", size_bytes=len(body), sha256=_sha(body),
+                                origin_job_id=jid))
+        await db2.commit()
+    async with SessionLocal() as db2:
+        await D.after_job(db2, jid)
+    return jid
+
+
+async def test_a_user_strip_never_becomes_the_derive_step(db):
+    """사용자 결정 12-20 D1 「잡 id 를 적어 그것만」 — 파생 세션에서 사람이 돌린 펼침 strip 은 성공이든 실패든 입력 덱 · 계보 job · 머리 ·
+    auto_changes 에 닿지 않는다(세션의 첫 strip + flatten_includes 를 걸음으로 읽어 사람 산출이 입력 덱이 되고, 실패하면 머리를 잃었다)."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        got = (await _derive(u, prior.id)).json()["data"]
+        await _run_job(got["job_id"])
+        sid = got["session_id"]
+        async with SessionLocal() as db2:
+            out = (await db2.get(Job, got["job_id"])).args["output"]
+
+        async def seen():
+            async with SessionLocal() as db2:
+                s = await db2.get(Session, sid)
+                kinds = {k: f.kind for k, f in (await _files(db2, sid)).items()}
+                head = await D.head_of(db2, prior.id, s.derived_from["step_forge_project"])
+                items = [i for i in (await auto.changes(db2, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == sid]
+                df = dict(s.derived_from)
+            lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+            return kinds, head, "flatten_job_id" in df, [x["name"] for x in items[0]["inputs"]], lin["job"], lin["head_session_id"]
+
+        before = await seen()
+        assert before[0][out] == "input" and before[1] == sid and before[2] is False and before[3] == [out], before
+        assert before[4]["id"] == got["job_id"] and before[5] == sid, before
+        await _user_strip(sid, u.id, out, "mine.k", "succeeded")
+        after = await seen()
+        assert after[0] == {**before[0], "mine.k": "output"} and after[1:] == before[1:], (before, after)
+        await _user_strip(sid, u.id, out, "x.k", "failed")
+        assert await seen() == after
+    finally:
+        await _drop([u])
+
+
+async def test_the_flatten_step_is_the_recorded_job_and_a_same_key_answer_names_the_apply(db, tmp_path):
+    """D1 — 인클루드 덱 파생에서 사람이 적용 전에 펼침 strip 을 돌려도 시스템 펼침 잡이 따로 걸리고(derived_from.flatten_job_id) 그 잡만 걸음이다 ·
+    러너 훅 · 계보 읽기가 한꺼번에 밀어도 펼침 잡은 하나 · D9 — 같은 열쇠 다시 부르기의 job_id · job_state 는 같은 적용 잡을 말한다(펼침이 실패해도)."""
+    import asyncio
+    u = await _user(db)
+    try:
+        d = _include_case(tmp_path)
+        prior = await _prior(db, u, files=[("deck.k", (d / "deck.k").read_bytes()), ("inc/part8.k", (d / "inc" / "part8.k").read_bytes())])
+        bundle = lambda: _bundle(plan=(d / "plan.json").read_bytes(), files=[(n, (d / n).read_bytes()) for n in COMPANIONS])
+        got = (await _derive(u, prior.id, files=bundle())).json()["data"]
+        sid, pk = got["session_id"], got["plan_key"]
+        mine = await _user_strip(sid, u.id, "deck.k", "mine.k", "succeeded")
+        await _run_job(got["job_id"])
+        async with SessionLocal() as db2:
+            s = await db2.get(Session, sid)
+            fj = await D.flatten_job(db2, s)
+            assert fj is not None and fj.id != mine and s.derived_from["flatten_job_id"] == fj.id
+            assert fj.args == {"model": f"deck_{pk}.k", "output": f"deck_{pk}_flat.k", "keywords": [], "flatten_includes": True}, fj.args
+            kinds = {k: f.kind for k, f in (await _files(db2, sid)).items()}
+            assert kinds["mine.k"] == "output" and "input" not in kinds.values(), kinds
+            # 기록을 지우고 셋이 한꺼번에 밀면 — 세션 행 잠금으로 펼침 잡은 하나
+            await db2.execute(delete(Job).where(Job.id == fj.id))
+            s.derived_from = {k: v for k, v in s.derived_from.items() if k != "flatten_job_id"}
+            await db2.commit()
+
+        async def push():
+            async with SessionLocal() as db3:
+                await D.after_job_session(db3, await db3.get(Session, sid))
+
+        await asyncio.gather(push(), push(), push())
+        async with SessionLocal() as db2:
+            sys_jobs = [j for j in (await db2.execute(select(Job).where(Job.session_id == sid, Job.operation == "strip"))).scalars() if j.id != mine]
+            fj = await D.flatten_job(db2, await db2.get(Session, sid))
+            assert [j.id for j in sys_jobs] == [fj.id], [j.id for j in sys_jobs]
+            (await db2.get(Job, fj.id)).status = "failed"
+            await db2.commit()
+        again = (await _derive(u, prior.id, files=bundle())).json()["data"]
+        assert (again["created"], again["job_id"], again["job_state"]) == (False, got["job_id"], "done"), again
+        lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+        assert lin["job"]["id"] == fj.id and lin["job"]["state"] == "failed" and lin["head_session_id"] is None, lin["job"]
+    finally:
+        await _drop([u])
+
+
+@pytest.mark.parametrize("shape", [{"version": "v2"}, {"version": [2]}, {"version": True}, {"version": 2.0}, {"cad": "x"},
+                                   {"cad": {"new": "x"}}, {"cad": {"new": [1]}}])
+async def test_plan_version_and_cad_of_the_wrong_shape_are_400(db, shape):
+    """검토 D6 — 판(정수 · 불 아님) · cad(객체) · cad.new(객체) 꼴이 틀리면 400 plan_unreadable(int() · .get() 이 500 이었다)."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        plan = {**json.loads((EX / "plan.json").read_bytes()), **shape}
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 400 and r.json()["data"]["error"] == "plan_unreadable", r.text
+        assert (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == prior.id))).first() is None
+    finally:
+        await _drop([u])
+
+
+async def test_a_head_the_caller_cannot_see_is_null(db, monkeypatch):
+    """사용자 결정 12-20 Q-F — 계보의 머리가 부른 사람이 볼 수 없는 세션이면 head_session_id 는 null(범위 밖 형제 id 를 알려 주던 것)."""
+    from datetime import datetime, timedelta, timezone
+    owner, svc_user = await _user(db), await _user(db)
+    try:
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        prior = await _prior(db, owner, visibility="private", linked_cad={"project_id": "p-x", "revision": None})
+        t0 = datetime.now(timezone.utc)
+        c1 = await _child(db, owner, prior.id, plan_key="1" * 12, visibility="private", job_status="succeeded", at=t0)
+        c2 = await _child(db, owner, prior.id, plan_key="2" * 12, visibility="private", job_status="succeeded", at=t0 + timedelta(seconds=1),
+                          linked=False)
+        assert await D.head_of(db, prior.id, "p-x") == c2.id
+        assert (await _call(svc_user, "GET", f"/sessions/{c1.id}/lineage")).json()["data"]["head_session_id"] is None
+        assert (await _call(owner, "GET", f"/sessions/{c1.id}/lineage")).json()["data"]["head_session_id"] == c2.id
+    finally:
+        await _drop([owner, svc_user])
+
+
+async def test_the_deck_copy_holds_no_transaction(db, monkeypatch):
+    """검토 V30 · D8 — 앞 세션 덱 닫힘을 새 세션에 복사하는 동안 트랜잭션(과 그 잠금)을 쥐지 않는다 — 복사 때마다 그 세션의 트랜잭션 상태를 잰다."""
+    import io
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        seen, real = [], shutil.copy2
+        plan = (EX / "plan.json").read_bytes()
+        async with SessionLocal() as s2:
+            def spy(src, dst, *a, **kw):
+                seen.append(s2.in_transaction())
+                return real(src, dst, *a, **kw)
+            monkeypatch.setattr(D.shutil, "copy2", spy)
+            parts = [D.Part(n, (EX / n).stat().st_size, io.BytesIO((EX / n).read_bytes())) for n in COMPANIONS]
+            got = await D.derive(s2, u, prior.id, D.Part(D.PLAN_NAME, len(plan), io.BytesIO(plan)), parts)
+            monkeypatch.undo()
+        assert got["created"] is True and seen == [False], seen
+    finally:
+        await _drop([u])
+
+
 # ── K5 — 요약 글자 · 거절 쪽 보기 ────────────────────────────────────────────
 
 def _report(n_problems: int, kinds: int, detail_len: int = 160) -> dict:

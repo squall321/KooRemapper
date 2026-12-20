@@ -69,6 +69,8 @@ export interface DerivedFrom {
   at: string
   by: string
   state: 'final' | 'draft'
+  // 인클루드 덱이면 시스템이 건 펼침 잡 — 그 잡만 파생의 걸음이다(사용자 strip 은 닿지 않는다)
+  flatten_job_id?: string
 }
 
 export type FoldedWords = Record<string, { count: number; pids: number[] }>
@@ -79,7 +81,8 @@ export interface SessionLineage {
   session_id: string
   derived_from: DerivedFrom | null
   view: 'summary' | 'refusals' | 'children'
-  ancestors: { session_id: string; plan_key: string | null; state: string | null }[]
+  // 앞 세션 줄 — summary 응답이 1,500 자를 넘으면 세션 id 글만(가까운 것만 남긴다)
+  ancestors: ({ session_id: string; plan_key: string | null; state: string | null } | string)[]
   children_total: number
   head_session_id: string | null
   job: { id: string; state: DeriveJobState; detail: string | null } | null

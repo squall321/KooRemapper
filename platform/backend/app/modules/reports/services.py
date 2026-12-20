@@ -1270,9 +1270,10 @@ def _contract_units(report: ImpactReport) -> tuple[tuple[float, float, str] | No
 async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion: str | None = None,
                             part_id: int | None = None, top: int = 20, case_key: str | None = None) -> dict:
     """핫스팟 군집을 이월 계약 §9 꼴로 — 양 하나(von_mises 먼저 · 기준을 주면 그 양)의 |값| 큰 차례로 top 개. deck 은 리포트의 원본 K 파일
-    ref(허브가 StepForge 덱 등록으로 바꿔 넣는다)."""
+    ref(허브가 StepForge 덱 등록으로 바꿔 넣는다). 기준은 리포트 낱말(plastic_strain)도 계약 낱말(quantities 의 eff_plastic_strain)도 받는다 —
+    군집은 다 읽고 계약 낱말로 견준다(검토 D11 — quantities 값으로 다시 부르면 리포트 낱말로만 걸러 빈 목록이었다)."""
     data, _kind = await _load_detail_data(db, report)
-    got = await asyncio.to_thread(parser.hotspot_clusters, data, criterion=criterion, part_id=part_id, top=0,
+    got = await asyncio.to_thread(parser.hotspot_clusters, data, criterion=None, part_id=part_id, top=0,
                                   order="stress_max", case_key=case_key)
     kf = await db.get(SessionFile, report.source_kfile_id) if report.source_kfile_id else None
     deck = {"session_id": kf.session_id, "file_id": kf.id, "sha256": kf.sha256} if kf is not None else None
@@ -1283,7 +1284,8 @@ async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion
     # x_tension · max_shear 가 |값| 차례로 섞여 단위가 다른 줄이 한 목록이 됐다)
     quantities = sorted({_CONTRACT_QUANTITY.get(c.get("criterion"), c.get("criterion")) for c in got.get("clusters") or []
                          if c.get("criterion") and c.get("stress_max") is not None})
-    chosen = "von_mises" if "von_mises" in quantities else (quantities[0] if quantities else None)
+    chosen = (_CONTRACT_QUANTITY.get(criterion, criterion) if criterion
+              else "von_mises" if "von_mises" in quantities else (quantities[0] if quantities else None))
     rows = []
     for c in got.get("clusters") or []:
         value = c.get("stress_max")

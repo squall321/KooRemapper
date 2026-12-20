@@ -108,7 +108,7 @@ class SessionRead(BaseModel):
     linked_cad: dict | None = None
     task_key: str | None = None
     dev_rev: str | None = None
-    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1), 아니면 null
+    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1) + 인클루드 덱이면 flatten_job_id, 아니면 null
     derived_from: dict | None = None
     created_at: datetime
     updated_at: datetime

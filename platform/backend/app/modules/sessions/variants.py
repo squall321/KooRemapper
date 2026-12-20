@@ -7,8 +7,9 @@
   펼친 한 파일 — VA op 꼴). 후보 하나라도 거절이면 op 은 rc 1 이지만 지은 덱은 남고 러너가 variant 로 올린다(VA 결정).
 - E1 — 자식 세션은 기준 세션의 주인 · 보이기 · task_key · dev_rev 를 물려받고 후보 덱 하나를 입력으로 두며, derived_from 은 {session_id: 기준 세션,
   plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final}. 인클루드 덱 후보는 묶음 B 의 펼치기로 — 후보 덱과
-  기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes)이 한 파일로 펼치면 그 덱이 입력이 된다. 같은 일괄 열쇠 ·
-  같은 값 지문(결국 같은 덱 sha256)을 두 번 올리면 처음 자식 세션을 돌려주고, 자식은 기준 세션의 linked_cad 도 물려받는다(검토 D1 — E1 (다)를 바로잡음).
+  기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes — 잡 id 는 derived_from.flatten_job_id)이 한 파일로 펼치면 그
+  덱이 입력이 된다. 같은 덱(같은 값 지문 · 같은 덱 sha256 — 일괄이 달라도)을 다시 올리면 처음 자식 세션을 돌려주고(사용자 결정 12-20 Q-A (나)),
+  자식은 기준 세션의 linked_cad 도 물려받는다(검토 D1).
 - E3 — 덱의 업로드 메타(modelmeta)에서 변수 후보를 20 줄 쪽으로 — 줄은 계약 §7 변수 꼴의 앞 칸 {name(제안), kind: deck_param, target, param, unit,
   baseline, title}. param 낱말은 VA 결정(io_draft 임시 이름 그대로 확정 — shell_t · mat · move · rotate · gap · friction · add_mass · op).
 """
@@ -33,7 +34,7 @@ ROOT = "variants"
 INPUTS = f"{ROOT}/_in"
 PAGE = 20
 CURSOR_MAX = 1_000_000                            # 쪽 커서 상한(검토 D7)
-OUTPUT_MAX_BYTES = 20 * 1024 ** 3                 # 기준 덱 크기 × 후보 수 상한 — 넘으면 413(후보 1,000 상한은 그대로 · 검토 결정)
+OUTPUT_MAX_BYTES = 20 * 1024 ** 3                 # 기준 덱 닫힘 크기 × 후보 수 상한 — 넘으면 413(후보 1,000 상한은 그대로 · 검토 결정)
 _FP = re.compile(r"[0-9a-f]{12}")
 _NAME_BAD = re.compile(r"[^a-z0-9_]")
 
@@ -54,6 +55,27 @@ async def _file(db, session_id: str, filename: str) -> SessionFile | None:
                                                        SessionFile.filename == filename))).scalar_one_or_none()
 
 
+async def _closure_bytes(db, session_id: str, deck: SessionFile) -> int:
+    """후보 덱 하나의 크기 — 인클루드 덱이면 후보는 닫힘을 펼친 한 파일이라 닫힘 합(주 덱 + 세션에 있는 인클루드 · 맞춤은 경로 다음 이름 —
+    include_status 와 같다 · 사용자 결정 12-20 Q-C — 주 덱 크기만 재어 인클루드 2 GB × 후보 100 이 상한을 지났다)."""
+    incs = [str(x) for x in ((deck.meta or {}).get("includes") or [])] if isinstance(deck.meta, dict) else []
+    total = deck.size_bytes or 0
+    if not incs:
+        return total
+    rows = (await db.execute(select(SessionFile).where(SessionFile.session_id == session_id))).scalars().all()
+    by_name, by_base = {f.filename: f for f in rows}, {}
+    for f in rows:
+        by_base.setdefault(f.filename.rsplit("/", 1)[-1], f)
+    seen = {deck.id}
+    for raw in incs:
+        n = storage.safe_relpath(raw)
+        g = by_name.get(n) or by_base.get(n.rsplit("/", 1)[-1])
+        if g is not None and g.id not in seen:
+            seen.add(g.id)
+            total += g.size_bytes or 0
+    return total
+
+
 # ── E2 — 잡 걸기 ─────────────────────────────────────────────────────────
 
 async def submit(db, user: User, session_id: str, *, model: str, variables: list, candidates: list, bases: list[str]) -> Job:
@@ -64,9 +86,10 @@ async def submit(db, user: User, session_id: str, *, model: str, variables: list
     missing = [b for b in bases if await _file(db, s.id, b) is None]
     if missing:
         raise DeriveError(422, "not_found", "세션에 없는 기저 머리 파일: " + ", ".join(missing))
-    need = (deck.size_bytes or 0) * len(candidates)
+    one = await _closure_bytes(db, s.id, deck)
+    need = one * len(candidates)
     if need > OUTPUT_MAX_BYTES:
-        raise DeriveError(413, "too_large", f"후보 덱이 다 지어지면 {need} 바이트(덱 {deck.size_bytes} × 후보 {len(candidates)})로 상한 "
+        raise DeriveError(413, "too_large", f"후보 덱이 다 지어지면 {need} 바이트(덱 닫힘 {one} × 후보 {len(candidates)})로 상한 "
                           f"{OUTPUT_MAX_BYTES} 바이트를 넘습니다 — 후보를 나눠 내십시오", total_bytes=need, total_limit=OUTPUT_MAX_BYTES)
     key = hashlib.sha256(_canon({"model": model, "variables": variables, "candidates": candidates, "bases": bases})).hexdigest()[:12]
     folder = f"{INPUTS}/{key}"
@@ -124,7 +147,7 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
     lock = int.from_bytes(hashlib.sha256(f"promote:{base_id}:{fp}".encode()).digest()[:8], "big", signed=True)
     await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock})
     leaf = PurePosixPath(f.filename).name
-    # 같은 일괄 열쇠 · 같은 값 지문(결국 같은 덱 sha256)일 때만 처음 자식 세션(검토 D1 — 다른 일괄의 같은 값 지문이 첫 자식을 돌려받았다).
+    # 같은 덱(같은 값 지문 · 같은 덱 sha256)이면 처음 자식 세션 — 일괄이 달라도 같은 바이트면 같은 모델이다(사용자 결정 12-20 Q-A (나)).
     # 자식 세션에는 그 후보 덱이 같은 이름 · 같은 sha256 으로 있다(입력 또는 펼치기 전 carryover)
     for c in (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == base_id,
                                                      Session.derived_from["plan_key"].astext == fp)
@@ -198,8 +221,11 @@ def candidate_rows(mm: dict) -> list[dict]:
                          "unit": None, "baseline": p.get("thickness"), "title": p.get("title")})
     seen = set()
     for e in edges:
-        if "TIED" in str(e.get("type") or "").upper():
-            continue                                  # 묶음 접촉 — 마찰 칸이 뜻이 없다(검토 D12)
+        # 묶는 접촉(TIED 계열 · SPOTWELD · _WITH_TORSION) — FS 가 마찰이 아니다(사용자 결정 12-20 Q-B · deck_variants 의 friction_tied 와 같은
+        # 잣대 · TIEBREAK 는 끊긴 뒤 마찰을 쓰므로 받는다 — 묶는 접촉 하나가 후보로 들면 그 일괄 전체가 거절됐다)
+        t = str(e.get("type") or "").upper()
+        if "TIED" in t or "SPOTWELD" in t:
+            continue
         cid, title = e.get("cid"), e.get("title")
         key = ("id", cid) if cid not in (None, 0, "") else ("title", title)
         if key in seen or key[1] in (None, ""):

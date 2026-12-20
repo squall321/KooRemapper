@@ -11,7 +11,8 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } fro
 import { QueryError } from '@/shared/components/QueryError'
 
 const STATE_LABEL: Record<string, string> = { final: '확정', draft: '초안 — 사람 판정이 남았습니다' }
-const JOB_LABEL: Record<string, string> = { queued: '적용 대기', running: '적용 중', done: '적용 끝', failed: '적용 실패' }
+// 파생의 지금 걸음(적용 잡, 인클루드 덱이면 적용 뒤 펼침 잡) — 펼침 실패를 「적용 실패」 로 말하지 않게 걸음 이름을 빼고 「파생」 으로
+const JOB_LABEL: Record<string, string> = { queued: '파생 대기', running: '파생 중', done: '파생 끝', failed: '파생 실패' }
 const JOB_TONE: Record<string, string> = { queued: 'default', running: 'running', done: 'succeeded', failed: 'failed' }
 
 /** 서버 거절의 목록 칸(묶음 대조 · 크기 · 인클루드) — 메시지 뒤에 줄로 붙인다. */

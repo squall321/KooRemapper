@@ -312,8 +312,8 @@ _CORE_SESSION_FIELDS = {
     "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
-    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)}, "
-                    "아니면 null(session_lineage).",
+    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft), "
+                    "flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
     "file_count": "파일 수 — 목록 · 상세에서만 채운다(만들기 · 고치기 응답은 null).",
@@ -647,7 +647,8 @@ async def derive_session_from_carryover(
                                                             "plan.json 인 것 하나와 계획 files 표의 동반 파일 전부.")],
     ctx: Context,
     linked_cad: Annotated[dict | None, Field(description="새 세션의 연결 CAD {project_id, revision} — 비우면 계획의 새 판 과제(cad.new.project_id) · "
-                                                         "revision null.")] = None,
+                                                         "revision null. 게이트웨이 서비스 계정은 주십시오(안 주고 계획에도 새 판 과제가 없으면 "
+                                                         "새 세션을 서비스가 못 읽는다).")] = None,
     dev_rev: Annotated[str | None, Field(description=f"새 세션의 개발 단계 — {' · '.join(DEV_REV_CODES)}. 비우면 앞 세션 것.")] = None,
     name: Annotated[str | None, Field(description="새 세션 이름(255 자까지) — 비우면 「앞 세션 이름 (plan_key)」.")] = None,
     rebind: Annotated[Literal[DERIVE_REBIND] | None, Field(description="적용 옵션 다시 잇기 — refuse(바이너리 기본 · 바꿔 넣는 파트를 가리키는 "
@@ -665,10 +666,11 @@ async def derive_session_from_carryover(
     결과 요약 · 거절 줄은 session_lineage(view=summary · refusals). 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)로 다시 부르면 새로 짓지 않고
     그 세션을 돌려준다(created false — 실패한 파생도 그대로, 다시 지으려면 그 세션을 지운다).
 
-    한도 — 앞 세션 주인, 게이트웨이 서비스 계정은 StepForge 에 묶인 앞 세션만(아니면 404). 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large).
-    판 1 계획을 인클루드 덱에 주면 deck_include. 앞 세션에 계획의 덱이 없으면
-    deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch. 인클루드 덱은 닫힘째 적용한 뒤 펼침 잡(strip flatten_includes)이 한 파일로
-    펼쳐 그 덱이 입력 덱이 된다(job 이 펼침 잡을 가리킨다 · 펼칠 수 없으면 failed)."""
+    한도 — 앞 세션 주인, 게이트웨이 서비스 계정은 StepForge 에 묶인 앞 세션만(아니면 404) — 서비스 계정은 linked_cad 를 주십시오(안 주고 계획에도
+    새 판 과제가 없으면 새 세션을 서비스가 못 읽는다). 파일마다 512 MB · 묶음 합 2 GB(넘으면 too_large). 판 1 계획을 인클루드 덱에 주면
+    deck_include. 앞 세션에 계획의 덱이 없으면 deck_not_found, 묶음이 files 표와 다르면 bundle_mismatch. 인클루드 덱은 닫힘째 적용한 뒤
+    펼침 잡(strip flatten_includes — derived_from.flatten_job_id)이 한 파일로 펼쳐 그 덱이 입력 덱이 된다(계보의 job 이 펼침 잡을 가리킨다 ·
+    펼칠 수 없으면 failed). job_id · job_state 는 늘 적용 잡이다."""
     body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
     for k, v in (("linked_cad", linked_cad), ("dev_rev", dev_rev), ("name", name), ("rebind", rebind), ("rebind_tol", rebind_tol),
                  ("shared_nodes", shared_nodes)):
@@ -682,8 +684,8 @@ VARIANT_CANDIDATES_MAX = 1000
 VARIANT_BASES_MAX = 100
 VARIANT_PARAMS = ("shell_t", "mat", "move", "rotate", "gap", "friction", "add_mass", "op")   # deck_param 의 param 낱말(deck_variants)
 PromoteVariantOut = _shape("PromoteVariantOut", {
-    "session_id": "자식 세션 id(같은 일괄 열쇠 · 같은 값 지문이면 처음 올린 세션).",
-    "created": "새로 지었으면 true, 이미 올린 값 지문이면 false.",
+    "session_id": "자식 세션 id(같은 덱 — 같은 값 지문 · 같은 덱 sha256 — 이면 일괄이 달라도 처음 올린 세션).",
+    "created": "새로 지었으면 true, 같은 덱을 이미 올렸으면 false.",
     "fingerprint": "후보의 값 지문 12 자(자식 세션 derived_from.plan_key 와 같다).",
 })
 VariantCandidatesOut = _shape("VariantCandidatesOut", {
@@ -722,7 +724,7 @@ async def deck_variants(
 
     한도 — 세션 주인만. 변수 · 후보는 서버가 variants/_in/<본문 지문>/ 에 generated 파일로 둔다(입력 지문은 그대로). 후보 하나라도 거절이면 잡은
     failed(rc 1)지만 지은 덱은 남는다 — 보고의 후보 상태(built · existing · refused)와 까닭을 본다. 메시 번호가 바뀌는 op 은 변수로 받지 않는다.
-    기준 덱 크기 × 후보 수가 20 GB 를 넘으면 too_large(후보를 나눠 낸다)."""
+    기준 덱 크기(인클루드 덱은 닫힘 합) × 후보 수가 20 GB 를 넘으면 too_large(후보를 나눠 낸다)."""
     return await _post(ctx, f"/sessions/{_seg(session_id)}/variants",
                        {"model": model, "variables": variables, "candidates": candidates, "bases": list(bases)})
 
@@ -740,8 +742,8 @@ async def promote_variant(
     개발 단계 · 연결 CAD(linked_cad)를 물려받고 후보 덱 하나가 입력 덱이며, 계보(derived_from)는 기준 세션 · 값 지문이다 — auto_changes 에
     한 줄이 선다(links.step_forge 포함).
 
-    돌려주는 것 — session_id · created · fingerprint. 같은 일괄 열쇠 · 같은 값 지문(같은 덱)을 다시 올리면 처음 자식 세션(created false) —
-    다른 일괄의 같은 값 지문은 새 자식이다.
+    돌려주는 것 — session_id · created · fingerprint. 같은 덱(같은 값 지문 · 같은 덱 sha256)을 다시 올리면 일괄이 달라도 처음 자식
+    세션(created false).
 
     한도 — 기준 세션 주인만. variant 가 아닌 파일은 404. 인클루드가 남은 후보 덱은 기준 세션의 그 인클루드를 함께 두고 펼침 잡이 끝나면
     펼친 덱이 입력 덱이다(없는 인클루드는 include_not_found)."""
@@ -761,7 +763,7 @@ async def variant_candidates(
     언제 — deck_variants 의 variables 를 지을 때. 줄은 계약 꼴 변수의 앞 칸이라 bounds(또는 mat 의 choices · move 의 direction 같은 꼴별 칸)만
     더하면 된다.
 
-    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40} · 겹치면 _2), kind(deck_param), target, param(shell_t · friction(묶음 TIED 접촉은 빼고) · mat · move · add_mass), unit, baseline(지금
+    돌려주는 것 — items[{name(제안 — [a-z0-9_]{1,40} · 겹치면 _2), kind(deck_param), target, param(shell_t · friction(묶는 접촉 TIED · SPOTWELD 계열은 빼고) · mat · move · add_mass), unit, baseline(지금
     값 — 셸 두께 · 마찰 FS · 재질 이름 · 옮김 0 · 질량 0), title}] · total · next_cursor. 차례는 셸 두께 · 접촉 마찰 · 재질 · 파트 옮김 · 질량 더하기.
 
     한도 — 업로드 때 잰 메타(modelmeta)를 읽는다(다시 재지 않는다 — 메타가 없으면 no_modelmeta). 길이 · 질량 단위는 덱 단위계 그대로라 null 이다.
@@ -773,11 +775,14 @@ async def variant_candidates(
 LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
-    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft)} — 파생이 아니면 null.",
+    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft), flatten_job_id(인클루드 덱이면 "
+                    "시스템이 건 펼침 잡)} — 파생이 아니면 null.",
     "view": "쓴 보기 — summary · refusals · children.",
-    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다.",
+    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다. "
+                 "summary 응답이 1,500 자를 넘으면 세션 id 글 목록(가까운 것만 남긴다).",
     "children_total": "이 세션에서 지은 파생 세션 수(볼 수 있는 것).",
-    "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없으면 null.",
+    "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없거나 "
+                       "부른 사람이 볼 수 없으면 null.",
     "job": "파생 세션의 지금 걸음 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 적용 잡, 인클루드 덱이면 적용 뒤 "
            "펼침 잡(펼침까지 끝나야 done) · 파생이 아니면 null.",
     "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
@@ -802,13 +807,15 @@ async def session_lineage(
     언제 — CAD 개정 이월로 지은 파생 세션의 결과를 볼 때, 같은 개정에 파생이 여럿이면 다음 판의 원천(계보의 머리)을 고를 때. 파생은
     derive_session_from_carryover(허브 자동 사슬은 REST POST /sessions/{id}/derive)로 짓는다(파생 세션의 이월 묶음 · 옛 덱은 파일 종류 carryover — 입력 덱으로 세지 않는다).
 
-    돌려주는 것 — derived_from · ancestors · children_total · head_session_id · job(적용 잡 상태) 과 보기 하나. summary 는 적용 보고를 접은
+    돌려주는 것 — derived_from · ancestors · children_total · head_session_id · job(지금 걸음 — 적용 잡, 인클루드 덱이면 펼침 잡) 과 보기 하나. summary 는 적용 보고를 접은
     요약이다 — 거절 · 경고는 낱말별 {count, pids(앞 다섯)} 로 접고, 1,500 자를 넘으면 적은 낱말부터 덜고 truncated=true. 거절 줄 전체는
     view=refusals 로 쪽마다 20 줄씩(next_cursor). 앞 세션의 파생 목록은 view=children.
 
     한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
     내 세션과 조직에 공개된 세션을 볼 수 있고, 게이트웨이 서비스 계정은 더해 StepForge 에 묶인 세션을 본다(없거나 볼 수 없으면 404 · 파생 목록도
-    같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 읽기만 한다."""
+    같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 볼 수 없는 머리는 null.
+    읽기 표지지만 부작용이 하나 있다 — 적용이 끝난 인클루드 덱 파생에 펼침 잡이 아직 없으면 그 세션 주인 이름으로 펼침 잡을 하나 건다(놓친
+    걸음을 미는 것 · 멱등 — 다시 불러도 하나 · 그 밖에는 바꾸지 않는다)."""
     q: dict = {"view": view}
     if cursor:
         q["cursor"] = cursor

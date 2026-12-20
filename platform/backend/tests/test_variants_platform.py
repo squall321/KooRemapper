@@ -267,18 +267,21 @@ async def test_an_include_candidate_is_flattened_into_the_child_input_deck(db):
         assert cf[f"{FP}_flat.k"].kind == "input" and cf[f"{FP}.k"].kind == "carryover"
         flat = storage.abs_path(cf[f"{FP}_flat.k"].rel_path).read_bytes()
         assert b"*INCLUDE" not in flat and b"       2       1.0" in flat
+        # 펼침이 끝나도 후보를 올린 자식은 계보의 머리가 아니다(머리는 이월 파생만 — 검토 V17')
+        lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+        assert lin["job"]["state"] == "done" and lin["head_session_id"] is None, lin
     finally:
         await _drop([u])
 
 
-async def test_promote_matches_batch_and_fingerprint_and_inherits_the_cad_link(db):
-    """같은 일괄 열쇠 · 같은 값 지문(결국 같은 덱 sha256)일 때만 처음 자식 세션 · 자식은 기준 세션의 linked_cad 를 물려받는다(검토 D1) ·
-    다른 세션의 파일 id 로는 못 올린다(V2)."""
+async def test_promote_returns_the_first_child_for_the_same_deck_and_inherits_the_cad_link(db):
+    """같은 덱(같은 값 지문 · 같은 덱 sha256)이면 일괄이 달라도 처음 자식 세션(사용자 결정 12-20 Q-A (나)) · 바이트가 다르면 새 자식 · 자식은 기준
+    세션의 linked_cad 를 물려받는다(검토 D1) · 다른 세션의 파일 id 로는 못 올린다(V2)."""
     u = await _user(db)
     try:
-        a, b = f"variants/aaaaaaaaaaaa/{FP}.k", f"variants/bbbbbbbbbbbb/{FP}.k"
+        a, b, c = f"variants/aaaaaaaaaaaa/{FP}.k", f"variants/bbbbbbbbbbbb/{FP}.k", f"variants/dddddddddddd/{FP}.k"
         base = await _session(db, u, [("base.k", DECK, "input", None), (a, DECK + b"$ a\n", "variant", {"includes": []}),
-                                      (b, DECK + b"$ b\n", "variant", {"includes": []})])
+                                      (b, DECK + b"$ b\n", "variant", {"includes": []}), (c, DECK + b"$ a\n", "variant", {"includes": []})])
         other = await _session(db, u, [(f"variants/cccccccccccc/{FP}.k", DECK, "variant", {"includes": []})])
         fs = await _files(base.id)
         ra = (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[a].id}/promote")).json()["data"]
@@ -286,6 +289,8 @@ async def test_promote_matches_batch_and_fingerprint_and_inherits_the_cad_link(d
         assert ra["created"] is True and rb["created"] is True and ra["session_id"] != rb["session_id"], (ra, rb)
         again = await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[a].id}/promote")
         assert again.status_code == 200 and again.json()["data"]["session_id"] == ra["session_id"]
+        same = await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[c].id}/promote")          # 다른 일괄 · 같은 바이트
+        assert same.status_code == 200 and same.json()["data"] == {"session_id": ra["session_id"], "created": False, "fingerprint": FP}
         async with SessionLocal() as db2:
             child = await db2.get(Session, ra["session_id"])
             assert child.linked_cad == {"project_id": "p-base", "revision": "r1"}
@@ -315,5 +320,67 @@ async def test_submit_takes_a_lock_and_refuses_more_than_20_gb_of_candidate_deck
             await db2.commit()
         big = await _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY)          # 15 GB × 후보 둘 = 30 GB
         assert big.status_code == 413 and big.json()["data"]["error"] == "too_large" and big.json()["data"]["total_limit"] == 20 * 1024 ** 3
+    finally:
+        await _drop([u])
+
+
+async def test_bonding_contacts_are_never_friction_candidates():
+    """사용자 결정 12-20 Q-B — TIED 계열 · SPOTWELD · SPOTWELD_WITH_TORSION 은 마찰 후보가 아니다(deck_variants 의 friction_tied 와 같은 잣대 —
+    하나라도 후보로 들면 일괄 전체가 거절됐다) · TIEBREAK 는 끊긴 뒤 마찰을 쓰므로 받는다."""
+    edges = [{"type": t, "title": f"c{i}", "fs": 0.1, "cid": i} for i, t in enumerate(
+        ["TIED_SURFACE_TO_SURFACE", "SPOTWELD", "SPOTWELD_WITH_TORSION", "TIED_SHELL_EDGE_TO_SURFACE_OFFSET", "spotweld",
+         "TIEBREAK_SURFACE_TO_SURFACE", "AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", "AUTOMATIC_SINGLE_SURFACE"], start=1)]
+    rows = V.candidate_rows({"parts": [], "connectivity": {"contact_edges": edges}})
+    assert [r["target"] for r in rows] == ["contact:id:6", "contact:id:7", "contact:id:8"], rows
+
+
+async def test_the_20_gb_cap_weighs_the_include_closure(db, monkeypatch):
+    """사용자 결정 12-20 Q-C — 인클루드 덱이면 후보 덱은 닫힘을 펼친 한 파일이라 상한은 닫힘 합 × 후보 수로 잰다(주 덱만 재어 인클루드 2 GB ×
+    후보 100 이 지났다). 인클루드는 경로 다음 이름으로 맞춘다(include_status 와 같다)."""
+    u = await _user(db)
+    try:
+        monkeypatch.setattr(V.catalog, "validate_args", lambda op, args: [])
+        s = await _session(db, u, [("base.k", DECK, "input", {"includes": ["inc/big.k", "../lib/small.k"]}), ("inc/big.k", DECK, "input", None),
+                                   ("small.k", DECK, "input", None)])
+        assert (await _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY)).status_code == 201
+        async with SessionLocal() as db2:
+            rows = {f.filename: f for f in (await db2.execute(select(SessionFile).where(SessionFile.session_id == s.id))).scalars()}
+            rows["inc/big.k"].size_bytes = 8 * 1024 ** 3
+            rows["small.k"].size_bytes = 2 * 1024 ** 3 + 1
+            await db2.commit()
+        big = await _call(u, "POST", f"/sessions/{s.id}/variants", json=BODY)              # (주 덱 + 8 GB + 2 GB) × 후보 둘 > 20 GB
+        assert big.status_code == 413, big.text
+        assert big.json()["data"]["total_bytes"] == (len(DECK) + 8 * 1024 ** 3 + 2 * 1024 ** 3 + 1) * 2, big.json()["data"]
+    finally:
+        await _drop([u])
+
+
+async def test_a_user_strip_in_a_child_session_is_not_a_derive_step(db):
+    """사용자 결정 12-20 D1 — 후보를 올린 자식 세션에서 사람이 돌린 펼침 strip 은 입력 덱 · 계보 job · auto_changes 에 닿지 않는다 · 인클루드 후보의
+    시스템 펼침 잡은 derived_from.flatten_job_id 로 적힌다."""
+    from test_derive_carryover import _user_strip
+    from app.modules.sessions import derive as D
+    u = await _user(db)
+    try:
+        cand = b"*KEYWORD\n*INCLUDE\ninc/a.k\n*END\n"
+        base = await _session(db, u, [("base.k", DECK, "input", None), ("inc/a.k", DECK, "input", None),
+                                      (f"variants/a1b2c3d4e5f6/{FP}.k", DECK + b"$ v\n", "variant", {"includes": []}),
+                                      ("variants/a1b2c3d4e5f6/ba9876543210.k", cand, "variant", {"includes": ["inc/a.k"]})])
+        fs = await _files(base.id)
+        sid = (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs[f'variants/a1b2c3d4e5f6/{FP}.k'].id}/promote")).json()["data"]["session_id"]
+        await _user_strip(sid, u.id, f"{FP}.k", "mine.k", "succeeded")
+        assert {k: f.kind for k, f in (await _files(sid)).items()} == {f"{FP}.k": "input", "mine.k": "output"}
+        lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+        assert lin["job"] is None and "flatten_job_id" not in lin["derived_from"], lin
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == sid]
+        assert [x["name"] for x in items[0]["inputs"]] == [f"{FP}.k"]
+        inc_sid = (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs['variants/a1b2c3d4e5f6/ba9876543210.k'].id}/promote")).json()["data"]["session_id"]
+        mine = await _user_strip(inc_sid, u.id, "ba9876543210.k", "mine.k", "succeeded")
+        async with SessionLocal() as db2:
+            child = await db2.get(Session, inc_sid)
+            fj = await D.flatten_job(db2, child)
+            assert fj is not None and fj.id != mine and child.derived_from["flatten_job_id"] == fj.id
+        kinds = {k: f.kind for k, f in (await _files(inc_sid)).items()}
+        assert kinds["mine.k"] == "output" and "input" not in kinds.values(), kinds
     finally:
         await _drop([u])

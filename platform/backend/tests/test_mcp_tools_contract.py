@@ -547,6 +547,8 @@ _WRITE_VERBS = {"post", "put", "patch", "delete"}
 LOCAL_WRITES = {"save_result_to_path"}
 # 읽기인데 POST 로 보내는 도구 — 본문이 커서(바꾸지 않는다는 것은 그 도구의 백엔드 시험이 잰다)
 READ_BY_POST = {"auto_check"}
+# 읽기 표지 · GET 인데 백엔드가 부작용 하나를 내는 도구 — 설명이 그 부작용을 말해야 한다(사용자 결정 12-20 Q-E 「그대로 두고, 표지 설명에 적습니다」)
+READ_WITH_SIDE_EFFECT = {"session_lineage": ("부작용", "펼침 잡", "멱등")}
 
 
 @pytest.fixture(scope="module")
@@ -628,6 +630,16 @@ def test_the_read_write_marks_match_what_the_tool_sends(tools):
             assert not verbs & _WRITE_VERBS, f"{name} 은 읽기 표지인데 {sorted(verbs)} 를 보낸다"
         elif name not in LOCAL_WRITES:
             assert verbs & _WRITE_VERBS, f"{name} 은 쓰기 표지인데 백엔드에 쓰지 않는다({sorted(verbs)})"
+
+
+@needs_mcp
+def test_a_read_with_a_side_effect_keeps_the_read_mark_and_says_so(tools):
+    """C6 · Q-E — 읽으며 부작용 하나를 내는 GET 도구(session_lineage — 놓친 펼침 잡)는 읽기 표지 그대로이고 설명이 그 부작용 · 멱등을 말한다."""
+    for name, words in READ_WITH_SIDE_EFFECT.items():
+        t = tools[name]
+        assert t["annotations"]["readOnlyHint"] is True, (name, t["annotations"])
+        missing = [w for w in words if w not in t["description"]]
+        assert not missing, (name, "설명에 없는 낱말", missing)
 
 
 @needs_mcp
