@@ -47,8 +47,8 @@
 ## 5 P3 짓기 — 12차 물결(PY — report_hotspots view="contract")에서 지음
 - [x] 핫스폿 계약 꼴 보기 — 덱 틀 자리 · 요소 없음 표시 · quantity 낱말(PK-RL3 와 같이)
 
-## 6 올리기 · 착지
-- [ ] C++ 전체 회귀 · 백엔드 pytest · MCP 계약 시험 · 플랫폼 스모크(allops · deckops) · 콘솔 tsc
-- [ ] main · Drive · cae00 장부 · 운영 회차
-- [ ] 착지 값 회신(커밋 · Drive · 이관 · 바이너리 sha · 도구 수 · K5 글자 수 · K2 거리 분포)
-- [ ] StepForge · 포털에 착지 알림
+## 6 올리기 · 착지 — 12-20 main aa96ca8f · Drive dist-20261220-084309Z · 바이너리 a1da83c5 · 0035 · MCP 140 · 포털 · StepForge 알림
+- [x] C++ 전체 회귀 · 백엔드 pytest · MCP 계약 시험 · 플랫폼 스모크(allops · deckops) · 콘솔 tsc
+- [x] main · Drive · cae00 장부 · 운영 회차
+- [x] 착지 값 회신(커밋 · Drive · 이관 · 바이너리 sha · 도구 수 · K5 글자 수 · K2 거리 분포)
+- [x] StepForge · 포털에 착지 알림
