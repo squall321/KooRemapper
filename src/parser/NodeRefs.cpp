@@ -24,6 +24,18 @@ using cardcut::isBlank;
 using cardcut::isCommentLine;
 using cardcut::isKeywordLine;
 
+// 표 ④ 의 줄 — 절점 칸 뒤에 글(이력 `_ID` 의 HEADING)이 올 수 있어 칸 안의 빈칸을 보고 공백 토큰으로 되돌리지 않는다(`cut` 과 다른 점).
+// 콤마 줄만 자유형식이다 — `idOnly`(절점 칸이 첫 칸뿐인 줄)에서 첫 콤마가 첫 칸 너머이고 첫 칸이 정수면 그 콤마는 글 속의 것이다
+// (「         5corner, left」).
+Cut cutNodeLine(const std::string& line, int w, bool idOnly) {
+    const std::string body = line.substr(0, line.find('$'));
+    Cut c{cards::fieldsFixed(body, w), true};
+    const size_t comma = body.find(',');
+    int v = 0;
+    if (comma == std::string::npos || (idOnly && comma > static_cast<size_t>(w) && toInt(c.f[0], v))) return c;
+    return cut(line, w);
+}
+
 struct Walker {
     const std::vector<std::string>& L;
     const std::function<bool(int)>& keep;
@@ -55,7 +67,36 @@ struct Walker {
             s.refs.push_back(r);
         }
     }
+    // 표 ④ · 보간 구속의 칸 — 고정폭으로 읽는다(`cutNodeLine`). 값이 있는데 정수가 아닌 절점 칸(`&` 매개변수 · 어긋난 줄)은 줄마다 한 번 센다.
+    void takeFixed(size_t li, const std::string& kw, const std::vector<int>& idx, int w) {
+        const Cut c = cutNodeLine(L[li], w, idx.size() == 1 && idx[0] == 0);
+        bool unread = false;
+        for (int q : idx) {
+            if (static_cast<size_t>(q) >= c.f.size() || c.f[static_cast<size_t>(q)].empty()) continue;
+            int v = 0;
+            if (!toInt(c.f[static_cast<size_t>(q)], v)) { unread = true; continue; }
+            if (v <= 0 || (keep && !keep(v))) continue;
+            Ref r;
+            r.line = li;
+            r.kwLine = kwLine;
+            r.value = v;
+            r.width = w;
+            r.col = c.fixed ? q * w : -1;
+            s.refs.push_back(r);
+        }
+        if (unread) skipped(kw);
+    }
 };
+
+const NodeLineCard* nodeLineCardOf(const std::string& kw) {
+    for (const auto& c : nodeLineCards())
+        if (kw == c.keyword) return &c;
+    return nullptr;
+}
+
+bool isInterpolation(const std::string& kw) {
+    return kw == "*CONSTRAINED_INTERPOLATION" || kw == "*CONSTRAINED_INTERPOLATION_LOCAL";
+}
 
 }  // namespace
 
@@ -96,6 +137,23 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             }
             continue;
         }
+        // ── 줄마다 절점 칸이 있는 카드(정본 표 ④ `nodeLineCards`) — 온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접 ──
+        if (const NodeLineCard* nl = nodeLineCardOf(kw)) {
+            for (size_t m = nl->head + nl->line; m < data.size(); m += nl->group) w.takeFixed(data[m], kw, nl->fields, w10);
+            continue;
+        }
+        // ── 보간 구속 — Card 1 의 DNID(칸 2)는 절점 · Card 2(`_LOCAL` 이면 Card 3 과 짝)의 INID(칸 1)는 ITYP(칸 5) 0 이면 절점,
+        //    1 이면 절점 세트 ID 다(Vol_I 54076 — 블록 하나가 구속 하나) ──
+        if (isInterpolation(kw)) {
+            if (data.empty()) continue;
+            w.takeFixed(data[0], kw, {1}, w10);
+            const Cut c1 = cutNodeLine(L[data[0]], w10, false);
+            int ityp = 0;
+            if (c1.f.size() > 4 && !c1.f[4].empty() && !toInt(c1.f[4], ityp)) { w.skipped(kw); continue; }   // 매개변수 — INID 의 뜻을 모른다
+            if (ityp == 1) continue;
+            for (size_t m = 1; m < data.size(); m += (kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1)) w.takeFixed(data[m], kw, {0}, w10);
+            continue;
+        }
         // ── 칸 하나가 절점인 한 줄짜리 카드 — 이름이 **정확히** 같을 때만(정본 표 `oneFieldCards`) ─────
         //   `_ID`·`_BIRTH_DEATH` 등은 카드가 한 장 더 붙어 「줄 하나 = 카드 하나」가 아니다 → 세어만 둔다.
         bool done = false;
@@ -128,7 +186,7 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             continue;
         }
         if (starts(kw, "*DATABASE_HISTORY_NODE")) {
-            if (!has(kw, "_SET")) w.skipped(kw);   // _SET 은 세트 ID 다 · _ID/_LOCAL 은 카드 꼴이 다르다
+            if (!has(kw, "_SET")) w.skipped(kw);   // _SET 은 세트 ID 다 · _ID · _LOCAL 은 위 표 ④ 가 읽는다 — 그 밖의 꼴만 센다
             continue;
         }
         // ── CNRB 의 PNODE(칸 4 · 61032-61057) · 좌표계 절점(칸 2-4 · 128642-128690) ──────────────
@@ -149,7 +207,7 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
         if (defDone) continue;
         // ── 절점을 무는 줄 알지만 칸 뜻이 변종마다 갈리는 카드 — 세어만 둔다 ──────────
         //   `*CONSTRAINED_JOINT_STIFFNESS_*` 의 첫 칸은 JSID 다 · `_ID`·`_FAILURE` 가 카드를 더 붙인다 ·
-        //   보 족은 격자 리더가 담지 않는다.
+        //   보 족은 격자 리더가 담지 않는다. 점용접은 표 ④ 밖의 꼴만 여기 온다.
         if (starts(kw, "*CONSTRAINED_JOINT_") || starts(kw, "*CONSTRAINED_SPOTWELD") ||
             starts(kw, "*ELEMENT_BEAM") || starts(kw, "*ELEMENT_DISCRETE") || starts(kw, "*ELEMENT_SEATBELT")) {
             w.skipped(kw);
@@ -238,6 +296,24 @@ const std::vector<NodeLineCard>& nodeLineCards() {
     return t;
 }
 
+bool isNodeLineCard(const std::string& kw) { return nodeLineCardOf(kw) != nullptr || isInterpolation(kw); }
+
+std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead) {
+    std::vector<NodeLineHit> out;
+    for (const auto& r : find(lines, deckFw, dead).refs) {
+        if (!out.empty() && out.back().refs.front().line == r.line) { out.back().refs.push_back(r); continue; }
+        std::string kw = keywordOf(lines, r);
+        if (isNodeLineCard(kw)) out.push_back({std::move(kw), {r}});
+    }
+    return out;
+}
+
+std::string hitNodes(const NodeLineHit& h) {
+    std::string s;
+    for (const auto& r : h.refs) s += (s.empty() ? "" : ", ") + std::to_string(r.value);
+    return s;
+}
+
 bool mayReference(const std::string& kw) {
     // `find` 가 칸을 읽는 갈래 — 위 가지들과 같은 이름이어야 한다.
     static const char* const kFam[] = {
@@ -247,7 +323,7 @@ bool mayReference(const std::string& kw) {
     };
     for (const char* f : kFam)
         if (starts(kw, f)) return true;
-    return false;
+    return isNodeLineCard(kw);
 }
 
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r) {

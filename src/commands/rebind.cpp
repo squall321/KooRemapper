@@ -124,6 +124,9 @@ void collectDefinedIds(const std::vector<std::string>& L, std::map<std::string, 
         } else if (starts(kw, "*CONTACT_") && ((kw.size() >= 3 && kw.compare(kw.size() - 3, 3, "_ID") == 0) ||
                                                has(kw, "_ID_"))) {
             if (firstCardFirstField(L, i, 0, id) && id > 0) sets["#CONTACT"].insert(id);   // 접촉 ID 도 겹치면 안 된다
+        } else if (starts(kw, "*CONSTRAINED_INTERPOLATION") || starts(kw, "*CONSTRAINED_LINEAR_")) {   // 구속 번호(ICID · LCID) — 블록이 가져올 수 있다(12-21)
+            const bool interp = starts(kw, "*CONSTRAINED_INTERPOLATION");
+            if (firstCardFirstField(L, i, 0, id) && id > 0) sets[interp ? "#INTERPOLATION(ICID)" : "#LINEAR(LCID)"].insert(id);
         } else if (kw == "*DEFINE_BOX") {
             if (firstCardFirstField(L, i, 0, id) && id > 0) sets["#BOX"].insert(id);
         }
@@ -277,6 +280,9 @@ bool allowedKeyword(const std::string& kw, std::string& why) {
     };
     for (const char* k : kExact)
         if (kw == k) return true;
+    // (2026-12-21 · 사용자 결정) 줄마다 절점 칸이 있는 카드(정본 표 ④ — 온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접)와 보간 구속 — 정본이
+    //   절점 칸을 읽어 제자리에 번호만 바꾼다. 보간 ITYP 1 의 INID 는 블록의 세트 번호라 그대로 둔다
+    if (noderefs::isNodeLineCard(kw)) return true;
     why = "요소·파트 번호나 v1 이 모르는 칸을 가질 수 있다";
     return false;
 }
@@ -387,7 +393,7 @@ int run(const Input& in, ConsoleOutput& console) {
     clash("좌표계(CID)", ownCoords, newD.coordIds);
     for (const auto& [kind, sids] : ownSets) {
         auto it = newD.setIds.find(kind);
-        if (it != newD.setIds.end()) clash("세트(*SET_" + kind + " SID)", sids, it->second);
+        if (it != newD.setIds.end()) clash(kind.rfind("#", 0) == 0 && has(kind, "(") ? "구속(*CONSTRAINED_" + kind.substr(1) + ")" : "세트(*SET_" + kind + " SID)", sids, it->second);
     }
 
     // ── 3. 구간 표 — 두 덱이 그 표의 이전·이후인가(`coord_sha` 를 다시 잰다) ──────────

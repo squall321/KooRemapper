@@ -87,6 +87,10 @@ std::string opaqueWarning(const std::string& op, const std::vector<int>& sids);
 // 새 형상 op 의 경고 한 줄(결정 A4 · 말머리 빈칸 둘 · `[WARN] <op>: …`) — 새 절점이 없거나 원천 참조가 없으면 빈 글
 std::string newGeometryWarning(const std::string& op, size_t newNodes, const SourceRefs& r);
 
+// ★지운 절점이 줄마다 절점 칸이 있는 카드(정본 표 ④ · 보간 구속)에 남으면 멈추는 글(사용자 결정 12-21) — 「지운 절점이 이 카드에 남으면 자동으로
+//   고치지 않고 rc 1 과 목록으로 말한다」. 카드 · 줄 · 절점 목록(스무 줄까지) · 남은 자리가 없으면 빈 글
+std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead);
+
 // 실수 하나를 width 칸에 — 가장 짧게 되살아나는 글(소수점이 없으면 「.0」)이 들면 그것, 아니면 지수 꼴(`formatRealField`)
 std::string realField(double v, int width);
 

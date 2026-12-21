@@ -174,6 +174,59 @@ TEST(listCardFields_는_매뉴얼_칸_범위다) {
     ASSERT_EQ(noderefs::listCardHeader(ListCard::HistoryNode, "*DATABASE_HISTORY_NODE"), (size_t)0);
 }
 
+// ── 찾는 갈래와 흘려 읽는 쪽의 거름이 같다 — meshfix 는 `mayReference` 가 참인 블록만 담아 `find` 에 준다. 갈래가 빠지면 조용히 못 본다(2026-12-21) ──
+TEST(NodeRefs_find_의_모든_갈래가_mayReference_에_든다) {
+    std::vector<std::vector<std::string>> decks;   // 갈래마다 절점 777 이 든 카드
+    const std::string n = "       777", z = "         1";
+    for (const char* k : {"*SET_NODE", "*SET_NODE_LIST", "*SET_NODE_LIST_SMOOTH", "*SET_NODE_COLUMN", "*SET_SEGMENT"}) decks.push_back({k, z, n});
+    decks.push_back({"*SET_NODE_GENERAL", z, "      NODE" + n});
+    decks.push_back({"*DATABASE_HISTORY_NODE", n});
+    for (const auto& c : noderefs::oneFieldCards()) decks.push_back({c.keyword, c.eightWide ? "       1     777" : (c.field == 1 ? z + n : n)});
+    for (const auto& c : noderefs::definitionNodeCards()) decks.push_back({c.keyword, z + z + z + n});
+    for (const auto& c : noderefs::nodeLineCards()) {
+        ASSERT_TRUE(noderefs::isNodeLineCard(c.keyword));
+        std::vector<std::string> d{c.keyword};
+        for (size_t k = 0; k < c.head + c.group; ++k) d.push_back(k == c.head + c.line ? n : z);
+        decks.push_back(d);
+    }
+    for (const char* k : {"*CONSTRAINED_INTERPOLATION", "*CONSTRAINED_INTERPOLATION_LOCAL"}) {
+        ASSERT_TRUE(noderefs::isNodeLineCard(k));
+        decks.push_back({k, z + z, n});
+        decks.push_back({k, z + n});
+    }
+    for (const auto& d : decks) {
+        const auto s = noderefs::find(d, 8);
+        size_t hit = 0;
+        for (const auto& r : s.refs) hit += r.value == 777 ? 1 : 0;
+        ASSERT_EQ(hit, (size_t)1);
+        ASSERT_EQ(s.notChecked, 0);
+        ASSERT_TRUE(noderefs::mayReference(d[0]));
+    }
+    ASSERT_FALSE(noderefs::isNodeLineCard("*CONSTRAINED_INTERPOLATION_SPOTWELD"));
+    ASSERT_FALSE(noderefs::isNodeLineCard("*DATABASE_HISTORY_NODE"));
+}
+
+// 표 ④ 의 칸 읽기 — HEADING 글 · 콤마 · 어긋난 칸 · 줄마다 묶기
+TEST(NodeRefs_표4_칸_읽기와_지운_절점_줄) {
+    const std::vector<std::string> d = {"*DATABASE_HISTORY_NODE_ID", "        12corner, 34 & left", "13,free, head", "bad id", "*CONSTRAINED_SPOTWELD",
+                                        "        12        13", "        14 ,  15"};
+    const auto s = noderefs::find(d, 8);
+    ASSERT_EQ(s.refs.size(), (size_t)6);
+    ASSERT_EQ(s.refs[0].value, 12);
+    ASSERT_EQ(s.refs[0].col, 0);
+    ASSERT_EQ(s.refs[1].value, 13);
+    ASSERT_EQ(s.refs[1].col, -1);          // 콤마 줄은 칸 자리가 없다
+    ASSERT_EQ(s.refs[3].col, 10);
+    ASSERT_EQ(s.refs[5].value, 15);
+    ASSERT_EQ(s.refs[5].col, -1);
+    ASSERT_EQ(s.notChecked, 1);
+    const auto h = noderefs::nodeLineHits(d, 8, [](int v) { return v == 12 || v == 13; });
+    ASSERT_EQ(h.size(), (size_t)3);
+    ASSERT_EQ(h[2].keyword, std::string("*CONSTRAINED_SPOTWELD"));
+    ASSERT_EQ(noderefs::hitNodes(h[2]), std::string("12, 13"));
+    ASSERT_TRUE(noderefs::nodeLineHits({"*BOUNDARY_SPC_NODE", "        12"}, 8, [](int) { return true; }).empty());
+}
+
 TEST(elementCardSpan_솔리드의_두_포맷을_가른다) {
     // ★`*ELEMENT_SOLID` 는 **두 꼴**이 있다. 섞으면 그 뒤 카드 전부가 밀린다.
     //   구 포맷 — 절점이 Card 1 에 있다(EID PID N1..N8). `pidNodeCount` 를 모를 때만 쓴다.

@@ -892,7 +892,8 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                        int& maxSetId,  int& /*maxPartId*/,
                        int& maxContactId,
                        ConsoleOutput& console,
-                       const std::function<bool(int, double&, double&, double&)>& curPos)
+                       const std::function<bool(int, double&, double&, double&)>& curPos,
+                       const std::vector<KooRemapper::newnoderefs::Source>& others)
 {
     // ★덱이 선언한 칸 폭을 **여기서 한 번** 정한다. 전에는 `%8d` 로 못 박혀 있어서
     //   `*KEYWORD I10=Y` 덱에 8칸으로 써 넣었다 — 선언 10칸·본문 8칸 덱이 되고, 그것을
@@ -1000,6 +1001,15 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     }
 
     if (converted == 0) return 0;
+
+    // ★지울 PNODE 를 보간 · 선형 구속 · 온도 · 점용접 · 이력 _ID 줄이 가리키면 멈춘다(사용자 결정 12-21 · 예전엔 없는 절점을 가리킨 채 rc 0)
+    {
+        std::vector<KooRemapper::newnoderefs::Source> src{{&live, true, "deck"}};
+        src.insert(src.end(), others.begin(), others.end());
+        cs_lastError = KooRemapper::newnoderefs::deadNodeLineRefusal("cnrb2solid", src, cs_fieldWidth,
+                                                                     [&](int v) { return allRemovedNodeIds.count(v) > 0; });
+        if (!cs_lastError.empty()) return -1;
+    }
 
     // ★새 형상(볼트 원통)의 절점은 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면
     //   경고 한 줄(사용자 결정 A4 · 12-19) — 바꾼 CNRB 자신의 NSID 는 원천의 정의라 세지 않는다
@@ -1279,9 +1289,11 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& f : inclClosure.files) scanMaxIds(f.lines);
 
     int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure, ct_findMaxContactId);
+    std::vector<KooRemapper::newnoderefs::Source> inclSrc;
+    for (const auto& f : inclClosure.files) inclSrc.push_back({&f.lines, false, "인클루드 " + f.path});
     int n = cnrb2solid_convert(lines, cfg,
                                 maxNodeId, maxElemId, maxSecId, maxMatId, maxSetId, maxPartId,
-                                maxContactId, console);
+                                maxContactId, console, {}, inclSrc);
 
     if (n < 0) { console.error(cnrb2solid_lastError().empty() ? std::string("[cnrb2solid] Conversion failed") : cnrb2solid_lastError()); return 1; }
     {   // ★볼트가 자리를 읽은 절점이 주 덱과 인클루드에 둘 다 정의돼 있으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q4 (가) — assemble 의 쓰기 앞 관문과

@@ -43,13 +43,22 @@ const std::vector<OneFieldCard>& oneFieldCards();
 // 정의 카드의 정해진 칸이 절점인 카드 — CNRB 의 PNODE · 좌표계 절점. 옵션 없는 맨 키워드는 줄마다 정의 하나다.
 struct DefinitionNodeCard { const char* keyword; std::vector<int> fields; };
 const std::vector<DefinitionNodeCard>& definitionNodeCards();
-// ── 정본 표 ④ — 줄마다 절점 칸이 있는데 `find` 는 아직 읽지 않는 카드(2026-12-20 · K23 의 「그 밖의 절점 줄 카드」 경고가 읽는다) ──
-// `find` 에 넣으면 info --strict · meshfix · rebind · 이월 적용 · 지운 절점 정리가 함께 바뀌어(새 종료 코드 1 · 새 칸 고침) 그 넓힘은 따로 정한다.
+// ── 정본 표 ④ — 줄마다 절점 칸이 있는 카드(온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접) ──
+// 2026-12-21(사용자 결정) 부터 `find` 가 읽는다 — info --strict 는 미정의 절점이면 rc 1, meshfix · rebind · 이월 적용이 이 카드를 본다. 지운 절점이
+// 이 카드에 남으면 **자동으로 고치지 않고** rc 1 과 목록으로 말한다(줄 하나를 빼면 보간 · 선형 구속의 가중 · 식이 바뀐다). 번호만 바꾸는 일(같은
+// 자리의 새 절점)은 다른 카드와 같다.
 // head — 반복 앞 줄 수(LINEAR 의 LCID 줄) · group — 반복 한 벌의 줄 수 · line — 그 벌에서 절점 칸이 든 줄 · fields — 그 줄의 절점 칸(0-기반 · 10 칸 표).
-// 키워드는 이름이 정확히 같을 때만(대문자 · 칸폭 접미사 뗌). `*CONSTRAINED_INTERPOLATION` 은 ITYP 가 INID 의 뜻을 바꿔(0 절점 · 1 절점 세트)
-// 여기 넣지 않고 읽는 쪽이 따로 본다.
+// 키워드는 이름이 정확히 같을 때만(대문자 · 칸폭 접미사 뗌). `*CONSTRAINED_INTERPOLATION`(_LOCAL)은 ITYP 가 INID 의 뜻을 바꿔(0 절점 · 1 절점 세트)
+// 표에 넣지 않고 `find` 가 따로 읽는다 — `isNodeLineCard` 는 그것까지 함께 말한다.
 struct NodeLineCard { const char* keyword; size_t head; size_t group; size_t line; std::vector<int> fields; };
 const std::vector<NodeLineCard>& nodeLineCards();
+// 이 키워드가 표 ④ 의 카드이거나 보간 구속인가 — 지운 절점을 자동으로 고치지 않는 카드다.
+bool isNodeLineCard(const std::string& kw);
+// 그 카드에서 `dead` 가 참인 절점을 가리키는 줄마다 하나(덱 차례) — 지운 절점이 남은 자리를 목록으로 말하려고.
+struct NodeLineHit { std::string keyword; std::vector<Ref> refs; };   // refs — 그 줄의 칸들(line 이 같다)
+std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead);
+// 그 줄의 절점 번호 — 「12, 15」
+std::string hitNodes(const NodeLineHit& h);
 
 // ── 정본 표 ③ — 멤버 줄의 칸이 절점인 **목록** 카드(세트 · 세그먼트 · 이력) ──
 // 고치는 동작(다시 채우기 · 줄 빼기 · 칸 비우기)은 갈래마다 달라 `cleanupDeadNodeRefs` 에 둔다 — **어느 블록이 목록인가**와

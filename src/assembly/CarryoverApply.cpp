@@ -278,6 +278,9 @@ Cover refCover(const std::string& kw) {
         starts(kw, "*INITIAL_VELOCITY_GENERATION") || starts(kw, "*MAT_ADD_THERMAL_EXPANSION") || starts(kw, "*DEFORMABLE_TO_RIGID") ||
         starts(kw, "*INITIAL_STRAIN_SOLID") || starts(kw, "*INITIAL_STRAIN_SHELL"))
         return Cover::Scanned;
+    // 줄마다 절점 칸이 있는 카드(정본 표 ④ — 온도 · 열 하중 · 선형 구속 …) · 보간 구속(ITYP 1 의 INID 는 세트 ID — 멤버는 세트 표가 본다) — 정본이
+    // 읽는다(2026-12-21 · 예전엔 표에 없어 고치는 PID 를 가리키지 않는 덱도 늘 거절했다). 나머지 칸은 곡선 · 좌표계 번호뿐이다
+    if (noderefs::isNodeLineCard(kw)) return Cover::Scanned;
     // 요소 죽임 — 맨 · `_TITLE` 의 칸 1(EID)은 정본(IdRefs)이 읽고 모르는 꼴은 센다. `_SET` 의 칸 1 은 SID 고 나머지 칸(TIME · BOXID · INOUT ·
     // IDGRP · CID · PERCENT)에 절점 · 요소 · 파트 ID 가 없다(Vol_I 139544-139600 · 2026-12-11 · 사용자 결정 K5 (가) — 예전엔 표에 없어 늘 거절했다)
     if (starts(kw, "*DEFINE_ELEMENT_DEATH"))
@@ -286,7 +289,7 @@ Cover refCover(const std::string& kw) {
         if (kw.size() > 4 && kw.compare(kw.size() - 4, 4, "_SET") == 0) return Cover::Free;   // 세트 ID 다
         for (const char* t : {"*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL", "*DATABASE_HISTORY_BEAM",
                               "*DATABASE_HISTORY_TSHELL"})
-            if (starts(kw, t)) return Cover::Scanned;   // 맨 키워드는 읽고 `_ID` · `_LOCAL` 은 센다
+            if (starts(kw, t)) return Cover::Scanned;   // 맨 키워드와 절점의 `_ID` · `_LOCAL` 은 읽고 그 밖의 꼴은 센다
         return Cover::Unscanned;
     }
     if (starts(kw, "*CONTACT_")) {
@@ -2070,7 +2073,10 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_GENERAL 세트는 옵션 줄로 멤버를 고른다 — 멤버 목록으로 다시 쓰지 않는다");
                     break;
                 default:
-                    if (kw.rfind("*DEFINE_COORDINATE_NODES", 0) == 0)   // 사용자 결정 12-19 검토 Q3 — 세 절점이 한 틀이다
+                    if (noderefs::isNodeLineCard(kw))   // 사용자 결정 12-21 — 이 카드는 다시 잇지 않는다(옵트인이 거절 범위를 넓히지도 조용히 잇지도 않는다)
+                        refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "보간 · 선형 구속 · 온도 · 점용접 · 이력 _ID 의 절점 줄은 다시 잇는 규칙이 없다"
+                                                                              "(줄마다 가중 · 식 · 값이 딸려 있다)");
+                    else if (kw.rfind("*DEFINE_COORDINATE_NODES", 0) == 0)   // 사용자 결정 12-19 검토 Q3 — 세 절점이 한 틀이다
                         refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "세 절점(N1 · N2 · N3)이 한 좌표계를 정의한다 — 따로 가장 가까운 새 절점으로 옮기면 "
                                                                               "축이 무너지거나 돈다(검토 Q3)");
                     else if (kw == "*BOUNDARY_SPC_NODE" || kw == "*INITIAL_VELOCITY_NODE" || kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE")

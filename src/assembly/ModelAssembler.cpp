@@ -1412,7 +1412,12 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.targetPid);
     const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
+    const std::set<int> removedBefore = removedNodeIds_;
     if (!applyReplaceImpl(op, E, nu, configDir)) return false;
+    // ★지운 절점이 보간 · 선형 구속 · 온도 · 점용접 · 이력 _ID 줄에 남으면 멈춘다(사용자 결정 12-21 · 예전엔 없는 절점을 가리킨 채 rc 0)
+    errorMessage_ = newnoderefs::deadNodeLineRefusal("replace", refSources(added), deckFieldWidth(rawLines_),
+                                                     [&](int v) { return removedNodeIds_.count(v) > 0 && !removedBefore.count(v); });
+    if (!errorMessage_.empty()) return false;
     warnNewGeometry("replace", addedNodes_.size() - before, refs);
     return true;
 }
@@ -3912,8 +3917,33 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     };
 
     const int deckFwAux = deckFieldWidth(rawLines_);   // 보 · 이산 · 안전띠 줄의 칸 폭(키워드 접미사가 덮어쓴다) — 블록마다 재지 않는다
+
+    // ── 0. 줄마다 절점 칸이 있는 카드(정본 표 ④ · 보간 구속) — **번호만** 바꾼다(사용자 결정 12-21) ─────────────
+    //   그 줄의 지운 절점이 모두 같은 자리의 새 절점을 가지면 칸만 갈아 쓴다. 하나라도 없으면 줄을 빼지 않는다 — 보간 · 선형 구속은 줄 하나를 빼면
+    //   가중 · 식이 바뀐다. 남은 줄은 scanDeadReferences 가 목록으로 적고 rc 1 이다(앞 op rbe 의 보간 구속은 rawLines_ 에 들어 있어 함께 본다)
+    auto renumber = [&](const std::string& line, const noderefs::NodeLineHit& h, std::string& out) {
+        out = line;
+        for (const auto& r : h.refs) {
+            auto it = subst.find(r.value);
+            if (it == subst.end() || r.col < 0 || static_cast<int>(std::to_string(it->second).size()) > r.width) return false;
+            out = md_setField(out, r.col, r.width, it->second);
+        }
+        return true;
+    };
+    if (!subst.empty()) {
+        std::string out;
+        for (const auto& h : noderefs::nodeLineHits(rawLines_, deckFwAux, dead)) {
+            const size_t li = h.refs.front().line;
+            if (!renumber(rawLines_[li], h, out)) continue;
+            pidRefRewrites_[li] = { out };
+            movedValues += h.refs.size();
+            record("moved", h.keyword, li, "지운 노드 " + std::to_string(h.refs.size()) + " 개를 같은 자리에 생긴 새 층 노드로 바꿨습니다");
+        }
+    }
+
     for (const auto& b : rsCollectBlocks(rawLines_)) {
         const std::string& kw = b.kw;
+        if (noderefs::isNodeLineCard(kw)) continue;   // 위 0 에서 다뤘다
 
         // ── 1. *SET_NODE 계열 — 어느 블록이 목록이고 어느 칸이 절점인가는 정본(`noderefs::listCardOf`·`listCardFields`) ──
         if (rsStarts(kw, "*SET_NODE")) {
@@ -4176,7 +4206,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         // 노드 칸은 매뉴얼로 확정했지만 옵션(ID·LOCAL·FILTERED_FORCE)이 카드를 더 붙여
         // '줄 하나 = 카드 하나' 를 보장하지 못하는 카드 — 지우지 않고 manual 로 올린다.
         //   *CONSTRAINED_JOINT_TYPE : Card 1 칸 1-6 = N1..N6 (Vol_I 55496-)
-        //   *CONSTRAINED_SPOTWELD   : Card 1 칸 1-2 = N1,N2 (Vol_I 65327-65410)
+        //   *CONSTRAINED_SPOTWELD   : Card 1 칸 1-2 = N1,N2 (Vol_I 65327-65410) — 표 ④ 의 꼴은 위 0 이 다룬다(여기는 그 밖의 꼴)
         {
             struct JointKw { const char* kw; int lastField; const char* why; };
             static const JointKw kJoint[] = {
@@ -4528,6 +4558,28 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
                 add("NODE", b.kw, b.data[k], "manual",
                     "노드 집합 " + std::to_string(nsid) + " 에 지워진 노드가 있습니다 — 그 세트를 먼저 고치세요");
         }
+    }
+
+    // 7c. 줄마다 절점 칸이 있는 카드(정본 표 ④ · 보간 구속) — 자동으로 고치지 않고 카드 · 줄 · 절점을 적는다(사용자 결정 12-21).
+    //     주 덱과 펼치지 않은 인클루드를 본다(덧붙인 블록까지 — 지금은 이 카드를 거기 짓는 op 이 없다)
+    if (!deadNodes.empty()) {
+        std::vector<std::vector<std::string>> added;
+        const auto src = refSources(added);
+        for (size_t s = 0; s < src.size(); ++s)
+            for (const auto& h : noderefs::nodeLineHits(*src[s].lines, deckFieldWidth(rawLines_), [&](int v) { return deadNodes.count(v) > 0; })) {
+                const size_t li = h.refs.front().line;
+                const std::string advice = "지운 노드 " + noderefs::hitNodes(h) + " 을(를) 가리킵니다 — 줄을 빼면 구속의 가중·식·하중이 바뀌어"
+                                           " 자동으로 고치지 않았습니다. 남는 노드로 다시 지정하세요";
+                if (s == 0) { add("NODE", h.keyword, li, "manual", advice); continue; }
+                PidRefFinding f;
+                f.axis = "NODE";
+                f.keyword = h.keyword;
+                f.line = static_cast<int>(li) + 1;
+                f.text = (*src[s].lines)[li];
+                f.grade = "manual";
+                f.advice = advice + " (" + (src[s].editable ? "" : "인클루드 ") + src[s].label + " 의 줄 번호)";
+                found.push_back(f);
+            }
     }
 
     // 8. '모르는 자리' — 화이트리스트 밖에서 죽은 PID 값이 나오는 줄.
@@ -22850,11 +22902,14 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
         x = p.x; y = p.y; z = p.z;
         return true;
     };
+    std::vector<std::vector<std::string>> added;
+    auto others = refSources(added);
+    others.erase(others.begin());   // 주 덱은 op 이 스스로 읽는다
     int n = cnrb2solid_convert(rawLines_, cfg,
                                 maxNodeId_, maxElementId_,
                                 maxSectionId_, maxMaterialId_,
                                 maxSetId_, maxPartId_,
-                                maxContactId, console, cur);
+                                maxContactId, console, cur, others);
     if (n < 0) {
         errorMessage_ = cnrb2solid_lastError().empty() ? std::string("[cnrb2solid] Conversion failed") : cnrb2solid_lastError();   // 검토 결정 Q5
         return false;

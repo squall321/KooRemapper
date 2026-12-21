@@ -1660,12 +1660,21 @@ modelmeta 의 그 파트 MID 가 0, 파트 표를 쓰는 op 이 그 PID 의 SECI
 | `*CONSTRAINED_EXTRA_NODES_NODE` · `*ELEMENT_MASS` | 칸 2 |
 | `*DATABASE_HISTORY_NODE` | 칸 1-8 |
 | `*CONSTRAINED_NODAL_RIGID_BODY` 의 PNODE · `*DEFINE_COORDINATE_NODES` | 칸 4 · 칸 2-4 — 옵션 없는 맨 키워드는 모든 줄(줄마다 정의 하나), 옵션이 붙으면 첫 정의만 |
+| (2026-12-21) `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` | 줄마다 칸 1(`_LOCAL_ID` 는 HEADING 줄과 짝) — 191142 · 47914 · 212433 · 213431 · 122066 |
+| (2026-12-21) `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` | LCID 줄 뒤 줄마다 칸 1 (60210 · 60428) |
+| (2026-12-21) `*CONSTRAINED_SPOTWELD` · `_ID` · `_FILTERED_FORCE` · 둘을 함께 쓴 두 차례 | N1 · N2 (65365) — WID · NF 줄은 건너뛴다 |
+| (2026-12-21) `*CONSTRAINED_INTERPOLATION` · `_LOCAL` | DNID(Card 1 칸 2) · ITYP 0 이면 INID(줄마다 칸 1 · `_LOCAL` 은 CIDI 줄과 짝) — ITYP 1 의 INID 는 절점 세트 번호라 절점으로 보지 않는다 (54076) |
 
-오탐을 막는 규율 — 위 이름이 **정확히** 같을 때만 본다(`_ID` 등 카드가 더 붙는 변종 · 조인트 · 스폿용접 · 보 족은
+**줄마다 절점 칸이 있는 카드(2026-12-21 · 사용자 결정).** 표의 뒤 네 줄은 이 판부터 본다 — 이 전 판은 그 카드가 없는 절점을 가리켜도 rc 0 이었다
+(이력 `_ID` · `_LOCAL` · 점용접은 「검사하지 않은 자리」 로 세고, 나머지는 말도 없었다). 이제 `--strict` 는 rc 1 이다. 절점 칸은 **고정폭**으로 읽는다
+(이력 `_ID` 는 같은 줄에 HEADING 글이 온다) — 콤마 줄만 자유형식이고, 매개변수(`&`)나 어긋난 글이 절점 칸에 있으면 그 줄을 「검사하지 않은 자리」
+로 센다. 회귀 `tools/regress/test_node_line_cards.py` A ~ C.
+
+오탐을 막는 규율 — 위 이름이 **정확히** 같을 때만 본다(카드가 더 붙는 다른 변종 · 조인트 · 표 밖 꼴의 스폿용접 · 보 족은
 「검사하지 않은 자리」로 센다 — 예: `*CONSTRAINED_JOINT_STIFFNESS` 의 첫 칸은 절점이 아니다). `_GENERATE` 범위는
 매뉴얼이 빈 번호를 허용하므로 보지 않는다. 강제운동의 Card 3(|DOF| = 9·10·11 또는 VAD = 4)은 Card 1 로 읽지 않는다.
 절점 정의는 `*NODE` 계열 첫 칸을 **넘치게** 모은다. **맨 `*NODE` 가 하나도 없는 덱**(경계조건만 든 조각)은 절점 참조를
-단정하지 않는다. 칸 자리는 정본 하나(`parser/NodeRefs`)이고 meshfix 도 같은 함수를 쓴다(§40).
+단정하지 않는다. 칸 자리는 정본 하나(`parser/NodeRefs`)이고 meshfix(§40) · 재결속(§50) · 이월 적용(§52)도 같은 함수를 쓴다.
 실측 — 실사용 덱 6,053장(그중 5,276장이 위 갈래 카드를 가진다)과 저장소 덱 500장에서 새 경보 **0건**(거짓 경보 0).
 
 **세트 · 이력 · 초기응력 · 요소 죽임이 가리키는 요소도 본다(2026-12-12 · 사용자 결정 K5-i (나)).** 미정의 참조에 「요소」 가 들어간다 —
@@ -1836,7 +1845,11 @@ layers:
 >   `*SET_NODE_ADD`(구성원이 노드 세트 ID 입니다)
 > - 사람이 정해야 하는 것: `*CONSTRAINED_NODAL_RIGID_BODY` 의 `PNODE`, `*DEFINE_COORDINATE_NODES`,
 >   `*ELEMENT_BEAM`/`_DISCRETE`/`_SEATBELT` — 보고만 하고 strict 면 rc=1
-> - `*INCLUDE` 안의 카드는 읽지 않습니다. "이 덱에 없으니 없다" 를 결론으로 쓰지 마세요.
+> - ★**줄마다 절점 칸이 있는 카드(2026-12-21 · 사용자 결정 「자동으로 고치지 않고 rc 1 과 목록으로」)** — 온도(`*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE`) · 열 하중(`*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE`) · 이력 `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` · 선형 구속(`*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL`) · 점용접(`*CONSTRAINED_SPOTWELD` 와 `_ID` · `_FILTERED_FORCE` 조합) · 보간 구속(`*CONSTRAINED_INTERPOLATION` · `_LOCAL`): 같은 자리의 새 층 노드가
+>   있으면 번호만 바꾸고(`moved`), 하나라도 없으면 **줄을 빼지 않고** 카드 · 줄 · 지운 노드 번호를 `manual` 로 적어 strict 면 rc=1 입니다. 보간 ·
+>   선형 구속은 줄 하나를 빼면 가중 · 식이 바뀌기 때문입니다. 이 전 판은 말없이 남겨 없는 노드를 가리키는 덱을 rc=0 으로 냈습니다(점용접만
+>   보고). 같은 실행의 앞 `rbe`(rbe3)가 지은 보간 구속도 보고, 이 카드는 인클루드 안까지 읽어 파일 이름과 줄로 말합니다
+> - 그 밖의 `*INCLUDE` 안 카드는 읽지 않습니다. "이 덱에 없으니 없다" 를 결론으로 쓰지 마세요.
 
 > **파트별 요소 수 대조와 왕복 검증(2026-09-18 추가)**: 현장에서 AP 파트가 통째로 빠진 덱이
 > "Normal termination" 하고 `analysis_result.json` 까지 냈습니다. LS-DYNA 도 KooMeshModifier 도
@@ -1922,6 +1935,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
 | `NODE` 축 — `*SET_NODE_LIST`(`_TITLE` 포함) 의 구성원 | 지운 중간면 노드와 **좌표가 똑같은 새 층 노드가 딱 하나** 있을 때만 그 노드로 바꿉니다(`moved`). 그 밖에는 `manual` | `manual` |
 | `NODE` 축 — `*SET_SEGMENT`, `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
+| `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |
@@ -4799,7 +4813,7 @@ operations:
   | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)을 부모 안 보간으로 셈해 줄을 더한다(사용자 결정 B4 — 모서리는 선형 · 면은 쌍선형 · 요소는 삼선형 가중 · 가운데 절점은 산술 평균과 같고 1/3 자리에서 강체 회전도 맞는다) — 그 카드의 마지막 블록 끝. 부모 일부에만 줄이 있거나 ICID 가 다르면 줄 없이 경고(결정 B1) |
   | `*BOUNDARY_SPC_NODE` | 부모가 함께 막은 자유도(절점마다 줄의 합 → 부모끼리 교집합)가 하나라도 있고 CID 가 같으면 그 자유도로 줄을 더한다. 부모 일부에만 줄이 있으면 함께 막은 자유도가 없어 줄을 더하지 않는다(고정 면에서 나가는 모서리의 가운데 절점) |
   | `*LOAD_NODE_SET` · `_ONCE` 이 쓰는 세트(`*SET_NODE_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 총 힘이 커진다(Vol_I `*LOAD_NODE` 「each node in a set」). SPC · 초기 속도가 같은 세트를 써도 그대로 |
-  | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `_ID` · `_LOCAL` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` · `*CONSTRAINED_INTERPOLATION`(ITYP 0 의 독립 절점 · 종속 절점) · `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` · `*CONSTRAINED_SPOTWELD` | 그대로 · 부모 모두를 가리키면 경고 한 줄(2026-12-20 넓힘 — 온도 절점 카드는 경고만 · 결정 Q3. 칸 자리는 정본 `noderefs` 의 표 — 이 전 판은 앞의 일곱만 보고 보간 구속 · 온도 카드는 말 없이 지나갔다) |
+  | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `_ID` · `_LOCAL` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` · `*CONSTRAINED_INTERPOLATION`(ITYP 0 의 독립 절점 · 종속 절점) · `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` · `*CONSTRAINED_SPOTWELD` | 그대로 · 부모 모두를 가리키면 경고 한 줄(2026-12-20 넓힘 — 온도 절점 카드는 경고만 · 결정 Q3. 칸 자리는 정본 `noderefs::find` — 이 전 판은 앞의 일곱만 보고 보간 구속 · 온도 카드는 말 없이 지나갔다) |
   | `*CONSTRAINED_INTERPOLATION` ITYP 1 의 독립 절점 세트(`_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 독립 절점의 가중이 바뀐다(RBE3 · 2026-12-20 · 사용자 결정 Q2 — 이 전 판은 말 없이 넓혔다) |
   | 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아닐 때 | 넣고 그 수를 경고 한 줄 — 부모 꼴(모서리 · 면 · 요소)을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소) 가운데 꼭짓점이 다 그 세트에 든 것이 없다(얇은 파트의 윗면 · 바닥 세트면 안쪽 절점 · 2026-12-20 · 사용자 결정 Q1). 부모가 같은 실행의 앞 op 이 지은 절점이면 세지 않는다. 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 안쪽 절점이 드는 것이 뜻대로라 세지 않는다(사용자 결정 G2) — 덩어리로 보는 것은 안쪽 꼭짓점(겉면에 없는 꼭짓점)이 있는 파트뿐이다(한 겹 판은 모든 꼭짓점이 겉면이라 그 세트가 윗면 · 바닥 세트와 같은 꼴이어서 말한다) |
   | 매개변수(`&`) 칸이 든 절점 세트 | 그대로 · 부모가 그 세트의 읽힌 멤버에 걸릴 때만 경고 · 실행에 한 번(2026-12-20 · 검토 D3 — 이 전 판은 부모와 상관없이 처리마다 말했다) |
@@ -4940,6 +4954,10 @@ operations:
 ```
 
 모델 내 특정 파트를 상세 메시로 교체. `prestress: true` 시 굽힘 초기 응력 자동 계산.
+
+★옛 파트의 절점을 지우므로, 지운 절점을 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 `replace: 지운 절점을
+가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고 종료 코드 1 입니다(출력 없음 · 인클루드 안까지 본다 · 2026-12-21 · 사용자 결정). 이 전
+판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 세트 · SPC · 하중 같은 다른 카드는 이 관문이 보지 않습니다 — 산출을 `info --strict` 로 확인하십시오.
 
 ---
 
@@ -5530,7 +5548,8 @@ $$J_{s,min}^{corner} \approx 0.03 \sim 0.07 \quad \text{(기하 구속, 요소 �
 **지울 절점을 가리키는 칸은 같은 자리의 새 절점으로 바꿔 쓴다 — 못 풀면 덱을 쓰지 않는다(2026-10-16).** 다시 짠
 파트의 옛 절점 가운데 다른 파트가 안 쓰는 것은 지워진다(`fixed` 면 짝을 찾은 표면 절점은 남는다). 그 절점을
 `*SET_NODE_LIST`·`*BOUNDARY_SPC_NODE`·`*DATABASE_HISTORY_NODE` 등이 가리키면, 예전에는 그대로 둔 덱을 rc 0 으로 냈다 —
-LS-DYNA 가 키워드 단계에서 멈추는 덱이다. 지금은 주 덱과 인클루드 닫힘을 `info --strict` 와 **같은 칸 표**로 보고,
+LS-DYNA 가 키워드 단계에서 멈추는 덱이다. 지금은 주 덱과 인클루드 닫힘을 `info --strict` 와 **같은 칸 표**로 보고(2026-12-21 부터 온도 · 열 하중 ·
+이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄까지 — 이 전 판은 그 줄을 못 보고 rc 0 으로 냈다),
 그 칸을 **그 파트의 새 절점 가운데 옛 자리에서 `snap_tolerance`(기본 0.001) 안의 가장 가까운 것**으로 바꿔 쓴다
 (재결속 — plan2 P2-6). 이웃 파트의 절점으로는 옮기지 않는다(다른 물체로 옮겨 가면 안 된다). 하나라도 못 풀면 그 줄을
 짚고 rc 1 로 끝내며 덱을 남기지 않는다. 쓴 뒤 같은 표로 다시 보아 지운 절점을 가리키는 칸이 없음을 확인한다.
@@ -5948,6 +5967,11 @@ KooRemapper cnrb2solid <config.yaml>
 > PID p 의 절점 N 개가 주 덱에 없다(첫째 절점 n) — 주 덱 *NODE 로 볼트 자리를 셈하므로 다룰 수 없다 … `` 와 종료 코드 1, 주 덱과 인클루드에
 > 겹치면 `` cnrb2solid: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다 … `` 와 종료 코드 1 입니다(assemble 도 같다). 예전엔 볼트를 틀린
 > 자리에 짓거나 0 개를 바꾸고 종료 코드 0 이었습니다.
+
+> **지우는 PNODE 를 가리키는 절점 줄(2026-12-21 · 사용자 결정)**: 바꾼 CNRB 의 PNODE 는 `*NODE` 에서 지웁니다. 그 절점을 온도 · 열 하중 · 이력 `_ID` ·
+> `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 `cnrb2solid: 지운 절점을 가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고
+> 종료 코드 1 입니다(출력 없음 · 인클루드 안까지 · assemble 도 같다). 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 세트 · SPC 같은
+> 다른 카드는 이 관문이 보지 않습니다.
 
 **새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점
 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면 `[WARN] cnrb2solid: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(바꾼 CNRB
@@ -6486,6 +6510,9 @@ merge 는 합친 파트들을 **요소 0 개인 빈 파트**로 남기고 **새 
 restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`NODE`), 등급 다섯 개
 (`moved`/`left`/`manual`/`unknown`/`maybe`), 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록,
 `pid_refs` 키의 뜻이 모두 같다 — [§12 표 12-3~12-5](#무엇이-자동으로-옮겨지고-무엇이-보고만-되는가) 참조.
+
+(2026-12-21 · 사용자 결정) 합치며 지운 가운데 절점을 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 줄을 그대로
+두고 `manual` 로 적어 rc=1 이다. 이 전 판은 말없이 rc=0 이었다.
 
 **restack 과 다른 점은 두 가지다.**
 
@@ -8076,9 +8103,9 @@ tolerance: 1.0e-3             # (선택 · 2026-10-17) 좌표 공차 — 주지 
 |---|---|
 | 짝이 없다 · 여럿이다 | 다시 구운 파트의 사라진 자리 — 구간 표를 주면 그 파트가 `resized` 라고 말한다 |
 | 블록에 모르는 요소·파트 카드(초기변형률 · 세트 길이가 맞지 않는 초기응력 · `_GENERATE` 세트 …) | 칸 뜻을 단정하지 못한다 |
-| 정본이 칸 뜻을 단정 못 한 자리(`_ID` 변종 · 강제운동 Card 3 …) | 「모르는 칸은 거절」 |
+| 정본이 칸 뜻을 단정 못 한 자리(`*BOUNDARY_SPC_NODE_ID` 같은 변종 · 강제운동 Card 3 · 절점 칸의 `&` …) | 「모르는 칸은 거절」 |
 | 자유형식(콤마) 줄 | 제자리에 같은 폭으로 바꿔 쓸 수 없다 |
-| 블록이 정의한 번호가 새 덱과 겹친다 | `*NODE` · 세트 SID · CNRB PID · `*ELEMENT_MASS` EID · LCID · CID |
+| 블록이 정의한 번호가 새 덱과 겹친다 | `*NODE` · 세트 SID · CNRB PID · `*ELEMENT_MASS` EID · LCID · CID · 보간 구속 ICID · 선형 구속 LCID |
 | 구간 표의 `coords.before`/`after` 가 두 덱에서 다시 잰 값과 다르다 | 이 표의 이전·이후 덱이 아니다 |
 | 덱의 `*INCLUDE` 닫힘을 다 못 읽었다(없는 파일 · `_TRANSFORM` 등 · `*INCLUDE ±`) · 두 덱의 정수 칸 폭이 다르다 · 모르는 YAML 키 · output 이 읽는 파일(설정 · 두 덱과 그 인클루드 · entities · range_diff)과 같은 파일(철자 · 링크가 달라도 — 2026-11-07 전엔 entities 와 문자열로만 견줬다) | 못 본 파일의 절점을 「없다」로 읽으면 엉뚱한 짝을 짓는다 · 원본을 덮어쓰지 않는다 |
 | 절점 칸이 모자란 2차 솔리드(노드 8+2 쪼갬 등) | 그 요소의 절점 소속을 다 못 본다 |
@@ -8100,7 +8127,9 @@ tolerance: 1.0e-3             # (선택 · 2026-10-17) 좌표 공차 — 주지 
 (2026-10-17) `*DAMPING_PART_MASS`·`*DAMPING_PART_STIFFNESS`(·`_SET`) · `*INITIAL_STRESS_SOLID`·`*INITIAL_STRESS_SHELL`(·`_SET`) ·
 (2026-12-11 · 사용자 결정 K5 (가)) `*DEFINE_ELEMENT_DEATH_SOLID`·`_SHELL`·`_BEAM`·`_THICK_SHELL`(·`_TITLE` · `_SET`) — Card 1 칸 1 = EID 를
 (파트 제목, 요소 절점 좌표 집합)으로 옮기고 `_SET` 은 블록의 세트 번호라 그대로다(제목 뒤 줄이 둘 이상인 `_TITLE` 은 정본이 단정하지 않아
-거절 · 예전엔 그 카드가 든 블록을 통째로 거절했다).
+거절 · 예전엔 그 카드가 든 블록을 통째로 거절했다) ·
+(2026-12-21 · 사용자 결정) 온도(`*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE`) · 열 하중(`*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE`) · 이력 `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` · 선형 구속(`*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL`) · 점용접(`*CONSTRAINED_SPOTWELD` 와 `_ID` · `_FILTERED_FORCE` 조합) · 보간 구속(`*CONSTRAINED_INTERPOLATION` · `_LOCAL`) — 절점 칸의 번호만 제자리에서 바꾼다(보간 ITYP 1 의 INID 는 블록의 세트 번호라 그대로 · 예전엔 그 카드가 든 블록을
+통째로 거절했다).
 
 **(2026-10-17) 파트 감쇠 · 초기응력 · 인클루드 덱 · 2차 솔리드.**
 - 파트 감쇠 — Card 1 칸 1 = PID 를 제목으로 옮긴다. `*DAMPING_PART_MASS` 는 FLAG(칸 4) = 1 이면 Card 2(STX..SRZ)가
@@ -8266,6 +8295,11 @@ PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절�
 `_VALUE` 는 참조 없는 키워드다(NID · NDOF · 초기값뿐 — Vol_I 214753). 이 전 판은 `_DOF` 블록이 하나라도 있으면 덱을 고치는 줄을 다
 `opaque_elements` 로 거절했고, `*NODE_SCALAR` 가 있는 덱의 바꿔 넣기 · 지우기를 늘 `ref_unscanned` 로 거절했다.
 
+★**줄마다 절점 칸이 있는 카드**(2026-12-21 · 사용자 결정) — 온도(`*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE`) · 열 하중(`*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE`) · 이력 `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` · 선형 구속(`*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL`) · 점용접(`*CONSTRAINED_SPOTWELD` 와 `_ID` · `_FILTERED_FORCE` 조합) · 보간 구속(`*CONSTRAINED_INTERPOLATION` · `_LOCAL`)의 절점 칸을 정본(`parser/NodeRefs`)이
+읽는다. 바꿔 넣거나 지우는 PID 의 절점을 가리키면 `node_ref` 로 그 카드 · 줄 · 절점을 짚고, 가리키지 않으면 받는다. 이 전 판은 그 카드가 덱에 있기만
+해도 「증명할 수 없다」(`ref_unscanned` · 이력과 점용접은 `not_checked`)로 바꿔 넣기 · 지우기를 늘 거절했다. 줄마다 가중 · 식 · 값이 딸려 있어 `rebind: geometric` 도
+이 카드를 잇지 않는다(`rebind_unsupported` · §52.9).
+
 ★**요소 죽임 `*DEFINE_ELEMENT_DEATH_*`**(2026-12-11 · 사용자 결정 K5 (가)) — 맨 키워드 · `_TITLE` 의 Card 1 칸 1(EID)을 번호 참조 정본
 (`parser/IdRefs`)이 읽는다 — 바꿔 넣거나 지우는 PID 의 요소를 가리키면 `elem_ref`. `_SET` 은 세트 번호라(칸 1 SID · 나머지 TIME · BOXID ·
 INOUT · IDGRP · CID · PERCENT 에 절점 · 요소 · 파트 ID 가 없다 — Vol_I 139544-139600) 참조 없는 키워드다. 이 전 판은 정본도 참조 없는 키워드
@@ -8405,7 +8439,7 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - **그대로 거절하는 것** — 지우는(delete) PID 를 가리키는 칸(이을 새 자리가 없다) · 다시 지은 요소의 `*INITIAL_STRESS_*`(자리로 옮길 뜻이 없다 ·
   `elem_ref`) · 다시 지은 요소의 `*DEFINE_ELEMENT_DEATH_*`(크기가 달라 하나를 죽이든 여럿을 죽이든 물리가 바뀐다 — 초기 응력처럼 `elem_ref` · 12-19 물음 1 b) · `_COLUMN` 세트(멤버마다 칸 값) · `_GENERAL` 세트 · `_ADD` 밖의 방언 세트(`_ADD` 는 멤버 세트가 모두 평범한 목록인 세그먼트 · 요소 세트일 때만 —
   멤버 세트를 다시 쓰면 합이 따라온다 · 절점 세트의 `_ADD` 는 멤버 세트마다 덮으면 합의 이음매 절점을 잃어 `rebind_unsupported` · 검토 Q4) · 인클루드 안의 카드 · 족이 다른 칸 · 새 조각에 그 족의 요소가 없는 세트(`*SET_TSHELL` · `*SET_BEAM`) · 세그먼트가 다른
-  PID 의 절점과 함께 잇는 줄 · `*DEFINE_COORDINATE_NODES`(세 절점이 한 좌표계다 — 따로 옮기면 축이 무너지거나 돈다 · 검토 Q3) · 끝내 모르는 꼴의
+  PID 의 절점과 함께 잇는 줄 · `*DEFINE_COORDINATE_NODES`(세 절점이 한 좌표계다 — 따로 옮기면 축이 무너지거나 돈다 · 검토 Q3) · 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄(12-21 결정) · 끝내 모르는 꼴의
   옛 요소가 덮는 절점 세트 · 값 줄 묶음(검토 D2 — 외딴 멤버로 떨어뜨리지 않는다)(`rebind_unsupported`). 정본이 칸 뜻을 단정하지 못한 자리(`not_checked`) · 정본 밖 키워드(`ref_unscanned`) · 풀 수 없는
   세트(`set_unresolved` · `contact_side`)도 그대로다 — 옵트인이 거절 범위를 넓히지 않는다.
 - 접촉의 세그먼트 · 셸 · 절점 세트 면(STYP 0 · 1 · 4)은 그 세트를 다시 쓰면 따라온다 — Card 1 은 그대로다.
