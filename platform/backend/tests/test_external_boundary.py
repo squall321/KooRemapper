@@ -150,6 +150,9 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   우리 정의 파일에 interfaces · multi 가 없다). StepForge main 68d5d357 은 083d498 이라 알린다.
     #   12-20 7898926 → f018493(v0.4.126 · fetch 로 main 끝 확인) — SP 쪽 시험 둘(DB 정렬 · 정의 점검 상한에 기대지 않게)뿐. 키트 2026-12-19
     #   그대로 · coreapi · kit · importer diff 0 — 받는 쪽에 닿는 것이 없다.
+    #   12-21 f018493 → 1cefef0(v0.4.127 뒤 시험 둘 · fetch 로 main 끝 확인) — 자동 파이프라인 연결(ADR 0124). 키트 2026-12-19 그대로 ·
+    #   kit · importer diff 0. coreapi 는 `page` 의 바뀐 행 셈을 `changed_rows` 로 떼어 낸 것뿐(봉투 · 커서 · as_of · 무덤 규칙 그대로)이라
+    #   받는 쪽은 그대로다. StepForge main a91db715 는 f018493 이라 알린다.
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "f0184935475c4c842b5fd0e6a61dfab44ed3b85f" in status, status
+    assert "1cefef04846a10d9034eeed587426eb508e07360" in status, status
