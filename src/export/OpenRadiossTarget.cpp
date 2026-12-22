@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 아홉이다.
+// 여기서 하는 고쳐 쓰기는 열이다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -16,6 +16,8 @@
 //   ⑧ *PART — 상태식을 쓰지 않는 파트의 EOSID 를 0 으로(오류 824 · 3046), 요소가 없고 재질이나 섹션도 없는 파트는 뺀다(오류 178 · 179)
 //   ⑨ *PART_COMPOSITE — 층 카드의 빈 칸을 0 으로 채운다(빈 TMID 칸 뒤의 층이 rc 0 으로 사라진다). 탄성 재질의 층은 항복이 1e20 인 탄소성 사본을
 //      가리키게 한다 — 적층 섹션(/PROP/TYPE51)은 LAW1 을 받지 않는다(오류 658). 한 재질 셸로 견주면 같은 답이다(재 봄)
+//   ⑩ *MAT_GENERAL_VISCOELASTIC → *MAT_HYPERELASTIC_RUBBER(N 0) — 그대로면 LAW42 가 되어 전단이 17 ~ 30 % 뻣뻣하고 부피 강성이 두 배다. 바꾼 꼴은
+//      한 요소로 손식과 0.12 % 안에서 맞는다(재질 조사 one/v77h · v77h2 · v77hv)
 #include "export/ExportTarget.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -102,6 +104,7 @@ private:
     struct Out {
         bool keep = false;
         bool changed = false;              // 참이면 text, 거짓이면 덱의 줄 그대로
+        bool whole = false;                // 블록을 통째로 새로 적었다 — 덱의 줄 자리로 더 고치지 않는다
         std::vector<std::string> text;
         std::string note;                  // 뺀 카드 자리에 남기는 주석
     };
@@ -113,6 +116,7 @@ private:
     std::map<std::pair<int, int>, std::vector<int>> held_;   // 절점 카드의 (TC, RC) → 절점
     std::unordered_map<int, size_t> lastNode_;    // 두 번 넘게 적은 절점 → 마지막 줄(겹침이 없으면 비어 있다)
     std::set<long long> coords_;           // 덱의 좌표계 번호
+    std::set<long long> follower_;         // *CONSTRAINED_INTERPOLATION 의 종속 절점
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
     std::map<int, size_t> matBlock_;       // MID → 재질 카드의 블록
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
@@ -172,6 +176,7 @@ private:
     void quadratic(size_t b, Ledger& led);
     void variables(Ledger& led);
     void composite(size_t b, Ledger& led);
+    void prony(size_t b, Ledger& led);
     void freeBlanks(size_t b);
     void renameContact(size_t b);
     void timeCurves(Ledger& led);
@@ -463,7 +468,7 @@ void OrWriter::quadratic(size_t b, Ledger& led) {
         for (const int x : n) { const std::string t = std::to_string(x); s += std::string(t.size() < static_cast<size_t>(iw) ? static_cast<size_t>(iw) - t.size() : 0, ' ') + t; }
         v.push_back(s);
     }
-    out_[b].changed = true;
+    out_[b].changed = out_[b].whole = true;
     out_[b].text = v;
     led.mark(static_cast<int>(b), Cls::Approx, "2차 요소 " + std::to_string(it->second.size()) + " 개를 꼭짓점 요소로 내려 적었다 — 중간절점은 요소에서 떨어진다");
     rewrites_.push_back(kw + " 2차 요소 " + std::to_string(it->second.size()) + " 개를 꼭짓점 요소로");
@@ -546,6 +551,51 @@ void OrWriter::composite(size_t b, Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Exact, "탄성 재질 " + std::to_string(mid) + " 의 층은 항복 응력 1e20 인 탄소성 사본 " + std::to_string(plastic_[mid]) + " 을 쓴다 — 적층 섹션은 탄성 재질을 받지 않는다(오류 658)");
         rewrites_.push_back(kw + " 의 층 재질 " + std::to_string(mid) + " 를 탄소성 사본 " + std::to_string(plastic_[mid]) + " 로");
     }
+}
+
+// *MAT_GENERAL_VISCOELASTIC(전단 Prony) → *MAT_HYPERELASTIC_RUBBER(N 0) — 장기 전단은 C10 = G∞/2, 부피 강성은 푸아송비로, 나머지 항은 그대로
+void OrWriter::prony(size_t b, Ledger& led) {
+    const std::string kw = bare(B(b).keyword);
+    if (kw != "*MAT_GENERAL_VISCOELASTIC" && kw != "*MAT_076") return;
+    const auto rows = cardsOf(b);
+    const int bi = static_cast<int>(b);
+    if (rows.size() < 3) { led.mark(bi, Cls::Dropped, "이완 항이 카드에 없다"); return; }
+    const auto c1 = cut(b, rows[0]), c2 = cut(b, rows[1]);
+    const double k = realOf(c1, 2);
+    double longG = 0, sumG = 0;
+    std::vector<std::pair<double, double>> term;
+    std::string no;                                    // 바꿔 쓰지 못하는 까닭
+    if (intOf(c2, 0) || intOf(c2, 4)) no = "이완 곡선(LCID · LCIDK)";
+    for (size_t r = 2; r < rows.size(); ++r) {
+        const auto f = cut(b, rows[r]);
+        const double g = realOf(f, 0), beta = realOf(f, 1);
+        if (realOf(f, 2) != 0) no = "부피 이완(Ki)";
+        if (L()[rows[r]].find('&') != std::string::npos) no = "변수로 적은 값";
+        sumG += g;
+        if (g != 0 && beta == 0) longG += g;
+        else if (g != 0) term.push_back({g, beta});
+    }
+    if (no.empty() && (L()[rows[0]].find('&') != std::string::npos || k <= 0 || sumG <= 0)) no = "읽지 못한 값";
+    if (no.empty() && term.size() > 12) no = "이완 항이 12 개를 넘는 것";       // Vol_II *MAT_077_H — 점탄성 카드는 12 장까지
+    if (!no.empty()) {
+        led.mark(bi, Cls::Dropped, no + "은(는) 옮길 칸이 없어 카드를 그대로 두었다 — starter 는 LAW42 로 풀어 전단 이완이 17 ~ 30 % 뻣뻣하고 부피 강성이 두 배쯤 된다(재 봄)");
+        return;
+    }
+    const bool none = longG <= 0;
+    if (none) longG = sumG * 1e-4;                     // C10 이 0 이면 정적 강성이 없다
+    const int w = width(b);
+    auto num = [&](double v) { return newnoderefs::realField(v, w); };
+    std::vector<std::string> v = {"*MAT_HYPERELASTIC_RUBBER"};
+    if (endsWith(B(b).keyword, "_TITLE")) { v[0] += "_TITLE"; v.push_back(L()[dataOf(b)[0]]); }
+    const std::string id = std::to_string(intOf(c1, 0)), zero = std::string(static_cast<size_t>(w) - 1, ' ') + "0";
+    v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(realOf(c1, 1)) + num((3 * k - 2 * longG) / (6 * k + 2 * longG)) + zero + zero);
+    v.push_back(num(longG / 2) + zero + zero + zero + zero + zero);
+    for (const auto& [g, beta] : term) v.push_back(num(g) + num(beta));
+    out_[b].changed = out_[b].whole = true;
+    out_[b].text = v;
+    led.mark(bi, Cls::Approx, "*MAT_HYPERELASTIC_RUBBER(N 0)로 바꿔 적었다 — 장기 전단 강성이 신후크 고무 식이 된다(작은 변형률에서 같다)");
+    if (none) led.mark(bi, Cls::Approx, "장기 항(BETA 0)이 없어 순간 전단 강성의 0.0001 배를 장기 강성으로 넣었다");
+    rewrites_.push_back(kw + " " + id + " 을 *MAT_HYPERELASTIC_RUBBER 로");
 }
 
 // `1,,2` → `1,0,2` — 첫 낱말이 숫자이고 빈 칸 말고는 모두 숫자인 줄만(제목 줄은 건드리지 않는다)
@@ -761,6 +811,8 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             }
     } else if (starts(kw, "*BOUNDARY_PRESCRIBED_MOTION")) {
         for (const size_t r : rows) {
+            if (kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE" && follower_.count(intOf(cut(b, r), 0)))
+                led.mark(bi, Cls::Dropped, "절점 " + std::to_string(intOf(cut(b, r), 0)) + " 는 *CONSTRAINED_INTERPOLATION 의 종속 절점이다 — OpenRadioss 는 거기 건 강제 운동을 다른 절점에 전하지 않아 모델이 움직이지 않는다(재 봄). 독립 절점의 세트에 걸어야 한다");
             const long long vad = intOf(cut(b, r), 2);
             if (vad > 3 || (vad == 3 && kw != "*BOUNDARY_PRESCRIBED_MOTION_RIGID"))
                 led.mark(bi, Cls::Dropped, "VAD " + std::to_string(vad) + " 은 starter 가 말없이 건너뛴다(convertbcs.cxx:307-308 · 338-339)");
@@ -824,8 +876,6 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
         }
     } else if (kw == "*MAT_PLASTIC_KINEMATIC") {
         if (realOf(cut(b, rows[0]), 6) < 1) led.mark(bi, Cls::Approx, "BETA 가 1 보다 작으면 솔리드에서 이동 경화가 사라진다(엔진의 솔리드 LAW44 에 없다)");
-    } else if (kw == "*MAT_GENERAL_VISCOELASTIC") {
-        led.mark(bi, Cls::Approx, "고무 식(LAW42)으로 풀려 전단 이완이 13 ~ 30 % 뻣뻣하고 부피 강성이 두 배쯤 된다(재 봄)");
     } else if (kw == "*INITIAL_STRESS_SOLID") {
         const auto f = cut(b, rows[0]);
         const long long eid = intOf(f, 0), nint = std::max(1LL, intOf(f, 1));
@@ -1018,9 +1068,15 @@ std::string OrWriter::plan(Ledger& led) {
     if (!matBlock_.empty()) nextMat_ = std::max(0, matBlock_.rbegin()->first);
     ++nextMat_;
     variables(led);
-    for (size_t b = 0; b < out_.size(); ++b)
-        if (B(b).keyword == "*INITIAL_STRESS_SHELL")
-            if (const auto r = cardsOf(b); !r.empty() && intOf(cut(b, r[0]), 1) <= 1) onePoint_ = true;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string kw = bare(B(b).keyword);
+        if (kw != "*INITIAL_STRESS_SHELL" && kw != "*CONSTRAINED_INTERPOLATION") continue;
+        const auto r = cardsOf(b);
+        if (r.empty()) continue;
+        const long long second = intOf(cut(b, r[0]), 1);      // NPLANE · DNID
+        if (kw == "*CONSTRAINED_INTERPOLATION") follower_.insert(second);
+        else if (second <= 1) onePoint_ = true;
+    }
 
     size_t nodeLines = 0;
     for (size_t b = 0; b < out_.size(); ++b) if (B(b).keyword == "*NODE") nodeLines += B(b).items;
@@ -1052,7 +1108,8 @@ std::string OrWriter::plan(Ledger& led) {
         meshLines(b, led);
         quadratic(b, led);
         composite(b, led);
-        if (kw != "*TITLE") freeBlanks(b);
+        prony(b, led);
+        if (kw != "*TITLE" && !o.whole) freeBlanks(b);
         renameContact(b);
         lostFields(b, led);
         sectionNotes(b, led);

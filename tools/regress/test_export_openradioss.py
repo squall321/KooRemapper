@@ -326,6 +326,24 @@ def laminate(run):
     check("0 으로 둔 탄성 재질을 말한다(오류 683)", run.cls("*MAT_ELASTIC") == "dropped" and "683" in run.why("*MAT_ELASTIC"), run.why("*MAT_ELASTIC"))
 
 
+def viscous(run):
+    print("F2 점탄성")
+    ve = lambda *terms: ["*MAT_GENERAL_VISCOELASTIC_TITLE", "ve", f10(1, "1.2E-09", 3000.0), f10(0)] + [f10(*t) for t in terms]
+    run_ = lambda m: run(["*NODE"] + NODES + SOLID + PART + SEC + m + END)
+    rc, o, _ = run_(ve((200.0, 0.0), (100.0, 500.0), (170.0, 50.0)))
+    b = o.of("*MAT_HYPERELASTIC_RUBBER_TITLE")
+    c, d = (cells(b[0][1]), cells(b[0][2])) if b else ([""] * 8, [""] * 8)
+    pr = (3 * 3000 - 2 * 200) / (6 * 3000 + 2 * 200)
+    check("전단 이완 재질 → 초탄성(N 0) — 이름 · 밀도 · 푸아송비 · C10 = G∞/2",
+          b and b[0][0] == "ve" and c[0] == "1" and float(c[1]) == 1.2e-9 and abs(float(c[2]) - pr) < 1e-7 and c[3] == "0" and float(d[0]) == 100.0, b)
+    check("이완 항은 그대로 옮긴다", b and [[float(x) for x in cells(l)] for l in b[0][3:]] == [[100, 500], [170, 50]], b)
+    rc, o, _ = run_(ve((100.0, 500.0), (100.0, 50.0)))
+    c = cells(o.of("*MAT_HYPERELASTIC_RUBBER_TITLE")[0][2])
+    check("장기 항이 없으면 순간 강성의 0.0001 배를 넣고 말한다", float(c[0]) == 0.01 and "0.0001" in run.why("*MAT_GENERAL_VISCOELASTIC_TITLE"), c)
+    rc, o, _ = run_(ve((200.0, 0.0), (100.0, 500.0, 50.0, 10.0)))
+    check("부피 이완이 있으면 카드를 두고 못 옮김으로 센다", o.of("*MAT_GENERAL_VISCOELASTIC_TITLE") and run.cls("*MAT_GENERAL_VISCOELASTIC_TITLE") == "dropped" and "Ki" in run.why("*MAT_GENERAL_VISCOELASTIC_TITLE"))
+
+
 def loads(run):
     print("G 하중 · 구속 · 쉼표")
     cv = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20g%20g" % (2, 1)]
@@ -339,6 +357,11 @@ def loads(run):
     check("좌표계가 없는 SPC 는 빼고 말한다", "*BOUNDARY_SPC_NODE" not in o.keys() and "좌표계 1" in run.why("*BOUNDARY_SPC_NODE") and run.cls("*BOUNDARY_SPC_NODE") == "dropped")
     rc, o, _ = run(BASE + ["*SET_NODE_LIST", f10(5), f10(1, 2), "*CONSTRAINED_NODE_SET", f10(5, 12456)])
     check("DOF 가 1 ~ 7 밖인 *CONSTRAINED_NODE_SET 은 못 옮김", run.cls("*CONSTRAINED_NODE_SET") == "dropped")
+    itp = ["*CONSTRAINED_INTERPOLATION", f10(1, 8, 3), f10(5, 123), f10(6, 123), f10(7, 123)]
+    for n, want in ((8, "dropped"), (5, "exact")):
+        rc, o, _ = run(BASE + itp + ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 0), "%20g%20g" % (2, 8), "*BOUNDARY_PRESCRIBED_MOTION_NODE", f10(n, 3, 2, 3, 1.0)])
+        w = run.why("*BOUNDARY_PRESCRIBED_MOTION_NODE")
+        check("보간 구속의 %s 절점에 건 강제 운동 — %s" % ("종속" if n == 8 else "독립", want), run.cls("*BOUNDARY_PRESCRIBED_MOTION_NODE") == want and ("종속 절점" in w) == (n == 8), w)
     rc, o, _ = run(BASE + ["*DEFINE_CURVE", "3,,,2.0", "0.0,1.0", "2.0,", "*DEFINE_CURVE_TITLE", "name, with, comma", f10(4), "0.0,1.0", "2.0,2.0"])
     check("쉼표 사이의 빈 칸을 0 으로", o.of("*DEFINE_CURVE")[0][:2] == ["3,0,0,2.0", "0.0,1.0"], o.of("*DEFINE_CURVE"))
     check("쉼표가 든 제목 줄은 건드리지 않는다", o.of("*DEFINE_CURVE_TITLE")[0][0] == "name, with, comma")
@@ -376,7 +399,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, loads, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, viscous, loads, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

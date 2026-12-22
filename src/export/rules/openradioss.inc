@@ -56,7 +56,7 @@
 {"*MAT_PLASTIC_KINEMATIC", Cls::Approx, "/MAT/LAW44(Cowper-Symonds)로 바뀐다", "d2r convertmats.cxx:650-670 · 잼"},
 {"*MAT_PIECEWISE_LINEAR_PLASTICITY", Cls::Approx, "/MAT/LAW36(곡선)이나 LAW44 로 바뀐다", "d2r convertmats.cxx:1277-1729 · 잼"},
 {"*MAT_VISCOELASTIC", Cls::Approx, "/MAT/LAW34 로 바뀐다", "d2r convertmats.cxx:672 · 잼"},
-{"*MAT_GENERAL_VISCOELASTIC", Cls::Approx, "/MAT/LAW42 와 /VISC/PRONY 로 바뀐다", "d2r convertmats.cxx:4514 · 잼"},
+{"*MAT_GENERAL_VISCOELASTIC", Cls::Approx, "초탄성 식과 /VISC/PRONY 로 바뀐다", "d2r convertmats.cxx:4514 · 잼"},
 {"*MAT_LOW_DENSITY_FOAM", Cls::Approx, "/MAT/LAW90 으로 바뀐다", "d2r convertmats.cxx:3211-3277 · 잼"},
 {"*MAT_CRUSHABLE_FOAM", Cls::Approx, "/MAT/LAW33 으로 바뀐다", "d2r convertmats.cxx:9527"},
 {"*MAT_MOONEY-RIVLIN_RUBBER", Cls::Approx, "/MAT/LAW42(Ogden)로 바뀐다", "d2r convertmats.cxx:1804-1879 · 잼"},
