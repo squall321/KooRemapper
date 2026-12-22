@@ -46,6 +46,7 @@
 #include "assembly/ModelAssembler.h"
 #include "util/Logger.h"
 #include "util/Timer.h"
+#include "util/SolidWinding.h"       // 거울 · 매핑 부호 맞추기의 절점 차례 바꿈
 #include "util/Validator.h"
 #include "commands/kw_util.h"
 #include "commands/modal.h"
@@ -128,8 +129,8 @@ void printBanner(const ConsoleOutput& console) {
  *
  * Why this exists: the map -> prestress YAML chain uses the FLAT mesh as
  * prestress reference and the MAPPED mesh as deformed configuration. When
- * any flip is active, the mapped mesh has odd-parity HEX8 connectivity
- * swapped (n[0..3] <-> n[4..7]) to keep positive Jacobians, so its element-
+ * any flip is active, the mapped mesh has odd-parity solid connectivity
+ * swapped (winding::flip) to keep positive Jacobians, so its element-
  * local node order no longer matches the original FLAT reference. Computing
  * F = dx_def/dx_ref then dereferences mismatched physical points and
  * yields garbage strain. The fix: apply the SAME flip+swap to the flat
@@ -159,17 +160,13 @@ static int applyMeshFlipFile(const std::string& inFile,
         kv.second.setMappedPosition(p);
     }
     // odd-parity flip count flips local handedness; restore by swapping
-    // bottom/top face of every HEX8 (matches MeshRemapper::applyOutputFlip).
+    // the node order of every solid (same rule as MeshRemapper::applyOutputFlip).
     int parity = (int)fx + (int)fy + (int)fz;
     if (parity % 2 == 1) {
-        for (auto& kv : mesh.elements) {
-            Element& e = kv.second;
-            if (e.type != ElementType::HEX8) continue;
-            std::array<int, 8> orig = e.nodeIds;
-            e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-            e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-            e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-            e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+        const std::string why = winding::flipAll(mesh);
+        if (!why.empty()) {
+            console.error("flip-helper: " + inFile + " — " + why);
+            return 1;
         }
     }
     // ★뒤집은 기준도 입력 덱의 카드(*PART · *SECTION · *MAT …)를 그대로 싣는다(2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」) —
@@ -1866,15 +1863,17 @@ static int runMain(int argc, char* argv[]) {
                 console.println("       KooRemapper map <config.yaml>");
                 console.println("Options:");
                 console.println("  --single, -s         Use single-threaded mode (default: parallel)");
-                console.println("  --force-positive,    Force every mapped HEX8 Jacobian positive by");
+                console.println("  --force-positive,    Force every mapped solid Jacobian positive by");
                 console.println("    --fp               swapping connectivity (overrides source sign).");
-                console.println("                       Use when source mesh has unreliable HEX winding.");
+                console.println("                       Use when source mesh has unreliable winding.");
                 console.println("  --flip-x             Mirror output along global X (negate node X).");
                 console.println("  --flip-y             Mirror output along global Y.");
                 console.println("  --flip-z             Mirror output along global Z. Combine multiple");
                 console.println("                       (e.g. --flip-x --flip-z) to compose reflections.");
-                console.println("                       HEX8 connectivity is swapped automatically when");
-                console.println("                       odd-parity flips would otherwise invert Jacobian.");
+                console.println("                       Solid connectivity is swapped automatically when");
+                console.println("                       odd-parity flips would otherwise invert Jacobian");
+                console.println("                       (every shape; a shape whose node order is unknown");
+                console.println("                       stops the run with exit code 1 and no output).");
                 console.println("  --flip-input-x|y|z   PRE-map detail flat mirror. Mirrors detail BEFORE");
                 console.println("                       mapping so its features land on the OPPOSITE face");
                 console.println("                       of the bent target while keeping the result's");

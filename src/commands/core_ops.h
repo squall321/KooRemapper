@@ -25,7 +25,7 @@ namespace KooRemapper { class ConsoleOutput; }
 //   outScaledFlatPath: (optional, source mode only) receives the temp file
 //                      path the caller should use as prestress reference.
 // flipInputX/Y/Z: PRE-MAP detail flat mirror. The detail mesh is
-//   mirrored about its bbox center BEFORE mapping; HEX8 connectivity is
+//   mirrored about its bbox center BEFORE mapping; solid connectivity is
 //   swapped on odd-parity flips so source winding stays right-handed.
 //   Use to put detail's slits/holes/asymmetric features on the OPPOSITE
 //   face of the bent target without moving the mapped result's global

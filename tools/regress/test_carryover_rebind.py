@@ -1460,6 +1460,23 @@ def main(binary):
         check("E-29 10 절점 사면체 이웃의 꼭짓점만 끌려 중간절점이 모서리의 1/4 ~ 3/4 밖(0.82) — quality_neighbour · 까닭(중간절점 · 첫 요소 9801)",
               rc == 1 and any(p_["kind"] == "quality_neighbour" and "중간절점" in p_["detail"] and "9801" in p_["detail"] for p_ in rep["problems"]),
               (rep["problems"], out[-200:]))
+        # 옛 차례(N8 = 1-4 · N9 = 2-4 · N10 = 3-4)로 적은 같은 이웃 — 자리 셈이 엉뚱한 모서리를 보므로 차례를 까닭으로 거절하고 고칠 길을 말한다. 조금만
+        #   끈 것(−0.1)도 같다(사용자 결정 12-22 (라))
+        text_ = open(path, encoding="utf-8").read()
+        man_, old_ = ("".join("%8d" % n for n in t_) for t_ in ((9715, 9716, 9714), (9714, 9715, 9716)))
+        assert text_.count(man_) == 1
+        for dx in (-2.0, -0.1):
+            res_ = {}
+            for tag, line_ in (("old", old_), ("manual", man_)):
+                open(path, "w", encoding="utf-8").write(text_.replace(man_, line_))
+                row["transform"][3], row["translation"][0] = dx, dx
+                json.dump(plan, open(os.path.join(d, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+                reseal(d)
+                rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\nshared_nodes: follow\n")
+                res_[tag] = (rc, " / ".join(p_["detail"] for p_ in load_rep(d)["problems"] if p_["kind"] == "quality_neighbour"), os.path.isfile(os.path.join(d, "out.k")))
+            check("E-29b 옛 차례 10 절점 사면체 이웃을 %g 끎 — rc 1 · 덱 없음 · 까닭은 차례(첫 요소 9801 · convert tet10) · 매뉴얼 차례면 그 까닭이 없다" % dx,
+                  res_["old"][0] == 1 and not res_["old"][2] and "매뉴얼 차례가 아닌 10 절점 사면체 1 개(첫 요소 9801" in res_["old"][1] and "convert tet10" in res_["old"][1] and
+                  "1/4 ~ 3/4" not in res_["old"][1] and "매뉴얼 차례가 아닌" not in res_["manual"][1] and (res_["manual"][0] == 0) == (dx == -0.1), res_)
         # 얇지만 납작하지 않은 이웃(두께 2e-5 — 자리 18 의 납작 잣대 3.9e-6 L² 밖)은 잰다 — s3 를 두께의 0.9 만큼 밀면 몫 0.1 로 거절(잣대를 넓히면 납작으로 지나간다)
         h_ = 2e-5
         bot = [dn[s3], (x0, y0 + 1.0, z0), (x0, y0 + 1.0, z0 + 1.0), (x0, y0, z0 + 1.0)]

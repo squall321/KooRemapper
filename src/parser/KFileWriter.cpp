@@ -104,6 +104,20 @@ static bool idsFitField(const Mesh& mesh, int fw, bool shellsFromMesh, std::stri
     return true;
 }
 
+// 절점 줄의 칸 from 부터를 nodes[at…] 로 바꾼 줄 — 다른 칸(EID · PID)은 그대로. 콤마 줄은 콤마로 잇는다
+static std::string withNodes(const std::string& line, int fw, int from, int at, const std::vector<int>& nodes) {
+    auto f = deckscan::cardFields(line, fw);
+    const bool comma = line.find(',') != std::string::npos;
+    std::ostringstream out;
+    for (size_t q = 0; q < f.size(); ++q) {
+        const size_t n = static_cast<size_t>(at) + q - static_cast<size_t>(from);
+        if (q >= static_cast<size_t>(from) && n < nodes.size() && deckscan::fieldInt(f, q) != nodes[n]) f[q] = std::to_string(nodes[n]);
+        if (comma) out << (q ? "," : "") << f[q];
+        else out << std::setw(fw) << f[q];
+    }
+    return out.str();
+}
+
 bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& mesh,
                                       const std::string& sourceFile,
                                       bool useMappedPositions) {
@@ -150,18 +164,24 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
     const std::vector<std::string>& liveLines = srcLines;
     // ★덧카드 바꿔 쓰기(setVariantExtraOverride — map 의 `_ORTHO` A · D 돌리기 · 2026-12-04) — 원본 변형 블록에서 그 요소 카드의 덧카드 줄
     //   자리를 정본 줄 수(elementCardSpan — 리더 · 색인과 같은 판정)로 찾는다. 원본 줄 번호 → 새 줄
-    std::unordered_map<size_t, const std::string*> extraLine;
-    if (variantExtraOverride_ && !variantExtraOverride_->empty()) {
+    // ★절점 차례를 바꾼 요소(`Mesh::rewoundIds` — 거울 · 2026-12-22)의 절점 줄도 여기서 바꾼다 — 변형 · 두께 셸 블록은 줄째 베끼므로 예전엔
+    //   메시에서 바꾼 차례가 산출에 나가지 않았다(음수 부피 · rc 0)
+    std::unordered_map<size_t, std::string> newLine;
+    const bool anyExtra = variantExtraOverride_ && !variantExtraOverride_->empty();
+    if (anyExtra || !mesh.rewoundIds.empty()) {
         const int deckFw = deckFieldWidth(liveLines);
         ElementKeywordInfo info;
-        bool in = false;
+        bool in = false, title = false;
         int fw = deckFw, remaining = 0, k = 0;
         ElementCardSpan span;
         const std::vector<std::string>* ex = nullptr;
+        std::vector<int> nodes;   // 바꿔 쓸 절점(카드 차례) — 비었으면 그대로
         for (size_t i = 0; i < liveLines.size(); ++i) {
             const std::string& l = liveLines[i];
             if (isKeywordLine(l)) {
-                in = gridVariantKeyword(l);
+                const std::string name = gridReaderKeywordName(l);
+                title = name == "ELEMENT_TSHELL_TITLE";
+                in = gridVariantKeyword(l) || name == "ELEMENT_TSHELL" || title;
                 if (in) info = parseElementKeyword(l);
                 in = in && !info.dataDependent && info.supported;
                 fw = keywordFieldWidth(l, deckFw);
@@ -172,6 +192,7 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
             const size_t g = l.find_first_not_of(" \t");
             if (g != std::string::npos && l[g] == '$') continue;
             if (g == std::string::npos && remaining == 0) continue;
+            if (title) { title = false; continue; }
             if (remaining == 0) {
                 const auto f = deckscan::cardFields(l, fw);
                 int pidN = 0;
@@ -181,11 +202,20 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
                 span = elementCardSpan(info, f, pidN);
                 remaining = span.lines;
                 k = 0;
-                auto ov = variantExtraOverride_->find(deckscan::fieldInt(f, 0));
-                ex = ov == variantExtraOverride_->end() ? nullptr : &ov->second;
+                const int eid = deckscan::fieldInt(f, 0);
+                ex = nullptr;
+                if (anyExtra)
+                    if (auto ov = variantExtraOverride_->find(eid); ov != variantExtraOverride_->end()) ex = &ov->second;
+                nodes.clear();
+                if (mesh.rewoundIds.count(eid)) {
+                    if (const auto* all = mesh.allNodesOf(eid)) nodes = *all;
+                    else if (const Element* el = mesh.getElement(eid)) nodes.assign(el->nodeIds.begin(), el->nodeIds.end());
+                }
             }
             const int e = k - (span.nodeFirst + span.nodeLines);
-            if (ex && e >= 0 && static_cast<size_t>(e) < ex->size()) extraLine[i] = &(*ex)[static_cast<size_t>(e)];
+            if (ex && e >= 0 && static_cast<size_t>(e) < ex->size()) newLine[i] = (*ex)[static_cast<size_t>(e)];
+            if (!nodes.empty() && k >= span.nodeFirst && e < 0) newLine[i] = withNodes(l, fw, k == span.nodeFirst ? span.nodeFieldSkip : 0,
+                                                                                    k == span.nodeFirst ? 0 : 10 * (k - span.nodeFirst) - span.nodeFieldSkip, nodes);
             ++k;
             --remaining;
         }
@@ -285,8 +315,8 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
             out << line << "\n";
         };
         for (size_t i = 0; i < srcLines.size(); ++i) {
-            auto rp = extraLine.find(i);   // 덧카드 바꿔 쓰기(위) — 변형 블록은 건너뛰는 블록이 아니다
-            emitLine(rp == extraLine.end() ? srcLines[i] : *rp->second);
+            auto rp = newLine.find(i);   // 덧카드 · 절점 줄 바꿔 쓰기(위) — 변형 · 두께 셸 블록은 건너뛰는 블록이 아니다
+            emitLine(rp == newLine.end() ? srcLines[i] : rp->second);
         }
         for (const std::string& line : tailLines) emitLine(line);
 

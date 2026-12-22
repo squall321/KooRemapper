@@ -34,6 +34,7 @@
 #include "validation/MaterialCardValidator.h"
 #include "util/Validator.h"
 #include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
+#include "util/SolidWinding.h"         // replace 의 거울 — 절점 차례 바꿈
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
@@ -1562,8 +1563,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
     //     swap detail's top/bottom (or any axis) faces so the right face of
     //     the detail maps to the right face of the bent shell. Odd-parity
-    //     mirror inverts every HEX8 Jacobian, so we swap n[0..3] ↔ n[4..7]
-    //     to keep the source winding right-handed for the mapper.
+    //     mirror inverts every solid Jacobian, so winding::flipAll swaps the
+    //     node order to keep the source winding right-handed for the mapper.
     if (op.flipInputX || op.flipInputY || op.flipInputZ) {
         Vector3D fMin, fMax;
         flatMesh.calculateBoundingBox(fMin, fMax);
@@ -1578,14 +1579,10 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
         int parity = (op.flipInputX ? 1 : 0) + (op.flipInputY ? 1 : 0) + (op.flipInputZ ? 1 : 0);
         if ((parity % 2) != 0) {
-            for (auto& kv : flatMesh.elements) {
-                Element& e = kv.second;
-                if (e.type != ElementType::HEX8) continue;
-                std::array<int, 8> orig = e.nodeIds;
-                e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-                e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-                e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-                e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+            const std::string why = winding::flipAll(flatMesh);
+            if (!why.empty()) {
+                errorMessage_ = "replace: " + why + " — 출력 파일을 쓰지 않았습니다";
+                return false;
             }
         }
         std::string axes;
@@ -1593,7 +1590,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         if (op.flipInputY) axes += "Y";
         if (op.flipInputZ) axes += "Z";
         infoMessages.push_back("  Replace: pre-map mirror detail flat " + axes +
-            " (parity=" + std::to_string(parity) + ", HEX8 reordered=" +
+            " (parity=" + std::to_string(parity) + ", solids reordered=" +
             (parity % 2 ? "yes" : "no") + ")");
     }
 
@@ -1618,26 +1615,25 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     //     `map`'s --flip-{x,y,z}. Applied BEFORE the prestress branch so
     //     stress is computed in the final orientation and dynain tensor
     //     components are consistent with the emitted geometry.
+    //     기준(평판)도 함께 거울 — 변형률은 기준 틀의 성분이라, 결과만 뒤집으면 초기 응력의 전단 둘이 반대 부호로 나갔다(2026-12-22).
+    //     고리 prestress 가 기준을 뒤집는 것과 같다
     if (op.flipX || op.flipY || op.flipZ) {
-        for (auto& kv : mappedMesh.nodes) {
-            Vector3D pos = kv.second.isMapped ? kv.second.mappedPosition
-                                              : kv.second.position;
-            if (op.flipX) pos.x = -pos.x;
-            if (op.flipY) pos.y = -pos.y;
-            if (op.flipZ) pos.z = -pos.z;
-            kv.second.position = pos;
-            kv.second.setMappedPosition(pos);
-        }
         int parity = (op.flipX ? 1 : 0) + (op.flipY ? 1 : 0) + (op.flipZ ? 1 : 0);
-        if ((parity % 2) != 0) {
-            for (auto& kv : mappedMesh.elements) {
-                Element& e = kv.second;
-                if (e.type != ElementType::HEX8) continue;
-                std::array<int, 8> orig = e.nodeIds;
-                e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-                e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-                e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-                e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+        for (Mesh* m : {&mappedMesh, &flatMesh}) {
+            for (auto& kv : m->nodes) {
+                Vector3D pos = kv.second.isMapped ? kv.second.mappedPosition
+                                                  : kv.second.position;
+                if (op.flipX) pos.x = -pos.x;
+                if (op.flipY) pos.y = -pos.y;
+                if (op.flipZ) pos.z = -pos.z;
+                kv.second.position = pos;
+                kv.second.setMappedPosition(pos);
+            }
+            if ((parity % 2) == 0) continue;
+            const std::string why = winding::flipAll(*m);
+            if (!why.empty()) {
+                errorMessage_ = "replace: " + why + " — 출력 파일을 쓰지 않았습니다";
+                return false;
             }
         }
         std::string axes;
@@ -1645,7 +1641,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         if (op.flipY) axes += "Y";
         if (op.flipZ) axes += "Z";
         infoMessages.push_back("  Replace: post-map mirror result " + axes +
-            " (parity=" + std::to_string(parity) + ", HEX8 reordered=" +
+            " (parity=" + std::to_string(parity) + ", solids reordered=" +
             (parity % 2 ? "yes" : "no") + ")");
     }
 
@@ -7418,7 +7414,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 dropCurrentCard = true;   // 옛 카드의 나머지 줄을 버린다
                 continue;
             }
-            // ★2차 솔리드의 새 전체 절점(disconnect 가 붙은 면의 중간절점까지 나눴다 — 2026-12-04) — Card 1(EID PID)과 덧카드는 원문
+            // ★2차 솔리드의 새 전체 절점(disconnect 가 붙은 면의 중간절점까지 나눴다 — 2026-12-04 · convert tet10 이 옛 차례를 바로잡았다 —
+            //   2026-12-22) — Card 1(EID PID)과 덧카드는 원문
             //   그대로, 절점 줄(열 칸씩)만 새 절점으로. 맨 카드(ELFORM 23 · 16 …)도 `_H20` 변형도 같다. 예전엔 맨 카드를 코너 여덟의 한 줄로
             //   써 20 절점 카드가 깨졌고(rc 0) `_H20` 은 rc 1 이었다
             if (elemId > 0 && modifiedSolidAllNodes_.count(elemId)) {
@@ -7429,7 +7426,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     if (eidx.owner[j] == (int)i) nodeLines.push_back(j);
                 const auto f1 = ecFields(line, curSecFw);
                 if (nodeLines.size() < want || (f1.size() >= 3 && ecInt(f1, 2) > 0)) {
-                    errorMessage_ = "disconnect: 2차 솔리드 " + std::to_string(elemId) + " 의 카드가 Card 1(EID PID) + 절점 줄 " + std::to_string(want) +
+                    errorMessage_ = "2차 솔리드 " + std::to_string(elemId) + " 의 카드가 Card 1(EID PID) + 절점 줄 " + std::to_string(want) +
                                     " 장 꼴이 아니다 — 중간절점을 고쳐 쓰지 못한다 — 출력 파일을 쓰지 않았습니다: " + outputFile;
                     return false;
                 }
@@ -7708,7 +7705,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                tet10Elements_.count(eid) || hex20Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid) ||
                downgradeElementIds_.count(eid);
     };
-    if (!removedElementIds_.empty() || !modifiedElementNodes_.empty() || !modifiedShellElementNodes_.empty() || !tet10Elements_.empty() ||
+    if (!removedElementIds_.empty() || !modifiedElementNodes_.empty() || !modifiedSolidAllNodes_.empty() || !modifiedShellElementNodes_.empty() || !tet10Elements_.empty() ||
         !hex20Elements_.empty() || !quad8Elements_.empty() || !tria6Elements_.empty() || !downgradeElementIds_.empty()) {
         for (size_t i = 0; i < rawLines_.size(); ++i) {
             if (!eidx.opaque[i]) continue;
@@ -8797,6 +8794,52 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     return true;
 }
 
+bool ModelAssembler::tet10OrderRefused(const std::string& opName, const std::set<int>& pids) {
+    const auto r = midorder::tet10Order(baseMesh_, [&](const Element& e) {
+        return (pids.empty() || pids.count(e.partId)) && !removedElementIds_.count(e.id) && !downgradeElementIds_.count(e.id);
+    });
+    if (r.wrong > 0) {
+        errorMessage_ = opName + ": 대상에 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)가 아닌 10 절점 사면체가 " +
+                        std::to_string(r.wrong) + " 개 있다(첫 EID " + std::to_string(r.first) + " · PID " +
+                        std::to_string(baseMesh_.elements.at(r.first).partId) + ") — 고른 면의 중간절점을 잘못 짚으므로 멈춘다. " +
+                        midorder::tet10OrderCure(r) + " — 출력 파일을 쓰지 않았습니다";
+        return true;
+    }
+    if (r.unknown > 0)
+        infoMessages.push_back("  [WARN] " + opName + ": 대상의 10 절점 사면체 " + std::to_string(r.unknown) + " 개(첫 EID " + std::to_string(r.firstUnknown) +
+                               ")는 중간절점 차례를 좌표로 가리지 못했다(납작하거나 심하게 휘었다) — 매뉴얼 차례로 읽었다");
+    return false;
+}
+
+void ModelAssembler::fixTet10Order(const std::string& opName, const std::set<int>& pids) {
+    size_t fixed = 0, other = 0, unknown = 0;
+    int firstFixed = 0, firstOther = 0, firstUnknown = 0;
+    auto note = [](size_t& n, int& f, int eid) { if (n++ == 0 || eid < f) f = eid; };
+    for (auto& [eid, all] : baseMesh_.solidAllNodes) {
+        const Element* e = baseMesh_.getElement(eid);
+        if (all.size() != 10 || !e || e->type != ElementType::TET10 || (!pids.empty() && !pids.count(e->partId))) continue;
+        if (removedElementIds_.count(eid) || downgradeElementIds_.count(eid)) continue;
+        std::array<int, 10> manual{};
+        const midorder::Tet10Kind k = midorder::tet10Kind(baseMesh_, all, &manual);
+        if (k == midorder::Tet10Kind::Other) note(other, firstOther, eid);
+        else if (k == midorder::Tet10Kind::Unknown) note(unknown, firstUnknown, eid);
+        else if (k == midorder::Tet10Kind::Tail) {
+            all.assign(manual.begin(), manual.end());   // 같은 실행의 뒤 op 도 바로잡은 차례를 읽는다
+            modifiedSolidAllNodes_[eid] = all;
+            note(fixed, firstFixed, eid);
+        }
+    }
+    if (fixed > 0)
+        infoMessages.push_back("  TET10: 이미 10 절점인 사면체 " + std::to_string(fixed) + " 개(첫 EID " + std::to_string(firstFixed) +
+                               ")의 뒤 세 절점을 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)로 바로잡았다 — 절점 번호 · 좌표는 그대로");
+    if (other > 0)
+        infoMessages.push_back("  [WARN] " + opName + ": 10 절점 사면체 " + std::to_string(other) + " 개(첫 EID " + std::to_string(firstOther) +
+                               ")는 N5 ~ N7 도 매뉴얼 차례가 아니라 고치지 않았다 — 그 덱을 쓴 도구에서 차례를 맞춘다");
+    if (unknown > 0)
+        infoMessages.push_back("  [WARN] " + opName + ": 10 절점 사면체 " + std::to_string(unknown) + " 개(첫 EID " + std::to_string(firstUnknown) +
+                               ")는 중간절점 차례를 좌표로 가리지 못해 그대로 두었다(납작하거나 심하게 휘었거나 절점이 이 덱에 없다)");
+}
+
 bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert")) return false;
@@ -8871,6 +8914,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     if (op.convertType == "tet10") {
         int elform = (op.elform > 0) ? op.elform : 17;
 
+        // ★이미 10 절점인 사면체는 다시 올리지 않지만 옛 차례(2026-12-22 앞 판의 convert · elform)면 뒤 세 절점만 바로잡는다(사용자 결정 12-22 (라))
+        fixTet10Order(convertWho, wantPids);
         std::vector<std::pair<int, const Element*>> targets;
         std::set<int> targetParts;
         size_t already = 0;   // 같은 실행의 앞 op 이 이미 올린 요소(그대로 둔다 · F2-2)
@@ -10333,6 +10378,13 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         }
     }
 
+    // 이미 10 절점뿐인 파트에 16 · 17 — 섹션만 바꾸지만 옛 차례는 올림과 같은 함수로 바로잡는다(사용자 결정 12-22 (라))
+    if (targetElform == 16 || targetElform == 17) {
+        std::set<int> set2;
+        for (const auto& p : plans) if (p.kind == 0 && p.act == Act::SET) set2.insert(p.pid);
+        if (!set2.empty()) fixTet10Order("elform", set2);
+    }
+
     for (int eid : convEids) downgradeElementIds_.insert(eid);
     if (!convEids.empty())
         infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size()) +
@@ -10531,6 +10583,9 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         }
         secondOrder[eid] = all;
     }
+    // 중간절점을 고르는 두 방식(full 은 코너만 남긴다)은 옛 차례 10 절점 사면체가 대상이면 멈춘다(사용자 결정 12-22 (라))
+    if (op.mode != "full" && !secondOrder.empty() && tet10OrderRefused("disconnect " + op.mode, op.targetPid ? std::set<int>{op.targetPid} : std::set<int>{}))
+        return false;
     // 2차 솔리드의 한 면(코너 번호 묶음)에 놓인 중간절점 — 두 끝이 그 면의 코너인 모서리의 가운데
     auto faceMidsides = [&](int eid, const FaceKey& face, const std::function<void(int)>& f) {
         auto it = secondOrder.find(eid);
@@ -19478,6 +19533,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
                 std::cout << "[boundary] WARNING: No nodes collected for PID=" << pid << ", skipping\n";
                 continue;
             }
+            if (tet10OrderRefused("boundary", {pid})) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라))
             // ★고른 면의 2차 중간절점도 SPC 세트에(사용자 결정 D1 · 12-19 — 예전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다 · rc 0)
             {
                 std::set<int> all(nodeIds.begin(), nodeIds.end());
@@ -19722,6 +19778,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         }
 
         // ★2차 면의 중간절점(사용자 결정 D1) — rbe2(CNRB) 세트에 넣고 rbe3 은 그대로 두고 경고(독립 절점의 가중이 바뀐다). 주 절점 자리는 코너로 셈한다
+        if (rc.type != "rbe3" && tet10OrderRefused("rbe", {pid})) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라)) — rbe3 은 중간절점을 안 쓴다
         const auto faceMids = faceMidNodes(pid, selectedFaces);
         size_t midCount = 0;
         {

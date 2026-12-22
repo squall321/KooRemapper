@@ -2,6 +2,7 @@
 #include "assembly/CarryoverRebind.h"
 
 #include "core/Mesh.h"
+#include "util/MidNodeOrder.h"   // 10 절점 사면체의 중간절점 차례
 
 #include <algorithm>
 #include <cmath>
@@ -403,6 +404,13 @@ Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, 
         };
     };
     return elementMinRatio(eb, at(before), at(after), ratio);
+}
+
+bool midOrderWrong(const Mesh& before, const Element& e, const std::function<bool(int)>& moved) {
+    const auto* all = e.type == ElementType::TET10 ? before.allNodesOf(e.id) : nullptr;
+    if (!all || all->size() != 10 || std::none_of(all->begin(), all->begin() + 4, moved)) return false;
+    const midorder::Tet10Kind k = midorder::tet10Kind(before, *all);
+    return k == midorder::Tet10Kind::Tail || k == midorder::Tet10Kind::Other;
 }
 
 bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAfter, const std::function<bool(int)>& moved, double& t) {

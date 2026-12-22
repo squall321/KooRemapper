@@ -111,6 +111,11 @@ public:
     // ★F4-1(사용자 결정 2026-12-09) — 솔리드 차수 올림(hex20 · tet10 · elform 16 · 17 · 23)이 섹션을 그 꼴의 2차 ELFORM 으로 바꿀 파트(pids)에
     //   그 꼴이 아닌 솔리드(hexTarget 이면 사면체 · 오면체, 아니면 육면체 · 오면체 — 앞 op 이 더한 것 포함 · 두께 셸 뺌)가 남으면 errorMessage_ · true
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
+    // ★중간절점을 고르는 op(disconnect czm · mefem · boundary · rbe2)의 관문 — 대상 파트(비면 모두)에 중간절점이 매뉴얼 차례가 아닌 10 절점 사면체가
+    //   있으면 errorMessage_ · true(사용자 결정 12-22 (라) — 엉뚱한 모서리의 절점을 골라 rc 0 이었다). 좌표로 못 가리는 요소는 경고 한 줄
+    bool tet10OrderRefused(const std::string& opName, const std::set<int>& pids);
+    // convert tet10 · elform 16/17 — 대상 파트(비면 모두)의 이미 10 절점인 사면체 가운데 N8 ~ N10 만 어긋난 것을 매뉴얼 차례로 바로잡고 수를 말한다
+    void fixTet10Order(const std::string& opName, const std::set<int>& pids);
     // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
     bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems,
                                const char* what = "새 절점의 자리");
@@ -566,7 +571,8 @@ private:
     // Disconnect: element connectivity rewrite (CZM/MEFEM modes)
     std::map<int, std::array<int,8>> modifiedElementNodes_;  // solid elemId → new nodeIds
     // 2차 솔리드(20 절점 육면체 · 10 절점 사면체)의 새 **전체 절점**(덱 차례 — 코너 + 중간절점) — disconnect 가 붙은 면의 중간절점까지
-    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」). 쓰기는 Card 1 을 두고 절점 줄만 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
+    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」), convert tet10 이 옛 차례를 바로잡을 때(2026-12-22). 쓰기는 Card 1 을 두고 절점 줄만
+    // 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
     std::map<int, std::vector<int>> modifiedSolidAllNodes_;
     // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
     //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
