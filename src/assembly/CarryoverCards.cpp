@@ -5,6 +5,7 @@
 #include "parser/CardFields.h"
 #include "parser/CarryoverPlan.h"
 #include "parser/DeckScan.h"
+#include "parser/NodeRefs.h"
 
 #include <algorithm>
 #include <limits>
@@ -40,6 +41,7 @@ SetUse partSetCells(const std::string& kwIn, std::vector<SetCell>& cells) {
             "*DEFINE_VECTOR", "*DEFINE_TRANSFORMATION", "*DEFINE_FUNCTION", "*CONSTRAINED_RIGID_BODIES", "*LOAD_BODY_X", "*LOAD_BODY_Y", "*LOAD_BODY_Z",
             "*LOAD_BODY_RX", "*LOAD_BODY_RY", "*LOAD_BODY_RZ", "*LOAD_BODY_VECTOR"}))
         return SetUse::None;
+    if (noderefs::isNodeLineCard(kw)) return SetUse::None;   // 줄마다 절점 번호인 카드(온도 · 열 하중 · 선형 구속 …) — 파트 세트 칸이 없다
     if (starts(kw, "*BOUNDARY_SPC_SYMMETRY_PLANE")) {   // _SET 이면 둘째 칸이 파트 세트(Vol_I PID/PSID) — 묶음마다 두 줄
         if (kw != "*BOUNDARY_SPC_SYMMETRY_PLANE_SET") return SetUse::None;
         cells = {{0, 1, false}};

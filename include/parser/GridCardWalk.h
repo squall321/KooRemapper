@@ -42,4 +42,8 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
 // 주석 6)로 채운다. 못 읽은 칸 · 음수가 있으면 NaN, 섹션 두께가 필요한데 sectionT 가 양수가 아니면 0 — warpage · modelmeta 가 같이 쓴다
 double shellCardMeanThickness(const std::vector<std::string>& L, const GridCard& c, double sectionT);
 
+// 셸 요소가 제 카드로 실은 층(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`) — 층 두께의 합이 요소 두께이고 섹션 T1 · 파트 MID 를 덮는다(Vol_I). 그 꼴이
+// 아닌 요소면 빈 목록. 층 줄은 리더가 담은 덧카드 원문이다 — modelmeta · 이월 적용이 같이 쓴다
+std::vector<CompositePly> shellElementPlies(const Mesh& m, int eid);
+
 }  // namespace KooRemapper

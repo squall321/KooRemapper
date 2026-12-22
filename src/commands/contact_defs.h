@@ -132,6 +132,7 @@ struct SetDef {
     // 펼치는 것은 정본 해석기(`set_members.h`) 하나만 한다 — 소비자가 이 칸을 직접 읽지 않는다.
     std::vector<int> memberSets;
     int startLine=0, endLine=0;
+    int headerLine = -1;                      // Card 1(SID …) 줄 — 고쳐 쓰는 쪽이 제목 줄(비어 있을 수 있다)을 따로 세지 않게(2026-12-22)
 };
 
 // 형이 요구하는 필수 카드(TIEBREAK Card 4 · THRM 1)의 YAML 키 — 준 것만 든다(std::optional).

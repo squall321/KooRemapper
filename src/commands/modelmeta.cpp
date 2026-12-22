@@ -736,16 +736,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             else elemT.erase(eid);   // 같은 번호는 뒤 정의가 이긴다(리더와 같다)
         });
     // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
-    auto shellPlies = [&](const KooRemapper::Element& e) {
-        std::vector<KooRemapper::CompositePly> out;
-        const auto* v = mesh.variantOf(e.id);
-        if (!v || v->kw < 0) return out;
-        const std::string& kw = mesh.variantKeywords[static_cast<size_t>(v->kw)];
-        if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) return out;
-        for (const auto& l : v->extra)
-            for (const auto& ply : KooRemapper::compositePlies(l, v->fw, kw.find("_LONG") != std::string::npos)) out.push_back(ply);
-        return out;
-    };
+    auto shellPlies = [&](const KooRemapper::Element& e) { return KooRemapper::shellElementPlies(mesh, e.id); };
 
     // ── 파트별 메트릭 ──
     struct PartOut {

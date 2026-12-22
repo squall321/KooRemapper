@@ -573,10 +573,10 @@ def part_g(b, d):
     # ★ITYP 1 × geometric(12-22 검토) — 예전엔 그 세트를 새 조각으로 말없이 다시 썼다(독립 절점과 가중이 바뀐다)
     geo = "model: deck.k\nplan: plan.json\noutput: deck_applied.k\nrebind: geometric\n"
 
-    def ityp1(tag, member, inid=91, kw="*CONSTRAINED_INTERPOLATION", extra="", ndirect=None, cidi=0):
+    def ityp1(tag, member, inid=91, kw="*CONSTRAINED_INTERPOLATION", extra="", ndirect=None, cidi=0, ityp="1"):
         dd = AC.stage(AC.EX, tag)
-        AC.add_before_end(dd, "*SET_NODE_LIST%s\n%10d\n%10d\n%s%s\n%10d%10d%10d%10d%10d\n%10s%10d\n%s" % (
-            "" if ndirect is None else ndirect, 91, member, extra, kw, 1, n1[0], 123, 0, 1, inid, 123, "%10d\n" % cidi if kw.endswith("_LOCAL") else ""))
+        AC.add_before_end(dd, "*SET_NODE_LIST%s\n%10d\n%10d\n%s%s\n%10d%10d%10d%10d%10s\n%10s%10d\n%s" % (
+            "" if ndirect is None else ndirect, 91, member, extra, kw, 1, n1[0], 123, 0, ityp, inid, 123, "%10d\n" % cidi if kw.endswith("_LOCAL") else ""))
         rc, out, rep = AC.apply_case(b, dd, geo)
         return rc, rep, AC.details(rep, "rebind_unsupported"), os.path.exists(os.path.join(dd, "deck_applied.k"))
     bad = []
@@ -587,6 +587,8 @@ def part_g(b, d):
         if not (rc == 1 and not has and "rebind_unsupported" in AC.kinds(rep, 4) and kw + "(" in det and "절점 세트 %d" % inid in det):
             bad.append((k, rc, rep.get("problems")))
     check("G-6 ★ITYP 1 의 독립 절점 세트가 바꿔 넣는 PID 의 절점을 품으면 geometric 도 거절 — 맨 · _LOCAL · _SMOOTH · _ADD 세트", not bad, bad[:2])
+    rc, rep, det, has = ityp1("g6r", n4[0], ityp="1.0")
+    check("G-6b ITYP 를 「1.0」 으로 써도 1 이다 — 같은 거절", rc == 1 and not has and "절점 세트 91" in det, (rc, rep.get("problems")))
     rc, rep, det, has = ityp1("g7", n1[1])
     rc2, rep2, det2, has2 = ityp1("g7b", n1[1], kw="*CONSTRAINED_INTERPOLATION_LOCAL", extra="*SET_NODE_LIST\n%10d\n%10d\n" % (93, n4[0]), cidi=93)
     check("G-7 그 세트가 고치지 않는 PID 의 절점만 품으면 geometric 은 받는다(rc 0) · `_LOCAL` 의 좌표계 번호는 세트로 읽지 않는다",
