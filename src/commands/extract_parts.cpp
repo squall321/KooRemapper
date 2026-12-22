@@ -22,6 +22,7 @@
 #include "extract_parts.h"
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "parser/DeckWriter.h"
@@ -1883,6 +1884,7 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
                         "주 덱과 인클루드를 같은 폭으로 맞춰라(인클루드의 *KEYWORD 줄 · *INCLUDE 의 + / - 를 주 덱에 맞게)");
     }
     if (idx.parts.empty()) return fail("parts", "No *PART definitions found (or only *PART_* variants we cannot chunk)");
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(o.model); !w.empty()) console.warning("[extract-parts] " + w);
     const std::map<int, int> pidNodes = pidNodeCounts(idx);
 
     // 고를 PID 를 확정한다 — 제목 와일드카드는 여기서 PID 로 바뀐다.

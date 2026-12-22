@@ -4,6 +4,7 @@
 
 #include "assembly/ModelAssembler.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "commands/core_ops.h"
 #include "commands/neutralaxis.h"
 #include "core/Mesh.h"
@@ -182,6 +183,9 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
         console.keyValue("Shift applied", num("%.12g", -na.neutral) + " along " + axisName);
         console.success("Wrote shifted stack: " + mapInput);
     }
+
+    if (mapInput == c.flatStack)   // 옮겼으면 조립기가 덱을 읽으며 말했다
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
 
     // ③ 기준 셸에 감는다 — 매핑은 shellmap 과 **같은 경로**다(두 구현을 두지 않는다)
     const std::string outDeck = c.output + ".k";

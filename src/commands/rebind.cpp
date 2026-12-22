@@ -14,6 +14,7 @@
 #include "commands/rebind.h"
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Mesh.h"
 #include "parser/CardFields.h"
 #include "parser/DeckNewline.h"
@@ -300,6 +301,8 @@ int run(const Input& in, ConsoleOutput& console) {
         console.error(tag + err);
         return 1;
     }
+    for (const auto& [name, d] : {std::make_pair("old_deck", &oldD), std::make_pair("new_deck", &newD)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(d->mesh); !w.empty()) console.warning(tag + name + " — " + w);
     if (oldD.fw != newD.fw) {
         console.error(tag + "두 덱의 정수 칸 폭이 다르다(old " + std::to_string(oldD.fw) + " · new " +
                       std::to_string(newD.fw) + ") — 블록을 어느 폭으로 쓸지 정할 수 없다");

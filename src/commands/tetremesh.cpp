@@ -16,6 +16,7 @@
 #include "remesh/TetCheck.h"   // 쓰기 전 관문(2026-12-05)
 #include "remesh/TetGenRemesher.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/Timer.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -373,6 +374,7 @@ int runTetRemesh(const std::string& configPath,
     console.success("Loaded " + std::to_string(mesh.getNodeCount()) + " nodes, " +
                    std::to_string(mesh.getElementCount()) + " elements");
     const auto shellsRead = shellFingerprint(mesh);
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     // 쓰기 전 관문(아래)이 견줄 입력 값 — 메시를 바꾸기 전에 잰다(report_only 는 쓰지 않으니 재지 않는다)
     const TetMeshStats statsRead = cfg.reportOnly ? TetMeshStats{} : tetMeshStats(mesh);
     // 읽은 사면체 번호 — 쓰기 전에 사라진 번호(정말 바뀐 사면체 — 안 바뀐 것은 번호 그대로다)를 가리키는 카드를 알린다(H3)

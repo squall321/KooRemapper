@@ -1,5 +1,6 @@
 #include "matdb.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "assembly/AssemblyConfig.h"
 #include "assembly/ModelAssembler.h"
 #include "util/YamlComment.h"
@@ -178,6 +179,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
         console.error(assembler.getErrorMessage());
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelFile); !w.empty()) console.warning(w);
 
     if (!assembler.applyMatdb(op, configDir)) {
         console.error(assembler.getErrorMessage());

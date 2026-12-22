@@ -8,6 +8,7 @@
 #include "parser/DeckWriter.h"
 #include "cnrb2spring.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 restack/merge 와 같은 코드로 한다
 #include "commands/contact_helpers.h"  // 접촉 Card 1 자리(ct_parseContacts)
@@ -1452,6 +1453,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[cnrb2spring] " + w);
     console.println("[cnrb2spring] Model  : " + modelPath);
     console.println("[cnrb2spring] Output : " + outPath);
 

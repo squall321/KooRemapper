@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace KooRemapper {
@@ -17,6 +18,7 @@ struct Ref {
     int value = 0;          // 칸에 적힌 절점 번호(양수만 — 0 은 「없음」 관례다)
     int col = -1;           // 고정폭 칸이 시작하는 열(0-기반). 자유형식·어긋난 줄이면 -1 — 제자리에 바꿔 쓸 수 없다
     int width = 0;          // 그 칸의 폭
+    int field = -1;         // 몇째 칸인가(0-기반 · 자유형식이면 몇째 토큰) — `find` 와 표 ⑤ 만 적는다
 };
 
 struct Scan {
@@ -98,6 +100,30 @@ ListCard listCardOf(const std::string& kw);
 const std::vector<int>& listCardFields(ListCard c);
 // 첫 멤버 줄 앞에 오는 데이터 줄 수 — 세트·세그먼트는 [제목] + Card 1(SID …), 이력은 0.
 size_t listCardHeader(ListCard c, const std::string& kw);
+
+// ── 면(세그먼트)을 절점으로 적는 줄 — 위 표에서 나온다(2026-12-22 · map 의 거울이 요소와 함께 면의 절점 차례를 뒤집는다) ──
+// `*SET_SEGMENT`(표 ③ — `_GENERAL` 은 SEG 줄 · Vol_I 236199)와 표 ⑤ 의 세그먼트 카드(`*LOAD_SEGMENT` · `_NONUNIFORM` · `*LOAD_BLAST_SEGMENT` ·
+// 열 경계의 `_SEGMENT`). 세트 ID 로 가리키는 카드(`*LOAD_SEGMENT_SET` · `*SET_SEGMENT_ADD` …)에는 면이 없다.
+struct Face {
+    struct Cell { size_t line = 0; int field = 0; int width = 0; int value = 0; };
+    size_t kwLine = 0;
+    int set = 0;                 // `*SET_SEGMENT` 의 SID — 그 밖의 카드는 0
+    std::vector<Cell> nodes;     // N1 … (적힌 것만 — 2 · 3 · 4 · 6 · 8 절점)
+    std::vector<Cell> values;    // 절점마다 하나씩 딸린 값 — `_NONUNIFORM` 의 P1 … P8 · `*BOUNDARY_FLUX_SEGMENT` 의 MLC1 … MLC4. 없으면 빈 목록
+};
+// 면을 절점이 아니라 **번호**로 적은 줄 — 요소의 몇째 면(`*SET_SEGMENT_GENERAL` 의 PSLDFi · SET_SLDFi · BRSLDFi — 표 43-1)은 요소의 절점 차례를,
+// 면의 몇째 변(`*LOAD_SEGMENT_SET_NONUNIFORM` 의 ELTYPE EFi — 그림 33-14)은 면의 절점 차례를 따라간다
+struct FaceByNumber { size_t line = 0; std::string keyword, option; int set = 0; bool edge = false; };   // set — 변이면 그 하중의 SSID
+struct FaceScan {
+    std::vector<Face> faces;
+    std::vector<FaceByNumber> byNumber;
+    std::vector<std::string> unread;   // 절점 칸을 읽지 못한 줄(`&` 칸 · 중간이 빈 줄)이 있는 카드 이름
+};
+FaceScan faces(const std::vector<std::string>& lines, int deckFw);
+// 그 면의 절점 차례(와 딸린 값)를 뒤집은 줄을 `out`(줄 → 새 줄)에 담는다 — N1 ↔ N2 · N3 ↔ N4(삼각형 N3 = N4 는 그대로 삼각형이다), 중간절점은
+// 새 변의 칸으로(그림 33-12 — 6 절점 N4 = 1-2 · N5 = 2-3 · N6 = 3-1, 8 절점 N5 = 1-2 … N8 = 4-1). 다른 칸은 바이트 그대로. 차례를 모르는 꼴
+// (5 · 7 절점)이면 false
+bool reverseFace(const std::vector<std::string>& lines, const Face& f, std::unordered_map<size_t, std::string>& out);
 
 // 그 참조의 키워드(대문자 · 칸폭 접미사 뗌).
 std::string keywordOf(const std::vector<std::string>& lines, const Ref& r);

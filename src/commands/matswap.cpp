@@ -9,6 +9,7 @@
 #include "kw_util.h"
 #include "optimize.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "assembly/ModelAssembler.h"
 #include "parser/KFileReader.h"   // 번들 섹션 차수 검사의 요소 차수(F5-1)
 #include <fstream>
@@ -274,6 +275,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
             modelLines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelFile); !w.empty()) console.warning("[matswap] " + w);
     msw_cw = KooRemapper::deckFieldWidth(modelLines) >= 20 ? 20 : 10;   // 모델 덱의 10 칸 카드 폭
 
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다.

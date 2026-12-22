@@ -5,6 +5,7 @@
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -198,6 +199,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[explicit] " + w);
     // ★지울 카드가 인클루드 안에 있으면 주 덱만 지운 덱이 「explicit 덱」이 아니다(2026-10-17 실측 — 인클루드의
     //   *CONTROL_IMPLICIT_* 다섯 장이 그대로 남았다). 펼치지 않았으면 그 카드를 찾아 멈춘다.
     if (!flat.active()) {
@@ -350,6 +352,7 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         std::string ln;
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[implicit] " + w);
 
     if (stripMode) {
         console.println("[implicit] Model   : " + modelPath);

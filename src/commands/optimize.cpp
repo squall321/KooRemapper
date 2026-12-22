@@ -7,6 +7,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -372,6 +373,7 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(l);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[optimize] " + w);
 
     // Apply optimization
     std::vector<std::string> msgs;

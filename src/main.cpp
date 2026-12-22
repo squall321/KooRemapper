@@ -37,6 +37,7 @@
 #include "cli/Version.h"
 #include "cli/ArgumentParser.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "cli/HelpCatalog.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
@@ -2087,6 +2088,7 @@ static int runMain(int argc, char* argv[]) {
             return 1;
         }
         printBanner(console);
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(positionalArgs[1]); !w.empty()) console.warning(w);   // stackwrap 은 제 자리에서 말한다
         return runShellMapping(positionalArgs[0], positionalArgs[1], positionalArgs[2],
                               thickness, console);
     }

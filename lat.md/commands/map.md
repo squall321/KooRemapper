@@ -14,6 +14,8 @@ KooRemapper map reference.k template.k output.k
 
 Maps a reference structured HEX8 mesh onto a deformed template mesh via isoparametric (i,j,k) coordinates. The arc/width/thickness axis triple is determined by [StructuredGridIndexer.cpp](../../src/grid/StructuredGridIndexer.cpp).
 
+An odd number of mirror axes rewinds every solid ([SolidWinding.h](../../include/util/SolidWinding.h)) and reverses the segments attached to it ([SegmentFlip.cpp](../../src/mapper/SegmentFlip.cpp)), so volumes stay positive and pressure keeps its side.
+
 ## Key references
 
 - [[modules/mapper#Module: src/mapper/]] — interpolator family

@@ -8,6 +8,7 @@
 #include "ale.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -626,6 +627,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[ale] " + w);
 
     ale_cw = KooRemapper::deckFieldWidth(lines) >= 20 ? 20 : 10;   // 모델 덱의 10 칸 카드 폭(LONG 이면 20)
     auto partMap = ale_buildPartMap(lines);

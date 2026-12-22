@@ -68,6 +68,7 @@ struct Walker {
             r.value = v;
             r.width = w;
             r.col = c.fixed ? q * w : -1;
+            r.field = q;
             s.refs.push_back(r);
         }
     }
@@ -320,7 +321,7 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
             const std::string& t = c.f[static_cast<size_t>(q)];
             int v = 0;
             if (t.find('&') != std::string::npos) unread = true;   // 매개변수 — 값을 모른다(다른 칸의 & 는 묻지 않는다)
-            else if (toInt(t, v) && v > 0 && w.keep(v)) w.s.refs.push_back({d[m], w.kwLine, v, c.fixed ? q * width : -1, width});
+            else if (toInt(t, v) && v > 0 && w.keep(v)) w.s.refs.push_back({d[m], w.kwLine, v, c.fixed ? q * width : -1, width, q});
         }
         if (unread) w.skipped(kw);
     };
@@ -558,6 +559,94 @@ Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::functio
         }
     }
     return s;
+}
+
+FaceScan faces(const std::vector<std::string>& L, int deckFw) {
+    FaceScan out;
+    std::vector<std::string>& unread = out.unread;
+    const std::function<bool(int)> every = [](int) { return true; };
+    int nUnread = 0;
+    for (size_t i = 0; i < L.size();) {
+        if (!isKeywordLine(L[i])) { ++i; continue; }
+        const size_t kwLine = i++;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[kwLine]));
+        if (!has(kw, "_SEGMENT")) continue;
+        std::vector<size_t> data;
+        for (; i < L.size() && !isKeywordLine(L[i]); ++i)
+            if (!isCommentLine(L[i])) data.push_back(i);
+        while (!data.empty() && isBlank(L[data.back()])) data.pop_back();
+        const int ifw = keywordFieldWidth(L[kwLine], deckFw), w10 = ifw >= 20 ? 20 : 10;
+        Scan s;
+        Walker w{L, every, s};
+        w.kwLine = kwLine;
+        int sid = 0;
+        if (starts(kw, "*SET_SEGMENT")) {
+            const bool general = has(kw, "_GENERAL");   // SEG E1 … E4 만 절점이다(DSEG 는 뺄 면 — 차례가 뜻을 갖지 않는다)
+            if (!general && listCardOf(kw) != ListCard::SetSegment) continue;
+            const size_t head = listCardHeader(ListCard::SetSegment, kw);
+            if (head <= data.size()) sid = deckscan::fieldInt(cut(L[data[head - 1]], w10).f, 0);
+            for (size_t m = head; m < data.size(); ++m) {
+                if (!general) { w.take(data[m], kw, listCardFields(ListCard::SetSegment), w10); continue; }
+                const Cut c = cut(L[data[m]], w10);
+                const std::string opt = c.f.empty() ? std::string() : cards::upper(c.f[0]);
+                if (opt == "SEG") w.take(data[m], kw, {1, 2, 3, 4}, w10);
+                else if (has(opt, "SLDF")) out.byNumber.push_back({data[m], kw, opt, sid, false});
+            }
+        } else if (starts(kw, "*LOAD_SEGMENT_SET_NONUNIFORM")) {   // [ID] / SSID LCID SF AT DT ELTYPE / CID V1 V2 V3 (Vol_I 209878)
+            for (size_t m : data) {
+                const std::vector<std::string> c = cut(L[m], w10).f;
+                if (c.size() > 5 && starts(cards::upper(c[5]), "EF")) out.byNumber.push_back({m, kw, cards::upper(c[5]), deckscan::fieldInt(c, 0), true});
+            }
+            continue;
+        } else if (!outsideCard(w, kw, data, w10, ifw)) {
+            continue;
+        }
+        for (const auto& name : s.unreadKeywords) Walker::note(nUnread, unread, name);
+        // 줄의 칸들 → 면 하나. `*LOAD_SEGMENT` 의 N6 ~ N8 은 다음 줄의 칸 1-3 이다(Card 1 의 N1 은 칸 4)
+        const bool load = kw == "*LOAD_SEGMENT" || kw == "*LOAD_SEGMENT_ID";
+        const int valueField = starts(kw, "*LOAD_SEGMENT_NONUNIFORM") ? 0 : kw == "*BOUNDARY_FLUX_SEGMENT" ? 1 : -1;   // 다음 줄의 P1 … · MLC1 …
+        for (size_t q = 0; q < s.refs.size();) {
+            Face f;
+            f.kwLine = kwLine;
+            f.set = sid;
+            const Ref& first = s.refs[q];
+            bool ok = true;
+            for (; q < s.refs.size(); ++q) {
+                const Ref& r = s.refs[q];
+                const bool more = load && r.line != first.line && r.field < 3;
+                if (r.line != first.line && !more) break;
+                const int role = more ? r.field + 5 : r.field - first.field;
+                ok = ok && role == static_cast<int>(f.nodes.size());   // 중간이 빈 줄은 면의 꼴을 모른다
+                f.nodes.push_back({r.line, r.field, r.width, r.value});
+            }
+            if (!ok) { Walker::note(nUnread, unread, kw); continue; }
+            if (valueField >= 0) {
+                const auto next = std::upper_bound(data.begin(), data.end(), first.line);
+                if (next == data.end()) { Walker::note(nUnread, unread, kw); continue; }
+                for (size_t k = 0; k < f.nodes.size() && valueField + k < 8; ++k) f.values.push_back({*next, valueField + static_cast<int>(k), w10, 0});
+            }
+            out.faces.push_back(std::move(f));
+        }
+    }
+    return out;
+}
+
+bool reverseFace(const std::vector<std::string>& L, const Face& f, std::unordered_map<size_t, std::string>& out) {
+    static const std::vector<int> t3 = {1, 0, 2}, q4 = {1, 0, 3, 2}, t6 = {1, 0, 2, 3, 5, 4}, q8 = {1, 0, 3, 2, 4, 7, 6, 5};   // 새 칸 k ← 옛 칸
+    const size_t n = f.nodes.size();
+    if (n != 3 && n != 4 && n != 6 && n != 8) return false;
+    const std::vector<int>& P = n == 3 ? t3 : n == 4 ? q4 : n == 6 ? t6 : q8;
+    for (const auto* cells : {&f.nodes, &f.values}) {
+        for (size_t k = 0; k < cells->size(); ++k) {
+            const size_t from = static_cast<size_t>(P[k]);
+            if (from == k || from >= cells->size()) continue;
+            const Face::Cell &a = (*cells)[k], &b = (*cells)[from];
+            const std::vector<std::string> src = cut(L[b.line], b.width).f;
+            std::string& line = out.emplace(a.line, L[a.line]).first->second;
+            cardcut::setField(line, a.width, static_cast<size_t>(a.field), static_cast<size_t>(b.field) < src.size() ? src[static_cast<size_t>(b.field)] : std::string());
+        }
+    }
+    return true;
 }
 
 ListCard listCardOf(const std::string& kw) {

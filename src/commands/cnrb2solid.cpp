@@ -12,6 +12,7 @@
 #include "kw_util.h"
 #include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드의 절점 칸(공용 걸음)
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -1214,6 +1215,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[cnrb2solid] " + w);
 
     console.println("[cnrb2solid] Model  : " + modelPath);
     console.println("[cnrb2solid] Output : " + outPath);
