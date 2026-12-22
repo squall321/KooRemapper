@@ -565,6 +565,14 @@ void readAdded(Reader& r, const Value& a, size_t k, AddedRow& row) {
     if (r.str(a.get("action"), where + ".action", 0, action) && action != "add")
         r.bad(0, where + ".action", "'" + action + "' — 새 파트 줄은 add 다");
     r.object(a.get("suggestion"), where + ".suggestion", 0);
+    if (const Value* sg = a.get("suggestion"); sg && sg->type == VT::Object) {   // 접촉 물려받기의 근거 — 못 읽는 꼴은 거절하지 않고 없는 것으로 본다
+        if (const Value* p = sg->get("deck_pid"); p && p->type == VT::Int && p->i > 0) { row.hasLike = true; row.likePid = p->i; }
+        if (const Value* p = sg->get("removed_in_deck"); p && p->type == VT::Bool) row.likeRemoved = p->b;
+        if (const Value* p = sg->get("distance"); p && (p->type == VT::Int || p->type == VT::Real)) {
+            row.hasDistance = true;
+            row.distance = p->type == VT::Int ? static_cast<double>(p->i) : p->d;
+        }
+    }
     if (const Value* p = a.get("pid")) row.hasPid = r.integer(p, where + ".pid", 0, 1, row.pid);
     readFragment(r, a.get("fragment"), where + ".fragment", row.pid, true, row.fragment);
     r.str(a.get("why"), where + ".why", 0, row.why);
@@ -1434,6 +1442,36 @@ bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& li
     return k == lines.size();
 }
 
+// 새 파트 줄의 `contacts`(설계 new-part-contacts-1221 §4)
+static std::string contactsJson(const AddedContacts& c) {
+    auto id = [](bool has, long long v) { return has ? std::to_string(v) : std::string("null"); };
+    auto word = [](const std::string& s) { return s.empty() ? std::string("null") : q(s); };
+    std::ostringstream o;
+    o << "{\"like_pid\": " << id(c.hasLike, c.likePid) << ", \"distance\": " << (c.hasDistance ? num(c.distance) : "null")
+      << ", \"covered_by_all\": " << (c.coveredByAll ? "true" : "false");
+    auto carry = [&](const char* key, const std::vector<ContactCarry>& v) {
+        o << ",\n      \"" << key << "\": [";
+        for (size_t k = 0; k < v.size(); ++k) {
+            const auto& e = v[k];
+            o << (k ? ",\n        " : "\n        ") << "{\"from\": " << id(e.hasFrom, e.from) << ", \"to\": " << id(e.hasTo, e.to) << ", \"type\": " << q(e.type)
+              << ", \"other\": " << id(e.hasOther, e.other) << ", \"other_type\": " << word(e.otherType) << ", \"how\": " << q(e.how)
+              << ", \"set\": " << id(e.set > 0, e.set) << ", \"new_set\": " << id(e.newSet > 0, e.newSet) << ", \"line\": " << e.line << ", \"file\": "
+              << word(e.file) << "}";
+        }
+        o << "]";
+    };
+    carry("inherited", c.inherited);
+    carry("inheritable", c.inheritable);
+    o << ",\n      \"review\": [";
+    for (size_t k = 0; k < c.review.size(); ++k) {
+        const auto& e = c.review[k];
+        o << (k ? ",\n        " : "\n        ") << "{\"what\": " << q(e.what) << ", \"id\": " << id(e.hasId, e.id) << ", \"line\": " << id(e.line > 0, e.line)
+          << ", \"file\": " << word(e.file) << ", \"why\": " << q(e.why) << "}";
+    }
+    o << "]}";
+    return o.str();
+}
+
 std::string toJson(const Report& r) {
     std::ostringstream o;
     o << "{\n  \"format\": \"dynaforge-carryover-apply\",\n  \"version\": 1,\n  \"ok\": " << (r.ok ? "true" : "false") << ",\n";
@@ -1454,7 +1492,8 @@ std::string toJson(const Report& r) {
     o << "},\n";
     // 쓴 정책(계약 §6 · DF-RL2) — 옵트인 둘과 덮은 허용 거리
     o << "  \"policy\": {\"rebind\": " << (r.policy.geometric ? "\"geometric\"" : "\"refuse\"") << ", \"shared_nodes\": "
-      << (r.policy.follow ? "\"follow\"" : "\"refuse\"") << ", \"rebind_tol\": " << (r.policy.hasTol ? num(r.policy.tol) : "null") << "},\n";
+      << (r.policy.follow ? "\"follow\"" : "\"refuse\"") << ", \"rebind_tol\": " << (r.policy.hasTol ? num(r.policy.tol) : "null")
+      << ", \"new_part_contacts\": " << (r.policy.inherit ? "\"inherit\"" : "\"report\"") << "},\n";
     auto list = [&](const char* key, const std::vector<Problem>& v) {
         o << "  \"" << key << "\": [";
         for (size_t k = 0; k < v.size(); ++k) o << (k ? ",\n    " : "\n    ") << problemJson(v[k]);
@@ -1500,6 +1539,7 @@ std::string toJson(const Report& r) {
         if (a.hasPid) o << ", \"pid\": " << a.pid;
         o << ", \"result\": " << q(a.result);
         if (!a.why.empty()) o << ", \"why\": " << q(a.why);
+        if (a.contacts.present) o << ", \"contacts\": " << contactsJson(a.contacts);
         o << "}";
     }
     o << (r.added.empty() ? "]" : "\n  ]") << ",\n";

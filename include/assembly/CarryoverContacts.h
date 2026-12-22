@@ -1,0 +1,83 @@
+// 이월 적용이 넣는 새 파트가 닮은 옛 파트의 접촉을 물려받는 셈(DF-RL3 (e)) — 물려줄 접촉 · 못 옮기는 것 · 덱 편집 · 되읽기 대조
+#pragma once
+
+#include "assembly/CarryoverRebind.h"
+#include "parser/CarryoverPlan.h"
+
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace KooRemapper {
+class Mesh;
+namespace newcontacts {
+
+// 왜 이 단위가 있나 (2026-12-22 · 설계 docs/02-design/features/new-part-contacts-1221.design.md · 사용자 결정 12-22).
+//
+//   CAD 개정에 새로 생긴 파트는 덱의 어느 접촉에도 들지 않은 채 들어가고 그 사실을 아무도 말하지 않았다 — 접촉 없는 파트는 다른 파트를 뚫고
+//   지나가는데 솔버는 정상 종료한다. 옵션 `new_part_contacts` 가 정한다.
+//     report(기본) — 덱은 지금과 똑같이 쓰고, 물려받을 수 있는 접촉 목록과 「접촉이 하나도 없다」 경고를 낸다.
+//     inherit — B(닮은 옛 파트)의 접촉을 N(새 파트)에 물려준다.
+//       1 전체 단일면 접촉이 N 을 품으면 아무것도 하지 않는다  2 B 가 파트로 걸린 접촉은 카드 묶음을 통째로 베껴 B 자리에 N 을 넣는다
+//       3 B 가 든 파트 세트는 접촉만 쓰면 N 을 더하고, 아니면 세트를 베껴 접촉이 새 세트를 가리키게 한다
+//       4 묶음 접촉은 N 이 상대에 닿을 때만(먼 상대의 보통 접촉은 베낀다)  5 옮길 수 없는 것은 review
+//       6 되읽어 PID · CID · SID 만 다른지 본다  7 새 파트끼리 닿거나 상대가 지워지면 review
+//   접촉 · 세트는 정본(`ct_parseContacts` · `ct_parseSets` · `ct_setHas` · `ct_setMembers`)으로, 연결은 레시피 정본(`recipe::build`)으로 읽는다. 고치는 것은
+//   주 덱의 줄뿐이다(인클루드 안의 접촉 · 세트를 고쳐야 하면 review — 설명서 §52.5).
+
+// 새 파트 하나
+struct NewPart {
+    long long pid = 0, mid = 0;
+    bool hasLike = false, likeGone = false, hasDistance = false;   // likeGone — 닮은 옛 파트가 덱에 없거나 이 계획이 지운다
+    long long like = 0;
+    double distance = 0;
+    std::vector<rebind::Face> faces;    // 겉면(셸은 요소 면)
+    double meanEdge = 0;                // 서로 다른 요소 모서리 길이의 평균
+};
+// 조각에서 겉면과 평균 모서리를 짓는다. 꼴을 모르는 솔리드가 있으면 겉면을 비운다(닿음을 재지 못한다)
+void fragmentSurface(const carryover::FragmentScan& scan, std::vector<rebind::Face>& faces, double& meanEdge);
+
+struct Input {
+    const std::vector<std::string>* lines = nullptr;      // 덱 줄(인클루드가 있으면 펼친 닫힘)
+    const Mesh* mesh = nullptr;                           // 그 줄을 읽은 메시(고치기 전)
+    int deckFw = 8;
+    std::map<int, std::vector<size_t>> secDefs;           // SECID → Card 1 줄(ModelAssembler::sectionDefinitionLines)
+    std::function<bool(size_t)> isMain;                   // 그 줄이 주 덱의 것인가
+    std::function<long long(size_t, std::string&)> place; // 1-기반 줄(그 파일 안) · 인클루드면 상대 경로
+    std::set<long long> deleted;                          // 이 계획이 지우는 PID
+    std::map<long long, std::vector<rebind::Face>> replaced;   // 이 계획이 바꿔 넣는 PID → 새 겉면
+    std::unordered_map<int, Vector3D> moved;              // 이 계획이 옮기는 절점 → 새 자리
+    bool inherit = false;
+    std::function<int()> newCid, newSid;                  // inherit 에서만 부른다
+};
+
+// 되읽기 대조의 기대 — 주 덱에서 읽은 접촉 · 파트 세트의 카드(키워드 · 데이터 줄을 칸으로 가른 것)
+using Cards = std::vector<std::vector<std::string>>;
+struct Expect {
+    bool active = false;
+    std::vector<Cards> contacts;                          // 주 덱의 접촉(차례) — 세트를 바꾼 것은 새 SID 로 · 뒤에 베낀 접촉이 잇는다
+    std::vector<Cards> partSets;                          // 주 덱의 *SET_PART*(차례) — 더한 줄까지 · 뒤에 베낀 세트가 잇는다
+};
+
+struct Result {
+    std::vector<carryover::AddedContacts> rows;           // Input 의 새 파트 차례
+    std::vector<bool> noContact;                          // 그 새 파트가 드는 접촉이 하나도 없다(inherit 이면 물려받은 뒤에)
+    std::map<size_t, std::string> replace;                // 갈음할 줄(lines 의 줄 번호 — 주 덱)
+    std::map<size_t, std::vector<std::string>> append;    // 그 줄 뒤에 붙일 줄
+    std::vector<std::string> blocks;                      // *END 앞에 넣을 블록(세트 · 접촉)
+    Expect expect;
+};
+Result plan(const Input& in, const std::vector<NewPart>& parts);
+
+// 쓴 주 덱을 되읽어 기대와 견준다 — 다르면 까닭(맞으면 빈 목록)
+std::vector<std::string> verify(const std::vector<std::string>& outLines, const Expect& e);
+
+// ★파트 세트 sid 를 접촉이 아닌 카드가 쓰나(규칙 3) — 쓰면(또는 칸 뜻을 몰라 쓴다고 봐야 하면) 그 키워드. 파트 세트 칸이 없는 카드(매뉴얼 Vol_I 를 훑은
+// 표)는 건너고, 자리를 아는 카드는 그 칸만, 나머지는 어느 칸이든 그 번호가 있으면 쓴다고 본다(넘쳐도 세트를 베낄 뿐 접촉의 뜻은 같다)
+std::map<int, std::string> otherSetUsers(const std::vector<std::string>& lines, int deckFw, const std::set<int>& sids);
+
+}  // namespace newcontacts
+}  // namespace KooRemapper

@@ -7,6 +7,7 @@
 #include "parser/OutputGuard.h"
 #include "parser/FragmentMap.h"
 #include "parser/CarryoverPlan.h"
+#include "assembly/CarryoverContacts.h"
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
@@ -497,6 +498,7 @@ private:
         // geometric(DF-RL2) — 다시 쓴 세트의 기대 멤버(종류 · 번호 → 번호 오름차순 · SEGMENT 는 넷씩 이은 N1 ~ N4) · 다시 이은 참조가 있었나
         std::map<std::pair<std::string, int>, std::vector<long long>> setMembers;
         bool rebound = false;
+        newcontacts::Expect contacts;                           // 새 파트가 물려받은 접촉(DF-RL3 (e)) — 쓴 덱의 접촉 · 파트 세트 카드
     };
     CarryExpect carry_;
 

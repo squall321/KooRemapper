@@ -1,6 +1,7 @@
 // StepForge 이월 계획을 이 덱에 적용한다 — 사전 검사(전부 아니면 전무) · 처리마다 편집 상태 · 쓴 덱 되읽기 대조 · 품질 관문
 #include "assembly/ModelAssembler.h"
 
+#include "assembly/CarryoverContacts.h"   // 새 파트가 닮은 옛 파트의 접촉을 물려받는 셈(DF-RL3 (e) · 2026-12-22)
 #include "assembly/CarryoverRebind.h"   // geometric 재결속 · follow 이웃 관문의 자리 셈(DF-RL2 · 2026-12-19)
 #include "commands/contact_helpers.h"
 #include "core/Mesh.h"
@@ -2964,6 +2965,74 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         carry_.rebound = !lineEdits.empty();
     }
 
+    // ── ⑨c 새 파트의 접촉(DF-RL3 (e) · 사용자 결정 12-22) — 닮은 옛 파트의 접촉을 물려줄 것 · 못 옮기는 것으로 가른다 ──────────
+    // report(기본)면 덱은 그대로 두고 목록과 경고만 낸다. 거절되는 계획이면 목록만 싣는다(물려받은 것은 없다). 고치는 것은 주 덱의 줄뿐이다(§52.5)
+    newcontacts::Result carried;
+    std::vector<size_t> carriedRow;   // carried.rows 의 차례 → added 줄
+    {
+        std::vector<newcontacts::NewPart> fresh;
+        newcontacts::Input in;
+        for (const auto& row : plan.parts)
+            if (row.valid && row.action == Action::Delete) in.deleted.insert(row.pid);
+        for (const auto& j : jobs) {
+            if (j.scan.elems.empty()) continue;   // 조각을 못 읽었다(까닭은 이미 말했다)
+            if (!j.added) {
+                double unused = 0;
+                newcontacts::fragmentSurface(j.scan, in.replaced[j.pid], unused);
+                continue;
+            }
+            const auto& a = plan.added[j.row];
+            newcontacts::NewPart p;
+            p.pid = j.pid;
+            p.mid = j.h->mid;
+            p.hasLike = a.hasLike;
+            p.like = a.likePid;
+            p.likeGone = a.hasLike && (a.likeRemoved || !parts.plain.count(a.likePid) || in.deleted.count(a.likePid));
+            p.hasDistance = a.hasDistance;
+            p.distance = a.distance;
+            newcontacts::fragmentSurface(j.scan, p.faces, p.meanEdge);
+            fresh.push_back(std::move(p));
+            carriedRow.push_back(j.row);
+        }
+        if (!fresh.empty()) {
+            for (const auto& row : plan.parts) {   // 옮기고 모프하는 절점의 새 자리 — ⑩ 과 같은 셈
+                if (!row.valid || !nodesOf.count(row.pid)) continue;
+                if (row.action == Action::Transform) {
+                    const auto& m = row.m;
+                    for (int n : nodesOf[row.pid])
+                        if (const Node* nd = M.getNode(n)) {
+                            const Vector3D& x = nd->position;
+                            in.moved[n] = Vector3D(m[0] * x.x + m[1] * x.y + m[2] * x.z + m[3], m[4] * x.x + m[5] * x.y + m[6] * x.z + m[7],
+                                                   m[8] * x.x + m[9] * x.y + m[10] * x.z + m[11]);
+                        }
+                } else if (auto it = fields.find(row.pid); row.action == Action::Morph && it != fields.end()) {
+                    const auto& f = it->second;
+                    for (size_t i = 0; i < f.node.size(); ++i)
+                        if (const Node* nd = M.getNode(static_cast<int>(f.node[i])))
+                            in.moved[static_cast<int>(f.node[i])] =
+                                Vector3D(nd->position.x + f.disp[3 * i], nd->position.y + f.disp[3 * i + 1], nd->position.z + f.disp[3 * i + 2]);
+                }
+            }
+            in.lines = &S;
+            in.mesh = &M;
+            in.deckFw = fw;
+            in.secDefs = secDefs;
+            in.isMain = [&](size_t i) { return !closureActive || (i < origins.size() && origins[i].file == include_closure::LineOrigin::kMain); };
+            in.place = [&](size_t i, std::string& file) {
+                file.clear();
+                if (!closureActive || i >= origins.size()) return static_cast<long long>(i) + 1;
+                if (origins[i].file != include_closure::LineOrigin::kMain && origins[i].file < entries.size()) file = entries[origins[i].file].relpath;
+                return static_cast<long long>(origins[i].line) + 1;
+            };
+            in.inherit = opt.inherit && P.empty();
+            int cid = in.inherit ? ct_findMaxContactId(S) : 0;   // 닫힘 전체의 가장 큰 CID 위로 — 세트 번호는 공용 커서(역시 닫힘 전체)
+            in.newCid = [&]() { return bumpId(cid, "접촉 번호"); };
+            in.newSid = [&]() { return bumpId(maxSetId_, "세트 번호"); };
+            carried = newcontacts::plan(in, fresh);
+            for (size_t k = 0; k < carriedRow.size(); ++k) rep.added[carriedRow[k]].contacts = carried.rows[k];
+        }
+    }
+
     // ── 거절 — 걸린 것이 하나라도 있으면 덱을 건드리지 않는다 ─────────────────────
     if (!P.empty()) {
         for (auto& pr : rep.parts) {
@@ -3181,13 +3250,43 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                std::to_string(j.h->nodeHi + shiftNode) + " · 요소 " + std::to_string(j.h->elemLo + shiftElem) + "~" +
                                std::to_string(j.h->elemHi + shiftElem));
     }
-    // *PART 짝 지우기 · geometric 이 다시 쓴 줄(⑨b — 세트 멤버 · 절점 칸)을 한 번에 — 둘은 겹치지 않는다(세트 · 참조 카드와 *PART 카드)
-    if (!dropLines.empty() || !lineEdits.empty()) {
+    // 새 파트의 접촉(⑨c) — 물려받은 것은 블록과 줄 고침으로, 하나도 없으면 두 옵션 모두 경고 한 줄
+    std::map<size_t, std::vector<std::string>> contactEdits;   // 주 덱 줄 → 갈음할 줄들(파트 세트의 끝 줄 · 접촉 Card 1 — lineEdits 와 겹치지 않는다)
+    for (size_t k = 0; k < carriedRow.size(); ++k) {
+        const auto& ar = rep.added[carriedRow[k]];
+        const auto& c = ar.contacts;
+        if (carried.noContact[k])
+            warn(ar.pid, "new_part_no_contact", "새 파트 " + ar.name + "(PID " + std::to_string(ar.pid) + ")가 드는 접촉이 하나도 없다 — 다른 파트를 뚫고 지나간다 · " +
+                                                    (c.inheritable.empty() ? std::string("물려받을 수 있는 접촉도 없다")
+                                                                           : "닮은 옛 파트 PID " + std::to_string(c.likePid) + " 에게서 물려받을 수 있는 접촉 " +
+                                                                                 std::to_string(c.inheritable.size()) + " 개(new_part_contacts: inherit)") +
+                                                    " · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개(보고 added[].contacts)");
+        if (!c.inherited.empty())
+            infoMessages.push_back(tag + "새 파트 PID " + std::to_string(ar.pid) + " — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 의 접촉 " +
+                                   std::to_string(c.inherited.size()) + " 개를 물려받았다 · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개");
+    }
+    if (carried.expect.active) {
+        auto mainLine = [&](size_t i) { return closureActive ? origins[i].line : i; };
+        for (const auto& [i, l] : carried.replace) contactEdits[mainLine(i)] = {l};
+        for (const auto& [i, ls] : carried.append) {
+            auto& v = contactEdits[mainLine(i)];
+            if (v.empty()) v.push_back(rawLines_[mainLine(i)]);
+            v.insert(v.end(), ls.begin(), ls.end());
+        }
+        for (const auto& b : carried.blocks) addedKeywordBlocks_.push_back(b);
+        carry_.contacts = carried.expect;
+    }
+    // *PART 짝 지우기 · geometric 이 다시 쓴 줄(⑨b — 세트 멤버 · 절점 칸) · 새 파트의 접촉 줄을 한 번에 — 서로 겹치지 않는다
+    if (!dropLines.empty() || !lineEdits.empty() || !contactEdits.empty()) {
         std::vector<std::string> kept;
         kept.reserve(rawLines_.size() + 16);
         for (size_t i = 0; i < rawLines_.size(); ++i) {
             if (dropLines.count(i)) continue;
             if (auto e = lineEdits.find(i); e != lineEdits.end()) {
+                kept.insert(kept.end(), e->second.begin(), e->second.end());
+                continue;
+            }
+            if (auto e = contactEdits.find(i); e != contactEdits.end()) {
                 kept.insert(kept.end(), e->second.begin(), e->second.end());
                 continue;
             }
@@ -3395,6 +3494,12 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
                                          (m.resolved ? std::string() : " — " + m.why));
             }
         }
+    }
+    // ⑥c 새 파트의 접촉(inherit) — 쓴 주 덱의 접촉 · 파트 세트가 원본에서 PID · CID · SID 만 다르다
+    if (carry_.contacts.active) {
+        std::string text;
+        readBytes(deckPath, text);
+        for (const auto& why : newcontacts::verify(splitLines(text), carry_.contacts)) problem(0, "verify", why);
     }
     if (P.size() != before) return finish();   // 대조가 틀린 덱의 품질은 재지 않는다
 

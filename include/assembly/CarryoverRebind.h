@@ -110,6 +110,24 @@ bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAf
 // 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)
 constexpr double kMinRatioFloor = 0.2;
 
+// 면과 면 사이 가장 가까운 거리(사각은 삼각 둘 · 서로 꿰뚫으면 0) — 새 파트의 겉면이 상대에 닿는지 잰다(DF-RL3 (e) · 2026-12-22)
+double distance(const Face& a, const Face& b);
+// 면 묶음의 상자 나무 — 면 하나에서 이 묶음까지 가장 가까운 거리. best 보다 먼 가지는 보지 않는다(best 는 이미 아는 위 한계 · 넘으면 best 를 돌려준다)
+class FaceTree {
+public:
+    explicit FaceTree(std::vector<Face> faces);
+    bool empty() const { return faces_.empty(); }
+    double distance(const Face& q, double best) const;
+    // 다른 면 묶음까지 — 어느 쪽이 비면 best
+    double distance(const std::vector<Face>& a, double best) const;
+
+private:
+    struct Box { Vector3D lo, hi; int left = -1, right = -1; size_t from = 0, to = 0; };   // left < 0 이면 잎(faces_[from, to))
+    std::vector<Face> faces_;
+    std::vector<Box> boxes_;
+    int build(size_t from, size_t to);
+};
+
 // 격자 색인 — 상자(최소 · 최대)를 칸에 넣고, 점 둘레 반지름 r 안에 걸칠 수 있는 상자 번호를 한 번씩 준다(거리는 부르는 쪽이 잰다).
 class BoxGrid {
 public:

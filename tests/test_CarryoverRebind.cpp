@@ -1,6 +1,7 @@
 // 이월 적용 geometric 재결속 · follow 이웃 관문의 자리 셈(assembly/CarryoverRebind) — 면 거리 · 꼴 가르기 · 요소 안 거리 · 모서리 몫 · 격자 색인
 #include "TestFramework.h"
 
+#include "assembly/CarryoverContacts.h"
 #include "assembly/CarryoverRebind.h"
 #include "core/Mesh.h"
 
@@ -446,4 +447,75 @@ TEST(CarryoverRebind_boxGridFindsEveryBoxWithinRadius) {
         ASSERT_TRUE(self);
         ASSERT_TRUE(big);
     }
+}
+
+// 면과 면 사이 거리(DF-RL3 (e) — 새 파트의 겉면이 상대에 닿나) — 나란한 면 · 모서리끼리 · 꿰뚫음 · 점 · 상자 나무가 전수 셈과 같다
+TEST(CarryoverRebind_faceToFaceDistance) {
+    const rb::Face a = rebindtest::quad(0);
+    ASSERT_NEAR(rb::distance(a, rebindtest::quad(0.4)), 0.4, 1e-12);
+    // 엇갈린 두 모서리 — 꼭짓점은 상대 면에서 멀고 모서리와 모서리가 가장 가깝다(거리 0.1)
+    rb::Face u, v;
+    u.n = v.n = 3;
+    u.p = {Vector3D(-1, 0, 0), Vector3D(1, 0, 0), Vector3D(0, 0, -5), Vector3D()};
+    v.p = {Vector3D(0, -1, 0.1), Vector3D(0, 1, 0.1), Vector3D(0, 0, 5), Vector3D()};
+    ASSERT_NEAR(rb::distance(u, v), 0.1, 1e-12);
+    // 꿰뚫음 — 꼭짓점도 모서리도 닿지 않지만 0
+    rb::Face w;
+    w.n = 3;
+    w.p = {Vector3D(0.5, 0.5, -1), Vector3D(0.5, 0.5, 1), Vector3D(0.6, 0.5, 1), Vector3D()};
+    ASSERT_NEAR(rb::distance(a, w), 0.0, 1e-15);
+    // 점(겹친 꼭짓점 셋) — 절점 세트 상대
+    rb::Face pt;
+    pt.n = 3;
+    pt.p = {Vector3D(2, 0.5, 0), Vector3D(2, 0.5, 0), Vector3D(2, 0.5, 0), Vector3D()};
+    ASSERT_NEAR(rb::distance(a, pt), 1.0, 1e-12);
+    // 상자 나무 — 흩뿌린 면 200 개에서 전수 셈과 같다 · 위 한계가 더 작으면 그 값 · 빈 묶음
+    std::vector<rb::Face> many;
+    unsigned seed = 7;
+    auto rnd = [&]() { seed = seed * 1103515245u + 12345u; return ((seed >> 8) % 10000) / 1000.0; };
+    for (int k = 0; k < 200; ++k) {
+        rb::Face f = rebindtest::quad(0);
+        const Vector3D o(rnd() * 3, rnd() * 3, rnd() * 3);
+        for (auto& p : f.p) p = p * 0.2 + o;
+        many.push_back(f);
+    }
+    const rb::FaceTree tree(many);
+    for (int k = 0; k < 40; ++k) {
+        rb::Face q = rebindtest::quad(0.3);
+        const Vector3D o(rnd() * 3, rnd() * 3, rnd() * 3);
+        for (auto& p : q.p) p = p + o;
+        double brute = 1e300;
+        for (const auto& f : many) brute = std::min(brute, rb::distance(q, f));
+        ASSERT_NEAR(tree.distance(q, 1e300), brute, 1e-12);
+        ASSERT_NEAR(tree.distance(std::vector<rb::Face>{q, q}, 1e300), brute, 1e-12);
+        ASSERT_NEAR(tree.distance(q, 1e-9), std::min(brute, 1e-9), 1e-12);
+    }
+    ASSERT_TRUE(rb::FaceTree({}).empty());
+    ASSERT_NEAR(rb::FaceTree({}).distance(a, 5.0), 5.0, 0.0);
+}
+
+// 파트 세트를 쓰는 다른 카드 찾기(규칙 3) — 칸 자리를 아는 카드는 그 칸만 · 파트 세트 칸이 없는 카드는 건너고 · 모르는 카드는 어느 칸이든
+TEST(CarryoverContacts_otherSetUsers) {
+    auto used = [](std::vector<std::string> card) {
+        std::vector<std::string> L = {"*KEYWORD"};
+        L.insert(L.end(), card.begin(), card.end());
+        L.push_back("*END");
+        return KooRemapper::newcontacts::otherSetUsers(L, 8, {5}).count(5) != 0;
+    };
+    ASSERT_TRUE(used({"*DAMPING_PART_MASS_SET", "         5         1"}));
+    ASSERT_TRUE(used({"*SET_PART_ADD", "         8", "         5"}));
+    ASSERT_TRUE(!used({"*SET_PART_LIST", "         8", "         5"}));              // 멤버는 파트 번호다
+    ASSERT_TRUE(!used({"*SET_NODE_LIST", "         5", "         5"}));
+    ASSERT_TRUE(used({"*CONTROL_ACCURACY", "         0         0         5"}));       // PIDOSU
+    ASSERT_TRUE(!used({"*CONTROL_ACCURACY", "         5         5         1"}));
+    ASSERT_TRUE(used({"*CONTROL_SOLID", "         0         0         0         0         5"}));
+    ASSERT_TRUE(used({"*CONTROL_TIMESTEP", "", "       0.0         0        -5"}));   // IMSCL < 0
+    ASSERT_TRUE(!used({"*CONTROL_TIMESTEP", "", "       0.0         0         5"}));  // 양수는 켜고 끄는 값이다
+    ASSERT_TRUE(!used({"*CONTROL_TERMINATION", "       5.0"}));
+    ASSERT_TRUE(used({"*DATABASE_BINARY_D3PLOT", "       1.0         0         0         0         5"}));
+    ASSERT_TRUE(!used({"*DEFINE_CURVE", "         5", "                 5.0                 5.0"}));
+    ASSERT_TRUE(!used({"*CONTACT_AUTOMATIC_SINGLE_SURFACE", "         5         0         2         0"}));   // 접촉은 부르는 쪽이 본다
+    ASSERT_TRUE(used({"*CONTACT_INTERIOR", "         5"}));                          // 꼴이 다른 접촉은 여기서
+    ASSERT_TRUE(used({"*SOME_NEW_KEYWORD", "$ 5", "       1       5"}));              // 모르는 카드 — 8 칸 폭으로도 본다
+    ASSERT_TRUE(!used({"*SOME_NEW_KEYWORD", "$         5", "       1       6"}));      // 주석은 카드가 아니다
 }

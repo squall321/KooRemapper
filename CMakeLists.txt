@@ -124,6 +124,7 @@ set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
     src/assembly/CarryoverRebind.cpp
+    src/assembly/CarryoverContacts.cpp
     src/assembly/DeckVariantsApply.cpp
     src/assembly/AssemblyConfigReader.cpp
     src/assembly/ModelAssembler.cpp
