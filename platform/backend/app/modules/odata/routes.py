@@ -129,9 +129,10 @@ async def _file(db: AsyncSession, user: User, session_id: str, file_id: int) -> 
 
 
 async def _store(db: AsyncSession, f: SessionFile, feed: edm.Feed) -> store.Store:
-    session_id = f.session_id
-    files = await svc.list_files(db, session_id)
-    sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    sig = ""                   # 보고는 그 파일 하나가 전부다
+    if feed is edm.DECK:       # 덱은 인클루드가 바뀌면 다시 짓는다
+        files = await svc.list_files(db, f.session_id)
+        sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
     await db.commit()          # 읽기는 끝났다 — 표를 짓는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 — sessions/routes._surface 와 같다)
     return await store.get_store(feed, storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
                                  modelmeta=(f.meta or {}).get("modelmeta") if isinstance(f.meta, dict) else None)

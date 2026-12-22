@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import shutil
 import sqlite3
 import time
@@ -22,7 +23,9 @@ from app.modules.odata.query import ODataError, Query
 from app.runner import surfmesh
 from app.runner.binary import run_kooremapper
 
+log = logging.getLogger(__name__)
 BUILD_TIMEOUT_S = 300
+MAX_REPORT_BYTES = 64 << 20        # 내보내기 보고 — 사람이 올린 .json 일 수 있고 통째로 읽는다(실물은 수백 KB)
 _QUERIES = asyncio.Semaphore(4)
 _VM_STEPS = 50_000                 # 이만큼 돌 때마다 시간 한도를 본다
 
@@ -73,13 +76,15 @@ def _create(path: Path, feed: Feed, doc: dict, metrics: dict[int, dict]) -> None
 
 def _export_doc(path: Path) -> dict:
     """솔버 내보내기 보고(`export_solver` 의 JSON) → 표의 줄. 까닭 목록은 한 글로 잇고, 대상 이름을 줄마다 싣는다(대상 넷의 보고를 이어 붙여 견주게)."""
+    if path.stat().st_size > MAX_REPORT_BYTES:
+        raise ODataError(413, "TooLarge", f"보고 파일이 {MAX_REPORT_BYTES >> 20} MB 를 넘습니다.")
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
         if doc["format"] != "kooremapper.export_solver" or doc["version"] != 1:
             raise ValueError
         return {k: [{**r, "row": i, "target": doc.get("target"), "why": " · ".join(r.get("why") or []) or None}
                     for i, r in enumerate(doc.get(k) or [], 1)] for k in ("keywords", "cards")}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise _failed("솔버 내보내기 보고(export_solver 판 1)가 아닙니다.") from None
 
 
@@ -104,7 +109,12 @@ def _deck_doc(deck: Path, work: Path) -> dict:
 def _build(feed: Feed, path: Path, d: Path, metrics: dict[int, dict]) -> None:
     work = d / "work"
     work.mkdir(parents=True, exist_ok=True)
-    _create(work / "t.sqlite", feed, _deck_doc(path, work) if feed is DECK else _export_doc(path), metrics)
+    doc = _deck_doc(path, work) if feed is DECK else _export_doc(path)
+    try:
+        _create(work / "t.sqlite", feed, doc, metrics)
+    except (sqlite3.Error, OverflowError) as e:            # 칸에 넣을 수 없는 값(묶음 · 64비트를 넘는 수) — 보고 JSON 은 사람이 올린 것일 수 있다
+        log.warning("odata table build failed — %s", e)
+        raise _failed("칸의 꼴이 어긋납니다.") from None
     (work / "t.sqlite").replace(d / "tables.sqlite")
 
 
@@ -131,7 +141,7 @@ async def get_store(feed: Feed, path: Path, *, file_sha: str, session_sig: str, 
 
 
 def _connect(path: Path) -> sqlite3.Connection:
-    db = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
     db.execute("PRAGMA query_only=ON")
     for name, fn in (("u_lower", str.lower), ("u_upper", str.upper), ("u_trim", str.strip)):
         db.create_function(name, 1, lambda s, fn=fn: None if s is None else fn(str(s)), deterministic=True)

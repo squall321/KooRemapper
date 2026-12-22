@@ -86,6 +86,7 @@ async def test_the_feed_a_spreadsheet_walks(db):
                 assert d["@odata.context"].endswith("$metadata#Materials(mid,e)")
                 seen += [x["mid"] for x in d["value"]]
                 link, pages = d.get("@odata.nextLink"), pages + 1
+                assert pages <= 3
             assert seen == list(range(3, 13)) and pages == 3
     finally:
         await drop(a, b)
@@ -111,6 +112,7 @@ async def test_paging_top_skip_and_order_agree_with_one_big_page(db, monkeypatch
                             assert r.status_code == 200, r.text
                             got += r.json()["value"]
                             link, n = r.json().get("@odata.nextLink"), n + 1
+                            assert n <= 30, (size, order, top, skip)          # 끝나지 않는 쪽 이음
                         expect = want[skip:][: top if top is not None else None]
                         assert got == expect, (size, order, top, skip)
                         assert n == max(1, -(-len(expect) // size)), (size, order, top, skip, n)       # 빈 끝 쪽을 주지 않는다
@@ -230,8 +232,9 @@ async def test_the_tables_are_built_once_and_a_changed_deck_ends_the_pages(db, m
         await drop(u)
 
 
-async def test_the_export_report_is_two_tables(db):
-    """`export_solver` 의 보고 JSON(판 1)도 같은 뿌리 꼴로 — 바이너리 없이."""
+async def test_the_export_report_is_two_tables(db, monkeypatch):
+    """`export_solver` 의 보고 JSON(판 1)도 같은 뿌리 꼴로 — 바이너리 없이. 사람이 올린 .json 이라 꼴이 어긋나도 500 이 아니다."""
+    from app.modules.odata import store
     u = await make_user(db)
     report = {"format": "kooremapper.export_solver", "version": 1, "target": "abaqus", "exit_code": 3,
               "keywords": [{"keyword": "*NODE", "blocks": 2, "exact": 2, "approx": 0, "dropped": 0, "ignored": 0, "items": 9, "written": 9, "in_table": True,
@@ -253,8 +256,17 @@ async def test_the_export_report_is_two_tables(db):
             assert r["value"] == [{"row": 1, "target": "abaqus", "keyword": "*DEFINE_FOO", "file": "a.k", "line": 7, "class": "dropped", "items": 1, "written": 0,
                                    "why": "규칙표에 없다"}]
             assert (await c.get(f"{good}/Parts", headers=auth(u))).status_code == 404
-            for url in (other, broken):
-                assert (await c.get(f"{url}/ExportCards", headers=auth(u))).status_code == 422
+            wrong = {**report, "keywords": [{"keyword": {"a": 1}, "blocks": 10 ** 30}]}
+            deep = b'{"format": "kooremapper.export_solver", "version": 1, "cards": ' + b"[" * 100000
+            up = await c.post(f"/api/v1/sessions/{s['id']}/files", headers=auth(u),
+                              files=[("files", ("w.json", json.dumps(wrong).encode())), ("files", ("deep.json", deep))])
+            for url in (other, broken, *(f"/api/v1/sessions/{s['id']}/files/{f['id']}/odata" for f in up.json()["data"])):
+                r = await c.get(f"{url}/ExportCards", headers=auth(u))
+                assert r.status_code == 422 and r.json()["error"]["code"] == "DeckUnreadable", r.text
+            monkeypatch.setattr(store, "MAX_REPORT_BYTES", 10)
+            assert (await c.get(f"{good}/ExportCards", headers=auth(u))).status_code == 200          # 이미 지은 표
+            up = await c.post(f"/api/v1/sessions/{s['id']}/files", headers=auth(u), files=[("files", ("big.json", json.dumps({**report, "strict": False}).encode()))])
+            assert (await c.get(f"/api/v1/sessions/{s['id']}/files/{up.json()['data'][0]['id']}/odata/ExportCards", headers=auth(u))).status_code == 413
     finally:
         await drop(u)
 
