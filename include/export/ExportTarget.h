@@ -33,6 +33,7 @@ struct Target {
     std::unique_ptr<Writer> (*make)(const Model&);
     bool keepsCards = false;                         // 요소 · 절점 카드를 덱의 글자로 남긴다(OpenRadioss) — Mark::mesh 인 말을 붙이지 않는다
     std::vector<Analysis> cannot = {};               // 이 대상이 풀지 못하는 해석 — 그런 덱은 모델만 옮긴다(해석 설정과 끝 시각을 빼고 그렇게 말한다)
+    bool meshOnly = false;                           // 메시만 담는 형식(Gmsh) — 재질 · 섹션 · 구속 · 하중 · 접촉은 뜻이 없다(ignored · 사용자 결정 2026-12-22)
 };
 bool modelOnly(const Target& t, const Model& m);     // 덱의 해석이 t.cannot 에 드는가
 extern const char* const kModelOnly;                 // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글)
@@ -59,6 +60,9 @@ bool elementSetFamily(Set::Kind k, Family& f);
 // 솔리드와 셸이 겹친 자리는 솔리드를 고르고 shared 를 세운다. 어느 요소의 면도 아니면 elem = -1
 struct FaceHit { int elem = -1; int face = -1; bool shared = false; };
 std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector<size_t>& setIndex);   // 세트마다 세그먼트 차례
+
+// 매뉴얼에 없는 꼴로 적힌 카드의 까닭 머리 — 뜻을 짐작해 옮기지 않고 덱이 틀렸다고 말한다(사용자 결정 2026-12-22)
+inline constexpr const char* kDeckFault = "덱 결함 — ";
 
 // 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
 std::string otherFormulation(const Section& s);
