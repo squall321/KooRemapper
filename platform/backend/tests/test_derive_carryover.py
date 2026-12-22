@@ -579,6 +579,25 @@ async def _child(db, u, parent_id, *, plan_key, state="final", project="p-x", vi
     return s
 
 
+async def test_owner_read_is_only_for_the_service_and_linked_sessions(db, monkeypatch, caplog):
+    """주인 읽기(사용자 결정 12-22 「좁게 연다」) — 서비스 계정 × 묶인 세션만 200 · 주인 자신도 · 다른 사람도 · 안 묶인 세션도 404 · 읽으면 기록이 남는다."""
+    u, other, svc_user = await _user(db), await _user(db), await _user(db)
+    try:
+        monkeypatch.setattr(settings, "auto_service_emails", svc_user.email)
+        linked = await _prior(db, u, visibility="private", linked_cad={"project_id": "p-1", "revision": None})
+        plain = await _prior(db, u, visibility="department", linked_cad=None)
+        with caplog.at_level("INFO"):
+            r = await _call(svc_user, "GET", f"/sessions/{linked.id}/owner")
+        assert r.status_code == 200 and r.json()["data"] == {"session_id": linked.id, "owner": {"email": u.email}}, r.text
+        note = [x.getMessage() for x in caplog.records if "session owner read" in x.getMessage()]
+        assert len(note) == 1 and linked.id in note[0] and svc_user.email in note[0] and u.email not in note[0], note
+        for who, sid in ((svc_user, plain.id), (svc_user, "no-such"), (u, linked.id), (other, linked.id), (other, plain.id)):
+            r = await _call(who, "GET", f"/sessions/{sid}/owner")
+            assert r.status_code == 404 and "@" not in r.text, (sid, r.text)
+    finally:
+        await _drop([u, other, svc_user])
+
+
 async def test_service_derive_needs_a_prior_linked_to_stepforge(db, monkeypatch):
     """검토 D2 — 서비스 계정의 파생은 앞 세션이 StepForge 에 묶였을 때만(아니면 404 — 묶이지 않은 남의 비공개 덱을 파생 사본으로 받던 길)."""
     u, svc_user = await _user(db), await _user(db)

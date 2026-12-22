@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import User
+from app.models import Session, User
 from app.modules.ontology import services as onto_svc
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
@@ -32,6 +33,7 @@ from app.shared.ratelimit import rate_limit
 from app.reports.datahub import DataHubError, parse_stage
 from app.shared.responses import OFFSET_MAX, fail, ok
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["sessions"])
 
 
@@ -359,6 +361,21 @@ async def session_lineage(
         return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
     except D.DeriveError as e:
         return _derive_fail(e)
+
+
+@router.get("/sessions/{session_id}/owner")
+async def session_owner(session_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """세션 주인의 이메일 — 자동 서비스 계정만, StepForge 과제에 묶인 세션(linked_cad.project_id)만. 그 밖은 까닭을
+    가르지 않고 404(사용자 결정 12-22 「좁게 연다」 — 포털이 덱을 자동 등록하기 전에 주인의 StepForge 권한을 보려고 읽는다). 목록 · 계보 · MCP 에는
+    싣지 않는다. 읽을 때마다 로그에 부른 계정과 세션 id 를 남긴다(주인 이메일은 남기지 않는다)."""
+    from app.modules.auto.services import is_service
+    from app.modules.sessions import derive as D
+    s = await db.get(Session, session_id) if is_service(user) else None
+    owner = await db.get(User, s.user_id) if s is not None and D._linked(s) else None
+    if owner is None:
+        raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
+    log.info("session owner read — by=%s session=%s", user.email, session_id)
+    return ok({"session_id": s.id, "owner": {"email": owner.email}})
 
 
 # ── 일괄 덱(DF-RL4 · 5 플랫폼 몫 — 사용자 결정 12-19 E1 · E2 · E3) ──────────────────────
