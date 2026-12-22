@@ -10,6 +10,7 @@
 #include "parser/ElementCardLayout.h"
 
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -41,5 +42,13 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
 // 그 셸 카드(`thicknessCard`)의 요소 두께 하나 — 코너 두께의 평균(삼각형 N3 == N4 는 THIC1-3). 0 · 빈 칸은 `sectionT`(*SECTION_SHELL T1 — 설명서
 // 주석 6)로 채운다. 못 읽은 칸 · 음수가 있으면 NaN, 섹션 두께가 필요한데 sectionT 가 양수가 아니면 0 — warpage · modelmeta 가 같이 쓴다
 double shellCardMeanThickness(const std::vector<std::string>& L, const GridCard& c, double sectionT);
+
+// 요소가 제 두께를 가진 셸 — EID → 두께(2026-12-22 — warpage · modelmeta · formstrain · indent · neutralaxis · stackwrap · stackdiagram · section 이 같이
+// 쓴다). THICKNESS · BETA · MCID 는 위의 코너 평균, COMPOSITE(`_LONG`)는 층 두께의 합(Vol_I 「The thickness of each shell is the summation of the
+// integration point thicknesses」 — 섹션 T1 을 덮는다). NaN = 못 읽은 칸 · 음수, 0 = 섹션 T1 이 필요한데 없다. 제 두께가 없는 셸은 싣지 않는다 —
+// 쓰는 쪽이 *SECTION_SHELL T1 을 쓴다. 옵션 셸 블록이 없는 덱은 요소 카드를 걷지 않는다
+std::map<int, double> shellElementThickness(const std::vector<std::string>& L, const Mesh& m);
+// 덱 줄을 들지 않는 op 용 — 그 덱(withIncludes 면 `readFileWithIncludes` 처럼 인클루드 닫힘을 펼친 줄)에서 읽는다
+std::map<int, double> shellElementThicknessOfDeck(const std::string& path, const Mesh& m, bool withIncludes);
 
 }  // namespace KooRemapper

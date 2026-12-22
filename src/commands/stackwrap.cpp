@@ -7,6 +7,7 @@
 #include "commands/core_ops.h"
 #include "commands/neutralaxis.h"
 #include "core/Mesh.h"
+#include "parser/GridCardWalk.h"
 #include "parser/KFileReader.h"
 #include "util/YamlComment.h"
 
@@ -135,8 +136,9 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load flat stack: " + std::string(e.what()));
         return 1;
     }
-    const NaResult na = computeNeutralAxis(mesh, c.axis);
+    const NaResult na = computeNeutralAxis(mesh, c.axis, KooRemapper::shellElementThicknessOfDeck(c.flatStack, mesh, false));
     for (const auto& s : na.skipped) console.warning("중립축 제외: " + s);
+    for (const auto& s : na.notes) console.warning("중립축 " + s);
     if (!na.ok) {
         console.error("중립축을 잴 수 없다 — 두께와 E 를 모두 읽은 파트가 0개다.");
         console.info("  적층의 모든 파트에 *MAT 와 (셸이면) *SECTION_SHELL 두께가 있어야 한다.");

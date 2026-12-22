@@ -48,7 +48,7 @@ dynain_embed: true           # 셸 초기 카드(*INITIAL_STRESS_SHELL — EPS �
 operations:
   - type: formstrain
     target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지
-    shell_thickness: 0.0     # 0 = *SECTION_SHELL에서 자동
+    shell_thickness: 0.0     # 0 = 요소 두께 · 없으면 *SECTION_SHELL에서 자동
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
 

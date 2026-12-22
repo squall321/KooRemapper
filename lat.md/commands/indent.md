@@ -56,7 +56,7 @@ operations:
     r2: 1.0                 # 표면 쪽 전이 호 반경 (> 0)
     bottom_ratio: 0.5       # 반대 면 변위 비율 (0 = 반대 면 고정, 기본 0)
     stress: true            # 굽힘 응력 계산 여부
-    shell_thickness: 1.0    # 셸 응력 두께 (0 = *SECTION_SHELL)
+    shell_thickness: 1.0    # 셸 응력 두께 (0 = 요소 두께 · 없으면 *SECTION_SHELL)
     shape:
       type: polygon         # polygon | spline (3점 이상)
       points:               # 평평한 바닥 윤곽 — 평면 좌표계의 모델 좌표
@@ -80,7 +80,7 @@ operations:
 | `r2` | 표면 쪽 전이 호 반경 (윤곽 바깥 r1~r1+r2) | — |
 | `bottom_ratio` | 반대 면 변위 비율 (눌리는 면 1 → 반대 면 bottom_ratio 로 선형) | `0.0` |
 | `stress` | 굽힘 응력 계산 여부 | `false` |
-| `shell_thickness` | 셸 응력 두께 | `0` (= `*SECTION_SHELL`) |
+| `shell_thickness` | 셸 응력 두께 | `0` (= 요소 두께 · 없으면 `*SECTION_SHELL` T1) |
 
 ### 압입 프로파일
 

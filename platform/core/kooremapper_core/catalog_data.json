@@ -2595,7 +2595,7 @@
           "required": false,
           "default": null,
           "values": null,
-          "desc": "Explicit shell element thickness in mm. Required for stress=true with shell elements. If 0 or omitted, auto-extracts from *SECTION_SHELL in K-file"
+          "desc": "Explicit shell element thickness in mm. Required for stress=true with shell elements. If 0 or omitted, each element uses its own thickness (*ELEMENT_SHELL_THICKNESS / _COMPOSITE), else *SECTION_SHELL T1 in the K-file"
         },
         {
           "path": "operations[].shape",
@@ -2818,7 +2818,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "Shell thickness override in mm (or model units). If 0 or omitted, thickness is auto-read from *SECTION_SHELL T1 field for each part. Positive value overrides all parts."
+          "desc": "Shell thickness override in mm (or model units). If 0 or omitted, each element uses its own thickness (*ELEMENT_SHELL_THICKNESS / _COMPOSITE), else the part's *SECTION_SHELL T1. Positive value overrides all parts."
         },
         {
           "path": "operations[].min_curvature",
@@ -10295,7 +10295,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "(formstrain, indent, offset) Shell thickness for 3D dihedral curvature -> strain conversion or reference. 0.0 = use no thickness correction / auto from *SECTION_SHELL."
+          "desc": "(formstrain, indent, offset) Shell thickness for 3D dihedral curvature -> strain conversion or reference. 0.0 = auto (element thickness of *ELEMENT_SHELL_THICKNESS / _COMPOSITE, else *SECTION_SHELL T1)."
         },
         {
           "path": "operations[].min_curvature",

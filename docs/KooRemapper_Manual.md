@@ -2345,7 +2345,7 @@ operations:
     r2: 1.0                 # 표면 쪽 전이 호 반경 (> 0)
     bottom_ratio: 0.5       # 반대 면 변위 비율 (0 = 반대 면 고정, 기본 0)
     stress: true            # 굽힘 응력 계산 여부
-    shell_thickness: 1.0    # 셸 응력 두께 (0 = *SECTION_SHELL)
+    shell_thickness: 1.0    # 셸 응력 두께 (0 = 요소 두께 · 없으면 *SECTION_SHELL)
     shape:
       type: polygon         # polygon | spline (3점 이상)
       points:               # 평평한 바닥 윤곽 — 평면 좌표계의 모델 좌표
@@ -2369,7 +2369,7 @@ operations:
 | `r2` | 표면 쪽 전이 호 반경 (윤곽 바깥 r1~r1+r2) | — |
 | `bottom_ratio` | 반대 면 변위 비율 (눌리는 면 1 → 반대 면 bottom_ratio 로 선형) | `0.0` |
 | `stress` | 굽힘 응력 계산 여부 | `false` |
-| `shell_thickness` | 셸 응력 두께 | `0` (= `*SECTION_SHELL`) |
+| `shell_thickness` | 셸 응력 두께 | `0` (= 요소 두께 · 없으면 `*SECTION_SHELL` T1 — 아래) |
 
 ### 압입 프로파일
 
@@ -2385,6 +2385,12 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 두께 방향으로는 눌리는 면에서 h, 반대 면에서 `bottom_ratio`·h 로 선형 보간합니다.
 
 > **주의**: 응력은 노드 변위 **전에** 계산. h''(d) 특이점은 변형률 0.05 기준 `0.05 / (thickness/2)` 로 상한 제한.
+
+> **셸 두께(2026-12-22)**: 응력에 쓰는 두께는 `shell_thickness` > 요소 두께 > `*SECTION_SHELL` T1 의 차례입니다. 요소 두께는
+> `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC 칸(코너 평균 · 0 인 칸은 섹션 T1)과 `*ELEMENT_SHELL_COMPOSITE` 의 층 두께 합이고
+> 요소마다 제 두께로 셉니다. 읽지 못하는 THIC 칸이 있거나 0 인데 섹션 T1 이 없으면 종료 코드 1 과 요소 번호입니다. 예전엔 섹션 T1 하나만 읽어, 요소 두께 2 ·
+> T1 1 인 셸의 굽힘 응력이 절반으로 나왔습니다(종료 코드 0). formstrain · neutralaxis · stackwrap · section · stackdiagram 도 같은 규칙입니다
+> (회귀 `test_shell_element_thickness.py`).
 
 ---
 
@@ -2410,7 +2416,7 @@ dynain_embed: true           # 셸 초기 카드(*INITIAL_STRESS_SHELL — EPS �
 operations:
   - type: formstrain
     target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다)
-    shell_thickness: 0.0     # 0 = *SECTION_SHELL에서 자동
+    shell_thickness: 0.0     # 0 = 요소 두께 · 없으면 *SECTION_SHELL에서 자동
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
 
@@ -2437,6 +2443,10 @@ $$\kappa = \frac{\theta}{L}$$
 $$\text{EPS} = \frac{t}{\sqrt{3} L} \theta$$
 
 > 동일 요소에 복수 이웃 곡률이 있을 경우 **최대값(max)** 적용 (합산 아님).
+
+> **두께 t(2026-12-22)**: `shell_thickness` > 요소 두께(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` · `_COMPOSITE`) > `*SECTION_SHELL` T1 의 차례이고
+> 요소마다 제 두께로 셉니다(§14 의 「셸 두께」 와 같은 규칙). 콘솔의 `t=` 는 요소 두께가 있으면 범위와 요소 수를 함께 말합니다. 읽지 못하는
+> THIC 칸은 종료 코드 1 입니다. 예전엔 섹션 T1 하나만 읽어 요소 두께 2 · T1 1 인 셸의 소성 변형률이 절반이었습니다(종료 코드 0).
 
 > **주 덱에 없는 셸 절점(2026-12-19 · 검토 D8)**: 대상 셸의 절점이 주 덱에 없으면(인클루드 안 · 정의 안 됨) `` formstrain: PID p 의 요소가
 > 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점 자리로 곡률을 셈하므로 그 파트를 다룰 수 없다 … `` 와 종료
@@ -6859,8 +6869,9 @@ B ≤ κ₀² / (2(1 - cos(α/2)))
 
 적층 단면의 중립축과 단위폭 굽힘강성 `D = ΣEᵢ(tᵢ³/12 + tᵢdᵢ²)` 을 콘솔로 보고한다(읽기 전용).
 
-- **층 = 파트.** 솔리드는 두께를 메시의 축 방향 범위에서 재고, 셸은 `*SECTION_SHELL` 에서 읽는다
-  (셸은 절점 범위가 0 이라 메시로 재면 전부 0 이 된다).
+- **층 = 파트.** 솔리드는 두께를 메시의 축 방향 범위에서 재고, 셸은 요소 두께(`*ELEMENT_SHELL_THICKNESS` · `_COMPOSITE` …)가 있으면
+  그것, 없으면 `*SECTION_SHELL` 에서 읽는다(셸은 절점 범위가 0 이라 메시로 재면 전부 0 이 된다). 한 파트 안에서 두께가 다르면 넓이로
+  잰 평균 하나로 셈하고 범위를 말한다. 예전엔 섹션 T1 만 읽었다(2026-12-22 · `stackwrap` · `stackdiagram` 의 중립축도 같은 계산).
 - 두께나 E 를 못 읽은 파트는 **제외하고 그렇게 말한다.** 0 으로 쓰지 않는다. `*MAT_VISCOELASTIC`
   은 리더가 `E = 9KG/(3K+G)` 로 변환하지만 **GI=0 이면 재질을 등록하지 않는다** — 그 파트가 이
   제외 경로로 간다.
@@ -7152,6 +7163,10 @@ E 를 읽고 24층은 두께만** 읽었다(그 밖에 감싸는 파트 2개를 
 
 **③ 셸 겹침은 정상이다.** 셸은 두께 띠를 가진 중간면이므로 솔리드와 겹치는 것이 당연하다.
 거절하는 것은 **솔리드끼리** 겹칠 때뿐이고, 셸 겹침은 따로 세어 보고한다.
+
+**④ 셸 두께는 요소 두께가 먼저다(2026-12-22).** `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` · `_COMPOSITE` 의 두께가 있으면 그것을, 없으면
+`*SECTION_SHELL` T1 을 쓴다(`neutralaxis` 와 같은 값). `section` 은 자른 요소마다 제 두께로 띠를 그리고 매니페스트의 파트 두께는
+잘린 길이로 잰 평균 · 출처 글에 범위를 적는다. 예전엔 섹션 T1 만 읽었다.
 
 중립축·기하 중심면·굽힘강성은 `neutralaxis` 와 **같은 `computeNeutralAxis()`** 를 부른다 —
 두 op 이 같은 덱에서 다른 숫자를 내면 그것은 방법 차이가 아니라 **결함**이고, 회귀가 그 둘을

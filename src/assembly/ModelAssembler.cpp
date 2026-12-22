@@ -8417,7 +8417,9 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     }
 
     double shellThk = 0.0;
+    std::map<int, double> ownT;   // 요소가 제 두께를 가진 셸(정본 `shellElementThickness`) — 섹션 T1 보다 앞선다. YAML shell_thickness 를 주면 그 값 하나
     if (isShellPart) {
+        if (op.shellThickness <= 0.0 && op.stress) ownT = shellElementThickness(rawLines_, baseMesh_);
         // Priority 1: YAML shell_thickness
         shellThk = op.shellThickness;
         // Priority 2: *SECTION_SHELL from K-file
@@ -8430,9 +8432,16 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 }
             }
         }
-        if (shellThk <= 0.0 && op.stress) {
-            errorMessage_ = "Shell thickness required for stress. Use shell_thickness in YAML or *SECTION_SHELL in K-file.";
-            return false;
+        if (op.stress && (shellThk <= 0.0 || !ownT.empty())) {   // 예전엔 요소 두께를 보지 않아 위 · 아래 면 응력이 T1 의 것이었다(2026-12-22)
+            for (const auto& [eid, el] : baseMesh_.getElements()) {
+                if (el.partId != op.targetPid || el.type != ElementType::QUAD4 || removedElementIds_.count(eid)) continue;
+                const auto own = ownT.find(eid);
+                if (own == ownT.end() ? shellThk > 0.0 : own->second > 0.0) continue;
+                errorMessage_ = "Shell thickness required for stress. Use shell_thickness in YAML or *SECTION_SHELL in K-file.";
+                if (own != ownT.end())
+                    errorMessage_ += " (셸 요소 " + std::to_string(eid) + " 의 요소 두께(THIC 칸 · COMPOSITE 층 두께)를 읽지 못했거나 0 인데 섹션 T1 이 없다)";
+                return false;
+            }
         }
     }
 
@@ -8451,12 +8460,12 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     }
 
     // 7. Compute bending stress (BEFORE deformation, like bend)
-    bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && shellThk > 0));
+    bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && (shellThk > 0 || !ownT.empty())));
     if (doStress) {
         double nMid = (nMin + nMax) * 0.5;  // neutral surface
         bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
-        // For shell: effective half-thickness for curvature capping
-        double halfThk = isShellPart ? (shellThk * 0.5) : (thickness * 0.5);
+        // For shell: effective half-thickness for curvature capping (셸은 요소마다 — 아래)
+        const double partHalfThk = isShellPart && shellThk > 0 ? (shellThk * 0.5) : (thickness * 0.5);
 
         auto getPartMaterial = [&](double& matE, double& matNu) {
             matE = 0; matNu = 0;
@@ -8534,6 +8543,11 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             double hpp = profile.getCurvature(sd);
             if (std::abs(hpp) < 1e-15) return;
 
+            // 이 셸의 두께 — 요소의 것이 앞선다
+            double thk = shellThk;
+            if (const auto own = ownT.find(eid); elemIsShell && own != ownT.end()) thk = own->second;
+            const double halfThk = elemIsShell ? thk * 0.5 : partHalfThk;
+
             // Cap curvature so max bending strain <= 5%
             double strainLimit = 0.05;
             double hppMax = strainLimit / halfThk;
@@ -8561,9 +8575,9 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             if (matE <= 0) return;
 
             if (elemIsShell) {
-                // Shell: compute top (T=+1, d=+shellThk/2) and bottom (T=-1, d=-shellThk/2)
-                double dTop = shellThk * 0.5;
-                double dBot = -shellThk * 0.5;
+                // Shell: compute top (T=+1, d=+thk/2) and bottom (T=-1, d=-thk/2)
+                double dTop = thk * 0.5;
+                double dBot = -thk * 0.5;
 
                 StrainTensor strainTop, strainBot;
                 computeStrainFromCurvature(hpp, gradient, dTop, strainTop);
@@ -8576,7 +8590,7 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 ElementResult er;
                 er.elementId = eid;
                 er.isShell = true;
-                er.shellThickness = shellThk;
+                er.shellThickness = thk;
                 er.stressTop = stressTop;
                 er.stressBottom = stressBot;
                 er.strain = strainTop;  // store top strain as representative
@@ -8715,6 +8729,35 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     int totalElements = 0;
     int processedParts = 0;
 
+    // ★요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · COMPOSITE 층 합)은 *SECTION_SHELL T1 대신 그 두께로 센다(Vol_I — 요소 값이
+    //   앞선다 · 정본 `shellElementThickness`). YAML shell_thickness 를 주면 그 값 하나다. 예전엔 T1 하나로 세어 소성 변형률이 두께 비만큼 틀렸다(2026-12-22)
+    std::map<int, double> ownT;
+    if (op.shellThickness <= 0) ownT = shellElementThickness(rawLines_, baseMesh_);
+    struct OwnRange { int n = 0, bad = 0; double lo = std::numeric_limits<double>::max(), hi = 0.0; };
+    std::map<int, OwnRange> own;   // PID → 제 두께를 가진 셸의 수와 범위
+    for (const auto& [eid, t] : ownT) {
+        const auto* el = baseMesh_.getElement(eid);
+        if (!el || el->type != ElementType::QUAD4) continue;
+        OwnRange& o = own[el->partId];
+        if (!(t > 0.0)) { o.bad = eid; continue; }
+        ++o.n;
+        o.lo = std::min(o.lo, t);
+        o.hi = std::max(o.hi, t);
+    }
+    auto ownBadRefused = [&](int pid) {
+        const auto o = own.find(pid);
+        if (o == own.end() || o->second.bad == 0) return false;
+        errorMessage_ = "formstrain: PID " + std::to_string(pid) + " 의 셸 요소 " + std::to_string(o->second.bad) + " 의 요소 두께(THIC 칸 · COMPOSITE 층 두께)를 "
+                        "읽지 못했거나 0 인데 *SECTION_SHELL T1 이 없다 — 소성 변형률을 셀 수 없다. YAML shell_thickness 로 주거나 카드를 고쳐라";
+        return true;
+    };
+    auto tNote = [&](int pid, double secT) {
+        const auto o = own.find(pid);
+        if (o == own.end()) return std::to_string(secT);
+        return std::to_string(o->second.lo) + (o->second.hi > o->second.lo ? " ~ " + std::to_string(o->second.hi) : std::string()) + " (요소 두께 " +
+               std::to_string(o->second.n) + " 개" + (secT > 0 ? " · 나머지는 섹션 T1 " + std::to_string(secT) : std::string()) + ")";
+    };
+
     if (op.targetPid > 0) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
@@ -8744,7 +8787,8 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 thickness = secIt->second.thickness;
             }
         }
-        if (thickness <= 0) {
+        if (ownBadRefused(op.targetPid)) return false;
+        if (thickness <= 0 && !own.count(op.targetPid)) {
             infoMessages.push_back("  FormStrain: PID " + std::to_string(op.targetPid) +
                 " has no shell thickness - skipped");
             return true;
@@ -8754,7 +8798,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         //   「Unhandled error: map::at」)
         if (targetNodesOutsideMainRefused("formstrain", {op.targetPid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;
         ShellCurvature curvCalc;
-        auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature);
+        auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature, ownT);
 
         if (curvCalc.getNormalWarnings() > 0) {
             infoMessages.push_back("  FormStrain: WARNING - " +
@@ -8768,7 +8812,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             er.elementId = cr.elementId;
             er.isValid = true;
             er.isShell = true;
-            er.shellThickness = thickness;
+            er.shellThickness = cr.thickness;
             er.epsTop = cr.plasticStrain;
             er.epsBottom = cr.plasticStrain;
             // stress = 0 (springback relaxed state)
@@ -8779,7 +8823,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         if (!results.empty()) processedParts++;
 
         infoMessages.push_back("  FormStrain PID " + std::to_string(op.targetPid) +
-            ": t=" + std::to_string(thickness) + " SIGY=" + std::to_string(sigy) +
+            ": t=" + tNote(op.targetPid, thickness) + " SIGY=" + std::to_string(sigy) +
             " E=" + std::to_string(E) +
             " → " + std::to_string(results.size()) + " elements with EPS");
 
@@ -8788,25 +8832,26 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             // Check: shell section exists?
             auto secIt = baseMesh_.shellSections.find(part.sectionId);
-            if (secIt == baseMesh_.shellSections.end()) continue;
+            if (secIt == baseMesh_.shellSections.end() && !own.count(pid)) continue;
 
             double thickness = op.shellThickness;
-            if (thickness <= 0) {
+            if (thickness <= 0 && secIt != baseMesh_.shellSections.end()) {
                 thickness = secIt->second.thickness;
             }
-            if (thickness <= 0) continue;
+            if (thickness <= 0 && !own.count(pid)) continue;
 
             // Check: material with SIGY?
             auto matIt = baseMesh_.materials.find(part.materialId);
             if (matIt == baseMesh_.materials.end()) continue;
             if (matIt->second.sigy <= 0) continue;
+            if (ownBadRefused(pid)) return false;
 
             double E = matIt->second.E;
             double sigy = matIt->second.sigy;
 
             if (targetNodesOutsideMainRefused("formstrain", {pid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;   // 검토 D8 — 위 단일 파트 갈래와 같다
             ShellCurvature curvCalc;
-            auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature);
+            auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature, ownT);
 
             if (curvCalc.getNormalWarnings() > 0) {
                 infoMessages.push_back("  FormStrain: WARNING - " +
@@ -8819,7 +8864,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 er.elementId = cr.elementId;
                 er.isValid = true;
                 er.isShell = true;
-                er.shellThickness = thickness;
+                er.shellThickness = cr.thickness;
                 er.epsTop = cr.plasticStrain;
                 er.epsBottom = cr.plasticStrain;
                 accumulatedResults_.push_back(er);
@@ -8829,7 +8874,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 processedParts++;
                 totalElements += static_cast<int>(results.size());
                 infoMessages.push_back("  FormStrain PID " + std::to_string(pid) +
-                    ": t=" + std::to_string(thickness) + " SIGY=" + std::to_string(sigy) +
+                    ": t=" + tNote(pid, thickness) + " SIGY=" + std::to_string(sigy) +
                     " → " + std::to_string(results.size()) + " elements with EPS");
             }
         }
@@ -12402,39 +12447,15 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             partShellT[p] = t;
         }
-        std::set<int> shellIds;
-        for (const auto* e : shells) shellIds.insert(e->id);
         long long badEid = 0, noSecEid = 0;
-        forEachGridCard(rawLines_, baseMesh_, [&](const GridCard& c) {
-            if (c.family != ElemFamily::SHELL || !c.thicknessCard || !pidSet.count(deckscan::fieldInt(c.f, 1))) return;
-            const int eid = deckscan::fieldInt(c.f, 0);
-            if (!shellIds.count(eid) || badEid || noSecEid) return;
-            const double t = shellCardMeanThickness(rawLines_, c, partShellT[deckscan::fieldInt(c.f, 1)]);
-            if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
-            if (t == 0.0) { noSecEid = eid; return; }
-            elemT[eid] = t;
-        });
-        // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
-        //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
-        //   values specified elsewhere」 — 섹션 T1 을 덮는다). 예전엔 섹션 T1 을 썼고 없으면 rc 1 이었다. 층 줄은 리더가 담은 덧카드 원문
+        // THIC1-4 의 평균 · COMPOSITE 는 층 두께의 합(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 `shellElementThickness`
+        const auto ownT = shellElementThickness(rawLines_, baseMesh_);
         for (const auto* e : shells) {
-            if (badEid) break;
-            const auto* v = baseMesh_.variantOf(e->id);
-            if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) continue;
-            const std::string& kw = baseMesh_.variantKeywords[static_cast<size_t>(v->kw)];
-            if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) continue;
-            const bool lng = kw.find("_LONG") != std::string::npos;
-            double sum = 0.0;
-            size_t plies = 0;
-            for (const auto& l : v->extra)
-                for (const auto& ply : compositePlies(l, v->fw, lng)) {
-                    if (!(ply.thick >= 0.0)) { badEid = e->id; break; }
-                    sum += ply.thick;
-                    ++plies;
-                }
-            if (badEid) break;
-            if (plies > 0 && sum > 0.0) elemT[e->id] = sum;
-            else elemT.erase(e->id);
+            const auto it = ownT.find(e->id);
+            if (it == ownT.end()) continue;
+            if (!(it->second >= 0.0)) { badEid = e->id; break; }          // 못 읽은 칸 · 음수
+            if (it->second == 0.0) { noSecEid = e->id; break; }
+            elemT[e->id] = it->second;
         }
         if (badEid) {
             errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸 · COMPOSITE 층 두께)를 "
