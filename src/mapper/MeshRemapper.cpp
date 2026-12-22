@@ -1,4 +1,5 @@
 #include "mapper/MeshRemapper.h"
+#include "util/SolidWinding.h"
 #include <chrono>
 #include <cmath>
 #include <algorithm>
@@ -97,6 +98,14 @@ bool MeshRemapper::performMapping(bool useParallel) {
         errorMessage_ = "Flat mesh not set";
         return false;
     }
+    // 홀수 축 출력 거울은 모든 솔리드의 절점 차례를 바꾼다 — 바꿀 수 없는 꼴이 있으면 매핑 앞에서 멈춘다(2026-12-22)
+    if (((int)flipOutX_ + (int)flipOutY_ + (int)flipOutZ_) % 2 == 1) {
+        errorMessage_ = winding::refusal(*flatMesh_);
+        if (!errorMessage_.empty()) {
+            errorMessage_ += " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
 
     reportProgress(0);
 
@@ -167,8 +176,8 @@ bool MeshRemapper::performMapping(bool useParallel) {
     flatIndex_.clear();   // 평판 색인의 마지막 사용처 — 평판 절점 포인터를 더 들고 있지 않는다
 
     // Step 5.7: Optional global mirror (--flip-x/y/z). Negates node coords
-    // and swaps HEX8 connectivity if axis flip count is odd, so the result
-    // stays right-handed in LS-DYNA HEX8 ordering. Reported Jacobian stats
+    // and swaps solid connectivity if axis flip count is odd, so the result
+    // stays right-handed in LS-DYNA node ordering. Reported Jacobian stats
     // in step6 reflect the post-flip mesh.
     if (flipOutX_ || flipOutY_ || flipOutZ_) {
         applyOutputFlip();
@@ -606,6 +615,7 @@ bool MeshRemapper::step5_CopyElements() {
     // 두께 셸 표지도 옮긴다 — 쓰기가 이 표지로 그 요소를 `*ELEMENT_SOLID` 에서 빼고 원본의 `*ELEMENT_TSHELL` 블록을 그대로 둔다
     // (2026-11-21 — 쓰기가 원본 글을 다시 읽어 셸 번호를 모으던 것을 없앴다)
     resultMesh_.thickShellIds = flatMesh_->thickShellIds;
+    resultMesh_.rewoundIds = flatMesh_->rewoundIds;   // 입력 거울이 차례를 바꾼 요소 — 산출이 절점 줄을 바꿔 쓴다
     // 옵션 변형 표지도 옮긴다 — 쓰기가 그 요소를 맨 `*ELEMENT_SOLID` 에서 빼고 원본의 변형 블록(덧카드째)을 그대로 둔다(D17 · 2026-12-04)
     resultMesh_.inheritVariants(*flatMesh_);
     // 2차 솔리드의 전체 절점 목록도 옮긴다 — 없으면 쓰기가 코너 여덟만 한 줄 꼴로 써 중간절점이 덱에서 빠졌다(ELFORM 23 맨 카드) ·
@@ -976,7 +986,7 @@ void MeshRemapper::computeAxisMapping() {
     // Orientation correction. The combined effect of axis permutation parity
     // PLUS the analyzeLayerOrientation flips can flip the mapped Jacobian sign
     // relative to the source (flat) element. Detect this by mapping one valid
-    // HEX8 element from the flat mesh and comparing Jacobian signs in flat
+    // solid element from the flat mesh and comparing Jacobian signs in flat
     // vs. bent space. If they disagree, toggle one flip to restore matching
     // orientation -- this preserves positive Jacobian for any flat mesh whose
     // own elements are right-handed (the normal case).
@@ -984,7 +994,9 @@ void MeshRemapper::computeAxisMapping() {
 }
 
 void MeshRemapper::correctOrientationBySample() {
-    // Find a representative HEX8 from the flat mesh to test orientation.
+    // Find a representative solid from the flat mesh to test orientation.
+    // 육면체가 있으면 육면체로만 잰다(예전 그대로) — 없는 덱(사면체 · 쐐기뿐)은 예전엔 표본이 없어 축이 바뀌는 매핑이 통째로 뒤집혀 나갔다
+    // (rc 0 · 음수 부피 · 2026-12-22)
     if (!flatMesh_) return;
     const auto& flatElems = flatMesh_->getElements();
 
@@ -1027,10 +1039,11 @@ void MeshRemapper::correctOrientationBySample() {
     int posVotes = 0, negVotes = 0;
     int tried = 0;
     const int maxTry = 50;
+    const bool anyHex = std::any_of(flatElems.begin(), flatElems.end(), [](const auto& p) { return p.second.type == ElementType::HEX8; });
     for (const auto& pair : flatElems) {
         if (tried >= maxTry) break;
         const Element& elem = pair.second;
-        if (elem.type != ElementType::HEX8) continue;
+        if (anyHex ? elem.type != ElementType::HEX8 : elem.type == ElementType::QUAD4) continue;
 
         std::array<Vector3D, 8> flatCorners;
         std::array<Vector3D, 8> bentCorners;
@@ -1320,7 +1333,7 @@ void MeshRemapper::reorientMappedElements() {
 
     for (auto& pair : resultElems) {
         Element& mapped = pair.second;
-        if (mapped.type != ElementType::HEX8) continue;
+        if (mapped.type == ElementType::QUAD4) continue;
 
         while (fIt != flatElems.end() && fIt->first < pair.first) ++fIt;
         if (fIt == flatElems.end() || fIt->first != pair.first) continue;
@@ -1365,12 +1378,10 @@ void MeshRemapper::reorientMappedElements() {
         }
         if (!needSwap) continue;
 
-        // Sign mismatch: swap bottom/top to restore desired orientation.
-        std::array<int, 8> orig = mapped.nodeIds;
-        mapped.nodeIds[0] = orig[4]; mapped.nodeIds[1] = orig[5];
-        mapped.nodeIds[2] = orig[6]; mapped.nodeIds[3] = orig[7];
-        mapped.nodeIds[4] = orig[0]; mapped.nodeIds[5] = orig[1];
-        mapped.nodeIds[6] = orig[2]; mapped.nodeIds[7] = orig[3];
+        // Sign mismatch: swap the node order to restore desired orientation.
+        // 바꿀 수 없는 꼴(중간절점 차례를 모르는 2차 …)은 그대로 둔다 — 음수로 남아 step6 이 센다
+        if (!winding::blocked(resultMesh_, mapped).empty()) continue;
+        winding::flip(resultMesh_, mapped);
         ++reoriented;
     }
 
@@ -1392,19 +1403,9 @@ void MeshRemapper::applyOutputFlip() {
 
     // Each axis mirror reverses the local handedness. Two mirrors compose
     // to a rotation (handedness preserved); three mirrors flip again.
-    // Compensate odd parity by swapping bottom/top face per HEX8.
+    // Compensate odd parity by swapping the node order of every solid.
     int parity = (int)flipOutX_ + (int)flipOutY_ + (int)flipOutZ_;
-    if (parity % 2 == 1) {
-        for (auto& pair : resultMesh_.elements) {
-            Element& e = pair.second;
-            if (e.type != ElementType::HEX8) continue;
-            std::array<int, 8> orig = e.nodeIds;
-            e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-            e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-            e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-            e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
-        }
-    }
+    if (parity % 2 == 1) winding::flipAll(resultMesh_);   // 못 뒤집는 꼴은 performMapping 이 앞에서 멈췄다
 }
 
 } // namespace KooRemapper

@@ -34,6 +34,7 @@
 #include "validation/MaterialCardValidator.h"
 #include "util/Validator.h"
 #include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
+#include "util/SolidWinding.h"         // replace 의 거울 — 절점 차례 바꿈
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
@@ -1562,8 +1563,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
     //     swap detail's top/bottom (or any axis) faces so the right face of
     //     the detail maps to the right face of the bent shell. Odd-parity
-    //     mirror inverts every HEX8 Jacobian, so we swap n[0..3] ↔ n[4..7]
-    //     to keep the source winding right-handed for the mapper.
+    //     mirror inverts every solid Jacobian, so winding::flipAll swaps the
+    //     node order to keep the source winding right-handed for the mapper.
     if (op.flipInputX || op.flipInputY || op.flipInputZ) {
         Vector3D fMin, fMax;
         flatMesh.calculateBoundingBox(fMin, fMax);
@@ -1578,14 +1579,10 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
         int parity = (op.flipInputX ? 1 : 0) + (op.flipInputY ? 1 : 0) + (op.flipInputZ ? 1 : 0);
         if ((parity % 2) != 0) {
-            for (auto& kv : flatMesh.elements) {
-                Element& e = kv.second;
-                if (e.type != ElementType::HEX8) continue;
-                std::array<int, 8> orig = e.nodeIds;
-                e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-                e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-                e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-                e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+            const std::string why = winding::flipAll(flatMesh);
+            if (!why.empty()) {
+                errorMessage_ = "replace: " + why + " — 출력 파일을 쓰지 않았습니다";
+                return false;
             }
         }
         std::string axes;
@@ -1593,7 +1590,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         if (op.flipInputY) axes += "Y";
         if (op.flipInputZ) axes += "Z";
         infoMessages.push_back("  Replace: pre-map mirror detail flat " + axes +
-            " (parity=" + std::to_string(parity) + ", HEX8 reordered=" +
+            " (parity=" + std::to_string(parity) + ", solids reordered=" +
             (parity % 2 ? "yes" : "no") + ")");
     }
 
@@ -1618,26 +1615,25 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     //     `map`'s --flip-{x,y,z}. Applied BEFORE the prestress branch so
     //     stress is computed in the final orientation and dynain tensor
     //     components are consistent with the emitted geometry.
+    //     기준(평판)도 함께 거울 — 변형률은 기준 틀의 성분이라, 결과만 뒤집으면 초기 응력의 전단 둘이 반대 부호로 나갔다(2026-12-22).
+    //     고리 prestress 가 기준을 뒤집는 것과 같다
     if (op.flipX || op.flipY || op.flipZ) {
-        for (auto& kv : mappedMesh.nodes) {
-            Vector3D pos = kv.second.isMapped ? kv.second.mappedPosition
-                                              : kv.second.position;
-            if (op.flipX) pos.x = -pos.x;
-            if (op.flipY) pos.y = -pos.y;
-            if (op.flipZ) pos.z = -pos.z;
-            kv.second.position = pos;
-            kv.second.setMappedPosition(pos);
-        }
         int parity = (op.flipX ? 1 : 0) + (op.flipY ? 1 : 0) + (op.flipZ ? 1 : 0);
-        if ((parity % 2) != 0) {
-            for (auto& kv : mappedMesh.elements) {
-                Element& e = kv.second;
-                if (e.type != ElementType::HEX8) continue;
-                std::array<int, 8> orig = e.nodeIds;
-                e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-                e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-                e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-                e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+        for (Mesh* m : {&mappedMesh, &flatMesh}) {
+            for (auto& kv : m->nodes) {
+                Vector3D pos = kv.second.isMapped ? kv.second.mappedPosition
+                                                  : kv.second.position;
+                if (op.flipX) pos.x = -pos.x;
+                if (op.flipY) pos.y = -pos.y;
+                if (op.flipZ) pos.z = -pos.z;
+                kv.second.position = pos;
+                kv.second.setMappedPosition(pos);
+            }
+            if ((parity % 2) == 0) continue;
+            const std::string why = winding::flipAll(*m);
+            if (!why.empty()) {
+                errorMessage_ = "replace: " + why + " — 출력 파일을 쓰지 않았습니다";
+                return false;
             }
         }
         std::string axes;
@@ -1645,7 +1641,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         if (op.flipY) axes += "Y";
         if (op.flipZ) axes += "Z";
         infoMessages.push_back("  Replace: post-map mirror result " + axes +
-            " (parity=" + std::to_string(parity) + ", HEX8 reordered=" +
+            " (parity=" + std::to_string(parity) + ", solids reordered=" +
             (parity % 2 ? "yes" : "no") + ")");
     }
 

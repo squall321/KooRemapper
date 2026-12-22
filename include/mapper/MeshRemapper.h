@@ -288,7 +288,7 @@ private:
 
     // Per-element orientation preservation: after the global flip is set,
     // some elements may still have sign mismatches if the source mesh has
-    // mixed HEX8 winding. For each such element, swap n[0..3] <-> n[4..7]
+    // mixed winding. For each such solid, swap the node order (winding::flip)
     // to restore matching sign. See reorientMappedElements() body for
     // stress-handling notes (safe for NINT=1, requires list reorder for
     // NINT>1 when stress data is attached -- currently map pipeline has
@@ -296,8 +296,8 @@ private:
     void reorientMappedElements();
 
     /**
-     * Mirror result mesh along selected global axes; swap HEX8 connectivity
-     * to preserve handedness if the parity is odd. No-op if no flip flag set.
+     * Mirror result mesh along selected global axes; swap solid connectivity
+     * (winding::flipAll) to preserve handedness if the parity is odd. No-op if no flip flag set.
      */
     void applyOutputFlip();
 
