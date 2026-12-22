@@ -39,9 +39,11 @@ static bool stab_hasShellElements(const std::vector<std::string>& lines) {
 // Like kw_patchControlField but can target card N (0=first data card)
 static int stab_patchControlFieldN(std::vector<std::string>& lines,
                                     const std::string& keyword, int cardIdx,
-                                    int fieldPos, int fieldWidth,
+                                    int stdPos, int stdWidth,
                                     const std::string& newVal) {
     bool inBlock = false, hasTitle = false, titleDone = false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int fieldPos = stdPos, fieldWidth = stdWidth;
     int dataCardSeen = 0;
     for (auto& ln : lines) {
         std::string tr = kw_trim(ln);
@@ -52,6 +54,9 @@ static int stab_patchControlFieldN(std::vector<std::string>& lines,
             hasTitle   = (up.find("_TITLE") != std::string::npos);
             titleDone  = false;
             dataCardSeen = 0;
+            const int w = kw_cardWidth(ln, deckFw);
+            fieldPos = stdPos / 10 * w;
+            fieldWidth = stdWidth / 10 * w;
             continue;
         }
         if (!inBlock || tr[0] == '$') continue;
@@ -73,7 +78,13 @@ static int stab_patchControlFieldN(std::vector<std::string>& lines,
 // 예전엔 빈 줄을 넣었는데 패치가 빈 줄을 건너뛰어 NSBCS·XPENE 가 조용히 빠지고 로그는 OK 였다
 static bool stab_ensureControlContactCard2(std::vector<std::string>& lines, const std::string& card2) {
     bool inBlock = false, hasTitle = false, titleDone = false;
-    int dataCardSeen = 0, card1Idx = -1;
+    int dataCardSeen = 0, card1Idx = -1, w = 10;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    auto insertCard2 = [&] {   // card2 는 10 칸 카드로 지었다 — LONG 블록이면 20 칸으로
+        std::vector<std::string> c{card2};
+        KooRemapper::widenGeneratedCards(c, w);
+        lines.insert(lines.begin() + card1Idx + 1, c[0]);
+    };
     for (int i = 0; i < (int)lines.size(); ++i) {
         std::string tr = kw_trim(lines[i]);
         if (tr.empty()) continue;
@@ -81,7 +92,7 @@ static bool stab_ensureControlContactCard2(std::vector<std::string>& lines, cons
             std::string up = kw_upper(tr);
             bool isCC = (up.rfind("*CONTROL_CONTACT", 0) == 0);
             if (inBlock && card1Idx >= 0 && dataCardSeen == 1) {
-                lines.insert(lines.begin() + card1Idx + 1, card2);
+                insertCard2();
                 return true;
             }
             inBlock      = isCC;
@@ -89,6 +100,7 @@ static bool stab_ensureControlContactCard2(std::vector<std::string>& lines, cons
             titleDone    = false;
             dataCardSeen = 0;
             card1Idx     = -1;
+            w            = kw_cardWidth(lines[i], deckFw);
             continue;
         }
         if (!inBlock || tr[0] == '$') continue;
@@ -98,7 +110,7 @@ static bool stab_ensureControlContactCard2(std::vector<std::string>& lines, cons
         ++dataCardSeen;
     }
     if (inBlock && card1Idx >= 0 && dataCardSeen == 1) {
-        lines.insert(lines.begin() + card1Idx + 1, card2);
+        insertCard2();
         return true;
     }
     return false;

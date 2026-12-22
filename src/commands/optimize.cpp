@@ -46,35 +46,6 @@ static bool opt_contactInvolvesPid(const ContactDef& ct,
     return checkSide(ct.ssid, ct.sstyp) || checkSide(ct.msid, ct.mstyp);
 }
 
-static int opt_patchControlField(std::vector<std::string>& lines,
-                                  const std::string& keyword,
-                                  int fieldPos, int fieldWidth,
-                                  const std::string& newVal) {
-    bool inBlock = false, hasTitle = false, titleDone = false;
-    for (auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up = kw_upper(tr);
-            inBlock = (up.rfind(keyword, 0) == 0);
-            hasTitle = (up.find("_TITLE") != std::string::npos);
-            titleDone = false;
-            continue;
-        }
-        if (!inBlock || tr[0] == '$') continue;
-        if (hasTitle && !titleDone) { titleDone = true; continue; }
-        std::string curVal;
-        if ((int)ln.size() > fieldPos) {
-            int end = std::min((int)ln.size(), fieldPos + fieldWidth);
-            curVal = kw_trim(ln.substr(fieldPos, end - fieldPos));
-        }
-        if (curVal == kw_trim(newVal)) return 1;
-        ln = kw_setField(ln, fieldPos, fieldWidth, newVal);
-        return 2;
-    }
-    return 0;
-}
-
 static bool opt_hasKeyword(const std::vector<std::string>& lines, const std::string& keyword) {
     for (const auto& ln : lines) {
         std::string tr = kw_trim(ln);
@@ -140,7 +111,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
 
     // 1. CONTROL_ACCURACY: INN=4
     {
-        int r = opt_patchControlField(lines, "*CONTROL_ACCURACY", 10, 10, "4");
+        int r = kw_patchControlField(lines, "*CONTROL_ACCURACY", 10, 10, "4");
         if (r == 0) {
             kw_insertBeforeEnd(lines,
                 "*CONTROL_ACCURACY\n"
@@ -164,10 +135,10 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             msgs.push_back("[optimize] *CONTROL_ENERGY: HGEN=2,RWEN=2,SLNTEN=2,RYLEN=2 (inserted)");
         } else {
             bool anyMod = false;
-            if (opt_patchControlField(lines, "*CONTROL_ENERGY",  0, 10, "2")==2) anyMod=true;
-            if (opt_patchControlField(lines, "*CONTROL_ENERGY", 10, 10, "2")==2) anyMod=true;
-            if (opt_patchControlField(lines, "*CONTROL_ENERGY", 20, 10, "2")==2) anyMod=true;
-            if (opt_patchControlField(lines, "*CONTROL_ENERGY", 30, 10, "2")==2) anyMod=true;
+            if (kw_patchControlField(lines, "*CONTROL_ENERGY",  0, 10, "2")==2) anyMod=true;
+            if (kw_patchControlField(lines, "*CONTROL_ENERGY", 10, 10, "2")==2) anyMod=true;
+            if (kw_patchControlField(lines, "*CONTROL_ENERGY", 20, 10, "2")==2) anyMod=true;
+            if (kw_patchControlField(lines, "*CONTROL_ENERGY", 30, 10, "2")==2) anyMod=true;
             msgs.push_back(std::string("[optimize] *CONTROL_ENERGY: HGEN=2,RWEN=2,SLNTEN=2,RYLEN=2 (") +
                            (anyMod ? "modified)" : "OK)"));
         }
@@ -187,7 +158,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC=" + kw_trim(tssfacStr) + " (inserted)");
         } else {
             std::string oldVal = opt_readControlField(lines, "*CONTROL_TIMESTEP", 10, 10);
-            int r = opt_patchControlField(lines, "*CONTROL_TIMESTEP", 10, 10, kw_trim(tssfacStr));
+            int r = kw_patchControlField(lines, "*CONTROL_TIMESTEP", 10, 10, kw_trim(tssfacStr));
             if (r == 2)
                 msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC=" + kw_trim(tssfacStr) + " (was " + oldVal + ")");
             else

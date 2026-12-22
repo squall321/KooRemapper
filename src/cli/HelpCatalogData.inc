@@ -887,7 +887,7 @@ endtime: 1.0
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper implicit imp.yaml"},
      {},
-     {"mode: static | dynamic, level 1(공격적)~6(보수적)"}},
+     {"mode: static | dynamic, level 1(공격적)~6(보수적)", "★이미 있는 *CONTROL_* · *SECTION_SHELL 카드는 그 블록의 칸 폭(LONG=Y · 키워드 끝 `+` 는 20)으로 고친다(2026-12-22 — relax · modal ·", "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)", "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"}},
     {"explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert", "KooRemapper explicit <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

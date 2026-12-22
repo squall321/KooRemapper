@@ -31,9 +31,6 @@ static bool ct_starts(const std::string& s, const char* pre) { return s.rfind(pr
 static int ct_deckWidth(const std::vector<std::string>& lines, int inheritFw) {
     return inheritFw > 0 && !KooRemapper::hasKeywordCard(lines) ? inheritFw : KooRemapper::deckFieldWidth(lines);
 }
-static int ct_cardWidth(const std::string& keywordLine, int deckFw) {
-    return KooRemapper::keywordFieldWidth(keywordLine, deckFw) >= 20 ? 20 : 10;
-}
 // 폭 접미사(`%` `+` `-`)와 꼬리글을 뗀 대문자 키워드 — 예전엔 `*SET_PART_LIST+` 의 종류가 「PART+」 로 남아 어느 접촉도 찾지 못했다.
 static std::string ct_keyword(const std::string& line) {
     return KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));
@@ -89,7 +86,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines, 
         c.startLine = i;
         c.fullKeyword = tr;
         c.index = idx++;
-        c.cw = ct_cardWidth(lines[i], deckFw);
+        c.cw = kw_cardWidth(lines[i], deckFw);
 
         // Extract type: remove "*CONTACT_" prefix, then strip _TITLE/_ID suffix
         std::string typeStr = up.substr(9);  // after "*CONTACT_"
@@ -307,7 +304,7 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inhe
         if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
         std::string up = ct_keyword(lines[i]);
         if (up.rfind("*SET_", 0) != 0) continue;
-        const int cw = ct_cardWidth(lines[i], deckFw);
+        const int cw = kw_cardWidth(lines[i], deckFw);
 
         SetDef s;
         s.startLine = i;
@@ -524,7 +521,7 @@ int ct_findMaxContactId(const std::vector<std::string>& lines, int inheritFw) {
             const std::string d = kw_trim(lines[j]);
             if (d.empty() || d[0] == '$') continue;
             if (KooRemapper::deckscan::isKeywordLine(lines[j])) break;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            auto toks = kw_tok10(lines[j], ct_cardWidth(lines[i], deckFw));
+            auto toks = kw_tok10(lines[j], kw_cardWidth(lines[i], deckFw));
             if (!toks.empty()) {
                 try { int v = std::stoi(kw_trim(toks[0])); if (v > maxId) maxId = v; }
                 catch (...) { /* CID 칸이 숫자가 아니면 건너뛴다 */ }

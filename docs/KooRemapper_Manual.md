@@ -4167,6 +4167,11 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 - `*CONTROL_TIMESTEP` → TSSFAC=0.90, DT2MS=0.0
 - `*CONTROL_TERMINATION` → endtim 갱신
 
+> **칸 폭(2026-12-22)**: 덱에 이미 있는 `*CONTROL_*` · `*SECTION_SHELL` 카드는 그 블록의 폭(맨 · I10 은 10칸, `LONG=Y` 와 키워드 끝 `+` 는
+> 20칸)으로 읽고 고칩니다(implicit · relax · modal · optimize · stabilize 공통). 예전에는 늘 10칸이라 LONG 덱에서 ENDTIM · TSSFAC ·
+> HGEN 이 다른 칸에 들어가고 ELFORM 16 자동 고침이 빠졌습니다(종료 코드 0). DR 곡선 지우기는 둘째 칸이 SIDR 인 `*DEFINE_CURVE` ·
+> `_FUNCTION` · `_SMOOTH` 만 봅니다(예전에는 `*DEFINE_CURVE_TRIM` 의 TCTYPE 1 도 지웠습니다).
+
 #### 삽입
 - `*CONTROL_IMPLICIT_GENERAL` / `_DYNAMICS` / `_SOLUTION` / `_AUTO`
 - Level 5+: `*CONTROL_IMPLICIT_STABILIZATION`
@@ -4566,6 +4571,7 @@ level: 6               # 1 ~ 12
 | 12 | 최대 보수적 설정 |
 
 각 레벨은 **이전 레벨을 포함**합니다 (누적 적용).
+이미 있는 카드는 그 블록의 칸 폭으로 고칩니다(29장 「칸 폭」).
 
 ---
 
