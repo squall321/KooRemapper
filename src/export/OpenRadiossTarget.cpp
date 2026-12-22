@@ -152,6 +152,7 @@ private:
     void sectionNotes(size_t b, Ledger& led);
     void meshLines(size_t b, Ledger& led);
     bool tet10Order(std::vector<std::string>& tok) const;
+    const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
     void quadratic(size_t b, Ledger& led);
     void freeBlanks(size_t b);
     void renameContact(size_t b);
@@ -264,6 +265,31 @@ bool shifted(const std::vector<std::pair<size_t, size_t>>& word, size_t w, bool 
     return false;
 }
 
+// *NODE 한 줄이 어느 절점인가 — 표준 칸으로 읽은 것이 리더의 절점과 같으면 same, 칸이 밀렸으면 빈칸 낱말로 읽은 것. f 는 읽은 칸(번호 · 좌표 · TC · RC)
+const Node* OrWriter::nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const {
+    const int rw = realFieldWidth(iw);
+    auto hit = [&](const std::vector<std::string>& c) -> const Node* {       // 네 칸이 모두 수(빈 칸은 0)인가 → 그 번호의 절점
+        double v = 0;
+        for (size_t k = 0; k < 4 && k < c.size(); ++k) if (!c[k].empty() && !carryover::realField(c[k], v)) return nullptr;
+        return m_.node(static_cast<int>(intOf(c, 0)));
+    };
+    auto at = [&](const Node* n, const std::vector<std::string>& c) { return n && realOf(c, 1) == n->x && realOf(c, 2) == n->y && realOf(c, 3) == n->z; };
+    std::vector<std::string> word;
+    if (l.find(',') != std::string::npos) word = cardcut::cut(l, 10).f;
+    else {
+        f.clear();
+        for (size_t p = 0, k = 0; p < l.size() && k < 6; ++k) { const size_t w = static_cast<size_t>(k >= 1 && k <= 3 ? rw : iw); f.push_back(deckscan::trim(l.substr(p, w))); p += w; }
+        for (const auto& [p, q] : wordsOf(l)) word.push_back(l.substr(p, q - p));
+    }
+    const Node *a = f.empty() ? nullptr : hit(f), *b = hit(word);
+    same = at(a, f);
+    if (l.find(',') != std::string::npos) { f = word; same = at(b, word); a = nullptr; }     // 쉼표 줄은 starter 도 낱말로 읽는다
+    else if (!same && (at(b, word) || !a)) f = word;
+    else b = a;
+    f.resize(std::max<size_t>(f.size(), 6));
+    return b;
+}
+
 // 10 절점 사면체 — starter 는 N8 · N9 · N10 을 변 2-4 · 3-4 · 1-4 의 중간절점으로 읽는다(convertelements.cxx:131-145 의 돌림 + s10coor3.F IPERM). 덱이 어느 변에
 // 놓았는지는 좌표로 정한다(이름 규칙에 기대지 않는다). 바꿨으면 참, 이미 맞거나 자리를 가를 수 없으면 거짓
 bool OrWriter::tet10Order(std::vector<std::string>& tok) const {
@@ -302,21 +328,10 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
             if (cardcut::isCommentLine(l) || cardcut::isBlank(l)) continue;
-            const bool comma = l.find(',') != std::string::npos;
             std::vector<std::string> f;
-            if (comma) f = cardcut::cut(l, 10).f;
-            else for (size_t p = 0, k = 0; p < l.size() && k < 6; ++k) { const size_t w = static_cast<size_t>(k >= 1 && k <= 3 ? rw : iw); f.push_back(deckscan::trim(l.substr(p, w))); p += w; }
-            f.resize(std::max<size_t>(f.size(), 6));
-            const auto word = wordsOf(l);
-            const Node* n = m_.node(static_cast<int>(intOf(f, 0)));
-            const bool same = n && realOf(f, 1) == n->x && realOf(f, 2) == n->y && realOf(f, 3) == n->z;
-            if (!same) {            // 칸이 밀렸다 — 번호와 구속은 빈칸 낱말로 읽는다
-                int id = 0;
-                double p[3];
-                if (!deckscan::readNodeLine(l, iw, id, p) || !(n = m_.node(id))) continue;
-                f.assign(6, std::string());
-                for (size_t k = 4; k < 6 && k < word.size(); ++k) f[k] = l.substr(word[k].first, word[k].second - word[k].first);
-            }
+            bool same = false;
+            const Node* n = nodeLine(l, iw, f, same);
+            if (!n) continue;
             if (lastNode_.count(n->id) && lastNode_[n->id] != j) { lineOf(b, j).clear(); ++twice; continue; }
             const int tc = static_cast<int>(realOf(f, 4)), rc = static_cast<int>(realOf(f, 5));
             if ((tc > 0 && tc < 8) || (rc > 0 && rc < 8)) { held_[{tc, rc}].push_back(n->id); ++held; }
@@ -385,11 +400,14 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
 void OrWriter::quadratic(size_t b, Ledger& led) {
     const std::string& kw = B(b).keyword;
     if (!starts(kw, "*ELEMENT_SHELL") && kw != "*ELEMENT_SOLID" && kw != "*ELEMENT_SOLID_H20") return;
-    if (quad_.empty()) return;
     const auto it = quad_.find(static_cast<int>(b));
-    if (it == quad_.end()) return;
-    if (it->second.size() != B(b).items || (kw != "*ELEMENT_SHELL" && kw != "*ELEMENT_SOLID" && kw != "*ELEMENT_SOLID_H20")) {
-        led.mark(static_cast<int>(b), Cls::Dropped, "2차 요소가 다른 꼴과 섞였거나 두께 · 각 줄이 붙어 있어 꼭짓점 요소로 내려 적지 못했다");
+    if (it == quad_.end() && kw != "*ELEMENT_SOLID_H20") return;
+    if (it == quad_.end() || it->second.size() != B(b).items || (kw != "*ELEMENT_SHELL" && kw != "*ELEMENT_SOLID" && kw != "*ELEMENT_SOLID_H20")) {
+        led.mark(static_cast<int>(b), Cls::Dropped, "2차 요소가 다른 꼴과 섞였거나 읽지 못한 줄이 있어 꼭짓점 요소로 내려 적지 못했다");
+        if (kw == "*ELEMENT_SOLID_H20") {      // starter 가 읽지 못하는 카드라 남기면 파일째 거절당한다
+            out_[b].keep = false;
+            out_[b].note = "$ [export_solver] left out: " + kw + " (" + std::to_string(B(b).line) + ")";
+        }
         return;
     }
     const int iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth);
@@ -859,9 +877,9 @@ std::string OrWriter::plan(Ledger& led) {
         for (size_t b = 0; b < out_.size(); ++b)
             if (B(b).keyword == "*NODE")
                 for (const size_t j : dataOf(b)) {
-                    int id = 0;
-                    double p[3];
-                    if (deckscan::readNodeLine(L()[j], keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), id, p)) lastNode_[id] = j;
+                    std::vector<std::string> f;
+                    bool same = false;
+                    if (const Node* n = nodeLine(L()[j], keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), f, same)) lastNode_[n->id] = j;
                 }
     for (uint32_t i = 0; i < m_.elems.size(); ++i)
         if (const Shape sh = m_.elems[i].shape; sh == Shape::Tri6 || sh == Shape::Quad8 || sh == Shape::Hex20) quad_[m_.elems[i].block].push_back(i);

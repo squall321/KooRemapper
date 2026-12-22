@@ -139,6 +139,11 @@ def mesh(run):
     rc, o, _ = run(wide + SOLID + PART + SEC + MAT + END)
     got = [(int(l[:8]), float(l[8:24]), float(l[24:40]), float(l[40:56])) for l in o.of("*NODE")[0]]
     check("20 칸으로 적은 절점 줄을 표준 칸으로 다시 적는다", got == [(i + 1,) + tuple(map(float, c)) for i, c in enumerate(CUBE)], got)
+    many = ["%10d%16.7e%16.7e%16.7e" % ((100 * (i + 1),) + c) for i, c in enumerate(CUBE)]
+    rc, o, _ = run(["*NODE"] + many + ["*ELEMENT_SOLID", f10(1, 1, *[100 * k for k in range(1, 9)])] + PART + SEC + MAT + END)
+    check("10 칸 번호의 절점 · 요소 줄(세 자리 번호가 칸을 넘는다)을 표준 칸으로",
+          [int(l[:8]) for l in o.of("*NODE")[0]] == [100 * k for k in range(1, 9)] and o.of("*ELEMENT_SOLID")[0] == [el(1, 1, *[100 * k for k in range(1, 9)])], o.of("*NODE")[0][:2])
+    rc, o, _ = run(wide + SOLID + PART + SEC + MAT + END)
     check("다시 적은 절점은 근사로 말한다", run.cls("*NODE") == "approx" and "표준 칸" in run.why("*NODE"), run.why("*NODE"))
     rc, o, _ = run(BASE)
     check("칸이 맞는 절점 줄은 글자 그대로 둔다", o.of("*NODE")[0] == NODES and run.cls("*NODE") == "exact")
