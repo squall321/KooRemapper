@@ -115,11 +115,11 @@ def read_inp(path):
             assert len(v) <= 16
             for x in v:
                 m.sets.setdefault(par[kw], set()).update([int(x)] if x.isdigit() else named[x])
-        elif kw == "SURFACE":
+        elif kw == "SURFACE" and par.get("TYPE") != "NODE":                  # 절점 표면은 접촉의 것이다 — test_export_loads.py 가 본다
             e, f = [x.strip() for x in l.split(",")]
             m.surf.setdefault(par["NAME"], []).append((int(e), f))
         else:
-            assert kw == "HEADING" or kw in CARDS, kw
+            assert kw in ("HEADING", "SURFACE") or kw in CARDS, kw
         i += 1
     for k, v in named.items():
         if re.match(r"P\d", k):
