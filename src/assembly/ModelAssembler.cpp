@@ -11,6 +11,7 @@
 #include "assembly/FormulaEvaluator.h"
 #include "assembly/ClosedLoop.h"
 #include "assembly/IndentProfile.h"
+#include "assembly/RefineForms.h"     // refine — 솔리드의 꼴 가르기 · 쐐기 · 피라미드 · 사면체의 자식 격자(12-22)
 #include "assembly/ShellCurvature.h"
 #include "assembly/WarpageGrid.h"
 #include "parser/KFileReader.h"
@@ -9416,6 +9417,71 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         return P(nid);
     };
 
+    // Helper: get or create face interior node with canonical dedup(1:3 사각 면 안 넷 — 표는 멤버라 PID 마다 부르거나 셸이 솔리드 면에 붙어도 나눠 쓴다 · 12-22)
+    // c0,c1,c2,c3: face corners in element's cyclic order
+    // s,t: bilinear params in element's face space (1/3 or 2/3)
+    auto getOrCreateFaceInterior = [&](int c0, int c1, int c2, int c3,
+                                        double s, double t_) -> int {
+        // Compute canonical cyclic ordering (start from min ID, go toward smaller neighbor)
+        std::array<int,4> cyclic = {c0, c1, c2, c3};
+        int minIdx = 0;
+        for (int i = 1; i < 4; ++i)
+            if (cyclic[i] < cyclic[minIdx]) minIdx = i;
+        bool forward = (cyclic[(minIdx+1)%4] < cyclic[(minIdx+3)%4]);
+        std::array<int,4> canonical;
+        for (int i = 0; i < 4; ++i)
+            canonical[i] = forward ? cyclic[(minIdx+i)%4] : cyclic[(minIdx+4-i)%4];
+
+        // Find where each element corner maps in canonical ordering
+        int elemToCan[4];
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if (canonical[j] == cyclic[i]) elemToCan[i] = j;
+
+        // Affine transform (s,t) from element face space to canonical face space
+        static const double cST[4][2] = {{0,0},{1,0},{1,1},{0,1}};
+        double cs = cST[elemToCan[0]][0], ct = cST[elemToCan[0]][1];
+        double a = cST[elemToCan[1]][0]-cs, d = cST[elemToCan[1]][1]-ct;
+        double b = cST[elemToCan[3]][0]-cs, e = cST[elemToCan[3]][1]-ct;
+        double sp = a*s + b*t_ + cs;
+        double tp = d*s + e*t_ + ct;
+
+        // Canonical sub-index from canonical (s',t')
+        int si = (sp > 0.4) ? 1 : 0;
+        int ti = (tp > 0.4) ? 1 : 0;
+        int subIdx = si + 2*ti;
+
+        // Dedup key
+        std::array<int,4> sortedF = canonical;
+        std::sort(sortedF.begin(), sortedF.end());
+        auto fKey = std::make_tuple(sortedF[0], sortedF[1], sortedF[2], sortedF[3]);
+        auto fullKey = std::make_pair(fKey, subIdx);
+        auto fit = faceInteriorNodeMap_.find(fullKey);
+        if (fit != faceInteriorNodeMap_.end()) return fit->second;
+
+        // Compute position from canonical bilinear (bit-exact for shared faces)
+        auto p0=pos(canonical[0]), p1=pos(canonical[1]),
+             p2=pos(canonical[2]), p3=pos(canonical[3]);
+        double x = (1-sp)*(1-tp)*p0.x + sp*(1-tp)*p1.x + sp*tp*p2.x + (1-sp)*tp*p3.x;
+        double y = (1-sp)*(1-tp)*p0.y + sp*(1-tp)*p1.y + sp*tp*p2.y + (1-sp)*tp*p3.y;
+        double z = (1-sp)*(1-tp)*p0.z + sp*(1-tp)*p1.z + sp*tp*p2.z + (1-sp)*tp*p3.z;
+        int newId = createNode(x, y, z, {canonical[0], canonical[1], canonical[2], canonical[3]},
+                               {(1-sp)*(1-tp), sp*(1-tp), sp*tp, (1-sp)*tp});   // 쌍선형 가중(결정 B4)
+        faceInteriorNodeMap_[fullKey] = newId;
+        return newId;
+    };
+
+    // Helper: get or create triangle centroid node(1:3 삼각 면 안 하나 — 사면체 · 쐐기 마구리 · 피라미드 옆면 · 삼각 셸이 나눠 쓴다)
+    auto getOrCreateTriCenter = [&](int n1, int n2, int n3) -> int {
+        std::array<int, 3> key = {n1, n2, n3};
+        std::sort(key.begin(), key.end());
+        if (auto it = triCenterNodeMap_.find(key); it != triCenterNodeMap_.end()) return it->second;
+        const Vector3D p1 = P(n1), p2 = P(n2), p3 = P(n3);
+        const int newId = createNode((p1.x+p2.x+p3.x)/3.0, (p1.y+p2.y+p3.y)/3.0, (p1.z+p2.z+p3.z)/3.0, {n1, n2, n3}, {1.0/3, 1.0/3, 1.0/3});
+        triCenterNodeMap_[key] = newId;
+        return newId;
+    };
+
     // Helper: add a sub-hex element
     auto addHex = [&](int pid, int n1, int n2, int n3, int n4, int n5, int n6, int n7, int n8) {
         int eid = bumpId(maxElementId_, "요소 번호");
@@ -9423,10 +9489,15 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         if (curParent) addedVariantFrom_[eid] = curParent;
     };
 
-    // Helper: add a sub-tet element (stored as degenerate hex)
-    auto addTet = [&](int pid, int n1, int n2, int n3, int n4) {
+    // Helper: add a sub-wedge · pyramid · tet — 카드의 여덟 칸은 부모의 접힘 꼴(slot — 칸마다 코너 번호) 그대로(12-22). 종류는 리더가 담는 것과 같다
+    //   (표준 꼴 사면체 TET4 · 쐐기 PENTA6 · 피라미드와 그 밖의 접힌 사면체 HEX8)
+    static const std::array<int, 8> kTetSlot = {0, 1, 2, 3, 3, 3, 3, 3};
+    auto addForm = [&](int pid, rebind::Form form, const std::vector<int>& c, const std::array<int, 8>& slot) {
         int eid = bumpId(maxElementId_, "요소 번호");
-        addedElements_.push_back({eid, pid, {n1,n2,n3,n4,n4,n4,n4,n4}, ElementType::TET4, false});
+        std::array<int, 8> nn{};
+        for (size_t k = 0; k < 8; ++k) nn[k] = c[static_cast<size_t>(slot[k])];
+        const ElementType type = form == rebind::Form::Wedge ? ElementType::PENTA6 : slot == kTetSlot ? ElementType::TET4 : ElementType::HEX8;
+        addedElements_.push_back({eid, pid, nn, type, curTshell});
         if (curParent) addedVariantFrom_[eid] = curParent;
     };
 
@@ -9438,7 +9509,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     std::array<Vector3D, 4> optP{};
     std::array<double, 4> optT{};
     auto nodeXyz = [&](int nid) -> Vector3D { return P(nid); };   // 지은 절점 · 옮긴 주 덱 절점까지(curNodePos · δ8a M7)
-    auto beginShellOpt = [&](int eid, const std::array<int, 8>& nn, bool tri) {
+    // slot — 자식을 재는 코너가 카드의 몇째 칸인가(삼각형은 앞 셋 · 두께 칸도 그 차례)
+    auto beginShellOpt = [&](int eid, const std::array<int, 8>& nn, bool tri, const std::array<int, 4>& slot = {0, 1, 2, 3}) {
         curShellOpt = 0;
         if (curParent) return;
         const ShellOptSrc* src = shellOptSourceOf(eid);
@@ -9453,11 +9525,12 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             if (auto pit = baseMesh_.parts.find(baseMesh_.elements.at(eid).partId); pit != baseMesh_.parts.end())
                 if (auto sit = baseMesh_.shellSections.find(pit->second.sectionId); sit != baseMesh_.shellSections.end()) secT = sit->second.thickness;
             for (int k = 0; k < (tri ? 3 : 4); ++k) {
-                if (tl.t[static_cast<size_t>(k)] != 0.0) optAllZero = false;
-                optT[static_cast<size_t>(k)] = tl.t[static_cast<size_t>(k)] != 0.0 ? tl.t[static_cast<size_t>(k)] : secT;
+                const double tk = tl.t[static_cast<size_t>(slot[static_cast<size_t>(k)])];
+                if (tk != 0.0) optAllZero = false;
+                optT[static_cast<size_t>(k)] = tk != 0.0 ? tk : secT;
             }
         }
-        for (int k = 0; k < (tri ? 3 : 4); ++k) optP[static_cast<size_t>(k)] = P(nn[static_cast<size_t>(k)]);
+        for (int k = 0; k < (tri ? 3 : 4); ++k) optP[static_cast<size_t>(k)] = P(nn[static_cast<size_t>(slot[static_cast<size_t>(k)])]);
     };
     // 자식 절점 하나의 두께 — 부모 안의 매개변수를 자리로 되짚어 부모 코너 두께를 보간한다
     auto thickAt = [&](int nid) -> double {
@@ -9521,35 +9594,115 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     };
 
     // Collect target elements by type
-    struct TargetElem { int eid; const Element* elem; };
-    std::vector<TargetElem> quadTargets, triTargets, hexTargets, tetTargets;
+    struct TargetElem { int eid; const Element* elem; std::array<int, 4> slot = {0, 1, 2, 3}; };   // slot — 삼각 셸의 코너 셋이 카드의 몇째 칸인가(앞 셋)
+    std::vector<TargetElem> quadTargets, triTargets, hexTargets;
+    struct FormTarget { int eid; const Element* elem; refineforms::Shape shape; };
+    std::vector<FormTarget> formTargets;   // 쐐기 · 피라미드 · 사면체(12-22 — 전엔 쐐기와 사면체 1:3 을 말 없이 건너뛰고 피라미드는 육면체로 쪼갰다)
 
     for (const auto& [eid, elem] : baseMesh_.elements) {
         if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
         if (removedElementIds_.count(eid)) continue;
 
         if (elem.type == ElementType::QUAD4) {
-            bool isTri = (elem.nodeIds[3] == elem.nodeIds[2] || elem.nodeIds[3] == 0);
+            const auto& n = elem.nodeIds;
+            bool isTri = (n[3] == n[2] || n[3] == 0);
             if (isTri)
                 triTargets.push_back({eid, &elem});
+            else if (n[3] == n[0])   // 다른 변이 접힌 삼각형(12-22 — 전엔 사각으로 쪼개 겹친 절점을 만들었다)
+                triTargets.push_back({eid, &elem});
+            else if (n[1] == n[0] || n[2] == n[1])
+                triTargets.push_back({eid, &elem, {0, n[1] == n[0] ? 2 : 1, 3, 3}});
             else
                 quadTargets.push_back({eid, &elem});
-        } else if (elem.type == ElementType::HEX8) {
-            hexTargets.push_back({eid, &elem});
-        } else if (elem.type == ElementType::TET4) {
-            if (op.ratio == 3) continue; // TET4 1:3 not supported
-            tetTargets.push_back({eid, &elem});
+        } else if (elem.type == ElementType::HEX8 || elem.type == ElementType::PENTA6 || elem.type == ElementType::TET4) {
+            auto shape = refineforms::classify(elem.nodeIds);
+            if (shape.form == rebind::Form::Hex) hexTargets.push_back({eid, &elem});
+            else formTargets.push_back({eid, &elem, std::move(shape)});
         }
     }
     {   // 대상 요소가 정의되지 않은 절점을 가리키면 rc 1(11차 검토 D2 — 예전엔 원점 좌표의 새 절점)
         std::vector<std::pair<int, std::vector<int>>> chk;
-        for (const auto* v : {&quadTargets, &triTargets, &hexTargets, &tetTargets})
+        for (const auto* v : {&quadTargets, &triTargets, &hexTargets})
             for (const auto& t : *v) chk.push_back({t.eid, std::vector<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end())});
+        for (const auto& t : formTargets) chk.push_back({t.eid, std::vector<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end())});
         if (undefinedNodesRefused("refine", chk)) return false;
+    }
+    {   // 나눌 법이 없는 꼴은 rc 1(12-22 — 전엔 육면체로 쪼개 겹친 절점을 만들었다 · rc 0)
+        std::map<std::string, size_t> why;
+        const FormTarget* first = nullptr;
+        for (const auto& t : formTargets) {
+            const rebind::Form f = t.shape.form;
+            const bool tshell = baseMesh_.thickShellIds.count(t.eid) > 0;
+            const auto* v = baseMesh_.variantOf(t.eid);
+            std::string w;
+            if (f == rebind::Form::Unknown)
+                w = "고유 절점 " + std::to_string(std::set<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end()).size()) +
+                    " 개로 접힌 육면체(육면체 · 쐐기 · 피라미드 · 사면체가 아니다)";
+            else if (tshell && f != rebind::Form::Wedge)
+                w = "*ELEMENT_TSHELL 의 사면체 · 피라미드 꼴(매뉴얼에 없는 꼴)";
+            else if (v && f == rebind::Form::Pyramid && parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion)
+                w = "변환 옵션을 단 피라미드(사면체 자식이 섞이는데 2차 육면체와 2차 사면체는 한 섹션에 담지 못한다)";
+            if (w.empty()) continue;
+            ++why[w];
+            if (!first) first = &t;
+        }
+        if (first) {
+            std::string list;
+            for (const auto& [w, n] : why) list += (list.empty() ? "" : " · ") + w + " " + std::to_string(n) + "개";
+            errorMessage_ = "refine: 대상에 나눌 법이 없는 꼴의 요소가 있다(" + list + " — 첫 요소 " + std::to_string(first->eid) + " · PID " +
+                            std::to_string(first->elem->partId) + "). target_pid(s) 로 그 파트를 빼고 돌린다 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
     }
 
     int totalRefined = 0;
     size_t nodesBefore = addedNodes_.size();
+
+    // --- 쐐기 · 피라미드 · 사면체 1:2 · 1:3 — 격자(refineforms::pattern)의 점마다 선 자리(코너 · 모서리 · 삼각 면 · 사각 면 · 몸 안)로 절점을 얻는다.
+    //   면 위의 점은 그 면의 꼭짓점만으로 정해져 이웃 육면체 · 셸과 같은 절점이다 ---
+    std::map<rebind::Form, std::pair<size_t, std::map<rebind::Form, size_t>>> formCount;   // 부모 꼴 → 수 · 자식 꼴마다 수
+    std::map<rebind::Form, refineforms::Pattern> patterns;
+    auto splitForms = [&]() {
+        for (const auto& t : formTargets) {
+            const std::vector<int>& c = t.shape.corner;
+            auto pit = patterns.find(t.shape.form);
+            if (pit == patterns.end()) pit = patterns.emplace(t.shape.form, refineforms::pattern(t.shape.form, op.ratio)).first;
+            const refineforms::Pattern& pat = pit->second;
+            removedElementIds_.insert(t.eid);
+            curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
+            curTshell = baseMesh_.thickShellIds.count(t.eid) > 0;
+            std::vector<int> id;
+            for (const auto& pt : pat.points) {
+                auto n = [&](size_t k) { return c[static_cast<size_t>(pt[k].first)]; };
+                if (pt.size() == 1) id.push_back(n(0));
+                else if (pt.size() == 2) id.push_back(op.ratio == 2 ? getOrCreateMidNode(n(0), n(1)) : getOrCreateThirdNode(n(0), n(1), pt[1].second < 0.5 ? 0 : 1));
+                else if (pt.size() == 3) id.push_back(getOrCreateTriCenter(n(0), n(1), n(2)));
+                else if (pt.size() == 4) id.push_back(op.ratio == 2 ? getOrCreateFaceCenter(n(0), n(1), n(2), n(3))
+                                                      : getOrCreateFaceInterior(n(0), n(1), n(2), n(3), pt[1].second + pt[2].second, pt[2].second + pt[3].second));
+                else {   // 몸 안 — 이 요소만의 절점
+                    Vector3D x(0, 0, 0);
+                    std::vector<int> par;
+                    std::vector<double> w;
+                    for (size_t k = 0; k < pt.size(); ++k) {
+                        const Vector3D q = P(n(k));
+                        x = Vector3D(x.x + pt[k].second * q.x, x.y + pt[k].second * q.y, x.z + pt[k].second * q.z);
+                        par.push_back(n(k));
+                        w.push_back(pt[k].second);
+                    }
+                    id.push_back(createNode(x.x, x.y, x.z, par, w));
+                }
+            }
+            auto& cnt = formCount[t.shape.form];
+            ++cnt.first;
+            for (const auto& ch : pat.children) {
+                std::vector<int> cc;
+                for (int q : ch.pts) cc.push_back(id[static_cast<size_t>(q)]);
+                addForm(t.elem->partId, ch.form, cc, ch.form == t.shape.form ? t.shape.slot : kTetSlot);   // 피라미드의 사면체 자식은 표준 꼴
+                ++cnt.second[ch.form];
+            }
+            totalRefined++;
+        }
+    };
 
     // ==================== RATIO 1:2 ====================
     if (op.ratio == 2) {
@@ -9565,11 +9718,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int m12 = getOrCreateMidNode(n[1], n[2]);
             int m23 = getOrCreateMidNode(n[2], n[3]);
             int m30 = getOrCreateMidNode(n[3], n[0]);
-            // Face center (unique per element for shells - no shared faces)
-            auto p0 = pos(n[0]), p1 = pos(n[1]), p2 = pos(n[2]), p3 = pos(n[3]);
-            int c = createNode((p0.x+p1.x+p2.x+p3.x)*0.25,
-                               (p0.y+p1.y+p2.y+p3.y)*0.25,
-                               (p0.z+p1.z+p2.z+p3.z)*0.25, {n[0], n[1], n[2], n[3]}, {0.25, 0.25, 0.25, 0.25});
+            // 면 가운데 — 같은 네 절점의 솔리드 면(붙은 셸 · 코팅)과 나눠 쓴다(12-22 — 전엔 셸마다 따로라 그 자리에서 솔리드와 떨어졌다)
+            int c = getOrCreateFaceCenter(n[0], n[1], n[2], n[3]);
 
             addQuad(pid, n[0], m01, c, m30);
             addQuad(pid, m01, n[1], m12, c);
@@ -9580,11 +9730,12 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
 
         // --- TRIA3 1:2 → 4 tris ---
         for (const auto& t : triTargets) {
-            const auto& n = t.elem->nodeIds;
+            const auto& card = t.elem->nodeIds;
+            const std::array<int, 3> n = {card[static_cast<size_t>(t.slot[0])], card[static_cast<size_t>(t.slot[1])], card[static_cast<size_t>(t.slot[2])]};
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
-            beginShellOpt(t.eid, n, true);   // 맨 셸 덧카드를 물려줄 부모(F2)
+            beginShellOpt(t.eid, card, true, t.slot);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             int m01 = getOrCreateMidNode(n[0], n[1]);
             int m12 = getOrCreateMidNode(n[1], n[2]);
@@ -9597,32 +9748,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             totalRefined++;
         }
 
-        // --- TET4 1:2 → 8 tets (Bey method, m03-m12 diagonal) ---
-        for (const auto& t : tetTargets) {
-            const auto& n = t.elem->nodeIds;
-            int pid = t.elem->partId;
-            removedElementIds_.insert(t.eid);
-            curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
-
-            int m01 = getOrCreateMidNode(n[0], n[1]);
-            int m02 = getOrCreateMidNode(n[0], n[2]);
-            int m03 = getOrCreateMidNode(n[0], n[3]);
-            int m12 = getOrCreateMidNode(n[1], n[2]);
-            int m13 = getOrCreateMidNode(n[1], n[3]);
-            int m23 = getOrCreateMidNode(n[2], n[3]);
-
-            // 4 corner tets
-            addTet(pid, n[0], m01, m02, m03);
-            addTet(pid, m01, n[1], m12, m13);
-            addTet(pid, m02, m12, n[2], m23);
-            addTet(pid, m03, m13, m23, n[3]);
-            // 4 interior tets (octahedron split along m03-m12 diagonal)
-            addTet(pid, m01, m12, m02, m03);
-            addTet(pid, m01, m12, m03, m13);
-            addTet(pid, m12, m23, m02, m03);   // 이 둘은 예전에 차례가 거꾸로라 음의 부피였다(2026-12-22)
-            addTet(pid, m12, m23, m03, m13);
-            totalRefined++;
-        }
+        splitForms();   // TET4 → 8 · 쐐기 → 8 · 피라미드 → 6 + 사면체 4
 
         // --- HEX8 1:2 → 8 hexes ---
         for (const auto& t : hexTargets) {
@@ -9695,24 +9821,11 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int t30a = getOrCreateThirdNode(n[3], n[0], 0);
             int t30b = getOrCreateThirdNode(n[3], n[0], 1);
 
-            // 4 interior nodes via bilinear interpolation
-            auto p0=pos(n[0]), p1=pos(n[1]), p2=pos(n[2]), p3=pos(n[3]);
-            auto bilinear = [&](double s, double t_) -> Vector3D {
-                return Vector3D(
-                    (1-s)*(1-t_)*p0.x + s*(1-t_)*p1.x + s*t_*p2.x + (1-s)*t_*p3.x,
-                    (1-s)*(1-t_)*p0.y + s*(1-t_)*p1.y + s*t_*p2.y + (1-s)*t_*p3.y,
-                    (1-s)*(1-t_)*p0.z + s*(1-t_)*p1.z + s*t_*p2.z + (1-s)*t_*p3.z);
-            };
-            auto v00 = bilinear(1.0/3, 1.0/3);
-            auto v10 = bilinear(2.0/3, 1.0/3);
-            auto v01 = bilinear(1.0/3, 2.0/3);
-            auto v11 = bilinear(2.0/3, 2.0/3);
-            // 쌍선형 가중(결정 B4) — (1-s)(1-t) · s(1-t) · st · (1-s)t
-            auto bw = [](double s_, double t_) { return std::vector<double>{(1-s_)*(1-t_), s_*(1-t_), s_*t_, (1-s_)*t_}; };
-            int i00 = createNode(v00.x, v00.y, v00.z, {n[0], n[1], n[2], n[3]}, bw(1.0/3, 1.0/3));
-            int i10 = createNode(v10.x, v10.y, v10.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 1.0/3));
-            int i01 = createNode(v01.x, v01.y, v01.z, {n[0], n[1], n[2], n[3]}, bw(1.0/3, 2.0/3));
-            int i11 = createNode(v11.x, v11.y, v11.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 2.0/3));
+            // 4 interior nodes via bilinear interpolation — 같은 네 절점의 솔리드 면과 나눠 쓴다(12-22)
+            int i00 = getOrCreateFaceInterior(n[0], n[1], n[2], n[3], 1.0/3, 1.0/3);
+            int i10 = getOrCreateFaceInterior(n[0], n[1], n[2], n[3], 2.0/3, 1.0/3);
+            int i01 = getOrCreateFaceInterior(n[0], n[1], n[2], n[3], 1.0/3, 2.0/3);
+            int i11 = getOrCreateFaceInterior(n[0], n[1], n[2], n[3], 2.0/3, 2.0/3);
 
             // 9 sub-quads (3×3 grid, row-major bottom→top)
             // t30a 는 변 n3 → n0 의 1/3(n3 쪽) · t30b 는 2/3(n0 쪽) — 예전엔 둘을 바꿔 써 왼쪽 세 칸 중 하나가 꼬이고 이웃 둘의 넓이가 틀렸다(2026-12-22)
@@ -9730,11 +9843,12 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
 
         // --- TRIA3 1:3 → 9 tris ---
         for (const auto& t : triTargets) {
-            const auto& n = t.elem->nodeIds;
+            const auto& card = t.elem->nodeIds;
+            const std::array<int, 3> n = {card[static_cast<size_t>(t.slot[0])], card[static_cast<size_t>(t.slot[1])], card[static_cast<size_t>(t.slot[2])]};
             int pid = t.elem->partId;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
-            beginShellOpt(t.eid, n, true);   // 맨 셸 덧카드를 물려줄 부모(F2)
+            beginShellOpt(t.eid, card, true, t.slot);   // 맨 셸 덧카드를 물려줄 부모(F2)
 
             // Edge third-points
             int t01a = getOrCreateThirdNode(n[0], n[1], 0);
@@ -9744,11 +9858,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int t20a = getOrCreateThirdNode(n[2], n[0], 0);
             int t20b = getOrCreateThirdNode(n[2], n[0], 1);
 
-            // Centroid (unique)
-            auto p0=pos(n[0]), p1=pos(n[1]), p2=pos(n[2]);
-            int ctr = createNode((p0.x+p1.x+p2.x)/3.0,
-                                 (p0.y+p1.y+p2.y)/3.0,
-                                 (p0.z+p1.z+p2.z)/3.0, {n[0], n[1], n[2]}, {1.0/3, 1.0/3, 1.0/3});
+            // Centroid — 같은 세 절점의 솔리드 면(사면체 · 쐐기 마구리 · 피라미드 옆면)과 나눠 쓴다(12-22)
+            int ctr = getOrCreateTriCenter(n[0], n[1], n[2]);
 
             // 3 corner tris
             addTri(pid, n[0],  t01a, t20b);
@@ -9765,65 +9876,9 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             totalRefined++;
         }
 
+        splitForms();   // 사면체 → 27 · 쐐기 → 27 · 피라미드 → 19 + 사면체 16
+
         // --- HEX8 1:3 → 27 hexes ---
-        // Face interior dedup: canonical bilinear ensures consistent node sharing
-        // Key: (sorted_face_4tuple, canonical_sub_index) → nodeId
-        std::map<std::pair<std::tuple<int,int,int,int>,int>, int> faceInteriorMap;
-
-        // Helper: get or create face interior node with canonical dedup
-        // c0,c1,c2,c3: face corners in element's cyclic order
-        // s,t: bilinear params in element's face space (1/3 or 2/3)
-        auto getOrCreateFaceInterior = [&](int c0, int c1, int c2, int c3,
-                                            double s, double t_) -> int {
-            // Compute canonical cyclic ordering (start from min ID, go toward smaller neighbor)
-            std::array<int,4> cyclic = {c0, c1, c2, c3};
-            int minIdx = 0;
-            for (int i = 1; i < 4; ++i)
-                if (cyclic[i] < cyclic[minIdx]) minIdx = i;
-            bool forward = (cyclic[(minIdx+1)%4] < cyclic[(minIdx+3)%4]);
-            std::array<int,4> canonical;
-            for (int i = 0; i < 4; ++i)
-                canonical[i] = forward ? cyclic[(minIdx+i)%4] : cyclic[(minIdx+4-i)%4];
-
-            // Find where each element corner maps in canonical ordering
-            int elemToCan[4];
-            for (int i = 0; i < 4; ++i)
-                for (int j = 0; j < 4; ++j)
-                    if (canonical[j] == cyclic[i]) elemToCan[i] = j;
-
-            // Affine transform (s,t) from element face space to canonical face space
-            static const double cST[4][2] = {{0,0},{1,0},{1,1},{0,1}};
-            double cs = cST[elemToCan[0]][0], ct = cST[elemToCan[0]][1];
-            double a = cST[elemToCan[1]][0]-cs, d = cST[elemToCan[1]][1]-ct;
-            double b = cST[elemToCan[3]][0]-cs, e = cST[elemToCan[3]][1]-ct;
-            double sp = a*s + b*t_ + cs;
-            double tp = d*s + e*t_ + ct;
-
-            // Canonical sub-index from canonical (s',t')
-            int si = (sp > 0.4) ? 1 : 0;
-            int ti = (tp > 0.4) ? 1 : 0;
-            int subIdx = si + 2*ti;
-
-            // Dedup key
-            std::array<int,4> sortedF = canonical;
-            std::sort(sortedF.begin(), sortedF.end());
-            auto fKey = std::make_tuple(sortedF[0], sortedF[1], sortedF[2], sortedF[3]);
-            auto fullKey = std::make_pair(fKey, subIdx);
-            auto fit = faceInteriorMap.find(fullKey);
-            if (fit != faceInteriorMap.end()) return fit->second;
-
-            // Compute position from canonical bilinear (bit-exact for shared faces)
-            auto p0=pos(canonical[0]), p1=pos(canonical[1]),
-                 p2=pos(canonical[2]), p3=pos(canonical[3]);
-            double x = (1-sp)*(1-tp)*p0.x + sp*(1-tp)*p1.x + sp*tp*p2.x + (1-sp)*tp*p3.x;
-            double y = (1-sp)*(1-tp)*p0.y + sp*(1-tp)*p1.y + sp*tp*p2.y + (1-sp)*tp*p3.y;
-            double z = (1-sp)*(1-tp)*p0.z + sp*(1-tp)*p1.z + sp*tp*p2.z + (1-sp)*tp*p3.z;
-            int newId = createNode(x, y, z, {canonical[0], canonical[1], canonical[2], canonical[3]},
-                                   {(1-sp)*(1-tp), sp*(1-tp), sp*tp, (1-sp)*tp});   // 쌍선형 가중(결정 B4)
-            faceInteriorMap[fullKey] = newId;
-            return newId;
-        };
-
         for (const auto& t : hexTargets) {
             const auto& n = t.elem->nodeIds;
             int pid = t.elem->partId;
@@ -9936,8 +9991,6 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             }
             totalRefined++;
         }
-
-        // TET4 1:3 not supported - already filtered out above
     }
 
     if (totalRefined == 0) {
@@ -9952,6 +10005,13 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     infoMessages.push_back("  Refine 1:" + std::to_string(op.ratio) +
         ": refined " + std::to_string(totalRefined) + " elements, added " +
         std::to_string(nodesAdded) + " nodes");
+    static const std::map<rebind::Form, std::string> kFormName = {
+        {rebind::Form::Tet, "사면체"}, {rebind::Form::Pyramid, "피라미드"}, {rebind::Form::Wedge, "쐐기"}};
+    for (const auto& [form, cnt] : formCount) {
+        std::string kids;
+        for (const auto& [cf, n] : cnt.second) kids = kFormName.at(cf) + " " + std::to_string(n) + (kids.empty() ? "" : " + " + kids);
+        infoMessages.push_back("    " + kFormName.at(form) + " " + std::to_string(cnt.first) + " → " + kids);
+    }
 
     return true;
 }

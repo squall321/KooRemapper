@@ -559,6 +559,10 @@ private:
     // Refine dedup maps
     std::map<std::tuple<int,int,int,int>, int> faceCenterNodeMap_;  // sorted 4-tuple → nodeId
     std::map<std::pair<std::pair<int,int>, int>, int> edgeThirdNodeMap_;  // (sorted(nA,nB), idx) → nodeId
+    // 1:3 면 안 절점(2026-12-22) — 사각 면의 넷 · 삼각 면의 무게중심. 멤버라야 `target_pids` 가 PID 마다 부르는 사이에도 두 파트가 나눠 쓰던 면의
+    //   절점이 하나다(전엔 사각 면 표가 applyRefine 지역 변수라 그 면에 겹친 절점 넷 — 두 파트가 그 자리에서 떨어졌다)
+    std::map<std::pair<std::tuple<int,int,int,int>, int>, int> faceInteriorNodeMap_;  // (sorted 4-tuple, 정본 차례의 자리) → nodeId
+    std::map<std::array<int,3>, int> triCenterNodeMap_;  // sorted 3 → nodeId
 
     // Elform downgrade tracking
     std::set<int> downgradeElementIds_;  // Element IDs that need downgrade (quadratic→linear)
