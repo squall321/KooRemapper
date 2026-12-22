@@ -32,7 +32,7 @@
 - [x] (b) C++ `rebind` · `shared_nodes` 옵션 · 보고 칸 · 최소 야코비안 비 — K2 · 변이 · 적대적 검토(다음 바이너리 판 합친 뒤)
 - [x] (c) 파생 요약 · 거절 쪽 보기 — K5 실측 글자 수
 - [x] (d) 레시피 덱 반쪽 산출 · 연결 알아보기
-- [ ] (e) 쓰는 자리 — 새 파트(접촉 · 재질 · 섹션 · 연결) · 다시 지은 파트의 연결 — K3 — **짓지 않음**(12-21 바로잡음 — 12차 지시문이 「이 물결 밖」 이라 했는데 끝난 것으로 표시했다 · C++ 는 `added[].suggestion` 의 꼴만 본다. 다시 지은 파트의 세트 · 구속은 rebind: geometric 이 잇는다)
+- [ ] (e) 쓰는 자리 — 새 파트(접촉 · 재질 · 섹션 · 연결) · 다시 지은 파트의 연결 — K3 — 접촉은 지음(12-22 가지 `new-part-contacts-1222` — 옵션 `new_part_contacts` · 설계 `docs/02-design/features/new-part-contacts-1221.design.md`) · 재질과 섹션은 StepForge 가 조각에 물려준다 · **남은 것** 연결(점용접 · CNRB · 볼트 · 강체 묶음 — 지금은 목록만)과 접촉 밖의 카드(초기 속도 · 강체 벽 · 감쇠 — 지금은 말만). 다시 지은 파트의 세트 · 구속은 rebind: geometric 이 잇는다
 - [ ] (f) 판정 기억 표(재결속 · 연결 — P1 끝 또는 P2, 사용자 확인) — 12차 물결에 짓지 않음(남은 것) · 설계 `docs/02-design/features/carryover-judgment-memory-1221.design.md`(12-21 — 이름 확인 대기)
 - [x] 콘솔 「개정 따라가기」 패널 · Playwright 확인
 - [x] guide.json 대표 업무 「개정 따라가기」 · 도구 수 글자 셋(system_capabilities · smoke.py · tools/regress)
