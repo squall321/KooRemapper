@@ -12,6 +12,7 @@ struct ContactDef {
     int index = 0;
     std::string type;           // e.g. "AUTOMATIC_SURFACE_TO_SURFACE"
     std::string fullKeyword;    // e.g. "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TITLE"
+    int cw = 10;                // 이 블록의 칸 폭(10 · LONG 이면 20) — 카드를 읽고 고치는 쪽이 모두 이것을 쓴다
     bool hasTitle = false;
     // `_ID` 접미사도 카드 앞에 줄을 **1줄 더** 둔다(cid + 제목). 이것을 안 보면 편집이
     // Card 1 자리를 한 줄 앞으로 잡아 **SSID 칸에 값을 덮어쓴다**(재현: modify friction 0.33 이

@@ -317,7 +317,9 @@ operations:
     ratio: 2
 """}),
    cmds=[BOX_CMD, "KooRemapper refine refine.yaml"], outputs=["box_refined.k"],
-   notes=["★2차 요소는 쪼개지 않는다(2026-12-05 · G4) — 대상에 8 절점 사각 · 6 절점 삼각 셸(N5-N8 에 절점)이나 맨 2차 솔리드 카드가 있으면 rc 1",
+   notes=["★자식의 방향(2026-12-22) — 자식은 모두 부모와 같은 방향 · 크기의 합은 부모와 같다. 전엔 사각 셸 1:3 의 아홉 가운데 하나가 꼬인 나비꼴(넓이 0 ·",
+          "  이웃 둘은 1.5 배)이고 사면체 1:2 의 여덟 가운데 둘이 음의 부피였다(rc 0 — 그 판으로 쪼갠 덱은 다시 지어라)",
+          "★2차 요소는 쪼개지 않는다(2026-12-05 · G4) — 대상에 8 절점 사각 · 6 절점 삼각 셸(N5-N8 에 절점)이나 맨 2차 솔리드 카드가 있으면 rc 1",
           "  「target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다」 — 전엔 2차 셸을 코너로 쪼개 4 절점 자식이 ELFORM 23 · 24 아래(rc 0)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
           "  한 번씩 적용한다(2026-12-03 — 전엔 단독 명령이 target_pids 를 말없이 버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
@@ -1357,6 +1359,9 @@ contacts:
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",
+          "  `*KEYWORD` 가 없는 인클루드는 주 덱 폭). 고친 카드 · 선택 카드도 그 폭으로 쓴다. 전엔 늘 10 칸이라 LONG 덱의 세트 번호 · SSID 가 0 으로",
+          "  읽히고 modify · convert 가 값을 다른 칸에 rc 0 으로 썼다(2026-12-22). `_TITLE` 의 빈 제목 줄도 제목 한 줄로 센다",
           "★겹친 번호(2026-12-19 · 검토 결정 Q4) — 자리를 읽는 동작(detect · 세그먼트 create · facing)이 읽는 절점이 주 덱과 인클루드에 겹치면",
           "  rc 1 「contact: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다」 · 출력 없음(전엔 주 덱 자리로 rc 0)",
           "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
@@ -1422,7 +1427,10 @@ level: 2
 endtime: 1.0
 """}),
    cmds=[BOX_CMD, "KooRemapper implicit imp.yaml"], outputs=["box_implicit.k"],
-   notes=["mode: static | dynamic, level 1(공격적)~6(보수적)"])
+   notes=["mode: static | dynamic, level 1(공격적)~6(보수적)",
+          "★이미 있는 *CONTROL_* · *SECTION_SHELL 카드는 그 블록의 칸 폭(LONG=Y · 키워드 끝 `+` 는 20)으로 고친다(2026-12-22 — relax · modal ·",
+          "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
+          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"])
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1551,6 +1559,9 @@ gap_tol: 0.2
           "  rcforc·contact_profile 의 접촉 id 와 잇는 열쇠다(예전엔 제목이 `1ADD_to_3` 처럼 CID 와 붙어 나왔다 · 2026-10-23)",
           "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
           "  전엔 그 안쪽 면을 겉면으로 두 번 세어 area_ext · proj 가 안쪽 면만큼 컸다(tetramesh.k 8222.9 → 1775.7)(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)",
+          "★셸 질량은 요소 두께로(2026-12-22) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID 가 든 파트는 요소마다 넓이 × 코너 두께 평균(0 · 빈 칸은 섹션 T1) ×",
+          "  밀도의 합 · COMPOSITE 는 층마다 두께 × 층 MID 의 밀도 · mass_basis `area*t_elem*rho`. `thickness` 칸은 섹션 T1 그대로. 전엔 섹션 T1 하나로 세어",
+          "  말뭉치 덱에서 2.5 배까지 틀렸다(rc 0)",
           "★JSON 맨 위 `modeling_recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
           "  deck_sha256(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈 · 닫힘을 다 못 읽으면 null) · deck{from own_deck · always_null · unresolved[]} ·",
           "  parts[{pid · title · deck{secid · section · t_mm · mid · mat · contacts[id(CID · 없으면 가장 큰 CID 뒤 덱 차례) · type · side · via · set] ·",

@@ -66,16 +66,16 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
       11       1      33      34      39      38      48      49      54      53
 *PART
 Arc region (coarse)
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *PART
 Adjacent block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         2                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         2         1         1         0         0         0         0         0
 *PART
 Inner block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         3                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         3         1         1         0         0         0         0         0
 *SECTION_SOLID
 $#  secid    elform
          1         1
@@ -87,9 +87,9 @@ $# This contact definition should be preserved
 $#  ssid      msid
          2         3
 *BOUNDARY_SPC_NODE
-$#   nid       dofx      dofy      dofz     dofrx     dofry     dofrz
-         1       1         1         1         0         0         0
-         4       1         1         1         0         0         0
+$#     nid       cid      dofx      dofy      dofz     dofrx     dofry     dofrz
+         1         0         1         1         1         0         0         0
+         4         0         1         1         1         0         0         0
 *INCLUDE
 assembled_combined_result.dynain
 *END

@@ -38,4 +38,8 @@ void forEachGridCardInText(const std::string& text, const Mesh& m, const std::fu
 // 카드가 모자라면(키워드 · 덱 끝) 있는 것만 — 두께 카드가 없는 셸이면 빈 목록
 std::vector<double> shellCardThickness(const std::vector<std::string>& L, const GridCard& c);
 
+// 그 셸 카드(`thicknessCard`)의 요소 두께 하나 — 코너 두께의 평균(삼각형 N3 == N4 는 THIC1-3). 0 · 빈 칸은 `sectionT`(*SECTION_SHELL T1 — 설명서
+// 주석 6)로 채운다. 못 읽은 칸 · 음수가 있으면 NaN, 섹션 두께가 필요한데 sectionT 가 양수가 아니면 0 — warpage · modelmeta 가 같이 쓴다
+double shellCardMeanThickness(const std::vector<std::string>& L, const GridCard& c, double sectionT);
+
 }  // namespace KooRemapper

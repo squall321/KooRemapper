@@ -1334,7 +1334,9 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     scanMaxIds(lines);
     for (const auto& f : inclClosure.files) scanMaxIds(f.lines);
 
-    int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure, ct_findMaxContactId);
+    const int mainFw = KooRemapper::deckFieldWidth(lines);   // 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다
+    int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure,
+        [mainFw](const std::vector<std::string>& L) { return ct_findMaxContactId(L, mainFw); });
     std::vector<KooRemapper::newnoderefs::Source> inclSrc;
     for (const auto& f : inclClosure.files) inclSrc.push_back({&f.lines, false, "인클루드 " + f.path});
     int n = cnrb2solid_convert(lines, cfg,

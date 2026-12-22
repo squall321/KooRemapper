@@ -1,4 +1,5 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
+#include "parser/ElementCardLayout.h"   // deckFieldWidth · keywordFieldWidth — 칸 폭의 정본
 #include <cstring>
 #include "contact_helpers.h"
 #include "kw_util.h"
@@ -23,6 +24,17 @@ using namespace KooRemapper;
 
 static bool ct_has(const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; }
 static bool ct_starts(const std::string& s, const char* pre) { return s.rfind(pre, 0) == 0; }
+
+// 접촉 · 세트 카드의 칸 폭 — 10 칸 카드라 LONG(덱 `LONG=Y` · 키워드 끝 `+`)에서만 20 이고 I10 · `%` · `-` 는 10 그대로다(Vol_I 2-29 · 2-30).
+// ⚠ 예전엔 폭을 보지 않고 늘 10 칸으로 잘라, LONG 덱의 세트 번호 · 접촉의 SSID 가 0 으로 읽히고 접촉을 고치면 카드가 깨졌다(2026-12-22).
+// `inheritFw` — 제 `*KEYWORD` 가 없는 인클루드가 물려받을 주 덱 폭(0 이면 이 줄들이 정한다).
+static int ct_deckWidth(const std::vector<std::string>& lines, int inheritFw) {
+    return inheritFw > 0 && !KooRemapper::hasKeywordCard(lines) ? inheritFw : KooRemapper::deckFieldWidth(lines);
+}
+// 폭 접미사(`%` `+` `-`)와 꼬리글을 뗀 대문자 키워드 — 예전엔 `*SET_PART_LIST+` 의 종류가 「PART+」 로 남아 어느 접촉도 찾지 못했다.
+static std::string ct_keyword(const std::string& line) {
+    return KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));
+}
 
 // 형마다 Card 3 뒤에 오는 **필수 카드** — 매뉴얼 Vol_I *CONTACT 「Cards must appear in the exact order listed below」:
 //   ID → MPP 1 → (MPP 2) → Card 1 · 2 · 3 → Card 4(형마다) → THRM 1(·2…) → ORFR 1-4 → 선택 카드 A, B, …
@@ -58,13 +70,14 @@ ct_CardSpec ct_cardSpec(const std::string& typeIn) {
     return sp;
 }
 
-std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) {
+std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines, int inheritFw) {
     std::vector<ContactDef> result;
+    const int deckFw = ct_deckWidth(lines, inheritFw);
     int idx = 0;
     for (int i = 0; i < (int)lines.size(); ++i) {
         std::string tr = kw_trim(lines[i]);
         if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        std::string up = kw_upper(tr);
+        std::string up = ct_keyword(lines[i]);
         if (up.rfind("*CONTACT_", 0) != 0) continue;
         // Skip *CONTACT comment lines
         if (up.size() >= 2 && up[1] == '$') continue;
@@ -73,6 +86,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
         c.startLine = i;
         c.fullKeyword = tr;
         c.index = idx++;
+        c.cw = kw_cardWidth(lines[i], deckFw);
 
         // Extract type: remove "*CONTACT_" prefix, then strip _TITLE/_ID suffix
         std::string typeStr = up.substr(9);  // after "*CONTACT_"
@@ -142,11 +156,12 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
                 const std::string dtr = kw_trim(dl);
                 c.title = dtr;   // 되쓰기용 — 줄 전체(CID+제목)
                 if (hasId) {
-                    // 보고용으로 칸을 가른다 — CID 1~10칸 · 제목 11~80칸. 쉼표가 앞에 있으면 자유 형식이다.
+                    // 보고용으로 칸을 가른다 — CID 1~10칸 · 제목 11~80칸(LONG 은 I20 · A160). 쉼표가 앞에 있으면 자유 형식이다.
+                    const size_t cw = static_cast<size_t>(c.cw);
                     const size_t comma = dl.find(',');
-                    const bool freeForm = comma != std::string::npos && comma < 10;
-                    const std::string cidPart = freeForm ? dl.substr(0, comma) : dl.substr(0, std::min<size_t>(10, dl.size()));
-                    const std::string ttlPart = freeForm ? dl.substr(comma + 1) : (dl.size() > 10 ? dl.substr(10) : std::string());
+                    const bool freeForm = comma != std::string::npos && comma < cw;
+                    const std::string cidPart = freeForm ? dl.substr(0, comma) : dl.substr(0, std::min(cw, dl.size()));
+                    const std::string ttlPart = freeForm ? dl.substr(comma + 1) : (dl.size() > cw ? dl.substr(cw) : std::string());
                     try { c.idCid = std::stoi(kw_trim(cidPart)); } catch (...) { c.idCid = 0; }
                     c.idTitle = kw_trim(ttlPart);
                 }
@@ -171,19 +186,19 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
         };
         if (c.cardLine[0] >= 0) {
             // Card 1: SSID MSID SSTYP MSTYP SBOXID MBOXID SPR MPR
-            const auto toks = kw_tok10(lines[c.cardLine[0]]);
+            const auto toks = kw_tok10(lines[c.cardLine[0]], c.cw);
             inum(toks, 0, c.ssid);   inum(toks, 1, c.msid);   inum(toks, 2, c.sstyp);  inum(toks, 3, c.mstyp);
             inum(toks, 4, c.sboxid); inum(toks, 5, c.mboxid); inum(toks, 6, c.spr);    inum(toks, 7, c.mpr);
         }
         if (c.cardLine[1] >= 0) {
             // Card 2: FS FD DC VC VDC PENCHK BT DT
-            const auto toks = kw_tok10(lines[c.cardLine[1]]);
+            const auto toks = kw_tok10(lines[c.cardLine[1]], c.cw);
             num(toks, 0, c.fs);  num(toks, 1, c.fd);  num(toks, 2, c.dc);  num(toks, 3, c.vc);
             num(toks, 4, c.vdc); inum(toks, 5, c.penchk); num(toks, 6, c.bt); num(toks, 7, c.dt);
         }
         if (c.cardLine[2] >= 0) {
             // Card 3: SFSA SFSB SAST SBST SFSAT SFSBT FSF VSF
-            const auto toks = kw_tok10(lines[c.cardLine[2]]);
+            const auto toks = kw_tok10(lines[c.cardLine[2]], c.cw);
             num(toks, 0, c.sfsa);  num(toks, 1, c.sfsb);  num(toks, 2, c.sast); num(toks, 3, c.sbst);
             num(toks, 4, c.sfsat); num(toks, 5, c.sfsbt); num(toks, 6, c.fsf);  num(toks, 7, c.vsf);
         }
@@ -195,7 +210,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
         int nCard4 = spec.card4;
         if (spec.tiebreakAuto && q < cardIdx.size()) {
             // OPTION 에 따라 카드가 붙는다 — DAMPING 이면서 ±9 · ±11 이면 4.1a, 13 · 14 면 4.1b · 4.2b(V68155-68230)
-            const auto toks = kw_tok10(lines[cardIdx[q]]);
+            const auto toks = kw_tok10(lines[cardIdx[q]], c.cw);
             int opt = 0;
             inum(toks, 0, opt);
             if (spec.damping && (opt == 9 || opt == -9 || opt == 11 || opt == -11)) nCard4 += 1;
@@ -203,7 +218,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
         }
         for (int k = 0; k < nCard4; ++k) { const int ln = next(); if (ln < 0) break; c.card4Lines.push_back(ln); }
         if (!c.card4Lines.empty()) {
-            const auto toks = kw_tok10(lines[c.card4Lines[0]]);
+            const auto toks = kw_tok10(lines[c.card4Lines[0]], c.cw);
             if (spec.tiebreakAuto) {
                 // Card 4: OPTION NFLS SFLS PARAM ERATEN ERATES CT2CN CN
                 c.hasTiebreak = true;
@@ -216,7 +231,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
         for (int k = 0; k < spec.thrm; ++k) { const int ln = next(); if (ln < 0) break; c.thrmLines.push_back(ln); }
         if (!c.thrmLines.empty()) {
             // THRM 1: K FRAD H0 LMIN LMAX FTOSA BC_FLG ALGO
-            const auto toks = kw_tok10(lines[c.thrmLines[0]]);
+            const auto toks = kw_tok10(lines[c.thrmLines[0]], c.cw);
             c.hasThermal = true;
             num(toks, 0, c.thK);    num(toks, 1, c.thFrad);  num(toks, 2, c.thH0); num(toks, 3, c.thLmin);
             num(toks, 4, c.thLmax); num(toks, 5, c.thFtosa); inum(toks, 6, c.thBcflag); inum(toks, 7, c.thAlgo);
@@ -230,7 +245,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
                 const int ln = next();
                 c.optLines.push_back(ln);
                 const std::string& dl = lines[ln];
-                const auto toks = kw_tok10(dl);
+                const auto toks = kw_tok10(dl, c.cw);
                 c.optionalCards.push_back(dl);
                 switch (cardNum) {
                 case 0:   // Card A: SOFT SOFSCL LCIDAB MAXPAR SBOPT DEPTH BSORT FRCFRQ
@@ -282,13 +297,14 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines) 
 }
 
 // Parse all *SET_* blocks from rawLines
-std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines) {
+std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inheritFw) {
     std::vector<SetDef> result;
+    const int deckFw = ct_deckWidth(lines, inheritFw);
     for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string tr = kw_trim(lines[i]);
         if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        std::string up = kw_upper(tr);
+        std::string up = ct_keyword(lines[i]);
         if (up.rfind("*SET_", 0) != 0) continue;
+        const int cw = kw_cardWidth(lines[i], deckFw);
 
         SetDef s;
         s.startLine = i;
@@ -341,6 +357,11 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines) {
                 s.membersKnown = false;
         }
 
+        // 멤버 카드의 꼴 — `_COLLECT` 는 「같은 번호의 정의를 합친다」 는 표지일 뿐이라 앞 방언이 정한다. 예전엔 `_GENERATE_COLLECT` 의
+        // 범위쌍을 멤버 목록으로 읽었다(`1 5` 가 파트 1 과 5 — 2026-12-22)
+        std::string form = s.dialect;
+        if (const size_t p = form.rfind("COLLECT"); p != std::string::npos && p + 7 == form.size()) form.resize(p > 0 ? p - 1 : 0);
+
         // Collect data lines
         int j = i + 1;
         while (j < (int)lines.size()) {
@@ -355,15 +376,17 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines) {
 
         for (int k = i + 1; k < j; ++k) {
             std::string dtr = kw_trim(lines[k]);
-            if (dtr.empty() || dtr[0] == '$') continue;
+            if (!dtr.empty() && dtr[0] == '$') continue;
 
+            // 제목 줄은 비어 있어도 제목이다 — 빈 줄부터 건너뛰면 SID 줄이 제목으로 · 첫 멤버가 SID 로 읽힌다(2026-12-22)
             if (!titleRead) {
                 s.title = dtr;
                 titleRead = true;
                 continue;
             }
+            if (dtr.empty()) continue;
 
-            auto toks = kw_tok10(lines[k]);
+            auto toks = kw_tok10(lines[k], cw);
 
             if (!headerRead) {
                 // Header line: SID [DA1 DA2 DA3 DA4] [SOLVER]
@@ -403,7 +426,7 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines) {
                     try { seg[f] = std::stoi(toks[f]); } catch(...){}
                 }
                 if (seg[0] != 0) s.segments.push_back(seg);
-            } else if (s.dialect == "GENERATE") {
+            } else if (form == "GENERATE") {
                 // Card 2b: B1BEG B1END B2BEG B2END … — 한 줄에 **범위쌍 4개**(Vol_I `*SET`).
                 // 펼치지 않고 범위로 들고 있는 이유는 `SetDef::ranges` 주석에 있다.
                 for (size_t f = 0; f < toks.size(); f += 2) {
@@ -414,7 +437,7 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines) {
                     if (b <= 0) continue;
                     s.ranges.push_back({b, (e < b ? b : e), 1});
                 }
-            } else if (s.dialect == "GENERATE_INCREMENT") {
+            } else if (form == "GENERATE_INCREMENT") {
                 // Card 2c: BBEG BEND INCR — 한 줄에 범위 하나다.
                 int b = 0, e = 0, inc = 1;
                 try { b = std::stoi(toks[0]); } catch(...){ continue; }
@@ -459,8 +482,17 @@ void ct_resolveSetRanges(std::vector<SetDef>& sets, const KooRemapper::Mesh& mes
         const std::vector<int>* def = (s.type == "PART") ? &parts
                                     : (s.type == "NODE") ? &nodes : nullptr;
         if (!def) { s.membersKnown = false; continue; }
-        for (int id : *def)
-            if (ct_setContains(s, id)) s.ids.push_back(id);
+        // 범위마다 정렬된 정의 목록에서 구간을 찾아 표시하고, 정의 차례로 한 번에 낸다(겹친 범위도 한 번). 예전엔 ID 마다 자라는 멤버
+        // 목록을 처음부터 뒤져 제곱으로 늘었다 — 절점 30 만 개 범위에 9 초(2026-12-22)
+        std::vector<char> hit(def->size(), 0);
+        for (const auto& [beg, end, inc] : s.ranges) {
+            const auto from = std::lower_bound(def->begin(), def->end(), beg);
+            const auto to = std::upper_bound(from, def->end(), end);
+            for (auto it = from; it != to; ++it)
+                if (inc <= 1 || (*it - beg) % inc == 0) hit[it - def->begin()] = 1;
+        }
+        for (size_t k = 0; k < hit.size(); ++k)
+            if (hit[k]) s.ids.push_back((*def)[k]);
         s.rangesResolved = true;
     }
 }
@@ -474,22 +506,22 @@ int ct_findMaxSetId(const std::vector<SetDef>& sets) {
 
 // 덱에 이미 있는 `*CONTACT_*_ID` 카드의 CID 최대값. 새 접촉의 CID 를 그 위로 발행한다 —
 // 같은 CID 가 둘이면 LS-DYNA 가 키워드 단계에서 멈춘다(이 리포의 ID 규율: 발행 전에 최대값을 본다).
-int ct_findMaxContactId(const std::vector<std::string>& lines) {
+int ct_findMaxContactId(const std::vector<std::string>& lines, int inheritFw) {
     int maxId = 0;
+    const int deckFw = ct_deckWidth(lines, inheritFw);
     for (size_t i = 0; i < lines.size(); ++i) {
-        const std::string tr = kw_trim(lines[i]);
-        if (tr.size() < 9 || !KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        std::string up = kw_upper(tr);
+        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
+        const std::string up = ct_keyword(lines[i]);
         if (up.compare(0, 9, "*CONTACT_") != 0) continue;
         const bool hasId = (up.size() >= 3 && up.compare(up.size() - 3, 3, "_ID") == 0)
                            || up.find("_ID_") != std::string::npos;
         if (!hasId) continue;
-        // 첫 비주석 데이터 줄의 1~10칸이 CID 다.
+        // 첫 비주석 데이터 줄의 첫 칸(10 · LONG 20)이 CID 다.
         for (size_t j = i + 1; j < lines.size(); ++j) {
             const std::string d = kw_trim(lines[j]);
             if (d.empty() || d[0] == '$') continue;
             if (KooRemapper::deckscan::isKeywordLine(lines[j])) break;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            auto toks = kw_tok10(lines[j]);
+            auto toks = kw_tok10(lines[j], kw_cardWidth(lines[i], deckFw));
             if (!toks.empty()) {
                 try { int v = std::stoi(kw_trim(toks[0])); if (v > maxId) maxId = v; }
                 catch (...) { /* CID 칸이 숫자가 아니면 건너뛴다 */ }
@@ -1454,7 +1486,7 @@ bool ct_setCardField(std::vector<std::string>& lines, const ContactDef& c, int c
     if (card < 0 || card > 2) return false;
     const int ln = c.cardLine[card];
     if (ln < 0 || ln >= (int)lines.size()) return false;
-    lines[ln] = kw_setField(lines[ln], field * 10, 10, text);
+    lines[ln] = kw_setField(lines[ln], field * c.cw, c.cw, text);
     return true;
 }
 
@@ -1504,6 +1536,7 @@ bool ct_modifyOptionalCards(std::vector<std::string>& lines,
         std::string ln;
         while (std::getline(is, ln)) newLines.push_back(ln);
     }
+    KooRemapper::widenGeneratedCards(newLines, ct.cw);   // LONG 접촉이면 20 칸으로(다른 폭은 그대로)
     if (!newLines.empty()) lines.insert(lines.begin() + optStart, newLines.begin(), newLines.end());
     ct.endLine += (int)newLines.size() - (optEnd - optStart);
     return true;

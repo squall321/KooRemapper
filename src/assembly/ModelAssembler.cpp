@@ -9619,8 +9619,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             // 4 interior tets (octahedron split along m03-m12 diagonal)
             addTet(pid, m01, m12, m02, m03);
             addTet(pid, m01, m12, m03, m13);
-            addTet(pid, m12, m23, m03, m02);
-            addTet(pid, m12, m23, m13, m03);
+            addTet(pid, m12, m23, m02, m03);   // 이 둘은 예전에 차례가 거꾸로라 음의 부피였다(2026-12-22)
+            addTet(pid, m12, m23, m03, m13);
             totalRefined++;
         }
 
@@ -9715,13 +9715,14 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int i11 = createNode(v11.x, v11.y, v11.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 2.0/3));
 
             // 9 sub-quads (3×3 grid, row-major bottom→top)
-            addQuad(pid, n[0],  t01a, i00,  t30a);
+            // t30a 는 변 n3 → n0 의 1/3(n3 쪽) · t30b 는 2/3(n0 쪽) — 예전엔 둘을 바꿔 써 왼쪽 세 칸 중 하나가 꼬이고 이웃 둘의 넓이가 틀렸다(2026-12-22)
+            addQuad(pid, n[0],  t01a, i00,  t30b);
             addQuad(pid, t01a, t01b, i10,  i00);
             addQuad(pid, t01b, n[1],  t12a, i10);
-            addQuad(pid, t30a, i00,  i01,  t30b);
+            addQuad(pid, t30b, i00,  i01,  t30a);
             addQuad(pid, i00,  i10,  i11,  i01);
             addQuad(pid, i10,  t12a, t12b, i11);
-            addQuad(pid, t30b, i01,  t23b, n[3]);
+            addQuad(pid, t30a, i01,  t23b, n[3]);
             addQuad(pid, i01,  i11,  t23a, t23b);
             addQuad(pid, i11,  t12b, n[2],  t23a);
             totalRefined++;
@@ -12396,17 +12397,10 @@ bool ModelAssembler::calculateWarpagePrestress(
             if (c.family != ElemFamily::SHELL || !c.thicknessCard || !pidSet.count(deckscan::fieldInt(c.f, 1))) return;
             const int eid = deckscan::fieldInt(c.f, 0);
             if (!shellIds.count(eid) || badEid || noSecEid) return;
-            const double secT = partShellT[deckscan::fieldInt(c.f, 1)];
-            const std::vector<double> th = shellCardThickness(rawLines_, c);
-            const size_t corners = (deckscan::fieldInt(c.f, 4) == deckscan::fieldInt(c.f, 5)) ? 3 : 4;
-            double sum = 0.0;
-            for (size_t q = 0; q < corners; ++q) {
-                const double t = q < th.size() ? th[q] : 0.0;
-                if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
-                if (t == 0.0 && !(secT > 0.0)) { noSecEid = eid; return; }
-                sum += (t > 0.0) ? t : secT;
-            }
-            elemT[eid] = sum / static_cast<double>(corners);
+            const double t = shellCardMeanThickness(rawLines_, c, partShellT[deckscan::fieldInt(c.f, 1)]);
+            if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
+            if (t == 0.0) { noSecEid = eid; return; }
+            elemT[eid] = t;
         });
         // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
         //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
@@ -18791,40 +18785,12 @@ static std::string ca_generateContact(const std::string& contactType,
     return ss.str();
 }
 
-// Get all part PIDs and titles from rawLines
-static std::vector<std::pair<int, std::string>> ca_getPartList(
-        const std::vector<std::string>& rawLines) {
+// Get all part PIDs and titles — 리더가 읽은 파트 표(단독 contact 의 `ct_selectParts` 와 같은 출처)
+// ⚠ 예전엔 덱 줄을 따로 훑어 블록마다 첫 파트의 앞 10 칸만 PID 로 읽었다 — LONG 덱(20 칸)의 파트 · 빈 제목의 파트 · 한 블록에 쌓인
+//   둘째 파트부터가 말없이 빠져 detect 가 그 파트를 보지 않았다(rc 0 · 2026-12-22)
+static std::vector<std::pair<int, std::string>> ca_getPartList(const Mesh& mesh) {
     std::vector<std::pair<int, std::string>> parts;
-    for (int i = 0; i < (int)rawLines.size(); ++i) {
-        const auto& line = rawLines[i];
-        if (line.empty() || line[0] != '*') continue;
-        std::string up = line;
-        for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-        if (up.find("*PART") != 0) continue;
-        if (up.find("*PART_CONTACT") == 0) continue;
-        // Find title and data lines
-        std::string title;
-        int pid = 0;
-        for (int j = i + 1; j < (int)rawLines.size() && j < i + 10; ++j) {
-            const auto& dl = rawLines[j];
-            if (dl.empty()) continue;
-            if (dl[0] == '*') break;
-            if (dl[0] == '$') continue;
-            if (title.empty()) {
-                title = dl;
-                // trim
-                size_t start = title.find_first_not_of(" \t\r\n");
-                size_t end = title.find_last_not_of(" \t\r\n");
-                if (start != std::string::npos) title = title.substr(start, end - start + 1);
-                else title.clear();
-                continue;
-            }
-            // Data line: PID is first field
-            try { pid = std::stoi(dl.substr(0, 10)); } catch(...) {}
-            break;
-        }
-        if (pid > 0) parts.push_back({pid, title});
-    }
+    for (const auto& [pid, part] : mesh.getParts()) parts.push_back({pid, part.name});
     return parts;
 }
 
@@ -18861,61 +18827,14 @@ static std::vector<int> ca_filterPids(
     return result;
 }
 
-// Check if a PID pair already has a contact (lightweight rawLines scan)
-static bool ca_pairHasExistingContact(
-        const std::vector<std::string>& rawLines,
+// Check if a PID pair already has a contact — 접촉은 정본 파서(`ct_parseContacts`)가 읽은 것(칸 폭 · 쉼표 · MPP 카드를 안다). PID 로 건 면만 본다
+static bool ca_pairHasExistingContact(const std::vector<ContactDef>& contacts,
         int pidA, int pidB, const std::string& mode) {
-    bool inContact = false;
-    bool isTied = false;
-    bool hasTitle = false;
-    bool needTitle = false;
-    int cardNum = 0;
-    int ssid=0, msid=0, sstyp=0, mstyp=0;
-
-    auto checkPair = [&]() -> bool {
-        if (!inContact) return false;
-        if (mode == "tied" && !isTied) return false;
-        // SSTYP=3: direct PID match
-        if (sstyp == 3 && mstyp == 3) {
-            if ((ssid == pidA && msid == pidB) || (ssid == pidB && msid == pidA))
-                return true;
-        }
-        return false;
-    };
-
-    for (int i = 0; i < (int)rawLines.size(); ++i) {
-        const auto& line = rawLines[i];
-        if (!line.empty() && line[0] == '*') {
-            if (inContact && checkPair()) return true;
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*CONTACT_") == 0) {
-                inContact = true;
-                isTied = (up.find("TIED") != std::string::npos);
-                hasTitle = (up.find("_TITLE") != std::string::npos || up.find("_ID") != std::string::npos);
-                needTitle = hasTitle;
-                cardNum = 0;
-                ssid = msid = sstyp = mstyp = 0;
-                continue;
-            }
-            inContact = false;
-            continue;
-        }
-        if (!inContact) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        cardNum++;
-        if (cardNum == 1) {
-            auto tok = [&](int start, int len) -> int {
-                if (start >= (int)line.size()) return 0;
-                std::string s = line.substr(start, std::min(len, (int)line.size()-start));
-                try { return std::stoi(s); } catch(...) { return 0; }
-            };
-            ssid = tok(0, 10); msid = tok(10, 10);
-            sstyp = tok(20, 10); mstyp = tok(30, 10);
-        }
+    for (const auto& c : contacts) {
+        if (mode == "tied" && c.type.find("TIED") == std::string::npos) continue;
+        if (c.sstyp != 3 || c.mstyp != 3) continue;
+        if ((c.ssid == pidA && c.msid == pidB) || (c.ssid == pidB && c.msid == pidA)) return true;
     }
-    if (inContact && checkPair()) return true;
     return false;
 }
 
@@ -18969,7 +18888,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
     // 새 접촉 CID 는 덱의 기존 `_ID` CID **위로** 발행한다(단독 contact 와 같은 규율 · 앞 op 이 덧붙인 접촉도 — M16).
-    int nextContactId = std::max({ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId), addedMax(ct_findMaxContactId)}) + 1;
+    int nextContactId = std::max({ct_findMaxContactId(rawLines_), inclMax([mainFw = deckFieldWidth(rawLines_)](const std::vector<std::string>& L) { return ct_findMaxContactId(L, mainFw); }),
+                                  addedMax([](const std::vector<std::string>& L) { return ct_findMaxContactId(L); })}) + 1;
     std::vector<std::string> insertBlocks;
     int contactCount = 0;
 
@@ -19084,7 +19004,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
         } else if (act.action == "detect") {
             // --- DETECT ---
-            auto partList = ca_getPartList(rawLines_);
+            auto partList = ca_getPartList(baseMesh_);
             std::vector<int> targetPids;
 
             if (act.scope == "all") {
@@ -19148,8 +19068,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             std::vector<ContactDef> exContacts;
             std::vector<SetDef> exSets;
             ct_SegOwners segOwners;
+            if (act.subtractExisting || !act.skipExisting.empty()) exContacts = ct_parseContacts(rawLines_);
             if (act.subtractExisting) {
-                exContacts = ct_parseContacts(rawLines_);
                 exSets = ct_parseSets(rawLines_);
                 ct_resolveSetRanges(exSets, baseMesh_);
                 segOwners = ct_segmentOwners(pidFaces);
@@ -19166,7 +19086,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     // Skip existing check
                     if (!act.skipExisting.empty()) {
-                        if (ca_pairHasExistingContact(rawLines_, pidA, pidB, act.skipExisting))
+                        if (ca_pairHasExistingContact(exContacts, pidA, pidB, act.skipExisting))
                             continue;
                     }
 
@@ -22843,7 +22763,8 @@ bool ModelAssembler::applyCnrb2Solid(const Cnrb2SolidOperation& op) {
 
     ConsoleOutput console;
     // 새 tied 접촉의 CID 는 덱과 인클루드의 기존 `_ID` CID 위로(같은 스캐너)
-    int maxContactId = std::max({ct_findMaxContactId(rawLines_), inclMax(ct_findMaxContactId), addedMax(ct_findMaxContactId)});   // 앞 op 의 덧붙인 접촉도(M16)
+    int maxContactId = std::max({ct_findMaxContactId(rawLines_), inclMax([mainFw = deckFieldWidth(rawLines_)](const std::vector<std::string>& L) { return ct_findMaxContactId(L, mainFw); }),
+                                  addedMax([](const std::vector<std::string>& L) { return ct_findMaxContactId(L); })});   // 앞 op 의 덧붙인 접촉도(M16)
     // 절점 자리는 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M15)
     auto cur = [this](int nid, double& x, double& y, double& z) {
         Vector3D p;

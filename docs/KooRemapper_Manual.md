@@ -2648,6 +2648,11 @@ ratio: 2                 # 2 또는 3
 | HEX8 | 8개 서브 헥스 | 27개 서브 헥스 |
 | TET4 | 8개 서브 테트 | — |
 
+**자식의 방향**(2026-12-22) — 자식은 모두 부모와 같은 방향이고 크기의 합은 부모와 같습니다. 이 전 판은 QUAD4 1:3 이 왼쪽 변의 두 1/3 절점을 바꿔 써
+아홉 자식 가운데 하나가 제 몸이 꼬인 나비꼴(넓이 0)이고 그 위 · 아래 둘의 넓이가 1.5 배였으며(합은 같아 총 넓이로는 드러나지 않았습니다), TET4
+1:2 는 여덟 자식 가운데 둘이 음의 부피였습니다. 둘 다 종료 코드 0 이었으니 그 판으로 쪼갠 덱은 다시 지어야 합니다. 회귀
+`test_refine_child_orientation.py`.
+
 맨 두께 셸(`*ELEMENT_TSHELL` — 리더가 육면체로 담는다)은 육면체처럼 8 · 27 개로 쪼개되 자식을 `*ELEMENT_TSHELL` 에 씁니다(2026-12-04 · 6).
 자식은 부모의 국소 절점 차례를 받아 두께 방향(N1-N4 → N5-N8)이 부모와 같고 두께는 1/2 · 1/3 입니다(두께 셸을 두께 방향으로 겹쳐 쌓는
 꼴). assemble 의 `split` 도 같습니다. 이 전 판은 자식을 `*ELEMENT_SOLID` 로 써 두께 셸 파트(`*SECTION_TSHELL`)에 솔리드 요소가 섞인 덱을
@@ -3546,6 +3551,12 @@ LS-DYNA 모델의 `*CONTACT_*`, `*SET_SEGMENT`, `*SET_PART`, `*SET_NODE` 키워�
 > 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말합니다. 예전에는 `*SET_PART_ADD` 면을 말없이 건너뛰었고, 그래서 그 세트로
 > 이미 묶인 쌍에 `detect` 가 **중복 접촉**을 만들 수 있었습니다.
 
+> **칸 폭과 빈 제목 줄(2026-12-22)**: 접촉 · 세트 카드는 덱의 `*KEYWORD` 선언과 키워드 끝 접미사가 정한 폭으로 읽고 씁니다 — 맨 · `I10=Y` ·
+> `%` · `-` 는 10칸, `LONG=Y` · `+` 는 20칸이고, 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭입니다(Vol_I 2-29 · 2-30). 예전에는 늘 10칸이라
+> LONG 덱에서 세트 번호 · SSID 가 0 으로 읽혔고(`analyze` 목록 · modelmeta 의 접촉 연결 · 새로 줄 번호), `modify` · `convert` · `optimize` 는
+> 값을 다른 칸에 rc 0 으로 썼으며, assemble `detect` 는 LONG 덱의 파트를 하나도 못 봤습니다. `_TITLE` 세트의 제목 줄은 비어 있어도 제목
+> 한 줄입니다 — 예전에는 그 줄을 건너뛰어 SID 줄이 제목, 첫 멤버가 SID 가 됐습니다. `_GENERATE_COLLECT` 의 범위쌍도 범위로 읽습니다.
+
 ### 기본 YAML 구조
 
 ```yaml
@@ -4196,6 +4207,11 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 - `*CONTROL_TIMESTEP` → TSSFAC=0.90, DT2MS=0.0
 - `*CONTROL_TERMINATION` → endtim 갱신
 
+> **칸 폭(2026-12-22)**: 덱에 이미 있는 `*CONTROL_*` · `*SECTION_SHELL` 카드는 그 블록의 폭(맨 · I10 은 10칸, `LONG=Y` 와 키워드 끝 `+` 는
+> 20칸)으로 읽고 고칩니다(implicit · relax · modal · optimize · stabilize 공통). 예전에는 늘 10칸이라 LONG 덱에서 ENDTIM · TSSFAC ·
+> HGEN 이 다른 칸에 들어가고 ELFORM 16 자동 고침이 빠졌습니다(종료 코드 0). DR 곡선 지우기는 둘째 칸이 SIDR 인 `*DEFINE_CURVE` ·
+> `_FUNCTION` · `_SMOOTH` 만 봅니다(예전에는 `*DEFINE_CURVE_TRIM` 의 TCTYPE 1 도 지웠습니다).
+
 #### 삽입
 - `*CONTROL_IMPLICIT_GENERAL` / `_DYNAMICS` / `_SOLUTION` / `_AUTO`
 - Level 5+: `*CONTROL_IMPLICIT_STABILIZATION`
@@ -4595,6 +4611,7 @@ level: 6               # 1 ~ 12
 | 12 | 최대 보수적 설정 |
 
 각 레벨은 **이전 레벨을 포함**합니다 (누적 적용).
+이미 있는 카드는 그 블록의 칸 폭으로 고칩니다(29장 「칸 폭」).
 
 ---
 
@@ -6127,6 +6144,14 @@ KooRemapper modelmeta <config.yaml>
 > 절점 번호로 읽어 엉뚱한 파트쌍을 냈습니다(재현: 정답 (1,3) 대신 (2,3)).
 > `*CONTACT_…_ID` 의 제목은 CID(1~10칸)와 갈라 내고, 엣지·자기접촉·미해석 면마다 `cid`(ID 를 안 준 접촉은 null —
 > LS-DYNA 가 매기는 번호를 짐작하지 않습니다)를 싣습니다. 결과 쪽(rcforc · 리포트의 contact_profile)의 접촉 id 와 잇는 열쇠입니다.
+
+> **셸 질량과 요소 두께(2026-12-22)**: 요소가 제 두께를 가진 셸(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC1-4)이 든 파트의 `mass` 는
+> 요소마다 넓이 × 코너 두께의 평균 × 밀도의 합이고 `mass_basis` 가 `area*t_elem*rho` 입니다(삼각형은 THIC1-3 · 0 과 빈 칸은 `*SECTION_SHELL`
+> T1 — Vol_I `*ELEMENT_SHELL` 주석 6 · 한 파트에 섞인 맨 셸도 T1). `*ELEMENT_SHELL_COMPOSITE` 는 층마다 두께 × 그 층 MID 의 밀도입니다. 두께 칸을
+> 못 읽거나 두께 · 밀도를 모르면 `null` 과 까닭(`mass_reason`)입니다. `thickness` 칸은 예전처럼 섹션 T1 입니다. 맨 셸만 든 파트는 `area*t*rho`
+> 그대로입니다. 이 전 판은 요소 두께를 보지 않고 섹션 T1 하나로 세어, 말뭉치에서 질량이 2.5 배까지 틀렸습니다(StepForge 덱 · 성형 뒤 두께를 실은 덱 · 까닭 없이). 셸 질량을
+> 읽는 쪽은 업로드 메타 `meta.modelmeta.parts[].mass` 뿐이고, 이미 올린 파일의 메타는 다시 재기 전까지 옛 값입니다. 회귀
+> `test_modelmeta_shell_thickness.py`.
 
 > **인클루드 닫힘 칸 `model.include_closure`(2026-12-12 · 사용자 결정 Q4)**: JSON 의 `model` 에 정본 닫힘(`include_closure` — §47.3 의 규칙 그대로 ·
 > 한 카드에 이름 여러 장 · `␣+` 이음 · 인클루드 안 `*END` 는 그 파일만 · 1열 규칙 · 주 덱 폴더 먼저 · 경로 없는 이름만 `*INCLUDE_PATH` ·

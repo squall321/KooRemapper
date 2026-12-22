@@ -16,6 +16,7 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "parser/IncludeClosure.h"   // 인클루드 닫힘 — 정본
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
+#include "parser/GridCardWalk.h"   // 셸 요소 두께 카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
 #include "contact_helpers.h"
@@ -717,6 +718,35 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         console.warning("[modelmeta] material_db.json not found — db lookup skipped");
     }
 
+    // 요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID — 섹션 T1 보다 앞선다) — EID → 코너 두께의 평균(NaN = 못 읽음 ·
+    // 0 = 섹션 T1 이 필요한데 없다). 예전엔 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
+    auto sectionT = [&](int pid) {
+        auto p = mesh.getParts().find(pid);
+        if (p == mesh.getParts().end()) return 0.0;
+        auto s = mesh.shellSections.find(p->second.sectionId);
+        return s == mesh.shellSections.end() ? 0.0 : s->second.thickness;
+    };
+    std::map<int, double> elemT;
+    if (std::any_of(rawLines.begin(), rawLines.end(), [](const std::string& l) {   // 옵션 셸 블록이 없으면 요소 카드를 걷지 않는다
+            return !l.empty() && l[0] == '*' && KooRemapper::deckscan::keywordToken(l).rfind("*ELEMENT_SHELL_", 0) == 0; }))
+        KooRemapper::forEachGridCard(rawLines, mesh, [&](const KooRemapper::GridCard& c) {
+            if (c.family != KooRemapper::ElemFamily::SHELL) return;
+            const int eid = KooRemapper::deckscan::fieldInt(c.f, 0);
+            if (c.thicknessCard) elemT[eid] = KooRemapper::shellCardMeanThickness(rawLines, c, sectionT(KooRemapper::deckscan::fieldInt(c.f, 1)));
+            else elemT.erase(eid);   // 같은 번호는 뒤 정의가 이긴다(리더와 같다)
+        });
+    // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
+    auto shellPlies = [&](const KooRemapper::Element& e) {
+        std::vector<KooRemapper::CompositePly> out;
+        const auto* v = mesh.variantOf(e.id);
+        if (!v || v->kw < 0) return out;
+        const std::string& kw = mesh.variantKeywords[static_cast<size_t>(v->kw)];
+        if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) return out;
+        for (const auto& l : v->extra)
+            for (const auto& ply : KooRemapper::compositePlies(l, v->fw, kw.find("_LONG") != std::string::npos)) out.push_back(ply);
+        return out;
+    };
+
     // ── 파트별 메트릭 ──
     struct PartOut {
         int pid = 0;
@@ -737,7 +767,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         std::string thicknessWhy;           // 못 찾은 이유(찾았으면 빈 문자열)
         bool hasMass = false;
         double mass = 0;
-        std::string massBasis;              // "volume*rho" | "area*t*rho"
+        std::string massBasis;              // "volume*rho" | "area*t*rho" | "area*t_elem*rho"(요소가 제 두께를 가진 셸)
         std::string massWhy;                // 유도 못 한 이유
         bool hasEdge = false;
         double edgeMin = 0, edgeP50 = 0, edgeMax = 0;
@@ -916,9 +946,50 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             po.thicknessWhy = "이 파트는 " + po.elemClass + " 다 — 두께 칸이 없다";
         }
 
+        // 요소가 제 두께(· 층)를 가진 셸이 있는 파트 — Σ 넓이 × 요소 두께 × 밀도. 없으면 아래의 넓이 × 섹션 T1 × 밀도 그대로
+        bool ownT = false;
+        double ownMass = 0;
+        std::string ownWhy;
+        if (po.elemClass == "shell" && (!elemT.empty() || !mesh.variantKeywords.empty())) {
+            for (const auto* e : byPart[pid]) {
+                const std::string at = "셸 요소 " + std::to_string(e->id);
+                const std::array<int, 4> f = {e->nodeIds[0], e->nodeIds[1], e->nodeIds[2], e->nodeIds[3]};
+                MmFaceGeom fg;
+                const double area = mm_faceGeom(mesh, f, fg) ? fg.area : 0.0;
+                const auto plies = shellPlies(*e);
+                if (!plies.empty()) {
+                    ownT = true;
+                    for (const auto& ply : plies) {
+                        const auto m = mesh.getMaterials().find(ply.mid);
+                        const double rho = m == mesh.getMaterials().end() ? 0.0 : m->second.density;
+                        if (!(ply.thick >= 0.0)) ownWhy = at + " 의 층 두께를 읽지 못했다";
+                        else if (rho <= 0) ownWhy = at + " 의 층 재질 밀도를 모른다(MID " + std::to_string(ply.mid) + ")";
+                        else ownMass += area * ply.thick * rho;
+                    }
+                } else {
+                    const auto it = elemT.find(e->id);
+                    const double t = it == elemT.end() ? sectionT(pid) : it->second;
+                    ownT = ownT || it != elemT.end();
+                    if (!(t >= 0.0)) ownWhy = at + " 의 두께 칸(THIC)을 읽지 못했다";
+                    else if (t == 0.0) ownWhy = at + " 의 두께를 모른다(두께 칸이 없거나 0 인데 *SECTION_SHELL T1 이 없다)";
+                    else if (po.kf.rho <= 0) ownWhy = "재질 밀도를 모른다(MID " + std::to_string(po.mid) + ")";
+                    else ownMass += area * t * po.kf.rho;
+                }
+                if (ownT && !ownWhy.empty()) break;
+            }
+        }
+
         // 질량. **0 으로 채우지 않는다** — 유도할 수 없으면 `null` 과 **이유**를 낸다.
         // (plan2 가 그것을 명시로 금지했다. 지금 셸의 `volume: 0` 이 그 실수의 전례다.)
-        if (po.kf.rho <= 0) {
+        if (ownT) {
+            if (ownWhy.empty() && ownMass > 0) {
+                po.hasMass = true;
+                po.mass = ownMass;
+                po.massBasis = "area*t_elem*rho";
+            } else {
+                po.massWhy = ownWhy.empty() ? "셸의 넓이가 0 이다" : ownWhy;
+            }
+        } else if (po.kf.rho <= 0) {
             po.massWhy = "재질 밀도를 모른다(MID " + std::to_string(po.mid) + ")";
         } else if (po.elemClass == "solid" && po.volume > 0) {
             po.hasMass = true;
@@ -1185,10 +1256,11 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "카드 키워드 기준이 아니다\",\n"
        << "    \"n_node\": \"그 파트 요소가 참조한 **고유** 절점 수. 축퇴 요소는 같은 절점을 "
           "여러 번 쓰므로 n_elems*8 이 아니다 2차 솔리드는 중간절점까지 센다(절점 칸이 모자란 카드가 든 파트는 null)\",\n"
-       << "    \"thickness\": \"셸만. *SECTION_SHELL Card 2 의 T1. *SECTION_TSHELL 에는 두께 칸이 "
-          "**없어** TSHELL 은 null 이다\",\n"
-       << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. "
-          "solid: volume*rho, shell: area*t*rho\",\n"
+       << "    \"thickness\": \"셸만. *SECTION_SHELL Card 2 의 T1(요소가 제 두께를 가진 셸도 — 그 두께는 mass 에만 든다). "
+          "*SECTION_TSHELL 에는 두께 칸이 **없어** TSHELL 은 null 이다\",\n"
+       << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. solid: volume*rho, shell: area*t*rho(섹션 T1), "
+          "요소가 제 두께를 가진 셸 파트: area*t_elem*rho — 요소마다 *ELEMENT_SHELL_THICKNESS 의 코너 두께 평균(0 은 섹션 T1) · "
+          "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다)\",\n"
        << "    \"edge_len\": \"min/max 는 정확값, p50 은 버킷 2048개 히스토그램(오차 (max-min)/2048 "
           "이하). 축퇴 에지는 빼고 센다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "

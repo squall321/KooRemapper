@@ -110,4 +110,18 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
     return out;
 }
 
+double shellCardMeanThickness(const std::vector<std::string>& L, const GridCard& c, double sectionT) {
+    const std::vector<double> th = shellCardThickness(L, c);
+    const size_t corners = deckscan::fieldInt(c.f, 4) == deckscan::fieldInt(c.f, 5) ? 3 : 4;
+    double sum = 0.0;
+    bool needSection = false;
+    for (size_t q = 0; q < corners; ++q) {
+        const double t = q < th.size() ? th[q] : 0.0;
+        if (!(t >= 0.0)) return std::numeric_limits<double>::quiet_NaN();
+        if (t == 0.0) needSection = true;
+        sum += t > 0.0 ? t : sectionT;
+    }
+    return needSection && !(sectionT > 0.0) ? 0.0 : sum / static_cast<double>(corners);
+}
+
 }  // namespace KooRemapper
