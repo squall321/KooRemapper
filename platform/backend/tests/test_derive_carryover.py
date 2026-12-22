@@ -615,12 +615,15 @@ async def test_owner_read_is_only_for_the_service_and_linked_sessions(db, monkey
         plain = await _prior(db, u, visibility="department", linked_cad=None)
         with caplog.at_level("INFO"):
             r = await _call(svc_user, "GET", f"/sessions/{linked.id}/owner")
-        assert r.status_code == 200 and r.json()["data"] == {"session_id": linked.id, "owner": {"email": u.email}}, r.text
+        assert r.status_code == 200 and r.json()["data"] == {"session_id": linked.id, "owner": {"email": u.email}, "visibility": "private"}, r.text
         note = [x.getMessage() for x in caplog.records if "session owner read" in x.getMessage()]
         assert len(note) == 1 and linked.id in note[0] and svc_user.email in note[0] and u.email not in note[0], note
+        shown = await _prior(db, u, visibility="team", linked_cad={"project_id": "p-1", "revision": None})
+        r = await _call(svc_user, "GET", f"/sessions/{shown.id}/owner")
+        assert r.json()["data"]["visibility"] == "team", "그 세션의 지금 값"
         for who, sid in ((svc_user, plain.id), (svc_user, "no-such"), (u, linked.id), (other, linked.id), (other, plain.id)):
             r = await _call(who, "GET", f"/sessions/{sid}/owner")
-            assert r.status_code == 404 and "@" not in r.text, (sid, r.text)
+            assert r.status_code == 404 and "@" not in r.text and "visibility" not in r.text, (sid, r.text)
     finally:
         await _drop([u, other, svc_user])
 
