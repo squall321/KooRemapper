@@ -278,6 +278,7 @@ void Builder::readParts() {
             if (!p) continue;
             p->composite = true;
             p->elform = intAt(f, 1);
+            p->hgid = intAt(f, 5);
             if (cards::has(kw, "_CONTACT")) ++c;
             for (size_t k = c + 1; k < d.size(); ++k) {
                 const auto g = fields(d[k]);
@@ -300,6 +301,8 @@ void Builder::readParts() {
                 p->eosid = intAt(f, 3);
                 p->hgid = intAt(f, 4);
                 p->tmid = intAt(f, 7);
+                for (const auto& [at, what] : {std::make_pair(size_t{5}, "중력 초기화 곡선(GRAV)"), std::make_pair(size_t{6}, "적응 메시(ADPOPT)")})
+                    if (realAt(f, at) != 0) mark(static_cast<int>(bi), Cls::Approx, std::string(what) + "은 옮기지 않았다", true);
                 for (size_t q = 1; q < 3; ++q)
                     if (q < f.size() && cards::hasParameterRef(f[q]))
                         mark(static_cast<int>(bi), Cls::Approx, "SECID · MID 에 변수 참조(&)가 있어 읽지 못했다");
@@ -322,6 +325,7 @@ void Builder::readSections() {
             Section s;
             s.id = sid;
             s.block = bi;
+            s.card1 = card1s[q];
             s.keyword = bareTitle(b.keyword);
             const int w = cardWidth(b);
             const auto f1 = cardcut::cut(L()[card1s[q]], w).f;

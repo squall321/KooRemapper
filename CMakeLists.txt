@@ -171,9 +171,12 @@ set(EXPORT_SOURCES
     src/export/ExportMaterials.cpp
     src/export/ExportModel.cpp
     src/export/ExportModelBuild.cpp
+    src/export/ExportPhysics.cpp
     src/export/Targets.cpp
     src/export/AbaqusTarget.cpp
+    src/export/AbaqusMaterial.cpp
     src/export/AnsysTarget.cpp
+    src/export/AnsysMaterial.cpp
     src/export/GmshTarget.cpp
     src/export/OpenRadiossTarget.cpp
 )

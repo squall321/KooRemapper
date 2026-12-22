@@ -74,7 +74,10 @@ Ledger::Ledger(const std::vector<Block>& blocks, const RuleTable& target, const 
 void Ledger::mark(int block, Cls cls, const std::string& why) {
     if (block < 0 || static_cast<size_t>(block) >= entries_.size()) return;
     Entry& e = entries_[static_cast<size_t>(block)];
-    if (cls > e.cls) e.cls = cls;
+    if (cls > e.cls) {
+        if (e.cls == Cls::Ignored) e.why.clear();      // 뜻이 없다던 규칙의 까닭은 더는 맞지 않는다
+        e.cls = cls;
+    }
     if (!why.empty() && std::find(e.why.begin(), e.why.end(), why) == e.why.end()) e.why.push_back(why);
 }
 

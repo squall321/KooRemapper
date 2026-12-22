@@ -96,6 +96,7 @@ struct Section {
     double nloc = 0;        // 셸 기준면(NLOC — 1 위 · 0 가운데 · -1 아래)
     int nip = 0;
     int block = -1;
+    size_t card1 = 0;       // 첫 카드의 줄(Deck::lines)
 };
 
 struct Set {
