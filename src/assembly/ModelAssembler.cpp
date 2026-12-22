@@ -6734,10 +6734,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     if (dynamicRelaxation_) {
         for (const auto& rawLine : rawLines_) {
             if (!deckscan::isKeywordLine(rawLine)) continue;   // 1열 규칙(리더와 같다)
-            std::string upper = rawLine;
-            std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c){ return (char)std::toupper(c); });
-            if (upper.substr(0, 32) == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
-            if (upper.substr(0, 22) == "*CONTROL_TERMINATION") hasTermination = true;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(rawLine));   // 접미사 · 꼬리글을 뗀 이름(예전엔 그런 줄을 못 찾아 둘째 카드를 더했다)
+            if (kw == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
+            if (kw == "*CONTROL_TERMINATION") hasTermination = true;
         }
     }
 
@@ -20214,135 +20213,67 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
         while (s.size() < 10) s = " " + s;
         return s;
     };
-    auto setField = [&overflowField_](std::string& line, int fi, const std::string& val10) {
-        size_t needed = (size_t)(fi + 1) * 10;
-        if (line.size() < needed) line.resize(needed, ' ');
-        if (val10.size() != 10 && overflowField_.empty())
-            overflowField_ = "칸 값 '" + val10 + "' 이 10자가 아닙니다";
-        line.replace((size_t)fi * 10, 10, val10.substr(0, 10));
-    };
-
-    // Find keyword line in rawLines_ (case-insensitive, exact keyword match)
-    auto findKeyword = [&](const std::string& kw) -> int {
-        for (size_t i = 0; i < rawLines_.size(); i++) {
-            std::string up = rawLines_[i];
-            for (auto& c : up) c = (char)toupper((unsigned char)c);
-            // strip trailing whitespace
-            while (!up.empty() && (up.back() == ' ' || up.back() == '\t' || up.back() == '\r')) up.pop_back();
-            if (up == kw) return (int)i;
-        }
-        return -1;
-    };
-    // First data line (non-comment, non-keyword) after keyword index
-    auto findDataLine = [&](int kwIdx) -> int {
-        for (int j = kwIdx + 1; j < (int)rawLines_.size() && j < kwIdx + 10; j++) {
-            if (rawLines_[j].empty()) continue;
-            char c = rawLines_[j][0];
-            if (c == '$' || c == '*') continue;
-            return j;
-        }
-        return -1;
-    };
-
+    // 있는 카드의 칸을 고친다 — 카드 자리 · 폭 · 콤마는 `kw_findCard` 정본(단독 optimize · stabilize 와 같다). 이 실행의 앞 op 이 덧붙인 카드도 고친다.
+    // 카드가 없으면 `fresh` 를 덧붙인다.
+    // ⚠ 예전엔 키워드 줄이 글자 그대로 같을 때만 찾고(`+` · 꼬리글이면 둘째 카드를 덧붙였다), 빈 카드면 열 줄 안의 **다음 키워드 카드**에 썼다(2026-12-22)
     int affected = 0;
+    using Cells = std::vector<std::pair<int, std::string>>;   // 칸(0 부터) · 10 칸 글
+    auto apply = [&](const std::string& kw, const Cells& cells, const std::string& fresh) {
+        auto patch = [&](std::vector<std::string>& L) {
+            int w = 10;
+            const int c = kw_ensureCard(L, kw, w);
+            if (c < 0) return false;
+            for (const auto& [fi, val] : cells) L[c] = kw_setField(L[c], fi * w, w, kw_trim(val));
+            return true;
+        };
+        ++affected;
+        if (patch(rawLines_)) return;
+        for (auto& block : addedKeywordBlocks_) {
+            std::vector<std::string> L;
+            std::istringstream in(block);
+            for (std::string l; std::getline(in, l);) L.push_back(l);
+            if (!patch(L)) continue;
+            block.clear();
+            for (const auto& l : L) block += l + "\n";
+            return;
+        }
+        addedKeywordBlocks_.push_back(kw + "\n" + fresh + "\n");
+    };
 
     // --- *CONTROL_TERMINATION ---
-    if (op.endtime > 0.0) {
-        int ki = findKeyword("*CONTROL_TERMINATION");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) { setField(rawLines_[di], 0, fmt10d(op.endtime)); affected++; }
-        } else {
-            std::string card = "*CONTROL_TERMINATION\n";
-            card += fmt10d(op.endtime) + fmt10i(0) + "       0.0       0.0       0.0" + fmt10i(0) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
-    }
+    if (op.endtime > 0.0)
+        apply("*CONTROL_TERMINATION", {{0, fmt10d(op.endtime)}}, fmt10d(op.endtime) + fmt10i(0) + "       0.0       0.0       0.0" + fmt10i(0));
 
-    // --- *CONTROL_TIMESTEP ---
+    // --- *CONTROL_TIMESTEP --- DTINIT TSSFAC ISDO TSLIMT DT2MS LCTM ERODE MS1ST
     if (op.tssfac > 0.0 || op.setDt2ms) {
-        int ki = findKeyword("*CONTROL_TIMESTEP");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.tssfac > 0.0) setField(rawLines_[di], 1, fmt10d(op.tssfac));
-                if (op.setDt2ms)     setField(rawLines_[di], 4, fmt10d(op.dt2ms));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_TIMESTEP\n";
-            std::string line = "       0.0";  // DTINIT
-            line += (op.tssfac > 0.0 ? fmt10d(op.tssfac) : "      0.90");  // TSSFAC
-            line += fmt10i(0);                // ISDO
-            line += "       0.0";            // TSLIMT
-            line += (op.setDt2ms ? fmt10d(op.dt2ms) : "       0.0");  // DT2MS
-            line += fmt10i(0) + fmt10i(0) + fmt10i(0);  // LCTM ERODE MS1ST
-            card += line + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.tssfac > 0.0) c.push_back({1, fmt10d(op.tssfac)});
+        if (op.setDt2ms)     c.push_back({4, fmt10d(op.dt2ms)});
+        apply("*CONTROL_TIMESTEP", c, "       0.0" + (op.tssfac > 0.0 ? fmt10d(op.tssfac) : std::string("      0.90")) + fmt10i(0) + "       0.0" +
+              (op.setDt2ms ? fmt10d(op.dt2ms) : std::string("       0.0")) + fmt10i(0) + fmt10i(0) + fmt10i(0));
     }
 
     // --- *CONTROL_ENERGY ---
     if (op.hgen || op.rwen || op.slnten || op.rylen) {
-        int ki = findKeyword("*CONTROL_ENERGY");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.hgen)   setField(rawLines_[di], 0, fmt10i(op.hgen));
-                if (op.rwen)   setField(rawLines_[di], 1, fmt10i(op.rwen));
-                if (op.slnten) setField(rawLines_[di], 2, fmt10i(op.slnten));
-                if (op.rylen)  setField(rawLines_[di], 3, fmt10i(op.rylen));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_ENERGY\n";
-            card += fmt10i(op.hgen   ? op.hgen   : 2);
-            card += fmt10i(op.rwen   ? op.rwen   : 2);
-            card += fmt10i(op.slnten ? op.slnten : 1);
-            card += fmt10i(op.rylen  ? op.rylen  : 1);
-            card += "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.hgen)   c.push_back({0, fmt10i(op.hgen)});
+        if (op.rwen)   c.push_back({1, fmt10i(op.rwen)});
+        if (op.slnten) c.push_back({2, fmt10i(op.slnten)});
+        if (op.rylen)  c.push_back({3, fmt10i(op.rylen)});
+        apply("*CONTROL_ENERGY", c, fmt10i(op.hgen ? op.hgen : 2) + fmt10i(op.rwen ? op.rwen : 2) + fmt10i(op.slnten ? op.slnten : 1) + fmt10i(op.rylen ? op.rylen : 1));
     }
 
     // --- *CONTROL_HOURGLASS ---
-    if (op.ihq > 0) {
-        int ki = findKeyword("*CONTROL_HOURGLASS");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                setField(rawLines_[di], 0, fmt10i(op.ihq));
-                setField(rawLines_[di], 1, fmt10d(op.qh));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_HOURGLASS\n";
-            card += fmt10i(op.ihq) + fmt10d(op.qh) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
-    }
+    if (op.ihq > 0)
+        apply("*CONTROL_HOURGLASS", {{0, fmt10i(op.ihq)}, {1, fmt10d(op.qh)}}, fmt10i(op.ihq) + fmt10d(op.qh));
 
     // --- *CONTROL_BULK_VISCOSITY ---
     if (op.q1 != 0.0 || op.q2 != 0.0) {
-        int ki = findKeyword("*CONTROL_BULK_VISCOSITY");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.q1) setField(rawLines_[di], 0, fmt10d(op.q1));
-                if (op.q2) setField(rawLines_[di], 1, fmt10d(op.q2));
-                if (op.bulkType) setField(rawLines_[di], 2, fmt10i(op.bulkType));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_BULK_VISCOSITY\n";
-            card += fmt10d(op.q1) + fmt10d(op.q2) + fmt10i(op.bulkType) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.q1)       c.push_back({0, fmt10d(op.q1)});
+        if (op.q2)       c.push_back({1, fmt10d(op.q2)});
+        if (op.bulkType) c.push_back({2, fmt10i(op.bulkType)});
+        apply("*CONTROL_BULK_VISCOSITY", c, fmt10d(op.q1) + fmt10d(op.q2) + fmt10i(op.bulkType));
     }
 
     // 10칸에 못 넣은 값이 있으면 **조용히 넘기지 않는다.** 자르면 부호나 자릿수가 사라지는데

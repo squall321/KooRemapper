@@ -4231,6 +4231,11 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 > HGEN 이 다른 칸에 들어가고 ELFORM 16 자동 고침이 빠졌습니다(종료 코드 0). DR 곡선 지우기는 둘째 칸이 SIDR 인 `*DEFINE_CURVE` ·
 > `_FUNCTION` · `_SMOOTH` 만 봅니다(예전에는 `*DEFINE_CURVE_TRIM` 의 TCTYPE 1 도 지웠습니다).
 
+> **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
+> 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
+> 건너뛰어 값을 쓰지 못한 채 `(OK)` 라 말하거나 `*CONTROL_ACCURACY` · `*CONTROL_SOLID` 를 하나 더 냈고, `type: control` 은 다음 키워드의 카드에
+> 썼습니다(종료 코드 0). 회귀 `test_control_blank_card.py`.
+
 #### 삽입
 - `*CONTROL_IMPLICIT_GENERAL` / `_DYNAMICS` / `_SOLUTION` / `_AUTO`
 - Level 5+: `*CONTROL_IMPLICIT_STABILIZATION`
@@ -5326,6 +5331,10 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
 ```
 
 기존 카드가 있으면 해당 필드만 수정. 없으면 신규 삽입.
+
+기존 카드는 그 블록의 칸 폭(`LONG=Y` · 키워드 끝 `+` 는 20칸 · 콤마)으로 고치고, 빈 줄이거나 카드가 없는 키워드에는 그 자리에 카드를 채웁니다(§29 의
+「빈 카드」 와 같은 규칙). 같은 실행의 앞 op 이 덧붙인 카드도 고칩니다 — `type: control` 을 두 번 써도 `*CONTROL_TIMESTEP` 은 하나입니다. 이 전 판은 늘
+10칸으로 쓰고, 빈 카드면 **다음 키워드의 카드**에 썼습니다(2026-12-22 · 종료 코드 0).
 
 ---
 

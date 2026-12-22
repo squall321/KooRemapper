@@ -1438,6 +1438,8 @@ endtime: 1.0
    notes=["mode: static | dynamic, level 1(공격적)~6(보수적)",
           "★이미 있는 *CONTROL_* · *SECTION_SHELL 카드는 그 블록의 칸 폭(LONG=Y · 키워드 끝 `+` 는 20)으로 고친다(2026-12-22 — relax · modal ·",
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
+          "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
+          "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
           "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"])
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",

@@ -56,29 +56,12 @@ static bool opt_hasKeyword(const std::vector<std::string>& lines, const std::str
     return false;
 }
 
+// 첫 카드의 칸 글 — 고치는 쪽(`kw_patchControlField`)과 같은 자리 · 같은 폭으로 읽는다. 예전엔 여기만 10 칸으로 잘라, LONG · `+` · 콤마 카드의
+// DT2MS · Q1 · Q2 를 빈 칸으로 읽고 경고를 빠뜨렸다(2026-12-22)
 static std::string opt_readControlField(const std::vector<std::string>& lines,
-                                         const std::string& keyword,
-                                         int fieldPos, int fieldWidth) {
-    bool inBlock = false, hasTitle = false, titleDone = false;
-    for (const auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up = kw_upper(tr);
-            inBlock = (up.rfind(keyword, 0) == 0);
-            hasTitle = (up.find("_TITLE") != std::string::npos);
-            titleDone = false;
-            continue;
-        }
-        if (!inBlock || tr[0] == '$') continue;
-        if (hasTitle && !titleDone) { titleDone = true; continue; }
-        if ((int)ln.size() > fieldPos) {
-            int end = std::min((int)ln.size(), fieldPos + fieldWidth);
-            return kw_trim(ln.substr(fieldPos, end - fieldPos));
-        }
-        return "";
-    }
-    return "";
+                                         const std::string& keyword, int fieldPos) {
+    const kw_CardSlot s = kw_findCard(lines, keyword);
+    return s.line < 0 ? std::string() : kw_cardCell(lines[s.line], s.w, fieldPos / 10);
 }
 
 static bool opt_isImplicit(const std::vector<std::string>& lines) {
@@ -157,7 +140,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
                 "       0.0" + tssfacStr + "         0       0.0       0.0         0         0         0");
             msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC=" + kw_trim(tssfacStr) + " (inserted)");
         } else {
-            std::string oldVal = opt_readControlField(lines, "*CONTROL_TIMESTEP", 10, 10);
+            std::string oldVal = opt_readControlField(lines, "*CONTROL_TIMESTEP", 10);
             int r = kw_patchControlField(lines, "*CONTROL_TIMESTEP", 10, 10, kw_trim(tssfacStr));
             if (r == 2)
                 msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC=" + kw_trim(tssfacStr) + " (was " + oldVal + ")");
@@ -165,7 +148,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
                 msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC=" + kw_trim(tssfacStr) + " (OK)");
         }
 
-        std::string dt2ms = opt_readControlField(lines, "*CONTROL_TIMESTEP", 40, 10);
+        std::string dt2ms = opt_readControlField(lines, "*CONTROL_TIMESTEP", 40);
         if (!dt2ms.empty()) {
             double dt2msVal = 0;
             try { dt2msVal = std::stod(dt2ms); } catch(...) {}
@@ -179,8 +162,8 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
     // 4. CONTROL_BULK_VISCOSITY: warning only, explicit only
     if (!isImplicit) {
         if (opt_hasKeyword(lines, "*CONTROL_BULK_VISCOSITY")) {
-            std::string q1s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 0, 10);
-            std::string q2s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 10, 10);
+            std::string q1s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 0);
+            std::string q2s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 10);
             double q1v = 1.5, q2v = 0.06;
             try { q1v = std::stod(q1s); } catch(...) {}
             try { q2v = std::stod(q2s); } catch(...) {}
