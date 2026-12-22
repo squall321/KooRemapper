@@ -181,7 +181,7 @@
 {"*CONTROL_THERMAL_*", Cls::Dropped, "starter 가 거절한다 — 열 해석은 옮겨지지 않는다", "잼 — 오류 100210"},
 // ── 출력 요청 ── (남기는 것은 kKeep — 풀이의 뜻은 바꾸지 않는다)
 {"*DATABASE_*", Cls::Ignored, "출력 요청이다 — starter 가 받는 것은 그대로 두었다", "d2r convertcards.cxx:79-140 · 412-1029 · converttimehistory.cxx:88-374"},
-{"*INTERFACE_SPRINGBACK_LSDYNA", Cls::Ignored, "스프링백 출력 요청이다 — starter 가 dynain 출력으로 받는다", "d2r convertcards.cxx:1044 · 잼"},
+{"*INTERFACE_SPRINGBACK_LSDYNA", Cls::Ignored, "스프링백 상태의 출력 요청이다 — 빼지 않으면 starter 가 이 카드로 빈 접촉을 하나 더 만들고, 둘이면 오류 117 로 멈춘다", "잼(말뭉치 21 덱)"},
 // ── 변수 ──
 {"*PARAMETER", Cls::Exact, "", "잼(재질의 실수 칸 하나 — 값이 들어간다)"},
 {"*PARAMETER_LOCAL", Cls::Exact, "", "잼(재질의 실수 칸 하나 — 값이 들어간다)"},

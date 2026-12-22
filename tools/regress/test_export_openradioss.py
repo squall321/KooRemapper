@@ -180,6 +180,11 @@ def mesh(run):
     q = o.of("*ELEMENT_SHELL")[0][0].split()
     check("6 절점 셸은 세 꼭짓점 셸로 내려 적는다(그대로면 앞 네 절점의 사각형이 된다)", q == ["11", "2", "1", "2", "3", "3"], q)
     check("내려 적은 2차 셸은 근사로 말한다", run.cls("*ELEMENT_SHELL") == "approx" and "2차" in run.why("*ELEMENT_SHELL"), run.why("*ELEMENT_SHELL"))
+    rc, o, _ = run(BASE + ["*ELEMENT_SOLID_H20", el(31, 1), el(*range(1, 9))])      # 둘째 연결 줄이 없는 20 절점 육면체
+    check("꼭짓점으로 못 내리는 *ELEMENT_SOLID_H20 은 빼고 말한다(남기면 파일째 거절)", "*ELEMENT_SOLID_H20" not in o.keys() and run.cls("*ELEMENT_SOLID_H20") == "dropped", o.keys())
+    ts = ["*PART", "ts", f10(3, 3, 1), "*SECTION_TSHELL", f10(3, 2)]
+    rc, o, _ = run(BASE + ts + ["*ELEMENT_TSHELL", el(21, 3), el(*range(1, 9))])
+    check("두 줄로 적은 두꺼운 셸을 한 줄로(starter 는 한 줄만 읽는다)", o.of("*ELEMENT_TSHELL") == [[el(21, 3, *range(1, 9))]], o.of("*ELEMENT_TSHELL"))
     held = [node(i + 1, *c, *((7, 0) if i < 4 else (3, 4) if i == 4 else (0, 0))) for i, c in enumerate(CUBE)]
     rc, o, _ = run(["*NODE"] + held + SOLID + PART + SEC + MAT + END)
     ns, spc = sets(o, "*SET_NODE_LIST"), {}
@@ -282,8 +287,47 @@ def parts(run):
     check("상수 팽창 계수에 값이 1 인 곡선을 물린다", int(c[1]) in curves(o) and {y for _, y in curves(o)[int(c[1])]} == {1.0} and float(c[2]) == 1.2e-5, c)
 
 
+def laminate(run):
+    print("F 적층 셸 · 변수로 적은 파트 · 초기 응력")
+    row = lambda *v: "".join("%10s" % x for x in v)
+    ply = [row(1, .1, 0.0, "", 2, .2, 45.0, ""), row(2, .3, 0.0)]
+    comp = lambda *more: ["*PART_COMPOSITE", "lam", f10(7, 2, 0.0, 0.0, 0.0, 0, 0, 0), *ply, *more, "*ELEMENT_SHELL", el(11, 7, 1, 2, 3, 4)]
+    m2 = ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(2, "2.7E-09", "7.0E+04", 0.33, 200.0), f10(0.0), f10(0.0), f10(0.0)]
+    rc, o, rep = run(BASE + comp() + m2)
+    got = o.of("*PART_COMPOSITE")[0]
+    mats = {cells(b[0])[0]: cells(b[0]) for b in o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY")}
+    c = cells(got[2])
+    check("층 카드의 빈 칸이 0 이 된다(빈 채면 그 뒤의 층이 rc 0 으로 사라진다)", [x for x in c[1:4] + c[5:8]] == ["0.1", "0.0", "0", "0.2", "45.0", "0"] and cells(got[3])[:4] == ["2", "0.3", "0.0", "0"], got)
+    copy = mats.get(c[0], [""] * 5)
+    check("탄성 층은 같은 상수 · 항복 1e20 의 탄소성 사본을 쓴다", c[0] not in ("1", "2") and [float(x or 0) for x in copy[1:5]] == [7.85e-9, 2.1e5, .3, 1e20] and c[4] == "2", (c, mats))
+    check("다른 파트가 쓰는 탄성 재질은 그대로 있다", cells(o.of("*MAT_ELASTIC")[0][0])[0] == "1" and cells(o.of("*PART")[0][1])[2] == "1")
+    rc, o, rep = run(BASE + comp(row(55, .1, 0.0)) + m2)
+    check("덱에 없는 층 재질을 말한다", rep["target_detail"]["parts_without_material"] == [7] and "재질 55" in run.why("*PART_COMPOSITE") and run.cls("*PART_COMPOSITE") == "dropped", rep["target_detail"])
+    rc, o, rep = run(BASE + comp(row(56, .1, 0.0)) + m2 + ["*MAT_ORIENTED_CRACK", f10(56, "7.85E-09", "2.10E+05", 0.3)])
+    check("못 받는 층 재질이면 쓰지 않는다", rc == 1 and "파트 7(*MAT_ORIENTED_CRACK)" in (rep["error"] or ""), rep.get("error"))
+
+    def inc(name, pid):
+        path = os.path.join(run.root, name)
+        with open(path, "w") as f:
+            f.write("\n".join(["*KEYWORD", "*PARAMETER_LOCAL", f10("Iid", pid, "Imid", 1), "*PART", "iga", f10("&id", "&id", "&mid"), "*END", ""]))
+        return ["*INCLUDE", path]
+
+    rc, o, _ = run(BASE + inc("a.k", 5))
+    check("번호를 변수로 적은 파트 — 요소도 섹션도 없으면 뺀다(오류 178)", [cells(b[1])[0] for b in o.of("*PART")] == ["1"], o.of("*PART"))
+    rc, o, _ = run(BASE + inc("a2.k", 5) + inc("b2.k", 6))
+    check("인클루드마다 다른 값인 지역 변수를 말한다", run.cls("*PARAMETER_LOCAL", 1) == "dropped" and "(ID)" in run.why("*PARAMETER_LOCAL", 1) and run.cls("*PARAMETER_LOCAL") == "exact", run.why("*PARAMETER_LOCAL", 1))
+    rc, o, _ = run(BASE + ["*PARAMETER", f10("Iq", 1), "*PART", "used", f10("&q", 1, 1)])
+    check("요소가 쓰는 파트는 변수로 적었어도 남긴다", len(o.of("*PART")) == 2, o.of("*PART"))
+    sh = ["*PART", "p2", f10(2, 2, 1), "*SECTION_SHELL", f10(2, 16, 1.0, 3), f10(0.5), "*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 4)]
+    for n, want in ((1, "16"), (4, "-16")):
+        rc, o, _ = run(BASE + sh + ["*INITIAL_STRESS_SHELL", f10(11, n, 1)] + [f10(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)] * n)
+        check("셸 초기 응력 NPLANE %d — ELFORM 16 을 %s 로" % (n, want), cells(o.of("*SECTION_SHELL")[0][0])[1] == want, o.of("*SECTION_SHELL"))
+    rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + ["*MAT_ELASTIC", f10(1, 0, 0, 0)] + END)
+    check("0 으로 둔 탄성 재질을 말한다(오류 683)", run.cls("*MAT_ELASTIC") == "dropped" and "683" in run.why("*MAT_ELASTIC"), run.why("*MAT_ELASTIC"))
+
+
 def loads(run):
-    print("F 하중 · 구속 · 쉼표")
+    print("G 하중 · 구속 · 쉼표")
     cv = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20g%20g" % (2, 1)]
     sh = ["*PART", "p2", f10(2, 2, 1), "*SECTION_SHELL", f10(2, 2), f10(0.5), "*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 4), el(12, 2, 5, 6, 7, 7)]
     rc, o, _ = run(BASE + sh + cv + ["*SET_SHELL_LIST", f10(6), f10(11, 12), "*LOAD_SHELL_SET", f10(6, 3, 2.5, 0.1)])
@@ -301,11 +345,12 @@ def loads(run):
 
 
 def ledger(run):
-    print("G 대장 · 종료 코드")
-    ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1)]
+    print("H 대장 · 종료 코드")
+    ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
+           "*INTERFACE_SPRINGBACK_LSDYNA", f10(0)]
     rc, o, rep = run(BASE + ctl)
     k = o.keys()
-    check("말없이 버려지거나 거절당하는 카드는 파일에 없다", not {"*CONTROL_CONTACT", "*CONTROL_IMPLICIT_GENERAL", "*DATABASE_EXTENT_INTFOR", "*INITIAL_STRAIN_SOLID"} & set(k), k)
+    check("말없이 버려지거나 거절당하는 카드는 파일에 없다", not {"*CONTROL_CONTACT", "*CONTROL_IMPLICIT_GENERAL", "*DATABASE_EXTENT_INTFOR", "*INITIAL_STRAIN_SOLID", "*INTERFACE_SPRINGBACK_LSDYNA"} & set(k), k)
     check("뺀 자리에 주석 한 줄이 남는다", "$ [export_solver] left out: *CONTROL_CONTACT" in o.raw and "$ [export_solver] left out: *INITIAL_STRAIN_SOLID" in o.raw)
     check("받는 출력 요청은 남긴다(뜻 없음으로 센다)", "*DATABASE_GLSTAT" in k and run.cls("*DATABASE_GLSTAT") == "ignored")
     check("못 옮긴 것이 있으면 rc 3", rc == 3 and rep["exit_code"] == 3)
@@ -331,7 +376,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, loads, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, loads, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
