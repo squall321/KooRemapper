@@ -61,6 +61,9 @@ std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int
                                       bool everyCard);
 // 그 줄의 절점 번호 — 「12, 15」
 std::string hitNodes(const NodeLineHit& h);
+// 보간 구속(ITYP 1)의 독립 절점 세트 — INID 가 절점 세트 ID 인 줄과 그 SID(읽지 못하면 0). `data` 는 그 블록의 데이터 줄
+struct SetLine { size_t line = 0; int sid = 0; };
+std::vector<SetLine> interpolationSets(const std::vector<std::string>& lines, const std::string& kw, const std::vector<size_t>& data, int w10);
 
 // ── 정본 표 ③ — 멤버 줄의 칸이 절점인 **목록** 카드(세트 · 세그먼트 · 이력) ──
 // 고치는 동작(다시 채우기 · 줄 빼기 · 칸 비우기)은 갈래마다 달라 `cleanupDeadNodeRefs` 에 둔다 — **어느 블록이 목록인가**와

@@ -8308,7 +8308,9 @@ PID 의 절점을 가리키면 주 덱에서와 똑같이 `node_ref` 로 거절�
 ★**줄마다 절점 칸이 있는 카드**(2026-12-21 · 사용자 결정) — 온도(`*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE`) · 열 하중(`*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE`) · 이력 `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` · 선형 구속(`*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL`) · 점용접(`*CONSTRAINED_SPOTWELD` 와 `_ID` · `_FILTERED_FORCE` 조합) · 보간 구속(`*CONSTRAINED_INTERPOLATION` · `_LOCAL`)의 절점 칸을 정본(`parser/NodeRefs`)이
 읽는다. 바꿔 넣거나 지우는 PID 의 절점을 가리키면 `node_ref` 로 그 카드 · 줄 · 절점을 짚고, 가리키지 않으면 받는다. 이 전 판은 그 카드가 덱에 있기만
 해도 「증명할 수 없다」(`ref_unscanned` · 이력과 점용접은 `not_checked`)로 바꿔 넣기 · 지우기를 늘 거절했다. 줄마다 가중 · 식 · 값이 딸려 있어 `rebind: geometric` 도
-이 카드를 잇지 않는다(`rebind_unsupported` · §52.9).
+이 카드를 잇지 않는다(`rebind_unsupported` · §52.9). 보간 구속의 INID 가 절점 **세트**(ITYP 1)여도 같다 — 그 세트(`_ADD` 로 품은 세트까지)가 바꿔 넣는 PID 의
+절점을 담으면 세트를 다시 쓰지 않고 그 카드 · 줄 · 세트를 `rebind_unsupported` 로 거절한다(2026-12-22 고침 — 전엔 세트의 멤버가 새 조각의 절점으로 바뀌어 독립
+절점과 가중이 말없이 달라졌다).
 
 ★**요소 죽임 `*DEFINE_ELEMENT_DEATH_*`**(2026-12-11 · 사용자 결정 K5 (가)) — 맨 키워드 · `_TITLE` 의 Card 1 칸 1(EID)을 번호 참조 정본
 (`parser/IdRefs`)이 읽는다 — 바꿔 넣거나 지우는 PID 의 요소를 가리키면 `elem_ref`. `_SET` 은 세트 번호라(칸 1 SID · 나머지 TIME · BOXID ·
@@ -8449,7 +8451,7 @@ output 이면 설정을, 빈 폴더면 폴더를 지웠다 · 11-07 밤 실측).
 - **그대로 거절하는 것** — 지우는(delete) PID 를 가리키는 칸(이을 새 자리가 없다) · 다시 지은 요소의 `*INITIAL_STRESS_*`(자리로 옮길 뜻이 없다 ·
   `elem_ref`) · 다시 지은 요소의 `*DEFINE_ELEMENT_DEATH_*`(크기가 달라 하나를 죽이든 여럿을 죽이든 물리가 바뀐다 — 초기 응력처럼 `elem_ref` · 12-19 물음 1 b) · `_COLUMN` 세트(멤버마다 칸 값) · `_GENERAL` 세트 · `_ADD` 밖의 방언 세트(`_ADD` 는 멤버 세트가 모두 평범한 목록인 세그먼트 · 요소 세트일 때만 —
   멤버 세트를 다시 쓰면 합이 따라온다 · 절점 세트의 `_ADD` 는 멤버 세트마다 덮으면 합의 이음매 절점을 잃어 `rebind_unsupported` · 검토 Q4) · 인클루드 안의 카드 · 족이 다른 칸 · 새 조각에 그 족의 요소가 없는 세트(`*SET_TSHELL` · `*SET_BEAM`) · 세그먼트가 다른
-  PID 의 절점과 함께 잇는 줄 · `*DEFINE_COORDINATE_NODES`(세 절점이 한 좌표계다 — 따로 옮기면 축이 무너지거나 돈다 · 검토 Q3) · 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄(12-21 결정) · 끝내 모르는 꼴의
+  PID 의 절점과 함께 잇는 줄 · `*DEFINE_COORDINATE_NODES`(세 절점이 한 좌표계다 — 따로 옮기면 축이 무너지거나 돈다 · 검토 Q3) · 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄(12-21 결정) · 보간 구속이 독립 절점으로 쓰는 절점 세트(ITYP 1 · 12-22) · 끝내 모르는 꼴의
   옛 요소가 덮는 절점 세트 · 값 줄 묶음(검토 D2 — 외딴 멤버로 떨어뜨리지 않는다)(`rebind_unsupported`). 정본이 칸 뜻을 단정하지 못한 자리(`not_checked`) · 정본 밖 키워드(`ref_unscanned`) · 풀 수 없는
   세트(`set_unresolved` · `contact_side`)도 그대로다 — 옵트인이 거절 범위를 넓히지 않는다.
 - 접촉의 세그먼트 · 셸 · 절점 세트 면(STYP 0 · 1 · 4)은 그 세트를 다시 쓰면 따라온다 — Card 1 은 그대로다.

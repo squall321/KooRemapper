@@ -284,16 +284,8 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
             // ★보간 구속의 독립 절점 세트(2026-12-20 · 사용자 결정 Q2) — ITYP 1 이면 INID 는 절점 세트 ID 다(Vol_I 54076). *LOAD_NODE_SET 처럼 두고
             //   경고(넓히면 독립 절점의 가중이 바뀐다 — RBE3). 절점 칸(DNID · ITYP 0 의 INID)은 아래 정본 탐지기가 읽는다
             if (kw == "*CONSTRAINED_INTERPOLATION" || kw == "*CONSTRAINED_INTERPOLATION_LOCAL") {
-                if (b.data.empty()) continue;
-                const auto c1 = cut(L[b.data[0]], w10);
-                int ityp = 0;
-                if (c1.f.size() <= 4 || !parseIntField(c1.f[4], ityp) || ityp != 1) continue;
-                const size_t grp = kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1;
-                for (size_t m = 1; m < b.data.size(); m += grp) {
-                    const auto c = cut(L[b.data[m]], w10);
-                    int v = 0;
-                    if (!c.f.empty() && toInt(c.f[0], v) && v > 0) interpDirect.insert(v);
-                }
+                for (const auto& x : noderefs::interpolationSets(L, kw, b.data, w10))
+                    if (x.sid > 0) interpDirect.insert(x.sid);
                 continue;
             }
         }

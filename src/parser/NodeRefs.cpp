@@ -315,6 +315,21 @@ std::string hitNodes(const NodeLineHit& h) {
     return s;
 }
 
+std::vector<SetLine> interpolationSets(const std::vector<std::string>& lines, const std::string& kw, const std::vector<size_t>& data, int w10) {
+    std::vector<SetLine> out;
+    if (!isInterpolation(kw) || data.empty()) return out;
+    const Cut c1 = cut(lines[data[0]], w10);
+    if (c1.f.size() <= 4 || std::strtod(c1.f[4].c_str(), nullptr) != 1.0) return out;   // 「1」 · 「1.0」
+    for (size_t m = 1; m < data.size(); m += (kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1)) {
+        const Cut c = cut(lines[data[m]], w10);
+        if (c.f.empty() || c.f[0].empty()) continue;
+        SetLine x{data[m], 0};
+        if (!toInt(c.f[0], x.sid) || x.sid < 0) x.sid = 0;
+        out.push_back(x);
+    }
+    return out;
+}
+
 bool mayReference(const std::string& kw) {
     // `find` 가 칸을 읽는 갈래 — 위 가지들과 같은 이름이어야 한다.
     static const char* const kFam[] = {
