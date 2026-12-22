@@ -162,10 +162,14 @@ struct Planner {
                 if (kind == Analysis::Eigen && plan.end <= 0) { d.say(bi, Cls::Ignored, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
                 d.used(bi);
                 if (r(1) != 0 || r(2) != 0 || r(3) != 0 || (r(4) != 0 && r(4) != 1e8)) d.near(bi, "안전 멈춤(ENDCYC · DTMIN · ENDENG · ENDMAS)은 옮기지 않았다 — 걸리는 해석이면 LS-DYNA 가 더 일찍 멈춘다");
+                if (r(5) != 0) d.near(bi, "풀지 않고 끝내는 스위치(NOSOL " + real(r(5)) + ")는 옮기지 않았다");
             } else if (kw == "*CONTROL_IMPLICIT_GENERAL") {
                 d.used(bi);
                 plan.dt0 = r(1);
-                if (!(plan.dt0 > 0)) { plan.dt0 = plan.end > 0 ? plan.end / 100 : 1; d.near(bi, "처음 시간 간격(DT0)이 양수가 아니다 — 끝 시각의 1/100 로 두었다"); }
+                if (plan.dt0 < 0) { plan.dt0 = -plan.dt0; d.near(bi, "기하 강성에서 음의 주응력을 빼는 설정(DT0 < 0)은 옮기지 않았다 — 크기만 처음 간격으로 썼다"); }
+                if (plan.dt0 == 0) { plan.dt0 = plan.end > 0 ? plan.end / 100 : 1; d.near(bi, "처음 시간 간격(DT0)이 없다 — 끝 시각의 1/100 로 두었다"); }
+                if (r(4) != 0) d.near(bi, "기하 강성 설정(IGS " + real(r(4)) + ")은 옮기지 않았다 — 대상은 기하 비선형이면 늘 넣는다");
+                if (r(2) != 0 || r(3) != 0 || r(5) != 0 || r(6) != 0 || r(7) != 0) d.near(bi, "IMFORM · NSBS · CNSTN · FORM · ZERO_V(스프링백과 풀이의 갈래)는 옮기지 않았다");
             } else if (solution) {
                 if (first == 1 || first == -1 || first == -12) { plan.linear = true; d.used(bi); d.near(bi, "선형 해석(NSOLVR " + str(r.id(0)) + ")이라 기하 비선형을 껐다 — 재질 · 접촉의 비선형은 대상이 그대로 푼다"); }
                 if (d.cards[b].data.size() > 2 && d.row(b, 2, &bad)(0) != 0) d.lost(bi, "호장법(ARCCTL)은 옮기지 않았다");
@@ -173,13 +177,17 @@ struct Planner {
                 d.used(bi);
                 plan.autoStep = first != 0;
                 if (first < 0) d.lost(bi, "시간 간격 곡선(IAUTO < 0)은 옮기지 않았다 — 자동 간격으로 두었다");
+                if (first != 0 && first != 1) d.near(bi, "IAUTO " + str(r.id(0)) + " 의 간격 규칙은 대상의 자동 간격으로 바뀐다");
+                if ((r(1) != 0 && r(1) != 11) || (r(2) != 0 && r(2) != 5) || r(5) != 0 || r(6) != 0 || r(7) != 0) d.near(bi, "간격을 늘리고 줄이는 규칙(ITEOPT · ITEWIN · DTEXP · KFAIL · KCYCLE)은 옮기지 않았다 — 대상의 규칙을 따른다");
                 if (r(3) < 0) d.near(bi, "키 시각 맞추기(DTMIN < 0)는 옮기지 않았다 — 아래 한계만 적었다");
                 if (r(4) < 0) d.lost(bi, "위 한계 곡선(DTMAX < 0)은 옮기지 않았다 — 기본(DT0 의 열 배)으로 두었다");
                 plan.dtMin = std::fabs(r(3));
                 plan.dtMax = std::max(0.0, r(4));
             } else if (kw == "*CONTROL_IMPLICIT_DYNAMICS") {
                 d.used(bi);
+                if (r(6) != 0) d.lost(bi, "속도 효과를 켜고 끄는 칸(IRATE " + real(r(6)) + ")은 옮기지 않았다");
                 if (kind != Analysis::Dynamic) continue;
+                if (first != 1) d.lost(bi, "IMASS " + real(first) + "(모드 중첩 · 곡선으로 켜는 동적 항 …)은 옮기지 않았다 — 뉴마크 직접 적분으로 적었다");
                 plan.gamma = r(1) == 0 ? 0.5 : r(1);
                 plan.beta = r(2) == 0 ? 0.25 : r(2);
                 if (plan.gamma < 0.5) { d.near(bi, "GAMMA " + real(plan.gamma) + " 를 0.5 로 올렸다 — 대상이 받는 아래 한계다"); plan.gamma = 0.5; }
@@ -350,6 +358,7 @@ struct Planner {
         if (nodes.empty()) { d.lost(bi, "묶을 절점이 없다"); plan.rigids.pop_back(); plan.added.pop_back(); inertiaBlock.pop_back(); return; }
         rigidId[pid] = at;
         d.used(bi);
+        if (r(3) != 0) d.near(bi, "출력용 절점(PNODE " + str(r.id(3)) + ")을 무게중심으로 옮기는 일은 하지 않았다");
         if (r(5) != 0 || r(6) != 0) d.lost(bi, "풀어 준 자유도(DRFLAG · RRFLAG)는 옮기지 않았다 — 온 강체로 냈다");
         if (inertia) d.lost(bi, "지정한 질량 · 관성 · 처음 속도(INERTIA)는 옮기지 않았다 — 무게중심과 관성은 메시에서 셈한다");
         if (spcCard) {
@@ -485,7 +494,7 @@ struct Planner {
                         Six s = six(r, 1);
                         const int cid = r.id(7), n = d.node(r.id(0));
                         Frame f{};
-                        if (bad.empty() && cid && d.frame(cid, f, bad)) s = turned(s, f);
+                        if (bad.empty() && cid > 0 && d.frame(cid, f, bad)) s = turned(s, f);
                         if (bad.empty() && !n) bad = std::string(kDeckFault) + "덱에 없는 절점이다";
                         if (!bad.empty()) { d.lost(bi, bad); continue; }
                         give(n, s, bi);
@@ -609,7 +618,7 @@ struct Planner {
             const double omega = r(2);
             if (bad.empty() && a(6) != 0) bad = "나중에 켜지는 처음 속도(PHASE 1)는 옮기지 않는다";
             Frame f{};
-            if (bad.empty() && cid > 0 && d.frame(cid, f, bad)) { const Six s = turned({{vel[0], vel[1], vel[2], axis[0], axis[1], axis[2]}}, f); vel = {{s[0], s[1], s[2]}}; if (axis[0] != -999) axis = {{s[3], s[4], s[5]}}; }
+            if (bad.empty() && cid && d.frame(cid, f, bad)) { const Six s = turned({{vel[0], vel[1], vel[2], axis[0], axis[1], axis[2]}}, f); vel = {{s[0], s[1], s[2]}}; if (axis[0] != -999) axis = {{s[3], s[4], s[5]}}; }
             if (bad.empty() && a(3) == -999) {
                 const Node *p = m.node(d.node(a.id(4))), *q = m.node(d.node(a.id(5)));
                 if (!p || !q) bad = "회전 축의 절점이 덱에 없다";
@@ -640,6 +649,8 @@ struct Planner {
             if (r(6) != 0) d.near(bi, "IVATN 1(묶인 파트 · 절점에도 주기)은 걸지 않았다 — 적힌 파트의 절점에만 주었다");
             if (a(7) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
             const Vec3 w = omega == 0 ? Vec3{{0, 0, 0}} : Vec3{{omega * axis[0] / len, omega * axis[1] / len, omega * axis[2] / len}};
+            if (std::any_of(d.cards.begin(), d.cards.end(), [](const cardcut::Block& c) { return (c.kw == "*INITIAL_VELOCITY" || c.kw == "*INITIAL_VELOCITY_NODE") && !c.data.empty(); }))
+                d.near(bi, "*INITIAL_VELOCITY · _NODE 와 함께 쓸 수 없는 카드다(191963) — 카드 차례대로 덮고 _NODE 가 이기게 했다");
             for (const int n : who) {
                 const Vec3 q = cross(w, minus(at(*m.node(n)), on));
                 give(n, Six{{vel[0] + q[0], vel[1] + q[1], vel[2] + q[2], w[0], w[1], w[2]}}, bi);
@@ -860,6 +871,7 @@ struct Planner {
         for (const char ch : digits) { if (ch < '1' || ch > '6') { if (bad.empty()) bad = std::string(kDeckFault) + "DDOF " + digits + " 는 매뉴얼에 없는 값이다"; } else f[static_cast<size_t>(ch - '1')] = true; }
         if (bad.empty() && !dep) bad = "종속 절점이 덱에 없다";
         if (bad.empty() && c.id(3)) bad = "국소 좌표계(CIDD)는 옮기지 않는다";
+        if (c(5) != 0 && c(5) != 1) d.near(bi, "절점이 지워진 뒤에도 이어 푸는 설정(INDSW " + real(c(5)) + ")은 옮기지 않았다");
         std::map<int, double> w;
         for (size_t k = 1; k < d.cards[b].data.size() && bad.empty(); ++k) {
             const Row r = d.row(b, k, &bad);

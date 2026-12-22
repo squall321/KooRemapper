@@ -282,7 +282,11 @@ std::string AnsysWriter::plan(Ledger& led) {
     std::vector<Note> notes;
     for (const auto& [mid, mat] : m_.materials) {
         (void)mat;
-        if (const Law* k = mats_.of(mid)) { const auto lines = ansysMaterial(*k, matNo_.at(mid), notes); materials_.insert(materials_.end(), lines.begin(), lines.end()); }
+        const Law* k = mats_.of(mid);
+        if (!k) continue;
+        const auto lines = ansysMaterial(*k, matNo_.at(mid), notes);
+        materials_.insert(materials_.end(), lines.begin(), lines.end());
+        if (k->kind == Law::Kind::Rigid) notes.push_back({k->block, Cls::Approx, "강체는 새 파일럿 절점에 모든 절점을 묶은 다점 구속으로 냈다 — 요소는 같은 E · PR 의 탄성으로 남고 변형은 0 이다"});
     }
     load_ = planLoads(m_, ph_, mats_, {true, !modelOnly(ansysTarget(), m_)}, led);
     ledgerMaterials(led, m_, ph_, mats_, notes, load_.curves);

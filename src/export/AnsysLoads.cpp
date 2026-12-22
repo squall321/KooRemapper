@@ -218,7 +218,7 @@ private:
         if (it != tables_.end()) return it->second;
         const auto& src = p_.tables[static_cast<size_t>(t)];
         Points p = src.p;
-        for (auto& q : p) q.second *= size;
+        for (auto& q : p) q.second = q.second * size + 0.0;       // -0 을 0 으로
         return tables_[{t, size}] = define(p, src.name + " x " + real(size));
     }
     // 같은 방향의 표 여럿을 하나로 더한다(ACEL 은 한 번만 준다)

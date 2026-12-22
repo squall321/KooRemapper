@@ -99,7 +99,7 @@ def why(rep, kw, nth=0):
 # ── 되읽기 — 쓰는 쪽과 따로 짠 것 ──
 PHYSICS = {"MATERIAL", "DENSITY", "ELASTIC", "PLASTIC", "CYCLIC HARDENING", "RATE DEPENDENT", "DAMAGE INITIATION", "DAMAGE EVOLUTION", "HYPERELASTIC", "UNIAXIAL TEST DATA",
            "VOLUMETRIC TEST DATA", "HYPERFOAM", "LOW DENSITY FOAM", "VISCOELASTIC", "BRITTLE CRACKING", "BRITTLE SHEAR"}
-SECTION = {"SOLID SECTION", "SHELL SECTION", "COHESIVE SECTION", "TRANSVERSE SHEAR STIFFNESS", "SECTION CONTROLS", "RIGID BODY", "BOUNDARY"}
+SECTION = {"SOLID SECTION", "SHELL SECTION", "COHESIVE SECTION", "TRANSVERSE SHEAR STIFFNESS", "SECTION CONTROLS", "RIGID BODY", "BOUNDARY"} | {"STEP", "DYNAMIC", "STATIC", "END STEP"}      # 스텝은 test_export_loads.py 가 본다
 
 
 class Inp:
@@ -405,8 +405,8 @@ def section_c(binary, wd):
     cards = SOLID + r(1, 1.0, 7, 4) + r(2, 2.0, 3, 0, "", 5.0, 6.0, 7.0) + r(3, -1.0, 9, 111111) + r(4, 0.0, 7, 7)
     rc, text, rep = run(binary, wd, "abaqus", deck([("SOLID", 1, i) for i in range(1, 5)], cards))
     a = Inp(text)
-    rb = [(par, a.cards[i + 1] if i + 1 < len(a.cards) else None) for i, (kw, par, _r) in enumerate(a.cards) if kw == "RIGID BODY"]
-    fixed = [sorted(int(q[1]) for q in nxt[2]) if nxt and nxt[0] == "BOUNDARY" else [] for _p, nxt in rb]
+    rb = [(par, None) for kw, par, _r in a.cards if kw == "RIGID BODY"]
+    fixed = [sorted(d for kw, _p, rows in a.cards if kw == "BOUNDARY" for q in rows if q[0] == p["REF NODE"] for d in range(int(q[1]), int(q[2]) + 1)) for p, _ in rb]
     ref = [a.nodes[int(p["REF NODE"])] for p, _ in rb]
     check("C-1 ★.inp — 파트마다 강체와 새 기준 절점(질량 중심) · CON1 · CON2 의 구속", rc == 3 and len(rb) == 4 and fixed == [[1, 2, 3, 4, 5], [3], [], []] and
           [p["POSITION"] for p, _ in rb] == ["CENTER OF MASS", "INPUT", "CENTER OF MASS", "CENTER OF MASS"] and same(ref[0], (.5, .5, .5)) and same(ref[1], (5, 6, 7)), (rb, ref))
@@ -415,7 +415,7 @@ def section_c(binary, wd):
     said = [("ALIAS" in why(run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], SOLID + "*MAT_RIGID\n" + c10(1, "7.85E-9", 210000.0, .3, "", "", "", x) + "\n\n\n"))[2], "*MAT_RIGID")) for x in ("0.0", "vda1", 12)]
     check("C-8 ALIAS 는 이름이거나 번호일 때만 못 옮김이다(0 은 빈 칸)", said == [False, True, True], said)
     rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, i) for i in range(1, 5)], cards))
-    check("C-4 ★.cdb — 강체로 묶지 못해 못 옮김이고 탄성으로 냈다고 말한다", card(rep, "*MAT_RIGID")["class"] == "dropped" and "강체로 묶지 않았다" in why(rep, "*MAT_RIGID") and Cdb(text).mp["EX", 1] == E)
+    check("C-4 ★.cdb — 파일럿 절점에 묶고(값은 test_export_loads.py), 요소는 탄성으로 낸다고 말한다", card(rep, "*MAT_RIGID")["class"] == "approx" and "파일럿" in why(rep, "*MAT_RIGID") and Cdb(text).mp["EX", 1] == E and text.count("TSHAP,PILO") == 4, why(rep, "*MAT_RIGID"))
     crack = SOLID + "*MAT_ORIENTED_CRACK\n" + c10(1, 2.5e-9, 70000.0, .22, "", "", 50.0) + "\n\n"
     rc, text, rep = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], crack))
     bc = Inp(text).get(1, "BRITTLE CRACKING")[0][1]
@@ -615,8 +615,7 @@ BLANK, NOUSE = "설명서에 빈 칸이다", "함께 있어야 뜻이 있는 칸
 SAID = "거동째 옮기지 않았다고 이미 말한 카드다"
 CELLS = {
     "*MAT_ELASTIC": ([[1, 7.85e-9, 210000., .3]], {"1.7": "유체 옵션(_FLUID)의 칸", "1.8": BLANK}, {}),
-    "*MAT_RIGID": ([[1, 7.85e-9, 210000., .3], [1, 1, 1], []], dict({"2.%d" % c: "CMO 1 에서는 지정 점을 쓰지 않는다" for c in range(4, 8)}, **{"2.8": BLANK, "3.7": BLANK, "3.8": BLANK}),
-                   {"2.%d" % c: SAID for c in (1, 2, 3)}),
+    "*MAT_RIGID": ([[1, 7.85e-9, 210000., .3], [1, 1, 1], []], dict({"2.%d" % c: "CMO 1 에서는 지정 점을 쓰지 않는다" for c in range(4, 8)}, **{"2.8": BLANK, "3.7": BLANK, "3.8": BLANK}), {}),
     "*MAT_PIECEWISE_LINEAR_PLASTICITY": ([[1, 7.85e-9, 210000., .3, 200., 1000.], [], [], []],
                                          dict({"2.5": NOUSE, "2.6": BLANK, "2.7": BLANK, "2.8": BLANK, "3.1": "EPS 가 하나뿐이면 표가 아니다"}, **{"4.%d" % c: "EPS 가 없는 ES" for c in range(1, 9)}), {}),
     "*MAT_PLASTIC_KINEMATIC": ([[1, 7.85e-9, 210000., .3, 200., 1000., .5], []], dict({"1.8": BLANK, "2.4": NOUSE}, **{"2.%d" % c: BLANK for c in range(5, 9)}), {}),

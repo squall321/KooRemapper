@@ -218,6 +218,14 @@ struct Contacts {
         return static_cast<int>(plan.surfaces.size()) - 1;
     }
 
+    // 벌점(용수철)의 배율 · 감쇠 · 파고듦 검사 — 적힌 값이 있으면 그 값을 말한다
+    void stiffness(int block, const Row& two, const Row& three) {
+        std::string s;
+        const std::pair<const char*, double> cells[] = {{"VDC", two(4)}, {"PENCHK", two(5)}, {"SFSA", three(0) == 1 ? 0 : three(0)}, {"SFSB", three(1) == 1 ? 0 : three(1)}};
+        for (const auto& [name, v] : cells) if (v != 0) s += (s.empty() ? "" : " · ") + std::string(name) + " " + real(v);
+        if (!s.empty()) d.near(block, "감쇠 · 파고듦 검사 · 벌점 강성 배율(" + s + ")은 옮기지 않았다");
+    }
+
     // ── 묶음 ────────────────────────────────────────────────────────────────
 
     double thicknessOf(uint32_t i, double area) const {      // 셸은 두께, 솔리드는 부피 / 면적(73316)
@@ -318,6 +326,7 @@ struct Contacts {
         if (f.rotation && solids) d.near(block, "주 면이 솔리드라 묶인 셸 절점의 회전은 묶이지 않는다 — LS-DYNA 는 면의 움직임으로 회전도 묶는다");
         if (t.ansys && out.move && out.reach > 1e-9 * std::max(mean, top)) d.near(block, "절점을 면으로 옮기지 않고 그 자리에서 묶었다 — LS-DYNA 는 시작할 때 면으로 옮긴다(가장 먼 것 " + real(out.reach) + ")");
         if (f.heat) d.lost(block, "열 칸(THRM)은 옮기지 않았다");
+        if (f.penalty) stiffness(block, two, three);
         if (!shellAt.empty() && (std::any_of(out.nodes.begin(), out.nodes.end(), [&](int n) { return shellAt.count(n) > 0; }) || solids < faces.size()))
             d.near(block, "셸 두께가 드는 묶임 거리는 LS-DYNA 의 실행과 견주지 않았다");
         if (two(0) != 0 && f.kind == Kind::Tie) d.say(block, Cls::Exact, "묶음의 FS · FD 는 LS-DYNA 도 쓰지 않는다");
@@ -405,7 +414,8 @@ struct Contacts {
         if (f.oneSided) d.near(block, "한쪽만 보는 옛 접촉을 대상의 접촉으로 냈다 — 셸의 어느 쪽을 보는지가 다를 수 있다");
         if (f.general) d.near(block, "보끼리 · 셸 모서리의 접촉은 대상의 규칙을 따른다");
         if (options) d.near(block, "선택 카드(A ~)의 칸(SOFT · DEPTH · IGNORE …)은 옮기지 않았다");
-        d.near(block, "벌점 강성 · 감쇠(VDC) · 처음 파고듦을 푸는 법은 대상의 기본을 따른다");
+        stiffness(block, two, three);
+        d.near(block, "벌점 강성 · 감쇠 · 처음 파고듦을 푸는 법은 대상의 기본을 따른다");
         d.used(block);
         out.name = "CONTACT" + str(static_cast<long long>(plan.contacts.size()) + 1);
         if (!a.whole) out.a = add(std::move(a.faces), std::move(a.nodes));

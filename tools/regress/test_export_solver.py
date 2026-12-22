@@ -62,6 +62,9 @@ ABQ = {"C3D8": "hex8", "C3D8R": "hex8", "C3D8I": "hex8", "COH3D8": "hex8", "SC8R
 
 # 재질 · 섹션 카드 — 값은 test_export_materials.py 가 본다. 여기서는 모르는 카드가 섞이지 않는지만 본다
 CARDS = {"MATERIAL", "DENSITY", "ELASTIC", "SOLID SECTION", "SHELL SECTION", "TRANSVERSE SHEAR STIFFNESS", "COHESIVE SECTION", "SECTION CONTROLS"}
+# 구속 · 하중 · 접촉 · 스텝 카드 — 값은 test_export_loads.py 가 본다
+CARDS |= {"BOUNDARY", "EQUATION", "RIGID BODY", "TIE", "SURFACE INTERACTION", "FRICTION", "CONTACT PAIR", "AMPLITUDE", "INITIAL CONDITIONS", "STEP", "END STEP", "DYNAMIC", "STATIC", "FREQUENCY",
+          "CONTACT", "CONTACT INCLUSIONS", "CONTACT EXCLUSIONS", "CONTACT PROPERTY ASSIGNMENT", "SURFACE PROPERTY ASSIGNMENT", "CLOAD", "DSLOAD", "DLOAD"}
 
 
 def lines(path):
@@ -605,13 +608,13 @@ def section_d(binary, wd):
         check("D-1 ★%s — 대장의 블록 수가 *END 까지의 키워드 줄 수 %d 와 같다 · 분류 합도 같다" % (t, n),
               len(rep["cards"]) == s["blocks"] == n == s["exact"] + s["approx"] + s["dropped"] + s["ignored"] and rep["keywords_after_end"] == 1, s)
         k = kws(rep)
-        lost = "ignored" if t == "gmsh" else "dropped"
-        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속은 %s · 재질은 .msh 에서만 뜻 없음 · 출력 요청은 ignored" % (t, lost),
+        held = "ignored" if t == "gmsh" else "exact"
+        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속은 %s · 재질은 .msh 에서만 뜻 없음 · 출력 요청은 ignored" % (t, held),
               rc == 3 and k["*FROBNICATE_THINGS"]["dropped"] == 1 and not k["*FROBNICATE_THINGS"]["in_table"] and s["outside_table"] == 1 and
-              k["*BOUNDARY_SPC_NODE"][lost] == 1 and k["*MAT_ELASTIC"]["ignored" if t == "gmsh" else "exact"] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
+              k["*BOUNDARY_SPC_NODE"][held] == 1 and k["*MAT_ELASTIC"]["ignored" if t == "gmsh" else "exact"] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
         check("D-3 %s — 못 옮김 · 근사마다 까닭이 있다" % t, all(c["why"] for c in rep["cards"] if c["class"] in ("dropped", "approx")))
         head = open(os.path.join(wd, t + READERS[t][0])).read()[:4000]
-        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and "*FROBNICATE_THINGS (1)" in head and ("*BOUNDARY_SPC_NODE (1)" in head) == (t != "gmsh"), head[:900])
+        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and "*FROBNICATE_THINGS (1)" in head and "*BOUNDARY_SPC_NODE" not in head, head[:900])
         rc2, out2, _m, rep2 = run(binary, wd, t, name="s", strict="true")
         check("D-5 ★%s — strict: rc 1 · 파일 없음 · 보고가 까닭을 말한다" % t,
               rc2 == 1 and not os.path.exists(os.path.join(wd, "s" + READERS[t][0])) and rep2["output_written"] is False and "strict" in rep2["error"], out2)
@@ -761,7 +764,7 @@ def section_h(binary, wd):
     bare = [c for c in rep["cards"] if c["keyword"] == "*PART"][1]
     check("H-2 두께를 모르는 셸은 섹션 없이 내고 그 파트를 못 옮김으로 말한다 · 평균도 말한다", 3 in m.elems and th[3] is None and bare["class"] == "dropped" and
           "두께" in "".join(bare["why"]) and thk["class"] == "approx" and "평균" in "".join(thk["why"]), (bare, thk, len(k)))
-    check("H-3 *NODE 의 TC · RC 구속을 옮기지 않았다고 말한다", kws(rep)["*NODE"]["approx"] == 1 and "TC" in "".join(kws(rep)["*NODE"]["why"]), kws(rep)["*NODE"])
+    check("H-3 *NODE 의 TC · RC 를 구속으로 옮긴다(값은 test_export_loads.py)", kws(rep)["*NODE"]["exact"] == 1 and re.search(r"(?m)^D,", open(os.path.join(wd, "ansys.cdb")).read()), kws(rep)["*NODE"])
     P = {p["pid"]: p for p in rep["parts"]}
     check("H-4 보고 — 층 파트의 두께는 층의 합 · 재질 번호", P[2]["section"] == "*PART_COMPOSITE" and abs(P[2]["thickness"][0] - 0.4) < 1e-12 and P[2]["elform"] == 16, P[2])
 
@@ -957,7 +960,7 @@ def section_l(binary, wd):
     check("L-4 절점 카드의 구속 · 요소의 재질축은 까닭만 남기고 분류를 올리지 않는다", k["*NODE"]["exact"] == 1 and "TC · RC" in " ".join(k["*NODE"]["why"]) and k["*ELEMENT_SOLID_ORTHO"]["exact"] == 1 and "ORTHO" in " ".join(k["*ELEMENT_SOLID_ORTHO"]["why"]), k["*NODE"])
     for t in ("abaqus", "ansys"):
         k = kws(run(binary, wd, t)[3])
-        check("L-5 %s — 같은 카드가 근사 · 못 옮김으로 남는다" % t, k["*NODE"]["approx"] == 1 and k["*MAT_ELASTIC"]["ignored"] == 0 and k["*CONTACT_AUTOMATIC_SINGLE_SURFACE"]["ignored"] == 0, k["*NODE"])
+        check("L-5 %s — 같은 카드가 옮겨지거나 근사 · 못 옮김으로 남는다" % t, k["*NODE"]["exact"] == 1 and not k["*NODE"]["why"] and k["*MAT_ELASTIC"]["ignored"] == 0 and k["*CONTACT_AUTOMATIC_SINGLE_SURFACE"]["ignored"] == 0, k["*NODE"])
         check("L-6 ★%s — 매뉴얼에 없는 이름(*CONSTRAINED_RIGID_BODY)은 덱 결함으로 말한다" % t, k["*CONSTRAINED_RIGID_BODY"]["dropped"] == 1 and k["*CONSTRAINED_RIGID_BODY"]["why"][0].startswith("덱 결함") and "*CONSTRAINED_RIGID_BODIES" in k["*CONSTRAINED_RIGID_BODY"]["why"][0], k["*CONSTRAINED_RIGID_BODY"])
     for kw, card in (("*PART_MOVE", c(1, 1.0)), ("*NODE_TRANSFORM", c(1, 1)), ("*FROBNICATE", c(1))):
         write(os.path.join(wd, "d.k"), body + "\n".join(rest + [kw, card]) + "\n*END\n")
