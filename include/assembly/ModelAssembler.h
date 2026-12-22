@@ -117,6 +117,10 @@ public:
     enum ChainKind : unsigned { CK_HEX = 1, CK_TET = 2, CK_PENTA = 4, CK_TSHELL = 8, CK_QUAD = 16, CK_TRI = 32,
                                 CK_SOLID = 1 | 2 | 4 | 8, CK_SHELL = 16 | 32, CK_ALL = 63 };
     bool chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds);
+    // ★바꿀 요소가 없는 파트(2026-12-22 · 사용자 결정 「경고 한 줄을 더한다」) — 고른 번호 가운데 이 단계가 바꾸는 꼴(kinds)의 요소가 하나도 없는 파트를 [WARN]
+    //   한 줄로 말한다. rc 는 그대로(여러 파트에 한꺼번에 거는 설정이 막히지 않는다). 예전엔 아무것도 안 바꾼 덱이 말없이, 또는 경고 아닌 안내 줄로 나갔다.
+    //   told — 바꾸지는 않지만 그 단계가 제 글로 따로 말하는 꼴(hex20 · disconnect full 의 두께 셸)
+    void warnIdleTargets(const std::vector<int>& pids, const std::string& opName, unsigned kinds, unsigned told = 0) const;
     // ★disconnect 뒤에 이어 도는 처리(사용자 결정 12-22 · B1) — disconnect 는 나눈 연결을 쓰기 표(modifiedElementNodes_ · modifiedShellElementNodes_ ·
     //   modifiedSolidAllNodes_)에만 적고, 그 연결을 되읽는 처리는 split 뿐이다. 나머지가 읽는 것은 baseMesh_ 의 원 연결이라 나눈 면을 다시 붙이거나
     //   남의 절점을 옮긴 덱을 rc 0 으로 냈다. runAssemble 이 처리마다 돌리기 앞에 부른다 — 그 처리가 읽을 자리에 나눈 요소가 있으면 F2-2 와 같은

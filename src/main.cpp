@@ -614,6 +614,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("Revert a K-file to pure explicit by stripping implicit/DR/modal keywords.");
         console.println("Removes *CONTROL_IMPLICIT_*, *CONTROL_DYNAMIC_RELAXATION, *DATABASE_BINARY_D3DRLF,");
         console.println("and SIDR=1 load curves that no remaining card refers to.");
+        console.println("A deck with IDRFLG=-999 (DR switched off) keeps its DR card, D3DRLF and SIDR=1 curves.");
         std::cout << "\n";
         console.println("YAML Config Format:");
         console.println("  model: implicit_model.k");
@@ -693,9 +694,9 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("              use when load-displacement path has negative slope (snap-through)");
         std::cout << "\n";
         console.println("Removed cards:");
-        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
+        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always; kept with IDRFLG=-999 - removing it would switch DR on)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
-        console.println("  *DATABASE_BINARY_D3DRLF       (always)");
+        console.println("  *DATABASE_BINARY_D3DRLF       (always; kept with IDRFLG=-999)");
         console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards (always):");
@@ -750,9 +751,9 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  d3eigv   Binary mode shapes (view in LS-PrePost)");
         std::cout << "\n";
         console.println("Removed cards:");
-        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
+        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always; kept with IDRFLG=-999 - removing it would switch DR on)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
-        console.println("  *DATABASE_BINARY_D3DRLF       (always)");
+        console.println("  *DATABASE_BINARY_D3DRLF       (always; kept with IDRFLG=-999)");
         console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards:");

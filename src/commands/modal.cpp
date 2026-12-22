@@ -197,10 +197,11 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[modal] Method  : " + modal_eigmthName(eigmth) + " (EIGMTH=" + std::to_string(eigmth) + ")");
     console.println("[modal] Solver  : " + std::to_string(lsolvr) + (lsolvr == 30 ? " (MUMPS)" : " (default)"));
 
-    // 3. Remove explicit-only blocks
+    // 3. Remove explicit-only blocks — 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
+    const bool drOff = drSwitchedOff(lines, modelFullPath, "modal", console);
     size_t before;
     before = lines.size();
-    lines = kw_removeKeyword(lines, "*CONTROL_DYNAMIC_RELAXATION");
+    if (!drOff) lines = kw_removeKeyword(lines, "*CONTROL_DYNAMIC_RELAXATION");
     if (lines.size() < before) console.println("[modal] Removed : *CONTROL_DYNAMIC_RELAXATION");
 
     before = lines.size();
@@ -208,11 +209,11 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     if (lines.size() < before) console.println("[modal] Removed : *CONTROL_BULK_VISCOSITY");
 
     before = lines.size();
-    lines = kw_removeKeyword(lines, "*DATABASE_BINARY_D3DRLF");
+    if (!drOff) lines = kw_removeKeyword(lines, "*DATABASE_BINARY_D3DRLF");
     if (lines.size() < before) console.println("[modal] Removed : *DATABASE_BINARY_D3DRLF");
 
     // 4. Remove DR curves (SIDR=1) unless keep_dr_curves — 가리키는 카드가 있는 곡선은 남긴다
-    if (!keepDrCurves) dropDrCurves(lines, modelFullPath, "modal", console);
+    if (!keepDrCurves && !drOff) dropDrCurves(lines, modelFullPath, "modal", console);
 
     // 5. Modify CONTROL_TIMESTEP (DT2MS=0, TSSFAC=0.9)
     if (kw_modifyTimestep(lines))

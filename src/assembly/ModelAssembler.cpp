@@ -1400,6 +1400,32 @@ bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::s
     return true;
 }
 
+void ModelAssembler::warnIdleTargets(const std::vector<int>& pids, const std::string& opName, unsigned kinds, unsigned told) const {
+    std::set<int> idle;
+    for (int p : pids) if (p > 0) idle.insert(p);
+    auto see = [&](int pid, unsigned k) { if (k & (kinds | told)) idle.erase(pid); };
+    auto solid = [](ElementType t) -> unsigned { return t == ElementType::TET4 || t == ElementType::TET10 ? CK_TET : t == ElementType::PENTA6 ? CK_PENTA : CK_HEX; };
+    auto shell = [](const std::array<int, 8>& n) -> unsigned { return n[3] == n[2] || n[3] == 0 ? CK_TRI : CK_QUAD; };
+    for (const auto& ae : addedElements_) see(ae.pid, ae.isTshell ? CK_TSHELL : solid(ae.type));
+    for (const auto& se : addedShellElements_) see(se.pid, shell(se.nodeIds));
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (idle.empty()) return;
+        if (idle.count(e.partId) && !removedElementIds_.count(eid))
+            see(e.partId, baseMesh_.thickShellIds.count(eid) ? CK_TSHELL : e.type == ElementType::QUAD4 ? shell(e.nodeIds) : solid(e.type));
+    }
+    if (idle.empty()) return;
+    std::string list, what = kinds == CK_ALL ? "셸 · 솔리드" : "";
+    size_t n = 0;
+    for (int p : idle) if (n++ < 20) list += (list.empty() ? "" : ", ") + std::to_string(p);
+    if (n > 20) list += " 외 " + std::to_string(n - 20) + "개";
+    if (what.empty())
+        for (const auto& [k, name] : std::initializer_list<std::pair<unsigned, const char*>>{
+                 {CK_HEX, "육면체"}, {CK_TET, "사면체"}, {CK_PENTA, "오면체"}, {CK_TSHELL, "두께 셸"}, {CK_QUAD, "사각 셸"}, {CK_TRI, "삼각 셸"}})
+            if (k & kinds) what += (what.empty() ? "" : " · ") + std::string(name);
+    ConsoleOutput wc;
+    wc.warning(opName + ": PID " + list + " 에는 이 단계가 바꿀 요소(" + what + ")가 없다 — 그 파트는 그대로 둔다");
+}
+
 bool ModelAssembler::materialsReachable(const std::vector<int>& mids, const std::string& opName) {
     if (flattenIncludes_ || incl_.files.empty()) return true;
     // 리더의 재질 표는 몇 종류만 담는다 — 정의 카드를 줄에서 직접 본다(`cur_scanMaterialIds` · 주 덱과 같은 규칙)
@@ -6478,6 +6504,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
                                 const std::string& configDir) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "bend")) return false;
+    warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "bend", CK_ALL);
     if (moveTargetsRefused("bend", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids)) return false;   // 검토 결정 Q1
     // Resolve file paths relative to config directory
     auto resolvePath = [&](const std::string& path) -> std::string {
@@ -9158,6 +9185,7 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
 bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "formstrain")) return false;
+    warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "formstrain", CK_SHELL);
     // ★같은 실행의 앞 op 이 더한 셸은 formstrain 이 읽지 못한다(주 덱 셸의 곡률로 초기 변형을 짓는다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12)
     //   대상 파트가 앞 op 이 지은 새 파트(주 덱에 없다)면 그 파트를 찾지 못하므로 어느 꼴이든 rc 1(「target PID not found」 대신 · F3-2)
     if (chainRefused("formstrain", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids,
@@ -9388,6 +9416,9 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     //   「converted」 로 세고(split → hex20) 더한 자식은 1차로 남겼다
     // 글의 처리 이름 — elform 의 올림이면 elform, 아니면 convert 종류(hex20 · quad8 · tria6 · tet10)
     const std::string convertWho = convertOpName_ == "convert" && !op.convertType.empty() ? op.convertType : convertOpName_;
+    if (convertOpName_ == "convert")   // elform 의 올림은 제 글로 말한다 · 두께 셸은 hex20 이 따로 말한다
+        warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, convertWho,
+                        op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD : op.convertType == "tria6" ? CK_TRI : CK_TET, CK_TSHELL * (op.convertType == "hex20"));
     bornOp_ = convertWho;   // 새 중간절점의 부모 기록(K23)의 op 이름
     // 앞 op 이 1차로 내린 요소(k 꼴 · want 파트 — 비면 모든 파트)가 있으면 errorMessage_ · true
     auto orderRefused = [&](unsigned k, const std::set<int>& want) {
@@ -9901,6 +9932,7 @@ bool ModelAssembler::remapRefsToChildren(const std::map<int, std::vector<int>>& 
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
+    warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine", CK_ALL);
     // 변형 요소 — 물려줄 뜻이 정해진 것(`_ORTHO` · 변환 옵션 · 셸 COMPOSITE)은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine", InheritOp::Refine)) return false;
     // ★같은 실행의 앞 op 이 더하거나 차수를 바꾼 요소는 refine 이 읽지 못한다(주 덱 요소 · 원 자리만 돈다) — rc 1(사용자 결정 F2-2 · 2026-12-05).
@@ -10917,6 +10949,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
+    if (op.mode == "full") warnIdleTargets({op.targetPid}, "disconnect full", CK_HEX | CK_TET | CK_PENTA, CK_TSHELL);   // czm · mefem 은 나눌 면이 없으면 멈춘다 · 두께 셸은 아래가 말한다
     bornOp_ = "disconnect " + op.mode;   // 사본의 부모 — 원 절점 하나(사용자 결정 A1)
     // ★czm · mefem 은 같은 실행의 앞 op 이 차수를 바꾼 솔리드를 1차로 본다 — rc 1(사용자 결정 F2-2 · 2026-12-05 · 예전엔 hex20 → czm 이 1차 면으로
     //   접착 요소를 지어 rc 0 · 두 걸음은 rc 1). 앞 op 이 더한 요소는 활성 요소로 읽는다(그대로)
@@ -12476,6 +12509,7 @@ bool ModelAssembler::applyWarpageImpl(const WarpageOperation& op, double E, doub
     for (int p : pids) pidLabel += (pidLabel.empty() ? "" : ",") + std::to_string(p);
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(pids, "warpage")) return false;
+    warnIdleTargets(pids, "warpage", CK_ALL);
     if (moveTargetsRefused("warpage", pids)) return false;   // 대상 요소 절점을 지금 자리로 못 찾으면 rc 1(검토 결정 Q1)
     // 1. Input validation
     if (!validateWarpageOperation(op, configDir)) {
@@ -20520,6 +20554,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
 bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!op.targetPids.empty() && !targetsReachable(op.targetPids, "wrap")) return false;
+    warnIdleTargets(op.targetPids, "wrap", CK_ALL);
     if (op.targetPids.empty()) {
         errorMessage_ = "wrap: no target PIDs specified";
         return false;
@@ -20635,6 +20670,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
 
     // Validate layer ordering (inner → outer)
     for (size_t i = 1; i < layers.size(); ++i) {
+        if (layers[i].elemIds.empty() || layers[i-1].elemIds.empty()) continue;   // 요소가 없는 파트의 반지름은 잰 값이 아니다(warnIdleTargets 가 말한다)
         if (layers[i].avgRadius < layers[i-1].avgRadius) {
             infoMessages.push_back("[wrap] WARNING: PID " + std::to_string(layers[i].pid)
                 + " (R=" + std::to_string(layers[i].avgRadius)
@@ -21394,6 +21430,7 @@ static const int HEX8_TO_TET4[5][4] = {
 bool ModelAssembler::applyFillet(const FilletOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "fillet")) return false;
+    warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "fillet", CK_HEX | CK_PENTA | CK_TSHELL);
     if (moveTargetsRefused("fillet", op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids)) return false;   // 검토 결정 Q1
     // 연산 공통 키 pid_refs — 사면체 자식을 새 파트로 옮긴 원 PID 를 가리키는 카드 보고의 rc(G5 · restack · merge 와 같은 키 · 같은 값 검사)
     if (!op.pidRefs.empty()) pidRefPolicy_ = op.pidRefs;
@@ -23885,6 +23922,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
 bool ModelAssembler::applySplit(const SplitOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split")) return false;
+    warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split", CK_HEX | CK_PENTA | CK_TSHELL);
     // 변형 요소 — `_ORTHO` · 변환 옵션은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04 · 변형 요소 물려주기 규칙)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split", InheritOp::Split)) return false;
     {   // 맨 2차 솔리드 카드도 쪼개지 않는다 — refine 과 같은 글(G4 · 2026-12-05 · 예전엔 왕복 검증에 우연히 걸렸다). split 은 셸을 쪼개지 않는다
@@ -24369,6 +24407,7 @@ struct MgFaceKeyHash {
 bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.pids, "merge")) return false;
+    warnIdleTargets(op.pids, "merge", CK_ALL);
     // ★같은 실행의 앞 op 이 더한 요소는 merge 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 두 걸음과 다른 덱)
     if (chainRefused("merge", op.pids, CK_ALL, 0)) return false;
     // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).

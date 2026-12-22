@@ -4277,9 +4277,9 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 ### 처리 파이프라인
 
 #### 제거 (항상)
-- `*CONTROL_DYNAMIC_RELAXATION`
+- `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG 가 -999 면 남긴다)
 - `*CONTROL_BULK_VISCOSITY`
-- `*DATABASE_BINARY_D3DRLF`
+- `*DATABASE_BINARY_D3DRLF`(위와 같다)
 
 `keep_dr_curves: false`(기본)면 `SIDR = 1` 인 `*DEFINE_CURVE` 도 지웁니다 — 덱에 남는 카드가 가리키는 곡선은 남깁니다(아래 「가리키는 카드가 있는 DR 곡선」).
 
@@ -4307,7 +4307,13 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 >   말합니다. 그 칸이 곡선 번호면 `keep_dr_curves: true` 로 다시 돌리십시오. 읽지 못한 인클루드 · `&이름` 으로
 >   적은 곡선 칸(매개변수 값은 풀지 않는다)이 있어 가리키는지 모를 때도 한 줄로 말합니다.
 > - `SIDR = 1` 곡선이 덱에 있으면 LS-DYNA 는 `*CONTROL_DYNAMIC_RELAXATION` 이 없어도 동적 이완 단계를 돕니다(Vol_I `*CONTROL_DYNAMIC_RELAXATION`
->   Remark 3). 이완을 빼려면 그 카드의 참조를 지우고 다시 돌리십시오. 회귀 `test_dr_curve_refs.py`.
+>   Remark 3). 돌지 않게 하려면 `*CONTROL_DYNAMIC_RELAXATION` 의 IDRFLG 를 -999 로 적으십시오. 회귀 `test_dr_curve_refs.py`.
+
+> **이완을 꺼 둔 덱(IDRFLG -999)은 이완 설정을 그대로 둡니다**(2026-12-22 · implicit · modal · explicit · relax `strip: true` 공통) — 첫 해석에서는 이완을 끄고 해석 뒤 재시작에서
+> 이완을 거는 덱이 이 꼴입니다. 재시작의 이완은 덱에 있는 SIDR 곡선을 씁니다(Vol_I RESTART `*CONTROL_DYNAMIC_RELAXATION` Remark 2). `*CONTROL_DYNAMIC_RELAXATION` ·
+> `*DATABASE_BINARY_D3DRLF` · `SIDR = 1` 곡선을 지우지 않고 `[explicit] Kept    : *CONTROL_DYNAMIC_RELAXATION (IDRFLG -999 …)` 한 줄로 말합니다. 끄는 카드가 인클루드 안에 있어도 같습니다. 예전에는
+> 그 카드를 지워, 남은 `SIDR = 1` · `2` 곡선이 해석 앞의 이완을 켰습니다(종료 코드 0).
+> - IDRFLG 가 다른 값이면 예전처럼 지웁니다. **해석 종류를 바꾼 뒤에도 이완을 쓰려면 `relax` 를 마지막에** 거십시오 — 가리키는 카드가 있는 SIDR 곡선은 남아 있습니다.
 
 > **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
 > 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
@@ -4442,7 +4448,7 @@ strip: false            # true: 키워드 제거만
 
 ### strip 모드 (`strip: true`)
 
-`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다.
+`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다 — 지우면 SIDR 1 · 2 곡선이 이완을 켭니다(§29).
 
 ---
 
@@ -4476,8 +4482,8 @@ keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 DEFINE_CU
 
 | 키워드 | 원래 소속 |
 |--------|----------|
-| `*CONTROL_DYNAMIC_RELAXATION` | relax |
-| `*DATABASE_BINARY_D3DRLF` | relax |
+| `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG -999 면 남긴다 — §29) | relax |
+| `*DATABASE_BINARY_D3DRLF`(위와 같다) | relax |
 | `*CONTROL_IMPLICIT_GENERAL` | implicit |
 | `*CONTROL_IMPLICIT_DYNAMICS` | implicit |
 | `*CONTROL_IMPLICIT_SOLUTION` | implicit |
@@ -5098,6 +5104,10 @@ operations:
     - 이 전 판은 op 마다 달랐습니다(모두 종료 코드 0) — tet10 · hex20 · refine · split · fillet · wrap 은 아무것도 바꾸지 않은 덱을 냈고, bend · warpage · merge 는 목록에 섞인
       없는 번호를 말없이 건너뛰었고, `target_pid: -5` 는 tet10 · refine · split · fillet · formstrain · elform 에서 모든 파트가 됐고, load · boundary · rbe 는 면이 없다는 경고만, contact 은 없는
       파트를 가리키는 접촉을 썼습니다. 앞 단계가 비운 파트를 고른 replace 는 지운 요소 자리에 상세 메시를 다시 넣었습니다.
+  - **바꿀 요소가 없는 파트는 경고 한 줄** 입니다(2026-12-22 · 사용자 결정 「경고 한 줄을 더한다」). 번호는 덱에 있지만 그 단계가 바꾸는 꼴의 요소가 없는 파트(`*PART` 카드만 있는
+    파트 · 보 파트 · 셸 파트에 건 tet10 …)를 적으면 `[WARN] tet10: PID 4, 5 에는 이 단계가 바꿀 요소(사면체)가 없다 — 그 파트는 그대로 둔다` 를 내고 나머지 파트는 그대로
+    합니다(종료 코드 0). tet10 · hex20 · quad8 · tria6 · refine · split · wrap · fillet · formstrain · bend · warpage · merge · disconnect full 이 같습니다. 고른 파트 **모두**에 요소가
+    없으면 bend · warpage · merge 는, 하나라도 없으면 replace · squeeze · restack · indent · disconnect · offset · extract_surface · iga 는 예전처럼 종료 코드 1 입니다.
   - **파트를 고르지 않는 단계에 적은 `target_pid(s)` 는 종료 코드 1** 입니다(2026-12-22 · 사용자 결정 「멈추고 말한다」). control · database · update · identity · strip · generate ·
     battery 와, 제 파트 칸이 따로 있는 load(`loads[].part`) · boundary(`boundaries[].part`) · rbe(`constraints[].part`) · contact(`contacts[]` 의 `slave` · `master`)이 듭니다. 글은
     `Operation 2 (control): 이 단계는 target_pid 를 쓰지 않는다 — …` 이고, 제 파트 칸이 있는 단계는 그 칸 이름을 알려 줍니다. `loads[]` 같은 하위 목록의 항목 안에 적어도 같습니다.

@@ -1189,6 +1189,8 @@ material:
           "★덱에 없는 파트 번호가 하나라도 있으면 모든 단계가 rc 1 「<op>: PID N not found in model」 · 출력 없음(2026-12-22 · 사용자 결정) — 그 단계 시점의 덱으로",
           "  본다(앞 단계가 지은 파트는 있는 번호 · 요소를 모두 지운 파트는 *PART 카드가 남아도 없는 번호). 전엔 tet10 · hex20 · refine · split · fillet · wrap 이",
           "  아무것도 안 바꾸고 rc 0, bend · warpage · merge 가 섞인 번호를 말없이 건너뛰었다. load · boundary · rbe 의 part, contact 의 slave · master 도 같다",
+          "★번호는 있는데 그 단계가 바꿀 꼴의 요소가 없는 파트(*PART 카드만 · 보 · 셸 파트에 건 tet10 …)는 [WARN] 한 줄이고 rc 는 그대로다(2026-12-22) — tet10 · hex20 ·",
+          "  quad8 · tria6 · refine · split · wrap · fillet · formstrain · bend · warpage · merge · disconnect full",
           "★파트를 고르지 않는 단계에 적은 target_pid · target_pids 는 rc 1 「이 단계는 target_pid 를 쓰지 않는다」(2026-12-22 — 전엔 말없이 버렸다) — control ·",
           "  database · update · identity · strip · generate · battery · load · boundary · rbe · contact. 뒤 넷은 제 칸 이름(part · slave · master)을 알려 준다",
           "restack·merge 항목은 operations[] 안에 pid_refs: strict(기본) | warn 을 받는다 — 비운 PID 를 가리키던 자리를 못 옮기면 strict 는 rc=1(덱은 쓴다), warn 은 같은 보고에 rc=0. 자세한 것은 help restack·help merge",
@@ -1506,7 +1508,9 @@ DR_CURVES = [
           "  가리키는 카드가 있어 남겼다 — 곡선 5(*LOAD_BODY_Z)」. 쓰이지 않는 곡선은 지금처럼 지운다. 전엔 모두 지워 LCIDDR 이 없는 곡선을 가리켰다(rc 0)",
           "  보는 카드 — 하중 · *BOUNDARY_PRESCRIBED_MOTION_* · 접촉 LCIDAB · 감쇠 · *DATABASE 의 LCUR · LCDT …(설명서 §29) · 인클루드 안도 · 한 다리 건너",
           "  (*DEFINE_TABLE 뒤의 곡선 · _2D · _3D 점 카드 · 남는 곡선 함수의 LCn). 목록에 없는 카드는 곡선 칸을 모른다 — 곡선은 지우고 같은 수가 있으면",
-          "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 동적 이완 단계를 돈다"]
+          "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 해석 앞에 동적 이완 단계를 돈다",
+          "★이완을 꺼 둔 덱(*CONTROL_DYNAMIC_RELAXATION 의 IDRFLG -999)은 그 카드 · D3DRLF · SIDR 1 곡선을 그대로 둔다(2026-12-22 · relax strip 도) — 해석 뒤 재시작에서",
+          "  이완을 거는 덱이 이 꼴이다. 전엔 끄는 카드를 지워 남은 SIDR 곡선이 이완을 켰다(rc 0). 해석 종류를 바꾼 뒤 이완을 쓰려면 relax 를 마지막에 건다"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

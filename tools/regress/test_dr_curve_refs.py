@@ -13,6 +13,7 @@
   T. 한 다리 건넌 참조 — 표가 차례로 무는 곡선 · 표(2D · 3D)의 점 카드 · 곡선 함수의 LCn(그 함수가 남을 때만)
   W. 칸 폭(LONG 20 · `+` · 쉼표) · `&이름` · 인클루드 안의 카드 · *END 뒤의 카드
   U. 표가 모르는 카드 — 곡선은 지우고, 같은 수가 있으면 그 카드를 경고 한 줄로 말한다 · 못 읽은 인클루드 · 값을 풀지 않는 &이름
+  S. 이완을 꺼 둔 덱(IDRFLG -999) — 그 카드를 지우면 남은 SIDR 1 · 2 곡선이 이완을 켠다. 이완 카드 · D3DRLF · 곡선을 그대로 둔다(relax 의 strip 도)
   O. 쓰이지 않는 곡선은 지금처럼 지운다(글 하나 · 경고 없음) · keep_dr_curves: true 는 그대로 · 세 op 이 같다
 
 usage: test_dr_curve_refs.py <KooRemapper 바이너리>
@@ -26,7 +27,7 @@ import tempfile
 
 FAILS = []
 BIN = ""
-OPS = {"explicit": "", "implicit": "level: 5\nendtime: 0.1\n", "modal": "nmode: 5\n"}
+OPS = {"explicit": "", "implicit": "level: 5\nendtime: 0.1\n", "modal": "nmode: 5\n"}      # relax 는 S 묶음에서만
 KEPT, GUESS, BLIND = "가리키는 카드가 있어 남겼다", "곡선 칸을 모르는 카드", "가리키는지 모르는 자리"
 
 
@@ -75,7 +76,7 @@ def deck(body, form=STD):
 def run(d, op, text, yaml="", files=None):
     for f in os.listdir(d):
         os.remove(os.path.join(d, f))
-    for name, body in dict(files or {}, **{"m.k": text, "c.yaml": "model: m.k\noutput: o.k\n" + OPS[op] + yaml}).items():
+    for name, body in dict(files or {}, **{"m.k": text, "c.yaml": "model: m.k\noutput: o.k\n" + OPS.get(op, "") + yaml}).items():
         with open(os.path.join(d, name), "w", encoding="utf-8") as f:
             f.write(body)
     p = subprocess.run([BIN, op, "c.yaml"], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
@@ -214,6 +215,34 @@ def main():
         check("U &이름이 이완 곡선이 아닌 곡선의 번호면 글이 없다", left == ["1", "&drc"] and not warn, (left, warn, log))
         rc, left, warn, log, _ = run(d, "explicit", deck(base + STD.block("*INCLUDE", "none.k")))
         check("U 지운 곡선이 없으면 인클루드 글도 없다", left == ["1"] and not warn, (left, warn, log))
+
+        print("== S. 이완을 꺼 둔 덱(IDRFLG -999)")
+        load = STD.block("*LOAD_BODY_Z", (1, 1.0, 5))
+        def dr(flag, form=STD, sfx=""):
+            return form.block("*CONTROL_DYNAMIC_RELAXATION" + sfx, (250, 0.001, 0.995, 0.5, 0.9, 0, 0.04, flag)) + form.block("*DATABASE_BINARY_D3DRLF", (0.1,))
+        kw = lambda out: [l.strip() for l in out.splitlines() if l.startswith(("*CONTROL_DYNAMIC", "*DATABASE_BINARY_D3DRLF"))]
+        for op in OPS:
+            rc, left, warn, log, out = run(d, op, deck(two + load + dr(-999)))
+            check("S %s — 이완 카드 · D3DRLF · 곡선 셋이 그대로 · 말 한 줄 · 이완이 돈다는 경고 없음" % op,
+                  rc == 0 and len(kw(out)) == 2 and "-999" in out and left == ["1", "5", "9"] and not warn and log.count("IDRFLG -999") == 1, (rc, left, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(base + STD.curve(5, 2) + load + dr(-999)))
+            check("S %s — SIDR 2 곡선만 있어도 끄는 카드를 남긴다" % op, rc == 0 and len(kw(out)) == 2 and left == ["1", "5"], (rc, left, kw(out), log))
+            for flag in (1, 5, 0):
+                rc, left, warn, log, out = run(d, op, deck(two + load + dr(flag)))
+                check("S %s — IDRFLG %d 는 지금처럼 카드를 지운다 · 가리키는 곡선은 남기고 경고" % (op, flag), rc == 0 and not kw(out) and left == ["1", "5"] and len(warn) == 1 and "Kept" not in log, (rc, left, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(two + load + dr(-999) + dr(1)))
+            check("S %s — 두 장이 갈리면(-999 · 1) 꺼 둔 덱으로 보지 않는다" % op, rc == 0 and not kw(out) and left == ["1", "5"], (rc, left, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(two + load + STD.block("*INCLUDE", "dr.k")), files={"dr.k": "*KEYWORD\n" + dr(-999) + "*END\n"})
+            check("S %s — 끄는 카드가 인클루드 안이어도 곡선을 그대로 둔다 · 멈추지 않는다" % op, rc == 0 and left == ["1", "5", "9"] and not warn, (rc, left, log))
+        for name in ("long", "plus", "comma"):
+            f = Form(name)
+            rc, left, warn, log, out = run(d, "explicit", deck(f.curve(1, 0) + f.curve(5, 1) + f.block("*LOAD_BODY_Z", (1, 1.0, 5)) + dr(-999, f), f))
+            check("S 칸 폭 %s — -999 를 제 칸에서 읽는다" % name, rc == 0 and len(kw(out)) == 2 and left == ["1", "5"], (rc, left, kw(out), log))
+        for flag, n in ((-999, 2), (1, 0)):
+            rc, left, warn, log, out = run(d, "relax", deck(two + load + dr(flag)), "strip: true\n")
+            check("S relax strip — IDRFLG %d 면 이완 카드 %d 장" % (flag, n), rc == 0 and len(kw(out)) == n and left == ["1", "5", "9"], (rc, left, kw(out), log))
+        rc, left, warn, log, out = run(d, "relax", deck(two + load + dr(-999)))
+        check("S relax — 이완을 걸라는 말이므로 -999 를 새 카드로 갈음한다", rc == 0 and len(kw(out)) == 2 and "-999" not in out, (rc, left, kw(out), log))
 
         print("== O. 지금처럼 · 세 op")
         for op in OPS:

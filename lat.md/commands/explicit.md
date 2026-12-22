@@ -52,8 +52,8 @@ keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 DEFINE_CU
 
 | 키워드 | 원래 소속 |
 |--------|----------|
-| `*CONTROL_DYNAMIC_RELAXATION` | relax |
-| `*DATABASE_BINARY_D3DRLF` | relax |
+| `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG -999 면 남긴다) | relax |
+| `*DATABASE_BINARY_D3DRLF`(위와 같다) | relax |
 | `*CONTROL_IMPLICIT_GENERAL` | implicit |
 | `*CONTROL_IMPLICIT_DYNAMICS` | implicit |
 | `*CONTROL_IMPLICIT_SOLUTION` | implicit |

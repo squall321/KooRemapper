@@ -86,9 +86,9 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 ### 처리 파이프라인
 
 #### 제거 (항상)
-- `*CONTROL_DYNAMIC_RELAXATION`
+- `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG 가 -999 면 남긴다 — `drSwitchedOff` · explicit · modal · relax strip 도 같다)
 - `*CONTROL_BULK_VISCOSITY`
-- `*DATABASE_BINARY_D3DRLF`
+- `*DATABASE_BINARY_D3DRLF`(위와 같다)
 
 `keep_dr_curves: false`(기본)면 `SIDR = 1` 인 `*DEFINE_CURVE` 도 지웁니다 — 덱에 남는 카드가 가리키는 곡선은 남기고 경고 한 줄로 말합니다(2026-12-22 · `src/commands/dr_curves.cpp`).
 

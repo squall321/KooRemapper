@@ -768,13 +768,77 @@ def part_k(bx):
           (r.rc, r2.rc, r3.rc, r.text[-300:], r2.text[-300:]))
 
 
+def six_kinds():
+    """파트 일곱 갈래 — 1 육면체 · 2 사각 셸 · 3 사면체 · 4 보 · 5 *PART 카드만 · 6 두께 셸 · 7 삼각 셸. SIGY 있는 재질이라 formstrain 도 돈다"""
+    L, n = ["*KEYWORD", "*NODE"], 0
+    grid = {}
+    for g in range(5):
+        for k in range(2):
+            for j in range(2):
+                for i in range(3):
+                    n += 1
+                    grid[g, i, j, k] = n
+                    L.append("%8d%16.6f%16.6f%16.6f" % (n, 10 * g + i, j, k + (0.2 * i * i if g == 1 else 0)))
+    row = lambda *v: "".join("%8d" % x for x in v)
+    hexa = lambda g, i: [grid[g, i, 0, 0], grid[g, i + 1, 0, 0], grid[g, i + 1, 1, 0], grid[g, i, 1, 0], grid[g, i, 0, 1], grid[g, i + 1, 0, 1], grid[g, i + 1, 1, 1], grid[g, i, 1, 1]]
+    L += ["*ELEMENT_SOLID"] + [row(1 + i, 1, *hexa(0, i)) for i in (0, 1)]
+    c = hexa(2, 0)
+    for e, q in enumerate(((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6))):
+        v = [c[z] for z in q]
+        L.append(row(10 + e, 3, *(v + [v[3]] * 4)))
+    c = hexa(1, 0), hexa(1, 1)
+    L += ["*ELEMENT_SHELL", row(20, 2, *c[0][:4]), row(21, 2, *c[1][:4]), row(22, 7, c[0][4], c[0][5], c[0][6], c[0][6])]
+    L += ["*ELEMENT_BEAM", row(30, 4, grid[3, 0, 0, 0], grid[3, 1, 0, 0], grid[3, 0, 1, 0]), "*ELEMENT_TSHELL"] + [row(40 + i, 6, *hexa(4, i)) for i in (0, 1)]
+    for p, s in ((1, 1), (2, 2), (3, 3), (4, 4), (5, 1), (6, 6), (7, 2)):
+        L += ["*PART", "p%d" % p, f10(p, s, 1)]
+    L += ["*SECTION_SOLID", f10(1, 1), "*SECTION_SOLID", f10(3, 10), "*SECTION_SHELL", f10(2, 2, 0.83, 3), f10(0.5, 0.5, 0.5, 0.5), "*SECTION_BEAM", f10(4, 1), f10(1, 1),
+          "*SECTION_TSHELL", f10(6, 1), "*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(1, "7.85E-9", 210000.0, 0.3, 200.0, 1000.0), "", "", "", "*END"]
+    return "\n".join(L) + "\n"
+
+
+def part_l(bx):
+    print("[L 번호는 있는데 이 단계가 바꿀 꼴의 요소가 없는 파트 — [WARN] 한 줄 · rc 는 그대로(사용자 결정 12-22 「경고 한 줄을 더한다」)]")
+    U, deck = uses(), six_kinds()
+    any_ = {1, 2, 3, 6, 7}
+    takes = {"tet10": ({3}, "사면체"), "hex20": ({1, 6}, "육면체"), "quad8": ({2}, "사각 셸"), "tria6": ({7}, "삼각 셸"), "refine": (any_, "셸 · 솔리드"),
+             "split": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "wrap": (any_, "셸 · 솔리드"), "fillet": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "formstrain": ({2, 7}, "사각 셸 · 삼각 셸")}
+    warn = lambda r: [l.strip() for l in r.text.splitlines() if "바꿀 요소(" in l]
+    line = lambda op, ids, what: "[WARN] %s: PID %s 에는 이 단계가 바꿀 요소(%s)가 없다 — 그 파트는 그대로 둔다" % (op, ", ".join(map(str, ids)), what)
+    for op, (ok, what) in takes.items():
+        bad = []
+        for p in range(1, 8):
+            r = bx.asm([item(op, one(p), U[op])], deck)
+            if r.rc != 0 or r.k is None or warn(r) != ([] if p in ok else [line(op, [p], what)]):
+                bad.append((p, r.rc, warn(r), r.text[-200:]))
+        check("★%s — 바꿀 요소가 있는 파트 %s 는 말이 없고 나머지는 [WARN] 한 줄 · rc 0" % (op, sorted(ok)), not bad, bad[:2])
+        it = lambda sel: [item(op, sel, U[op])]
+        good = min(ok)
+        mix, lone, every = bx.asm(it(many([good, 5, 4])), deck), bx.asm(it(one(good)), deck), bx.asm(it(""), deck)
+        ids = sorted(int(x) for l in warn(mix) for x in re.search(r"PID ([\d, ]+) 에는", l).group(1).split(","))
+        check("%s 섞인 목록 — 4 · 5 를 말하고 산출은 고칠 파트만 적은 것과 같다 · 파트를 안 적으면 말이 없다" % op,
+              mix.rc == 0 and mix.files == lone.files and ids == [4, 5] and not warn(every), (mix.rc, warn(mix), warn(every), mix.text[-300:]))
+    w = side_files()
+    for op in ("bend", "warpage", "merge"):
+        r, r2 = bx.asm([item(op, many([1, 4, 5]), U[op])], deck, w), bx.asm([item(op, one(5), U[op])], deck, w)
+        check("%s 섞인 목록은 [WARN] · 요소 있는 파트가 하나도 없으면 예전처럼 rc 1" % op, r.rc == 0 and warn(r) == [line(op, [4, 5], "셸 · 솔리드")] and r2.rc == 1 and not r2.files,
+              (r.rc, warn(r), r2.rc, r.text[-300:]))
+    r, r2 = bx.asm([item("disconnect", one(2), "    mode: full\n")], deck), bx.asm([item("disconnect", one(6), "    mode: full\n")], deck)
+    check("disconnect full — 셸 파트는 [WARN] · 두께 셸은 제 글 하나만", r.rc == 0 and warn(r) == [line("disconnect full", [2], "육면체 · 사면체 · 오면체")] and r2.rc == 0 and not warn(r2) and
+          "두께 셸(*ELEMENT_TSHELL)" in r2.text, (r.rc, warn(r), r2.rc, r2.text[-300:]))
+    r = bx.asm([item("refine", one(1), U["refine"]), item("wrap", one(1), U["wrap"])], deck)
+    r2 = bx.run("refine", "model: m.k\noutput: o.k\ntarget_pids: [1, 5]\n" + textwrap.dedent(U["refine"]), deck)
+    check("앞 단계가 더한 요소도 센다 · 단독 명령도 같은 글", r.rc == 0 and not warn(r) and r2.rc == 0 and warn(r2) == [line("refine", [5], "셸 · 솔리드")], (r.rc, warn(r), r2.rc, warn(r2)))
+    r = bx.asm([item("wrap", many([1, 5]), U["wrap"])], deck)
+    check("wrap — 요소 없는 파트의 반지름(1.0)을 층 차례와 견주지 않는다", r.rc == 0 and "has smaller radius" not in r.text, r.text[-300:])
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     bx = Box(os.path.abspath(sys.argv[1]))
     try:
-        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k):
+        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l):
             f(bx)
     finally:
         shutil.rmtree(bx.top, ignore_errors=True)
