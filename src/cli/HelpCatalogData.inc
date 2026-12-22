@@ -937,7 +937,7 @@ fmax: 2000.0
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper modal modal.yaml"},
      {},
-     {}},
+     {"★가리키는 카드가 있는 DR 곡선(SIDR 1)은 남긴다(2026-12-22 · 사용자 결정 · implicit · modal · explicit) — [WARN] 한 줄 「이완 곡선(SIDR 1)을", "  가리키는 카드가 있어 남겼다 — 곡선 5(*LOAD_BODY_Z)」. 쓰이지 않는 곡선은 지금처럼 지운다. 전엔 모두 지워 LCIDDR 이 없는 곡선을 가리켰다(rc 0)", "  보는 카드 — 하중 · *BOUNDARY_PRESCRIBED_MOTION_* · 접촉 LCIDAB · 감쇠 · *DATABASE 의 LCUR · LCDT …(설명서 §29) · 인클루드 안도 · 한 다리 건너", "  (*DEFINE_TABLE 뒤의 곡선 · _2D · _3D 점 카드 · 남는 곡선 함수의 LCn). 목록에 없는 카드는 곡선 칸을 모른다 — 곡선은 지우고 같은 수가 있으면", "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 동적 이완 단계를 돈다"}},
     {"ale", "솔버 설정", "솔리드 파트를 ALE(공기·물·폭약 등 14 프리셋)로 변환 + FSI", "유체 ale fsi 공기", "KooRemapper ale <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

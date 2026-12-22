@@ -1518,7 +1518,7 @@ output: box_modal.k
 nmode: 10
 fmax: 2000.0
 """}),
-   cmds=[BOX_CMD, "KooRemapper modal modal.yaml"], outputs=["box_modal.k"])
+   cmds=[BOX_CMD, "KooRemapper modal modal.yaml"], outputs=["box_modal.k"], notes=DR_CURVES)
 op("ale", "솔버 설정", "솔리드 파트를 ALE(공기·물·폭약 등 14 프리셋)로 변환 + FSI", "유체 ale fsi 공기",
    "KooRemapper ale <config.yaml>",
    files=boxed({"ale.yaml": """model: box.k
