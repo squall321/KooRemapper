@@ -9616,8 +9616,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             // 4 interior tets (octahedron split along m03-m12 diagonal)
             addTet(pid, m01, m12, m02, m03);
             addTet(pid, m01, m12, m03, m13);
-            addTet(pid, m12, m23, m03, m02);
-            addTet(pid, m12, m23, m13, m03);
+            addTet(pid, m12, m23, m02, m03);   // 이 둘은 예전에 차례가 거꾸로라 음의 부피였다(2026-12-22)
+            addTet(pid, m12, m23, m03, m13);
             totalRefined++;
         }
 
@@ -9712,13 +9712,14 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             int i11 = createNode(v11.x, v11.y, v11.z, {n[0], n[1], n[2], n[3]}, bw(2.0/3, 2.0/3));
 
             // 9 sub-quads (3×3 grid, row-major bottom→top)
-            addQuad(pid, n[0],  t01a, i00,  t30a);
+            // t30a 는 변 n3 → n0 의 1/3(n3 쪽) · t30b 는 2/3(n0 쪽) — 예전엔 둘을 바꿔 써 왼쪽 세 칸 중 하나가 꼬이고 이웃 둘의 넓이가 틀렸다(2026-12-22)
+            addQuad(pid, n[0],  t01a, i00,  t30b);
             addQuad(pid, t01a, t01b, i10,  i00);
             addQuad(pid, t01b, n[1],  t12a, i10);
-            addQuad(pid, t30a, i00,  i01,  t30b);
+            addQuad(pid, t30b, i00,  i01,  t30a);
             addQuad(pid, i00,  i10,  i11,  i01);
             addQuad(pid, i10,  t12a, t12b, i11);
-            addQuad(pid, t30b, i01,  t23b, n[3]);
+            addQuad(pid, t30a, i01,  t23b, n[3]);
             addQuad(pid, i01,  i11,  t23a, t23b);
             addQuad(pid, i11,  t12b, n[2],  t23a);
             totalRefined++;
