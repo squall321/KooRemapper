@@ -79,16 +79,20 @@ async def test_partial_export_succeeds_with_the_counts_as_a_warning(db):
                 assert job["export"] == {"file": f"a_{target}.{ext}", "report": f"a_{target}_export.json", "outputs": f"/api/v1/jobs/{job['id']}/outputs"}
                 await runner_loop._execute(job["id"])
                 done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
-                assert (done["status"], done["exit_code"], done["progress"], done["error_summary"]) == ("succeeded", 3, 100, None), done
+                mesh_only = target == "gmsh"                         # 메시만 담는 형식 — 재질 · 해석 설정은 「뜻 없음」 이고 0 으로 끝난다(사용자 결정 12-22)
+                assert (done["status"], done["exit_code"], done["progress"], done["error_summary"]) == ("succeeded", 0 if mesh_only else 3, 100, None), done
                 outs = {f["filename"]: f["id"] for f in (await c.get(job["export"]["outputs"], headers=auth(u))).json()["data"]}
                 assert {job["export"]["file"], job["export"]["report"]} <= set(outs)
                 got = await c.get(f"/api/v1/sessions/{sid}/files/{outs[job['export']['report']]}/download", headers=auth(u))
                 n = got.json()["summary"]
+                if mesh_only:
+                    assert (n["approx"], n["dropped"], done["warnings"]) == (0, 0, None) and n["ignored"] > 0, (n, done)
+                    continue
                 assert n["approx"] + n["dropped"] > 0
                 assert done["warnings"][0].startswith(f"근사 {n['approx']} · 못 옮김 {n['dropped']} — {target} "), done["warnings"]
                 assert job["export"]["report"] in done["warnings"][0] and len(done["warnings"]) == 1
             rows = (await c.get(f"/api/v1/sessions/{sid}/jobs", headers=auth(u))).json()["data"]["items"]                      # 이력
-            assert len(rows) == 4 and all(x["status"] == "succeeded" and x["exit_code"] == 3 and x["warnings"] for x in rows)
+            assert len(rows) == 4 and sorted((x["status"], x["exit_code"], bool(x["warnings"])) for x in rows) == [("succeeded", 0, False)] + [("succeeded", 3, True)] * 3
             # 보고는 그대로 덱 표 주소로도 읽힌다
             r = await c.get(f"/api/v1/sessions/{sid}/files/{outs[job['export']['report']]}/odata/ExportCards/$count", headers=auth(u))
             assert r.status_code == 200 and int(r.text) == n["blocks"]
@@ -104,11 +108,11 @@ async def test_strict_writes_no_file_and_a_clean_deck_has_no_warning(db):
         async with client() as c:
             sid = await _session(c, u, {"a.k": _deck(), "mesh.k": _deck(material=False)})
             root = storage.session_abs_dir(u.id, sid)
-            job = (await _export(c, u, sid, model="a.k", target="gmsh", strict=True)).json()["data"]
+            job = (await _export(c, u, sid, model="a.k", target="abaqus", strict=True)).json()["data"]
             await runner_loop._execute(job["id"])
             done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
             assert (done["status"], done["exit_code"], done["warnings"]) == ("failed", 1, None) and "strict" in done["error_summary"], done
-            assert not (root / "a_gmsh.msh").exists() and (root / "a_gmsh_export.json").exists()
+            assert not (root / "a_abaqus.inp").exists() and (root / "a_abaqus_export.json").exists()
             job = (await _export(c, u, sid, model="mesh.k", target="gmsh", strict=True)).json()["data"]
             await runner_loop._execute(job["id"])
             done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
