@@ -145,7 +145,7 @@ struct Contacts {
         if (!bad.empty()) return s;
         if (id == 0 && type != 5) {
             if (form.kind == Kind::Self && !which) s.whole = true;                                         // 67644
-            else bad = name + " 가 0 이다 — 단일 면 접촉에서만 쓰는 값이다(67644) — 덱 결함이다";
+            else bad = kDeckFault + name + " 가 0 이다 — 단일 면 접촉에서만 쓰는 값이다(67644)";
             return s;
         }
         std::set<int> pids;
@@ -180,7 +180,7 @@ struct Contacts {
             }
             case 3: pids.insert(id); break;
             case 4:
-                if (which || (form.kind != Kind::Nodes && form.kind != Kind::Tie && form.kind != Kind::Break)) { bad = name + " 에 절점 세트를 쓸 수 없는 꼴이다(66810) — 덱 결함이다"; return s; }
+                if (which || (form.kind != Kind::Nodes && form.kind != Kind::Tie && form.kind != Kind::Break)) { bad = kDeckFault + name + " 에 절점 세트를 쓸 수 없는 꼴이다(66810)"; return s; }
                 if (const Set* g = d.set(Set::Kind::Node, id, bad)) s.nodes = d.nodes(*g, block);
                 if (bad.empty() && s.nodes.empty()) bad = name + " 의 절점이 하나도 없다";
                 return s;
@@ -438,7 +438,7 @@ struct Contacts {
                 } else d.lost(block, "이 꼴의 접촉은 옮기지 않는다");
                 continue;
             }
-            if (c.cardLine[2] < 0) { d.lost(block, "접촉의 필수 카드 셋이 다 있지 않다 — 덱 결함이다"); continue; }
+            if (c.cardLine[2] < 0) { d.lost(block, std::string(kDeckFault) + "접촉의 필수 카드 셋이 다 있지 않다"); continue; }
             std::string bad;
             const int width = cardWidth(m, d.cards[static_cast<size_t>(block)].kwLine);
             auto row = [&](int line) { return Row{cardcut::cut(m.deck.lines[static_cast<size_t>(line)], width).f, &bad}; };

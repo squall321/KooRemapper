@@ -270,7 +270,7 @@ TEST(SolverExport_RubberCards) {
     k.bulk = 100;
     k.prony = {{8, 10}};               // 이완 항이 G 와 같다 — 비율 0.5
     std::vector<Note> notes;
-    const auto a = abaqusMaterial(k, "M1", 0, notes);
+    const auto a = abaqusMaterial(k, "M1", 0, false, notes);
     ASSERT_TRUE(a == (std::vector<std::string>{"*MATERIAL, NAME=M1", "*DENSITY", "1.,", "*HYPERELASTIC, OGDEN, N=2, MODULI=LONG TERM", "6., 3., 2., -2., 0.02, 0.",
                                                "*VISCOELASTIC, TIME=PRONY", "0.5, 0., 0.1"}));
     ASSERT_TRUE(!notes.empty());

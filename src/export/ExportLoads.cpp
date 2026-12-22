@@ -91,7 +91,7 @@ struct Planner {
         const auto key = std::make_tuple(lcid, shift, form);
         if (const auto it = tableAt.find(key); it != tableAt.end()) return it->second;
         const auto c = ph.curves.find(lcid);
-        if (c == ph.curves.end()) { why = "곡선 " + str(lcid) + " 이 덱에 없다"; return -1; }
+        if (c == ph.curves.end()) { why = std::string(kDeckFault) + "곡선 " + str(lcid) + " 이 덱에 없다"; return -1; }
         if (!c->second.bad.empty()) { why = "곡선 " + str(lcid) + " 을 쓸 수 없다 — " + c->second.bad; return -1; }
         for (const Note& n : c->second.notes) d.say(n.block, n.cls, n.why);
         if (c->second.relaxes) d.say(c->second.block, Cls::Dropped, "동적 이완에도 쓰는 곡선이다(SIDR 2) — 이완 단계는 옮기지 않았다");
@@ -388,14 +388,14 @@ struct Planner {
             Dofs f{};
             for (size_t i = 0; i < 6; ++i) {
                 const double v = r(i + 2);
-                if (v != 0 && v != 1 && bad.empty()) bad = "자유도 칸이 0 도 1 도 아니다(" + real(v) + ") — 덱 결함이다";
+                if (v != 0 && v != 1 && bad.empty()) bad = std::string(kDeckFault) + "자유도 칸이 0 도 1 도 아니다(" + real(v) + ")";
                 f[i] = v == 1;
             }
             Frame axes{};
             if (bad.empty() && cid) d.frame(cid, axes, bad);
             std::vector<int> nodes;
             if (bad.empty() && sets) { if (const Set* s = d.set(Set::Kind::Node, who, bad)) nodes = d.nodes(*s, bi); }
-            else if (bad.empty()) { if (const int n = d.node(who)) nodes.push_back(n); else bad = "덱에 없는 절점이다"; }
+            else if (bad.empty()) { if (const int n = d.node(who)) nodes.push_back(n); else bad = std::string(kDeckFault) + "덱에 없는 절점이다"; }
             if (!bad.empty()) { d.lost(bi, bad); continue; }
             d.used(bi);
             for (const int n : nodes) hold(n, f, cid ? &axes : nullptr, bi);
@@ -421,7 +421,7 @@ struct Planner {
             if (bad.empty() && birth > 0 && plan.end > 0 && birth >= plan.end) bad = "끝 시각 뒤에 켜지는 강제 운동이다(BIRTH " + real(birth) + ")";
             std::vector<int> nodes;
             if (bad.empty()) {
-                if (what == "NODE") { if (const int n = d.node(who)) nodes.push_back(n); else bad = "덱에 없는 절점이다"; }
+                if (what == "NODE") { if (const int n = d.node(who)) nodes.push_back(n); else bad = std::string(kDeckFault) + "덱에 없는 절점이다"; }
                 else if (what == "SET") { if (const Set* s = d.set(Set::Kind::Node, who, bad)) nodes = d.nodes(*s, bi); }
                 else if (const auto g = rigidId.find(who); g != rigidId.end()) nodes.push_back(plan.rigids[static_cast<size_t>(g->second)].ref);
                 else bad = "파트 " + str(who) + " 가 옮긴 강체가 아니다";
@@ -486,7 +486,7 @@ struct Planner {
                         const int cid = r.id(7), n = d.node(r.id(0));
                         Frame f{};
                         if (bad.empty() && cid && d.frame(cid, f, bad)) s = turned(s, f);
-                        if (bad.empty() && !n) bad = "덱에 없는 절점이다";
+                        if (bad.empty() && !n) bad = std::string(kDeckFault) + "덱에 없는 절점이다";
                         if (!bad.empty()) { d.lost(bi, bad); continue; }
                         give(n, s, bi);
                         d.used(bi);
@@ -623,7 +623,7 @@ struct Planner {
                 if (styp == 1) { if (const Set* s = d.set(Set::Kind::Part, id, bad)) pids.insert(s->ids.begin(), s->ids.end()); }
                 else if (styp == 2) pids.insert(id);
                 else if (styp == 3) nodes = d.set(Set::Kind::Node, id, bad);
-                else bad = "STYP " + str(styp) + " 은 매뉴얼에 없는 값이다(1 ~ 3) — 덱 결함이다";
+                else bad = std::string(kDeckFault) + "STYP " + str(styp) + " 은 매뉴얼에 없는 값이다(1 ~ 3)";
             }
             std::vector<int> who;
             if (bad.empty()) {
@@ -685,11 +685,11 @@ struct Planner {
             const Row r = d.row(b, k, &bad);
             const int who = r.id(0), dof = r.id(1);
             if (bad.empty() && (dof == 4 || dof == 8)) bad = "면을 따라가는 힘(DOF " + str(dof) + ")은 옮기지 않는다";
-            if (bad.empty() && (dof < 1 || dof > 7)) bad = "DOF " + str(dof) + " 은 매뉴얼에 없는 값이다 — 덱 결함이다";
+            if (bad.empty() && (dof < 1 || dof > 7)) bad = std::string(kDeckFault) + "DOF " + str(dof) + " 은 매뉴얼에 없는 값이다";
             std::vector<int> nodes;
             if (bad.empty()) {
                 if (what == 's') { if (const Set* s = d.set(Set::Kind::Node, who, bad)) nodes = d.nodes(*s, bi); }
-                else if (what == 'n') { if (const int n = d.node(who)) nodes.push_back(n); else bad = "덱에 없는 절점이다"; }
+                else if (what == 'n') { if (const int n = d.node(who)) nodes.push_back(n); else bad = std::string(kDeckFault) + "덱에 없는 절점이다"; }
                 else if (const auto g = rigidId.find(who); g != rigidId.end()) {
                     nodes.push_back(plan.rigids[static_cast<size_t>(g->second)].ref);
                     if (!plan.rigids[static_cast<size_t>(g->second)].centre) d.near(bi, "힘을 무게중심이 아니라 강체의 지정 점(CMO 2)에 걸었다");
@@ -834,7 +834,7 @@ struct Planner {
             const int sid = r.id(0), dof = failure ? 7 : r.id(1);
             const double until = failure ? 0 : r(2);
             if (bad.empty() && dof == 8) bad = "전위의 묶음(DOF 8)은 옮기지 않는다";
-            if (bad.empty() && (dof < 1 || dof > 7)) bad = "DOF " + str(dof) + " 는 매뉴얼에 없는 값이다(1 ~ 8 — 4 = xy · 7 = xyz) — 덱 결함이다";
+            if (bad.empty() && (dof < 1 || dof > 7)) bad = std::string(kDeckFault) + "DOF " + str(dof) + " 는 매뉴얼에 없는 값이다(1 ~ 8 — 4 = xy · 7 = xyz)";
             if (bad.empty() && until > 0 && plan.end > 0 && until < plan.end) bad = "끝나기 전에 풀리는 묶음(TF " + real(until) + ")은 옮기지 않는다";
             const Set* s = bad.empty() ? d.set(Set::Kind::Node, sid, bad) : nullptr;
             const std::vector<int> nodes = s ? d.nodes(*s, bi) : std::vector<int>();
@@ -857,7 +857,7 @@ struct Planner {
         std::array<bool, 6> f{};
         std::string digits = c.f.size() > 2 ? deckscan::trim(c.f[2]) : std::string();
         if (digits.empty() || digits == "0") digits = "123456";
-        for (const char ch : digits) { if (ch < '1' || ch > '6') { if (bad.empty()) bad = "DDOF " + digits + " 는 매뉴얼에 없는 값이다 — 덱 결함이다"; } else f[static_cast<size_t>(ch - '1')] = true; }
+        for (const char ch : digits) { if (ch < '1' || ch > '6') { if (bad.empty()) bad = std::string(kDeckFault) + "DDOF " + digits + " 는 매뉴얼에 없는 값이다"; } else f[static_cast<size_t>(ch - '1')] = true; }
         if (bad.empty() && !dep) bad = "종속 절점이 덱에 없다";
         if (bad.empty() && c.id(3)) bad = "국소 좌표계(CIDD)는 옮기지 않는다";
         std::map<int, double> w;
@@ -972,7 +972,7 @@ struct Planner {
         rigids();
         for (const auto& f : m.nodeFix) {                                                                  // *NODE 의 TC · RC
             const auto u = codeDofs(f.tc), w = codeDofs(f.rc);
-            if (f.tc < 0 || f.tc > 7 || f.rc < 0 || f.rc > 7) d.lost(f.block, "TC · RC 가 0 ~ 7 밖인 절점이 있다 — 덱 결함이다");
+            if (f.tc < 0 || f.tc > 7 || f.rc < 0 || f.rc > 7) d.lost(f.block, std::string(kDeckFault) + "TC · RC 가 0 ~ 7 밖인 절점이 있다");
             else hold(d.node(f.node), {{u[0], u[1], u[2], w[0], w[1], w[2]}}, nullptr, f.block);
         }
         for (size_t b = 0; b < d.cards.size(); ++b) {
@@ -1024,7 +1024,7 @@ const Set* DeckRefs::set(Set::Kind kind, int id, std::string& why) const {
         return nullptr;
     }
     static const char* const names[] = {"절점", "파트", "세그먼트", "솔리드", "셸", "보", "두께 셸", "이산", ""};
-    why = std::string(names[static_cast<size_t>(kind)]) + " 세트 " + str(id) + " 이 덱에 없다";
+    why = std::string(kDeckFault) + names[static_cast<size_t>(kind)] + " 세트 " + str(id) + " 이 덱에 없다";
     return nullptr;
 }
 
@@ -1080,7 +1080,7 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why) {
             return true;
         }
     }
-    why = "좌표계 " + str(cid) + " 이 덱에 없다 — 덱 결함이다";
+    why = std::string(kDeckFault) + "좌표계 " + str(cid) + " 이 덱에 없다";
     return false;
 }
 

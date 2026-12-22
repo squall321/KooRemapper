@@ -18,6 +18,8 @@
   I 10 절점 사면체 — 덱의 중간절점 차례(매뉴얼 · 옛 convert · 뒤섞은 차례)가 무엇이든 대상의 중간절점은 제 변의 가운데에 있다
   J 유리(페리다이나믹스) — 요소마다 따로인 같은 자리 절점을 파트 안에서만 합친다 · 세트 · 세그먼트 · 보고의 갈래와 합친 수
   K 해석 종류 — 대상이 풀지 못하는 해석이면 모델만 옮기고 파일과 보고 맨 앞에 말한다 · rc 3 · OpenRadioss 는 끝 시각을 뺀다
+  L 메시만 담는 대상(Gmsh) — 재질 · 섹션 · 구속 · 하중 · 접촉은 뜻 없음 · rc 0 · strict 도 쓴다 · 몇 장인지 말한다 · 메시를 바꾸는 카드는 그대로 못 옮김
+    덱 결함 — 매뉴얼에 없는 이름은 짐작하지 않고 그렇게 말한다
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -272,6 +274,7 @@ def read_msh(path):
     return m
 
 
+MESH_RC = {"abaqus": 3, "ansys": 3, "gmsh": 0}      # 메시가 온전한 덱의 종료 코드 — Gmsh 에는 재질 · 섹션이 뜻이 없다(사용자 결정 2026-12-22)
 READERS = {"abaqus": (".inp", read_inp), "ansys": (".cdb", read_cdb), "gmsh": (".msh", read_msh)}
 
 # ── 기하 ──
@@ -467,7 +470,7 @@ def section_a(binary, wd):
     for t in READERS:
         rc, out, m, rep = run(binary, wd, t)
         got[t] = m
-        if not check("A-1 %s — rc 3(못 옮긴 것과 근사가 있다)이고 되읽힌다" % t, rc == 3 and m is not None, out):
+        if not check("A-1 %s — rc %d(재질 · 섹션을 %s)이고 되읽힌다" % (t, MESH_RC[t], "못 옮겼다" if MESH_RC[t] else "세지 않는다"), rc == MESH_RC[t] and m is not None, out):
             continue
         check("A-2 %s — 절점 번호 · 자리가 덱과 같다" % t, len(m.nodes) == len(d.nodes) and
               all(max(abs(a - b) for a, b in zip(m.nodes[i], p)) < 1e-12 for i, p in enumerate(d.nodes, 1)))
@@ -531,8 +534,8 @@ def section_b(binary, wd):
     for t in READERS:
         rc, out, m, rep = run(binary, wd, t)
         big = t == "gmsh"
-        ok = rc == 3 and (min(m.nodes) == 1999999901 if big else sorted(m.nodes) == list(range(1, len(d.nodes) + 1)))
-        ren = rep["target_detail"]["renumbered"]["nodes"] if rc == 3 else None
+        ok = rc == MESH_RC[t] and (min(m.nodes) == 1999999901 if big else sorted(m.nodes) == list(range(1, len(d.nodes) + 1)))
+        ren = rep["target_detail"]["renumbered"]["nodes"] if ok else None
         check("B-4 ★%s — 10 자리 절점 번호%s" % (t, "를 그대로 쓴다" if big else "는 1 부터 다시 매기고 지도를 낸다"),
               ok and (ren == [] if big else ren == [[1999999901, 1, len(d.nodes)]] and kws(rep)["*NODE"]["approx"] == 1) and
               abs(volume(m, want[7][2]) - 1) < 1e-9, out)
@@ -602,12 +605,13 @@ def section_d(binary, wd):
         check("D-1 ★%s — 대장의 블록 수가 *END 까지의 키워드 줄 수 %d 와 같다 · 분류 합도 같다" % (t, n),
               len(rep["cards"]) == s["blocks"] == n == s["exact"] + s["approx"] + s["dropped"] + s["ignored"] and rep["keywords_after_end"] == 1, s)
         k = kws(rep)
-        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속은 못 옮김 · 재질은 .msh 에서만 못 옮김 · 출력 요청은 뜻 없음" % t,
-              k["*FROBNICATE_THINGS"]["dropped"] == 1 and not k["*FROBNICATE_THINGS"]["in_table"] and s["outside_table"] == 1 and
-              k["*BOUNDARY_SPC_NODE"]["dropped"] == 1 and k["*MAT_ELASTIC"]["dropped" if t == "gmsh" else "exact"] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
+        lost = "ignored" if t == "gmsh" else "dropped"
+        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속은 %s · 재질은 .msh 에서만 뜻 없음 · 출력 요청은 ignored" % (t, lost),
+              rc == 3 and k["*FROBNICATE_THINGS"]["dropped"] == 1 and not k["*FROBNICATE_THINGS"]["in_table"] and s["outside_table"] == 1 and
+              k["*BOUNDARY_SPC_NODE"][lost] == 1 and k["*MAT_ELASTIC"]["ignored" if t == "gmsh" else "exact"] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
         check("D-3 %s — 못 옮김 · 근사마다 까닭이 있다" % t, all(c["why"] for c in rep["cards"] if c["class"] in ("dropped", "approx")))
         head = open(os.path.join(wd, t + READERS[t][0])).read()[:4000]
-        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and "*BOUNDARY_SPC_NODE (1)" in head, head[:900])
+        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and "*FROBNICATE_THINGS (1)" in head and ("*BOUNDARY_SPC_NODE (1)" in head) == (t != "gmsh"), head[:900])
         rc2, out2, _m, rep2 = run(binary, wd, t, name="s", strict="true")
         check("D-5 ★%s — strict: rc 1 · 파일 없음 · 보고가 까닭을 말한다" % t,
               rc2 == 1 and not os.path.exists(os.path.join(wd, "s" + READERS[t][0])) and rep2["output_written"] is False and "strict" in rep2["error"], out2)
@@ -637,7 +641,7 @@ def section_e(binary, wd):
     def each(tag, name):
         for t in READERS:
             rc, out, m, rep = run(binary, wd, t)
-            check("%s %s — %s" % (tag, t, name), rc == 3 and same(m, base[t]), out)
+            check("%s %s — %s" % (tag, t, name), rc == MESH_RC[t] and same(m, base[t]), out)
     each("E-0", "바탕")
     write(os.path.join(wd, "d.k"), d.text(sets).replace("\n", "\r\n"))
     each("E-1", "CRLF 덱")
@@ -666,7 +670,7 @@ def section_e(binary, wd):
         rc, out, m, rep = run(binary, wd, t)
         names = re.findall(r"\bP40_\w+", open(os.path.join(wd, t + READERS[t][0])).read())
         check("E-7 ★%s — 한글(CP949) 제목 · %d 자를 넘는 제목 · 겹친 제목이어도 파트가 다 있다" % (t, lim),
-              rc == 3 and m.parts == base[t].parts and names and max(map(len, names)) <= lim, (out, names[:2]))
+              rc == MESH_RC[t] and m.parts == base[t].parts and names and max(map(len, names)) <= lim, (out, names[:2]))
     # 칸을 어긋나게 쓴 덱(10 칸 간격) — 리더가 빈칸으로 가른다
     sh = "*KEYWORD\n*NODE\n" + "".join("%10d%16.4f%16.4f%16.4f\n" % ((i,) + p) for i, p in enumerate(HEX[:4], 1)) + \
          "*ELEMENT_SHELL\n" + "".join("%10d" % v for v in (7, 3, 1, 2, 3, 4)) + "\n*END\n"
@@ -860,7 +864,7 @@ def section_j(binary, wd):
     for name, cards in sec.items():
         body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.9f%16.9f%16.9f\n" % ((i,) + p) for i, p in enumerate(N, 1)) + "*ELEMENT_SOLID\n" + \
                "".join(ints([e, pid] + n) + "\n" for e, pid, n in E) + "*PART\n\n" + c(1, 1, 1) + "\n*PART\n\n" + c(2, 1, 1) + "\n" + cards + \
-               "*SET_NODE_LIST\n" + c(1) + "\n" + c(5, 9, 1) + "\n*SET_NODE_LIST\n" + c(2) + "\n" + c(1, 2) + "\n*SET_SEGMENT\n" + c(1) + "\n" + c(13, 14, 15, 16) + "\n*END\n"
+               "*SET_NODE_LIST\n" + c(1) + "\n" + c(5, 9, 10) + "\n*SET_NODE_LIST\n" + c(2) + "\n" + c(1, 2) + "\n*SET_SEGMENT\n" + c(1) + "\n" + c(9, 10, 14, 13) + "\n*END\n"
         write(os.path.join(wd, "d.k"), body)
         for t in READERS:
             rc, out, m, rep = run(binary, wd, t)
@@ -872,11 +876,21 @@ def section_j(binary, wd):
             k = kws(rep)
             check("J-3 %s — 절점 · 요소 · 파트 카드에 말한다(파트 2 에는 말하지 않는다)" % t, all("합쳐" in "".join(k[x]["why"]) for x in ("*NODE", "*ELEMENT_SOLID", "*PART")) and
                   "파트 2 은" not in "".join(k["*PART"]["why"]) and k["*NODE"]["items"] == 28, k)
-            check("J-4 ★%s — 세트의 멤버도 남은 절점을 가리키고 멤버가 줄었다고 말한다" % t, sorted(map(sorted, m.sets.values()))[:2] == [[1, 2], [1, 5]] and
+            check("J-4 ★%s — 세트의 멤버도 남은 절점을 가리키고 멤버가 줄었다고 말한다" % t, sorted(map(sorted, (v for n, v in m.sets.items() if n.startswith("NSET")))) == [[1, 2], [5, 6]] and
                   [x["class"] for x in rep["cards"] if x["keyword"] == "*SET_NODE_LIST"] == ["approx", "exact"], (m.sets, rep["cards"]))
+            if t == "gmsh":
+                check("J-6 ★세그먼트도 남은 절점을 가리킨다", [tuple(x) for n, v in m.surf.items() if n.startswith("SEG1") for x in v] == [(5, 6, 14, 13)], m.surf)
     write(os.path.join(wd, "d.k"), body.replace("*MAT_ELASTIC_PERI", "*MAT_ELASTIC"))
     rc, out, m, rep = run(binary, wd, "gmsh")
     check("J-5 유리가 아니면 같은 자리 절점을 합치지 않는다", len(m.nodes) == 32 and rep["parts"][0]["kind"] == "plain" and "joined_nodes" not in rep["parts"][0], rep["parts"])
+    # 문턱 안에서 어긋난 자리(칸막이의 이웃 칸) · 한 요소의 두 절점이 같은 자리인 요소
+    X = list(HEX) + [(x - (2e-4 if z == 0 and x == 0 else 0), y, z + 1) for x, y, z in HEX] + [(x + 5, y, z) if i != 7 else (HEX[6][0] + 5, HEX[6][1], HEX[6][2]) for i, (x, y, z) in enumerate(HEX)]
+    body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.9f%16.9f%16.9f\n" % ((i,) + p) for i, p in enumerate(X, 1)) + "*ELEMENT_SOLID\n" + "".join(ints([e + 1, 1] + list(range(8 * e + 1, 8 * e + 9))) + "\n" for e in range(3)) + \
+           "*PART\n\n" + c(1, 1, 1) + "\n" + sec["section"] + "*END\n"
+    write(os.path.join(wd, "d.k"), body)
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("J-7 문턱(변 1 의 0.001 배) 안에서 0.0002 어긋난 절점도 합친다", m.elems[2][1] == (5, 6, 7, 8, 13, 14, 15, 16), m.elems[2])
+    check("J-8 합치면 요소가 찌그러지는 절점은 합치지 않고 말한다", m.elems[3][1] == tuple(range(17, 25)) and any("찌그러지는" in w for w in kws(rep)["*ELEMENT_SOLID"]["why"]), (m.elems[3], kws(rep)["*ELEMENT_SOLID"]["why"]))
 
 
 def section_k(binary, wd):
@@ -909,7 +923,7 @@ def section_k(binary, wd):
                 first = text.split("\n")[2:3]
             a = rep["analysis"]
             check("K-1 ★%s · %s — 해석 종류를 읽고 풀지 못할 때만 말한다" % (name, t), (a["type"], a["model_only"], a["note"]) == (kind, only, said if only else None) and
-                  list(rep)[0] == "analysis" and (said in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
+                  list(rep)[0] == "analysis" and (said + "(" in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
             if only:
                 check("K-2 %s · %s — 파일 머리의 맨 앞 줄이 그 말이다" % (name, t), "MODEL ONLY" in first[0] and "(%s)" % kind in first[0] and first[0].isascii(), first)
                 k = kws(rep)
@@ -924,11 +938,38 @@ def section_k(binary, wd):
     check("K-6 strict — 모델만 옮길 덱은 쓰지 않는다", rc == 1 and not os.path.exists(os.path.join(wd, "s.k")) and rep["analysis"]["model_only"] is True, (rc, rep))
 
 
+def section_l(binary, wd):
+    print("[L 메시만 담는 대상 · 덱 결함]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    held = "".join("%8d%16.6f%16.6f%16.6f%8d%8d\n" % ((i,) + p + ((7, 0) if i == 1 else (0, 0))) for i, p in enumerate(HEX, 1))
+    body = "*KEYWORD\n*NODE\n" + held + "*ELEMENT_SOLID_ORTHO\n" + ints([1, 1] + list(range(1, 9))) + "\n" + "%16.4f" * 3 % (1, 0, 0) + "\n" + "%16.4f" * 3 % (0, 1, 0) + "\n" + \
+           "*PART\nblock\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n"
+    rest = ["*MAT_ELASTIC", c(1, "2.0E-9", 7.0e4, 0.2), "*EOS_GRUNEISEN", c(1), "*HOURGLASS", c(1), "*DEFINE_CURVE", c(1), "%20g%20g" % (0, 0), "%20g%20g" % (1, 1), "*BOUNDARY_SPC_NODE", c(1, 0, 1), "*LOAD_NODE_POINT", c(1, 1, 1),
+            "*INITIAL_VELOCITY_GENERATION", c(1, 2, 0.0, 1.0), c(0), "*DAMPING_GLOBAL", c(0, 0.1), "*CONTACT_AUTOMATIC_SINGLE_SURFACE", c(0), c(0), c(0), "*CONSTRAINED_NODAL_RIGID_BODY", c(1, 0, 1), "*CONSTRAINED_RIGID_BODY", c(1, 2),
+            "*RIGIDWALL_PLANAR", c(0), c(0), c(0), "*CONTROL_TERMINATION", c(1.0), "*PARAMETER", "R thk      1.0", "*DATABASE_GLSTAT", c(1.0), "*ELEMENT_PLOTEL", "$ 빈 블록"]
+    write(os.path.join(wd, "d.k"), body + "\n".join(rest) + "\n*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh", strict="true")
+    k = kws(rep)
+    names = [l for l in rest if l[0] == "*" and l not in ("*DATABASE_GLSTAT", "*ELEMENT_PLOTEL")] + ["*SECTION_SOLID"]
+    check("L-1 ★메시가 온전하면 strict 에서도 rc 0 — 절점 여덟 · 요소 하나 · 파트 하나", rc == 0 and len(m.nodes) == 8 and m.parts[1] == {1} and rep["summary"]["approx"] == rep["summary"]["dropped"] == 0, out)
+    check("L-2 재질 · 섹션 · 구속 · 하중 · 접촉 · 해석 설정은 뜻 없음이고 까닭이 있다", all(k[x]["ignored"] == 1 and "메시만 담는다" in k[x]["why"][0] for x in names), {x: k[x] for x in names if k[x]["ignored"] != 1})
+    check("L-3 몇 장을 안 실었는지 말한다(덱의 틀 · 출력 요청은 세지 않는다)", "싣지 않은 카드 %d 장" % len(names) in out, (len(names), out))
+    check("L-4 절점 카드의 구속 · 요소의 재질축은 까닭만 남기고 분류를 올리지 않는다", k["*NODE"]["exact"] == 1 and "TC · RC" in " ".join(k["*NODE"]["why"]) and k["*ELEMENT_SOLID_ORTHO"]["exact"] == 1 and "ORTHO" in " ".join(k["*ELEMENT_SOLID_ORTHO"]["why"]), k["*NODE"])
+    for t in ("abaqus", "ansys"):
+        k = kws(run(binary, wd, t)[3])
+        check("L-5 %s — 같은 카드가 근사 · 못 옮김으로 남는다" % t, k["*NODE"]["approx"] == 1 and k["*MAT_ELASTIC"]["ignored"] == 0 and k["*CONTACT_AUTOMATIC_SINGLE_SURFACE"]["ignored"] == 0, k["*NODE"])
+        check("L-6 ★%s — 매뉴얼에 없는 이름(*CONSTRAINED_RIGID_BODY)은 덱 결함으로 말한다" % t, k["*CONSTRAINED_RIGID_BODY"]["dropped"] == 1 and k["*CONSTRAINED_RIGID_BODY"]["why"][0].startswith("덱 결함") and "*CONSTRAINED_RIGID_BODIES" in k["*CONSTRAINED_RIGID_BODY"]["why"][0], k["*CONSTRAINED_RIGID_BODY"])
+    for kw, card in (("*PART_MOVE", c(1, 1.0)), ("*NODE_TRANSFORM", c(1, 1)), ("*FROBNICATE", c(1))):
+        write(os.path.join(wd, "d.k"), body + "\n".join(rest + [kw, card]) + "\n*END\n")
+        rc, out, m, rep = run(binary, wd, "gmsh")
+        check("L-7 %s — 메시를 바꾸거나 모르는 카드는 Gmsh 에서도 못 옮김 · rc 3" % kw, rc == 3 and kws(rep)[kw]["dropped"] == 1, out)
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

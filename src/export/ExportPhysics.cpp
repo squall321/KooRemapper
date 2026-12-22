@@ -46,6 +46,7 @@ struct Reader {
     void mooney(const Rows& d, int w, Law& k, std::string& bad);
     void rubber77(bool ogden, const Rows& d, int w, Law& k, std::string& bad);
     void simplified(const std::string& name, const Rows& d, int w, Law& k, std::string& bad);
+    void lowDensityFoam(const Rows& d, int w, Law& k, std::string& bad);
     void viscoelastic(const Rows& d, int w, Law& k, std::string& bad);
     void generalViscoelastic(const std::string& name, const Rows& d, int w, Law& k, std::string& bad);
     void orientedCrack(const Rows& d, int w, Law& k, std::string& bad);
@@ -210,7 +211,9 @@ void Reader::rigid(const Rows& d, int w, Law& k, std::string& bad) {
     elastic(d, w, k, bad);
     k.notes.clear();
     const Row c = row(d, 0, w, &bad), s = row(d, 1, w, &bad);
-    lost(k, c(4) != 0 || c(5) != 0 || c(6) != 0 || (c.f.size() > 7 && !deckscan::trim(c.f[7]).empty()), Cls::Dropped, "다른 프로그램과의 결합(N · COUPLE · M · ALIAS)은 옮기지 않았다");
+    const std::string alias = c.f.size() > 7 ? deckscan::trim(c.f[7]) : std::string();
+    double none = 0;                                        // ALIAS 는 이름이거나 번호다 — 0 을 적은 덱은 빈 칸과 같다
+    lost(k, c(4) != 0 || c(5) != 0 || c(6) != 0 || (!alias.empty() && !(carryover::realField(alias, none) && none == 0)), Cls::Dropped, "다른 프로그램과의 결합(N · COUPLE · M · ALIAS)은 옮기지 않았다");
     if (d.size() > 2) {
         std::string ignore;
         const Row l = row(d, 2, w, &ignore);
@@ -403,8 +406,9 @@ void Reader::simplified(const std::string& name, const Rows& d, int w, Law& k, s
     const Row a = row(d, 0, w, &bad), s = row(d, 1, w, &bad);
     k.ro = a(1);
     const double pr = s(7);
-    if (pr > 0 && pr < 0.49) { bad = "폼 갈래(PR " + real(pr) + ")는 이 판에서 옮기지 않는다"; return; }
-    if (!(a(2) > 0)) { if (bad.empty()) bad = "부피 탄성 계수(KM)가 0 이하다"; return; }
+    const bool foam = pr > 0 && pr < 0.49;                  // 힐의 폼 식 — KM 은 시간 간격과 접촉에만 쓴다(Vol_II 95570)
+    if (foam) k.kind = Law::Kind::Foam;
+    else if (!(a(2) > 0)) { if (bad.empty()) bad = "부피 탄성 계수(KM)가 0 이하다"; return; }
     k.bulk = a(2);
     int block = curveBlock(s.id(3));
     if (const auto t = tables.find(s.id(3)); t != tables.end()) {
@@ -417,9 +421,10 @@ void Reader::simplified(const std::string& name, const Rows& d, int w, Law& k, s
     }
     if (!specimen(s, block, k, bad)) return;
     double slope = 0;
-    for (size_t i = 1; i < k.test.size(); ++i) if (k.test[i].first >= 0) { slope = (k.test[i].second - k.test[i - 1].second) / (k.test[i].first - k.test[i - 1].first); break; }
+    for (size_t i = 1; i < k.test.size(); ++i) if (k.test[i].first > 0 || i + 1 == k.test.size()) { slope = (k.test[i].second - k.test[i - 1].second) / (k.test[i].first - k.test[i - 1].first); break; }
     if (!(slope > 0)) { bad = "시험 곡선의 처음 기울기가 0 이하다"; return; }
-    smallStrain(slope / 3, k);
+    if (foam) { k.e = slope; k.nu = pr; }
+    else smallStrain(slope / 3, k);
     const std::string option = name.substr(std::string("*MAT_SIMPLIFIED_RUBBER/FOAM").size());
     lost(k, !option.empty(), Cls::Dropped, "옵션 " + option + " 은 옮기지 않았다 — 본체만 옮겼다");
     lost(k, a(3) != 0, Cls::Approx, "감쇠 계수(MU)는 옮기지 않았다");
@@ -434,6 +439,33 @@ void Reader::simplified(const std::string& name, const Rows& d, int w, Law& k, s
     for (; at < d.size(); ++at) {
         relax(row(d, at, w, &bad), k);
     }
+}
+
+// *MAT_LOW_DENSITY_FOAM (057) — Card 1 MID RO E LCID TC HU BETA DAMP · Card 2 SHAPE FAIL BVFLAG ED BETA1 KCON REF. 압축은 곡선(압축을 양수로 적은 공칭 값) · 인장은 E·ε ·
+// 옆으로 퍼지지 않는다 (Vol_II 39024 ~ 39230)
+void Reader::lowDensityFoam(const Rows& d, int w, Law& k, std::string& bad) {
+    k.kind = Law::Kind::Foam;
+    k.lowDensity = true;
+    const Row a = row(d, 0, w, &bad), b = row(d, 1, w, &bad);
+    k.ro = a(1);
+    k.e = a(2);
+    if (tables.count(a.id(3))) { if (bad.empty()) bad = "온도마다의 곡선(표 LCID " + str(a.id(3)) + ")은 옮기지 않는다"; return; }
+    const Curve* cv = curve(curveBlock(a.id(3)), k, bad, "LCID " + str(a.id(3)));
+    if (!cv) return;
+    Points p = cv->p;
+    while (p.size() > 1 && p[1].first <= 0) p.erase(p.begin());
+    if (p.size() < 2) { bad = "압축 곡선의 점이 둘보다 적다"; return; }
+    const double y0 = p[0].second - p[0].first * (p[1].second - p[0].second) / (p[1].first - p[0].first);
+    if (p[0].first > 0) p.insert(p.begin(), {0.0, 0.0});
+    p[0] = {0.0, 0.0};
+    lost(k, std::fabs(y0) > 1e-6 * std::fabs(p.back().second), Cls::Approx, "압축 곡선이 변형률 0 에서 응력 " + real(y0) + " 이다 — 0 으로 적었다");
+    for (auto q = p.rbegin(); q != p.rend(); ++q) k.test.push_back({-q->first, -q->second});
+    if (a(4) > 0 && a(4) < 1e19) { k.cutoff = a(4); k.tear = b(1) == 1; }
+    lost(k, a(5) > 0 && a(5) < 1, Cls::Dropped, "이력 제하(HU " + real(a(5)) + " · SHAPE · BETA)는 옮기지 않았다 — 같은 곡선으로 되돌아간다");
+    lost(k, true, Cls::Approx, "점성(DAMP " + real(a(7) != 0 ? a(7) : 0.05) + ")과 부피 점성 설정(BVFLAG " + str(b.id(2)) + ")은 옮길 자리가 없다");
+    lost(k, b(3) != 0, Cls::Dropped, "속도 효과(ED · BETA1)는 옮기지 않았다");
+    lost(k, b(5) != 0, Cls::Approx, "접촉 강성 값(KCON)은 옮기지 않았다");
+    lost(k, b(6) != 0, Cls::Dropped, "기준 형상(REF)은 옮기지 않았다");
 }
 
 // *MAT_VISCOELASTIC (006) — MID RO BULK G0 GI BETA · G(t) = GI + (G0-GI)e^(-βt) (Vol_II 20431 ~ 20452)
@@ -529,6 +561,7 @@ void Reader::readLaws() {
         else if (n == "*MAT_HYPERELASTIC_RUBBER") rubber77(false, d, w, k, bad);
         else if (n == "*MAT_OGDEN_RUBBER") rubber77(true, d, w, k, bad);
         else if (starts(n, "*MAT_SIMPLIFIED_RUBBER/FOAM")) simplified(n, d, w, k, bad);
+        else if (n == "*MAT_LOW_DENSITY_FOAM") lowDensityFoam(d, w, k, bad);
         else if (n == "*MAT_VISCOELASTIC") viscoelastic(d, w, k, bad);
         else if (starts(n, "*MAT_GENERAL_VISCOELASTIC")) generalViscoelastic(n, d, w, k, bad);
         else if (n == "*MAT_ORIENTED_CRACK") orientedCrack(d, w, k, bad);
@@ -555,7 +588,8 @@ void Reader::readShells() {
         const bool shell = s.keyword == "*SECTION_SHELL", tshell = s.keyword == "*SECTION_TSHELL";
         if (starts(s.keyword, "*SECTION_SOLID")) {
             std::string cells;
-            for (size_t i = 2; i < a.f.size(); ++i) if (a(i) != 0) cells += (cells.empty() ? "" : " · ") + std::to_string(i + 1) + " 째 칸 " + deckscan::trim(a.f[i]);
+            const bool ambient = s.elform == 7 || s.elform == 11 || s.elform == 12;      // AET(셋째 칸)는 이 셋에서만 뜻이 있다(Vol_I 227920)
+            for (size_t i = ambient ? 2 : 3; i < a.f.size(); ++i) if (a(i) != 0) cells += (cells.empty() ? "" : " · ") + std::to_string(i + 1) + " 째 칸 " + deckscan::trim(a.f[i]);
             if (!cells.empty()) ph.notes.push_back({s.block, Cls::Approx, "ELFORM 밖의 값은 옮기지 않았다(" + cells + ")"});
         }
         if (!shell && !tshell) continue;
@@ -777,7 +811,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
 }
 
 std::string materialsJson(const Model& m, const Materials& k) {
-    static const char* const names[] = {"elastic", "rigid", "plastic", "rubber", "visco", "crack"};
+    static const char* const names[] = {"elastic", "rigid", "plastic", "rubber", "visco", "crack", "foam"};
     std::string s = "[";
     for (const auto& [mid, mat] : m.materials) {
         const auto w = k.written.find(mid);

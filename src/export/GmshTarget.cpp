@@ -97,7 +97,7 @@ std::string GmshWriter::plan(Ledger& led) {
         if (m_.deck.blocks[b].keyword == "*NODE") led.wrote(static_cast<int>(b), m_.deck.blocks[b].items);
     std::map<int, size_t> held;                              // *NODE 블록 → TC · RC 를 쓴 절점 수
     for (const NodeFix& f : m_.nodeFix) ++held[f.block];
-    for (const auto& [b, n] : held) led.mark(b, Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(n) + " 개를 옮기지 않았다 — 구속은 msh 에 자리가 없다");
+    for (const auto& [b, n] : held) led.mark(b, Cls::Ignored, "TC · RC 칸의 절점 구속 " + std::to_string(n) + " 개를 옮기지 않았다 — msh 는 메시만 담는다");
 
     // 요소 세트 — (족, 번호) → 요소 차례
     std::map<Family, std::unordered_map<int, uint32_t>> index;
@@ -316,7 +316,7 @@ std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<GmshWrite
 }  // namespace
 
 const Target& gmshTarget() {
-    static const Target t{"gmsh", "Gmsh", ".msh", "gmsh 4.14.1 read-back (nodes, elements, groups, volumes)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make};
+    static const Target t{"gmsh", "Gmsh", ".msh", "gmsh 4.14.1 read-back (nodes, elements, groups, volumes)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make, false, {}, true};
     return t;
 }
 

@@ -252,7 +252,7 @@ void AbaqusWriter::physics(Ledger& led) {
         (void)mat;
         const Law* k = mats_.of(mid);
         if (!k) continue;
-        const auto lines = abaqusMaterial(*k, materialName(mid), k->kind == Law::Kind::Crack ? shortestEdge(mid) : 0, notes);
+        const auto lines = abaqusMaterial(*k, materialName(mid), k->kind == Law::Kind::Crack ? shortestEdge(mid) : 0, ph_.implicit, notes);
         materials_.insert(materials_.end(), lines.begin(), lines.end());
         if (k->kind == Law::Kind::Rigid) notes.push_back({k->block, Cls::Approx, "강체는 *RIGID BODY 와 새 기준 절점으로 냈다 — E · PR 은 강체의 변형에 쓰이지 않고 접촉 강성도 정하지 않는다"});
     }
@@ -353,6 +353,10 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     const Law& law = *mats_.of(p.composite ? p.plies.front().mid : p.mid);
     const bool rigid = law.kind == Law::Kind::Rigid;
     const std::string control = rigid ? std::string() : controls(p, s, led);
+    for (const int mid : materialsOf(p))
+        if (const Law& f = *mats_.of(mid); f.kind == Law::Kind::Foam && s.kind != 'd' &&
+            ((f.lowDensity && !ph_.implicit) || std::any_of(s.types.begin(), s.types.end(), [](const std::string& n) { return n != "S4R" && n != "S3R"; })))
+            led.mark(f.block, Cls::Dropped, "파트 " + std::to_string(p.id) + " 의 요소(" + *s.types.begin() + ")는 문서가 이 폼 재질을 받는다고 적은 요소가 아니다(UG 22.5.2 · 22.9.1) — 요소를 바꿔야 한다");
     const std::string head = ", ELSET=" + elset + (p.composite ? std::string() : ", MATERIAL=" + materialName(p.mid));
     if (s.kind == 'd') { sections_.push_back("*SOLID SECTION" + head + control); return; }
     const int source = p.composite ? p.block : m_.sections.count(p.secid) ? m_.sections.at(p.secid).block : p.block;

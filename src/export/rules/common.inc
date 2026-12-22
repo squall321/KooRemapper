@@ -21,6 +21,7 @@
 {"*INITIAL_*", Cls::Dropped, "초기 조건은 이 판에서 아직 옮기지 않는다(단계 4)", "계획 solver-export-1222 §4"},
 {"*DAMPING_*", Cls::Dropped, "감쇠는 이 판에서 아직 옮기지 않는다(단계 4)", "계획 solver-export-1222 §4"},
 {"*CONTACT_*", Cls::Dropped, "접촉 · 묶음은 이 판에서 아직 옮기지 않는다(단계 5)", "계획 solver-export-1222 §4"},
+{"*CONSTRAINED_RIGID_BODY", Cls::Dropped, "덱 결함 — 매뉴얼에 없는 이름이다(합친 강체는 *CONSTRAINED_RIGID_BODIES 다). 짐작해 옮기지 않았다", "Vol_I 51626-51628 — 이름 목록에 *CONSTRAINED_RIGID_BODIES · _BODY_INSERT · _BODY_STOPPERS 뿐"},
 {"*CONSTRAINED_*", Cls::Dropped, "구속 요소 · 강체 묶음은 이 판에서 아직 옮기지 않는다(단계 5)", "계획 solver-export-1222 §4"},
 {"*RIGIDWALL_*", Cls::Dropped, "강체 벽은 이 판에서 아직 옮기지 않는다(단계 5)", "계획 solver-export-1222 §4"},
 {"*INTERFACE_*", Cls::Dropped, "경계 자료 · 스프링백 출력은 이 판에서 아직 옮기지 않는다", "계획 solver-export-1222 §4"},

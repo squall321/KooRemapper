@@ -49,6 +49,7 @@ double thin(Points& p, size_t most) {
 
 std::string ansysCannot(const Law& k) {
     if (k.kind == Law::Kind::Crack) return "ANSYS 에는 이 균열 거동을 받는 재질이 없다 — FS " + real(k.crack) + " 를 넘는 주응력은 결과에서 보아야 한다";
+    if (k.kind == Law::Kind::Foam) return "이 폼 거동(시험 곡선 그대로)을 받는 재질이 없고, 하이퍼폼 상수를 우리가 맞추지는 않는다";
     if (!k.test.empty()) return "시험 곡선으로 준 고무를 받는 카드(TB,HYPER,,,,RESPONSE · TB,EXPE)가 공칭 값을 받는지 문서로 확인하지 못했다";
     return std::string();
 }
