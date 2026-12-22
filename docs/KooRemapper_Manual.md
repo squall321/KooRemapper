@@ -2549,10 +2549,12 @@ OpenRadioss 로 잰 질량이 옛 덱 0.70 배 · 지금 덱 1.00 배이고, 5,7
 
 중간절점을 고르는 op 도 같은 차례로 읽습니다 — disconnect(czm · mefem)의 붙은 면(§19), boundary · rbe 의 고른 면, deck_variants ·
 apply_carryover_plan 의 「1/4 ~ 3/4」 관문. 앞 판은 다른 도구가 매뉴얼 차례로 쓴 덱에서 엉뚱한 중간절점을 골라, 붙은 면 밖의 절점을 나누거나
-SPC 세트에 면 밖의 절점을 넣고(종료 코드 0) 멀쩡한 후보를 거절했습니다. 옛 차례로 적힌 덱을 넣으면 info · modelmeta · assemble 계열이 한 줄로 알립니다
-(`[WARN] 10 절점 사면체 N 개(첫 EID …)의 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)가 아니다 — …` · 종료 코드와
-`--strict` 는 그대로 · 셈은 매뉴얼 차례로 합니다). 절점 자리로 가리므로 모서리가 많이 휘어 가리기 어려운 요소는 말하지 않습니다(그런
-요소가 고르는 op 의 대상이면 `[WARN]` 한 줄로 매뉴얼 차례로 읽었다고 말합니다). 회귀 `test_tet10_node_order.py`.
+SPC 세트에 면 밖의 절점을 넣고(종료 코드 0) 멀쩡한 후보를 거절했습니다. 옛 차례로 적힌 덱을 넣으면 **덱을 읽는 모든 명령**이 한 줄로 알립니다
+(`[WARN] 10 절점 사면체 N 개(첫 EID …)의 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)가 아니다 — …` · 종료 코드 · 산출 ·
+`--strict` 는 그대로 · 셈은 매뉴얼 차례로 합니다). 덱을 둘 읽는 strain · prestress · linkage-fit · rebind_entities_after_remesh 는 덱마다 한 줄입니다.
+말하지 않는 것은 덱을 읽지 않는 명령(generate · battery · foldsurface · refshell · matdb 목록 · version), 기준 덱의 상자 크기만 재는 generate-var,
+10 절점 사면체가 든 덱을 받지 않는 map · unfold(종료 코드 1)입니다. 절점 자리로 가리므로 모서리가 많이 휘어 가리기 어려운 요소는 말하지 않습니다(그런
+요소가 고르는 op 의 대상이면 `[WARN]` 한 줄로 매뉴얼 차례로 읽었다고 말합니다). 회귀 `test_tet10_node_order.py` · `test_tet10_order_warning.py`(명령 전수).
 
 ### 맨 두께 셸은 hex20 이 올리지 않는다 (2026-12-05 · δ7a N9)
 

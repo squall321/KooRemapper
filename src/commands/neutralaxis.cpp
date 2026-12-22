@@ -2,6 +2,7 @@
 #include "neutralaxis.h"
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Mesh.h"
 #include "core/Platform.h"
 #include "parser/GridCardWalk.h"
@@ -198,6 +199,7 @@ int runNeutralAxis(const std::string& meshFile, int axis, ConsoleOutput& console
         console.error("Failed to load mesh: " + std::string(e.what()));
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
 
     const NaResult R = computeNeutralAxis(mesh, axis, KooRemapper::shellElementThicknessOfDeck(meshFile, mesh, false));
 

@@ -65,6 +65,7 @@ set(PARSER_SOURCES
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/KFileReader.cpp
+    src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
     src/parser/DynainWriter.cpp
     src/parser/ShellReader.cpp

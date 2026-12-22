@@ -9,6 +9,7 @@
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
 #include "kw_util.h"                 // kw_tok10 — 폭 · 쉼표를 아는 칸 가르기
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "commands/pid_block.h"   // target_pid · target_pids 읽기
@@ -747,6 +748,7 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[hfdamp] " + w);
 
     console.println("[hfdamp] Model  : " + modelPath);
     console.println("[hfdamp] Output : " + outPath);

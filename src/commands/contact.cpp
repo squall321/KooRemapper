@@ -7,6 +7,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/ContactKeywords.h"
@@ -497,6 +498,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         std::string ln;
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[contact] " + w);
 
     // 인클루드 닫힘을 읽는다 — 새 세트·접촉 번호를 **그 안의 최대값 위로** 내려고.
     // ⚠ 예전에는 이 덱 하나만 세고 경고만 했다. 그래서 인클루드에 `*SET_SEGMENT 11` 이 있는 덱에

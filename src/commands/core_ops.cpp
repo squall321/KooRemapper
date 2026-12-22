@@ -1016,6 +1016,8 @@ int runStrain(const std::string& refFile, const std::string& defFile,
     }
     console.success("Loaded " + std::to_string(defMesh.getNodeCount()) + " nodes, " +
                    std::to_string(defMesh.getElementCount()) + " elements");
+    for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
     // 빈 메시는 잴 것이 없다 — 예전엔 rc 0 으로 머리 한 줄뿐인 CSV 를 썼다(주 덱이 `*INCLUDE` 뿐일 때 · 2026-11-21)
     for (const auto& why : {KooRemapper::include_scan::emptyMeshWhy(refFile, refMesh.getNodeCount(), refMesh.getElementCount()),
                             KooRemapper::include_scan::emptyMeshWhy(defFile, defMesh.getNodeCount(), defMesh.getElementCount())}) {
@@ -1358,6 +1360,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     }
     console.success("Loaded " + std::to_string(defMesh.getNodeCount()) + " nodes, " +
                    std::to_string(defMesh.getElementCount()) + " elements");
+    for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
 
     // Validate mesh pair
     std::string validationError;

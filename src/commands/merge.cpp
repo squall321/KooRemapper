@@ -9,6 +9,7 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "assembly/AssemblyConfig.h"   // pid_refs 허용값 표 — assemble 과 단독이 같은 표를 쓴다
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 assemble 과 같은 코드로 한다
 
@@ -946,6 +947,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     // 모델을 못 읽으면 여기서 끝낸다 — 예전엔 [ERROR] 만 찍고 5바이트짜리 빈 덱을 rc=0 으로 남겼다
     if (!mg_parseKFile(modelPathRun, mdl, console))
         return 1;
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPathRun); !w.empty()) console.warning(w);
     // ★새 섹션 번호의 바닥 — 정본 섹션 훑기(ModelAssembler::sectionIdTop — 번호 커서 · 이월 적용과 같은 카드 묶음 가르기)로 모든 *SECTION_*
     //   (`_TITLE` 은 묶음마다 제목 줄을 건너 · 쌓인 묶음 · 셸 · 보 · 두께 셸 섹션까지)의 가장 큰 SECID 를 본다(2026-12-04 · 사용자 결정 「열셋
     //   모두 고친다」 F3). 예전 merge 는 맨 *SECTION_SOLID 의 첫 데이터 줄만 세어 `*SECTION_SOLID_TITLE` 의 제목 줄을 SECID 로 읽고(0) 그 섹션의
