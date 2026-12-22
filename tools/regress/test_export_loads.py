@@ -980,6 +980,27 @@ def section_i(binary, wd):
             check("I-27 abaqus — 상자 없는 종류 5 는 모형 전체다", "ALL EXTERIOR" in steps(o, "CONTACT INCLUSIONS")[0][1], o.steps)
             o, rep = read(binary, wd, t, body + rows("*SET_SEGMENT", (14,), m.shell[0][2]) + endtim(1.) + rows(kw, (14, 1, 0, 3), fr, ()))
             check("I-28 ★abaqus — 일반 접촉의 셸 세그먼트는 양쪽 면이다(66841)", o.surf[steps(o, "CONTACT INCLUSIONS")[0][2][0][0]] == [(m.shell[0][0], "")], o.surf)
+        # 접촉 이름마다 — 갈래와 그 이름 때문에 하는 말(66900-67063)
+        ns = nset(5, [b[0, 0, 0], b[1, 0, 0], b[1, 1, 0], b[0, 1, 0]])
+        for name, first, kind, word in (("SURFACE_TO_SURFACE", 3, "contact", "한쪽만 보는"), ("ONE_WAY_SURFACE_TO_SURFACE", 3, "contact", "한쪽만 보는"), ("NODES_TO_SURFACE", 4, "contact", "한쪽만 보는"), ("AUTOMATIC_NODES_TO_SURFACE", 4, "contact", "벌점"),
+                                        ("AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE", 3, "contact", "벌점"), ("FORMING_ONE_WAY_SURFACE_TO_SURFACE", 3, "contact", "벌점"), ("AUTOMATIC_SURFACE_TO_SURFACE_MORTAR", 3, "contact", "MORTAR"),
+                                        ("AUTOMATIC_SURFACE_TO_SURFACE_THERMAL", 3, "contact", "THRM"), ("TIED_SURFACE_TO_SURFACE_THERMAL", 3, "tie", "THRM"), ("TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET", 4, "tie", "용수철"), ("TIED_SURFACE_TO_SURFACE_BEAM_OFFSET", 3, None, "옮기지 않는다"),
+                                        ("TIEBREAK_NODES_TO_SURFACE", 4, "tie", "깨지지 않는"), ("AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE_TIEBREAK", 3, "tie", "깨지지 않는"), ("FORMING_SINGLE_SURFACE", 3, None, "옮기지 않는다")):
+            k = "*CONTACT_" + name
+            o, rep = read(binary, wd, t, body + ns + imp + rows(k, (5 if first == 4 else 2, 1, first, 3), (), (), *([(2, 1., 1.)] if "TIEBREAK" in name else [()])))
+            check("I-30 ★%s — %s" % (t, k), (len(o.contacts), len(o.ties)) == (kind == "contact", kind == "tie") and word in why(rep, k), (len(o.contacts), len(o.ties), why(rep, k)))
+        # 한쪽이 「전부」 인 두 면 접촉 — 쌍에서는 상대 파트를 뺀 나머지, 일반 접촉에서는 이름 없는 면
+        o, rep = read(binary, wd, t, body + imp + rows(kw, (2, 0, 3, 5), fr, ()))
+        check("I-31 ★%s — 모든 파트를 상대로 하는 접촉은 제 파트를 뺀 나머지 면이다" % t, len(o.contacts) == 1 and sorted((len(o.contacts[0]["a"]), len(o.contacts[0]["b"]))) == [6, 31] and "나머지 파트" in why(rep, kw), (o.contacts and (len(o.contacts[0]["a"]), len(o.contacts[0]["b"])), why(rep, kw)))
+        if t == "abaqus":
+            o, rep = read(binary, wd, t, body + endtim(1.) + rows(kw, (2, 0, 3, 5), fr, ()))
+            pair = steps(o, "CONTACT INCLUSIONS")[0][2][0]
+            check("I-32 ★abaqus — 일반 접촉에서 「전부」 쪽은 이름을 비운다", pair[0] == "" and len(o.surf[pair[1]]) == 6, pair)
+            o, rep = read(binary, wd, t, body + ns + endtim(1.) + rows("*CONTACT_AUTOMATIC_NODES_TO_SURFACE", (5, 1, 4, 3), fr, ()) + rows(one_, (0, 0), (), ()))
+            inc = steps(o, "CONTACT INCLUSIONS")[0]
+            check("I-34 ★abaqus — 절점 대 면이 전체 접촉과 함께 있으면 둘 다 적는다", "ALL EXTERIOR" not in inc[1] and inc[2][0] == ["", ""] and o.surf[inc[2][1][0]] == {b[0, 0, 0], b[1, 0, 0], b[1, 1, 0], b[0, 1, 0]} and len(o.surf[inc[2][1][1]]) == 30, inc)
+            o, rep = read(binary, wd, t, body + endtim(1.) + rows("*CONTACT_AUTOMATIC_GENERAL", (0, 0), fr, ()))
+            check("I-33 abaqus — GENERAL 도 모형 전체의 일반 접촉이고 보끼리는 대상의 규칙이라고 말한다", "ALL EXTERIOR" in steps(o, "CONTACT INCLUSIONS")[0][1] and "대상의 규칙" in why(rep, "*CONTACT_AUTOMATIC_GENERAL"), why(rep, "*CONTACT_AUTOMATIC_GENERAL"))
         for cid, cls in ((-1, "dropped"), (1, "ignored")):
             o, rep = read(binary, wd, t, body + imp + "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID\n         1x\n" + c10(2, 1, 3, 3) + "\n\n\n" + rows("*CONTACT_ADD_WEAR", (cid, 0), (1.,)))
             check("I-29 %s — 마모 카드(CID %d)는 %s" % (t, cid, cls), card(rep, "*CONTACT_ADD_WEAR")["class"] == cls and len(o.contacts) == 1, why(rep, "*CONTACT_ADD_WEAR"))
