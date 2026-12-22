@@ -512,6 +512,9 @@ def part_e(b):
     check("E-15 옛 파트가 든 세트를 옛 파트에 묶는 접촉 — 옛 파트에 닿을 때만 세트에 든다", r1[0] == 0 and
           sorted(c["how"] for c in contacts_of(r1[2])["inherited"]) == ["copy", "set_add"] and
           blocks(r2[3], "*SET_PART") == [S5] and "tied_apart" in whats(r2[2]), (contacts_of(r1[2]), contacts_of(r2[2])))
+    d = Deck_with(["*SET_PART_LIST", fields(5), fields(1, 2)] + contact("TIED_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3), places=((1, -0.2), (2, 1.0), (3, 9.0)))
+    rc, out, rep, o = go(b, "e16", d, far(gap=0.2))
+    check("E-16 상대 세트에 옛 파트 자신이 들어도 옛 파트의 거리는 다른 파트까지(0.2)로 잰다", rc == 0 and len(blocks(o, "*CONTACT_")) == 2, contacts_of(rep))
     # 이 계획이 상대를 옮긴 뒤의 자리로 잰다
     mv = {2: {"action": "transform", "transform": [1, 0, 0, 0, 0, 1, 0, 5.0, 0, 0, 1, 0, 0, 0, 0, 1], "translation": [0, 5.0, 0], "rotation_deg": 0.0}}
     r1, r2 = go(b, "e10n", Deck_with(tied), near(), rows=mv), go(b, "e10f", Deck_with(tied), far(gap=5.0), rows=mv)
