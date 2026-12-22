@@ -1854,6 +1854,10 @@ layers:
 >   있으면 번호만 바꾸고(`moved`), 하나라도 없으면 **줄을 빼지 않고** 카드 · 줄 · 지운 노드 번호를 `manual` 로 적어 strict 면 rc=1 입니다. 보간 ·
 >   선형 구속은 줄 하나를 빼면 가중 · 식이 바뀌기 때문입니다. 이 전 판은 말없이 남겨 없는 노드를 가리키는 덱을 rc=0 으로 냈습니다(점용접만
 >   보고). 같은 실행의 앞 `rbe`(rbe3)가 지은 보간 구속도 보고, 이 카드는 인클루드 안까지 읽어 파일 이름과 줄로 말합니다
+> - ★**보간 구속의 독립 절점 세트(ITYP 1 · 2026-12-22 · 사용자 결정)** — INID 가 절점 **세트**인 `*CONSTRAINED_INTERPOLATION`(`_LOCAL`)의 세트가 지운 중간면
+>   노드를 담고 같은 자리의 새 층 노드로 옮길 수 없으면, 세트에서 노드를 빼지 않고 **파일을 쓰지 않습니다**(rc=1 · `pid_refs: warn` 이어도) — `restack: 보간 구속(ITYP 1)
+>   N 곳의 독립 절점 세트가 지운 중간면 절점을 담는다 …` 와 카드(줄) · 세트 · 노드 목록. `_ADD` 로 품은 세트, 범위 꼴, 인클루드 안의 세트도 봅니다. 노드를 빼면 독립 절점과
+>   가중이 바뀌기 때문입니다. 이 전 판은 노드를 뺀 덱을 rc=0 으로 냈습니다. 멤버를 풀지 못한 세트는 `[WARN]` 한 줄입니다. 회귀 `test_pid_selection.py` G
 > - 그 밖의 `*INCLUDE` 안 카드는 읽지 않습니다. 알림 줄이 무엇을 읽었고 무엇을 읽지 않았는지 말합니다. "이 덱에 없으니 없다" 를 결론으로 쓰지 마세요.
 
 > **파트별 요소 수 대조와 왕복 검증(2026-09-18 추가)**: 현장에서 AP 파트가 통째로 빠진 덱이
@@ -1943,6 +1947,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
 | `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소(2026-12-22) | 조인트 · 점용접은 같은 자리의 새 층 노드가 있으면 번호만(`moved`), 나머지는 `manual` | `manual`(이 전 판은 말이 없었다) |
+| `*CONSTRAINED_INTERPOLATION` ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |

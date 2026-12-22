@@ -625,6 +625,9 @@ private:
                              std::set<size_t>& handled,
                              std::vector<PidRefFinding>& moved);
     // 죽은 PID/EID/노드를 가리키는 카드를 3축으로 훑어 pidRefFindings_ 에 모으고 콘솔에 요약한다.
+    // ★보간 구속(ITYP 1)의 독립 절점 세트에서 빠질 절점(같은 자리의 새 절점으로 옮기지 못하는 것)이 있으면 errorMessage_ 에 카드 · 세트 · 절점 목록을 적고
+    //   거짓을 준다 — 「세트로 적은 경우도 절점을 빼지 않고 파일을 쓰지 않는다」(사용자 결정 12-22 · 예전엔 세트에서 말없이 빼고 rc 0)
+    bool interpolationSetsKept(const std::string& opName, const std::set<int>& deadNodes, const std::map<int, int>& subst);
     // skip 에 든 줄은 이미 옮긴 자리라 다시 보고하지 않고, moved 는 같은 보고에 섞어 준다.
     void scanDeadReferences(const std::string& opName,
                             const std::set<int>& deadPids,
