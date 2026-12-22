@@ -4089,8 +4089,26 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
 
     // ── 0-2. 정본 표와 이름이 다른 변종 · 조인트 · 표 ④ 밖의 점용접 · 보 · 이산 · 안전띠 — 읽기는 정본(`noderefs::findLoose`)이다 ─────────
     //   줄을 지우지 않는다. 칸 자리를 아는 카드는 옮길 수 있으면 번호만 옮기고, 나머지는 사람이 볼 항목으로 남긴다(strict 에서 rc 1). 한 칸 카드의
-    //   변종(과 하중 점의 M1 … M3)은 옮기지 않는다 — 같은 줄을 아래 3 이 제 규칙으로 고친다.
-    for (const auto& h : noderefs::hitsByLine(rawLines_, noderefs::findLoose(rawLines_, deckFwAux, dead))) {
+    //   변종은 옮기지 않는다 — 카드가 한 장 더 붙어 아래 3 도 보고만 한다.
+    for (auto h : noderefs::hitsByLine(rawLines_, noderefs::findLoose(rawLines_, deckFwAux, dead))) {
+        if (deckscan::kwBare(h.keyword) == "*LOAD_NODE_POINT") {
+            // 하중 점은 한 줄을 두 표가 나눠 읽는다(NID 는 아래 3 · 따라가는 힘의 M1 … M3 은 여기). NID 도 지웠으면 옮길 수 있는 칸을 여기서 함께 옮기고,
+            // NID 를 옮길 수 없으면 아래 3 이 줄을 뺀다. 예전엔 여기서 「빼지 않았다」 고 적은 줄을 3 이 통째로 뺐다(2026-12-22 · 재확인 X1)
+            const auto r0 = h.refs.front();
+            const int nid = rsIntField(rsCardFields(rawLines_[r0.line], static_cast<size_t>(r0.width)), 0);
+            if (dead(nid)) {
+                if (r0.col < 0 || !subst.count(nid)) continue;
+                h.refs.insert(h.refs.begin(), {r0.line, r0.kwLine, nid, 0, r0.width});
+            }
+            const auto stay = std::stable_partition(h.refs.begin(), h.refs.end(), [&](const noderefs::Ref& r) { return subst.count(r.value) > 0; });
+            noderefs::NodeLineHit go{h.keyword, std::vector<noderefs::Ref>(h.refs.begin(), stay)};
+            h.refs.erase(h.refs.begin(), stay);
+            if (!go.refs.empty() && moveLine(go)) {
+                if (h.refs.empty()) continue;
+                handled.erase(r0.line);   // 남은 칸을 같은 줄에 한 번 더 말한다
+            }
+            if (h.refs.empty()) h.refs = go.refs;   // 콤마 줄 — 칸 자리가 없어 옮기지 못했다
+        }
         const bool joint = rsStarts(h.keyword, "*CONSTRAINED_JOINT_"), weld = rsStarts(h.keyword, "*CONSTRAINED_SPOTWELD");
         const auto& one = noderefs::oneFieldCards();
         if (std::none_of(one.begin(), one.end(), [&](const noderefs::OneFieldCard& c) { return rsStarts(h.keyword, c.keyword); }) && moveLine(h)) continue;
@@ -4290,6 +4308,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
             size_t first = 0;
             for (size_t m = first; m < b.data.size(); ++m) {
                 size_t li = b.data[m];
+                if (handled.count(li)) continue;   // 위 0-2 가 이 줄을 말했다(하중 점의 M1 … M3)
                 auto cf = rsCardFields(effLine(li));
                 if (!dead(rsIntField(cf, (size_t)ok.field))) continue;
                 // *BOUNDARY_PRESCRIBED_MOTION 은 |DOF| = 9,10,11 이거나 VAD = 4 면 Card 3 이

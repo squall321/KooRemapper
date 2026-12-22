@@ -356,10 +356,10 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
         return true;
     }
     // SBSRID SBID1 SBID2 FC SBRNID LTIME FCS ONID / [K FUNCID DIRECT DC …](161734). 덧카드는 표시 없이 온다 — 첫 줄이거나 ID · 요소 둘이 다 양의
-    // 정수면 Card 1 이다(덧카드의 셋째 칸 DIRECT 는 0 · 12 · 21)
+    // 정수면 Card 1 이다(덧카드의 셋째 칸 DIRECT 는 0 · 12 · 21 — 요소 번호가 12 · 21 이면 다섯째 칸으로 가른다. 덧카드의 그 칸은 비고 Card 1 은 SBRNID 다)
     if (kw == "*ELEMENT_SEATBELT_SLIPRING") {
         for (size_t m = 0; m < d.size(); ++m)
-            if (m == 0 || (field(m, 0) > 0 && field(m, 1) > 0 && field(m, 2) > 0 && field(m, 2) != 12 && field(m, 2) != 21)) at(m, {4, 7}, w10);
+            if (m == 0 || (field(m, 0) > 0 && field(m, 1) > 0 && field(m, 2) > 0 && ((field(m, 2) != 12 && field(m, 2) != 21) || field(m, 4) > 0))) at(m, {4, 7}, w10);
         return true;
     }
     // SBSID SBSTYP SBSFL / 종류 1 이면 NID DOF … · 4 면 NID1 NID2 DMX DMN · 나머지는 절점이 없다(161277-161600)

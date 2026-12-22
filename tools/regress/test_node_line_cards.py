@@ -683,8 +683,10 @@ def outside(n, m, x):
         # 안전띠의 별개 카드 다섯 — 예전엔 줄의 정수를 다 봤다
         ("*ELEMENT_SEATBELT_ACCELEROMETER", [f(5001, m, n, m, 0)], [f(x, m, m, m, x)]),
         ("*ELEMENT_SEATBELT_RETRACTOR", [f(5001, n, 5002, 5003), f("0.0", "0.0", 5004)], [f(x, m, x, x, x), f("0.0", x, x, x)]),
-        ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", n)], [f(x, x, x, "0.1", m, "0.0", "0.0", m), f(5, x, 12, "0.0", x, x)]),
+        ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", n)], [f(x, x, x, "0.1", m, "0.0", "0.0", m), f(5, x, 12, "0.0", "", x, x)]),
         ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", m), f("0.0", 0, 12), f(5004, 5002, 5003, "0.1", m, "0.0", "0.0", n)], [f(x, x, x, "0.1", m)]),
+        # 요소 번호 12 · 21 인 둘째 정의 — 덧카드의 DIRECT(0 · 12 · 21)와 같은 자리다. 다섯째 칸(SBRNID)이 있으면 Card 1 이다
+        ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", m), f(5004, 5005, 12, "0.1", n)], [f(5001, 5002, 5003, "0.1", m), f(5, x, 21, "0.0", "", x, x)]),
         ("*ELEMENT_SEATBELT_SENSOR", [f(5001, 1, 0), f(n, 1, "0.1", "0.0")], [f(x, 1, x), f(m, x, "0.1", "0.0"), f(x, 2, 0), f(x, "0.1", "0.0")]),
         ("*ELEMENT_SEATBELT_SENSOR", [f(5001, 3, 0), f("1.0"), f(5002, 4, 0), f(m, n, "9.0", "0.1")], [f(x, 3, 0), f(x)]),
         ("*ELEMENT_SEATBELT_PRETENSIONER", None, [f(x, 1, x, x, x, x), f(x, "0.0", x, "1.0")]),
@@ -927,6 +929,39 @@ def part_i(b, d):
     got = block(o, "*DEFINE_VECTOR_NODES") if os.path.exists(o) else []
     n = int(got[0][10:20]) if len(got) == 1 else 0
     check("I-32 ★restack 둘로 — *DEFINE_VECTOR_NODES 의 절점 칸만 새 층 노드로 옮긴다", rc == 0 and n not in (0, 67) and got == row(n), (rc, got, out[-300:]))
+
+    # 하중 점의 NID 와 따라가는 힘의 M1 … M3 은 한 줄이다 — 옮길 수 있는 칸은 함께 옮기고, 「빼지 않았다」 고 말한 줄을 빼지 않는다(2026-12-22 재확인 X1 —
+    # 앞서 고친 판은 줄을 통째로 빼면서 그렇게 말했고, pid_refs: warn 이면 하중 없는 덱이 rc 0 이었다)
+    P = "*LOAD_NODE_POINT"
+    force = lambda nid, m1: ["%10d%10d%10d%10s%10d%10d%10d%10d" % (nid, 4, 1, "1.0", 0, m1, 1, 2)]
+
+    def new_node(case, n):   # 지운 절점 n 과 같은 자리의 새 층 노드
+        go(case, ["*DEFINE_VECTOR_NODES"] + row(n))
+        return int(block(o, "*DEFINE_VECTOR_NODES")[0][10:20])
+    new = {n: new_node(two, n) for n in (67, 68)}
+    bad = []
+    for more in ("", "pid_refs: warn\n"):
+        for nid, m1 in ((67, 68), (1, 68), (67, 2)):
+            rc, out = go(two, [P] + force(nid, m1), more=more)
+            got = block(o, P) if os.path.exists(o) else None
+            if not (rc == 0 and got == force(new.get(nid, nid), new.get(m1, m1)) and "빼지 않았습니다" not in out):
+                bad.append((more, nid, m1, rc, got, out[-300:]))
+    check("I-35 ★restack 둘로 — 하중 점의 NID 와 M1 이 지운 절점이면 둘 다 새 층 노드로 옮기고 줄이 남는다", not bad and 67 not in new.values(), bad[:2])
+    rc, out = go(rs, [P] + force(67, 68), more="pid_refs: warn\n")
+    check("I-36 ★restack 셋으로(옮길 자리 없음) — NID 가 사라진 하중 줄은 뺐다고만 말한다", rc == 0 and block(o, P) in (None, []) and "하중을 걸 노드가 사라졌습니다" in out and
+          "빼지 않았습니다" not in out, (rc, block(o, P), out[-400:]))
+    # 두께로 네 요소인 판을 둘로 — 가운데 면(133 ~)은 새 절점과 같은 자리, 나머지 안쪽 면(67 ~)은 옮길 자리가 없다
+    open(os.path.join(d, "box4.yaml"), "w").write(RL.BOX.replace("box.k", "box4.k").replace("nz: 2", "nz: 4"))
+    RL.run(b, d, "generate", "box", "box4.yaml")
+    four = two[:3] + (os.path.join(d, "box4.k"),) + two[4:]
+    new4 = new_node(four, 133)
+    bad = []
+    for more, want in (("", 1), ("pid_refs: warn\n", 0)):
+        rc, out = go(four, [P] + force(133, 67), more=more)
+        got = block(o, P) if os.path.exists(o) else None
+        if not (rc == want and got == force(new4, 67) and "빼지 않았습니다" in out):
+            bad.append((more, rc, got, out[-400:]))
+    check("I-37 ★NID 는 옮길 수 있고 M1 은 없으면 — NID 만 옮긴 줄이 남고 M1 을 말한다(rc 1 · pid_refs: warn 이면 0)", not bad and new4 not in (0, 133), bad[:2])
 
     # 세트의 제목 줄이 비어 있어도 제목이다 — 예전엔 SID 줄을 제목으로 버리고 절점 줄을 SID 로 읽어 CNRB 를 건너뛰었다
     bs = open(cases[1][3]).read()
