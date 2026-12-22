@@ -8622,14 +8622,14 @@ KooRemapper export_solver <config.yaml>
 
 ```yaml
 model: deck.k            # input 도 같다
-target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(아직 짓지 않았다 — rc 1)
+target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(다듬은 .k)
 output: deck.inp         # (선택) 기본 <model>_<target>.<확장자>
 report: deck_export.json # (선택) 기본 <output>_export.json · 거절해도 쓴다
 strict: false            # (선택) true = 근사 · 못 옮김이 하나라도 있으면 파일을 쓰지 않는다
 ```
 
 사용자 결정(2026-12-22) — 「옮길 수 있는 것은 옮기고, 카드마다 그대로 · 근사 · 못 옮김을 보고서에 적는다. 못 옮긴 것이 있으면 종료 코드와 파일
-머리에도 드러나고, strict 를 켜면 파일을 쓰지 않는다.」 **이 판은 메시까지다.** 절점 · 요소 · 파트 · 세트 · 표면 · 점 질량과 (ANSYS 만) 셸 두께를
+머리에도 드러나고, strict 를 켜면 파일을 쓰지 않는다.」 **Abaqus · ANSYS · Gmsh 는 이 판에서 메시까지다**(OpenRadioss 는 54.4). 절점 · 요소 · 파트 · 세트 · 표면 · 점 질량과 (ANSYS 만) 셸 두께를
 옮기고, 재질 · 접촉 · 구속 · 하중 · 해석 설정은 못 옮김으로 센다. 단위는 바꾸지 않는다.
 
 ### 54.1 대장 — 카드마다 한 번
@@ -8701,7 +8701,20 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   (`approx`). 세그먼트 세트는 절점 컴포넌트다(`approx` — 어느 면인지는 싣지 않는다). **ANSYS 본체로 확인하지 않았다** — 파일 머리와 보고에 그렇게 적는다.
 - **Gmsh** — msh 4.1 ASCII. 파트 · 파트 세트 · 요소 세트는 물리 그룹(파트는 번호가 PID). 절점 세트는 점 요소, 세그먼트 세트는 면 요소를 새로 지어 싣는다 — 그 요소는
   덱의 요소가 아니다(`target_detail.added_elements`). 아무 요소도 쓰지 않는 절점도 싣지만 gmsh 가 다시 저장하면 빠진다.
-- **OpenRadioss** — 아직 짓지 않았다(rc 1).
+- **OpenRadioss** — starter 가 LS-DYNA 덱을 직접 읽으므로 새 꼴로 옮기지 않고 **다듬은 `.k`** 를 낸다. 재질 · 접촉 · 구속 · 하중도 starter 가 받는 것은 그대로
+  남는다. 규칙표는 SIF 안 starter(0809b7b · 2025-11-07)에 말뭉치 526 덱과 칸을 하나씩 바꾼 작은 덱을 넣어 안쪽 값을 견준 것이다. 명시 해석만 푸는 솔버라
+  `*CONTROL_IMPLICIT_*` 는 `dropped` 다.
+  - 빼는 것 — 거절당하는 카드(오류 100210)와 읽고 말없이 버리는 카드(`*CONTROL_CONTACT` · `_SHELL` · `_SOLID` · `_ACCURACY` · `_BULK_VISCOSITY` · `_RIGID` ·
+    `_DYNAMIC_RELAXATION` · `*INITIAL_STRAIN_SOLID`). 그 자리에 주석 한 줄이 남는다. 카드는 받지만 읽지 않는 칸은 값과 함께 `why` 에 적는다
+    (`rules/openradioss_fields.inc`).
+  - 고쳐 적는 것 — 칸이 어긋난 절점 · 요소 줄(그대로면 starter 가 요소를 rc 0 으로 버린다) · 10 절점 사면체의 N8 ~ N10(starter 는 2-4 · 3-4 · 1-4 로 읽는다 —
+    그대로면 rc 0 으로 단위 사면체의 질량이 30 % 준다. 어느 변인지는 좌표로 정한다) · 2차 셸과 20 절점 육면체는 꼭짓점 요소로 · 절점 카드의 TC/RC 는
+    `*BOUNDARY_SPC_SET` 으로 · 해석보다 먼저 끝나는 시간 곡선 뒤에 0(OpenRadioss 는 마지막 두 점의 직선을 잇는다) · 강제 운동의 BIRTH 는 그만큼 민 새 곡선으로 ·
+    강체 절점이 섞인 SPC · 강제 운동 세트는 둘로 · 거절당하는 접촉 이름은 `AUTOMATIC_` 이름으로 · `*LOAD_SHELL_SET` 은 세그먼트 압력으로 · 블록 끝의 빈 줄과
+    빈 쉼표 칸 · 상태식을 쓰지 않는 파트의 EOSID · 솔리드 ELFORM −1 · −2 → 2, 셸 16 → −16(적분 차수를 지킨다). 무엇을 고쳤는지는
+    `target_detail.rewrites` 에 있다.
+  - 받지 못하는 재질 · 섹션을 쓰는 파트가 있으면 파일을 쓰지 않는다(rc 1 · 파트 목록). 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와
+    `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는 그 파일에서 멈춘다.
 
 ### 54.5 거절
 
@@ -8711,4 +8724,4 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 ### 54.6 시험 · 확인
 
 회귀 `tools/regress/test_export_solver.py`(쓰는 쪽과 따로 짠 리더로 되읽어 요소 꼴마다 부피 · 중간절점 · 법선, 세트 · 표면 이름, 대장 블록 수, 종료 코드, 덱 꼴,
-gmsh 되읽기) · 단위 `tests/test_SolverExport.cpp`(규칙 찾기 · 약속 · 규칙표의 출처 · 번호 · 이름 · 면 찾기).
+gmsh 되읽기) · `tools/regress/test_export_openradioss.py`(OpenRadioss 가 다르게 읽는 자리마다 고쳐 적은 글자) · 단위 `tests/test_SolverExport.cpp`(규칙 찾기 · 약속 · 규칙표의 출처 · 번호 · 이름 · 면 찾기).

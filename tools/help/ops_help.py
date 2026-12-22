@@ -2162,18 +2162,18 @@ report: cleanup_report.json
           "쓰는 칸(EID · PID · 절점)에 빈칸이 낀 보 족 줄(공백으로 가른 줄)은 칸으로 읽지 못한다 — 줄마다 「파일:줄 키워드」 를 [WARN] 으로",
           "  대고(리포트 warnings) 그 줄의 정수 가운데 덱의 절점 번호는 지우지 않는다(kept_by `(unreadable beam-family lines)` · 지키기만)",
           "★COMPOSITE 블록의 층 카드(MID · 두께 · 각)는 절점으로 세지 않는다 — Card 1 의 N1-N4(두께 셸 N1-N8)만(D17 · 예전엔 되읽기에서 rc 1)"])
-op("export_solver", "정보·메타", "덱을 다른 솔버가 읽는 파일로 — Abaqus · ANSYS · Gmsh(OpenRadioss 는 아직) + 카드마다 옮김 보고",
+op("export_solver", "정보·메타", "덱을 다른 솔버가 읽는 파일로 — Abaqus · ANSYS · Gmsh · OpenRadioss + 카드마다 옮김 보고",
    "솔버 내보내기 변환 export abaqus inp ansys mechanical cdb gmsh msh openradioss 대장",
    "KooRemapper export_solver <config.yaml>",
    files={"ex.yaml": """model: demo_flat.k
-target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(아직 짓지 않음)
+target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(다듬은 .k)
 output: demo_flat.inp    # 기본 <model>_<target>.<확장자>
 report: demo_flat.json   # 기본 <output>_export.json
 strict: false            # true = 근사 · 못 옮김이 하나라도 있으면 파일을 쓰지 않는다(rc 1)
 """},
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo", "KooRemapper export_solver ex.yaml"],
    outputs=["demo_flat.inp", "demo_flat.json"],
-   notes=["★이 판은 **메시까지**다 — 절점 · 요소 · 파트 · 절점/요소/파트/세그먼트 세트 · 점 질량 · (ANSYS) 셸 두께와 기준면. 재질 · 접촉 · 구속 · 하중 ·",
+   notes=["★Abaqus · ANSYS · Gmsh 는 이 판에서 **메시까지**다 — 절점 · 요소 · 파트 · 절점/요소/파트/세그먼트 세트 · 점 질량 · (ANSYS) 셸 두께와 기준면. 재질 · 접촉 · 구속 · 하중 ·",
           "  해석 설정은 못 옮김(dropped)으로 센다. 단위는 바꾸지 않는다",
           "★대장 — 덱의 카드 블록마다 exact(그대로) · approx(근사 — 무엇이 다른지) · dropped(못 옮김) · ignored(대상에 뜻이 없음) 가운데 하나를",
           "  정확히 한 번 정하고 까닭을 적는다. 모르는 키워드는 저절로 dropped 다. 보고 JSON 의 keywords(키워드마다) · cards(블록마다 파일 · 줄)와",
@@ -2183,7 +2183,11 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  CalculiX 로 읽어 확인했고 Abaqus 본체로는 확인하지 않았다",
           "ANSYS — .cdb(NBLOCK · EBLOCK · CMBLOCK · SECTYPE). **ANSYS 본체로 확인하지 않았다** — 파일 머리에도 그렇게 적는다. 세그먼트 세트는 절점 컴포넌트다",
           "Gmsh — 파트 · 세트는 물리 그룹. 절점 세트는 점 요소, 세그먼트 세트는 면 요소를 더해 싣는다(그 요소는 덱의 것이 아니다)",
-          "요소 번호는 족과 상관없이 하나다 — 솔리드 1 과 셸 1 처럼 겹치면 뒤 족에 새 번호를 주고 지도를 보고(target_detail.renumbered)에 싣는다.",
+          "OpenRadioss — starter 가 LS-DYNA 덱을 직접 읽으므로 재질 · 접촉 · 구속 · 하중까지 **다듬은 .k** 로 낸다. 거절당하거나 읽고 말없이 버려지는",
+          "  카드는 빼고(주석 한 줄) 다르게 읽히는 자리는 같은 뜻으로 고쳐 적는다 — 어긋난 절점 · 요소 줄 · 10 절점 사면체의 중간절점 차례 · 절점 카드의",
+          "  TC/RC · 해석보다 먼저 끝나는 시간 곡선 · 강제 운동의 BIRTH · 강체가 섞인 구속 세트 · 거절당하는 접촉 이름 · 셸 세트 압력. 고친 것은 보고의",
+          "  target_detail.rewrites 에 있다. 명시 해석만 푼다(암시 설정은 dropped). 받지 못하는 재질 · 섹션을 쓰는 파트가 있으면 쓰지 않는다(rc 1)",
+          "요소 번호는 족과 상관없이 하나다(OpenRadioss 는 덱 번호 그대로) — 솔리드 1 과 셸 1 처럼 겹치면 뒤 족에 새 번호를 주고 지도를 보고(target_detail.renumbered)에 싣는다.",
           "  절점 번호가 대상의 자릿수(Abaqus · ANSYS 9 자리)를 넘으면 1 부터 다시 매긴다",
           "이름은 번호 + 제목의 영문자 · 숫자다(P12_battery_top · NSET5 · SEG7) — 한글 · 빈 · 겹친 제목도 유일하다. 원래 제목은 보고의 parts 에 있다",
           "축퇴 육면체(절점을 겹쳐 쓴 쐐기 · 피라미드 · 사면체)는 제 꼴로 접는다. 접지 못한 꼴 · 정의되지 않은 절점을 쓰는 요소는 빼고 말한다",
