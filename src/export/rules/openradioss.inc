@@ -177,7 +177,7 @@
 {"*CONTROL_SOLUTION", Cls::Dropped, "starter 가 읽고 말없이 버린다 — 열 해석을 켜는 설정이면 뜻이 달라진다", "잼(말뭉치 — 대응표 · 메시지에 없음)"},
 {"*CONTROL_DYNAMIC_RELAXATION", Cls::Dropped, "starter 가 읽고 말없이 버린다 — 동적 완화 단계가 없다", "잼(칸 8 개)"},
 {"*CONTROL_ALE", Cls::Dropped, "starter 가 읽고 말없이 버린다", "잼(말뭉치 — 대응표 · 메시지에 없음)"},
-{"*CONTROL_IMPLICIT_*", Cls::Dropped, "starter 가 거절한다 — 암시 해석 설정이 사라져 이 파일은 명시로 풀린다", "잼 — 오류 100210"},
+{"*CONTROL_IMPLICIT_*", Cls::Dropped, "starter 가 거절한다 — 암시 해석 설정은 옮겨지지 않는다(OpenRadioss 는 명시만 푼다)", "잼 — 오류 100210"},
 {"*CONTROL_THERMAL_*", Cls::Dropped, "starter 가 거절한다 — 열 해석은 옮겨지지 않는다", "잼 — 오류 100210"},
 // ── 출력 요청 ── (남기는 것은 kKeep — 풀이의 뜻은 바꾸지 않는다)
 {"*DATABASE_*", Cls::Ignored, "출력 요청이다 — starter 가 받는 것은 그대로 두었다", "d2r convertcards.cxx:79-140 · 412-1029 · converttimehistory.cxx:88-374"},

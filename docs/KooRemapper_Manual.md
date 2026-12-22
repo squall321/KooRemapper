@@ -8812,7 +8812,7 @@ strict: false            # (선택) true = 근사 · 못 옮김이 하나라도 
   산출 파일을 쓰지 않는다(그 자리의 앞 파일도 그대로다 · 보고는 쓴다).
 - 산출 파일의 머리 주석에 분류 수와 `approx` · `dropped` 키워드, 무엇으로 확인했는지를 적는다. 주석은 7 비트 ASCII 다(Abaqus UG 1.2.1 — ASCII 만 받는다).
 
-보고 JSON — `summary`(분류마다 블록 수 · `outside_table`) · `keywords[]`(키워드마다 blocks · 분류마다 수 · items · written · in_table · why · source) ·
+보고 JSON — `analysis`(덱의 해석 종류 · 모델만 옮겼나 — §54.4) · `summary`(분류마다 블록 수 · `outside_table`) · `keywords[]`(키워드마다 blocks · 분류마다 수 · items · written · in_table · why · source) ·
 `cards[]`(블록마다 파일 · 줄 · 분류 · 까닭) · `mesh` · `parts[]`(제목 그대로 · 섹션 · ELFORM · 두께 · 기준면 · 요소 수) · `keywords_after_end`(`*END` 뒤 —
 LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만의 칸 · 바뀐 번호의 지도 `renumbered`) · `error` · `output_written` · `exit_code`.
 
@@ -8866,7 +8866,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   덱의 요소가 아니다(`target_detail.added_elements`). 아무 요소도 쓰지 않는 절점도 싣지만 gmsh 가 다시 저장하면 빠진다.
 - **OpenRadioss** — starter 가 LS-DYNA 덱을 직접 읽으므로 새 꼴로 옮기지 않고 **다듬은 `.k`** 를 낸다. 재질 · 접촉 · 구속 · 하중도 starter 가 받는 것은 그대로
   남는다. 규칙표는 SIF 안 starter(0809b7b · 2025-11-07)에 말뭉치 526 덱과 칸을 하나씩 바꾼 작은 덱을 넣어 안쪽 값을 견준 것이다. 명시 해석만 푸는 솔버라
-  `*CONTROL_IMPLICIT_*` 는 `dropped` 다.
+  `*CONTROL_IMPLICIT_*` 는 `dropped` 이고, 암시 덱은 모델만 옮긴다(아래 「풀지 못하는 해석」).
   - 빼는 것 — 거절당하는 카드(오류 100210)와 읽고 말없이 버리는 카드(`*CONTROL_CONTACT` · `_SHELL` · `_SOLID` · `_ACCURACY` · `_BULK_VISCOSITY` · `_RIGID` ·
     `_DYNAMIC_RELAXATION` · `*INITIAL_STRAIN_SOLID`). 그 자리에 주석 한 줄이 남는다. 카드는 받지만 읽지 않는 칸은 값과 함께 `why` 에 적는다
     (`rules/openradioss_fields.inc`).
@@ -8887,6 +8887,24 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다), 인클루드마다 값이 다른 `*PARAMETER_LOCAL`(한 파일로 합치면 마지막 값 하나만 쓰인다).
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
+
+**풀지 못하는 해석**(사용자 결정 2026-12-22) — 「메시 · 재질 · 구속 · 접촉은 쓰고 해석 설정과 끝 시각은 뺀다. 파일 머리와 보고 맨 앞에 「이 대상은 이 해석 종류를 풀지
+못한다. 모델만 옮겼다」 를 적고 종료 코드는 3 이다.」 그대로 두면 끝 시각 1 초짜리 준정적 덱이 명시 해석으로 저절로 돈다.
+
+| `analysis.type` | 덱이 말하는 자리 | OpenRadioss | ANSYS | Abaqus |
+|---|---|---|---|---|
+| `none` | `*CONTROL_TERMINATION` 이 없거나 끝 시각이 0(조각 덱) | — | — | — |
+| `explicit` | `*CONTROL_IMPLICIT_GENERAL` 이 없거나 IMFLAG 0 | 푼다 | 모델만 | 푼다 |
+| `implicit static` · `implicit dynamic` | IMFLAG 1 · `*CONTROL_IMPLICIT_DYNAMICS` 의 IMASS 가 0 이 아니면 동적 | 모델만 | 푼다 | 푼다 |
+| `eigenvalue` | IMFLAG 1 이고 `*CONTROL_IMPLICIT_EIGENVALUE` 의 NEIG 가 양수(끝 시각 0 이어도) | 모델만 | 푼다 | 푼다 |
+| `thermal` | `*CONTROL_SOLUTION` 의 SOLN 1 | 모델만 | 푼다 | 푼다 |
+| `explicit-implicit mixed` | IMFLAG 2 · 4 · 5 · 6 · 곡선 · 읽지 못한 값 | 모델만 | 모델만 | 모델만 |
+
+- 보고의 첫 칸 `analysis` 가 종류(`type`) · 모델만 옮겼나(`model_only`) · 그 말(`note`)이다. 파일 머리의 첫 줄은 같은 말의 영문(`MODEL ONLY - …` — 머리는 ASCII 다)이고, Gmsh 는
+  솔버가 아니라 말하지 않는다.
+- OpenRadioss 에서는 `*CONTROL_TERMINATION` 과 `*CONTROL_TIMESTEP` 을 뺀다. 하중 · 감쇠 · 출력 요청은 모델과 함께 남는다. 끝 시각이 없으면 starter 가 짓는 engine 파일에 `/RUN` 이
+  없어 engine 이 멈추므로(재 봄) 끝 시각을 스스로 적어야 돈다.
+- 「푼다」 는 그 솔버가 그 종류를 풀 수 있다는 뜻이다 — Abaqus · ANSYS 로 가는 해석 설정은 아직 `dropped` 다.
 
 **못 옮기는 재질**(사용자 결정 2026-12-22) — 「그 카드의 밀도 · E · 푸아송비로 탄성 재질을 넣고 못 옮김으로 보고한다. 유리는 같은 자리 절점을 합쳐 이어진 메시로
 낸다(푸아송비 0.25). 흐르는 파트는 메시만 남기고, 재질 없는 파트에서 멈추는 OpenRadioss 에서는 파트째 뺀다. 값을 읽을 수 없으면 쓰지 않는다.」

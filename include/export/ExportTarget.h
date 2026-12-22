@@ -32,7 +32,10 @@ struct Target {
     RuleTable rules;
     std::unique_ptr<Writer> (*make)(const Model&);
     bool keepsCards = false;                         // 요소 · 절점 카드를 덱의 글자로 남긴다(OpenRadioss) — Mark::mesh 인 말을 붙이지 않는다
+    std::vector<Analysis> cannot = {};               // 이 대상이 풀지 못하는 해석 — 그런 덱은 모델만 옮긴다(해석 설정과 끝 시각을 빼고 그렇게 말한다)
 };
+bool modelOnly(const Target& t, const Model& m);     // 덱의 해석이 t.cannot 에 드는가
+extern const char* const kModelOnly;                 // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글)
 
 const Target& abaqusTarget();        // AbaqusTarget.cpp
 const Target& ansysTarget();         // AnsysTarget.cpp

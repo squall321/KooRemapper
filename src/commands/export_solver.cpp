@@ -130,6 +130,8 @@ std::string brief(const std::vector<std::string>& why) {
 
 std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger& led) {
     std::vector<std::string> h;
+    if (modelOnly(t, m))
+        h.push_back(std::string("MODEL ONLY - ") + t.label + " cannot solve this deck's analysis type (" + analysisName(m.deck.analysis) + "): the analysis settings and the end time were left out");
     h.push_back(std::string("KooRemapper ") + kVersion + " " + kExportSolverOp + " - LS-DYNA deck exported for " + t.label);
     h.push_back("source deck: " + ascii(Platform::getFilename(m.deck.path)) + (m.deck.title.empty() ? "" : " - title: " + ascii(m.deck.title)));
     h.push_back("units: unchanged (the deck's own consistent units)");
@@ -154,7 +156,12 @@ std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger&
 
 std::string reportJson(const Config& c, const Target* t, const Model* m, const Ledger* led, const Writer* w, int rc, bool written, const std::string& error) {
     std::ostringstream o;
-    o << "{\n  \"format\": \"kooremapper." << kExportSolverOp << "\",\n  \"version\": 1,\n  \"by\": " << q(std::string("KooRemapper ") + kVersion + "+" + buildCommit())
+    o << "{\n";
+    if (m && t) {      // 맨 앞에 — 풀지 못하는 해석이면 이 파일로는 그 결과를 얻지 못한다
+        const bool only = modelOnly(*t, *m);
+        o << "  \"analysis\": {\"type\": " << q(analysisName(m->deck.analysis)) << ", \"model_only\": " << (only ? "true" : "false") << ", \"note\": " << (only ? q(kModelOnly) : std::string("null")) << "},\n";
+    }
+    o << "  \"format\": \"kooremapper." << kExportSolverOp << "\",\n  \"version\": 1,\n  \"by\": " << q(std::string("KooRemapper ") + kVersion + "+" + buildCommit())
       << ",\n  \"model\": " << q(Platform::getFilename(c.model)) << ",\n  \"target\": " << q(c.target) << ",\n  \"output\": " << q(Platform::getFilename(c.output))
       << ",\n  \"strict\": " << (c.strict ? "true" : "false") << ",\n  \"exit_code\": " << rc << ",\n  \"output_written\": " << (written ? "true" : "false")
       << ",\n  \"error\": " << (error.empty() ? std::string("null") : q(error)) << ",\n  \"units\": \"unchanged\",\n  \"checked\": " << (t ? q(t->checked) : std::string("null"));
@@ -264,11 +271,15 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     writer = target->make(model);
     if (target->keepsCards) model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [](const Mark& k) { return k.mesh; }), model.marks.end());
     led = std::make_unique<Ledger>(model.deck.blocks, target->rules, model.marks);
+    if (modelOnly(*target, model))
+        for (size_t b = 0; b < model.deck.blocks.size(); ++b)
+            if (model.deck.blocks[b].keyword == "*CONTROL_TERMINATION" || model.deck.blocks[b].keyword == "*CONTROL_TIMESTEP") led->drop(static_cast<int>(b), kModelOnly);
     why = writer->plan(*led);
     led->close();
     console.header(std::string("Export for ") + target->label + ": " + Platform::getFilename(c.model));
     console.info(std::to_string(model.nodes.size()) + " nodes, " + std::to_string(model.elems.size()) + " elements, " + std::to_string(model.parts.size()) +
                  " parts, " + std::to_string(model.sets.size()) + " sets");
+    if (modelOnly(*target, model)) console.warning(std::string(kModelOnly) + "(" + target->label + " · 덱은 " + analysisName(model.deck.analysis) + ") — 해석 설정과 끝 시각을 뺐다");
     std::string sum;
     for (const Cls k : {Cls::Exact, Cls::Approx, Cls::Dropped, Cls::Ignored}) sum += (sum.empty() ? "" : " · ") + std::string(clsName(k)) + " " + std::to_string(led->count(k));
     console.info("카드 블록 " + std::to_string(led->entries().size()) + " — " + sum);

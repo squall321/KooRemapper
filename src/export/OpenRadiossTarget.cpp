@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 열셋이다.
+// 여기서 하는 고쳐 쓰기는 열넷이다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -22,6 +22,8 @@
 //   ⑫ 받지 않는 재질은 같은 번호의 탄성 재질로, 받지 않는 솔리드 섹션(PERI · EFG · SPG)은 여느 솔리드(ELFORM 1)로 — 그대로 빼면 파트가 비어 멈춘다
 //      (오류 178 · 179). 값은 ExportMaterials.h 가 읽는다(사용자 결정 2026-12-22)
 //   ⑬ 흐르는 파트(ALE · 오일러)는 파트 · 요소와 그 파트만 가리키는 접촉까지 뺀다(같은 결정 — 재질 없이 메시만 남기면 starter 가 멈춘다)
+//   ⑭ 암시 · 열 덱이면 *CONTROL_TERMINATION · *CONTROL_TIMESTEP 을 뺀다 — 그대로면 준정적 덱이 명시 해석으로 돈다.
+//      끝 시각이 없으면 starter 의 engine 파일에 /RUN 이 없어 engine 이 멈춘다(재 봄)
 #include "export/ExportMaterials.h"
 #include "export/ExportTarget.h"
 
@@ -131,6 +133,7 @@ private:
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
     std::map<std::pair<int, std::string>, std::string> vars_;   // (파일 차례 — 전역은 -1, 변수 이름) → 값. *PARAMETER · *PARAMETER_LOCAL
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
+    bool modelOnly_ = false;               // 명시로 푸는 덱이 아니다 — 해석 설정과 끝 시각을 뺀다
     bool onePoint_ = false;                // 셸 초기 응력이 면 안 한 점(NPLANE 1)이다
     int nextSet_ = 0, nextCurve_ = 0, nextMat_ = 0, unitCurve_ = 0;
 
@@ -897,7 +900,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (starts(kw, "*DAMPING_PART_STIFFNESS")) {
         double dt2ms = 0;
         for (size_t k = 0; k < out_.size(); ++k)
-            if (B(k).keyword == "*CONTROL_TIMESTEP") if (const auto c = cardsOf(k); !c.empty()) dt2ms = realOf(cut(k, c[0]), 4);
+            if (!modelOnly_ && B(k).keyword == "*CONTROL_TIMESTEP") if (const auto c = cardsOf(k); !c.empty()) dt2ms = realOf(cut(k, c[0]), 4);
         for (const size_t r : rows)
             if (realOf(cut(b, r), 1) > 0)
                 led.mark(bi, dt2ms == 0 ? Cls::Dropped : Cls::Approx,
@@ -1222,6 +1225,7 @@ std::string OrWriter::plan(Ledger& led) {
     ++nextCurve_;
     nextMat_ = m_.materials.empty() ? 1 : m_.materials.rbegin()->first + 1;
     variables(led);
+    modelOnly_ = modelOnly(openradiossTarget(), m_);
     mat_ = planMaterials(m_, [&](int mid) {
         const auto& e = led.entries()[static_cast<size_t>(material(mid)->block)];
         return e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
@@ -1265,6 +1269,7 @@ std::string OrWriter::plan(Ledger& led) {
         Out& o = out_[b];
         o.keep = e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx || weakened(kw) ||
                             std::any_of(std::begin(kKeep), std::end(kKeep), [&](const char* k) { return kw == k; }));
+        if (modelOnly_ && (kw == "*CONTROL_TERMINATION" || kw == "*CONTROL_TIMESTEP")) o.keep = false;
         if (const auto k = swap.find(b); k != swap.end()) { substitute(b, *k->second, led); continue; }
         if (!o.keep && starts(kw, "*SECTION_SOLID_")) solidSection(b, led);
         if (!o.keep) {
@@ -1348,7 +1353,8 @@ std::string OrWriter::detailJson() const {
 const Target& openradiossTarget() {
     static const Target t{"openradioss", "OpenRadioss", ".k", "OpenRadioss starter 0809b7b (2025-11-07)",
                           RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])},
-                          [](const Model& m) -> std::unique_ptr<Writer> { return std::make_unique<OrWriter>(m); }, true};
+                          [](const Model& m) -> std::unique_ptr<Writer> { return std::make_unique<OrWriter>(m); }, true,
+                          {Analysis::Static, Analysis::Dynamic, Analysis::Eigen, Analysis::Thermal, Analysis::Mixed}};
     return t;
 }
 

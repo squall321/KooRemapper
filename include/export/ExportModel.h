@@ -59,6 +59,11 @@ const char* partKindName(PartKind k);          // plain · glass · flow — 보
 
 struct Ply { int mid = 0; double thickness = 0, angle = 0; };
 
+// 덱이 시키는 해석의 종류 — 대상이 풀지 못하는 종류면 모델만 옮긴다(사용자 결정 2026-12-22 — Target::solves)
+//   None 푸는 덱이 아니다(*CONTROL_TERMINATION 이 없거나 끝 시각이 0) · Static · Dynamic 암시 · Mixed 명시와 암시를 오간다(IMFLAG 를 읽지 못한 덱도)
+enum class Analysis : uint8_t { None, Explicit, Static, Dynamic, Eigen, Thermal, Mixed };
+const char* analysisName(Analysis a);          // 보고와 파일 머리의 낱말
+
 struct Part {
     int id = 0;
     std::string title;      // 덱 바이트 그대로(UTF-8 이 아닐 수 있다)
@@ -114,6 +119,7 @@ struct Deck {
     int fieldWidth = 8;                        // *KEYWORD 가 정한 정수 칸 폭(8 · 10 · 20)
     size_t afterEndBlocks = 0;                 // 첫 *END 뒤의 키워드 수(LS-DYNA 가 읽지 않는다 — 내보내지 않는다)
     std::string title;                         // *TITLE 줄
+    Analysis analysis = Analysis::None;
 };
 
 // 요소 카드가 덱의 어디에 있나 — 덱의 글자를 고치거나 카드째 뺄 때 쓴다. 절점 칸은 카드의 nodeFirst 째 자료 줄부터 nodeLines 줄, 첫 줄은 skip 칸부터 count 칸(0 = 끝까지)

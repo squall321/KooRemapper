@@ -156,6 +156,7 @@ struct Builder {
 
     bool openDeck(const std::string& path, std::string& why);
     bool refuseParameters(std::string& why) const;
+    void readAnalysis();
     void readParts();
     void readSections();
     bool readMesh(std::string& why);
@@ -569,6 +570,32 @@ bool Builder::readMesh(std::string& why) {
     return true;
 }
 
+// 덱이 시키는 해석의 종류. 근거는 Vol_I — ENDTIM 110603 · IMFLAG 97379-97391 · IMASS 95446-95469 · NEIG 96347(양수면 시각 0 에서 고유치를 세고 끝난다) · SOLN 109113
+void Builder::readAnalysis() {
+    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread
+    auto value = [&](const char* kw, size_t field, double none, double unread) {
+        double v = none;
+        for (const Block& b : m.deck.blocks)
+            if (b.keyword == kw && b.begin != b.end)
+                if (const auto d = dataOf(b); !d.empty()) {
+                    const auto f = cardcut::cut(L()[d[0]], cardWidth(b)).f;
+                    const std::string t = field < f.size() ? deckscan::trim(f[field]) : std::string();
+                    if (t.empty()) v = 0;
+                    else if (!carryover::realField(t, v)) v = unread;
+                }
+        return v;
+    };
+    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2);
+    Analysis& a = m.deck.analysis;
+    if (end < 0) return;
+    if (flag == 1 && value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0) > 0) a = Analysis::Eigen;
+    else if (end == 0) return;
+    else if (value("*CONTROL_SOLUTION", 0, 0, 0) == 1) a = Analysis::Thermal;
+    else if (flag == 0) a = Analysis::Explicit;
+    else if (flag != 1) a = Analysis::Mixed;
+    else a = value("*CONTROL_IMPLICIT_DYNAMICS", 0, 0, 1) == 0 ? Analysis::Static : Analysis::Dynamic;
+}
+
 // 격자 밖 요소 — 보 · 이산 · 질량 · 안전띠 · 플롯
 void Builder::readOther() {
     forEachNonGridElementCard(L(), [&](const NonGridElementCard& c) {
@@ -697,6 +724,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
     out = Model{};
     Builder b{out, {}, 8};
     if (!b.openDeck(deckPath, why) || !b.refuseParameters(why)) return false;
+    b.readAnalysis();
     b.readParts();
     b.readSections();
     readMaterials(out);

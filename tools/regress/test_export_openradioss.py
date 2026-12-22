@@ -471,6 +471,10 @@ def ledger(run):
     check("대장 블록 수 = 덱의 키워드 줄 수", len(rep["cards"]) == sum(l.startswith("*") for l in ["*KEYWORD"] + BASE + ctl + ["*END"]), len(rep["cards"]))
     bad = [c["keyword"] for c in rep["cards"] if c["class"] in ("exact", "approx") and c["keyword"] not in k]
     check("옮겼다고 적은 카드는 파일에 있다", not bad, bad)
+    damp = ["*CONTROL_TIMESTEP", f10(0.0, 0.9, 0, 0.0, "-1.0E-07"), "*DAMPING_PART_STIFFNESS", f10(1, 0.1)]
+    for name, more, want in (("명시", [], "approx"), ("암시", ["*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1)], "dropped")):
+        run(BASE + damp + more)
+        check("%s 덱의 강성 비례 감쇠 — 모델만 옮기면 DT2MS 도 빠져 감쇠가 0 이 된다고 말한다" % name, run.cls("*DAMPING_PART_STIFFNESS") == want, run.why("*DAMPING_PART_STIFFNESS"))
     rc, o, rep = run(BASE, strict="true")
     check("strict — 근사가 있으면 rc 1 이고 파일이 없다", rc == 1 and o is None)
     for w, head in ((10, "*KEYWORD I10=Y"), (20, "*KEYWORD LONG=Y")):

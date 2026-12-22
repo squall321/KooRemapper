@@ -101,6 +101,10 @@ const char* familyName(Family f) {
     return "solid";
 }
 
+const char* analysisName(Analysis a) {
+    static const char* const n[] = {"none", "explicit", "implicit static", "implicit dynamic", "eigenvalue", "thermal", "explicit-implicit mixed"};
+    return n[static_cast<size_t>(a)];
+}
 const char* partKindName(PartKind k) { return k == PartKind::Glass ? "glass" : k == PartKind::Flow ? "flow" : "plain"; }
 
 // 번호 찾기를 표로 — 요소마다 여덟 번씩 묻는다. 번호가 듬성하면 이분 찾기로 둔다

@@ -25,6 +25,10 @@ const Target* findTarget(const std::string& name) {
     return nullptr;
 }
 
+const char* const kModelOnly = "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다";
+
+bool modelOnly(const Target& t, const Model& m) { return std::find(t.cannot.begin(), t.cannot.end(), m.deck.analysis) != t.cannot.end(); }
+
 std::string safeName(const std::string& prefix, int id, const std::string& title, size_t maxLen) {
     std::string out = prefix + std::to_string(id);
     std::string tail;

@@ -78,6 +78,12 @@ void Ledger::mark(int block, Cls cls, const std::string& why) {
     if (!why.empty() && std::find(e.why.begin(), e.why.end(), why) == e.why.end()) e.why.push_back(why);
 }
 
+void Ledger::drop(int block, const std::string& why) {
+    if (block < 0 || static_cast<size_t>(block) >= entries_.size()) return;
+    entries_[static_cast<size_t>(block)].cls = Cls::Dropped;
+    entries_[static_cast<size_t>(block)].why = {why};
+}
+
 void Ledger::wrote(int block, size_t n) {
     if (block >= 0 && static_cast<size_t>(block) < entries_.size()) entries_[static_cast<size_t>(block)].wrote += n;
 }

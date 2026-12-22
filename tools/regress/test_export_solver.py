@@ -17,6 +17,7 @@
   H 셸 두께 — 요소 카드 · 층 파트 · 빈 T2 ~ T4 · 절점의 TC/RC
   I 10 절점 사면체 — 덱의 중간절점 차례(매뉴얼 · 옛 convert · 뒤섞은 차례)가 무엇이든 대상의 중간절점은 제 변의 가운데에 있다
   J 유리(페리다이나믹스) — 요소마다 따로인 같은 자리 절점을 파트 안에서만 합친다 · 세트 · 세그먼트 · 보고의 갈래와 합친 수
+  K 해석 종류 — 대상이 풀지 못하는 해석이면 모델만 옮기고 파일과 보고 맨 앞에 말한다 · rc 3 · OpenRadioss 는 끝 시각을 뺀다
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -875,11 +876,56 @@ def section_j(binary, wd):
     check("J-5 유리가 아니면 같은 자리 절점을 합치지 않는다", len(m.nodes) == 32 and rep["parts"][0]["kind"] == "plain" and "joined_nodes" not in rep["parts"][0], rep["parts"])
 
 
+def section_k(binary, wd):
+    print("[K 해석 종류 — 풀지 못하면 모델만]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.9f%16.9f%16.9f\n" % ((i,) + tuple(p)) for i, p in enumerate(HEX, 1)) + "*ELEMENT_SOLID\n" + ints([1, 1] + list(range(1, 9))) + \
+           "\n*PART\n\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n*MAT_ELASTIC\n" + c(1, "2.0E-9", 7.0e4, 0.2) + "\n"
+    end, step = "*CONTROL_TERMINATION\n" + c(0.5) + "\n", "*CONTROL_TIMESTEP\n" + c(0, 0.9) + "\n"
+    imp = lambda f: "*CONTROL_IMPLICIT_GENERAL\n" + c(f, 0.1) + "\n"
+    dyn = lambda v: "*CONTROL_IMPLICIT_DYNAMICS\n" + c(v) + "\n"
+    eig = lambda n: "*CONTROL_IMPLICIT_EIGENVALUE\n" + c(n) + "\n"
+    off = lambda text: text.replace(c(0.5), c(0.0))
+    cases = [("끝 시각이 없다", step + imp(1), "none"), ("끝 시각이 0", off(end) + imp(1), "none"), ("명시", end + step, "explicit"), ("IMFLAG 0", end + imp(0) + dyn(1), "explicit"),
+             ("암시 정적", end + step + imp(1), "implicit static"), ("IMASS 0", end + imp(1) + dyn(0), "implicit static"), ("IMASS 1", end + imp(1) + dyn(1), "implicit dynamic"),
+             ("IMASS 가 곡선", end + imp(1) + dyn(-3), "implicit dynamic"), ("고유치 · 끝 시각 0", off(end) + imp(1) + eig(10), "eigenvalue"), ("NEIG 가 곡선", end + imp(1) + eig(-2), "implicit static"),
+             ("명시인데 NEIG", end + eig(10), "explicit"), ("오감", end + imp(4), "explicit-implicit mixed"), ("IMFLAG 가 곡선", end + imp(-7), "explicit-implicit mixed"),
+             ("IMFLAG 가 변수", end + imp("&flag"), "explicit-implicit mixed"), ("끝 시각이 변수", end.replace(c(0.5), c("&tend")), "explicit"),
+             ("쉼표 줄", "*CONTROL_TERMINATION\n0.5\n*CONTROL_IMPLICIT_GENERAL\n1,0.1\n", "implicit static"), ("열 해석", end + "*CONTROL_SOLUTION\n" + c(1) + "\n", "thermal"),
+             ("구조 해석", end + "*CONTROL_SOLUTION\n" + c(0) + "\n", "explicit")]
+    implicit = {"implicit static", "implicit dynamic", "eigenvalue", "thermal"}
+    cannot = {"openradioss": implicit | {"explicit-implicit mixed"}, "ansys": {"explicit", "explicit-implicit mixed"}, "abaqus": {"explicit-implicit mixed"}, "gmsh": set()}
+    said = "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다"
+    for name, cards, kind in cases:
+        write(os.path.join(wd, "d.k"), body + cards + "*END\n")
+        for t, no in cannot.items():
+            rc, out, m, rep = run(binary, wd, t)
+            text = open(os.path.join(wd, t + READERS.get(t, (".k", None))[0]), encoding="utf-8").read()
+            only, first = kind in no, [l for l in text.split("\n") if l[:1] in "$!" or l[:2] == "**"][:1]
+            if t == "abaqus":
+                first = text.split("\n")[2:3]
+            a = rep["analysis"]
+            check("K-1 ★%s · %s — 해석 종류를 읽고 풀지 못할 때만 말한다" % (name, t), (a["type"], a["model_only"], a["note"]) == (kind, only, said if only else None) and
+                  list(rep)[0] == "analysis" and (said in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
+            if only:
+                check("K-2 %s · %s — 파일 머리의 맨 앞 줄이 그 말이다" % (name, t), "MODEL ONLY" in first[0] and "(%s)" % kind in first[0] and first[0].isascii(), first)
+                k = kws(rep)
+                check("K-3 %s · %s — 끝 시각 카드가 못 옮김이고 까닭이 그 말이다" % (name, t), k["*CONTROL_TERMINATION"]["dropped"] == 1 and k["*CONTROL_TERMINATION"]["why"] == [said], k["*CONTROL_TERMINATION"])
+            if t == "openradioss":
+                cards_out = [l for l in text.split("\n") if l.startswith("*CONTROL_")]
+                want = [x for x in ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP") if x in cards] if not only else []
+                check("K-4 ★%s · openradioss — 풀지 못하면 끝 시각과 시간 간격이 파일에 없고, 풀면 그대로 있다" % name, [x for x in cards_out if x in ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP")] == want, cards_out)
+                check("K-5 %s · openradioss — 재질 · 섹션 · 파트는 남는다" % name, all(x in text for x in ("*MAT_ELASTIC", "*SECTION_SOLID", "*PART")))
+    write(os.path.join(wd, "d.k"), body + end + imp(1) + "*END\n")
+    rc, out, m, rep = run(binary, wd, "openradioss", name="s", strict="true")
+    check("K-6 strict — 모델만 옮길 덱은 쓰지 않는다", rc == 1 and not os.path.exists(os.path.join(wd, "s.k")) and rep["analysis"]["model_only"] is True, (rc, rep))
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)
