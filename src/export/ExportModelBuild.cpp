@@ -145,7 +145,7 @@ struct Builder {
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
-    void mark(int block, Cls c, const std::string& why, bool mesh = false) { m.marks.push_back({block, c, why, mesh}); }
+    void mark(int block, Cls c, const std::string& why, bool mesh = false, bool value = false) { m.marks.push_back({block, c, why, mesh, value}); }
 
     // 블록의 데이터 줄(주석 뺌 · 빈 줄은 카드 · 끝 빈 줄 뺌)
     std::vector<size_t> dataOf(const Block& b) const {
@@ -303,7 +303,7 @@ void Builder::readParts() {
                 p->tmid = intAt(f, 7);
                 for (size_t q = 1; q < 3; ++q)
                     if (q < f.size() && cards::hasParameterRef(f[q]))
-                        mark(static_cast<int>(bi), Cls::Approx, "SECID · MID 에 변수 참조(&)가 있어 읽지 못했다");
+                        mark(static_cast<int>(bi), Cls::Approx, "SECID · MID 에 변수 참조(&)가 있어 읽지 못했다", false, true);
             }
             size_t extra = static_cast<size_t>(fixedExtra);
             if (inertia) extra += 3 + (j + 1 < d.size() && intAt(fields(d[j + 1]), 4) == 1 ? 1 : 0);
@@ -319,7 +319,7 @@ void Builder::readSections() {
             if (bi < 0) continue;
             Block& b = m.deck.blocks[static_cast<size_t>(bi)];
             ++b.items;
-            if (q) { mark(bi, Cls::Approx, "같은 SECID 를 두 번 정의한다 — 앞 정의를 썼다"); continue; }
+            if (q) { mark(bi, Cls::Approx, "같은 SECID 를 두 번 정의한다 — 앞 정의를 썼다", false, true); continue; }
             Section s;
             s.id = sid;
             s.block = bi;
@@ -336,7 +336,7 @@ void Builder::readSections() {
                 const auto f2 = cardcut::cut(L()[c2], w).f;
                 for (size_t k = 0; k < 4; ++k) {
                     s.t[k] = realAt(f2, k);
-                    if (k < f2.size() && cards::hasParameterRef(f2[k])) mark(bi, Cls::Approx, "두께 칸에 변수 참조(&)가 있어 읽지 못했다");
+                    if (k < f2.size() && cards::hasParameterRef(f2[k])) mark(bi, Cls::Approx, "두께 칸에 변수 참조(&)가 있어 읽지 못했다", false, true);
                 }
                 s.nloc = s.keyword == "*SECTION_SHELL" ? realAt(f2, 4) : 0.0;
             }
@@ -407,7 +407,7 @@ bool Builder::readMesh(std::string& why) {
             if (it->second.tc || it->second.rc) ++fixed;
         }
         if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
-        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)", true);
+        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)", true, true);
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;
@@ -568,12 +568,12 @@ bool Builder::readMesh(std::string& why) {
         if (b.begin == b.end || b.keyword.rfind("*ELEMENT_", 0) != 0 || !gridReaderReadsKeyword(L()[b.begin])) continue;
         const std::string& k = b.keyword;
         const int i = static_cast<int>(bi);
-        if (cards::has(k, "_ORTHO")) mark(i, Cls::Approx, "요소마다의 재질축(ORTHO)을 옮기지 않았다", true);
-        if (cards::has(k, "_BETA")) mark(i, Cls::Approx, "요소마다의 재질각(BETA)을 옮기지 않았다", true);
-        if (cards::has(k, "_MCID")) mark(i, Cls::Approx, "요소마다의 재질 좌표계(MCID)를 옮기지 않았다", true);
-        if (cards::has(k, "_OFFSET")) mark(i, Cls::Approx, "요소마다의 기준면 어긋남(OFFSET)을 옮기지 않았다", true);
-        if (cards::has(k, "_DOF")) mark(i, Cls::Approx, "스칼라 절점(DOF)을 옮기지 않았다", true);
-        if (cards::has(k, "_COMPOSITE")) mark(i, Cls::Approx, "층(재질 · 각)을 옮기지 않았다 — 두께는 층의 합이다", true);
+        if (cards::has(k, "_ORTHO")) mark(i, Cls::Approx, "요소마다의 재질축(ORTHO)을 옮기지 않았다", true, true);
+        if (cards::has(k, "_BETA")) mark(i, Cls::Approx, "요소마다의 재질각(BETA)을 옮기지 않았다", true, true);
+        if (cards::has(k, "_MCID")) mark(i, Cls::Approx, "요소마다의 재질 좌표계(MCID)를 옮기지 않았다", true, true);
+        if (cards::has(k, "_OFFSET")) mark(i, Cls::Approx, "요소마다의 기준면 어긋남(OFFSET)을 옮기지 않았다", true, true);
+        if (cards::has(k, "_DOF")) mark(i, Cls::Approx, "스칼라 절점(DOF)을 옮기지 않았다", true, true);
+        if (cards::has(k, "_COMPOSITE")) mark(i, Cls::Approx, "층(재질 · 각)을 옮기지 않았다 — 두께는 층의 합이다", true, true);
         if (parseElementKeyword(L()[b.begin]).conversion) mark(i, Cls::Approx, "LS-DYNA 가 읽은 뒤 2차 요소로 바꾸는 카드다 — 덱에 적힌 1차 요소로 냈다", true);
     }
     for (const Elem& e : m.elems) if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
@@ -649,7 +649,7 @@ void Builder::readOther() {
         if (e.family == Family::Mass) m.mass.emplace(ei, realAt(f, 2));
         if (e.family == Family::Beam) {
             if (const int n3 = intAt(f, static_cast<size_t>(a.nodeSkip) + 2); n3 > 0) m.beamNode3.emplace(ei, n3);
-            if (b.keyword != "*ELEMENT_BEAM") mark(bi, Cls::Approx, "보 옵션 카드의 값을 옮기지 않았다", true);
+            if (b.keyword != "*ELEMENT_BEAM") mark(bi, Cls::Approx, "보 옵션 카드의 값을 옮기지 않았다", true, true);
         }
         if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
     });
