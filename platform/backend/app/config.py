@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     ratelimit_signup_per_min: int = 5
     ratelimit_token_per_min: int = 20
     ratelimit_upload_per_min: int = 60
+    # 덱 표(OData) — Excel · Power BI 는 표 하나를 쪽마다 차례로 부른다(5,000 줄 한 쪽 — 큰 표도 1분에 이 수를 넘기 어렵다)
+    ratelimit_odata_per_min: int = 600
 
     # --- storage / binary ---
     # Where uploaded/generated session files live (host path, bind-mounted).
@@ -230,6 +232,10 @@ class Settings(BaseSettings):
     surface_mesh_timeout_s: int = 300
     # 표면 · 단면 캐시(<storage>/.cache) 상한 MB — 새로 쓴 뒤 넘으면 오래 안 쓴 것부터 지운다(지워도 다음에 다시 만든다)
     surface_mesh_cache_mb: int = 5000
+
+    # --- 덱 내용 OData(app/modules/odata) ---
+    odata_page_size: int = 5000                # 한 쪽 줄 수(받는 쪽이 Prefer: odata.maxpagesize 로 더 작게 할 수 있다)
+    odata_query_timeout_s: float = 20.0        # 질의 하나의 상한 — 넘으면 멈추고 504
 
     @property
     def is_development(self) -> bool:
