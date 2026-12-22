@@ -4,6 +4,7 @@
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -40,6 +41,33 @@ inline Cut cut(const std::string& line, int w) {
     }
     c.fixed = true;
     return c;
+}
+
+// 줄의 칸 하나를 바꿔 쓴다 — 칸은 `cut` 이 읽는 그 자리(콤마 줄의 토큰 · 고정폭 칸 · 어긋난 줄의 공백 토큰)이고 다른 칸 · `$` 뒤 글은 그대로다.
+inline void setField(std::string& line, int w, size_t q, const std::string& text) {
+    const size_t cm = std::min(line.find('$'), line.size());
+    std::string body = line.substr(0, cm);
+    const std::string tail = line.substr(cm);
+    size_t b = 0, e = 0;   // 바꿀 자리 [b, e)
+    if (body.find(',') != std::string::npos) {
+        for (size_t k = 0; k < q; ++k) {
+            b = body.find(',', b);
+            if (b == std::string::npos) { body += ','; b = body.size() - 1; }
+            ++b;
+        }
+        e = std::min(body.find(',', b), body.size());
+    } else if (cut(body, w).fixed) {
+        b = q * static_cast<size_t>(w);
+        e = b + static_cast<size_t>(w);
+        if (body.size() < e) body.resize(e, ' ');
+    } else {
+        for (size_t k = 0; k <= q; ++k) {
+            b = std::min(body.find_first_not_of(" \t", e), body.size());
+            e = std::min(body.find_first_of(" \t", b), body.size());
+        }
+    }
+    const std::string pad(e - b > text.size() ? e - b - text.size() : 0, ' ');   // 오른쪽 맞춤
+    line = body.substr(0, b) + pad + text + body.substr(e) + tail;
 }
 
 // 키워드 블록 하나 — 키워드 줄과 데이터 줄(주석을 뺀다 · 빈 줄은 카드다 · 끝의 빈 줄은 여백이라 뗀다).

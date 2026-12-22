@@ -220,6 +220,7 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
             --remaining;
         }
     }
+    if (sourceEdit_ && !sourceEdit_(liveLines, newLine, errorMessage_)) return false;
     // 원본 덱이 선언한 칸 폭을 따른다. 원본의 `*KEYWORD I10=Y` 는 그대로 베껴 나가므로
     // 이것을 안 하면 **선언은 10칸인데 본문은 8칸인 덱**이 나간다(그 상태로 rc=0 이었다).
     idFieldWidth_ = KooRemapper::deckFieldWidth(liveLines);

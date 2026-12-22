@@ -86,6 +86,7 @@ set(MAPPER_SOURCES
     src/mapper/ParametricMapper.cpp
     src/mapper/UnstructuredMeshAnalyzer.cpp
     src/mapper/MeshRemapper.cpp
+    src/mapper/SegmentFlip.cpp
     src/mapper/FlatMeshGenerator.cpp
     src/mapper/ShellUnfolder.cpp
     src/mapper/ShellMapper.cpp

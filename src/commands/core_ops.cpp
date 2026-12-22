@@ -37,6 +37,7 @@
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
 #include "util/SolidWinding.h"       // 거울 · 매핑 부호 맞추기의 절점 차례 바꿈
+#include "mapper/SegmentFlip.h"      // 비친 솔리드의 면 묶음 절점 차례
 #include "util/Validator.h"
 #include <iostream>
 #include <filesystem>
@@ -642,10 +643,21 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
                             ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
         writer.setVariantExtraOverride(&orthoExtra);
     }
+    // ★형상이 비친 솔리드의 면(`*SET_SEGMENT` · `*LOAD_SEGMENT` …)은 절점 차례도 뒤집어 법선이 요소의 바깥(안)을 그대로 보게 한다(2026-12-22 ·
+    //   사용자 결정 「면 차례도 같이 뒤집는다」) — 예전엔 그 면에 건 압력이 반대로 작용했다
+    SegmentFlip segments;
+    writer.setSourceEdit([&](const std::vector<std::string>& lines, std::unordered_map<size_t, std::string>& newLine, std::string& why) {
+        const bool inputMirrored = ((flipInputX ? 1 : 0) + (flipInputY ? 1 : 0) + (flipInputZ ? 1 : 0)) % 2 == 1;
+        segments = flipSegments(flatFile, lines, flatMesh, remapper.getResult(), inputMirrored, newLine);
+        why = segments.refusal;
+        return why.empty();
+    });
     if (!writer.writeFileWithSource(outputFile, remapper.getResult(), flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
     }
+    if (!segments.reversed.empty()) console.info(segments.reversed);
+    if (!segments.warning.empty()) console.warning(segments.warning);
     console.success("Output written successfully");
 
     timer.stop();
