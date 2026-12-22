@@ -1222,6 +1222,9 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         return 1;
     }
 
+    // ★지울 절점 = 지운 요소가 쓰던 절점 가운데 남는 요소가 쓰지 않는 것(assemble 의 merge 와 같다 · 2026-12-22 검토). 예전엔 요소가 안 쓰는 모든 절점을
+    //   지워, 합치는 파트와 무관한 낱 절점(하중 점 · 센서 · 볼트 축)이 rc 0 으로 사라졌다
+    std::set<int> deadNodes;
     // Build set of nodes still in use (remaining + new elements) for orphan removal
     std::set<int> usedNodeIds;
     for (auto& [eid, el] : mdl.elems) {
@@ -1245,14 +1248,16 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         KooRemapper::forEachElementCard(mdl.rawLines,
             [&](const KooRemapper::ElementCardView& c) {
-                if (c.family == KooRemapper::ElemFamily::SOLID && removeElemIds.count(c.eid)) return;
-                for (int n : c.nodes) usedNodeIds.insert(n);
+                const bool removed = c.family == KooRemapper::ElemFamily::SOLID && removeElemIds.count(c.eid);
+                for (int n : c.nodes) (removed ? deadNodes : usedNodeIds).insert(n);
             },
             [&](size_t i, const std::string&) { harvest(mdl.rawLines[i]); });
         KooRemapper::forEachNonGridElementCard(mdl.rawLines, [&](const KooRemapper::NonGridElementCard& c) {
             for (int n : c.nodes) usedNodeIds.insert(n);
             if (!c.known) harvest(mdl.rawLines[c.line]);
         });
+        for (auto it = deadNodes.begin(); it != deadNodes.end();)
+            it = usedNodeIds.count(*it) || !mdl.nodes.count(*it) ? deadNodes.erase(it) : std::next(it);
     }
 
     // 합쳐진 원 파트는 요소가 0 개인 빈 파트로 남는다 — 그것을 가리키던 세트·접촉·이력 카드가
@@ -1277,11 +1282,6 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             }
         }
         std::set<int> deadEids(removeElemIds.begin(), removeElemIds.end());
-        std::set<int> deadNodes;
-        for (const auto& [nid, pos] : mdl.nodes) {
-            (void)pos;
-            if (!usedNodeIds.count(nid)) deadNodes.insert(nid);
-        }
         std::vector<int> newPids;
         for (const auto& gr : results) newPids.push_back(gr.pid);
 
@@ -1362,7 +1362,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             auto toks = mg_tokenWS(rawLine);
             if (toks.size() >= 1) {
                 int nid = mg_toInt(toks[0]);
-                if (nid > 0 && !usedNodeIds.count(nid)) continue; // orphan node
+                if (deadNodes.count(nid)) continue; // orphan node
             }
         }
 

@@ -814,6 +814,8 @@ merge:
           "*ELEMENT_MASS(_PART 포함)는 merge 에서도 옮기지 않고 manual 로 남긴다 — 변형마다 PID 칸 자리가 달라(EID·노드 ID·MASS·PID / _PART 는 PID·MASS) 잘못 짚으면 노드 ID 를 덮어쓴다. 집중질량은 직접 배분해라",
           "합치며 지운 노드를 `info --strict` 가 읽는 카드(세트 · SPC · 하중 · 초기 속도 · 이력 · PNODE · 좌표계 · 온도 · 구속 …)가 가리키면 줄을 그대로 두고",
           "  manual(rc=1 · pid_refs: warn 이면 rc=0 · 2026-12-21 · 12-22 사용자 결정 — 전엔 하중 점 · 초기 속도 · 이력 …이 말없이 rc 0)",
+          "★지우는 절점은 합치며 지운 요소가 쓰던 것뿐이다 — 합치는 파트와 무관한 낱 절점(하중 점 · 센서 …)은 남는다(2026-12-22 고침 — 전의 단독",
+          "  merge 는 요소가 쓰지 않는 절점을 모두 지웠다)",
           "못 옮긴 자리가 하나라도 남으면 rc=1 이고 덱은 쓴다. 전체 목록은 덱 머리(*KEYWORD 바로 뒤)의 '$ KOOREMAPPER-PIDREF' 블록에 moved/left/manual/unknown/maybe 등급과 입력 덱 기준 줄 번호로 들어간다. maybe(화이트리스트 밖)는 rc 에 넣지 않는다",
           "pid_refs: strict(기본) | warn — warn 은 같은 보고를 하고 rc=0 으로 끝낸다. 그 밖의 값은 rc=1 + invalid pid_refs. assemble 은 operations[] 항목 안에, 단독 merge 는 YAML 에 그대로 적는다",
           "--strict-no-write(또는 YAML strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 · 덱 머리에 실리던 $ KOOREMAPPER-PIDREF 목록을 콘솔로 낸다(마지막 줄 [ERROR]). 없으면 오늘과 같다(덱을 쓰고 rc 1) · warn 은 그대로",
