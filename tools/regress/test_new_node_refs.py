@@ -767,8 +767,16 @@ def main():
         rc0, con0 = run(binary, d, "assemble", "r.yaml")
         open(os.path.join(d, "base_model.k"), "w").write(rb.replace("*END", "*SET_NODE_LIST\n" + f10(66) + "\n" + f10(9, 10) + "\n*END", 1))
         rc1, con1 = run(binary, d, "assemble", "r.yaml")
-        check("K-13f replace — 바뀐 파트의 절점을 세트 66 이 쓰면 「replace: 새 형상의 새 절점 … 목록 세트(SID 66)」 · 없으면 경고 없음",
-              rc0 == 0 and "새 형상의 새 절점" not in con0 and rc1 == 0 and re.search(r"\[WARN\] replace: 새 형상의 새 절점 \d+ 개는 .* 목록 세트\(SID 66\)에 있었다", con1),
+        check("K-13f0 replace — 지운 절점 9 · 10 이 세트 66 에 있으면 A4 경고가 아니라 rc 1 과 목록(사용자 결정 12-22) · 없으면 경고 없음",
+              rc0 == 0 and "새 형상의 새 절점" not in con0 and rc1 == 1 and "*SET_NODE_LIST: 지운 절점 9, 10" in con1 and "새 형상의 새 절점" not in con1,
+              (rc0, rc1, con1[-500:]))
+        # 남는 절점(이웃 파트 2 와 나눠 쓰는 9 · 12)만 세트에 있으면 A4 경고 · rc 0
+        e1 = next(l for l in rb.splitlines() if l.split()[:2] == ["1", "2"])
+        shared = rb.replace(e1, "".join("%8d" % v for v in (1, 2, 1, 9, 12, 4, 5, 13, 16, 8)))
+        open(os.path.join(d, "base_model.k"), "w").write(shared.replace("*END", "*SET_NODE_LIST\n" + f10(66) + "\n" + f10(9, 12) + "\n*END", 1))
+        rc1, con1 = run(binary, d, "assemble", "r.yaml")
+        check("K-13f replace — 바뀐 파트의 남는 절점을 세트 66 이 쓰면 「replace: 새 형상의 새 절점 … 목록 세트(SID 66)」",
+              rc1 == 0 and re.search(r"\[WARN\] replace: 새 형상의 새 절점 \d+ 개는 .* 목록 세트\(SID 66\)에 있었다", con1),
               (rc0, rc1, con1[-500:]))
         # meshfix — gmsh 가 없으면 건너뛰지 않고 FAIL(meshfix 시험과 같은 규율)
         g = os.environ.get("KOOREMAPPER_GMSH")

@@ -5,6 +5,7 @@
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/IncludeClosure.h"
 #include "parser/NodeRefs.h"
 
 #include <algorithm>
@@ -68,12 +69,6 @@ struct Tally {
 };
 
 std::string upperOf(std::string s) { return cards::upper(std::move(s)); }
-
-const noderefs::NodeLineCard* nodeLineCardOf(const std::string& kw) {
-    for (const auto& c : noderefs::nodeLineCards())
-        if (kw == c.keyword) return &c;
-    return nullptr;
-}
 
 bool parseReal(const std::string& s, double& out) {
     if (s.empty()) { out = 0.0; return true; }   // 빈 칸 = 기본값 0
@@ -287,43 +282,20 @@ Result expand(const std::vector<Source>& sources, int deckFw, const std::vector<
                 }
                 continue;
             }
-            // ★보간 구속(2026-12-20 · 사용자 결정 Q2) — Card 1 의 DNID 는 절점, Card 2(_LOCAL 이면 Card 3 과 짝)의 INID 는 ITYP 0 이면 절점 · 1 이면
-            //   절점 세트(Vol_I 54076 — 블록 하나가 구속 하나). 세트는 *LOAD_NODE_SET 처럼 두고 경고(넓히면 독립 절점의 가중이 바뀐다 — RBE3)
+            // ★보간 구속의 독립 절점 세트(2026-12-20 · 사용자 결정 Q2) — ITYP 1 이면 INID 는 절점 세트 ID 다(Vol_I 54076). *LOAD_NODE_SET 처럼 두고
+            //   경고(넓히면 독립 절점의 가중이 바뀐다 — RBE3). 절점 칸(DNID · ITYP 0 의 INID)은 아래 정본 탐지기가 읽는다
             if (kw == "*CONSTRAINED_INTERPOLATION" || kw == "*CONSTRAINED_INTERPOLATION_LOCAL") {
-                if (b.data.empty()) continue;
-                const auto c1 = cut(L[b.data[0]], w10);
-                int dnid = 0, ityp = 0;
-                if (c1.f.size() > 1 && toInt(c1.f[1], dnid) && need.count(dnid)) cardNodes[kw].insert(dnid);
-                if (c1.f.size() > 4 && !parseIntField(c1.f[4], ityp)) ityp = 0;
-                const size_t grp = kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1;
-                for (size_t m = 1; m < b.data.size(); m += grp) {
-                    const auto c = cut(L[b.data[m]], w10);
-                    int v = 0;
-                    if (c.f.empty() || !toInt(c.f[0], v) || v <= 0) continue;
-                    if (ityp == 1) interpDirect.insert(v);
-                    else if (need.count(v)) cardNodes[kw].insert(v);
-                }
-                continue;
-            }
-            // 줄마다 절점 칸이 있는 그 밖의 카드(온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접 — 12-20) — 칸 자리는 정본 표 ④
-            //   (`noderefs::nodeLineCards` · `find` 는 아직 읽지 않는다). 온도 절점 카드는 경고만(사용자 결정 Q3)
-            if (const auto* nl = nodeLineCardOf(kw)) {
-                for (size_t m = nl->head + nl->line; m < b.data.size(); m += nl->group) {
-                    // 절점 칸은 고정폭으로 읽는다(콤마 줄만 자유형식) — 이력 _ID 의 HEADING 처럼 같은 줄의 글 칸에 빈칸이 있어도 번호 칸은 그 자리다
-                    const std::string& ln = L[b.data[m]];
-                    const auto c = ln.find(',') != std::string::npos ? cut(ln, w10) : cardcut::Cut{cards::fieldsFixed(ln, w10), true};
-                    for (int q : nl->fields) {
-                        int v = 0;
-                        if (static_cast<size_t>(q) < c.f.size() && toInt(c.f[static_cast<size_t>(q)], v) && need.count(v)) cardNodes[kw].insert(v);
-                    }
-                }
+                for (const auto& x : noderefs::interpolationSets(L, kw, b.data, w10))
+                    if (x.sid > 0) interpDirect.insert(x.sid);
                 continue;
             }
         }
-        // 하중 점 · 이력 · 구속 · 질량 — 칸 뜻은 정본 탐지기(`noderefs::find`)
+        // 하중 점 · 이력 · 구속 · 질량 · 표 ④(온도 · 열 하중 · 선형 구속 · 점용접 — 12-20 · 온도 절점 카드는 경고만 · 결정 Q3) · 보간 구속의 절점 —
+        //   칸 뜻은 정본 탐지기(`noderefs::find`)
         const auto scan = noderefs::find(L, deckFw, [&](int v) { return need.count(v) > 0; });
         for (const auto& r : scan.refs) {
             const std::string k = noderefs::keywordOf(L, r);
+            if (noderefs::isNodeLineCard(k)) { cardNodes[k].insert(r.value); continue; }
             for (const char* w : kWarnCards)
                 if (k == w) { cardNodes[k].insert(r.value); break; }
         }
@@ -727,6 +699,37 @@ std::string opaqueWarning(const std::string& op, const std::vector<int>& sids) {
     for (size_t k = 0; k < sids.size() && k < 8; ++k) l += (k ? ", " : "") + std::to_string(sids[k]);
     if (sids.size() > 8) l += " 외 " + std::to_string(sids.size() - 8) + " 개";
     return "  [WARN] " + op + ": 매개변수(&) 칸이 든 절점 세트(SID " + l + ")는 멤버를 단정하지 못해 넓히지 않았다";
+}
+
+std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead,
+                                const std::string& flatOf, std::string& warning) {
+    std::string list;
+    size_t n = 0;
+    noderefs::DeadLines all;   // 읽지 못한 줄만 모은다
+    for (size_t si = 0; si < sources.size(); ++si) {
+        if (!sources[si].lines) continue;
+        const auto d = noderefs::deadLines(*sources[si].lines, deckFw, dead, true);
+        all.unread += d.unread;
+        for (const auto& k : d.unreadKeywords)
+            if (std::find(all.unreadKeywords.begin(), all.unreadKeywords.end(), k) == all.unreadKeywords.end()) all.unreadKeywords.push_back(k);
+        std::vector<size_t> at;
+        for (const auto& h : d.hits) if (at.size() < 20) at.push_back(h.refs.front().line);
+        const bool flat = si == 0 && !flatOf.empty() && !at.empty();
+        const auto places = flat ? include_closure::flatPlaces(flatOf, *sources[si].lines, at) : std::vector<std::pair<std::string, size_t>>();
+        for (size_t k = 0; k < d.hits.size(); ++k) {
+            if (++n > 20) continue;
+            const auto& h = d.hits[k];
+            const std::string where = si > 0 ? sources[si].label : !flat ? std::string() : places.empty() ? std::string("펼친 덱의 줄 번호") : places[k].first;
+            list += "\n  line " + std::to_string(places.empty() ? h.refs.front().line + 1 : places[k].second) + " " + h.keyword + ": 지운 절점 " +
+                    noderefs::hitNodes(h) + (where.empty() ? where : " — " + where);
+        }
+    }
+    warning = noderefs::unreadWarning(op, all);
+    if (n == 0) return std::string();
+    if (n > 20) list += "\n  … 외 " + std::to_string(n - 20) + "줄";
+    if (!warning.empty()) list += "\n" + warning;
+    return op + ": 지운 절점을 가리키는 카드 " + std::to_string(n) + "줄이 남는다 — 줄이나 절점을 빼면 세트 · 구속 · 하중이 바뀌어 자동으로 고치지 않는다. 그 카드를 "
+           "남는 절점으로 옮긴 뒤 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다" + list;
 }
 
 std::string newGeometryWarning(const std::string& op, size_t newNodes, const SourceRefs& r) {

@@ -96,6 +96,13 @@ static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
         // ★wrap 은 층 목록(안 → 밖)만 든다 — 번호 하나면 그 하나, 목록 표지(-1) · all(0)은 담지 않는다(δ8a M13 · 2026-12-12 — 예전엔 이 함수에
         //   wrap 이 없고 공통 갈래가 키를 먼저 먹어 설명서 예제 「target_pid: 1」 도 늘 「wrap: no target PIDs specified」 rc 1 이었다)
         else if (op.type == AssemblyOperation::WRAP && pid > 0) op.wrap.targetPids.assign(1, pid);
+        // ★cnrb2solid 는 고른 CNRB 의 PID 목록만 든다(빈 목록 = 모두) — 예전엔 이 함수에 cnrb2solid 가 없어 target_pid 를 말없이 버리고 모든 CNRB 를
+        //   볼트로 바꿨다(rc 0 · 2026-12-22). 0(all)은 모두 · 목록 표지(-1)는 담아 두었다가 첫 멤버가 지운다(손으로 준 -1 은 남아 「없는 PID」 다)
+        else if (op.type == AssemblyOperation::CNRB2SOLID) {
+            auto& t = op.cnrb2solid.targetPids;
+            if (pid == 0) t.clear();
+            else if (pid != -1 || t.empty()) t.assign(1, pid);
+        }
     };
     // Helper: push to targetPids list on structs that support it
     auto pushMulti = [&](int pid) {
@@ -109,6 +116,11 @@ static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
         else if (op.type == AssemblyOperation::SPLIT)    op.split.targetPids.push_back(pid);
         else if (op.type == AssemblyOperation::MERGE)   op.merge.pids.push_back(pid);
         else if (op.type == AssemblyOperation::WRAP)    op.wrap.targetPids.push_back(pid);   // 층 차례 그대로(M13)
+        else if (op.type == AssemblyOperation::CNRB2SOLID) {
+            auto& t = op.cnrb2solid.targetPids;
+            if (t.size() == 1 && t.front() == -1) t.clear();   // 목록 표지
+            t.push_back(pid);
+        }
         else setSingle(pid); // ops without multi-pid: use first value
     };
     AssemblyConfigReader::parsePidValue(val, setSingle, pushMulti);

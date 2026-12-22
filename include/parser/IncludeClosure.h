@@ -149,6 +149,10 @@ struct LineOrigin {
 };
 bool inlined(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
              std::vector<std::string>& out, std::string& why, std::vector<LineOrigin>* origin = nullptr);
+// 펼친 덱(`FlatDeck`)의 줄 `at`(0-기반)이 원래 어느 파일(이름 — 주 덱이면 빈 글자) 몇째 줄(1-기반)이었나 — 거절 글이 사람이 여는 파일의
+// 줄을 말하려고 쓴다(거절할 때만 부른다 — 원본을 다시 읽는다). `flat` 이 지금 펼친 줄과 다르면(앞 op 이 고쳤다) 빈 목록. 「$」 뿐인 줄은 견주지 않는다
+// (부르는 쪽이 가린 줄)
+std::vector<std::pair<std::string, size_t>> flatPlaces(const std::string& mainPath, const std::vector<std::string>& flat, const std::vector<size_t>& at);
 
 // ★닫힘을 **한 폭**으로 읽을 수 있나 — `inlined` 의 폭 규칙을 덱을 담지 않는 소비자(extract-parts)도 같이 쓴다(2026-11-21).
 // 예전엔 extract-parts 가 이 규칙을 거치지 않아, long 주 덱 아래 표준 폭 인클루드의 10칸 카드를 `*KEYWORD LONG=Y` 한 줄 아래에
