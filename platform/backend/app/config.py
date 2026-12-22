@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     ratelimit_signup_per_min: int = 5
     ratelimit_token_per_min: int = 20
     ratelimit_upload_per_min: int = 60
-    # 덱 표(OData) — Excel · Power BI 는 표 하나를 쪽마다 차례로 부른다(5,000 줄 한 쪽 — 큰 표도 1분에 이 수를 넘기 어렵다)
+    # 덱 표(OData) — Excel · Power BI 는 표 하나를 쪽마다 차례로 부른다(카드 표는 이 수에 닿지 않는다 · 요소 398만 줄이면 1,350 쪽쯤이라 429 + Retry-After 로 쉬어 간다)
     ratelimit_odata_per_min: int = 600
 
     # --- storage / binary ---

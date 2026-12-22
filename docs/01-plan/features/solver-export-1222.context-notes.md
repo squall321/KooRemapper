@@ -11,3 +11,6 @@
   대상마다의 `Target::cannot`. 하중은 결정의 글에 없는데 모델로 보아 남겼다(뺄 것은 `*CONTROL_TERMINATION` · `*CONTROL_TIMESTEP` 둘 — 나머지 해석 설정은 이미 못 옮김).
 - 끝 시각을 뺀 덱은 starter 가 `*DATABASE_*` 때문에 engine 파일을 짓더라도 `/RUN` 이 없어 engine 이 멈춘다(한 요소 덱으로 봄 — `/RUN` 을 붙이면 돈다).
 - ELFORM 5(1 점 ALE)는 고체에도 써서(말뭉치의 TPU 파트) 재질이 폭약 · 빈 곳 · 기체 · 유체일 때만 흐르는 파트로 본다.
+- 2026-12-22 큰 표(절점 · 요소 · 세트 멤버) — 내보내기의 가운데 모델에 「적힌 그대로」 읽는 길(`readAsWritten`)을 두었다. 요소를 접고 고치는 자리마다 이 갈래가 비켜 가므로, `readMesh` 에 요소를 빼거나 고치는 줄을 더할 때는 `refused` 로 적거나 `asWritten` 을 본다(시험 `test_mesh_tables.py`).
+- 큰 표가 45 초를 넘으면 202 가 아니라 503 + `Retry-After` 다. 202 는 받는 쪽이 `Prefer: respond-async` 를 보냈을 때만 쓸 수 있다(OData 1 부 11.6).
+- 한 쪽을 1,000,000 자에서 끊는 까닭은 Microsoft 리더의 응답 상한(1 MiB)이다. 줄 수만으로 끊으면 요소 표에서 리더가 멈춘다(재 봄).

@@ -34,7 +34,7 @@
 | `KOORM_RATELIMIT_TOKEN_PER_MIN` | `20` | 토큰 발급 분당 한도(사용자) |
 | `KOORM_RATELIMIT_UPLOAD_PER_MIN` | `60` | 업로드 분당 한도(사용자) |
 | `KOORM_RATELIMIT_ODATA_PER_MIN` | `600` | 덱 표(OData) 분당 한도(토큰) — Excel · Power BI 는 표 하나를 쪽마다 부른다 |
-| `KOORM_ODATA_PAGE_SIZE` | `5000` | OData 한 쪽 줄 수 |
+| `KOORM_ODATA_PAGE_SIZE` | `5000` | OData 한 쪽 줄 수 — 이보다 적어도 1,000,000 자에서 끊는다 |
 | `KOORM_ODATA_QUERY_TIMEOUT_S` | `20` | OData 질의 하나의 상한(초) — 넘으면 504 |
 | `KOORM_ENABLE_NGINX` | `0` | 1이면 nginx TLS 리버스프록시 인스턴스 기동(start.sh/supervisor) |
 | `KOORM_HTTPS_PORT` | `8443` | nginx HTTPS 포트 |
