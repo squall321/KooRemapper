@@ -524,9 +524,8 @@ double boxGap(const Vector3D& alo, const Vector3D& ahi, const Vector3D& blo, con
     return d.magnitude();
 }
 
-}  // namespace
-
-double distance(const Face& a, const Face& b) {
+// 두께를 빼지 않은 면 사이 거리
+double midDistance(const Face& a, const Face& b) {
     double d = std::numeric_limits<double>::infinity();
     for (int i = 0; i < a.n; ++i) d = std::min(d, distance(a.p[static_cast<size_t>(i)], b));
     for (int i = 0; i < b.n; ++i) d = std::min(d, distance(b.p[static_cast<size_t>(i)], a));
@@ -545,6 +544,10 @@ double distance(const Face& a, const Face& b) {
     return d;
 }
 
+}  // namespace
+
+double distance(const Face& a, const Face& b) { return std::max(0.0, midDistance(a, b) - a.half - b.half); }
+
 FaceTree::FaceTree(std::vector<Face> faces) : faces_(std::move(faces)) {
     if (!faces_.empty()) build(0, faces_.size());
 }
@@ -554,8 +557,10 @@ int FaceTree::build(size_t from, size_t to) {
     box.from = from;
     box.to = to;
     box.lo = box.hi = faces_[from].p[0];
-    for (size_t k = from; k < to; ++k)
+    for (size_t k = from; k < to; ++k) {
+        box.half = std::max(box.half, faces_[k].half);
         for (int i = 0; i < faces_[k].n; ++i) grow(box.lo, box.hi, faces_[k].p[static_cast<size_t>(i)]);
+    }
     const int me = static_cast<int>(boxes_.size());
     boxes_.push_back(box);
     if (to - from <= 8) return me;
@@ -579,7 +584,7 @@ double FaceTree::distance(const Face& q, double best) const {
     while (!stack.empty() && best > 0) {
         const Box& b = boxes_[static_cast<size_t>(stack.back())];
         stack.pop_back();
-        if (boxGap(lo, hi, b.lo, b.hi) >= best) continue;
+        if (boxGap(lo, hi, b.lo, b.hi) - q.half - b.half >= best) continue;
         if (b.left < 0) {
             for (size_t k = b.from; k < b.to; ++k) best = std::min(best, rebind::distance(q, faces_[k]));
             continue;
