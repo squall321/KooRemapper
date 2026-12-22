@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# hfdamp selective · ale 이 키워드마다의 칸 폭(LONG · `+` · `-` · 콤마)과 쌓인 *PART · 빈 제목을 제대로 읽는지 재는 회귀 시험
+# hfdamp selective · ale · matswap 이 키워드마다의 칸 폭(LONG · `+` · `-` · 콤마)과 쌓인 *PART · 빈 제목을 제대로 읽는지 재는 회귀 시험
 """키워드마다의 칸 폭 (2026-12-22 · 적대적 검토 C).
 
 무엇이 문제였나. 모두 rc 0 이었다.
@@ -9,10 +9,14 @@
     제목으로 버려 그 번호를 다시 냈다.
   ale — *PART · *SECTION 을 덱 폭 하나로 읽어 LONG 덱의 `*PART-` 카드에 엉뚱한 칸을 썼다. 한 *PART 블록에 쌓인 둘째 파트를 못 봐, 그 파트가 같이
     쓰는 섹션의 ELFORM 을 ALE 로 바꿨다(고체 파트가 ALE 요소가 된다).
+  matswap — `*DEFINE_CURVE+` · 빈 제목 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 봐 번들 곡선이 그 번호를 다시 냈다. `*PART+` · 콤마 *PART 가 옛 재질 · 섹션을 같이
+    쓰는 줄 모르고 그 정의를 지웠다.
 
 무엇을 보나. 칸 꼴 여섯(표준 · LONG 덱 · `+` · 콤마 · LONG 덱의 `-` · 꼬리글) × op. 꼴이 달라도 표준 덱과 같은 답이어야 한다.
   A. hfdamp selective — 고른 파트 목록 · 새 SID
   B. ale — 고친 *PART 칸 · 섹션 사본 · 남의 섹션은 그대로(쌓인 *PART 블록도)
+  C. matswap(assemble · 단독 YAML · 위치 인자) — 새 LCID 가 겹치지 않는다 · 같이 쓰는 재질 · 섹션은 남는다 · 대상 파트의 칸
+  D. matdb — 같은 읽개를 쓰는 자리: `*PART+` 의 열팽창 · TMID
 
 usage: test_keyword_width_ops.py <KooRemapper 바이너리>
 """
@@ -174,6 +178,50 @@ def part_b(d):
     check("B 혼자 쓰는 섹션은 제자리에서 ELFORM 11", rc == 0 and dict(zip(ids(B, "*SECTION_SOLID"), ids(B, "*SECTION_SOLID", 1))) == {1: 11, 2: 1}, (rc, log[-300:]))
 
 
+# ── C ────────────────────────────────────────────────────────────────────────
+def part_c(d):
+    print("[C] matswap — 새 LCID · 같이 쓰는 재질 · 섹션 · 대상 파트")
+    rubber = open(os.path.join(ROOT, "examples", "matswap", "rubber.k"), encoding="utf-8").read()
+    ways = {
+        "assemble": (["assemble", "a.yaml"], "base_model: m.k\noutput: o\noperations:\n  - type: matswap\n    bundle: rubber.k\n    pid: %d\n"),
+        "단독 YAML": (["matswap", "a.yaml"], "model: m.k\noutput: o.k\nswaps:\n  - bundle: rubber.k\n    pid: %d\n"),
+        "위치 인자": (None, ""),
+    }
+    for way, (args, y) in ways.items():
+        for form in FORMS:
+            for blank, stacked in ((False, False), (True, True)):
+                tag = "%s · %s%s" % (way, NAME[form], " · 빈 제목 · 쌓인 *PART" if blank else "")
+                files = {"m.k": deck(form, stacked, blank), "rubber.k": rubber}
+                if y:
+                    files["a.yaml"] = y % 2
+                rc, B, log = run(d, args or ["matswap", "m.k", "rubber.k", "2", "o.k"], files)
+                P, cur, sec, mat = parts(B), ids(B, "*DEFINE_CURVE"), ids(B, "*SECTION_"), ids(B, "*MAT_")
+                check("C %s — LCID 1 · 2 · 재질 1 · 2 · 섹션 1 · 2 가 남고 새 번호는 3" % tag,
+                      rc == 0 and cur == [1, 2] and sorted(mat) == [1, 2, 3] and sorted(sec) == [1, 2, 3], (rc, cur, mat, sec, log[-300:]))
+                check("C %s — 파트 2 만 새 섹션 3 · 재질 3 · 모래시계 1" % tag,
+                      P.get(2, [])[:5] == [2, 3, 3, 0, 1] and P.get(1, [])[:5] == [1, 1, 1, 0, 0] and P.get(3, [])[:5] == [3, 2, 2, 0, 0], P)
+    # 윈도우 줄바꿈 — 짧은 *PART 카드에 칸을 덧쓸 때 CR 이 줄 가운데 남지 않는다
+    with open(os.path.join(d, "m.k"), "wb") as f:
+        f.write(deck("std").replace("         0         0\n*PART", "\n*PART").replace("\n", "\r\n").encode())
+    p = subprocess.run([BIN, "matswap", "m.k", "rubber.k", "2", "o.k"], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+    raw = open(os.path.join(d, "o.k"), "rb").read()
+    check("C 위치 인자 · 윈도우 줄바꿈 · 짧은 *PART 카드 — CR 이 줄 가운데 없다", p.returncode == 0 and not [l for l in raw.split(b"\n") if b"\r" in l[:-1]],
+          [l for l in raw.split(b"\n") if b"\r" in l[:-1]][:3])
+
+
+# ── D ────────────────────────────────────────────────────────────────────────
+def part_d(d):
+    print("[D] matdb — 같은 읽개를 쓰는 자리")
+    y = "model: m.k\noutput: o.k\nmat_type: MAT_ELASTIC\nthermal: true\nmaterials:\n  - mid: 1\n    match: \"SUS304\"\n"
+    base = None
+    for form in FORMS:
+        rc, B, log = run(d, ["matdb", "a.yaml"], {"m.k": deck(form), "a.yaml": y})
+        P = {p: (v[2], v[7]) for p, v in parts(B).items()}
+        got = (rc, P, sorted(ids(B, "*MAT_ADD_THERMAL_EXPANSION")), sorted(ids(B, "*MAT_THERMAL")))
+        base = base or got
+        check("D %s — 표준 덱과 같은 답(파트마다 MID · TMID · 열팽창 PID · 열 재질)" % NAME[form], rc == 0 and got == base, (got, base, log[-300:]))
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -184,6 +232,8 @@ def main():
     try:
         part_a(d)
         part_b(d)
+        part_c(d)
+        part_d(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\nFAIL %d" % len(FAILS) if FAILS else "\nall passed")

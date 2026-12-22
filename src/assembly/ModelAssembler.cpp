@@ -15738,6 +15738,7 @@ static std::string mw_trim(const std::string& s) {
 }
 // 10 칸 카드를 칸으로 — LONG(20 칸) 덱의 카드는 `w` 20 으로 준다(2026-11-22 · 예전엔 늘 10 으로 읽어 「PID 1 not found」 로 멈췄다)
 static std::vector<std::string> mw_tok10(const std::string& line, int w = 10) {
+    if (line.find(',') != std::string::npos) return kw_tok10(line, w);   // 쉼표 줄은 자유 형식(예전엔 10 칸으로 잘라 그 파트 · 번호를 놓쳤다)
     std::vector<std::string> v;
     for (size_t i = 0; i < line.size(); i += (size_t)w)
         v.push_back(mw_trim(line.substr(i, std::min((size_t)w, line.size()-i))));
@@ -15747,6 +15748,13 @@ static std::vector<std::string> mw_tok10(const std::string& line, int w = 10) {
 static int mw_cardW(const std::vector<std::string>& lines, int given) {
     if (given > 0) return given;
     return deckFieldWidth(lines) >= 20 ? 20 : 10;
+}
+// *PART(· _TITLE) 줄인가 — 폭 접미사 · 꼬리글을 떼고 보고, 그 블록의 칸 폭을 cw 에 준다(`+` 20 · `-` `%` 10 · 없으면 덱 폭). 예전엔 글자 그대로
+// 같은 줄만 *PART 로 보아 `*PART+` 의 파트가 옛 재질 · 섹션을 같이 쓰는 줄 모르고 그 정의를 지웠다(rc 0 · 2026-12-22)
+static bool mw_partKw(const std::string& kwLine, int deckCw, int& cw) {
+    cw = kw_cardWidth(kwLine, deckCw);
+    const std::string kw = deckscan::kwBare(deckscan::keywordToken(kwLine));
+    return kw == "*PART" || kw == "*PART_TITLE";
 }
 static std::string mw_upper(std::string s) {
     for (auto& c : s) c = (char)std::toupper((unsigned char)c);
@@ -15768,7 +15776,7 @@ struct MwBundle {
     std::vector<std::string> cards;
     int bundlePid=0, bundleSecid=0, bundleMid=0, bundleHgid=0;
 };
-struct MwPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1; };
+struct MwPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1,w=10; };   // w — 그 *PART 블록의 칸 폭
 
 static int mw_resolveInt(const std::string& tok, const std::vector<MwParam>& params) {
     if (!tok.empty() && tok[0]=='&') {
@@ -15841,18 +15849,19 @@ static MwBundle mw_parseBundle(const std::string& path) {
 }
 
 static int mw_scanMaxId(const std::vector<std::string>& lines, const std::string& prefix, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     int maxId=0;
     bool active=false; bool hasTitle=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (active) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목(예전엔 번호 줄을 제목으로 버렸다)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
             std::string up = mw_upper(tr);
             if (up.rfind(mw_upper(prefix),0)==0) {
                 active=true;
                 hasTitle=(up.find("_TITLE")!=std::string::npos);
                 titleDone=!hasTitle;
+                cw=kw_cardWidth(ln, deckCw);
             } else { active=false; }
             continue;
         }
@@ -15873,15 +15882,14 @@ static bool mw_cardPid(const std::string& ln, int cw) {
 }
 
 static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targetPid, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     MwPartInfo info;
     bool inPart=false; bool titleDone=false;
     for (int i=0; i<(int)lines.size(); ++i) {
         std::string tr = mw_trim(lines[i]);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(lines[i], deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -15894,7 +15902,7 @@ static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targ
                     info.pid=pid; info.secid=std::stoi(toks[1]);
                     info.mid=std::stoi(toks[2]);
                     info.hgid=(toks.size()>=5 && !toks[4].empty()) ? std::stoi(toks[4]) : 0;
-                    info.dataLine=i; return info;
+                    info.dataLine=i; info.w=cw; return info;
                 }
             } catch(...) {}
         }
@@ -15907,14 +15915,13 @@ static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targ
 static bool mw_isSharedExcludeSet(const std::vector<std::string>& lines,
                                     int fieldIdx, int targetId,
                                     const std::set<int>& excludeSet, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -15948,28 +15955,21 @@ static std::string mw_resolveLine(const std::string& line,
 }
 
 static std::string mw_updatePartLine(const std::string& ln, int newSecid, int newMid, int newHgid, int cw = 10) {
-    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80)
-    std::string r = ln;
-    while ((int)r.size()<5*cw) r+=' ';
-    auto setF = [&](int start, int w, int v) {
-        std::string vs=std::to_string(v);
-        if ((int)vs.size()>w) vs=vs.substr(vs.size()-w);
-        r.replace(start, w, std::string(w-(int)vs.size(),' ')+vs);
-    };
-    setF(cw,cw,newSecid); setF(2*cw,cw,newMid); setF(4*cw,cw,newHgid);
-    return r;
+    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80). 쉼표 줄은 고정폭으로 바꿔 쓴다(`kw_setField`)
+    std::string r = kw_setField(ln, cw, cw, std::to_string(newSecid));
+    r = kw_setField(r, 2*cw, cw, std::to_string(newMid));
+    return kw_setField(r, 4*cw, cw, std::to_string(newHgid));
 }
 
 static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<int> pids;
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -15983,15 +15983,14 @@ static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines,
 // Find all PIDs whose MID field (toks[2]) is in targetMids
 static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
                                           const std::set<int>& targetMids, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<int> pids;
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -16350,7 +16349,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
             int appliedMid   = (newMid  >=0) ? newMid   : info2.mid;
             int appliedHgid  = (newHgid >=0) ? newHgid  : info2.hgid;
             rawLines_[info2.dataLine] = mw_updatePartLine(
-                rawLines_[info2.dataLine], appliedSecid, appliedMid, appliedHgid, mw_cardW(rawLines_, 0));
+                rawLines_[info2.dataLine], appliedSecid, appliedMid, appliedHgid, info2.w);
             infoMessages.push_back("[matswap] Updated PID " + std::to_string(pid) +
                                    " -> SECID=" + std::to_string(appliedSecid) +
                                    " MID=" + std::to_string(appliedMid) +
@@ -16778,7 +16777,7 @@ static int md_readIntField(const std::string& line, int startCol, int width) {
 // 그 열 카드를 다른 MID 의 파트가 가리키는지(S5) 본다
 struct MdPartThermalRef { int pid = 0, mid = 0, tmid = 0; };
 static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::string>& lines, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<MdPartThermalRef> out;
     bool inPart = false, titleDone = false;
     for (const auto& ln : lines) {
@@ -16788,8 +16787,7 @@ static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::s
             continue;
         }
         if (deckscan::isKeywordLine(ln)) {
-            const std::string up = mw_upper(tr);
-            inPart = (up == "*PART" || up == "*PART_TITLE");
+            inPart = mw_partKw(ln, deckCw, cw);
             titleDone = false;
             continue;
         }
@@ -16827,7 +16825,7 @@ static std::set<int> md_thermalTmids(const std::vector<std::string>& lines, int 
             if (lt.empty() || lt[0] == '$') continue;
             if (deckscan::isKeywordLine(lines[j])) break;
             if (title) { title = false; continue; }
-            const auto toks = mw_tok10(lines[j], cw);
+            const auto toks = mw_tok10(lines[j], kw_cardWidth(lines[i], cw));
             try {
                 const int id = toks.empty() ? 0 : std::stoi(toks[0]);
                 if (id > 0) out.insert(id);
@@ -16924,7 +16922,7 @@ static std::vector<std::string> md_substituteCardPid(const std::string& cardText
 }
 
 static std::string md_updatePartTmid(const std::string& partDataLine, int tmid, int cw = 10) {
-    return md_setField(partDataLine, 7 * cw, cw, tmid);   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
+    return kw_setField(partDataLine, 7 * cw, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
 }
 
 // newSid — 이 덱에 새로 쓰는 세트 번호(공용 세트 커서에서 받는다 · 3차 3판 L-16). DB 카드의 세트 번호는 DB 관례(DB MID + 800000)다 —
@@ -17688,7 +17686,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             if (lt.empty() || lt[0] == '$') { ++j; continue; }
             if (deckscan::isKeywordLine(rawLines_[j])) break;
             if (hasT && !st) { st = true; ++j; continue; }
-            auto toks = mw_tok10(rawLines_[j], mw_cardW(rawLines_, 0));
+            auto toks = mw_tok10(rawLines_[j], kw_cardWidth(rawLines_[i], mw_cardW(rawLines_, 0)));
             if (!toks.empty()) {
                 int id = 0;
                 try { id = std::stoi(toks[0]); } catch (...) {}
@@ -17708,7 +17706,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                         // expansion: id is PID, find its MID
                         auto info = mw_getPartInfo(rawLines_, id);
                         if (info.dataLine >= 0) {
-                            auto ptoks = mw_tok10(rawLines_[info.dataLine], mw_cardW(rawLines_, 0));
+                            auto ptoks = mw_tok10(rawLines_[info.dataLine], info.w);
                             if (ptoks.size() > 2) {
                                 int pmid = 0;
                                 try { pmid = std::stoi(ptoks[2]); } catch (...) {}
@@ -17774,7 +17772,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             for (int pid : pids) {
                 auto info = mw_getPartInfo(rawLines_, pid);
                 if (info.dataLine >= 0)
-                    rawLines_[info.dataLine] = md_updatePartTmid(rawLines_[info.dataLine], newTmidOf[mi.modelMid], mw_cardW(rawLines_, 0));
+                    rawLines_[info.dataLine] = md_updatePartTmid(rawLines_[info.dataLine], newTmidOf[mi.modelMid], info.w);
             }
         }
 
