@@ -286,7 +286,8 @@ std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AbaqusWri
 }  // namespace
 
 const Target& abaqusTarget() {
-    static const Target t{"abaqus", "Abaqus", ".inp", "CalculiX ccx 2.17 (not with Abaqus itself)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make};
+    static const Target t{"abaqus", "Abaqus", ".inp", "CalculiX ccx 2.17 (not with Abaqus itself)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make,
+                          false, {Analysis::Mixed}};
     return t;
 }
 

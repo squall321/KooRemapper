@@ -26,7 +26,7 @@
 {"*SECTION_TSHELL", Cls::Approx, "두께 셸 식이 OpenRadioss 것(ELFORM 1 은 Isolid 15 · 그 밖은 14)으로 바뀐다", "d2r convertprops.cxx:4173-4250"},
 {"*SECTION_BEAM", Cls::Approx, "보 식이 OpenRadioss 것으로 바뀐다", "d2r convertprops.cxx:1148-1460"},
 {"*SECTION_DISCRETE", Cls::Approx, "스프링 속성(/PROP/TYPE4 류)으로 바뀐다", "d2r convertprops.cxx:788-1006"},
-{"*SECTION_SOLID_*", Cls::Dropped, "이 섹션(EFG · SPG · PERI …)은 starter 가 거절한다", "잼 — 오류 100210(PERI) · 200001(EFG · SPG)"},
+{"*SECTION_SOLID_*", Cls::Dropped, "이 섹션(EFG · SPG · PERI …)은 starter 가 거절한다 — 그 정식은 옮겨지지 않는다", "잼 — 오류 100210(PERI) · 200001(EFG · SPG)"},
 // ── 세트 · 곡선 · 좌표계 ──
 {"*SET_NODE", Cls::Exact, "", "d2r convertsets.cxx:48-499"},
 {"*SET_NODE_LIST", Cls::Exact, "", "d2r convertsets.cxx:48-499 · 잼"},
@@ -50,7 +50,7 @@
 {"*DEFINE_VECTOR", Cls::Exact, "", "d2r convertsystems.cxx:318-400"},
 {"*DEFINE_BOX", Cls::Exact, "", "d2r convertboxes.cxx:35-128"},
 // ── 재질 ── (받지 않는 재질은 말없이 재질 0 이 된다 — convertutils.cxx:1018 의 글자열 더하기 결함으로 없는 이름을 만든다)
-{"*MAT_*", Cls::Dropped, "이 재질은 starter 가 옮기지 못한다 — 파트가 재질 없이 남아 읽기가 오류 179 로 끝난다", "d2r convertmats.cxx:527-550 · convertutils.cxx:1016-1021 · 잼(MAT_017 · 033 · 036 · 125 · 133 · 140)"},
+{"*MAT_*", Cls::Dropped, "이 재질은 starter 가 옮기지 못한다", "d2r convertmats.cxx:527-550 · convertutils.cxx:1016-1021 · 잼(MAT_017 · 033 · 036 · 125 · 133 · 140)"},
 {"*MAT_ELASTIC", Cls::Exact, "", "d2r convertmats.cxx:222-240 · 잼"},
 {"*MAT_RIGID", Cls::Approx, "탄성 재질과 파트마다 강체(/RBODY)로 바뀐다", "d2r convertmats.cxx:222-240 · convertrigids.cxx:154-245 · 잼"},
 {"*MAT_PLASTIC_KINEMATIC", Cls::Approx, "/MAT/LAW44(Cowper-Symonds)로 바뀐다", "d2r convertmats.cxx:650-670 · 잼"},
@@ -177,7 +177,7 @@
 {"*CONTROL_SOLUTION", Cls::Dropped, "starter 가 읽고 말없이 버린다 — 열 해석을 켜는 설정이면 뜻이 달라진다", "잼(말뭉치 — 대응표 · 메시지에 없음)"},
 {"*CONTROL_DYNAMIC_RELAXATION", Cls::Dropped, "starter 가 읽고 말없이 버린다 — 동적 완화 단계가 없다", "잼(칸 8 개)"},
 {"*CONTROL_ALE", Cls::Dropped, "starter 가 읽고 말없이 버린다", "잼(말뭉치 — 대응표 · 메시지에 없음)"},
-{"*CONTROL_IMPLICIT_*", Cls::Dropped, "starter 가 거절한다 — 암시 해석 설정이 사라져 이 파일은 명시로 풀린다", "잼 — 오류 100210"},
+{"*CONTROL_IMPLICIT_*", Cls::Dropped, "starter 가 거절한다 — 암시 해석 설정은 옮겨지지 않는다(OpenRadioss 는 명시만 푼다)", "잼 — 오류 100210"},
 {"*CONTROL_THERMAL_*", Cls::Dropped, "starter 가 거절한다 — 열 해석은 옮겨지지 않는다", "잼 — 오류 100210"},
 // ── 출력 요청 ── (남기는 것은 kKeep — 풀이의 뜻은 바꾸지 않는다)
 {"*DATABASE_*", Cls::Ignored, "출력 요청이다 — starter 가 받는 것은 그대로 두었다", "d2r convertcards.cxx:79-140 · 412-1029 · converttimehistory.cxx:88-374"},

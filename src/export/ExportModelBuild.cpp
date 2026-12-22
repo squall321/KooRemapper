@@ -1,4 +1,5 @@
 // 덱 → 가운데 모델 — 인클루드 정본으로 펼치고, 덱 리더(KFileReader) · 카드 걸음(GridCardWalk) · 세트 정본(set_members)을 불러 채운다(고치지 않는다)
+#include "export/ExportMaterials.h"
 #include "export/ExportModel.h"
 
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 섹션 카드 묶음 셈의 정본
@@ -155,6 +156,7 @@ struct Builder {
 
     bool openDeck(const std::string& path, std::string& why);
     bool refuseParameters(std::string& why) const;
+    void readAnalysis();
     void readParts();
     void readSections();
     bool readMesh(std::string& why);
@@ -279,8 +281,8 @@ void Builder::readParts() {
             if (cards::has(kw, "_CONTACT")) ++c;
             for (size_t k = c + 1; k < d.size(); ++k) {
                 const auto g = fields(d[k]);
-                if (intAt(g, 0) > 0) p->compositeThickness += realAt(g, 1);
-                if (!cards::has(kw, "_LONG") && intAt(g, 4) > 0) p->compositeThickness += realAt(g, 5);
+                for (size_t a = 0; a < (cards::has(kw, "_LONG") ? 1u : 2u); ++a)
+                    if (intAt(g, 4 * a) > 0) { p->plies.push_back({intAt(g, 4 * a), realAt(g, 4 * a + 1), realAt(g, 4 * a + 2)}); p->compositeThickness += p->plies.back().thickness; }
             }
             continue;
         }
@@ -412,13 +414,7 @@ bool Builder::readMesh(std::string& why) {
             if (m.deck.blocks[bi].keyword == "*NODE" && m.deck.blocks[bi].items)
                 mark(static_cast<int>(bi), Cls::Approx, "같은 번호의 절점이 두 번 이상 있다(덱 전체 " + std::to_string(nodeItems - m.nodes.size()) + " 개) — 뒤 정의를 썼다");
 
-    if (!m.nodes.empty()) {   // 번호 찾기를 표로 — 요소마다 여덟 번씩 묻는다. 번호가 듬성하면 이분 찾기로 둔다
-        const long long lo = m.nodes.front().id, span = static_cast<long long>(m.nodes.back().id) - lo + 1;
-        if (span <= 16LL * static_cast<long long>(m.nodes.size())) {
-            m.nodeSlot.assign(static_cast<size_t>(span), -1);
-            for (size_t i = 0; i < m.nodes.size(); ++i) m.nodeSlot[static_cast<size_t>(m.nodes[i].id - lo)] = static_cast<int>(i);
-        }
-    }
+    m.indexNodes();
 
     std::map<std::tuple<int, Cls, std::string, bool>, size_t> trouble;   // (블록, 분류, 까닭, 메시를 다시 적는 대상만) → 요소 수
     auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped, bool mesh = false) { ++trouble[{bi, c, w, mesh}]; };
@@ -511,6 +507,18 @@ bool Builder::readMesh(std::string& why) {
         m.conn.insert(m.conn.end(), out, out + e.n);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
+        CardAt at;
+        if (c) {
+            const auto elform = mesh.partSolidElform.find(deckscan::fieldInt(c->f, 1));
+            const auto span = elementCardSpan(parseElementKeyword(L()[b.begin]), c->f, elform == mesh.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second));
+            at.line = static_cast<int>(c->line);
+            at.lines = static_cast<uint8_t>(span.lines);
+            at.nodeFirst = static_cast<uint8_t>(span.nodeFirst);
+            at.nodeLines = static_cast<uint8_t>(span.nodeLines);
+            at.skip = static_cast<uint8_t>(span.nodeFieldSkip);
+            at.width = static_cast<uint8_t>(c->fw);
+        }
+        m.cards.push_back(at);
         if (shell && c && c->thicknessCard) {
             const auto t = shellCardThickness(L(), *c);
             if (std::any_of(t.begin(), t.end(), [](double v) { return v > 0; })) {
@@ -562,6 +570,32 @@ bool Builder::readMesh(std::string& why) {
     return true;
 }
 
+// 덱이 시키는 해석의 종류. 근거는 Vol_I — ENDTIM 110603 · IMFLAG 97379-97391 · IMASS 95446-95469 · NEIG 96347(양수면 시각 0 에서 고유치를 세고 끝난다) · SOLN 109113
+void Builder::readAnalysis() {
+    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread
+    auto value = [&](const char* kw, size_t field, double none, double unread) {
+        double v = none;
+        for (const Block& b : m.deck.blocks)
+            if (b.keyword == kw && b.begin != b.end)
+                if (const auto d = dataOf(b); !d.empty()) {
+                    const auto f = cardcut::cut(L()[d[0]], cardWidth(b)).f;
+                    const std::string t = field < f.size() ? deckscan::trim(f[field]) : std::string();
+                    if (t.empty()) v = 0;
+                    else if (!carryover::realField(t, v)) v = unread;
+                }
+        return v;
+    };
+    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2);
+    Analysis& a = m.deck.analysis;
+    if (end < 0) return;
+    if (flag == 1 && value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0) > 0) a = Analysis::Eigen;
+    else if (end == 0) return;
+    else if (value("*CONTROL_SOLUTION", 0, 0, 0) == 1) a = Analysis::Thermal;
+    else if (flag == 0) a = Analysis::Explicit;
+    else if (flag != 1) a = Analysis::Mixed;
+    else a = value("*CONTROL_IMPLICIT_DYNAMICS", 0, 0, 1) == 0 ? Analysis::Static : Analysis::Dynamic;
+}
+
 // 격자 밖 요소 — 보 · 이산 · 질량 · 안전띠 · 플롯
 void Builder::readOther() {
     forEachNonGridElementCard(L(), [&](const NonGridElementCard& c) {
@@ -594,6 +628,12 @@ void Builder::readOther() {
         m.conn.insert(m.conn.end(), nd, nd + want);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
+        CardAt at;
+        at.line = static_cast<int>(c.line);
+        at.skip = static_cast<uint8_t>(a.nodeSkip);
+        at.count = static_cast<uint8_t>(e.family == Family::Beam ? 3 : want);
+        at.width = static_cast<uint8_t>(keywordFieldWidth(L()[b.begin], deckFw));
+        m.cards.push_back(at);
         if (e.family == Family::Mass) m.mass.emplace(ei, realAt(f, 2));
         if (e.family == Family::Beam) {
             if (const int n3 = intAt(f, static_cast<size_t>(a.nodeSkip) + 2); n3 > 0) m.beamNode3.emplace(ei, n3);
@@ -684,9 +724,14 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
     out = Model{};
     Builder b{out, {}, 8};
     if (!b.openDeck(deckPath, why) || !b.refuseParameters(why)) return false;
+    b.readAnalysis();
     b.readParts();
     b.readSections();
-    return b.readMesh(why);
+    readMaterials(out);
+    if (!b.readMesh(why)) return false;
+    classifyParts(out);
+    joinGlassNodes(out);
+    return true;
 }
 
 }  // namespace solver_export

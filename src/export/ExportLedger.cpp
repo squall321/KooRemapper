@@ -1,6 +1,8 @@
 // 솔버 내보내기 대장 — 규칙 찾기(가장 긴 규칙 · 대상 먼저)와 블록마다의 판정 모으기
 #include "export/ExportLedger.h"
 
+#include "export/ExportMaterials.h"   // materialName — *MAT_024 는 이름의 규칙을 쓴다
+
 #include <algorithm>
 #include <cstring>
 
@@ -30,7 +32,8 @@ size_t matchLen(const char* key, const std::string& kw) {
     return kw == key ? n + 1 : 0;
 }
 
-const Rule* findRule(const RuleTable& target, const std::string& keyword) {
+const Rule* findRule(const RuleTable& target, const std::string& deckKeyword) {
+    const std::string keyword = materialName(deckKeyword);
     // `_TITLE` 은 제목 줄 하나가 더 있을 뿐이다 — 제목을 뗀 이름의 규칙을 쓴다(제목까지 적은 규칙이 있으면 그것이 길어서 이긴다)
     std::string bare = keyword;
     if (bare.size() > 6 && bare.compare(bare.size() - 6, 6, "_TITLE") == 0) bare.resize(bare.size() - 6);
@@ -73,6 +76,12 @@ void Ledger::mark(int block, Cls cls, const std::string& why) {
     Entry& e = entries_[static_cast<size_t>(block)];
     if (cls > e.cls) e.cls = cls;
     if (!why.empty() && std::find(e.why.begin(), e.why.end(), why) == e.why.end()) e.why.push_back(why);
+}
+
+void Ledger::drop(int block, const std::string& why) {
+    if (block < 0 || static_cast<size_t>(block) >= entries_.size()) return;
+    entries_[static_cast<size_t>(block)].cls = Cls::Dropped;
+    entries_[static_cast<size_t>(block)].why = {why};
 }
 
 void Ledger::wrote(int block, size_t n) {

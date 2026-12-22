@@ -330,7 +330,8 @@ std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AnsysWrit
 }  // namespace
 
 const Target& ansysTarget() {
-    static const Target t{"ansys", "ANSYS Mechanical", ".cdb", "documentation only - NOT read by ANSYS", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make};
+    static const Target t{"ansys", "ANSYS Mechanical", ".cdb", "documentation only - NOT read by ANSYS", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make,
+                          false, {Analysis::Explicit, Analysis::Mixed}};
     return t;
 }
 
