@@ -6530,6 +6530,12 @@ KooRemapper merge <config.yaml>
 > 블록에 쌓인 묶음 · 셸 · 보 · 두께 셸 섹션까지)의 가장 큰 SECID 다음입니다(정본 섹션 훑기 — 번호 커서 · 이월 적용과 같은 가르기). 이 전 판은 맨
 > `*SECTION_SOLID` 의 첫 데이터 줄만 세어 `*SECTION_SOLID_TITLE` 의 번호를 몰랐고(제목 줄을 SECID 로 읽었다) 셸 · 보 섹션도 세지 않아, 새 섹션이
 > 그 번호를 다시 받은 덱(SECID 겹침 — `info --strict` 의 망가진 카드)을 종료 코드 0 으로 냈습니다. 회귀 `test_merge_secid_title.py`.
+>
+> ★**카드 꼴**(2026-12-22 고침) — `*PART` · `*MAT_*` · `*NODE` 를 콤마 자유 형식 · 키워드 끝 `+`(20 칸) `-` `%`(10 칸) · LONG 덱에서도 그 블록의
+> 칸대로 읽고, 한 `*PART` 블록에 쌓은 파트와 빈 제목 줄도 셉니다. 죽은 PID 는 그 카드의 꼴대로 칸 하나만 바꿉니다(restack 도 같다). 이 전 판은 콤마로
+> 적은 덱에서 재질을 못 읽어 E 0 · 새 PID 1 인 파트를 냈고, `-` 블록에는 새 번호를 옆 칸까지 20 칸으로 덮었으며 콤마 카드의 뒤 칸을 지웠습니다(종료
+> 코드 0). 번호가 아닌 구성원(`&이름`)이 있는 `*SET_PART_LIST` 는 다시 쓰지 않고 `left` 로 적습니다. 합칠 파트의 `*PART` 카드나 재질을 못 읽으면 합치지
+> 않고 rc 1 입니다(assemble 의 merge 도 — 예전엔 경고 한 줄 · rc 0). 회귀 `test_merge_card_width.py`.
 
 ```yaml
 model: three_layer.k
