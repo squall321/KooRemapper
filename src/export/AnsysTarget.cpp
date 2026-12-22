@@ -1,10 +1,13 @@
-// ANSYS 대상 — 가운데 모델을 MAPDL 코드 데이터베이스(.cdb)로 쓴다. NBLOCK · EBLOCK(SOLID 꼴) · CMBLOCK · 셸 섹션 · 점 질량. 이 박스에 ANSYS 가 없어 문서로만 맞췄다
+// ANSYS 대상 — 가운데 모델을 MAPDL 코드 데이터베이스(.cdb)로 쓴다. NBLOCK · EBLOCK(SOLID 꼴) · CMBLOCK · 재질 · 셸 섹션 · 점 질량. 이 박스에 ANSYS 가 없어 문서로만 맞췄다
+// 재질 줄은 AnsysMaterial.cpp 가 짓는다. 재질이 없는 파트의 요소에는 정의하지 않은 재질 번호를 준다 — 1 을 그냥 두면 덱의 재질 1 을 물려받는다
 //
 // 칸 — NBLOCK (3i9,6e21.13e3) · EBLOCK (19i9) · CMBLOCK (8i10)(Programmer's Reference 3.2). 번호 칸이 9 자리라 999999999 를 넘으면 다시 매긴다.
 // 절점 차례(Element Reference 그림을 보고 확인) — SOLID185 I ~ P 는 가운데 모델과 같다 · 쐐기 I J K K M N O O · 피라미드 I J K L M M M M,
 //   SOLID285 I J K L · INTER205 바닥 I J K L · 위 M N O P,
 //   SOLID186 Q R S T 바닥 변 · U V W X 위 변 · Y Z A B 세로 변, SOLID187 M = I-J · N = J-K · O = K-I · P = I-L · Q = J-L · R = K-L, SHELL181 삼각 I J K K,
 //   SHELL281 M N O P 변 차례 · 삼각 I J K K M N K P(P = K-I).
+#include "export/ExportLoads.h"
+#include "export/ExportPhysics.h"
 #include "export/ExportTarget.h"
 
 #include <algorithm>
@@ -65,18 +68,60 @@ public:
 
 private:
     struct Row { uint32_t elem; int type, real, section; };
-    struct Shell { std::array<double, 4> t; double nloc; int mid; };
+    struct Layer { double t; int mat; double angle; };
+    struct Shell { std::vector<Layer> layers; int points = 3; double nloc = 0, thickness = 0, shear = 0, marea = 0; };   // shear 0 이면 ANSYS 가 셈한 가로 전단 강성을 쓴다
     struct Component { std::string name; bool nodes; std::vector<int> ids; };
-    int matOf(const Part* p) const { const auto it = p ? matNo_.find(p->mid) : matNo_.end(); return it == matNo_.end() ? 0 : it->second; }
+    int matOf(const Part* p) const { return p && p->kind != PartKind::Flow && mats_.of(p->mid) ? matNo_.at(p->mid) : noMat_; }
+    Shell shellSection(const Part& p, char kind, double t, Ledger& led) const;
     const Model& m_;
+    Physics ph_;
+    Materials mats_;
+    std::vector<std::string> materials_;          // 쓸 줄(MP · TB)
+    int noMat_ = 1;                               // 재질이 없는 요소의 번호 — 정의하지 않는다
     Numbering num_;
     std::map<int, int> sectionNo_, matNo_;        // 덱 번호 → 파일 번호
     std::map<EType, int> types_;
     std::vector<Row> rows_;
-    std::map<int, Shell> shells_;                 // 섹션 번호 → 두께
+    std::map<int, Shell> shells_;                 // 섹션 번호 → 층
     std::vector<std::pair<int, double>> masses_;  // 실상수 번호 → 질량
     std::vector<Component> comps_;
+    LoadPlan load_;                               // 구속 · 하중 · 강체 · 묶음 · 접촉 · 해석 설정
+    std::unique_ptr<LoadWriter> loads_;
 };
+
+// 셸 · 두께 셸 섹션 하나(CR SECTYPE · SECDATA · SECOFFSET · SECCONTROL)
+AnsysWriter::Shell AnsysWriter::shellSection(const Part& p, char kind, double t, Ledger& led) const {
+    static const ShellCard plain;
+    const auto& cards = p.composite ? ph_.composites : ph_.shells;
+    const auto found = cards.find(p.composite ? p.id : p.secid);
+    const ShellCard& c = found == cards.end() ? plain : found->second;
+    const auto sec = m_.sections.find(p.secid);
+    const int source = p.composite || sec == m_.sections.end() ? p.block : sec->second.block;
+    for (const auto& w : c.lost) led.mark(source, Cls::Dropped, w + " 은 옮기지 않았다");
+    Shell s;
+    s.nloc = kind == 't' ? 0 : c.nloc;
+    s.marea = c.marea;
+    s.points = kind == 't' && !p.composite ? std::max(c.points, 2) : c.points;                 // SOLSH190 은 두께 방향으로 적어도 두 점이다(ER)
+    if (s.points % 2 == 0) { ++s.points; led.mark(source, Cls::Approx, "적분점 " + std::to_string(c.points) + " 개를 " + std::to_string(s.points) + " 개로 올렸다 — NUMPT 는 홀수다(심프슨)"); }
+    if (s.points > 9) { s.points = 9; led.mark(source, Cls::Approx, "적분점 " + std::to_string(c.points) + " 개를 9 개로 줄였다 — NUMPT 의 상한이다"); }
+    double shear = 0;
+    if (p.composite)
+        for (const Ply& y : p.plies) {
+            if (!(y.thickness > 0)) { led.mark(source, Cls::Approx, "두께 0 인 층은 뺐다"); continue; }
+            const Law* k = mats_.of(y.mid);
+            s.layers.push_back({y.thickness, k ? matNo_.at(y.mid) : noMat_, y.angle});
+            s.thickness += y.thickness;
+            if (k) shear += k->g() * y.thickness;
+        }
+    else {
+        s.layers.push_back({kind == 't' ? 1.0 : t, matOf(&p), 0});                              // SOLSH190 의 두께는 요소의 모양이다 — 적은 값은 비율로만 쓰인다(ER)
+        s.thickness = t;
+        if (const Law* k = mats_.of(p.mid); k && p.kind != PartKind::Flow) shear = k->g() * t;
+    }
+    if (kind == 't') led.mark(source, Cls::Approx, "가로 전단(SHRF " + real(c.shrf) + " · TSHEAR " + real(c.tshear) + ")은 적지 않았다 — SOLSH190 이 제 규칙으로 셈한다");
+    else s.shear = c.shrf * shear;
+    return s;
+}
 
 std::string AnsysWriter::plan(Ledger& led) {
     std::string why;
@@ -87,13 +132,19 @@ std::string AnsysWriter::plan(Ledger& led) {
 
     std::map<int, std::vector<int>> partElems;
     std::map<double, int> massReal;
-    std::map<std::pair<std::array<double, 4>, std::pair<int, int>>, int> ownSection;   // (두께, (SECID, MID)) → 새 섹션
+    std::map<std::tuple<char, double, int, int>, int> ownSection;   // (갈래, 두께, SECID, MID — 층 파트는 -PID) → 섹션 번호
+    std::set<int> deckSection, joined, beams;     // 번호를 이미 준 SECID · 응집 요소의 파트 · 보 파트
+    ph_ = readPhysics(m_);
+    mats_ = chooseMaterials(m_, ph_, ansysCannot);
     std::map<int, std::set<std::string>> formulation;
     // 섹션 · 재질 번호도 9 자리 칸이다 — 넘는 번호가 있으면 차례대로 1 부터 매긴다(대장에 적는다)
     int nextSection = 1;
     bool bigSection = false, bigMat = false;
     for (const auto& [sid, sc] : m_.sections) { (void)sc; bigSection = bigSection || sid > kMaxNumber / 2; }
-    for (const auto& [pid, p] : m_.parts) { (void)pid; bigMat = bigMat || p.mid > kMaxNumber; }
+    std::set<int> mids;
+    for (const auto& [mid, mat] : m_.materials) { (void)mat; mids.insert(mid); }
+    for (const auto& [pid, p] : m_.parts) { (void)pid; mids.merge(materialsOf(p)); }
+    for (const int mid : mids) bigMat = bigMat || mid > kMaxNumber;
     for (const auto& [sid, sc] : m_.sections) {
         sectionNo_[sid] = bigSection ? static_cast<int>(sectionNo_.size()) + 1 : sid;
         nextSection = std::max(nextSection, sectionNo_[sid]);
@@ -104,12 +155,10 @@ std::string AnsysWriter::plan(Ledger& led) {
     for (const auto& [sid, no] : sectionNo_) { (void)sid; oneTaken = oneTaken || no == 1; }
     const int noSection = oneTaken ? ++nextSection : 1;
     nextSection = std::max(nextSection, 1);
-    for (const auto& [pid, p] : m_.parts) {
-        (void)pid;
-        if (p.mid <= 0) continue;
-        matNo_.emplace(p.mid, bigMat ? static_cast<int>(matNo_.size()) + 1 : p.mid);
-        if (bigMat && p.block >= 0) led.mark(p.block, Cls::Approx, "번호 칸을 넘는 MID 가 있어 재질 번호를 1 부터 다시 매겼다");
-    }
+    std::set<int> numbers;
+    for (const int mid : mids) if (mid > 0) numbers.insert(matNo_[mid] = bigMat ? static_cast<int>(matNo_.size()) : mid);
+    if (bigMat) for (const auto& [mid, mat] : m_.materials) { (void)mid; led.mark(mat.block, Cls::Approx, "번호 칸을 넘는 MID 가 있어 재질 번호를 1 부터 다시 매겼다"); }
+    while (numbers.count(noMat_)) ++noMat_;
     for (uint32_t i = 0; i < m_.elems.size(); ++i) {
         const Elem& e = m_.elems[i];
         if (e.family == Family::Discrete || e.family == Family::Seatbelt || e.family == Family::Plotel) continue;
@@ -130,40 +179,51 @@ std::string AnsysWriter::plan(Ledger& led) {
             partElems[e.pid].push_back(num_.elem[i]);
             std::string word = "ELFORM " + std::to_string(ef) + " → 요소 종류 " + std::to_string(t.number);
             for (const auto& k : t.keyopt) word += " KEYOPT(" + std::to_string(k.first) + ")=" + std::to_string(k.second);
-            if (p) formulation[p->secid].insert(word + (t.same ? "" : "(정식이 꼭 같지는 않다)"));
+            if (p && !t.same) formulation[p->composite ? p->block : sec == m_.sections.end() ? -1 : sec->second.block].insert(word + "(정식이 꼭 같지는 않다)");
+            if (t.number == 205) joined.insert(e.pid);
+            if (t.number == 188) beams.insert(e.pid);
         }
-        if (e.family == Family::Shell) {
-            std::array<double, 4> thk{};
-            const bool own = m_.shellThickness.count(i) != 0;
-            if (!m_.shellThicknessOf(i, thk)) {
-                led.mark(e.block, Cls::Approx, "두께를 알 수 없는 셸이 있다 — 섹션 없이 냈다");
-            } else {
-                if (thk[0] != thk[1] || thk[0] != thk[2] || thk[0] != thk[3]) {   // SECDATA 는 두께 하나다
-                    const int n = shapeCorners(e.shape);
-                    double sum = 0;
-                    for (int k = 0; k < n; ++k) sum += thk[static_cast<size_t>(k)];
-                    thk.fill(sum / n);
-                    led.mark(own ? e.block : sec == m_.sections.end() ? e.block : sec->second.block, Cls::Approx, "절점마다 다른 두께를 평균 하나로 냈다");
-                }
-                const double nloc = sec == m_.sections.end() ? 0.0 : sec->second.nloc;
-                if (!own && p && !p->composite && sec != m_.sections.end()) {
-                    r.section = sectionNo_.at(p->secid);
-                    shells_.emplace(r.section, Shell{thk, nloc, matOf(p)});
-                } else {
-                    const auto key = std::make_pair(thk, std::make_pair(p ? p->secid : 0, p ? p->mid : 0));
-                    const auto it = ownSection.find(key);
-                    r.section = it != ownSection.end() ? it->second : ++nextSection;
-                    if (it == ownSection.end()) { ownSection[key] = r.section; shells_.emplace(r.section, Shell{thk, nloc, matOf(p)}); }
+        if (p && (e.family == Family::Shell || e.family == Family::TShell)) {
+            const char kind = e.family == Family::TShell ? 't' : 's';
+            double thk = 0;
+            if (kind == 's' && p->composite) {
+                thk = p->compositeThickness;
+                if (m_.shellThickness.count(i)) led.mark(e.block, Cls::Approx, "층 파트의 요소 카드 두께는 쓰지 않았다 — 층 두께의 합이다");
+            } else if (kind == 's') {
+                bool even = true;
+                thk = meanThickness(m_, i, even);
+                if (!even) led.mark(m_.shellThickness.count(i) || sec == m_.sections.end() ? e.block : sec->second.block, Cls::Approx, "절점마다 다른 두께를 평균 하나로 냈다");
+                if (!(thk > 0) && p->block >= 0) led.mark(p->block, Cls::Dropped, "두께를 알 수 없는 셸이 있다 — 섹션 없이 냈다");
+            }
+            if (kind == 's' && m_.deck.blocks[static_cast<size_t>(e.block)].keyword.find("_COMPOSITE") != std::string::npos)
+                led.mark(e.block, Cls::Dropped, "요소마다의 층(재질 · 각)은 옮기지 않았다 — 합친 두께 하나와 파트의 재질로 냈다");
+            if (kind == 't' || thk > 0) {
+                const auto key = std::make_tuple(kind, thk, p->secid, p->composite ? -p->id : p->mid);
+                const auto it = ownSection.find(key);
+                if (it != ownSection.end()) r.section = it->second;
+                else {                               // 덱의 섹션 번호는 그 SECID 의 첫 섹션이 갖는다 — 두께나 재질이 다르면 새 번호
+                    r.section = !p->composite && sec != m_.sections.end() && deckSection.insert(p->secid).second ? sectionNo_.at(p->secid) : ++nextSection;
+                    ownSection[key] = r.section;
+                    shells_.emplace(r.section, shellSection(*p, kind, thk, led));
                 }
             }
+        }
+        if (p && p->kind != PartKind::Flow && (t.number == 185 || t.number == 181 || t.number == 190)) {
+            const auto h = ph_.hourglass.find(p->hgid);
+            const Hourglass& card = h != ph_.hourglass.end() ? h->second : ph_.hourglassDefault;
+            const bool reduced = !t.keyopt.empty() && (t.number == 185 ? t.keyopt[0].second == 1 : t.keyopt[0].second == 0);
+            if (reduced && p->hgid > 0 && h == ph_.hourglass.end()) { if (p->block >= 0) led.mark(p->block, Cls::Approx, "모래시계 카드(HGID " + std::to_string(p->hgid) + ")를 덱에서 읽지 못했다 — ANSYS 의 기본 제어다"); }
+            else if (reduced && card.block >= 0) {
+                led.wrote(card.block);
+                led.mark(card.block, Cls::Approx, "IHQ " + std::to_string(card.ihq) + " · QM " + real(card.qm) + " 을 옮길 자리가 없다 — ANSYS 의 기본 모래시계 제어로 두었다");
+                if (card.q1 != 0 || card.q2 != 0) led.mark(card.block, Cls::Approx, "부피 점성(Q1 · Q2)은 옮기지 않았다");
+            } else if (reduced && sec != m_.sections.end()) led.mark(sec->second.block, Cls::Approx, "감차 요소인데 모래시계 카드가 없다 — 두 솔버의 기본 제어가 다르다");
         }
         rows_.push_back(r);
         led.wrote(e.block);
     }
     if (rows_.empty()) return "이 대상으로 옮길 요소가 없다";
-    for (const auto& [sid, words] : formulation)
-        if (const auto s = m_.sections.find(sid); s != m_.sections.end())
-            for (const auto& w : words) led.mark(s->second.block, Cls::Approx, w);
+    for (const auto& [block, words] : formulation) for (const auto& w : words) led.mark(block, Cls::Approx, w);
     std::set<int> sectionUsed;
     for (const auto& [pid, p] : m_.parts) { if (partElems.count(pid)) sectionUsed.insert(p.secid); }
     for (const auto& [sid, s] : m_.sections) {
@@ -175,6 +235,8 @@ std::string AnsysWriter::plan(Ledger& led) {
         if (p.block >= 0) {
             led.wrote(p.block);
             if (!partElems.count(pid)) led.mark(p.block, Cls::Approx, "옮긴 요소가 없는 파트가 있다 — 컴포넌트를 짓지 않았다");
+            if (beams.count(pid)) led.mark(p.block, Cls::Dropped, "보 파트에는 단면을 걸지 않았다 — SECTYPE,,BEAM 을 더해야 풀린다");
+            if (joined.count(pid)) led.mark(p.block, Cls::Dropped, "응집 요소(INTER205)의 파트다 — 떨어지는 법칙(TB,CZM)을 옮기지 않아 재질을 더해야 풀린다");
         }
         if (const auto it = partElems.find(pid); it != partElems.end()) comps_.push_back({safeName("P", pid, p.title, kMaxName), false, it->second});
     }
@@ -217,6 +279,21 @@ std::string AnsysWriter::plan(Ledger& led) {
         std::sort(c.ids.begin(), c.ids.end());
         c.ids.erase(std::unique(c.ids.begin(), c.ids.end()), c.ids.end());
     }
+    std::vector<Note> notes;
+    for (const auto& [mid, mat] : m_.materials) {
+        (void)mat;
+        const Law* k = mats_.of(mid);
+        if (!k) continue;
+        const auto lines = ansysMaterial(*k, matNo_.at(mid), notes);
+        materials_.insert(materials_.end(), lines.begin(), lines.end());
+        if (k->kind == Law::Kind::Rigid) notes.push_back({k->block, Cls::Approx, "강체는 새 파일럿 절점에 모든 절점을 묶은 다점 구속으로 냈다 — 요소는 같은 E · PR 의 탄성으로 남고 변형은 0 이다"});
+    }
+    load_ = planLoads(m_, ph_, mats_, {true, !modelOnly(ansysTarget(), m_)}, led);
+    ledgerMaterials(led, m_, ph_, mats_, notes, load_.curves);
+    if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
+    WriterContext c{m_, load_, num_, {}, {}, {}, static_cast<int>(types_.size()) + 1, static_cast<int>(masses_.size()) + 2, std::max(noMat_, numbers.empty() ? 0 : *numbers.rbegin()) + 1};
+    for (const Component& k : comps_) if (k.nodes) c.nsets.push_back({k.name, k.ids});
+    loads_ = ansysLoads(c);
     return std::string();
 }
 
@@ -224,18 +301,25 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
     char b[256];
     for (const auto& l : head) o << "! " << l << '\n';
     o << "! this file was NOT checked with ANSYS itself (no license on the exporting machine) - check it before use\n"
-         "! element material numbers are the deck's MIDs; no material property (MP/TB) is written\n"
          "/PREP7\n/NOPR\n";
+    if (std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { const auto p = m_.parts.find(m_.elems[r.elem].pid); return m_.elems[r.elem].family != Family::Mass && matOf(p == m_.parts.end() ? nullptr : &p->second) == noMat_; }))
+        o << "! material number " << noMat_ << " is not defined - it marks elements that were written without a material\n";
     for (const auto& [t, id] : types_) {
         o << "ET," << id << ',' << t.number << '\n';
         for (const auto& k : t.keyopt) o << "KEYOPT," << id << ',' << k.first << ',' << k.second << '\n';
     }
+    for (const auto& l : materials_) o << l << '\n';
     for (const auto& [id, mass] : masses_) o << "R," << id << ',' << real(mass) << '\n';
     for (const auto& [id, s] : shells_) {
-        o << "SECTYPE," << id << ",SHELL\nSECDATA," << real(s.t[0]) << ',' << (s.mid > 0 ? std::to_string(s.mid) : std::string()) << '\n';
+        o << "SECTYPE," << id << ",SHELL\n";
+        for (const Layer& l : s.layers) o << "SECDATA," << real(l.t) << ',' << l.mat << ',' << real(l.angle) << ',' << s.points << '\n';
         if (s.nloc == 1.0) o << "SECOFFSET,TOP\n";
         else if (s.nloc == -1.0) o << "SECOFFSET,BOT\n";
-        else if (s.nloc != 0.0) o << "SECOFFSET,USER," << real(0.5 * s.nloc * s.t[0]) << '\n';
+        else if (s.nloc != 0.0) o << "SECOFFSET,USER," << real(0.5 * s.nloc * s.thickness) << '\n';
+        if (s.shear > 0 || s.marea != 0) {
+            const std::string k = s.shear > 0 ? real(s.shear) : std::string();
+            o << "SECCONTROL," << k << ',' << k << ',' << (k.empty() ? "" : "0") << (s.marea != 0 ? "," + real(s.marea) : std::string()) << '\n';
+        }
     }
     const int maxNode = *std::max_element(num_.node.begin(), num_.node.end());
     std::snprintf(b, sizeof(b), "NBLOCK,6,SOLID,%10d,%10zu\n(3i9,6e21.13e3)\n", maxNode, m_.nodes.size());
@@ -282,7 +366,7 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
             default: for (int k = 0; k < e.n; ++k) v.push_back(num_.nodeOf(m_, n[k]));
         }
         const auto p = m_.parts.find(e.pid);
-        const int mat = std::max(1, matOf(p == m_.parts.end() ? nullptr : &p->second));
+        const int mat = matOf(p == m_.parts.end() ? nullptr : &p->second);
         std::snprintf(b, sizeof(b), "%9d%9d%9d%9d%9d%9d%9d%9d%9zu%9d%9d", mat, r.type, r.real, r.section, 0, 0, 0, 0, v.size(), 0, num_.elem[r.elem]);
         o << b;
         for (size_t k = 0; k < v.size(); ++k) {
@@ -293,24 +377,10 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         o << '\n';
     }
     o << "       -1\n";
-    for (const Component& c : comps_) {
-        std::vector<int> items;                  // 이어진 구간은 「처음 · -마지막」 으로 적는다
-        for (size_t i = 0; i < c.ids.size();) {
-            size_t j = i;
-            while (j + 1 < c.ids.size() && c.ids[j + 1] == c.ids[j] + 1) ++j;
-            items.push_back(c.ids[i]);
-            if (j == i + 1) items.push_back(c.ids[j]);
-            else if (j > i) items.push_back(-c.ids[j]);
-            i = j + 1;
-        }
-        std::snprintf(b, sizeof(b), "%zu", items.size());
-        o << "CMBLOCK," << c.name << ',' << (c.nodes ? "NODE" : "ELEM") << ',' << b << "\n(8i10)\n";
-        for (size_t i = 0; i < items.size(); ++i) {
-            std::snprintf(b, sizeof(b), "%10d", items[i]);
-            o << b << (i % 8 == 7 || i + 1 == items.size() ? "\n" : "");
-        }
-    }
+    for (const Component& c : comps_) ansysComponent(o, c.name, c.nodes, c.ids);
+    loads_->model(o);
     o << "/GOPR\nFINISH\n";
+    loads_->step(o);
 }
 
 std::string AnsysWriter::detailJson() const {
@@ -322,7 +392,7 @@ std::string AnsysWriter::detailJson() const {
         s += "}}";
         first = false;
     }
-    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
+    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"undefined_material\": " + std::to_string(noMat_) + ", \"loads\": " + loadsJson(load_) + ", \"materials\": " + materialsJson(m_, mats_) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
 }
 
 std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AnsysWriter>(m); }

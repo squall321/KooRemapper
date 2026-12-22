@@ -119,10 +119,16 @@ std::vector<int> ringOf(const std::array<int, 4>& g) {
 }  // namespace
 
 std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector<size_t>& setIndex) {
-    std::vector<std::vector<FaceHit>> out(setIndex.size());
+    std::vector<const Segments*> lists;
+    for (const size_t i : setIndex) lists.push_back(&m.sets[i].segments);
+    return facesOfSegments(m, lists);
+}
+
+std::vector<std::vector<FaceHit>> facesOfSegments(const Model& m, const std::vector<const Segments*>& lists) {
+    std::vector<std::vector<FaceHit>> out(lists.size());
     std::unordered_map<std::array<int, 4>, std::vector<std::pair<uint32_t, uint32_t>>, KeyHash> want;   // 면 → (세트, 세그먼트)
-    for (size_t s = 0; s < setIndex.size(); ++s) {
-        const auto& segs = m.sets[setIndex[s]].segments;
+    for (size_t s = 0; s < lists.size(); ++s) {
+        const auto& segs = *lists[s];
         out[s].resize(segs.size());
         for (size_t g = 0; g < segs.size(); ++g)
             if (const auto r = ringOf(segs[g]); r.size() >= 3) want[keyOf(r.data(), r.size())].push_back({static_cast<uint32_t>(s), static_cast<uint32_t>(g)});
@@ -133,7 +139,7 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
         if (it == want.end()) return;
         for (const auto& [s, g] : it->second) {
             FaceHit& h = out[s][g];
-            const bool same = sameWinding(ringOf(m.sets[setIndex[s]].segments[g]), ring);
+            const bool same = sameWinding(ringOf((*lists[s])[g]), ring);
             const bool heldShell = h.elem >= 0 && m.elems[static_cast<size_t>(h.elem)].family == Family::Shell;
             if (shell) {
                 if (h.elem >= 0) { h.shared = h.shared || !heldShell; continue; }
@@ -143,6 +149,7 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
                 h.shared = h.shared || heldShell;
                 h.elem = static_cast<int>(ei);
                 h.face = face;
+                h.reversed = !same;
             }
         }
     };

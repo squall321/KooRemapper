@@ -96,6 +96,7 @@ struct Section {
     double nloc = 0;        // 셸 기준면(NLOC — 1 위 · 0 가운데 · -1 아래)
     int nip = 0;
     int block = -1;
+    size_t card1 = 0;       // 첫 카드의 줄(Deck::lines)
 };
 
 struct Set {
@@ -122,6 +123,9 @@ struct Deck {
     Analysis analysis = Analysis::None;
 };
 
+// *NODE 의 TC · RC 칸 — 구속한 병진 · 회전(1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 모두)
+struct NodeFix { int node = 0, tc = 0, rc = 0, block = -1; };
+
 // 요소 카드가 덱의 어디에 있나 — 덱의 글자를 고치거나 카드째 뺄 때 쓴다. 절점 칸은 카드의 nodeFirst 째 자료 줄부터 nodeLines 줄, 첫 줄은 skip 칸부터 count 칸(0 = 끝까지)
 struct CardAt {
     int line = -1;                                                         // Deck::lines 의 첫 줄(-1 = 모른다)
@@ -139,6 +143,7 @@ struct Model {
     std::map<int, Section> sections;
     std::map<int, Material> materials;
     std::vector<Set> sets;                     // 덱 차례
+    std::vector<NodeFix> nodeFix;              // TC · RC 가 0 이 아닌 절점
     std::vector<CardAt> cards;                 // elems 차례
     std::unordered_map<int, int> joined;       // 유리 파트에서 합쳐 없앤 절점 → 남은 절점. nodes · conn · sets 와 덱의 요소 · 세트 줄(deck.lines)에는 이미 걸었다 — *NODE 줄만 그대로다
     std::map<int, size_t> joinedLeft;          // 덱의 글자에서 없앤 절점을 가리키는 칸을 고치지 못한 블록 → 칸 수(그 절점은 joinedKept 에 있다)

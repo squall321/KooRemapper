@@ -95,6 +95,9 @@ std::string GmshWriter::plan(Ledger& led) {
     if (!why.empty()) return why;
     for (size_t b = 0; b < m_.deck.blocks.size(); ++b)
         if (m_.deck.blocks[b].keyword == "*NODE") led.wrote(static_cast<int>(b), m_.deck.blocks[b].items);
+    std::map<int, size_t> held;                              // *NODE 블록 → TC · RC 를 쓴 절점 수
+    for (const NodeFix& f : m_.nodeFix) ++held[f.block];
+    for (const auto& [b, n] : held) led.mark(b, Cls::Ignored, "TC · RC 칸의 절점 구속 " + std::to_string(n) + " 개를 옮기지 않았다 — msh 는 메시만 담는다");
 
     // 요소 세트 — (족, 번호) → 요소 차례
     std::map<Family, std::unordered_map<int, uint32_t>> index;

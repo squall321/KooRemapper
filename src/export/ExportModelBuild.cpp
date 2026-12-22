@@ -278,6 +278,7 @@ void Builder::readParts() {
             if (!p) continue;
             p->composite = true;
             p->elform = intAt(f, 1);
+            p->hgid = intAt(f, 5);
             if (cards::has(kw, "_CONTACT")) ++c;
             for (size_t k = c + 1; k < d.size(); ++k) {
                 const auto g = fields(d[k]);
@@ -300,6 +301,8 @@ void Builder::readParts() {
                 p->eosid = intAt(f, 3);
                 p->hgid = intAt(f, 4);
                 p->tmid = intAt(f, 7);
+                for (const auto& [at, what] : {std::make_pair(size_t{5}, "중력 초기화 곡선(GRAV)"), std::make_pair(size_t{6}, "적응 메시(ADPOPT)")})
+                    if (realAt(f, at) != 0) mark(static_cast<int>(bi), Cls::Approx, std::string(what) + "은 옮기지 않았다", true, true);
                 for (size_t q = 1; q < 3; ++q)
                     if (q < f.size() && cards::hasParameterRef(f[q]))
                         mark(static_cast<int>(bi), Cls::Approx, "SECID · MID 에 변수 참조(&)가 있어 읽지 못했다", false, true);
@@ -322,6 +325,7 @@ void Builder::readSections() {
             Section s;
             s.id = sid;
             s.block = bi;
+            s.card1 = card1s[q];
             s.keyword = bareTitle(b.keyword);
             const int w = cardWidth(b);
             const auto f1 = cardcut::cut(L()[card1s[q]], w).f;
@@ -393,7 +397,7 @@ bool Builder::readMesh(std::string& why) {
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;
         const int fw = keywordFieldWidth(L()[b.begin], deckFw);
-        size_t bad = 0, fixed = 0;
+        size_t bad = 0;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (!deckscan::isDataLine(L()[i])) continue;
             int nid = 0;
@@ -402,10 +406,9 @@ bool Builder::readMesh(std::string& why) {
             const auto it = all.nodes.find(nid);
             if (it == all.nodes.end()) { ++bad; continue; }
             ++b.items;
-            if (it->second.tc || it->second.rc) ++fixed;
+            if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
         if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
-        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)", true, true);
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;

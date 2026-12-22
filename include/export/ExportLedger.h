@@ -60,7 +60,7 @@ public:
 
     Ledger(const std::vector<Block>& blocks, const RuleTable& target, const std::vector<Mark>& marks);
 
-    void mark(int block, Cls cls, const std::string& why);        // 나빠지기만 한다. Ignored 로 정한 블록에도 붙는다(그때는 준 분류가 된다)
+    void mark(int block, Cls cls, const std::string& why);        // 나빠지기만 한다. Ignored 로 정한 블록에도 붙는다(그때는 준 분류가 되고 뜻이 없다던 까닭은 거둔다)
     void wrote(int block, size_t n = 1);                          // 이 블록의 것을 n 개 옮겼다
     void drop(int block, const std::string& why);                 // 규칙이 옮긴다고 한 카드를 이 덱에서는 뺀다 — 규칙의 까닭을 지우고 이 까닭만 남긴다
     void close();                                                 // 다 정했다 — 약속만 하고 옮기지 않은 블록을 Dropped 로 바꾼다(한 번 부른다)

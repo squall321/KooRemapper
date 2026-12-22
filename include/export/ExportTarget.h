@@ -57,8 +57,10 @@ bool elementSetFamily(Set::Kind k, Family& f);
 
 // 세그먼트가 어느 요소의 어느 면인가 — 면을 이름(요소 · 면 번호)으로 가리키는 대상(Abaqus 표면 …)이 쓴다. 솔리드 · 두께 셸의 면이면 face 는
 // `shapeFaces` 의 차례, 셸이면 0 = 양의 쪽(세그먼트 감김이 셸 감김과 같다) · 1 = 음의 쪽. 면이 두 요소 사이에 있으면 바깥 감김이 세그먼트와 같은 요소를 고른다.
-// 솔리드와 셸이 겹친 자리는 솔리드를 고르고 shared 를 세운다. 어느 요소의 면도 아니면 elem = -1
-struct FaceHit { int elem = -1; int face = -1; bool shared = false; };
+// 솔리드와 셸이 겹친 자리는 솔리드를 고르고 shared 를 세운다. 어느 요소의 면도 아니면 elem = -1. reversed 는 솔리드 면의 바깥 감김이 세그먼트와 반대라는 표지다
+struct FaceHit { int elem = -1; int face = -1; bool shared = false, reversed = false; };
+using Segments = std::vector<std::array<int, 4>>;
+std::vector<std::vector<FaceHit>> facesOfSegments(const Model& m, const std::vector<const Segments*>& lists);
 std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector<size_t>& setIndex);   // 세트마다 세그먼트 차례
 
 // 매뉴얼에 없는 꼴로 적힌 카드의 까닭 머리 — 뜻을 짐작해 옮기지 않고 덱이 틀렸다고 말한다(사용자 결정 2026-12-22)

@@ -60,6 +60,13 @@ ABQ = {"C3D8": "hex8", "C3D8R": "hex8", "C3D8I": "hex8", "COH3D8": "hex8", "SC8R
        "S4R": "quad4", "S3R": "tri3", "S8R": "quad8", "STRI65": "tri6", "B31": "line2", "MASS": "point1"}
 
 
+# 재질 · 섹션 카드 — 값은 test_export_materials.py 가 본다. 여기서는 모르는 카드가 섞이지 않는지만 본다
+CARDS = {"MATERIAL", "DENSITY", "ELASTIC", "SOLID SECTION", "SHELL SECTION", "TRANSVERSE SHEAR STIFFNESS", "COHESIVE SECTION", "SECTION CONTROLS"}
+# 구속 · 하중 · 접촉 · 스텝 카드 — 값은 test_export_loads.py 가 본다
+CARDS |= {"BOUNDARY", "EQUATION", "RIGID BODY", "TIE", "SURFACE INTERACTION", "FRICTION", "CONTACT PAIR", "AMPLITUDE", "INITIAL CONDITIONS", "STEP", "END STEP", "DYNAMIC", "STATIC", "FREQUENCY",
+          "CONTACT", "CONTACT INCLUSIONS", "CONTACT EXCLUSIONS", "CONTACT PROPERTY ASSIGNMENT", "SURFACE PROPERTY ASSIGNMENT", "CLOAD", "DSLOAD", "DLOAD"}
+
+
 def lines(path):
     raw = open(path, "rb").read()
     raw.decode("ascii")                       # Abaqus 는 7 비트 ASCII 만 받는다 — 세 꼴 모두 그렇게 쓴다
@@ -112,7 +119,7 @@ def read_inp(path):
             e, f = [x.strip() for x in l.split(",")]
             m.surf.setdefault(par["NAME"], []).append((int(e), f))
         else:
-            assert kw == "HEADING", kw
+            assert kw == "HEADING" or kw in CARDS, kw
         i += 1
     for k, v in named.items():
         if re.match(r"P\d", k):
@@ -132,7 +139,7 @@ def read_cdb(path):
         elif a[0] == "SECTYPE":
             sec = int(a[1])
         elif a[0] == "SECDATA":
-            m.thick[sec] = float(a[1])
+            m.thick[sec] = m.thick.get(sec, 0) + float(a[1])                # 층마다 한 줄이다
         elif a[0] == "SECOFFSET":
             m.offset[sec] = ",".join(a[1:])
         elif a[0] == "NBLOCK":
@@ -178,7 +185,7 @@ def read_cdb(path):
                 m.elems[e], m.etype[e], m.mat_of[e], m.sec_of[e] = (sh, tuple(v)), t, f[0], f[3]
                 i += 1
             assert L[i].strip() == "-1", L[i]
-            solids = {m.sec_of[x] for x, y in m.elems.items() if y[0] not in ("quad4", "tri3", "quad8", "tri6")}
+            solids = {m.sec_of[x] for x, y in m.elems.items() if y[0] not in ("quad4", "tri3", "quad8", "tri6") and m.etype[x] != 190}
             assert not solids & set(m.thick), (solids, m.thick)             # 셸이 아닌 요소가 셸 섹션을 가리키지 않는다
         elif a[0] == "CMBLOCK":
             assert len(a[1]) <= 32 and re.match(r"[A-Za-z]\w*$", a[1]) and L[i + 1] == "(8i10)", l
@@ -496,13 +503,12 @@ def section_a(binary, wd):
           [a.etype[want[p][2]] for p in (1, 2, 41, 50, 51)] == ["C3D8R", "C3D8", "S3R", "SC8R", "SC6R"])
     check("A-8 .cdb — 셸 두께 넷과 기준면(NLOC 1 → TOP) · 요소의 섹션 · 재질 번호가 덱 번호",
           [b.thick.get(p) for p in (40, 41, 42, 43)] == [0.5, 0.25, 0.125, 0.375] and b.offset == {40: "TOP"} and
-          [b.sec_of[want[p][2]] for p in (40, 41, 42, 43)] == [40, 41, 42, 43] and set(b.mat_of.values()) == {1}, (b.thick, b.offset))
+          [b.sec_of[want[p][2]] for p in (40, 41, 42, 43)] == [40, 41, 42, 43] and {b.mat_of[want[p][2]] for p in want if not isinstance(p, tuple)} == {1}, (b.thick, b.offset, b.mat_of))
     inp = open(os.path.join(wd, "abaqus.inp")).read()
     k = kws(json.load(open(os.path.join(wd, "abaqus.json"), encoding="utf-8")))
-    check("A-12 .inp — 셸 두께를 걸지 못한 섹션은 못 옮김 · 솔리드 섹션은 근사(요소 이름만)", k["*SECTION_SHELL"]["dropped"] == 4 and
-          k["*SECTION_SOLID"]["approx"] == 19, (k["*SECTION_SHELL"], k["*SECTION_SOLID"]))
-    check("A-9 .inp — 섹션 · 재질의 빈 껍데기를 만들지 않는다(두께는 주석에)",
-          not re.search(r"(?mi)^\*(SHELL|SOLID) SECTION|^\*MATERIAL", inp) and re.search(r"(?m)^\*\* P40_top_shell: MID 1, SECID 40 \*SECTION_SHELL ELFORM 2, T1-T4 0.5", inp))
+    check("A-12 .inp — 셸 · 솔리드 섹션을 못 옮김 없이 냈다", k["*SECTION_SHELL"]["dropped"] == k["*SECTION_SOLID"]["dropped"] == 0, (k["*SECTION_SHELL"], k["*SECTION_SOLID"]))
+    check("A-9 .inp — 섹션을 걸지 못한 파트(보)는 재질 껍데기 대신 주석으로 말한다", inp.count("*MATERIAL") == 1 and
+          re.search(r"(?m)^\*\* P60\w*: beam section", inp) and not re.search(r"(?mi)^\*BEAM SECTION", inp))
     rep = json.load(open(os.path.join(wd, "gmsh.json"), encoding="utf-8"))
     P = {p["pid"]: p for p in rep["parts"]}
     check("A-11 보고 — 파트마다 섹션 · ELFORM · 두께 · 기준면 · 요소 수(msh 에 자리가 없는 값도 여기 있다)",
@@ -602,13 +608,13 @@ def section_d(binary, wd):
         check("D-1 ★%s — 대장의 블록 수가 *END 까지의 키워드 줄 수 %d 와 같다 · 분류 합도 같다" % (t, n),
               len(rep["cards"]) == s["blocks"] == n == s["exact"] + s["approx"] + s["dropped"] + s["ignored"] and rep["keywords_after_end"] == 1, s)
         k = kws(rep)
-        cls = "ignored" if t == "gmsh" else "dropped"
-        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속 · 재질은 %s · 출력 요청은 ignored" % (t, cls),
+        held = "ignored" if t == "gmsh" else "exact"
+        check("D-2 %s — 모르는 키워드는 못 옮김이고 대장 밖이라고 말한다 · 구속은 %s · 재질은 .msh 에서만 뜻 없음 · 출력 요청은 ignored" % (t, held),
               rc == 3 and k["*FROBNICATE_THINGS"]["dropped"] == 1 and not k["*FROBNICATE_THINGS"]["in_table"] and s["outside_table"] == 1 and
-              k["*BOUNDARY_SPC_NODE"][cls] == k["*MAT_ELASTIC"][cls] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
+              k["*BOUNDARY_SPC_NODE"][held] == 1 and k["*MAT_ELASTIC"]["ignored" if t == "gmsh" else "exact"] == 1 and k["*DATABASE_GLSTAT"]["ignored"] == 1, k)
         check("D-3 %s — 못 옮김 · 근사마다 까닭이 있다" % t, all(c["why"] for c in rep["cards"] if c["class"] in ("dropped", "approx")))
         head = open(os.path.join(wd, t + READERS[t][0])).read()[:4000]
-        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and ("*FROBNICATE_THINGS (1)" if t == "gmsh" else "*MAT_ELASTIC (1)") in head and ("*MAT_ELASTIC" in head) == (t != "gmsh"), head[:900])
+        check("D-4 ★%s — 파일 머리가 못 옮긴 카드를 말한다" % t, "dropped: " in head and "*FROBNICATE_THINGS (1)" in head and "*BOUNDARY_SPC_NODE" not in head, head[:900])
         rc2, out2, _m, rep2 = run(binary, wd, t, name="s", strict="true")
         check("D-5 ★%s — strict: rc 1 · 파일 없음 · 보고가 까닭을 말한다" % t,
               rc2 == 1 and not os.path.exists(os.path.join(wd, "s" + READERS[t][0])) and rep2["output_written"] is False and "strict" in rep2["error"], out2)
@@ -755,10 +761,10 @@ def section_h(binary, wd):
           rc == 3 and all(th[e] is not None and abs(th[e] - v) < 1e-12 for e, v in {1: 0.5, 2: 0.4, 4: 0.7, 5: 0.25, 6: 0.5}.items()), th)
     k = {(c["keyword"], c["line"]): c for c in rep["cards"]}
     thk = [c for c in rep["cards"] if c["keyword"] == "*ELEMENT_SHELL_THICKNESS"][0]
-    shl = [c for c in rep["cards"] if c["keyword"] == "*ELEMENT_SHELL"][0]
-    check("H-2 두께를 모르는 셸은 섹션 없이 내고 근사로 말한다 · 평균도 말한다", 3 in m.elems and th[3] is None and shl["class"] == "approx" and
-          thk["class"] == "approx" and "평균" in "".join(thk["why"]), (shl, thk, len(k)))
-    check("H-3 *NODE 의 TC · RC 구속을 옮기지 않았다고 말한다", kws(rep)["*NODE"]["approx"] == 1 and "TC" in "".join(kws(rep)["*NODE"]["why"]), kws(rep)["*NODE"])
+    bare = [c for c in rep["cards"] if c["keyword"] == "*PART"][1]
+    check("H-2 두께를 모르는 셸은 섹션 없이 내고 그 파트를 못 옮김으로 말한다 · 평균도 말한다", 3 in m.elems and th[3] is None and bare["class"] == "dropped" and
+          "두께" in "".join(bare["why"]) and thk["class"] == "approx" and "평균" in "".join(thk["why"]), (bare, thk, len(k)))
+    check("H-3 *NODE 의 TC · RC 를 구속으로 옮긴다(값은 test_export_loads.py)", kws(rep)["*NODE"]["exact"] == 1 and re.search(r"(?m)^D,", open(os.path.join(wd, "ansys.cdb")).read()), kws(rep)["*NODE"])
     P = {p["pid"]: p for p in rep["parts"]}
     check("H-4 보고 — 층 파트의 두께는 층의 합 · 재질 번호", P[2]["section"] == "*PART_COMPOSITE" and abs(P[2]["thickness"][0] - 0.4) < 1e-12 and P[2]["elform"] == 16, P[2])
 
@@ -767,12 +773,12 @@ def section_h(binary, wd):
     body = "*KEYWORD\n*NODE\n" + hexes + "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [i + 8 * k for i in range(1, 9)]) + "\n" for k in range(7))
     for k, ef in enumerate(("", "0", "1", "-2", "19", "11", "48"), 1):
         body += "*PART\n\n" + c(k, k, 1) + "\n*SECTION_SOLID\n" + c(k, ef) + "\n"
-    write(os.path.join(wd, "d.k"), body + "*END\n")
+    write(os.path.join(wd, "d.k"), body + "*MAT_ELASTIC\n" + c(1, 1.0, 1.0, 0.3) + "\n*END\n")
     rc, out, m, rep = run(binary, wd, "abaqus")
     w = ["".join(x["why"]) for x in rep["cards"] if x["keyword"] == "*SECTION_SOLID"]
-    check("H-5 .inp — 빈 ELFORM 은 기본 정식(솔리드 1) · 0 은 벌집 정식이라 같지 않다 · -2 → C3D8I · 19 → COH3D8",
+    check("H-5 .inp — 빈 ELFORM 은 기본 정식(솔리드 1) · 0 은 벌집 정식이라 같지 않다고 말한다 · -2 → C3D8I · 19 → COH3D8",
           [m.etype[e] for e in range(1, 6)] == ["C3D8R", "C3D8R", "C3D8R", "C3D8I", "COH3D8"] and
-          [("ELFORM 1 → C3D8R" in x, "같지는 않다" in x) for x in w[:3]] == [(True, False), (False, True), (True, False)], (m.etype, w))
+          ["같지는 않다" in x for x in w[:3]] == [False, True, False], (m.etype, w))
     rc, out, m, rep2 = run(binary, wd, "ansys")
     check("H-6 .cdb — 응집은 INTER205 · -2 는 강화 변형률", [m.etype[e] for e in (1, 4, 5)] == [185, 185, 205], m.etype)
     for r in (rep, rep2):
@@ -954,7 +960,7 @@ def section_l(binary, wd):
     check("L-4 절점 카드의 구속 · 요소의 재질축은 까닭만 남기고 분류를 올리지 않는다", k["*NODE"]["exact"] == 1 and "TC · RC" in " ".join(k["*NODE"]["why"]) and k["*ELEMENT_SOLID_ORTHO"]["exact"] == 1 and "ORTHO" in " ".join(k["*ELEMENT_SOLID_ORTHO"]["why"]), k["*NODE"])
     for t in ("abaqus", "ansys"):
         k = kws(run(binary, wd, t)[3])
-        check("L-5 %s — 같은 카드가 근사 · 못 옮김으로 남는다" % t, k["*NODE"]["approx"] == 1 and k["*MAT_ELASTIC"]["ignored"] == 0 and k["*CONTACT_AUTOMATIC_SINGLE_SURFACE"]["ignored"] == 0, k["*NODE"])
+        check("L-5 %s — 같은 카드가 옮겨지거나 근사 · 못 옮김으로 남는다" % t, k["*NODE"]["exact"] == 1 and not k["*NODE"]["why"] and k["*MAT_ELASTIC"]["ignored"] == 0 and k["*CONTACT_AUTOMATIC_SINGLE_SURFACE"]["ignored"] == 0, k["*NODE"])
         check("L-6 ★%s — 매뉴얼에 없는 이름(*CONSTRAINED_RIGID_BODY)은 덱 결함으로 말한다" % t, k["*CONSTRAINED_RIGID_BODY"]["dropped"] == 1 and k["*CONSTRAINED_RIGID_BODY"]["why"][0].startswith("덱 결함") and "*CONSTRAINED_RIGID_BODIES" in k["*CONSTRAINED_RIGID_BODY"]["why"][0], k["*CONSTRAINED_RIGID_BODY"])
     for kw, card in (("*PART_MOVE", c(1, 1.0)), ("*NODE_TRANSFORM", c(1, 1)), ("*FROBNICATE", c(1))):
         write(os.path.join(wd, "d.k"), body + "\n".join(rest + [kw, card]) + "\n*END\n")

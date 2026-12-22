@@ -1,7 +1,8 @@
-// 솔버 내보내기(src/export) — 대장의 규칙 찾기 · 약속 지키기 · 번호 매기기 · 이름 짓기 · 세그먼트 면 찾기 · 규칙표가 갖출 것
+// 솔버 내보내기(src/export) — 대장의 규칙 찾기 · 약속 지키기 · 번호 매기기 · 이름 짓기 · 세그먼트 면 찾기 · 규칙표가 갖출 것 · 재질 카드의 상수
 #include "TestFramework.h"
 
 #include "export/ExportMaterials.h"
+#include "export/ExportPhysics.h"
 #include "export/ExportTarget.h"
 
 #include <cstring>
@@ -241,6 +242,47 @@ TEST(SolverExport_ElasticValues) {
     plan = planMaterials(p, [](int) { return false; });
     ASSERT_TRUE(plan.elastic == std::set<int>({1, 2}) && plan.refuse.find("파트 4(*MAT_MOONEY-RIVLIN_RUBBER 5") != std::string::npos);
     ASSERT_TRUE(planMaterials(p, [](int) { return true; }).refuse.empty());
+}
+
+// 규칙이 「뜻 없음」 이라 한 카드가 나빠지면 규칙의 까닭은 더는 참이 아니다 — 지우고 새 까닭만 남긴다
+TEST(SolverExport_Ledger_IgnoredTurnsWorse) {
+    static const Rule rows[] = {{"*C", Cls::Ignored, "뜻 없음", "t"}, {"*B", Cls::Approx, "달라진다", "t"}};
+    const std::vector<Block> b = {block("*C"), block("*C"), block("*B")};
+    Ledger led(b, RuleTable{rows, 2}, {});
+    led.mark(0, Cls::Dropped, "쓰는 파트가 있다");
+    led.mark(2, Cls::Dropped, "더 나쁘다");
+    led.close();
+    const auto& e = led.entries();
+    ASSERT_TRUE(e[0].cls == Cls::Dropped && e[0].why == std::vector<std::string>{"쓰는 파트가 있다"});
+    ASSERT_TRUE(e[1].cls == Cls::Ignored && e[1].why == std::vector<std::string>{"뜻 없음"});
+    ASSERT_EQ(e[2].why.size(), static_cast<size_t>(2));
+}
+
+// 오그덴 상수와 이완 항 — 대상마다 μ 의 뜻(Abaqus Σ2μ/α² · ANSYS Σμ/α)과 기준(Abaqus 장기 · ANSYS 순간)이 다르다
+TEST(SolverExport_RubberCards) {
+    Law k;
+    k.kind = Law::Kind::Rubber;
+    k.block = 0;
+    k.ro = 1;
+    k.ogden = {{4, 3}, {-2, -2}};      // G = (12 + 4) / 2 = 8
+    k.nu = 0.25;
+    k.e = 20;                          // 2G(1+ν)
+    k.bulk = 100;
+    k.prony = {{8, 10}};               // 이완 항이 G 와 같다 — 비율 0.5
+    std::vector<Note> notes;
+    const auto a = abaqusMaterial(k, "M1", 0, false, notes);
+    ASSERT_TRUE(a == (std::vector<std::string>{"*MATERIAL, NAME=M1", "*DENSITY", "1.,", "*HYPERELASTIC, OGDEN, N=2, MODULI=LONG TERM", "6., 3., 2., -2., 0.02, 0.",
+                                               "*VISCOELASTIC, TIME=PRONY", "0.5, 0., 0.1"}));
+    ASSERT_TRUE(!notes.empty());
+    notes.clear();
+    const auto c = ansysMaterial(k, 1, notes);
+    ASSERT_TRUE(c == (std::vector<std::string>{"MP,DENS,1,1.", "TB,HYPER,1,1,2,OGDEN", "TBDATA,1,8.,3.,-4.,-2.,0.02,0.", "TB,PRONY,1,1,1,SHEAR", "TBDATA,1,0.5,0.1"}));
+    ASSERT_TRUE(ansysCannot(k).empty() && abaqusCannot(k, true).empty());
+    k.test = {{0, 0}, {1, 1}};
+    ASSERT_TRUE(!ansysCannot(k).empty() && abaqusCannot(k, true).empty());
+    Law crack;
+    crack.kind = Law::Kind::Crack;
+    ASSERT_TRUE(!ansysCannot(crack).empty() && !abaqusCannot(crack, true).empty() && abaqusCannot(crack, false).empty());
 }
 
 }  // namespace exporttest
