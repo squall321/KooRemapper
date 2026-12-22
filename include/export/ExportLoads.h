@@ -113,7 +113,7 @@ Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring)
 double solidVolume(const Model& m, const Elem& e);                                 // 부피 요소의 부피
 std::string loadsJson(const LoadPlan& plan);                                       // 보고의 target_detail.loads
 
-// 쓰는 쪽(AbaqusLoads.cpp · AnsysLoads.cpp) — nsets 는 이미 짓는 절점 세트(이름 · 대상 번호 오름차순), elsets 는 모든 요소를 덮는 요소 세트의 이름, partName 은 파트의 요소 세트 이름
+// 쓰는 쪽(AbaqusLoads.cpp · 아래 ansysLoads) — nsets 는 이미 짓는 절점 세트(이름 · 대상 번호 오름차순), elsets 는 모든 요소를 덮는 요소 세트의 이름, partName 은 파트의 요소 세트 이름
 class LoadWriter {
 public:
     virtual ~LoadWriter() = default;
@@ -127,12 +127,25 @@ struct WriterContext {
     std::vector<std::pair<std::string, std::vector<int>>> nsets;
     std::vector<std::string> elsets;
     std::function<std::string(int)> partName;
-    int type = 1, real = 1, mat = 1;                              // ANSYS — 아직 쓰지 않은 첫 번호
+    int type = 1, real = 1, mat = 1, maxNumber = 0;               // ANSYS — 아직 쓰지 않은 첫 번호 · 번호 칸의 상한
 };
-void ansysComponent(std::ostream& o, const std::string& name, bool nodes, const std::vector<int>& ids);   // CMBLOCK 하나(번호 오름차순)
 std::string abaqusFace(const Elem& e, int face);                 // Abaqus 의 면 이름 — S1 ~ S6 · 셸은 SPOS · SNEG(-1 이면 빈 글자 — 양면)
 std::unique_ptr<LoadWriter> abaqusLoads(const WriterContext& c);
-std::unique_ptr<LoadWriter> ansysLoads(const WriterContext& c);
+
+// ANSYS(AnsysLoads.cpp) — 모형 자료는 .cdb 의 덩이(NBLOCK · EBLOCK · CMBLOCK · RLBLOCK …)마다 나눠 주고, 시간에 따른 것과 초기 속도는 하중 파일의 줄로 준다
+struct AnsysComponent { std::string name; bool nodes = true; std::vector<int> ids; };                       // ids 는 오름차순
+struct AnsysElement { int mat = 1, type = 1, real = 1, shape = 0, id = 0; std::vector<int> nodes; };          // shape — EBLOCK 여덟째 칸(표적 요소의 꼴)
+struct AnsysParts {
+    std::vector<std::string> comments;                            // 실상수 번호가 무엇의 짝인지
+    std::vector<std::string> types, properties, constraints;      // ET · KEYOP / 마찰 계수 / D · CE
+    std::vector<std::pair<int, std::vector<double>>> reals;       // 실상수
+    std::vector<std::pair<int, Vec3>> nodes;                      // 새 절점(강체의 파일럿)
+    std::vector<AnsysElement> elements;                           // 표적 · 접촉 요소
+    std::vector<AnsysComponent> comps;
+    std::vector<std::string> loads;                               // 시간 표 · D · F · SF · SFE · ACEL · CMACEL · IC — 모두 컴포넌트 이름으로 건다(비면 하중이 없다)
+};
+AnsysParts ansysLoads(const WriterContext& c);
+std::vector<std::string> ansysSettings(const LoadPlan& plan);     // /SOLU 안의 해석 설정(step 이 거짓이면 빈 목록)
 
 }  // namespace solver_export
 }  // namespace KooRemapper

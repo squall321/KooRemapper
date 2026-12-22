@@ -1,4 +1,4 @@
-// ANSYS 재질 명령 — 가운데 모델의 거동(ExportPhysics)을 MP · TB 로 적는다. 이 박스에 ANSYS 가 없어 문서로만 맞췄다(「CR」 Command Reference 18.2 · 「MR」 Material Reference · 「TH」 Theory Reference 24.2)
+// ANSYS 재질 명령 — 가운데 모델의 거동(ExportPhysics)을 MPDATA · TB 로 적는다. 이 박스에 ANSYS 가 없어 문서로만 맞췄다(「CR」 Command Reference 18.2 · 「MR」 Material Reference · 「TH」 Theory Reference 24.2)
 #include "export/ExportPhysics.h"
 #include "export/ExportTarget.h"         // real
 
@@ -47,6 +47,12 @@ double thin(Points& p, size_t most) {
 
 }  // namespace
 
+// PR(Programmer's Reference) 3.2.12 · 3.2.13 — 온도 하나(0)의 표. Workbench 의 재질 가져오기가 받는 줄은 이 둘과 TB(BISO) · TBDATA 뿐이다(wb2h_ModelLoadapp.html, 2024 R2)
+void ansysProperty(std::vector<std::string>& out, const char* label, int number, double v) {
+    out.push_back("MPTEMP,UNBL,1,1,0");
+    out.push_back("MPDATA,UNBL,1," + std::string(label) + "," + std::to_string(number) + ",1," + real(v));
+}
+
 std::string ansysCannot(const Law& k) {
     if (k.kind == Law::Kind::Crack) return "ANSYS 에는 이 균열 거동을 받는 재질이 없다 — FS " + real(k.crack) + " 를 넘는 주응력은 결과에서 보아야 한다";
     if (k.kind == Law::Kind::Foam) return "이 폼 거동(시험 곡선 그대로)을 받는 재질이 없고, 하이퍼폼 상수를 우리가 맞추지는 않는다";
@@ -58,8 +64,8 @@ std::vector<std::string> ansysMaterial(const Law& k, int number, std::vector<Not
     auto say = [&](Cls c, const std::string& w) { notes.push_back({k.block, c, w}); };
     const std::string id = std::to_string(number);
     std::vector<std::string> out;
-    if (k.ro > 0) out.push_back("MP,DENS," + id + "," + real(k.ro));
-    if (k.kind != Law::Kind::Rubber) { out.push_back("MP,EX," + id + "," + real(k.e)); out.push_back("MP,PRXY," + id + "," + real(k.nu)); }
+    if (k.ro > 0) ansysProperty(out, "DENS", number, k.ro);
+    if (k.kind != Law::Kind::Rubber) { ansysProperty(out, "EX", number, k.e); ansysProperty(out, "PRXY", number, k.nu); }
     if (k.kind == Law::Kind::Plastic) {
         Points p = k.yield.front().p;
         const double off = thin(p, kMaxPoints);

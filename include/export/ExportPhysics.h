@@ -114,6 +114,7 @@ std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, d
 std::string abaqusCannot(const Law& k, bool implicit);
 std::vector<std::string> ansysMaterial(const Law& k, int number, std::vector<Note>& notes);                               // AnsysMaterial.cpp
 std::string ansysCannot(const Law& k);
+void ansysProperty(std::vector<std::string>& out, const char* label, int number, double v);                               // 상수 하나 — CDWRITE 의 꼴(MPTEMP · MPDATA). Mechanical 은 MP 줄의 재질을 가져오지 않는다
 
 }  // namespace solver_export
 }  // namespace KooRemapper

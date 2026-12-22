@@ -134,8 +134,14 @@ def read_cdb(path):
         a = l.split(",")
         if a[0] == "ET":
             et[int(a[1])] = int(a[2])
-        elif a[0] == "R":
-            reals[int(a[1])] = float(a[2])
+        elif a[0] == "RLBLOCK":                                               # 질량의 실상수는 값 하나다. 접촉 것은 여기서 보지 않는다(test_export_loads.py)
+            i += 2
+            for _ in range(int(a[1])):
+                i += 1
+                n = int(L[i][8:16])
+                if n == 1:
+                    reals[int(L[i][:8])] = float(L[i][16:32])
+                i += (max(n - 6, 0) + 6) // 7
         elif a[0] == "SECTYPE":
             sec = int(a[1])
         elif a[0] == "SECDATA":
@@ -160,6 +166,9 @@ def read_cdb(path):
                     f += [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
                 v, t, e = f[11:], et[f[1]], f[10]
                 assert len(v) == f[8] and e not in m.elems, f
+                if t in (170, 174, 175):                                       # 접촉 · 표적 요소 — test_export_loads.py 가 본다
+                    i += 1
+                    continue
                 if t in (185, 190):
                     if len(set(v)) == 8:
                         sh = "hex8"

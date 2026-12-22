@@ -1,47 +1,33 @@
-// ANSYS 대상 — 구속 · 강체 · 구속식 · 묶음 · 접촉 · 시간 표 · 초기 속도 · 하중(/PREP7)과 해석 설정(/SOLU)을 .cdb 글로 쓴다
+// ANSYS 대상 — 구속 · 강체 · 구속식 · 묶음 · 접촉은 .cdb 의 덩이로 나눠 주고(요소는 모두 EBLOCK 에 실린다), 시간 표 · 강제 운동 · 힘 · 압력 · 중력 · 초기 속도는 하중 파일의 줄로 낸다
 //
 // 강체 · 묶음은 내부 다점 구속(CONTA175 KEYOPT(2)=2)이다 — 강체는 파일럿 절점 하나에 그 절점을 모두, 묶음은 우리가 고른 절점만 단다. 출처는 ANSYS 18.2 명령 · 요소 설명서(CR · ER)와
 // 2026 R1 접촉 안내서(CTG)다. CONTA175 쪽 설명서는 이 박스에 없어 CONTA174 쪽 표와 CTG 에서 옮겼다. 이 박스에 ANSYS 가 없어 본체로 확인하지 못했다
+//
+// Workbench 의 External Model 은 Blocked 꼴(.cdb 의 NBLOCK · EBLOCK)만 읽고 표로 준 하중은 가져오지 않는다. 하중은 그래서 Mechanical 의 명령(Commands) 개체에 붙일 파일로 따로 내고,
+// 번호가 바뀔 수 있어 모두 컴포넌트 이름으로 건다(2024 R2 도움말 wb2h_ModelLoadapp · ds_import_mesh_dB_load · ds_named_selection_to_ansys_component)
 #include "export/ExportLoads.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <sstream>
 
 namespace KooRemapper {
 namespace solver_export {
-
-// 이어진 구간은 「처음 · -마지막」 으로 적는다
-void ansysComponent(std::ostream& o, const std::string& name, bool nodes, const std::vector<int>& ids) {
-    char b[64];
-    std::vector<int> items;
-    for (size_t i = 0; i < ids.size();) {
-        size_t j = i;
-        while (j + 1 < ids.size() && ids[j + 1] == ids[j] + 1) ++j;
-        items.push_back(ids[i]);
-        if (j == i + 1) items.push_back(ids[j]);
-        else if (j > i) items.push_back(-ids[j]);
-        i = j + 1;
-    }
-    std::snprintf(b, sizeof(b), "%zu", items.size());
-    o << "CMBLOCK," << name << ',' << (nodes ? "NODE" : "ELEM") << ',' << b << "\n(8i10)\n";
-    for (size_t i = 0; i < items.size(); ++i) {
-        std::snprintf(b, sizeof(b), "%10d", items[i]);
-        o << b << (i % 8 == 7 || i + 1 == items.size() ? "\n" : "");
-    }
-}
-
 namespace {
 
 const char* const kAxis[] = {"X", "Y", "Z"};
+enum TargetShape { kTria = 6, kQuad = 7, kPilot = 19 };          // EBLOCK 여덟째 칸 — 6 · 7 은 ds_import_mesh_dB_contact(2024 R2), 19(PILO)는 ansys/pymapdl-reader 의 SHAPE_MAP(6 ~ 9 가 앞의 것과 같다)
 
-class AnsysLoads : public LoadWriter {
+class AnsysLoads {
 public:
+    AnsysParts out;
+
     explicit AnsysLoads(const WriterContext& c)
-        : m_(c.m), p_(c.plan), num_(c.num), first_(*std::max_element(c.num.node.begin(), c.num.node.end())), type_(c.type), real_(c.real), mat_(c.mat), elem_(c.num.nextElem) {
+        : m_(c.m), p_(c.plan), num_(c.num), max_(c.maxNumber), node_{*std::max_element(c.num.node.begin(), c.num.node.end()), 0, {}}, elem_{c.num.nextElem - 1, 0, {}}, type_(c.type), real_(c.real), mat_(c.mat) {
         for (const auto& [name, ids] : c.nsets) names_.emplace(ids, name);
-        for (size_t i = 0; i < p_.added.size(); ++i) add("N," + std::to_string(no(-static_cast<int>(i) - 1)) + "," + real(p_.added[i][0]) + "," + real(p_.added[i][1]) + "," + real(p_.added[i][2]));
+        for (const Vec3& x : p_.added) {
+            added_.push_back(fresh(node_, num_.node));
+            out.nodes.push_back({added_.back(), x});
+        }
         rigid();
         ties();
         contacts();
@@ -54,49 +40,37 @@ public:
         }
         loads();
     }
-    void model(std::ostream& o) const override { for (const auto& l : out_) o << l << '\n'; }
-    void step(std::ostream& o) const override {
-        if (!p_.step) return;
-        const bool eigen = p_.kind == Analysis::Eigen, dynamic = p_.kind == Analysis::Dynamic;
-        o << "/SOLU\nANTYPE," << (eigen ? "MODAL" : dynamic ? "TRANS" : "STATIC") << '\n';
-        if (eigen) o << "MODOPT,LANB," << p_.modes << "\nMXPAND," << p_.modes << '\n';
-        else {
-            o << "NLGEOM," << (p_.linear ? "OFF" : "ON") << '\n';
-            if (dynamic) o << "TRNOPT,FULL\nTIMINT,ON\nTINTP,," << real(p_.beta) << ',' << real(p_.gamma) << '\n';
-            o << "KBC,1\nTIME," << real(p_.end) << "\nAUTOTS," << (p_.autoStep ? "ON" : "OFF") << "\nDELTIM," << real(p_.dt0) << (p_.autoStep ? "," + real(p_.dtMin) + "," + real(p_.dtMax) : "") << "\nOUTRES,ALL,ALL\n";
-        }
-        o << "FINISH\n";
-    }
 
 private:
     const Model& m_;
     const LoadPlan& p_;
     const Numbering& num_;
-    int first_, type_, real_, mat_;
-    long long elem_;
+    const int max_;
+    struct Free { long long top; int hole; std::unordered_set<int> used; };     // 쓴 가장 큰 번호 · 상한에 닿은 뒤에는 아래의 빈 번호(used 는 그때 채운다)
+    Free node_, elem_;
+    int type_, real_, mat_;
+    std::vector<int> added_;
     std::map<std::vector<int>, std::string> names_;
-    std::map<std::string, int> types_;                             // ET 줄 → 번호
+    std::map<std::string, int> types_;                             // 종류와 KEYOPT → 번호
     std::map<std::pair<int, double>, std::string> tables_;
     size_t tableCount_ = 0;
-    std::vector<std::string> out_;
 
-    void add(std::string l) { out_.push_back(std::move(l)); }
-    int no(int key) const { return key < 0 ? first_ - key : num_.nodeOf(m_, key); }
-    void block(const std::string& name, bool nodes, const std::vector<int>& ids) {
-        std::ostringstream o;
-        ansysComponent(o, name, nodes, ids);
-        std::string s = o.str();
-        s.pop_back();                                             // 줄바꿈은 model() 이 붙인다
-        add(std::move(s));
+    void add(std::string l) { out.loads.push_back(std::move(l)); }
+    int no(int key) const { return key < 0 ? added_[static_cast<size_t>(-key - 1)] : num_.nodeOf(m_, key); }
+    int fresh(Free& f, const std::vector<int>& taken) const {
+        if (f.top < max_) return static_cast<int>(++f.top);
+        if (!f.hole) f.used.insert(taken.begin(), taken.end());
+        while (f.used.count(++f.hole)) {}
+        return f.hole;
     }
+    // 절점 묶음의 컴포넌트 이름 — 같은 묶음이 이미 있으면 그 이름이다
     std::string set(const std::vector<int>& nodes, const std::string& name) {
         std::vector<int> ids;
         for (const int n : nodes) ids.push_back(no(n));
         std::sort(ids.begin(), ids.end());
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-        if (ids.size() == 1) return std::to_string(ids[0]);
         const auto it = names_.emplace(ids, name);
-        if (it.second) block(name, true, ids);
+        if (it.second) out.comps.push_back({name, true, std::move(ids)});
         return it.first->second;
     }
     // 요소 종류 — KEYOPT 까지 같은 것은 한 번만 정의한다
@@ -105,100 +79,89 @@ private:
         for (const auto& k : keys) l += "," + std::to_string(k.first) + "=" + std::to_string(k.second);
         const auto it = types_.emplace(l, type_);
         if (it.second) {
-            add("ET," + std::to_string(type_) + "," + std::to_string(number));
-            for (const auto& k : keys) add("KEYOPT," + std::to_string(type_) + "," + std::to_string(k.first) + "," + std::to_string(k.second));
+            out.types.push_back("ET," + std::to_string(type_) + "," + std::to_string(number));
+            for (const auto& k : keys) out.types.push_back("KEYOP," + std::to_string(type_) + "," + std::to_string(k.first) + "," + std::to_string(k.second));
             ++type_;
         }
         return it.first->second;
     }
-    void use(int t, int r, int mat) { add("TYPE," + std::to_string(t)); add("REAL," + std::to_string(r)); add("MAT," + std::to_string(mat)); }
-    int element(const std::vector<int>& nodes) {
-        std::string l = "EN," + std::to_string(elem_);
-        for (const int n : nodes) l += "," + std::to_string(no(n));
-        add(std::move(l));
-        return static_cast<int>(elem_++);
+    void element(int mat, int type, int r, int shape, const std::vector<int>& nodes) {
+        AnsysElement e{mat, type, r, shape, fresh(elem_, num_.elem), {}};
+        for (const int n : nodes) e.nodes.push_back(no(n));
+        out.elements.push_back(std::move(e));
     }
-    // 면 요소 — 코너만(삼각은 넷째 = 셋째). target 이면 TSHAP 으로 꼴을 먼저 말한다(CR EN · ER TARGE170)
-    void faces(const std::vector<LoadPlan::Facet>& all, bool target) {
-        std::string shape;
+    // 면 요소 — 코너만(접촉 요소의 삼각은 넷째 = 셋째, 표적 요소는 꼴을 여덟째 칸에 적는다)
+    void faces(int mat, int type, int r, const std::vector<LoadPlan::Facet>& all, bool target) {
         for (const auto& f : all) {
             std::vector<int> ring;
             facetRing(m_, f, ring);
-            if (target) {
-                const std::string s = ring.size() == 3 ? "TRIA" : "QUAD";
-                if (s != shape) add("TSHAP," + s);
-                shape = s;
-            } else if (ring.size() == 3) ring.push_back(ring[2]);
-            element(ring);
+            const int shape = !target ? 0 : ring.size() == 3 ? kTria : kQuad;
+            if (!target && ring.size() == 3) ring.push_back(ring[2]);
+            element(mat, type, r, shape, ring);
         }
     }
 
     // 파일럿 절점 하나에 절점을 단다 — translation 이면 병진만(TARGE170 KEYOPT(4)=111)
-    void pilot(int ref, const std::vector<int>& nodes, bool translation) {
+    void pilot(const std::string& what, int ref, const std::vector<int>& nodes, bool translation) {
         std::vector<std::pair<int, int>> keys{{2, 1}};
         if (translation) keys.push_back({4, 111});
         const int target = type(170, keys), held = type(175, {{2, 2}, {4, 0}, {12, 5}}), r = real_++;
-        use(target, r, mat_);
-        add("TSHAP,PILO");
-        element({ref});
-        use(held, r, mat_);
-        for (const int n : nodes) element({n});
+        out.comments.push_back("real constant set " + std::to_string(r) + " = " + what);
+        element(mat_, target, r, kPilot, {ref});
+        for (const int n : nodes) element(mat_, held, r, 0, {n});
     }
-    void rigid() { for (const auto& r : p_.rigids) { add("! rigid body " + std::to_string(r.id)); pilot(r.ref, r.nodes, false); } }
+    void rigid() { for (const auto& r : p_.rigids) pilot("rigid body " + std::to_string(r.id), r.ref, r.nodes, false); }
     void ties() {
         for (const auto& t : p_.ties) {
-            add("! " + t.name);
-            if (t.body >= 0) { pilot(p_.rigids[static_cast<size_t>(t.body)].ref, t.nodes, !t.rotation); continue; }     // 강체 면에 묶인 절점은 그 강체에 단다 — 구속이 사슬이 되지 않는다
+            if (t.body >= 0) { pilot(t.name, p_.rigids[static_cast<size_t>(t.body)].ref, t.nodes, !t.rotation); continue; }     // 강체 면에 묶인 절점은 그 강체에 단다 — 구속이 사슬이 되지 않는다
             std::vector<std::pair<int, int>> keys;
             if (!t.rotation) keys.push_back({5, 1});
             const int target = type(170, keys), held = type(175, {{2, 2}, {4, 0}, {9, 1}, {12, 5}}), r = real_++;
-            if (t.reach > 0) add("R," + std::to_string(r) + ",,,,,," + real(-1.01 * t.reach));                         // PINB — 음수면 절대 거리다(CTG)
-            use(target, r, mat_);
-            faces(p_.surfaces[static_cast<size_t>(t.master)].faces, true);
-            use(held, r, mat_);
-            for (const int n : t.nodes) element({n});
+            out.comments.push_back("real constant set " + std::to_string(r) + " = " + t.name);
+            if (t.reach > 0) out.reals.push_back({r, {0, 0, 0, 0, 0, -1.01 * t.reach}});                                // PINB — 음수면 절대 거리다(CTG)
+            faces(mat_, target, r, p_.surfaces[static_cast<size_t>(t.master)].faces, true);
+            for (const int n : t.nodes) element(mat_, held, r, 0, {n});
         }
     }
     void contacts() {
         int mat = mat_;
         for (const auto& c : p_.contacts) {
             const auto &a = p_.surfaces[static_cast<size_t>(c.a)], &b = p_.surfaces[static_cast<size_t>(c.b)];
-            add("! " + c.name);
             // DC 가 0 이면 늘 FS, 아니면 MU = FD · FACT = FS / FD(CTG 3.9.2 — ANSYS 의 FACT 는 붙어 있을 때의 배율이다). FD 가 0 이면 FACT 를 쓸 수 없어 FS 로 둔다
             const bool decay = c.dc != 0 && c.fd > 0;
-            add("MP,MU," + std::to_string(++mat) + "," + real(decay ? c.fd : c.fs));
+            ansysProperty(out.properties, "MU", ++mat, decay ? c.fd : c.fs);
             const int target = type(170, {}), side = a.nodes.empty() ? type(174, {{11, 1}, {12, 0}}) : type(175, {{11, 1}, {12, 0}}), r = real_++;
-            add("R," + std::to_string(r));
-            if (decay) add("RMODIF," + std::to_string(r) + ",21," + real(c.fs / c.fd) + "," + real(c.dc));
-            use(target, r, mat);
-            faces(b.faces, true);
-            use(side, r, mat);
-            faces(a.faces, false);
-            for (const int n : a.nodes) element({n});
+            out.comments.push_back("real constant set " + std::to_string(r) + " = " + c.name);
+            std::vector<double> v{0};                              // 0 은 기본값이다(CTG 실상수 표)
+            if (decay) { v.assign(22, 0); v[20] = c.fs / c.fd; v[21] = c.dc; }                                         // 21 FACT · 22 DC
+            out.reals.push_back({r, std::move(v)});
+            faces(mat, target, r, b.faces, true);
+            faces(mat, side, r, a.faces, false);
+            for (const int n : a.nodes) element(mat, side, r, 0, {n});
         }
     }
+    // 절점마다 한 줄 — CDWRITE 의 꼴이다. FIX_ 컴포넌트는 사람이 찾아보라고 남긴다
     void fixed() {
         std::map<LoadPlan::Dofs, std::vector<int>> by;
         for (const auto& [n, f] : p_.fixed) by[f].push_back(n);
         for (const auto& [f, nodes] : by) {
-            std::string digits, first, more;
-            for (size_t k = 0; k < 6; ++k) {
-                if (!f[k]) continue;
-                digits += static_cast<char>('1' + k);
-                const std::string lab = std::string(k < 3 ? "U" : "ROT") + kAxis[k % 3];
-                if (first.empty()) first = lab; else more += "," + lab;
-            }
-            const std::string who = set(nodes, "FIX_" + digits);
-            add("D," + who + "," + first + ",0" + (more.empty() ? "" : ",,,") + more);                                // Lab2 ~ Lab6 은 값 뒤 셋째 칸부터다
+            std::string digits;
+            for (size_t k = 0; k < 6; ++k) if (f[k]) digits += static_cast<char>('1' + k);
+            set(nodes, "FIX_" + digits);
+            for (const int n : nodes)
+                for (size_t k = 0; k < 6; ++k) if (f[k]) out.constraints.push_back("D," + std::to_string(no(n)) + "," + (k < 3 ? "U" : "ROT") + kAxis[k % 3] + ",0,0");
         }
     }
-    void equations() {
-        for (const auto& e : p_.equations)
-            for (size_t i = 0; i < e.size(); i += 3) {
-                std::string l = i ? "CE,HIGH,0" : "CE,NEXT,0";
-                for (size_t k = i; k < std::min(e.size(), i + 3); ++k) l += "," + std::to_string(no(e[k].node)) + "," + (e[k].dof < 3 ? "U" : "ROT") + kAxis[e[k].dof % 3] + "," + real(e[k].c);
-                add(std::move(l));
+    void equations() {                                             // PR 3.2.3 — 항 수 · 번호 · 상수, 그 뒤 항 둘씩
+        int count = 0;
+        for (const auto& e : p_.equations) {
+            out.constraints.push_back("CE,UNBL,DEFI," + std::to_string(e.size()) + "," + std::to_string(++count) + ",0");
+            for (size_t i = 0; i < e.size(); i += 2) {
+                std::string l = "CE,UNBL,NODE";
+                for (size_t k = i; k < std::min(e.size(), i + 2); ++k) l += "," + std::to_string(no(e[k].node)) + "," + (e[k].dof < 3 ? "U" : "ROT") + kAxis[e[k].dof % 3] + "," + real(e[k].c);
+                out.constraints.push_back(std::move(l));
             }
+        }
     }
 
     std::string define(const Points& p, const std::string& what) {
@@ -246,6 +209,73 @@ private:
         return define(sum, "sum of loads");
     }
 
+    // 압력 — 요소의 면에 바로 건다. SURF154 를 덧대지 않는 까닭은 External Model 이 그 요소를 받지 않아서다(ds_cdb_el_types).
+    // 솔리드는 SF — 고른 요소의 면 가운데 절점(중간 절점까지)이 모두 묶음에 든 자유면에 걸린다(CR SF). 요소마다 그런 면이 걸 면 하나뿐이도록 묶음을 나눈다. 양의 압력은 요소를 안으로 민다.
+    // 셸은 SFE 의 면 번호로 — 면 1 의 양의 압력은 +N 으로, 면 2 는 −N 으로 민다(ER SHELL181 · 281). 같은 면에 다시 주면 뒤의 것만 남으므로 몫을 더해 한 번만 준다
+    void pressures() {
+        std::map<LoadPlan::Facet, Parts> shares;
+        for (const auto& q : p_.pressures) for (const auto& f : q.faces) shares[f.at].push_back({q.table, f.inward ? -q.size : q.size});
+        std::map<std::pair<int, Parts>, std::vector<LoadPlan::Facet>> groups;                    // (셸의 면 번호 · 솔리드는 0, 몫) → 면
+        for (const auto& [at, sum] : shares) groups[{m_.elems[at.elem].family != Family::Shell ? 0 : at.face == 0 ? 2 : 1, sum}].push_back(at);
+        size_t k = 0;
+        for (auto& [key, left] : groups) {
+            const std::string value = total(key.second);
+            while (!left.empty()) {
+                const std::string name = "PRESS" + std::to_string(++k);
+                const std::vector<LoadPlan::Facet> now = key.first ? std::exchange(left, {}) : alone(left);
+                std::vector<int> ids, nodes;
+                for (const auto& f : now) { ids.push_back(num_.elem[f.elem]); faceNodes(m_.elems[f.elem], f.face, nodes); }
+                std::sort(ids.begin(), ids.end());
+                out.comps.push_back({name + "_E", false, std::move(ids)});
+                if (key.first) { add("SFE," + name + "_E," + std::to_string(key.first) + ",PRES,1," + value); continue; }
+                const std::string who = set(nodes, name + "_N");
+                add("CMSEL,S," + name + "_E");
+                add("SF," + who + ",PRES," + value);
+                add("ESEL,ALL");
+            }
+        }
+    }
+    void faceNodes(const Elem& e, int face, std::vector<int>& to) const {                      // 솔리드 · 두께 셸의 면 — 셸이면 아무것도 더하지 않는다
+        const auto& all = shapeFaces(e.shape);
+        if (all.empty()) return;
+        const auto& ring = all[static_cast<size_t>(face)];
+        const int* n = m_.nodesOf(e);
+        for (const int k : ring) to.push_back(n[k]);
+        const auto& mids = midEdges(e.shape);
+        for (size_t k = 0; k < mids.size(); ++k)
+            if (std::count(ring.begin(), ring.end(), mids[k].first) && std::count(ring.begin(), ring.end(), mids[k].second)) to.push_back(n[static_cast<size_t>(shapeCorners(e.shape)) + k]);
+    }
+    // left 에서 SF 한 번으로 꼭 그 면에만 걸리는 묶음을 떼어 낸다 — 한 요소의 여러 면이나 모서리에서 옆 요소의 절점으로 채워지는 면은 다음 묶음으로 미룬다
+    std::vector<LoadPlan::Facet> alone(std::vector<LoadPlan::Facet>& left) const {
+        std::map<uint32_t, int> pick;                             // 요소 → 걸 면
+        for (const auto& f : left) pick.emplace(f.elem, f.face);
+        for (;;) {
+            std::vector<int> nodes, at;
+            for (const auto& [e, f] : pick) faceNodes(m_.elems[e], f, nodes);
+            const std::unordered_set<int> in(nodes.begin(), nodes.end());
+            std::map<std::vector<int>, int> seen;                  // 면(절점 오름차순) → 고른 요소 가운데 몇이 가졌나
+            std::map<uint32_t, std::vector<std::vector<int>>> hit; // 요소 → 절점이 모두 든 면들
+            for (const auto& [e, f] : pick)
+                for (size_t k = 0; k < shapeFaces(m_.elems[e].shape).size(); ++k) {
+                    at.clear();
+                    faceNodes(m_.elems[e], static_cast<int>(k), at);
+                    if (!std::all_of(at.begin(), at.end(), [&](int n) { return in.count(n) > 0; })) continue;
+                    std::sort(at.begin(), at.end());
+                    ++seen[at];
+                    hit[e].push_back(at);
+                }
+            std::vector<uint32_t> bad;
+            for (const auto& [e, f] : pick) if (hit[e].size() != 1 || seen[hit[e][0]] != 1) bad.push_back(e);
+            if (bad.empty()) break;
+            if (bad.size() == pick.size()) { pick.erase(std::next(pick.begin()), pick.end()); break; }      // 하나만 남기면 제 면뿐이다
+            for (const uint32_t e : bad) pick.erase(e);
+        }
+        std::vector<LoadPlan::Facet> now, rest;
+        for (const auto& f : left) { const auto it = pick.find(f.elem); (it != pick.end() && it->second == f.face ? now : rest).push_back(f); }
+        left = std::move(rest);
+        return now;
+    }
+
     void loads() {
         size_t k = 0;
         for (const auto& q : p_.motions) {
@@ -263,14 +293,7 @@ private:
             const std::string value = total(key.second), who = set(nodes, "FORCE" + std::to_string(++k));
             add("F," + who + "," + (key.first < 3 ? "F" : "M") + kAxis[key.first % 3] + "," + value);
         }
-        for (const auto& q : p_.pressures) {                       // SURF154 의 양의 압력은 요소 법선의 반대쪽이다(ER) — 덱 세그먼트의 감김 그대로 적는다
-            const std::string value = table(q.table, q.size);
-            use(type(154, {{4, 1}}), 1, mat_);
-            std::vector<int> ids;
-            for (const auto& f : q.faces) ids.push_back(element({f.ring[0], f.ring[1], f.ring[2], f.ring[3]}));
-            block(q.name, false, ids);
-            add("SFE," + q.name + ",1,PRES,1," + value);
-        }
+        pressures();
         std::array<Parts, 3> axis;
         for (const auto& q : p_.gravity) for (size_t i = 0; i < 3; ++i) if (q.accel[i] != 0) axis[i].push_back({q.table, q.accel[i]});
         if (p_.gravity.empty()) return;                            // ACEL 은 기준틀의 가속이라 LS-DYNA 의 부호 그대로다(CR)
@@ -279,14 +302,24 @@ private:
         std::vector<int> ids;
         for (uint32_t i = 0; i < m_.elems.size(); ++i) if (std::count(p_.gravity[0].parts.begin(), p_.gravity[0].parts.end(), m_.elems[i].pid)) ids.push_back(num_.elem[i]);
         std::sort(ids.begin(), ids.end());
-        block("BODY_PARTS", false, ids);
+        out.comps.push_back({"BODY_PARTS", false, std::move(ids)});
         add("CMACEL,BODY_PARTS," + value);
     }
 };
 
 }  // namespace
 
-std::unique_ptr<LoadWriter> ansysLoads(const WriterContext& c) { return std::make_unique<AnsysLoads>(c); }
+AnsysParts ansysLoads(const WriterContext& c) { return AnsysLoads(c).out; }
+
+std::vector<std::string> ansysSettings(const LoadPlan& p) {
+    if (!p.step) return {};
+    if (p.kind == Analysis::Eigen) return {"ANTYPE,MODAL", "MODOPT,LANB," + std::to_string(p.modes), "MXPAND," + std::to_string(p.modes)};
+    const bool dynamic = p.kind == Analysis::Dynamic;
+    std::vector<std::string> l{std::string("ANTYPE,") + (dynamic ? "TRANS" : "STATIC"), std::string("NLGEOM,") + (p.linear ? "OFF" : "ON")};
+    if (dynamic) l.insert(l.end(), {"TRNOPT,FULL", "TIMINT,ON", "TINTP,," + real(p.beta) + "," + real(p.gamma)});
+    l.insert(l.end(), {"KBC,1", "TIME," + real(p.end), std::string("AUTOTS,") + (p.autoStep ? "ON" : "OFF"), "DELTIM," + real(p.dt0) + (p.autoStep ? "," + real(p.dtMin) + "," + real(p.dtMax) : ""), "OUTRES,ALL,ALL"});
+    return l;
+}
 
 }  // namespace solver_export
 }  // namespace KooRemapper

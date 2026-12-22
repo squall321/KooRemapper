@@ -1,4 +1,6 @@
-// ANSYS 대상 — 가운데 모델을 MAPDL 코드 데이터베이스(.cdb)로 쓴다. NBLOCK · EBLOCK(SOLID 꼴) · CMBLOCK · 재질 · 셸 섹션 · 점 질량. 이 박스에 ANSYS 가 없어 문서로만 맞췄다
+// ANSYS 대상 — 가운데 모델을 MAPDL 코드 데이터베이스(.cdb)로 쓴다. NBLOCK · EBLOCK(SOLID 꼴) · CMBLOCK · 재질 · 셸 섹션 · 점 질량 · 구속 · 접촉. 이 박스에 ANSYS 가 없어 문서로만 맞췄다
+// 시간에 따른 하중 · 초기 속도 · 해석 설정은 둘째 파일(<산출>_loads.inp)이다(사용자 결정 12-22). 하중이 없는 덱은 둘째 파일이 없고 해석 설정을 .cdb 꼬리에 둔다.
+// .cdb 는 CDWRITE 의 Blocked 꼴로만 적는다 — Workbench 의 External Model 이 그 꼴만 읽는다(2024 R2 wb2_help/wb2h_ModelLoadapp.html)
 // 재질 줄은 AnsysMaterial.cpp 가 짓는다. 재질이 없는 파트의 요소에는 정의하지 않은 재질 번호를 준다 — 1 을 그냥 두면 덱의 재질 1 을 물려받는다
 //
 // 칸 — NBLOCK (3i9,6e21.13e3) · EBLOCK (19i9) · CMBLOCK (8i10)(Programmer's Reference 3.2). 번호 칸이 9 자리라 999999999 를 넘으면 다시 매긴다.
@@ -25,6 +27,7 @@ const Rule kRules[] = {
 };
 constexpr int kMaxNumber = 999999999;   // i9 칸
 constexpr size_t kMaxName = 32;         // CM 의 이름 상한
+constexpr int kInSolution = 21;         // *GET,,ACTIVE,0,ROUT 의 값 — 0 처음 · 17 PREP7 · 21 SOLUTION(CR *GET 표 115)
 
 // 요소 종류 — (번호, KEYOPT 들)이 같으면 한 ET 다
 struct EType {
@@ -64,19 +67,19 @@ public:
     explicit AnsysWriter(const Model& m) : m_(m) {}
     std::string plan(Ledger& led) override;
     void emit(std::ostream& o, const std::vector<std::string>& head) override;
+    std::string second(const std::string& first, const std::vector<std::string>& head) const override;
     std::string detailJson() const override;
 
 private:
     struct Row { uint32_t elem; int type, real, section; };
     struct Layer { double t; int mat; double angle; };
     struct Shell { std::vector<Layer> layers; int points = 3; double nloc = 0, thickness = 0, shear = 0, marea = 0; };   // shear 0 이면 ANSYS 가 셈한 가로 전단 강성을 쓴다
-    struct Component { std::string name; bool nodes; std::vector<int> ids; };
     int matOf(const Part* p) const { return p && p->kind != PartKind::Flow && mats_.of(p->mid) ? matNo_.at(p->mid) : noMat_; }
     Shell shellSection(const Part& p, char kind, double t, Ledger& led) const;
     const Model& m_;
     Physics ph_;
     Materials mats_;
-    std::vector<std::string> materials_;          // 쓸 줄(MP · TB)
+    std::vector<std::string> materials_;          // 쓸 줄(MPDATA · TB)
     int noMat_ = 1;                               // 재질이 없는 요소의 번호 — 정의하지 않는다
     Numbering num_;
     std::map<int, int> sectionNo_, matNo_;        // 덱 번호 → 파일 번호
@@ -84,9 +87,11 @@ private:
     std::vector<Row> rows_;
     std::map<int, Shell> shells_;                 // 섹션 번호 → 층
     std::vector<std::pair<int, double>> masses_;  // 실상수 번호 → 질량
-    std::vector<Component> comps_;
+    std::vector<AnsysComponent> comps_;
     LoadPlan load_;                               // 구속 · 하중 · 강체 · 묶음 · 접촉 · 해석 설정
-    std::unique_ptr<LoadWriter> loads_;
+    AnsysParts parts_;                            // 그것을 .cdb 의 덩이와 하중 파일의 줄로 나눈 것
+    int noSection_ = 1;                           // 섹션이 없는 요소의 번호 — 정의하지 않는다
+    std::string mechanicalJson() const;
 };
 
 // 셸 · 두께 셸 섹션 하나(CR SECTYPE · SECDATA · SECOFFSET · SECCONTROL)
@@ -153,7 +158,7 @@ std::string AnsysWriter::plan(Ledger& led) {
     // 섹션이 없는 요소(솔리드 · 점 · 두께를 모르는 셸)의 섹션 칸 — 정의하지 않은 번호를 준다. 1 을 그냥 두면 덱의 섹션 1 (셸 두께)을 물려받는다
     bool oneTaken = false;
     for (const auto& [sid, no] : sectionNo_) { (void)sid; oneTaken = oneTaken || no == 1; }
-    const int noSection = oneTaken ? ++nextSection : 1;
+    if (oneTaken) noSection_ = ++nextSection;
     nextSection = std::max(nextSection, 1);
     std::set<int> numbers;
     for (const int mid : mids) if (mid > 0) numbers.insert(matNo_[mid] = bigMat ? static_cast<int>(matNo_.size()) : mid);
@@ -168,7 +173,7 @@ std::string AnsysWriter::plan(Ledger& led) {
         const int ef = !p ? 0 : p->composite ? p->elform : sec == m_.sections.end() ? 0 : sec->second.elform;
         const EType t = etypeOf(e, ef);
         const auto ins = types_.emplace(t, static_cast<int>(types_.size()) + 1);
-        Row r{i, ins.first->second, 1, noSection};
+        Row r{i, ins.first->second, 1, noSection_};
         if (e.family == Family::Mass) {
             const double mass = m_.mass.at(i);
             const auto it = massReal.find(mass);
@@ -248,7 +253,7 @@ std::string AnsysWriter::plan(Ledger& led) {
         if (auto it = index.find(m_.elems[i].family); it != index.end()) it->second.emplace(m_.elems[i].id, i);
     for (const Set& s : m_.sets) {
         if (!s.resolved) continue;
-        Component c{setName(s, kMaxName), s.kind == Set::Kind::Node || s.kind == Set::Kind::Segment, {}};
+        AnsysComponent c{setName(s, kMaxName), s.kind == Set::Kind::Node || s.kind == Set::Kind::Segment, {}};
         size_t missing = 0;
         if (s.kind == Set::Kind::Node) {
             for (int id : s.ids) { if (const int n = num_.nodeOf(m_, id)) c.ids.push_back(n); else ++missing; }
@@ -275,7 +280,7 @@ std::string AnsysWriter::plan(Ledger& led) {
         } else continue;
         if (!c.ids.empty()) comps_.push_back(std::move(c));
     }
-    for (Component& c : comps_) {
+    for (AnsysComponent& c : comps_) {
         std::sort(c.ids.begin(), c.ids.end());
         c.ids.erase(std::unique(c.ids.begin(), c.ids.end()), c.ids.end());
     }
@@ -292,37 +297,68 @@ std::string AnsysWriter::plan(Ledger& led) {
     ledgerMaterials(led, m_, ph_, mats_, notes, load_.curves);
     if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
     WriterContext c{m_, load_, num_, {}, {}, {}, static_cast<int>(types_.size()) + 1, static_cast<int>(masses_.size()) + 2, std::max(noMat_, numbers.empty() ? 0 : *numbers.rbegin()) + 1};
-    for (const Component& k : comps_) if (k.nodes) c.nsets.push_back({k.name, k.ids});
-    loads_ = ansysLoads(c);
+    for (const AnsysComponent& k : comps_) if (k.nodes) c.nsets.push_back({k.name, k.ids});
+    c.maxNumber = kMaxNumber;
+    parts_ = ansysLoads(c);
     return std::string();
+}
+
+// CMBLOCK — 이어진 구간은 「처음 · -마지막」 으로 적는다
+void component(std::ostream& o, const AnsysComponent& c) {
+    char b[64];
+    std::vector<int> items;
+    for (size_t i = 0; i < c.ids.size();) {
+        size_t j = i;
+        while (j + 1 < c.ids.size() && c.ids[j + 1] == c.ids[j] + 1) ++j;
+        items.push_back(c.ids[i]);
+        if (j == i + 1) items.push_back(c.ids[j]);
+        else if (j > i) items.push_back(-c.ids[j]);
+        i = j + 1;
+    }
+    std::snprintf(b, sizeof(b), "%8zu", items.size());
+    o << "CMBLOCK," << c.name << ',' << (c.nodes ? "NODE" : "ELEM") << ',' << b << "\n(8i10)\n";
+    for (size_t i = 0; i < items.size(); ++i) {
+        std::snprintf(b, sizeof(b), "%10d", items[i]);
+        o << b << (i % 8 == 7 || i + 1 == items.size() ? "\n" : "");
+    }
 }
 
 void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
     char b[256];
     for (const auto& l : head) o << "! " << l << '\n';
-    o << "! this file was NOT checked with ANSYS itself (no license on the exporting machine) - check it before use\n"
-         "/PREP7\n/NOPR\n";
+    o << "! this file was NOT checked with ANSYS itself (no license on the exporting machine) - check it before use\n";
+    if (!parts_.loads.empty()) o << "! loads, initial velocities and analysis settings are in the second file (*_loads.inp) - read it after this one\n";
+    for (const auto& l : parts_.comments) o << "! " << l << '\n';
     if (std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { const auto p = m_.parts.find(m_.elems[r.elem].pid); return m_.elems[r.elem].family != Family::Mass && matOf(p == m_.parts.end() ? nullptr : &p->second) == noMat_; }))
         o << "! material number " << noMat_ << " is not defined - it marks elements that were written without a material\n";
+    o << "/PREP7\n/NOPR\n";
     for (const auto& [t, id] : types_) {
         o << "ET," << id << ',' << t.number << '\n';
-        for (const auto& k : t.keyopt) o << "KEYOPT," << id << ',' << k.first << ',' << k.second << '\n';
+        for (const auto& k : t.keyopt) o << "KEYOP," << id << ',' << k.first << ',' << k.second << '\n';
     }
-    for (const auto& l : materials_) o << l << '\n';
-    for (const auto& [id, mass] : masses_) o << "R," << id << ',' << real(mass) << '\n';
-    for (const auto& [id, s] : shells_) {
-        o << "SECTYPE," << id << ",SHELL\n";
-        for (const Layer& l : s.layers) o << "SECDATA," << real(l.t) << ',' << l.mat << ',' << real(l.angle) << ',' << s.points << '\n';
-        if (s.nloc == 1.0) o << "SECOFFSET,TOP\n";
-        else if (s.nloc == -1.0) o << "SECOFFSET,BOT\n";
-        else if (s.nloc != 0.0) o << "SECOFFSET,USER," << real(0.5 * s.nloc * s.thickness) << '\n';
-        if (s.shear > 0 || s.marea != 0) {
-            const std::string k = s.shear > 0 ? real(s.shear) : std::string();
-            o << "SECCONTROL," << k << ',' << k << ',' << (k.empty() ? "" : "0") << (s.marea != 0 ? "," + real(s.marea) : std::string()) << '\n';
+    for (const auto& l : parts_.types) o << l << '\n';
+    std::vector<std::pair<int, std::vector<double>>> reals;
+    for (const auto& [id, mass] : masses_) reals.push_back({id, {mass}});
+    reals.insert(reals.end(), parts_.reals.begin(), parts_.reals.end());
+    if (!reals.empty()) {                                      // PR 3.2.18 — 첫 줄 (2i8,6g16.9) · 이어지는 줄 (7g16.9)
+        size_t most = 0;
+        for (const auto& r : reals) most = std::max(most, r.second.size());
+        std::snprintf(b, sizeof(b), "RLBLOCK,%8zu,%8d,%8zu,%8d\n(2i8,6g16.9)\n(7g16.9)\n", reals.size(), reals.back().first, most, 7);
+        o << b;
+        for (const auto& [id, v] : reals) {
+            std::snprintf(b, sizeof(b), "%8d%8zu", id, v.size());
+            o << b;
+            for (size_t k = 0; k < v.size(); ++k) {
+                if (k >= 6 && (k - 6) % 7 == 0) o << '\n';
+                std::snprintf(b, sizeof(b), "%16.9E", v[k]);
+                o << b;
+            }
+            o << '\n';
         }
     }
-    const int maxNode = *std::max_element(num_.node.begin(), num_.node.end());
-    std::snprintf(b, sizeof(b), "NBLOCK,6,SOLID,%10d,%10zu\n(3i9,6e21.13e3)\n", maxNode, m_.nodes.size());
+    int maxNode = *std::max_element(num_.node.begin(), num_.node.end());
+    for (const auto& n : parts_.nodes) maxNode = std::max(maxNode, n.first);
+    std::snprintf(b, sizeof(b), "NBLOCK,6,SOLID,%10d,%10zu\n(3i9,6e21.13e3)\n", maxNode, m_.nodes.size() + parts_.nodes.size());
     o << b;
     // e21.13e3 — 지수 세 자리. C 의 %E 는 두 자리라 직접 맞춘다
     auto field = [](double v, char* out) {
@@ -333,20 +369,32 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         if (e != std::string::npos && s.size() - e == 4) s.insert(e + 2, "0");
         std::snprintf(out, 32, "%21s", s.c_str());
     };
-    for (size_t i = 0; i < m_.nodes.size(); ++i) {
-        const Node& n = m_.nodes[i];
+    auto node = [&](int id, double px, double py, double pz) {
         char x[32], y[32], z[32];
-        field(n.x, x);
-        field(n.y, y);
-        field(n.z, z);
-        std::snprintf(b, sizeof(b), "%9d%9d%9d%s%s%s\n", num_.node[i], 0, 0, x, y, z);
+        field(px, x);
+        field(py, y);
+        field(pz, z);
+        std::snprintf(b, sizeof(b), "%9d%9d%9d%s%s%s\n", id, 0, 0, x, y, z);
         o << b;
-    }
+    };
+    for (size_t i = 0; i < m_.nodes.size(); ++i) node(num_.node[i], m_.nodes[i].x, m_.nodes[i].y, m_.nodes[i].z);
+    for (const auto& [id, x] : parts_.nodes) node(id, x[0], x[1], x[2]);
     o << "N,UNBL,LOC,       -1,\n";
     int maxElem = 0;
     for (const Row& r : rows_) maxElem = std::max(maxElem, num_.elem[r.elem]);
-    std::snprintf(b, sizeof(b), "EBLOCK,19,SOLID,%10d,%10zu\n(19i9)\n", maxElem, rows_.size());
+    for (const auto& e : parts_.elements) maxElem = std::max(maxElem, e.id);
+    std::snprintf(b, sizeof(b), "EBLOCK,19,SOLID,%10d,%10zu\n(19i9)\n", maxElem, rows_.size() + parts_.elements.size());
     o << b;
+    auto element = [&](int mat, int type, int r, int section, int shape, int id, const std::vector<int>& v) {      // PR 3.2.7 — 여덟째 칸이 꼴 표지
+        std::snprintf(b, sizeof(b), "%9d%9d%9d%9d%9d%9d%9d%9d%9zu%9d%9d", mat, type, r, section, 0, 0, 0, shape, v.size(), 0, id);
+        o << b;
+        for (size_t k = 0; k < v.size(); ++k) {
+            if (k == 8) o << '\n';
+            std::snprintf(b, sizeof(b), "%9d", v[k]);
+            o << b;
+        }
+        o << '\n';
+    };
     std::vector<int> v;
     for (const Row& r : rows_) {
         const Elem& e = m_.elems[r.elem];
@@ -366,21 +414,93 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
             default: for (int k = 0; k < e.n; ++k) v.push_back(num_.nodeOf(m_, n[k]));
         }
         const auto p = m_.parts.find(e.pid);
-        const int mat = matOf(p == m_.parts.end() ? nullptr : &p->second);
-        std::snprintf(b, sizeof(b), "%9d%9d%9d%9d%9d%9d%9d%9d%9zu%9d%9d", mat, r.type, r.real, r.section, 0, 0, 0, 0, v.size(), 0, num_.elem[r.elem]);
-        o << b;
-        for (size_t k = 0; k < v.size(); ++k) {
-            if (k == 8) o << '\n';
-            std::snprintf(b, sizeof(b), "%9d", v[k]);
-            o << b;
-        }
-        o << '\n';
+        element(matOf(p == m_.parts.end() ? nullptr : &p->second), r.type, r.real, r.section, 0, num_.elem[r.elem], v);
     }
+    for (const auto& e : parts_.elements) element(e.mat, e.type, e.real, noSection_, e.shape, e.id, e.nodes);
     o << "       -1\n";
-    for (const Component& c : comps_) ansysComponent(o, c.name, c.nodes, c.ids);
-    loads_->model(o);
+    for (const auto& c : comps_) component(o, c);
+    for (const auto& c : parts_.comps) component(o, c);
+    for (const auto* lines : {&materials_, &parts_.properties}) for (const auto& l : *lines) o << l << '\n';
+    for (const auto& [id, s] : shells_) {
+        o << "SECTYPE," << id << ",SHELL\n";
+        for (const Layer& l : s.layers) o << "SECDATA," << real(l.t) << ',' << l.mat << ',' << real(l.angle) << ',' << s.points << '\n';
+        if (s.nloc == 1.0) o << "SECOFFSET,TOP\n";
+        else if (s.nloc == -1.0) o << "SECOFFSET,BOT\n";
+        else if (s.nloc != 0.0) o << "SECOFFSET,USER," << real(0.5 * s.nloc * s.thickness) << '\n';
+        if (s.shear > 0 || s.marea != 0) {
+            const std::string k = s.shear > 0 ? real(s.shear) : std::string();
+            o << "SECCONTROL," << k << ',' << k << ',' << (k.empty() ? "" : "0") << (s.marea != 0 ? "," + real(s.marea) : std::string()) << '\n';
+        }
+    }
+    for (const auto& l : parts_.constraints) o << l << '\n';
     o << "/GOPR\nFINISH\n";
-    loads_->step(o);
+    const auto settings = parts_.loads.empty() ? ansysSettings(load_) : std::vector<std::string>();
+    if (settings.empty()) return;
+    o << "/SOLU\n";
+    for (const auto& l : settings) o << l << '\n';
+    o << "FINISH\n";
+}
+
+// 하중 파일 — 한 글이 두 자리에서 읽힌다. MAPDL 에서는 .cdb 다음(처음 자리)이라 /SOLU 와 해석 설정이 필요하고, Mechanical 의 명령 개체에서는 이미 /SOLU 안(첫 SOLVE 바로 앞)이라
+// 그 둘을 건너뛴다 — 거기서 ANTYPE 을 다시 주면 Mechanical 이 정한 설정이 기본으로 돌아간다(CR ANTYPE). 명령 글은 ASCII 여야 한다(ds_using_cmds_obj_w_MAPDL)
+std::string AnsysWriter::second(const std::string& first, const std::vector<std::string>& head) const {
+    if (parts_.loads.empty()) return std::string();
+    const auto settings = ansysSettings(load_);
+    std::string s;
+    auto line = [&](const std::string& l) { s += l + '\n'; };
+    line(kSecondMark);
+    for (const auto& l : head) line("! " + l);
+    line("!");
+    line("! MAPDL      : read " + first + " first, then this file (/INPUT). Enter /SOLU and SOLVE after that.");
+    line("! Mechanical : put this text into a Commands object under the analysis (Environment), Step Selection Mode = First.");
+    line("!              The .cdb comes in through External Model with the SAME unit system, and the solver units must be the same too.");
+    if (settings.empty()) line("!              This deck's analysis settings were not exported - set the analysis type and the end time yourself.");
+    else {
+        line(std::string("!              Set these by hand in Analysis Settings (") + (load_.kind == Analysis::Dynamic ? "Transient" : "Static") + " Structural): Step End Time " + real(load_.end) +
+             (load_.autoStep ? ", Auto Time Stepping On, Initial/Minimum/Maximum Time Step " + real(load_.dt0) + " / " + real(load_.dtMin) + " / " + real(load_.dtMax) : ", Auto Time Stepping Off, Time Step " + real(load_.dt0)) +
+             ", Large Deflection " + (load_.linear ? "Off" : "On"));
+    }
+    line("*GET,KR_ROUT,ACTIVE,0,ROUT");
+    line("*IF,KR_ROUT,NE," + std::to_string(kInSolution) + ",THEN");
+    line("/SOLU");
+    for (const auto& l : settings) line(l);
+    line("*ENDIF");
+    for (const auto& l : parts_.loads) line(l);
+    line("*IF,KR_ROUT,NE," + std::to_string(kInSolution) + ",THEN");
+    line("FINISH");
+    line("*ENDIF");
+    return s;
+}
+
+// Workbench(External Model → Mechanical)로 열 때 오지 않는 것 — 2024 R2 도움말 wb2h_ModelLoadapp · ds_cdb_el_types · ds_import_mesh_dB_contact 의 목록에 없는 것을 센다
+std::string AnsysWriter::mechanicalJson() const {
+    std::string s;
+    auto say = [&](const char* what, size_t n, const std::string& why) {
+        if (n) s += (s.empty() ? "" : ", ") + std::string("{\"what\": \"") + what + "\", \"count\": " + std::to_string(n) + ", \"why\": \"" + why + "\"}";
+    };
+    std::map<int, size_t> count;
+    std::map<int, int> number;
+    for (const auto& [t, id] : types_) number[id] = t.number;
+    for (const Row& r : rows_) ++count[number.at(r.type)];
+    say("cohesive_elements", count[205], "INTER205 는 받는 요소 목록에 없다");
+    say("beam_elements", count[188], "BEAM188 은 단면이 있어야 온다 — 단면을 옮기지 않았다");
+    std::set<std::string> tables;
+    for (const auto& l : materials_) if (l.rfind("TB,", 0) == 0) tables.insert(l.substr(l.find(',', 3) + 1, l.find(',', l.find(',', 3) + 1) - l.find(',', 3) - 1));
+    say("nonlinear_materials", tables.size(), "재질 가져오기가 받는 비선형은 TB,BISO 뿐이다 — 밀도 · 탄성만 온다. .cdb 의 TB 줄을 본체의 명령 개체에 붙이고 재질 번호를 MATID 로 바꾼다");
+    size_t decay = 0, reach = 0, slide = 0;
+    for (const auto& c : load_.contacts) decay += c.dc != 0 && c.fd > 0;
+    for (const auto& t : load_.ties) { reach += t.body < 0 && t.reach > 0; slide += !t.rotation; }
+    say("friction_decay", decay, "실상수 21 · 22(FACT · DC)는 받는 목록에 없다 — 마찰은 동마찰 계수 하나로 온다");
+    say("tie_search_distance", reach, "실상수 6(PINB)은 받는 목록에 없다 — 틈이 있는 묶음은 접촉의 Pinball Region 을 손으로 넣어야 묶인다");
+    say("tie_translation_only", slide, "TARGE170 의 KEYOPT(4) · (5)는 받는 목록에 없다 — 병진만 묶은 것이 회전까지 묶일 수 있다");
+    size_t thick = 0;
+    for (const auto& c : load_.contacts) {
+        const auto &a = load_.surfaces[static_cast<size_t>(c.a)].faces, &b = load_.surfaces[static_cast<size_t>(c.b)].faces;
+        auto shell = [&](const LoadPlan::Facet& f) { return m_.elems[f.elem].family == Family::Shell; };
+        thick += std::any_of(a.begin(), a.end(), shell) || std::any_of(b.begin(), b.end(), shell);
+    }
+    say("contact_shell_thickness", thick, "KEYOPT(11)은 받는 목록에 없다 — 셸의 두께가 접촉에서 빠진다");
+    return "{\"checked\": false, \"not_imported\": [" + s + "]}";
 }
 
 std::string AnsysWriter::detailJson() const {
@@ -392,7 +512,7 @@ std::string AnsysWriter::detailJson() const {
         s += "}}";
         first = false;
     }
-    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"undefined_material\": " + std::to_string(noMat_) + ", \"loads\": " + loadsJson(load_) + ", \"materials\": " + materialsJson(m_, mats_) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
+    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"undefined_material\": " + std::to_string(noMat_) + ", \"loads\": " + loadsJson(load_) + ", \"materials\": " + materialsJson(m_, mats_) + ", \"mechanical\": " + mechanicalJson() + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
 }
 
 std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AnsysWriter>(m); }
@@ -401,7 +521,7 @@ std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AnsysWrit
 
 const Target& ansysTarget() {
     static const Target t{"ansys", "ANSYS Mechanical", ".cdb", "documentation only - NOT read by ANSYS", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make,
-                          false, {Analysis::Explicit, Analysis::Mixed}};
+                          false, {Analysis::Explicit, Analysis::Mixed}, false, "_loads.inp"};
     return t;
 }
 

@@ -20,6 +20,8 @@ public:
     virtual std::string plan(Ledger& led) = 0;
     // 정한 대로 쓴다. head 는 파일 머리에 주석으로 넣을 줄(UTF-8 · 줄바꿈 없음 — 근사 · 못 옮김 수가 든다)
     virtual void emit(std::ostream& out, const std::vector<std::string>& head) = 0;
+    // 둘째 파일의 글(Target::second 가 있는 대상) — 빈 글자면 짓지 않는다. first 는 첫 파일의 이름이다
+    virtual std::string second(const std::string& first, const std::vector<std::string>& head) const { (void)first; (void)head; return std::string(); }
     // 보고 JSON 의 `target_detail` 에 넣을 객체 글(없으면 빈 글자 → null)
     virtual std::string detailJson() const { return std::string(); }
 };
@@ -34,7 +36,9 @@ struct Target {
     bool keepsCards = false;                         // 요소 · 절점 카드를 덱의 글자로 남긴다(OpenRadioss) — Mark::mesh 인 말을 붙이지 않는다
     std::vector<Analysis> cannot = {};               // 이 대상이 풀지 못하는 해석 — 그런 덱은 모델만 옮긴다(해석 설정과 끝 시각을 빼고 그렇게 말한다)
     bool meshOnly = false;                           // 메시만 담는 형식(Gmsh) — 재질 · 섹션 · 구속 · 하중 · 접촉은 뜻이 없다(ignored · 사용자 결정 2026-12-22)
+    const char* second = "";                         // 둘째 파일의 꼬리(ANSYS 의 하중 파일 `<산출>_loads.inp` — 사용자 결정 2026-12-22)
 };
+inline constexpr const char* kSecondMark = "! KooRemapper export_solver load file";      // 둘째 파일의 첫 줄 — 하중이 없어진 덱을 다시 낼 때 앞 실행이 남긴 것을 이 줄로 알아보고 지운다
 bool modelOnly(const Target& t, const Model& m);     // 덱의 해석이 t.cannot 에 드는가
 extern const char* const kModelOnly;                 // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글)
 

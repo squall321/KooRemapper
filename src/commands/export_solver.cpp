@@ -2,6 +2,7 @@
 //
 // 차례 — 덱을 펼쳐 가운데 모델로 읽는다(src/export/ExportModel) → 대상의 쓰는 쪽이 무엇을 어떻게 옮길지 정한다(plan) → 대장을 닫는다(약속만 하고
 // 옮기지 않은 카드는 못 옮김) → strict 면 근사 · 못 옮김이 하나라도 있을 때 여기서 멈춘다 → 파일을 쓴다(emit) → 보고를 쓴다.
+// ANSYS 는 시간에 따른 하중 · 초기 속도 · 해석 설정을 둘째 파일(<산출>_loads.inp)로 따로 낸다 — 그런 하중이 없는 덱이면 짓지 않는다(사용자 결정 2026-12-22).
 // 종료 코드 — 0 모두 옮겼거나 뜻이 없는 카드뿐 · 3 파일을 썼지만 근사나 못 옮김이 있다 · 1 쓰지 않았다(strict 에서 3 자리가 1 이다).
 #include "export_solver.h"
 
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -154,7 +156,7 @@ std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger&
     return h;
 }
 
-std::string reportJson(const Config& c, const Target* t, const Model* m, const Ledger* led, const Writer* w, int rc, bool written, const std::string& error) {
+std::string reportJson(const Config& c, const Target* t, const Model* m, const Ledger* led, const Writer* w, int rc, bool written, const std::string& error, const std::string& second = std::string()) {
     std::ostringstream o;
     o << "{\n";
     if (m && t) {      // 맨 앞에 — 풀지 못하는 해석이면 이 파일로는 그 결과를 얻지 못한다
@@ -163,6 +165,7 @@ std::string reportJson(const Config& c, const Target* t, const Model* m, const L
     }
     o << "  \"format\": \"kooremapper." << kExportSolverOp << "\",\n  \"version\": 1,\n  \"by\": " << q(std::string("KooRemapper ") + kVersion + "+" + buildCommit())
       << ",\n  \"model\": " << q(Platform::getFilename(c.model)) << ",\n  \"target\": " << q(c.target) << ",\n  \"output\": " << q(Platform::getFilename(c.output))
+      << ",\n  \"loads_file\": " << (second.empty() ? std::string("null") : q(Platform::getFilename(second)))
       << ",\n  \"strict\": " << (c.strict ? "true" : "false") << ",\n  \"exit_code\": " << rc << ",\n  \"output_written\": " << (written ? "true" : "false")
       << ",\n  \"error\": " << (error.empty() ? std::string("null") : q(error)) << ",\n  \"units\": \"unchanged\",\n  \"checked\": " << (t ? q(t->checked) : std::string("null"));
     if (led) {
@@ -242,12 +245,15 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     };
     if (c.output.empty()) c.output = stem(c.model) + "_" + target->name + target->ext;
     if (c.report.empty()) c.report = stem(c.output) + "_export.json";
-    if (output_guard::refuse(kExportSolverOp, {c.output, c.report}, output_guard::configAndModel(yamlFile, c.model), console)) return 1;
+    const std::string second = *target->second ? stem(c.output) + target->second : std::string();
+    std::vector<std::string> files{c.output, c.report};
+    if (!second.empty()) files.push_back(second);
+    if (output_guard::refuse(kExportSolverOp, files, output_guard::configAndModel(yamlFile, c.model), console)) return 1;
 
     staged_write::StagedFiles staged;
     auto notes = [&] { for (const auto& n : staged.takeNotes()) n.warn ? console.warning(n.text) : console.info(n.text); };
     std::vector<staged_write::Note> swept;
-    for (const auto& p : {c.output, c.report}) staged_write::sweepStale(p, &swept);
+    for (const auto& p : files) staged_write::sweepStale(p, &swept);
     for (const auto& n : swept) n.warn ? console.warning(n.text) : console.info(n.text);
 
     Model model;
@@ -303,23 +309,35 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     if (c.strict && !lossless)
         return refuse("strict — 근사 " + std::to_string(led->count(Cls::Approx)) + " · 못 옮김 " + std::to_string(led->count(Cls::Dropped)) + " 블록이 있다");
 
+    const std::vector<std::string> head = fileHead(*target, model, *led);
+    const std::string loads = writer->second(Platform::getFilename(c.output), std::vector<std::string>(head.begin(), std::find_if(head.begin(), head.end(), [](const std::string& l) { return l.rfind("cards: ", 0) == 0; })));
     std::string tmp;
     if (!staged.reserve(c.output, "", tmp, why)) return refuse("산출을 열 수 없다(" + c.output + ") — " + why);
     {
         std::ofstream out(tmp, std::ios::binary);
         if (!out.is_open()) return refuse("산출을 열 수 없다: " + c.output);
-        writer->emit(out, fileHead(*target, model, *led));
+        writer->emit(out, head);
         if (!deck_write::finish(out, tmp, &why)) return refuse("산출을 쓰다 멈췄다 — " + staged.unstage(why));
     }
+    if (!loads.empty() && !staged.writeText(second, loads, why)) return refuse("하중 파일을 쓰지 못했다(" + second + ") — " + staged.unstage(why));
     const int rc = lossless ? 0 : kExportSolverPartial;
-    if (!staged.writeText(c.report, reportJson(c, target, &model, led.get(), writer.get(), rc, true, std::string()), why)) return refuse("보고를 쓰지 못했다 — " + staged.unstage(why));
+    if (!staged.writeText(c.report, reportJson(c, target, &model, led.get(), writer.get(), rc, true, std::string(), loads.empty() ? std::string() : second), why)) return refuse("보고를 쓰지 못했다 — " + staged.unstage(why));
     {
         staged_write::CommitLock lock(c.output);
-        if (!staged.commit(c.output, why) || !staged.commit(c.report, why)) return refuse("산출을 바꿔 넣지 못했다 — " + staged.unstage(why));
+        if (!staged.commit(c.output, why) || (!loads.empty() && !staged.commit(second, why)) || !staged.commit(c.report, why)) return refuse("산출을 바꿔 넣지 못했다 — " + staged.unstage(why));
         for (const auto& n : lock.takeNotes()) n.warn ? console.warning(n.text) : console.info(n.text);
     }
     notes();
+    if (loads.empty() && !second.empty()) {      // 하중이 없어진 덱 — 앞 실행의 하중 파일이 남으면 새 .cdb 와 짝으로 읽힌다
+        std::ifstream old(second);
+        std::string first;
+        const bool ours = std::getline(old, first) && first == kSecondMark;
+        old.close();
+        if (ours && std::remove(second.c_str()) == 0) console.info("앞 실행의 하중 파일을 지웠다(이 덱에는 하중이 없다): " + second);
+        else if (ours) console.warning("앞 실행의 하중 파일을 지우지 못했다 — 이 덱의 것이 아니다: " + second);
+    }
     console.success("Output: " + c.output);
+    if (!loads.empty()) console.info("하중 파일: " + second + " — .cdb 다음에 읽는다(ANSYS Mechanical 에서는 명령 개체에 붙인다)");
     console.info("Report: " + c.report);
     if (rc) console.warning("옮기지 못했거나 달라진 카드가 있다 — 종료 코드 3(보고의 keywords 를 보라)");
     return rc;

@@ -276,7 +276,7 @@ TEST(SolverExport_RubberCards) {
     ASSERT_TRUE(!notes.empty());
     notes.clear();
     const auto c = ansysMaterial(k, 1, notes);
-    ASSERT_TRUE(c == (std::vector<std::string>{"MP,DENS,1,1.", "TB,HYPER,1,1,2,OGDEN", "TBDATA,1,8.,3.,-4.,-2.,0.02,0.", "TB,PRONY,1,1,1,SHEAR", "TBDATA,1,0.5,0.1"}));
+    ASSERT_TRUE(c == (std::vector<std::string>{"MPTEMP,UNBL,1,1,0", "MPDATA,UNBL,1,DENS,1,1,1.", "TB,HYPER,1,1,2,OGDEN", "TBDATA,1,8.,3.,-4.,-2.,0.02,0.", "TB,PRONY,1,1,1,SHEAR", "TBDATA,1,0.5,0.1"}));
     ASSERT_TRUE(ansysCannot(k).empty() && abaqusCannot(k, true).empty());
     k.test = {{0, 0}, {1, 1}};
     ASSERT_TRUE(!ansysCannot(k).empty() && abaqusCannot(k, true).empty());

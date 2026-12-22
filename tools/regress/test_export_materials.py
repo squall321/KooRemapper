@@ -159,8 +159,9 @@ class Cdb:
             a = L[i].split(",")
             if a[0] == "ET":
                 self.et[int(a[1])] = int(a[2])
-            elif a[0] == "MP":
-                self.mp[a[1], int(a[2])] = float(a[3])
+            elif a[0] == "MPDATA":                                            # Mechanical 의 재질 가져오기는 MP 줄을 받지 않는다 — 온도 하나의 표로 적는다
+                assert a[1:3] == ["UNBL", "1"] and a[5] == "1" and L[i - 1] == "MPTEMP,UNBL,1,1,0", L[i]
+                self.mp[a[3], int(a[4])] = float(a[6])
             elif a[0] == "TB":
                 tb = self.tb.setdefault((a[1], int(a[2])), {"opt": a[3:], "data": [], "pt": []})
             elif a[0] == "TBDATA":
@@ -182,7 +183,8 @@ class Cdb:
                 for _ in range(int(a[4])):
                     i += 1
                     f = [int(L[i][q:q + 9]) for q in range(0, 99, 9)]
-                    self.elem[f[10]] = (f[0], self.et[f[1]], f[3])           # 재질 · 요소 · 섹션
+                    if self.et[f[1]] not in (170, 174, 175):                 # 접촉 · 표적 요소는 test_export_loads.py 가 본다
+                        self.elem[f[10]] = (f[0], self.et[f[1]], f[3])       # 재질 · 요소 · 섹션
                     i += f[8] > 8                                            # 절점 아홉째부터는 다음 줄
             i += 1
 
@@ -415,7 +417,7 @@ def section_c(binary, wd):
     said = [("ALIAS" in why(run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], SOLID + "*MAT_RIGID\n" + c10(1, "7.85E-9", 210000.0, .3, "", "", "", x) + "\n\n\n"))[2], "*MAT_RIGID")) for x in ("0.0", "vda1", 12)]
     check("C-8 ALIAS 는 이름이거나 번호일 때만 못 옮김이다(0 은 빈 칸)", said == [False, True, True], said)
     rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, i) for i in range(1, 5)], cards))
-    check("C-4 ★.cdb — 파일럿 절점에 묶고(값은 test_export_loads.py), 요소는 탄성으로 낸다고 말한다", card(rep, "*MAT_RIGID")["class"] == "approx" and "파일럿" in why(rep, "*MAT_RIGID") and Cdb(text).mp["EX", 1] == E and text.count("TSHAP,PILO") == 4, why(rep, "*MAT_RIGID"))
+    check("C-4 ★.cdb — 파일럿 절점에 묶고(값은 test_export_loads.py), 요소는 탄성으로 낸다고 말한다", card(rep, "*MAT_RIGID")["class"] == "approx" and "파일럿" in why(rep, "*MAT_RIGID") and Cdb(text).mp["EX", 1] == E and len(re.findall(r"(?m)^[ \d]{63}       19        1        0", text)) == 4, why(rep, "*MAT_RIGID"))
     crack = SOLID + "*MAT_ORIENTED_CRACK\n" + c10(1, 2.5e-9, 70000.0, .22, "", "", 50.0) + "\n\n"
     rc, text, rep = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], crack))
     bc = Inp(text).get(1, "BRITTLE CRACKING")[0][1]

@@ -126,8 +126,8 @@ BOTH = ("abaqus", "ansys")
 
 
 def run(binary, wd, target, text):
-    out = os.path.join(wd, "o" + EXT[target])
-    for f in (out, os.path.join(wd, "o.json")):
+    out, second = os.path.join(wd, "o" + EXT[target]), os.path.join(wd, "o_loads.inp")
+    for f in (out, second, os.path.join(wd, "o.json")):
         if os.path.exists(f):
             os.remove(f)
     with open(os.path.join(wd, "d.k"), "w", encoding="utf-8") as f:
@@ -137,15 +137,26 @@ def run(binary, wd, target, text):
     p = subprocess.run([binary, "export_solver", "o.yaml"], cwd=wd, capture_output=True, timeout=600)
     rep = json.load(open(os.path.join(wd, "o.json"), encoding="utf-8"))
     text = open(out, encoding="ascii").read() if os.path.exists(out) else ""
+    if target == "ansys":                                 # 둘째 파일은 하중이 있을 때만 — 보고의 loads_file 이 그렇다고 말한다
+        text = (text, open(second, encoding="ascii").read() if os.path.exists(second) else "")
+        assert rep["loads_file"] == ("o_loads.inp" if text[1] else None), rep["loads_file"]
+    else:
+        assert not os.path.exists(second) and rep["loads_file"] is None
     return p.returncode, text, rep
 
 
 def read(binary, wd, target, text):
     rc, out, rep = run(binary, wd, target, text)
-    assert out, (rc, rep.get("error"))
+    assert out and out[0], (rc, rep.get("error"))
     s = rep["summary"]
     assert s["blocks"] == len(rep["cards"]) == sum(s[k] for k in ("exact", "approx", "dropped", "ignored")) and all(c["why"] for c in rep["cards"] if c["class"] in ("approx", "dropped")), s
-    return (Abq if target == "abaqus" else Ans)(out), rep
+    if target == "abaqus":
+        return Abq(out), rep
+    o = Ans(*out)
+    if out[1]:                                            # Mechanical 의 명령 개체에서 읽어도(이미 /SOLU 안) 하중이 같다 — 해석 설정은 Mechanical 의 것이라 건드리지 않는다
+        q = Ans(*out, mechanical=True)
+        assert q.sol is None and q.meaning() == o.meaning(), (q.sol, q.meaning(), o.meaning())
+    return o, rep
 
 
 def card(rep, kw, nth=0):
@@ -338,43 +349,73 @@ class Abq(Out):
                 assert all(not x or x in self.surf for q in r for x in q[:1 if kw[0] == "S" else 2]), r
 
 
+# 요소 면 — ANSYS Element Reference(SOLID185 · 186 · 187 의 면 번호, 절점 차례 0 부터). 뒤는 중간 절점이 놓이는 변
+BRICK = [(1, 0, 3, 2), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]
+TETRA = [(1, 0, 2), (0, 1, 3), (1, 2, 3), (2, 0, 3)]
+EDGE186 = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+EDGE187 = [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)]
+SOLIDS = {185: (BRICK, []), 190: (BRICK, []), 186: (BRICK, EDGE186), 187: (TETRA, EDGE187), 285: (TETRA, [])}
+# .cdb 에 적어도 되는 줄 — CDWRITE 의 꼴이고 External Model 이 요소 · 절점을 덩이로만 읽는다(하중이 없는 덱은 꼬리에 해석 설정이 붙는다)
+CDB = {"/PREP7", "/NOPR", "/GOPR", "FINISH", "ET", "KEYOP", "RLBLOCK", "NBLOCK", "N", "EBLOCK", "CMBLOCK", "MPTEMP", "MPDATA", "TB", "TBDATA", "TBPT", "SECTYPE", "SECDATA", "SECOFFSET", "SECCONTROL", "D", "CE"}
+SOLU = {"ANTYPE", "NLGEOM", "TRNOPT", "TIMINT", "TINTP", "KBC", "TIME", "AUTOTS", "DELTIM", "OUTRES", "MODOPT", "MXPAND"}
+
+
 class Ans(Out):
+    """.cdb 와 하중 파일을 차례로 읽는다 — 하중 파일은 그 자리(*GET,ACTIVE,0,ROUT)에 따라 *IF 를 가른다. mechanical 이면 /SOLU 안에서 읽는다"""
     LAB = {"UX": 1, "UY": 2, "UZ": 3, "ROTX": 4, "ROTY": 5, "ROTZ": 6}
     RATE = {"VEL": ("V", 0), "ACC": ("A", 0), "U": ("D", 0), "OMG": ("V", 3), "DMG": ("A", 3), "ROT": ("D", 3)}
 
-    def __init__(self, text):
+    def __init__(self, text, loads="", mechanical=False):
         super().__init__()
-        L, i = text.split("\n"), 0
         self.et, self.key, self.real, self.mu, self.dim, self.tab, self.sol, self.comp = {}, {}, {}, {}, {}, {}, None, {}
-        use = {"TYPE": 0, "REAL": 0, "MAT": 0}
-        shape = None
-        self.face = {}                                                    # 요소 → (번호, 종류, 실상수, 재질, 절점, TSHAP)
+        self.face = {}                                                    # 접촉 · 표적 요소 → (종류 번호, 종류, 실상수, 재질, 절점, 꼴)
+        self.pressed = {}
+        self.cdb(text.split("\n"), loads)
+        self.second(loads.split("\n"), mechanical)
+        self.push = [(frozenset(ring), lambda t, z=z, g=g: [g(t) * x for x in z]) for ring, z, g in self.pressed.values()]
+        self.join()
+
+    def cdb(self, L, loads):
+        i, solu = 0, False
         while i < len(L):
             a = L[i].split(",")
             c = a[0]
-            if self.sol is not None and c != "FINISH":
+            assert c in CDB or not c or c[0] == "!" or (not loads and (c == "/SOLU" or (solu and c in SOLU))), L[i]
+            if solu:
                 self.sol[c] = a[1:]
+                solu = c != "FINISH"
             elif c == "/SOLU":
-                self.sol = {}
+                self.sol, solu = {}, True
             elif c == "NBLOCK":
+                assert not self.nodes
                 for s in L[i + 2:i + 2 + int(a[4])]:
+                    assert int(s[:9]) not in self.nodes and int(s[:9]) <= int(a[3]), s
                     self.nodes[int(s[:9])] = tuple(float(s[27 + 21 * q:48 + 21 * q]) for q in range(3))
                 i += 1 + int(a[4])
-            elif c == "N" and a[1] != "UNBL":
-                assert int(a[1]) not in self.nodes, a
-                self.nodes[int(a[1])] = tuple(float(x) for x in a[2:5])
-                self.refs.add(int(a[1]))
+            elif c == "N":
+                assert L[i] == "N,UNBL,LOC,       -1,", L[i]
             elif c == "ET":
                 self.et[int(a[1])] = int(a[2])
-            elif c == "KEYOPT":
+            elif c == "KEYOP":
                 self.key.setdefault(int(a[1]), {})[int(a[2])] = int(a[3])
-            elif c == "R":
-                self.real[int(a[1])] = {k + 1: float(x) for k, x in enumerate(a[2:]) if x}
-            elif c == "RMODIF":
-                self.real[int(a[1])].update({int(a[2]) + k: float(x) for k, x in enumerate(a[3:]) if x})
-            elif c == "MP" and a[1] == "MU":
-                self.mu[int(a[2])] = float(a[3])
+            elif c == "RLBLOCK":
+                assert L[i + 1:i + 3] == ["(2i8,6g16.9)", "(7g16.9)"] and int(a[4]) == 7, L[i:i + 3]
+                i += 2
+                for _ in range(int(a[1])):
+                    i += 1
+                    k, n = int(L[i][:8]), int(L[i][8:16])
+                    v = [float(L[i][q:q + 16]) for q in range(16, len(L[i]), 16)]
+                    assert len(v) <= 6 and k not in self.real and k <= int(a[2]) and n <= int(a[3]), L[i]
+                    while len(v) < n:
+                        i += 1
+                        v += [float(L[i][q:q + 16]) for q in range(0, len(L[i]), 16)]
+                    assert len(v) == n, L[i]
+                    self.real[k] = {q + 1: x for q, x in enumerate(v) if x}
+            elif c == "MPDATA" and a[3] == "MU":
+                assert a[1:3] == ["UNBL", "1"] and a[5] == "1" and L[i - 1] == "MPTEMP,UNBL,1,1,0", L[i]
+                self.mu[int(a[4])] = float(a[6])
             elif c == "EBLOCK":
+                assert not self.elems
                 i += 1
                 for _ in range(int(a[4])):
                     i += 1
@@ -382,15 +423,15 @@ class Ans(Out):
                     if f[8] > 8:                                          # 여덟을 넘는 절점은 다음 줄로 잇는다
                         i += 1
                         f += [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
-                    assert f[10] not in self.elems
-                    self.elems[f[10]] = (self.et[f[1]], f[11:])
-            elif c in use:
-                use[c] = int(a[1])
-            elif c == "TSHAP":
-                shape = a[1]
-            elif c == "EN":
-                assert int(a[1]) not in self.elems and int(a[1]) not in self.face, a
-                self.face[int(a[1])] = (use["TYPE"], self.et[use["TYPE"]], use["REAL"], use["MAT"], [int(x) for x in a[2:]], shape)
+                    assert f[10] not in self.elems and f[10] not in self.face and f[10] <= int(a[3]) and all(n in self.nodes for n in f[11:]), f
+                    kind, shape = self.et[f[1]], {0: None, 6: "TRIA", 7: "QUAD", 19: "PILO"}[f[7]]
+                    assert (shape is not None) == (kind == 170), f
+                    if kind in (170, 174, 175):
+                        self.face[f[10]] = (f[1], kind, f[2], f[0], f[11:], shape)
+                    else:
+                        self.elems[f[10]] = (kind, f[11:])
+                i += 1
+                assert L[i].strip() == "-1", L[i]
             elif c == "CMBLOCK":
                 i += 2
                 it, out = [], set()
@@ -400,62 +441,136 @@ class Ans(Out):
                 i -= 1
                 for k, x in enumerate(it):
                     out |= set(range(it[k - 1], -x + 1)) if x < 0 else {x}
-                assert a[1] not in self.comp and len(a[1]) <= 32, a
-                self.comp[a[1]] = out
+                assert a[1] not in self.comp and len(a[1]) <= 32 and not re.match("ALL|STAT|DEFA", a[1]), a      # 그렇게 시작하는 이름은 Mechanical 이 풀이기로 보내지 않는다
+                self.comp[a[1]] = (a[2], out)
                 (self.nsets if a[2] == "NODE" else self.elsets)[a[1]] = out
-            elif c == "*DIM":
-                assert a[2] == "TABLE" and a[6] == "TIME", a
-                self.dim[a[1]] = int(a[3])
-                self.tab[a[1]] = {}
-            elif c == "*SET":
-                q = re.match(r"\*SET,(\w+)\((\d+),(\d)\),(.*)$", L[i])
-                v = [float(x) for x in q[4].split(",")]
-                assert len(v) <= 10, L[i]
-                for k, x in enumerate(v):
-                    self.tab[q[1]][int(q[2]) + k, int(q[3])] = x
             elif c == "D":
-                self.d(a)
-            elif c == "F":                                    # 같은 절점 · 방향에 다시 주면 뒤의 것만 남는다(CR FCUM — 기본 REPL, 표로 준 것은 ADD 도 듣지 않는다)
-                for n in self.who(a[1]):
-                    self.force[n, {"F": 0, "M": 3}[a[2][0]] + "XYZ".index(a[2][1]) + 1] = [self.f(a[3])]
-            elif c == "IC":
-                for n in self.who(a[1]):
-                    k = (n, {"VEL": 0, "OMG": 3}[a[2][:3]] + "XYZ".index(a[2][3]) + 1)
-                    assert k not in self.v0, a
-                    self.v0[k] = float(a[3])
+                assert len(a) == 5 and a[3:] == ["0", "0"], a
+                self.fixed.add((int(a[1]), self.LAB[a[2]]))
             elif c == "CE":
-                assert a[1] in ("NEXT", "HIGH") and a[2] == "0" and len(a) <= 12, a
-                if a[1] == "NEXT":
+                assert a[1] == "UNBL", a
+                if a[2] == "DEFI":
+                    assert int(a[4]) == len(self.eq) + 1 and a[5] == "0", a
                     self.eq.append({})
-                for q in range(3, len(a), 3):
-                    self.eq[-1][int(a[q]), self.LAB[a[q + 1]]] = float(a[q + 2])
-            elif c == "SFE":
-                assert a[2] == "1" and a[3] == "PRES" and a[4] == "1", a
-                for e in self.comp[a[1]]:
-                    t, kind, _r, _m, ring, _s = self.face[e]
-                    assert kind == 154 and self.key[t] == {4: 1} and len(ring) == 4, self.face[e]
-                    z = self.normal(ring if ring[2] != ring[3] else ring[:3])
-                    self.push.append((frozenset(ring), lambda t, z=z, g=self.f(a[5]): [-g(t) * x for x in z]))      # 면 1 의 양의 압력은 −z(ER SURF154)
-            elif c in ("ACEL", "CMACEL"):
-                who, v = (set(self.elems), a[1:4]) if c == "ACEL" else (self.comp[a[1]], a[2:5])
-                self.body.append((who, lambda t, g=[self.f(x) if x != "0" else (lambda t: 0) for x in v]: [-h(t) for h in g]))         # 기준틀의 가속 — 물체는 반대쪽으로 끌린다(CR ACEL)
+                    terms = int(a[3])
+                else:
+                    assert a[2] == "NODE" and len(a) in (6, 9), a
+                    for q in range(3, len(a), 3):
+                        self.eq[-1][int(a[q]), self.LAB[a[q + 1]]] = float(a[q + 2])
+                    if not L[i + 1].startswith("CE,UNBL,NODE"):
+                        assert len(self.eq[-1]) == terms, (a, terms)
             i += 1
-        self.join()
+
+    def second(self, L, mechanical):
+        rout, on, chosen = (21 if mechanical else 0), True, None               # 0 처음 · 21 SOLUTION(CR *GET)
+        for l in L:
+            a = l.split(",")
+            c = a[0]
+            if c == "*ENDIF":
+                on = True
+            elif not on or not c or c[0] == "!":
+                continue
+            elif c == "*GET":
+                assert a[2:] == ["ACTIVE", "0", "ROUT"], l
+                flag = a[1]
+            elif c == "*IF":
+                assert a[1:3] == [flag, "NE"] and a[4:] == ["THEN"], l
+                on = (21 if mechanical else 0) != int(a[3])                     # 표지는 파일 머리에서 한 번 읽은 자리다
+            elif c == "/SOLU":
+                assert rout == 0, l
+                rout, self.sol = 21, {}
+            elif c == "FINISH":
+                assert rout == 21 and not mechanical, l
+                rout = 0
+            elif c in SOLU:
+                assert rout == 21 and not mechanical, l                        # Mechanical 이 정한 해석 설정을 갈음하지 않는다
+                self.sol[c] = a[1:]
+            else:
+                assert rout == 21, l
+                chosen = self.load(l, a, c, chosen)
+        assert on and chosen is None and rout == (21 if mechanical else 0), (on, chosen, rout)
+
+    def load(self, l, a, c, chosen):
+        if c == "*DIM":
+            assert a[2] == "TABLE" and a[6] == "TIME" and a[1] not in self.dim, a
+            self.dim[a[1]] = int(a[3])
+            self.tab[a[1]] = {}
+        elif c == "*SET":
+            q = re.match(r"\*SET,(\w+)\((\d+),(\d)\),(.*)$", l)
+            v = [float(x) for x in q[4].split(",")]
+            assert len(v) <= 10, l
+            for k, x in enumerate(v):
+                self.tab[q[1]][int(q[2]) + k, int(q[3])] = x
+        elif c == "D":
+            self.d(a)
+        elif c == "F":                                        # 같은 절점 · 방향에 다시 주면 뒤의 것만 남는다(CR FCUM — 기본 REPL, 표로 준 것은 ADD 도 듣지 않는다)
+            for n in self.who(a[1]):
+                self.force[n, {"F": 0, "M": 3}[a[2][0]] + "XYZ".index(a[2][1]) + 1] = [self.f(a[3])]
+        elif c == "IC":
+            for n in self.who(a[1]):
+                k = (n, {"VEL": 0, "OMG": 3}[a[2][:3]] + "XYZ".index(a[2][3]) + 1)
+                assert k not in self.v0, a
+                self.v0[k] = float(a[3])
+        elif c == "CMSEL":
+            assert a[1] == "S" and chosen is None, l
+            return self.who(a[2], "ELEM")
+        elif c == "ESEL":
+            assert a[1:] == ["ALL"], l
+            return None
+        elif c == "SF":
+            assert a[2] == "PRES" and chosen, l
+            self.sf(chosen, self.who(a[1]), self.f(a[3]))
+        elif c == "SFE":
+            assert a[2] in ("1", "2") and a[3:5] == ["PRES", "1"] and chosen is None, l
+            for e in self.who(a[1], "ELEM"):
+                kind, ring = self.elems[e]
+                assert kind in (181, 281) and (e, a[2]) not in self.pressed, (e, kind)
+                ring = [n for k, n in enumerate(ring[:4]) if n not in ring[:k]]
+                self.pressed[e, a[2]] = (ring, [x if a[2] == "1" else -x for x in self.normal(ring)], self.f(a[5]))      # 면 1 의 양의 압력은 +N, 면 2 는 -N 으로(ER SHELL181)
+        else:
+            assert c in ("ACEL", "CMACEL"), l
+            who, v = (set(self.elems), a[1:4]) if c == "ACEL" else (self.who(a[1], "ELEM"), a[2:5])
+            self.body.append((who, lambda t, g=[self.f(x) if x != "0" else (lambda t: 0) for x in v]: [-h(t) for h in g]))         # 기준틀의 가속 — 물체는 반대쪽으로 끌린다(CR ACEL)
+        return chosen
+
+    def sf(self, elems, nodes, g):
+        """SF 의 규칙(CR) — 고른 요소의 면 가운데 절점(중간 절점까지)이 모두 든 것에 걸린다. 고른 두 요소가 나눠 가진 면은 자유면이 아니다"""
+        seen, hit = {}, {}
+        for e in elems:
+            kind, ns = self.elems[e]
+            faces, edges = SOLIDS[kind]
+            for k, f in enumerate(faces):
+                ring = [ns[q] for q in f if q == f[0] or ns[q] != ns[f[f.index(q) - 1]]]
+                ring = [n for q, n in enumerate(ring) if n not in ring[:q]]
+                mids = [ns[len({q for r in faces for q in r}) + m] for m, (x, y) in enumerate(edges) if x in f and y in f]
+                if len(ring) > 2:
+                    seen.setdefault(frozenset(ring), []).append(e)
+                    if set(ring) | set(mids) <= nodes:
+                        hit.setdefault(e, []).append(ring)
+        assert set(hit) == set(elems) and all(len(r) == 1 and seen[frozenset(r[0])] == [e] for e, r in hit.items()), "SF 가 꼭 한 면에 걸리지 않는다"
+        for e, (ring,) in hit.items():
+            z, ns = self.normal(ring), self.elems[e][1]
+            corner = [self.nodes[n] for n in set(ns[:8])]
+            inward = dot(z, sub([sum(x) / len(corner) for x in zip(*corner)], [sum(self.nodes[n][q] for n in ring) / len(ring) for q in range(3)]))
+            assert (e, frozenset(ring)) not in self.pressed, "같은 면에 두 번 걸면 뒤의 것만 남는다"
+            self.pressed[e, frozenset(ring)] = (ring, [x if inward > 0 else -x for x in z], g)
+
+    def meaning(self):
+        t = (0, .11, .37, .5, .83, 1., 2.)
+        return ({k: (q[0], at(q[1], t)) for k, q in self.motion.items()}, {k: [at(f, t) for f in q] for k, q in self.force.items()}, sorted((sorted(n), at(f, t)) for n, f in self.push),
+                [(sorted(w), at(f, t)) for w, f in self.body], self.v0, self.fixed, self.eq)
 
     def d(self, a):
         q = re.match(r"(VEL|ACC|U|OMG|DMG|ROT)([XYZ])$", a[2])
-        if a[3].startswith("%"):
-            kind, base = self.RATE[q[1]]
-            for n in self.who(a[1]):
-                k = (n, base + "XYZ".index(q[2]) + 1)
-                assert k not in self.motion and k not in self.fixed and len(a) == 4, a
-                self.motion[k] = (kind, self.f(a[3]))
-            return
-        assert a[3] == "0" and a[4:7] in ([], ["", "", ""]) and len(a) <= 12, a
-        self.fixed |= {(n, self.LAB[x]) for n in self.who(a[1]) for x in [a[2]] + a[7:]}
+        kind, base = self.RATE[q[1]]
+        for n in self.who(a[1]):
+            k = (n, base + "XYZ".index(q[2]) + 1)
+            assert k not in self.motion and k not in self.fixed and len(a) == 4 and a[3][0] == "%", a
+            self.motion[k] = (kind, self.f(a[3]))
 
-    def who(self, x):
-        return {int(x)} if x.isdigit() else self.comp[x]
+    def who(self, x, kind="NODE"):                             # 번호가 아니라 컴포넌트로 건다 — Mechanical 이 번호를 바꿀 수 있다
+        assert self.comp[x][0] == kind, x
+        return self.comp[x][1]
 
     def f(self, x):
         t = self.tab[x.strip("%")]
@@ -468,8 +583,7 @@ class Ans(Out):
         """실상수가 같은 170 · 174 · 175 를 한 짝으로 — 파일럿이면 강체(또는 강체에 단 묶음), KEYOPT(2)=2 면 묶음, 아니면 접촉"""
         by = {}
         for e, (t, kind, r, m, ns, s) in self.face.items():
-            if kind != 154:
-                by.setdefault(r, {}).setdefault(kind, []).append((t, m, ns, s))
+            by.setdefault(r, {}).setdefault(kind, []).append((t, m, ns, s))
         for r, g in sorted(by.items()):
             t170, held = g.pop(170), sum(g.values(), [])
             key, hk = self.key.get(t170[0][0], {}), self.key[held[0][0]]
@@ -478,6 +592,7 @@ class Ans(Out):
                 assert {"PILO": 1, "TRIA": 3, "QUAD": 4}[s] == len(ns), (s, ns)
             if t170[0][3] == "PILO":
                 assert len(t170) == 1 and hk == {2: 2, 4: 0, 12: 5} and key[2] == 1 and set(g) == {175}, (key, hk)
+                self.refs.add(t170[0][2][0])
                 (self.ties if 4 in key else self.rigid).append({"ref": t170[0][2][0], "nodes": nodes, "rotation": 4 not in key, "move": False})
             elif hk.get(2) == 2:
                 assert hk == {2: 2, 4: 0, 9: 1, 12: 5} and set(g) == {175}, hk
@@ -1054,7 +1169,7 @@ def section_j(binary, wd):
     o, rep = read(binary, wd, "ansys", m.text() + MATS + static(2., .25) + eig)
     check("J-8 ansys — 고유치", o.sol["ANTYPE"] == ["MODAL"] and o.sol["MODOPT"] == ["LANB", "7"], o.sol)
     o, rep = read(binary, wd, "ansys", body + endtim(.02))
-    check("J-9 ★ansys — 명시 해석이면 모델만(시간 표는 싣고 해석 설정과 끝 시각은 뺀다)", o.sol is None and card(rep, "*CONTROL_TERMINATION")["class"] == "dropped" and "모델만" in why(rep, "*CONTROL_TERMINATION") and (top[0], 3) in o.force, why(rep, "*CONTROL_TERMINATION"))
+    check("J-9 ★ansys — 명시 해석이면 모델만(시간 표는 싣고 해석 설정과 끝 시각은 뺀다)", o.sol == {} and card(rep, "*CONTROL_TERMINATION")["class"] == "dropped" and "모델만" in why(rep, "*CONTROL_TERMINATION") and (top[0], 3) in o.force, why(rep, "*CONTROL_TERMINATION"))
     o, rep = read(binary, wd, "abaqus", body + endtim(1.) + rows("*CONTROL_IMPLICIT_GENERAL", (-1, .1)))
     check("J-10 ★abaqus — 풀이를 오가는 덱이면 스텝 없이 모델만 · 하중은 못 옮김으로 말한다", not o.steps and not o.force and card(rep, "*LOAD_NODE_POINT")["class"] == "dropped" and "스텝" in why(rep, "*LOAD_NODE_POINT") and o.fixed and card(rep, "*CONTROL_IMPLICIT_GENERAL")["class"] == "dropped", [(c["keyword"], c["class"], c["why"]) for c in rep["cards"]][-6:])
     for t in BOTH:
@@ -1132,7 +1247,7 @@ def section_k(binary, wd):
 
     def snap(target, control, kw, r):
         _rc, text, rep = run(binary, wd, target, fixed + control + more.get(kw, "") + rows(kw, *r))
-        return "\n".join(l for l in text.split("\n") if l[:2] != "**" and l[:1] != "!"), [(c["keyword"], c["class"], c["why"]) for c in rep["cards"]], rep.get("error")
+        return "\n".join(l for l in "".join(text).split("\n") if l[:2] != "**" and l[:1] != "!"), [(c["keyword"], c["class"], c["why"]) for c in rep["cards"]], rep.get("error")
     for kw, (base, allow) in CELLS.items():
         for t in BOTH:
             for control in [ctl[kw]] if kw in ctl else [endtim(1.), static()] if kw.startswith("*CONTACT") else [static() if t == "ansys" and not kw.startswith(("*INITIAL", "*DEFINE_BOX")) else endtim(1.)]:
@@ -1163,6 +1278,85 @@ def section_k(binary, wd):
     print("  (칸 쓸기 %d 번)" % n)
 
 
+def section_l(binary, wd):
+    print("[L ANSYS 의 두 파일 — .cdb 와 하중 파일]")
+    # 닫힌 면 전체의 압력 — 모서리 요소는 걸 면이 둘 셋이라 SF 한 번으로는 걸 수 없다(되읽개가 SF 마다 요소 하나에 면 하나인지 본다)
+    for n in ((3, 2, 2), (1, 1, 1), (3, 1, 2)):
+        m = Mesh()
+        g = m.box(1, (0, 0, 0), n=n)
+        want = {}
+        for axis in range(3):
+            u, v = [q for q in range(3) if q != axis]
+            for side in (0, n[axis]):
+                for a in range(n[u]):
+                    for b in range(n[v]):
+                        key = []
+                        for x, y in ((a, b), (a + 1, b), (a + 1, b + 1), (a, b + 1)):
+                            q = [0, 0, 0]
+                            q[axis], q[u], q[v] = side, x, y
+                            key.append(g[tuple(q)])
+                        want[frozenset(key)] = (key, [(1 if side == 0 else -1) * (k == axis) for k in range(3)])
+        segs = []
+        for key, inward in want.values():                    # 덱의 감김을 바깥 법선에 맞춘다
+            x = [m.n[k] for k in key]
+            segs.append(key if dot(cross(sub(x[2], x[0]), sub(x[3], x[1])), inward) < 0 else key[::-1])
+        body = m.text() + MATS + endtim(1.) + curve(2, [(0, 0), (1, 1)]) + rows("*SET_SEGMENT", (9,), *segs) + rows("*LOAD_SEGMENT_SET", (9, 2, 8.))
+        o, rep = read(binary, wd, "ansys", body)
+        got, rest = total(o, want)
+        check("L-1 ★닫힌 면 전체의 압력(%d×%d×%d) — 면마다 꼭 한 번, 안쪽으로" % n, not rest and len(o.push) == len(want) and all(a and vec(a, [4 * x for x in want[k][1]]) for k, a in got.items()), (rest, got))
+    tet = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % (i + 1, *x) for i, x in enumerate([(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2), (1, 0, 0), (1, 1, 0), (0, 1, 0), (1, 0, 1), (0, 1, 1), (0, 0, 1)])) + \
+        "*ELEMENT_SOLID\n%8d%8d\n" % (1, 1) + "".join("%8d" % x for x in range(1, 11)) + "\n*PART\np1\n" + c10(1, 3, 1) + "\n*SECTION_SOLID\n" + c10(3, 16) + "\n" + MATS
+    o, rep = read(binary, wd, "ansys", tet + endtim(1.) + ONE + rows("*LOAD_SEGMENT", (1, 3., 0., 1, 3, 2)))
+    comp = [q for k, (_t, q) in o.comp.items() if k == "PRESS1_N"]
+    check("L-2 ★10 절점 사면체 — SF 의 묶음에 중간 절점까지 든다(없으면 면이 걸리지 않는다)", comp == [{1, 2, 3, 5, 6, 7}] and len(o.push) == 1 and vec(o.push[0][1](.5), [0, 0, 3]) and "나뉨이 다르다" in why(rep, "*LOAD_SEGMENT"), (comp, [f(.5) for _r, f in o.push]))
+
+    m, g, bot, top = one()
+    held = nset(1, bot) + rows("*BOUNDARY_SPC_SET", (1, 0, 1, 1, 1))
+    load = nset(2, top) + rows("*LOAD_NODE_SET", (2, 1, 1, 2.))
+    second, first = os.path.join(wd, "o_loads.inp"), os.path.join(wd, "o.cdb")
+
+    def again(cards, strict=False):                          # 앞 산출을 지우지 않고 다시 낸다
+        with open(os.path.join(wd, "d.k"), "w") as f:
+            f.write("*KEYWORD\n" + m.text() + MATS + static() + ONE + held + cards + "*END\n")
+        with open(os.path.join(wd, "o.yaml"), "w") as f:
+            f.write("model: d.k\ntarget: ansys\noutput: o.cdb\nreport: o.json\n" + ("strict: true\n" if strict else ""))
+        p = subprocess.run([binary, "export_solver", "o.yaml"], cwd=wd, capture_output=True, timeout=600)
+        return p.returncode, p.stdout.decode("utf-8", "replace"), json.load(open(os.path.join(wd, "o.json"), encoding="utf-8"))
+    rc, out, rep = again(load)
+    a, b = open(first).read(), open(second).read()
+    check("L-3 ★하중이 있으면 둘이다 — 화면 · 보고 · .cdb 머리가 둘째 파일을 말하고, 해석 설정은 둘째에만 있다", rep["loads_file"] == "o_loads.inp" and "o_loads.inp" in out and "_loads.inp" in a and "/SOLU" not in a and "\nANTYPE,STATIC\n" in b, out)
+    check("L-4 ★하중 파일은 어디에도 절점 · 요소 번호를 쓰지 않고 7 비트 글자뿐이다", not re.search(r"(?m)^(D|F|IC|SF|SFE|CMACEL|CMSEL,S),\d", b) and b.isascii(), b)
+    rc, out, rep = again(load, strict=True)
+    check("L-5 strict 로 멈추면 앞 두 파일을 건드리지 않는다", rc == 1 and (open(first).read(), open(second).read()) == (a, b) and rep["loads_file"] is None, (rc, rep["loads_file"]))
+    rc, out, rep = again("")
+    c = open(first).read()
+    check("L-6 ★하중이 없는 덱을 같은 이름으로 다시 내면 앞 실행의 하중 파일을 지우고 말한다 · 해석 설정은 .cdb 꼬리에", not os.path.exists(second) and "지웠다" in out and rep["loads_file"] is None and "/SOLU\nANTYPE,STATIC\n" in c and c.endswith("OUTRES,ALL,ALL\nFINISH\n"), out)
+    with open(second, "w") as f:
+        f.write("! mine\n")
+    again("")
+    check("L-7 우리가 쓰지 않은 같은 이름의 파일은 남긴다", open(second).read() == "! mine\n")
+    os.replace(os.path.join(wd, "d.k"), second)
+    keep = open(second).read()
+    with open(os.path.join(wd, "o.yaml"), "w") as f:
+        f.write("model: o_loads.inp\ntarget: ansys\noutput: o.cdb\nreport: o.json\n")
+    p = subprocess.run([binary, "export_solver", "o.yaml"], cwd=wd, capture_output=True, timeout=600)
+    check("L-8 ★입력 덱의 이름이 하중 파일의 이름과 같으면 쓰지 않고 멈춘다", p.returncode == 1 and open(second).read() == keep, p.returncode)
+    os.remove(second)
+    # 번호 칸이 꽉 찬 덱 — 파일럿 절점 · 표적 요소는 아래의 빈 번호를 받는다
+    top_ = 999999999
+    m, g, bot, top = one()
+    text = m.text(rigid=(1,)).replace("*NODE\n", "*NODE\n%d,5.,5.,5.\n" % top_)
+    o, rep = read(binary, wd, "ansys", text + MATS + mat_rigid() + endtim(1.))
+    check("L-9 ★절점 번호가 상한에 닿은 덱 — 파일럿은 빈 번호를 받고 칸이 붙지 않는다", o.rigid and o.rigid[0]["ref"] not in o.rigid[0]["nodes"] and o.rigid[0]["ref"] < top_ and top_ in o.nodes, o.rigid)
+    # Mechanical 로 오지 않는 것 — 보고가 센다
+    m = Mesh()
+    a_, b_, p_ = m.box(1, (0, 0, 0)), m.box(2, (0, 0, 1.02)), m.plate(3, (0, 0, 2.2))
+    cards = m.text() + MATS + static() + rows("*CONTACT_TIED_SURFACE_TO_SURFACE", (1, 2, 3, 3), (), ()) + rows("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", (2, 3, 3, 3), (.3, .2, 5.), ())
+    o, rep = read(binary, wd, "ansys", cards)
+    miss = {q["what"]: q["count"] for q in rep["target_detail"]["mechanical"]["not_imported"]}
+    check("L-10 ★보고가 Mechanical 로 오지 않는 것을 센다(마찰 감쇠 · 묶음의 찾는 거리 · 셸 두께)", miss == {"friction_decay": 1, "tie_search_distance": 1, "contact_shell_thickness": 1} | ({"tie_translation_only": 1} if not o.ties[0]["rotation"] else {}) and rep["target_detail"]["mechanical"]["checked"] is False, miss)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1170,7 +1364,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l):
             try:
                 f(binary, wd)
             except Exception as e:

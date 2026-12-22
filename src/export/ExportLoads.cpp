@@ -777,7 +777,7 @@ struct Planner {
                 const FaceHit& h = hits[i][g];
                 if (h.elem < 0) { ++missing; continue; }
                 const Elem& e = m.elems[static_cast<size_t>(h.elem)];
-                if (t.ansys && e.n > shapeCorners(e.shape)) d.near(p.block, "중간 절점이 있는 면의 압력을 코너 절점으로만 걸었다 — 합력은 같고 나뉨이 다르다");
+                if (t.ansys && e.n > shapeCorners(e.shape)) d.near(p.block, "중간 절점이 있는 면의 압력을 중간 절점까지 나눠 걸었다 — 덱의 세그먼트는 코너 절점뿐이다. 합력은 같고 나뉨이 다르다");
                 out.faces.push_back({{static_cast<uint32_t>(h.elem), h.face}, h.reversed, p.segs[g]});
             }
             if (missing) d.lost(p.block, "옮긴 요소의 면이 아닌 세그먼트의 압력은 뺐다", missing);
