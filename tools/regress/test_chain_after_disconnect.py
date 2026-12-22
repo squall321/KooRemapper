@@ -101,7 +101,7 @@ def ops(P):
     for n, v in (("hex20", ""), ("tet10", ""), ("quad8", ""), ("refine", "    ratio: 2\n"), ("split", "    divisions: 2\n    direction: z\n"),
                  ("fillet", "    radius: 0.2\n    pid_refs: warn\n")):
         o[n] = "  - type: %s\n" % n + t + v
-    for e in ("1", "2", "13", "17", "23"):
+    for e in ("1", "2", "13", "16", "17", "23"):
         o["elform" + e] = "  - type: elform\n" + t + "    target_elform: %s\n" % e
     o["indent"] = T.B("indent", P).replace("direction: -z", "direction: +z")
     o["offset"] = T.A["offS10"].replace("source_pid: 1", "source_pid: %d" % P)
@@ -141,7 +141,8 @@ SAME = [("hex", BOTH, n, 2) for n in ("split", "bendS", "warpage", "formstrain",
                                       "cnrb2solid", "elform2", "loadSet", "boundarySet")]
 SAME += [("hex", BOTH, n, 1) for n in ("squeeze", "bend", "indent", "refine", "hex20", "elform23", "offset", "extract_surface", "boundary", "load", "rbe")]
 SAME += [("hex", ("mefem",), n, 1) for n in ("hfdamp", "strip")] + [("hex", ("czm",), n, 1) for n in ("disc_full", "restack")]
-SAME += [("tet", BOTH, "split", 2), ("tet10", BOTH, "elform17", 2), ("hex20", BOTH, "elform23", 2), ("hex", BOTH, "restack", 4)]
+SAME += [("tet", BOTH, "split", 2), ("tet10", BOTH, "elform17", 2), ("hex20", BOTH, "elform23", 2), ("hex", BOTH, "restack", 4),
+         ("shell", BOTH, "elform16", 2), ("hex", BOTH, "tet10", 2), ("tet", BOTH, "hex20", 3), ("shell", BOTH, "hex20", 2)]
 
 
 def parse(text):
