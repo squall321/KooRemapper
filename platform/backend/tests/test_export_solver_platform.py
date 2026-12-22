@@ -59,9 +59,10 @@ async def _export(c, u, sid, **body):
 
 
 def test_names_match_what_the_binary_would_pick():
-    assert export_solver.output_names("a.k", "abaqus") == ("a_abaqus.inp", "a_abaqus_export.json")
-    assert export_solver.output_names("sub/b.v2.key", "gmsh") == ("sub/b.v2_gmsh.msh", "sub/b.v2_gmsh_export.json")
-    assert export_solver.output_names("x.y/deck", "openradioss") == ("x.y/deck_openradioss.k", "x.y/deck_openradioss_export.json")
+    assert export_solver.output_names("a.k", "abaqus") == ("a_abaqus.inp", "a_abaqus_export.json", None)
+    assert export_solver.output_names("sub/b.v2.key", "gmsh") == ("sub/b.v2_gmsh.msh", "sub/b.v2_gmsh_export.json", None)
+    assert export_solver.output_names("x.y/deck", "openradioss") == ("x.y/deck_openradioss.k", "x.y/deck_openradioss_export.json", None)
+    assert export_solver.output_names("sub/a.k", "ansys") == ("sub/a_ansys.cdb", "sub/a_ansys_export.json", "sub/a_ansys_loads.inp")
 
 
 @needs_bin
@@ -76,7 +77,8 @@ async def test_partial_export_succeeds_with_the_counts_as_a_warning(db):
                 assert r.status_code == 201, r.text
                 job = r.json()["data"]
                 assert (job["operation"], job["status"]) == ("export_solver", "queued")
-                assert job["export"] == {"file": f"a_{target}.{ext}", "report": f"a_{target}_export.json", "outputs": f"/api/v1/jobs/{job['id']}/outputs"}
+                assert job["export"] == {"file": f"a_{target}.{ext}", "report": f"a_{target}_export.json",
+                                         "loads_file": "a_ansys_loads.inp" if target == "ansys" else None, "outputs": f"/api/v1/jobs/{job['id']}/outputs"}
                 await runner_loop._execute(job["id"])
                 done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
                 mesh_only = target == "gmsh"                         # 메시만 담는 형식 — 재질 · 해석 설정은 「뜻 없음」 이고 0 으로 끝난다(사용자 결정 12-22)
@@ -118,6 +120,40 @@ async def test_strict_writes_no_file_and_a_clean_deck_has_no_warning(db):
             done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
             assert (done["status"], done["exit_code"], done["warnings"]) == ("succeeded", 0, None), done
             assert (await _export(c, u, sid, model="mesh.k", target="gmsh")).status_code == 201        # 앞 내보내기의 산출은 덮어도 된다
+    finally:
+        await drop(u)
+
+
+@needs_bin
+@_aio
+async def test_ansys_loads_file_is_an_output_and_its_row_goes_with_it(db):
+    """시간 하중이 있는 덱의 ANSYS 산출은 셋이고, 하중을 뺀 덱을 다시 내면 앞 실행의 하중 파일이 디스크에서도 목록에서도 사라진다."""
+    u = await make_user(db)
+    loaded = _deck().replace(b"*END", b"\n".join([b"*INITIAL_VELOCITY_NODE", f10(1, 0, 0, -1.0).encode(), b"*END"]))
+    try:
+        async with client() as c:
+            sid = await _session(c, u, {"a.k": loaded})
+            root = storage.session_abs_dir(u.id, sid)
+
+            async def names():
+                job = (await _export(c, u, sid, model="a.k", target="ansys")).json()["data"]
+                await runner_loop._execute(job["id"])
+                assert (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]["status"] == "succeeded"
+                outs = {f["filename"]: f["id"] for f in (await c.get(job["export"]["outputs"], headers=auth(u))).json()["data"]}
+                return job["export"], outs
+            export, outs = await names()
+            assert {export["file"], export["report"], export["loads_file"]} <= set(outs), outs
+            got = await c.get(f"/api/v1/sessions/{sid}/files/{outs[export['loads_file']]}/download", headers=auth(u))
+            assert got.status_code == 200 and "IC," in got.text
+            rep = await c.get(f"/api/v1/sessions/{sid}/files/{outs[export['report']]}/download", headers=auth(u))
+            assert rep.json()["loads_file"] == export["loads_file"]
+            (root / "a.k").write_bytes(_deck(material=False))                                        # 하중을 뺀 덱
+            export, outs = await names()
+            assert export["loads_file"] not in outs and {export["file"], export["report"]} <= set(outs), outs
+            assert not (root / export["loads_file"]).exists()
+            files = (await c.get(f"/api/v1/sessions/{sid}/files", headers=auth(u))).json()["data"]
+            files = files["items"] if isinstance(files, dict) else files
+            assert {f["filename"] for f in files} == {"a.k", export["file"], export["report"]} | {f["filename"] for f in files if f["kind"] == "generated"}, files
     finally:
         await drop(u)
 
@@ -182,10 +218,11 @@ async def test_refusals_before_the_queue(db, monkeypatch, tmp_path):
     u, other = await make_user(db), await make_user(db)
     try:
         async with client() as c:
-            sid = await _session(c, u, {"a.k": _deck(), "inc.k": _deck().replace(b"*END", b"*INCLUDE\nnope.k\n*END"), "a_gmsh.msh": b"x", "sub_openradioss.k": _deck()})
+            sid = await _session(c, u, {"a.k": _deck(), "inc.k": _deck().replace(b"*END", b"*INCLUDE\nnope.k\n*END"), "a_gmsh.msh": b"x", "sub_openradioss.k": _deck(), "b.k": _deck(), "b_ansys_loads.inp": b"x"})
             for body, code in (({"model": "a.k", "target": "nastran"}, 422), ({"model": "a.k"}, 422), ({"model": "", "target": "gmsh"}, 422),
                                ({"model": "zz.k", "target": "ansys"}, 422), ({"model": "inc.k", "target": "ansys"}, 422),
-                               ({"model": "a.k", "target": "gmsh"}, 409), ({"model": "sub.k", "target": "openradioss"}, 409)):
+                               ({"model": "a.k", "target": "gmsh"}, 409), ({"model": "sub.k", "target": "openradioss"}, 409),
+                               ({"model": "b.k", "target": "ansys"}, 409)):
                 r = await _export(c, u, sid, **body)
                 assert r.status_code == code, (body, r.text)
             assert (await _export(c, other, sid, model="a.k", target="ansys")).status_code == 404

@@ -97,20 +97,22 @@ async def submit_export(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """덱을 다른 솔버의 파일로 내보내는 잡(export_solver)을 건다 — 산출은 변환 파일과 보고(카드마다 그대로 · 근사 · 못 옮김 · 뜻 없음) 둘.
+    """덱을 다른 솔버의 파일로 내보내는 잡(export_solver)을 건다 — 산출은 변환 파일과 보고(카드마다 그대로 · 근사 · 못 옮김 · 뜻 없음).
+    target 이 ansys 이고 덱에 시간 하중 · 초기 속도 · 해석 설정이 있으면 하중 파일 `<덱>_ansys_loads.inp` 가 하나 더 선다(.cdb 다음에 읽는다).
 
-    잡 검사는 `POST /sessions/{id}/jobs` 와 같다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 두 파일의 이름), outputs(끝난 뒤
-    두 파일의 번호를 주는 길)}. 근사 · 못 옮김이 있으면 종료 코드 3 이고 잡은 성공이며 수가 warnings 에 있다. strict 를 켜면 그때 파일을 쓰지 않고 잡이
-    실패한다(보고는 남는다)."""
+    잡 검사는 `POST /sessions/{id}/jobs` 와 같다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 파일의 이름), loads_file(ansys 의
+    하중 파일 이름 — 하중이 없는 덱이면 산출에 없다 · 다른 대상은 null), outputs(끝난 뒤 산출의 번호를 주는 길)}. 근사 · 못 옮김이 있으면 종료 코드 3 이고
+    잡은 성공이며 수가 warnings 에 있다. strict 를 켜면 그때 파일을 쓰지 않고 잡이 실패한다(보고는 남는다)."""
     await _require_session(db, user, session_id)
     names = export_solver.output_names(body.model, body.target)
     taken = (await db.execute(select(SessionFile.filename).where(
-        SessionFile.session_id == session_id, SessionFile.kind == "input", SessionFile.filename.in_(names)))).scalars().all()
+        SessionFile.session_id == session_id, SessionFile.kind == "input", SessionFile.filename.in_([n for n in names if n])))).scalars().all()
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, f"내보낸 파일이 덮을 입력 파일이 세션에 있습니다: {', '.join(taken)} — 이름을 바꾸거나 지우십시오.")
     args = {"model": body.model, "target": body.target, "strict": body.strict, "output": names[0], "report": names[1]}
     job = await _submit(request, session_id, JobCreate(operation=export_solver.OPERATION, args=args), user, db)
-    return ok({**JobRead.model_validate(job).model_dump(), "export": {"file": names[0], "report": names[1], "outputs": f"/api/v1/jobs/{job.id}/outputs"}},
+    export = {"file": names[0], "report": names[1], "loads_file": names[2], "outputs": f"/api/v1/jobs/{job.id}/outputs"}
+    return ok({**JobRead.model_validate(job).model_dump(), "export": export},
               message="내보내기 작업이 큐에 등록되었습니다.", status_code=201)
 
 

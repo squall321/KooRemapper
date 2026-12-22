@@ -27,7 +27,7 @@
         "run_operation",
         "export_solver"
       ],
-      "note": "큰 덱은 upload_kfile 대신 upload_local_path(같은 머신). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — run_operation 전에 session_includes. export_solver 는 다른 솔버로 가져갈 때만 — 잡이 성공이어도 warnings 의 「근사 N · 못 옮김 N」 과 보고를 보십시오."
+      "note": "큰 덱은 upload_kfile 대신 upload_local_path(같은 머신). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — run_operation 전에 session_includes. export_solver 는 다른 솔버로 가져갈 때만 — 잡이 성공이어도 warnings 의 「근사 N · 못 옮김 N」 과 보고를 보십시오. ansys 는 하중 파일(<덱>_ansys_loads.inp)이 하나 더 나올 수 있으니 .cdb 와 함께 건네십시오."
     },
     {
       "key": "report_review",

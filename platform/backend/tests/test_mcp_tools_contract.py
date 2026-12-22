@@ -876,5 +876,5 @@ def test_export_solver_sends_the_target_and_returns_the_way_to_the_files():
     path = "/api/v1/sessions/S1/export_solver"
     assert got["sent"] == [["POST", path, {"model": "a.k", "target": "ansys", "strict": True}],
                            ["POST", path, {"model": "a.k", "target": "gmsh", "strict": False}]]
-    assert '"report": "a_ansys_export.json"' in got["ansys"] and "/api/v1/jobs/J1/outputs" in got["ansys"]
+    assert '"report": "a_ansys_export.json"' in got["ansys"] and '"loads_file": "a_ansys_loads.inp"' in got["ansys"] and "/api/v1/jobs/J1/outputs" in got["ansys"]
     assert "nastran" in got["unknown"] and "abaqus" in got["unknown"]

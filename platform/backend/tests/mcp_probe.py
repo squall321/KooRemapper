@@ -384,7 +384,7 @@ def export() -> dict:
     def handler(req):
         sent.append([req.method, req.url.path, json.loads(req.content)])
         return httpx.Response(201, json={"success": True, "message": "", "data": {
-            "id": "J1", "status": "queued", "warnings": None, "export": {"file": "a_ansys.cdb", "report": "a_ansys_export.json", "outputs": "/api/v1/jobs/J1/outputs"}}})
+            "id": "J1", "status": "queued", "warnings": None, "export": {"file": "a_ansys.cdb", "report": "a_ansys_export.json", "loads_file": "a_ansys_loads.inp", "outputs": "/api/v1/jobs/J1/outputs"}}})
     server._forward_headers = lambda ctx: {}                 # 요청 밖이라 옮길 머리가 없다
     server._client = lambda: httpx.AsyncClient(base_url="http://fake/api/v1", transport=httpx.MockTransport(handler))
 

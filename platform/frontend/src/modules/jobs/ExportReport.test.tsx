@@ -43,6 +43,22 @@ describe('내보내기 보고', () => {
     expect(screen.getByText(/못 옮김 2 · 근사 1 · 그대로 1 · 뜻 없음 1/)).toBeTruthy()
   })
 
+  it('ANSYS 의 하중 파일과 Mechanical 로 오지 않는 것을 말한다 — 없으면 줄도 없다', async () => {
+    outputs.mockResolvedValue(files('a_ansys.cdb', 'a_ansys_export.json', 'a_ansys_loads.inp'))
+    get.mockResolvedValue({ data: { ...REPORT, loads_file: 'a_ansys_loads.inp', target_detail: { mechanical: { checked: false, not_imported: [{ what: 'cohesive_elements', count: 4, why: '받는 요소 목록에 없다' }] } } } })
+    show(JOB)
+    fireEvent.click(screen.getByRole('button', { name: '내보내기 보고 보기' }))
+    expect((await screen.findByText('a_ansys_loads.inp')).parentElement!.textContent).toContain('명령(Commands) 개체')
+    expect(screen.getByText('ANSYS Mechanical 로는 오지 않는 것 1가지')).toBeTruthy()
+    expect(screen.getByText('cohesive_elements').parentElement!.textContent).toBe('cohesive_elements 4 — 받는 요소 목록에 없다')
+    cleanup()
+    get.mockResolvedValue({ data: { ...REPORT, loads_file: null, target_detail: { mechanical: { checked: false, not_imported: [] } } } })
+    show(JOB)
+    fireEvent.click(screen.getByRole('button', { name: '내보내기 보고 보기' }))
+    await screen.findByRole('table', { name: '내보내기 보고 표' })
+    expect(screen.queryByText(/명령\(Commands\)|오지 않는 것/)).toBeNull()
+  })
+
   it('strict 로 실패한 작업 — 이름을 준 보고를 열고 까닭과 「쓰지 않았습니다」 를 보인다', async () => {
     outputs.mockResolvedValue(files('x_export.json', 'rep.json'))
     get.mockResolvedValue({ data: { ...REPORT, output_written: false, error: 'strict 라 쓰지 않았다' } })

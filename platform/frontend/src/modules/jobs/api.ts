@@ -39,6 +39,10 @@ export interface ExportReport {
   error: string | null
   summary: ExportCounts & { blocks: number }
   keywords: (ExportCounts & { keyword: string; why: string[] })[]
+  /** ANSYS 의 하중 파일 이름 — 시간 하중 · 초기 속도 · 해석 설정이 없는 덱과 다른 대상은 null(옛 보고에는 칸이 없다) */
+  loads_file?: string | null
+  /** mechanical — ANSYS Mechanical(External Model)로는 오지 않는 것 */
+  target_detail?: { mechanical?: { not_imported: { what: string; count: number; why: string }[] } } | null
 }
 export async function getExportReport(sessionId: string, fileId: number): Promise<ExportReport> {
   const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'json' })

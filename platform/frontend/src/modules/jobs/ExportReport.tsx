@@ -43,6 +43,19 @@ export function ExportReportView({ job }: { job: Job }) {
             {!r.output_written && ' · 변환 파일은 쓰지 않았습니다'}
           </div>
           {r.error && <div className="text-xs text-danger whitespace-pre-line">{r.error}</div>}
+          {r.output_written && r.loads_file && (
+            <div className="text-xs">
+              <span className="mono break-all">{r.loads_file}</span> — 시간 하중 · 초기 속도 · 해석 설정입니다. MAPDL 에서는 .cdb 다음에 읽고, ANSYS Mechanical 에서는 해석 환경의 명령(Commands) 개체에 넣으십시오.
+            </div>
+          )}
+          {r.output_written && !!r.target_detail?.mechanical?.not_imported.length && (
+            <details className="text-xs">
+              <summary className="cursor-pointer text-warning">ANSYS Mechanical 로는 오지 않는 것 {r.target_detail.mechanical.not_imported.length}가지</summary>
+              <ul className="mt-0.5 space-y-0.5 text-muted">
+                {r.target_detail.mechanical.not_imported.map((x) => <li key={x.what}><span className="mono">{x.what}</span> {x.count} — {x.why}</li>)}
+              </ul>
+            </details>
+          )}
           <div className="max-h-72 overflow-auto rounded border border-border">
             <table className="w-full text-xs" aria-label="내보내기 보고 표">
               <thead className="text-muted">

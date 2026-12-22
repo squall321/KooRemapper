@@ -19,11 +19,12 @@ REPORT_FORMAT = "kooremapper.export_solver"
 EXTENSIONS = {"abaqus": "inp", "ansys": "cdb", "gmsh": "msh", "openradioss": "k"}      # 바이너리의 기본 이름과 같다(src/commands/export_solver.cpp)
 
 
-def output_names(model: str, target: str) -> tuple[str, str]:
-    """(파일, 보고) — 덱 옆에 `<덱>_<대상>.<확장자>` · `<덱>_<대상>_export.json`."""
+def output_names(model: str, target: str) -> tuple[str, str, str | None]:
+    """(파일, 보고, 하중 파일) — 덱 옆에 `<덱>_<대상>.<확장자>` · `<덱>_<대상>_export.json` · ANSYS 만 `<덱>_ansys_loads.inp`(시간 하중 · 초기 속도 ·
+    해석 설정이 있는 덱일 때만 선다)."""
     folder, _, base = model.rpartition("/")
     stem = (folder + "/" if folder else "") + (base.rpartition(".")[0] or base) + f"_{target}"
-    return f"{stem}.{EXTENSIONS[target]}", f"{stem}_export.json"
+    return f"{stem}.{EXTENSIONS[target]}", f"{stem}_export.json", f"{stem}_loads.inp" if target == "ansys" else None
 
 
 def partial_warning(work_dir: Path, written: list[str], args: dict) -> str | None:
