@@ -244,7 +244,7 @@ struct Contacts {
         LoadPlan::Tie out;
         std::vector<Facet> faces;
         std::vector<Plate> plates;
-        std::unordered_set<int> master;
+        std::set<int> master;
         const double sa = three(2), sb = three(3), fa = three(4) == 0 ? 1 : three(4), fb = three(5) == 0 ? 1 : three(5);
         size_t stiff = 0, solids = 0;
         for (Facet q : b.faces) {
@@ -258,7 +258,7 @@ struct Contacts {
             p.diagonal = p.x.size() > 3 ? std::min(norm(u), norm(v)) : std::min({norm(u), norm(v), norm(minus(p.x[1], p.x[0]))});
             p.thick = sb > 0 ? sb : fb * thicknessOf(q.elem, 0.5 * norm(cross(u, v)));
             solids += m.elems[q.elem].family != Family::Shell;
-            master.insert(p.ring.begin(), p.ring.end());
+            nodesOn(q, master);
             plates.push_back(std::move(p));
             faces.push_back(q);
         }

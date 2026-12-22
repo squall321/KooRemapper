@@ -197,7 +197,7 @@ class Out:
 
 # 요소 면 — Abaqus UG 28.1.4 (절점 차례 1 부터)
 FACES = {"S1": (1, 2, 3, 4), "S2": (5, 8, 7, 6), "S3": (1, 5, 6, 2), "S4": (2, 6, 7, 3), "S5": (3, 7, 8, 4), "S6": (4, 8, 5, 1)}
-ELEMENT = {"C3D8": 8, "C3D8R": 8, "C3D8I": 8, "S4R": 4, "S4": 4, "MASS": 1}
+ELEMENT = {"C3D8": 8, "C3D8R": 8, "C3D8I": 8, "C3D10": 10, "C3D10M": 10, "S4R": 4, "S4": 4, "MASS": 1}
 PLAIN = {"HEADING", "MATERIAL", "DENSITY", "ELASTIC", "SOLID SECTION", "SHELL SECTION", "TRANSVERSE SHEAR STIFFNESS", "SECTION CONTROLS", "MASS"}
 
 
@@ -379,6 +379,9 @@ class Ans(Out):
                 for _ in range(int(a[4])):
                     i += 1
                     f = [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
+                    if f[8] > 8:                                          # 여덟을 넘는 절점은 다음 줄로 잇는다
+                        i += 1
+                        f += [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
                     assert f[10] not in self.elems
                     self.elems[f[10]] = (self.et[f[1]], f[11:])
             elif c in use:
@@ -528,6 +531,8 @@ def section_a(binary, wd):
             check("A-3 ★%s — 쓸 수 없는 곡선(%s)이면 그 운동을 못 옮김으로 말한다" % (t, word), not o.motion and card(rep, move.split("\n")[0])["class"] == "dropped" and word in why(rep, move.split("\n")[0]), why(rep, move.split("\n")[0]))
         o, rep = read(binary, wd, t, m.text() + MATS + endtim(1.) + curve(1, [(0, 1), (1, 1)], 2) + nset(2, top) + move)
         check("A-4 %s — 동적 이완에도 쓰는 곡선이면 그 몫을 못 옮김으로 말한다" % t, len(o.motion) == 4 and "이완" in why(rep, "*DEFINE_CURVE") and card(rep, "*DEFINE_CURVE")["class"] == "dropped")
+        o, rep = read(binary, wd, t, m.text() + MATS + endtim(1.) + curve(1, [(-2, 1), (-1, 1)]) + nset(2, top) + move)
+        check("A-7 %s — 시각 0 앞에서 끝나는 곡선은 내내 0 이다" % t, vec(at(o.motion[top[0], 3][1], times), [0] * len(times)), at(o.motion[top[0], 3][1], times))
         # 정적 — 속도 · 가속도는 적분한 변위로
         for vad, want in ((0, lambda t: .5 * (t * t if t <= .5 else .25)), (1, lambda t: .5 * (t ** 3 / 3 if t <= .5 else .125 / 3 + .25 * (t - .5)))):
             o, rep = read(binary, wd, t, m.text() + MATS + static() + curve(1, [(0, 0), (.5, 1)]) + nset(2, top) + rows("*BOUNDARY_PRESCRIBED_MOTION_SET", (2, 3, vad, 1, .5)))
@@ -719,6 +724,8 @@ def section_f(binary, wd):
         o, rep = read(binary, wd, t, m.text(rigid=(1,)) + MATS + mat_rigid() + endtim(1.) + rows("*CONSTRAINED_NODAL_RIGID_BODY", (100, 0, 10)) + nset(10, [a[1, 0, 0], b[0, 0, 0], d[0, 0, 0]]) + rows("*CONSTRAINED_RIGID_BODIES", (1, 2)) +
                       rows("*CONSTRAINED_NODAL_RIGID_BODY", (101, 0, 77)) + rows("*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", (102, 0, 11), (0.,), (0.,), (0.,)) + nset(11, [d[1, 1, 1], d[1, 0, 1]]) + rows("*CONSTRAINED_NODAL_RIGID_BODY", (103, 0, 12, 0, 0, 3)) + nset(12, [d[1, 1, 0], d[1, 0, 0]]))
         kw = "*CONSTRAINED_NODAL_RIGID_BODY"
+        q, rep_ = read(binary, wd, t, base + rows(kw + "_FOO", (100, 0, 10)) + link)
+        check("F-12 %s — 모르는 꼴의 절점 강체는 말하고 옮기지 않는다" % t, len(q.rigid) == 3 and card(rep_, kw + "_FOO")["class"] == "dropped" and "FOO" in why(rep_, kw + "_FOO"), why(rep_, kw + "_FOO"))
         check("F-5 ★%s — 다른 강체에 이미 든 절점은 빼고 말한다 · 강체가 아닌 파트의 합침 · 없는 세트 · 관성 · 풀어 준 자유도" % t, len({n for r in o.rigid for n in r["nodes"]}) == sum(len(r["nodes"]) for r in o.rigid) and "이미 든" in why(rep, kw) and
               "강체(*MAT_RIGID) 파트가 아니다" in why(rep, "*CONSTRAINED_RIGID_BODIES") and "세트 77" in why(rep, kw, 1) and "관성" in why(rep, kw + "_INERTIA") and "DRFLAG" in why(rep, kw, 2) and
               all(card(rep, k, i)["class"] == "dropped" for k, i in ((kw, 0), ("*CONSTRAINED_RIGID_BODIES", 0), (kw, 1), (kw + "_INERTIA", 0), (kw, 2))), [(x["keyword"], x["class"], x["why"]) for x in rep["cards"] if x["keyword"].startswith("*CONSTR")])
@@ -778,6 +785,10 @@ def section_g(binary, wd):
         check("G-5 ★%s — 보간은 독립 절점의 강체 운동을 그대로 읽는다(평행 이동 · 회전 셋)" % t, len(o.eq) == 3 and worst < 1e-9 and vec(mean, [-1, -1, -1]) and all((dep, q + 1) in e for q, e in enumerate(o.eq)), (worst, mean))
         o, rep = read(binary, wd, t, base + rows("*CONSTRAINED_INTERPOLATION", (1, dep, 123), *[(n, 123) for n in ind]) + rows("*BOUNDARY_SPC_NODE", (dep, 0, 0, 0, 1)))
         check("G-7 ★%s — 이미 붙잡힌 자유도의 식은 적지 않고 말한다" % t, sorted(d for e in o.eq for n, d in e if n == dep) == [1, 2] and (dep, 3) in o.fixed and "이미 다른 구속이" in why(rep, "*CONSTRAINED_INTERPOLATION") and card(rep, "*CONSTRAINED_INTERPOLATION")["class"] == "dropped", (o.eq, why(rep, "*CONSTRAINED_INTERPOLATION")))
+        o, rep = read(binary, wd, t, base + rows("*CONSTRAINED_INTERPOLATION", (1, dep, 123), *[(n, 123) for n in ind + [99999]]))
+        check("G-8 %s — 덱에 없는 독립 절점은 빼고 말한다" % t, len(o.eq) == 3 and "덱에 없는 독립 절점" in why(rep, "*CONSTRAINED_INTERPOLATION") and card(rep, "*CONSTRAINED_INTERPOLATION")["class"] == "dropped", why(rep, "*CONSTRAINED_INTERPOLATION"))
+        o, rep = read(binary, wd, t, base + rows("*SET_NODE_INTERSECT", (1,)) + rows("*CONSTRAINED_NODE_SET", (1, 7)))
+        check("G-9 ★%s — 멤버를 풀지 못한 세트를 쓰는 카드는 못 옮김으로 말한다" % t, not o.eq and "멤버를 정하지 못했다" in why(rep, "*CONSTRAINED_NODE_SET") and card(rep, "*CONSTRAINED_NODE_SET")["class"] == "dropped", why(rep, "*CONSTRAINED_NODE_SET"))
         o, rep = read(binary, wd, t, base + rows("*CONSTRAINED_INTERPOLATION", (1, dep, 129), (ind[0], 123)))
         check("G-6 %s — DDOF 129 는 덱 결함이다" % t, not o.eq and "덱 결함" in why(rep, "*CONSTRAINED_INTERPOLATION"))
 
@@ -844,6 +855,20 @@ def section_h(binary, wd):
         tops = rows("*SET_SEGMENT", (11,), low4) + rows("*SET_SEGMENT", (12,), *[q[2][4:8] for q in big])
         o, rep = read(binary, wd, t, body + tops + rows(kw, (11, 12, 0, 0), (), ()))
         check("H-15 ★%s — 세그먼트 세트끼리의 묶음 — 절점 넷이 적힌 면에 묶인다" % t, len(o.ties) == 1 and o.ties[0]["nodes"] == low, o.ties)
+        # 10 절점 사면체 — 면의 중간 절점도 묶는다. 면을 나눠 쓰는 두 사면체는 중간 절점까지 묶을 것이 없다
+        TET, TMID = [(.2, .2, 1.1), (.7, .2, 1.1), (.2, .7, 1.1), (.2, .2, 3.1)], ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3))
+        ten = lambda q, x: x + [q.node(*[(a + b) / 2 for a, b in zip(q.n[x[i]], q.n[x[j]])]) for i, j in TMID]
+        card10 = lambda e, p, x: "*ELEMENT_SOLID\n%8d%8d\n" % (e, p) + "".join("%8d" % n for n in x) + "\n*PART\nt\n" + c10(p, 3, 1) + "\n"
+        q = Mesh()
+        q.box(1, (-1, -1, 0), (3, 3, 1), (3, 3, 1))
+        x = ten(q, [q.node(*y) for y in TET])
+        sec = MATS + "*SECTION_SOLID\n" + c10(3, 16) + "\n"
+        o, rep = read(binary, wd, t, q.text() + card10(50, 2, x) + sec + endtim(1.) + rows(kw, (2, 1, 3, 3), (), ()))
+        check("H-16 ★%s — 10 절점 사면체는 면의 중간 절점까지 여섯을 묶는다" % t, len(o.ties) == 1 and o.ties[0]["nodes"] == set(x[:3] + x[4:7]), o.ties)
+        low1 = q.node(.2, .2, 1.05)
+        y = [x[0], x[2], x[1], low1, x[6], x[5], x[4]] + [q.node(*[(a + b) / 2 for a, b in zip(q.n[k], q.n[low1])]) for k in (x[2], x[1], x[0])]
+        o, rep = read(binary, wd, t, q.text() + card10(50, 2, x) + card10(51, 3, y) + sec + endtim(1.) + rows(kw, (2, 3, 3, 3), (), ()))
+        check("H-17 ★%s — 주 면과 나눠 쓰는 중간 절점은 제 면에 묶지 않는다" % t, not o.ties and "이미 나눠 쓰는" in why(rep, kw), (o.ties, why(rep, kw)))
         s = Mesh()
         s.box(1, (0, 0, 0))
         q = s.plate(2, (.2, .2, 1.02), (.5, .5))
@@ -948,6 +973,16 @@ def section_i(binary, wd):
         check("I-24 ★%s — 상자로 고른 면은 상자 안에 다 든 면만 · 근사로 말한다" % t, ringset(o, o.contacts[0]["a"]) == want[11, 0] and "상자" in why(rep, kw), o.contacts)
         o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (2, 1, 3, 3, -8), fr, ()))
         check("I-25 %s — 접촉 부피로 고른 면은 못 옮김" % t, not o.contacts and "접촉 부피" in why(rep, kw), why(rep, kw))
+        o, rep = read(binary, wd, t, body + sets + imp + rows(one_, (0, 0, 5, 0, 8), fr, ()))
+        if t == "abaqus":
+            check("I-26 ★abaqus — 모든 파트(종류 5)를 상자로 좁힌 면", len(o.contacts) == 1 and ringset(o, o.contacts[0]["a"]) == want[11, 0] and o.contacts[0]["b"] is None, o.contacts)
+            o, rep = read(binary, wd, t, body + endtim(1.) + rows(one_, (0, 0, 5), fr, ()))
+            check("I-27 abaqus — 상자 없는 종류 5 는 모형 전체다", "ALL EXTERIOR" in steps(o, "CONTACT INCLUSIONS")[0][1], o.steps)
+            o, rep = read(binary, wd, t, body + rows("*SET_SEGMENT", (14,), m.shell[0][2]) + endtim(1.) + rows(kw, (14, 1, 0, 3), fr, ()))
+            check("I-28 ★abaqus — 일반 접촉의 셸 세그먼트는 양쪽 면이다(66841)", o.surf[steps(o, "CONTACT INCLUSIONS")[0][2][0][0]] == [(m.shell[0][0], "")], o.surf)
+        for cid, cls in ((-1, "dropped"), (1, "ignored")):
+            o, rep = read(binary, wd, t, body + imp + "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID\n         1x\n" + c10(2, 1, 3, 3) + "\n\n\n" + rows("*CONTACT_ADD_WEAR", (cid, 0), (1.,)))
+            check("I-29 %s — 마모 카드(CID %d)는 %s" % (t, cid, cls), card(rep, "*CONTACT_ADD_WEAR")["class"] == cls and len(o.contacts) == 1, why(rep, "*CONTACT_ADD_WEAR"))
         o, rep = read(binary, wd, t, body + imp + nset(5, b.values()) + rows(kw, (5, 1, 4, 3), fr, ()))
         check("I-18 %s — 면 대 면 접촉의 절점 세트는 쓸 수 없는 꼴이라고 말한다" % t, not o.contacts and "절점 세트를 쓸 수 없는" in why(rep, kw), why(rep, kw))
         o, rep = read(binary, wd, t, m.text(rigid=(2,)) + MATS + mat_rigid() + imp + rows(kw, (2, 1, 3, 3), fr, ()))
