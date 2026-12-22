@@ -560,6 +560,10 @@ def section_h(binary, wd):
     rc, text, rep = run(binary, wd, "abaqus", deck(one, foam(pts=[(-.2, -.1), (.2, .3), (.8, .9)])))
     rows = {p["DIRECTION"]: r for p, r in Inp(text).get(1, "UNIAXIAL TEST DATA")}["COMPRESSION"]
     check("H-9 57 — 0 앞에서 시작하는 곡선은 (0, 0) 으로 적고 그 자리의 응력을 말한다", rows[0] == [0, 0] and len(rows) == 3 and "응력 0.2" in why(rep, FOAM[:-1]), (rows, why(rep, FOAM[:-1])))
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam(("1.0E20",), pts=[(.1, .25), (.8, .9)])))
+    a = Inp(text)
+    rows = {p["DIRECTION"]: r for p, r in a.get(1, "UNIAXIAL TEST DATA")}["COMPRESSION"]
+    check("H-15 57 — 0 뒤에서 시작하는 곡선은 (0, 0) 을 앞에 더한다 · TC 의 기본 1e20 은 인장 한계가 아니다", same([x for r in rows for x in r], [0, 0, .5, .1, 1.8, .8]) and a.get(1, "LOW DENSITY FOAM")[0][0] == {}, rows)
     table = "*DEFINE_TABLE\n" + c10(9) + "\n%20.6g\n%20.6g\n" % (20, 80) + curve(11, c) + curve(12, c)
     rc, text, rep = run(binary, wd, "abaqus", deck(one, SOLID + FOAM + c10(1, 6e-11, .5, 9) + "\n\n" + table))
     check("H-10 57 — 온도마다의 곡선(표)은 옮기지 않는다고 말하고 멈춘다", rc == 1 and "온도" in why(rep, FOAM[:-1]), (rc, why(rep, FOAM[:-1])))
