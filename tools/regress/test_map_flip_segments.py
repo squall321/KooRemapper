@@ -17,6 +17,7 @@
 usage: test_map_flip_segments.py <KooRemapper 바이너리>
 """
 import glob
+import math
 import os
 import shutil
 import sys
@@ -260,6 +261,12 @@ def cards(binary, d):
             rc, out = run(binary, d, "map", *f, "arc.k", "c.k", "o.k")
             r = compare(os.path.join(d, "c.k"), os.path.join(d, "o.k")) if rc == 0 else (0, 0, 0, 0, 0)
             check("C ★%s · %s — 방향 그대로 · 다른 칸 그대로" % (name, label), rc == 0 and r == (n0, 0, 0, want, 0) and n0 > 0, "rc %d %s / %d\n%s" % (rc, r, n0, out[-300:]))
+    for kw, sid, deck in [("*SET_SEGMENT_TITLE", 12, decks[0][1]), ("*SET_SEGMENT_GENERAL", 9, decks[1][1])]:   # 제목 줄의 수 3 은 번호가 아니다 · DSEG 는 면으로 세지 않는다
+        write(os.path.join(d, "c.k"), deck)
+        rc, out = run(binary, d, "map", "--flip-z", "arc.k", "c.k", "o.k")
+        dseg = card(["DSEG"] + sk[0])
+        check("I ★%s — 말하는 세트 번호와 면 수 · DSEG 줄은 그대로" % decks[sid == 9][0], rc == 0 and "%s %d(%d 면)" % (kw, sid, len(sk)) in out and
+              (dseg in deck.split("\n")) == (dseg in open(os.path.join(d, "o.k")).read().split("\n")), out[-400:])
     # 세트로 거는 하중 · 세트의 합은 손대지 않는다(두 번 뒤집지 않는다)
     keep = ["*SET_SEGMENT_ADD", card([20]), card([7, 8, 1, 2]), "*LOAD_SEGMENT_SET", card([20, 1, 1.0, 0.0]), "*LOAD_BLAST_SEGMENT_SET", card([1, 7, 0, 0.0, 1.0]),
             "*LOAD_SEGMENT_SET_NONUNIFORM", card([7, 1, 1.0, 0.0, 1.0]), card([0, 0.0, 0.0, 1.0]), "*CONTACT_SURFACE_TO_SURFACE", card([7, 8, 0, 0]), card([0.1]), card([0])]
@@ -285,6 +292,12 @@ def includes(binary, d):
         if want: ok = rc == 1 and not os.path.exists(os.path.join(d, "o.k")) and "seg.inc" in out and "*SET_SEGMENT 31(%d 면)" % len(sk) in out and "flatten_includes" in out
         else: ok = rc == 0 and compare(os.path.join(d, "i.k"), os.path.join(d, "o.k"))[1:4] == (0, 0, 0)
         check("D ★인클루드에 든 면 묶음 · %s — %s" % (label, "rc 1 · 산출 없음 · 파일과 묶음을 댄다" if want else "그대로 된다"), ok, "rc %d\n%s" % (rc, out[-400:]))
+    for name, main, inc in [("인클루드만 LONG=Y", t, "*KEYWORD LONG=Y\n"), ("주 덱이 LONG=Y 이고 인클루드에 *KEYWORD 가 없음", W.recut(t, 20), "")]:
+        write(os.path.join(d, "seg.inc"), inc + "\n".join(seg_set(sk, 31, w=20)) + "\n")
+        write(os.path.join(d, "w.k"), put(main, ["*INCLUDE", "seg.inc"]))
+        rm(d, "o.k")
+        rc, out = run(binary, d, "map", "--flip-z", "arc.k", "w.k", "o.k")
+        check("D ★인클루드의 칸 폭 — %s · rc 1 · 묶음을 댄다" % name, rc == 1 and not os.path.exists(os.path.join(d, "o.k")) and "*SET_SEGMENT 31(%d 면)" % len(sk) in out, "rc %d\n%s" % (rc, out[-400:]))
     write(os.path.join(d, "seg.inc"), "*KEYWORD\n*SET_SEGMENT\n%s\n%s\n*END\n" % (card([31]), card([900001, 900002, 900003, 900004])))
     rc, out = run(binary, d, "map", "--flip-z", "arc.k", "i.k", "o.k")
     r = compare(os.path.join(d, "i.k"), os.path.join(d, "o.k")) if rc == 0 else None
@@ -304,6 +317,8 @@ def refusals(binary, d):
             ("요소의 몇째 면을 번호로 적은 세트(PSLDF5)", ["*SET_SEGMENT_GENERAL", card([9]), card(["PSLDF5", 1])], "PSLDF5", 0),
             ("요소의 몇째 면(SET_SLDF2)", ["*SET_SEGMENT_GENERAL", card([9]), card(["SET_SLDF2", 1])], "SET_SLDF2", 0),
             ("면의 몇째 변에 거는 하중(EF2)", seg_set(sk) + load("EF2"), "EF2", 0),
+            ("면의 넷째 변(EF4)", seg_set(sk) + load("EF4"), "EF4", 0),
+            ("중간이 빈 줄(N2 가 빔)", ["*SET_SEGMENT", card([7]), card([sk[0][0], ""] + sk[0][2:])], "*SET_SEGMENT", 0),
             ("5 절점 면", ["*LOAD_SEGMENT_NONUNIFORM", card([1, 1.0]), card(sk[0] + [E[1][1][0] if E[1][1][0] not in sk[0] else E[1][1][6]]), card([1.0] * 5)], "5 절점", None),
             ("매개변수로 적은 절점(&n1)", ["*PARAMETER", "I n1      %10d" % sk[0][0], "*SET_SEGMENT", card([7]), card(["&n1"] + sk[0][1:])], "*SET_SEGMENT", 0)]:
         write(os.path.join(d, "e.k"), put(t, extra))
@@ -347,6 +362,30 @@ def others(binary, d):
     a0, a1 = area(P, big), area(P1, S[0][2])
     check("G ★두 요소에 걸친 면 — 그 절점의 솔리드가 모두 비쳤으면 뒤집는다", rc == 0 and max(abs(a - b) for a, b in zip((a0[0], a0[1], -a0[2]), a1)) < 1e-5, "%s %s" % (a0, a1))
     check("G ★솔리드에 붙지 않은 면은 그대로 두고 말한다", S[1][2] == list(lone) and any("9001-9002-9003-9004" in l for l in out.split("\n")), out[-500:])
+    rc, out = run(binary, d, "map", "straight.k", "g.k", "o.k")
+    check("G 비치지 않으면 솔리드에 붙지 않은 면을 말하지 않는다", rc == 0 and "9001-9002" not in out, out[-500:])
+    line = [card([sk[0][0], sk[0][1]]), card([sk[0][0], sk[0][1], sk[0][1], sk[0][1]])]   # 2 차원 덱의 선분 — 면이 아니다
+    write(os.path.join(d, "g.k"), put(t, ["*SET_SEGMENT", card([7])] + line))
+    rc, out = run(binary, d, "map", "--flip-z", "straight.k", "g.k", "o.k")
+    check("G 두 절점 선분은 그대로 둔다", rc == 0 and "\n".join(line) + "\n*END" in open(os.path.join(d, "o.k")).read(), "rc %d\n%s" % (rc, out[-400:]))
+    # 두께가 곡률 반지름보다 큰 기준(R = 1.2 · 두께 4) — 안쪽 층만 뒤집혀 나온다. 면마다 제 솔리드를 따르고, 두 층에 걸친 면은 정하지 못한다
+    F = W.Deck((2.0, 12.0, 4.0), (4, 3, 4))
+    for i, p in F.P.items():
+        a, r = p[0] / 1.2, 1.2 + p[2] - 2.0
+        F.P[i] = [r * math.sin(a), p[1], r * math.cos(a) - 1.2]
+    write(os.path.join(d, "fold.k"), F.text([("*ELEMENT_SOLID", [l for k, c in enumerate(F.cells) for l in W.one(k + 1, c)])]))
+    t4 = W.shape("hex", n=(4, 3, 4))
+    P4, E4 = W.parse_text(t4)
+    at4 = {tuple(round(x, 4) for x in p): i for i, p in P4.items()}
+    wide = [at4[(0.0, 0.0, 4.0)], at4[(10.0, 0.0, 4.0)], at4[(10.0, 8.0, 4.0)], at4[(0.0, 8.0, 4.0)]]
+    s4 = skin(P4, E4)
+    write(os.path.join(d, "g.k"), put(t4, seg_set(s4 + [wide])))
+    for label, f in [("그대로", []), ("--flip-z", ["--flip-z"])]:
+        rc, out = run(binary, d, "map", *f, "fold.k", "g.k", "o.k")
+        r = compare(os.path.join(d, "g.k"), os.path.join(d, "o.k")) if rc == 0 else (0,) * 5
+        check("G ★한 덱에 뒤집힌 솔리드와 그대로인 솔리드 · %s — 면마다 제 솔리드를 따른다" % label, rc == 0 and r[:3] == (len(s4) + 1, 0, 0) and 0 < r[3] < len(s4), "%s\n%s" % (r, out[-300:]))
+        check("G ★둘에 걸친 면 · %s — 정하지 못해 그대로 두고 말한다" % label, rc == 0 and segments(os.path.join(d, "o.k"))[-1][2] == wide and
+              any("%d-%d-%d-%d" % tuple(wide) in l and "면 1 개" in l for l in out.split("\n")), out[-500:])
     # replace — 다른 파트의 면은 그대로(그 파트는 비치지 않는다)
     write(os.path.join(d, "shell.k"), W.shell_arc())
     base = W.shape("hex", (40.0, 12.0, 4.0), (8, 3, 2))

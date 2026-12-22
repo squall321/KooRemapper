@@ -2553,7 +2553,8 @@ SPC 세트에 면 밖의 절점을 넣고(종료 코드 0) 멀쩡한 후보를 �
 (`[WARN] 10 절점 사면체 N 개(첫 EID …)의 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)가 아니다 — …` · 종료 코드 · 산출 ·
 `--strict` 는 그대로 · 셈은 매뉴얼 차례로 합니다). 덱을 둘 읽는 strain · prestress · linkage-fit · rebind_entities_after_remesh 는 덱마다 한 줄입니다.
 말하지 않는 것은 덱을 읽지 않는 명령(generate · battery · foldsurface · refshell · matdb 목록 · version), 기준 덱의 상자 크기만 재는 generate-var,
-10 절점 사면체가 든 덱을 받지 않는 map · unfold(종료 코드 1)입니다. 절점 자리로 가리므로 모서리가 많이 휘어 가리기 어려운 요소는 말하지 않습니다(그런
+10 절점 사면체가 든 덱을 받지 않는 map · unfold(종료 코드 1)입니다. 산출에 싣지 않는 곁 덱(shellmap · stackwrap 의 기준 셸, update 의 dynain 등)은
+보지 않습니다. 절점 자리로 가리므로 모서리가 많이 휘어 가리기 어려운 요소는 말하지 않습니다(그런
 요소가 고르는 op 의 대상이면 `[WARN]` 한 줄로 매뉴얼 차례로 읽었다고 말합니다). 회귀 `test_tet10_node_order.py` · `test_tet10_order_warning.py`(명령 전수).
 
 ### 맨 두께 셸은 hex20 이 올리지 않는다 (2026-12-05 · δ7a N9)

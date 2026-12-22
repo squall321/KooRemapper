@@ -14,7 +14,7 @@
     한 줄([WARN] · 수 · 첫 EID), 매뉴얼 차례면 0 줄, 종료 코드와 생긴 파일 이름은 두 차례가 같다. 말하지 않는 명령은 까닭과 함께 SILENT 에
     적는다 — 새 명령이 표에 없으면 빨갛다
   B 도움말 사례가 덱을 안 읽는 꼴 · 다른 길 — matdb(적용) · matswap 위치 인자 · 접촉 analyze · relax strip
-  C 덱을 글로 고치는 명령 — 요소가 인클루드에 · LONG=Y · I10=Y · 콤마 섹션 · _TITLE 섹션 · ELFORM 17 · 메시를 못 읽는 덱은 말없이 제 일을 한다
+  C 덱을 글로 고치는 명령 — 요소가 · 섹션째 인클루드에 · LONG=Y · I10=Y · 콤마 섹션 · _TITLE 섹션 · ELFORM 17 · 메시를 못 읽는 덱은 말없이 제 일을 한다
 
 usage: test_tet10_order_warning.py <KooRemapper 바이너리>
 """
@@ -158,8 +158,8 @@ def all_ops(binary, root):
 HEX = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
 
 
-def deck(order, w=10, elform=16, section=None, include=None):
-    """육면체 하나(파트 1)와 10 절점 사면체 하나(파트 9991). include 면 사면체의 절점 · 요소는 그 파일에"""
+def deck(order, w=10, elform=16, section=None, include=None, whole=False):
+    """육면체 하나(파트 1)와 10 절점 사면체 하나(파트 9991). include 면 사면체의 절점 · 요소는(whole 이면 그 파트 · 섹션도) 그 파일에"""
     c = lambda *v: "".join(str(x).rjust(w) for x in v)
     key = "*KEYWORD LONG=Y" if w == 20 else "*KEYWORD I10=Y"
     nodes, cards = tet(order, (3.0, 0.0, 0.0), 0.25, elform, w)
@@ -167,8 +167,9 @@ def deck(order, w=10, elform=16, section=None, include=None):
     head = [key, "*PART", "box", c(1, 1, 1), "*SECTION_SOLID", c(1, 1), "*MAT_ELASTIC", c(1, "7.85e-9", "210000.0", "0.3")]
     head += ["*NODE"] + [c(k + 1) + "".join(("%.6f" % x).rjust(max(w, 16)) for x in p) for k, p in enumerate(HEX)] + ["*ELEMENT_SOLID", c(1, 1, *range(1, 9))]
     head += ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", c(0), c(0.1), c(1.0)]
-    mesh = nodes + cards[-3:]
-    text = "\n".join(head + cards[:-3] + (["*INCLUDE", include] if include else mesh) + ["*END", ""])
+    mesh, own = nodes + cards[-3:], cards[:-3]
+    if whole: mesh, own = own + mesh, []
+    text = "\n".join(head + own + (["*INCLUDE", include] if include else mesh) + ["*END", ""])
     return text, "\n".join([key] + mesh + ["*END", ""])
 
 
@@ -183,7 +184,7 @@ TEXT = {   # 덱을 글로 고치는(메시를 들지 않는) 명령 → 설정
     "database": "model: m.k\noutput: o.k\npreset: drop\ndt: 0.0001\n",
     "cleanup-nodes": "model: m.k\noutput: o.k\nmode: safe\n",
     "extract-parts": "model: m.k\noutput: o.k\nparts: [1]\n",
-    "strip": "model: m.k\noutput: o.k\nkeywords: [\"*MAT_ELASTIC\"]\n",
+    "strip": "model: m.k\noutput: o.k\nkeywords: [\"*CONTACT_AUTOMATIC_SINGLE_SURFACE\"]\n",
 }
 
 
@@ -206,7 +207,7 @@ def more(binary, root):
         check("B ★%s — 옛 차례면 한 줄 · 매뉴얼 차례면 말없음 · rc 0" % name, got["옛"][0] == got["새"][0] == 0 and len(said(got["옛"][1])) == 1 and not said(got["새"][1]),
               "rc %d/%d\n%s" % (got["옛"][0], got["새"][0], got["옛"][1][-500:]))
     print("C 덱을 글로 고치는 명령 — 덱의 꼴")
-    forms = [("맨 덱", {}), ("요소가 인클루드에", {"include": "t10.inc"}), ("LONG=Y", {"w": 20}), ("ELFORM 17 · _TITLE 섹션", {"section": ["*SECTION_SOLID_TITLE", "t10 sec", "%10d%10d" % (9991, 17)]})]
+    forms = [("맨 덱", {}), ("요소가 인클루드에", {"include": "t10.inc"}), ("파트 · 섹션째 인클루드에", {"include": "t10.inc", "whole": True}), ("LONG=Y · 20 칸 섹션", {"w": 20, "section": ["*SECTION_SOLID", "%20d%20d" % (9991, 16)]}), ("ELFORM 17 · _TITLE 섹션", {"section": ["*SECTION_SOLID_TITLE", "t10 sec", "%10d%10d" % (9991, 17)]})]
     for op, y in TEXT.items():
         write(os.path.join(d, "a.yaml"), y)
         for name, kw in forms:
