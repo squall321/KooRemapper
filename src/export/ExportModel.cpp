@@ -22,7 +22,6 @@
 #include <set>
 #include <stdexcept>
 #include <tuple>
-#include <unordered_set>
 
 namespace KooRemapper {
 namespace solver_export {
@@ -106,6 +105,11 @@ const char* familyName(Family f) {
 }
 
 const Node* Model::node(int id) const {
+    if (!nodeSlot.empty()) {
+        const long long o = static_cast<long long>(id) - nodes.front().id;
+        const int s = o >= 0 && o < static_cast<long long>(nodeSlot.size()) ? nodeSlot[static_cast<size_t>(o)] : -1;
+        return s < 0 ? nullptr : &nodes[static_cast<size_t>(s)];
+    }
     const auto it = std::lower_bound(nodes.begin(), nodes.end(), id, [](const Node& n, int v) { return n.id < v; });
     return it != nodes.end() && it->id == id ? &*it : nullptr;
 }
@@ -507,40 +511,35 @@ bool Builder::readMesh(std::string& why) {
             if (m.deck.blocks[bi].keyword == "*NODE" && m.deck.blocks[bi].items)
                 mark(static_cast<int>(bi), Cls::Approx, "같은 번호의 절점이 두 번 이상 있다(덱 전체 " + std::to_string(nodeItems - m.nodes.size()) + " 개) — 뒤 정의를 썼다");
 
-    // 절점 번호가 정의됐나 — 요소마다 묻는다
-    const int lo = m.nodes.empty() ? 0 : m.nodes.front().id;
-    const long long span = m.nodes.empty() ? 0 : static_cast<long long>(m.nodes.back().id) - lo + 1;
-    const bool dense = span <= 64LL * static_cast<long long>(m.nodes.size());
-    std::vector<char> defined;
-    if (dense) { defined.assign(static_cast<size_t>(span), 0); for (const Node& n : m.nodes) defined[static_cast<size_t>(n.id - lo)] = 1; }
-    auto has = [&](int id) {
-        if (!dense) return m.node(id) != nullptr;
-        const long long o = static_cast<long long>(id) - lo;
-        return o >= 0 && o < span && defined[static_cast<size_t>(o)] != 0;
-    };
+    if (!m.nodes.empty()) {   // 번호 찾기를 표로 — 요소마다 여덟 번씩 묻는다. 번호가 듬성하면 이분 찾기로 둔다
+        const long long lo = m.nodes.front().id, span = static_cast<long long>(m.nodes.back().id) - lo + 1;
+        if (span <= 16LL * static_cast<long long>(m.nodes.size())) {
+            m.nodeSlot.assign(static_cast<size_t>(span), -1);
+            for (size_t i = 0; i < m.nodes.size(); ++i) m.nodeSlot[static_cast<size_t>(m.nodes[i].id - lo)] = static_cast<int>(i);
+        }
+    }
 
     std::map<std::tuple<int, Cls, std::string>, size_t> trouble;   // (블록, 분류, 까닭) → 요소 수
     auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped) { ++trouble[{bi, c, w}]; };
-    std::unordered_set<long long> seen;                      // 족 안에서 겹친 번호가 있을 때만 쓴다
-    const bool dupInFamily = [&] { for (auto& [f, mm] : meshes) if ((!split || f != ElemFamily::NONE) && !mm.readerLostElements.empty()) return true; return false; }();
     m.elems.reserve(all.elements.size());
     m.conn.reserve(all.elements.size() * 8);
-    forEachGridCard(L(), all, [&](const GridCard& c) {
-        const int bi = blockOfLine[c.line];
+    // 그 족의 메시에 있는 요소인가(번호가 같아도 다른 족이면 아니다)
+    auto inFamily = [&](ElemFamily fam, int eid) {
+        Mesh& mesh = meshOf(fam);
+        const Element* e = mesh.getElement(eid);
+        if (!e) return false;
+        const bool shell = e->type == ElementType::QUAD4;
+        return shell == (fam == ElemFamily::SHELL) && (shell || (mesh.thickShellIds.count(eid) != 0) == (fam == ElemFamily::TSHELL));
+    };
+    auto add = [&](ElemFamily fam, int eid, int bi, const GridCard* c) {
         Block& b = m.deck.blocks[static_cast<size_t>(bi)];
         ++b.items;
-        const int eid = deckscan::fieldInt(c.f, 0);
-        Mesh& mesh = meshOf(c.family);
-        const Element* src = mesh.getElement(eid);
-        const bool shell = src && src->type == ElementType::QUAD4, tshell = src && mesh.thickShellIds.count(eid) != 0;
-        if (!src || shell != (c.family == ElemFamily::SHELL) || (!shell && tshell != (c.family == ElemFamily::TSHELL))) {
-            lost(bi, "리더가 읽지 못한 요소 카드");
-            return;
-        }
-        if (dupInFamily && !seen.insert(static_cast<long long>(static_cast<int>(c.family)) * 4294967296LL + eid).second) {
-            lost(bi, "같은 족 안에서 겹친 요소 번호(뒤 정의 하나만 썼다)");
-            return;
-        }
+        if (!inFamily(fam, eid)) { lost(bi, "리더가 읽지 못한 요소 카드"); return; }
+        Mesh& mesh = meshOf(fam);
+        Element* src = mesh.getElement(eid);
+        const bool shell = fam == ElemFamily::SHELL, tshell = fam == ElemFamily::TSHELL;
+        if (src->indexAssigned) { lost(bi, "같은 족 안에서 겹친 요소 번호(뒤 정의 하나만 썼다)"); return; }
+        src->indexAssigned = true;                            // 이미 옮긴 요소의 표지로 쓴다(격자 자리는 이 op 이 쓰지 않는다)
         Elem e;
         e.id = eid;
         e.pid = src->partId;
@@ -587,12 +586,12 @@ bool Builder::readMesh(std::string& why) {
         }
         if (e.shape == Shape::Other) { lost(bi, "접지 못한 꼴(절점이 겹친 요소)"); return; }
         e.n = static_cast<uint8_t>(shapeNodes(e.shape));
-        for (int k = 0; k < e.n; ++k) if (!has(out[k])) { lost(bi, "정의되지 않은 절점을 쓰는 요소"); return; }
+        for (int k = 0; k < e.n; ++k) if (!m.node(out[k])) { lost(bi, "정의되지 않은 절점을 쓰는 요소"); return; }
         m.conn.insert(m.conn.end(), out, out + e.n);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
-        if (shell && c.thicknessCard) {
-            const auto t = shellCardThickness(L(), c);
+        if (shell && c && c->thicknessCard) {
+            const auto t = shellCardThickness(L(), *c);
             if (std::any_of(t.begin(), t.end(), [](double v) { return v > 0; })) {
                 std::array<double, 4> a{{0, 0, 0, 0}};
                 for (size_t k = 0; k < 4 && k < t.size(); ++k) a[k] = std::isfinite(t[k]) ? t[k] : 0.0;
@@ -603,7 +602,25 @@ bool Builder::readMesh(std::string& why) {
             for (const auto& ply : v->extra) for (const auto& p : compositePlies(ply, v->fw, cards::has(option, "_LONG"))) sum += p.thick;
             if (sum > 0 && std::isfinite(sum)) m.shellThickness.emplace(ei, std::array<double, 4>{{sum, sum, sum, sum}});
         }
+    };
+    std::map<ElemFamily, int> familyBlock;                    // 족의 첫 블록
+    forEachGridCard(L(), all, [&](const GridCard& c) {
+        familyBlock.emplace(c.family, blockOfLine[c.line]);
+        int eid = deckscan::fieldInt(c.f, 0);
+        if (!inFamily(c.family, eid)) {                       // 칸에 맞춰 쓰지 않은 줄 — 리더는 빈칸으로 가른 첫 글자를 번호로 읽는다
+            const std::string& line = L()[c.line];
+            const size_t a = line.find_first_not_of(" \t");
+            int v = 0;
+            if (a != std::string::npos && cards::toInt(line.substr(a, line.find_first_of(" \t,", a) - a), v)) eid = v;
+        }
+        add(c.family, eid, blockOfLine[c.line], &c);
     });
+    // 카드 걸음이 놓친 요소(리더만 읽은 줄)도 옮긴다 — 어느 줄인지는 모르니 그 족의 첫 블록에 센다
+    for (const auto& [fam, bi] : familyBlock) {
+        std::vector<int> left;
+        for (const auto& [eid, e] : meshOf(fam).elements) if (!e.indexAssigned && inFamily(fam, eid)) left.push_back(eid);
+        for (int eid : left) add(fam, eid, bi, nullptr);
+    }
     for (const auto& [k, cnt] : trouble) mark(std::get<0>(k), std::get<1>(k), std::get<2>(k) + " " + std::to_string(cnt) + " 개");
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // 연결은 옮겼지만 싣지 못한 옵션 카드
         const Block& b = m.deck.blocks[bi];

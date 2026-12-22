@@ -45,5 +45,33 @@ const Target* findTarget(const std::string& name);       // 없으면 nullptr
 // maxLen 에서 자른다. 머리가 번호라 빈 제목 · 한글 제목 · 겹친 제목도 유일하다
 std::string safeName(const std::string& prefix, int id, const std::string& title, size_t maxLen);
 
+std::string setName(const Set& s, size_t maxLen);        // 세트 이름 — 종류 머리(NSET · PSET · SEG · ESET_SOLID …) + 번호 + 제목
+
+// 요소를 가리키는 세트의 족(절점 · 파트 · 세그먼트 세트면 false)
+bool elementSetFamily(Set::Kind k, Family& f);
+
+// 세그먼트가 어느 요소의 어느 면인가 — 면을 이름(요소 · 면 번호)으로 가리키는 대상(Abaqus 표면 …)이 쓴다. 솔리드 · 두께 셸의 면이면 face 는
+// `shapeFaces` 의 차례, 셸이면 0 = 양의 쪽(세그먼트 감김이 셸 감김과 같다) · 1 = 음의 쪽. 면이 두 요소 사이에 있으면 바깥 감김이 세그먼트와 같은 요소를 고른다.
+// 솔리드와 셸이 겹친 자리는 솔리드를 고르고 shared 를 세운다. 어느 요소의 면도 아니면 elem = -1
+struct FaceHit { int elem = -1; int face = -1; bool shared = false; };
+std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector<size_t>& setIndex);   // 세트마다 세그먼트 차례
+
+// 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
+void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat = "덱에 없는 멤버");
+
+// 번호 — 대상은 요소 번호를 족과 상관없이 하나로 쓰고 상한이 있다. 덱의 번호를 그대로 쓰되 (1) 상한을 넘는 절점 번호가 하나라도 있으면 절점을 1 부터 다시
+// 매기고 (2) 앞 족과 겹치거나 상한을 넘는 요소는 빈 번호를 새로 준다(차례 — Model::elems 의 족 차례). 바뀐 블록은 대장에 근사로 적고, 표는 detail 로 낸다
+struct Numbering {
+    std::vector<int> node;       // Model::nodes 차례 → 대상 번호
+    std::vector<int> elem;       // Model::elems 차례 → 대상 번호
+    size_t nodesChanged = 0, elemsChanged = 0;
+    long long nextElem = 1;      // 더 지을 요소(점 · 면)의 첫 번호
+    int nodeOf(const Model& m, int deckId) const;    // 덱 번호 → 대상 번호(정의되지 않았으면 0)
+};
+Numbering numberFor(const Model& m, int maxNumber, Ledger& led, std::string& why);
+std::string renumberJson(const Model& m, const Numbering& n);   // {"nodes": […], "elements": […]} — 바뀐 것만 [덱, 대상] 짝
+
+std::string real(double v);      // 되읽어 같은 값이 되는 가장 짧은 글
+
 }  // namespace solver_export
 }  // namespace KooRemapper
