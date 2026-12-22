@@ -1525,6 +1525,9 @@ gap_tol: 0.2
           "  rcforc·contact_profile 의 접촉 id 와 잇는 열쇠다(예전엔 제목이 `1ADD_to_3` 처럼 CID 와 붙어 나왔다 · 2026-10-23)",
           "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
           "  전엔 그 안쪽 면을 겉면으로 두 번 세어 area_ext · proj 가 안쪽 면만큼 컸다(tetramesh.k 8222.9 → 1775.7)(rc 0 · 사면체 메시일수록 크다 — tetramesh.k 겉면 15122 에 안쪽 면 23889)",
+          "★셸 질량은 요소 두께로(2026-12-22) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID 가 든 파트는 요소마다 넓이 × 코너 두께 평균(0 · 빈 칸은 섹션 T1) ×",
+          "  밀도의 합 · COMPOSITE 는 층마다 두께 × 층 MID 의 밀도 · mass_basis `area*t_elem*rho`. `thickness` 칸은 섹션 T1 그대로. 전엔 섹션 T1 하나로 세어",
+          "  실제 덱에서 2.4 배까지 틀렸다(rc 0)",
           "★JSON 맨 위 `modeling_recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
           "  deck_sha256(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈 · 닫힘을 다 못 읽으면 null) · deck{from own_deck · always_null · unresolved[]} ·",
           "  parts[{pid · title · deck{secid · section · t_mm · mid · mat · contacts[id(CID · 없으면 가장 큰 CID 뒤 덱 차례) · type · side · via · set] ·",

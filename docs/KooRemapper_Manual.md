@@ -6070,6 +6070,14 @@ KooRemapper modelmeta <config.yaml>
 > `*CONTACT_…_ID` 의 제목은 CID(1~10칸)와 갈라 내고, 엣지·자기접촉·미해석 면마다 `cid`(ID 를 안 준 접촉은 null —
 > LS-DYNA 가 매기는 번호를 짐작하지 않습니다)를 싣습니다. 결과 쪽(rcforc · 리포트의 contact_profile)의 접촉 id 와 잇는 열쇠입니다.
 
+> **셸 질량과 요소 두께(2026-12-22)**: 요소가 제 두께를 가진 셸(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC1-4)이 든 파트의 `mass` 는
+> 요소마다 넓이 × 코너 두께의 평균 × 밀도의 합이고 `mass_basis` 가 `area*t_elem*rho` 입니다(삼각형은 THIC1-3 · 0 과 빈 칸은 `*SECTION_SHELL`
+> T1 — Vol_I `*ELEMENT_SHELL` 주석 6 · 한 파트에 섞인 맨 셸도 T1). `*ELEMENT_SHELL_COMPOSITE` 는 층마다 두께 × 그 층 MID 의 밀도입니다. 두께 칸을
+> 못 읽거나 두께 · 밀도를 모르면 `null` 과 까닭(`mass_reason`)입니다. `thickness` 칸은 예전처럼 섹션 T1 입니다. 맨 셸만 든 파트는 `area*t*rho`
+> 그대로입니다. 이 전 판은 요소 두께를 보지 않고 섹션 T1 하나로 세어, 사출 두께를 실은 덱의 질량이 2.4 배까지 틀렸습니다(까닭 없이). 셸 질량을
+> 읽는 쪽은 업로드 메타 `meta.modelmeta.parts[].mass` 뿐이고, 이미 올린 파일의 메타는 다시 재기 전까지 옛 값입니다. 회귀
+> `test_modelmeta_shell_thickness.py`.
+
 > **인클루드 닫힘 칸 `model.include_closure`(2026-12-12 · 사용자 결정 Q4)**: JSON 의 `model` 에 정본 닫힘(`include_closure` — §47.3 의 규칙 그대로 ·
 > 한 카드에 이름 여러 장 · `␣+` 이음 · 인클루드 안 `*END` 는 그 파일만 · 1열 규칙 · 주 덱 폴더 먼저 · 경로 없는 이름만 `*INCLUDE_PATH` ·
 > 중첩 16단 · 순환은 한 번)이 따라간 것을 싣습니다.

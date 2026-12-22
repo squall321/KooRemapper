@@ -12394,17 +12394,10 @@ bool ModelAssembler::calculateWarpagePrestress(
             if (c.family != ElemFamily::SHELL || !c.thicknessCard || !pidSet.count(deckscan::fieldInt(c.f, 1))) return;
             const int eid = deckscan::fieldInt(c.f, 0);
             if (!shellIds.count(eid) || badEid || noSecEid) return;
-            const double secT = partShellT[deckscan::fieldInt(c.f, 1)];
-            const std::vector<double> th = shellCardThickness(rawLines_, c);
-            const size_t corners = (deckscan::fieldInt(c.f, 4) == deckscan::fieldInt(c.f, 5)) ? 3 : 4;
-            double sum = 0.0;
-            for (size_t q = 0; q < corners; ++q) {
-                const double t = q < th.size() ? th[q] : 0.0;
-                if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
-                if (t == 0.0 && !(secT > 0.0)) { noSecEid = eid; return; }
-                sum += (t > 0.0) ? t : secT;
-            }
-            elemT[eid] = sum / static_cast<double>(corners);
+            const double t = shellCardMeanThickness(rawLines_, c, partShellT[deckscan::fieldInt(c.f, 1)]);
+            if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
+            if (t == 0.0) { noSecEid = eid; return; }
+            elemT[eid] = t;
         });
         // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
         //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
