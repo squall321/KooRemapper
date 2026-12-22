@@ -16,6 +16,7 @@
   A. 같은 덱을 일곱 꼴로 써서 합치면 — 새 재질 · 새 *PART · 옮긴 참조가 값으로 풀어 표준과 같다(단독 · assemble — 뒤엣것은 LONG 덱을 rc 1 로 거절한다)
   B. 표준 덱의 값 자체(E 는 체적분율 · 참조는 새 PID · 옆 칸은 그대로)
   C. 쌓은 *PART · 빈 제목 줄 · `&이름` 구성원 · *PART 가 없는 덱 · 재질이 없는 덱(뒤 둘은 rc 1 과 까닭)
+  D. *NODE 줄의 꼴 — 좌표를 10 · 20 칸으로 적은 덱(리포의 예제 · 자체 산출에 있다) · 음수 좌표가 붙은 줄 · 콤마 줄이 표준 덱과 같은 요소를 낸다
 
 usage: test_merge_card_width.py <KooRemapper 바이너리>
 """
@@ -169,6 +170,25 @@ def main():
             text = deck("std").replace("%10d%10d\n*SET_PART_COLUMN" % (2, 3), "%10d%10s\n*SET_PART_COLUMN" % (2, "&P3")).replace("*SET_PART_LIST", "*PARAMETER\nI      P3         3\n*SET_PART_LIST")
             rc, b, log = run(d, op, text, refs="warn")
             check("번호가 아닌 구성원(&P3)이 있는 *SET_PART_LIST 는 다시 쓰지 않고 남겼다고 말한다", rc == 0 and b.get("*SET_PART_LIST") == ((77,), (2, "?&P3")) and "&P3" in log, (b.get("*SET_PART_LIST"), log))
+            # 합친 요소는 절점 좌표로 짓는다 — 같은 상자를 다른 꼴의 *NODE 로 적어도 같은 요소여야 한다
+            print("== D. %s — *NODE 줄의 꼴" % op)
+            shapes = {"표준 16 칸": "%8d%16.4f%16.4f%16.4f", "좌표 20 칸(칸을 넘긴 덱)": "%8d%20.6f%20.6f%20.6f", "좌표 10 칸(예제 덱)": "%8d%10.6f%10.6f%10.6f",
+                      "붙은 음수 좌표": "%8d%16.9E%16.9E%16.9E", "콤마": "%d,%g,%g,%g"}
+            got = {}
+            for label, f in shapes.items():
+                off = -5.0 if "음수" in label else 0.0
+                body = "\n".join(f % (int(ln[:8]), *(float(ln[8 + 16 * k:24 + 16 * k]) + off for k in range(3)))
+                                 for ln in deck("std").split("*ELEMENT_SOLID")[0].split("*NODE\n")[1].splitlines())
+                if label == "콤마" and op == "merge":      # 빈 칸은 0 이다(assemble 의 덱 리더는 콤마 줄의 빈 좌표 칸을 아직 못 읽는다)
+                    body = re.sub(r",0(?=,|$)", ",", body, flags=re.M)
+                run(d, op, deck("std").split("*NODE\n")[0] + "*NODE\n" + body + "\n*ELEMENT_SOLID" + deck("std").split("*ELEMENT_SOLID", 1)[1])
+                try:
+                    with open(os.path.join(d, "o.k"), encoding="utf-8") as h:
+                        got[label] = sorted(tuple(ln.split()[1:]) for b in h.read().split("*ELEMENT_SOLID")[1:] for ln in b.split("\n*")[0].splitlines()[1:] if ln[:1] not in ("$", ""))
+                except OSError:
+                    got[label] = None
+            for label in list(shapes)[1:]:
+                check("%s — 합친 요소가 표준 덱과 같다" % label, got[label] and got[label] == got["표준 16 칸"], (got[label], got["표준 16 칸"]))
             for label, kw, word in (("*PART 2 가 없다", {"nopart": 2}, "PID 2"), ("*MAT 2 가 없다", {"nomat": 2}, "MID 2")):
                 rc, _, log = run(d, op, deck("std", **kw), refs="warn")
                 check("%s — rc 1 과 까닭(%s)" % (label, word), rc == 1 and word in log, (rc, log))
