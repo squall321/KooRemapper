@@ -270,6 +270,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
     writer = target->make(model);
     if (target->keepsCards) model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [](const Mark& k) { return k.mesh; }), model.marks.end());
+    if (target->meshOnly) for (Mark& k : model.marks) if (k.value) k.cls = Cls::Ignored;     // 까닭은 남기고 분류는 올리지 않는다
     led = std::make_unique<Ledger>(model.deck.blocks, target->rules, model.marks);
     if (modelOnly(*target, model))
         for (size_t b = 0; b < model.deck.blocks.size(); ++b)
@@ -286,6 +287,17 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& [kw, k] : byKeyword(*led))
         if (k.n[2] + k.n[3]) console.warning(kw + " — " + (k.n[3] ? "dropped " + std::to_string(k.n[3]) : std::string()) + (k.n[3] && k.n[2] ? " · " : "") +
                                              (k.n[2] ? "approx " + std::to_string(k.n[2]) : std::string()) + (k.why.empty() ? "" : ": " + brief(k.why)));
+    if (target->meshOnly) {                // 대상의 표가 뜻 없음이라 한 것 — 덱 틀 · 출력 요청(공용 표)은 세지 않는다
+        size_t n = 0;
+        std::map<std::string, size_t> left;
+        for (size_t i = 0; i < led->entries().size(); ++i) {
+            const auto& e = led->entries()[i];
+            if (e.cls == Cls::Ignored && e.rule->cls == Cls::Ignored && std::any_of(target->rules.rows, target->rules.rows + target->rules.size, [&](const Rule& r) { return &r == e.rule; })) { ++n; ++left[led->blocks()[i].keyword]; }
+        }
+        std::string list;
+        for (const auto& [kw, k] : left) list += (list.empty() ? "" : " · ") + kw + " " + std::to_string(k);
+        if (n) console.info(std::string(target->label) + " 는 메시만 담는다 — 싣지 않은 카드 " + std::to_string(n) + " 장: " + list + "(까닭은 보고의 keywords)");
+    }
     if (!why.empty()) return refuse(why);
     const bool lossless = led->lossless();
     if (c.strict && !lossless)

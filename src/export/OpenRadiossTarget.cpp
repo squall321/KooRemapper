@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 열넷이다.
+// 여기서 하는 고쳐 쓰기는 열다섯이다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -24,6 +24,8 @@
 //   ⑬ 흐르는 파트(ALE · 오일러)는 파트 · 요소와 그 파트만 가리키는 접촉까지 뺀다(같은 결정 — 재질 없이 메시만 남기면 starter 가 멈춘다)
 //   ⑭ 암시 · 열 덱이면 *CONTROL_TERMINATION · *CONTROL_TIMESTEP 을 뺀다 — 그대로면 준정적 덱이 명시 해석으로 돈다.
 //      끝 시각이 없으면 starter 의 engine 파일에 /RUN 이 없어 engine 이 멈춘다(재 봄)
+//   ⑮ 깨지는 접착(접촉의 TIEBREAK · *CONSTRAINED_TIED_NODES_FAILURE)은 깨지지 않는 묶음으로 적는다(사용자 결정 2026-12-22) — 그대로면 접촉은 묶임이
+//      말없이 사라지고, 뒤엣것은 모르는 이름이라 멈춘다
 #include "export/ExportMaterials.h"
 #include "export/ExportTarget.h"
 
@@ -182,6 +184,8 @@ private:
         added_.insert(added_.end(), v.begin(), v.end());
     }
 
+    struct Curve { double sfa = 1, sfo = 1, offa = 0, offo = 0; std::vector<std::pair<double, double>> pt; bool ok = true; };
+    Curve curveOf(size_t b) const;
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void meshLines(size_t b, Ledger& led);
@@ -193,11 +197,16 @@ private:
     void prony(size_t b, Ledger& led);
     void freeBlanks(size_t b);
     void renameContact(size_t b);
+    void unbreakable(size_t b, Ledger& led);
+    void leaveOut(size_t b, const std::string& note) { out_[b].keep = false; out_[b].note = "$ [export_solver] left out: " + B(b).keyword + " (" + std::to_string(B(b).line) + ") - " + note; }
+    bool setInDeck(Set::Kind kind, int sid) const;
     void softStiffness(size_t b, Ledger& led);
     int stiffMaterial() const;
     void timeCurves(Ledger& led);
     void rigidSets(Ledger& led);
     void otherNotes(size_t b, Ledger& led);
+    void missingSet(size_t b, Ledger& led);
+    void simplifiedRubber(size_t b, Ledger& led);
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);
     void solidSection(size_t b, Ledger& led);
@@ -209,7 +218,7 @@ private:
 // ── 읽지 않는 칸 ────────────────────────────────────────────────────────────
 
 void OrWriter::lostFields(size_t b, Ledger& led) {
-    const std::string kw = bare(B(b).keyword);
+    const std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? lineNow(b, B(b).begin) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
     std::map<int, size_t> contactRow;
     std::vector<size_t> rows;
     if (starts(kw, "*CONTACT_")) {
@@ -267,6 +276,8 @@ void OrWriter::sectionNotes(size_t b, Ledger& led) {
                      : ef == 5 || ef == 11 || ef == 12 ? e + "(ALE)은 메시를 따라 움직이는 보통 요소(Isolid 1)가 된다 — 물질이 메시를 지나 흐르지 않는다"
                                                     : e + " 은 OpenRadioss 기본 식(육면체 Isolid 1 · 사면체 Itetra 기본)이 된다");
             if (ef == 5 || ef == 11 || ef == 12) led.mark(static_cast<int>(b), Cls::Dropped, "ALE 는 옮겨지지 않는다");
+            if (ef == 13 || ef == 60)
+                led.mark(static_cast<int>(b), Cls::Approx, e + " 의 " + (ef == 13 ? "절점" : "면") + " 압력 평균이 없는 한 점 사면체가 된다 — 고무 · 소성처럼 부피가 거의 변하지 않는 재질에서 뻣뻣해진다");
             led.mark(static_cast<int>(b), Cls::Approx, "체적 점성 기본값이 qa 1.1 · qb 0.05 다(LS-DYNA 기본 1.5 · 0.06)");
             continue;
         }
@@ -657,7 +668,7 @@ void OrWriter::renameContact(size_t b) {
         rewrites_.push_back(kw + " 를 " + n + " 로");
         return;
     }
-    if (!starts(kw, "*CONTACT_")) return;
+    if (!starts(kw, "*CONTACT_") || kw.find("TIEBREAK") != std::string::npos) return;     // 깨지는 묶음은 unbreakable 이 적었다
     if (const size_t th = kw.find("_THERMAL"); th != std::string::npos) {     // 열전달 카드(THRM 1)와 이름의 꼬리를 뗀다 — 기계 접촉만 남긴다
         const auto c = ct_parseContacts(std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end)));
         if (!c.empty() && c[0].layoutKnown) {
@@ -730,6 +741,26 @@ void OrWriter::softStiffness(size_t b, Ledger& led) {
 
 // ── 시간 곡선 ───────────────────────────────────────────────────────────────
 
+// *DEFINE_CURVE 하나의 점 — 배율과 옮김을 걸었다
+OrWriter::Curve OrWriter::curveOf(size_t b) const {
+    Curve s;
+    const auto rows = cardsOf(b);
+    const auto c = cut(b, rows[0]);
+    if (const double v = realOf(c, 2); v != 0) s.sfa = v;
+    if (const double v = realOf(c, 3); v != 0) s.sfo = v;
+    s.offa = realOf(c, 4);
+    s.offo = realOf(c, 5);
+    for (size_t r = 1; r < rows.size(); ++r) {
+        const auto f = cardcut::cut(L()[rows[r]], 20).f;
+        double x = 0, y = 0;
+        if (!numOf(f, 0, x)) { s.ok = false; break; }
+        numOf(f, 1, y);
+        s.pt.push_back({s.sfa * (x + s.offa), s.sfo * (y + s.offo)});
+    }
+    s.ok = s.ok && !s.pt.empty();
+    return s;
+}
+
 void OrWriter::timeCurves(Ledger& led) {
     double end = 0;
     std::map<long long, size_t> curveBlock;
@@ -740,52 +771,44 @@ void OrWriter::timeCurves(Ledger& led) {
         if (kw == "*CONTROL_TERMINATION") end = std::max(end, realOf(cut(b, rows[0]), 0));
         if (kw == "*DEFINE_CURVE") curveBlock.emplace(intOf(cut(b, rows[0]), 0), b);
     }
-    struct Shape { double sfa = 1, sfo = 1, offa = 0, offo = 0; std::vector<std::pair<double, double>> pt; bool ok = true; };   // 배율 · 옮김을 건 점
-    auto read = [&](size_t b) {
-        Shape s;
-        const auto rows = cardsOf(b);
-        const auto c = cut(b, rows[0]);
-        if (const double v = realOf(c, 2); v != 0) s.sfa = v;
-        if (const double v = realOf(c, 3); v != 0) s.sfo = v;
-        s.offa = realOf(c, 4);
-        s.offo = realOf(c, 5);
-        for (size_t r = 1; r < rows.size(); ++r) {
-            const auto f = cardcut::cut(L()[rows[r]], 20).f;
-            double x = 0, y = 0;
-            if (!numOf(f, 0, x)) { s.ok = false; break; }
-            numOf(f, 1, y);
-            s.pt.push_back({s.sfa * (x + s.offa), s.sfo * (y + s.offo)});
-        }
-        s.ok = s.ok && !s.pt.empty();
-        return s;
-    };
-    std::set<size_t> tailed;
-    // 곡선이 해석 끝보다 먼저 끝나면 0 인 점을 잇는다(그 블록 안에서)
-    auto tail = [&](size_t cb) {
-        if (!tailed.insert(cb).second || !out_[cb].keep) return;
-        const Shape s = read(cb);
+    std::set<size_t> padded;
+    auto gap = [](double x) { return std::max(std::fabs(x) * 1e-6, 1e-12); };
+    // LS-DYNA 의 하중 · 강제 운동 곡선은 덮지 않는 시각에 0 이다(Vol_I 130899-130902) — 첫 점이 0 초보다 늦거나 해석 끝보다 먼저 끝나면 0 인 점 둘을 잇는다(그 블록 안에서).
+    // OpenRadioss 는 양쪽 다 끝 두 점의 직선을 늘린다
+    auto pad = [&](size_t cb) {
+        if (!padded.insert(cb).second || !out_[cb].keep) return;
+        const Curve s = curveOf(cb);
         if (!s.ok) return;
-        const double last = s.pt.back().first;
-        if (end > 0 && last >= end) return;
-        const double step = std::max(std::fabs(last) * 1e-6, 1e-12);
+        const double first = s.pt.front().first, last = s.pt.back().first;
+        const std::string id = std::to_string(intOf(cut(cb, cardsOf(cb)[0]), 0));
         auto raw = [&](double x) { return x / s.sfa - s.offa; };
         auto line = [&](double x) { return newnoderefs::realField(raw(x), 20) + newnoderefs::realField(0.0 / s.sfo - s.offo, 20); };
+        if (first > gap(first)) {
+            std::vector<std::string>& t = textOf(cb);
+            t.insert(t.begin() + static_cast<std::ptrdiff_t>(cardsOf(cb)[1] - B(cb).begin), {line(0), line(first - gap(first))});
+            led.mark(static_cast<int>(cb), Cls::Exact, "0 초보다 늦게 시작하는 시간 곡선이라 앞에 0 을 이어 적었다");
+            rewrites_.push_back("*DEFINE_CURVE " + id + " 앞에 0 을 이음");
+        }
+        if (end > 0 && last >= end) return;
+        const double step = gap(last);
         std::vector<std::string>& t = textOf(cb);
         while (!t.empty() && cardcut::isBlank(t.back())) t.pop_back();
         t.push_back(line(last + step));
         t.push_back(line(last + std::max(step, std::fabs(end - last)) + std::max(end, std::fabs(last)) + 1.0));
         led.mark(static_cast<int>(cb), Cls::Exact, "해석 끝보다 먼저 끝나는 시간 곡선이라 뒤에 0 을 이어 적었다");
-        rewrites_.push_back("*DEFINE_CURVE " + std::to_string(intOf(cut(cb, cardsOf(cb)[0]), 0)) + " 뒤에 0 을 이음");
+        rewrites_.push_back("*DEFINE_CURVE " + id + " 뒤에 0 을 이음");
     };
     // 가로축을 birth 만큼 민 새 곡선의 번호
     std::map<std::pair<size_t, double>, long long> shifted;
     auto shift = [&](size_t cb, double birth) -> long long {
         const auto key = std::make_pair(cb, birth);
         if (const auto it = shifted.find(key); it != shifted.end()) return it->second;
-        const Shape s = read(cb);
+        const Curve s = curveOf(cb);
         if (!s.ok) return 0;
         const long long id = nextCurve_++;
         std::vector<std::string> v = {"*DEFINE_CURVE", i10(id) + i10(0)};
+        if (const double first = s.pt.front().first; first > gap(first))
+            for (const double x : {birth, birth + first - gap(first)}) v.push_back(newnoderefs::realField(x, 20) + newnoderefs::realField(0, 20));
         for (const auto& [x, y] : s.pt) v.push_back(newnoderefs::realField(x + birth, 20) + newnoderefs::realField(y, 20));
         const double last = s.pt.back().first + birth;
         if (!(end > 0 && last >= end)) {
@@ -813,7 +836,7 @@ void OrWriter::timeCurves(Ledger& led) {
                     led.mark(static_cast<int>(b), Cls::Exact, "BIRTH 만큼 뒤로 민 새 곡선 " + std::to_string(id) + " 을 쓴다");
                     rewrites_.push_back(kw + " 의 곡선을 BIRTH 만큼 민 새 곡선 " + std::to_string(id) + " 으로");
                 } else led.mark(static_cast<int>(b), Cls::Approx, "BIRTH 가 있는데 곡선을 읽지 못해 밀지 못했다 — OpenRadioss 는 가로축을 밀지 않는다");
-            } else tail(it->second);
+            } else pad(it->second);
         }
     }
 }
@@ -875,18 +898,123 @@ void OrWriter::rigidSets(Ledger& led) {
 
 // ── 그 밖의 뜻이 갈리는 자리 ─────────────────────────────────────────────────
 
+bool OrWriter::setInDeck(Set::Kind kind, int sid) const {
+    if (std::any_of(m_.sets.begin(), m_.sets.end(), [&](const Set& s) { return s.kind == kind && s.id == sid; })) return true;
+    const char* const head = kind == Set::Kind::Segment ? "*SET_SEGMENT" : "*SET_NODE";      // 멤버를 풀지 못해 가운데 모델에 없는 세트도 덱에는 있다
+    for (size_t k = 0; k < out_.size(); ++k)
+        if (starts(B(k).keyword, head)) if (const auto c = cardsOf(k); !c.empty() && idOf(cut(k, c[0]), 0, c[0]) == sid) return true;
+    return false;
+}
+
+// 깨지는 접착 → 깨지지 않는 묶음. 깨지는 값(Card 4)과 선택 카드는 뗀다 — 묶는 접촉(/INTER/TYPE2)은 Card 1 · 3 만 읽는다(convertcontacts.cxx:235-251 · 360-364)
+void OrWriter::unbreakable(size_t b, Ledger& led) {
+    const std::string kw = B(b).keyword;
+    const int bi = static_cast<int>(b);
+    if (kw == "*CONSTRAINED_TIED_NODES_FAILURE") {                       // NSID EPPF ETYPE(Vol_I 66274-66330) → NSID DOF TF
+        const auto rows = cardsOf(b);
+        if (rows.empty()) return;
+        const int sid = idOf(cut(b, rows[0]), 0, rows[0]);
+        if (!setInDeck(Set::Kind::Node, sid)) {
+            led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "세트 " + std::to_string(sid) + " 이 덱에 없다");
+            return leaveOut(b, "its set is not in the deck");
+        }
+        lineOf(b, rows[0]) = kw_setField(kw_setField(L()[rows[0]], width(b), width(b), "7"), 2 * width(b), width(b), "0");
+        textOf(b)[0] = "*CONSTRAINED_NODE_SET";
+        if (rows.size() > 1) {
+            out_[b].cut.assign(B(b).end - B(b).begin, 0);
+            for (size_t k = 1; k < rows.size(); ++k) out_[b].cut[rows[k] - B(b).begin] = 1;
+            led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "카드가 여러 줄이다 — 묶음마다 키워드를 따로 적어야 한다(Vol_I 66343-66347). 첫 줄만 옮겼다");
+        }
+        rewrites_.push_back(kw + " 를 *CONSTRAINED_NODE_SET 으로");
+        return;
+    }
+    const size_t at = kw.find("TIEBREAK");
+    if (at == std::string::npos || !starts(kw, "*CONTACT_")) return;
+    const auto c = ct_parseContacts(std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end)));
+    if (c.empty() || c[0].cardLine[2] < 0) {
+        led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "필수 카드(Card 1 ~ 3)가 모자라다");
+        return leaveOut(b, "mandatory cards are missing");
+    }
+    // 붙은 두 쪽을 SURFA 한 칸에 적는 꼴 — 묶는 접촉은 두 쪽을 갈라 받는다. SURFB 가 비면 starter 가 멈추고(오류 1725), 같은 것을 두 번 적으면 절점마다
+    // 두 번 묶여(경고 1179) 두 블록을 당긴 운동 에너지가 두 쪽 꼴과 20 % 달랐다(재 봄 — w13/exportint/t4)
+    const bool oneSided = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("GENERAL") != std::string::npos;
+    std::string name = oneSided ? kw.substr(0, at - 1) : kw.find("NODES") != std::string::npos ? "*CONTACT_TIED_NODES_TO_SURFACE_OFFSET" : "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET";
+    for (const char* tail : {"_MPP", "_ID"}) if (kw.find(tail, at) != std::string::npos) name += tail;
+    std::vector<std::string>& t = textOf(b);
+    t[0] = name;
+    for (int k = static_cast<int>(t.size()) - 1; k > c[0].cardLine[2]; --k)         // 보통 접촉은 선택 카드를 읽는다
+        if (!oneSided || std::find(c[0].optLines.begin(), c[0].optLines.end(), k) == c[0].optLines.end()) t.erase(t.begin() + k);
+    rewrites_.push_back(kw + " 를 " + name + " 로");
+}
+
+// 덱에 없는 세트에 건 하중 · 구속의 줄을 뺀다 — 그대로면 starter 가 멈추거나(하중 — 오류 3066 · 3026) 죽거나(SPC) 말없이 지나간다(강제 운동). 넷 다 재 봄
+void OrWriter::missingSet(size_t b, Ledger& led) {
+    const std::string kw = bare(B(b).keyword);
+    const bool motion = kw == "*BOUNDARY_PRESCRIBED_MOTION_SET";
+    if (!motion && kw != "*LOAD_SEGMENT_SET" && kw != "*LOAD_NODE_SET" && kw != "*BOUNDARY_SPC_SET") return;
+    const auto rows = cardsOf(b);
+    Out& o = out_[b];
+    size_t gone = 0;
+    for (size_t i = 0, span = 1; i < rows.size(); i += span) {
+        const size_t r = rows[i];
+        const auto f = cut(b, r);
+        const long long dof = std::llabs(intOf(f, 1));
+        if (motion) span = (dof >= 9 && dof <= 11) || intOf(f, 2) == 4 ? 2 : 1;       // 둘째 카드(Vol_I 43328)
+        if (i > 0 && endsWith(B(b).keyword, "_ID")) return;                            // 카드마다 ID 줄이 끼었는지 가르지 못한다 — 첫 카드만 본다
+        const Set::Kind kind = kw == "*LOAD_SEGMENT_SET" || (motion && dof == 12) ? Set::Kind::Segment : Set::Kind::Node;
+        const int sid = idOf(f, 0, r);
+        if (sid <= 0 || setInDeck(kind, sid)) continue;
+        if (o.cut.empty()) o.cut.assign(B(b).end - B(b).begin, 0);
+        for (size_t k = i; k < std::min(i + span, rows.size()); ++k, ++gone) o.cut[rows[k] - B(b).begin] = 1;
+        led.mark(static_cast<int>(b), Cls::Dropped, std::string(kDeckFault) + "세트 " + std::to_string(sid) + " 이 덱에 없다 — 걸릴 데가 없는 줄이라 뺐다(그대로면 starter 가 멈추거나 말없이 지나간다)");
+    }
+    if (!gone || gone < rows.size()) return;
+    leaveOut(b, "its set is not in the deck");
+}
+
+// 181 — 폼의 푸아송비 · 작은 KM · VISCO 0 의 점탄성 줄(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
+void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
+    const int bi = static_cast<int>(b);
+    const auto rows = cardsOf(b);
+    if (rows.size() < 2) return;
+    const auto f0 = cut(b, rows[0]), f1 = cut(b, rows[1]);
+    const double km = realOf(f0, 2), pr = realOf(f1, 7);
+    if (pr > 0 && pr < 0.49)     // Vol_II 95576-95583 — 폼(힐 식)
+        led.mark(bi, Cls::Approx, "PR " + real(pr) + " 인 폼인데 starter 가 PR 을 읽지 않아 고무 식으로 푼다 — PR 0.2 인 한 요소를 1.9 배로 당기면 폭이 15 % 틀렸다(재 봄)");
+    else {                       // starter 는 E(곡선의 가장 큰 기울기 × 신장비²)로 전단 계수를 세고, 9 KM < E 이면 KM 을 4E/9 로 올린다(hm_read_mat88.F90:570 · 677-688 · 경고 3109)
+        auto one = [&](size_t i) { const double v = realOf(f1, i); return v == 0 ? 1.0 : v; };
+        const long long lc = intOf(f1, 3);
+        double e = 0;
+        for (size_t k = 0; k < out_.size() && !e; ++k) {
+            if (bare(B(k).keyword) != "*DEFINE_CURVE" || cardsOf(k).empty() || intOf(cut(k, cardsOf(k)[0]), 0) != lc) continue;
+            const Curve c = curveOf(k);
+            for (size_t i = 1; c.ok && i < c.pt.size(); ++i)
+                if (const double dx = (c.pt[i].first - c.pt[i - 1].first) / one(0); dx > 0)
+                    e = std::max(e, (c.pt[i].second - c.pt[i - 1].second) / (one(1) * one(2)) / dx * std::pow(1 + c.pt[i].first / one(0), 2));
+        }
+        if (e > 9 * km) led.mark(bi, Cls::Approx, "KM " + real(km) + " 이 곡선의 기울기에 견줘 작아 starter 가 부피 탄성 계수를 올린다(경고 3109 — 올린 값은 starter 의 .out 에 있다) — 부피가 변하는 만큼의 응력이 달라진다");
+    }
+    if (rows.size() > 3 && realOf(cut(b, rows[2]), 4) == 0) {      // VISCO 0 이면 LS-DYNA 는 Gi 줄을 쓰지 않는데 변환기는 /VISC/PRONY 를 짓는다
+        std::vector<std::string>& t = textOf(b);
+        for (size_t r = rows.size(); r-- > 3;) t.erase(t.begin() + static_cast<std::ptrdiff_t>(rows[r] - B(b).begin));
+        out_[b].whole = true;
+        led.mark(bi, Cls::Exact, "VISCO 0 이라 쓰이지 않는 Gi · BETAi 줄을 뺐다 — 그대로면 starter 가 점탄성을 켠다");
+        rewrites_.push_back("*MAT_SIMPLIFIED_RUBBER/FOAM " + std::to_string(intOf(f0, 0)) + " 의 Gi · BETAi 줄을 뺌(VISCO 0)");
+    }
+}
+
 void OrWriter::otherNotes(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
     const auto rows = cardsOf(b);
     const int bi = static_cast<int>(b);
     if (rows.empty()) return;
+    missingSet(b, led);
+    if (!out_[b].keep) return;
     if (starts(kw, "*BOUNDARY_SPC_")) {
         for (const size_t r : rows)
             if (const long long cid = intOf(cut(b, r), 1); cid > 0 && !coords_.count(cid)) {
-                led.mark(bi, Cls::Dropped, "좌표계 " + std::to_string(cid) + " 이 덱에 없다 — starter 가 오류 137 로 멈추는 카드라 뺐다(CID 칸이 빠진 카드인지 본다)");
-                out_[b].keep = false;
-                out_[b].note = "$ [export_solver] left out: " + B(b).keyword + " (" + std::to_string(B(b).line) + ") - coordinate system " + std::to_string(cid) + " is not in the deck";
-                return;
+                led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "둘째 칸(CID)의 좌표계 " + std::to_string(cid) + " 이 덱에 없다. 매뉴얼의 칸은 NID/NSID · CID · DOFX · DOFY · DOFZ · DOFRX · DOFRY · DOFRZ 다(Vol_I *BOUNDARY_SPC) — CID 를 빠뜨려 한 칸 밀렸는지 본다. 짐작해 옮기지 않았다(그대로면 starter 가 오류 137 로 멈춘다)");
+                return leaveOut(b, "coordinate system " + std::to_string(cid) + " is not in the deck");
             }
     } else if (starts(kw, "*BOUNDARY_PRESCRIBED_MOTION")) {
         for (const size_t r : rows) {
@@ -930,8 +1058,8 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (kw == "*CONSTRAINED_NODE_SET") {
         for (const size_t r : rows)
             if (const long long d = intOf(cut(b, r), 1); d < 1 || d > 7) {
-                led.mark(bi, Cls::Dropped, "DOF " + std::to_string(d) + " 는 1 ~ 7 밖이다(Vol_I *CONSTRAINED_NODE_SET) — starter 는 구속이 하나도 없는 /RLINK 를 말없이 만든다");
-                break;
+                led.mark(bi, Cls::Dropped, d == 8 ? std::string("DOF 8(압전 재질의 전위)은 옮기지 못한다") : std::string(kDeckFault) + "DOF " + std::to_string(d) + " 는 매뉴얼의 값이 아니다(1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 xyz — Vol_I *CONSTRAINED_NODE_SET). 짐작해 옮기지 않았다(그대로면 starter 가 구속이 하나도 없는 /RLINK 를 말없이 만든다)");
+                return leaveOut(b, "DOF " + std::to_string(d) + (d == 8 ? " is an electric potential" : " is not a manual value"));
             }
     } else if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
         for (const size_t r : rows) {
@@ -953,6 +1081,11 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             lineOf(b, rows[1]) = kw_setField(L()[rows[1]], 5 * width(b), width(b), "1.0");
             led.mark(bi, Cls::Exact, "GAMMA 의 LS-DYNA 기본값 1.0 을 적었다(변환기 기본은 2)");
         }
+    } else if (kw == "*MAT_SIMPLIFIED_RUBBER/FOAM") {
+        simplifiedRubber(b, led);
+    } else if (kw == "*MAT_HILL_3R") {
+        led.mark(bi, Cls::Dropped, "셸의 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라진다(convertprops.cxx:1656 · 재 봄) — 굽힘이 있으면 *MAT_037 로 바꿔 쓴다");
+        if (realOf(cut(b, rows[0]), 4) == 2) led.mark(bi, Cls::Dropped, "HR 2(지수 경화)의 곡선을 변환기가 짓지 않는다(convertmats.cxx:6214)");
     } else if (kw == "*MAT_PLASTIC_KINEMATIC") {
         if (realOf(cut(b, rows[0]), 6) < 1) led.mark(bi, Cls::Approx, "BETA 가 1 보다 작으면 솔리드에서 이동 경화가 사라진다(엔진의 솔리드 LAW44 에 없다)");
     } else if (kw == "*INITIAL_STRESS_SOLID") {
@@ -1261,7 +1394,7 @@ std::string OrWriter::plan(Ledger& led) {
         if (const Shape sh = m_.elems[i].shape; sh == Shape::Tri6 || sh == Shape::Quad8 || sh == Shape::Hex20) quad_[m_.elems[i].block].push_back(i);
 
     // 묶임이 사라지는 접촉은 못 옮김이지만 접촉 자체는 남긴다(rules 의 까닭)
-    auto weakened = [](const std::string& kw) { return starts(kw, "*CONTACT_AUTOMATIC_") && (kw.find("TIEBREAK") != std::string::npos || kw.find("_TIED") != std::string::npos); };
+    auto weakened = [](const std::string& kw) { return starts(kw, "*CONTACT_AUTOMATIC_") && kw.find("_TIE") != std::string::npos; };
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
         if (B(b).begin == B(b).end || kw == "*KEYWORD" || kw == "*END" || starts(kw, "*KEYWORD_")) continue;
@@ -1285,6 +1418,7 @@ std::string OrWriter::plan(Ledger& led) {
         composite(b, led);
         prony(b, led);
         if (kw != "*TITLE" && !o.whole) freeBlanks(b);
+        unbreakable(b, led);
         renameContact(b);
         softStiffness(b, led);
         lostFields(b, led);
@@ -1321,7 +1455,7 @@ void OrWriter::emit(std::ostream& out, const std::vector<std::string>& head) {
         const size_t n = o.changed ? o.text.size() : B(b).end - B(b).begin;
         size_t last = 0;
         for (size_t j = 0; j < n; ++j) if (!cardcut::isBlank(first[j]) && !cardcut::isCommentLine(first[j])) last = j;
-        for (size_t j = 0; j < n; ++j) if ((j <= last || !cardcut::isBlank(first[j])) && (o.cut.empty() || !o.cut[j])) out << first[j] << '\n';
+        for (size_t j = 0; j < n; ++j) if ((j <= last || !cardcut::isBlank(first[j])) && (j >= o.cut.size() || !o.cut[j])) out << first[j] << '\n';
     }
     if (!added_.empty()) out << "$ [export_solver] added cards\n";
     for (const auto& l : added_) out << l << '\n';

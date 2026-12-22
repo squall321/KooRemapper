@@ -313,7 +313,7 @@ std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<GmshWrite
 }  // namespace
 
 const Target& gmshTarget() {
-    static const Target t{"gmsh", "Gmsh", ".msh", "gmsh 4.14.1 read-back (nodes, elements, groups, volumes)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make};
+    static const Target t{"gmsh", "Gmsh", ".msh", "gmsh 4.14.1 read-back (nodes, elements, groups, volumes)", RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])}, &make, false, {}, true};
     return t;
 }
 
