@@ -309,6 +309,9 @@ def part_f(b, d):
                 p0[int(l[:8])] = tuple(round(float(l[8 + 16 * k:24 + 16 * k]), 6) for k in range(3))
         want = cards([(k, q.get(p0[67]), q.get(p0[68])) for k in every])
         check("F-2 ★열일곱 카드가 같은 자리 새 절점으로 번호만 바뀌었다(WID · LCID · HEADING 그대로)", holds(o, want) and 67 not in q.values(), out[-300:])
+        cells = sum(l.count("N") + l.count("M") for _k, ls in CARDS for l in ls)
+        check("F-2b 옮긴 줄마다 (moved) · [정리] 가 옮긴 칸 수 %d 을 센다" % cells, "가리키던 자리 %d 건을 같은 자리에 생긴 새 층 노드로" % cells in out and
+              all("%s (moved): 지운 노드 " % kw in open(o, encoding="utf-8").read() for kw, _l in CARDS), out[-600:])
         rc2, out2 = RL.run(b, d, "info", "r2_o.k", "--strict")
         check("F-3 그 산출이 info --strict 를 지난다", rc2 == 0, out2[-300:])
     bad = []
@@ -324,6 +327,17 @@ def part_f(b, d):
     check("F-6 --strict-no-write 면 산출이 없다", rc == 1 and not os.path.exists(o), out[-300:])
     rc, out, o = restack("r2m", ["*CONSTRAINED_SPOTWELD"] + rows([["M", "N"]], 67, 1), 2)
     check("F-7 한 줄에 남는 절점과 지운 절점 — 지운 칸만 바뀐다", rc == 0 and (block(o, "*CONSTRAINED_SPOTWELD") or [""])[0][:10] == "%10d" % 1, out[-300:])
+    # 네 겹을 둘로 — z 1.0(절점 133)은 같은 자리 새 절점이 있고 z 0.5(절점 67)는 없다. 한 줄에 둘 다 있으면 반만 바꾸지 않는다
+    open(os.path.join(d, "box4.yaml"), "w").write(RL.BOX.replace("output: box.k", "output: box4.k").replace("nz: 2", "nz: 4"))
+    RL.run(b, d, "generate", "box", "box4.yaml")
+    four = open(os.path.join(d, "box4.k")).read()
+    add = ["*CONSTRAINED_SPOTWELD", "%10d%10d" % (133, 67), "%10d%10d" % (133, 1)]
+    put(os.path.join(d, "r4.k"), four.replace("*END", "\n".join(add) + "\n*END", 1).splitlines())
+    open(os.path.join(d, "r4.yaml"), "w").write(RL.restack_yaml("r4.k", "r4_o.k", 2).replace("pid_refs: warn\n", ""))
+    rc, out = RL.run(b, d, "restack", "r4.yaml")
+    got = block(os.path.join(d, "r4_o.k"), "*CONSTRAINED_SPOTWELD") or ["", ""]
+    check("F-19 한 줄의 지운 절점 둘 가운데 하나만 옮길 수 있으면 그 줄은 그대로 · 둘 다 말하고 rc 1(다른 줄은 옮긴다)",
+          rc == 1 and got[0] == add[1] and got[1] != add[2] and got[1][10:20] == "%10d" % 1 and "지운 노드 133, 67 을(를)" in out, (rc, got, out[-300:]))
     rc, out, o = restack("r2c", ["*INITIAL_TEMPERATURE_NODE", "67,25.0"], 2)
     check("F-8 콤마 줄은 칸 자리가 없어 옮기지 않고 rc 1", rc == 1 and "지운 노드 67" in out and holds(o, ["67,25.0"]), out[-300:])
     rc, out, o = restack("ri", ["*INCLUDE", "ri_inc.k"], 3, extra_files=[("ri_inc.k", ["*KEYWORD"] + cards([(0, 67, 1)]) + ["*END"])])
@@ -378,10 +392,12 @@ def part_f(b, d):
         if os.path.exists(os.path.join(d, f)):
             os.remove(os.path.join(d, f))
     bad = []
+    first = rb[:rb.index("*END")].count("\n") + 2   # 넣은 카드의 첫 데이터 줄(1-기반)
     for k in every:
         open(os.path.join(d, "rb.k"), "w").write(rb.replace("*END", "\n".join(cards([(k, dead[0], dead[1])])) + "\n*END", 1))
         rc, out = RL.run(b, d, "assemble", "rb.yaml")
-        if not (rc == 1 and not os.path.exists(o) and re.search(r"line \d+ %s: 지운 절점 .*%d" % (re.escape(CARDS[k][0]), dead[0]), out)):
+        at = first + next(i for i, l in enumerate(CARDS[k][1]) if "N" in l)
+        if not (rc == 1 and not os.path.exists(o) and re.search(r"line %d %s: 지운 절점 .*%d" % (at, re.escape(CARDS[k][0]), dead[0]), out)):
             bad.append((CARDS[k][0], rc, out[-300:]))
     check("F-13 ★replace — 카드마다 rc 1 · 산출 없음 · 카드 · 줄 · 절점(카드가 없으면 rc %d)" % rc0, rc0 == 0 and not bad, bad[:2])
     if live:
@@ -393,6 +409,23 @@ def part_f(b, d):
     open(os.path.join(d, "rb.k"), "w").write(rb.replace("*END", "*INCLUDE\nrb_inc.k\n*END", 1))
     rc, out = RL.run(b, d, "assemble", "rb.yaml")
     check("F-15 replace — 인클루드 안의 줄이 지운 절점을 가리켜도 rc 1 · 파일 이름", rc == 1 and "지운 절점 %d — rb_inc.k" % dead[0] in out, out[-300:])
+
+    open(os.path.join(d, "rb.k"), "w").write(rb.replace("*END", "\n".join(["*INITIAL_TEMPERATURE_NODE"] + ["%10d      25.0" % dead[0]] * 23) + "\n*END", 1))
+    rc, out = RL.run(b, d, "assemble", "rb.yaml")
+    check("F-17 replace — 스무 줄까지 적고 나머지는 수로(23줄 · … 외 3줄)", rc == 1 and "카드 23줄이 남는다" in out and out.count(": 지운 절점 ") == 20 and
+          "… 외 3줄" in out, out[-300:])
+    # 앞 처리(restack · pid_refs: warn)가 이미 말하고 넘긴 줄은 뒤 replace 가 다시 막지 않는다 — 제가 지운 절점만 본다
+    e1 = next(l for l in rb.splitlines() if l.split()[:2] == ["1", "2"])
+    two = rb.replace(e1, "\n".join("".join("%8d" % v for v in r) for r in ((1, 2, 1, 2, 3, 4, 21, 22, 23, 24), (3, 2, 21, 22, 23, 24, 5, 6, 7, 8))))
+    two = two.replace("*ELEMENT_SOLID", "*NODE\n" + "\n".join("%8d%16.6f%16.6f%16.6f" % r for r in (
+        (21, 0, 0, 1), (22, 5, 0, 1), (23, 5, 2, 1), (24, 0, 2, 1))) + "\n*ELEMENT_SOLID", 1)
+    open(os.path.join(d, "rb.k"), "w").write(two.replace("*END", "\n".join(cards([(0, 21, 21)])) + "\n*END", 1))
+    rs = "  - type: restack\n    target_pid: 2\n    direction: z\n    pid_refs: warn\n    layers:\n" + "".join(
+        "    " + l + "\n" for l in RL.restack_yaml("x", "y", 3).split("layers:\n")[1].splitlines())
+    open(os.path.join(d, "rw.yaml"), "w").write(y.replace("operations:\n", "operations:\n" + rs))
+    rc, out = RL.run(b, d, "assemble", "rw.yaml")
+    check("F-18 restack(warn) → replace — 앞 처리가 지운 절점 21 의 줄은 그 목록에만 있고 replace 는 막지 않는다(rc 0)",
+          rc == 0 and "*INITIAL_TEMPERATURE_NODE (manual): 지운 노드 21" in out and os.path.exists(o), out[-500:])
 
     # cnrb2solid — 바꾼 CNRB 의 PNODE(절점 1)를 지운다
     bolt = open(os.path.join(REPO, "examples", "cnrb2solid", "bolt_simple.k")).read()

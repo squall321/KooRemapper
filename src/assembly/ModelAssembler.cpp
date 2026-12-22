@@ -3925,7 +3925,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         out = line;
         for (const auto& r : h.refs) {
             auto it = subst.find(r.value);
-            if (it == subst.end() || r.col < 0 || static_cast<int>(std::to_string(it->second).size()) > r.width) return false;
+            if (it == subst.end() || r.col < 0) return false;   // 콤마 줄은 칸 자리가 없다(번호 폭은 늘 든다 — 이 표의 칸은 10 칸부터다)
             out = md_setField(out, r.col, r.width, it->second);
         }
         return true;
