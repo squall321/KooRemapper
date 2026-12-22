@@ -43,7 +43,7 @@ MAPDL 로 바로 열 때는 `.cdb` 를 읽고(`/INPUT`), 이어 `_loads.inp` 를
 **Abaqus/CAE**(메뉴 이름은 2016 판 설명서)
 
 1. File → Import → Model → `Abaqus Input File` 로 `.inp` 를 고른다. 메시지 창의 경고를 적어 둔다.
-2. 푸는 일은 CAE 로 다시 쓰지 말고 `.inp` 를 그대로 — `abaqus job=t05 input=05_time_loads_abaqus.inp interactive`. 읽기만 확인하려면 끝에 `datacheck` 를 붙인다.
+2. 푸는 일은 CAE 로 다시 쓰지 말고 `.inp` 를 그대로 — `abaqus job=t05 input=05_time_loads_abaqus.inp interactive`. 읽기만 확인하려면 끝에 `datacheck` 를 붙인다. 01 · 02 는 푸는 단계(스텝)가 없는 모델이라 1 까지만 한다.
 
 ## 어디에서 보나
 
