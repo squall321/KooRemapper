@@ -88,6 +88,7 @@
 #include "commands/stackdiagram.h"
 #include "commands/cleanup_nodes.h"
 #include "commands/extract_parts.h"
+#include "commands/export_solver.h"
 #include "parser/OutputGuard.h"
 
 #include <iostream>
@@ -3274,6 +3275,26 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runExtractParts(argv[2], console);
+    }
+
+    // Export the deck for another solver (Abaqus / ANSYS / Gmsh / OpenRadioss) with a per-card ledger
+    // @lat: [[commands/export_solver]]
+    if (command == kExportSolverOp) {
+        if (argc < 3) {
+            console.error(std::string("Usage: KooRemapper ") + kExportSolverOp + " <config.yaml>");
+            console.info("Writes the deck as a file another solver reads, and a report that puts every");
+            console.info("card block into exact / approx / dropped / ignored with the reason.");
+            console.info("Exit code: 0 everything moved, 3 written but something is approx or dropped,");
+            console.info("1 nothing written. With strict: true a 3 becomes 1 and no file is written.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  target: abaqus         # abaqus | ansys | gmsh | openradioss");
+            console.info("  output: deck.inp       # default <model>_<target>.<ext>");
+            console.info("  strict: false");
+            return 1;
+        }
+        printBanner(console);
+        return runExportSolver(argv[2], console);
     }
 
     // Unknown command
