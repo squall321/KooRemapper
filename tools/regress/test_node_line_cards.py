@@ -573,10 +573,10 @@ def part_g(b, d):
     # ★ITYP 1 × geometric(12-22 검토) — 예전엔 그 세트를 새 조각으로 말없이 다시 썼다(독립 절점과 가중이 바뀐다)
     geo = "model: deck.k\nplan: plan.json\noutput: deck_applied.k\nrebind: geometric\n"
 
-    def ityp1(tag, member, inid=91, kw="*CONSTRAINED_INTERPOLATION", extra="", ndirect=None):
+    def ityp1(tag, member, inid=91, kw="*CONSTRAINED_INTERPOLATION", extra="", ndirect=None, cidi=0):
         dd = AC.stage(AC.EX, tag)
         AC.add_before_end(dd, "*SET_NODE_LIST%s\n%10d\n%10d\n%s%s\n%10d%10d%10d%10d%10d\n%10s%10d\n%s" % (
-            "" if ndirect is None else ndirect, 91, member, extra, kw, 1, n1[0], 123, 0, 1, inid, 123, "%10d\n" % 0 if kw.endswith("_LOCAL") else ""))
+            "" if ndirect is None else ndirect, 91, member, extra, kw, 1, n1[0], 123, 0, 1, inid, 123, "%10d\n" % cidi if kw.endswith("_LOCAL") else ""))
         rc, out, rep = AC.apply_case(b, dd, geo)
         return rc, rep, AC.details(rep, "rebind_unsupported"), os.path.exists(os.path.join(dd, "deck_applied.k"))
     bad = []
@@ -588,7 +588,9 @@ def part_g(b, d):
             bad.append((k, rc, rep.get("problems")))
     check("G-6 ★ITYP 1 의 독립 절점 세트가 바꿔 넣는 PID 의 절점을 품으면 geometric 도 거절 — 맨 · _LOCAL · _SMOOTH · _ADD 세트", not bad, bad[:2])
     rc, rep, det, has = ityp1("g7", n1[1])
-    check("G-7 그 세트가 고치지 않는 PID 의 절점만 품으면 geometric 은 받는다(rc 0)", rc == 0 and has, (rc, rep.get("problems")))
+    rc2, rep2, det2, has2 = ityp1("g7b", n1[1], kw="*CONSTRAINED_INTERPOLATION_LOCAL", extra="*SET_NODE_LIST\n%10d\n%10d\n" % (93, n4[0]), cidi=93)
+    check("G-7 그 세트가 고치지 않는 PID 의 절점만 품으면 geometric 은 받는다(rc 0) · `_LOCAL` 의 좌표계 번호는 세트로 읽지 않는다",
+          rc == rc2 == 0 and has and has2, (rc, rep.get("problems"), rc2, rep2.get("problems")))
     rc, rep, det, has = ityp1("g8", n4[0], "&sid")
     rc2, rep2, det2, has2 = ityp1("g9", n1[1], "&sid")
     check("G-8 INID 가 `&` — 다시 쓸 절점 세트가 있으면 거절 · 없으면 거절 범위를 넓히지 않는다",
@@ -711,6 +713,7 @@ def part_i(b, d):
         bad = []
         for add, kw in ((["*INITIAL_TEMPERATURE_NODE", "      &nid      25.0"], "*INITIAL_TEMPERATURE_NODE"),
                         (["*CONSTRAINED_JOINT_SPHERICAL", "%10d      &nid" % live], "*CONSTRAINED_JOINT_SPHERICAL"),
+                        (["*ELEMENT_BEAM", "%8d%8d%8d    &nid%8d" % (9001, 77, live, 0)], "*ELEMENT_BEAM"),
                         (["*LOAD_SEGMENT", "%10d%10s%10s" % (5000, "1.0", "0.0") + "%10d" % dead * 4], "*LOAD_SEGMENT"),
                         (["*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d%10d%10d" % (live, 4, 5000, "1.0", 0, live, dead, live)], "*LOAD_NODE_POINT")):
             rc, out = go(case, add)
