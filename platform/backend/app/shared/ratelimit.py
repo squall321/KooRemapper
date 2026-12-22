@@ -49,12 +49,13 @@ def _client_key(request: Request, creds: HTTPAuthorizationCredentials | None, bu
     return f"{bucket}:{ident}"
 
 
-def rate_limit(bucket: str, per_min: int):
-    """Dependency factory. `per_min` requests allowed per 60s sliding window."""
+def rate_limit(bucket: str, per_min: int, credentials=bearer_scheme):
+    """Dependency factory. `per_min` requests allowed per 60s sliding window.
+    `credentials` — the dependency that finds the caller's token (the deck tables also take it from Basic)."""
 
     async def _dep(
         request: Request,
-        creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+        creds: HTTPAuthorizationCredentials | None = Depends(credentials),
     ) -> None:
         if not settings.ratelimit_enabled or per_min <= 0:
             return

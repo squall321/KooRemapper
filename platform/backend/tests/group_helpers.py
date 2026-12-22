@@ -21,9 +21,9 @@ async def make_user(db, department=None) -> User:
     return u
 
 
-def client():
+def client(base_url="http://t", peer="127.0.0.1"):
     from app.main import create_app
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False), base_url="http://t")
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False, client=(peer, 123)), base_url=base_url)
 
 
 def auth(u: User, **extra) -> dict:

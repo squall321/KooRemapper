@@ -34,6 +34,9 @@ def _knows() -> bool:
 needs_bin = pytest.mark.skipif(not _knows(), reason="이 바이너리는 decktables 를 모른다(새 바이너리 전)")
 
 
+HTTPS = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "box.example", "X-Forwarded-Port": "8443"}      # 우리 nginx(8443)가 적는 머리
+
+
 def f10(*v):
     return "".join("%10s" % x for x in v)
 
@@ -140,8 +143,8 @@ async def test_only_who_sees_the_session_reads_and_errors_have_the_odata_shape(d
                 for who, base in ((other, url), (a, hidden)):
                     r = await c.get(base + path, headers=auth(who))
                     assert r.status_code == 404 and r.json()["error"]["message"] == "파일을 찾을 수 없습니다.", (path, r.text)
-                r = await c.get(url + path)
-                assert r.status_code == 401 and "www-authenticate" in r.headers and r.json()["error"]["code"] == "Unauthorized", r.text
+                r = await c.get(url + path, headers=HTTPS)
+                assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Basic ") and r.json()["error"]["code"] == "Unauthorized", r.text
             for path, status in (("/Nope", 404), ("/Parts(77)", 404), ("/Parts(mid=1)", 400), ("/Parts?$filter=nope eq 1", 400), ("/Parts?$expand=x", 501),
                                  ("/Parts?filter=pid eq 1", 400), ("/$batch", 501), ("/Parts(1)/title", 501), ("/Parts?$format=atom", 406),
                                  ("/Parts?$skiptoken=zz", 400), ("/Parts(1)?$filter=pid eq 1", 501), ("/Parts/$count?$top=1", 501), ("?$top=1", 501)):
@@ -168,16 +171,21 @@ async def test_the_links_carry_the_outside_address(db, monkeypatch):
             async def ctx(**h):
                 r = await c.get(url, headers=auth(u, **h))
                 return r.status_code, (r.json().get("@odata.context") or r.json()["error"]["code"])
-            nginx = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "box.example", "X-Forwarded-Port": "8443"}
-            assert await ctx(**nginx) == (200, f"https://box.example:8443{url}/$metadata")
-            assert await ctx(**{**nginx, "X-Forwarded-Port": "443"}) == (200, f"https://box.example{url}/$metadata")
-            assert await ctx(**{**nginx, "X-Forwarded-Host": "a/b?c"}) == (200, f"http://t{url}/$metadata")
+            assert await ctx(**HTTPS) == (200, f"https://box.example:8443{url}/$metadata")
+            assert await ctx(**{**HTTPS, "X-Forwarded-Port": "443"}) == (200, f"https://box.example{url}/$metadata")
+            assert await ctx(**{**HTTPS, "X-Forwarded-Host": "a/b?c"}) == (200, f"http://t{url}/$metadata")
             hub = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "10.0.0.9:4180", "X-Forwarded-Prefix": "/apps/kooremapper_api"}
             monkeypatch.setattr(settings, "public_base", "")
             assert await ctx(**hub) == (503, "PublicAddressUnknown")
             monkeypatch.setattr(settings, "public_base", "https://portal.example:8088")
             assert await ctx(**hub) == (200, f"https://portal.example:8088/apps/kooremapper_api{url}/$metadata")
             assert (await ctx(**{**hub, "X-Forwarded-Prefix": "//evil/x"}))[0] == 503
+            # 운영 노드 — 허브가 터널로 닿아 이웃이 루프백이 아니다. 접두를 못 본 체하면 http 로 시작하는 틀린 주소를 낸다
+            async with client(peer="10.1.2.3") as far:
+                r = await far.get(url, headers=auth(u, **hub))
+                assert r.json()["@odata.context"] == f"https://portal.example:8088/apps/kooremapper_api{url}/$metadata", r.text
+                r = await far.get(url, headers=auth(u, **HTTPS))                  # 접두가 없으면 그 이웃의 다른 머리는 믿지 않는다
+                assert r.json()["@odata.context"] == f"http://t{url}/$metadata", r.text
             r = await c.get(f"{url}/Materials?$select=mid&$filter=e gt 0", headers=auth(u, Prefer="maxpagesize=2", **hub))
             link = urlsplit(r.json()["@odata.nextLink"])
             assert link.netloc == "portal.example:8088" and link.path == f"/apps/kooremapper_api{url}/Materials"
