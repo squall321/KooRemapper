@@ -8885,8 +8885,22 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     바닥)이 있으면 평균으로는 닿자마자 발산하므로 SOFT 를 1 로 적어 작은 값이 되게 하고 어느 재질인지 말한다.
   - 뜻이 사라지는데 고쳐 적지 못하는 것은 카드를 두고 `dropped` 로 말한다 — 묶임이 사라지는 `TIEBREAK` · `_TIED` 접촉, `*CONSTRAINED_INTERPOLATION` 의 종속 절점에 건
     강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다), 인클루드마다 값이 다른 `*PARAMETER_LOCAL`(한 파일로 합치면 마지막 값 하나만 쓰인다).
-  - 받지 못하는 재질 · 섹션을 쓰는 파트가 있으면 파일을 쓰지 않는다(rc 1 · 파트 목록). 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와
-    `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는 그 파일에서 멈춘다.
+  - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
+    그 파일에서 멈춘다.
+
+**못 옮기는 재질**(사용자 결정 2026-12-22) — 「그 카드의 밀도 · E · 푸아송비로 탄성 재질을 넣고 못 옮김으로 보고한다. 유리는 같은 자리 절점을 합쳐 이어진 메시로
+낸다(푸아송비 0.25). 흐르는 파트는 메시만 남기고, 재질 없는 파트에서 멈추는 OpenRadioss 에서는 파트째 뺀다. 값을 읽을 수 없으면 쓰지 않는다.」
+
+- 대신 넣기(지금은 OpenRadioss — 메시까지인 세 대상에는 재질이 아직 없다) — 같은 번호 · 같은 제목의 `*MAT_ELASTIC` 을 그 자리에 넣고 원래 카드는 `dropped`, 넣은
+  값은 `target_detail.elastic_substitutes` 에 적는다. 세 값이 어느 칸에 있는지는 재질마다의 표(`src/export/rules/materials.inc` — Vol_II 줄 번호가 출처)로 읽고, 표에
+  없는 재질 · 곡선으로 준 값 · E 가 없는 재질(`*MAT_ANISOTROPIC_ELASTIC` …)이면 까닭과 함께 rc 1 이다. 거절당하는 솔리드 섹션(PERI · EFG · SPG)은 여느
+  솔리드(ELFORM 1)로 바꾼다.
+- 유리 — `*SECTION_SOLID_PERI` · ELFORM 48 · `*MAT_ELASTIC_PERI` 의 파트. 페리다이나믹스는 요소마다 절점이 따로라 그대로 내면 조각조각 떨어진 메시가 된다. 네 대상 모두
+  그 파트 안에서만 같은 자리 절점을 작은 번호 하나로 합친다. 문턱은 그 파트의 가장 짧은 변의 0.001 배이고, 한 요소의 두 절점이 겹치게 되는 절점은 합치지 않는다. 세트 ·
+  구속이 가리키던 번호도 남은 절점으로 바꾼다. 합친 수와 문턱은 `parts[].joined_nodes` · `join_tolerance` 에 있다.
+- 흐르는 파트 — ALE · 오일러 섹션(ELFORM 5 · 6 · 7 · 11 · 12)인 파트. ELFORM 5 는 고체에도 쓰므로 재질이 폭약 · 빈 공간 · 기체 · 유체일 때만 흐르는 것으로
+  본다. OpenRadioss 에서는 그 파트의 요소와, 그 파트만 가리키는 접촉까지 빼고 `target_detail.parts_left_out` 에 적는다. 흐르는 파트뿐인 덱은 rc 1 이다.
+- 보고의 `parts[].kind` 가 갈래를 말한다(`plain` · `glass` · `flow`).
 
 ### 54.5 거절
 

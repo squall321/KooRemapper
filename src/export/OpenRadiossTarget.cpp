@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 열하나다.
+// 여기서 하는 고쳐 쓰기는 열셋이다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -19,6 +19,10 @@
 //   ⑩ *MAT_GENERAL_VISCOELASTIC → *MAT_HYPERELASTIC_RUBBER(N 0) — 그대로면 LAW42 가 되어 전단이 17 ~ 30 % 뻣뻣하고 부피 강성이 두 배다. 바꾼 꼴은
 //      한 요소로 손식과 0.12 % 안에서 맞는다(재질 조사 one/v77h · v77h2 · v77hv)
 //   ⑪ 터무니없이 단단한 재질(대개 단위가 다른 바닥)이 있으면 벌점 접촉의 SOFT 를 1 로 — 그대로면 닿자마자 발산한다(softStiffness)
+//   ⑫ 받지 않는 재질은 같은 번호의 탄성 재질로, 받지 않는 솔리드 섹션(PERI · EFG · SPG)은 여느 솔리드(ELFORM 1)로 — 그대로 빼면 파트가 비어 멈춘다
+//      (오류 178 · 179). 값은 ExportMaterials.h 가 읽는다(사용자 결정 2026-12-22)
+//   ⑬ 흐르는 파트(ALE · 오일러)는 파트 · 요소와 그 파트만 가리키는 접촉까지 뺀다(같은 결정 — 재질 없이 메시만 남기면 starter 가 멈춘다)
+#include "export/ExportMaterials.h"
 #include "export/ExportTarget.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -82,7 +86,7 @@ bool endsWith(const std::string& s, const char* tail) {
 }
 std::string bare(std::string kw) {
     for (const char* t : {"_TITLE", "_ID"}) if (endsWith(kw, t)) kw.resize(kw.size() - std::strlen(t));
-    return kw;
+    return materialName(kw);
 }
 long long intOf(const std::vector<std::string>& f, size_t i) {
     long long v = 0;
@@ -108,6 +112,7 @@ private:
         bool changed = false;              // 참이면 text, 거짓이면 덱의 줄 그대로
         bool whole = false;                // 블록을 통째로 새로 적었다 — 덱의 줄 자리로 더 고치지 않는다
         std::vector<std::string> text;
+        std::vector<char> cut;             // 참인 줄은 적지 않는다(비었으면 뺄 줄이 없다) — text 나 덱의 줄 차례
         std::string note;                  // 뺀 카드 자리에 남기는 주석
     };
     const Model& m_;
@@ -120,7 +125,8 @@ private:
     std::set<long long> coords_;           // 덱의 좌표계 번호
     std::set<long long> follower_;         // *CONSTRAINED_INTERPOLATION 의 종속 절점
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
-    std::map<int, size_t> matBlock_;       // MID → 재질 카드의 블록
+    MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
+    std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
     std::map<std::pair<int, std::string>, std::string> vars_;   // (파일 차례 — 전역은 -1, 변수 이름) → 값. *PARAMETER · *PARAMETER_LOCAL
@@ -132,7 +138,8 @@ private:
     const Block& B(size_t b) const { return m_.deck.blocks[b]; }
     int width(size_t b) const { return keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth) >= 20 ? 20 : 10; }
     std::vector<std::string> cut(size_t b, size_t line) const { return cardcut::cut(L()[line], width(b)).f; }
-    std::string matOf(int mid) const { const auto it = matBlock_.find(mid); return it == matBlock_.end() ? std::string() : bare(B(it->second).keyword); }
+    const Material* material(int mid) const { const auto it = m_.materials.find(mid); return it == m_.materials.end() ? nullptr : &it->second; }
+    bool elastic(int mid) const { const Material* k = material(mid); return k && (k->name == "*MAT_ELASTIC" || mat_.elastic.count(mid)); }   // 낸 파일에서 탄성 재질인가
 
     // 정수 칸 — 수이거나 정수 변수(&이름). 못 읽으면 0
     int idOf(const std::vector<std::string>& f, size_t i, size_t line) const {
@@ -189,6 +196,9 @@ private:
     void rigidSets(Ledger& led);
     void otherNotes(size_t b, Ledger& led);
     void shellPressure(Ledger& led);
+    void substitute(size_t b, const Material& k, Ledger& led);
+    void solidSection(size_t b, Ledger& led);
+    void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
     void addNodeSet(int sid, const std::string& title, const std::vector<int>& ids);
 };
@@ -238,12 +248,17 @@ void OrWriter::sectionNotes(size_t b, Ledger& led) {
         const long long ef = intOf(f, 1);
         const std::string e = "ELFORM " + std::to_string(ef);
         if (kw == "*SECTION_SOLID") {
+            if (ef == 48) {
+                lineOf(b, rows[r]) = kw_setField(L()[rows[r]], width(b), width(b), "1");
+                led.mark(static_cast<int>(b), Cls::Dropped, "페리다이나믹스 정식은 옮겨지지 않는다 — ELFORM 1 로 적었다");
+                rewrites_.push_back("*SECTION_SOLID " + std::to_string(intOf(f, 0)) + " 의 ELFORM 48 을 1 로");
+            }
             if (ef == -1 || ef == -2) {     // 그대로 두면 감차 적분(-1 → Isolid 24 · -2 → 1)으로 떨어진다
                 lineOf(b, rows[r]) = kw_setField(L()[rows[r]], width(b), width(b), "2");
                 rewrites_.push_back("*SECTION_SOLID " + std::to_string(intOf(f, 0)) + " 의 ELFORM " + std::to_string(ef) + " 을 2 로");
             }
             led.mark(static_cast<int>(b), Cls::Approx,
-                     ef == 0 || ef == 1             ? e + " 은 Isolid 24(감차 적분 · 물리 안정화)가 된다"
+                     ef == 0 || ef == 1 || ef == 48 ? e + " 은 Isolid 24(감차 적분 · 물리 안정화)가 된다"
                      : ef == -1 || ef == -2         ? e + " 을 2 로 적어 Isolid 18(2×2×2 적분)이 되게 했다 — 전단 잠김을 줄인 식은 아니다"
                      : ef == 2 || ef == 3           ? e + " 은 Isolid 18(2×2×2 적분)이 된다"
                      : ef == 5 || ef == 11 || ef == 12 ? e + "(ALE)은 메시를 따라 움직이는 보통 요소(Isolid 1)가 된다 — 물질이 메시를 지나 흐르지 않는다"
@@ -347,25 +362,37 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
     size_t bad = 0;
     if (kw == "*NODE") {
         // 리더가 읽은 절점이 정본이다 — 표준 칸으로 읽은 값이 그것과 다르면 읽은 값으로 다시 적는다. 두 번 적은 번호는 뒤의 것만 남긴다(starter 오류 56)
-        size_t held = 0, twice = 0;
+        size_t held = 0, twice = 0, joined = 0;
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
             if (cardcut::isCommentLine(l) || cardcut::isBlank(l)) continue;
             std::vector<std::string> f;
             bool same = false;
             const Node* n = nodeLine(l, iw, f, same);
-            if (!n) continue;
+            const int tc = f.size() > 4 ? static_cast<int>(realOf(f, 4)) : 0, rc = f.size() > 5 ? static_cast<int>(realOf(f, 5)) : 0;
+            const bool fix = (tc > 0 && tc < 8) || (rc > 0 && rc < 8);
+            if (!n) {                                  // 유리의 같은 자리 절점 — 남은 절점에 합쳤다
+                const int id = static_cast<int>(intOf(f, 0));
+                const auto to = m_.joined.find(id);
+                if (to == m_.joined.end() || m_.joinedKept.count(id)) continue;
+                if (fix) { held_[{tc, rc}].push_back(to->second); ++held; }
+                lineOf(b, j).clear();
+                ++joined;
+                continue;
+            }
             if (lastNode_.count(n->id) && lastNode_[n->id] != j) { lineOf(b, j).clear(); ++twice; continue; }
-            const int tc = static_cast<int>(realOf(f, 4)), rc = static_cast<int>(realOf(f, 5));
-            if ((tc > 0 && tc < 8) || (rc > 0 && rc < 8)) { held_[{tc, rc}].push_back(n->id); ++held; }
+            if (fix) { held_[{tc, rc}].push_back(n->id); ++held; }
             if (same) continue;
             lineOf(b, j) = pad(std::to_string(n->id), iw) + newnoderefs::realField(n->x, rw) + newnoderefs::realField(n->y, rw) + newnoderefs::realField(n->z, rw);
             ++bad;
         }
-        if (twice) {
+        if (twice || joined) {
             std::vector<std::string>& t = textOf(b);
             t.erase(std::remove(t.begin() + 1, t.end(), std::string()), t.end());
             out_[b].whole = true;                      // 줄 자리가 밀렸다
+        }
+        if (joined) rewrites_.push_back("*NODE 유리의 같은 자리 절점 " + std::to_string(joined) + " 개를 뺌");
+        if (twice) {
             led.mark(static_cast<int>(b), Cls::Exact, "두 번 적은 절점 " + std::to_string(twice) + " 개는 뒤의 것만 남겼다");
             rewrites_.push_back("*NODE 두 번 적은 번호 " + std::to_string(twice) + " 개를 뺌");
         }
@@ -513,13 +540,13 @@ void OrWriter::composite(size_t b, Ledger& led) {
             int mid = idOf(f, 4 * a, d[k]);
             if (mid <= 0) continue;
             plies_[static_cast<int>(b)].insert(mid);
-            if (!solid && matOf(mid) == "*MAT_ELASTIC") {
+            if (!solid && elastic(mid)) {
+                const Material& k = *material(mid);
                 int& copy = plastic_[mid];
                 if (!copy) {
-                    const auto m = cut(matBlock_[mid], cardsOf(matBlock_[mid])[0]);
                     std::string row;
                     copy = nextMat_++;
-                    for (size_t c = 1; c < 4; ++c) row += fit(c < m.size() ? deckscan::trim(m[c]) : std::string(), 10);
+                    for (const double v : {k.ro, k.e, k.pr}) row += newnoderefs::realField(v, 10);
                     addCards({"*MAT_PIECEWISE_LINEAR_PLASTICITY", i10(copy) + row + fit("1.0e20", 10), i10(0), i10(0), i10(0)});
                 }
                 swapped.insert(mid);
@@ -548,7 +575,7 @@ void OrWriter::composite(size_t b, Ledger& led) {
 // *MAT_GENERAL_VISCOELASTIC(전단 Prony) → *MAT_HYPERELASTIC_RUBBER(N 0) — 장기 전단은 C10 = G∞/2, 부피 강성은 푸아송비로, 나머지 항은 그대로
 void OrWriter::prony(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
-    if (kw != "*MAT_GENERAL_VISCOELASTIC" && kw != "*MAT_076") return;
+    if (kw != "*MAT_GENERAL_VISCOELASTIC") return;
     const auto rows = cardsOf(b);
     const int bi = static_cast<int>(b);
     if (rows.size() < 3) { led.mark(bi, Cls::Dropped, "이완 항이 카드에 없다"); return; }
@@ -622,6 +649,11 @@ void OrWriter::renameContact(size_t b) {
         rewrites_.push_back(B(b).keyword + " 를 " + kw + " 로");
         return;
     }
+    if (const std::string n = materialName(kw); n != kw) {     // 숫자 이름(*MAT_024)은 이름으로 — 규칙과 확인이 이름의 것이다
+        textOf(b)[0].replace(0, kw.size(), n);
+        rewrites_.push_back(kw + " 를 " + n + " 로");
+        return;
+    }
     if (!starts(kw, "*CONTACT_")) return;
     if (const size_t th = kw.find("_THERMAL"); th != std::string::npos) {     // 열전달 카드(THRM 1)와 이름의 꼬리를 뗀다 — 기계 접촉만 남긴다
         const auto c = ct_parseContacts(std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end)));
@@ -646,16 +678,14 @@ void OrWriter::renameContact(size_t b) {
 int OrWriter::stiffMaterial() const {
     std::set<int> used;
     for (const Elem& e : m_.elems)
-        if (const auto p = m_.parts.find(e.pid); p != m_.parts.end()) used.insert(p->second.mid);
+        if (const auto p = m_.parts.find(e.pid); p != m_.parts.end() && p->second.kind != PartKind::Flow) used.insert(p->second.mid);
     double top = 0, light = 0, speed = 0;              // 가장 큰 E · 가장 작은 RO · 가장 큰 E/RO
     int mid = 0;
     for (const int id : used) {
-        static const char* const kinds[] = {"*MAT_ELASTIC", "*MAT_001", "*MAT_PLASTIC_KINEMATIC", "*MAT_003", "*MAT_RIGID", "*MAT_020", "*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024"};
-        const std::string kw = matOf(id);
-        if (std::none_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kw == k; })) continue;
-        const size_t b = matBlock_.at(id);
-        const auto f = cut(b, cardsOf(b)[0]);
-        const double ro = realOf(f, 1), e = realOf(f, 2);
+        static const char* const kinds[] = {"*MAT_PLASTIC_KINEMATIC", "*MAT_RIGID", "*MAT_PIECEWISE_LINEAR_PLASTICITY"};
+        const Material* k = material(id);
+        if (!k || (!elastic(id) && std::none_of(std::begin(kinds), std::end(kinds), [&](const char* n) { return k->name == n; }))) continue;
+        const double ro = k->ro, e = k->e;
         if (ro <= 0 || e <= 0) continue;
         if (e > top) { top = e; mid = id; }
         light = light == 0 ? ro : std::min(light, ro);
@@ -810,7 +840,7 @@ void OrWriter::rigidSets(Ledger& led) {
         const std::string kw = bare(B(b).keyword);
         const auto rows = cardsOf(b);
         if (rows.empty()) continue;
-        if (kw == "*MAT_RIGID" || kw == "*MAT_020") rigidMid.insert(static_cast<int>(intOf(cut(b, rows[0]), 0)));
+        if (kw == "*MAT_RIGID") rigidMid.insert(static_cast<int>(intOf(cut(b, rows[0]), 0)));
         if (!starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) continue;
         const auto f = cut(b, rows[0]);
         const int sid = static_cast<int>(intOf(f, 2) ? intOf(f, 2) : intOf(f, 0));    // NSID 0 은 PID 를 세트 번호로 쓴다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY)
@@ -932,7 +962,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             const auto sc = m_.sections.find(p->second.secid);
             const int ef = sc == m_.sections.end() ? 0 : sc->second.elform;
             const bool full = ef == 2 || ef == 3 || ef == -1 || ef == -2;
-            if (matOf(p->second.mid) == "*MAT_ELASTIC") {
+            if (elastic(p->second.mid)) {
                 led.mark(bi, Cls::Dropped, "탄성 재질 솔리드의 초기 응력은 받는다고 적고 0 으로 푼다(재 봄) — 뺐다");
                 out_[b].keep = false;
             } else if (full != (nint > 1)) {
@@ -955,7 +985,91 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
 
 // ── 파트의 재질 · 섹션 ──────────────────────────────────────────────────────
 
-// 옮기지 못하는 재질 · 섹션을 가리키는 파트가 있으면 까닭(갈림길 물음 1 — 결정 전에는 쓰지 않는다). 덱에 카드가 아예 없는 파트는 적어 두기만 한다
+// 받지 않는 재질 — 같은 번호 · 제목의 탄성 재질을 넣는다. 대장의 분류는 규칙대로 못 옮김이다
+void OrWriter::substitute(size_t b, const Material& k, Ledger& led) {
+    const int w = width(b);
+    auto num = [&](double v) { return newnoderefs::realField(v, w); };
+    std::vector<std::string> v = {"*MAT_ELASTIC"};
+    if (endsWith(B(b).keyword, "_TITLE")) { v[0] += "_TITLE"; v.push_back(L()[dataOf(b)[0]]); }
+    const std::string id = std::to_string(k.id);
+    v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(k.ro) + num(k.e) + num(k.pr));
+    Out& o = out_[b];
+    o.keep = o.changed = o.whole = true;
+    o.text = v;
+    led.mark(static_cast<int>(b), Cls::Dropped, elasticNote(k));
+    rewrites_.push_back(k.name + " " + id + " 을 *MAT_ELASTIC 으로");
+}
+
+// 받지 않는 솔리드 섹션(PERI · EFG · SPG …) — 같은 번호의 여느 솔리드로
+void OrWriter::solidSection(size_t b, Ledger& led) {
+    std::vector<std::string> v = {"*SECTION_SOLID"};
+    if (endsWith(B(b).keyword, "_TITLE")) { v[0] += "_TITLE"; v.push_back(L()[dataOf(b)[0]]); }
+    std::string ids;
+    for (const auto& [sid, s] : m_.sections)
+        if (s.block == static_cast<int>(b)) {
+            const std::string id = std::to_string(sid);
+            v.push_back(std::string(static_cast<size_t>(width(b)) - id.size(), ' ') + id + std::string(static_cast<size_t>(width(b)) - 1, ' ') + "1");
+            ids += (ids.empty() ? "" : " · ") + id;
+        }
+    if (ids.empty()) return;
+    Out& o = out_[b];
+    o.keep = o.changed = o.whole = true;
+    o.text = v;
+    led.mark(static_cast<int>(b), Cls::Dropped, "대신 여느 솔리드 섹션(ELFORM 1)을 넣었다");
+    rewrites_.push_back(B(b).keyword + " " + ids + " 을 *SECTION_SOLID ELFORM 1 로");
+}
+
+// 흐르는 파트 — 요소 줄을 빼고, 남은 요소가 하나도 받지 않는 접촉을 뺀다(빈 파트 세트의 접촉은 starter 가 죽는다 — 잼). *PART 줄은 checkParts 가 뺀다
+void OrWriter::leaveOutFlow(Ledger& led) {
+    if (flow_.empty()) return;
+    std::map<int, std::map<int, size_t>> n;            // 블록 → 파트 → 뺀 요소
+    std::unordered_set<int> live;                      // 남은 요소가 쓰는 절점
+    for (size_t i = 0; i < m_.elems.size(); ++i) {
+        const Elem& e = m_.elems[i];
+        if (!flow_.count(e.pid)) { live.insert(m_.nodesOf(e), m_.nodesOf(e) + e.n); continue; }
+        ++n[e.block][e.pid];
+        Out& o = out_[static_cast<size_t>(e.block)];
+        const CardAt& c = m_.cards[i];
+        const size_t begin = B(static_cast<size_t>(e.block)).begin, end = B(static_cast<size_t>(e.block)).end;
+        if (c.line < 0) continue;
+        if (o.cut.empty()) o.cut.assign(end - begin, 0);
+        size_t left = c.lines;
+        for (size_t j = static_cast<size_t>(c.line); j < end && left; ++j)
+            if (!cardcut::isCommentLine(L()[j])) { o.cut[j - begin] = 1; --left; }
+    }
+    for (const auto& [b, parts] : n) {
+        size_t sum = 0;
+        std::string ids;
+        for (const auto& [pid, k] : parts) { sum += k; ids += (ids.empty() ? "" : " · ") + std::to_string(pid); }
+        led.mark(b, Cls::Dropped, "흐르는 파트 " + ids + " 의 요소 " + std::to_string(sum) + " 개를 파트째 뺐다");
+        if (sum < B(static_cast<size_t>(b)).items) continue;
+        out_[static_cast<size_t>(b)].keep = false;
+        out_[static_cast<size_t>(b)].note = "$ [export_solver] left out: " + B(static_cast<size_t>(b)).keyword + " (" + std::to_string(B(static_cast<size_t>(b)).line) + ") - parts the material flows through";
+    }
+    auto setOf = [&](Set::Kind k, int id) -> const Set* {
+        const auto s = std::find_if(m_.sets.begin(), m_.sets.end(), [&](const Set& x) { return x.kind == k && x.id == id && x.resolved; });
+        return s == m_.sets.end() ? nullptr : &*s;
+    };
+    // 접촉의 한 쪽(Vol_I *CONTACT SURFATYP — 0 세그먼트 세트 · 2 파트 세트 · 3 파트 · 4 절점 세트)이 뺀 파트뿐인가
+    auto left = [&](int type, int id) {
+        if (type == 3) return flow_.count(id) != 0;
+        const Set* s = type == 2 ? setOf(Set::Kind::Part, id) : type == 0 && id ? setOf(Set::Kind::Segment, id) : type == 4 ? setOf(Set::Kind::Node, id) : nullptr;
+        if (!s) return false;
+        if (type == 2) return !s->ids.empty() && std::all_of(s->ids.begin(), s->ids.end(), [&](int p) { return flow_.count(p) || !m_.parts.count(p); });
+        if (type == 4) return !s->ids.empty() && std::none_of(s->ids.begin(), s->ids.end(), [&](int v) { return live.count(v) != 0; });
+        return !s->segments.empty() && std::none_of(s->segments.begin(), s->segments.end(), [&](const std::array<int, 4>& g) { return std::all_of(g.begin(), g.end(), [&](int v) { return live.count(v) != 0; }); });
+    };
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_")) continue;
+        const auto c = ct_parseContacts(std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end)));
+        if (c.empty() || (!left(c[0].sstyp, c[0].ssid) && !left(c[0].mstyp, c[0].msid))) continue;
+        out_[b].keep = false;
+        out_[b].note = "$ [export_solver] left out: " + B(b).keyword + " (" + std::to_string(B(b).line) + ") - one side is only parts that were left out";
+        led.mark(static_cast<int>(b), Cls::Dropped, "한 쪽이 뺀 파트(흐르는 것)뿐이라 접촉을 뺐다");
+    }
+}
+
+// 재질 · 섹션이 파일에 없는 파트 — 요소가 없으면 뺀다. 요소가 있는데 받지 않는 섹션이면 까닭을 돌려준다. 덱에 카드가 아예 없는 파트는 적어 두기만 한다
 std::string OrWriter::checkParts(Ledger& led) {
     std::map<int, std::set<int>> used;      // 파트 → 그 요소가 적힌 블록
     for (const Elem& e : m_.elems) if (e.family != Family::Mass && e.family != Family::Plotel) used[e.pid].insert(e.block);
@@ -965,9 +1079,9 @@ std::string OrWriter::checkParts(Ledger& led) {
         if (++n <= 10) bad += (bad.empty() ? "" : ", ") + std::string("파트 ") + std::to_string(pid) + "(" + what + ")";
     };
     auto kept = [&](int mid, int secid) {   // 재질 · 섹션 카드가 낸 파일에 있나
-        const auto mat = matBlock_.find(mid);
+        const Material* mat = material(mid);
         const auto sec = m_.sections.find(secid);
-        return std::make_pair(mat != matBlock_.end() && out_[mat->second].keep, sec != m_.sections.end() && sec->second.block >= 0 && out_[static_cast<size_t>(sec->second.block)].keep);
+        return std::make_pair(mat && out_[static_cast<size_t>(mat->block)].keep, sec != m_.sections.end() && sec->second.block >= 0 && out_[static_cast<size_t>(sec->second.block)].keep);
     };
     // PID 를 변수로 적은 *PART — 모델에는 없다. 요소가 없고 재질이나 섹션도 옮겨지지 않으면 그 두 줄을 뺀다
     std::set<int> named;                    // 변수로 적은 PID
@@ -997,41 +1111,37 @@ std::string OrWriter::checkParts(Ledger& led) {
             continue;
         }
         if (!out_[static_cast<size_t>(p.block)].keep) continue;
+        if (flow_.count(pid)) { gone.insert(pid); continue; }
         if (p.composite) {
             if (!has) continue;
-            for (const int mid : plies_[p.block]) {
-                const auto it = matBlock_.find(mid);
-                if (it == matBlock_.end()) {
+            for (const int mid : plies_[p.block])
+                if (!material(mid)) {
                     noMaterial_.push_back(pid);
                     led.mark(p.block, Cls::Dropped, "층의 재질 " + std::to_string(mid) + " 카드가 덱에 없다 — starter 가 읽지 못한다(오류 31 · 179)");
-                } else if (!out_[it->second].keep) refuse(pid, B(it->second).keyword);
-            }
+                }
             continue;
         }
         if (!p.mid || !p.secid) {           // 재질 · 섹션 번호를 &변수로 적은 카드는 번호를 모른다 — 판정하지 않는다
             const auto d = dataOf(static_cast<size_t>(p.block));
             if (std::any_of(d.begin(), d.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; })) continue;
         }
-        const auto mat = matBlock_.find(p.mid);
+        const Material* mat = material(p.mid);
         const auto sec = m_.sections.find(p.secid);
-        const size_t mb = mat == matBlock_.end() ? out_.size() : mat->second;
         const size_t sb = sec == m_.sections.end() || sec->second.block < 0 ? out_.size() : static_cast<size_t>(sec->second.block);
         const auto [matOk, secOk] = kept(p.mid, p.secid);
         if (!matOk || !secOk) {
             if (!has) { gone.insert(pid); continue; }
-            if (mb < out_.size() && !matOk) refuse(pid, B(mb).keyword);
             if (sb < out_.size() && !secOk) refuse(pid, B(sb).keyword);
-            if (mb == out_.size()) noMaterial_.push_back(pid);
+            if (!mat) noMaterial_.push_back(pid);
             if (sb == out_.size()) noSection_.push_back(pid);
-            if (mb == out_.size() || sb == out_.size())
-                led.mark(p.block, Cls::Dropped, "파트 " + std::to_string(pid) + " 의 " + (mb == out_.size() ? std::string("재질") : std::string("섹션")) + " 카드가 덱에 없다 — starter 가 읽지 못한다(오류 178 · 179)");
+            if (!mat || sb == out_.size())
+                led.mark(p.block, Cls::Dropped, "파트 " + std::to_string(pid) + " 의 " + (!mat ? std::string("재질") : std::string("섹션")) + " 카드가 덱에 없다 — starter 가 읽지 못한다(오류 178 · 179)");
         }
         if (p.eosid && matOk) {
-            const std::string mk = bare(B(mb).keyword);
-            if ((secOk && sec->second.keyword == "*SECTION_SHELL") || (mk != "*MAT_NULL" && mk != "*MAT_009" && mk != "*MAT_JOHNSON_COOK" && mk != "*MAT_015")) noEos.insert(pid);
+            if ((secOk && sec->second.keyword == "*SECTION_SHELL") || (mat->name != "*MAT_NULL" && mat->name != "*MAT_JOHNSON_COOK")) noEos.insert(pid);
         }
     }
-    if (n) return "starter 가 받지 못하는 재질이나 섹션을 쓰는 파트가 있다 — " + bad + (n > 10 ? " 외 " + std::to_string(n - 10) + " 파트" : "") +
+    if (n) return "starter 가 받지 못하는 섹션을 쓰는 파트가 있다 — " + bad + (n > 10 ? " 외 " + std::to_string(n - 10) + " 파트" : "") +
                   ". 그 카드를 빼면 파트가 비어 starter 가 파일을 읽지 못한다";
     if (gone.empty() && noEos.empty() && goneRow.empty()) return std::string();
     for (size_t b = 0; b < out_.size(); ++b) {
@@ -1043,7 +1153,8 @@ std::string OrWriter::checkParts(Ledger& led) {
             if (goneRow.count(d[i + 1]) || gone.count(pid)) {
                 cutLines.insert(d[i]);
                 cutLines.insert(d[i + 1]);
-                led.mark(static_cast<int>(b), Cls::Dropped, "요소가 없고 재질이나 섹션도 옮겨지지 않은 파트 " + std::to_string(pid) + " 를 뺐다");
+                led.mark(static_cast<int>(b), Cls::Dropped, flow_.count(pid) ? "재질이 메시를 지나 흐르는 파트(ALE · 오일러) " + std::to_string(pid) + " 를 요소째 뺐다 — starter 는 재질 없는 파트에서 멈춘다"
+                                                                             : "요소가 없고 재질이나 섹션도 옮겨지지 않은 파트 " + std::to_string(pid) + " 를 뺐다");
             } else if (noEos.count(pid)) {
                 lineOf(b, d[i + 1]) = kw_setField(L()[d[i + 1]], 3 * width(b), width(b), "0");
                 led.mark(static_cast<int>(b), Cls::Exact, "파트 " + std::to_string(pid) + " 의 EOSID 를 0 으로 적었다 — 이 재질 · 요소는 상태식을 쓰지 않는다");
@@ -1102,18 +1213,25 @@ std::string OrWriter::plan(Ledger& led) {
     for (const Set& s : m_.sets) nextSet_ = std::max(nextSet_, s.id);
     ++nextSet_;
     for (size_t b = 0; b < out_.size(); ++b) {
-        const bool mat = starts(B(b).keyword, "*MAT_") && !starts(B(b).keyword, "*MAT_ADD_") && !starts(B(b).keyword, "*MAT_THERMAL_");
-        if (!mat && !starts(B(b).keyword, "*DEFINE_")) continue;
+        if (!starts(B(b).keyword, "*DEFINE_")) continue;
         const auto r = cardsOf(b);
         if (r.empty()) continue;
-        if (mat) { matBlock_.emplace(static_cast<int>(intOf(cut(b, r[0]), 0)), b); continue; }
         nextCurve_ = std::max(nextCurve_, static_cast<int>(intOf(cut(b, r[0]), 0)));
         if (starts(B(b).keyword, "*DEFINE_COORDINATE_")) for (const size_t j : r) coords_.insert(intOf(cut(b, j), 0));
     }
     ++nextCurve_;
-    if (!matBlock_.empty()) nextMat_ = std::max(0, matBlock_.rbegin()->first);
-    ++nextMat_;
+    nextMat_ = m_.materials.empty() ? 1 : m_.materials.rbegin()->first + 1;
     variables(led);
+    mat_ = planMaterials(m_, [&](int mid) {
+        const auto& e = led.entries()[static_cast<size_t>(material(mid)->block)];
+        return e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
+    });
+    if (!mat_.refuse.empty()) return mat_.refuse;
+    for (const auto& [pid, p] : m_.parts) if (p.kind == PartKind::Flow) flow_.insert(pid);
+    if (std::all_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return flow_.count(e.pid) != 0; }))
+        return "재질이 메시를 지나 흐르는 파트(ALE · 오일러)뿐이다 — 빼면 남는 요소가 없다";
+    std::map<size_t, const Material*> swap;            // 블록 → 탄성으로 대신할 재질
+    for (const int mid : mat_.elastic) swap.emplace(static_cast<size_t>(material(mid)->block), material(mid));
     stiff_ = stiffMaterial();
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bare(B(b).keyword);
@@ -1147,11 +1265,16 @@ std::string OrWriter::plan(Ledger& led) {
         Out& o = out_[b];
         o.keep = e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx || weakened(kw) ||
                             std::any_of(std::begin(kKeep), std::end(kKeep), [&](const char* k) { return kw == k; }));
+        if (const auto k = swap.find(b); k != swap.end()) { substitute(b, *k->second, led); continue; }
+        if (!o.keep && starts(kw, "*SECTION_SOLID_")) solidSection(b, led);
         if (!o.keep) {
             if (e.cls == Cls::Dropped) o.note = "$ [export_solver] left out: " + kw + " (" + std::to_string(B(b).line) + ")";
             continue;
         }
+        if (o.whole) continue;                         // 섹션을 새로 적었다
         led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
+        if (const auto left = m_.joinedLeft.find(static_cast<int>(b)); left != m_.joinedLeft.end())
+            led.mark(static_cast<int>(b), Cls::Approx, "유리에서 합친 절점을 가리키는 칸 " + std::to_string(left->second) + " 개를 고치지 못했다 — 그 절점을 요소에 붙지 않은 채 남겨 두었다. 이 카드를 확인한다");
         meshLines(b, led);
         quadratic(b, led);
         composite(b, led);
@@ -1163,6 +1286,7 @@ std::string OrWriter::plan(Ledger& led) {
         sectionNotes(b, led);
         otherNotes(b, led);
     }
+    leaveOutFlow(led);
     shellPressure(led);
     timeCurves(led);
     rigidSets(led);
@@ -1192,7 +1316,7 @@ void OrWriter::emit(std::ostream& out, const std::vector<std::string>& head) {
         const size_t n = o.changed ? o.text.size() : B(b).end - B(b).begin;
         size_t last = 0;
         for (size_t j = 0; j < n; ++j) if (!cardcut::isBlank(first[j]) && !cardcut::isCommentLine(first[j])) last = j;
-        for (size_t j = 0; j < n; ++j) if (j <= last || !cardcut::isBlank(first[j])) out << first[j] << '\n';
+        for (size_t j = 0; j < n; ++j) if ((j <= last || !cardcut::isBlank(first[j])) && (o.cut.empty() || !o.cut[j])) out << first[j] << '\n';
     }
     if (!added_.empty()) out << "$ [export_solver] added cards\n";
     for (const auto& l : added_) out << l << '\n';
@@ -1207,10 +1331,16 @@ std::string OrWriter::detailJson() const {
         for (size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + std::to_string(v[i]);
         return s + "]";
     };
+    auto num = [](double v) { const std::string t = real(v); return t.back() == '.' ? t + "0" : t; };   // 「3.」 은 JSON 이 아니다
+    std::string swapped;
+    for (const int mid : mat_.elastic) {
+        const Material& k = *material(mid);
+        swapped += (swapped.empty() ? "" : ", ") + std::string("{\"mid\": ") + std::to_string(mid) + ", \"material\": " + json::quote(k.name) + ", \"density\": " + num(k.ro) + ", \"young\": " + num(k.e) + ", \"poisson\": " + num(k.pr) + "}";
+    }
     std::string s = "{\"kept_blocks\": " + std::to_string(kept) + ", \"rewrites\": [";
     for (size_t i = 0; i < rewrites_.size() && i < 200; ++i) s += (i ? ", " : "") + json::quote(rewrites_[i]);
     return s + "], \"rewrite_count\": " + std::to_string(rewrites_.size()) + ", \"parts_without_material\": " + ints(noMaterial_) +
-           ", \"parts_without_section\": " + ints(noSection_) + "}";
+           ", \"parts_without_section\": " + ints(noSection_) + ", \"parts_left_out\": " + ints(std::vector<int>(flow_.begin(), flow_.end())) + ", \"elastic_substitutes\": [" + swapped + "]}";
 }
 
 }  // namespace
