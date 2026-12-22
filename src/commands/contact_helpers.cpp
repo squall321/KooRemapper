@@ -485,8 +485,17 @@ void ct_resolveSetRanges(std::vector<SetDef>& sets, const KooRemapper::Mesh& mes
         const std::vector<int>* def = (s.type == "PART") ? &parts
                                     : (s.type == "NODE") ? &nodes : nullptr;
         if (!def) { s.membersKnown = false; continue; }
-        for (int id : *def)
-            if (ct_setContains(s, id)) s.ids.push_back(id);
+        // 범위마다 정렬된 정의 목록에서 구간을 찾아 표시하고, 정의 차례로 한 번에 낸다(겹친 범위도 한 번). 예전엔 ID 마다 자라는 멤버
+        // 목록을 처음부터 뒤져 제곱으로 늘었다 — 절점 30 만 개 범위에 9 초(2026-12-22)
+        std::vector<char> hit(def->size(), 0);
+        for (const auto& [beg, end, inc] : s.ranges) {
+            const auto from = std::lower_bound(def->begin(), def->end(), beg);
+            const auto to = std::upper_bound(from, def->end(), end);
+            for (auto it = from; it != to; ++it)
+                if (inc <= 1 || (*it - beg) % inc == 0) hit[it - def->begin()] = 1;
+        }
+        for (size_t k = 0; k < hit.size(); ++k)
+            if (hit[k]) s.ids.push_back((*def)[k]);
         s.rangesResolved = true;
     }
 }

@@ -10,6 +10,7 @@
   optimize 는 그 LONG 카드의 10 칸 자리에 써서 값을 다른 칸에 넣었다.
   `_TITLE` 세트의 제목 줄이 비어 있으면 그 줄을 건너뛰어 SID 줄을 제목으로 · 첫 멤버를 SID 로 읽었다(KooCAE 낙하 덱이 빈 제목으로 쓴다).
   `_GENERATE_COLLECT` 의 범위쌍은 멤버 목록으로 읽었다(`1 3` 이 파트 1 과 3 — 뜻은 1 ~ 3).
+  범위(`_GENERATE`)를 정의된 절점으로 좁히는 걸음이 멤버 수의 제곱이었다(8 만 절점 0.66 초 · 30 만 9 초).
 
 무엇을 보나.
   A. 같은 모형을 일곱 꼴(표준 · I10 · LONG · `+` · `-` · `%` · 쉼표)로 쓴 덱 — contact analyze 의 접촉 · 세트 줄과 modelmeta 의 연결이 표준과 같다
@@ -17,6 +18,7 @@
   C. `_GENERATE_COLLECT` · `_GENERATE_INCREMENT_COLLECT`
   D. LONG 덱을 고치는 길 — create 의 새 번호 · modify 의 칸 · 선택 카드 · convert · optimize 의 Card A · assemble 의 skip_existing
   E. 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다 — 새 세트 · 접촉 번호가 그 안의 번호 위
+  F. 큰 범위 세트 — 제곱으로 늘지 않는다
 
 usage: test_contact_set_width.py <KooRemapper 바이너리>
 """
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 FAILS = []
 BIN = ""
@@ -274,6 +277,25 @@ def sec_e(d):
     check("E assemble contact create — 새 CID 56", c == ["56"], (c, out[-300:]))
 
 
+def sec_f(d):
+    print("[F 큰 범위 세트]")
+    n = 300000
+    head = ["*KEYWORD", "*NODE"] + ["%8d%16.4f%16.4f%16.4f" % (i, i % 97, i % 89, i * 1e-3) for i in range(1, n + 1)]
+    tail = ["*ELEMENT_SOLID", "%8d%8d" % (1, 1) + "".join("%8d" % v for v in (1, 2, 3, 4, 5, 6, 7, 8)), "*PART", "p", "%10d%10d%10d" % (1, 1, 1)]
+    write(d, "f0.k", head + tail + ["*END"])
+    write(d, "f1.k", head + tail + ["*SET_NODE_LIST_GENERATE", "%10d" % 5, "%10d%10d%10d%10d" % (10, n, 1, 20), "*END"])
+    best = []
+    for m in ("f0.k", "f1.k"):
+        ts = []
+        for _ in range(2):
+            t = time.time()
+            rc, keep, _ = analyze(d, m)
+            ts.append(time.time() - t)
+        best.append(min(ts))
+    check("F 절점 30 만 · 겹친 범위 둘 — 멤버 30 만(겹침은 한 번)", any("SET_NODE_GENERATE 5: %d entries" % n in k for k in keep), keep)
+    check("F 범위 세트가 더하는 시간 2 초 아래(예전 9 초쯤)", best[1] - best[0] < 2.0, best)
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -282,7 +304,7 @@ def main():
     BIN = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="ctwidth_")
     try:
-        for sec in (sec_a, sec_b, sec_c, sec_d, sec_e):
+        for sec in (sec_a, sec_b, sec_c, sec_d, sec_e, sec_f):
             sec(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
