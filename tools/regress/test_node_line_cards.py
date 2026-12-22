@@ -12,6 +12,7 @@ cnrb2solid 가 지운 절점을 가리킨 채 rc 0 으로 덱을 냈다. 이월 
   B 절점이 아닌 칸(LCID · WID · HEADING · CIDI · ITYP 1 의 세트 · 세트 이력)을 절점으로 읽지 않는다 · `&` 와 어긋난 칸 · 표 밖 꼴은 센다
   C 인클루드 안   D meshfix   E rebind   F restack · merge · replace · cnrb2solid   G 이월 적용
   H 기존 카드(세트 · 세그먼트 · SPC · 하중 · 이력 · PNODE · 좌표계 …)도 replace · cnrb2solid · merge 가 같은 규칙으로(12-22 「같이 막는다」)
+  I 12-22 검토가 찾은 자리 — 이름이 다른 변종 · 조인트 · 보 족 · 읽지 못한 줄 [WARN] · LONG=Y · merge 의 낱 절점 · 한 블록의 CNRB 여럿 · 줄 번호 글
 
 usage: test_node_line_cards.py <KooRemapper 바이너리>
 """
@@ -121,12 +122,30 @@ def block(path, kw):
     return None
 
 
-def cards(pairs):
-    """[(CARDS 차례, 재는 절점, 다른 절점)] → 덱 줄"""
+def cards(pairs, w=10, suffix=""):
+    """[(CARDS 차례, 재는 절점, 다른 절점)] → 덱 줄(w — 칸 폭 · suffix — 키워드 폭 접미사)"""
     out = []
     for k, n, m in pairs:
-        out += [CARDS[k][0]] + rows(CARDS[k][1], n, m)
+        out += [CARDS[k][0] + suffix] + rows(CARDS[k][1], n, m, w=w)
     return out
+
+
+def long_deck(text):
+    """표준 폭 덱 글 → LONG=Y(모든 칸 20 · 제목 줄은 그대로)"""
+    out, kw, n = [], "", 0
+    for l in text.splitlines():
+        if l.startswith("*"):
+            kw, n = l.split()[0].upper(), 0
+            out.append("*KEYWORD LONG=Y" if kw == "*KEYWORD" else l)
+        elif not l.startswith("$") and l.strip():
+            n += 1
+            if ((kw.endswith("_TITLE") or kw == "*TITLE") and n == 1) or (kw.startswith("*PART") and n % 2 == 1):
+                out.append(l)
+                continue
+            f = ([l[:8]] + [l[8 + 16 * k:24 + 16 * k] for k in range(3)] if kw == "*NODE" else
+                 [l[i:i + 8] for i in range(0, len(l), 8)] if kw.startswith("*ELEMENT") else [l[i:i + 10] for i in range(0, len(l), 10)])
+            out.append("".join("%20s" % x.strip() for x in f).rstrip())
+    return "\n".join(out) + "\n"
 
 
 def part_a(b, d):
@@ -225,6 +244,12 @@ def part_d(b, d):
               [x for x in zip(want, got[i:]) if x[0] != x[1]][:3])
         rc2, out2 = DN.run(b, d, "info", "mf_o.k", "--strict")
         check("D-3 그 산출이 info --strict 를 지난다", rc2 == 0, out2[-300:])
+        rc, out, o = go("mf20", cards([(k, corner[0], corner[1]) for k in every], 20, "+"))
+        want = cards([(k, to.get(xyz[corner[0]]), to.get(xyz[corner[1]])) for k in every], 20, "+")
+        got = open(o).read().splitlines() if os.path.exists(o) else []
+        i = got.index(want[0]) if want[0] in got else 0
+        check("D-6 `+`(칸 20) 카드도 제 폭 · 제 자리에 번호 칸만 쓴다", rc == 0 and got[i:i + len(want)] == want,
+              (rc, [x for x in zip(want, got[i:]) if x[0] != x[1]][:3]))
     for k in every:
         rc, out, o = go("mx", cards([(k, other, corner[0])]))
         if not check("D-4 %s — 같은 자리 절점이 없으면 덱을 쓰지 않고 rc 1 · 그 줄을 짚는다" % CARDS[k][0],
@@ -255,6 +280,9 @@ def part_e(b, d):
     rc, out, got = go(cards([(k, n1, n2) for k in every]))
     check("E-1 열일곱 카드의 번호 칸만 제자리에서 새 번호로(나머지 바이트 그대로)", rc == 0 and got ==
           ["*KEYWORD"] + cards([(k, m[n1], m[n2]) for k in every]) + ["*END"], out[-400:])
+    rc, out, got = go(cards([(k, n1, n2) for k in every], 20, "+"))
+    check("E-5 `+`(칸 20) 카드도 제 폭 · 제 자리에 번호 칸만", rc == 0 and got == ["*KEYWORD"] + cards([(k, m[n1], m[n2]) for k in every], 20, "+") + ["*END"],
+          out[-400:])
     gone = next(n for n, x, _y, _z in b0[0] if n not in m)
     rc, out, got = go(cards([(14, gone, n1)]))
     check("E-2 새 덱에 같은 자리가 없으면 rc 1 · 산출 없음 · 그 줄을 짚는다", rc == 1 and got is None and
@@ -315,12 +343,16 @@ def part_f(b, d):
               all("%s (moved): 지운 노드 " % kw in open(o, encoding="utf-8").read() for kw, _l in CARDS), out[-600:])
         rc2, out2 = RL.run(b, d, "info", "r2_o.k", "--strict")
         check("F-3 그 산출이 info --strict 를 지난다", rc2 == 0, out2[-300:])
+        rc, out, o = restack("r2w", cards([(k, 67, 68) for k in every], 20, "+"), 2)
+        check("F-2c `+`(칸 20) 카드도 제 폭 · 제 자리에 번호 칸만", rc == 0 and holds(o, cards([(k, q.get(p0[67]), q.get(p0[68])) for k in every], 20, "+")), out[-300:])
     bad = []
     for k in every:
         add = cards([(k, 67, 1)])
         rc, out, o = restack("r3", add, 3)
         if not (rc == 1 and holds(o, add) and re.search(r"\[NODE\] line \d+ %s \(manual\): 지운 노드 67 " % re.escape(CARDS[k][0]), out)):
             bad.append((CARDS[k][0], rc, out[-300:]))
+    rc, out, o = restack("r3p", cards([(9, 1, 67)], 20, "+"), 3)
+    check("F-4b `+`(칸 20) 점용접의 둘째 칸도 읽는다(rc 1)", rc == 1 and "*CONSTRAINED_SPOTWELD (manual): 지운 노드 67 " in out, out[-300:])
     check("F-4 ★restack 셋으로(옮길 자리 없음) — 카드마다 줄을 빼지 않고 rc 1 · 카드 · 줄 · 절점을 말한다", not bad, bad[:2])
     rc, out, o = restack("r3w", cards([(14, 67, 1)]), 3, warn=True)
     check("F-5 pid_refs: warn 이면 같은 목록 · rc 0 · 줄 그대로", rc == 0 and "지운 노드 67 을(를)" in out and holds(o, cards([(14, 67, 1)])), out[-300:])
@@ -342,7 +374,8 @@ def part_f(b, d):
     rc, out, o = restack("r2c", ["*INITIAL_TEMPERATURE_NODE", "67,25.0"], 2)
     check("F-8 콤마 줄은 칸 자리가 없어 옮기지 않고 rc 1", rc == 1 and "지운 노드 67" in out and holds(o, ["67,25.0"]), out[-300:])
     rc, out, o = restack("ri", ["*INCLUDE", "ri_inc.k"], 3, extra_files=[("ri_inc.k", ["*KEYWORD"] + cards([(0, 67, 1)]) + ["*END"])])
-    check("F-9 인클루드 안의 온도 줄도 이름과 줄로 말한다(rc 1)", rc == 1 and "*INITIAL_TEMPERATURE_NODE (manual): 지운 노드 67" in out and "ri_inc.k" in out,
+    check("F-9 인클루드 안의 온도 줄도 이름과 줄로 말한다(rc 1)", rc == 1 and "*INITIAL_TEMPERATURE_NODE (manual): 지운 노드 67" in out and "(인클루드 ri_inc.k 의 줄 번호)" in out and
+          "줄마다 노드 칸이 있는 카드만 읽었습니다" in out,
           out[-500:])
     rc, out, o = restack("rj", ["*INCLUDE", "rj_inc.k"], 3, extra_files=[("rj_inc.k", ["*KEYWORD", "*BOUNDARY_SPC_NODE", "%10d%10d%10d" % (67, 0, 1), "*END"])])
     check("F-20 restack 은 인클루드 안의 그 밖의 카드(SPC)를 읽지 않고 「읽지 않았습니다」 로 rc 1(제 규칙 그대로 — 12-22 는 세 op 의 것)",
@@ -466,6 +499,33 @@ def node_ids(L):
     return out
 
 
+def delete_cases():
+    """절점을 지우는 다섯 길 — (이름, 명령, YAML(x.k → x_o.k), 덱, 지워지는 절점, 남는 절점)"""
+    ex = os.path.join(REPO, "examples")
+    y_rb = ("base_model: x.k\noutput: x_o\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: %s\n    shell_bent: %s\n"
+            "material:\n  E: 210000.0\n  nu: 0.3\n" % (os.path.join(REPO, "tests", "test_shell_flat.k"), os.path.join(REPO, "tests", "test_shell_bent.k")))
+    bolt = "E: 200000.0\nPR: 0.3\nRHO: 7.85e-9\nnum_circum_nodes: 8\n"
+    my = re.sub(r"(?m)^output:.*", "output: x_o.k", re.sub(r"(?m)^model:.*", "model: x.k", open(os.path.join(ex, "merge", "merge_test.yaml")).read()))
+    am = "base_model: x.k\noutput: x_o\noperations:\n  - type: merge\n    target_pids: [1, 2, 3]\n    name: M\n    method: vrh\n"
+    return [("replace", "assemble", y_rb, os.path.join(ex, "replace_test", "base_model.k"), 9, 1),
+            ("cnrb2solid", "cnrb2solid", "model: x.k\noutput: x_o.k\n" + bolt, os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
+            ("assemble cnrb2solid", "assemble", "base_model: x.k\noutput: x_o\noperations:\n  - type: cnrb2solid\n" +
+             "".join("    %s\n" % l for l in bolt.splitlines()), os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
+            ("merge", "merge", my, os.path.join(ex, "merge", "three_layer.k"), 10, 30),
+            ("assemble merge", "assemble", am, os.path.join(ex, "merge", "three_layer.k"), 10, 30)]
+
+
+def delete_run(b, d, cmd, y, src, add, files=()):
+    for f in ("x_o.k", "x_o.dynain"):
+        if os.path.exists(os.path.join(d, f)):
+            os.remove(os.path.join(d, f))
+    open(os.path.join(d, "x.k"), "w").write(src.replace("*END", "\n".join(add) + "\n*END", 1) if add else src)
+    open(os.path.join(d, "x.yaml"), "w").write(y)
+    for n, c in files:
+        put(os.path.join(d, n), c)
+    return RL.run(b, d, cmd, "x.yaml")
+
+
 def part_g(b, d):
     print("[G 이월 적용]")
     AC.TMP = d
@@ -510,6 +570,29 @@ def part_g(b, d):
     rc, out, rep = AC.apply_case(b, dd)
     check("G-4 ITYP 1 의 독립 절점 세트가 바꿔 넣는 PID 4 의 절점을 품으면 그 세트가 node_ref", rc == 1 and AC.kinds(rep, 4) == {"node_ref"} and
           "*SET_NODE_LIST(" in AC.details(rep, "node_ref"), (rc, rep.get("problems")))
+    # ★ITYP 1 × geometric(12-22 검토) — 예전엔 그 세트를 새 조각으로 말없이 다시 썼다(독립 절점과 가중이 바뀐다)
+    geo = "model: deck.k\nplan: plan.json\noutput: deck_applied.k\nrebind: geometric\n"
+
+    def ityp1(tag, member, inid=91, kw="*CONSTRAINED_INTERPOLATION", extra="", ndirect=None):
+        dd = AC.stage(AC.EX, tag)
+        AC.add_before_end(dd, "*SET_NODE_LIST%s\n%10d\n%10d\n%s%s\n%10d%10d%10d%10d%10d\n%10s%10d\n%s" % (
+            "" if ndirect is None else ndirect, 91, member, extra, kw, 1, n1[0], 123, 0, 1, inid, 123, "%10d\n" % 0 if kw.endswith("_LOCAL") else ""))
+        rc, out, rep = AC.apply_case(b, dd, geo)
+        return rc, rep, AC.details(rep, "rebind_unsupported"), os.path.exists(os.path.join(dd, "deck_applied.k"))
+    bad = []
+    for k, (kw, extra, inid, sfx) in enumerate((("*CONSTRAINED_INTERPOLATION", "", 91, None), ("*CONSTRAINED_INTERPOLATION_LOCAL", "", 91, None),
+                                                ("*CONSTRAINED_INTERPOLATION", "", 91, "_SMOOTH"),
+                                                ("*CONSTRAINED_INTERPOLATION", "*SET_NODE_ADD\n%10d\n%10d\n" % (92, 91), 92, None))):
+        rc, rep, det, has = ityp1("g6_%d" % k, n4[0], inid, kw, extra, sfx)
+        if not (rc == 1 and not has and "rebind_unsupported" in AC.kinds(rep, 4) and kw + "(" in det and "절점 세트 %d" % inid in det):
+            bad.append((k, rc, rep.get("problems")))
+    check("G-6 ★ITYP 1 의 독립 절점 세트가 바꿔 넣는 PID 의 절점을 품으면 geometric 도 거절 — 맨 · _LOCAL · _SMOOTH · _ADD 세트", not bad, bad[:2])
+    rc, rep, det, has = ityp1("g7", n1[1])
+    check("G-7 그 세트가 고치지 않는 PID 의 절점만 품으면 geometric 은 받는다(rc 0)", rc == 0 and has, (rc, rep.get("problems")))
+    rc, rep, det, has = ityp1("g8", n4[0], "&sid")
+    rc2, rep2, det2, has2 = ityp1("g9", n1[1], "&sid")
+    check("G-8 INID 가 `&` — 다시 쓸 절점 세트가 있으면 거절 · 없으면 거절 범위를 넓히지 않는다",
+          rc == 1 and not has and "읽지 못했다" in det and rc2 == 0 and has2, (rc, det[:300], rc2, rep2.get("problems")))
     dd = AC.stage(AC.EX, "g5")
     AC.add_before_end(dd, "*INITIAL_TEMPERATURE_NODE\n      &nid      25.0\n")
     rc, out, rep = AC.apply_case(b, dd)
@@ -528,27 +611,11 @@ def part_h(b, d):
             keep = 10 if k in ("*SET_NODE_GENERAL", "*DEFINE_COORDINATE_NODES") else 0
             out[skip:] = [l[:keep] + "".join("%10d" % (n if int(l[i:i + 10]) == n else m) for i in range(keep, len(l), 10)) for l in out[skip:]]
         return [k] + out
-    y_rb = ("base_model: x.k\noutput: x_o\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: %s\n    shell_bent: %s\n"
-            "material:\n  E: 210000.0\n  nu: 0.3\n" % (os.path.join(REPO, "tests", "test_shell_flat.k"), os.path.join(REPO, "tests", "test_shell_bent.k")))
-    bolt = "E: 200000.0\nPR: 0.3\nRHO: 7.85e-9\nnum_circum_nodes: 8\n"
-    ex = os.path.join(REPO, "examples")
-    my = re.sub(r"(?m)^output:.*", "output: x_o.k", re.sub(r"(?m)^model:.*", "model: x.k", open(os.path.join(ex, "merge", "merge_test.yaml")).read()))
-    am = "base_model: x.k\noutput: x_o\noperations:\n  - type: merge\n    target_pids: [1, 2, 3]\n    name: M\n    method: vrh\n"
-    cases = [("replace", "assemble", y_rb, os.path.join(ex, "replace_test", "base_model.k"), 9, 1),
-             ("cnrb2solid", "cnrb2solid", "model: x.k\noutput: x_o.k\n" + bolt, os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
-             ("assemble cnrb2solid", "assemble", "base_model: x.k\noutput: x_o\noperations:\n  - type: cnrb2solid\n" +
-              "".join("    %s\n" % l for l in bolt.splitlines()), os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
-             ("merge", "merge", my, os.path.join(ex, "merge", "three_layer.k"), 10, 30),
-             ("assemble merge", "assemble", am, os.path.join(ex, "merge", "three_layer.k"), 10, 30)]
-    o = os.path.join(d, "x_o.k")
+    ex, cases, o = os.path.join(REPO, "examples"), delete_cases(), os.path.join(d, "x_o.k")
+    my = cases[3][2]
 
     def go(cmd, y, src, add):
-        for f in ("x_o.k", "x_o.dynain"):
-            if os.path.exists(os.path.join(d, f)):
-                os.remove(os.path.join(d, f))
-        open(os.path.join(d, "x.k"), "w").write(src.replace("*END", "\n".join(add) + "\n*END", 1))
-        open(os.path.join(d, "x.yaml"), "w").write(y)
-        return RL.run(b, d, cmd, "x.yaml")
+        return delete_run(b, d, cmd, y, src, add)
     for name, cmd, y, path, dead, live in cases:
         src = open(path).read()
         bad, over = [], []
@@ -584,6 +651,178 @@ def part_h(b, d):
           rc == 1 and not os.path.exists(o) and "*SET_NODE_LIST_TITLE: 지운 절점 1" in out, out[-300:])
 
 
+# 이름이 정본 표와 다른 변종 · 조인트 · 보 족 — (키워드, 줄(n 재는 절점 · m 다른 절점 · x 절점이 아닌 칸에 든 수), 보 족인가)
+def variants(n, m, x):
+    f = lambda *v: "".join("%10s" % c for c in v)
+    e = lambda *v: "".join("%8s" % c for c in v)
+    return [("*BOUNDARY_SPC_NODE_ID", ["%10d%s" % (x, "clamp"), f(n, 0, 1)], False),
+            ("*BOUNDARY_SPC_NODE_BIRTH_DEATH", [f(n, 0, 1), f(x, "1.0")], False),
+            ("*BOUNDARY_PRESCRIBED_MOTION_NODE_ID", ["%10d%s" % (x, "push"), f(n, 3, 0, x)], False),
+            ("*BOUNDARY_PRESCRIBED_MOTION_NODE", [f(m, 9, 0, x), f("0.0", "0.0", 0, m, n)], False),
+            ("*CONSTRAINED_JOINT_SPHERICAL_LOCAL", [f(m, n, m, m, m, m, x), f(x, 0)], False),
+            ("*CONSTRAINED_JOINT_REVOLUTE_ID", ["%10d%s" % (x, "hinge"), f(m, m, m, n)], False),
+            ("*CONSTRAINED_JOINT_REVOLUTE_FAILURE", [f(m, m, n, m), f(x, "1.0"), f("1.0", "1.0")], False),
+            ("*CONSTRAINED_SPOTWELD_NEWOPT", [f(m, n, "0.0")], False),
+            ("*ELEMENT_MASS_MATRIX", [e(9001, n, x), f(x), f(x), f(x)], False),
+            ("*ELEMENT_BEAM", [e(9001, 77, m, n, 0)], True),
+            ("*ELEMENT_DISCRETE", [e(9001, 77, n, m)], True),
+            ("*ELEMENT_SEATBELT", [e(9001, 77, m, n, x)], True)]
+
+
+def part_i(b, d):
+    print("[I 12-22 검토가 찾은 자리]")
+    open(os.path.join(d, "box.yaml"), "w").write(RL.BOX)
+    RL.run(b, d, "generate", "box", "box.yaml")
+    cases, o = delete_cases(), os.path.join(d, "x_o.k")
+    rs = ("restack", "restack", RL.restack_yaml("x.k", "x_o.k", 3).replace("pid_refs: warn\n", ""), os.path.join(d, "box.k"), 67, 1)
+
+    def go(case, add, src=None, more="", files=()):
+        return delete_run(b, d, case[1], case[2] + more, src or open(case[3]).read(), add, files)
+
+    def said(out, kw, dead):   # 그 카드를 지운 절점의 자리로 말하나
+        return re.search(r"line \d+ %s(: 지운 절점 %d\b| \(manual\))" % (re.escape(kw), dead), out) is not None
+
+    # ★restack 이 rc 1 로 막던 변종 · 조인트 · 보 족을 네 길도(D2 — 읽기는 noderefs::findLoose 하나)
+    for case in cases + [rs]:
+        name, dead, live = case[0], case[4], case[5]
+        mass_rule = "merge" in name or name == "restack"   # 이 둘은 질량 카드를 제 규칙(어느 칸이든 · 「집중질량을 층에 나눌 수 없다」)으로도 본다
+        bad, over = [], []
+        for k, (kw, ls, elem) in enumerate(variants(dead, live, 5000)):
+            rc, out = go(case, [kw] + ls)
+            if elem and name == "merge":   # 단독 merge 는 남는 요소가 쓰는 절점을 지우지 않는다 — 매달릴 것이 없다
+                ok = rc == 0 and dead in node_ids(open(o).read().splitlines())
+            else:
+                ok = rc == 1 and said(out, kw, dead) and os.path.exists(o) == mass_rule
+            if not ok:
+                bad.append((kw, rc, out[-300:]))
+            if mass_rule and kw.startswith("*ELEMENT_MASS"):
+                continue
+            kw, ls, _e = variants(live, live, dead)[k]
+            rc, out = go(case, [kw] + ls)
+            if rc != 0 or not os.path.exists(o):
+                over.append((kw, rc, out[-300:]))
+        check("I-1 ★%s — 변종 · 조인트 · 보 족 열두 꼴이 지운 절점 %d 을 가리키면 rc 1 과 그 카드(단독 merge 의 보 족은 절점이 남는다)" % (name, dead), not bad, bad[:3])
+        check("I-2 %s — 그 번호가 절점이 아닌 칸(ID · LCID · RPS · CID · SBRID · BIRTH)에 있으면 rc 0" % name, not over, over[:3])
+        # 파트 ID 카드 · 좌표 조인트에는 절점 칸이 없다
+        rc, out = go(case, ([] if mass_rule else ["*ELEMENT_MASS_PART", "%8d%16.4f" % (dead, 1.0)]) + ["*CONSTRAINED_JOINT_COOR_SPHERICAL", "%10d%10d" % (dead, 0),
+                            "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED", "%10d%10d%10d" % (dead, 1, 1)])
+        check("I-3 %s — 절점 칸이 없는 카드(*ELEMENT_MASS_PART · 좌표 조인트 · 조인트 강성)는 막지 않는다" % name,
+              rc == 0 and not re.search(r"지운 (절점|노드) \d", out), out[-300:])
+        bad = []
+        for add, kw in ((["*INITIAL_TEMPERATURE_NODE", "      &nid      25.0"], "*INITIAL_TEMPERATURE_NODE"),
+                        (["*CONSTRAINED_JOINT_SPHERICAL", "%10d      &nid" % live], "*CONSTRAINED_JOINT_SPHERICAL"),
+                        (["*LOAD_SEGMENT", "%10d%10s%10s" % (5000, "1.0", "0.0") + "%10d" % dead * 4], "*LOAD_SEGMENT"),
+                        (["*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d%10d%10d" % (live, 4, 5000, "1.0", 0, live, dead, live)], "*LOAD_NODE_POINT")):
+            rc, out = go(case, add)
+            if not (rc == 0 and out.count("[WARN] %s: 절점 칸을 읽지 못한 줄 1(%s)" % (name.split()[-1], kw)) == 1):
+                bad.append((kw, rc, out[-300:]))
+        check("I-4 ★%s — 매개변수 칸 · 읽지 않는 카드는 rc 0 이되 「절점 칸을 읽지 못한 줄 1(카드)」 한 줄" % name, not bad, bad[:3])
+        rc, out = go(case, ["*LOAD_SEGMENT", "%10d%10s%10s" % (5000, "1.0", "0.0") + "%10d" % live * 4,
+                            "*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d" % (live, 3, 5000, "1.0", 0, dead)])
+        check("I-5 %s — 읽지 않는 카드라도 지운 절점과 무관하면 말하지 않는다" % name, rc == 0 and "읽지 못한 줄" not in out, out[-300:])
+
+    # LONG=Y — 칸 20(replace · restack · assemble merge 는 이 덱을 받지 않는다)
+    f = lambda *v: "".join("%20s" % c for c in v)
+    for case in cases[1:4]:
+        dead, live, L = case[4], case[5], long_deck(open(case[3]).read())
+        rc0, out0 = go(case, [], L)
+        bad = []
+        for kw, bad_row, good_row in (("*INITIAL_TEMPERATURE_NODE", f(dead, "25.0"), f(live, "25.0")), ("*CONSTRAINED_SPOTWELD", f(live, dead), f(live, live)),
+                                      ("*BOUNDARY_SPC_NODE", f(dead, 0, 1), f(live, 0, 1)), ("*CONSTRAINED_JOINT_SPHERICAL", f(live, dead), f(live, live))):
+            rc, out = go(case, [kw, bad_row], L)
+            rc2, out2 = go(case, [kw, good_row], L)
+            if not (rc == 1 and said(out, kw, dead) and rc2 == 0):
+                bad.append((kw, rc, rc2, out[-300:]))
+        check("I-6 ★%s — LONG=Y 덱의 카드를 20 칸으로 읽는다(카드가 없으면 rc %d)" % (case[0], rc0), rc0 == 0 and not bad, bad[:2] or out0[-300:])
+
+    # merge — 합치는 파트와 무관한 낱 절점은 남는다(D3 — 예전 단독 merge 는 요소가 안 쓰는 절점을 다 지웠다)
+    for case in cases[3:]:
+        src = open(case[3]).read().replace("*NODE\n", "*NODE\n%8d%16.6f%16.6f%16.6f\n" % (900, 50, 50, 50), 1)
+        bad = []
+        for add in ([], ["*LOAD_NODE_POINT", "%10d%10d%10d%10.1f" % (900, 3, 5000, 1.0)], ["*DATABASE_HISTORY_NODE", "%10d" % 900],
+                    ["*CONSTRAINED_INTERPOLATION", "%10d%10d%10d%10d%10d" % (1, 900, 123, 0, 0), "%10d%10d" % (30, 123)],
+                    ["*SET_NODE_LIST", "%10d" % 77, "%10d%10d" % (30, 31), "*CONSTRAINED_NODAL_RIGID_BODY", "%10d%10d%10d%10d" % (901, 0, 77, 900)]):
+            rc, out = go(case, add, src)
+            left = node_ids(open(o).read().splitlines()) if os.path.exists(o) else set()
+            if not (rc == 0 and 900 in left and case[4] not in left and "지운 노드" not in out):
+                bad.append((add[:1], rc, 900 in left, out[-300:]))
+        check("I-7 ★%s — 합치는 파트와 무관한 낱 절점 900(하중 · 이력 · 보간 · PNODE)은 남고 rc 0 · 지운 요소의 안쪽 절점 %d 은 지운다" % (case[0], case[4]), not bad, bad[:2])
+    rc, out = go(cases[3], ["*SET_NODE_LIST", "%10d" % 77, "%10d%10d" % (10, 30), "*BOUNDARY_SPC_NODE", "%10d%10d%10d" % (10, 0, 1)])
+    check("I-8 merge 의 세트 · SPC 줄은 merge 의 말로(「restack 이 지운 중간면」 이 아니다)", rc == 1 and "중간면" not in out and out.count("지운 노드 10 을(를) 가리킵니다") >= 2,
+          out[-400:])
+
+    # cnrb2solid — 한 블록에 정의가 둘 이상(D4)
+    bs = open(cases[1][3]).read()
+    i = bs.index("*CONSTRAINED_NODAL")
+    j = bs.index("*", i + 5)
+    r = lambda *v: "".join("%10d" % c for c in v)
+    small = "*SET_NODE_LIST\n%s\n%s\n" % (r(60), r(6, 7, 8))   # 절점이 모자라 건너뛰는 묶음
+
+    def multi(kw, ls):
+        return bs[:i] + "\n".join([kw] + ls) + "\n" + small + bs[j:]
+    P = "*CONSTRAINED_NODAL_RIGID_BODY"
+    rc, out = go(cases[1], [], multi(P, [r(200, 0, 1, 1), r(201, 0, 1, 1)]))
+    check("I-9 ★한 블록의 두 정의를 다 바꾸면 블록이 사라진다(Converted 2)", rc == 0 and "Converted 2 CNRB" in out and block(o, P) is None, out[-300:])
+    bad = []
+    for case, more, conv in ((cases[1], "", 1), (cases[2], "    target_pid: 200\n", 1)):
+        rc, out = go(case, [], multi(P, ["$ first", r(200, 0, 1, 1), "$ second", r(201, 0, 60, 5), r(202, 0, 60, 6)]), more)
+        if not (rc == 0 and "Converted %d CNRB" % conv in out and block(o, P) == [r(201, 0, 60, 5), r(202, 0, 60, 6)]):
+            bad.append((case[0], rc, os.path.exists(o) and block(o, P), out[-300:]))
+    check("I-10 ★바꾼 정의의 줄만 지운다 — 건너뛴 정의 · target_pid 로 고르지 않은 정의는 키워드와 함께 남는다", not bad, bad)
+    rc, out = go(cases[2], [], multi(P, [r(200, 0, 60, 5), r(201, 0, 1, 1)]), "    target_pid: 201\n")
+    check("I-11 target_pid 가 둘째 정의만 고르면 둘째만 바꾼다(첫째 줄은 그대로)", rc == 0 and "Converted 1 CNRB" in out and block(o, P) == [r(200, 0, 60, 5)], out[-300:])
+    rc, out = go(cases[1], [], multi(P, [r(200, 0, 1, 1), r(201, 0, 60, 1)]))
+    check("I-12 남는 둘째 정의가 지운 PNODE 1 을 가리키면 rc 1 · 산출 없음", rc == 1 and not os.path.exists(o) and "%s: 지운 절점 1" % P in out, out[-300:])
+    T = P + "_TITLE"
+    rc, out = go(cases[1], [], multi(T, ["bolt a", r(200, 0, 1, 1), "bolt b", r(201, 0, 60, 5)]))
+    ok = rc == 0 and block(o, T) == ["bolt b", r(201, 0, 60, 5)]
+    rc, out = go(cases[1], [], multi(T, ["", r(200, 0, 1, 1)]))
+    check("I-13 `_TITLE` 은 제목과 카드가 한 벌 — 둘째 벌이 제목과 함께 남고 · 빈 제목 줄도 제목이다", ok and rc == 0 and "Converted 1 CNRB" in out, out[-300:])
+    I = P + "_SPC_INERTIA"
+    one_set = lambda pid, nsid, ircs: [r(pid, 0, nsid, 0), "%10.1f%10d%10d" % (1.0, 0, 0), "%10.1f%10.1f%10.1f%10.1f%10d" % (50, 50, 5, 1, ircs), "%10.1f" % 1.0 * 6,
+                                      "%10.1f" % 0.0 * 6] + (["%10.1f" % 0.0 * 6] if ircs else [])
+    rc, out = go(cases[1], [], multi(I, one_set(200, 1, 1) + one_set(201, 60, 0)))
+    check("I-14 옵션 카드도 한 벌씩 센다(SPC 1 · INERTIA 3 · IRCS = 1 이면 4) — 둘째 벌만 남는다", rc == 0 and block(o, I) == one_set(201, 60, 0),
+          (rc, os.path.exists(o) and block(o, I), out[-300:]))
+    V = P + "_OVERRIDE"
+    rc, out = go(cases[1], [], multi(V, [r(200, 0, 1, 1), r(1, 2, 0)]))
+    rc2, out2 = go(cases[1], [], multi(V, [r(200, 0, 1, 1), r(1, 2, 0), r(201, 0, 60, 5)]))
+    check("I-15 `_OVERRIDE` — Card 7 하나는 그 정의의 것 · 경계를 단정할 수 없으면 rc 1 · 산출 없음",
+          rc == 0 and rc2 == 1 and not os.path.exists(o) and "정의가 둘 이상" in out2, (rc, rc2, out[-200:], out2[-300:]))
+    shell = ["*ELEMENT_SHELL", "".join("%8d" % v for v in (99, 1, 1, 2, 3, 4))]
+    rc, out = go(cases[1], shell)
+    rc2, out2 = go(cases[1], ["*INCLUDE", "ci.k"], more="flatten_includes: true\n", files=[("ci.k", ["*KEYWORD"] + shell)])
+    check("I-16 지울 PNODE 를 셸이 절점으로 쓰면 rc 1 · 산출 없음 · 펼친 덱이면 원래 파일의 줄(예전엔 셸이 없는 절점을 문 덱을 rc 0 으로 냈다)",
+          rc == rc2 == 1 and not os.path.exists(o) and "요소 1 개가 절점으로 쓴다" in out and "절점으로 쓴다(첫째 line 3 — ci.k)" in out2, (out[-300:], out2[-300:]))
+
+    # 글 — 펼친 덱의 줄 · 같은 번호를 두 번 적지 않는다 · 인클루드 말
+    bad = []
+    for case in cases[:3]:
+        dead, src = case[4], open(case[3]).read()
+        inc = [("ci.k", ["*KEYWORD", "*INITIAL_TEMPERATURE_NODE", "%10d%10s" % (dead, "25.0")])]
+        at = src[:src.index("*END")].count("\n") + 4   # *INCLUDE · 이름 줄 다음 카드의 데이터 줄(주 덱 1-기반)
+        rc, out = go(case, ["*INCLUDE", "ci.k", "*CONSTRAINED_SPOTWELD", "%10d%10d" % (dead, dead)], src, "flatten_includes: true\n", inc)
+        if not (rc == 1 and re.search(r"line 3 \*INITIAL_TEMPERATURE_NODE: 지운 절점 %d — ci\.k$" % dead, out, re.M) and
+                re.search(r"line %d \*CONSTRAINED_SPOTWELD: 지운 절점 %d$" % (at, dead), out, re.M)):
+            bad.append((case[0], rc, at, out[-400:]))
+    check("I-17 flatten_includes — 원래 파일의 이름과 줄로 말하고 · 한 줄에 두 번 든 절점은 한 번 적는다", not bad, bad[:2])
+    inc = [("ci.k", ["*KEYWORD", "*BOUNDARY_SPC_NODE", "%10d%10d%10d" % (10, 0, 1)])]
+    rc, out = go(cases[4], ["*INCLUDE", "ci.k"], files=inc)
+    rc2, out2 = go(cases[3], ["*INCLUDE", "ci.k"], files=inc)
+    check("I-18 assemble merge — 인클루드의 지운 노드는 읽었다고 · 단독 merge 는 다 읽지 않았다고 말한다",
+          rc == 1 and "(인클루드 ci.k 의 줄 번호)" in out and "비운 PID·지운 요소를 가리키는 자리는 읽지 않았습니다(지운 노드를 가리키는 자리는 읽었습니다)" in out and
+          rc2 == 1 and "비운 PID·지운 요소·지운 노드를 가리키는 자리는 읽지 않았습니다 —" in out2, (rc, out[-500:], rc2, out2[-300:]))
+
+    # 조인트의 JID · 모터 곡선 번호는 절점이 아니다 — 예전 restack 은 지운 번호와 같으면 새 층 노드 번호로 고쳐 썼다(rc 0)
+    K = "*CONSTRAINED_JOINT_REVOLUTE_ID_MOTOR"
+    motor = lambda n: ["%10d%s" % (67, "motor"), r(n, 2, 3, 4), "%10.1f%10d%10d" % (1.0, 67, 0)]
+    two = rs[:2] + (RL.restack_yaml("x.k", "x_o.k", 2).replace("pid_refs: warn\n", ""),) + rs[3:]
+    rc, out = go(two, [K] + motor(67))
+    got = block(o, K) if os.path.exists(o) else []
+    n = int(got[1][:10]) if len(got) == 3 else 0
+    check("I-19 ★restack 은 조인트의 절점 칸만 새 층 노드로 옮긴다(JID · 모터의 곡선 번호 67 은 그대로)", rc == 0 and n not in (0, 67) and got == motor(n), (rc, got, out[-300:]))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -591,7 +830,8 @@ def main():
     b = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="nlc_")
     try:
-        for name, part in (("a", part_a), ("b", part_b), ("c", part_c), ("d", part_d), ("e", part_e), ("f", part_f), ("g", part_g), ("h", part_h)):
+        for name, part in (("a", part_a), ("b", part_b), ("c", part_c), ("d", part_d), ("e", part_e), ("f", part_f), ("g", part_g), ("h", part_h),
+                           ("i", part_i)):
             d = os.path.join(root, name)
             os.makedirs(d)
             try:
