@@ -35,9 +35,9 @@ class EntitySet:
         return {c.name: c for c in self.cols}
 
 
-_ROW = Col("row", INT, "덱 차례(1부터) — 같은 번호를 두 번 정의한 덱도 줄마다 가른다")
+_ROW = Col("row", INT, "덱 차례(1부터) — 같은 번호를 두 번 정의한 덱도 줄마다 가릅니다")
 
-PARTS = EntitySet("Parts", "Part", "parts", "pid", "파트 — *PART 카드와 요소가 쓰는 PID 전부. 기하 · 질량은 업로드 때 잰 값이다", (
+PARTS = EntitySet("Parts", "Part", "parts", "pid", "파트 — *PART 카드와 요소가 쓰는 PID 전부. 기하 · 질량은 업로드 때 잰 값입니다", (
     Col("pid", INT, "파트 번호"),
     Col("title", STR, "파트 제목"),
     Col("secid", INT, "섹션 번호"),
@@ -64,7 +64,7 @@ PARTS = EntitySet("Parts", "Part", "parts", "pid", "파트 — *PART 카드와 �
 ))
 
 MATERIALS = EntitySet("Materials", "Material", "materials", "row", "재질 카드 — 구조 재질 · 열 재질 · 덧붙임(*MAT_ADD_*). 한 키워드 아래 쌓은 재질은 묶음 길이를 "
-                      "아는 꼴만 모두 가른다", (
+                      "아는 꼴만 모두 가릅니다", (
     _ROW,
     Col("kind", STR, "structural 구조 재질 · thermal 열 재질 · add_on 덧붙임"),
     Col("mid", INT, "재질 번호(MID) — 열 재질이면 null"),
@@ -95,7 +95,7 @@ SECTIONS = EntitySet("Sections", "Section", "sections", "row", "섹션 카드", 
     Col("n_parts", INT, "이 섹션을 쓰는 파트 수"),
 ))
 
-CONTACTS = EntitySet("Contacts", "Contact", "contacts", "row", "접촉 카드 — Card 1 ~ 3 과 SOFT. 있는 카드의 빈 칸은 LS-DYNA 기본값으로 채워 읽는다", (
+CONTACTS = EntitySet("Contacts", "Contact", "contacts", "row", "접촉 카드 — Card 1 ~ 3 과 SOFT. 있는 카드의 빈 칸은 LS-DYNA 기본값으로 채워 읽습니다", (
     _ROW,
     Col("cid", INT, "접촉 번호(_ID) — 적지 않았으면 null"),
     Col("type", STR, "*CONTACT_ 뒤 형 이름"),
@@ -114,9 +114,9 @@ CONTACTS = EntitySet("Contacts", "Contact", "contacts", "row", "접촉 카드 �
     Col("values_reason", STR, "카드 칸이 null 인 까닭 — keyword_not_read 카드 자리가 다른 형(*CONTACT_2D_ · _ENTITY …)"),
 ))
 
-SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수만 싣는다", (
+SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수만 싣습니다", (
     _ROW,
-    Col("sid", INT, "세트 번호 — 종류마다 따로 센다"),
+    Col("sid", INT, "세트 번호 — 종류마다 따로 셉니다"),
     Col("type", STR, "종류 — PART · NODE · SEGMENT · SHELL · SOLID …"),
     Col("option", STR, "GENERATE · ADD · INTERSECT · COLLECT 같은 옵션"),
     Col("title", STR, "제목"),
@@ -125,7 +125,7 @@ SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수�
     Col("n_defs", INT, "같은 종류 · 같은 번호를 정의한 횟수"),
 ))
 
-NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 알아챈 것이 없다", (
+NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 알아챈 것이 없습니다", (
     _ROW, Col("kind", STR, "include 못 본 인클루드 · part 번호를 못 읽은 파트 · material · section 파트가 쓰는데 정의를 못 찾은 것"), Col("text", STR, "까닭"),
 ))
 

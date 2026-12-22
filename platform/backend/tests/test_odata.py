@@ -271,10 +271,11 @@ async def test_the_export_report_is_two_tables(db, monkeypatch):
         await drop(u)
 
 
-async def test_the_rate_limit_answers_in_the_odata_shape(db):
+async def test_the_rate_limit_answers_in_the_odata_shape(db, monkeypatch):
     from fastapi.security import HTTPAuthorizationCredentials
 
     from app.shared import ratelimit
+    monkeypatch.setattr(settings, "ratelimit_enabled", True)          # 앞선 시험이 끄고 간다(test_cad_bundle)
     u, key = await make_user(db), None
     try:
         async with client() as c:
