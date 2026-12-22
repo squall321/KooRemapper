@@ -4,6 +4,7 @@
 #include <cctype>
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
+#include "dr_curves.h"   // 이완 곡선 지우기 — 가리키는 카드가 있으면 남긴다
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
@@ -241,14 +242,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
     removeAndLog("*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS");
     removeAndLog("*CONTROL_IMPLICIT_EIGENVALUE");
 
-    if (!keepDrCurves) {
-        int n = kw_removeDrCurves(lines);
-        if (n > 0) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "[explicit] Removed : %d *DEFINE_CURVE (SIDR=1)", n);
-            console.println(buf);
-        }
-    }
+    if (!keepDrCurves) dropDrCurves(lines, modelPath, "explicit", console);
 
     KooRemapper::DeckWriter out_w(outPath, KooRemapper::deck_newline::detect(modelOrig));
     if (!out_w.ok()) { console.error("Cannot write output: " + outPath); return 1; }
@@ -451,14 +445,7 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
     removeAndLog("*DATABASE_BINARY_D3DRLF");
     removeAndLog("*CONTROL_DYNAMICS");
 
-    if (!keepDrCurves) {
-        int n = kw_removeDrCurves(lines);
-        if (n > 0) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "[implicit] Removed : %d *DEFINE_CURVE (SIDR=1)", n);
-            console.println(buf);
-        }
-    }
+    if (!keepDrCurves) dropDrCurves(lines, modelPath, "implicit", console);
 
     if (kw_modifyTimestep(lines))
         console.println("[implicit] Modified: *CONTROL_TIMESTEP (DT2MS=0.0, TSSFAC=0.90)");

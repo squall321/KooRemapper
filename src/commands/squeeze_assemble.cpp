@@ -592,6 +592,11 @@ static std::string asm_opLabel(const AssemblyOperation& op) {
         case AssemblyOperation::SPLIT: return "split";
         case AssemblyOperation::MERGE: return "merge";
         case AssemblyOperation::EXTRACT_SURFACE: return "extract_surface";
+        case AssemblyOperation::LOAD: return "load";
+        case AssemblyOperation::CONTACT: return "contact";
+        case AssemblyOperation::BOUNDARY: return "boundary";
+        case AssemblyOperation::RBE: return "rbe";
+        case AssemblyOperation::STRIP: return "strip";
         default: return "앞 처리";
     }
 }
@@ -725,7 +730,9 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
                      (op.partNote.empty() ? "" : " " + op.partNote));
 
         bool ok = false;
-        if (op.type == AssemblyOperation::REPLACE) {
+        if (assembler.splitChainRefused(asm_opLabel(op), op)) {
+            // 앞 disconnect 가 나눈 연결을 이 처리가 읽지 못한다(사용자 결정 12-22 · B1) — 판정은 이 한 곳 · 아래 !ok 가 멈춘다
+        } else if (op.type == AssemblyOperation::REPLACE) {
             ok = assembler.applyReplace(op.replace, matE, matNu, configDir);
         } else if (op.type == AssemblyOperation::SQUEEZE) {
             ok = assembler.applySqueeze(op.squeeze, matE, matNu);

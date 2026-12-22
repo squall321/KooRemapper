@@ -3,6 +3,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
+#include "dr_curves.h"   // 이완 곡선 지우기 — 가리키는 카드가 있으면 남긴다
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
@@ -210,12 +211,8 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     lines = kw_removeKeyword(lines, "*DATABASE_BINARY_D3DRLF");
     if (lines.size() < before) console.println("[modal] Removed : *DATABASE_BINARY_D3DRLF");
 
-    // 4. Remove DR curves (SIDR=1) unless keep_dr_curves
-    if (!keepDrCurves) {
-        int nRemoved = kw_removeDrCurves(lines);
-        if (nRemoved > 0)
-            console.println("[modal] Removed : " + std::to_string(nRemoved) + " *DEFINE_CURVE (SIDR=1)");
-    }
+    // 4. Remove DR curves (SIDR=1) unless keep_dr_curves — 가리키는 카드가 있는 곡선은 남긴다
+    if (!keepDrCurves) dropDrCurves(lines, modelFullPath, "modal", console);
 
     // 5. Modify CONTROL_TIMESTEP (DT2MS=0, TSSFAC=0.9)
     if (kw_modifyTimestep(lines))

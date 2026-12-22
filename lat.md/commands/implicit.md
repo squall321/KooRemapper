@@ -90,6 +90,8 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 - `*CONTROL_BULK_VISCOSITY`
 - `*DATABASE_BINARY_D3DRLF`
 
+`keep_dr_curves: false`(기본)면 `SIDR = 1` 인 `*DEFINE_CURVE` 도 지웁니다 — 덱에 남는 카드가 가리키는 곡선은 남기고 경고 한 줄로 말합니다(2026-12-22 · `src/commands/dr_curves.cpp`).
+
 #### 수정
 - `*CONTROL_TIMESTEP` → TSSFAC=0.90, DT2MS=0.0
 - `*CONTROL_TERMINATION` → endtim 갱신

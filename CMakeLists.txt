@@ -240,6 +240,7 @@ set(COMMAND_SOURCES
     src/commands/modal.cpp
     src/commands/relax.cpp
     src/commands/implicit.cpp
+    src/commands/dr_curves.cpp
     src/commands/database.cpp
     src/commands/matdb.cpp
     src/commands/stabilize.cpp

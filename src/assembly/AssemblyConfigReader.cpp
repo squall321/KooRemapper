@@ -105,6 +105,12 @@ static PidSlots pidSlots(AssemblyOperation& op) {
     }
 }
 
+std::vector<int> AssemblyConfigReader::pidsOf(const AssemblyOperation& op) {
+    const PidSlots at = pidSlots(const_cast<AssemblyOperation&>(op));   // 읽기만 한다
+    if (at.single && *at.single != -1) return {*at.single};
+    return at.list ? *at.list : std::vector<int>{};
+}
+
 // operations[] 항목의 target_pid · target_pids · pids · pid 값을 그 형의 자리(pidSlots)에 넣는다 — 값 규칙(all · N · N-M · [목록])은 단독 명령과
 // 같은 함수(parsePidValue). 한 줄 값과 블록 목록(값이 빈 키 아래 「- N」 줄 — 항목마다 [N] 으로 · 2026-12-03)이 같이 쓴다.
 // ★예전엔 형마다 줄이 하나씩이라 빠진 형은 말없이 버렸고(matdb · hfdamp 는 파트 하나를 적어도 덱 전체 · rc 0), 목록 자리가 없는 형은 마지막

@@ -4,7 +4,7 @@
 
 왜 이 시험이 있나.
 
-  `kw_patchControlField` · `kw_modifyTermination` · `kw_modifyTimestep` · `kw_readEndtime` · `kw_checkShellElform` · `kw_removeDrCurves`(kw_util.h —
+  `kw_patchControlField` · `kw_modifyTermination` · `kw_modifyTimestep` · `kw_readEndtime` · `kw_checkShellElform` · `kw_removeDrCurves`(kw_util.h — 마지막 것은 지금 dr_curves.cpp ·
   implicit · relax · modal · optimize · stabilize 가 쓴다)가 카드를 늘 10 칸으로 잘랐다. `*KEYWORD LONG=Y` 덱(모든 칸 20 — Vol_I 2-29)과
   키워드 끝 `+` 에서 ENDTIM 0.25 가 「0.25       0.5」 한 칸으로, TSSFAC 가 DTINIT 칸으로, HGEN · RWEN 이 한 칸으로 들어갔고 ELFORM 16 은
   찾지 못했다. rc 는 0 이었다. *CONTROL_CONTACT 둘째 카드를 끼울 때도 10 칸 카드를 그대로 끼웠다.

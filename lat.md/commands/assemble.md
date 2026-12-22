@@ -59,6 +59,8 @@ operations:
 - **ID 자동 관리**: 파트/섹션/노드/요소 ID 자동 발급 (충돌 방지)
 - **파트 고르기**: `target_pid` · `target_pids` 에 여럿을 적으면 replace · squeeze · restack · indent · disconnect · offset · extract_surface · refine · split ·
   formstrain · iga 는 적은 차례로 파트마다 돌고(뒤 파트가 앞 파트의 메시를 읽는다), 나머지 op 은 고른 파트를 한 번에 다룹니다(2026-12-22).
+- **disconnect 뒤에 이어 도는 op**: 나눈 요소의 연결을 읽어야 하는 op(squeeze · refine · load · contact 의 면 고르기 …)은 종료 코드 1 로 멈추고
+  파일을 쓰지 않습니다 — assemble 을 둘로 나눠(앞 산출을 다음 `base_model` 로) 돌립니다. 판정은 `ModelAssembler::splitChainRefused` 하나입니다(2026-12-22).
 - **출력 이름**: `output` 끝의 `.k` 는 있어도 없어도 같습니다(`result`·`result.k` → `result.k`, dynain 은 `result.dynain`).
 - **상대 경로**: `base_model`·`output`·`dat_file`·`bundle`·`dynain` 등 YAML 안의 모든 파일 경로는
   **그 YAML 파일이 있는 폴더 기준**입니다 — 폴더가 붙은 `../data/box.k` 도 같고, 작업 폴더로 되돌아가지 않습니다

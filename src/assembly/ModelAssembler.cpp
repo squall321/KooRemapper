@@ -1,4 +1,5 @@
 #include "assembly/ModelAssembler.h"
+#include "assembly/AssemblyConfigReader.h"   // 처리가 적은 파트 번호(pidsOf)
 #include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
@@ -986,6 +987,187 @@ bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<i
                        join(ord.pids) + " · 첫 EID " + std::to_string(ord.first) + ")";
     errorMessage_ = opName + ": 같은 실행의 " + what + " 가 대상에 있다 — " + opName + " 은 그 요소를 읽지 못한다. assemble 을 둘로 나눠(앞 산출을 "
                     "다음 base_model 로) 돌리십시오(사용자 결정 F2-2) — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
+// ELFORM alias mapping: string → int — 별칭은 제 종류(표)의 파트에만 적용한다(설명서 표 18-1 · 18-2 · G1-1 바탕 1). 모르는 별칭이면 false.
+//   aliasKind — -1 숫자 · 0 솔리드 별칭 · 1 셸 별칭. elform 과 disconnect 뒤 잇기 판정(splitChainRefused)이 같이 읽는다
+static bool elformNumber(const std::string& s, int& elform, int& aliasKind) {
+    static const std::map<std::string, int> solidElformAliases = {
+        // HEX8 linear
+        {"constant_stress", 1},
+        {"fully_integrated", 2},
+        {"fully_integrated_qm", 3},
+        {"fully_integrated_nodal", -1},
+        {"fully_integrated_reduced", -2},
+        // TET4 linear
+        {"tet4", 13},
+        {"tet4_10pt", 10},
+        {"tet4_60", 60},
+        // Quadratic
+        {"tet10", 17},
+        {"tet10_16", 16},
+        {"hex20", 23}
+    };
+
+    static const std::map<std::string, int> shellElformAliases = {
+        // QUAD4 linear
+        {"belytschko_tsay", 2},
+        {"fully_integrated_shell", 16},
+        {"hughes_liu", 1},
+        // Quadratic
+        {"quad8", 23},
+        {"tria6", 24}
+    };
+
+    aliasKind = -1;
+    try {
+        elform = std::stoi(s);
+        return true;
+    } catch (...) {}
+    if (auto it = solidElformAliases.find(s); it != solidElformAliases.end()) {
+        elform = it->second;
+        aliasKind = 0;
+        return true;
+    }
+    if (auto it = shellElformAliases.find(s); it != shellElformAliases.end()) {
+        elform = it->second;
+        aliasKind = 1;
+        return true;
+    }
+    return false;
+}
+
+// contact 의 면을 읽는 동작(detect · 세그먼트 create · facing)이 있으면 참 — pids 는 그 동작의 파트, all 은 이름 · 전체로 고른 detect(모든 파트).
+//   파트 번호만 쓰는 create 는 요소를 읽지 않는다
+static bool contactReadsFaces(const ContactOperation& op, std::vector<int>& pids, bool& all) {
+    bool geo = false;
+    for (const auto& a : op.actions) {
+        const bool det = a.action == "detect";
+        if (!det && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
+        geo = true;
+        if (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty())) { all = true; continue; }
+        for (const ContactSide* sd : {&a.slave, &a.master}) {
+            if (sd->pid > 0) pids.push_back(sd->pid);
+            for (int q : sd->pids) if (q > 0) pids.push_back(q);
+        }
+    }
+    return geo;
+}
+
+static std::string mg_upper(const std::string& s);   // 아래(merge) — 키워드 대문자
+
+// strip 이 지울 키워드에 요소(*ELEMENT…) · 절점(*NODE)이 있나
+static void stripKinds(const StripOperation& op, bool& elem, bool& node) {
+    for (const auto& kw : op.keywords) {
+        std::string up = mg_upper(kw);
+        if (!up.empty() && up[0] != '*') up = "*" + up;
+        if (up.rfind("*ELEMENT", 0) == 0) elem = true;
+        if (up == "*NODE" || up.rfind("*NODE_", 0) == 0) node = true;
+    }
+}
+
+bool ModelAssembler::splitChainRefused(const std::string& opName, const AssemblyOperation& op) {
+    if (splitBy_.empty()) return false;
+    using Op = AssemblyOperation;
+    std::vector<int> pids = AssemblyConfigReader::pidsOf(op);
+    bool all = false;     // 모든 파트를 읽는다 — detect all · 이름으로 고른 항목 · generate
+    bool touch = false;   // 대상과 맞닿았던 파트까지 — 대상만 쓰던 절점을 지우거나 남길지를 이웃의 연결로 정하는 처리(czm 은 접착 요소가 원 절점을
+                          //   그대로 쓰므로 이웃의 연결이 낡아도 답이 같다 — mefem · full 만)
+    auto item = [&](int pid) { if (pid > 0) pids.push_back(pid); else all = true; };   // 이름으로 고른 항목(pid 0)이면 모든 파트
+    // 지금 2차인가(덱의 2차 · 앞 op 이 올린 것)
+    auto second = [&](int eid, const Element& e) {
+        return e.type == ElementType::TET10 || baseMesh_.allNodesOf(eid) || baseMesh_.shellMidNodes.count(eid) || tet10Elements_.count(eid) ||
+               hex20Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid);
+    };
+    auto isTri = [](const Element& e) { return e.nodeIds[3] == e.nodeIds[2] || e.nodeIds[3] == 0; };
+    auto isTet = [](const Element& e) { return e.type == ElementType::TET4 || e.type == ElementType::TET10; };
+    std::function<bool(int, const Element&, const std::string&)> reads = [](int, const Element&, const std::string&) { return true; };
+    switch (op.type) {
+        case Op::SQUEEZE: case Op::INDENT: case Op::REFINE: case Op::FILLET: case Op::OFFSET: case Op::EXTRACT_SURFACE: break;
+        case Op::BEND:    if (op.bend.mode != "deform") return false; break;         // stress · prestress 는 자리만 읽는다
+        case Op::WARPAGE: if (op.warpage.mode != "deform") return false; break;
+        case Op::REPLACE: case Op::RESTACK: case Op::MERGE: touch = true; break;
+        case Op::TET10_CONVERT: {   // 그 convert 가 올리는 꼴의 1차 요소만
+            const std::string& c = op.tet10.convertType;
+            reads = [&, c](int eid, const Element& e, const std::string&) {
+                if (second(eid, e) || baseMesh_.thickShellIds.count(eid)) return false;
+                if (e.type == ElementType::QUAD4) return isTri(e) ? c == "tria6" : c == "quad8";
+                return isTet(e) ? c == "tet10" : c == "hex20" && e.type == ElementType::HEX8;
+            };
+            break;
+        }
+        case Op::ELFORM: {   // 차수가 바뀌는 요소만 — 같은 차수의 ELFORM 은 섹션만 바꾼다(두 걸음과 같다)
+            int ef = 0, kind = -1;
+            if (!elformNumber(op.elform.targetElform, ef, kind)) return false;   // elform 이 제 글로 멈춘다
+            reads = [&, ef, kind](int eid, const Element& e, const std::string&) {
+                if (baseMesh_.thickShellIds.count(eid)) return false;
+                if (e.type == ElementType::QUAD4) return kind != 0 && second(eid, e) != (ef == 23 || ef == 24);
+                if (kind == 1 || (ef >= 24 && ef <= 29)) return false;               // 셸 별칭 · 못 올리는 차수 — 솔리드 파트는 건너뛴다
+                if ((ef == 16 || ef == 17) ? !isTet(e) : ef == 23 && e.type != ElementType::HEX8) return false;
+                return second(eid, e) != (ef == 16 || ef == 17 || ef == 23);
+            };
+            break;
+        }
+        case Op::DISCONNECT: {   // full 로 나눈 요소는 disconnect 가 나눈 연결로 읽는다 · czm 뒤의 full 은 두 걸음과 같다(접착 요소가 원 절점을 다 쓴다)
+            touch = true;
+            const bool full = op.disconnect.mode == "full";
+            reads = [full](int, const Element&, const std::string& by) { return by == "disconnect mefem" || (!full && by == "disconnect czm"); };
+            break;
+        }
+        // 있는 세트를 그대로 쓰는 항목(select: set)은 요소를 읽지 않는다
+        case Op::LOAD:     for (const auto& c : op.load.loads) if (c.select != "set") item(c.pid); break;
+        case Op::BOUNDARY: for (const auto& c : op.boundary.boundaries) if (c.select != "set") item(c.pid); break;
+        case Op::RBE:      for (const auto& c : op.rbe.constraints) item(c.pid); break;
+        case Op::CONTACT:  if (!contactReadsFaces(op.contact, pids, all)) return false; break;
+        case Op::STRIP: {   // 나눈 절점의 사본은 덱 줄이 아니라 *NODE 를 지워도 남는다
+            bool elem = false, node = false;
+            stripKinds(op.strip, elem, node);
+            if (!node) return false;
+            all = true;
+            break;
+        }
+        case Op::GENERATE: all = true; break;
+        default: return false;
+    }
+    const bool byCase = op.type == Op::LOAD || op.type == Op::BOUNDARY || op.type == Op::RBE || op.type == Op::CONTACT;
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    if (want.empty() && !byCase) all = true;   // 파트를 안 적으면 모두
+    std::unordered_set<int> held;   // 대상 파트 요소의 원 절점 — 나눈 절점이 그 가운데 있으면 맞닿았던 요소다
+    if (touch && !all)
+        for (const auto& [eid, e] : baseMesh_.elements)
+            if (want.count(e.partId) && !removedElementIds_.count(eid)) held.insert(e.nodeIds.begin(), e.nodeIds.end());
+    auto touching = [&](int eid, const Element& e) {
+        const auto solid = modifiedElementNodes_.find(eid);
+        const auto shell = modifiedShellElementNodes_.find(eid);
+        for (size_t k = 0; k < 8; ++k) {
+            const int now = solid != modifiedElementNodes_.end() ? solid->second[k]
+                          : shell != modifiedShellElementNodes_.end() && k < 4 ? shell->second[k] : e.nodeIds[k];
+            if (now != e.nodeIds[k] && held.count(e.nodeIds[k])) return true;
+        }
+        return false;
+    };
+    std::set<std::string> ops;
+    std::set<int> hitPids;
+    size_t n = 0;
+    int first = 0;
+    bool inside = false;
+    for (const auto& [eid, by] : splitBy_) {
+        const auto it = baseMesh_.elements.find(eid);
+        if (it == baseMesh_.elements.end() || removedElementIds_.count(eid) || !reads(eid, it->second, by)) continue;
+        const bool in = all || want.count(it->second.partId) > 0;
+        if (!in && !(touch && by != "disconnect czm" && touching(eid, it->second))) continue;
+        inside = inside || in;
+        ops.insert(by);
+        hitPids.insert(it->second.partId);
+        if (n++ == 0 || eid < first) first = eid;
+    }
+    if (n == 0) return false;
+    auto join = [](const auto& c) { std::ostringstream o; for (const auto& x : c) o << (o.tellp() > 0 ? ", " : "") << x; return o.str(); };
+    errorMessage_ = opName + ": 같은 실행의 앞 op(" + join(ops) + ")이 절점을 나눈 요소 " + std::to_string(n) + " 개(PID " + join(hitPids) + " · 첫 EID " +
+                    std::to_string(first) + ") 가 대상" + (inside ? "에 있다" : "과 맞닿아 있다") + " — " + opName + " 은 나눈 연결을 읽지 못한다. assemble 을 "
+                    "둘로 나눠(앞 산출을 다음 base_model 로) 돌리십시오(사용자 결정 12-22) — 출력 파일을 쓰지 않았습니다";
     return true;
 }
 
@@ -10280,52 +10462,11 @@ std::string ModelAssembler::formatTria6ElementLine(int eid, int pid, const std::
 bool ModelAssembler::applyElform(const ElformOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "elform")) return false;
-    // ELFORM alias mapping: string → int — 별칭은 제 종류(표)의 파트에만 적용한다(설명서 표 18-1 · 18-2 · G1-1 바탕 1)
-    static const std::map<std::string, int> solidElformAliases = {
-        // HEX8 linear
-        {"constant_stress", 1},
-        {"fully_integrated", 2},
-        {"fully_integrated_qm", 3},
-        {"fully_integrated_nodal", -1},
-        {"fully_integrated_reduced", -2},
-        // TET4 linear
-        {"tet4", 13},
-        {"tet4_10pt", 10},
-        {"tet4_60", 60},
-        // Quadratic
-        {"tet10", 17},
-        {"tet10_16", 16},
-        {"hex20", 23}
-    };
-
-    static const std::map<std::string, int> shellElformAliases = {
-        // QUAD4 linear
-        {"belytschko_tsay", 2},
-        {"fully_integrated_shell", 16},
-        {"hughes_liu", 1},
-        // Quadratic
-        {"quad8", 23},
-        {"tria6", 24}
-    };
-
-    // Parse target_elform (may be int string or alias)
     int targetElform = 0;
     int aliasKind = -1;   // -1 숫자 · 0 솔리드 별칭 · 1 셸 별칭
-    try {
-        targetElform = std::stoi(op.targetElform);
-    } catch (...) {
-        auto sit = solidElformAliases.find(op.targetElform);
-        auto hit = shellElformAliases.find(op.targetElform);
-        if (sit != solidElformAliases.end()) {
-            targetElform = sit->second;
-            aliasKind = 0;
-        } else if (hit != shellElformAliases.end()) {
-            targetElform = hit->second;
-            aliasKind = 1;
-        } else {
-            errorMessage_ = "Unknown ELFORM alias: " + op.targetElform;
-            return false;
-        }
+    if (!elformNumber(op.targetElform, targetElform, aliasKind)) {
+        errorMessage_ = "Unknown ELFORM alias: " + op.targetElform;
+        return false;
     }
 
     // ★숫자는 대상 파트마다 그 파트 섹션 종류(*SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)의 ELFORM 으로 읽어 따로 적용한다(사용자 결정
@@ -10677,7 +10818,10 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         if (elem.type == ElementType::QUAD4) continue;
         bool isTet = (elem.type == ElementType::TET4 || isTetNodeIds(elem.nodeIds));
         bool isPenta = (elem.type == ElementType::PENTA6 || (!isTet && isPentaNodeIds(elem.nodeIds)));
-        activeElems[eid] = {elem.partId, elem.nodeIds, isTet, isPenta, false, -1};
+        // 앞 disconnect 가 이미 나눈 요소는 나눈 연결로 — full 을 파트마다 이어 돌 때(target_pids · `_ORTHO` 처럼 제자리에서 고치는 카드) 원 연결로 읽으면
+        //   앞 파트가 놓은 절점을 아직 쓰는 줄 알아 고아로 남겼다(2026-12-22 · 두 걸음은 0 개)
+        const auto now = modifiedElementNodes_.find(eid);
+        activeElems[eid] = {elem.partId, now != modifiedElementNodes_.end() ? now->second : elem.nodeIds, isTet, isPenta, false, -1};
     }
     // 앞 op 이 더한 요소 — addedElements_ 에는 살아 있는 요소만 있다(eraseAddedElements · δ8a M2). disconnect full 이 같은 EID 로 다시 넣은
     // 요소(그 EID 는 removedElementIds_ 에 있다) · 맨 두께 셸의 자식도 주 덱의 같은 요소처럼 본다 — 두 걸음(앞 산출 덱에 disconnect)과 같게.
@@ -10711,6 +10855,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             addedElements_[ed.addedIdx].nodeIds = newNodes;
         } else {
             modifiedElementNodes_[eid] = newNodes;
+            splitBy_[eid] = bornOp_;   // 뒤 처리의 잇기 판정(splitChainRefused)
         }
     };
 
@@ -10745,6 +10890,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             // modifiedShellElementNodes_ expects array<int,4>, only copy first 4
             std::array<int, 4> nodes4 = {newNodes[0], newNodes[1], newNodes[2], newNodes[3]};
             modifiedShellElementNodes_[eid] = nodes4;
+            splitBy_[eid] = bornOp_;
         }
     };
 
@@ -19268,18 +19414,9 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
     // ★면을 읽는 동작(detect · 세그먼트 create · facing)은 같은 실행의 앞 op 이 더한 요소를 읽지 못한다(주 덱 요소의 면만) — rc 1(사용자 결정
     //   F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 옛 면의 세그먼트). 파트 번호만 쓰는 create 는 요소를 읽지 않는다
     {
-        bool geo = false, all = false;
+        bool all = false;
         std::vector<int> pids;
-        for (const auto& a : op.actions) {
-            const bool det = a.action == "detect";
-            if (!det && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
-            geo = true;
-            if (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty())) { all = true; continue; }
-            for (const ContactSide* sd : {&a.slave, &a.master}) {
-                if (sd->pid > 0) pids.push_back(sd->pid);
-                for (int q : sd->pids) if (q > 0) pids.push_back(q);
-            }
-        }
+        const bool geo = contactReadsFaces(op, pids, all);
         if (geo && chainRefused("contact", all ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
         if (geo) markDupReads(all ? std::vector<int>{} : pids);   // 면 · 근접을 baseMesh_ 자리로 읽는다 — 겹친 번호면 쓰기 앞에 rc 1(검토 결정 Q4 (가))
     }
@@ -24672,12 +24809,7 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     //   아니라 지우지 못한다(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 더한 요소 · 절점만 남은 덱)
     {
         bool elem = false, node = false;
-        for (const auto& kw : op.keywords) {
-            std::string up = mg_upper(kw);
-            if (!up.empty() && up[0] != '*') up = "*" + up;
-            if (up.rfind("*ELEMENT", 0) == 0) elem = true;
-            if (up == "*NODE" || up.rfind("*NODE_", 0) == 0) node = true;
-        }
+        stripKinds(op, elem, node);
         if ((elem || node) && chainRefused("strip", {}, CK_ALL, node ? CK_ALL : 0u)) return false;
     }
     // ★같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ · 섹션 사본)도 덱 줄이 아니라 지우지 못한다 — 지울 키워드에 걸리면 rc 1(사용자 결정 F3-2 (가) ·

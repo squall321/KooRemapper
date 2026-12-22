@@ -465,6 +465,9 @@ operations:
           "★full 과 앞 op 이 지은 새 파트(2026-12-12 · R7) — offset · restack 의 층 · fillet 의 사면체 파트(그 *PART · 섹션은 덧붙인 블록)의 섹션도",
           "  *SECTION_SOLID_PERI 로 바꾼다(두 걸음과 같다). full 두 번이면 둘째는 그 파트를 새 SECID 로 옮겨 PERI(「원 섹션은 그대로 남는다」).",
           "  전엔 새 파트 섹션이 ELFORM 1 그대로(rc 0) · 두 번이면 같은 SECID 의 PERI 둘(되읽기 strict rc 1)",
+          "★assemble 에서 이어 도는 op(2026-12-22 · 사용자 결정) — 나눈 요소의 연결을 읽어야 하는 뒤 op(squeeze · refine · load …)은 rc 1 · 파일 없음",
+          "  「assemble 을 둘로 나눠(앞 산출을 다음 base_model 로) 돌리십시오」. 어느 op 이 멈추는지는 help assemble",
+          "★_ORTHO · _DOF 의 full 을 target_pids 여럿으로 — 둘째 파트부터 앞 파트가 나눈 연결로 센다(2026-12-22 — 전엔 쓰지 않는 절점이 남았다 · rc 0)",
           "★czm 의 여러 파트 모서리(2026-12-06 · N11) — 접착 요소의 위아래 짝을 면의 원 절점 번호로 찾는다(2차 길과 같다). 전엔 셋 이상 파트가 만나는",
           "  모서리 · 꼭짓점에서 윗면이 아랫면과 같은 절점을 받아 높은 PID 쪽이 안 묶였다(rc 0)",
           "★czm · mefem 과 2차 셸(2026-12-06 · M10) — 나눠 고쳐 써야 하는 셸이 8 · 6 절점(N5-N8 에 절점)이면 rc 1(그 파트를 빼거나 먼저 1차로).",
@@ -1228,6 +1231,11 @@ material:
           "  카드(*MAT · *SECTION · *SET 블록 — 블록 안 키워드 줄 모두 · 2026-12-12 R5 — 전엔 첫 키워드만 보아 둘째(*PART · *MAT_ADD_EROSION)가 rc 0 으로",
           "  남았다)가 지울 키워드에 걸리면 rc 1. 덧붙인 카드의 세트 · 곡선 · 접촉 번호는 load · contact · boundary · rbe 가",
           "  다시 내지 않는다(2026-12-12 · δ8a M16 — 전엔 offset(tied) 뒤 contact · load 가 SET_SEGMENT 1 · 2 를 또 냈다 · rc 0)",
+          "disconnect 뒤도 같다(2026-12-22 · 사용자 결정) — mefem · czm(과 full 의 _ORTHO · _DOF)이 나눈 요소를 읽어야 하는 op 은 rc 1 · 파일 없음",
+          "  「<op>: 같은 실행의 앞 op(disconnect mefem)이 절점을 나눈 요소 … assemble 을 둘로 나눠 … 돌리십시오」. 대상 파트에 있으면 squeeze · indent ·",
+          "  refine · fillet · offset · extract_surface · bend/warpage deform · convert/elform(차수가 바뀔 때) · load · boundary · rbe · contact(면을 읽을 때),",
+          "  맞닿았던 파트에 있어도 replace · restack · merge · disconnect(mefem 뒤 모든 모드 · czm 뒤 czm · mefem), 어디든 있으면 generate · strip *NODE.",
+          "  그 밖(split · iga · update · battery · matswap · matdb · control …)은 두 걸음과 같다. 전엔 나누기 앞 연결을 읽어 rc 0 으로 다른 덱이었다",
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
           "  새 절점을 옛 자리에 지었다 · rc 0). cnrb2solid 도 지금 자리로 볼트를 짓는다(2026-12-12 · δ8a M15 — 전엔 bend 뒤 옛 구멍 자리 · rc 0)",
@@ -1475,6 +1483,12 @@ mode: global
           "  LONG 덱에서 고른 파트가 없다며 전체 감쇠로 바꿨다(rc 0)"])
 
 # ── 솔버 설정 ──
+DR_CURVES = [
+          "★가리키는 카드가 있는 DR 곡선(SIDR 1)은 남긴다(2026-12-22 · 사용자 결정 · implicit · modal · explicit) — [WARN] 한 줄 「이완 곡선(SIDR 1)을",
+          "  가리키는 카드가 있어 남겼다 — 곡선 5(*LOAD_BODY_Z)」. 쓰이지 않는 곡선은 지금처럼 지운다. 전엔 모두 지워 LCIDDR 이 없는 곡선을 가리켰다(rc 0)",
+          "  보는 카드 — 하중 · *BOUNDARY_PRESCRIBED_MOTION_* · 접촉 LCIDAB · 감쇠 · *DATABASE 의 LCUR · LCDT …(설명서 §29) · 인클루드 안도 · 한 다리 건너",
+          "  (*DEFINE_TABLE 뒤의 곡선 · _2D · _3D 점 카드 · 남는 곡선 함수의 LCn). 목록에 없는 카드는 곡선 칸을 모른다 — 곡선은 지우고 같은 수가 있으면",
+          "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 동적 이완 단계를 돈다"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1489,7 +1503,7 @@ endtime: 1.0
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
           "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
           "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
-          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"])
+          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1501,7 +1515,7 @@ endtime: 1.0
 output: box_explicit.k
 keep_dr_curves: false
 """}),
-   cmds=[BOX_CMD, "KooRemapper implicit imp.yaml", "KooRemapper explicit exp.yaml"], outputs=["box_explicit.k"])
+   cmds=[BOX_CMD, "KooRemapper implicit imp.yaml", "KooRemapper explicit exp.yaml"], outputs=["box_explicit.k"], notes=DR_CURVES)
 op("modal", "솔버 설정", "고유진동수·모드 해석 설정으로 변환", "고유진동 modal eigen 주파수",
    "KooRemapper modal <config.yaml>",
    files=boxed({"modal.yaml": """model: box.k
@@ -1509,7 +1523,7 @@ output: box_modal.k
 nmode: 10
 fmax: 2000.0
 """}),
-   cmds=[BOX_CMD, "KooRemapper modal modal.yaml"], outputs=["box_modal.k"])
+   cmds=[BOX_CMD, "KooRemapper modal modal.yaml"], outputs=["box_modal.k"], notes=DR_CURVES)
 op("ale", "솔버 설정", "솔리드 파트를 ALE(공기·물·폭약 등 14 프리셋)로 변환 + FSI", "유체 ale fsi 공기",
    "KooRemapper ale <config.yaml>",
    files=boxed({"ale.yaml": """model: box.k
