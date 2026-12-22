@@ -373,21 +373,10 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         }
         if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
     } else if (starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") || kw == "*ELEMENT_BEAM") {
-        size_t turned = 0, tets = 0, joined = 0, last = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
+        size_t turned = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
             if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos) continue;
-            if (kw == "*ELEMENT_TSHELL" && prev == 2 && wordsOf(l).size() == 8) {      // 「번호 파트」 · 「절점 여덟」 두 줄 꼴 — starter 는 한 줄만 읽는다(오류 78)
-                std::string& head = lineOf(b, last);
-                std::string s = pad(deckscan::trim(head.substr(0, static_cast<size_t>(iw))), iw) + pad(deckscan::trim(head.size() > static_cast<size_t>(iw) ? head.substr(static_cast<size_t>(iw)) : std::string()), iw);
-                for (const auto& [p, q] : wordsOf(l)) s += pad(l.substr(p, q - p), iw);
-                head = s;
-                lineOf(b, j).clear();
-                ++joined;
-                prev = 10;
-                continue;
-            }
-            last = j;
             const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
             const int w = reals ? rw : iw;
             const auto word = wordsOf(l);
@@ -415,12 +404,6 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             lineOf(b, j) = s;
             bad += off;
             turned += turn;
-        }
-        if (joined) {
-            std::vector<std::string>& t = textOf(b);
-            t.erase(std::remove(t.begin() + 1, t.end(), std::string()), t.end());
-            led.mark(static_cast<int>(b), Cls::Exact, "두 줄로 적은 요소 " + std::to_string(joined) + " 개를 한 줄로 이었다");
-            rewrites_.push_back(kw + " 두 줄 꼴 " + std::to_string(joined) + " 개를 한 줄로");
         }
         if (tets) {
             turned -= tets;

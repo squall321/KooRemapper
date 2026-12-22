@@ -182,9 +182,6 @@ def mesh(run):
     check("내려 적은 2차 셸은 근사로 말한다", run.cls("*ELEMENT_SHELL") == "approx" and "2차" in run.why("*ELEMENT_SHELL"), run.why("*ELEMENT_SHELL"))
     rc, o, _ = run(BASE + ["*ELEMENT_SOLID_H20", el(31, 1), el(*range(1, 9))])      # 둘째 연결 줄이 없는 20 절점 육면체
     check("꼭짓점으로 못 내리는 *ELEMENT_SOLID_H20 은 빼고 말한다(남기면 파일째 거절)", "*ELEMENT_SOLID_H20" not in o.keys() and run.cls("*ELEMENT_SOLID_H20") == "dropped", o.keys())
-    ts = ["*PART", "ts", f10(3, 3, 1), "*SECTION_TSHELL", f10(3, 2)]
-    rc, o, _ = run(BASE + ts + ["*ELEMENT_TSHELL", el(21, 3), el(*range(1, 9))])
-    check("두 줄로 적은 두꺼운 셸을 한 줄로(starter 는 한 줄만 읽는다)", o.of("*ELEMENT_TSHELL") == [[el(21, 3, *range(1, 9))]], o.of("*ELEMENT_TSHELL"))
     held = [node(i + 1, *c, *((7, 0) if i < 4 else (3, 4) if i == 4 else (0, 0))) for i, c in enumerate(CUBE)]
     rc, o, _ = run(["*NODE"] + held + SOLID + PART + SEC + MAT + END)
     ns, spc = sets(o, "*SET_NODE_LIST"), {}
