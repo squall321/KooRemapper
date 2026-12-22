@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+# hfdamp selective 가 키워드마다의 칸 폭(LONG · `+` · `-` · 콤마)과 쌓인 *PART · 빈 제목을 제대로 읽는지 재는 회귀 시험
+"""키워드마다의 칸 폭 (2026-12-22 · 적대적 검토 C).
+
+무엇이 문제였나. 모두 rc 0 이었다.
+
+  hfdamp selective — 재질 Card 1 을 늘 10 칸으로 잘라 LONG · `+` · 콤마 재질의 밀도 · 탄성계수를 못 읽었고(재질 폭), `*NODE+` 는 모르는 키워드로,
+    LONG 덱의 `*PART-` 는 이름째 못 알아봤다. 고른 파트가 0 이 되면 **전체 파트**에 감쇠를 걸었다. `*SET_PART_LIST_TITLE` 의 제목이 비면 SID 줄을
+    제목으로 버려 그 번호를 다시 냈다.
+
+무엇을 보나. 칸 꼴 여섯(표준 · LONG 덱 · `+` · 콤마 · LONG 덱의 `-` · 꼬리글) × op. 꼴이 달라도 표준 덱과 같은 답이어야 한다.
+  A. hfdamp selective — 고른 파트 목록 · 새 SID
+
+usage: test_keyword_width_ops.py <KooRemapper 바이너리>
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import shutil
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+FAILS = []
+BIN = ""
+FORMS = ("std", "long", "plus", "comma", "minus", "tail")
+NAME = {"std": "표준", "long": "LONG 덱", "plus": "`+`", "comma": "콤마", "minus": "LONG 덱의 `-`", "tail": "꼬리글"}
+
+
+def check(name, cond, detail=""):
+    print("  %-96s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s   %s" % (name, str(detail).strip()[-700:]))
+    return cond
+
+
+# ── 덱 ───────────────────────────────────────────────────────────────────────
+class Form:
+    """칸 꼴 하나 — 키워드 줄과 카드 줄을 그 꼴로 쓴다"""
+
+    def __init__(self, form):
+        self.form = form
+        self.deck_long = form in ("long", "minus")
+        self.w = 20 if form in ("long", "plus") else 10
+
+    def kw(self, name):
+        return name + {"plus": "+", "minus": "-", "tail": "  여기 설명"}.get(self.form, "")
+
+    def row(self, *v):
+        return ",".join(map(str, v)) if self.form == "comma" else "".join(str(x).rjust(self.w) for x in v)
+
+    def node(self, n, p):
+        if self.form == "comma":
+            return "%d,%g,%g,%g" % ((n,) + p)
+        iw, rw = (20, 20) if self.w == 20 else (8, 16)
+        return str(n).rjust(iw) + "".join(("%.6f" % x).rjust(rw) for x in p)
+
+    def solid(self, *v):
+        return ",".join(map(str, v)) if self.form == "comma" else "".join(str(x).rjust(20 if self.w == 20 else 8) for x in v)
+
+
+def deck(form, stacked=False, blank_titles=False, mids=(1, 1, 2), secs=(1, 2, 2), hgs=(0, 0, 0)):
+    """육면체 셋(파트 1 · 2 · 3) — 재질 1 강철 · 재질 2 는 음속이 느리다. stacked 는 파트 셋이 한 *PART 블록에 쌓인 꼴"""
+    F = Form(form)
+    L = ["*KEYWORD LONG=Y" if F.deck_long else "*KEYWORD", F.kw("*NODE")]
+    n = 0
+    for b in range(3):
+        for z in (0., 1.):
+            for y in (0., 1.):
+                for x in (0., 1.):
+                    n += 1
+                    L.append(F.node(n, (x + 3 * b, y, z)))
+    L.append(F.kw("*ELEMENT_SOLID"))
+    for b in range(3):
+        o = 8 * b
+        L.append(F.solid(b + 1, b + 1, o + 1, o + 2, o + 4, o + 3, o + 5, o + 6, o + 8, o + 7))
+    for b in range(3):
+        if b == 0 or not stacked:
+            L.append(F.kw("*PART"))
+        L += ["" if blank_titles else "part%d" % (b + 1), F.row(b + 1, secs[b], mids[b], 0, hgs[b])]
+    L += [F.kw("*SECTION_SOLID"), F.row(1, 1), F.kw("*SECTION_SOLID"), F.row(2, 1)]
+    L += [F.kw("*MAT_ELASTIC"), F.row(1, "7.85E-9", "210000.", "0.3"), F.kw("*MAT_ELASTIC"), F.row(2, "7.85E-9", "2.1", "0.3")]
+    L += [F.kw("*SET_PART_LIST_TITLE"), "" if blank_titles else "old set", F.row(5), F.row(1, 2)]
+    L += [F.kw("*DEFINE_CURVE_TITLE"), "" if blank_titles else "old curve", F.row(1, 0, "1.0", "1.0")]
+    L += ["0.0,0.0", "1.0,1.0"] if form == "comma" else ["0.0".rjust(20) + "0.0".rjust(20), "1.0".rjust(20) + "1.0".rjust(20)]
+    return "\n".join(L + ["*END"]) + "\n"
+
+
+def read(path):
+    """[(키워드, [칸 목록 · 제목 줄은 글])] — 폭은 키워드마다"""
+    out, long_deck, w = [], False, 10
+    for ln in open(path, encoding="utf-8", errors="replace").read().split("\n"):
+        if ln.startswith("$"):
+            continue
+        if ln.startswith("*"):
+            tok = ln.split()[0].upper()
+            if tok == "*KEYWORD":
+                long_deck = "LONG=Y" in ln.upper()
+                continue
+            whole = ln.rstrip()
+            w = 20 if whole.endswith("+") else 10 if whole.endswith("-") else 20 if long_deck else 10
+            out.append((tok.rstrip("+-%"), []))
+            continue
+        if not out:
+            continue
+        out[-1][1].append([c.strip() for c in ln.split(",")] if "," in ln else [ln[i:i + w].strip() for i in range(0, len(ln), w)])
+    return out
+
+
+def ival(row, i):
+    try:
+        return int(float(row[i])) if i < len(row) and row[i] else 0
+    except ValueError:
+        return None
+
+
+def parts(B):
+    out = {}
+    for k, rows in B:
+        if k not in ("*PART", "*PART_TITLE"):
+            continue
+        for q in range(1, len(rows), 2):
+            out[ival(rows[q], 0)] = [ival(rows[q], i) for i in range(8)]
+    return out
+
+
+def ids(B, prefix, col=0):
+    """그 키워드 블록들의 첫 카드 col 째 칸 — 나온 차례"""
+    return [ival(rows[1 if k.endswith("_TITLE") else 0], col) for k, rows in B if k.startswith(prefix)]
+
+
+def run(d, args, files, out="o.k"):
+    for f in os.listdir(d):
+        os.remove(os.path.join(d, f))
+    for n, t in files.items():
+        with open(os.path.join(d, n), "w", encoding="utf-8") as f:
+            f.write(t)
+    p = subprocess.run([BIN] + args, cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    o = os.path.join(d, out)
+    return p.returncode, (read(o) if os.path.exists(o) else []), p.stdout + p.stderr
+
+
+# ── A ────────────────────────────────────────────────────────────────────────
+def part_a(d):
+    print("[A] hfdamp selective — 고른 파트와 새 SID")
+    y = "model: m.k\noutput: o.k\ndt_target: 1.0e-6\ncdamp: 0.99\nfhigh_ratio: 100.0\nmode: selective\n"
+    for form in FORMS:
+        for blank in (False, True):
+            rc, B, log = run(d, ["hfdamp", "a.yaml"], {"m.k": deck(form, blank_titles=blank), "a.yaml": y})
+            sets = [[ival(r, 0) for r in rows[1:2]] + sorted(v for r in rows[2:] for v in (ival(r, i) for i in range(len(r))) if v) for k, rows in B if k == "*SET_PART_LIST_TITLE"]
+            damp = [ival(rows[0], 3) for k, rows in B if k == "*DAMPING_FREQUENCY_RANGE_DEFORM"]
+            check("A %s%s — 빠른 파트 1 · 2 만 고르고 새 SID 는 6" % (NAME[form], " · 빈 제목" if blank else ""),
+                  rc == 0 and sets == [[5, 1, 2], [6, 1, 2]] and damp == [6], (rc, sets, damp, log[-300:]))
+
+
+def main():
+    global BIN
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    BIN = os.path.abspath(sys.argv[1])
+    d = tempfile.mkdtemp(prefix="koorm_kwwidth_")
+    try:
+        part_a(d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    print("\nFAIL %d" % len(FAILS) if FAILS else "\nall passed")
+    for f in FAILS:
+        print("  - " + f)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

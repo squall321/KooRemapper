@@ -1423,7 +1423,9 @@ mode: global
           "★selective 덱 칸(2026-12-19 · C4 · 12-20 RD-1 · RD-Q2) — 맨 *PART 와 옵션 꼴(_INERTIA · _REPOSITION · _CONTACT · _PRINT · _ATTACHMENT_NODES ·",
           "  _AVERAGED · _FIELD)은 한 블록의 「제목 + 카드 2 + 옵션 카드」 되풀이로 읽는다 · 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR …)은 지나간다",
           "  · *NODE 줄은 수 전체로. 못 읽은 카드(매개변수 참조 &id 등) · 못 읽은 *NODE 줄 · 읽지 않은 층 MID 꼴(_COMPOSITE · _STACKED_ELEMENTS)이",
-          "  있으면 고른 파트가 있을 때 경고, 없을 때 전체 감쇠로 바꾸지 않고 rc 1(전엔 「Unhandled error: stoi」 · 층 MID 꼴은 말없이 전체 감쇠 rc 0)"])
+          "  있으면 고른 파트가 있을 때 경고, 없을 때 전체 감쇠로 바꾸지 않고 rc 1(전엔 「Unhandled error: stoi」 · 층 MID 꼴은 말없이 전체 감쇠 rc 0)",
+          "★selective 의 칸 폭(2026-12-22) — *NODE · *PART · *MAT_* 를 그 키워드의 폭(LONG=Y · 끝의 `+` · `-` · 콤마)으로 읽는다. 전엔 재질을 늘 10 칸으로 잘라",
+          "  LONG 덱에서 고른 파트가 없다며 전체 감쇠로 바꿨다(rc 0)"])
 
 # ── 솔버 설정 ──
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
