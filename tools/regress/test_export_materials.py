@@ -239,7 +239,7 @@ def section_a(binary, wd):
     cards += MAT24 + m(2) + c10("", "", 7) + "\n\n\n" + curve(7, [(x / 2 - .01, y / 4 - 5) for x, y in YC], 2.0, 4.0, 0.01, 5.0)              # 배율과 밀기
     cards += "*MAT_024\n" + m(3) + "\n" + c10(*[x for x, _ in YC]) + "\n" + c10(*[y for _, y in YC]) + "\n"                                  # 숫자 이름 · EPS/ES
     cards += MAT24 + m(4, 200.0, 1000.0) + "\n\n\n"
-    cards += MAT24 + m(5) + c10("", "", 20) + "\n\n\n" + "*DEFINE_TABLE\n" + c10(20) + "\n%20.1f\n%20.1f\n" % (10, 1000) + curve(21, slow) + curve(22, fast)
+    cards += MAT24 + m(5) + c10("", "", 20) + "\n\n\n" + "*DEFINE_TABLE\n" + c10(20, 2.0, 5.0) + "\n%20.1f\n%20.1f\n" % (0, 495) + curve(21, slow) + curve(22, fast)
     cards += MAT24[:-1] + "_LOG_INTERPOLATION\n" + m(6) + c10("", "", 30, "", 1.0) + "\n\n\n" + "*DEFINE_TABLE_2D\n" + c10(30) + "\n%20.1f%20d\n%20.1f%20d\n" % (0, 21, 100, 22)
     cards += MAT24 + m(7) + c10("", "", 40) + "\n\n\n" + "*DEFINE_TABLE_2D\n" + c10(40) + "\n%20.1f%20d\n%20.1f%20d\n" % (-2, 21, 3, 22)      # 음수 — 속도의 자연로그
     cards += MAT24 + m(8, 200.0, 1000.0, 0.15, 1e-7) + c10(40.0, 5.0) + "\n\n\n"
@@ -272,10 +272,23 @@ def section_a(binary, wd):
     check("A-7 .inp — C · P 는 거듭제곱 꼴(1 + (속도/C)^(1/P)) · LCSR 은 배율 표 · FAIL 은 손상", a.get(8, "RATE DEPENDENT") == [({"TYPE": "POWER LAW"}, [[40.0, 5.0]])] and
           a.get(9, "RATE DEPENDENT") == [({"TYPE": "YIELD RATIO"}, [[1.0, 0.0], [1.5, 100.0]])] and a.get(8, "DAMAGE INITIATION")[0][1][0][0] == .15 and a.get(8, "DAMAGE EVOLUTION"))
     k8, k13 = why(rep, MAT24[:-1], 5), pl(13)
-    check("A-8 ★말 — 속도의 뜻 · 지우는 때 · TDEL 은 못 옮김", card(rep, MAT24[:-1], 5)["class"] == "dropped" and all(w in k8 for w in ("변형률 속도", "0.15", "TDEL")), k8)
+    check("A-8 ★말 — 속도의 뜻 · 지우는 때 · TDEL 은 못 옮김", card(rep, MAT24[:-1], 5)["class"] == "dropped" and all(w in k8 for w in ("변형률 속도", "0.15", "TDEL")) and
+          "소성 변형률 속도로 고른다" in why(rep, MAT24[:-1], 2), k8)
     check("A-9 .inp — 끝이 내려가는 곡선은 0 이 되기 전까지만 늘리고 그 곡선에 말한다", min(y for _, y in k13) > 0 and close(interp(k13, .3), 100) and
           "내려가" in " ".join(w for c in rep["cards"] if c["keyword"] == "*DEFINE_CURVE" for w in c["why"]), k13)
     check("A-10 옮긴 재질이 쓴 곡선 · 표는 그대로다", card(rep, "*DEFINE_TABLE")["class"] == "exact" and card(rep, "*DEFINE_CURVE")["class"] == "exact")
+    ends = [([(.05, 250), (.15, 300)], [(0, 225), (.05, 250), (.15, 300)]), ([(-.02, 100), (-.01, 190), (.02, 250), (.1, 300)], [(0, 210), (.02, 250), (.1, 300)])]
+    for pts, want in ends:
+        a2 = Inp(run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], SOLID + MAT24 + m(1) + c10("", "", 7) + "\n\n\n" + curve(7, pts)))[1])
+        got = [(q[1], q[0]) for q in a2.get(1, "PLASTIC")[0][1]]
+        check("A-17 ★.inp — 소성 변형률 0 이 아닌 데서 시작하는 곡선(%g): 0 에서의 응력을 두 점의 직선으로" % pts[0][0], same([x for q in got[:3] for x in q], [x for q in want for x in q]), got)
+    rate = SOLID + MAT24 + m(1, 200.0, 1000.0) + c10(40.0, 5.0, "", "", 1.0) + "\n\n\n*MAT_PLASTIC_KINEMATIC\n" + m(2, 200.0, 2000.0, 1.0) + c10(40.0, 5.0) + "\n"
+    for t in ("abaqus", "ansys"):
+        rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1), ("SOLID", 1, 2)], rate))
+        got = [Inp(text).get(i, "RATE DEPENDENT")[0][1][0] for i in (1, 2)] if t == "abaqus" else [Cdb(text).tb["RATE", i]["data"][::-1] for i in (1, 2)]
+        w = why(rep, MAT24[:-1]), why(rep, "*MAT_PLASTIC_KINEMATIC")
+        check("A-18 ★%s — 003 의 SRC · SRP 도 거듭제곱 꼴로 · 024 의 VP 1 은 SIGY 에만 곱하는 차이를, VP 0 은 속도의 차이를 말한다" % t, same(got[1], [40.0, 5.0 if t == "abaqus" else .2]) and same(got[0], got[1]) and
+              "SIGY 에만" in w[0] and "전체 변형률 속도" not in w[0] and "전체 변형률 속도(VP 0)" in w[1], (got, w))
     rc, text, rep = run(binary, wd, "ansys", deck(parts, cards))
     b = Cdb(text)
     check("A-11 .cdb — 요소의 재질 번호 · DENS · EX · PRXY", {e: v[0] for e, v in b.elem.items()} == {i: i for i in range(1, n + 1)} and
