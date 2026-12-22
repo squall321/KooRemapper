@@ -375,13 +375,17 @@ def widths(binary, d):
             check("I ★%s · %s — 부호 있는 부피 양수 · 중간절점 제자리 · 절점 집합 그대로" % (s, label),
                   rc == 0 and len(E) == len(E0) > 0 and not neg and not bad and all(sorted(E[e][1]) == sorted(E0[e][1]) for e in E),
                   "rc %d · %d/%d 음수 %d 중간 %d\n%s" % (rc, len(E), len(E0), len(neg), len(bad), out[-300:]))
-    t = shape("tshell").replace("*ELEMENT_TSHELL\n", "*ELEMENT_TSHELL_TITLE\nthick shell block\n")
+            if comma and s != "tet_two":   # 원본을 베끼는 블록 — 절점 칸만 바뀌고 줄의 꼴은 그대로(맨 `*ELEMENT_SOLID` 는 메시에서 새로 쓴다)
+                count = lambda name: sum("," in l for l in open(os.path.join(d, name)))
+                check("I ★%s · 콤마 — 요소 줄은 콤마 줄 그대로" % s, rc == 0 and count("o.k") == count("w.k") > 0, "%s / %s" % (count("o.k"), count("w.k")))
+    head = "       3       1 cell stack no.7"   # 요소 번호로 시작하는 제목 — 요소 줄로 읽으면 절점 칸을 바꿔 쓴다
+    t = shape("tshell").replace("*ELEMENT_TSHELL\n", "*ELEMENT_TSHELL_TITLE\n%s\n" % head)
     write(os.path.join(d, "w.k"), t)
     rc, out = run(binary, d, "map", "--flip-z", "arc.k", "w.k", "o.k")
     o = open(os.path.join(d, "o.k")).read()
-    write(os.path.join(d, "o.k"), o.replace("*ELEMENT_TSHELL_TITLE\nthick shell block\n", "*ELEMENT_TSHELL\n"))
+    write(os.path.join(d, "o.k"), o.replace("*ELEMENT_TSHELL_TITLE\n%s\n" % head, "*ELEMENT_TSHELL\n"))
     P, E, neg, bad = judge(os.path.join(d, "o.k"))
-    check("I ★`*ELEMENT_TSHELL_TITLE` — 제목 줄은 그대로 · 부피 양수", rc == 0 and "thick shell block" in o and len(E) == 24 and not neg, out[-300:])
+    check("I ★`*ELEMENT_TSHELL_TITLE` — 제목 줄은 그대로 · 부피 양수", rc == 0 and "_TITLE\n%s\n" % head in o and len(E) == 24 and not neg, out[-300:])
     # 감김이 섞인 평판 — 기본은 원래 부호를 지키고, --force-positive 는 모두 양수
     for s in ("tet", "wedge_a", "ortho_tet", "tshell"):
         write(os.path.join(d, "w.k"), shape(s))
