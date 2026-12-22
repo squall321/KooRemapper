@@ -17,7 +17,7 @@
   B. 빈 제목 줄(표준 · LONG) — SID · 멤버 · 접촉 연결
   C. `_GENERATE_COLLECT` · `_GENERATE_INCREMENT_COLLECT`
   D. LONG 덱을 고치는 길 — create 의 새 번호 · modify 의 칸 · 선택 카드 · convert · optimize 의 Card A · assemble 의 skip_existing
-  E. 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다 — 새 세트 · 접촉 번호가 그 안의 번호 위
+  E. 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받고, 있는 인클루드는 그 줄이 정한다 — 새 세트 · 접촉 번호가 그 안의 번호 위
   F. 큰 범위 세트 — 제곱으로 늘지 않는다
 
 usage: test_contact_set_width.py <KooRemapper 바이너리>
@@ -275,6 +275,14 @@ def sec_e(d):
     rc, out = run(d, "assemble", "ea.yaml")
     c = [cell(c[1][0], 0) for c in cards(os.path.join(d, "ea.k"), "*CONTACT_")] if rc == 0 else []
     check("E assemble contact create — 새 CID 56", c == ["56"], (c, out[-300:]))
+    # 제 *KEYWORD 가 있는 인클루드는 그 줄이 정한다 — LONG 주 덱 안의 표준(10 칸) 인클루드. 숫자로 시작하는 접촉 제목이 11 칸부터라, 20 칸으로 읽으면 CID 551
+    g = Form("std")
+    write(d, "inc.k", ["*KEYWORD", "*SET_PART_LIST_TITLE", "", g.card(77), g.card(1), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", g.card(55) + "1st tie", g.card(1, 2, 3, 3),
+                       g.card("0.3"), g.card("1.0", "1.0"), "*END"])
+    rc, out = run(d, "contact", "e.yaml")
+    s = [cell(c[1][0] if "_TITLE" not in c[0] else c[1][1], 0) for c in cards(os.path.join(d, "eo.k"), "*SET_")] if rc == 0 else []
+    c = [cell(c[1][0], 0) for c in cards(os.path.join(d, "eo.k"), "*CONTACT_")] if rc == 0 else []
+    check("E 제 *KEYWORD 가 있는 표준 인클루드(LONG 주 덱) — 새 세트 78 · 79 · 새 CID 56", s == ["78", "79"] and c == ["56"], (s, c, out[-300:]))
 
 
 def sec_f(d):

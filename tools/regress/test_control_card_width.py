@@ -16,7 +16,7 @@
   A. 같은 덱을 네 꼴(표준 · LONG · `+` · 쉼표)로 쓰고 op 여섯 벌을 돌려 고친 카드를 값으로 풀면 표준과 같다
   B. 표준 덱의 고친 값이 준 값 그대로다(A 가 둘 다 틀린 채 같은 것을 가린다)
   C. *SECTION_SHELL_TITLE 의 빈 제목 줄
-  D. DR 곡선 지우기 — SIDR 1 인 곡선만(맨 · _TITLE · _SMOOTH), SIDR 0 과 _TRIM 은 남는다
+  D. DR 곡선 지우기 — SIDR 1 인 곡선만(맨 · _TITLE · _SMOOTH · _FUNCTION), SIDR 0 과 _TRIM 은 남는다
 
 usage: test_control_card_width.py <KooRemapper 바이너리>
 """
@@ -56,8 +56,10 @@ def curves(form):
         return ",".join(map(str, v)) if form == "comma" else "".join(("%%%ds" % w) % x for x in v)
 
     out = []
-    for kw, lcid, flag in (("", 11, 1), ("_TITLE", 12, 1), ("_SMOOTH", 13, 1), ("", 21, 0), ("_TRIM", 22, 1)):
-        out += ["*DEFINE_CURVE" + kw + sfx] + ([""] if kw == "_TITLE" else []) + [c(lcid, flag), "%20.4f%20.4f" % (0, 0), "%20.4f%20.4f" % (1, 1)]
+    for kw, lcid, flag in (("", 11, 1), ("_TITLE", 12, 1), ("_SMOOTH", 13, 1), ("_FUNCTION", 14, 1), ("_FUNCTION_TITLE", 15, 1),
+                           ("", 21, 0), ("_TRIM", 22, 1), ("_FUNCTION", 23, 0)):
+        out += ["*DEFINE_CURVE" + kw + sfx] + ([""] if kw.endswith("_TITLE") else []) + [c(lcid, flag)]
+        out += ["SIN(TIME)"] if "_FUNCTION" in kw else ["%20.4f%20.4f" % (0, 0), "%20.4f%20.4f" % (1, 1)]
     return "\n".join(out) + "\n"
 
 
@@ -196,7 +198,7 @@ def main():
                 for n, ln in enumerate(txt):
                     if ln.startswith("*DEFINE_CURVE"):
                         left.append(int(re.split(r"[,\s]+", txt[n + 1 + (("_TITLE" in ln) and 1 or 0)].strip() or "0")[0]))
-            check("%s — SIDR 1 셋만 지우고 21 · 22(_TRIM) 는 남는다" % form, left == [21, 22], (left, log))
+            check("%s — SIDR 1 다섯만 지우고 21 · 22(_TRIM) · 23(_FUNCTION · SIDR 0)은 남는다" % form, left == [21, 22, 23], (left, log))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS"))
