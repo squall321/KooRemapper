@@ -793,6 +793,8 @@ r_tolerance: 0.5
           "★지우는 PNODE 를 `info --strict` 가 읽는 카드(세트 · 세그먼트 · SPC · 하중 · 초기 속도 · 이력 · 남는 CNRB 의 PNODE · 좌표계 · 온도 · 구속 …)가",
           "  가리키면 rc 1 「cnrb2solid: 지운 절점을 가리키는 카드 N줄이 남는다 …」 와 카드 · 줄 · 절점 목록 · 출력 없음(assemble 도 · 인클루드 안까지 ·",
           "  2026-12-21 · 12-22 · 사용자 결정 — 전엔 없는 절점을 가리킨 채 rc 0). 바꾼 CNRB 의 절점 세트가 PNODE 를 품어도 rc 1",
+          "★한 키워드 아래 CNRB 가 여럿이면 정의마다 읽어 다 바꾸고, target_pid 로 고른 것만 바꾸면 그 정의의 줄만 지운다(2026-12-22 고침 — 전엔 첫",
+          "  정의만 바꾸고 나머지가 rc 0 으로 사라졌다). _OVERRIDE 블록에 정의가 둘 이상이면 rc 1 — 정의마다 키워드를 따로 둔다",
           "assemble 의 type: cnrb2solid 는 target_pid · target_pids 로 바꿀 CNRB 를 고른다(생략 · 0 · all = 모두 · 덱에 없는 PID 는 rc 1 · 출력 없음 ·",
           "  2026-12-22 고침 — 전엔 말없이 버리고 모든 CNRB 를 바꿨다). 단독 cnrb2solid 에는 이 키가 없다(모르는 키 경고 · 모든 CNRB)"])
 op("merge", "표면·재메시", "적층 파트들을 하나의 균질화 재질 층으로 병합 (voigt/reuss/vrh)", "병합 균질화 homogenize",

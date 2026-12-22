@@ -5976,6 +5976,12 @@ KooRemapper cnrb2solid <config.yaml>
 > 안까지 · assemble 도 같다). 바꾸면서 지우는 CNRB 블록 자신은 세지 않습니다. 바꾼 CNRB 의 절점 세트가 PNODE 를 멤버로 품으면 그 세트에 없는 절점이
 > 남으므로 역시 종료 코드 1 입니다. 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_node_line_cards.py` F · H.
 
+> **한 키워드 아래 CNRB 가 여럿인 블록(2026-12-22 고침)**: 맨 `*CONSTRAINED_NODAL_RIGID_BODY` 는 데이터 줄마다 정의 하나로, `_TITLE` · `_SPC` · `_INERTIA` ·
+> `_THERMAL` 은 카드 한 벌마다 정의 하나로 읽어 모두 바꿉니다(여러 데이터를 한 키워드 아래에 둘 수 있다 — Vol_I 17865-17868 · 카드 차례 61036-61104).
+> `target_pid` 로 고른 정의만 바꾸면 **그 정의의 줄만** 지우고 나머지는 키워드와 함께 남깁니다. 이 전 판은 첫 정의만 바꾸고 블록을 통째로 지워 둘째부터의
+> CNRB 가 종료 코드 0 으로 사라졌습니다. `_OVERRIDE` 는 Card 7 이 있어도 없어도 되어 정의가 둘 이상이면 경계를 단정할 수 없으므로 종료 코드 1 입니다 —
+> 정의마다 키워드를 따로 두십시오.
+
 > **바꿀 CNRB 고르기(assemble · 2026-12-22 고침)**: `type: cnrb2solid` 항목의 `target_pid: N`(또는 `target_pids: [N, M]` · 범위 `N-M` · `all`)은 그 PID 의
 > CNRB 만 볼트로 바꿉니다. 생략 · `0` · `all` 이면 모든 CNRB 입니다. 주 덱에 그 PID 의 CNRB 가 없으면 `[cnrb2solid] target_pid(s) 에 적은 PID 인 CNRB 가
 > 주 덱에 없습니다: …` 와 종료 코드 1 입니다(출력 없음 · 인클루드 안에 있으면 `flatten_includes: true`). 이 전 판은 이 키를 말없이 버리고 모든 CNRB 를
