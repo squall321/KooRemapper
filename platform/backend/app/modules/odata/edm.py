@@ -90,6 +90,7 @@ SECTIONS = EntitySet("Sections", "Section", "sections", "row", "섹션 카드", 
     Col("shrf", NUM, "전단 보정 계수(SHELL · TSHELL · BEAM)"),
     Col("nip", INT, "두께 방향 적분점 수(SHELL · TSHELL)"),
     *(Col(f"t{i}", NUM, f"셸 절점 {i} 의 두께(0 · null 은 T1)" if i > 1 else "셸 두께 T1") for i in (1, 2, 3, 4)),
+    Col("values_reason", STR, "번호와 칸이 null 인 까닭 — id_not_read 번호 칸을 정수로 읽지 못함"),
     Col("n_defs", INT, "덱이 이 번호를 정의한 횟수"),
     Col("n_parts", INT, "이 섹션을 쓰는 파트 수"),
 ))
@@ -124,6 +125,10 @@ SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수�
     Col("n_defs", INT, "같은 종류 · 같은 번호를 정의한 횟수"),
 ))
 
+NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 다 담았다", (
+    _ROW, Col("kind", STR, "include 못 본 인클루드 · part 번호를 못 읽은 파트"), Col("text", STR, "까닭"),
+))
+
 _COUNTS = (Col("exact", INT, "그대로 옮긴 블록 수"), Col("approx", INT, "근사로 옮긴 블록 수"), Col("dropped", INT, "못 옮긴 블록 수"),
            Col("ignored", INT, "대상에 뜻이 없는 블록 수"))
 _TARGET = Col("target", STR, "대상 솔버 — abaqus · ansys · gmsh · openradioss")
@@ -150,7 +155,7 @@ class Feed:
         return {s.name: s for s in self.sets}
 
 
-DECK = Feed("Deck", (PARTS, MATERIALS, SECTIONS, CONTACTS, SETS))
+DECK = Feed("Deck", (PARTS, MATERIALS, SECTIONS, CONTACTS, SETS, NOTES))
 EXPORT = Feed("Export", (EXPORT_KEYWORDS, EXPORT_CARDS))
 DECK_SUFFIXES = (".k", ".key", ".dyn", ".dynain", ".inc")
 

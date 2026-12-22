@@ -7,7 +7,7 @@
 // 규칙
 //   · 카드 칸은 매뉴얼 칸 이름의 소문자다. 빈 칸 · 읽지 못한 칸은 null, 값이 없는 까닭이 따로 있으면 *_reason · null_why 에 적는다.
 //   · 같은 번호를 두 번 정의한 덱도 줄마다 그대로 낸다(n_defs) — 그래서 표의 열쇠는 번호가 아니라 덱 차례(row)다.
-//   · 주 덱은 첫 `*END` 앞까지 · 인클루드 닫힘까지 읽는다. 다 못 읽었으면 complete false 와 blind(못 본 것).
+//   · 주 덱은 첫 `*END` 앞까지 · 인클루드 닫힘까지 읽는다. 다 못 읽었으면 complete false 와 notes(못 담은 것).
 #include "deck_tables.h"
 
 #include "assembly/ModelAssembler.h"
@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,10 +200,23 @@ Table materialTable(const Lines& L, const Mesh& mesh, const std::map<long long, 
 // DISCRETE 의 둘째 칸은 DRO 다. SHRF(셋째)는 SHELL · TSHELL · BEAM, NIP(넷째)는 SHELL · TSHELL(BEAM 은 QR/IRID), T1 ~ T4 는 SHELL Card 2.
 Table sectionTable(const Lines& L, const std::map<int, std::vector<size_t>>& defs, const std::map<long long, long long>& partsOfSec, int deckFw) {
     std::map<size_t, int> byLine;
+    std::set<size_t> seen;                        // 묶음을 하나라도 읽은 블록의 키워드 줄
     for (const auto& [sid, card1s] : defs)
-        for (const size_t c : card1s) byLine.emplace(c, sid);
+        for (const size_t c : card1s) {
+            byLine.emplace(c, sid);
+            seen.insert(keywordAbove(L, c));
+        }
+    for (const auto& b : cardcut::blocks(L))      // SECID 를 정수로 읽지 못한 카드(`&` 매개변수 · 이름표)도 줄은 낸다
+        if (b.kw.rfind("*SECTION_", 0) == 0 && !b.data.empty() && !seen.count(b.kwLine)) byLine.emplace(b.kwLine, 0);
     Table t;
     for (const auto& [c1, sid] : byLine) {
+        if (cardcut::isKeywordLine(L[c1])) {
+            Row r;
+            r.raw("secid", "null").text("keyword", stripTail(keywordAt(L, c1), "_TITLE"));
+            for (const char* k : {"title", "elform", "shrf", "nip", "t1", "t2", "t3", "t4"}) r.raw(k, "null");
+            t.add(r.text("values_reason", "id_not_read").raw("n_defs", "null").raw("n_parts", "null"));
+            continue;
+        }
         const size_t kwl = keywordAbove(L, c1);
         const std::string kw = keywordAt(L, kwl);
         const int w = cardWidth(L, kwl, deckFw);
@@ -219,7 +233,7 @@ Table sectionTable(const Lines& L, const std::map<int, std::vector<size_t>>& def
         t.add(Row().num("secid", sid).text("keyword", stripTail(kw, "_TITLE"))
                   .text("title", title).raw("elform", shell || tshell || beam || head == "SOLID" ? one.integer(1) : "null")
                   .raw("shrf", shell || tshell || beam ? one.real(2) : "null").raw("nip", shell || tshell ? one.integer(3) : "null")
-                  .raw("t1", two.real(0)).raw("t2", two.real(1)).raw("t3", two.real(2)).raw("t4", two.real(3))
+                  .raw("t1", two.real(0)).raw("t2", two.real(1)).raw("t3", two.real(2)).raw("t4", two.real(3)).raw("values_reason", "null")
                   .num("n_defs", static_cast<long long>(defs.at(sid).size())).num("n_parts", used == partsOfSec.end() ? 0 : used->second));
     }
     return t;
@@ -302,17 +316,52 @@ Table contactTable(const Lines& L, const std::vector<ContactDef>& contacts, int 
     return t;
 }
 
-Table setTable(const std::vector<SetDef>& sets) {
+// 세트 — 정본 파서는 정수가 아닌 칸(`&` 매개변수)을 말없이 건너뛴다. 그런 세트의 번호 · 멤버 수는 null 과 까닭으로 둔다(0 · 모자란 수로 적지 않는다)
+Table setTable(const Lines& L, const std::vector<SetDef>& sets, int deckFw) {
     std::map<std::pair<std::string, int>, int> defs;
-    for (const auto& s : sets) ++defs[{s.type, s.id}];
-    Table t;
-    for (const auto& s : sets) {
-        const SetMembers m = ct_setMembers(sets, s.id, s.type);
-        const size_t n = s.type == "SEGMENT" ? m.segments.size() : m.ids.size();
-        t.add(Row().num("sid", s.id).text("type", s.type).text("option", s.dialect)
-                  .text("title", s.title).numIf("n_members", m.resolved, static_cast<long long>(n))
-                  .text("members_reason", m.resolved ? m.note : m.why).num("n_defs", defs[{s.type, s.id}]));
+    std::set<std::string> paramTypes;             // 매개변수가 든 세트가 있는 종류 — 세트를 모으는 옵션(ADD …)은 그 세트를 못 볼 수 있다
+    std::vector<bool> param(sets.size(), false), idRead(sets.size(), true);
+    for (size_t k = 0; k < sets.size(); ++k) {
+        const SetDef& s = sets[k];
+        bool title = s.hasTitle, head = true;
+        for (size_t i = static_cast<size_t>(s.startLine) + 1; i < static_cast<size_t>(s.endLine); ++i) {
+            if (cardcut::isBlank(L[i]) || cardcut::isCommentLine(L[i])) continue;
+            if (title) { title = false; continue; }
+            if (L[i].find('&') != std::string::npos) param[k] = true;
+            if (head) idRead[k] = Card{cardcut::cut(L[i], cardWidth(L, static_cast<size_t>(s.startLine), deckFw)).f}.integer(0) != "null";
+            head = false;
+        }
+        if (param[k]) paramTypes.insert(s.type);
+        if (idRead[k]) ++defs[{s.type, s.id}];
     }
+    Table t;
+    for (size_t k = 0; k < sets.size(); ++k) {
+        const SetDef& s = sets[k];
+        const bool blindTo = param[k] || (!s.memberSets.empty() && paramTypes.count(s.type));
+        const SetMembers m = blindTo ? SetMembers{} : ct_setMembers(sets, s.id, s.type);
+        const size_t n = s.type == "SEGMENT" ? m.segments.size() : m.ids.size();
+        t.add(Row().numIf("sid", idRead[k], s.id).text("type", s.type).text("option", s.dialect)
+                  .text("title", s.title).numIf("n_members", m.resolved, static_cast<long long>(n))
+                  .text("members_reason", blindTo ? "매개변수(&)가 든 세트라 번호 · 멤버를 다 읽지 못한다" : m.resolved ? m.note : m.why)
+                  .numIf("n_defs", idRead[k], idRead[k] ? defs[{s.type, s.id}] : 0));
+    }
+    return t;
+}
+
+// 표가 덱을 다 담지 못한 까닭 — 못 본 인클루드 · PID 를 정수로 읽지 못한 *PART(열쇠가 없어 줄이 되지 못한다). 비어 있으면 다 담았다
+Table noteTable(const Lines& L, const include_closure::Closure& c, int deckFw) {
+    Table t;
+    const auto note = [&](const char* kind, const std::string& text) { t.add(Row().text("kind", kind).text("text", text)); };
+    for (const auto& u : c.unresolved) note("include", "*INCLUDE " + u.name + " — " + u.why + ". 그 안의 카드는 표에 없다");
+    for (const auto& n : c.notFollowed) note("include", n.keyword + (n.name.empty() ? "" : " " + n.name) + " — 따라가지 않는다. 그 안의 카드는 표에 없다");
+    if (c.depthCut) note("include", "인클루드 깊이 상한에 걸려 더 따라가지 않았다");
+    int parts = 0;
+    for (const auto& b : cardcut::blocks(L)) {
+        if (b.kw != "*PART" && b.kw.rfind("*PART_", 0) != 0) continue;
+        for (size_t k = 1; k < b.data.size(); ++k)
+            parts += Card{cardcut::cut(L[b.data[k]], cardWidth(L, b.kwLine, deckFw)).f}.cell(0).rfind('&', 0) == 0;
+    }
+    if (parts > 0) note("part", "PID 가 매개변수(&)인 *PART 카드 " + std::to_string(parts) + "개 — 파트 표에 없다");
     return t;
 }
 
@@ -372,10 +421,6 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
     }
     mainLines.resize(deckscan::firstEndLine(mainLines));   // LS-DYNA 는 첫 `*END` 에서 멈춘다
     const auto closure = include_closure::read(model, mainLines);
-    std::vector<std::string> blind;
-    for (const auto& u : closure.unresolved) blind.push_back("*INCLUDE " + u.name + " — " + u.why);
-    for (const auto& n : closure.notFollowed) blind.push_back(n.keyword + (n.name.empty() ? "" : " " + n.name) + " — 따라가지 않는다");
-    if (closure.depthCut) blind.push_back("인클루드 깊이 상한에 걸려 더 따라가지 않았다");
     Lines L = include_closure::flatten(mainLines, model, closure);
     const int deckFw = deckFieldWidth(L);
     commaLongCards(L, deckFw);
@@ -393,13 +438,12 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
 
     const std::vector<std::pair<const char*, Table>> tables = {
         {"parts", partTable(half)}, {"materials", materialTable(L, mesh, partsOfMid, deckFw)},
-        {"sections", sectionTable(L, secDefs, partsOfSec, deckFw)}, {"contacts", contactTable(L, ct_parseContacts(L), deckFw)}, {"sets", setTable(sets)}};
+        {"sections", sectionTable(L, secDefs, partsOfSec, deckFw)}, {"contacts", contactTable(L, ct_parseContacts(L), deckFw)}, {"sets", setTable(L, sets, deckFw)},
+        {"notes", noteTable(L, closure, deckFw)}};
 
     std::ofstream o(outPath, std::ios::binary);
     if (!o.is_open()) { console.error("Cannot write: " + outPath); return 1; }
-    o << "{\"format\": \"koorm-deck-tables\", \"version\": 1, \"complete\": " << (closure.complete() ? "true" : "false") << ",\n \"blind\": [";
-    for (size_t i = 0; i < blind.size(); ++i) o << (i ? ", " : "") << jstr(blind[i]);
-    o << "]";
+    o << "{\"format\": \"koorm-deck-tables\", \"version\": 1, \"complete\": " << (closure.complete() ? "true" : "false");
     std::string counts;
     for (const auto& [name, t] : tables) {
         o << ",\n \"" << name << "\": [";
@@ -412,7 +456,7 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("[decktables] JSON 쓰기가 멈췄다: " + why);
         return 1;
     }
-    for (const auto& b : blind) console.warning("[decktables] 못 본 인클루드 — 그 안의 카드는 표에 없다: " + b);
+    if (!closure.complete()) console.warning("[decktables] 인클루드를 다 읽지 못했다 — 그 안의 카드는 표에 없다(notes)");
     console.info("[decktables] " + counts);
     console.success("[decktables] Tables -> " + outPath);
     return 0;

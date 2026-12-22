@@ -151,7 +151,7 @@ def test_options_are_read():
     assert parse([("$select", "*")], ES).select is None
 
 
-@pytest.mark.parametrize("feed, names", [(edm.DECK, {"Parts", "Materials", "Sections", "Contacts", "Sets"}), (edm.EXPORT, {"ExportKeywords", "ExportCards"})])
+@pytest.mark.parametrize("feed, names", [(edm.DECK, {"Parts", "Materials", "Sections", "Contacts", "Sets", "Notes"}), (edm.EXPORT, {"ExportKeywords", "ExportCards"})])
 def test_metadata_describes_every_column(feed, names):
     root = ET.fromstring(edm.metadata_xml(feed))
     ns = "{http://docs.oasis-open.org/odata/ns/edm}"

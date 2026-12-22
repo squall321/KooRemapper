@@ -93,7 +93,7 @@ def main():
         with open(os.path.join(d, "more.k"), "w") as f:
             f.write("\n".join(["*KEYWORD", "*MAT_ELASTIC", f10(21, 2.0e-9, 70000.0, 0.33), "*END"]) + "\n")   # 21 을 인클루드가 다시 정의
         rc, out, js = run(binary, d, DECK)
-        check("A-1 rc 0 · 꼴 · 판 · 닫힘", rc == 0 and js and (js["format"], js["version"], js["complete"], js["blind"]) == ("koorm-deck-tables", 1, True, []), out[-300:])
+        check("A-1 rc 0 · 꼴 · 판 · 닫힘", rc == 0 and js and (js["format"], js["version"], js["complete"], js["notes"]) == ("koorm-deck-tables", 1, True, []), out[-300:])
         got = pick(js["parts"], "pid", "title", "secid", "section", "t", "mid", "material")
         check("B-1 파트 — 요소가 없는 PID 3 까지 · 셸 두께는 네 꼭짓점이 다르면 null",
               got == [(1, "블록", 11, "solid", None, 21, None), (2, "SKIN", 12, "shell", None, 22, "MAT_PIECEWISE_LINEAR_PLASTICITY"),
@@ -135,7 +135,16 @@ def main():
         check("F-2 못 푼 까닭을 적는다", all(r["members_reason"] for r in js["sets"] if r["n_members"] is None), js["sets"])
 
         rc, out, js = run(binary, d, [l.replace("more.k", "none.k") for l in DECK if l != "블록"][:len(DECK)], name="n.k", output="n")
-        check("G-1 없는 인클루드 — rc 0 이되 complete false 와 이름", rc == 0 and js["complete"] is False and "none.k" in js["blind"][0], js and js["blind"])
+        check("G-1 없는 인클루드 — rc 0 이되 complete false 와 이름", rc == 0 and js["complete"] is False and pick(js["notes"], "row", "kind") == [(1, "include")] and "none.k" in js["notes"][0]["text"], js and js["notes"])
+
+        rc, out, js = run(binary, d, ["*KEYWORD"] + mesh() + [
+            "*PART", "p", f10("&pid", 1, 1), "*SECTION_SHELL", f10("&sec", 16), f10(0.5), "*SECTION_SOLID", f10(4, 1),
+            "*SET_PART_LIST", f10("&sid"), f10(1), "*SET_PART_LIST", f10(3), f10(1, "&pid"), "*SET_PART_LIST", f10(4), f10(1, 2),
+            "*SET_PART_ADD", f10(5), f10(3, 4), "*END"], name="p.k", output="p")
+        check("G-2 매개변수 덱 — 섹션 · 세트는 줄이 남고 번호는 null · 모자란 멤버 수를 적지 않는다 · 파트는 notes 로",
+              pick(js["sections"], "secid", "elform", "values_reason") == [(None, None, "id_not_read"), (4, 1, None)] and
+              pick(js["sets"], "sid", "n_members", "n_defs") == [(None, None, None), (3, None, 1), (4, 2, 1), (5, None, 1)] and
+              all(r["members_reason"] for r in js["sets"] if r["n_members"] is None) and pick(js["notes"], "kind") == [("part",)], js)
 
         long = ["*KEYWORD LONG=Y", "*NODE"] + ["%20d%20.4f%20.4f%20.4f" % n for n in NODES]
         long += ["*ELEMENT_SOLID", f20(1, 1), f20(1, 2, 3, 4), f20(5, 6, 7, 8), "*PART", "p", f20(1, 11, 21), "*SECTION_SHELL", f20(11, 16, 0.8, 5), f20(0.5),

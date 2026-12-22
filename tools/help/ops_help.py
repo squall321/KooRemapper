@@ -1717,8 +1717,8 @@ op("decktables", "정보·메타", "파트·재질·섹션·접촉·세트 카�
 output: stack
 """},
    cmds=["KooRemapper decktables dt.yaml"], outputs=["stack_decktables.json"],
-   notes=["산출 — <output>_decktables.json: format · version · complete(인클루드 닫힘을 다 읽었나) · blind(못 본 것) · parts · materials · sections ·",
-          "  contacts · sets(줄 목록). 카드 하나가 한 줄이고 row 가 덱 차례다 — 파트가 쓰지 않는 재질 · 두 번 정의한 번호(n_defs)도 그대로 낸다",
+   notes=["산출 — <output>_decktables.json: format · version · complete(인클루드 닫힘을 다 읽었나) · parts · materials · sections ·",
+          "  contacts · sets · notes(못 담은 것 — 못 본 인클루드 · PID 가 매개변수인 파트)의 줄 목록. 카드 하나가 한 줄이고 row 가 덱 차례다 — 파트가 쓰지 않는 재질 · 두 번 정의한 번호(n_defs)도 그대로 낸다",
           "칸 이름은 매뉴얼 카드 칸 이름의 소문자다. 빈 칸 · 못 읽은 칸은 null — 까닭은 null_why · values_reason · members_reason",
           "접촉의 빈 칸은 LS-DYNA 기본값으로 채운다(적힌 0 은 0). 수가 아닌 칸(& 매개변수)은 null. 카드 자리가 다른 형(_2D_ · _ENTITY …)은 값이 null",
           "재질은 kind 로 가른다 — structural(MID) · thermal(TMID) · add_on(*MAT_ADD_* — MID 또는 PID). 값(ro · e · pr · sigy)은 리더가 칸 자리를 아는 꼴만",

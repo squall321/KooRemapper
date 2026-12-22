@@ -67,7 +67,7 @@ async def test_the_feed_a_spreadsheet_walks(db):
                 assert r.headers["content-type"].startswith("application/json;odata.metadata=minimal"), r.headers
                 doc = r.json()
                 assert doc["@odata.context"] == f"http://t{url}/$metadata" and [e["url"] for e in doc["value"]] == \
-                    ["Parts", "Materials", "Sections", "Contacts", "Sets"]
+                    ["Parts", "Materials", "Sections", "Contacts", "Sets", "Notes"]
             m = await c.get(doc["@odata.context"], headers=auth(a))
             assert m.status_code == 200 and m.headers["content-type"].startswith("application/xml") and ET.fromstring(m.text) is not None
             parts = (await c.get(f"{url}/Parts", headers=auth(a))).json()
@@ -196,6 +196,8 @@ async def test_the_tables_are_built_once_and_a_changed_deck_ends_the_pages(db, m
             real = store.run_kooremapper
             monkeypatch.setattr(store, "run_kooremapper", lambda args, **k: (built.append(args), real(args, **k))[1])
             first = (await c.get(f"{url}/Materials", headers=h)).json()
+            note = (await c.get(f"{url}/Notes", headers=h)).json()["value"]
+            assert [n["kind"] for n in note] == ["include"] and "more.k" in note[0]["text"], note        # 못 본 인클루드를 말한다
             await c.get(f"{url}/Parts", headers=h)
             assert len(built) == 1 and (await c.get(first["@odata.nextLink"], headers=h)).status_code == 200 and len(built) == 1
             # 인클루드가 올라오면 표가 바뀐다 — 다시 짓고, 앞 덱의 쪽 표는 410
@@ -203,6 +205,7 @@ async def test_the_tables_are_built_once_and_a_changed_deck_ends_the_pages(db, m
                          headers=auth(u))
             r = await c.get(f"{url}/Materials/$count", headers=h)
             assert r.text == "13" and len(built) == 2, r.text
+            assert (await c.get(f"{url}/Notes/$count", headers=h)).text == "0"
             r = await c.get(first["@odata.nextLink"], headers=h)
             assert r.status_code == 410 and r.json()["error"]["code"] == "Gone"
             # 덱이 아닌 파일 · 바이너리가 모르는 명령 · 바이너리 없음
