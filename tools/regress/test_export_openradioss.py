@@ -179,6 +179,10 @@ def mesh(run):
     rc, o, _ = run(["*NODE"] + mids + BASE + tri6 + ["*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 3, 21, 22, 23)])
     q = o.of("*ELEMENT_SHELL")[0][0].split()
     check("6 절점 셸은 세 꼭짓점 셸로 내려 적는다(그대로면 앞 네 절점의 사각형이 된다)", q == ["11", "2", "1", "2", "3", "3"], q)
+    rc, o, _ = run(["*NODE"] + mids + BASE + tri6 + ["*ELEMENT_SHELL", el(10, 2, 5, 6, 7, 8), el(11, 2, 1, 2, 3, 3, 21, 22, 23, 23), el(12, 2, 5, 6, 7, 7)])
+    q = [l.split() for l in o.of("*ELEMENT_SHELL")[0]]
+    check("선형 셸과 섞인 블록의 6 절점 셸도 그 줄만 내려 적는다(그대로면 rc 0 으로 질량이 반이 된다)",
+          q == ["10 2 5 6 7 8".split(), "11 2 1 2 3 3".split(), "12 2 5 6 7 7".split()] and run.cls("*ELEMENT_SHELL") == "approx", q)
     check("내려 적은 2차 셸은 근사로 말한다", run.cls("*ELEMENT_SHELL") == "approx" and "2차" in run.why("*ELEMENT_SHELL"), run.why("*ELEMENT_SHELL"))
     rc, o, _ = run(BASE + ["*ELEMENT_SOLID_H20", el(31, 1), el(*range(1, 9))])      # 둘째 연결 줄이 없는 20 절점 육면체
     check("꼭짓점으로 못 내리는 *ELEMENT_SOLID_H20 은 빼고 말한다(남기면 파일째 거절)", "*ELEMENT_SOLID_H20" not in o.keys() and run.cls("*ELEMENT_SOLID_H20") == "dropped", o.keys())

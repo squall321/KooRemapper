@@ -162,6 +162,7 @@ private:
         }
         return o.text;
     }
+    const std::string& lineNow(size_t b, size_t line) const { return out_[b].changed ? out_[b].text[line - B(b).begin] : L()[line]; }
     std::string& lineOf(size_t b, size_t line) { return textOf(b)[line - B(b).begin]; }
     void addCards(std::vector<std::string> v) {
         if (m_.deck.fieldWidth >= 20) widenGeneratedCards(v, m_.deck.fieldWidth);
@@ -368,6 +369,7 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         if (twice) {
             std::vector<std::string>& t = textOf(b);
             t.erase(std::remove(t.begin() + 1, t.end(), std::string()), t.end());
+            out_[b].whole = true;                      // 줄 자리가 밀렸다
             led.mark(static_cast<int>(b), Cls::Exact, "두 번 적은 절점 " + std::to_string(twice) + " 개는 뒤의 것만 남겼다");
             rewrites_.push_back("*NODE 두 번 적은 번호 " + std::to_string(twice) + " 개를 뺌");
         }
@@ -425,36 +427,47 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
 // 20 절점 육면체는 거절한다(오류 402 · 100101)
 void OrWriter::quadratic(size_t b, Ledger& led) {
     const std::string& kw = B(b).keyword;
-    if (!starts(kw, "*ELEMENT_SHELL") && kw != "*ELEMENT_SOLID" && kw != "*ELEMENT_SOLID_H20") return;
+    const bool shell = kw == "*ELEMENT_SHELL", h20 = kw == "*ELEMENT_SOLID_H20";
+    if (!starts(kw, "*ELEMENT_SHELL") && kw != "*ELEMENT_SOLID" && !h20) return;
     const auto it = quad_.find(static_cast<int>(b));
-    if (it == quad_.end() && kw != "*ELEMENT_SOLID_H20") return;
-    if (it == quad_.end() || it->second.size() != B(b).items || (kw != "*ELEMENT_SHELL" && kw != "*ELEMENT_SOLID" && kw != "*ELEMENT_SOLID_H20")) {
+    if (it == quad_.end() && !h20) return;
+    const int iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth);
+    auto corner = [&](uint32_t i) {                    // 꼭짓점 요소 한 줄
+        const Elem& e = m_.elems[i];
+        const int* q = m_.nodesOf(e);
+        const int c = shapeCorners(e.shape);
+        std::vector<int> n = {e.id, e.pid};
+        n.insert(n.end(), q, q + c);
+        if (c == 3) n.push_back(q[2]);
+        std::string s;
+        for (const int x : n) { const std::string t = std::to_string(x); s += std::string(t.size() < static_cast<size_t>(iw) ? static_cast<size_t>(iw) - t.size() : 0, ' ') + t; }
+        return s;
+    };
+    size_t done = 0;
+    if (shell) {                                       // 셸은 한 줄에 하나 — 선형 셸과 섞인 블록이라도 2차 요소의 줄만 바꾼다
+        std::unordered_map<int, uint32_t> second;
+        for (const uint32_t i : it->second) second.emplace(m_.elems[i].id, i);
+        for (const size_t j : dataOf(b))
+            if (const auto e = second.find(static_cast<int>(intOf(cardcut::cut(L()[j], iw).f, 0))); e != second.end()) { lineOf(b, j) = corner(e->second); ++done; }
+    } else if (it != quad_.end() && it->second.size() == B(b).items && (kw == "*ELEMENT_SOLID" || h20)) {
+        std::vector<std::string> v = {"*ELEMENT_SOLID"};
+        if (m_.deck.fieldWidth == 8 && iw == 10) v[0] += "%";
+        if (m_.deck.fieldWidth == 8 && iw >= 20) v[0] += "+";
+        for (const uint32_t i : it->second) v.push_back(corner(i));
+        out_[b].changed = out_[b].whole = true;
+        out_[b].text = v;
+        done = it->second.size();
+    }
+    if (it == quad_.end() || done != it->second.size()) {
         led.mark(static_cast<int>(b), Cls::Dropped, "2차 요소가 다른 꼴과 섞였거나 읽지 못한 줄이 있어 꼭짓점 요소로 내려 적지 못했다");
-        if (kw == "*ELEMENT_SOLID_H20") {      // starter 가 읽지 못하는 카드라 남기면 파일째 거절당한다
+        if (h20) {      // starter 가 읽지 못하는 카드라 남기면 파일째 거절당한다
             out_[b].keep = false;
             out_[b].note = "$ [export_solver] left out: " + kw + " (" + std::to_string(B(b).line) + ")";
         }
         return;
     }
-    const int iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth);
-    std::vector<std::string> v = {starts(kw, "*ELEMENT_SHELL") ? std::string("*ELEMENT_SHELL") : std::string("*ELEMENT_SOLID")};
-    if (m_.deck.fieldWidth == 8 && iw == 10) v[0] += "%";
-    if (m_.deck.fieldWidth == 8 && iw >= 20) v[0] += "+";
-    for (const uint32_t i : it->second) {
-        const Elem& e = m_.elems[i];
-        const int* q = m_.nodesOf(e);
-        std::vector<int> n = {e.id, e.pid};
-        const int c = shapeCorners(e.shape);
-        for (int k = 0; k < c; ++k) n.push_back(q[k]);
-        if (c == 3) n.push_back(q[2]);
-        std::string s;
-        for (const int x : n) { const std::string t = std::to_string(x); s += std::string(t.size() < static_cast<size_t>(iw) ? static_cast<size_t>(iw) - t.size() : 0, ' ') + t; }
-        v.push_back(s);
-    }
-    out_[b].changed = out_[b].whole = true;
-    out_[b].text = v;
-    led.mark(static_cast<int>(b), Cls::Approx, "2차 요소 " + std::to_string(it->second.size()) + " 개를 꼭짓점 요소로 내려 적었다 — 중간절점은 요소에서 떨어진다");
-    rewrites_.push_back(kw + " 2차 요소 " + std::to_string(it->second.size()) + " 개를 꼭짓점 요소로");
+    led.mark(static_cast<int>(b), Cls::Approx, "2차 요소 " + std::to_string(done) + " 개를 꼭짓점 요소로 내려 적었다 — 중간절점은 요소에서 떨어진다");
+    rewrites_.push_back(kw + " 2차 요소 " + std::to_string(done) + " 개를 꼭짓점 요소로");
 }
 
 // 변수 정의를 모은다. 지역 변수가 인클루드마다 다른 값이면 한 파일로 합친 뒤 starter 는 마지막 값 하나만 쓴다(잼 — 두 파트의 번호가 같아진다)
@@ -585,7 +598,7 @@ void OrWriter::prony(size_t b, Ledger& led) {
 void OrWriter::freeBlanks(size_t b) {
     size_t n = 0;
     for (const size_t j : dataOf(b)) {
-        const std::string& l = L()[j];
+        const std::string l = lineNow(b, j);
         if (l.find(',') == std::string::npos) continue;
         std::vector<std::string> f;
         size_t p = 0;
