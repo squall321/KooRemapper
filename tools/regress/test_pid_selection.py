@@ -757,7 +757,7 @@ def part_k(bx):
                 bad.append((n, op, r.rc, r.text[-300:]))
         bads = CONT.replace("slave: 1\n", "slave: { pids: [1, -5] }\n").replace("master: 2\n", "master: { pid: 2 }\n")
         for want, r in (("-5", bx.asm([item("contact", "", bads)], d, side)), ("PID -5 not found", bx.run("contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(bads), d, side)),
-                        ("앞 단계가 모두 지웠다", bx.asm([MERGE12, con(1)], d, side))):   # 음수 · 앞 단계가 비운 파트는 단정한다
+                        ("앞 단계가 모두 지웠다", bx.asm([MERGE12, con(50)], d, side))):   # 음수 · 앞 단계가 비운 파트(master 1)는 단정한다
             if r.rc != 1 or r.files or want not in r.text:
                 bad.append((n, "단정", r.rc, r.text[-300:]))
     check("★덱을 다 못 읽었으면 까닭을 적는다 — 번호만 적는 contact 은 [WARN] 뒤 그대로 · 요소를 고치는 op 은 rc 1", not bad, bad[:3])
