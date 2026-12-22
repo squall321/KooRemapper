@@ -26,6 +26,7 @@ const Rule kRules[] = {
 #include "rules/ansys.inc"
 };
 constexpr int kMaxNumber = 999999999;   // i9 칸
+constexpr int kMaxMaterial = 99999;     // TB 의 MATID 는 100000 보다 작아야 한다(CR TB, 2024 R2)
 constexpr size_t kMaxName = 32;         // CM 의 이름 상한
 constexpr int kInSolution = 21;         // *GET,,ACTIVE,0,ROUT 의 값 — 0 처음 · 17 PREP7 · 21 SOLUTION(CR *GET 표 115)
 
@@ -142,14 +143,14 @@ std::string AnsysWriter::plan(Ledger& led) {
     ph_ = readPhysics(m_);
     mats_ = chooseMaterials(m_, ph_, ansysCannot);
     std::map<int, std::set<std::string>> formulation;
-    // 섹션 · 재질 번호도 9 자리 칸이다 — 넘는 번호가 있으면 차례대로 1 부터 매긴다(대장에 적는다)
+    // 섹션 번호는 9 자리 칸, 재질 번호는 99999 까지다 — 넘는 번호가 있으면 차례대로 1 부터 매긴다(대장에 적는다)
     int nextSection = 1;
     bool bigSection = false, bigMat = false;
     for (const auto& [sid, sc] : m_.sections) { (void)sc; bigSection = bigSection || sid > kMaxNumber / 2; }
     std::set<int> mids;
     for (const auto& [mid, mat] : m_.materials) { (void)mat; mids.insert(mid); }
     for (const auto& [pid, p] : m_.parts) { (void)pid; mids.merge(materialsOf(p)); }
-    for (const int mid : mids) bigMat = bigMat || mid > kMaxNumber;
+    for (const int mid : mids) bigMat = bigMat || mid > kMaxMaterial;
     for (const auto& [sid, sc] : m_.sections) {
         sectionNo_[sid] = bigSection ? static_cast<int>(sectionNo_.size()) + 1 : sid;
         nextSection = std::max(nextSection, sectionNo_[sid]);
@@ -161,8 +162,8 @@ std::string AnsysWriter::plan(Ledger& led) {
     if (oneTaken) noSection_ = ++nextSection;
     nextSection = std::max(nextSection, 1);
     std::set<int> numbers;
-    for (const int mid : mids) if (mid > 0) numbers.insert(matNo_[mid] = bigMat ? static_cast<int>(matNo_.size()) : mid);
-    if (bigMat) for (const auto& [mid, mat] : m_.materials) { (void)mid; led.mark(mat.block, Cls::Approx, "번호 칸을 넘는 MID 가 있어 재질 번호를 1 부터 다시 매겼다"); }
+    for (const int mid : mids) if (mid > 0) numbers.insert(matNo_[mid] = bigMat ? static_cast<int>(matNo_.size()) + 1 : mid);
+    if (bigMat) for (const auto& [mid, mat] : m_.materials) { (void)mid; led.mark(mat.block, Cls::Approx, "ANSYS 의 재질 번호 상한 99999 를 넘는 MID 가 있어 재질 번호를 1 부터 다시 매겼다"); }
     while (numbers.count(noMat_)) ++noMat_;
     for (uint32_t i = 0; i < m_.elems.size(); ++i) {
         const Elem& e = m_.elems[i];
@@ -331,6 +332,7 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
     for (const auto& l : parts_.comments) o << "! " << l << '\n';
     if (std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { const auto p = m_.parts.find(m_.elems[r.elem].pid); return m_.elems[r.elem].family != Family::Mass && matOf(p == m_.parts.end() ? nullptr : &p->second) == noMat_; }))
         o << "! material number " << noMat_ << " is not defined - it marks elements that were written without a material\n";
+    for (const auto& [mid, number] : matNo_) if (mid != number) o << "! material " << number << " = deck MID " << mid << '\n';
     o << "/PREP7\n/NOPR\n";
     for (const auto& [t, id] : types_) {
         o << "ET," << id << ',' << t.number << '\n';

@@ -305,6 +305,10 @@ def section_a(binary, wd):
     check("A-14 .cdb — PERZYNA(m = 1/P · γ = C)", b.tb["RATE", 8]["opt"][2] == "PERZYNA" and same(b.tb["RATE", 8]["data"], [.2, 40.0]), b.tb.get(("RATE", 8)))
     check("A-15 ★.cdb — 버린 것을 말한다(속도마다의 곡선 · FAIL · LCSR · 표)", "가장 느린" in why(rep, MAT24[:-1], 2) and "지우는" in why(rep, MAT24[:-1], 5) and
           "LCSR" in why(rep, MAT24[:-1], 6) and card(rep, "*DEFINE_TABLE")["class"] == "dropped", [why(rep, MAT24[:-1], q) for q in range(8)])
+    rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, 7), ("SOLID", 1, 100000)], SOLID + MAT24 + m(100000, 200.0, 1000.0) + "\n\n\n" + MAT24 + m(7, 200.0, 1000.0) + "\n\n\n"))
+    big = Cdb(text)
+    check("A-19 ★.cdb — TB 의 재질 번호는 100000 보다 작아야 한다: 넘는 MID 가 있으면 다시 매기고 말한다", {e: v[0] for e, v in big.elem.items()} == {1: 1, 2: 2} and {k for k in big.tb} == {("PLASTIC", 1), ("PLASTIC", 2)} and
+          "! material 2 = deck MID 100000" in text and "99999" in why(rep, MAT24[:-1]), (big.elem, list(big.tb), why(rep, MAT24[:-1])))
     dense = [(k * .002, 200 + 300 * (k * .002) ** .5) for k in range(251)]
     rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, 1)], SOLID + MAT24 + m(1) + c10("", "", 7) + "\n\n\n" + curve(7, dense)))
     pt = Cdb(text).tb["PLASTIC", 1]["pt"]
