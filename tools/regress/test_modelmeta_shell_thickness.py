@@ -5,8 +5,8 @@
 왜 이 시험이 있나.
 
   modelmeta 는 셸 질량을 넓이 × *SECTION_SHELL T1 × 밀도로만 셌다. 요소가 제 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID 의 THIC1-4)를 가지면
-  LS-DYNA 는 섹션 두께가 아니라 그 값을 쓴다(Vol_I *ELEMENT_SHELL 주석 6 — 0 · 빈 칸만 섹션 두께). 사출 두께를 실은 실제 덱(StepForge)의 질량이
-  2.4 배까지 틀렸다(rc 0 · 까닭 없음).
+  LS-DYNA 는 섹션 두께가 아니라 그 값을 쓴다(Vol_I *ELEMENT_SHELL 주석 6 — 0 · 빈 칸만 섹션 두께). 말뭉치 894 덱 가운데 여섯 덱의 질량이
+  달라졌고 가장 큰 것이 2.5 배였다(StepForge 덱 셋 · 성형 뒤 두께를 실은 덱 셋 — 예전엔 rc 0 · 까닭 없음).
 
 무엇을 보나.
   A. 요소마다 코너 두께의 평균 — 사각 · 삼각(THIC1-3) · 0 칸은 섹션 T1 · 콤마 · I10 · LONG · 인클루드

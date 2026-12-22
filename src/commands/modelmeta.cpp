@@ -718,7 +718,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     // 요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID — 섹션 T1 보다 앞선다) — EID → 코너 두께의 평균(NaN = 못 읽음 ·
-    // 0 = 섹션 T1 이 필요한데 없다). 예전엔 보지 않아 셸 질량을 섹션 T1 하나로 셌다(실제 덱에서 2.4 배까지 틀림 — 2026-12-22)
+    // 0 = 섹션 T1 이 필요한데 없다). 예전엔 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
     auto sectionT = [&](int pid) {
         auto p = mesh.getParts().find(pid);
         if (p == mesh.getParts().end()) return 0.0;

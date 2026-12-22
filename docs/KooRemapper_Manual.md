@@ -6074,7 +6074,7 @@ KooRemapper modelmeta <config.yaml>
 > 요소마다 넓이 × 코너 두께의 평균 × 밀도의 합이고 `mass_basis` 가 `area*t_elem*rho` 입니다(삼각형은 THIC1-3 · 0 과 빈 칸은 `*SECTION_SHELL`
 > T1 — Vol_I `*ELEMENT_SHELL` 주석 6 · 한 파트에 섞인 맨 셸도 T1). `*ELEMENT_SHELL_COMPOSITE` 는 층마다 두께 × 그 층 MID 의 밀도입니다. 두께 칸을
 > 못 읽거나 두께 · 밀도를 모르면 `null` 과 까닭(`mass_reason`)입니다. `thickness` 칸은 예전처럼 섹션 T1 입니다. 맨 셸만 든 파트는 `area*t*rho`
-> 그대로입니다. 이 전 판은 요소 두께를 보지 않고 섹션 T1 하나로 세어, 사출 두께를 실은 덱의 질량이 2.4 배까지 틀렸습니다(까닭 없이). 셸 질량을
+> 그대로입니다. 이 전 판은 요소 두께를 보지 않고 섹션 T1 하나로 세어, 말뭉치에서 질량이 2.5 배까지 틀렸습니다(StepForge 덱 · 성형 뒤 두께를 실은 덱 · 까닭 없이). 셸 질량을
 > 읽는 쪽은 업로드 메타 `meta.modelmeta.parts[].mass` 뿐이고, 이미 올린 파일의 메타는 다시 재기 전까지 옛 값입니다. 회귀
 > `test_modelmeta_shell_thickness.py`.
 
