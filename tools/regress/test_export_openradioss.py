@@ -142,6 +142,21 @@ def mesh(run):
     check("다시 적은 절점은 근사로 말한다", run.cls("*NODE") == "approx" and "표준 칸" in run.why("*NODE"), run.why("*NODE"))
     rc, o, _ = run(BASE)
     check("칸이 맞는 절점 줄은 글자 그대로 둔다", o.of("*NODE")[0] == NODES and run.cls("*NODE") == "exact")
+    glued = ["%8d%16.9E%16.9E%16.9E%8d%8d" % (i + 1, -c[0] - 1.0 / 3, -c[1] - 2.0 / 3, -c[2] - .1, 1, 0) for i, c in enumerate(CUBE)]
+    rc, o, _ = run(["*NODE"] + glued + SOLID + PART + SEC + MAT + END)
+    check("칸이 꽉 차 붙은 절점 줄(%s…)은 글자 그대로 둔다" % glued[0][:18], o.of("*NODE")[0] == glued, o.of("*NODE")[0][:2])
+    big = ["%8d%16.7e%16.7e%16.7e" % ((12345671 + i,) + c) for i, c in enumerate(CUBE)]
+    rc, o, _ = run(["*NODE"] + big + ["*ELEMENT_SOLID", el(12345678, 1, *range(12345671, 12345679))] + PART + SEC + MAT + END)
+    check("붙어 쓴 여덟 자리 번호의 요소 줄은 글자 그대로 둔다", o.of("*ELEMENT_SOLID")[0] == [el(12345678, 1, *range(12345671, 12345679))])
+    rc, o, _ = run(["*NODE"] + [node(1, 9, 9, 9)] + NODES + SOLID + PART + SEC + MAT + END)
+    check("두 번 적은 절점은 뒤의 것만 남는다", o.of("*NODE")[0] == NODES, o.of("*NODE")[0][:3])
+    c4 = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    mid = lambda a, b: tuple((c4[a][k] + c4[b][k]) / 2 for k in range(3))
+    t10 = [node(i + 1, *c) for i, c in enumerate(c4 + [mid(*e) for e in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))])]
+    for name, n8 in (("1-4 · 2-4 · 3-4", (8, 9, 10)), ("2-4 · 3-4 · 1-4", (9, 10, 8))):
+        rc, o, _ = run(["*NODE"] + t10 + ["*ELEMENT_SOLID", el(1, 1), el(1, 2, 3, 4, 5, 6, 7, *n8)] + PART + ["*SECTION_SOLID", f10(1, 16)] + MAT + END)
+        check("10 절점 사면체(덱의 N8 ~ N10 이 변 %s) — starter 가 읽는 차례 2-4 · 3-4 · 1-4 로" % name,
+              o.of("*ELEMENT_SOLID")[0] == [el(1, 1), el(1, 2, 3, 4, 5, 6, 7, 9, 10, 8)], o.of("*ELEMENT_SOLID"))
     sh = ["*SECTION_SHELL", f10(2, 2, 0.8333, 3), f10(0.5, 0.5, 0.5, 0.5)]
     plate = ["*PART", "plate", f10(2, 2, 1)] + sh
     rc, o, _ = run(BASE + plate + ["*ELEMENT_SHELL", f10(11, 2, 1, 2, 3, 4)])

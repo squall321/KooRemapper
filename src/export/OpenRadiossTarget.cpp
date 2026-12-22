@@ -3,7 +3,8 @@
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
 // 여기서 하는 고쳐 쓰기는 여덟이다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
-//      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22)
+//      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
+//      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
 //   ② 쉼표 사이가 빈 칸을 0 으로 채우고(starter 는 `1,,2` 를 오류 100104 로 거절한다 — LS-DYNA 에서 빈 칸 = 0 = 기본값), 블록 끝의 빈 줄을 뗀다
 //      (starter 는 빈 줄을 0 인 카드로 읽어 절점 · 곡선이 오류 56 · 156 이 된다)
 //   ③ 거절당하는 접촉 이름을 받는 이름으로 바꾼다(kRename)
@@ -29,6 +30,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace KooRemapper {
@@ -107,6 +109,7 @@ private:
     std::vector<std::string> rewrites_;    // 보고 — 무엇을 고쳐 적었나
     std::vector<int> noMaterial_, noSection_;   // 덱에 카드가 아예 없는 파트
     std::map<std::pair<int, int>, std::vector<int>> held_;   // 절점 카드의 (TC, RC) → 절점
+    std::unordered_map<int, size_t> lastNode_;    // 두 번 넘게 적은 절점 → 마지막 줄(겹침이 없으면 비어 있다)
     std::set<long long> coords_;           // 덱의 좌표계 번호
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
     std::map<long long, std::string> matName_;    // MID → 재질 키워드(_TITLE 뗌)
@@ -148,6 +151,7 @@ private:
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void meshLines(size_t b, Ledger& led);
+    bool tet10Order(std::vector<std::string>& tok) const;
     void quadratic(size_t b, Ledger& led);
     void freeBlanks(size_t b);
     void renameContact(size_t b);
@@ -238,74 +242,142 @@ void OrWriter::sectionNotes(size_t b, Ledger& led) {
 
 // ── 절점 · 요소 줄 ──────────────────────────────────────────────────────────
 
+// 줄의 낱말마다 [처음, 끝). 정수 칸 폭 w 로 잘랐을 때 어긋났나 — 앞에 빈 칸이 있거나, 한 칸에 낱말이 둘이거나, 칸을 넘는 낱말이 칸 끝에서 끝나지 않는다
+// (칸이 꽉 차 붙어 쓴 번호는 칸 끝에서 끝난다)
+std::vector<std::pair<size_t, size_t>> wordsOf(const std::string& l) {
+    std::vector<std::pair<size_t, size_t>> v;
+    for (size_t p = l.find_first_not_of(" \t"); p != std::string::npos; p = l.find_first_not_of(" \t", p)) {
+        const size_t q = std::min(l.find_first_of(" \t", p), l.size());
+        v.push_back({p, q});
+        p = q;
+    }
+    return v;
+}
+bool shifted(const std::vector<std::pair<size_t, size_t>>& word, size_t w, bool gapOk) {
+    size_t next = 0;                                  // 아직 쓰지 않은 첫 칸
+    for (const auto& [p, q] : word) {
+        const size_t a = p / w, b = (q - 1) / w;
+        if (a < next || (!gapOk && a > next)) return true;
+        if (a != b && q % w != 0) return true;
+        next = b + 1;
+    }
+    return false;
+}
+
+// 10 절점 사면체 — starter 는 N8 · N9 · N10 을 변 2-4 · 3-4 · 1-4 의 중간절점으로 읽는다(convertelements.cxx:131-145 의 돌림 + s10coor3.F IPERM). 덱이 어느 변에
+// 놓았는지는 좌표로 정한다(이름 규칙에 기대지 않는다). 바꿨으면 참, 이미 맞거나 자리를 가를 수 없으면 거짓
+bool OrWriter::tet10Order(std::vector<std::string>& tok) const {
+    const Node* n[10];
+    for (int k = 0; k < 10; ++k) {
+        long long id = 0;
+        if (!carryover::integralField(tok[static_cast<size_t>(k)], id) || !(n[k] = m_.node(static_cast<int>(id)))) return false;
+        for (int q = 0; q < k; ++q) if (n[q] == n[k]) return false;      // 겹친 절점 — 10 절점 사면체가 아니다
+    }
+    std::string want[3];                                                  // 파일의 N8 N9 N10 자리 ← 변 2-4 · 3-4 · 1-4
+    for (int k = 7; k < 10; ++k) {
+        int best = -1;
+        double d0 = 0;
+        for (int c = 0; c < 3; ++c) {
+            const double dx = (n[c]->x + n[3]->x) / 2 - n[k]->x, dy = (n[c]->y + n[3]->y) / 2 - n[k]->y, dz = (n[c]->z + n[3]->z) / 2 - n[k]->z;
+            const double d = dx * dx + dy * dy + dz * dz;
+            if (best < 0 || d < d0) { best = c; d0 = d; }
+        }
+        std::string& slot = want[(best + 2) % 3];
+        if (!slot.empty()) return false;
+        slot = tok[static_cast<size_t>(k)];
+    }
+    if (want[0] == tok[7] && want[1] == tok[8] && want[2] == tok[9]) return false;
+    for (size_t k = 0; k < 3; ++k) tok[7 + k] = want[k];
+    return true;
+}
+
 void OrWriter::meshLines(size_t b, Ledger& led) {
     const std::string& kw = B(b).keyword;
-    const bool node = kw == "*NODE", elem = starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") || kw == "*ELEMENT_BEAM";
-    if (!node && !elem) return;
     const int iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), rw = realFieldWidth(iw);
-    const bool shell = kw == "*ELEMENT_SHELL";
-    size_t bad = 0, held = 0, turned = 0;
-    for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
-        const std::string& l = L()[j];
-        if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos) continue;
-        std::vector<std::string> tok, col;      // 빈칸 낱말 · 칸으로 자른 낱말
-        for (size_t p = 0; p < l.size();) {
-            p = l.find_first_not_of(" \t", p);
-            if (p == std::string::npos) break;
-            const size_t q = std::min(l.find_first_of(" \t", p), l.size());
-            tok.push_back(l.substr(p, q - p));
-            p = q;
+    auto pad = [](const std::string& t, int w) { return std::string(t.size() < static_cast<size_t>(w) ? static_cast<size_t>(w) - t.size() : 0, ' ') + t; };
+    size_t bad = 0;
+    if (kw == "*NODE") {
+        // 리더가 읽은 절점이 정본이다 — 표준 칸으로 읽은 값이 그것과 다르면 읽은 값으로 다시 적는다. 두 번 적은 번호는 뒤의 것만 남긴다(starter 오류 56)
+        size_t held = 0, twice = 0;
+        for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
+            const std::string& l = L()[j];
+            if (cardcut::isCommentLine(l) || cardcut::isBlank(l)) continue;
+            const bool comma = l.find(',') != std::string::npos;
+            std::vector<std::string> f;
+            if (comma) f = cardcut::cut(l, 10).f;
+            else for (size_t p = 0, k = 0; p < l.size() && k < 6; ++k) { const size_t w = static_cast<size_t>(k >= 1 && k <= 3 ? rw : iw); f.push_back(deckscan::trim(l.substr(p, w))); p += w; }
+            f.resize(std::max<size_t>(f.size(), 6));
+            const auto word = wordsOf(l);
+            const Node* n = m_.node(static_cast<int>(intOf(f, 0)));
+            const bool same = n && realOf(f, 1) == n->x && realOf(f, 2) == n->y && realOf(f, 3) == n->z;
+            if (!same) {            // 칸이 밀렸다 — 번호와 구속은 빈칸 낱말로 읽는다
+                int id = 0;
+                double p[3];
+                if (!deckscan::readNodeLine(l, iw, id, p) || !(n = m_.node(id))) continue;
+                f.assign(6, std::string());
+                for (size_t k = 4; k < 6 && k < word.size(); ++k) f[k] = l.substr(word[k].first, word[k].second - word[k].first);
+            }
+            if (lastNode_.count(n->id) && lastNode_[n->id] != j) { lineOf(b, j).clear(); ++twice; continue; }
+            const int tc = static_cast<int>(realOf(f, 4)), rc = static_cast<int>(realOf(f, 5));
+            if ((tc > 0 && tc < 8) || (rc > 0 && rc < 8)) { held_[{tc, rc}].push_back(n->id); ++held; }
+            if (same) continue;
+            lineOf(b, j) = pad(std::to_string(n->id), iw) + newnoderefs::realField(n->x, rw) + newnoderefs::realField(n->y, rw) + newnoderefs::realField(n->z, rw);
+            ++bad;
         }
-        const bool reals = !node && l.find('.') != std::string::npos;    // 두께 · 각 줄은 실수 칸이다
-        bool blank = false, gap = false;                                 // 빈 칸 뒤에 값이 있다 — 칸이 밀렸다(번호 · 연결 줄에는 빈 칸이 없다)
-        for (size_t p = 0, k = 0; p < l.size(); ++k) {
-            const size_t w = static_cast<size_t>(node ? (k >= 1 && k <= 3 ? rw : iw) : reals ? rw : iw);
-            const std::string s = deckscan::trim(l.substr(p, w));
-            if (!s.empty()) { col.push_back(s); gap = gap || (blank && !reals); } else blank = true;
-            p += w;
+        if (twice) {
+            std::vector<std::string>& t = textOf(b);
+            t.erase(std::remove(t.begin() + 1, t.end(), std::string()), t.end());
+            led.mark(static_cast<int>(b), Cls::Exact, "두 번 적은 절점 " + std::to_string(twice) + " 개는 뒤의 것만 남겼다");
+            rewrites_.push_back("*NODE 두 번 적은 번호 " + std::to_string(twice) + " 개를 뺌");
         }
-        if (node && tok.size() > 4) {
-            const int tc = std::atoi(tok[4].c_str()), rc = tok.size() > 5 ? std::atoi(tok[5].c_str()) : 0;
-            if (tc > 0 || rc > 0) { held_[{tc, rc}].push_back(std::atoi(tok[0].c_str())); ++held; }
-        }
-        if (shell && tok.size() == 6 && (tok[2] == tok[5] || tok[2] == tok[3] || tok[3] == tok[4])) {   // 겹친 절점을 셋째 · 넷째로(감김은 그대로)
-            const std::vector<std::string> n = tok[2] == tok[5]   ? std::vector<std::string>{tok[2], tok[3], tok[4], tok[4]}
-                                               : tok[2] == tok[3] ? std::vector<std::string>{tok[3], tok[4], tok[5], tok[5]}
-                                                                  : std::vector<std::string>{tok[2], tok[3], tok[5], tok[5]};
-            std::copy(n.begin(), n.end(), tok.begin() + 2);
+        if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
+    } else if (starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") || kw == "*ELEMENT_BEAM") {
+        size_t turned = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
+        for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
+            const std::string& l = L()[j];
+            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos) continue;
+            const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
+            const int w = reals ? rw : iw;
+            const auto word = wordsOf(l);
+            const bool off = shifted(word, static_cast<size_t>(w), reals);
+            std::vector<std::string> tok;
+            if (off) for (const auto& [p, q] : word) tok.push_back(l.substr(p, q - p));
+            else for (size_t p = 0; p < l.size(); p += static_cast<size_t>(w)) tok.push_back(deckscan::trim(l.substr(p, static_cast<size_t>(w))));
+            while (!off && !tok.empty() && tok.back().empty()) tok.pop_back();
+            bool turn = false;
+            if (kw == "*ELEMENT_SOLID" && !reals && prev == 2 && tok.size() == 10 && tet10Order(tok)) { turn = true; ++tets; }
+            prev = tok.size();
+            if (kw == "*ELEMENT_SHELL" && !reals && tok.size() == 6 && (tok[2] == tok[5] || tok[2] == tok[3] || tok[3] == tok[4])) {   // 겹친 절점을 셋째 · 넷째로(감김은 그대로)
+                const std::vector<std::string> n = tok[2] == tok[5]   ? std::vector<std::string>{tok[2], tok[3], tok[4], tok[4]}
+                                                   : tok[2] == tok[3] ? std::vector<std::string>{tok[3], tok[4], tok[5], tok[5]}
+                                                                      : std::vector<std::string>{tok[2], tok[3], tok[5], tok[5]};
+                std::copy(n.begin(), n.end(), tok.begin() + 2);
+                turn = true;
+            }
+            if (!off && !turn) continue;
             std::string s;
-            for (const auto& t : tok) s += std::string(t.size() < static_cast<size_t>(iw) ? static_cast<size_t>(iw) - t.size() : 0, ' ') + t;
+            for (const auto& t : tok) {
+                double v = 0;
+                s += pad(t.size() > static_cast<size_t>(w) && carryover::realField(t, v) ? newnoderefs::realField(v, w) : t, w);
+            }
             lineOf(b, j) = s;
-            ++turned;
-            continue;
+            bad += off;
+            turned += turn;
         }
-        if (tok == col && !(gap && tok.size() >= (node ? 4u : 3u))) continue;
-        // 붙어 쓴 칸(낱말로는 못 가르는 줄)은 칸으로 읽은 것이 맞다 — 낱말이 더 적으면 그대로 둔다
-        if (tok.size() < col.size() && std::none_of(col.begin(), col.end(), [](const std::string& s) { return s.find(' ') != std::string::npos; }) &&
-            l.size() <= static_cast<size_t>(node ? iw + 3 * rw + 2 * iw : 10 * iw)) {
-            bool numeric = true;
-            for (const auto& s : col) { double v; numeric = numeric && carryover::realField(s, v); }
-            if (numeric && tok.size() < (node ? 4u : 3u)) continue;
+        if (tets) {
+            turned -= tets;
+            led.mark(static_cast<int>(b), Cls::Exact, "10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 을 starter 가 읽는 차례(2-4 · 3-4 · 1-4)로 적었다 — 덱의 차례로는 중간절점이 다른 변에 붙는다");
+            rewrites_.push_back(kw + " 10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 차례를 바꿈");
         }
-        std::string s;
-        for (size_t k = 0; k < tok.size(); ++k) {
-            const size_t w = static_cast<size_t>(node ? (k >= 1 && k <= 3 ? rw : iw) : reals ? rw : iw);
-            double v = 0;
-            const std::string t = tok[k].size() <= w ? tok[k] : (carryover::realField(tok[k], v) ? newnoderefs::realField(v, static_cast<int>(w)) : tok[k]);
-            s += std::string(t.size() < w ? w - t.size() : 0, ' ') + t;
+        if (turned) {
+            led.mark(static_cast<int>(b), Cls::Exact, "겹친 절점이 셋째 · 넷째가 아닌 삼각 셸 " + std::to_string(turned) + " 개를 돌려 적었다");
+            rewrites_.push_back(kw + " 삼각 셸 " + std::to_string(turned) + " 개의 절점 차례를 돌림");
         }
-        lineOf(b, j) = s;
-        ++bad;
     }
     if (bad) {
         led.mark(static_cast<int>(b), Cls::Approx, "표준 칸(" + std::to_string(iw) + " 자)에 안 맞는 줄을 읽은 값대로 다시 적었다 — 덱 그대로는 starter 가 다른 값으로 읽거나 요소를 말없이 버린다");
         rewrites_.push_back(kw + " " + std::to_string(bad) + " 줄을 표준 칸으로");
     }
-    if (turned) {
-        led.mark(static_cast<int>(b), Cls::Exact, "겹친 절점이 셋째 · 넷째가 아닌 삼각 셸 " + std::to_string(turned) + " 개를 돌려 적었다");
-        rewrites_.push_back(kw + " 삼각 셸 " + std::to_string(turned) + " 개의 절점 차례를 돌림");
-    }
-    if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
 }
 
 // 2차 셸 · 20 절점 육면체 — 꼭짓점 요소로 내려 적는다. starter 는 8 절점 셸의 중간절점을 떼어 놓고, 6 절점 셸은 앞 네 절점으로 사각형을 만들고(말 없음),
@@ -367,6 +439,12 @@ void OrWriter::freeBlanks(size_t b) {
 
 void OrWriter::renameContact(size_t b) {
     std::string kw = B(b).keyword;
+    if (starts(kw, "*SET_SOLID_LIST")) {      // starter 가 거절하는 이름 — 설명서 이름은 *SET_SOLID 다(자료 줄 꼴은 같다)
+        kw.erase(10, 5);
+        textOf(b)[0] = kw;
+        rewrites_.push_back(B(b).keyword + " 를 " + kw + " 로");
+        return;
+    }
     if (!starts(kw, "*CONTACT_")) return;
     if (const size_t th = kw.find("_THERMAL"); th != std::string::npos) {     // 열전달 카드(THRM 1)와 이름의 꼬리를 뗀다 — 기계 접촉만 남긴다
         const auto c = ct_parseContacts(std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end)));
@@ -775,6 +853,16 @@ std::string OrWriter::plan(Ledger& led) {
     }
     ++nextCurve_;
 
+    size_t nodeLines = 0;
+    for (size_t b = 0; b < out_.size(); ++b) if (B(b).keyword == "*NODE") nodeLines += B(b).items;
+    if (nodeLines > m_.nodes.size())
+        for (size_t b = 0; b < out_.size(); ++b)
+            if (B(b).keyword == "*NODE")
+                for (const size_t j : dataOf(b)) {
+                    int id = 0;
+                    double p[3];
+                    if (deckscan::readNodeLine(L()[j], keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), id, p)) lastNode_[id] = j;
+                }
     for (uint32_t i = 0; i < m_.elems.size(); ++i)
         if (const Shape sh = m_.elems[i].shape; sh == Shape::Tri6 || sh == Shape::Quad8 || sh == Shape::Hex20) quad_[m_.elems[i].block].push_back(i);
 
