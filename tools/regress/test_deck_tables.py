@@ -50,6 +50,7 @@ DECK = ["*KEYWORD"] + mesh() + [
     "*SECTION_SOLID_TITLE", "sol", f10(11, 2),
     "$ 주석", "*SECTION_SHELL", f10(12, 16, 0.833, 5), f10(0.5, 0.5, "", 0.6),
     "*SECTION_DISCRETE", f10(13, 1, 0.2), f10(0, 0),
+    "*SECTION_BEAM", f10(14, 1, 0.9, 2), f10(1.5, 1.5),                                 # 넷째 칸은 QR/IRID — NIP 이 아니다
     "*MAT_ELASTIC", f10(21, 7.8e-9, 210000.0, 0.3), f10(23, 1.0e-9, 1000.0, 0.4),      # 쌓인 재질 — 둘째는 아무 파트도 쓰지 않는다
     "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE", "steel", f10(22, 7.8e-9, 200000.0, 0.29, 250.0), f10(0), f10(0), f10(0),
     "*MAT_BLATZ-KO_RUBBER", f10(24, 1.1e-9, 5.0),
@@ -98,6 +99,8 @@ def main():
         check("B-1 파트 — 요소가 없는 PID 3 까지 · 셸 두께는 네 꼭짓점이 다르면 null",
               got == [(1, "블록", 11, "solid", None, 21, None), (2, "SKIN", 12, "shell", None, 22, "MAT_PIECEWISE_LINEAR_PLASTICITY"),
                       (3, "SPARE", 13, "discrete", None, 21, None)], got)
+        check("B-1a 파트의 열쇠는 PID 다(row 를 달지 않는다) · 나머지 표는 row 가 1 부터", all("row" not in r for r in js["parts"]) and
+              all([r["row"] for r in js[t]] == list(range(1, len(js[t]) + 1)) for t in ("materials", "sections", "contacts", "sets")), js["parts"][:1])
         why = {r["pid"]: r["null_why"] for r in js["parts"]}
         check("B-2 null 까닭은 이 표의 칸 이름으로", why[2] == "t=varying_thickness" and "material=duplicate_material" in why[1] and "t=not_shell" in why[1], why)
         check("B-3 접촉 면 수 — PID 1 은 둘(면 · 전체), 3 은 요소가 없어도 전체 접촉에 든다", [r["n_contacts"] for r in js["parts"]][0] >= 2, js["parts"])
@@ -115,10 +118,11 @@ def main():
               got[1] == (1e-9, 1000, 0.4, None, None) and got[2] == (7.8e-9, 200000, 0.29, 250, None) and
               got[0] == (None, None, None, None, "duplicate_material") and got[3][-1] == got[5][-1] == "keyword_not_read" and got[4][-1] == "id_not_read" and got[3][:4] == (None,) * 4, got)
         got = pick(js["sections"], "secid", "keyword", "title", "elform", "shrf", "nip", "t1", "t2", "t3", "t4", "n_defs", "n_parts")
-        check("D-1 섹션 — SHELL 의 빈 T3 은 null · DISCRETE 의 둘째 칸(DRO)은 ELFORM 이 아니다",
+        check("D-1 섹션 — SHELL 의 빈 T3 은 null · DISCRETE 의 DRO 는 ELFORM 이, BEAM 의 QR 은 NIP 이 아니다",
               got == [(11, "*SECTION_SOLID", "sol", 2, None, None, None, None, None, None, 1, 1),
                       (12, "*SECTION_SHELL", None, 16, 0.833, 5, 0.5, 0.5, None, 0.6, 1, 1),
-                      (13, "*SECTION_DISCRETE", None, None, None, None, None, None, None, None, 1, 1)], got)
+                      (13, "*SECTION_DISCRETE", None, None, None, None, None, None, None, None, 1, 1),
+                      (14, "*SECTION_BEAM", None, 1, 0.9, None, None, None, None, None, 1, 0)], got)
         a, b, c = js["contacts"]
         check("E-1 접촉 — 번호 · 제목 · 면의 뜻", (a["cid"], a["type"], a["title"], a["ssid"], a["ss_kind"], a["msid"], a["ms_kind"]) ==
               (7, "AUTOMATIC_SURFACE_TO_SURFACE", "face pair", 1, "part", 5, "part_set"), a)
@@ -148,15 +152,15 @@ def main():
 
         long = ["*KEYWORD LONG=Y", "*NODE"] + ["%20d%20.4f%20.4f%20.4f" % n for n in NODES]
         long += ["*ELEMENT_SOLID", f20(1, 1), f20(1, 2, 3, 4), f20(5, 6, 7, 8), "*PART", "p", f20(1, 11, 21), "*SECTION_SHELL", f20(11, 16, 0.8, 5), f20(0.5),
-                 "*MAT_ELASTIC", f20(21, 7.8e-9, 210000.0, 0.3), "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", f20(7) + "pair", f20(1, 5, 3, 2), f20(0.2), f20(0, 0),
-                 "*SET_PART_LIST_TITLE", "one, two", f20(5), f20(1, 3), "*SET_SEGMENT", f20(9), f20(1, 2, 3, 4), "*END"]
+                 "*MAT_ELASTIC", f20(21, 7.8e-9, 210000.0, 0.3), "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", f20(7) + "pair of faces that is long", f20(1, 5, 3, 2), f20(0.2), f20(0, 0),
+                 "*SET_PART_LIST_TITLE", "both of the plates, one two", f20(5), f20(1, 3), "*SET_SEGMENT", f20(9), f20(1, 2, 3, 4), "*END"]
         rc, out, js = run(binary, d, long, name="l.k", output="l")
         check("H-1 LONG=Y — 파트 · 섹션 · 재질 · 접촉 칸을 20 폭으로", rc == 0 and pick(js["parts"], "secid", "mid") == [(11, 21)] and
               pick(js["sections"], "elform", "nip", "t1") == [(16, 5, 0.5)] and pick(js["materials"], "mid", "e") == [(21, 210000)] and
-              pick(js["contacts"], "cid", "title", "ssid", "msid", "sstyp", "mstyp", "fs") == [(7, "pair", 1, 5, 3, 2, 0.2)], js)
+              pick(js["contacts"], "cid", "title", "ssid", "msid", "sstyp", "mstyp", "fs") == [(7, "pair of faces that is long", 1, 5, 3, 2, 0.2)], js)
 
         check("H-2 LONG=Y — 세트 번호 · 멤버 수 · 제목의 쉼표", pick(js["sets"], "sid", "type", "title", "n_members") ==
-              [(5, "PART", "one, two", 2), (9, "SEGMENT", None, 1)], js["sets"])
+              [(5, "PART", "both of the plates, one two", 2), (9, "SEGMENT", None, 1)], js["sets"])
         check("H-3 LONG=Y — 접촉 면이 파트에 닿는다(PID 1 은 두 면 — 파트 · 파트 세트 5)", js["parts"][0]["n_contacts"] == 2, js["parts"])
 
         rc, out, js = run(binary, d, ["*KEYWORD"] + mesh() + ["*PART", "한글", f10(1, 11, 21), "*END"], name="c.k", encoding="cp949", output="c")
