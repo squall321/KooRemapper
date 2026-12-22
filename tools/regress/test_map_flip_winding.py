@@ -300,6 +300,9 @@ def flips(binary, d):
                 odd = len(f) % 2 == 1
                 c = all(E[e][1][:8] == (E0[e][1][4:8] + E0[e][1][:4] if odd else E0[e][1][:8]) for e in E)
                 check("B %s · %s — 코너는 아래 · 위 네 절점을 맞바꾼 차례" % (s, label), c)
+            if s in ("wedge_a", "wedge_b", "pyramid"):
+                form = lambda n: [n.index(q) for q in n]
+                check("B ★%s · %s — 겹친 칸의 꼴 그대로(피라미드 N5 = … = N8)" % (s, label), all(form(E[e][1]) == form(E0[e][1]) for e in E))
             if s in ("tshell", "tshell_beta0") and len(f) % 2 == 1:
                 check("B ★%s · %s — 두께 셸은 아래 네 절점이 아래에 남는다(층 차례)" % (s, label),
                       all(set(E[e][1][:4]) == set(E0[e][1][:4]) for e in E))
