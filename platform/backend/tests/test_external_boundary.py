@@ -153,6 +153,8 @@ def test_submodule_is_pinned_and_declared() -> None:
     #   12-21 f018493 → 1cefef0(v0.4.127 뒤 시험 둘 · fetch 로 main 끝 확인) — 자동 파이프라인 연결(ADR 0124). 키트 2026-12-19 그대로 ·
     #   kit · importer diff 0. coreapi 는 `page` 의 바뀐 행 셈을 `changed_rows` 로 떼어 낸 것뿐(봉투 · 커서 · as_of · 무덤 규칙 그대로)이라
     #   받는 쪽은 그대로다. StepForge main a91db715 는 f018493 이라 알린다.
+    #   12-22 1cefef0 → c7e1fc7(v0.4.128 · fetch 로 main 끝 확인) — 관리 화면 정리(ADR 0125) · 부서의 마지막 관리자 셈. 키트 2026-12-19 그대로 ·
+    #   coreapi · kit · importer diff 0 — 받는 쪽에 닿는 것이 없다. StepForge 에는 이 판 착지 때 알린다.
     status = subprocess.run(["git", "-C", str(ROOT), "submodule", "status"],
                             capture_output=True, text=True, check=True).stdout
-    assert "1cefef04846a10d9034eeed587426eb508e07360" in status, status
+    assert "c7e1fc709063d218548f60cd1c464cfb7dfe0a40" in status, status
