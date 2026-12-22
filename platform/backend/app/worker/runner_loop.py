@@ -8,6 +8,7 @@ Concurrency is bounded by settings.worker_concurrency. Each job:
      (through the KOORM_JOB_LAUNCHER command when set — it may run the binary on another node)
   4. register NEW files as session_files(kind=output, origin_job_id)
   5. status → succeeded|failed|canceled, exit_code, output_file_ids, error_summary
+     (export_solver exit 3 = written with approximations → succeeded + a warning)
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Job, Session, SessionFile
-from app.runner import catalog
+from app.runner import catalog, export_solver
 from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
@@ -901,11 +902,17 @@ async def _execute(job_id: str) -> None:
         reaped = await asyncio.to_thread(reap_orphan_tmp, work_dir)   # 주인 없는 오래된 임시 파일(L-13)
         if reaped:
             logger.info("job %s: 주인 없는 임시 파일 %d개를 치웠다", job_id, len(reaped))
+        # 솔버 내보내기의 3 은 「파일을 썼고 근사 · 못 옮김이 있다」 다 — 성공이고 수는 경고에(사용자 결정 12-22). 다른 op 의 3 은 실패 그대로다.
+        partial = None
+        if job.operation == export_solver.OPERATION and exit_code == export_solver.PARTIAL_EXIT:
+            partial = await asyncio.to_thread(export_solver.partial_warning, work_dir, changed, job.args or {})
         if canceled:
             job.status = "canceled"
-        elif exit_code == 0:
+        elif exit_code == 0 or partial:
             job.status = "succeeded"
             job.progress = 100
+            if partial:
+                job.warnings = [partial, *(job.warnings or [])]
         else:
             job.status = "failed"
             try:

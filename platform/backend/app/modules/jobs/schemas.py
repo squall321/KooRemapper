@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, field_serializer
 
@@ -24,6 +25,12 @@ class JobCreate(BaseModel):
     # `false` 로 주면 막는 쪽이 켜진다(단정 등급만, 422). 실사용 숫자를 센 뒤 기본값을 뒤집는 것이
     # 다음 결정이다 — 그때 이 주석과 `docs/requests/deck-contract-checklist.md` 를 같이 고친다.
     allow_dangling_refs: bool = True
+
+
+class ExportSolverCreate(BaseModel):
+    model: str = Field(min_length=1, description="내보낼 덱의 세션 파일 이름")
+    target: Literal["abaqus", "ansys", "gmsh", "openradioss"] = Field(description="abaqus(.inp) · ansys(.cdb) · gmsh(.msh) · openradioss(다듬은 .k)")
+    strict: bool = Field(False, description="켜면 근사 · 못 옮김이 하나라도 있을 때 파일을 쓰지 않는다")
 
 
 def external_summary(kind: str | None, ref: dict | None) -> dict | None:

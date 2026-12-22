@@ -22,6 +22,7 @@ from app.modules.odata.edm import BOOL, DECK, PARTS, SQL_TYPE, EntitySet, Feed
 from app.modules.odata.query import ODataError, Query
 from app.runner import surfmesh
 from app.runner.binary import run_kooremapper
+from app.runner.export_solver import REPORT_FORMAT
 
 log = logging.getLogger(__name__)
 BUILD_TIMEOUT_S = 300
@@ -80,7 +81,7 @@ def _export_doc(path: Path) -> dict:
         raise ODataError(413, "TooLarge", f"보고 파일이 {MAX_REPORT_BYTES >> 20} MB 를 넘습니다.")
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-        if doc["format"] != "kooremapper.export_solver" or doc["version"] != 1:
+        if doc["format"] != REPORT_FORMAT or doc["version"] != 1:
             raise ValueError
         return {k: [{**r, "row": i, "target": doc.get("target"), "why": " · ".join(r.get("why") or []) or None}
                     for i, r in enumerate(doc.get(k) or [], 1)] for k in ("keywords", "cards")}
