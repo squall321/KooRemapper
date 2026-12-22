@@ -67,7 +67,6 @@ export interface DerivedFrom {
   plan_key: string
   step_forge_project: string | null
   at: string
-  by: string
   state: 'final' | 'draft'
   // 인클루드 덱이면 시스템이 건 펼침 잡 — 그 잡만 파생의 걸음이다(사용자 strip 은 닿지 않는다)
   flatten_job_id?: string

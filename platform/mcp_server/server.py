@@ -312,7 +312,7 @@ _CORE_SESSION_FIELDS = {
     "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
-    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft), "
+    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), "
                     "flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
@@ -775,7 +775,7 @@ async def variant_candidates(
 LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
-    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, by, state(final · draft), flatten_job_id(인클루드 덱이면 "
+    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), flatten_job_id(인클루드 덱이면 "
                     "시스템이 건 펼침 잡)} — 파생이 아니면 null.",
     "view": "쓴 보기 — summary · refusals · children.",
     "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다. "
@@ -3572,7 +3572,7 @@ ReportHotspotsOut = _shape("ReportHotspotsOut", {
     "peak_provenance": "피크 출처 표지 — 캠페인 런의 추출에서, 모르면 known=false",
     "view": "view=contract 일 때만 — contract.",
     "hotspots": "view=contract — 계약 꼴 핫스팟(|값| 큰 차례 · top 개) [{deck{session_id, file_id, sha256}(리포트의 원본 K 파일 · 없으면 null), pid, "
-                "elem(피크 요소 · sphere 는 null), xyz_mm(군집 중심 × 단위계 mm 배수 · 모르면 null), frame(initial), quantity, value(덱 단위), unit, "
+                "elem(피크 요소 · sphere 는 null), xyz_mm(늘 null — 군집 중심은 결과 틀이라 덱의 처음 자리로 확인하지 못했다. 자리는 elem 으로 잇는다), frame(initial), quantity, value(덱 단위), unit, "
                 "time_ms, run(잡 열쇠 또는 report:<id> · sphere 는 /각도 런), reason(빈 칸 · 자리의 까닭 한 줄)}].",
     "total": "view=contract — 거른 뒤 핫스팟 수(top 으로 자르기 전).",
     "quantity": "view=contract — 실은 양 하나(criterion 을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양).",
@@ -3928,8 +3928,8 @@ async def report_hotspots(
     돌려주는 것 — available · n_records · n_clusters(거른 뒤 수) · criteria · parts · order · filter · clusters[] · truncated({returned,
     total} — top 에서 잘랐을 때) · peak_provenance, sphere 는 더해 envelope[] · envelope_truncated · n_clusters_all · n_angles_total ·
     n_angles_with_clusters. view=contract 면 view · kind · available · quantity · quantities · hotspots[] · total · truncated(true · false) — 양은
-    하나(기준을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양 — quantities 가 고를 수 있는 양), 자리는 처음 형상 ·
-    결과 틀(덱 틀로 다시 재지 않는다), sphere 압축본은 요소 번호가 없어 elem null 이고 그 까닭을 reason 이 말한다."""
+    하나(기준을 주면 그 양 · 아니면 von_mises 먼저 · 없으면 첫 양 — quantities 가 고를 수 있는 양), 자리(xyz_mm)는
+    비운다(결과 틀이라 덱의 처음 자리로 확인하지 못했다 — 요소 번호로 잇는다), sphere 압축본은 요소 번호가 없어 elem null 이고 그 까닭을 reason 이 말한다."""
     q = {"top": top, "order": order}
     if view != "clusters":
         q["view"] = view

@@ -3,7 +3,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def public_origin(d: dict | None) -> dict | None:
+    """계보 칸의 응답 꼴 — 지은 사람의 이메일(by)은 DB 에만 둔다(사용자 결정 12-22 · 포털 계약 §1)."""
+    return {k: v for k, v in d.items() if k != "by"} if isinstance(d, dict) else None
 
 
 class SessionCreate(BaseModel):
@@ -108,13 +113,18 @@ class SessionRead(BaseModel):
     linked_cad: dict | None = None
     task_key: str | None = None
     dev_rev: str | None = None
-    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, by, state}(DF-RL1) + 인클루드 덱이면 flatten_job_id, 아니면 null
+    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, state}(DF-RL1 · 지은 사람 by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null
     derived_from: dict | None = None
     created_at: datetime
     updated_at: datetime
     file_count: int | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("derived_from")
+    @classmethod
+    def _no_email(cls, v: dict | None) -> dict | None:
+        return public_origin(v)
 
 
 class FileRead(BaseModel):

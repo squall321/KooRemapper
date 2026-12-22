@@ -127,6 +127,14 @@ async def test_k1_derive_builds_a_new_session_applies_the_plan_and_shows_in_auto
         assert new.linked_cad == {"project_id": plan["cad"]["new"]["project_id"], "revision": None}
         d = new.derived_from
         assert d["session_id"] == prior.id and d["plan_key"] == pk and d["state"] == "final" and d["by"] == u.email
+        # 지은 사람의 이메일은 DB 에만 — 계보 · 세션 상세 · 목록 응답에는 없다(사용자 결정 12-22)
+        for path in (f"/sessions/{new.id}", "/sessions"):         # 세션 주인 칸의 이메일은 다른 칸이다 — 계보 칸만 본다
+            rr = await _call(u, "GET", path)
+            assert rr.status_code == 200 and '"derived_from":{' in rr.text and '"by"' not in rr.text, (path, rr.text[:300])
+        rr = await _call(u, "GET", f"/sessions/{new.id}/lineage")
+        assert rr.status_code == 200 and u.email not in rr.text, rr.text[:300]
+        lin = (await _call(u, "GET", f"/sessions/{new.id}/lineage")).json()["data"]
+        assert lin["derived_from"]["session_id"] == prior.id and "by" not in lin["derived_from"]
         assert d["step_forge_project"] == plan["cad"]["new"]["project_id"] and d["at"].endswith("Z")
         fs = await _files(db, new.id)
         want = {"deck.k", f"carryover/{pk}/plan.json", *(f"carryover/{pk}/{n}" for n in COMPANIONS)}

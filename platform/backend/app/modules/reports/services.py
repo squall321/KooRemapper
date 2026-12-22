@@ -1295,14 +1295,12 @@ async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion
         if q != chosen:
             continue
         why = []
-        center = c.get("center")
-        xyz = ([float(f"{float(x) * units[0]:.9g}") for x in center]
-               if units and isinstance(center, (list, tuple)) and len(center) == 3 else None)
-        if xyz is None:
-            why.append(unit_why or "군집 중심이 없습니다")
-        else:
-            why.append("자리는 군집 중심(처음 형상 · 결과 틀) — 덱 틀로 다시 재지 않았습니다"
-                       + (" · 각도 런의 결과 틀입니다" if sphere else ""))
+        # 자리는 비운다(사용자 결정 12-22 「좌표를 비운다」) — 군집 중심은 결과 틀이고 덱의 처음 자리와 같은지 확인하지 못했는데 frame initial 로 단언했다.
+        # 받는 쪽(StepForge)은 좌표만 온 줄을 PID 상자로만 가려 다른 면에 이을 수 있다. frame 은 계약 기본값 그대로 — initial 이 아니면 요소 번호가 있는 줄도 거절된다
+        why.append("자리를 비웠습니다 — 군집 중심은 결과 틀" + ("(각도 런)" if sphere else "")
+                   + "이라 덱의 처음 자리와 같은지 확인하지 못했습니다" if c.get("center") else "군집 중심이 없습니다")
+        if units is None:
+            why.append(unit_why or "단위계를 모릅니다")
         elem = c.get("peak_element_id")
         if elem is None:
             why.append("요소 번호 없음 — sphere 압축 리포트에는 실리지 않습니다(같은 런의 deep 산출에서)" if sphere
@@ -1310,7 +1308,7 @@ async def hotspots_contract(db: AsyncSession, report: ImpactReport, *, criterion
         if deck is None:
             why.append("리포트에 묶인 원본 K 파일이 없습니다 — deck 은 허브가 채웁니다")
         t = c.get("peak_time")
-        rows.append({"deck": deck, "pid": c.get("part_id"), "elem": elem, "xyz_mm": xyz, "frame": "initial", "quantity": q,
+        rows.append({"deck": deck, "pid": c.get("part_id"), "elem": elem, "xyz_mm": None, "frame": "initial", "quantity": q,
                      "value": value, "unit": "-" if q in _CONTRACT_DIMENSIONLESS else (units[2] if units else None),
                      "time_ms": float(f"{float(t) * units[1]:.9g}") if (units and t is not None) else None,
                      "run": f"{base}/{c['case_key']}" if sphere and c.get("case_key") else base,

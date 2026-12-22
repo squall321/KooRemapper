@@ -40,6 +40,7 @@ from sqlalchemy import func, or_, select, text
 from app.config import settings
 from app.models import Job, Session, SessionFile, User
 from app.modules.auto import services as auto_svc
+from app.modules.sessions.schemas import public_origin
 from app.runner import catalog
 from app.shared import storage
 from app.shared import visibility as vis
@@ -715,7 +716,7 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     _decode_cursor(cursor)                           # 어느 보기든 틀린 · 너무 큰 커서는 400(검토 D7)
     await after_job_session(db, s)
     d = s.derived_from if isinstance(s.derived_from, dict) else None
-    out: dict = {"session_id": s.id, "derived_from": d, "view": view}
+    out: dict = {"session_id": s.id, "derived_from": public_origin(d), "view": view}
     # 앞으로 거슬러 — 지운 세션 · 못 보는 세션에서 멈춘다(그 칸은 앞 세션 행의 derived_from 이 말한다)
     anc, cur, seen = [], d, {s.id}
     while cur and len(anc) < ANCESTORS_MAX and cur.get("session_id") not in seen:

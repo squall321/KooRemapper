@@ -261,7 +261,7 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
               <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>
               {d.job && <Badge tone={JOB_TONE[d.job.state]}>{JOB_LABEL[d.job.state] ?? d.job.state}</Badge>}
             </div>
-            <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at} · {df.by}</div>
+            <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at}</div>
             {d.job?.detail && <div className="text-danger whitespace-pre-line">{d.job.detail}</div>}
             {d.head_session_id === session.id && <div className="text-success">이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.</div>}
             {d.head_session_id && d.head_session_id !== session.id && (

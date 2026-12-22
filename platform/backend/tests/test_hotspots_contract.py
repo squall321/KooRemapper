@@ -94,9 +94,10 @@ async def test_sphere_clusters_become_contract_rows_of_one_quantity_with_units_a
         assert [x["value"] for x in rows] == [100.0, 80.0] and {x["quantity"] for x in rows} == {"von_mises"}
         vm = rows[0]
         assert vm["deck"] == {"session_id": s.id, "file_id": kf.id, "sha256": "c" * 64}
-        assert (vm["pid"], vm["elem"], vm["xyz_mm"], vm["frame"], vm["unit"]) == (1, None, [1.0, 2.0, 3.0], "initial", "MPa")
+        assert (vm["pid"], vm["elem"], vm["xyz_mm"], vm["frame"], vm["unit"]) == (1, None, None, "initial", "MPa")   # 자리는 비운다(12-22)
         assert vm["time_ms"] == 1.2 and vm["run"] == f"{r.external_job_key}/Run_A"
-        assert "요소 번호 없음" in vm["reason"] and "결과 틀" in vm["reason"]
+        assert "요소 번호 없음" in vm["reason"] and "자리를 비웠습니다" in vm["reason"] and "각도 런" in vm["reason"]
+        assert all(x["xyz_mm"] is None for x in rows)
         t1 = await svc.hotspots_contract(db, r, top=1)
         assert t1["truncated"] is True and len(t1["hotspots"]) == 1 and t1["total"] == 2
         mp = await svc.hotspots_contract(db, r, criterion="min_principal")
@@ -133,7 +134,7 @@ async def test_si_meters_and_seconds_become_mm_and_ms(db, monkeypatch):
     try:
         _feed(monkeypatch, _sphere_data(), "sphere")
         vm = (await svc.hotspots_contract(db, r))["hotspots"][0]
-        assert vm["xyz_mm"] == [1000.0, 2000.0, 3000.0] and vm["time_ms"] == 1.2 and vm["unit"] == "Pa"
+        assert vm["xyz_mm"] is None and vm["time_ms"] == 1.2 and vm["unit"] == "Pa"
     finally:
         await _drop(db, u, s)
 
@@ -144,7 +145,7 @@ async def test_deep_rows_carry_the_peak_element_and_say_when_the_deck_ref_is_mis
         _feed(monkeypatch, _deep_data(), "deep")
         rows = (await svc.hotspots_contract(db, r))["hotspots"]
         top = rows[0]
-        assert (top["elem"], top["xyz_mm"], top["time_ms"], top["run"]) == (1234, [10.0, 0.0, 0.0], 0.0021, f"report:{r.id}")
+        assert (top["elem"], top["xyz_mm"], top["time_ms"], top["run"]) == (1234, None, 0.0021, f"report:{r.id}")
         assert top["deck"] is None and "원본 K 파일이 없습니다" in top["reason"] and "요소 번호 없음" not in top["reason"]
         assert rows[1]["xyz_mm"] is None and "군집 중심이 없습니다" in rows[1]["reason"] and "피크 요소" in rows[1]["reason"]
     finally:
