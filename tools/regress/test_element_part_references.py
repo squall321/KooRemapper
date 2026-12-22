@@ -11,7 +11,7 @@
 이 시험의 절반은 **오탐이 없는지**다. 오탐을 한 번 내면 사람은 보고를 통째로 무시한다.
 그래서 리포의 실제 덱들을 지목해 못 박아 둔다:
 
-  · `*PART` 카드2 의 칸이 어긋난 덱(`restack_result.k`) — 읽는 쪽(`KFileReader::parsePartSection`)
+  · `*PART` 카드2 의 칸이 어긋난 덱(2026-12-22 부터 `restack_result.k` 의 카드를 옛 꼴로 되돌려 짓는다 — 예제 덱은 바로잡았다) — 읽는 쪽(`KFileReader::parsePartSection`)
     처럼 **자유형식 토큰을 먼저** 보지 않으면 SECID 가 빈칸으로 읽혀 그 파트가 '정의된 적 없다'
     가 되고, 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다. 실제로 그렇게 떴다.
   · 파트 표가 아예 없는 메시 조각(`arc30_flat.k`) — 대조할 표가 없으니 조용해야 한다.
@@ -35,9 +35,9 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 # 리포 실제 덱 — (경로, 이 검사가 조용해야 하나, 왜)
 QUIET = [
     ("examples/replace_test/restack_result.k",
-     "*PART 카드2 의 칸이 어긋났다(SECID 자리가 빈칸) — 토큰으로 읽어야 파트 1·2 가 보인다"),
+     "파트 1·2 가 모두 정의돼 있다"),
     ("examples/replace_test/base_model_3part.k",
-     "같은 어긋남의 원본. 파트 1·2·3 이 전부 정의돼 있다"),
+     "파트 1·2·3 이 전부 정의돼 있다"),
     ("examples/arc30/arc30_flat.k",
      "*PART 가 하나도 없는 메시 조각 — 대조할 표가 없다"),
     ("examples/indent/small/block.k",
@@ -281,9 +281,15 @@ def main():
             continue
         rc, out = info(binary, path)
         check("C " + rel, reports(out) == [], why + " / 보고=%r" % reports(out))
-        if "칸이 어긋났다" in why:
-            # 조용한 것과 **못 본 것을 감추는 것**은 다르다 — 어긋난 카드는 세어서 말해야 한다.
-            check("   C 어긋난 카드를 세어 말한다", "검사하지 않은 자리" in out, out[-400:])
+
+    # *PART 카드2 의 칸이 어긋난 덱(SECID 자리가 빈칸) — 토큰으로 읽어야 파트 1·2 가 보인다. 예제 덱이 2026-12-22 까지 이 꼴이었다.
+    right = open(os.path.join(ROOT, "examples/replace_test/restack_result.k"), encoding="utf-8").read()
+    shifted, n = re.subn(r"(?m)^ {9}([12]) {9}1 {9}1(?: {9}0){5}$", r"         \1                1       1        0       0           0         0", right)
+    p = write("shifted_part.k", shifted)
+    rc, out = info(binary, p)
+    check("C 칸이 어긋난 *PART 두 장 — 미정의로 보고하지 않는다", n == 2 and reports(out) == [], "바꾼 줄 %d · 보고=%r" % (n, reports(out)))
+    # 조용한 것과 **못 본 것을 감추는 것**은 다르다 — 어긋난 카드는 세어서 말해야 한다.
+    check("   C 어긋난 카드를 세어 말한다", "검사하지 않은 자리" in out, out[-400:])
 
     print("[D 누락 축 재고 — 추적 덱 전수에서 보고되는 집합이 그대로인가]")
     tracked = subprocess.run(["git", "ls-files", "*.k", "*.key", "*.dyn"],
