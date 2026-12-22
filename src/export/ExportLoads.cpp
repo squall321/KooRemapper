@@ -679,14 +679,18 @@ struct Planner {
         if (cid && !d.frame(cid, f, bad)) return;
         const size_t turn = dof > 4 ? 3 : 0, axis = static_cast<size_t>(dof > 4 ? dof - 5 : dof - 1);
         std::vector<int> who;
+        std::map<int, int> body;                              // 강체의 기준 절점 → 모멘트를 넘겨받은 절점 수
         for (const int n : nodes) {
-            if (turn && !plan.hasRotation(n) && !rigidOf.count(n)) d.say(bi, Cls::Exact, "회전 자유도가 없는 절점의 모멘트는 뺐다 — LS-DYNA 도 걸지 않는다(207285)");
-            else who.push_back(n);
+            if (!turn || plan.hasRotation(n)) who.push_back(n);
+            else if (const auto r = rigidOf.find(n); r != rigidOf.end()) ++body[plan.rigids[static_cast<size_t>(r->second)].ref];
+            else d.say(bi, Cls::Exact, "회전 자유도가 없는 절점의 모멘트는 뺐다 — LS-DYNA 도 걸지 않는다(207285)");
         }
-        if (who.empty()) return;
+        if (!body.empty()) d.near(bi, "회전 자유도가 없는 강체 절점의 모멘트는 강체의 기준 절점에 걸었다 — LS-DYNA 가 이 모멘트를 강체에 거는지는 확인하지 않았다(207285 는 회전 자유도가 있는 절점만 말한다)");
         for (size_t k = 0; k < 3; ++k) {
             const double c = cid ? f[axis][k] : k == axis ? 1 : 0;
-            if (std::fabs(c) > 1e-12) plan.forces.push_back({who, static_cast<int>(k + turn), sf * c, tab});
+            if (std::fabs(c) <= 1e-12) continue;
+            if (!who.empty()) plan.forces.push_back({who, static_cast<int>(k + turn), sf * c, tab});
+            for (const auto& [ref, count] : body) plan.forces.push_back({{ref}, static_cast<int>(k + turn), sf * c * count, tab});
         }
     }
 

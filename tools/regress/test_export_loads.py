@@ -415,9 +415,9 @@ class Ans(Out):
                     self.tab[q[1]][int(q[2]) + k, int(q[3])] = x
             elif c == "D":
                 self.d(a)
-            elif c == "F":
+            elif c == "F":                                    # 같은 절점 · 방향에 다시 주면 뒤의 것만 남는다(CR FCUM — 기본 REPL, 표로 준 것은 ADD 도 듣지 않는다)
                 for n in self.who(a[1]):
-                    self.force.setdefault((n, {"F": 0, "M": 3}[a[2][0]] + "XYZ".index(a[2][1]) + 1), []).append(self.f(a[3]))
+                    self.force[n, {"F": 0, "M": 3}[a[2][0]] + "XYZ".index(a[2][1]) + 1] = [self.f(a[3])]
             elif c == "IC":
                 for n in self.who(a[1]):
                     k = (n, {"VEL": 0, "OMG": 3}[a[2][:3]] + "XYZ".index(a[2][3]) + 1)
@@ -690,6 +690,13 @@ def section_e(binary, wd):
         check("E-6 ★%s — 벡터 방향 · *LOAD_BODY_PARTS 면 그 파트의 요소만" % t, vec(got, [0, -4.2, -5.6]) and o.body[0][0] == {m.solid[0][0], m.shell[0][0]} and card(rep, "*LOAD_BODY_PARTS")["class"] == ("exact" if t == "abaqus" else "approx"), (got, o.body[0][0]))
         o, rep = read(binary, wd, t, base + rows("*LOAD_BODY_Z", (1, 3.)) + rows("*LOAD_BODY_Z", (2, 8.)))
         check("E-11 ★%s — 같은 방향의 체적 하중 둘은 더해진다(곡선이 달라도)" % t, vec([sum(f(x)[2] for _e, f in o.body) for x in (0, .25, 1.)], [-3, -5, -11]), [[f(x) for _e, f in o.body] for x in (0, .25, 1.)])
+        o, rep = read(binary, wd, t, base + nset(1, down) + rows("*LOAD_NODE_SET", (1, 3, 1, 3.)) + rows("*LOAD_NODE_POINT", (down[0], 3, 2, 8.), (down[1], 3, 2, 8.), (down[1], 3, 1, -3.)))
+        got = {n: [sum(f(x) for f in o.force[n, 3]) for x in (0, .25, 1.)] for n in down}
+        check("E-12 ★%s — 한 절점 · 방향에 건 힘은 카드와 곡선이 달라도 모두 더해진다" % t, vec(got[down[0]], [3, 5, 11]) and vec(got[down[1]], [0, 2, 8]) and all(vec(got[n], [3, 3, 3]) for n in down[2:]), got)
+        o, rep = read(binary, wd, t, base + nset(1, [h[0, 0, 0], h[1, 1, 1], p[0, 0]]) + rows("*LOAD_NODE_SET", (1, 7, 1, 3.), (1, 1, 1, 2.)))
+        ref = o.rigid[0]["ref"]
+        got = {k: sum(f(.5) for f in q) for k, q in o.force.items()}
+        check("E-13 ★%s — 회전 자유도가 없는 강체 절점의 모멘트는 절점마다 기준 절점에 더하고 근사로 말한다 · 힘은 그 절점에 그대로 건다" % t, got == {(ref, 6): 6., (p[0, 0], 6): 3., (h[0, 0, 0], 1): 2., (h[1, 1, 1], 1): 2., (p[0, 0], 1): 2.} and card(rep, "*LOAD_NODE_SET")["class"] == "approx" and "기준 절점" in why(rep, "*LOAD_NODE_SET"), (got, why(rep, "*LOAD_NODE_SET")))
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5., 7)))
         check("E-9 ★%s — 국소 y 의 힘은 z × x 쪽이다(부호까지)" % t, [(k, sum(f(.5) for f in q)) for k, q in o.force.items()] == [((g[0, 0, 0], 3), 5.)] and card(rep, "*DEFINE_COORDINATE_VECTOR")["class"] == "exact", {k: [f(.5) for f in q] for k, q in o.force.items()})
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5.)))

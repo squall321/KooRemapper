@@ -221,8 +221,12 @@ private:
         for (auto& q : p) q.second = q.second * size + 0.0;       // -0 을 0 으로
         return tables_[{t, size}] = define(p, src.name + " x " + real(size));
     }
-    // 같은 방향의 표 여럿을 하나로 더한다(ACEL 은 한 번만 준다)
-    std::string total(const std::vector<std::pair<int, double>>& parts) {
+    using Parts = std::vector<std::pair<int, double>>;            // (표, 배율)들
+    // 같은 방향의 표 여럿을 하나로 더한다(ACEL 은 한 번만 준다 · F 는 뒤의 것이 앞의 것을 갈음한다)
+    std::string total(const Parts& all) {
+        std::map<int, double> by;                                 // 같은 표는 배율만 더한다
+        for (const auto& q : all) by[q.first] += q.second;
+        const Parts parts(by.begin(), by.end());
         if (parts.empty()) return "0";
         if (parts.size() == 1) return table(parts[0].first, parts[0].second);
         std::set<double> times;
@@ -239,7 +243,7 @@ private:
             }
             sum.push_back({t, v});
         }
-        return define(sum, "sum of body loads");
+        return define(sum, "sum of loads");
     }
 
     void loads() {
@@ -249,10 +253,15 @@ private:
             const std::string value = table(q.table, q.size), who = set(q.nodes, "MOTION" + std::to_string(++k));
             add("D," + who + "," + head + kAxis[q.dof % 3] + "," + value);
         }
+        // F 는 같은 절점 · 방향에 다시 주면 뒤의 것만 남고(CR FCUM — 기본 REPL) 표로 준 것은 더하게 할 수도 없다(「does not work for tabular boundary conditions」) — 몫을 더해 한 번만 준다
+        std::map<std::pair<int, int>, Parts> shares;               // (절점, 방향) → 몫
+        for (const auto& q : p_.forces) for (const int n : std::set<int>(q.nodes.begin(), q.nodes.end())) shares[{n, q.dof}].push_back({q.table, q.size});
+        std::map<std::pair<int, Parts>, std::vector<int>> groups;  // (방향, 몫) → 절점
+        for (const auto& [at, sum] : shares) groups[{at.second, sum}].push_back(at.first);
         k = 0;
-        for (const auto& q : p_.forces) {
-            const std::string value = table(q.table, q.size), who = set(q.nodes, "FORCE" + std::to_string(++k));
-            add("F," + who + "," + (q.dof < 3 ? "F" : "M") + kAxis[q.dof % 3] + "," + value);
+        for (const auto& [key, nodes] : groups) {
+            const std::string value = total(key.second), who = set(nodes, "FORCE" + std::to_string(++k));
+            add("F," + who + "," + (key.first < 3 ? "F" : "M") + kAxis[key.first % 3] + "," + value);
         }
         for (const auto& q : p_.pressures) {                       // SURF154 의 양의 압력은 요소 법선의 반대쪽이다(ER) — 덱 세그먼트의 감김 그대로 적는다
             const std::string value = table(q.table, q.size);
@@ -262,7 +271,7 @@ private:
             block(q.name, false, ids);
             add("SFE," + q.name + ",1,PRES,1," + value);
         }
-        std::array<std::vector<std::pair<int, double>>, 3> axis;
+        std::array<Parts, 3> axis;
         for (const auto& q : p_.gravity) for (size_t i = 0; i < 3; ++i) if (q.accel[i] != 0) axis[i].push_back({q.table, q.accel[i]});
         if (p_.gravity.empty()) return;                            // ACEL 은 기준틀의 가속이라 LS-DYNA 의 부호 그대로다(CR)
         const std::string value = total(axis[0]) + "," + total(axis[1]) + "," + total(axis[2]);
