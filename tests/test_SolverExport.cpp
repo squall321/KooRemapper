@@ -93,7 +93,8 @@ TEST(SolverExport_Names) {
 
 TEST(SolverExport_Real_RoundTrip) {
     for (double v : {0.1, -1.0 / 3.0, 1e-300, 123456789.125, 3.0, 0.0, -2.5e21}) {
-        ASSERT_TRUE(std::stod(real(v)) == v);
+        size_t used = 0;
+        ASSERT_TRUE(std::stod(real(v), &used) == v && used == real(v).size() && real(v).find('e') == std::string::npos);   // 지수는 E(Abaqus UG 1.2.1)
         ASSERT_TRUE(real(v).find_first_of(".E") != std::string::npos);          // 정수로 보이지 않는다
     }
     for (double v : {-1.2345678901234567e-5, 9.8765432109876543e-300, -0.0012345678901234567}) {   // 20 글자를 넘으면 자릿수를 줄인다(지수는 남는다)
