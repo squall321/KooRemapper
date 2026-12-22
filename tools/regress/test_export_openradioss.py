@@ -248,7 +248,21 @@ def contact(run):
                      ("*CONTACT_SURFACE_TO_SURFACE_ID", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID"),
                      ("*CONTACT_FORMING_ONE_WAY_SURFACE_TO_SURFACE_ID", "*CONTACT_AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE_ID")):
         rc, o, _ = run(BASE + [old, "         7name"] + c3)
-        check("%s 를 받는 이름으로" % old, o.of(new) == [["         7name"] + c3] and run.cls(old) == "approx", o.keys())
+        check("%s 를 받는 이름으로" % old, o.of(new) == [["         7name"] + c3] and run.cls(old) == "approx", (o.keys(), o.of(new)))
+    wall = ["*ELEMENT_SOLID", el(2, 9, *range(1, 9)), "*PART", "wall", f10(9, 1, 9), "*MAT_ELASTIC", f10(9, "2.7E+03", "7.0E+10", 0.3)]     # 단위가 다른(SI) 바닥
+    soft = lambda *a, kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", w=wall: (run(BASE + w + [kw] + c3 + list(a))[1].of(kw) or [[]])[0][3:]
+    check("터무니없이 단단한 바닥 — 선택 카드가 없는 벌점 접촉에 SOFT 1 카드를 붙인다(그대로면 닿자마자 발산)", soft() == [f10(1)] and "재질 9" in run.why("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"), soft())
+    rubber = ["*ELEMENT_SOLID", el(2, 9, *range(1, 9)), "*PART", "soft", f10(9, 1, 9), "*MAT_ELASTIC", f10(9, "1.2E-09", 2.2, 0.49)]
+    check("부드러운 재질은 터무니없는 것이 아니다 — 그대로 두고 강성 규칙을 말한다", soft(w=rubber) == [] and "평균" in run.why("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"), soft(w=rubber))
+    a2 = f10(2, 0.1, 0, 1.025, 2, 5, 100, 1)
+    check("SOFT 2 → 1 — 나머지 칸과 다음 카드는 그대로", [cells(l) for l in soft(a2, f10(0.0, 1))] == [["1"] + cells(a2)[1:], cells(f10(0.0, 1))], soft(a2, f10(0.0, 1)))
+    check("SOFT 1 은 글자 그대로이고 고쳤다고 말하지 않는다", soft(f10(1, 0.2)) == [f10(1, 0.2)] and run.rep["target_detail"]["rewrites"] == [], run.rep["target_detail"])
+    check("묶음과 깨지는 접촉에는 붙이지 않는다", soft(kw="*CONTACT_TIED_SURFACE_TO_SURFACE") == [] and soft(f10(2, 1.0, 1.0), kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK") == [f10(2, 1.0, 1.0)])
+    er = "*CONTACT_ERODING_SINGLE_SURFACE"
+    check("넷째 카드가 있는 접촉은 그 뒤에 붙인다", soft(f10(1, 1, 1), kw=er) == [f10(1, 1, 1), f10(1)], soft(f10(1, 1, 1), kw=er))
+    rc, o, _ = run(BASE + wall + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", c3[0], c3[1], ""])
+    b = o.of("*CONTACT_AUTOMATIC_SINGLE_SURFACE")[0]
+    check("셋째 카드가 빈 줄이어도 그 뒤에 붙인다", len(b) == 4 and not b[2].strip() and b[3] == f10(1), b)
     rc, o, _ = run(BASE + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE"] + c3)
     w = run.why("*CONTACT_AUTOMATIC_SINGLE_SURFACE")
     check("starter 가 읽지 않는 칸을 값과 함께 말한다(VDC 20 · PENCHK 1)", "VDC 20" in w and "PENCHK 1" in w and "VC" not in w.replace("VDC", ""), w)

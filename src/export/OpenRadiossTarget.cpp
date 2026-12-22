@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 열이다.
+// 여기서 하는 고쳐 쓰기는 열하나다.
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -18,6 +18,7 @@
 //      가리키게 한다 — 적층 섹션(/PROP/TYPE51)은 LAW1 을 받지 않는다(오류 658). 한 재질 셸로 견주면 같은 답이다(재 봄)
 //   ⑩ *MAT_GENERAL_VISCOELASTIC → *MAT_HYPERELASTIC_RUBBER(N 0) — 그대로면 LAW42 가 되어 전단이 17 ~ 30 % 뻣뻣하고 부피 강성이 두 배다. 바꾼 꼴은
 //      한 요소로 손식과 0.12 % 안에서 맞는다(재질 조사 one/v77h · v77h2 · v77hv)
+//   ⑪ 터무니없이 단단한 재질(대개 단위가 다른 바닥)이 있으면 벌점 접촉의 SOFT 를 1 로 — 그대로면 닿자마자 발산한다(softStiffness)
 #include "export/ExportTarget.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -122,6 +123,7 @@ private:
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
     std::map<std::pair<int, std::string>, std::string> vars_;   // (파일 차례 — 전역은 -1, 변수 이름) → 값. *PARAMETER · *PARAMETER_LOCAL
+    int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
     bool onePoint_ = false;                // 셸 초기 응력이 면 안 한 점(NPLANE 1)이다
     int nextSet_ = 0, nextCurve_ = 0, nextMat_ = 0, unitCurve_ = 0;
 
@@ -180,6 +182,8 @@ private:
     void prony(size_t b, Ledger& led);
     void freeBlanks(size_t b);
     void renameContact(size_t b);
+    void softStiffness(size_t b, Ledger& led);
+    int stiffMaterial() const;
     void timeCurves(Ledger& led);
     void rigidSets(Ledger& led);
     void otherNotes(size_t b, Ledger& led);
@@ -645,6 +649,60 @@ void OrWriter::renameContact(size_t b) {
     }
 }
 
+// 다른 파트보다 터무니없이 단단한 재질(대개 단위가 다른 바닥)이 있나 — 벌점 강성이 두 쪽의 평균이면 부드러운 쪽 절점이 견디는 시간 간격이 요소의 것보다 √1000 배
+// 넘게 짧아진다. 재질 앞머리가 RO · E 인 것만 본다. 있으면 그 재질 번호, 없으면 0
+int OrWriter::stiffMaterial() const {
+    std::set<int> used;
+    for (const Elem& e : m_.elems)
+        if (const auto p = m_.parts.find(e.pid); p != m_.parts.end()) used.insert(p->second.mid);
+    double top = 0, light = 0, speed = 0;              // 가장 큰 E · 가장 작은 RO · 가장 큰 E/RO
+    int mid = 0;
+    for (const int id : used) {
+        static const char* const kinds[] = {"*MAT_ELASTIC", "*MAT_001", "*MAT_PLASTIC_KINEMATIC", "*MAT_003", "*MAT_RIGID", "*MAT_020", "*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024"};
+        const std::string kw = matOf(id);
+        if (std::none_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kw == k; })) continue;
+        const size_t b = matBlock_.at(id);
+        const auto f = cut(b, cardsOf(b)[0]);
+        const double ro = realOf(f, 1), e = realOf(f, 2);
+        if (ro <= 0 || e <= 0) continue;
+        if (e > top) { top = e; mid = id; }
+        light = light == 0 ? ro : std::min(light, ro);
+        speed = std::max(speed, e / ro);
+    }
+    return light > 0 && top / light > 1e3 * speed ? mid : 0;
+}
+
+// 벌점 접촉의 강성 — LS-DYNA 의 기본은 맞닿는 두 쪽의 작은 값이다(Vol_I *CONTROL_CONTACT PENOPT 1). 변환기는 SOFT 0 · 2 를 두 쪽의 평균(Istf 2)으로, SOFT 1 만
+// 작은 값(Istf 4)으로 적는다(convertcontacts.cxx:575-618). 늘 1 로 바꾸지는 않는다 — 고무와 강체 공에서는 작은 값이 너무 물렀다(재 봄 — LS-DYNA 의 최대
+// 내부 에너지 3946 에 평균 4259 · 작은 값 1264). 터무니없이 단단한 재질이 있을 때만 바꾼다 — 휴대폰 낙하 덱은 평균이면 바닥에 닿자마자 발산하고, 작은 값이면
+// 내부 에너지 이력이 LS-DYNA 와 6 % 안이다
+void OrWriter::softStiffness(size_t b, Ledger& led) {
+    if (!starts(B(b).keyword, "*CONTACT_")) return;
+    const std::string kw = deckscan::upper(deckscan::trim(lineNow(b, B(b).begin)));
+    if ((!starts(kw, "*CONTACT_AUTOMATIC_") && !starts(kw, "*CONTACT_ERODING_")) || kw.find("_TIEBREAK") != std::string::npos || kw.find("_TIED") != std::string::npos) return;
+    const auto c = ct_parseContacts(std::vector<std::string>(out_[b].changed ? out_[b].text
+                                                                              : std::vector<std::string>(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end))));
+    const bool known = !c.empty() && c[0].layoutKnown && c[0].cardLine[2] >= 0;
+    const bool soft = known && !c[0].optLines.empty() && intOf(cardcut::cut(lineNow(b, B(b).begin + static_cast<size_t>(c[0].optLines[0])), width(b)).f, 0) == 1;
+    if (soft) return;
+    if (!stiff_ || !known) {
+        led.mark(static_cast<int>(b), Cls::Approx, "접촉 강성이 두 쪽의 평균이 된다 — LS-DYNA 의 기본은 작은 쪽이다" + std::string(stiff_ ? "(재질 " + std::to_string(stiff_) + " 이 유난히 단단해 발산할 수 있다)" : ""));
+        return;
+    }
+    std::vector<std::string>& t = textOf(b);
+    int last = c[0].cardLine[2];                       // 선택 카드는 Card 4 · THRM · ORFR 뒤에 온다
+    for (const auto* v : {&c[0].card4Lines, &c[0].thrmLines, &c[0].orfrLines}) if (!v->empty()) last = std::max(last, v->back());
+    if (c[0].optLines.empty()) t.insert(t.begin() + last + 1, std::string(static_cast<size_t>(width(b)) - 1, ' ') + "1");
+    else {
+        std::string& a = t[static_cast<size_t>(c[0].optLines[0])];
+        a = kw_setField(a, 0, width(b), "1");
+    }
+    out_[b].whole = true;                              // 줄이 늘었을 수 있다
+    led.mark(static_cast<int>(b), Cls::Approx, "SOFT 를 1 로 적어 접촉 강성을 두 쪽의 작은 값으로 했다(LS-DYNA 의 기본) — 재질 " + std::to_string(stiff_) +
+                                                   " 의 E 가 다른 파트보다 터무니없이 커서(단위를 확인한다) 평균이면 닿자마자 발산한다");
+    rewrites_.push_back(kw + " 의 SOFT 를 1 로");
+}
+
 // ── 시간 곡선 ───────────────────────────────────────────────────────────────
 
 void OrWriter::timeCurves(Ledger& led) {
@@ -899,7 +957,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
                                   : ihq == 6 || ihq == 7 ? "IHQ " + std::to_string(ihq) + " 은 Isolid 24 가 된다"
                                                          : "IHQ " + std::to_string(ihq) + " 은 요소 식을 바꾸지 않는다");
     } else if (starts(kw, "*CONTACT_TIED")) {
-        led.mark(bi, Cls::Approx, "묶는 거리는 OpenRadioss 규칙(대각선 5 % 와 두께 0.6 배 가운데 큰 것)으로 정해진다");
+        led.mark(bi, Cls::Approx, "묶는 거리는 OpenRadioss 규칙(대각선 5 % 와 두께 0.6 배 가운데 큰 것)으로 정해지고, 묶인 절점에 질량이 조금 더해진다(잰 휴대폰 낙하 덱에서 움직이는 질량의 4 %)");
     }
 }
 
@@ -1064,6 +1122,7 @@ std::string OrWriter::plan(Ledger& led) {
     if (!matBlock_.empty()) nextMat_ = std::max(0, matBlock_.rbegin()->first);
     ++nextMat_;
     variables(led);
+    stiff_ = stiffMaterial();
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bare(B(b).keyword);
         if (kw != "*INITIAL_STRESS_SHELL" && kw != "*CONSTRAINED_INTERPOLATION") continue;
@@ -1107,6 +1166,7 @@ std::string OrWriter::plan(Ledger& led) {
         prony(b, led);
         if (kw != "*TITLE" && !o.whole) freeBlanks(b);
         renameContact(b);
+        softStiffness(b, led);
         lostFields(b, led);
         sectionNotes(b, led);
         otherNotes(b, led);
