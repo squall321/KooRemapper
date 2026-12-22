@@ -2905,6 +2905,11 @@ failure_strain: 0.05     # CZM 파괴 변형률
 >   그대로 남는다」 — 두 걸음과 같다). 이 전 판은 새 파트의 요소만 떼고 섹션은 `*SECTION_SOLID` ELFORM 1 그대로 두었고(종료 코드 0 — 이어짐
 >   없는 ELFORM 1 요소 · fillet 의 10 절점 사면체 파트는 왕복 검증 종료 코드 1), full 을 두 번 이으면 같은 SECID 의 PERI 를 두 번
 >   지었습니다(종료 코드 0 · 되읽기 strict 종료 코드 1). 솔버로 재지 못했습니다(라이선스 만료). 회귀 `test_chain_new_part_sections.py`(D · 12 항).
+> - **assemble 에서 disconnect 뒤에 이어 도는 op**(2026-12-22 · 사용자 결정) — 나눈 요소의 연결을 읽어야 하는 op(squeeze · refine · load · contact 의 면
+>   고르기 …)은 종료 코드 1 「<op>: 같은 실행의 앞 op(disconnect mefem)이 절점을 나눈 요소 … assemble 을 둘로 나눠 … 돌리십시오」 로 멈추고 파일을 쓰지
+>   않습니다. 앞 산출을 다음 설정의 `base_model` 로 주면 그대로 이어집니다. 어느 op 이 멈추고 어느 op 이 이어 도는지는 §39 의 표를 보십시오.
+> - **`_ORTHO` · `_DOF` 요소의 full 을 파트 여럿(`target_pids: [1, 2]`)으로 돌리면 둘째 파트부터는 앞 파트가 이미 나눈 연결로 셉니다**(2026-12-22) — 이 전
+>   판은 앞 파트가 놓은 원 절점을 아직 쓰는 줄 알아 아무도 쓰지 않는 절점을 남겼습니다(두 파트 덱에서 16 개 · 종료 코드 0 · 두 걸음은 0 개).
 > - **czm 은 셋 이상 파트가 나눠 쓰는 모서리 · 꼭짓점도 제 파트 절점으로 묶습니다**(2026-12-06 · δ7a N11) — 접착 요소의 아랫면 · 윗면 짝을 면의
 >   원 절점 번호로 찾습니다(2차 길과 같다). 이 전 판의 1차 길은 이미 나눈 낮은 PID 쪽 번호로 찾아, 세 파트 이상이 만나는 모서리에서 윗면이
 >   아랫면과 같은 절점을 받았습니다(높은 PID 쪽 파트는 그 모서리에서 안 묶임 · 종료 코드 0 — L 자 세 파트 접착 요소 2 가운데 1 · 여덟 파트
@@ -5002,6 +5007,20 @@ operations:
   모래시계 번호 커서가 같은 실행의 앞 op 이 덧붙인 카드(offset 의 tied 세트 · 접촉, restack 의 셸 계면 세트 …)의 번호 위에서 냅니다. 이 전 판은 덱
   줄 · 인클루드만 세어 offset(셸 · tied)의 `*SET_SEGMENT` 1 · 2 를 뒤 contact · load 가 다시 냈습니다(종료 코드 0 — 같은 번호의 세트 두 벌 ·
   되읽기 strict 종료 코드 1 · 두 걸음은 3 · 4). 회귀 `test_added_card_ids.py`.
+  **disconnect 뒤에 이어 도는 op 도 같은 규칙입니다**(2026-12-22 · 사용자 결정) — disconnect mefem · czm(과 full 가운데 `_ORTHO` · `_DOF` 처럼 제 카드에서
+  절점 줄만 고치는 요소)이 나눈 요소의 새 연결은 덱을 쓸 때 들어가, 뒤 op 은 나누기 앞의 연결을 읽습니다. 그 요소를 읽어야 하는 op 은
+  `[ERROR] <op>: 같은 실행의 앞 op(disconnect mefem)이 절점을 나눈 요소 N 개(PID … · 첫 EID …) 가 대상에 있다(대상과 맞닿아 있다) — <op> 은 나눈
+  연결을 읽지 못한다. assemble 을 둘로 나눠(앞 산출을 다음 base_model 로) 돌리십시오` 로 종료 코드 1 이고 아무것도 쓰지 않습니다.
+  - 대상 파트에 나눈 요소가 있으면 — squeeze · indent · refine · fillet · offset · extract_surface · bend(`mode: deform`) · warpage(`mode: deform`) ·
+    convert 와 elform(그 요소의 차수를 올리거나 내릴 때만) · load · boundary · rbe(있는 세트를 쓰는 `select: set` 은 아님) · contact(면을 읽는 detect ·
+    세그먼트 · facing create).
+  - 대상 파트나, 나누기 앞에 대상과 맞닿아 있던 파트에 있으면 — replace · restack · merge · disconnect(mefem 뒤에는 모든 모드 · czm 뒤에는 czm · mefem).
+  - 어디든 하나라도 있으면 — generate · `*NODE` 를 지우는 strip.
+  막지 않는 op(split · formstrain · iga · update · battery · wrap · matswap · matdb · control · database · 파트 번호만 쓰는 contact create · 응력만 싣는 bend ·
+  warpage · 같은 차수의 elform · czm 뒤의 full …)은 두 걸음과 같은 덱을 냅니다. 이 전 판은 이 잇기에서 종료 코드 0 으로 두 걸음과 다른 덱을
+  냈습니다(mefem → squeeze 는 나눈 절점이 제자리에 남고, mefem → refine 은 나눈 면이 다시 붙고, mefem → load 는 나누기 앞 절점에 하중을 걸었다).
+  덱 아홉 꼴 × 나누기 둘 × 뒤 op 여든 꼴(5372 칸)에서 종료 코드 0 으로 다른 칸이 1388 에서 0 이 됐습니다. 대상에 나눈 요소가 있으면 그 op 이
+  실제로 닿지 않는 자리(경계 반대쪽 면의 offset 등)라도 멈춥니다 — F2-2 와 같은 규칙입니다. 회귀 `test_chain_after_disconnect.py`.
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).

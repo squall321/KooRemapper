@@ -36,6 +36,9 @@ public:
     //   목록이 아니거나 목록을 한 번에 받는 처리면 그 처리 하나 그대로
     static std::vector<AssemblyOperation> perPart(const AssemblyOperation& op);
 
+    // 그 처리가 적은 파트 번호 — 비면(또는 0) 모두거나 파트로 고르지 않는 형이다(load · boundary · rbe · contact 는 항목마다 따로 든다)
+    static std::vector<int> pidsOf(const AssemblyOperation& op);
+
 private:
     std::string errorMessage_;
     std::vector<std::string> lastWarnings_;

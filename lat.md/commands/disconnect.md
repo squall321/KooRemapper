@@ -62,6 +62,9 @@ failure_strain: 0.05     # CZM 파괴 변형률
 | `czm` | 분리 면에 응집 요소 삽입 | `*ELEMENT_SOLID` (cohesive) + `*MAT_COHESIVE_*` |
 | `mefem` | 미세균열 확장 파라미터 설정 | `*MAT_ADD_EROSION` (EPPF 값) |
 
+assemble 에서 disconnect 뒤에 나눈 요소를 읽어야 하는 op 이 이어지면 종료 코드 1 입니다 — assemble 을 둘로 나눠 돌립니다(2026-12-22 ·
+[[commands/assemble]]).
+
 ---
 
 <!-- END MANUAL EXCERPT -->
