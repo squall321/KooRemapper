@@ -85,6 +85,7 @@
 #include "commands/section.h"
 #include "commands/surfview.h"
 #include "commands/surfmesh.h"
+#include "commands/deck_tables.h"
 #include "commands/stackdiagram.h"
 #include "commands/cleanup_nodes.h"
 #include "commands/extract_parts.h"
@@ -3211,6 +3212,21 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runSurfMesh(argv[2], console);
+    }
+
+    // Deck cards as tables (parts, materials, sections, contacts, sets) for the platform's OData feed
+    if (command == "decktables") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper decktables <config.yaml>");
+            console.info("Writes <output>_decktables.json: one row per card for parts, materials,");
+            console.info("sections, contacts and sets, read through the *INCLUDE closure.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  output: deck");
+            return 1;
+        }
+        printBanner(console);
+        return runDeckTables(argv[2], console);
     }
 
     // Layer stack diagram (schematic, with the neutral axis drawn on it)
