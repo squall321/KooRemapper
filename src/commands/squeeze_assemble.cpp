@@ -624,7 +624,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
-    console.success("Config: " + std::to_string(config.operations.size()) + " operation(s)");
+    const size_t itemCount = config.operations.empty() ? 0 : config.operations.back().item;   // 설정에 적은 항목 수(파트마다 편 처리는 한 항목)
+    console.success("Config: " + std::to_string(itemCount) + " operation(s)");
     for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // Resolve base model path relative to config
@@ -718,8 +719,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     for (size_t i = 0; i < config.operations.size(); ++i) {
         const auto& op = config.operations[i];
 
-        console.info("Operation " + std::to_string(i + 1) + "/" +
-                    std::to_string(config.operations.size()) + ":");
+        console.info("Operation " + std::to_string(op.item) + "/" + std::to_string(itemCount) + ":" +
+                     (op.partNote.empty() ? "" : " " + op.partNote));
 
         bool ok = false;
         if (op.type == AssemblyOperation::REPLACE) {
@@ -733,28 +734,12 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::INDENT) {
             ok = assembler.applyIndent(op.indent, matE, matNu);
         } else if (op.type == AssemblyOperation::FORMSTRAIN) {
-            if (!op.formstrain.targetPids.empty()) {
-                for (int pid : op.formstrain.targetPids) {
-                    FormStrainOperation fs = op.formstrain; fs.targetPid = pid; fs.targetPids = {};
-                    ok = assembler.applyFormStrain(fs);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyFormStrain(op.formstrain);
-            }
+            ok = assembler.applyFormStrain(op.formstrain);
         } else if (op.type == AssemblyOperation::TET10_CONVERT) {
             // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션의 「그 섹션을 쓰는 파트가 모두 바뀐다」 를 보려면 대상 전체가 한 번이어야 한다)
             ok = assembler.applyTet10Convert(op.tet10);
         } else if (op.type == AssemblyOperation::REFINE) {
-            if (!op.refine.targetPids.empty()) {
-                for (int pid : op.refine.targetPids) {
-                    RefineOperation r = op.refine; r.targetPid = pid; r.targetPids = {};
-                    ok = assembler.applyRefine(r);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyRefine(op.refine);
-            }
+            ok = assembler.applyRefine(op.refine);
         } else if (op.type == AssemblyOperation::ELFORM) {
             ok = assembler.applyElform(op.elform);   // target_pids 는 한 처리로(convert 와 같은 까닭 · G2)
         } else if (op.type == AssemblyOperation::DISCONNECT) {
@@ -807,15 +792,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::BATTERY) {
             ok = assembler.applyBattery(op.battery, configDir, outputPrefix);
         } else if (op.type == AssemblyOperation::SPLIT) {
-            if (!op.split.targetPids.empty()) {
-                for (int pid : op.split.targetPids) {
-                    SplitOperation s = op.split; s.targetPid = pid; s.targetPids = {};
-                    ok = assembler.applySplit(s);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applySplit(op.split);
-            }
+            ok = assembler.applySplit(op.split);
         } else if (op.type == AssemblyOperation::MERGE) {
             ok = assembler.applyMerge(op.merge);
         } else if (op.type == AssemblyOperation::STRIP) {
@@ -826,7 +803,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
-        if (!ok) return failRun(assembler.getErrorMessage());
+        if (!ok) return failRun((op.partNote.empty() ? "" : op.partNote + " — ") + assembler.getErrorMessage());
         // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
         assembler.noteOpFinished(asm_opLabel(op));
 

@@ -1763,7 +1763,7 @@ layers:
 |----------|------|--------|
 | `model` | 입력 K-파일 | — |
 | `output` | 출력 접두어 | — |
-| `target_pid` | 대상 파트 ID | — |
+| `target_pid` / `target_pids` | 대상 파트 — `N` · `N-M` · `[1, 3]` · 블록 목록. 여럿이면 적은 차례로 파트마다 나눈다 ([§39 「파트 고르기」](#39-assemble--통합-어셈블리)) | — |
 | `direction` | 적층 방향 — `auto`·`x`·`y`·`z`·`+x`·`-x`·`+y`·`-y`·`+z`·`-z` | `auto` |
 | `element_type` | 요소 유형 — **`solid` / `tshell` / `shell` 만** (소문자) | `solid` |
 | `layers` | 레이어 리스트 (thickness + material_card) | — |
@@ -2274,7 +2274,8 @@ operations:
 > 같습니다. **파트 번호로 못 읽는 값은 종료 코드 1** 입니다 — `target_pids: 2, 3`(평문 — 글자 `2, 3`) · `[2, x]` · `2abc` · 빈 목록 `[]`(고른 파트가
 > 없다 — 키를 빼면 모든 파트). 이 전 판은 `catch(...)` 가 그 예외를 먹어 목록이 빈 채 0 — **모든 파트**를 고쳤습니다. **`target_pid` 와
 > `target_pids` 를 함께 주면 종료 코드 1** 입니다(「하나만 적어라」) — 이 전 판은 뒤 키가 앞 키를 말없이 지웠습니다. 단독(bend · formstrain ·
-> refine · elform · convert · warpage)과 `assemble` 항목이 같은 함수입니다. 회귀 `test_target_pid_values.py`.
+> refine · elform · convert · warpage)과 `assemble` 항목이 같은 함수입니다. 회귀 `test_target_pid_values.py`. 2026-12-22 부터 단독 restack · indent ·
+> disconnect · offset · matdb · hfdamp 도 이 함수로 읽습니다(비운 값은 이 여섯에서 종료 코드 1) — op 마다 목록을 어떻게 도는가는 §39 「파트 고르기」.
 
 ### 수식 변수
 
@@ -2342,7 +2343,7 @@ material:
   nu: 0.3
 operations:
   - type: indent
-    target_pid: 1
+    target_pid: 1           # 여러 파트면 target_pids: [1, 3] — 파트마다 차례로(§39 「파트 고르기」)
     plane: xy
     direction: -z
     depth: 2.0              # 양수=압입, 음수=엠보싱 (0 불가)
@@ -2805,7 +2806,7 @@ KooRemapper.exe disconnect <config.yaml>
 ```yaml
 model: base.k
 output: disconnected
-target_pid: 1
+target_pid: 1            # 0 · 생략 = 모든 파트 · 여러 파트면 target_pids: [1, 3] — 파트마다 차례로(§39 「파트 고르기」)
 mode: full               # full | czm | mefem
 cohesive_part_id: 0      # CZM 모드 파트 ID (0=자동)
 failure_strain: 0.05     # CZM 파괴 변형률
@@ -3271,7 +3272,7 @@ operations:
 
 | 파라미터 | 설명 | 기본값 |
 |----------|------|--------|
-| `source_pid` | 소스 파트 ID | — |
+| `source_pid` | 소스 파트 ID — 대신 `target_pid(s)` 로 적으면 여러 파트를 차례로 돌출한다(§39 「파트 고르기」) | — |
 | `offset_direction` | 압출 방향 — 솔리드 원천이면 바깥 법선이 이 방향과 45° 안인 면만 돌출(2026-12-03) | — |
 | `thickness` | 균일 두께 | — |
 | `thickness_formula` | 가변 두께 수식 (x,y,z 변수) | — |
@@ -3440,6 +3441,7 @@ database: materials/material_db.json   # YAML 폴더 기준 (§3.1(a) 와 같음
 mat_type: MAT_ELASTIC     # 구조 카드 유형 — 생략 시 기본값
 thermal: false            # 열 재료 삽입 여부
 damping_preset: smartphone_drop   # 선택. smartphone_drop | smartphone_drop_aggressive | quasi_static | off
+target_pids: [1, 3]       # 선택. 이 파트들의 재질만 바꾼다(target_pid: 1 도 · 생략 = 덱 전체 · §39 「파트 고르기」)
 
 materials:                # 개별 규칙 (선택)
   - match: "steel*"       # 파트 이름 패턴 매칭
@@ -4944,6 +4946,31 @@ operations:
   refine 이 셸 덧카드(`*ELEMENT_SHELL_THICKNESS` 의 BETA · MCID · `_OFFSET` · `_DOF`)를 물려준 자식은 뒤 op 이 덱 줄을 끼우거나 지워도(PIDREF
   이관의 세트 줄 · matdb 의 줄 지우기) 부모의 덧카드를 그대로 받습니다(δ8a M8 — 이 전 판은 밀린 줄에서 읽어 BETA 가 글 없이 사라졌다 · 회귀
   `test_fillet_pidrefs.py` G-11).
+- **파트 고르기 — `target_pid` · `target_pids`(2026-12-22 · 사용자 결정 「모두 파트마다 돌린다」)**: 값 규칙은 [§13](#13-bend--굽힘-변형--초기-응력) 의 주석과
+  같습니다(`N` · `N-M` · `[N, …]` · 블록 목록 · `all`). 여럿을 적었을 때 도는 법은 op 의 일에 따라 셋입니다.
+
+  | 도는 법 | op |
+  |---|---|
+  | **적은 차례로 파트마다 한 번씩** — 뒤 파트는 앞 파트가 바꾼 메시(지운 · 더한 요소 · 새 번호)를 읽는다. 같은 설정의 항목을 파트마다 하나씩 적은 것과 산출이 같다(면을 나눠 쓰는 이웃도) | replace · squeeze · restack · indent · disconnect · offset · extract_surface · refine · split · formstrain · iga |
+  | **고른 파트를 한 번에** — 파트끼리 엮인 일이라 나누면 뜻이 달라진다(한 판의 중면 · 층 · 합칠 층 · 나눠 쓰는 섹션 · 이웃 면) | bend · warpage · wrap · merge · tet10 · hex20 · quad8 · tria6 · elform · fillet · cnrb2solid |
+  | **고른 파트만 바꾼다** — 파트 하나하나가 따로라 한 번에 돈다 | matdb · matswap · hfdamp |
+
+  파트마다 도는 op 은 파트마다 `PID 3(목록 2/2)` 를 앞세운 글 한 묶음을 냅니다. **한 파트라도 멈추면 종료 코드 1 이고 아무것도 쓰지 않습니다.** 같은 번호를 두 번
+  적으면 한 번만 돕니다. 층의 `layers[].pid`(restack) · `output_pid`(extract_surface) · `new_pid`(offset)처럼 새 번호를 못 박은 설정에 파트를 여럿 적으면
+  둘째 파트에서 그 번호가 이미 쓰여 종료 코드 1 입니다(번호를 빼면 저절로 준다). replace 는 파트마다 같은 상세 메시를 넣습니다.
+  이 전 판은 replace · squeeze · restack · disconnect · extract_surface · indent 가 목록의 **마지막 하나만** 고쳤고(종료 코드 0), matdb ·
+  hfdamp 는 이 키를 말없이 버려 파트 하나를 적어도 **덱 전체**를 바꿨습니다(종료 코드 0). offset · matswap · iga(항목 바로 아래)는 제 키(`source_pid` ·
+  `pid(s)` · `targets[]`)만 읽어 이 키를 버렸습니다.
+  - **matdb** — 고른 파트가 쓰는 재질만 바꿉니다. 고르지 않은 파트와 재질을 나눠 쓰면 그 재질은 두고 고른 파트에 새 MID 를 줍니다. 열팽창 · 열 재질 · 감쇠도
+    고른 파트에만 붙습니다.
+  - **hfdamp** — 고른 파트들의 `*SET_PART_LIST` 하나에 감쇠를 겁니다. `mode: selective` 면 그 가운데 dt 조건에 드는 파트입니다(드는 것이 없으면 고른 파트 모두).
+  - **offset** — `source_pid` 대신 `target_pid(s)` 로도 원 파트를 적습니다(둘을 함께 주면 종료 코드 1). **iga** 는 항목 바로 아래의 `target_pid(s)` 를 제 파트를 안
+    적은 `targets[]` 가 받습니다.
+  - 덱에 없는 PID 는 종료 코드 1 입니다. tet10 · hex20 · refine · split · fillet · wrap 은 예전대로 아무것도 바꾸지 않고 종료 코드 0 입니다.
+  - 파트로 고르는 칸이 없는 op(control · database · update · identity · strip · generate · battery, 제 칸 `part` · `slave` · `master` 로 고르는 load · boundary ·
+    rbe · contact)은 이 키를 읽지 않습니다.
+
+  단독 명령 — restack · indent · disconnect · offset · matdb · hfdamp 도 `target_pid(s)` 를 같게 읽습니다. 회귀 `test_pid_selection.py`.
 - **출력 이름**: `output` 끝의 `.k` 는 있어도 없어도 같습니다(`result`·`result.k` → `result.k`, dynain 은 `result.dynain`).
 - **상대 경로**: `base_model`·`output`·`dat_file`·`bundle`·`dynain` 등 YAML 안의 모든 파일 경로는
   **그 YAML 파일이 있는 폴더 기준**입니다 — 폴더가 붙은 `../data/box.k` 도 같고, 작업 폴더로 되돌아가지 않습니다
@@ -6077,6 +6104,7 @@ KooRemapper hfdamp <config.yaml>
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `model` / `output` | (필수) | 입출력 K파일 |
+| `target_pid` / `target_pids` | (생략 = 덱 전체) | 이 파트들의 `*SET_PART_LIST` 에만 건다(§39 「파트 고르기」 · 2026-12-22) |
 | `dt_target` | (필수) | 댐핑 타겟 dt. `FLOW = 1/(2×dt_target)` |
 | `cdamp` | 0.99 | 임계 감쇠비(0 < cdamp ≤ 1), 대역 [FLOW, FHIGH]에 적용 |
 | `fhigh_ratio` | 100.0 | `FHIGH = FLOW × ratio`(권장 10~300) |

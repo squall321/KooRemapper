@@ -68,7 +68,7 @@ layers:
 |----------|------|--------|
 | `model` | 입력 K-파일 | — |
 | `output` | 출력 접두어 | — |
-| `target_pid` | 대상 파트 ID | — |
+| `target_pid` / `target_pids` | 대상 파트 — 여럿이면 적은 차례로 파트마다 나눈다 | — |
 | `direction` | 적층 방향 — `auto`·`x`·`y`·`z`·`+x`·`-x`·`+y`·`-y`·`+z`·`-z` | `auto` |
 | `element_type` | 요소 유형 — **`solid` / `tshell` / `shell` 만** (소문자) | `solid` |
 | `layers` | 레이어 리스트 (thickness + material_card) | — |
