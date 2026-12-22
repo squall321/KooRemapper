@@ -8707,8 +8707,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 빼는 것 — 거절당하는 카드(오류 100210)와 읽고 말없이 버리는 카드(`*CONTROL_CONTACT` · `_SHELL` · `_SOLID` · `_ACCURACY` · `_BULK_VISCOSITY` · `_RIGID` ·
     `_DYNAMIC_RELAXATION` · `*INITIAL_STRAIN_SOLID`). 그 자리에 주석 한 줄이 남는다. 카드는 받지만 읽지 않는 칸은 값과 함께 `why` 에 적는다
     (`rules/openradioss_fields.inc`).
-  - 고쳐 적는 것 — 칸이 어긋난 절점 · 요소 줄(그대로면 starter 가 요소를 rc 0 으로 버린다) · 10 절점 사면체의 N8 ~ N10(starter 는 2-4 · 3-4 · 1-4 로 읽는다 —
-    그대로면 rc 0 으로 단위 사면체의 질량이 30 % 준다. 어느 변인지는 좌표로 정한다) · 2차 셸과 20 절점 육면체는 꼭짓점 요소로 · 절점 카드의 TC/RC 는
+  - 고쳐 적는 것 — 칸이 어긋난 절점 · 요소 줄(그대로면 starter 가 요소를 rc 0 으로 버린다) · 10 절점 사면체의 N8 ~ N10(LS-DYNA 와
+    starter 는 2-4 · 3-4 · 1-4 로 읽는다 — Vol_I 그림 19-31. gmsh 와 이 리포의 convert 가 쓴 덱은 1-4 · 2-4 · 3-4 라, 그대로면 rc 0 으로 단위 사면체의 질량이 30 % 준다.
+    어느 변인지는 좌표로 정하고 덱이 틀렸다고 말한다) · 2차 셸과 20 절점 육면체는 꼭짓점 요소로 · 절점 카드의 TC/RC 는
     `*BOUNDARY_SPC_SET` 으로 · 해석보다 먼저 끝나는 시간 곡선 뒤에 0(OpenRadioss 는 마지막 두 점의 직선을 잇는다) · 강제 운동의 BIRTH 는 그만큼 민 새 곡선으로 ·
     강체 절점이 섞인 SPC · 강제 운동 세트는 둘로 · 거절당하는 접촉 이름은 `AUTOMATIC_` 이름으로 · `*LOAD_SHELL_SET` 은 세그먼트 압력으로 · 블록 끝의 빈 줄과
     빈 쉼표 칸 · 상태식을 쓰지 않는 파트의 EOSID · 솔리드 ELFORM −1 · −2 → 2, 셸 16 → −16(적분 차수를 지킨다. 셸 초기 응력이 면 안 한 점이면 16 그대로).

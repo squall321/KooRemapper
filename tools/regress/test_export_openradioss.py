@@ -162,6 +162,9 @@ def mesh(run):
         rc, o, _ = run(["*NODE"] + t10 + ["*ELEMENT_SOLID", el(1, 1), el(1, 2, 3, 4, 5, 6, 7, *n8)] + PART + ["*SECTION_SOLID", f10(1, 16)] + MAT + END)
         check("10 절점 사면체(덱의 N8 ~ N10 이 변 %s) — starter 가 읽는 차례 2-4 · 3-4 · 1-4 로" % name,
               o.of("*ELEMENT_SOLID")[0] == [el(1, 1), el(1, 2, 3, 4, 5, 6, 7, 9, 10, 8)], o.of("*ELEMENT_SOLID"))
+        right = n8 == (9, 10, 8)
+        check("  LS-DYNA 의 차례(Vol_I 그림 19-31)%s" % ("면 그대로라고 말한다" if right else "가 아니면 덱이 틀렸다고 말한다"),
+              run.cls("*ELEMENT_SOLID") == ("exact" if right else "approx") and ("그림 19-31" in run.why("*ELEMENT_SOLID")) == (not right), run.why("*ELEMENT_SOLID"))
     sh = ["*SECTION_SHELL", f10(2, 2, 0.8333, 3), f10(0.5, 0.5, 0.5, 0.5)]
     plate = ["*PART", "plate", f10(2, 2, 1)] + sh
     rc, o, _ = run(BASE + plate + ["*ELEMENT_SHELL", f10(11, 2, 1, 2, 3, 4)])

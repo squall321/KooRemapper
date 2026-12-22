@@ -321,7 +321,8 @@ const Node* OrWriter::nodeLine(const std::string& l, int iw, std::vector<std::st
     return b;
 }
 
-// 10 절점 사면체 — starter 는 N8 · N9 · N10 을 변 2-4 · 3-4 · 1-4 의 중간절점으로 읽는다(convertelements.cxx:131-145 의 돌림 + s10coor3.F IPERM). 덱이 어느 변에
+// 10 절점 사면체 — LS-DYNA 의 N8 · N9 · N10 은 변 2-4 · 3-4 · 1-4 의 중간절점이고(Vol_I R16 그림 19-31) starter 도 그렇게 읽는다(convertelements.cxx:131-145 의
+// 돌림 + s10coor3.F IPERM). gmsh 와 이 리포의 convert 가 쓴 덱은 1-4 · 2-4 · 3-4 라 그대로면 중간절점이 다른 변에 붙는다(rc 0). 덱이 어느 변에
 // 놓았는지는 좌표로 정한다(이름 규칙에 기대지 않는다). 바꿨으면 참, 이미 맞거나 자리를 가를 수 없으면 거짓
 bool OrWriter::tet10Order(std::vector<std::string>& tok) const {
     const Node* n[10];
@@ -413,7 +414,7 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         }
         if (tets) {
             turned -= tets;
-            led.mark(static_cast<int>(b), Cls::Exact, "10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 을 starter 가 읽는 차례(2-4 · 3-4 · 1-4)로 적었다 — 덱의 차례로는 중간절점이 다른 변에 붙는다");
+            led.mark(static_cast<int>(b), Cls::Approx, "10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 이 LS-DYNA 의 차례(변 2-4 · 3-4 · 1-4 — Vol_I 그림 19-31)가 아니라 좌표대로 바로잡았다 — 덱도 고쳐야 한다. LS-DYNA 도 같은 차례로 읽는다");
             rewrites_.push_back(kw + " 10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 차례를 바꿈");
         }
         if (turned) {
