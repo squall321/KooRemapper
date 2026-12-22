@@ -8,6 +8,7 @@
 #include "assembly/AssemblyConfigReader.h"
 #include "cli/ConsoleOutput.h"
 #include "commands/rebind.h"
+#include "commands/pid_block.h"   // target_pid · target_pids 읽기
 #include "parser/FragmentMap.h"
 #include "parser/IncludeClosure.h"   // 이월 적용 — 산출 · 보고가 인클루드 파일을 덮지 않게(clobberPair)
 #include "parser/OutputGuard.h"
@@ -490,87 +491,40 @@ int runUpdate(const std::string& yamlFile, ConsoleOutput& console) {
     return 0;
 }
 
-// target_pid · target_pids 의 블록 목록 — 값이 빈 키 아래 「- N」 줄(2026-12-03 · 사용자 결정 「모두 읽게」 · elform 카탈로그가 약속한 꼴).
-//   assemble 항목(AssemblyConfigReader)과 같이 항목마다 [N] 으로 같은 값 함수에 넘긴다 — 숫자가 아닌 항목은 한 줄 목록처럼 건너뛴다.
-//   키 열보다 얕거나 ':' 가 있는 줄에서 끝난다. 항목이 하나도 없으면(정말 빈 값) 경고 한 줄 — 예전 경고(「블록 목록은 읽지 않는다」)는 뺐다
-struct PidBlock {
-    int keyCol = -1;      // 열린 키의 열(목록 항목 첫 줄의 키면 대시 다음) — 항목 대시는 이 열 이상
-    int items = 0;
-    std::string key;
-    std::string seenKey;  // 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(2026-12-04 · 리뷰 8)
-    std::string error;    // 못 읽은 값 · 두 키 함께 — 비어 있지 않으면 끝에서 rc 1(리뷰 6 — 예전엔 catch(...) 가 먹어 모든 파트)
-
-    // 블록 항목이면 읽고 true — 블록 밖 줄이면 블록을 닫고(항목이 없었으면 경고) false
-    template <typename Op>
-    bool take(const std::string& ln, const std::string& tr, Op& op, const char* tag, ConsoleOutput& console) {
-        if (keyCol < 0) return false;
-        if (tr[0] == '-' && (tr.size() == 1 || tr[1] == ' ') && StandaloneYamlBase::countIndent(ln) >= keyCol) {
-            const std::string v = StandaloneYamlBase::stripQuotes(
-                StandaloneYamlBase::trim(KooRemapper::yamlStripComment(tr.substr(1))));
-            if (!v.empty() && v.find(':') == std::string::npos) {
-                try {
-                    AssemblyConfigReader::parsePidValue("[" + v + "]", [&](int p) { op.targetPid = p; },
-                                                        [&](int p) { op.targetPids.push_back(p); });
-                } catch (const std::exception& e) {
-                    if (error.empty()) error = key + " 값 — " + e.what() + " — N · N-M · [N, …] · all 만 받는다";
-                }
-                ++items;
-                return true;
-            }
-        }
-        closeBlock(tag, console);
-        return false;
-    }
-    void closeBlock(const char* tag, ConsoleOutput& console) {
-        if (keyCol >= 0 && items == 0)
-            console.warning(std::string("[") + tag + "] " + key + " 값이 비었다 — [1, 3] 처럼 한 줄에 적거나 「- N」 줄로 적어라" +
-                            "(키를 안 준 것으로 본다 — 모든 파트)");
-        keyCol = -1;
-    }
-    // 읽기 끝 — 열린 블록을 닫고, 못 읽은 값이 있었으면 [ERROR] 한 줄과 false(부르는 쪽이 rc 1)
-    bool finish(const char* tag, ConsoleOutput& console) {
-        closeBlock(tag, console);
-        if (error.empty()) return true;
-        console.error(std::string("[") + tag + "] " + error);
-        return false;
-    }
-};
-
-// target_pid · target_pids — assemble 항목과 같은 함수로 읽는다(all · N · N-M · [목록] · 2026-12-03). 예전엔 단독 bend · formstrain ·
-//   refine · elform 이 target_pid 를 std::stoi 하나로 읽고 target_pids 는 버렸다 — 「target_pids: [1, 2]」 가 모든 파트를 고쳤고,
-//   「target_pid: [1, 2]」 도 stoi 가 실패해 0(모든 파트)이 됐다. ★파트 번호로 못 읽는 값은 rc 1(2026-12-04 · 리뷰 6 — assemble 과 같다 ·
-//   예전엔 catch(...) 가 먹어 모든 파트였다) · target_pid 와 target_pids 를 함께 주면 rc 1(리뷰 8 — 예전엔 뒤 키가 앞 키를 지웠다).
-//   값이 빈 줄은 아래 「- N」 줄을 블록 목록으로 읽는다(PidBlock · assemble 도 같다 · 2026-12-03 — 전엔 둘 다 읽지 않았다)
+// 파트 하나만 받는 처리를 파트마다 — assemble 이 펴는 규칙 그대로(AssemblyConfigReader::perPart · 2026-12-22). 못 펴는 목록과 틀린 값은 [ERROR] 한 줄과
+// 빈 목록(부르는 쪽이 rc 1). 값 검사는 한 번 — 편 것끼리는 파트 번호만 다르다
 template <typename Op>
-static bool readTargetPid(const std::string& key, const std::string& val, Op& op, PidBlock& blk, const std::string& ln,
-                          const std::string& tr) {
-    if (key != "target_pid" && key != "target_pids") return false;
-    if (!blk.seenKey.empty() && blk.seenKey != key && blk.error.empty())
-        blk.error = "target_pid 와 target_pids 를 함께 줬다 — 하나만 적어라(여러 파트면 target_pids: [a, b])";
-    if (blk.seenKey.empty()) blk.seenKey = key;
+static std::vector<AssemblyOperation> perPartLikeAssemble(AssemblyOperation::Type type, Op AssemblyOperation::*member, const Op& op,
+                                                          const char* tag, ConsoleOutput& console, const std::string& pidRefsRaw = std::string()) {
+    AssemblyOperation aop;
+    aop.type = type;
+    aop.*member = op;
+    aop.pidRefsRaw = pidRefsRaw;
+    parsePidRefPolicy(pidRefsRaw, aop.pidRefs);
     try {
-        AssemblyConfigReader::parsePidValue(val, [&](int p) { op.targetPid = p; },
-                                            [&](int p) { op.targetPids.push_back(p); });
+        auto ops = AssemblyConfigReader::perPart(aop);
+        AssemblyConfigReader::validateOperation(ops.front(), 0);
+        return ops;
     } catch (const std::exception& e) {
-        if (blk.error.empty()) blk.error = key + " 값 '" + val + "' — " + e.what() + " — N · N-M · [N, …] · all 만 받는다";
+        console.error(std::string("[") + tag + "] " + e.what());
+        return {};
     }
-    if (val.empty()) {
-        blk.keyCol = StandaloneYamlBase::keyIndent(tr, StandaloneYamlBase::countIndent(ln));
-        blk.items = 0;
-        blk.key = key;
-    }
-    return true;
 }
 
-// target_pids 목록이면 PID 마다 한 번씩 적용한다 — assemble(runAssemble)이 formstrain · refine · elform 을 펼치는 꼴 그대로
-template <typename Op, typename Fn>
-static bool applyPerPid(const Op& op, Fn apply) {
-    if (op.targetPids.empty()) return apply(op);
-    for (int pid : op.targetPids) {
-        Op one = op;
-        one.targetPid = pid;
-        one.targetPids.clear();
-        if (!apply(one)) return false;
+// 편 처리를 차례로 건다 — 파트마다 「PID 3(목록 2/2)」 한 줄과 그 파트의 글. 다음 파트 앞에서 noteOpFinished 로 이 파트가 지은 요소에 이름을 달아
+// 뒤 파트가 앞 파트의 산출을 보는 것이 assemble 항목 여럿과 같다. 한 파트라도 멈추면 false(부르는 쪽이 아무것도 쓰지 않고 rc 1)
+template <typename Fn>
+static bool applyPerPart(const std::vector<AssemblyOperation>& ops, const char* tag, ModelAssembler& assembler, ConsoleOutput& console, Fn apply) {
+    for (size_t k = 0; k < ops.size(); ++k) {
+        if (!ops[k].partNote.empty()) console.println(std::string("[") + tag + "] " + ops[k].partNote);
+        if (!apply(ops[k])) {
+            console.error((ops[k].partNote.empty() ? "" : ops[k].partNote + " — ") + assembler.getErrorMessage());
+            return false;
+        }
+        for (const auto& msg : assembler.infoMessages) console.println(msg);
+        if (k + 1 == ops.size()) break;
+        assembler.infoMessages.clear();
+        assembler.noteOpFinished(tag);
     }
     return true;
 }
@@ -615,8 +569,10 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
 
     RestackOperation op;
     // D12 — 맨 위(op) 키와 layers[] 항목 키를 따로 본다
-    auto keyGuard = standaloneKeys("restack", {"target_pid", "direction", "element_type", "element_size", "interface_contact",
+    auto keyGuard = standaloneKeys("restack", {"target_pid", "target_pids", "direction", "element_type", "element_size", "interface_contact",
         "czm_normal", "czm_shear", "drop_height", "pid_start", "pid_refs", "strict_no_write", "layers"});
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
     KooRemapper::YamlKeyGuard layerGuard("restack", {"thickness", "num_elements", "nz", "element_type", "title", "name", "pid",
         "czm_normal", "czm_shear", "material_card"});
     // pid_refs 는 AssemblyOperation 쪽 키라 RestackOperation 에 담을 자리가 없다 — 원문을 들고 있다가
@@ -684,6 +640,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
             closeMatCard();
         }
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "restack", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         if (inLayers && indent <= layersIndent && tr.substr(0,2) != "- " && tr != "-") {
             inLayers = false;
@@ -706,7 +663,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
             y.parseCommonKey(key, val);
             // op 수준 키도 assemble 과 같은 집합 — 예전엔 interface_contact·element_size·czm_* 를 몰라
             // 같은 YAML 이 명령에 따라 다른 덱이 됐다(매뉴얼은 같은 알고리즘이라고 약속한다)
-            if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
+            if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
             else if (key == "direction") op.direction = val;
             else if (key == "element_type") op.elementType = val;
             else if (key == "element_size") { op.elementSize = yamlReal("element_size", val); }
@@ -798,6 +755,7 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     // 남겨 두면 층 카드 뒤 빈 줄이 덱에 그대로 찍혀 같은 YAML 인데 assemble 결과와 달라진다.
     closeMatCard();
     if (!cardError.empty()) { console.error("[restack] " + cardError); return 1; }
+    if (!pidBlock.finish("restack", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1
 
     if (y.modelFile.empty()) { console.error("[restack] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -805,8 +763,8 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[restack] Model: " + modelPath);
-    if (!validateLikeAssemble(AssemblyOperation::RESTACK, &AssemblyOperation::restack, op, "restack", console,
-                              pidRefsRaw)) return 1;
+    const auto ops = perPartLikeAssemble(AssemblyOperation::RESTACK, &AssemblyOperation::restack, op, "restack", console, pidRefsRaw);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
@@ -814,8 +772,8 @@ int runRestack(const std::string& yamlFile, ConsoleOutput& console, bool strictN
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     assembler.setStrictNoWrite(strictNoWrite);
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyRestack(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "restack", assembler, console,
+                      [&](const AssemblyOperation& o) { return assembler.applyRestack(o.restack, y.matE, y.matNu); })) return 1;
     {   // `--strict-no-write` — 못 옮긴 자리가 남으면 아무 파일도 쓰지 않고 목록을 콘솔로(마지막 줄은 [ERROR])
         std::vector<std::string> listing;
         const std::string why = assembler.strictNoWriteRefusal(listing);
@@ -918,13 +876,16 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     int pointsIndent = 0;
     bool inShape = false;
 
-    auto keyGuard = standaloneKeys("indent", {"target_pid", "plane", "direction", "depth", "r1", "r2", "bottom_ratio", "stress", "shell_thickness", "shape", "points"});
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
+    auto keyGuard = standaloneKeys("indent", {"target_pid", "target_pids", "plane", "direction", "depth", "r1", "r2", "bottom_ratio", "stress", "shell_thickness", "shape", "points"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         int indent = y.countIndent(ln);
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "indent", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         if (inPoints && indent <= pointsIndent && tr != "-" && tr.substr(0,2) != "- ") {
             inPoints = false;
@@ -946,7 +907,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "plane") op.plane = val;
         else if (key == "direction") op.direction = val;
         else if (key == "depth") { op.depth = yamlReal("depth", val); }
@@ -960,6 +921,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "points") { inPoints = true; pointsIndent = y.keyIndent(tr, indent); }
     }
     f.close();
+    if (!pidBlock.finish("indent", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1
 
     if (y.modelFile.empty()) { console.error("[indent] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -967,15 +929,16 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[indent] Model: " + modelPath);
-    if (!validateLikeAssemble(AssemblyOperation::INDENT, &AssemblyOperation::indent, op, "indent", console)) return 1;
+    const auto ops = perPartLikeAssemble(AssemblyOperation::INDENT, &AssemblyOperation::indent, op, "indent", console);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyIndent(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "indent", assembler, console,
+                      [&](const AssemblyOperation& o) { return assembler.applyIndent(o.indent, y.matE, y.matNu); })) return 1;
     if (!writeOutputChecked(assembler, outputPrefix, "indent", console)) return 1;
     console.println("[indent] Done -> " + outputPrefix + ".k");
     return 0;
@@ -1027,16 +990,15 @@ int runFormstrain(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[formstrain] Model: " + modelPath);
+    const auto ops = perPartLikeAssemble(AssemblyOperation::FORMSTRAIN, &AssemblyOperation::formstrain, op, "formstrain", console);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!applyPerPid(op, [&](const FormStrainOperation& o) { return assembler.applyFormStrain(o); })) {
-        console.error(assembler.getErrorMessage()); return 1;
-    }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "formstrain", assembler, console, [&](const AssemblyOperation& o) { return assembler.applyFormStrain(o.formstrain); })) return 1;
     if (!writeOutputChecked(assembler, outputPrefix, "formstrain", console)) return 1;
     console.println("[formstrain] Done -> " + outputPrefix + ".k");
     return 0;
@@ -1150,16 +1112,15 @@ int runRefine(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[refine] Model: " + modelPath);
+    const auto ops = perPartLikeAssemble(AssemblyOperation::REFINE, &AssemblyOperation::refine, op, "refine", console);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!applyPerPid(op, [&](const RefineOperation& o) { return assembler.applyRefine(o); })) {
-        console.error(assembler.getErrorMessage()); return 1;
-    }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "refine", assembler, console, [&](const AssemblyOperation& o) { return assembler.applyRefine(o.refine); })) return 1;
     if (!writeOutputChecked(assembler, outputPrefix, "refine", console)) return 1;
     console.println("[refine] Done -> " + outputPrefix + ".k");
     return 0;
@@ -1244,12 +1205,15 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     DisconnectOperation op;
-    auto keyGuard = standaloneKeys("disconnect", {"target_pid", "mode", "cohesive_part_id", "failure_strain"});
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
+    auto keyGuard = standaloneKeys("disconnect", {"target_pid", "target_pids", "mode", "cohesive_part_id", "failure_strain"});
     std::string ln;
     while (std::getline(f, ln)) {
         if (!ln.empty() && ln.back() == '\r') ln.pop_back();
         std::string tr = y.trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, op, "disconnect", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
         size_t cp = tr.find(':');
         if (cp == std::string::npos) continue;
         std::string key = y.keyOf(tr, cp);
@@ -1258,12 +1222,13 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
         if (isConfigWrapLine(ln, key, val)) continue;   // 플랫폼의 `config:` 감싸기 — 안의 키는 아래로 읽는다
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "target_pid") { op.targetPid = yamlInt("target_pid", val); }
+        if      (readTargetPid(key, val, op, pidBlock, ln, tr)) {}
         else if (key == "mode") op.mode = val;
         else if (key == "cohesive_part_id") { op.cohesivePartId = yamlInt("cohesive_part_id", val); }
         else if (key == "failure_strain") { op.failureStrain = yamlReal("failure_strain", val); }
     }
     f.close();
+    if (!pidBlock.finish("disconnect", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1
 
     if (y.modelFile.empty()) { console.error("[disconnect] model not specified"); return 1; }
     std::string modelPath = y.resolvePath(y.modelFile);
@@ -1271,14 +1236,16 @@ int runDisconnect(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[disconnect] Model: " + modelPath);
+    const auto ops = perPartLikeAssemble(AssemblyOperation::DISCONNECT, &AssemblyOperation::disconnect, op, "disconnect", console);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyDisconnect(op)) { console.error(assembler.getErrorMessage()); return 1; }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "disconnect", assembler, console,
+                      [&](const AssemblyOperation& o) { return assembler.applyDisconnect(o.disconnect); })) return 1;
     if (!writeOutputChecked(assembler, outputPrefix, "disconnect", console)) return 1;
     console.println("[disconnect] Done -> " + outputPrefix + ".k");
     return 0;
@@ -1615,7 +1582,12 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         KooRemapper::yamlChompBlock(dst, ' ');
     };
 
-    auto keyGuard = standaloneKeys("offset", {"source_pid", "material_cards", "offset_direction", "thickness", "thickness_formula", "num_layers", "use_local_normals", "element_type", "connection_mode", "czm_part_id", "czm_mid", "prestress_mode", "inner_offset", "outer_offset", "new_pid", "new_secid", "new_mid", "part_title", "shell_thickness", "shell_offset", "material_card", "czm_material_card", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin", "bbox_zmax", "node_id_min", "node_id_max", "element_id_min", "element_id_max"});
+    // 원 파트는 source_pid 하나 또는 target_pid(s)(assemble 과 같은 값 규칙 · 여럿이면 파트마다 · 2026-12-22)
+    PidPick pick;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
+    bool sawSourcePid = false;
+    auto keyGuard = standaloneKeys("offset", {"source_pid", "target_pid", "target_pids", "material_cards", "offset_direction", "thickness", "thickness_formula", "num_layers", "use_local_normals", "element_type", "connection_mode", "czm_part_id", "czm_mid", "prestress_mode", "inner_offset", "outer_offset", "new_pid", "new_secid", "new_mid", "part_title", "shell_thickness", "shell_offset", "material_card", "czm_material_card", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin", "bbox_zmax", "node_id_min", "node_id_max", "element_id_min", "element_id_max"});
     for (li = 0; li < lines.size(); ++li) {
         if (!cardError.empty()) { console.error("[offset] " + cardError); return 1; }
         const std::string& ln = lines[li];
@@ -1644,6 +1616,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         }
 
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, pick, "offset", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         if (inMatCardsList) {
             // 예전엔 '- |   # 메모' 항목을 못 알아봐 목록이 끊기고 층 재질이 빠졌다.
@@ -1675,7 +1648,8 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
 
         y.parseCommonKey(key, val);
         if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
-        if      (key == "source_pid") { op.sourcePid = yamlInt("source_pid", val); }
+        if      (key == "source_pid") { op.sourcePid = yamlInt("source_pid", val); sawSourcePid = true; }
+        else if (readTargetPid(key, val, pick, pidBlock, ln, tr)) {}
         else if (key == "material_cards" && val.empty()) { inMatCardsList = true; sawMatCardsKey = true; matCardsKeyIndent = y.keyIndent(tr, indent); }
         else if (key == "offset_direction") op.offsetDirection = val;
         else if (key == "thickness") { op.thickness = yamlReal("thickness", val); }
@@ -1714,6 +1688,10 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
     // 파일 끝에서 끝난 블록도 chomping 을 적용한다(clip — 끝 빈 줄을 버린다)
     closeOffsetCard();
     if (!cardError.empty()) { console.error("[offset] " + cardError); return 1; }
+    if (sawSourcePid && !pidBlock.seenKey.empty() && pidBlock.error.empty())
+        pidBlock.error = "source_pid 와 " + pidBlock.seenKey + " 를 함께 줬다 — 하나만 적어라(여러 파트면 target_pids: [a, b])";
+    if (!pidBlock.finish("offset", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 — rc 1
+    if (!sawSourcePid) { op.sourcePid = pick.targetPid; op.sourcePids = pick.targetPids; }
 
     if (y.modelFile.empty()) { console.error("[offset] model not specified"); return 1; }
     // 카드 없이 돌면 층 PART 가 덱에 없는 MID 를 가리켜 LS-DYNA 가 죽는다 — 파싱이 실패하면 오류로 알린다
@@ -1727,15 +1705,16 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = y.getOutputPrefix();
 
     console.println("[offset] Model: " + modelPath);
-    if (!validateLikeAssemble(AssemblyOperation::OFFSET, &AssemblyOperation::offset, op, "offset", console)) return 1;
+    const auto ops = perPartLikeAssemble(AssemblyOperation::OFFSET, &AssemblyOperation::offset, op, "offset", console);
+    if (ops.empty()) return 1;
     ModelAssembler assembler;
     assembler.setFlattenIncludes(y.flattenIncludes);   // `flatten_includes` — 로드 전에
     assembler.setDynainEmbed(y.dynainEmbed);       // `dynain_embed` — 초기응력을 덱 안에(assemble 과 같다 · 2026-12-03 모든 단독 op)
     if (!y.flattenBad.empty()) console.warning("flatten_includes 값 「" + y.flattenBad + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)");
     if (!y.dynainBad.empty()) { console.error("dynain_embed 값 「" + y.dynainBad + "」 을 참·거짓으로 읽지 못했다 — true 또는 false 로 주라(assemble 과 같다)"); return 1; }
     if (!assembler.loadBaseModel(modelPath)) { console.error(assembler.getErrorMessage()); return 1; }
-    if (!assembler.applyOffset(op, y.matE, y.matNu)) { console.error(assembler.getErrorMessage()); return 1; }
-    for (const auto& msg : assembler.infoMessages) console.println(msg);
+    if (!applyPerPart(ops, "offset", assembler, console,
+                      [&](const AssemblyOperation& o) { return assembler.applyOffset(o.offset, y.matE, y.matNu); })) return 1;
     if (!writeOutputChecked(assembler, outputPrefix, "offset", console)) return 1;
     console.println("[offset] Done -> " + outputPrefix + ".k");
     return 0;

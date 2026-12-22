@@ -233,6 +233,11 @@ public:
     // 그 파트 번호를 이 실행의 모델이 이미 쓰는가 — `*PART` 카드(주 덱 · 인클루드 · 덧붙인 덱 · 넣을 블록) · 리더의 파트 · 요소의 PID ·
     // 앞 battery 덱. 커서 창은 넣지 않는다(쓰인 번호만 — extract_surface 의 output_pid 거절 · 2026-11-22)
     bool partIdInUse(int pid) const;
+    // 줄들의 *PART(옵션 꼴까지) 카드가 정의하는 PID — 덱 차례. 파트를 정의하지 않는 꼴(*PART_MOVE · _SENSOR …)은 뺀다(단독 hfdamp 도 쓴다 · 2026-12-22)
+    static std::vector<int> partCardPids(const std::vector<std::string>& lines);
+    // 고른 파트가 다 있나 — *PART 카드로 본다(주 덱 · 앞 op 이 덧붙인 블록 · 인클루드 · battery 덱). 없으면 「PID N not found in model」. mainOnly 면
+    // 카드가 인클루드에만 있는 파트도 멈춘다(*PART 카드를 고치는 matdb). 거짓이면 errorMessage_ 를 채웠다(2026-12-22)
+    bool selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly);
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
@@ -626,6 +631,9 @@ private:
     // 이 문구는 R16 매뉴얼 세 권 어디에도 없어 매뉴얼 근거로는 쓸 수 없다). 남겨 두면 안 된다.
     // subst 에 있는 노드는 지우지 않고 그 자리에서 새 층 노드로 바꾼다 — 옮길 수 있는데도
     // 줄을 지우면 하중·초기속도가 조용히 사라진다(모델이 달라진다).
+    // ★보간 구속(ITYP 1)의 독립 절점 세트에서 빠질 절점(같은 자리의 새 절점으로 옮기지 못하는 것)이 있으면 errorMessage_ 에 카드 · 세트 · 절점 목록을 적고
+    //   거짓을 준다 — 「세트로 적은 경우도 절점을 빼지 않고 파일을 쓰지 않는다」(사용자 결정 12-22 · 예전엔 세트에서 말없이 빼고 rc 0)
+    bool interpolationSetsKept(const std::string& opName, const std::set<int>& deadNodes, const std::map<int, int>& subst);
     void cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                              const std::map<int, int>& subst,
                              std::set<size_t>& handled,

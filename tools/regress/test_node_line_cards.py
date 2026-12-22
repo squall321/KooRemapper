@@ -673,6 +673,73 @@ def variants(n, m, x):
             ("*ELEMENT_SEATBELT", [e(9001, 77, m, n, x)], True)]
 
 
+# 정본 표에 이름이 없지만 절점 칸이 있는 카드(표 ⑤ — `noderefs::findLoose` 의 `outsideCard`) — (키워드, 절점이 n 인 줄, 절점은 m 이고 다른 정수 칸이 x 인 줄)
+def outside(n, m, x):
+    f = lambda *v: "".join("%10s" % c for c in v)
+    e = lambda *v: "".join("%8s" % c for c in v)
+    inertia, tensor = f("0.0", "0.0", "0.0", "1.0"), [f("1.0", "0.0", "0.0", "1.0", "0.0", "1.0"), f("0.0")]
+    long_in = f("0.0", "0.0", "0.0", "1.0", 1)
+    return [
+        # 안전띠의 별개 카드 다섯 — 예전엔 줄의 정수를 다 봤다
+        ("*ELEMENT_SEATBELT_ACCELEROMETER", [f(5001, m, n, m, 0)], [f(x, m, m, m, x)]),
+        ("*ELEMENT_SEATBELT_RETRACTOR", [f(5001, n, 5002, 5003), f("0.0", "0.0", 5004)], [f(x, m, x, x, x), f("0.0", x, x, x)]),
+        ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", n)], [f(x, x, x, "0.1", m, "0.0", "0.0", m), f(5, x, 12, "0.0", x, x)]),
+        ("*ELEMENT_SEATBELT_SLIPRING", [f(5001, 5002, 5003, "0.1", m), f("0.0", 0, 12), f(5004, 5002, 5003, "0.1", m, "0.0", "0.0", n)], [f(x, x, x, "0.1", m)]),
+        ("*ELEMENT_SEATBELT_SENSOR", [f(5001, 1, 0), f(n, 1, "0.1", "0.0")], [f(x, 1, x), f(m, x, "0.1", "0.0"), f(x, 2, 0), f(x, "0.1", "0.0")]),
+        ("*ELEMENT_SEATBELT_SENSOR", [f(5001, 3, 0), f("1.0"), f(5002, 4, 0), f(m, n, "9.0", "0.1")], [f(x, 3, 0), f(x)]),
+        ("*ELEMENT_SEATBELT_PRETENSIONER", None, [f(x, 1, x, x, x, x), f(x, "0.0", x, "1.0")]),
+        # 구속 · 정의
+        ("*DEFINE_VECTOR_NODES", [f(5001, m, n)], [f(x, m, m)]),
+        ("*DEFINE_VECTOR_NODES_TITLE", ["v1", f(5001, m, m), "v2", f(5002, n, m)], [f(x), f(x, m, m), f("v", x, x), f(x, m, m)]),
+        ("*DEFINE_SD_ORIENTATION", [f(5001, 2, "0.0", "0.0", "0.0", m, n)], [f(x, 0, "1.0", "0.0", "0.0", x, x)]),
+        ("*DEFINE_COORDINATE_VECTOR", [f(5001, "1.0", "0.0", "0.0", "0.0", "1.0", "0.0", n)], [f(x, "1.0", "0.0", "0.0", "0.0", "1.0", "0.0", m)]),
+        ("*DEFINE_COORDINATE_NODES_TITLE", ["a", f(5001, m, m, m), "b", f(5002, m, m, n)], ["a", f(x, m, m, m), "b", f(x, m, m, m)]),
+        ("*DEFINE_TRANSFORMATION", [f(5001), f("TRANSL2ND", m, n, "1.0")], [f(x), f("ROTATE", x, x, "10.0"), f("TRANSL", x, 0, 0)]),
+        ("*CONSTRAINED_RIVET", [f(m, n, "0.0")], [f(m, m, x)]),
+        ("*CONSTRAINED_RIVET_ID", [f(5001), f(n, m)], [f(x), f(m, m)]),
+        ("*CONSTRAINED_SHELL_TO_SOLID", [f(n, 5001)], [f(m, x)]),
+        ("*CONSTRAINED_NODE_INTERPOLATION", [f(m, 6), f(m, "1.0", m, "1.0", m, "1.0", m, "1.0"), f(m, "1.0", n, "1.0")], [f(m, 1), f(m, x)]),
+        ("*CONSTRAINED_MULTIPLE_GLOBAL", [f(5001), f(1), f(m, 1, "1.0"), f(2), f(m, 1, "1.0"), f(n, 1, "-1.0")], [f(x), f(1), f(m, 1, x)]),
+        ("*CONSTRAINED_GENERALIZED_WELD_CROSS_FILLET", [f(5001, 0, 0, 0, 2), f("1.0"), f(m, m, 0), f(m, n, 0)], [f(x, x, 0, 0, 1), f(x), f(m, m, x)]),
+        ("*CONSTRAINED_GENERALIZED_WELD_COMBINED_ID", [f(5009), f(5001, 0, 0, 0, 2), f("1.0"), f(m, m), f("1.0"), f(n, m)], [f(x), f(x, x, 0, 0, 1), f(x), f(m, m)]),
+        ("*CONSTRAINED_GENERALIZED_WELD_BUTT", None, [f(x, x, 0, 0), f(x)]),
+        ("*CONSTRAINED_SPLINE", [f(5001, "0.1"), f(m, 0), f(n, 0)], [f(x, "0.1"), f(m, x)]),
+        # 요소
+        ("*ELEMENT_PLOTEL", [e(5001, m, n)], [e(x, m, m)]),
+        ("*ELEMENT_PLOTEL", [e(5001, n, 12345678)], [e(x, m, 12345678)]),
+        ("*ELEMENT_INERTIA", [e(5001, n, 0), f("1.0")], [e(x, m, x), f(x)]),
+        ("*ELEMENT_DISCRETE_SPHERE", [f(m, 5001, "1.0", "1.0", "1.0", 1, m), f("0.0"), f(n, 5001)], [f(m, x, x, "1.0", "1.0", 1, m), f(x)]),
+        # 세그먼트 하중 · 열 경계 · 절점 하중의 따라가는 힘
+        ("*BOUNDARY_CONVECTION_SEGMENT", [f(m, m, n, m), f(5001, "1.0", 5001, "1.0")], [f(m, m, m, m), f(x, "1.0", x, "1.0")]),
+        ("*BOUNDARY_RADIATION_SEGMENT", [f(m, m, m, n, 1), f(5001, "1.0")], [f(m, m, m, m, x), f(x, "1.0")]),
+        ("*BOUNDARY_FLUX_SEGMENT", [f(m, m, m, m), f(5001, "1.0", "1.0", "1.0", "1.0", 0, 2), f("0.0", "0.0"), f(n, m, m, m), f(5001)],
+         [f(m, m, m, m), f(x, "1.0", "1.0", "1.0", "1.0", 0, 1), f(x)]),
+        ("*LOAD_SEGMENT", [f(5001, "1.0", "0.0", m, m, m, n)], [f(x, "1.0", x, m, m, m, m), f(x, "1.0", "0.0", m, m, m, m)]),
+        ("*LOAD_SEGMENT", [f(5001, "1.0", "0.0", m, m, m, m, m), f(m, n)], [f(x, "1.0", "0.0", m, m, m, m, m), f(m, m, m)]),
+        ("*LOAD_SEGMENT_ID", [f(5009, "seg"), f(5001, "1.0", "0.0", n, m, m, m)], [f(x, "seg", "", x), f(x, "1.0", "0.0", m, m, m, m)]),
+        ("*LOAD_SEGMENT_NONUNIFORM", [f(5001, "1.0"), f(m, m, m, n), f("1.0")], [f(x, "1.0", "0.0", "0.0", x), f(m, m, m, m), f(x)]),
+        ("*LOAD_NODE_POINT", [f(m, 4, 5001, "1.0", 0, m, n, m)], [f(m, 3, x, "1.0", x, x, x, x)]),
+        ("*LOAD_RIGID_BODY", [f(5001, 8, 5001, "1.0", 0, n, m, m)], [f(1, 3, x, "1.0", x, x, x, x)]),
+        ("*LOAD_NODE_SET", [f(5001, -4, 5001, "1.0", 0, m, m, n)], [f(x, 1, x, "1.0", x)]),
+        # 센서 · 강체 벽 · 강체의 기준 절점
+        ("*SENSOR_DEFINE_NODE", [f(5001, n, m, 0)], [f(x, m, 0, x)]),
+        ("*TERMINATION_NODE", [f(n, 1, "1.0")], [f(m, 1, x)]),
+        ("*INTERFACE_SPRINGBACK_LSDYNA", [f(5001, 0), f("OPTCARD", 0), f(m, "0.0"), f(n, "7.0")], [f(x, x), f("OPTCARD", x, x), f(m, "0.0", "0.0")]),
+        ("*INTERFACE_SPRINGBACK_EXCLUDE", None, ["BOUNDARY_SPC_NODE", f(x)]),
+        ("*INITIAL_DETONATION", [f(1, "0.0", "0.0", "0.0", "0.0", 0), f(-1), f("1.0", "1.0", "0.0", "0.0", "0.0", n)],
+         [f(x, "0.0", "0.0", "0.0", "0.0", x), f(-1), f("1.0", x, "0.0", "0.0", "0.0", m)]),
+        ("*INITIAL_DETONATION_GEOMETRY", None, [f(-1, 0), f(1, x, x, x, x, x)]),
+        ("*RIGIDWALL_PLANAR_ORTHO", [f(5001, 0), f("0.0"), f("0.1"), f(m, n)], [f(x, x), f("0.0"), f("0.1"), f(m, m, "1.0")]),
+        ("*RIGIDWALL_PLANAR_FORCES", [f(5001, 0), f("0.0"), f(0, 0, m, m, n, m)], [f(x, x), f(x), f(x, x, m, m, m, m)]),
+        ("*RIGIDWALL_PLANAR", None, [f(x, x, x), f(x, x, x)]),
+        ("*CONSTRAINED_NODAL_RIGID_BODY_SPC", [f(5001, 0, 5002, m), f(2, 0, 0, n)], [f(x, x, 5002, m), f(1, x, x, x)]),
+        ("*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", [f(5001, 0, 5002, m), inertia + f(0, n)] + tensor, [f(x, x, 5002, m), inertia + f(0, m, x), f(x), f(x)]),
+        ("*CONSTRAINED_NODAL_RIGID_BODY_TITLE_INERTIA", ["", f(5001, 0, 5002, m), long_in] + tensor + [f(1), "b", f(5003, 0, 5002, n), inertia] + tensor,
+         ["a", f(x, x, 5002, m), long_in] + tensor + [f(x)]),
+        ("*PART_INERTIA", ["pa", f(5001, 1, 1), inertia + f(0, n)] + tensor, ["pa", f(5001, 1, 1), inertia + f(0, m, x), f(x), f(x)]),
+        ("*PART_INERTIA", ["pa", f(5001, 1, 1), long_in] + tensor + [f("1.0"), "pb", f(5002, 1, 1), inertia + f(0, n)] + tensor, ["pa", f(5001, 1, 1), long_in] + tensor + [f(x)])]
+
+
 def part_i(b, d):
     print("[I 12-22 검토가 찾은 자리]")
     open(os.path.join(d, "box.yaml"), "w").write(RL.BOX)
@@ -716,15 +783,42 @@ def part_i(b, d):
         for add, kw in ((["*INITIAL_TEMPERATURE_NODE", "      &nid      25.0"], "*INITIAL_TEMPERATURE_NODE"),
                         (["*CONSTRAINED_JOINT_SPHERICAL", "%10d      &nid" % live], "*CONSTRAINED_JOINT_SPHERICAL"),
                         (["*ELEMENT_BEAM", "%8d%8d%8d    &nid%8d" % (9001, 77, live, 0)], "*ELEMENT_BEAM"),
-                        (["*LOAD_SEGMENT", "%10d%10s%10s" % (5000, "1.0", "0.0") + "%10d" % dead * 4], "*LOAD_SEGMENT"),
-                        (["*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d%10d%10d" % (live, 4, 5000, "1.0", 0, live, dead, live)], "*LOAD_NODE_POINT")):
+                        (["*LOAD_SEGMENT", "%10d%10s%10s%10d%10d%10s" % (5000, "1.0", "0.0", live, live, "&nid")], "*LOAD_SEGMENT"),
+                        (["*AIRBAG_INTERACTION", "%10d%10d%10s%10s%10d" % (5000, 5001, "1.0", "1.0", dead)], "*AIRBAG_INTERACTION"),
+                        (["*DATABASE_TRACER_ALE", "%10s%10d%10d" % ("0.0", 0, dead)], "*DATABASE_TRACER_ALE")):
             rc, out = go(case, add)
             if not (rc == 0 and out.count("[WARN] %s: 절점 칸을 읽지 못한 줄 1(%s)" % (name.split()[-1], kw)) == 1):
                 bad.append((kw, rc, out[-300:]))
         check("I-4 ★%s — 매개변수 칸 · 읽지 않는 카드는 rc 0 이되 「절점 칸을 읽지 못한 줄 1(카드)」 한 줄" % name, not bad, bad[:3])
-        rc, out = go(case, ["*LOAD_SEGMENT", "%10d%10s%10s" % (5000, "1.0", "0.0") + "%10d" % live * 4,
-                            "*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d" % (live, 3, 5000, "1.0", 0, dead)])
+        far = 198 if name == "restack" else live   # restack 은 1 이 비운 PID 이기도 해, 읽지 않는 카드의 1 을 PID 쪽에서 말한다
+        rc, out = go(case, ["*AIRBAG_INTERACTION", "%10d%10d%10s%10s%10d" % (5000, 5001, "1.0", "1.0", far),
+                            "*LOAD_SEGMENT", "%10s%10s%10s" % ("&lc", "1.0", "0.0") + "%10d" % far * 4])
         check("I-5 %s — 읽지 않는 카드라도 지운 절점과 무관하면 말하지 않는다" % name, rc == 0 and "읽지 못한 줄" not in out, out[-300:])
+
+    # 표 ⑤ — 절점 칸은 rc 1 로 막고 다른 칸은 보지 않는다(12-22 둘째 검토 — 안전띠 다섯은 ID · 표지 칸이 헛 rc 1 이었고 나머지는 말이 없었다)
+    for case in cases + [rs]:
+        name, dead, live = case[0], case[4], 198 if case[0] == "restack" else case[5]
+        assembler = "merge" in name or name == "restack"
+        base = delete_run(b, d, case[1], case[2], open(case[3]).read(), [])[1].count("읽지 못한 줄")
+        bad, over = [], []
+        for k, (kw, hit, _m) in enumerate(outside(dead, live, 5000)):
+            if hit is not None:
+                rc, out = go(case, [kw] + hit)
+                if name == "merge" and kw.startswith("*ELEMENT_"):   # 남는 요소 카드가 쓰는 절점은 지우지 않는다
+                    ok = rc == 0 and dead in node_ids(open(o).read().splitlines())
+                else:
+                    ok = rc == 1 and said(out, kw, dead) and os.path.exists(o) == assembler
+                if not ok:
+                    bad.append((k, kw, rc, out[-300:]))
+            rc, out = go(case, [kw] + outside(live, live, dead)[k][2])
+            if rc != 0 or not os.path.exists(o) or out.count("읽지 못한 줄") != base:
+                over.append((k, kw, rc, out[-300:]))
+        check("I-30 ★%s — 표 ⑤ 의 카드가 지운 절점 %d 을 가리키면 rc 1 과 그 카드" % (name, dead), not bad, bad[:3])
+        check("I-31 ★%s — 그 번호가 절점이 아닌 칸(ID · 표지 · 곡선 · 세트)에 있으면 rc 0 이고 말이 없다" % name, not over, over[:3])
+        # 하중 점의 NID 와 M2 가 다 지운 절점 — 두 표가 한 줄을 나눠 읽는다
+        rc, out = go(case, ["*LOAD_NODE_POINT", "%10d%10d%10d%10s%10d%10d%10d%10d" % (dead, 4, 5001, "1.0", 0, live, dead, live)])
+        got = {x or y for x, y in re.findall(r"가리키는 카드 (\d+)줄|못 옮긴 것 (\d+) 건", out)}
+        check("I-34 ★%s — 한 줄의 두 절점 칸이 다 지운 절점이어도 그 줄은 한 번만 센다" % name, rc == 1 and got == {"1"}, (rc, got, out[-400:]))
 
     # LONG=Y — 칸 20(replace · restack · assemble merge 는 이 덱을 받지 않는다)
     f = lambda *v: "".join("%20s" % c for c in v)
@@ -826,6 +920,23 @@ def part_i(b, d):
     got = block(o, K) if os.path.exists(o) else []
     n = int(got[1][:10]) if len(got) == 3 else 0
     check("I-19 ★restack 은 조인트의 절점 칸만 새 층 노드로 옮긴다(JID · 모터의 곡선 번호 67 은 그대로)", rc == 0 and n not in (0, 67) and got == motor(n), (rc, got, out[-300:]))
+
+    # 표 ⑤ 의 카드도 같은 자리의 새 절점으로 번호만 옮긴다(ID 칸의 67 은 그대로)
+    row = lambda n: [r(67, n, 1)]
+    rc, out = go(two, ["*DEFINE_VECTOR_NODES"] + row(67))
+    got = block(o, "*DEFINE_VECTOR_NODES") if os.path.exists(o) else []
+    n = int(got[0][10:20]) if len(got) == 1 else 0
+    check("I-32 ★restack 둘로 — *DEFINE_VECTOR_NODES 의 절점 칸만 새 층 노드로 옮긴다", rc == 0 and n not in (0, 67) and got == row(n), (rc, got, out[-300:]))
+
+    # 세트의 제목 줄이 비어 있어도 제목이다 — 예전엔 SID 줄을 제목으로 버리고 절점 줄을 SID 로 읽어 CNRB 를 건너뛰었다
+    bs = open(cases[1][3]).read()
+    bs = re.sub(r"(?m)^(\*SET_NODE_LIST)_TITLE\n.*\n", r"\1_TITLE\nBolt\n", bs)
+    res = []
+    for title in ("Bolt", ""):
+        rc, out = go(cases[1], [], bs.replace("_TITLE\nBolt\n", "_TITLE\n%s\n" % title))
+        res.append((rc, open(o).read().replace("_TITLE\n%s\n" % title, "_TITLE\nT\n") if os.path.exists(o) else out[-300:]))
+    check("I-33 ★cnrb2solid — 세트 제목이 비어도 제목이 있는 덱과 같은 산출(rc 0)", "_TITLE\nBolt\n" in bs and res[0][0] == 0 and res[0] == res[1],
+          (res[0][0], res[1][0], res[1][1][-300:]))
 
 
 def main():

@@ -536,7 +536,8 @@ bool runOp(ModelAssembler& a, const std::string& yaml, const std::string& config
         why = std::string("op 를 assemble 처리로 읽지 못했다 — ") + ex.what();
         return false;
     }
-    if (cfg.operations.size() != 1) { why = "op 가 처리 하나가 아니다"; return false; }
+    // squeeze · indent 에 파트를 여럿 적으면 리더가 파트마다 편다(perPart · 2026-12-22) — 항목은 하나다
+    if (cfg.operations.empty() || cfg.operations.back().item != 1) { why = "op 가 처리 하나가 아니다"; return false; }
     const auto& op = cfg.operations[0];
     switch (op.type) {   // 꼴을 먼저 — 받지 않는 꼴이면 그 까닭이 첫째다
         case AssemblyOperation::WARPAGE:
@@ -570,8 +571,15 @@ bool runOp(ModelAssembler& a, const std::string& yaml, const std::string& config
             ok = a.applyWarpage(op.warpage, cfg.E, cfg.nu, configDir);
             break;
         case AssemblyOperation::BEND: ok = a.applyBend(op.bend, cfg.E, cfg.nu, configDir); break;
-        case AssemblyOperation::SQUEEZE: ok = a.applySqueeze(op.squeeze, cfg.E, cfg.nu); break;
-        case AssemblyOperation::INDENT: ok = a.applyIndent(op.indent, cfg.E, cfg.nu); break;
+        case AssemblyOperation::SQUEEZE:
+        case AssemblyOperation::INDENT:
+            for (const auto& o : cfg.operations) {   // assemble 의 처리 루프와 같다 — 파트마다 이름을 단다
+                const bool sq = o.type == AssemblyOperation::SQUEEZE;
+                ok = sq ? a.applySqueeze(o.squeeze, cfg.E, cfg.nu) : a.applyIndent(o.indent, cfg.E, cfg.nu);
+                if (!ok) break;
+                if (cfg.operations.size() > 1) a.noteOpFinished(sq ? "squeeze" : "indent");
+            }
+            break;
         case AssemblyOperation::WRAP: ok = a.applyWrap(op.wrap, cfg.E, cfg.nu); break;
         default: why = "op 꼴(내부)"; return false;
     }

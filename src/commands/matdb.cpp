@@ -4,6 +4,7 @@
 #include "assembly/ModelAssembler.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
+#include "commands/pid_block.h"   // target_pid · target_pids 읽기
 
 #include <string>
 #include <fstream>
@@ -59,7 +60,10 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
     bool inMaterialItem = false;
     int materialItemIndent = 0;
     // D12(2026-12-03) — 맨 위 키와 materials[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
-    KooRemapper::YamlKeyGuard topG("matdb", {"model", "flatten_includes", "output", "database", "mat_type", "thermal",
+    PidPick pick;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
+    KooRemapper::YamlKeyGuard topG("matdb", {"model", "flatten_includes", "output", "target_pid", "target_pids", "database", "mat_type", "thermal",
         "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz", "damping_freq_hz",
         "damping_preset", "materials"});
     KooRemapper::YamlKeyGuard ruleG("matdb", {"match", "match_part", "mid", "mat_type", "thermal"});
@@ -70,6 +74,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
         int indent = countIndent(ln);
         std::string tr = trim(ln);
         if (tr.empty() || tr[0]=='#') continue;
+        if (pidBlock.take(ln, tr, pick, "matdb", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         if (inMaterialsList && indent <= materialsIndent && tr.substr(0,2) != "- ") {
             inMaterialsList = false;
@@ -85,6 +90,7 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
             if      (key == "model")    modelFile = val;
             else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
             else if (key == "output")   outputFile = val;
+            else if (readTargetPid(key, val, pick, pidBlock, ln, tr)) {}
             else if (key == "database") op.databasePath = val;
             else if (key == "mat_type") op.globalMatType = val;
             else if (key == "thermal")  op.globalThermal = (val == "true" || val == "yes" || val == "1");
@@ -142,6 +148,8 @@ int runMatdb(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     f.close();
+    if (!pidBlock.finish("matdb", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 · 빈 값 — rc 1
+    op.targetPids = pick.list();
 
     if (modelFile.empty()) { console.error("[matdb] 'model' not specified"); return 1; }
     if (outputFile.empty()) { console.error("[matdb] 'output' not specified"); return 1; }
