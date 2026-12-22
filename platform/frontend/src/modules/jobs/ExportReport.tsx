@@ -47,19 +47,20 @@ export function ExportReportView({ job }: { job: Job }) {
             <table className="w-full text-xs" aria-label="내보내기 보고 표">
               <thead className="text-muted">
                 <tr className="text-left">
-                  <th className="px-2 py-1">키워드</th>
+                  <th className="px-2 py-1">키워드 · 까닭</th>
                   {CLASSES.map(([k, l]) => <th key={k} className="px-2 py-1 text-right whitespace-nowrap">{l}</th>)}
-                  <th className="px-2 py-1">까닭</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((k) => (
                   <tr key={k.keyword} className="border-t border-border align-top">
-                    <td className="px-2 py-1 mono">{k.keyword}</td>
+                    <td className="px-2 py-1">
+                      <div className="mono break-all">{k.keyword}</div>
+                      {k.why.length > 0 && <div className="text-muted">{k.why.join(' · ')}</div>}
+                    </td>
                     {CLASSES.map(([c, , tone]) => (
                       <td key={c} className={`px-2 py-1 text-right tabular-nums ${k[c] ? tone : 'text-muted/50'}`}>{k[c]}</td>
                     ))}
-                    <td className="px-2 py-1">{k.why.join(' · ')}</td>
                   </tr>
                 ))}
               </tbody>

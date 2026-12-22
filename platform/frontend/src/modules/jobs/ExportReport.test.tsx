@@ -38,7 +38,7 @@ describe('내보내기 보고', () => {
     fireEvent.click(screen.getByRole('button', { name: '내보내기 보고 보기' }))
     const rows = within(await screen.findByRole('table', { name: '내보내기 보고 표' })).getAllByRole('row').slice(1).map((r) => r.textContent)
     expect(rows.map((r) => r!.match(/\*[A-Z_]+/)![0])).toEqual(['*MAT_ELASTIC', '*PART', '*END', '*NODE'])
-    expect(rows[0]).toBe('*MAT_ELASTIC2000재질은 옮기지 않는다')
+    expect(rows[0]).toBe('*MAT_ELASTIC재질은 옮기지 않는다2000')
     expect(get.mock.calls[0][0]).toBe('/sessions/S1/files/11/download')
     expect(screen.getByText(/못 옮김 2 · 근사 1 · 그대로 1 · 뜻 없음 1/)).toBeTruthy()
   })

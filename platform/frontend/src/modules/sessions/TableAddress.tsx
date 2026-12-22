@@ -26,7 +26,7 @@ export function TableAddress({ sessionId, fileId }: { sessionId: string; fileId:
       <div className="font-medium text-fg">표 주소(OData)</div>
       <div className="flex items-center gap-1.5">
         <Input readOnly value={address} aria-label="표 주소" onFocus={(e) => e.currentTarget.select()} className="mono h-8 text-xs" />
-        <Button size="sm" onClick={copy}><ClipboardCopy size={13} aria-hidden /> {copied ? '복사됨' : '복사'}</Button>
+        <Button size="sm" className="shrink-0" onClick={copy}><ClipboardCopy size={13} aria-hidden /> {copied ? '복사됨' : '복사'}</Button>
       </div>
       {blocked && <div className="text-warning">{blocked}</div>}
       <div>Excel 에서 데이터 → 데이터 가져오기 → 기타 원본에서 → OData 피드를 고르고 이 주소를 붙입니다.</div>
