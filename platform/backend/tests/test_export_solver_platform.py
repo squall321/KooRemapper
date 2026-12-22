@@ -113,6 +113,7 @@ async def test_strict_writes_no_file_and_a_clean_deck_has_no_warning(db):
             await runner_loop._execute(job["id"])
             done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
             assert (done["status"], done["exit_code"], done["warnings"]) == ("succeeded", 0, None), done
+            assert (await _export(c, u, sid, model="mesh.k", target="gmsh")).status_code == 201        # 앞 내보내기의 산출은 덮어도 된다
     finally:
         await drop(u)
 
