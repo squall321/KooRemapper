@@ -8226,7 +8226,7 @@ CAD 개정이 오면 StepForge 가 덱 PID 마다 처리(그대로 · 강체 옮
 | morph | 변위장을 더한다(절점 = 그 PID 요소의 절점 전부). 판 2 `new_section` 이 지은 카드면 그 카드를 넣고 `*PART` SECID 만 잇는다(§52.7) |
 | remesh | 그 PID 의 요소 · 절점을 걷고 조각을 같은 PID 로 넣는다(조각의 `new_section` 이면 카드를 넣고 SECID 를 잇는다) |
 | delete | 요소 · 절점 · `*PART` 를 지운다(`*SECTION` · `*MAT` 은 남긴다) |
-| 새 파트 | 조각을 넣는다(물성은 사람이 맞춘다 — 경고) |
+| 새 파트 | 조각을 넣는다. 재질 · 섹션은 StepForge 가 닮은 옛 파트의 번호로 지어 보낸 것이라 후보다(확인하라는 경고). 접촉은 `new_part_contacts` 가 정한다(§52.11) |
 
 지우기 · 바꿔 넣기의 번호 목록은 늘 **그 PID 의 요소**에서 구한다 — 계획의 범위로 고르지 않는다(손으로 매긴 덱은 범위 안에 다른 PID 의
 번호가 끼어 있다 · §10.3 ⑤). 쓴 덱은 다시 읽어(인클루드가 있으면 닫힘째) 옮긴 자리 · 지운 번호 · 넣은 번호와 좌표 · 손대지 않은 절점 ·
@@ -8481,37 +8481,55 @@ refused(못 이은 옛 번호 앞 20)}]` ·
 - 쓰기 규칙(extract-parts 와 공용 도우미 `staged_write`) — 회귀 `tools/regress/test_staged_write.py`(E 긴 이름 · K 죽은 실행 · O 산출 자리 꼴 · C 바꿔 넣기 차례 · 잠금 · M 말 · U extract-parts 보고 글자 · W 쓰기 오류 · D 매달린 링크 · F 제자리 쓰기 뒤의 임시 파일 · P 제자리로 옮겨 쓰다 멈춘 산출 · T 임시 파일 이름 표지) · 단위 `tests/test_StagedWrite.cpp` · `tests/test_Utf8.cpp`.
 - 인클루드 파일 안의 고칠 자리는 고치지 않는다(거절 — 사용자 결정 11-07). 그 파트를 고치려면 닫힘을 펼친 한 덱으로 계획을 다시 받아야 한다.
 - 절점 두께 카드로 두께를 옮기는 일 · 요소마다 두께를 싣는 PID 의 새 섹션은 받지 않는다(그쪽도 조각으로 물러선다 · §10.7).
-- 새 파트의 접촉(§52.11) — 회귀 `tools/regress/test_new_part_contacts.py`(합성 덱 — 꼴 여섯 × ID · MPP · 쉼표 · i10 · 전체 접촉 · 파트 세트 · 묶음의 닿음 · 인클루드 ·
-  새 파트 둘 · 거절) · 단위 `tests/test_CarryoverRebind.cpp`(면 사이 거리 · 파트 세트를 쓰는 카드). 솔버로는 확인하지 못했다(라이선스 만료).
+- 새 파트의 접촉(§52.11) — 회귀 `tools/regress/test_new_part_contacts.py`(합성 덱 — 꼴 여섯 × ID · MPP · 쉼표 · i10 · 전체 접촉 · 파트 세트 · 묶음의 닿음 · 셸 두께 ·
+  인클루드 · 새 파트 둘 · 거절 · 닿은 이웃 · 접촉 밖의 카드 표 · 되읽기) · 단위 `tests/test_CarryoverRebind.cpp`(면 사이 거리 · 카드의 파트 칸). 솔버로는 확인하지 못했다(라이선스 만료).
 
 ### 52.11 새 파트의 접촉 — `new_part_contacts: report | inherit`(DF-RL3 (e) · 2026-12-22)
 
 CAD 개정에 새로 생긴 파트는 덱의 어느 접촉에도 들지 않은 채 들어간다. 접촉 없는 파트는 다른 파트를 뚫고 지나가는데 솔버는 정상 종료하므로 결과를 봐야 안다.
-재질 · 섹션 · 메시 규칙은 StepForge 가 닮은 옛 파트(계획 `added[].suggestion.deck_pid`)에서 물려주고, 접촉은 이 옵션이 다룬다. 설계와 규칙 일곱은
+재질 · 섹션 · 메시 규칙은 StepForge 가 닮은 옛 파트(계획 `added[].suggestion.deck_pid`)에서 물려주고, 접촉은 이 옵션이 다룬다. 설계와 규칙은
 `docs/02-design/features/new-part-contacts-1221.design.md` 다.
 
 - **`report`(기본 · 사용자 결정 12-22 「말만 한다」)** — 덱 바이트는 이 옵션이 없던 때와 같다. 물려받을 수 있는 접촉(`inheritable`)과 옮길 수 없는 것(`review`)을
-  보고에 싣고, 새 파트가 드는 접촉이 하나도 없으면 경고 `new_part_no_contact` 한 줄을 낸다(힘을 재는 `*CONTACT_FORCE_TRANSDUCER_*` 는 접촉으로 세지 않는다).
-  닮은 옛 파트는 판정이 아니라 후보라서 기본값이 말만 한다.
+  보고에 싣는다. 닮은 옛 파트는 판정이 아니라 후보라서 기본값이 말만 한다.
 - **`inherit`** — 아래 규칙으로 물려준다. B 는 닮은 옛 파트, N 은 새 파트다. 값이 둘 밖이거나 빈 값이면 rc 1 이다.
 
 | B 가 걸린 꼴 | 하는 일(`how`) |
 |---|---|
-| 전체 단일면(`*_SINGLE_SURFACE` · `*_AUTOMATIC_GENERAL` 의 SURFA 0 · SURFATYP 5 · 6)이나 양쪽 다 전체인 접촉이 N 을 품는다 | `covered_by_all: true`. B 의 일반 접촉은 물려주지 않고 `review`(`covered_by_all`)에 적는다. 묶음 접촉은 전체 접촉이 대신하지 않으므로 아래 묶음 줄대로 물려준다(사용자 결정 12-22). 묶는 전체 접촉 · 상자가 붙은 전체 접촉 · 점용접 재질 파트(Vol_I `*CONTACT` 주석 2)는 품는다고 보지 않는다 |
+| 전체 단일면(`*_SINGLE_SURFACE` · `*_AUTOMATIC_GENERAL` 의 SURFA 0 · SURFATYP 5 · 6)이나 양쪽 다 전체인 접촉이 N 을 품는다 | `covered_by_all: true`. B 의 일반 접촉은 물려주지 않고 `review`(`covered_by_all`)에 적는다. 묶음 접촉은 전체 접촉이 대신하지 않으므로 아래 묶음 줄대로 물려준다(사용자 결정 12-22). `TIED` 전체 접촉 · 상자가 붙은 전체 접촉 · 점용접 재질 파트(Vol_I `*CONTACT` 주석 2)는 품는다고 보지 않는다 |
 | 파트(SURFATYP · SURFBTYP 3) | 카드 묶음을 통째로 베껴 B 자리에 N 을 넣는다(`copy`) — 마찰 · 두께 · 선택 카드 · MPP 줄 · 제목이 그대로 간다. ID 카드가 있으면 새 CID(닫힘 전체의 최대 위). 상대가 멀어도 베낀다(낙하 중에 부딪칠 수 있다 · 사용자 결정 12-22) |
 | 파트 세트(2) | 그 세트를 쓰는 것이 모두 N 을 받는 접촉이면 세트에 N 을 더한다(`set_add` — 목록은 새 줄, `_GENERATE` 는 `N N` 짝). 하중 · 감쇠 따위도 쓰면 세트를 새 SID 로 베껴 접촉이 가리키게 한다(`set_copy`). `_ADD` · `_COLUMN` · `_GENERAL` 따위는 `review` |
-| 묶음(`TIED` · `SPOTWELD`) | N 의 겉면이 상대 겉면에 닿을 때만 위와 같이 한다 — 최단 거리가 B 와 상대의 거리(고치기 전 덱) 이하이거나 N 의 평균 모서리 길이의 5 % 이하. 상대의 자리는 이 계획이 옮기고 바꿔 넣은 뒤로 잰다. 상대가 전체나 파트 세트면 B 도 상대에 든다(그 접촉이 N 과 B 를 함께 묶는다). 떨어지면 `review`(`tied_apart`) |
-| 세그먼트 · 절점 · 셸 세트, 점용접 · CNRB · 볼트 보 · 강체 묶음 · 접착층 | 짓지 않고 `review` 로 목록을 낸다(연결 낱말은 `modeling_recipe` 와 같다) |
+| 묶음(`TIED` · `SPOTWELD` · 파손 전까지 붙는 `TIEBREAK`) | N 의 겉면이 상대 겉면에 닿을 때만 위와 같이 한다(닿음의 뜻은 아래). 상대가 전체나 파트 세트면 B 도 상대에 든다(그 접촉이 N 과 B 를 함께 묶는다). 떨어지면 `review`(`tied_apart`) |
+| 한쪽은 파트 B, 다른 쪽은 B 도 든 파트 세트 | 베낀다(`copy`). 묶음이 아니면 베낀 접촉만 그 세트에 N 을 더한 사본(`set` → `new_set`)을 가리킨다 — 원래 세트에 더하면 같은 짝이 두 접촉에 들어 힘이 두 번 든다 |
+| 세그먼트 · 절점 · 셸 세트, 점용접 · CNRB · 볼트 보 · 강체 묶음 · 접착층, 힘을 재는 `*CONTACT_FORCE_TRANSDUCER_*` | 짓지 않고 `review` 로 목록을 낸다(연결 낱말은 `modeling_recipe` 와 같다) |
 
+- **닿음의 뜻(사용자 결정 12-22)** — 두 겉면 사이의 최단 거리가 B 와 상대의 거리(고치기 전 덱) 이하이거나 N 의 평균 모서리 길이의 5 % 이하면 닿았다고 본다. 셸은 두께의
+  절반을 뺀다(요소에 실은 두께 → `*SECTION_SHELL` T1 · 이 계획이 두께를 바꾸면 바뀐 것 · 모르면 0 으로 재고 `why` 에 적는다). 상대의 자리는 이 계획이 옮기고 바꿔 넣은 뒤로
+  재고, 이 계획이 지우는 파트는 처음부터 없는 것으로 친다. 5 % 밖인데 B 의 거리 덕에 물려받은 묶음은 그 거리를 `gap_mm` 에 적는다 — 옛 파트가 멀리 떨어져 있었으면 새 파트도
+  그만큼 떨어진 채 묶이므로 확인하라.
+- **닿은 이웃(사용자 결정 12-22)** — 새 파트가 닿은 옛 파트마다, 쓰인 덱에 둘을 함께 받는 접촉이 없으면 `review`(`old_part_touch` · `other` 에 그 PID) 한 줄과 경고
+  `new_part_touch_no_contact` 를 낸다. 옵션이 어느 쪽이든 같고 닮은 옛 파트를 몰라도 낸다. 어떤 접촉을 걸지는 사람이 정한다. 전체 접촉이 둘을 함께 담으면 접촉이 있는 것이다.
+  `report` 에서 `inherit` 이면 풀리는 짝은 `why` 에 그렇다고 적는다.
+- **접촉이 하나도 없는 새 파트** — 경고 `new_part_no_contact`. 읽지 못한 접촉이나 상자가 붙은 접촉이 있으면 없다고 단정하지 않고 그 수를 적는다. 힘을 재는 카드와 다른 접촉을
+  고치는 카드(`*CONTACT_ADD_WEAR` · `_AUTO_MOVE` · `_EXCLUDE_INTERACTION`)는 접촉으로 세지 않는다.
+- **접촉 밖의 카드(사용자 결정 12-22)** — B 를 담은 카드 가운데 N 이 빠진 것을 카드마다 `review`(`missing_in_card` · `keyword`)에 적는다. 덱은 바꾸지 않는다. 보는 카드는 초기 속도 ·
+  초기 온도 · 강체 벽 · 중력과 몸 하중 · 감쇠 · 절점 세트의 구속 · 규정 운동 · 하중 · 강체 하중 · 강체 전환 · 파트 질량 · 제어 카드의 파트 세트 칸이고, 파트 · 파트 세트 · 절점 세트로
+  담은 것을 본다. B 를 담는 초기 속도 카드가 있는데 N 을 담는 것이 하나도 없으면 경고 `new_part_no_initial_velocity` 를 따로 낸다 — 낙하 덱이면 새 파트만 멈춰 있다. 번호가 매개변수이거나
+  상자가 붙었거나 칸 뜻을 모르는 카드에 B 의 파트 세트 번호가 있으면 `card_unread` 로 말한다. 절점 하나 · 세그먼트 세트로 건 하중, `*PART_MOVE`, 출력(`*DATABASE_*`)은 보지 않는다.
+- **마찰** — 접촉이 파트마다 준 마찰을 쓰는데(FS −2 의 `*DEFINE_FRICTION` · FS −1 의 `*PART_CONTACT`) N 의 것이 없으면 `part_friction` 으로 말한다. 표는 고치지 않는다.
+- **상자** — B 가 든 쪽에 상자(SABOXID · SBBOXID)가 붙어 있으면 물려주되 `contact_box` 로 말하고, 그 접촉은 N 이 드는 접촉으로 세지 않는다(상자 안에 있는지는 재지 않는다).
 - 그 세트를 다른 카드가 쓰나 — 매뉴얼에서 파트 세트 칸이 없는 카드는 건너고, 칸 자리를 아는 카드(`*CONTROL_SHELL` PSNFAIL · `*CONTROL_TIMESTEP` 의 음수 IMSCL …)는 그
-  칸만 보고, 나머지는 어느 칸이든 그 번호가 있으면 쓴다고 본다. 넘쳐도 세트를 베낄 뿐 접촉의 뜻은 같다.
+  칸만 보고, 나머지는 어느 칸이든 그 번호나 매개변수(`&`)가 있으면 쓴다고 본다. 읽지 못한 접촉의 Card 1 에 그 번호나 매개변수가 있어도 같다. 넘쳐도 세트를 베낄 뿐 접촉의 뜻은 같다.
+- 새 CID 는 덱의 CID(매개변수로 준 것은 그 값)와 ID 카드가 없는 접촉의 차례 번호(Vol_I) 위로 매긴다. 매개변수 값을 못 찾았거나, 베낀 접촉에도 ID 카드가 없어 차례 번호가 덱의
+  CID 와 겹칠 수 있으면 `contact_id` 로 말한다.
 - 주 덱만 고친다(§52.5) — 인클루드 안의 접촉은 베낀 것을 주 덱에 넣는다. 접촉이 주 덱에 있고 파트 세트가 인클루드에 있으면 세트를 주 덱에
-  새 SID 로 베껴 접촉이 가리키게 한다(`set_copy` · 사용자 결정 12-22). 새 세트를 가리켜야 할 접촉이 인클루드에 있으면 `include_contact` 로 `review` 에 적는다.
-- 새 파트 둘이 서로 닿는데 둘을 함께 받는 접촉이 없으면 `new_parts_touch`, 상대가 이 계획에서 지워지면 `other_deleted`, 닮은 옛 파트가 없거나 덱에서 지워졌으면
+  새 SID 로 베껴 접촉이 가리키게 한다(`set_copy` · 사용자 결정 12-22). 새 세트를 가리켜야 할 접촉이 인클루드에 있으면 `include_contact` 로 `review` 에 적는다. 인클루드의
+  접촉이 그 파일의 `*PARAMETER_LOCAL` 이름을 쓰면 베끼지 않고 같은 낱말로 말한다(그 파일을 다 읽으면 값이 사라진다).
+- 새 파트 둘이 서로 닿는데 둘을 함께 받는 접촉이 없으면 `new_parts_touch` 다. 전체 접촉이 둘을 막더라도 닮은 옛 파트 둘을 붙이던 묶음이 새 파트 둘은 붙이지 않으면 역시 말한다. 상대가 이 계획에서 지워지면 `other_deleted`, 닮은 옛 파트가 없거나 덱에서 지워졌으면
   `no_basis` 다. 옛 파트가 「뺀 파트 세트」(SURFATYP 6)에 있어 전체 접촉에서 빠져 있으면 `part_set_exempt` 로 말한다(새 파트는 든다). 읽지 못한 접촉(매개변수 `&` · 20 칸 꼴 · `*CONTACT_INTERIOR` 처럼 카드가 다른 꼴)은 `contact_unread` 로 말한다.
 - 쓴 덱을 되읽어 주 덱의 접촉과 파트 세트가 원본에서 PID · CID · SID 만 다른지 카드마다 견준다. 다르면 덱을 쓰지 않는다(`verify`).
-- 보고 — `added[].contacts{like_pid · distance(닮음 거리 — 싣기만 한다) · covered_by_all · inherited[] · inheritable[] · review[{what · id · line · file · why}]}`. `inherited` · `inheritable`
-  줄은 `from`(원본 CID · ID 카드가 없으면 null) · `to`(새 CID) · `type` · `other` · `other_type` · `how` · `set` · `new_set` · `line` · `file` 이다. 거절된 계획은 `inherited` 가 비고 목록이
+- 보고 — `added[].contacts{like_pid · distance(닮음 거리 — 싣기만 한다) · covered_by_all · inherited[] · inheritable[] · review[{what · id · line · file · other · keyword · why}]}`. `inherited` · `inheritable`
+  줄은 `from`(원본 CID · ID 카드가 없으면 null) · `to`(새 CID) · `type` · `other` · `other_type` · `how` · `set` · `new_set` · `gap_mm` · `line` · `file` 이다. 거절된 계획은 `inherited` 가 비고 목록이
   `inheritable` 에 있다. 파생 요약(`session_lineage`)에는 `contacts{inherited, review}` 수만 싣는다. 조각이 없는 새 파트 줄에는 칸이 없다.
 
 

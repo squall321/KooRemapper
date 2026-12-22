@@ -658,8 +658,9 @@ async def derive_session_from_carryover(
     shared_nodes: Annotated[Literal[DERIVE_SHARED_NODES] | None, Field(description="적용 옵션 나눠 쓰는 절점 — refuse(바이너리 기본) · follow(움직이는 "
                                                                                "쪽으로 옮기고 이웃 요소에 품질 관문). 비우면 기본.")] = None,
     new_part_contacts: Annotated[Literal[DERIVE_NEW_PART_CONTACTS] | None, Field(
-        description="적용 옵션 새 파트의 접촉 — report(바이너리 기본 · 덱은 그대로 두고 물려받을 수 있는 접촉 목록과 「접촉이 하나도 없다」 경고만) · "
-                    "inherit(닮은 옛 파트의 접촉을 물려준다 — 묶음 접촉은 닿을 때만). 닮은 파트는 후보입니다 — 켜기 전에 확인받으십시오. 비우면 기본.")] = None,
+        description="적용 옵션 새 파트의 접촉 — report(바이너리 기본 · 덱은 그대로 두고 물려받을 수 있는 접촉 목록과 경고만) · "
+                    "inherit(닮은 옛 파트의 접촉을 물려준다 — 묶음 접촉은 닿을 때만). 닿았는데 접촉이 없는 옛 파트와 새 파트가 빠진 카드(초기 속도 …)는 "
+                    "둘 다 말만 합니다. 닮은 파트는 후보입니다 — 켜기 전에 확인받으십시오. 비우면 기본.")] = None,
 ) -> DeriveSessionOut:
     """CAD 개정 이월 계획 묶음으로 앞 세션에서 새 세션(파생)을 짓고 적용 잡을 건다 — 앞 세션은 손대지 않는다.
 
@@ -792,7 +793,7 @@ SessionLineageOut = _shape("SessionLineageOut", {
     "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
                "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
                "shared_nodes, rebind_tol, new_part_contacts} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio} · 새 파트가 있으면 "
-               "contacts{inherited(물려받은 접촉 수), review(사람이 볼 접촉 · 연결 수)}, truncated, next_cursor} — "
+               "contacts{inherited(물려받은 접촉 수), review(사람이 볼 것의 수 — 접촉 · 연결 · 접촉 없이 닿은 옛 파트 · 새 파트가 빠진 카드)}, truncated, next_cursor} — "
                "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
     "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
     "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",

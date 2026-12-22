@@ -1455,7 +1455,8 @@ static std::string contactsJson(const AddedContacts& c) {
             const auto& e = v[k];
             o << (k ? ",\n        " : "\n        ") << "{\"from\": " << id(e.hasFrom, e.from) << ", \"to\": " << id(e.hasTo, e.to) << ", \"type\": " << q(e.type)
               << ", \"other\": " << id(e.hasOther, e.other) << ", \"other_type\": " << word(e.otherType) << ", \"how\": " << q(e.how)
-              << ", \"set\": " << id(e.set > 0, e.set) << ", \"new_set\": " << id(e.newSet > 0, e.newSet) << ", \"line\": " << e.line << ", \"file\": "
+              << ", \"set\": " << id(e.set > 0, e.set) << ", \"new_set\": " << id(e.newSet > 0, e.newSet) << ", \"gap_mm\": "
+              << (e.hasGap ? num(e.gap) : "null") << ", \"line\": " << e.line << ", \"file\": "
               << word(e.file) << "}";
         }
         o << "]";
@@ -1466,7 +1467,8 @@ static std::string contactsJson(const AddedContacts& c) {
     for (size_t k = 0; k < c.review.size(); ++k) {
         const auto& e = c.review[k];
         o << (k ? ",\n        " : "\n        ") << "{\"what\": " << q(e.what) << ", \"id\": " << id(e.hasId, e.id) << ", \"line\": " << id(e.line > 0, e.line)
-          << ", \"file\": " << word(e.file) << ", \"why\": " << q(e.why) << "}";
+          << ", \"file\": " << word(e.file) << ", \"other\": " << id(e.other > 0, e.other) << ", \"keyword\": " << word(e.keyword) << ", \"why\": "
+          << q(e.why) << "}";
     }
     o << "]}";
     return o.str();

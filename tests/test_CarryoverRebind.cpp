@@ -1,6 +1,7 @@
 // 이월 적용 geometric 재결속 · follow 이웃 관문의 자리 셈(assembly/CarryoverRebind) — 면 거리 · 꼴 가르기 · 요소 안 거리 · 모서리 몫 · 격자 색인
 #include "TestFramework.h"
 
+#include "assembly/CarryoverCards.h"
 #include "assembly/CarryoverContacts.h"
 #include "assembly/CarryoverRebind.h"
 #include "core/Mesh.h"
@@ -494,6 +495,94 @@ TEST(CarryoverRebind_faceToFaceDistance) {
     ASSERT_NEAR(rb::FaceTree({}).distance(a, 5.0), 5.0, 0.0);
 }
 
+// 두께를 실은 면(셸) — 두 면의 두께 절반을 뺀 거리 · 겹치면 0. 상자 나무의 가지치기가 두께를 안다
+TEST(CarryoverRebind_faceHalfThickness) {
+    rb::Face a = rebindtest::quad(0), b = rebindtest::quad(1.0);
+    b.half = 0.3;
+    ASSERT_NEAR(rb::distance(a, b), 0.7, 1e-12);
+    a.half = 0.5;
+    ASSERT_NEAR(rb::distance(a, b), 0.2, 1e-12);
+    ASSERT_NEAR(rb::distance(b, a), 0.2, 1e-12);
+    a.half = 0.9;
+    ASSERT_NEAR(rb::distance(a, b), 0.0, 0.0);
+    // 중립면이 더 먼 두꺼운 판이 겉면으로는 더 가깝다
+    std::vector<rb::Face> many;
+    for (int k = 0; k < 40; ++k) many.push_back(rebindtest::quad(2.0 + 0.1 * k));
+    many[30].half = 4.0;   // 중립면 5.0 — 겉면 1.0
+    ASSERT_NEAR(rb::FaceTree(many).distance(rebindtest::quad(0), 1e300), 1.0, 1e-12);
+    rb::Face q = rebindtest::quad(0);
+    q.half = 0.25;
+    ASSERT_NEAR(rb::FaceTree(many).distance(q, 1e300), 0.75, 1e-12);
+}
+
+// 이 계획이 두께를 바꾸는 셸(모프의 새 섹션)은 바뀐 두께로 잰다 — 새 파트가 닿는지는 바뀐 두께 · 옛 파트가 떨어져 있던 만큼은 옛 두께
+TEST(CarryoverContacts_plannedShellThickness) {
+    KooRemapper::Mesh m;
+    m.shellSections[7] = KooRemapper::SectionShellData(7, 0.2);
+    auto plate = [&](int pid, int first, double z) {
+        m.addPart(pid, 7, 1, "p");
+        const double xy[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (int k = 0; k < 4; ++k) m.addNode(first + k, xy[k][0], xy[k][1], z);
+        KooRemapper::Element e;
+        e.id = first;
+        e.partId = pid;
+        e.type = KooRemapper::ElementType::QUAD4;
+        for (int k = 0; k < 4; ++k) e.nodeIds[static_cast<size_t>(k)] = first + k;
+        m.addElement(e);
+    };
+    plate(1, 11, 0.6);
+    plate(4, 41, 1.0);   // 옛 파트와의 틈은 0.4 − 0.2 = 0.2 · 새 파트(z 0)와는 1.0 − 0.1 = 0.9
+    const std::vector<std::string> L = {"*KEYWORD", "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", "         3x", "         1         4         3         3", "       0.0", "       1.0", "*END"};
+    KooRemapper::newcontacts::NewPart n;
+    n.pid = 10;
+    n.hasLike = true;
+    n.like = 1;
+    n.faces = {rebindtest::quad(0)};
+    n.meanEdge = 1;
+    auto run = [&](std::map<long long, double> t) {
+        KooRemapper::newcontacts::Input in;
+        in.lines = &L;
+        in.mesh = &m;
+        in.shellT = std::move(t);
+        in.isMain = [](size_t) { return true; };
+        in.place = [](size_t i, std::string&) { return static_cast<long long>(i) + 1; };
+        return KooRemapper::newcontacts::plan(in, {n}).rows.at(0);
+    };
+    ASSERT_EQ(run({}).inheritable.size(), static_cast<size_t>(0));
+    ASSERT_EQ(run({{4, 1.6}}).inheritable.size(), static_cast<size_t>(1));   // 겉면 0.2 — 옛 파트의 틈(0.2)만큼
+    ASSERT_TRUE(run({{4, 1.6}}).inheritable[0].hasGap);
+    ASSERT_NEAR(run({{4, 1.6}}).inheritable[0].gap, 0.2, 1e-9);
+    ASSERT_EQ(run({{4, 1.4}}).inheritable.size(), static_cast<size_t>(0));   // 겉면 0.3
+    ASSERT_TRUE(!run({{4, 2.0}}).inheritable.at(0).hasGap);                  // 닿았다
+}
+
+// 파트를 담는 칸 — 카드 묶음의 길이가 옵션 · 깃발에 달린 카드도 둘째 묶음을 제자리에서 읽는다
+TEST(CarryoverCards_cardRefs) {
+    using KooRemapper::newcontacts::CardRef;
+    auto refs = [](std::vector<std::string> card) {
+        std::string out;
+        for (const auto& b : KooRemapper::cardcut::blocks(card))
+            if (!KooRemapper::newcontacts::cardRefs(card, b, 8, [&](const CardRef& r) {
+                    out += "APSNDU"[static_cast<int>(r.by)] + std::to_string(r.id) + (r.box ? "b" : "") + (r.except ? "x" : "") + " ";
+                }))
+                out += "? ";
+        return out;
+    };
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY", "         5         6", "       1.0", "       0.0", "         7", "       1.0"}), "N5 N6x N7 ");
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY", "         0         0         3", "       1.0"}), "A0b ");
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY", "      &set", "       1.0"}), "U0 ");
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY_GENERATION", "         5         1", "       0.0", "         6         2", "       0.0", "         7         3", "       0.0"}), "S5 P6 N7 ");
+    ASSERT_EQ(refs({"*RIGIDWALL_PLANAR_FINITE_ID", "         1", "         5", "       0.0", "       0.0", "         2", "         6", "       0.0", "       0.0"}), "N5 N6 ");
+    ASSERT_EQ(refs({"*DAMPING_PART_MASS", "         5         9       1.0         1", "       1.0", "         6         9"}), "P5 P6 ");
+    ASSERT_EQ(refs({"*PART_INERTIA", "a", "         5         1         1", "       0.0       0.0       0.0       1.0         1", "       1.0", "       0.0", "       0.0",
+                    "b", "         6         1         1", "       0.0", "       1.0", "       0.0      -2.0"}), "P6 ");   // 속도가 0 인 것은 뺀다 · IRCS 1 은 한 줄 길다
+    ASSERT_EQ(refs({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         5", "       0.1", "         2         6"}), "S5 S6 ");
+    ASSERT_EQ(refs({"*CONTROL_IMPLICIT_GENERAL", "         1       0.1         0         0        -5"}), "S5 ");
+    ASSERT_EQ(refs({"*CONTROL_IMPLICIT_GENERAL", "         1       0.1         0         0         1"}), "");
+    ASSERT_EQ(refs({"*BOUNDARY_PRESCRIBED_MOTION_SET_BOX", "         5"}), "? ");
+    ASSERT_EQ(refs({"*DEFINE_CURVE", "         5"}), "? ");
+}
+
 // 파트 세트를 쓰는 다른 카드 찾기(규칙 3) — 칸 자리를 아는 카드는 그 칸만 · 파트 세트 칸이 없는 카드는 건너고 · 모르는 카드는 어느 칸이든
 TEST(CarryoverContacts_otherSetUsers) {
     auto used = [](std::vector<std::string> card) {
@@ -512,6 +601,11 @@ TEST(CarryoverContacts_otherSetUsers) {
     ASSERT_TRUE(used({"*CONTROL_TIMESTEP", "", "       0.0         0        -5"}));   // IMSCL < 0
     ASSERT_TRUE(!used({"*CONTROL_TIMESTEP", "", "       0.0         0         5"}));  // 양수는 켜고 끄는 값이다
     ASSERT_TRUE(!used({"*CONTROL_TERMINATION", "       5.0"}));
+    ASSERT_TRUE(used({"*DAMPING_PART_MASS_SET", "      &set         1"}));     // 매개변수 — 어느 세트인지 모르면 쓴다고 본다
+    ASSERT_TRUE(used({"*CONTROL_ACCURACY", "         0         0      &set"}));
+    ASSERT_TRUE(!used({"*CONTROL_ACCURACY", "      &osu         0         0"}));   // 세트 칸이 아니다
+    ASSERT_TRUE(used({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         6", "       0.1", "         2         5"}));
+    ASSERT_TRUE(!used({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         6", "         5         5"}));
     ASSERT_TRUE(used({"*DATABASE_BINARY_D3PLOT", "       1.0         0         0         0         5"}));
     ASSERT_TRUE(!used({"*DEFINE_CURVE", "         5", "                 5.0                 5.0"}));
     ASSERT_TRUE(!used({"*CONTACT_AUTOMATIC_SINGLE_SURFACE", "         5         0         2         0"}));   // 접촉은 부르는 쪽이 본다

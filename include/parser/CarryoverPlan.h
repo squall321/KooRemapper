@@ -317,12 +317,16 @@ struct ContactCarry {
     std::string otherType;                  // 상대 — part · part_set · segment_set · shell_set · node_set · all · part_set_exempt(단일면이면 빈 글자 → null)
     bool hasOther = false;
     long long other = 0;                    // 상대의 번호(파트면 PID · 세트면 SID)
-    long long set = 0, newSet = 0;          // set_add · set_copy 의 세트(0 이면 null)
+    long long set = 0, newSet = 0;          // set_add · set_copy 의 세트(0 이면 null) · copy 면 베낀 접촉이 새로 가리키는 세트
+    bool hasGap = false;
+    double gap = 0;                         // 닿지는 않았으나 옛 파트가 떨어져 있던 만큼이라 물려받은 묶음 — 겉면 사이 거리
 };
 struct ContactReview {
     std::string what, file, why;
     bool hasId = false;
     long long id = 0, line = 0;             // id — 접촉이면 CID · line 0 은 null
+    long long other = 0;                    // 닿은 상대 PID(0 이면 null)
+    std::string keyword;                    // 접촉 밖의 카드면 그 키워드(빈 글자면 null)
 };
 struct AddedContacts {
     bool present = false;                   // 조각이 있는 새 파트만 잰다

@@ -241,7 +241,17 @@ def contacts_of(rep, k=0):
 
 
 def whats(rep, k=0):
-    return [r["what"] for r in contacts_of(rep, k).get("review", [])]
+    """사람이 볼 것의 낱말 — 닿은 이웃(old_part_touch)은 거의 모든 사례에 나와 따로 본다(touches)"""
+    return [r["what"] for r in contacts_of(rep, k).get("review", []) if r["what"] != "old_part_touch"]
+
+
+def touches(rep, k=0):
+    """닿았는데 함께 받는 접촉이 없는 옛 PID"""
+    return sorted(r["other"] for r in contacts_of(rep, k).get("review", []) if r["what"] == "old_part_touch")
+
+
+def why_of(rep, what, k=0):
+    return [r["why"] for r in contacts_of(rep, k).get("review", []) if r["what"] == what]
 
 
 def warned(rep, kind="new_part_no_contact"):
@@ -481,8 +491,10 @@ def part_d(b):
           sorted(c["from"] for c in contacts_of(rep)["inherited"]) == [3, 4], (blocks(o, "*SET_PART"), contacts_of(rep)))
     d = Deck_with(S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3))
     rc, out, rep, o = go(b, "d10", d)
-    check("D-10 한쪽은 파트 · 다른 쪽은 그 파트가 든 세트 — 베끼고 더한다", rc == 0 and blocks(o, "*SET_PART") == [S5 + [fields(10)]] and
-          [x[2][:20] for x in blocks(o, "*CONTACT_")] == [fields(1, 5), fields(10, 5)], contacts_of(rep))
+    inh = contacts_of(rep)["inherited"]
+    check("D-10 한쪽은 파트 · 다른 쪽은 그 파트가 든 세트 — 원래 세트는 그대로 · 베낀 접촉만 새 세트로(같은 짝이 두 접촉에 들지 않게)", rc == 0 and
+          blocks(o, "*SET_PART") == [S5, [S5[0], S5[1], fields(6), S5[3], fields(10)]] and [x[2][:20] for x in blocks(o, "*CONTACT_")] == [fields(1, 5), fields(10, 6)] and
+          [(e["how"], e["set"], e["new_set"]) for e in inh] == [("copy", 5, 6)], (blocks(o, "*SET_PART"), contacts_of(rep)))
     d = Deck_with(S5 + pair + ["*SET_NODE_LIST", fields(30), fields(1, 2)])
     d.extra += ["*DAMPING_PART_MASS_SET", fields(5, 1)]
     rc, out, rep, o = go(b, "d11", d)
@@ -525,9 +537,14 @@ def part_e(b):
           len(blocks(r2[3], "*CONTACT_")) == 1 and whats(r2[2]) == ["tied_apart"], (contacts_of(r1[2]), contacts_of(r2[2])))
     S5 = ["*SET_PART_LIST", fields(5), fields(1, 3)]
     r1, r2 = (go(b, "e15%d" % k, Deck_with(S5 + contact("TIED_SURFACE_TO_SURFACE", 5, 1, 2, 3, cid=3)), near(x=x, y=0.0)) for k, x in enumerate((-1.0, -2.0)))
-    check("E-15 옛 파트가 든 세트를 옛 파트에 묶는 접촉 — 옛 파트에 닿을 때만 세트에 든다", r1[0] == 0 and
-          sorted(c["how"] for c in contacts_of(r1[2])["inherited"]) == ["copy", "set_add"] and
-          blocks(r2[3], "*SET_PART") == [S5] and "tied_apart" in whats(r2[2]), (contacts_of(r1[2]), contacts_of(r2[2])))
+    check("E-15 옛 파트가 든 세트를 옛 파트에 묶는 접촉 — 베낀 접촉 하나가 묶는다(세트는 그대로 — 같은 짝을 두 번 묶지 않는다)", r1[0] == 0 and
+          all([c["how"] for c in contacts_of(r[2])["inherited"]] == ["copy"] and blocks(r[3], "*SET_PART") == [S5] and
+              [x[2][:20] for x in blocks(r[3], "*CONTACT_")] == [fields(5, 1), fields(5, 10)] for r in (r1, r2)), (contacts_of(r1[2]), contacts_of(r2[2])))
+    for tag, a, c, sa, sc in (("E-15b", 1, 5, 3, 2), ("E-15c", 5, 1, 2, 3)):
+        rs = [go(b, tag + str(k), Deck_with(S5 + contact("TIED_SURFACE_TO_SURFACE", a, c, sa, sc, cid=3)), near(x=x, y=0.0)) for k, x in enumerate((-1.0, -20.0))]
+        cs = [contacts_of(r[2]) for r in rs]
+        check(tag + " 어느 쪽이 세트든 닿으면 세트는 그대로 두고 베낀다 · 떨어지면 한 번만 말한다", [(e["how"], e["new_set"], e["gap_mm"]) for e in cs[0]["inherited"]] == [("copy", None, None)] and
+              cs[0]["review"] == [] and cs[1]["inherited"] == [] and (whats(rs[1][2]) == ["tied_apart"]) and all(blocks(r[3], "*SET_PART") == [S5] for r in rs), cs)
     d = Deck_with(["*SET_PART_LIST", fields(5), fields(1, 2)] + contact("TIED_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3), places=((1, -0.2), (2, 1.0), (3, 9.0)))
     rc, out, rep, o = go(b, "e16", d, far(gap=0.2))
     check("E-16 상대 세트에 옛 파트 자신이 들어도 옛 파트의 거리는 다른 파트까지(0.2)로 잰다", rc == 0 and len(blocks(o, "*CONTACT_")) == 2, contacts_of(rep))
@@ -565,7 +582,7 @@ def part_f(b):
     rc, out, rep, o = go(b, "f1", d)
     c = contacts_of(rep)
     check("F-1 세그먼트 · 절점 세트 접촉 — 옛 파트의 면 · 절점이 든 것만(CID 8 · 9 · 11 — 네 절점 다 옛 파트 것)", rc == 0 and
-          [(r["what"], r["id"]) for r in c["review"]] == [("tied_segment", 8), ("segment", 9), ("tied_node_set", 11)] and
+          [(r["what"], r["id"]) for r in c["review"] if r["id"]] == [("tied_segment", 8), ("segment", 9), ("tied_node_set", 11)] and
           blocks(o, "*CONTACT_") == blocks(d.lines(), "*CONTACT_") and len(warned(rep)) == 1, c)
     beam = ["*SECTION_BEAM", fields(7, 9), "", "*MAT_SPOTWELD", fields(7, "7.8e-9", "2.1e5", "0.3"), "*PART"] + part_lines(7, 7, 7) + \
            ["*ELEMENT_BEAM", "%8d%8d%8d%8d%8d" % (900, 7, b_nodes[0], q_nodes[0], 0)]
@@ -688,8 +705,8 @@ def part_h(b):
     check("H-2c 접촉도 세트도 인클루드에 — review include_contact · 짓지 않는다", rc == 0 and same and whats(rep) == ["include_contact"] and
           not blocks(o, "*SET_PART") and len(warned(rep)) == 1, contacts_of(rep))
     rc, out, rep, o, d, same = include_case(b, "h3", S5 + ["*DAMPING_PART_MASS_SET", fields(5, 1)], contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3))
-    check("H-3 새 세트를 가리켜야 할 접촉이 인클루드에 — review include_contact · 세트도 짓지 않는다", rc == 0 and same and whats(rep) == ["include_contact"] and
-          blocks(o, "*SET_PART") == [S5], (out[-300:], contacts_of(rep)))
+    check("H-3 새 세트를 가리켜야 할 접촉이 인클루드에 — review include_contact · 세트도 짓지 않는다", rc == 0 and same and
+          whats(rep) == ["include_contact", "missing_in_card"] and blocks(o, "*SET_PART") == [S5], (out[-300:], contacts_of(rep)))
     rc, out, rep, o, d, same = include_case(b, "h4", contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3) + ["*DAMPING_PART_MASS_SET", fields(5, 1)], S5)
     check("H-4 세트는 인클루드 · 접촉은 주 덱 · 감쇠도 쓴다 — 주 덱에 베낀다", rc == 0 and same and blocks(o, "*SET_PART") == [[S5[0], fields(6), S5[2], fields(10)]] and
           blocks(o, "*CONTACT_")[0][2][:10] == fields(6), (out[-300:], blocks(o, "*SET_PART")))
@@ -725,6 +742,461 @@ def part_i(b):
           (rc, out[-500:]))
 
 
+# ── J 닿은 이웃 ──────────────────────────────────────────────────────────────
+PAIR = contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=3)
+WHOLE = contact("AUTOMATIC_SINGLE_SURFACE", 0, 0, 5, 0, cid=1)
+MOVE_Q = {2: {"action": "transform", "transform": [1, 0, 0, 0, 0, 1, 0, 5.0, 0, 0, 1, 0, 0, 0, 0, 1], "translation": [0, 5.0, 0], "rotation_deg": 0.0}}
+
+
+def plate(pid, y, nid, eid, x=1.0, h=0.5):
+    """xz 평면의 셸 판(3 × 3 절점) — 두께 방향이 y"""
+    ns = {nid + i + 3 * j: (x + i * h, y, j * h) for j in range(3) for i in range(3)}
+    return ns, [(eid + i + 2 * j, pid, [nid + i + 3 * j, nid + 1 + i + 3 * j, nid + 4 + i + 3 * j, nid + 3 + i + 3 * j]) for j in range(2) for i in range(2)]
+
+
+def shell_section(sid, t):
+    return ["*SECTION_SHELL", fields(sid, 2), fields(*["%g" % t] * 4)]
+
+
+def with_plate(extra, y, pid=4, secid=5, elem=None, places=((1, 0.0), (2, 1.0), (3, 9.0))):
+    """시험 덱 + 옛 셸 파트 pid(xz 판 · x 1 ~ 2). elem 은 요소 줄을 갈음한다(두께 카드 꼴)"""
+    ns, es = plate(pid, y, 500, 500)
+    d = Deck_with(["*NODE"] + node_lines(ns) + (elem(es) if elem else ["*ELEMENT_SHELL"] + elem_lines(es)) + ["*PART"] + part_lines(pid, secid) + extra, places=places)
+    d.pids_all = d.pids + [pid]
+    return d
+
+
+def go4(b, name, d, *new, **kw):
+    """셸 옛 파트까지 계획의 파트로 — Deck.lines 는 솔리드 파트만 쓴다"""
+    text = d.text()
+    added, fs = [], {}
+    for row, f in new:
+        added.append(row)
+        fs.update(f)
+    return run_case(b, name, text, make_plan(text.encode(), d.pids_all, added, fs), fs, kw.get("opt", "new_part_contacts: inherit\n"))
+
+
+def part_j(b):
+    print("J 닿은 이웃 — 닿았는데 함께 받는 접촉이 없는 옛 파트마다 한 줄과 경고")
+    KIND = "new_part_touch_no_contact"
+    at3 = near(x=10.0, y=0.0)   # 셋째 파트(x 9 ~ 10)에만 닿는다
+    for tag, opt in (("J-1 inherit", "new_part_contacts: inherit\n"), ("J-2 report", "")):
+        rc, out, rep, o = go(b, tag[:3], Deck_with(PAIR), at3, opt=opt)
+        w = warned(rep, KIND)
+        check(tag + " — 먼 접촉만 물려받고 셋째 파트에 닿으면 말한다", rc == 0 and touches(rep) == [3] and [x["pid"] for x in w] == [10] and "PID 3" in w[0]["detail"] and
+              "둘을 함께 받는 접촉이 없다" in why_of(rep, "old_part_touch")[0] and "[WARN] [PID 10] " + KIND in out, (contacts_of(rep), w))
+    r1, r2 = go(b, "j3", Deck_with(PAIR), opt=""), go(b, "j3i", Deck_with(PAIR))
+    check("J-3 닮은 옛 파트에 닿은 것도 말한다 · 물려받을 접촉이 받는 짝은 report 에서 그렇다고 적고 inherit 에서는 빠진다",
+          touches(r1[2]) == [1, 2] and touches(r2[2]) == [1] and len(warned(r1[2], KIND)) == 2 and len(warned(r2[2], KIND)) == 1 and
+          ["inherit" in y for y in why_of(r1[2], "old_part_touch")] == [False, True], (contacts_of(r1[2]), contacts_of(r2[2])))
+    for tag, extra, want in (("J-4 전체 접촉이 둘을 담는다", WHOLE, []), ("J-5 상자 붙은 전체 접촉은 모른다", contact("AUTOMATIC_SINGLE_SURFACE", 0, 0, 5, 0, cid=1, c1=card1(0, 0, 5, 0, 7)), [1, 2]),
+                             ("J-6 힘 재는 카드는 접촉이 아니다", contact("FORCE_TRANSDUCER_PENALTY", 0, 0, 5, 0, cid=1), [1, 2]),
+                             ("J-7 전체에서 2 만 뺀 접촉", ["*SET_PART_LIST", fields(6), fields(2)] + contact("AUTOMATIC_SINGLE_SURFACE", 6, 0, 6, 0, cid=1), [2]),
+                             ("J-8 마모 카드는 접촉이 아니다", ["*CONTACT_ADD_WEAR", fields(1, 1), fields(1)], [1, 2]),
+                             ("J-9 이름으로 건 묶음도 접촉이다", contact("TIED_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=3), [1])):
+        rc, out, rep, o = go(b, tag[:3], Deck_with(extra))
+        check(tag, rc == 0 and touches(rep) == want, contacts_of(rep))
+        if tag.startswith("J-5"):
+            check("J-5b 드는지 모르는 접촉이 있으면 단정하지 않는다", all("드는지 모르는 접촉 1 개" in y for y in why_of(rep, "old_part_touch")), contacts_of(rep))
+        if tag.startswith("J-8"):
+            check("J-8b 마모 카드는 「드는지 모르는 접촉」 으로 세지 않는다", all("드는지 모르는" not in y for y in why_of(rep, "old_part_touch")) and
+                  "하나도 없다" in warned(rep)[0]["detail"], (contacts_of(rep), warned(rep)))
+    probe = Deck()
+    qn = [n for n in probe.of[2][0] if abs(probe.nodes[n][1] - 1.0) < 1e-9]
+    r1, r2 = (go(b, "j10%d" % k, Deck_with(["*SET_NODE_LIST", fields(20), fields(*ids)] + contact("AUTOMATIC_NODES_TO_SURFACE", 20, 0, 4, 5, cid=1)))
+              for k, ids in enumerate((qn[:4], [100, 101])))
+    check("J-10 상대 쪽 절점 세트가 그 파트의 절점을 담으면 접촉이 있다 · 안 담으면 없다", touches(r1[2]) == [1] and touches(r2[2]) == [1, 2], (contacts_of(r1[2]), contacts_of(r2[2])))
+    for tag, gap, want in (("J-11 틈 0.02(5 % 안)", 0.02, [2]), ("J-12 틈 0.03(5 % 밖)", 0.03, [])):
+        rc, out, rep, o = go(b, tag[:4], Deck(), far(gap=gap))
+        check(tag, rc == 0 and touches(rep) == ([1] if want else []) + want, contacts_of(rep))
+    ns, es = cube(3, 13.0, 700, 700)
+    rc, out, rep, o = go(b, "j12b", Deck_with(["*NODE"] + node_lines(ns) + ["*ELEMENT_SOLID"] + elem_lines(es)), near(x=11.5, y=0.0))
+    check("J-12b 떨어진 두 덩어리로 된 파트의 사이(1.5 · 0.5 떨어짐)는 닿은 것이 아니다", rc == 0 and touches(rep) == [], (out[-300:], contacts_of(rep)))
+    r1, r2 = go(b, "j13", Deck(places=((1, -5.0), (2, 1.0), (3, 9.0))), near(), rows=MOVE_Q), go(b, "j13f", Deck(places=((1, -5.0), (2, 1.0), (3, 9.0))), far(gap=5.0), rows=MOVE_Q)
+    check("J-13 옮긴 파트는 옮긴 자리로 · 옛 자리는 비었다", touches(r1[2]) == [] and touches(r2[2]) == [2], (contacts_of(r1[2]), contacts_of(r2[2])))
+    ns, es = cube(2, 1.0, 2000, 2000, y=5.0)
+    data = fragment(2, ns, es)
+    rm = {2: {"action": "remesh", "fragment": frag_head("fragment_2.k", data, 2, ns, es)}}
+    r1 = go(b, "j14", Deck(places=((1, -5.0), (2, 1.0), (3, 9.0))), near(), rows=rm, files={"fragment_2.k": data})
+    r2 = go(b, "j14f", Deck(places=((1, -5.0), (2, 1.0), (3, 9.0))), far(gap=5.0), rows=rm, files={"fragment_2.k": data})
+    check("J-14 바꿔 넣은 파트는 새 조각의 겉면으로", touches(r1[2]) == [] and touches(r2[2]) == [2], (contacts_of(r1[2]), contacts_of(r2[2])))
+    rc, out, rep, o = go(b, "j15", Deck_with(PAIR), near(x=9.0, y=0.0), rows={3: {"action": "delete"}})
+    check("J-15 지우는 파트의 자리에 넣어도 지운 파트는 이웃이 아니다", rc == 0 and touches(rep) == [], (out[-300:], contacts_of(rep)))
+    ns, es = cube(10, 1.0, 1000, 1000, y=1.0)
+    rc, out, rep, o = go(b, "j16", Deck_with(PAIR), new_part(10, 1, ns, es, deck_pid=None))
+    check("J-16 닮은 옛 파트를 몰라도 이웃은 본다", rc == 0 and touches(rep) == [1, 2] and whats(rep) == ["no_basis"], contacts_of(rep))
+    S5 = ["*SET_PART_LIST", fields(5), fields(1, 3)]
+    rc, out, rep, o = go(b, "j17", Deck_with(S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3)))
+    check("J-17 베낀 접촉이 가리키는 새 세트의 파트도 함께 받는다(옛 파트)", rc == 0 and touches(rep) == [2], contacts_of(rep))
+    # 셸 이웃 — 두께의 절반을 뺀 거리
+    r1, r2 = (go4(b, "j18%d" % k, with_plate(shell_section(5, t), 3.0), far(gap=0.5)) for k, t in enumerate((1.0, 0.9)))   # 새 파트 y 1.5 ~ 2.5 · 판 y 3
+    check("J-18 셸 이웃은 두께 절반을 뺀 거리(t 1 이면 닿고 0.9 면 0.05 떨어졌다)", touches(r1[2]) == [4] and touches(r2[2]) == [], (r1[1][-300:], contacts_of(r1[2]), contacts_of(r2[2])))
+
+
+# ── K 닿음의 뜻 ──────────────────────────────────────────────────────────────
+def part_k(b):
+    print("K 닿음 — 셸 두께 절반 · 옛 파트의 틈만큼 허용한 것은 거리를 적는다")
+    tied = contact("TIED_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=3)
+    d = Deck_with(tied, places=((1, -0.2), (2, 1.0), (3, 9.0)))
+    for opt, key in (("new_part_contacts: inherit\n", "inherited"), ("", "inheritable")):
+        r1, r2 = go(b, "k1" + key, d, far(gap=0.2), opt=opt), go(b, "k1n" + key, d, opt=opt)
+        g1, g2 = (contacts_of(r[2])[key][0] for r in (r1, r2))
+        check("K-1 %s — 옛 파트의 틈(0.2) 덕에 묶은 것은 gap_mm · 닿은 것은 null" % key, g1["gap_mm"] is not None and abs(g1["gap_mm"] - 0.2) < 1e-6 and
+              "gap_mm" in g2 and g2["gap_mm"] is None, (g1, g2))
+    rc, out, rep, o = go(b, "k2", Deck_with(PAIR), far())
+    check("K-2 멀어도 베끼는 보통 접촉은 거리를 적지 않는다(닿음을 묻지 않는다)", contacts_of(rep)["inherited"][0]["gap_mm"] is None, contacts_of(rep))
+    # 셸 새 파트 — 판의 중립면이 상대 윗면(y 1)에서 떨어져 있다
+    sec = shell_section(5, 2.0) + shell_section(6, 0.1)
+    for tag, y, sid, ok in (("K-3 t 2 · 중립면 1.0 위(겉면이 맞닿음)", 2.0, 5, True), ("K-4 t 0.1 · 중립면 0.45 위(겉면 0.4)", 1.45, 6, False)):
+        ns, es = plate(10, y, 1000, 1000)
+        rc, out, rep, o = go(b, tag[:3], Deck_with(tied + sec), new_part(10, 1, ns, es, secid=sid, shell=True))
+        check(tag, rc == 0 and (len(contacts_of(rep)["inherited"]) == 1) is ok and (ok or "0.4 떨어져" in why_of(rep, "tied_apart")[0]), (out[-300:], contacts_of(rep)))
+    # 셸 상대 — 파트 · 전체 · 셸 세트 · 세그먼트 세트 · 절점 세트. 판은 y 3(t 1 → 겉면 2.5) · 새 파트 윗면은 2.5 또는 2.4
+    seg, nod, shl = ["*SET_SEGMENT", fields(20), fields(500, 501, 504, 503)], ["*SET_NODE_LIST", fields(20), fields(500, 501, 503, 504)], ["*SET_SHELL_LIST", fields(20), fields(500, 501)]
+    for tag, extra, c1 in (("K-5 파트", [], card1(1, 4, 3, 3)), ("K-6 전체", [], card1(1, 0, 3, 5)), ("K-7 세그먼트 세트", seg, card1(1, 20, 3, 0)),
+                           ("K-8 절점 세트", nod, card1(1, 20, 3, 4)), ("K-9 셸 세트", shl, card1(1, 20, 3, 1))):
+        d = with_plate(shell_section(5, 1.0) + extra + contact("TIED_SURFACE_TO_SURFACE", 0, 0, 0, 0, cid=3, c1=c1), 3.0, places=((1, -9.0), (2, 20.0), (3, 30.0)))
+        d.extra[0:0] = []
+        r1 = go4(b, tag[:3], d, far(gap=0.5))
+        got = contacts_of(r1[2])
+        # 옛 파트(x -9)는 멀어 늘 허용된다 — 거리로 본다(닿았으면 gap_mm 이 null)
+        r2 = go4(b, tag[:3] + "f", d, far(gap=0.4))
+        far2 = contacts_of(r2[2])
+        check(tag + " 상대의 셸 두께 절반을 뺀다", r1[0] == 0 and got["inherited"][0]["gap_mm"] is None and abs(far2["inherited"][0]["gap_mm"] - 0.1) < 1e-6, (r1[1][-300:], got, far2))
+    thick = lambda es: ["*ELEMENT_SHELL_THICKNESS"] + [l for e in elem_lines(es) for l in (e, "".join("%16.4f" % v for v in (1.0, 1.0, 0.0, 1.0)))]
+    d = with_plate(shell_section(5, 1.0) + contact("TIED_SURFACE_TO_SURFACE", 1, 4, 3, 3, cid=3), 3.0, elem=thick, places=((1, -9.0), (2, 20.0), (3, 30.0)))
+    d2 = with_plate(shell_section(5, 0.2) + contact("TIED_SURFACE_TO_SURFACE", 1, 4, 3, 3, cid=3), 3.0, elem=thick, places=((1, -9.0), (2, 20.0), (3, 30.0)))
+    r1, r2 = go4(b, "k10", d, far(gap=0.5)), go4(b, "k10b", d2, far(gap=0.5))
+    check("K-10 요소마다 실은 두께(THIC)가 먼저다 · 0 인 모서리는 섹션 두께", contacts_of(r1[2])["inherited"][0]["gap_mm"] is None and
+          abs((contacts_of(r2[2])["inherited"][0]["gap_mm"] or 0) - 0.1) < 1e-6, (r1[1][-300:], contacts_of(r1[2]), contacts_of(r2[2])))
+    ns, es = plate(10, 1.45, 1000, 1000)
+    rc, out, rep, o = go(b, "k11", Deck_with(tied + ["*SECTION_SHELL", fields(6, 2), fields("0.0")]), new_part(10, 1, ns, es, secid=6, shell=True))
+    check("K-11 두께를 모르는 셸은 0 으로 쟀다고 적는다", rc == 0 and "두께를 모르는 셸" in why_of(rep, "tied_apart")[0], contacts_of(rep))
+    r1, r2 = (go4(b, "k11%d" % k, with_plate(["*SECTION_SHELL", fields(5, 2), fields(t)] + contact("TIED_SURFACE_TO_SURFACE", 1, 4, 3, 3, cid=3), 1.0, places=((1, 1.0), (2, 20.0), (3, 30.0))),
+                  far(gap=0.1)) for k, t in enumerate(("0.0", "0.1")))
+    check("K-11b 상대 셸의 두께를 몰라도 적는다 · 알면 적지 않는다", ["두께를 모르는 셸" in why_of(r[2], "tied_apart")[0] for r in (r1, r2)] == [True, False], (contacts_of(r1[2]), contacts_of(r2[2])))
+    # 조각이 새 섹션을 가져오면 그 두께
+    ns, es = plate(10, 2.0, 1000, 1000)
+    row, fs = new_part(10, 1, ns, es, secid=77, shell=True)
+    frag = fs["fragment_10.k"].decode().replace("*END", "*SECTION_SHELL_TITLE\nnew\n" + "\n".join((fields(77, 2, "1.0", 2), fields("2.0", "2.0", "2.0", "2.0"))) + "\n*END").encode()
+    row["fragment"].update(bytes=len(frag), new_section={"secid": 77, "elform": 2, "nip": 2, "t": 2.0, "why": "새 섹션"})
+    fs["fragment_10.k"] = frag
+    d = Deck_with(tied)
+    text = d.text()
+    pl = make_plan(text.encode(), d.pids, [row], fs, maxima=(9999, 9999, 99, 76, 99))
+    rc, out, rep, o = run_case(b, "k12", text, pl, fs, "new_part_contacts: inherit\n")
+    check("K-12 조각이 가져온 새 섹션의 두께로 잰다", rc == 0 and len(contacts_of(rep)["inherited"]) == 1 and contacts_of(rep)["inherited"][0]["gap_mm"] is None, (out[-600:], contacts_of(rep)))
+    # TIEBREAK — 묶음과 같이(사용자 결정 12-22)
+    tb = contact("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", 1, 2, 3, 3, cid=4, opt=[fields(2, "10.0", "10.0")])
+    r1, r2 = go(b, "k13", Deck_with(WHOLE + tb)), go(b, "k13f", Deck_with(WHOLE + tb), far())
+    check("K-13 TIEBREAK 는 전체 접촉이 있어도 닿으면 베끼고 떨어지면 tied_apart", contacts_of(r1[2])["covered_by_all"] is True and
+          [e["from"] for e in contacts_of(r1[2])["inherited"]] == [4] and contacts_of(r2[2])["inherited"] == [] and whats(r2[2]) == ["tied_apart"], (contacts_of(r1[2]), contacts_of(r2[2])))
+    rc, out, rep, o = go(b, "k14", Deck_with(contact("AUTOMATIC_SINGLE_SURFACE_TIEBREAK", 0, 0, 5, 0, cid=1, opt=[fields(2, "10.0", "10.0")]) + PAIR))
+    check("K-14 전체 TIEBREAK 는 새 파트를 막는 전체 접촉이다", rc == 0 and contacts_of(rep)["covered_by_all"] is True and whats(rep) == ["covered_by_all"], contacts_of(rep))
+    # 이 계획이 지우는 파트는 처음부터 없는 것처럼 잰다
+    S6 = ["*SET_PART_LIST", fields(6), fields(2)]
+    del3 = {3: {"action": "delete"}}
+    for tag, extra, gone in (("K-15 전체", contact("TIED_SURFACE_TO_SURFACE", 1, 0, 3, 5, cid=3), 7), ("K-16 뺀 파트 세트", S6 + contact("TIED_SURFACE_TO_SURFACE", 1, 6, 3, 6, cid=3), 8)):
+        for opt in ("", "new_part_contacts: inherit\n"):
+            rc, out, rep, o = go(b, tag[:4] + opt[:3], Deck_with(extra), near(x=9.0, y=0.0), rows=del3, opt=opt)
+            c = contacts_of(rep)
+            check("%s 를 상대로 묶을 때 지우는 파트의 옛 겉면에 닿은 것은 닿은 것이 아니다(%s)" % (tag, opt.strip()[-7:] or "report"), rc == 0 and
+                  c["inherited"] == c["inheritable"] == [] and "에서 %d 떨어져" % gone in why_of(rep, "tied_apart")[0], (out[-300:], c))
+    rc, out, rep, o = go(b, "k17", Deck_with(S6 + contact("TIED_SURFACE_TO_SURFACE", 1, 6, 3, 6, cid=3), places=((1, 0.0), (2, 1.0), (3, 0.0 - 1.0))), far())
+    check("K-17 뺀 파트 세트를 상대로 묶을 때 뺀 파트에 가까운 것은 닿은 것이 아니다", rc == 0 and contacts_of(rep)["inherited"] == [], contacts_of(rep))
+    rc, out, rep, o = go(b, "k17b", Deck_with(S6 + contact("TIED_SURFACE_TO_SURFACE", 1, 6, 3, 6, cid=3), places=((1, -3.0), (2, 1.0), (3, -4.0))))
+    check("K-17b — 뺀 파트에만 닿았다", rc == 0 and contacts_of(rep)["inherited"] == [] and whats(rep)[0] == "tied_apart", contacts_of(rep))
+    # 단일면 묶음 — 상대는 같은 세트의 다른 파트
+    S5 = ["*SET_PART_LIST", fields(5), fields(1, 2)]
+    one = contact("AUTOMATIC_SINGLE_SURFACE_TIED", 5, 0, 2, 0, cid=3)
+    r1, r2 = go(b, "k18", Deck_with(S5 + one)), go(b, "k18f", Deck_with(S5 + one), far())
+    check("K-18 단일면 묶음 — 같은 세트의 파트에 닿을 때만 든다", blocks(r1[3], "*SET_PART") == [S5 + [fields(10)]] and blocks(r2[3], "*SET_PART") == [S5] and
+          whats(r2[2]) == ["tied_apart"], (contacts_of(r1[2]), contacts_of(r2[2])))
+    rc, out, rep, o = go(b, "k19", Deck_with(contact("TIED_SURFACE_TO_SURFACE", 1, 1, 3, 3, cid=3)), far())
+    check("K-19 자신과 묶이던 접촉은 닿음을 묻지 않고 새 파트가 자신과 묶인다", rc == 0 and [x[2][:20] for x in blocks(o, "*CONTACT_")] == [fields(1, 1), fields(10, 10)], contacts_of(rep))
+    # 반올림 여유 — 1e6 자리의 틈 0.025(= 5 %)는 덱 글자로 되읽으면 그보다 크다
+    X = 1.0e6
+    d = Deck_with(tied)
+    d.nodes = {k: (p[0], p[1] + X, p[2]) for k, p in d.nodes.items()}
+    ns, es = cube(10, 1.0, 1000, 1000, y=X + 1.0252)
+    gap = min(float("%.9e" % p[1]) for p in ns.values()) - max(float("%.9e" % p[1]) for p in d.nodes.values())
+    rc, out, rep, o = go(b, "k20", d, new_part(10, 1, ns, es))
+    check("K-20 먼 자리의 반올림만큼은 닿음으로 본다(틈 %.4f > 0.025)" % gap, gap > 0.025 and rc == 0 and len(contacts_of(rep)["inherited"]) == 1 and
+          contacts_of(rep)["inherited"][0]["gap_mm"] is None, contacts_of(rep))
+    d.extra = []
+    rc, out, rep, o = go(b, "k21", d, new_part(10, 1, ns, es))
+    check("K-21 닿은 이웃도 같은 여유로 본다", rc == 0 and touches(rep) == [1, 2], contacts_of(rep))
+
+
+# ── L 접촉 밖의 카드 ─────────────────────────────────────────────────────────
+def part_l(b):
+    print("L 옛 파트를 담은 다른 카드 가운데 새 파트가 빠진 것")
+    probe = Deck()
+    bn, qn = probe.of[1][0], probe.of[2][0]
+    # 5 · 30 은 옛 파트(1)의 세트 · 6 · 31 은 다른 파트(2)의 세트 · 7 · 32 는 새 파트까지 담는 범위
+    SETS = ["*SET_PART_LIST", fields(5), fields(1), "*SET_PART_LIST", fields(6), fields(2), "*SET_PART_LIST_GENERATE", fields(7), fields(1, 99),
+            "*SET_NODE_LIST", fields(30), fields(*bn[:4]), "*SET_NODE_LIST", fields(31), fields(*qn[9:13]), "*SET_NODE_LIST_GENERATE", fields(32), fields(1, 9999)]
+    v, z = fields("1.0", "0.0", "0.0"), fields("0.0")
+    P, S, N = (1, 2, None), (5, 6, 7), (30, 31, 32)
+    # (이름, 번호 셋(옛 · 남 · 모두), 카드 묶음을 짓는 함수) — 묶음 둘을 이어 둘째 자리도 읽는지 본다
+    table = [
+        ("*INITIAL_VELOCITY", N, lambda i: [fields(i), v]),
+        ("*INITIAL_VELOCITY", N, lambda i: [fields(i, 31), v, z]),
+        ("*INITIAL_VELOCITY_GENERATION", S, lambda i: [fields(i, 1, 0, 1), z]),
+        ("*INITIAL_VELOCITY_GENERATION", P, lambda i: [fields(i, 2, 0, 1), z]),
+        ("*INITIAL_VELOCITY_GENERATION", N, lambda i: [fields(i, 3, 0, 1), z]),
+        ("*INITIAL_VELOCITY_NODE", (bn[0], qn[9], None), lambda i: [fields(i, "1.0")]),
+        ("*INITIAL_VELOCITY_RIGID_BODY", P, lambda i: [fields(i, "1.0")]),
+        ("*INITIAL_TEMPERATURE_SET", N, lambda i: [fields(i, "20.0")]),
+        ("*BOUNDARY_TEMPERATURE_SET", N, lambda i: [fields(i, 0, "20.0")]),
+        ("*BOUNDARY_SPC_SET", N, lambda i: [fields(i, 0, 1, 1, 1)]),
+        ("*BOUNDARY_SPC_SET_ID", N, lambda i: [fields(5, "x"), fields(i, 0, 1, 1, 1)]),
+        ("*BOUNDARY_SPC_SET_BIRTH_DEATH", N, lambda i: [fields(i, 0, 1, 1, 1), fields("0.0", "1.0")]),
+        ("*BOUNDARY_PRESCRIBED_MOTION_SET", N, lambda i: [fields(i, 1, 2, 9)]),
+        ("*BOUNDARY_PRESCRIBED_MOTION_SET_ID", N, lambda i: [fields(5, "x"), fields(i, 9, 2, 9), fields("0.0", "0.0")]),
+        ("*BOUNDARY_PRESCRIBED_MOTION_RIGID", P, lambda i: [fields(i, 1, 4, 9), fields("0.0", "0.0")]),
+        ("*BOUNDARY_SPC_SYMMETRY_PLANE", P, lambda i: [fields(5, i), fields("0.1")]),
+        ("*BOUNDARY_SPC_SYMMETRY_PLANE_SET", S, lambda i: [fields(5, i), fields("0.1")]),
+        ("*RIGIDWALL_PLANAR", N, lambda i: [fields(i), z]),
+        ("*RIGIDWALL_PLANAR_ID", N, lambda i: [fields(5), fields(i), z]),
+        ("*RIGIDWALL_PLANAR_FINITE_MOVING_FORCES_ORTHO", N, lambda i: [fields(i)] + [fields(5)] * 6),
+        ("*RIGIDWALL_GEOMETRIC_FLAT", N, lambda i: [fields(i), z, z]),
+        ("*RIGIDWALL_GEOMETRIC_SPHERE_MOTION_ID", N, lambda i: [fields(5), fields(i), z, z, z]),
+        ("*LOAD_BODY_PARTS", S, lambda i: [fields(i)]),
+        ("*LOAD_BODY_GENERALIZED_SET_PART", S, lambda i: [fields(i, 5), z]),
+        ("*LOAD_BODY_GENERALIZED_SET_NODE", N, lambda i: [fields(i, 5), z]),
+        ("*LOAD_GRAVITY_PART", P, lambda i: [fields(i, 3, 9)]),
+        ("*LOAD_GRAVITY_PART_SET", S, lambda i: [fields(i, 3, 9)]),
+        ("*LOAD_NODE_SET", N, lambda i: [fields(i, 1, 9)]),
+        ("*LOAD_NODE_SET_ONCE", N, lambda i: [fields(i, 1, 9), fields(5)]),
+        ("*LOAD_RIGID_BODY", P, lambda i: [fields(i, 1, 9)]),
+        ("*LOAD_THERMAL_CONSTANT", N, lambda i: [fields(i), z]),
+        ("*DAMPING_PART_MASS", P, lambda i: [fields(i, 9, "1.0", 1), z]),
+        ("*DAMPING_PART_MASS_SET", S, lambda i: [fields(i, 9)]),
+        ("*DAMPING_PART_STIFFNESS", P, lambda i: [fields(i, "0.1")]),
+        ("*DAMPING_PART_STIFFNESS_SET", S, lambda i: [fields(i, "0.1")]),
+        ("*DAMPING_PART_STRUCTURAL", P, lambda i: [fields(i, "0.1")]),
+        ("*DAMPING_FREQUENCY_RANGE", S, lambda i: [fields("0.1", 1, 5, i)]),
+        ("*DAMPING_FREQUENCY_RANGE_DEFORM", S, lambda i: [fields("0.1", 1, 5, i, 0, 0, 1), fields(0, 0, 0, 5)]),
+        ("*DAMPING_RELATIVE", S, lambda i: [fields("0.1", 1, 2, i)]),
+        ("*DEFORMABLE_TO_RIGID", P, lambda i: [fields(i, 0, "PART")]),
+        ("*DEFORMABLE_TO_RIGID", S, lambda i: [fields(i, 0, "PSET")]),
+        ("*ELEMENT_MASS_PART", P, lambda i: ["%8d%16.4f" % (i, 1.0)]),
+        ("*ELEMENT_MASS_PART_SET", S, lambda i: ["%8d%16.4f" % (i, 1.0)]),
+    ]
+    for k, (kw, (old, other, every), card) in enumerate(table):
+        got = {}
+        for tag, i in (("old", old), ("other", other), ("every", every)):
+            if i is None:
+                continue
+            d = Deck_with(SETS + [kw] + card(other) + card(i))
+            rc, out, rep, o = go(b, "l%d%s" % (k, tag), d, opt="")
+            rv = [(r["what"], r["keyword"], r["line"]) for r in contacts_of(rep).get("review", []) if r["what"] in ("missing_in_card", "card_unread")]
+            got[tag] = (rc, rv, d.lines().index(kw) + 1, len(warned(rep, "new_part_no_initial_velocity")))
+        rc, rv, line, vel = got["old"]
+        ok = rc == 0 and rv == [("missing_in_card", kw, line)] and vel == (1 if kw.startswith("*INITIAL_VELOCITY") else 0)
+        ok = ok and all(got[t][0] == 0 and got[t][1] == [] and got[t][3] == 0 for t in ("other", "every") if t in got)
+        check("L-1 %s(%s) — 옛 파트의 것이면 한 줄 · 남의 것 · 새 파트까지 담는 것이면 없다" % (kw, {5: "파트 세트", 30: "절점 세트", 1: "PID"}.get(old, "절점")), ok, got)
+    # 0 = 모두 · 상자 · 빼는 세트
+    vel = lambda *c: ["*INITIAL_VELOCITY"] + [x for i in c for x in (fields(*i), v) + ((z,) if len(i) > 1 and i[1] else ())]
+    for tag, extra, want, warn in (("L-2 NSID 0(모든 절점)", vel((0,)), [], 0), ("L-3 NSID 0 · 옛 파트를 빼는 세트", vel((0, 30)), ["missing_in_card"], 0),
+                                   ("L-4 NSID 0 · 상자", vel((0, 0, 7)), ["card_unread"], 0), ("L-5 한 카드는 모두 · 한 카드는 옛 파트만", vel((0,), (30,)), ["missing_in_card"], 0),
+                                   ("L-5b 새 파트를 빼는 세트만 있다", ["*SET_NODE_LIST_GENERATE", fields(33), fields(1000, 9999)] + vel((30, 33)), ["missing_in_card"], 1),
+                                   ("L-6 매개변수 번호", vel(("&ns",)), ["card_unread"], 0), ("L-7 댐핑 PSID 0(모든 파트)", ["*DAMPING_FREQUENCY_RANGE", fields("0.1", 1, 5)], [], 0)):
+        rc, out, rep, o = go(b, tag[:3], Deck_with(SETS + extra))
+        check(tag, rc == 0 and whats(rep) == want and len(warned(rep, "new_part_no_initial_velocity")) == warn, (contacts_of(rep), rep.get("warnings")))
+    rc, out, rep, o = go(b, "l8", Deck_with(SETS + ["*INITIAL_VELOCITY_GENERATION", fields(5, 1, 0, "1.0"), z]))
+    w = warned(rep, "new_part_no_initial_velocity")
+    check("L-8 inherit 에서도 초기 속도가 빠지면 따로 경고한다 · 카드 이름을 적는다 · 덱의 카드는 그대로", rc == 0 and [x["pid"] for x in w] == [10] and
+          "*INITIAL_VELOCITY_GENERATION" in w[0]["detail"] and len(blocks(o, "*INITIAL_VELOCITY")) == 1 and "[WARN] [PID 10] new_part_no_initial_velocity" in out, (w, out[-300:]))
+    inert = lambda vx: ["*PART_INERTIA", "part 5", fields(5, 1, 1), fields("0.0", "0.0", "0.0", "1.0"), fields("1.0"), fields(vx)]
+    r1, r2 = (go(b, "l9%d" % k, Deck_with(inert(vx)), near(like=5)) for k, vx in enumerate(("3.0", "0.0")))
+    check("L-9 *PART_INERTIA 의 초기 속도도 본다 · 0 이면 없다", [r["keyword"] for r in contacts_of(r1[2])["review"] if r["what"] == "missing_in_card"] == ["*PART_INERTIA"] and
+          len(warned(r1[2], "new_part_no_initial_velocity")) == 1 and "missing_in_card" not in whats(r2[2]) and not warned(r2[2], "new_part_no_initial_velocity"),
+          (r1[1][-300:], contacts_of(r1[2]), contacts_of(r2[2])))
+    for tag, extra, want in (("L-10 칸 뜻을 모르는 카드에 그 세트 번호가 있다", ["*DEFINE_FRICTION_SCALING", fields(1, 5)], ["card_unread"]),
+                             ("L-11 새 파트도 든 세트 번호면 말하지 않는다", ["*DEFINE_FRICTION_SCALING", fields(1, 7)], []),
+                             ("L-12 출력 · 세트의 세트는 말하지 않는다", ["*DATABASE_CROSS_SECTION_SET", fields(9, 0, 5), "*SET_PART_ADD", fields(8), fields(5), "*INTERFACE_SPRINGBACK_LSDYNA", fields(5)], []),
+                             ("L-13 제어 카드의 파트 세트 칸", ["*CONTROL_ACCURACY", fields(0, 0, 5)], ["missing_in_card"]),
+                             ("L-14 대칭면 카드의 둘째 줄은 번호가 아니다", ["*BOUNDARY_SPC_SYMMETRY_PLANE_SET", fields(1, 6), fields(9, 5)], [])):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(SETS + extra))
+        check(tag, rc == 0 and whats(rep) == want, contacts_of(rep))
+    rc, out, rep, o, d, same = include_case(b, "l15", [], SETS[:3] + ["*DAMPING_PART_MASS_SET", fields(5, 9)])
+    m = [r for r in contacts_of(rep)["review"] if r["what"] == "missing_in_card"]
+    check("L-15 인클루드의 카드도 본다 — 파일과 그 안의 줄", rc == 0 and [(r["file"], r["line"]) for r in m] == [("inc/c.k", 5)], (out[-300:], contacts_of(rep)))
+    ns, es = cube(10, 1.0, 1000, 1000, y=1.0)
+    rc, out, rep, o = go(b, "l16", Deck_with(SETS + ["*DAMPING_PART_MASS_SET", fields(5, 9)]), new_part(10, 1, ns, es, deck_pid=None))
+    check("L-16 닮은 옛 파트를 모르면 견줄 것이 없다", rc == 0 and whats(rep) == ["no_basis"], contacts_of(rep))
+
+
+# ── M 검토가 찾은 결함(12-22) ────────────────────────────────────────────────
+def part_m(b):
+    print("M 읽지 못한 접촉 · 상자 · 드문 번호 · 이중 짝")
+    S5 = ["*SET_PART_LIST", fields(5), fields(1, 3)]
+    pair5 = contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3)
+    wide = lambda *v: "".join("%20s" % x for x in v)
+    plus = ["*CONTACT_TIED_SURFACE_TO_SURFACE +", wide(5, 2, 2, 3), C2, C3]
+    amp = lambda a: contact("TIED_SURFACE_TO_SURFACE", 0, 0, 0, 0, cid=4, c1=a)
+    for tag, extra, how in (("M-1 Card 1 에 매개변수", amp(card1(5, 2, 2, 3, "&box1")), "set_copy"), ("M-2 세트 번호가 매개변수", amp(card1("&s", 2, 2, 3)), "set_copy"),
+                            ("M-3 20 칸 접촉", plus, "set_copy"), ("M-4 20 칸 접촉이 다른 세트를 쓴다", ["*CONTACT_TIED_SURFACE_TO_SURFACE +", wide(77, 2, 2, 3), C2, C3], "set_add"),
+                            ("M-5 대칭면 구속(_SET)", ["*BOUNDARY_SPC_SYMMETRY_PLANE_SET", fields(1, 5), fields("0.1")], "set_copy"),
+                            ("M-6 대칭면 구속(파트 번호 5)", ["*BOUNDARY_SPC_SYMMETRY_PLANE", fields(1, 5), fields("0.1")], "set_add"),
+                            ("M-7 다른 카드의 세트 번호가 매개변수", ["*DAMPING_PART_MASS_SET", fields("&s", 9)], "set_copy"),
+                            ("M-8 IGS -5", ["*CONTROL_IMPLICIT_GENERAL", fields(1, "0.1", 0, 0, -5)], "set_copy"), ("M-9 IGS 5", ["*CONTROL_IMPLICIT_GENERAL", fields(1, "0.1", 0, 0, 5)], "set_add"),
+                            ("M-10 IRIGID 5", ["*INITIAL_VELOCITY", fields(0, 0, 0, 5), fields("1.0")], "set_copy"),
+                            ("M-11 PIDOSU 5", ["*CONTROL_ACCURACY", fields(0, 0, 5)], "set_copy"), ("M-12 PSFAIL 5", ["*CONTROL_SOLID", fields(0, 0, 0, 0, 5)], "set_copy")):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(S5 + pair5 + extra))
+        inh = contacts_of(rep)["inherited"]
+        want = [S5 + [fields(10)]] if how == "set_add" else [S5, [S5[0], fields(6), S5[2], fields(10)]]
+        check(tag + " — " + how, rc == 0 and [e["how"] for e in inh] == [how] and blocks(o, "*SET_PART") == want, (out[-300:], inh, blocks(o, "*SET_PART")))
+    # 고칠 수 없는 세트
+    for tag, extra in (("M-13 정의가 둘인 세트", S5 + ["*SET_PART_LIST", fields(5), fields(3)]), ("M-14 20 칸 세트", ["*SET_PART_LIST +", wide(5), wide(1, 3)])):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(extra + pair5))
+        check(tag + " — 짓지 않고 review", rc == 0 and contacts_of(rep)["inherited"] == [] and whats(rep) == ["part_set"] and
+              blocks(o, "*SET_PART") == blocks(extra + ["*END"], "*SET_PART"), (out[-300:], contacts_of(rep)))
+    left = lambda *v: "".join("%-20s" % x for x in v)
+    rc, out, rep, o = go(b, "m14b", Deck_with(["*SET_PART_LIST_TITLE +", "set five", left(5), left(1, 3)] + pair5))
+    check("M-14b 왼쪽에 붙여 쓴 20 칸 세트 — 10 칸으로도 읽히지만 고치지 않는다", rc == 0 and contacts_of(rep)["inherited"] == [] and "20 칸" in why_of(rep, "part_set")[0], contacts_of(rep))
+    rc, out, rep, o = go(b, "m14c", Deck_with(["*SET_PART_LIST_COLLECT", fields(5), fields(1), "*SET_PART_LIST_COLLECT", fields(5), fields(3)] + pair5))
+    check("M-14c 나눠 적은 세트(_COLLECT 둘)는 고치지 않는다", rc == 0 and contacts_of(rep)["inherited"] == [] and "정의가 2 개" in why_of(rep, "part_set")[0], contacts_of(rep))
+    rc, out, rep, o = go(b, "m15", Deck_with(["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE +", wide(1, 2, 3, 3), C2, C3]))
+    check("M-15 20 칸 접촉은 베끼지 않는다", rc == 0 and contacts_of(rep)["inherited"] == [] and whats(rep) == ["contact_unread"], contacts_of(rep))
+    many = [near(20 + k, 1, 1.0 + 3 * k, 1.0, 1000 * (k + 1)) for k in range(9)]
+    rc, out, rep, o = go(b, "m16", Deck_with(S5 + pair5), *many)
+    check("M-16 새 파트 아홉 — 목록은 한 줄에 여덟", rc == 0 and blocks(o, "*SET_PART") == [S5 + [fields(*range(20, 28)), fields(28)]], (out[-300:], blocks(o, "*SET_PART")))
+    G = ["*SET_PART_LIST_GENERATE", fields(5), fields(1, 1)]
+    rc, out, rep, o = go(b, "m17", Deck_with(G + pair5), *many[:5])
+    check("M-17 새 파트 다섯 — 범위는 한 줄에 짝 넷", rc == 0 and blocks(o, "*SET_PART") == [G + [fields(20, 20, 21, 21, 22, 22, 23, 23), fields(24, 24)]], (out[-300:], blocks(o, "*SET_PART")))
+    # 읽지 못한 접촉이 있으면 단정하지 않는다
+    rc, out, rep, o = go(b, "m18", Deck_with(contact("AUTOMATIC_SINGLE_SURFACE", 0, 0, 0, 0, cid=1, c1=card1(0, 0, 5, 0, 0, 0, "&prt", 1))), opt="")
+    w = warned(rep)
+    check("M-18 읽지 못한 전체 접촉 — 「하나도 없다」 고 하지 않고 모르는 접촉 수를 적는다", rc == 0 and len(w) == 1 and "하나도 없다" not in w[0]["detail"] and
+          "읽은 접촉 가운데는 없다" in w[0]["detail"] and "모르는 접촉 1 개" in w[0]["detail"], w)
+    # 옛 파트 쪽 상자
+    for tag, extra, c1, key in (("M-19 파트 쪽", [], card1(1, 2, 3, 3, 4), "copy"), ("M-20 파트 세트 쪽", S5, card1(5, 2, 2, 3, 4), "set_add"), ("M-21 상대로 든 쪽", [], card1(2, 1, 3, 3, 0, 4), "copy")):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(extra + contact("AUTOMATIC_SURFACE_TO_SURFACE", 0, 0, 0, 0, cid=3, c1=c1)))
+        w = warned(rep)
+        check(tag + " 상자 — 베끼되 contact_box 로 말하고 경고를 끄지 않는다", rc == 0 and [e["how"] for e in contacts_of(rep)["inherited"]] == [key] and
+              whats(rep) == ["contact_box"] and len(w) == 1 and "상자" in w[0]["detail"] and touches(rep) == [1, 2], (contacts_of(rep), w))
+    rc, out, rep, o = go(b, "m22", Deck_with(contact("AUTOMATIC_SURFACE_TO_SURFACE", 0, 0, 0, 0, cid=3, c1=card1(1, 2, 3, 3, 0, 4))))
+    check("M-22 상대 쪽 상자는 새 파트가 드는 것과 무관하다 · 이웃은 모른다고 말한다", rc == 0 and whats(rep) == [] and not warned(rep) and touches(rep) == [1, 2], contacts_of(rep))
+    # CID
+    own = contact("AUTOMATIC_SURFACE_TO_SURFACE", 3, 2, 3, 3, cid=40)
+    pcid = ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", "%10s%s" % ("&cid1", "title"), card1(1, 2, 3, 3), C2, C3]
+    for tag, par, want, rv in (("M-23 CID 매개변수(값 77)", ["*PARAMETER", "I   cid1  %10d" % 77], 78, []), ("M-24 쉼표로 쓴 매개변수", ["*PARAMETER", "I cid1, 77"], 78, []),
+                               ("M-25 식으로 준 값(모른다)", ["*PARAMETER_EXPRESSION", "I   cid1  other + 1"], 41, ["contact_id"])):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(par + own + pcid))
+        check(tag, rc == 0 and contacts_of(rep)["inherited"][0]["to"] == want and whats(rep) == rv, (out[-300:], contacts_of(rep)))
+    no_id = contact("AUTOMATIC_SURFACE_TO_SURFACE", 3, 2, 3, 3)
+    rc, out, rep, o = go(b, "m26", Deck_with(contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=1) + no_id))
+    check("M-26 CID 없는 접촉이 섞이면 새 CID 는 접촉 수 위 — 차례 번호 1 · 2 · 3 과 겹치지 않는다", rc == 0 and contacts_of(rep)["inherited"][0]["to"] > 3 and whats(rep) == [], contacts_of(rep))
+    r1, r2 = (go(b, "m27%d" % k, Deck_with(contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3) + contact("AUTOMATIC_SURFACE_TO_SURFACE", 3, 2, 3, 3, cid=c))) for k, c in enumerate((3, 9)))
+    check("M-27 베낀 접촉에도 CID 가 없으면 차례 번호(3)가 덱의 CID 와 겹칠 때 말한다", whats(r1[2]) == ["contact_id"] and whats(r2[2]) == [], (contacts_of(r1[2]), contacts_of(r2[2])))
+    # 인클루드의 *PARAMETER_LOCAL
+    local = ["*PARAMETER_LOCAL", "R   myfs         0.3"]
+    use = ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", "%10dabc" % 60, card1(1, 2, 3, 3), fields("&myfs", "0.1"), C3]
+    for tag, inc, ok in (("M-28 그 이름을 쓰는 접촉", local + use, False), ("M-29 안 쓰는 접촉", local + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=60), True),
+                         ("M-30 보통 *PARAMETER 를 쓰는 접촉", ["*PARAMETER"] + local[1:] + use, True)):
+        rc, out, rep, o, d, same = include_case(b, tag[:4], [], inc)
+        check(tag + (" 은 주 덱에 베낀다" if ok else " 은 베끼지 않는다(그 파일을 다 읽으면 값이 사라진다)"), rc == 0 and same and len(contacts_of(rep)["inherited"]) == ok and
+              whats(rep) == ([] if ok else ["include_contact"]) and not (not ok and any("&myfs" in l for l in o)), (out[-300:], contacts_of(rep)))
+    rc, out, rep, o, d, same = include_case(b, "m31", contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3), local + ["*SET_PART_LIST", fields(5, "&myfs"), fields(1, 3)])
+    check("M-31 세트가 그 이름을 쓰면 세트도 베끼지 않는다", rc == 0 and same and contacts_of(rep)["inherited"] == [] and whats(rep) == ["part_set"], (out[-300:], contacts_of(rep)))
+    # 파트마다 준 마찰
+    fr = lambda fs, fd="0.0": contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=3)[:-2] + [fields(fs, fd), C3]
+    table = lambda i, *rows: ["*DEFINE_FRICTION", fields(i, "0.1")] + [fields(*r) for r in rows]
+    PS = ["*SET_PART_LIST", fields(8), fields(1), "*SET_PART_LIST_GENERATE", fields(9), fields(1, 99)]
+    row = (1, 2, "0.3", "0.3")
+    for tag, extra, n in (("M-32 표에 옛 파트의 짝", table(7, row) + fr("-2.0"), 1), ("M-33 표에 새 파트의 짝도", table(7, row, (2, 10)) + fr("-2.0"), 0),
+                          ("M-34 표가 둘이면 FD 의 표만", table(7, (3, 2)) + table(8, row) + fr("-2.0", "7.0"), 0), ("M-35 FD 의 표에 있다", table(7, row) + table(8, (3, 2)) + fr("-2.0", "7.0"), 1),
+                          ("M-36 파트 세트로 준 짝(PSET)", PS + table(7, (8, 2, "0.3", 0, 0, 0, "PSET")) + fr("-2.0"), 1),
+                          ("M-37 새 파트도 든 파트 세트", PS + table(7, (9, 2, "0.3", 0, 0, 0, "PSET")) + fr("-2.0"), 0), ("M-38 FS 가 보통 값이면 보지 않는다", table(7, row) + fr("0.2"), 0)):
+        rc, out, rep, o = go(b, tag[:4], Deck_with(extra))
+        check(tag, rc == 0 and whats(rep) == ["part_friction"] * n, contacts_of(rep))
+    d = Deck_with(["*PART_CONTACT", "part 5", fields(5, 1, 1), fields("0.4", "0.4")] + contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 3, 3, cid=3)[:-2] + [fields("-1.0"), C3])
+    rc, out, rep, o = go(b, "m39", d, near(like=5))
+    check("M-39 FS -1 — 옛 파트의 *PART_CONTACT 마찰은 새 파트에 없다", rc == 0 and whats(rep) == ["part_friction"], (out[-300:], contacts_of(rep)))
+    # 이중 짝 — 새 파트 둘
+    n1, n2 = near(10, 1, 1.0, 1.0, 1000), near(11, 1, 2.0, 1.0, 2000)
+    rc, out, rep, o = go(b, "m40", Deck_with(S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3)), n1, n2)
+    cs, st = [x[2][:20] for x in blocks(o, "*CONTACT_")], {x[1]: x[2:] for x in blocks(o, "*SET_PART")}
+    members = lambda sid: {int(v) for l in st[sid] for v in l.split()}
+    pairs = []
+    for c in cs:
+        a, s = int(c[:10]), c[10:20]
+        pairs += [frozenset((a, m)) for m in members(s)]
+    want = {frozenset(p) for p in ((1, 1), (1, 3), (10, 1), (10, 3), (10, 10), (11, 1), (11, 3), (11, 10), (11, 11))}
+    check("M-40 한쪽 파트 · 다른 쪽 그 파트가 든 세트 · 새 파트 둘 — 필요한 짝이 저마다 한 번", rc == 0 and len(pairs) == len(set(pairs)) and set(pairs) == want and
+          whats(rep, 0) == whats(rep, 1) == [], (cs, st, contacts_of(rep), contacts_of(rep, 1)))
+    G2 = S5 + ["*SET_PART_LIST", fields(5), fields(9)]
+    rc, out, rep, o = go(b, "m41", Deck_with(G2 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3)))
+    check("M-41 그 세트를 베낄 수 없으면 원래 세트를 가리킨 채 베끼고 말한다", rc == 0 and [x[2][:20] for x in blocks(o, "*CONTACT_")] == [fields(1, 5), fields(10, 5)] and
+          "part_set" in whats(rep), contacts_of(rep))
+
+
+# ── N 새 파트 둘 사이 ────────────────────────────────────────────────────────
+def part_n(b):
+    print("N 새 파트 둘 사이의 접촉")
+    n1 = near(10, 1, 1.0, 1.0, 1000)
+    rc, out, rep, o = go(b, "n1", Deck(), n1, near(11, 1, 2.2, 1.0, 2000))
+    check("N-1 새 파트 둘 사이 0.2(모서리의 40 %)는 닿은 것이 아니다", rc == 0 and whats(rep, 0) == whats(rep, 1) == [], contacts_of(rep))
+    S5 = ["*SET_PART_LIST", fields(5), fields(2, 3)]
+    d = Deck_with(S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 5, 3, 2, cid=3))
+    for tag, a, c in (("N-2", 1, 2), ("N-3", 2, 1)):
+        rc, out, rep, o = go(b, tag, d, near(10, a, 1.0, 1.0, 1000), near(11, c, 2.0, 1.0, 2000))
+        check("%s 베낀 접촉이 두 새 파트를 함께 받으면 말하지 않는다(닮은 파트 %d · %d)" % (tag, a, c), rc == 0 and "new_parts_touch" not in whats(rep, 0) + whats(rep, 1), (contacts_of(rep), contacts_of(rep, 1)))
+    rc, out, rep, o = go(b, "n4", Deck_with(PAIR), near(10, 1, 1.0, 1.0, 1000), near(11, 2, 2.0, 1.0, 2000))
+    check("N-4 저마다 베낀 접촉은 두 새 파트를 함께 받지 않는다", rc == 0 and "new_parts_touch" in whats(rep, 0) and "new_parts_touch" in whats(rep, 1), contacts_of(rep))
+    # 옛 묶음 짝(1 - 2)의 닮은꼴 둘 — 전체 접촉이 둘을 막아도 붙이지는 않는다
+    tied = contact("TIED_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=4)
+    two = lambda a, c: (near(10, a, 20.0, 0.0, 1000), near(11, c, 21.0, 0.0, 2000))
+    r1, r2, r3 = go(b, "n5", Deck_with(WHOLE + tied), *two(1, 2)), go(b, "n5b", Deck_with(WHOLE + tied), *two(1, 3)), go(b, "n5c", Deck_with(WHOLE + tied), *two(1, 1))
+    y = why_of(r1[2], "new_parts_touch")
+    check("N-5 옛 묶음 짝의 닮은꼴 둘이 닿으면 전체 접촉이 있어도 말한다 · 묶이지 않던 짝이면 말하지 않는다", whats(r1[2]) == whats(r1[2], 1) == ["tied_apart", "new_parts_touch"] and
+          "붙이던" in y[0] and [r["other"] for r in contacts_of(r1[2])["review"] if r["what"] == "new_parts_touch"] == [11] and
+          "new_parts_touch" not in whats(r2[2]) + whats(r3[2]), (contacts_of(r1[2]), contacts_of(r2[2])))
+    S6 = ["*SET_PART_LIST", fields(6), fields(1, 2)]
+    rc, out, rep, o = go(b, "n6", Deck_with(WHOLE + S6 + contact("TIED_SURFACE_TO_SURFACE", 6, 6, 2, 2, cid=4)), near(10, 1, 1.0, 1.0, 1000), near(11, 2, 2.0, 1.0, 2000))
+    check("N-6 물려받은 묶음이 두 새 파트를 붙이면 말하지 않는다", rc == 0 and whats(rep, 0) == whats(rep, 1) == [], (contacts_of(rep), contacts_of(rep, 1)))
+    # 점용접 재질
+    ns, es = cube(10, 1.0, 1000, 1000, y=1.0)
+    for tag, mat in (("N-7 *MAT_SPOTWELD", "*MAT_SPOTWELD"), ("N-8 *MAT_100", "*MAT_100")):
+        d = Deck_with(["*SET_PART_LIST", fields(6), fields(3)] + contact("AUTOMATIC_SINGLE_SURFACE", 6, 0, 6, 0, cid=1) + [mat, fields(9, "7.8e-9", "2.1e5", "0.3")])
+        rc, out, rep, o = go(b, tag[:3], d, new_part(10, 1, ns, es, mid=9))
+        check(tag + " 새 파트는 뺀 파트 세트로 건 전체 접촉에도 들지 않는다", rc == 0 and contacts_of(rep)["covered_by_all"] is False and len(warned(rep)) == 1, (out[-300:], contacts_of(rep)))
+
+
+# ── O 되읽기 ─────────────────────────────────────────────────────────────────
+def part_o(b):
+    """쓴 덱의 접촉이 기대와 다르면 verify 로 거절한다 — gdb 로 되읽기 앞에 멈춰 임시 산출을 바꾼다(못 멈추면 SKIP)"""
+    print("O 쓴 덱의 되읽기")
+    gdb = shutil.which("gdb")
+    d = Deck_with(["*SET_PART_LIST", fields(5), fields(1, 3)] + contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3) + contact("AUTOMATIC_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=4))
+    for tag, old, new, why in (("O-1 베낀 접촉의 상대", fields(10, 2, 3, 3), fields(10, 3, 3, 3), "접촉"), ("O-2 세트에 더한 줄", "\n" + fields(10) + "\n", "\n" + fields(11) + "\n", "파트 세트"),
+                               ("O-0 바꾸지 않으면 지난다", "", "", "")):
+        go(b, "o_" + tag[:3], d)
+        dd = os.path.join(TMP, "o_" + tag[:3])
+        for n in ("out.k", "out_carryover.json"):
+            os.remove(os.path.join(dd, n))
+        with open(os.path.join(dd, "swap.py"), "w") as f:
+            f.write("import glob, sys\nold, new = %r, %r\nfor p in glob.glob('.*.k') + glob.glob('*.k'):\n    s = open(p, 'rb').read().decode('utf-8', 'surrogateescape')\n"
+                    "    if s.count('=== apply_carryover_plan') and s.count(old) and old:\n        open(p, 'wb').write(s.replace(old, new, 1).encode('utf-8', 'surrogateescape'))\n        print('SWAPPED')\n" % (old, new))
+        out = ""
+        if gdb:
+            p = subprocess.run([gdb, "-batch", "-nx", "-ex", "set pagination off", "-ex", "set breakpoint pending on", "-ex", "break KooRemapper::ModelAssembler::verifyCarryoverOutput",
+                                "-ex", "run", "-ex", "shell '%s' -I swap.py" % sys.executable, "-ex", "continue", "--args", b, OP, "a.yaml"], cwd=dd, capture_output=True, text=True,
+                               timeout=900, encoding="utf-8", errors="replace")
+            out = p.stdout + p.stderr
+        if "Breakpoint 1, " not in out or (old and "SWAPPED" not in out):
+            print("  %s SKIP — gdb 로 verifyCarryoverOutput 앞에 멈추지 못했다(gdb 없음 · 심볼 없는 바이너리 · ptrace 막힘)" % tag[:3])
+            continue
+        rp = os.path.join(dd, "out_carryover.json")
+        rep = json.load(open(rp, encoding="utf-8")) if os.path.exists(rp) else {}
+        bad = [x["detail"] for x in rep.get("problems", []) if x["kind"] == "verify"]
+        ok = rep.get("ok") is False and len(bad) == 1 and why in bad[0] and not os.path.exists(os.path.join(dd, "out.k")) if old else rep.get("ok") is True and os.path.exists(os.path.join(dd, "out.k"))
+        check(tag + (" 을 바꾸면 verify · 덱을 쓰지 않는다" if old else ""), ok, (bad, rep.get("ok"), out[-300:]))
+
+
 def main():
     global TMP
     if len(sys.argv) < 2:
@@ -733,7 +1205,7 @@ def main():
     b = os.path.abspath(sys.argv[1])
     TMP = tempfile.mkdtemp(prefix="npc_")
     try:
-        for f in (part_a, part_b, part_b2, part_c, part_d, part_e, part_f, part_g, part_h, part_i):
+        for f in (part_a, part_b, part_b2, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o):
             try:
                 f(b)
             except Exception as e:   # 한 묶음이 터져도 나머지를 본다

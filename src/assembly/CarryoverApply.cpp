@@ -2976,9 +2976,16 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             if (row.valid && row.action == Action::Delete) in.deleted.insert(row.pid);
         for (const auto& j : jobs) {
             if (j.scan.elems.empty()) continue;   // 조각을 못 읽었다(까닭은 이미 말했다)
+            // 조각의 셸 두께 — 조각이 새 섹션 카드를 가져오면 그 T1, 아니면 덱의 그 섹션(모르면 0)
+            const bool shellPart = std::any_of(j.scan.elems.begin(), j.scan.elems.end(), [](const auto& e) { return e.shell; });
+            double shellT = 0;
+            if (auto sec = M.shellSections.find(static_cast<int>(j.h->secid)); sec != M.shellSections.end()) shellT = sec->second.thickness;
+            for (const auto& s : j.scan.sections)
+                if (s.shell && s.secid == j.h->secid && s.t1Given) shellT = s.t1;
+            if (!(shellT > 0)) shellT = 0;
             if (!j.added) {
                 double unused = 0;
-                newcontacts::fragmentSurface(j.scan, in.replaced[j.pid], unused);
+                newcontacts::fragmentSurface(j.scan, shellT, in.replaced[j.pid], unused);
                 continue;
             }
             const auto& a = plan.added[j.row];
@@ -2991,7 +2998,10 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                        (!parts.plain.count(a.likePid) && !variants.count(static_cast<int>(a.likePid))));   // *PART_INERTIA 같은 변형도 그 파트다
             p.hasDistance = a.hasDistance;
             p.distance = a.distance;
-            newcontacts::fragmentSurface(j.scan, p.faces, p.meanEdge);
+            p.nodeLo = j.h->nodeLo + shiftNode;
+            p.nodeHi = j.h->nodeHi + shiftNode;
+            p.thinUnknown = shellPart && shellT == 0;
+            newcontacts::fragmentSurface(j.scan, shellT, p.faces, p.meanEdge);
             fresh.push_back(std::move(p));
             carriedRow.push_back(j.row);
         }
@@ -3014,6 +3024,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                                 Vector3D(nd->position.x + f.disp[3 * i], nd->position.y + f.disp[3 * i + 1], nd->position.z + f.disp[3 * i + 2]);
                 }
             }
+            for (const auto& [k, sj] : secJobs) in.shellT[sj.pid] = sj.thickness;
             in.lines = &S;
             in.mesh = &M;
             in.deckFw = fw;
@@ -3027,7 +3038,10 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             };
             in.inherit = opt.inherit && P.empty();
             int cid = in.inherit ? ct_findMaxContactId(S) : 0;   // 닫힘 전체의 가장 큰 CID 위로 — 세트 번호는 공용 커서(역시 닫힘 전체)
-            in.newCid = [&]() { return bumpId(cid, "접촉 번호"); };
+            in.newCid = [&](int above) {
+                cid = std::max(cid, above);
+                return bumpId(cid, "접촉 번호");
+            };
             in.newSid = [&]() { return bumpId(maxSetId_, "세트 번호"); };
             carried = newcontacts::plan(in, fresh);
             for (size_t k = 0; k < carriedRow.size(); ++k) rep.added[carriedRow[k]].contacts = carried.rows[k];
@@ -3256,12 +3270,23 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
     for (size_t k = 0; k < carriedRow.size(); ++k) {
         const auto& ar = rep.added[carriedRow[k]];
         const auto& c = ar.contacts;
+        const std::string who = "새 파트 " + ar.name + "(PID " + std::to_string(ar.pid) + ")";
         if (carried.noContact[k])
-            warn(ar.pid, "new_part_no_contact", "새 파트 " + ar.name + "(PID " + std::to_string(ar.pid) + ")가 드는 접촉이 하나도 없다 — 다른 파트를 뚫고 지나간다 · " +
-                                                    (c.inheritable.empty() ? std::string("물려받을 수 있는 접촉도 없다")
-                                                                           : "닮은 옛 파트 PID " + std::to_string(c.likePid) + " 에게서 물려받을 수 있는 접촉 " +
-                                                                                 std::to_string(c.inheritable.size()) + " 개(new_part_contacts: inherit)") +
-                                                    " · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개(보고 added[].contacts)");
+            warn(ar.pid, "new_part_no_contact",
+                 who + (carried.doubt[k] ? "가 드는 접촉이 읽은 접촉 가운데는 없다 — 드는지 모르는 접촉 " + std::to_string(carried.doubt[k]) +
+                                               " 개(읽지 못한 카드 · 상자 · 풀지 못한 세트)에도 없으면 다른 파트를 뚫고 지나간다 · "
+                                         : std::string("가 드는 접촉이 하나도 없다 — 다른 파트를 뚫고 지나간다 · ")) +
+                     (!c.inherited.empty()    ? "물려받은 접촉 " + std::to_string(c.inherited.size()) + " 개는 상자 안의 것만 든다"
+                      : c.inheritable.empty() ? std::string("물려받을 수 있는 접촉도 없다")
+                                              : "닮은 옛 파트 PID " + std::to_string(c.likePid) + " 에게서 물려받을 수 있는 접촉 " + std::to_string(c.inheritable.size()) +
+                                                    " 개(new_part_contacts: inherit)") +
+                     " · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개(보고 added[].contacts)");
+        for (long long q : carried.touching[k])
+            warn(ar.pid, "new_part_touch_no_contact", who + "가 옛 파트 PID " + std::to_string(q) +
+                                                          " 와 닿는데 둘을 함께 받는 접촉을 찾지 못했다 — 서로 뚫고 지나갈 수 있다 · 어떤 접촉을 걸지 사람이 정한다(보고 added[].contacts.review)");
+        if (!carried.noVelocity[k].empty())
+            warn(ar.pid, "new_part_no_initial_velocity", who + "에 거는 초기 속도를 찾지 못했다 — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 는 " + join(carried.noVelocity[k]) +
+                                                             " 가 담는다 · 없으면 새 파트만 멈춘 채 풀린다(보고 added[].contacts.review)");
         if (!c.inherited.empty())
             infoMessages.push_back(tag + "새 파트 PID " + std::to_string(ar.pid) + " — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 의 접촉 " +
                                    std::to_string(c.inherited.size()) + " 개를 물려받았다 · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개");
