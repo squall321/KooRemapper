@@ -64,7 +64,7 @@ const char* const kKeep[] = {
     "*DATABASE_ABSTAT", "*DATABASE_BNDOUT", "*DATABASE_ELOUT", "*DATABASE_GLSTAT", "*DATABASE_JNTFORC", "*DATABASE_MATSUM", "*DATABASE_NCFORC",
     "*DATABASE_NODFOR", "*DATABASE_NODOUT", "*DATABASE_RBDOUT", "*DATABASE_RCFORC", "*DATABASE_RWFORC", "*DATABASE_SECFORC", "*DATABASE_SPCFORC",
     "*DATABASE_SWFORC", "*DATABASE_TPRINT", "*DATABASE_BINARY_D3PLOT", "*DATABASE_BINARY_D3DUMP", "*DATABASE_BINARY_INTFOR", "*DATABASE_EXTENT_BINARY",
-    "*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_NODE_SET", "*DATABASE_NODAL_FORCE_GROUP", "*TITLE",
+    "*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_NODE_SET", "*DATABASE_NODAL_FORCE_GROUP", "*INTERFACE_SPRINGBACK_LSDYNA", "*TITLE",
 };
 
 bool starts(const std::string& s, const char* head) { return s.rfind(head, 0) == 0; }
@@ -603,6 +603,10 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
         }
     } else if (kw == "*MAT_COHESIVE_MIXED_MODE") {
         if (realOf(cut(b, rows[0]), 1) <= 0) led.mark(bi, Cls::Dropped, "밀도(RO)가 0 이라 starter 가 오류 683 으로 멈춘다");
+        if (rows.size() > 1 && realOf(cut(b, rows[1]), 5) == 0) {     // GAMMA 의 기본은 1 인데 변환기는 2 를 넣는다
+            lineOf(b, rows[1]) = kw_setField(L()[rows[1]], 5 * width(b), width(b), "1.0");
+            led.mark(bi, Cls::Exact, "GAMMA 의 LS-DYNA 기본값 1.0 을 적었다(변환기 기본은 2)");
+        }
     } else if (kw == "*MAT_PLASTIC_KINEMATIC") {
         if (realOf(cut(b, rows[0]), 6) < 1) led.mark(bi, Cls::Approx, "BETA 가 1 보다 작으면 솔리드에서 이동 경화가 사라진다(엔진의 솔리드 LAW44 에 없다)");
     } else if (kw == "*MAT_GENERAL_VISCOELASTIC") {
@@ -667,6 +671,10 @@ std::string OrWriter::checkParts(Ledger& led) {
             continue;
         }
         if (p.composite || !out_[static_cast<size_t>(p.block)].keep) continue;
+        if (!p.mid || !p.secid) {           // 재질 · 섹션 번호를 &변수로 적은 카드는 번호를 모른다 — 판정하지 않는다
+            const auto d = dataOf(static_cast<size_t>(p.block));
+            if (std::any_of(d.begin(), d.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; })) continue;
+        }
         const auto mat = matBlock.find(p.mid);
         const auto sec = m_.sections.find(p.secid);
         const size_t mb = mat == matBlock.end() ? out_.size() : mat->second;
