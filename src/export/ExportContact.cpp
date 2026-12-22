@@ -155,7 +155,8 @@ struct Contacts {
                 if (!g) return s;
                 std::set<Facet> once;
                 size_t missing = 0;
-                for (const FaceHit& h : facesOfSegments(m, {&g->segments})[0]) {
+                const auto hits = facesOfSegments(m, {&g->segments});
+                for (const FaceHit& h : hits[0]) {
                     if (h.elem < 0) { ++missing; continue; }
                     const auto i = static_cast<uint32_t>(h.elem);
                     const bool shell = m.elems[i].family == Family::Shell;

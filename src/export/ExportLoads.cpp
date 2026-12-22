@@ -116,9 +116,11 @@ struct Planner {
             if (p.back().first < plan.end) p.push_back({plan.end, 0.0});
         }
         if (form) {
+            while (p.size() > 2 && p[p.size() - 2].first >= plan.end) p.pop_back();
+            if (Points::value_type &z = p.back(), &y = p[p.size() - 2]; z.first > plan.end) z = {plan.end, y.second + (z.second - y.second) * (plan.end - y.first) / (z.first - y.first)};   // 끝 시각 뒤는 나누지 않는다
             Points q{{p[0].first, 0.0}};
             double v = 0, u = 0;                                                                           // form 1 이면 v 를 쓰지 않는다
-            for (size_t i = 1; i < p.size() && q.back().first < plan.end; ++i) {
+            for (size_t i = 1; i < p.size(); ++i) {
                 const double span = p[i].first - p[i - 1].first, slope = (p[i].second - p[i - 1].second) / span;
                 const int parts = p[i].second == 0 && p[i - 1].second == 0 && (form == 1 || v == 0) ? 1 : 10;
                 for (int k = 0; k < parts; ++k) {
@@ -819,12 +821,16 @@ struct Planner {
                 const int tab = loadTable(r.id(0), 0, bi, bad);
                 if (!bad.empty()) { d.lost(bi, bad); continue; }
                 if (r(2) != 0) d.lost(bi, "동적 이완 때의 곡선(LCIDDR)은 옮기지 않았다");
+                if (t.ansys && plan.kind == Analysis::Static) d.near(bi, "시간 표로 준 체적 가속이다 — ANSYS 문서는 ACEL · CMACEL 의 표를 전이 · 조화 해석에만 적어, 정적 해석이 받는지 확인하지 못했다");
                 for (double& x : a) x *= sf;
                 plan.gravity.push_back({a, tab, partsBlock < 0, parts});
                 d.used(bi);
             }
         }
-        if (partsBlock >= 0 && noParts.empty()) { if (plan.gravity.size() > before) d.used(partsBlock); else d.lost(partsBlock, "옮긴 체적 하중이 없어 걸 것이 없다"); }
+        if (partsBlock < 0 || !noParts.empty()) return;
+        if (plan.gravity.size() == before) { d.lost(partsBlock, "옮긴 체적 하중이 없어 걸 것이 없다"); return; }
+        d.used(partsBlock);
+        if (t.ansys) d.near(partsBlock, "ANSYS 문서는 체적 가속을 건 요소가 다른 컴포넌트에도 들거나 밖의 요소와 절점을 나눠 쓰는 것을 막는다(CMACEL) — 파트의 컴포넌트와 겹친 것을 받는지 확인하지 못했다");
     }
 
     // ── 구속식 ──────────────────────────────────────────────────────────────
