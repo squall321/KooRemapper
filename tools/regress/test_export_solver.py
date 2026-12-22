@@ -923,7 +923,7 @@ def section_k(binary, wd):
                 first = text.split("\n")[2:3]
             a = rep["analysis"]
             check("K-1 ★%s · %s — 해석 종류를 읽고 풀지 못할 때만 말한다" % (name, t), (a["type"], a["model_only"], a["note"]) == (kind, only, said if only else None) and
-                  list(rep)[0] == "analysis" and (said in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
+                  list(rep)[0] == "analysis" and (said + "(" in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
             if only:
                 check("K-2 %s · %s — 파일 머리의 맨 앞 줄이 그 말이다" % (name, t), "MODEL ONLY" in first[0] and "(%s)" % kind in first[0] and first[0].isascii(), first)
                 k = kws(rep)

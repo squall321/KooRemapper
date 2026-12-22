@@ -118,7 +118,7 @@
 {"*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", Cls::Exact, "", "d2r convertrigids.cxx:525-639"},
 {"*CONSTRAINED_NODE_SET", Cls::Exact, "", "d2r convertconstrainednode.cxx:35-160 · 잼"},
 {"*CONSTRAINED_NODE_SET_ID", Cls::Exact, "", "d2r convertconstrainednode.cxx:35-160 · 잼"},
-{"*CONSTRAINED_TIED_NODES_FAILURE", Cls::Approx, "깨지지 않는 묶음(*CONSTRAINED_NODE_SET DOF 7 → /RLINK)으로 적었다 — 소성 변형률이 EPPF 에 이르러도 깨지지 않는다", "사용자 결정 2026-12-22 · d2r convertconstrainednode.cxx:35-160 · 잼(그대로면 모르는 이름)"},
+{"*CONSTRAINED_TIED_NODES_FAILURE", Cls::Approx, "깨지지 않는 묶음(*CONSTRAINED_NODE_SET DOF 7 → /RLINK)으로 적었다 — 소성 변형률이 EPPF 에 이르러도 깨지지 않는다. 묶인 절점 가운데 일부에만 구속(SPC)이 걸려 있으면 그 자리가 벌어진다(starter 경고 312)", "사용자 결정 2026-12-22 · d2r convertconstrainednode.cxx:35-160 · 잼 — 절점을 나눠 쓴 덱과 에너지가 같다 · 그대로면 모르는 이름"},
 {"*CONSTRAINED_INTERPOLATION", Cls::Exact, "", "d2r convertconstrainedinterpolations.cxx:35-179 · 잼"},
 {"*CONSTRAINED_EXTRA_NODES_SET", Cls::Exact, "", "d2r convertrigids.cxx:247-380"},
 {"*CONSTRAINED_EXTRA_NODES_NODE", Cls::Exact, "", "d2r convertrigids.cxx:247-380"},

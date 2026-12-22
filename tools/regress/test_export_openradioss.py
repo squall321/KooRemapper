@@ -297,6 +297,8 @@ def contact(run):
         w = run.why("*CONTACT_" + old)
         check("★*CONTACT_%s → 묶음 — 카드 셋만 남고 근사 · 「깨지지 않는다」" % old, o.of("*CONTACT_" + new) == [idl + c3] and run.cls("*CONTACT_" + old) == "approx" and "깨지지 않는다" in w and
               not [k for k in o.keys() if "TIEBREAK" in k], (o.keys(), o.of("*CONTACT_" + new), w))
+    rc, o, _ = run(BASE + ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK_THERMAL_ID", "         4glue"] + c3 + tail[:1] + [f10(9.0, 0.0, 5.0), f10(1)])
+    check("열전달이 붙은 TIEBREAK 도 카드 셋만 남은 묶음이다", o.of("*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID") == [["         4glue"] + c3] and not [k for k in o.keys() if "TIEBREAK" in k or "THERMAL" in k], o.keys())
     for one in ("AUTOMATIC_SINGLE_SURFACE", "AUTOMATIC_GENERAL"):         # 두 쪽이 한 칸에 적힌 꼴 — SURFB 가 빈 묶음에서는 starter 가 멈춘다(오류 1725)
         rc, o, _ = run(BASE + ["*CONTACT_" + one + "_TIEBREAK_ID", "         4glue"] + c3 + tail)
         w = run.why("*CONTACT_" + one + "_TIEBREAK_ID")
