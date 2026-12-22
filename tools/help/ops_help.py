@@ -1752,6 +1752,20 @@ pids: [1, 2]             # 이 파트의 삼각형만(빼면 덱 전체)
           "삼각형이 max_triangles(기본 8,000,000 — 고른 뒤의 수)를 넘으면 수를 말하고 rc 1 — 아무것도 쓰지 않는다. 요소가 없어도 rc 1.",
           "  거절이면 앞선 실행의 같은 이름 산출은 그대로 남는다. 쓰다 멈추면 이 실행의 두 이름(.bin · .json)을 다 지운다",
           "메시를 **인클루드 닫힘까지** 읽는다 — 마스터 덱도 낸다. 산출이 설정 · 모델 · 그 인클루드와 같은 파일이면 거절한다"])
+op("decktables", "정보·메타", "파트·재질·섹션·접촉·세트 카드를 줄마다 표(JSON)로 — 덱 표(OData)용", "표 테이블 decktables OData 엑셀 재질 목록 섹션 목록 접촉 목록 세트 목록",
+   "KooRemapper decktables <config.yaml>",
+   needs=["examples/stackwrap/flat_stack.k"],
+   files={"dt.yaml": """model: examples/stackwrap/flat_stack.k
+output: stack
+"""},
+   cmds=["KooRemapper decktables dt.yaml"], outputs=["stack_decktables.json"],
+   notes=["산출 — <output>_decktables.json: format · version · complete(인클루드 닫힘을 다 읽었나) · parts · materials · sections ·",
+          "  contacts · sets · notes(못 담은 것 — 못 본 인클루드 · PID 가 매개변수인 파트 · 정의를 못 찾은 재질과 섹션)의 줄 목록. 카드 하나가 한 줄이고 row 가 덱 차례다 — 파트가 쓰지 않는 재질 · 두 번 정의한 번호(n_defs)도 그대로 낸다",
+          "칸 이름은 매뉴얼 카드 칸 이름의 소문자다. 빈 칸 · 못 읽은 칸은 null — 까닭은 null_why · values_reason · members_reason",
+          "접촉의 빈 칸은 LS-DYNA 기본값으로 채운다(적힌 0 은 0). 수가 아닌 칸(& 매개변수)은 null. 카드 자리가 다른 형(_2D_ · _ENTITY …)은 값이 null",
+          "재질은 kind 로 가른다 — structural(MID) · thermal(TMID) · add_on(*MAT_ADD_* — MID 또는 PID). 값(ro · e · pr · sigy)은 리더가 칸 자리를 아는 꼴만",
+          "세트는 멤버 수만 — ADD · GENERATE · COLLECT 를 푼 뒤의 수, 못 풀면 null 과 까닭",
+          "첫 *END 앞까지 · 인클루드 닫힘까지 읽는다. 기하 · 질량은 `modelmeta`, 접촉 파트 쌍도 그쪽이다"])
 op("stackdiagram", "정보·메타", "파트 축범위로 층 모식도 + 중립축", "적층 모식도 층 다이어그램 stackdiagram 중립축 두께",
    "KooRemapper stackdiagram <config.yaml>",
    needs=["examples/stackwrap/flat_stack.k"],

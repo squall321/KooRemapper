@@ -286,6 +286,7 @@ set(COMMAND_SOURCES
     src/commands/section.cpp
     src/commands/surfview.cpp
     src/commands/surfmesh.cpp
+    src/commands/deck_tables.cpp
     src/commands/stackdiagram.cpp
     src/commands/cleanup_nodes.cpp
     src/commands/extract_parts.cpp

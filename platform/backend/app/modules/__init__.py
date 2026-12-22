@@ -20,6 +20,7 @@ def register_routers(app: FastAPI) -> None:
     from app.modules.corpus.routes import router as corpus_router
     from app.modules.downloads.routes import router as downloads_router
     from app.modules.jobs.routes import router as jobs_router
+    from app.modules.odata.routes import router as odata_router
     from app.modules.ontology.routes import admin as ontology_admin_router
     from app.modules.ontology.routes import router as ontology_router
     from app.modules.operations.routes import router as operations_router
@@ -32,6 +33,8 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(users_router, prefix=API_PREFIX)
     app.include_router(sessions_router, prefix=API_PREFIX)
+    # 덱 내용을 표로(OData v4 · 읽기 전용) — 세션 파일마다 서비스 뿌리 하나
+    app.include_router(odata_router, prefix=API_PREFIX)
     # 자동 파이프라인(포털 계약 v1.1) — 원천 auto_changes · 전각도 낙하 해석 auto_*
     app.include_router(auto_router, prefix=API_PREFIX)
     app.include_router(reports_router, prefix=API_PREFIX)
