@@ -18162,144 +18162,70 @@ static std::string ld_generateLoadSegmentSet(int ssid, int lcid, double sf) {
     return ss.str();
 }
 
-// Find tied contacts involving a PID, return their segment set IDs
-// foundPartBased: set true when contact uses SSTYP=3 (part ID, no segment set)
-static std::vector<int> ld_findTiedContactSegSets(
-        const std::vector<std::string>& rawLines,
-        int pid, int contactId, bool& foundPartBased) {
-    std::vector<int> ssids;
-    foundPartBased = false;
-    bool inContact = false;
-    bool isTied = false;
-    bool hasTitle = false;
-    bool needTitle = false;
-    int cardNum = 0;
-    int ssid=0, msid=0, sstyp=0, mstyp=0;
-    int contactCounter = 0;
-    std::string contactTitle;
-
-    auto processContact = [&]() {
-        if (!isTied) return;
-        bool matchSlave = false, matchMaster = false;
-        if (contactId > 0) {
-            if (contactCounter == contactId) { matchSlave = true; matchMaster = true; }
-        } else {
-            if (sstyp == 3 && ssid == pid) matchSlave = true;
-            if (mstyp == 3 && msid == pid) matchMaster = true;
-            // SSTYP=0: check title for PID reference (e.g. "AUTO_PID10_PID11")
-            if (!matchSlave && !matchMaster && !contactTitle.empty()) {
-                std::string pidStr = "PID" + std::to_string(pid);
-                if (contactTitle.find(pidStr) != std::string::npos) {
-                    matchSlave = true;
-                    matchMaster = true;
-                }
-            }
-        }
-        if (matchSlave) {
-            if (sstyp == 0 || sstyp == 2) ssids.push_back(ssid);
-            else if (sstyp == 3) foundPartBased = true;
-        }
-        if (matchMaster) {
-            if (mstyp == 0 || mstyp == 2) ssids.push_back(msid);
-            else if (mstyp == 3) foundPartBased = true;
-        }
-    };
-
-    for (int i = 0; i < (int)rawLines.size(); ++i) {
-        const auto& line = rawLines[i];
-        if (!line.empty() && line[0] == '*') {
-            if (inContact) processContact();
-
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*CONTACT_") == 0) {
-                inContact = true;
-                isTied = (up.find("TIED") != std::string::npos);
-                hasTitle = (up.find("_TITLE") != std::string::npos ||
-                            up.find("_ID") != std::string::npos);
-                needTitle = hasTitle;
-                cardNum = 0;
-                ssid = msid = sstyp = mstyp = 0;
-                contactCounter++;
-                contactTitle.clear();
-                continue;
-            }
-            inContact = false;
-            continue;
-        }
-        if (!inContact) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) {
-            contactTitle = line;
-            // Trim
-            while (!contactTitle.empty() && (contactTitle.back() == ' ' || contactTitle.back() == '\r'))
-                contactTitle.pop_back();
-            needTitle = false;
-            continue;
-        }
-        cardNum++;
-        if (cardNum == 1) {
-            auto tok = [&](int start, int len) -> int {
-                if (start >= (int)line.size()) return 0;
-                std::string s = line.substr(start, std::min(len, (int)line.size()-start));
-                try { return std::stoi(s); } catch(...) { return 0; }
-            };
-            ssid  = tok(0, 10);
-            msid  = tok(10, 10);
-            sstyp = tok(20, 10);
-            mstyp = tok(30, 10);
-        }
-    }
-    if (inContact) processContact();
-    return ssids;
+// `*SET_SEGMENT` 의 면 — 정본(`ct_parseSets` · `ct_setMembers` — 칸 폭 · 콤마 · 빈 제목 줄 · `_ADD`)으로 푼다. 못 풀면 빈 목록과 까닭
+static std::vector<std::array<int,4>> ld_segmentSetFaces(const std::vector<SetDef>& sets, int sid, std::string& why) {
+    const auto m = ct_setMembers(sets, sid, "SEGMENT");
+    if (!m.found) why = "세그먼트 세트 " + std::to_string(sid) + " 가 주 덱에 없다";
+    else if (!m.resolved) why = "세그먼트 세트 " + std::to_string(sid) + " 를 풀지 못했다(" + m.why + ")";
+    else if (m.segments.empty()) why = "세그먼트 세트 " + std::to_string(sid) + " 에 면이 없다";
+    return m.resolved ? m.segments : std::vector<std::array<int,4>>{};
 }
 
-// Parse existing segment set faces from rawLines
-static std::vector<std::array<int,4>> ld_parseSetSegmentFaces(
-        const std::vector<std::string>& rawLines, int setId) {
+// select: tied 가 고른 것 — 세그먼트 세트의 면이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
+struct LdTied {
+    bool hit = false;         // 맞는 tied 접촉이 있다
+    bool partBased = false;
     std::vector<std::array<int,4>> faces;
-    bool inSet = false;
-    bool needTitle = false;
-    bool needData = true;
-    bool foundHeader = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*SET_SEGMENT") == 0) {
-                if (inSet && foundHeader) return faces;
-                inSet = true;
-                needTitle = (up.find("_TITLE") != std::string::npos);
-                needData = true;
-                foundHeader = false;
-                continue;
-            }
-            if (inSet && foundHeader) return faces;
-            inSet = false;
-            continue;
-        }
-        if (!inSet) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        if (needData) {
-            std::istringstream iss(line);
-            int sid = 0;
-            if (iss >> sid && sid == setId) foundHeader = true;
-            needData = false;
-            continue;
-        }
-        if (!foundHeader) { inSet = false; continue; }
-        auto tok = [&](int start, int len) -> int {
-            if (start >= (int)line.size()) return 0;
-            std::string s = line.substr(start, std::min(len, (int)line.size()-start));
-            try { return std::stoi(s); } catch(...) { return 0; }
-        };
-        int n1 = tok(0,10), n2 = tok(10,10), n3 = tok(20,10), n4 = tok(30,10);
-        if (n1 > 0 && n2 > 0 && n3 > 0) {
-            faces.push_back({n1, n2, n3, n4});
+    std::string why;          // 못 고른 까닭
+};
+
+// 파트 pid 의 tied 접촉(contactId 를 주면 그 접촉 하나 — ID 카드의 CID, 그 CID 가 없으면 덱에서 몇째 *CONTACT 인가)을 정본 접촉 파서로 찾는다.
+// ⚠ 예전엔 여기서 직접 10 칸씩 잘라 `_MPP` 의 MPP 카드를 Card 1 로 읽고, LONG · `+` · 콤마 카드의 SSID 를 못 읽고, SURFATYP 2(파트 세트) 번호를
+//   세그먼트 세트로 찾았다 — 면 0 개인 하중을 rc 0 으로 냈다(2026-12-22)
+static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, int pid, int contactId) {
+    LdTied r;
+    const ContactDef* one = nullptr;
+    if (contactId > 0) {
+        for (const auto& c : contacts) if (c.idCid == contactId) { one = &c; break; }
+        if (!one && contactId <= static_cast<int>(contacts.size())) one = &contacts[static_cast<size_t>(contactId) - 1];
+        if (!one) { r.why = "contact_id " + std::to_string(contactId) + " 인 접촉이 주 덱에 없다(접촉 " + std::to_string(contacts.size()) + " 개)"; return r; }
+        if (one->type.find("TIED") == std::string::npos) {
+            r.why = "contact_id " + std::to_string(contactId) + " 는 " + one->fullKeyword + " 다 — tied 접촉이 아니다";
+            return r;
         }
     }
-    return faces;
+    const std::string pidStr = "PID" + std::to_string(pid);
+    auto titleHasPid = [&](const std::string& t) {   // "AUTO_PID10_PID11" — 번호 전체가 맞을 때만(예전엔 파트 1 이 PID10 에 걸렸다)
+        for (size_t at = t.find(pidStr); at != std::string::npos; at = t.find(pidStr, at + 1))
+            if (at + pidStr.size() >= t.size() || !std::isdigit(static_cast<unsigned char>(t[at + pidStr.size()]))) return true;
+        return false;
+    };
+    for (const auto& c : contacts) {
+        if (one ? &c != one : c.type.find("TIED") == std::string::npos) continue;
+        const int id[2] = {c.ssid, c.msid}, styp[2] = {c.sstyp, c.mstyp};
+        bool part[2];
+        for (int s = 0; s < 2; ++s)
+            part[s] = (styp[s] == 3 && id[s] == pid) || (styp[s] == 2 && ct_setHas(sets, id[s], "PART", pid) == 1) || styp[s] == 5;
+        if (!one && !part[0] && !part[1] && !titleHasPid(c.title)) continue;
+        for (int s = 0; s < 2; ++s) {
+            const std::string side = std::string(r.why.empty() ? "" : " · ") + (s == 0 ? "SURFA " : "SURFB ");
+            if (part[s]) { r.hit = r.partBased = true; continue; }
+            if (styp[s] != 0) {
+                r.why += side + (styp[s] == 3 ? "파트 " + std::to_string(id[s]) :
+                                 styp[s] == 2 ? "파트 세트 " + std::to_string(id[s]) + "(파트 " + std::to_string(pid) + " 가 없거나 못 푼다)" :
+                                 "SURFTYP " + std::to_string(styp[s]) + " 세트 " + std::to_string(id[s]));
+                continue;
+            }
+            if (part[0] || part[1]) continue;   // 다른 쪽이 이 파트다 — 상대 면에는 걸지 않는다
+            std::string why;
+            const auto f = ld_segmentSetFaces(sets, id[s], why);
+            r.faces.insert(r.faces.end(), f.begin(), f.end());
+            if (!f.empty()) r.hit = true;
+            else r.why += side + why;
+        }
+    }
+    if (one && !r.hit) r.why = "접촉 " + std::to_string(contactId) + "(" + one->fullKeyword + ")에서 파트 " + std::to_string(pid) + " 의 면을 찾지 못했다 — " + r.why;
+    return r;
 }
 
 } // anonymous namespace
@@ -18333,6 +18259,25 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     int nextCurveId = std::max({ld_findMaxCurveId(rawLines_), inclMax(ld_findMaxCurveId), addedMax(ld_findMaxCurveId)}) + 1;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
+
+    // 접촉 · 세트 표 — tied · 세트의 면을 읽을 때 한 번만(덱 전체를 훑는다). 앞 op 이 더한 블록은 늘 표준 칸이라 따로 읽는다
+    std::vector<ContactDef> deckContacts, newContacts;
+    std::vector<SetDef> tiedSets;
+    bool contactsRead = false;
+    auto readContacts = [&]() {
+        if (contactsRead) return;
+        contactsRead = true;
+        std::vector<std::string> added;
+        for (const auto& block : addedKeywordBlocks_) {
+            std::istringstream bss(block);
+            for (std::string l; std::getline(bss, l);) added.push_back(l);
+        }
+        deckContacts = ct_parseContacts(rawLines_);
+        newContacts = ct_parseContacts(added);
+        tiedSets = ct_parseSets(rawLines_);
+        for (auto& s : ct_parseSets(added)) tiedSets.push_back(std::move(s));
+        ct_resolveSetRanges(tiedSets, baseMesh_);
+    };
 
     for (int li = 0; li < (int)op.loads.size(); ++li) {
         const auto& lc = op.loads[li];
@@ -18375,51 +18320,40 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             }
             existingSetId = lc.setId;
             if (lc.mode == "force") {
-                selectedFaces = ld_parseSetSegmentFaces(rawLines_, lc.setId);
+                std::string why;
+                readContacts();
+                selectedFaces = ld_segmentSetFaces(tiedSets, lc.setId, why);
+                if (selectedFaces.empty()) {
+                    errorMessage_ = "load: select: set — " + why + ". 총 힘을 나눌 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
                 selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
             }
 
         } else if (lc.select == "tied") {
-            bool foundPartBased = false;
-            auto ssids = ld_findTiedContactSegSets(rawLines_, pid, lc.contactId, foundPartBased);
-            if (!ssids.empty()) {
-                for (int sid : ssids) {
-                    auto faces = ld_parseSetSegmentFaces(rawLines_, sid);
-                    selectedFaces.insert(selectedFaces.end(), faces.begin(), faces.end());
-                }
-            }
-
+            readContacts();
+            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, pid, lc.contactId);
             // Also scan addedKeywordBlocks_ for contacts created in same pipeline
-            if (ssids.empty() && !foundPartBased && !addedKeywordBlocks_.empty()) {
-                std::vector<std::string> extraLines;
-                for (const auto& block : addedKeywordBlocks_) {
-                    std::istringstream bss(block);
-                    std::string bline;
-                    while (std::getline(bss, bline)) extraLines.push_back(bline);
-                }
-                bool foundPartBased2 = false;
-                auto ssids2 = ld_findTiedContactSegSets(extraLines, pid, lc.contactId, foundPartBased2);
-                if (!ssids2.empty()) {
-                    for (int sid : ssids2) {
-                        auto faces = ld_parseSetSegmentFaces(extraLines, sid);
-                        std::cout << "[load] DEBUG: segment set " << sid << " has " << faces.size() << " faces\n";
-                        selectedFaces.insert(selectedFaces.end(), faces.begin(), faces.end());
-                    }
-                } else if (foundPartBased2) {
-                    foundPartBased = true;
-                }
-                if (!ssids2.empty()) ssids.insert(ssids.end(), ssids2.begin(), ssids2.end());
+            if (!tied.hit && !newContacts.empty()) {
+                LdTied more = ld_tiedFaces(newContacts, tiedSets, pid, lc.contactId);
+                if (more.hit) tied = std::move(more);
             }
-
-            if (!ssids.empty()) {
-                // Already collected faces above
-            } else if (foundPartBased) {
-                // Part-based tied (SSTYP=3): extract surface of this PID
+            if (!tied.faces.empty()) {
+                selectedFaces = std::move(tied.faces);
+            } else if (tied.partBased) {
+                // Part-based tied (SSTYP=3 · 파트 세트 · 전체): extract surface of this PID
                 selectedFaces = ld_extractSurface(baseMesh_, pid);
+            } else if (lc.contactId > 0 || !tied.why.empty()) {
+                errorMessage_ = "load: select: tied — " + tied.why + ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             } else {
                 std::cout << "[load] WARNING: No tied contacts found for PID=" << pid
                           << ", extracting surface directly\n";
                 selectedFaces = ld_extractSurface(baseMesh_, pid);
+            }
+            if (selectedFaces.empty()) {
+                errorMessage_ = "load: select: tied — 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다. 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             }
             // Apply direction+angle filter on tied segments
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);

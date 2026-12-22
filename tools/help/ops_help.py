@@ -1244,6 +1244,8 @@ loads:
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
           "select: direction(법선과 direction 사이 angle 이내 면) | tied(tied 접촉 세그먼트) | set(기존 *SET_SEGMENT, set_id 필요)",
+          "★select: tied 는 접촉 · 세트를 contact op 과 같은 정본으로 읽는다(_MPP · 파트 세트 · LONG · + - % · 콤마) · contact_id 는 ID 카드의 CID",
+          "  (그 CID 가 없으면 덱에서 몇째 *CONTACT) · 없는 번호 · tied 가 아닌 접촉 · 면 0 개는 rc 1(2026-12-22 — 전엔 면 0 개인 세트를 rc 0 으로 냈다)",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
           "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",

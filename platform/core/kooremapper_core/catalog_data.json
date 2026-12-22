@@ -9412,7 +9412,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Specific CONTACT ID for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part)"
+          "desc": "Specific CONTACT ID (CID of the *CONTACT_..._ID card; if no contact has that CID, the N-th *CONTACT in the deck) for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part). Unknown id, a non-tied contact or no faces is an error (exit code 1)"
         },
         {
           "path": "loads[].curve",
@@ -10930,7 +10930,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "(load case select=tied) CONTACT ID (0 = auto-search)."
+          "desc": "(load case select=tied) CONTACT ID (CID of the *CONTACT_..._ID card, else the N-th *CONTACT; 0 = auto-search)."
         },
         {
           "path": "operations[].loads[].curve",
