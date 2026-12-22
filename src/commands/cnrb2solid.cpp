@@ -913,6 +913,19 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     auto nodeSets  = cs_parseNodeSets(live);
     auto cnrbs     = cs_parseCnrbs(live);
 
+    // ★고른 PID 의 CNRB 가 없으면 멈춘다(cnrb2spring 과 같은 규칙 · 2026-12-22) — 0 개를 바꾸고 rc 0 이 되지 않게
+    {
+        std::set<int> have, missing;
+        for (const auto& c : cnrbs) have.insert(c.pid);
+        for (int p : cfg.targetPids) if (!have.count(p)) missing.insert(p);
+        if (!missing.empty()) {
+            std::string l;
+            for (int p : missing) l += (l.empty() ? "" : ", ") + std::to_string(p);
+            cs_lastError = "[cnrb2solid] target_pid(s) 에 적은 PID 인 CNRB 가 주 덱에 없습니다: " + l +
+                           " — 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+            return -1;
+        }
+    }
     if (cnrbs.empty()) {
         console.println("[cnrb2solid] No *CONSTRAINED_NODAL_RIGID_BODY found.");
         return 0;

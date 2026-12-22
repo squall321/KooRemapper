@@ -5976,6 +5976,12 @@ KooRemapper cnrb2solid <config.yaml>
 > 안까지 · assemble 도 같다). 바꾸면서 지우는 CNRB 블록 자신은 세지 않습니다. 바꾼 CNRB 의 절점 세트가 PNODE 를 멤버로 품으면 그 세트에 없는 절점이
 > 남으므로 역시 종료 코드 1 입니다. 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_node_line_cards.py` F · H.
 
+> **바꿀 CNRB 고르기(assemble · 2026-12-22 고침)**: `type: cnrb2solid` 항목의 `target_pid: N`(또는 `target_pids: [N, M]` · 범위 `N-M` · `all`)은 그 PID 의
+> CNRB 만 볼트로 바꿉니다. 생략 · `0` · `all` 이면 모든 CNRB 입니다. 주 덱에 그 PID 의 CNRB 가 없으면 `[cnrb2solid] target_pid(s) 에 적은 PID 인 CNRB 가
+> 주 덱에 없습니다: …` 와 종료 코드 1 입니다(출력 없음 · 인클루드 안에 있으면 `flatten_includes: true`). 이 전 판은 이 키를 말없이 버리고 모든 CNRB 를
+> 바꿨습니다(종료 코드 0). 고르지 않은 CNRB 가 바꾸는 CNRB 의 PNODE 를 함께 쓰면 그 절점을 지울 수 없어 종료 코드 1 입니다(위). 단독 `cnrb2solid` 에는
+> 이 키가 없습니다(모르는 키 경고 · 모든 CNRB 를 바꾼다). 회귀 `test_target_pid_values.py` ⑦.
+
 **새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점
 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면 `[WARN] cnrb2solid: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(바꾼 CNRB
 자신의 세트는 세지 않는다 · assemble 의 cnrb2solid 도 같다). 회귀 `test_new_node_refs.py` K-13.
