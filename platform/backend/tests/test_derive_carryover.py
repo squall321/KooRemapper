@@ -456,6 +456,33 @@ async def test_options_are_passed_through_and_are_part_of_the_key(db):
         await _drop([u])
 
 
+async def test_new_part_contacts_is_an_option_whose_default_is_not_sent_to_an_old_binary(db):
+    """new_part_contacts(DF-RL3 (e)) — inherit 은 잡 인자로 가고 다른 열쇠다. 기본값 report 는 준 것이든 안 준 것이든 잡 인자에 없고(옛 바이너리는
+    모르는 키로 거절한다) 옵션 칸이 없던 때 지은 파생과 같은 열쇠다. multipart · JSON 두 꼴이 같다."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        old = await _derive(u, prior.id)                              # 칸을 주지 않은 파생 = 옛 세션의 꼴
+        assert old.status_code == 201, old.text
+        job = await db.get(Job, old.json()["data"]["job_id"])
+        assert "new_part_contacts" not in job.args
+        same = await _derive(u, prior.id, data={"new_part_contacts": "report"})
+        assert same.status_code == 200 and same.json()["data"]["session_id"] == old.json()["data"]["session_id"], same.text
+        inh = await _derive(u, prior.id, data={"new_part_contacts": "inherit"})
+        assert inh.status_code == 201 and inh.json()["data"]["session_id"] != old.json()["data"]["session_id"], inh.text
+        job = await db.get(Job, inh.json()["data"]["job_id"])
+        assert job.args["new_part_contacts"] == "inherit"
+        first = await _derive(u, prior.id, data={"new_part_contacts": "report", "rebind": "geometric"})   # 새로 지을 때도 기본값은 넘기지 않는다
+        job = await db.get(Job, first.json()["data"]["job_id"])
+        assert first.status_code == 201 and "new_part_contacts" not in job.args, job.args
+        assert (await _derive(u, prior.id, data={"new_part_contacts": "all"})).status_code == 422
+        await _run_job(inh.json()["data"]["job_id"])                  # 진짜 바이너리가 그 키를 받는다
+        lin = (await _call(u, "GET", f"/sessions/{inh.json()['data']['session_id']}/lineage")).json()["data"]
+        assert lin["summary"]["ok"] is True and lin["summary"]["policy"]["new_part_contacts"] == "inherit", lin
+    finally:
+        await _drop([u])
+
+
 async def test_a_refused_apply_keeps_the_session_reports_folded_refusals_and_is_not_the_head(db):
     """적용이 거절(rc 1)된 파생은 남고(앞 세션 그대로) 잡 상태 failed · 요약의 거절 접기 · 쪽 보기가 실제 보고에서 나오며, 계보의 머리는
     적용이 끝난 앞 final 파생이다(결정 6 「가장 늦은 final」 — 적용이 끝나지 않은 세션은 다음 판의 원천이 될 수 없다)."""
@@ -958,6 +985,24 @@ async def test_summary_carries_the_rebind_policy_and_counts_only_when_used():
     tight = D.summarize({**base, "policy": {"rebind": "geometric", "shared_nodes": "follow", "rebind_tol": 2.0}, "rebind": rb, "shared": sh},
                         plan, plan_key="x" * 12, budget=700)
     assert D.text_len(tight) <= 700 and tight["truncated"] is True and "shared" not in tight
+
+
+async def test_summary_counts_the_inherited_contacts_and_reviews_of_new_parts():
+    """added[].contacts(DF-RL3 (e)) — 요약에는 물려받은 수와 review 수만. 조각 없는 새 파트(칸 없음)뿐이면 싣지 않고, 자리가 모자라면 먼저 던다."""
+    plan = json.loads((EX / "plan.json").read_bytes())
+    pol = {"rebind": "refuse", "shared_nodes": "refuse", "rebind_tol": None, "new_part_contacts": "report"}
+    base = {**_report(0, 1), "ok": True, "output_written": True, "policy": pol, "rebind": [], "shared": []}
+    c = {"like_pid": 5, "distance": 0.1, "covered_by_all": False, "inherited": [{"from": 3, "to": 41}, {"from": 4, "to": 42}], "inheritable": [],
+         "review": [{"what": "cnrb", "id": None, "why": "…"}]}
+    rows = [{"name": "A", "pid": 9, "result": "applied", "contacts": c}, {"name": "B", "pid": 10, "result": "applied", "contacts": {**c, "inherited": []}},
+            {"name": "C", "result": "skipped", "why": "…"}]
+    s = D.summarize({**base, "added": rows}, plan, plan_key="x" * 12)
+    assert s["contacts"] == {"inherited": 2, "review": 2} and "policy" not in s, s
+    assert "contacts" not in D.summarize({**base, "added": rows[2:]}, plan, plan_key="x" * 12)
+    on = D.summarize({**base, "policy": {**pol, "new_part_contacts": "inherit"}, "added": rows}, plan, plan_key="x" * 12)
+    assert on["policy"]["new_part_contacts"] == "inherit"
+    tight = D.summarize({**base, "added": rows}, plan, plan_key="x" * 12, budget=400)
+    assert "contacts" not in tight and tight["truncated"] is True
 
 
 async def test_refusal_page_is_20_lines_of_120_characters_with_a_cursor():

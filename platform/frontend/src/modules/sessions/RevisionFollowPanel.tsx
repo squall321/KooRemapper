@@ -57,6 +57,7 @@ function Summary({ data }: { data: SessionLineage }) {
         <div className="flex flex-wrap gap-x-3">
           <span>보고 {s.ok ? '통과' : '거절'} · 덱 {s.output_written ? '씀' : '안 씀'}</span>
           {s.quality && <span>새로 뒤집힌 요소 {s.quality.inverted} · 뒤집힌 셸 법선 {s.quality.flipped}</span>}
+          {s.contacts && <span>새 파트 — 물려받은 접촉 {s.contacts.inherited} · 사람이 볼 것 {s.contacts.review}</span>}
         </div>
       )}
       <Folded title="거절(낱말별)" words={s.refusals} />
@@ -70,17 +71,70 @@ function Summary({ data }: { data: SessionLineage }) {
 type RebindRow = { keyword: string; line: number; file: string | null; pid: number; kind: string; id: number | null; before: number; after: number;
                    max_mm: number; tol_mm: number; refused: number[] }
 type SharedRow = { pid: number; nodes: number; with: string[]; neighbours: number; inverted: number; unchecked: number; min_ratio: number | null }
-type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null }; rebind?: RebindRow[]; shared?: SharedRow[] }
+// 새 파트 줄(added[] — 접촉 물려받기 DF-RL3 (e)). contacts 는 조각이 있는 새 파트에만 있고 옛 바이너리 보고에는 없다
+type ContactCarry = { from: number | null; to: number | null; type: string; other: number | null; other_type: string | null; how: string; set: number | null; new_set: number | null;
+                      gap_mm?: number | null; line: number; file: string | null }
+type AddedRow = { name: string; pid?: number; result: string; why?: string;
+                  contacts?: { like_pid: number | null; distance: number | null; covered_by_all: boolean; inherited: ContactCarry[]; inheritable: ContactCarry[];
+                               review: { what: string; id: number | null; line: number | null; file: string | null; keyword?: string | null; why: string }[] } }
+type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null; new_part_contacts?: string }; rebind?: RebindRow[]; shared?: SharedRow[]; added?: AddedRow[] }
+
+const HOW_LABEL: Record<string, string> = { copy: '접촉을 베낌', set_add: '파트 세트에 더함', set_copy: '파트 세트를 베낌' }
+const OTHER_LABEL: Record<string, string> = { part: 'PID', part_set: '파트 세트', part_set_exempt: '뺀 파트 세트', segment_set: '세그먼트 세트', shell_set: '셸 세트', node_set: '절점 세트', all: '모든 파트' }
+
+function CarryList({ title, rows }: { title: string; rows: ContactCarry[] }) {
+  if (!rows.length) return null
+  return (
+    <div>
+      <div>{title} {rows.length}개</div>
+      <ul className="pl-3">
+        {rows.map((e, i) => (
+          <li key={i}>
+            <span className="font-mono">{e.type}</span> — {e.from !== null ? `CID ${e.from}` : 'CID 없음'}{e.how === 'copy' && e.to !== null ? ` → ${e.to}` : ''}
+            {e.other_type ? ` · 상대 ${OTHER_LABEL[e.other_type] ?? e.other_type}${e.other !== null ? ` ${e.other}` : ''}` : ''} · {HOW_LABEL[e.how] ?? e.how}
+            {e.set !== null ? ` ${e.set}${e.new_set !== null ? ` → ${e.new_set}` : ''}` : ''}{e.gap_mm != null ? ` · 상대에서 ${e.gap_mm.toPrecision(3)} mm 떨어짐` : ''} <span className="text-muted">({e.file ?? '주 덱'}:{e.line})</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
+  return (
+    <div className="space-y-1" role="group" aria-label="새 파트의 접촉 목록">
+      {rows.map((a, i) => (
+        <div key={i} className="border-t border-border/50 pt-1 text-[11px]">
+          <div>새 파트 {a.name}{a.pid ? ` · PID ${a.pid}` : ''} — {a.result}
+            {a.contacts && a.contacts.like_pid !== null ? <span className="text-muted"> · 닮은 옛 파트 PID {a.contacts.like_pid}{a.contacts.distance !== null ? `(닮음 거리 ${a.contacts.distance.toFixed(3)})` : ''} — 후보입니다</span> : null}
+          </div>
+          {a.why && <div className="text-muted">{a.why}</div>}
+          {a.contacts?.covered_by_all && <div className="text-muted">전체 접촉이 이미 품습니다 — 일반 접촉은 물려주지 않고, 묶음은 상대에 닿으면 물려줍니다.</div>}
+          {a.contacts && <CarryList title="물려받은 접촉" rows={a.contacts.inherited} />}
+          {a.contacts && <CarryList title={inherit ? '물려받지 못한 접촉(덱을 쓰지 않았습니다)' : '물려받을 수 있는 접촉(덱에는 넣지 않았습니다)'} rows={a.contacts.inheritable} />}
+          {(a.contacts?.review.length ?? 0) > 0 && (
+            <div className="text-warning">사람이 볼 것 {a.contacts!.review.length}개
+              <ul className="pl-3">
+                {a.contacts!.review.map((r, k) => <li key={k}><span className="font-mono">{r.what}</span>{r.id !== null ? ` ${r.id}` : ''}{r.keyword && !r.why.startsWith(r.keyword) ? ` ${r.keyword}` : ''} — {r.why}{r.line !== null ? ` (${r.file ?? '주 덱'}:${r.line})` : ''}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function RebindTable({ sessionId, report }: { sessionId: string; report: SessionFile }) {
   const q = useQuery({ queryKey: ['apply-report', sessionId, report.id, report.sha256], queryFn: () => sessionJsonFile<ApplyReport>(sessionId, report.id) })
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="적용 보고를 불러오지 못했습니다" />
   const r = q.data
-  if (!r?.policy && !r?.rebind?.length && !r?.shared?.length) return null
+  if (!r?.policy && !r?.rebind?.length && !r?.shared?.length && !r?.added?.length) return null
   return (
     <div className="space-y-1">
-      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}</div>}
+      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}{r.policy.new_part_contacts ? ` · 새 파트의 접촉 ${r.policy.new_part_contacts}` : ''}</div>}
+      {(r.added?.length ?? 0) > 0 && <NewParts rows={r.added!} inherit={r.policy?.new_part_contacts === 'inherit'} />}
       {(r.rebind?.length ?? 0) > 0 && (
         <table className="w-full text-[11px]" aria-label="다시 이은 엔티티">
           <thead><tr className="text-muted text-left">
@@ -175,16 +229,17 @@ function DeriveForm({ session }: { session: SessionSummary }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [picked, setPicked] = useState<File[]>([])
-  const [opts, setOpts] = useState<DeriveOpts>({ rebind: 'refuse', shared_nodes: 'refuse' })
+  const [opts, setOpts] = useState<DeriveOpts>({ rebind: 'refuse', shared_nodes: 'refuse', new_part_contacts: 'report' })
   const [err, setErr] = useState<string | null>(null)
   const plan = picked.find((f) => f.name === 'plan.json') ?? picked.find((f) => f.name.toLowerCase().endsWith('.json'))
   const companions = picked.filter((f) => f !== plan)
   const go = useMutation({
     mutationFn: () => deriveSession(session.id, plan as File, companions, {
       ...opts,
-      // 기본값(refuse)은 보내지 않는다 — 바이너리 기본값이고, 옵션 칸을 모르는 판에서도 그대로 돈다
+      // 기본값(refuse · report)은 보내지 않는다 — 바이너리 기본값이고, 옵션 칸을 모르는 판에서도 그대로 돈다
       rebind: opts.rebind === 'refuse' ? undefined : opts.rebind,
       shared_nodes: opts.shared_nodes === 'refuse' ? undefined : opts.shared_nodes,
+      new_part_contacts: opts.new_part_contacts === 'report' ? undefined : opts.new_part_contacts,
     }),
     onSuccess: (r) => {
       setErr(null)
@@ -224,8 +279,15 @@ function DeriveForm({ session }: { session: SessionSummary }) {
             <option value="follow">따라 옮기기</option>
           </Select>
         </label>
+        <label className="flex items-center gap-1">새 파트의 접촉
+          <Select value={opts.new_part_contacts} onChange={(e) => setOpts({ ...opts, new_part_contacts: e.target.value as DeriveOpts['new_part_contacts'] })} className="w-auto text-xs" aria-label="새 파트의 접촉 정책">
+            <option value="report">알리기만(기본)</option>
+            <option value="inherit">닮은 옛 파트에서 물려받기</option>
+          </Select>
+        </label>
         <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="파생 세션 단계" className="w-36 text-xs" />
       </div>
+      {opts.new_part_contacts === 'inherit' && <div className="text-warning">닮은 옛 파트는 판정이 아니라 후보입니다 — 파생을 지은 뒤 새 파트 줄의 물려받은 접촉을 확인하십시오. 점용접 · 볼트 · 강체 묶음, 닿았는데 접촉이 없는 옛 파트, 새 파트가 빠진 카드(초기 속도 등)는 짓지 않고 목록으로 알립니다.</div>}
       {opts.rebind === 'geometric' && <div className="text-warning">자리로 잇기는 바꿔 넣거나 지우는 파트를 가리키는 세트 · 접촉 · 구속을 거리 안의 새 메시에 잇습니다 — 거리를 넘은 줄은 거절로 남습니다.</div>}
       <Button size="sm" variant="primary" disabled={!plan || go.isPending} onClick={() => go.mutate()}>
         {go.isPending ? <Spinner /> : <><GitFork size={13} /> 파생 짓기</>}

@@ -335,7 +335,7 @@ def main(binary):
         kinds = sorted({p["kind"] for p in rep["problems"]})
         check("A-1 rc 1 · 산출 없음", rc == 1 and not os.path.exists(os.path.join(d, "out.k")), out[-300:])
         check("A-2 node_ref · elem_ref · contact_side 로 거절", kinds == ["contact_side", "elem_ref", "node_ref"], kinds)
-        check("A-3 보고 policy refuse · rebind 빈 목록", rep["policy"] == {"rebind": "refuse", "shared_nodes": "refuse", "rebind_tol": None} and rep["rebind"] == [],
+        check("A-3 보고 policy refuse · rebind 빈 목록", rep["policy"] == {"rebind": "refuse", "shared_nodes": "refuse", "rebind_tol": None, "new_part_contacts": "report"} and rep["rebind"] == [],
               rep.get("policy"))
 
         print("B geometric — 자리로 잇는다(신탁은 이 시험의 셈)")

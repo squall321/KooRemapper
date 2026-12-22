@@ -97,6 +97,8 @@ export interface SessionLineage {
     quality?: { inverted: number; flipped: number }
     shift?: unknown
     touches_changed?: number
+    // 새 파트의 접촉(조각이 든 새 파트가 있을 때만) — 물려받은 수 · 사람이 볼 접촉과 연결 수
+    contacts?: { inherited: number; review: number }
     report?: null
     truncated: boolean
     next_cursor: string | null

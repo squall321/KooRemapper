@@ -130,6 +130,10 @@ struct AddedRow {
     bool hasPid = false;
     long long pid = 0;
     FragmentHead fragment;      // present=false 면 조각이 없다(보고만)
+    // 닮은 옛 파트(`suggestion` — 판정이 아니라 후보다). deck_pid · distance 만 읽고 꼴이 다르면 없는 것으로 본다(접촉 물려받기의 근거 · DF-RL3 (e))
+    bool hasLike = false, likeRemoved = false, hasDistance = false;
+    long long likePid = 0;
+    double distance = 0;
 };
 
 struct FileEntry {
@@ -249,6 +253,8 @@ struct Options {
     bool hasTol = false;        // `rebind_tol` — 두 기본 허용 거리(새 변 p50 × 1.0 · max(0.05 mm, p50 × 0.1))에 같이 곱하는 배수(mm 가 아니다 ·
     double tol = 0;             //   사용자 결정 12-19 물음 5 — 두 거리의 비가 지켜진다)
     bool follow = false;        // `shared_nodes: follow` — transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(refuse 가 기본)
+    bool inherit = false;       // `new_part_contacts: inherit` — 새 파트가 닮은 옛 파트의 접촉을 물려받는다(report 가 기본 — 덱은 그대로 두고
+                                //   말만 한다 · 사용자 결정 12-22)
 };
 
 // 다시 이은 블록 하나(보고 `rebind[]` — 블록(키워드 줄) × PID). 거절한 블록도 싣는다(refused 가 빈 목록이 아니다)
@@ -301,12 +307,43 @@ struct PartResult {
     std::array<double, 16> refusedM{};
     double refusedDet = 0, refusedScale = 0, refusedOrth = 0;
 };
+// 새 파트가 물려받은(inherit) · 물려받을 수 있는(report) 접촉 하나(DF-RL3 (e) · 설계 new-part-contacts-1221)
+struct ContactCarry {
+    bool hasFrom = false, hasTo = false;    // `_ID` 카드가 없는 접촉은 CID 가 없다(null — 자리는 line)
+    long long from = 0, to = 0;
+    std::string type, file;                 // file — 인클루드면 상대 경로(주 덱이면 빈 글자 → null)
+    long long line = 0;                     // 원본 접촉의 1-기반 키워드 줄(그 파일 안)
+    std::string how;                        // copy(카드 묶음을 베낌) · set_add(파트 세트에 PID 를 더함) · set_copy(세트를 베껴 접촉이 가리키게 함)
+    std::string otherType;                  // 상대 — part · part_set · segment_set · shell_set · node_set · all · part_set_exempt(단일면이면 빈 글자 → null)
+    bool hasOther = false;
+    long long other = 0;                    // 상대의 번호(파트면 PID · 세트면 SID)
+    long long set = 0, newSet = 0;          // set_add · set_copy 의 세트(0 이면 null) · copy 면 베낀 접촉이 새로 가리키는 세트
+    bool hasGap = false;
+    double gap = 0;                         // 닿지는 않았으나 옛 파트가 떨어져 있던 만큼이라 물려받은 묶음 — 겉면 사이 거리
+};
+struct ContactReview {
+    std::string what, file, why;
+    bool hasId = false;
+    long long id = 0, line = 0;             // id — 접촉이면 CID · line 0 은 null
+    long long other = 0;                    // 닿은 상대 PID(0 이면 null)
+    std::string keyword;                    // 접촉 밖의 카드면 그 키워드(빈 글자면 null)
+};
+struct AddedContacts {
+    bool present = false;                   // 조각이 있는 새 파트만 잰다
+    bool hasLike = false, hasDistance = false;
+    long long likePid = 0;
+    double distance = 0;
+    bool coveredByAll = false;              // 전체 단일면 접촉이 이미 새 파트를 품는다(규칙 1)
+    std::vector<ContactCarry> inherited, inheritable;   // 덱에 쓴 것 · 쓰지 않은 것(report · 거절)
+    std::vector<ContactReview> review;
+};
 struct AddedResult {
     std::string name;
     bool hasPid = false;
     long long pid = 0;
     std::string result = "skipped";
     std::string why;
+    AddedContacts contacts;
 };
 struct Touch {
     long long pid = 0;
