@@ -14,7 +14,7 @@
   S 사례 전수 × 변형 하나 — assemble 이 수를 읽는 자리마다(op 하위 키 · targets · layers · materials · loads · curve · boundaries ·
     constraints · data_bbox · points · material) 실수 칸은 「1,5」, 정수 칸은 「1.5」, 목록은 「[1, 2x]」 · 「[1x, 2]」 → rc 1 ·
     「<키> 를 수로 읽지 못했다」 · 산출 없음. 앞 분기가 먼저 받아 닿지 않는 자리(wrap · fillet · split 의 target_pid — 공용 target_pid
-    값 규칙이 받는다)는 뺐다. 단독 op(wrap · restack · indent · formstrain · convert · refine · disconnect · iga · warpage · offset 과 공통
+    값 규칙이 받는다)는 뺐다. 단독 restack · indent · disconnect 의 target_pid 도 2026-12-22 부터 그 규칙이다(글이 「파트 번호로 읽지 못했다」). 단독 op(wrap · restack · indent · formstrain · convert · refine · disconnect · iga · warpage · offset 과 공통
     E · nu)도 같은 변형으로 — 글은 「[<op>] <키> 를 수로 읽지 못했다」(「Unhandled error」 가 아니다).
   T 받는 꼴 — 따옴표(작은 · 큰) · 뒤 주석(points 목록 항목 포함) · 지수 꼴 · 부호 · 앞뒤 빈칸은 그대로 받는다.
   U 파트 칸(loads · boundaries · constraints 의 part)은 값 전체가 정수면 PID, 아니면 이름 — 「1abc」 를 PID 1 로 읽지 않는다.
@@ -167,7 +167,9 @@ def main():
         print("[S 단독 — %d 자리]" % len(sac))
         for cmd, ctx, key, kind, y in sac:
             rc, out, d = run(binary, root, cmd, y)
-            check("S %s · %s · %s=%s" % (cmd, ctx, key, BAD[kind]), rc == 1 and ("[%s] %s 를 수로 읽지 못했다" % (cmd, key)) in out and
+            want = "[%s] target_pid 값 '1.5' — '1.5' 을 파트 번호로 읽지 못했다" % cmd if key == "target_pid" and cmd in ("restack", "indent", "disconnect") \
+                else "[%s] %s 를 수로 읽지 못했다" % (cmd, key)
+            check("S %s · %s · %s=%s" % (cmd, ctx, key, BAD[kind]), rc == 1 and want in out and
                   "Unhandled error" not in out and not os.path.exists(os.path.join(d, "o.k")), (rc, out[-300:]))
         print("  S 단독 %d 자리 확인" % len(sac))
         print("[T 받는 꼴]")

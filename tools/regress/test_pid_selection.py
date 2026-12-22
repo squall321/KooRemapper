@@ -5,7 +5,7 @@
 왜 이 시험이 있나.
 
   ① replace · squeeze · restack · indent · disconnect · extract_surface 는 여럿을 적으면 **마지막 하나만** 고쳤다(rc 0).
-  ② matdb · hfdamp 는 파트를 적어도 **덱 전체**에 적용했다(rc 0). offset · matswap · merge · iga 는 그 키를 말없이 버렸다.
+  ② matdb · hfdamp 는 파트를 적어도 **덱 전체**에 적용했다(rc 0). offset · matswap · iga(항목 바로 아래)는 제 키만 읽었다.
   ③ restack 이 지운 절점을 보간 구속(ITYP 1)의 독립 절점 세트가 품으면 세트에서 말없이 빼고 rc 0 이었다.
 
 기준 — 여럿을 적은 산출이 assemble 항목을 파트마다 하나씩 적은 산출과 **바이트까지** 같다(three_layer.k 의 파트 1 · 2 · 3 은 면을 함께
@@ -207,6 +207,7 @@ def part_a(bx):
         else:
             check("★%s 없는 PID — rc 1 · 산출 없음 · 목록에 섞여도 같다(앞 파트를 고친 반쪽 덱을 내지 않는다)" % op,
                   gone.rc == mix.rc == 1 and not gone.files and not mix.files and "99999" in mix.text, (gone.rc, mix.rc, sorted(mix.files), mix.text[-200:]))
+            check("%s — 멈춘 파트를 오류 줄 앞에 적는다(PID 99999(목록 2/2) · iga 는 표적마다 제 글)" % op, op in ("elform", "iga") or "[ERROR] PID 99999(목록 2/2) — " in mix.text, mix.text[-300:])
     r = bx.asm([item("squeeze", many("[1, 2]"), "    eps_z: 0.01\n"), item("control", "", "    endtime: 0.01\n")], THREE)
     check("항목 번호는 YAML 의 항목으로 센다 — Config: 2 operation(s) · Operation 1/2 두 줄 · 목록 자리", "Config: 2 operation(s)" in r.text and
           len(re.findall(r"Operation 1/2:", r.text)) == 2 and "PID 2(목록 2/2)" in r.text and "Operation 2/2:" in r.text, r.text[-800:])
@@ -374,6 +375,9 @@ def part_d(bx):
     check("없는 PID · 빈 값 — rc 1 · 산출 없음", r.rc == r2.rc == 1 and not r.files and not r2.files and "PID 9 " in r.text, (r.rc, r2.rc, r.text[-200:]))
     solo = bx.run("hfdamp", "model: m.k\noutput: o.k\ntarget_pids: [1, 3]\n" + textwrap.dedent(g), mat_deck())
     check("단독 hfdamp target_pids = 같은 파트", solo.rc == 0 and all(x == {1, 3} for v in pairs(solo).values() for x in v) and pairs(solo), (solo.rc, solo.text[-300:]))
+    solo = bx.run("hfdamp", "model: m.k\noutput: o.k\ntarget_pids: [1, 9]\n" + textwrap.dedent(g), mat_deck())
+    check("단독 hfdamp 없는 PID — rc 1 · 산출 없음 · assemble 과 같은 글", solo.rc == 1 and not solo.files and "hfdamp: PID 9 not found in model" in solo.text and
+          "hfdamp: PID 9 not found in model" in r.text, (solo.rc, solo.text[-300:]))
 
 
 def part_e(bx):
@@ -417,6 +421,8 @@ def part_e(bx):
 def part_f(bx):
     print("[F 단독 명령 — 목록도 assemble 과 같은 산출 · 하나씩 두 걸음과 같다]")
     cases = {op: body for op, body, _ in per_part_cases()}
+    held = THREE.replace("*END", "*SET_NODE_LIST\n%10d\n" % 77 + "".join("".join("%10d" % n for n in range(k, min(k + 8, 37))) + "\n" for k in range(1, 37, 8)) +
+                         "*BOUNDARY_SPC_SET\n%10d%10d%10d%10d%10d\n*END" % (77, 0, 1, 1, 1))
     for op in ("restack", "indent", "disconnect", "offset"):
         body = textwrap.dedent(cases[op])
         head = "model: %s\noutput: o.k\n"
@@ -429,6 +435,9 @@ def part_f(bx):
               (lst.rc, rng.rc, s2.rc, lst.text[-300:]))
         gone, empty = (bx.run(op, head % "m.k" + s + body, THREE) for s in ("target_pids: [1, 99999]\n", "target_pid:\n"))
         check("단독 %s 없는 PID · 빈 값 — rc 1 · 산출 없음" % op, gone.rc == empty.rc == 1 and not gone.files and not empty.files, (gone.rc, empty.rc))
+        # 파트 사이마다 새 절점을 세트에 넣는다 — 모든 절점을 품은 세트가 붙은 덱에서 뒤 파트가 앞 파트의 새 절점을 본다
+        a, lst = bx.asm([item(op, many("[1, 2]"), cases[op])], held), bx.run(op, head % "m.k" + "target_pids: [1, 2]\n" + body, held)
+        check("단독 %s [1, 2] × 절점 세트 — assemble 의 목록과 같은 산출" % op, lst.rc == a.rc == 0 and lst.k == a.k, (lst.rc, a.rc, lst.text[-300:]))
 
 
 def part_g(bx):

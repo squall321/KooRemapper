@@ -4955,7 +4955,7 @@ operations:
   | **고른 파트를 한 번에** — 파트끼리 엮인 일이라 나누면 뜻이 달라진다(한 판의 중면 · 층 · 합칠 층 · 나눠 쓰는 섹션 · 이웃 면) | bend · warpage · wrap · merge · tet10 · hex20 · quad8 · tria6 · elform · fillet · cnrb2solid |
   | **고른 파트만 바꾼다** — 파트 하나하나가 따로라 한 번에 돈다 | matdb · matswap · hfdamp |
 
-  파트마다 도는 op 은 파트마다 `PID 3(목록 2/2)` 를 앞세운 글 한 묶음을 냅니다. **한 파트라도 멈추면 종료 코드 1 이고 아무것도 쓰지 않습니다.** 같은 번호를 두 번
+  파트마다 도는 op 은 파트마다 `PID 3(목록 2/2)` 를 앞세운 글 한 묶음을 냅니다(iga 는 표적마다 제 글). **한 파트라도 멈추면 종료 코드 1 이고 아무것도 쓰지 않습니다.** 같은 번호를 두 번
   적으면 한 번만 돕니다. 층의 `layers[].pid`(restack) · `output_pid`(extract_surface) · `new_pid`(offset)처럼 새 번호를 못 박은 설정에 파트를 여럿 적으면
   둘째 파트에서 그 번호가 이미 쓰여 종료 코드 1 입니다(번호를 빼면 저절로 준다). replace 는 파트마다 같은 상세 메시를 넣습니다.
   이 전 판은 replace · squeeze · restack · disconnect · extract_surface · indent 가 목록의 **마지막 하나만** 고쳤고(종료 코드 0), matdb ·
