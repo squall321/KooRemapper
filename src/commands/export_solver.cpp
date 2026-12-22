@@ -19,7 +19,7 @@
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
-#include <cctype>
+#include <cmath>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -73,6 +73,13 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
 
 std::string q(const std::string& s) { return json::quote(util::validUtf8(s)); }
 
+// JSON 의 수 — 되읽어 같은 값(「3.」 처럼 점으로 끝나는 글은 JSON 이 아니다)
+std::string number(double v) {
+    if (!std::isfinite(v)) return "null";
+    const std::string s = real(v);
+    return s.back() == '.' ? s + "0" : s;
+}
+
 std::string qList(const std::vector<std::string>& v) {
     std::string o = "[";
     for (size_t i = 0; i < v.size(); ++i) o += (i ? ", " : "") + q(v[i]);
@@ -112,6 +119,13 @@ std::map<std::string, KeywordSum> byKeyword(const Ledger& led) {
             if (k.why.size() < 20 && std::find(k.why.begin(), k.why.end(), w) == k.why.end()) k.why.push_back(w);
     }
     return out;
+}
+
+// 콘솔 한 줄에 쓸 까닭 — 앞의 셋까지(전부는 보고에 있다)
+std::string brief(const std::vector<std::string>& why) {
+    std::string o;
+    for (size_t i = 0; i < why.size() && i < 3; ++i) o += (i ? " / " : "") + why[i];
+    return why.size() > 3 ? o + " / … (보고에 " + std::to_string(why.size()) + " 가지)" : o;
 }
 
 std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger& led) {
@@ -178,8 +192,15 @@ std::string reportJson(const Config& c, const Target* t, const Model* m, const L
           << ", \"parts\": " << m->parts.size() << ", \"sets\": " << m->sets.size() << "},\n  \"parts\": [";
         bool first = true;
         for (const auto& [pid, p] : m->parts) {
+            const auto sec = m->sections.find(p.secid);
+            const Section* sc = p.composite || sec == m->sections.end() ? nullptr : &sec->second;
             o << (first ? "\n" : ",\n") << "    {\"pid\": " << pid << ", \"title\": " << q(p.title) << ", \"secid\": " << p.secid << ", \"mid\": " << p.mid
-              << ", \"elements\": " << counts(perPart[pid]) << "}";
+              << ", \"section\": " << (p.composite ? q("*PART_COMPOSITE") : sc ? q(sc->keyword) : std::string("null"))
+              << ", \"elform\": " << (p.composite ? std::to_string(p.elform) : sc ? std::to_string(sc->elform) : std::string("null")) << ", \"thickness\": ";
+            if (p.composite) o << "[" << number(p.compositeThickness) << "]";
+            else if (sc && sc->keyword == "*SECTION_SHELL") o << "[" << number(sc->t[0]) << ", " << number(sc->t[1]) << ", " << number(sc->t[2]) << ", " << number(sc->t[3]) << "], \"nloc\": " << number(sc->nloc);
+            else o << "null";
+            o << ", \"elements\": " << counts(perPart[pid]) << "}";
             first = false;
         }
         o << "\n  ],\n  \"keywords_after_end\": " << m->deck.afterEndBlocks;
@@ -253,7 +274,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     console.info("카드 블록 " + std::to_string(led->entries().size()) + " — " + sum);
     for (const auto& [kw, k] : byKeyword(*led))
         if (k.n[2] + k.n[3]) console.warning(kw + " — " + (k.n[3] ? "dropped " + std::to_string(k.n[3]) : std::string()) + (k.n[3] && k.n[2] ? " · " : "") +
-                                             (k.n[2] ? "approx " + std::to_string(k.n[2]) : std::string()) + (k.why.empty() ? "" : ": " + k.why.front()));
+                                             (k.n[2] ? "approx " + std::to_string(k.n[2]) : std::string()) + (k.why.empty() ? "" : ": " + brief(k.why)));
     if (!why.empty()) return refuse(why);
     const bool lossless = led->lossless();
     if (c.strict && !lossless)

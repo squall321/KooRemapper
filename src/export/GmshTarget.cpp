@@ -192,11 +192,13 @@ std::string GmshWriter::plan(Ledger& led) {
         en.dim = nodes ? 0 : 2;
         size_t missing = 0;
         if (nodes) for (int id : s.ids) { if (m_.node(id)) en.extra.push_back({{id, 0, 0, 0}}); else ++missing; }
-        else for (std::array<int, 4> g : s.segments) {
-            if (g[3] <= 0) g[3] = g[2];
-            if (std::all_of(g.begin(), g.end(), [&](int id) { return id > 0 && m_.node(id); })) en.extra.push_back(g); else ++missing;
+        else for (const auto& g : s.segments) {              // 겹친 절점을 걷어 셋 · 넷이면 면이다(둘이면 선 — 면이 아니다)
+            std::vector<int> r;
+            for (int id : g) if (id > 0 && std::find(r.begin(), r.end(), id) == r.end()) r.push_back(id);
+            if (r.size() < 3 || !std::all_of(r.begin(), r.end(), [&](int id) { return m_.node(id); })) { ++missing; continue; }
+            en.extra.push_back({{r[0], r[1], r[2], r.size() > 3 ? r[3] : r[2]}});
         }
-        ledgerSet(led, s, missing, nodes ? s.ids.size() : s.segments.size(), "정의되지 않은 절점의 멤버");
+        ledgerSet(led, s, missing, nodes ? s.ids.size() : s.segments.size(), nodes ? "정의되지 않은 절점" : "면이 아니거나 정의되지 않은 절점을 쓰는 세그먼트");
         if (en.extra.empty()) continue;
         en.tag = nextTag_[en.dim]++;
         en.physical.push_back(setGroup(en.dim, si));

@@ -85,7 +85,12 @@ void Ledger::close() {
         if (e.cls != Cls::Exact && e.cls != Cls::Approx) continue;
         const size_t want = e.items ? e.items : 1;
         if (e.wrote >= want) continue;
-        if (e.items <= 1) mark(static_cast<int>(i), Cls::Dropped, "쓰는 쪽이 이 카드를 옮기지 않았다");
+        if (blocks_[i].empty && !e.items) {              // 약속한 키워드지만 데이터 줄이 없는 블록 — 잃은 것이 없다
+            e.cls = Cls::Ignored;
+            e.why = {"데이터 줄이 없는 블록이다"};
+            continue;
+        }
+        if (e.items <= 1) mark(static_cast<int>(i), Cls::Dropped, "이 카드를 읽지 못했거나 옮기지 않았다");
         else mark(static_cast<int>(i), Cls::Dropped,
                   std::to_string(e.items) + " 가운데 " + std::to_string(e.wrote) + " 만 옮겼다");
     }

@@ -8613,3 +8613,101 @@ gap 이 맞춘 간격은 모든 단계를 건 끝 자리에서 다시 재어 목
   옮김 · 회전 · 간격 · follow 의 품질 관문 · 적대 검토 둘째 R 절(질량 칸 · 정의 차례 · 수 글자 · 모르는 칸 · 맞닿음 · 끝 자리 간격 · 같은 대상 · 셸 통째로 · SPOTWELD ·
   큰 판 메모리 · 사전 검사 · 셸 몫 · 셈 밖 · 2차 중간절점 · 매뉴얼 꼴 쐐기 · 먼 덱 공차) · S 절(거절 · 경고 갈래 열하나)) · 단위 `tests/test_DeckVariants.cpp`(pyKooCAE 고정
   벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠 고정 값).
+
+## 54. `export_solver` — 덱을 다른 솔버가 읽는 파일로(Abaqus · ANSYS · Gmsh · OpenRadioss)
+
+```
+KooRemapper export_solver <config.yaml>
+```
+
+```yaml
+model: deck.k            # input 도 같다
+target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(아직 짓지 않았다 — rc 1)
+output: deck.inp         # (선택) 기본 <model>_<target>.<확장자>
+report: deck_export.json # (선택) 기본 <output>_export.json · 거절해도 쓴다
+strict: false            # (선택) true = 근사 · 못 옮김이 하나라도 있으면 파일을 쓰지 않는다
+```
+
+사용자 결정(2026-12-22) — 「옮길 수 있는 것은 옮기고, 카드마다 그대로 · 근사 · 못 옮김을 보고서에 적는다. 못 옮긴 것이 있으면 종료 코드와 파일
+머리에도 드러나고, strict 를 켜면 파일을 쓰지 않는다.」 **이 판은 메시까지다.** 절점 · 요소 · 파트 · 세트 · 표면 · 점 질량과 (ANSYS 만) 셸 두께를
+옮기고, 재질 · 접촉 · 구속 · 하중 · 해석 설정은 못 옮김으로 센다. 단위는 바꾸지 않는다.
+
+### 54.1 대장 — 카드마다 한 번
+
+덱(인클루드를 펼친 것 · 첫 `*END` 까지)의 카드 블록이 하나도 빠짐없이 정확히 한 번 분류된다.
+
+| 낱말 | 뜻 |
+|---|---|
+| `exact` | 그대로 옮겼다 |
+| `approx` | 옮겼지만 달라진 것이 있다 — 무엇이 다른지 `why` 에 적는다 |
+| `dropped` | 옮기지 못했다(이 판에서 아직 옮기지 않는 것 · 읽지 못한 것 · 대장에 없는 키워드) |
+| `ignored` | 대상에 뜻이 없다(덱의 틀 · 출력 요청 · 데이터 줄이 없는 블록) |
+
+- 규칙은 자료 표다 — `src/export/rules/<대상>.inc` 와 공용 `common.inc` 의 한 줄이 키워드 → 분류 · 까닭 · 출처다. 끝의 `*` 는 머리 맞춤이고 가장 긴 규칙이
+  이긴다(같은 길이면 대상의 것). 아무 규칙에도 안 맞으면 `dropped` 이고 보고의 `in_table` 이 거짓이다.
+- `exact` · `approx` 는 「쓰는 쪽이 옮긴다」 는 약속이다. 쓰는 쪽이 옮긴 수를 적지 않거나 덱의 수보다 모자라면 대장이 `dropped` 로 바꾼다 — 말없이 빠지는
+  길을 막는다.
+- 종료 코드 — **0** 모두 옮겼거나 뜻이 없는 카드뿐 · **3** 파일을 썼지만 `approx` 나 `dropped` 가 있다 · **1** 쓰지 않았다. `strict: true` 면 3 자리가 1 이고
+  산출 파일을 쓰지 않는다(그 자리의 앞 파일도 그대로다 · 보고는 쓴다).
+- 산출 파일의 머리 주석에 분류 수와 `approx` · `dropped` 키워드, 무엇으로 확인했는지를 적는다. 주석은 7 비트 ASCII 다(Abaqus UG 1.2.1 — ASCII 만 받는다).
+
+보고 JSON — `summary`(분류마다 블록 수 · `outside_table`) · `keywords[]`(키워드마다 blocks · 분류마다 수 · items · written · in_table · why · source) ·
+`cards[]`(블록마다 파일 · 줄 · 분류 · 까닭) · `mesh` · `parts[]`(제목 그대로 · 섹션 · ELFORM · 두께 · 기준면 · 요소 수) · `keywords_after_end`(`*END` 뒤 —
+LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만의 칸 · 바뀐 번호의 지도 `renumbered`) · `error` · `output_written` · `exit_code`.
+
+### 54.2 요소 — 꼴과 절점 차례
+
+축퇴 육면체(절점을 겹쳐 쓴 쐐기 · 피라미드 · 사면체)는 어느 변에서 접혔든 제 꼴로 접고 부피가 덱의 부호 그대로가 되게 놓는다. 접지 못한 꼴(면이 선으로
+납작한 요소)과 정의되지 않은 절점을 쓰는 요소는 빼고 `dropped` 로 말한다.
+
+| 꼴 | Abaqus | ANSYS | Gmsh | 절점 차례의 출처 |
+|---|---|---|---|---|
+| 육면체 8 | C3D8R(ELFORM 0 · 1) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
+| 쐐기 6 | C3D6 · COH3D6(±21 · 22) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
+| 피라미드 5 | C3D5(Standard 만) | SOLID185 I J K L M M M M | 7 | 위와 같다 |
+| 사면체 4 | C3D4 | SOLID185 I J K K M M M M | 4 | 위와 같다 |
+| 사면체 10 | C3D10 · C3D10M(ELFORM 17) | SOLID187 | 11 | UG 28.1.4 · ER SOLID187 그림 · gmsh 10.2.2 변 표 |
+| 육면체 20 | C3D20 | SOLID186 KEYOPT(2) 1 | 17 | UG 28.1.4 · ER SOLID186 그림 · gmsh 10.2.2 변 표 |
+| 셸 4 · 3 | S4R · S4(ELFORM ±16) · S3R | SHELL181(±16 은 KEYOPT(3) 2) | 3 · 2 | UG 29.6.7 · ER SHELL181 그림 |
+| 셸 8 · 6 | S8R · STRI65 | SHELL281(삼각 I J K K M N K P) | 16 · 9 | UG 29.6.7 · ER SHELL281 그림 |
+| 두께 셸 8 · 6 | SC8R · SC6R | SOLSH190 | 5 · 6 | UG 29.6.8 · 29.6.1(앞 면 바닥 → 뒤 면 위) · ER SOLSH190 그림 |
+| 보 2 | B31(방향 절점 N3 은 셋째) | BEAM188 | 1 | UG 29.3.8 · gmsh 10.2.1 |
+| 점 질량 | MASS + `*MASS` | MASS21 KEYOPT(3) 2 | 15 | UG 30.1.1 · ER MASS21 |
+
+UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh = Gmsh 설명서(2026-12-22 판).
+
+- LS-DYNA 쪽 중간절점 — 사면체 10 의 N5 ~ N10 은 1-2 · 2-3 · 3-1 · 1-4 · 2-4 · 3-4, 육면체 20 의 N9 ~ N20 은 바닥 변 · 위 변 · 세로 변 차례다. 설명서 글에는
+  그림의 자리가 없어 gmsh 4.14.1 이 쓰는 LS-DYNA 덱과 이 리포의 convert 로 맞췄다(OpenRadioss 의 LS-DYNA 읽기는 사면체 N8 ~ N10 을 다르게 돌린다 —
+  LS-DYNA 로는 재지 못했다). 15 절점 사면체 · 21 · 40 절점 쐐기 · 27 · 64 절점 육면체는 차례를 확인하지 못해 `dropped` 다.
+- 중간절점이 제 변의 가운데에서 변 길이의 절반보다 멀면 덱에 적힌 대로 내고 `approx` 로 말한다.
+- 요소 정식(ELFORM)은 요소 이름 · KEYOPT 로 옮기고 정식이 꼭 같지 않으면 그 말을 섹션 줄의 `why` 에 적는다.
+
+### 54.3 번호 · 이름
+
+- 대상은 요소 번호를 족과 상관없이 하나로 쓴다. LS-DYNA 는 솔리드 1 과 셸 1 을 따로 받으므로 겹친 번호는 뒤 족(솔리드 · 두께 셸 · 셸은 덱 차례, 그 뒤 보 · 질량)의
+  요소에 새 번호를 주고 지도를 싣는다.
+- 절점 번호가 상한(Abaqus 999999999 — UG 2.1.1 · ANSYS i9 칸)을 넘으면 절점을 1 부터 다시 매긴다. Gmsh 는 그대로 쓴다.
+- 이름은 종류 머리 + 번호 + 제목의 영문자 · 숫자다 — `P12_battery_top` · `PSET3` · `NSET5_fix` · `SEG7` · `ESET_SOLID8`. 상한(Abaqus 80 · ANSYS 32 · Gmsh 127)에서
+  자른다. 머리가 번호라 빈 제목 · 한글 제목 · 겹친 제목도 유일하고, 원래 제목은 보고에 있다.
+
+### 54.4 대상마다
+
+- **Abaqus** — 납작한 .inp(`*NODE` · `*ELEMENT` · `*ELSET` · `*NSET` · `*SURFACE` · `*MASS`). 재질이 없어 `*MATERIAL` · `*SOLID SECTION` · `*SHELL SECTION` 을 짓지
+  않는다 — 빈 껍데기를 만들면 풀이가 틀린 값으로 돈다. 섹션 값은 주석에 둔다. 세그먼트 세트는 요소 면 이름(S1 ~ S6 — UG 28.1.4 표 · 셸은 감김이 같으면
+  SPOS, 반대면 SNEG)이다. 솔리드와 셸이 겹친 면은 솔리드의 면으로 내고 말한다.
+- **ANSYS** — MAPDL `.cdb`. NBLOCK(3i9,6e21.13e3) · EBLOCK(19i9 SOLID) · CMBLOCK(8i10). 요소의 재질 번호는 MID, 셸 섹션 번호는 SECID 그대로다. 셸은
+  `SECDATA` 두께와 `SECOFFSET`(NLOC 1 → TOP · −1 → BOT · 그 밖 USER 0.5·NLOC·t)를 쓴다. 요소 카드의 두께는 값마다 새 섹션, 절점마다 다른 두께는 평균 하나
+  (`approx`). 세그먼트 세트는 절점 컴포넌트다(`approx` — 어느 면인지는 싣지 않는다). **ANSYS 본체로 확인하지 않았다** — 파일 머리와 보고에 그렇게 적는다.
+- **Gmsh** — msh 4.1 ASCII. 파트 · 파트 세트 · 요소 세트는 물리 그룹(파트는 번호가 PID). 절점 세트는 점 요소, 세그먼트 세트는 면 요소를 새로 지어 싣는다 — 그 요소는
+  덱의 요소가 아니다(`target_detail.added_elements`). 아무 요소도 쓰지 않는 절점도 싣지만 gmsh 가 다시 저장하면 빠진다.
+- **OpenRadioss** — 아직 짓지 않았다(rc 1).
+
+### 54.5 거절
+
+못 찾은 인클루드 · `*INCLUDE_TRANSFORM` 같은 따라가지 않는 변형 · 폭이 섞인 인클루드 · 절점이나 요소 줄의 `&변수`(리더가 0 으로 읽는다) · 정수 상한을 넘는 번호 ·
+절점이나 옮길 요소가 없는 덱 · 산출이 읽는 파일과 같은 파일이면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
+
+### 54.6 시험 · 확인
+
+회귀 `tools/regress/test_export_solver.py`(쓰는 쪽과 따로 짠 리더로 되읽어 요소 꼴마다 부피 · 중간절점 · 법선, 세트 · 표면 이름, 대장 블록 수, 종료 코드, 덱 꼴,
+gmsh 되읽기) · 단위 `tests/test_SolverExport.cpp`(규칙 찾기 · 약속 · 규칙표의 출처 · 번호 · 이름 · 면 찾기).

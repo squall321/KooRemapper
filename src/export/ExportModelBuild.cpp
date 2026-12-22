@@ -212,6 +212,7 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
         }
         if (!d.blocks.empty()) blockOfLine[i] = static_cast<int>(d.blocks.size()) - 1;
     }
+    for (auto& b : d.blocks) b.empty = dataOf(b).empty();
     for (const auto& b : d.blocks)
         if (b.keyword == "*TITLE" && b.begin + 1 < b.end) { d.title = deckscan::trim(d.lines[b.begin + 1]); break; }
     for (const auto& r : clo.refs) {   // 펼쳐 없어진 *INCLUDE 카드도 대장에 오른다
@@ -480,6 +481,13 @@ bool Builder::readMesh(std::string& why) {
         if (e.shape == Shape::Other) { lost(bi, "접지 못한 꼴(절점이 겹친 요소)"); return; }
         e.n = static_cast<uint8_t>(shapeNodes(e.shape));
         for (int k = 0; k < e.n; ++k) if (!m.node(out[k])) { lost(bi, "정의되지 않은 절점을 쓰는 요소"); return; }
+        const auto& edges = midEdges(e.shape);
+        for (size_t k = 0; k < edges.size(); ++k) {          // 중간절점이 제 변의 가운데에서 변 길이의 절반보다 먼 요소 — 덱의 연결이 그 꼴이 아닐 수 있다
+            const Node &p = *m.node(out[edges[k].first]), &q = *m.node(out[edges[k].second]), &r = *m.node(out[static_cast<size_t>(shapeCorners(e.shape)) + k]);
+            const double L2 = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z);
+            const double dx = r.x - (p.x + q.x) / 2, dy = r.y - (p.y + q.y) / 2, dz = r.z - (p.z + q.z) / 2;
+            if (dx * dx + dy * dy + dz * dz > 0.25 * L2) { lost(bi, "중간절점이 제 변에서 먼 2차 요소(덱에 적힌 대로 냈다)", Cls::Approx); break; }
+        }
         m.conn.insert(m.conn.end(), out, out + e.n);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);

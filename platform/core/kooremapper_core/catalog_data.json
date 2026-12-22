@@ -15423,6 +15423,87 @@
       "presets": null
     },
     {
+      "name": "export_solver",
+      "category": "inspect",
+      "summary": "Export the deck as a file another solver reads (Abaqus .inp, ANSYS .cdb, Gmsh .msh) with a report that classifies every card block as exact, approx, dropped or ignored.",
+      "description": "Reads the deck (plain *INCLUDE files are inlined) and writes its mesh for another solver: nodes, solid elements (hexahedra, wedges, pyramids, tetrahedra, 10-node tetrahedra, 20-node hexahedra; hexahedra with repeated nodes are folded to their real shape), shells (3/4/6/8 nodes), thick shells, beams, point masses, parts, node/part/element/segment sets and, for ANSYS, shell thickness and reference surface. This version stops at the mesh: materials, contacts, constraints, loads and analysis settings are counted as dropped, not silently skipped. Every card block of the deck gets exactly one class — exact, approx (what differs is stated), dropped (not moved) or ignored (no meaning in the target, e.g. output requests) — with a reason; a keyword the table does not know is dropped. The counts are repeated in the header comment of the written file. Units are not converted. Exit code 0 means everything was moved or has no meaning in the target, 3 means the file was written but something is approx or dropped, 1 means nothing was written; with strict: true a 3 becomes 1 and no file is written. The Abaqus file carries no *MATERIAL or section cards (an empty shell would run with wrong values; section values are in comments); it was read back with CalculiX, not with Abaqus itself. The ANSYS file follows the documented CDB block formats and was never read by ANSYS — the file header says so. Element numbers are unique across element families in the targets: when a shell and a solid share a number the later family gets a new one, and the map is in the report (target_detail.renumbered). target: openradioss is reserved and is refused in this version.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "Input LS-DYNA K-file (or 'input'). Plain *INCLUDE files are inlined; an include that cannot be found, *INCLUDE_TRANSFORM and other variants, or includes with a different field width are refused, and so are & parameter references on node or element lines."
+        },
+        {
+          "name": "target",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "target",
+          "required": true,
+          "choices": [
+            "abaqus",
+            "ansys",
+            "gmsh",
+            "openradioss"
+          ],
+          "description": "Solver to write for: abaqus (.inp), ansys (MAPDL .cdb), gmsh (.msh 4.1), openradioss (not built yet — refused)."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": false,
+          "default": null,
+          "description": "Output file. Defaults to <model>_<target> with the target's extension. Refused when it is the YAML, the model or one of its includes."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "default": null,
+          "description": "Report JSON. Defaults to <output>_export.json. Written on success and on refusal (error, output_written)."
+        },
+        {
+          "name": "strict",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "strict",
+          "required": false,
+          "default": false,
+          "description": "true: write no file and exit 1 when any card block is approx or dropped. The report is still written."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "arc_flat_2z.k",
+          "target": "gmsh",
+          "output": "arc_flat_2z.msh"
+        },
+        "note": "실행 검증된 예제 — 메시뿐인 덱이라 종료 코드 0 입니다. 재질 · 접촉이 있는 덱은 파일을 쓰고 종료 코드 3 으로 끝납니다."
+      },
+      "example_folder": null,
+      "notes": "Exit code 3 is a partial success: the file and the report exist. Unknown YAML keys are reported as a warning and ignored. Relative paths resolve against the YAML file's directory.",
+      "keys": [
+        {
+          "path": "input",
+          "type": "file",
+          "required": false,
+          "default": null,
+          "desc": "Alias of model."
+        }
+      ]
+    },
+    {
       "name": "neutralaxis",
       "category": "inspect",
       "summary": "적층 단면의 EI 가중 중립축·굽힘강성 계산 (읽기 전용 보고).",

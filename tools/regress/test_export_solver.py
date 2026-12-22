@@ -489,6 +489,10 @@ def section_a(binary, wd):
     inp = open(os.path.join(wd, "abaqus.inp")).read()
     check("A-9 .inp — 섹션 · 재질의 빈 껍데기를 만들지 않는다(두께는 주석에)",
           not re.search(r"(?mi)^\*(SHELL|SOLID) SECTION|^\*MATERIAL", inp) and re.search(r"(?m)^\*\* P40_top_shell: MID 1, SECID 40 \*SECTION_SHELL ELFORM 2, T1-T4 0.5", inp))
+    rep = json.load(open(os.path.join(wd, "gmsh.json"), encoding="utf-8"))
+    P = {p["pid"]: p for p in rep["parts"]}
+    check("A-11 보고 — 파트마다 섹션 · ELFORM · 두께 · 기준면 · 요소 수(msh 에 자리가 없는 값도 여기 있다)",
+          P[40]["thickness"] == [0.5] * 4 and P[40]["nloc"] == 1 and P[40]["elform"] == 2 and P[40]["elements"] == {"shell.quad4": 1} and P[1]["thickness"] is None, P[40])
     check("A-10 보의 방향 절점은 .inp 요소 줄의 셋째 절점", re.search(r"(?m)^%d,\d+,\d+,\d+$" % want[60][2], inp))
     return d, want
 
@@ -683,6 +687,19 @@ def section_f(binary, wd):
         f.write("model: d.k\ntarget: gmsh\noutput: d.k\n")
     p = subprocess.run([binary, "export_solver", "m.yaml"], cwd=wd, capture_output=True)
     check("F-7 산출이 모델 자신이면 거절하고 모델을 건드리지 않는다", p.returncode == 1 and open(os.path.join(wd, "d.k")).read() == txt)
+    # 선으로 접힌 세그먼트 · 데이터 줄이 없는 블록 · 제 변에서 먼 중간절점
+    odd = txt.replace("*PART\n", "*SET_SEGMENT\n         1\n         1         2         2         2\n         1         2         3         4\n"
+                                  "*SET_SEGMENT\n         2\n         1         2         2         2\n*ELEMENT_SOLID\n$ 비었다\n*PART\n", 1)
+    odd = odd.replace("*ELEMENT_SHELL\n", "*ELEMENT_SHELL\n" + ints([901, 42, 1, 2, 3, 4, 5, 6, 7, 8]) + "\n", 1)
+    write(os.path.join(wd, "d.k"), odd)
+    for t in READERS:
+        rc, out, m, rep = run(binary, wd, t)
+        c = [x for x in rep["cards"] if x["keyword"] in ("*SET_SEGMENT", "*ELEMENT_SOLID", "*ELEMENT_SHELL")]
+        by = {k: [x for x in c if x["keyword"] == k] for k in ("*SET_SEGMENT", "*ELEMENT_SOLID", "*ELEMENT_SHELL")}
+        check("F-9 %s — 선으로 접힌 세그먼트는 면이 아니다(빼고 말한다) · 빈 블록은 뜻 없음 · 먼 중간절점은 근사로 말한다" % t,
+              (t == "ansys" or [x["class"] for x in by["*SET_SEGMENT"]] == ["approx", "dropped"]) and by["*ELEMENT_SOLID"][1]["class"] == "ignored" and
+              by["*ELEMENT_SHELL"][0]["class"] == "approx" and "먼 2차 요소" in "".join(by["*ELEMENT_SHELL"][0]["why"]), c)
+        check("F-10 %s — 그래도 덱에 적힌 연결 그대로다" % t, m.elems[901] == ("quad8", (1, 2, 3, 4, 5, 6, 7, 8)))
     # 정의되지 않은 절점 · 겹친 요소 번호 — 거절하지 않고 그 요소만 빼고 말한다
     bad = txt.replace("*PART\n", "*ELEMENT_SOLID\n" + ints([900, 1, 1, 2, 3, 4, 5, 6, 7, 99999]) + "\n*PART\n", 1)
     write(os.path.join(wd, "d.k"), bad)
