@@ -395,6 +395,17 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
             if (std::abs(field(m, 1)) == 4 || std::abs(field(m, 1)) == 8) at(m, {5, 6, 7}, w10);
         return true;
     }
+    // PSID NSHV … / [첫 칸이 OPTCARD 인 줄] / NID TC RC …(199230-199300). EXCLUDE 는 뺄 키워드 이름이다
+    if (starts(kw, "*INTERFACE_SPRINGBACK_")) {
+        for (size_t m = 1; m < d.size() && !has(kw, "_EXCLUDE"); ++m) at(m, {0}, w10);
+        return true;
+    }
+    // PID X Y Z LT MMGSET / [PID = -1 이면 PEAK DECAY XS YS ZS NID](184256-184310). _GEOMETRY 에는 절점 칸이 없다
+    if (starts(kw, "*INITIAL_DETONATION")) {
+        for (size_t m = 0; m < d.size() && !has(kw, "_GEOMETRY"); ++m)
+            if (field(m, 0) == -1) at(++m, {5}, w10);
+        return true;
+    }
     // ID / 식마다 NMP / NMP 줄의 NID DIR COEF(60770-60845)
     if (kw == "*CONSTRAINED_MULTIPLE_GLOBAL") {
         for (size_t m = 1; m < d.size();) {
@@ -672,8 +683,8 @@ DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std
         "*DATABASE_RCFORC_MOMENT", "*DATABASE_TRACER", "*DEFINE_BOX_NODES_ADAPTIVE", "*DEFINE_BOX_SPH",
         "*DEFINE_CPM_VENT", "*DEFINE_DEATH_TIMES", "*DEFINE_DE_INJECTION", "*DEFINE_FORMING_BLANKMESH", "*DEFINE_PARTICLE_BLAST", "*DEFINE_SPH_",
         "*ELEMENT_BEARING", "*ELEMENT_GENERALIZED_", "*ELEMENT_LANCING", "*ELEMENT_SPH", "*FREQUENCY_DOMAIN_", "*INITIAL_CONTACT_WEAR",
-        "*INITIAL_DETONATION", "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_HYDROSTATIC_ALE", "*INITIAL_IMPULSE_MINE", "*INITIAL_PWP_NODAL_DATA",
-        "*INTERFACE_COMPONENT", "*INTERFACE_LINKING_DISCRETE_NODE_NODE", "*INTERFACE_LINKING_NODE_NODE", "*INTERFACE_SPRINGBACK",
+        "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_HYDROSTATIC_ALE", "*INITIAL_IMPULSE_MINE", "*INITIAL_PWP_NODAL_DATA",
+        "*INTERFACE_COMPONENT", "*INTERFACE_LINKING_DISCRETE_NODE_NODE", "*INTERFACE_LINKING_NODE_NODE",
         "*LOAD_BLAST_CLEARING", "*LOAD_BLAST_ENHANCED", "*LOAD_BODY_GENERALIZED", "*LOAD_HEAT_CONTROLLER", "*LOAD_MOVING_PRESSURE",
         "*LOAD_SEGMENT_SET_ANGLE", "*LOAD_STEADY_STATE_ROLLING", "*LOAD_THERMAL_RSW", "*NODE_REFERENCE",
         "*NODE_TO_TARGET_VECTOR", "*SECTION_POINT_SOURCE", "*SENSOR_DEFINE_NODE_SET"};
