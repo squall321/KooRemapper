@@ -262,11 +262,12 @@ def main():
         rc, con = T.run(binary, d, "boundary", "b.yaml")
         check("V-16 N4 = 0 의 6 절점 삼각 셸 boundary — 「nodes=25 (2차 중간절점 16 포함)」", rc == 0 and "nodes=25 (2차 중간절점 16 포함)" in con,
               (rc, con[-300:]))
-        # V-17 — D1 · 덱 10 절점 사면체 하나의 옆면(1 2 4 · y = 0)을 고르면 그 면의 중간절점 N5(1-2) · N8(1-4) · N9(2-4)
+        # V-17 — D1 · 덱 10 절점 사면체 하나의 옆면(1 2 4 · y = 0)을 고르면 그 면의 중간절점 N5(1-2) · N8(2-4) · N10(1-4) — 매뉴얼 차례(Vol_I 그림 19-31 ·
+        #   2026-12-22 까지 이 시험의 덱은 N8 = 1-4 · N9 = 2-4 · N10 = 3-4 로 적혀 있었다)
         d = os.path.join(root, "v17")
         os.makedirs(d)
-        P = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 5: (0.5, 0, 0), 6: (0.5, 0.5, 0), 7: (0, 0.5, 0), 8: (0, 0, 0.5),
-             9: (0.5, 0, 0.5), 10: (0, 0.5, 0.5)}
+        P = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 5: (0.5, 0, 0), 6: (0.5, 0.5, 0), 7: (0, 0.5, 0), 8: (0.5, 0, 0.5),
+             9: (0, 0.5, 0.5), 10: (0, 0, 0.5)}
         L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (n, *p) for n, p in sorted(P.items())]
         L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % n for n in range(1, 11)), "*PART", "t10", f10(1, 1, 1), "*SECTION_SOLID", f10(1, 16),
               "*MAT_ELASTIC", f10(1, "7.85E-9", "210000.0", "0.3"), "*END", ""]
@@ -276,7 +277,7 @@ def main():
         rc, con = T.run(binary, d, "boundary", "b.yaml")
         o = T.parse(os.path.join(d, "b.k")) if rc == 0 else ({}, {}, {}, {})
         mem = set(sum(o[1].values(), []))
-        check("V-17 10 절점 사면체 옆면(1 2 4) — 세트 {1 2 4 5 8 9}", rc == 0 and mem == {1, 2, 4, 5, 8, 9}, (rc, sorted(mem), con[-300:]))
+        check("V-17 10 절점 사면체 옆면(1 2 4) — 세트 {1 2 4 5 8 10}", rc == 0 and mem == {1, 2, 4, 5, 8, 10}, (rc, sorted(mem), con[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

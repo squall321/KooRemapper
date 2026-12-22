@@ -27,6 +27,7 @@
 #include "core/Mesh.h"
 #include "core/Element.h"
 #include "util/FigureSvg.h"      // secondOrderSolidPids — 세 그림 op 과 **같은 판정**
+#include "util/MidNodeOrder.h"   // 10 절점 사면체의 중간절점 차례 경고
 #include "util/RelPath.h"        // relpathOf — include_closure 의 적힌 파일(주 덱 폴더 기준)
 #include "util/Sha256.h"         // 레시피 deck_sha256 — 덱 닫힘 지문의 재료
 #include "util/YamlComment.h"
@@ -1043,6 +1044,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             console.info("[modelmeta] " + KooRemapper::figure::secondOrderCornerNote(mmCorner) +
                          " — 기하 값은 코너로 잰다(part.geometry_basis = corners)");
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning("[modelmeta] " + w);
     for (auto& p : parts) {
         for (const auto& pe : mmBad2nd) {
             if (pe.first != p.pid) continue;

@@ -105,7 +105,7 @@ Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, 
 // 2차 요소의 중간절점(사용자 결정 12-19 D10 「코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남으면 그 후보를 거절하고 까닭을 말한다.」 · 12-20 RB-Q3 —
 //   follow 이웃도 같은 문장) — 10 절점 사면체(N5 ~ N10) · 20 절점 육면체(N9 ~ N20 — convert hex20 과 같은 차례) · 8 절점 사각 셸(N5 ~ N8 · 두꺼운 셸이
 //   아닌 것)에서 코너가 움직인(moved) 모서리의 중간절점이 뒤 자리 모서리의 1/4 ~ 3/4 밖이면 true · t 에 그 모서리 위 자리(0 ~ 1). 2차 요소가 아니거나 다
-//   안이면 false. 덱 차례가 모서리 표(topo::edgesOf)와 같은 꼴만 본다(그 밖의 2차 꼴은 건넌다)
+//   안이면 false. 중간절점 차례는 정본(topo::midEdgesOf)이고 그 표에 없는 2차 꼴은 건넌다
 bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAfter, const std::function<bool(int)>& moved, double& t);
 // 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)
 constexpr double kMinRatioFloor = 0.2;

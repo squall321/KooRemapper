@@ -394,7 +394,7 @@ TEST(CarryoverRebind_midNodeOutsideSecondOrder) {
     KooRemapper::Mesh m;
     const Vector3D P[4] = {Vector3D(0, 0, 0), Vector3D(1, 0, 0), Vector3D(0, 1, 0), Vector3D(0, 0, 1)};
     for (int k = 0; k < 4; ++k) m.addNode(k + 1, P[k].x, P[k].y, P[k].z);
-    const int E[6][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}};   // topo::edgesOf(TET4) 차례
+    const int E[6][2] = {{0, 1}, {1, 2}, {2, 0}, {1, 3}, {2, 3}, {0, 3}};   // 매뉴얼 차례(Vol_I 그림 19-31) — N8 = 2-4 · N9 = 3-4 · N10 = 1-4
     std::map<int, Vector3D> pos;
     for (int k = 0; k < 4; ++k) pos[k + 1] = P[k];
     for (int k = 0; k < 6; ++k) {
@@ -424,6 +424,16 @@ TEST(CarryoverRebind_midNodeOutsideSecondOrder) {
     ASSERT_FALSE(rb::midNodeOutside(m, t, look, [](int) { return false; }, tt));   // 코너가 안 움직였으면 보지 않는다
     KooRemapper::Element hex(6, 1, {1, 2, 3, 4, 5, 6, 7, 8});   // 1차 요소는 늘 false
     ASSERT_FALSE(rb::midNodeOutside(m, hex, look, moved, tt));
+
+    // 중간절점의 차례(2026-12-22) — 코너 2 가 (1, 0, 1)이면 옛 차례(N8 = 1-4 …)로 읽을 때 다른 모서리의 중간절점을 재 판정이 뒤집힌다
+    pos[2] = Vector3D(1, 0, 1);
+    pos[4] = Vector3D(0, 0, 1);
+    for (int k = 0; k < 6; ++k) pos[11 + k] = (pos[E[k][0] + 1] + pos[E[k][1] + 1]) * 0.5;
+    pos[4] = Vector3D(-0.1, 0, 1);   // 자리 0.495 · 0.455 · 0.498 — 다 안(옛 차례로 읽으면 0.94)
+    ASSERT_FALSE(rb::midNodeOutside(m, t, look, moved, tt));
+    pos[4] = Vector3D(0.8, 0, 1.3);   // 모서리 2-4 의 중간절점만 밖(10/13 — 옛 차례로 읽으면 셋 다 안)
+    ASSERT_TRUE(rb::midNodeOutside(m, t, look, moved, tt));
+    ASSERT_TRUE(std::abs(tt - 10.0 / 13.0) < 1e-12);
 }
 
 TEST(CarryoverRebind_boxGridFindsEveryBoxWithinRadius) {

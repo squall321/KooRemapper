@@ -69,10 +69,10 @@ MID = {}   # 10 절점 사면체의 중간절점 — 모서리 → 번호
 
 
 def t10_nodes(t):
-    """LS-DYNA 10 절점 사면체 차례 N5 = 1-2 · N6 = 2-3 · N7 = 3-1 · N8 = 1-4 · N9 = 2-4 · N10 = 3-4"""
+    """LS-DYNA 10 절점 사면체 차례(Vol_I R16 그림 19-31) N5 = 1-2 · N6 = 2-3 · N7 = 3-1 · N8 = 2-4 · N9 = 3-4 · N10 = 1-4"""
     a, b, c, d = t
     out = []
-    for e in ((a, b), (b, c), (c, a), (a, d), (b, d), (c, d)):
+    for e in ((a, b), (b, c), (c, a), (b, d), (c, d), (a, d)):
         k = tuple(sorted(e))
         if k not in MID:
             MID[k] = 100 + len(MID)

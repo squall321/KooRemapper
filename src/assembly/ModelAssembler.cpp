@@ -33,6 +33,7 @@
 #include "validation/IntersectionDetector.h"
 #include "validation/MaterialCardValidator.h"
 #include "util/Validator.h"
+#include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
@@ -590,6 +591,7 @@ bool ModelAssembler::loadBaseModel(const std::string& filename) {
     readIncludeClosure();
     raiseMaxIdsOverIncludes();
     noteModelInputs(filename, flat.active());
+    if (const std::string w = midorder::tet10OrderWarning(baseMesh_); !w.empty()) ConsoleOutput().warning(w);   // 10 절점 사면체의 차례(2026-12-22)
     loadMaxima_ = idMaxima();   // battery 가 「로드 뒤 커서로 낸 번호」(그 위 ~ 그때 커서)를 센다(2026-11-08)
 
     return true;
@@ -8893,10 +8895,14 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             if (undefinedNodesRefused(convertWho, chk)) return false;
         }
         for (const auto& [eid, elem] : targets) {
-            int n1=elem->nodeIds[0], n2=elem->nodeIds[1], n3=elem->nodeIds[2], n4=elem->nodeIds[3];
-            tet10Elements_[eid] = {n1, n2, n3, n4,
-                getOrCreateMidNode(n1,n2), getOrCreateMidNode(n2,n3), getOrCreateMidNode(n3,n1),
-                getOrCreateMidNode(n1,n4), getOrCreateMidNode(n2,n4), getOrCreateMidNode(n3,n4)};
+            const auto& n = elem->nodeIds;
+            // 중간절점 번호는 모서리 표(edgesOf) 차례로 짓는다 — 예전 판과 같은 번호가 같은 자리다. 카드에 적는 차례는 정본(midEdgesOf)
+            for (const auto& [a, b] : topo::edgesOf(ElementType::TET10)) getOrCreateMidNode(n[static_cast<size_t>(a)], n[static_cast<size_t>(b)]);
+            std::array<int, 10> t{n[0], n[1], n[2], n[3], 0, 0, 0, 0, 0, 0};
+            const auto& E = topo::midEdgesOf(ElementType::TET10);
+            for (size_t k = 0; k < E.size(); ++k)
+                t[4 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
+            tet10Elements_[eid] = t;
         }
         if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
@@ -8952,19 +8958,12 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
-            // LS-DYNA HEX20 mid-edge node convention:
-            // Bottom face edges: N9=mid(1,2), N10=mid(2,3), N11=mid(3,4), N12=mid(4,1)
-            // Top face edges:    N13=mid(5,6), N14=mid(6,7), N15=mid(7,8), N16=mid(8,5)
-            // Vertical edges:    N17=mid(1,5), N18=mid(2,6), N19=mid(3,7), N20=mid(4,8)
-            hex20Elements_[eid] = {
-                n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7],
-                getOrCreateMidNode(n[0],n[1]), getOrCreateMidNode(n[1],n[2]),
-                getOrCreateMidNode(n[2],n[3]), getOrCreateMidNode(n[3],n[0]),
-                getOrCreateMidNode(n[4],n[5]), getOrCreateMidNode(n[5],n[6]),
-                getOrCreateMidNode(n[6],n[7]), getOrCreateMidNode(n[7],n[4]),
-                getOrCreateMidNode(n[0],n[4]), getOrCreateMidNode(n[1],n[5]),
-                getOrCreateMidNode(n[2],n[6]), getOrCreateMidNode(n[3],n[7])
-            };
+            std::array<int, 20> h{};
+            for (size_t k = 0; k < 8; ++k) h[k] = n[k];
+            const auto& E = topo::midEdgesOf(ElementType::HEX20);   // N9-N20 — 중간절점 차례 정본
+            for (size_t k = 0; k < E.size(); ++k)
+                h[8 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
+            hex20Elements_[eid] = h;
         }
         if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
@@ -9032,12 +9031,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         }
         for (const auto& [eid, elem] : quads) {
             const auto& n = elem->nodeIds;
-            // QUAD8 mid-edge: N5=mid(1,2), N6=mid(2,3), N7=mid(3,4), N8=mid(4,1)
-            quad8Elements_[eid] = {
-                n[0], n[1], n[2], n[3],
-                getOrCreateMidNode(n[0],n[1]), getOrCreateMidNode(n[1],n[2]),
-                getOrCreateMidNode(n[2],n[3]), getOrCreateMidNode(n[3],n[0])
-            };
+            std::array<int, 8> q{n[0], n[1], n[2], n[3], 0, 0, 0, 0};
+            const auto& E = topo::midEdgesOf(ElementType::QUAD4);   // N5-N8 — 중간절점 차례 정본
+            for (size_t k = 0; k < E.size(); ++k)
+                q[4 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
+            quad8Elements_[eid] = q;
         }
         for (const auto& [eid, elem] : tris) {
             const auto& n = elem->nodeIds;
@@ -10513,8 +10511,8 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     }
 
     using FaceKey = std::array<int, 4>;
-    // ★2차 솔리드(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 붙은 면의 **중간절점**도 PID 마다 나눈다. 다루는 꼴은 덱 차례가
-    //   모서리 표(`topo::edgesOf`)와 같은 둘 — 20 절점 육면체(N9-N20 = 모서리 12 의 가운데 · convert hex20 과 같은 차례)와 10 절점 사면체
+    // ★2차 솔리드(2026-12-04 · 사용자 결정 「2차 · 두께 셸 기존 결함」) — 붙은 면의 **중간절점**도 PID 마다 나눈다. 다루는 꼴은 중간절점
+    //   차례를 아는 둘(정본 `topo::midEdgesOf` · convert 와 같은 표) — 20 절점 육면체(N9-N20 = 모서리 12 의 가운데)와 10 절점 사면체
     //   (N5-N10). 예전엔 코너만 나눠 중간절점이 두 파트에 그대로 묶였고, 고친 카드를 코너 여덟의 한 줄로 써 20 절점 카드가 깨졌다(rc 0)
     std::map<int, const std::vector<int>*> secondOrder;   // 대상 2차 솔리드 EID → 덱 차례 전체 절점
     for (int eid : targetElems) {
@@ -10538,7 +10536,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         if (it == secondOrder.end()) return;
         const auto& all = *it->second;
         const bool tet = activeElems.at(eid).isTet;
-        const auto& E = topo::edgesOf(tet ? ElementType::TET4 : ElementType::HEX8);
+        const auto& E = topo::midEdgesOf(tet ? ElementType::TET10 : ElementType::HEX20);
         const size_t nc = tet ? 4u : 8u;
         auto onFace = [&](int n) { return std::find(face.begin(), face.end(), n) != face.end(); };
         for (size_t k = 0; k < E.size() && nc + k < all.size(); ++k)
@@ -11092,7 +11090,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 if (auto q = secondOrder.find(elemLow); q != secondOrder.end()) {
                     const auto& all = *q->second;
                     bottomFaceNodes = faceNodesOf(baseMesh_.elements.at(elemLow).nodeIds);
-                    const auto& E = topo::edgesOf(eLow.isTet ? ElementType::TET4 : ElementType::HEX8);
+                    const auto& E = topo::midEdgesOf(eLow.isTet ? ElementType::TET10 : ElementType::HEX20);
                     const size_t nc = eLow.isTet ? 4u : 8u;
                     std::map<std::pair<int, int>, int> midOf;
                     for (size_t k = 0; k < E.size() && nc + k < all.size(); ++k) {
@@ -13840,14 +13838,14 @@ void ModelAssembler::rememberOffsetTop(const std::vector<ShellElement>& source, 
 }
 
 // ★2차 offset 원천 판정(2026-12-04 · 사용자 결정 「중간절점까지 잇는다」) — 원천 파트의 솔리드가 2차면(덱 차례 전체 절점이 있다) 20 절점
-//   육면체(N9-N20 = topo::edgesOf 차례 모서리의 가운데 — convert hex20 · disconnect 와 같다)만 받고 모서리 → 중간절점을 offsetEdgeMid_ 에.
+//   육면체(N9-N20 = topo::midEdgesOf 차례 모서리의 가운데 — convert hex20 · disconnect 와 같다)만 받고 모서리 → 중간절점을 offsetEdgeMid_ 에.
 //   1차와 섞였거나 20 절점 육면체가 아닌 2차(10 절점 사면체 · 27 절점 …)면 errorMessage_ 와 false
 bool ModelAssembler::offsetSecondOrderSource(int sourcePid, bool& secondOrder) {
     secondOrder = false;
     size_t q = 0, lin = 0;
     int other = 0, firstLin = 0;
     std::map<std::pair<int, int>, int> mids;
-    const auto& E = topo::edgesOf(ElementType::HEX8);
+    const auto& E = topo::midEdgesOf(ElementType::HEX20);
     for (const auto& [eid, el] : baseMesh_.elements) {
         if (el.partId != sourcePid || removedElementIds_.count(eid) || el.type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
         const auto* all = baseMesh_.allNodesOf(eid);
@@ -13902,7 +13900,7 @@ void ModelAssembler::offsetMakeSecondOrder(const std::vector<AddedElement>& made
     for (size_t h = 0; h < queue.size(); ++h)
         for (int m : link[queue[h]])
             if (srcOf.emplace(m, srcOf[queue[h]]).second) queue.push_back(m);
-    const auto& E = topo::edgesOf(ElementType::HEX8);
+    const auto& E = topo::midEdgesOf(ElementType::HEX20);
     for (const auto& e : made) {
         std::vector<int> all(20, 0);
         for (int k = 0; k < 8; ++k) all[static_cast<size_t>(k)] = e.nodeIds[static_cast<size_t>(k)];
@@ -19426,23 +19424,20 @@ std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::v
         if (elem.partId != pid) continue;
         for (int fi : elem.getValidFaceIndices()) faceElem.emplace(topo::faceKey(elem.getFaceNodeIds(fi)), eid);   // ld_extractSurface 와 같은 열쇠
     }
-    static const int H20[12][2] = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
-    static const int T10[6][2] = {{0,1},{1,2},{2,0},{0,3},{1,3},{2,3}};
     auto mm = [](int x, int y) { return std::pair<int, int>(std::min(x, y), std::max(x, y)); };
     auto midOf = [&](int eid, int a, int b) -> int {
         const std::pair<int, int> key = mm(a, b);
         if (hex20Elements_.count(eid) || tet10Elements_.count(eid) || quad8Elements_.count(eid) || tria6Elements_.count(eid)) {
-            auto it = edgeMidNodeMap_.find(key);   // 같은 실행의 앞 op 이 올린 요소 — 그 op 이 이 표로 중간절점을 지었다
+            auto it = edgeMidNodeMap_.find(key);   // 같은 실행의 앞 op 이 올린 요소 — 모서리로 바로 찾는다
             return it == edgeMidNodeMap_.end() ? 0 : it->second;
         }
-        if (const auto* all = baseMesh_.allNodesOf(eid)) {   // 덱의 2차 솔리드 카드(덱 차례 — N9 … 은 모서리 표 차례)
+        if (const auto* all = baseMesh_.allNodesOf(eid)) {   // 덱의 2차 솔리드 카드 — 중간절점 차례는 정본(topo::midEdgesOf)
             const auto& v = *all;
-            if (v.size() == 20) {
-                for (int k = 0; k < 12; ++k)
-                    if (mm(v[static_cast<size_t>(H20[k][0])], v[static_cast<size_t>(H20[k][1])]) == key) return v[static_cast<size_t>(8 + k)];
-            } else if (v.size() == 10) {
-                for (int k = 0; k < 6; ++k)
-                    if (mm(v[static_cast<size_t>(T10[k][0])], v[static_cast<size_t>(T10[k][1])]) == key) return v[static_cast<size_t>(4 + k)];
+            if (v.size() == 20 || v.size() == 10) {
+                const size_t nc = v.size() == 20 ? 8u : 4u;
+                const auto& E = topo::midEdgesOf(nc == 8u ? ElementType::HEX20 : ElementType::TET10);
+                for (size_t k = 0; k < E.size(); ++k)
+                    if (mm(v[static_cast<size_t>(E[k].first)], v[static_cast<size_t>(E[k].second)]) == key) return v[nc + k];
             }
             return 0;   // 27 · 64 절점 — 모서리 절점이 하나가 아니다
         }
