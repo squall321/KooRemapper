@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -50,6 +51,14 @@ struct Elem {
     int block = -1;         // Deck::blocks 의 차례
 };
 
+// 파트의 갈래(사용자 결정 2026-12-22 — ExportMaterials.h 의 classifyParts 가 정한다)
+//   Glass 페리다이나믹스(*SECTION_SOLID_PERI · ELFORM 48 · *MAT_ELASTIC_PERI) — 같은 자리 절점을 합쳐 이어진 메시로 낸다
+//   Flow  재질이 메시를 지나 흐르는 파트(ALE · 오일러 — 폭약 · 공기 · 물) — 메시만 남긴다(재질 없는 파트에서 멈추는 대상은 파트째 뺀다)
+enum class PartKind : uint8_t { Plain, Glass, Flow };
+const char* partKindName(PartKind k);          // plain · glass · flow — 보고의 parts[].kind
+
+struct Ply { int mid = 0; double thickness = 0, angle = 0; };
+
 struct Part {
     int id = 0;
     std::string title;      // 덱 바이트 그대로(UTF-8 이 아닐 수 있다)
@@ -58,6 +67,20 @@ struct Part {
     bool composite = false; // *PART_COMPOSITE — 층이 두께와 재질을 정한다
     double compositeThickness = 0;
     int elform = 0;         // *PART_COMPOSITE 의 ELFORM(그 밖의 파트는 섹션을 본다)
+    std::vector<Ply> plies; // *PART_COMPOSITE 의 층(아래부터)
+    PartKind kind = PartKind::Plain;
+    size_t joinedNodes = 0;     // 유리 — 같은 자리라 합쳐 없앤 절점 수
+    double joinTolerance = 0;   // 유리 — 같은 자리로 본 거리
+};
+
+// 재질 카드 하나(*MAT_ADD_ · *MAT_THERMAL_ 밖). ro · e · pr 은 대상이 이 재질을 받지 못할 때 대신 넣는 탄성 재질의 값이다(ExportMaterials.h)
+struct Material {
+    int id = 0;
+    std::string name;       // *MAT_PIECEWISE_LINEAR_PLASTICITY — 숫자 이름(*MAT_024)은 이름으로 바꾸고 _TITLE 을 뗐다
+    std::string title;      // 덱 바이트 그대로
+    int block = -1;
+    double ro = 0, e = 0, pr = 0;
+    std::string noElastic;  // 빈 글자가 아니면 그 값을 읽지 못한 까닭 — 이 재질은 탄성으로 대신할 수 없다
 };
 
 struct Section {
@@ -93,6 +116,13 @@ struct Deck {
     std::string title;                         // *TITLE 줄
 };
 
+// 요소 카드가 덱의 어디에 있나 — 덱의 글자를 고치거나 카드째 뺄 때 쓴다. 절점 칸은 카드의 nodeFirst 째 자료 줄부터 nodeLines 줄, 첫 줄은 skip 칸부터 count 칸(0 = 끝까지)
+struct CardAt {
+    int line = -1;                                                         // Deck::lines 의 첫 줄(-1 = 모른다)
+    uint8_t lines = 1, nodeFirst = 0, nodeLines = 1, skip = 0, count = 0;  // lines 는 주석을 뺀 자료 줄 수
+    uint8_t width = 8;                                                     // 정수 칸 폭
+};
+
 struct Model {
     Deck deck;
     std::vector<Node> nodes;                   // 번호 오름차순
@@ -101,7 +131,12 @@ struct Model {
     std::vector<int> conn;                     // 가운데 모델의 절점 차례
     std::map<int, Part> parts;                 // *PART 가 없는 파트(요소만 가리킨다)도 든다
     std::map<int, Section> sections;
+    std::map<int, Material> materials;
     std::vector<Set> sets;                     // 덱 차례
+    std::vector<CardAt> cards;                 // elems 차례
+    std::unordered_map<int, int> joined;       // 유리 파트에서 합쳐 없앤 절점 → 남은 절점. nodes · conn · sets 와 덱의 요소 · 세트 줄(deck.lines)에는 이미 걸었다 — *NODE 줄만 그대로다
+    std::map<int, size_t> joinedLeft;          // 덱의 글자에서 없앤 절점을 가리키는 칸을 고치지 못한 블록 → 칸 수(그 절점은 joinedKept 에 있다)
+    std::set<int> joinedKept;                  // 그래서 *NODE 줄을 남겨 두어야 하는 절점
     std::unordered_map<uint32_t, std::array<double, 4>> shellThickness;   // elems 차례 → 요소 카드의 절점 두께(섹션 두께를 덮는다)
     std::unordered_map<uint32_t, double> mass;                            // elems 차례 → 질량 요소의 질량
     std::unordered_map<uint32_t, int> beamNode3;                          // elems 차례 → 보의 방향 절점 N3
@@ -109,6 +144,7 @@ struct Model {
 
     const int* nodesOf(const Elem& e) const { return conn.data() + e.first; }
     const Node* node(int id) const;                                       // 없으면 nullptr
+    void indexNodes();                                                    // nodes 를 채우거나 바꾼 뒤 nodeSlot 을 다시 짓는다
     // 셸 하나의 두께 — 요소 카드 → 섹션 T1 ~ T4 → *PART_COMPOSITE 합. 못 정하면 false
     bool shellThicknessOf(uint32_t elemIndex, std::array<double, 4>& t) const;
 };

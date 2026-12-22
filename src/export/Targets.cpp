@@ -75,7 +75,7 @@ std::string otherFormulation(const Section& s) {
         case 5: case 6: case 7: case 11: case 12: what = "ALE · 오일러 정식"; break;
         case 8: case 14: what = "음향 정식"; break;
         case 41: case 42: case 43: case 45: case 47: what = "무요소 정식(EFG · SPG)"; break;
-        case 48: what = "페리다이나믹스 정식(요소끼리 절점을 나누지 않는 메시라 그대로 풀면 흩어진다)"; break;
+        case 48: what = "페리다이나믹스 정식"; break;
         default: return std::string();
     }
     return std::string(what) + "은 옮기지 않았다 — 요소는 여느 연속체 요소로 냈다(ELFORM " + std::to_string(s.elform) + ")";

@@ -201,6 +201,8 @@ std::string reportJson(const Config& c, const Target* t, const Model* m, const L
             if (p.composite) o << "[" << number(p.compositeThickness) << "]";
             else if (sc && sc->keyword == "*SECTION_SHELL") o << "[" << number(sc->t[0]) << ", " << number(sc->t[1]) << ", " << number(sc->t[2]) << ", " << number(sc->t[3]) << "], \"nloc\": " << number(sc->nloc);
             else o << "null";
+            o << ", \"kind\": \"" << partKindName(p.kind) << "\"";
+            if (p.kind == PartKind::Glass) o << ", \"joined_nodes\": " << p.joinedNodes << ", \"join_tolerance\": " << number(p.joinTolerance);
             o << ", \"elements\": " << counts(perPart[pid]) << "}";
             first = false;
         }
@@ -227,10 +229,6 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     if (c.target.empty()) { console.error("target: 이 필요하다 — " + names); return 1; }
     const Target* target = findTarget(c.target);
     if (!target) { console.error("모르는 target: " + c.target + " — " + names + " 가운데 하나여야 한다"); return 1; }
-    if (!target->make) {
-        console.error(std::string("target ") + target->name + "(" + target->label + ") 은 아직 짓지 않았다 — 아무것도 쓰지 않는다");
-        return 1;
-    }
     auto stem = [](const std::string& p) {
         const size_t slash = p.find_last_of("/\\"), dot = p.find_last_of('.');
         return dot == std::string::npos || (slash != std::string::npos && dot < slash + 2) ? p : p.substr(0, dot);

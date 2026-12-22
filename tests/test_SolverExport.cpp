@@ -1,6 +1,7 @@
 // 솔버 내보내기(src/export) — 대장의 규칙 찾기 · 약속 지키기 · 번호 매기기 · 이름 짓기 · 세그먼트 면 찾기 · 규칙표가 갖출 것
 #include "TestFramework.h"
 
+#include "export/ExportMaterials.h"
 #include "export/ExportTarget.h"
 
 #include <cstring>
@@ -166,6 +167,80 @@ TEST(SolverExport_SegmentFaces) {
     ASSERT_TRUE(r[1].elem == 2 && r[1].face == 1 && r[1].shared && r[2].elem == 2 && r[2].shared);
     ASSERT_TRUE(h[6].elem == -1);                                               // 대각 — 어느 면도 아니다
     ASSERT_TRUE(h[7].elem == 1 && shapeFaces(Shape::Tet4)[static_cast<size_t>(h[7].face)] == std::vector<int>({0, 1, 3}));
+}
+
+// 카드 글 → 재질 표만 읽은 모델
+Model materialDeck(const std::vector<std::string>& lines) {
+    Model m;
+    m.deck.lines = lines;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i][0] != '*') continue;
+        if (!m.deck.blocks.empty()) m.deck.blocks.back().end = i;
+        m.deck.blocks.push_back(block(lines[i]));
+        m.deck.blocks.back().begin = i;
+        m.deck.blocks.back().end = lines.size();
+    }
+    readMaterials(m);
+    return m;
+}
+
+TEST(SolverExport_MaterialNames) {
+    ASSERT_EQ(materialName("*MAT_024"), std::string("*MAT_PIECEWISE_LINEAR_PLASTICITY"));
+    ASSERT_EQ(materialName("*MAT_024_LOG_INTERPOLATION_TITLE"), std::string("*MAT_PIECEWISE_LINEAR_PLASTICITY_LOG_INTERPOLATION_TITLE"));
+    ASSERT_EQ(materialName("*MAT_100_DA"), std::string("*MAT_SPOTWELD_DAIMLERCHRYSLER"));      // 가장 긴 번호
+    ASSERT_EQ(materialName("*MAT_100_TITLE"), std::string("*MAT_SPOTWELD_TITLE"));
+    ASSERT_EQ(materialName("*MAT_0241"), std::string("*MAT_0241"));
+    ASSERT_EQ(materialName("*MAT_ELASTIC"), std::string("*MAT_ELASTIC"));
+    ASSERT_EQ(materialName("*PART"), std::string("*PART"));
+    static const Rule rows[] = {{"*MAT_PIECEWISE_LINEAR_PLASTICITY", Cls::Exact, "", "t"}};
+    const std::vector<Block> b = {block("*MAT_024"), block("*MAT_024_TITLE"), block("*MAT_123")};
+    Ledger led(b, RuleTable{rows, 1}, {});
+    ASSERT_TRUE(led.entries()[0].cls == Cls::Exact && led.entries()[1].cls == Cls::Exact && led.entries()[2].cls == Cls::Dropped);
+    ASSERT_TRUE(fluidMaterial("*MAT_VACUUM") && fluidMaterial("*MAT_ALE_VISCOUS") && !fluidMaterial("*MAT_ELASTIC"));
+}
+
+TEST(SolverExport_ElasticValues) {
+    const Model m = materialDeck({"*MAT_017_TITLE", "crack", "         1    2.0E-9    7000.0      0.25", "*MAT_ELASTIC_PERI", "         2     2.44   72000.0       1.0      1E20",
+                                  "*MAT_JOHNSON_COOK", "         3    7.8E-9   80000.0  210000.0       0.3", "*MAT_ELASTIC", "         4    1.0E-9      &EE       0.3",
+                                  "*MAT_MOONEY-RIVLIN_RUBBER", "         5    1.0E-9     0.499       0.1", "*MAT_ELASTIC_FLUID", "         6    1.0E-9     100.0       0.3",
+                                  "*MAT_GLASS", "         7    0.0         100.0       0.3", "*MAT_GLASS", "         8    1.0E-9     100.0       0.5", "*MAT_GLASS", "         9    1.0E-9    -100.0       0.3",
+                                  "*MAT_ADD_EROSION", "        10    1.0E-9     100.0       0.3", "*MAT_GLASS", "         1    5.0         100.0       0.3"});
+    const auto is = [&](int id, double ro, double e, double pr) { const Material& k = m.materials.at(id); return k.noElastic.empty() && k.ro == ro && k.e == e && k.pr == pr; };
+    ASSERT_TRUE(is(1, 2e-9, 7000, 0.25) && m.materials.at(1).title == "crack" && m.materials.at(1).name == "*MAT_ORIENTED_CRACK");   // 두 번 적은 1 은 앞 것
+    ASSERT_TRUE(is(2, 2.44, 72000, kGlassPoisson));                             // 유리는 푸아송비 칸이 없다
+    ASSERT_TRUE(is(3, 7.8e-9, 210000, 0.3));                                    // RO G E PR
+    for (const int id : {4, 5, 6, 7, 8, 9}) ASSERT_TRUE(!m.materials.at(id).noElastic.empty());
+    ASSERT_TRUE(!m.materials.count(10));
+
+    Model p = m;                                                                // 파트 — 1 여느 · 2 유리 · 3 흐르는 · 4 층 · 5 요소 없는 파트
+    auto part = [&](int pid, int secid, int mid) -> KooRemapper::solver_export::Part& { KooRemapper::solver_export::Part& x = p.parts[pid]; x.id = pid; x.secid = secid; x.mid = mid; return x; };
+    auto section = [&](int id, const char* kw, int ef) { Section s; s.id = id; s.keyword = kw; s.elform = ef; p.sections[id] = s; };
+    section(1, "*SECTION_SOLID", 1);
+    section(2, "*SECTION_SOLID", 11);
+    section(3, "*SECTION_SOLID", 5);
+    section(4, "*SECTION_SOLID_PERI", 0);
+    section(5, "*SECTION_SHELL", 6);
+    part(1, 1, 1); part(2, 1, 2); part(3, 2, 5); part(5, 1, 5); part(6, 3, 1); part(7, 4, 1); part(8, 5, 1);
+    KooRemapper::solver_export::Part& c = part(4, 0, 0);
+    c.composite = true;
+    c.plies = {{1, 0.1, 0}, {5, 0.1, 0}, {1, 0.1, 90}};
+    classifyParts(p);
+    const auto kind = [&](int pid) { return p.parts.at(pid).kind; };
+    ASSERT_TRUE(kind(1) == PartKind::Plain && kind(2) == PartKind::Glass && kind(3) == PartKind::Flow && kind(4) == PartKind::Plain);
+    ASSERT_TRUE(kind(6) == PartKind::Plain && kind(7) == PartKind::Glass && kind(8) == PartKind::Plain);      // 5 는 재질이 흐르는 것일 때만 · 셸의 6 은 오일러가 아니다
+    p.materials.at(1).name = "*MAT_VACUUM";
+    classifyParts(p);
+    ASSERT_TRUE(kind(6) == PartKind::Flow);
+    for (const int pid : {1, 2, 3, 9}) { Elem e; e.pid = pid; p.elems.push_back(e); }
+    ASSERT_TRUE(materialsOf(c) == std::set<int>({1, 5}));
+    auto plan = planMaterials(p, [](int mid) { return mid == 1; });
+    ASSERT_TRUE(plan.refuse.empty() && plan.elastic == std::set<int>({2}) && plan.meshOnly == std::set<int>({3}));
+    Elem e;
+    e.pid = 4;
+    p.elems.push_back(e);
+    plan = planMaterials(p, [](int) { return false; });
+    ASSERT_TRUE(plan.elastic == std::set<int>({1, 2}) && plan.refuse.find("파트 4(*MAT_MOONEY-RIVLIN_RUBBER 5") != std::string::npos);
+    ASSERT_TRUE(planMaterials(p, [](int) { return true; }).refuse.empty());
 }
 
 }  // namespace exporttest

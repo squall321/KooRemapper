@@ -101,6 +101,18 @@ const char* familyName(Family f) {
     return "solid";
 }
 
+const char* partKindName(PartKind k) { return k == PartKind::Glass ? "glass" : k == PartKind::Flow ? "flow" : "plain"; }
+
+// 번호 찾기를 표로 — 요소마다 여덟 번씩 묻는다. 번호가 듬성하면 이분 찾기로 둔다
+void Model::indexNodes() {
+    nodeSlot.clear();
+    if (nodes.empty()) return;
+    const long long lo = nodes.front().id, span = static_cast<long long>(nodes.back().id) - lo + 1;
+    if (span > 16LL * static_cast<long long>(nodes.size())) return;
+    nodeSlot.assign(static_cast<size_t>(span), -1);
+    for (size_t i = 0; i < nodes.size(); ++i) nodeSlot[static_cast<size_t>(nodes[i].id - lo)] = static_cast<int>(i);
+}
+
 const Node* Model::node(int id) const {
     if (!nodeSlot.empty()) {
         const long long o = static_cast<long long>(id) - nodes.front().id;

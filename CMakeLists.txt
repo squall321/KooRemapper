@@ -168,6 +168,7 @@ set(VALIDATION_SOURCES
 # 솔버 내보내기(export_solver) — 가운데 모델 · 키워드 대장 · 대상마다 쓰는 쪽
 set(EXPORT_SOURCES
     src/export/ExportLedger.cpp
+    src/export/ExportMaterials.cpp
     src/export/ExportModel.cpp
     src/export/ExportModelBuild.cpp
     src/export/Targets.cpp

@@ -30,7 +30,7 @@ struct Target {
     const char* ext;        // 산출 확장자(".inp")
     const char* checked;    // 이 대상을 무엇으로 확인했나 — 파일 머리와 보고에 그대로 적는다
     RuleTable rules;
-    std::unique_ptr<Writer> (*make)(const Model&);   // nullptr = 아직 짓지 않았다(op 이 rc 1 로 말한다)
+    std::unique_ptr<Writer> (*make)(const Model&);
     bool keepsCards = false;                         // 요소 · 절점 카드를 덱의 글자로 남긴다(OpenRadioss) — Mark::mesh 인 말을 붙이지 않는다
 };
 
