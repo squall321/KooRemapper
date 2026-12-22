@@ -59,10 +59,11 @@ struct Contact {
     std::string why;              // readable=false 의 까닭
 };
 
-// Card 1 이 SURFA SURFB SURFATYP SURFBTYP 꼴이 아닌 접촉(Vol_I 접촉 장의 따로 선 키워드 — 이월 적용의 참조 덮음 표와 같은 목록)
+// Card 1 이 SURFA SURFB SURFATYP SURFBTYP 꼴이 아닌 접촉(Vol_I 접촉 장의 따로 선 키워드 — 이월 적용의 참조 덮음 표와 같은 목록 + FEM_PERI — 줄마다
+// CID MSID SSID FT FC 라 둘째 줄이 Card 1 로 읽힌다 · 매뉴얼에 없고 말뭉치에 있다)
 bool otherLayout(const std::string& type) {
     for (const char* t : {"ENTITY", "GEBOD", "1D", "2D", "RIGID_SURFACE", "AUTO_MOVE", "COUPLING", "ADD_WEAR", "EXCLUDE_INTERACTION", "INTERIOR", "SPG",
-                          "GUIDED_CABLE"})
+                          "GUIDED_CABLE", "FEM_PERI"})
         if (starts(type, t)) return true;
     return false;
 }

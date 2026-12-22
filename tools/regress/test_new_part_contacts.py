@@ -571,6 +571,10 @@ def part_f(b):
     rc, out, rep, o = go(b, "f6", d)
     check("F-6 매개변수 Card 1 · 꼴이 다른 접촉 — 읽지 못했다고 말한다(전체로 오인하지 않는다)", rc == 0 and whats(rep).count("contact_unread") == 2 and
           contacts_of(rep)["covered_by_all"] is False and len(blocks(o, "*CONTACT_")) == 2, (rc, out[-400:], contacts_of(rep)))
+    d = Deck_with(["*CONTACT_FEM_PERI_TIE_BREAK_ID", fields(5, 2, 3, "1.000e+08", "2.0e+20"), fields(1, 4, 3, "1.000e+08", "2.0e+20")])
+    rc, out, rep, o = go(b, "f8", d)
+    check("F-8 *CONTACT_FEM_PERI_TIE_BREAK — 둘째 줄을 Card 1 로 읽지 않는다", rc == 0 and whats(rep) == ["contact_unread"] and len(blocks(o, "*CONTACT_")) == 1,
+          (rc, out[-300:], contacts_of(rep)))
     d = Deck_with(["*SET_PART_LIST_GENERAL", fields(5), fields("ALL")] + contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3))
     rc, out, rep, o = go(b, "f7", d)
     check("F-7 풀 수 없는 파트 세트 — 옛 파트가 드는지 모른다고 말한다", rc == 0 and whats(rep) == ["part_set"], (rc, out[-300:], contacts_of(rep)))
