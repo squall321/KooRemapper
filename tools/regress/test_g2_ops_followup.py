@@ -208,13 +208,14 @@ def test_squeeze_element_ids(binary):
     rc, out = run(binary, d, "squeeze", "shellonly.k", "sq.yaml", "so1")
     check("쉘만 있는 덱의 셸 파트를 누르라면 rc=1 「squeeze 는 솔리드만」 · 출력 없음",
           rc == 1 and "squeeze 는 솔리드만" in out and not os.path.exists(os.path.join(d, "so1.k")), f"rc={rc} {out[-200:]}")
-    # 쓰기 길(빈 *ELEMENT_SOLID 블록을 남기지 않는다)은 덱에 없는 파트를 주어 그대로 본다(없는 파트는 경고하고 건너뛴다)
+    # 쓰기 길(빈 *ELEMENT_SOLID 블록을 남기지 않는다)은 *PART 카드만 있고 요소가 없는 파트를 주어 본다(경고하고 건너뛴다 — 덱에 없는 번호는 2026-12-22 부터 rc 1)
+    write(d, "shellonly99.k", SHELL_ONLY.replace("*SECTION_SHELL", "*PART\nEmpty\n      99       1       1\n*SECTION_SHELL"))
     write(d, "sq99.yaml", SQ.replace("pid: 1", "pid: 99"))
     assert "pid: 99" in open(os.path.join(d, "sq99.yaml")).read()
-    rc, out = run(binary, d, "squeeze", "shellonly.k", "sq99.yaml", "so")
+    rc, out = run(binary, d, "squeeze", "shellonly99.k", "sq99.yaml", "so")
     sop = os.path.join(d, "so.k")
     ok = rc == 0 and os.path.exists(sop)
-    check("쉘만 있는 덱도(누를 솔리드 파트가 덱에 없으면) rc=0", ok, f"rc={rc} {out[-200:]}")
+    check("쉘만 있는 덱도(누를 파트에 요소가 없으면) rc=0", ok, f"rc={rc} {out[-200:]}")
     if ok:
         txt = open(sop, errors="replace").read()
         check("쓸 솔리드가 없으면 빈 *ELEMENT_SOLID 블록을 남기지 않는다",

@@ -52,7 +52,20 @@ public:
     //   예전에는 rc 0 으로 아무것도 안 바꾼 덱을 내거나(convert·refine·elform·load·boundary·rbe) 「not found」만 말했다.
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
+    //   먼저 partsPresent 로 없는 번호를 거른다
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★고른 파트 번호가 **이 단계 시점의 덱**에 다 있나(2026-12-22 · 사용자 결정 「없는 파트 번호 — 모두 멈춘다」) — 하나라도 없으면 errorMessage_ 에 그
+    //   번호를 적고 거짓. 있다 = 남은 요소가 있다(주 덱 · 앞 단계가 더한 것 · 인클루드) 또는 *PART 카드가 있다(보 · 스프링만 있는 파트 — 이 리더가
+    //   그 요소를 안 담는다). 앞 단계가 요소를 모두 지운 파트는 카드가 남아도 없는 파트다. 번호를 매개변수(`&이름`)로 적은
+    //   *PART(iga 가 내는 파일 등)는 *PARAMETER 의 값으로 푼다. 예전엔 단계마다 달라 tet10 · refine · split · fillet · wrap ·
+    //   load · contact … 은 없는 번호로 rc 0(아무것도 안 했거나 없는 파트를 가리키는 카드), bend · warpage · merge 는 섞인 없는 번호를 말없이 건너뛰었다
+    //   refOnly — 요소를 읽지 않고 번호만 카드에 적는 op(contact)이다. 덱을 다 못 읽었으면(없는 인클루드 · _TRANSFORM · 값을 못 읽은 매개변수) 그 번호가 거기
+    //   있을 수 있어 멈추지 않고 [WARN] 한 줄을 남긴다
+    bool partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly = false);
+    // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
+    //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
+    static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
+                                       bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
     void noteOpFinished(const std::string& label);
@@ -407,6 +420,7 @@ private:
     // 접촉 · 세트 번호를 다시 내지 않게). 덱 통째(절점 · 요소 · 초기 변형률 줄)는 들고 있지 않는다(11-08 — 실행 내내 덱마다 수십 MB 를
     // 들었다). 절점 · 요소 번호는 커서(maxNodeId_ · maxElementId_)를 올려 지킨다
     std::vector<std::vector<std::string>> addedDecks_;
+    bool strippedElements_ = false;   // 이 실행의 strip 이 *ELEMENT 를 지웠다 — baseMesh_ 는 처음 읽은 메시라 partsPresent 가 남은 덱 줄을 본다
     std::vector<std::vector<std::pair<long long, long long>>> batteryIds_;   // 이 실행이 얹은 battery 덱의 번호(족마다 · 옮긴 뒤 · 구간) — 뒤 battery 의 겹침 판정
     IdMaxima loadMaxima_{};   // loadBaseModel 이 끝났을 때의 커서 — 그 위 ~ 지금 커서가 「이 실행이 커서로 낸 번호」다(battery 의 겹침 판정)
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)

@@ -6,6 +6,7 @@
 #include "parser/ElementCardLayout.h"   // scalarNodeMaxIdFile — 스칼라 절점 번호 위로 낸다
 #include "parser/ElemRefScan.h"   // 지운 사면체를 가리키는 카드(2026-12-05 · H3)
 #include "commands/tetremesh.h"
+#include "assembly/ModelAssembler.h"   // missingPartsWhy — 없는 파트 번호(assemble 과 같은 규칙)
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
@@ -373,6 +374,11 @@ int runTetRemesh(const std::string& configPath,
     }
     console.success("Loaded " + std::to_string(mesh.getNodeCount()) + " nodes, " +
                    std::to_string(mesh.getElementCount()) + " elements");
+    // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 고칠 요소 0 개로 rc 0 이거나 섞인 번호를 말없이 건너뛰었다)
+    if (const std::string why = ModelAssembler::missingPartsWhy("tetremesh", cfg.targetPids, cfg.model, &mesh); !why.empty()) {
+        console.error(why);
+        return 1;
+    }
     const auto shellsRead = shellFingerprint(mesh);
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     // 쓰기 전 관문(아래)이 견줄 입력 값 — 메시를 바꾸기 전에 잰다(report_only 는 쓰지 않으니 재지 않는다)

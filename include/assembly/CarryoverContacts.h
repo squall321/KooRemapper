@@ -3,6 +3,7 @@
 
 #include "assembly/CarryoverCards.h"
 #include "assembly/CarryoverRebind.h"
+#include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"
 
 #include <array>
@@ -90,6 +91,9 @@ Result plan(const Input& in, const std::vector<NewPart>& parts);
 
 // 쓴 주 덱을 되읽어 기대와 견준다 — 다르면 까닭(맞으면 빈 목록)
 std::vector<std::string> verify(const std::vector<std::string>& outLines, const Expect& e);
+
+// *PARAMETER 카드의 이름 · 값 글자 짝마다 fn(형 글자 뒤가 이름 · _EXPRESSION 은 줄마다 하나) — ModelAssembler 가 *PART 의 `&이름` 을 풀 때도 쓴다
+void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const std::function<void(const std::string&, const std::string&)>& fn);
 
 }  // namespace newcontacts
 }  // namespace KooRemapper

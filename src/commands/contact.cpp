@@ -1,3 +1,4 @@
+#include "assembly/ModelAssembler.h"   // missingPartsWhy — 없는 파트 번호(assemble 과 같은 규칙)
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
@@ -535,6 +536,16 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             // 읽기 전용 보고다 — 멈추지 않는다. 대신 무엇을 못 하게 됐는지 말한다.
             console.warning("메시를 읽지 못해 세트 범위를 좁히지 못합니다: " + std::string(e.what()));
         }
+    }
+    {   // ★slave · master 의 파트 번호가 덱에 없으면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 없는 파트를 가리키는 접촉 · 세트를 rc 0 으로 썼다)
+        std::vector<int> named;
+        for (const auto& a : actions)
+            for (const auto* sd : {&a.slave, &a.master}) {
+                if (sd->pid > 0) named.push_back(sd->pid);
+                named.insert(named.end(), sd->pids.begin(), sd->pids.end());
+            }
+        const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("contact", named, modelPath, needMesh ? &mesh : nullptr, true);
+        if (!why.empty()) { console.error(why); return 1; }
     }
     // ★면 · 근접을 자리로 읽는 동작(detect · 세그먼트 create · facing · facing convert)이 읽는 주 덱 절점이 인클루드에도 정의돼 있으면 멈춘다
     //   (2026-12-19 · 12차 RD 검토 결정 Q4 (가) 「자리를 읽는 모든 op … 겹친 번호를 읽으면 … 쓰기 앞에 rc 1」 — assemble 의 쓰기 앞 관문과 같은 글).

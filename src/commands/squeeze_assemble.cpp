@@ -97,10 +97,16 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     }
     console.success("Config: " + std::to_string(config.parts.size()) + " part(s) to squeeze");
     for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
+    {   // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 「not found in mesh, skipping」 경고 뒤 rc 0)
+        std::vector<int> pids;
+        for (const auto& pc : config.parts) pids.push_back(pc.pid);
+        const std::string why = ModelAssembler::missingPartsWhy("squeeze", pids, meshFile, &mesh);
+        if (!why.empty()) { console.error(why); return 1; }
+    }
 
     // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
     //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
-    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. 없는 파트는 예전처럼 경고하고 건너뛴다
+    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. *PART 카드만 있고 요소가 없는 파트는 경고하고 건너뛴다
     //   ★솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드에만 초기 응력을 쓰고 뛴 셸 · 두께 셸 수를 경고 한 줄로(2026-12-03 · 사용자 결정
     //   「솔리드만 쓰고 경고」) — 예전엔 셸 번호에도 *INITIAL_STRESS_SOLID(strain_mode 면 _STRAIN_SOLID)를 썼다. 절점 이동(압축)은 그
     //   파트의 절점 전부 그대로다(셸이 솔리드와 절점을 나누면 따로 움직이면 찢어진다). swelling 파트는 초기 응력을 쓰지 않아 해당 없다
@@ -206,7 +212,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             }
         }
         if (!partFound) {
-            console.warning("Part " + std::to_string(partConfig.pid) + " not found in mesh, skipping");
+            console.warning("Part " + std::to_string(partConfig.pid) + " has no elements in mesh, skipping");
             continue;
         }
 

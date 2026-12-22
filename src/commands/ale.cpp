@@ -547,6 +547,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
                     }
                     if (ikey == "pid") {
                         curEntry.pid = KooRemapper::yamlInt("pid", val);   // 값 전체가 정수(Q3 · U4 — 예전엔 못 읽으면 그 항목을 말없이 버렸다)
+                        if (curEntry.pid <= 0) throw std::runtime_error("ale_parts 의 pid " + val + " 은 파트 번호가 아니다(1 이상)");   // 예전엔 그 항목을 버렸다
                     } else if (ikey == "material") {
                         curEntry.material = val;
                     } else if (auto m = partG.check(ikey, "ale_parts[] 항목"); !m.empty()) console.warning(m);   // D12
@@ -656,28 +657,27 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         console.println("[ale] Unit sys : t/mm/s (preset values in MPa)");
     }
 
-    {
-        std::vector<AlePartEntry> validEntries;
+    {   // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 ale_parts 는 「Skipping」 뒤 rc 0, fsi_pids · detonation 의 pid 는 말없이 카드에 실렸다)
+        std::vector<int> named = fsiPids;
+        if (detPid > 0) named.push_back(detPid);   // 0 = 모든 고폭 파트 · 음수 = 파트 세트(*INITIAL_DETONATION)
+        const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("ale", named, modelPath, nullptr, true);
+        if (!why.empty()) { console.error("[ale] " + why); return 1; }
         // 그 PID 가 인클루드 안에 있으면 까닭과 길을 말한다(고쳐 쓰는 op 은 주 덱만 고친다)
         const auto preClo = KooRemapper::include_closure::read(modelPath, lines);
         for (const auto& e : aleEntries) {
-            if (partMap.find(e.pid) == partMap.end()) {
-                const std::string inc = KooRemapper::include_closure::partFile(preClo, e.pid);
-                if (!inc.empty()) {
-                    console.error("[ale] PID " + std::to_string(e.pid) + " 의 *PART 가 인클루드 「" + inc +
-                                  "」 안에 있다 — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 닫힘을 "
-                                  "펼쳐 한 덱으로 고친다");
-                    return 1;
-                }
-                console.error("[ale] PID " + std::to_string(e.pid) + " not found in model. Skipping.");
-            } else {
-                validEntries.push_back(e);
+            if (partMap.count(e.pid)) continue;
+            const std::string inc = KooRemapper::include_closure::partFile(preClo, e.pid);
+            if (!inc.empty()) {
+                console.error("[ale] PID " + std::to_string(e.pid) + " 의 *PART 가 인클루드 「" + inc +
+                              "」 안에 있다 — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 닫힘을 "
+                              "펼쳐 한 덱으로 고친다");
+                return 1;
             }
+            const std::string none = KooRemapper::ModelAssembler::missingPartsWhy("ale", alePids, modelPath, nullptr);
+            console.error("[ale] " + (!none.empty() ? none : "PID " + std::to_string(e.pid) + " 의 *PART · *PART_TITLE 카드가 주 덱에 없다(옵션 꼴 *PART_… 이거나 요소만 있다)"
+                                                             " — 섹션을 바꿀 카드가 없어 멈춘다. 출력 파일을 쓰지 않았습니다"));
+            return 1;
         }
-        aleEntries = validEntries;
-        alePids.clear();
-        alePidSet.clear();
-        for (const auto& e : aleEntries) { alePids.push_back(e.pid); alePidSet.insert(e.pid); }
     }
     {
         std::vector<int> validFsi;
@@ -689,10 +689,6 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             }
         }
         fsiPids = validFsi;
-    }
-    if (aleEntries.empty()) {
-        console.error("[ale] No valid ALE parts to process. Aborting.");
-        return 1;
     }
 
     int maxMid = 0, maxEosid = 0, maxSecid = 0, maxHgid = 0;

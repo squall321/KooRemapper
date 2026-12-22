@@ -117,7 +117,7 @@ std::vector<int> AssemblyConfigReader::pidsOf(const AssemblyOperation& op) {
 //   번호만 남았다(2026-12-22)
 static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
     const PidSlots at = pidSlots(op);
-    if (!at.list) {   // 파트로 고르지 않는 형 — 값이 파트 번호로 읽히는지만 본다(못 읽으면 rc 1 은 그대로)
+    if (!at.list) {   // 파트로 고르지 않는 형의 pid · pids — 값이 파트 번호로 읽히는지만 본다(target_pid(s) 는 부르는 쪽이 먼저 거절한다)
         AssemblyConfigReader::parsePidValue(val, [](int) {}, [](int) {});
         return;
     }
@@ -127,13 +127,22 @@ static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
             if (at.single) { *at.single = pid; return; }
             if (pid == 0 && op.type == AssemblyOperation::MATSWAP) op.matswap.swapAll = true;   // all — matswap 은 빈 목록이 「모두」 가 아니다
             if (pid == 0) list.clear();   // all
-            // 목록 표지(-1)는 담아 두었다가 첫 멤버가 지운다 — 손으로 준 -1 은 남아 「없는 PID」 다. wrap 은 담지 않는다(없는 층이 된다)
-            else if (pid != -1 || (list.empty() && op.type != AssemblyOperation::WRAP)) list.assign(1, pid);
+            else if (pid != -1) list.assign(1, pid);   // -1 은 목록 표지(음수는 값 함수가 거른다)
         },
-        [&](int pid) {
-            if (!at.single && list.size() == 1 && list.front() == -1) list.clear();
-            list.push_back(pid);
-        });
+        [&](int pid) { list.push_back(pid); });
+}
+
+// 파트로 고르지 않는 단계(pidSlots 에 자리가 없는 형 — 새 형도 저절로 든다)에 target_pid(s) 를 적었을 때 할 일 — 제 파트 칸이 있는 단계는 그 칸 이름
+// (2026-12-22 · 사용자 결정 「멈추고 말한다」 — 예전엔 말없이 버려 load · contact 이 엉뚱한 파트에, control · strip 이 덱 전체에 걸렸다 · rc 0)
+static const char* ownPartKey(AssemblyOperation::Type type) {
+    switch (type) {
+        case AssemblyOperation::LOAD:     return "대상 파트는 loads[] 항목의 part 에 적는다";
+        case AssemblyOperation::BOUNDARY: return "대상 파트는 boundaries[] 항목의 part 에 적는다";
+        case AssemblyOperation::RBE:      return "대상 파트는 constraints[] · rbe[] 항목의 part 에 적는다";
+        case AssemblyOperation::CONTACT:  return "두 쪽 파트는 contacts[] 항목의 slave · master 에 pid · pids 로 적는다";
+        case AssemblyOperation::GENERATE: return "만들 파트의 번호는 pid 에 적는다";
+        default:                          return "파트를 고르지 않는 단계다. 그 줄을 지우십시오";
+    }
 }
 
 std::vector<AssemblyOperation> AssemblyConfigReader::perPart(const AssemblyOperation& op) {
@@ -156,7 +165,6 @@ std::vector<AssemblyOperation> AssemblyConfigReader::perPart(const AssemblyOpera
     if (given.empty()) return {op};
     std::vector<int> pids;
     for (int pid : given) {
-        if (pid <= 0) throw std::runtime_error("파트 목록의 " + std::to_string(pid) + " 은 파트 번호가 아니다(1 이상)");
         if (std::find(pids.begin(), pids.end(), pid) == pids.end()) pids.push_back(pid);
     }
     pidSlots(base).list->clear();
@@ -343,6 +351,12 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             config.warnings.push_back("[assemble] " + m + "(키를 안 준 것으로 본다)");
         }
         opPidBlockIndent = -1;
+    };
+    std::string opTypeText;   // 지금 항목의 type 글자
+    auto refuseTargetPid = [&](const std::string& key) {   // 파트로 고르지 않는 단계의 target_pid(s) — 항목 바로 아래 · 그 단계의 하위 목록
+        if (key != "target_pid" && key != "target_pids") return;
+        throw std::runtime_error("Operation " + std::to_string(config.operations.size()) + " (" + opTypeText + "): 이 단계는 " + key +
+                                 " 를 쓰지 않는다 — " + ownPartKey(config.operations.back().type));
     };
     std::map<size_t, std::string> opPidKeySeen;   // operations[] 항목마다 처음 본 target_pid · target_pids 키 — 둘 다면 rc 1(리뷰 8)
     std::set<std::string> topOnlyWarned;          // 항목 안에 둔 맨 위 키 — 키마다 한 번 알린다
@@ -875,6 +889,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     // contact·load·boundary·rbe 목록 값은 예전엔 주석을 떼지 않아 '- action: create   # 주석' 을 모르는 action 으로 봤다
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& cact = config.operations.back().contact.actions.back();
+                    refuseTargetPid(key);
                     warnKey(contactGuard, key, "contacts[] 항목");   // D12
                     auto bad = [&](bool integer) {
                         return std::runtime_error("[contact] '" + key + ": " + val + "' — " + (integer ? "정수" : "수") +
@@ -887,6 +902,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     auto truthy = [](const std::string& v) { return v == "true" || v == "yes" || v == "1"; };
                     // slave/master 쪽 키 하나 — 블록 꼴(`pid: 3`)과 인라인 꼴(`{ pid: 3, as_segment: true }`)이 같은 규칙
                     auto sideKey = [&](ContactSide& side, const std::string& k, const std::string& v) {
+                        refuseTargetPid(k);
                         if (k == "pid") {
                             if (!caParseInt(v, side.pid))
                                 throw std::runtime_error("[contact] '" + k + ": " + v + "' — 정수로 읽을 수 없다");
@@ -1016,6 +1032,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& lcase = config.operations.back().load.loads.back();
+                    refuseTargetPid(key);
                     warnKey(loadGuard, key, "loads[] 항목");   // D12
 
                     if (key == "curve") {
@@ -1066,6 +1083,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& bcase = config.operations.back().boundary.boundaries.back();
+                    refuseTargetPid(key);
                     warnKey(boundaryGuard, key, "boundaries[] 항목");   // D12
 
                     if (key == "part") {
@@ -1117,6 +1135,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     std::string key = trim(trimmed.substr(0, colonPos));
                     std::string val = stripQuotes(trim(stripComment(trimmed.substr(colonPos + 1))));
                     auto& rcase = config.operations.back().rbe.constraints.back();
+                    refuseTargetPid(key);
                     warnKey(rbeGuard, key, "constraints[] 항목");   // D12
 
                     if (key == "part") {
@@ -1266,6 +1285,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             "'- type: <op>' 로 시작해야 합니다 / an operations item must start with '- type: <op>'");
                     }
                     config.operations.push_back(op);
+                    opTypeText = val;
                     inOperationItem = true;
                     continue;
                 }
@@ -1319,6 +1339,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     std::string opRawVal = trim(trimmed.substr(colonPos + 1));
 
                     auto& op = config.operations.back();
+                    if (!pidSlots(op).list) refuseTargetPid(key);
                     warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
                     // ★맨 위에서만 읽는 키(2026-12-04 · 리뷰 — `strict_no_write: true` 를 항목 안에 두면 아는 키라 경고도 없이 버려졌다).
                     //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로 · 사용자 결정 2026-12-04 「경고만」 — 글에 「맨 위로 옮겨라」).
@@ -1969,6 +1990,13 @@ void AssemblyConfigReader::parsePidValue(const std::string& val, const std::func
         }
     };
 
+    // ★파트 번호는 1 이상(2026-12-22 · 「없는 파트 번호 — 모두 멈춘다」) — 예전엔 「target_pid: -5」 가 tet10 · refine · split · elform … 에서 모든 파트가 되고
+    //   (rc 0) 목록의 -5 · 0 을 말없이 건너뛰었다. 값 하나로 적은 0 만 「모든 파트」 다
+    auto mustBePart = [](const std::vector<int>& pids) {
+        for (int pid : pids)
+            if (pid <= 0) throw std::runtime_error("파트 목록의 " + std::to_string(pid) + " 은 파트 번호가 아니다(1 이상)");
+    };
+
     if (vl == "all") {
         setSingle(0);  // 0 = all
     } else if (v.front() == '[') {
@@ -1981,6 +2009,7 @@ void AssemblyConfigReader::parsePidValue(const std::string& val, const std::func
         for (const auto& tok : items) {
             std::vector<int> pids;
             expandToken(tok, pids);
+            mustBePart(pids);
             for (int pid : pids) {
                 if (first) { setSingle(-1); first = false; }
                 pushMulti(pid);
@@ -1991,8 +2020,10 @@ void AssemblyConfigReader::parsePidValue(const std::string& val, const std::func
         std::vector<int> pids;
         expandToken(v, pids);
         if (pids.size() == 1) {
+            if (pids[0] < 0) throw std::runtime_error(std::to_string(pids[0]) + " 은 파트 번호가 아니다(1 이상 · 0 = 모든 파트)");
             setSingle(pids[0]);
         } else {
+            mustBePart(pids);
             setSingle(-1);
             for (int pid : pids) pushMulti(pid);
         }

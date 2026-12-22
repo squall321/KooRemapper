@@ -1266,7 +1266,8 @@ swelling 파트는 dynain에 포함되지 않습니다.
 
 > **squeeze 는 솔리드만입니다**(2026-12-03). `parts` 의 파트(덱에 있는 것)에 솔리드 요소가 하나도 없으면(셸 · 두께 셸뿐) 아무 파일도 쓰지
 > 않고 종료 코드 1 입니다 — `[ERROR] [squeeze] squeeze 는 솔리드만 — PID <n> 에 솔리드 요소가 없다(셸 <a> · 두께 셸 <b>) — …`. 걸린
-> 파트를 모두 한 번에 말합니다. `swelling` 파트도 같습니다. 덱에 없는 파트는 예전처럼 경고하고 건너뜁니다. `assemble` 의 `type: squeeze` 도
+> 파트를 모두 한 번에 말합니다. `swelling` 파트도 같습니다. 덱에 없는 파트 번호가 하나라도 있으면 종료 코드 1 이고 아무 파일도 쓰지 않습니다
+> (2026-12-22 — 이 전 판은 `Part 9 not found in mesh, skipping` 경고 뒤 종료 코드 0). `assemble` 의 `type: squeeze` 도
 > 같은 규칙입니다([§39.2](#392-squeeze-assemble-내)). 고치기 전 판은 셸 · 두께 셸 번호에 `*INITIAL_STRESS_SOLID` 를 종료 코드 0 으로 썼습니다.
 >
 > **솔리드와 셸이 섞인 파트**(2026-12-03 · 사용자 결정 「솔리드만 쓰고 경고」): 솔리드가 하나라도 있으면 그 파트의 **솔리드 요소에만**
@@ -2304,6 +2305,7 @@ operations:
 > `target_pids` 를 함께 주면 종료 코드 1** 입니다(「하나만 적어라」) — 이 전 판은 뒤 키가 앞 키를 말없이 지웠습니다. 단독(bend · formstrain ·
 > refine · elform · convert · warpage)과 `assemble` 항목이 같은 함수입니다. 회귀 `test_target_pid_values.py`. 2026-12-22 부터 단독 restack · indent ·
 > disconnect · offset · matdb · hfdamp 도 이 함수로 읽습니다(비운 값은 이 여섯에서 종료 코드 1) — op 마다 목록을 어떻게 도는가는 §39 「파트 고르기」.
+> 목록 안의 0 · 음수, 홀로 적은 음수, 덱에 없는 번호도 종료 코드 1 입니다(2026-12-22 — 같은 절).
 
 ### 수식 변수
 
@@ -4670,9 +4672,13 @@ elform: 11                 # ALE ELFORM (11=multi-mat, 12=single, 기본 11)
 ### 단위 체계
 t/mm/s → MPa
 
+### 없는 파트 번호 (2026-12-22)
+`ale_parts` · `fsi_pids` · `detonation.pid` 에 덱에 없는 파트 번호가 하나라도 있으면 종료 코드 1 이고 산출을 쓰지 않습니다(이 전 판은 `ale_parts` 의 없는
+번호를 `Skipping` 이라 말하고 나머지만 바꿨고, 나머지 둘은 없는 파트를 가리키는 카드를 말없이 썼습니다 — 둘 다 종료 코드 0). `*PART_INERTIA` 처럼 옵션 꼴로 정의한 파트는
+섹션을 바꿀 카드를 이 op 이 읽지 못해 역시 종료 코드 1 입니다. 못 읽은 인클루드가 있는 덱의 `fsi_pids` · `detonation.pid` 는 멈추지 않고 `[WARN]` 을 남깁니다(그 안의 파트일 수 있습니다).
+
 ### 인클루드 마스터 덱 (2026-10-16 실측)
-ale 은 **주 덱만 고쳐 쓴다.** `*PART` 가 `*INCLUDE` 안에 있는 마스터 덱이면 그 파트를 못 찾아
-`[ERROR] [ale] PID 1 not found in model` → `No valid ALE parts to process` 로 멈춘다(rc 1 · 산출 없음). 조용히 틀린
+ale 은 **주 덱만 고쳐 쓴다.** `*PART` 가 `*INCLUDE` 안에 있는 마스터 덱이면 그 파일 이름을 말하고 멈춘다(rc 1 · 산출 없음). 조용히 틀린
 덱을 내지는 않는다. 파트가 든 파일을 `model` 로 지목하고, 마스터 덱이 그 산출을 인클루드하게 바꿔 쓴다. 분석 op
 (info · modelmeta · 그림 셋)이 닫힘을 읽게 된 것과 달리, 덱을 고쳐 쓰는 op 은 인클루드 안의 카드를 고칠 길이 없다.
 
@@ -5081,11 +5087,25 @@ operations:
   - **hfdamp** — 고른 파트들의 `*SET_PART_LIST` 하나에 감쇠를 겁니다. `mode: selective` 면 그 가운데 dt 조건에 드는 파트입니다(드는 것이 없으면 고른 파트 모두).
   - **offset** — `source_pid` 대신 `target_pid(s)` 로도 원 파트를 적습니다(둘을 함께 주면 종료 코드 1). **iga** 는 항목 바로 아래의 `target_pid(s)` 를 제 파트를 안
     적은 `targets[]` 가 받습니다.
-  - 덱에 없는 PID 는 종료 코드 1 입니다. tet10 · hex20 · refine · split · fillet · wrap 은 예전대로 아무것도 바꾸지 않고 종료 코드 0 입니다.
-  - 파트로 고르는 칸이 없는 op(control · database · update · identity · strip · generate · battery, 제 칸 `part` · `slave` · `master` 로 고르는 load · boundary ·
-    rbe · contact)은 이 키를 읽지 않습니다.
+  - **없는 파트 번호는 모든 op 에서 종료 코드 1** 입니다(2026-12-22 · 사용자 결정 「모두 멈춘다」). 적은 번호 가운데 하나라도 덱에 없으면
+    `<op>: PID 99999 not found in model — …` 로 그 번호를 적고 파일을 쓰지 않습니다. 목록 안의 0 · 음수와 `target_pid: -5` 도 파트 번호가 아니라 종료 코드 1 입니다
+    (`target_pid: 0` 은 그대로 모든 파트). load · boundary · rbe 의 `part` 번호와 contact 의 `slave` · `master` 도 같습니다.
+    - 있는 번호 — **그 단계 시점의 덱**에 그 파트의 요소가 남아 있거나 `*PART` 카드가 있는 번호입니다(인클루드까지 · 보나 스프링만 있는 파트도). 앞 단계가 새로 지은
+      파트는 있는 번호이고, 앞 단계가 요소를 모두 지운 파트(합친 merge 의 원 파트 · 다시 나눈 restack 의 원 파트)는 `*PART` 카드가 남아 있어도 없는 번호입니다.
+      번호를 매개변수로 적은 `*PART`(`&id` — iga 가 내는 파일이 이 꼴)는 `*PARAMETER` 의 값으로 봅니다.
+    - 덱을 다 읽지 못했으면(없는 인클루드 파일 · `*INCLUDE_TRANSFORM` · 값을 읽지 못한 매개변수) 글에 그 까닭을 함께 적습니다. 번호만 카드에 적는 contact 과 ale 의
+      `fsi_pids` · `detonation.pid` 는 그 파트가 읽지 못한 곳에 있을 수 있어 멈추지 않고 `[WARN] contact: PID 50 이 읽은 덱에 없다 — …` 를 남기고 그대로 씁니다.
+    - 이 전 판은 op 마다 달랐습니다(모두 종료 코드 0) — tet10 · hex20 · refine · split · fillet · wrap 은 아무것도 바꾸지 않은 덱을 냈고, bend · warpage · merge 는 목록에 섞인
+      없는 번호를 말없이 건너뛰었고, `target_pid: -5` 는 tet10 · refine · split · fillet · formstrain · elform 에서 모든 파트가 됐고, load · boundary · rbe 는 면이 없다는 경고만, contact 은 없는
+      파트를 가리키는 접촉을 썼습니다. 앞 단계가 비운 파트를 고른 replace 는 지운 요소 자리에 상세 메시를 다시 넣었습니다.
+  - **파트를 고르지 않는 단계에 적은 `target_pid(s)` 는 종료 코드 1** 입니다(2026-12-22 · 사용자 결정 「멈추고 말한다」). control · database · update · identity · strip · generate ·
+    battery 와, 제 파트 칸이 따로 있는 load(`loads[].part`) · boundary(`boundaries[].part`) · rbe(`constraints[].part`) · contact(`contacts[]` 의 `slave` · `master`)이 듭니다. 글은
+    `Operation 2 (control): 이 단계는 target_pid 를 쓰지 않는다 — …` 이고, 제 파트 칸이 있는 단계는 그 칸 이름을 알려 줍니다. `loads[]` 같은 하위 목록의 항목 안에 적어도 같습니다.
+    이 전 판은 이 키를 말없이 버렸습니다(종료 코드 0) — 그 줄을 지우면 이 전 판과 같은 산출입니다.
 
-  단독 명령 — restack · indent · disconnect · offset · matdb · hfdamp 도 `target_pid(s)` 를 같게 읽습니다. 회귀 `test_pid_selection.py`.
+  단독 명령 — restack · indent · disconnect · offset · matdb · hfdamp 도 `target_pid(s)` 를 같게 읽습니다. 없는 파트 번호의 종료 코드 1 은 파트를 고르는 단독 명령에 모두
+  같습니다(squeeze 의 `parts[].pid` · contact · merge · tetremesh · optimize 의 `pids` · ale 의 `ale_parts` · `fsi_pids` · `detonation.pid` · `map --target-pid(s)` 까지). 예외는
+  읽기 전용인 surfmesh 하나로, 목록에 섞인 없는 번호를 경고와 `notes` 로 말합니다([§45](#45-격자를-보는-법-section--surfview--stackdiagram)). 회귀 `test_pid_selection.py`.
 - **출력 이름**: `output` 끝의 `.k` 는 있어도 없어도 같습니다(`result`·`result.k` → `result.k`, dynain 은 `result.dynain`).
 - **상대 경로**: `base_model`·`output`·`dat_file`·`bundle`·`dynain` 등 YAML 안의 모든 파일 경로는
   **그 YAML 파일이 있는 폴더 기준**입니다 — 폴더가 붙은 `../data/box.k` 도 같고, 작업 폴더로 되돌아가지 않습니다

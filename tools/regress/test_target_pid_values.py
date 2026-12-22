@@ -266,7 +266,7 @@ def main():
                                  ("m3", "    target_pid: -1\n", "-1"), ("m4", "    target_pid: 1\n", "1")):
             rc, out, left, _made, _pn = cnrb_case(binary, root, tag, lines, deck)
             check("%-6s %-34s — rc 1 · 출력 없음 · 없는 PID %s 만 말한다" % (tag, " ".join(lines.split()), miss),
-                  rc == 1 and left is None and "PID 인 CNRB 가 주 덱에 없습니다: %s —" % miss in out, (rc, left, last_error(out)))
+                  rc == 1 and left is None and ("-1 은 파트 번호가 아니다" if miss == "-1" else "PID 인 CNRB 가 주 덱에 없습니다: %s —" % miss) in out, (rc, left, last_error(out)))
         # 고르지 않은 CNRB 가 바꾸는 CNRB 의 PNODE 를 함께 쓰면 그 PNODE 를 지울 수 없다(12-22 「같이 막는다」)
         rc, out, left, _made, _pn = cnrb_case(binary, root, "shared", "    target_pid: 200\n",
                                               deck.replace("%10d%10d%10d%10d" % (201, 0, 2, 101), "%10d%10d%10d%10d" % (201, 0, 2, 1)))
