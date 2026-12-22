@@ -713,7 +713,7 @@ std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>
     size_t n = 0;
     for (size_t si = 0; si < sources.size(); ++si) {
         if (!sources[si].lines) continue;
-        for (const auto& h : noderefs::nodeLineHits(*sources[si].lines, deckFw, dead)) {
+        for (const auto& h : noderefs::nodeLineHits(*sources[si].lines, deckFw, dead, true)) {
             if (++n > 20) continue;
             list += "\n  line " + std::to_string(h.refs.front().line + 1) + " " + h.keyword + ": 지운 절점 " + noderefs::hitNodes(h) +
                     (si == 0 ? std::string() : " — " + sources[si].label);
@@ -721,7 +721,7 @@ std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>
     }
     if (n == 0) return std::string();
     if (n > 20) list += "\n  … 외 " + std::to_string(n - 20) + "줄";
-    return op + ": 지운 절점을 가리키는 카드 " + std::to_string(n) + "줄이 남는다 — 줄을 빼면 구속의 가중 · 식 · 하중이 바뀌어 자동으로 고치지 않는다. 그 카드를 "
+    return op + ": 지운 절점을 가리키는 카드 " + std::to_string(n) + "줄이 남는다 — 줄이나 절점을 빼면 세트 · 구속 · 하중이 바뀌어 자동으로 고치지 않는다. 그 카드를 "
            "남는 절점으로 옮긴 뒤 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다" + list;
 }
 

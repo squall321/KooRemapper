@@ -11,6 +11,7 @@ cnrb2solid 가 지운 절점을 가리킨 채 rc 0 으로 덱을 냈다. 이월 
   A 카드 전수 × 칸 꼴(8칸 · I10 · LONG=Y · `+` · 콤마) × 정의됨 / 안 됨 — --strict 의 rc 와 짚은 줄
   B 절점이 아닌 칸(LCID · WID · HEADING · CIDI · ITYP 1 의 세트 · 세트 이력)을 절점으로 읽지 않는다 · `&` 와 어긋난 칸 · 표 밖 꼴은 센다
   C 인클루드 안   D meshfix   E rebind   F restack · merge · replace · cnrb2solid   G 이월 적용
+  H 기존 카드(세트 · 세그먼트 · SPC · 하중 · 이력 · PNODE · 좌표계 …)도 replace · cnrb2solid · merge 가 같은 규칙으로(12-22 「같이 막는다」)
 
 usage: test_node_line_cards.py <KooRemapper 바이너리>
 """
@@ -512,6 +513,74 @@ def part_g(b, d):
     check("G-5 `&` 절점 칸이 있으면 증명할 수 없어 not_checked", rc == 1 and AC.kinds(rep) == {"not_checked"}, (rc, rep.get("problems")))
 
 
+def part_h(b, d):
+    print("[H 기존 카드 — replace · cnrb2solid · merge 도 rc 1 과 목록(사용자 결정 12-22)]")
+
+    def card(fam, n, m):
+        """DN.FAMILIES 의 카드 — 재는 절점 n · 늘 있는 절점(1 · 2 · 5)은 m 으로"""
+        k, ls = fam[1], fam[2]
+        out = [l.replace("         N", "%10d" % n).replace("       N", "%8d" % n) for l in ls]
+        if k in ("*SET_NODE_GENERAL", "*SET_NODE_LIST", "*SET_NODE_LIST_TITLE", "*DATABASE_HISTORY_NODE", "*DEFINE_COORDINATE_NODES", "*SET_SEGMENT"):
+            skip = {"*SET_NODE_LIST_TITLE": 2, "*DATABASE_HISTORY_NODE": 0, "*DEFINE_COORDINATE_NODES": 0}.get(k, 1)
+            keep = 10 if k in ("*SET_NODE_GENERAL", "*DEFINE_COORDINATE_NODES") else 0
+            out[skip:] = [l[:keep] + "".join("%10d" % (n if int(l[i:i + 10]) == n else m) for i in range(keep, len(l), 10)) for l in out[skip:]]
+        return [k] + out
+    y_rb = ("base_model: x.k\noutput: x_o\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: %s\n    shell_bent: %s\n"
+            "material:\n  E: 210000.0\n  nu: 0.3\n" % (os.path.join(REPO, "tests", "test_shell_flat.k"), os.path.join(REPO, "tests", "test_shell_bent.k")))
+    bolt = "E: 200000.0\nPR: 0.3\nRHO: 7.85e-9\nnum_circum_nodes: 8\n"
+    ex = os.path.join(REPO, "examples")
+    my = re.sub(r"(?m)^output:.*", "output: x_o.k", re.sub(r"(?m)^model:.*", "model: x.k", open(os.path.join(ex, "merge", "merge_test.yaml")).read()))
+    am = "base_model: x.k\noutput: x_o\noperations:\n  - type: merge\n    target_pids: [1, 2, 3]\n    name: M\n    method: vrh\n"
+    cases = [("replace", "assemble", y_rb, os.path.join(ex, "replace_test", "base_model.k"), 9, 1),
+             ("cnrb2solid", "cnrb2solid", "model: x.k\noutput: x_o.k\n" + bolt, os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
+             ("assemble cnrb2solid", "assemble", "base_model: x.k\noutput: x_o\noperations:\n  - type: cnrb2solid\n" +
+              "".join("    %s\n" % l for l in bolt.splitlines()), os.path.join(ex, "cnrb2solid", "bolt_simple.k"), 1, 2),
+             ("merge", "merge", my, os.path.join(ex, "merge", "three_layer.k"), 10, 30),
+             ("assemble merge", "assemble", am, os.path.join(ex, "merge", "three_layer.k"), 10, 30)]
+    o = os.path.join(d, "x_o.k")
+
+    def go(cmd, y, src, add):
+        for f in ("x_o.k", "x_o.dynain"):
+            if os.path.exists(os.path.join(d, f)):
+                os.remove(os.path.join(d, f))
+        open(os.path.join(d, "x.k"), "w").write(src.replace("*END", "\n".join(add) + "\n*END", 1))
+        open(os.path.join(d, "x.yaml"), "w").write(y)
+        return RL.run(b, d, cmd, "x.yaml")
+    for name, cmd, y, path, dead, live in cases:
+        src = open(path).read()
+        bad, over = [], []
+        for fam in DN.FAMILIES:
+            rc, out = go(cmd, y, src, card(fam, dead, live))
+            if "merge" in name:
+                ok = rc == 1 and os.path.exists(o) and re.search(r"\] line \d+ %s \(manual\)" % re.escape(fam[1]), out)
+            else:
+                ok = rc == 1 and not os.path.exists(o) and re.search(r"line \d+ %s: 지운 절점 %d" % (re.escape(fam[1]), dead), out)
+            if not ok:
+                bad.append((fam[0], rc, out[-300:]))
+            rc, out = go(cmd, y, src, card(fam, live, live))
+            if rc != 0 or not os.path.exists(o):
+                over.append((fam[0], rc, out[-300:]))
+        check("H-1 ★%s — 지운 절점 %d 을 가리키는 기존 카드 열네 꼴마다 rc 1 과 그 카드 · 줄" % (name, dead), not bad, bad[:3])
+        check("H-2 %s — 같은 카드가 남는 절점 %d 만 가리키면 rc 0" % (name, live), not over, over[:3])
+    src = open(os.path.join(ex, "merge", "three_layer.k")).read()
+    rc, out = go("merge", my + ("" if my.endswith("\n") else "\n") + "pid_refs: warn\n", src, card(DN.FAMILIES[6], 10, 1))
+    check("H-3 merge pid_refs: warn — 같은 목록 · rc 0", rc == 0 and "*LOAD_NODE_POINT (manual): 지운 노드 10" in out, out[-400:])
+    # cnrb2solid — 두 CNRB 가 한 PNODE 를 쓰면 둘 다 바꿀 때는 매달린 것이 아니고, 하나를 건너뛰면 남는 CNRB 가 매달린다
+    bs = open(os.path.join(ex, "cnrb2solid", "bolt_simple.k")).read()
+    ya = cases[2][2]
+    rc, out = go("assemble", ya, bs, ["*CONSTRAINED_NODAL_RIGID_BODY", "%10d%10d%10d%10d" % (201, 0, 1, 1)])
+    rc2, out2 = go("assemble", ya, bs, ["*SET_NODE_LIST", "%10d" % 60, "%10d%10d" % (2, 3),
+                                        "*CONSTRAINED_NODAL_RIGID_BODY", "%10d%10d%10d%10d" % (201, 0, 60, 1)])
+    check("H-4 바꾸면서 지우는 CNRB 블록은 매달린 것이 아니다(둘 다 바꾸면 rc 0) · 절점이 모자라 건너뛴 CNRB 201 의 PNODE 는 rc 1",
+          rc == 0 and rc2 == 1 and "*CONSTRAINED_NODAL_RIGID_BODY: 지운 절점 1" in out2, (rc, out[-300:], rc2, out2[-300:]))
+    # 바꾼 CNRB 의 절점 세트가 PNODE 를 멤버로 품으면 — 이 op 은 그 세트를 고치지 않아 없는 절점이 남는다
+    i = bs.index("*SET_NODE")
+    j = bs.index("*", i + 5)
+    rc, out = go("cnrb2solid", cases[1][2], bs[:j].rstrip("\n") + "\n%10d\n" % 1 + bs[j:], [])
+    check("H-5 바꾼 CNRB 의 절점 세트가 PNODE 를 품으면 rc 1 · 산출 없음(옛 세트와 새 묶음 세트에 없는 절점이 남는다)",
+          rc == 1 and not os.path.exists(o) and "*SET_NODE_LIST_TITLE: 지운 절점 1" in out, out[-300:])
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -519,7 +588,7 @@ def main():
     b = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="nlc_")
     try:
-        for name, part in (("a", part_a), ("b", part_b), ("c", part_c), ("d", part_d), ("e", part_e), ("f", part_f), ("g", part_g)):
+        for name, part in (("a", part_a), ("b", part_b), ("c", part_c), ("d", part_d), ("e", part_e), ("f", part_f), ("g", part_g), ("h", part_h)):
             d = os.path.join(root, name)
             os.makedirs(d)
             try:

@@ -1002,9 +1002,13 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
 
     if (converted == 0) return 0;
 
-    // ★지울 PNODE 를 보간 · 선형 구속 · 온도 · 점용접 · 이력 _ID 줄이 가리키면 멈춘다(사용자 결정 12-21 · 예전엔 없는 절점을 가리킨 채 rc 0)
+    // ★지울 PNODE 를 정본이 읽는 카드(세트 · SPC · 하중 · 이력 · 보간 …)가 가리키면 멈춘다(사용자 결정 12-21 · 12-22 — 예전엔 없는 절점을 가리킨 채
+    //   rc 0). 바꾸면서 지우는 CNRB 블록은 매달린 것이 아니다(주석 줄로 가려 줄 번호를 지킨다)
     {
-        std::vector<KooRemapper::newnoderefs::Source> src{{&live, true, "deck"}};
+        std::vector<std::string> kept = live;
+        for (const auto& rng : removeRanges)
+            for (size_t i = rng.first; i < rng.second && i < kept.size(); ++i) kept[i] = "$";
+        std::vector<KooRemapper::newnoderefs::Source> src{{&kept, true, "deck"}};
         src.insert(src.end(), others.begin(), others.end());
         cs_lastError = KooRemapper::newnoderefs::deadNodeLineRefusal("cnrb2solid", src, cs_fieldWidth,
                                                                      [&](int v) { return allRemovedNodeIds.count(v) > 0; });

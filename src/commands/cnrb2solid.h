@@ -34,7 +34,7 @@ struct Cnrb2SolidConfig {
 
 // Returns number of CNRBs converted, or -1 on error.
 // `maxContactId` — 덱(과 인클루드)의 기존 `*CONTACT_*_ID` CID 최대값. 새 tied 접촉의 CID 를 그 위로 낸다.
-// `others` — 덱 밖의 줄 묶음(인클루드 · 같은 실행이 덧붙인 블록). 지울 PNODE 를 가리키는 절점 줄 카드를 여기서도 찾는다(12-21)
+// `others` — 덱 밖의 줄 묶음(인클루드 · 같은 실행이 덧붙인 블록). 지울 PNODE 를 가리키는 카드를 여기서도 찾는다(12-21)
 // `curPos` — 비지 않으면 줄에서 읽은 절점 자리 대신 이 자리(같은 assemble 의 앞 op 이 옮긴 자리 · δ8a M15)를 쓴다. 단독 명령은 비운다
 int cnrb2solid_convert(std::vector<std::string>& lines,
                        const Cnrb2SolidConfig& cfg,

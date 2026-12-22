@@ -1414,7 +1414,8 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
     const std::set<int> removedBefore = removedNodeIds_;
     if (!applyReplaceImpl(op, E, nu, configDir)) return false;
-    // ★지운 절점이 보간 · 선형 구속 · 온도 · 점용접 · 이력 _ID 줄에 남으면 멈춘다(사용자 결정 12-21 · 예전엔 없는 절점을 가리킨 채 rc 0)
+    // ★지운 절점을 정본이 읽는 카드(세트 · SPC · 하중 · 이력 · 보간 …)가 가리키면 멈춘다(사용자 결정 12-21 · 12-22 — 예전엔 없는 절점을 가리킨 채
+    //   rc 0 · 아래 A4 경고보다 앞선다)
     errorMessage_ = newnoderefs::deadNodeLineRefusal("replace", refSources(added), deckFieldWidth(rawLines_),
                                                      [&](int v) { return removedNodeIds_.count(v) > 0 && !removedBefore.count(v); });
     if (!errorMessage_.empty()) return false;
@@ -3932,7 +3933,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     };
     if (!subst.empty()) {
         std::string out;
-        for (const auto& h : noderefs::nodeLineHits(rawLines_, deckFwAux, dead)) {
+        for (const auto& h : noderefs::nodeLineHits(rawLines_, deckFwAux, dead, false)) {
             const size_t li = h.refs.front().line;
             if (!renumber(rawLines_[li], h, out)) continue;
             pidRefRewrites_[li] = { out };
@@ -4562,13 +4563,16 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
 
     // 7c. 줄마다 절점 칸이 있는 카드(정본 표 ④ · 보간 구속) — 자동으로 고치지 않고 카드 · 줄 · 절점을 적는다(사용자 결정 12-21).
     //     주 덱과 펼치지 않은 인클루드를 본다(덧붙인 블록까지 — 지금은 이 카드를 거기 짓는 op 이 없다)
+    //     merge 는 정본이 읽는 모든 카드를 이 자리에서 적는다(12-22 「같이 막는다」 — 예전엔 하중 점 · 초기 속도 · 이력 · 규정 운동 · PNODE …
+    //     가 말없이 남았다). restack 은 그 밖의 카드를 이미 옮기거나 치웠다(cleanupDeadNodeRefs)
     if (!deadNodes.empty()) {
+        const bool everyCard = opName == "merge";
         std::vector<std::vector<std::string>> added;
         const auto src = refSources(added);
         for (size_t s = 0; s < src.size(); ++s)
-            for (const auto& h : noderefs::nodeLineHits(*src[s].lines, deckFieldWidth(rawLines_), [&](int v) { return deadNodes.count(v) > 0; })) {
+            for (const auto& h : noderefs::nodeLineHits(*src[s].lines, deckFieldWidth(rawLines_), [&](int v) { return deadNodes.count(v) > 0; }, everyCard)) {
                 const size_t li = h.refs.front().line;
-                const std::string advice = "지운 노드 " + noderefs::hitNodes(h) + " 을(를) 가리킵니다 — 줄을 빼면 구속의 가중·식·하중이 바뀌어"
+                const std::string advice = "지운 노드 " + noderefs::hitNodes(h) + " 을(를) 가리킵니다 — 줄이나 노드를 빼면 세트·구속·하중이 바뀌어"
                                            " 자동으로 고치지 않았습니다. 남는 노드로 다시 지정하세요";
                 if (s == 0) { add("NODE", h.keyword, li, "manual", advice); continue; }
                 PidRefFinding f;

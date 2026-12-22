@@ -298,12 +298,13 @@ const std::vector<NodeLineCard>& nodeLineCards() {
 
 bool isNodeLineCard(const std::string& kw) { return nodeLineCardOf(kw) != nullptr || isInterpolation(kw); }
 
-std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead) {
+std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead,
+                                      bool everyCard) {
     std::vector<NodeLineHit> out;
     for (const auto& r : find(lines, deckFw, dead).refs) {
         if (!out.empty() && out.back().refs.front().line == r.line) { out.back().refs.push_back(r); continue; }
         std::string kw = keywordOf(lines, r);
-        if (isNodeLineCard(kw)) out.push_back({std::move(kw), {r}});
+        if (everyCard || isNodeLineCard(kw)) out.push_back({std::move(kw), {r}});
     }
     return out;
 }

@@ -54,9 +54,11 @@ struct NodeLineCard { const char* keyword; size_t head; size_t group; size_t lin
 const std::vector<NodeLineCard>& nodeLineCards();
 // 이 키워드가 표 ④ 의 카드이거나 보간 구속인가 — 지운 절점을 자동으로 고치지 않는 카드다.
 bool isNodeLineCard(const std::string& kw);
-// 그 카드에서 `dead` 가 참인 절점을 가리키는 줄마다 하나(덱 차례) — 지운 절점이 남은 자리를 목록으로 말하려고.
+// `dead` 가 참인 절점을 가리키는 줄마다 하나(덱 차례) — 지운 절점이 남은 자리를 목록으로 말하려고. `everyCard` 면 `find` 가 읽는 모든 카드,
+// 아니면 위 `isNodeLineCard` 의 카드만(restack 은 그 밖의 카드를 제 규칙으로 옮기고 치운다).
 struct NodeLineHit { std::string keyword; std::vector<Ref> refs; };   // refs — 그 줄의 칸들(line 이 같다)
-std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead);
+std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead,
+                                      bool everyCard);
 // 그 줄의 절점 번호 — 「12, 15」
 std::string hitNodes(const NodeLineHit& h);
 

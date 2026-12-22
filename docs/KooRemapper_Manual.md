@@ -1936,6 +1936,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `NODE` 축 — `*SET_NODE_LIST`(`_TITLE` 포함) 의 구성원 | 지운 중간면 노드와 **좌표가 똑같은 새 층 노드가 딱 하나** 있을 때만 그 노드로 바꿉니다(`moved`). 그 밖에는 `manual` | `manual` |
 | `NODE` 축 — `*SET_SEGMENT`, `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
+| `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |
@@ -4838,7 +4839,8 @@ operations:
   IV · SPC 줄에 있었으면 `[WARN] <op>: 새 형상의 새 절점 N 개는 절점 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 넣지 않았다 — 원천 절점이
   목록 세트(SID …) · …에 있었다(경계 조건 · 초기 속도를 새 절점에 따로 주십시오 · 사용자 결정 A4)` 한 줄을 냅니다(rbe · cnrb2spring 의 주 절점은
   말하지 않는다 · cnrb2solid 는 바꾼 CNRB 자신의 세트를 세지 않는다 · cad_solid_merge 는 원천 절점이 없고 apply_carryover_plan 은 바꿀 PID 의 절점을
-  가리키는 카드가 있으면 이미 종료 코드 1). **fillet** 이 변환 옵션 육면체(`_H8TOH*`)를 `_TET4TOTET10` 사면체로 나누면 그 부모의 절점이 목록 세트 · SPC
+  가리키는 카드가 있으면 이미 종료 코드 1). 이 경고는 **남는** 원천 절점의 것입니다 — replace · cnrb2solid 가 **지운** 절점을 세트 · IV · SPC … 가
+  가리키면 경고가 아니라 목록과 종료 코드 1 이고 덱을 쓰지 않습니다(사용자 결정 12-22 — A4 보다 앞선다 · §39.1 · §43.3). **fillet** 이 변환 옵션 육면체(`_H8TOH*`)를 `_TET4TOTET10` 사면체로 나누면 그 부모의 절점이 목록 세트 · SPC
   에 있을 때 `[WARN] fillet: 변환 옵션 부모(_H8TOH*) N 개를 _TET4TOTET10 사면체로 나눴다 — …` 한 줄을 냅니다 — LS-DYNA 는 `_TET4TOTET10` 이 지을
   중간절점을 세트에 넣지 않는다(Vol_I *ELEMENT_SOLID Remark 1 — `_H8TOH20` 의 것은 넣는다 · 결정 A5). tetremesh localimprove 의 나눔 절점은 산출이 메시만이라
   같은 규칙으로 셈만 해 원본 카드에 더할 것(세트 SID · 새 절점 수 · IV · SPC 줄 수)을 `[WARN]` 목록으로 말합니다(결정 A3-2 · §43.8). 회귀
@@ -4955,9 +4957,10 @@ operations:
 
 모델 내 특정 파트를 상세 메시로 교체. `prestress: true` 시 굽힘 초기 응력 자동 계산.
 
-★옛 파트의 절점을 지우므로, 지운 절점을 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 `replace: 지운 절점을
-가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고 종료 코드 1 입니다(출력 없음 · 인클루드 안까지 본다 · 2026-12-21 · 사용자 결정). 이 전
-판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 세트 · SPC · 하중 같은 다른 카드는 이 관문이 보지 않습니다 — 산출을 `info --strict` 로 확인하십시오.
+★옛 파트의 절점을 지우므로, `info --strict` 가 절점을 읽는 카드(§11 의 표 — 세트 · 세그먼트 · SPC · 하중 점 · 초기 속도 · 규정 운동 · 질량 · 이력 · CNRB 의 PNODE · 좌표계 절점 · 온도 · 열 하중 · 선형 구속 · 점용접 · 보간 구속)가 지운 절점을 가리키면 `replace: 지운 절점을 가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고
+종료 코드 1 입니다(출력 없음 · 인클루드 안까지 본다 · 2026-12-21 · 12-22 사용자 결정 「같이 막는다」). 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로
+냈습니다. 그 카드를 남는 절점이나 새 상세 메시의 절점으로 옮긴 뒤 돌리십시오. 새 형상 경고(A4)는 이웃 파트와 나눠 써 **남는** 절점이 세트 · IV · SPC 에
+있을 때만 납니다. 회귀 `test_node_line_cards.py` F · H.
 
 ---
 
@@ -5968,10 +5971,10 @@ KooRemapper cnrb2solid <config.yaml>
 > 겹치면 `` cnrb2solid: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다 … `` 와 종료 코드 1 입니다(assemble 도 같다). 예전엔 볼트를 틀린
 > 자리에 짓거나 0 개를 바꾸고 종료 코드 0 이었습니다.
 
-> **지우는 PNODE 를 가리키는 절점 줄(2026-12-21 · 사용자 결정)**: 바꾼 CNRB 의 PNODE 는 `*NODE` 에서 지웁니다. 그 절점을 온도 · 열 하중 · 이력 `_ID` ·
-> `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 `cnrb2solid: 지운 절점을 가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고
-> 종료 코드 1 입니다(출력 없음 · 인클루드 안까지 · assemble 도 같다). 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 세트 · SPC 같은
-> 다른 카드는 이 관문이 보지 않습니다.
+> **지우는 PNODE 를 가리키는 카드(2026-12-21 · 12-22 사용자 결정 「같이 막는다」)**: 바꾼 CNRB 의 PNODE 는 `*NODE` 에서 지웁니다. `info --strict` 가 절점을 읽는 카드(§11 의 표 — 세트 · 세그먼트 · SPC · 하중 점 · 초기 속도 · 규정 운동 · 질량 · 이력 · CNRB 의 PNODE · 좌표계 절점 · 온도 · 열 하중 · 선형 구속 · 점용접 · 보간 구속)가
+> 그 절점을 가리키면 `cnrb2solid: 지운 절점을 가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고 종료 코드 1 입니다(출력 없음 · 인클루드
+> 안까지 · assemble 도 같다). 바꾸면서 지우는 CNRB 블록 자신은 세지 않습니다. 바꾼 CNRB 의 절점 세트가 PNODE 를 멤버로 품으면 그 세트에 없는 절점이
+> 남으므로 역시 종료 코드 1 입니다. 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_node_line_cards.py` F · H.
 
 **새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점
 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면 `[WARN] cnrb2solid: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(바꾼 CNRB
@@ -6511,8 +6514,9 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 (`moved`/`left`/`manual`/`unknown`/`maybe`), 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록,
 `pid_refs` 키의 뜻이 모두 같다 — [§12 표 12-3~12-5](#무엇이-자동으로-옮겨지고-무엇이-보고만-되는가) 참조.
 
-(2026-12-21 · 사용자 결정) 합치며 지운 가운데 절점을 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 줄이 가리키면 줄을 그대로
-두고 `manual` 로 적어 rc=1 이다. 이 전 판은 말없이 rc=0 이었다.
+(2026-12-21 · 12-22 사용자 결정 「같이 막는다」) 합치며 지운 가운데 절점을 `info --strict` 가 읽는 카드(§11 의 표)가 가리키면 줄을 그대로 두고 `manual` 로
+적어 rc=1 이다(`pid_refs: warn` 이면 같은 목록 · rc=0). 이 전 판은 하중 점 · 초기 속도 · 추가 절점 · 규정 운동 · 이력 · `_GENERAL` 세트 · PNODE · 좌표계
+절점 · 온도 · 보간 구속 …이 말없이 남고 rc=0 이었다.
 
 **restack 과 다른 점은 두 가지다.**
 

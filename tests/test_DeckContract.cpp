@@ -220,11 +220,12 @@ TEST(NodeRefs_표4_칸_읽기와_지운_절점_줄) {
     ASSERT_EQ(s.refs[5].value, 15);
     ASSERT_EQ(s.refs[5].col, -1);
     ASSERT_EQ(s.notChecked, 1);
-    const auto h = noderefs::nodeLineHits(d, 8, [](int v) { return v == 12 || v == 13; });
+    const auto h = noderefs::nodeLineHits(d, 8, [](int v) { return v == 12 || v == 13; }, false);
     ASSERT_EQ(h.size(), (size_t)3);
     ASSERT_EQ(h[2].keyword, std::string("*CONSTRAINED_SPOTWELD"));
     ASSERT_EQ(noderefs::hitNodes(h[2]), std::string("12, 13"));
-    ASSERT_TRUE(noderefs::nodeLineHits({"*BOUNDARY_SPC_NODE", "        12"}, 8, [](int) { return true; }).empty());
+    ASSERT_TRUE(noderefs::nodeLineHits({"*BOUNDARY_SPC_NODE", "        12"}, 8, [](int) { return true; }, false).empty());
+    ASSERT_EQ(noderefs::nodeLineHits({"*BOUNDARY_SPC_NODE", "        12"}, 8, [](int) { return true; }, true).size(), (size_t)1);
 }
 
 TEST(elementCardSpan_솔리드의_두_포맷을_가른다) {
