@@ -30,16 +30,16 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
        3       3       9      13      14      10      11      15      16      12
 *PART
 TSHELL Part
-$#   pid             secid     mid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *PART
 Shell Part
-$#   pid             secid     mid
-         2                2       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         2         2         1         0         0         0         0         0
 *PART
 Solid Part
-$#   pid             secid     mid
-         3                3       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         3         3         1         0         0         0         0         0
 *SECTION_TSHELL_TITLE
 My Tshell Section
 $#  secid    elform

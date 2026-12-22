@@ -65,6 +65,6 @@ $#     sid       da1       da2       da3       da4    solver
 $#    pid1      pid2      pid3      pid4      pid5      pid6      pid7      pid8
          1         2         3
 *BOUNDARY_SPC_NODE
-$#   nid       dofx      dofy      dofz     dofrx     dofry     dofrz
-         1       1         1         1         0         0         0
+$#     nid       cid      dofx      dofy      dofz     dofrx     dofry     dofrz
+         1         0         1         1         1         0         0         0
 *END

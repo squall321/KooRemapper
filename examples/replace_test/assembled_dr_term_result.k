@@ -16,8 +16,8 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
        1       1       1       2       3       4       5       6       7       8
 *PART
 Block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *SECTION_SOLID
 $#  secid    elform
          1         1
