@@ -109,7 +109,7 @@ function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
             {a.contacts && a.contacts.like_pid !== null ? <span className="text-muted"> · 닮은 옛 파트 PID {a.contacts.like_pid}{a.contacts.distance !== null ? `(닮음 거리 ${a.contacts.distance.toFixed(3)})` : ''} — 후보입니다</span> : null}
           </div>
           {a.why && <div className="text-muted">{a.why}</div>}
-          {a.contacts?.covered_by_all && <div className="text-muted">전체 접촉이 이미 품습니다 — 물려주지 않습니다.</div>}
+          {a.contacts?.covered_by_all && <div className="text-muted">전체 접촉이 이미 품습니다 — 일반 접촉은 물려주지 않고, 묶음은 상대에 닿으면 물려줍니다.</div>}
           {a.contacts && <CarryList title="물려받은 접촉" rows={a.contacts.inherited} />}
           {a.contacts && <CarryList title={inherit ? '물려받지 못한 접촉(덱을 쓰지 않았습니다)' : '물려받을 수 있는 접촉(덱에는 넣지 않았습니다)'} rows={a.contacts.inheritable} />}
           {(a.contacts?.review.length ?? 0) > 0 && (

@@ -592,9 +592,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
                 row.review.push_back(reviewOf(c, "force_transducer", "힘을 재는 카드라 파트 사이를 막지 않는다 — 새 파트의 힘도 잴지 사람이 정한다"));
                 continue;
             }
-            if (row.coveredByAll) {   // 규칙 1 — 아무것도 하지 않고 그렇다고 적는다
-                row.review.push_back(reviewOf(c, "covered_by_all", std::string("전체 단일면 접촉이 이미 새 파트를 품어 물려주지 않았다") +
-                                                                       (c.tied ? " — 묶음은 전체 접촉이 대신하지 않는다" : "")));
+            if (row.coveredByAll && !c.tied) {   // 규칙 1 — 일반 접촉은 물려주지 않고 그렇다고 적는다. 묶음은 전체 접촉이 대신하지 않아 규칙 4 로 간다(사용자 결정 12-22)
+                row.review.push_back(reviewOf(c, "covered_by_all", "전체 접촉이 이미 새 파트를 품어 일반 접촉은 물려주지 않았다"));
                 continue;
             }
             if (c.tied) {   // 규칙 4 — 새 파트가 상대에 닿을 때만
@@ -655,7 +654,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
             row.review.push_back({"connection_unread", "", kw + " — " + why + " · 옛 파트가 이어졌는지 모른다", false, 0, 0});
     }
 
-    // ── 파트 세트(규칙 3) — 그 세트를 쓰는 것이 모두 같은 새 파트를 받는 접촉이면 더하고, 아니면 세트를 베껴 접촉이 가리키게 한다 ──
+    // ── 파트 세트(규칙 3) — 주 덱의 세트이고 쓰는 것이 모두 같은 새 파트를 받는 접촉이면 더하고, 아니면(인클루드의 세트도 — 사용자 결정 12-22)
+    //    세트를 주 덱에 베껴 접촉이 가리키게 한다 ──
     std::map<std::pair<size_t, int>, int> repoint;    // (접촉, 쪽) → 새 SID(report 면 0)
     std::map<std::pair<size_t, int>, std::string> joinHow;
     std::map<int, std::set<size_t>> addTo;            // 제자리에 더할 세트 → 새 파트들
@@ -695,17 +695,13 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
                 for (const auto& k : keys) drop(k, "part_set", bad);
                 continue;
             }
-            if (onlyContacts && groups.size() == 1) {
-                if (!in.isMain(static_cast<size_t>(defs[0]->startLine))) {
-                    for (const auto& k : keys) drop(k, "include_set", name + " 가 인클루드 파일에 있다 — 주 덱만 고친다");
-                    continue;
-                }
+            if (onlyContacts && groups.size() == 1 && in.isMain(static_cast<size_t>(defs[0]->startLine))) {
                 addTo[sid] = *groups.begin();
                 for (const auto& k : keys) joinHow[k] = "set_add";
                 continue;
             }
             for (const auto& k : keys)
-                if (!contacts[k.first].main) drop(k, "include_contact", name + " 를 다른 카드도 써서 접촉이 새 세트를 가리켜야 하는데 그 접촉이 인클루드 파일에 있다 — 주 덱만 고친다");
+                if (!contacts[k.first].main) drop(k, "include_contact", name + " 에 더할 수 없어(다른 카드도 쓰거나 인클루드에 있다) 접촉이 새 세트를 가리켜야 하는데 그 접촉이 인클루드 파일에 있다 — 주 덱만 고친다");
             for (const auto& g : groups) {
                 std::vector<std::pair<size_t, int>> mine;
                 for (const auto& k : keys)

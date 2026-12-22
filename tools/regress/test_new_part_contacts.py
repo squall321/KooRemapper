@@ -390,6 +390,22 @@ def part_c(b):
         if covered:
             ok = ok and c["inherited"] == [] and whats(rep) == ["covered_by_all"] and c["review"][0]["id"] == 3 and not warned(rep)
         check(tag + (" — 품는다 · 물려주지 않고 적는다" if covered else " — 전체가 아니다 · 짝 접촉은 베낀다"), ok, (n, c, out[-200:]))
+    # 묶음은 전체 접촉이 대신하지 않는다(사용자 결정 12-22) — 닿을 때만 · 일반 접촉은 그대로 물려주지 않는다
+    whole = contact("AUTOMATIC_SINGLE_SURFACE", 0, 0, 5, 0, cid=1)
+    tied = contact("TIED_SURFACE_TO_SURFACE", 1, 2, 3, 3, cid=4)
+    rc, out, rep, o = go(b, "c16", Deck_with(whole + pair + tied))
+    c = contacts_of(rep)
+    check("C-16 전체 + 일반 + 묶음 · 닿음 — 묶음만 베낀다", rc == 0 and c["covered_by_all"] is True and [(e["from"], e["to"]) for e in c["inherited"]] == [(4, 5)] and
+          whats(rep) == ["covered_by_all"] and c["review"][0]["id"] == 3 and len(blocks(o, "*CONTACT_")) == 4 and blocks(o, "*CONTACT_")[3][2][:20] == fields(10, 2), c)
+    rc, out, rep, o = go(b, "c17", Deck_with(whole + pair + tied), far())
+    check("C-17 떨어지면 묶음도 베끼지 않는다", rc == 0 and contacts_of(rep)["inherited"] == [] and whats(rep) == ["covered_by_all", "tied_apart"], contacts_of(rep))
+    rc, out, rep, o = go(b, "c18", Deck_with(whole + pair + tied), opt="")
+    check("C-18 report 의 목록도 묶음만", rc == 0 and [e["from"] for e in contacts_of(rep)["inheritable"]] == [4] and len(blocks(o, "*CONTACT_")) == 3, contacts_of(rep))
+    S5 = ["*SET_PART_LIST", fields(5), fields(1, 3)]
+    rc, out, rep, o = go(b, "c19", Deck_with(whole + S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3) + contact("TIED_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=4)))
+    cs = blocks(o, "*CONTACT_")
+    check("C-19 일반 접촉과 묶음이 세트를 나눠 쓴다 — 세트를 베껴 묶음만 새 세트로", rc == 0 and [x[2][:10] for x in cs] == [fields(0), fields(5), fields(6)] and
+          blocks(o, "*SET_PART") == [S5, [S5[0], fields(6), S5[2], fields(10)]], (cs, contacts_of(rep)))
     d = Deck_with(["*SET_PART", fields(6), fields(1)] + contact("AUTOMATIC_SINGLE_SURFACE", 6, 0, 6, 0, cid=1))
     rc, out, rep, o = go(b, "c12", d)
     check("C-12 옛 파트가 전체 접촉에서 빠져 있다 — 새 파트는 든다고 말하고 세트는 그대로", rc == 0 and contacts_of(rep)["covered_by_all"] is True and
@@ -661,8 +677,16 @@ def part_h(b):
     check("H-1 인클루드 안의 접촉 — 베낀 것은 주 덱에(CID 는 닫힘 전체의 최대 위)", rc == 0 and same and len(got) == 1 and got[0][1][:10] + got[0][2][:20] == fields(61, 10, 2) and
           inh[0].get("file") == "inc/c.k" and inh[0].get("line") == 2, (out[-400:], got, inh))
     rc, out, rep, o, d, same = include_case(b, "h2", contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3), S5)
-    check("H-2 더할 세트가 인클루드에 — review include_set · 덱은 그대로", rc == 0 and same and whats(rep) == ["include_set"] and not blocks(o, "*SET_PART") and
-          len(warned(rep)) == 1, (out[-300:], contacts_of(rep)))
+    c = contacts_of(rep)
+    check("H-2 접촉은 주 덱 · 세트는 인클루드(접촉만 쓴다) — 세트를 주 덱에 베껴 가리킨다 · 인클루드는 그대로", rc == 0 and same and whats(rep) == [] and
+          blocks(o, "*SET_PART") == [[S5[0], fields(6), S5[2], fields(10)]] and blocks(o, "*CONTACT_")[0][2][:20] == fields(6, 2) and
+          (c["inherited"][0]["how"], c["inherited"][0]["set"], c["inherited"][0]["new_set"]) == ("set_copy", 5, 6) and not warned(rep), (out[-300:], c))
+    rc, out, rep, o, d, same = include_case(b, "h2r", contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3), S5, opt="")
+    check("H-2b report 의 목록도 같은 셈(set_copy) · 덱은 그대로", rc == 0 and same and [e["how"] for e in contacts_of(rep)["inheritable"]] == ["set_copy"] and
+          not blocks(o, "*SET_PART"), contacts_of(rep))
+    rc, out, rep, o, d, same = include_case(b, "h2i", [], S5 + contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3))
+    check("H-2c 접촉도 세트도 인클루드에 — review include_contact · 짓지 않는다", rc == 0 and same and whats(rep) == ["include_contact"] and
+          not blocks(o, "*SET_PART") and len(warned(rep)) == 1, contacts_of(rep))
     rc, out, rep, o, d, same = include_case(b, "h3", S5 + ["*DAMPING_PART_MASS_SET", fields(5, 1)], contact("AUTOMATIC_SURFACE_TO_SURFACE", 5, 2, 2, 3, cid=3))
     check("H-3 새 세트를 가리켜야 할 접촉이 인클루드에 — review include_contact · 세트도 짓지 않는다", rc == 0 and same and whats(rep) == ["include_contact"] and
           blocks(o, "*SET_PART") == [S5], (out[-300:], contacts_of(rep)))
