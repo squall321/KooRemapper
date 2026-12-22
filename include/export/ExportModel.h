@@ -146,6 +146,7 @@ struct Model {
     std::unordered_map<uint32_t, std::array<double, 4>> shellThickness;   // elems 차례 → 요소 카드의 절점 두께(섹션 두께를 덮는다)
     std::unordered_map<uint32_t, double> mass;                            // elems 차례 → 질량 요소의 질량
     std::unordered_map<uint32_t, int> beamNode3;                          // elems 차례 → 보의 방향 절점 N3
+    std::unordered_map<int, std::array<int, 2>> nodeFix;                  // 절점 → *NODE 카드의 TC · RC(0 이 아닌 것만) — readAsWritten 만 채운다
     std::vector<Mark> marks;                   // 읽는 쪽이 알아낸 근사 · 누락 — 대장이 처음에 옮겨 받는다
 
     const int* nodesOf(const Elem& e) const { return conn.data() + e.first; }
@@ -157,6 +158,10 @@ struct Model {
 
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
 bool buildModel(const std::string& deckPath, Model& out, std::string& why);
+
+// 덱에 적힌 그대로 읽는다(표로 내는 쪽 — meshtables). 다른 점 셋: 요소의 절점은 카드의 칸 차례 그대로이고(축퇴도 접지 않는다 · 0 은 빈 칸 · 수는
+// shapeNodes 와 다를 수 있다) shape 만 접은 꼴을 말한다 · 접지 못한 꼴(Other)과 정의되지 않은 절점을 쓰는 요소도 남긴다 · 유리의 같은 자리 절점을 합치지 않는다
+bool readAsWritten(const std::string& deckPath, Model& out, std::string& why);
 
 }  // namespace solver_export
 }  // namespace KooRemapper

@@ -384,10 +384,14 @@ Table noteTable(const Lines& L, const include_closure::Closure& c, const recipe:
     return t;
 }
 
-bool parseYaml(const std::string& path, std::string& model, std::string& output, ConsoleOutput& console) {
+}  // namespace
+
+std::string deckTablesText(const std::string& s) { return jstr(s); }
+
+bool deckTablesConfig(const char* op, const std::string& path, std::string& model, std::string& output, ConsoleOutput& console) {
     std::string tabLine;
     if (yamlScanTabIndent(path, tabLine)) {
-        console.error(yamlTabIndentMessage("decktables", tabLine));
+        console.error(yamlTabIndentMessage(op, tabLine));
         return false;
     }
     YamlIn f(path);
@@ -402,7 +406,7 @@ bool parseYaml(const std::string& path, std::string& model, std::string& output,
         const std::string val = yamlDecodeQuotedScalar(deckscan::trim(yamlStripComment(t.substr(cp + 1))));
         if (key == "model") model = val;
         else if (key == "output") output = val;
-        else console.warning("[decktables] 모르는 키 " + key);
+        else console.warning("[" + std::string(op) + "] 모르는 키 " + key);
     }
     if (model.empty())  { console.error("model: 이 필요하다"); return false; }
     if (output.empty()) { console.error("output: 이 필요하다"); return false; }
@@ -413,11 +417,9 @@ bool parseYaml(const std::string& path, std::string& model, std::string& output,
     return true;
 }
 
-}  // namespace
-
 int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
     std::string model, output;
-    if (!parseYaml(yamlFile, model, output, console)) return 1;
+    if (!deckTablesConfig("decktables", yamlFile, model, output, console)) return 1;
     const std::string outPath = output + "_decktables.json";
     if (output_guard::refuse("decktables", {outPath}, output_guard::configAndModel(yamlFile, model), console)) return 1;
 

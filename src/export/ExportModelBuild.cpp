@@ -141,6 +141,7 @@ struct Builder {
     Model& m;
     std::vector<int> blockOfLine;   // 줄 → 블록 차례(블록 앞의 글은 -1)
     int deckFw = 8;
+    bool asWritten = false;         // readAsWritten — 요소를 카드의 칸 그대로 남긴다
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
@@ -388,6 +389,7 @@ bool Builder::readMesh(std::string& why) {
         const Vector3D& p = n.position;
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) { why = "절점 " + std::to_string(id) + " 의 좌표가 유한한 수가 아니다"; return false; }
         m.nodes.push_back({id, p.x, p.y, p.z});
+        if (asWritten && (n.tc || n.rc)) m.nodeFix.emplace(id, std::array<int, 2>{{n.tc, n.rc}});
     }
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // *NODE 블록마다 절점 수 · 겹친 번호 · TC/RC
         Block& b = m.deck.blocks[bi];
@@ -418,6 +420,8 @@ bool Builder::readMesh(std::string& why) {
 
     std::map<std::tuple<int, Cls, std::string, bool>, size_t> trouble;   // (블록, 분류, 까닭, 메시를 다시 적는 대상만) → 요소 수
     auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped, bool mesh = false) { ++trouble[{bi, c, w, mesh}]; };
+    // 요소를 대상으로 내지 못할 까닭 — 덱에 적힌 그대로 읽을 때는 빼지도 말하지도 않는다(그 요소가 표에 그대로 있다). 뺐으면 참
+    auto refused = [&](int bi, const std::string& w, Cls c = Cls::Dropped) { if (!asWritten) lost(bi, w, c); return !asWritten; };
     m.elems.reserve(all.elements.size());
     m.conn.reserve(all.elements.size() * 8);
     // 그 족의 메시에 있는 요소인가(번호가 같아도 다른 족이면 아니다)
@@ -457,14 +461,14 @@ bool Builder::readMesh(std::string& why) {
                 e.shape = Shape::Quad4;
                 if (mid != mesh.shellMidNodes.end()) {
                     if (std::all_of(mid->second.begin(), mid->second.end(), [](int v) { return v > 0; })) { std::copy(mid->second.begin(), mid->second.end(), out + 4); e.shape = Shape::Quad8; }
-                    else lost(bi, "중간절점이 모자란 셸 — 코너 넷만 썼다", Cls::Approx);
+                    else refused(bi, "중간절점이 모자란 셸 — 코너 넷만 썼다", Cls::Approx);
                 }
             } else if (c4.size() == 3) {
                 std::copy(c4.begin(), c4.end(), out);
                 e.shape = Shape::Tri3;
                 if (mid != mesh.shellMidNodes.end()) {   // Vol_I 꼴 N1 N2 N3 N3 m12 m23 m31 m31
                     if (n[3] == n[2] && mid->second[0] > 0 && mid->second[1] > 0 && mid->second[2] > 0) { std::copy(mid->second.begin(), mid->second.begin() + 3, out + 3); e.shape = Shape::Tri6; }
-                    else lost(bi, "중간절점이 모자란 셸 — 코너 셋만 썼다", Cls::Approx);
+                    else refused(bi, "중간절점이 모자란 셸 — 코너 셋만 썼다", Cls::Approx);
                 }
             }
         } else if (full) {
@@ -473,18 +477,19 @@ bool Builder::readMesh(std::string& why) {
             std::set<int> corners(full->begin(), full->begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(full->size(), h20 ? 8 : 4)));
             if (whole && src->type == ElementType::TET10 && full->size() == 10 && corners.size() == 4) { std::copy(full->begin(), full->end(), out); e.shape = Shape::Tet10; }
             else if (whole && h20 && corners.size() == 8) { std::copy(full->begin(), full->end(), out); e.shape = Shape::Hex20; }
-            else { lost(bi, whole ? "코너 차례를 확인하지 못한 2차 솔리드(" + std::to_string(full->size()) + " 절점)" : "절점 칸이 모자란 2차 솔리드"); return; }
+            else if (refused(bi, whole ? "코너 차례를 확인하지 못한 2차 솔리드(" + std::to_string(full->size()) + " 절점)" : "절점 칸이 모자란 2차 솔리드")) return;
         } else {
             Shape s = Shape::Other;
-            if (std::any_of(n.begin(), n.end(), [](int v) { return v <= 0; })) { lost(bi, "절점 칸이 빈 요소"); return; }
-            if (collapseHex(n.data(), out, s)) e.shape = s;
+            const bool gap = std::any_of(n.begin(), n.end(), [](int v) { return v <= 0; });
+            if (gap && refused(bi, "절점 칸이 빈 요소")) return;
+            if (!gap && collapseHex(n.data(), out, s)) e.shape = s;
             if (tshell && e.shape != Shape::Hex8 && !(e.shape == Shape::Wedge6 && std::set<int>(out, out + 3) == std::set<int>(n.begin(), n.begin() + 4)))
                 e.shape = Shape::Other;                      // 두께 셸은 바닥 → 위가 두께다 — 바닥이 삼각인 쐐기만 접는다
         }
-        if (e.shape == Shape::Other) { lost(bi, "접지 못한 꼴(절점이 겹친 요소)"); return; }
+        if (e.shape == Shape::Other && refused(bi, "접지 못한 꼴(절점이 겹친 요소)")) return;
         e.n = static_cast<uint8_t>(shapeNodes(e.shape));
-        for (int k = 0; k < e.n; ++k) if (!m.node(out[k])) { lost(bi, "정의되지 않은 절점을 쓰는 요소"); return; }
-        if (e.shape == Shape::Tet10) {                       // N8 ~ N10 이 매뉴얼 차례가 아니면 좌표대로 — 그대로 내면 세 중간절점이 엉뚱한 변에 붙는다
+        for (int k = 0; k < e.n; ++k) if (!m.node(out[k]) && refused(bi, "정의되지 않은 절점을 쓰는 요소")) return;
+        if (!asWritten && e.shape == Shape::Tet10) {                       // N8 ~ N10 이 매뉴얼 차례가 아니면 좌표대로 — 그대로 내면 세 중간절점이 엉뚱한 변에 붙는다
             std::vector<Vector3D> p;
             for (int k = 0; k < 10; ++k) { const Node& nd = *m.node(out[k]); p.emplace_back(nd.x, nd.y, nd.z); }
             std::array<size_t, 6> at{};
@@ -498,13 +503,20 @@ bool Builder::readMesh(std::string& why) {
                 lost(bi, "중간절점이 어느 변의 것인지 좌표로 가르지 못해 매뉴얼 차례로 읽은 10 절점 사면체", Cls::Approx);
         }
         const auto& edges = midEdges(e.shape);
-        for (size_t k = 0; k < edges.size(); ++k) {          // 중간절점이 제 변의 가운데에서 변 길이의 절반보다 먼 요소 — 덱의 연결이 그 꼴이 아닐 수 있다
+        for (size_t k = 0; !asWritten && k < edges.size(); ++k) {          // 중간절점이 제 변의 가운데에서 변 길이의 절반보다 먼 요소 — 덱의 연결이 그 꼴이 아닐 수 있다
             const Node &p = *m.node(out[edges[k].first]), &q = *m.node(out[edges[k].second]), &r = *m.node(out[static_cast<size_t>(shapeCorners(e.shape)) + k]);
             const double L2 = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z);
             const double dx = r.x - (p.x + q.x) / 2, dy = r.y - (p.y + q.y) / 2, dz = r.z - (p.z + q.z) / 2;
             if (dx * dx + dy * dy + dz * dz > 0.25 * L2) { lost(bi, "중간절점이 제 변에서 먼 2차 요소(덱에 적힌 대로 냈다)", Cls::Approx); break; }
         }
-        m.conn.insert(m.conn.end(), out, out + e.n);
+        if (asWritten) {                                     // 카드의 칸 — 셸은 코너 넷(+ 중간절점), 솔리드는 여덟 또는 2차 카드의 전부
+            std::vector<int> card = full && !shell ? *full : std::vector<int>(n.begin(), n.begin() + (shell ? 4 : 8));
+            if (const auto mid = mesh.shellMidNodes.find(eid); shell && mid != mesh.shellMidNodes.end()) card.insert(card.end(), mid->second.begin(), mid->second.end());
+            e.n = static_cast<uint8_t>(std::min<size_t>(card.size(), 255));
+            m.conn.insert(m.conn.end(), card.begin(), card.begin() + e.n);
+        } else {
+            m.conn.insert(m.conn.end(), out, out + e.n);
+        }
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
         CardAt at;
@@ -526,7 +538,7 @@ bool Builder::readMesh(std::string& why) {
                 for (size_t k = 0; k < 4 && k < t.size(); ++k) a[k] = std::isfinite(t[k]) ? t[k] : 0.0;
                 m.shellThickness.emplace(ei, a);
             }
-        } else if (const auto* v = mesh.variantOf(eid); shell && v && cards::has(option, "_COMPOSITE")) {
+        } else if (const auto* v = mesh.variantOf(eid); !asWritten && shell && v && cards::has(option, "_COMPOSITE")) {
             double sum = 0;
             for (const auto& ply : v->extra) for (const auto& p : compositePlies(ply, v->fw, cards::has(option, "_LONG"))) sum += p.thick;
             if (sum > 0 && std::isfinite(sum)) m.shellThickness.emplace(ei, std::array<double, 4>{{sum, sum, sum, sum}});
@@ -624,7 +636,7 @@ void Builder::readOther() {
         e.n = static_cast<uint8_t>(want);
         int nd[2] = {intAt(f, static_cast<size_t>(a.nodeSkip)), want == 2 ? intAt(f, static_cast<size_t>(a.nodeSkip) + 1) : 0};
         for (int k = 0; k < want; ++k)
-            if (nd[k] <= 0 || !m.node(nd[k])) { mark(bi, Cls::Dropped, "절점이 비었거나 정의되지 않은 카드가 있다"); return; }
+            if (!asWritten && (nd[k] <= 0 || !m.node(nd[k]))) { mark(bi, Cls::Dropped, "절점이 비었거나 정의되지 않은 카드가 있다"); return; }
         m.conn.insert(m.conn.end(), nd, nd + want);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
@@ -732,6 +744,14 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
     classifyParts(out);
     joinGlassNodes(out);
     return true;
+}
+
+bool readAsWritten(const std::string& deckPath, Model& out, std::string& why) {
+    out = Model{};
+    Builder b{out, {}, 8, true};
+    if (!b.openDeck(deckPath, why) || !b.refuseParameters(why)) return false;
+    b.readParts();                       // _GENERATE 파트 세트가 덱의 파트 번호로 좁힌다
+    return b.readMesh(why);
 }
 
 }  // namespace solver_export
