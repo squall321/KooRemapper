@@ -3506,6 +3506,12 @@ LS-DYNA 모델의 `*CONTACT_*`, `*SET_SEGMENT`, `*SET_PART`, `*SET_NODE` 키워�
 > 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말합니다. 예전에는 `*SET_PART_ADD` 면을 말없이 건너뛰었고, 그래서 그 세트로
 > 이미 묶인 쌍에 `detect` 가 **중복 접촉**을 만들 수 있었습니다.
 
+> **칸 폭과 빈 제목 줄(2026-12-22)**: 접촉 · 세트 카드는 덱의 `*KEYWORD` 선언과 키워드 끝 접미사가 정한 폭으로 읽고 씁니다 — 맨 · `I10=Y` ·
+> `%` · `-` 는 10칸, `LONG=Y` · `+` 는 20칸이고, 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭입니다(Vol_I 2-29 · 2-30). 예전에는 늘 10칸이라
+> LONG 덱에서 세트 번호 · SSID 가 0 으로 읽혔고(`analyze` 목록 · modelmeta 의 접촉 연결 · 새로 줄 번호), `modify` · `convert` · `optimize` 는
+> 값을 다른 칸에 rc 0 으로 썼으며, assemble `detect` 는 LONG 덱의 파트를 하나도 못 봤습니다. `_TITLE` 세트의 제목 줄은 비어 있어도 제목
+> 한 줄입니다 — 예전에는 그 줄을 건너뛰어 SID 줄이 제목, 첫 멤버가 SID 가 됐습니다. `_GENERATE_COLLECT` 의 범위쌍도 범위로 읽습니다.
+
 ### 기본 YAML 구조
 
 ```yaml

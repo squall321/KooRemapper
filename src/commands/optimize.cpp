@@ -258,11 +258,11 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
                 bool modified = false;
                 char buf[16];
 
-                auto softToks = kw_tok10(lines[i]);
+                auto softToks = kw_tok10(lines[i], ct.cw);
                 int curSoft = 0;
                 if (!softToks.empty()) try { curSoft = std::stoi(softToks[0]); } catch(...) {}
                 if (curSoft != 0) {
-                    lines[i] = kw_setField(lines[i], 0, 10, "0");
+                    lines[i] = kw_setField(lines[i], 0, ct.cw, "0");
                     modified = true;
                     snprintf(buf, sizeof(buf), "SOFT=%d->0", curSoft);
                     msgs.push_back("[optimize] CONTACT #" + std::to_string(ct.index) + ": " + buf);
@@ -271,7 +271,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
                 int curSbopt = 2;
                 if (softToks.size() >= 5) try { curSbopt = std::stoi(softToks[4]); } catch(...) {}
                 if (curSbopt == 1) {
-                    lines[i] = kw_setField(lines[i], 40, 10, "2");
+                    lines[i] = kw_setField(lines[i], 4 * ct.cw, ct.cw, "2");
                     modified = true;
                     msgs.push_back("[optimize] CONTACT #" + std::to_string(ct.index) + ": SBOPT=1->2");
                 }

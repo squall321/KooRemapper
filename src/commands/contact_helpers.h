@@ -56,9 +56,11 @@ struct ct_CardSpec {
 
 ct_CardSpec ct_cardSpec(const std::string& type);
 
-std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines);
+// 칸 폭은 덱의 `*KEYWORD` 와 키워드 끝 접미사(`+` `%` `-`)가 정한다(정본 `keywordFieldWidth`). `inheritFw` 는 제 `*KEYWORD` 가 없는
+// 인클루드가 물려받을 주 덱 폭(`deckFieldWidth`) — 인클루드 파일의 줄을 따로 넘길 때만 준다.
+std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines, int inheritFw = 0);
 
-std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines);
+std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inheritFw = 0);
 
 // `_GENERATE` 범위를 **덱에 정의된 ID** 로 좁혀 `SetDef::ids` 를 채운다.
 // ⚠ 파싱 직후 반드시 한 번 부른다. 안 부르면 `_GENERATE` 세트의 멤버가 **빈 채로 남는다**
@@ -69,7 +71,7 @@ void ct_resolveSetRanges(std::vector<SetDef>& sets, const KooRemapper::Mesh& mes
 
 int ct_findMaxSetId(const std::vector<SetDef>& sets);
 // 덱의 `*CONTACT_*_ID` CID 최대값 — 새 접촉 CID 를 그 위로 발행한다.
-int ct_findMaxContactId(const std::vector<std::string>& lines);
+int ct_findMaxContactId(const std::vector<std::string>& lines, int inheritFw = 0);
 
 std::vector<std::array<int,4>> ct_extractSurface(
         const KooRemapper::Mesh& mesh, int pid);

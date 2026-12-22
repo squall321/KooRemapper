@@ -579,9 +579,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
     KooRemapper::ids::UsedIds usedIds;
     usedIds.raise(KooRemapper::ids::Ns::Set, ct_findMaxSetId(sets));
     usedIds.raise(KooRemapper::ids::Ns::Contact, ct_findMaxContactId(lines));
+    const int mainFw = KooRemapper::deckFieldWidth(lines);   // 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다
     for (const auto& f : inclClosure.files) {
-        usedIds.raise(KooRemapper::ids::Ns::Set, ct_findMaxSetId(ct_parseSets(f.lines)));
-        usedIds.raise(KooRemapper::ids::Ns::Contact, ct_findMaxContactId(f.lines));
+        usedIds.raise(KooRemapper::ids::Ns::Set, ct_findMaxSetId(ct_parseSets(f.lines, mainFw)));
+        usedIds.raise(KooRemapper::ids::Ns::Contact, ct_findMaxContactId(f.lines, mainFw));
     }
     usedIds.noteClosure(inclClosure);
     for (const auto& b : usedIds.blind)
@@ -1072,7 +1073,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                                          act.th_ftosa || act.th_bcflag || act.th_algo;
                 const bool tiebreakKeys = act.tb_option || act.tb_nfls || act.tb_sfls || act.tb_param ||
                                           act.tb_eraten || act.tb_erates || act.tb_ct2cn;
-                auto editLine = [&](int ln, int field, const std::string& text) { lines[ln] = kw_setField(lines[ln], field * 10, 10, text); };
+                auto editLine = [&](int ln, int field, const std::string& text) { lines[ln] = kw_setField(lines[ln], field * ct.cw, ct.cw, text); };
                 if (thermalKeys) {
                     if (ct.thrmLines.empty()) { console.error(where + "THRM 1 카드가 없는 접촉이다 — 열 칸(k · frad · …)을 고칠 수 없다"); return 1; }
                     const int ln = ct.thrmLines[0];

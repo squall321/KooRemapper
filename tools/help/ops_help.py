@@ -1330,6 +1330,9 @@ contacts:
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",
+          "  `*KEYWORD` 가 없는 인클루드는 주 덱 폭). 고친 카드 · 선택 카드도 그 폭으로 쓴다. 전엔 늘 10 칸이라 LONG 덱의 세트 번호 · SSID 가 0 으로",
+          "  읽히고 modify · convert 가 값을 다른 칸에 rc 0 으로 썼다(2026-12-22). `_TITLE` 의 빈 제목 줄도 제목 한 줄로 센다",
           "★겹친 번호(2026-12-19 · 검토 결정 Q4) — 자리를 읽는 동작(detect · 세그먼트 create · facing)이 읽는 절점이 주 덱과 인클루드에 겹치면",
           "  rc 1 「contact: 절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다」 · 출력 없음(전엔 주 덱 자리로 rc 0)",
           "★겉면 열쇠(2026-12-19 · 사용자 결정 「계속 모두 고친다」) — 맞닿은 두 사면체(· 사면체와 쐐기)의 같은 삼각 면을 한 면으로 본다(설명서 §46.7). "
