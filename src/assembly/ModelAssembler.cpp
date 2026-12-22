@@ -4055,16 +4055,18 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     }
 
     // ── 0-2. 정본 표와 이름이 다른 변종 · 조인트 · 표 ④ 밖의 점용접 · 보 · 이산 · 안전띠 — 읽기는 정본(`noderefs::findLoose`)이다 ─────────
-    //   줄을 지우지 않는다. 조인트 · 점용접은 옮길 수 있으면 번호만 옮기고, 나머지는 사람이 볼 항목으로 남긴다(strict 에서 rc 1).
+    //   줄을 지우지 않는다. 칸 자리를 아는 카드는 옮길 수 있으면 번호만 옮기고, 나머지는 사람이 볼 항목으로 남긴다(strict 에서 rc 1). 한 칸 카드의
+    //   변종(과 하중 점의 M1 … M3)은 옮기지 않는다 — 같은 줄을 아래 3 이 제 규칙으로 고친다.
     for (const auto& h : noderefs::hitsByLine(rawLines_, noderefs::findLoose(rawLines_, deckFwAux, dead))) {
         const bool joint = rsStarts(h.keyword, "*CONSTRAINED_JOINT_"), weld = rsStarts(h.keyword, "*CONSTRAINED_SPOTWELD");
-        if ((joint || weld) && moveLine(h)) continue;
+        const auto& one = noderefs::oneFieldCards();
+        if (std::none_of(one.begin(), one.end(), [&](const noderefs::OneFieldCard& c) { return rsStarts(h.keyword, c.keyword); }) && moveLine(h)) continue;
         record("manual", h.keyword, h.refs.front().line,
                joint ? "조인트가 무는 노드가 사라졌습니다 — 줄을 빼면 조인트가 통째로 없어집니다"
                : weld ? "스폿용접이 무는 노드가 사라졌습니다 — 줄을 빼면 용접이 통째로 없어집니다"
                : rsStarts(h.keyword, "*ELEMENT_") && !rsStarts(h.keyword, "*ELEMENT_MASS")
                    ? "이 요소가 지운 노드를 뭅니다 — 요소를 지울지 노드를 살릴지는 사람이 정해야 합니다"
-                   : "지운 노드를 가리킵니다 — 이 변형은 카드 구성이 달라 자동으로 빼지 않았습니다");
+                   : "지운 노드를 가리킵니다 — 줄을 빼면 모델이 달라져 자동으로 빼지 않았습니다");
     }
 
     for (const auto& b : rsCollectBlocks(rawLines_)) {

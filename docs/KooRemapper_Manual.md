@@ -1946,7 +1946,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `NODE` 축 — `*SET_SEGMENT`, `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
-| `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소(2026-12-22) | 조인트 · 점용접은 같은 자리의 새 층 노드가 있으면 번호만(`moved`), 나머지는 `manual` | `manual`(이 전 판은 말이 없었다) |
+| `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소 · 세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · 강체의 INERTIA NODEID …(2026-12-22) | 한 칸 카드의 변종과 보 · 이산 · 안전띠 요소는 `manual`, 나머지는 같은 자리의 새 층 노드가 있으면 번호만(`moved`) 없으면 `manual` | `manual`(이 전 판은 말이 없었다) |
 | `*CONSTRAINED_INTERPOLATION` ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
@@ -5007,7 +5007,11 @@ operations:
 ★옛 파트의 절점을 지우므로, `info --strict` 가 절점을 읽는 카드(§11 의 표 — 세트 · 세그먼트 · SPC · 하중 점 · 초기 속도 · 규정 운동 · 질량 · 이력 · CNRB 의 PNODE · 좌표계 절점 · 온도 · 열 하중 · 선형 구속 · 점용접 · 보간 구속)가 지운 절점을 가리키면 `replace: 지운 절점을 가리키는 카드 N줄이 남는다 — …` 와 카드 · 줄 · 절점 목록을 내고
 종료 코드 1 입니다(출력 없음 · 인클루드 안까지 본다 · 2026-12-21 · 12-22 사용자 결정 「같이 막는다」). 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로
 냈습니다. 이름이 `_ID` · `_BIRTH_DEATH` … 로 갈린 변종 · 조인트(`*CONSTRAINED_JOINT_*`) · 보 · 이산 · 안전띠 요소가 지운 절점을 물어도 같은
-종료 코드 1 입니다(2026-12-22 — restack 과 같은 읽기). 절점 칸을 읽지 못한 줄(`&` 칸 · 그 줄에 지운 번호가 든 `*LOAD_SEGMENT` · `*DEFINE_VECTOR_NODES` …)은 막지 않고 `[WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …)` 한 줄로 셉니다.
+종료 코드 1 입니다(2026-12-22 — restack 과 같은 읽기). `info --strict` 가 읽지 않는 카드 가운데 칸 자리가 정해진 것도 제 절점 칸만 읽어 같은 종료
+코드 1 입니다(2026-12-22) — 안전띠의 가속도계 · 리트랙터 · 슬립링 · 센서, `*LOAD_SEGMENT` · `*BOUNDARY_CONVECTION_SEGMENT` · `_FLUX_SEGMENT` ·
+`_RADIATION_SEGMENT`, `*DEFINE_VECTOR_NODES` · `_SD_ORIENTATION` · `_TRANSFORMATION`, `*CONSTRAINED_RIVET` · `_MULTIPLE_GLOBAL` · `_GENERALIZED_WELD_*` ·
+`_SHELL_TO_SOLID` · `_NODE_INTERPOLATION`, `*ELEMENT_INERTIA` · `_PLOTEL`, `*SENSOR_DEFINE_NODE`, CNRB · 파트의 INERTIA `NODEID` ….
+그래도 절점 칸을 읽지 못한 줄(`&` 칸 · 그 줄에 지운 번호가 든 `*AIRBAG_…` · `*DATABASE_TRACER` …)은 막지 않고 `[WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …)` 한 줄로 셉니다.
 `flatten_includes` 로 펼친 덱이면 줄 번호는 원래 파일의 것이고 인클루드면 파일 이름이 붙습니다. 그 카드를 남는 절점이나 새 상세 메시의 절점으로 옮긴 뒤 돌리십시오. 새 형상 경고(A4)는 이웃 파트와 나눠 써 **남는** 절점이 세트 · IV · SPC 에
 있을 때만 납니다. 회귀 `test_node_line_cards.py` F · H · I.
 
@@ -6025,7 +6029,11 @@ KooRemapper cnrb2solid <config.yaml>
 > 안까지 · assemble 도 같다). 바꾸면서 지우는 CNRB 블록 자신은 세지 않습니다. 바꾼 CNRB 의 절점 세트가 PNODE 를 멤버로 품으면 그 세트에 없는 절점이
 > 남으므로 역시 종료 코드 1 입니다. 이 전 판은 없는 절점을 가리킨 덱을 종료 코드 0 으로 냈습니다. 이름이 `_ID` · `_BIRTH_DEATH` … 로 갈린 변종 · 조인트(`*CONSTRAINED_JOINT_*`) · 보 · 이산 · 안전띠 요소가
 > 물어도 같습니다(2026-12-22 — restack 과 같은 읽기). 셸 · 솔리드 요소가 그 PNODE 를 절점으로 쓰면 `` [cnrb2solid] 지울 PNODE 를 요소 N 개가 절점으로
-> 쓴다 … `` 와 종료 코드 1 입니다(전엔 요소가 없는 절점을 문 덱을 종료 코드 0 으로 냈다). 절점 칸을 읽지 못한 줄(`&` 칸 · 그 줄에 지운 번호가 든 `*LOAD_SEGMENT` · `*DEFINE_VECTOR_NODES` …)은 막지 않고 `[WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …)` 한 줄로 셉니다.
+> 쓴다 … `` 와 종료 코드 1 입니다(전엔 요소가 없는 절점을 문 덱을 종료 코드 0 으로 냈다). `info --strict` 가 읽지 않는 카드 가운데 칸 자리가 정해진 것도 제 절점 칸만 읽어 같은 종료
+> 코드 1 입니다(2026-12-22) — 안전띠의 가속도계 · 리트랙터 · 슬립링 · 센서, `*LOAD_SEGMENT` · `*BOUNDARY_CONVECTION_SEGMENT` · `_FLUX_SEGMENT` ·
+> `_RADIATION_SEGMENT`, `*DEFINE_VECTOR_NODES` · `_SD_ORIENTATION` · `_TRANSFORMATION`, `*CONSTRAINED_RIVET` · `_MULTIPLE_GLOBAL` · `_GENERALIZED_WELD_*` ·
+> `_SHELL_TO_SOLID` · `_NODE_INTERPOLATION`, `*ELEMENT_INERTIA` · `_PLOTEL`, `*SENSOR_DEFINE_NODE`, CNRB · 파트의 INERTIA `NODEID` ….
+> 그래도 절점 칸을 읽지 못한 줄(`&` 칸 · 그 줄에 지운 번호가 든 `*AIRBAG_…` · `*DATABASE_TRACER` …)은 막지 않고 `[WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …)` 한 줄로 셉니다.
 > `flatten_includes` 로 펼친 덱이면 줄 번호는 원래 파일의 것이고 인클루드면 파일 이름이 붙습니다. 회귀 `test_node_line_cards.py` F · H · I.
 
 > **한 키워드 아래 CNRB 가 여럿인 블록(2026-12-22 고침)**: 맨 `*CONSTRAINED_NODAL_RIGID_BODY` 는 데이터 줄마다 정의 하나로, `_TITLE` · `_SPC` · `_INERTIA` ·
