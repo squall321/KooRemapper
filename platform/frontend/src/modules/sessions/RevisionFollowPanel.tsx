@@ -73,10 +73,10 @@ type RebindRow = { keyword: string; line: number; file: string | null; pid: numb
 type SharedRow = { pid: number; nodes: number; with: string[]; neighbours: number; inverted: number; unchecked: number; min_ratio: number | null }
 // 새 파트 줄(added[] — 접촉 물려받기 DF-RL3 (e)). contacts 는 조각이 있는 새 파트에만 있고 옛 바이너리 보고에는 없다
 type ContactCarry = { from: number | null; to: number | null; type: string; other: number | null; other_type: string | null; how: string; set: number | null; new_set: number | null;
-                      line: number; file: string | null }
+                      gap_mm?: number | null; line: number; file: string | null }
 type AddedRow = { name: string; pid?: number; result: string; why?: string;
                   contacts?: { like_pid: number | null; distance: number | null; covered_by_all: boolean; inherited: ContactCarry[]; inheritable: ContactCarry[];
-                               review: { what: string; id: number | null; line: number | null; file: string | null; why: string }[] } }
+                               review: { what: string; id: number | null; line: number | null; file: string | null; keyword?: string | null; why: string }[] } }
 type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null; new_part_contacts?: string }; rebind?: RebindRow[]; shared?: SharedRow[]; added?: AddedRow[] }
 
 const HOW_LABEL: Record<string, string> = { copy: '접촉을 베낌', set_add: '파트 세트에 더함', set_copy: '파트 세트를 베낌' }
@@ -92,7 +92,7 @@ function CarryList({ title, rows }: { title: string; rows: ContactCarry[] }) {
           <li key={i}>
             <span className="font-mono">{e.type}</span> — {e.from !== null ? `CID ${e.from}` : 'CID 없음'}{e.how === 'copy' && e.to !== null ? ` → ${e.to}` : ''}
             {e.other_type ? ` · 상대 ${OTHER_LABEL[e.other_type] ?? e.other_type}${e.other !== null ? ` ${e.other}` : ''}` : ''} · {HOW_LABEL[e.how] ?? e.how}
-            {e.set !== null ? ` ${e.set}${e.new_set !== null ? ` → ${e.new_set}` : ''}` : ''} <span className="text-muted">({e.file ?? '주 덱'}:{e.line})</span>
+            {e.set !== null ? ` ${e.set}${e.new_set !== null ? ` → ${e.new_set}` : ''}` : ''}{e.gap_mm != null ? ` · 상대에서 ${e.gap_mm.toPrecision(3)} mm 떨어짐` : ''} <span className="text-muted">({e.file ?? '주 덱'}:{e.line})</span>
           </li>
         ))}
       </ul>
@@ -115,7 +115,7 @@ function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
           {(a.contacts?.review.length ?? 0) > 0 && (
             <div className="text-warning">사람이 볼 것 {a.contacts!.review.length}개
               <ul className="pl-3">
-                {a.contacts!.review.map((r, k) => <li key={k}><span className="font-mono">{r.what}</span>{r.id !== null ? ` ${r.id}` : ''} — {r.why}{r.line !== null ? ` (${r.file ?? '주 덱'}:${r.line})` : ''}</li>)}
+                {a.contacts!.review.map((r, k) => <li key={k}><span className="font-mono">{r.what}</span>{r.id !== null ? ` ${r.id}` : ''}{r.keyword && !r.why.startsWith(r.keyword) ? ` ${r.keyword}` : ''} — {r.why}{r.line !== null ? ` (${r.file ?? '주 덱'}:${r.line})` : ''}</li>)}
               </ul>
             </div>
           )}
@@ -287,7 +287,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
         </label>
         <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="파생 세션 단계" className="w-36 text-xs" />
       </div>
-      {opts.new_part_contacts === 'inherit' && <div className="text-warning">닮은 옛 파트는 판정이 아니라 후보입니다 — 파생을 지은 뒤 새 파트 줄의 물려받은 접촉을 확인하십시오. 점용접 · 볼트 · 강체 묶음은 짓지 않고 목록으로 알립니다.</div>}
+      {opts.new_part_contacts === 'inherit' && <div className="text-warning">닮은 옛 파트는 판정이 아니라 후보입니다 — 파생을 지은 뒤 새 파트 줄의 물려받은 접촉을 확인하십시오. 점용접 · 볼트 · 강체 묶음, 닿았는데 접촉이 없는 옛 파트, 새 파트가 빠진 카드(초기 속도 등)는 짓지 않고 목록으로 알립니다.</div>}
       {opts.rebind === 'geometric' && <div className="text-warning">자리로 잇기는 바꿔 넣거나 지우는 파트를 가리키는 세트 · 접촉 · 구속을 거리 안의 새 메시에 잇습니다 — 거리를 넘은 줄은 거절로 남습니다.</div>}
       <Button size="sm" variant="primary" disabled={!plan || go.isPending} onClick={() => go.mutate()}>
         {go.isPending ? <Spinner /> : <><GitFork size={13} /> 파생 짓기</>}

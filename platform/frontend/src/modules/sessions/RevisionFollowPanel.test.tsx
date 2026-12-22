@@ -53,13 +53,16 @@ describe('새 파트의 접촉', () => {
 
   it('알리기만이면 물려받을 수 있는 접촉과 사람이 볼 것을 보인다', async () => {
     lineage.mockResolvedValue(derived(0))
-    jsonFile.mockResolvedValue(report('report', { inheritable: [row({})] }))
+    jsonFile.mockResolvedValue(report('report', { inheritable: [row({}), row({ from: 8, type: 'TIED_SURFACE_TO_SURFACE', gap_mm: 0.4 })],
+                                                       review: [{ what: 'missing_in_card', id: null, line: 77, file: null, other: null, keyword: '*INITIAL_VELOCITY', why: '새 파트는 없다' }] }))
     show([REPORT])
     const box = await screen.findByLabelText('새 파트의 접촉 목록')
     expect(box.textContent).toContain('닮은 옛 파트 PID 5')
-    expect(box.textContent).toContain('물려받을 수 있는 접촉(덱에는 넣지 않았습니다) 1개')
+    expect(box.textContent).toContain('물려받을 수 있는 접촉(덱에는 넣지 않았습니다) 2개')
     expect(box.textContent).toContain('CID 3 · 상대 PID 7 · 접촉을 베낌')
+    expect(box.textContent).toContain('접촉을 베낌 · 상대에서 0.400 mm 떨어짐')
     expect(box.textContent).toContain('사람이 볼 것 1개')
+    expect(box.textContent).toContain('missing_in_card *INITIAL_VELOCITY — 새 파트는 없다 (주 덱:77)')
     expect(document.body.textContent).toContain('물려받은 접촉 0 · 사람이 볼 것 1')
   })
 
