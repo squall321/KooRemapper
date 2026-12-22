@@ -197,6 +197,12 @@ def mesh(run):
             c = cells(l)
             spc[tuple(int(x) for x in c[2:8])] = ns[int(c[0])]
     check("절점 카드의 TC · RC 가 SPC 세트가 된다", spc == {(1, 1, 1, 0, 0, 0): {1, 2, 3, 4}, (0, 0, 1, 1, 1, 0): {5}, (0, 0, 0, 1, 1, 1): {6}}, spc)
+    check("  옮긴 구속을 「옮기지 않았다」 고 말하지 않는다", run.cls("*NODE") == "exact" and "않았다" not in run.why("*NODE"), run.why("*NODE"))
+    for opt, card, want in (("BETA", "%16.4f" * 5 % (.5, .5, .5, .5, 30.0), "exact"), ("MCID", "%16.4f" * 4 % (.5, .5, .5, .5) + "%16d" % 3, "approx"), ("OFFSET", "%16.4f" % .1, "approx")):
+        kw = "*ELEMENT_SHELL_" + opt
+        rc, o, _ = run(BASE + plate + [kw, el(11, 2, 1, 2, 3, 4), card])
+        w = run.why(kw)
+        check("%s — 메시만 옮기는 대상의 말이 붙지 않고 제 규칙이 말한다(%s)" % (kw, want), run.cls(kw) == want and "옮기지 않았다" not in w and o.of(kw) == [[el(11, 2, 1, 2, 3, 4), card]], w)
     rc, o, _ = run(["*NODE"] + NODES + ["", ""] + SOLID + [""] + PART + SEC + MAT + END)
     check("블록 끝의 빈 줄을 뗀다(starter 는 0 인 카드로 읽는다)", len(o.of("*NODE")[0]) == 8 and len(o.of("*ELEMENT_SOLID")[0]) == 1, o.of("*NODE")[0][-2:])
 

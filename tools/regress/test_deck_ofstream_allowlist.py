@@ -41,7 +41,7 @@ DECLARED = {
     "src/commands/section.cpp": (2, "덱 아님 — 단면 다각형 JSON + 그림 SVG(덱은 읽기만 한다)"),
     "src/commands/surfview.cpp": (1, "덱 아님 — 자유면 그림 SVG(덱은 읽기만 한다)"),
     "src/commands/surfmesh.cpp": (2, "덱 아님 — 파트별 경계면 삼각형 바이너리 + 요지 JSON(덱은 읽기만 한다)"),
-    "src/commands/export_solver.cpp": (1, "덱 아님 — 다른 솔버의 파일(.inp · .cdb · .msh)을 공용 staged_write 의 임시 자리에 쓴다. 덱은 읽기만 하고 "
+    "src/commands/export_solver.cpp": (1, "덱 아님 — 다른 솔버의 파일(.inp · .cdb · .msh · OpenRadioss 용 .k)을 공용 staged_write 의 임시 자리에 쓴다(되돌림 · 끝 확인이 있다). 덱은 읽기만 하고 "
                                           "보고 JSON 은 staged_write 가 쓴다"),
     "src/commands/deck_tables.cpp": (1, "덱 아님 — 카드 표 JSON(덱은 읽기만 한다)"),
     "src/commands/stackdiagram.cpp": (1, "덱 아님 — 층 모식도 SVG(덱은 읽기만 한다)"),

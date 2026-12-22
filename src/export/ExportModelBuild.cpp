@@ -12,6 +12,7 @@
 #include "parser/GridCardWalk.h"
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
+#include "util/MidNodeOrder.h"        // midorder::tet10Edges — 10 절점 사면체의 차례를 좌표로
 
 #include <algorithm>
 #include <cmath>
@@ -142,7 +143,7 @@ struct Builder {
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
-    void mark(int block, Cls c, const std::string& why) { m.marks.push_back({block, c, why}); }
+    void mark(int block, Cls c, const std::string& why, bool mesh = false) { m.marks.push_back({block, c, why, mesh}); }
 
     // 블록의 데이터 줄(주석 뺌 · 빈 줄은 카드 · 끝 빈 줄 뺌)
     std::vector<size_t> dataOf(const Block& b) const {
@@ -402,7 +403,7 @@ bool Builder::readMesh(std::string& why) {
             if (it->second.tc || it->second.rc) ++fixed;
         }
         if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
-        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)");
+        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)", true);
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;
@@ -419,8 +420,8 @@ bool Builder::readMesh(std::string& why) {
         }
     }
 
-    std::map<std::tuple<int, Cls, std::string>, size_t> trouble;   // (블록, 분류, 까닭) → 요소 수
-    auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped) { ++trouble[{bi, c, w}]; };
+    std::map<std::tuple<int, Cls, std::string, bool>, size_t> trouble;   // (블록, 분류, 까닭, 메시를 다시 적는 대상만) → 요소 수
+    auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped, bool mesh = false) { ++trouble[{bi, c, w, mesh}]; };
     m.elems.reserve(all.elements.size());
     m.conn.reserve(all.elements.size() * 8);
     // 그 족의 메시에 있는 요소인가(번호가 같아도 다른 족이면 아니다)
@@ -487,6 +488,19 @@ bool Builder::readMesh(std::string& why) {
         if (e.shape == Shape::Other) { lost(bi, "접지 못한 꼴(절점이 겹친 요소)"); return; }
         e.n = static_cast<uint8_t>(shapeNodes(e.shape));
         for (int k = 0; k < e.n; ++k) if (!m.node(out[k])) { lost(bi, "정의되지 않은 절점을 쓰는 요소"); return; }
+        if (e.shape == Shape::Tet10) {                       // N8 ~ N10 이 매뉴얼 차례가 아니면 좌표대로 — 그대로 내면 세 중간절점이 엉뚱한 변에 붙는다
+            std::vector<Vector3D> p;
+            for (int k = 0; k < 10; ++k) { const Node& nd = *m.node(out[k]); p.emplace_back(nd.x, nd.y, nd.z); }
+            std::array<size_t, 6> at{};
+            const auto is = midorder::tet10Edges(p, at);
+            if (is == midorder::Tet10At::Other) {
+                int turned[6];
+                for (size_t k = 0; k < 6; ++k) turned[at[k]] = out[4 + k];
+                std::copy(turned, turned + 6, out + 4);
+                lost(bi, "중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 변의 가운데)가 아니라 좌표대로 바로잡은 10 절점 사면체(덱도 고쳐야 한다 — LS-DYNA 는 덱에 적힌 차례로 읽는다)", Cls::Approx, true);
+            } else if (is == midorder::Tet10At::Unclear && at != std::array<size_t, 6>{{0, 1, 2, 3, 4, 5}})
+                lost(bi, "중간절점이 어느 변의 것인지 좌표로 가르지 못해 매뉴얼 차례로 읽은 10 절점 사면체", Cls::Approx);
+        }
         const auto& edges = midEdges(e.shape);
         for (size_t k = 0; k < edges.size(); ++k) {          // 중간절점이 제 변의 가운데에서 변 길이의 절반보다 먼 요소 — 덱의 연결이 그 꼴이 아닐 수 있다
             const Node &p = *m.node(out[edges[k].first]), &q = *m.node(out[edges[k].second]), &r = *m.node(out[static_cast<size_t>(shapeCorners(e.shape)) + k]);
@@ -528,19 +542,19 @@ bool Builder::readMesh(std::string& why) {
         for (const auto& [eid, e] : meshOf(fam).elements) if (!e.indexAssigned && inFamily(fam, eid)) left.push_back(eid);
         for (int eid : left) add(fam, eid, bi, nullptr);
     }
-    for (const auto& [k, cnt] : trouble) mark(std::get<0>(k), std::get<1>(k), std::get<2>(k) + " " + std::to_string(cnt) + " 개");
-    for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // 연결은 옮겼지만 싣지 못한 옵션 카드
+    for (const auto& [k, cnt] : trouble) mark(std::get<0>(k), std::get<1>(k), std::get<2>(k) + " " + std::to_string(cnt) + " 개", std::get<3>(k));
+    for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // 연결은 옮겼지만 싣지 못한 옵션 카드(카드를 그대로 남기는 대상은 제 규칙이 말한다)
         const Block& b = m.deck.blocks[bi];
         if (b.begin == b.end || b.keyword.rfind("*ELEMENT_", 0) != 0 || !gridReaderReadsKeyword(L()[b.begin])) continue;
         const std::string& k = b.keyword;
         const int i = static_cast<int>(bi);
-        if (cards::has(k, "_ORTHO")) mark(i, Cls::Approx, "요소마다의 재질축(ORTHO)을 옮기지 않았다");
-        if (cards::has(k, "_BETA")) mark(i, Cls::Approx, "요소마다의 재질각(BETA)을 옮기지 않았다");
-        if (cards::has(k, "_MCID")) mark(i, Cls::Approx, "요소마다의 재질 좌표계(MCID)를 옮기지 않았다");
-        if (cards::has(k, "_OFFSET")) mark(i, Cls::Approx, "요소마다의 기준면 어긋남(OFFSET)을 옮기지 않았다");
-        if (cards::has(k, "_DOF")) mark(i, Cls::Approx, "스칼라 절점(DOF)을 옮기지 않았다");
-        if (cards::has(k, "_COMPOSITE")) mark(i, Cls::Approx, "층(재질 · 각)을 옮기지 않았다 — 두께는 층의 합이다");
-        if (parseElementKeyword(L()[b.begin]).conversion) mark(i, Cls::Approx, "LS-DYNA 가 읽은 뒤 2차 요소로 바꾸는 카드다 — 덱에 적힌 1차 요소로 냈다");
+        if (cards::has(k, "_ORTHO")) mark(i, Cls::Approx, "요소마다의 재질축(ORTHO)을 옮기지 않았다", true);
+        if (cards::has(k, "_BETA")) mark(i, Cls::Approx, "요소마다의 재질각(BETA)을 옮기지 않았다", true);
+        if (cards::has(k, "_MCID")) mark(i, Cls::Approx, "요소마다의 재질 좌표계(MCID)를 옮기지 않았다", true);
+        if (cards::has(k, "_OFFSET")) mark(i, Cls::Approx, "요소마다의 기준면 어긋남(OFFSET)을 옮기지 않았다", true);
+        if (cards::has(k, "_DOF")) mark(i, Cls::Approx, "스칼라 절점(DOF)을 옮기지 않았다", true);
+        if (cards::has(k, "_COMPOSITE")) mark(i, Cls::Approx, "층(재질 · 각)을 옮기지 않았다 — 두께는 층의 합이다", true);
+        if (parseElementKeyword(L()[b.begin]).conversion) mark(i, Cls::Approx, "LS-DYNA 가 읽은 뒤 2차 요소로 바꾸는 카드다 — 덱에 적힌 1차 요소로 냈다", true);
     }
     for (const Elem& e : m.elems) if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
     readOther();
@@ -583,7 +597,7 @@ void Builder::readOther() {
         if (e.family == Family::Mass) m.mass.emplace(ei, realAt(f, 2));
         if (e.family == Family::Beam) {
             if (const int n3 = intAt(f, static_cast<size_t>(a.nodeSkip) + 2); n3 > 0) m.beamNode3.emplace(ei, n3);
-            if (b.keyword != "*ELEMENT_BEAM") mark(bi, Cls::Approx, "보 옵션 카드의 값을 옮기지 않았다");
+            if (b.keyword != "*ELEMENT_BEAM") mark(bi, Cls::Approx, "보 옵션 카드의 값을 옮기지 않았다", true);
         }
         if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
     });
