@@ -364,6 +364,19 @@ def section_b(binary, wd):
         check("B-8 ★.inp — %s번: G(t) 와 부피 탄성 계수" % name, a.get(i, "ELASTIC")[0][0] == {"MODULI": "INSTANTANEOUS"} and close(ela[0] / 3 / (1 - 2 * ela[1]), 2000) and
               all(close(g0 * (1 - sum(g * (1 - math.exp(-t / tau)) for g, _k, tau in vis)), f(t)) for t in (0, 1e-3, .01, .5, 10)), (ela, vis))
     check("B-9 .inp — PR 0.5 는 D1 0 으로 적고 하이브리드 요소가 있어야 한다고 말한다", hyper(8)[1] == [0] and "하이브리드" in why(rep, "*MAT_OGDEN", 1), hyper(8))
+    check("B-14 77_O — 부피 식이 K(J-1-lnJ) 에서 바뀐다고 말한다(부피가 거의 그대로면 같아 분류는 그대로)", "K(J-1-lnJ)" in why(rep, "*MAT_OGDEN") and "K(J-1-lnJ)" not in why(rep, "*MAT_HYPERELASTIC"))
+    rate = SOLID + "*MAT_SIMPLIFIED_RUBBER/FOAM\n" + c10(1, 1e-9, 2000.0) + "\n" + c10(1.0, 1.0, 1.0, 9) + "\n\n*DEFINE_TABLE\n" + c10(9) + "\n%20.6g\n%20.6g\n" % (.01, 10) + curve(11, test) + \
+        curve(12, [(x, 1.5 * y) for x, y in test])
+    _, text2, rep2 = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], rate))
+    check("B-15 ★.inp — 181 의 속도 표: 가장 느린 곡선 하나이고 그렇게 말한다", same([x for r in Inp(text2).get(1, "UNIAXIAL TEST DATA")[0][1] for x in r], [0, 0, .55, .1, 2.3, .6, 5.0, 1.5]) and
+          "가장 느린 것(0.01)" in why(rep2, "*MAT_SIMPLIFIED"), (text2[-900:], why(rep2, "*MAT_SIMPLIFIED")))
+    rc2, text2, rep2 = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], SOLID + "*MAT_VISCOELASTIC\n" + c10(1, 1e-9, 2000.0, 470.0, -200.0, 500.0) + "\n"))
+    check("B-16 006 — 음수 칸은 온도 곡선 번호라 옮기지 않고, 카드에 E 가 없어 멈춘다", rc2 == 1 and not text2 and "온도" in why(rep2, "*MAT_VISCO"), (rc2, why(rep2, "*MAT_VISCO")))
+    gen = lambda *terms: SOLID + "*MAT_GENERAL_VISCOELASTIC\n" + c10(1, 1e-9, 2000.0) + "\n\n" + "".join(c10(*t) + "\n" for t in terms)
+    rc2, text2, rep2 = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], gen((200.0,), (-50.0, 500.0))))
+    _, _, rep3 = run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], gen((200.0, 500.0))))
+    check("B-17 76 — 음수 이완 항은 옮기지 않고 멈춘다 · 남는 항이 없으면 오래된 뒤의 강성이 0 이라고 말한다", rc2 == 1 and not text2 and "음수 이완 항" in why(rep2, "*MAT_GENERAL") and
+          "남는 항" in why(rep3, "*MAT_GENERAL") and "남는 항" not in why(rep, "*MAT_GENERAL"), (why(rep2, "*MAT_GENERAL"), why(rep3, "*MAT_GENERAL")))
     rc, text, rep = run(binary, wd, "ansys", deck([p for p in parts if p[2] != 4], cards.replace(c10(4, 1e-9), c10(4, 1e-9))))
     b = Cdb(text)
 
@@ -448,6 +461,11 @@ def section_d(binary, wd):
         check("D-6 ★%s — 대신 넣을 값도 읽지 못하면(E 가 곡선 번호) 쓰지 않는다" % t, rc == 1 and not text and "BARLAT 1" in rep["error"], (rc, rep["error"]))
         rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + MAT24 + c10(1, "7.8E-9", 210000.0, .3) + "\n" + c10("", "", 99) + "\n\n\n"))
         check("D-7 %s — 아는 재질이라도 곡선이 덱에 없으면 탄성으로 대신하고 까닭을 말한다" % t, rc == 3 and "LCSS 99" in why(rep, MAT24[:-1]) and "대신 탄성" in why(rep, MAT24[:-1]), why(rep, MAT24[:-1]))
+        two = SOLID + "".join("*MAT_ELASTIC\n" + c10(1, ro, e, .3) + "\n" for ro, e in ((0, 210000.0), ("1.0E-9", 5.0)))
+        rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], two))
+        ela = [x for x in (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1]])][0]
+        check("D-8 %s — 같은 MID 를 두 번 정의하면 앞 카드를 쓰고 뒤 카드를 못 옮김으로 · 밀도가 없으면 그렇게 말한다" % t, ela == 210000.0 and card(rep, "*MAT_ELASTIC", 1)["class"] == "dropped" and
+              "두 번 정의" in why(rep, "*MAT_ELASTIC", 1) and "밀도가 없는" in why(rep, "*MAT_ELASTIC"), (ela, [c for c in rep["cards"] if c["keyword"][:4] == "*MAT"]))
 
 
 def section_e(binary, wd):
@@ -495,6 +513,12 @@ def section_e(binary, wd):
     check("E-14 ★.cdb — 층마다 한 줄", s(9)[0] == [(.1, 1, 0, 1), (.3, 2, 90, 1), (.2, 1, 45, 1)] and s(9)[1] == "TOP", s(9))
     check("E-15 ★.cdb — 두께를 모르는 셸 · 솔리드는 정의하지 않은 섹션을 가리킨다 · 보 · 응집은 *PART 가 말한다", not {b.elem[e][2] for e in (4, 6, 7, 8)} & set(b.sec) and
           all(w in why(rep, "*PART", q) for q, w in ((3, "두께"), (6, "TB,CZM"), (7, "단면"))), b.elem)
+    small = deck([("SHELL", 1, 1), ("SHELL", 2, 1)], ela + sh(1, 2, (), (.5, .5, .5, .5)) + sh(2, 2, ("", 3, "", -7), (.4, .4, .4, .4)))
+    for t in ("abaqus", "ansys"):
+        rc, text, rep = run(binary, wd, t, small)
+        pts = Inp(text).sections()[1][2][0][1] if t == "abaqus" else str(Cdb(text).sec[Cdb(text).elem[1][2]][0][3])
+        check("E-16 %s — NIP 빈 칸은 LS-DYNA 의 기본 2 점(ANSYS 는 홀수로 올려 3) · 사용자 적분 규칙(IRID)은 옮기지 않았다고 말한다" % t, pts == ("2" if t == "abaqus" else "3") and "QR/IRID -7" in why(rep, "*SECTION_SHELL", 1),
+              (pts, why(rep, "*SECTION_SHELL", 1)))
 
 
 def section_h(binary, wd):
