@@ -13,8 +13,9 @@
   C 세트 — 절점 · 범위 · 파트 · 합집합 · 세그먼트(면 이름 · SPOS · SNEG) · 요소 · 못 푸는 꼴 · 빈 제목 · 없는 멤버
   D 대장 — 블록 수 = 덱의 키워드 줄 수 · 모르는 키워드는 못 옮김 · 0 · 3 · 1 · strict 는 파일을 쓰지 않고 앞 파일을 그대로 둔다
   E 덱 꼴 — 인클루드 · I10 · LONG · CRLF · BOM · CP949 제목 · 칸을 어긋나게 쓴 덱 · *END 뒤
-  F 거절 — 못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점 줄의 &변수 · 절점 없음 · 모르는 target · 아직 짓지 않은 target · 산출이 모델
+  F 거절 — 못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점 줄의 &변수 · 절점 없음 · 모르는 target · 산출이 모델
   H 셸 두께 — 요소 카드 · 층 파트 · 빈 T2 ~ T4 · 절점의 TC/RC
+  I 10 절점 사면체 — 덱의 중간절점 차례(매뉴얼 · 옛 convert · 뒤섞은 차례)가 무엇이든 대상의 중간절점은 제 변의 가운데에 있다
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -198,6 +199,8 @@ GMSH = {15: "point1", 1: "line2", 2: "tri3", 3: "quad4", 4: "tet4", 5: "hex8", 6
 MID = {"tet10": ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)), "tri6": ((0, 1), (1, 2), (2, 0)),
        "quad8": ((0, 1), (1, 2), (2, 3), (3, 0)),
        "hex20": ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7))}
+# LS-DYNA 덱의 차례 — 10 절점 사면체만 다르다(Vol_I R16 그림 19-31 · N8 = 2-4 · N9 = 3-4 · N10 = 1-4)
+DMID = dict(MID, tet10=((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3)))
 # gmsh 설명서 10.2.2 의 변 표
 GMID = dict(MID, tet10=((0, 1), (1, 2), (2, 0), (3, 0), (3, 2), (3, 1)),
             hex20=((0, 1), (0, 3), (0, 4), (1, 2), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 7), (5, 6), (6, 7)))
@@ -395,7 +398,7 @@ def zoo(eids=None):
     n = d.add([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])
     put(5, "*ELEMENT_SOLID", [n[0], n[1], n[2], n[2]] + [n[3]] * 4, "tet4", 1 / 6, S(13))    # 면이 접힌 꼴
     t = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
-    put(6, "*ELEMENT_SOLID", d.add(t + [mid(t[a], t[b]) for a, b in MID["tet10"]]), "tet10", 1 / 6, S(16))
+    put(6, "*ELEMENT_SOLID", d.add(t + [mid(t[a], t[b]) for a, b in DMID["tet10"]]), "tet10", 1 / 6, S(16))
     put(7, "*ELEMENT_SOLID", d.add(HEX + [mid(HEX[a], HEX[b]) for a, b in MID["hex20"]]), "hex20", 1.0, S(23))
     for k, pairs in enumerate(COLLAPSE):
         P = list(HEX)
@@ -789,13 +792,60 @@ def section_g(binary, wd):
           b.elems == m.elems and b.parts == m.parts and b.sets == m.sets and
           used <= set(b.nodes) and all(max(abs(x - y) for x, y in zip(q, m.nodes[n])) < 1e-9 for n, q in b.nodes.items()),
           (len(b.elems), len(m.elems), len(b.nodes), len(m.nodes)))
+    # gmsh 는 제 소스의 차례로 Abaqus 파일을 쓴다 — 우리가 쓴 .msh 를 gmsh 가 .inp 로 바꾼 연결이 우리가 쓴 .inp 와 같은가(쓰는 쪽 둘의 차례 표가 따로다)
+    write(os.path.join(wd, "d.k"), zoo()[0].text())
+    m = run(binary, wd, "gmsh")[2]
+    a = run(binary, wd, "abaqus")[2]
+    p = subprocess.run([g, "gmsh.msh", "-save", "-format", "inp", "-o", "back.inp"], cwd=wd, capture_output=True, text=True, timeout=300)
+    got, ty = {}, ""
+    for l in "".join(x if not x.endswith(", \n") else x[:-1] for x in open(os.path.join(wd, "back.inp")).readlines()).split("\n"):
+        if l.startswith("*"):
+            ty = l.upper().replace(" ", "").split("TYPE=")[1].split(",")[0] if l.upper().startswith("*ELEMENT") else ""
+        elif ty.startswith("C3D"):
+            v = [int(x) for x in l.replace(" ", "").split(",") if x]
+            got[frozenset(v[1:])] = tuple(v[1:])
+    mine = {frozenset(c): c for sh, c in a.elems.values() if sh in ("tet10", "tet4", "hex8", "wedge6", "hex20", "pyramid5")}
+    bad = [(c, got[k]) for k, c in mine.items() if k in got and got[k] != c]
+    ten = next(frozenset(c) for sh, c in a.elems.values() if sh == "tet10")
+    check("G-3 ★gmsh 가 .msh 에서 지은 .inp 의 솔리드 연결이 우리 .inp 와 같다(10 절점 사면체 포함)", ten in got and not bad, (p.stderr[-300:], len(got), bad[:3]))
+
+
+def section_i(binary, wd):
+    print("[I 10 절점 사면체의 중간절점 차례]")
+    T = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    orders = {"매뉴얼": (0, 1, 2, 3, 4, 5), "옛 convert(1-4 · 2-4 · 3-4)": (0, 1, 2, 5, 3, 4), "뒤섞은": (4, 2, 0, 5, 1, 3)}
+    for name, perm in orders.items():
+        d = Deck()
+        n = d.add(T + [mid(T[a], T[b]) for a, b in DMID["tet10"]])
+        n = n[:4] + [n[4 + k] for k in perm]
+        d.order["*ELEMENT_SOLID"].append(solid(1, 1, n))
+        d.parts[1] = ("t", "SOLID", ((16,),))
+        write(os.path.join(wd, "d.k"), d.text())
+        right = perm == (0, 1, 2, 3, 4, 5)
+        for t in READERS:
+            rc, out, m, rep = run(binary, wd, t)
+            k = kws(rep)["*ELEMENT_SOLID"]
+            check("I-1 ★%s 차례의 덱 → %s — 중간절점이 대상의 제 변 가운데에 있다" % (name, t), m.elems[1][0] == "tet10" and mids_ok(m, 1), m.elems)
+            check("I-2 %s — %s" % (t, "매뉴얼 차례면 그대로" if right else "바로잡았고 덱도 고쳐야 한다고 말한다"),
+                  k["exact" if right else "approx"] == 1 and ("매뉴얼 차례" in "".join(k["why"])) == (not right), k)
+    # 중간절점이 두 변의 가운데 사이에 있어 어느 변의 것인지 가르지 못하는 요소 — 매뉴얼 차례로 읽고 그렇게 말한다
+    d = Deck()
+    M = [mid(T[a], T[b]) for a, b in DMID["tet10"]]
+    near = lambda p, q: tuple(0.6 * x + 0.4 * y for x, y in zip(p, q))
+    n = d.add(T + M[:3] + [near(M[4], M[3]), near(M[3], M[4]), M[5]])
+    d.order["*ELEMENT_SOLID"].append(solid(1, 1, n))
+    d.parts[1] = ("t", "SOLID", ((16,),))
+    write(os.path.join(wd, "d.k"), d.text())
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    k = kws(rep)["*ELEMENT_SOLID"]
+    check("I-3 가르지 못하는 요소는 바꾸지 않고 근사로 말한다", k["approx"] == 1 and "가르지 못해" in "".join(k["why"]) and "바로잡은" not in "".join(k["why"]), k)
 
 
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

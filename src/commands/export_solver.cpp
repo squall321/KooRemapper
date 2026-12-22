@@ -264,6 +264,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     if (!buildModel(c.model, model, why)) return refuse(why);
     if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
     writer = target->make(model);
+    if (target->keepsCards) model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [](const Mark& k) { return k.mesh; }), model.marks.end());
     led = std::make_unique<Ledger>(model.deck.blocks, target->rules, model.marks);
     why = writer->plan(*led);
     led->close();

@@ -1,6 +1,6 @@
 // Abaqus 대상 — 가운데 모델을 .inp(납작한 꼴 — *PART · *ASSEMBLY 없이)로 쓴다. 절점 · 요소 · 요소/절점 세트 · 표면 · 점 질량
 //
-// 절점 차례는 가운데 모델과 같다 — UG 28.1.4(C3D4 · C3D5 · C3D6 · C3D8 · C3D10 · C3D20), 29.6.7(S3R · S4R · S8R · STRI65), 29.6.8(SC6R · SC8R) 의 그림을
+// 절점 차례는 10 절점 사면체만 바꾸고(tet10BaseThenApex) 나머지는 가운데 모델과 같다 — UG 28.1.4(C3D4 · C3D5 · C3D6 · C3D8 · C3D10 · C3D20), 29.6.7(S3R · S4R · S8R · STRI65), 29.6.8(SC6R · SC8R) 의 그림을
 //   보고 확인했다(중간절점 — C3D10 5 = 1-2 · 6 = 2-3 · 7 = 3-1 · 8 = 1-4 · 9 = 2-4 · 10 = 3-4, C3D20 9 ~ 12 바닥 변 · 13 ~ 16 위 변 · 17 ~ 20 세로 변).
 // 섹션 · 재질은 짓지 않는다 — 빈 껍데기를 만들면 풀이가 조용히 틀린 값으로 돈다. 섹션 값은 주석과 보고에 둔다.
 // 규칙 — 정수는 9 자리 · 이름은 80 자(영문자로 시작 · 마침표 없음 · 대소문자 무관) · 7 비트 ASCII · 자료 줄은 정수 16 개 · 80 글자(KW *ELEMENT), 그 밖의 줄은 256 글자(UG 1.2.1)
@@ -245,7 +245,8 @@ void AbaqusWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         for (uint32_t i : g.elems) {
             const Elem& e = m_.elems[i];
             d.add(std::to_string(num_.elem[i]));
-            for (int k = 0; k < e.n; ++k) d.add(std::to_string(num_.nodeOf(m_, m_.nodesOf(e)[k])));
+            for (int k = 0; k < e.n; ++k)
+                d.add(std::to_string(num_.nodeOf(m_, m_.nodesOf(e)[e.shape == Shape::Tet10 ? tet10BaseThenApex()[static_cast<size_t>(k)] : k])));
             if (const auto n3 = m_.beamNode3.find(i); n3 != m_.beamNode3.end())
                 if (const int t = num_.nodeOf(m_, n3->second)) d.add(std::to_string(t));
             d.end();

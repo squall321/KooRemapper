@@ -46,14 +46,7 @@ GType gtype(Shape s) {
         case Shape::Hex20:  g.type = 17; g.dim = 3; edges = &hex; break;
         case Shape::Other:  break;
     }
-    const int c = shapeCorners(s);
-    for (int k = 0; k < c; ++k) g.perm.push_back(k);
-    if (edges)
-        for (const auto& ed : *edges) {
-            const auto& ours = midEdges(s);
-            for (size_t k = 0; k < ours.size(); ++k)
-                if (std::minmax(ours[k].first, ours[k].second) == std::minmax(ed.first, ed.second)) g.perm.push_back(c + static_cast<int>(k));
-        }
+    g.perm = nodeOrder(s, edges ? *edges : std::vector<std::pair<int, int>>{});
     return g;
 }
 

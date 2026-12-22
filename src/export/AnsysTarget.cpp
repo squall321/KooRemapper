@@ -274,6 +274,7 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
             case Shape::Pyr5:   put({0, 1, 2, 3, 4, 4, 4, 4}); break;
             case Shape::Tri3:   put({0, 1, 2, 2}); break;
             case Shape::Tri6:   put({0, 1, 2, 2, 3, 4, 2, 5}); break;
+            case Shape::Tet10:  for (int k : tet10BaseThenApex()) put({k}); break;
             case Shape::Line2:
                 put({0, 1});
                 if (const auto k = m_.beamNode3.find(r.elem); k != m_.beamNode3.end()) if (const int t = num_.nodeOf(m_, k->second)) v.push_back(t);

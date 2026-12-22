@@ -44,6 +44,7 @@ struct Mark {
     int block = -1;
     Cls cls = Cls::Approx;
     std::string why;
+    bool mesh = false;      // 메시를 가운데 모델에서 다시 적는 대상에만 맞는 말이다 — 덱의 카드를 그대로 남기는 대상(Target::keepsCards)은 제 규칙이 말한다
 };
 
 class Ledger {

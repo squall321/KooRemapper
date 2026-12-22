@@ -27,6 +27,7 @@
 #include "parser/CarryoverPlan.h"        // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/ElementCardLayout.h"
 #include "parser/NewNodeRefs.h"          // realField — 실수 하나를 칸에
+#include "util/MidNodeOrder.h"           // midorder::tet10Edges
 #include "util/StrictJson.h"
 
 #include <algorithm>
@@ -322,30 +323,20 @@ const Node* OrWriter::nodeLine(const std::string& l, int iw, std::vector<std::st
 }
 
 // 10 절점 사면체 — LS-DYNA 의 N8 · N9 · N10 은 변 2-4 · 3-4 · 1-4 의 중간절점이고(Vol_I R16 그림 19-31) starter 도 그렇게 읽는다(convertelements.cxx:131-145 의
-// 돌림 + s10coor3.F IPERM). gmsh 와 이 리포의 convert 가 쓴 덱은 1-4 · 2-4 · 3-4 라 그대로면 중간절점이 다른 변에 붙는다(rc 0). 덱이 어느 변에
-// 놓았는지는 좌표로 정한다(이름 규칙에 기대지 않는다). 바꿨으면 참, 이미 맞거나 자리를 가를 수 없으면 거짓
+// 돌림 + s10coor3.F IPERM). 다른 차례로 적힌 덱은 그대로면 중간절점이 다른 변에 붙는다(rc 0). 덱이 어느 변에 놓았는지는 좌표로 정한다(midorder::tet10Edges).
+// 바꿨으면 참, 이미 맞거나 자리를 가를 수 없으면 거짓
 bool OrWriter::tet10Order(std::vector<std::string>& tok) const {
-    const Node* n[10];
-    for (int k = 0; k < 10; ++k) {
+    std::vector<Vector3D> p;
+    for (size_t k = 0; k < 10; ++k) {
         long long id = 0;
-        if (!carryover::integralField(tok[static_cast<size_t>(k)], id) || !(n[k] = m_.node(static_cast<int>(id)))) return false;
-        for (int q = 0; q < k; ++q) if (n[q] == n[k]) return false;      // 겹친 절점 — 10 절점 사면체가 아니다
+        const Node* n = carryover::integralField(tok[k], id) ? m_.node(static_cast<int>(id)) : nullptr;
+        if (!n) return false;
+        p.emplace_back(n->x, n->y, n->z);
     }
-    std::string want[3];                                                  // 파일의 N8 N9 N10 자리 ← 변 2-4 · 3-4 · 1-4
-    for (int k = 7; k < 10; ++k) {
-        int best = -1;
-        double d0 = 0;
-        for (int c = 0; c < 3; ++c) {
-            const double dx = (n[c]->x + n[3]->x) / 2 - n[k]->x, dy = (n[c]->y + n[3]->y) / 2 - n[k]->y, dz = (n[c]->z + n[3]->z) / 2 - n[k]->z;
-            const double d = dx * dx + dy * dy + dz * dz;
-            if (best < 0 || d < d0) { best = c; d0 = d; }
-        }
-        std::string& slot = want[(best + 2) % 3];
-        if (!slot.empty()) return false;
-        slot = tok[static_cast<size_t>(k)];
-    }
-    if (want[0] == tok[7] && want[1] == tok[8] && want[2] == tok[9]) return false;
-    for (size_t k = 0; k < 3; ++k) tok[7 + k] = want[k];
+    std::array<size_t, 6> at{};
+    if (midorder::tet10Edges(p, at) != midorder::Tet10At::Other) return false;
+    const std::vector<std::string> old(tok.begin() + 4, tok.begin() + 10);
+    for (size_t k = 0; k < 6; ++k) tok[4 + at[k]] = old[k];
     return true;
 }
 
@@ -414,8 +405,8 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         }
         if (tets) {
             turned -= tets;
-            led.mark(static_cast<int>(b), Cls::Approx, "10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 이 LS-DYNA 의 차례(변 2-4 · 3-4 · 1-4 — Vol_I 그림 19-31)가 아니라 좌표대로 바로잡았다 — 덱도 고쳐야 한다. LS-DYNA 도 같은 차례로 읽는다");
-            rewrites_.push_back(kw + " 10 절점 사면체 " + std::to_string(tets) + " 개의 N8 ~ N10 차례를 바꿈");
+            led.mark(static_cast<int>(b), Cls::Approx, "10 절점 사면체 " + std::to_string(tets) + " 개의 중간절점이 LS-DYNA 의 차례(N8 ~ N10 = 변 2-4 · 3-4 · 1-4 — Vol_I 그림 19-31)가 아니라 좌표대로 바로잡았다 — 덱도 고쳐야 한다. LS-DYNA 도 같은 차례로 읽는다");
+            rewrites_.push_back(kw + " 10 절점 사면체 " + std::to_string(tets) + " 개의 중간절점 차례를 바꿈");
         }
         if (turned) {
             led.mark(static_cast<int>(b), Cls::Exact, "겹친 절점이 셋째 · 넷째가 아닌 삼각 셸 " + std::to_string(turned) + " 개를 돌려 적었다");
@@ -1227,7 +1218,7 @@ std::string OrWriter::detailJson() const {
 const Target& openradiossTarget() {
     static const Target t{"openradioss", "OpenRadioss", ".k", "OpenRadioss starter 0809b7b (2025-11-07)",
                           RuleTable{kRules, sizeof(kRules) / sizeof(kRules[0])},
-                          [](const Model& m) -> std::unique_ptr<Writer> { return std::make_unique<OrWriter>(m); }};
+                          [](const Model& m) -> std::unique_ptr<Writer> { return std::make_unique<OrWriter>(m); }, true};
     return t;
 }
 

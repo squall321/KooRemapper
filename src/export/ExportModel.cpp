@@ -1,6 +1,8 @@
 // 솔버 내보내기 가운데 모델의 꼴 표(코너 · 중간절점 변 · 면)와 찾기 — 덱을 읽어 채우는 쪽은 ExportModelBuild.cpp
 #include "export/ExportModel.h"
 
+#include "core/Element.h"   // topo::midEdgesOf — 덱의 중간절점 차례 정본
+
 #include <algorithm>
 #include <cmath>
 
@@ -45,16 +47,30 @@ int shapeCorners(Shape s) {
 int shapeNodes(Shape s) { return shapeCorners(s) + static_cast<int>(midEdges(s).size()); }
 
 const std::vector<std::pair<int, int>>& midEdges(Shape s) {
-    static const std::vector<std::pair<int, int>> none = {}, tri = {{0, 1}, {1, 2}, {2, 0}}, quad = {{0, 1}, {1, 2}, {2, 3}, {3, 0}},
-        tet = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}},
-        hex = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    static const std::vector<std::pair<int, int>> none = {}, tri = {{0, 1}, {1, 2}, {2, 0}};
     switch (s) {
         case Shape::Tri6:  return tri;
-        case Shape::Quad8: return quad;
-        case Shape::Tet10: return tet;
-        case Shape::Hex20: return hex;
+        case Shape::Quad8: return topo::midEdgesOf(ElementType::QUAD4);
+        case Shape::Tet10: return topo::midEdgesOf(ElementType::TET10);
+        case Shape::Hex20: return topo::midEdgesOf(ElementType::HEX20);
         default:           return none;
     }
+}
+
+std::vector<int> nodeOrder(Shape s, const std::vector<std::pair<int, int>>& targetEdges) {
+    std::vector<int> order;
+    const int c = shapeCorners(s);
+    for (int k = 0; k < c; ++k) order.push_back(k);
+    const auto& ours = midEdges(s);
+    for (const auto& ed : targetEdges)
+        for (size_t k = 0; k < ours.size(); ++k)
+            if (std::minmax(ours[k].first, ours[k].second) == std::minmax(ed.first, ed.second)) order.push_back(c + static_cast<int>(k));
+    return order;
+}
+
+const std::vector<int>& tet10BaseThenApex() {
+    static const std::vector<int> v = nodeOrder(Shape::Tet10, {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}});
+    return v;
 }
 
 const std::vector<std::vector<int>>& shapeFaces(Shape s) {

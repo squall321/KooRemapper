@@ -16,7 +16,7 @@ namespace KooRemapper {
 namespace solver_export {
 
 // 요소 꼴과 **가운데 모델의 절점 차례**(대상의 차례가 아니다 — 쓰는 쪽이 제 문서의 차례로 바꾼다). 코너 먼저, 그 뒤 중간절점이
-// `midEdges(shape)` 의 변 차례로 온다. 부피 요소는 앞 면(코너 0 · 1 · 2(· 3))을 위 면 쪽에서 볼 때 반시계다(부피 양수 — 덱이 뒤집힌 요소면 음수).
+// `midEdges(shape)` 의 변 차례(덱의 차례 — topo::midEdgesOf)로 온다. 부피 요소는 앞 면(코너 0 · 1 · 2(· 3))을 위 면 쪽에서 볼 때 반시계다(부피 양수 — 덱이 뒤집힌 요소면 음수).
 //   Hex8 0-3 바닥 · 4-7 위(4 가 0 위)  Wedge6 0-2 바닥 · 3-5 위(3 이 0 위)  Pyr5 0-3 바닥 · 4 꼭지  Tet4 0-2 바닥 · 3 꼭지
 // 축퇴 육면체(덱에서 절점을 겹쳐 쓴 쐐기 · 피라미드 · 사면체)는 이미 제 꼴로 접었다. 접지 못한 꼴은 Other — 코너 여덟 칸 그대로(겹친 채)다.
 enum class Shape : uint8_t { Point1, Line2, Tri3, Tri6, Quad4, Quad8, Tet4, Tet10, Pyr5, Wedge6, Hex8, Hex20, Other };
@@ -24,6 +24,10 @@ const char* shapeName(Shape s);
 int shapeCorners(Shape s);                                        // 코너 수
 int shapeNodes(Shape s);                                          // 전체 절점 수(Other 는 요소마다 다르다 — 0)
 const std::vector<std::pair<int, int>>& midEdges(Shape s);        // 중간절점 k(= 코너 수 + k)가 놓이는 변(코너 차례 둘)
+// 대상의 중간절점이 놓이는 변의 표(대상의 차례) → 대상의 k 째 절점이 가운데 모델의 몇 째인가. 코너는 두 쪽이 같다
+std::vector<int> nodeOrder(Shape s, const std::vector<std::pair<int, int>>& targetEdges);
+// 10 절점 사면체를 1-2 · 2-3 · 3-1 · 1-4 · 2-4 · 3-4 차례로 적는 대상(Abaqus C3D10 · ANSYS SOLID187)의 절점 차례. 덱은 8 = 2-4 · 9 = 3-4 · 10 = 1-4 다
+const std::vector<int>& tet10BaseThenApex();
 // 부피 요소의 면마다 코너 차례(바깥에서 볼 때 반시계). 셸 · 선 · 점은 빈 목록
 const std::vector<std::vector<int>>& shapeFaces(Shape s);
 
