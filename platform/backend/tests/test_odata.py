@@ -199,7 +199,7 @@ async def test_the_tables_are_built_once_and_a_changed_deck_ends_the_pages(db, m
             monkeypatch.setattr(store, "run_kooremapper", lambda args, **k: (built.append(args), real(args, **k))[1])
             first = (await c.get(f"{url}/Materials", headers=h)).json()
             note = (await c.get(f"{url}/Notes", headers=h)).json()["value"]
-            assert [n["kind"] for n in note] == ["include"] and "more.k" in note[0]["text"], note        # 못 본 인클루드를 말한다
+            assert [n["kind"] for n in note] == ["include", "material"] and "more.k" in note[0]["text"] and "99" in note[1]["text"], note
             await c.get(f"{url}/Parts", headers=h)
             assert len(built) == 1 and (await c.get(first["@odata.nextLink"], headers=h)).status_code == 200 and len(built) == 1
             # 인클루드가 올라오면 표가 바뀐다 — 다시 짓고, 앞 덱의 쪽 표는 410
@@ -207,7 +207,7 @@ async def test_the_tables_are_built_once_and_a_changed_deck_ends_the_pages(db, m
                          headers=auth(u))
             r = await c.get(f"{url}/Materials/$count", headers=h)
             assert r.text == "13" and len(built) == 2, r.text
-            assert (await c.get(f"{url}/Notes/$count", headers=h)).text == "0"
+            assert [n["kind"] for n in (await c.get(f"{url}/Notes", headers=h)).json()["value"]] == ["material"]
             r = await c.get(first["@odata.nextLink"], headers=h)
             assert r.status_code == 410 and r.json()["error"]["code"] == "Gone"
             # 덱이 아닌 파일 · 바이너리가 모르는 명령 · 바이너리 없음

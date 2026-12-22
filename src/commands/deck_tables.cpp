@@ -348,8 +348,9 @@ Table setTable(const Lines& L, const std::vector<SetDef>& sets, int deckFw) {
     return t;
 }
 
-// 표가 덱을 다 담지 못한 까닭 — 못 본 인클루드 · PID 를 정수로 읽지 못한 *PART(열쇠가 없어 줄이 되지 못한다). 비어 있으면 다 담았다
-Table noteTable(const Lines& L, const include_closure::Closure& c, int deckFw) {
+// 표가 덱을 다 담지 못한 까닭 — 못 본 인클루드 · PID 를 정수로 읽지 못한 *PART(열쇠가 없어 줄이 되지 못한다) · 파트가 쓰는데 정의를 못 찾은 재질 ·
+// 섹션(덱에 없거나, 묶음 길이를 모르는 키워드 아래 둘째로 쌓였다 — 그런 묶음은 첫 것만 가른다)
+Table noteTable(const Lines& L, const include_closure::Closure& c, const recipe::DeckHalf& half, int deckFw) {
     Table t;
     const auto note = [&](const char* kind, const std::string& text) { t.add(Row().text("kind", kind).text("text", text)); };
     for (const auto& u : c.unresolved) note("include", "*INCLUDE " + u.name + " — " + u.why + ". 그 안의 카드는 표에 없다");
@@ -362,6 +363,24 @@ Table noteTable(const Lines& L, const include_closure::Closure& c, int deckFw) {
             parts += Card{cardcut::cut(L[b.data[k]], cardWidth(L, b.kwLine, deckFw)).f}.cell(0).rfind('&', 0) == 0;
     }
     if (parts > 0) note("part", "PID 가 매개변수(&)인 *PART 카드 " + std::to_string(parts) + "개 — 파트 표에 없다");
+    std::set<long long> mids, secids;
+    for (const auto& p : half.parts) {
+        const auto why = [&](const char* k) { const auto it = p.nullWhy.find(k); return it == p.nullWhy.end() ? std::string() : it->second; };
+        if (p.hasMid && why("mat") == "no_material") mids.insert(p.mid);
+        if (p.hasSecid && why("section") == "no_section") secids.insert(p.secid);
+    }
+    const auto missing = [&](const char* kind, const char* what, const std::set<long long>& ids) {
+        if (ids.empty()) return;
+        std::string list;
+        size_t n = 0;
+        for (const long long id : ids) {
+            if (++n > 20) { list += " …(모두 " + std::to_string(ids.size()) + "개)"; break; }
+            list += (list.empty() ? "" : ", ") + std::to_string(id);
+        }
+        note(kind, std::string("파트가 쓰는 ") + what + " " + list + " 의 정의를 찾지 못했다 — 덱에 없거나, 한 키워드 아래 둘째로 쌓여 가르지 못했다");
+    };
+    missing("material", "재질", mids);
+    missing("section", "섹션", secids);
     return t;
 }
 
@@ -439,7 +458,7 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
     const std::vector<std::pair<const char*, Table>> tables = {
         {"parts", partTable(half)}, {"materials", materialTable(L, mesh, partsOfMid, deckFw)},
         {"sections", sectionTable(L, secDefs, partsOfSec, deckFw)}, {"contacts", contactTable(L, ct_parseContacts(L), deckFw)}, {"sets", setTable(L, sets, deckFw)},
-        {"notes", noteTable(L, closure, deckFw)}};
+        {"notes", noteTable(L, closure, half, deckFw)}};
 
     std::ofstream o(outPath, std::ios::binary);
     if (!o.is_open()) { console.error("Cannot write: " + outPath); return 1; }

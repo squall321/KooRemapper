@@ -125,8 +125,8 @@ SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수�
     Col("n_defs", INT, "같은 종류 · 같은 번호를 정의한 횟수"),
 ))
 
-NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 다 담았다", (
-    _ROW, Col("kind", STR, "include 못 본 인클루드 · part 번호를 못 읽은 파트"), Col("text", STR, "까닭"),
+NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 알아챈 것이 없다", (
+    _ROW, Col("kind", STR, "include 못 본 인클루드 · part 번호를 못 읽은 파트 · material · section 파트가 쓰는데 정의를 못 찾은 것"), Col("text", STR, "까닭"),
 ))
 
 _COUNTS = (Col("exact", INT, "그대로 옮긴 블록 수"), Col("approx", INT, "근사로 옮긴 블록 수"), Col("dropped", INT, "못 옮긴 블록 수"),

@@ -150,6 +150,12 @@ def main():
               pick(js["sets"], "sid", "n_members", "n_defs") == [(None, None, None), (3, None, 1), (4, 2, 1), (5, None, 1)] and
               all(r["members_reason"] for r in js["sets"] if r["n_members"] is None) and pick(js["notes"], "kind") == [("part",)], js)
 
+        rc, out, js = run(binary, d, ["*KEYWORD"] + mesh() + [
+            "*PART", "a", f10(1, 11, 31), "*PART", "b", f10(2, 12, 32), "*SECTION_SOLID", f10(11, 1),
+            "*MAT_BLATZ-KO_RUBBER", f10(31, 1.1e-9, 5.0), f10(32, 1.2e-9, 6.0), "*END"], name="s.k", output="s")        # 묶음 길이를 모르는 꼴에 쌓인 둘째
+        check("G-3 가르지 못한 재질 · 없는 섹션은 notes 가 말한다", pick(js["materials"], "mid") == [(31,)] and
+              [(n["kind"], n["text"].split(" 의 정의")[0]) for n in js["notes"]] == [("material", "파트가 쓰는 재질 32"), ("section", "파트가 쓰는 섹션 12")], js)
+
         long = ["*KEYWORD LONG=Y", "*NODE"] + ["%20d%20.4f%20.4f%20.4f" % n for n in NODES]
         long += ["*ELEMENT_SOLID", f20(1, 1), f20(1, 2, 3, 4), f20(5, 6, 7, 8), "*PART", "p", f20(1, 11, 21), "*SECTION_SHELL", f20(11, 16, 0.8, 5), f20(0.5),
                  "*MAT_ELASTIC", f20(21, 7.8e-9, 210000.0, 0.3), "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", f20(7) + "pair of faces that is long", f20(1, 5, 3, 2), f20(0.2), f20(0, 0),
