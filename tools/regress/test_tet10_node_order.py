@@ -479,6 +479,17 @@ def warns(binary, root):
         if two % (1, 1) not in out:
             miss.append(name)
     check("A-5 옛 차례로 적은 조금 휜 · 납작한 요소는 말한다", not miss, miss)
+    # 가릴 수 없는 요소는 말하지 않는다 — 가장 가까운 가운데가 둘째의 절반보다 멀거나(비율 0.67) 여섯이 여섯 모서리에 하나씩이 아니다
+    nn, ee = second(c, {1: (1, (1, 2, 3, 4))}, MANUAL)
+    ns = ee[1][1]
+    far = dict(nn)
+    for q in (7, 8, 9):
+        to = nn[ns[7 + (q - 6) % 3]]
+        far[ns[q]] = tuple(x + 0.6 * (y - x) for x, y in zip(nn[ns[q]], to))
+    for name, nn_, ns_ in (("A-7 N8 ~ N10 이 이웃 모서리 가운데 쪽으로 60 % 간 요소(애매)", far, ns), ("A-8 N9 가 N8 과 같은 절점인 요소", nn, ns[:8] + [ns[7], ns[9]])):
+        write(os.path.join(d, "amb.k"), deck(nn_, {1: (1, ns_)}, elform=16))
+        rc, out = run(binary, d, "info", "amb.k")
+        check(name + " — 경고 없음", "Elements" in out and WARN not in out, (rc, out[-300:]))
     write(os.path.join(d, "h.k"), deck({1: (0, 0, 0)}, {}).split("*ELEMENT")[0].replace("*NODE\n", "*NODE\n" + "".join(
         "%8d%16.6f%16.6f%16.6f\n" % (n + 2, n % 2 ^ (n // 2) % 2, (n // 2) % 2, n // 4) for n in range(8))) +
         "*ELEMENT_SOLID\n%8d%8d%s\n*PART\nh\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*MAT_ELASTIC\n%10d%10s%10s%10s\n*END\n" % (
