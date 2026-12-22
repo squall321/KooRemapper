@@ -634,7 +634,7 @@ CELLS = {
 }
 OUTPUT, SETYP = "출력을 고르는 칸", "2 차원 요소의 칸"
 CELLS_SECTION = {
-    "*SECTION_SOLID": ("SOLID", [[1, 2]], {}, {}),
+    "*SECTION_SOLID": ("SOLID", [[1, 2]], {"1.3": "AET 는 ELFORM 7 · 11 · 12 에서만 뜻이 있다(Vol_I 227920)"}, {}),
     "*SECTION_SHELL": ("SHELL", [[1, 2], [.5, .5, .5, .5]], {"1.5": OUTPUT, "1.8": SETYP}, {}),
     "*SECTION_TSHELL": ("TSHELL", [[1, 1]], {"1.5": OUTPUT}, {}),
     "*PART": ("SOLID", [[1, 1, 1]], {"1.4": "부른 상태식 카드가 덱에 없다", "1.5": "완전 적분 요소라 모래시계 카드가 뜻이 없다"}, {}),

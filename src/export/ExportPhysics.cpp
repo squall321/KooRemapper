@@ -608,7 +608,8 @@ void Reader::readShells() {
         const bool shell = s.keyword == "*SECTION_SHELL", tshell = s.keyword == "*SECTION_TSHELL";
         if (starts(s.keyword, "*SECTION_SOLID")) {
             std::string cells;
-            for (size_t i = 2; i < a.f.size(); ++i) if (a(i) != 0) cells += (cells.empty() ? "" : " · ") + std::to_string(i + 1) + " 째 칸 " + deckscan::trim(a.f[i]);
+            const bool ambient = s.elform == 7 || s.elform == 11 || s.elform == 12;      // AET(셋째 칸)는 이 셋에서만 뜻이 있다(Vol_I 227920)
+            for (size_t i = ambient ? 2 : 3; i < a.f.size(); ++i) if (a(i) != 0) cells += (cells.empty() ? "" : " · ") + std::to_string(i + 1) + " 째 칸 " + deckscan::trim(a.f[i]);
             if (!cells.empty()) ph.notes.push_back({s.block, Cls::Approx, "ELFORM 밖의 값은 옮기지 않았다(" + cells + ")"});
         }
         if (!shell && !tshell) continue;
