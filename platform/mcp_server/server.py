@@ -626,6 +626,7 @@ async def get_session(
 
 DERIVE_REBIND = ("refuse", "geometric")          # 적용 옵션 rebind(백엔드 DeriveRefs · 카탈로그 apply_carryover_plan 과 같다)
 DERIVE_SHARED_NODES = ("refuse", "follow")       # 적용 옵션 shared_nodes
+DERIVE_NEW_PART_CONTACTS = ("report", "inherit")   # 적용 옵션 new_part_contacts
 DERIVE_FILE_IDS_MAX = 1000                       # 묶음 파일 id 수 상한(DeriveRefs.bundle_file_ids)
 DeriveSessionOut = _shape("DeriveSessionOut", {
     "session_id": "파생 세션 id(같은 열쇠면 처음 지은 세션) — session_lineage · get_session 의 session_id.",
@@ -656,6 +657,9 @@ async def derive_session_from_carryover(
     rebind_tol: Annotated[float | None, Field(gt=0, description="적용 옵션 — geometric 의 두 기본 허용 거리에 같이 곱하는 배수(0 보다 큼). 비우면 1.")] = None,
     shared_nodes: Annotated[Literal[DERIVE_SHARED_NODES] | None, Field(description="적용 옵션 나눠 쓰는 절점 — refuse(바이너리 기본) · follow(움직이는 "
                                                                                "쪽으로 옮기고 이웃 요소에 품질 관문). 비우면 기본.")] = None,
+    new_part_contacts: Annotated[Literal[DERIVE_NEW_PART_CONTACTS] | None, Field(
+        description="적용 옵션 새 파트의 접촉 — report(바이너리 기본 · 덱은 그대로 두고 물려받을 수 있는 접촉 목록과 「접촉이 하나도 없다」 경고만) · "
+                    "inherit(닮은 옛 파트의 접촉을 물려준다 — 묶음 접촉은 닿을 때만). 닮은 파트는 후보입니다 — 켜기 전에 확인받으십시오. 비우면 기본.")] = None,
 ) -> DeriveSessionOut:
     """CAD 개정 이월 계획 묶음으로 앞 세션에서 새 세션(파생)을 짓고 적용 잡을 건다 — 앞 세션은 손대지 않는다.
 
@@ -673,7 +677,7 @@ async def derive_session_from_carryover(
     펼칠 수 없으면 failed). job_id · job_state 는 늘 적용 잡이다."""
     body: dict = {"bundle_session_id": bundle_session_id, "bundle_file_ids": bundle_file_ids}
     for k, v in (("linked_cad", linked_cad), ("dev_rev", dev_rev), ("name", name), ("rebind", rebind), ("rebind_tol", rebind_tol),
-                 ("shared_nodes", shared_nodes)):
+                 ("shared_nodes", shared_nodes), ("new_part_contacts", new_part_contacts)):
         if v is not None:
             body[k] = v
     return await _post(ctx, f"/sessions/{_seg(session_id)}/derive", body)
@@ -787,7 +791,8 @@ SessionLineageOut = _shape("SessionLineageOut", {
            "펼침 잡(펼침까지 끝나야 done) · 파생이 아니면 null.",
     "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
                "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
-               "shared_nodes, rebind_tol} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio}, truncated, next_cursor} — "
+               "shared_nodes, rebind_tol, new_part_contacts} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio} · 새 파트가 있으면 "
+               "contacts{inherited(물려받은 접촉 수), review(사람이 볼 접촉 · 연결 수)}, truncated, next_cursor} — "
                "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
     "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
     "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",

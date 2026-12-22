@@ -280,6 +280,8 @@ async def derive_session(
     rebind: str | None = Form(None, pattern="^(refuse|geometric)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
     rebind_tol: float | None = Form(None, gt=0, description="적용 옵션 — 그대로 넘긴다"),
     shared_nodes: str | None = Form(None, pattern="^(refuse|follow)$", description="적용 옵션 — 그대로 넘긴다(비우면 바이너리 기본 refuse)"),
+    new_part_contacts: str | None = Form(None, pattern="^(report|inherit)$",
+                                         description="적용 옵션 — 새 파트가 닮은 옛 파트의 접촉을 물려받나(비우면 바이너리 기본 report — 덱은 그대로 · 목록과 경고만)"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -293,7 +295,7 @@ async def derive_session(
     파일마다 512 MB · 묶음 합 2 GB — 넘으면 413 과 넘은 파일 목록. 앞 세션 주인, 서비스 계정은 StepForge 에 묶인 앞 세션만(검토 D2).
 
     JSON 꼴(application/json · 사용자 결정 12-19 A3) — `{bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?,
-    shared_nodes?}` — 묶음이 이미 올라간 세션 파일(부른 사람이 읽을 수 있는 것)을 가리키면 서버 안에서 복사한다(MCP derive_session_from_carryover)."""
+    shared_nodes?, new_part_contacts?}` — 묶음이 이미 올라간 세션 파일(부른 사람이 읽을 수 있는 것)을 가리키면 서버 안에서 복사한다(MCP derive_session_from_carryover)."""
     from pydantic import ValidationError
 
     from app.modules.sessions import derive as D
@@ -335,7 +337,8 @@ async def derive_session(
     try:
         got = await D.derive(db, user, session_id, D.Part(plan.filename or D.PLAN_NAME, plan.size, plan.file), parts,
                              linked_cad=cad, dev_rev=dev_rev, name=name,
-                             options={"rebind": rebind, "rebind_tol": rebind_tol, "shared_nodes": shared_nodes})
+                             options={"rebind": rebind, "rebind_tol": rebind_tol, "shared_nodes": shared_nodes,
+                                      "new_part_contacts": new_part_contacts})
     except D.DeriveError as e:
         return _derive_fail(e)
     msg = (f"파생 세션 {got['session_id']} 을 지었습니다 — 적용 잡 {got['job_id']}" if got["created"]
