@@ -519,3 +519,31 @@ TEST(CarryoverContacts_otherSetUsers) {
     ASSERT_TRUE(used({"*SOME_NEW_KEYWORD", "$ 5", "       1       5"}));              // 모르는 카드 — 8 칸 폭으로도 본다
     ASSERT_TRUE(!used({"*SOME_NEW_KEYWORD", "$         5", "       1       6"}));      // 주석은 카드가 아니다
 }
+
+// 되읽기 대조(규칙 6) — 쓴 덱의 접촉 · 파트 세트가 기대와 칸 하나라도 다르면 말한다. 주석 · 끝 빈칸 · 첫 *END 뒤 · 다른 종류의 세트는 보지 않는다
+TEST(CarryoverContacts_verifyComparesCards) {
+    using KooRemapper::newcontacts::Cards;
+    KooRemapper::newcontacts::Expect e;
+    const std::vector<std::string> deck = {"*KEYWORD", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", "$ cid", "        41AB, C to D", "        10         2         3         3   ",
+                                           "       0.2", "", "*SET_PART_LIST", "         5", "         1        10", "*SET_NODE_LIST", "         9", "         1", "*END",
+                                           "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "         0"};
+    ASSERT_TRUE(KooRemapper::newcontacts::verify(deck, e).empty());   // 물려받은 것이 없으면 보지 않는다
+    e.active = true;
+    e.contacts = {Cards{{"*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID"}, {"41", "AB, C to D"}, {"10", "2", "3", "3"}, {"0.2"}}};
+    e.partSets = {Cards{{"*SET_PART_LIST"}, {"5"}, {"1", "10"}}};
+    ASSERT_TRUE(KooRemapper::newcontacts::verify(deck, e).empty());
+    auto broken = [&](size_t line, const std::string& text) {
+        auto d = deck;
+        d[line] = text;
+        return KooRemapper::newcontacts::verify(d, e).size() == 1;
+    };
+    ASSERT_TRUE(broken(4, "        11         2         3         3"));   // PID
+    ASSERT_TRUE(broken(3, "        42AB, C to D"));                        // CID
+    ASSERT_TRUE(broken(3, "        41AB, C to E"));                        // 제목
+    ASSERT_TRUE(broken(5, "       0.3"));                                  // 마찰
+    ASSERT_TRUE(broken(9, "         1        11"));                        // 세트 멤버
+    ASSERT_TRUE(broken(1, "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID"));
+    ASSERT_TRUE(broken(1, "*DEFINE_CURVE"));                               // 접촉이 없어졌다
+    ASSERT_TRUE(!broken(2, "$ other comment"));
+    ASSERT_TRUE(!broken(12, "         2"));                                // 절점 세트는 이 대조의 몫이 아니다
+}

@@ -8500,7 +8500,7 @@ CAD 개정에 새로 생긴 파트는 덱의 어느 접촉에도 들지 않은 �
 | 전체 단일면(`*_SINGLE_SURFACE` · `*_AUTOMATIC_GENERAL` 의 SURFA 0 · SURFATYP 5 · 6)이나 양쪽 다 전체인 접촉이 N 을 품는다 | 아무것도 하지 않고 `covered_by_all: true`. B 의 다른 접촉은 `review`(`covered_by_all`)에 적는다 — 묶음 접촉도 물려주지 않는다. 묶는 전체 접촉 · 상자가 붙은 전체 접촉 · 점용접 재질 파트(Vol_I `*CONTACT` 주석 2)는 품는다고 보지 않는다 |
 | 파트(SURFATYP · SURFBTYP 3) | 카드 묶음을 통째로 베껴 B 자리에 N 을 넣는다(`copy`) — 마찰 · 두께 · 선택 카드 · MPP 줄 · 제목이 그대로 간다. ID 카드가 있으면 새 CID(닫힘 전체의 최대 위). 상대가 멀어도 베낀다(낙하 중에 부딪칠 수 있다 · 사용자 결정 12-22) |
 | 파트 세트(2) | 그 세트를 쓰는 것이 모두 N 을 받는 접촉이면 세트에 N 을 더한다(`set_add` — 목록은 새 줄, `_GENERATE` 는 `N N` 짝). 하중 · 감쇠 따위도 쓰면 세트를 새 SID 로 베껴 접촉이 가리키게 한다(`set_copy`). `_ADD` · `_COLUMN` · `_GENERAL` 따위는 `review` |
-| 묶음(`TIED` · `SPOTWELD`) | N 의 겉면이 상대 겉면에 닿을 때만 위와 같이 한다 — 최단 거리가 B 와 상대의 거리(고치기 전 덱) 이하이거나 N 의 평균 모서리 길이의 5 % 이하. 상대의 자리는 이 계획이 옮기고 바꿔 넣은 뒤로 잰다. 떨어지면 `review`(`tied_apart`) |
+| 묶음(`TIED` · `SPOTWELD`) | N 의 겉면이 상대 겉면에 닿을 때만 위와 같이 한다 — 최단 거리가 B 와 상대의 거리(고치기 전 덱) 이하이거나 N 의 평균 모서리 길이의 5 % 이하. 상대의 자리는 이 계획이 옮기고 바꿔 넣은 뒤로 잰다. 상대가 전체나 파트 세트면 B 도 상대에 든다(그 접촉이 N 과 B 를 함께 묶는다). 떨어지면 `review`(`tied_apart`) |
 | 세그먼트 · 절점 · 셸 세트, 점용접 · CNRB · 볼트 보 · 강체 묶음 · 접착층 | 짓지 않고 `review` 로 목록을 낸다(연결 낱말은 `modeling_recipe` 와 같다) |
 
 - 그 세트를 다른 카드가 쓰나 — 매뉴얼에서 파트 세트 칸이 없는 카드는 건너고, 칸 자리를 아는 카드(`*CONTROL_SHELL` PSNFAIL · `*CONTROL_TIMESTEP` 의 음수 IMSCL …)는 그
@@ -8508,7 +8508,7 @@ CAD 개정에 새로 생긴 파트는 덱의 어느 접촉에도 들지 않은 �
 - 주 덱만 고친다(§52.5) — 인클루드 안의 접촉은 베낀 것을 주 덱에 넣는다. 더할 세트가 인클루드에 있으면 `include_set`, 새 세트를 가리켜야 할 접촉이 인클루드에 있으면
   `include_contact` 로 `review` 에 적는다.
 - 새 파트 둘이 서로 닿는데 둘을 함께 받는 접촉이 없으면 `new_parts_touch`, 상대가 이 계획에서 지워지면 `other_deleted`, 닮은 옛 파트가 없거나 덱에서 지워졌으면
-  `no_basis` 다. 읽지 못한 접촉(매개변수 `&` · 20 칸 꼴 · `*CONTACT_INTERIOR` 처럼 카드가 다른 꼴)은 `contact_unread` 로 말한다.
+  `no_basis` 다. 옛 파트가 「뺀 파트 세트」(SURFATYP 6)에 있어 전체 접촉에서 빠져 있으면 `part_set_exempt` 로 말한다(새 파트는 든다). 읽지 못한 접촉(매개변수 `&` · 20 칸 꼴 · `*CONTACT_INTERIOR` 처럼 카드가 다른 꼴)은 `contact_unread` 로 말한다.
 - 쓴 덱을 되읽어 주 덱의 접촉과 파트 세트가 원본에서 PID · CID · SID 만 다른지 카드마다 견준다. 다르면 덱을 쓰지 않는다(`verify`).
 - 보고 — `added[].contacts{like_pid · distance(닮음 거리 — 싣기만 한다) · covered_by_all · inherited[] · inheritable[] · review[{what · id · line · file · why}]}`. `inherited` · `inheritable`
   줄은 `from`(원본 CID · ID 카드가 없으면 null) · `to`(새 CID) · `type` · `other` · `other_type` · `how` · `set` · `new_set` · `line` · `file` 이다. 거절된 계획은 `inherited` 가 비고 목록이

@@ -470,8 +470,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
         return e;
     };
 
-    // 한쪽의 겉면 — B 와 N 은 뺀다. 못 풀면 false
-    auto sideTrees = [&](const Side& s, const NewPart& p, bool after, std::vector<const FaceTree*>& trees, std::vector<std::unique_ptr<FaceTree>>& own) {
+    // 상대 쪽의 겉면 — 재는 파트 자신(self)은 뺀다. 못 풀거나 남는 겉면이 없으면 false
+    auto sideTrees = [&](const Side& s, long long self, bool after, std::vector<const FaceTree*>& trees, std::vector<std::unique_ptr<FaceTree>>& own) {
         std::set<int> pids;
         if (s.kind == Kind::Part) pids.insert(s.id);
         else if (s.kind == Kind::All) pids = allPids;
@@ -505,8 +505,7 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
             trees.push_back(own.back().get());
             return !own.back()->empty();
         }
-        pids.erase(static_cast<int>(p.like));
-        pids.erase(static_cast<int>(p.pid));
+        pids.erase(static_cast<int>(self));
         trees = surfaces.of(pids, after);
         return std::any_of(trees.begin(), trees.end(), [](const FaceTree* t) { return !t->empty(); });
     };
@@ -578,6 +577,9 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
                     row.review.push_back(reviewOf(c, what, open ? std::string("세트 ") + std::to_string(sd.id) + " 를 풀지 못해 옛 파트가 드는지 모른다"
                                                                 : std::string("옛 파트의 ") + (sd.kind == Kind::Segment ? "면" : sd.kind == Kind::Node ? "절점" : "요소") +
                                                                       " 목록이라 옮길 수 없다"));
+                } else if (sd.kind == Kind::Exempt && ct_setHas(sets, sd.id, "PART", B) == 1) {
+                    row.review.push_back(reviewOf(c, "part_set_exempt", "옛 파트는 이 접촉에서 빠져 있다(뺀 파트 세트 " + std::to_string(sd.id) +
+                                                                            ") — 새 파트는 그 세트에 없어 든다 · 뺄지 사람이 정한다"));
                 } else if ((sd.kind == Kind::All || sd.kind == Kind::Exempt) && sd.box != 0) {
                     row.review.push_back(reviewOf(c, "contact_box", "모든 파트를 상자 " + std::to_string(sd.box) + " 안에서만 받는 접촉이라 새 파트가 드는지 재지 않았다"));
                 } else if (sd.kind == Kind::Unknown) {
@@ -598,15 +600,15 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
                 for (int s = 0; s < 2; ++s) {
                     if (!asPart[s] && !asSet[s]) continue;
                     const Side& opp = c.single ? c.side[s] : c.side[1 - s];
-                    if (opp.kind == Kind::Part && opp.id == B) continue;   // 옛 파트가 자신과 묶인다 — 베끼면 새 파트가 자신과 묶인다
+                    if (asPart[s] && opp.kind == Kind::Part && opp.id == B) continue;   // 옛 파트가 자신과 묶인다 — 베끼면 새 파트가 자신과 묶인다
                     std::vector<std::unique_ptr<FaceTree>> own;
                     std::vector<const FaceTree*> before, after;
                     std::string why;
                     double dn = kInf;
-                    if (p.faces.empty() || !sideTrees(opp, p, true, after, own)) {
+                    if (p.faces.empty() || !sideTrees(opp, p.pid, true, after, own)) {
                         why = "겉면을 재지 못해 새 파트가 상대에 닿는지 모른다";
                     } else {
-                        const double db = sideTrees(opp, p, false, before, own) ? reach(likeFaces, before) : kInf;
+                        const double db = sideTrees(opp, p.like, false, before, own) ? reach(likeFaces, before) : kInf;
                         dn = reach(p.faces, after);
                         const double limitD = std::max(std::isfinite(db) ? db : 0.0, 0.05 * p.meanEdge) + eps;
                         if (dn > limitD)

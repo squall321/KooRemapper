@@ -2987,7 +2987,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             p.mid = j.h->mid;
             p.hasLike = a.hasLike;
             p.like = a.likePid;
-            p.likeGone = a.hasLike && (a.likeRemoved || !parts.plain.count(a.likePid) || in.deleted.count(a.likePid));
+            p.likeGone = a.hasLike && (a.likeRemoved || in.deleted.count(a.likePid) ||
+                                       (!parts.plain.count(a.likePid) && !variants.count(static_cast<int>(a.likePid))));   // *PART_INERTIA 같은 변형도 그 파트다
             p.hasDistance = a.hasDistance;
             p.distance = a.distance;
             newcontacts::fragmentSurface(j.scan, p.faces, p.meanEdge);
