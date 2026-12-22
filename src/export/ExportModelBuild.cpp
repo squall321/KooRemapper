@@ -397,7 +397,7 @@ bool Builder::readMesh(std::string& why) {
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;
         const int fw = keywordFieldWidth(L()[b.begin], deckFw);
-        size_t bad = 0, fixed = 0;
+        size_t bad = 0;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (!deckscan::isDataLine(L()[i])) continue;
             int nid = 0;
@@ -406,10 +406,9 @@ bool Builder::readMesh(std::string& why) {
             const auto it = all.nodes.find(nid);
             if (it == all.nodes.end()) { ++bad; continue; }
             ++b.items;
-            if (it->second.tc || it->second.rc) ++fixed;
+            if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
         if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
-        if (fixed) mark(static_cast<int>(bi), Cls::Approx, "TC · RC 칸의 절점 구속 " + std::to_string(fixed) + " 개를 옮기지 않았다(구속은 단계 4)", true);
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;

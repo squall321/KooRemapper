@@ -4,6 +4,7 @@
 //   보고 확인했다(중간절점 — C3D10 5 = 1-2 · 6 = 2-3 · 7 = 3-1 · 8 = 1-4 · 9 = 2-4 · 10 = 3-4, C3D20 9 ~ 12 바닥 변 · 13 ~ 16 위 변 · 17 ~ 20 세로 변).
 // 재질 줄은 AbaqusMaterial.cpp 가 짓는다. 재질이 없는 파트(흐르는 파트 · 카드가 덱에 없는 재질)에는 섹션을 걸지 않는다 — 빈 껍데기를 만들면 풀이가 조용히 틀린 값으로 돈다.
 // 규칙 — 정수는 9 자리 · 이름은 80 자(영문자로 시작 · 마침표 없음 · 대소문자 무관) · 7 비트 ASCII · 자료 줄은 정수 16 개 · 80 글자(KW *ELEMENT), 그 밖의 줄은 256 글자(UG 1.2.1)
+#include "export/ExportLoads.h"
 #include "export/ExportPhysics.h"
 #include "export/ExportTarget.h"
 
@@ -88,11 +89,9 @@ private:
     struct Group { std::string type, elset; std::vector<uint32_t> elems; double mass = 0; };
     struct Surface { std::string name; std::vector<std::pair<int, std::string>> faces; };
     struct Slice { char kind; std::vector<uint32_t> elems; std::set<std::string> types; };   // 한 파트에서 섹션 하나를 거는 요소들
-    struct RigidBody { int node; std::array<double, 3> at; std::string elset; bool centre; std::array<bool, 6> fixed; };
     void physics(Ledger& led);
     void section(const Part& p, const Slice& s, double t, const std::string& elset, Ledger& led);
     std::string controls(const Part& p, const Slice& s, Ledger& led);
-    void rigidBody(const Part& p, const Law& law);
     std::string materialName(int mid) const { return safeName("M", mid, m_.materials.at(mid).title, kMaxName); }
     const Model& m_;
     Physics ph_;
@@ -100,7 +99,8 @@ private:
     std::vector<std::string> materials_, sections_;      // 쓸 줄
     std::map<std::string, std::string> controls_;        // *SECTION CONTROLS 이름 → HOURGLASS 값
     std::vector<std::pair<std::string, std::vector<int>>> slices_;   // 섹션마다의 요소 세트(파트가 둘 이상의 섹션으로 갈릴 때)
-    std::vector<RigidBody> rigid_;
+    LoadPlan load_;                                      // 구속 · 하중 · 강체 · 묶음 · 접촉 · 스텝
+    std::unique_ptr<LoadWriter> loads_;
     size_t sectionCount_ = 0;
     Numbering num_;
     std::vector<Group> groups_;                          // 요소 블록(파트 · 종류마다)
@@ -204,12 +204,6 @@ std::string AbaqusWriter::plan(Ledger& led) {
             if (!ids.empty()) elsets_.push_back({setName(s, kMaxName), std::move(ids)});
         }
     }
-    // 면 번호 — UG 28.1.4 「Element faces」 표(코너 묶음으로 찾는다)
-    static const std::map<int, std::vector<std::set<int>>> faceTable = {
-        {4, {{0, 1, 2}, {0, 3, 1}, {1, 3, 2}, {2, 3, 0}}},
-        {5, {{0, 1, 2, 3}, {0, 4, 1}, {1, 4, 2}, {2, 4, 3}, {3, 4, 0}}},
-        {6, {{0, 1, 2}, {3, 5, 4}, {0, 3, 4, 1}, {1, 4, 5, 2}, {2, 5, 3, 0}}},
-        {8, {{0, 1, 2, 3}, {4, 7, 6, 5}, {0, 4, 5, 1}, {1, 5, 6, 2}, {2, 6, 7, 3}, {3, 7, 4, 0}}}};
     const auto hits = segmentFaces(m_, segSets);
     for (size_t k = 0; k < segSets.size(); ++k) {
         const Set& s = m_.sets[segSets[k]];
@@ -219,22 +213,19 @@ std::string AbaqusWriter::plan(Ledger& led) {
         std::set<std::pair<int, std::string>> seen;
         for (const FaceHit& h : hits[k]) {
             if (h.elem < 0) { ++missing; continue; }
-            const Elem& e = m_.elems[static_cast<size_t>(h.elem)];
             shared += h.shared;
-            std::string label = h.face == 0 ? "SPOS" : "SNEG";
-            if (e.family != Family::Shell) {
-                const auto& corners = shapeFaces(e.shape)[static_cast<size_t>(h.face)];
-                const std::set<int> want(corners.begin(), corners.end());
-                const auto& t = faceTable.at(shapeCorners(e.shape));
-                label = "S" + std::to_string(std::find(t.begin(), t.end(), want) - t.begin() + 1);
-            }
+            const std::string label = abaqusFace(m_.elems[static_cast<size_t>(h.elem)], h.face);
             if (seen.insert({num_.elem[static_cast<size_t>(h.elem)], label}).second) sf.faces.push_back({num_.elem[static_cast<size_t>(h.elem)], label});
         }
         ledgerSet(led, s, missing, s.segments.size(), "옮긴 요소의 면이 아닌 세그먼트");
         if (shared) for (int b : s.blocks) led.mark(b, Cls::Approx, "솔리드와 셸이 겹친 면 " + std::to_string(shared) + " 개는 솔리드의 면으로 냈다");
         if (!sf.faces.empty()) surfaces_.push_back(std::move(sf));
     }
-    return mats_.plan.refuse;
+    if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
+    WriterContext c{m_, load_, num_, nsets_, {}, [&](int pid) { return safeName("P", pid, m_.parts.at(pid).title, kMaxName); }};
+    for (const Group& g : groups_) if (std::find(c.elsets.begin(), c.elsets.end(), g.elset) == c.elsets.end()) c.elsets.push_back(g.elset);
+    loads_ = abaqusLoads(c);
+    return std::string();
 }
 
 // 재질 · 섹션 · 강체 — 묶음(groups_)을 지은 뒤
@@ -265,7 +256,8 @@ void AbaqusWriter::physics(Ledger& led) {
         materials_.insert(materials_.end(), lines.begin(), lines.end());
         if (k->kind == Law::Kind::Rigid) notes.push_back({k->block, Cls::Approx, "강체는 *RIGID BODY 와 새 기준 절점으로 냈다 — E · PR 은 강체의 변형에 쓰이지 않고 접촉 강성도 정하지 않는다"});
     }
-    ledgerMaterials(led, m_, ph_, mats_, notes);
+    load_ = planLoads(m_, ph_, mats_, {false, !modelOnly(abaqusTarget(), m_)}, led);
+    ledgerMaterials(led, m_, ph_, mats_, notes, load_.curves);
 
     std::map<int, std::map<std::pair<char, double>, Slice>> slices;   // 파트 → (갈래, 셸 두께) → 요소
     for (const Group& g : groups_) {
@@ -323,7 +315,6 @@ void AbaqusWriter::physics(Ledger& led) {
             section(p, s, key.second, name, led);
             withSection.insert(p.secid);
         }
-        if (missing.empty()) if (const Law* k = mats_.of(p.composite ? p.plies.front().mid : p.mid); k && k->kind == Law::Kind::Rigid) rigidBody(p, *k);
     }
     for (const auto& [sid, s] : m_.sections) {
         if (!used.count(sid)) led.mark(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
@@ -428,18 +419,6 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     sections_.push_back(real(c.shrf * shear) + ", " + real(c.shrf * shear) + ", 0.");
 }
 
-// 강체 파트 하나 — 새 기준 절점에 묶고 CMO 의 구속을 그 절점에 건다
-void AbaqusWriter::rigidBody(const Part& p, const Law& law) {
-    RigidBody r{*std::max_element(num_.node.begin(), num_.node.end()) + 1 + static_cast<int>(rigid_.size()), {{0, 0, 0}}, safeName("P", p.id, p.title, kMaxName), !law.atPoint, law.fixed};
-    if (law.atPoint) r.at = law.point;
-    else {                                                  // POSITION=CENTER OF MASS 라 Abaqus 가 옮긴다 — 여기서는 절점의 평균
-        std::set<int> ids;
-        for (const Elem& e : m_.elems) if (e.pid == p.id && e.family != Family::Mass) ids.insert(m_.nodesOf(e), m_.nodesOf(e) + e.n);
-        for (const int id : ids) { const Node& n = *m_.node(id); r.at[0] += n.x / static_cast<double>(ids.size()); r.at[1] += n.y / static_cast<double>(ids.size()); r.at[2] += n.z / static_cast<double>(ids.size()); }
-    }
-    rigid_.push_back(r);
-}
-
 void AbaqusWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
     auto writeSets = [&](const char* what, const std::vector<std::pair<std::string, std::vector<int>>>& sets) {
         for (const auto& [name, ids] : sets) {
@@ -470,19 +449,12 @@ void AbaqusWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         }
         if (g.type == "MASS") o << "*MASS, ELSET=" << g.elset << '\n' << real(g.mass) << ",\n";
     }
-    if (!rigid_.empty()) o << "*NODE, NSET=RIGID_REF\n";
-    for (const RigidBody& r : rigid_) o << r.node << ", " << real(r.at[0]) << ", " << real(r.at[1]) << ", " << real(r.at[2]) << '\n';
     if (!bare_.empty()) o << "** --- parts written without a section or material ---\n";
     for (const auto& n : bare_) o << "** " << n << '\n';
     writeSets("*ELSET, ELSET=", slices_);
     for (const auto& [name, form] : controls_) o << "*SECTION CONTROLS, NAME=" << name << ", HOURGLASS=" << form << "\n1.,\n";
     for (const auto& l : materials_) o << l << '\n';
     for (const auto& l : sections_) o << l << '\n';
-    for (const RigidBody& r : rigid_) {
-        o << "*RIGID BODY, ELSET=" << r.elset << ", REF NODE=" << r.node << (r.centre ? ", POSITION=CENTER OF MASS\n" : ", POSITION=INPUT\n");
-        if (std::any_of(r.fixed.begin(), r.fixed.end(), [](bool f) { return f; })) o << "*BOUNDARY\n";
-        for (size_t k = 0; k < 6; ++k) if (r.fixed[k]) o << r.node << ", " << k + 1 << ", " << k + 1 << '\n';
-    }
     for (const auto& [name, parts] : partSets_) {
         o << "*ELSET, ELSET=" << name << '\n';
         DataLine d(o, false, 16, 250);
@@ -495,13 +467,15 @@ void AbaqusWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         o << "*SURFACE, NAME=" << s.name << ", TYPE=ELEMENT\n";
         for (const auto& [e, f] : s.faces) o << e << ", " << f << '\n';
     }
+    loads_->model(o);
+    loads_->step(o);
 }
 
 std::string AbaqusWriter::detailJson() const {
     std::string s = "{\"element_types\": {";
     bool first = true;
     for (const auto& [t, n] : types_) { s += (first ? "\"" : ", \"") + t + "\": " + std::to_string(n); first = false; }
-    return s + "}, \"sections\": " + std::to_string(sectionCount_) + ", \"rigid_bodies\": " + std::to_string(rigid_.size()) + ", \"implicit\": " + (ph_.implicit ? "true" : "false") +
+    return s + "}, \"sections\": " + std::to_string(sectionCount_) + ", \"rigid_bodies\": " + std::to_string(load_.rigids.size()) + ", \"loads\": " + loadsJson(load_) + ", \"implicit\": " + (ph_.implicit ? "true" : "false") +
            ", \"materials\": " + materialsJson(m_, mats_) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
 }
 

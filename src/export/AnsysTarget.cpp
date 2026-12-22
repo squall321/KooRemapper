@@ -6,6 +6,7 @@
 //   SOLID285 I J K L · INTER205 바닥 I J K L · 위 M N O P,
 //   SOLID186 Q R S T 바닥 변 · U V W X 위 변 · Y Z A B 세로 변, SOLID187 M = I-J · N = J-K · O = K-I · P = I-L · Q = J-L · R = K-L, SHELL181 삼각 I J K K,
 //   SHELL281 M N O P 변 차례 · 삼각 I J K K M N K P(P = K-I).
+#include "export/ExportLoads.h"
 #include "export/ExportPhysics.h"
 #include "export/ExportTarget.h"
 
@@ -84,6 +85,8 @@ private:
     std::map<int, Shell> shells_;                 // 섹션 번호 → 층
     std::vector<std::pair<int, double>> masses_;  // 실상수 번호 → 질량
     std::vector<Component> comps_;
+    LoadPlan load_;                               // 구속 · 하중 · 강체 · 묶음 · 접촉 · 해석 설정
+    std::unique_ptr<LoadWriter> loads_;
 };
 
 // 셸 · 두께 셸 섹션 하나(CR SECTYPE · SECDATA · SECOFFSET · SECCONTROL)
@@ -281,8 +284,13 @@ std::string AnsysWriter::plan(Ledger& led) {
         (void)mat;
         if (const Law* k = mats_.of(mid)) { const auto lines = ansysMaterial(*k, matNo_.at(mid), notes); materials_.insert(materials_.end(), lines.begin(), lines.end()); }
     }
-    ledgerMaterials(led, m_, ph_, mats_, notes);
-    return mats_.plan.refuse;
+    load_ = planLoads(m_, ph_, mats_, {true, !modelOnly(ansysTarget(), m_)}, led);
+    ledgerMaterials(led, m_, ph_, mats_, notes, load_.curves);
+    if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
+    WriterContext c{m_, load_, num_, {}, {}, {}, static_cast<int>(types_.size()) + 1, static_cast<int>(masses_.size()) + 2, std::max(noMat_, numbers.empty() ? 0 : *numbers.rbegin()) + 1};
+    for (const Component& k : comps_) if (k.nodes) c.nsets.push_back({k.name, k.ids});
+    loads_ = ansysLoads(c);
+    return std::string();
 }
 
 void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
@@ -365,24 +373,10 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         o << '\n';
     }
     o << "       -1\n";
-    for (const Component& c : comps_) {
-        std::vector<int> items;                  // 이어진 구간은 「처음 · -마지막」 으로 적는다
-        for (size_t i = 0; i < c.ids.size();) {
-            size_t j = i;
-            while (j + 1 < c.ids.size() && c.ids[j + 1] == c.ids[j] + 1) ++j;
-            items.push_back(c.ids[i]);
-            if (j == i + 1) items.push_back(c.ids[j]);
-            else if (j > i) items.push_back(-c.ids[j]);
-            i = j + 1;
-        }
-        std::snprintf(b, sizeof(b), "%zu", items.size());
-        o << "CMBLOCK," << c.name << ',' << (c.nodes ? "NODE" : "ELEM") << ',' << b << "\n(8i10)\n";
-        for (size_t i = 0; i < items.size(); ++i) {
-            std::snprintf(b, sizeof(b), "%10d", items[i]);
-            o << b << (i % 8 == 7 || i + 1 == items.size() ? "\n" : "");
-        }
-    }
+    for (const Component& c : comps_) ansysComponent(o, c.name, c.nodes, c.ids);
+    loads_->model(o);
     o << "/GOPR\nFINISH\n";
+    loads_->step(o);
 }
 
 std::string AnsysWriter::detailJson() const {
@@ -394,7 +388,7 @@ std::string AnsysWriter::detailJson() const {
         s += "}}";
         first = false;
     }
-    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"undefined_material\": " + std::to_string(noMat_) + ", \"materials\": " + materialsJson(m_, mats_) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
+    return s + "], \"shell_sections\": " + std::to_string(shells_.size()) + ", \"undefined_material\": " + std::to_string(noMat_) + ", \"loads\": " + loadsJson(load_) + ", \"materials\": " + materialsJson(m_, mats_) + ", \"renumbered\": " + renumberJson(m_, num_) + "}";
 }
 
 std::unique_ptr<Writer> make(const Model& m) { return std::make_unique<AnsysWriter>(m); }

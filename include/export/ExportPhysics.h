@@ -20,6 +20,16 @@ using Points = std::vector<std::pair<double, double>>;
 
 struct Note { int block = -1; Cls cls = Cls::Approx; std::string why; };   // 대장에 적을 말 하나
 
+// *DEFINE_CURVE 하나 — 배율과 어긋남을 먹인 점(가로축 오름차순)
+struct Curve {
+    int id = 0, block = -1;
+    Points p;
+    std::string bad;                                               // 쓸 수 없는 까닭
+    std::vector<Note> notes;                                       // 쓰면 대장에 적을 말
+    bool relaxes = false;                                          // SIDR 2 — 동적 이완에도 쓴다
+    double starts = 0;                                             // 양수면 그 시각의 0.999 배까지 0 이다(OFFA — Vol_I 130884)
+};
+
 // 재질 하나의 거동. ro · e · nu 는 작은 변형률의 탄성이다(점탄성은 순간 탄성 · 고무는 이완 항을 뺀 몫)
 struct Law {
     enum class Kind : uint8_t { Elastic, Rigid, Plastic, Rubber, Visco, Crack };
@@ -66,6 +76,7 @@ struct ShellCard {
 struct Hourglass { int block = -1, ihq = 0; double qm = 0, q1 = 0, q2 = 0; };
 
 struct Physics {
+    std::map<int, Curve> curves;          // LCID → 곡선(두 번 정의하면 앞의 것)
     std::map<int, Law> laws;              // MID → 거동
     std::map<int, std::string> unread;    // MID → 이 판이 아는 재질인데 이 카드는 옮길 수 없는 까닭
     std::map<int, ShellCard> shells;      // SECID → *SECTION_SHELL · *SECTION_TSHELL
@@ -87,8 +98,8 @@ struct Materials {
     const Law* of(int mid) const;                 // 쓴 거동(대신 넣은 탄성도) — 없으면 nullptr
 };
 Materials chooseMaterials(const Model& m, const Physics& ph, const std::function<std::string(const Law&)>& cannot);
-// 재질 · 곡선 · 상태식 · 파트 카드의 판정을 적는다. targetNotes 는 쓰는 쪽이 재질마다 낸 말이다
-void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Materials& k, const std::vector<Note>& targetNotes);
+// 재질 · 곡선 · 상태식 · 파트 카드의 판정을 적는다. targetNotes 는 쓰는 쪽이 재질마다 낸 말이고 otherCurves 는 재질 밖의 카드(하중 · 구속)가 옮겨 쓴 곡선 블록이다
+void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Materials& k, const std::vector<Note>& targetNotes, const std::set<int>& otherCurves);
 std::string materialsJson(const Model& m, const Materials& k);   // [{"mid": 1, "card": "*MAT_ELASTIC", "as": "elastic"} …]
 
 // 셸 하나의 두께 하나 — 절점마다 다르면 평균(even 이 거짓). 두께를 모르면 0

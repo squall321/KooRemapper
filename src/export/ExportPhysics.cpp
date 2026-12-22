@@ -1,10 +1,8 @@
 // 솔버 내보내기 — 덱의 곡선 · 표 · 재질 · 셸 단면 · 모래시계 카드 읽기와 재질 카드의 판정. 칸과 식은 LS-DYNA R16 설명서의 것이다(줄 번호는 Vol_I · Vol_II)
 #include "export/ExportPhysics.h"
 
+#include "export/ExportCards.h"          // Row
 #include "export/ExportTarget.h"         // real
-#include "parser/CardCut.h"
-#include "parser/CarryoverPlan.h"        // integralField · realField
-#include "parser/ElementCardLayout.h"
 #include "parser/MaterialIds.h"          // 한 키워드 아래 쌓인 재질 묶음 셈의 정본
 #include "util/StrictJson.h"
 
@@ -16,30 +14,9 @@ namespace solver_export {
 
 namespace {
 
-std::string bareTitle(std::string kw) {
-    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
-    return kw;
-}
 bool starts(const std::string& s, const char* head) { return s.rfind(head, 0) == 0; }
 std::string str(int v) { return std::to_string(v); }
 
-// 카드 한 장 — 빈 칸은 0(LS-DYNA 의 기본)이고, 수가 아닌 칸은 처음 하나를 bad 에 남긴다
-struct Row {
-    std::vector<std::string> f;
-    std::string* bad = nullptr;
-    double operator()(size_t i) const {
-        const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string();
-        double v = 0;
-        if (!t.empty() && !carryover::realField(t, v)) {
-            if (bad && bad->empty()) *bad = "수가 아닌 칸이 있다(" + t + (t[0] == '&' ? " — 이 판은 변수를 풀지 않는다)" : ")");
-            return 0;
-        }
-        return v;
-    }
-    int id(size_t i) const { return static_cast<int>(std::lround((*this)(i))); }
-};
-
-struct Curve { int id = 0; Points p; std::string bad; std::vector<Note> notes; };
 struct Table { int block = -1; std::string bad; std::vector<std::pair<double, int>> rows; };   // (값, 곡선 블록)
 
 struct Reader {
@@ -50,7 +27,7 @@ struct Reader {
     std::map<int, int> curveAt;              // LCID → 블록
     std::map<int, Table> tables;             // TBID → 표
 
-    int width(size_t b) const { return keywordFieldWidth(m.deck.lines[blocks[b].kwLine], m.deck.fieldWidth) >= 20 ? 20 : 10; }
+    int width(size_t b) const { return cardWidth(m, blocks[b].kwLine); }
     Row row(const std::vector<size_t>& lines, size_t k, int w, std::string* bad) const {
         return {k < lines.size() ? cardcut::cut(m.deck.lines[lines[k]], w).f : std::vector<std::string>(), bad};
     }
@@ -124,6 +101,7 @@ void Reader::readCurves() {
         }
         Curve k;
         k.id = id;
+        k.block = block;
         const double sfa = c(2) == 0 ? 1 : c(2), sfo = c(3) == 0 ? 1 : c(3), offa = c(4), offo = c(5);
         const int sidr = c.id(1), dattyp = c.id(6), lcint = c.id(7);
         for (size_t i = at + 1; i < d.size(); ++i) {
@@ -134,6 +112,8 @@ void Reader::readCurves() {
         if (bad.empty() && k.p.empty()) bad = "점이 없다";
         if (bad.empty() && (dattyp == 1 || dattyp == 6 || dattyp == -2 || dattyp == -100)) bad = "DATTYP " + str(dattyp) + " 은 응력 곡선이 아니다";
         if (bad.empty() && sidr == 1) bad = "동적 이완에서만 쓰는 곡선이다(SIDR 1)";
+        k.relaxes = sidr == 2;
+        if (dattyp == 0) k.starts = sfa * offa;
         size_t nudged = 0;
         const double span = k.p.empty() ? 0 : k.p.back().first - k.p.front().first;
         for (size_t i = 1; i < k.p.size() && bad.empty(); ++i) {
@@ -667,6 +647,7 @@ Physics readPhysics(const Model& m) {
     r.readLaws();
     r.readShells();
     r.readControls();
+    for (const auto& [id, block] : r.curveAt) ph.curves.emplace(id, std::move(r.curves.at(block)));
     return ph;
 }
 
@@ -717,7 +698,7 @@ Materials chooseMaterials(const Model& m, const Physics& ph, const std::function
     return k;
 }
 
-void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Materials& k, const std::vector<Note>& targetNotes) {
+void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Materials& k, const std::vector<Note>& targetNotes, const std::set<int>& otherCurves) {
     auto say = [&](const Note& n) { led.mark(n.block, n.cls, n.why); };
     for (const Note& n : ph.notes) say(n);
     for (const Note& n : targetNotes) say(n);
@@ -749,8 +730,8 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
         const int i = static_cast<int>(b);
         if (matids::isStructuralKeyword(bareTitle(bl.keyword)) && !bl.empty && !read.count(i)) led.mark(i, Cls::Dropped, "이 재질 카드는 읽지 않았다");
         if (!starts(bl.keyword, "*DEFINE_CURVE") && !starts(bl.keyword, "*DEFINE_TABLE")) continue;
-        if (used.count(i)) led.wrote(i);
-        else if (!bl.empty) led.mark(i, Cls::Dropped, "이 판이 옮긴 재질이 쓰지 않는 곡선이다 — 곡선을 부르는 다른 카드(하중 · 구속 …)는 아직 옮기지 않는다");
+        if (used.count(i) || otherCurves.count(i)) led.wrote(i);
+        else if (!bl.empty) led.mark(i, Cls::Dropped, "옮긴 카드가 쓰지 않는 곡선이다 — 적지 않았다");
     }
     // 상태식 — 그것으로 압력을 구하는 재질에서만 뜻이 있다(Vol_I 216187). 017 은 C1 하나뿐이고 E · PR 의 부피 탄성과 같으면 탄성에 이미 들었다
     std::map<int, int> eosAt;
