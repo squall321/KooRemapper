@@ -49,20 +49,38 @@ static std::vector<int> ale_parsePidList(const std::string& val) {
 // 모델 덱의 10 칸 카드 폭 — LONG(20 칸) 덱이면 20(runAle 이 주 덱에서 한 번 정한다 · 인클루드도 이 폭이다 · 2026-11-22)
 static int ale_cw = 10;
 
+// 고칠 카드 한 줄 — 줄 번호와 그 블록의 칸 폭(키워드 끝 `+` 는 20 · `-` `%` 는 10)
+struct AleCard { int line = -1; int w = 10; };
+
+// 모든 *PART(· _TITLE) 카드 — 한 블록에 「제목 + 카드」 가 되풀이된다. 예전엔 블록의 첫 파트만 보고 덱 폭 하나로 읽어, 쌓인 둘째 파트가 같이 쓰는
+// 섹션을 ALE 로 바꾸고(rc 0) LONG 덱의 `*PART-` 카드에 엉뚱한 칸을 썼다(2026-12-22)
+static std::vector<AleCard> ale_partCards(const std::vector<std::string>& lines) {
+    std::vector<AleCard> out;
+    for (int i = 0; i < (int)lines.size(); ++i) {
+        if (!kw_isKeyword(lines[i])) continue;
+        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]));
+        if (kw != "*PART" && kw != "*PART_TITLE") continue;
+        const int w = kw_cardWidth(lines[i], ale_cw);
+        bool title = true;
+        for (int j = i + 1; j < (int)lines.size() && !kw_isKeyword(lines[j]); ++j) {
+            if (!lines[j].empty() && lines[j][0] == '$') continue;
+            if (title) { title = false; continue; }
+            const auto toks = kw_tok10(lines[j], w);
+            int pid = 0;
+            try { pid = toks.empty() ? 0 : std::stoi(toks[0]); } catch (...) {}
+            if (pid <= 0) continue;   // 카드 뒤 떠돌이 줄은 카드가 아니다
+            out.push_back({j, w});
+            title = true;
+        }
+    }
+    return out;
+}
+
 static std::map<int, AlePartInfo> ale_buildPartMap(
     const std::vector<std::string>& lines) {
     std::map<int, AlePartInfo> pm;
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string up = kw_upper(kw_trim(lines[i]));
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(3차 7판 — 들여 쓴 `*` 줄은 데이터)
-        if (up.rfind("*PART", 0) != 0) continue;
-        if (up.rfind("*PART_", 0) == 0 && up.find("*PART_TITLE") != 0) continue;
-        int j = i + 1;
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (j < (int)lines.size()) ++j; // skip title line
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (j >= (int)lines.size()) continue;
-        auto toks = kw_tok10(lines[j], ale_cw);
+    for (const AleCard& c : ale_partCards(lines)) {
+        auto toks = kw_tok10(lines[c.line], c.w);
         if (toks.size() < 3) continue;
         AlePartInfo info{};
         try {
@@ -95,7 +113,7 @@ static void ale_findMaxIds(const std::vector<std::string>& lines,
             while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
         }
         if (j >= (int)lines.size()) continue;
-        auto toks = kw_tok10(lines[j], ale_cw);
+        auto toks = kw_tok10(lines[j], kw_cardWidth(lines[i], ale_cw));
         if (toks.empty()) continue;
         try {
             int id = std::stoi(toks[0]);
@@ -118,84 +136,50 @@ static bool ale_isSharedSection(const std::map<int, AlePartInfo>& partMap,
     return false;
 }
 
+// SECID 의 *SECTION_SOLID Card 1 — 쌓인 묶음도(조립기의 섹션 묶음 가르기). 없으면 line -1
+static AleCard ale_solidSection(const std::vector<std::string>& lines, int secid) {
+    const auto defs = KooRemapper::ModelAssembler::sectionDefinitionLines(lines);
+    const auto it = defs.find(secid);
+    if (it == defs.end()) return {};
+    for (size_t at : it->second) {
+        int k = (int)at;
+        while (k >= 0 && !kw_isKeyword(lines[k])) --k;
+        if (k >= 0 && kw_upper(kw_trim(lines[k])).rfind("*SECTION_SOLID", 0) == 0) return {(int)at, kw_cardWidth(lines[k], ale_cw)};
+    }
+    return {};
+}
+
+// Card 1 의 ELFORM — 빈 칸은 기본값 1
+static int ale_elformOf(const std::string& card, int w) {
+    const auto toks = kw_tok10(card, w);
+    try { return toks.size() > 1 && !toks[1].empty() ? std::stoi(toks[1]) : 1; } catch (...) { return 1; }
+}
+
 static int ale_modifySectionElform(std::vector<std::string>& lines,
     int secid, int newElform) {
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string up = kw_upper(kw_trim(lines[i]));
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(3차 7판 — 들여 쓴 `*` 줄은 데이터)
-        if (up.rfind("*SECTION_SOLID", 0) != 0) continue;
-        bool hasTitle = (up.find("_TITLE") != std::string::npos);
-        int j = i + 1;
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (hasTitle && j < (int)lines.size()) {
-            ++j;
-            while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        }
-        if (j >= (int)lines.size()) continue;
-        auto toks = kw_tok10(lines[j], ale_cw);
-        if (toks.size() < 2) continue;
-        try {
-            int sid = std::stoi(toks[0]);
-            if (sid != secid) continue;
-            int oldElform = std::stoi(toks[1]);
-            lines[j] = kw_setField(lines[j], ale_cw, ale_cw, std::to_string(newElform));
-            return oldElform;
-        } catch (...) {}
-    }
-    return -1;
+    const AleCard c = ale_solidSection(lines, secid);
+    if (c.line < 0) return -1;
+    const int oldElform = ale_elformOf(lines[c.line], c.w);
+    lines[c.line] = kw_setField(lines[c.line], c.w, c.w, std::to_string(newElform));
+    return oldElform;
 }
 
 static std::string ale_duplicateSection(const std::vector<std::string>& lines,
     int oldSecid, int newSecid, int newElform) {
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string up = kw_upper(kw_trim(lines[i]));
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(3차 7판 — 들여 쓴 `*` 줄은 데이터)
-        if (up.rfind("*SECTION_SOLID", 0) != 0) continue;
-        bool hasTitle = (up.find("_TITLE") != std::string::npos);
-        int j = i + 1;
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (hasTitle && j < (int)lines.size()) {
-            ++j;
-            while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        }
-        if (j >= (int)lines.size()) continue;
-        auto toks = kw_tok10(lines[j], ale_cw);
-        if (toks.size() < 2) continue;
-        try {
-            int sid = std::stoi(toks[0]);
-            if (sid != oldSecid) continue;
-            std::string result = "*SECTION_SOLID\n";
-            result += "$    SECID    ELFORM       AET\n";
-            std::string dataLine = lines[j];
-            dataLine = kw_setField(dataLine, 0, ale_cw, std::to_string(newSecid));   // 덱에서 베낀 줄 — 그 덱의 칸 폭
-            dataLine = kw_setField(dataLine, ale_cw, ale_cw, std::to_string(newElform));
-            result += dataLine + "\n";
-            return result;
-        } catch (...) {}
-    }
-    return "";
+    const AleCard c = ale_solidSection(lines, oldSecid);
+    if (c.line < 0) return "";
+    std::string dataLine = kw_setField(lines[c.line], 0, c.w, std::to_string(newSecid));   // 덱에서 베낀 줄 — 그 블록의 칸 폭
+    dataLine = kw_setField(dataLine, c.w, c.w, std::to_string(newElform));
+    const std::string suffix = c.w == ale_cw ? "" : c.w == 20 ? "+" : "-";                 // 덱 폭과 다른 블록에서 베꼈으면 그 폭을 말한다
+    return "*SECTION_SOLID" + suffix + "\n$    SECID    ELFORM       AET\n" + dataLine + "\n";
 }
 
 static bool ale_updatePartField(std::vector<std::string>& lines,
     int pid, int fieldPos, int newValue) {
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string up = kw_upper(kw_trim(lines[i]));
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(3차 7판 — 들여 쓴 `*` 줄은 데이터)
-        if (up.rfind("*PART", 0) != 0) continue;
-        if (up.rfind("*PART_", 0) == 0 && up.find("*PART_TITLE") != 0) continue;
-        int j = i + 1;
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (j < (int)lines.size()) ++j; // skip title line
-        while (j < (int)lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-        if (j >= (int)lines.size()) continue;
-        auto toks = kw_tok10(lines[j], ale_cw);
-        if (toks.empty()) continue;
-        try {
-            int p = std::stoi(toks[0]);
-            if (p != pid) continue;
-            lines[j] = kw_setField(lines[j], fieldPos / 10 * ale_cw, ale_cw, std::to_string(newValue));   // fieldPos 는 표준 자리
-            return true;
-        } catch (...) {}
+    for (const AleCard& c : ale_partCards(lines)) {
+        if (std::stoi(kw_tok10(lines[c.line], c.w)[0]) != pid) continue;   // 첫 칸이 양수인 줄만 온다
+        lines[c.line] = kw_setField(lines[c.line], fieldPos / 10 * c.w, c.w, std::to_string(newValue));   // fieldPos 는 표준 자리
+        return true;
     }
     return false;
 }

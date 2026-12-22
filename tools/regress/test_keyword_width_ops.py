@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# hfdamp selective 가 키워드마다의 칸 폭(LONG · `+` · `-` · 콤마)과 쌓인 *PART · 빈 제목을 제대로 읽는지 재는 회귀 시험
+# hfdamp selective · ale 이 키워드마다의 칸 폭(LONG · `+` · `-` · 콤마)과 쌓인 *PART · 빈 제목을 제대로 읽는지 재는 회귀 시험
 """키워드마다의 칸 폭 (2026-12-22 · 적대적 검토 C).
 
 무엇이 문제였나. 모두 rc 0 이었다.
@@ -7,9 +7,12 @@
   hfdamp selective — 재질 Card 1 을 늘 10 칸으로 잘라 LONG · `+` · 콤마 재질의 밀도 · 탄성계수를 못 읽었고(재질 폭), `*NODE+` 는 모르는 키워드로,
     LONG 덱의 `*PART-` 는 이름째 못 알아봤다. 고른 파트가 0 이 되면 **전체 파트**에 감쇠를 걸었다. `*SET_PART_LIST_TITLE` 의 제목이 비면 SID 줄을
     제목으로 버려 그 번호를 다시 냈다.
+  ale — *PART · *SECTION 을 덱 폭 하나로 읽어 LONG 덱의 `*PART-` 카드에 엉뚱한 칸을 썼다. 한 *PART 블록에 쌓인 둘째 파트를 못 봐, 그 파트가 같이
+    쓰는 섹션의 ELFORM 을 ALE 로 바꿨다(고체 파트가 ALE 요소가 된다).
 
 무엇을 보나. 칸 꼴 여섯(표준 · LONG 덱 · `+` · 콤마 · LONG 덱의 `-` · 꼬리글) × op. 꼴이 달라도 표준 덱과 같은 답이어야 한다.
   A. hfdamp selective — 고른 파트 목록 · 새 SID
+  B. ale — 고친 *PART 칸 · 섹션 사본 · 남의 섹션은 그대로(쌓인 *PART 블록도)
 
 usage: test_keyword_width_ops.py <KooRemapper 바이너리>
 """
@@ -153,6 +156,24 @@ def part_a(d):
                   rc == 0 and sets == [[5, 1, 2], [6, 1, 2]] and damp == [6], (rc, sets, damp, log[-300:]))
 
 
+# ── B ────────────────────────────────────────────────────────────────────────
+def part_b(d):
+    print("[B] ale — *PART 칸 · 섹션 사본 · 남의 섹션")
+    y = "model: m.k\noutput: o.k\nale_parts:\n  - pid: %d\n    material: air\n"
+    for form in FORMS:
+        for stacked in (False, True):
+            tag = NAME[form] + (" · 쌓인 *PART" if stacked else "")
+            rc, B, log = run(d, ["ale", "a.yaml"], {"m.k": deck(form, stacked), "a.yaml": y % 3})
+            P, sec, elf = parts(B), ids(B, "*SECTION_SOLID"), ids(B, "*SECTION_SOLID", 1)
+            hg, eos = ids(B, "*HOURGLASS"), ids(B, "*EOS_")
+            check("B %s — 파트 3 은 새 섹션(ELFORM 11) · 재질 · EOS · 모래시계를 가리킨다" % tag,
+                  rc == 0 and P.get(3, [])[:5] == [3, 3, 3, 1, 1] and dict(zip(sec, elf)).get(3) == 11 and hg == [1] and eos == [1], (rc, P, sec, elf, hg, eos, log[-300:]))
+            check("B %s — 섹션 2 를 같이 쓰는 파트 2 와 그 섹션은 그대로" % tag,
+                  P.get(2, [])[:5] == [2, 2, 1, 0, 0] and dict(zip(sec, elf)).get(2) == 1 and P.get(1, [])[:5] == [1, 1, 1, 0, 0], (P, sec, elf))
+    rc, B, log = run(d, ["ale", "a.yaml"], {"m.k": deck("std"), "a.yaml": y % 1})
+    check("B 혼자 쓰는 섹션은 제자리에서 ELFORM 11", rc == 0 and dict(zip(ids(B, "*SECTION_SOLID"), ids(B, "*SECTION_SOLID", 1))) == {1: 11, 2: 1}, (rc, log[-300:]))
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -162,6 +183,7 @@ def main():
     d = tempfile.mkdtemp(prefix="koorm_kwwidth_")
     try:
         part_a(d)
+        part_b(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\nFAIL %d" % len(FAILS) if FAILS else "\nall passed")

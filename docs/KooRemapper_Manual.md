@@ -4583,6 +4583,12 @@ elform: 11                 # ALE ELFORM (11=multi-mat, 12=single, 기본 11)
 - `*CONSTRAINED_LAGRANGE_IN_SOLID` (FSI)
 - `*INITIAL_DETONATION` (폭발물 전용)
 
+### 파트 · 섹션 읽기 (2026-12-22)
+`*PART` · `*SECTION_SOLID` 는 한 블록에 쌓인 것까지, 그 키워드의 칸 폭(`LONG=Y` · 끝의 `+` · `-` · 콤마)으로 읽고 고칩니다. 대상 파트의 섹션을 다른
+파트가 같이 쓰면 사본을 만들고(원래 섹션은 그대로), 혼자 쓰면 그 자리에서 ELFORM 을 바꿉니다. 이 전 판은 블록의 첫 파트만 보아, 쌓인 둘째 파트와
+같이 쓰는 섹션을 ALE 로 바꿨고(고체 파트가 ALE 요소가 된다) LONG 덱의 `*PART-` 카드에는 엉뚱한 칸에 썼습니다(둘 다 종료 코드 0). 쌓인 둘째 파트를
+대상으로 주면 「PID … not found」 로 멈췄습니다. 회귀 `test_keyword_width_ops.py` B.
+
 ### 단위 체계
 t/mm/s → MPa
 
