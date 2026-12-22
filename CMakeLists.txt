@@ -167,6 +167,7 @@ set(VALIDATION_SOURCES
 set(EXPORT_SOURCES
     src/export/ExportLedger.cpp
     src/export/ExportModel.cpp
+    src/export/ExportModelBuild.cpp
     src/export/Targets.cpp
     src/export/AbaqusTarget.cpp
     src/export/AnsysTarget.cpp

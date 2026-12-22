@@ -16,6 +16,7 @@
 #include "util/Utf8.h"
 #include "util/YamlComment.h"
 #include "util/YamlLogicalLines.h"
+#include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
 #include <cctype>
@@ -38,6 +39,11 @@ struct Config {
 };
 
 bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
+    {   // 탭으로 들여쓴 YAML 은 구조를 믿을 수 없다 — 파싱 전에 거른다
+        std::string tabLine;
+        if (yamlScanTabIndent(path, tabLine)) { console.error(yamlTabIndentMessage(kExportSolverOp, tabLine)); return false; }
+    }
+    YamlKeyGuard keyGuard("export_solver", {"model", "input", "target", "output", "report", "strict"});
     YamlIn f(path);
     if (!f.is_open()) { console.error(f.error().empty() ? "Cannot open: " + path : f.error()); return false; }
     yamlSkipBOM(f);
@@ -50,6 +56,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         if (cp == std::string::npos) continue;
         const std::string key = yamlTrimEdges(t.substr(0, cp));
         const std::string val = yamlDecodeQuotedScalar(yamlTrimEdges(yamlStripComment(t.substr(cp + 1))));
+        if (const auto w = keyGuard.check(key); !w.empty()) console.warning(w);
         if (key == "model" || key == "input") c.model = val;
         else if (key == "target") c.target = val;
         else if (key == "output") c.output = val;
@@ -59,7 +66,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
             bool ok = false;
             c.strict = yamlBoolValue(val, ok);
             if (!ok) { console.error("strict 는 true 또는 false 여야 한다: " + val); return false; }
-        } else console.warning("모르는 키는 무시한다: " + key);
+        }
     }
     return true;
 }
