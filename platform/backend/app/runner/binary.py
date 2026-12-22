@@ -5,6 +5,7 @@ binary with a working directory and timeout, capturing stdout/stderr.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,9 +26,11 @@ def run_kooremapper(
     *,
     cwd: Path | None = None,
     timeout: int | None = None,
+    env: dict[str, str] | None = None,
 ) -> RunResult:
     """Run `KooRemapper <args...>`. Returns captured output (never raises on
-    non-zero exit; raises FileNotFoundError only if the binary is missing)."""
+    non-zero exit; raises FileNotFoundError only if the binary is missing).
+    `env` adds to (does not replace) this process's environment."""
     binary = settings.kooremapper_bin
     if not binary.exists():
         raise FileNotFoundError(f"KooRemapper binary not found: {binary}")
@@ -39,6 +42,7 @@ def run_kooremapper(
             capture_output=True,
             text=True,
             timeout=timeout or settings.job_timeout_sec,
+            env={**os.environ, **env} if env else None,
         )
         return RunResult(proc.returncode, proc.stdout, proc.stderr)
     except subprocess.TimeoutExpired as exc:

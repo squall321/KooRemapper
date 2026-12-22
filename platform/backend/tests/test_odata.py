@@ -70,7 +70,7 @@ async def test_the_feed_a_spreadsheet_walks(db):
                 assert r.headers["content-type"].startswith("application/json;odata.metadata=minimal"), r.headers
                 doc = r.json()
                 assert doc["@odata.context"] == f"http://t{url}/$metadata" and [e["url"] for e in doc["value"]] == \
-                    ["Parts", "Materials", "Sections", "Contacts", "Sets", "Notes"]
+                    ["Parts", "Materials", "Sections", "Contacts", "ContactPairs", "Sets", "Notes", "Nodes", "Elements", "SetMembers", "MeshNotes"]
             m = await c.get(doc["@odata.context"], headers=auth(a))
             assert m.status_code == 200 and m.headers["content-type"].startswith("application/xml") and ET.fromstring(m.text) is not None
             parts = (await c.get(f"{url}/Parts", headers=auth(a))).json()

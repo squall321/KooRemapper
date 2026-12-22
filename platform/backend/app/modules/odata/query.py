@@ -22,9 +22,9 @@ _INT64 = 2 ** 63
 class ODataError(Exception):
     """규격 꼴의 오류 — HTTP 상태 · 코드 낱말 · 사람에게 보일 글."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
         super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.retry_after = status, code, message, retry_after
 
 
 def bad(message: str) -> ODataError:
@@ -116,6 +116,8 @@ def _orderby(text: str, es: EntitySet) -> list[tuple[str, bool]]:
         if "(" in m[1]:
             raise unsupported("$orderby 에는 칸 이름만 됩니다.")
         out.append((_column(m[1], es), m[2] == "desc"))
+        if es.big and out[-1][0] != es.key:
+            raise unsupported(f"{es.name} 은 큰 표라 {es.key} 차례로만 냅니다 — $filter 로 좁혀 받은 뒤 늘어놓으십시오.")
     if len(out) > MAX_ORDER:
         raise bad(f"$orderby 는 칸 {MAX_ORDER}개까지입니다.")
     return out

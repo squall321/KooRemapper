@@ -1,5 +1,5 @@
 # 덱 표(OData)의 정본 — 표마다 열쇠 · 칸 · 꼴 · 설명, 그리고 그것으로 짓는 $metadata(CSDL XML)
-"""설계 docs/02-design/features/deck-odata-1222.design.md §2. 파일의 갈래마다 표 묶음(Feed)이 하나다 — 덱(파트 · 재질 · 섹션 · 접촉 · 세트)과 솔버 내보내기
+"""설계 docs/02-design/features/deck-odata-1222.design.md §2. 파일의 갈래마다 표 묶음(Feed)이 하나다 — 덱(파트 · 재질 · 섹션 · 접촉 · 세트 · 절점 · 요소)과 솔버 내보내기
 보고(키워드 · 카드).
 
 칸 하나를 더하려면 여기 한 줄이다 — SQLite 표(store.py) · $metadata · 질의가 받는 칸 이름(query.py)이 모두 이것을 읽는다. 칸 이름은 매뉴얼 카드 칸
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from xml.sax.saxutils import quoteattr
 
 INT, NUM, STR, BOOL = "Edm.Int64", "Edm.Double", "Edm.String", "Edm.Boolean"
@@ -29,8 +30,9 @@ class EntitySet:
     key: str               # 한 칸짜리 정수 열쇠 — SQLite 의 rowid 이기도 하다(쪽 이어가기가 이것으로 걷는다)
     desc: str
     cols: tuple[Col, ...]
+    big: bool = False      # 덱만큼 큰 표 — 처음 청할 때 따로 짓고(store.py), 차례는 열쇠 칸만 받는다(query.py)
 
-    @property
+    @cached_property
     def by_name(self) -> dict[str, Col]:
         return {c.name: c for c in self.cols}
 
@@ -114,7 +116,7 @@ CONTACTS = EntitySet("Contacts", "Contact", "contacts", "row", "접촉 카드 �
     Col("values_reason", STR, "카드 칸이 null 인 까닭 — keyword_not_read 카드 자리가 다른 형(*CONTACT_2D_ · _ENTITY …)"),
 ))
 
-SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수만 싣습니다", (
+SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 SetMembers 에 있습니다", (
     _ROW,
     Col("sid", INT, "세트 번호 — 종류마다 따로 셉니다"),
     Col("type", STR, "종류 — PART · NODE · SEGMENT · SHELL · SOLID …"),
@@ -128,6 +130,53 @@ SETS = EntitySet("Sets", "Set", "sets", "row", "세트 카드 — 멤버는 수�
 NOTES = EntitySet("Notes", "Note", "notes", "row", "이 표들이 덱을 다 담지 못한 까닭 — 비어 있으면 알아챈 것이 없습니다", (
     _ROW, Col("kind", STR, "include 못 본 인클루드 · part 번호를 못 읽은 파트 · material · section 파트가 쓰는데 정의를 못 찾은 것"), Col("text", STR, "까닭"),
 ))
+
+CONTACT_PAIRS = EntitySet("ContactPairs", "ContactPair", "contact_pairs", "row", "접촉이 잇는 파트 쌍(업로드 때 푼 것) — 접촉 하나가 여러 줄일 수 있고, 덱의 "
+                          "접촉마다 적어도 한 줄이 있습니다", (
+    _ROW,
+    Col("contact", INT, "Contacts 의 row"),
+    Col("cid", INT, "접촉 번호(_ID) — 적지 않았으면 null"),
+    Col("type", STR, "*CONTACT_ 뒤 형 이름"),
+    Col("title", STR, "접촉 제목"),
+    Col("kind", STR, "pair 두 파트의 쌍 · single 한 면 접촉에 드는 파트(a 만) · all 모든 파트의 한 면 접촉 · unresolved 파트로 풀지 못한 면 · none 쌍이 없음"),
+    Col("a", INT, "파트 번호 — 쌍은 작은 번호가 a 입니다(어느 쪽이 슬레이브인지는 Contacts 를 보십시오)"),
+    Col("a_title", STR, "a 의 제목"),
+    Col("b", INT, "파트 번호"),
+    Col("b_title", STR, "b 의 제목"),
+    Col("fs", NUM, "정지 마찰(pair)"),
+    Col("side", STR, "풀지 못한 면 — slave · master"),
+    Col("sid", INT, "그 면의 번호"),
+    Col("styp", INT, "그 번호의 꼴"),
+    Col("why", STR, "풀지 못한 까닭 · 쌍이 없는 까닭"),
+))
+
+_TYPE = "종류 — SOLID · TSHELL · SHELL · BEAM · DISCRETE"
+NODES = EntitySet("Nodes", "Node", "nodes", "nid", "절점 — 큰 표라 처음 청할 때 짓습니다(담지 못한 것은 MeshNotes)", (
+    Col("nid", INT, "절점 번호"),
+    Col("x", NUM, "x"), Col("y", NUM, "y"), Col("z", NUM, "z"),
+    Col("tc", INT, "이동 구속 — 0 이거나 비었으면 null"), Col("rc", INT, "회전 구속 — 0 이거나 비었으면 null"),
+), big=True)
+ELEMENTS = EntitySet("Elements", "Element", "elements", "row", "요소 — 카드의 칸 그대로입니다. 큰 표라 처음 청할 때 짓습니다(담지 못한 것은 MeshNotes)", (
+    Col("row", INT, "덱 차례(1부터) — 솔리드 · 두께 셸 · 셸 뒤에 보 · 이산 · 질량"),
+    Col("type", STR, _TYPE + " · MASS · SEATBELT · PLOTEL"),
+    Col("eid", INT, "요소 번호 — 종류가 다르면 같은 번호가 있을 수 있습니다"),
+    Col("pid", INT, "파트 번호"),
+    Col("shape", STR, "겹친 절점을 접은 꼴 — hex8 · wedge6 · pyramid5 · tet4 · tet10 · hex20 · quad4 · quad8 · tri3 · tri6 · line2 · point1 · other"),
+    *(Col(f"n{i}", INT, f"절점 {i}" + (" — 보는 방향 절점" if i == 3 else "")) for i in range(1, 21)),
+    *(Col(f"thic{i}", NUM, f"요소 카드의 절점 {i} 두께 — 적은 요소만") for i in (1, 2, 3, 4)),
+    Col("mass", NUM, "질량 요소의 질량"),
+), big=True)
+SET_MEMBERS = EntitySet("SetMembers", "SetMember", "set_members", "row", "세트의 멤버(ADD · GENERATE 를 푼 뒤) — 풀지 못한 세트는 Sets 의 members_reason 을 "
+                        "보십시오. 큰 표라 처음 청할 때 짓습니다", (
+    Col("row", INT, "덱의 세트 차례 · 멤버 번호 차례(1부터)"),
+    Col("type", STR, "세트의 종류 — Sets 의 type"),
+    Col("sid", INT, "세트 번호 — Sets 의 sid"),
+    Col("member", INT, "절점 · 파트 · 요소 번호 — 세그먼트면 null"),
+    *(Col(f"n{i}", INT, f"세그먼트의 절점 {i}" + (" — 삼각이면 n3 과 같습니다" if i == 4 else "")) for i in (1, 2, 3, 4)),
+), big=True)
+MESH_NOTES = EntitySet("MeshNotes", "MeshNote", "notes", "row", "Nodes · Elements · SetMembers 가 덱을 다 담지 못한 까닭 — 비어 있으면 알아챈 것이 없습니다", (
+    Col("row", INT, "차례(1부터)"), Col("kind", STR, "node · element · set"), Col("text", STR, "까닭"),
+), big=True)
 
 _COUNTS = (Col("exact", INT, "그대로 옮긴 블록 수"), Col("approx", INT, "근사로 옮긴 블록 수"), Col("dropped", INT, "못 옮긴 블록 수"),
            Col("ignored", INT, "대상에 뜻이 없는 블록 수"))
@@ -154,8 +203,12 @@ class Feed:
     def by_name(self) -> dict[str, EntitySet]:
         return {s.name: s for s in self.sets}
 
+    def big(self, big: bool) -> tuple[EntitySet, ...]:
+        """큰 표이거나(처음 청할 때 짓는다) 나머지 — SQLite 파일이 둘로 갈린다."""
+        return tuple(s for s in self.sets if s.big == big)
 
-DECK = Feed("Deck", (PARTS, MATERIALS, SECTIONS, CONTACTS, SETS, NOTES))
+
+DECK = Feed("Deck", (PARTS, MATERIALS, SECTIONS, CONTACTS, CONTACT_PAIRS, SETS, NOTES, NODES, ELEMENTS, SET_MEMBERS, MESH_NOTES))
 EXPORT = Feed("Export", (EXPORT_KEYWORDS, EXPORT_CARDS))
 DECK_SUFFIXES = (".k", ".key", ".dyn", ".dynain", ".inc")
 
@@ -177,7 +230,7 @@ def _note(text: str) -> str:
 
 
 def metadata_xml(feed: Feed) -> str:
-    """CSDL XML 4.0. 못 하는 것(펼치기 · 찾기 · 쓰기 · 묶음 요청)을 Capabilities 로 적는다 — 받는 쪽이 질의를 거기에 맞춘다. 바깥 어휘 문서의
+    """CSDL XML 4.0. 못 하는 것(펼치기 · 찾기 · 쓰기 · 묶음 요청 · 큰 표의 차례)을 Capabilities 로 적는다 — 받는 쪽이 질의를 거기에 맞춘다. 바깥 어휘 문서의
     주소(edmx:Reference)는 싣지 않는다 — 사내망에서 받는 쪽이 그 주소를 열려다 멈추지 않게."""
     ns = f"DynaForge.{feed.name}"
     out = ['<?xml version="1.0" encoding="utf-8"?>',
@@ -195,6 +248,9 @@ def metadata_xml(feed: Feed) -> str:
         for term, prop in (("ExpandRestrictions", "Expandable"), ("SearchRestrictions", "Searchable"), ("InsertRestrictions", "Insertable"),
                            ("UpdateRestrictions", "Updatable"), ("DeleteRestrictions", "Deletable")):
             out.append(f'<Annotation Term="{_CAP}.{term}"><Record><PropertyValue Property="{prop}" Bool="false"/></Record></Annotation>')
+        if s.big:
+            out.append(f'<Annotation Term="{_CAP}.SortRestrictions"><Record><PropertyValue Property="NonSortableProperties"><Collection>'
+                       + "".join(f"<PropertyPath>{c.name}</PropertyPath>" for c in s.cols if c.name != s.key) + "</Collection></PropertyValue></Record></Annotation>")
         out.append("</EntitySet>")
     out.append(f'<Annotation Term="{_CAP}.ConformanceLevel" EnumMember="{_CAP}.ConformanceLevelType/Minimal"/>')
     out.append(f'<Annotation Term="{_CAP}.BatchSupported" Bool="false"/>')

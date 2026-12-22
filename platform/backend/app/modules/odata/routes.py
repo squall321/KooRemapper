@@ -45,7 +45,7 @@ class _ODataRoute(APIRoute):
             try:
                 return await inner(request)
             except ODataError as e:
-                return _error(e.status, e.code, e.message)
+                return _error(e.status, e.code, e.message, {"Retry-After": str(e.retry_after)} if e.retry_after else None)
             except HTTPException as e:
                 return _error(e.status_code, _CODES.get(e.status_code, "Error"), str(e.detail), e.headers)
             except RequestValidationError:
@@ -106,16 +106,16 @@ def _format(request: Request, fmt: str | None) -> tuple[str, bool]:
     return best[1], best[2]
 
 
-def _json(body: dict, meta: str, big_as_text: bool, headers: dict | None = None) -> Response:
+def _json(body: dict, meta: str, big_as_text: bool, headers: dict | None = None, rows: list[str] | None = None) -> Response:
+    """`rows` 는 이미 JSON 글이 된 줄들이다 — `value` 자리에 그대로 잇는다."""
     if meta == "none":
         body.pop("@odata.context", None)
+    text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    if rows is not None:
+        text = text[:-1] + ("," if body else "") + '"value":[' + ",".join(rows) + "]}"
     kind = f"application/json;odata.metadata={meta}" + (";IEEE754Compatible=true" if big_as_text else "")
-    return Response(json.dumps(body, ensure_ascii=False, separators=(",", ":")), headers={
+    return Response(text, headers={
         "Content-Type": kind + ";charset=utf-8", "Cache-Control": "private, no-store", **_VERSION, **(headers or {})})
-
-
-def _wide(es: edm.EntitySet, row: dict) -> dict:
-    return {k: (str(v) if v is not None and es.by_name[k].type == edm.INT else v) for k, v in row.items()}
 
 
 async def _file(db: AsyncSession, user: User, session_id: str, file_id: int) -> tuple[SessionFile, edm.Feed]:
@@ -129,13 +129,13 @@ async def _file(db: AsyncSession, user: User, session_id: str, file_id: int) -> 
     return f, feed
 
 
-async def _store(db: AsyncSession, f: SessionFile, feed: edm.Feed) -> store.Store:
+async def _store(db: AsyncSession, f: SessionFile, feed: edm.Feed, big: bool) -> store.Store:
     sig = ""                   # 보고는 그 파일 하나가 전부다
     if feed is edm.DECK:       # 덱은 인클루드가 바뀌면 다시 짓는다
         files = await svc.list_files(db, f.session_id)
         sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
     await db.commit()          # 읽기는 끝났다 — 표를 짓는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 — sessions/routes._surface 와 같다)
-    return await store.get_store(feed, storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
+    return await store.get_store(feed, big, storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
                                  modelmeta=(f.meta or {}).get("modelmeta") if isinstance(f.meta, dict) else None)
 
 
@@ -168,8 +168,9 @@ def _page_size(request: Request) -> tuple[int, dict]:
 @router.get("/{resource:path}")
 async def read_table(session_id: str, file_id: int, resource: str, request: Request, user: User = Depends(table_user),
                      db: AsyncSession = Depends(get_db)):
-    """표 읽기 — 덱은 `Parts` · `Materials` · `Sections` · `Contacts` · `Sets`, 솔버 내보내기 보고는 `ExportKeywords` · `ExportCards`(+ `/$count` · `(열쇠)`). $filter · $select · $orderby · $top · $skip · $count 를
-    받고, 줄이 많으면 쪽으로 나눠 `@odata.nextLink` 를 준다."""
+    """표 읽기 — 덱은 `Parts` · `Materials` · `Sections` · `Contacts` · `ContactPairs` · `Sets` · `Nodes` · `Elements` · `SetMembers`, 솔버 내보내기 보고는 `ExportKeywords` · `ExportCards`(+ `/$count` · `(열쇠)`). $filter · $select · $orderby · $top · $skip · $count 를
+    받고, 줄이 많으면 쪽으로 나눠 `@odata.nextLink` 를 준다. 큰 표(절점 · 요소 · 세트 멤버)는 처음 청할 때 짓고, 오래 걸리면 503 과
+    `Retry-After` 로 다시 오라고 한다(짓기는 이어진다)."""
     f, feed = await _file(db, user, session_id, file_id)
     m = re.fullmatch(r"(\w+)(?:\((?:(\w+)=)?(-?\d{1,18})\))?(/\$count)?", resource, re.ASCII)
     es = feed.by_name.get(m[1]) if m else None
@@ -191,22 +192,21 @@ async def read_table(session_id: str, file_id: int, resource: str, request: Requ
         q = parse(items, es)
     meta, wide = _format(request, request.query_params.get("$format")) if not m[4] else ("none", False)
     root = service_root(request, session_id, file_id)
-    st = await _store(db, f, feed)
+    st = await _store(db, f, feed, es.big)
     if m[4]:
         return Response(str(await store.count(st, es, q)), headers={"Content-Type": "text/plain;charset=utf-8", **_VERSION})
     shape = f"({','.join(q.select)})" if q.select else ""
     if key is not None:
-        row = await store.one(st, es, int(key), q.select)
+        row = await store.one(st, es, int(key), q.select, wide)
         if row is None:
             raise ODataError(404, "NotFound", f"{es.name}({key}) 줄이 없습니다.")
-        return _json({"@odata.context": f"{root}$metadata#{es.name}{shape}/$entity", **(_wide(es, row) if wide else row)}, meta, wide)
+        return _json({"@odata.context": f"{root}$metadata#{es.name}{shape}/$entity", **row}, meta, wide)
     size, applied = _page_size(request)
-    pg = await store.page(st, es, q, size)
+    pg = await store.page(st, es, q, size, wide)
     body: dict = {"@odata.context": f"{root}$metadata#{es.name}{shape}"}
     if pg.total is not None:
         body["@odata.count"] = str(pg.total) if wide else pg.total
-    body["value"] = [_wide(es, r) for r in pg.rows] if wide else pg.rows
     if pg.next_token:
         kept = [(k, v) for k, v in items if k != "$skiptoken"] + [("$skiptoken", pg.next_token)]
         body["@odata.nextLink"] = f"{root}{es.name}?" + urlencode(kept, quote_via=quote, safe="$~,()'")
-    return _json(body, meta, wide, applied)
+    return _json(body, meta, wide, applied, pg.rows)
