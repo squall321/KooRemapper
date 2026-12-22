@@ -114,7 +114,8 @@ void readMaterials(Model& m) {
             if (k.noElastic.empty() && !(k.e > 0)) k.noElastic = "탄성 계수(E)가 0 이하다 — 음수면 곡선 번호다";
             if (k.noElastic.empty() && !(k.pr > -1 && k.pr < 0.5)) k.noElastic = "푸아송비(PR)가 -1 ~ 0.5 밖이다";
         }
-        m.materials.emplace(k.id, std::move(k));        // 같은 번호를 두 번 정의하면 앞 것
+        if (!m.materials.emplace(k.id, std::move(k)).second)        // 앞 것을 쓴다 — OpenRadioss starter 도 오류 없이 앞 것을 쓴다(재 봄)
+            m.marks.push_back({static_cast<int>(bi), Cls::Dropped, "MID " + std::to_string(id) + " 를 두 번 정의한다 — 앞 정의를 썼다", false, true});
     }
 }
 

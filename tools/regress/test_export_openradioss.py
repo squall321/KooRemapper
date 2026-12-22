@@ -406,6 +406,8 @@ def laminate(run):
 
 def substitutes(run):
     print("I 못 받는 재질 · 유리 · 흐르는 파트(사용자 결정 2026-12-22)")
+    rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + MAT + ["*MAT_ELASTIC", f10(1, "1.0E-09", "1.0E+03", 0.3)] + END)
+    check("★같은 MID 를 두 번 정의하면 뒤 카드를 못 옮김으로 말한다 — starter 는 오류 없이 앞 것을 쓴다", run.cls("*MAT_ELASTIC") == "exact" and run.cls("*MAT_ELASTIC", 1) == "dropped" and "두 번 정의" in run.why("*MAT_ELASTIC", 1), run.why("*MAT_ELASTIC", 1))
     base = ["*NODE"] + NODES + SOLID + PART + SEC + END
     crack = ["*MAT_ORIENTED_CRACK_TITLE", "glue", f10(1, "7.85E-09", "2.10E+05", 0.3, 5.0)]
     rc, o, rep = run(base + crack)
