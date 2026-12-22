@@ -8662,10 +8662,10 @@ LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만�
 
 | 꼴 | Abaqus | ANSYS | Gmsh | 절점 차례의 출처 |
 |---|---|---|---|---|
-| 육면체 8 | C3D8R(ELFORM 1 · 빈 칸 · 0 은 벌집 정식이라 「같지 않다」) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
+| 육면체 8 | C3D8R(ELFORM 1 · 빈 칸 · 0 은 벌집 정식이라 「같지 않다」) · C3D8(2 · 그 밖) · C3D8I(−1 · −2 · ±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 · INTER205(응집) | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 · INTER205 그림 · gmsh 10.2.1 |
 | 쐐기 6 | C3D6 · COH3D6(±21 · 22 — N1 N2 N3 N3 N5 N6 N7 N7, Vol_I *SECTION_SOLID 주석 8) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · 32.5.10 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
 | 피라미드 5 | C3D5(Standard 만) | SOLID185 I J K L M M M M | 7 | 위와 같다 |
-| 사면체 4 | C3D4 | SOLID185 I J K K M M M M | 4 | 위와 같다 |
+| 사면체 4 | C3D4 | SOLID285 | 4 | UG 28.1.4 · ER SOLID285 그림 · gmsh 10.2.1 |
 | 사면체 10 | C3D10 · C3D10M(ELFORM 17) | SOLID187 | 11 | UG 28.1.4 · ER SOLID187 그림 · gmsh 10.2.2 변 표 |
 | 육면체 20 | C3D20 | SOLID186 KEYOPT(2) 1 | 17 | UG 28.1.4 · ER SOLID186 그림 · gmsh 10.2.2 변 표 |
 | 셸 4 · 3 | S4R · S4(ELFORM ±16) · S3R | SHELL181(±16 은 KEYOPT(3) 2) | 3 · 2 | UG 29.6.7 · ER SHELL181 그림 |
@@ -8680,7 +8680,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   그림의 자리가 없어 gmsh 4.14.1 이 쓰는 LS-DYNA 덱과 이 리포의 convert 로 맞췄다(OpenRadioss 의 LS-DYNA 읽기는 사면체 N8 ~ N10 을 다르게 돌린다 —
   LS-DYNA 로는 재지 못했다). 15 절점 사면체 · 21 · 40 절점 쐐기 · 27 · 64 절점 육면체는 차례를 확인하지 못해 `dropped` 다.
 - 중간절점이 제 변의 가운데에서 변 길이의 절반보다 멀면 덱에 적힌 대로 내고 `approx` 로 말한다.
-- 요소 정식(ELFORM)은 요소 이름 · KEYOPT 로 옮기고 정식이 꼭 같지 않으면 그 말을 섹션 줄의 `why` 에 적는다.
+- 요소 정식(ELFORM)은 요소 이름 · KEYOPT 로 옮기고 정식이 꼭 같지 않으면 그 말을 섹션 줄의 `why` 에 적는다. ALE · 오일러(5 · 6 · 7 · 11 · 12) · 음향(8 · 14) ·
+  무요소(41 ~ 47) · 페리다이나믹스(48)는 여느 연속체 요소로 내고 섹션을 `dropped` 로 말한다.
 
 ### 54.3 번호 · 이름
 

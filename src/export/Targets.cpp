@@ -68,6 +68,19 @@ bool elementSetFamily(Set::Kind k, Family& f) {
     }
 }
 
+std::string otherFormulation(const Section& s) {
+    if (s.keyword.rfind("*SECTION_SOLID", 0) != 0) return std::string();
+    const char* what = nullptr;
+    switch (s.elform) {                                              // Vol_I *SECTION_SOLID ELFORM
+        case 5: case 6: case 7: case 11: case 12: what = "ALE · 오일러 정식"; break;
+        case 8: case 14: what = "음향 정식"; break;
+        case 41: case 42: case 43: case 45: case 47: what = "무요소 정식(EFG · SPG)"; break;
+        case 48: what = "페리다이나믹스 정식(요소끼리 절점을 나누지 않는 메시라 그대로 풀면 흩어진다)"; break;
+        default: return std::string();
+    }
+    return std::string(what) + "은 옮기지 않았다 — 요소는 여느 연속체 요소로 냈다(ELFORM " + std::to_string(s.elform) + ")";
+}
+
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat) {
     for (int b : s.blocks) {
         if (missing == total) { led.mark(b, Cls::Dropped, total ? missingWhat + " 뿐이다 — 세트를 짓지 않았다" : "멤버가 없는 세트다 — 짓지 않았다"); continue; }

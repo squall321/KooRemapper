@@ -31,6 +31,7 @@ TypeName typeOf(const Elem& e, int elform) {
             switch (elform) {
                 case 0: case 1: return {"C3D8R", elform == 1};                    // 한 점 적분 + 모래시계 제어(0 은 벌집 정식 — 한 점이지만 같지 않다)
                 case 2: return {"C3D8", true};                                    // 선택 감차(부피 항) — UG 28.1.1
+                case -1: case -2:                                                  // 납작한 육면체의 전단 잠김을 줄인 정식
                 case 18: case -18: case 62: return {"C3D8I", false};              // 비적합 · 강화 변형률
                 case 19: case -19: case 20: return {"COH3D8", elform == 19};      // 응집 요소
                 default: return {"C3D8", false};
@@ -142,7 +143,11 @@ std::string AbaqusWriter::plan(Ledger& led) {
     for (const auto& [sid, words] : formulation)
         if (const auto s = m_.sections.find(sid); s != m_.sections.end())
             for (const auto& w : words) led.mark(s->second.block, Cls::Approx, w);
-    for (const auto& [sid, s] : m_.sections) { (void)sid; led.wrote(s.block); }
+    for (const auto& [sid, s] : m_.sections) {
+        (void)sid;
+        led.wrote(s.block);
+        if (const std::string w = otherFormulation(s); !w.empty()) led.mark(s.block, Cls::Dropped, w);
+    }
 
     for (const auto& [pid, p] : m_.parts) {
         if (p.block >= 0) {

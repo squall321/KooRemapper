@@ -1,7 +1,8 @@
 // ANSYS 대상 — 가운데 모델을 MAPDL 코드 데이터베이스(.cdb)로 쓴다. NBLOCK · EBLOCK(SOLID 꼴) · CMBLOCK · 셸 섹션 · 점 질량. 이 박스에 ANSYS 가 없어 문서로만 맞췄다
 //
 // 칸 — NBLOCK (3i9,6e21.13e3) · EBLOCK (19i9) · CMBLOCK (8i10)(Programmer's Reference 3.2). 번호 칸이 9 자리라 999999999 를 넘으면 다시 매긴다.
-// 절점 차례(Element Reference 그림을 보고 확인) — SOLID185 I ~ P 는 가운데 모델과 같다 · 쐐기 I J K K M N O O · 피라미드 I J K L M M M M · 사면체 I J K K M M M M,
+// 절점 차례(Element Reference 그림을 보고 확인) — SOLID185 I ~ P 는 가운데 모델과 같다 · 쐐기 I J K K M N O O · 피라미드 I J K L M M M M,
+//   SOLID285 I J K L · INTER205 바닥 I J K L · 위 M N O P,
 //   SOLID186 Q R S T 바닥 변 · U V W X 위 변 · Y Z A B 세로 변, SOLID187 M = I-J · N = J-K · O = K-I · P = I-L · Q = J-L · R = K-L, SHELL181 삼각 I J K K,
 //   SHELL281 M N O P 변 차례 · 삼각 I J K K M N K P(P = K-I).
 #include "export/ExportTarget.h"
@@ -36,10 +37,13 @@ EType etypeOf(const Elem& e, int elform) {
             switch (elform) {
                 case 0: case 1: return {185, {{2, 1}}, elform == 1}; // 균일 감차 + 모래시계 제어(0 은 벌집 정식)
                 case 2: return {185, {{2, 0}}, true};                // B-bar 완전 적분
+                case -1: case -2:                                    // 납작한 육면체의 전단 잠김을 줄인 정식
                 case 18: case -18: case 62: return {185, {{2, 2}}, false};   // 강화 변형률
+                case 19: case -19: case 20: return {205, {}, false}; // 응집 — I J K L 바닥 · M N O P 위
                 default: return {185, {{2, 0}}, false};
             }
-        case Shape::Wedge6: case Shape::Pyr5: case Shape::Tet4: return {185, {{2, 0}}, false};   // 축퇴 꼴
+        case Shape::Wedge6: case Shape::Pyr5: return {185, {{2, 0}}, false};   // 축퇴 꼴
+        case Shape::Tet4: return {285, {}, elform == 10};            // 축퇴 SOLID185 사면체는 설명서가 권하지 않는다
         case Shape::Tet10: return {187, {}, false};
         case Shape::Hex20: return {186, {{2, 1}}, false};            // 완전 적분
         case Shape::Quad4: case Shape::Tri3:
@@ -164,6 +168,7 @@ std::string AnsysWriter::plan(Ledger& led) {
     for (const auto& [pid, p] : m_.parts) { if (partElems.count(pid)) sectionUsed.insert(p.secid); }
     for (const auto& [sid, s] : m_.sections) {
         led.wrote(s.block);
+        if (const std::string w = otherFormulation(s); !w.empty()) led.mark(s.block, Cls::Dropped, w);
         if (!sectionUsed.count(sid)) led.mark(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
     }
     for (const auto& [pid, p] : m_.parts) {
@@ -267,7 +272,6 @@ void AnsysWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
         switch (e.shape) {
             case Shape::Wedge6: put({0, 1, 2, 2, 3, 4, 5, 5}); break;
             case Shape::Pyr5:   put({0, 1, 2, 3, 4, 4, 4, 4}); break;
-            case Shape::Tet4:   put({0, 1, 2, 2, 3, 3, 3, 3}); break;
             case Shape::Tri3:   put({0, 1, 2, 2}); break;
             case Shape::Tri6:   put({0, 1, 2, 2, 3, 4, 2, 5}); break;
             case Shape::Line2:

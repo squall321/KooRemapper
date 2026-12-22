@@ -56,6 +56,9 @@ bool elementSetFamily(Set::Kind k, Family& f);
 struct FaceHit { int elem = -1; int face = -1; bool shared = false; };
 std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector<size_t>& setIndex);   // 세트마다 세그먼트 차례
 
+// 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
+std::string otherFormulation(const Section& s);
+
 // 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat = "덱에 없는 멤버");
 

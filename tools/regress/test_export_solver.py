@@ -151,15 +151,13 @@ def read_cdb(path):
                 if t in (185, 190):
                     if len(set(v)) == 8:
                         sh = "hex8"
-                    elif v[2] == v[3] and v[4] == v[5] == v[6] == v[7]:
-                        sh, v = "tet4", v[:3] + v[4:5]
                     elif v[4] == v[5] == v[6] == v[7]:
                         sh, v = "pyramid5", v[:5]
                     else:
                         assert v[2] == v[3] and v[6] == v[7], v
                         sh, v = "wedge6", v[:3] + v[4:7]
-                elif t in (186, 187):
-                    sh = "hex20" if t == 186 else "tet10"
+                elif t in (186, 187, 205, 285):
+                    sh = {186: "hex20", 187: "tet10", 205: "hex8", 285: "tet4"}[t]
                 elif t == 181:
                     sh, v = ("tri3", v[:3]) if v[2] == v[3] else ("quad4", v)
                 elif t == 281:
@@ -756,15 +754,21 @@ def section_h(binary, wd):
     check("H-4 보고 — 층 파트의 두께는 층의 합 · 재질 번호", P[2]["section"] == "*PART_COMPOSITE" and abs(P[2]["thickness"][0] - 0.4) < 1e-12 and P[2]["elform"] == 16, P[2])
 
 
-    hexes = "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 8 * k, x + 2 * k, y, z) for k in range(3) for i, (x, y, z) in enumerate(HEX, 1))
-    body = "*KEYWORD\n*NODE\n" + hexes + "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [i + 8 * k for i in range(1, 9)]) + "\n" for k in range(3))
-    for k, ef in enumerate(("", "0", "1"), 1):
+    hexes = "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 8 * k, x + 2 * k, y, z) for k in range(7) for i, (x, y, z) in enumerate(HEX, 1))
+    body = "*KEYWORD\n*NODE\n" + hexes + "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [i + 8 * k for i in range(1, 9)]) + "\n" for k in range(7))
+    for k, ef in enumerate(("", "0", "1", "-2", "19", "11", "48"), 1):
         body += "*PART\n\n" + c(k, k, 1) + "\n*SECTION_SOLID\n" + c(k, ef) + "\n"
     write(os.path.join(wd, "d.k"), body + "*END\n")
     rc, out, m, rep = run(binary, wd, "abaqus")
     w = ["".join(x["why"]) for x in rep["cards"] if x["keyword"] == "*SECTION_SOLID"]
-    check("H-5 빈 ELFORM 은 기본 정식(솔리드 1) · 적힌 0 은 벌집 정식이라 같지 않다고 말한다", set(m.etype.values()) == {"C3D8R"} and
-          [("ELFORM 1 → C3D8R" in x, "같지는 않다" in x) for x in w] == [(True, False), (False, True), (True, False)], w)
+    check("H-5 .inp — 빈 ELFORM 은 기본 정식(솔리드 1) · 0 은 벌집 정식이라 같지 않다 · -2 → C3D8I · 19 → COH3D8",
+          [m.etype[e] for e in range(1, 6)] == ["C3D8R", "C3D8R", "C3D8R", "C3D8I", "COH3D8"] and
+          [("ELFORM 1 → C3D8R" in x, "같지는 않다" in x) for x in w[:3]] == [(True, False), (False, True), (True, False)], (m.etype, w))
+    rc, out, m, rep2 = run(binary, wd, "ansys")
+    check("H-6 .cdb — 응집은 INTER205 · -2 는 강화 변형률", [m.etype[e] for e in (1, 4, 5)] == [185, 185, 205], m.etype)
+    for r in (rep, rep2):
+        cls = [x["class"] for x in r["cards"] if x["keyword"] == "*SECTION_SOLID"]
+        check("H-7 ★%s — ALE(11) · 페리다이나믹스(48) 정식은 못 옮김으로 말한다(요소는 낸다)" % r["target"], cls == ["approx"] * 5 + ["dropped"] * 2, cls)
 
 
 def section_g(binary, wd):
