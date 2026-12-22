@@ -57,6 +57,7 @@ function Summary({ data }: { data: SessionLineage }) {
         <div className="flex flex-wrap gap-x-3">
           <span>보고 {s.ok ? '통과' : '거절'} · 덱 {s.output_written ? '씀' : '안 씀'}</span>
           {s.quality && <span>새로 뒤집힌 요소 {s.quality.inverted} · 뒤집힌 셸 법선 {s.quality.flipped}</span>}
+          {s.contacts && <span>새 파트 — 물려받은 접촉 {s.contacts.inherited} · 사람이 볼 것 {s.contacts.review}</span>}
         </div>
       )}
       <Folded title="거절(낱말별)" words={s.refusals} />
@@ -101,7 +102,7 @@ function CarryList({ title, rows }: { title: string; rows: ContactCarry[] }) {
 
 function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
   return (
-    <div className="space-y-1" aria-label="새 파트의 접촉">
+    <div className="space-y-1" role="group" aria-label="새 파트의 접촉 목록">
       {rows.map((a, i) => (
         <div key={i} className="border-t border-border/50 pt-1 text-[11px]">
           <div>새 파트 {a.name}{a.pid ? ` · PID ${a.pid}` : ''} — {a.result}
