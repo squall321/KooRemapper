@@ -521,6 +521,12 @@ def section_e(binary, wd):
         pts = Inp(text).sections()[1][2][0][1] if t == "abaqus" else str(Cdb(text).sec[Cdb(text).elem[1][2]][0][3])
         check("E-16 %s — NIP 빈 칸은 LS-DYNA 의 기본 2 점(ANSYS 는 홀수로 올려 3) · 사용자 적분 규칙(IRID)은 옮기지 않았다고 말한다" % t, pts == ("2" if t == "abaqus" else "3") and "QR/IRID -7" in why(rep, "*SECTION_SHELL", 1),
               (pts, why(rep, "*SECTION_SHELL", 1)))
+    hg = SOLID.replace(c10(1, 2), c10(1, 1)) + "*HOURGLASS\n" + c10(3, 1, .1) + "\n" + ela
+    kinds = []
+    for control in ("*CONTROL_TERMINATION\n" + c10(1.0) + "\n", "*CONTROL_IMPLICIT_GENERAL\n" + c10(1, .1) + "\n"):
+        rc, text, rep = run(binary, wd, "abaqus", deck([("SOLID", 1, 1, "", 3)], hg, control))
+        kinds.append(([p["HOURGLASS"] for kw, p, _r in Inp(text).cards if kw == "SECTION CONTROLS"], "점성꼴" in why(rep, "*HOURGLASS")))
+    check("E-17 ★.inp — 점성꼴 모래시계(IHQ 1)는 Explicit 에만 있어 암시 덱에는 적지 않고 말한다", kinds == [(["VISCOUS"], False), ([], True)], kinds)
 
 
 def section_h(binary, wd):
