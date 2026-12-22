@@ -7,7 +7,7 @@
 {"*ELEMENT_BEAM*", Cls::Approx, "연결과 방향 절점만 냈다 — 단면은 옮기지 않았다", "ER BEAM188"},
 {"*ELEMENT_BEAM_PULLEY*", Cls::Dropped, "보 풀리는 요소가 아니다 — 옮기지 않는다", "Vol_I 156795"},
 {"*ELEMENT_BEAM_SOURCE*", Cls::Dropped, "보 공급원은 요소가 아니다 — 옮기지 않는다", "Vol_I 156905"},
-{"*ELEMENT_DISCRETE*", Cls::Dropped, "이산 요소는 이 판에서 아직 옮기지 않는다 — 스프링 · 댐퍼 재질은 옮기지 않는다", "계획 solver-export-1222 §4"},
+{"*ELEMENT_DISCRETE*", Cls::Dropped, "이산 요소는 옮기지 않는다 — 스프링 · 댐퍼 재질의 대응을 짓지 않았다", "계획 solver-export-1222 §4"},
 {"*ELEMENT_SEATBELT*", Cls::Dropped, "안전띠 요소는 옮기지 않는다", "확인 안 함 — 대응 요소를 찾지 않았다"},
 {"*ELEMENT_PLOTEL*", Cls::Ignored, "그림용 요소다 — 풀이에 들지 않는다", "Vol_I *ELEMENT_PLOTEL"},
 {"*ELEMENT_MASS", Cls::Exact, "", "ER MASS21 KEYOPT(3) = 2"},
