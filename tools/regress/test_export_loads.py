@@ -865,6 +865,12 @@ def section_h(binary, wd):
         sec = MATS + "*SECTION_SOLID\n" + c10(3, 16) + "\n"
         o, rep = read(binary, wd, t, q.text() + card10(50, 2, x) + sec + endtim(1.) + rows(kw, (2, 1, 3, 3), (), ()))
         check("H-16 ★%s — 10 절점 사면체는 면의 중간 절점까지 여섯을 묶는다" % t, len(o.ties) == 1 and o.ties[0]["nodes"] == set(x[:3] + x[4:7]), o.ties)
+        # 요소의 마지막 코너가 드는 면 — 세그먼트로 고르면 물은 절점이 그 면의 여섯뿐이다
+        r = Mesh()
+        r.box(1, (-1, -1, 0), (3, 3, 1), (3, 3, 1))
+        y = ten(r, [r.node(*TET[k]) for k in (0, 2, 3, 1)])
+        o, rep = read(binary, wd, t, r.text() + card10(50, 2, y) + sec + endtim(1.) + rows("*SET_SEGMENT", (11,), (y[0], y[1], y[3], y[3])) + rows(kw, (11, 1, 0, 3), (), ()))
+        check("H-18 ★%s — 세그먼트로 고른 2 차 면은 코너 셋과 그 사이의 중간 절점 셋이다" % t, len(o.ties) == 1 and o.ties[0]["nodes"] == {y[k] for k in (0, 1, 3, 4, 7, 9)} and rep["target_detail"]["loads"]["ties"][0]["nodes"] == 6, (o.ties, rep["target_detail"]["loads"]["ties"]))
         low1 = q.node(.2, .2, 1.05)
         y = [x[0], x[2], x[1], low1, x[6], x[5], x[4]] + [q.node(*[(a + b) / 2 for a, b in zip(q.n[k], q.n[low1])]) for k in (x[2], x[1], x[0])]
         o, rep = read(binary, wd, t, q.text() + card10(50, 2, x) + card10(51, 3, y) + sec + endtim(1.) + rows(kw, (2, 3, 3, 3), (), ()))
@@ -957,16 +963,18 @@ def section_i(binary, wd):
         # 면을 고르는 꼴마다 — 고른 면이 그 면인지 절점으로 본다(세그먼트는 카드에 적힌 그대로가 답이다)
         low = [b[0, 0, 0], b[1, 0, 0], b[1, 1, 0], b[0, 1, 0]]
         top = [[a[i, j, 1], a[i + 1, j, 1], a[i + 1, j + 1, 1], a[i, j + 1, 1]] for i in range(3) for j in range(3)]
-        sets = rows("*SET_SEGMENT", (11,), low) + rows("*SET_SEGMENT", (12,), *top) + rows("*SET_SEGMENT", (13,), low, [b[0, 0, 0], b[1, 1, 0], b[1, 1, 1], b[0, 0, 1]]) + rows("*SET_PART_LIST", (4,), (1, 3)) + rows("*SET_SHELL_LIST", (6,), (m.shell[0][0],)) + \
-            rows("*DEFINE_BOX", (8, .19, .71, .19, .71, 1.05, 1.7))
+        sets = rows("*SET_SEGMENT", (11,), low) + rows("*SET_SEGMENT", (12,), *top) + rows("*SET_SEGMENT", (13,), low, [b[0, 0, 0], b[1, 1, 0], b[1, 1, 1], b[0, 0, 1]]) + rows("*SET_PART_LIST", (4,), (1, 3)) + rows("*DEFINE_BOX", (8, .19, .71, .19, .71, 1.05, 1.7))
         ringset = lambda o, faces: {frozenset(o.ring(q) if t == "abaqus" else q) for q in faces}
         want = {(11, 0): {frozenset(low)}, (12, 0): {frozenset(q) for q in top}}
         o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (11, 12, 0, 0), fr, ()))
         check("I-20 ★%s — 세그먼트 세트끼리의 접촉은 적힌 그 면들이다" % t, len(o.contacts) == 1 and ringset(o, o.contacts[0]["a"]) == want[11, 0] and ringset(o, o.contacts[0]["b"]) == want[12, 0], o.contacts)
         o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (13, 12, 0, 0), fr, ()))
         check("I-21 ★%s — 옮긴 요소의 면이 아닌 세그먼트는 뺐다고 수와 함께 말한다" % t, ringset(o, o.contacts[0]["a"]) == want[11, 0] and "세그먼트는 뺐다" in why(rep, kw) and card(rep, kw)["class"] == "dropped", why(rep, kw))
-        o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (6, 2, 1, 3), fr, ()))
-        check("I-22 %s — 셸 세트" % t, ringset(o, o.contacts[0]["a"]) == {frozenset(m.shell[0][2])} and len(o.contacts[0]["b"]) == 6, o.contacts)
+        two = Mesh()
+        two.box(2, (.2, .2, 1.1), (.5, .5, 1))
+        two.plate(3, (.2, .2, 3), (1., .5), (2, 1))
+        o, rep = read(binary, wd, t, two.text() + MATS + imp + rows("*SET_SHELL_LIST", (6,), (two.shell[1][0],)) + rows(kw, (6, 2, 1, 3), fr, ()))
+        check("I-22 ★%s — 셸 세트에 든 셸만" % t, ringset(o, o.contacts[0]["a"]) == {frozenset(two.shell[1][2])} and len(o.contacts[0]["b"]) == 6, o.contacts)
         o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (2, 4, 3, 2), fr, ()))
         check("I-23 ★%s — 파트 세트(셸은 상대를 보는 쪽 하나)" % t, len(o.contacts[0]["a"]) == 6 and len(o.contacts[0]["b"]) == 31, len(o.contacts[0]["b"]))
         o, rep = read(binary, wd, t, body + sets + imp + rows(kw, (2, 1, 3, 3, 8), fr, ()))
