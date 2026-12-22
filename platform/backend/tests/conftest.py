@@ -15,12 +15,25 @@ import pytest
 import pytest_asyncio
 import ulid
 
+from app.config import settings
 from app.database import SessionLocal, engine
 
 
 @pytest.fixture(scope="session")
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _ratelimit_back():
+    """율 한도 스위치를 시험마다 시험 앞 값으로 되돌린다.
+
+    `settings` 는 프로세스에 하나라, 한 시험이 끄고 되돌리지 않으면 뒤 시험이 모두 꺼진 채로 돈다 — 파일 일곱이 그랬다
+    (2026-12-22, `test_ratelimit_switch_back`). 파일마다 제 되돌림을 다는 대신 여기 한 곳에 둔다.
+    """
+    before = settings.ratelimit_enabled
+    yield
+    settings.ratelimit_enabled = before
 
 
 @pytest.fixture()
