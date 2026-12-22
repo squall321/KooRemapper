@@ -231,7 +231,9 @@ void Reader::rigid(const Rows& d, int w, Law& k, std::string& bad) {
     elastic(d, w, k, bad);
     k.notes.clear();
     const Row c = row(d, 0, w, &bad), s = row(d, 1, w, &bad);
-    lost(k, c(4) != 0 || c(5) != 0 || c(6) != 0 || (c.f.size() > 7 && !deckscan::trim(c.f[7]).empty()), Cls::Dropped, "다른 프로그램과의 결합(N · COUPLE · M · ALIAS)은 옮기지 않았다");
+    const std::string alias = c.f.size() > 7 ? deckscan::trim(c.f[7]) : std::string();
+    double none = 0;                                        // ALIAS 는 이름이거나 번호다 — 0 을 적은 덱은 빈 칸과 같다
+    lost(k, c(4) != 0 || c(5) != 0 || c(6) != 0 || (!alias.empty() && !(carryover::realField(alias, none) && none == 0)), Cls::Dropped, "다른 프로그램과의 결합(N · COUPLE · M · ALIAS)은 옮기지 않았다");
     if (d.size() > 2) {
         std::string ignore;
         const Row l = row(d, 2, w, &ignore);

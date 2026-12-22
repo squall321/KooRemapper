@@ -412,6 +412,8 @@ def section_c(binary, wd):
           [p["POSITION"] for p, _ in rb] == ["CENTER OF MASS", "INPUT", "CENTER OF MASS", "CENTER OF MASS"] and same(ref[0], (.5, .5, .5)) and same(ref[1], (5, 6, 7)), (rb, ref))
     check("C-2 .inp — 기준 절점은 덱의 절점과 겹치지 않는다", len({p["REF NODE"] for p, _ in rb}) == 4 and min(int(p["REF NODE"]) for p, _ in rb) == 33)
     check("C-3 ★국소 좌표계의 구속은 못 옮김으로 말한다", card(rep, "*MAT_RIGID", 2)["class"] == "dropped" and "CMO -1" in why(rep, "*MAT_RIGID", 2) and card(rep, "*MAT_RIGID")["class"] == "approx")
+    said = [("ALIAS" in why(run(binary, wd, "abaqus", deck([("SOLID", 1, 1)], SOLID + "*MAT_RIGID\n" + c10(1, "7.85E-9", 210000.0, .3, "", "", "", x) + "\n\n\n"))[2], "*MAT_RIGID")) for x in ("0.0", "vda1", 12)]
+    check("C-8 ALIAS 는 이름이거나 번호일 때만 못 옮김이다(0 은 빈 칸)", said == [False, True, True], said)
     rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, i) for i in range(1, 5)], cards))
     check("C-4 ★.cdb — 강체로 묶지 못해 못 옮김이고 탄성으로 냈다고 말한다", card(rep, "*MAT_RIGID")["class"] == "dropped" and "강체로 묶지 않았다" in why(rep, "*MAT_RIGID") and Cdb(text).mp["EX", 1] == E)
     crack = SOLID + "*MAT_ORIENTED_CRACK\n" + c10(1, 2.5e-9, 70000.0, .22, "", "", 50.0) + "\n\n"
@@ -651,6 +653,8 @@ def section_g(binary, wd):
             if t == "ansys" and ansys is None:
                 continue
             base, silent = snap(t, elem, make(rows)), []
+            zero = snap(t, elem, make([[0.0 if x == "" else x for x in list(r) + [""] * (8 - len(r))] for r in rows]))
+            check("G ★%s — %s: 빈 칸에 0.0 을 적은 덱은 빈 칸과 같다(0 은 기본값이다)" % (t, kw), zero == base, [(x, y) for x, y in zip(zero, base) if x != y])
             for r in range(len(rows)):
                 for c in range(8):
                     if r == c == 0:
