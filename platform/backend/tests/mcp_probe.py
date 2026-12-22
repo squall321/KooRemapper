@@ -375,6 +375,29 @@ def auto() -> dict:
     return {"annotations": ann, "calls": calls}
 
 
+def export() -> dict:
+    """export_solver 도구가 REST 에 실어 보내는 것과 돌려주는 것 — 가짜 백엔드에 붙여 값으로 잰다. 모르는 대상은 보내기 전에 거절해야 한다."""
+    import httpx
+    server = _load()
+    sent = []
+
+    def handler(req):
+        sent.append([req.method, req.url.path, json.loads(req.content)])
+        return httpx.Response(201, json={"success": True, "message": "", "data": {
+            "id": "J1", "status": "queued", "warnings": None, "export": {"file": "a_ansys.cdb", "report": "a_ansys_export.json", "outputs": "/api/v1/jobs/J1/outputs"}}})
+    server._forward_headers = lambda ctx: {}                 # 요청 밖이라 옮길 머리가 없다
+    server._client = lambda: httpx.AsyncClient(base_url="http://fake/api/v1", transport=httpx.MockTransport(handler))
+
+    def call(**args) -> str:
+        try:
+            r = asyncio.run(server.mcp.call_tool("export_solver", {"session_id": "S1", "model": "a.k", **args}))
+        except Exception as e:  # noqa: BLE001 — SDK 가 던지는 꼴이 판마다 다르다
+            return f"거절 {e}"
+        content = r[0] if isinstance(r, tuple) else getattr(r, "content", r)
+        return content[0].text
+    return {"ansys": call(target="ansys", strict=True), "default": call(target="gmsh"), "unknown": call(target="nastran"), "sent": sent}
+
+
 def wrapped() -> dict:
     """등록된 도구마다 FastMCP 가 부를 함수가 시간 한도 감싸개(`_bounded_tool` 의 `bounded`)인지 — 이름 · 설명은 `functools.wraps` 가 원래
     함수 것으로 옮겨 겉으로는 가를 수 없다. 함수의 코드 객체가 감싸개의 것과 같은지 본다(1.x · 2.x 모두 `_tool_manager._tools[이름].fn`)."""
@@ -409,6 +432,8 @@ if __name__ == "__main__":
         result = scenario()
     elif mode == "auto":
         result = auto()
+    elif mode == "export":
+        result = export()
     elif mode == "wrapped":
         result = wrapped()
     else:

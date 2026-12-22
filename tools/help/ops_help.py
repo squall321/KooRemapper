@@ -1766,6 +1766,19 @@ output: stack
           "재질은 kind 로 가른다 — structural(MID) · thermal(TMID) · add_on(*MAT_ADD_* — MID 또는 PID). 값(ro · e · pr · sigy)은 리더가 칸 자리를 아는 꼴만",
           "세트는 멤버 수만 — ADD · GENERATE · COLLECT 를 푼 뒤의 수, 못 풀면 null 과 까닭",
           "첫 *END 앞까지 · 인클루드 닫힘까지 읽는다. 기하 · 질량은 `modelmeta`, 접촉 파트 쌍도 그쪽이다"])
+op("meshtables", "정보·메타", "절점·요소·세트 멤버를 줄마다 표(TSV)로 — 덱 표(OData)용", "표 테이블 meshtables OData 엑셀 절점 목록 요소 목록 세트 멤버 좌표",
+   "KooRemapper meshtables <config.yaml>",
+   needs=["examples/stackwrap/flat_stack.k"],
+   files={"mt.yaml": """model: examples/stackwrap/flat_stack.k
+output: stack
+"""},
+   cmds=["KooRemapper meshtables mt.yaml"], outputs=["stack_nodes.tsv", "stack_elements.tsv", "stack_set_members.tsv", "stack_meshtables.json"],
+   notes=["산출 — <output>_nodes.tsv(nid · x · y · z · tc · rc) · _elements.tsv(row · type · eid · pid · shape · n1 … n20 · thic1 … thic4 · mass) ·",
+          "  _set_members.tsv(row · type · sid · member · n1 … n4). 첫 줄이 칸 이름이고 빈 칸은 값이 없다는 뜻이다",
+          "덱에 적힌 그대로다 — 요소의 절점은 카드의 칸 차례(축퇴 요소도 접지 않는다)이고 shape 가 접은 꼴을 말한다. 접지 못한 꼴은 other",
+          "세트 멤버는 ADD · GENERATE · COLLECT 를 푼 뒤다. 세그먼트는 member 대신 n1 … n4, 못 푼 세트는 줄이 없다",
+          "<output>_meshtables.json 에 줄 수와 notes(표가 담지 못한 것 — 읽지 못한 카드 · 겹친 번호 · 이 표가 읽지 않는 요소 키워드)",
+          "못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점과 요소 줄의 & 가 있으면 rc 1 — 모자란 표를 내지 않는다"])
 op("stackdiagram", "정보·메타", "파트 축범위로 층 모식도 + 중립축", "적층 모식도 층 다이어그램 stackdiagram 중립축 두께",
    "KooRemapper stackdiagram <config.yaml>",
    needs=["examples/stackwrap/flat_stack.k"],

@@ -22,6 +22,7 @@
   "session_includes": {"ui": "src/modules/sessions/FilePanel.tsx"},
   "inspect_file": {"ui": "src/modules/sessions/FilePanel.tsx", "note": "GET …/inspect 는 안 부르고 세션 응답의 같은 meta · sha256 을 펼쳐 보인다"},
   "run_operation": {"ui": "src/modules/sessions/SessionDetailPage.tsx", "note": "실행 폼(modules/opeditor/OpForm) — 카탈로그 키 표의 키를 아는 YAML 편집기(고르기 · 모르는 키 · 꼴 경고 · 세션 파일 · 덱의 파트) · 서버 미리 검사(POST /operations/{op}/validate) · 오퍼레이션 목록의 「이 세션에서 돌리기」"},
+  "export_solver": {"ui": "src/modules/sessions/SessionDetailPage.tsx", "note": "실행 폼에서 export_solver 를 고른다(target 고르기) · 끝난 작업의 산출에서 「내보내기 보고 보기」(modules/jobs/ExportReport)"},
   "get_job": {"ui": "/jobs/:id"},
   "cancel_job": {"ui": "/jobs/:id"},
   "update_session": {"ui": "src/modules/sessions/SessionActions.tsx"},

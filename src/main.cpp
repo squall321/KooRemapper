@@ -86,6 +86,7 @@
 #include "commands/surfview.h"
 #include "commands/surfmesh.h"
 #include "commands/deck_tables.h"
+#include "commands/mesh_tables.h"
 #include "commands/stackdiagram.h"
 #include "commands/cleanup_nodes.h"
 #include "commands/extract_parts.h"
@@ -3228,6 +3229,21 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runDeckTables(argv[2], console);
+    }
+
+    // Nodes, elements and set members as tables (TSV) for the platform's OData feed — built on first request
+    if (command == "meshtables") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper meshtables <config.yaml>");
+            console.info("Writes <output>_nodes.tsv, _elements.tsv, _set_members.tsv and _meshtables.json:");
+            console.info("one row per node, element and set member, as written in the deck.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  output: deck");
+            return 1;
+        }
+        printBanner(console);
+        return runMeshTables(argv[2], console);
     }
 
     // Layer stack diagram (schematic, with the neutral axis drawn on it)

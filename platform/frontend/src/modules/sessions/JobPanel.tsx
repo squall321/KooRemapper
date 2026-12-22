@@ -12,6 +12,7 @@ import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { opLabel } from '@/shared/lib/operations'
 import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal } from '@/modules/jobs/parts'
+import { ExportReportView } from '@/modules/jobs/ExportReport'
 import { Pagination } from '@/shared/components/Pagination'
 
 const LIMIT = 20
@@ -92,6 +93,7 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
       {job.status === 'failed' && <DiagnosticsActions jobId={job.id} />}
       <JobWarnings job={job} />
       <JobOutputs job={job} />
+      <ExportReportView job={job} />
     </li>
   )
 }

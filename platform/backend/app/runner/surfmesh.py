@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,10 +52,17 @@ def cache_root() -> Path:
 def prune(keep: Path | None = None) -> int:
     """캐시(표면 · 단면) 전체가 상한(KOORM_SURFACE_MESH_CACHE_MB)을 넘으면 오래 안 쓴 항목(done.json 시각)부터 지운다 — 지운 수.
 
-    keep 은 방금 쓴 항목이라 지우지 않는다. 다른 요청이 쓰는 중인 항목(done.json 이 아직 없다)은 건드리지 않는다.
+    keep 은 방금 쓴 항목이라 지우지 않는다. 다른 요청이 쓰는 중인 항목(done.json 이 아직 없다)은 건드리지 않는다 — 다만 하루가 지난 것은 짓다 죽은
+    프로세스가 남긴 것이라 지운다(덱의 표는 짓는 중의 파일이 덱보다 크다).
     """
     root = cache_root().parent
     entries = []
+    for d in root.glob("*/*/*"):
+        try:
+            if not (d / "done.json").exists() and time.time() - d.stat().st_mtime > 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
     for done in root.glob("*/*/*/done.json"):
         d = done.parent
         try:

@@ -163,5 +163,9 @@ struct Model {
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
 bool buildModel(const std::string& deckPath, Model& out, std::string& why);
 
+// 덱에 적힌 그대로 읽는다(표로 내는 쪽 — meshtables). 다른 점 셋: 요소의 절점은 카드의 칸 차례 그대로이고(축퇴도 접지 않는다 · 0 은 빈 칸 · 수는
+// shapeNodes 와 다를 수 있다) shape 만 접은 꼴을 말한다 · 접지 못한 꼴(Other)과 정의되지 않은 절점을 쓰는 요소도 남긴다 · 유리의 같은 자리 절점을 합치지 않는다
+bool readAsWritten(const std::string& deckPath, Model& out, std::string& why);
+
 }  // namespace solver_export
 }  // namespace KooRemapper

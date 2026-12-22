@@ -19,11 +19,11 @@ from app.config import settings
 from app.database import get_db
 from app.models import SessionFile, User
 from app.modules.odata import edm, store
+from app.modules.odata.login import table_credentials, table_user
 from app.modules.odata.query import ODataError, bad, parse, unsupported
 from app.modules.sessions import services as svc
 from app.runner import surfmesh
 from app.shared import storage
-from app.shared.auth import get_current_user
 from app.shared.ratelimit import _TRUSTED_PROXY_PEERS, rate_limit
 
 _VERSION = {"OData-Version": "4.0"}
@@ -45,7 +45,7 @@ class _ODataRoute(APIRoute):
             try:
                 return await inner(request)
             except ODataError as e:
-                return _error(e.status, e.code, e.message)
+                return _error(e.status, e.code, e.message, {"Retry-After": str(e.retry_after)} if e.retry_after else None)
             except HTTPException as e:
                 return _error(e.status_code, _CODES.get(e.status_code, "Error"), str(e.detail), e.headers)
             except RequestValidationError:
@@ -54,7 +54,7 @@ class _ODataRoute(APIRoute):
 
 
 router = APIRouter(prefix="/sessions/{session_id}/files/{file_id}/odata", tags=["odata"], route_class=_ODataRoute,
-                   dependencies=[Depends(rate_limit("odata", settings.ratelimit_odata_per_min))])
+                   dependencies=[Depends(rate_limit("odata", settings.ratelimit_odata_per_min, table_credentials))])
 
 _HOST = re.compile(r"(?:[A-Za-z0-9._-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?")
 _PREFIX = re.compile(r"(?:/[A-Za-z0-9._~-]{1,64}){1,6}")
@@ -65,10 +65,11 @@ def service_root(request: Request, session_id: str, file_id: int) -> str:
 
     ★받는 쪽은 이 주소로 비밀을 싣고 다시 온다 — 틀린 주소(특히 http)를 내면 그 비밀이 평문으로 간다. 그래서 허브 문(Caddy 가
     `X-Forwarded-Prefix` 를 단다)으로 온 요청은 설정된 포털 원점(KOORM_PUBLIC_BASE)으로만 짓고, 그 설정이 없으면 지어내지 않고 멈춘다(Caddy 는 앞단의
-    TLS 를 모른다). 우리 nginx 로 온 요청은 nginx 가 덮어쓴 세 머리로, 바로 온 요청은 요청의 주소로 짓는다."""
+    TLS 를 모른다). 접두는 어느 이웃에서 왔든 본다 — 운영 노드는 허브가 터널로 닿아 이웃이 루프백이 아닐 수 있고, 지어 보낸 접두는 보낸 사람의
+    응답만 바꾼다. 우리 nginx 로 온 요청은 nginx 가 덮어쓴 세 머리로, 바로 온 요청은 요청의 주소로 짓는다."""
     path = f"/api/v1/sessions/{session_id}/files/{file_id}/odata/"
     h, trusted = request.headers, bool(request.client and request.client.host in _TRUSTED_PROXY_PEERS)
-    prefix = h.get("x-forwarded-prefix", "") if trusted else ""
+    prefix = h.get("x-forwarded-prefix", "")
     if prefix:
         if not settings.public_base or not _PREFIX.fullmatch(prefix):
             raise ODataError(503, "PublicAddressUnknown", "이 서버가 바깥 주소를 모릅니다 — 운영자가 KOORM_PUBLIC_BASE 를 설정해야 합니다.")
@@ -105,16 +106,16 @@ def _format(request: Request, fmt: str | None) -> tuple[str, bool]:
     return best[1], best[2]
 
 
-def _json(body: dict, meta: str, big_as_text: bool, headers: dict | None = None) -> Response:
+def _json(body: dict, meta: str, big_as_text: bool, headers: dict | None = None, rows: list[str] | None = None) -> Response:
+    """`rows` 는 이미 JSON 글이 된 줄들이다 — `value` 자리에 그대로 잇는다."""
     if meta == "none":
         body.pop("@odata.context", None)
+    text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    if rows is not None:
+        text = text[:-1] + ("," if body else "") + '"value":[' + ",".join(rows) + "]}"
     kind = f"application/json;odata.metadata={meta}" + (";IEEE754Compatible=true" if big_as_text else "")
-    return Response(json.dumps(body, ensure_ascii=False, separators=(",", ":")), headers={
+    return Response(text, headers={
         "Content-Type": kind + ";charset=utf-8", "Cache-Control": "private, no-store", **_VERSION, **(headers or {})})
-
-
-def _wide(es: edm.EntitySet, row: dict) -> dict:
-    return {k: (str(v) if v is not None and es.by_name[k].type == edm.INT else v) for k, v in row.items()}
 
 
 async def _file(db: AsyncSession, user: User, session_id: str, file_id: int) -> tuple[SessionFile, edm.Feed]:
@@ -128,19 +129,19 @@ async def _file(db: AsyncSession, user: User, session_id: str, file_id: int) -> 
     return f, feed
 
 
-async def _store(db: AsyncSession, f: SessionFile, feed: edm.Feed) -> store.Store:
+async def _store(db: AsyncSession, f: SessionFile, feed: edm.Feed, big: bool) -> store.Store:
     sig = ""                   # 보고는 그 파일 하나가 전부다
     if feed is edm.DECK:       # 덱은 인클루드가 바뀌면 다시 짓는다
         files = await svc.list_files(db, f.session_id)
         sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
     await db.commit()          # 읽기는 끝났다 — 표를 짓는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리 — sessions/routes._surface 와 같다)
-    return await store.get_store(feed, storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
+    return await store.get_store(feed, big, storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
                                  modelmeta=(f.meta or {}).get("modelmeta") if isinstance(f.meta, dict) else None)
 
 
 @router.get("")
 @router.get("/", include_in_schema=False)
-async def service_document(session_id: str, file_id: int, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def service_document(session_id: str, file_id: int, request: Request, user: User = Depends(table_user), db: AsyncSession = Depends(get_db)):
     """덱 표 서비스의 뿌리 — Excel · Power BI 의 「OData 피드」 에 이 주소를 넣으면 표 목록이 나온다. 세션이 보이면 읽을 수 있다."""
     _, feed = await _file(db, user, session_id, file_id)
     parse(request.query_params.multi_items(), feed.sets[0], allow=frozenset({"$format"}))
@@ -150,7 +151,7 @@ async def service_document(session_id: str, file_id: int, request: Request, user
 
 
 @router.get("/$metadata")
-async def metadata(session_id: str, file_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def metadata(session_id: str, file_id: int, user: User = Depends(table_user), db: AsyncSession = Depends(get_db)):
     """표마다의 칸 · 꼴 · 설명(CSDL XML)과 되는 질의(Capabilities 주석)."""
     _, feed = await _file(db, user, session_id, file_id)
     return Response(edm.metadata_xml(feed), media_type="application/xml", headers=_VERSION)
@@ -165,10 +166,11 @@ def _page_size(request: Request) -> tuple[int, dict]:
 
 
 @router.get("/{resource:path}")
-async def read_table(session_id: str, file_id: int, resource: str, request: Request, user: User = Depends(get_current_user),
+async def read_table(session_id: str, file_id: int, resource: str, request: Request, user: User = Depends(table_user),
                      db: AsyncSession = Depends(get_db)):
-    """표 읽기 — 덱은 `Parts` · `Materials` · `Sections` · `Contacts` · `Sets`, 솔버 내보내기 보고는 `ExportKeywords` · `ExportCards`(+ `/$count` · `(열쇠)`). $filter · $select · $orderby · $top · $skip · $count 를
-    받고, 줄이 많으면 쪽으로 나눠 `@odata.nextLink` 를 준다."""
+    """표 읽기 — 덱은 `Parts` · `Materials` · `Sections` · `Contacts` · `ContactPairs` · `Sets` · `Nodes` · `Elements` · `SetMembers`, 솔버 내보내기 보고는 `ExportKeywords` · `ExportCards`(+ `/$count` · `(열쇠)`). $filter · $select · $orderby · $top · $skip · $count 를
+    받고, 줄이 많으면 쪽으로 나눠 `@odata.nextLink` 를 준다. 큰 표(절점 · 요소 · 세트 멤버)는 처음 청할 때 짓고, 오래 걸리면 503 과
+    `Retry-After` 로 다시 오라고 한다(짓기는 이어진다)."""
     f, feed = await _file(db, user, session_id, file_id)
     m = re.fullmatch(r"(\w+)(?:\((?:(\w+)=)?(-?\d{1,18})\))?(/\$count)?", resource, re.ASCII)
     es = feed.by_name.get(m[1]) if m else None
@@ -190,22 +192,21 @@ async def read_table(session_id: str, file_id: int, resource: str, request: Requ
         q = parse(items, es)
     meta, wide = _format(request, request.query_params.get("$format")) if not m[4] else ("none", False)
     root = service_root(request, session_id, file_id)
-    st = await _store(db, f, feed)
+    st = await _store(db, f, feed, es.big)
     if m[4]:
         return Response(str(await store.count(st, es, q)), headers={"Content-Type": "text/plain;charset=utf-8", **_VERSION})
     shape = f"({','.join(q.select)})" if q.select else ""
     if key is not None:
-        row = await store.one(st, es, int(key), q.select)
+        row = await store.one(st, es, int(key), q.select, wide)
         if row is None:
             raise ODataError(404, "NotFound", f"{es.name}({key}) 줄이 없습니다.")
-        return _json({"@odata.context": f"{root}$metadata#{es.name}{shape}/$entity", **(_wide(es, row) if wide else row)}, meta, wide)
+        return _json({"@odata.context": f"{root}$metadata#{es.name}{shape}/$entity", **row}, meta, wide)
     size, applied = _page_size(request)
-    pg = await store.page(st, es, q, size)
+    pg = await store.page(st, es, q, size, wide)
     body: dict = {"@odata.context": f"{root}$metadata#{es.name}{shape}"}
     if pg.total is not None:
         body["@odata.count"] = str(pg.total) if wide else pg.total
-    body["value"] = [_wide(es, r) for r in pg.rows] if wide else pg.rows
     if pg.next_token:
         kept = [(k, v) for k, v in items if k != "$skiptoken"] + [("$skiptoken", pg.next_token)]
         body["@odata.nextLink"] = f"{root}{es.name}?" + urlencode(kept, quote_via=quote, safe="$~,()'")
-    return _json(body, meta, wide, applied)
+    return _json(body, meta, wide, applied, pg.rows)

@@ -16,6 +16,7 @@ import { errorMessage } from '@/shared/api/client'
 import { fmtBytes, fmtDate } from '@/shared/lib/cn'
 import { opLabel } from '@/shared/lib/operations'
 import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal, jobDuration } from './parts'
+import { ExportReportView } from './ExportReport'
 import { getJobLogChunk, type LogPiece } from './api'
 
 const isActive = (j?: Job) => j?.status === 'queued' || j?.status === 'running'
@@ -143,6 +144,7 @@ export function JobPage() {
             {j.status === 'succeeded'
               ? <PanelBoundary name="산출"><JobOutputs job={j} showEmpty /></PanelBoundary>
               : <div className="text-xs text-muted">{active ? '끝나면 산출 파일이 여기에 보입니다.' : '성공한 작업만 산출 파일이 있습니다.'}</div>}
+            <PanelBoundary name="내보내기 보고"><ExportReportView job={j} /></PanelBoundary>
           </CardBody>
         </Card>
       </div>

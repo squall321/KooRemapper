@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import ulid
@@ -11,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Job, Session, SessionFile, User
 from app.modules.jobs.access import viewable_job
-from app.modules.jobs.schemas import JobCreate, JobRead
+from app.modules.jobs.schemas import ExportSolverCreate, JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
-from app.runner import catalog
+from app.runner import catalog, export_solver
 from app.config import settings
 from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
@@ -82,6 +83,39 @@ async def create_job(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    job = await _submit(request, session_id, body, user, db)
+    if isinstance(job, Response):                                # 권한 관문이 막았다(막은 기록까지 남긴 403)
+        return job
+    return ok(JobRead.model_validate(job).model_dump(), message="작업이 큐에 등록되었습니다.", status_code=201)
+
+
+@router.post("/sessions/{session_id}/export_solver")
+async def submit_export(
+    request: Request,
+    session_id: str,
+    body: ExportSolverCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱을 다른 솔버의 파일로 내보내는 잡(export_solver)을 건다 — 산출은 변환 파일과 보고(카드마다 그대로 · 근사 · 못 옮김 · 뜻 없음) 둘.
+
+    잡 검사는 `POST /sessions/{id}/jobs` 와 같다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 두 파일의 이름), outputs(끝난 뒤
+    두 파일의 번호를 주는 길)}. 근사 · 못 옮김이 있으면 종료 코드 3 이고 잡은 성공이며 수가 warnings 에 있다. strict 를 켜면 그때 파일을 쓰지 않고 잡이
+    실패한다(보고는 남는다)."""
+    await _require_session(db, user, session_id)
+    names = export_solver.output_names(body.model, body.target)
+    taken = (await db.execute(select(SessionFile.filename).where(
+        SessionFile.session_id == session_id, SessionFile.kind == "input", SessionFile.filename.in_(names)))).scalars().all()
+    if taken:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"내보낸 파일이 덮을 입력 파일이 세션에 있습니다: {', '.join(taken)} — 이름을 바꾸거나 지우십시오.")
+    args = {"model": body.model, "target": body.target, "strict": body.strict, "output": names[0], "report": names[1]}
+    job = await _submit(request, session_id, JobCreate(operation=export_solver.OPERATION, args=args), user, db)
+    return ok({**JobRead.model_validate(job).model_dump(), "export": {"file": names[0], "report": names[1], "outputs": f"/api/v1/jobs/{job.id}/outputs"}},
+              message="내보내기 작업이 큐에 등록되었습니다.", status_code=201)
+
+
+async def _submit(request: Request, session_id: str, body: JobCreate, user: User, db: AsyncSession) -> Job | Response:
+    """검사를 지난 잡 하나를 큐에 넣는다. 권한 관문이 막으면 그 응답."""
     await _require_session(db, user, session_id)
     entry = catalog.get_operation(body.operation)
     if entry is None:
@@ -117,6 +151,14 @@ async def create_job(
     blocked = await _plat_gate(request, db, user, session_id, body, entry)
     if blocked is not None:
         return blocked
+
+    if body.operation == export_solver.OPERATION:
+        try:
+            known = await asyncio.to_thread(export_solver.binary_knows)
+        except OSError:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "KooRemapper 바이너리가 없습니다 — 내보낼 수 없습니다.") from None
+        if not known:
+            raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "이 서버의 KooRemapper 바이너리는 export_solver 를 모릅니다 — 새 바이너리를 깔아야 합니다.")
 
     # gmsh 가 필요한 op 은 **큐에 넣기 전에** 확인한다(P1-9). 예전에는 그냥 넣었고, 잡이 한참
     # 돌다 `Gmsh failed (exit 32512)` 로 죽었다 — 사람은 자기 덱이 잘못된 줄 안다.
@@ -224,7 +266,7 @@ async def create_job(
     db.add(job)
     await db.commit()
     await db.refresh(job)
-    return ok(JobRead.model_validate(job).model_dump(), message="작업이 큐에 등록되었습니다.", status_code=201)
+    return job
 
 
 @router.get("/sessions/{session_id}/jobs")
