@@ -93,7 +93,7 @@ struct Model {
     Deck deck;
     std::vector<Node> nodes;                   // 번호 오름차순
     std::vector<int> nodeSlot;                 // (번호 - 첫 번호) → nodes 차례(-1 없음) — 번호가 촘촘할 때만 채운다(아니면 비었다)
-    std::vector<Elem> elems;                   // 족 · 덱 차례
+    std::vector<Elem> elems;                   // 격자 요소(솔리드 · 두께 셸 · 셸)는 덱 차례, 그 뒤 보 · 이산 · 질량 …
     std::vector<int> conn;                     // 가운데 모델의 절점 차례
     std::map<int, Part> parts;                 // *PART 가 없는 파트(요소만 가리킨다)도 든다
     std::map<int, Section> sections;

@@ -142,6 +142,7 @@ def read_cdb(path):
             i += 2
             for _ in range(int(a[4])):
                 f = [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
+                assert len(f) == min(11 + f[8], 19), L[i]                  # 첫 줄은 절점 여덟까지(Programmer's Reference 3.2.7)
                 while len(f) < 11 + f[8]:
                     i += 1
                     f += [int(L[i][q:q + 9]) for q in range(0, len(L[i]), 9)]
@@ -491,6 +492,9 @@ def section_a(binary, wd):
           [b.thick.get(p) for p in (40, 41, 42, 43)] == [0.5, 0.25, 0.125, 0.375] and b.offset == {40: "TOP"} and
           [b.sec_of[want[p][2]] for p in (40, 41, 42, 43)] == [40, 41, 42, 43] and set(b.mat_of.values()) == {1}, (b.thick, b.offset))
     inp = open(os.path.join(wd, "abaqus.inp")).read()
+    k = kws(json.load(open(os.path.join(wd, "abaqus.json"), encoding="utf-8")))
+    check("A-12 .inp — 셸 두께를 걸지 못한 섹션은 못 옮김 · 솔리드 섹션은 근사(요소 이름만)", k["*SECTION_SHELL"]["dropped"] == 4 and
+          k["*SECTION_SOLID"]["approx"] == 19, (k["*SECTION_SHELL"], k["*SECTION_SOLID"]))
     check("A-9 .inp — 섹션 · 재질의 빈 껍데기를 만들지 않는다(두께는 주석에)",
           not re.search(r"(?mi)^\*(SHELL|SOLID) SECTION|^\*MATERIAL", inp) and re.search(r"(?m)^\*\* P40_top_shell: MID 1, SECID 40 \*SECTION_SHELL ELFORM 2, T1-T4 0.5", inp))
     rep = json.load(open(os.path.join(wd, "gmsh.json"), encoding="utf-8"))
@@ -663,7 +667,18 @@ def section_e(binary, wd):
     write(os.path.join(wd, "d.k"), sh)
     for t in READERS:
         rc, out, m, rep = run(binary, wd, t)
-        check("E-8 %s — 칸을 어긋나게 쓴 셸 줄도 옮긴다(리더의 메시가 정본)" % t, rc in (0, 3) and m.elems == {7: ("quad4", (1, 2, 3, 4))} and m.parts[3] == {7}, out)
+        check("E-8 %s — 칸을 어긋나게 쓴 셸 줄도 옮긴다(리더의 메시가 정본)" % t, rc in (0, 3) and m.elems == {7: ("quad4", (1, 2, 3, 4))} and m.parts[3] == {7} and
+              kws(rep)["*ELEMENT_SHELL"]["dropped"] == 0, (out, kws(rep)["*ELEMENT_SHELL"]))
+    # 카드 사이에 낀 빈 줄 — 카드 걸음은 빈 줄도 카드로 세어 뒤 요소를 놓치지만 리더는 읽는다. 요소는 다 싣고, 어긋났다는 말을 한다
+    F = [(1, (1, 2, 3, 4)), (2, (2, 5, 6, 3)), (3, (5, 7, 8, 6))]
+    gap = "*KEYWORD\n*NODE\n" + "".join("%8d%16.4f%16.4f%16.4f\n" % ((i,) + q) for i, q in enumerate(
+        [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0), (3, 0, 0), (3, 1, 0)], 1)) + "*ELEMENT_SHELL_THICKNESS\n" + \
+        "".join(ints((e, 1) + c) + ("\n\n" if e == 1 else "\n") + "%16.4f" * 4 % ((0.5,) * 4) + "\n" for e, c in F) + "*END\n"
+    write(os.path.join(wd, "d.k"), gap)
+    for t in READERS:
+        rc, out, m, rep = run(binary, wd, t)
+        check("E-9 %s — 카드 사이에 빈 줄이 낀 덱도 리더가 읽은 요소를 다 싣고 그 블록을 못 옮김으로 말한다" % t,
+              rc == 3 and m.elems == {e: ("quad4", c) for e, c in F} and kws(rep)["*ELEMENT_SHELL_THICKNESS"]["dropped"] == 1, out)
 
 
 def section_f(binary, wd):

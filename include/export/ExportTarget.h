@@ -60,7 +60,7 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat = "덱에 없는 멤버");
 
 // 번호 — 대상은 요소 번호를 족과 상관없이 하나로 쓰고 상한이 있다. 덱의 번호를 그대로 쓰되 (1) 상한을 넘는 절점 번호가 하나라도 있으면 절점을 1 부터 다시
-// 매기고 (2) 앞 족과 겹치거나 상한을 넘는 요소는 빈 번호를 새로 준다(차례 — Model::elems 의 족 차례). 바뀐 블록은 대장에 근사로 적고, 표는 detail 로 낸다
+// 매기고 (2) 앞 요소와 겹치거나 상한을 넘는 요소는 빈 번호를 새로 준다(차례 — Model::elems 의 차례). 바뀐 블록은 대장에 근사로 적고, 표는 detail 로 낸다
 struct Numbering {
     std::vector<int> node;       // Model::nodes 차례 → 대상 번호
     std::vector<int> elem;       // Model::elems 차례 → 대상 번호

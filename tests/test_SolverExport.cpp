@@ -18,10 +18,11 @@ Block block(const std::string& kw, size_t items = 0) {
 }
 
 TEST(SolverExport_Ledger_RuleChoice) {
-    static const Rule rows[] = {{"*MAT_ELASTIC", Cls::Exact, "", "t"}, {"*MAT_*", Cls::Ignored, "대상 규칙", "t"}, {"*MAT_ELASTIC_PLASTIC*", Cls::Approx, "w", "t"}};
-    const RuleTable t{rows, 3};
+    static const Rule rows[] = {{"*MAT_ELASTIC", Cls::Exact, "", "t"}, {"*MAT_*", Cls::Ignored, "대상 규칙", "t"}, {"*MAT_ELASTIC_PLASTIC*", Cls::Approx, "w", "t"},
+                                {"*SET_NODE*", Cls::Ignored, "머리", "t"}, {"*SET_NODE", Cls::Exact, "", "t"}};
+    const RuleTable t{rows, 5};
     const std::vector<Block> b = {block("*MAT_ELASTIC"), block("*MAT_ELASTIC_TITLE"), block("*MAT_NULL"), block("*MAT_ELASTIC_PLASTIC_THERMAL"),
-                                  block("*DATABASE_GLSTAT"), block("*NO_SUCH_CARD"), block("*MAT_ELASTIC_FLUID")};
+                                  block("*DATABASE_GLSTAT"), block("*NO_SUCH_CARD"), block("*MAT_ELASTIC_FLUID"), block("*SET_NODE")};
     Ledger led(b, t, {});
     const auto& e = led.entries();
     ASSERT_TRUE(e[0].cls == Cls::Exact);
@@ -31,6 +32,7 @@ TEST(SolverExport_Ledger_RuleChoice) {
     ASSERT_TRUE(e[4].cls == Cls::Ignored);                                      // 대상이 말하지 않은 것은 공용 표
     ASSERT_TRUE(e[5].cls == Cls::Dropped && !e[5].inTable && !e[5].why.empty());
     ASSERT_TRUE(e[6].cls == Cls::Ignored);                                      // 통째 규칙은 더 긴 이름에 맞지 않는다
+    ASSERT_TRUE(e[7].cls == Cls::Exact);                                        // 같은 글이면 통째 맞춤이 머리 맞춤을 이긴다
     ASSERT_EQ(led.outsideTable(), static_cast<size_t>(1));
 }
 
@@ -153,6 +155,9 @@ TEST(SolverExport_SegmentFaces) {
     ASSERT_TRUE(h[3].elem == 3 && h[3].face == 0);                              // 셸 — 같은 감김이면 양의 쪽
     ASSERT_TRUE(h[4].elem == 3 && h[4].face == 1);
     ASSERT_TRUE(h[5].elem == 0 && h[5].face == 0);
+    std::swap(m.elems[0], m.elems[2]);                                          // 셸이 먼저 온 덱에서도 솔리드를 고른다(감김이 반대인 세그먼트까지)
+    const auto r = segmentFaces(m, {0})[0];
+    ASSERT_TRUE(r[1].elem == 2 && r[1].face == 1 && r[1].shared && r[2].elem == 2 && r[2].shared);
     ASSERT_TRUE(h[6].elem == -1);                                               // 대각 — 어느 면도 아니다
     ASSERT_TRUE(h[7].elem == 1 && shapeFaces(Shape::Tet4)[static_cast<size_t>(h[7].face)] == std::vector<int>({0, 1, 3}));
 }
