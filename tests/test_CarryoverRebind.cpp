@@ -7,10 +7,12 @@
 #include "core/Mesh.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <map>
+#include <tuple>
 
 namespace rb = KooRemapper::rebind;
 using KooRemapper::Vector3D;
@@ -564,6 +566,37 @@ TEST(CarryoverContacts_plannedShellThickness) {
     ASSERT_NEAR(run({{4, 1.6}}).inheritable[0].gap, 0.2, 1e-9);
     ASSERT_EQ(run({{4, 1.4}}).inheritable.size(), static_cast<size_t>(0));   // 겉면 0.3
     ASSERT_TRUE(!run({{4, 2.0}}).inheritable.at(0).hasGap);                  // 닿았다
+    n.faces.clear();   // 겉면을 못 지은 새 파트 — 어느 옛 파트에 닿는지 모른다고 한 줄
+    const auto rows = run({});
+    ASSERT_EQ(std::count_if(rows.review.begin(), rows.review.end(), [](const auto& x) { return x.what == "touch_unmeasured"; }), 1);
+}
+
+// 조각의 겉면 — 이름 없는 꼴로 접힌 육면체도 여덟 칸의 면에서 겹친 절점을 하나로 보고 잰다(선분이 된 면은 버린다) · 좌표 없는 절점을 쓰면 비운다
+TEST(CarryoverContacts_fragmentSurfaceOfCollapsedHex) {
+    KooRemapper::carryover::FragmentScan s;
+    const auto hex = rebindtest::unitHex();
+    for (int k = 0; k < 8; ++k) s.nodes.push_back({k + 1, {hex.c[static_cast<size_t>(k)].x, hex.c[static_cast<size_t>(k)].y, hex.c[static_cast<size_t>(k)].z}});
+    auto surface = [&](std::array<long long, 8> n) {
+        s.elems.assign(1, {});
+        s.elems[0].n = n;
+        std::vector<rb::Face> faces;
+        double mean = 0;
+        KooRemapper::newcontacts::fragmentSurface(s, 0, faces, mean);
+        int quads = 0;
+        for (const auto& f : faces) quads += f.n == 4;
+        return std::make_tuple(faces.size(), quads, mean);
+    };
+    ASSERT_TRUE(surface({1, 2, 3, 4, 5, 6, 7, 8}) == std::make_tuple(size_t(6), 6, 1.0));
+    std::array<long long, 8> folded = {1, 2, 3, 4, 5, 6, 7, 7};
+    ASSERT_TRUE(rb::formOf(folded) == rb::Form::Unknown);
+    const auto [n7, q7, m7] = surface({1, 2, 3, 4, 5, 6, 7, 7});   // 한 모서리가 접힌 육면체 — 면 여섯 가운데 둘이 삼각형
+    ASSERT_EQ(n7, static_cast<size_t>(6));
+    ASSERT_EQ(q7, 4);
+    ASSERT_TRUE(m7 > 1.0 && m7 < 1.1);                              // 모서리 열하나(접힌 것 하나 빠짐 · 비스듬한 것 하나)
+    const auto [n5, q5, m5] = surface({1, 2, 3, 4, 5, 5, 5, 8});   // 위 면이 선분으로 접혔다(절점 여섯 · 쐐기가 아니다) — 그 면은 없다
+    ASSERT_EQ(n5, static_cast<size_t>(5));
+    ASSERT_TRUE(q5 == 3 && m5 > 0);
+    ASSERT_EQ(std::get<0>(surface({1, 2, 3, 4, 5, 6, 7, 99})), static_cast<size_t>(0));
 }
 
 // 파트를 담는 칸 — 카드 묶음의 길이가 옵션 · 깃발에 달린 카드도 둘째 묶음을 제자리에서 읽는다
@@ -622,6 +655,9 @@ TEST(CarryoverContacts_otherSetUsers) {
     ASSERT_TRUE(used({"*CONTACT_INTERIOR", "         5"}));                          // 꼴이 다른 접촉은 여기서
     ASSERT_TRUE(used({"*SOME_NEW_KEYWORD", "$ 5", "       1       5"}));              // 모르는 카드 — 8 칸 폭으로도 본다
     ASSERT_TRUE(!used({"*SOME_NEW_KEYWORD", "$         5", "       1       6"}));      // 주석은 카드가 아니다
+    ASSERT_TRUE(!used({"*INITIAL_TEMPERATURE_NODE", "         5      25.0"}));       // 줄마다 절점 번호인 카드 — 절점 5 는 세트 5 가 아니다
+    ASSERT_TRUE(!used({"*LOAD_NODE_POINT", "         5         3         1"}));
+    ASSERT_TRUE(used({"*INITIAL_VELOCITY_GENERATION", "         5         1", "       0.0"}));
 }
 
 // 되읽기 대조(규칙 6) — 쓴 덱의 접촉 · 파트 세트가 기대와 칸 하나라도 다르면 말한다. 주석 · 끝 빈칸 · 첫 *END 뒤 · 다른 종류의 세트는 보지 않는다
@@ -650,4 +686,20 @@ TEST(CarryoverContacts_verifyComparesCards) {
     ASSERT_TRUE(broken(1, "*DEFINE_CURVE"));                               // 접촉이 없어졌다
     ASSERT_TRUE(!broken(2, "$ other comment"));
     ASSERT_TRUE(!broken(12, "         2"));                                // 절점 세트는 이 대조의 몫이 아니다
+    // 카드가 기대와 같아도 정본 해석기가 읽은 SID · 멤버가 다르면 말한다(쓰는 쪽과 기대가 칸 자리를 함께 잘못 센 때)
+    e.setReads = {{5, {1, 10}, {}}};
+    ASSERT_TRUE(KooRemapper::newcontacts::verify(deck, e).empty());
+    for (const auto& wrong : {KooRemapper::newcontacts::Expect::SetRead{6, {1, 10}, {}}, KooRemapper::newcontacts::Expect::SetRead{5, {1}, {}},
+                              KooRemapper::newcontacts::Expect::SetRead{5, {1, 10}, {{{2, 3, 1}}}}}) {
+        e.setReads = {wrong};
+        const auto said = KooRemapper::newcontacts::verify(deck, e);
+        ASSERT_TRUE(said.size() == 1 && said[0].find("SID 5") != std::string::npos);
+    }
+    const std::vector<std::string> blank = {"*KEYWORD", "*SET_PART_LIST_TITLE", "", "         5", "         1        10", "*END"};   // 빈 제목 줄도 제목이다
+    e.contacts.clear();
+    e.partSets = {Cards{{"*SET_PART_LIST_TITLE"}, {}, {"5"}, {"1", "10"}}};
+    e.setReads = {{5, {1, 10}, {}}};
+    ASSERT_TRUE(KooRemapper::newcontacts::verify(blank, e).empty());
+    e.setReads = {{1, {10}, {}}};
+    ASSERT_EQ(KooRemapper::newcontacts::verify(blank, e).size(), static_cast<size_t>(1));
 }

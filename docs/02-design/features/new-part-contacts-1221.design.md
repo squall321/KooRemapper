@@ -61,7 +61,7 @@ CAD 개정에 새 파트가 생기면 StepForge 가 조각(메시)을 지어 보
 ```
 - `inherited` 는 실제로 물려준 것, `inheritable` 은 물려줄 수 있는 것이다. `report` 이거나 계획이 거절되면 모두 `inheritable` 에 있다. `how` 는 `copy` · `set_add` · `set_copy`.
 - `review[].what` — 접촉 `covered_by_all` · `segment` · `node_set` · `shell_set`(묶음이면 앞에 `tied_`) · `part_set` · `part_set_exempt` · `contact_box` · `contact_unread` · `contact_id` ·
-  `include_contact` · `force_transducer` · `tied_apart` · `tied_unmeasured` · `part_friction`, 이웃 `old_part_touch` · `new_parts_touch` · `other_deleted`, 접촉 밖의 카드 `missing_in_card` ·
+  `include_contact` · `force_transducer` · `tied_apart` · `tied_unmeasured` · `part_friction`, 이웃 `old_part_touch` · `touch_unmeasured` · `new_parts_touch` · `other_deleted`, 접촉 밖의 카드 `missing_in_card` ·
   `card_unread`, 연결(`modeling_recipe` 의 낱말 — `spotweld` · `cnrb` · `bolt_beam_cnrb` · `rigid_merge` · `adhesive` · `tie` …) · `connection_unread`, 근거 `no_basis`.
 - 경고 — `new_part_no_contact` · `new_part_touch_no_contact` · `new_part_no_initial_velocity`.
 
@@ -80,4 +80,4 @@ CAD 개정에 새 파트가 생기면 StepForge 가 조각(메시)을 지어 보
 6. 접촉은 주 덱, 파트 세트는 인클루드에 있으면 세트를 주 덱에 베낀다.
 7. 닿았는데 접촉이 없는 옛 파트마다 말한다.
 8. 옛 파트를 담은 다른 카드에서 새 파트가 빠진 것을 말하고 초기 속도는 따로 경고한다.
-9. 셸은 두께의 절반을 빼고 재고, 옛 파트의 거리 덕에 베낀 것은 거리를 적는다.
+9. 셸은 두께(층으로 준 것은 층의 합)의 절반을 빼고 재고, 옛 파트의 거리 덕에 베낀 것은 거리를 적는다.

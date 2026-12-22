@@ -3026,6 +3026,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             if (!j.added) {
                 double unused = 0;
                 newcontacts::fragmentSurface(j.scan, shellT, in.replaced[j.pid], unused);
+                if (shellPart && shellT == 0) in.replacedThin.insert(static_cast<int>(j.pid));
                 continue;
             }
             const auto& a = plan.added[j.row];

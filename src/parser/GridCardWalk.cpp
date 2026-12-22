@@ -124,4 +124,15 @@ double shellCardMeanThickness(const std::vector<std::string>& L, const GridCard&
     return needSection && !(sectionT > 0.0) ? 0.0 : sum / static_cast<double>(corners);
 }
 
+std::vector<CompositePly> shellElementPlies(const Mesh& m, int eid) {
+    std::vector<CompositePly> out;
+    const auto* v = m.variantOf(eid);
+    if (!v || v->kw < 0) return out;
+    const std::string& kw = m.variantKeywords[static_cast<size_t>(v->kw)];
+    if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) return out;
+    for (const auto& l : v->extra)
+        for (const auto& ply : compositePlies(l, v->fw, kw.find("_LONG") != std::string::npos)) out.push_back(ply);
+    return out;
+}
+
 }  // namespace KooRemapper
